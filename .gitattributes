@@ -1,0 +1,4 @@
+# Store and check out text files with LF endings on every system, so the
+# bash scripts also run in WSL after a checkout on Windows.
+* text=auto eol=lf
+*.png binary

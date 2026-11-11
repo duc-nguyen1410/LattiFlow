@@ -1,0 +1,771 @@
+"""Lattiflow: a lattice Boltzmann solver for GPUs and CPUs.
+
+Quick start::
+
+    import numpy as np
+    import lattiflow
+
+    sim = lattiflow.Solver((400, 100), tau=0.6, device="gpu", precision="single")
+
+    wall = sim.add_boundary("wall")
+    inlet = sim.add_boundary("velocity", velocity=(0.05, 0.0))
+    outlet = sim.add_boundary("pressure", density=1.0)
+
+    ids = np.zeros(sim.shape, dtype=np.uint8)        # 0 = fluid
+    ids[:, 0] = ids[:, -1] = wall                     # channel walls
+    ids[0, 1:-1] = inlet
+    ids[-1, 1:-1] = outlet
+    x, y = np.indices(sim.shape)
+    ids[(x - 80) ** 2 + (y - 50) ** 2 < 10 ** 2] = wall   # a cylinder
+    sim.geometry = ids
+
+    sim.run(10_000)
+    u = sim.velocity()          # shape (2, 400, 100)
+    rho = sim.density()         # shape (400, 100)
+    print(sim.mlups, "MLUPS")
+
+Arrays use the natural (x, y) or (x, y, z) indexing: ``rho[x, y]`` and
+``u[component, x, y]``. 2D lattices: D2Q9. 3D: D3Q19 (default) or D3Q27.
+"""
+
+from __future__ import annotations
+
+import atexit as _atexit
+import os as _os
+
+# Must be set before the OpenMP runtime loads (it is loaded with _core).
+_os.environ.setdefault("OMP_PROC_BIND", "spread")
+_os.environ.setdefault("OMP_PLACES", "threads")
+
+import numpy as _np  # noqa: E402
+
+from . import _core  # noqa: E402
+
+__all__ = ["Solver", "RefinedSolver", "VtkSeries", "Mesh", "load_stl", "save_stl", "sphere",
+           "circle", "initialize", "finalize", "gpu_available", "FLUID",
+           "__version__"]
+__version__ = "0.1.0"
+
+FLUID = 0
+_LATTICES_2D = ("D2Q9",)
+_LATTICES_3D = ("D3Q19", "D3Q27")
+
+
+def initialize(num_threads: int | None = None, device_id: int | None = None,
+               args: tuple[str, ...] | list[str] = ()) -> None:
+    """Start the compute backend. Optional: it starts automatically.
+
+    num_threads: CPU (OpenMP) threads. Small grids run faster with few threads.
+        Defaults to the ``LATTIFLOW_NUM_THREADS`` environment variable if set.
+    device_id: which GPU to use.
+    args: extra Kokkos options, e.g. ``["--kokkos-print-configuration"]``.
+    Has no effect once the backend is running.
+    """
+    a = list(args)
+    if num_threads is None and _os.environ.get("LATTIFLOW_NUM_THREADS"):
+        num_threads = int(_os.environ["LATTIFLOW_NUM_THREADS"])
+    if num_threads:
+        a.append(f"--kokkos-num-threads={int(num_threads)}")
+    if device_id is not None:
+        a.append(f"--kokkos-device-id={int(device_id)}")
+    _core.initialize(a)
+
+
+def finalize() -> None:
+    """Release every solver and shut the backend down (also runs at exit).
+
+    Lattiflow cannot be restarted in the same process afterwards.
+    """
+    _core.finalize()
+
+
+_atexit.register(_core.finalize)
+
+
+def gpu_available() -> bool:
+    """True if this build of Lattiflow includes a GPU backend."""
+    return bool(_core.gpu_available())
+
+
+class Mesh:
+    """Closed triangle surface: ``vertices`` (n, 3) and ``triangles`` (m, 3)."""
+
+    def __init__(self, vertices, triangles):
+        self.vertices = _np.asarray(vertices, dtype=_np.float64).reshape(-1, 3)
+        self.triangles = _np.asarray(triangles, dtype=_np.int32).reshape(-1, 3)
+
+    def __repr__(self) -> str:
+        lo, hi = self.vertices.min(0), self.vertices.max(0)
+        return f"lattiflow.Mesh({len(self.triangles)} triangles, bounds {lo} .. {hi})"
+
+
+def load_stl(path) -> Mesh:
+    """Read an STL file (binary or ASCII)."""
+    v, t = _core.load_stl(str(path))
+    return Mesh(v, t)
+
+
+def save_stl(mesh: Mesh, path) -> None:
+    """Write a binary STL file."""
+    _core.save_stl(_np.ascontiguousarray(mesh.vertices).ravel(),
+                   _np.ascontiguousarray(mesh.triangles).ravel(), str(path))
+
+
+def sphere(centre=(0.0, 0.0, 0.0), radius: float = 1.0, subdivisions: int = 4) -> Mesh:
+    """Triangulated sphere (subdivided icosahedron, 20 * 4^subdivisions triangles)."""
+    v, t = _core.sphere_mesh([float(c) for c in centre], float(radius), int(subdivisions))
+    return Mesh(v, t)
+
+
+def circle(centre=(0.0, 0.0), radius: float = 1.0, points: int = 256) -> _np.ndarray:
+    """Circle as a polygon, shape (points, 2)."""
+    a = 2 * _np.pi * _np.arange(points) / points
+    return _np.stack([centre[0] + radius * _np.cos(a), centre[1] + radius * _np.sin(a)], 1)
+
+
+def _vec3(v, dim: int) -> list[float]:
+    v = [float(c) for c in v]
+    if len(v) not in (dim, 3):
+        raise ValueError(f"expected {dim} components, got {len(v)}")
+    return (v + [0.0, 0.0, 0.0])[:3]
+
+
+_VTK_DEFAULT = ("density", "velocity", "cell_id", "scalar")  # scalar only if enabled
+_SCALAR_BCS = ("auto", "value", "zero_flux", "outflow")
+
+
+def _scalar_args(kind, scalar, scalar_bc):
+    """Per-scalar lists (index 0, 1, ...) from one value or a sequence."""
+    def seq(a):
+        return isinstance(a, (list, tuple, _np.ndarray))
+    n = max(len(scalar) if seq(scalar) else 1, len(scalar_bc) if seq(scalar_bc) else 1)
+    values = list(scalar) if seq(scalar) else [scalar] * n
+    bcs = list(scalar_bc) if seq(scalar_bc) else [scalar_bc] * n
+    if len(values) != n or len(bcs) != n:
+        raise ValueError("scalar and scalar_bc must have the same number of entries")
+    out_bc, out_val = [], []
+    for v, bc in zip(values, bcs):
+        if bc not in _SCALAR_BCS:
+            raise ValueError(f"scalar_bc must be one of {_SCALAR_BCS}")
+        # A wall given a scalar value holds that value (e.g. a heated wall).
+        if v is not None and bc == "auto" and kind.lower() == "wall":
+            bc = "value"
+        out_bc.append(bc)
+        out_val.append(0.0 if v is None else float(v))
+    return out_bc, out_val
+
+
+def _vtk_args(fields, precision, spacing, origin):
+    if isinstance(fields, str):
+        fields = (fields,)
+    fields = [str(f) for f in fields]
+    if precision not in ("single", "double"):
+        raise ValueError("precision must be 'single' or 'double'")
+    sp = [float(spacing)] * 3 if _np.isscalar(spacing) else [float(s) for s in spacing]
+    og = [float(origin)] * 3 if _np.isscalar(origin) else [float(o) for o in origin]
+    sp, og = (sp + [1.0] * 3)[:3], (og + [0.0] * 3)[:3]
+    return fields, precision == "single", sp, og
+
+
+class VtkSeries:
+    """A time series of VTK files for ParaView: ``prefix_<step>.vti`` + ``prefix.pvd``.
+
+    Open the .pvd file in ParaView to get every snapshot on one time axis::
+
+        out = lattiflow.VtkSeries("results/cavity")
+        for _ in range(100):
+            sim.run(500)
+            out.write(sim)
+
+    fields: any of "density", "velocity", "pressure" (= (rho - 1) / 3), "cell_id",
+        "scalar" (written only when the solver has a scalar).
+    precision: "single" (Float32, default) or "double".
+    spacing, origin: grid placement (scalar or per axis); dt: time per lattice step.
+    """
+
+    def __init__(self, prefix, fields=_VTK_DEFAULT, precision: str = "single",
+                 spacing=1.0, origin=0.0, dt: float = 1.0):
+        f, single, sp, og = _vtk_args(fields, precision, spacing, origin)
+        self._c = _core.VtkSeries(str(prefix), f, single, sp, og, float(dt))
+
+    def write(self, solver) -> str:
+        """Write the solver's current state; returns the .vti path (a
+        :class:`RefinedSolver` writes a .vtm, see :meth:`RefinedSolver.write_vtk`)."""
+        return self._c.write(solver._c)
+
+    @property
+    def pvd_path(self) -> str:
+        return self._c.pvd_path
+
+    def __len__(self) -> int:
+        return len(self._c)
+
+
+class Solver:
+    """A lattice Boltzmann simulation on a regular grid.
+
+    Parameters
+    ----------
+    shape : (nx, ny) or (nx, ny, nz)
+        Grid size in lattice cells. Two entries give a 2D simulation.
+    lattice : str, optional
+        "D2Q9" (2D), "D3Q19" (3D default) or "D3Q27" (3D, for strongly
+        turbulent flows).
+    tau : float
+        BGK relaxation time (> 0.5). Viscosity is ``(tau - 0.5) / 3``.
+    device : "auto", "cpu" or "gpu"
+    precision : "double" or "single"
+        Single is several times faster on GeForce / workstation GPUs.
+    """
+
+    def __init__(self, shape, lattice: str | None = None, tau: float = 0.6,
+                 device: str = "auto", precision: str = "double"):
+        shape = tuple(int(s) for s in shape)
+        if len(shape) not in (2, 3):
+            raise ValueError("shape must be (nx, ny) or (nx, ny, nz)")
+        if lattice is None:
+            lattice = "D2Q9" if len(shape) == 2 else "D3Q19"
+        lattice = lattice.upper()
+        if len(shape) == 2 and lattice not in _LATTICES_2D:
+            raise ValueError(f"{lattice} is not a 2D lattice; use one of {_LATTICES_2D}")
+        if len(shape) == 3 and lattice not in _LATTICES_3D:
+            raise ValueError(f"{lattice} is not a 3D lattice; use one of {_LATTICES_3D}")
+        initialize()
+        nz = shape[2] if len(shape) == 3 else 1
+        self._c = _core.Solver(lattice, (shape[0], shape[1], nz), float(tau), device, precision)
+        self._shape = shape
+        self._force = (0.0,) * len(shape)
+        self._gravity = (0.0,) * len(shape)
+
+    # ---- description ------------------------------------------------------
+    @property
+    def shape(self) -> tuple[int, ...]:
+        return self._shape
+
+    @property
+    def dim(self) -> int:
+        return len(self._shape)
+
+    lattice = property(lambda self: self._c.lattice, doc="Velocity set, e.g. 'D3Q19'.")
+    device = property(lambda self: self._c.device, doc="'cpu' or 'gpu'.")
+    precision = property(lambda self: self._c.precision, doc="'double' or 'single'.")
+    backend = property(lambda self: self._c.backend, doc="Kokkos backend, e.g. 'Cuda'.")
+    tau = property(lambda self: self._c.tau)
+    viscosity = property(lambda self: self._c.viscosity, doc="Kinematic viscosity (lattice units).")
+    num_cells = property(lambda self: self._c.num_cells)
+    num_fluid_cells = property(lambda self: self._c.num_fluid_cells)
+    memory_bytes = property(lambda self: self._c.memory_bytes)
+    time_step = property(lambda self: self._c.time_step, doc="Steps run since the last reset.")
+    mlups = property(lambda self: self._c.last_mlups,
+                     doc="Speed of the last run() in million lattice updates per second.")
+    run_seconds = property(lambda self: self._c.last_run_seconds)
+
+    def __repr__(self) -> str:
+        return (f"lattiflow.Solver(shape={self.shape}, lattice='{self.lattice}', tau={self.tau}, "
+                f"device='{self.device}', precision='{self.precision}')")
+
+    # ---- initial state ----------------------------------------------------
+    def set_uniform(self, rho: float = 1.0, u=(0.0, 0.0, 0.0)) -> None:
+        """Set every cell to equilibrium at density ``rho`` and velocity ``u``."""
+        self._c.set_uniform(float(rho), *_vec3(u, self.dim))
+
+    def set_fields(self, rho, u) -> None:
+        """Set equilibrium from fields: ``rho`` of shape ``shape`` (or a scalar),
+        ``u`` of shape ``(dim, *shape)`` (or one vector for all cells)."""
+        rho = _np.broadcast_to(_np.asarray(rho, dtype=_np.float64), self.shape)
+        u = _np.asarray(u, dtype=_np.float64)
+        if u.shape == (self.dim,):
+            u = u.reshape((self.dim,) + (1,) * self.dim)
+        u = _np.broadcast_to(u, (self.dim,) + self.shape)
+        self._c.set_fields(_np.ascontiguousarray(rho).ravel(), _np.ascontiguousarray(u).ravel())
+
+    # ---- geometry, boundaries, forcing ------------------------------------
+    def add_boundary(self, kind: str = "wall", velocity=(0.0, 0.0, 0.0),
+                     density: float = 1.0, scalar=None, scalar_bc="auto") -> int:
+        """Register a boundary behaviour and return its cell id (1..127).
+
+        kind: "wall" (no-slip; give ``velocity`` for a moving wall),
+              "velocity" (inlet with ``velocity``) or
+              "pressure" (outlet with ``density``).
+        scalar, scalar_bc: what the boundary does to the scalars.
+              "auto": walls are insulated (zero flux) unless given a ``scalar``
+              value; inlets bring in ``scalar`` (default 0); outlets let it
+              flow out. Or force one of "value", "zero_flux", "outflow".
+              One value applies to scalar 0; with several scalars give one
+              entry per scalar, e.g. ``scalar=[1.0, None]`` holds scalar 0 at
+              1 and leaves scalar 1 insulated.
+        """
+        sbc, sval = _scalar_args(kind, scalar, scalar_bc)
+        return self._c.add_boundary(kind.lower(), _vec3(velocity, self.dim), float(density),
+                                    sbc, sval)
+
+    def update_boundary(self, id: int, kind: str = "wall", velocity=(0.0, 0.0, 0.0),
+                        density: float = 1.0, scalar=None, scalar_bc="auto") -> None:
+        """Change a registered boundary (e.g. ramp an inlet) between runs."""
+        sbc, sval = _scalar_args(kind, scalar, scalar_bc)
+        self._c.update_boundary(int(id), kind.lower(), _vec3(velocity, self.dim),
+                                float(density), sbc, sval)
+
+    def add_geometry(self, shape, scale: float = 1.0, offset=0.0, method: str = "auto",
+                     velocity=None, angular_velocity=None) -> int:
+        """Add a solid body and return its id.
+
+        shape: 3D: an STL file path, a :class:`Mesh` or ``(vertices, triangles)``;
+            2D: a polygon, array of shape (n, 2) (e.g. :func:`circle`).
+        scale, offset: placement, ``x_lattice = scale * x + offset`` (level-0
+            cells; cell i spans [i, i+1)).
+        method: "auto" (static body: "interpolated"; moving body: "ibm"),
+            "interpolated" (wall at its exact position, 2nd order),
+            "staircase" (plain bounce-back on the cells inside), "ibm"
+            (immersed boundary: markers on the surface force the fluid; the
+            body may move, see :meth:`set_body_motion`).
+        velocity, angular_velocity: prescribed motion (lattice units per
+            step) of an IBM body; rotation about the body centre. 2D: the
+            angular velocity is a number.
+        Call after setting ``geometry`` (which replaces bodies too).
+        """
+        off = [float(offset)] * 3 if _np.isscalar(offset) else [float(o) for o in offset]
+        off = (off + [0.0] * 3)[:3]
+        v, w = self._motion(velocity, angular_velocity)
+        if isinstance(shape, (str, _os.PathLike)):
+            shape = load_stl(shape)
+        elif isinstance(shape, tuple) and len(shape) == 2:
+            shape = Mesh(*shape)
+        if isinstance(shape, Mesh):
+            return self._c.add_geometry_mesh(_np.ascontiguousarray(shape.vertices).ravel(),
+                                             _np.ascontiguousarray(shape.triangles).ravel(),
+                                             float(scale), off, method, v, w)
+        pts = _np.asarray(shape, dtype=_np.float64)
+        if pts.ndim != 2 or pts.shape[1] != 2:
+            raise ValueError("2D shapes are polygons: an array of shape (n, 2)")
+        return self._c.add_geometry_polygon(_np.ascontiguousarray(pts).ravel(), float(scale),
+                                            off, method, v, w)
+
+    def _motion(self, velocity, angular_velocity):
+        v = _vec3(velocity if velocity is not None else [0.0] * self.dim, self.dim)
+        if angular_velocity is None:
+            w = [0.0] * 3
+        elif _np.isscalar(angular_velocity):
+            w = [0.0, 0.0, float(angular_velocity)]
+        else:
+            w = _vec3(angular_velocity, 3)
+        return v, w
+
+    def set_body_motion(self, id: int, velocity=None, angular_velocity=None) -> None:
+        """Change the prescribed motion of an IBM body (constant until changed).
+        The body moves by ``velocity`` each step and turns about its centre."""
+        v, w = self._motion(velocity, angular_velocity)
+        self._c.set_body_motion(int(id), v, w)
+
+    def body_position(self, id: int):
+        """Current centre (surface centroid) of an IBM body, lattice units."""
+        return _np.array(self._c.body_position(int(id)))[: self.dim]
+
+    def boundary_force(self, id: int, centre=(0.0, 0.0, 0.0)):
+        """Hydrodynamic force and torque (about ``centre``) on the cells of wall
+        ``id`` (e.g. a body from :meth:`add_geometry`), momentum exchange (IBM
+        bodies: minus the marker forces), lattice units per step. Returns ``(force, torque)``: force has ``dim``
+        components; torque is a number in 2D, a 3-vector in 3D."""
+        c = (list(centre) + [0.0] * 3)[:3]
+        r = _np.array(self._c.boundary_force(int(id), [float(v) for v in c]))
+        return r[: self.dim], (r[5] if self.dim == 2 else r[3:])
+
+    def add_porous(self, porosity: float, permeability: float,
+                   forchheimer: float | None = None) -> int:
+        """Register a porous zone and return its cell id (128..255); mark cells
+        with it like a boundary. Its cells stay fluid but feel the drag of an
+        unresolved solid matrix (Guo & Zhao 2002, Brinkman-Forchheimer):
+
+            F = -eps nu / K u - eps F_eps / sqrt(K) |u| u + eps G
+
+        porosity: eps in (0, 1]. permeability: K in lattice units (level-0
+        cells squared). forchheimer: F_eps; None = Ergun's
+        1.75 / sqrt(150 eps^3), 0 = Darcy-Brinkman only. Velocities in porous
+        cells are superficial (Darcy) velocities; body force and buoyancy act
+        as eps * G there.
+        """
+        return self._c.add_porous(float(porosity), float(permeability),
+                                  -1.0 if forchheimer is None else float(forchheimer))
+
+    def update_porous(self, id: int, porosity: float, permeability: float,
+                      forchheimer: float | None = None) -> None:
+        """Change a porous zone's properties between runs."""
+        self._c.update_porous(int(id), float(porosity), float(permeability),
+                              -1.0 if forchheimer is None else float(forchheimer))
+
+    # ---- scalars and buoyancy ---------------------------------------------
+    def add_scalar(self, diffusivity: float, expansion: float = 0.0,
+                   reference: float = 0.0) -> int:
+        """Add a scalar (temperature, salinity, concentration, dye) carried by
+        the flow: dC/dt + u.grad C = D lap C, on D2Q5 (2D) / D3Q7 (3D).
+        Returns its index (0, 1, ...; at most 4 scalars). Starts at 0
+        everywhere; boundaries act on it via ``scalar`` / ``scalar_bc`` in
+        :meth:`add_boundary`.
+
+        expansion, reference: buoyancy (Boussinesq). With :attr:`gravity` set,
+        the flow feels the force ``-gravity * expansion * (C - reference)``:
+        expansion > 0 for temperature (warm fluid rises), < 0 for salinity.
+        0 (default) keeps the scalar passive.
+        """
+        i = self._c.add_scalar(float(diffusivity))
+        if expansion != 0.0:
+            self.set_buoyancy(i, expansion, reference)
+        return i
+
+    def set_buoyancy(self, i: int, expansion: float, reference: float = 0.0) -> None:
+        """Change how scalar ``i`` acts on the flow (see :meth:`add_scalar`)."""
+        self._c.set_buoyancy(int(i), float(expansion), float(reference))
+
+    num_scalars = property(lambda self: self._c.num_scalars)
+
+    def scalar_diffusivity(self, i: int = 0) -> float:
+        return self._c.scalar_diffusivity(int(i))
+
+    def set_scalar(self, values, i: int = 0) -> None:
+        """Set scalar ``i``: a number, or an array of shape ``shape``."""
+        if _np.isscalar(values):
+            self._c.set_scalar_uniform(float(values), int(i))
+            return
+        v = _np.asarray(values, dtype=_np.float64)
+        if v.shape != self.shape:
+            raise ValueError(f"scalar field must have shape {self.shape}, got {v.shape}")
+        self._c.set_scalar(_np.ascontiguousarray(v).ravel(), int(i))
+
+    def scalar(self, i: int = 0) -> _np.ndarray:
+        """Scalar ``i``, shape ``shape`` (boundary cells show their boundary value)."""
+        return self._c.scalar(int(i)).reshape(self.shape)
+
+    def total_scalar(self, i: int = 0) -> float:
+        """Sum of scalar ``i`` over the fluid cells."""
+        return self._c.total_scalar(int(i))
+
+    @property
+    def gravity(self) -> tuple[float, ...]:
+        """Gravity vector for buoyancy, e.g. ``(0, -1e-4)``. Default 0 (none)."""
+        return self._gravity
+
+    @gravity.setter
+    def gravity(self, g) -> None:
+        g = _vec3(g, self.dim)
+        self._c.set_gravity(*g)
+        self._gravity = tuple(g[: self.dim])
+
+    @property
+    def geometry(self) -> _np.ndarray:
+        """Cell ids, shape ``shape``: 0 = fluid, 1..127 a boundary, 128..255 a porous zone."""
+        return self._c.geometry().reshape(self.shape)
+
+    @geometry.setter
+    def geometry(self, ids) -> None:
+        ids = _np.asarray(ids)
+        if ids.shape != self.shape:
+            raise ValueError(f"geometry must have shape {self.shape}, got {ids.shape}")
+        if ids.dtype == bool:
+            raise TypeError("pass boundary ids, not a boolean mask "
+                            "(e.g. ids = np.where(mask, wall, 0))")
+        if ids.min(initial=0) < 0 or ids.max(initial=0) > 255:
+            raise ValueError("geometry ids must be in 0..255")
+        self._c.set_geometry(_np.ascontiguousarray(ids, dtype=_np.uint8).ravel())
+
+    @property
+    def body_force(self) -> tuple[float, ...]:
+        """Uniform body force per unit volume (Guo forcing)."""
+        return self._force
+
+    @body_force.setter
+    def body_force(self, f) -> None:
+        f = _vec3(f, self.dim)
+        self._c.set_body_force(*f)
+        self._force = tuple(f[: self.dim])
+
+    # ---- running and results ----------------------------------------------
+    def run(self, steps: int) -> "Solver":
+        """Advance ``steps`` time steps (other Python threads keep running)."""
+        self._c.run(int(steps))
+        return self
+
+    def density(self) -> _np.ndarray:
+        """Density, shape ``shape``."""
+        return self._c.density().reshape(self.shape)
+
+    def velocity(self) -> _np.ndarray:
+        """Velocity, shape ``(dim, *shape)``."""
+        return self._c.velocity().reshape((self.dim,) + self.shape)
+
+    def mass(self) -> float:
+        """Total mass of the fluid cells."""
+        return self._c.total_mass()
+
+    def write_vtk(self, path, fields=_VTK_DEFAULT, precision: str = "single",
+                  spacing=1.0, origin=0.0, time: float | None = None) -> str:
+        """Write the current state as a VTK ImageData file (.vti) for ParaView.
+
+        fields: any of "density", "velocity", "pressure", "cell_id", "scalar".
+        Returns the path written (".vti" is appended if missing). For time
+        series use :class:`VtkSeries`.
+        """
+        f, single, sp, og = _vtk_args(fields, precision, spacing, origin)
+        return self._c.write_vtk(str(path), f, single, sp, og,
+                                 -1.0 if time is None else float(time))
+
+
+class RefinedSolver:
+    """Lattice Boltzmann on a block-structured, statically refined grid.
+
+    The level-0 grid (``shape``, multiples of ``block_size``) is split into
+    square (2D) / cubic (3D) blocks of ``block_size`` cells per edge;
+    blocks can be refined (half the cell size per level) inside boxes and
+    around chosen boundaries. Each level runs with its own time step
+    (a level-L cell is updated 2^L times per level-0 step) and
+    tau_L = 2^L (tau - 1/2) + 1/2, so the viscosity is uniform. Velocities are
+    in the same lattice units on every level::
+
+        sim = lattiflow.RefinedSolver((512, 128), tau=0.55, device="gpu")
+        wall = sim.add_boundary("wall")
+        cyl = sim.add_boundary("wall")
+        sim.build(geometry=lambda x, y: np.where((x - 100)**2 + (y - 64)**2 < 100, cyl, 0),
+                  refine=[((80, 44), (200, 84), 1)],     # (lo, hi, level), level-0 units
+                  refine_near={cyl: 2})                   # level 2 around the cylinder
+        sim.run(10_000)                                   # level-0 steps
+        u = sim.velocity()                                # on the finest level's grid
+
+    block_size: cells per block edge, 16 (default), 32 or 64. Larger blocks
+        have less halo overhead per cell but refine in coarser pieces; the
+        level-0 shape must be a multiple of it.
+
+    2D: D2Q9; 3D: D3Q19 (default) or D3Q27, with ``geometry(x, y, z)``.
+    """
+
+    def __init__(self, shape, lattice: str | None = None, tau: float = 0.6,
+                 device: str = "auto", precision: str = "double", block_size: int = 16):
+        shape = tuple(int(s) for s in shape)
+        if len(shape) not in (2, 3):
+            raise ValueError("shape must be (nx, ny) or (nx, ny, nz)")
+        if lattice is None:
+            lattice = "D2Q9" if len(shape) == 2 else "D3Q19"
+        initialize()
+        nz = shape[2] if len(shape) == 3 else 1
+        self._c = _core.RefinedSolver(lattice.upper(), (shape[0], shape[1], nz), float(tau),
+                                      device, precision, int(block_size))
+        self._shape = shape
+        self._force = (0.0,) * len(shape)
+        self._gravity = (0.0,) * len(shape)
+
+    @property
+    def shape(self) -> tuple[int, ...]:
+        """Level-0 grid size."""
+        return self._shape
+
+    @property
+    def dim(self) -> int:
+        return len(self._shape)
+
+    lattice = property(lambda self: self._c.lattice)
+    device = property(lambda self: self._c.device)
+    precision = property(lambda self: self._c.precision)
+    backend = property(lambda self: self._c.backend)
+    block_size = property(lambda self: self._c.block_size, doc="Cells per block edge.")
+    num_levels = property(lambda self: self._c.num_levels, doc="Number of levels (after build).")
+    num_cells = property(lambda self: self._c.num_cells, doc="Cells of all levels.")
+    num_fluid_cells = property(lambda self: self._c.num_fluid_cells)
+    memory_bytes = property(lambda self: self._c.memory_bytes)
+    time_step = property(lambda self: self._c.time_step, doc="Level-0 steps run.")
+    mlups = property(lambda self: self._c.last_mlups,
+                     doc="Cell updates per second of the last run() (fine cells count 2^L).")
+    run_seconds = property(lambda self: self._c.last_run_seconds)
+
+    def tau(self, level: int = 0) -> float:
+        """Relaxation time on a level."""
+        return self._c.tau(int(level))
+
+    @property
+    def blocks(self) -> list[tuple[int, tuple[float, ...], float]]:
+        """(level, lower corner, edge length) of every block, level-0 units."""
+        return [(lv, tuple(lo[: self.dim]), size) for lv, lo, size in self._c.blocks()]
+
+    def __repr__(self) -> str:
+        return (f"lattiflow.RefinedSolver(shape={self.shape}, levels={self.num_levels}, "
+                f"blocks={len(self._c.blocks())}, device='{self.device}', "
+                f"precision='{self.precision}')")
+
+    def add_boundary(self, kind: str = "wall", velocity=(0.0, 0.0, 0.0),
+                     density: float = 1.0, scalar=None, scalar_bc="auto") -> int:
+        """Register a boundary behaviour (see :meth:`Solver.add_boundary`)."""
+        sbc, sval = _scalar_args(kind, scalar, scalar_bc)
+        return self._c.add_boundary(kind.lower(), _vec3(velocity, self.dim), float(density),
+                                    sbc, sval)
+
+    def update_boundary(self, id: int, kind: str = "wall", velocity=(0.0, 0.0, 0.0),
+                        density: float = 1.0, scalar=None, scalar_bc="auto") -> None:
+        sbc, sval = _scalar_args(kind, scalar, scalar_bc)
+        self._c.update_boundary(int(id), kind.lower(), _vec3(velocity, self.dim),
+                                float(density), sbc, sval)
+
+    def add_porous(self, porosity: float, permeability: float,
+                   forchheimer: float | None = None) -> int:
+        """Register a porous zone and return its cell id (128..255); mark cells
+        with it like a boundary. Its cells stay fluid but feel the drag of an
+        unresolved solid matrix (Guo & Zhao 2002, Brinkman-Forchheimer):
+
+            F = -eps nu / K u - eps F_eps / sqrt(K) |u| u + eps G
+
+        porosity: eps in (0, 1]. permeability: K in lattice units (level-0
+        cells squared). forchheimer: F_eps; None = Ergun's
+        1.75 / sqrt(150 eps^3), 0 = Darcy-Brinkman only. Velocities in porous
+        cells are superficial (Darcy) velocities; body force and buoyancy act
+        as eps * G there.
+        """
+        return self._c.add_porous(float(porosity), float(permeability),
+                                  -1.0 if forchheimer is None else float(forchheimer))
+
+    def update_porous(self, id: int, porosity: float, permeability: float,
+                      forchheimer: float | None = None) -> None:
+        """Change a porous zone's properties between runs."""
+        self._c.update_porous(int(id), float(porosity), float(permeability),
+                              -1.0 if forchheimer is None else float(forchheimer))
+
+    def build(self, geometry=None, refine=(), refine_near=None) -> None:
+        """Create the blocks (once; the refinement is static).
+
+        geometry: function ``f(x, y)`` (2D) or ``f(x, y, z)`` of cell-centre
+            coordinates in level-0 units (NumPy arrays) returning a cell id
+            per point: 0 = fluid, or an id from :meth:`add_boundary`. Called
+            for every level, so curved shapes follow the local resolution.
+            Level-0 cell (i, j) spans [i, i+1) x [j, j+1).
+        refine: list of ``(lo, hi, level)`` boxes in level-0 units; blocks
+            overlapping a box are refined to that level.
+        refine_near: ``{boundary_id: level}``: refine every block containing
+            cells of that boundary to the level.
+        Neighbouring blocks differ by at most one level (added automatically).
+        """
+        fn = None
+        if geometry is not None:
+            dim = self.dim
+
+            def fn(x, y, z):
+                ids = geometry(x, y) if dim == 2 else geometry(x, y, z)
+                ids = _np.broadcast_to(_np.asarray(ids), x.shape)
+                if ids.size and (ids.min() < 0 or ids.max() > 255):
+                    raise ValueError("geometry ids must be in 0..255")
+                return _np.ascontiguousarray(ids, dtype=_np.uint8).ravel()
+
+        boxes = []
+        for lo, hi, level in refine:
+            lo = [float(v) for v in lo] + [0.0] * (3 - len(lo))
+            hi = [float(v) for v in hi] + [0.0] * (3 - len(hi))
+            boxes.append((lo[:3], hi[:3], int(level)))
+        near = [(int(k), int(v)) for k, v in (refine_near or {}).items()]
+        self._c.build(fn, boxes, near)
+
+    def set_uniform(self, rho: float = 1.0, u=(0.0, 0.0, 0.0)) -> None:
+        self._c.set_uniform(float(rho), *_vec3(u, self.dim))
+
+    @property
+    def body_force(self) -> tuple[float, ...]:
+        """Uniform body force per unit volume, level-0 lattice units."""
+        return self._force
+
+    @body_force.setter
+    def body_force(self, f) -> None:
+        f = _vec3(f, self.dim)
+        self._c.set_body_force(*f)
+        self._force = tuple(f[: self.dim])
+
+    def run(self, steps: int) -> "RefinedSolver":
+        """Advance ``steps`` level-0 time steps."""
+        self._c.run(int(steps))
+        return self
+
+    def _grid(self, level):
+        level = self.num_levels - 1 if level is None else int(level)
+        return level, tuple(n << level for n in self.shape)
+
+    def density(self, level: int | None = None) -> _np.ndarray:
+        """Density on the uniform grid of ``level`` (default: the finest).
+        Finer cells are averaged, coarser cells repeated."""
+        level, shape = self._grid(level)
+        return self._c.density(level).reshape(shape)
+
+    def velocity(self, level: int | None = None) -> _np.ndarray:
+        """Velocity, shape ``(dim, *grid)``, on the uniform grid of ``level``."""
+        level, shape = self._grid(level)
+        return self._c.velocity(level).reshape((self.dim,) + shape)
+
+    def level_map(self, level: int | None = None) -> _np.ndarray:
+        """Refinement level covering each cell of the uniform grid of ``level``."""
+        level, shape = self._grid(level)
+        return self._c.level_map(level).reshape(shape)
+
+    def mass(self) -> float:
+        """Fluid mass in level-0 cell volumes."""
+        return self._c.total_mass()
+
+    # ---- scalars and buoyancy (as in Solver) --------------------------------
+    def add_scalar(self, diffusivity: float, expansion: float = 0.0,
+                   reference: float = 0.0) -> int:
+        """Add a scalar carried by the flow on every level (see
+        :meth:`Solver.add_scalar`); diffusivity in level-0 lattice units.
+        Returns its index. Before or after :meth:`build`."""
+        i = self._c.add_scalar(float(diffusivity))
+        if expansion != 0.0:
+            self.set_buoyancy(i, expansion, reference)
+        return i
+
+    def set_buoyancy(self, i: int, expansion: float, reference: float = 0.0) -> None:
+        self._c.set_buoyancy(int(i), float(expansion), float(reference))
+
+    num_scalars = property(lambda self: self._c.num_scalars)
+
+    def scalar_diffusivity(self, i: int = 0) -> float:
+        return self._c.scalar_diffusivity(int(i))
+
+    def set_scalar(self, values, i: int = 0) -> None:
+        """Set scalar ``i`` (after :meth:`build`): a number, or a function
+        ``f(x, y)`` / ``f(x, y, z)`` of cell-centre coordinates (level-0 units)
+        evaluated on every level."""
+        if callable(values):
+            dim = self.dim
+
+            def fn(x, y, z):
+                v = values(x, y) if dim == 2 else values(x, y, z)
+                v = _np.broadcast_to(_np.asarray(v, dtype=_np.float64), x.shape)
+                return _np.ascontiguousarray(v).ravel()
+
+            self._c.set_scalar(fn, int(i))
+        else:
+            self._c.set_scalar_uniform(float(values), int(i))
+
+    def scalar(self, i: int = 0, level: int | None = None) -> _np.ndarray:
+        """Scalar ``i`` on the uniform grid of ``level`` (default: the finest)."""
+        level, shape = self._grid(level)
+        return self._c.scalar(level, int(i)).reshape(shape)
+
+    def total_scalar(self, i: int = 0) -> float:
+        """Integral of scalar ``i`` over the fluid, in level-0 cell volumes."""
+        return self._c.total_scalar(int(i))
+
+    def write_vtk(self, path, fields=_VTK_DEFAULT, precision: str = "single",
+                  spacing=1.0, origin=0.0, time: float | None = None) -> str:
+        """Write the current state for ParaView: ``path.vtm`` (multiblock)
+        plus one ImageData file per level in the directory ``path/``.
+
+        Each level file covers the bounding box of that level's blocks with
+        cell data; cells owned by another level are hidden (vtkGhostType), so
+        ParaView shows each region at its own resolution. ``spacing`` is the
+        level-0 cell size. Fields as for :meth:`Solver.write_vtk`; an extra
+        cell array "level" is always written. Returns the .vtm path.
+        """
+        f, single, sp, og = _vtk_args(fields, precision, spacing, origin)
+        return self._c.write_vtk(str(path), f, single, sp, og,
+                                 -1.0 if time is None else float(time))
+
+    @property
+    def gravity(self) -> tuple[float, ...]:
+        """Gravity vector for buoyancy (level-0 lattice units)."""
+        return self._gravity
+
+    @gravity.setter
+    def gravity(self, g) -> None:
+        g = _vec3(g, self.dim)
+        self._c.set_gravity(*g)
+        self._gravity = tuple(g[: self.dim])

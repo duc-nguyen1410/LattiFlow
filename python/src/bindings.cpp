@@ -1,0 +1,550 @@
+// lattiflow._core: thin nanobind layer over the public C++ API (lattiflow.hpp,
+// refined.hpp, geometry.hpp, vtk.hpp).
+//
+// Arrays cross the boundary flattened (C order); the pure-Python package
+// (python/lattiflow/__init__.py) reshapes them and offers the friendly API.
+// Results are handed to NumPy without an extra copy: the std::vector filled
+// by the solver is moved into a capsule that owns the memory.
+#include <nanobind/nanobind.h>
+#include <nanobind/ndarray.h>
+#include <nanobind/stl/array.h>
+#include <nanobind/stl/pair.h>
+#include <nanobind/stl/string.h>
+#include <nanobind/stl/tuple.h>
+#include <nanobind/stl/vector.h>
+
+#include <algorithm>
+#include <memory>
+#include <set>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "lattiflow/lattiflow.hpp"
+#include "lattiflow/refined.hpp"
+#include "lattiflow/vtk.hpp"
+
+namespace nb = nanobind;
+using namespace nb::literals;
+
+namespace {
+
+template <class T>
+using Flat = nb::ndarray<nb::numpy, T, nb::ndim<1>>;
+template <class T>
+using FlatIn = nb::ndarray<const T, nb::ndim<1>, nb::c_contig, nb::device::cpu>;
+
+// Hand a std::vector to NumPy without copying it.
+template <class T>
+Flat<T> to_numpy(std::vector<T>&& v) {
+  auto* heap = new std::vector<T>(std::move(v));
+  nb::capsule owner(heap, [](void* p) noexcept { delete static_cast<std::vector<T>*>(p); });
+  return Flat<T>(heap->data(), {heap->size()}, owner);
+}
+
+template <class T>
+std::vector<T> to_vector(const FlatIn<T>& a) {
+  return std::vector<T>(a.data(), a.data() + a.shape(0));
+}
+
+lattiflow::BoundaryType parse_boundary(const std::string& kind) {
+  if (kind == "wall") return lattiflow::BoundaryType::Wall;
+  if (kind == "velocity" || kind == "inlet") return lattiflow::BoundaryType::Velocity;
+  if (kind == "pressure" || kind == "outlet") return lattiflow::BoundaryType::Pressure;
+  throw std::invalid_argument("unknown boundary kind '" + kind +
+                              "' (use 'wall', 'velocity' or 'pressure')");
+}
+
+lattiflow::VtkOptions make_vtk_options(const std::vector<std::string>& fields, bool single,
+                                       std::array<double, 3> spacing, std::array<double, 3> origin) {
+  lattiflow::VtkOptions o;
+  o.density = o.velocity = o.pressure = o.cell_id = o.scalar = false;
+  for (const auto& f : fields) {
+    if (f == "density") o.density = true;
+    else if (f == "scalar") o.scalar = true;
+    else if (f == "velocity") o.velocity = true;
+    else if (f == "pressure") o.pressure = true;
+    else if (f == "cell_id") o.cell_id = true;
+    else
+      throw std::invalid_argument("unknown VTK field '" + f +
+                                  "' (use density, velocity, pressure, cell_id, scalar)");
+  }
+  o.single_precision = single;
+  o.spacing = spacing;
+  o.origin = origin;
+  return o;
+}
+
+lattiflow::ScalarBC parse_scalar_bc(const std::string& kind) {
+  if (kind.empty() || kind == "auto") return lattiflow::ScalarBC::Auto;
+  if (kind == "value") return lattiflow::ScalarBC::Value;
+  if (kind == "zero_flux") return lattiflow::ScalarBC::ZeroFlux;
+  if (kind == "outflow") return lattiflow::ScalarBC::Outflow;
+  throw std::invalid_argument("unknown scalar boundary '" + kind +
+                              "' (use 'auto', 'value', 'zero_flux' or 'outflow')");
+}
+
+lattiflow::Config make_config(const std::string& lattice, std::array<int, 3> shape, double tau,
+                              const std::string& device, const std::string& precision) {
+  lattiflow::Config cfg;
+  cfg.lattice = lattiflow::parse_lattice(lattice);
+  cfg.device = lattiflow::parse_device(device);
+  cfg.precision = lattiflow::parse_precision(precision);
+  cfg.nx = shape[0];
+  cfg.ny = shape[1];
+  cfg.nz = shape[2];
+  cfg.tau = tau;
+  return cfg;
+}
+
+// scalar_bc / scalar: one entry per scalar (index 0, 1, ...).
+lattiflow::Boundary make_boundary(const std::string& kind, std::array<double, 3> velocity,
+                                  double density, const std::vector<std::string>& scalar_bc,
+                                  const std::vector<double>& scalar) {
+  if (scalar_bc.size() > std::size_t(lattiflow::kMaxScalars))
+    throw std::invalid_argument("at most " + std::to_string(lattiflow::kMaxScalars) +
+                                " scalar boundary entries");
+  if (scalar.size() != scalar_bc.size())
+    throw std::invalid_argument("scalar and scalar_bc need one entry per scalar");
+  lattiflow::Boundary b;
+  b.type = parse_boundary(kind);
+  b.velocity = velocity;
+  b.density = density;
+  for (std::size_t s = 0; s < scalar.size(); ++s) {
+    b.scalar_bc[s] = parse_scalar_bc(scalar_bc[s]);
+    b.scalar_value[s] = scalar[s];
+  }
+  return b;
+}
+
+lattiflow::Mesh make_mesh(const FlatIn<double>& vertices, const FlatIn<int>& triangles) {
+  if (vertices.shape(0) % 3 || triangles.shape(0) % 3)
+    throw std::invalid_argument("mesh arrays must have 3 values per vertex / triangle");
+  lattiflow::Mesh m;
+  for (std::size_t k = 0; k < vertices.shape(0); k += 3)
+    m.vertices.push_back({vertices.data()[k], vertices.data()[k + 1], vertices.data()[k + 2]});
+  const int nv = int(m.vertices.size());
+  for (std::size_t k = 0; k < triangles.shape(0); k += 3) {
+    std::array<int, 3> t = {triangles.data()[k], triangles.data()[k + 1], triangles.data()[k + 2]};
+    for (int v : t)
+      if (v < 0 || v >= nv) throw std::invalid_argument("triangle refers to a missing vertex");
+    m.triangles.push_back(t);
+  }
+  return m;
+}
+
+lattiflow::GeometryOptions make_geometry_options(double scale, std::array<double, 3> offset,
+                                                 const std::string& method,
+                                                 std::array<double, 3> velocity,
+                                                 std::array<double, 3> angular_velocity) {
+  lattiflow::GeometryOptions o;
+  o.placement.scale = scale;
+  o.placement.offset = offset;
+  o.velocity = velocity;
+  o.angular_velocity = angular_velocity;
+  if (method == "auto") o.method = lattiflow::WallMethod::Auto;
+  else if (method == "interpolated") o.method = lattiflow::WallMethod::Interpolated;
+  else if (method == "staircase") o.method = lattiflow::WallMethod::Staircase;
+  else if (method == "ibm") o.method = lattiflow::WallMethod::IBM;
+  else
+    throw std::invalid_argument("unknown wall method '" + method +
+                                "' (use 'auto', 'interpolated', 'staircase' or 'ibm')");
+  return o;
+}
+
+std::pair<Flat<double>, Flat<int>> mesh_arrays(const lattiflow::Mesh& m) {
+  std::vector<double> v;
+  std::vector<int> t;
+  for (const auto& p : m.vertices) v.insert(v.end(), p.begin(), p.end());
+  for (const auto& p : m.triangles) t.insert(t.end(), p.begin(), p.end());
+  return {to_numpy(std::move(v)), to_numpy(std::move(t))};
+}
+
+lattiflow::PorousZone make_porous(double porosity, double permeability, double forchheimer) {
+  lattiflow::PorousZone z;
+  z.porosity = porosity;
+  z.permeability = permeability;
+  z.forchheimer = forchheimer;
+  return z;
+}
+
+// ---------------------------------------------------------------------------
+// Lifetime. Kokkos must be finalised after every solver has released its
+// device memory, but Python may still hold solvers when the interpreter exits.
+// So all live solvers are tracked and released first by finalize().
+// ---------------------------------------------------------------------------
+// Anything holding device memory that finalize() must release first.
+struct Releasable {
+  virtual void release() = 0;
+};
+std::set<Releasable*>& live_solvers() {
+  static std::set<Releasable*> s;
+  return s;
+}
+bool g_shut_down = false;
+
+void initialize(const std::vector<std::string>& args) {
+  if (g_shut_down)
+    throw std::runtime_error("Lattiflow was shut down and cannot be restarted in this process");
+  if (lattiflow::is_initialized()) return;
+  std::vector<std::string> store{"lattiflow"};
+  store.insert(store.end(), args.begin(), args.end());
+  std::vector<char*> argv;
+  for (auto& s : store) argv.push_back(s.data());
+  argv.push_back(nullptr);
+  int argc = int(store.size());
+  lattiflow::initialize(argc, argv.data());
+}
+
+class PySolver : public Releasable {
+ public:
+  PySolver(const std::string& lattice, std::array<int, 3> shape, double tau,
+           const std::string& device, const std::string& precision) {
+    initialize({});
+    sim_ = lattiflow::make_solver(make_config(lattice, shape, tau, device, precision));
+    live_solvers().insert(this);
+  }
+  ~PySolver() { live_solvers().erase(this); }
+  PySolver(const PySolver&) = delete;
+  PySolver& operator=(const PySolver&) = delete;
+
+  lattiflow::Solver& s() const {
+    if (!sim_) throw std::runtime_error("this solver was released because Lattiflow was shut down");
+    return *sim_;
+  }
+  void release() override { sim_.reset(); }
+
+ private:
+  std::unique_ptr<lattiflow::Solver> sim_;
+};
+
+class PyRefined : public Releasable {
+ public:
+  PyRefined(const std::string& lattice, std::array<int, 3> shape, double tau,
+            const std::string& device, const std::string& precision, int block_size) {
+    initialize({});
+    sim_ = lattiflow::make_refined_solver(make_config(lattice, shape, tau, device, precision),
+                                          block_size);
+    live_solvers().insert(this);
+  }
+  ~PyRefined() { live_solvers().erase(this); }
+  PyRefined(const PyRefined&) = delete;
+  PyRefined& operator=(const PyRefined&) = delete;
+
+  lattiflow::RefinedSolver& s() const {
+    if (!sim_) throw std::runtime_error("this solver was released because Lattiflow was shut down");
+    return *sim_;
+  }
+  void release() override { sim_.reset(); }
+
+ private:
+  std::unique_ptr<lattiflow::RefinedSolver> sim_;
+};
+
+void finalize() {
+  for (Releasable* p : live_solvers()) p->release();
+  if (lattiflow::is_initialized()) lattiflow::finalize();
+  g_shut_down = true;
+}
+
+}  // namespace
+
+NB_MODULE(_core, m) {
+  m.doc() = "Lattiflow C++ core (use the 'lattiflow' package instead of this module)";
+
+  m.def("initialize", &initialize, "args"_a = std::vector<std::string>{},
+        "Start Kokkos with optional command-line style arguments.");
+  m.def("finalize", &finalize, "Release all solvers and shut Kokkos down.");
+  m.def("is_initialized", &lattiflow::is_initialized);
+  m.def("load_stl", [](const std::string& path) { return mesh_arrays(lattiflow::load_stl(path)); });
+  m.def("save_stl", [](const FlatIn<double>& v, const FlatIn<int>& t, const std::string& path) {
+    lattiflow::save_stl(make_mesh(v, t), path);
+  });
+  m.def("sphere_mesh", [](std::array<double, 3> c, double r, int subdivisions) {
+    return mesh_arrays(lattiflow::sphere_mesh(c, r, subdivisions));
+  });
+  m.def("gpu_available", &lattiflow::gpu_available);
+
+  nb::class_<PySolver>(m, "Solver")
+      .def(nb::init<const std::string&, std::array<int, 3>, double, const std::string&,
+                    const std::string&>(),
+           "lattice"_a, "shape"_a, "tau"_a, "device"_a, "precision"_a)
+      // description
+      .def_prop_ro("lattice", [](const PySolver& p) { return lattiflow::to_string(p.s().config().lattice); })
+      .def_prop_ro("device", [](const PySolver& p) { return lattiflow::to_string(p.s().config().device); })
+      .def_prop_ro("precision",
+                   [](const PySolver& p) { return lattiflow::to_string(p.s().config().precision); })
+      .def_prop_ro("backend", [](const PySolver& p) { return p.s().backend(); })
+      .def_prop_ro("dim", [](const PySolver& p) { return p.s().dim(); })
+      .def_prop_ro("q", [](const PySolver& p) { return p.s().q(); })
+      .def_prop_ro("shape", [](const PySolver& p) { return p.s().shape(); })
+      .def_prop_ro("tau", [](const PySolver& p) { return p.s().config().tau; })
+      .def_prop_ro("viscosity", [](const PySolver& p) { return p.s().viscosity(); })
+      .def_prop_ro("num_cells", [](const PySolver& p) { return p.s().num_cells(); })
+      .def_prop_ro("num_fluid_cells", [](const PySolver& p) { return p.s().num_fluid_cells(); })
+      .def_prop_ro("memory_bytes", [](const PySolver& p) { return p.s().memory_bytes(); })
+      .def_prop_ro("time_step", [](const PySolver& p) { return p.s().time_step(); })
+      .def_prop_ro("last_mlups", [](const PySolver& p) { return p.s().last_mlups(); })
+      .def_prop_ro("last_run_seconds", [](const PySolver& p) { return p.s().last_run_seconds(); })
+      // state
+      .def("set_uniform",
+           [](PySolver& p, double rho, double ux, double uy, double uz) {
+             p.s().set_uniform(rho, ux, uy, uz);
+           })
+      .def("set_fields",
+           [](PySolver& p, const FlatIn<double>& rho, const FlatIn<double>& u) {
+             p.s().set_fields(to_vector(rho), to_vector(u));
+           })
+      .def("add_boundary",
+           [](PySolver& p, const std::string& kind, std::array<double, 3> velocity,
+              double density, const std::vector<std::string>& scalar_bc,
+              const std::vector<double>& scalar) {
+             return int(
+                 p.s().add_boundary(make_boundary(kind, velocity, density, scalar_bc, scalar)));
+           })
+      .def("add_geometry_mesh",
+           [](PySolver& p, const FlatIn<double>& vertices, const FlatIn<int>& triangles,
+              double scale, std::array<double, 3> offset, const std::string& method,
+              std::array<double, 3> velocity, std::array<double, 3> omega) {
+             return int(p.s().add_geometry(
+                 make_mesh(vertices, triangles),
+                 make_geometry_options(scale, offset, method, velocity, omega)));
+           })
+      .def("add_geometry_polygon",
+           [](PySolver& p, const FlatIn<double>& points, double scale,
+              std::array<double, 3> offset, const std::string& method,
+              std::array<double, 3> velocity, std::array<double, 3> omega) {
+             if (points.shape(0) % 2) throw std::invalid_argument("polygon needs (x, y) pairs");
+             lattiflow::Polygon poly;
+             for (std::size_t k = 0; k < points.shape(0); k += 2)
+               poly.points.push_back({points.data()[k], points.data()[k + 1]});
+             return int(p.s().add_geometry(
+                 poly, make_geometry_options(scale, offset, method, velocity, omega)));
+           })
+      .def("set_body_motion",
+           [](PySolver& p, int id, std::array<double, 3> velocity, std::array<double, 3> omega) {
+             if (id < 1 || id > 127) throw std::invalid_argument("body id must be 1..127");
+             p.s().set_body_motion(lattiflow::CellId(id), velocity, omega);
+           })
+      .def("body_position",
+           [](const PySolver& p, int id) {
+             if (id < 1 || id > 127) throw std::invalid_argument("body id must be 1..127");
+             return p.s().body_position(lattiflow::CellId(id));
+           })
+      .def("boundary_force",
+           [](const PySolver& p, int id, std::array<double, 3> centre) {
+             if (id < 1 || id > 127) throw std::invalid_argument("boundary id must be 1..127");
+             return p.s().boundary_force(lattiflow::CellId(id), centre);
+           })
+      .def("add_porous",
+           [](PySolver& p, double porosity, double permeability, double forchheimer) {
+             return int(p.s().add_porous(make_porous(porosity, permeability, forchheimer)));
+           })
+      .def("update_porous",
+           [](PySolver& p, int id, double porosity, double permeability, double forchheimer) {
+             if (id < 128 || id > 255) throw std::invalid_argument("porous id must be 128..255");
+             p.s().update_porous(lattiflow::CellId(id),
+                                 make_porous(porosity, permeability, forchheimer));
+           })
+      .def("update_boundary",
+           [](PySolver& p, int id, const std::string& kind, std::array<double, 3> velocity,
+              double density, const std::vector<std::string>& scalar_bc,
+              const std::vector<double>& scalar) {
+             if (id < 1 || id > 255) throw std::invalid_argument("boundary id must be 1..255");
+             p.s().update_boundary(lattiflow::CellId(id),
+                                   make_boundary(kind, velocity, density, scalar_bc, scalar));
+           })
+      // scalars and buoyancy
+      .def("add_scalar", [](PySolver& p, double d) { return p.s().add_scalar(d); })
+      .def_prop_ro("num_scalars", [](const PySolver& p) { return p.s().num_scalars(); })
+      .def("scalar_diffusivity", [](const PySolver& p, int s) { return p.s().scalar_diffusivity(s); })
+      .def("set_scalar_uniform",
+           [](PySolver& p, double v, int s) { p.s().set_scalar_uniform(v, s); })
+      .def("set_scalar", [](PySolver& p, const FlatIn<double>& c,
+                            int s) { p.s().set_scalar(to_vector(c), s); })
+      .def("scalar", [](const PySolver& p, int s) { return to_numpy(p.s().scalar(s)); })
+      .def("total_scalar", [](const PySolver& p, int s) { return p.s().total_scalar(s); })
+      .def("set_gravity",
+           [](PySolver& p, double gx, double gy, double gz) { p.s().set_gravity(gx, gy, gz); })
+      .def("set_buoyancy", [](PySolver& p, int s, double expansion, double reference) {
+        p.s().set_buoyancy(s, expansion, reference);
+      })
+      .def("set_geometry",
+           [](PySolver& p, const FlatIn<std::uint8_t>& ids) {
+             p.s().set_geometry(to_vector(ids));
+           })
+      .def("geometry", [](const PySolver& p) { return to_numpy(p.s().geometry()); })
+      .def("set_body_force",
+           [](PySolver& p, double fx, double fy, double fz) { p.s().set_body_force(fx, fy, fz); })
+      // time stepping: release the GIL so other Python threads keep running
+      .def(
+          "run", [](PySolver& p, int steps) { p.s().run(steps); }, "steps"_a,
+          nb::call_guard<nb::gil_scoped_release>())
+      // results
+      .def("density", [](const PySolver& p) { return to_numpy(p.s().density()); })
+      .def("velocity", [](const PySolver& p) { return to_numpy(p.s().velocity()); })
+      .def("total_mass", [](const PySolver& p) { return p.s().total_mass(); })
+      .def(
+          "write_vtk",
+          [](const PySolver& p, const std::string& path, const std::vector<std::string>& fields,
+             bool single, std::array<double, 3> spacing, std::array<double, 3> origin,
+             double time) {
+            return lattiflow::write_vtk(p.s(), path, make_vtk_options(fields, single, spacing, origin),
+                                        time);
+          },
+          "path"_a, "fields"_a, "single"_a, "spacing"_a, "origin"_a, "time"_a);
+
+  nb::class_<PyRefined>(m, "RefinedSolver")
+      .def(nb::init<const std::string&, std::array<int, 3>, double, const std::string&,
+                    const std::string&, int>(),
+           "lattice"_a, "shape"_a, "tau"_a, "device"_a, "precision"_a, "block_size"_a)
+      .def_prop_ro("block_size", [](const PyRefined& p) { return p.s().block_size(); })
+      .def_prop_ro("lattice", [](const PyRefined& p) { return lattiflow::to_string(p.s().config().lattice); })
+      .def_prop_ro("device", [](const PyRefined& p) { return lattiflow::to_string(p.s().config().device); })
+      .def_prop_ro("precision",
+                   [](const PyRefined& p) { return lattiflow::to_string(p.s().config().precision); })
+      .def_prop_ro("backend", [](const PyRefined& p) { return p.s().backend(); })
+      .def_prop_ro("num_levels", [](const PyRefined& p) { return p.s().num_levels(); })
+      .def("tau", [](const PyRefined& p, int level) { return p.s().tau(level); })
+      .def_prop_ro("num_cells", [](const PyRefined& p) { return p.s().num_cells(); })
+      .def_prop_ro("num_fluid_cells", [](const PyRefined& p) { return p.s().num_fluid_cells(); })
+      .def_prop_ro("memory_bytes", [](const PyRefined& p) { return p.s().memory_bytes(); })
+      .def_prop_ro("time_step", [](const PyRefined& p) { return p.s().time_step(); })
+      .def_prop_ro("last_mlups", [](const PyRefined& p) { return p.s().last_mlups(); })
+      .def_prop_ro("last_run_seconds", [](const PyRefined& p) { return p.s().last_run_seconds(); })
+      .def("blocks",
+           [](const PyRefined& p) {
+             std::vector<std::tuple<int, std::array<double, 3>, double>> out;
+             for (const auto& b : p.s().blocks()) out.emplace_back(b.level, b.lo, b.size);
+             return out;
+           })
+      .def("add_boundary",
+           [](PyRefined& p, const std::string& kind, std::array<double, 3> velocity,
+              double density, const std::vector<std::string>& scalar_bc,
+              const std::vector<double>& scalar) {
+             return int(
+                 p.s().add_boundary(make_boundary(kind, velocity, density, scalar_bc, scalar)));
+           })
+      .def("add_porous",
+           [](PyRefined& p, double porosity, double permeability, double forchheimer) {
+             return int(p.s().add_porous(make_porous(porosity, permeability, forchheimer)));
+           })
+      .def("update_porous",
+           [](PyRefined& p, int id, double porosity, double permeability, double forchheimer) {
+             if (id < 128 || id > 255) throw std::invalid_argument("porous id must be 128..255");
+             p.s().update_porous(lattiflow::CellId(id),
+                                 make_porous(porosity, permeability, forchheimer));
+           })
+      .def("update_boundary",
+           [](PyRefined& p, int id, const std::string& kind, std::array<double, 3> velocity,
+              double density, const std::vector<std::string>& scalar_bc,
+              const std::vector<double>& scalar) {
+             if (id < 1 || id > 255) throw std::invalid_argument("boundary id must be 1..255");
+             p.s().update_boundary(lattiflow::CellId(id),
+                                   make_boundary(kind, velocity, density, scalar_bc, scalar));
+           })
+      .def(
+          "build",
+          [](PyRefined& p, nb::object geometry,
+             const std::vector<std::tuple<std::array<double, 3>, std::array<double, 3>, int>>& boxes,
+             const std::vector<std::pair<int, int>>& near) {
+            lattiflow::GeometryFn fn;
+            if (!geometry.is_none()) {
+              nb::callable cb = nb::cast<nb::callable>(geometry);
+              // The callback receives (x, y, z) arrays and returns one id per point.
+              fn = [cb](std::size_t n, const double* x, const double* y, const double* z,
+                        lattiflow::CellId* ids) {
+                nb::object r = cb(to_numpy(std::vector<double>(x, x + n)),
+                                  to_numpy(std::vector<double>(y, y + n)),
+                                  to_numpy(std::vector<double>(z, z + n)));
+                auto a = nb::cast<FlatIn<std::uint8_t>>(r);
+                if (a.shape(0) != n)
+                  throw std::invalid_argument("geometry returned " + std::to_string(a.shape(0)) +
+                                              " ids for " + std::to_string(n) + " points");
+                std::copy(a.data(), a.data() + n, ids);
+              };
+            }
+            lattiflow::Refinement r;
+            for (const auto& [lo, hi, level] : boxes) r.boxes.push_back({lo, hi, level});
+            for (const auto& [id, level] : near) {
+              if (id < 1 || id > 255) throw std::invalid_argument("boundary id must be 1..255");
+              r.near.push_back({lattiflow::CellId(id), level});
+            }
+            p.s().build(fn, r);
+          },
+          "geometry"_a.none(), "boxes"_a, "near"_a)
+      .def("set_uniform",
+           [](PyRefined& p, double rho, double ux, double uy, double uz) {
+             p.s().set_uniform(rho, ux, uy, uz);
+           })
+      .def("set_body_force",
+           [](PyRefined& p, double fx, double fy, double fz) { p.s().set_body_force(fx, fy, fz); })
+      .def(
+          "run", [](PyRefined& p, int steps) { p.s().run(steps); }, "steps"_a,
+          nb::call_guard<nb::gil_scoped_release>())
+      .def("density", [](const PyRefined& p, int level) { return to_numpy(p.s().density(level)); })
+      .def("velocity",
+           [](const PyRefined& p, int level) { return to_numpy(p.s().velocity(level)); })
+      .def("level_map",
+           [](const PyRefined& p, int level) { return to_numpy(p.s().level_map(level)); })
+      .def("total_mass", [](const PyRefined& p) { return p.s().total_mass(); })
+      // scalars and buoyancy
+      .def("add_scalar", [](PyRefined& p, double d) { return p.s().add_scalar(d); })
+      .def_prop_ro("num_scalars", [](const PyRefined& p) { return p.s().num_scalars(); })
+      .def("scalar_diffusivity",
+           [](const PyRefined& p, int s) { return p.s().scalar_diffusivity(s); })
+      .def("set_scalar_uniform",
+           [](PyRefined& p, double v, int s) { p.s().set_scalar_uniform(v, s); })
+      .def("set_scalar",
+           [](PyRefined& p, nb::callable cb, int s) {
+             // The callback receives (x, y, z) arrays and returns one value per point.
+             p.s().set_scalar(
+                 [&cb](std::size_t n, const double* x, const double* y, const double* z,
+                       double* values) {
+                   nb::object r = cb(to_numpy(std::vector<double>(x, x + n)),
+                                     to_numpy(std::vector<double>(y, y + n)),
+                                     to_numpy(std::vector<double>(z, z + n)));
+                   auto a = nb::cast<FlatIn<double>>(r);
+                   if (a.shape(0) != n)
+                     throw std::invalid_argument("scalar function returned " +
+                                                 std::to_string(a.shape(0)) + " values for " +
+                                                 std::to_string(n) + " points");
+                   std::copy(a.data(), a.data() + n, values);
+                 },
+                 s);
+           })
+      .def("scalar",
+           [](const PyRefined& p, int level, int s) { return to_numpy(p.s().scalar(level, s)); })
+      .def("total_scalar", [](const PyRefined& p, int s) { return p.s().total_scalar(s); })
+      .def("set_gravity",
+           [](PyRefined& p, double gx, double gy, double gz) { p.s().set_gravity(gx, gy, gz); })
+      .def("set_buoyancy",
+           [](PyRefined& p, int s, double expansion, double reference) {
+             p.s().set_buoyancy(s, expansion, reference);
+           })
+      .def(
+          "write_vtk",
+          [](const PyRefined& p, const std::string& path, const std::vector<std::string>& fields,
+             bool single, std::array<double, 3> spacing, std::array<double, 3> origin,
+             double time) {
+            return lattiflow::write_vtk(p.s(), path, make_vtk_options(fields, single, spacing, origin),
+                                        time);
+          },
+          "path"_a, "fields"_a, "single"_a, "spacing"_a, "origin"_a, "time"_a);
+
+  nb::class_<lattiflow::VtkSeries>(m, "VtkSeries")
+      .def(
+          "__init__",
+          [](lattiflow::VtkSeries* self, const std::string& prefix,
+             const std::vector<std::string>& fields, bool single, std::array<double, 3> spacing,
+             std::array<double, 3> origin, double dt) {
+            new (self) lattiflow::VtkSeries(prefix, make_vtk_options(fields, single, spacing, origin),
+                                            dt);
+          },
+          "prefix"_a, "fields"_a, "single"_a, "spacing"_a, "origin"_a, "dt"_a)
+      .def("write", [](lattiflow::VtkSeries& s, const PySolver& p) { return s.write(p.s()); })
+      .def("write", [](lattiflow::VtkSeries& s, const PyRefined& p) { return s.write(p.s()); })
+      .def_prop_ro("pvd_path", &lattiflow::VtkSeries::pvd_path)
+      .def("__len__", &lattiflow::VtkSeries::size);
+}

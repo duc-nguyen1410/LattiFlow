@@ -1,0 +1,31 @@
+[build-system]
+requires = ["scikit-build-core>=0.10", "nanobind>=2.0"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "lattiflow"
+version = "0.1.0"
+description = "Lattice Boltzmann flow solver for GPUs and CPUs (Kokkos)"
+readme = "readme.md"
+requires-python = ">=3.9"
+dependencies = ["numpy"]
+
+[project.optional-dependencies]
+test = ["pytest"]
+examples = ["matplotlib"]
+
+[tool.scikit-build]
+minimum-version = "0.10"
+cmake.build-type = "Release"
+build-dir = "build/python-{wheel_tag}"
+wheel.packages = ["python/lattiflow"]
+sdist.exclude = ["backup", "third_party", "build"]
+
+# The C++ examples and tests are not part of the Python package.
+[tool.scikit-build.cmake.define]
+LATTIFLOW_BUILD_EXAMPLES = "OFF"
+LATTIFLOW_BUILD_TESTS = "OFF"
+LATTIFLOW_BUILD_PYTHON = "ON"
+
+[tool.pytest.ini_options]
+testpaths = ["python/tests"]

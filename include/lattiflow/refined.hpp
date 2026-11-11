@@ -1,0 +1,166 @@
+// Block-structured, statically refined lattice Boltzmann solver.
+//
+// The domain is a level-0 grid of nx x ny (x nz) cells, split into cubic
+// blocks of B^dim cells (B = 16 by default, or 32 / 64: larger blocks have
+// less halo overhead per cell but refine in coarser pieces, and the level-0
+// grid must be a multiple of B). A block can be refined into 2^dim blocks of the next
+// level (half the cell size); neighbouring blocks differ by at most one level
+// (2:1 balance, enforced automatically). Each level advances with its own time
+// step (local time stepping: a level-L cell is updated 2^L times per level-0
+// step) and relaxation time tau_L = 2^L (tau_0 - 1/2) + 1/2, so the viscosity
+// is the same everywhere in physical units. Velocities and densities are in
+// the same lattice units on every level.
+//
+// The refinement is static: it is chosen once by build() and never changes.
+//
+//   auto sim = lattiflow::make_refined_solver(cfg);           // cfg.nx, ny multiples of 16
+//   auto wall = sim->add_boundary({lattiflow::BoundaryType::Wall});
+//   lattiflow::Refinement r;
+//   r.boxes.push_back({{40, 40, 0}, {80, 80, 0}, 1});      // level-0 units
+//   r.near.push_back({wall, 1});                           // refine around walls
+//   sim->build(geometry, r);
+//   sim->run(1000);                                        // level-0 steps
+//   auto u = sim->velocity(1);                             // resampled at level 1
+//
+// Blocks exchange data through a one-cell halo. A neighbour on the same level
+// is read in place; a halo cell facing another level is rebuilt from that
+// level's moments (density, momentum, stress, rescaled non-equilibrium part),
+// interpolated in space and, for the second fine sub-step, in time.
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "lattiflow/lattiflow.hpp"
+
+namespace lattiflow {
+
+// Refine every block overlapping the box [lo, hi) (level-0 units) to `level`.
+struct RefineBox {
+  std::array<double, 3> lo{0.0, 0.0, 0.0};
+  std::array<double, 3> hi{0.0, 0.0, 0.0};
+  int level = 1;
+};
+// Refine every block that contains cells with boundary id `id` to `level`.
+struct RefineNear {
+  CellId id = 1;
+  int level = 1;
+};
+struct Refinement {
+  std::vector<RefineBox> boxes;
+  std::vector<RefineNear> near;
+};
+
+// Geometry: write the cell id (kFluid or a registered boundary id) of the n
+// cells whose centres are (x[k], y[k], z[k]), in level-0 units: level-0 cell
+// (i, j) spans [i, i+1) x [j, j+1). Called for every level, so curved shapes
+// are resolved at the local cell size. z is 0 in 2D.
+using GeometryFn = std::function<void(std::size_t n, const double* x, const double* y,
+                                      const double* z, CellId* ids)>;
+// Initial scalar field: write values[k] at the cell centres, as for GeometryFn.
+using ScalarFn = std::function<void(std::size_t n, const double* x, const double* y,
+                                    const double* z, double* values)>;
+
+// One level on the bounding box of its blocks, in that level's cells: lower
+// corner and size, and per cell (C order, x slowest like the other fields)
+// whether this level owns it (1) or the cell belongs to another level (0).
+struct LevelBox {
+  std::array<int, 3> lo{0, 0, 0};
+  std::array<int, 3> n{0, 0, 0};
+  std::vector<std::uint8_t> owned;
+};
+
+struct BlockInfo {
+  int level;                   // refinement level (0 = coarsest)
+  std::array<double, 3> lo;    // lower corner, level-0 units
+  double size;                 // edge length, level-0 units (block_size / 2^level)
+};
+
+class RefinedSolver {
+ public:
+  static constexpr int kDefaultBlockSize = 16;
+  virtual ~RefinedSolver() = default;
+
+  // ---- description -------------------------------------------------------
+  virtual const Config& config() const = 0;  // nx, ny, nz, tau: level 0
+  virtual int dim() const = 0;
+  virtual int block_size() const = 0;  // cells per block edge
+  virtual std::string backend() const = 0;
+  virtual int num_levels() const = 0;  // after build()
+  virtual double tau(int level) const = 0;
+  virtual std::vector<BlockInfo> blocks() const = 0;
+  virtual long long num_cells() const = 0;        // cells of all levels
+  virtual long long num_fluid_cells() const = 0;  // fluid cells of all levels
+  virtual std::size_t memory_bytes() const = 0;
+
+  // ---- setup ---------------------------------------------------------------
+  // Boundary behaviours as for Solver; register them before build().
+  virtual CellId add_boundary(const Boundary& boundary) = 0;
+  virtual void update_boundary(CellId id, const Boundary& boundary) = 0;
+  // Porous zones as for Solver::add_porous (permeability in level-0 units).
+  // A zone must not touch a refinement interface (build() reports it).
+  virtual CellId add_porous(const PorousZone& zone) = 0;
+  virtual void update_porous(CellId id, const PorousZone& zone) = 0;
+  // Create the blocks, evaluate the geometry and start at rest (rho = 1).
+  // geometry may be empty (all fluid).
+  virtual void build(const GeometryFn& geometry, const Refinement& refinement) = 0;
+  virtual void set_uniform(double rho, double ux, double uy, double uz = 0.0) = 0;
+  // Body force per unit volume in level-0 lattice units (scaled per level).
+  virtual void set_body_force(double fx, double fy, double fz = 0.0) = 0;
+
+  // ---- time stepping -----------------------------------------------------
+  virtual void run(int steps) = 0;  // level-0 time steps
+  virtual long long time_step() const = 0;
+
+  // ---- results -------------------------------------------------------------
+  // Fields resampled on the uniform grid of `level` (shape nx 2^level x
+  // ny 2^level (x nz 2^level), C order like Solver): finer data is averaged,
+  // coarser data repeated. Boundary cells report their boundary's values.
+  virtual std::vector<double> density(int level) const = 0;
+  virtual std::vector<double> velocity(int level) const = 0;  // (dim, ...)
+  // Refinement level of the block covering each cell of that grid.
+  virtual std::vector<int> level_map(int level) const = 0;
+  // Raw data of one level on its bounding box (for output such as VTK):
+  // field kDensity, kVelocity (dim components, component-major), kCellId, or
+  // kScalar + s. Cells the level does not own hold 0.
+  static constexpr int kCellId = -1, kDensity = 0, kVelocity = 1, kScalar = 2;
+  virtual LevelBox level_box(int level) const = 0;
+  virtual std::vector<double> level_values(int level, int field) const = 0;
+  // Fluid mass in level-0 cell volumes.
+  virtual double total_mass() const = 0;
+
+  // ---- scalars and buoyancy (as in Solver) --------------------------------
+  // Advection-diffusion on D2Q5 / D3Q7 carried by the flow on every level
+  // (the diffusivity is in level-0 lattice units and is scaled per level like
+  // the viscosity). Boundaries act through Boundary::scalar_bc / scalar_value.
+  // May be called before or after build(); initial value 0.
+  virtual int add_scalar(double diffusivity) = 0;
+  virtual int num_scalars() const = 0;
+  virtual double scalar_diffusivity(int s = 0) const = 0;
+  virtual void set_scalar_uniform(double value, int s = 0) = 0;  // after build()
+  virtual void set_scalar(const ScalarFn& values, int s = 0) = 0;  // after build()
+  // Scalar s resampled on the uniform grid of `level`, like density().
+  virtual std::vector<double> scalar(int level, int s = 0) const = 0;
+  virtual double total_scalar(int s = 0) const = 0;  // level-0 cell volumes
+  // Boussinesq force F = -g sum_s beta_s (C_s - C0_s), as Solver::set_buoyancy.
+  virtual void set_gravity(double gx, double gy, double gz = 0.0) = 0;
+  virtual void set_buoyancy(int s, double expansion, double reference = 0.0) = 0;
+
+  // ---- performance of the last run() call --------------------------------
+  virtual double last_run_seconds() const = 0;
+  // Million cell updates per second; a level-L cell counts 2^L updates per step.
+  virtual double last_mlups() const = 0;
+};
+
+// Create a refined solver with blocks of block_size^dim cells (16, 32 or 64)
+// for D2Q9, D3Q19 or D3Q27. nx, ny (and nz in 3D) must be multiples of
+// block_size.
+std::unique_ptr<RefinedSolver> make_refined_solver(
+    const Config& config, int block_size = RefinedSolver::kDefaultBlockSize);
+
+}  // namespace lattiflow

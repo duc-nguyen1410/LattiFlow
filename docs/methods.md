@@ -1,0 +1,751 @@
+# Lattiflow numerical methods
+
+This document explains every algorithm in Lattiflow: what equation it solves, the
+formulas, and where the code is. It is written to be read next to the source.
+Each section ends with a **Code** line naming the file and function.
+
+All quantities are in **lattice units**: cell size Δx = 1, time step Δt = 1,
+reference density 1. Physical units are the user's business (choose Δx, Δt
+and scale velocities, viscosity and forces accordingly).
+
+Contents
+
+1. [The lattice Boltzmann method](#1-the-lattice-boltzmann-method)
+2. [Velocity sets](#2-velocity-sets)
+3. [Shifted populations](#3-shifted-populations)
+4. [One time step: pull streaming + BGK collision](#4-one-time-step-pull-streaming--bgk-collision)
+5. [Body force (Guo forcing)](#5-body-force-guo-forcing)
+6. [Boundary conditions](#6-boundary-conditions)
+7. [Scalar transport (temperature, concentration)](#7-scalar-transport)
+8. [Buoyancy (Boussinesq)](#8-buoyancy-boussinesq)
+9. [Porous media (Brinkman–Forchheimer)](#9-porous-media-brinkmanforchheimer)
+10. [Bodies: rasterisation of STL meshes and polygons](#10-bodies-rasterisation-of-stl-meshes-and-polygons)
+11. [Interpolated bounce-back (Bouzidi)](#11-interpolated-bounce-back-bouzidi)
+12. [Force and torque by momentum exchange](#12-force-and-torque-by-momentum-exchange)
+13. [Immersed boundary method (moving bodies)](#13-immersed-boundary-method-moving-bodies)
+14. [Grid refinement (RefinedSolver)](#14-grid-refinement-refinedsolver)
+15. [Output: VTK files](#15-output-vtk-files)
+16. [Implementation notes (GPU / CPU)](#16-implementation-notes-gpu--cpu)
+17. [References](#17-references)
+
+---
+
+## 1. The lattice Boltzmann method
+
+The fluid is described by populations $f_i(\mathbf{x}, t)$: the density of
+particles at cell $\mathbf{x}$ moving with the discrete velocity
+$\mathbf{c}_i$. Density and momentum are moments:
+
+$$
+\rho = \sum_i f_i, \qquad \rho\mathbf{u} = \sum_i \mathbf{c}_i f_i \;(+\,\mathbf{F}/2,\ \text{see §5}).
+$$
+
+Each time step, every population first relaxes towards a local equilibrium
+(collision) and then moves one cell along its velocity (streaming). With the
+BGK (single-relaxation-time) collision:
+
+$$
+f_i(\mathbf{x} + \mathbf{c}_i, t + 1) = f_i(\mathbf{x}, t) + \omega\left[f_i^{eq}(\mathbf{x}, t) - f_i(\mathbf{x}, t)\right],
+\qquad \omega = 1/\tau,
+$$
+
+with the second-order equilibrium
+
+$$
+f_i^{eq} = w_i \rho\left[1 + 3\,\mathbf{c}_i\cdot\mathbf{u} + \tfrac{9}{2}(\mathbf{c}_i\cdot\mathbf{u})^2 - \tfrac{3}{2}\mathbf{u}\cdot\mathbf{u}\right].
+$$
+
+A Chapman–Enskog expansion shows that this recovers the weakly compressible
+Navier–Stokes equations
+
+$$
+\partial_t \rho + \nabla\cdot(\rho\mathbf{u}) = 0, \qquad
+\partial_t(\rho\mathbf{u}) + \nabla\cdot(\rho\mathbf{u}\mathbf{u}) = -\nabla p + \nabla\cdot\left[\rho\nu(\nabla\mathbf{u} + \nabla\mathbf{u}^T)\right] + \mathbf{F},
+$$
+
+with pressure $p = c_s^2 \rho$, sound speed $c_s^2 = 1/3$ and kinematic viscosity
+
+$$
+\nu = c_s^2(\tau - \tfrac12) = (\tau - \tfrac12)/3 .
+$$
+
+Things to keep in mind when choosing parameters:
+
+- **Stability:** $\tau > 1/2$. Values very close to 1/2 (high Reynolds number on
+  a coarse grid) make BGK unstable.
+- **Compressibility error:** the method is accurate when the Mach number
+  $|\mathbf{u}|/c_s$ is small; keep $|\mathbf{u}| \lesssim 0.1$ (errors grow as $Ma^2$).
+- **Wall position and τ:** with BGK the effective position of bounce-back
+  walls drifts slightly with τ (measured: sphere drag −0.7 % at τ = 0.6,
+  −2.7 % at τ = 1). Use τ ≲ 0.8 for accurate wall forces.
+
+**Code:** `flow_cell()` in `include/lattiflow/detail/solver_impl.hpp`.
+
+## 2. Velocity sets
+
+A set "DdQq" has q velocities in d dimensions. Each comes with weights $w_i$
+and the index of the opposite velocity `opp(i)` (used by bounce-back).
+
+| Set | Use | Velocities | Weights | $c_s^2$ |
+|---|---|---|---|---|
+| D2Q9 | 2D flow | rest, 4 axis, 4 diagonal | 4/9, 1/9, 1/36 | 1/3 |
+| D3Q19 | 3D flow (default) | rest, 6 faces, 12 edges | 1/3, 1/18, 1/36 | 1/3 |
+| D3Q27 | 3D flow, better isotropy | + 8 corners | 8/27, 2/27, 1/54, 1/216 | 1/3 |
+| D2Q5 | 2D scalars | rest, 4 axis | 1/3, 1/6 | 1/3 |
+| D3Q7 | 3D scalars | rest, 6 faces | 1/4, 1/8 | 1/4 |
+
+The 3D sets share one ordering (rest, faces, edges, corners), so D3Q7 and
+D3Q19 are prefixes of D3Q27. A `static_assert` checks at compile time that
+each set's weights sum to 1, its first moments vanish, its second moments are
+isotropic with the stated $c_s^2$, and `opp` is correct.
+
+**Code:** `include/lattiflow/detail/stencils.hpp`.
+
+## 3. Shifted populations
+
+Lattiflow stores $g_i = f_i - w_i$ instead of $f_i$. At rest ($\rho = 1$,
+$\mathbf{u} = 0$) all $g_i$ are zero, so memory holds only small deviations.
+This matters in single precision: a float has 7 significant digits, and
+storing $f_i \approx w_i$ would waste most of them on the constant part.
+
+Because $\sum_i w_i = 1$ and $\sum_i w_i \mathbf{c}_i = 0$:
+
+$$
+\rho = 1 + \sum_i g_i, \qquad \rho\mathbf{u} = \sum_i \mathbf{c}_i g_i,
+$$
+
+and the BGK update keeps the same form for $g$ (the shift cancels in
+$g + \omega(g^{eq} - g)$). The shifted equilibrium is
+
+$$
+g_i^{eq} = w_i\left[(\rho - 1) + \rho\left(3\,\mathbf{c}_i\cdot\mathbf{u} + \tfrac92(\mathbf{c}_i\cdot\mathbf{u})^2 - \tfrac32 u^2\right)\right].
+$$
+
+The total mass is (number of fluid cells) + $\sum g$, summed in double
+precision; it is conserved to round-off in double.
+
+**Code:** `geq()` and `sum_shifted()` in `solver_impl.hpp`.
+
+## 4. One time step: pull streaming + BGK collision
+
+Lattiflow uses the **pull** scheme with two population buffers (`g_` and
+`g_next_`). One kernel does everything for one cell:
+
+1. **Stream (pull):** read $g_i$ from the upstream neighbour
+   $\mathbf{x} - \mathbf{c}_i$ (post-collision values of the previous step).
+   If that neighbour is a boundary cell, use a boundary rule instead (§6).
+2. **Moments:** $\rho$, $\mathbf{u}$ (with the Guo half force, §5).
+3. **Collide:** $g_i^{new} = g_i + \omega(g_i^{eq} - g_i) + S_i$ and write it to
+   the second buffer.
+
+Then the buffers are swapped. Every population is read once and written once
+per step, which is the minimum memory traffic for a two-buffer scheme. The
+domain is periodic in every direction unless boundary cells close it
+(`wrap()` handles the periodic index).
+
+There are three compiled variants of the kernel, chosen per `run()` call:
+
+| Variant | When | Extra work |
+|---|---|---|
+| `General = false` | fully periodic, no force | none (fastest) |
+| `General = true` | boundary cells, porous zones, a force, or IBM bodies | reads cell ids, boundary rules, force |
+| `Scalars = true` | scalars present | also updates every scalar at the same cell |
+
+**Code:** `StreamCollide` and `KokkosSolver::run_kernel()` in `solver_impl.hpp`.
+
+## 5. Body force (Guo forcing)
+
+A force density $\mathbf{F}(\mathbf{x})$ (body force, buoyancy, porous drag,
+IBM force) enters in two places (Guo, Zheng & Shi 2002):
+
+- the velocity includes half the force:
+  $\mathbf{u} = (\sum_i \mathbf{c}_i g_i + \mathbf{F}/2)/\rho$;
+- a source term is added in the collision:
+
+$$
+S_i = \left(1 - \frac{\omega}{2}\right) w_i\left[3\,\mathbf{c}_i\cdot\mathbf{F} + 9(\mathbf{c}_i\cdot\mathbf{u})(\mathbf{c}_i\cdot\mathbf{F}) - 3\,\mathbf{u}\cdot\mathbf{F}\right].
+$$
+
+This is second-order accurate and free of discrete-lattice artefacts. All
+velocities that Lattiflow reports include the half-force correction.
+
+The force per cell is assembled by `Forcing::at()`:
+
+$$
+\mathbf{F}(\mathbf{x}) = \mathbf{F}_{body} + \sum_s \mathbf{b}_s\, C_s(\mathbf{x}) + \mathbf{f}_{IBM}(\mathbf{x}),
+$$
+
+(the buoyancy terms are explained in §8, the IBM field in §13).
+
+**Code:** `Forcing` and the `General` branch of `flow_cell()` in `solver_impl.hpp`.
+
+## 6. Boundary conditions
+
+Any cell can be a boundary cell. Its id (1–127) selects an entry of a small
+table (`BcEntry`): type, velocity, density, and scalar conditions. Boundary
+cells are never updated; they only decide what flows *out of* them into the
+fluid. The wall sits half-way between the fluid cell and the boundary cell.
+
+In the pull scheme, the population $g_i(\mathbf{x})$ that would come from a
+boundary cell at $\mathbf{x} - \mathbf{c}_i$ is replaced using the fluid
+cell's own post-collision values $g^*$ of the previous step.
+
+**Wall and velocity inlet** — half-way bounce-back with the moving-wall term
+(Ladd 1994):
+
+$$
+g_i(\mathbf{x}) = g^*_{\bar i}(\mathbf{x}) + 6\, w_i\, \rho_w\, \mathbf{c}_i\cdot\mathbf{u}_w ,
+$$
+
+where $\bar i$ = `opp(i)`, $\mathbf{u}_w$ the wall (or inlet) velocity and
+$\rho_w$ the boundary density (1 by default). A resting wall is $\mathbf{u}_w = 0$.
+
+**Pressure outlet** — anti-bounce-back with the local fluid velocity
+$\mathbf{u}$ (computed from the cell's own $g^*$):
+
+$$
+g_i(\mathbf{x}) = -g^*_{\bar i}(\mathbf{x}) + 2 w_i\left[\rho_w\left(1 + \tfrac92(\mathbf{c}_i\cdot\mathbf{u})^2 - \tfrac32 u^2\right) - 1\right].
+$$
+
+This imposes the density $\rho_w$ (i.e. the pressure $\rho_w/3$) at the wall
+position. The $-1$ comes from the population shift (§3).
+
+**Periodic** — the default on every domain edge without boundary cells.
+
+**Code:** `pull_cell()` in `solver_impl.hpp`; table entries from `make_bc_entry()`.
+
+## 7. Scalar transport
+
+Up to four scalar fields $C_s$ (temperature, salinity, a dye, ...) obey the
+advection–diffusion equation
+
+$$
+\partial_t C + \nabla\cdot(C\mathbf{u}) = \nabla\cdot(D\nabla C).
+$$
+
+Each scalar has its own populations $h_i$ on a smaller lattice (D2Q5 / D3Q7,
+which is enough for a scalar) with a linear equilibrium and BGK relaxation:
+
+$$
+h_i^{eq} = w_i C\left(1 + \frac{\mathbf{c}_i\cdot\mathbf{j}}{c_s^2}\right), \qquad
+D = c_s^2\left(\tau_s - \tfrac12\right),
+$$
+
+with $c_s^2 = 1/3$ (D2Q5) or $1/4$ (D3Q7), and $C = \sum_i h_i$.
+
+**Advecting with the mass flux.** The equilibrium uses $\mathbf{j} = \rho\mathbf{u}$
+(including the Guo half force), not $\mathbf{u}$. In steady flow
+$\nabla\cdot(\rho\mathbf{u}) = 0$ exactly, so a uniform scalar stays exactly
+uniform; with $\mathbf{u}$ a spurious source $C\,\nabla\cdot\mathbf{u} = O(Ma^2)$
+would appear in this weakly compressible model.
+
+**Shift.** Like the flow, scalar populations are stored shifted,
+$k_i = h_i - w_i C_{ref}$, with $C_{ref}$ the mean of the initial field.
+
+**Boundaries** (per boundary id and per scalar):
+
+| Condition | Rule | Meaning |
+|---|---|---|
+| zero flux | $k_i = k^*_{\bar i}$ | bounce-back: insulated wall |
+| value $C_w$ | $k_i = -k^*_{\bar i} + 2 w_i (C_w - C_{ref})$ | anti-bounce-back: fixed temperature / concentration |
+| outflow | $k_i = k^*_i$ (own cell) | zero normal gradient (first order) |
+
+Defaults: velocity inlets impose a value, pressure outlets are outflow, walls
+are zero flux.
+
+**Fused update.** The scalars are updated inside the flow kernel, right after
+the flow at the same cell, so the advecting flux never leaves registers and
+the cell ids are read once.
+
+**Code:** `ScalarSet::update()`, `fill_scalar()`, `compute_scalar()` in `solver_impl.hpp`.
+
+## 8. Buoyancy (Boussinesq)
+
+With gravity $\mathbf{g}$ and expansion coefficients $\beta_s$, each buoyant
+scalar adds a force
+
+$$
+\mathbf{F} = -\rho_0\,\mathbf{g} \sum_s \beta_s (C_s - C_{0,s}),
+$$
+
+(Boussinesq: density changes only act through gravity). For temperature,
+$\beta > 0$ and warm fluid rises; for salinity $\beta < 0$ in this sign
+convention (salty fluid sinks). Several scalars give double-diffusive
+convection (salt fingers).
+
+In the code the reference values are folded into the uniform part:
+$\mathbf{F} = \mathbf{f} + \sum_s \mathbf{b}_s C_s(\mathbf{x})$ with
+$\mathbf{b}_s = -\mathbf{g}\beta_s$ and $\mathbf{f} = \mathbf{F}_{body} + \sum_s \mathbf{g}\beta_s C_{0,s}$.
+$C_s(\mathbf{x})$ is the value stored by the scalar update of the previous
+step (one step lag, which is consistent with the first-order coupling).
+
+**Code:** `KokkosSolver::forcing()` and `Forcing::at()` in `solver_impl.hpp`.
+
+## 9. Porous media (Brinkman–Forchheimer)
+
+Porous zones (ids 128–255) are fluid cells that feel the drag of an
+unresolved solid matrix. Lattiflow uses the generalised LBM of Guo & Zhao (2002),
+which solves
+
+$$
+\partial_t\mathbf{u} + (\mathbf{u}\cdot\nabla)\frac{\mathbf{u}}{\varepsilon} = -\frac{1}{\rho}\nabla(\varepsilon p) + \nu\nabla^2\mathbf{u} + \mathbf{F}, \qquad
+\mathbf{F} = -\frac{\varepsilon\nu}{K}\mathbf{u} - \frac{\varepsilon F_\varepsilon}{\sqrt K}|\mathbf{u}|\mathbf{u} + \varepsilon\mathbf{G},
+$$
+
+for the superficial (Darcy) velocity $\mathbf{u}$, porosity $\varepsilon$,
+permeability $K$ and body force $\mathbf{G}$. The Forchheimer coefficient
+defaults to Ergun's $F_\varepsilon = 1.75/\sqrt{150\,\varepsilon^3}$.
+
+Because the drag depends on $\mathbf{u}$, the velocity is found from a
+quadratic equation:
+
+$$
+\mathbf{v} = \frac{\mathbf{j} + \varepsilon\mathbf{G}/2}{\rho}, \quad
+c_0 = \tfrac12\left(1 + \frac{\varepsilon\nu}{2K}\right), \quad
+c_1 = \frac{\varepsilon F_\varepsilon}{2\sqrt K}, \quad
+\mathbf{u} = \frac{\mathbf{v}}{c_0 + \sqrt{c_0^2 + c_1|\mathbf{v}|}} .
+$$
+
+The equilibrium and the Guo source get a factor $1/\varepsilon$ on their
+quadratic terms:
+
+$$
+g_i^{eq} = w_i\left[(\rho-1) + \rho\left(3\,\mathbf{c}_i\cdot\mathbf{u} + \frac{1}{\varepsilon}\left(\tfrac92(\mathbf{c}_i\cdot\mathbf{u})^2 - \tfrac32u^2\right)\right)\right],
+\quad
+S_i = \left(1-\frac\omega2\right)w_i\left[3\,\mathbf{c}_i\cdot\mathbf{F} + \frac1\varepsilon\left(9(\mathbf{c}_i\cdot\mathbf{u})(\mathbf{c}_i\cdot\mathbf{F}) - 3\,\mathbf{u}\cdot\mathbf{F}\right)\right].
+$$
+
+With $\varepsilon = 1$, $K \to \infty$ this is exactly the clear-fluid scheme,
+so clear and porous cells share one kernel.
+
+Known limitation: with BGK, very low permeabilities ($\sqrt{K}$ below about one
+cell) give a τ-dependent error in the thin Brinkman layer at walls. A
+two-relaxation-time collision (roadmap) would remove it.
+
+**Code:** `porous_flow()`, `make_porous_entry()` and the porous branch of `flow_cell()` in `solver_impl.hpp`.
+
+## 10. Bodies: rasterisation of STL meshes and polygons
+
+`add_geometry()` turns a closed surface (a triangle mesh in 3D, a polygon in
+2D) into grid information. First the shape is placed:
+$\mathbf{x}_{lattice} = s\,\mathbf{x} + \mathbf{o}$ (scale and offset).
+Cell $(i, j, k)$ spans $[i, i+1)\times[j, j+1)\times[k, k+1)$; its centre is
+at $(i + \tfrac12, j + \tfrac12, k + \tfrac12)$.
+
+**STL reading.** Binary STL is recognised by its size
+($84 + 50 \times$ triangle count bytes; the header text cannot be trusted
+because many binary files also start with "solid"), otherwise the file is read
+as ASCII. Duplicate vertices are merged.
+
+**Inside cells (ray parity).** For every row of cell centres along x, a ray
+along +x is intersected with all triangles (3D) or edges (2D). Sorting the
+crossing points, cells between the 1st and 2nd, 3rd and 4th, ... crossing are
+inside (even–odd rule). A tiny offset of the ray (≈10⁻⁷ cells) keeps it off
+mesh edges and vertices, where a crossing could be counted twice. The mesh
+must be closed (watertight); its triangle orientation does not matter here.
+
+**Link fractions.** For every fluid cell $\mathbf{x}_f$ next to the body and
+every direction $\mathbf{c}_k$ that points into an inside cell, the segment
+$\mathbf{x}_f + s\,\mathbf{c}_k$, $s \in [0, 1]$, is intersected with the
+surface (Möller–Trumbore ray–triangle test in 3D, segment–segment in 2D). The
+smallest $s$ is the link fraction $q_k \in (0, 1]$: the wall is at distance
+$q_k|\mathbf{c}_k|$ from the cell centre. To make this fast, triangles are
+first sorted into bins of 4×4×4 cells. If no crossing is found (grazing
+link), $q = 1/2$ (plain bounce-back); $q$ is kept ≥ 10⁻³.
+
+**Code:** `rasterize()`, `fill_rows()`, `make_links()`, `load_stl()` in `src/geometry.cpp`.
+
+## 11. Interpolated bounce-back (Bouzidi)
+
+Plain half-way bounce-back puts the wall exactly half-way between cells, so a
+curved body becomes a staircase and its effective shape changes with the grid.
+Interpolated bounce-back (Bouzidi, Firdaouss & Lallemand 2001) uses the link
+fraction $q$ to place the wall at its true position. For the population
+$i = \bar k$ coming back into a fluid cell $\mathbf{x}$ whose link $k$ hits the
+wall (linear version):
+
+$$
+g_i(\mathbf{x}) =
+\begin{cases}
+2q\, g^*_k(\mathbf{x}) + (1 - 2q)\, g^*_k(\mathbf{x} - \mathbf{c}_k), & q < \tfrac12,\\[4pt]
+\dfrac{1}{2q}\, g^*_k(\mathbf{x}) + \dfrac{2q - 1}{2q}\, g^*_i(\mathbf{x}), & q \ge \tfrac12 .
+\end{cases}
+$$
+
+For $q = 1/2$ both reduce to plain bounce-back. The rule is linear and its
+coefficients sum to one, so it can be applied to the shifted populations
+directly. If the second cell $\mathbf{x} - \mathbf{c}_k$ needed for $q < 1/2$ is
+not fluid (a gap one cell wide), plain bounce-back is used for that link.
+Bodies added with `add_geometry()` are static walls (velocity 0).
+
+Measured: Schäfer–Turek cylinder (D = 20 cells) drag error +0.06 % versus
++1.7 % with staircase bounce-back.
+
+**Storage.** Only fluid cells next to a body have link data: a per-cell row
+index (`link_row_`, −1 for most cells) into a small table of $q$ values per
+direction (`link_q_`, −1 where a link does not hit a body).
+
+**Code:** `interpolated_bb()` and `pull_cell()` in `solver_impl.hpp`; `KokkosSolver::add_body()`.
+
+## 12. Force and torque by momentum exchange
+
+The force of the fluid on a wall is the momentum carried across its links
+each time step (Ladd 1994; Mei et al. 2002). For every link from a fluid cell
+$\mathbf{x}$ along $\mathbf{c}_k$ into a cell of the body, the population
+$f^*_k(\mathbf{x})$ goes into the wall and $f_{\bar k}(\mathbf{x})$ comes back,
+so the body receives
+
+$$
+\Delta\mathbf{P} = \mathbf{c}_k\left[f^*_k(\mathbf{x}) + f_{\bar k}(\mathbf{x})\right], \qquad
+\mathbf{F} = \sum_{\text{links}} \Delta\mathbf{P}, \qquad
+\mathbf{T} = \sum_{\text{links}} (\mathbf{x}_w - \mathbf{x}_c)\times\Delta\mathbf{P},
+$$
+
+with the returning population computed by the same (interpolated) bounce-back
+rule as in the time step, and the torque arm taken at the wall point
+$\mathbf{x}_w = \mathbf{x} + q\,\mathbf{c}_k$ relative to the chosen centre
+$\mathbf{x}_c$. With shifted populations, $f = g + w$, hence the $+2w_k$ in the
+code. This works for any boundary id (bodies, channel walls, a moving lid).
+
+**Code:** `MomentumExchange` and `KokkosSolver::boundary_force()` in `solver_impl.hpp`.
+
+## 13. Immersed boundary method (moving bodies)
+
+Bounce-back needs the body to coincide with grid cells, which is awkward when
+it moves. The immersed boundary method (IBM) instead represents the surface by
+**markers** that move freely, and makes the fluid follow the body through a
+force spread near the surface. Lattiflow uses explicit direct forcing with
+several iterations (multi-direct forcing, Wang et al. 2008) and Peskin's
+4-point regularised delta function.
+
+**Markers.** The surface is cut into small patches, one marker per patch at
+position $\mathbf{X}_m$ with weight $w_m$ (patch area in 3D, length in 2D):
+
+- triangles are split until every edge is ≤ 0.7 cells, then one marker per
+  triangle at its centroid;
+- markers that fall in the same bin of 0.7 cells are merged (weighted mean
+  position, summed weight), so a mesh much finer than the grid does not create
+  needless markers;
+- every marker is moved 0.5 cell **inward** along the surface normal (marker
+  retraction, Breugem 2012). The delta function smears the surface over about
+  two cells, which makes the body act about half a cell larger; retraction
+  compensates. The value 0.5 was calibrated on circular Couette flow (torque)
+  and checked independently on the Schäfer–Turek cylinder: both errors drop
+  from +9 % / +5.6 % to below 0.6 %. The inward direction comes from the sign
+  of the enclosed volume (3D) or area (2D).
+
+**Delta function.** In $d$ dimensions
+$\delta(\mathbf{r}) = \prod_a \phi(r_a)$ with
+
+$$
+\phi(r) =
+\begin{cases}
+\tfrac18\left(3 - 2|r| + \sqrt{1 + 4|r| - 4r^2}\right), & |r| < 1,\\
+\tfrac18\left(5 - 2|r| - \sqrt{-7 + 12|r| - 4r^2}\right), & 1 \le |r| < 2,\\
+0, & \text{otherwise},
+\end{cases}
+$$
+
+so each marker talks to 4×4 (2D) or 4×4×4 (3D) cells.
+
+**Algorithm per time step** (before the stream-collide kernel):
+
+1. Compute $\rho$ and the velocity without IBM force,
+   $\mathbf{u}_0 = (\mathbf{j} + \mathbf{F}_{other}/2)/\rho$, from the
+   post-streaming populations, for the cells in a box around each body.
+2. Start from a zero IBM force field $\mathbf{f}(\mathbf{x}) = 0$ and zero
+   marker forces $\mathbf{F}_m = 0$. Repeat 4 times:
+   - interpolate the velocity at each marker,
+     $\mathbf{u}_m = \sum_{\mathbf{x}} \left(\mathbf{u}_0 + \mathbf{f}/(2\rho)\right)\delta(\mathbf{x} - \mathbf{X}_m)$,
+     and $\rho_m$ the same way;
+   - force correction $\Delta\mathbf{F}_m = 2\rho_m(\mathbf{U}_m - \mathbf{u}_m)$,
+     where $\mathbf{U}_m$ is the body velocity at the marker; this is the
+     force that would make the Guo velocity equal $\mathbf{U}_m$;
+   - accumulate $\mathbf{F}_m \mathrel{+}= \Delta\mathbf{F}_m$ and spread
+     $\mathbf{f}(\mathbf{x}) \mathrel{+}= \Delta\mathbf{F}_m w_m \delta(\mathbf{x} - \mathbf{X}_m)$.
+3. Run the normal stream-collide kernel with $\mathbf{f}$ added to the force (§5).
+4. Move the markers (below).
+
+The iterations are needed because the delta functions of neighbouring markers
+overlap: a single pass leaves a slip velocity at the surface.
+
+**Prescribed rigid motion.** Each body has a centre $\mathbf{c}$ (the centroid
+of its surface), a velocity $\mathbf{V}$ and an angular velocity
+$\boldsymbol\Omega$ (constant until `set_body_motion()` changes them). The
+surface velocity is $\mathbf{U}_m = \mathbf{V} + \boldsymbol\Omega\times(\mathbf{X}_m - \mathbf{c})$.
+After the step, markers move exactly as a rigid body:
+$\mathbf{X}_m \leftarrow \mathbf{c} + \mathbf{V} + R\,(\mathbf{X}_m - \mathbf{c})$, $\mathbf{c} \leftarrow \mathbf{c} + \mathbf{V}$,
+where $R$ is the rotation by the angle $|\boldsymbol\Omega|$ about $\boldsymbol\Omega$
+(Rodrigues' formula). Using the exact rotation instead of
+$\mathbf{X} \mathrel{+}= \mathbf{U}$ avoids the slow outward drift of explicit
+integration.
+
+**Force and torque on the body.** The fluid pushes the body with minus the
+force the markers apply:
+
+$$
+\mathbf{F}_{body} = -\sum_m \mathbf{F}_m w_m + V_b\,\frac{\Delta\mathbf{V}}{\Delta t}, \qquad
+\mathbf{T}_{body} = -\sum_m (\mathbf{X}_m - \mathbf{x}_c)\times\mathbf{F}_m w_m .
+$$
+
+The second term is the inertia of the fluid inside the body (volume $V_b$,
+which moves with the body), following Uhlmann (2005); it only matters while
+the body accelerates. Notes:
+
+- with a body force $\mathbf{G}$, the markers also hold the force on the fluid
+  inside the body: subtract $\mathbf{G} V_b$ to get the drag;
+- the rotational inertia of the enclosed fluid is not included (it matters
+  only for angular acceleration);
+- a sudden start in a small periodic box sends sound waves around that make
+  the instantaneous force oscillate; average it in time.
+
+No cell is marked as solid: the body moves freely, also across periodic
+boundaries, and the fluid inside follows it.
+
+**Cost.** Steps 1–4 are about 15 small kernels per time step; their cost
+depends on the number of markers, not on the grid size.
+
+**Code:** `include/lattiflow/detail/ibm.hpp` (`make_markers`, `merge_markers`,
+`peskin4`, `IbmMoments`, `IbmInterpolate`, `IbmSpread`, `IbmMove`) and
+`KokkosSolver::ibm_forcing()`, `ibm_move()`, `ibm_force()` in `solver_impl.hpp`.
+
+## 14. Grid refinement (RefinedSolver)
+
+The `RefinedSolver` uses smaller cells only where they are needed. It is a
+separate class from the regular `Solver` (which stays simple for teaching and
+2D work), but it calls the **same cell update** (`flow_cell()`), so on a grid
+without refinement both give identical results.
+
+### 14.1 Blocks and levels
+
+The level-0 grid is cut into square (2D) or cubic (3D) **blocks** of $B^d$
+cells, $B$ = 16 (default), 32 or 64; the grid size must be a multiple of $B$.
+A block can be **split** into $2^d$ children on the next level, each with
+cells half as large. Level $L$ has cell size $\Delta x_L = 2^{-L}$ (in level-0
+cells); at most 8 levels. The blocks that are not split (the leaves of the
+tree) hold the data.
+
+Each block is stored with a one-cell **halo** around it, so it has
+$(B+2)^d$ cells. Two population arrays per level, indexed
+`g(cell, i, block)` (`LayoutLeft`: one block's cells contiguous, x fastest).
+
+- A neighbour block **on the same level** is not copied into the halo: the
+  kernel reads its cells directly through a neighbour table
+  `nbr(direction, block)` (27 directions in 3D, with periodic wrap).
+- Halo cells that face a **coarser or finer** level are filled before every
+  step (§14.4–14.5).
+
+### 14.2 Building the tree
+
+`build()` takes the geometry (a function returning cell ids at given points),
+refinement **boxes** (region + level) and **near** rules (refine around
+boundary id X up to level L). Starting from all level-0 blocks it repeats
+until nothing changes:
+
+1. **Boxes:** a level-$L$ leaf that overlaps a box asking for a level $> L$ is split.
+2. **Near:** every other level-$L$ leaf is sampled at the resolution of its
+   children ($(2B)^d$ points); if any sample has an id that should be refined
+   beyond $L$, the leaf is split.
+3. **2:1 balance:** neighbouring leaves (across faces, edges and corners,
+   periodic) may differ by at most one level; a leaf two or more levels
+   coarser than a neighbour is split.
+
+The 2:1 rule means every interface is between level $L$ and $L+1$ only.
+
+Restrictions, checked by `build()`: the $2^d$ fine cells under a coarse halo
+cell must have the same id, and porous zones may not touch a level interface
+(the interface rebuild has no porous model).
+
+### 14.3 Scaling between levels (acoustic scaling)
+
+All levels use the same lattice velocities, so $\Delta t_L = \Delta x_L = 2^{-L}$:
+level $L+1$ makes two steps for every step of level $L$. To keep the physical
+viscosity the same on every level:
+
+$$
+\tau_L = 2^L\left(\tau_0 - \tfrac12\right) + \tfrac12, \qquad
+\tau_{s,L} = 2^L \frac{D}{c_s^2} + \tfrac12 \;\text{(scalars)} .
+$$
+
+A body force per unit mass in level-$L$ lattice units is $\mathbf{F}_L = 2^{-L}\mathbf{F}_0$
+(this includes buoyancy). Porous zones scale as $K_L = 4^L K_0$ (permeability
+is an area) and $F_\varepsilon/\sqrt{K}$ as $2^{-L}$.
+
+Note that $\tau_L$ grows with $L$: fine levels run at larger τ. Keep $\tau_0$
+small enough that the finest level is still accurate (§1).
+
+### 14.4 Time stepping
+
+`run()` calls `step_level(0, w = 0)`; `step_level(L, w)` advances level $L$
+by one of its own time steps:
+
+1. **Fill halos** of level $L$ that face another level (`HaloFill`), at the
+   current time of level $L$.
+2. **Stream + collide** all interior cells (`BlockStreamCollide`, which calls
+   `flow_cell()` and the scalar update), then swap the two buffers.
+3. **Store moments** (`StoreMoments`) of the cells that another level needs:
+   the previous record moves to `mom_old`, the new one goes to `mom_new`.
+4. If level $L+1$ exists: `step_level(L+1, 0)`, then `step_level(L+1, 1/2)`.
+
+So while the fine level runs, the coarse records `mom_old` / `mom_new` hold
+the coarse state at the start and at the end of the coarse step, and the fine
+level interpolates between them with weight $w = 0$ (first sub-step) and
+$w = 1/2$ (second sub-step).
+
+### 14.5 What is exchanged: moments, not populations
+
+Populations cannot simply be copied between levels, because their
+non-equilibrium part depends on τ and Δx. Lattiflow therefore exchanges
+**moments** and rebuilds the populations on the receiving level.
+
+A record per cell holds (with shifted populations):
+
+- 2D (8 values): $\delta\rho$, $j_x$, $j_y$, $S_{xx}$, $S_{yy}$, $S_{xy}$, $S_{xyy}$, $S_{xxy}$
+- 3D (17 values): $\delta\rho$, $\mathbf{j}$, the six $S_{ab}$, the six $S_{abb}$
+  ($a \ne b$) and $S_{xyz}$
+- per scalar: $C - C_{ref}$ and its flux $\mathbf{J} = \sum_i \mathbf{c}_i k_i$
+
+where $S_{ab} = \sum_i c_{ia}c_{ib}\, g_i$ and $S_{abb} = \sum_i c_{ia}c_{ib}^2\, g_i$.
+Records are kept only for the cells that feed an interface.
+
+**Rebuild** (`rebuild()`): from a record and the target level's τ,
+
+1. $\mathbf{u} = (\mathbf{j} + \mathbf{F}_s/2)/\rho$ with the force of the source level;
+2. non-equilibrium stress $\Pi^{neq}_{ab} = S_{ab} - \delta\rho\, c_s^2\delta_{ab} - \rho u_a u_b$;
+3. third-order non-equilibrium coefficients $a_{abb} = S_{abb} - c_s^2 j_a$ (and $a_{xyz}$);
+4. post-collision populations
+
+$$
+g_i^* = g_i^{eq}(\delta\rho, \mathbf{u}) + w_i\left[(1-\omega_t)\,\sigma\left(\tfrac92\,Q_i\!:\!\Pi^{neq} + H^{(3)}_i\right) - (1-\omega_t)\tfrac32\,\mathbf{c}_i\cdot\mathbf{F}_t\right] + \left(1-\tfrac{\omega_t}{2}\right) w_i\left[3(\mathbf{c}_i - \mathbf{u})\cdot\mathbf{F}_t + 9(\mathbf{c}_i\cdot\mathbf{u})(\mathbf{c}_i\cdot\mathbf{F}_t)\right],
+$$
+
+with $Q_{i,ab} = c_{ia}c_{ib} - c_s^2\delta_{ab}$, $\omega_t$ and $\mathbf{F}_t$
+of the target level, and $H^{(3)}_i$ the third-order Hermite term built from
+the $a_{abb}$ (for D3Q19, whose third-order Hermite polynomials are not all
+independent, pairs are combined as $3(a_1+a_2)(h_1+h_2) + (a_1-a_2)(h_1-h_2)$).
+
+**Rescaling.** The non-equilibrium part is proportional to $\tau\,\Delta x$
+(Dupuis & Chopard 2003), so it is multiplied by
+
+$$
+\sigma = \frac{\tau_t\,\Delta x_t}{\tau_s\,\Delta x_s}:\qquad
+\sigma_{c\to f} = \frac{\tau_{L}}{2\,\tau_{L-1}}, \qquad
+\sigma_{f\to c} = \frac{2\,\tau_{L}}{\tau_{L+1}} .
+$$
+
+Scalars are rebuilt the same way (linear equilibrium + rescaled
+non-equilibrium flux, with the scalar τ).
+
+**Coarse → fine halo cell.** The fine halo cell lies a quarter coarse cell
+from the centre of its coarse cell in each direction. Its record is
+
+1. interpolated in **time**: $m = (1-w)\,m_{old} + w\,m_{new}$;
+2. interpolated in **space** (linear): $m \mathrel{+}= \sum_d \pm\tfrac14\,\partial_d m$,
+   with central differences of the coarse cell's face neighbours (one-sided
+   next to a wall, zero if both are missing). A face neighbour that is
+   itself refined contributes the average of its $2^d$ fine records,
+   converted to coarse scaling first (`to_coarse()`: stress and third-order
+   parts rescaled, momentum shifted by the force difference);
+3. rebuilt with $\sigma_{c\to f}$.
+
+**Fine → coarse halo cell.** The average of the $2^d$ fine records under it
+(at the end of the fine sub-steps, so no time interpolation), rebuilt with
+$\sigma_{f\to c}$.
+
+### 14.6 Outputs on refined grids
+
+- `density()`, `velocity()`, `scalar()` on a chosen level $M$: cells of finer
+  levels are averaged, coarser cells repeated.
+- `level_values()` / `level_box()`: raw data of one level on its bounding box
+  (used by the VTK writer).
+- `total_mass()` $= \sum_L 2^{-dL}\sum_{\text{fluid cells}}(1 + \sum_i g_i)$ (cell volume weights).
+- MLUPS counts $2^L$ updates per level-$L$ cell per level-0 step.
+
+Measured cost: on the GPU a refined run reaches 65–85 % of the regular
+solver's speed per cell update (more kernel launches and the interface work).
+
+**Code:** `include/lattiflow/detail/refined_impl.hpp` (`make_leaves`,
+`create_levels`, `step_level`, `BlockStreamCollide`, `StoreMoments`,
+`HaloFill`, `rebuild`, `to_coarse`), API in `include/lattiflow/refined.hpp`.
+
+## 15. Output: VTK files
+
+Lattiflow writes VTK XML files that ParaView and VisIt open directly.
+
+- **Format:** VTK ImageData (`.vti`), raw binary data appended after the XML
+  header (little-endian, 64-bit size headers). This is compact and fast, and
+  needs no compression library. Values are Float32 by default
+  (`single_precision`), Float64 on request.
+- **Regular solver:** one `.vti` per snapshot; cell centres are the points of
+  the image (point data). Velocity always has 3 components (z = 0 in 2D) so
+  ParaView's vector tools work. Fields: density, velocity, optional pressure
+  $p - p_0 = c_s^2(\rho - 1)$ in lattice units, cell id, scalars.
+- **Refined solver:** a `.vtm` multiblock file plus one `.vti` per level in a
+  folder. Each level covers its bounding box with **cell data** at spacing
+  $2^{-L}$; cells of that box that the level does not own get the standard
+  `vtkGhostType` flag 32 (hidden), so ParaView shows each region at its finest
+  level. A `level` array is added.
+- **Time series:** `VtkSeries` writes `prefix_000123.vti` files and rewrites a
+  `.pvd` collection after every snapshot (so a half-finished run can be
+  opened). Writing the same step again replaces its entry.
+- **Safe writes:** every file is written to `name.tmp` and then renamed, so a
+  viewer never reads a half-written file. Numbers in XML use the "C" locale
+  with 17 digits.
+
+**Code:** `src/vtk.cpp`, API in `include/lattiflow/vtk.hpp`.
+
+## 16. Implementation notes (GPU / CPU)
+
+- **Kokkos** provides one source for CUDA GPUs and OpenMP CPUs. The device is
+  chosen at run time; every kernel is compiled for both.
+- **Memory layout** follows the device. GPU: `LayoutLeft`, x fastest
+  ("structure of arrays"), so neighbouring threads (neighbouring x) read
+  neighbouring memory (coalesced). CPU: `LayoutRight`, directions fastest,
+  so one thread walks contiguous memory. `cell_coords()` maps a flat thread
+  index to (x, y, z) in the matching order.
+- **Unrolled loops over directions.** Velocity tables are `constexpr`
+  function-local arrays and loops are unrolled (`LATTIFLOW_UNROLL`), so on the GPU
+  the velocities become constants in the instructions.
+- **Precision.** Single or double, chosen at run time. In single precision
+  every constant is cast to `Real` so no FP64 instructions are issued
+  (consumer GPUs run FP64 at 1/32–1/64 speed). Reductions (mass, forces) are
+  accumulated in double.
+- **Read-only cache.** The input buffer is accessed through a `const`,
+  `RandomAccess` view, which lets the GPU use its read-only data cache.
+- **Cell index type** is `int` (cheaper arithmetic on GPUs); grids are limited
+  to $2^{31}-1$ cells per device, which is beyond any device memory anyway.
+- **Memory:** two population buffers plus one byte of cell id per cell:
+  `2 × cells × Q × bytes + cells`. A grid that does not fit is rejected before
+  allocation with a clear message.
+
+## 17. References
+
+- Bouzidi M., Firdaouss M., Lallemand P. (2001) Momentum transfer of a
+  Boltzmann-lattice fluid with boundaries. *Phys. Fluids* 13, 3452.
+- Breugem W.-P. (2012) A second-order accurate immersed boundary method for
+  fully resolved simulations of particle-laden flows. *J. Comput. Phys.* 231, 4469.
+- Dupuis A., Chopard B. (2003) Theory and applications of an alternative
+  lattice Boltzmann grid refinement algorithm. *Phys. Rev. E* 67, 066707.
+- Guo Z., Zheng C., Shi B. (2002) Discrete lattice effects on the forcing term
+  in the lattice Boltzmann method. *Phys. Rev. E* 65, 046308.
+- Guo Z., Zhao T. S. (2002) Lattice Boltzmann model for incompressible flows
+  through porous media. *Phys. Rev. E* 66, 036304.
+- Krüger T. et al. (2017) *The Lattice Boltzmann Method: Principles and
+  Practice.* Springer. (General reference for §1–§6.)
+- Ladd A. J. C. (1994) Numerical simulations of particulate suspensions via a
+  discretized Boltzmann equation. *J. Fluid Mech.* 271, 285.
+- Lehmann M. et al. (2022) Accuracy and performance of the lattice Boltzmann
+  method with 64-bit, 32-bit, and customized 16-bit number formats.
+  *Phys. Rev. E* 106, 015308.
+- Mei R., Yu D., Shyy W., Luo L.-S. (2002) Force evaluation in the lattice
+  Boltzmann method involving curved geometry. *Phys. Rev. E* 65, 041203.
+- Peskin C. S. (2002) The immersed boundary method. *Acta Numerica* 11, 479.
+- Schäfer M., Turek S. (1996) Benchmark computations of laminar flow around a
+  cylinder. *Notes Numer. Fluid Mech.* 52, 547.
+- Skordos P. A. (1993) Initial and boundary conditions for the lattice
+  Boltzmann method. *Phys. Rev. E* 48, 4823.
+- Uhlmann M. (2005) An immersed boundary method with direct forcing for the
+  simulation of particulate flows. *J. Comput. Phys.* 209, 448.
+- Wang Z., Fan J., Luo K. (2008) Combined multi-direct forcing and immersed
+  boundary method for simulating flows with moving particles.
+  *Int. J. Multiphase Flow* 34, 283.

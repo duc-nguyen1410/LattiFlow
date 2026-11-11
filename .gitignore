@@ -1,0 +1,20 @@
+# Build output
+build/
+__pycache__/
+.pytest_cache/
+*.egg-info/
+
+# Local copies of edited files and the Kokkos source (setup_wsl_env.sh downloads it)
+backup/
+third_party/
+
+# Editor / assistant settings with machine-specific paths
+.vscode/
+.claude/
+
+# Files written by the examples when run from the project root
+/*.png
+/*.csv
+*.vti
+*.vtm
+*.pvd

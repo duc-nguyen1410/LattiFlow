@@ -1,0 +1,708 @@
+# **Lattiflow**: lattice Boltzmann flow solver
+
+A fast Lattice Boltzmann solver that runs on GPUs and CPUs through
+[Kokkos](https://kokkos.org), and is meant to be easy to drive: from Python
+with NumPy arrays, or through a small C++ API.
+
+```python
+import numpy as np, lattiflow
+
+sim = lattiflow.Solver((800, 200), tau=0.572, device="gpu", precision="single")
+wall   = sim.add_boundary("wall")
+inlet  = sim.add_boundary("velocity", velocity=(0.06, 0))
+outlet = sim.add_boundary("pressure", density=1.0)
+ids = np.zeros(sim.shape, np.uint8)
+ids[:, [0, -1]] = wall; ids[0, 1:-1] = inlet; ids[-1, 1:-1] = outlet
+x, y = np.indices(sim.shape)
+ids[(x - 200)**2 + (y - 101)**2 <= 20**2] = wall        # cylinder
+sim.geometry = ids
+sim.run(60_000)
+u = sim.velocity()                                     # NumPy, shape (2, 800, 200)
+```
+
+![Vorticity and dye behind a cylinder at Re = 100](docs/cylinder.png)
+
+*`examples/cylinder.py`, Re = 100: 60 000 steps take about 4 s of solver time on an
+RTX 2000 Ada (single precision), 11 s including 3 000 field copies for the probe.*
+
+## Status
+
+| | |
+|---|---|
+| Flow lattices | 2D: **D2Q9** · 3D: **D3Q19** (default), **D3Q27** (option for fully turbulent flows) |
+| Scalars | up to 4 advection–diffusion fields (temperature, salinity, concentration, dye) on **D2Q5** (2D) / **D3Q7** (3D), carried by the flow; fixed-value, zero-flux and outflow boundaries |
+| Buoyancy | Boussinesq: scalars act back on the flow through gravity → natural, Rayleigh–Bénard and double-diffusive (thermohaline) convection |
+| Precision | double (default) or single, chosen at run time |
+| Collision | BGK (single relaxation time) |
+| Boundaries | periodic, no-slip / moving walls, velocity inlet, pressure outlet (any cell can be a boundary) |
+| Forcing | uniform body force plus per-cell buoyancy (Guo scheme) |
+| Bodies | STL meshes (3D) and polygons (2D): static bodies with interpolated bounce-back; moving bodies (prescribed translation + rotation) with the immersed boundary method; force and torque |
+| Porous media | REV-scale porous zones (Guo & Zhao 2002 Brinkman–Forchheimer): porosity, permeability, Ergun or custom Forchheimer drag; mixed with clear fluid, walls, scalars and buoyancy; both solvers. Pore-scale: solid grains as wall cells |
+| Grid refinement | separate `RefinedSolver` (D2Q9, D3Q19, D3Q27): static block-structured refinement, blocks of 16^d (or 32^d, 64^d) cells, any number of levels, boxes and automatic refinement around chosen boundaries, local time stepping; scalars and buoyancy included |
+| Devices | CUDA GPU and OpenMP CPU, **chosen at run time** in the same build |
+| Interfaces | Python package `lattiflow` (NumPy in/out) and C++ library |
+| Output | VTK ImageData (`.vti`, binary) + `.pvd` time series for ParaView / VisIt |
+| Validation | Taylor–Green, Poiseuille, Couette, lid-driven cavity (Ghia), inlet/outlet channel, cylinder shedding; scalar diffusion, advection–diffusion, conduction, conservation; heated cavity (de Vahl Davis), Rayleigh–Bénard and salt-finger onset |
+
+### Roadmap
+1. ~~Library + runtime device/lattice/precision selection + MLUPS timing~~ (done)
+2. ~~Walls, inlets/outlets, body force; Poiseuille + cavity validation~~ (done)
+3. ~~Python package: `pip install`, NumPy in/out~~ (done) · still to do: zero-copy GPU
+   arrays for CuPy/PyTorch, point probes (avoid copying whole fields)
+4. ~~VTK output for ParaView~~ (done) · possible later: compressed / parallel (MPI) VTK files
+5. ~~Scalar transport on D2Q5 / D3Q7, carried by the flow~~ (done) ·
+   ~~Boussinesq buoyancy with several scalars (thermal and double-diffusive
+   convection)~~ (done) · ~~scalars fused into the flow kernel~~ (done) ·
+   possible next: a second-order outflow condition
+6. Static grid refinement (`RefinedSolver`): ~~2D, blocks + halo, several levels,
+   boxes + refine-near-boundaries, validated~~ (done) · ~~3D (D3Q19 / D3Q27)~~
+   (done) · ~~scalars and buoyancy on refined grids~~ (done) · ~~VTK output
+   (one ImageData per level, hidden ghost cells)~~ (done)
+7. Physics extensions: ~~porous media (REV Brinkman–Forchheimer zones)~~ (done) ·
+   ~~bodies from STL / polygons with interpolated bounce-back, force and torque~~
+   (done) · ~~immersed boundary method, bodies with prescribed motion~~ (done) ·
+   next: spring-mounted / free rigid bodies (FSI), IBM on refined grids,
+   multiphase flow
+8. Later: TRT / MRT / cumulant / HRR collision (TRT also removes the τ-dependent
+   wall error in porous zones), LES, MPI
+
+## Layout
+
+```
+Lattiflow/
+├── include/lattiflow/lattiflow.hpp   public API (plain C++, no Kokkos needed)
+├── include/lattiflow/vtk.hpp         VTK output: write_vtk(), VtkSeries
+├── include/lattiflow/refined.hpp     block-refined solver API (RefinedSolver)
+├── include/lattiflow/geometry.hpp    STL meshes, polygons, rasterisation
+├── include/lattiflow/detail/         Kokkos kernels and velocity sets (internal)
+├── src/lattiflow.cpp                 library: Kokkos setup, solver factory
+├── src/vtk.cpp                       VTK XML ImageData / .pvd writer
+├── src/refined.cpp                   refined solver factory (dispatch on the lattice)
+├── src/refined_<lattice>.cpp         refined kernels per lattice (block sizes 16 / 32 / 64)
+├── python/lattiflow/__init__.py      Python API (lattiflow.Solver)
+├── python/src/bindings.cpp           nanobind bindings -> lattiflow._core
+├── python/tests/                     pytest suite (API, physics, VTK read-back)
+├── examples/run.cpp                  lattiflow_run: runner / benchmark
+├── examples/cavity.cpp               lattiflow_cavity: lid-driven cavity vs Ghia et al.
+├── examples/cylinder.py              flow past a cylinder (Python, vortex street, Strouhal)
+├── examples/convection.py            Rayleigh–Bénard convection and salt fingers (Python)
+├── examples/cylinder_refined.py      cylinder on a refined grid vs a uniform fine grid
+├── tests/test_taylor_green.cpp       validation: periodic flow, all lattices/precisions/devices
+├── tests/test_boundaries.cpp         validation: Poiseuille, Couette, cavity, inlet/outlet
+├── tests/test_scalar.cpp             validation: passive scalar (diffusion, advection, walls)
+├── tests/test_convection.cpp         validation: buoyancy (heated cavity, convection onsets)
+├── tests/test_porous.cpp             validation: porous zones (Darcy, Forchheimer, Brinkman, layers)
+├── tests/test_geometry.cpp           validation: bodies (Schäfer–Turek cylinder, sphere array)
+├── tests/test_ibm.cpp                validation: immersed boundary (static, moving, rotating bodies)
+├── tests/test_refined.cpp            validation: refined grids (Couette, Poiseuille, 3 levels, mass)
+├── tests/test_refined_3d.cpp         validation: refined grids in 3D (D3Q19, D3Q27)
+├── scripts/setup_wsl_env.sh          one-time: conda env + Kokkos build
+├── scripts/build.sh                  configure + build + test (add `release --no-test` to skip tests)
+├── scripts/install_python.sh         pip install the Python package into the env (-e: editable)
+├── pyproject.toml                    Python packaging (scikit-build-core + nanobind)
+├── CMakePresets.json                 cmake --preset release | debug
+├── docs/methods.md                   numerical methods (formulas, references)
+├── docs/code-guide.md                how to read the source
+├── docs/*.png                        images for this readme
+├── third_party/                      Kokkos tarball, downloaded by setup (not in git)
+└── backup/                           local copies of files before edits (not in git)
+```
+
+## Get started (WSL / Linux, no sudo needed)
+
+**You need:** Linux or WSL2 on Windows, an NVIDIA GPU with its driver (on WSL
+the normal Windows driver is enough), `git`, and
+[Miniforge](https://github.com/conda-forge/miniforge) installed in
+`~/miniforge3` (the scripts look for it there). If you don't have Miniforge yet:
+
+```bash
+curl -L -O "https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-$(uname)-$(uname -m).sh"
+bash Miniforge3-$(uname)-$(uname -m).sh -b -p ~/miniforge3
+~/miniforge3/bin/conda init bash      # then open a new terminal
+```
+
+0. **Get the code.**
+   ```bash
+   git clone https://github.com/duc-nguyen1410/LattiFlow.git
+   cd LattiFlow
+   ```
+1. **One-time setup.** Creates the `LattiFlow` conda env
+   (GCC 12, CMake, CUDA 12.4 `nvcc`, Python tools), downloads Kokkos 5.1.0 and
+   builds it with CUDA + OpenMP into the env. The default GPU target is `ADA89`
+   (RTX 40xx / RTX 2000 Ada); for another GPU set `KOKKOS_ARCH`, e.g.
+   `KOKKOS_ARCH=AMPERE86 bash scripts/setup_wsl_env.sh` for an RTX 30xx
+   ([list of names](https://kokkos.org/kokkos-core-wiki/get-started/configuration-guide.html)).
+   ```bash
+   bash scripts/setup_wsl_env.sh
+   ```
+2. **Build and test.**
+   ```bash
+   bash scripts/build.sh                     # build + all tests (about 20 minutes)
+   bash scripts/build.sh release --no-test   # build only
+   ```
+   The script raises the stack limit (`ulimit -s unlimited`): the CUDA
+   compilers need more than the default 8 MB for the kernel files and otherwise
+   crash with "internal compiler error: Segmentation fault" at random places.
+   Do the same if you run `cmake --build` yourself.
+3. **Run.**
+   ```bash
+   export OMP_PROC_BIND=spread OMP_PLACES=threads
+   ./build/release/lattiflow_run --lattice D2Q9 --device gpu --size 2048 --steps 2000
+   ./build/release/lattiflow_run --dim 3 --device gpu --precision single --size 256   # D3Q19
+   ./build/release/lattiflow_run --dim 3 --device gpu --precision single --walls      # with walls
+   ./build/release/lattiflow_cavity --re 100 --n 128 --device gpu                     # vs Ghia
+   ```
+   `--dim 3` picks D3Q19; use `--lattice D3Q27` for the 27-velocity set.
+   `lattiflow_run` prints the speed in MLUPS (million lattice updates per second)
+   plus mass and accuracy checks.
+4. **Install the Python package** (into the `LattiFlow` env) and run an example:
+   ```bash
+   bash scripts/install_python.sh        # or: bash scripts/install_python.sh -e  (editable)
+   conda activate LattiFlow
+   python examples/cylinder.py --device gpu   # saves cylinder.png
+   ```
+
+## Using it from Python
+
+```python
+import lattiflow
+
+lattiflow.initialize(num_threads=8)    # optional; starts automatically otherwise
+
+sim = lattiflow.Solver((256, 256, 128),           # 3D -> D3Q19 by default
+                       lattice="D3Q19",           # or "D3Q27"; 2D shapes use "D2Q9"
+                       tau=0.6, device="gpu",     # "cpu", "gpu" or "auto"
+                       precision="single")        # or "double"
+
+sim.set_uniform(rho=1.0, u=(0.02, 0, 0))      # or sim.set_fields(rho, u) with arrays
+wall = sim.add_boundary("wall")               # no-slip; velocity=(...) -> moving wall
+inlet = sim.add_boundary("velocity", velocity=(0.05, 0, 0))
+outlet = sim.add_boundary("pressure", density=1.0)
+sim.geometry = ids                            # uint8 array, shape sim.shape, 0 = fluid
+sim.body_force = (1e-6, 0, 0)                 # optional
+
+sim.run(1000)
+rho = sim.density()        # (nx, ny, nz)       rho[x, y, z]
+u = sim.velocity()         # (3, nx, ny, nz)    u[component, x, y, z]
+print(sim.mlups, sim.mass(), sim.viscosity, sim.backend)
+
+sim.update_boundary(inlet, "velocity", velocity=(0.08, 0, 0))   # e.g. ramp the inflow
+```
+
+- Arrays come back as fresh NumPy arrays (one device-to-host copy, no extra copy).
+- `run()` releases the GIL, so other Python threads keep working meanwhile.
+- `lattiflow.gpu_available()` tells whether the build has a GPU backend.
+- The package sets `OMP_PROC_BIND=spread` / `OMP_PLACES=threads` unless you set
+  them yourself. For small grids on the CPU, use few threads
+  (`lattiflow.initialize(num_threads=8)` or `LATTIFLOW_NUM_THREADS=8`).
+- At interpreter exit Lattiflow releases every solver and shuts the backend down
+  cleanly; it cannot be restarted in the same process afterwards.
+
+## Output for ParaView
+
+```python
+sim.write_vtk("results/state.vti")                 # one snapshot
+
+out = lattiflow.VtkSeries("results/run",               # results/run.pvd + results/run_<step>.vti
+                          fields=("density", "velocity", "pressure", "cell_id"),
+                          precision="single",          # Float32 (default) or "double"
+                          spacing=0.01, origin=(0, 0, 0),   # physical grid placement
+                          dt=1e-4)                     # physical time per step (ParaView time axis)
+for _ in range(100):
+    sim.run(500)
+    out.write(sim)
+```
+
+Open the `.pvd` in ParaView to step through the series. Each `.vti` is VTK XML
+ImageData with binary data: lattice nodes are points, carrying `density`,
+`velocity` (3 components, z = 0 in 2D), optional `pressure` = (ρ − 1)/3, and
+`cell_id` (0 = fluid; threshold `cell_id > 0` to show obstacles). The time is
+stored as `TimeValue`. Files are written under a temporary name and renamed, so
+ParaView never reads a half-written snapshot. Size per point in single
+precision: 17 bytes with the default fields (density, velocity, cell_id), 21
+with pressure added; a 256³ snapshot is about 285 MB.
+
+In C++ the same is in `lattiflow/vtk.hpp`:
+
+```cpp
+#include <lattiflow/vtk.hpp>
+lattiflow::write_vtk(*sim, "results/state.vti");
+lattiflow::VtkSeries out("results/run");   // options via lattiflow::VtkOptions
+out.write(*sim);
+```
+
+The examples take `--vtk PREFIX`, e.g.
+`./build/release/lattiflow_cavity --vtk results/cavity` or
+`python examples/cylinder.py --vtk results/cylinder`.
+
+**Refined grids** (`RefinedSolver.write_vtk`, `VtkSeries.write`) are written as
+a multiblock file `state.vtm` plus one ImageData file per level in
+`state/level_<L>.vti`. Each level file covers the bounding box of that
+level's blocks with *cell* data (spacing / 2^L); cells that belong to another
+level are flagged `vtkGhostType` = 32 (hidden), so ParaView shows every region
+at its own resolution and the levels tile the domain without overlap. An
+extra cell array `level` colours the refinement. The size is at most that of
+a uniform grid at the finest level (when the refinement is spread over the
+whole domain), usually far less. Try
+`python examples/cylinder_refined.py --vtk results/cyl`.
+
+## Scalars (temperature, salinity, concentration, dye)
+
+```python
+sim.add_scalar(diffusivity=0.02)               # returns its index (0); D2Q5 in 2D, D3Q7 in 3D
+hot   = sim.add_boundary("wall", scalar=1.0)    # wall held at C = 1 (e.g. heated)
+inlet = sim.add_boundary("velocity", velocity=(0.05, 0), scalar=0.5)  # inflow at C = 0.5
+out   = sim.add_boundary("pressure")             # scalar leaves with the flow
+wall  = sim.add_boundary("wall")                 # insulated: no flux
+sim.set_scalar(c0)                               # optional: number or array of shape sim.shape
+sim.run(1000)
+c = sim.scalar()                                 # NumPy, shape sim.shape
+```
+
+Each scalar solves ∂C/∂t + ∇·(C u) = D ∇²C, carried by the flow. Per
+boundary, `scalar_bc` selects `"value"` (Dirichlet, anti-bounce-back),
+`"zero_flux"` (bounce-back) or `"outflow"` (zero gradient); `"auto"` (default)
+picks zero-flux for walls (value if you pass `scalar=`), value for inlets and
+outflow for outlets. With several scalars (up to 4) give one entry per scalar:
+`add_boundary("wall", scalar=[1.0, None])` holds scalar 0 at 1 and leaves
+scalar 1 insulated; `sim.scalar(1)`, `sim.set_scalar(c, 1)` address scalar 1.
+In C++: `Solver::add_scalar()`, `Boundary::scalar_bc[s]` / `scalar_value[s]`.
+VTK output includes the scalars automatically (`scalar`, or `scalar0`,
+`scalar1`, … when there are several).
+
+### Buoyancy: natural and double-diffusive convection
+
+```python
+sim.gravity = (0, -1e-4)
+T = sim.add_scalar(kappa_T, expansion=1.0, reference=0.5)    # warm fluid rises
+S = sim.add_scalar(kappa_S, expansion=-0.5, reference=0.0)   # salty fluid sinks
+```
+
+Scalars with a non-zero `expansion` push on the flow through the Boussinesq
+force **F** = −**g** Σₛ βₛ (Cₛ − Cₛ,ref), i.e. a density
+ρ₀(1 − Σ βₛ (Cₛ − Cₛ,ref)) in the gravity term only (β > 0 for temperature,
+β < 0 for salinity). In lattice units the Rayleigh number is
+Ra = g β ΔC H³ / (ν D). Keep the free-fall velocity √(g β ΔC H) at or below
+about 0.1. In C++: `set_gravity(gx, gy, gz)` and
+`set_buoyancy(s, expansion, reference)`.
+
+![Rayleigh–Bénard convection and salt fingers](docs/convection.png)
+
+*`examples/convection.py`: top, a layer heated from below at Ra = 10⁵; bottom,
+warm salty water over cold fresh water. The bottom layer is stably stratified
+overall (density ratio 2), yet it convects in fingers because heat diffuses
+4× faster than salt. Each run is 512 × 128 cells and 150 000 steps, 9–13 s on
+the GPU in single precision.*
+
+Notes:
+- The force uses each scalar's value from the end of the previous scalar
+  step (one-step lag, the usual explicit coupling).
+- The relaxation time is τ_c = D / c_s² + ½ (c_s² = 1/3 on D2Q5, 1/4 on D3Q7).
+  Very small D (τ_c near ½) with sharp fronts gives small over/undershoots;
+  in the cylinder example (Péclet 120) the dye stays within −0.02…1.03.
+- The scalar is advected with the mass flux ρu, so a uniform scalar stays
+  exactly uniform even though the LBM flow is weakly compressible (advecting
+  with u let C drift with the density, by about 1 % along a test channel).
+- Like the flow, the scalar populations are stored relative to a reference
+  value (the mean of the initial field), so single precision stays accurate.
+- The outflow condition is first order: where the flow profile at the outlet
+  is not uniform it leaves a thin layer (~10 cells, ≲ 1.5 %) next to the outlet.
+
+## Bodies from STL files and polygons
+
+```python
+sim = lattiflow.Solver((400, 160, 160), device="gpu", precision="single")   # D3Q19
+car = sim.add_geometry("car.stl", scale=50.0, offset=(80, 30, 0))     # x_lattice = 50 x + offset
+F, T = sim.boundary_force(car, centre=(120, 50, 20))                  # force and torque on it
+
+sim2 = lattiflow.Solver((442, 84))                                         # 2D: polygons
+cyl = sim2.add_geometry(lattiflow.circle((41, 41), 10.0))
+```
+
+`add_geometry()` takes an STL file (binary or ASCII), a `lattiflow.Mesh`
+(`lattiflow.sphere()`, `lattiflow.load_stl()`) or, in 2D, a polygon (`lattiflow.circle()`
+or any (n, 2) array). It registers a new wall id, marks the cells whose centre
+lies inside, and, for static bodies (the default `method="auto"`), uses
+**interpolated bounce-back** (Bouzidi, Firdaouss & Lallemand 2001): for every
+lattice link from a fluid cell into the body the exact fraction q at which the
+link crosses the surface is computed (ray-triangle tests), so the wall acts at
+its true position instead of a staircase. `method="staircase"` gives plain
+bounce-back. Call it after setting `geometry` (which replaces bodies).
+
+`boundary_force(id, centre)` returns the hydrodynamic force and torque on any
+wall id (bodies, channel walls, a cavity lid) by momentum exchange.
+
+| Check (`tests/test_geometry.cpp`) | Reference | Result |
+|---|---|---|
+| Schäfer–Turek 2D-1, cylinder D = 20 cells, Re = 20, interpolated | C_D = 5.5795, C_L = 0.0106 | C_D = 5.5826 (**+0.06 %**), C_L = 0.0124 |
+| same, staircase bounce-back | | C_D = 5.6746 (+1.7 %) |
+| Stokes flow through a cubic array of spheres (STL round trip), τ = 0.6 | Sangani–Acrivos drag factor | −0.7 %; momentum-exchange drag = body force to 3.5·10⁻⁴ |
+
+With BGK collision the effective wall position of bounce-back schemes drifts
+with τ: the sphere-array drag factor is −0.7 % at τ = 0.6, −1.7 % at 0.8 and
+−2.7 % at 1.0, independent of resolution. Use τ ≲ 0.6–0.8 for precise force
+measurements; a two-relaxation-time collision (roadmap) removes this.
+
+### Moving bodies: immersed boundary method
+
+```python
+sim = lattiflow.Solver((400, 200))
+cyl = sim.add_geometry(lattiflow.circle((100, 100), 10.0), velocity=(0.02, 0))  # moving -> IBM
+rot = sim.add_geometry(lattiflow.circle((250, 100), 10.0), angular_velocity=0.002)
+for n in range(1000):
+    sim.set_body_motion(cyl, velocity=(0.02, 0.01 * np.sin(2 * np.pi * n / 500)))  # forced vibration
+    sim.run(1)
+    F, T = sim.boundary_force(cyl, centre=sim.body_position(cyl))
+```
+
+A body given a `velocity` or `angular_velocity` (or added with
+`method="ibm"`) uses the **immersed boundary method**: markers on its surface
+(about one per 0.7 × 0.7 cells; finer meshes are merged) push the fluid towards the body velocity through a force
+spread with Peskin's 4-point delta function; four direct-forcing iterations per
+time step (multi-direct forcing, Wang et al. 2008) keep the slip small. No cell
+is marked as solid, so the body moves freely through the grid (and across
+periodic boundaries); the fluid inside follows it. Markers sit 0.5 cell inside
+the surface to compensate for the thickness of the diffuse interface (Breugem
+2012). The motion is constant until `set_body_motion()` changes it (call
+`run(1)` in a loop for a time-dependent motion); rotation is about the body
+centre (`body_position()`, the centroid of its surface), which moves with the
+body. `boundary_force()` returns minus the sum of the marker forces of the last
+step plus the inertia of the enclosed fluid (volume × change of velocity). For a
+body driven by a body force, the markers also hold the force on the fluid
+inside: subtract `G × volume` for the drag.
+
+| Check (`tests/test_ibm.cpp`) | Reference | Result |
+|---|---|---|
+| Schäfer–Turek 2D-1 with a static IBM cylinder, D = 20 cells | C_D = 5.5795 | C_D = 5.5613 (−0.3 %; +5.6 % without marker retraction) |
+| Cylinder moving at U through fluid at rest vs fixed cylinder in a stream −U | Galilean invariance | forces equal to 2.6·10⁻³; distance travelled exact |
+| Circular Couette flow: rotating IBM cylinder R1 = 12 inside a wall at R2 = 36 | u_θ = A r + B/r, torque 4πμΩR1²R2²/(R2²−R1²) | L2 error 1.1 %, torque −0.55 % (+9 % without retraction) |
+| Stokes flow through a cubic array of IBM spheres (3D mesh) | Sangani–Acrivos drag factor | K = 1.8398 vs 1.8314 (+0.46 %) |
+
+Static bodies stay with interpolated bounce-back by default: its wall is sharp
+and second order, whereas the IBM surface is about two cells thick.
+
+Cost: a 48³ box with a sphere of radius 8 takes 2.8 ms per
+step on the RTX 2000 Ada, against 0.9 ms with interpolated bounce-back (double
+precision). The IBM part is independent of the grid size; on small grids it is
+dominated by kernel launches (about 15 per step).
+
+## Porous media
+
+Two scales:
+
+- **Pore scale**: resolve the solid matrix (e.g. a micro-CT image) as wall
+  cells in `geometry`; nothing else is needed.
+- **REV scale**: porous *zones* whose cells hold fluid that feels the drag of
+  an unresolved matrix (Guo & Zhao 2002, generalized LBM for the
+  Brinkman–Forchheimer equation):
+
+  ∂u/∂t + (u·∇)(u/ε) = −∇(εp)/ρ + ν∇²u − εν/K u − εF_ε/√K |u|u + εG
+
+```python
+bed = sim.add_porous(porosity=0.4, permeability=2.0)  # K in lattice units (cells²)
+ids[(x > 100) & (x < 160)] = bed                       # mark cells like a boundary
+sim.geometry = ids
+u = sim.velocity()                                    # superficial (Darcy) velocity in the bed
+```
+
+Zone ids are 128–255 (boundaries are 1–127); `update_porous()` changes a zone
+between runs. The Forchheimer coefficient defaults to Ergun's
+F_ε = 1.75/√(150ε³) (`forchheimer=0` for pure Darcy–Brinkman). Porous zones
+mix freely with clear fluid, walls, inlets/outlets, scalars and buoyancy (the
+body force and buoyancy act as εG inside the zone). On the refined solver the
+permeability is given in level-0 units and scaled per level; a zone must lie
+inside one level (`build()` reports a zone crossing a level interface).
+
+Accuracy (`tests/test_porous.cpp`): uniform Darcy and Forchheimer flow exact
+to 10⁻⁶ on every lattice, precision and device; Brinkman channel within 0.5 %;
+clear fluid over a porous layer (velocity and stress continuous at the
+interface) within 0.2–0.6 %; a refined porous block matches the regular
+solver on the fine grid to 10⁻³.
+
+Note: with BGK collision the half-way bounce-back wall error inside a thin
+Brinkman layer grows with τ (at r = √(ε/K) ≈ 0.9 per cell: 1.5 % at τ = 0.6,
+2.6 % at 0.8, 17 % at 1.2; it converges at second order with resolution at
+fixed τ). Resolve the Brinkman layer (r Δx ≪ 1) or keep τ small next to walls
+in porous zones; on refined grids the fine levels run at larger τ. A
+two-relaxation-time collision would remove this dependence (roadmap).
+
+## Grid refinement (research solver)
+
+`lattiflow.RefinedSolver` puts fine cells only where they are needed. It is a
+separate solver from `lattiflow.Solver`, which stays the simplest and fastest
+choice for uniform grids (teaching, quick 2D studies); both share the same
+cell physics and boundary conditions, so their results are directly
+comparable.
+
+```python
+sim = lattiflow.RefinedSolver((384, 96), tau=0.529, device="gpu", precision="single")  # Re = 100
+wall, cyl = sim.add_boundary("wall"), sim.add_boundary("wall")
+inlet = sim.add_boundary("velocity", velocity=(0.06, 0))
+outlet = sim.add_boundary("pressure")
+
+def geometry(x, y):                       # cell centres, level-0 units, every level
+    ids = np.zeros(x.shape, np.uint8)
+    ids[(y < 1) | (y > 95)] = wall
+    ids[x < 1], ids[x > 383] = inlet, outlet
+    ids[(x - 80) ** 2 + (y - 48.5) ** 2 <= 64] = cyl
+    return ids
+
+sim.build(geometry,
+          refine=[((48, 16), (240, 80), 1)],     # boxes: (lo, hi, level)
+          refine_near={cyl: 2})                   # level 2 around the cylinder
+sim.run(30_000)                                   # level-0 time steps
+u = sim.velocity()                                # resampled on the finest grid
+lev = sim.level_map()                             # which level covers each cell
+```
+
+![Vorticity on a refined grid](docs/cylinder_refined.png)
+
+*`examples/cylinder_refined.py`: the level-1 box (dark outlines, 8 × 8 level-0
+units per block) around the cylinder and near wake; the vortex street passes
+into the coarse grid without visible reflections.*
+
+How it works:
+- 2D (D2Q9) and 3D (D3Q19 default, D3Q27): pass a 3D shape and a geometry
+  function `f(x, y, z)`.
+- The level-0 grid is split into blocks of 16^d cells (`block_size=32` or
+  `64` for fewer, larger blocks; in 3D, 32 runs about 25 % faster on the GPU
+  because fewer cells sit on block faces, at the price of refining in coarser
+  pieces). A refined block becomes 2^d blocks of half the cell size. Neighbouring blocks differ by at most one level; this 2:1
+  balance is enforced automatically (also across periodic boundaries).
+- Refinement is **static**: chosen once by `build()` from boxes and
+  `refine_near` (blocks containing cells of a given boundary). Any number of
+  levels (up to 8).
+- Local time stepping: a level-L cell is updated 2^L times per level-0 step,
+  with τ_L = 2^L (τ − ½) + ½ (same viscosity everywhere) and the same lattice
+  velocity on every level (acoustic scaling). A body force is scaled per level.
+- Each block has a one-cell halo. Neighbours on the same level are read in
+  place. A halo cell facing another level is rebuilt from that level's
+  pre-collision moments: density, momentum, stress and the third-order
+  moments, with the non-equilibrium part rescaled by τΔx between levels
+  (Dupuis & Chopard 2003, extended to the third-order Hermite terms that a
+  body force produces; on D3Q19, which lacks the corner velocities, these use
+  the orthogonal combinations H_abb ± H_acc). Coarse values are interpolated linearly to the fine
+  halo positions and in time for the second fine sub-step; fine values are
+  averaged onto the coarse halo.
+- The geometry function is evaluated on every level, so curved walls follow
+  the local resolution. A boundary must not cross a level interface unaligned
+  with coarse cells; refine around it with `refine_near` (`build()` reports
+  the location otherwise).
+
+Accuracy (all in `tests/test_refined.cpp`): with no refinement the refined
+solver reproduces the regular solver bit for bit in double precision; Couette
+flow stays exact (≤ 10⁻⁵) with interfaces along or across the shear and for
+every block size; Poiseuille flow through interfaces along and across the
+flow, and with three levels, keeps the error at the uniform grid's level
+(≤ 3.4·10⁻⁴ of u_max vs 1.3·10⁻⁴); the start-up transient matches the series
+solution (≤ 3.1·10⁻⁴). The cylinder example gives the same Strouhal number as
+a uniform fine grid (0.2219 both) and a wake amplitude within 0.1 %, with 56 %
+of the cells. In 3D (`tests/test_refined_3d.cpp`, D3Q19 and D3Q27) the refined
+solver again matches the regular one exactly without refinement, Couette flow
+stays exact (≤ 1.1·10⁻⁵) with interfaces normal to x, y and z, and forced
+Poiseuille flow through those interfaces stays within 2.5× the uniform grid's
+error (≤ 7.5·10⁻⁴ vs 3.1·10⁻⁴ of u_max).
+
+**Scalars and buoyancy** work as on the regular solver (up to 4 scalars,
+D2Q5 / D3Q7, the same boundary options), carried by the flow on every level:
+
+```python
+T = sim.add_scalar(kappa, expansion=1.0, reference=0.5)   # before or after build()
+sim.set_scalar(lambda x, y: 0.5 + 0.1 * np.sin(x / 10), T)  # number or f(x, y[, z])
+sim.gravity = (0, -1e-4)
+temp = sim.scalar(T)                                       # finest grid; level=... for others
+```
+
+The scalar's relaxation time scales per level like the flow's, and its halo
+cells across levels are rebuilt from the scalar and its flux (non-equilibrium
+part rescaled by τΔx), interpolated like the flow moments. Checked: identical
+to the regular solver without refinement (2D and 3D), conduction through an
+interface exact to 6·10⁻¹⁰, a diffusing sine mode through a refined band within
+0.4 % with the total exactly conserved, and the heated cavity at Ra = 10⁴ with
+refined hot / cold walls gives Nu = 2.2446 (de Vahl Davis: 2.243).
+
+VTK output: see [Output for ParaView](#output-for-paraview). The level
+interface is not exactly mass conservative: with flow through a refined region
+the total mass drifts by O(Ma²), about −2·10⁻⁹ per level-0 step at u = 0.05.
+Pressure boundaries hold the mass fixed; for long runs in closed domains keep
+this in mind.
+
+## Using it from C++
+
+```cpp
+#include <lattiflow/lattiflow.hpp>
+
+int main(int argc, char** argv) {
+  lattiflow::ScopeGuard kokkos(argc, argv);   // start/stop Kokkos
+
+  lattiflow::Config cfg;
+  cfg.lattice = lattiflow::Lattice::D2Q9;
+  cfg.device  = lattiflow::Device::GPU;       // CPU, GPU or Auto
+  cfg.precision = lattiflow::Precision::Single;  // optional: faster on most GPUs
+  cfg.nx = 402; cfg.ny = 66;
+  cfg.tau = 0.8;
+  auto sim = lattiflow::make_solver(cfg);
+
+  // Geometry: one uint8 id per cell, 0 = fluid. Register boundary behaviours,
+  // then mark cells. Directions without boundary cells stay periodic.
+  auto wall   = sim->add_boundary({lattiflow::BoundaryType::Wall});
+  auto inlet  = sim->add_boundary({lattiflow::BoundaryType::Velocity, {0.05, 0, 0}});
+  auto outlet = sim->add_boundary({lattiflow::BoundaryType::Pressure, {}, 1.0});
+  std::vector<lattiflow::CellId> ids(cfg.nx * cfg.ny, lattiflow::kFluid);
+  auto at = [&](int x, int y) { return x * cfg.ny + y; };
+  for (int x = 0; x < cfg.nx; ++x) ids[at(x, 0)] = ids[at(x, cfg.ny - 1)] = wall;
+  for (int y = 1; y < cfg.ny - 1; ++y) { ids[at(0, y)] = inlet; ids[at(cfg.nx - 1, y)] = outlet; }
+  // ... e.g. mark a cylinder of `wall` cells ...
+  sim->set_geometry(ids);
+
+  sim->set_body_force(0.0, 0.0);          // optional, e.g. gravity
+  sim->run(10000);
+
+  std::vector<double> rho = sim->density();   // shape (nx, ny, nz), C order
+  std::vector<double> u   = sim->velocity();  // shape (dim, nx, ny, nz)
+  double speed = sim->last_mlups();
+}
+```
+
+Link against the `lattiflow::lattiflow` CMake target. Only the library itself is
+compiled with Kokkos/CUDA, so your own code needs nothing but the header.
+
+**Boundary tips**
+- Boundaries sit half-way between a fluid cell and a boundary cell.
+- `update_boundary(id, ...)` changes an inlet velocity or outlet pressure
+  between `run()` calls (e.g. to ramp up the inflow) without resending geometry.
+- Where a moving wall meets a stationary one (cavity corners), give the corner
+  cell to **one** behaviour consistently on both sides; mixing them makes the
+  moving-wall terms add net mass every step. The cavity example shows the
+  pattern.
+
+## Method
+
+BGK lattice Boltzmann with pull streaming fused into the collision kernel
+(one read and one write of the populations per time step, two buffers),
+shifted populations for accurate single precision, Guo forcing, half-way
+bounce-back walls, anti-bounce-back pressure outlets, interpolated
+bounce-back for curved bodies, the immersed boundary method for moving
+bodies, Guo–Zhao porous zones, and block-structured static refinement with
+moment-based level coupling.
+
+- **[docs/methods.md](docs/methods.md)**: every algorithm and numerical method,
+  with formulas, parameters, limitations, references and the code location.
+- **[docs/code-guide.md](docs/code-guide.md)**: how the source is organised,
+  in which order to read it, and what happens in one time step.
+
+**Memory:** two copies of the populations plus one byte per cell for the
+geometry: `2 × cells × Q × bytes + cells` (8 bytes for double, 4 for single).
+For example 256³ D3Q19 needs 4.8 GiB in double and 2.4 GiB in single. A grid
+that does not fit is rejected with a clear error before allocation.
+
+## Validation
+
+`ctest` runs the nine C++ suites and the Python tests (about 20 minutes, mostly
+the refined-grid suites, whose small grids are dominated by kernel launches). The VTK
+tests read every file back with VTK's own `vtkXMLImageDataReader` (the reader
+ParaView uses) and compare it value by value with the solver's arrays.
+
+| Case | Reference | Result |
+|---|---|---|
+| Cylinder at Re = 100 (`examples/cylinder.py`) | St → 0.164–0.166 unconfined (Williamson 1996) | St = 0.240 / 0.191 / 0.176 at blockage 20 / 10 / 5 % |
+| Taylor–Green vortex, all lattices × precisions × devices | exact decay | 0.13 % amplitude error |
+| Poiseuille channel (body force + walls), all lattices × precisions × devices | exact parabola | L2 error 2–4·10⁻⁴ |
+| Couette flow (moving wall) | exact linear profile | 2·10⁻¹¹ |
+| Lid-driven cavity, Re = 100, 128² | Ghia, Ghia & Shin (1982) | max deviation 0.5 % of lid speed |
+| Inlet / outlet channel | mass balance, developed parabola | flux constant to 10⁻¹⁴; u_max/u_mean = 1.499 |
+| Scalar: diffusion of a sine mode, all lattices × precisions × devices | exact decay | 0.08–0.11 % amplitude error |
+| Scalar: advection–diffusion in uniform flow | exact decay and drift | 0.25–0.4 % amplitude, ≤ 5·10⁻⁴ rad phase |
+| Scalar: conduction between a hot and a cold wall | exact linear profile | 3·10⁻⁹ |
+| Scalar: channel filled from the inlet | C = 1 everywhere | 1.4·10⁻³ (1.4·10⁻² in the outlet layer) |
+| Scalar: insulated walls + shear flow | conservation | drift 5·10⁻¹³, no negative values |
+| Heated square cavity, Pr = 0.71, Ra = 10³ / 10⁴ / 10⁵ (32² / 64² / 64²) | Nu = 1.118 / 2.243 / 4.519 (de Vahl Davis 1983) | −0.09 % / −0.01 % / −0.31 % (−0.05 % at 128²); single precision the same |
+| Rayleigh–Bénard onset, rigid walls, H = 48 | Ra_c = 1707.76 (linear theory) | 1711.9 (+0.24 %) |
+| Salt-finger onset: T + S, Lewis number 4, density ratio 2, H = 32 | Ra_S − Ra_T = 1707.76 → Ra_S,c = 3415.5 | 3436.3 (+0.6 %); stable with equal diffusivities |
+| Refined grid, no refinement | regular solver | identical in double precision; 2.6·10⁻¹² in single |
+| Refined grid: Couette, interfaces along / across the shear, block sizes 16 / 32 / 64 | exact linear profile | ≤ 1.1·10⁻⁵ of U |
+| Refined grid: Poiseuille, interfaces along / across, 3 levels | exact parabola | ≤ 3.4·10⁻⁴ of u_max (uniform grid: 1.3·10⁻⁴) |
+| Refined grid: start-up Poiseuille | series solution | ≤ 3.1·10⁻⁴ of u_max (uniform: 2.2·10⁻⁴) |
+| Refined grid: cylinder at Re = 100 (`examples/cylinder_refined.py`) | uniform fine grid | St 0.2219 vs 0.2219, wake amplitude −0.1 %, 56 % of the cells |
+| Refined grid: scalar, no refinement / conduction through an interface | regular solver / exact linear profile | identical / 6·10⁻¹⁰ |
+| Porous: uniform medium, Darcy and Forchheimer, all lattices × precisions × devices | u = GK/ν; quadratic Forchheimer root | 10⁻⁶ (double), 10⁻⁴ (single) |
+| Porous: Brinkman channel (ε = 0.6, K = 4) | cosh profile | 0.55 % of u_max; low K (r Δx ≈ 0.9) converges at 2nd order |
+| Porous: clear fluid over a porous layer | exact coupled solution | 0.23 % / 0.58 % |
+| Porous: block inside a refined box | regular solver on the fine grid | 9.7·10⁻⁴ |
+| Refined grid: heated cavity Ra = 10⁴, hot and cold walls refined | Nu = 2.243 (de Vahl Davis) | 2.2446 (+0.07 %) |
+
+Mass is conserved to round-off in double precision (≤ 10⁻¹⁵) and to ~10⁻⁸ in
+single precision.
+
+## Performance
+
+Measured with `lattiflow_run` on an RTX 2000 Ada (16 GB) and a 32-thread CPU, WSL2
+(MLUPS = million lattice-cell updates per second; run-to-run variation is about
+±10 % on this machine):
+
+| Case | GPU double | GPU single | GPU single + walls | CPU double | CPU single |
+|---|---|---|---|---|---|
+| D2Q9, 2048² | 297 | **1200–1390** | 1115 | 105 | 111 |
+| D3Q19, 192³ (CPU 128³) | 160 | **540–556** | 518 | 33 | 34 |
+| D3Q27, 192³ | 121 | **535** | 378 | – | – |
+| D3Q19, 320³ (4.6 GiB) | – | **586** | – | – | – |
+
+On GeForce / workstation GPUs, which run FP64 at 1/64 of the FP32 rate,
+**single precision is 3.5–4.7× faster** and is the recommended choice for
+production runs. Data-centre GPUs (A100/H100) have full-rate FP64. On the CPU
+both precisions run at about the same speed. The boundary-aware kernel costs
+4–7 % for D2Q9/D3Q19 in single precision, more for D3Q27 and in double.
+Small domains that fit in the GPU's L2 cache run faster still: the
+800 × 200 cylinder runs at about 2,500–3,000 MLUPS.
+
+**With scalars** (GPU, single precision, walls, best of 3 runs). The scalars are
+updated inside the flow kernel: the advecting velocity stays in registers and
+there is one kernel launch per step instead of one per field. That gave
+1.2–2.7× over the earlier separate scalar kernels, with identical results:
+
+| Case | no scalar | 1 scalar | 2 scalars | 2 buoyant scalars |
+|---|---|---|---|---|
+| D2Q9 2048² | 1,400–1,590 | 890–900 (was 630–760) | 820–840 (was 519) | 610–730 (was 470) |
+| D3Q19 192³ | 680 | 476–489 (was 350–480) | 409–417 (was 290–345) | 490–530 (was 270–320) |
+| D2Q9 512 × 130 | 1,770–2,830 | 2,330–2,920 (was ~1,000) | 2,020–2,330 (was 1,200–1,700) | 1,850–2,830 (was 1,000–1,300) |
+
+Each scalar adds 2 × 5 (2D) or 2 × 7 (3D) values per cell of memory traffic
+on top of the flow's 2 × 9 or 2 × 19, so some cost remains on large grids.
+GPU throughput on this machine varies by up to 2× between runs (clocks / power
+state under WSL), so compare numbers from the same session.
+
+**Refined solver** (D2Q9, single precision, 2048 × 1024 level-0 grid with
+walls; MLUPS count every cell update, a level-L cell 2^L times per step). Per
+cell update the GPU runs at about 65–85 % of the regular solver's speed (same
+session: 930–1,180 vs 1,160–1,830 MLUPS), whether or not refinement is
+present and with 2 or 3 levels; on the CPU it matches the regular solver
+(135–155 MLUPS on 512 × 256). Reading same-level neighbour blocks in place,
+instead of copying them into halo cells, was what brought the GPU from 35 % to
+this level. Block sizes 16, 32 and 64 give the same results; 32 was not
+clearly faster than 16 within this GPU's run-to-run noise, so 16 (finer control
+over where refinement goes) is the default. On small grids the refined solver's
+extra kernel launches per step dominate: the 384 × 96 cylinder takes about
+1.5× the time of the uniform fine grid (3.9 s vs 2.6 s in one session),
+despite 56 % of the cells. The gain grows with the problem size and the
+fraction of the domain left coarse.
+
+In 3D (192³ level-0 grid, single precision, walls, same session):
+
+| Lattice | regular | refined, 16³ blocks | refined, 32³ blocks | 16³ + level-1 centre box |
+|---|---|---|---|---|
+| D3Q19 | 661 | 345 (52 %) | 427 (65 %) | 309 |
+| D3Q27 | 471 | 224 (48 %) | 275 (58 %) | 211 |
+
+The 3D gap is larger than in 2D because a 16³ block has 37 % of its cells on
+a face (reading from neighbouring blocks) against 23 % in 2D; 32³ blocks
+halve that.
+
+**Small grids on the CPU:** with many OpenMP threads the per-step thread
+synchronisation dominates on small grids (on this 32-thread WSL machine a
+4×34 grid took ~9 ms per step with 32 threads but ~6 µs with 8). Use fewer
+threads for small problems, e.g. `OMP_NUM_THREADS=8` or
+`--kokkos-num-threads=8`.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

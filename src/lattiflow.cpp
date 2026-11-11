@@ -1,0 +1,135 @@
+// Lattiflow library: Kokkos lifetime, string helpers and the solver factory.
+// This translation unit instantiates the uniform-grid solver kernels
+// (the refined solver's are in src/refined_<lattice>.cpp).
+#include "lattiflow/lattiflow.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <stdexcept>
+
+#include "lattiflow/detail/solver_impl.hpp"
+
+#if defined(KOKKOS_ENABLE_CUDA) || defined(KOKKOS_ENABLE_HIP) || defined(KOKKOS_ENABLE_SYCL)
+#define LATTIFLOW_HAS_GPU 1
+#else
+#define LATTIFLOW_HAS_GPU 0
+#endif
+
+namespace lattiflow {
+
+namespace {
+
+std::string lower(std::string s) {
+  std::transform(s.begin(), s.end(), s.begin(),
+                 [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  return s;
+}
+
+using CpuSpace = Kokkos::DefaultHostExecutionSpace;
+#if LATTIFLOW_HAS_GPU
+using GpuSpace = Kokkos::DefaultExecutionSpace;  // CUDA/HIP/SYCL when one is enabled
+#endif
+
+template <class Stencil, class Real>
+std::unique_ptr<Solver> make_for(const Config& cfg, Device device) {
+  if (device == Device::GPU) {
+#if LATTIFLOW_HAS_GPU
+    return std::make_unique<detail::KokkosSolver<Stencil, GpuSpace, Real>>(cfg, Device::GPU);
+#else
+    throw std::runtime_error("lattiflow: device=GPU requested but no GPU backend was compiled in");
+#endif
+  }
+  return std::make_unique<detail::KokkosSolver<Stencil, CpuSpace, Real>>(cfg, Device::CPU);
+}
+
+template <class Stencil>
+std::unique_ptr<Solver> make_for(const Config& cfg, Device device) {
+  if (cfg.precision == Precision::Single) return make_for<Stencil, float>(cfg, device);
+  return make_for<Stencil, double>(cfg, device);
+}
+
+}  // namespace
+
+Lattice parse_lattice(const std::string& name) {
+  const std::string n = lower(name);
+  if (n == "d2q9") return Lattice::D2Q9;
+  if (n == "d3q19") return Lattice::D3Q19;
+  if (n == "d3q27") return Lattice::D3Q27;
+  if (n == "d2q5" || n == "d3q7")
+    throw std::invalid_argument("lattiflow: " + name +
+                                " is a scalar-transport lattice; it cannot solve the flow. "
+                                "Use D2Q9, D3Q19 or D3Q27 (scalars use it through add_scalar()).");
+  throw std::invalid_argument("lattiflow: unknown lattice '" + name +
+                              "' (use D2Q9, D3Q19 or D3Q27)");
+}
+
+Precision parse_precision(const std::string& name) {
+  const std::string n = lower(name);
+  if (n == "double" || n == "fp64" || n == "f64" || n == "64") return Precision::Double;
+  if (n == "single" || n == "float" || n == "fp32" || n == "f32" || n == "32")
+    return Precision::Single;
+  throw std::invalid_argument("lattiflow: unknown precision '" + name + "' (use double or single)");
+}
+
+std::string to_string(Precision precision) {
+  return precision == Precision::Single ? "single" : "double";
+}
+
+Device parse_device(const std::string& name) {
+  const std::string n = lower(name);
+  if (n == "auto") return Device::Auto;
+  if (n == "cpu" || n == "host") return Device::CPU;
+  if (n == "gpu" || n == "cuda" || n == "hip" || n == "sycl") return Device::GPU;
+  throw std::invalid_argument("lattiflow: unknown device '" + name + "' (use auto, cpu or gpu)");
+}
+
+std::string to_string(Lattice lattice) {
+  switch (lattice) {
+    case Lattice::D2Q9: return "D2Q9";
+    case Lattice::D3Q19: return "D3Q19";
+    case Lattice::D3Q27: return "D3Q27";
+  }
+  return "?";
+}
+
+std::string to_string(Device device) {
+  switch (device) {
+    case Device::Auto: return "auto";
+    case Device::CPU: return "cpu";
+    case Device::GPU: return "gpu";
+  }
+  return "?";
+}
+
+void initialize(int argc, char** argv) {
+  if (Kokkos::is_initialized()) return;
+  if (Kokkos::is_finalized())
+    throw std::runtime_error("lattiflow: cannot initialize again after finalize() in this process");
+  if (argc > 0 && argv != nullptr)
+    Kokkos::initialize(argc, argv);
+  else
+    Kokkos::initialize();
+}
+
+void finalize() {
+  if (Kokkos::is_initialized()) Kokkos::finalize();
+}
+
+bool is_initialized() { return Kokkos::is_initialized(); }
+
+bool gpu_available() { return LATTIFLOW_HAS_GPU != 0; }
+
+std::unique_ptr<Solver> make_solver(const Config& cfg) {
+  if (!Kokkos::is_initialized())
+    throw std::runtime_error("lattiflow: call lattiflow::initialize() (or use lattiflow::ScopeGuard) first");
+  const Device device =
+      cfg.device == Device::Auto ? (gpu_available() ? Device::GPU : Device::CPU) : cfg.device;
+  switch (cfg.lattice) {
+    case Lattice::D2Q9: return make_for<detail::D2Q9>(cfg, device);
+    case Lattice::D3Q19: return make_for<detail::D3Q19>(cfg, device);
+    case Lattice::D3Q27: return make_for<detail::D3Q27>(cfg, device);
+  }
+  throw std::invalid_argument("lattiflow: unknown lattice");
+}
+
+}  // namespace lattiflow

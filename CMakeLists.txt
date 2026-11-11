@@ -1,0 +1,108 @@
+cmake_minimum_required(VERSION 3.25)
+
+project(Lattiflow
+        VERSION 0.1.0
+        DESCRIPTION "Lattice Boltzmann flow solver (Kokkos, CPU + GPU)"
+        LANGUAGES CXX)
+
+# Optimised build unless asked otherwise.
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+# liblattiflow is linked into the Python extension module, so it must be PIC.
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+
+option(LATTIFLOW_BUILD_EXAMPLES "Build the example programs" ON)
+option(LATTIFLOW_BUILD_TESTS "Build the validation tests" ON)
+option(LATTIFLOW_BUILD_PYTHON "Build the Python module lattiflow._core (needs nanobind)" ON)
+
+# conda-forge CUDA keeps its headers under targets/<arch>/include, where
+# CMake's FindCUDAToolkit (called by Kokkos) does not look by default.
+if(DEFINED ENV{CONDA_PREFIX} AND NOT DEFINED CUDAToolkit_TARGET_DIR
+   AND EXISTS "$ENV{CONDA_PREFIX}/targets/x86_64-linux/include/cuda_runtime.h")
+  set(CUDAToolkit_TARGET_DIR "$ENV{CONDA_PREFIX}/targets/x86_64-linux")
+endif()
+
+find_package(Kokkos 5.1 REQUIRED)
+
+# --- core library ------------------------------------------------------------
+# Only src/ sees Kokkos; the public headers in include/lattiflow/ are plain C++.
+add_library(lattiflow STATIC src/lattiflow.cpp src/vtk.cpp src/geometry.cpp src/refined.cpp
+            src/refined_d2q9.cpp src/refined_d3q19.cpp src/refined_d3q27.cpp)
+add_library(lattiflow::lattiflow ALIAS lattiflow)
+target_include_directories(lattiflow PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
+target_compile_features(lattiflow PUBLIC cxx_std_20)
+target_link_libraries(lattiflow PRIVATE Kokkos::kokkos)
+
+# Tune the CPU (OpenMP) kernels for the build machine.
+option(LATTIFLOW_NATIVE_CPU "Optimise host code for this machine (-march=native)" ON)
+if(LATTIFLOW_NATIVE_CPU AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+  target_compile_options(lattiflow PRIVATE -march=native)
+endif()
+
+# --- examples ----------------------------------------------------------------
+if(LATTIFLOW_BUILD_EXAMPLES)
+  add_executable(lattiflow_run examples/run.cpp)
+  target_link_libraries(lattiflow_run PRIVATE lattiflow::lattiflow)
+  add_executable(lattiflow_cavity examples/cavity.cpp)
+  target_link_libraries(lattiflow_cavity PRIVATE lattiflow::lattiflow)
+endif()
+
+# --- tests -------------------------------------------------------------------
+if(LATTIFLOW_BUILD_TESTS)
+  enable_testing()
+  # The test grids are small; with many OpenMP threads the per-step thread
+  # synchronisation dominates (badly so under WSL), so use a few threads.
+  set(LATTIFLOW_TEST_ARGS --kokkos-num-threads=8)
+  foreach(t taylor_green boundaries scalar convection refined geometry ibm porous refined_3d)
+    add_executable(test_${t} tests/test_${t}.cpp)
+    target_link_libraries(test_${t} PRIVATE lattiflow::lattiflow)
+    add_test(NAME ${t} COMMAND test_${t} ${LATTIFLOW_TEST_ARGS})
+  endforeach()
+endif()
+
+# --- Python module -----------------------------------------------------------
+# lattiflow._core (nanobind) + the pure-Python package in python/lattiflow. In a plain
+# CMake build the package is assembled in <build>/python so tests can import
+# it; `pip install .` (scikit-build-core) installs it properly.
+if(LATTIFLOW_BUILD_PYTHON)
+  find_package(Python 3.9 COMPONENTS Interpreter Development.Module)
+  if(Python_FOUND)
+    execute_process(
+      COMMAND "${Python_EXECUTABLE}" -m nanobind --cmake_dir
+      OUTPUT_STRIP_TRAILING_WHITESPACE OUTPUT_VARIABLE nanobind_ROOT
+      ERROR_QUIET)
+  endif()
+  find_package(nanobind CONFIG QUIET)
+  if(NOT Python_FOUND OR NOT nanobind_FOUND)
+    message(WARNING "Lattiflow: Python or nanobind not found; skipping the Python module")
+  else()
+    nanobind_add_module(_core NB_STATIC STABLE_ABI python/src/bindings.cpp)
+    target_link_libraries(_core PRIVATE lattiflow::lattiflow)
+    if(SKBUILD)
+      install(TARGETS _core LIBRARY DESTINATION lattiflow)
+    else()
+      set(LATTIFLOW_PY_DIR "${CMAKE_BINARY_DIR}/python/lattiflow")
+      set_target_properties(_core PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${LATTIFLOW_PY_DIR}")
+      add_custom_command(TARGET _core POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+                "${CMAKE_CURRENT_SOURCE_DIR}/python/lattiflow" "${LATTIFLOW_PY_DIR}"
+        COMMENT "Assembling the lattiflow Python package in ${LATTIFLOW_PY_DIR}")
+      if(LATTIFLOW_BUILD_TESTS)
+        add_test(NAME python
+                 COMMAND "${Python_EXECUTABLE}" -m pytest -q
+                         "${CMAKE_CURRENT_SOURCE_DIR}/python/tests")
+        set_tests_properties(python PROPERTIES ENVIRONMENT
+          "PYTHONPATH=${CMAKE_BINARY_DIR}/python;LATTIFLOW_NUM_THREADS=8")
+      endif()
+    endif()
+  endif()
+endif()
+
+message(STATUS "Lattiflow ${PROJECT_VERSION}: build type ${CMAKE_BUILD_TYPE}, "
+               "Kokkos ${Kokkos_VERSION} (devices: ${Kokkos_DEVICES})")
