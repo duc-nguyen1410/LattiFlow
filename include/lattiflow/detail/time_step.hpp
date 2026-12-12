@@ -277,7 +277,12 @@ struct HrrStreamCollide {
         },
         [&](int i) { return Real(f_in(x, y, z, i)); },
         [&](int i, Real v) { f_out(x, y, z, i) = v; }, omega, fx, fy, fz, own, Real(1), rho, ux,
-        uy, uz, links, model.at(g));
+        uy, uz, links, model.at(g),
+        [&](int i, Real v) {  // outflow ghost: only this cell writes (i, x - c_i)
+          int xs, ys, zs;
+          up(i, xs, ys, zs);
+          f_out(xs, ys, zs, i) = v;
+        });
 
     // 5. scalars, advected with the mass flux rho*u (including the half
     // force). Its divergence vanishes in steady flow (mass conservation), so
