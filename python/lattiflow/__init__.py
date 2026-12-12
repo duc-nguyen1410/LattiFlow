@@ -649,6 +649,61 @@ class Solver:
         """Change the relaxation time (viscosity) between runs."""
         self._c.set_tau(float(tau))
 
+    # ---- adjoint and design sensitivities (docs/algorithms/adjoint.md) ------
+    def set_brinkman(self, alpha) -> None:
+        """Brinkman field ``alpha >= 0``, shape ``shape`` (lattice units): a drag
+        ``-alpha rho u`` on the fluid, implicit as in Guo & Zhao (2002); 0 is
+        fluid, large values solid. The design variable of the adjoint. Once set,
+        :meth:`run` uses the Brinkman step (BGK or TRT, walls, velocity and
+        pressure boundaries, a body force; no scalars, IBM or porous zones)."""
+        a = _np.asarray(alpha, dtype=_np.float64)
+        if a.shape != self.shape:
+            raise ValueError(f"alpha must have shape {self.shape}, got {a.shape}")
+        self._c.set_brinkman(_np.ascontiguousarray(a).ravel())
+
+    def brinkman(self) -> _np.ndarray:
+        """The Brinkman field, shape ``shape`` (zeros if never set)."""
+        return self._c.brinkman().reshape(self.shape)
+
+    def objective(self, objective) -> float:
+        """J of the current state for a :class:`lattiflow.adjoint.Objective`."""
+        return self._c.objective(*objective._args(self))
+
+    def adjoint(self, objective, max_steps: int = 200000, tolerance: float = 1e-10,
+                check_every: int = 100) -> dict:
+        """Steady discrete adjoint around the current state, which should be a
+        converged steady state. Returns a dict: ``objective`` (J), ``gradient``
+        (dJ/dalpha, shape ``shape``), ``boundary_gradient`` (shape (256, 4):
+        dJ/d(u_x, u_y, u_z, density) of each boundary id), ``steps``,
+        ``residual``, ``converged`` and ``mass_mode`` (True when no pressure
+        boundary fixes the mass; then density derivatives are not meaningful)."""
+        r = self._c.adjoint(*objective._args(self), int(max_steps), float(tolerance),
+                            int(check_every))
+        r["gradient"] = r["gradient"].reshape(self.shape)
+        r["boundary_gradient"] = r["boundary_gradient"].reshape(256, 4)
+        return r
+
+    def tangent_step(self, v, dalpha=None, dboundary=None, part: str = "step") -> _np.ndarray:
+        """One step linearized at the current state (which is not changed):
+        the change of the next populations for a change ``v`` of the
+        populations (shape ``(*shape, q)``), ``dalpha`` of the Brinkman field
+        and ``dboundary`` (256, 4) of the boundary values. ``part``: "step",
+        "streaming" (streaming and boundaries) or "collision" (at the
+        pre-collision populations of the state)."""
+        v = _np.ascontiguousarray(v, dtype=_np.float64).ravel()
+        da = _np.zeros(0) if dalpha is None else _np.ascontiguousarray(dalpha, dtype=_np.float64).ravel()
+        db = _np.zeros(0) if dboundary is None else _np.ascontiguousarray(dboundary, dtype=_np.float64).ravel()
+        out = self._c.tangent_step(v, da, db, part)
+        return out.reshape(*self.shape, out.size // self.num_cells)
+
+    def adjoint_step(self, w, part: str = "step"):
+        """Transpose of :meth:`tangent_step`: returns ``(populations, alpha,
+        boundary)``, the adjoints of the populations, of the Brinkman field and
+        of the boundary values (256, 4) for an adjoint ``w`` of the output."""
+        w = _np.ascontiguousarray(w, dtype=_np.float64).ravel()
+        p, a, b = self._c.adjoint_step(w, part)
+        return p.reshape(*self.shape, p.size // self.num_cells), a.reshape(self.shape), b.reshape(256, 4)
+
     @property
     def gravity(self) -> tuple[float, ...]:
         """Gravity vector for buoyancy, e.g. ``(0, -1e-4)``; with a phase field

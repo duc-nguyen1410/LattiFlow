@@ -48,6 +48,23 @@ std::vector<T> to_vector(const FlatIn<T>& a) {
   return std::vector<T>(a.data(), a.data() + a.shape(0));
 }
 
+// Objective of Solver.objective()/adjoint() from (possibly empty) flat arrays.
+lattiflow::Objective make_objective(const FlatIn<double>& a, const FlatIn<double>& b,
+                                    const FlatIn<double>& c, const FlatIn<double>& ut,
+                                    double dissipation, int force_id,
+                                    std::array<double, 3> force_direction) {
+  if (force_id < 0 || force_id > 127) throw std::invalid_argument("force_id must be 0..127");
+  lattiflow::Objective o;
+  o.density_weight = to_vector(a);
+  o.momentum_weight = to_vector(b);
+  o.velocity_weight = to_vector(c);
+  o.velocity_target = to_vector(ut);
+  o.dissipation = dissipation;
+  o.force_id = lattiflow::CellId(force_id);
+  o.force_direction = force_direction;
+  return o;
+}
+
 // A view of solver memory as a framework-neutral array (DLPack: __dlpack__,
 // __dlpack_device__; numpy / cupy / torch .from_dlpack), no copy. It keeps the
 // Python solver `owner` alive. Axis `drop` (the z axis of a 2D solver) is
@@ -595,6 +612,51 @@ NB_MODULE(_core, m) {
                v = p.s().run_probes(steps, c, every);
              }
              return to_numpy(std::move(v));
+           })
+      // adjoint and design sensitivities (docs/algorithms/adjoint.md)
+      .def("set_brinkman", [](PySolver& p, const FlatIn<double>& a) { p.s().set_brinkman(to_vector(a)); })
+      .def("brinkman", [](const PySolver& p) { return to_numpy(p.s().brinkman()); })
+      .def("objective",
+           [](const PySolver& p, const FlatIn<double>& a, const FlatIn<double>& b,
+              const FlatIn<double>& c, const FlatIn<double>& ut, double dissipation, int force_id,
+              std::array<double, 3> force_direction) {
+             return p.s().objective(make_objective(a, b, c, ut, dissipation, force_id, force_direction));
+           })
+      .def("adjoint",
+           [](PySolver& p, const FlatIn<double>& a, const FlatIn<double>& b,
+              const FlatIn<double>& c, const FlatIn<double>& ut, double dissipation, int force_id,
+              std::array<double, 3> force_direction, int max_steps, double tolerance,
+              int check_every) {
+             const auto o = make_objective(a, b, c, ut, dissipation, force_id, force_direction);
+             lattiflow::AdjointOptions opt;
+             opt.max_steps = max_steps;
+             opt.tolerance = tolerance;
+             opt.check_every = check_every;
+             lattiflow::AdjointResult r;
+             {
+               nb::gil_scoped_release unlocked;  // as in run()
+               r = p.s().adjoint(o, opt);
+             }
+             nb::dict d;
+             d["objective"] = r.objective;
+             d["gradient"] = to_numpy(std::move(r.gradient));
+             d["boundary_gradient"] = to_numpy(std::move(r.boundary_gradient));
+             d["steps"] = r.steps;
+             d["residual"] = r.residual;
+             d["converged"] = r.converged;
+             d["mass_mode"] = r.mass_mode;
+             return d;
+           })
+      .def("tangent_step",
+           [](const PySolver& p, const FlatIn<double>& v, const FlatIn<double>& da,
+              const FlatIn<double>& db, const std::string& part) {
+             return to_numpy(p.s().tangent_step(to_vector(v), to_vector(da), to_vector(db), part));
+           })
+      .def("adjoint_step",
+           [](const PySolver& p, const FlatIn<double>& w, const std::string& part) {
+             auto r = p.s().adjoint_step(to_vector(w), part);
+             return nb::make_tuple(to_numpy(std::move(r.populations)), to_numpy(std::move(r.brinkman)),
+                                   to_numpy(std::move(r.boundary)));
            })
       .def(
           "write_vtk",

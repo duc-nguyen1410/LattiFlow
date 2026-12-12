@@ -1,0 +1,4 @@
+forward, 400 steps:  max |f_lattiflow - f_numpy| / max |f| = 1.12e-15
+adjoint step, populations: max |diff| / max |ref| = 3.84e-16
+adjoint step, alpha:       max |diff| / max |ref| = 2.09e-16
+PASS

@@ -90,6 +90,7 @@ The force used in steps 3–4 comes from `Forcing::at()`
 | [reductions.md](reductions.md) | `detail/reductions.hpp` | post-processing: integrals, norms, extrema, plane averages, Nusselt numbers, time averages |
 | [statistics.md](statistics.md) | `python/lattiflow/post.py` | FFT, energy spectra, PDFs, frequencies, time series |
 | [ecs.md](ecs.md) | `python/lattiflow/ecs.py` | exact coherent structures: Newton, Arnoldi, continuation |
+| [adjoint.md](adjoint.md) | `detail/adjoint_*.hpp`, `python/lattiflow/optimize.py` | discrete adjoint, design gradients, topology optimization |
 
 ## Figures
 

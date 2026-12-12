@@ -45,6 +45,7 @@
 #include <type_traits>
 #include <utility>
 
+#include "lattiflow/detail/adjoint_solver.hpp"
 #include "lattiflow/detail/boundary.hpp"
 #include "lattiflow/detail/boundary_table.hpp"
 #include "lattiflow/detail/collision.hpp"
@@ -464,6 +465,7 @@ class KokkosSolver final : public Solver {
       phase_outputs(ScalarView(), ScalarView(), ScalarView(), d_u);
     else
       compute_moments<S, Exec>(f_, flags_, table_, forcing(), ScalarView(), d_u, viscosity());
+    adj_.fix_velocity(d_u, flags_, cfg_);
     Kokkos::deep_copy(HostVector(out.data(), S::dim, cfg_.nx, cfg_.ny, cfg_.nz), d_u);
     return out;
   }
@@ -559,6 +561,7 @@ class KokkosSolver final : public Solver {
       phase_outputs(ScalarView(), ScalarView(), ScalarView(), out_u_);
     else
       compute_moments<S, Exec>(f_, flags_, table_, forcing(), ScalarView(), out_u_, viscosity());
+    adj_.fix_velocity(out_u_, flags_, cfg_);
     Kokkos::fence();
     return view_of(out_u_, 64);
   }
@@ -1045,6 +1048,7 @@ class KokkosSolver final : public Solver {
     if (n == "velocity") {
       const PostView b = buffer(n, d);
       compute_moments<S, Exec>(f_, flags_, table_, forcing(), ScalarView(), b, viscosity());
+      adj_.fix_velocity(b, flags_, cfg_);
       return make_post(b, {d});
     }
     if (n == "density" || n == "pressure") {
@@ -1359,7 +1363,41 @@ class KokkosSolver final : public Solver {
   mutable std::map<std::string, PostView> post_buf_;  // work buffers by name
   std::map<std::string, RealPost> post_out_;          // device_derived() outputs
 
+  // ---- adjoint (adjoint_solver.hpp, docs/algorithms/adjoint.md) -----------------
+  void set_brinkman(const std::vector<double>& alpha) override {
+    adj_.set_brinkman(adjoint_flow(), alpha);
+  }
+  std::vector<double> brinkman() const override { return adj_.brinkman(cfg_); }
+  double objective(const Objective& obj) const override {
+    return adj_.objective(adjoint_flow(), obj);
+  }
+  AdjointResult adjoint(const Objective& obj, const AdjointOptions& options) override {
+    return adj_.adjoint(adjoint_flow(), obj, options);
+  }
+  std::vector<double> tangent_step(const std::vector<double>& v, const std::vector<double>& dalpha,
+                                   const std::vector<double>& dboundary,
+                                   const std::string& part) const override {
+    return adj_.tangent(adjoint_flow(), v, dalpha, dboundary, part);
+  }
+  AdjointStep adjoint_step(const std::vector<double>& w, const std::string& part) const override {
+    return adj_.adjoint_step(adjoint_flow(), w, part);
+  }
+
  private:
+  AdjointFlow<FView, FlagView, TableView> adjoint_flow() const {
+    std::string no;
+    if (phase_on_) no = "a phase field";
+    else if (!scalars_.empty()) no = "scalars";
+    else if (!ibm_.empty()) no = "immersed bodies (IBM)";
+    else if (!link_rows_.empty()) no = "interpolated walls (use WallMethod::Staircase)";
+    else if (cfg_.smagorinsky != 0.0) no = "the Smagorinsky model";
+    else if (cfg_.collision == Collision::MRT) no = "MRT (use BGK or TRT)";
+    for (CellId id : ids_host_)
+      if (no.empty() && id >= kFirstPorousId) no = "porous zones (use set_brinkman)";
+    return {f_, flags_, table_, table_host_, &ids_host_, cfg_, {force_[0], force_[1], force_[2]}, no};
+  }
+  AdjointEngine<S, Exec, Real> adj_;
+
   // Lattice directions for the link fractions.
   static detail::Directions dirs() {
     detail::Directions d;
@@ -1505,6 +1543,16 @@ class KokkosSolver final : public Solver {
   // run() without the fences and the bookkeeping of finish_run().
   // The default BGK without LES runs the plain collide() (BgkOnly).
   void advance(int steps) {
+    if (adj_.active()) {  // Brinkman field set: the adjoint's forward step
+      const auto fl = adjoint_flow();
+      if (!fl.unsupported.empty())
+        throw std::logic_error("lattiflow::run: set_brinkman() does not support " + fl.unsupported);
+      for (int step = 0; step < steps; ++step) {
+        adj_.forward_step(fl, f_, f_next_);
+        swap_buffers();
+      }
+      return;
+    }
     if (cfg_.collision == Collision::BGK && cfg_.smagorinsky == 0.0)
       advance(steps, BgkOnly{});
     else if (cfg_.collision == Collision::HRR)
