@@ -94,7 +94,9 @@ implements the whole `Solver` interface on top of the local solver:
 | `run` | `run(1)` + exchange per step; time = slowest rank; MLUPS = all fluid cells / time |
 | `write_vtk`, `VtkSeries` | collective gather; rank 0 writes the one `.vti` / `.pvd` |
 | `mpi_rank`, `mpi_size` | this rank, number of ranks |
-| `add_geometry`, `boundary_force`, `set_body_motion`, `body_position`, `device_*` | throw `std::runtime_error` |
+| `add_geometry`, `boundary_force`, `set_body_motion`, `body_position`, `body_displacement`, `body_velocity`, `body_history`, `device_*` | throw `std::runtime_error` |
+| two-phase flow (`add_phase_field`, `set_phase`, `phase`), post-processing (`derived`, `reduce`, `nusselt`, time averages) | not ported yet: throw `std::runtime_error`; `has_phase_field()` is false, `averaging_samples()` is 0 |
+| `pressure`, `gravity`, `buoyancy` | ρ/3 (gathered); this rank's settings (the same on all ranks) |
 
 All calls are **collective**: every rank calls them in the same order with
 the same global arrays. The getters return the full field on every rank,

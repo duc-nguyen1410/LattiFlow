@@ -42,6 +42,12 @@ namespace {
                            "bodies, IBM, forces on walls and zero-copy views.");
 }
 
+// Features not yet ported to the MPI solver (two-phase flow, post-processing).
+[[noreturn]] void not_ported(const char* what) {
+  throw std::runtime_error(std::string("lattiflow::") + what +
+                           ": not available with MPI (Config::mpi_comm) yet; use one device.");
+}
+
 void check_size(std::size_t got, std::size_t want, const char* what) {
   if (got != want)
     throw std::invalid_argument(std::string("lattiflow::") + what + ": got " +
@@ -124,6 +130,11 @@ class MpiSolver final : public Solver {
     unsupported("set_body_motion");
   }
   std::array<double, 3> body_position(CellId) const override { unsupported("body_position"); }
+  std::array<double, 3> body_displacement(CellId) const override {
+    unsupported("body_displacement");
+  }
+  std::array<double, 3> body_velocity(CellId) const override { unsupported("body_velocity"); }
+  std::vector<BodyRecord> body_history(CellId, bool) override { unsupported("body_history"); }
   void set_geometry(const std::vector<CellId>& ids) override {
     check_size(ids.size(), std::size_t(num_cells()), "set_geometry");
     std::vector<CellId> local = scatter(ids, plane(), 1);
@@ -150,6 +161,41 @@ class MpiSolver final : public Solver {
   void set_gravity(double gx, double gy, double gz) override { s_->set_gravity(gx, gy, gz); }
   void set_buoyancy(int s, double expansion, double reference) override {
     s_->set_buoyancy(s, expansion, reference);
+  }
+  std::array<double, 3> gravity() const override { return s_->gravity(); }
+  std::array<double, 2> buoyancy(int s) const override { return s_->buoyancy(s); }
+
+  // ---- not yet ported: two-phase flow and post-processing -------------------
+  void add_phase_field(const PhaseField&) override { not_ported("add_phase_field"); }
+  bool has_phase_field() const override { return false; }
+  void set_phase(const std::vector<double>&, const std::vector<double>&) override {
+    not_ported("set_phase");
+  }
+  std::vector<double> phase() const override { not_ported("phase"); }
+  std::vector<double> pressure() const override {  // single phase: rho c_s^2
+    std::vector<double> p = density();
+    for (double& v : p) v /= 3.0;
+    return p;
+  }
+  FieldData derived(const std::string&, const FieldRef&, const PostOptions&) const override {
+    not_ported("derived");
+  }
+  DeviceArray device_derived(const std::string&, const FieldRef&, const PostOptions&) override {
+    not_ported("device_derived");
+  }
+  std::vector<double> reduce(const std::string&, const FieldRef&,
+                             const ReduceOptions&) const override {
+    not_ported("reduce");
+  }
+  Nusselt nusselt(int, int, double, double) const override { not_ported("nusselt"); }
+  void start_averaging(const std::vector<std::string>&, int, bool) override {
+    not_ported("start_averaging");
+  }
+  void stop_averaging() override { not_ported("stop_averaging"); }
+  void reset_averaging() override { not_ported("reset_averaging"); }
+  long long averaging_samples() const override { return 0; }
+  FieldData time_covariance(const std::string&, const std::string&) const override {
+    not_ported("time_covariance");
   }
 
   // ---- time stepping -----------------------------------------------------
