@@ -11,10 +11,12 @@ Domain of examples/ecs_cylinder.py (the nekecs domain: x in [-14.5, 44.5] D,
 D = 20 cells, U = 0.1, D / U = 200 steps.
 1. Steady wake: Newton (flow map T = 2 D/U, odd number of steps) at each Re
    of a fixed list from 36 to 100, the guess extrapolated from the last two
-   points (secant); Arnoldi at every point, warm-started from the previous
-   mode, keeping the leading vortical mode (density share < 0.1, section 4.6;
-   odd-even modes dropped). Re_c and St_c: linear interpolation of the zero
-   crossing of Re(lambda). Aliasing check at Re 100: Arnoldi with T = 3 D/U.
+   points (secant). Then Arnoldi at every point from Re 100 down, each
+   warm-started from the mode of the point above, keeping the leading
+   vortical mode (density share < 0.1, section 4.6; odd-even modes dropped)
+   if its Ritz residual is below 1e-3. Re_c and St_c: linear interpolation
+   of the zero crossing of Re(lambda). Aliasing check at Re 100: Arnoldi
+   with T = 3 D/U.
 2. Shedding orbit: at the first Re (above Re_c), time stepping from the
    steady wake plus its leading mode until the shedding saturates, then
    Newton with search_period=True. Each next Re starts from the previous
@@ -42,6 +44,7 @@ NEKECS = dict(re_c=46.05, omega_c=0.7483, st_c=0.1191, lam100=[0.127049, 0.74068
 RE_EQ = [36, 40, 44, 46, 48, 50, 54, 58, 62, 66, 70, 75, 80, 85, 90, 95, 100]
 RE_PO = [48, 50, 53, 56, 60, 65, 70, 75, 80, 85, 90, 95, 100]
 QUICK_EQ, QUICK_PO = [40, 44, 48, 52, 56, 60], [52, 56, 60]
+RITZ_MAX = 1e-3                 # report an eigenvalue only below this Ritz residual
 log = logging.getLogger("branches")
 
 
@@ -108,21 +111,22 @@ def arnoldi(fmap, x, steps, guess, n):
 # 1. steady branch
 # ----------------------------------------------------------------------
 def steady(D, res, runs, arnoldi_n, krylov):
+    """Newton at every Re going up, then Arnoldi at every Re going down: above
+    Re_c the vortical mode leads and Arnoldi finds it easily; each lower point
+    starts from the mode of the point above (warm start)."""
     from lattiflow import ecs
     spu = D / U
     T = odd(2 * spu)
     s, _ = cylinder(D, res[0])
     fmap = ecs.FlowMap(s)
     log.info(f"steady branch D = {D}: {s}, T = {T} steps, Krylov vectors on {fmap.xp.__name__}")
-    hist, mode = [], None                     # converged (Re, x) of the last points; last mode
+    hist = []                                 # converged (Re, x)
     for re in res:
         old = done(runs, "eq", re)
         if old is not None:
             if old["converged"]:
                 hist.append((re, np.load(runs / f"{tag('eq', re)}.npy")))
-                f = runs / f"{tag('eq', re)}_mode.npy"
-                mode = np.load(f) if f.exists() else mode
-            log.info(f"Re {re}: done earlier ({'converged' if old['converged'] else 'failed'})")
+            log.info(f"Re {re}: Newton done earlier ({'converged' if old['converged'] else 'failed'})")
             continue
         t0 = time.time()
         s.set_tau(3 * U * D / re + 0.5)
@@ -138,17 +142,27 @@ def steady(D, res, runs, arnoldi_n, krylov):
         tol = 1e-10 * np.linalg.norm(x0)
         r = ecs.newton(fmap, x0, T, tol=tol, max_iter=8, krylov_dim=krylov, krylov_dim_min=krylov)
         rel = [v / np.linalg.norm(r.x) for v in r.history]
-        t_newton = time.time() - t0
-        if not r.success:
-            log.info(f"Re {re}: Newton FAILED, residuals {', '.join(f'{v:.1e}' for v in rel)}; point dropped")
-            save(runs, "eq", re, dict(Re=re, converged=False, newton_rel=rel, seconds=t_newton))
+        row = dict(Re=re, converged=bool(r.success), newton_rel=rel, newton_iters=len(rel) - 1,
+                   seconds=time.time() - t0)
+        log.info(f"Re {re}: Newton {'converged' if r.success else 'FAILED (point dropped)'}, relative "
+                 f"residuals {', '.join(f'{v:.1e}' for v in rel)}, {row['seconds']:.0f} s")
+        save(runs, "eq", re, row, r.x if r.success else None)
+        if r.success:
+            hist.append((re, r.x))
+    mode = None
+    for re, x in reversed(hist):
+        f = runs / f"eqst_Re{re:06.2f}.json"
+        if f.exists():
+            m = runs / f"{tag('eq', re)}_mode.npy"
+            mode = np.load(m) if m.exists() else mode
             continue
-        st, k, frac = arnoldi(fmap, r.x, T, mode, arnoldi_n)
-        row = dict(Re=re, converged=True, newton_rel=rel, newton_iters=len(rel) - 1,
-                   newton_seconds=t_newton, arnoldi_steps=int(len(st.growth_rate) + st.odd_even),
+        t0 = time.time()
+        s.set_tau(3 * U * D / re + 0.5)
+        st, k, frac = arnoldi(fmap, x, T, mode, arnoldi_n)
+        row = dict(Re=re, arnoldi_steps=int(len(st.growth_rate) + st.odd_even),
                    odd_even_dropped=int(st.odd_even), seconds=time.time() - t0,
-                   leading=[[float(l.real * spu), float(l.imag * spu), float(res_), float(f)]
-                            for l, res_, f in zip(st.growth_rate[:8], st.residual[:8], frac)])
+                   leading=[[float(l.real * spu), float(l.imag * spu), float(r_), float(fr)]
+                            for l, r_, fr in zip(st.growth_rate[:8], st.residual[:8], frac)])
         if k is None:
             log.info(f"Re {re}: no vortical mode among the 8 leading (density shares {np.round(frac, 2)})")
         else:
@@ -156,19 +170,19 @@ def steady(D, res, runs, arnoldi_n, krylov):
             row.update(growth=float(lam.real), omega=float(abs(lam.imag)), ritz=float(st.residual[k]),
                        density_share=float(frac[k]), skipped_acoustic=int(k))
             mode = st.modes[:, k]
-            log.info(f"Re {re}: Newton {len(rel) - 1} its (relative residual {rel[-1]:.1e}), "
-                     f"lambda = {lam.real:+.6f} +- {abs(lam.imag):.6f}i U/D, Ritz residual "
+            np.save(runs / f"{tag('eq', re)}_mode.npy", mode)
+            log.info(f"Re {re}: lambda = {lam.real:+.6f} +- {abs(lam.imag):.6f}i U/D, Ritz residual "
                      f"{st.residual[k]:.1e}, density share {frac[k]:.3f}, {k} acoustic modes above, "
-                     f"{time.time() - t0:.0f} s")
-        save(runs, "eq", re, row, r.x, mode if k is not None else None)
-        hist.append((re, r.x))
+                     f"{row['arnoldi_steps']} Arnoldi steps, {row['seconds']:.0f} s")
+        f.write_text(json.dumps(row, indent=1))
         summarize(runs, D)
-    # aliasing / T-independence check at the last Re: Arnoldi with T = 3 D/U
+    # aliasing / T-independence check at the highest Re: Arnoldi with T = 3 D/U
     if hist and not (runs / "eq_aliasing.json").exists():
         re, x = hist[-1]
+        m = runs / f"{tag('eq', re)}_mode.npy"
         s.set_tau(3 * U * D / re + 0.5)
         T3 = odd(3 * spu)
-        st, k, frac = arnoldi(fmap, x, T3, mode, arnoldi_n)
+        st, k, frac = arnoldi(fmap, x, T3, np.load(m) if m.exists() else None, arnoldi_n)
         lam = st.growth_rate[k] * spu
         out = dict(Re=re, T_steps=T3, growth=float(lam.real), omega=float(abs(lam.imag)),
                    ritz=float(st.residual[k]), nyquist=float(np.pi / (T3 / spu)))
@@ -311,7 +325,11 @@ def summarize(runs, D):
     load = lambda kind: sorted((json.loads(f.read_text()) for f in runs.glob(f"{kind}_Re*.json")),
                                key=lambda r: r["Re"])
     eq, po = load("eq"), load("po")
-    eq_ok = [r for r in eq if r["converged"] and "growth" in r]
+    for r in eq:   # Arnoldi results of the steady points
+        f = runs / f"eqst_Re{r['Re']:06.2f}.json"
+        if f.exists():
+            r.update(json.loads(f.read_text()), seconds=r["seconds"] + json.loads(f.read_text())["seconds"])
+    eq_ok = [r for r in eq if r["converged"] and r.get("ritz", 1) < RITZ_MAX]
     po_ok = [r for r in po if r["converged"]]
     with open(runs / "cylinder_branches_eq.csv", "w", newline="") as fh:
         w = csv.writer(fh)
@@ -330,8 +348,10 @@ def summarize(runs, D):
                         f"{r['newton_rel'][-1]:.1e}", r["newton_iters"], f"{r['closure_2T']:.1e}",
                         f"{r['seconds']:.0f}"])
     out = dict(D=D, U=U, nekecs=NEKECS,
-               eq_points=len(eq_ok), eq_dropped=[dict(Re=r["Re"], reason="Newton failed" if not r["converged"]
-                                                     else "no vortical mode") for r in eq if r not in eq_ok],
+               eq_points=len(eq_ok), eq_dropped=[dict(Re=r["Re"], reason="Newton failed" if not r["converged"] else
+                                    "Arnoldi pending" if "leading" not in r else "no vortical mode"
+                                    if "ritz" not in r else f"Ritz residual {r['ritz']:.1e} > {RITZ_MAX:g}")
+                               for r in eq if r not in eq_ok],
                po_points=len(po_ok), po_dropped=[dict(Re=r["Re"], reason="Newton failed")
                                                  for r in po if not r["converged"]])
     if eq_ok:
