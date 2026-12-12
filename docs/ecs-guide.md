@@ -1,0 +1,1218 @@
+# Exact coherent structures with the lattice Boltzmann method: a guide
+
+This guide explains how Lattiflow finds **exact coherent structures** (ECS):
+steady states, travelling waves and periodic orbits of a flow, stable or
+unstable, together with their linear stability and how they change with a
+parameter. The tools are Newton–Krylov iterations, Arnoldi eigenvalues and
+continuation, wrapped around the lattice Boltzmann time stepper.
+
+The guide starts from the problem and builds the method step by step, with a
+derivation behind every formula. Every formula is the one the code uses: each
+section names the function in
+[`python/lattiflow/ecs.py`](../python/lattiflow/ecs.py) that computes it. Every
+number and figure comes from a script in [`docs/ecs/`](ecs/) that you can run
+again. The scripts also check the key pieces numerically: the Jacobian-vector
+product against its exact value, Newton's quadratic convergence, and Arnoldi's
+eigenvalues against linear theory and against the growth seen in time
+stepping.
+
+Short versions of this material: [methods §17](methods.md#17-exact-coherent-structures-newton-arnoldi-continuation),
+[algorithms/ecs.md](algorithms/ecs.md) and the "Exact coherent structures"
+section of the [readme](../readme.md#exact-coherent-structures). The
+algorithms are a serial port of `ecs_core` in
+[DECS](https://github.com/duc-nguyen1410/decs); parameter names and defaults
+follow DECS.
+
+**Contents**
+
+1. [What exact coherent structures are, and why](#1-what-exact-coherent-structures-are-and-why)
+2. [The lattice Boltzmann method as a dynamical system](#2-the-lattice-boltzmann-method-as-a-dynamical-system)
+3. [Newton–Krylov](#3-newtonkrylov)
+4. [Arnoldi: linear stability](#4-arnoldi-linear-stability)
+5. [Continuation and bifurcations](#5-continuation-and-bifurcations)
+6. [Symmetries](#6-symmetries)
+7. [Validation summary](#7-validation-summary)
+8. [Usage](#8-usage)
+9. [Pitfalls and debugging](#9-pitfalls-and-debugging)
+10. [Where the code differs from the literature, and open items](#10-where-the-code-differs-from-the-literature-and-open-items)
+11. [References](#11-references)
+
+**Running the scripts.** Build Lattiflow first (readme, "Get started"), then
+run from the repository root inside the conda environment:
+
+```bash
+source ~/miniforge3/etc/profile.d/conda.sh && conda activate LattiFlow
+export PYTHONPATH=$PWD/build/release/python        # the Python module of your build
+python docs/ecs/check_jvp.py                       # JVP error against eps (Figure 1)
+```
+
+`build/release` is the directory that `bash scripts/build.sh` creates. If you
+built elsewhere, point `PYTHONPATH` there. The scripts use the GPU if there is
+one (with [CuPy](https://cupy.dev) installed the Krylov vectors stay on the
+GPU too). Times below are on an RTX 2000 Ada shared with other jobs.
+
+| Script | What it does | Time |
+|---|---|---|
+| [`check_jvp.py`](ecs/check_jvp.py) | Jacobian-vector product against ε, double and single precision (Fig. 1) | 3 s |
+| [`newton_roll.py`](ecs/newton_roll.py) | Newton for a convection roll: residual history, cost, mass, checks without Newton (Fig. 2) | 7 s |
+| [`onset_rbc.py`](ecs/onset_rbc.py) | Rayleigh–Bénard onset: Arnoldi against linear theory and against time stepping; choice of T; odd–even modes (Fig. 3) | 20 s |
+| [`rbc_theory.py`](ecs/rbc_theory.py) | linear theory of the onset (Chebyshev), the reference of `onset_rbc.py` | 17 s |
+| [`hopf_cylinder.py`](ecs/hopf_cylinder.py) | cylinder wake: continuation in Re with stability, the Hopf bifurcation, aliasing, time stepping (Fig. 4) | 13 min |
+| [`continuation_rbc.py`](ecs/continuation_rbc.py) | the roll branch followed down to the onset with the mirror symmetry imposed (Fig. 5) | 50 s |
+| [`symmetry_rbc.py`](ecs/symmetry_rbc.py) | reflections and shifts: commutation, symmetric subspaces, the neutral shift mode | 30 s |
+| [`rbc_box.py`](ecs/rbc_box.py) | the Rayleigh–Bénard box shared by the scripts | – |
+
+Each script that draws a figure writes a CSV (and a JSON of scalar results)
+next to itself; `--plot` redraws the figure from them without running.
+
+**Units.** Everything is in lattice units, $\Delta x = \Delta t = 1$: a flow
+map of $T$ steps is a time $T$, and growth rates come out *per time step*.
+The scripts convert them to the natural unit of each flow: $\kappa/H^2$ for
+convection (multiply by the diffusive time $H^2/\kappa$ in steps), $U/D$ for
+the cylinder (multiply by $D/U$ steps).
+
+---
+
+## 1. What exact coherent structures are, and why
+
+A flow solver integrates $\partial_t \mathbf q = \mathcal N(\mathbf q)$
+forward in time and shows what the flow *does*. Many questions are about
+states the flow *visits* but never settles in:
+
+- **Equilibria** (steady states): $\mathcal N(\mathbf q^*) = 0$. The
+  conduction state of a fluid layer heated from below is one. Above the onset
+  of convection it still exists but is unstable: time stepping leaves it and
+  never comes back. The steady wake of a cylinder above Re ≈ 47 is another.
+- **Travelling waves**: states that move without changing shape,
+  $\mathbf q(x, t) = \mathbf q^*(x - ct)$. In a frame moving at speed $c$
+  they are equilibria.
+- **Periodic orbits**: $\mathbf q(t + T) = \mathbf q(t)$, for example vortex
+  shedding behind a cylinder. A **relative periodic orbit** comes back to
+  itself shifted: $\mathbf q(x, t + T) = \mathbf q(x - a, t)$.
+
+These are the *exact coherent structures* (Waleffe 1998; Kawahara, Uhlmann &
+van Veen 2012). The **state-space view** explains why they matter. The
+discretised flow is a point $x$ in a space of very high dimension, and time
+stepping moves it along a trajectory. Equilibria and periodic orbits are fixed
+points and closed loops in that space. Their unstable directions (eigenvectors
+with growth) and stable directions organise the trajectories nearby: a
+turbulent trajectory wanders between unstable ECS, slows down near them, and
+leaves along their unstable directions (Gibson, Halcrow & Cvitanović 2008).
+For transition and pattern formation the ECS are the backbone: an onset is
+the point where an equilibrium loses stability (§4), and the new branch that
+appears there is another ECS (§5).
+
+Unstable states cannot be found by time stepping. They are found by solving
+an equation for them, here with Newton's method, and their stability is the
+spectrum of the linearised flow. The rest of this guide builds both on top of
+an unchanged lattice Boltzmann solver.
+
+---
+
+## 2. The lattice Boltzmann method as a dynamical system
+
+### 2.1 The state: populations, not macroscopic fields
+
+The lattice Boltzmann method (LBM) advances populations $f_i(\mathbf x, t)$,
+$i = 0 \dots q-1$, one per lattice velocity $\mathbf c_i$ ($q = 9$ for D2Q9):
+
+$$
+f_i(\mathbf x + \mathbf c_i, t + 1) = f_i(\mathbf x, t)
+  - \frac{1}{\tau}\bigl(f_i - f_i^{\rm eq}\bigr)(\mathbf x, t) + \text{force term},
+$$
+
+with $\rho = \sum_i f_i$ and $\rho\mathbf u = \sum_i \mathbf c_i f_i + \mathbf F/2$
+([lbm-guide](lbm-guide.md)). Each scalar (temperature, concentration) has its
+own populations $h_i$ on D2Q5 or D3Q7
+([scalar-porous-guide](scalar-porous-guide.md)).
+
+One time step is a map from the populations at step $n$ to those at step
+$n+1$. The populations are therefore the natural state: they determine the
+future completely. The macroscopic fields ($\rho, \mathbf u, T$) do not: two
+population sets with the same $\rho, \mathbf u$ but different non-equilibrium
+parts $f_i^{\rm neq} = f_i - f_i^{\rm eq}$ evolve differently for a few steps.
+
+**What the code does.** `FlowMap` (in `ecs.py`) defines the state vector $x$ as
+
+- the flow populations $f_i$ at every *active* cell (fluid, geometry id 0, or
+  porous, id ≥ 128), then
+- the populations $h_i$ of each scalar at the same cells,
+
+flattened into one numpy (or CuPy) vector. `FlowMap.state()` reads them with
+`Solver.populations(field)` and `FlowMap.set_state(x)` writes them back with
+`Solver.set_populations(values, field)`. Those two calls, in C++
+`populations()` and `set_populations()` in
+`include/lattiflow/detail/solver_impl.hpp`, are the only hooks the ECS layer
+needs, together with `Solver.run(steps)`. They copy the whole population
+array (in double precision) between the device and the host. Wall cells are
+not in $x$; they keep the values they had when the `FlowMap` was made.
+`set_populations` of a scalar also refreshes the stored scalar value $C =
+\sum_i h_i$ that the buoyancy force of the next step reads, so the state $x$
+is complete: nothing else carries over from one step to the next.
+
+The populations are stored as the textbook $f_i$, not shifted by the weights
+([methods §3](methods.md)). So $x$ contains the macroscopic fields *and* the
+non-equilibrium parts; there is no projection or lifting between populations
+and macroscopic fields in the ECS layer.
+
+**Why this matters.** A state of $q$ populations per cell has more degrees of
+freedom than the $d + 1$ hydrodynamic fields ($\rho$, $\mathbf u$). The
+extra ones are the **non-hydrodynamic** ("ghost") moments. With BGK collision
+every non-conserved moment of a spatially uniform perturbation is multiplied
+by $1 - 1/\tau$ at each step (the collision relaxes it, streaming does not
+change a uniform field). For $\tau = 0.8$ that factor is $-0.25$: these modes
+die out in a few steps, and they do so with a **sign change every step**.
+Three consequences run through this guide:
+
+1. A steady flow is a fixed point in population space only once the ghost
+   moments have relaxed. Newton handles this by itself: it converges the
+   whole vector $x$.
+2. The linearised flow map has eigenvalues for the ghost modes. For
+   $\tau$ well above ½ they are tiny after $T \gg 1$ steps and harmless; as
+   $\tau \to ½$ the factor $1 - 1/\tau \to -1$ and they decay slowly while
+   flipping sign: **odd–even modes** (§2.4, §4.3).
+3. The weakly compressible LBM also has **sound waves**, density modes that
+   the incompressible equations do not have. They appear in the spectrum
+   (§4.6).
+
+The linear spectrum of the lattice Boltzmann step about a uniform state,
+hydrodynamic and ghost modes alike, is worked out by Sterling & Chen (1996)
+and Lallemand & Luo (2000).
+
+A state made from macroscopic fields (`Solver.set_fields` or
+`set_uniform`, which set $f_i = f_i^{\rm eq}$) is a valid initial guess: its
+missing non-equilibrium part is created in the first time steps, and Newton
+corrects the rest.
+
+### 2.2 The flow map
+
+The flow map runs $T$ time steps from state $x$:
+
+$$
+F^T(x) = \underbrace{\Phi \circ \Phi \circ \cdots \circ \Phi}_{T\ \text{times}}(x),
+$$
+
+with $\Phi$ one lattice Boltzmann step. In code, `FlowMap.__call__(x, steps)`
+is `set_state(x); solver.run(steps); return state()`. Every ECS is a fixed
+point of a flow map:
+
+| Structure | Equation | Unknowns |
+|---|---|---|
+| equilibrium | $x = F^T(x)$, any $T$ | $x$ |
+| periodic orbit of period $T$ | $x = F^T(x)$ | $x$, $T$ |
+| travelling wave of speed $c$ | $x = S(cT)\,F^T(x)$ | $x$, $a = cT$ |
+| relative periodic orbit | $x = S(a)\,F^T(x)$ | $x$, $T$, $a$ |
+
+$S(a)$ shifts a state by $a$ cells along a periodic axis (§3.8). The flow map
+is **autonomous** only if nothing in the solver depends on the time step
+number: boundary values, forces and bodies must be steady. A moving body
+with prescribed motion makes $F^T$ depend on when it starts; the ECS layer
+does not handle that.
+
+### 2.3 Choosing T
+
+For an equilibrium any $T$ gives the same solutions of $x = F^T(x)$ (apart
+from the odd–even caveat of §2.4), so $T$ is a numerical parameter. It sets
+the conditioning of Newton's linear system:
+
+- Newton's Jacobian is $DF^T - I$. A perturbation that decays at rate
+  $\sigma$ per step has eigenvalue $e^{\sigma T}$ of $DF^T$. For $T$ long
+  compared with the decay time of most modes, $DF^T \approx 0$ on them and
+  $DF^T - I \approx -I$: they are "solved" at once, and GMRES only has to work
+  on the few slow modes. That is why Newton with a flow map converges in far
+  fewer Krylov steps than the state has unknowns (Tuckerman & Barkley 2000).
+- Too short a $T$ (a few steps) keeps many slow and lightly damped modes near
+  $e^{\sigma T} \approx 1$, where $DF^T - I \approx 0$: the system is badly
+  conditioned and GMRES needs many vectors.
+- Too long a $T$ amplifies unstable modes by $e^{\sigma T}$, so the residual
+  becomes very nonlinear in $x$ and the trust region (§3.4) has to cut steps.
+  Each flow map also costs more.
+
+A good choice is a fraction of the slowest physical time scale: the scripts
+use $T = 0.2\,H^2/\kappa$ (511 steps at $H = 16$) for convection and
+$T = 2\,D/U$ for the cylinder. `onset_rbc.py` shows that the eigenvalues
+do not depend on $T$ (§4.7).
+
+### 2.4 Odd T and odd–even modes
+
+Some lattice modes change sign every step (multiplier $-1$ per step). Some of
+them are exactly neutral: they are spurious invariants of the lattice and
+never decay. With an **even** $T$, $F^T$ maps such a mode to itself, so
+$x^* + \alpha m$ is a fixed point of $F^T$ for any $\alpha$ and the
+solution is not unique (a period-2 oscillation solves $x = F^T(x)$). With an
+**odd** $T$ the mode is mapped to $-m$ and the fixed point is unique. **Use an
+odd number of steps**; the examples write `steps = int(...) | 1`.
+
+### 2.5 Mass
+
+In a closed domain (walls and periodic sides only) collision and bounce-back
+conserve the total mass $M = \sum_{\rm cells}\sum_i f_i$. Then:
+
+- every state with the same flow but a slightly different mean density is
+  another equilibrium (a whole family labelled by $M$), so $DF^T$ has an
+  eigenvalue 1 on the mass direction and Newton's Jacobian $DF^T - I$ is
+  singular there;
+- $DF^T$ maps perturbations with $\sum \delta f = 0$ to perturbations with
+  $\sum \delta f = 0$.
+
+`FlowMap.project(v)` removes the mass component, $v_{\rm flow} \leftarrow
+v_{\rm flow} - \overline{v_{\rm flow}}$ (the mean over the flow entries;
+this is the orthogonal projection onto $\sum \delta f = 0$). Newton projects
+the residual and every Jacobian-vector product, so it works on the regular
+restricted problem and should keep the mass of the initial guess. Arnoldi does
+the same, which removes the neutral mass mode from the spectrum.
+`FlowMap.closed` is decided from the geometry: closed unless a velocity or
+pressure boundary is present (then the boundaries set the mass and nothing is
+projected). Scalars are never projected: a fixed-value wall exchanges heat.
+See §9 for a case where the mass still drifts.
+
+---
+
+## 3. Newton–Krylov
+
+### 3.1 The residual and Newton's step
+
+An equilibrium solves
+
+$$
+G(x) = x - F^T(x) = 0 .
+$$
+
+Newton's method linearises $G$ about the current guess $x$:
+$G(x + \delta x) \approx G(x) + (I - DF^T(x))\,\delta x$, and sets this to
+zero:
+
+$$
+\bigl(DF^T(x) - I\bigr)\,\delta x = x - F^T(x) \equiv b .
+$$
+
+$DF^T(x)$ is the Jacobian of the flow map, a dense matrix of size $N\times N$
+($N$ = state size: 7168 for the small convection box, 1.6 million for the
+$D = 8$ cylinder). It is never formed: GMRES (§3.3) needs only products
+$DF^T(x)\,v$ with vectors $v$, and each product costs one flow map (§3.2).
+This is the Jacobian-free Newton–Krylov method (Knoll & Keyes 2004) applied to
+a time stepper (Viswanath 2007; Sánchez et al. 2004). In code:
+`ecs.newton(fmap, x0, steps, ...)`, with $b$ computed by `evaluate()`.
+
+### 3.2 Jacobian-vector products by finite differences
+
+By definition of the derivative,
+
+$$
+DF^T(x)\,v = \lim_{h\to 0}\frac{F^T(x + h v) - F^T(x)}{h}.
+$$
+
+`ecs.jacobian_vector(fmap, x, v, steps, fx, eps)` takes the forward
+difference with $h = \varepsilon/\lVert v\rVert$, so that the perturbation
+$h v$ has norm $\varepsilon$ whatever the size of $v$ (default
+$\varepsilon = 10^{-7}$). $F^T(x)$ is computed once per Newton step and reused
+(`fx`), so each product costs one flow map.
+
+**The error.** Taylor expansion gives the truncation error,
+$\tfrac{h}{2}D^2F^T(x)[v, v]$, which is $O(\varepsilon)$ relative to
+$\lVert DF^T v\rVert$. Round-off adds an error: $F^T(x+hv)$ and $F^T(x)$ are
+each computed with a relative error of about the unit round-off $u$, so their
+difference has an absolute error of about $u\lVert F^T(x)\rVert \approx
+u\lVert x\rVert$, which division by $h$ turns into a relative error of about
+$u\lVert x\rVert/\varepsilon$. The sum is smallest near
+
+$$
+\varepsilon^* \sim \sqrt{u\,\lVert x\rVert / C}, \qquad C \sim \lVert D^2F\rVert,
+$$
+
+with an error of order $\sqrt{u\lVert x\rVert C}$.
+
+**Check.** [`check_jvp.py`](ecs/check_jvp.py) takes a convection state with
+growing rolls (Ra = 2500, $H = 16$, after 0.75 diffusive times; $\lVert
+x\rVert = 12.9$, $N = 7168$, $T = 511$ steps) and a random direction $v$ with
+zero mass. The reference is a central difference at $\varepsilon = 10^{-4}$,
+whose error, $O(\varepsilon^2)$, is estimated at $10^{-10}$ by comparison with
+$\varepsilon = 2\cdot10^{-4}$.
+
+![Relative error of the forward-difference Jacobian-vector product against the perturbation size, double and single precision](ecs/check_jvp.png)
+
+*Figure 1. Error of $DF^T v$ by a forward difference against
+$\varepsilon = h\lVert v\rVert$. Double precision: slope 1.00 for
+$\varepsilon \ge 10^{-4}$ (truncation) and −0.99 for $\varepsilon \le
+10^{-11}$ (round-off); smallest error $9\cdot10^{-8}$ at $\varepsilon =
+10^{-6}$, $5\cdot10^{-7}$ at the default $10^{-7}$. With the solver in single
+precision the smallest error is $2\cdot10^{-3}$ at $\varepsilon = 3\cdot10^{-2}$,
+and the default $\varepsilon$ gives an error of 260: noise.*
+
+Two lessons:
+
+- In double precision the default $\varepsilon = 10^{-7}$ is within a factor
+  5 of the optimum here, and $5\cdot10^{-7}$ is plenty: Newton only needs
+  an approximate Jacobian (inexact Newton), and the *residual* $b$, which
+  decides convergence, is exact.
+- **Do not use single precision for ECS work.** The stored $f_i \approx w_i$
+  keep about 7 significant digits, so a perturbation of norm $10^{-7}$ spread
+  over 7168 entries changes each $f_i$ by less than its last digit
+  ([methods §3](methods.md)). Below $\varepsilon \approx 10^{-10}$ the
+  perturbed state rounds to the same floats and the product is exactly zero
+  (error 1 in Figure 1).
+
+### 3.3 GMRES
+
+GMRES (Saad & Schultz 1986) solves $A\,\delta x = b$ with $A = DF^T - I$ in
+the Krylov space spanned by $b, Ab, A^2b, \dots$. The code
+(`gmres_hookstep()`) follows DECS's sign convention: the first basis vector is
+$q_0 = -b/\beta$, $\beta = \lVert b\rVert$. Arnoldi's recurrence builds an
+orthonormal basis $Q_k = [q_0, \dots, q_{k-1}]$ and a $(k+1)\times k$
+upper Hessenberg matrix $H_k$ with
+
+$$
+A\,Q_k = Q_{k+1} H_k .
+$$
+
+Step $k$: apply $A$ to $q_{k-1}$ (one Jacobian-vector product, then minus
+$q_{k-1}$, then the mass/symmetry projection), orthogonalise the result
+against $q_0 \dots q_{k-1}$, store the coefficients in column $k-1$ of $H$
+and the normalised remainder as $q_k$. `_orthogonalize()` uses classical
+Gram–Schmidt applied twice: as stable as modified Gram–Schmidt, and two
+matrix-vector products instead of $k$ vector updates, which is what a GPU
+does well.
+
+For $\delta x = Q_k w$ the linear residual is
+
+$$
+A\,\delta x - b = Q_{k+1}H_k w + \beta q_0 = Q_{k+1}\bigl(H_k w + \beta e_1\bigr),
+$$
+
+and since $Q_{k+1}$ has orthonormal columns, $\lVert A\delta x - b\rVert =
+\lVert H_k w + \beta e_1\rVert$: a least-squares problem in $k$ unknowns,
+solved on the host. GMRES stops after `krylov_dim` vectors, or once at least
+`krylov_dim_min` vectors are built and the *squared* linear residual is below
+`gmres_min_error` (an absolute number; default $10^{-20}$), or if the space
+closes ($h_{k+1,k} = 0$ exactly).
+
+### 3.4 Hookstep and trust region
+
+Far from the solution the Newton step can be too long: the linear model
+$G(x) + (I - DF^T)\delta x$ is only valid nearby. DECS (after Viswanath 2007
+and Dennis & Schnabel 1996) restricts the step to a trust region:
+
+$$
+\min_w \lVert H_k w + \beta e_1\rVert^2 \quad \text{subject to}\quad \lVert w\rVert \le r ,
+$$
+
+the **hookstep**. Because $Q_k$ is orthonormal, $\lVert\delta x\rVert =
+\lVert w\rVert$, so $r$ bounds the step in state space. `hookstep()` solves
+it with SciPy's SLSQP after every GMRES step. Then `trust_region_step()`:
+
+1. takes $\delta x = Q_k w$ and evaluates the true residual
+   $\lVert G(x + \delta x)\rVert$ (one more flow map);
+2. if it has not fallen below $0.99\lVert b\rVert$, halves $r$, solves the
+   hookstep again and retries (down to `trust_radius_min`, default $10^{-4}$);
+3. compares the actual reduction with the one the linear model predicted,
+   $\rho = (\lVert b\rVert - \lVert b_{\rm new}\rVert) /
+   (\lVert b\rVert - \lVert H_k w + \beta e_1\rVert)$: the next radius is
+   doubled if $\rho > 0.75$ and the step was on the boundary, halved if
+   $\rho < 0.25$, and otherwise kept, never above `trust_radius_max`.
+
+The default `trust_radius = 1.0` and `trust_radius_max = trust_radius`, so the
+radius can shrink and grow back but never exceed its initial value. Steps are
+measured in the units of $x$; for populations of order 0.1 and $\lVert
+x\rVert \approx 10$, a step of norm 1 is already large.
+
+### 3.5 Convergence criteria
+
+`newton()` stops when $\lVert b\rVert$ (the projected residual) is below `tol`,
+an **absolute** number (default $10^{-8}$), or after `max_iter` steps. Since
+$\lVert x\rVert$ depends on the grid, set it relative to the state, as the
+scripts do: `tol = 1e-11 * np.linalg.norm(x0)`. The result `NewtonResult` has
+`x`, `success`, `residual` and `history` (the residual before each step).
+
+Close to the solution Newton converges quadratically, $\lVert b_{k+1}\rVert
+\approx C\lVert b_k\rVert^2$: the number of correct digits doubles each step.
+So $\log\lVert b_{k+1}\rVert/\log\lVert b_k\rVert \to 2$ for relative
+residuals below 1, which is the test in `newton_roll.py`. The floor is set by
+the round-off of the flow map: about $10^{-14}$ relative here.
+
+A residual below tolerance is not the whole check. A converged state should
+also
+
+- be invariant over several periods, $\lVert F^{kT}(x) - x\rVert$ small for
+  $k = 2, 10$ (for an unstable state this grows like $e^{\sigma kT}$ times the
+  residual);
+- agree with long time stepping where time stepping converges (stable cases);
+- keep the conserved quantities: `fmap.mass(x)` equal to the initial mass in a
+  closed domain.
+
+### 3.6 Example: a convection roll
+
+[`newton_roll.py`](ecs/newton_roll.py) uses the Rayleigh–Bénard box of
+[`rbc_box.py`](ecs/rbc_box.py): $2H \times H$ fluid cells ($H = 16$) between a
+hot wall below ($T = 1$) and a cold wall above ($T = 0$), periodic in $x$,
+Pr = 1 ($\kappa = \nu = 0.1$, $\tau = 0.8$), Ra = 2500, about 1.5 times the
+onset value. Time stepping from a noisy conduction state for one diffusive
+time ($H^2/\kappa = 2560$ steps) gives rolls that are still growing (Nu =
+1.33). Newton then runs with $T = 511$ steps and `tol = 1e-11 * |x0|`.
+
+![Newton residual history for four settings](ecs/newton_roll.png)
+
+*Figure 2. Relative residual $\lVert x - F^T(x)\rVert/\lVert x\rVert$ against
+the Newton iteration.*
+
+| Run | Iterations | Flow maps (time steps) | Mass change | Residuals |
+|---|---|---|---|---|
+| defaults (`krylov_dim=40`, `krylov_dim_min=20`) | 3 | 64 (32 704) | **+0.21** | 2.4e-2, 8.0e-4, 3.5e-7, 9.1e-14 |
+| `krylov_dim_min=5` | 3 | 24 (12 264) | 0 | 2.4e-2, 8.0e-4, 3.5e-7, 6.1e-14 |
+| `krylov_dim=5` | 3 | 19 (9 709) | 6e-14 | 2.4e-2, 8.0e-4, … |
+| `eps=1e-3` (poor JVP) | 6 | 141 (72 051) | +0.21 | …, 3.1e-7, 1.4e-11, 3.9e-10, 6.2e-11, 4.2e-13 |
+
+- **Quadratic convergence.** $\log r_{k+1}/\log r_k$ = 1.91, 2.09 for the
+  good runs: the digits double.
+- **Cost.** The roll needs only a handful of Krylov vectors: most of the 7168
+  directions decay within $T$ and $DF^T - I \approx -I$ on them (§2.3). With
+  the default `krylov_dim_min=20` GMRES builds 20 vectors each step anyway;
+  `krylov_dim_min=5` gives the same steps for 40 % of the work.
+- **A poor JVP** ($\varepsilon = 10^{-3}$, relative error $\sim10^{-4}$ by
+  Figure 1) converges at the same rate while the Newton step is large, then
+  stalls near $10^{-11}$ and needs three more iterations.
+- **Mass.** The total mass is $M = 512$. The default run changed it by
+  $+0.21$, $4\cdot10^{-4}$ relative, and so converged to a slightly different
+  roll (an equilibrium with a different mean density). §9 explains the
+  cause; the cure here is `krylov_dim_min=5`.
+- **Checks without Newton.** $\lVert F^{kT}(x) - x\rVert/\lVert x\rVert$ =
+  6.5e-14, 7.9e-14, 3.0e-13 for $k = 1, 2, 10$. Time stepping the same box for
+  30 diffusive times reaches the same roll: Nu = 1.474807 against 1.474809
+  from Newton (the time-stepped state still has a residual of $2\cdot10^{-7}$),
+  and the temperature fields differ by at most $5\cdot10^{-7}$.
+- **Newton finds the equilibrium nearest the guess, not the one you want.**
+  From an earlier snapshot (0.7 diffusive times, Nu = 1.03) Newton converges in
+  4 iterations to the *conduction* state (Nu = 1.000000, $|\mathbf u| \sim
+  10^{-13}$), which is unstable at this Ra. Check what you converged to.
+
+### 3.7 Periodic orbits: the period as an unknown
+
+A periodic orbit solves $x = F^T(x)$ with $T$ unknown and real, not an
+integer number of steps. Two ingredients are needed.
+
+**A flow map for real $T$.** `FlowMap.fractional(x, T)` runs $n_0$ steps
+($n_0$ odd, $T - n_0 \in [2, 4)$) and three more pairs of steps, and
+interpolates with the cubic through the four states $y_j = F^{n_0 + 2j}(x)$,
+$j = 0..3$. With $s = (T - n_0)/2 \in [1, 2)$ the Lagrange weights are
+
+$$
+L_0 = -\tfrac{(s-1)(s-2)(s-3)}{6},\quad L_1 = \tfrac{s(s-2)(s-3)}{2},\quad
+L_2 = -\tfrac{s(s-1)(s-3)}{2},\quad L_3 = \tfrac{s(s-1)(s-2)}{6},
+$$
+
+and $\partial F^T/\partial T = \tfrac12\sum_j L_j'(s)\,y_j$ (the code's `dw`).
+Nodes 2 steps apart see an odd–even mode with the same sign at every node
+(at nodes 1 step apart it would alternate and wreck the interpolation). The
+interpolation error is $O((2\omega)^4)$ for a frequency $\omega$ per step,
+tiny for flows resolved by hundreds of steps per period.
+
+**A phase condition.** If $x$ is on the orbit, so is every $F^t(x)$: the
+solution is a curve, and Newton's system has the extra unknown $T$. One more
+equation fixes the point on the orbit: the step must be orthogonal to the
+flow direction,
+
+$$
+\langle \dot x, \delta x\rangle = 0, \qquad
+\dot x = \tfrac14\bigl(-3x + 4F^2(x) - F^4(x)\bigr)
+$$
+
+(`FlowMap.time_derivative`, a one-sided second-order difference with steps
+of 2). The bordered Newton system is
+
+$$
+\begin{pmatrix} DF^T - I & \partial_T F^T / c \\ \hat{\dot x}^\top & 0 \end{pmatrix}
+\begin{pmatrix} \delta x \\ c\,\delta T \end{pmatrix}
+= \begin{pmatrix} x - F^T(x) \\ 0 \end{pmatrix},
+$$
+
+with $\hat{\dot x}$ the unit tangent. The period unknown is scaled by
+$c = \lVert\dot x(x_0)\rVert$ so that $c\,T$ has the units of $x$ and the
+trust region treats both alike. In code: `newton(..., search_period=True)`;
+`steps` is the initial period guess, `NewtonResult.period` the result in time
+steps. Start from a time-stepped state on (or near) the orbit and the period
+measured from a probe signal (`examples/ecs_cylinder_orbit.py`).
+
+### 3.8 Travelling waves: the shift as an unknown
+
+Along a periodic axis with a geometry uniform along it, `FlowMap.shift(x, a,
+axis)` moves every population field by $-a$ cells, $(S(a)x)(s) = x(s + a)$,
+for any real $a$: it Fourier transforms each component along the axis,
+multiplies mode $k$ by $e^{2\pi i k a/n}$ and transforms back (`_fourier`).
+For an integer $a$ this equals `np.roll` to round-off (checked in
+`symmetry_rbc.py`: $1.4\cdot10^{-16}$). A wave moving at speed $c$ satisfies
+$x = S(cT)\,F^T(x)$. As for the period, the shift $a$ is a new unknown
+(scaled by $c_s = \lVert\partial_s x_0\rVert$), with the phase condition
+$\langle\partial_s x, \delta x\rangle = 0$ ($\partial_s x$ spectral,
+`shift_derivative`, Nyquist mode dropped) and the column
+$\partial_s(S F^T x)/c_s$. In code: `newton(..., search_shift=axis,
+shift=a0)`; with `search_period=True` too, a relative periodic orbit.
+`python/tests/test_ecs.py` finds convection rolls carried by moving plates
+(shift ≈ plate speed × T) and a relative periodic orbit this way.
+
+---
+
+## 4. Arnoldi: linear stability
+
+### 4.1 Multipliers and growth rates
+
+Linearise the flow about an equilibrium $x^*$: a small perturbation
+$\delta x$ evolves as $\delta x(T) = DF^T(x^*)\,\delta x(0)$. An eigenvector
+$v$ with $DF^T v = \mu v$ is multiplied by $\mu$ every $T$ steps. If the
+underlying continuous mode grows as $e^{\lambda t}$, then $\mu =
+e^{\lambda T}$, so
+
+$$
+\lambda = \frac{\log \mu}{T} \quad\text{(per time step)},\qquad
+\operatorname{Re}\lambda = \frac{\log|\mu|}{T},\quad
+\operatorname{Im}\lambda = \frac{\arg\mu}{T}.
+$$
+
+$|\mu| > 1$ (Re λ > 0) is unstable. `ecs.stability()` returns both:
+`Stability.multiplier` ($\mu$) and `Stability.growth_rate` ($\lambda$ per
+step, principal logarithm, so $\operatorname{Im}\lambda \in (-\pi/T,
+\pi/T]$), sorted by decreasing Re λ. Multiply λ by the number of steps per
+time unit to get physical units.
+
+### 4.2 Arnoldi's method
+
+The leading eigenvalues of a huge matrix available only through products are
+found with Arnoldi's method (Arnoldi 1951; Saad 2011): the same recurrence as
+GMRES, $A Q_k = Q_{k+1}H_k$, now with $A = DF^T(x^*)$ (no $-I$) and a random
+start vector. The eigenvalues of the square part $H_k[{:}k, {:}k]$, the **Ritz
+values**, approximate the eigenvalues of $A$ of largest modulus first, i.e.
+the most unstable or least damped modes. If $H y = \mu y$, the Ritz vector
+$Q_k y$ has residual
+
+$$
+\lVert A Q_k y - \mu Q_k y\rVert = |h_{k+1,k}|\,|y_k| ,
+$$
+
+and the code reports it relative to $|\mu|$ (`_ritz()`; `Stability.residual`).
+`stability(fmap, x, steps, n, tol, nconv, nmodes)` runs at most `n` Arnoldi
+steps (default 60) and stops when the `nconv` leading Ritz values (default 5)
+have relative residual below `tol` (default $10^{-6}$). Each step is one
+Jacobian-vector product (one flow map). The modes (`Stability.modes`,
+`nmodes` columns, complex) are the Ritz vectors in population space.
+`guess=` warm-starts from vectors near the wanted modes.
+
+There is no restart (unlike ARPACK's implicitly restarted Arnoldi): the basis
+grows until convergence, so memory is $(n+1)N$ doubles. For the flow map this
+is rarely a problem, because $DF^T$ has few eigenvalues near the unit circle
+and many near zero, and Arnoldi finds the large ones first.
+
+### 4.3 Odd–even modes and the aliasing check near π/T
+
+A real $\mu < 0$ gives $\operatorname{Im}\lambda = \pi/T$: a mode that changes
+sign over the odd number of steps $T$, a lattice odd–even mode (§2.4). The
+neutral ones have $|\mu| = 1$ exactly and would rank above every decaying
+physical mode. `stability()` therefore drops Ritz values with
+$\operatorname{Re}\mu < 0$ and $|\operatorname{Im}\mu| \le 10^{-10}|\mu|$
+(`drop_odd_even=True`; their number is `Stability.odd_even`).
+
+Two things can still sit at $\operatorname{Im}\lambda = \pm\pi/T$:
+
+1. **Odd–even modes the filter missed.** A double multiplier $-1$ is often
+   returned by Arnoldi as a pair $-1 \pm i\delta$ with $\delta \sim 10^{-7}$,
+   above the $10^{-10}$ threshold. They then appear as a neutral pair with
+   $\operatorname{Re}\lambda \approx 0$ and $\operatorname{Im}\lambda T =
+   \pm\pi$. In `onset_rbc.py` this happens at several Ra (printed as
+   "+2 more at arg(μ) = π"). Without a second filter the $H = 32$ onset came
+   out as Ra_c = 1700.0 instead of 1710.7, because a spurious neutral pair
+   ranked first below the onset.
+2. **Aliased physical modes.** $\arg\mu$ only determines $\omega =
+   \operatorname{Im}\lambda$ modulo $2\pi/T$. A mode with $|\omega| T > \pi$ is
+   reported at $\omega - 2\pi m/T$: the flow map samples the oscillation
+   slower than its Nyquist rate. `hopf_cylinder.py` shows this (§4.7).
+
+**The check.** Flag every Ritz value with $|\arg\mu|$ within $10^{-3}$ of
+π (`at_pi()` in `onset_rbc.py`) and look at it. Then repeat with another
+$T$: a physical eigenvalue $\lambda$ does not depend on $T$; an odd–even mode
+stays at $\pi/T$ for every $T$; an aliased mode jumps. Choose $T$ such that
+$\omega_{\max} T < \pi$ for the fastest physical frequency of interest.
+
+### 4.4 Periodic orbits: Floquet multipliers, and neutral directions
+
+For a periodic orbit $x = F^T(x)$ the eigenvalues of $DF^T(x)$ are the
+**Floquet multipliers** (Barkley & Henderson 1996): a perturbation is
+multiplied by $\mu$ every period. `ecs.stability(fmap, orbit.x,
+orbit.period)` computes them (a non-integer `steps` uses `fractional`).
+
+Every continuous symmetry gives a multiplier exactly 1: the shift along the
+orbit ($DF^T\dot x = \dot x$, since $F^T(F^t x) = F^t x$ on the orbit), and
+for a state that may slide along a periodic axis, the shift $\partial_s x$.
+`stability(..., project_neutral=True)` removes them: `neutral_basis()`
+collects these directions (after the mass/symmetry projection, Gram–Schmidt),
+and Arnoldi runs on $P\,DF^T P$ with $P = I - UU^\top$. Since $DF^T u = u$
+for each column of $U$, $DF^T$ is block triangular in the basis $(U,
+U^\perp)$, and $P\,DF^T P$ has exactly the other eigenvalues. `symmetry_rbc.py`
+shows this for the roll (§6).
+
+### 4.5 Choosing n, nconv and the tolerances
+
+- **`n`** (maximum Arnoldi steps): 30–60 for small, strongly damped problems
+  (convection boxes), about 100 for open flows whose spectra have many weakly
+  damped modes (the cylinder). Memory is $(n+1)N$ doubles: 6.7 GB for $n = 80$
+  at $N = 10.4$ million (the $D = 20$ cylinder).
+- **`nconv`**: one more than the number of modes you need, counting complex
+  pairs as two (a pair converges together).
+- **`tol`** (relative Ritz residual): $10^{-6}$ gives eigenvalues accurate to
+  about $10^{-6}$ or better. A Ritz value with residual $10^{-1}$ is not an
+  eigenvalue yet; check `Stability.residual` before using it.
+- **`eps`**: the JVP perturbation, as in Newton (§3.2). Arnoldi is more
+  sensitive than Newton to JVP errors, since they shift the eigenvalues
+  directly: keep double precision and the default.
+- **T**: long enough that the modes you do not want are small ($e^{\sigma T}
+  \ll 1$), short enough that $\omega T < \pi$ for the modes you want.
+
+### 4.6 Sound waves and other non-hydrodynamic modes
+
+The LBM solves the weakly compressible Navier–Stokes equations, so the
+linearised flow map has sound waves, which the incompressible equations do
+not. In a closed box they bounce between walls; in an open domain they leave
+through the boundaries, but slowly if the boundaries reflect. They are
+damped only by viscosity, so at low Re they can be the least damped modes and
+come out of Arnoldi first. The ghost moments of §2.1 are another family.
+
+`ecs.density_fraction(fmap, x, modes)` tells them apart: for each mode it
+computes $\delta\rho$ and $\delta\mathbf u = (\delta\mathbf j -
+\mathbf u\,\delta\rho)/\rho$ from the flow populations and returns
+$c_s^2|\delta\rho|^2 / (c_s^2|\delta\rho|^2 + |\delta\mathbf u|^2)$ summed
+over cells: about ½ for an acoustic mode (equipartition between potential and
+kinetic energy), $O(\mathrm{Ma}^2)$ for a vortical one. For the cylinder
+shedding orbit the sound modes have multipliers $|\mu| \approx 0.87$–0.9,
+above the physical ones (readme, "Points to know").
+
+### 4.7 Validation
+
+**Onset of Rayleigh–Bénard convection.**
+[`onset_rbc.py`](ecs/onset_rbc.py) takes the box of §3.6 at Ra = 1500 … 1900
+and $H = 16$ and 32. At each Ra Newton converges the conduction state and
+Arnoldi gives its leading growth rates ($T = 0.2H^2/\kappa$, `tol=1e-8`). The
+reference is linear theory at the same wavenumber: the box length $2H$ gives
+$k = \pi/H$, and [`rbc_theory.py`](ecs/rbc_theory.py) solves the linearised
+Boussinesq equations between rigid walls,
+
+$$
+\frac{s}{\Pr}(D^2 - k^2)w = (D^2 - k^2)^2 w - \mathrm{Ra}\,k^2\theta, \qquad
+s\,\theta = w + (D^2 - k^2)\theta, \qquad w = Dw = \theta = 0 \text{ at the walls},
+$$
+
+with Chebyshev collocation (Trefethen 2000), in units of $H$ and $H^2/\kappa$.
+It reproduces the classical minimum, Ra_c = 1707.76 at $k_c = 3.116$
+(Chandrasekhar 1961), and gives Ra_c = 1707.92 at $k = \pi$ (growth rates
+converged to $10^{-6}$ in the number of points).
+
+![Leading growth rate of the conduction state against Ra: Arnoldi at H = 16 and 32, linear theory, and time stepping](ecs/onset_rbc.png)
+
+*Figure 3. Leading growth rate of the conduction state (units $\kappa/H^2$).*
+
+| | Ra_c | error | growth rate at Ra 1900 |
+|---|---|---|---|
+| linear theory, $k = \pi$ | 1707.92 | | 1.4353 |
+| Newton + Arnoldi, $H = 16$ | 1718.6 | +0.62 % | 1.3538 |
+| Newton + Arnoldi, $H = 32$ | 1710.7 | +0.16 % | 1.4146 |
+
+The error falls by 3.9 from $H = 16$ to 32: second order, the accuracy of the
+lattice Boltzmann scheme, not of the ECS layer. Each growth rate comes as an
+exact pair: the rolls $\cos kx$ and $\sin kx$ (§6). Further checks in the same
+script:
+
+- **Arnoldi against time stepping.** Perturb the steady state by
+  $10^{-6}\lVert x\rVert$ along the leading mode, step $12T$ forward and fit
+  the growth of $\lVert x(t) - x^*\rVert$: $-1.7147$ at Ra 1500 and $+1.3538$
+  at Ra 1900, equal to Arnoldi's values to $8\cdot10^{-8}$ and
+  $7\cdot10^{-7}$.
+- **Independence of T.** At Ra 1900, $T$ = 255, 511 and 1023 steps give
+  multipliers 1.1444, 1.3103, 1.7177 and the same growth rate,
+  +1.353846, +1.353845, +1.353845.
+- **Odd–even modes.** With `drop_odd_even=False`, 7 of the 20 Ritz values at
+  Ra 1900 have $\arg\mu = \pi$, among them $\mu = -1.000000$ twice (neutral
+  lattice invariants) and $\mu = -0.152$ twice.
+
+**Hopf bifurcation of the cylinder wake.** [`hopf_cylinder.py`](ecs/hopf_cylinder.py) uses
+the domain of `examples/ecs_cylinder.py` (the nekecs domain) at a coarse
+$D = 8$ cells, $U = 0.1$ (Ma = 0.17), 80 steps per $D/U$ and $T = 2\,D/U$
+(161 steps). It follows the steady wake from Re = 40 with
+`ecs.continuation` and Arnoldi at every point (`n=100`, `tol=1e-6`),
+keeps the leading mode with density share below 0.1 (§4.6), and fits the
+zero of its growth rate.
+
+![Steady cylinder wake: leading eigenvalue against Re, and the growth of a perturbation at Re 60](ecs/hopf_cylinder.png)
+
+*Figure 4. (a) Leading vortical eigenvalue of the steady wake along the
+branch, $D = 8$. (b) Re = 60: the probe signal $v - v^*$ 3 D behind the
+cylinder, time stepping from the steady wake plus $10^{-6}$ of the leading
+mode, against the envelope $e^{\operatorname{Re}\lambda\,t}$ from Arnoldi.*
+
+| Re | Re λ (U/D) | Im λ (U/D) | Ritz residual |
+|---|---|---|---|
+| 40 | (only sound modes converged; density share 0.47) | | |
+| 45.0 | +0.00073 | 0.7195 | 1e-3 |
+| 50.4 | +0.02074 | 0.7244 | 5e-5 |
+| 56.4 | +0.03991 | 0.7267 | 2e-6 |
+| 63.2 | +0.05784 | 0.7263 | 8e-7 |
+
+- **Hopf bifurcation.** A complex pair crosses the axis at Re_c = 44.8
+  (quadratic fit; a linear fit through the first two points gives 44.8 too),
+  with frequency 0.719 U/D, St = 0.114. The commonly quoted values for an
+  unbounded cylinder are Re_c ≈ 46–47 (Jackson 1987; Provansal, Mathis &
+  Boyer 1987) and St ≈ 0.12–0.14 at onset (from memory, unverified). This
+  script tests the ECS machinery on one discretisation, not the cylinder
+  physics: $D = 8$ is coarse, and the domain and Mach number are those of
+  the example.
+- **Sound modes first.** At Re 40 the three leading converged modes were all
+  sound (density share 0.47, $-0.016 \pm 0.180i$ U/D, Ritz residual
+  $8\cdot10^{-2}$): close to the onset the vortical mode is less unstable
+  than the weakly damped sound waves, and Arnoldi with `nconv=2` stops before
+  reaching it. The point is skipped. Raise `nconv`/`nmodes` if you need it.
+- **Arnoldi against time stepping at Re 60.** Arnoldi: $+0.04973 \pm
+  0.72681i$ U/D. The fit of the probe peaks between 20 and 120 $D/U$:
+  growth +0.04973, frequency 0.72680, differences $-6\cdot10^{-6}$ and
+  $-1.4\cdot10^{-5}$.
+- **Aliasing.** With $T = 6.0125\,D/U$ (481 steps) Arnoldi returns
+  $+0.04973 \pm 0.31821i$: the same growth, but the frequency is folded below
+  the Nyquist limit $\pi/T = 0.5225$, since $2\pi/6.0125 - 0.7268 = 0.3182$.
+  With $T = 2.0125\,D/U$ ($\pi/T = 1.561$) the frequency is right. Same
+  growth, different frequency: the signature of aliasing (§4.3).
+
+**Unstable wake at Re = 100 against nekecs.** `examples/ecs_cylinder.py
+--diameter 20` (7 min on a GPU) solves the same problem as the
+spectral-element code [nekecs](https://github.com/duc-nguyen1410/nekecs) on
+the same domain: recirculation length 6.35 D (nekecs 6.19 D, +2.6 %), leading
+eigenvalue $0.1242 \pm 0.7311i$ U/D against $0.1270 \pm 0.7407i$ (growth
+−2.2 %, frequency −1.3 %) (readme, "Exact coherent structures"). The shedding
+orbit (`examples/ecs_cylinder_orbit.py`, §3.7) has period 5.9995 D/U against
+5.9842 (0.26 %).
+
+---
+
+## 5. Continuation and bifurcations
+
+### 5.1 What `ecs.continuation` does
+
+A branch of solutions $x(\mu)$ of $G(x, \mu) = 0$ is followed in a parameter
+$\mu$ (Ra, Re, …) set by a user function `set_param(mu)`. `continuation()`
+(a port of DECS's secant predictor):
+
+1. solves Newton at $\mu_0$ and $\mu_0 + \Delta\mu$;
+2. **predicts** the next point along the secant of the last two,
+   $(x, \mu)_p = (x, \mu)_b + f\,[(x, \mu)_b - (x, \mu)_a]$, with $f$
+   chosen so that the step has length $\Delta s$ in the scaled metric
+   $$\Delta s^2 = \Bigl(\frac{\lVert\Delta x\rVert}{\lVert x\rVert}\Bigr)^2 + \Bigl(\frac{\Delta\mu}{\max(|\mu|, \mu_{\rm ref})}\Bigr)^2
+   \bigl[+ (\Delta T/T)^2 + (\Delta a/\max(|a|, 1))^2\bigr];$$
+   the searched period and shift are predicted along the same secant;
+3. **adjusts** $\Delta s$ until the residual of the prediction lies in
+   [`guess_error_min`, `guess_error_max`] (default [0.1, 10], absolute): if too
+   small, $\Delta s \times 1.15$ up to `ds_max`; if too large,
+   $\Delta s \times (\text{target}/\text{err})^{1/3}$ with target the geometric
+   mean of the two bounds;
+4. **corrects** with Newton at the *fixed* predicted $\mu$; if Newton fails,
+   halves $\Delta s$ and tries again, and stops at `ds_min`.
+
+It stops after `n_points` points or once $\mu$ has passed `mu_end` (checked
+after a point is added, so the last point can lie beyond `mu_end`).
+
+Step 4 is **natural-parameter continuation** with a secant predictor, not
+pseudo-arclength continuation (Keller 1977). Pseudo-arclength would add the
+arclength equation $\langle \dot x, x - x_p\rangle + \dot\mu(\mu - \mu_p) = 0$
+to the Newton system and let $\mu$ move in the corrector, which is what turns
+around a fold (saddle-node). Here $\mu$ is fixed in the corrector, so near a
+fold the Newton solves fail, $\Delta s$ shrinks, and the branch stops. To go
+around a fold, continue in another parameter, or restart on the other side
+from a perturbed state.
+
+`compute_stability=True` runs `stability()` at every point (with
+`project_neutral` and the keywords in `stability_kw`), in the full space even
+if `symmetry` constrains Newton, as DECS does. `symmetry`, `search_period`,
+`search_shift` go to every Newton solve.
+
+### 5.2 Detecting bifurcations
+
+The code does not flag bifurcations; you read them from the stability along
+the branch:
+
+- a real eigenvalue crossing zero (multiplier crossing +1): a
+  **pitchfork** (with a symmetry) or a **saddle-node**; the branch of
+  rolls from the conduction state is the former;
+- a complex pair crossing the imaginary axis (multipliers leaving the unit
+  circle away from ±1): a **Hopf** bifurcation, the birth of a periodic orbit
+  with frequency $|\operatorname{Im}\lambda|$; the cylinder wake;
+- for periodic orbits, a Floquet multiplier crossing +1, −1 (period
+  doubling) or the unit circle as a pair (torus).
+
+Locate the crossing by interpolating Re λ between points, or by bisection in
+$\mu$ with Newton + Arnoldi at each trial. **Branch switching** is not
+automated either: start Newton on the other side of the crossing from
+$x^* + \alpha v$, $v$ the critical mode, $\alpha$ small.
+
+### 5.3 Example: the roll branch down to the onset
+
+[`continuation_rbc.py`](ecs/continuation_rbc.py) finds the roll at Ra = 2500,
+moves it to its mirror-symmetric phase (§6), and follows it with
+`symmetry=R`, `dmu = -100`, `ds_max = 0.02`, `compute_stability=True`,
+`project_neutral=True`, down to Ra = 1700.
+
+![Roll branch: Nusselt number and leading growth rate against Ra](ecs/continuation_rbc.png)
+
+*Figure 5. (a) Nu along the branch (21 points); the dashed line is a
+straight-line fit near the onset. (b) Leading growth rate (shift mode
+removed) and $-2\sigma$, $\sigma$ the growth rate of the conduction state
+(from `onset_rbc.py`).*
+
+- Near a supercritical pitchfork the roll amplitude grows like
+  $\sqrt{\mathrm{Ra} - \mathrm{Ra}_c}$ and $\mathrm{Nu} - 1 \propto$
+  amplitude² $\propto \mathrm{Ra} - \mathrm{Ra}_c$. A straight line through
+  the points with $\mathrm{Nu} - 1 < 0.06$ gives Ra_c = 1717.9, against
+  1718.6 from Arnoldi on the conduction state at the same $H = 16$. Two
+  independent routes to the bifurcation agree to 0.04 %.
+- The roll is stable, and its least stable mode near the onset decays at
+  $-2\sigma$: −0.591 at Ra 1756.6, where $-2\sigma \approx -0.58$, and −0.132
+  at Ra 1727, where $-2\sigma \approx -0.13$ (normal form of a pitchfork,
+  $\dot A = \sigma A - gA^3$, linearised about $A^2 = \sigma/g$). Above
+  Ra ≈ 2200 the leading decay rate is $-9.83 \approx -\pi^2$: the
+  horizontally uniform temperature mode $\sin\pi z$, which decays at $\pi^2
+  \kappa/H^2$.
+- **Below Ra_c the branch lands on the conduction state.** At Ra 1703 and
+  1681 Newton converges to Nu = 1.000000, the other branch: natural
+  continuation through a pitchfork switches branch silently. The growth rate
+  shows it (now $\sigma(\mathrm{Ra}) < 0$ of the conduction state, −0.118
+  and −0.288).
+- The mass stays exact with `krylov_dim_min=5`.
+
+---
+
+## 6. Symmetries
+
+**Reflection.** `FlowMap.reflect(x, axis)` mirrors a state about the centre
+plane of an axis: cell $i \to n - 1 - i$, and each population moves to the
+direction with that velocity component reversed (`_mirror()` builds the index
+map from the lattice velocities in Lattiflow's order). The mirror applies to
+the flow and every scalar. $R^2 = I$, and $R$ commutes with the flow map,
+$R F^T = F^T R$, when geometry, boundary conditions and forces are mirror
+symmetric (the code checks that the geometry is).
+
+**Shifts.** $S(a)$ of §3.8 commutes with $F^T$ along a periodic axis with a
+uniform geometry. An integer shift such as $S(n/2)$ is a discrete symmetry of
+the same kind.
+
+**Imposing a symmetry.** With `symmetry=R`, `newton` and `stability` project
+$x_0$, the residual and every Krylov vector with $v \to (v + Rv)/2$: they work
+in the subspace $Rx = x$ (with `symmetry=lambda v: -R(v)`, in $Rv = -v$, for
+antisymmetric modes). This halves the effective dimension, removes the
+symmetry-breaking directions (and their neutral modes) from the problem, and
+pins a state that could otherwise slide.
+
+**Verifying a symmetry.** `ecs.parity(R, modes)` returns $\operatorname{Re}
+\langle v, Rv\rangle/\langle v, v\rangle$ for each mode: +1 symmetric, −1
+antisymmetric, in between for a mix.
+
+[`symmetry_rbc.py`](ecs/symmetry_rbc.py) checks all of this on the
+convection box ($R$: mirror in $x$), on a state with growing rolls that is
+itself not symmetric ($\lVert Rx - x\rVert/\lVert x\rVert = 0.18$):
+
+| Check | Result |
+|---|---|
+| $\lVert RRx - x\rVert/\lVert x\rVert$ | 0 (exact) |
+| $\lVert RF^T(x) - F^T(Rx)\rVert/\lVert x\rVert$ | $5.5\cdot10^{-16}$ |
+| $\lVert S(0.37)S(-0.37)x - x\rVert/\lVert x\rVert$ | $2.0\cdot10^{-15}$ |
+| $S(3)x$ against `np.roll` by −3 | $1.4\cdot10^{-16}$ |
+| $\lVert S(3)F^T(x) - F^T(S(3)x)\rVert/\lVert x\rVert$ | $3.3\cdot10^{-16}$ |
+
+**The double eigenvalue at the onset.** At Ra 1900 the conduction state has
+the double growth rate +1.353845. In the full space Arnoldi returns two
+vectors of the 2D eigenspace with parities +0.81 and +0.05: arbitrary
+combinations. With `symmetry=R` the growth rate is +1.353845 with parity
++1.000; with `-R`, +1.353846 with parity −1.000. The pair is one symmetric
+and one antisymmetric roll ($\cos kx$ and $\sin kx$ about the mirror plane).
+
+**The roll and its neutral shift mode.** The roll at Ra 2500 can sit at any
+$x$-position; its shift derivative $\partial_s x$ is a neutral mode:
+$\lVert DF^T\partial_s x - \partial_s x\rVert/\lVert\partial_s x\rVert =
+1.1\cdot10^{-7}$ (the JVP error), parity −1.000. The leading multipliers:
+
+| Arnoldi on | leading multipliers |
+|---|---|
+| full space | 1.000000, 0.140504, 0.140504 |
+| `project_neutral=True` | 0.140504, 0.140504, 0.140229 |
+| `symmetry=R` | 0.140504, 0.140504, 0.120726 |
+
+Both ways remove the shift mode and leave the next multiplier unchanged
+(growth rate −9.83 κ/H², the $\sin\pi z$ temperature mode).
+
+**Getting a symmetric state.** The roll from Newton sits at an arbitrary
+phase ($\lVert Rx - x\rVert/\lVert x\rVert = 0.21$). The script scans
+$S(a)x$ for the shift that makes it most symmetric ($a = 6.05$ cells,
+asymmetry $8\cdot10^{-4}$ on the scan grid), and Newton with `symmetry=R`
+then converges in one iteration to an exactly symmetric roll. **Do not**
+symmetrise a guess that is far from symmetric: $(x + Rx)/2$ of a state at an
+arbitrary phase is the average of two shifted patterns, and Newton from it
+(in the script, from the growing-roll state) converged to a different,
+strongly unstable state (leading multiplier 2.97) with the mass changed by
+−0.47 (the drift of §9, here even with `krylov_dim_min=5`).
+
+---
+
+## 7. Validation summary
+
+| Check | Script | Result |
+|---|---|---|
+| JVP error vs ε (double) | `check_jvp.py` | slopes 1.00 / −0.99, minimum $9\cdot10^{-8}$ at ε = 1e-6, $5\cdot10^{-7}$ at the default 1e-7 |
+| JVP in single precision | `check_jvp.py` | best $2\cdot10^{-3}$ (ε = 3e-2); default ε useless (error 260) |
+| Newton, roll at Ra 2500 | `newton_roll.py` | 3 iterations, $\log r_{k+1}/\log r_k$ = 1.91, 2.09; final $6\cdot10^{-14}$; Nu 1.474809 vs time stepping 1.474807 |
+| Onset Ra_c, $H = 16$ / 32 | `onset_rbc.py` | 1718.6 / 1710.7 vs theory 1707.92 (+0.62 % / +0.16 %, second order) |
+| Arnoldi vs time stepping | `onset_rbc.py` | growth rates equal to $8\cdot10^{-8}$ (Ra 1500), $7\cdot10^{-7}$ (Ra 1900) |
+| T independence | `onset_rbc.py` | λ = 1.353846, 1.353845, 1.353845 for T = 255, 511, 1023 |
+| Ra_c from the roll branch | `continuation_rbc.py` | 1717.9 vs 1718.6 (Arnoldi, same grid) |
+| Symmetries | `symmetry_rbc.py` | $RF = FR$ to $6\cdot10^{-16}$; parities ±1.000; shift mode removed |
+| Cylinder wake, Hopf ($D = 8$) | `hopf_cylinder.py` | Re_c = 44.8, St = 0.114 (literature ≈ 46–47, 0.12–0.14, from memory) |
+| Arnoldi vs time stepping, cylinder Re 60 | `hopf_cylinder.py` | growth equal to $6\cdot10^{-6}$, frequency to $1.4\cdot10^{-5}$ U/D |
+| Aliasing, cylinder Re 60 | `hopf_cylinder.py` | T = 6 D/U folds 0.7268 to 0.3182 = 2π/T − 0.7268 |
+| Unstable wake Re 100 vs nekecs | `examples/ecs_cylinder.py --diameter 20` | λ = 0.1242 ± 0.7311i vs 0.1270 ± 0.7407i U/D |
+| Shedding orbit Re 100 vs nekecs | `examples/ecs_cylinder_orbit.py --diameter 20` | period 5.9995 vs 5.9842 D/U |
+| Floquet multipliers of that orbit | same | **open**: not yet matching nekecs (§10) |
+
+The unit tests in `python/tests/test_ecs.py` cover GMRES and the hookstep on
+small linear systems, Arnoldi on maps with known eigenvalues, the fractional
+flow map and periodic orbits, travelling waves and relative periodic orbits,
+and continuation ([algorithms/ecs.md](algorithms/ecs.md)).
+
+---
+
+## 8. Usage
+
+The ECS layer is Python only (numpy, scipy; CuPy optional). It works with any
+`lattiflow.Solver`; in C++ the same hooks exist (`populations()`,
+`set_populations()`, `run()`), but there is no C++ ECS layer.
+
+```python
+import numpy as np
+import lattiflow
+from lattiflow import ecs
+
+sim = ...                                   # any Solver, precision="double"
+steps = 511                                 # flow-map time T: odd
+fmap = ecs.FlowMap(sim)                     # state = populations at the active cells
+x0 = fmap.state()                           # e.g. after some time stepping
+nx0 = np.linalg.norm(x0)
+
+# equilibrium
+eq = ecs.newton(fmap, x0, steps, tol=1e-11 * nx0, krylov_dim=40, krylov_dim_min=5)
+print(eq.success, fmap.mass(eq.x) - fmap.mass(x0))             # mass change: should be ~0
+
+# stability: growth rates per time step, most unstable first
+st = ecs.stability(fmap, eq.x, steps, n=60, tol=1e-6, nconv=4, nmodes=4)
+odd = np.abs(np.abs(np.angle(st.multiplier)) - np.pi) < 1e-3    # left-over odd-even modes
+print(st.growth_rate[~odd][:4], st.residual[~odd][:4])
+print(ecs.density_fraction(fmap, eq.x, st.modes))               # ~0.5: sound, ~0: vortical
+
+# continuation in a parameter
+def set_ra(ra):
+    sim.gravity = (0.0, -ra * nu * kappa / H**3)
+branch = ecs.continuation(fmap, set_ra, eq.x, 2500.0, -100.0, steps, n_points=20,
+                          compute_stability=True, project_neutral=True,
+                          tol=1e-11 * nx0, krylov_dim=40, krylov_dim_min=5)
+
+# periodic orbit (period guess T0 in steps, real) and its Floquet multipliers
+po = ecs.newton(fmap, x_on_orbit, T0, search_period=True, tol=1e-9 * nx0)
+fl = ecs.stability(fmap, po.x, po.period, project_neutral=True)
+
+# travelling wave along x; mirror symmetry
+tw = ecs.newton(fmap, x0, steps, search_shift=0, shift=a0)
+R = lambda v: fmap.reflect(v, 0)
+sym = ecs.newton(fmap, x_symmetric, steps, symmetry=R)
+print(ecs.parity(R, st.modes))
+```
+
+To look at a result, load it into the solver and use the usual outputs:
+`fmap.set_state(eq.x); u = sim.velocity()`. A mode is a direction in
+population space; its velocity field is $(\mathbf u(x^* + \alpha m) -
+\mathbf u(x^*))/\alpha$ for small $\alpha$ (as `examples/ecs_cylinder.py`
+does). The velocity includes half the force, so set the parameter of that
+point first (`set_ra(p.mu)`) when you inspect a branch point.
+
+---
+
+## 9. Pitfalls and debugging
+
+**Choosing T**
+
+- **T even.** Fixed points are not unique (§2.4). Use `int(...) | 1`.
+- **T too short.** Many modes have $e^{\sigma T} \approx 1$: GMRES needs
+  many vectors and stagnates; the hookstep is then limited by the trust
+  region. Lengthen T.
+- **T too long.** Unstable modes grow by $e^{\sigma T}$: the residual becomes
+  strongly nonlinear, steps are cut, Newton may wander to another solution.
+  Each flow map also costs more. For orbits the period is fixed; use a better
+  initial guess instead.
+- **Aliasing.** Frequencies above $\pi/T$ are folded (§4.3): pick $T$ with
+  $\omega T < \pi$, and compare two values of $T$.
+
+**Precision and the JVP**
+
+- **Single precision.** The JVP with the default ε is noise (Figure 1, error
+  260). Even with the best ε the error is $2\cdot10^{-3}$. Use
+  `precision="double"`.
+- **ε.** The default $10^{-7}$ suits double-precision states of norm
+  $1$–$10^3$. For much larger states (fine 3D grids) the optimum grows like
+  $\sqrt{\lVert x\rVert}$; repeat `check_jvp.py`'s scan on your state if
+  Newton stalls at a residual far above round-off.
+
+**The physics of the lattice**
+
+- **Compressibility and sound.** Sound modes and ghost modes are part of
+  the spectrum (§4.6). Identify them with `density_fraction`; lower the Mach
+  number (smaller U in lattice units) to separate them from the vortical
+  modes in time scale. They are not instabilities of the incompressible flow.
+- **τ near ½.** The ghost-mode factor $1 - 1/\tau$ approaches −1: odd–even
+  modes decay slowly, Newton needs more Krylov vectors, and Arnoldi lists
+  many Ritz values at $\arg\mu = \pi$. Time stepping itself may become
+  unstable (`examples/ecs_cylinder_orbit.py` at Re 100 with $D = 8$ has
+  $\tau = 0.524$ and blows up during the warm-up). Raise the resolution
+  rather than lowering τ.
+- **State choice.** The state is the populations, so a "steady" macroscopic
+  field with relaxing ghost moments is not yet a fixed point (§2.1). A guess
+  made with `set_fields` is fine; a guess interpolated from another grid
+  should be time-stepped a few dozen steps first so the non-equilibrium part
+  is consistent.
+- **Diagnostics need the right force.** `velocity()` adds $\mathbf F/2$ with
+  the force set *now*. After a continuation in Ra the solver holds the last
+  Ra's gravity; Nu of the Ra 2500 roll computed with it came out 1.487
+  instead of 1.4748, and the conduction state got Nu − 1 = $4\cdot10^{-4}$.
+  Call `set_param(p.mu)` before evaluating a point.
+
+**Cost**
+
+- **Per Newton step:** (Krylov vectors + 1) flow maps for GMRES, plus one per
+  trust-region trial, each $T$ steps, plus two device–host copies of the state
+  per flow map. With `krylov_dim_min=20` (the default) every step costs at
+  least 21 flow maps even if 5 would do (§3.6); lower it for small or strongly
+  damped problems.
+- **Memory:** `krylov_dim + 1` (Newton) or `n + 1` (Arnoldi) state vectors:
+  5.1 GB and 6.7 GB at $N = 10.4$ million ([algorithms/ecs.md](algorithms/ecs.md)).
+- **Hookstep on the host:** SLSQP with $k$ unknowns after every GMRES step:
+  negligible for $k \le 100$.
+
+**Debugging Newton**
+
+- **Newton changed the mass in a closed domain.** Check
+  `fmap.mass(res.x) - fmap.mass(x0)`. In `newton_roll.py` the defaults
+  changed $M = 512$ by +0.21. Cause: when $DF^T$ is strongly contracting,
+  $A = DF^T - I \approx -I$, and each new Krylov vector is the small
+  remainder after orthogonalisation, divided by $h_{k+1,k} \ll 1$. The
+  round-off left by the mass projection ($10^{-16}$) is divided too, and grows
+  at every step: the sum of the flow entries of the Krylov vectors grew from
+  $10^{-16}$ to order 30 within 13 steps. The mass direction is in the null
+  space of the projected Jacobian, so the hookstep's least-squares problem
+  does not see it and $w$ picks it up freely. Cures without changing the
+  code: `krylov_dim_min` of about 5 (GMRES stops before the drift builds
+  up), or a smaller `krylov_dim`. A fix in the code would re-project each
+  Krylov vector (§10).
+- **Converged to the wrong state.** Newton finds the nearest equilibrium:
+  the conduction state from a weak roll (§3.6), a strongly unstable state
+  from a symmetrised guess (§6), the other branch past a pitchfork (§5.3).
+  Check Nu, the flow field and the stability.
+- **Residual stalls at $10^{-10}$–$10^{-11}$.** JVP error (single precision,
+  ε far from optimal) or a residual floor set by round-off (unstable states
+  with long T amplify round-off by $e^{\sigma T}$). Use relative tolerances
+  near $10^{-11}$, not $10^{-14}$.
+- **Trust radius at its minimum, no progress.** The guess is outside the
+  basin. Time step closer to the state, reduce T, or improve the guess.
+- **Turn on logging** to see every GMRES and trust-region step:
+  `logging.basicConfig(level=logging.INFO)` (Newton and trust region) or
+  `DEBUG` (each GMRES / Arnoldi step).
+
+**Debugging Arnoldi**
+
+- **Neutral modes on top.** μ = 1: shifts or the orbit direction
+  (`project_neutral=True`), mass (check `fmap.closed`). $\arg\mu = \pi$:
+  odd–even modes (§4.3).
+- **Large Ritz residuals.** Raise `n`, lengthen $T$, or warm-start with
+  `guess=` from a nearby parameter.
+- **Eigenvalue changes with T.** Aliasing (if Im λ jumps) or a JVP problem.
+- **Validate once against time stepping**, as `onset_rbc.py` and
+  `hopf_cylinder.py` do: perturb along the mode and fit.
+
+---
+
+## 10. Where the code differs from the literature, and open items
+
+- **Continuation is natural-parameter with a secant predictor**, not
+  pseudo-arclength (§5.1): the corrector keeps μ fixed, so folds stop the
+  branch, and past a pitchfork Newton may land on the other branch (§5.3).
+  Bifurcations are not detected or switched automatically (§5.2). The last
+  point may lie beyond `mu_end`.
+- **Odd–even filter.** `drop_odd_even` uses $|\operatorname{Im}\mu| \le
+  10^{-10}|\mu|$; Arnoldi returns double multipliers −1 as $-1 \pm i\delta$,
+  $\delta \sim 10^{-7}$, which pass the filter (§4.3). A test on
+  $|\arg\mu| \approx \pi$ would catch them.
+- **Mass drift in Newton** in closed domains with strongly contracting flow
+  maps (§9): Krylov vectors are not re-projected after the division by
+  $h_{k+1,k}$, so the mass component of round-off grows. Observed: +0.21 in
+  $M = 512$ with the defaults. Not fixed; this guide only documents it.
+- **Trust radius.** `trust_radius_max` defaults to the initial radius, so the
+  radius never grows beyond 1.0 unless you raise it.
+- **Arnoldi without restarts** (unlike ARPACK): memory grows with `n`.
+- **Floquet multipliers of the cylinder orbit (open).** For the shedding
+  orbit at Re 100 and $D = 20$ the period matches nekecs to 0.26 %, but the
+  Floquet multipliers do not yet match nekecs. Sound modes with
+  $|\mu| \approx 0.87$–0.9 lie above the physical multipliers, and Arnoldi
+  finds them first; the physical multipliers below them are not yet
+  resolved (readme, "Points to know"). Sponge layers that absorb the sound at
+  the boundaries are planned.
+
+---
+
+## 11. References
+
+Checked against OpenAlex (title, first author, year) with a reference-lookup
+tool; volume and page numbers were not checked by the tool. Entries marked
+"(from memory, unverified)" were not checked.
+
+- Arnoldi W. E. (1951) The principle of minimized iterations in the solution
+  of the matrix eigenvalue problem. *Quart. Appl. Math.* 9, 17–29.
+- Barkley D. & Henderson R. D. (1996) Three-dimensional Floquet stability
+  analysis of the wake of a circular cylinder. *J. Fluid Mech.* 322, 215–241.
+- Chandrasekhar S. (1961) *Hydrodynamic and Hydromagnetic Stability.* Oxford
+  University Press. (Ra_c = 1707.76 for rigid walls, reproduced by
+  `rbc_theory.py`.)
+- Dennis J. E. & Schnabel R. B. (1996) *Numerical Methods for Unconstrained
+  Optimization and Nonlinear Equations.* SIAM.
+- Gibson J. F., Halcrow J. & Cvitanović P. (2008) Visualizing the geometry of
+  state space in plane Couette flow. *J. Fluid Mech.* 611, 107–130.
+- Jackson C. P. (1987) A finite-element study of the onset of vortex shedding
+  in flow past variously shaped bodies. *J. Fluid Mech.* 182, 23–45.
+- Kawahara G., Uhlmann M. & van Veen L. (2012) The significance of simple
+  invariant solutions in turbulent flows. *Annu. Rev. Fluid Mech.* 44, 203–225.
+- Keller H. B. (1977) Numerical solution of bifurcation and nonlinear
+  eigenvalue problems. In *Applications of Bifurcation Theory* (ed. P. H.
+  Rabinowitz), 359–384. Academic Press.
+- Knoll D. A. & Keyes D. E. (2004) Jacobian-free Newton–Krylov methods: a
+  survey of approaches and applications. *J. Comput. Phys.* 193, 357–397.
+- Krüger T., Kusumaatmaja H., Kuzmin A., Shardt O., Silva G. & Viggen E. M.
+  (2017) *The Lattice Boltzmann Method: Principles and Practice.* Springer.
+- Lallemand P. & Luo L.-S. (2000) Theory of the lattice Boltzmann method:
+  dispersion, dissipation, isotropy, Galilean invariance, and stability.
+  *Phys. Rev. E* 61, 6546–6562.
+- Provansal M., Mathis C. & Boyer L. (1987) Bénard–von Kármán instability:
+  transient and forced regimes. *J. Fluid Mech.* 182, 1–22.
+- Saad Y. (2011) *Numerical Methods for Large Eigenvalue Problems*, 2nd ed.
+  SIAM. (from memory, unverified)
+- Saad Y. & Schultz M. H. (1986) GMRES: a generalized minimal residual
+  algorithm for solving nonsymmetric linear systems. *SIAM J. Sci. Stat.
+  Comput.* 7, 856–869.
+- Sánchez J., Net M., García-Archilla B. & Simó C. (2004) Newton–Krylov
+  continuation of periodic orbits for Navier–Stokes flows. *J. Comput. Phys.*
+  201, 13–33.
+- Sterling J. D. & Chen S. (1996) Stability analysis of lattice Boltzmann
+  methods. *J. Comput. Phys.* 123, 196–206.
+- Trefethen L. N. (2000) *Spectral Methods in MATLAB.* SIAM.
+- Tuckerman L. S. & Barkley D. (2000) Bifurcation analysis for timesteppers.
+  In *Numerical Methods for Bifurcation Problems and Large-Scale Dynamical
+  Systems* (ed. E. Doedel & L. S. Tuckerman), 453–466. Springer.
+- Viswanath D. (2007) Recurrent motions within plane Couette turbulence.
+  *J. Fluid Mech.* 580, 339–358.
+- Waleffe F. (1998) Three-dimensional coherent states in plane shear flows.
+  *Phys. Rev. Lett.* 81, 4140–4143.
+
+Software: DECS (github.com/duc-nguyen1410/decs), whose `ecs_core` this layer
+ports; nekecs (github.com/duc-nguyen1410/nekecs), the spectral-element
+reference for the cylinder.

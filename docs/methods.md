@@ -1056,6 +1056,8 @@ otherwise numpy on the host.
 **Code:** `python/lattiflow/ecs.py` (`FlowMap`, `newton`, `stability`,
 `continuation`, `parity`).
 
+Guide with derivations, runnable checks and pitfalls: [ecs-guide.md](ecs-guide.md).
+
 ## 18. Two-phase flow (conservative phase field)
 
 Two immiscible, incompressible fluids, light (L) and heavy (H), on the

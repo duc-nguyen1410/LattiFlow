@@ -860,6 +860,7 @@ GMRES, using one flow map per Krylov vector (Jacobian by finite differences)
 and a hookstep trust region; Arnoldi on the same linearised flow map gives the
 leading eigenvalues. The algorithms follow
 [DECS](https://github.com/duc-nguyen1410/decs).
+Guide with derivations, validations and pitfalls: [docs/ecs-guide.md](docs/ecs-guide.md).
 
 ```python
 import numpy as np
@@ -1109,6 +1110,9 @@ moment-based level coupling.
 - **[docs/scalar-porous-guide.md](docs/scalar-porous-guide.md)**: scalars,
   Boussinesq buoyancy and porous media, derived step by step, with runnable
   validations (diffusion order, convection onset, Brinkman and Darcy flow).
+- **[docs/ecs-guide.md](docs/ecs-guide.md)**: exact coherent structures
+  (Newton–Krylov, Arnoldi, continuation, symmetries) on top of the LBM, with
+  runnable checks (JVP accuracy, quadratic convergence, onsets vs theory).
 
 **Memory:** two copies of the populations plus one byte per cell for the
 geometry: `2 × cells × Q × bytes + cells` (8 bytes for double, 4 for single).

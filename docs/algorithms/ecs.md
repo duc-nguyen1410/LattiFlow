@@ -2,6 +2,8 @@
 
 [← index](README.md) · details: [methods §17](../methods.md#17-exact-coherent-structures-newton-arnoldi-continuation) · examples: `examples/ecs_onset.py`, `examples/ecs_rbc_validation.py`, `examples/ecs_cylinder.py`, `examples/ecs_cylinder_orbit.py`
 
+User guide with derivations and runnable validations: [ecs-guide.md](../ecs-guide.md).
+
 Steady states (stable or not) by Newton–Krylov, their linear stability by
 Arnoldi, and branches of steady states by continuation. Pure Python
 (numpy, scipy; CuPy if installed) around `lattiflow.Solver.run()`.
