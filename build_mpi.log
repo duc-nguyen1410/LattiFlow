@@ -1,0 +1,93 @@
+[1/49] Building CXX object CMakeFiles/nanobind-static.dir/home/ducnguyen/miniforge3/envs/LattiFlow/lib/python3.12/site-packages/nanobind/src/nb_static_property.cpp.o
+[2/49] Building CXX object CMakeFiles/nanobind-static.dir/home/ducnguyen/miniforge3/envs/LattiFlow/lib/python3.12/site-packages/nanobind/src/implicit.cpp.o
+[3/49] Building CXX object CMakeFiles/test_ibm.dir/tests/test_ibm.cpp.o
+[4/49] Building CXX object CMakeFiles/test_refined_3d.dir/tests/test_refined_3d.cpp.o
+[5/49] Building CXX object CMakeFiles/test_collision.dir/tests/test_collision.cpp.o
+[6/49] Building CXX object CMakeFiles/nanobind-static.dir/home/ducnguyen/miniforge3/envs/LattiFlow/lib/python3.12/site-packages/nanobind/src/trampoline.cpp.o
+[7/49] Building CXX object CMakeFiles/lattiflow_cavity.dir/examples/cavity.cpp.o
+[8/49] Building CXX object CMakeFiles/test_convection.dir/tests/test_convection.cpp.o
+[9/49] Building CXX object CMakeFiles/test_geometry.dir/tests/test_geometry.cpp.o
+[10/49] Building CXX object CMakeFiles/nanobind-static.dir/home/ducnguyen/miniforge3/envs/LattiFlow/lib/python3.12/site-packages/nanobind/src/nb_enum.cpp.o
+[11/49] Building CXX object CMakeFiles/test_porous.dir/tests/test_porous.cpp.o
+[12/49] Building CXX object CMakeFiles/nanobind-static.dir/home/ducnguyen/miniforge3/envs/LattiFlow/lib/python3.12/site-packages/nanobind/src/error.cpp.o
+[13/49] Building CXX object CMakeFiles/nanobind-static.dir/home/ducnguyen/miniforge3/envs/LattiFlow/lib/python3.12/site-packages/nanobind/src/nb_datetime.cpp.o
+[14/49] Building CXX object CMakeFiles/test_scalar.dir/tests/test_scalar.cpp.o
+[15/49] Building CXX object CMakeFiles/nanobind-static.dir/home/ducnguyen/miniforge3/envs/LattiFlow/lib/python3.12/site-packages/nanobind/src/nb_type.cpp.o
+[16/49] Building CXX object CMakeFiles/nanobind-static.dir/home/ducnguyen/miniforge3/envs/LattiFlow/lib/python3.12/site-packages/nanobind/src/nb_internals.cpp.o
+[17/49] Building CXX object CMakeFiles/nanobind-static.dir/home/ducnguyen/miniforge3/envs/LattiFlow/lib/python3.12/site-packages/nanobind/src/nb_ndarray.cpp.o
+[18/49] Building CXX object CMakeFiles/test_boundaries.dir/tests/test_boundaries.cpp.o
+[19/49] Building CXX object CMakeFiles/test_taylor_green.dir/tests/test_taylor_green.cpp.o
+[20/49] Building CXX object CMakeFiles/test_refined.dir/tests/test_refined.cpp.o
+[21/49] Building CXX object CMakeFiles/nanobind-static.dir/home/ducnguyen/miniforge3/envs/LattiFlow/lib/python3.12/site-packages/nanobind/src/nb_func.cpp.o
+[22/49] Building CXX object CMakeFiles/nanobind-static.dir/home/ducnguyen/miniforge3/envs/LattiFlow/lib/python3.12/site-packages/nanobind/src/common.cpp.o
+[23/49] Building CXX object CMakeFiles/lattiflow_run.dir/examples/run.cpp.o
+[24/49] Building CXX object CMakeFiles/test_mpi.dir/tests/test_mpi.cpp.o
+[25/49] Linking CXX static library libnanobind-static.a
+[26/49] Building CXX object CMakeFiles/lattiflow.dir/src/refined.cpp.o
+[27/49] Building CXX object CMakeFiles/lattiflow.dir/src/mpi.cpp.o
+FAILED: [code=1] CMakeFiles/lattiflow.dir/src/mpi.cpp.o 
+/home/ducnguyen/miniforge3/envs/LattiFlow/bin/kokkos_launch_compiler /home/ducnguyen/miniforge3/envs/LattiFlow/bin/nvcc_wrapper /home/ducnguyen/miniforge3/envs/LattiFlow/bin/x86_64-conda-linux-gnu-c++ /home/ducnguyen/miniforge3/envs/LattiFlow/bin/x86_64-conda-linux-gnu-c++ -DKOKKOS_DEPENDENCE -DLATTIFLOW_ENABLE_MPI -DMPICH_SKIP_MPICXX -DOMPI_SKIP_MPICXX -D_MPICC_H -I/mnt/d/LattiFlow/.claude/worktrees/merge-push/include -isystem /home/ducnguyen/miniforge3/envs/LattiFlow/include -isystem /home/ducnguyen/miniforge3/envs/LattiFlow/targets/x86_64-linux/include -isystem /usr/lib/x86_64-linux-gnu/openmpi/include -isystem /usr/lib/x86_64-linux-gnu/openmpi/include/openmpi -O3 -DNDEBUG -std=c++20 -fPIC -march=native -extended-lambda -Wext-lambda-captures-this -expt-relaxed-constexpr -arch=sm_89 -fopenmp -MD -MT CMakeFiles/lattiflow.dir/src/mpi.cpp.o -MF CMakeFiles/lattiflow.dir/src/mpi.cpp.o.d -o CMakeFiles/lattiflow.dir/src/mpi.cpp.o -c /mnt/d/LattiFlow/.claude/worktrees/merge-push/src/mpi.cpp
+/home/ducnguyen/miniforge3/envs/LattiFlow/lib/gcc/x86_64-conda-linux-gnu/12.4.0/include/c++/bits/unique_ptr.h(1072): error: object of abstract class type "lattiflow::detail::<unnamed>::MpiSolver<Kokkos::DefaultExecutionSpace, float>" is not allowed:
+            pure virtual function "lattiflow::Solver::add_phase_field" has no overrider
+            pure virtual function "lattiflow::Solver::has_phase_field" has no overrider
+            pure virtual function "lattiflow::Solver::set_phase" has no overrider
+            pure virtual function "lattiflow::Solver::phase" has no overrider
+            pure virtual function "lattiflow::Solver::pressure" has no overrider
+      { return unique_ptr<_Tp>(new _Tp(std::forward<_Args>(__args)...)); }
+                                   ^
+          detected during:
+            instantiation of "std::__detail::__unique_ptr_t<_Tp> std::make_unique<_Tp,_Args...>(_Args &&...) [with _Tp=lattiflow::detail::<unnamed>::MpiSolver<Kokkos::DefaultExecutionSpace, float>, _Args=<const lattiflow::Config &, MPI_Comm &, std::unique_ptr<lattiflow::Solver, std::default_delete<lattiflow::Solver>>>]" at line 322 of /mnt/d/LattiFlow/.claude/worktrees/merge-push/src/mpi.cpp
+            instantiation of "std::unique_ptr<lattiflow::Solver, std::default_delete<lattiflow::Solver>> lattiflow::detail::<unnamed>::wrap<Exec,Real>(const lattiflow::Config &, MPI_Comm, std::unique_ptr<lattiflow::Solver, std::default_delete<lattiflow::Solver>>) [with Exec=Kokkos::DefaultExecutionSpace, Real=float]" at line 350 of /mnt/d/LattiFlow/.claude/worktrees/merge-push/src/mpi.cpp
+
+/home/ducnguyen/miniforge3/envs/LattiFlow/lib/gcc/x86_64-conda-linux-gnu/12.4.0/include/c++/bits/unique_ptr.h(1072): error: object of abstract class type "lattiflow::detail::<unnamed>::MpiSolver<Kokkos::DefaultExecutionSpace, double>" is not allowed:
+            pure virtual function "lattiflow::Solver::add_phase_field" has no overrider
+            pure virtual function "lattiflow::Solver::has_phase_field" has no overrider
+            pure virtual function "lattiflow::Solver::set_phase" has no overrider
+            pure virtual function "lattiflow::Solver::phase" has no overrider
+            pure virtual function "lattiflow::Solver::pressure" has no overrider
+      { return unique_ptr<_Tp>(new _Tp(std::forward<_Args>(__args)...)); }
+                                   ^
+          detected during:
+            instantiation of "std::__detail::__unique_ptr_t<_Tp> std::make_unique<_Tp,_Args...>(_Args &&...) [with _Tp=lattiflow::detail::<unnamed>::MpiSolver<Kokkos::DefaultExecutionSpace, double>, _Args=<const lattiflow::Config &, MPI_Comm &, std::unique_ptr<lattiflow::Solver, std::default_delete<lattiflow::Solver>>>]" at line 322 of /mnt/d/LattiFlow/.claude/worktrees/merge-push/src/mpi.cpp
+            instantiation of "std::unique_ptr<lattiflow::Solver, std::default_delete<lattiflow::Solver>> lattiflow::detail::<unnamed>::wrap<Exec,Real>(const lattiflow::Config &, MPI_Comm, std::unique_ptr<lattiflow::Solver, std::default_delete<lattiflow::Solver>>) [with Exec=Kokkos::DefaultExecutionSpace, Real=double]" at line 351 of /mnt/d/LattiFlow/.claude/worktrees/merge-push/src/mpi.cpp
+
+/home/ducnguyen/miniforge3/envs/LattiFlow/lib/gcc/x86_64-conda-linux-gnu/12.4.0/include/c++/bits/unique_ptr.h(1072): error: object of abstract class type "lattiflow::detail::<unnamed>::MpiSolver<Kokkos::DefaultHostExecutionSpace, float>" is not allowed:
+            pure virtual function "lattiflow::Solver::add_phase_field" has no overrider
+            pure virtual function "lattiflow::Solver::has_phase_field" has no overrider
+            pure virtual function "lattiflow::Solver::set_phase" has no overrider
+            pure virtual function "lattiflow::Solver::phase" has no overrider
+            pure virtual function "lattiflow::Solver::pressure" has no overrider
+      { return unique_ptr<_Tp>(new _Tp(std::forward<_Args>(__args)...)); }
+                                   ^
+          detected during:
+            instantiation of "std::__detail::__unique_ptr_t<_Tp> std::make_unique<_Tp,_Args...>(_Args &&...) [with _Tp=lattiflow::detail::<unnamed>::MpiSolver<Kokkos::DefaultHostExecutionSpace, float>, _Args=<const lattiflow::Config &, MPI_Comm &, std::unique_ptr<lattiflow::Solver, std::default_delete<lattiflow::Solver>>>]" at line 322 of /mnt/d/LattiFlow/.claude/worktrees/merge-push/src/mpi.cpp
+            instantiation of "std::unique_ptr<lattiflow::Solver, std::default_delete<lattiflow::Solver>> lattiflow::detail::<unnamed>::wrap<Exec,Real>(const lattiflow::Config &, MPI_Comm, std::unique_ptr<lattiflow::Solver, std::default_delete<lattiflow::Solver>>) [with Exec=Kokkos::DefaultHostExecutionSpace, Real=float]" at line 355 of /mnt/d/LattiFlow/.claude/worktrees/merge-push/src/mpi.cpp
+
+/home/ducnguyen/miniforge3/envs/LattiFlow/lib/gcc/x86_64-conda-linux-gnu/12.4.0/include/c++/bits/unique_ptr.h(1072): error: object of abstract class type "lattiflow::detail::<unnamed>::MpiSolver<Kokkos::DefaultHostExecutionSpace, double>" is not allowed:
+            pure virtual function "lattiflow::Solver::add_phase_field" has no overrider
+            pure virtual function "lattiflow::Solver::has_phase_field" has no overrider
+            pure virtual function "lattiflow::Solver::set_phase" has no overrider
+            pure virtual function "lattiflow::Solver::phase" has no overrider
+            pure virtual function "lattiflow::Solver::pressure" has no overrider
+      { return unique_ptr<_Tp>(new _Tp(std::forward<_Args>(__args)...)); }
+                                   ^
+          detected during:
+            instantiation of "std::__detail::__unique_ptr_t<_Tp> std::make_unique<_Tp,_Args...>(_Args &&...) [with _Tp=lattiflow::detail::<unnamed>::MpiSolver<Kokkos::DefaultHostExecutionSpace, double>, _Args=<const lattiflow::Config &, MPI_Comm &, std::unique_ptr<lattiflow::Solver, std::default_delete<lattiflow::Solver>>>]" at line 322 of /mnt/d/LattiFlow/.claude/worktrees/merge-push/src/mpi.cpp
+            instantiation of "std::unique_ptr<lattiflow::Solver, std::default_delete<lattiflow::Solver>> lattiflow::detail::<unnamed>::wrap<Exec,Real>(const lattiflow::Config &, MPI_Comm, std::unique_ptr<lattiflow::Solver, std::default_delete<lattiflow::Solver>>) [with Exec=Kokkos::DefaultHostExecutionSpace, Real=double]" at line 355 of /mnt/d/LattiFlow/.claude/worktrees/merge-push/src/mpi.cpp
+
+/mnt/d/LattiFlow/.claude/worktrees/merge-push/src/mpi.cpp(38): warning #177-D: function "lattiflow::detail::<unnamed>::unsupported" was declared but never referenced
+  [[noreturn]] void unsupported(const char* what) {
+                    ^
+
+Remark: The warnings can be suppressed with "-diag-suppress <warning-number>"
+
+/mnt/d/LattiFlow/.claude/worktrees/merge-push/src/mpi.cpp(45): warning #177-D: function "lattiflow::detail::<unnamed>::check_size" was declared but never referenced
+  void check_size(std::size_t got, std::size_t want, const char* what) {
+       ^
+
+4 errors detected in the compilation of "/mnt/d/LattiFlow/.claude/worktrees/merge-push/src/mpi.cpp".
+[28/49] Building CXX object CMakeFiles/_core.dir/python/src/bindings.cpp.o
+[29/49] Building CXX object CMakeFiles/lattiflow.dir/src/geometry.cpp.o
+[30/49] Building CXX object CMakeFiles/lattiflow.dir/src/vtk.cpp.o
+[31/49] Building CXX object CMakeFiles/lattiflow.dir/src/refined_d2q9.cpp.o
+ninja: build stopped: interrupted by user.

@@ -163,8 +163,14 @@ lattiflow::Mesh make_mesh(const FlatIn<double>& vertices, const FlatIn<int>& tri
 lattiflow::GeometryOptions make_geometry_options(double scale, std::array<double, 3> offset,
                                                  const std::string& method,
                                                  std::array<double, 3> velocity,
-                                                 std::array<double, 3> angular_velocity) {
+                                                 std::array<double, 3> angular_velocity,
+                                                 std::array<double, 4> spring,
+                                                 std::array<bool, 3> dof) {
   lattiflow::GeometryOptions o;
+  o.spring.mass = spring[0];  // spring = (mass, stiffness, damping ratio, unused)
+  o.spring.stiffness = spring[1];
+  o.spring.damping = spring[2];
+  o.spring.dof = dof;
   o.placement.scale = scale;
   o.placement.offset = offset;
   o.velocity = velocity;
@@ -342,21 +348,23 @@ NB_MODULE(_core, m) {
       .def("add_geometry_mesh",
            [](PySolver& p, const FlatIn<double>& vertices, const FlatIn<int>& triangles,
               double scale, std::array<double, 3> offset, const std::string& method,
-              std::array<double, 3> velocity, std::array<double, 3> omega) {
+              std::array<double, 3> velocity, std::array<double, 3> omega,
+              std::array<double, 4> spring, std::array<bool, 3> dof) {
              return int(p.s().add_geometry(
                  make_mesh(vertices, triangles),
-                 make_geometry_options(scale, offset, method, velocity, omega)));
+                 make_geometry_options(scale, offset, method, velocity, omega, spring, dof)));
            })
       .def("add_geometry_polygon",
            [](PySolver& p, const FlatIn<double>& points, double scale,
               std::array<double, 3> offset, const std::string& method,
-              std::array<double, 3> velocity, std::array<double, 3> omega) {
+              std::array<double, 3> velocity, std::array<double, 3> omega,
+              std::array<double, 4> spring, std::array<bool, 3> dof) {
              if (points.shape(0) % 2) throw std::invalid_argument("polygon needs (x, y) pairs");
              lattiflow::Polygon poly;
              for (std::size_t k = 0; k < points.shape(0); k += 2)
                poly.points.push_back({points.data()[k], points.data()[k + 1]});
              return int(p.s().add_geometry(
-                 poly, make_geometry_options(scale, offset, method, velocity, omega)));
+                 poly, make_geometry_options(scale, offset, method, velocity, omega, spring, dof)));
            })
       .def("set_body_motion",
            [](PySolver& p, int id, std::array<double, 3> velocity, std::array<double, 3> omega) {
@@ -367,6 +375,27 @@ NB_MODULE(_core, m) {
            [](const PySolver& p, int id) {
              if (id < 1 || id > 127) throw std::invalid_argument("body id must be 1..127");
              return p.s().body_position(lattiflow::CellId(id));
+           })
+      .def("body_displacement",
+           [](const PySolver& p, int id) {
+             if (id < 1 || id > 127) throw std::invalid_argument("body id must be 1..127");
+             return p.s().body_displacement(lattiflow::CellId(id));
+           })
+      .def("body_velocity",
+           [](const PySolver& p, int id) {
+             if (id < 1 || id > 127) throw std::invalid_argument("body id must be 1..127");
+             return p.s().body_velocity(lattiflow::CellId(id));
+           })
+      .def("body_history",  // flat: 9 values per step (displacement, velocity, force)
+           [](PySolver& p, int id, bool clear) {
+             if (id < 1 || id > 127) throw std::invalid_argument("body id must be 1..127");
+             std::vector<double> v;
+             for (const auto& r : p.s().body_history(lattiflow::CellId(id), clear)) {
+               v.insert(v.end(), r.displacement.begin(), r.displacement.end());
+               v.insert(v.end(), r.velocity.begin(), r.velocity.end());
+               v.insert(v.end(), r.force.begin(), r.force.end());
+             }
+             return to_numpy(std::move(v));
            })
       .def("boundary_force",
            [](const PySolver& p, int id, std::array<double, 3> centre) {

@@ -20,6 +20,7 @@
 //   phase_step.hpp ........ two-phase flow: kernels of the regular solver
 //   ibm.hpp ............... immersed boundary method (moving bodies): kernels
 //   ibm_markers.hpp ....... IBM markers and body motion (host)
+//   spring.hpp ............ dynamics of spring-mounted bodies (host)
 // This file: the Solver class that owns the memory and runs the time loop
 // (KokkosSolver::run_steps).
 //
@@ -58,6 +59,7 @@
 #include "lattiflow/lattiflow.hpp"
 
 #include "lattiflow/detail/ibm.hpp"
+#include "lattiflow/detail/spring.hpp"
 
 namespace lattiflow::detail {
 
@@ -250,13 +252,34 @@ class KokkosSolver final : public Solver {
                        std::array<double, 3> angular_velocity) override {
     IbmBody& b = ibm_body(id, "set_body_motion");
     set_motion(b.s, velocity, angular_velocity);
+    if (b.spring)  // the free axes keep their own velocity
+      for (int a = 0; a < 3; ++a)
+        if (b.dyn.free[a]) b.s.V[a] = b.dyn.v[a];
   }
 
   std::array<double, 3> body_position(CellId id) const override {
-    for (const IbmBody& b : ibm_)
-      if (b.id == id) return {b.s.c[0], b.s.c[1], b.s.c[2]};
-    throw std::invalid_argument("lattiflow::body_position: id " + std::to_string(int(id)) +
-                                " is not a body added with the immersed boundary method");
+    const IbmBody& b = ibm_body(id, "body_position");
+    return {b.s.c[0], b.s.c[1], b.s.c[2]};
+  }
+
+  std::array<double, 3> body_displacement(CellId id) const override {
+    const IbmBody& b = ibm_body(id, "body_displacement");
+    return {b.s.c[0] - b.c0[0], b.s.c[1] - b.c0[1], b.s.c[2] - b.c0[2]};
+  }
+
+  std::array<double, 3> body_velocity(CellId id) const override {
+    const IbmBody& b = ibm_body(id, "body_velocity");
+    return {b.s.V[0], b.s.V[1], b.s.V[2]};
+  }
+
+  std::vector<BodyRecord> body_history(CellId id, bool clear) override {
+    IbmBody& b = ibm_body(id, "body_history");
+    if (!b.spring)
+      throw std::invalid_argument("lattiflow::body_history: id " + std::to_string(int(id)) +
+                                  " is not a spring-mounted body");
+    std::vector<BodyRecord> h = b.history;
+    if (clear) b.history.clear();
+    return h;
   }
 
   std::array<double, 6> boundary_force(CellId id, std::array<double, 3> centre) const override {
@@ -296,6 +319,7 @@ class KokkosSolver final : public Solver {
     link_row_ = LinkIdx();
     link_q_ = LinkQ();
     ibm_.clear();
+    has_springs_ = false;
     upload_markers({}, {}, {});
     upload_ids();
     Kokkos::fence();
@@ -967,12 +991,16 @@ class KokkosSolver final : public Solver {
     double radius;        // largest distance of a marker from the centre
     double v_last[3];     // velocity in the previous step
     double inertia[3];    // volume * change of velocity in the last step
+    double c0[3];         // centre when the body was added
+    bool spring;          // spring-mounted: free axes follow dyn
+    SpringBody dyn;
+    std::vector<BodyRecord> history;  // spring-mounted bodies: one record per step
   };
 
   static bool moving(const GeometryOptions& o) {
     for (int a = 0; a < 3; ++a)
       if (o.velocity[a] != 0.0 || o.angular_velocity[a] != 0.0) return true;
-    return false;
+    return o.spring.mass > 0;
   }
 
   static bool uses_ibm(const GeometryOptions& o) {
@@ -992,7 +1020,10 @@ class KokkosSolver final : public Solver {
   }
 
   IbmBody& ibm_body(CellId id, const char* what) {
-    for (auto& b : ibm_)
+    return const_cast<IbmBody&>(std::as_const(*this).ibm_body(id, what));
+  }
+  const IbmBody& ibm_body(CellId id, const char* what) const {
+    for (const auto& b : ibm_)
       if (b.id == id) return b;
     throw std::invalid_argument(std::string("lattiflow::") + what + ": id " + std::to_string(int(id)) +
                                 " is not a body added with the immersed boundary method");
@@ -1000,6 +1031,7 @@ class KokkosSolver final : public Solver {
 
   CellId add_ibm_body(const MarkerSet& ms, const detail::Raster& r, const GeometryOptions& o) {
     if (ms.pos.empty()) throw std::invalid_argument("lattiflow::add_geometry: the body has no surface");
+    if (o.spring.mass > 0) check_spring(o.spring);
     // current markers of the other bodies (they may have moved)
     std::vector<std::array<double, 3>> pos;
     std::vector<double> w;
@@ -1031,9 +1063,30 @@ class KokkosSolver final : public Solver {
     set_motion(b.s, o.velocity, o.angular_velocity);
     b.volume = double(r.inside.size());
     for (int a = 0; a < 3; ++a) b.v_last[a] = b.s.V[a];
+    for (int a = 0; a < 3; ++a) b.c0[a] = b.s.c[a];
+    if (o.spring.mass > 0) set_spring(b, o.spring);
     ibm_.push_back(b);
     upload_markers(pos, w, body);
     return b.id;
+  }
+
+  // Spring mount (spring.hpp); the fluid inside the body (density 1,
+  // volume = cells inside) moves with it.
+  static void check_spring(const SpringMount& sp) {
+    if (sp.stiffness < 0 || sp.damping < 0)
+      throw std::invalid_argument("lattiflow::add_geometry: spring stiffness and damping must be >= 0");
+  }
+  void set_spring(IbmBody& b, const SpringMount& sp) {
+    b.spring = true;
+    has_springs_ = true;
+    b.dyn.m = sp.mass;
+    b.dyn.m_fluid = b.volume;
+    b.dyn.k = sp.stiffness;
+    b.dyn.c = 2 * sp.damping * std::sqrt(sp.stiffness * sp.mass);
+    for (int a = 0; a < 3; ++a) {
+      b.dyn.free[a] = sp.dof[a] && a < S::dim;
+      b.dyn.v[a] = b.s.V[a];
+    }
   }
 
   void upload_markers(const std::vector<std::array<double, 3>>& pos, const std::vector<double>& w,
@@ -1118,10 +1171,43 @@ class KokkosSolver final : public Solver {
   // the forces were computed at for boundary_force().
   void ibm_move() {
     Kokkos::deep_copy(ib_pos_used_, ib_pos_);
+    if (has_springs_) spring_step();
     Kokkos::parallel_for("lattiflow::ibm_move", Kokkos::RangePolicy<Exec>(0, int(ib_pos_.extent(0))),
                          IbmMove<MView, IView, BView>{ib_pos_, ib_body_, ib_state_});
     for (auto& b : ibm_)
       for (int a = 0; a < 3; ++a) b.s.c[a] += b.s.V[a];
+    if (has_springs_)
+      for (auto& b : ibm_)
+        for (int a = 0; a < 3; ++a)
+          if (b.spring && b.dyn.free[a]) b.s.V[a] = b.dyn.v[a];
+  }
+
+  // Spring-mounted bodies: advance the dynamics (spring.hpp) over the step
+  // just taken under the IBM force of that step, and put the displacement of
+  // the step in V for IbmMove (ibm_move() then restores the velocity).
+  void spring_step() {
+    const Kokkos::RangePolicy<Exec> markers(0, int(ib_pos_.extent(0)));
+    for (std::size_t b = 0; b < ibm_.size(); ++b) {
+      IbmBody& body = ibm_[b];
+      if (!body.spring) continue;
+      double F[3] = {0, 0, 0}, dx[3], Fh[3];
+      Kokkos::parallel_reduce("lattiflow::ibm_body_force", markers,
+                              IbmBodyForce<MView, WView, IView>{ib_force_, ib_w_, ib_body_, int(b)}, F);
+      body.dyn.step(F, 1.0, dx, Fh);
+      BodyRecord rec;
+      for (int a = 0; a < 3; ++a) {
+        if (body.dyn.free[a]) {
+          body.s.V[a] = dx[a];
+          body.inertia[a] = Fh[a] - F[a];  // m_f times the previous acceleration
+        }
+        rec.displacement[a] = body.s.c[a] + body.s.V[a] - body.c0[a];
+        rec.velocity[a] = body.dyn.free[a] ? body.dyn.v[a] : body.s.V[a];
+        rec.force[a] = F[a] + body.inertia[a];
+      }
+      body.history.push_back(rec);
+      ib_state_host_(b) = body.s;
+    }
+    Kokkos::deep_copy(ib_state_, ib_state_host_);
   }
 
   std::array<double, 6> ibm_force(int b, std::array<double, 3> centre) const {
@@ -1188,6 +1274,7 @@ class KokkosSolver final : public Solver {
   typename BView::host_mirror_type ib_state_host_;
   CView ib_field_[3];
   FView ib_mom_;  // (x, y, z, 4): rho and velocity without the IBM force
+  bool has_springs_ = false;
   bool has_boundaries_ = false;
   double force_[3] = {0.0, 0.0, 0.0};
   double gravity_[3] = {0.0, 0.0, 0.0};
