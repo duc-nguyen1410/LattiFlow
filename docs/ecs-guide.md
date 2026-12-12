@@ -58,7 +58,8 @@ GPU too). Times below are on an RTX 2000 Ada shared with other jobs.
 | [`onset_rbc.py`](ecs/onset_rbc.py) | Rayleigh–Bénard onset: Arnoldi against linear theory and against time stepping; choice of T; odd–even modes (Fig. 3) | 20 s |
 | [`rbc_theory.py`](ecs/rbc_theory.py) | linear theory of the onset (Chebyshev), the reference of `onset_rbc.py` | 17 s |
 | [`hopf_cylinder.py`](ecs/hopf_cylinder.py) | cylinder wake: continuation in Re with stability, the Hopf bifurcation, aliasing, time stepping (Fig. 4) | 13 min |
-| [`continuation_rbc.py`](ecs/continuation_rbc.py) | the roll branch followed down to the onset with the mirror symmetry imposed (Fig. 5) | 50 s |
+| [`cylinder_branches.py`](ecs/cylinder_branches.py) | cylinder wake: steady branch with Arnoldi and shedding-orbit branch in Re, Hopf point, against nekecs (Fig. 5) | `--quick` 10 min; $D = 20$ on a data-centre GPU: 28 min (steady) + 59 min (orbits) |
+| [`continuation_rbc.py`](ecs/continuation_rbc.py) | the roll branch followed down to the onset with the mirror symmetry imposed (Fig. 6) | 50 s |
 | [`symmetry_rbc.py`](ecs/symmetry_rbc.py) | reflections and shifts: commutation, symmetric subspaces, the neutral shift mode | 30 s |
 | [`rbc_box.py`](ecs/rbc_box.py) | the Rayleigh–Bénard box shared by the scripts | – |
 
@@ -783,6 +784,108 @@ eigenvalue $0.1242 \pm 0.7311i$ U/D against $0.1270 \pm 0.7407i$ (growth
 orbit (`examples/ecs_cylinder_orbit.py`, §3.7) has period 5.9995 D/U against
 5.9842 (0.26 %).
 
+### 4.8 Bifurcation diagram of the cylinder wake
+
+[`cylinder_branches.py`](ecs/cylinder_branches.py) follows both solutions of
+the cylinder wake in Re: the steady wake with its leading eigenvalue, and the
+shedding periodic orbit with its period. It redraws the nekecs bifurcation
+diagram with Lattiflow. The grid is $D = 20$ cells, $U = 0.1$, on the nekecs
+domain of `examples/ecs_cylinder.py`.
+
+![Cylinder wake: leading eigenvalue of the steady wake against Re, and the Strouhal numbers of the linear mode and of the shedding orbit](ecs/cylinder_branches.png)
+
+*Figure 5. Left: growth rate of the leading eigenvalue of the steady wake;
+the dashed line is the Hopf point. Right: frequency of that eigenvalue,
+$\omega/2\pi$ (circles), and of the shedding orbit, $D/(UT)$ (squares),
+against the experimental fit of Williamson (1988). $D = 20$.*
+
+**Method.**
+
+- *Steady wake.* Newton at Re = 36, 40, 44, 46, 48, 50, 54, … , 100
+  (17 points), with flow map $T = 2\,D/U$ (401 steps). The first point
+  starts from 60 $D/U$ of time stepping. Each next point starts from the
+  secant through the last two.
+- *Eigenvalues.* Arnoldi (`n=100`, `nconv=4`, 16 modes, odd–even modes
+  dropped) at every point, from Re 100 down. Each point is warm-started from
+  the mode of the point above. The script keeps the leading mode with
+  density share below 0.1 (§4.6) and Ritz residual below $10^{-3}$. Where
+  there is none, it runs Arnoldi again on the modes antisymmetric in $y$
+  (`symmetry=-R`, §6), as the shedding mode is.
+- *Hopf point.* Re_c and St_c come from a linear interpolation of the zero
+  of Re λ, as in nekecs.
+- *Shedding orbit.* At Re 48 the script time-steps the steady wake plus its
+  leading mode until the shedding saturates. Then Newton with
+  `search_period=True` finds the orbit. Each next Re starts from the
+  previous orbit, run 3 periods at the new Re, with the period
+  extrapolated.
+- *Limits.* At most 8 Newton iterations per point, Krylov dimension 60, and
+  tolerances $10^{-10}\lVert x\rVert$ (steady) and $10^{-9}\lVert x\rVert$
+  (orbit).
+- *Restarts.* Every converged point is saved, so a stopped job restarts
+  where it stopped.
+
+**Against nekecs.**
+
+| | Lattiflow, $D = 20$ | nekecs | difference |
+|---|---|---|---|
+| Re_c | 45.74 | 46.05 | −0.31 (−0.7 %) |
+| St_c | 0.1182 | 0.1191 | −0.8 % |
+| λ at Re 100 (U/D) | $0.12425 \pm 0.73111i$ | $0.127049 \pm 0.740684i$ | −2.2 %, −1.3 % |
+| T at Re 100 (D/U) | not computed (branch stops at Re 95) | 5.98417 | – |
+| T at Re 100, `examples/ecs_cylinder_orbit.py` | 5.9995 | 5.98417 | +0.26 % |
+
+**Results.**
+
+- *Steady branch.* All 17 Newton solves converged in 2 to 4 iterations, to
+  relative residuals below $10^{-10}$. The eigenvalue is reported at 16 points
+  (Re 40 to 100), with Ritz residuals from $4\cdot10^{-6}$ (Re 40) down to
+  below $10^{-10}$ (Re ≥ 62).
+- *Re 40.* Here the full-space Arnoldi found no converged vortical mode.
+  The antisymmetric subspace gave $-0.02651 \pm 0.73058i$, with 14 sound
+  modes ranked above it.
+- *Re 36: dropped.* No converged vortical mode was found in either space
+  within 100 Arnoldi steps.
+- *Hopf point.* Re λ changes sign between Re 44 ($-0.00770$) and Re 46
+  ($+0.00115$), which gives Re_c = 45.74 and $\omega_c$ = 0.7425 U/D.
+- *Re 100.* λ = $0.124248 \pm 0.731110i$, the same as
+  `examples/ecs_cylinder.py --diameter 20` with $T = 1\,D/U$.
+- *Aliasing check.* With $T = 3\,D/U$ (601 steps) Arnoldi gives the same λ
+  to 7 digits: the frequency is below $\pi/T$ and not aliased.
+- *Shedding branch.* 12 orbits, Re 48 to 95, none dropped. Each converged
+  in 2 to 4 Newton iterations, to relative residuals below
+  $2\cdot10^{-10}$. $\lVert F^{2T}(x) - x\rVert/\lVert x\rVert \le 4\cdot10^{-10}$
+  for all of them.
+- *Start of the orbit branch.* At Re 48 the shedding saturated after
+  699 $D/U$ of time stepping. The period falls from 8.146 $D/U$ at Re 48
+  (St 0.1228) to 6.0945 at Re 95 (St 0.1641).
+- *Against experiment.* The orbit's Strouhal number lies 1.4–1.7 % above
+  Williamson's fit (Re 60 to 95), close to the 1–2 % that nekecs reports.
+- *Stopped at Re 95.* The orbit run was stopped there, so there is no Re 100
+  orbit and no Floquet multipliers at $D = 20$. On the coarse quick grid
+  ($D = 8$, Re 60, 60 Arnoldi steps) only the trivial multiplier converged
+  (1.000003). The other Ritz values were sound modes (density share about
+  0.47), with Ritz residuals of 0.1 to 0.2.
+
+**Run.**
+
+```bash
+python docs/ecs/cylinder_branches.py --quick          # D = 8, 6 + 3 points, 10 min on the RTX 2000 Ada, under 3 min on an A30
+python docs/ecs/cylinder_branches.py --branch eq      # steady branch, D = 20 (GPU, CuPy)
+python docs/ecs/cylinder_branches.py --branch po      # orbit branch, D = 20 (GPU, CuPy)
+python docs/ecs/cylinder_branches.py --plot           # redraw Figure 5 from the CSVs
+```
+
+The saved points go to `runs/ecs_branches/D20` (`--runs` changes it). The
+CSVs and the JSON summary are copied next to the script.
+
+**Cost.** The runs used CuPy, so the Krylov vectors stayed on the GPU.
+
+- *Steady branch:* 27.6 min on an NVIDIA A30,
+  plus 2.3 min for the antisymmetric rerun at Re 36 and 40. A steady point
+  takes about 45 s of Newton and 35 s of Arnoldi.
+- *Orbit branch:* 59 min for 12 orbits on an NVIDIA L40. About 5 min per
+  orbit; 6.6 min for the first, including the saturation.
+
 ---
 
 ## 5. Continuation and bifurcations
@@ -853,7 +956,7 @@ moves it to its mirror-symmetric phase (§6), and follows it with
 
 ![Roll branch: Nusselt number and leading growth rate against Ra](ecs/continuation_rbc.png)
 
-*Figure 5. (a) Nu along the branch (21 points); the dashed line is a
+*Figure 6. (a) Nu along the branch (21 points); the dashed line is a
 straight-line fit near the onset. (b) Leading growth rate (shift mode
 removed) and $-2\sigma$, $\sigma$ the growth rate of the conduction state
 (from `onset_rbc.py`).*
@@ -968,6 +1071,8 @@ its mass also drifted, by −0.47.)
 | Aliasing, cylinder Re 60 | `hopf_cylinder.py` | T = 6 D/U folds 0.7268 to 0.3182 = 2π/T − 0.7268 |
 | Unstable wake Re 100 vs nekecs | `examples/ecs_cylinder.py --diameter 20` | λ = 0.1242 ± 0.7311i vs 0.1270 ± 0.7407i U/D |
 | Shedding orbit Re 100 vs nekecs | `examples/ecs_cylinder_orbit.py --diameter 20` | period 5.9995 vs 5.9842 D/U |
+| Hopf point, cylinder ($D = 20$) | `cylinder_branches.py` | Re_c = 45.74, St_c = 0.1182 vs nekecs 46.05, 0.1191 (−0.7 %, −0.8 %) |
+| Shedding-orbit branch Re 48–95 | `cylinder_branches.py` | 12 orbits, St 1.4–1.7 % above Williamson's fit |
 | Floquet multipliers of that orbit | same | **open**: not yet matching nekecs (§10) |
 
 The unit tests in `python/tests/test_ecs.py` cover GMRES and the hookstep on
@@ -1218,6 +1323,11 @@ tool; volume and page numbers were not checked by the tool. Entries marked
   *J. Fluid Mech.* 580, 339–358.
 - Waleffe F. (1998) Three-dimensional coherent states in plane shear flows.
   *Phys. Rev. Lett.* 81, 4140–4143.
+- Williamson C. H. K. (1988) Defining a universal and continuous
+  Strouhal–Reynolds number relationship for the laminar vortex shedding of a
+  circular cylinder. *Phys. Fluids* 31, 2742–2744. (The fit
+  St = −3.3265/Re + 0.1816 + 1.6·10⁻⁴ Re of Figure 5, as nekecs plots it;
+  the formula itself was not checked against the paper.)
 
 Software: DECS (github.com/duc-nguyen1410/decs), whose `ecs_core` this layer
 ports; nekecs (github.com/duc-nguyen1410/nekecs), the spectral-element

@@ -1,6 +1,6 @@
 """Continuation of the convection roll in Ra down to the onset, with the
 mirror symmetry imposed and stability at each point (docs/ecs-guide.md
-section 5, Figure 5).
+section 5, Figure 6).
 
     python docs/ecs/continuation_rbc.py          # run (about 1 min on a GPU), write CSV + PNG
     python docs/ecs/continuation_rbc.py --plot   # redraw the figure from the CSV
