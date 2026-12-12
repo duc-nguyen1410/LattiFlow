@@ -2,6 +2,8 @@
 
 [← index](README.md) · physics: [methods §1](../methods.md#1-the-lattice-boltzmann-method), [§9](../methods.md#9-porous-media-brinkmanforchheimer)
 
+The porous form (1/ε on the quadratic terms) is derived in [scalar-porous-guide.md §5.2](../scalar-porous-guide.md#52-the-lattice-boltzmann-model-of-guo--zhao-2002).
+
 ## Formula
 
 The equilibrium is the state the collision relaxes towards. Second-order
