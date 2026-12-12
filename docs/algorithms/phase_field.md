@@ -1,0 +1,100 @@
+# Two-phase physics of one cell — `include/lattiflow/detail/phase_field.hpp`
+
+[← index](README.md) · physics: [methods §18](../methods.md#18-two-phase-flow-conservative-phase-field)
+
+Two immiscible fluids, light ($\phi = 0$) and heavy ($\phi = 1$), on the flow
+lattice `S` (D2Q9, D3Q19, D3Q27). Two distributions per cell:
+
+| Distribution | Moments | Equation |
+|---|---|---|
+| $h_i$ | $\phi = \sum_i h_i$ | conservative Allen–Cahn (interface) |
+| $g_i$ | $p^* = \sum_i g_i$, $\mathbf{u} = \sum_i \mathbf{c}_i g_i + \mathbf{F}/(2\rho)$ | incompressible Navier–Stokes, velocity-based |
+
+Every function here works on **one cell** and receives its neighbours through
+lambdas, as `flow_cell()` does ([time_step.md](time_step.md)). Nothing here
+knows the grid: the uniform solver calls it from
+[phase_step.md](phase_step.md), and a refined level can call the same code.
+
+## Formulas
+
+| Quantity | Formula |
+|---|---|
+| density, viscosity | $\rho = \rho_L + \bar\phi(\rho_H - \rho_L)$, $\mu = \rho\nu = \mu_L + \bar\phi(\mu_H - \mu_L)$, $\nu = \mu/\rho$, $\bar\phi = \min(\max(\phi, 0), 1)$ |
+| relaxation rates | $\omega = 1/(3\nu + ½)$ (flow), $\omega_\phi = 1/(3M + ½)$ (interface) |
+| gradient | $\nabla\phi = 3\sum_i w_i \mathbf{c}_i\,\phi(\mathbf{x} + \mathbf{c}_i)$ |
+| Laplacian | $\nabla^2\phi = 6\sum_i w_i\,[\phi(\mathbf{x} + \mathbf{c}_i) - \phi(\mathbf{x})]$ |
+| chemical potential | $\mu_\phi = 4\beta\phi(\phi - 1)(\phi - ½) - \kappa\nabla^2\phi$, $\beta = 12\sigma/W$, $\kappa = 3\sigma W/2$ |
+| force | $\mathbf{F} = \mu_\phi\nabla\phi + \rho\mathbf{g} + \mathbf{F}_b - p^* c_s^2\nabla\rho + \mathbf{F}_\mu$ |
+| viscous force | $\mathbf{F}_\mu = -3\nu\omega\,\Pi\cdot\nabla\rho$, $\Pi = \sum_i \mathbf{c}_i\mathbf{c}_i (g_i - g_i^{eq})$ |
+| flow equilibrium | $g_i^{eq} = w_i[p^* + 3\mathbf{c}_i\cdot\mathbf{u} + 4.5(\mathbf{c}_i\cdot\mathbf{u})^2 - 1.5u^2]$ |
+| flow forcing | $F_i = 3 w_i\,\mathbf{c}_i\cdot\mathbf{F}/\rho$ |
+| flow collision | $g_i^* = g_i - \omega(g_i - g_i^{eq}) + (1 - \omega/2)F_i$ (or TRT / MRT) |
+| interface equilibrium | $h_i^{eq} = f_i^{eq}(\phi, \mathbf{u})$ (`feq()` with $\rho \to \phi$) |
+| interface source | $R_i = w_i\,\mathbf{c}_i\cdot\mathbf{n}\;4\phi(1 - \phi)/W$, $\mathbf{n} = \nabla\phi/|\nabla\phi|$ |
+| interface collision | $h_i^* = h_i - \omega_\phi(h_i - h_i^{eq}) + (1 - \omega_\phi/2)R_i$ |
+| pressure | $p = p^*\rho c_s^2$ |
+
+## Functions
+
+### `PhaseParams<Real>`
+Fluid and interface parameters in lattice units of the grid: `rho_l`,
+`rho_h`, `nu_l`, `nu_h`, `beta`, `kappa`, `four_over_w` ($4/W$), `omega_phi`,
+gravity `g[3]` and the uniform body force `f[3]`.
+
+### `phase_properties(pp, phi, rho, nu)`
+$\rho(\phi)$ and $\nu = \mu(\phi)/\rho(\phi)$ (linear dynamic viscosity) with
+$\phi$ clipped to $[0, 1]$. The clip matters
+at large density ratios: an undershoot $\phi = -0.002$ at $\rho_H/\rho_L = 1000$
+would give $\rho \approx -1$.
+
+### `phase_gradients<S>(phi_nb, phi, grad, lap)`
+Isotropic central differences on the flow stencil. `phi_nb(i)` returns
+$\phi(\mathbf{x} + \mathbf{c}_i)$; the caller returns the cell's own $\phi$ for
+a wall neighbour, which gives $\partial_n\phi = 0$ at walls (a 90° contact
+angle).
+
+### `chemical_potential(pp, phi, lap)`
+$\mu_\phi$ (table). With $\phi = ½ \pm ½\tanh(2r/W)$, the equilibrium profile,
+$\mu_\phi = 0$.
+
+### `pressure_eq<S>(i, ps, ux, uy, uz)`
+$g_i^{eq}$. Its zeroth moment is $p^*$ and its first moment is $\mathbf{u}$:
+the pressure no longer sits in the density, which keeps the scheme stable at
+large density ratios.
+
+### `viscous_force<S>(g, ps, u, nu, omega, drho, Fmu)`
+$\mathbf{F}_\mu = \nu(\nabla\mathbf{u} + \nabla\mathbf{u}^T)\cdot\nabla\rho$
+from the local non-equilibrium stress: in the velocity-based scheme
+$\Pi \approx -(c_s^2/\omega)(\nabla\mathbf{u} + \nabla\mathbf{u}^T)$, so no
+finite differences of $\mathbf{u}$ are needed ("improved locality",
+Fakhari et al. 2017). This term turns the
+$\rho\,\nabla\cdot[\nu(\nabla\mathbf{u} + \nabla\mathbf{u}^T)]$ that the
+scheme gives into $\nabla\cdot[\mu(\nabla\mathbf{u} + \nabla\mathbf{u}^T)]$.
+
+### `phase_boundaries<S>(table, nbr_id, own_g, own_h, g, h)`
+Half-way bounce-back of both distributions for links that come from a wall:
+$g_i = g^*_{\bar i} + 6 w_i\,\mathbf{c}_i\cdot\mathbf{u}_w$ (moving wall),
+$h_i = h^*_{\bar i}$ (no flux of $\phi$ through the wall).
+
+### `phase_cell<S>(pp, g, h, phi, phi_nb, store_g, store_h, model)`
+The whole step of one fluid cell, after streaming:
+
+1. gradients, $\mu_\phi$, $\rho$, $\nu$, $\omega$;
+2. $p^*$, $\mathbf{j} = \sum_i \mathbf{c}_i g_i$, the force without
+   viscosity and $\mathbf{u} = \mathbf{j} + \mathbf{F}/(2\rho)$;
+3. $\mathbf{F}_\mu$ from $\Pi$ evaluated with that $\mathbf{u}$, then
+   $\mathbf{u} \mathrel{+}= \mathbf{F}_\mu/(2\rho)$;
+4. collision of $g$: BGK, or `CollisionModel::relax()` for TRT / MRT
+   ([collision.md](collision.md)) with the local $\omega$;
+5. collision of $h$ (BGK) with the new $\mathbf{u}$.
+
+Returns $\rho$, $p$ and $\mathbf{u}$ for the outputs.
+
+## What to check when it goes wrong
+
+- Blow-up at a high density ratio: lower the velocities (gravity, forcing),
+  raise $\nu_L$, use `collision="mrt"`, widen the interface ($W = 5$).
+- The interface smears out or the droplet shrinks: $M$ too large or too
+  small; $W \ge 3$ cells.
+- Spurious currents grow with $\sigma$; they are measured by the Laplace test
+  ([methods §18](../methods.md#18-two-phase-flow-conservative-phase-field)).

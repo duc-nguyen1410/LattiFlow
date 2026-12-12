@@ -66,12 +66,13 @@ the saved fields (to change colours or opacity) without rerunning.
 | Forcing | uniform body force plus per-cell buoyancy (Guo scheme) |
 | Bodies | STL meshes (3D) and polygons (2D): static bodies with interpolated bounce-back; moving bodies (prescribed translation + rotation) with the immersed boundary method; force and torque |
 | Porous media | REV-scale porous zones (Guo & Zhao 2002 Brinkman–Forchheimer): porosity, permeability, Ergun or custom Forchheimer drag; mixed with clear fluid, walls, scalars and buoyancy; both solvers. Pore-scale: solid grains as wall cells |
+| Two-phase flow | conservative phase field (Allen–Cahn) + velocity-based hydrodynamics (Fakhari et al. 2017): density ratio up to 1000, surface tension, gravity, 90° contact angle at walls; regular `Solver` |
 | Grid refinement | separate `RefinedSolver` (D2Q9, D3Q19, D3Q27): static block-structured refinement, blocks of 16^d (or 32^d, 64^d) cells, any number of levels, boxes and automatic refinement around chosen boundaries, local time stepping; scalars and buoyancy included |
 | Exact coherent structures | `lattiflow.ecs` (Python): steady states by Newton–Krylov with a hookstep trust region, linear stability by Arnoldi, parameter continuation; Krylov vectors stay on the GPU when CuPy is installed |
 | Devices | CUDA GPU and OpenMP CPU, **chosen at run time** in the same build |
 | Interfaces | Python package `lattiflow` (NumPy in/out) and C++ library |
 | Output | VTK ImageData (`.vti`, binary) + `.pvd` time series for ParaView / VisIt |
-| Validation | Taylor–Green, Poiseuille, Couette, lid-driven cavity (Ghia), inlet/outlet channel, cylinder shedding; scalar diffusion, advection–diffusion, conduction, conservation; heated cavity (de Vahl Davis), Rayleigh–Bénard and salt-finger onset |
+| Validation | Taylor–Green, Poiseuille, Couette, lid-driven cavity (Ghia), inlet/outlet channel, cylinder shedding; scalar diffusion, advection–diffusion, conduction, conservation; heated cavity (de Vahl Davis), Rayleigh–Bénard and salt-finger onset; Laplace law, layered Poiseuille, Rayleigh–Taylor, rising bubble (Hysing) |
 
 ### Roadmap
 1. ~~Library + runtime device/lattice/precision selection + MLUPS timing~~ (done)
@@ -91,8 +92,9 @@ the saved fields (to change colours or opacity) without rerunning.
 7. Physics extensions: ~~porous media (REV Brinkman–Forchheimer zones)~~ (done) ·
    ~~bodies from STL / polygons with interpolated bounce-back, force and torque~~
    (done) · ~~immersed boundary method, bodies with prescribed motion~~ (done) ·
-   next: spring-mounted / free rigid bodies (FSI), IBM on refined grids,
-   multiphase flow
+   ~~multiphase flow (phase field)~~ (done; regular `Solver`, dynamic flows
+   validated to density ratio 100) · next: spring-mounted / free rigid bodies
+   (FSI), IBM and phase field on refined grids, contact angles
 8. Exact coherent structures (`lattiflow.ecs`): ~~Newton–Krylov search for
    equilibria, Arnoldi stability, parameter continuation, GPU Krylov vectors~~
    (done) · ~~periodic orbits (period search, Floquet multipliers)~~ (done;
@@ -529,6 +531,62 @@ fixed τ). Resolve the Brinkman layer (r Δx ≪ 1) or keep τ small next to wal
 in porous zones; on refined grids the fine levels run at larger τ. A
 two-relaxation-time collision would remove this dependence (roadmap).
 
+## Two-phase flow (phase field)
+
+Two immiscible fluids, light and heavy, on the regular `Solver`: a
+conservative phase field φ (0 light, 1 heavy) tracks the interface
+(conservative Allen–Cahn equation) and a velocity-based hydrodynamic
+equation stays stable at density ratios up to 1000 (Fakhari et al. 2017;
+[docs/methods.md §18](docs/methods.md#18-two-phase-flow-conservative-phase-field)).
+Density and viscosity follow φ, surface tension acts through the chemical
+potential, gravity acts as ρ(φ)g (`sim.gravity`); the uniform body force
+`sim.body_force` comes on top, e.g. −ρ_heavy·g to take out the weight of the
+surrounding fluid.
+
+```python
+import numpy as np
+import lattiflow
+
+sim = lattiflow.Solver((128, 128), device="cpu", precision="double")
+sim.add_phase_field(rho_light=1.0, rho_heavy=1000.0, nu_light=0.1, nu_heavy=0.1,
+                    sigma=1e-3, width=4.0, mobility=0.02)
+x, y = np.indices(sim.shape) + 0.5 - 64
+sim.set_phase(0.5 - 0.5 * np.tanh(2 * (np.hypot(x, y) - 20) / 4.0))  # heavy droplet, R = 20
+sim.run(5000)
+p = sim.pressure()
+print(p[64, 64] - p[2, 2], "vs sigma / R =", 1e-3 / 20)   # 4.96e-05 vs 5e-05
+```
+
+`phase()`, `pressure()`, `density()` (ρ(φ)) and `velocity()` return the
+fields. With gravity, pass the hydrostatic pressure to
+`set_phase(phi, pressure=...)` so the run does not start with sound waves.
+[`examples/rayleigh_taylor.py`](examples/rayleigh_taylor.py) runs the
+single-mode Rayleigh–Taylor instability (At = 0.5, about 20 s on a GPU).
+
+Parameters: interface width W = 4–5 cells, mobility 0.01–0.05, both kinematic
+viscosities ≥ 0.005 and interface velocities well below 0.1. Walls (also
+moving) give a 90° contact angle; pressure boundaries, porous zones, scalars,
+IBM or interpolated bodies, LES, probes and the refined solver are not
+supported with a phase field yet (the solver says so). The flow populations
+use `collision=` (BGK, TRT, MRT); φ uses BGK.
+
+Accuracy (`docs/multiphase/`, `python/tests/test_multiphase.py`):
+
+- Laplace law, static droplet R = 12–32 (W = 4): pressure jump within
+  −7 % at density ratio 1 (the error of the discrete surface-tension force on a
+  4-cell interface; −0.7 % at W = 8) and within 2.5 % at ratios 100 and 1000;
+  spurious currents 2·10⁻⁶ (ratio 1) to 10⁻⁸ (ratio 1000) for σ = 10⁻³;
+  ∫φ conserved to 10⁻¹².
+- Layered Poiseuille, viscosity ratio 10: 0.1 % from the diffuse-interface
+  solution, 4–8 % from the sharp-interface one (the interface is W cells thick).
+- Rayleigh–Taylor, At = 0.5: linear growth rate −2.6 % (L = 256), late bubble
+  speed within 3 % of Goncharov's potential-flow value at Re = 256.
+- Rising bubble (Hysing et al. 2009 case 1, ratio 10, D = 100): peak rise
+  velocity +0.5 %, centroid height at t = 3 −0.2 %.
+- Ratio 1000: static and steady cases above are accurate and a rising bubble
+  stays stable, but the Hysing case 2 bubble rises too slowly (centroid
+  0.93 against 1.13 at D = 100); dynamic flows are validated up to ratio 100.
+
 ## Grid refinement (research solver)
 
 `lattiflow.RefinedSolver` puts fine cells only where they are needed. It is a
@@ -923,6 +981,11 @@ ParaView uses) and compare it value by value with the solver's arrays.
 | Porous: clear fluid over a porous layer | exact coupled solution | 0.23 % / 0.58 % |
 | Porous: block inside a refined box | regular solver on the fine grid | 9.7·10⁻⁴ |
 | Refined grid: heated cavity Ra = 10⁴, hot and cold walls refined | Nu = 2.243 (de Vahl Davis) | 2.2446 (+0.07 %) |
+| Two-phase: static droplet, 128², R = 12–32, W = 4, σ = 10⁻³ (`docs/multiphase/laplace.py`) | Δp = σ/R | density ratio 1: −6.1 … −7.2 % (discrete surface-tension force, −0.7 % at W = 8); ratio 1000: −2.5 … +0.9 %; spurious currents 1.9·10⁻⁶ / 9·10⁻⁹; ∫φ to 2·10⁻¹² |
+| Two-phase: layered Poiseuille, viscosity ratio 10, h = 32 | diffuse-interface solution; sharp interface | 0.10 % (TRT 0.08 %); 7.6 % (4.2 % at h = 64) |
+| Two-phase: Rayleigh–Taylor, At = 0.5, Re = 3000, a₀ = 0.01 L (`examples/rayleigh_taylor.py`) | linear growth rate; Goncharov (2002) bubble speed | −3.9 % (L = 128), −2.6 % (L = 256); bubble 1.03 / 0.98 / 0.99 × at t* = 2 / 3 / 4 (Re = 256) |
+| Two-phase: rising bubble, Hysing et al. (2009) case 1 (ratio 10), D = 100 | V_max = 0.2417 at t = 0.921, y_c(3) = 1.0813 | 0.2430 at 0.87, 1.0787 |
+| Two-phase: rising bubble, Hysing case 2 (ratio 1000) | y_c(3) = 1.13 | not reproduced: 0.93 (stable, rises too slowly); ratio 100 and 10 variants rise normally |
 | ECS unit tests (`python/tests/test_ecs.py`, CPU and GPU, numpy and CuPy) | GMRES / hookstep on linear systems; Arnoldi on maps with known eigenvalues, odd-even modes left out; Newton on the conduction state and an open channel | all pass; Newton quadratic, conduction state to 10⁻¹², open channel steady to the tolerance |
 | ECS: Rayleigh–Bénard onset, box 2H × H, Newton + Arnoldi, H = 16 / 32 (`examples/ecs_rbc_validation.py --H 16`) | Ra_c = 1707.76 at k_c = 3.117 (the box fixes k = π, slightly higher) | 1718.7 / 1710.9, second order; extrapolated 1708.3 |
 | ECS: convection rolls at Ra = 2500 by Newton, H = 16 / 32 (same script) | long time stepping (30 diffusive times) | Nu 1.474809 vs 1.474807 / 1.474464 vs 1.474463 |

@@ -406,6 +406,19 @@ NB_MODULE(_core, m) {
       .def("set_buoyancy", [](PySolver& p, int s, double expansion, double reference) {
         p.s().set_buoyancy(s, expansion, reference);
       })
+      // two-phase flow
+      .def("add_phase_field",
+           [](PySolver& p, double rho_l, double rho_h, double nu_l, double nu_h, double sigma,
+              double width, double mobility) {
+             p.s().add_phase_field({rho_l, rho_h, nu_l, nu_h, sigma, width, mobility});
+           })
+      .def_prop_ro("has_phase_field", [](const PySolver& p) { return p.s().has_phase_field(); })
+      .def("set_phase",  // pressure: empty array for p = 0
+           [](PySolver& p, const FlatIn<double>& phi, const FlatIn<double>& pres) {
+             p.s().set_phase(to_vector(phi), to_vector(pres));
+           })
+      .def("phase", [](const PySolver& p) { return to_numpy(p.s().phase()); })
+      .def("pressure", [](const PySolver& p) { return to_numpy(p.s().pressure()); })
       .def("set_geometry",
            [](PySolver& p, const FlatIn<std::uint8_t>& ids) {
              p.s().set_geometry(to_vector(ids));

@@ -170,7 +170,8 @@ KOKKOS_FORCEINLINE_FUNCTION Real smagorinsky_omega(const Real* f, const Real* eq
   return Real(1) / tau;
 }
 
-// TRT or MRT (or BGK with LES) collision of one cell, with Guo forcing split
+// TRT or MRT (or BGK with LES) collision of one cell (collide(), the
+// relaxation step alone: relax()), with Guo forcing split
 // the same way as the populations. store(i, f*_i) writes the result.
 //
 // MRT is computed as TRT plus a correction: TRT relaxes every even moment at
@@ -198,7 +199,15 @@ struct CollisionModel {
       F[i] = Force ? guo_force<S>(i, ux, uy, uz, fx, fy, fz, inv_eps) : Real(0);
     }
     const Real wp = cs2 > 0 ? smagorinsky_omega<S>(f, eq, F, omega, rho, cs2) : omega;
+    relax<S>(f, eq, F, wp, store);
+  }
 
+  // The relaxation itself, for any equilibrium eq[] and forcing term F[]
+  // (also used by the two-phase hydrodynamics, phase_field.hpp); wp: the
+  // shear rate omega_+.
+  template <class S, class Store>
+  KOKKOS_FORCEINLINE_FUNCTION void relax(const Real* f, const Real* eq, const Real* F, Real wp,
+                                         const Store& store) const {
     if (kind == Collision::BGK) {  // BGK with a local rate (LES)
       LATTIFLOW_UNROLL
       for (int i = 0; i < S::Q; ++i)
