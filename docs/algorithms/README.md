@@ -75,6 +75,8 @@ The force used in steps 3–4 comes from `Forcing::at()`
 | [solver.md](solver.md) | `detail/solver_impl.hpp` | the `KokkosSolver` class and its time loop |
 | [geometry.md](geometry.md) | `src/geometry.cpp` | STL / polygon rasterisation, link fractions |
 | [ibm.md](ibm.md) | `detail/ibm.hpp`, `detail/ibm_markers.hpp` | immersed boundary method (moving bodies) |
+| [phase_field.md](phase_field.md) | `detail/phase_field.hpp` | two-phase flow: per-cell phase-field physics (gradients, chemical potential, forces, collisions) |
+| [phase_step.md](phase_step.md) | `detail/phase_step.hpp` | two-phase flow: the time step of the regular solver |
 | [refinement.md](refinement.md) | `detail/refined_impl.hpp` | block-structured grid refinement |
 | [vtk.md](vtk.md) | `src/vtk.cpp` | ParaView output |
 | [ecs.md](ecs.md) | `python/lattiflow/ecs.py` | exact coherent structures: Newton, Arnoldi, continuation |

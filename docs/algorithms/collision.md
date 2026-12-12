@@ -76,6 +76,12 @@ full $M^{-1} S M$ product (the rates of the conserved rows drop out), with
 Momentum: all three give $\sum_i \mathbf c_i f_i^* = \mathbf j + \mathbf F$
 (the momentum rate drops out), so `velocity()` and the outputs are unchanged.
 
+`collide()` computes $f^{eq}$, the Guo term and the (LES) rate, then calls
+`relax<S>(f, eq, F, wp, store)`, which does the relaxation for *any* given
+equilibrium and forcing term. The two-phase hydrodynamics
+([phase_field.md](phase_field.md)) call `relax()` with their own
+$g^{eq}$ and $F_i$.
+
 ## Debugging tips
 
 - TRT with $\Lambda = (\tau - 1/2)^2$ gives $\omega_- = \omega_+$, i.e. BGK

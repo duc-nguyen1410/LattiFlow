@@ -159,6 +159,22 @@ struct PorousZone {
   double forchheimer = -1.0;
 };
 
+// Two immiscible fluids with a conservative phase field (docs/methods.md §18):
+// an order parameter phi = 0 in the light and 1 in the heavy fluid, moved by
+// the conservative Allen-Cahn equation (Geier et al. 2015, Fakhari et al.
+// 2017) and coupled to an incompressible, velocity-based hydrodynamic model
+// that stays stable at large density ratios (Fakhari et al. 2017). Density and
+// dynamic viscosity rho nu are linear in phi; surface tension acts as the
+// force mu_phi grad phi. All values in lattice units.
+struct PhaseField {
+  double rho_light = 1.0, rho_heavy = 1.0;  // densities (phi = 0 / phi = 1)
+  double nu_light = 1.0 / 6.0;              // kinematic viscosities
+  double nu_heavy = 1.0 / 6.0;
+  double sigma = 1e-3;     // surface tension
+  double width = 4.0;      // interface width W (cells), typically 3 - 5
+  double mobility = 0.02;  // M of the Allen-Cahn equation, > 0
+};
+
 // String helpers, e.g. for command lines and Python ("D2Q9", "gpu", ...).
 Lattice parse_lattice(const std::string& name);
 Device parse_device(const std::string& name);
@@ -283,6 +299,30 @@ class Solver {
   // previous time step, and adds to set_body_force().
   virtual void set_gravity(double gx, double gy, double gz = 0.0) = 0;
   virtual void set_buoyancy(int s, double expansion, double reference = 0.0) = 0;
+
+  // ---- two-phase flow (phase field) ----------------------------------------
+  // add_phase_field() switches the solver to two immiscible fluids (see
+  // PhaseField). Call it after set_geometry() / add_boundary(); then set the
+  // initial phi with set_phase(). In this mode
+  //   - density() is rho(phi), velocity() the fluid velocity, pressure() the
+  //     hydrodynamic pressure p, phase() the order parameter phi;
+  //   - set_gravity(g) applies the force rho(phi) g, set_body_force() adds a
+  //     uniform force per volume (e.g. -rho_mean g in a periodic direction);
+  //   - walls (Wall / Velocity boundaries, also moving) are supported, with
+  //     a 90 degree contact angle; Pressure boundaries, porous zones, scalars,
+  //     immersed or interpolated bodies, LES and probes are not;
+  //   - the flow uses Config::collision (BGK / TRT / MRT), phi uses BGK.
+  // Changing the parameters later (calling it again) keeps the state.
+  virtual void add_phase_field(const PhaseField& params) = 0;
+  virtual bool has_phase_field() const = 0;
+  // phi: nx*ny*nz values (0 light, 1 heavy). Starts the fluid at rest with
+  // the pressure p (nx*ny*nz values, e.g. hydrostatic; empty: p = 0) and
+  // resets the time-step counter.
+  virtual void set_phase(const std::vector<double>& phi,
+                         const std::vector<double>& pressure = {}) = 0;
+  virtual std::vector<double> phase() const = 0;     // (nx, ny, nz)
+  // Hydrodynamic pressure p (nx, ny, nz). Single-phase: rho c_s^2 = rho / 3.
+  virtual std::vector<double> pressure() const = 0;
 
   // ---- time stepping -----------------------------------------------------
   virtual void run(int steps) = 0;

@@ -473,6 +473,77 @@ class Solver:
         """Change the diffusivity of scalar ``i`` between runs."""
         self._c.set_scalar_diffusivity(int(i), float(diffusivity))
 
+    # ---- two-phase flow (phase field) ---------------------------------------
+    def add_phase_field(self, rho_light: float, rho_heavy: float, nu_light: float,
+                        nu_heavy: float, sigma: float, width: float = 4.0,
+                        mobility: float = 0.02) -> None:
+        """Switch to two immiscible fluids tracked by a phase field ``phi``
+        (0 = light fluid, 1 = heavy fluid), docs/methods.md §18.
+
+        The interface follows the conservative Allen-Cahn equation (Geier et
+        al. 2015; Fakhari et al. 2017); the flow is incompressible with a
+        velocity-based lattice Boltzmann model that is stable at large density
+        ratios (Fakhari et al. 2017). Density and dynamic viscosity (rho nu)
+        vary linearly with ``phi``; surface tension is the force ``mu_phi grad phi``.
+
+        rho_light, rho_heavy: densities; nu_light, nu_heavy: kinematic
+        viscosities; sigma: surface tension; width: interface width W in
+        cells (3 - 5); mobility: M of the Allen-Cahn equation. Lattice units.
+
+        Call after the geometry is set, then :meth:`set_phase`. Afterwards
+        :meth:`density` is ``rho(phi)``, :meth:`velocity` the fluid velocity,
+        :meth:`pressure` the hydrodynamic pressure. :attr:`gravity` gives the
+        force ``rho(phi) g`` and :attr:`body_force` adds a uniform force (e.g.
+        ``-rho_mean g`` for a periodic direction). Walls (also moving) act
+        with a 90 degree contact angle. Not combinable with scalars, porous
+        zones, pressure boundaries, immersed or interpolated bodies, LES or
+        probes. Calling it again changes the parameters and keeps the state.
+
+        Example (a 2D droplet)::
+
+            sim = lattiflow.Solver(lattice="D2Q9", shape=(128, 128))
+            sim.add_phase_field(1.0, 1000.0, 0.1, 0.1, sigma=1e-3, width=4, mobility=0.02)
+            x, y = np.meshgrid(np.arange(128) + 0.5, np.arange(128) + 0.5, indexing="ij")
+            r = np.hypot(x - 64, y - 64)
+            sim.set_phase(0.5 - 0.5 * np.tanh(2 * (r - 25) / 4))
+            sim.run(10000)
+            p = sim.pressure()
+        """
+        self._c.add_phase_field(float(rho_light), float(rho_heavy), float(nu_light),
+                                float(nu_heavy), float(sigma), float(width), float(mobility))
+
+    has_phase_field = property(lambda self: self._c.has_phase_field,
+                               doc="True after :meth:`add_phase_field`.")
+
+    def set_phase(self, phi, pressure=None) -> None:
+        """Set the order parameter ``phi`` (array of shape ``shape``, 0 light,
+        1 heavy; a smooth tanh profile of width W is best). The fluid starts
+        at rest with the pressure ``pressure`` (shape ``shape``; None: p = 0);
+        the time-step counter is reset.
+
+        With gravity, start from the hydrostatic pressure: from p = 0 the
+        fluid first sloshes in sound waves (period: twice the domain height
+        over c_s = 0.577), which the light fluid hardly damps. For layers
+        stacked along y, ``p = g_y * cumsum(rho, axis=1)`` with
+        ``rho = rho_light + phi * (rho_heavy - rho_light)`` is close enough
+        (a constant added to p changes nothing)."""
+        v = _np.asarray(phi, dtype=_np.float64)
+        if v.shape != self.shape:
+            raise ValueError(f"phase field must have shape {self.shape}, got {v.shape}")
+        p = _np.zeros(0) if pressure is None else _np.asarray(pressure, dtype=_np.float64)
+        if pressure is not None and p.shape != self.shape:
+            raise ValueError(f"pressure must have shape {self.shape}, got {p.shape}")
+        self._c.set_phase(_np.ascontiguousarray(v).ravel(), _np.ascontiguousarray(p).ravel())
+
+    def phase(self) -> _np.ndarray:
+        """Order parameter ``phi``, shape ``shape`` (0 on boundary cells)."""
+        return self._c.phase().reshape(self.shape)
+
+    def pressure(self) -> _np.ndarray:
+        """Hydrodynamic pressure, shape ``shape``. Two-phase: p of the
+        velocity-based model (0 on boundary cells); single-phase: rho / 3."""
+        return self._c.pressure().reshape(self.shape)
+
     # ---- full state (used by lattiflow.ecs) ---------------------------------
     def populations(self, field: int = -1) -> _np.ndarray:
         """Populations entering the next step, shape ``(*shape, q)``: ``field=-1``
@@ -493,7 +564,8 @@ class Solver:
 
     @property
     def gravity(self) -> tuple[float, ...]:
-        """Gravity vector for buoyancy, e.g. ``(0, -1e-4)``. Default 0 (none)."""
+        """Gravity vector for buoyancy, e.g. ``(0, -1e-4)``; with a phase field
+        the force ``rho(phi) g``. Default 0 (none)."""
         return self._gravity
 
     @gravity.setter

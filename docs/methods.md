@@ -27,7 +27,8 @@ Contents
 15. [Output: VTK files](#15-output-vtk-files)
 16. [Implementation notes (GPU / CPU)](#16-implementation-notes-gpu--cpu)
 17. [Exact coherent structures (Newton, Arnoldi, continuation)](#17-exact-coherent-structures-newton-arnoldi-continuation)
-18. [References](#18-references)
+18. [Two-phase flow (conservative phase field)](#18-two-phase-flow-conservative-phase-field)
+19. [References](#19-references)
 
 ---
 
@@ -901,8 +902,150 @@ otherwise numpy on the host.
 **Code:** `python/lattiflow/ecs.py` (`FlowMap`, `newton`, `stability`,
 `continuation`, `parity`).
 
-## 18. References
+## 18. Two-phase flow (conservative phase field)
 
+Two immiscible, incompressible fluids, light (L) and heavy (H), on the
+regular `Solver` (`add_phase_field()`). An order parameter $\phi$ is 0 in the
+light and 1 in the heavy fluid and changes smoothly across an interface of
+width $W$ (a few cells). The model follows Fakhari, Mitchell, Leonardi &
+Bolster (2017), whose interface equation is the conservative Allen–Cahn
+equation of the lattice Boltzmann form of Geier, Fakhari & Lee (2015)
+("model A" in the comparison of Begmohammadi et al. 2020); the equations below
+were checked against Begmohammadi et al. (2020, §II A) and the summary of
+"Fakhari2017" in Li et al. (2025, eqs. 18–21). The velocity-based
+idea (pressure instead of density as the zeroth moment) is shared with
+Liang et al. (2018), who use a conservative form of the momentum equation
+and extra time-derivative terms; Lattiflow uses the Fakhari et al. (2017)
+form.
+
+**Interface (conservative Allen–Cahn).**
+
+$$
+\partial_t\phi + \nabla\cdot(\phi\mathbf u) = \nabla\cdot\left[M\left(\nabla\phi - \frac{4\phi(1-\phi)}{W}\,\mathbf n\right)\right],\qquad \mathbf n = \frac{\nabla\phi}{|\nabla\phi|}.
+$$
+
+The counter term keeps the profile $\phi = ½ + ½\tanh(2d/W)$ ($d$: signed
+distance to the interface) against diffusion, and the equation conserves
+$\int\phi$ exactly. Lattice Boltzmann form, on the flow lattice (D2Q9, D3Q19,
+D3Q27):
+
+$$
+h_i^* = h_i - \omega_\phi(h_i - h_i^{eq}) + \left(1 - \tfrac{\omega_\phi}{2}\right)R_i,\qquad
+h_i^{eq} = \phi\,\Gamma_i(\mathbf u),\qquad
+R_i = w_i\,\mathbf c_i\cdot\mathbf n\,\frac{4\phi(1-\phi)}{W},
+$$
+
+with $\Gamma_i(\mathbf u) = w_i[1 + 3\mathbf c_i\cdot\mathbf u + 4.5(\mathbf c_i\cdot\mathbf u)^2 - 1.5u^2]$,
+$\phi = \sum_i h_i$ and the mobility $M = c_s^2(1/\omega_\phi - ½)$.
+
+**Hydrodynamics (velocity-based).** Incompressible Navier–Stokes with
+variable density and viscosity,
+
+$$
+\rho(\partial_t\mathbf u + \mathbf u\cdot\nabla\mathbf u) = -\nabla p + \nabla\cdot[\mu(\nabla\mathbf u + \nabla\mathbf u^T)] + \mathbf F_s + \mathbf F_b,\qquad \nabla\cdot\mathbf u = 0,
+$$
+
+solved for $g_i$ whose zeroth moment is the normalised pressure
+$p^* = p/(\rho c_s^2)$ instead of the density:
+
+$$
+g_i^* = g_i - \omega(g_i - g_i^{eq}) + \left(1 - \tfrac{\omega}{2}\right)F_i,\qquad
+g_i^{eq} = p^* w_i + \Gamma_i(\mathbf u) - w_i,\qquad
+F_i = w_i\frac{\mathbf c_i\cdot\mathbf F}{\rho c_s^2},
+$$
+
+$$
+p^* = \sum_i g_i,\qquad \mathbf u = \sum_i \mathbf c_i g_i + \frac{\mathbf F}{2\rho},\qquad p = p^*\rho c_s^2 .
+$$
+
+Because the density never enters the populations, the populations stay
+$O(1)$ in both fluids, which is what keeps the scheme stable at large
+density ratios. The total force is
+
+$$
+\mathbf F = \underbrace{\mu_\phi\nabla\phi}_{\text{surface tension}} + \underbrace{\rho\mathbf g + \mathbf F_b}_{\text{gravity, body force}}
+\underbrace{- p^* c_s^2\nabla\rho}_{\text{pressure}} + \underbrace{\nu(\nabla\mathbf u + \nabla\mathbf u^T)\cdot\nabla\rho}_{\text{viscous}},
+$$
+
+$$
+\mu_\phi = 4\beta\phi(\phi-1)(\phi-½) - \kappa\nabla^2\phi,\qquad \beta = \frac{12\sigma}{W},\quad \kappa = \frac{3\sigma W}{2}.
+$$
+
+The pressure and viscous terms convert the velocity-based equation (whose
+pressure and stress terms come out divided by $\rho$) into the momentum
+equation above. The viscous force uses the local non-equilibrium stress
+instead of finite differences of $\mathbf u$ ("improved locality"):
+$\nu(\nabla\mathbf u + \nabla\mathbf u^T) = -3\nu\omega\,\Pi$,
+$\Pi = \sum_i\mathbf c_i\mathbf c_i(g_i - g_i^{eq})$. Since $\mathbf F$ depends on
+$\mathbf u$ through $\Pi$, the code first forms $\mathbf u$ without the viscous
+force, evaluates $\Pi$ with it and then adds $\mathbf F_\mu/(2\rho)$.
+
+**Properties.** Density and dynamic viscosity are linear in $\phi$ clipped
+to $\bar\phi \in [0, 1]$: $\rho = \rho_L + \bar\phi(\rho_H - \rho_L)$,
+$\mu = \mu_L + \bar\phi(\mu_H - \mu_L)$ (eq. 17b of Li et al. 2025),
+$\nu = \mu/\rho$, $\omega = 1/(3\nu + ½)$ local. (Linear $\nu$ instead
+would give $\mu$ up to $\approx\rho_H\nu_L/4$ inside the interface: in the
+rising-bubble benchmark with $\nu_L = 10\nu_H$ an over-viscous shell that
+halved the rise velocity.) TRT / MRT
+(`Config::collision`) apply to $g$ with the same local $\omega$ as the
+shear rate; $h$ always uses BGK.
+
+**Gradients.** Isotropic central differences on the flow stencil:
+$\nabla\phi = c_s^{-2}\sum_i w_i\mathbf c_i\phi(\mathbf x + \mathbf c_i)$,
+$\nabla^2\phi = 2c_s^{-2}\sum_i w_i[\phi(\mathbf x + \mathbf c_i) - \phi(\mathbf x)]$,
+$\nabla\rho = (\rho_H - \rho_L)\nabla\phi$. A wall neighbour counts with the
+cell's own $\phi$ (zero normal gradient: a 90° contact angle). $\phi$ is the
+only non-local quantity; one extra kernel computes it per step before the
+fused stream–collide kernel ([algorithms/phase_step.md](algorithms/phase_step.md)).
+
+**Walls.** Half-way bounce-back: $g_i = g^*_{\bar i} + 6w_i\mathbf c_i\cdot\mathbf u_w$,
+$h_i = h^*_{\bar i}$ (no flux of $\phi$).
+
+**Parameters in practice.** $W = 4$–5, $M \approx 0.01$–$0.05$ (or set from a
+Péclet number $UL/M$), $\nu \ge 0.005$ in both fluids, velocities well below
+$0.1$.
+
+**Gravity and the pressure level.** Since $p^* = p/(\rho c_s^2)$, a large
+pressure inside the light fluid (e.g. the weight of a heavy column above it)
+makes $p^*$ large there: the discrete pressure terms then cancel less well,
+and a light region moving through a pressure gradient sees
+$\partial_t p^* = -\nabla\cdot\mathbf u \ne 0$. Two rules follow:
+
+- start from the hydrostatic pressure (`set_phase(phi, pressure)`); from
+  $p = 0$ the column sloshes in sound waves that the fluids hardly damp;
+- where one fluid surrounds the other, take its weight out: add the body force
+  $-\rho_{ref}\mathbf g$ (`set_body_force`), so gravity acts as
+  $(\rho - \rho_{ref})\mathbf g$ and $p \approx 0$ in that fluid (required for
+  periodic directions along gravity).
+
+**Validation** (`runs/multiphase/`, `python/tests/test_multiphase.py`):
+
+| Case | Reference | Result |
+|---|---|---|
+| Static droplet, 128², $R$ = 12–32, $W = 4$, $\sigma = 10^{-3}$, $\nu = 0.1$ (`laplace.py`) | $\Delta p = \sigma/R$ | ratio 1: −6.1 … −7.2 %; ratio 10: −1.2 … −3.5 %; ratio 100: −2.7 … +0.6 %; ratio 1000: −2.5 … +0.9 %. The discrete $\mu_\phi\nabla\phi$ alone gives −6 % at $W = 4$, −0.7 % at $W = 8$ (`laplace_discrete.py`); at ratio 1 the measured jump equals its integral to 0.02 % |
+| same, spurious currents | 0 | $\max|\mathbf u|$ = 1.7–1.9·10⁻⁶ (ratio 1), 6–9·10⁻⁹ (ratio 1000); $\int\phi$ conserved to 2·10⁻¹² |
+| Layered Poiseuille, ratio 1, $\mu_A/\mu_B = 10$, $h$ = 32 / 64 (`poiseuille.py`) | sharp interface; diffuse-interface solution $\mu(y)u' = C - Gy$ | sharp: 7.6 % / 4.2 % (first order in $W/h$); diffuse: 0.10 % (TRT 0.08 %) |
+| Layered Poiseuille, ratio 1000, $\mu_A/\mu_B = 1000$, $h$ = 32 / 64 | as above | diffuse: 0.85 % / 0.43 %; the heavy layer runs at 0.73–0.76 of the diffuse solution at $W = 4$, 0.93 at $W = 8$ (shear stress across the steep $\ln\rho$ is under-resolved) |
+| Layered Poiseuille, ratio 1000, $\nu_A/\nu_B = 0.1$ ($\mu_A/\mu_B = 100$), $h = 32$ | as above | diffuse: 9.3 %, sharp: 40 % |
+| Rayleigh–Taylor, At = 0.5, $L = 128$, Re = 3000, $a_0 = 0.01L$ (`rayleigh_taylor.py`) | linear growth $n = \sqrt{\mathrm{At}\,gk + \nu^2k^4} - \nu k^2$ | −3.9 % ($L = 128$), −2.6 % ($L = 256$) |
+| Rayleigh–Taylor, At = 0.5, $L = 128$, $a_0 = 0.1L$, Re = 256 / 3000 | terminal bubble velocity $\sqrt{2\mathrm{At}\,g/((1+\mathrm{At})3k)}$ (Goncharov 2002, as quoted by Bian et al. 2020) | at $t^*$ = 2, 3, 4: 1.03, 0.98, 0.99 / 1.01, 1.00, 1.13 times |
+| Rising bubble, Hysing et al. (2009) case 1 (ratio 10, Re 35, Eo 10), $D$ = 64 / 100 cells (`rising_bubble.py`) | $V_{c,max}$ = 0.2417 at $t$ = 0.921, $y_c(3)$ = 1.0813 | 0.2487 at 0.81, 1.0758 / 0.2430 at 0.87, 1.0787 |
+| Rising bubble, Hysing case 2 (ratio 1000, $\nu_L = 10\nu_H$, Eo 125) | $V_{c,max}$ = 0.250–0.252 at 0.73, $y_c(3)$ = 1.125–1.138 | **not reproduced**: $y_c(3)$ = 0.82 ($D = 64$, $W = 4$), 0.93 ($D = 100$, $W = 5$), converging slowly |
+| Rising bubble, ratio 1000, periodic, $D = 100$, Bo 32.2 (case A1 of Begmohammadi et al. 2020; `bubble1000.py`) | stability | stable over 37 750 steps; centroid speed and mean bubble velocity agree to 5 %; bubble area kept to 0.2 % |
+| Rayleigh–Taylor at At = 0.9 / 0.98 / 0.998 (ratio 19 / 99 / 999), $L = 128$, Re = 256, MRT | stability | blow-up at $t^*$ = 2.8 / 2.3 / 2.2 (BGK at ratio 999: $t^*$ = 0.1); with $\sqrt{gL} = 0.04$ the spike approaches free fall, $\approx 0.1$ lattice speed at $t^* \approx 2.5$ |
+
+**Code:** `include/lattiflow/detail/phase_field.hpp` (one cell),
+`phase_step.hpp` (kernels of the regular solver).
+
+## 19. References
+
+- Begmohammadi A., Haghani-Hassan-Abadi R., Fakhari A., Bolster D. (2020)
+  Study of phase-field lattice Boltzmann models based on the conservative
+  Allen-Cahn equation. *Phys. Rev. E* 102, 023305.
+- Bian X., Aluie H., Zhao D., Zhang H., Livescu D. (2020) Revisiting the
+  late-time growth of single-mode Rayleigh-Taylor instability and the role of
+  vorticity. *Physica D*, doi 10.1016/j.physd.2019.132250 (eq. 1 quotes
+  Goncharov's terminal bubble velocity, $C = 3$ in 2D).
 - Bouzidi M., Firdaouss M., Lallemand P. (2001) Momentum transfer of a
   Boltzmann-lattice fluid with boundaries. *Phys. Fluids* 13, 3452.
 - Breugem W.-P. (2012) A second-order accurate immersed boundary method for
@@ -914,6 +1057,11 @@ otherwise numpy on the host.
   *Phil. Trans. R. Soc. Lond. A* 360, 437. (Title, year, DOI
   10.1098/rsta.2001.0955 checked; the relaxation rates quoted in §4.1 are
   from memory, unverified.)
+- Fakhari A., Mitchell T., Leonardi C., Bolster D. (2017) Improved locality of
+  the phase-field lattice-Boltzmann model for immiscible fluids at high
+  density ratios. *Phys. Rev. E* 96, 053301.
+- Geier M., Fakhari A., Lee T. (2015) Conservative phase-field lattice
+  Boltzmann model for interface tracking equation. *Phys. Rev. E* 91, 063309.
 - Ginzburg I., Verhaeghe F., d'Humières D. (2008) Two-relaxation-time
   lattice Boltzmann scheme: about parametrization, velocity, pressure and
   mixed boundary conditions. *Commun. Comput. Phys.* 3, 427. (Checked.)
@@ -921,6 +1069,16 @@ otherwise numpy on the host.
   in the lattice Boltzmann method. *Phys. Rev. E* 65, 046308.
 - Guo Z., Zhao T. S. (2002) Lattice Boltzmann model for incompressible flows
   through porous media. *Phys. Rev. E* 66, 036304.
+- Goncharov V. N. (2002) Analytical model of nonlinear, single-mode, classical
+  Rayleigh-Taylor instability at arbitrary Atwood numbers. *Phys. Rev. Lett.*
+  88, 134502.
+- He X., Chen S., Zhang R. (1999) A lattice Boltzmann scheme for incompressible
+  multiphase flow and its application in simulation of Rayleigh-Taylor
+  instability. *J. Comput. Phys.* 152, 642.
+- Hysing S., Turek S., Kuzmin D., Parolini N., Burman E., Ganesan S., Tobiska L.
+  (2009) Quantitative benchmark computations of two-dimensional bubble
+  dynamics. *Int. J. Numer. Meth. Fluids* 60, 1259. (Reference values from
+  its Tables V and XVI.)
 - Hou S., Sterling J., Chen S., Doolen G. D. (1996) A lattice Boltzmann
   subgrid model for high Reynolds number flows. *Fields Inst. Commun.* 6, 151.
   (Title and DOI 10.1090/fic/006/12 checked; Crossref lists 1995.)
@@ -932,6 +1090,12 @@ otherwise numpy on the host.
   checked; the rates s_e = 1.64, s_eps = 1.54 are from memory, unverified.)
 - Ladd A. J. C. (1994) Numerical simulations of particulate suspensions via a
   discretized Boltzmann equation. *J. Fluid Mech.* 271, 285.
+- Li X., Peng C., Zhang C. et al. (2025) Comparative study and critical assessment
+  of phase-field lattice Boltzmann models for laminar and turbulent two-phase
+  flow simulations. arXiv:2511.11360.
+- Liang H., Xu J., Chen J., Wang H., Chai Z., Shi B. (2018) Phase-field-based
+  lattice Boltzmann modeling of large-density-ratio two-phase flows.
+  *Phys. Rev. E* 97, 033309.
 - Lehmann M. et al. (2022) Accuracy and performance of the lattice Boltzmann
   method with 64-bit, 32-bit, and customized 16-bit number formats.
   *Phys. Rev. E* 106, 015308.
