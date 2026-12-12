@@ -6,8 +6,9 @@ Runs the same channel twice and compares them:
   uniform : the regular solver on a uniform fine grid (32 cells per diameter)
   refined : the refined solver, coarse grid (16 cells per diameter) with a
             level-1 box (32 cells per diameter) around the cylinder and the
-            near wake, and level 2 (64 cells per diameter) next to the cylinder
-            with --levels 3
+            whole wake; level 2 (64 cells per diameter) around the cylinder
+            with --levels 3 or 4, and level 3 (128 cells per diameter) on
+            the cylinder with --levels 4 (default)
 Prints the Strouhal number, the wake velocity amplitude, cell counts and
 speed, and saves cylinder_refined.png (vorticity with the block outlines).
 """
@@ -23,7 +24,7 @@ p.add_argument("--device", default="auto")
 p.add_argument("--precision", default="single")
 p.add_argument("--re", type=float, default=100.0)
 p.add_argument("--steps", type=int, default=30_000, help="level-0 (coarse) time steps")
-p.add_argument("--levels", type=int, default=2, choices=(2, 3))
+p.add_argument("--levels", type=int, default=4, choices=(2, 3, 4))
 p.add_argument("--vtk", metavar="PREFIX",
                help="write a ParaView time series of the refined run: PREFIX.pvd + "
                     "PREFIX_*.vtm (one ImageData file per level), 30 snapshots")
@@ -85,9 +86,20 @@ ref = lattiflow.RefinedSolver((NX, NY), tau=tau0, device=args.device, precision=
 wall, cyl = ref.add_boundary("wall"), ref.add_boundary("wall")
 inlet = ref.add_boundary("velocity", velocity=(U, 0))
 outlet = ref.add_boundary("pressure")
-boxes = [((CX - 2 * D0, CY - 2 * D0), (CX + 10 * D0, CY + 2 * D0), 1)]
-near = {cyl: 2} if args.levels == 3 else {}
-ref.build(geometry=geometry(wall, inlet, outlet, cyl), refine=boxes, refine_near=near)
+# level 1 over the cylinder and the whole wake, up to 2 D before the outlet.
+# Every block the box touches is refined, so its edges sit inside block rows
+# around the channel centre line (not CY, which is shifted by half a cell):
+# rows 1-4 of 6, symmetric about the cylinder.
+boxes = [((CX - 2 * D0, NY / 2 - 2 * D0 + 1), (NX - 2 * D0, NY / 2 + 2 * D0 - 1), 1)]
+# Nested boxes around the cylinder (x 72-88, y 40.5-56.5), edges inside block
+# rows so the blocks are symmetric. The finest level covers the cylinder with
+# half a diameter to spare, so its wall never crosses a level interface.
+if args.levels >= 3:   # level 2: x 56-120, y 24-72 (level-1 blocks are 8 wide)
+    boxes.append(((CX - 1.5 * D0 + 1, NY / 2 - 1.5 * D0 + 1),
+                  (CX + 2.5 * D0 - 1, NY / 2 + 1.5 * D0 - 1), 2))
+if args.levels >= 4:   # level 3: x 64-96, y 32-64
+    boxes.append(((CX - D0 + 1, NY / 2 - D0 + 1), (CX + D0 - 1, NY / 2 + D0 - 1), 3))
+ref.build(geometry=geometry(wall, inlet, outlet, cyl), refine=boxes)
 ref.set_uniform(1.0, (U, 0))
 M = 1  # sample the probe on the level-1 grid
 qx, qy = int(probe[0] * 2), int(probe[1] * 2)
@@ -124,7 +136,7 @@ try:
               extent=(0, NX, 0, NY))
     for lv, lo, size in ref.blocks:
         ax.add_patch(Rectangle(lo, size, size, fill=False, lw=0.4,
-                               ec=("0.6", "0.35", "0.1")[lv]))
+                               ec=("0.6", "0.4", "0.2", "0.0")[lv]))
     ax.set_title(f"Re = {args.re:g}: vorticity on the refined grid ({ref.num_levels} levels, "
                  f"16 x 16 blocks)")
     ax.set_xticks([]), ax.set_yticks([])

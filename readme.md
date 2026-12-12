@@ -22,8 +22,9 @@ u = sim.velocity()                                     # NumPy, shape (2, 800, 2
 
 ![Vorticity and dye behind a cylinder at Re = 100](docs/cylinder.png)
 
-*`examples/cylinder.py`, Re = 100: 60 000 steps take about 4 s of solver time on an
-RTX 2000 Ada (single precision), 11 s including 3 000 field copies for the probe.*
+*`examples/cylinder.py`, Re = 100: 60 000 steps take about 5 s of solver time on an
+RTX 2000 Ada (single precision, 1 900 MLUPS for flow and dye), 13 s including
+3 000 field copies for the probe.*
 
 ![Cylinder wake in 2D, Rayleigh–Bénard convection and salt fingers in 3D](docs/lattiflow3d.gif)
 
@@ -763,9 +764,11 @@ lev = sim.level_map()                             # which level covers each cell
 
 ![Vorticity on a refined grid](docs/cylinder_refined.png)
 
-*`examples/cylinder_refined.py`: the level-1 box (dark outlines, 8 × 8 level-0
-units per block) around the cylinder and near wake; the vortex street passes
-into the coarse grid without visible reflections.*
+*`examples/cylinder_refined.py` (default `--levels 4`): level 1 (32 cells per
+diameter) over the cylinder and the whole wake, level 2 (64) around the cylinder
+and level 3 (128) on it; the blocks are symmetric about the cylinder, and darker
+outlines mark finer levels. The vortex street passes from the fine levels into
+the coarse grid without visible reflections.*
 
 How it works:
 - 2D (D2Q9) and 3D (D3Q19 default, D3Q27): pass a 3D shape and a geometry
@@ -801,9 +804,12 @@ flow stays exact (≤ 10⁻⁵) with interfaces along or across the shear and fo
 every block size; Poiseuille flow through interfaces along and across the
 flow, and with three levels, keeps the error at the uniform grid's level
 (≤ 3.4·10⁻⁴ of u_max vs 1.3·10⁻⁴); the start-up transient matches the series
-solution (≤ 3.1·10⁻⁴). The cylinder example gives the same Strouhal number as
-a uniform fine grid (0.2219 both) and a wake amplitude within 0.1 %, with 56 %
-of the cells. In 3D (`tests/test_refined_3d.cpp`, D3Q19 and D3Q27) the refined
+solution (≤ 3.1·10⁻⁴). The cylinder example with `--levels 2` (level 1 as fine as the
+uniform grid, over the cylinder and the whole wake) gives the same Strouhal
+number as the uniform grid (0.2219 both) and a wake amplitude within 0.2 %,
+with 65 % of the cells; the default `--levels 4` resolves the cylinder 4 times
+finer (128 cells per diameter) and gives St 0.2235 (+0.7 %). In 3D
+(`tests/test_refined_3d.cpp`, D3Q19 and D3Q27) the refined
 solver again matches the regular one exactly without refinement, Couette flow
 stays exact (≤ 1.1·10⁻⁵) with interfaces normal to x, y and z, and forced
 Poiseuille flow through those interfaces stays within 2.5× the uniform grid's
@@ -1155,7 +1161,7 @@ ParaView uses) and compare it value by value with the solver's arrays.
 | Refined grid: Couette, interfaces along / across the shear, block sizes 16 / 32 / 64 | exact linear profile | ≤ 1.1·10⁻⁵ of U |
 | Refined grid: Poiseuille, interfaces along / across, 3 levels | exact parabola | ≤ 3.4·10⁻⁴ of u_max (uniform grid: 1.3·10⁻⁴) |
 | Refined grid: start-up Poiseuille | series solution | ≤ 3.1·10⁻⁴ of u_max (uniform: 2.2·10⁻⁴) |
-| Refined grid: cylinder at Re = 100 (`examples/cylinder_refined.py`) | uniform fine grid | St 0.2219 vs 0.2219, wake amplitude −0.1 %, 56 % of the cells |
+| Refined grid: cylinder at Re = 100 (`examples/cylinder_refined.py`) | uniform fine grid | `--levels 2`: St 0.2219 vs 0.2219, wake amplitude −0.15 %, 65 % of the cells |
 | Refined grid: scalar, no refinement / conduction through an interface | regular solver / exact linear profile | identical / 6·10⁻¹⁰ |
 | Porous: uniform medium, Darcy and Forchheimer, all lattices × precisions × devices | u = GK/ν; quadratic Forchheimer root | 10⁻⁶ (double), 10⁻⁴ (single) |
 | Porous: Brinkman channel (ε = 0.6, K = 4) | cosh profile | 0.55 % of u_max; low K (r Δx ≈ 0.9) converges at 2nd order |
