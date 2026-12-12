@@ -91,6 +91,7 @@ no atomics are needed for the populations:
 | fluid | $f_k(\mathbf y + \mathbf c_k) = f^*_k(\mathbf y)$ | $\nu_k(\mathbf y + \mathbf c_k)$ |
 | wall / velocity (`bounce_back`) | $f_i = f^*_k + 6w_i\rho_w\,\mathbf c_i\cdot\mathbf u_w$ | $\nu_i(\mathbf y)$ |
 | pressure (`anti_bounce_back`) | $f_i = -f^*_k + 2w_i\rho_w(1 + 4.5(\mathbf c_i\cdot\mathbf v)^2 - 1.5 v^2)$ | $-\nu_i(\mathbf y)$ + velocity terms |
+| moving wall, balanced links (`local_rho`) | as wall, with $\rho_w = \rho^*(\mathbf y) = \sum_j f^*_j(\mathbf y)$ | $\nu_i(\mathbf y)$, plus $\sum_i \nu_i\,6w_i\,\mathbf c_i\cdot\mathbf u_w$ on every $\lambda_j(\mathbf y)$ |
 
 Anti-bounce-back uses the cell's own velocity $\mathbf v = \mathbf j^*/\rho^*$
 of $f^*$, so it adds $\bar\rho^* + \mathbf c_k\cdot\bar{\mathbf j}^*$ to every
@@ -159,7 +160,8 @@ Results: see [guide §12](../adjoint-guide.md#12-how-to-use-it-in-lattiflow).
 
 Uniform `Solver` on one device. Not with MPI, the refined solver, scalars, a
 phase field, IBM bodies, porous zones (use the Brinkman field), interpolated
-(curved) walls, the Smagorinsky model or MRT: these throw `std::logic_error`.
+(curved) walls, the Smagorinsky model, MRT, HRR or convective `Outflow`
+boundaries: these throw `std::logic_error`.
 The Brinkman field is in lattice units; $\alpha = 2$ exactly makes the
 reported velocity $(\mathbf j^* - \mathbf F_b/2)/(\rho(1-\alpha/2))$ undefined
 (the step itself is fine).

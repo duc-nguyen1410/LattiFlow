@@ -441,7 +441,9 @@ takes hours (Łaniewski-Wołłk & Rokicki 2016, multi-GPU).
 The adjoint works on the uniform `Solver` (one device; not MPI or the refined
 solver) with BGK or TRT, walls, moving walls, velocity inlets, pressure
 outlets and a uniform body force. Scalars, a phase field, IBM bodies, porous
-zones, interpolated walls, LES and MRT raise an error. The kernels are
+zones, interpolated walls, LES, MRT, HRR and convective `Outflow` boundaries
+raise an error. Moving walls use the local density in their momentum term
+(as the forward step does, docs/algorithms/outflow.md), and so does the adjoint. The kernels are
 described in [algorithms/adjoint.md](algorithms/adjoint.md).
 
 **Design field.** `set_brinkman(alpha)` puts a drag $-\alpha\rho\mathbf u$
