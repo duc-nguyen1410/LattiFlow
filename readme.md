@@ -100,8 +100,9 @@ the saved fields (to change colours or opacity) without rerunning.
    relative periodic orbits (shift search), symmetry constraints
    (reflections)~~ (done) · next: 3D validation
 9. Collision and parallelism: ~~TRT, MRT (D2Q9, D3Q19), Smagorinsky LES~~
-   (done; regular `Solver` only) · next: cumulant / HRR collision, TRT/MRT/LES
-   on refined grids, MPI
+   (done; regular `Solver` only) · ~~MPI~~ (done; uniform `Solver` only, slabs
+   in x) · next: cumulant / HRR collision, TRT/MRT/LES on refined grids, MPI
+   for refined grids
 
 ## Layout
 
@@ -114,6 +115,7 @@ Lattiflow/
 ├── include/lattiflow/detail/         Kokkos kernels and velocity sets (internal)
 ├── src/lattiflow.cpp                 library: Kokkos setup, solver factory
 ├── src/vtk.cpp                       VTK XML ImageData / .pvd writer
+├── src/mpi.cpp                       MPI domain decomposition of Solver (optional)
 ├── src/refined.cpp                   refined solver factory (dispatch on the lattice)
 ├── src/refined_<lattice>.cpp         refined kernels per lattice (block sizes 16 / 32 / 64)
 ├── python/lattiflow/__init__.py      Python API (lattiflow.Solver)
@@ -137,6 +139,7 @@ Lattiflow/
 ├── tests/test_ibm.cpp                validation: immersed boundary (static, moving, rotating bodies)
 ├── tests/test_refined.cpp            validation: refined grids (Couette, Poiseuille, 3 levels, mass)
 ├── tests/test_refined_3d.cpp         validation: refined grids in 3D (D3Q19, D3Q27)
+├── tests/test_mpi.cpp                 validation: MPI on 1, 2, 4 ranks = one device, bit for bit
 ├── scripts/setup_wsl_env.sh          one-time: conda env + Kokkos build
 ├── scripts/build.sh                  configure + build + test (add `release --no-test` to skip tests)
 ├── scripts/install_python.sh         pip install the Python package into the env (-e: editable)
@@ -775,6 +778,51 @@ int main(int argc, char** argv) {
 
 Link against the `lattiflow::lattiflow` CMake target. Only the library itself is
 compiled with Kokkos/CUDA, so your own code needs nothing but the header.
+
+### MPI (several CPUs or GPUs)
+
+The regular `Solver` can be split over MPI ranks: slabs along x, one ghost
+plane on each side, exchanged after every step
+([algorithms/mpi.md](docs/algorithms/mpi.md)). The results are bit-identical
+to one device. Build with MPI (any MPI with `mpicxx` / `mpirun`, e.g.
+`sudo apt install libopenmpi-dev` or `conda install -c conda-forge openmpi`),
+then run the MPI tests (1, 2 and 4 CPU ranks, 2 GPU ranks) or one by hand:
+
+```bash
+bash scripts/build.sh mpi --no-test          # preset "mpi": -DLATTIFLOW_ENABLE_MPI=ON, in build/mpi
+conda activate LattiFlow
+ctest --test-dir build/mpi -R mpi --output-on-failure
+mpirun -n 4 --bind-to none build/mpi/test_mpi --device cpu --kokkos-num-threads=2
+```
+
+In your program, start MPI, then pass the communicator in the `Config`;
+every rank calls every function with the same global arrays:
+
+```cpp
+MPI_Init(&argc, &argv);
+{
+  lattiflow::ScopeGuard kokkos(argc, argv);
+  MPI_Comm comm = MPI_COMM_WORLD;
+  lattiflow::Config cfg;
+  cfg.nx = 1024; cfg.ny = 512;
+  cfg.mpi_comm = &comm;                       // nullptr (default): one device
+  auto sim = lattiflow::make_solver(cfg);     // this rank's slab + ghosts
+  sim->set_geometry(ids);                     // global ids, same on every rank
+  sim->run(10000);
+  std::vector<double> u = sim->velocity();    // global field, on every rank
+  lattiflow::write_vtk(*sim, "out/u");        // rank 0 writes one .vti
+}
+MPI_Finalize();
+```
+
+Every rank needs at least one x plane (`nx >= ranks`). Walls and inlets on
+the x ends belong to the first and last rank; without them x stays periodic.
+`total_mass()` and the probes are summed over ranks, `last_mlups()` counts
+all cells. Not available with MPI: `add_geometry()` (pass bodies through
+`set_geometry()`), IBM, `boundary_force()`, the zero-copy `device_*()` views,
+`RefinedSolver` and the Python module. With GPUs, an MPI built with CUDA
+support passes device buffers directly; otherwise the halos go through host
+memory.
 
 **Boundary tips**
 - Boundaries sit half-way between a fluid cell and a boundary cell.

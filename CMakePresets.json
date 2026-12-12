@@ -14,14 +14,22 @@
       "displayName": "Debug",
       "inherits": "release",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+    },
+    {
+      "name": "mpi",
+      "displayName": "Release with MPI domain decomposition",
+      "inherits": "release",
+      "cacheVariables": { "LATTIFLOW_ENABLE_MPI": "ON" }
     }
   ],
   "buildPresets": [
     { "name": "release", "configurePreset": "release" },
-    { "name": "debug", "configurePreset": "debug" }
+    { "name": "debug", "configurePreset": "debug" },
+    { "name": "mpi", "configurePreset": "mpi" }
   ],
   "testPresets": [
     { "name": "release", "configurePreset": "release", "output": { "outputOnFailure": true } },
-    { "name": "debug", "configurePreset": "debug", "output": { "outputOnFailure": true } }
+    { "name": "debug", "configurePreset": "debug", "output": { "outputOnFailure": true } },
+    { "name": "mpi", "configurePreset": "mpi", "output": { "outputOnFailure": true } }
   ]
 }

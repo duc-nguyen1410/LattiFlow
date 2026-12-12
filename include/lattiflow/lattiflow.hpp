@@ -86,6 +86,13 @@ struct Config {
   // width = one cell). The relaxation time becomes local, from the
   // non-equilibrium stress. 0 = off (no LES).
   double smagorinsky = 0.0;
+  // MPI domain decomposition (regular Solver only; needs a build with
+  // -DLATTIFLOW_ENABLE_MPI=ON). Point it at an MPI_Comm, e.g.
+  //   MPI_Comm comm = MPI_COMM_WORLD;  cfg.mpi_comm = &comm;
+  // and call make_solver() on every rank of it. The grid is cut into slabs
+  // along x; every function stays collective and takes / returns the global
+  // arrays on every rank. Only read by make_solver(). nullptr = one device.
+  const void* mpi_comm = nullptr;
 };
 
 enum class BoundaryType {
@@ -340,6 +347,12 @@ class Solver {
   // ---- performance of the last run() call --------------------------------
   virtual double last_run_seconds() const = 0;
   virtual double last_mlups() const = 0;  // million lattice-cell updates / s
+
+  // ---- MPI (Config::mpi_comm) ------------------------------------------------
+  // Rank of this process and number of ranks the grid is split over (0 and 1
+  // without MPI).
+  virtual int mpi_rank() const { return 0; }
+  virtual int mpi_size() const { return 1; }
 };
 
 // Create a solver. Throws std::invalid_argument for a bad Config and

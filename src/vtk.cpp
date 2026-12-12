@@ -226,10 +226,12 @@ std::vector<Array> collect_level(const RefinedSolver& solver, int L, const Level
 std::string write_vtk(const Solver& solver, const std::string& path_in, const VtkOptions& opt,
                       double time) {
   const std::string path = with_extension(path_in, ".vti");
-  ensure_parent(path);
   if (time < 0) time = double(solver.time_step());
+  // With MPI every rank gathers the global fields (collective); rank 0 writes.
   const std::vector<Array> arrays =
       opt.single_precision ? collect<float>(solver, opt) : collect<double>(solver, opt);
+  if (solver.mpi_rank() != 0) return path;
+  ensure_parent(path);
   const auto [nx, ny, nz] = solver.shape();
   write_image(path, arrays, {0, nx - 1, 0, ny - 1, 0, nz - 1}, opt.origin, opt.spacing, time,
               solver.time_step(), false);
@@ -288,7 +290,8 @@ std::string VtkSeries::write(const Solver& solver) {
   char step[32];
   std::snprintf(step, sizeof step, "_%06lld", solver.time_step());
   const double t = double(solver.time_step()) * dt_;
-  return add(write_vtk(solver, prefix_ + step + ".vti", options_, t), t);
+  const std::string file = write_vtk(solver, prefix_ + step + ".vti", options_, t);
+  return solver.mpi_rank() == 0 ? add(file, t) : file;  // MPI: rank 0 keeps the .pvd
 }
 
 std::string VtkSeries::write(const RefinedSolver& solver) {
