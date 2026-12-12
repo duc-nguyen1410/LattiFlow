@@ -524,6 +524,30 @@ def _ritz(H, steps, drop_odd_even=True):
     return lam[idx], mu[idx], res[idx] / _np.maximum(_np.abs(mu[idx]), 1e-300), Y[:, idx]
 
 
+def density_fraction(fmap, x, modes) -> _np.ndarray:
+    """Share of each mode's energy in density (pressure) perturbations:
+    cs^2 |drho|^2 / (cs^2 |drho|^2 + |du|^2) summed over the active cells, with
+    drho, dj the density and momentum of the mode's flow populations and
+    du = (dj - u drho) / rho about state x (cs^2 = 1/3, units rho ~ 1).
+    About 1/2 for an acoustic mode (equipartition), O(Ma^2) for a vortical one:
+    use it to tell acoustic / non-hydrodynamic LB modes from physical ones in
+    Stability.modes (columns of modes; complex allowed)."""
+    q = fmap._full[-1].shape[-1]
+    c = _VELOCITIES[fmap._geometry.ndim][:, :q].T.astype(float)
+    f0 = _host(x)[:fmap.n_flow].reshape(-1, q)
+    rho = f0.sum(axis=1)
+    u = f0 @ c / rho[:, None]
+    modes = _np.asarray(modes).reshape(len(modes), -1)
+    out = []
+    for v in modes.T:
+        df = v[:fmap.n_flow].reshape(-1, q)
+        drho = df.sum(axis=1)
+        du = (df @ c - u * drho[:, None]) / rho[:, None]
+        e_rho = _np.sum(_np.abs(drho) ** 2) / 3
+        out.append(e_rho / (e_rho + _np.sum(_np.abs(du) ** 2)))
+    return _np.array(out)
+
+
 def neutral_basis(fmap, x, steps, project=None):
     """Orthonormal basis of the neutral directions of x (port of DECS
     ecs_core/stability.py): the shift derivative along every axis that is
@@ -635,52 +659,105 @@ class BranchPoint:
     mu: float
     x: _np.ndarray
     residual: float
+    period: float | None = None      # search_period: the period in time steps
+    shift: float | None = None       # search_shift: the shift in cells
+    stability: Stability | None = None   # compute_stability: Floquet / eigenvalues
 
 
 def continuation(fmap, set_param, x0, mu0, dmu, steps, n_points=20, mu_end=None,
                  ds_min=1e-4, ds_max=0.05, guess_error_min=0.1, guess_error_max=10.0,
-                 ndsadjust=5, mu_ref=1.0, **newton_kw):
-    """Follow an equilibrium branch in the parameter mu, set by set_param(mu).
+                 ndsadjust=5, mu_ref=1.0, search_period=False, search_shift=None, shift=0.0,
+                 symmetry=None, compute_stability=False, project_neutral=False,
+                 stability_kw=None, **newton_kw):
+    """Follow a branch of equilibria, travelling waves or (relative) periodic
+    orbits in the parameter mu, set by set_param(mu).
 
     Two Newton solves at mu0 and mu0 + dmu start the branch; then each new
     point is predicted along the secant of the last two in the scaled metric
-    ds^2 = (|dx| / |x|)^2 + (dmu / max(|mu|, mu_ref))^2, ds is adjusted until
+    ds^2 = (|dx| / |x|)^2 + (dmu / max(|mu|, mu_ref))^2 (+ the searched period
+    and shift, as DECS: (dT / T)^2, (da / max(|a|, 1))^2), ds is adjusted until
     the predicted residual lies in [guess_error_min, guess_error_max], and
     Newton corrects at fixed mu. Stops after n_points or once mu passes mu_end.
-    Returns the list of BranchPoint."""
-    def solve(x, mu):
+
+    search_period, search_shift, shift, symmetry: as in newton(); steps and
+    shift are the period and shift guesses at mu0. The searched period and
+    shift are predicted along the secant with x and mu, as in DECS.
+    compute_stability: stability() at each point (DECS computeStability), of
+    D(S(shift) F^T) with no symmetry constraint (full stability, as DECS),
+    with project_neutral and the keywords in stability_kw.
+    Other keywords go to newton(). Returns the list of BranchPoint."""
+    sym = (lambda v: v) if symmetry is None else (lambda v: (v + symmetry(v)) / 2)
+    stability_kw = dict(stability_kw or {})
+
+    def solve(x, mu, T, a):
         set_param(mu)
-        r = newton(fmap, x, steps, **newton_kw)
-        logger.info(f"continuation: mu = {mu:.6g}, residual {r.residual:.3e}, "
+        r = newton(fmap, x, T, search_period=search_period, search_shift=search_shift,
+                   shift=a, symmetry=symmetry, **newton_kw)
+        T = r.period if search_period else steps
+        a = r.shift if search_shift is not None else 0.0
+        info = (f", period {T:.6f}" if search_period else "") + \
+               (f", shift {a:.6f}" if search_shift is not None else "")
+        logger.info(f"continuation: mu = {mu:.6g}, residual {r.residual:.3e}{info}, "
                     f"{'converged' if r.success else 'failed'}")
-        return r
+        if not r.success:
+            return None
+        st = None
+        if compute_stability:
+            st = stability(fmap, r.x, T, shift_axis=search_shift, shift=a,
+                           project_neutral=project_neutral, **stability_kw)
+        return BranchPoint(mu, r.x, r.residual, r.period, r.shift, st)
+
+    def residual(x, mu, T, a):
+        """Newton's residual of the guess (x, T, a) at mu."""
+        set_param(mu)
+        fx = fmap(x, T)
+        if search_shift is not None:
+            fx = fmap.shift(fx, a, search_shift)
+        return float(_np.linalg.norm(_host(sym(fmap.project(x - fx)))))
+
+    def aux(p):
+        """Searched values of a branch point and their scales in the metric."""
+        out = []
+        if search_period:
+            out.append((p.period, abs(p.period)))
+        if search_shift is not None:
+            out.append((p.shift, max(abs(p.shift), 1.0)))
+        return out
 
     branch = []
-    x = x0
+    x, T, a = x0, steps, shift
     for mu in (mu0, mu0 + dmu):
-        r = solve(x, mu)
-        if not r.success:
+        p = solve(x, mu, T, a)
+        if p is None:
             raise RuntimeError(f"continuation: Newton failed at the start, mu = {mu}")
-        branch.append(BranchPoint(mu, r.x, r.residual))
-        x = r.x
+        branch.append(p)
+        x = p.x
+        T = p.period if search_period else steps
+        a = p.shift if search_shift is not None else 0.0
 
-    def scaled(dx, dm, x_ref, m_ref):
-        return _np.hypot(_np.linalg.norm(dx) / max(_np.linalg.norm(x_ref), 1e-12),
-                         dm / max(abs(m_ref), abs(mu_ref)))
+    def scaled(p, q):
+        """Distance from branch point p to q in the scaled metric."""
+        d2 = (_np.linalg.norm(q.x - p.x) / max(_np.linalg.norm(p.x), 1e-12)) ** 2 \
+            + ((q.mu - p.mu) / max(abs(q.mu), abs(mu_ref))) ** 2
+        for (vp, scale), (vq, _) in zip(aux(p), aux(q)):
+            d2 += ((vq - vp) / scale) ** 2
+        return _np.sqrt(d2)
 
-    a, b = branch[-2], branch[-1]
-    ds = min(scaled(b.x - a.x, b.mu - a.mu, a.x, b.mu), ds_max)
+    ds = min(scaled(branch[-2], branch[-1]), ds_max)
     target = _np.sqrt(guess_error_min * guess_error_max)
     while len(branch) < n_points:
-        a, b = branch[-2], branch[-1]
-        if mu_end is not None and (b.mu - mu_end) * (a.mu - mu_end) <= 0:
+        a_, b_ = branch[-2], branch[-1]
+        if mu_end is not None and (b_.mu - mu_end) * (a_.mu - mu_end) <= 0:
             break
-        t = scaled(b.x - a.x, b.mu - a.mu, a.x, b.mu)
+        t = scaled(a_, b_)
         for _ in range(ndsadjust):
-            mu_p = b.mu + ds * (b.mu - a.mu) / t
-            x_p = b.x + ds * (b.x - a.x) / t
-            set_param(mu_p)
-            err = _np.linalg.norm(fmap.project(x_p - fmap(x_p, steps)))
+            f = ds / t
+            mu_p = b_.mu + f * (b_.mu - a_.mu)
+            x_p = b_.x + f * (b_.x - a_.x)
+            T_p = b_.period + f * (b_.period - a_.period) if search_period else steps
+            s_p = b_.shift + f * (b_.shift - a_.shift) if search_shift is not None else 0.0
+            err = residual(x_p, mu_p, T_p, s_p)
+            logger.info(f"continuation: ds {ds:.3g}, predicted mu {mu_p:.6g}, residual {err:.3e}")
             if guess_error_min <= err <= guess_error_max:
                 break
             if err < guess_error_min:
@@ -689,9 +766,9 @@ def continuation(fmap, set_param, x0, mu0, dmu, steps, n_points=20, mu_end=None,
                 ds = min(ds * 1.15, ds_max)
             else:
                 ds = max(ds * (target / err) ** (1 / 3), ds_min)
-        r = solve(x_p, mu_p)
-        if r.success:
-            branch.append(BranchPoint(mu_p, r.x, r.residual))
+        p = solve(x_p, mu_p, T_p, s_p)
+        if p is not None:
+            branch.append(p)
         elif ds <= ds_min:
             logger.info("continuation: Newton failed at the smallest step; stopping")
             break

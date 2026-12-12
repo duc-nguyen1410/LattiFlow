@@ -892,7 +892,11 @@ Ritz values with negative real $\mu$ are odd-even modes ($\operatorname{Im}\lamb
 from the last two points in the scaled arclength
 $\Delta s^2 = (\lVert\Delta x\rVert/\lVert x\rVert)^2 + (\Delta p/\max(|p|, p_{ref}))^2$,
 a step adjusted until the predicted residual lies in a set range, and Newton
-at fixed $p$.
+at fixed $p$. For travelling waves and (relative) periodic orbits the searched
+period $T$ and shift $a$ are predicted along the same secant and add
+$(\Delta T/T)^2 + (\Delta a/\max(|a|, 1))^2$ to $\Delta s^2$, as in DECS; a
+symmetry constraint is passed to every Newton solve, and the stability of each
+point can be computed on the way.
 
 **GPU.** For large states the Krylov basis ($k+1$ vectors) is the main memory
 cost: with CuPy it is held on the GPU and the Gram–Schmidt products run there;

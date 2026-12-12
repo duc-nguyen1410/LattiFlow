@@ -39,7 +39,8 @@ flowchart TD
 | `newton(fmap, x0, steps, tol, ..., search_period=False, search_shift=None, shift=0.0, symmetry=None)` | equilibrium, or periodic orbit with its period (`search_period=True`, `steps` = initial period; phase condition ⟨ẋ, dx⟩ = 0), travelling wave x = S(a) F^T(x) (`search_shift=axis`, `shift` = initial a; phase condition ⟨∂ₛx, dx⟩ = 0; with `search_period` a relative periodic orbit); `symmetry=R` keeps the search in R x = x; returns `NewtonResult(x, success, residual, history, period, shift)` |
 | `stability(fmap, x, steps, n, tol, nconv, nmodes, guess, ..., shift_axis=None, shift=0.0, symmetry=None, project_neutral=False)` | Arnoldi on DF^steps (D(S(shift) F^steps) for a travelling wave), restricted to R v = v with `symmetry=R`; returns `Stability(growth_rate, multiplier, residual, modes, odd_even)` |
 | `neutral_basis(fmap, x, steps, project)` | orthonormal neutral directions of x (DECS `neutral_basis`): ∂x/∂s along each periodic axis with a uniform geometry, and dx/dt if `steps` is not an integer (an orbit's period); `stability(..., project_neutral=True)` runs Arnoldi on P DF P with P = I − U Uᵀ, which removes their multiplier-1 modes and leaves the other eigenvalues unchanged |
-| `continuation(fmap, set_param, x0, mu0, dmu, steps, ...)` | branch of equilibria in a parameter; list of `BranchPoint(mu, x, residual)` |
+| `density_fraction(fmap, x, modes)` | share of each mode's energy in density, cs²\|δρ\|² / (cs²\|δρ\|² + \|δu\|²): ≈ 1/2 for acoustic (non-hydrodynamic) LB modes, O(Ma²) for vortical ones; labels `Stability.modes` |
+| `continuation(fmap, set_param, x0, mu0, dmu, steps, ..., search_period=False, search_shift=None, shift=0.0, symmetry=None, compute_stability=False, project_neutral=False, stability_kw=None)` | branch of equilibria, travelling waves or (relative) periodic orbits in a parameter (DECS `Continuation`): the searched period and shift are predicted along the secant with x and mu; `symmetry` as in `newton`; `compute_stability` runs `stability()` at each point (full, no symmetry constraint, as DECS) with `project_neutral` and `stability_kw`; list of `BranchPoint(mu, x, residual, period, shift, stability)` |
 
 Parameter names and defaults (`krylov_dim`, `trust_radius`, …) follow DECS.
 
@@ -69,4 +70,10 @@ moving plates (shift ≈ U T, Floquet multiplier 1 of the shift, gone with
 periodic orbit (period and shift) of a stand-in with two drifting
 Stuart–Landau Fourier modes; at Ra 1900 the conduction state's unstable rolls
 are a symmetric and an antisymmetric mode with the same growth rate.
-`continuation()` has no test yet.
+A relative periodic orbit of a lattice Boltzmann flow: the standing wave of
+double-diffusive convection (unstable; found at rest in the mirror-symmetric
+subspace) carried by moving plates, period and shift by Newton, closure to
+10⁻¹¹, one unstable Floquet multiplier. Continuation: the moving-plate rolls
+followed in Ra with the shift searched and stability at each point (shift mode
+projected out), and steady rolls with the mirror symmetry imposed.
+`density_fraction` gives 1/2 for a sound wave and 0 for a shear wave.

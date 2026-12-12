@@ -75,11 +75,14 @@ if args.state:  # Floquet multipliers of an orbit found earlier
     fmap = ecs.FlowMap(sim)
     x, period = np.load(Path(args.state) / "state.npy"), prev["period_steps"]
     log.info(f"orbit from {args.state}: T = {period:.6f} steps")
-    st = ecs.stability(fmap, x, period, n=args.arnoldi, tol=1e-6, nconv=4, nmodes=4)
-    for mu, res in zip(st.multiplier[:8], st.residual[:8]):
-        log.info(f"  {mu.real:+.6f} {mu.imag:+.6f}i   |mu| {abs(mu):.6f}   residual {res:.1e}")
+    st = ecs.stability(fmap, x, period, n=args.arnoldi, tol=1e-6, nconv=4, nmodes=8)
+    frac = ecs.density_fraction(fmap, x, st.modes)  # ~0.5: acoustic LB mode, ~0: vortical
+    for mu, res, fr in zip(st.multiplier[:8], st.residual[:8], frac):
+        log.info(f"  {mu.real:+.6f} {mu.imag:+.6f}i   |mu| {abs(mu):.6f}   residual {res:.1e}   "
+                 f"density share {fr:.3f}")
     prev.update(multipliers=[[float(m.real), float(m.imag)] for m in st.multiplier[:8]],
-                residuals=[float(v) for v in st.residual[:8]], arnoldi_steps=args.arnoldi)
+                residuals=[float(v) for v in st.residual[:8]], arnoldi_steps=args.arnoldi,
+                density_share=[float(v) for v in frac])
     (out / "results.json").write_text(json.dumps(prev, indent=1))
     raise SystemExit
 
@@ -128,10 +131,13 @@ results = {"D": D, "U": U, "tau": sim.tau, "period_guess_steps": period0,
 # ---- 3. Floquet multipliers ---------------------------------------------------
 if args.arnoldi:
     t = time.time()
-    st = ecs.stability(fmap, r.x, r.period, n=args.arnoldi, tol=1e-6, nconv=4, nmodes=4)
+    st = ecs.stability(fmap, r.x, r.period, n=args.arnoldi, tol=1e-6, nconv=4, nmodes=8)
     log.info(f"Arnoldi {time.time() - t:.0f} s; leading Floquet multipliers:")
-    for mu, res in zip(st.multiplier[:8], st.residual[:8]):
-        log.info(f"  {mu.real:+.6f} {mu.imag:+.6f}i   |mu| {abs(mu):.6f}   residual {res:.1e}")
+    frac = ecs.density_fraction(fmap, r.x, st.modes)  # ~0.5: acoustic LB mode, ~0: vortical
+    for mu, res, fr in zip(st.multiplier[:8], st.residual[:8], frac):
+        log.info(f"  {mu.real:+.6f} {mu.imag:+.6f}i   |mu| {abs(mu):.6f}   residual {res:.1e}   "
+                 f"density share {fr:.3f}")
     results.update(multipliers=[[float(m.real), float(m.imag)] for m in st.multiplier[:8]],
-                   residuals=[float(v) for v in st.residual[:8]], odd_even_dropped=st.odd_even)
+                   residuals=[float(v) for v in st.residual[:8]], odd_even_dropped=st.odd_even,
+                   density_share=[float(v) for v in frac])
 (out / "results.json").write_text(json.dumps(results, indent=1))

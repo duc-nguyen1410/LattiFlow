@@ -98,7 +98,11 @@ the saved fields (to change colours or opacity) without rerunning.
    (done) · ~~periodic orbits (period search, Floquet multipliers)~~ (done;
    cylinder shedding period within 0.26 % of nekecs) · ~~travelling waves and
    relative periodic orbits (shift search), symmetry constraints
-   (reflections)~~ (done) · next: 3D validation
+   (reflections)~~ (done; relative periodic orbit of double-diffusive
+   convection in a test) · ~~continuation of travelling waves and orbits,
+   with stability along the branch~~ (done) · next: Floquet multipliers of
+   the cylinder orbit (acoustic LB modes hide the physical ones), moving walls
+   with the local density, 3D validation
 9. Collision and parallelism: ~~TRT, MRT (D2Q9, D3Q19), Smagorinsky LES~~
    (done; regular `Solver` only) · next: cumulant / HRR collision, TRT/MRT/LES
    on refined grids, MPI
@@ -716,6 +720,12 @@ Points to know:
   it, as `projectNeutralDrift` in DECS (also the shift modes of travelling
   waves and of states that can slide along a periodic axis). Start from a time-stepped
   state and its period measured from a probe signal.
+- **Acoustic modes.** The lattice Boltzmann method is weakly compressible, so
+  the linearised flow map also has sound modes. For the cylinder orbit they
+  have Floquet multipliers |μ| ≈ 0.87–0.9, at both U = 0.1 and 0.05, above the
+  physical ones, and Arnoldi finds them first. `ecs.density_fraction(fmap, x,
+  st.modes)` tells them apart: about 0.5 for sound, near 0 for vortical modes.
+  Physical Floquet multipliers below the sound modes are not yet available.
 - **Travelling waves and symmetries.** Along a periodic axis with a uniform
   geometry, `ecs.newton(fmap, x0, T, search_shift=0, shift=a0)` solves
   x = S(a) F^T(x) for the state and the shift a in cells (`result.shift`;
@@ -731,8 +741,27 @@ Points to know:
   st = ecs.stability(fmap, eq.x, steps, symmetry=R)
   print(ecs.parity(R, st.modes))            # +1 for each mode
   ```
-- `ecs.continuation()` follows a steady state in a parameter (secant predictor,
-  step-size control).
+- `ecs.continuation()` follows a steady state, travelling wave or (relative)
+  periodic orbit in a parameter (secant predictor, step-size control, as DECS):
+  `search_period`, `search_shift`/`shift` and `symmetry` go to every Newton
+  solve and the period and shift are predicted along the branch;
+  `compute_stability=True, project_neutral=True` adds the stability of each
+  point (`BranchPoint.stability`):
+
+  ```python
+  def set_ra(ra):                           # the parameter: Rayleigh number -> gravity
+      sim.gravity = (0.0, -ra * nu * kappa / H**3)
+  branch = ecs.continuation(fmap, set_ra, x0, 3000.0, 100.0, steps, n_points=10,
+                            search_shift=0, shift=a0, compute_stability=True,
+                            project_neutral=True)
+  print([(p.mu, p.shift, abs(p.stability.multiplier[0])) for p in branch])
+  ```
+- **Moving walls and density.** A moving wall adds momentum with the
+  boundary's `density` (default 1), not the density of the fluid next to it.
+  Where buoyancy stratifies the density (a few % in a convection cell at
+  tau 0.8), the wall acts as if it moved at U / rho: rolls carried by moving
+  plates drift 1.6 % faster than U (H = 16, tau 0.8). Pass the fluid's density
+  next to the wall (`add_boundary(..., density=)`) if that matters.
 
 ## Using it from C++
 

@@ -290,7 +290,9 @@ def test_newton_finds_travelling_wave(device):
                    search_shift=0)
     assert r.success, r.history
     assert len(r.history) <= 6
-    assert abs(r.shift / (U * T) - 1) < 0.05          # rolls carried at about U
+    # rolls carried at about U: 1.6 % faster, as the moving-wall term uses the plate
+    # density 1 and the fluid next to the plates has 0.985 (notes/ecs-design.md)
+    assert abs(r.shift / (U * T) - 1) < 0.05
     assert np.ptp(s.scalar()[:, 9]) > 0.1               # rolls, not the conduction state
     assert np.linalg.norm(fmap.shift(fmap(r.x, T), r.shift, 0) - r.x) < 1e-9 * np.linalg.norm(r.x)
     # the shift along the wave is neutral: Floquet multiplier 1
@@ -378,3 +380,155 @@ def test_newton_finds_relative_periodic_orbit():
     assert len(r.history) <= 6                            # quadratic convergence
     assert abs(r.period / period - 1) < 1e-6
     assert abs(r.shift - shift) < 1e-6
+
+
+def _gravity(s, H):
+    """set_param for a convection box of height H: Rayleigh number -> gravity (Pr 1)."""
+    return lambda ra: setattr(s, "gravity", (0.0, -ra * s.viscosity ** 2 / H ** 3))
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_continuation_of_travelling_wave(device):
+    # rolls carried by the moving plates (_moving_box) followed from Ra 3000 upwards
+    # with the shift searched, and stability at each point with the shift mode removed
+    U, T, H = 0.01, 101, 16
+    s = _moving_box(device, U)
+    s.run(5000)
+    fmap = ecs.FlowMap(s)
+    x0 = fmap.state()
+    branch = ecs.continuation(fmap, _gravity(s, H), x0, 3000.0, 100.0, T, n_points=4,
+                              ds_max=0.04, search_shift=0, shift=U * T,
+                              compute_stability=True, project_neutral=True,
+                              stability_kw=dict(n=30, tol=1e-6, nconv=1, nmodes=1),
+                              tol=1e-10 * np.linalg.norm(x0), max_iter=10, krylov_dim=40)
+    assert len(branch) == 4
+    mus = [p.mu for p in branch]
+    assert np.all(np.diff(mus) > 0) and mus[-1] < 3600
+    for p in branch:
+        assert p.residual < 1e-10 * np.linalg.norm(x0)
+        assert abs(p.shift / (U * T) - 1) < 0.05                    # rolls carried at about U
+        _gravity(s, H)(p.mu)
+        x = fmap.xp.asarray(p.x)
+        assert float(fmap.xp.linalg.norm(fmap.shift(fmap(x, T), p.shift, 0) - x)) < 1e-9 * np.linalg.norm(p.x)
+        assert abs(p.stability.multiplier[0] - 1) > 1e-3             # shift mode projected out
+        assert abs(p.stability.multiplier[0]) < 1                    # stable rolls
+    amp = [np.linalg.norm(p.x - branch[0].x) for p in branch[1:]]
+    assert np.all(np.diff(amp) > 0)                                  # moves along the branch
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_continuation_keeps_symmetry(device):
+    # steady rolls in a box at rest, symmetric under x -> -x (R fixes the rolls'
+    # position, which is otherwise a neutral direction), from Ra 2500 downwards
+    H = 16
+    s = _moving_box(device, 0.0)
+    nx = 2 * H
+    x, y = np.meshgrid(np.arange(nx) + 0.5, np.arange(H + 2), indexing="ij")
+    s.set_scalar(1 - y / (H + 1) + 0.1 * np.cos(2 * np.pi * x / nx) * np.sin(np.pi * y / (H + 1)))
+    _gravity(s, H)(2500.0)
+    s.run(3000)
+    fmap = ecs.FlowMap(s)
+    R = lambda v: fmap.reflect(v, 0)
+    x0 = fmap.state()
+    branch = ecs.continuation(fmap, _gravity(s, H), x0, 2500.0, -100.0, 101, n_points=3,
+                              ds_max=0.04, symmetry=R, tol=1e-10 * np.linalg.norm(x0),
+                              max_iter=10, krylov_dim=40)
+    assert len(branch) == 3 and branch[-1].mu < branch[1].mu < 2500.0
+    for p in branch:
+        assert p.residual < 1e-10 * np.linalg.norm(x0)
+        assert np.linalg.norm(R(p.x) - p.x) < 1e-12 * np.linalg.norm(p.x)
+        assert p.period is None and p.shift is None and p.stability is None
+
+
+def _double_diffusive_box(device, U, H=16, ra=10500.0, rs=1e4):
+    """2D thermosolutal convection (runs/ecs/rpo_dd.py): heat destabilising, salt
+    (kappa_S = kappa_T / 4) stabilising, Pr 1, Rs 1e4, L = 2H, plates moving at U.
+    The onset is oscillatory; at Ra 10500 the standing wave is a periodic orbit,
+    unstable to travelling waves. Initial temperature: a mirror-symmetric roll."""
+    s = lattiflow.Solver((2 * H, H + 2), tau=0.8, device=device, precision="double")
+    hot = s.add_boundary("wall", velocity=(U, 0.0), scalar=[1.0, 1.0])
+    cold = s.add_boundary("wall", velocity=(U, 0.0), scalar=[0.0, 0.0])
+    ids = np.zeros((2 * H, H + 2), np.uint8)
+    ids[:, 0], ids[:, -1] = hot, cold
+    s.geometry = ids
+    s.set_uniform(1.0, (U, 0.0))
+    s.add_scalar(s.viscosity, expansion=1.0, reference=0.5)
+    s.add_scalar(0.25 * s.viscosity, expansion=-rs / ra, reference=0.5)
+    s.gravity = (0.0, -ra * s.viscosity ** 2 / H ** 3)
+    x, y = np.meshgrid(np.arange(2 * H) + 0.5, np.arange(H + 2), indexing="ij")
+    s.set_scalar(1 - y / (H + 1) + 0.05 * np.cos(np.pi * x / H) * np.sin(np.pi * y / (H + 1)), 0)
+    s.set_scalar(1 - y / (H + 1), 1)
+    return s
+
+
+def test_newton_finds_relative_periodic_orbit_of_lb_flow():
+    # standing wave of double-diffusive convection: a periodic orbit at U = 0 (found
+    # in the mirror-symmetric subspace), carried by plates moving at U = 0.01 it is a
+    # relative periodic orbit x = S(a) F^T(x) with a ~ U T
+    device = "gpu" if lattiflow.gpu_available() else "cpu"
+    H, U = 16, 0.01
+    s = _double_diffusive_box(device, 0.0, H)
+    fmap = ecs.FlowMap(s)
+    R = lambda v: fmap.reflect(v, 0)
+    for _ in range(100):                        # 20 H^2 / kappa, kept symmetric
+        x = fmap.xp.asarray(fmap.state())
+        fmap.set_state((x + R(x)) / 2)
+        s.run(512)
+    a1 = []
+    for _ in range(300):
+        a1.append(np.fft.rfft(s.scalar(0)[:, H // 2 + 1])[1].real)
+        s.run(5)
+    a1 = np.array(a1)
+    up = np.nonzero((a1[:-1] < 0) & (a1[1:] >= 0))[0]
+    period0 = 5 * float(np.mean(np.diff(up + a1[up] / (a1[up] - a1[up + 1]))))
+    x0 = fmap.state()
+    tol = 1e-10 * np.linalg.norm(x0)
+    po = ecs.newton(fmap, x0, period0, tol=tol, max_iter=10, krylov_dim=60, search_period=True,
+                    symmetry=R, trust_radius_max=10.0)
+    assert po.success, po.history
+    assert abs(po.period / period0 - 1) < 1e-3
+    # Galilean boost of the orbit (equilibrium populations) as the initial guess
+    fmap.set_state(po.x)
+    rho, u, c = s.density(), s.velocity(), [s.scalar(0), s.scalar(1)]
+    s2 = _double_diffusive_box(device, U, H)
+    u[0] += U
+    s2.set_fields(rho, u)
+    s2.set_scalar(c[0], 0)
+    s2.set_scalar(c[1], 1)
+    fmap2 = ecs.FlowMap(s2)
+    r = ecs.newton(fmap2, fmap2.state(), po.period, tol=tol, max_iter=10, krylov_dim=60,
+                   search_period=True, search_shift=0, shift=U * po.period, trust_radius_max=10.0)
+    assert r.success, r.history
+    assert len(r.history) <= 7
+    assert abs(r.period / po.period - 1) < 2e-3          # Galilean invariance, to O(Ma^2)
+    assert abs(r.shift / (U * r.period) - 1) < 0.05       # carried at about U (+3 %: see notes)
+    y = fmap2.xp.asarray(r.x)
+    closure = fmap2.xp.linalg.norm(fmap2.shift(fmap2(y, r.period), r.shift, 0) - y)
+    assert float(closure) < 1e-9 * np.linalg.norm(r.x)
+    # Floquet multipliers without the two neutral ones: the standing wave is unstable
+    st = ecs.stability(fmap2, r.x, r.period, n=30, tol=1e-6, nconv=2, nmodes=1, shift_axis=0,
+                       shift=r.shift, project_neutral=True)
+    assert st.multiplier[0].real > 1.5 and abs(st.multiplier[0].imag) < 1e-8
+    assert np.all(np.abs(st.multiplier[1:3]) < 1)
+
+
+def test_density_fraction_tells_acoustic_from_vortical():
+    # perturbations of a uniform flow by equilibrium populations: a sound wave
+    # (drho = du_x / cs) has half its energy in density, a shear wave none
+    n = 32
+    s = lattiflow.Solver((n, 4), tau=0.8, device="cpu", precision="double")
+    U = 0.05
+    xs = np.arange(n)[:, None] * np.ones((1, 4))
+    wave = 1e-4 * np.sin(2 * np.pi * xs / n)
+
+    def state(rho, ux, uy):
+        s.set_fields(rho, np.array([ux, uy]))
+        return ecs.FlowMap(s).state()
+
+    base = np.full((n, 4), 1.0)
+    x0 = state(base, U + 0 * xs, 0 * xs)
+    sound = state(base + wave * np.sqrt(3), U + wave, 0 * xs) - x0
+    shear = state(base, U + 0 * xs, wave) - x0
+    frac = ecs.density_fraction(ecs.FlowMap(s), x0, np.stack([sound, shear], axis=1))
+    assert abs(frac[0] - 0.5) < 1e-3
+    assert frac[1] < 1e-6
