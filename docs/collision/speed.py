@@ -18,7 +18,8 @@ import lattiflow
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CASES = [("D2Q9", (1024, 1024)), ("D3Q19", (128, 128, 128))]
-MODELS = [("bgk", 0.0), ("trt", 0.0), ("mrt", 0.0), ("bgk", 0.15), ("trt", 0.15), ("mrt", 0.15)]
+MODELS = [("bgk", 0.0), ("trt", 0.0), ("mrt", 0.0), ("bgk", 0.15), ("trt", 0.15), ("mrt", 0.15),
+          ("hrr", 0.0)]
 WARMUP, STEPS, ROUNDS = 50, 300, 3
 
 

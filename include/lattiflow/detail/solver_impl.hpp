@@ -121,6 +121,7 @@ class KokkosSolver final : public Solver {
     if (cfg_.collision == Collision::MRT && !MrtBasis<S>::defined)
       throw std::invalid_argument("lattiflow: MRT collision is implemented for D2Q9 and D3Q19 "
                                   "only; use TRT or BGK with " + to_string(cfg_.lattice));
+    check_hrr(cfg_);
     omega_ = Real(1.0 / cfg_.tau);
     const long long cells = 1LL * cfg_.nx * cfg_.ny * cfg_.nz;
     if (cells > INT_MAX)
@@ -1476,8 +1477,12 @@ class KokkosSolver final : public Solver {
   // Steps 1 - 5 of time_step.hpp on every cell: f_ (time t) -> f_next_ (t + 1).
   template <bool General, bool Scalars, class Model>
   void stream_collide(const ForcingT& F, const Model& model) {
-    using Kernel = StreamCollide<S, Real, FView, FlagView, TableView, ForcingT, ScalarSetT,
-                                 LinkIdx, LinkQ, General, Scalars, Model>;
+    using Kernel = std::conditional_t<
+        kIsHrr<Model>,
+        HrrStreamCollide<S, Real, FView, FlagView, TableView, ForcingT, ScalarSetT, LinkIdx,
+                         LinkQ, General, Scalars, Model>,
+        StreamCollide<S, Real, FView, FlagView, TableView, ForcingT, ScalarSetT, LinkIdx, LinkQ,
+                      General, Scalars, Model>>;
     ScalarSetT set;
     set.n = int(scalars_.size());
     for (int s = 0; s < set.n; ++s) {
@@ -1502,6 +1507,8 @@ class KokkosSolver final : public Solver {
   void advance(int steps) {
     if (cfg_.collision == Collision::BGK && cfg_.smagorinsky == 0.0)
       advance(steps, BgkOnly{});
+    else if (cfg_.collision == Collision::HRR)
+      advance(steps, HrrModel<Real>{Real(cfg_.hrr_sigma)});
     else
       advance(steps, CollisionModel<Real>{cfg_.collision, Real(cfg_.trt_lambda),
                                           Real(cfg_.smagorinsky * cfg_.smagorinsky)});
@@ -1510,7 +1517,10 @@ class KokkosSolver final : public Solver {
   template <class Model>
   void advance(int steps, const Model& model) {
     if (phase_on_) {
-      run_phase_steps(steps, model);
+      if constexpr (kIsHrr<Model>)
+        throw std::logic_error("lattiflow::run: the HRR collision cannot be combined with a phase field");
+      else
+        run_phase_steps(steps, model);
       return;
     }
     const bool general = has_boundaries_ || !scalars_.empty() || !ibm_.empty() ||

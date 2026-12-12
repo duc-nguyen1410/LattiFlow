@@ -187,13 +187,13 @@ There are three compiled variants of the kernel, chosen per `run()` call:
 
 The time step explained and checked against a NumPy implementation: [lbm-guide.md §4](lbm-guide.md#4-one-time-step-as-the-code-does-it).
 
-### 4.1 TRT, MRT and the Smagorinsky LES model
+### 4.1 TRT, MRT, HRR and the Smagorinsky LES model
 
 `Config::collision` (Python `collision=`) picks the collision; τ sets the
 shear viscosity ν = (τ − ½)/3 in all of them. `Solver` and `RefinedSolver`
 support all of them (refined grids: §14.5, "Other collisions").
 A detailed user guide (choice, matrices, LES derivation, stability, figures)
-is [collision-guide.md](collision-guide.md).
+is [collision-guide.md](collision-guide.md) (HRR: its §6).
 
 **TRT** (Ginzburg, Verhaeghe & d'Humières 2008). Split every quantity into
 even and odd parts over opposite directions,
@@ -245,6 +245,32 @@ It replaces $\omega_+$ in BGK, TRT (ω₋ follows from Λ cell by cell) and MRT.
 The porous drag (§9) keeps the molecular ν. `viscosity()` reports the
 molecular ν.
 
+**HRR** (hybrid recursive regularized BGK; Jacob, Malaspinas & Sagaut
+2018, after the regularization of Latt & Chopard 2006 and the recursive
+regularization of Malaspinas 2015 and Coreixas et al. 2017).
+`collision="hrr"`, `hrr_sigma` = σ (default 0.995). The non-equilibrium part
+is discarded and rebuilt from its second-order Hermite coefficient, a blend
+of the projected stress and a finite-difference estimate,
+
+$$
+a^{(1)}_{\alpha\beta} = \sigma\,\Pi_{\alpha\beta}
+ - (1-\sigma)\,\rho c_s^2\tau\,(\partial_\alpha u_\beta + \partial_\beta u_\alpha),
+$$
+
+with Π as for LES. The third-order coefficients follow recursively,
+$a^{(1)}_{\alpha\beta\gamma} = u_\alpha a^{(1)}_{\beta\gamma} + u_\beta a^{(1)}_{\alpha\gamma} + u_\gamma a^{(1)}_{\alpha\beta}$,
+and the equilibrium gets its third-order term $\rho u_\alpha u_\beta u_\gamma$;
+both are kept only for the third-order Hermite polynomials the lattice
+supports (D2Q9: $H_{xxy}, H_{xyy}$; D3Q19: $H_{xxy} \pm H_{yzz}$ and the
+cyclic pairs, no $H_{xyz}$; D3Q27: all seven). Then
+$f_i^* = f_i^{eq} + (1 - 1/\tau) f_i^{(1)} + \tfrac12 F_i$ (BGK is exactly
+$f_i^{eq} + (1 - \omega)(f_i - f_i^{eq} + \tfrac12 F_i) + \tfrac12 F_i$, and the
+bracket is what gets regularized; hence ½ and not $1 - \omega/2$).
+The velocity gradient is taken from the face neighbours' velocities of the
+previous time step (central differences; one-sided next to walls), read from
+their post-collision populations, so no extra field is stored. Not with LES
+or the phase field; not in the MPI solver.
+
 **Default and cost.** With BGK and $C_s = 0$ the kernel is compiled with the
 plain `collide()` (tag `BgkOnly`): results are bit-identical to Lattiflow
 without these options. Other choices compile a second kernel
@@ -253,7 +279,8 @@ without these options. Other choices compile a second kernel
 **Validation** (`tests/test_collision.cpp`): see the table in the readme.
 
 **Code:** `CollisionModel`, `MrtBasis`, `omega_minus()`,
-`smagorinsky_omega()` in `collision.hpp`; chosen in `KokkosSolver::advance()`.
+`smagorinsky_omega()` in `collision.hpp`; `HrrModel`, `HrrCell`, `HrrBasis`,
+`velocity_gradient()` in `hrr.hpp`; chosen in `KokkosSolver::advance()`.
 
 ## 5. Body force (Guo forcing)
 
@@ -866,6 +893,10 @@ $\sigma_{f\to c}$.
   BGK and $\sigma_+ = \sigma_- = \sigma$ this is exactly `rebuild()`.
   MRT's fixed-rate moments (energy, …) are relaxed at their rates but not
   rescaled between levels.
+- **HRR:** not available on refined grids (`RefinedSolver` rejects it with
+  `std::invalid_argument`). A version was tested and removed: with a level
+  interface along a Poiseuille channel its error was 12× the uniform
+  grid's, for every σ (collision guide §6.8).
 - **Smagorinsky:** the filter width is each level's own cell size, as in
   most refined LBM-LES (e.g. Touil, Ricot & Lévêque 2014, J. Comput. Phys.
   256): the formula of §4.1 is applied in each level's lattice units. In
@@ -1280,6 +1311,10 @@ excluded.
   Boltzmann-lattice fluid with boundaries. *Phys. Fluids* 13, 3452.
 - Breugem W.-P. (2012) A second-order accurate immersed boundary method for
   fully resolved simulations of particle-laden flows. *J. Comput. Phys.* 231, 4469.
+- Coreixas C., Wissocq G., Puigt G., Boussuge J.-F., Sagaut P. (2017)
+  Recursive regularization step for high-order lattice Boltzmann methods.
+  *Phys. Rev. E* 96, 033306. doi:10.1103/PhysRevE.96.033306 (title, authors,
+  DOI checked).
 - Dupuis A., Chopard B. (2003) Theory and applications of an alternative
   lattice Boltzmann grid refinement algorithm. *Phys. Rev. E* 67, 066707.
 - d'Humières D., Ginzburg I., Krafczyk M., Lallemand P., Luo L.-S. (2002)
@@ -1312,6 +1347,11 @@ excluded.
 - Hou S., Sterling J., Chen S., Doolen G. D. (1996) A lattice Boltzmann
   subgrid model for high Reynolds number flows. *Fields Inst. Commun.* 6, 151.
   (Title and DOI 10.1090/fic/006/12 checked; Crossref lists 1995.)
+- Jacob J., Malaspinas O., Sagaut P. (2018) A new hybrid recursive
+  regularised Bhatnagar–Gross–Krook collision model for lattice Boltzmann
+  method-based large eddy simulation. *J. Turbulence* 19, 1051–1076.
+  doi:10.1080/14685248.2018.1540879 (title, authors, year, DOI checked;
+  volume and pages unverified).
 - Krüger T. et al. (2017) *The Lattice Boltzmann Method: Principles and
   Practice.* Springer. (General reference for §1–§6.)
 - Lallemand P., Luo L.-S. (2000) Theory of the lattice Boltzmann method:
@@ -1323,12 +1363,19 @@ excluded.
 - Li X., Peng C., Zhang C. et al. (2025) Comparative study and critical assessment
   of phase-field lattice Boltzmann models for laminar and turbulent two-phase
   flow simulations. arXiv:2511.11360.
+- Latt J., Chopard B. (2006) Lattice Boltzmann method with regularized
+  pre-collision distribution functions. *Math. Comput. Simul.* 72, 165–168.
+  doi:10.1016/j.matcom.2006.05.017 (title, authors, year, DOI checked;
+  volume and pages unverified).
 - Liang H., Xu J., Chen J., Wang H., Chai Z., Shi B. (2018) Phase-field-based
   lattice Boltzmann modeling of large-density-ratio two-phase flows.
   *Phys. Rev. E* 97, 033309.
 - Lehmann M. et al. (2022) Accuracy and performance of the lattice Boltzmann
   method with 64-bit, 32-bit, and customized 16-bit number formats.
   *Phys. Rev. E* 106, 015308.
+- Malaspinas O. (2015) Increasing stability and accuracy of the lattice
+  Boltzmann scheme: recursivity and regularization. arXiv:1505.06900
+  (title, author, year checked).
 - Mei R., Yu D., Shyy W., Luo L.-S. (2002) Force evaluation in the lattice
   Boltzmann method involving curved geometry. *Phys. Rev. E* 65, 041203.
 - Newmark N. M. (1959) A method of computation for structural dynamics.

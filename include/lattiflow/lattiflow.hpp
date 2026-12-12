@@ -69,8 +69,13 @@ enum class Precision { Double, Single };
 //        2000) and D3Q19 (d'Humieres et al. 2002) only. Odd moments relax
 //        like TRT (trt_lambda), the other non-hydrodynamic moments at fixed
 //        rates from those papers.
-// Solver and RefinedSolver support all three, with or without LES.
-enum class Collision { BGK, TRT, MRT };
+//   HRR: hybrid recursive regularized BGK (Jacob, Malaspinas & Sagaut 2018),
+//        D2Q9 / D3Q19 / D3Q27. The non-equilibrium stress is a blend
+//        hrr_sigma * (projected stress) + (1 - hrr_sigma) * (finite-difference
+//        strain rate), rebuilt with third-order Hermite terms. Robust at high
+//        Reynolds number; no LES (smagorinsky must be 0).
+// Solver and RefinedSolver support all four; BGK, TRT and MRT also with LES.
+enum class Collision { BGK, TRT, MRT, HRR };
 
 struct Config {
   Lattice lattice = Lattice::D2Q9;
@@ -86,6 +91,10 @@ struct Config {
   // width = one cell). The relaxation time becomes local, from the
   // non-equilibrium stress. 0 = off (no LES).
   double smagorinsky = 0.0;
+  // HRR blending parameter sigma, 0 <= sigma <= 1: weight of the projected
+  // non-equilibrium stress; 1 - sigma goes to the finite-difference strain
+  // rate (more dissipation of under-resolved modes). Papers use 0.98 - 0.995.
+  double hrr_sigma = 0.995;
   // MPI domain decomposition (regular Solver only; needs a build with
   // -DLATTIFLOW_ENABLE_MPI=ON). Point it at an MPI_Comm, e.g.
   //   MPI_Comm comm = MPI_COMM_WORLD;  cfg.mpi_comm = &comm;

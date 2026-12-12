@@ -6,6 +6,10 @@ tgv3d,0.05,"TRT, Lambda = 1/12",0.0035
 tgv3d,0.05,"MRT, Lambda = 3/16",0.0037
 tgv3d,0.05,"MRT, Lambda = 1/4",0.0038
 tgv3d,0.05,BGK + LES (Cs = 0.17),<= 1e-6
+tgv3d,0.05,"HRR, sigma = 1",<= 1e-6
+tgv3d,0.05,"HRR, sigma = 0.995",<= 1e-6
+tgv3d,0.05,"HRR, sigma = 0.98",<= 1e-6
+tgv3d,0.05,"HRR, sigma = 0",<= 1e-6
 tgv3d,0.1,BGK,0.0038
 tgv3d,0.1,"TRT, Lambda = 1/4",0.0081
 tgv3d,0.1,"TRT, Lambda = 3/16",0.0079
@@ -13,6 +17,10 @@ tgv3d,0.1,"TRT, Lambda = 1/12",0.007
 tgv3d,0.1,"MRT, Lambda = 3/16",0.0074
 tgv3d,0.1,"MRT, Lambda = 1/4",0.0077
 tgv3d,0.1,BGK + LES (Cs = 0.17),<= 1e-6
+tgv3d,0.1,"HRR, sigma = 1",<= 1e-6
+tgv3d,0.1,"HRR, sigma = 0.995",<= 1e-6
+tgv3d,0.1,"HRR, sigma = 0.98",<= 1e-6
+tgv3d,0.1,"HRR, sigma = 0",<= 1e-6
 shear2d,0.1,BGK,0.002
 shear2d,0.1,"TRT, Lambda = 1/4",0.0039
 shear2d,0.1,"TRT, Lambda = 3/16",0.0034
@@ -20,3 +28,7 @@ shear2d,0.1,"TRT, Lambda = 1/12",0.002
 shear2d,0.1,"MRT, Lambda = 3/16",0.027
 shear2d,0.1,"MRT, Lambda = 1/4",0.03
 shear2d,0.1,BGK + LES (Cs = 0.17),<= 1e-6
+shear2d,0.1,"HRR, sigma = 1",<= 1e-6
+shear2d,0.1,"HRR, sigma = 0.995",<= 1e-6
+shear2d,0.1,"HRR, sigma = 0.98",<= 1e-6
+shear2d,0.1,"HRR, sigma = 0",<= 1e-6

@@ -103,6 +103,10 @@ class RefinedKokkosSolver final : public RefinedSolver {
     if (cfg_.collision == Collision::MRT && !MrtBasis<S>::defined)
       throw std::invalid_argument("lattiflow: MRT collision is implemented for D2Q9 and D3Q19 "
                                   "only; use TRT or BGK with " + to_string(cfg_.lattice));
+    if (cfg_.collision == Collision::HRR)
+      throw std::invalid_argument("lattiflow: the HRR collision is not available on RefinedSolver "
+                                  "(not validated across level interfaces); use Solver, or BGK / "
+                                  "TRT / MRT (+ LES) on refined grids");
     nb_ ={cfg_.nx / kB, cfg_.ny / kB, D == 3 ? cfg_.nz / kB : 1};
     table_ = TableView("lattiflow::boundaries", kMaxBoundaryIds);
     table_host_ = Kokkos::create_mirror_view(table_);

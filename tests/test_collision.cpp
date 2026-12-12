@@ -10,6 +10,10 @@
 //  4. LES: Cs = 0 is the default BGK bit for bit; a 3D Taylor-Green vortex at
 //     Re ~ 19 000 on 32^3 blows up with BGK and stays bounded with the
 //     Smagorinsky model (BGK and TRT), its energy decaying.
+//  5. HRR (hybrid recursive regularized): Poiseuille converges at second
+//     order (D2Q9 / D3Q19 / D3Q27), the Taylor-Green vortex decays at the rate
+//     of nu and converges at second order, CPU and GPU agree, and the 3D
+//     Taylor-Green vortex at Re = 19 200 on 32^3 stays bounded without LES.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -48,15 +52,21 @@ lattiflow::Config config(Lattice l, Device d, int nx, int ny, int nz, double tau
 }
 
 const char* name(Collision c) {
-  return c == Collision::BGK ? "BGK" : c == Collision::TRT ? "TRT" : "MRT";
+  switch (c) {
+    case Collision::BGK: return "BGK";
+    case Collision::TRT: return "TRT";
+    case Collision::MRT: return "MRT";
+    case Collision::HRR: return "HRR";
+  }
+  return "?";
 }
 
 // ---------------------------------------------------------------------------
 // 1. Poiseuille: walls at y = 0 and y = H + 1 (wall planes at 0.5, H + 0.5).
 // Returns max |u - exact| / u_max.
 // ---------------------------------------------------------------------------
-double poiseuille_error(Lattice l, Collision c, double tau, Device d) {
-  constexpr int H = 16, NY = H + 2;
+double poiseuille_error(Lattice l, Collision c, double tau, Device d, int H = 16) {
+  const int NY = H + 2;
   constexpr double G = 1e-6;
   const bool is3d = l != Lattice::D2Q9;
   const int nz = is3d ? 2 : 1;
@@ -95,6 +105,27 @@ void poiseuille(Lattice l, Collision c, Device d) {
     const double emax = *std::max_element(e, e + 4);
     check(emax < 1e-8, "exact for every tau (max error %.1e < 1e-8)", emax);
   }
+}
+
+// HRR: the wall error, like BGK's, depends on tau (as TRT's with
+// Lambda = (tau - 1/2) / 2: the regularization sets the odd non-equilibrium
+// part to zero), and drops 4x per doubling of H (second order). tau = 0.8:
+// at tau = 1 the regularized part is multiplied by 1 - omega = 0.
+void poiseuille_order(Lattice l, Collision c, Device d) {
+  const double tau = 0.8, lam = (tau - 0.5) / 2;
+  const bool is2d = l == Lattice::D2Q9;
+  const double e1 = poiseuille_error(l, c, tau, d, 8), e2 = poiseuille_error(l, c, tau, d, 16),
+               e3 = is2d ? poiseuille_error(l, c, tau, d, 32) : 0.0;
+  std::printf("Poiseuille, %s %s, tau = %.1f, max |u - exact| / u_max at H = 8 / 16%s: "
+              "%.3e / %.3e",
+              lattiflow::to_string(l).c_str(), name(c), tau, is2d ? " / 32" : "", e1, e2);
+  if (is2d) std::printf(" / %.3e", e3);
+  std::printf("\n");
+  const double order = is2d ? std::log2(e2 / e3) : std::log2(e1 / e2);
+  check(order > 1.95 && order < 2.05, "second order (observed order %.3f)", order);
+  const double pred = std::abs(16 * lam - 3) / (3.0 * 16 * 16);
+  check(std::abs(e2 - pred) < 1e-3 * pred, "H = 16 error = |16 Lambda - 3| / (3 H^2) = %.4e",
+        pred);
 }
 
 // ---------------------------------------------------------------------------
@@ -155,6 +186,50 @@ void taylor_green_decay(Lattice l, Collision c, const std::vector<Device>& devic
     else
       check(max_diff(u0, u) < 1e-10, "CPU and GPU agree (max |du| = %.1e)", max_diff(u0, u));
   }
+}
+
+// Relative L2 error of the velocity field of a Taylor-Green vortex on N^2
+// (diffusive scaling: tau fixed, U = 0.64 / N, the same time in viscous units).
+double tgv_l2_error(Lattice l, Collision c, int N, Device d) {
+  const double tau = 0.8, U = 0.64 / N, k = 2.0 * M_PI / N;
+  const bool is3d = l != Lattice::D2Q9;
+  auto sim = lattiflow::make_solver(config(l, d, N, N, is3d ? 4 : 1, tau, c));
+  const auto [nx, ny, nz] = sim->shape();
+  const std::size_t n = std::size_t(sim->num_cells());
+  auto at = [&](int x, int y, int z) { return (std::size_t(x) * ny + y) * nz + z; };
+  std::vector<double> rho(n), u(n * sim->dim(), 0.0);
+  for (int x = 0; x < nx; ++x)
+    for (int y = 0; y < ny; ++y)
+      for (int z = 0; z < nz; ++z) {
+        rho[at(x, y, z)] = 1.0 - 0.75 * U * U * (std::cos(2 * k * x) + std::cos(2 * k * y));
+        u[at(x, y, z)] = -U * std::cos(k * x) * std::sin(k * y);
+        u[n + at(x, y, z)] = U * std::sin(k * x) * std::cos(k * y);
+      }
+  sim->set_fields(rho, u);
+  const double nu = sim->viscosity();
+  const int steps = int(std::lround(0.25 / (nu * k * k)));  // amplitude decays to e^-1/2
+  sim->run(steps);
+  const auto v = sim->velocity();
+  const double a = U * std::exp(-2.0 * nu * k * k * steps);
+  double num = 0, den = 0;
+  for (int x = 0; x < nx; ++x)
+    for (int y = 0; y < ny; ++y)
+      for (int z = 0; z < nz; ++z) {
+        const double ex = -a * std::cos(k * x) * std::sin(k * y);
+        const double ey = a * std::sin(k * x) * std::cos(k * y);
+        num += std::pow(v[at(x, y, z)] - ex, 2) + std::pow(v[n + at(x, y, z)] - ey, 2);
+        den += ex * ex + ey * ey;
+      }
+  return std::sqrt(num / den);
+}
+
+void taylor_green_order(Lattice l, Collision c, Device d) {
+  const double e1 = tgv_l2_error(l, c, 16, d), e2 = tgv_l2_error(l, c, 32, d),
+               e3 = tgv_l2_error(l, c, 64, d);
+  std::printf("Taylor-Green convergence, %s %s, L2 error at N = 16 / 32 / 64: %.2e / %.2e / %.2e\n",
+              lattiflow::to_string(l).c_str(), name(c), e1, e2, e3);
+  const double order = std::log2(e2 / e3);
+  check(order > 1.8, "second order (observed order %.2f)", order);
 }
 
 // ---------------------------------------------------------------------------
@@ -245,6 +320,32 @@ void les_stability(Device d) {
     for (int s = 1; s < chunks; ++s) decays = decays && std::isfinite(les[s]) && les[s] < les[s - 1];
     check(decays, "stable, energy decays monotonically (final E / E0 = %.3f)", les.back() / e0);
   }
+  const auto hrr = tgv3d(Collision::HRR, 0.0, d, chunks, steps);
+  std::printf("  HRR (no LES): E / E0:");
+  for (double e : hrr) std::printf(" %.3f", e / e0);
+  std::printf("\n");
+  bool decays = std::isfinite(hrr[0]) && hrr[0] < e0;
+  for (int s = 1; s < chunks; ++s) decays = decays && std::isfinite(hrr[s]) && hrr[s] < hrr[s - 1];
+  check(decays, "stable, energy decays monotonically (final E / E0 = %.3f)", hrr.back() / e0);
+}
+
+// HRR configuration errors.
+void hrr_errors(Device d) {
+  const auto rejected = [&](double sigma, double cs) {
+    lattiflow::Config cfg = config(Lattice::D2Q9, d, 8, 8, 1, 0.8, Collision::HRR, cs);
+    cfg.hrr_sigma = sigma;
+    bool thrown = false;
+    try {
+      lattiflow::make_solver(cfg);
+    } catch (const std::invalid_argument&) {
+      thrown = true;
+    }
+    return thrown;
+  };
+  std::printf("HRR configuration\n");
+  check(rejected(1.5, 0.0) && rejected(-0.1, 0.0), "hrr_sigma outside [0, 1] rejected (%g)", 1.0);
+  check(rejected(0.995, 0.1), "HRR with smagorinsky > 0 rejected (%g)", 1.0);
+  check(!rejected(0.0, 0.0) && !rejected(1.0, 0.0), "hrr_sigma = 0 and 1 accepted (%g)", 1.0);
 }
 
 }  // namespace
@@ -259,16 +360,27 @@ int main(int argc, char** argv) {
     poiseuille(Lattice::D2Q9, c, cpu);
   for (Collision c : {Collision::TRT, Collision::MRT}) poiseuille(Lattice::D3Q19, c, cpu);
   poiseuille(Lattice::D3Q27, Collision::TRT, cpu);
+  poiseuille_order(Lattice::D2Q9, Collision::HRR, cpu);
+  poiseuille_order(Lattice::D3Q19, Collision::HRR, cpu);
+  poiseuille_order(Lattice::D3Q27, Collision::HRR, cpu);
 
   taylor_green_decay(Lattice::D2Q9, Collision::TRT, devices);
   taylor_green_decay(Lattice::D2Q9, Collision::MRT, devices);
   taylor_green_decay(Lattice::D3Q19, Collision::TRT, devices);
   taylor_green_decay(Lattice::D3Q19, Collision::MRT, devices);
   taylor_green_decay(Lattice::D3Q27, Collision::TRT, devices);
+  taylor_green_decay(Lattice::D2Q9, Collision::HRR, devices);
+  taylor_green_decay(Lattice::D3Q19, Collision::HRR, devices);
+  taylor_green_decay(Lattice::D3Q27, Collision::HRR, devices);
+  taylor_green_order(Lattice::D2Q9, Collision::BGK, cpu);
+  taylor_green_order(Lattice::D2Q9, Collision::HRR, cpu);
+  taylor_green_order(Lattice::D3Q19, Collision::HRR, devices.back());
+  taylor_green_order(Lattice::D3Q27, Collision::HRR, devices.back());
 
   trt_equals_bgk(cpu);
   les_off_is_bgk(cpu);
   les_stability(devices.back());
+  hrr_errors(cpu);
 
   // MRT is not implemented for D3Q27: a clear error.
   bool thrown = false;
@@ -286,6 +398,14 @@ int main(int argc, char** argv) {
     thrown = true;
   }
   std::printf("RefinedSolver with MRT on D3Q27\n");
+  check(thrown, "rejected with std::invalid_argument (%g)", thrown ? 1.0 : 0.0);
+  thrown = false;
+  try {
+    lattiflow::make_refined_solver(config(Lattice::D2Q9, cpu, 32, 32, 1, 0.8, Collision::HRR));
+  } catch (const std::invalid_argument&) {
+    thrown = true;
+  }
+  std::printf("RefinedSolver with HRR\n");
   check(thrown, "rejected with std::invalid_argument (%g)", thrown ? 1.0 : 0.0);
 
   std::printf(failures ? "\n%d check(s) FAILED\n" : "\nall checks passed\n", failures);
