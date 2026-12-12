@@ -59,7 +59,8 @@ if(LATTIFLOW_BUILD_TESTS)
   # The test grids are small; with many OpenMP threads the per-step thread
   # synchronisation dominates (badly so under WSL), so use a few threads.
   set(LATTIFLOW_TEST_ARGS --kokkos-num-threads=8)
-  foreach(t taylor_green boundaries scalar convection refined geometry ibm porous refined_3d collision)
+  foreach(t taylor_green boundaries scalar convection refined geometry ibm porous refined_3d collision
+            postprocess)
     add_executable(test_${t} tests/test_${t}.cpp)
     target_link_libraries(test_${t} PRIVATE lattiflow::lattiflow)
     add_test(NAME ${t} COMMAND test_${t} ${LATTIFLOW_TEST_ARGS})

@@ -16,6 +16,8 @@
 //   scalar.hpp ............ advection-diffusion of scalars
 //   fields.hpp ............ initial states and outputs
 //   momentum_exchange.hpp . force and torque on walls
+//   derivatives.hpp ....... post-processing: grad, div, curl, vortex criteria
+//   reductions.hpp ........ post-processing: integrals, norms, time averages
 //   ibm.hpp ............... immersed boundary method (moving bodies): kernels
 //   ibm_markers.hpp ....... IBM markers and body motion (host)
 // This file: the Solver class that owns the memory and runs the time loop
@@ -27,6 +29,7 @@
 
 #include <Kokkos_Core.hpp>
 
+#include <algorithm>
 #include <array>
 #include <climits>
 #include <cmath>
@@ -42,12 +45,14 @@
 #include "lattiflow/detail/boundary.hpp"
 #include "lattiflow/detail/boundary_table.hpp"
 #include "lattiflow/detail/collision.hpp"
+#include "lattiflow/detail/derivatives.hpp"
 #include "lattiflow/detail/equilibrium.hpp"
 #include "lattiflow/detail/fields.hpp"
 #include "lattiflow/detail/forcing.hpp"
 #include "lattiflow/detail/grid.hpp"
 #include "lattiflow/detail/moments.hpp"
 #include "lattiflow/detail/momentum_exchange.hpp"
+#include "lattiflow/detail/reductions.hpp"
 #include "lattiflow/detail/scalar.hpp"
 #include "lattiflow/detail/stencils.hpp"
 #include "lattiflow/detail/streaming.hpp"
@@ -403,7 +408,7 @@ class KokkosSolver final : public Solver {
     if (steps < 0) throw std::invalid_argument("lattiflow::run: steps must be >= 0");
     Kokkos::fence();
     Kokkos::Timer timer;
-    advance(steps);
+    advance_sampled(steps);
     Kokkos::fence();
     finish_run(steps, timer.seconds());
   }
@@ -536,18 +541,691 @@ class KokkosSolver final : public Solver {
     Kokkos::fence();
     Kokkos::Timer timer;
     for (int k = 0; k < samples; ++k) {
-      advance(every);
+      advance_sampled(every);
       record_probes(d, out, k);
     }
-    advance(steps - samples * every);
+    advance_sampled(steps - samples * every);
     Kokkos::fence();
     finish_run(steps, timer.seconds());
     return to_host(out);
   }
 
+  // ---- post-processing (derivatives.hpp, reductions.hpp) ---------------------
+  FieldData derived(const std::string& quantity, const FieldRef& fr,
+                    const PostOptions& options) const override {
+    const Post p = derived_post(quantity, fr, options);
+    FieldData out;
+    out.values.resize(p.v.size());
+    Kokkos::deep_copy(Kokkos::View<double****, Kokkos::LayoutRight, Kokkos::HostSpace,
+                                   Kokkos::MemoryTraits<Kokkos::Unmanaged>>(
+                          out.values.data(), p.v.extent(0), cfg_.nx, cfg_.ny, cfg_.nz),
+                      p.v);
+    out.shape = full_shape(p);
+    return out;
+  }
+
+  DeviceArray device_derived(const std::string& quantity, const FieldRef& fr,
+                             const PostOptions& options) override {
+    const Post p = derived_post(quantity, fr, options);
+    RealPost& out = post_out_[quantity];
+    if (!out.data() || out.extent(0) != p.v.extent(0))
+      out = RealPost(Kokkos::view_alloc(Kokkos::WithoutInitializing, "lattiflow::post_out"),
+                     p.v.extent(0), cfg_.nx, cfg_.ny, cfg_.nz);
+    const PostView v = p.v;
+    const RealPost o = out;
+    Kokkos::parallel_for(
+        "lattiflow::post_cast", Kokkos::RangePolicy<Exec>(0, std::int64_t(v.size())),
+        KOKKOS_LAMBDA(const std::int64_t k) { o.data()[k] = Real(v.data()[k]); });
+    Kokkos::fence();
+    DeviceArray a = view_of(out, int(sizeof(Real) * 8));
+    a.shape = full_shape(p);
+    a.strides.assign(a.shape.size(), 1);
+    for (int k = int(a.shape.size()) - 2; k >= 0; --k) a.strides[k] = a.strides[k + 1] * a.shape[k + 1];
+    return a;
+  }
+
+  std::vector<double> reduce(const std::string& op, const FieldRef& fr,
+                             const ReduceOptions& opt) const override {
+    const Post p = resolve(fr, opt.dx, "input");
+    const PostView v = p.v;
+    const int nc = int(v.extent(0));
+    const int n[3] = {cfg_.nx, cfg_.ny, cfg_.nz};
+    const int axis = opt.axis < 0 ? S::dim - 1 : opt.axis;
+    if (axis >= S::dim) throw std::invalid_argument("lattiflow::reduce: axis out of range");
+    Region<FlagView, PostView> reg;
+    reg.flags = flags_;
+    if (!opt.mask.empty()) reg.mask = resolve(opt.mask, opt.dx, "mask").v;
+    for (int k = 0; k < 3; ++k) {
+      reg.lo[k] = std::max(opt.lo[k], 0);
+      reg.hi[k] = opt.hi[k] < 0 ? n[k] : std::min(opt.hi[k], n[k]);
+    }
+    const double dv = std::pow(opt.dx, S::dim);
+    const auto sum = [&](int c, Accum kind) { return region_sum<Exec>(v, c, reg, kind); };
+    std::vector<double> out;
+    if (op == "integrate" || op == "mean") {
+      const double count = op == "mean" ? sum(0, Accum::Count) : 0.0;
+      for (int c = 0; c < nc; ++c)
+        out.push_back(op == "mean" ? sum(c, Accum::Sum) / count : sum(c, Accum::Sum) * dv);
+    } else if (op == "volume") {
+      out.push_back(sum(0, Accum::Count) * dv);
+    } else if (op == "norm1") {
+      out.push_back(sum(-1, Accum::SumAbs) * dv);
+    } else if (op == "norm2") {
+      out.push_back(std::sqrt(sum(-1, Accum::SumSq) * dv));
+    } else if (op == "rms") {
+      out.push_back(std::sqrt(sum(-1, Accum::SumSq) / sum(0, Accum::Count)));
+    } else if (op == "norm_inf" || op == "max" || op == "min") {
+      double val;
+      long long at;
+      region_extremum<Exec>(v, (nc == 1 && op != "norm_inf") ? 0 : -1, reg, op == "min" ? -1 : 1,
+                            val, at);
+      out.push_back(val);
+      if (op != "norm_inf") {
+        const long long nyz = 1LL * cfg_.ny * cfg_.nz;
+        out.push_back(at < 0 ? -1.0 : double(at / nyz));
+        out.push_back(at < 0 ? -1.0 : double((at / cfg_.nz) % cfg_.ny));
+        out.push_back(at < 0 ? -1.0 : double(at % cfg_.nz));
+      }
+    } else if (op == "plane_average") {
+      PostView sums("lattiflow::plane_sums", nc, n[axis], 1, 1);
+      Kokkos::View<double*, DeviceT> counts("lattiflow::plane_counts", n[axis]);
+      plane_sums<Exec>(v, reg, axis, Kokkos::subview(sums, Kokkos::ALL, Kokkos::ALL, 0, 0), counts);
+      auto hs = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), sums);
+      auto hc = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), counts);
+      for (int c = 0; c < nc; ++c)
+        for (int q = 0; q < n[axis]; ++q)
+          out.push_back(hc(q) > 0 ? hs(c, q, 0, 0) / hc(q) : std::nan(""));
+    } else if (op == "surface_integral") {
+      if (opt.index < 0 || opt.index >= n[axis])
+        throw std::out_of_range("lattiflow::reduce: surface_integral index outside the grid");
+      reg.lo[axis] = std::max(reg.lo[axis], opt.index);
+      reg.hi[axis] = std::min(reg.hi[axis], opt.index + 1);
+      for (int c = 0; c < nc; ++c) out.push_back(sum(c, Accum::Sum) * dv / opt.dx);
+    } else {
+      throw std::invalid_argument("lattiflow::reduce: unknown operation '" + op +
+                                  "' (integrate, mean, volume, norm1, norm2, norm_inf, rms, "
+                                  "max, min, plane_average, surface_integral)");
+    }
+    return out;
+  }
+
+  Nusselt nusselt(int s, int axis, double delta, double height) const override {
+    const ScalarField& sc = field(s, "nusselt");
+    if (axis < 0) axis = S::dim - 1;
+    if (axis >= S::dim) throw std::invalid_argument("lattiflow::nusselt: axis out of range");
+    const int n[3] = {cfg_.nx, cfg_.ny, cfg_.nz};
+    const PostView T = resolve(FieldRef("scalar:" + std::to_string(s)), 1.0, "input").v;
+    // fluid planes lo .. hi along the axis, walls in the planes next to them
+    Kokkos::View<double*, DeviceT> counts("lattiflow::nu_counts", n[axis]);
+    PostView sums("lattiflow::nu_sums", 1, n[axis], 1, 1);
+    Region<FlagView, PostView> all;
+    all.flags = flags_;
+    for (int k = 0; k < 3; ++k) all.hi[k] = n[k];
+    plane_sums<Exec>(T, all, axis, Kokkos::subview(sums, Kokkos::ALL, Kokkos::ALL, 0, 0), counts);
+    auto hc = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), counts);
+    int lo = -1, hi = -1;
+    for (int q = 0; q < n[axis]; ++q)
+      if (hc(q) > 0) {
+        if (lo < 0) lo = q;
+        hi = q;
+      }
+    if (lo < 0) throw std::runtime_error("lattiflow::nusselt: no fluid cells");
+    // wall value and one-sided wall gradient (quadratic through the wall
+    // value at -1/2 and the fluid cells at 1/2, 3/2): dT/dn = (-8 Tw + 9 T0 - T1) / 3
+    const auto wall = [&](int plane, int dir, double& tw, double& grad) {
+      const FlagView flags = flags_;
+      const int nn[3] = {n[0], n[1], n[2]};
+      const int a = axis;
+      double st = 0, sg = 0, cnt = 0;
+      Kokkos::parallel_reduce(
+          "lattiflow::nusselt_wall",
+          Kokkos::MDRangePolicy<Exec, Kokkos::Rank<3>>({0, 0, 0}, {n[0], n[1], n[2]}),
+          KOKKOS_LAMBDA(int x, int y, int z, double& t_acc, double& g_acc, double& c_acc) {
+            const int p[3] = {x, y, z};
+            if (p[a] != plane || is_boundary(flags(x, y, z))) return;
+            int w[3] = {x, y, z}, f1[3] = {x, y, z};
+            w[a] = wrap_n(p[a] - dir, nn[a]);
+            f1[a] = wrap_n(p[a] + dir, nn[a]);
+            if (!is_boundary(flags(w[0], w[1], w[2]))) return;
+            const double Tw = T(0, w[0], w[1], w[2]), T0 = T(0, x, y, z);
+            const double g = is_boundary(flags(f1[0], f1[1], f1[2]))
+                                 ? 2.0 * (T0 - Tw)
+                                 : (-8.0 * Tw + 9.0 * T0 - T(0, f1[0], f1[1], f1[2])) / 3.0;
+            t_acc += Tw;
+            g_acc += dir * g;  // d/dx_axis
+            c_acc += 1.0;
+          },
+          st, sg, cnt);
+      tw = cnt > 0 ? st / cnt : std::nan("");
+      grad = cnt > 0 ? sg / cnt : std::nan("");
+    };
+    double tlo, glo, thi, ghi;
+    wall(lo, +1, tlo, glo);
+    wall(hi, -1, thi, ghi);
+    Nusselt r;
+    r.height = height > 0 ? height : double(hi - lo + 1);
+    r.delta = delta > 0 ? delta : tlo - thi;
+    const double H = r.height, dT = r.delta, kappa = sc.diffusivity, nu = viscosity();
+    r.wall_low = -glo * H / dT;
+    r.wall_high = -ghi * H / dT;
+    r.wall = 0.5 * (r.wall_low + r.wall_high);
+    // volume form: 1 + (<u_a T> - <u_a><T>) H / (kappa delta)
+    const PostView u = resolve(FieldRef("velocity"), 1.0, "input").v;
+    const PostView uT = buffer("q:nusselt_uT", 2);
+    Kokkos::parallel_for(
+        "lattiflow::nusselt_uT",
+        Kokkos::MDRangePolicy<Exec, Kokkos::Rank<3>>({0, 0, 0}, {n[0], n[1], n[2]}),
+        KOKKOS_LAMBDA(int x, int y, int z) {
+          uT(0, x, y, z) = u(axis, x, y, z) * T(0, x, y, z);
+          uT(1, x, y, z) = u(axis, x, y, z);
+        });
+    const double cnt = region_sum<Exec>(uT, 0, all, Accum::Count);
+    const double m_uT = region_sum<Exec>(uT, 0, all, Accum::Sum) / cnt;
+    const double m_u = region_sum<Exec>(uT, 1, all, Accum::Sum) / cnt;
+    const double m_T = region_sum<Exec>(T, 0, all, Accum::Sum) / cnt;
+    r.volume = 1.0 + (m_uT - m_u * m_T) * H / (kappa * dT);
+    // dissipation forms
+    const GridExt g = grid_ext(1.0);
+    const PostView g2 = buffer("q:nusselt_g2", 1);
+    gradient_quantity<Exec>(GradQuantity::GradSquared, u, flags_, g, nu, g2);
+    const double eps_u = nu * region_sum<Exec>(g2, 0, all, Accum::Sum) / cnt;
+    detail::gradient<Exec>(T, flags_, g, buffer("q:nusselt_gradT", S::dim));
+    const PostView gT = buffer("q:nusselt_gradT", S::dim);
+    const double eps_t = kappa * region_sum<Exec>(gT, -1, all, Accum::SumSq) / cnt;
+    r.dissipation_t = eps_t * H * H / (kappa * dT * dT);
+    const double gb = -gravity_[axis] * sc.expansion;
+    r.prandtl = nu / kappa;
+    r.rayleigh = gb * dT * H * H * H / (nu * kappa);
+    r.dissipation_u = gb != 0.0 ? 1.0 + eps_u * std::pow(H, 4) * r.prandtl * r.prandtl /
+                                            (nu * nu * nu * r.rayleigh)
+                                : std::nan("");
+    return r;
+  }
+
+  std::array<double, 3> gravity() const override { return {gravity_[0], gravity_[1], gravity_[2]}; }
+  std::array<double, 2> buoyancy(int s) const override {
+    const ScalarField& sc = field(s, "buoyancy");
+    return {sc.expansion, sc.reference};
+  }
+
+  // ---- time averages -----------------------------------------------------------
+  void start_averaging(const std::vector<std::string>& fields, int every, bool products) override {
+    if (fields.empty()) throw std::invalid_argument("lattiflow::start_averaging: no fields");
+    if (every < 1) throw std::invalid_argument("lattiflow::start_averaging: every must be >= 1");
+    for (const auto& f : fields)
+      if (f.rfind("avg:", 0) == 0 || f.rfind("rms:", 0) == 0)
+        throw std::invalid_argument("lattiflow::start_averaging: cannot average '" + f + "'");
+    const bool same = avg_.sum1.data() && fields == avg_.fields && every == avg_.every &&
+                      products == avg_.products;
+    if (!same) {
+      Averaging a;
+      a.fields = fields;
+      a.every = every;
+      a.products = products;
+      for (const auto& f : fields) {
+        const Post p = resolve(FieldRef(f), 1.0, "input");
+        a.offset.push_back(a.nk);
+        a.comps.push_back(p.comp);
+        a.nk += int(p.v.extent(0));
+      }
+      a.work = PostView("lattiflow::avg_work", a.nk, cfg_.nx, cfg_.ny, cfg_.nz);
+      a.sum1 = PostView("lattiflow::avg_sum1", a.nk, cfg_.nx, cfg_.ny, cfg_.nz);
+      a.sum2 = PostView("lattiflow::avg_sum2", products ? a.nk * (a.nk + 1) / 2 : 0, cfg_.nx,
+                        cfg_.ny, cfg_.nz);
+      avg_ = std::move(a);
+    }
+    avg_.on = true;
+  }
+
+  void stop_averaging() override { avg_.on = false; }
+
+  void reset_averaging() override {
+    if (avg_.sum1.data()) {
+      Kokkos::deep_copy(avg_.sum1, 0.0);
+      Kokkos::deep_copy(avg_.sum2, 0.0);
+    }
+    avg_.samples = 0;
+    avg_.phase = 0;
+  }
+
+  long long averaging_samples() const override { return avg_.samples; }
+
+  FieldData time_covariance(const std::string& a, const std::string& b) const override {
+    const Post p = covariance(a, b);
+    FieldData out;
+    out.values.resize(p.v.size());
+    Kokkos::deep_copy(Kokkos::View<double****, Kokkos::LayoutRight, Kokkos::HostSpace,
+                                   Kokkos::MemoryTraits<Kokkos::Unmanaged>>(
+                          out.values.data(), p.v.extent(0), cfg_.nx, cfg_.ny, cfg_.nz),
+                      p.v);
+    out.shape = full_shape(p);
+    return out;
+  }
+
   // ---- performance -------------------------------------------------------
   double last_run_seconds() const override { return last_seconds_; }
   double last_mlups() const override { return last_mlups_; }
+
+  // Post-processing helpers: public because CUDA lambdas need a public enclosing function.
+  // ---- post-processing (derivatives.hpp, reductions.hpp) ---------------------
+  // Fields (c, x, y, z) in double, C order; comp: the component shape
+  // ({} scalar, {dim} vector, {dim, dim} tensor, ...).
+  using PostView = Kokkos::View<double****, Kokkos::LayoutRight, DeviceT>;
+  using RealPost = Kokkos::View<Real****, Kokkos::LayoutRight, DeviceT>;
+  struct Post {
+    PostView v;
+    std::vector<std::int64_t> comp;
+  };
+
+  std::vector<std::int64_t> full_shape(const Post& p) const {
+    std::vector<std::int64_t> s = p.comp;
+    s.insert(s.end(), {cfg_.nx, cfg_.ny, cfg_.nz});
+    return s;
+  }
+
+  GridExt grid_ext(double dx) const {
+    if (!(dx > 0.0)) throw std::invalid_argument("lattiflow: dx must be > 0");
+    GridExt g;
+    g.n[0] = cfg_.nx;
+    g.n[1] = cfg_.ny;
+    g.n[2] = cfg_.nz;
+    g.dim = S::dim;
+    g.inv_dx = 1.0 / dx;
+    return g;
+  }
+
+  // Work buffer `key` with c components (reused between calls).
+  PostView buffer(const std::string& key, int c) const {
+    PostView& b = post_buf_[key];
+    if (!b.data() || int(b.extent(0)) != c)
+      b = PostView(Kokkos::view_alloc(Kokkos::WithoutInitializing, "lattiflow::post_" + key), c,
+                   cfg_.nx, cfg_.ny, cfg_.nz);
+    return b;
+  }
+
+  static Post make_post(const PostView& v, std::vector<std::int64_t> comp) { return {v, std::move(comp)}; }
+
+  // A user array (DeviceArray) copied into work buffer `key`.
+  Post from_array(const DeviceArray& a, const std::string& key) const {
+    const int rank = int(a.shape.size());
+    const bool ok = (rank == 3 || rank == 4) && int(a.strides.size()) == rank &&
+                    a.shape[rank - 3] == cfg_.nx && a.shape[rank - 2] == cfg_.ny &&
+                    a.shape[rank - 1] == cfg_.nz && (a.bits == 32 || a.bits == 64);
+    if (!ok)
+      throw std::invalid_argument("lattiflow: a field array must be float32/float64 of shape (nx, ny, nz) "
+                                  "or (c, nx, ny, nz) = (c, " + std::to_string(cfg_.nx) + ", " +
+                                  std::to_string(cfg_.ny) + ", " + std::to_string(cfg_.nz) + ")");
+    const int nc = rank == 4 ? int(a.shape[0]) : 1;
+    if (nc < 1) throw std::invalid_argument("lattiflow: field array has no components");
+    const PostView out = buffer(key, nc);
+    const std::int64_t s0 = rank == 4 ? a.strides[0] : 0, s1 = a.strides[rank - 3],
+                       s2 = a.strides[rank - 2], s3 = a.strides[rank - 1];
+    const bool f32 = a.bits == 32;
+    const auto read = [=](const void* p, int c, int x, int y, int z) {
+      const std::int64_t k = c * s0 + x * s1 + y * s2 + z * s3;
+      return f32 ? double(static_cast<const float*>(p)[k]) : static_cast<const double*>(p)[k];
+    };
+    constexpr bool host_mem = Kokkos::SpaceAccessibility<Kokkos::HostSpace, Mem>::accessible;
+    if (a.gpu == !host_mem) {  // the array lives where the kernels run
+      const void* p = a.data;
+      Kokkos::parallel_for(
+          "lattiflow::from_array",
+          Kokkos::MDRangePolicy<Exec, Kokkos::Rank<3>>({0, 0, 0}, {cfg_.nx, cfg_.ny, cfg_.nz}),
+          KOKKOS_LAMBDA(int x, int y, int z) {
+            for (int c = 0; c < nc; ++c) {
+              const std::int64_t k = c * s0 + x * s1 + y * s2 + z * s3;
+              out(c, x, y, z) = f32 ? double(static_cast<const float*>(p)[k])
+                                    : static_cast<const double*>(p)[k];
+            }
+          });
+    } else if (!a.gpu) {  // host array, device solver: gather on the host, then copy
+      auto h = Kokkos::create_mirror_view(out);
+      for (int c = 0; c < nc; ++c)
+        for (int x = 0; x < cfg_.nx; ++x)
+          for (int y = 0; y < cfg_.ny; ++y)
+            for (int z = 0; z < cfg_.nz; ++z) h(c, x, y, z) = read(a.data, c, x, y, z);
+      Kokkos::deep_copy(out, h);
+    } else {
+      throw std::invalid_argument("lattiflow: the field array is in GPU memory but the solver runs "
+                                  "on the CPU; copy it to the host first");
+    }
+    return make_post(out, rank == 4 ? std::vector<std::int64_t>{nc} : std::vector<std::int64_t>{});
+  }
+
+  int scalar_index(const std::string& name) const {
+    if (name == "scalar") return 0;
+    try {
+      std::size_t used = 0;
+      const int s = std::stoi(name.substr(7), &used);
+      if (used == name.size() - 7) return s;
+    } catch (const std::exception&) {
+    }
+    throw std::invalid_argument("lattiflow: bad scalar name '" + name + "' (use scalar:<index>)");
+  }
+
+  // The field a FieldRef names (or holds), in a work buffer. key: buffer for an array.
+  Post resolve(const FieldRef& fr, double dx, const std::string& key) const {
+    if (fr.name.empty()) {
+      if (!fr.array.data) throw std::invalid_argument("lattiflow: no field given");
+      return from_array(fr.array, key);
+    }
+    const std::string& n = fr.name;
+    const int d = S::dim;
+    if (n == "velocity") {
+      const PostView b = buffer(n, d);
+      compute_moments<S, Exec>(f_, flags_, table_, forcing(), ScalarView(), b, viscosity());
+      return make_post(b, {d});
+    }
+    if (n == "density" || n == "pressure") {
+      const PostView b = buffer(n, 1);
+      compute_moments<S, Exec>(f_, flags_, table_, forcing(),
+                               Kokkos::subview(b, 0, Kokkos::ALL, Kokkos::ALL, Kokkos::ALL),
+                               VectorView(), viscosity());
+      if (n == "pressure")
+        Kokkos::parallel_for(
+            "lattiflow::pressure", Kokkos::RangePolicy<Exec>(0, std::int64_t(b.size())),
+            KOKKOS_LAMBDA(std::int64_t k) { b.data()[k] = (b.data()[k] - 1.0) / 3.0; });
+      return make_post(b, {});
+    }
+    if (n == "scalar" || n.rfind("scalar:", 0) == 0) {
+      const int s = scalar_index(n);
+      const ScalarField& sc = field(s, "post-processing");
+      const PostView b = buffer("scalar:" + std::to_string(s), 1);
+      compute_scalar<SS, Exec>(sc.h, flags_, table_,
+                               Kokkos::subview(b, 0, Kokkos::ALL, Kokkos::ALL, Kokkos::ALL), s);
+      return make_post(b, {});
+    }
+    if (n.rfind("avg:", 0) == 0) return derived_post("time_average", FieldRef(n.substr(4)), {dx});
+    if (n.rfind("rms:", 0) == 0) return derived_post("time_rms", FieldRef(n.substr(4)), {dx});
+    return derived_post(n, {}, {dx});
+  }
+
+  // A pointwise kernel body(x, y, z) on every cell.
+  template <class Body>
+  void for_cells(const char* name, const Body& body) const {
+    Kokkos::parallel_for(
+        name, Kokkos::MDRangePolicy<Exec, Kokkos::Rank<3>>({0, 0, 0}, {cfg_.nx, cfg_.ny, cfg_.nz}),
+        body);
+  }
+
+  Post derived_post(const std::string& q, const FieldRef& fr, const PostOptions& o) const {
+    const GridExt g = grid_ext(o.dx);
+    const int d = S::dim;
+    const std::string key = "q:" + q;
+    const FlagView flags = flags_;
+    const auto need_vector = [&](const Post& p) {
+      if (p.v.extent(0) != std::size_t(d))
+        throw std::invalid_argument("lattiflow::" + q + ": needs a vector field (" +
+                                    std::to_string(d) + " components)");
+    };
+    if (q == "value") return resolve(fr, o.dx, "input");
+    if (q == "grad" || q == "div" || q == "curl" || q == "laplacian") {
+      if (fr.empty()) throw std::invalid_argument("lattiflow::" + q + ": no field given");
+      const Post in = resolve(fr, o.dx, "input");
+      const int nc = int(in.v.extent(0));
+      if (q == "grad") {
+        const PostView b = buffer(key, nc * d);
+        detail::gradient<Exec>(in.v, flags_, g, b);
+        std::vector<std::int64_t> c = in.comp;
+        c.push_back(d);
+        return make_post(b, c);
+      }
+      if (q == "laplacian") {
+        const PostView b = buffer(key, nc);
+        detail::laplacian<Exec>(in.v, flags_, g, b);
+        return make_post(b, in.comp);
+      }
+      need_vector(in);
+      if (q == "div") {
+        const PostView b = buffer(key, 1);
+        detail::divergence<Exec>(in.v, flags_, g, b);
+        return make_post(b, {});
+      }
+      const PostView b = buffer(key, d == 2 ? 1 : 3);
+      detail::curl<Exec>(in.v, flags_, g, b);
+      return make_post(b, d == 2 ? std::vector<std::int64_t>{} : std::vector<std::int64_t>{3});
+    }
+    if (q == "thermal_dissipation") {
+      const std::string name = fr.name.empty() ? "scalar:0" : fr.name;
+      const double kappa = field(scalar_index(name), "thermal_dissipation").diffusivity;
+      const PostView T = resolve(FieldRef(name), o.dx, "input").v;
+      const PostView b = buffer(key, 1);
+      for_fluid_cells<Exec>("lattiflow::thermal_dissipation", b, flags_,
+                            KOKKOS_LAMBDA(int x, int y, int z) {
+                              double s = 0.0;
+                              for (int a = 0; a < g.dim; ++a) {
+                                const double t = d1(T, 0, flags, g, x, y, z, a) * g.inv_dx;
+                                s += t * t;
+                              }
+                              b(0, x, y, z) = kappa * s;
+                            });
+      return make_post(b, {});
+    }
+    if (q == "buoyancy_flux") {
+      const PostView u = resolve(FieldRef("velocity"), o.dx, "input").v;
+      const PostView b = buffer(key, 1);
+      Kokkos::deep_copy(b, 0.0);
+      for (int s = 0; s < int(scalars_.size()); ++s) {
+        const double gx = gravity_[0], gy = gravity_[1], gz = gravity_[2];
+        const double beta = scalars_[s].expansion, c0 = scalars_[s].reference;
+        if (beta == 0.0) continue;
+        const PostView C = resolve(FieldRef("scalar:" + std::to_string(s)), o.dx, "input").v;
+        for_cells("lattiflow::buoyancy_flux", KOKKOS_LAMBDA(int x, int y, int z) {
+          if (is_boundary(flags(x, y, z))) return;
+          double gu = gx * u(0, x, y, z) + gy * u(1, x, y, z);
+          if (d == 3) gu += gz * u(d - 1, x, y, z);
+          b(0, x, y, z) += -beta * (C(0, x, y, z) - c0) * gu;
+        });
+      }
+      return make_post(b, {});
+    }
+    if (q == "time_average" || q == "time_rms") {
+      const int k = averaged_field(fr.name, q.c_str());
+      const int off = avg_.offset[k], nc = int(avg_.comps[k].empty() ? 1 : product(avg_.comps[k]));
+      if (q == "time_rms" && !avg_.products)
+        throw std::logic_error("lattiflow::time_rms: start_averaging(..., products=true) first");
+      const PostView b = buffer(key + ":" + fr.name, nc);
+      const PostView s1 = avg_.sum1, s2 = avg_.sum2;
+      const double inv = 1.0 / double(avg_.samples);
+      const int nk = avg_.nk;
+      const bool rms = q == "time_rms";
+      for_cells("lattiflow::time_average", KOKKOS_LAMBDA(int x, int y, int z) {
+        for (int c = 0; c < nc; ++c) {
+          const double m = s1(off + c, x, y, z) * inv;
+          if (!rms) {
+            b(c, x, y, z) = m;
+          } else {
+            const double v = s2(pair_index(off + c, off + c, nk), x, y, z) * inv - m * m;
+            b(c, x, y, z) = Kokkos::sqrt(v > 0.0 ? v : 0.0);
+          }
+        }
+      });
+      return make_post(b, avg_.comps[k]);
+    }
+    if (q == "reynolds_stress") return covariance("velocity", "velocity");
+    if (q == "stream_function") {
+      if (d != 2) throw std::invalid_argument("lattiflow::stream_function: 2D only");
+      const Post u = fr.empty() ? resolve(FieldRef("velocity"), o.dx, "input") : resolve(fr, o.dx, "input");
+      need_vector(u);
+      const PostView b = buffer(key, 1);
+      detail::stream_function<Exec>(u.v, o.dx, buffer("q:psi_work", 2), b);
+      return make_post(b, {});
+    }
+    if (q == "strain_rate" || q == "dissipation") {
+      if (o.method != "fd" && o.method != "moments")
+        throw std::invalid_argument("lattiflow::" + q + ": method must be 'fd' or 'moments'");
+      if (o.method == "moments") {
+        if (!fr.empty())
+          throw std::invalid_argument("lattiflow::" + q + ": method 'moments' is for the solver's own flow");
+        const PostView sr = buffer("q:strain_rate_moments", d * d);
+        strain_rate_moments<S, Exec>(f_, flags_, table_, forcing(), link_row_, link_q_,
+                                     1.0 / double(omega_), cfg_.smagorinsky * cfg_.smagorinsky, sr);
+        if (q == "strain_rate") return make_post(sr, {d, d});
+        const PostView b = buffer(key, 1);
+        const double nu = viscosity();
+        for_cells("lattiflow::dissipation_moments", KOKKOS_LAMBDA(int x, int y, int z) {
+          double s = 0.0;
+          for (int c = 0; c < d * d; ++c) s += sr(c, x, y, z) * sr(c, x, y, z);
+          b(0, x, y, z) = 2.0 * nu * s;
+        });
+        return make_post(b, {});
+      }
+    }
+    // quantities of the velocity gradient
+    const Post u = fr.empty() ? resolve(FieldRef("velocity"), o.dx, "input") : resolve(fr, o.dx, "input");
+    if (q == "kinetic_energy_density") {
+      need_vector(u);
+      const PostView b = buffer(key, 1);
+      const PostView uv = u.v;
+      for_fluid_cells<Exec>("lattiflow::kinetic_energy_density", b, flags_,
+                            KOKKOS_LAMBDA(int x, int y, int z) {
+                              double s = 0.0;
+                              for (int c = 0; c < g.dim; ++c) s += uv(c, x, y, z) * uv(c, x, y, z);
+                              b(0, x, y, z) = 0.5 * s;
+                            });
+      return make_post(b, {});
+    }
+    need_vector(u);
+    if (q == "vorticity" || q == "enstrophy_density") {
+      const PostView w = buffer("q:vorticity", d == 2 ? 1 : 3);
+      detail::curl<Exec>(u.v, flags_, g, w);
+      if (q == "vorticity")
+        return make_post(w, d == 2 ? std::vector<std::int64_t>{} : std::vector<std::int64_t>{3});
+      const PostView b = buffer(key, 1);
+      const int nw = int(w.extent(0));
+      for_cells("lattiflow::enstrophy_density", KOKKOS_LAMBDA(int x, int y, int z) {
+        double s = 0.0;
+        for (int c = 0; c < nw; ++c) s += w(c, x, y, z) * w(c, x, y, z);
+        b(0, x, y, z) = 0.5 * s;
+      });
+      return make_post(b, {});
+    }
+    if (q == "wall_shear_stress") {
+      const PostView rho = resolve(FieldRef("density"), o.dx, "input").v;
+      const PostView b = buffer(key, d);
+      wall_shear<Exec>(u.v, rho, flags_, table_, g, viscosity(), b);
+      return make_post(b, {d});
+    }
+    struct Entry {
+      const char* name;
+      GradQuantity kind;
+    };
+    static const Entry table[] = {{"strain_rate", GradQuantity::StrainRate},
+                                  {"dissipation", GradQuantity::Dissipation},
+                                  {"q_criterion", GradQuantity::Q},
+                                  {"lambda2", GradQuantity::Lambda2},
+                                  {"liutex", GradQuantity::Liutex},
+                                  {"liutex_magnitude", GradQuantity::LiutexMag},
+                                  {"omega_criterion", GradQuantity::OmegaParts},
+                                  {"liutex_omega", GradQuantity::LiutexOmegaParts},
+                                  {"delta_criterion", GradQuantity::Delta}};
+    for (const Entry& e : table) {
+      if (q != e.name) continue;
+      if (e.kind == GradQuantity::Lambda2 && d != 3)
+        throw std::invalid_argument("lattiflow::lambda2: 3D only (use q_criterion in 2D)");
+      const int nc = grad_quantity_components(e.kind, d);
+      const bool ratio = e.kind == GradQuantity::OmegaParts || e.kind == GradQuantity::LiutexOmegaParts;
+      const PostView b = buffer(ratio ? key + ":parts" : key, nc);
+      gradient_quantity<Exec>(e.kind, u.v, flags_, g, viscosity(), b);
+      if (ratio) {
+        const PostView r = buffer(key, 1);
+        omega_ratio<Exec>(b, e.kind == GradQuantity::OmegaParts ? 1 : 0, flags_, r);
+        return make_post(r, {});
+      }
+      if (e.kind == GradQuantity::StrainRate) return make_post(b, {d, d});
+      if (e.kind == GradQuantity::Liutex && d == 3) return make_post(b, {3});
+      return make_post(b, {});
+    }
+    throw std::invalid_argument(
+        "lattiflow: unknown quantity '" + q +
+        "' (value, grad, div, curl, laplacian, vorticity, strain_rate, dissipation, q_criterion, "
+        "lambda2, liutex, liutex_magnitude, omega_criterion, liutex_omega, delta_criterion, "
+        "kinetic_energy_density, enstrophy_density, wall_shear_stress, stream_function, "
+        "thermal_dissipation, buoyancy_flux, time_average, time_rms, reynolds_stress, "
+        "velocity, density, pressure, scalar:<s>, avg:<name>, rms:<name>)");
+  }
+
+  static std::int64_t product(const std::vector<std::int64_t>& v) {
+    std::int64_t p = 1;
+    for (auto x : v) p *= x;
+    return p;
+  }
+
+  // ---- time averages -------------------------------------------------------------
+  struct Averaging {
+    std::vector<std::string> fields;
+    std::vector<int> offset;
+    std::vector<std::vector<std::int64_t>> comps;
+    int nk = 0, every = 1, phase = 0;
+    bool products = true, on = false;
+    long long samples = 0;
+    PostView work, sum1, sum2;
+  };
+  Averaging avg_;
+
+  int averaged_field(const std::string& name, const char* what) const {
+    if (avg_.samples == 0)
+      throw std::logic_error(std::string("lattiflow::") + what + ": no samples yet (start_averaging, then run)");
+    for (int k = 0; k < int(avg_.fields.size()); ++k)
+      if (avg_.fields[k] == name) return k;
+    throw std::invalid_argument(std::string("lattiflow::") + what + ": '" + name +
+                                "' is not averaged (see start_averaging)");
+  }
+
+  Post covariance(const std::string& a, const std::string& b) const {
+    const int ka = averaged_field(a, "time_covariance"), kb = averaged_field(b, "time_covariance");
+    if (!avg_.products)
+      throw std::logic_error("lattiflow::time_covariance: start_averaging(..., products=true) first");
+    const int oa = avg_.offset[ka], ob = avg_.offset[kb];
+    const int na = int(product(avg_.comps[ka])), nb = int(product(avg_.comps[kb]));
+    const PostView out = buffer("q:covariance", na * nb);
+    const PostView s1 = avg_.sum1, s2 = avg_.sum2;
+    const double inv = 1.0 / double(avg_.samples);
+    const int nk = avg_.nk;
+    for_cells("lattiflow::time_covariance", KOKKOS_LAMBDA(int x, int y, int z) {
+      for (int i = 0; i < na; ++i)
+        for (int j = 0; j < nb; ++j)
+          out(i * nb + j, x, y, z) = s2(pair_index(oa + i, ob + j, nk), x, y, z) * inv -
+                                     s1(oa + i, x, y, z) * inv * s1(ob + j, x, y, z) * inv;
+    });
+    std::vector<std::int64_t> c = avg_.comps[ka];
+    c.insert(c.end(), avg_.comps[kb].begin(), avg_.comps[kb].end());
+    return make_post(out, c);
+  }
+
+  void accumulate_average() {
+    for (int k = 0; k < int(avg_.fields.size()); ++k) {
+      const Post p = resolve(FieldRef(avg_.fields[k]), 1.0, "input");
+      const int off = avg_.offset[k];
+      Kokkos::deep_copy(Kokkos::subview(avg_.work, std::make_pair(off, off + int(p.v.extent(0))),
+                                        Kokkos::ALL, Kokkos::ALL, Kokkos::ALL),
+                        p.v);
+    }
+    accumulate_samples<Exec>(avg_.work, avg_.sum1, avg_.sum2, avg_.products);
+    ++avg_.samples;
+  }
+
+  // advance() plus a time-average sample after every `every` steps (counted
+  // across calls). With averaging off it is exactly advance().
+  void advance_sampled(int steps) {
+    if (!avg_.on) {
+      advance(steps);
+      return;
+    }
+    while (steps > 0) {
+      const int k = std::min(steps, avg_.every - avg_.phase);
+      advance(k);
+      steps -= k;
+      avg_.phase += k;
+      if (avg_.phase == avg_.every) {
+        accumulate_average();
+        avg_.phase = 0;
+      }
+    }
+  }
+
+  mutable std::map<std::string, PostView> post_buf_;  // work buffers by name
+  std::map<std::string, RealPost> post_out_;          // device_derived() outputs
 
  private:
   // Lattice directions for the link fractions.

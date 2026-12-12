@@ -190,6 +190,62 @@ struct DeviceArray {
   int device_id = 0;                  // GPU number when gpu
 };
 
+// ---- post-processing (docs/algorithms/derivatives.md, reductions.md) ----------
+// The field a post-processing function acts on: a quantity by name, or values
+// on the grid (`array`, used when `name` is empty).
+//   names: "velocity", "density", "pressure" (c_s^2 (rho - 1)), "scalar"
+//          (= "scalar:0"), "scalar:<s>", any derived quantity of the flow
+//          ("vorticity", "q_criterion", ... see Solver::derived), and time
+//          averages "avg:<name>", "rms:<name>" (see start_averaging()).
+//   array: shape (nx, ny, nz) or (c, nx, ny, nz), float32 or float64, host
+//          memory or the solver's device; any strides.
+struct FieldRef {
+  std::string name;
+  DeviceArray array;
+  FieldRef() = default;
+  FieldRef(const char* n) : name(n) {}
+  FieldRef(std::string n) : name(std::move(n)) {}
+  FieldRef(DeviceArray a) : array(std::move(a)) {}
+  bool empty() const { return name.empty() && array.data == nullptr; }
+};
+
+struct PostOptions {
+  double dx = 1.0;            // grid spacing (lattice units: 1); derivatives scale with 1/dx
+  std::string method = "fd";  // strain_rate / dissipation: "fd" or "moments"
+};
+
+// A host result: values in C order and their shape, e.g. (nx, ny, nz),
+// (dim, nx, ny, nz) or (dim, dim, nx, ny, nz).
+struct FieldData {
+  std::vector<double> values;
+  std::vector<std::int64_t> shape;
+};
+
+struct ReduceOptions {
+  double dx = 1.0;   // cell volume dx^dim (surface integrals: dx^(dim-1))
+  int axis = -1;     // plane_average / surface_integral (default: last axis)
+  int index = 0;     // surface_integral: the plane's cell index along axis
+  // Region: the box lo <= (x, y, z) < hi (hi < 0: the grid's end) and, if
+  // given, the cells where mask != 0. Always fluid cells only.
+  std::array<int, 3> lo{0, 0, 0}, hi{-1, -1, -1};
+  FieldRef mask;
+};
+
+// Nusselt (or Sherwood) number of a scalar between two walls normal to an
+// axis (Ahlers, Grossmann & Lohse 2009, Rev. Mod. Phys. 81, 503, eqs. 5, 9,
+// 10), lattice units. H = number of fluid planes along the axis (half-way
+// walls), delta = T(low wall) - T(high wall), kappa = scalar diffusivity,
+// nu = viscosity, Ra = g beta delta H^3 / (nu kappa), Pr = nu / kappa:
+//   wall        -<dT/dz> H / delta at the two walls (one-sided, wall value)
+//   volume      1 + <u_z T>' H / (kappa delta),  <u_z T>' = <u_z T> - <u_z><T>
+//   dissipation_u  1 + <eps_u> H^4 Pr^2 / (nu^3 Ra),  eps_u = nu |grad u|^2
+//   dissipation_t  <eps_T> H^2 / (kappa delta^2),     eps_T = kappa |grad T|^2
+// <.> = mean over the fluid cells. dissipation_u is NaN without buoyancy.
+struct Nusselt {
+  double wall = 0, wall_low = 0, wall_high = 0, volume = 0, dissipation_u = 0, dissipation_t = 0;
+  double delta = 0, height = 0, rayleigh = 0, prandtl = 0;
+};
+
 // RAII wrapper: initialize() on construction, finalize() on destruction.
 class ScopeGuard {
  public:
@@ -340,6 +396,109 @@ class Solver {
   // ---- performance of the last run() call --------------------------------
   virtual double last_run_seconds() const = 0;
   virtual double last_mlups() const = 0;  // million lattice-cell updates / s
+
+  // ---- post-processing: derivatives (docs/algorithms/derivatives.md) -------
+  // Computed on the device. Second-order central differences in the fluid,
+  // periodic wrap, one-sided second-order differences next to non-fluid
+  // cells (first order with a single fluid neighbour); 0 on non-fluid cells.
+  // `quantity`:
+  //   applied to `field` (any FieldRef):
+  //     "value"      the field itself
+  //     "grad"       scalar -> (dim, ...); vector -> (dim, dim, ...), [i][j] = du_i/dx_j
+  //     "div"        vector -> scalar
+  //     "curl"       vector -> scalar omega_z (2D) or vector (3D)
+  //     "laplacian"  same shape as the field
+  //   of the velocity (or of `field` if given, e.g. "avg:velocity"):
+  //     "vorticity", "strain_rate" (dim, dim), "dissipation" 2 nu S:S,
+  //     "q_criterion", "lambda2" (3D), "liutex" (3D vector R r, 2D scalar),
+  //     "liutex_magnitude" R, "omega_criterion", "liutex_omega", "delta_criterion",
+  //     "kinetic_energy_density" |u|^2 / 2, "enstrophy_density" |omega|^2 / 2,
+  //     "wall_shear_stress" (dim, ...), "stream_function" (2D)
+  //   "thermal_dissipation" kappa |grad C|^2 of `field` = "scalar:<s>" (default 0)
+  //   "buoyancy_flux" the buoyancy force . u per cell
+  //   "time_average", "time_rms" of `field` (a name given to start_averaging),
+  //   "reynolds_stress" <u_i' u_j'> (dim, dim)
+  // PostOptions::method = "moments" makes strain_rate / dissipation local:
+  //   S = -sum_i c_i c_i (f_i - f_i^eq + F_i / 2) / (2 rho c_s^2 tau)
+  // from the populations entering the next step (no finite differences).
+  // derived(): copied to the host, in double. device_derived(): in the
+  // solver's precision in a buffer the solver owns (one per quantity, valid
+  // until the next call for the same quantity).
+  virtual FieldData derived(const std::string& quantity, const FieldRef& field = {},
+                            const PostOptions& options = {}) const = 0;
+  virtual DeviceArray device_derived(const std::string& quantity, const FieldRef& field = {},
+                                     const PostOptions& options = {}) = 0;
+
+  FieldData grad(const FieldRef& f, double dx = 1.0) const { return derived("grad", f, {dx}); }
+  FieldData div(const FieldRef& f, double dx = 1.0) const { return derived("div", f, {dx}); }
+  FieldData curl(const FieldRef& f, double dx = 1.0) const { return derived("curl", f, {dx}); }
+  FieldData laplacian(const FieldRef& f, double dx = 1.0) const { return derived("laplacian", f, {dx}); }
+  FieldData vorticity(double dx = 1.0) const { return derived("vorticity", {}, {dx}); }
+  FieldData strain_rate(const std::string& method = "fd", double dx = 1.0) const {
+    return derived("strain_rate", {}, {dx, method});
+  }
+  FieldData q_criterion(double dx = 1.0) const { return derived("q_criterion", {}, {dx}); }
+  FieldData liutex(double dx = 1.0) const { return derived("liutex", {}, {dx}); }
+
+  // ---- post-processing: reductions (docs/algorithms/reductions.md) ---------
+  // Over the fluid cells of the region, accumulated in double on the device.
+  // `op` (v = a component, |f| = the magnitude over all components):
+  //   "integrate"  sum v dx^dim, per component          -> c values
+  //   "mean"       fluid-volume average, per component  -> c values
+  //   "norm1" sum |f| dx^dim, "norm2" sqrt(sum |f|^2 dx^dim), "norm_inf" max |f|,
+  //   "rms" sqrt(mean |f|^2), "volume" (fluid volume)   -> 1 value
+  //   "max", "min" of |f| (of v for one component)      -> value, x, y, z
+  //   "plane_average"  mean over each plane normal to axis -> (c, n_axis)
+  //                    (NaN for planes without fluid)
+  //   "surface_integral"  sum v dx^(dim-1) over plane `index` -> c values
+  virtual std::vector<double> reduce(const std::string& op, const FieldRef& field,
+                                     const ReduceOptions& options = {}) const = 0;
+
+  double kinetic_energy(double dx = 1.0) const {  // (1/2) int |u|^2 dV
+    ReduceOptions o;
+    o.dx = dx;
+    return reduce("integrate", "kinetic_energy_density", o)[0];
+  }
+  double enstrophy(double dx = 1.0) const {  // (1/2) int |omega|^2 dV
+    ReduceOptions o;
+    o.dx = dx;
+    return reduce("integrate", "enstrophy_density", o)[0];
+  }
+  // U_rms L / nu with U_rms = sqrt(<|u|^2>) over the fluid (lattice units).
+  double reynolds_number(double length) const {
+    return reduce("rms", "velocity")[0] * length / viscosity();
+  }
+  // Mean over the fluid of the buoyancy force . u (power per volume, = <eps_u>
+  // in a statistically steady convection cell).
+  double buoyancy_flux() const { return reduce("mean", "buoyancy_flux")[0]; }
+  // Nusselt / Sherwood number of scalar s across walls normal to `axis`
+  // (default: the last axis). delta / height < 0: taken from the walls.
+  virtual Nusselt nusselt(int s = 0, int axis = -1, double delta = -1.0,
+                          double height = -1.0) const = 0;
+  // Buoyancy settings (set_gravity, set_buoyancy): gravity vector, and the
+  // expansion coefficient and reference value of scalar s.
+  virtual std::array<double, 3> gravity() const = 0;
+  virtual std::array<double, 2> buoyancy(int s) const = 0;
+
+  // ---- time averages (docs/algorithms/reductions.md) ----------------------
+  // Accumulate running sums of `fields` (names as for FieldRef) on the device,
+  // in double, after every `every` steps of run() / run_probes(); with
+  // `products` also of all pairwise component products (Reynolds stresses,
+  // <u_i T>, <T^2>). Calling it again with the same fields and settings
+  // resumes; otherwise the sums restart. Off by default: then run() is
+  // unchanged.
+  virtual void start_averaging(const std::vector<std::string>& fields, int every = 1,
+                               bool products = true) = 0;
+  virtual void stop_averaging() = 0;   // pause (the sums are kept)
+  virtual void reset_averaging() = 0;  // clear the sums and the sample count
+  virtual long long averaging_samples() const = 0;
+  // <a_i b_j> - <a_i><b_j> of two averaged fields: (c_a, c_b, nx, ny, nz).
+  virtual FieldData time_covariance(const std::string& a, const std::string& b) const = 0;
+  FieldData time_average(const std::string& name) const {
+    return derived("time_average", name);
+  }
+  FieldData time_rms(const std::string& name) const { return derived("time_rms", name); }
+  FieldData reynolds_stress() const { return derived("reynolds_stress"); }
 };
 
 // Create a solver. Throws std::invalid_argument for a bad Config and
