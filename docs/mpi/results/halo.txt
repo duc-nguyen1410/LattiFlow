@@ -1,0 +1,66 @@
+== 2 ranks, halo complete
+flow         ranks   x_expect     x_1dev      x_mpi      max|dC| scalar per slab (mpi / 1 device)
++x (U=0.1)       2     40.000     40.000     40.000    0.000e+00 1.147/1.147 59.012/59.012
+-x (U=-0.1)      2     24.000     24.000     24.000    0.000e+00 58.127/58.127 2.032/2.032
+PASSED
+== 2 ranks, LATTIFLOW_DROP_HALO=up (drop_halo.c)
+flow         ranks   x_expect     x_1dev      x_mpi      max|dC| scalar per slab (mpi / 1 device)
++x (U=0.1)       2     40.000     40.000       -nan          nan -nan/1.147 -nan/59.012
+  FAIL: halo, flow +x: scalar bit-identical
+-x (U=-0.1)      2     24.000     24.000       -nan          nan -nan/58.127 -nan/2.032
+  FAIL: halo, flow -x: scalar bit-identical
+FAILED (2 checks)
+== 2 ranks, LATTIFLOW_DROP_HALO=down (drop_halo.c)
+flow         ranks   x_expect     x_1dev      x_mpi      max|dC| scalar per slab (mpi / 1 device)
++x (U=0.1)       2     40.000     40.000       -nan          nan -nan/1.147 -nan/59.012
+  FAIL: halo, flow +x: scalar bit-identical
+-x (U=-0.1)      2     24.000     24.000       -nan          nan -nan/58.127 -nan/2.032
+  FAIL: halo, flow -x: scalar bit-identical
+FAILED (2 checks)
+== 2 ranks, LATTIFLOW_LATE_HALO=up (drop_halo.c)
+flow         ranks   x_expect     x_1dev      x_mpi      max|dC| scalar per slab (mpi / 1 device)
++x (U=0.1)       2     40.000     40.000     39.810    2.315e-02 1.158/1.147 58.844/59.012
+  FAIL: halo, flow +x: scalar bit-identical
+-x (U=-0.1)      2     24.000     24.000     24.094    1.255e-02 57.970/58.127 2.048/2.032
+  FAIL: halo, flow -x: scalar bit-identical
+FAILED (2 checks)
+== 2 ranks, LATTIFLOW_LATE_HALO=down (drop_halo.c)
+flow         ranks   x_expect     x_1dev      x_mpi      max|dC| scalar per slab (mpi / 1 device)
++x (U=0.1)       2     40.000     40.000     39.899    1.255e-02 1.158/1.147 58.913/59.012
+  FAIL: halo, flow +x: scalar bit-identical
+-x (U=-0.1)      2     24.000     24.000     24.178    2.315e-02 57.860/58.127 2.048/2.032
+  FAIL: halo, flow -x: scalar bit-identical
+FAILED (2 checks)
+== 4 ranks, halo complete
+flow         ranks   x_expect     x_1dev      x_mpi      max|dC| scalar per slab (mpi / 1 device)
++x (U=0.1)       4     40.000     40.000     40.000    0.000e+00 0.000/0.000 1.147/1.147 56.985/56.985 2.027/2.027
+-x (U=-0.1)      4     24.000     24.000     24.000    0.000e+00 1.140/1.140 56.986/56.986 2.032/2.032 0.000/0.000
+PASSED
+== 4 ranks, LATTIFLOW_DROP_HALO=up (drop_halo.c)
+flow         ranks   x_expect     x_1dev      x_mpi      max|dC| scalar per slab (mpi / 1 device)
++x (U=0.1)       4     40.000     40.000       -nan          nan -nan/0.000 -nan/1.147 -nan/56.985 -nan/2.027
+  FAIL: halo, flow +x: scalar bit-identical
+-x (U=-0.1)      4     24.000     24.000       -nan          nan -nan/1.140 -nan/56.986 -nan/2.032 -nan/0.000
+  FAIL: halo, flow -x: scalar bit-identical
+FAILED (2 checks)
+== 4 ranks, LATTIFLOW_DROP_HALO=down (drop_halo.c)
+flow         ranks   x_expect     x_1dev      x_mpi      max|dC| scalar per slab (mpi / 1 device)
++x (U=0.1)       4     40.000     40.000       -nan          nan -nan/0.000 -nan/1.147 -nan/56.985 -nan/2.027
+  FAIL: halo, flow +x: scalar bit-identical
+-x (U=-0.1)      4     24.000     24.000       -nan          nan -nan/1.140 -nan/56.986 -nan/2.032 -nan/0.000
+  FAIL: halo, flow -x: scalar bit-identical
+FAILED (2 checks)
+== 4 ranks, LATTIFLOW_LATE_HALO=up (drop_halo.c)
+flow         ranks   x_expect     x_1dev      x_mpi      max|dC| scalar per slab (mpi / 1 device)
++x (U=0.1)       4     40.000     40.000     39.720    3.104e-02 0.000/0.000 1.292/1.147 57.441/56.985 1.619/2.027
+  FAIL: halo, flow +x: scalar bit-identical
+-x (U=-0.1)      4     24.000     24.000     24.144    1.845e-02 1.023/1.140 57.137/56.986 2.176/2.032 0.000/0.000
+  FAIL: halo, flow -x: scalar bit-identical
+FAILED (2 checks)
+== 4 ranks, LATTIFLOW_LATE_HALO=down (drop_halo.c)
+flow         ranks   x_expect     x_1dev      x_mpi      max|dC| scalar per slab (mpi / 1 device)
++x (U=0.1)       4     40.000     40.000     39.857    1.541e-02 0.000/0.000 1.228/1.147 57.120/56.985 1.830/2.027
+  FAIL: halo, flow +x: scalar bit-identical
+-x (U=-0.1)      4     24.000     24.000     24.278    3.661e-02 0.893/1.140 57.480/56.986 2.283/2.032 0.000/0.000
+  FAIL: halo, flow -x: scalar bit-identical
+FAILED (2 checks)

@@ -1,0 +1,48 @@
+Test project /mnt/d/LattiFlow/.claude/worktrees/agent-ad4ca71b7f87f748b/build/mpi
+    Start 12: mpi_1
+1/4 Test #12: mpi_1 ............................   Passed    0.73 sec
+    Start 13: mpi_2
+2/4 Test #13: mpi_2 ............................   Passed    0.82 sec
+    Start 14: mpi_4
+3/4 Test #14: mpi_4 ............................   Passed    1.09 sec
+    Start 15: mpi_gpu_2
+4/4 Test #15: mpi_gpu_2 ........................   Passed    2.98 sec
+
+100% tests passed out of 4
+
+Total Test time (real) =   6.39 sec
+== test_mpi, 2 ranks, LATTIFLOW_DROP_HALO=up
+Taylor-Green D2Q9 (periodic)       ranks 2  max|d rho| 1.4e+138  max|d u| 3.4e+02  max|d f| 4.6e+137  max|d C| 0.0e+00  max|d probe| 8.9e+134  mass drift 4.2e+132  mass vs 1 device 4.2e+132  43.9 MLUPS
+  FAIL: Taylor-Green D2Q9 (periodic): fields equal the one-device run
+  FAIL: Taylor-Green D2Q9 (periodic): mass conserved
+  FAIL: Taylor-Green D2Q9 (periodic): mass equals the one-device mass
+  FAIL: Taylor-Green D2Q9 (periodic): VTK file identical
+shear wave D3Q19 (periodic)        ranks 2  max|d rho| 1.1e+56  max|d u| 2.5e+00  max|d f| 3.0e+55  max|d C| 0.0e+00  max|d probe| 1.1e+55  mass drift 8.0e+52  mass vs 1 device 8.0e+52  12.9 MLUPS
+  FAIL: shear wave D3Q19 (periodic): fields equal the one-device run
+  FAIL: shear wave D3Q19 (periodic): mass conserved
+  FAIL: shear wave D3Q19 (periodic): mass equals the one-device mass
+Poiseuille, walls on slab ends     ranks 2  max|d rho| 5.0e+287  max|d u| 3.2e+00  max|d f| 5.7e+287  max|d C| 0.0e+00  max|d probe| 3.7e+287  mass drift 3.8e+285  mass vs 1 device 3.8e+285  12.1 MLUPS
+  FAIL: Poiseuille, walls on slab ends: fields equal the one-device run
+  FAIL: Poiseuille, walls on slab ends: mass conserved
+  FAIL: Poiseuille, walls on slab ends: mass equals the one-device mass
+  FAIL: Rayleigh-Benard, scalar + walls: total_scalar matches one device
+Rayleigh-Benard, scalar + walls    ranks 2  max|d rho| 0.0e+00  max|d u| 0.0e+00  max|d f| 0.0e+00  max|d C| 0.0e+00  max|d probe| 0.0e+00  mass drift nan  mass vs 1 device nan  17.3 MLUPS
+  FAIL: Rayleigh-Benard, scalar + walls: mass conserved
+  FAIL: Rayleigh-Benard, scalar + walls: mass equals the one-device mass
+FAILED (13 checks)
+== test_mpi, 2 ranks, LATTIFLOW_LATE_HALO=up
+Taylor-Green D2Q9 (periodic)       ranks 2  max|d rho| 2.8e-04  max|d u| 2.1e-04  max|d f| 1.2e-04  max|d C| 0.0e+00  max|d probe| 1.7e-04  mass drift 4.4e-06  mass vs 1 device 4.4e-06  49.5 MLUPS
+  FAIL: Taylor-Green D2Q9 (periodic): fields equal the one-device run
+  FAIL: Taylor-Green D2Q9 (periodic): mass conserved
+  FAIL: Taylor-Green D2Q9 (periodic): mass equals the one-device mass
+  FAIL: Taylor-Green D2Q9 (periodic): VTK file identical
+shear wave D3Q19 (periodic)        ranks 2  max|d rho| 1.9e-15  max|d u| 6.4e-05  max|d f| 1.1e-05  max|d C| 0.0e+00  max|d probe| 6.4e-05  mass drift 6.7e-15  mass vs 1 device 1.2e-14  12.8 MLUPS
+  FAIL: shear wave D3Q19 (periodic): fields equal the one-device run
+Poiseuille, walls on slab ends     ranks 2  max|d rho| 4.8e-15  max|d u| 1.2e-06  max|d f| 3.9e-07  max|d C| 0.0e+00  max|d probe| 1.1e-06  mass drift 8.2e-14  mass vs 1 device 4.2e-15  12.2 MLUPS
+  FAIL: Poiseuille, walls on slab ends: fields equal the one-device run
+  FAIL: Rayleigh-Benard, scalar + walls: total_scalar matches one device
+Rayleigh-Benard, scalar + walls    ranks 2  max|d rho| 1.2e-05  max|d u| 7.4e-06  max|d f| 6.0e-06  max|d C| 2.2e-05  max|d probe| 1.2e-05  mass drift 3.8e-08  mass vs 1 device 3.8e-08  18.1 MLUPS
+  FAIL: Rayleigh-Benard, scalar + walls: fields equal the one-device run
+  FAIL: Rayleigh-Benard, scalar + walls: mass conserved
+  FAIL: Rayleigh-Benard, scalar + walls: mass equals the one-device mass
+FAILED (10 checks)

@@ -1075,6 +1075,7 @@ all cells. Not available with MPI: `add_geometry()` (pass bodies through
 `RefinedSolver` and the Python module. With GPUs, an MPI built with CUDA
 support passes device buffers directly; otherwise the halos go through host
 memory.
+Guide with the decomposition, the halo exchange, bit-for-bit checks and scaling: [docs/mpi-guide.md](docs/mpi-guide.md).
 
 **Boundary tips**
 - Boundaries sit half-way between a fluid cell and a boundary cell.

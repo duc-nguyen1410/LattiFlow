@@ -953,6 +953,7 @@ Lattiflow writes VTK XML files that ParaView and VisIt open directly.
 - **Memory:** two population buffers plus one byte of cell id per cell:
   `2 × cells × Q × bytes + cells`. A grid that does not fit is rejected before
   allocation with a clear message.
+- **MPI** (optional build): slabs along x with one ghost plane per side, results bit-identical to one device; see [mpi-guide.md](mpi-guide.md) and [algorithms/mpi.md](algorithms/mpi.md).
 
 ## 17. Exact coherent structures (Newton, Arnoldi, continuation)
 
