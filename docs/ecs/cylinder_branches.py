@@ -14,7 +14,8 @@ D = 20 cells, U = 0.1, D / U = 200 steps.
    points (secant). Then Arnoldi at every point from Re 100 down, each
    warm-started from the mode of the point above, keeping the leading
    vortical mode (density share < 0.1, section 4.6; odd-even modes dropped)
-   if its Ritz residual is below 1e-3. Re_c and St_c: linear interpolation
+   if its Ritz residual is below 1e-3 (if there is none, Arnoldi again on
+   the modes antisymmetric in y, as the shedding mode is). Re_c and St_c: linear interpolation
    of the zero crossing of Re(lambda). Aliasing check at Re 100: Arnoldi
    with T = 3 D/U.
 2. Shedding orbit: at the first Re (above Re_c), time stepping from the
@@ -100,10 +101,10 @@ def leading_vortical(fmap, x, st):
     return (int(vort[0]) if len(vort) else None), frac
 
 
-def arnoldi(fmap, x, steps, guess, n):
+def arnoldi(fmap, x, steps, guess, n, symmetry=None):
     from lattiflow import ecs
     st = ecs.stability(fmap, x, steps, n=n, tol=1e-6, nconv=4, nmodes=16,
-                       guess=None if guess is None else [guess])
+                       guess=None if guess is None else [guess], symmetry=symmetry)
     k, frac = leading_vortical(fmap, x, st)
     return st, k, frac
 
@@ -160,7 +161,13 @@ def steady(D, res, runs, arnoldi_n, krylov):
         t0 = time.time()
         s.set_tau(3 * U * D / re + 0.5)
         st, k, frac = arnoldi(fmap, x, T, mode, arnoldi_n)
-        row = dict(Re=re, arnoldi_steps=int(len(st.growth_rate) + st.odd_even),
+        subspace = "full"
+        if k is None:   # sound modes in the way: retry among modes antisymmetric in y (as the shedding mode)
+            log.info(f"Re {re}: no converged vortical mode in the full space (Ritz residuals "
+                     f"{np.array2string(st.residual[:16], precision=0)}); Arnoldi on R v = -v")
+            st, k, frac = arnoldi(fmap, x, T, mode, arnoldi_n, symmetry=lambda v: -fmap.reflect(v, 1))
+            subspace = "antisymmetric"
+        row = dict(Re=re, subspace=subspace, arnoldi_steps=int(len(st.growth_rate) + st.odd_even),
                    odd_even_dropped=int(st.odd_even), seconds=time.time() - t0,
                    leading=[[float(l.real * spu), float(l.imag * spu), float(r_), float(fr)]
                             for l, r_, fr in zip(st.growth_rate[:16], st.residual[:16], frac)])
@@ -336,11 +343,11 @@ def summarize(runs, D):
     with open(runs / "cylinder_branches_eq.csv", "w", newline="") as fh:
         w = csv.writer(fh)
         w.writerow(["Re", "growth", "omega", "St", "ritz_residual", "density_share",
-                    "newton_rel_residual", "newton_iters", "seconds"])
+                    "newton_rel_residual", "newton_iters", "arnoldi_subspace", "seconds"])
         for r in eq_ok:
             w.writerow([r["Re"], f"{r['growth']:.7f}", f"{r['omega']:.7f}", f"{r['omega'] / (2 * np.pi):.7f}",
                         f"{r['ritz']:.1e}", f"{r['density_share']:.4f}", f"{r['newton_rel'][-1]:.1e}",
-                        r["newton_iters"], f"{r['seconds']:.0f}"])
+                        r["newton_iters"], r.get("subspace", "full"), f"{r['seconds']:.0f}"])
     with open(runs / "cylinder_branches_po.csv", "w", newline="") as fh:
         w = csv.writer(fh)
         w.writerow(["Re", "period_steps", "period", "St", "newton_rel_residual", "newton_iters",
