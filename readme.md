@@ -61,7 +61,7 @@ the saved fields (to change colours or opacity) without rerunning.
 | Scalars | up to 4 advection–diffusion fields (temperature, salinity, concentration, dye) on **D2Q5** (2D) / **D3Q7** (3D), carried by the flow; fixed-value, zero-flux and outflow boundaries |
 | Buoyancy | Boussinesq: scalars act back on the flow through gravity → natural, Rayleigh–Bénard and double-diffusive (thermohaline) convection |
 | Precision | double (default) or single, chosen at run time |
-| Collision | BGK (default), TRT (D2Q9 / D3Q19 / D3Q27), MRT (D2Q9, D3Q19); optional Smagorinsky LES; both solvers |
+| Collision | BGK (default), TRT (D2Q9 / D3Q19 / D3Q27), MRT (D2Q9, D3Q19), HRR (hybrid recursive regularized, all three); optional Smagorinsky LES (not with HRR); both solvers (HRR: uniform solver only, not MPI) |
 | Boundaries | periodic, no-slip / moving walls, velocity inlet, pressure outlet (any cell can be a boundary) |
 | Forcing | uniform body force plus per-cell buoyancy (Guo scheme) |
 | Bodies | STL meshes (3D) and polygons (2D): static bodies with interpolated bounce-back; moving bodies (prescribed translation + rotation) with the immersed boundary method; spring-mounted bodies (fluid–structure interaction, mass–spring–damper on chosen axes); force and torque |
@@ -110,7 +110,8 @@ the saved fields (to change colours or opacity) without rerunning.
    with the local density, 3D validation
 9. Collision and parallelism: ~~TRT, MRT (D2Q9, D3Q19), Smagorinsky LES~~
    (done; also on refined grids) · ~~MPI~~ (done; uniform `Solver` only, slabs
-   in x) · next: cumulant / HRR collision, MPI for refined grids
+   in x) · ~~HRR collision~~ (done; uniform solver, not refined or MPI) · next: cumulant
+   collision, MPI for refined grids
 
 ## Layout
 
@@ -247,9 +248,10 @@ Collision operator (both solvers; the default is BGK, unchanged):
 
 ```python
 sim = lattiflow.Solver((400, 100), tau=0.8,
-                       collision="trt",      # "bgk" (default), "trt" or "mrt" (D2Q9 / D3Q19)
+                       collision="trt",      # "bgk" (default), "trt", "mrt" (D2Q9 / D3Q19) or "hrr"
                        trt_lambda=3/16,      # TRT magic parameter: walls exactly half-way for any tau
                        smagorinsky=0.15)     # Smagorinsky LES constant Cs; 0 = off (default)
+# collision="hrr", hrr_sigma=0.995: hybrid recursive regularized BGK (no LES)
 ```
 Which one to use, and why: [docs/collision-guide.md](docs/collision-guide.md).
 
@@ -706,7 +708,7 @@ viscosities ≥ 0.005 and interface velocities well below 0.1. Walls (also
 moving) give a 90° contact angle; pressure boundaries, porous zones, scalars,
 IBM or interpolated bodies, LES, probes and the refined solver are not
 supported with a phase field yet (the solver says so). The flow populations
-use `collision=` (BGK, TRT, MRT); φ uses BGK.
+use `collision=` (BGK, TRT, MRT; not HRR); φ uses BGK.
 
 Accuracy (`docs/multiphase/`, `python/tests/test_multiphase.py`):
 
@@ -821,7 +823,7 @@ interface exact to 6·10⁻¹⁰, a diffusing sine mode through a refined band w
 refined hot / cold walls gives Nu = 2.2446 (de Vahl Davis: 2.243).
 
 **Collision**: `collision="trt"` / `"mrt"` and `smagorinsky=Cs` work as on
-the regular solver. Between levels the non-equilibrium part is rescaled with
+the regular solver (`"hrr"` is rejected: not validated across levels). Between levels the non-equilibrium part is rescaled with
 the even and odd relaxation times separately (TRT keeps Λ fixed on every
 level, so τ₋ follows τ₊); with LES each level uses its own cell as filter
 width and the interface rescaling uses the local total τ (Touil, Ricot &
@@ -996,7 +998,7 @@ int main(int argc, char** argv) {
   cfg.precision = lattiflow::Precision::Single;  // optional: faster on most GPUs
   cfg.nx = 402; cfg.ny = 66;
   cfg.tau = 0.8;
-  // optional: cfg.collision = lattiflow::Collision::TRT;  (BGK default, TRT, MRT)
+  // optional: cfg.collision = lattiflow::Collision::TRT;  (BGK default, TRT, MRT, HRR)
   //           cfg.trt_lambda = 3.0 / 16.0;  cfg.smagorinsky = 0.15;  (LES; 0 = off)
   auto sim = lattiflow::make_solver(cfg);
 

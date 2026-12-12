@@ -48,7 +48,7 @@ Chosen with `Config::collision` (`BGK`, `TRT`, `MRT`), `Config::trt_lambda`
 (Λ, default 3/16) and `Config::smagorinsky` ($C_s$, default 0 = off). With the
 defaults the kernel never touches `CollisionModel`: `flow_cell()` gets the
 empty tag `BgkOnly` and runs `collide()` above, so results are bit-identical
-to the plain BGK solver. Physics and references: [methods §4.1](../methods.md#41-trt-mrt-and-the-smagorinsky-les-model).
+to the plain BGK solver. Physics and references: [methods §4.1](../methods.md#41-trt-mrt-hrr-and-the-smagorinsky-les-model).
 User guide with worked examples and measurements: [collision-guide.md](../collision-guide.md).
 
 | Step | Formula | Function |
@@ -83,7 +83,64 @@ equilibrium and forcing term. The two-phase hydrodynamics
 ([phase_field.md](phase_field.md)) call `relax()` with their own
 $g^{eq}$ and $F_i$.
 
+## HRR: `HrrModel<Real>` / `HrrCell<Real>` (`hrr.hpp`)
+
+Chosen with `Config::collision = HRR` and `Config::hrr_sigma` (σ, default
+0.995). Hybrid recursive regularized BGK (Jacob, Malaspinas & Sagaut 2018):
+the non-equilibrium part is thrown away and rebuilt from a blend of the
+projected stress and a finite-difference strain rate, with third-order
+Hermite terms. User guide: [collision-guide.md §6](../collision-guide.md#6-hrr-hybrid-recursive-regularized-bgk).
+
+| Step | Formula | Function |
+|---|---|---|
+| neighbour velocity | $\mathbf u = (\sum_i \mathbf c_i f^*_i - \mathbf F/2)/\sum_i f^*_i$ of the post-collision populations at time $t$ | `post_collision_velocity()` |
+| strain | $\partial_b u_a$: central, or one-sided $(-3u_0 + 4u_1 - u_2)/2$ (first order if $u_2$ is not fluid) next to walls | `velocity_gradient()` |
+| stress | $a^{(1)} = \sigma\,\Pi^{neq} - (1-\sigma)\,\rho c_s^2\tau(\nabla\mathbf u + \nabla\mathbf u^T)$, $\Pi^{neq} = \sum_i \mathbf c_i\mathbf c_i(f_i - f_i^{eq} + F_i/2)$ | `HrrCell::collide()` |
+| recursion | $a^{(3)}_{abg} = u_a a^{(1)}_{bg} + u_b a^{(1)}_{ag} + u_g a^{(1)}_{ab}$ | `HrrCell::collide()` |
+| collision | $f^*_i = f^{eq}_i + w_i\sum_k P_k [\rho\mathbf{uuu}]_k/N_k + (1-\omega)\,w_i\left[\tfrac{H^{(2)}_i : a^{(1)}}{2c_s^4} + \sum_k P_k [a^{(3)}]_k/N_k\right] + \tfrac12 F_i$ | `HrrCell::collide()` |
+
+$P_k$ are the third-order Hermite polynomials the lattice supports
+(`HrrBasis<S>`): D2Q9 $H_{xxy}, H_{xyy}$; D3Q19 $H_{xxy} \pm H_{yzz}$,
+$H_{xzz} \pm H_{xyy}$, $H_{yyz} \pm H_{xxz}$ (no $H_{xyz}$); D3Q27 all seven
+mixed ones. $N_k = \sum_i w_i P_k^2$ ($2c_s^6$, $6c_s^6$ for the D3Q19
+differences, $c_s^6$ for $H_{xyz}$). A `static_assert` checks that they are
+orthogonal to each other and to $1, c_a, c_a c_b$ with these norms, so the
+third-order terms change neither mass, momentum nor stress. $f^{eq}$ is the
+second-order equilibrium of `feq()` plus the third-order term.
+
+Where the strain comes from. The time-step kernel is a single pull pass, so
+the neighbours' velocities at $t+1$ do not exist yet. The kernel reads them at
+time $t$ from the neighbours' post-collision populations, which it holds
+anyway (`f_in`). No field is stored: the populations remain the whole state
+(`run(a) + run(b)` equals `run(a + b)`, `set_populations()` and the ECS
+Newton solver work unchanged). Cost: $Q$ extra loads per face neighbour
+($2dQ$ per cell; mostly cache hits, since the same values are streamed by the
+neighbouring cells) plus the arithmetic. The strain lags the cell by one time
+step; it enters with weight $1 - \sigma$ only. The force at a neighbour is
+`Forcing::at()` of the current step (the porous drag of a neighbour is not
+included).
+
+`HrrStreamCollide`, a copy of `StreamCollide` used only when the model is
+`HrrModel` (so the kernels of the other operators are untouched), computes
+the gradient and passes `HrrModel::at(g)`, an `HrrCell` holding σ and the
+gradient, to `flow_cell()` as its model.
+
+Not available: LES (`smagorinsky` must be 0), two-phase flow, the MPI solver
+with more than one rank, and `RefinedSolver` (rejected with
+`std::invalid_argument`). A refined version was written and tested: with
+the interface across the flow it matched the uniform grid (Poiseuille error
+1.5·10⁻⁴ vs 0.9·10⁻⁴ of $u_{max}$), but with the interface along the flow
+the error was 1.2·10⁻³, 12× the uniform grid's and independent of σ (it
+grew linearly towards the interface; the likely cause, not confirmed, is
+the level coupling: it rescales the odd non-equilibrium part with BGK's
+τ, while HRR rebuilds that part as if it relaxed at rate 1). It was
+removed rather than shipped unvalidated.
+
 ## Debugging tips
+
+- HRR: `python docs/collision/check_hrr.py` compares one step with an
+  independent NumPy implementation (round-off); σ = 1 with a zero velocity
+  gradient is the projected recursive regularized BGK.
 
 - TRT with $\Lambda = (\tau - 1/2)^2$ gives $\omega_- = \omega_+$, i.e. BGK
   (to round-off): a quick check of the even/odd split (`test_collision`).
