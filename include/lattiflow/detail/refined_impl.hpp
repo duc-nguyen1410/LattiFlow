@@ -2,7 +2,7 @@
 // Internal header: only the lattiflow library compiles it.
 //
 // Storage: every level keeps its blocks in two population arrays
-// g(cell, i, block) (LayoutLeft: cells of one block contiguous, x fastest),
+// f(cell, i, block) (LayoutLeft: cells of one block contiguous, x fastest),
 // where `cell` runs over the padded block of (B + 2)^dim cells: the B^dim
 // interior cells plus a one-cell halo (B = 16, 32 or 64). The cell physics is
 // the regular solver's flow_cell(), so both solvers compute exactly the same
@@ -79,11 +79,11 @@ struct HaloEntry {
 constexpr int kStencil = 6 * 9;
 
 // Pre-collision moments stored for the cells that feed another level:
-//   2D: drho, jx, jy, Sxx, Syy, Sxy, Sxyy, Sxxy
-//   3D: drho, jx, jy, jz, Sxx, Syy, Szz, Sxy, Sxz, Syz,
+//   2D: rho, jx, jy, Sxx, Syy, Sxy, Sxyy, Sxxy
+//   3D: rho, jx, jy, jz, Sxx, Syy, Szz, Sxy, Sxz, Syz,
 //       Sxyy, Sxzz, Syxx, Syzz, Szxx, Szyy, Sxyz
-// with S_ab = sum_i c_ia c_ib g_i and S_abb = sum_i c_ia c_ib^2 g_i. All linear
-// in g, so they can be averaged and interpolated. The third-order
+// with S_ab = sum_i c_ia c_ib f_i and S_abb = sum_i c_ia c_ib^2 f_i. All linear
+// in f, so they can be averaged and interpolated. The third-order
 // non-equilibrium part matters with a body force: in steady forced flow it is
 // -9 tau w_i F_x H_xyy (from the exact steady solution of forced shear flow),
 // and it carries momentum across an interface parallel to the flow.
@@ -156,9 +156,9 @@ KOKKOS_FORCEINLINE_FUNCTION Real third_order(const Real* a, Real cx, Real cy, Re
 
 // Post-collision populations, in the units of a target level, of a cell whose
 // pre-collision moments m were taken on a source level:
-//   g* = g_eq(rho, u) + (1 - omega_t) * scale * g_neq + Guo source (target force)
-// with g_neq regularised from the non-equilibrium stress
-//   Pi_neq = S - drho c_s^2 I - rho u u,   g_neq_i = w_i / (2 c_s^4) Q_i : Pi_neq,
+//   f* = f_eq(rho, u) + (1 - omega_t) * scale * f_neq + Guo source (target force)
+// with f_neq regularised from the non-equilibrium stress
+//   Pi_neq = S - rho c_s^2 I - rho u u,   f_neq_i = w_i / (2 c_s^4) Q_i : Pi_neq,
 // and scale = (tau_t dx_t) / (tau_s dx_s): the non-equilibrium part is
 // proportional to tau times the velocity gradient in lattice units
 // (Dupuis & Chopard 2003). u includes the source level's half force fs / 2.
@@ -166,23 +166,23 @@ template <class S, class Real>
 KOKKOS_FORCEINLINE_FUNCTION void rebuild(const Real* m, const Real* fs, Real omega_t, Real scale,
                                          const Real* ft, Real* out) {
   constexpr Real cs2 = Real(1.0 / 3.0);
-  const Real drho = m[0], rho = Real(1) + drho, inv = Real(1) / rho;
+  const Real rho = m[0], inv = Real(1) / rho;
   Real ux, uy, uz = 0, pxx, pyy, pzz = 0, pxy, pxz = 0, pyz = 0;
   Real a3[7] = {0, 0, 0, 0, 0, 0, 0};  // third-order Hermite non-equilibrium coefficients
   ux = (m[1] + Real(0.5) * fs[0]) * inv;
   uy = (m[2] + Real(0.5) * fs[1]) * inv;
   if constexpr (S::dim == 2) {
-    pxx = m[3] - drho * cs2 - rho * ux * ux;
-    pyy = m[4] - drho * cs2 - rho * uy * uy;
+    pxx = m[3] - rho * cs2 - rho * ux * ux;
+    pyy = m[4] - rho * cs2 - rho * uy * uy;
     pxy = m[5] - rho * ux * uy;
-    // sum_i H_xyy g_eq = 0 on D2Q9, so a_xyy = sum_i (c_x c_y^2 - c_s^2 c_x) g_i
+    // sum_i H_xyy f_eq = 0 on D2Q9, so a_xyy = sum_i (c_x c_y^2 - c_s^2 c_x) f_i
     a3[0] = m[6] - cs2 * m[1];
     a3[1] = m[7] - cs2 * m[2];
   } else {
     uz = (m[3] + Real(0.5) * fs[2]) * inv;
-    pxx = m[4] - drho * cs2 - rho * ux * ux;
-    pyy = m[5] - drho * cs2 - rho * uy * uy;
-    pzz = m[6] - drho * cs2 - rho * uz * uz;
+    pxx = m[4] - rho * cs2 - rho * ux * ux;
+    pyy = m[5] - rho * cs2 - rho * uy * uy;
+    pzz = m[6] - rho * cs2 - rho * uz * uz;
     pxy = m[7] - rho * ux * uy;
     pxz = m[8] - rho * ux * uz;
     pyz = m[9] - rho * uy * uz;
@@ -194,7 +194,6 @@ KOKKOS_FORCEINLINE_FUNCTION void rebuild(const Real* m, const Real* fs, Real ome
     a3[5] = m[15] - cs2 * m[3];  // zyy
     a3[6] = m[16];               // xyz
   }
-  const Real usq = ux * ux + uy * uy + uz * uz;
   const Real uF = ux * ft[0] + uy * ft[1] + uz * ft[2];
   const Real kneq = (Real(1) - omega_t) * scale * Real(4.5);
   const Real ksrc = Real(1) - Real(0.5) * omega_t;
@@ -208,7 +207,7 @@ KOKKOS_FORCEINLINE_FUNCTION void rebuild(const Real* m, const Real* fs, Real ome
     const Real cF = cx * ft[0] + cy * ft[1] + cz * ft[2];
     // Pre-collision momentum is rho u - F_t / 2 (Guo), so the non-equilibrium
     // part also has a first-order term 3 w_i c_i . (-F_t / 2).
-    out[i] = geq<S, Real>(i, drho, rho, ux, uy, uz, usq) +
+    out[i] = feq<S, Real>(i, rho, ux, uy, uz) +
              Real(S::w(i)) * (kneq * qpi - (Real(1) - omega_t) * Real(1.5) * cF) +
              ksrc * Real(S::w(i)) * (Real(3) * (cF - uF) + Real(9) * cu * cF);
   }
@@ -243,7 +242,7 @@ template <class S>
 using ScalarLattice = std::conditional_t<S::dim == 2, D2Q5, D3Q7>;
 
 // Moment record layout: the flow's kMoments<dim> values, then per scalar s
-// (up to kMaxScalars): C - C_ref and the flux J = sum_i c_i k_i (dim values).
+// (up to kMaxScalars): C and the flux J = sum_i c_i h_i (dim values).
 template <int Dim>
 inline constexpr int kScalarMoments = 1 + Dim;
 template <int Dim>
@@ -257,30 +256,29 @@ struct Buoyancy {
   Real f0[3] = {0, 0, 0};
   int n = 0;
   Real b[kMaxScalars][3] = {};
-  Real c_ref[kMaxScalars] = {};  // to get C from the stored C - C_ref
   // Force from a moment record (scalar values inside it).
   template <int Dim>
   KOKKOS_FORCEINLINE_FUNCTION void from_record(const Real* m, Real scale, Real* F) const {
     for (int a = 0; a < 3; ++a) F[a] = f0[a];
     for (int s = 0; s < n; ++s) {
-      const Real c = c_ref[s] + m[kMoments<Dim> + s * kScalarMoments<Dim>];
+      const Real c = m[kMoments<Dim> + s * kScalarMoments<Dim>];
       for (int a = 0; a < 3; ++a) F[a] += b[s][a] * c;
     }
     for (int a = 0; a < 3; ++a) F[a] *= scale;
   }
 };
 
-// Pull the pre-collision populations k_i = h_i - w_i C_ref of scalar s at
-// interior cell (x, y, z) of block b; returns C - C_ref. Boundary links as in
+// Pull the pre-collision populations h_i of scalar s at interior cell
+// (x, y, z) of block b; returns C = sum_i h_i. Boundary links as in
 // the regular solver (ScalarSet): zero flux = bounce-back, value =
 // anti-bounce-back, outflow = own value.
 template <class SS, int B, class Real, class H, class FlagView, class TableView, class NbrView>
 KOKKOS_FORCEINLINE_FUNCTION Real pull_scalar(const H& h, const FlagView& flags,
                                              const TableView& table, const NbrView& nbr, int s,
-                                             Real c_ref, int x, int y, int z, int b, Real* k) {
+                                             int x, int y, int z, int b, Real* k) {
   using Shape = BlockShape<SS::dim, B>;
   const int p = Shape::index(x, y, z);
-  Real dc = 0;
+  Real c = 0;
   LATTIFLOW_UNROLL
   for (int i = 0; i < SS::Q; ++i) {
     const CellId id = flags(p + Shape::up(SS::cx(i), SS::cy(i), SS::cz(i)), b);
@@ -291,13 +289,13 @@ KOKKOS_FORCEINLINE_FUNCTION Real pull_scalar(const H& h, const FlagView& flags,
       if (type == kScOutflow)
         k[i] = h(p, i, b);
       else if (type == kScValue)
-        k[i] = -h(p, SS::opp(i), b) + Real(2) * Real(SS::w(i)) * (table(id).scalar_value[s] - c_ref);
+        k[i] = -h(p, SS::opp(i), b) + Real(2) * Real(SS::w(i)) * table(id).scalar_value[s];
       else
         k[i] = h(p, SS::opp(i), b);
     }
-    dc += k[i];
+    c += k[i];
   }
-  return dc;
+  return c;
 }
 
 // The scalars of one level, updated inside the flow kernel (one launch per
@@ -311,7 +309,7 @@ struct BlockScalars {
   FView h_out[kMaxScalars];
   CView c[kMaxScalars];  // (cell, block): C per cell, for buoyancy
   int n_buoyant = 0;
-  Real omega[kMaxScalars] = {}, c_ref[kMaxScalars] = {};
+  Real omega[kMaxScalars] = {};
   Buoyancy<Real> buoy;   // this level's force: buoy.f0 / b already times 2^-L
 };
 
@@ -370,16 +368,14 @@ struct BlockStreamCollide {
       constexpr Real inv_cs2 = Real(1.0 / SS::cs2);
       for (int s = 0; s < sc.n; ++s) {
         Real k[SS::Q];
-        const Real dc = pull_scalar<SS, B, Real>(sc.h_in[s], flags, table, nbr, s, sc.c_ref[s],
-                                                 x, y, z, b, k);
-        const Real c = sc.c_ref[s] + dc;
+        const Real c = pull_scalar<SS, B, Real>(sc.h_in[s], flags, table, nbr, s, x, y, z, b, k);
         sc.c[s](p, b) = c;  // for buoyancy next step (and when made buoyant later)
         const Real om = sc.omega[s];
         LATTIFLOW_UNROLL
         for (int i = 0; i < SS::Q; ++i) {
           Real cj = Real(SS::cx(i)) * jx + Real(SS::cy(i)) * jy;
           if constexpr (SS::dim == 3) cj += Real(SS::cz(i)) * jz;
-          const Real keq = Real(SS::w(i)) * (dc + c * inv_cs2 * cj);
+          const Real keq = Real(SS::w(i)) * c * (Real(1) + inv_cs2 * cj);
           sc.h_out[s](p, i, b) = k[i] + om * (keq - k[i]);
         }
       }
@@ -408,8 +404,12 @@ struct StoreMoments {
   KOKKOS_FUNCTION void operator()(const int k) const {
     const int p = cells(k, 0), b = cells(k, 1);
     Real m[K];
-    if (is_boundary(flags(p, b))) {  // rest state, never read as fluid
-      for (int j = 0; j < K + sc.n * KS; ++j) out(k, j) = 0;
+    if (is_boundary(flags(p, b))) {  // rest state (rho = 1, u = 0), never read as fluid
+      Real rest[S::Q];
+      for (int i = 0; i < S::Q; ++i) rest[i] = Real(S::w(i));
+      raw_moments<S, Real>(rest, m);
+      for (int j = 0; j < K; ++j) out(k, j) = m[j];
+      for (int j = K; j < K + sc.n * KS; ++j) out(k, j) = 0;
       return;
     }
     // padded index -> interior coordinates
@@ -423,15 +423,14 @@ struct StoreMoments {
     for (int j = 0; j < K; ++j) out(k, j) = m[j];
     for (int s = 0; s < sc.n; ++s) {
       Real kk[SS::Q];
-      const Real dc =
-          pull_scalar<SS, B, Real>(sc.h_in[s], flags, table, nbr, s, sc.c_ref[s], x, y, z, b, kk);
+      const Real c = pull_scalar<SS, B, Real>(sc.h_in[s], flags, table, nbr, s, x, y, z, b, kk);
       Real J[3] = {0, 0, 0};
       for (int i = 0; i < SS::Q; ++i) {
         J[0] += kk[i] * Real(SS::cx(i));
         J[1] += kk[i] * Real(SS::cy(i));
         J[2] += kk[i] * Real(SS::cz(i));
       }
-      out(k, K + s * KS) = dc;
+      out(k, K + s * KS) = c;
       for (int a = 0; a < S::dim; ++a) out(k, K + s * KS + 1 + a) = J[a];
     }
   }
@@ -463,7 +462,6 @@ struct HaloFill {
   int nsc = 0;                   // scalars
   FView hdst[kMaxScalars];      // scalar populations of this level, current time
   Real omega_s[kMaxScalars] = {}, scale_sc[kMaxScalars] = {}, scale_sf[kMaxScalars] = {};
-  Real c_ref[kMaxScalars] = {};
 
   KOKKOS_FORCEINLINE_FUNCTION int nm() const { return K + nsc * KS; }
 
@@ -498,7 +496,7 @@ struct HaloFill {
     Real f[3], fc[3];
     buoy.template from_record<S::dim>(m, lev, f);
     buoy.template from_record<S::dim>(m, lev_c, fc);
-    const Real drho = m[0], rho = Real(1) + drho;
+    const Real rho = m[0];
     const Real k = Real(1) / scale_c - Real(1);  // S += k * Pi_neq
     const Real ux = (m[1] + Real(0.5) * f[0]) / rho, uy = (m[2] + Real(0.5) * f[1]) / rho;
     Real uz = 0;
@@ -506,16 +504,16 @@ struct HaloFill {
     const Real ru[3] = {m[1] + Real(0.5) * f[0], m[2] + Real(0.5) * f[1],
                         S::dim == 3 ? m[3] + Real(0.5) * f[2] : Real(0)};
     for (int s = 0; s < nsc; ++s) {
-      const Real c = c_ref[s] + m[K + s * KS];
+      const Real c = m[K + s * KS];
       const Real ks = Real(1) / scale_sc[s];
       for (int a = 0; a < S::dim; ++a) {
         Real& J = m[K + s * KS + 1 + a];
         J = c * ru[a] + ks * (J - c * ru[a]);
       }
     }
-    if constexpr (S::dim == 2) {  // m = drho, jx, jy, Sxx, Syy, Sxy, Sxyy, Sxxy
-      m[3] += k * (m[3] - drho * cs2 - rho * ux * ux);
-      m[4] += k * (m[4] - drho * cs2 - rho * uy * uy);
+    if constexpr (S::dim == 2) {  // m = rho, jx, jy, Sxx, Syy, Sxy, Sxyy, Sxxy
+      m[3] += k * (m[3] - rho * cs2 - rho * ux * ux);
+      m[4] += k * (m[4] - rho * cs2 - rho * uy * uy);
       m[5] += k * (m[5] - rho * ux * uy);
       // third order: a = S3 - c_s^2 j is scaled; then rebuilt on the new j below
       const Real axyy = (m[6] - cs2 * m[1]) * (k + Real(1));
@@ -524,11 +522,11 @@ struct HaloFill {
       m[2] += Real(0.5) * (f[1] - fc[1]);
       m[6] = axyy + cs2 * m[1];
       m[7] = axxy + cs2 * m[2];
-    } else {  // m = drho, jx, jy, jz, Sxx, Syy, Szz, Sxy, Sxz, Syz, ...
+    } else {  // m = rho, jx, jy, jz, Sxx, Syy, Szz, Sxy, Sxz, Syz, ...
       uz = (m[3] + Real(0.5) * f[2]) / rho;
-      m[4] += k * (m[4] - drho * cs2 - rho * ux * ux);
-      m[5] += k * (m[5] - drho * cs2 - rho * uy * uy);
-      m[6] += k * (m[6] - drho * cs2 - rho * uz * uz);
+      m[4] += k * (m[4] - rho * cs2 - rho * ux * ux);
+      m[5] += k * (m[5] - rho * cs2 - rho * uy * uy);
+      m[6] += k * (m[6] - rho * cs2 - rho * uz * uz);
       m[7] += k * (m[7] - rho * ux * uy);
       m[8] += k * (m[8] - rho * ux * uz);
       m[9] += k * (m[9] - rho * uy * uz);
@@ -545,7 +543,7 @@ struct HaloFill {
 
   // Post-collision scalar populations of this level from moments m taken on
   // a source level (force fs there), the scalar analogue of rebuild():
-  //   k*_i = w_i [ (C - C_ref) + C c_i . (rho u) / c_s^2 ]
+  //   h*_i = w_i [ C + C c_i . (rho u) / c_s^2 ]
   //        + (1 - omega_t) scale w_i c_i . (J - C rho u) / c_s^2
   KOKKOS_FORCEINLINE_FUNCTION void rebuild_scalars(const Real* m, const Real* fs,
                                                    const Real* scale, int dst_cell,
@@ -554,7 +552,7 @@ struct HaloFill {
     const Real ru[3] = {m[1] + Real(0.5) * fs[0], m[2] + Real(0.5) * fs[1],
                         S::dim == 3 ? m[3] + Real(0.5) * fs[2] : Real(0)};
     for (int s = 0; s < nsc; ++s) {
-      const Real dc = m[K + s * KS], c = c_ref[s] + dc;
+      const Real c = m[K + s * KS];
       Real jn[3] = {0, 0, 0};
       for (int a = 0; a < S::dim; ++a) jn[a] = m[K + s * KS + 1 + a] - c * ru[a];
       const Real kn = (Real(1) - omega_s[s]) * scale[s];
@@ -563,7 +561,7 @@ struct HaloFill {
         const Real cru = cx * ru[0] + cy * ru[1] + cz * ru[2];
         const Real cjn = cx * jn[0] + cy * jn[1] + cz * jn[2];
         hdst[s](dst_cell, i, dst_block) =
-            Real(SS::w(i)) * (dc + c * inv_cs2 * cru + kn * inv_cs2 * cjn);
+            Real(SS::w(i)) * (c + c * inv_cs2 * cru + kn * inv_cs2 * cjn);
       }
     }
   }
@@ -748,7 +746,6 @@ class RefinedKokkosSolver final : public RefinedSolver {
   void set_uniform(double rho, double ux, double uy, double uz) override {
     require_built("set_uniform");
     if (D == 2) uz = 0.0;
-    const double usq = ux * ux + uy * uy + uz * uz;
     for (auto& l : levels_) {
       FView a = l.cur, b = l.old;
       Kokkos::parallel_for(
@@ -757,7 +754,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
             const int blk = idx / Shape::cells, p = idx - blk * Shape::cells;
             LATTIFLOW_UNROLL
             for (int i = 0; i < S::Q; ++i) {
-              const Real v = Real(geq<S, double>(i, rho - 1.0, rho, ux, uy, uz, usq));
+              const Real v = Real(feq<S, double>(i, rho, ux, uy, uz));
               a(p, i, blk) = v;
               b(p, i, blk) = v;
             }
@@ -795,7 +792,6 @@ class RefinedKokkosSolver final : public RefinedSolver {
   void set_scalar_uniform(double value, int s) override {
     info(s, "set_scalar_uniform");
     require_built("set_scalar_uniform");
-    scalars_[s].c_ref = value;
     for (int L = 0; L < num_levels(); ++L) fill_scalar(L, s, CView(), value);
     init_moments();
   }
@@ -806,7 +802,6 @@ class RefinedKokkosSolver final : public RefinedSolver {
     if (!fn) throw std::invalid_argument("lattiflow::set_scalar: empty function");
     // Values at every padded cell (halo positions wrapped into the domain).
     std::vector<std::vector<double>> vals(num_levels());
-    double sum = 0, vol = 0;
     for (int L = 0; L < num_levels(); ++L) {
       const Level& l = levels_[L];
       const auto n = grid(L);
@@ -826,16 +821,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
         }
       vals[L].resize(total);
       fn(total, x.data(), y.data(), z.data(), vals[L].data());
-      for (int b = 0; b < l.nblocks; ++b)  // volume-weighted mean of the interior
-        for (int r = 0; r < Shape::interior; ++r) {
-          int xi, yi, zi;
-          Shape::coords(r, xi, yi, zi);
-          sum += vals[L][std::size_t(b) * Shape::cells + Shape::index(xi, yi, zi)] *
-                 std::ldexp(1.0, -D * L);
-          vol += std::ldexp(1.0, -D * L);
-        }
     }
-    scalars_[s].c_ref = sum / vol;
     for (int L = 0; L < num_levels(); ++L) {
       const Level& l = levels_[L];
       Kokkos::View<double**, Kokkos::LayoutLeft, Kokkos::HostSpace,
@@ -876,7 +862,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
             for (int i = 0; i < SS::Q; ++i) acc += double(h(p, i, b));
           },
           m);
-      total += std::ldexp(m + double(l.fluid) * scalars_[s].c_ref, -D * L);
+      total += std::ldexp(m, -D * L);
     }
     return total;
   }
@@ -946,7 +932,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
             Shape::coords(idx - b * Shape::interior, x, y, z);
             const int p = Shape::index(x, y, z);
             if (is_boundary(f(p, b))) return;
-            double c = 1.0;
+            double c = 0.0;
             for (int i = 0; i < S::Q; ++i) c += double(g(p, i, b));
             acc += c;
           },
@@ -975,7 +961,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     long long fluid = 0;  // fluid interior cells
     Real omega = 1;
     struct Scalar {
-      FView h, h_old;  // populations k_i = h_i - w_i C_ref (cell, i, block), like cur / old
+      FView h, h_old;  // populations h_i (cell, i, block), like cur / old
       CView c;         // C per cell, written every step (buoyancy, output)
     };
     std::vector<Scalar> sc;
@@ -983,7 +969,6 @@ class RefinedKokkosSolver final : public RefinedSolver {
 
   struct ScalarInfo {
     double diffusivity = 0.0;
-    double c_ref = 0.0;  // shift of the populations (mean of the initial field)
     double expansion = 0.0, reference = 0.0;
   };
 
@@ -1009,7 +994,6 @@ class RefinedKokkosSolver final : public RefinedSolver {
     double f0[3] = {force_[0], force_[1], force_[2]};
     const bool g = gravity_[0] != 0.0 || gravity_[1] != 0.0 || gravity_[2] != 0.0;
     for (int s = 0; s < int(scalars_.size()); ++s) {
-      m.c_ref[s] = Real(scalars_[s].c_ref);
       if (!g || scalars_[s].expansion == 0.0) continue;
       m.n = s + 1;
       for (int a = 0; a < 3; ++a) {
@@ -1040,7 +1024,6 @@ class RefinedKokkosSolver final : public RefinedSolver {
       t.h_out[s] = l.sc[s].h_old;
       t.c[s] = l.sc[s].c;
       t.omega[s] = Real(1.0 / tau_s(s, L));
-      t.c_ref[s] = Real(scalars_[s].c_ref);
     }
     return t;
   }
@@ -1461,7 +1444,6 @@ class RefinedKokkosSolver final : public RefinedSolver {
         fill.omega_s[s] = Real(1.0 / tau_s(s, L));
         fill.scale_sc[s] = Real(coarser ? tau_s(s, L) / (2.0 * tau_s(s, L - 1)) : 1.0);
         fill.scale_sf[s] = Real(finer ? 2.0 * tau_s(s, L) / tau_s(s, L + 1) : 1.0);
-        fill.c_ref[s] = Real(scalars_[s].c_ref);
       }
       Kokkos::parallel_for("lattiflow::halo_fill", Kokkos::RangePolicy<Exec>(0, l.halo.extent(0)),
                            fill);
@@ -1585,7 +1567,6 @@ class RefinedKokkosSolver final : public RefinedSolver {
       const int s = what - 2;
       const double nu = (tau(L) - 0.5) / 3.0, lv = std::ldexp(1.0, -L);
       const FView h = s >= 0 ? l.sc[s].h : FView();
-      const double c_ref = s >= 0 ? scalars_[s].c_ref : 0.0;
       Kokkos::parallel_for(
           "lattiflow::refined_sample", Policy(0, Shape::interior * l.nblocks),
           KOKKOS_LAMBDA(const index_t idx) {
@@ -1599,7 +1580,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
               return;
             }
             if (what >= 2) {  // scalar: boundary cells report their value
-              double c = c_ref;
+              double c = 0;
               if (is_boundary(id))
                 c = t(id).scalar_value[s];
               else
@@ -1614,15 +1595,14 @@ class RefinedKokkosSolver final : public RefinedSolver {
               d(b, r, 2) = e.uz;
               return;
             }
-            double drho = 0, jx = 0, jy = 0, jz = 0;
+            double rho = 0, jx = 0, jy = 0, jz = 0;
             for (int i = 0; i < S::Q; ++i) {
               const double gi = g(p, i, b);
-              drho += gi;
+              rho += gi;
               jx += gi * S::cx(i);
               jy += gi * S::cy(i);
               jz += gi * S::cz(i);
             }
-            const double rho = 1.0 + drho;
             if (what == 0) {
               d(b, r, 0) = rho;
               return;
@@ -1671,7 +1651,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     const FView g = l.cur, h = l.sc[s].h, h2 = l.sc[s].h_old;
     const CView c = l.sc[s].c;
     const bool per_cell = vals.data() != nullptr;
-    const double c_ref = scalars_[s].c_ref, scale = std::ldexp(1.0, -L);
+    const double scale = std::ldexp(1.0, -L);
     const double fx = force_[0] * scale, fy = force_[1] * scale, fz = force_[2] * scale;
     Kokkos::parallel_for(
         "lattiflow::refined_fill_scalar", Policy(0, Shape::cells * l.nblocks),
@@ -1689,7 +1669,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
           c(p, b) = Real(cv);
           for (int i = 0; i < SS::Q; ++i) {
             const double cu = SS::cx(i) * ru[0] + SS::cy(i) * ru[1] + SS::cz(i) * ru[2];
-            const Real v = Real(SS::w(i) * ((cv - c_ref) + cv * cu / SS::cs2));
+            const Real v = Real(SS::w(i) * (cv + cv * cu / SS::cs2));
             h(p, i, b) = v;
             h2(p, i, b) = v;
           }

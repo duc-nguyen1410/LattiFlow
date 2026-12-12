@@ -1,0 +1,104 @@
+# The regular solver — `include/lattiflow/detail/solver_impl.hpp`
+
+[← index](README.md) · map of the code: [code-guide.md](../code-guide.md)
+
+`KokkosSolver<S, Real, Exec>` is the class behind the public
+`lattiflow::Solver` (one instantiation per lattice × precision × device,
+created by `make_solver()` in `src/lattiflow.cpp`). It owns the device data
+and runs the time loop; all physics is in the step files it includes.
+
+## Data
+
+| Member | Shape | Content |
+|---|---|---|
+| `f_`, `f_next_` | (nx, ny, nz, Q) | populations $f_i$: input and output of a step |
+| `flags_` | (nx, ny, nz) | cell ids ([boundary_table.md](boundary_table.md)) |
+| `table_` | 256 | `BcEntry` per id |
+| `link_row_`, `link_q_` | per cell / (rows, Q) | link fractions for interpolated bounce-back |
+| `scalars_[s]` | `ScalarField` | `h`, `h_next` populations, per-cell value `c`, diffusivity, buoyancy data, `omega` |
+| `ib_*`, `ib_field_[3]` | per marker / per cell | IBM markers and force field ([ibm.md](ibm.md)) |
+| `ids_host_` | host vector | the geometry in C order (kept for `geometry()` and body rasterisation) |
+| `force_`, `gravity_` | 3 doubles each | body force and gravity |
+
+Memory: `2 × cells × Q × sizeof(Real) + cells` bytes for the flow, plus
+`2 × cells × Q_s × sizeof(Real)` per scalar.
+
+## The time loop
+
+```cpp
+void run(int steps);                 // public entry point
+template <bool General, bool Scalars>
+void run_steps(int steps);           // the loop
+template <bool General, bool Scalars>
+void stream_collide(const ForcingT& F);   // one StreamCollide launch
+void swap_buffers();                 // f_ <-> f_next_, h <-> h_next
+```
+
+`run(steps)`:
+
+1. picks the kernel variant: `Scalars` if there are scalars; else `General`
+   if there are boundary or porous cells, IBM bodies or a non-zero body
+   force; else the fast periodic path;
+2. calls `run_steps<General, Scalars>(steps)` between two `Kokkos::fence()`
+   and a timer;
+3. records the time and MLUPS = fluid cells × steps / seconds / 10⁶.
+
+`run_steps()` is the textbook loop:
+
+```cpp
+const ForcingT F = forcing();               // body force + buoyancy (+ IBM field)
+for (int step = 0; step < steps; ++step) {
+  if (!ibm_.empty()) ibm_forcing(F);        // IBM force field for this step
+  stream_collide<General, Scalars>(F);      // every cell: steps 1-5 of time_step.md
+  swap_buffers();                           // f* at t+1 becomes the next input
+  if (!ibm_.empty()) ibm_move();            // move the markers
+}
+```
+
+`stream_collide()` packs the scalars into a `ScalarSet`, then launches
+`StreamCollide` ([time_step.md](time_step.md)) as
+`parallel_for(RangePolicy(0, cells))`.
+
+## `forcing()` — building the force
+
+Builds the `Forcing` struct ([forcing.md](forcing.md)) on the host:
+
+- `f` = body force; for each buoyant scalar s (non-zero expansion and
+  gravity), $\mathbf{b}_s = -\mathbf{g}\beta_s$ and $\mathbf{f} \mathrel{-}= \mathbf{b}_s C_{0,s}$;
+- `c[s]` = the per-cell value view of each buoyant scalar (filled by the
+  scalar update every step);
+- with IBM bodies, `ib[3]` = the IBM force field views.
+
+The struct holds views (handles), so it is built once per `run()`; the IBM
+field it points to is refilled every step by `ibm_forcing()`.
+
+## Geometry and boundaries
+
+| Function | What it does |
+|---|---|
+| `add_boundary(b)` / `update_boundary(id, b)` | new / changed table entry (`make_bc_entry`) |
+| `add_porous(z)` / `update_porous(id, z)` | porous table entry (`make_porous_entry`) |
+| `set_geometry(ids)` | sets all cell ids, counts fluid cells, uploads to `flags_` |
+| `add_geometry(mesh or polygon, options)` | rasterises ([geometry.md](geometry.md)); a static body becomes a wall id via `add_body()`, a moving one an IBM body via `add_ibm_body()` |
+| `add_body(raster, options)` | marks inside cells, stores link fractions (unless `WallMethod::Staircase`), uploads |
+| `upload_ids()`, `upload_links()` | host → device copies |
+| `boundary_force(id, centre)` | `MomentumExchange` reduction ([momentum_exchange.md](momentum_exchange.md)), or `ibm_force()` for IBM bodies |
+
+## Fields and scalars
+
+| Function | Implemented with |
+|---|---|
+| `set_uniform`, `set_fields` | `fill_uniform`, `fill_from_fields` ([fields.md](fields.md)) |
+| `density`, `velocity` | `compute_moments` |
+| `total_mass` | `sum_populations(f_)` |
+| `add_scalar(D)` | allocates `h`, `h_next`, sets $\omega_s = 1/(D/c_s^2 + ½)$ |
+| `set_scalar_uniform`, `set_scalar` | `fill_scalar` ([scalar.md](scalar.md)) |
+| `scalar`, `total_scalar` | `compute_scalar`, `sum_populations(h)` |
+| `set_gravity`, `set_buoyancy` | stored, used by `forcing()` |
+
+## Debugging tips
+
+- `last_mlups()` after `run()` tells you whether a change slowed the kernel.
+  Compare with `examples/run.cpp` (`lattiflow_run`) on the same grid.
+- Everything that changes the geometry calls `upload_ids()`; if a new
+  boundary seems ignored, check that it was uploaded before `run()`.

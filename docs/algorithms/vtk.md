@@ -1,0 +1,45 @@
+# ParaView output — `src/vtk.cpp`
+
+[← index](README.md) · details: [methods §15](../methods.md#15-output-vtk-files) · API: `include/lattiflow/vtk.hpp`
+
+Writes VTK XML files that ParaView and VisIt open directly. No external
+library is needed.
+
+## Public functions
+
+| Function | Writes |
+|---|---|
+| `write_vtk(solver, path, options)` | one `.vti` image of the regular solver |
+| `write_vtk(refined_solver, path, options)` | a `.vtm` multiblock file plus one `.vti` per level in a folder |
+| `VtkSeries::write(solver)` | `prefix_000123.vti` for the current step, then rewrites the `.pvd` time collection |
+| `VtkSeries::add(file, t)` | adds an existing file to the collection |
+
+`VtkOptions` selects the fields (density, velocity, pressure, cell id,
+scalars) and the precision (Float32 by default, Float64 on request).
+
+## How a file is built
+
+1. `collect()` asks the solver for the chosen fields (`density()`,
+   `velocity()`, `scalar()`, `geometry()`), in double, C order.
+2. `write_image()` writes the XML header (extent, origin, spacing) and the
+   data as raw binary appended after it (little-endian, 64-bit size
+   headers): compact and fast.
+3. `write_atomically()` writes to `name.tmp` and renames it, so ParaView never
+   reads a half-written file.
+
+Conventions:
+
+- Regular solver: cell centres are the points of the image (point data).
+  Velocity always has 3 components (z = 0 in 2D) so ParaView's vector tools
+  work. Pressure is $p - p_0 = c_s^2(\rho - 1)$ in lattice units.
+- Refined solver: each level covers its bounding box with cell data at
+  spacing $2^{-L}$; cells the level does not own get `vtkGhostType = 32`
+  (hidden), so ParaView shows each region at its finest level. A `level`
+  array is added.
+- Numbers in XML use the "C" locale with 17 digits.
+
+## Debugging tips
+
+- Colour by `cell_id` to check the geometry and boundary ids.
+- Open the `.pvd` file (not the single `.vti`) to get the time series; it is
+  rewritten after every snapshot, so a running simulation can be opened.

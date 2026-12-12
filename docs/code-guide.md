@@ -2,7 +2,8 @@
 
 A guide for someone who wants to understand (or change) the source. The
 physics and formulas are in [methods.md](methods.md); this file explains where
-things are and in which order to read them.
+things are and in which order to read them. Each source file has its own page,
+with every function explained, in [algorithms/](algorithms/README.md).
 
 ## 1. The big picture
 
@@ -22,7 +23,9 @@ library (compiled once)         src/lattiflow.cpp                         Kokkos
                                 src/vtk.cpp                               file writers
    │
 Kokkos kernels (internal)       include/lattiflow/detail/stencils.hpp     velocity sets
-                                include/lattiflow/detail/solver_impl.hpp  regular solver
+                                include/lattiflow/detail/<step>.hpp       one file per algorithm step
+                                                                          (see the table in §2)
+                                include/lattiflow/detail/solver_impl.hpp  regular solver class
                                 include/lattiflow/detail/ibm.hpp          immersed boundary
                                 include/lattiflow/detail/refined_impl.hpp refined solver
 ```
@@ -36,17 +39,32 @@ CUDA compiler.
 1. **`include/lattiflow/lattiflow.hpp`**: the whole API with comments. Read it first;
    it tells you what the solver can do.
 2. **`include/lattiflow/detail/stencils.hpp`**: the velocity sets (short).
-3. **`include/lattiflow/detail/solver_impl.hpp`**, top to bottom:
-   - `geq()`: the equilibrium (methods §3);
-   - `pull_cell()` → `flow_cell()`: one cell's time step, the heart of the code
-     (methods §4–6, §9, §11);
-   - `StreamCollide`: the kernel that calls `flow_cell()` for every cell;
-   - `ScalarSet::update()`: scalar transport (methods §7);
-   - `KokkosSolver`: the class behind `lattiflow::Solver`. Start at `run()` and
-     `run_kernel()`; the rest are setters and getters.
-4. **`src/lattiflow.cpp`**: how `make_solver()` picks the lattice, device and
+3. **The algorithm, one file per step** in `include/lattiflow/detail/`, in the
+   order a time step uses them:
+
+   | File | What it holds | methods.md |
+   |---|---|---|
+   | `grid.hpp` | cell index, periodic `wrap()`, cell ↔ (x, y, z) | §4, §16 |
+   | `boundary_table.hpp` | cell ids, `BcEntry`, `make_bc_entry()` | §6, §7, §9 |
+   | `equilibrium.hpp` | `feq()` | §1 |
+   | `streaming.hpp` | `stream()`: pull from the upstream neighbour | §4 |
+   | `boundary.hpp` | `bounce_back()`, `anti_bounce_back()`, `interpolated_bb()`, `apply_boundaries()` | §6, §11 |
+   | `moments.hpp` | `density_momentum()`, `velocity()` | §1, §5 |
+   | `forcing.hpp` | `Forcing`, `guo_force()`, `porous_flow()` | §5, §8, §9 |
+   | `collision.hpp` | `collide()`: BGK + Guo source | §4, §5 |
+   | `scalar.hpp` | scalar equilibrium, boundaries, `ScalarSet::update()` | §7 |
+   | `time_step.hpp` | `flow_cell()` (steps 1–4 for one cell) and the `StreamCollide` kernel | §4 |
+   | `fields.hpp` | initial fields and outputs (ρ, u, total mass) | §3 |
+   | `momentum_exchange.hpp` | force and torque on walls | §12 |
+
+   `time_step.hpp` is the heart of the code: `flow_cell()` reads like the
+   textbook algorithm, one call per step.
+4. **`include/lattiflow/detail/solver_impl.hpp`**: `KokkosSolver`, the class
+   behind `lattiflow::Solver`. Start at `run()` and `run_steps()` (the time
+   loop); the rest are setters and getters.
+5. **`src/lattiflow.cpp`**: how `make_solver()` picks the lattice, device and
    precision (one template instantiation per combination).
-5. Then, depending on interest: `src/geometry.cpp` + the `add_body()` part of
+6. Then, depending on interest: `src/geometry.cpp` + the `add_body()` part of
    `KokkosSolver` (bodies, methods §10–12), `ibm.hpp` (methods §13),
    `refined_impl.hpp` (methods §14), `src/vtk.cpp` (methods §15).
 
@@ -55,14 +73,27 @@ CUDA compiler.
 `Solver::run(n)` → `KokkosSolver::run()`:
 
 1. choose the kernel variant (fast periodic / general / with scalars);
-2. `run_kernel()` loops `n` times:
-   - if there are IBM bodies: `ibm_forcing()` builds the IBM force field;
-   - launch `StreamCollide` over all cells:
-     for each cell, `flow_cell()` pulls the populations from the neighbours
-     (`pull_cell()`, with boundary rules), computes ρ and u, collides and
-     writes to the second buffer; then the scalars of the same cell;
-   - swap the two buffers (`std::swap(g_, g_next_)`);
-   - if there are IBM bodies: `ibm_move()` moves the markers.
+2. `run_steps()` loops `n` times:
+
+   ```cpp
+   for (int step = 0; step < steps; ++step) {
+     if (!ibm_.empty()) ibm_forcing(F);    // IBM force field (methods §13)
+     stream_collide<General, Scalars>(F);  // StreamCollide over all cells
+     swap_buffers();                       // f_ <-> f_next_
+     if (!ibm_.empty()) ibm_move();        // move the markers
+   }
+   ```
+
+   Inside `StreamCollide`, every cell runs `flow_cell()`:
+   1. `stream()` pulls $f_i$ from the upstream neighbours;
+   2. `apply_boundaries()` replaces what came from boundary cells;
+   3. `density_momentum()` and `velocity()` give ρ and u;
+   4. `collide()` relaxes towards `feq()` and adds the Guo force, and the
+      result is written to the second buffer;
+   5. then `ScalarSet::update()` does the same for the scalars of that cell.
+
+   All five steps run in one GPU kernel, so f is read and written once per
+   step (fast), while each step stays a separate, readable function.
 3. measure the time (MLUPS).
 
 Results (`density()`, `velocity()`, ...) are computed on demand from the
@@ -83,7 +114,7 @@ case. The template parameters are:
 | `General`, `Scalars` | `bool` | kernel variant (methods §4) |
 | `B` | 16, 32, 64 | block size of the refined solver |
 
-`flow_cell()` takes small lambdas (`nbr_id`, `nbr_g`, `own_g`, `store`) for its
+`flow_cell()` takes small lambdas (`nbr_id`, `nbr_f`, `own_f`, `store`) for its
 memory access. That way the regular solver (periodic grid) and the refined
 solver (blocks with halos) share the same physics code and only differ in how
 they find a neighbour.
@@ -92,7 +123,7 @@ they find a neighbour.
 
 | Member (`KokkosSolver`) | Shape | Content |
 |---|---|---|
-| `g_`, `g_next_` | (nx, ny, nz, Q) | shifted populations, two buffers |
+| `f_`, `f_next_` | (nx, ny, nz, Q) | populations $f_i$, two buffers |
 | `flags_` | (nx, ny, nz) | cell id: 0 fluid, 1–127 boundary, 128–255 porous |
 | `table_` | 256 entries | `BcEntry` per id (type, velocity, density, scalar BCs, porous data) |
 | `link_row_`, `link_q_` | per cell / per row | interpolated bounce-back fractions (only next to bodies) |
@@ -110,8 +141,9 @@ Host-side copies: `ids_host_` (the geometry, C order) and the IBM body list
   `(dim, x, y, z)`. The device layout may differ; conversion happens in
   `copy_cells()` and the `compute_*` kernels.
 - **Cell (i, j, k)** spans $[i, i+1)$ in each direction; its centre is $i + 1/2$.
-- **Shifted populations:** `g = f - w` (methods §3). When you see a
-  `+ w` or `- 1` that looks odd, it is usually this shift.
+- **Populations:** the code stores the textbook $f_i$ (methods §3), so every
+  formula in the code is the one in the textbook. Use double precision
+  (the default) for research.
 - **Errors:** invalid input throws `std::invalid_argument` (Python:
   `ValueError`) with a message that says what to do.
 
@@ -136,9 +168,9 @@ feature is used.
 ## 8. Adding something new
 
 - **A new boundary type:** add a `BcEntry` type constant, fill it in
-  `make_bc_entry()`, handle it in `pull_cell()` (and in `rebuild` if it can sit
+  `make_bc_entry()`, handle it in `apply_boundaries()` in `boundary.hpp` (and in `rebuild` if it can sit
   at a refinement interface).
-- **A new force:** add it to `Forcing::at()`; `flow_cell()` then applies it with
+- **A new force:** add it to `Forcing::at()` in `forcing.hpp`; `flow_cell()` then applies it with
   the Guo scheme and every output includes it.
 - **A new lattice:** add a struct to `stencils.hpp` (the `static_assert`
   checks it) and an instantiation in `src/lattiflow.cpp`.

@@ -54,8 +54,10 @@ enum class Lattice { D2Q9, D3Q19, D3Q27 };
 enum class Device { Auto, CPU, GPU };
 // Storage and arithmetic precision of the populations. Single is several
 // times faster on GPUs with weak FP64 (GeForce / workstation cards) and halves
-// memory. Lattiflow stores f_i - w_i ("shifted" populations), which keeps single
-// precision accurate for low-Mach flows. Results are always returned as double.
+// memory, but loses accuracy at very low Mach number (the populations f_i are
+// stored as they are, so small deviations from equilibrium lose digits).
+// Double is the default and the choice for research. Results are always
+// returned as double.
 enum class Precision { Double, Single };
 
 struct Config {

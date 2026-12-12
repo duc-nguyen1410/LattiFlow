@@ -1,0 +1,77 @@
+# Immersed boundary method — `include/lattiflow/detail/ibm.hpp`
+
+[← index](README.md) · physics: [methods §13](../methods.md#13-immersed-boundary-method-moving-bodies)
+
+Moving bodies cannot be walls of grid cells (they would have to change cells
+every step). With the immersed boundary method (IBM) the body is a set of
+**markers** on its surface; the fluid is pushed to follow the body by a force
+spread over the cells near the surface. No cell is marked solid.
+
+Lattiflow uses multi-direct forcing (Wang et al. 2008) with Peskin's 4-point
+delta function and prescribed rigid motion.
+
+## One step of IBM (inside the time loop)
+
+```mermaid
+flowchart TD
+    A["ibm_forcing()"] --> B["IbmMoments: ρ, u₀ = (j + F_other/2)/ρ<br/>in a box around each body"]
+    B --> C["f = 0, F_m = 0"]
+    C --> D["IbmInterpolate: u_m = Σ (u₀ + f/2ρ) δ(x − X_m)<br/>ΔF_m = 2ρ_m (U_m − u_m), F_m += ΔF_m"]
+    D --> E["IbmSpread: f(x) += ΔF_m w_m δ(x − X_m)"]
+    E --> F{"4 iterations?"}
+    F -- no --> D
+    F -- yes --> G["stream_collide() with f added to the force"]
+    G --> H["swap_buffers()"]
+    H --> I["ibm_move(): IbmMove, exact rigid motion"]
+```
+
+The iterations are needed because neighbouring markers' delta functions
+overlap; one pass leaves a slip velocity at the surface.
+
+## Constants
+
+| Name | Value | Meaning |
+|---|---|---|
+| `kIbmIterations` | 4 | multi-direct forcing iterations |
+| `kIbmSpacing` | 0.7 | largest marker spacing (cells) |
+| `kIbmRetraction` | 0.5 | markers moved this far inside the surface (Breugem 2012); calibrated on circular Couette flow, checked on Schäfer–Turek (both within 0.6 %) |
+
+## Functions and kernels
+
+| Name | Kind | What it does |
+|---|---|---|
+| `peskin4(r)` | device function | 1D 4-point delta $\phi(r)$, support $\lvert r\rvert < 2$; 3D delta = $\phi(r_x)\phi(r_y)\phi(r_z)$ |
+| `MarkerSet` | host struct | marker positions and weights (patch area / length) |
+| `make_markers(mesh or polygon, placement, spacing, retraction)` | host | split triangles (edges) until ≤ spacing, one marker per piece at its centroid, retract inward along the normal |
+| `merge_markers(set, h)` | host | merge markers in the same bin of size h (weighted mean position, summed weight) |
+| `BodyState`, `step_rotation()` | host / device | centre, velocity **V**, angular velocity **Ω**, rotation for one step (Rodrigues) |
+| `IbmMoments` | kernel | ρ and velocity without IBM force in the box around a body |
+| `IbmInterpolate` | kernel, per marker | interpolate velocity, compute ΔF_m, accumulate F_m |
+| `IbmSpread` | kernel, per marker | spread ΔF_m w_m to the cells (atomic adds) |
+| `IbmMove` | kernel, per marker | rigid motion: $\mathbf{X}_m \leftarrow \mathbf{c} + \mathbf{V} + R(\mathbf{X}_m - \mathbf{c})$ |
+
+In `solver_impl.hpp` ([solver.md](solver.md)): `add_ibm_body()`,
+`ibm_forcing()`, `ibm_move()` and `ibm_force()`.
+
+## Force on the body: `ibm_force(b, centre)`
+
+$$
+\mathbf{F}_{body} = -\sum_m \mathbf{F}_m w_m + V_b \frac{\Delta\mathbf{V}}{\Delta t},
+\qquad
+\mathbf{T}_{body} = -\sum_m (\mathbf{X}_m - \mathbf{x}_c)\times\mathbf{F}_m w_m .
+$$
+
+The second term is the inertia of the fluid inside the body (Uhlmann 2005).
+With a body force $\mathbf{G}$, subtract $\mathbf{G}V_b$ to get the drag.
+
+## Debugging tips
+
+- Fluid leaking through the body: too few iterations or markers too far
+  apart (spacing must stay below about one cell).
+- Drag a few % too high: check the retraction (without it the body acts
+  about half a cell larger).
+- A sudden start in a small periodic box makes the force oscillate (sound
+  waves); average over time.
+
+*This file will be restructured in stage 2 of the code reorganisation; this
+page will follow it.*

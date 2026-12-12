@@ -1,0 +1,105 @@
+# Lattiflow algorithms, file by file
+
+These pages explain the source code one file at a time: what each function
+computes, the formula, its arguments, and what to check when it goes wrong.
+Read them next to the code. The physics behind every formula (derivations,
+references, validation numbers) is in [../methods.md](../methods.md); the
+overall map of the code is in [../code-guide.md](../code-guide.md).
+
+All quantities are in lattice units (Δx = Δt = 1). Populations are the
+textbook $f_i$ ([methods §3](../methods.md#3-populations-and-precision)).
+
+## The time loop
+
+One call `solver.run(n)` runs `KokkosSolver::run_steps()`
+([solver.md](solver.md)):
+
+```mermaid
+flowchart TD
+    A["run(n)"] --> B{"step < n ?"}
+    B -- no --> Z["measure MLUPS, return"]
+    B -- yes --> C{"IBM bodies?"}
+    C -- yes --> D["ibm_forcing():<br/>IBM force field<br/>(ibm.md)"]
+    C -- no --> E
+    D --> E["stream_collide():<br/>StreamCollide kernel,<br/>one GPU thread per cell<br/>(time_step.md)"]
+    E --> F["swap_buffers():<br/>f_ ⇄ f_next_"]
+    F --> G{"IBM bodies?"}
+    G -- yes --> H["ibm_move():<br/>move markers"]
+    G -- no --> I["step += 1"]
+    H --> I
+    I --> B
+```
+
+## One cell inside the kernel
+
+`StreamCollide` runs this for every fluid cell (boundary cells are skipped).
+All five steps run in one GPU pass, so each population is read once and
+written once per time step; splitting them into functions costs no speed.
+
+```mermaid
+flowchart LR
+    S1["1 stream()<br/>f_i = f*_i(x − c_i)<br/>streaming.md"] --> S2["2 apply_boundaries()<br/>links from walls,<br/>inlets, outlets<br/>boundary.md"]
+    S2 --> S3["3 density_momentum()<br/>velocity()<br/>ρ, u (+F/2)<br/>moments.md"]
+    S3 --> S4["4 collide()<br/>BGK + Guo force<br/>collision.md"]
+    S4 --> S5["5 ScalarSet::update()<br/>scalars with ρu<br/>scalar.md"]
+```
+
+The force used in steps 3–4 comes from `Forcing::at()`
+([forcing.md](forcing.md)); a porous cell computes its velocity and drag with
+`porous_flow()` instead of `velocity()`.
+
+## Pages
+
+**Building blocks** (read in this order)
+
+| Page | Source file | Content |
+|---|---|---|
+| [lattice.md](lattice.md) | `detail/stencils.hpp` | velocity sets D2Q9, D3Q19, D3Q27, D2Q5, D3Q7 |
+| [grid.md](grid.md) | `detail/grid.hpp` | cell index, periodic wrap, memory layout |
+| [boundary_table.md](boundary_table.md) | `detail/boundary_table.hpp` | cell ids and the boundary table |
+| [equilibrium.md](equilibrium.md) | `detail/equilibrium.hpp` | `feq()` |
+| [streaming.md](streaming.md) | `detail/streaming.hpp` | `stream()` |
+| [boundary.md](boundary.md) | `detail/boundary.hpp` | bounce-back, anti-bounce-back, Bouzidi |
+| [moments.md](moments.md) | `detail/moments.hpp` | ρ, j, u |
+| [forcing.md](forcing.md) | `detail/forcing.hpp` | body force, buoyancy, Guo term, porous drag |
+| [collision.md](collision.md) | `detail/collision.hpp` | `collide()` |
+| [time_step.md](time_step.md) | `detail/time_step.hpp` | `flow_cell()` and the `StreamCollide` kernel |
+| [scalar.md](scalar.md) | `detail/scalar.hpp` | temperature / concentration |
+
+**Around the time step**
+
+| Page | Source file | Content |
+|---|---|---|
+| [fields.md](fields.md) | `detail/fields.hpp` | initial fields, outputs, total mass |
+| [momentum_exchange.md](momentum_exchange.md) | `detail/momentum_exchange.hpp` | force and torque on walls |
+| [solver.md](solver.md) | `detail/solver_impl.hpp` | the `KokkosSolver` class and its time loop |
+| [geometry.md](geometry.md) | `src/geometry.cpp` | STL / polygon rasterisation, link fractions |
+| [ibm.md](ibm.md) | `detail/ibm.hpp` | immersed boundary method (moving bodies) |
+| [refinement.md](refinement.md) | `detail/refined_impl.hpp` | block-structured grid refinement |
+| [vtk.md](vtk.md) | `src/vtk.cpp` | ParaView output |
+
+## Figures
+
+| Figure | Shows |
+|---|---|
+| ![](figures/d2q9.svg) | D2Q9 directions, weights and `opp(i)` |
+| ![](figures/pull_streaming.svg) | pull streaming |
+| ![](figures/bounce_back.svg) | half-way and interpolated bounce-back |
+| ![](figures/refinement_blocks.svg) | refinement blocks and halo |
+
+## How to debug with these pages
+
+1. **Find the step.** A wrong density near an outlet is step 2
+   (`anti_bounce_back`), a wrong velocity with a force is step 3 or 4, a
+   scalar leaking through a wall is step 5. The flowchart above tells you
+   which file.
+2. **Test one cell on the CPU.** Every step function is a plain
+   `KOKKOS_FORCEINLINE_FUNCTION`: you can call it from a small host program
+   with hand-made numbers (for example `feq<D2Q9, double>(1, 1.0, 0.01, 0, 0)`)
+   and compare with the formula on its page.
+3. **Run on OpenMP first.** Build with the OpenMP device
+   (`Config::device = Device::CPU`), where `printf` and a debugger work
+   inside kernels; switch to CUDA once the CPU result is right.
+4. **Check the invariants:** at rest, $f_i = w_i$; `total_mass()` is
+   constant in a closed or periodic box (to round-off in double); a uniform
+   scalar stays uniform.

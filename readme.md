@@ -103,6 +103,7 @@ Lattiflow/
 ├── CMakePresets.json                 cmake --preset release | debug
 ├── docs/methods.md                   numerical methods (formulas, references)
 ├── docs/code-guide.md                how to read the source
+├── docs/algorithms/                  one page per source file, with figures
 ├── docs/*.png                        images for this readme
 ├── third_party/                      Kokkos tarball, downloaded by setup (not in git)
 └── backup/                           local copies of files before edits (not in git)
@@ -580,7 +581,7 @@ compiled with Kokkos/CUDA, so your own code needs nothing but the header.
 
 BGK lattice Boltzmann with pull streaming fused into the collision kernel
 (one read and one write of the populations per time step, two buffers),
-shifted populations for accurate single precision, Guo forcing, half-way
+textbook populations f_i (double precision by default), Guo forcing, half-way
 bounce-back walls, anti-bounce-back pressure outlets, interpolated
 bounce-back for curved bodies, the immersed boundary method for moving
 bodies, Guo–Zhao porous zones, and block-structured static refinement with
@@ -590,6 +591,9 @@ moment-based level coupling.
   with formulas, parameters, limitations, references and the code location.
 - **[docs/code-guide.md](docs/code-guide.md)**: how the source is organised,
   in which order to read it, and what happens in one time step.
+- **[docs/algorithms/](docs/algorithms/README.md)**: one page per source file,
+  with each function's formula, arguments and debugging tips, plus
+  flowcharts and figures.
 
 **Memory:** two copies of the populations plus one byte per cell for the
 geometry: `2 × cells × Q × bytes + cells` (8 bytes for double, 4 for single).
@@ -631,29 +635,58 @@ ParaView uses) and compare it value by value with the solver's arrays.
 | Porous: block inside a refined box | regular solver on the fine grid | 9.7·10⁻⁴ |
 | Refined grid: heated cavity Ra = 10⁴, hot and cold walls refined | Nu = 2.243 (de Vahl Davis) | 2.2446 (+0.07 %) |
 
-Mass is conserved to round-off in double precision (≤ 10⁻¹⁵) and to ~10⁻⁸ in
-single precision.
+Mass is conserved to round-off: the relative drift stays below 10⁻¹² in double
+precision and reaches 10⁻⁵–10⁻⁴ in single precision over long runs (measured
+values in [docs/methods.md §3](docs/methods.md#3-populations-and-precision)).
 
 ## Performance
 
-Measured with `lattiflow_run` on an RTX 2000 Ada (16 GB) and a 32-thread CPU, WSL2
-(MLUPS = million lattice-cell updates per second; run-to-run variation is about
-±10 % on this machine):
+![Lattiflow speed, GPU vs CPU](docs/performance.png)
 
-| Case | GPU double | GPU single | GPU single + walls | CPU double | CPU single |
-|---|---|---|---|---|---|
-| D2Q9, 2048² | 297 | **1200–1390** | 1115 | 105 | 111 |
-| D3Q19, 192³ (CPU 128³) | 160 | **540–556** | 518 | 33 | 34 |
-| D3Q27, 192³ | 121 | **535** | 378 | – | – |
-| D3Q19, 320³ (4.6 GiB) | – | **586** | – | – | – |
+Measured with `lattiflow_run` (periodic shear wave, best of 3 runs) on an
+NVIDIA RTX 2000 Ada (16 GB) and an Intel i9-14900 (32 threads), WSL2. MLUPS =
+million lattice-cell updates per second. To repeat on your machine, after
+`bash scripts/build.sh release` and inside the `LattiFlow` conda env:
 
-On GeForce / workstation GPUs, which run FP64 at 1/64 of the FP32 rate,
-**single precision is 3.5–4.7× faster** and is the recommended choice for
-production runs. Data-centre GPUs (A100/H100) have full-rate FP64. On the CPU
-both precisions run at about the same speed. The boundary-aware kernel costs
-4–7 % for D2Q9/D3Q19 in single precision, more for D3Q27 and in double.
-Small domains that fit in the GPU's L2 cache run faster still: the
-800 × 200 cylinder runs at about 2,500–3,000 MLUPS.
+```bash
+bash scripts/bench_gpu_vs_cpu.sh      # about 20 min, writes docs/performance.csv
+python scripts/plot_performance.py    # writes docs/performance.png
+```
+
+Largest grid of each lattice (all points are in [docs/performance.csv](docs/performance.csv)):
+
+| Case | GPU double | GPU single | CPU double | CPU single |
+|---|---|---|---|---|
+| D2Q9, 4096² (16.8 M cells) | 783 | **2,689** | 171 | 214 |
+| D3Q19, 256³ (16.8 M cells) | 380 | **1,337** | 51 | 57 |
+| D3Q27, 192³ (7.1 M cells) | 288 | **936** | 27 | 32 |
+| D2Q9, 2048², walls + body force | 472 | **2,730** | 96 | 103 |
+
+The same runs as wall-clock time, in seconds per 1,000 time steps
+(= cells / MLUPS / 1000):
+
+| Case | GPU double | GPU single | CPU double | CPU single |
+|---|---|---|---|---|
+| D2Q9, 4096² | 21.4 | **6.2** | 98 | 78 |
+| D3Q19, 256³ | 44.2 | **12.5** | 329 | 294 |
+| D3Q27, 192³ | 24.6 | **7.6** | 267 | 223 |
+| D2Q9, 2048², walls + body force | 8.9 | **1.5** | 44 | 41 |
+
+- **GPU vs CPU:** the GPU is 13–30× faster in single precision and 5–11× in
+  double (the gap grows with the lattice size Q).
+- **Single vs double on the GPU: 3.3–3.5×.** GeForce / workstation GPUs run
+  FP64 at 1/64 of the FP32 rate, so double precision is limited by arithmetic,
+  not memory, and its speed does not change with grid size. Data-centre GPUs
+  (A100/H100) have full-rate FP64. On the CPU both precisions run at about the
+  same speed (memory-bound).
+- **Walls and body force** (the boundary-aware kernel) cost 2 % in single
+  precision and 40 % in double, where the extra arithmetic counts.
+- **Small grids:** 2D grids whose populations fit in the GPU's L2 cache run
+  much faster in single precision (8,200–10,700 MLUPS at 256² and 512²).
+- **CPU threads:** 32 threads was fastest on this machine (D2Q9 1024², double:
+  96 / 162 / 147 / 194 / 196 MLUPS with 4 / 8 / 16 / 24 / 32 threads).
+- The code restructure into one file per step (textbook `f`) kept the speed:
+  0.98–1.07× the previous version on the same cases.
 
 **With scalars** (GPU, single precision, walls, best of 3 runs). The scalars are
 updated inside the flow kernel: the advecting velocity stays in registers and

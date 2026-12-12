@@ -1,0 +1,62 @@
+// Grid indexing helpers shared by every kernel: cell index type, periodic
+// wrap, flat index -> (x, y, z), device memory query, cell-id copy.
+#pragma once
+
+#include <Kokkos_Core.hpp>
+
+#include <cstddef>
+#include <limits>
+#include <type_traits>
+
+namespace lattiflow::detail {
+
+// Cell index. 32-bit on purpose (cheaper index arithmetic on GPUs); 2^31 cells
+// is far beyond what fits in one device's memory (the constructor checks).
+using index_t = int;
+
+// Free memory on the device that Exec runs on (max size_t if unknown).
+template <class Exec>
+std::size_t free_device_bytes() {
+#if defined(KOKKOS_ENABLE_CUDA)
+  if constexpr (std::is_same_v<Exec, Kokkos::Cuda>) {
+    std::size_t free_b = 0, total_b = 0;
+    if (cudaMemGetInfo(&free_b, &total_b) == cudaSuccess) return free_b;
+  }
+#endif
+  return std::numeric_limits<std::size_t>::max();
+}
+
+// Periodic wrap for a shift of at most one cell (cheaper than %).
+KOKKOS_FORCEINLINE_FUNCTION int wrap(int v, int n) { return v < 0 ? v + n : (v >= n ? v - n : v); }
+
+// Map a flat cell index to (x, y, z) so that consecutive indices touch
+// consecutive memory for the view's layout:
+//   LayoutLeft  (GPU): x fastest  -> coalesced loads/stores across a warp
+//   LayoutRight (CPU): z fastest  -> each thread walks contiguous memory
+template <class Layout>
+KOKKOS_FORCEINLINE_FUNCTION void cell_coords(index_t idx, int nx, int ny, int nz, int& x, int& y,
+                                             int& z) {
+  if constexpr (std::is_same_v<Layout, Kokkos::LayoutLeft>) {
+    x = idx % nx;
+    idx /= nx;
+    y = idx % ny;
+    z = idx / ny;
+  } else {
+    z = idx % nz;
+    idx /= nz;
+    y = idx % ny;
+    x = idx / ny;
+  }
+}
+
+// Copy cell ids between a C-ordered view and the device-layout flag view.
+template <class Exec, class Dst, class Src>
+void copy_cells(const Dst& dst, const Src& src) {
+  const int nx = dst.extent(0), ny = dst.extent(1), nz = dst.extent(2);
+  Kokkos::parallel_for(
+      "lattiflow::copy_cells",
+      Kokkos::MDRangePolicy<Exec, Kokkos::Rank<3>>({0, 0, 0}, {nx, ny, nz}),
+      KOKKOS_LAMBDA(const int x, const int y, const int z) { dst(x, y, z) = src(x, y, z); });
+}
+
+}  // namespace lattiflow::detail

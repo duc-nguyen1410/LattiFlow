@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 340" font-family="Helvetica, Arial, sans-serif" font-size="14">
+  <rect width="700" height="340" fill="white"/>
+  <text x="20" y="24" font-weight="bold">(a) Blocks: one split into 4 children</text>
+  <!-- 3x2 coarse blocks of 120 px -->
+  <g fill="none" stroke="#333" stroke-width="2">
+    <rect x="30" y="40" width="120" height="120"/>
+    <rect x="150" y="40" width="120" height="120"/>
+    <rect x="30" y="160" width="120" height="120"/>
+    <rect x="150" y="160" width="120" height="120"/>
+  </g>
+  <!-- refined block children -->
+  <g fill="#e8f1f8" stroke="#0072B2" stroke-width="1.5">
+    <rect x="150" y="40" width="60" height="60"/><rect x="210" y="40" width="60" height="60"/>
+    <rect x="150" y="100" width="60" height="60"/><rect x="210" y="100" width="60" height="60"/>
+  </g>
+  <text x="62" y="105">L = 0</text>
+  <text x="160" y="76" font-size="12" fill="#0072B2">L = 1</text>
+  <text x="62" y="225">L = 0</text>
+  <text x="182" y="225">L = 0</text>
+  <text x="30" y="305" font-size="12">Each block: B×B cells (B = 16, 32 or 64).</text>
+  <text x="30" y="322" font-size="12">Neighbours differ by at most one level (2:1 balance).</text>
+
+  <!-- (b) block with halo -->
+  <text x="340" y="24" font-weight="bold">(b) One block with its one-cell halo</text>
+  <g stroke="#bbb" fill="#f4f4f4">
+    <rect x="360" y="45" width="240" height="240"/>
+  </g>
+  <rect x="380" y="65" width="200" height="200" fill="white" stroke="#333" stroke-width="2"/>
+  <!-- interior grid lines (8x8 shown for B) -->
+  <g stroke="#ddd">
+    <line x1="405" y1="65" x2="405" y2="265"/><line x1="430" y1="65" x2="430" y2="265"/>
+    <line x1="455" y1="65" x2="455" y2="265"/><line x1="480" y1="65" x2="480" y2="265"/>
+    <line x1="505" y1="65" x2="505" y2="265"/><line x1="530" y1="65" x2="530" y2="265"/>
+    <line x1="555" y1="65" x2="555" y2="265"/>
+    <line x1="380" y1="90" x2="580" y2="90"/><line x1="380" y1="115" x2="580" y2="115"/>
+    <line x1="380" y1="140" x2="580" y2="140"/><line x1="380" y1="165" x2="580" y2="165"/>
+    <line x1="380" y1="190" x2="580" y2="190"/><line x1="380" y1="215" x2="580" y2="215"/>
+    <line x1="380" y1="240" x2="580" y2="240"/>
+  </g>
+  <rect x="360" y="45" width="20" height="240" fill="#F0E442" opacity="0.6"/>
+  <text x="440" y="170">interior B×B</text>
+  <text x="610" y="60" font-size="12">halo ring</text>
+  <text x="610" y="76" font-size="12">(B+2)^d cells</text>
+  <text x="330" y="305" font-size="12">Same-level neighbour: read its cells directly (no copy).</text>
+  <text x="330" y="322" font-size="12">Yellow halo facing a coarser/finer level: filled by HaloFill.</text>
+</svg>

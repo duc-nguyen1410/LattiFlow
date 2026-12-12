@@ -1,0 +1,70 @@
+# Bodies: STL meshes and polygons — `src/geometry.cpp`
+
+[← index](README.md) · physics: [methods §10](../methods.md#10-bodies-rasterisation-of-stl-meshes-and-polygons) · API: `include/lattiflow/geometry.hpp`
+
+`add_geometry()` turns a closed surface (triangle mesh in 3D, polygon in 2D)
+into grid information: which cells are inside the body, and where the surface
+cuts the links of the fluid cells next to it.
+
+## Pipeline
+
+```mermaid
+flowchart LR
+    A["Mesh / Polygon<br/>(load_stl, sphere_mesh,<br/>circle_polygon)"] --> B["Placement:<br/>x_lattice = s·x + o"]
+    B --> C["fill_rows():<br/>ray parity → inside cells"]
+    C --> D["make_links():<br/>link fractions q"]
+    D --> E["Raster {inside, links}"]
+    E --> F{"moving body?"}
+    F -- no --> G["add_body(): wall id +<br/>interpolated bounce-back<br/>(boundary.md)"]
+    F -- yes --> H["add_ibm_body(): markers<br/>(ibm.md)"]
+```
+
+## Shapes
+
+| Function | Result |
+|---|---|
+| `load_stl(path)` | `Mesh` from binary or ASCII STL. Binary is detected by file size ($84 + 50 \times$ triangles), not by the "solid" header (many binary files start with it too). Duplicate vertices are merged (`vertex_id`). |
+| `save_stl(mesh, path)` | binary STL |
+| `sphere_mesh(centre, r, subdivisions)` | icosphere |
+| `circle_polygon(centre, r, points)` | regular polygon |
+
+## `detail::rasterize(shape, placement, n, dirs) → Raster`
+
+1. **Place** the shape: $\mathbf{x}_{lattice} = s\,\mathbf{x} + \mathbf{o}$.
+2. **Inside cells — `fill_rows()`.** For every row of cell centres along x, a
+   ray along +x is intersected with all triangles (2D: edges). Sorting the
+   crossings, the cells between the 1st and 2nd, 3rd and 4th, ... crossings are
+   inside (even–odd rule). A tiny offset (≈10⁻⁷ cells) keeps the ray off mesh
+   edges and vertices, where a crossing could be counted twice. The mesh must
+   be watertight; triangle orientation does not matter.
+3. **Link fractions — `make_links()`.** For each inside cell s and direction
+   k, the fluid cell $\mathbf{f} = \mathbf{s} - \mathbf{c}_k$ gets the fraction
+   $q$ of its link $\mathbf{f} \to \mathbf{f} + \mathbf{c}_k$ where the segment
+   first meets the surface (Möller–Trumbore ray–triangle test in 3D,
+   segment–segment in 2D). Triangles are binned (4×4×4 cells) for speed. No
+   hit (grazing link) → $q = ½$; $q$ is kept ≥ 10⁻³.
+
+`Raster`:
+
+| Field | Meaning |
+|---|---|
+| `inside` | cell indices (C order) whose centre is inside |
+| `links` | `{cell, dir, q}` for each fluid-cell link that hits the body |
+
+The body is not wrapped periodically: parts outside the grid are cut off.
+
+## What the solver does with it
+
+- **Static body** (`WallMethod::Auto` or `Interpolated`): `add_body()` gives
+  the inside cells a new wall id and stores the link fractions in
+  `link_row_` / `link_q_`; the kernel then uses `interpolated_bb()`.
+  `WallMethod::Staircase` keeps plain bounce-back.
+- **Moving body** (a velocity or angular velocity given, or `WallMethod::IBM`):
+  the cells stay fluid and the surface becomes IBM markers.
+
+## Debugging tips
+
+- "the body covers no cell centre": check the placement (scale, offset) —
+  a body smaller than a cell, or outside the grid.
+- Holes in the mesh give stripes of wrongly inside/outside cells along x:
+  write `cell_id` to VTK and look ([vtk.md](vtk.md)); repair the STL.

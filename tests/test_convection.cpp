@@ -212,7 +212,9 @@ void salt_fingers(Device d) {
   check(std::abs(ra_c / theory - 1) < 2e-2, "|Ra_S,c / theory - 1| = %.2e (< 2e-2)",
         std::abs(ra_c / theory - 1));
   // Same stratification with equal diffusivities: no double diffusion, stable.
-  const double s_equal = growth_rate(d, H, nu, finger_layer(3700, 1.0, H, nu), 80000);
+  // The mode decays fast (1e-5 to 1e-13 in 10000 steps) and then sits at the
+  // round-off floor, so fit over steps 2000-4000, while it is still decaying.
+  const double s_equal = growth_rate(d, H, nu, finger_layer(3700, 1.0, H, nu), 8000);
   check(s_equal < 0, "equal diffusivities at Ra_S = 3700: growth rate %.2e (< 0, stable)",
         s_equal);
 }

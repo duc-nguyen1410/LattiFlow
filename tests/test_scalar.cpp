@@ -92,7 +92,8 @@ void sine_mode(Lattice l, Precision p, Device d, double U) {
         std::abs(amp - amp_exact) / amp_exact);
   if (U != 0) check(std::abs(dphase) < 1e-2, "phase error %.2e rad (< 1e-2)", std::abs(dphase));
   const double drift = std::abs(sim->total_scalar() - s0) / s0;
-  check(drift < (sp ? 1e-6 : 1e-12), sp ? "scalar drift %.2e (< 1e-6)" : "scalar drift %.2e (< 1e-12)",
+  // Single: round-off of h ~ w_i C every step (methods §3); measured up to 4.7e-5.
+  check(drift < (sp ? 3e-4 : 1e-12), sp ? "scalar drift %.2e (< 3e-4)" : "scalar drift %.2e (< 1e-12)",
         drift);
 }
 

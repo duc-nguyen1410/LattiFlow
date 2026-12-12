@@ -1,0 +1,83 @@
+// Hydrodynamic force and torque on a wall by momentum exchange
+// (docs/methods.md §12, Ladd 1994; Mei et al. 2002 for curved walls).
+//
+// Every link from a fluid cell x along c_k into a cell of the wall carries
+// the momentum c_k (f*_k(x) + f_i(x)) per step, with f_i (i = opp(k)) the
+// population bounced back into x (interpolated where link fractions exist):
+//
+//   F = sum_links c_k (f*_k(x) + f_i(x)),   T = sum_links r x (...),
+//
+// with the torque arm r = x + q c_k - centre (the wall point).
+#pragma once
+
+#include <Kokkos_Core.hpp>
+
+#include "lattiflow/detail/boundary.hpp"
+#include "lattiflow/detail/boundary_table.hpp"
+#include "lattiflow/detail/grid.hpp"
+#include "lattiflow/detail/stencils.hpp"
+
+namespace lattiflow::detail {
+
+template <class S, class Real, class FView, class FlagView, class TableView, class LinkIdx,
+          class LinkQ>
+struct MomentumExchange {
+  using value_type = double[];
+  using size_type = int;
+  using Layout = typename FView::array_layout;
+  int value_count = 6;  // Fx, Fy, Fz, Tx, Ty, Tz
+  FView f;              // post-collision populations f*
+  FlagView flags;
+  TableView table;
+  LinkIdx link_row;
+  LinkQ link_q;
+  CellId id;  // the wall
+  int nx, ny, nz;
+  double centre[3];
+
+  KOKKOS_FUNCTION void init(value_type v) const {
+    for (int k = 0; k < 6; ++k) v[k] = 0;
+  }
+  KOKKOS_FUNCTION void join(value_type dst, const value_type src) const {
+    for (int k = 0; k < 6; ++k) dst[k] += src[k];
+  }
+  KOKKOS_FUNCTION void operator()(const index_t idx, value_type acc) const {
+    int x, y, z;
+    cell_coords<Layout>(idx, nx, ny, nz, x, y, z);
+    if (is_boundary(flags(x, y, z))) return;
+    const int row = link_row.data() != nullptr ? link_row(x, y, z) : -1;
+    const auto links = make_link_fns(
+        [&](int k) { return row >= 0 ? double(link_q(row, k)) : -1.0; },
+        [&](int k) {  // x - c_k
+          return double(f(wrap(x - S::cx(k), nx), wrap(y - S::cy(k), ny),
+                          S::dim == 3 ? wrap(z - S::cz(k), nz) : 0, k));
+        },
+        [&](int k) {
+          return !is_boundary(flags(wrap(x - S::cx(k), nx), wrap(y - S::cy(k), ny),
+                                    S::dim == 3 ? wrap(z - S::cz(k), nz) : 0));
+        });
+    for (int k = 1; k < S::Q; ++k) {
+      // downstream cell x + c_k: is it part of the wall?
+      const int xs = wrap(x + S::cx(k), nx), ys = wrap(y + S::cy(k), ny);
+      const int zs = S::dim == 3 ? wrap(z + S::cz(k), nz) : 0;
+      if (flags(xs, ys, zs) != id) continue;
+      const int i = S::opp(k);
+      const BcEntry<double> b{kBcBounceBack, double(table(id).ux), double(table(id).uy),
+                              double(table(id).uz), double(table(id).rho)};
+      const double fk = f(x, y, z, k), fi = f(x, y, z, i);
+      const double plain = bounce_back<S>(i, fk, b);
+      const double back = interpolated_bb<double>(links, k, i, fk, fi, plain);
+      const double m = fk + back;  // f*_k + f_i
+      const double c[3] = {double(S::cx(k)), double(S::cy(k)), double(S::cz(k))};
+      const double q = row >= 0 && link_q(row, k) >= 0 ? double(link_q(row, k)) : 0.5;
+      const double r[3] = {x + 0.5 + q * c[0] - centre[0], y + 0.5 + q * c[1] - centre[1],
+                           (S::dim == 3 ? z + 0.5 + q * c[2] : 0.0) - centre[2]};
+      for (int a = 0; a < 3; ++a) acc[a] += m * c[a];
+      acc[3] += m * (r[1] * c[2] - r[2] * c[1]);
+      acc[4] += m * (r[2] * c[0] - r[0] * c[2]);
+      acc[5] += m * (r[0] * c[1] - r[1] * c[0]);
+    }
+  }
+};
+
+}  // namespace lattiflow::detail

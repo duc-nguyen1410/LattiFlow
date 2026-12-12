@@ -1,30 +1,27 @@
-// Kokkos implementation of lattiflow::Solver. Internal header: only the lattiflow
-// library compiles it, so user code never needs Kokkos or a CUDA compiler.
+// Kokkos implementation of lattiflow::Solver, the regular (uniform-grid)
+// solver. Internal header: only the lattiflow library compiles it, so user
+// code never needs Kokkos or a CUDA compiler.
 //
-// Populations are stored *shifted*: g_i = f_i - w_i (the rest state rho = 1,
-// u = 0 maps to g = 0). The values kept in memory are then small deviations,
-// so single precision keeps far more significant digits (Skordos 1993;
-// Lehmann et al. 2022). The BGK update has the same form for g because the
-// shift is a constant that cancels in g + omega (g_eq - g).
+// The algorithm is split into one file per step (docs/algorithms/):
+//   stencils.hpp .......... lattices D2Q9, D3Q19, D3Q27, D2Q5, D3Q7
+//   grid.hpp .............. indexing, periodic wrap
+//   boundary_table.hpp .... what each cell id means (wall, outlet, porous)
+//   equilibrium.hpp ....... f^eq
+//   streaming.hpp ......... f_i(x) = f*_i(x - c_i)
+//   boundary.hpp .......... bounce-back, anti-bounce-back, Bouzidi
+//   moments.hpp ........... rho, u
+//   forcing.hpp ........... body force, buoyancy, Guo term, porous drag
+//   collision.hpp ......... BGK + Guo forcing
+//   time_step.hpp ......... the steps of one cell in order + the kernel
+//   scalar.hpp ............ advection-diffusion of scalars
+//   fields.hpp ............ initial states and outputs
+//   momentum_exchange.hpp . force and torque on walls
+//   ibm.hpp ............... immersed boundary method (moving bodies)
+// This file: the Solver class that owns the memory and runs the time loop
+// (KokkosSolver::run_steps).
 //
-// Boundaries (pull scheme, boundary half-way between fluid and boundary cell):
-//   wall / velocity : g_i(x) = g*_opp(i)(x) + 6 w_i rho_w (c_i . u_w)
-//   pressure        : g_i(x) = -g*_opp(i)(x) + 2 w_i [rho_w (1 + 4.5 (c_i.u)^2 - 1.5 u.u) - 1]
-// where g* is the post-collision value of the previous step at the same fluid
-// cell and u the local fluid velocity (anti-bounce-back).
-// Body force: Guo et al. (2002) forcing.
-//
-// The formulas of every method in this file (and the references) are in
-// docs/methods.md; the section numbers below (e.g. "methods.md §6") point there.
-//
-// Contents, in order:
-//   BcEntry, porous_flow, Forcing ....... boundary table, porous drag, force (§5, §6, §9)
-//   flow_cell, pull_cell ................ one cell: stream + collide (§4, §6, §11)
-//   StreamCollide ....................... the time-step kernel (§4)
-//   ScalarSet ........................... scalar transport, fused (§7)
-//   fill_* / compute_* / sum_shifted .... initial states and outputs
-//   MomentumExchange .................... force and torque on walls (§12)
-//   KokkosSolver ........................ the Solver class (+ IBM, §13, ibm.hpp)
+// Populations are the textbook f_i (rho = sum_i f_i), stored in Real
+// (double or float). Formulas and references: docs/methods.md.
 #pragma once
 
 #include <Kokkos_Core.hpp>
@@ -41,813 +38,22 @@
 #include <type_traits>
 #include <utility>
 
+#include "lattiflow/detail/boundary.hpp"
+#include "lattiflow/detail/boundary_table.hpp"
+#include "lattiflow/detail/collision.hpp"
+#include "lattiflow/detail/equilibrium.hpp"
+#include "lattiflow/detail/fields.hpp"
+#include "lattiflow/detail/forcing.hpp"
+#include "lattiflow/detail/grid.hpp"
+#include "lattiflow/detail/moments.hpp"
+#include "lattiflow/detail/momentum_exchange.hpp"
+#include "lattiflow/detail/scalar.hpp"
 #include "lattiflow/detail/stencils.hpp"
+#include "lattiflow/detail/streaming.hpp"
+#include "lattiflow/detail/time_step.hpp"
 #include "lattiflow/lattiflow.hpp"
 
-namespace lattiflow::detail {
-
-// Cell index. 32-bit on purpose (cheaper index arithmetic on GPUs); 2^31 cells
-// is far beyond what fits in one device's memory (the constructor checks).
-using index_t = int;
-
-// Free memory on the device that Exec runs on (max size_t if unknown).
-template <class Exec>
-std::size_t free_device_bytes() {
-#if defined(KOKKOS_ENABLE_CUDA)
-  if constexpr (std::is_same_v<Exec, Kokkos::Cuda>) {
-    std::size_t free_b = 0, total_b = 0;
-    if (cudaMemGetInfo(&free_b, &total_b) == cudaSuccess) return free_b;
-  }
-#endif
-  return std::numeric_limits<std::size_t>::max();
-}
-
-// Boundary behaviour (and porous zones) as stored on the device.
-enum : int { kBcBounceBack = 0, kBcPressure = 1, kBcPorous = 2 };
-enum : int { kScZeroFlux = 0, kScValue = 1, kScOutflow = 2 };
-template <class Real>
-struct BcEntry {
-  int type = kBcBounceBack;
-  Real ux = 0, uy = 0, uz = 0, rho = 1;
-  int scalar_type[kMaxScalars] = {};    // per scalar
-  Real scalar_value[kMaxScalars] = {};  // per scalar
-  // porous zones (level-0 lattice units): porosity, 1 / K, F_eps / sqrt(K)
-  Real porosity = 1, inv_k = 0, fe = 0;
-};
-constexpr int kMaxBoundaryIds = 256;
-
-// Cell ids: 0 = fluid, 1 .. kFirstPorousId - 1 = boundaries (not updated),
-// kFirstPorousId .. 255 = porous zones (fluid cells with drag).
-KOKKOS_FORCEINLINE_FUNCTION constexpr bool is_boundary(CellId id) {
-  return id != kFluid && id < kFirstPorousId;
-}
-
-// Porous zone entry (Guo & Zhao 2002). The Forchheimer coefficient defaults to
-// Ergun's F_eps = 1.75 / sqrt(150 eps^3).
-template <class Real>
-BcEntry<Real> make_porous_entry(const PorousZone& z) {
-  if (!(z.porosity > 0.0 && z.porosity <= 1.0))
-    throw std::invalid_argument("lattiflow: porosity must be in (0, 1]");
-  if (!(z.permeability > 0.0))
-    throw std::invalid_argument("lattiflow: permeability must be > 0");
-  const double fe = z.forchheimer >= 0.0 ? z.forchheimer
-                                         : 1.75 / std::sqrt(150.0 * std::pow(z.porosity, 3));
-  BcEntry<Real> e;
-  e.type = kBcPorous;
-  e.porosity = Real(z.porosity);
-  e.inv_k = Real(1.0 / z.permeability);
-  e.fe = Real(fe / std::sqrt(z.permeability));
-  return e;
-}
-
-// Porous cell, Guo & Zhao (2002), generalized lattice Boltzmann model for the
-// Brinkman-Forchheimer equation. From the momentum j = sum_i c_i f_i and the
-// body force per volume Fb (body force + buoyancy), the superficial velocity
-//   u = v / (c0 + sqrt(c0^2 + c1 |v|)),  v = (j + eps Fb / 2) / rho,
-//   c0 = (1 + eps nu / (2 K)) / 2,  c1 = eps F_eps / (2 sqrt(K)),
-// and the total force F = -rho eps (nu / K + F_eps |u| / sqrt(K)) u + eps Fb.
-// nuk = nu / K and fe = F_eps / sqrt(K) in the lattice units of the level.
-template <class Real>
-KOKKOS_FORCEINLINE_FUNCTION void porous_flow(Real rho, const Real* j, const Real* Fb, Real eps,
-                                             Real nuk, Real fe, Real* u, Real* F) {
-  Real v[3], vm2 = 0;
-  for (int a = 0; a < 3; ++a) {
-    v[a] = (j[a] + Real(0.5) * eps * Fb[a]) / rho;
-    vm2 += v[a] * v[a];
-  }
-  const Real c0 = Real(0.5) * (Real(1) + Real(0.5) * eps * nuk), c1 = Real(0.5) * eps * fe;
-  const Real vm = Kokkos::sqrt(vm2);
-  const Real den = c0 + Kokkos::sqrt(c0 * c0 + c1 * vm);
-  const Real um = vm / den;
-  for (int a = 0; a < 3; ++a) {
-    u[a] = v[a] / den;
-    F[a] = -rho * eps * (nuk + fe * um) * u[a] + eps * Fb[a];
-  }
-}
-
-// Boundary table entry from the public description (both solvers).
-template <class Real>
-BcEntry<Real> make_bc_entry(const Boundary& b, int dim) {
-  if (!(b.density > 0.0)) throw std::invalid_argument("lattiflow: boundary density must be > 0");
-  BcEntry<Real> e;
-  e.type = b.type == BoundaryType::Pressure ? kBcPressure : kBcBounceBack;
-  e.ux = Real(b.velocity[0]);
-  e.uy = Real(b.velocity[1]);
-  e.uz = Real(dim == 3 ? b.velocity[2] : 0.0);
-  e.rho = Real(b.density);
-  for (int s = 0; s < kMaxScalars; ++s) {
-    ScalarBC sbc = b.scalar_bc[s];
-    if (sbc == ScalarBC::Auto)
-      sbc = b.type == BoundaryType::Velocity   ? ScalarBC::Value
-            : b.type == BoundaryType::Pressure ? ScalarBC::Outflow
-                                               : ScalarBC::ZeroFlux;
-    e.scalar_type[s] = sbc == ScalarBC::Value     ? kScValue
-                       : sbc == ScalarBC::Outflow ? kScOutflow
-                                                  : kScZeroFlux;
-    e.scalar_value[s] = Real(b.scalar_value[s]);
-  }
-  return e;
-}
-
-// Body force per cell: a uniform part plus Boussinesq buoyancy from the
-// scalars,  F = f + sum_{s < n} b_s C_s(x),  with b_s = -g beta_s and the
-// reference values folded into f (f = F_body + sum_s g beta_s C0_s).
-// C_s(x) is the value the scalar step stored in the previous time step.
-template <class Real, class CView>
-struct Forcing {
-  Real f[3] = {0, 0, 0};
-  int n = 0;  // scalars 0..n-1 act on the flow
-  Real b[kMaxScalars][3] = {};
-  CView c[kMaxScalars];
-  bool ibm = false;  // add the immersed-boundary force field ib
-  CView ib[3];
-
-  template <class T>
-  KOKKOS_FORCEINLINE_FUNCTION void at(int x, int y, int z, T& fx, T& fy, T& fz) const {
-    fx = T(f[0]);
-    fy = T(f[1]);
-    fz = T(f[2]);
-    for (int s = 0; s < n; ++s) {
-      const T cs = T(c[s](x, y, z));
-      fx += T(b[s][0]) * cs;
-      fy += T(b[s][1]) * cs;
-      fz += T(b[s][2]) * cs;
-    }
-    if (ibm) {
-      fx += T(ib[0](x, y, z));
-      fy += T(ib[1](x, y, z));
-      fz += T(ib[2](x, y, z));
-    }
-  }
-};
-
-// ---------------------------------------------------------------------------
-// Small device helpers
-// ---------------------------------------------------------------------------
-
-// Periodic wrap for a shift of at most one cell (cheaper than %).
-KOKKOS_FORCEINLINE_FUNCTION int wrap(int v, int n) { return v < 0 ? v + n : (v >= n ? v - n : v); }
-
-// Map a flat cell index to (x, y, z) so that consecutive indices touch
-// consecutive memory for the view's layout:
-//   LayoutLeft  (GPU): x fastest  -> coalesced loads/stores across a warp
-//   LayoutRight (CPU): z fastest  -> each thread walks contiguous memory
-template <class Layout>
-KOKKOS_FORCEINLINE_FUNCTION void cell_coords(index_t idx, int nx, int ny, int nz, int& x, int& y,
-                                             int& z) {
-  if constexpr (std::is_same_v<Layout, Kokkos::LayoutLeft>) {
-    x = idx % nx;
-    idx /= nx;
-    y = idx % ny;
-    z = idx / ny;
-  } else {
-    z = idx % nz;
-    idx /= nz;
-    y = idx % ny;
-    x = idx / ny;
-  }
-}
-
-// Shifted second-order equilibrium  g_eq = f_eq - w
-//   = w * [ (rho - 1) + rho * (3 c.u + 4.5 (c.u)^2 - 1.5 u.u) ].
-// Every constant is cast to Real so single precision never touches FP64 units.
-template <class S, class Real>
-KOKKOS_FORCEINLINE_FUNCTION Real geq(int i, Real drho, Real rho, Real ux, Real uy, Real uz,
-                                     Real usq) {
-  const Real cu = Real(S::cx(i)) * ux + Real(S::cy(i)) * uy + Real(S::cz(i)) * uz;
-  return Real(S::w(i)) *
-         (drho + rho * (Real(3) * cu + Real(4.5) * cu * cu - Real(1.5) * usq));
-}
-
-// ---------------------------------------------------------------------------
-// Kernels
-// ---------------------------------------------------------------------------
-
-// Interpolated bounce-back data of one cell (Bouzidi, Firdaouss & Lallemand
-// 2001): q(k) = fraction of the link from the cell centre along c_k to the
-// wall (< 0: plain half-way bounce-back), far(k) = post-collision g_k of the
-// fluid neighbour x - c_k, far_ok(k) = whether that neighbour is fluid.
-struct NoLinks {
-  KOKKOS_FORCEINLINE_FUNCTION double q(int) const { return -1.0; }
-  KOKKOS_FORCEINLINE_FUNCTION double far(int) const { return 0.0; }
-  KOKKOS_FORCEINLINE_FUNCTION bool far_ok(int) const { return false; }
-};
-template <class Q, class Far, class Ok>
-struct LinkFns {
-  Q q;
-  Far far;
-  Ok far_ok;
-};
-template <class Q, class Far, class Ok>
-KOKKOS_FORCEINLINE_FUNCTION LinkFns<Q, Far, Ok> make_link_fns(Q q, Far far, Ok ok) {
-  return {q, far, ok};
-}
-
-// Incoming population i = opp(k) at a fluid cell whose link k hits a wall at
-// fraction q (linear interpolated bounce-back, shift-invariant):
-//   q < 1/2:  g_i = 2q g*_k(x) + (1 - 2q) g*_k(x - c_k)
-//   q >= 1/2: g_i = g*_k(x) / (2q) + (2q - 1) / (2q) g*_i(x)
-template <class Real, class Links>
-KOKKOS_FORCEINLINE_FUNCTION Real interpolated_bb(const Links& links, int k, int i, Real g_k,
-                                                 Real g_i, Real fallback) {
-  const Real q = Real(links.q(k));
-  if (q < Real(0)) return fallback;
-  if (q < Real(0.5)) {
-    if (!links.far_ok(k)) return fallback;  // one-cell gap: plain bounce-back
-    return Real(2) * q * g_k + (Real(1) - Real(2) * q) * Real(links.far(k));
-  }
-  return g_k / (Real(2) * q) + (Real(2) * q - Real(1)) / (Real(2) * q) * g_i;
-}
-
-// Streaming half of flow_cell(): the pre-collision populations g of one fluid
-// cell, boundary links included.
-template <class S, class Real, bool General, class TableView, class NbrId, class NbrG,
-          class OwnG, class Links = NoLinks>
-KOKKOS_FORCEINLINE_FUNCTION void pull_cell(const TableView& table, const NbrId& nbr_id,
-                                           const NbrG& nbr_g, const OwnG& own_g, Real* g,
-                                           const Links& links = Links{}) {
-  [[maybe_unused]] std::uint32_t pressure_links = 0;
-  LATTIFLOW_UNROLL
-  for (int i = 0; i < S::Q; ++i) {
-    if constexpr (!General) {
-      g[i] = nbr_g(i);
-    } else {
-      const CellId id = nbr_id(i);
-      if (!is_boundary(id)) {  // fluid or porous
-        g[i] = nbr_g(i);
-      } else {
-        const BcEntry<Real> b = table(id);
-        const Real g_opp = own_g(S::opp(i));
-        if (b.type == kBcBounceBack) {
-          const Real cu_w = Real(S::cx(i)) * b.ux + Real(S::cy(i)) * b.uy + Real(S::cz(i)) * b.uz;
-          g[i] = g_opp + Real(6) * Real(S::w(i)) * b.rho * cu_w;
-          if constexpr (!std::is_same_v<Links, NoLinks>)  // body with link fractions (static)
-            g[i] = interpolated_bb<Real>(links, S::opp(i), i, g_opp, own_g(i), g[i]);
-        } else {
-          g[i] = -g_opp;  // completed below once the local velocity is known
-          pressure_links |= (1u << i);
-        }
-      }
-    }
-  }
-
-  if constexpr (General) {
-    if (pressure_links) {
-      // Local velocity from this cell's own post-collision values.
-      Real d = 0, lx = 0, ly = 0, lz = 0;
-      LATTIFLOW_UNROLL
-      for (int i = 0; i < S::Q; ++i) {
-        const Real gi = own_g(i);
-        d += gi;
-        lx += gi * Real(S::cx(i));
-        ly += gi * Real(S::cy(i));
-        lz += gi * Real(S::cz(i));
-      }
-      const Real inv = Real(1) / (Real(1) + d);
-      lx *= inv;
-      ly *= inv;
-      lz *= inv;
-      const Real lsq = lx * lx + ly * ly + lz * lz;
-      LATTIFLOW_UNROLL
-      for (int i = 0; i < S::Q; ++i) {
-        if (pressure_links & (1u << i)) {
-          const Real rho_w = table(nbr_id(i)).rho;
-          const Real cu = Real(S::cx(i)) * lx + Real(S::cy(i)) * ly + Real(S::cz(i)) * lz;
-          g[i] += Real(2) * Real(S::w(i)) *
-                  (rho_w * (Real(1) + Real(4.5) * cu * cu - Real(1.5) * lsq) - Real(1));
-        }
-      }
-    }
-  }
-}
-
-// Pull-streaming + BGK collision of one fluid cell, shared by the regular and
-// the block-refined solver. The caller supplies the memory access:
-//   nbr_id(i)  : cell id of the upstream neighbour x - c_i   (General only)
-//   nbr_g(i)   : post-collision g_i of that neighbour
-//   own_g(i)   : this cell's own post-collision g_i (bounce-back links)
-//   store(i, v): write the new post-collision g_i
-// (fx, fy, fz) is the force at this cell (General only). Returns rho and u
-// (u includes the Guo half force).
-// own_id: this cell's id (General only); a porous zone id switches to the
-// Guo-Zhao model, whose permeability is scaled to the level by lev = 2^-L
-// (K_L = 4^L K_0 in level lattice units).
-template <class S, class Real, bool General, class TableView, class NbrId, class NbrG,
-          class OwnG, class Store, class Links = NoLinks>
-KOKKOS_FORCEINLINE_FUNCTION void flow_cell(const TableView& table, const NbrId& nbr_id,
-                                           const NbrG& nbr_g, const OwnG& own_g,
-                                           const Store& store, Real omega, Real fx, Real fy,
-                                           Real fz, CellId own_id, Real lev, Real& rho_out,
-                                           Real& ux_out, Real& uy_out, Real& uz_out,
-                                           const Links& links = Links{}) {
-  // ---- streaming (pull) + boundary links ----
-  Real g[S::Q];
-  pull_cell<S, Real, General>(table, nbr_id, nbr_g, own_g, g, links);
-
-  // ---- moments ----
-  Real drho = 0, jx = 0, jy = 0, jz = 0;
-  LATTIFLOW_UNROLL
-  for (int i = 0; i < S::Q; ++i) {
-    drho += g[i];
-    // sum_i w_i c_i = 0, so the momentum of g equals that of f.
-    jx += g[i] * Real(S::cx(i));
-    jy += g[i] * Real(S::cy(i));
-    if constexpr (S::dim == 3) jz += g[i] * Real(S::cz(i));
-  }
-  const Real rho = Real(1) + drho;
-  const Real inv_rho = Real(1) / rho;
-  Real ux = jx, uy = jy, uz = jz;
-  [[maybe_unused]] Real inv_eps = 1;  // 1 / porosity
-  if constexpr (General) {
-    if (own_id >= kFirstPorousId) {  // porous zone: Darcy-Forchheimer drag
-      const BcEntry<Real> e = table(own_id);
-      const Real nu = (Real(1) / omega - Real(0.5)) / Real(3);
-      const Real j[3] = {jx, jy, jz}, Fb[3] = {fx, fy, fz};
-      Real u[3], F[3];
-      porous_flow(rho, j, Fb, e.porosity, nu * e.inv_k * lev * lev, e.fe * lev, u, F);
-      ux = u[0];
-      uy = u[1];
-      uz = u[2];
-      fx = F[0];
-      fy = F[1];
-      fz = F[2];
-      inv_eps = Real(1) / e.porosity;
-    } else {  // Guo: u = (j + F/2) / rho
-      ux = (ux + Real(0.5) * fx) * inv_rho;
-      uy = (uy + Real(0.5) * fy) * inv_rho;
-      uz = (uz + Real(0.5) * fz) * inv_rho;
-    }
-  } else {
-    ux *= inv_rho;
-    uy *= inv_rho;
-    uz *= inv_rho;
-  }
-  const Real usq = ux * ux + uy * uy + uz * uz;
-
-  // ---- collision ----
-  LATTIFLOW_UNROLL
-  for (int i = 0; i < S::Q; ++i) {
-    Real out;
-    if constexpr (General) {
-      // Equilibrium and Guo source with 1/eps on the nonlinear terms (eps = 1
-      // in clear fluid gives the standard forms).
-      const Real cx = Real(S::cx(i)), cy = Real(S::cy(i)), cz = Real(S::cz(i));
-      const Real cu = cx * ux + cy * uy + cz * uz;
-      const Real cF = cx * fx + cy * fy + cz * fz;
-      const Real uF = ux * fx + uy * fy + uz * fz;
-      const Real eq = Real(S::w(i)) *
-                      (drho + rho * (Real(3) * cu + inv_eps * (Real(4.5) * cu * cu - Real(1.5) * usq)));
-      out = g[i] + omega * (eq - g[i]) +
-            (Real(1) - Real(0.5) * omega) * Real(S::w(i)) *
-                (Real(3) * cF + inv_eps * (Real(9) * cu * cF - Real(3) * uF));
-    } else {
-      out = g[i] + omega * (geq<S, Real>(i, drho, rho, ux, uy, uz, usq) - g[i]);
-    }
-    store(i, out);
-  }
-  rho_out = rho;
-  ux_out = ux;
-  uy_out = uy;
-  uz_out = uz;
-}
-
-// One time step of the regular (dense) solver: pull-streaming fused with BGK
-// collision, see flow_cell().
-//   General = false : fully periodic, no force (fastest path)
-//   General = true  : boundary cells and/or body force / buoyancy
-//   Scalars = true  : also update the scalars (needs General)
-template <class S, class Real, class FView, class FlagView, class TableView, class ForcingT,
-          class ScalarSetT, class LinkIdx, class LinkQ, bool General, bool Scalars>
-struct StreamCollide {
-  static_assert(General || !Scalars);
-  using Layout = typename FView::array_layout;
-  // Read-only input through the read-only data cache on GPUs.
-  using FViewIn = Kokkos::View<const Real****, Layout, typename FView::device_type,
-                               Kokkos::MemoryTraits<Kokkos::RandomAccess>>;
-  FViewIn g_in;
-  FView g_out;
-  FlagView flags;
-  TableView table;
-  ForcingT forcing;
-  ScalarSetT scalars;
-  LinkIdx link_row;  // (x, y, z) -> row of link_q, or -1 (empty: no interpolated walls)
-  LinkQ link_q;      // (row, i): wall fraction of link i, < 0 = plain bounce-back
-  Real omega;
-  int nx, ny, nz;
-
-  KOKKOS_FUNCTION void operator()(const index_t idx) const {
-    int x, y, z;
-    cell_coords<Layout>(idx, nx, ny, nz, x, y, z);
-    [[maybe_unused]] Real fx = 0, fy = 0, fz = 0;
-    CellId own = kFluid;
-    if constexpr (General) {
-      own = flags(x, y, z);
-      if (is_boundary(own)) return;  // boundary cells are not updated
-      forcing.at(x, y, z, fx, fy, fz);
-    }
-
-    // Upstream neighbour x - c_i (periodic wrap).
-    const auto up = [&](int i, int& xs, int& ys, int& zs) {
-      xs = wrap(x - S::cx(i), nx);
-      ys = wrap(y - S::cy(i), ny);
-      zs = 0;
-      if constexpr (S::dim == 3) zs = wrap(z - S::cz(i), nz);
-    };
-    Real rho, ux, uy, uz;
-    const int row = (General && link_row.data() != nullptr) ? link_row(x, y, z) : -1;
-    const auto links = make_link_fns(
-        [&](int k) { return row >= 0 ? double(link_q(row, k)) : -1.0; },
-        [&](int k) {
-          int xs, ys, zs;
-          up(k, xs, ys, zs);
-          return double(g_in(xs, ys, zs, k));
-        },
-        [&](int k) {
-          int xs, ys, zs;
-          up(k, xs, ys, zs);
-          return !is_boundary(flags(xs, ys, zs));
-        });
-    flow_cell<S, Real, General>(
-        table,
-        [&](int i) {
-          int xs, ys, zs;
-          up(i, xs, ys, zs);
-          return flags(xs, ys, zs);
-        },
-        [&](int i) {
-          int xs, ys, zs;
-          up(i, xs, ys, zs);
-          return Real(g_in(xs, ys, zs, i));
-        },
-        [&](int i) { return Real(g_in(x, y, z, i)); },
-        [&](int i, Real v) { g_out(x, y, z, i) = v; }, omega, fx, fy, fz, own, Real(1), rho, ux,
-        uy, uz, links);
-
-    // ---- scalars ----
-    // Advected with the mass flux rho*u (including the Guo half force). Its
-    // divergence vanishes in steady flow (mass conservation), so a uniform
-    // scalar stays exactly uniform; advecting with u instead would add a
-    // spurious source C div(u) = O(Ma^2) in weakly compressible flow (the
-    // scalar would follow the density).
-    if constexpr (Scalars) {
-      const Real jux = rho * ux, juy = rho * uy, juz = rho * uz;
-      for (int s = 0; s < scalars.n; ++s)
-        scalars.update(s, x, y, z, nx, ny, nz, flags, table, jux, juy, juz);
-    }
-  }
-};
-
-// ---------------------------------------------------------------------------
-// Passive scalar: advection-diffusion on D2Q5 / D3Q7
-// ---------------------------------------------------------------------------
-// Linear equilibrium  h_eq = w_i C (1 + c_i.u / c_s^2), BGK relaxation.
-// Like the flow, the populations are stored shifted, k_i = h_i - w_i C_ref,
-// with C_ref the mean of the initial field, so single precision keeps its
-// digits when C varies little around a large mean (C = C_ref + sum k).
-// Boundary links (pull, half-way), written for k:
-//   zero flux : k_i(x) = k*_opp(i)(x)                          (bounce-back)
-//   value C_w : k_i(x) = -k*_opp(i)(x) + 2 w_i (C_w - C_ref)   (anti-bounce-back)
-//   outflow   : k_i(x) = k*_i(x)                               (zero normal gradient)
-// The scalars are updated inside the flow kernel (StreamCollide), right after
-// the flow at the same cell, so the advecting mass flux rho*u never leaves
-// registers and the geometry is read once per cell for all fields.
-template <class SS, class Real, class FView, class CView>
-struct ScalarSet {
-  using FViewIn = Kokkos::View<const Real****, typename FView::array_layout,
-                               typename FView::device_type,
-                               Kokkos::MemoryTraits<Kokkos::RandomAccess>>;
-  int n = 0;  // number of scalars
-  FViewIn h_in[kMaxScalars];
-  FView h_out[kMaxScalars];
-  CView c_out[kMaxScalars];  // C per cell for the buoyancy force, or empty
-  Real omega[kMaxScalars] = {}, c_ref[kMaxScalars] = {};
-
-  // Stream + collide scalar s at fluid cell (x, y, z), advected by the mass
-  // flux (jx, jy, jz) = rho*u of this step's flow update.
-  template <class FlagView, class TableView>
-  KOKKOS_FORCEINLINE_FUNCTION void update(int s, int x, int y, int z, int nx, int ny, int nz,
-                                          const FlagView& flags, const TableView& table, Real jx,
-                                          Real jy, Real jz) const {
-    const FViewIn& hi = h_in[s];
-    const Real cr = c_ref[s];
-    Real h[SS::Q];
-    Real dc = 0;  // C - C_ref
-    LATTIFLOW_UNROLL
-    for (int i = 0; i < SS::Q; ++i) {
-      const int xs = wrap(x - SS::cx(i), nx);
-      const int ys = wrap(y - SS::cy(i), ny);
-      int zs = 0;
-      if constexpr (SS::dim == 3) zs = wrap(z - SS::cz(i), nz);
-      const CellId id = flags(xs, ys, zs);
-      if (!is_boundary(id)) {  // fluid or porous
-        h[i] = hi(xs, ys, zs, i);
-      } else {
-        const int type = table(id).scalar_type[s];
-        if (type == kScOutflow)
-          // Zero normal gradient (first order): the unknown population takes
-          // this cell's own value. Linear extrapolation from the next cell
-          // inward was tried and was less accurate near outlet corners.
-          h[i] = hi(x, y, z, i);
-        else if (type == kScValue)
-          h[i] = -hi(x, y, z, SS::opp(i)) +
-                 Real(2) * Real(SS::w(i)) * (table(id).scalar_value[s] - cr);
-        else
-          h[i] = hi(x, y, z, SS::opp(i));
-      }
-      dc += h[i];
-    }
-    const Real c = cr + dc;
-    if (c_out[s].data() != nullptr) c_out[s](x, y, z) = c;
-    constexpr Real inv_cs2 = Real(1.0 / SS::cs2);
-    const Real om = omega[s];
-    LATTIFLOW_UNROLL
-    for (int i = 0; i < SS::Q; ++i) {
-      Real cu = Real(SS::cx(i)) * jx + Real(SS::cy(i)) * jy;
-      if constexpr (SS::dim == 3) cu += Real(SS::cz(i)) * jz;
-      const Real keq = Real(SS::w(i)) * (dc + c * inv_cs2 * cu);  // h_eq - w C_ref
-      h_out[s](x, y, z, i) = h[i] + om * (keq - h[i]);
-    }
-  }
-};
-
-// Scalar populations at equilibrium with the current mass flux rho*u (computed
-// from g, including the Guo half-force), for C given per cell (C order view)
-// or uniformly (pass an empty view and `uniform`). Also fills the per-cell
-// value c_out used by the buoyancy force.
-template <class S, class SS, class Exec, class FView, class COut, class CView>
-void fill_scalar(const FView& h, const FView& h2, const COut& c_out, const FView& g,
-                 const CView& cvals, double uniform, const double force[3], double c_ref) {
-  using Layout = typename FView::array_layout;
-  using Real = typename FView::non_const_value_type;
-  const int nx = g.extent(0), ny = g.extent(1), nz = g.extent(2);
-  const bool per_cell = cvals.data() != nullptr;
-  const double fx = force[0], fy = force[1], fz = force[2];
-  Kokkos::parallel_for(
-      "lattiflow::fill_scalar", Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>>(0, nx * ny * nz),
-      KOKKOS_LAMBDA(const index_t idx) {
-        int x, y, z;
-        cell_coords<Layout>(idx, nx, ny, nz, x, y, z);
-        double drho = 0, jx = 0, jy = 0, jz = 0;
-        LATTIFLOW_UNROLL
-        for (int i = 0; i < S::Q; ++i) {
-          const double gi = g(x, y, z, i);
-          drho += gi;
-          jx += gi * S::cx(i);
-          jy += gi * S::cy(i);
-          jz += gi * S::cz(i);
-        }
-        // Advecting velocity = mass flux rho*u (see StreamCollide).
-        const double ux = jx + 0.5 * fx, uy = jy + 0.5 * fy, uz = jz + 0.5 * fz;
-        const double c = per_cell ? cvals(x, y, z) : uniform;
-        c_out(x, y, z) = Real(c);
-        LATTIFLOW_UNROLL
-        for (int i = 0; i < SS::Q; ++i) {
-          const double cu = SS::cx(i) * ux + SS::cy(i) * uy + SS::cz(i) * uz;
-          const Real v = Real(SS::w(i) * ((c - c_ref) + c * cu / SS::cs2));
-          h(x, y, z, i) = v;
-          h2(x, y, z, i) = v;
-        }
-      });
-}
-
-// Value of scalar s per cell. Boundary cells report their boundary's
-// scalar_value[s].
-template <class SS, class Exec, class FView, class FlagView, class TableView, class OutView>
-void compute_scalar(const FView& h, const FlagView& flags, const TableView& table,
-                    const OutView& out, double c_ref, int s) {
-  using Layout = typename FView::array_layout;
-  const int nx = h.extent(0), ny = h.extent(1), nz = h.extent(2);
-  Kokkos::parallel_for(
-      "lattiflow::compute_scalar",
-      Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>>(0, nx * ny * nz),
-      KOKKOS_LAMBDA(const index_t idx) {
-        int x, y, z;
-        cell_coords<Layout>(idx, nx, ny, nz, x, y, z);
-        const CellId id = flags(x, y, z);
-        if (is_boundary(id)) {
-          out(x, y, z) = table(id).scalar_value[s];
-          return;
-        }
-        double c = c_ref;
-        LATTIFLOW_UNROLL
-        for (int i = 0; i < SS::Q; ++i) c += double(h(x, y, z, i));
-        out(x, y, z) = c;
-      });
-}
-
-// Set both population buffers to equilibrium of uniform (rho, u).
-template <class S, class Exec, class FView>
-void fill_uniform(const FView& g, const FView& g2, double rho, double ux, double uy, double uz) {
-  using Layout = typename FView::array_layout;
-  using Real = typename FView::non_const_value_type;
-  const int nx = g.extent(0), ny = g.extent(1), nz = g.extent(2);
-  const double usq = ux * ux + uy * uy + uz * uz;
-  Kokkos::parallel_for(
-      "lattiflow::fill_uniform", Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>>(0, nx * ny * nz),
-      KOKKOS_LAMBDA(const index_t idx) {
-        int x, y, z;
-        cell_coords<Layout>(idx, nx, ny, nz, x, y, z);
-        LATTIFLOW_UNROLL
-        for (int i = 0; i < S::Q; ++i) {
-          const Real v = Real(geq<S, double>(i, rho - 1.0, rho, ux, uy, uz, usq));
-          g(x, y, z, i) = v;
-          g2(x, y, z, i) = v;
-        }
-      });
-}
-
-// rho: (nx, ny, nz), u: (dim, nx, ny, nz), both double in Exec's memory.
-// The equilibrium is evaluated in double, then rounded once to Real.
-template <class S, class Exec, class FView, class RhoView, class UView>
-void fill_from_fields(const FView& g, const FView& g2, const RhoView& rho, const UView& u) {
-  using Layout = typename FView::array_layout;
-  using Real = typename FView::non_const_value_type;
-  const int nx = g.extent(0), ny = g.extent(1), nz = g.extent(2);
-  Kokkos::parallel_for(
-      "lattiflow::fill_from_fields",
-      Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>>(0, nx * ny * nz),
-      KOKKOS_LAMBDA(const index_t idx) {
-        int x, y, z;
-        cell_coords<Layout>(idx, nx, ny, nz, x, y, z);
-        const double r = rho(x, y, z);
-        const double ux = u(0, x, y, z);
-        const double uy = u(1, x, y, z);
-        double uz = 0.0;
-        if constexpr (S::dim == 3) uz = u(2, x, y, z);
-        const double usq = ux * ux + uy * uy + uz * uz;
-        LATTIFLOW_UNROLL
-        for (int i = 0; i < S::Q; ++i) {
-          const Real v = Real(geq<S, double>(i, r - 1.0, r, ux, uy, uz, usq));
-          g(x, y, z, i) = v;
-          g2(x, y, z, i) = v;
-        }
-      });
-}
-
-// Density and/or velocity in double (pass an empty view to skip one).
-// Boundary cells report their boundary's density / velocity; porous cells the
-// superficial (Darcy) velocity. nu: lattice viscosity.
-template <class S, class Exec, class FView, class FlagView, class TableView, class ForcingT,
-          class RhoView, class UView>
-void compute_moments(const FView& g, const FlagView& flags, const TableView& table,
-                     const ForcingT& forcing, const RhoView& rho, const UView& u, double nu) {
-  using Layout = typename FView::array_layout;
-  const int nx = g.extent(0), ny = g.extent(1), nz = g.extent(2);
-  const bool want_rho = rho.data() != nullptr;
-  const bool want_u = u.data() != nullptr;
-  Kokkos::parallel_for(
-      "lattiflow::compute_moments",
-      Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>>(0, nx * ny * nz),
-      KOKKOS_LAMBDA(const index_t idx) {
-        int x, y, z;
-        cell_coords<Layout>(idx, nx, ny, nz, x, y, z);
-        double r, vx, vy, vz;
-        const CellId id = flags(x, y, z);
-        if (is_boundary(id)) {
-          const auto b = table(id);
-          r = b.rho;
-          vx = b.ux;
-          vy = b.uy;
-          vz = b.uz;
-        } else {
-          double drho = 0.0, jx = 0.0, jy = 0.0, jz = 0.0;
-          LATTIFLOW_UNROLL
-          for (int i = 0; i < S::Q; ++i) {
-            const double gi = g(x, y, z, i);
-            drho += gi;
-            jx += gi * S::cx(i);
-            jy += gi * S::cy(i);
-            jz += gi * S::cz(i);
-          }
-          r = 1.0 + drho;
-          double fx, fy, fz;
-          forcing.at(x, y, z, fx, fy, fz);
-          if (id >= kFirstPorousId) {
-            const auto e = table(id);
-            const double j[3] = {jx, jy, jz}, Fb[3] = {fx, fy, fz};
-            double uu[3], F[3];
-            porous_flow(r, j, Fb, double(e.porosity), nu * double(e.inv_k), double(e.fe), uu, F);
-            vx = uu[0];
-            vy = uu[1];
-            vz = uu[2];
-          } else {
-            vx = (jx + 0.5 * fx) / r;
-            vy = (jy + 0.5 * fy) / r;
-            vz = (jz + 0.5 * fz) / r;
-          }
-        }
-        if (want_rho) rho(x, y, z) = r;
-        if (want_u) {
-          u(0, x, y, z) = vx;
-          u(1, x, y, z) = vy;
-          if constexpr (S::dim == 3) u(2, x, y, z) = vz;
-        }
-      });
-}
-
-// Sum of the shifted populations over fluid cells, accumulated in double.
-// Fluid mass = fluid cells + this (since sum_i w_i = 1).
-template <class S, class Exec, class FView, class FlagView>
-double sum_shifted(const FView& g, const FlagView& flags) {
-  using Layout = typename FView::array_layout;
-  const int nx = g.extent(0), ny = g.extent(1), nz = g.extent(2);
-  double total = 0.0;
-  Kokkos::parallel_reduce(
-      "lattiflow::total_mass", Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>>(0, nx * ny * nz),
-      KOKKOS_LAMBDA(const index_t idx, double& acc) {
-        int x, y, z;
-        cell_coords<Layout>(idx, nx, ny, nz, x, y, z);
-        if (is_boundary(flags(x, y, z))) return;
-        LATTIFLOW_UNROLL
-        for (int i = 0; i < S::Q; ++i) acc += double(g(x, y, z, i));
-      },
-      total);
-  return total;
-}
-
-// Hydrodynamic force and torque on the cells with boundary id `id` by
-// momentum exchange: every link from a fluid cell x along c_k into such a
-// cell transfers c_k (f*_k(x) + f_i(x)) per step, with f_i (i = opp(k)) the
-// population bounced back into x (interpolated where link fractions exist).
-// The torque arm is the wall point x + q c_k relative to `centre`.
-template <class S, class Real, class FView, class FlagView, class TableView, class LinkIdx,
-          class LinkQ>
-struct MomentumExchange {
-  using value_type = double[];
-  using size_type = int;
-  using Layout = typename FView::array_layout;
-  int value_count = 6;
-  FView g;
-  FlagView flags;
-  TableView table;
-  LinkIdx link_row;
-  LinkQ link_q;
-  CellId id;
-  int nx, ny, nz;
-  double centre[3];
-
-  KOKKOS_FUNCTION void init(value_type v) const {
-    for (int k = 0; k < 6; ++k) v[k] = 0;
-  }
-  KOKKOS_FUNCTION void join(value_type dst, const value_type src) const {
-    for (int k = 0; k < 6; ++k) dst[k] += src[k];
-  }
-  KOKKOS_FUNCTION void operator()(const index_t idx, value_type acc) const {
-    int x, y, z;
-    cell_coords<Layout>(idx, nx, ny, nz, x, y, z);
-    if (is_boundary(flags(x, y, z))) return;
-    const int row = link_row.data() != nullptr ? link_row(x, y, z) : -1;
-    const auto down = [&](int k, int& xs, int& ys, int& zs) {  // x + c_k
-      xs = wrap(x + S::cx(k), nx);
-      ys = wrap(y + S::cy(k), ny);
-      zs = S::dim == 3 ? wrap(z + S::cz(k), nz) : 0;
-    };
-    const auto links = make_link_fns(
-        [&](int k) { return row >= 0 ? double(link_q(row, k)) : -1.0; },
-        [&](int k) {  // x - c_k
-          return double(g(wrap(x - S::cx(k), nx), wrap(y - S::cy(k), ny),
-                          S::dim == 3 ? wrap(z - S::cz(k), nz) : 0, k));
-        },
-        [&](int k) {
-          return !is_boundary(flags(wrap(x - S::cx(k), nx), wrap(y - S::cy(k), ny),
-                                    S::dim == 3 ? wrap(z - S::cz(k), nz) : 0));
-        });
-    for (int k = 1; k < S::Q; ++k) {
-      int xs, ys, zs;
-      down(k, xs, ys, zs);
-      if (flags(xs, ys, zs) != id) continue;
-      const int i = S::opp(k);
-      const auto b = table(id);
-      const double gk = g(x, y, z, k), gi = g(x, y, z, i);
-      const double cu_w = S::cx(i) * double(b.ux) + S::cy(i) * double(b.uy) + S::cz(i) * double(b.uz);
-      const double plain = gk + 6.0 * S::w(i) * double(b.rho) * cu_w;
-      const double back = interpolated_bb<double>(links, k, i, gk, gi, plain);
-      const double m = gk + back + 2.0 * S::w(k);  // f*_k + f_i (shifted: + 2 w)
-      const double c[3] = {double(S::cx(k)), double(S::cy(k)), double(S::cz(k))};
-      const double q = row >= 0 && link_q(row, k) >= 0 ? double(link_q(row, k)) : 0.5;
-      const double r[3] = {x + 0.5 + q * c[0] - centre[0], y + 0.5 + q * c[1] - centre[1],
-                           (S::dim == 3 ? z + 0.5 + q * c[2] : 0.0) - centre[2]};
-      for (int a = 0; a < 3; ++a) acc[a] += m * c[a];
-      acc[3] += m * (r[1] * c[2] - r[2] * c[1]);
-      acc[4] += m * (r[2] * c[0] - r[0] * c[2]);
-      acc[5] += m * (r[0] * c[1] - r[1] * c[0]);
-    }
-  }
-};
-
-// Copy cell ids between a C-ordered view and the device-layout flag view.
-template <class Exec, class Dst, class Src>
-void copy_cells(const Dst& dst, const Src& src) {
-  const int nx = dst.extent(0), ny = dst.extent(1), nz = dst.extent(2);
-  Kokkos::parallel_for(
-      "lattiflow::copy_cells",
-      Kokkos::MDRangePolicy<Exec, Kokkos::Rank<3>>({0, 0, 0}, {nx, ny, nz}),
-      KOKKOS_LAMBDA(const int x, const int y, const int z) { dst(x, y, z) = src(x, y, z); });
-}
-
-}  // namespace lattiflow::detail
-
-#include "lattiflow/detail/ibm.hpp"  // needs is_boundary() and wrap() from above
+#include "lattiflow/detail/ibm.hpp"
 
 namespace lattiflow::detail {
 
@@ -865,7 +71,7 @@ class KokkosSolver final : public Solver {
   using Mem = typename Exec::memory_space;
   using Layout = typename Exec::array_layout;
   using DeviceT = Kokkos::Device<Exec, Mem>;
-  // Shifted populations g(x, y, z, i). Layout follows the backend: LayoutLeft
+  // Populations f(x, y, z, i). Layout follows the backend: LayoutLeft
   // (x fastest, "structure of arrays") on GPUs, LayoutRight (i fastest) on CPUs.
   using FView = Kokkos::View<Real****, Layout, DeviceT>;
   using CView = Kokkos::View<Real***, Layout, DeviceT>;  // one value per cell
@@ -917,8 +123,8 @@ class KokkosSolver final : public Solver {
         return FView(Kokkos::view_alloc(Kokkos::WithoutInitializing, std::string(label)),
                      cfg_.nx, cfg_.ny, cfg_.nz, S::Q);
       };
-      g_ = alloc("lattiflow::g");
-      g_next_ = alloc("lattiflow::g_next");
+      f_ = alloc("lattiflow::f");
+      f_next_ = alloc("lattiflow::f_next");
       flags_ = FlagView("lattiflow::cell_ids", cfg_.nx, cfg_.ny, cfg_.nz);  // zero = all fluid
     } catch (const std::exception& e) {
       throw std::runtime_error("lattiflow: could not allocate " +
@@ -947,7 +153,7 @@ class KokkosSolver final : public Solver {
   // ---- initial state -----------------------------------------------------
   void set_uniform(double rho, double ux, double uy, double uz) override {
     if (S::dim == 2) uz = 0.0;
-    fill_uniform<S, Exec>(g_, g_next_, rho, ux, uy, uz);
+    fill_uniform<S, Exec>(f_, f_next_, rho, ux, uy, uz);
     Kokkos::fence();
     time_step_ = 0;
   }
@@ -966,7 +172,7 @@ class KokkosSolver final : public Solver {
     HostVector h_u(const_cast<double*>(u.data()), S::dim, cfg_.nx, cfg_.ny, cfg_.nz);
     auto d_rho = Kokkos::create_mirror_view_and_copy(Mem(), h_rho);
     auto d_u = Kokkos::create_mirror_view_and_copy(Mem(), h_u);
-    fill_from_fields<S, Exec>(g_, g_next_, d_rho, d_u);
+    fill_from_fields<S, Exec>(f_, f_next_, d_rho, d_u);
     Kokkos::fence();
     time_step_ = 0;
   }
@@ -1045,7 +251,7 @@ class KokkosSolver final : public Solver {
       throw std::invalid_argument("lattiflow::boundary_force: id " + std::to_string(int(id)) +
                                   " is not a registered boundary");
     using Fn = MomentumExchange<S, Real, FView, FlagView, TableView, LinkIdx, LinkQ>;
-    Fn fn{6, g_, flags_, table_, link_row_, link_q_, id, cfg_.nx, cfg_.ny, cfg_.nz,
+    Fn fn{6, f_, flags_, table_, link_row_, link_q_, id, cfg_.nx, cfg_.ny, cfg_.nz,
           {centre[0], centre[1], centre[2]}};
     std::array<double, 6> out{};
     Kokkos::View<double*, Kokkos::HostSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged>> res(out.data(),
@@ -1135,39 +341,34 @@ class KokkosSolver final : public Solver {
   }
 
   void set_scalar_uniform(double value, int s) override {
-    ScalarField& f = field(s, "set_scalar_uniform");
-    f.c_ref = value;
-    fill_scalar<S, SS, Exec>(f.h, f.h_next, f.c, g_, ScalarView(), value, force_,
-                             f.c_ref);
+    ScalarField& sc = field(s, "set_scalar_uniform");
+    fill_scalar<S, SS, Exec>(sc.h, sc.h_next, sc.c, f_, ScalarView(), value, force_);
     Kokkos::fence();
   }
 
   void set_scalar(const std::vector<double>& values, int s) override {
-    ScalarField& f = field(s, "set_scalar");
+    ScalarField& sc = field(s, "set_scalar");
     if (values.size() != std::size_t(cells_))
       throw std::invalid_argument("lattiflow::set_scalar: got " + std::to_string(values.size()) +
                                   " values, expected nx*ny*nz = " + std::to_string(cells_));
-    double sum = 0.0;
-    for (double v : values) sum += v;
-    f.c_ref = sum / double(values.size());
     HostScalar hv(const_cast<double*>(values.data()), cfg_.nx, cfg_.ny, cfg_.nz);
     auto dv = Kokkos::create_mirror_view_and_copy(Mem(), hv);
-    fill_scalar<S, SS, Exec>(f.h, f.h_next, f.c, g_, dv, 0.0, force_, f.c_ref);
+    fill_scalar<S, SS, Exec>(sc.h, sc.h_next, sc.c, f_, dv, 0.0, force_);
     Kokkos::fence();
   }
 
   std::vector<double> scalar(int s) const override {
-    const ScalarField& f = field(s, "scalar");
+    const ScalarField& sc = field(s, "scalar");
     std::vector<double> out(static_cast<std::size_t>(cells_));
     ScalarView d("lattiflow::scalar", cfg_.nx, cfg_.ny, cfg_.nz);
-    compute_scalar<SS, Exec>(f.h, flags_, table_, d, f.c_ref, s);
+    compute_scalar<SS, Exec>(sc.h, flags_, table_, d, s);
     Kokkos::deep_copy(HostScalar(out.data(), cfg_.nx, cfg_.ny, cfg_.nz), d);
     return out;
   }
 
   double total_scalar(int s) const override {
-    const ScalarField& f = field(s, "total_scalar");
-    return double(fluid_cells_) * f.c_ref + sum_shifted<SS, Exec>(f.h, flags_);
+    const ScalarField& sc = field(s, "total_scalar");
+    return sum_populations<SS, Exec>(sc.h, flags_);
   }
 
   // ---- buoyancy --------------------------------------------------------------
@@ -1178,12 +379,12 @@ class KokkosSolver final : public Solver {
   }
 
   void set_buoyancy(int s, double expansion, double reference) override {
-    ScalarField& f = field(s, "set_buoyancy");
-    f.expansion = expansion;
-    f.reference = reference;
+    ScalarField& sc = field(s, "set_buoyancy");
+    sc.expansion = expansion;
+    sc.reference = reference;
     // The stored per-cell value is only kept up to date for buoyant scalars:
     // refresh it from the populations.
-    compute_scalar<SS, Exec>(f.h, flags_, table_, f.c, f.c_ref, s);
+    compute_scalar<SS, Exec>(sc.h, flags_, table_, sc.c, s);
     Kokkos::fence();
   }
 
@@ -1195,11 +396,11 @@ class KokkosSolver final : public Solver {
     Kokkos::fence();
     Kokkos::Timer timer;
     if (!scalars_.empty())
-      run_kernel<true, true>(steps);
+      run_steps<true, true>(steps);
     else if (general)
-      run_kernel<true, false>(steps);
+      run_steps<true, false>(steps);
     else
-      run_kernel<false, false>(steps);
+      run_steps<false, false>(steps);
     Kokkos::fence();
     last_seconds_ = timer.seconds();
     last_mlups_ = (steps > 0 && last_seconds_ > 0)
@@ -1214,7 +415,7 @@ class KokkosSolver final : public Solver {
   std::vector<double> density() const override {
     std::vector<double> out(static_cast<std::size_t>(cells_));
     ScalarView d_rho("lattiflow::rho", cfg_.nx, cfg_.ny, cfg_.nz);
-    compute_moments<S, Exec>(g_, flags_, table_, forcing(), d_rho, VectorView(), viscosity());
+    compute_moments<S, Exec>(f_, flags_, table_, forcing(), d_rho, VectorView(), viscosity());
     Kokkos::deep_copy(HostScalar(out.data(), cfg_.nx, cfg_.ny, cfg_.nz), d_rho);
     return out;
   }
@@ -1222,13 +423,13 @@ class KokkosSolver final : public Solver {
   std::vector<double> velocity() const override {
     std::vector<double> out(static_cast<std::size_t>(cells_) * S::dim);
     VectorView d_u("lattiflow::u", S::dim, cfg_.nx, cfg_.ny, cfg_.nz);
-    compute_moments<S, Exec>(g_, flags_, table_, forcing(), ScalarView(), d_u, viscosity());
+    compute_moments<S, Exec>(f_, flags_, table_, forcing(), ScalarView(), d_u, viscosity());
     Kokkos::deep_copy(HostVector(out.data(), S::dim, cfg_.nx, cfg_.ny, cfg_.nz), d_u);
     return out;
   }
 
   double total_mass() const override {
-    return double(fluid_cells_) + sum_shifted<S, Exec>(g_, flags_);
+    return sum_populations<S, Exec>(f_, flags_);
   }
 
   // ---- performance -------------------------------------------------------
@@ -1305,7 +506,6 @@ class KokkosSolver final : public Solver {
     FView h, h_next;
     CView c;  // value per cell, kept up to date for buoyant scalars
     double diffusivity = 0.0;
-    double c_ref = 0.0;  // shift of the populations (mean of the initial field)
     double expansion = 0.0, reference = 0.0;
     Real omega = 1;
   };
@@ -1334,34 +534,45 @@ class KokkosSolver final : public Solver {
     return F;
   }
 
-  // One kernel per time step updates the flow and every scalar.
+  // The time loop (docs/algorithms/time_step.md). One step:
+  //   1. IBM force of the immersed bodies          ibm_forcing()
+  //   2. stream, boundaries, moments, collision and scalars of every cell,
+  //      in one fused pass                         stream_collide()
+  //   3. swap the buffers: f* at t + 1 becomes the input of the next step
+  //   4. move the immersed bodies                  ibm_move()
   template <bool General, bool Scalars>
-  void run_kernel(int steps) {
+  void run_steps(int steps) {
+    const ForcingT F = forcing();
+    for (int step = 0; step < steps; ++step) {
+      if (!ibm_.empty()) ibm_forcing(F);
+      stream_collide<General, Scalars>(F);
+      swap_buffers();
+      if (!ibm_.empty()) ibm_move();
+    }
+  }
+
+  // Steps 1 - 5 of time_step.hpp on every cell: f_ (time t) -> f_next_ (t + 1).
+  template <bool General, bool Scalars>
+  void stream_collide(const ForcingT& F) {
     using Kernel = StreamCollide<S, Real, FView, FlagView, TableView, ForcingT, ScalarSetT,
                                  LinkIdx, LinkQ, General, Scalars>;
-    const Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>> policy(0, cells_);
-    const ForcingT F = forcing();
     ScalarSetT set;
     set.n = int(scalars_.size());
     for (int s = 0; s < set.n; ++s) {
+      set.h_in[s] = scalars_[s].h;
+      set.h_out[s] = scalars_[s].h_next;
       set.omega[s] = scalars_[s].omega;
-      set.c_ref[s] = Real(scalars_[s].c_ref);
       if (s < F.n) set.c_out[s] = scalars_[s].c;  // only buoyant scalars need C stored
     }
-    for (int step = 0; step < steps; ++step) {
-      for (int s = 0; s < set.n; ++s) {
-        set.h_in[s] = scalars_[s].h;
-        set.h_out[s] = scalars_[s].h_next;
-      }
-      if (!ibm_.empty()) ibm_forcing(F);
-      Kokkos::parallel_for(
-          "lattiflow::stream_collide", policy,
-          Kernel{g_, g_next_, flags_, table_, F, set, link_row_, link_q_, omega_, cfg_.nx, cfg_.ny,
-                 cfg_.nz});
-      std::swap(g_, g_next_);
-      for (auto& sf : scalars_) std::swap(sf.h, sf.h_next);
-      if (!ibm_.empty()) ibm_move();
-    }
+    Kokkos::parallel_for(
+        "lattiflow::stream_collide", Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>>(0, cells_),
+        Kernel{f_, f_next_, flags_, table_, F, set, link_row_, link_q_, omega_, cfg_.nx, cfg_.ny,
+               cfg_.nz});
+  }
+
+  void swap_buffers() {
+    std::swap(f_, f_next_);
+    for (auto& sc : scalars_) std::swap(sc.h, sc.h_next);
   }
 
   // ---- immersed boundary method -------------------------------------------
@@ -1507,7 +718,7 @@ class KokkosSolver final : public Solver {
       if (S::dim == 2) lo[2] = 0;
       Kokkos::parallel_for("lattiflow::ibm_moments",
                            Kokkos::RangePolicy<Exec>(0, size[0] * size[1] * size[2]),
-                           Moments{g_, flags_, other, ib_mom_, lo[0], lo[1], lo[2], size[0],
+                           Moments{f_, flags_, other, ib_mom_, lo[0], lo[1], lo[2], size[0],
                                    size[1], cfg_.nx, cfg_.ny, cfg_.nz});
     }
     const Kokkos::RangePolicy<Exec> markers(0, int(ib_pos_.extent(0)));
@@ -1576,7 +787,7 @@ class KokkosSolver final : public Solver {
   Real omega_ = 1;
   index_t cells_ = 0;
   long long fluid_cells_ = 0;
-  FView g_, g_next_;
+  FView f_, f_next_;
   FlagView flags_;
   TableView table_;
   typename TableView::host_mirror_type table_host_;

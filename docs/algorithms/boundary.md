@@ -1,0 +1,105 @@
+# Flow boundary conditions — `include/lattiflow/detail/boundary.hpp`
+
+[← index](README.md) · physics: [methods §6](../methods.md#6-boundary-conditions), [§11](../methods.md#11-interpolated-bounce-back-bouzidi)
+
+## The idea
+
+Boundary cells (ids 1–127, [boundary_table.md](boundary_table.md)) are not
+updated. A fluid cell $\mathbf{x}$ next to one cannot pull $f_i$ from it, so
+that population is **rebuilt** from the fluid cell's own post-collision values
+$f^*(\mathbf{x})$ of the previous step. The wall sits half-way between the
+fluid cell centre and the boundary cell centre.
+
+![bounce-back](figures/bounce_back.svg)
+
+Notation: $\bar i$ = `opp(i)`, $\mathbf{u}_w$ the wall / inlet velocity,
+$\rho_w$ the boundary density (default 1).
+
+## `bounce_back<S>(i, f_opp, b)` — walls and velocity inlets
+
+$$
+f_i(\mathbf{x}) = f^*_{\bar i}(\mathbf{x}) + 6\, w_i\, \rho_w\, \mathbf{c}_i\cdot\mathbf{u}_w
+\qquad\text{(Ladd 1994)}
+$$
+
+The population that left towards the wall comes back reversed. The second
+term adds the momentum of a moving wall (lid-driven cavity) or of an inlet.
+
+- Imposes $\mathbf{u} = \mathbf{u}_w$ at the wall, second-order accurate for
+  flat walls aligned with the grid.
+- `f_opp` = $f^*_{\bar i}(\mathbf{x})$; `b` = the boundary's `BcEntry`.
+
+## `anti_bounce_back<S>(i, f_opp, rho_w, ux, uy, uz)` — pressure outlets
+
+$$
+f_i(\mathbf{x}) = -f^*_{\bar i}(\mathbf{x}) + 2\, w_i\, \rho_w \left[1 + 4.5\,(\mathbf{c}_i\cdot\mathbf{u})^2 - 1.5\,u^2\right]
+$$
+
+with $\mathbf{u}$ the velocity of the fluid cell itself. This imposes the
+density $\rho_w$ (pressure $p = \rho_w/3$) at the wall position while letting
+the velocity adjust. The bracket is the even part of $f^{eq}/(w_i\rho)$: the
+sum of a population and its reverse at equilibrium.
+
+## `interpolated_bb(links, k, i, f_k, f_i, fallback)` — curved static bodies
+
+For bodies added with `add_geometry()` the true wall cuts the link from
+$\mathbf{x}$ along $\mathbf{c}_k$ at a fraction $q \in (0, 1]$
+([geometry.md](geometry.md)). With $i = \bar k$ (the population coming back):
+
+$$
+f_i(\mathbf{x}) =
+\begin{cases}
+2q\, f^*_k(\mathbf{x}) + (1 - 2q)\, f^*_k(\mathbf{x} - \mathbf{c}_k), & q < \tfrac12,\\[4pt]
+\dfrac{1}{2q}\, f^*_k(\mathbf{x}) + \dfrac{2q - 1}{2q}\, f^*_i(\mathbf{x}), & q \ge \tfrac12
+\end{cases}
+\qquad\text{(Bouzidi et al. 2001)}
+$$
+
+- $q = ½$ gives back plain bounce-back.
+- For $q < ½$ the value of the second cell $\mathbf{x} - \mathbf{c}_k$ is
+  needed. If that cell is not fluid (a gap one cell wide), the plain
+  bounce-back `fallback` is used.
+- A negative $q$ means "no link data": `fallback` is returned.
+- Effect: the Schäfer–Turek cylinder drag error drops from 1.7 % (staircase)
+  to 0.06 %.
+
+### Link data: `NoLinks`, `LinkFns`, `make_link_fns`
+
+The link fractions are passed as three small functions so that the same code
+works in both solvers:
+
+| Function | Returns |
+|---|---|
+| `q(k)` | link fraction of direction k, or < 0 |
+| `far(k)` | $f^*_k(\mathbf{x} - \mathbf{c}_k)$ |
+| `far_ok(k)` | whether $\mathbf{x} - \mathbf{c}_k$ is fluid |
+
+`NoLinks` (all `q = −1`) is the default; with it the compiler removes the
+interpolation code entirely.
+
+## `apply_boundaries<S, Real>(table, nbr_id, own_f, f, links)`
+
+Fills every $f_i$ of one fluid cell whose upstream cell is a boundary. Two
+passes:
+
+1. For each direction i with a boundary upstream:
+   - `kBcBounceBack` → `bounce_back()`, then `interpolated_bb()` if link data
+     exist;
+   - `kBcPressure` → remember the direction in a bit mask (`pressure_links`).
+2. Only if some link is a pressure link: compute the cell's own
+   $\rho = \sum_i f^*_i$, $\mathbf{u} = \sum_i \mathbf{c}_i f^*_i / \rho$ once,
+   then apply `anti_bounce_back()` to the remembered directions.
+
+The second pass is skipped for the common case (no outlet next to this
+cell), so walls cost nothing extra.
+
+## Debugging tips
+
+- **Wall slip** (velocity not zero at a resting wall): check that the wall
+  is where you think — half-way between cells, i.e. at $y = 1$ for a wall
+  layer at cell row 0.
+- **Mass drifts** in a channel with a pressure outlet: expected slightly
+  (anti-bounce-back is not mass-conserving); in a closed box with walls only,
+  `total_mass()` must be constant.
+- **Wall position and τ:** with τ near 1 the effective wall position of
+  bounce-back shifts slightly (BGK); keep τ ≲ 0.8 for accurate wall forces.

@@ -80,7 +80,10 @@ void poiseuille(Lattice lattice, Precision precision, Device device) {
               lattiflow::to_string(precision).c_str(), lattiflow::to_string(device).c_str());
   check(std::sqrt(err2 / ref2) < 5e-3, "velocity L2 error %.2e (< 5e-3)", std::sqrt(err2 / ref2));
   const double drift = std::abs(sim->total_mass() - mass0) / mass0;
-  check(drift < (sp ? 1e-6 : 1e-12), sp ? "mass drift %.2e (< 1e-6)" : "mass drift %.2e (< 1e-12)",
+  // Round-off of f ~ w_i (methods §3). All cells are in nearly the same state,
+  // so rounding errors add up instead of cancelling: double drifts by about
+  // 0.3 eps per step (1.7e-12 after 25000 steps); single measured up to 1.7e-4.
+  check(drift < (sp ? 1e-3 : 1e-11), sp ? "mass drift %.2e (< 1e-3)" : "mass drift %.2e (< 1e-11)",
         drift);
 }
 

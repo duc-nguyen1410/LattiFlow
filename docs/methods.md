@@ -12,7 +12,7 @@ Contents
 
 1. [The lattice Boltzmann method](#1-the-lattice-boltzmann-method)
 2. [Velocity sets](#2-velocity-sets)
-3. [Shifted populations](#3-shifted-populations)
+3. [Populations and precision](#3-populations-and-precision)
 4. [One time step: pull streaming + BGK collision](#4-one-time-step-pull-streaming--bgk-collision)
 5. [Body force (Guo forcing)](#5-body-force-guo-forcing)
 6. [Boundary conditions](#6-boundary-conditions)
@@ -79,7 +79,7 @@ Things to keep in mind when choosing parameters:
   walls drifts slightly with τ (measured: sphere drag −0.7 % at τ = 0.6,
   −2.7 % at τ = 1). Use τ ≲ 0.8 for accurate wall forces.
 
-**Code:** `flow_cell()` in `include/lattiflow/detail/solver_impl.hpp`.
+**Code:** `flow_cell()` in `include/lattiflow/detail/time_step.hpp`; `feq()` in `equilibrium.hpp`.
 
 ## 2. Velocity sets
 
@@ -101,42 +101,65 @@ isotropic with the stated $c_s^2$, and `opp` is correct.
 
 **Code:** `include/lattiflow/detail/stencils.hpp`.
 
-## 3. Shifted populations
+## 3. Populations and precision
 
-Lattiflow stores $g_i = f_i - w_i$ instead of $f_i$. At rest ($\rho = 1$,
-$\mathbf{u} = 0$) all $g_i$ are zero, so memory holds only small deviations.
-This matters in single precision: a float has 7 significant digits, and
-storing $f_i \approx w_i$ would waste most of them on the constant part.
+Lattiflow stores the populations $f_i$ themselves, so every formula in this
+document and in the code is the textbook one (Krüger et al. 2017):
+$\rho = \sum_i f_i$, $\rho\mathbf{u} = \sum_i \mathbf{c}_i f_i$ (+ $\mathbf{F}/2$).
 
-Because $\sum_i w_i = 1$ and $\sum_i w_i \mathbf{c}_i = 0$:
+**Precision.** Near rest $f_i \approx w_i$ (between 0.005 and 0.44), while the
+part that carries the flow, $f_i - w_i$, is only of order
+$w_i(\delta\rho + 3\,\mathbf{c}_i\cdot\mathbf{u})$, about $10^{-3}$ to
+$10^{-6}$ at low Mach number. A floating-point number keeps a fixed number of
+significant digits of $f_i$ itself:
 
-$$
-\rho = 1 + \sum_i g_i, \qquad \rho\mathbf{u} = \sum_i \mathbf{c}_i g_i,
-$$
+| Precision | Digits of $f_i$ | Digits left for $f_i - w_i$ | Use |
+|---|---|---|---|
+| double (default) | 16 | about 11–14 | research: far below the discretisation error |
+| single | 7 | about 2–5 | fast previews at Ma ≳ 0.05; small pressure differences and long-run mass conservation lose accuracy |
 
-and the BGK update keeps the same form for $g$ (the shift cancels in
-$g + \omega(g^{eq} - g)$). The shifted equilibrium is
+Storing $f_i - w_i$ instead ("shifted populations", Skordos 1993; Lehmann et
+al. 2022) would make single precision accurate, at the price of formulas that
+differ from the textbook. Lattiflow chose readable formulas; use double
+precision for research.
 
-$$
-g_i^{eq} = w_i\left[(\rho - 1) + \rho\left(3\,\mathbf{c}_i\cdot\mathbf{u} + \tfrac92(\mathbf{c}_i\cdot\mathbf{u})^2 - \tfrac32 u^2\right)\right].
-$$
+What this costs, measured by the test suite (`tests/`):
 
-The total mass is (number of fluid cells) + $\sum g$, summed in double
-precision; it is conserved to round-off in double.
+| Quantity | Double | Single |
+|---|---|---|
+| total mass drift, Taylor–Green vortex (periodic) | < 1e-12 | up to 8e-6 |
+| total mass drift, Poiseuille channel, 25 000 steps | 1.7e-12 | up to 2e-4 |
+| uniform porous flow, error of $u$ | ~1e-12 | up to 7e-4 |
+| total scalar drift | < 1e-12 | up to 5e-5 |
 
-**Code:** `geq()` and `sum_shifted()` in `solver_impl.hpp`.
+In a channel the drift grows linearly, about $0.3\,\varepsilon$ per step
+($\varepsilon$ = machine precision): all cells are in nearly the same state,
+so their rounding errors add up instead of cancelling. In double precision
+this is $3\times10^{-11}$ after a million steps. The test tolerances are set
+about five times above these values.
+
+The total mass $\sum f_i$ over the fluid cells is accumulated in double; in
+double precision it is conserved to round-off.
+
+**Code:** `sum_populations()` in `include/lattiflow/detail/fields.hpp`.
 
 ## 4. One time step: pull streaming + BGK collision
 
-Lattiflow uses the **pull** scheme with two population buffers (`g_` and
-`g_next_`). One kernel does everything for one cell:
+Lattiflow uses the **pull** scheme with two population buffers (`f_` and
+`f_next_`). One kernel does everything for one cell, in this order (each step
+is one function in its own file):
 
-1. **Stream (pull):** read $g_i$ from the upstream neighbour
-   $\mathbf{x} - \mathbf{c}_i$ (post-collision values of the previous step).
-   If that neighbour is a boundary cell, use a boundary rule instead (§6).
-2. **Moments:** $\rho$, $\mathbf{u}$ (with the Guo half force, §5).
-3. **Collide:** $g_i^{new} = g_i + \omega(g_i^{eq} - g_i) + S_i$ and write it to
-   the second buffer.
+1. **Stream (pull)**, `stream()` in `streaming.hpp`: read $f_i$ from the
+   upstream neighbour $\mathbf{x} - \mathbf{c}_i$ (post-collision values of the
+   previous step).
+2. **Boundaries**, `apply_boundaries()` in `boundary.hpp`: if that neighbour
+   is a boundary cell, use a boundary rule instead (§6).
+3. **Moments**, `density_momentum()` and `velocity()` in `moments.hpp`:
+   $\rho$, $\mathbf{u}$ (with the Guo half force, §5).
+4. **Collide**, `collide()` in `collision.hpp`:
+   $f_i^* = f_i - \omega(f_i - f_i^{eq}) + (1 - \omega/2)F_i$, written to the
+   second buffer.
+5. **Scalars**, `ScalarSet::update()` in `scalar.hpp` (§7).
 
 Then the buffers are swapped. Every population is read once and written once
 per step, which is the minimum memory traffic for a two-buffer scheme. The
@@ -151,7 +174,7 @@ There are three compiled variants of the kernel, chosen per `run()` call:
 | `General = true` | boundary cells, porous zones, a force, or IBM bodies | reads cell ids, boundary rules, force |
 | `Scalars = true` | scalars present | also updates every scalar at the same cell |
 
-**Code:** `StreamCollide` and `KokkosSolver::run_kernel()` in `solver_impl.hpp`.
+**Code:** `flow_cell()` and `StreamCollide` in `time_step.hpp`; the time loop `KokkosSolver::run_steps()` in `solver_impl.hpp`.
 
 ## 5. Body force (Guo forcing)
 
@@ -159,7 +182,7 @@ A force density $\mathbf{F}(\mathbf{x})$ (body force, buoyancy, porous drag,
 IBM force) enters in two places (Guo, Zheng & Shi 2002):
 
 - the velocity includes half the force:
-  $\mathbf{u} = (\sum_i \mathbf{c}_i g_i + \mathbf{F}/2)/\rho$;
+  $\mathbf{u} = (\sum_i \mathbf{c}_i f_i + \mathbf{F}/2)/\rho$;
 - a source term is added in the collision:
 
 $$
@@ -177,7 +200,7 @@ $$
 
 (the buoyancy terms are explained in §8, the IBM field in §13).
 
-**Code:** `Forcing` and the `General` branch of `flow_cell()` in `solver_impl.hpp`.
+**Code:** `Forcing` and `guo_force()` in `forcing.hpp`; `collide()` in `collision.hpp`.
 
 ## 6. Boundary conditions
 
@@ -186,33 +209,33 @@ table (`BcEntry`): type, velocity, density, and scalar conditions. Boundary
 cells are never updated; they only decide what flows *out of* them into the
 fluid. The wall sits half-way between the fluid cell and the boundary cell.
 
-In the pull scheme, the population $g_i(\mathbf{x})$ that would come from a
+In the pull scheme, the population $f_i(\mathbf{x})$ that would come from a
 boundary cell at $\mathbf{x} - \mathbf{c}_i$ is replaced using the fluid
-cell's own post-collision values $g^*$ of the previous step.
+cell's own post-collision values $f^*$ of the previous step.
 
 **Wall and velocity inlet** — half-way bounce-back with the moving-wall term
 (Ladd 1994):
 
 $$
-g_i(\mathbf{x}) = g^*_{\bar i}(\mathbf{x}) + 6\, w_i\, \rho_w\, \mathbf{c}_i\cdot\mathbf{u}_w ,
+f_i(\mathbf{x}) = f^*_{\bar i}(\mathbf{x}) + 6\, w_i\, \rho_w\, \mathbf{c}_i\cdot\mathbf{u}_w ,
 $$
 
 where $\bar i$ = `opp(i)`, $\mathbf{u}_w$ the wall (or inlet) velocity and
 $\rho_w$ the boundary density (1 by default). A resting wall is $\mathbf{u}_w = 0$.
 
 **Pressure outlet** — anti-bounce-back with the local fluid velocity
-$\mathbf{u}$ (computed from the cell's own $g^*$):
+$\mathbf{u}$ (computed from the cell's own $f^*$):
 
 $$
-g_i(\mathbf{x}) = -g^*_{\bar i}(\mathbf{x}) + 2 w_i\left[\rho_w\left(1 + \tfrac92(\mathbf{c}_i\cdot\mathbf{u})^2 - \tfrac32 u^2\right) - 1\right].
+f_i(\mathbf{x}) = -f^*_{\bar i}(\mathbf{x}) + 2 w_i\,\rho_w\left(1 + \tfrac92(\mathbf{c}_i\cdot\mathbf{u})^2 - \tfrac32 u^2\right).
 $$
 
 This imposes the density $\rho_w$ (i.e. the pressure $\rho_w/3$) at the wall
-position. The $-1$ comes from the population shift (§3).
+position.
 
 **Periodic** — the default on every domain edge without boundary cells.
 
-**Code:** `pull_cell()` in `solver_impl.hpp`; table entries from `make_bc_entry()`.
+**Code:** `apply_boundaries()`, `bounce_back()`, `anti_bounce_back()` in `boundary.hpp`; table entries from `make_bc_entry()` in `boundary_table.hpp`.
 
 ## 7. Scalar transport
 
@@ -239,16 +262,13 @@ $\nabla\cdot(\rho\mathbf{u}) = 0$ exactly, so a uniform scalar stays exactly
 uniform; with $\mathbf{u}$ a spurious source $C\,\nabla\cdot\mathbf{u} = O(Ma^2)$
 would appear in this weakly compressible model.
 
-**Shift.** Like the flow, scalar populations are stored shifted,
-$k_i = h_i - w_i C_{ref}$, with $C_{ref}$ the mean of the initial field.
-
 **Boundaries** (per boundary id and per scalar):
 
 | Condition | Rule | Meaning |
 |---|---|---|
-| zero flux | $k_i = k^*_{\bar i}$ | bounce-back: insulated wall |
-| value $C_w$ | $k_i = -k^*_{\bar i} + 2 w_i (C_w - C_{ref})$ | anti-bounce-back: fixed temperature / concentration |
-| outflow | $k_i = k^*_i$ (own cell) | zero normal gradient (first order) |
+| zero flux | $h_i = h^*_{\bar i}$ | bounce-back: insulated wall |
+| value $C_w$ | $h_i = -h^*_{\bar i} + 2 w_i C_w$ | anti-bounce-back: fixed temperature / concentration |
+| outflow | $h_i = h^*_i$ (own cell) | zero normal gradient (first order) |
 
 Defaults: velocity inlets impose a value, pressure outlets are outflow, walls
 are zero flux.
@@ -257,7 +277,7 @@ are zero flux.
 the flow at the same cell, so the advecting flux never leaves registers and
 the cell ids are read once.
 
-**Code:** `ScalarSet::update()`, `fill_scalar()`, `compute_scalar()` in `solver_impl.hpp`.
+**Code:** `scalar_feq()`, `scalar_boundary()`, `ScalarSet::update()`, `fill_scalar()`, `compute_scalar()` in `scalar.hpp`.
 
 ## 8. Buoyancy (Boussinesq)
 
@@ -279,7 +299,7 @@ $\mathbf{b}_s = -\mathbf{g}\beta_s$ and $\mathbf{f} = \mathbf{F}_{body} + \sum_s
 $C_s(\mathbf{x})$ is the value stored by the scalar update of the previous
 step (one step lag, which is consistent with the first-order coupling).
 
-**Code:** `KokkosSolver::forcing()` and `Forcing::at()` in `solver_impl.hpp`.
+**Code:** `KokkosSolver::forcing()` in `solver_impl.hpp`; `Forcing::at()` in `forcing.hpp`.
 
 ## 9. Porous media (Brinkman–Forchheimer)
 
@@ -310,7 +330,7 @@ The equilibrium and the Guo source get a factor $1/\varepsilon$ on their
 quadratic terms:
 
 $$
-g_i^{eq} = w_i\left[(\rho-1) + \rho\left(3\,\mathbf{c}_i\cdot\mathbf{u} + \frac{1}{\varepsilon}\left(\tfrac92(\mathbf{c}_i\cdot\mathbf{u})^2 - \tfrac32u^2\right)\right)\right],
+f_i^{eq} = w_i\rho\left[1 + 3\,\mathbf{c}_i\cdot\mathbf{u} + \frac{1}{\varepsilon}\left(\tfrac92(\mathbf{c}_i\cdot\mathbf{u})^2 - \tfrac32u^2\right)\right],
 \quad
 S_i = \left(1-\frac\omega2\right)w_i\left[3\,\mathbf{c}_i\cdot\mathbf{F} + \frac1\varepsilon\left(9(\mathbf{c}_i\cdot\mathbf{u})(\mathbf{c}_i\cdot\mathbf{F}) - 3\,\mathbf{u}\cdot\mathbf{F}\right)\right].
 $$
@@ -322,7 +342,7 @@ Known limitation: with BGK, very low permeabilities ($\sqrt{K}$ below about one
 cell) give a τ-dependent error in the thin Brinkman layer at walls. A
 two-relaxation-time collision (roadmap) would remove it.
 
-**Code:** `porous_flow()`, `make_porous_entry()` and the porous branch of `flow_cell()` in `solver_impl.hpp`.
+**Code:** `porous_flow()` in `forcing.hpp`, `make_porous_entry()` in `boundary_table.hpp`, and the porous branch of `flow_cell()` in `time_step.hpp`.
 
 ## 10. Bodies: rasterisation of STL meshes and polygons
 
@@ -365,16 +385,14 @@ $i = \bar k$ coming back into a fluid cell $\mathbf{x}$ whose link $k$ hits the
 wall (linear version):
 
 $$
-g_i(\mathbf{x}) =
+f_i(\mathbf{x}) =
 \begin{cases}
-2q\, g^*_k(\mathbf{x}) + (1 - 2q)\, g^*_k(\mathbf{x} - \mathbf{c}_k), & q < \tfrac12,\\[4pt]
-\dfrac{1}{2q}\, g^*_k(\mathbf{x}) + \dfrac{2q - 1}{2q}\, g^*_i(\mathbf{x}), & q \ge \tfrac12 .
+2q\, f^*_k(\mathbf{x}) + (1 - 2q)\, f^*_k(\mathbf{x} - \mathbf{c}_k), & q < \tfrac12,\\[4pt]
+\dfrac{1}{2q}\, f^*_k(\mathbf{x}) + \dfrac{2q - 1}{2q}\, f^*_i(\mathbf{x}), & q \ge \tfrac12 .
 \end{cases}
 $$
 
-For $q = 1/2$ both reduce to plain bounce-back. The rule is linear and its
-coefficients sum to one, so it can be applied to the shifted populations
-directly. If the second cell $\mathbf{x} - \mathbf{c}_k$ needed for $q < 1/2$ is
+For $q = 1/2$ both reduce to plain bounce-back. If the second cell $\mathbf{x} - \mathbf{c}_k$ needed for $q < 1/2$ is
 not fluid (a gap one cell wide), plain bounce-back is used for that link.
 Bodies added with `add_geometry()` are static walls (velocity 0).
 
@@ -385,7 +403,7 @@ Measured: Schäfer–Turek cylinder (D = 20 cells) drag error +0.06 % versus
 index (`link_row_`, −1 for most cells) into a small table of $q$ values per
 direction (`link_q_`, −1 where a link does not hit a body).
 
-**Code:** `interpolated_bb()` and `pull_cell()` in `solver_impl.hpp`; `KokkosSolver::add_body()`.
+**Code:** `interpolated_bb()` and `apply_boundaries()` in `boundary.hpp`; `KokkosSolver::add_body()` in `solver_impl.hpp`.
 
 ## 12. Force and torque by momentum exchange
 
@@ -404,10 +422,9 @@ $$
 with the returning population computed by the same (interpolated) bounce-back
 rule as in the time step, and the torque arm taken at the wall point
 $\mathbf{x}_w = \mathbf{x} + q\,\mathbf{c}_k$ relative to the chosen centre
-$\mathbf{x}_c$. With shifted populations, $f = g + w$, hence the $+2w_k$ in the
-code. This works for any boundary id (bodies, channel walls, a moving lid).
+$\mathbf{x}_c$. This works for any boundary id (bodies, channel walls, a moving lid).
 
-**Code:** `MomentumExchange` and `KokkosSolver::boundary_force()` in `solver_impl.hpp`.
+**Code:** `MomentumExchange` in `momentum_exchange.hpp`; `KokkosSolver::boundary_force()` in `solver_impl.hpp`.
 
 ## 13. Immersed boundary method (moving bodies)
 
@@ -527,7 +544,7 @@ tree) hold the data.
 
 Each block is stored with a one-cell **halo** around it, so it has
 $(B+2)^d$ cells. Two population arrays per level, indexed
-`g(cell, i, block)` (`LayoutLeft`: one block's cells contiguous, x fastest).
+`f(cell, i, block)` (`LayoutLeft`: one block's cells contiguous, x fastest).
 
 - A neighbour block **on the same level** is not copied into the halo: the
   kernel reads its cells directly through a neighbour table
@@ -598,25 +615,25 @@ Populations cannot simply be copied between levels, because their
 non-equilibrium part depends on τ and Δx. Lattiflow therefore exchanges
 **moments** and rebuilds the populations on the receiving level.
 
-A record per cell holds (with shifted populations):
+A record per cell holds:
 
-- 2D (8 values): $\delta\rho$, $j_x$, $j_y$, $S_{xx}$, $S_{yy}$, $S_{xy}$, $S_{xyy}$, $S_{xxy}$
-- 3D (17 values): $\delta\rho$, $\mathbf{j}$, the six $S_{ab}$, the six $S_{abb}$
+- 2D (8 values): $\rho$, $j_x$, $j_y$, $S_{xx}$, $S_{yy}$, $S_{xy}$, $S_{xyy}$, $S_{xxy}$
+- 3D (17 values): $\rho$, $\mathbf{j}$, the six $S_{ab}$, the six $S_{abb}$
   ($a \ne b$) and $S_{xyz}$
-- per scalar: $C - C_{ref}$ and its flux $\mathbf{J} = \sum_i \mathbf{c}_i k_i$
+- per scalar: $C$ and its flux $\mathbf{J} = \sum_i \mathbf{c}_i h_i$
 
-where $S_{ab} = \sum_i c_{ia}c_{ib}\, g_i$ and $S_{abb} = \sum_i c_{ia}c_{ib}^2\, g_i$.
+where $S_{ab} = \sum_i c_{ia}c_{ib}\, f_i$ and $S_{abb} = \sum_i c_{ia}c_{ib}^2\, f_i$.
 Records are kept only for the cells that feed an interface.
 
 **Rebuild** (`rebuild()`): from a record and the target level's τ,
 
 1. $\mathbf{u} = (\mathbf{j} + \mathbf{F}_s/2)/\rho$ with the force of the source level;
-2. non-equilibrium stress $\Pi^{neq}_{ab} = S_{ab} - \delta\rho\, c_s^2\delta_{ab} - \rho u_a u_b$;
+2. non-equilibrium stress $\Pi^{neq}_{ab} = S_{ab} - \rho\, c_s^2\delta_{ab} - \rho u_a u_b$;
 3. third-order non-equilibrium coefficients $a_{abb} = S_{abb} - c_s^2 j_a$ (and $a_{xyz}$);
 4. post-collision populations
 
 $$
-g_i^* = g_i^{eq}(\delta\rho, \mathbf{u}) + w_i\left[(1-\omega_t)\,\sigma\left(\tfrac92\,Q_i\!:\!\Pi^{neq} + H^{(3)}_i\right) - (1-\omega_t)\tfrac32\,\mathbf{c}_i\cdot\mathbf{F}_t\right] + \left(1-\tfrac{\omega_t}{2}\right) w_i\left[3(\mathbf{c}_i - \mathbf{u})\cdot\mathbf{F}_t + 9(\mathbf{c}_i\cdot\mathbf{u})(\mathbf{c}_i\cdot\mathbf{F}_t)\right],
+f_i^* = f_i^{eq}(\rho, \mathbf{u}) + w_i\left[(1-\omega_t)\,\sigma\left(\tfrac92\,Q_i\!:\!\Pi^{neq} + H^{(3)}_i\right) - (1-\omega_t)\tfrac32\,\mathbf{c}_i\cdot\mathbf{F}_t\right] + \left(1-\tfrac{\omega_t}{2}\right) w_i\left[3(\mathbf{c}_i - \mathbf{u})\cdot\mathbf{F}_t + 9(\mathbf{c}_i\cdot\mathbf{u})(\mathbf{c}_i\cdot\mathbf{F}_t)\right],
 $$
 
 with $Q_{i,ab} = c_{ia}c_{ib} - c_s^2\delta_{ab}$, $\omega_t$ and $\mathbf{F}_t$
@@ -658,7 +675,7 @@ $\sigma_{f\to c}$.
   levels are averaged, coarser cells repeated.
 - `level_values()` / `level_box()`: raw data of one level on its bounding box
   (used by the VTK writer).
-- `total_mass()` $= \sum_L 2^{-dL}\sum_{\text{fluid cells}}(1 + \sum_i g_i)$ (cell volume weights).
+- `total_mass()` $= \sum_L 2^{-dL}\sum_{\text{fluid cells}}\sum_i f_i$ (cell volume weights).
 - MLUPS counts $2^L$ updates per level-$L$ cell per level-0 step.
 
 Measured cost: on the GPU a refined run reaches 65–85 % of the regular
@@ -706,7 +723,8 @@ Lattiflow writes VTK XML files that ParaView and VisIt open directly.
 - **Unrolled loops over directions.** Velocity tables are `constexpr`
   function-local arrays and loops are unrolled (`LATTIFLOW_UNROLL`), so on the GPU
   the velocities become constants in the instructions.
-- **Precision.** Single or double, chosen at run time. In single precision
+- **Precision.** Double (default) or single, chosen at run time (see §3 for
+  the accuracy of each). In single precision
   every constant is cast to `Real` so no FP64 instructions are issued
   (consumer GPUs run FP64 at 1/32–1/64 speed). Reductions (mass, forces) are
   accumulated in double.

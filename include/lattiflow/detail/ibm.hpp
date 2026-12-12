@@ -24,9 +24,9 @@
 #include <tuple>
 #include <vector>
 
+#include "lattiflow/detail/boundary_table.hpp"
+#include "lattiflow/detail/grid.hpp"
 #include "lattiflow/geometry.hpp"
-
-// Included from solver_impl.hpp, after is_boundary() and wrap().
 
 namespace lattiflow::detail {
 
@@ -183,7 +183,7 @@ inline void step_rotation(BodyState& s) {
 // (once per time step). Boundary cells get rho = 0 and are skipped later.
 template <class S, class Real, class FView, class FlagView, class ForcingT, class MomView>
 struct IbmMoments {
-  FView g;  // post-collision populations of the previous step
+  FView f;  // post-collision populations of the previous step
   FlagView flags;
   ForcingT forcing;  // every force except the IBM field
   MomView mom;       // (x, y, z, 4): rho, u0
@@ -198,16 +198,16 @@ struct IbmMoments {
       mom(x, y, z, 0) = 0;
       return;
     }
-    double rho = 1, j[3] = {0, 0, 0};
+    double rho = 0, j[3] = {0, 0, 0};
     for (int i = 0; i < S::Q; ++i) {  // pull streaming, plain bounce-back
       const int xs = wrap(x - S::cx(i), nx), ys = wrap(y - S::cy(i), ny);
       const int zs = S::dim == 3 ? wrap(z - S::cz(i), nz) : 0;
-      const double gi = is_boundary(flags(xs, ys, zs)) ? double(g(x, y, z, S::opp(i)))
-                                                       : double(g(xs, ys, zs, i));
-      rho += gi;
-      j[0] += gi * S::cx(i);
-      j[1] += gi * S::cy(i);
-      j[2] += gi * S::cz(i);
+      const double fi = is_boundary(flags(xs, ys, zs)) ? double(f(x, y, z, S::opp(i)))
+                                                       : double(f(xs, ys, zs, i));
+      rho += fi;
+      j[0] += fi * S::cx(i);
+      j[1] += fi * S::cy(i);
+      j[2] += fi * S::cz(i);
     }
     double fx, fy, fz;
     forcing.at(x, y, z, fx, fy, fz);
