@@ -1,5 +1,10 @@
 # Two-phase flow validation scripts
 
+The tutorial that explains these scripts, and the newer checks of this
+folder (`check_formulas.py`, `flat_interface.py`, `laplace_law.py`,
+`oscillation.py`, `ratio_limit.py`, `plot_bubble.py`, `units.py`,
+`droplet.cpp`), is [docs/multiphase-guide.md](../multiphase-guide.md).
+
 The scripts and data behind the two-phase validation table
 ([methods §18](../methods.md), readme "Two-phase flow"). Each script states its
 arguments in its first lines and writes its CSV to the current folder.

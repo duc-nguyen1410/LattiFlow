@@ -676,6 +676,7 @@ conservative phase field φ (0 light, 1 heavy) tracks the interface
 (conservative Allen–Cahn equation) and a velocity-based hydrodynamic
 equation stays stable at density ratios up to 1000 (Fakhari et al. 2017;
 [docs/methods.md §18](docs/methods.md#18-two-phase-flow-conservative-phase-field)).
+Tutorial with derivations and runnable checks: [docs/multiphase-guide.md](docs/multiphase-guide.md).
 Density and viscosity follow φ, surface tension acts through the chemical
 potential, gravity acts as ρ(φ)g (`sim.gravity`); the uniform body force
 `sim.body_force` comes on top, e.g. −ρ_heavy·g to take out the weight of the
