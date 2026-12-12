@@ -329,7 +329,9 @@ f_i(\mathbf{x}) = f^*_{\bar i}(\mathbf{x}) + 6\, w_i\, \rho_w\, \mathbf{c}_i\cdo
 $$
 
 where $\bar i$ = `opp(i)`, $\mathbf{u}_w$ the wall (or inlet) velocity and
-$\rho_w$ the boundary density (1 by default). A resting wall is $\mathbf{u}_w = 0$.
+$\rho_w$ the density: the boundary's density (1 by default) for a velocity
+inlet, the local fluid density for a moving wall (§6.2). A resting wall is
+$\mathbf{u}_w = 0$.
 
 **Pressure outlet** — anti-bounce-back with the local fluid velocity
 $\mathbf{u}$ (computed from the cell's own $f^*$):
@@ -344,6 +346,98 @@ position.
 **Periodic** — the default on every domain edge without boundary cells.
 
 **Code:** `apply_boundaries()`, `bounce_back()`, `anti_bounce_back()` in `boundary.hpp`; table entries from `make_bc_entry()` in `boundary_table.hpp`.
+
+### 6.1 Convective outflow (`BoundaryType::Outflow`)
+
+A pressure outlet fixes the density, and a fixed pressure reflects sound
+(62 % of a pulse in our test), so waves bounce between the inlet and the
+outlet. The convective outflow (Python `"outflow"`) instead lets the unknown
+populations be carried out of the domain,
+$\partial_t \phi + U_c\, \partial_n \phi = 0$ (Orlanski 1976; applied to
+the populations as in Lou, Guo & Shi 2013 and compared with other LBM outflow
+treatments by Yang 2013). The outflow cell keeps its own value $g_i$ of each
+population that streams into the fluid (a ghost node). For a fluid cell
+$\mathbf{x}$ and a link $i$ from an outflow cell, one implicit upwind step
+along the link, with a weak pull towards the boundary's `density` $\rho_0$,
+gives
+
+$$
+f_i(\mathbf{x}) = g_i^{\text{new}} = \frac{g_i^{\text{old}} + \lambda_i f^*_i(\mathbf{x})
++ \kappa\,(\rho_0/\rho) f^*_i(\mathbf{x})}{1 + \lambda_i + \kappa},
+\qquad \lambda_i = -\mathbf{c}_i\cdot\mathbf{u}, \quad \kappa = 0.03,
+$$
+
+with $\rho$, $\mathbf{u}$ the fluid cell's own density and velocity; where
+$\mathbf{c}_i\cdot\mathbf{u} \ge 0$ (backflow) the ghost value is kept. It
+is stable for every $\lambda_i \ge 0$ and needs only the cell's own data.
+The pull ($\kappa$, like the pressure relaxation of partially non-reflecting
+characteristic conditions, Rudy & Strikwerda 1980; Poinsot & Lele 1992)
+anchors the mean density: without it the density level is free, and since a
+velocity inlet fixes $\rho u$ the inflow speed drifted by 1–2 %. Its value
+was chosen by measurement (guide §3.3). We chose the convective condition
+over second-order extrapolation of the populations because extrapolation
+needs two cells along the outlet normal and is less robust at low viscosity.
+Supported on D2Q9, D3Q19 and D3Q27, in the `Solver` and the `RefinedSolver`
+(any level, also across a level interface), on any face; not in the MPI
+solver or with a phase field. The populations next to the outflow are not
+part of an ECS `FlowMap` state. Code and data layout:
+[algorithms/outflow.md](algorithms/outflow.md); a step-by-step
+derivation with a runnable check: [the outflow guide](boundaries/outflow-guide.md).
+
+Validation (`docs/boundaries/`, scripts and CSV files there):
+
+- *Acoustic pulse* leaving through the outlet (`reflection.py`,
+  `test_boundaries.cpp`), reflected / incident amplitude:
+  0.617 with the pressure outlet, 0.178 with the outflow (same on D2Q9,
+  D3Q19, D3Q27).
+- *Vortex* (Gaussian, peak speed 0.01 in a mean flow 0.05) leaving the domain:
+  largest difference from a 4 times longer domain while it crosses the outlet
+  (`reflection.py`): velocity 0.0062 / 0.0054 and pressure 0.041 / 0.036
+  of the vortex's peak speed / pressure dip, pressure outlet / outflow.
+  (Without the density pull, $\kappa = 0$: 0.019 / 0.158, worse than the
+  pressure outlet; see the guide §3.3.)
+- *Cylinder wake* at Re = 100 (D = 30 cells, channel 8 D high, interpolated
+  bounce-back), outlet L D behind the cylinder (`cylinder_outflow.py`), error
+  of St and of the mean Cd against L = 30 D with a pressure outlet:
+  pressure outlet / outflow: $L = 10D$ +0.13 / +0.25 % (St), +0.07 / +0.22 %
+  ($C_d$); $L = 6D$ −0.65 / −0.46 %, −0.24 / −0.18 %; $L = 4D$ −1.9 / −2.3 %,
+  −0.09 / −0.50 %; $L = 3D$: no shedding with the pressure outlet
+  ($C_d$ −14 %), −1.4 % / +0.4 % with the outflow. The outflow at $L = 30D$
+  agrees with the reference to 0.02 %.
+
+### 6.2 Moving walls use the local density
+
+With a fixed $\rho_w = 1$ in the moving-wall term, a wall next to fluid of
+another density gives that fluid the momentum of the wrong mass: the fluid
+next to the wall moves at about $u_w\,\rho_w/\rho$. A moving `Wall` now uses
+$\rho_w = \rho(\mathbf{x}) = \sum_j f^*_j(\mathbf{x})$, the density of the
+fluid cell next to it (a common choice; Krüger et al. 2017, ch. 5, discuss the wall
+density — chapter from memory, unverified). Walls at rest (term zero) give bit-identical results; velocity inlets
+keep their `density`; the wall force (§12) uses the same density. On a flat
+wall the terms of one cell cancel, so they add no mass. Where they do not
+cancel (a cell where a moving wall meets a static one, e.g. the top corners
+of a lid-driven cavity) $\rho_w$ stays the boundary's `density`: there the
+local density would make the mass added at the two corners differ, and the
+cavity's mass drifted by 1.5 % in 64 000 steps; with the rule it is
+conserved to round-off as before.
+
+**This changes moving-wall results.** Measured:
+
+- Couette flow with a body force across the gap, density 0.97–1.03
+  (`couette_stratified` in `test_boundaries.cpp`): max error of the velocity
+  profile 3.0e-2 of $U$ before, 9.4e-4 now.
+- Travelling convection rolls between plates moving at $U$
+  (`test_ecs.py::test_newton_finds_travelling_wave`,
+  `docs/boundaries/moving_plates_drift.py`; density 0.985 next to the plates):
+  the rolls drifted 1.59 % faster than the plates, now 0.11 % slower. The
+  remaining −0.11 % does not depend on the plate speed (the same at
+  $U$ = 0.005 and 0.01, so it is not a Mach-number error) but does depend on
+  $\tau$ (−0.42 % at $\tau$ = 0.65) and only weakly on resolution (−0.08 % at
+  twice the resolution): a discretization error elsewhere (wall, scalar or
+  forcing near the moving plates), not the density term, and not
+  investigated further.
+- Lid-driven cavity (density 1 near the lid): unchanged within the test
+  tolerance.
 
 ## 7. Scalar transport
 
@@ -1360,6 +1454,10 @@ excluded.
   checked; the rates s_e = 1.64, s_eps = 1.54 are from memory, unverified.)
 - Ladd A. J. C. (1994) Numerical simulations of particulate suspensions via a
   discretized Boltzmann equation. *J. Fluid Mech.* 271, 285.
+- Lou Q., Guo Z., Shi B. (2013) Evaluation of outflow boundary conditions for
+  two-phase lattice Boltzmann equation. *Phys. Rev. E* 87, 063301. (Title,
+  authors, year, DOI 10.1103/PhysRevE.87.063301 checked; the form of the
+  convective condition in §6.1 is from memory of the paper, unverified.)
 - Li X., Peng C., Zhang C. et al. (2025) Comparative study and critical assessment
   of phase-field lattice Boltzmann models for laminar and turbulent two-phase
   flow simulations. arXiv:2511.11360.
@@ -1381,7 +1479,16 @@ excluded.
 - Newmark N. M. (1959) A method of computation for structural dynamics.
   *J. Eng. Mech. Div. ASCE* 85(EM3), 67–94. (Title, year, DOI
   10.1061/JMCEA3.0000098 checked.)
+- Orlanski I. (1976) A simple boundary condition for unbounded hyperbolic
+  flows. *J. Comput. Phys.* 21, 251. (Title, author, year, DOI checked;
+  content from memory, unverified.)
 - Peskin C. S. (2002) The immersed boundary method. *Acta Numerica* 11, 479.
+- Poinsot T. J., Lele S. K. (1992) Boundary conditions for direct
+  simulations of compressible viscous flows. *J. Comput. Phys.* 101, 104.
+  (Title, authors, year, DOI checked; content from memory, unverified.)
+- Rudy D. H., Strikwerda J. C. (1980) A nonreflecting outflow boundary
+  condition for subsonic Navier–Stokes calculations. *J. Comput. Phys.* 36,
+  55. (Title, authors, year, DOI checked; content from memory, unverified.)
 - Saad Y., Schultz M. H. (1986) GMRES: a generalized minimal residual
   algorithm for solving nonsymmetric linear systems. *SIAM J. Sci. Stat.
   Comput.* 7, 856.
@@ -1404,6 +1511,9 @@ excluded.
 - Wang Z., Fan J., Luo K. (2008) Combined multi-direct forcing and immersed
   boundary method for simulating flows with moving particles.
   *Int. J. Multiphase Flow* 34, 283.
+- Yang Z. (2013) Lattice Boltzmann outflow treatments: convective conditions
+  and others. *Comput. Math. Appl.* 65, 160. (Title, author, year, DOI
+  10.1016/j.camwa.2012.11.012 checked; content unverified.)
 
 Post-processing (§19):
 

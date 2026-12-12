@@ -79,7 +79,8 @@ struct BlockStreamCollide {
         table, [&](int i) { return flags(p + Shape::up(S::cx(i), S::cy(i), S::cz(i)), b); },
         [&](int i) { return Real(read_up<S, B>(g_in, nbr, x, y, z, b, i)); },
         [&](int i) { return Real(g_in(p, i, b)); }, [&](int i, Real v) { g_out(p, i, b) = v; },
-        omega, Fx, Fy, Fz, own, lev, rho, ux, uy, uz, NoLinks{}, model);
+        omega, Fx, Fy, Fz, own, lev, rho, ux, uy, uz, NoLinks{}, model,
+        [&](int i, Real v) { write_up<S, B>(g_out, nbr, x, y, z, b, i, v); });  // outflow ghost
     if constexpr (Scalars) {
       // Advected with the mass flux rho*u (see ScalarSet in scalar.hpp).
       const Real jx = rho * ux, jy = rho * uy, jz = rho * uz;

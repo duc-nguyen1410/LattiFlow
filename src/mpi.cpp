@@ -115,8 +115,15 @@ class MpiSolver final : public Solver {
   }
 
   // ---- geometry, boundaries and forcing -----------------------------------
-  CellId add_boundary(const Boundary& b) override { return s_->add_boundary(b); }
-  void update_boundary(CellId id, const Boundary& b) override { s_->update_boundary(id, b); }
+  // Outflow ghost populations live in the boundary cells and are not exchanged.
+  CellId add_boundary(const Boundary& b) override {
+    if (b.type == BoundaryType::Outflow) not_ported("add_boundary(Outflow)");
+    return s_->add_boundary(b);
+  }
+  void update_boundary(CellId id, const Boundary& b) override {
+    if (b.type == BoundaryType::Outflow) not_ported("update_boundary(Outflow)");
+    s_->update_boundary(id, b);
+  }
   CellId add_porous(const PorousZone& z) override { return s_->add_porous(z); }
   void update_porous(CellId id, const PorousZone& z) override { s_->update_porous(id, z); }
   CellId add_geometry(const Mesh&, const GeometryOptions&) override { unsupported("add_geometry"); }

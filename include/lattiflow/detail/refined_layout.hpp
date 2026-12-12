@@ -292,7 +292,10 @@ void make_tables(const std::array<int, 3>& nb, std::vector<LevelTables>& t, cons
                   " touches a refinement interface near level-0 point (" +
                   std::to_string(g[0] >> L) + ", " + std::to_string(g[1] >> L) +
                   "); keep each porous zone inside one level (adjust the refinement boxes)");
-            if (e.kind != kHaloCopy) l.halo.push_back(e);  // copies are read in place
+            // Copies are read in place. A boundary halo cell is not rebuilt:
+            // only its id is read, except for an outflow cell, whose ghost
+            // populations the block itself keeps up to date (boundary.hpp).
+            if (e.kind != kHaloCopy && !is_boundary(id)) l.halo.push_back(e);
           }
   }
   // Same-level neighbour blocks (periodic wrap), read in place by the kernels.

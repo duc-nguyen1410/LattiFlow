@@ -106,13 +106,20 @@ struct Config {
 
 enum class BoundaryType {
   // No-slip wall (half-way bounce-back). A non-zero velocity makes it a
-  // moving wall, e.g. the lid of a cavity.
+  // moving wall, e.g. the lid of a cavity; its momentum term uses the local
+  // fluid density (`density` is not used).
   Wall,
   // Velocity inlet: imposes `velocity` (bounce-back with momentum
-  // correction, the same scheme as a moving wall).
+  // correction, the same scheme as a moving wall, with density `density`).
   Velocity,
   // Pressure / density outlet: imposes `density` (anti-bounce-back).
   Pressure,
+  // Convective outflow: the populations entering from the outlet are carried
+  // out with the local velocity (dphi/dt + U dphi/dn = 0, Yang 2013) and
+  // pulled weakly towards `density`, so pressure waves leave with much less
+  // reflection than at a Pressure outlet. Use it with a velocity inlet.
+  // `velocity` is not used. Guide: docs/boundaries/outflow-guide.md.
+  Outflow,
 };
 
 // Most scalars one solver can carry (e.g. temperature + salinity).
@@ -129,7 +136,7 @@ enum class ScalarBC {
 struct Boundary {
   BoundaryType type = BoundaryType::Wall;
   std::array<double, 3> velocity{0.0, 0.0, 0.0};  // Wall / Velocity
-  double density = 1.0;                           // Pressure (and wall density)
+  double density = 1.0;                           // Pressure (and Velocity inlet density)
   // Per scalar, indexed like add_scalar() returns (default Auto / 0).
   std::array<ScalarBC, kMaxScalars> scalar_bc{};
   std::array<double, kMaxScalars> scalar_value{};  // for ScalarBC::Value

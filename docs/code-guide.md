@@ -56,6 +56,7 @@ CUDA compiler.
    | `equilibrium.hpp` | `feq()` | §1 |
    | `streaming.hpp` | `stream()`: pull from the upstream neighbour | §4 |
    | `boundary.hpp` | `bounce_back()`, `anti_bounce_back()`, `interpolated_bb()`, `apply_boundaries()` | §6, §11 |
+   | `boundary.hpp` (outflow) | `convective_outflow()`, `NoGhost`, `moving_links_balanced()`: convective outflow with ghost values in the outflow cells; moving walls with the local density ([algorithms/outflow.md](algorithms/outflow.md)) | §6.1, §6.2 |
    | `moments.hpp` | `density_momentum()`, `velocity()` | §1, §5 |
    | `forcing.hpp` | `Forcing`, `guo_force()`, `porous_flow()` | §5, §8, §9 |
    | `collision.hpp` | `collide()`: BGK + Guo source; `CollisionModel`: TRT, MRT, Smagorinsky LES | §4, §4.1, §5 |
@@ -209,6 +210,7 @@ feature is used.
 | VTK output | | `test_vtk.py` | |
 | MPI domain decomposition | `tests/test_mpi.cpp` | | `docs/mpi/`, guide [mpi-guide.md](mpi-guide.md) |
 | two-phase flow (phase field) | | `test_multiphase.py` | `examples/rayleigh_taylor.py`, `docs/multiphase/` |
+| convective outflow, moving walls (local density) | `tests/test_boundaries.cpp` | `test_outflow.py` | `docs/boundaries/` (`cylinder_outflow.py`, `reflection.py`, `moving_plates_drift.py`) |
 | post-processing | `tests/test_postprocess.cpp` | `test_postprocess.py` | `examples/statistics.py`, `examples/wake2d.py` |
 | exact coherent structures | | `test_ecs.py` | `examples/ecs_onset.py`, `examples/ecs_rbc_validation.py`, `examples/ecs_cylinder.py`, `examples/ecs_cylinder_orbit.py` |
 

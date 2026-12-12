@@ -82,6 +82,26 @@ KOKKOS_FORCEINLINE_FUNCTION auto read_up(const G& g, const NbrView& nbr, int x, 
   return g(Shape::index(xs, ys, zs), i, b);
 }
 
+// Write v as f*_i of the upstream neighbour x - c_i, the cell read_up() reads
+// (outflow ghost values, boundary.hpp).
+template <class S, int B, class G, class NbrView, class Real>
+KOKKOS_FORCEINLINE_FUNCTION void write_up(const G& g, const NbrView& nbr, int x, int y, int z,
+                                          int b, int i, Real v) {
+  using Shape = BlockShape<S::dim, B>;
+  const int xs = x - S::cx(i), ys = y - S::cy(i), zs = z - S::cz(i);
+  const int dx = xs < 0 ? -1 : (xs >= B ? 1 : 0);
+  const int dy = ys < 0 ? -1 : (ys >= B ? 1 : 0);
+  const int dz = S::dim == 3 ? (zs < 0 ? -1 : (zs >= B ? 1 : 0)) : 0;
+  if (dx != 0 || dy != 0 || dz != 0) {
+    const int nb = nbr((dx + 1) + 3 * (dy + 1) + 9 * (dz + 1), b);
+    if (nb >= 0) {
+      g(Shape::index(xs - dx * B, ys - dy * B, zs - dz * B), i, nb) = v;
+      return;
+    }
+  }
+  g(Shape::index(xs, ys, zs), i, b) = v;
+}
+
 // Scalar transport lattice paired with a flow lattice.
 template <class S>
 using ScalarLattice = std::conditional_t<S::dim == 2, D2Q5, D3Q7>;

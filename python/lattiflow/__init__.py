@@ -350,8 +350,10 @@ class Solver:
         """Register a boundary behaviour and return its cell id (1..127).
 
         kind: "wall" (no-slip; give ``velocity`` for a moving wall),
-              "velocity" (inlet with ``velocity``) or
-              "pressure" (outlet with ``density``).
+              "velocity" (inlet with ``velocity``),
+              "pressure" (outlet with ``density``) or
+              "outflow" (convective outlet: reflects much less sound than
+              "pressure"; held weakly at ``density``; use with an inlet).
         scalar, scalar_bc: what the boundary does to the scalars.
               "auto": walls are insulated (zero flux) unless given a ``scalar``
               value; inlets bring in ``scalar`` (default 0); outlets let it
@@ -375,7 +377,7 @@ class Solver:
         self._note_kind(id, kind)
 
     def _note_kind(self, id, kind):
-        if kind.lower() in ("velocity", "inlet", "pressure", "outlet"):
+        if kind.lower() in ("velocity", "inlet", "pressure", "outlet", "outflow"):
             self._open_ids.add(int(id))
         else:
             self._open_ids.discard(int(id))

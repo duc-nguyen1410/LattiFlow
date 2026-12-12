@@ -13,9 +13,12 @@ fluid cell centre and the boundary cell centre.
 ![bounce-back](figures/bounce_back.svg)
 
 Notation: $\bar i$ = `opp(i)`, $\mathbf{u}_w$ the wall / inlet velocity,
-$\rho_w$ the boundary density (default 1).
+$\rho_w$ the density in the momentum term: the boundary's density (default 1)
+for a velocity inlet, the local fluid density for a moving wall. The
+convective outflow and the moving-wall density are explained in
+[outflow.md](outflow.md).
 
-## `bounce_back<S>(i, f_opp, b)` — walls and velocity inlets
+## `bounce_back<S>(i, f_opp, b, rho_w)` — walls and velocity inlets
 
 $$
 f_i(\mathbf{x}) = f^*_{\bar i}(\mathbf{x}) + 6\, w_i\, \rho_w\, \mathbf{c}_i\cdot\mathbf{u}_w
@@ -77,21 +80,28 @@ works in both solvers:
 `NoLinks` (all `q = −1`) is the default; with it the compiler removes the
 interpolation code entirely.
 
-## `apply_boundaries<S, Real>(table, nbr_id, own_f, f, links)`
+## `apply_boundaries<S, Real>(table, nbr_id, nbr_f, own_f, f, links, ghost)`
 
 Fills every $f_i$ of one fluid cell whose upstream cell is a boundary. Two
 passes:
 
 1. For each direction i with a boundary upstream:
-   - `kBcBounceBack` → `bounce_back()`, then `interpolated_bb()` if link data
-     exist;
-   - `kBcPressure` → remember the direction in a bit mask (`pressure_links`).
-2. Only if some link is a pressure link: compute the cell's own
+   - `kBcBounceBack` at rest or an inlet → `bounce_back()` with the
+     boundary's density, then `interpolated_bb()` if link data exist;
+   - a moving wall, `kBcPressure` or `kBcOutflow` → remember the direction in
+     a bit mask (`local_links`).
+2. Only if some link was remembered: compute the cell's own
    $\rho = \sum_i f^*_i$, $\mathbf{u} = \sum_i \mathbf{c}_i f^*_i / \rho$ once,
-   then apply `anti_bounce_back()` to the remembered directions.
+   then apply `anti_bounce_back()` (pressure), `convective_outflow()` and
+   `ghost()` (outflow, [outflow.md](outflow.md)) or `bounce_back()` with
+   $\rho_w = \rho$ (moving wall; $\rho_w$ = `b.rho` if
+   `moving_links_balanced()` is false, see [outflow.md](outflow.md)) to the
+   remembered directions.
 
-The second pass is skipped for the common case (no outlet next to this
-cell), so walls cost nothing extra.
+`nbr_f(i)` is the upstream cell's $f^*_i$ (used by the outflow); `ghost` is
+`NoGhost` (no write) except in the two time-step kernels. The second pass is
+skipped for the common case (only resting walls next to this cell), so walls
+cost nothing extra.
 
 ## Debugging tips
 
