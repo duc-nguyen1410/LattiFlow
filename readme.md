@@ -534,6 +534,14 @@ python examples/viv_cylinder.py --ustar 5 --mstar 10    # prints A/D and f/f_n
 python examples/viv_cylinder.py --ustar 4 --mstar 2.546 --re 150 --D 20 --U 0.08 --periods 100  # a validation point
 ```
 
+![VIV sweep](docs/viv/viv.png)
+
+Lock-in of a spring-mounted cylinder (1 DOF across the flow, no damping):
+(a) amplitude against reduced velocity, with literature values; (b) the
+response frequency locks onto the spring frequency, f ≈ f_n, for U\* ≈ 4–7;
+(c) the motion at Re 150 inside (U\* = 4) and outside (U\* = 8) lock-in.
+Data and script: [docs/viv](docs/viv/README.md).
+
 ## Porous media
 
 Two scales:
