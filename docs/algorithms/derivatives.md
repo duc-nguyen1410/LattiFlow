@@ -1,7 +1,8 @@
 # Derivatives and vortex criteria — `include/lattiflow/detail/derivatives.hpp`
 
 [← index](README.md) · physics: [methods §19](../methods.md#19-post-processing) ·
-reductions: [reductions.md](reductions.md) · spectra, PDFs: [statistics.md](statistics.md)
+reductions: [reductions.md](reductions.md) · spectra, PDFs: [statistics.md](statistics.md) ·
+guide: [post-guide.md §2–§3](../post-guide.md#2-velocity-gradients)
 
 Finite-difference operators on grid fields, and the vortex criteria built on
 the velocity gradient. They run on the device (Kokkos), in double, and only

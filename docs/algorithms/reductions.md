@@ -1,7 +1,8 @@
 # Reductions, diagnostics and time averages — `include/lattiflow/detail/reductions.hpp`
 
 [← index](README.md) · physics: [methods §19](../methods.md#19-post-processing) ·
-operators: [derivatives.md](derivatives.md) · spectra, PDFs: [statistics.md](statistics.md)
+operators: [derivatives.md](derivatives.md) · spectra, PDFs: [statistics.md](statistics.md) ·
+guide: [post-guide.md §4–§6](../post-guide.md#4-reductions-energy-and-dissipation)
 
 Sums over the grid on the device (`Kokkos::parallel_reduce`), over **fluid
 cells only**, accumulated in double whatever the solver's precision. Fields
