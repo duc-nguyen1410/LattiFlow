@@ -477,7 +477,11 @@ GPU:
 3. placement: `refine_near` with a body id, level-0 position and
    displacement, refusal of a body too close to an interface, of a body that
    moves out of its level, of bounce-back methods and of spring mounts;
-4. 3D: a sphere moving on level 1 vs the uniform fine grid (mean drag within 3 %).
+4. 3D smoke test: a sphere (D = 10 fine cells) moving at constant speed on
+   level 1 of a 32³ grid vs the uniform 64³ grid. The level-1 box touches all
+   eight level-0 blocks, so the whole domain is level 1 and the two runs agree
+   to round-off (mean drag $-4.328056\cdot10^{-2}$ both). A 3D body near a
+   real level interface has not been compared with a uniform grid.
 
 `python/tests/test_refined_ibm.py` checks the Python API (units, errors, a
 short refined-vs-uniform force comparison).
@@ -574,6 +578,14 @@ body throws during `run()`, its refinement box ends before its path does.
 **The body ended up on a coarser level than expected.** The level is the one
 of the leaf block containing the centre *after* the 2:1 balance; check
 `body_level(id)` after `build()` and plot `sim.blocks`.
+
+**Internal mass: exact volume vs cell count.** The refined solver takes the
+enclosed volume from the polygon area or mesh volume; the regular `Solver`
+counts the cells inside the body. For an accelerating body the
+$V_b\Delta\mathbf V$ term then differs slightly: with the whole domain on
+level 1 (no interface at all) the §5.3 case with an impulsive start differs
+from `Solver` by 0.2 %, most likely from this term (not isolated); a body
+at constant velocity agrees to round-off (§5.4, case 4).
 
 **Force units.** `boundary_force()` is in level-0 units (2D: per level-0
 cell of length). To compare with a uniform grid of the fine resolution,
