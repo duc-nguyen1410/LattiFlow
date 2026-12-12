@@ -330,12 +330,16 @@ def hookstep(H, beta, k, radius):
     return r.x, r.fun
 
 
-def gmres_hookstep(matvec, b, kmax, radius, kmin=1, min_error=0.0):
+def gmres_hookstep(matvec, b, kmax, radius, kmin=1, min_error=0.0, project=None):
     """Krylov basis for A dx = b (Q[:, 0] = -b / ||b||, minimising ||H w + beta e1||,
     as in DECS; Newton passes A = DF - I and b = x - F(x)) with the hookstep solved after every step;
     stops after kmax steps, or when k >= kmin and the squared linear-model
     residual is below min_error. Returns (Q, H, k, beta, w, res_sq); the basis
-    vectors are the rows of Q, in the array module of b."""
+    vectors are the rows of Q, in the array module of b.
+    project: applied to each new basis vector before it is normalised. b and
+    matvec's output lie in its range, so in exact arithmetic it changes nothing;
+    it removes the round-off that dividing by a small h[k] would otherwise
+    amplify (the mass component in closed domains)."""
     xp = _xp(b)
     beta = float(xp.linalg.norm(b))
     Q = xp.zeros((kmax + 1, b.size))
@@ -343,6 +347,9 @@ def gmres_hookstep(matvec, b, kmax, radius, kmin=1, min_error=0.0):
     Q[0] = -b / beta if beta > 0 else -b
     for k in range(1, kmax + 1):
         v, h = _orthogonalize(Q, k, matvec(Q[k - 1]))
+        if project is not None:
+            v = project(v)
+            h[k] = float(xp.linalg.norm(v))
         H[:k + 1, k - 1] = h
         if h[k] > 0:
             Q[k] = v / h[k]
@@ -471,8 +478,9 @@ def newton(fmap, x0, steps, tol=1e-8, max_iter=20, krylov_dim=50, krylov_dim_min
             for j, (col, _) in enumerate(columns):
                 jv = jv + col * v[n + j]
             return xp.concatenate([project(jv)] + [(t @ vx)[None] for _, t in columns])
-        Q, H, k, beta, w, res_sq = gmres_hookstep(matvec, b, krylov_dim, trust_radius,
-                                                  krylov_dim_min, gmres_min_error)
+        Q, H, k, beta, w, res_sq = gmres_hookstep(
+            matvec, b, krylov_dim, trust_radius, krylov_dim_min, gmres_min_error,
+            project=lambda v: xp.concatenate([project(v[:n]), v[n:]]))
 
         def trial(dz):
             b_new, payload = evaluate(z_base + dz)
@@ -519,7 +527,9 @@ def _ritz(H, steps, drop_odd_even=True):
     res = _np.abs(H[-1, :] @ Y)
     idx = _np.argsort(lam.real)[::-1]
     if drop_odd_even:
-        odd = (mu.real < 0) & (_np.abs(mu.imag) <= 1e-10 * _np.abs(mu))
+        # arg(mu) within 1e-6 of pi: Arnoldi returns a double -1 as -1 +- i delta
+        # with delta up to ~1e-7, which a tighter test lets through
+        odd = (mu.real < 0) & (_np.abs(mu.imag) <= 1e-6 * _np.abs(mu))
         idx = idx[~odd[idx]]
     return lam[idx], mu[idx], res[idx] / _np.maximum(_np.abs(mu[idx]), 1e-300), Y[:, idx]
 
@@ -630,6 +640,8 @@ def stability(fmap, x, steps, n=60, tol=1e-6, nconv=5, nmodes=5, guess=None, eps
     Q[0] = r / xp.linalg.norm(r)
     for k in range(1, n + 1):
         v, h = _orthogonalize(Q, k, apply(Q[k - 1]))
+        v = project(v)  # drop round-off outside the constrained space (as in GMRES)
+        h[k] = float(xp.linalg.norm(v))
         H[:k + 1, k - 1] = h
         if h[k] < 1e-12:
             logger.info(f"Arnoldi: Krylov space closed at step {k}")

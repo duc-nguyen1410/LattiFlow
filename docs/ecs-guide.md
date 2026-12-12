@@ -264,7 +264,7 @@ the same, which removes the neutral mass mode from the spectrum.
 `FlowMap.closed` is decided from the geometry: closed unless a velocity or
 pressure boundary is present (then the boundaries set the mass and nothing is
 projected). Scalars are never projected: a fixed-value wall exchanges heat.
-See §9 for a case where the mass still drifts.
+§9 shows how round-off could break this, and the fix.
 
 ---
 
@@ -456,10 +456,10 @@ the Newton iteration.*
 
 | Run | Iterations | Flow maps (time steps) | Mass change | Residuals |
 |---|---|---|---|---|
-| defaults (`krylov_dim=40`, `krylov_dim_min=20`) | 3 | 64 (32 704) | **+0.21** | 2.4e-2, 8.0e-4, 3.5e-7, 9.1e-14 |
-| `krylov_dim_min=5` | 3 | 24 (12 264) | 0 | 2.4e-2, 8.0e-4, 3.5e-7, 6.1e-14 |
-| `krylov_dim=5` | 3 | 19 (9 709) | 6e-14 | 2.4e-2, 8.0e-4, … |
-| `eps=1e-3` (poor JVP) | 6 | 141 (72 051) | +0.21 | …, 3.1e-7, 1.4e-11, 3.9e-10, 6.2e-11, 4.2e-13 |
+| defaults (`krylov_dim=40`, `krylov_dim_min=20`) | 3 | 64 (32 704) | −6e-14 | 2.4e-2, 8.0e-4, 3.5e-7, 5.2e-14 |
+| `krylov_dim_min=5` | 3 | 26 (13 286) | 0 | 2.4e-2, 8.0e-4, 3.5e-7, 6.1e-14 |
+| `krylov_dim=5` | 3 | 19 (9 709) | 0 | 2.4e-2, 8.0e-4, 3.5e-7, 6.6e-14 |
+| `eps=1e-3` (poor JVP) | 5 | 120 (61 320) | 0 | …, 3.1e-7, 1.0e-11, 1.5e-11, 8.4e-15 |
 
 - **Quadratic convergence.** $\log r_{k+1}/\log r_k$ = 1.91, 2.09 for the
   good runs: the digits double.
@@ -469,11 +469,11 @@ the Newton iteration.*
   `krylov_dim_min=5` gives the same steps for 40 % of the work.
 - **A poor JVP** ($\varepsilon = 10^{-3}$, relative error $\sim10^{-4}$ by
   Figure 1) converges at the same rate while the Newton step is large, then
-  stalls near $10^{-11}$ and needs three more iterations.
-- **Mass.** The total mass is $M = 512$. The default run changed it by
-  $+0.21$, $4\cdot10^{-4}$ relative, and so converged to a slightly different
-  roll (an equilibrium with a different mean density). §9 explains the
-  cause; the cure here is `krylov_dim_min=5`.
+  stalls near $10^{-11}$ and needs two more iterations.
+- **Mass.** The total mass is $M = 512$; every run keeps it to round-off.
+  Before a fix (§9), the default run changed it by $+0.21$ and so converged
+  to a slightly different roll (an equilibrium with a different mean
+  density).
 - **Checks without Newton.** $\lVert F^{kT}(x) - x\rVert/\lVert x\rVert$ =
   6.5e-14, 7.9e-14, 3.0e-13 for $k = 1, 2, 10$. Time stepping the same box for
   30 diffusive times reaches the same roll: Nu = 1.474807 against 1.474809
@@ -876,7 +876,7 @@ removed) and $-2\sigma$, $\sigma$ the growth rate of the conduction state
   continuation through a pitchfork switches branch silently. The growth rate
   shows it (now $\sigma(\mathrm{Ra}) < 0$ of the conduction state, −0.118
   and −0.288).
-- The mass stays exact with `krylov_dim_min=5`.
+- The mass stays exact at every point.
 
 ---
 
@@ -946,8 +946,8 @@ then converges in one iteration to an exactly symmetric roll. **Do not**
 symmetrise a guess that is far from symmetric: $(x + Rx)/2$ of a state at an
 arbitrary phase is the average of two shifted patterns, and Newton from it
 (in the script, from the growing-roll state) converged to a different,
-strongly unstable state (leading multiplier 2.97) with the mass changed by
-−0.47 (the drift of §9, here even with `krylov_dim_min=5`).
+strongly unstable state (leading multiplier 2.97). (Before the fix of §9
+its mass also drifted, by −0.47.)
 
 ---
 
@@ -1093,19 +1093,21 @@ point first (`set_ra(p.mu)`) when you inspect a branch point.
 
 **Debugging Newton**
 
-- **Newton changed the mass in a closed domain.** Check
+- **Newton changed the mass in a closed domain** (fixed; kept here because
+  the mechanism matters for any constrained Krylov solver). Check
   `fmap.mass(res.x) - fmap.mass(x0)`. In `newton_roll.py` the defaults
-  changed $M = 512$ by +0.21. Cause: when $DF^T$ is strongly contracting,
+  changed $M = 512$ by +0.21 before the fix. Cause: when $DF^T$ is strongly contracting,
   $A = DF^T - I \approx -I$, and each new Krylov vector is the small
   remainder after orthogonalisation, divided by $h_{k+1,k} \ll 1$. The
   round-off left by the mass projection ($10^{-16}$) is divided too, and grows
   at every step: the sum of the flow entries of the Krylov vectors grew from
   $10^{-16}$ to order 30 within 13 steps. The mass direction is in the null
   space of the projected Jacobian, so the hookstep's least-squares problem
-  does not see it and $w$ picks it up freely. Cures without changing the
-  code: `krylov_dim_min` of about 5 (GMRES stops before the drift builds
-  up), or a smaller `krylov_dim`. A fix in the code would re-project each
-  Krylov vector (§10).
+  does not see it and $w$ picks it up freely. The fix: GMRES and Arnoldi
+  apply the mass/symmetry projection to each new Krylov vector before
+  normalising it (`gmres_hookstep(..., project=)` in `ecs.py`); the drift is
+  now $6\cdot10^{-14}$. If you write your own Krylov loop on a constrained
+  space, do the same.
 - **Converged to the wrong state.** Newton finds the nearest equilibrium:
   the conduction state from a weak roll (§3.6), a strongly unstable state
   from a symmetrised guess (§6), the other branch past a pitchfork (§5.3).
@@ -1140,14 +1142,18 @@ point first (`set_ra(p.mu)`) when you inspect a branch point.
   branch, and past a pitchfork Newton may land on the other branch (§5.3).
   Bifurcations are not detected or switched automatically (§5.2). The last
   point may lie beyond `mu_end`.
-- **Odd–even filter.** `drop_odd_even` uses $|\operatorname{Im}\mu| \le
-  10^{-10}|\mu|$; Arnoldi returns double multipliers −1 as $-1 \pm i\delta$,
-  $\delta \sim 10^{-7}$, which pass the filter (§4.3). A test on
-  $|\arg\mu| \approx \pi$ would catch them.
-- **Mass drift in Newton** in closed domains with strongly contracting flow
-  maps (§9): Krylov vectors are not re-projected after the division by
-  $h_{k+1,k}$, so the mass component of round-off grows. Observed: +0.21 in
-  $M = 512$ with the defaults. Not fixed; this guide only documents it.
+- **Odd–even filter** (fixed after this guide was written). `drop_odd_even`
+  used $|\operatorname{Im}\mu| \le 10^{-10}|\mu|$; Arnoldi returns double
+  multipliers −1 as $-1 \pm i\delta$ with $\delta$ up to $\sim 10^{-7}$, which
+  passed (§4.3). It now drops $\mu$ with $|\arg\mu - \pi| \lesssim 10^{-6}$.
+  The scripts keep their own wider test ($10^{-3}$) as a second guard; a wide
+  test can also remove a genuine mode aliased to π/T, so check those by hand.
+- **Mass drift in Newton** (fixed after this guide was written). In closed
+  domains with strongly contracting flow maps the Krylov vectors were not
+  re-projected after the division by $h_{k+1,k}$, so the mass component of
+  round-off grew: +0.21 in $M = 512$ with the defaults. GMRES and Arnoldi now
+  apply the constraint projection to every new basis vector; the same run
+  keeps the mass to $6\times10^{-14}$.
 - **Trust radius.** `trust_radius_max` defaults to the initial radius, so the
   radius never grows beyond 1.0 unless you raise it.
 - **Arnoldi without restarts** (unlike ARPACK): memory grows with `n`.

@@ -81,6 +81,20 @@ def test_arnoldi_drops_odd_even_modes():
     assert st.odd_even == 0
 
 
+def test_arnoldi_drops_split_odd_even_pair():
+    # Arnoldi returns a double multiplier -1 as -1 +- i delta with delta ~ 1e-7
+    # (a 2 x 2 rotation by pi - delta here); it must be dropped as odd-even too
+    rng = np.random.default_rng(5)
+    D = np.diag(np.concatenate([[1.0, 1.0, 0.98, 0.9], 0.5 * rng.random(36)]))
+    d = 1e-7
+    D[:2, :2] = [[np.cos(np.pi - d), -np.sin(np.pi - d)], [np.sin(np.pi - d), np.cos(np.pi - d)]]
+    V, _ = np.linalg.qr(rng.standard_normal((40, 40)))
+    fmap = LinearMap(V @ D @ V.T)
+    st = ecs.stability(fmap, np.zeros(40), steps=1, n=40, tol=1e-10, nconv=2, nmodes=1)
+    assert np.allclose(st.multiplier[:2].real, [0.98, 0.9], atol=1e-6)
+    assert st.odd_even == 2
+
+
 def _box(device, ra_factor):
     """2D box, hot bottom wall, cold top wall, periodic in x; gravity scaled
     by ra_factor (1 = Rayleigh number 1000, below onset at 1708)."""
@@ -303,6 +317,31 @@ def test_newton_finds_travelling_wave(device):
                        project_neutral=True)
     assert abs(sp.multiplier[0] - 1) > 1e-3
     assert abs(sp.multiplier[0] / st.multiplier[1] - 1) < 1e-5
+
+
+def test_newton_keeps_mass_when_flow_map_contracts():
+    # convection roll at Ra 2500 (docs/ecs/newton_roll.py): DF^T is strongly
+    # contracting, so GMRES divides by small h[k+1, k]; without re-projecting
+    # each Krylov vector the mass drifted by +0.21 of 512 with these defaults
+    device = "gpu" if lattiflow.gpu_available() else "cpu"
+    H = 16
+    s = lattiflow.Solver((2 * H, H + 2), tau=0.8, device=device, precision="double")
+    hot, cold = s.add_boundary("wall", scalar=1.0), s.add_boundary("wall", scalar=0.0)
+    ids = np.zeros((2 * H, H + 2), np.uint8)
+    ids[:, 0], ids[:, -1] = hot, cold
+    s.geometry = ids
+    s.add_scalar(s.viscosity, expansion=1.0, reference=0.5)
+    s.gravity = (0.0, -2500 * s.viscosity ** 2 / H ** 3)
+    rng = np.random.default_rng(3)
+    s.set_scalar(np.linspace(1, 0, H + 2)[None, :] + 0.02 * rng.standard_normal((2 * H, H + 2)))
+    t_diff = H * H / s.viscosity
+    s.run(int(t_diff))
+    fmap = ecs.FlowMap(s)
+    x0 = fmap.state()
+    r = ecs.newton(fmap, x0, int(0.2 * t_diff) | 1, tol=1e-11 * np.linalg.norm(x0),
+                   max_iter=12, krylov_dim=40)
+    assert r.success, r.history
+    assert abs(fmap.mass(r.x) - fmap.mass(x0)) < 1e-10 * fmap.mass(x0)
 
 
 def test_onset_modes_have_parity():
