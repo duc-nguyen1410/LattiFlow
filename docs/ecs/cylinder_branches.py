@@ -408,7 +408,7 @@ def plot(folder, png):
     re_c = info.get("re_c")
     if re_c is not None:
         ax.axvline(re_c, color=OI["vermillion"], ls="--", lw=1)
-        ax.annotate(f"Hopf  Re$_c$ = {re_c:.2f}\n(nekecs {NEKECS['re_c']:.2f})", (re_c, 0), xytext=(8, 12),
+        ax.annotate(f"Hopf  Re$_c$ = {re_c:.2f}\n(nekecs {NEKECS['re_c']:.2f})", (re_c, 0), xytext=(8, -36),
                     textcoords="offset points", color=OI["vermillion"], fontsize=9)
     ax.set_xlabel("Re")
     ax.set_ylabel(r"growth rate  Re($\lambda$) D / U")
@@ -429,7 +429,7 @@ def plot(folder, png):
     ax.set_xlabel("Re")
     ax.set_ylabel(r"Strouhal number  f D / U")
     ax.set_title("Frequencies along the branches", fontsize=10)
-    ax.legend(fontsize=8, loc="lower right")
+    ax.legend(fontsize=8, loc="upper left")
     fig.savefig(png, dpi=150)
     print("wrote", png)
 
