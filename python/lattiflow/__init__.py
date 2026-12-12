@@ -252,24 +252,30 @@ class Solver:
     device : "auto", "cpu" or "gpu"
     precision : "double" or "single"
         Single is several times faster on GeForce / workstation GPUs.
-    collision : "bgk", "trt" or "mrt"
+    collision : "bgk", "trt", "mrt" or "hrr"
         Collision operator (docs/methods.md section 4.1). "bgk" (default):
         single relaxation time. "trt": two relaxation times; with
         ``trt_lambda=3/16`` bounce-back walls sit exactly half-way for every
         tau (BGK walls move with tau). "mrt": multiple relaxation times,
-        D2Q9 and D3Q19 only.
+        D2Q9 and D3Q19 only. "hrr": hybrid recursive regularized BGK, stable
+        at high Reynolds number (docs/collision-guide.md section 6).
     trt_lambda : float
         TRT magic parameter Lambda (> 0), default 3/16; also sets the odd
         moments of MRT.
     smagorinsky : float
         Smagorinsky constant Cs of the LES model (typically 0.1 - 0.2, filter
         width one cell); the relaxation time becomes local. 0 (default) = off.
-        Works with all three collisions.
+        Works with BGK, TRT and MRT (not HRR).
+    hrr_sigma : float
+        HRR blending parameter in [0, 1], default 0.995: weight of the
+        projected non-equilibrium stress; ``1 - hrr_sigma`` goes to the
+        finite-difference strain rate.
     """
 
     def __init__(self, shape, lattice: str | None = None, tau: float = 0.6,
                  device: str = "auto", precision: str = "double", collision: str = "bgk",
-                 trt_lambda: float = 3.0 / 16.0, smagorinsky: float = 0.0):
+                 trt_lambda: float = 3.0 / 16.0, smagorinsky: float = 0.0,
+                 hrr_sigma: float = 0.995):
         shape = tuple(int(s) for s in shape)
         if len(shape) not in (2, 3):
             raise ValueError("shape must be (nx, ny) or (nx, ny, nz)")
@@ -283,7 +289,8 @@ class Solver:
         initialize()
         nz = shape[2] if len(shape) == 3 else 1
         self._c = _core.Solver(lattice, (shape[0], shape[1], nz), float(tau), device, precision,
-                               collision, float(trt_lambda), float(smagorinsky))
+                               collision, float(trt_lambda), float(smagorinsky),
+                               float(hrr_sigma))
         self._shape = shape
         self._force = (0.0,) * len(shape)
         self._gravity = (0.0,) * len(shape)
@@ -303,10 +310,11 @@ class Solver:
     precision = property(lambda self: self._c.precision, doc="'double' or 'single'.")
     backend = property(lambda self: self._c.backend, doc="Kokkos backend, e.g. 'Cuda'.")
     tau = property(lambda self: self._c.tau)
-    collision = property(lambda self: self._c.collision, doc="'bgk', 'trt' or 'mrt'.")
+    collision = property(lambda self: self._c.collision, doc="'bgk', 'trt', 'mrt' or 'hrr'.")
     trt_lambda = property(lambda self: self._c.trt_lambda, doc="TRT / MRT magic parameter Lambda.")
     smagorinsky = property(lambda self: self._c.smagorinsky,
                            doc="Smagorinsky constant Cs (0 = no LES).")
+    hrr_sigma = property(lambda self: self._c.hrr_sigma, doc="HRR blending parameter sigma.")
     viscosity = property(lambda self: self._c.viscosity,
                          doc="Kinematic viscosity (lattice units), without the LES eddy viscosity.")
     num_cells = property(lambda self: self._c.num_cells)
@@ -1202,9 +1210,10 @@ class RefinedSolver:
         have less halo overhead per cell but refine in coarser pieces; the
         level-0 shape must be a multiple of it.
 
-    collision, trt_lambda, smagorinsky: as for :class:`Solver`, on every
-        level. TRT / MRT keep ``trt_lambda`` on every level; the Smagorinsky
-        filter width is the local cell size (docs/methods.md section 14).
+    collision, trt_lambda, smagorinsky: as for :class:`Solver`, on
+        every level. TRT / MRT keep ``trt_lambda`` on every level; the
+        Smagorinsky filter width is the local cell size (docs/methods.md
+        section 14). "hrr" is not available here (ValueError).
 
     2D: D2Q9; 3D: D3Q19 (default) or D3Q27, with ``geometry(x, y, z)``.
     """
@@ -1241,7 +1250,7 @@ class RefinedSolver:
     precision = property(lambda self: self._c.precision)
     backend = property(lambda self: self._c.backend)
     block_size = property(lambda self: self._c.block_size, doc="Cells per block edge.")
-    collision = property(lambda self: self._c.collision, doc="'bgk', 'trt' or 'mrt'.")
+    collision = property(lambda self: self._c.collision, doc="'bgk', 'trt', 'mrt' or 'hrr'.")
     trt_lambda = property(lambda self: self._c.trt_lambda, doc="TRT / MRT magic parameter Lambda.")
     smagorinsky = property(lambda self: self._c.smagorinsky,
                            doc="Smagorinsky constant Cs (0 = no LES).")

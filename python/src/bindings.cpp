@@ -257,12 +257,14 @@ class PySolver : public Releasable {
  public:
   PySolver(const std::string& lattice, std::array<int, 3> shape, double tau,
            const std::string& device, const std::string& precision,
-           const std::string& collision, double trt_lambda, double smagorinsky) {
+           const std::string& collision, double trt_lambda, double smagorinsky,
+           double hrr_sigma) {
     initialize({});
     lattiflow::Config cfg = make_config(lattice, shape, tau, device, precision);
     cfg.collision = lattiflow::parse_collision(collision);
     cfg.trt_lambda = trt_lambda;
     cfg.smagorinsky = smagorinsky;
+    cfg.hrr_sigma = hrr_sigma;
     sim_ = lattiflow::make_solver(cfg);
     live_solvers().insert(this);
   }
@@ -333,9 +335,9 @@ NB_MODULE(_core, m) {
 
   nb::class_<PySolver>(m, "Solver")
       .def(nb::init<const std::string&, std::array<int, 3>, double, const std::string&,
-                    const std::string&, const std::string&, double, double>(),
+                    const std::string&, const std::string&, double, double, double>(),
            "lattice"_a, "shape"_a, "tau"_a, "device"_a, "precision"_a, "collision"_a = "bgk",
-           "trt_lambda"_a = 3.0 / 16.0, "smagorinsky"_a = 0.0)
+           "trt_lambda"_a = 3.0 / 16.0, "smagorinsky"_a = 0.0, "hrr_sigma"_a = 0.995)
       // description
       .def_prop_ro("lattice", [](const PySolver& p) { return lattiflow::to_string(p.s().config().lattice); })
       .def_prop_ro("device", [](const PySolver& p) { return lattiflow::to_string(p.s().config().device); })
@@ -350,6 +352,7 @@ NB_MODULE(_core, m) {
                    [](const PySolver& p) { return lattiflow::to_string(p.s().config().collision); })
       .def_prop_ro("trt_lambda", [](const PySolver& p) { return p.s().config().trt_lambda; })
       .def_prop_ro("smagorinsky", [](const PySolver& p) { return p.s().config().smagorinsky; })
+      .def_prop_ro("hrr_sigma", [](const PySolver& p) { return p.s().config().hrr_sigma; })
       .def_prop_ro("viscosity", [](const PySolver& p) { return p.s().viscosity(); })
       .def_prop_ro("num_cells", [](const PySolver& p) { return p.s().num_cells(); })
       .def_prop_ro("num_fluid_cells", [](const PySolver& p) { return p.s().num_fluid_cells(); })
