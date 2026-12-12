@@ -1,7 +1,8 @@
 # Spectra, PDFs and time series — `python/lattiflow/post.py`
 
 [← index](README.md) · operators: [derivatives.md](derivatives.md) ·
-integrals, Nusselt, time averages: [reductions.md](reductions.md)
+integrals, Nusselt, time averages: [reductions.md](reductions.md) ·
+guide: [post-guide.md §7](../post-guide.md#7-spectra-pdfs-and-time-signals)
 
 Statistics that need a whole field at once (Fourier transforms, histograms)
 are done in Python with NumPy, or with CuPy when the array is a CuPy array

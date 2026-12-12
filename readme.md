@@ -364,6 +364,7 @@ touching the time step. A field is a name (`"velocity"`, `"density"`,
 `"vorticity"`) or an array of the grid's shape (NumPy, or CuPy / torch). The
 result is a NumPy array; with `device=True`, or for a CuPy input, it stays on
 the GPU. Wall and obstacle cells are 0.
+Guide with derivations, validations and pitfalls: [docs/post-guide.md](docs/post-guide.md).
 
 ```python
 import numpy as np

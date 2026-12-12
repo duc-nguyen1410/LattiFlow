@@ -1201,7 +1201,8 @@ only read the state, so the time step is unchanged. File by file:
 [algorithms/derivatives.md](algorithms/derivatives.md) (operators, vortex
 criteria), [algorithms/reductions.md](algorithms/reductions.md) (integrals,
 Nusselt numbers, time averages), [algorithms/statistics.md](algorithms/statistics.md)
-(spectra, PDFs).
+(spectra, PDFs). Derivations, validations and pitfalls:
+[post-guide.md](post-guide.md).
 
 **Derivatives.** Second-order central differences in the fluid, periodic
 wrap where the domain is periodic, second-order one-sided differences next
