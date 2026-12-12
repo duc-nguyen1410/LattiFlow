@@ -2,6 +2,8 @@
 
 [← index](README.md) · physics: [methods §3](../methods.md#3-populations-and-precision)
 
+Tutorial: [lbm-guide.md §4.3](../lbm-guide.md#43-what-is-stored-and-what-time-step-n-means), what is stored, and what the outputs mean.
+
 Conversions between the populations $f_i$ (what the solver stores) and the
 fields the user sets and reads (ρ, **u**).
 

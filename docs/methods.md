@@ -84,6 +84,8 @@ Things to keep in mind when choosing parameters:
 
 **Code:** `flow_cell()` in `include/lattiflow/detail/time_step.hpp`; `feq()` in `equilibrium.hpp`.
 
+Derivation from kinetic theory, Chapman–Enskog and units: [lbm-guide.md §1, §3, §5, §6](lbm-guide.md#1-from-kinetic-theory-to-the-lattice-boltzmann-equation).
+
 ## 2. Velocity sets
 
 A set "DdQq" has q velocities in d dimensions. Each comes with weights $w_i$
@@ -103,6 +105,8 @@ each set's weights sum to 1, its first moments vanish, its second moments are
 isotropic with the stated $c_s^2$, and `opp` is correct.
 
 **Code:** `include/lattiflow/detail/stencils.hpp`.
+
+Weights, isotropy conditions and the choice of set, step by step: [lbm-guide.md §2](lbm-guide.md#2-velocity-sets-d2q9-d3q19-d3q27).
 
 ## 3. Populations and precision
 
@@ -146,6 +150,8 @@ double precision it is conserved to round-off.
 
 **Code:** `sum_populations()` in `include/lattiflow/detail/fields.hpp`.
 
+Memory, precision and a single-vs-double test: [lbm-guide.md §8](lbm-guide.md#8-precision-and-memory).
+
 ## 4. One time step: pull streaming + BGK collision
 
 Lattiflow uses the **pull** scheme with two population buffers (`f_` and
@@ -178,6 +184,8 @@ There are three compiled variants of the kernel, chosen per `run()` call:
 | `Scalars = true` | scalars present | also updates every scalar at the same cell |
 
 **Code:** `flow_cell()` and `StreamCollide` in `time_step.hpp`; the time loop `KokkosSolver::run_steps()` in `solver_impl.hpp`.
+
+The time step explained and checked against a NumPy implementation: [lbm-guide.md §4](lbm-guide.md#4-one-time-step-as-the-code-does-it).
 
 ### 4.1 TRT, MRT and the Smagorinsky LES model
 
@@ -272,6 +280,8 @@ $$
 (the buoyancy terms are explained in §8, the IBM field in §13).
 
 **Code:** `Forcing` and `guo_force()` in `forcing.hpp`; `collide()` in `collision.hpp`.
+
+Why the half force is needed, with a derivation: [lbm-guide.md §7](lbm-guide.md#7-forces-the-guo-scheme).
 
 ## 6. Boundary conditions
 

@@ -2,6 +2,8 @@
 
 [← index](README.md) · physics: [methods §5](../methods.md#5-body-force-guo-forcing), [§8](../methods.md#8-buoyancy-boussinesq), [§9](../methods.md#9-porous-media-brinkmanforchheimer)
 
+Tutorial: [lbm-guide.md §7](../lbm-guide.md#7-forces-the-guo-scheme), why Guo forcing needs the half force, with a derivation.
+
 Three pieces: which force acts on a cell (`Forcing`), how a force enters the
 collision (`guo_force`), and the drag of a porous zone (`porous_flow`).
 
