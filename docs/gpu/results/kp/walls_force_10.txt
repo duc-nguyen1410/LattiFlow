@@ -1,0 +1,33 @@
+# kernels: launches, time, name
+         1      0.052731 s  Kokkos::View::initialization [lattiflow::boundaries]
+         1      0.000337 s  Kokkos::View::initialization [lattiflow::boundaries_mirror]
+         1      0.000233 s  Kokkos::View::initialization [lattiflow::cell_ids] via memset
+         1      0.000520 s  lattiflow::copy_cells
+         2      0.002595 s  lattiflow::fill_uniform
+        10      0.004932 s  lattiflow::stream_collide
+# fences: count, time, name
+         4      0.000006 s  HostSpace::impl_deallocate before free
+         2      0.000005 s  Kokkos::View::initialization
+         1      0.000001 s  Kokkos::View::initialization via memset
+         4      0.000145 s  Kokkos::deep_copy: copy between contiguous views, post deep copy fence
+         4      0.000234 s  Kokkos::deep_copy: copy between contiguous views, pre view equality check
+        12      0.000018 s  Kokkos::fence: Unnamed Global Fence
+        11      0.002631 s  SharedAllocationRecord<Kokkos::CudaSpace, void>::SharedAllocationRecord(): fence after copying header from HostSpace
+# tool fences (not counted above): 64
+# deep copies: count, time, bytes, destination <- source
+         2      0.000492 s         1064960 B  Cuda <- Host
+# allocations: count, -, bytes, space:label
+         1      0.000000 s         1048576 B  Cuda:
+         1      0.000000 s           16384 B  Cuda:lattiflow::boundaries
+         1      0.000000 s         1048576 B  Cuda:lattiflow::cell_ids
+         1      0.000000 s        37748736 B  Cuda:lattiflow::f
+         1      0.000000 s        37748736 B  Cuda:lattiflow::f_next
+         1      0.000000 s             128 B  Cuda:lattiflow::ibm_body
+         1      0.000000 s             128 B  Cuda:lattiflow::ibm_dforce
+         1      0.000000 s             128 B  Cuda:lattiflow::ibm_force
+         1      0.000000 s             128 B  Cuda:lattiflow::ibm_pos
+         1      0.000000 s             128 B  Cuda:lattiflow::ibm_pos_used
+         1      0.000000 s             128 B  Cuda:lattiflow::ibm_state
+         1      0.000000 s             128 B  Cuda:lattiflow::ibm_weight
+         1      0.000000 s           16384 B  Host:lattiflow::boundaries_mirror
+         1      0.000000 s             128 B  Host:lattiflow::ibm_state_mirror

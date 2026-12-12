@@ -1,0 +1,17 @@
+device,lattice,shape,op,ms,ms_min,ms_max,steps_equiv,threads,slot,other_jobs
+cpu,D2Q9,2048x2048,one step (from run(n)),51.714,50.974,52.839,1.00,4,0,0
+cpu,D2Q9,2048x2048,velocity(),51.092,49.572,58.339,0.99,4,0,0
+cpu,D2Q9,2048x2048,density(),32.309,30.571,34.669,0.62,4,0,0
+cpu,D2Q9,2048x2048,populations(),176.939,172.445,192.187,3.42,4,0,0
+cpu,D2Q9,2048x2048,probe(1 cell),0.024,0.017,0.068,0.00,4,0,0
+cpu,D2Q9,2048x2048,device_array('velocity'),16.737,15.169,17.496,0.32,4,0,0
+cpu,D2Q9,2048x2048,device_array('populations'),0.001,0.001,0.010,0.00,4,0,0
+cpu,D2Q9,2048x2048,"write_vtk(density, velocity)",239.590,230.194,278.944,4.63,4,0,0
+cpu,D3Q19,128x128x128,one step (from run(n)),95.714,85.738,96.422,1.00,4,0,0
+cpu,D3Q19,128x128x128,velocity(),59.540,58.157,71.767,0.62,4,0,0
+cpu,D3Q19,128x128x128,density(),35.119,33.752,39.177,0.37,4,0,0
+cpu,D3Q19,128x128x128,populations(),206.913,199.247,211.055,2.16,4,0,0
+cpu,D3Q19,128x128x128,probe(1 cell),0.033,0.025,0.050,0.00,4,0,0
+cpu,D3Q19,128x128x128,device_array('velocity'),25.572,24.558,27.086,0.27,4,0,0
+cpu,D3Q19,128x128x128,device_array('populations'),0.002,0.001,0.003,0.00,4,0,0
+cpu,D3Q19,128x128x128,"write_vtk(density, velocity)",201.711,198.134,215.064,2.11,4,0,0

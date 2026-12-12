@@ -1,0 +1,20 @@
+# kernels: launches, time, name
+         1      0.147008 s  Kokkos::View::initialization [lattiflow::boundaries]
+         1      0.000722 s  Kokkos::View::initialization [lattiflow::boundaries_mirror]
+         1      0.001124 s  Kokkos::View::initialization [lattiflow::cell_ids] via memset
+         2      0.003063 s  lattiflow::fill_uniform
+        20      0.010776 s  lattiflow::stream_collide
+# fences: count, time, name
+         2      0.000017 s  HostSpace::impl_deallocate before free
+         2      0.000002 s  Kokkos::View::initialization
+         1      0.000001 s  Kokkos::View::initialization via memset
+         8      0.000020 s  Kokkos::fence: Unnamed Global Fence
+         4      0.002352 s  SharedAllocationRecord<Kokkos::CudaSpace, void>::SharedAllocationRecord(): fence after copying header from HostSpace
+# tool fences (not counted above): 100
+# deep copies: count, time, bytes, destination <- source
+# allocations: count, -, bytes, space:label
+         1      0.000000 s           16384 B  Cuda:lattiflow::boundaries
+         1      0.000000 s         1048576 B  Cuda:lattiflow::cell_ids
+         1      0.000000 s        37748736 B  Cuda:lattiflow::f
+         1      0.000000 s        37748736 B  Cuda:lattiflow::f_next
+         1      0.000000 s           16384 B  Host:lattiflow::boundaries_mirror

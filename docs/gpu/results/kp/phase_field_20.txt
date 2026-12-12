@@ -1,0 +1,34 @@
+# kernels: launches, time, name
+         1      0.111924 s  Kokkos::View::initialization [lattiflow::boundaries]
+         1      0.003403 s  Kokkos::View::initialization [lattiflow::boundaries_mirror]
+         1      0.000330 s  Kokkos::View::initialization [lattiflow::cell_ids] via memset
+         1      0.000047 s  Kokkos::View::initialization [lattiflow::phase_p] via memset
+         1      0.000805 s  Kokkos::View::initialization [lattiflow::phase_phi] via memset
+         3      0.000142 s  Kokkos::View::initialization [lattiflow::phase_u] via memset
+         2      0.003039 s  lattiflow::fill_phase
+         1      0.001740 s  lattiflow::fill_uniform
+        20      0.019895 s  lattiflow::phase_stream_collide
+        20      0.007375 s  lattiflow::phase_sum
+# fences: count, time, name
+         2      0.000012 s  HostSpace::impl_deallocate before free
+         2      0.000002 s  Kokkos::View::initialization
+         6      0.000005 s  Kokkos::View::initialization via memset
+         4      0.000229 s  Kokkos::deep_copy: copy between contiguous views, post deep copy fence
+         4      0.000545 s  Kokkos::deep_copy: copy between contiguous views, pre view equality check
+        10      0.000022 s  Kokkos::fence: Unnamed Global Fence
+        11      0.006414 s  SharedAllocationRecord<Kokkos::CudaSpace, void>::SharedAllocationRecord(): fence after copying header from HostSpace
+# tool fences (not counted above): 204
+# deep copies: count, time, bytes, destination <- source
+         2      0.002381 s        16777216 B  Cuda <- Host
+# allocations: count, -, bytes, space:label
+         2      0.000000 s        16777216 B  Cuda:
+         1      0.000000 s           16384 B  Cuda:lattiflow::boundaries
+         1      0.000000 s         1048576 B  Cuda:lattiflow::cell_ids
+         1      0.000000 s        37748736 B  Cuda:lattiflow::f
+         1      0.000000 s        37748736 B  Cuda:lattiflow::f_next
+         1      0.000000 s        37748736 B  Cuda:lattiflow::phase_h
+         1      0.000000 s        37748736 B  Cuda:lattiflow::phase_h_next
+         1      0.000000 s         4194304 B  Cuda:lattiflow::phase_p
+         1      0.000000 s         4194304 B  Cuda:lattiflow::phase_phi
+         3      0.000000 s        12582912 B  Cuda:lattiflow::phase_u
+         1      0.000000 s           16384 B  Host:lattiflow::boundaries_mirror

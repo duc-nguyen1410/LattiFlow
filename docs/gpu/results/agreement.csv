@@ -1,0 +1,7 @@
+steps,precision,cpu,gpu,max_u,cpu_gpu_du,cpu_gpu_df,bit_identical,cells_differing,err_vs_gpu_double_cpu,err_vs_gpu_double_gpu,threads,slot,other_jobs
+100,double,OpenMP,Cuda,6.3937e-02,0.000e+00,0.000e+00,True,0,0.000e+00,0.000e+00,4,0,0
+100,single,OpenMP,Cuda,6.3937e-02,0.000e+00,0.000e+00,True,0,1.027e-06,1.027e-06,4,0,0
+1000,double,OpenMP,Cuda,5.1259e-02,0.000e+00,0.000e+00,True,0,0.000e+00,0.000e+00,4,0,0
+1000,single,OpenMP,Cuda,5.1259e-02,0.000e+00,0.000e+00,True,0,6.722e-06,6.722e-06,4,0,0
+10000,double,OpenMP,Cuda,4.5591e-02,0.000e+00,0.000e+00,True,0,0.000e+00,0.000e+00,4,0,0
+10000,single,OpenMP,Cuda,4.5591e-02,0.000e+00,0.000e+00,True,0,4.102e-05,4.102e-05,4,0,0

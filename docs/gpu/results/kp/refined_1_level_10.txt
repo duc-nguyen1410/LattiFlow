@@ -1,0 +1,34 @@
+# kernels: launches, time, name
+         1      0.145360 s  Kokkos::View::initialization [lattiflow::boundaries]
+         1      0.000870 s  Kokkos::View::initialization [lattiflow::boundaries_mirror]
+         1      0.000046 s  Kokkos::View::initialization [lattiflow::neighbours] via memset
+         1      0.000046 s  Kokkos::View::initialization [lattiflow::refined_ids] via memset
+        10      0.006907 s  lattiflow::block_stream_collide
+         2      0.040423 s  lattiflow::refined_fill
+# fences: count, time, name
+         6      0.000012 s  HostSpace::impl_deallocate before free
+         2      0.000003 s  Kokkos::View::initialization
+         2      0.000002 s  Kokkos::View::initialization via memset
+         2      0.000002 s  Kokkos::deep_copy: copy between contiguous views, fence due to null argument
+         4      0.000165 s  Kokkos::deep_copy: copy between contiguous views, post deep copy fence
+        12      0.000023 s  Kokkos::deep_copy: copy between contiguous views, pre view equality check
+         8      0.000015 s  Kokkos::fence: Unnamed Global Fence
+        10      0.003338 s  SharedAllocationRecord<Kokkos::CudaSpace, void>::SharedAllocationRecord(): fence after copying header from HostSpace
+# tool fences (not counted above): 64
+# deep copies: count, time, bytes, destination <- source
+         2      0.000013 s               0 B  Cuda <- Cuda
+         5      0.000483 s         1769472 B  Cuda <- Host
+# allocations: count, -, bytes, space:label
+         1      0.000000 s           16384 B  Cuda:lattiflow::boundaries
+         1      0.000000 s             128 B  Cuda:lattiflow::halo
+         1      0.000000 s             128 B  Cuda:lattiflow::moment_cells
+         1      0.000000 s             128 B  Cuda:lattiflow::moments_new
+         1      0.000000 s             128 B  Cuda:lattiflow::moments_old
+         1      0.000000 s          442368 B  Cuda:lattiflow::neighbours
+         1      0.000000 s        47775744 B  Cuda:lattiflow::refined_g
+         1      0.000000 s        47775744 B  Cuda:lattiflow::refined_g_old
+         1      0.000000 s         1327104 B  Cuda:lattiflow::refined_ids
+         1      0.000000 s             128 B  Cuda:lattiflow::stencils
+         1      0.000000 s           16384 B  Host:lattiflow::boundaries_mirror
+         1      0.000000 s             128 B  Host:lattiflow::moment_cells_mirror
+         1      0.000000 s             128 B  Host:lattiflow::stencils_mirror

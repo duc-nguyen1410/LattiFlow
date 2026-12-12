@@ -1,0 +1,14 @@
+case,kernels_per_step,fences_per_step,deep_copies_per_step,kernels,threads,slot,other_jobs
+1_buoyant_scalar,1,0,0,stream_collide x1,4,0,0
+1_scalar,1,0,0,stream_collide x1,4,0,0
+body_force,1,0,0,stream_collide x1,4,0,0
+body_ibm_moving,11,24,6,ibm_interpolate x4; ibm_moments x1; ibm_move x1; ibm_spread x4; stream_collide x1,4,0,0
+body_ibm_static,11,24,6,ibm_interpolate x4; ibm_moments x1; ibm_move x1; ibm_spread x4; stream_collide x1,4,0,0
+body_interpolated,1,0,0,stream_collide x1,4,0,0
+les_bgk,1,0,0,stream_collide x1,4,0,0
+mrt,1,0,0,stream_collide x1,4,0,0
+phase_field,2,0,0,phase_stream_collide x1; phase_sum x1,4,0,0
+plain,1,0,0,stream_collide x1,4,0,0
+refined_1_level,1,0,0,block_stream_collide x1,4,0,0
+refined__level-1_box,9,0,0,block_stream_collide x3; halo_fill x3; store_moments x3,4,0,0
+walls_force,1,0,0,stream_collide x1,4,0,0

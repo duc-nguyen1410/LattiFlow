@@ -1,0 +1,31 @@
+# kernels: launches, time, name
+         1      0.078535 s  Kokkos::View::initialization [lattiflow::boundaries]
+         1      0.000418 s  Kokkos::View::initialization [lattiflow::boundaries_mirror]
+         1      0.000419 s  Kokkos::View::initialization [lattiflow::cell_ids] via memset
+         1      0.000040 s  Kokkos::View::initialization [lattiflow::link_q] via memset
+         1      0.000003 s  Kokkos::View::initialization [lattiflow::link_q_mirror] via memset
+         1      0.000054 s  Kokkos::View::initialization [lattiflow::link_row] via memset
+         2      0.001009 s  lattiflow::copy_cells
+         2      0.003011 s  lattiflow::fill_uniform
+        10      0.005863 s  lattiflow::stream_collide
+# fences: count, time, name
+         4      0.000009 s  HostSpace::impl_deallocate before free
+         2      0.000003 s  Kokkos::View::initialization
+         4      0.000003 s  Kokkos::View::initialization via memset
+         8      0.000385 s  Kokkos::deep_copy: copy between contiguous views, post deep copy fence
+         8      0.000627 s  Kokkos::deep_copy: copy between contiguous views, pre view equality check
+        12      0.000021 s  Kokkos::fence: Unnamed Global Fence
+         6      0.003507 s  SharedAllocationRecord<Kokkos::CudaSpace, void>::SharedAllocationRecord(): fence after copying header from HostSpace
+# tool fences (not counted above): 80
+# deep copies: count, time, bytes, destination <- source
+         4      0.001968 s         5277840 B  Cuda <- Host
+# allocations: count, -, bytes, space:label
+         2      0.000000 s         5242880 B  Cuda:
+         1      0.000000 s           16384 B  Cuda:lattiflow::boundaries
+         1      0.000000 s         1048576 B  Cuda:lattiflow::cell_ids
+         1      0.000000 s        37748736 B  Cuda:lattiflow::f
+         1      0.000000 s        37748736 B  Cuda:lattiflow::f_next
+         1      0.000000 s           18576 B  Cuda:lattiflow::link_q
+         1      0.000000 s         4194304 B  Cuda:lattiflow::link_row
+         1      0.000000 s           16384 B  Host:lattiflow::boundaries_mirror
+         1      0.000000 s           18576 B  Host:lattiflow::link_q_mirror
