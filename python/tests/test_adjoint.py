@@ -163,3 +163,47 @@ def test_errors():
         s.set_brinkman(np.zeros((8, 7)))
     with pytest.raises(ValueError):
         s.set_brinkman(-np.ones((8, 8)))
+    # HRR (Collision::HRR) and convective outflow (BoundaryType::Outflow) have no adjoint
+    s = lattiflow.Solver((8, 8), collision="hrr")
+    with pytest.raises(RuntimeError, match="HRR"):
+        s.set_brinkman(np.zeros((8, 8)))
+    s = lattiflow.Solver((8, 8))
+    g = np.zeros((8, 8), np.uint8)
+    g[-1] = s.add_boundary("outflow")
+    s.geometry = g
+    with pytest.raises(RuntimeError, match="Outflow"):
+        s.set_brinkman(np.zeros((8, 8)))
+
+
+def test_gradients_moving_lid():
+    # a moving wall uses the local density in its momentum term (boundary.hpp):
+    # dJ/dalpha and dJ/du_lid against finite differences, for the dissipation
+    # and the force on the moving wall
+    sh, rng = (20, 12), np.random.default_rng(5)
+    alpha = np.zeros(sh)
+    alpha[5:15, 1:-1] = 0.2 * rng.random((10, sh[1] - 2))
+
+    def solve(a=alpha, u_lid=0.02):
+        s = lattiflow.Solver(sh, tau=0.8)
+        wall = s.add_boundary("wall")
+        lid = s.add_boundary("wall", velocity=(u_lid, 0))
+        g = np.zeros(sh, np.uint8)
+        g[:, 0], g[:, -1] = wall, lid
+        s.geometry = g
+        s.set_uniform(1.0, (0, 0))
+        s.set_brinkman(a)
+        return steady(s, tol=1e-12), lid
+
+    s, lid = solve()
+    objs = {"dissipation": adj.dissipation(), "lid_force": adj.force(lid, (1.0, 0.0, 0.0))}
+    res = {n: s.adjoint(o, tolerance=1e-12) for n, o in objs.items()}
+    assert res["lid_force"]["objective"] == pytest.approx(s.boundary_force(lid)[0][0], rel=1e-9)
+    c = np.unravel_index(np.argmax(np.where(alpha > 0, np.abs(res["dissipation"]["gradient"]), 0)), sh)
+    for name, vary, grad in (
+            ("dJ/dalpha", lambda h: solve(a=alpha + h * (np.indices(sh)[0] == c[0]) * (np.indices(sh)[1] == c[1])),
+             lambda n: res[n]["gradient"][c]),
+            ("dJ/du_lid", lambda h: solve(u_lid=0.02 + h), lambda n: res[n]["boundary_gradient"][lid, 0])):
+        sols = {k: vary(k * EPS)[0] for k in (-2, -1, 1, 2)}
+        for n, o in objs.items():
+            fd = fd4(lambda h: sols[round(h / EPS)], lambda s_: s_.objective(o))
+            check(fd, grad(n), f"{n} {name}")

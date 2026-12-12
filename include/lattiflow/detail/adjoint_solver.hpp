@@ -347,6 +347,7 @@ class AdjointEngine {
       h(k).uy = double(e.uy);
       h(k).uz = double(e.uz);
       h(k).rho = double(e.rho);
+      h(k).local_rho = e.local_rho;  // moving wall: local density (boundary.hpp)
     }
     Kokkos::deep_copy(t, h);
     return t;
@@ -364,6 +365,7 @@ class AdjointEngine {
       h(k).uy = Dual(double(e.uy), d(1));
       h(k).uz = Dual(double(e.uz), S::dim == 3 ? d(2) : 0.0);
       h(k).rho = Dual(double(e.rho), d(3));
+      h(k).local_rho = e.local_rho;  // moving wall: local density (boundary.hpp)
     }
     Kokkos::deep_copy(t, h);
     return t;

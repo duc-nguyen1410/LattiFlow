@@ -38,6 +38,9 @@ struct Dual {
   KOKKOS_INLINE_FUNCTION Dual() = default;
   KOKKOS_INLINE_FUNCTION Dual(double value) : v(value), d(0) {}  // NOLINT: implicit on purpose
   KOKKOS_INLINE_FUNCTION Dual(double value, double deriv) : v(value), d(deriv) {}
+  // the value alone, for decisions that do not depend on the perturbation
+  // (e.g. moving_links_balanced() in boundary.hpp)
+  KOKKOS_INLINE_FUNCTION explicit operator double() const { return v; }
   KOKKOS_INLINE_FUNCTION Dual& operator+=(const Dual& o) { v += o.v; d += o.d; return *this; }
   KOKKOS_INLINE_FUNCTION Dual& operator-=(const Dual& o) { v -= o.v; d -= o.d; return *this; }
   KOKKOS_INLINE_FUNCTION Dual& operator*=(const Dual& o) { d = d * o.v + v * o.d; v *= o.v; return *this; }

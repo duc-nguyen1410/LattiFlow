@@ -142,6 +142,14 @@ struct AdjointStream {
     }
     double lam[S::Q];
     unsigned abb = 0;  // bit i: link i is filled by anti-bounce-back
+    // Moving walls with balanced links use the local density rho(x) = sum_j f*_j(x)
+    // in their momentum term (boundary.hpp): each such link adds 6 w_i c_i.u_w * nu_i
+    // to every lambda_j (lsum), and its u_w gradient takes rho(x).
+    const bool balanced = moving_links_balanced<S>(table, [&](int i) {
+      return flags(wrap(x - S::cx(i), nx), wrap(y - S::cy(i), ny),
+                   S::dim == 3 ? wrap(z - S::cz(i), nz) : 0);
+    });
+    double lsum = 0, rho_x = -1;  // rho_x < 0: not computed yet
     for (int k = 0; k < S::Q; ++k) {
       const int xn = wrap(x + S::cx(k), nx), yn = wrap(y + S::cy(k), ny);
       const int zn = S::dim == 3 ? wrap(z + S::cz(k), nz) : 0;
@@ -154,7 +162,18 @@ struct AdjointStream {
       const BcEntry<double> b = table(id);
       const double n = nu(x, y, z, i);
       const double w = S::w(i), ci[3] = {double(S::cx(i)), double(S::cy(i)), double(S::cz(i))};
-      if (b.type == kBcBounceBack) {  // f_i = f*_k + 6 w_i rho_w c_i.u_w
+      if (b.type == kBcBounceBack && b.local_rho && balanced) {  // rho_w = rho(x)
+        lam[k] = n;
+        const double cu = ci[0] * b.ux + ci[1] * b.uy + ci[2] * b.uz;
+        lsum += n * 6.0 * w * cu;
+        if (bgrad.data()) {
+          if (rho_x < 0) {
+            rho_x = 0;
+            for (int j = 0; j < S::Q; ++j) rho_x += f(x, y, z, j);
+          }
+          for (int a = 0; a < 3; ++a) Kokkos::atomic_add(&bgrad(id, a), n * 6.0 * w * rho_x * ci[a]);
+        }
+      } else if (b.type == kBcBounceBack) {  // f_i = f*_k + 6 w_i rho_w c_i.u_w
         lam[k] = n;
         if (bgrad.data()) {
           for (int a = 0; a < 3; ++a) Kokkos::atomic_add(&bgrad(id, a), n * 6.0 * w * b.rho * ci[a]);
@@ -166,6 +185,8 @@ struct AdjointStream {
         abb |= (1u << i);
       }
     }
+    if (lsum != 0)
+      for (int j = 0; j < S::Q; ++j) lam[j] += lsum;
     if (abb) {
       double rho = 0, v[3] = {0, 0, 0};
       for (int i = 0; i < S::Q; ++i) {
@@ -248,12 +269,21 @@ struct ObjectiveSum {
     for (int i = 0; i < S::Q; ++i) fp[i] = fpre(x, y, z, i);
     J += objective_cell<S>(fp, fb, alpha(x, y, z), omega, obj.at(x, y, z, S::dim));
     if (obj.force_id == 0) return;
+    // the wall density as in MomentumExchange: rho(x) for a moving wall with balanced links
+    double rho_w = table(obj.force_id).rho;
+    if (table(obj.force_id).local_rho && moving_links_balanced<S>(table, [&](int i) {
+          return flags(wrap(x - S::cx(i), nx), wrap(y - S::cy(i), ny),
+                       S::dim == 3 ? wrap(z - S::cz(i), nz) : 0);
+        })) {
+      rho_w = 0;
+      for (int j = 0; j < S::Q; ++j) rho_w += f(x, y, z, j);
+    }
     for (int k = 1; k < S::Q; ++k) {
       const int xn = wrap(x + S::cx(k), nx), yn = wrap(y + S::cy(k), ny);
       const int zn = S::dim == 3 ? wrap(z + S::cz(k), nz) : 0;
       if (flags(xn, yn, zn) != obj.force_id) continue;
       const double fk = f(x, y, z, k);
-      const double m = fk + bounce_back<S>(S::opp(k), fk, table(obj.force_id));
+      const double m = fk + bounce_back<S>(S::opp(k), fk, table(obj.force_id), rho_w);
       J += m * (obj.force_dir[0] * S::cx(k) + obj.force_dir[1] * S::cy(k) +
                 obj.force_dir[2] * S::cz(k));
     }
@@ -288,6 +318,17 @@ struct ObjectiveSeed {
     galpha(x, y, z) = ab;
     if (obj.force_id == 0) return;
     const BcEntry<double> b = table(obj.force_id);
+    // a moving wall with balanced links: rho_w = rho(x) (see ObjectiveSum); the
+    // collision conserves mass, so sum_j f_pre,j = sum_j f*_j
+    const bool local = b.local_rho && moving_links_balanced<S>(table, [&](int i) {
+      return flags(wrap(x - S::cx(i), nx), wrap(y - S::cy(i), ny),
+                   S::dim == 3 ? wrap(z - S::cz(i), nz) : 0);
+    });
+    double rho_w = b.rho;
+    if (local) {
+      rho_w = 0;
+      for (int j = 0; j < S::Q; ++j) rho_w += fpre(x, y, z, j);
+    }
     for (int k = 1; k < S::Q; ++k) {
       const int xn = wrap(x + S::cx(k), nx), yn = wrap(y + S::cy(k), ny);
       const int zn = S::dim == 3 ? wrap(z + S::cz(k), nz) : 0;
@@ -297,8 +338,13 @@ struct ObjectiveSeed {
       gpost(x, y, z, k) += 2.0 * dc;  // m = 2 f*_k + 6 w_i rho_w c_i.u_w
       const int i = S::opp(k);
       const double w = S::w(i), ci[3] = {double(S::cx(i)), double(S::cy(i)), double(S::cz(i))};
-      for (int a = 0; a < 3; ++a) Kokkos::atomic_add(&bgrad(obj.force_id, a), dc * 6.0 * w * b.rho * ci[a]);
-      Kokkos::atomic_add(&bgrad(obj.force_id, 3), dc * 6.0 * w * (ci[0] * b.ux + ci[1] * b.uy + ci[2] * b.uz));
+      const double cu = ci[0] * b.ux + ci[1] * b.uy + ci[2] * b.uz;
+      for (int a = 0; a < 3; ++a) Kokkos::atomic_add(&bgrad(obj.force_id, a), dc * 6.0 * w * rho_w * ci[a]);
+      if (local) {  // d rho_w / d f*_j = 1
+        for (int j = 0; j < S::Q; ++j) gpost(x, y, z, j) += dc * 6.0 * w * cu;
+      } else {
+        Kokkos::atomic_add(&bgrad(obj.force_id, 3), dc * 6.0 * w * cu);
+      }
     }
   }
 };

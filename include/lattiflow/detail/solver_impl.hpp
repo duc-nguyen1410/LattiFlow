@@ -1392,8 +1392,12 @@ class KokkosSolver final : public Solver {
     else if (!link_rows_.empty()) no = "interpolated walls (use WallMethod::Staircase)";
     else if (cfg_.smagorinsky != 0.0) no = "the Smagorinsky model";
     else if (cfg_.collision == Collision::MRT) no = "MRT (use BGK or TRT)";
-    for (CellId id : ids_host_)
+    else if (cfg_.collision == Collision::HRR) no = "HRR (use BGK or TRT)";
+    for (CellId id : ids_host_) {
       if (no.empty() && id >= kFirstPorousId) no = "porous zones (use set_brinkman)";
+      if (no.empty() && is_boundary(id) && table_host_(id).type == kBcOutflow)
+        no = "Outflow boundaries (use a Pressure outlet)";
+    }
     return {f_, flags_, table_, table_host_, &ids_host_, cfg_, {force_[0], force_[1], force_[2]}, no};
   }
   AdjointEngine<S, Exec, Real> adj_;
