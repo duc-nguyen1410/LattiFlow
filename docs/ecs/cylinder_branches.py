@@ -435,7 +435,10 @@ if __name__ == "__main__":
     out = summarize(runs, D)
     log.info(json.dumps({k: v for k, v in out.items() if k not in ("nekecs",)}, indent=1))
     if a.quick:
-        plot(runs, runs / "cylinder_branches.png")
+        try:
+            plot(runs, runs / "cylinder_branches.png")
+        except ImportError:
+            log.info("no matplotlib here: redraw with --quick --plot elsewhere")
     else:   # the CSVs and the JSON that the guide and --plot use
         for k in ("_eq.csv", "_po.csv", ".json"):
             (HERE / f"cylinder_branches{k}").write_bytes((runs / f"cylinder_branches{k}").read_bytes())
