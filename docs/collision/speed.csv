@@ -1,0 +1,25 @@
+lattice,grid,precision,collision,mlups,backend
+D2Q9,1024x1024,double,BGK,318.1,Cuda
+D2Q9,1024x1024,double,TRT,99.8,Cuda
+D2Q9,1024x1024,double,MRT,70.4,Cuda
+D2Q9,1024x1024,double,BGK + LES,98.2,Cuda
+D2Q9,1024x1024,double,TRT + LES,43.2,Cuda
+D2Q9,1024x1024,double,MRT + LES,50.6,Cuda
+D2Q9,1024x1024,single,BGK,553.6,Cuda
+D2Q9,1024x1024,single,TRT,565.8,Cuda
+D2Q9,1024x1024,single,MRT,563.7,Cuda
+D2Q9,1024x1024,single,BGK + LES,561.8,Cuda
+D2Q9,1024x1024,single,TRT + LES,559.6,Cuda
+D2Q9,1024x1024,single,MRT + LES,561.1,Cuda
+D3Q19,128x128x128,double,BGK,76.7,Cuda
+D3Q19,128x128x128,double,TRT,36.5,Cuda
+D3Q19,128x128x128,double,MRT,32.3,Cuda
+D3Q19,128x128x128,double,BGK + LES,65.9,Cuda
+D3Q19,128x128x128,double,TRT + LES,32.8,Cuda
+D3Q19,128x128x128,double,MRT + LES,22.6,Cuda
+D3Q19,128x128x128,single,BGK,383.0,Cuda
+D3Q19,128x128x128,single,TRT,294.6,Cuda
+D3Q19,128x128x128,single,MRT,307.4,Cuda
+D3Q19,128x128x128,single,BGK + LES,558.6,Cuda
+D3Q19,128x128x128,single,TRT + LES,331.8,Cuda
+D3Q19,128x128x128,single,MRT + LES,290.6,Cuda
