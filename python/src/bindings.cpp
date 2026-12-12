@@ -663,6 +663,56 @@ NB_MODULE(_core, m) {
              return int(
                  p.s().add_boundary(make_boundary(kind, velocity, density, scalar_bc, scalar)));
            })
+      // immersed (IBM) bodies, level-0 units
+      .def("add_geometry_mesh",
+           [](PyRefined& p, const FlatIn<double>& vertices, const FlatIn<int>& triangles,
+              double scale, std::array<double, 3> offset, const std::string& method,
+              std::array<double, 3> velocity, std::array<double, 3> omega) {
+             return int(p.s().add_geometry(
+                 make_mesh(vertices, triangles),
+                 make_geometry_options(scale, offset, method, velocity, omega, {}, {})));
+           })
+      .def("add_geometry_polygon",
+           [](PyRefined& p, const FlatIn<double>& points, double scale,
+              std::array<double, 3> offset, const std::string& method,
+              std::array<double, 3> velocity, std::array<double, 3> omega) {
+             if (points.shape(0) % 2) throw std::invalid_argument("polygon needs (x, y) pairs");
+             lattiflow::Polygon poly;
+             for (std::size_t k = 0; k < points.shape(0); k += 2)
+               poly.points.push_back({points.data()[k], points.data()[k + 1]});
+             return int(p.s().add_geometry(
+                 poly, make_geometry_options(scale, offset, method, velocity, omega, {}, {})));
+           })
+      .def("set_body_motion",
+           [](PyRefined& p, int id, std::array<double, 3> velocity, std::array<double, 3> omega) {
+             if (id < 1 || id > 127) throw std::invalid_argument("body id must be 1..127");
+             p.s().set_body_motion(lattiflow::CellId(id), velocity, omega);
+           })
+      .def("body_position",
+           [](const PyRefined& p, int id) {
+             if (id < 1 || id > 127) throw std::invalid_argument("body id must be 1..127");
+             return p.s().body_position(lattiflow::CellId(id));
+           })
+      .def("body_displacement",
+           [](const PyRefined& p, int id) {
+             if (id < 1 || id > 127) throw std::invalid_argument("body id must be 1..127");
+             return p.s().body_displacement(lattiflow::CellId(id));
+           })
+      .def("body_velocity",
+           [](const PyRefined& p, int id) {
+             if (id < 1 || id > 127) throw std::invalid_argument("body id must be 1..127");
+             return p.s().body_velocity(lattiflow::CellId(id));
+           })
+      .def("body_level",
+           [](const PyRefined& p, int id) {
+             if (id < 1 || id > 127) throw std::invalid_argument("body id must be 1..127");
+             return p.s().body_level(lattiflow::CellId(id));
+           })
+      .def("boundary_force",
+           [](const PyRefined& p, int id, std::array<double, 3> centre) {
+             if (id < 1 || id > 127) throw std::invalid_argument("body id must be 1..127");
+             return p.s().boundary_force(lattiflow::CellId(id), centre);
+           })
       .def("add_porous",
            [](PyRefined& p, double porosity, double permeability, double forchheimer) {
              return int(p.s().add_porous(make_porous(porosity, permeability, forchheimer)));

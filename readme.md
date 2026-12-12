@@ -67,7 +67,7 @@ the saved fields (to change colours or opacity) without rerunning.
 | Bodies | STL meshes (3D) and polygons (2D): static bodies with interpolated bounce-back; moving bodies (prescribed translation + rotation) with the immersed boundary method; spring-mounted bodies (fluid–structure interaction, mass–spring–damper on chosen axes); force and torque |
 | Porous media | REV-scale porous zones (Guo & Zhao 2002 Brinkman–Forchheimer): porosity, permeability, Ergun or custom Forchheimer drag; mixed with clear fluid, walls, scalars and buoyancy; both solvers. Pore-scale: solid grains as wall cells |
 | Two-phase flow | conservative phase field (Allen–Cahn) + velocity-based hydrodynamics (Fakhari et al. 2017): density ratio up to 1000, surface tension, gravity, 90° contact angle at walls; regular `Solver` |
-| Grid refinement | separate `RefinedSolver` (D2Q9, D3Q19, D3Q27): static block-structured refinement, blocks of 16^d (or 32^d, 64^d) cells, any number of levels, boxes and automatic refinement around chosen boundaries, local time stepping; scalars and buoyancy included |
+| Grid refinement | separate `RefinedSolver` (D2Q9, D3Q19, D3Q27): static block-structured refinement, blocks of 16^d (or 32^d, 64^d) cells, any number of levels, boxes and automatic refinement around chosen boundaries, local time stepping; scalars and buoyancy included; immersed (IBM) bodies with prescribed motion ([guide](docs/refined-ibm-guide.md)) |
 | Exact coherent structures | `lattiflow.ecs` (Python): steady states by Newton–Krylov with a hookstep trust region, linear stability by Arnoldi, parameter continuation; Krylov vectors stay on the GPU when CuPy is installed |
 | Devices | CUDA GPU and OpenMP CPU, **chosen at run time** in the same build |
 | Interfaces | Python package `lattiflow` (NumPy in/out) and C++ library |
@@ -89,14 +89,16 @@ the saved fields (to change colours or opacity) without rerunning.
    boxes + refine-near-boundaries, validated~~ (done) · ~~3D (D3Q19 / D3Q27)~~
    (done) · ~~scalars and buoyancy on refined grids~~ (done) · ~~VTK output
    (one ImageData per level, hidden ghost cells)~~ (done) · ~~TRT / MRT /
-   Smagorinsky LES, zero-copy arrays and probes~~ (done) · next: IBM and
-   spring-mounted bodies, multiphase, MPI on refined grids
+   Smagorinsky LES, zero-copy arrays and probes~~ (done) · ~~IBM bodies with
+   prescribed motion~~ (done) · next: spring-mounted bodies, multiphase, MPI
+   on refined grids
 7. Physics extensions: ~~porous media (REV Brinkman–Forchheimer zones)~~ (done) ·
    ~~bodies from STL / polygons with interpolated bounce-back, force and torque~~
    (done) · ~~immersed boundary method, bodies with prescribed motion~~ (done) ·
    ~~multiphase flow (phase field)~~ (done; regular `Solver`, dynamic flows
    validated to density ratio 100) · ~~spring-mounted bodies (FSI), validated
-   in 2D (VIV of a cylinder)~~ (done) · next: free rigid bodies (6 DOF), IBM
+   in 2D (VIV of a cylinder)~~ (done) · ~~IBM on refined grids (prescribed
+   motion)~~ (done) · next: free rigid bodies (6 DOF), spring-mounted bodies
    and phase field on refined grids, contact angles
 8. Exact coherent structures (`lattiflow.ecs`): ~~Newton–Krylov search for
    equilibria, Arnoldi stability, parameter continuation, GPU Krylov vectors~~
@@ -135,6 +137,7 @@ Lattiflow/
 ├── examples/cylinder.py              flow past a cylinder (Python, vortex street, Strouhal)
 ├── examples/convection.py            Rayleigh–Bénard convection and salt fingers (Python)
 ├── examples/cylinder_refined.py      cylinder on a refined grid vs a uniform fine grid
+├── examples/cylinder_refined_ibm.py  cylinder as an immersed body on a refined grid (fixed or towed)
 ├── examples/viv_cylinder.py          vortex-induced vibration of a spring-mounted cylinder (IBM)
 ├── examples/ecs_onset.py             Rayleigh–Bénard onset by Newton + Arnoldi (lattiflow.ecs)
 ├── examples/ecs_rbc_*.py             ECS validation: convection onset and rolls, unstable mode
@@ -148,6 +151,7 @@ Lattiflow/
 ├── tests/test_ibm.cpp                validation: immersed boundary (static, moving, rotating, spring-mounted bodies)
 ├── tests/test_refined.cpp            validation: refined grids (Couette, Poiseuille, 3 levels, mass)
 ├── tests/test_refined_3d.cpp         validation: refined grids in 3D (D3Q19, D3Q27)
+├── tests/test_refined_ibm.cpp        validation: immersed bodies on refined grids
 ├── tests/test_mpi.cpp                 validation: MPI on 1, 2, 4 ranks = one device, bit for bit
 ├── scripts/setup_wsl_env.sh          one-time: conda env + Kokkos build
 ├── scripts/build.sh                  configure + build + test (add `release --no-test` to skip tests)
@@ -157,6 +161,7 @@ Lattiflow/
 ├── docs/methods.md                   numerical methods (formulas, references)
 ├── docs/code-guide.md                how to read the source
 ├── docs/algorithms/                  one page per source file, with figures
+├── docs/refined-ibm-guide.md         tutorial: immersed bodies on refined grids (+ docs/refined_ibm/ scripts)
 ├── docs/*.png                        images for this readme
 ├── third_party/                      Kokkos tarball, downloaded by setup (not in git)
 └── backup/                           local copies of files before edits (not in git)
@@ -787,6 +792,14 @@ How it works:
   the local resolution. A boundary must not cross a level interface unaligned
   with coarse cells; refine around it with `refine_near` (`build()` reports
   the location otherwise).
+- Immersed (IBM) bodies with prescribed motion: `sim.add_geometry(polygon or
+  mesh, velocity=..., angular_velocity=...)` before or after `build()`, and
+  `refine_near={body: level}` to refine around it. A body runs on the finest
+  level that covers it, at every step of that level, with the same IBM as
+  `Solver`; it must stay 3 of its cells inside that level (checked).
+  Positions, velocities and `boundary_force()` are in level-0 units. Guide,
+  formulas and validation: [docs/refined-ibm-guide.md](docs/refined-ibm-guide.md);
+  example: `examples/cylinder_refined_ibm.py`.
 
 Accuracy (all in `tests/test_refined.cpp`): with no refinement the refined
 solver reproduces the regular solver bit for bit in double precision; Couette

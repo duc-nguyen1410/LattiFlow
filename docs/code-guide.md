@@ -92,6 +92,7 @@ CUDA compiler.
    | `level_coupling.hpp` | `rebuild()`, `HaloFill`: coarse ↔ fine | [level_coupling.md](algorithms/level_coupling.md) |
    | `refined_step.hpp` | `BlockStreamCollide`: `flow_cell()` on every block cell | [refined_step.md](algorithms/refined_step.md) |
    | `refined_output.hpp` | `block_cell_values()`: ρ, u, C of a block cell | [refined_output.md](algorithms/refined_output.md) |
+   | `refined_ibm.hpp` | `RefinedIbm`: immersed bodies on one level (block lookup, `BlockIbmMoments`, force sums in level-0 units, placement checks) | [refined_ibm.md](algorithms/refined_ibm.md), [refined-ibm-guide.md](refined-ibm-guide.md) |
    | `refined_impl.hpp` | `RefinedKokkosSolver`: setup, `step_level()` = `fill_halos()` + `stream_collide()` + `store_moments()`, output | [refinement.md](algorithms/refinement.md) |
 
 ## 3. What happens in one time step (regular solver)
@@ -205,6 +206,7 @@ feature is used.
 | immersed boundary | `tests/test_ibm.cpp` | `test_ibm.py` | |
 | spring-mounted bodies (FSI) | `tests/test_ibm.cpp` (5, 6) | `test_ibm.py` | `examples/viv_cylinder.py` |
 | refinement | `tests/test_refined.cpp`, `test_refined_3d.cpp` | `test_refined.py` | `examples/cylinder_refined.py` |
+| immersed bodies on refined grids | `tests/test_refined_ibm.cpp` | `test_refined_ibm.py` | `examples/cylinder_refined_ibm.py`, `docs/refined_ibm/` |
 | VTK output | | `test_vtk.py` | |
 | MPI domain decomposition | `tests/test_mpi.cpp` | | |
 | two-phase flow (phase field) | | `test_multiphase.py` | `examples/rayleigh_taylor.py`, `docs/multiphase/` |

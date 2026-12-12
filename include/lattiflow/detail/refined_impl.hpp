@@ -8,6 +8,7 @@
 //   level_coupling.hpp   rebuild(), HaloFill: coarse <-> fine halo cells
 //   refined_step.hpp     BlockStreamCollide: flow_cell() on every block cell
 //   refined_output.hpp   density / velocity / scalar of a block cell
+//   refined_ibm.hpp      immersed (IBM) bodies on their level
 //
 // The cell physics is the regular solver's flow_cell(), so both solvers
 // compute exactly the same thing on a uniform grid; only the memory access
@@ -193,8 +194,21 @@ class RefinedKokkosSolver final : public RefinedSolver {
         throw std::invalid_argument("lattiflow: Refinement::near uses an unregistered boundary id");
     }
     geometry_ = geometry;
-    const std::set<Key> leaves = make_leaves<D, B>(nb_, refinement, geometry_eval());
+    // Refinement::near with an IBM body id refines around the body (its
+    // cells are not marked: only make_leaves() sees it).
+    const auto eval = [this, &refinement](int level, const std::vector<std::array<int, 3>>& corners,
+                                          int extent) {
+      std::vector<CellId> ids = eval_geometry(level, corners, extent);
+      ibm_.mark_near(refinement, level, corners, extent, ids);
+      return ids;
+    };
+    const std::set<Key> leaves = make_leaves<D, B>(nb_, refinement, eval);
     create_levels(leaves);
+    {
+      std::vector<std::vector<std::array<int, 3>>> coords;
+      for (const auto& l : levels_) coords.push_back(l.coords);
+      ibm_.built(coords, nb_);
+    }
     set_uniform(1.0, 0.0, 0.0, 0.0);
     for (int s = 0; s < int(scalars_.size()); ++s) {  // scalars added before build()
       alloc_scalar(s);
@@ -226,6 +240,64 @@ class RefinedKokkosSolver final : public RefinedSolver {
   void set_body_force(double fx, double fy, double fz) override {
     force_ = {fx, fy, D == 3 ? fz : 0.0};
   }
+
+  // ---- immersed bodies (refined_ibm.hpp) ------------------------------------
+  CellId add_geometry(const Mesh& mesh, const GeometryOptions& o) override {
+    if (D != 3)
+      throw std::invalid_argument("lattiflow::RefinedSolver::add_geometry: a Mesh needs a 3D "
+                                  "lattice (use a Polygon in 2D)");
+    if (mesh.triangles.empty()) throw std::invalid_argument("lattiflow: empty mesh");
+    double vol = 0;  // enclosed volume (divergence theorem)
+    for (const auto& t : mesh.triangles) {
+      const auto &a = mesh.vertices.at(t[0]), &b = mesh.vertices.at(t[1]), &c = mesh.vertices.at(t[2]);
+      vol += a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) +
+             a[2] * (b[0] * c[1] - b[1] * c[0]);
+    }
+    const double s = o.placement.scale;
+    return add_ibm(
+        [mesh, pl = o.placement](double f) {
+          Placement p = pl;
+          p.scale *= f;
+          for (double& v : p.offset) v *= f;
+          return make_markers(mesh, p, kIbmSpacing, kIbmRetraction);
+        },
+        std::abs(vol) / 6 * s * s * s, o);
+  }
+
+  CellId add_geometry(const Polygon& poly, const GeometryOptions& o) override {
+    if (D != 2)
+      throw std::invalid_argument("lattiflow::RefinedSolver::add_geometry: a Polygon needs a 2D "
+                                  "lattice (use a Mesh in 3D)");
+    const std::size_t n = poly.points.size();
+    if (n < 3) throw std::invalid_argument("lattiflow: a polygon needs at least 3 points");
+    double area = 0;
+    for (std::size_t k = 0; k < n; ++k)
+      area += poly.points[k][0] * poly.points[(k + 1) % n][1] -
+              poly.points[k][1] * poly.points[(k + 1) % n][0];
+    const double s = o.placement.scale;
+    return add_ibm(
+        [poly, pl = o.placement](double f) {
+          Placement p = pl;
+          p.scale *= f;
+          for (double& v : p.offset) v *= f;
+          return make_markers(poly, p, kIbmSpacing, kIbmRetraction);
+        },
+        std::abs(area) / 2 * s * s, o);
+  }
+
+  std::array<double, 6> boundary_force(CellId id, std::array<double, 3> centre) const override {
+    return ibm_.force(id, centre);
+  }
+  void set_body_motion(CellId id, std::array<double, 3> velocity,
+                       std::array<double, 3> angular_velocity) override {
+    ibm_.set_motion(id, velocity, angular_velocity);
+  }
+  std::array<double, 3> body_position(CellId id) const override { return ibm_.position(id); }
+  std::array<double, 3> body_displacement(CellId id) const override {
+    return ibm_.displacement(id);
+  }
+  std::array<double, 3> body_velocity(CellId id) const override { return ibm_.velocity(id); }
+  int body_level(CellId id) const override { return ibm_.level(id); }
 
   // ---- scalars and buoyancy ----------------------------------------------------
   int add_scalar(double diffusivity) override {
@@ -779,7 +851,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
   // The default BGK without LES runs the plain collide() (BgkOnly).
   void advance(int steps) {
     const bool general = has_boundaries_ || force_[0] != 0.0 || force_[1] != 0.0 ||
-                         force_[2] != 0.0;
+                         force_[2] != 0.0 || ibm_.active();
     if (cfg_.collision == Collision::BGK && cfg_.smagorinsky == 0.0)
       advance(steps, general, BgkOnly{});
     else
@@ -799,6 +871,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
   template <class Model>
   void advance(int steps, bool general, const Model& model) {
     for (int s = 0; s < steps; ++s) {
+      if (ibm_.active()) ibm_.begin_step();
       if (!scalars_.empty())
         step_level<true, true>(0, Real(0), model);
       else if (general)
@@ -815,9 +888,11 @@ class RefinedKokkosSolver final : public RefinedSolver {
   void step_level(int L, Real w, const Model& model) {
     Level& l = levels_[L];
     fill_halos(L, w, model);
+    if (ibm_.on(L)) ibm_forcing(L);
     stream_collide<General, Scalars>(L, model);
     std::swap(l.cur, l.old);
     for (auto& s : l.sc) std::swap(s.h, s.h_old);
+    if (ibm_.on(L)) ibm_.move(L);
     store_moments(L, l.old, scalars_for(L, false));
     if (L + 1 < num_levels()) {
       step_level<General, Scalars>(L + 1, Real(0), model);
@@ -874,13 +949,34 @@ class RefinedKokkosSolver final : public RefinedSolver {
   void stream_collide(int L, const Model& model) {
     Level& l = levels_[L];
     const Real scale = Real(std::ldexp(1.0, -L));  // force in level lattice units
-    Kokkos::parallel_for(
-        "lattiflow::block_stream_collide", Policy(0, Shape::interior * l.nblocks),
-        BlockStreamCollide<S, Real, FView, FlagView, TableView, NbrView, ScalarsT, B, General,
-                           Scalars, Model>{l.cur, l.old, l.flags, table_, l.nbr,
-                                           scalars_for(L, true), l.omega, Real(force_[0]) * scale,
-                                           Real(force_[1]) * scale, Real(force_[2]) * scale, scale,
-                                           model});
+    BlockStreamCollide<S, Real, FView, FlagView, TableView, NbrView, ScalarsT, B, General, Scalars,
+                       Model>
+        kernel{l.cur, l.old, l.flags, table_, l.nbr, scalars_for(L, true), l.omega,
+               Real(force_[0]) * scale, Real(force_[1]) * scale, Real(force_[2]) * scale, scale,
+               model};
+    kernel.ib = ibm_.field(L);
+    Kokkos::parallel_for("lattiflow::block_stream_collide", Policy(0, Shape::interior * l.nblocks),
+                         kernel);
+  }
+
+  // IBM force field of level L for its next step (refined_ibm.hpp).
+  void ibm_forcing(int L) {
+    const Level& l = levels_[L];
+    const Real scale = Real(std::ldexp(1.0, -L));
+    const Real f[3] = {Real(force_[0]) * scale, Real(force_[1]) * scale, Real(force_[2]) * scale};
+    ibm_.forcing(L, l.cur, l.flags, l.nbr, scalars_for(L, true), f, grid(L));
+  }
+
+  CellId add_ibm(typename RefinedIbm<S, Exec, Real, B>::MarkerFn markers, double volume,
+                 const GeometryOptions& o) {
+    const CellId id = add_boundary({BoundaryType::Wall});  // an id only: no cell is marked
+    try {
+      ibm_.add(id, std::move(markers), volume, o);
+    } catch (...) {
+      --next_id_;
+      throw;
+    }
+    return id;
   }
 
   // ---- output ----------------------------------------------------------------
@@ -992,6 +1088,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
       const int s = what - 2;
       const double nu = (tau(L) - 0.5) / 3.0, lv = std::ldexp(1.0, -L);
       const FView h = s >= 0 ? l.sc[s].h : FView();
+      const auto ib = ibm_.field(L);
       Kokkos::parallel_for(
           "lattiflow::refined_sample", Policy(0, Shape::interior * l.nblocks),
           KOKKOS_LAMBDA(const index_t idx) {
@@ -1000,7 +1097,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
             Shape::coords(r, x, y, z);
             double v[3] = {0, 0, 0};
             block_cell_values<S, SS>(g, h, f, t, sc, fx, fy, fz, nu, lv, what,
-                                     Shape::index(x, y, z), b, v);
+                                     Shape::index(x, y, z), b, v, ib);
             for (int a = 0; a < 3; ++a) d(b, r, a) = v[a];
           });
     }
@@ -1028,6 +1125,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
       const int ns = int(l.sc.size());
       Kokkos::Array<FView, kMaxScalars> hs;
       for (int s = 0; s < ns; ++s) hs[s] = l.sc[s].h;
+      const auto ib = ibm_.field(L);
       Kokkos::parallel_for(
           "lattiflow::refined_probes", Kokkos::RangePolicy<Exec>(0, c.extent(0)),
           KOKKOS_LAMBDA(const int j) {
@@ -1035,7 +1133,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
             double v[3] = {0, 0, 0};
             block_cell_values<S, SS>(g, none, f, t, sc, fx, fy, fz, nu, lv, 0, p, b, v);
             o(k, 0) = v[0];
-            block_cell_values<S, SS>(g, none, f, t, sc, fx, fy, fz, nu, lv, 1, p, b, v);
+            block_cell_values<S, SS>(g, none, f, t, sc, fx, fy, fz, nu, lv, 1, p, b, v, ib);
             for (int a = 0; a < D; ++a) o(k, 1 + a) = v[a];
             for (int s = 0; s < ns; ++s) {
               block_cell_values<S, SS>(g, hs[s], f, t, sc, fx, fy, fz, nu, lv, 2 + s, p, b, v);
@@ -1103,6 +1201,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
   std::vector<Level> levels_;
   bool has_boundaries_ = false;
   std::array<double, 3> force_{0.0, 0.0, 0.0};
+  RefinedIbm<S, Exec, Real, B> ibm_;  // immersed bodies (refined_ibm.hpp)
   std::array<double, 3> gravity_{0.0, 0.0, 0.0};
   std::vector<ScalarInfo> scalars_;
   long long time_step_ = 0;
