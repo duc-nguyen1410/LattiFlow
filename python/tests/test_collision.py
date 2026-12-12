@@ -1,0 +1,81 @@
+"""Collision models (collision="bgk" | "trt" | "mrt", trt_lambda, smagorinsky)
+through the Python API. The physics checks are in tests/test_collision.cpp."""
+import numpy as np
+import pytest
+
+import lattiflow
+
+
+def test_defaults_and_properties():
+    s = lattiflow.Solver((8, 8), device="cpu")
+    assert s.collision == "bgk"
+    assert s.trt_lambda == pytest.approx(3 / 16)
+    assert s.smagorinsky == 0.0
+    t = lattiflow.Solver((8, 8), device="cpu", collision="TRT", trt_lambda=0.25, smagorinsky=0.1)
+    assert (t.collision, t.trt_lambda, t.smagorinsky) == ("trt", 0.25, 0.1)
+
+
+def test_errors():
+    with pytest.raises(ValueError):
+        lattiflow.Solver((8, 8), device="cpu", collision="cumulant")
+    with pytest.raises(ValueError):
+        lattiflow.Solver((8, 8, 8), lattice="D3Q27", device="cpu", collision="mrt")
+    with pytest.raises(ValueError):
+        lattiflow.Solver((8, 8), device="cpu", collision="trt", trt_lambda=0.0)
+    with pytest.raises(ValueError):
+        lattiflow.Solver((8, 8), device="cpu", smagorinsky=-0.1)
+
+
+def poiseuille_error(collision, tau, shape=(2, 18)):
+    H, G = shape[1] - 2, 1e-6
+    s = lattiflow.Solver(shape, tau=tau, device="cpu", collision=collision)
+    wall = s.add_boundary("wall")
+    ids = np.zeros(s.shape, np.uint8)
+    ids[:, 0] = ids[:, -1] = wall
+    s.geometry = ids
+    s.body_force = (G,) + (0.0,) * (len(shape) - 1)
+    nu = s.viscosity
+    s.run(int(6 * H * H / nu))
+    y = np.arange(1, H + 1) - 0.5
+    exact = G / (2 * nu) * y * (H - y)
+    u = s.velocity()[0][0, 1:H + 1]
+    if u.ndim > 1:
+        u = u[:, 0]
+    return np.abs(u - exact).max() / exact.max()
+
+
+@pytest.mark.parametrize("collision", ["trt", "mrt"])
+def test_poiseuille_exact_for_any_tau(collision):
+    # Lambda = 3/16: bounce-back walls exactly half-way, independent of tau
+    for tau in (0.7, 2.0):
+        assert poiseuille_error(collision, tau) < 1e-8
+    assert poiseuille_error(collision, 1.5, shape=(2, 18, 2)) < 1e-8  # D3Q19
+
+
+def test_bgk_wall_error_grows_with_tau():
+    assert poiseuille_error("bgk", 2.0) > 10 * poiseuille_error("bgk", 0.7)
+
+
+def test_les_off_is_bgk():
+    out = []
+    for kw in ({}, {"collision": "bgk", "smagorinsky": 0.0}):
+        s = lattiflow.Solver((16, 12), tau=0.6, device="cpu", **kw)
+        u = np.zeros((2, 16, 12))
+        u[1] = 0.05 * np.sin(2 * np.pi * np.arange(16) / 16)[:, None]
+        s.set_fields(np.ones((16, 12)), u)
+        s.run(50)
+        out.append(s.populations())
+    assert np.array_equal(out[0], out[1])
+
+
+def test_les_adds_viscosity():
+    # a shear wave decays faster with the eddy viscosity of the Smagorinsky model
+    amp = {}
+    for cs in (0.0, 0.2):
+        s = lattiflow.Solver((32, 4), tau=0.51, device="cpu", collision="trt", smagorinsky=cs)
+        u = np.zeros((2, 32, 4))
+        u[1] = 0.05 * np.sin(2 * np.pi * np.arange(32) / 32)[:, None]
+        s.set_fields(np.ones((32, 4)), u)
+        s.run(500)
+        amp[cs] = np.abs(s.velocity()[1]).max()
+    assert np.isfinite(amp[0.2]) and amp[0.2] < amp[0.0]

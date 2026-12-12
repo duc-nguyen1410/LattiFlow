@@ -524,14 +524,51 @@ def _ritz(H, steps, drop_odd_even=True):
     return lam[idx], mu[idx], res[idx] / _np.maximum(_np.abs(mu[idx]), 1e-300), Y[:, idx]
 
 
+def neutral_basis(fmap, x, steps, project=None):
+    """Orthonormal basis of the neutral directions of x (port of DECS
+    ecs_core/stability.py): the shift derivative along every axis that is
+    periodic with a uniform geometry, and dx/dt if steps is not an integer
+    (a periodic orbit's period from newton(search_period=True)). Each
+    direction is first passed through project (mass / symmetry constraint);
+    directions that are ~0 there or depend on the earlier ones are skipped."""
+    xp = _xp(x)
+    norm_x = float(xp.linalg.norm(x))
+    candidates = []
+    for axis in range(fmap._geometry.ndim):
+        try:
+            candidates.append((f"d/ds axis {axis}", fmap.shift_derivative(x, axis)))
+        except ValueError:  # not periodic / geometry not uniform along the axis
+            pass
+    if steps != int(steps):
+        candidates.append(("d/dt", fmap.time_derivative(x)))
+    basis = []
+    for name, u in candidates:
+        u = u if project is None else project(u)
+        norm_u = float(xp.linalg.norm(u))
+        if norm_u <= 1e-8 * norm_x:
+            continue
+        for b in basis:  # Gram-Schmidt against the directions kept so far
+            u = u - b * xp.vdot(b, u)
+        if float(xp.linalg.norm(u)) > 1e-6 * norm_u:
+            basis.append(u / xp.linalg.norm(u))
+            logger.info(f"neutral direction projected out: {name}")
+    return basis
+
+
 def stability(fmap, x, steps, n=60, tol=1e-6, nconv=5, nmodes=5, guess=None, eps=1e-7,
-              seed=0, drop_odd_even=True, shift_axis=None, shift=0.0, symmetry=None):
+              seed=0, drop_odd_even=True, shift_axis=None, shift=0.0, symmetry=None,
+              project_neutral=False):
     """Leading eigenvalues of DF^steps at state x by Arnoldi (at most n steps;
     stops once the nconv leading modes have relative Ritz residual < tol).
     guess: state vectors close to the wanted modes (warm start).
     shift_axis, shift: travelling wave / relative periodic orbit, eigenvalues of
     D(S(shift) F^steps) (S: FlowMap.shift along shift_axis).
     symmetry: R as in newton; only modes with R v = v (use -R for R v = -v).
+    project_neutral: Arnoldi on P DF P, P projecting out the neutral directions
+    of neutral_basis() (shifts along periodic axes; d/dt for a periodic orbit,
+    i.e. a non-integer steps). Removes the multiplier-1 modes (orbit phase,
+    translations) and leaves the other eigenvalues unchanged, as DECS's
+    projectNeutralDrift.
 
     drop_odd_even: leave out Ritz values with a negative real multiplier
     (Im lambda = pi / steps). These are lattice odd-even modes that flip sign
@@ -545,6 +582,14 @@ def stability(fmap, x, steps, n=60, tol=1e-6, nconv=5, nmodes=5, guess=None, eps
     flow = fmap if shift_axis is None else (lambda y, T: fmap.shift(fmap(y, T), shift, shift_axis))
     sym = (lambda v: v) if symmetry is None else (lambda v: (v + symmetry(v)) / 2)
     project = lambda v: sym(fmap.project(v))
+    if project_neutral:
+        basis = neutral_basis(fmap, x, steps, project)
+        constrained = project
+        def project(v):
+            v = constrained(v)
+            for b in basis:
+                v = v - b * xp.vdot(b, v)
+            return v
     fx = flow(x, steps)
     apply = lambda v: project(jacobian_vector(flow, x, v, steps, fx, eps))
     rng = _np.random.default_rng(seed)

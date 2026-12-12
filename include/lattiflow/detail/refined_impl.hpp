@@ -644,7 +644,11 @@ class RefinedKokkosSolver final : public RefinedSolver {
     if (!(cfg_.tau > 0.5))
       throw std::invalid_argument("lattiflow: tau must be > 0.5 (got " + std::to_string(cfg_.tau) +
                                   ")");
-    nb_ = {cfg_.nx / kB, cfg_.ny / kB, D == 3 ? cfg_.nz / kB : 1};
+    if (cfg_.collision != Collision::BGK || cfg_.smagorinsky != 0.0)
+      throw std::invalid_argument("lattiflow: the refined solver supports BGK collision only "
+                                  "(collision TRT / MRT and smagorinsky > 0 are not supported; "
+                                  "use the regular Solver)");
+    nb_ ={cfg_.nx / kB, cfg_.ny / kB, D == 3 ? cfg_.nz / kB : 1};
     table_ = TableView("lattiflow::boundaries", kMaxBoundaryIds);
     table_host_ = Kokkos::create_mirror_view(table_);
   }

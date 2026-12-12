@@ -212,14 +212,28 @@ class Solver:
         "D2Q9" (2D), "D3Q19" (3D default) or "D3Q27" (3D, for strongly
         turbulent flows).
     tau : float
-        BGK relaxation time (> 0.5). Viscosity is ``(tau - 0.5) / 3``.
+        Relaxation time (> 0.5). Viscosity is ``(tau - 0.5) / 3``.
     device : "auto", "cpu" or "gpu"
     precision : "double" or "single"
         Single is several times faster on GeForce / workstation GPUs.
+    collision : "bgk", "trt" or "mrt"
+        Collision operator (docs/methods.md section 4.1). "bgk" (default):
+        single relaxation time. "trt": two relaxation times; with
+        ``trt_lambda=3/16`` bounce-back walls sit exactly half-way for every
+        tau (BGK walls move with tau). "mrt": multiple relaxation times,
+        D2Q9 and D3Q19 only.
+    trt_lambda : float
+        TRT magic parameter Lambda (> 0), default 3/16; also sets the odd
+        moments of MRT.
+    smagorinsky : float
+        Smagorinsky constant Cs of the LES model (typically 0.1 - 0.2, filter
+        width one cell); the relaxation time becomes local. 0 (default) = off.
+        Works with all three collisions.
     """
 
     def __init__(self, shape, lattice: str | None = None, tau: float = 0.6,
-                 device: str = "auto", precision: str = "double"):
+                 device: str = "auto", precision: str = "double", collision: str = "bgk",
+                 trt_lambda: float = 3.0 / 16.0, smagorinsky: float = 0.0):
         shape = tuple(int(s) for s in shape)
         if len(shape) not in (2, 3):
             raise ValueError("shape must be (nx, ny) or (nx, ny, nz)")
@@ -232,7 +246,8 @@ class Solver:
             raise ValueError(f"{lattice} is not a 3D lattice; use one of {_LATTICES_3D}")
         initialize()
         nz = shape[2] if len(shape) == 3 else 1
-        self._c = _core.Solver(lattice, (shape[0], shape[1], nz), float(tau), device, precision)
+        self._c = _core.Solver(lattice, (shape[0], shape[1], nz), float(tau), device, precision,
+                               collision, float(trt_lambda), float(smagorinsky))
         self._shape = shape
         self._force = (0.0,) * len(shape)
         self._gravity = (0.0,) * len(shape)
@@ -252,7 +267,12 @@ class Solver:
     precision = property(lambda self: self._c.precision, doc="'double' or 'single'.")
     backend = property(lambda self: self._c.backend, doc="Kokkos backend, e.g. 'Cuda'.")
     tau = property(lambda self: self._c.tau)
-    viscosity = property(lambda self: self._c.viscosity, doc="Kinematic viscosity (lattice units).")
+    collision = property(lambda self: self._c.collision, doc="'bgk', 'trt' or 'mrt'.")
+    trt_lambda = property(lambda self: self._c.trt_lambda, doc="TRT / MRT magic parameter Lambda.")
+    smagorinsky = property(lambda self: self._c.smagorinsky,
+                           doc="Smagorinsky constant Cs (0 = no LES).")
+    viscosity = property(lambda self: self._c.viscosity,
+                         doc="Kinematic viscosity (lattice units), without the LES eddy viscosity.")
     num_cells = property(lambda self: self._c.num_cells)
     num_fluid_cells = property(lambda self: self._c.num_fluid_cells)
     memory_bytes = property(lambda self: self._c.memory_bytes)

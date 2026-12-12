@@ -53,7 +53,7 @@ CUDA compiler.
    | `boundary.hpp` | `bounce_back()`, `anti_bounce_back()`, `interpolated_bb()`, `apply_boundaries()` | §6, §11 |
    | `moments.hpp` | `density_momentum()`, `velocity()` | §1, §5 |
    | `forcing.hpp` | `Forcing`, `guo_force()`, `porous_flow()` | §5, §8, §9 |
-   | `collision.hpp` | `collide()`: BGK + Guo source | §4, §5 |
+   | `collision.hpp` | `collide()`: BGK + Guo source; `CollisionModel`: TRT, MRT, Smagorinsky LES | §4, §4.1, §5 |
    | `scalar.hpp` | scalar equilibrium, boundaries, `ScalarSet::update()` | §7 |
    | `time_step.hpp` | `flow_cell()` (steps 1–4 for one cell) and the `StreamCollide` kernel | §4 |
    | `fields.hpp` | initial fields and outputs (ρ, u, point probes, total mass) | §3 |
@@ -169,7 +169,7 @@ feature is used.
 | immersed boundary | `tests/test_ibm.cpp` | `test_ibm.py` | |
 | refinement | `tests/test_refined.cpp`, `test_refined_3d.cpp` | `test_refined.py` | `examples/cylinder_refined.py` |
 | VTK output | | `test_vtk.py` | |
-| exact coherent structures | | `test_ecs.py` | `examples/ecs_onset.py`, `examples/ecs_rbc_validation.py`, `examples/ecs_cylinder.py` |
+| exact coherent structures | | `test_ecs.py` | `examples/ecs_onset.py`, `examples/ecs_rbc_validation.py`, `examples/ecs_cylinder.py`, `examples/ecs_cylinder_orbit.py` |
 
 ## 8. Adding something new
 

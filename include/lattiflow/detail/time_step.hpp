@@ -5,7 +5,7 @@
 //   2. boundaries       links from boundary cells            boundary.hpp
 //   3. moments          rho, u (+ porous drag)               moments.hpp, forcing.hpp
 //   4. collision        f*_i = f_i - omega (f_i - f_i^eq) + (1 - omega/2) F_i
-//                                                            collision.hpp
+//                       (or TRT / MRT / Smagorinsky)         collision.hpp
 //   5. scalars          advection-diffusion with rho u       scalar.hpp
 //
 // All steps of a cell run in one GPU pass (one read and one write of each
@@ -13,6 +13,8 @@
 #pragma once
 
 #include <Kokkos_Core.hpp>
+
+#include <type_traits>
 
 #include "lattiflow/detail/boundary.hpp"
 #include "lattiflow/detail/boundary_table.hpp"
@@ -45,13 +47,14 @@ KOKKOS_FORCEINLINE_FUNCTION void pull_cell(const TableView& table, const NbrId& 
 // permeability is scaled to the level by lev = 2^-L (K_L = 4^L K_0 in level
 // lattice units). Returns rho and u (u includes the half force).
 template <class S, class Real, bool General, class TableView, class NbrId, class NbrF,
-          class OwnF, class Store, class Links = NoLinks>
+          class OwnF, class Store, class Links = NoLinks, class Model = BgkOnly>
 KOKKOS_FORCEINLINE_FUNCTION void flow_cell(const TableView& table, const NbrId& nbr_id,
                                            const NbrF& nbr_f, const OwnF& own_f,
                                            const Store& store, Real omega, Real fx, Real fy,
                                            Real fz, CellId own_id, Real lev, Real& rho,
                                            Real& ux, Real& uy, Real& uz,
-                                           const Links& links = Links{}) {
+                                           const Links& links = Links{},
+                                           const Model& model = Model{}) {
   // 1 + 2. streaming and boundaries
   Real f[S::Q];
   pull_cell<S, Real, General>(table, nbr_id, nbr_f, own_f, f, links);
@@ -81,10 +84,14 @@ KOKKOS_FORCEINLINE_FUNCTION void flow_cell(const TableView& table, const NbrId& 
     velocity(rho, jx, jy, jz, Real(0), Real(0), Real(0), ux, uy, uz);
   }
 
-  // 4. collision
-  LATTIFLOW_UNROLL
-  for (int i = 0; i < S::Q; ++i)
-    store(i, collide<S, Real, General>(i, f[i], omega, rho, ux, uy, uz, fx, fy, fz, inv_eps));
+  // 4. collision: BGK, or TRT / MRT / LES (CollisionModel)
+  if constexpr (std::is_same_v<Model, BgkOnly>) {
+    LATTIFLOW_UNROLL
+    for (int i = 0; i < S::Q; ++i)
+      store(i, collide<S, Real, General>(i, f[i], omega, rho, ux, uy, uz, fx, fy, fz, inv_eps));
+  } else {
+    model.template collide<S, General>(f, omega, rho, ux, uy, uz, fx, fy, fz, inv_eps, store);
+  }
 }
 
 // The time-step kernel of the regular (dense) solver: flow_cell() on every
@@ -93,7 +100,8 @@ KOKKOS_FORCEINLINE_FUNCTION void flow_cell(const TableView& table, const NbrId& 
 //   General = true  : boundary cells and/or body force / buoyancy
 //   Scalars = true  : also update the scalars (needs General)
 template <class S, class Real, class FView, class FlagView, class TableView, class ForcingT,
-          class ScalarSetT, class LinkIdx, class LinkQ, bool General, bool Scalars>
+          class ScalarSetT, class LinkIdx, class LinkQ, bool General, bool Scalars,
+          class Model = BgkOnly>
 struct StreamCollide {
   static_assert(General || !Scalars);
   using Layout = typename FView::array_layout;
@@ -110,6 +118,7 @@ struct StreamCollide {
   LinkQ link_q;      // (row, i): wall fraction of link i, < 0 = plain bounce-back
   Real omega;
   int nx, ny, nz;
+  Model model;  // BgkOnly (default collision) or CollisionModel
 
   KOKKOS_FUNCTION void operator()(const index_t idx) const {
     int x, y, z;
@@ -157,7 +166,7 @@ struct StreamCollide {
         },
         [&](int i) { return Real(f_in(x, y, z, i)); },
         [&](int i, Real v) { f_out(x, y, z, i) = v; }, omega, fx, fy, fz, own, Real(1), rho, ux,
-        uy, uz, links);
+        uy, uz, links, model);
 
     // 5. scalars, advected with the mass flux rho*u (including the half
     // force). Its divergence vanishes in steady flow (mass conservation), so

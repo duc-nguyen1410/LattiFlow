@@ -177,6 +177,72 @@ There are three compiled variants of the kernel, chosen per `run()` call:
 
 **Code:** `flow_cell()` and `StreamCollide` in `time_step.hpp`; the time loop `KokkosSolver::run_steps()` in `solver_impl.hpp`.
 
+### 4.1 TRT, MRT and the Smagorinsky LES model
+
+`Config::collision` (Python `collision=`) picks the collision; τ sets the
+shear viscosity ν = (τ − ½)/3 in all of them. Only the regular `Solver`
+supports them; `RefinedSolver` rejects anything but BGK without LES.
+
+**TRT** (Ginzburg, Verhaeghe & d'Humières 2008). Split every quantity into
+even and odd parts over opposite directions,
+$g_i^\pm = (g_i \pm g_{\bar\imath})/2$, and relax them at two rates:
+
+$$
+f_i^* = f_i - \omega_+(f_i^+ - f_i^{eq+}) - \omega_-(f_i^- - f_i^{eq-})
+      + \left(1 - \tfrac{\omega_+}{2}\right)F_i^+ + \left(1 - \tfrac{\omega_-}{2}\right)F_i^-,
+$$
+
+with $\omega_+ = 1/\tau$ and $\omega_-$ from the "magic" parameter
+$\Lambda = (1/\omega_+ - \tfrac12)(1/\omega_- - \tfrac12)$ (`trt_lambda`,
+default 3/16). The Guo term is split the same way, so the momentum is still
+$\mathbf j + \mathbf F$ and the velocity output (§5) is unchanged. Steady
+solutions of TRT depend on τ only through ν and Λ; with Λ = 3/16 half-way
+bounce-back puts the wall of a Poiseuille flow exactly half-way between cells
+for every τ, while with BGK (Λ = (τ − ½)², i.e. ω₋ = ω₊) the wall moves with τ.
+
+**MRT** (D2Q9: Lallemand & Luo 2000; D3Q19: d'Humières et al. 2002). The
+populations are mapped to orthogonal moments $m = Mf$ (density, energy e, ε,
+momentum, energy fluxes q, stresses, and in 3D the ghost moments π and m),
+each relaxed at its own rate:
+$f^* = f - M^{-1}[S(m - m^{eq}) - (I - S/2) M F]$ with $m^{eq} = M f^{eq}$.
+Rates in Lattiflow: shear stresses $1/\tau$; odd non-conserved moments (q,
+and m in 3D) $\omega_-$ from Λ as in TRT, so the wall location is the same as
+TRT's; the other even moments at fixed rates — D2Q9 $s_e = 1.64$,
+$s_\varepsilon = 1.54$ (Lallemand & Luo); D3Q19 $s_e = 1.19$,
+$s_\varepsilon = s_\pi = 1.4$ (d'Humières et al.). The odd-moment rates
+differ from those papers (1.9 / 1.2 for q, 1.98 for m in 3D), on purpose. Since only
+the fixed-rate rows differ from TRT, the code computes TRT and corrects
+those 2 (D2Q9) or 4 (D3Q19) moments. D3Q27 has no MRT basis here: use TRT.
+
+**Smagorinsky LES** (Smagorinsky 1963; in LBM after Hou et al. 1996).
+`smagorinsky` = $C_s$ (0 = off). The eddy viscosity
+$\nu_t = (C_s\Delta)^2|\bar S|$, $|\bar S| = \sqrt{2\bar S_{\alpha\beta}\bar S_{\alpha\beta}}$,
+Δ = one cell, is added through a local relaxation time. The strain rate comes
+from the non-equilibrium stress of the cell,
+$\Pi_{\alpha\beta} = \sum_i c_{i\alpha}c_{i\beta}(f_i - f_i^{eq} + F_i/2)$
+(the $F_i/2$ removes the forcing part), with
+$\bar S = -\Pi/(2\rho c_s^2\tau)$; solving $c_s^2(\tau - \tau_0) = C_s^2|\bar S|$
+for τ gives
+
+$$
+\tau = \tfrac12\left(\tau_0 + \sqrt{\tau_0^2 + 18\sqrt2\, C_s^2\,\lVert\Pi\rVert/\rho}\right),
+\qquad \lVert\Pi\rVert = \sqrt{\Pi_{\alpha\beta}\Pi_{\alpha\beta}}.
+$$
+
+It replaces $\omega_+$ in BGK, TRT (ω₋ follows from Λ cell by cell) and MRT.
+The porous drag (§9) keeps the molecular ν. `viscosity()` reports the
+molecular ν.
+
+**Default and cost.** With BGK and $C_s = 0$ the kernel is compiled with the
+plain `collide()` (tag `BgkOnly`): results are bit-identical to Lattiflow
+without these options. Other choices compile a second kernel
+(`CollisionModel`).
+
+**Validation** (`tests/test_collision.cpp`): see the table in the readme.
+
+**Code:** `CollisionModel`, `MrtBasis`, `omega_minus()`,
+`smagorinsky_omega()` in `collision.hpp`; chosen in `KokkosSolver::advance()`.
+
 ## 5. Body force (Guo forcing)
 
 A force density $\mathbf{F}(\mathbf{x})$ (body force, buoyancy, porous drag,
@@ -771,7 +837,12 @@ odd-even mode at multiplier $-1$. The unknowns are $(x, cT)$ with $c = \lVert
 (the derivative of the cubic) and the phase condition
 $\langle \dot x, \delta x\rangle = 0$, $\dot x = (-3x + 4F^2(x) - F^4(x))/4$.
 Floquet multipliers are the eigenvalues of $DF^T$ at the orbit (Arnoldi as
-below); one is 1, the shift along the orbit.
+below); one is 1, the shift along the orbit. With `project_neutral=True`
+Arnoldi works on $P\,DF^T P$, $P = I - UU^\top$, $U$ an orthonormal basis of
+the neutral directions ($\dot x$ for an orbit, $\partial x/\partial s$ along
+each periodic axis), as in DECS. Since $DF^T u = u$ for each of them, $DF^T$ is
+block triangular in the basis $(U, U^\perp)$ and $P\,DF^T P$ has exactly the
+other eigenvalues (its eigenvectors are the projected ones).
 
 **Travelling waves and relative periodic orbits** solve $x = S(a)\,F^T(x)$ with
 the shift $a$ (cells, real) unknown along a periodic axis $s$; $(S(a)x)(s) =
@@ -838,12 +909,27 @@ otherwise numpy on the host.
   fully resolved simulations of particle-laden flows. *J. Comput. Phys.* 231, 4469.
 - Dupuis A., Chopard B. (2003) Theory and applications of an alternative
   lattice Boltzmann grid refinement algorithm. *Phys. Rev. E* 67, 066707.
+- d'Humières D., Ginzburg I., Krafczyk M., Lallemand P., Luo L.-S. (2002)
+  Multiple-relaxation-time lattice Boltzmann models in three dimensions.
+  *Phil. Trans. R. Soc. Lond. A* 360, 437. (Title, year, DOI
+  10.1098/rsta.2001.0955 checked; the relaxation rates quoted in §4.1 are
+  from memory, unverified.)
+- Ginzburg I., Verhaeghe F., d'Humières D. (2008) Two-relaxation-time
+  lattice Boltzmann scheme: about parametrization, velocity, pressure and
+  mixed boundary conditions. *Commun. Comput. Phys.* 3, 427. (Checked.)
 - Guo Z., Zheng C., Shi B. (2002) Discrete lattice effects on the forcing term
   in the lattice Boltzmann method. *Phys. Rev. E* 65, 046308.
 - Guo Z., Zhao T. S. (2002) Lattice Boltzmann model for incompressible flows
   through porous media. *Phys. Rev. E* 66, 036304.
+- Hou S., Sterling J., Chen S., Doolen G. D. (1996) A lattice Boltzmann
+  subgrid model for high Reynolds number flows. *Fields Inst. Commun.* 6, 151.
+  (Title and DOI 10.1090/fic/006/12 checked; Crossref lists 1995.)
 - Krüger T. et al. (2017) *The Lattice Boltzmann Method: Principles and
   Practice.* Springer. (General reference for §1–§6.)
+- Lallemand P., Luo L.-S. (2000) Theory of the lattice Boltzmann method:
+  dispersion, dissipation, isotropy, Galilean invariance, and stability.
+  *Phys. Rev. E* 61, 6546. (Title, year, DOI 10.1103/PhysRevE.61.6546
+  checked; the rates s_e = 1.64, s_eps = 1.54 are from memory, unverified.)
 - Ladd A. J. C. (1994) Numerical simulations of particulate suspensions via a
   discretized Boltzmann equation. *J. Fluid Mech.* 271, 285.
 - Lehmann M. et al. (2022) Accuracy and performance of the lattice Boltzmann
@@ -859,6 +945,8 @@ otherwise numpy on the host.
   cylinder. *Notes Numer. Fluid Mech.* 52, 547.
 - Skordos P. A. (1993) Initial and boundary conditions for the lattice
   Boltzmann method. *Phys. Rev. E* 48, 4823.
+- Smagorinsky J. (1963) General circulation experiments with the primitive
+  equations. *Mon. Weather Rev.* 91, 99. (Checked.)
 - Uhlmann M. (2005) An immersed boundary method with direct forcing for the
   simulation of particulate flows. *J. Comput. Phys.* 209, 448.
 - Viswanath D. (2007) Recurrent motions within plane Couette turbulence.

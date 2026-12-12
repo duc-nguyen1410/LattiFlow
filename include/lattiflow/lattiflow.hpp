@@ -59,6 +59,18 @@ enum class Device { Auto, CPU, GPU };
 // Double is the default and the choice for research. Results are always
 // returned as double.
 enum class Precision { Double, Single };
+// Collision operator of the flow (docs/methods.md §4.1). tau sets the shear
+// viscosity in all three.
+//   BGK: single relaxation time (default).
+//   TRT: two relaxation times; the odd rate follows from trt_lambda. With
+//        Lambda = 3/16 bounce-back walls sit exactly half-way for every tau
+//        (Poiseuille), instead of moving with tau as in BGK.
+//   MRT: multiple relaxation times in moment space, D2Q9 (Lallemand & Luo
+//        2000) and D3Q19 (d'Humieres et al. 2002) only. Odd moments relax
+//        like TRT (trt_lambda), the other non-hydrodynamic moments at fixed
+//        rates from those papers.
+// Only the regular Solver supports TRT / MRT / LES; RefinedSolver is BGK only.
+enum class Collision { BGK, TRT, MRT };
 
 struct Config {
   Lattice lattice = Lattice::D2Q9;
@@ -67,7 +79,13 @@ struct Config {
   int nx = 128;
   int ny = 128;
   int nz = 1;                    // ignored (forced to 1) for 2D lattices
-  double tau = 0.6;              // BGK relaxation time, must be > 0.5
+  double tau = 0.6;              // relaxation time (shear viscosity), must be > 0.5
+  Collision collision = Collision::BGK;
+  double trt_lambda = 3.0 / 16.0;  // TRT / MRT magic parameter Lambda, > 0
+  // Smagorinsky constant Cs of the LES model (typically 0.1 - 0.2; filter
+  // width = one cell). The relaxation time becomes local, from the
+  // non-equilibrium stress. 0 = off (no LES).
+  double smagorinsky = 0.0;
 };
 
 enum class BoundaryType {
@@ -145,9 +163,11 @@ struct PorousZone {
 Lattice parse_lattice(const std::string& name);
 Device parse_device(const std::string& name);
 Precision parse_precision(const std::string& name);  // "double"/"fp64", "single"/"float"/"fp32"
+Collision parse_collision(const std::string& name);  // "bgk", "trt", "mrt"
 std::string to_string(Lattice lattice);
 std::string to_string(Device device);
 std::string to_string(Precision precision);
+std::string to_string(Collision collision);
 
 // Kokkos lifetime. initialize() is safe to call more than once. Every Solver
 // must be destroyed before finalize(); after finalize() Lattiflow cannot restart

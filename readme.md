@@ -61,7 +61,7 @@ the saved fields (to change colours or opacity) without rerunning.
 | Scalars | up to 4 advection–diffusion fields (temperature, salinity, concentration, dye) on **D2Q5** (2D) / **D3Q7** (3D), carried by the flow; fixed-value, zero-flux and outflow boundaries |
 | Buoyancy | Boussinesq: scalars act back on the flow through gravity → natural, Rayleigh–Bénard and double-diffusive (thermohaline) convection |
 | Precision | double (default) or single, chosen at run time |
-| Collision | BGK (single relaxation time) |
+| Collision | BGK (default), TRT (D2Q9 / D3Q19 / D3Q27), MRT (D2Q9, D3Q19); optional Smagorinsky LES; regular `Solver` only (`RefinedSolver`: BGK) |
 | Boundaries | periodic, no-slip / moving walls, velocity inlet, pressure outlet (any cell can be a boundary) |
 | Forcing | uniform body force plus per-cell buoyancy (Guo scheme) |
 | Bodies | STL meshes (3D) and polygons (2D): static bodies with interpolated bounce-back; moving bodies (prescribed translation + rotation) with the immersed boundary method; force and torque |
@@ -99,8 +99,9 @@ the saved fields (to change colours or opacity) without rerunning.
    cylinder shedding period within 0.26 % of nekecs) · ~~travelling waves and
    relative periodic orbits (shift search), symmetry constraints
    (reflections)~~ (done) · next: 3D validation
-9. Later: TRT / MRT / cumulant / HRR collision (TRT also removes the τ-dependent
-   wall error in porous zones), LES, MPI
+9. Collision and parallelism: ~~TRT, MRT (D2Q9, D3Q19), Smagorinsky LES~~
+   (done; regular `Solver` only) · next: cumulant / HRR collision, TRT/MRT/LES
+   on refined grids, MPI
 
 ## Layout
 
@@ -228,6 +229,15 @@ u = sim.velocity()         # (3, nx, ny, nz)    u[component, x, y, z]
 print(sim.mlups, sim.mass(), sim.viscosity, sim.backend)
 
 sim.update_boundary(inlet, "velocity", velocity=(0.08, 0, 0))   # e.g. ramp the inflow
+```
+
+Collision operator (regular `Solver` only; the default is BGK, unchanged):
+
+```python
+sim = lattiflow.Solver((400, 100), tau=0.8,
+                       collision="trt",      # "bgk" (default), "trt" or "mrt" (D2Q9 / D3Q19)
+                       trt_lambda=3/16,      # TRT magic parameter: walls exactly half-way for any tau
+                       smagorinsky=0.15)     # Smagorinsky LES constant Cs; 0 = off (default)
 ```
 
 - Arrays come back as fresh NumPy arrays (one device-to-host copy, no extra copy).
@@ -649,6 +659,37 @@ Ra 1500: Newton converged (2 iterations), leading growth rate -1.715 kappa/H^2 -
 Ra 1900: Newton converged (2 iterations), leading growth rate +1.354 kappa/H^2 -> unstable
 ```
 
+**Validation: the unstable cylinder wake at Re = 100.** Above Re ≈ 47 the
+steady wake behind a cylinder is unstable and time stepping only shows vortex
+shedding. `examples/ecs_cylinder.py --diameter 20 --modes 10` finds the steady
+wake by Newton and its eigenvalues by Arnoldi, on the domain of the
+[nekecs](https://github.com/duc-nguyen1410/nekecs) (Nektar++) reference case
+(59 D × 49 D, D = 20 cells, 1180 × 980 cells; 7 min on a GPU with CuPy):
+
+| | Lattiflow | nekecs | difference |
+|---|---|---|---|
+| recirculation length | 6.35 D | 6.19 D | +2.6 % |
+| leading eigenvalue λ (U/D) | 0.1242 ± 0.7311i | 0.1270 ± 0.7407i | growth −2.2 %, frequency −1.3 % |
+| Newton residual (relative) | 5·10⁻¹¹ | | |
+| Ritz residual of the leading mode | 1.3·10⁻⁷ | | |
+
+![Steady wake at Re = 100 found by Newton (vorticity, recirculation bubble outlined) and the real and imaginary parts of its leading eigenmode (vorticity)](docs/ecs_cylinder_mode.png)
+
+`examples/ecs_cylinder_mode.py --D 20` draws this figure from the run's output.
+The shedding cycle itself is a periodic orbit (`examples/ecs_cylinder_orbit.py`):
+its period, 5.9995 D/U, is within 0.26 % of nekecs's 5.9842 D/U.
+
+More examples (outputs go to a folder in the working directory; the validation
+table below lists their results):
+
+| Example | What it does | Run |
+|---|---|---|
+| `ecs_rbc_validation.py` | Rayleigh–Bénard onset (growth rates at several Ra, Ra_c) and the convection roll at Ra 2500 by Newton | `python examples/ecs_rbc_validation.py --H 16` (about a minute on a GPU) |
+| `ecs_rbc_mode.py` | plots the unstable onset mode | `python examples/ecs_rbc_mode.py --H 16 --ra 1900` |
+| `ecs_cylinder.py` | unstable steady wake of a cylinder at Re = 100 (Newton) and its leading eigenmodes (Arnoldi) | `python examples/ecs_cylinder.py --diameter 8` (short test); `--diameter 20 --modes 10` for the validation run (about 7 min on a GPU) |
+| `ecs_cylinder_mode.py`, `ecs_cylinder_modes.py` | plot the steady wake with its leading mode, and the 10 leading modes | `python examples/ecs_cylinder_mode.py --D 20` |
+| `ecs_cylinder_orbit.py` | vortex-shedding periodic orbit (Newton with period search) and its Floquet multipliers | `python examples/ecs_cylinder_orbit.py --diameter 8 --re 60` (short test; at Re 100, D = 8 gives τ = 0.524 and time stepping blows up); `--diameter 20` (about 25 min on a GPU) |
+
 Points to know:
 
 - **Odd T.** The lattice Boltzmann method has odd-even modes that change sign
@@ -671,7 +712,9 @@ Points to know:
   F^T for a non-integer T interpolates the states of the last few steps (cubic,
   every second step), and a phase condition fixes the point on the orbit.
   `ecs.stability(fmap, orbit.x, orbit.period)` gives the Floquet multipliers;
-  one of them is 1 (the shift along the orbit). Start from a time-stepped
+  one of them is 1 (the shift along the orbit); `project_neutral=True` removes
+  it, as `projectNeutralDrift` in DECS (also the shift modes of travelling
+  waves and of states that can slide along a periodic axis). Start from a time-stepped
   state and its period measured from a probe signal.
 - **Travelling waves and symmetries.** Along a periodic axis with a uniform
   geometry, `ecs.newton(fmap, x0, T, search_shift=0, shift=a0)` solves
@@ -705,6 +748,8 @@ int main(int argc, char** argv) {
   cfg.precision = lattiflow::Precision::Single;  // optional: faster on most GPUs
   cfg.nx = 402; cfg.ny = 66;
   cfg.tau = 0.8;
+  // optional: cfg.collision = lattiflow::Collision::TRT;  (BGK default, TRT, MRT)
+  //           cfg.trt_lambda = 3.0 / 16.0;  cfg.smagorinsky = 0.15;  (LES; 0 = off)
   auto sim = lattiflow::make_solver(cfg);
 
   // Geometry: one uint8 id per cell, 0 = fluid. Register boundary behaviours,
@@ -774,6 +819,10 @@ ParaView uses) and compare it value by value with the solver's arrays.
 |---|---|---|
 | Cylinder at Re = 100 (`examples/cylinder.py`) | St → 0.164–0.166 unconfined (Williamson 1996) | St = 0.240 / 0.191 / 0.176 at blockage 20 / 10 / 5 % |
 | Taylor–Green vortex, all lattices × precisions × devices | exact decay | 0.13 % amplitude error |
+| Poiseuille channel, BGK vs TRT (Λ = 3/16) vs MRT, τ = 0.6 / 1 / 1.5 / 2.5 | exact parabola | BGK 3.7·10⁻³ … 7.9·10⁻² (grows with τ); TRT and MRT ≤ 4·10⁻⁹ for every τ, D2Q9 / D3Q19 / D3Q27 |
+| Taylor–Green vortex with TRT and MRT, CPU and GPU | exact decay | 0.097 % amplitude error; CPU = GPU bit for bit |
+| 3D Taylor–Green vortex, D3Q19 32³, Re = 19 200 | stability | BGK blows up; BGK or TRT + Smagorinsky (Cs = 0.17) stable, energy decays to 3 % / 2 % |
+| Brinkman channel, low permeability, H = 32 → 64 | second-order convergence | BGK ratio 2.80 (τ-dependent wall error); TRT ratio 3.52 for every τ, error 5.1·10⁻³ at H = 32 (BGK 2.5·10⁻²) |
 | Poiseuille channel (body force + walls), all lattices × precisions × devices | exact parabola | L2 error 2–4·10⁻⁴ |
 | Couette flow (moving wall) | exact linear profile | 2·10⁻¹¹ |
 | Lid-driven cavity, Re = 100, 128² | Ghia, Ghia & Shin (1982) | max deviation 0.5 % of lid speed |

@@ -204,6 +204,10 @@ def test_newton_finds_periodic_orbit_and_floquet_multipliers():
     st = ecs.stability(fmap, r.x, r.period, n=2, nconv=2, nmodes=2)
     assert abs(st.multiplier[0] - 1) < 1e-5
     assert abs(st.multiplier[1] / np.exp(-2 * mu * period) - 1) < 1e-3
+    # neutral direction d/dt projected out (DECS projectNeutralDrift): only exp(-2 mu T) is left
+    st = ecs.stability(fmap, r.x, r.period, n=2, nconv=1, nmodes=1, project_neutral=True)
+    assert len(st.multiplier) == 1
+    assert abs(st.multiplier[0] / np.exp(-2 * mu * period) - 1) < 1e-3
 
 
 @pytest.mark.parametrize("device", DEVICES)
@@ -290,8 +294,13 @@ def test_newton_finds_travelling_wave(device):
     assert np.ptp(s.scalar()[:, 9]) > 0.1               # rolls, not the conduction state
     assert np.linalg.norm(fmap.shift(fmap(r.x, T), r.shift, 0) - r.x) < 1e-9 * np.linalg.norm(r.x)
     # the shift along the wave is neutral: Floquet multiplier 1
-    st = ecs.stability(fmap, r.x, T, n=30, tol=1e-8, nconv=1, nmodes=1, shift_axis=0, shift=r.shift)
+    st = ecs.stability(fmap, r.x, T, n=40, tol=1e-8, nconv=2, nmodes=1, shift_axis=0, shift=r.shift)
     assert abs(st.multiplier[0] - 1) < 1e-6
+    # with the shift direction projected out, the multiplier 1 is gone and the next is unchanged
+    sp = ecs.stability(fmap, r.x, T, n=40, tol=1e-8, nconv=1, nmodes=1, shift_axis=0, shift=r.shift,
+                       project_neutral=True)
+    assert abs(sp.multiplier[0] - 1) > 1e-3
+    assert abs(sp.multiplier[0] / st.multiplier[1] - 1) < 1e-5
 
 
 def test_onset_modes_have_parity():

@@ -1,6 +1,6 @@
 # Exact coherent structures — `python/lattiflow/ecs.py`
 
-[← index](README.md) · details: [methods §17](../methods.md#17-exact-coherent-structures-newton-arnoldi-continuation) · examples: `examples/ecs_onset.py`, `examples/ecs_rbc_validation.py`, `examples/ecs_cylinder.py`
+[← index](README.md) · details: [methods §17](../methods.md#17-exact-coherent-structures-newton-arnoldi-continuation) · examples: `examples/ecs_onset.py`, `examples/ecs_rbc_validation.py`, `examples/ecs_cylinder.py`, `examples/ecs_cylinder_orbit.py`
 
 Steady states (stable or not) by Newton–Krylov, their linear stability by
 Arnoldi, and branches of steady states by continuation. Pure Python
@@ -37,7 +37,8 @@ flowchart TD
 | `hookstep(H, beta, k, radius)` | the trust-region subproblem (SLSQP on k unknowns, host) |
 | `trust_region_step(...)` | take the step, shrink r until the residual falls, choose the next r |
 | `newton(fmap, x0, steps, tol, ..., search_period=False, search_shift=None, shift=0.0, symmetry=None)` | equilibrium, or periodic orbit with its period (`search_period=True`, `steps` = initial period; phase condition ⟨ẋ, dx⟩ = 0), travelling wave x = S(a) F^T(x) (`search_shift=axis`, `shift` = initial a; phase condition ⟨∂ₛx, dx⟩ = 0; with `search_period` a relative periodic orbit); `symmetry=R` keeps the search in R x = x; returns `NewtonResult(x, success, residual, history, period, shift)` |
-| `stability(fmap, x, steps, n, tol, nconv, nmodes, guess, ..., shift_axis=None, shift=0.0, symmetry=None)` | Arnoldi on DF^steps (D(S(shift) F^steps) for a travelling wave), restricted to R v = v with `symmetry=R`; returns `Stability(growth_rate, multiplier, residual, modes, odd_even)` |
+| `stability(fmap, x, steps, n, tol, nconv, nmodes, guess, ..., shift_axis=None, shift=0.0, symmetry=None, project_neutral=False)` | Arnoldi on DF^steps (D(S(shift) F^steps) for a travelling wave), restricted to R v = v with `symmetry=R`; returns `Stability(growth_rate, multiplier, residual, modes, odd_even)` |
+| `neutral_basis(fmap, x, steps, project)` | orthonormal neutral directions of x (DECS `neutral_basis`): ∂x/∂s along each periodic axis with a uniform geometry, and dx/dt if `steps` is not an integer (an orbit's period); `stability(..., project_neutral=True)` runs Arnoldi on P DF P with P = I − U Uᵀ, which removes their multiplier-1 modes and leaves the other eigenvalues unchanged |
 | `continuation(fmap, set_param, x0, mu0, dmu, steps, ...)` | branch of equilibria in a parameter; list of `BranchPoint(mu, x, residual)` |
 
 Parameter names and defaults (`krylov_dim`, `trust_radius`, …) follow DECS.
@@ -58,12 +59,13 @@ modes), the flow map's mass and determinism, Newton on the conduction state
 (quadratic convergence, linear temperature), Newton on an open channel (no
 drift), the fractional flow map and a periodic orbit with its period and
 Floquet multipliers on a Stuart–Landau oscillator (exact flow as a stand-in
-solver). Symmetries: the FFT shift by an integer equals `np.roll` of the
+solver; with `project_neutral=True` only exp(−2μT) is left). Symmetries: the FFT shift by an integer equals `np.roll` of the
 populations and a shift by a then −a returns the state; the reflection is an
 involution and commutes with the flow map, R F(x) = F(R x) to round-off, for
 D2Q9/D2Q5, D3Q19/D3Q7 and D3Q27/D3Q7 boxes (this checks the direction
 mapping); Newton finds the travelling wave of convection rolls carried by
-moving plates (shift ≈ U T, Floquet multiplier 1 of the shift) and a relative
+moving plates (shift ≈ U T, Floquet multiplier 1 of the shift, gone with
+`project_neutral=True` while the next multiplier stays the same to 10⁻⁵) and a relative
 periodic orbit (period and shift) of a stand-in with two drifting
 Stuart–Landau Fourier modes; at Ra 1900 the conduction state's unstable rolls
 are a symmetric and an antisymmetric mode with the same growth rate.

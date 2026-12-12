@@ -102,6 +102,15 @@ class KokkosSolver final : public Solver {
     if (!(cfg_.tau > 0.5))
       throw std::invalid_argument("lattiflow: tau must be > 0.5 (got " + std::to_string(cfg_.tau) +
                                   ")");
+    if (!(cfg_.trt_lambda > 0.0))
+      throw std::invalid_argument("lattiflow: trt_lambda must be > 0 (got " +
+                                  std::to_string(cfg_.trt_lambda) + ")");
+    if (!(cfg_.smagorinsky >= 0.0))
+      throw std::invalid_argument("lattiflow: smagorinsky must be >= 0 (got " +
+                                  std::to_string(cfg_.smagorinsky) + ")");
+    if (cfg_.collision == Collision::MRT && !MrtBasis<S>::defined)
+      throw std::invalid_argument("lattiflow: MRT collision is implemented for D2Q9 and D3Q19 "
+                                  "only; use TRT or BGK with " + to_string(cfg_.lattice));
     omega_ = Real(1.0 / cfg_.tau);
     const long long cells = 1LL * cfg_.nx * cfg_.ny * cfg_.nz;
     if (cells > INT_MAX)
@@ -644,22 +653,22 @@ class KokkosSolver final : public Solver {
   //      in one fused pass                         stream_collide()
   //   3. swap the buffers: f* at t + 1 becomes the input of the next step
   //   4. move the immersed bodies                  ibm_move()
-  template <bool General, bool Scalars>
-  void run_steps(int steps) {
+  template <bool General, bool Scalars, class Model>
+  void run_steps(int steps, const Model& model) {
     const ForcingT F = forcing();
     for (int step = 0; step < steps; ++step) {
       if (!ibm_.empty()) ibm_forcing(F);
-      stream_collide<General, Scalars>(F);
+      stream_collide<General, Scalars>(F, model);
       swap_buffers();
       if (!ibm_.empty()) ibm_move();
     }
   }
 
   // Steps 1 - 5 of time_step.hpp on every cell: f_ (time t) -> f_next_ (t + 1).
-  template <bool General, bool Scalars>
-  void stream_collide(const ForcingT& F) {
+  template <bool General, bool Scalars, class Model>
+  void stream_collide(const ForcingT& F, const Model& model) {
     using Kernel = StreamCollide<S, Real, FView, FlagView, TableView, ForcingT, ScalarSetT,
-                                 LinkIdx, LinkQ, General, Scalars>;
+                                 LinkIdx, LinkQ, General, Scalars, Model>;
     ScalarSetT set;
     set.n = int(scalars_.size());
     for (int s = 0; s < set.n; ++s) {
@@ -671,7 +680,7 @@ class KokkosSolver final : public Solver {
     Kokkos::parallel_for(
         "lattiflow::stream_collide", Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>>(0, cells_),
         Kernel{f_, f_next_, flags_, table_, F, set, link_row_, link_q_, omega_, cfg_.nx, cfg_.ny,
-               cfg_.nz});
+               cfg_.nz, model});
   }
 
   void swap_buffers() {
@@ -680,15 +689,25 @@ class KokkosSolver final : public Solver {
   }
 
   // run() without the fences and the bookkeeping of finish_run().
+  // The default BGK without LES runs the plain collide() (BgkOnly).
   void advance(int steps) {
+    if (cfg_.collision == Collision::BGK && cfg_.smagorinsky == 0.0)
+      advance(steps, BgkOnly{});
+    else
+      advance(steps, CollisionModel<Real>{cfg_.collision, Real(cfg_.trt_lambda),
+                                          Real(cfg_.smagorinsky * cfg_.smagorinsky)});
+  }
+
+  template <class Model>
+  void advance(int steps, const Model& model) {
     const bool general = has_boundaries_ || !scalars_.empty() || !ibm_.empty() ||
                          force_[0] != 0.0 || force_[1] != 0.0 || force_[2] != 0.0;
     if (!scalars_.empty())
-      run_steps<true, true>(steps);
+      run_steps<true, true>(steps, model);
     else if (general)
-      run_steps<true, false>(steps);
+      run_steps<true, false>(steps, model);
     else
-      run_steps<false, false>(steps);
+      run_steps<false, false>(steps, model);
   }
 
   void finish_run(int steps, double seconds) {

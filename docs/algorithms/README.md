@@ -40,7 +40,7 @@ written once per time step; splitting them into functions costs no speed.
 flowchart LR
     S1["1 stream()<br/>f_i = f*_i(x − c_i)<br/>streaming.md"] --> S2["2 apply_boundaries()<br/>links from walls,<br/>inlets, outlets<br/>boundary.md"]
     S2 --> S3["3 density_momentum()<br/>velocity()<br/>ρ, u (+F/2)<br/>moments.md"]
-    S3 --> S4["4 collide()<br/>BGK + Guo force<br/>collision.md"]
+    S3 --> S4["4 collide()<br/>BGK (or TRT / MRT / LES)<br/>+ Guo force<br/>collision.md"]
     S4 --> S5["5 ScalarSet::update()<br/>scalars with ρu<br/>scalar.md"]
 ```
 
@@ -62,7 +62,7 @@ The force used in steps 3–4 comes from `Forcing::at()`
 | [boundary.md](boundary.md) | `detail/boundary.hpp` | bounce-back, anti-bounce-back, Bouzidi |
 | [moments.md](moments.md) | `detail/moments.hpp` | ρ, j, u |
 | [forcing.md](forcing.md) | `detail/forcing.hpp` | body force, buoyancy, Guo term, porous drag |
-| [collision.md](collision.md) | `detail/collision.hpp` | `collide()` |
+| [collision.md](collision.md) | `detail/collision.hpp` | `collide()` (BGK); `CollisionModel` (TRT, MRT, Smagorinsky LES) |
 | [time_step.md](time_step.md) | `detail/time_step.hpp` | `flow_cell()` and the `StreamCollide` kernel |
 | [scalar.md](scalar.md) | `detail/scalar.hpp` | temperature / concentration |
 

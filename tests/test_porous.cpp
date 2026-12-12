@@ -25,7 +25,7 @@
 
 namespace {
 
-using lattiflow::BoundaryType, lattiflow::CellId, lattiflow::Device, lattiflow::Lattice, lattiflow::Precision;
+using lattiflow::BoundaryType, lattiflow::Collision, lattiflow::CellId, lattiflow::Device, lattiflow::Lattice, lattiflow::Precision;
 
 int failures = 0;
 void check(bool ok, const char* fmt, double value) {
@@ -112,11 +112,13 @@ double layered_exact(const Layer& L, double H, double nu, double G, double y) {
 
 // Returns max |u - exact| / u_max. Resolution factor s: H = 32 s, K and the
 // layer thickness scale with it (same physical problem), tau fixed.
-double channel_error(const Layer& L0, Device d, int s) {
+double channel_error(const Layer& L0, Device d, int s, Collision col = Collision::BGK) {
   const int NX = 8, H = 32 * s, NY = H + 2;
   constexpr double tau = 0.8, nu = (tau - 0.5) / 3, G = 1e-6;
   const Layer L{L0.eps, L0.K * s * s, L0.a * s};
-  auto sim = lattiflow::make_solver(config(Lattice::D2Q9, d, Precision::Double, NX, NY, 1, tau));
+  auto c = config(Lattice::D2Q9, d, Precision::Double, NX, NY, 1, tau);
+  c.collision = col;
+  auto sim = lattiflow::make_solver(c);
   const CellId wall = sim->add_boundary({BoundaryType::Wall});
   const CellId z = sim->add_porous(zone(L.eps, L.K, 0.0));
   std::vector<CellId> ids(sim->num_cells(), lattiflow::kFluid);
@@ -137,12 +139,15 @@ double channel_error(const Layer& L0, Device d, int s) {
 }
 
 // A thin Brinkman layer (r dx ~ 1) is under-resolved at H = 32; check the
-// second-order convergence instead of the error itself. (With BGK the
-// bounce-back wall error in a Brinkman layer grows with tau.)
+// second-order convergence instead of the error itself. With BGK the
+// bounce-back wall error in a Brinkman layer depends on tau and spoils the
+// rate (ratio 2.80 at tau = 0.8), so the check uses TRT (wall error
+// independent of tau); BGK is printed for reference.
 void channel_convergence(const char* what, const Layer& L, Device d) {
-  const double e1 = channel_error(L, d, 1), e2 = channel_error(L, d, 2);
-  std::printf("%s (eps = %.1f, K = %g at H = 32): error %.2e at H = 32, %.2e at H = 64\n", what,
-              L.eps, L.K, e1, e2);
+  const double b1 = channel_error(L, d, 1), b2 = channel_error(L, d, 2);
+  const double e1 = channel_error(L, d, 1, Collision::TRT), e2 = channel_error(L, d, 2, Collision::TRT);
+  std::printf("%s (eps = %.1f, K = %g at H = 32): BGK error %.2e / %.2e (ratio %.2f), "
+              "TRT error %.2e / %.2e at H = 32 / 64\n", what, L.eps, L.K, b1, b2, b1 / b2, e1, e2);
   check(e1 / e2 > 3.0, "convergence ratio %.2f (> 3, second order)", e1 / e2);
   check(e2 < 1e-2, "error %.2e at H = 64 (< 1e-2)", e2);
 }

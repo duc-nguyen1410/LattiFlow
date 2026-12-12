@@ -75,6 +75,23 @@ std::string to_string(Precision precision) {
   return precision == Precision::Single ? "single" : "double";
 }
 
+Collision parse_collision(const std::string& name) {
+  const std::string n = lower(name);
+  if (n == "bgk" || n == "srt") return Collision::BGK;
+  if (n == "trt") return Collision::TRT;
+  if (n == "mrt") return Collision::MRT;
+  throw std::invalid_argument("lattiflow: unknown collision '" + name + "' (use bgk, trt or mrt)");
+}
+
+std::string to_string(Collision collision) {
+  switch (collision) {
+    case Collision::BGK: return "bgk";
+    case Collision::TRT: return "trt";
+    case Collision::MRT: return "mrt";
+  }
+  return "?";
+}
+
 Device parse_device(const std::string& name) {
   const std::string n = lower(name);
   if (n == "auto") return Device::Auto;

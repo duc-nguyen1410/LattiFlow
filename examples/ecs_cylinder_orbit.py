@@ -95,6 +95,9 @@ for _ in range(round(args.probe_periods * 6.0 * steps_per_unit / every)):
 signal = np.array(signal)
 up = np.nonzero((signal[:-1] < 0) & (signal[1:] >= 0))[0]
 crossings = (up + signal[up] / (signal[up] - signal[up + 1])) * every   # in steps
+if not np.isfinite(signal).all() or len(crossings) < 3:
+    raise SystemExit("no periodic shedding at the probe (time stepping unstable if tau is close "
+                     "to 1/2: use a larger --diameter or a lower --re)")
 period0 = float(np.mean(np.diff(crossings)))
 log.info(f"time stepping {time.time() - t:.0f} s; probe v amplitude {np.ptp(signal) / 2 / U:.3f} U, "
          f"{len(crossings) - 1} periods, T = {period0:.3f} steps = {period0 / steps_per_unit:.5f} D/U "
