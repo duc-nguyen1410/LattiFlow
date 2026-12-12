@@ -77,6 +77,9 @@ The force used in steps 3–4 comes from `Forcing::at()`
 | [ibm.md](ibm.md) | `detail/ibm.hpp`, `detail/ibm_markers.hpp` | immersed boundary method (moving bodies) |
 | [refinement.md](refinement.md) | `detail/refined_impl.hpp` | block-structured grid refinement |
 | [vtk.md](vtk.md) | `src/vtk.cpp` | ParaView output |
+| [derivatives.md](derivatives.md) | `detail/derivatives.hpp` | post-processing: derivatives, strain rate, vortex criteria (Q, λ2, Liutex, Ω, Δ), wall shear, stream function |
+| [reductions.md](reductions.md) | `detail/reductions.hpp` | post-processing: integrals, norms, extrema, plane averages, Nusselt numbers, time averages |
+| [statistics.md](statistics.md) | `python/lattiflow/post.py` | FFT, energy spectra, PDFs, frequencies, time series |
 | [ecs.md](ecs.md) | `python/lattiflow/ecs.py` | exact coherent structures: Newton, Arnoldi, continuation |
 
 ## Figures

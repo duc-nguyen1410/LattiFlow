@@ -104,8 +104,10 @@ void plane_sums(const Field& f, const R& region, int axis, const Sums& sums, con
 }
 
 // ---- time averages ---------------------------------------------------------------
-// Running sums of the sampled components v_k (k < nk) and, with products, of
-// v_i v_j (i <= j, packed: pair_index). All in double.
+// Running sums of the sampled components d_k = v_k - shift_k (k < nk) and,
+// with products, of d_i d_j (i <= j, packed: pair_index). All in double. The
+// shift (the first sample) keeps <v'^2> = <d^2> - <d>^2 accurate when the
+// fluctuations are small next to the mean (density, temperature).
 KOKKOS_FORCEINLINE_FUNCTION int pair_index(int i, int j, int n) {
   if (i > j) {
     const int t = i;
@@ -116,17 +118,19 @@ KOKKOS_FORCEINLINE_FUNCTION int pair_index(int i, int j, int n) {
 }
 
 template <class Exec, class Field>
-void accumulate_samples(const Field& v, const Field& sum1, const Field& sum2, bool products) {
+void accumulate_samples(const Field& v, const Field& shift, const Field& sum1, const Field& sum2,
+                        bool products) {
   const int nk = v.extent(0), nx = v.extent(1), ny = v.extent(2), nz = v.extent(3);
   Kokkos::parallel_for(
       "lattiflow::accumulate_samples",
       Kokkos::MDRangePolicy<Exec, Kokkos::Rank<3>>({0, 0, 0}, {nx, ny, nz}),
       KOKKOS_LAMBDA(int x, int y, int z) {
         for (int i = 0; i < nk; ++i) {
-          const double a = v(i, x, y, z);
+          const double a = v(i, x, y, z) - shift(i, x, y, z);
           sum1(i, x, y, z) += a;
           if (products)
-            for (int j = i; j < nk; ++j) sum2(pair_index(i, j, nk), x, y, z) += a * v(j, x, y, z);
+            for (int j = i; j < nk; ++j)
+              sum2(pair_index(i, j, nk), x, y, z) += a * (v(j, x, y, z) - shift(j, x, y, z));
         }
       });
 }

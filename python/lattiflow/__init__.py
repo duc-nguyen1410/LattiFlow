@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import atexit as _atexit
 import os as _os
+import sys as _sys
 
 # Must be set before the OpenMP runtime loads (it is loaded with _core).
 _os.environ.setdefault("OMP_PROC_BIND", "spread")
@@ -155,10 +156,17 @@ def _scalar_args(kind, scalar, scalar_bc):
     return out_bc, out_val
 
 
-def _vtk_args(fields, precision, spacing, origin):
+def _vtk_args(fields, precision, spacing, origin, extra=()):
     if isinstance(fields, str):
         fields = (fields,)
+    if isinstance(extra, str):
+        extra = (extra,)
     fields = [str(f) for f in fields]
+    for f in fields:
+        if f not in ("density", "velocity", "pressure", "cell_id", "scalar"):
+            raise ValueError(f"unknown VTK field '{f}' (use density, velocity, pressure, "
+                             "cell_id, scalar; derived fields such as 'vorticity' go in extra=)")
+    fields += [str(e) for e in extra]
     if precision not in ("single", "double"):
         raise ValueError("precision must be 'single' or 'double'")
     sp = [float(spacing)] * 3 if _np.isscalar(spacing) else [float(s) for s in spacing]
@@ -179,13 +187,15 @@ class VtkSeries:
 
     fields: any of "density", "velocity", "pressure" (= (rho - 1) / 3), "cell_id",
         "scalar" (written only when the solver has a scalar).
+    extra: derived fields by name (:meth:`Solver.write_vtk`; not for a
+        :class:`RefinedSolver`).
     precision: "single" (Float32, default) or "double".
     spacing, origin: grid placement (scalar or per axis); dt: time per lattice step.
     """
 
     def __init__(self, prefix, fields=_VTK_DEFAULT, precision: str = "single",
-                 spacing=1.0, origin=0.0, dt: float = 1.0):
-        f, single, sp, og = _vtk_args(fields, precision, spacing, origin)
+                 spacing=1.0, origin=0.0, dt: float = 1.0, extra=()):
+        f, single, sp, og = _vtk_args(fields, precision, spacing, origin, extra)
         self._c = _core.VtkSeries(str(prefix), f, single, sp, og, float(dt))
 
     def write(self, solver) -> str:
@@ -620,15 +630,411 @@ class Solver:
         return {"density": v[:, :, 0], "velocity": v[:, :, 1:1 + d].transpose(0, 2, 1),
                 "scalar": v[:, :, 1 + d:].transpose(0, 2, 1)}
 
+    # ---- post-processing (docs/algorithms/derivatives.md, reductions.md) ---
+    # A `field` argument is a name ("velocity", "density", "pressure",
+    # "scalar" / "scalar:<i>", "avg:<name>", "rms:<name>", or any derived
+    # quantity such as "vorticity") or an array of the grid's shape with up to
+    # two leading component axes: NumPy, or CuPy / torch / any DLPack array.
+    # Results are NumPy arrays; with ``device=True`` (default when the input is
+    # a CuPy / torch array) they stay where the solver computes them (GPU
+    # memory on a GPU) and come back in the input's framework, or as a DLPack
+    # array (see :meth:`device_array`). A device result is a buffer the solver
+    # reuses for the next device call of the same quantity: copy to keep.
+    # Non-fluid cells are 0. Derivatives use central differences, one-sided
+    # next to walls, periodic wrap where the domain is periodic; dx scales them.
+
+    def _field(self, field):
+        """(name, array or None, framework module name or None)."""
+        if field is None:
+            return "", None, None
+        if isinstance(field, str):
+            return field, None, None
+        a, mod = field, None
+        if isinstance(a, _np.ndarray) or not hasattr(a, "__dlpack__"):
+            a = _np.asarray(a)
+            if a.dtype not in (_np.float32, _np.float64):
+                a = a.astype(_np.float64)
+        else:
+            mod = type(a).__module__.split(".")[0]
+            gpu = a.__dlpack_device__()[0] == 2  # kDLCUDA
+            if gpu and self.device == "cpu":  # bring it to the host
+                a = _np.asarray(a.get() if hasattr(a, "get") else a.cpu().numpy())
+            elif gpu:  # the solver's kernels run after the array's producer
+                lib = _sys.modules[mod]
+                if hasattr(lib, "cuda") and hasattr(lib.cuda, "get_current_stream"):
+                    lib.cuda.get_current_stream().synchronize()
+                elif hasattr(lib, "cuda") and hasattr(lib.cuda, "synchronize"):
+                    lib.cuda.synchronize()
+        if tuple(a.shape[a.ndim - self.dim:]) != self.shape or a.ndim > self.dim + 2:
+            raise ValueError(f"field must have shape (..., {', '.join(map(str, self.shape))}) "
+                             f"with at most two component axes, got {tuple(a.shape)}")
+        if self.dim == 2:
+            a = a[..., None]
+        return "", a, mod
+
+    def _result(self, r, mod, device):
+        if not device:
+            values, shape = r
+            v = values.reshape(shape)
+            return v[..., 0] if self.dim == 2 else v
+        if mod is None or mod == "numpy":
+            return r
+        lib = _sys.modules[mod]
+        try:
+            return lib.from_dlpack(r)
+        except Exception:  # CPU solver, GPU framework: copy over
+            return lib.asarray(_np.from_dlpack(r))
+
+    def derived(self, quantity: str, field=None, dx: float = 1.0, method: str = "fd",
+                device: bool | None = None):
+        """Any post-processing quantity by name (the methods below call this).
+
+        quantity: "value" (the field itself), "grad", "div", "curl",
+        "laplacian" (of ``field``); or a derived field of ``field`` (default
+        the velocity): "vorticity", "strain_rate", "dissipation",
+        "q_criterion", "lambda2", "liutex", "liutex_magnitude",
+        "omega_criterion", "liutex_omega", "delta_criterion",
+        "stream_function", "wall_shear_stress", "kinetic_energy_density",
+        "enstrophy_density"; of a scalar: "thermal_dissipation"; and
+        "buoyancy_flux", "reynolds_stress".
+        """
+        name, a, mod = self._field(field)
+        dev = (mod is not None) if device is None else bool(device)
+        r = self._c.derived(str(quantity), name, a, float(dx), str(method), dev)
+        return self._result(r, mod, dev)
+
+    def grad(self, field, dx: float = 1.0, device: bool | None = None):
+        """Gradient: of a scalar field shape ``(dim, *shape)``, ``g[j] = df/dx_j``;
+        of a vector field ``(dim, dim, *shape)``, ``g[i, j] = du_i/dx_j``."""
+        return self.derived("grad", field, dx, device=device)
+
+    def div(self, field="velocity", dx: float = 1.0, device: bool | None = None):
+        """Divergence of a vector field, shape ``shape``."""
+        return self.derived("div", field, dx, device=device)
+
+    def curl(self, field="velocity", dx: float = 1.0, device: bool | None = None):
+        """Curl of a vector field: ``(3, *shape)`` in 3D, the scalar
+        ``dv/dx - du/dy`` (shape ``shape``) in 2D."""
+        return self.derived("curl", field, dx, device=device)
+
+    def laplacian(self, field, dx: float = 1.0, device: bool | None = None):
+        """Laplacian of a scalar or (per component) vector field."""
+        return self.derived("laplacian", field, dx, device=device)
+
+    def vorticity(self, field="velocity", dx: float = 1.0, device: bool | None = None):
+        """Vorticity, :meth:`curl` of the velocity (2D: the scalar omega_z)."""
+        return self.derived("vorticity", field, dx, device=device)
+
+    def strain_rate(self, method: str = "fd", field=None, dx: float = 1.0,
+                    device: bool | None = None):
+        """Strain-rate tensor S_ij = (du_i/dx_j + du_j/dx_i) / 2, ``(dim, dim, *shape)``.
+
+        method: "fd" (finite differences of the velocity) or "moments" (from
+        the non-equilibrium second moment of the populations, with the
+        forcing correction; local, second order, no stencil at walls). The
+        moments belong to the state one step after :meth:`velocity` (see
+        docs/algorithms/derivatives.md). ``field``: another velocity-like
+        field (``"fd"`` only); default the solver's velocity.
+        """
+        return self.derived("strain_rate", field, dx, method, device)
+
+    def dissipation(self, method: str = "fd", dx: float = 1.0, device: bool | None = None):
+        """Viscous dissipation rate 2 nu S_ij S_ij per unit mass, shape ``shape``."""
+        return self.derived("dissipation", None, dx, method, device)
+
+    def q_criterion(self, field="velocity", dx: float = 1.0, device: bool | None = None):
+        """Q = (|Omega|^2 - |S|^2) / 2 (Hunt et al. 1988): Q > 0 in vortices."""
+        return self.derived("q_criterion", field, dx, device=device)
+
+    def lambda2(self, field="velocity", dx: float = 1.0, device: bool | None = None):
+        """Middle eigenvalue of S^2 + Omega^2 (Jeong & Hussain 1995): < 0 in
+        vortices. 3D only."""
+        return self.derived("lambda2", field, dx, device=device)
+
+    def liutex(self, field="velocity", dx: float = 1.0, device: bool | None = None):
+        """Liutex (Rortex) vector R r (Liu et al. 2018), ``(3, *shape)``; in 2D
+        the signed scalar R. R = w.r - sqrt((w.r)^2 - 4 lambda_ci^2), 0 where
+        the velocity gradient has three real eigenvalues."""
+        return self.derived("liutex", field, dx, device=device)
+
+    def liutex_magnitude(self, field="velocity", dx: float = 1.0, device: bool | None = None):
+        """Liutex magnitude R >= 0 (rigid rotation strength: 2x the angular speed)."""
+        return self.derived("liutex_magnitude", field, dx, device=device)
+
+    def omega_criterion(self, field="velocity", dx: float = 1.0, device: bool | None = None):
+        """Omega = |Omega|^2 / (|S|^2 + |Omega|^2 + eps) (Liu et al. 2016), in
+        [0, 1]; vortices where Omega > 0.52. eps = 1e-3 max(|Omega|^2 - |S|^2)."""
+        return self.derived("omega_criterion", field, dx, device=device)
+
+    def liutex_omega(self, field="velocity", dx: float = 1.0, device: bool | None = None):
+        """Omega_R = beta^2 / (alpha^2 + beta^2 + eps) (Dong et al. 2019), in
+        [0, 1]; vortices where Omega_R > 0.52."""
+        return self.derived("liutex_omega", field, dx, device=device)
+
+    def delta_criterion(self, field="velocity", dx: float = 1.0, device: bool | None = None):
+        """Delta = (Q/3)^3 + (R/2)^2 of the velocity gradient (Chong, Perry &
+        Cantwell 1990): > 0 where it has complex eigenvalues (2D: lambda_ci^2)."""
+        return self.derived("delta_criterion", field, dx, device=device)
+
+    def stream_function(self, dx: float = 1.0, device: bool | None = None):
+        """2D stream function psi (u = dpsi/dy, v = -dpsi/dx), psi = 0 at cell
+        (0, 0), by the trapezoidal rule (mean of two integration paths)."""
+        return self.derived("stream_function", None, dx, device=device)
+
+    def wall_shear_stress(self, dx: float = 1.0, device: bool | None = None):
+        """Wall shear stress rho nu du_t/dn at fluid cells next to walls, ``(dim, *shape)``
+        (n into the fluid: the force per area the fluid exerts on the wall);
+        second order, wall half-way between cells. 0 elsewhere."""
+        return self.derived("wall_shear_stress", None, dx, device=device)
+
+    def thermal_dissipation(self, i: int = 0, dx: float = 1.0, device: bool | None = None):
+        """Scalar dissipation rate kappa |grad T|^2 of scalar ``i``."""
+        return self.derived("thermal_dissipation", f"scalar:{int(i)}", dx, device=device)
+
+    # ---- reductions (fluid cells only, double accumulation, on the device) -
+    def _reduce(self, op, field, dx=1.0, axis=-1, index=0, region=None):
+        name, a, _ = self._field(field)
+        lo, hi, mname, m = (0, 0, 0), (-1, -1, -1), "", None
+        if region is not None:
+            if isinstance(region, tuple) and len(region) == 2 and not hasattr(region[0], "shape"):
+                lo = tuple(int(v) for v in region[0]) + (0,) * (3 - self.dim)
+                hi = tuple(-1 if v is None else int(v) for v in region[1]) + (-1,) * (3 - self.dim)
+            else:
+                mname, m, _ = self._field(region)
+        return self._c.reduce(op, name, a, float(dx), int(axis), int(index), lo, hi, mname, m)
+
+    def integrate(self, field, dx: float = 1.0, region=None):
+        """Integral sum(f) dx^dim over the fluid cells (per component).
+
+        region: a box ``((x0, y0[, z0]), (x1, y1[, z1]))`` (cells x0 <= x < x1,
+        None = to the end), or a mask (array or name; cells where != 0).
+        Scalar fields give a float, vector fields an array.
+        """
+        r = self._reduce("integrate", field, dx, region=region)
+        return float(r[0]) if len(r) == 1 else r
+
+    def mean(self, field, region=None):
+        """Mean over the fluid cells (per component); region as in :meth:`integrate`."""
+        r = self._reduce("mean", field, region=region)
+        return float(r[0]) if len(r) == 1 else r
+
+    def norm(self, field, ord=2, dx: float = 1.0, region=None) -> float:
+        """Norm over the fluid cells: ``ord=2``: sqrt(sum |f|^2 dx^dim), ``1``:
+        sum |f| dx^dim, ``inf`` (or "inf"): max |f|. |f| is the magnitude of
+        a vector field."""
+        op = {1: "norm1", 2: "norm2"}.get(ord, "norm_inf" if str(ord) in ("inf", "Infinity") or
+                                          ord == float("inf") else None)
+        if op is None:
+            raise ValueError("ord must be 1, 2 or inf")
+        return float(self._reduce(op, field, dx, region=region)[0])
+
+    def rms(self, field, region=None) -> float:
+        """Root mean square of |f| over the fluid cells."""
+        return float(self._reduce("rms", field, region=region)[0])
+
+    def max(self, field, region=None) -> tuple[float, tuple[int, ...]]:
+        """(largest value, its cell) over the fluid cells (|f| for a vector field)."""
+        r = self._reduce("max", field, region=region)
+        return float(r[0]), tuple(int(v) for v in r[1:1 + self.dim])
+
+    def min(self, field, region=None) -> tuple[float, tuple[int, ...]]:
+        """(smallest value, its cell) over the fluid cells (|f| for a vector field)."""
+        r = self._reduce("min", field, region=region)
+        return float(r[0]), tuple(int(v) for v in r[1:1 + self.dim])
+
+    def plane_average(self, field, axis: int = -1, region=None) -> _np.ndarray:
+        """Average over the fluid cells of each plane normal to ``axis``
+        (default the last): shape ``(n_axis,)``, or ``(components, n_axis)``;
+        NaN for planes with no fluid cell."""
+        axis = axis % self.dim
+        r = self._reduce("plane_average", field, axis=axis, region=region)
+        n = self.shape[axis]
+        return r if len(r) == n else r.reshape(-1, n)
+
+    def surface_integral(self, field, axis: int, index: int, dx: float = 1.0, region=None):
+        """Integral over the fluid cells of the plane ``index`` normal to
+        ``axis``: sum(f) dx^(dim-1) (per component)."""
+        r = self._reduce("surface_integral", field, dx, axis % self.dim, int(index), region)
+        return float(r[0]) if len(r) == 1 else r
+
+    def flux_through(self, axis: int, index: int, field="velocity", dx: float = 1.0,
+                     region=None) -> float:
+        """Flux of a vector field (default the velocity: volume flow rate)
+        through the plane ``index`` normal to ``axis``: sum(f_axis) dx^(dim-1)."""
+        r = self.surface_integral(field, axis, index, dx, region)
+        return float(_np.atleast_1d(r)[axis % self.dim])
+
+    # ---- diagnostics -------------------------------------------------------
+    def kinetic_energy(self, dx: float = 1.0) -> float:
+        """Kinetic energy (1/2) sum |u|^2 dx^dim over the fluid (per unit density)."""
+        return self.integrate("kinetic_energy_density", dx)
+
+    def enstrophy(self, dx: float = 1.0) -> float:
+        """Enstrophy (1/2) sum |omega|^2 dx^dim (in a periodic box, the
+        dissipation is 2 nu x enstrophy)."""
+        return self.integrate("enstrophy_density", dx)
+
+    def reynolds_number(self, length: float) -> float:
+        """Re = u_rms L / nu with the rms velocity over the fluid (lattice units)."""
+        return self.rms("velocity") * float(length) / self.viscosity
+
+    def nusselt(self, i: int = 0, axis: int = -1, delta: float | None = None,
+                height: float | None = None) -> dict:
+        """Nusselt number of scalar ``i`` between the two walls normal to
+        ``axis`` (default the last: the gravity axis), lattice units.
+
+        Returns a dict: "wall" (mean of "wall_low" and "wall_high", the
+        conductive flux at each wall), "volume" (1 + <u_z T> / (kappa dT / H)),
+        "dissipation_u" (1 + <eps_u> H^4 / (nu^3 Ra Pr^-2)), "dissipation_t"
+        (<eps_T> H^2 / (kappa dT^2)), and "delta" dT, "height" H, "rayleigh",
+        "prandtl" (from gravity, expansion, nu, kappa). dT and H default to
+        the wall temperatures and the fluid height. All forms are equal for a
+        statistically steady state (Ahlers, Grossmann & Lohse 2009).
+        """
+        return self._c.nusselt(int(i), int(axis), -1.0 if delta is None else float(delta),
+                               -1.0 if height is None else float(height))
+
+    def sherwood(self, scalar: int = 0, axis: int = -1, delta: float | None = None,
+                 height: float | None = None) -> dict:
+        """Sherwood number of a concentration: :meth:`nusselt` for scalar ``scalar``."""
+        return self.nusselt(scalar, axis, delta, height)
+
+    def buoyancy_flux(self) -> float:
+        """Mean buoyancy flux <-g . u (sum_i expansion_i (c_i - ref_i))>; equals
+        the mean viscous dissipation in a statistically steady state."""
+        return self.mean("buoyancy_flux")
+
+    # ---- time averages (on the device, double; no cost when off) ----------
+    def start_averaging(self, fields=("velocity",), every: int = 1, products: bool = True) -> None:
+        """Accumulate running sums of ``fields`` ("velocity", "density",
+        "pressure", "scalar:<i>", or derived names) after every ``every``
+        steps of :meth:`run`, and, with ``products``, of all products of
+        their components (Reynolds stresses <u_i u_j>, <u_i T>, <T^2>).
+        Calling again with the same arguments resumes; other arguments start
+        over. Without averaging, :meth:`run` is unchanged (bit-identical)."""
+        if isinstance(fields, str):
+            fields = (fields,)
+        self._c.start_averaging([str(f) for f in fields], int(every), bool(products))
+
+    def stop_averaging(self) -> None:
+        """Pause the averaging (the sums are kept; :meth:`start_averaging` resumes)."""
+        self._c.stop_averaging()
+
+    def reset_averaging(self) -> None:
+        """Zero the sums and the sample count."""
+        self._c.reset_averaging()
+
+    @property
+    def averaging_samples(self) -> int:
+        """Number of samples in the running sums."""
+        return self._c.averaging_samples()
+
+    def time_average(self, name: str = "velocity", device: bool | None = None):
+        """Time average of an averaged field (same shape as the field)."""
+        return self.derived("value", f"avg:{name}", device=device)
+
+    def time_rms(self, name: str = "velocity", device: bool | None = None):
+        """Time rms fluctuation sqrt(<f^2> - <f>^2) per component (needs ``products``)."""
+        return self.derived("value", f"rms:{name}", device=device)
+
+    def time_covariance(self, a: str, b: str):
+        """<a_i b_j> - <a_i><b_j> of two averaged fields, ``(ca, cb, *shape)``."""
+        return self._result(self._c.time_covariance(str(a), str(b)), None, False)
+
+    def reynolds_stress(self, device: bool | None = None):
+        """Reynolds stresses <u'_i u'_j>, ``(dim, dim, *shape)`` (needs the
+        velocity averaged with ``products``)."""
+        return self.derived("reynolds_stress", device=device)
+
+    # ---- statistics (lattiflow.post: FFT, spectra, PDFs; NumPy or CuPy) ---
+    def _values(self, field):
+        """A field as an array: names through :meth:`derived`, arrays as given."""
+        return self.derived("value", field) if isinstance(field, str) else field
+
+    def _fluid_region(self, region):
+        """Fluid cells (and ``region``: a mask, or a box as in :meth:`integrate`)."""
+        ids = self.geometry
+        m = (ids == 0) | (ids >= 128)
+        if region is None:
+            return m
+        if isinstance(region, tuple) and len(region) == 2 and not hasattr(region[0], "shape"):
+            box = _np.zeros_like(m)
+            box[tuple(slice(lo, hi) for lo, hi in zip(region[0], region[1]))] = True
+            return m & box
+        return m & (_np.asarray(self._values(region)) != 0)
+
+    def fft(self, field="velocity"):
+        """FFT of a field over the periodic axes (:func:`lattiflow.post.fft`):
+        coefficients are means, ``mean(|f|^2) = sum(|f_k|^2)``."""
+        from . import post  # noqa: PLC0415
+
+        f = self._values(field)
+        nd = f.ndim - self.dim
+        return post.fft(f, axes=tuple(a + nd for a in post.periodic_axes(self)))
+
+    def energy_spectrum(self, axis: int | None = None, dx: float = 1.0, field="velocity"):
+        """Kinetic-energy spectrum ``(k, E)`` over the periodic axes, shell
+        averaged (``axis=None``) or 1D along ``axis``; averaged over the
+        non-periodic axes. ``sum(E) * dk = (1/2) mean(|u|^2)`` (see
+        :func:`lattiflow.post.energy_spectrum`)."""
+        from . import post  # noqa: PLC0415
+
+        axes = post.periodic_axes(self)
+        if not axes:
+            raise ValueError("no periodic axis: a Fourier spectrum needs one")
+        return post.energy_spectrum(self._values(field), dx, axes, axis)
+
+    def scalar_spectrum(self, i: int = 0, axis: int | None = None, dx: float = 1.0):
+        """Spectrum of scalar ``i`` minus its mean: ``sum(E) * dk = (1/2) var``."""
+        from . import post  # noqa: PLC0415
+
+        c = self.scalar(i)
+        return post.scalar_spectrum(c - c.mean(), dx, post.periodic_axes(self), axis)
+
+    def pdf(self, field, bins=50, range=None, region=None):  # noqa: A002
+        """PDF of a scalar field over the fluid cells: ``(centres, density)``,
+        ``sum(density * width) = 1``. region as in :meth:`integrate`."""
+        from . import post  # noqa: PLC0415
+
+        return post.pdf(self._values(field), bins, range, self._fluid_region(region))
+
+    def joint_pdf(self, a, b, bins=50, range=None, region=None):  # noqa: A002
+        """Joint PDF of two scalar fields over the fluid cells (:func:`lattiflow.post.joint_pdf`)."""
+        from . import post  # noqa: PLC0415
+
+        return post.joint_pdf(self._values(a), self._values(b), bins, range, self._fluid_region(region))
+
+    def skewness(self, field, region=None) -> float:
+        """Skewness of a scalar field over the fluid cells."""
+        from . import post  # noqa: PLC0415
+
+        return post.skewness(self._values(field), self._fluid_region(region))
+
+    def flatness(self, field, region=None) -> float:
+        """Flatness (kurtosis) of a scalar field over the fluid cells."""
+        from . import post  # noqa: PLC0415
+
+        return post.flatness(self._values(field), self._fluid_region(region))
+
+    def monitor(self, **quantities):
+        """A :class:`lattiflow.post.TimeSeries` of this solver, e.g.
+        ``sim.monitor(energy=sim.kinetic_energy).run(10000, every=100)``."""
+        from . import post  # noqa: PLC0415
+
+        return post.TimeSeries(self, **quantities)
+
     def write_vtk(self, path, fields=_VTK_DEFAULT, precision: str = "single",
-                  spacing=1.0, origin=0.0, time: float | None = None) -> str:
+                  spacing=1.0, origin=0.0, time: float | None = None, extra=()) -> str:
         """Write the current state as a VTK ImageData file (.vti) for ParaView.
 
         fields: any of "density", "velocity", "pressure", "cell_id", "scalar".
+        extra: derived fields by name, e.g. ``("vorticity", "q_criterion",
+        "liutex", "avg:velocity", "reynolds_stress")`` (see :meth:`derived`;
+        ":" is written as "_").
         Returns the path written (".vti" is appended if missing). For time
         series use :class:`VtkSeries`.
         """
-        f, single, sp, og = _vtk_args(fields, precision, spacing, origin)
+        f, single, sp, og = _vtk_args(fields, precision, spacing, origin, extra)
         return self._c.write_vtk(str(path), f, single, sp, og,
                                  -1.0 if time is None else float(time))
 

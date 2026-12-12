@@ -44,6 +44,10 @@ struct VtkOptions {
   // Physical placement of the grid: point (x, y, z) sits at origin + spacing * (x, y, z).
   std::array<double, 3> spacing{1.0, 1.0, 1.0};
   std::array<double, 3> origin{0.0, 0.0, 0.0};
+  // Derived fields written as well, by Solver::derived name: "vorticity",
+  // "q_criterion", "liutex", "avg:velocity", "reynolds_stress", ... (":" is
+  // written as "_"). Uniform solver only; a RefinedSolver ignores them.
+  std::vector<std::string> extra;
 };
 
 // Write one snapshot to `path` (".vti" is appended if missing). Missing parent

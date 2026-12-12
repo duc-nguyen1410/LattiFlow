@@ -769,6 +769,7 @@ class KokkosSolver final : public Solver {
         a.nk += int(p.v.extent(0));
       }
       a.work = PostView("lattiflow::avg_work", a.nk, cfg_.nx, cfg_.ny, cfg_.nz);
+      a.shift = PostView("lattiflow::avg_shift", a.nk, cfg_.nx, cfg_.ny, cfg_.nz);
       a.sum1 = PostView("lattiflow::avg_sum1", a.nk, cfg_.nx, cfg_.ny, cfg_.nz);
       a.sum2 = PostView("lattiflow::avg_sum2", products ? a.nk * (a.nk + 1) / 2 : 0, cfg_.nx,
                         cfg_.ny, cfg_.nz);
@@ -1025,7 +1026,7 @@ class KokkosSolver final : public Solver {
       if (q == "time_rms" && !avg_.products)
         throw std::logic_error("lattiflow::time_rms: start_averaging(..., products=true) first");
       const PostView b = buffer(key + ":" + fr.name, nc);
-      const PostView s1 = avg_.sum1, s2 = avg_.sum2;
+      const PostView s1 = avg_.sum1, s2 = avg_.sum2, sh = avg_.shift;
       const double inv = 1.0 / double(avg_.samples);
       const int nk = avg_.nk;
       const bool rms = q == "time_rms";
@@ -1033,7 +1034,7 @@ class KokkosSolver final : public Solver {
         for (int c = 0; c < nc; ++c) {
           const double m = s1(off + c, x, y, z) * inv;
           if (!rms) {
-            b(c, x, y, z) = m;
+            b(c, x, y, z) = sh(off + c, x, y, z) + m;
           } else {
             const double v = s2(pair_index(off + c, off + c, nk), x, y, z) * inv - m * m;
             b(c, x, y, z) = Kokkos::sqrt(v > 0.0 ? v : 0.0);
@@ -1159,7 +1160,7 @@ class KokkosSolver final : public Solver {
     int nk = 0, every = 1, phase = 0;
     bool products = true, on = false;
     long long samples = 0;
-    PostView work, sum1, sum2;
+    PostView work, shift, sum1, sum2;  // sums of (sample - shift), shift = first sample
   };
   Averaging avg_;
 
@@ -1201,7 +1202,8 @@ class KokkosSolver final : public Solver {
                                         Kokkos::ALL, Kokkos::ALL, Kokkos::ALL),
                         p.v);
     }
-    accumulate_samples<Exec>(avg_.work, avg_.sum1, avg_.sum2, avg_.products);
+    if (avg_.samples == 0) Kokkos::deep_copy(avg_.shift, avg_.work);
+    accumulate_samples<Exec>(avg_.work, avg_.shift, avg_.sum1, avg_.sum2, avg_.products);
     ++avg_.samples;
   }
 

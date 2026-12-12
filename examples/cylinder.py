@@ -102,8 +102,7 @@ try:
 except ImportError:
     print("matplotlib not installed; skipping the picture")
 else:
-    u = sim.velocity()
-    w = np.gradient(u[1], axis=0) - np.gradient(u[0], axis=1)
+    w = sim.vorticity()
     w[ids != 0] = np.nan
     lim = np.nanpercentile(np.abs(w), 99)
     rows = 2 if dye else 1

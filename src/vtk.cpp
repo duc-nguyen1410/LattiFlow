@@ -1,6 +1,7 @@
 // VTK XML ImageData writer (binary, appended raw data). See lattiflow/vtk.hpp.
 #include "lattiflow/vtk.hpp"
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
@@ -87,6 +88,29 @@ std::vector<Array> collect(const Solver& solver, const VtkOptions& opt) {
                       to_vtk_order<std::uint8_t>(
                           ids, 1, nx, ny, nz, n,
                           [](const auto& v, std::size_t s, int) { return v[s]; })});
+  }
+  // Derived fields by name (Solver::derived): 2D vectors are padded to 3
+  // components and 2 x 2 tensors to 3 x 3, as ParaView expects.
+  for (const std::string& name : opt.extra) {
+    const FieldData d = solver.derived("value", name);
+    std::int64_t comps = 1;
+    for (std::size_t k = 0; k + 3 < d.shape.size(); ++k) comps *= d.shape[k];
+    const bool vec = d.shape.size() == 4 && comps == dim && dim == 2;
+    const bool ten = d.shape.size() == 5 && comps == dim * dim && dim == 2;
+    const int out = vec ? 3 : (ten ? 9 : int(comps));
+    std::string label = name;
+    std::replace(label.begin(), label.end(), ':', '_');
+    arrays.push_back({label, type, out,
+                      to_vtk_order<Real>(d.values, out, nx, ny, nz, n,
+                                         [n, vec, ten](const auto& v, std::size_t s, int c) {
+                                           int k = c;
+                                           if (vec && c > 1) return 0.0;
+                                           if (ten) {
+                                             if (c / 3 > 1 || c % 3 > 1) return 0.0;
+                                             k = (c / 3) * 2 + c % 3;
+                                           }
+                                           return v[std::size_t(k) * n + s];
+                                         })});
   }
   return arrays;
 }
