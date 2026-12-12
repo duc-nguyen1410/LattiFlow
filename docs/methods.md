@@ -180,8 +180,10 @@ There are three compiled variants of the kernel, chosen per `run()` call:
 ### 4.1 TRT, MRT and the Smagorinsky LES model
 
 `Config::collision` (Python `collision=`) picks the collision; τ sets the
-shear viscosity ν = (τ − ½)/3 in all of them. Only the regular `Solver`
-supports them; `RefinedSolver` rejects anything but BGK without LES.
+shear viscosity ν = (τ − ½)/3 in all of them. `Solver` and `RefinedSolver`
+support all of them (refined grids: §14.5, "Other collisions").
+A detailed user guide (choice, matrices, LES derivation, stability, figures)
+is [collision-guide.md](collision-guide.md).
 
 **TRT** (Ginzburg, Verhaeghe & d'Humières 2008). Split every quantity into
 even and odd parts over opposite directions,
@@ -736,6 +738,34 @@ from the centre of its coarse cell in each direction. Its record is
 (at the end of the fine sub-steps, so no time interpolation), rebuilt with
 $\sigma_{f\to c}$.
 
+**Other collisions (TRT, MRT, Smagorinsky).** Every level runs the same
+`CollisionModel` as the regular solver (§4.1) with its own $\tau_L$:
+
+- **TRT / MRT:** Λ is the same on every level, so $\tau_{-,L} = ½ + Λ/(\tau_L - ½)$
+  and the wall position does not depend on the level. At an interface the
+  even (stress) and odd (third-order) non-equilibrium parts are rescaled
+  separately, with $\sigma_+$ (from $\tau_+$, as above) and
+  $\sigma_- = \tau_{-,t}\Delta x_t/(\tau_{-,s}\Delta x_s)$; `to_coarse()` does
+  the same. The rebuilt pre-collision populations
+  $f_i = f_i^{eq} + w_i[\tfrac92(\sigma_+ Q_i\!:\!\Pi^{neq} + \sigma_- H^{(3)}_i) - \tfrac32\mathbf c_i\cdot\mathbf F_t]$
+  are then collided by the target level's model (`rebuild_model()`); with
+  BGK and $\sigma_+ = \sigma_- = \sigma$ this is exactly `rebuild()`.
+  MRT's fixed-rate moments (energy, …) are relaxed at their rates but not
+  rescaled between levels.
+- **Smagorinsky:** the filter width is each level's own cell size, as in
+  most refined LBM-LES (e.g. Touil, Ricot & Lévêque 2014, J. Comput. Phys.
+  256): the formula of §4.1 is applied in each level's lattice units. In
+  physical units the eddy viscosity $(C_s\Delta x_L)^2|S|$ is 4× smaller per
+  level. At an interface τ is local: $\tau_s$ follows from the record's
+  $|\Pi^{neq}|$ with the closed form of §4.1, and since the eddy viscosity in
+  level units scales like $\Delta t$, $\tau_t = \tau_{0,t} + r(\tau_s - \tau_{0,s})$,
+  $r = \Delta x_t/\Delta x_s$; $\sigma_\pm$ use these local τ. The target's
+  collision recomputes exactly this $\tau_t$ from the rebuilt stress. (The
+  force term $(\mathbf u\mathbf F + \mathbf F\mathbf u)/2$ of the interior
+  estimate of $\Pi$ is left out at the interface.)
+- The default (BGK, $C_s = 0$) runs the unchanged code (`BgkOnly`,
+  `rebuild()`): bit-identical to before.
+
 ### 14.6 Outputs on refined grids
 
 - `density()`, `velocity()`, `scalar()` on a chosen level $M$: cells of finer
@@ -743,14 +773,21 @@ $\sigma_{f\to c}$.
 - `level_values()` / `level_box()`: raw data of one level on its bounding box
   (used by the VTK writer).
 - `total_mass()` $= \sum_L 2^{-dL}\sum_{\text{fluid cells}}\sum_i f_i$ (cell volume weights).
+- `device_populations/density/velocity/scalar(level)`: zero-copy views of one
+  level, blocks as the leading axis (a level is not one rectangular array).
+- `probe(cells, level)`: the value of the leaf cell containing each cell
+  centre, so on the finest level it equals `density()` etc.
 - MLUPS counts $2^L$ updates per level-$L$ cell per level-0 step.
 
 Measured cost: on the GPU a refined run reaches 65–85 % of the regular
 solver's speed per cell update (more kernel launches and the interface work).
 
-**Code:** `include/lattiflow/detail/refined_impl.hpp` (`make_leaves`,
-`create_levels`, `step_level`, `BlockStreamCollide`, `StoreMoments`,
-`HaloFill`, `rebuild`, `to_coarse`), API in `include/lattiflow/refined.hpp`.
+**Code:** `include/lattiflow/detail/`: `refined_layout.hpp` (`make_leaves`,
+`make_tables`), `refined_step.hpp` (`BlockStreamCollide`),
+`refined_moments.hpp` (`StoreMoments`), `level_coupling.hpp` (`HaloFill`,
+`rebuild`, `to_coarse`), `refined_impl.hpp` (`create_levels`, `step_level`);
+see [algorithms/refinement.md](algorithms/refinement.md). API in
+`include/lattiflow/refined.hpp`.
 
 ## 15. Output: VTK files
 

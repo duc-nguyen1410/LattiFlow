@@ -1,0 +1,85 @@
+// Outputs of the refined solver from the stored populations
+// (docs/algorithms/refined_output.md):
+//
+//   block_cell_values() .. cell id, density, velocity or a scalar of one
+//                          interior cell of a block, in double
+//
+// Every output (density(), velocity(), scalar(), level_values(), VTK) goes
+// through block_cell_values(), so they all agree exactly.
+#pragma once
+
+#include <Kokkos_Core.hpp>
+
+#include "lattiflow/detail/boundary_table.hpp"
+#include "lattiflow/detail/forcing.hpp"
+#include "lattiflow/detail/refined_blocks.hpp"
+
+namespace lattiflow::detail {
+
+// Value(s) of padded cell p of block b: what = -1 cell id, 0 density,
+// 1 velocity (out[0 .. 2]), 2 + s scalar s (h: its populations). g holds
+// post-collision populations; (fx, fy, fz) is the level's uniform force, sc
+// the level's scalars (buoyancy); nu the level's lattice viscosity and lv =
+// 2^-L scale a porous zone's permeability. Boundary cells report their
+// boundary's values; porous cells the superficial (Darcy) velocity.
+template <class S, class SS, class Real, class FView, class FlagView, class TableView,
+          class ScalarsT>
+KOKKOS_INLINE_FUNCTION void block_cell_values(const FView& g, const FView& h, const FlagView& f,
+                                              const TableView& t, const ScalarsT& sc, Real fx,
+                                              Real fy, Real fz, double nu, double lv, int what,
+                                              int p, int b, double* out) {
+  const int s = what - 2;
+  const CellId id = f(p, b);
+  if (what == -1) {
+    out[0] = id;
+    return;
+  }
+  if (what >= 2) {  // scalar: boundary cells report their value
+    double c = 0;
+    if (is_boundary(id))
+      c = t(id).scalar_value[s];
+    else
+      for (int i = 0; i < SS::Q; ++i) c += double(h(p, i, b));
+    out[0] = c;
+    return;
+  }
+  if (is_boundary(id)) {
+    const auto e = t(id);
+    out[0] = what == 0 ? double(e.rho) : double(e.ux);
+    out[1] = e.uy;
+    out[2] = e.uz;
+    return;
+  }
+  double rho = 0, jx = 0, jy = 0, jz = 0;
+  for (int i = 0; i < S::Q; ++i) {
+    const double gi = g(p, i, b);
+    rho += gi;
+    jx += gi * S::cx(i);
+    jy += gi * S::cy(i);
+    jz += gi * S::cz(i);
+  }
+  if (what == 0) {
+    out[0] = rho;
+    return;
+  }
+  double F[3] = {fx, fy, fz};
+  if (sc.n_buoyant > 0) {
+    for (int a = 0; a < 3; ++a) F[a] = sc.buoy.f0[a];
+    for (int k = 0; k < sc.n_buoyant; ++k)
+      for (int a = 0; a < 3; ++a) F[a] += double(sc.buoy.b[k][a]) * sc.c[k](p, b);
+  }
+  // g holds post-collision populations: rho u = j* - F/2 (forcing.hpp);
+  // in porous zones the superficial (Darcy) velocity
+  const bool porous = id >= kFirstPorousId;
+  double eps = 1, nuk = 0, fe = 0;
+  if (porous) {
+    const auto e = t(id);
+    eps = e.porosity;
+    nuk = nu * double(e.inv_k) * lv * lv;
+    fe = double(e.fe) * lv;
+  }
+  const double j[3] = {jx, jy, jz};
+  velocity_post(rho, j, F, porous, eps, nuk, fe, out);
+}
+
+}  // namespace lattiflow::detail

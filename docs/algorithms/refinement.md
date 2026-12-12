@@ -1,4 +1,4 @@
-# Grid refinement — `include/lattiflow/detail/refined_impl.hpp`
+# Grid refinement — overview, `include/lattiflow/detail/refined_impl.hpp`
 
 [← index](README.md) · physics: [methods §14](../methods.md#14-grid-refinement-refinedsolver) · API: `include/lattiflow/refined.hpp`
 
@@ -7,6 +7,18 @@ in wakes). It is a separate class from the regular `Solver`, but every cell is
 updated by the **same** `flow_cell()` ([time_step.md](time_step.md)): on a
 grid without refinement both solvers compute exactly the same numbers. Only
 the memory access differs — blocks with halos instead of one periodic array.
+
+The algorithm is split into one file per step; `refined_impl.hpp` holds the
+solver class (setup, level loop, output on a chosen level).
+
+| Step | File | Page |
+|---|---|---|
+| blocks, halos, reading the upstream neighbour | `refined_blocks.hpp` | [refined_blocks.md](refined_blocks.md) |
+| block tree, 2:1 balance, halo / record / neighbour tables | `refined_layout.hpp` | [refined_blocks.md](refined_blocks.md) |
+| moment records of interface cells | `refined_moments.hpp` | [level_coupling.md](level_coupling.md) |
+| coarse ↔ fine: interpolation, restriction, rescaling | `level_coupling.hpp` | [level_coupling.md](level_coupling.md) |
+| one level's stream + collide | `refined_step.hpp` | [refined_step.md](refined_step.md) |
+| density / velocity / scalar of a block cell | `refined_output.hpp` | [refined_output.md](refined_output.md) |
 
 ## Blocks, levels, halos
 
@@ -27,7 +39,7 @@ the memory access differs — blocks with halos instead of one periodic array.
   `nbr(direction, block)`; only halo cells that face a coarser or finer level
   are filled (`HaloFill`).
 
-## Time stepping: `step_level(L, w)`
+## Time stepping: `step_level(L, w)` = `fill_halos` + `stream_collide` + `store_moments`
 
 Acoustic scaling: all levels use the same lattice velocities, so
 $\Delta t_L = \Delta x_L$ and level $L+1$ takes two steps per step of level
@@ -53,28 +65,17 @@ step runs level 1 twice and level 2 four times.
 
 Populations cannot be copied between levels: their non-equilibrium part scales
 with τΔx. Lattiflow sends **moments** and rebuilds the populations on the other
-side.
+side: [level_coupling.md](level_coupling.md).
 
-| Function / kernel | What it does |
-|---|---|
-| `raw_moments()` | record of one cell: ρ, **j**, second moments $S_{ab}$, third moments $S_{abb}$ (+ $S_{xyz}$ in 3D); `kMoments` = 8 (2D) or 17 (3D) |
-| `StoreMoments` | writes records of the cells another level needs into `mom_new` (boundary cells get rest-state records) |
-| `rebuild()` | populations from a record: $f^{eq}(\rho, \mathbf{u})$ + rescaled non-equilibrium stress and third-order Hermite terms + Guo force terms of the target level |
-| `to_coarse()` | converts a fine record to coarse scaling (stress and third-order parts rescaled, momentum shifted by the force difference) |
-| `HaloFill` | coarse→fine: time interpolation $(1-w)m_{old} + w\,m_{new}$, linear space interpolation, `rebuild` with $\sigma_{c\to f} = \tau_L/(2\tau_{L-1})$; fine→coarse: average of the $2^d$ fine records, `rebuild` with $\sigma_{f\to c} = 2\tau_L/\tau_{L+1}$ |
-
-The non-equilibrium stress is $\Pi^{neq}_{ab} = S_{ab} - \rho c_s^2\delta_{ab} - \rho u_a u_b$.
-Scalars are exchanged the same way (value C and flux **J**).
-
-## Other pieces
+## Other pieces (refined_impl.hpp)
 
 | Name | Role |
 |---|---|
-| `BlockStreamCollide` | the kernel: one thread per interior cell of every block of a level, calls `flow_cell()` and the scalar update |
-| `Buoyancy`, `BlockScalars` | force and scalar data of a level |
-| `create_levels()`, `make_leaves` | build the block tree, neighbour tables and halo lists |
-| `density()`, `velocity()`, `scalar()` | output on a chosen level (finer cells averaged, coarser repeated) |
+| `build()`, `create_levels()` | block tree and tables ([refined_blocks.md](refined_blocks.md)), copied to the device |
+| `scalars_for()`, `buoyancy()` | a level's scalar data and buoyancy force, scaled by $2^{-L}$ |
+| `density()`, `velocity()`, `scalar()` | output on a chosen level (finer cells averaged, coarser repeated), [refined_output.md](refined_output.md) |
 | `level_values()`, `level_box()` | raw data per level for VTK ([vtk.md](vtk.md)) |
+| `device_*(level)`, `probe(cells, level)`, `run_probes()` | zero-copy views of one level and point probes ([refined_output.md](refined_output.md)) |
 | `total_mass()` | $\sum_L 2^{-dL}\sum_{\text{fluid}}\sum_i f_i$ |
 
 ## Debugging tips
@@ -84,7 +85,3 @@ Scalars are exchanged the same way (value C and flux **J**).
 - Spurious waves at an interface: look at `HaloFill` (scaling factors σ, time
   weight w) and keep τ₀ small enough that the finest level is still accurate.
 - Porous zones may not touch a level interface (`build()` refuses it).
-
-*This file is the largest in the code and will be split into step files in
-stage 3 of the reorganisation (it still names populations `g` internally);
-this page will follow it.*

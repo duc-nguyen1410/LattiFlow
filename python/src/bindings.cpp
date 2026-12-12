@@ -253,10 +253,14 @@ class PySolver : public Releasable {
 class PyRefined : public Releasable {
  public:
   PyRefined(const std::string& lattice, std::array<int, 3> shape, double tau,
-            const std::string& device, const std::string& precision, int block_size) {
+            const std::string& device, const std::string& precision, int block_size,
+            const std::string& collision, double trt_lambda, double smagorinsky) {
     initialize({});
-    sim_ = lattiflow::make_refined_solver(make_config(lattice, shape, tau, device, precision),
-                                          block_size);
+    lattiflow::Config cfg = make_config(lattice, shape, tau, device, precision);
+    cfg.collision = lattiflow::parse_collision(collision);
+    cfg.trt_lambda = trt_lambda;
+    cfg.smagorinsky = smagorinsky;
+    sim_ = lattiflow::make_refined_solver(cfg, block_size);
     live_solvers().insert(this);
   }
   ~PyRefined() { live_solvers().erase(this); }
@@ -468,8 +472,9 @@ NB_MODULE(_core, m) {
 
   nb::class_<PyRefined>(m, "RefinedSolver")
       .def(nb::init<const std::string&, std::array<int, 3>, double, const std::string&,
-                    const std::string&, int>(),
-           "lattice"_a, "shape"_a, "tau"_a, "device"_a, "precision"_a, "block_size"_a)
+                    const std::string&, int, const std::string&, double, double>(),
+           "lattice"_a, "shape"_a, "tau"_a, "device"_a, "precision"_a, "block_size"_a,
+           "collision"_a = "bgk", "trt_lambda"_a = 3.0 / 16.0, "smagorinsky"_a = 0.0)
       .def_prop_ro("block_size", [](const PyRefined& p) { return p.s().block_size(); })
       .def_prop_ro("lattice", [](const PyRefined& p) { return lattiflow::to_string(p.s().config().lattice); })
       .def_prop_ro("device", [](const PyRefined& p) { return lattiflow::to_string(p.s().config().device); })
@@ -478,6 +483,35 @@ NB_MODULE(_core, m) {
       .def_prop_ro("backend", [](const PyRefined& p) { return p.s().backend(); })
       .def_prop_ro("num_levels", [](const PyRefined& p) { return p.s().num_levels(); })
       .def("tau", [](const PyRefined& p, int level) { return p.s().tau(level); })
+      // zero-copy views (DLPack) and point probes, one level at a time
+      .def("device_array",
+           [](PyRefined& p, const std::string& what, int level, int field) {
+             lattiflow::RefinedSolver& s = p.s();
+             if (what == "populations") return wrap(s.device_populations(level, field), -1, nb::find(&p));
+             if (what == "density") return wrap(s.device_density(level), -1, nb::find(&p));
+             if (what == "velocity") return wrap(s.device_velocity(level), -1, nb::find(&p));
+             if (what == "scalar") return wrap(s.device_scalar(level, field), -1, nb::find(&p));
+             throw std::invalid_argument("unknown array '" + what +
+                                         "' (use populations, density, velocity or scalar)");
+           })
+      .def("probe",
+           [](const PyRefined& p, const FlatIn<int>& cells, int level) {
+             return to_numpy(p.s().probe(to_cells(cells), level));
+           })
+      .def("run_probes",
+           [](PyRefined& p, int steps, const FlatIn<int>& cells, int level, int every) {
+             const auto c = to_cells(cells);
+             std::vector<double> v;
+             {
+               nb::gil_scoped_release unlocked;  // as in run()
+               v = p.s().run_probes(steps, c, level, every);
+             }
+             return to_numpy(std::move(v));
+           })
+      .def_prop_ro("collision",
+                   [](const PyRefined& p) { return lattiflow::to_string(p.s().config().collision); })
+      .def_prop_ro("trt_lambda", [](const PyRefined& p) { return p.s().config().trt_lambda; })
+      .def_prop_ro("smagorinsky", [](const PyRefined& p) { return p.s().config().smagorinsky; })
       .def_prop_ro("num_cells", [](const PyRefined& p) { return p.s().num_cells(); })
       .def_prop_ro("num_fluid_cells", [](const PyRefined& p) { return p.s().num_fluid_cells(); })
       .def_prop_ro("memory_bytes", [](const PyRefined& p) { return p.s().memory_bytes(); })

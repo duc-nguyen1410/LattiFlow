@@ -29,7 +29,9 @@ Kokkos kernels (internal)       include/lattiflow/detail/stencils.hpp     veloci
                                 include/lattiflow/detail/solver_impl.hpp  regular solver class
                                 include/lattiflow/detail/ibm.hpp          immersed boundary (kernels)
                                 include/lattiflow/detail/ibm_markers.hpp  IBM markers, body motion
-                                include/lattiflow/detail/refined_impl.hpp refined solver
+                                include/lattiflow/detail/refined_impl.hpp refined solver class
+                                include/lattiflow/detail/refined_*.hpp,   refined solver steps
+                                  level_coupling.hpp                      (see the table in §2)
 ```
 
 Only the files in `src/` and `include/lattiflow/detail/` see Kokkos. A user
@@ -68,7 +70,20 @@ CUDA compiler.
    precision (one template instantiation per combination).
 6. Then, depending on interest: `src/geometry.cpp` + the `add_body()` part of
    `KokkosSolver` (bodies, methods §10–12), `ibm.hpp` (methods §13),
-   `refined_impl.hpp` (methods §14), `src/vtk.cpp` (methods §15).
+   the refined solver (methods §14), `src/vtk.cpp` (methods §15).
+
+   The refined solver has its own step files, read in this order (start
+   with [algorithms/refinement.md](algorithms/refinement.md)):
+
+   | File | What it holds | Page |
+   |---|---|---|
+   | `refined_blocks.hpp` | `BlockShape`, `read_up()`, `HaloEntry`, `pull_scalar()` | [refined_blocks.md](algorithms/refined_blocks.md) |
+   | `refined_layout.hpp` | block tree, 2:1 balance, halo / record / neighbour tables (host) | [refined_blocks.md](algorithms/refined_blocks.md) |
+   | `refined_moments.hpp` | moment records, `Buoyancy`, `StoreMoments` | [level_coupling.md](algorithms/level_coupling.md) |
+   | `level_coupling.hpp` | `rebuild()`, `HaloFill`: coarse ↔ fine | [level_coupling.md](algorithms/level_coupling.md) |
+   | `refined_step.hpp` | `BlockStreamCollide`: `flow_cell()` on every block cell | [refined_step.md](algorithms/refined_step.md) |
+   | `refined_output.hpp` | `block_cell_values()`: ρ, u, C of a block cell | [refined_output.md](algorithms/refined_output.md) |
+   | `refined_impl.hpp` | `RefinedKokkosSolver`: setup, `step_level()` = `fill_halos()` + `stream_collide()` + `store_moments()`, output | [refinement.md](algorithms/refinement.md) |
 
 ## 3. What happens in one time step (regular solver)
 
@@ -104,6 +119,8 @@ copied to the host. `device_density()` etc. run the same kernels into a
 solver-owned device buffer and hand out a view of it instead (no copy;
 `DeviceArray`, exposed to Python through DLPack); `probe()` / `run_probes()`
 evaluate the same per-cell code at a few cells only (`probe_cells()`).
+`RefinedSolver` has the same functions with a `level` argument; there every
+output goes through `block_cell_values()` ([refined_output.md](algorithms/refined_output.md)).
 
 ## 4. Templates you will meet
 

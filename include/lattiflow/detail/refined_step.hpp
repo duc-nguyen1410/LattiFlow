@@ -1,0 +1,99 @@
+// One time step of one level of the refined solver, inner part
+// (docs/algorithms/refined_step.md): the BlockStreamCollide kernel runs the
+// regular solver's flow_cell() (time_step.hpp) on every interior cell of
+// every block of a level, then the scalars of that cell. Only the memory
+// access differs from the regular solver (read_up instead of a periodic
+// wrap). The level loop around it (halo fill, store moments, finer levels)
+// is RefinedKokkosSolver::step_level() in refined_impl.hpp.
+#pragma once
+
+#include <Kokkos_Core.hpp>
+
+#include "lattiflow/detail/refined_moments.hpp"
+#include "lattiflow/detail/time_step.hpp"
+
+namespace lattiflow::detail {
+
+// The scalars of one level, updated inside the flow kernel (one launch per
+// step for every field, like the regular solver).
+template <class Real, class FView, class CView>
+struct BlockScalars {
+  using FViewIn = Kokkos::View<const Real***, Kokkos::LayoutLeft, typename FView::device_type,
+                               Kokkos::MemoryTraits<Kokkos::RandomAccess>>;
+  int n = 0;
+  FViewIn h_in[kMaxScalars];
+  FView h_out[kMaxScalars];
+  CView c[kMaxScalars];  // (cell, block): C per cell, for buoyancy
+  int n_buoyant = 0;
+  Real omega[kMaxScalars] = {};
+  Buoyancy<Real> buoy;   // this level's force: buoy.f0 / b already times 2^-L
+};
+
+// Stream + collide the interior cells of every block of one level, flow and
+// scalars.
+template <class S, class Real, class FView, class FlagView, class TableView, class NbrView,
+          class ScalarsT, int B, bool General, bool Scalars, class Model = BgkOnly>
+struct BlockStreamCollide {
+  static_assert(General || !Scalars);
+  using Shape = BlockShape<S::dim, B>;
+  using SS = ScalarLattice<S>;
+  using FViewIn = Kokkos::View<const Real***, Kokkos::LayoutLeft, typename FView::device_type,
+                               Kokkos::MemoryTraits<Kokkos::RandomAccess>>;
+  FViewIn g_in;
+  FView g_out;
+  FlagView flags;  // halo cells hold the neighbours' ids
+  TableView table;
+  NbrView nbr;
+  ScalarsT sc;
+  Real omega, fx, fy, fz;  // uniform force of this level (without buoyancy)
+  Real lev;                // 2^-L, scales the porous zones' permeability
+  Model model = {};        // BgkOnly (default) or CollisionModel: TRT / MRT / LES
+
+  KOKKOS_FUNCTION void operator()(const index_t idx) const {
+    const int b = idx / Shape::interior;
+    int x, y, z;
+    Shape::coords(idx - b * Shape::interior, x, y, z);
+    const int p = Shape::index(x, y, z);
+    CellId own = kFluid;
+    if constexpr (General) {
+      own = flags(p, b);
+      if (is_boundary(own)) return;
+    }
+    // The force on this cell: every per-cell force term is added here.
+    Real Fx = fx, Fy = fy, Fz = fz;
+    if constexpr (Scalars) {  // buoyancy from the previous step's C
+      if (sc.n_buoyant > 0) {
+        Fx = sc.buoy.f0[0];
+        Fy = sc.buoy.f0[1];
+        Fz = sc.buoy.f0[2];
+        for (int s = 0; s < sc.n_buoyant; ++s) {
+          const Real c = sc.c[s](p, b);
+          Fx += sc.buoy.b[s][0] * c;
+          Fy += sc.buoy.b[s][1] * c;
+          Fz += sc.buoy.b[s][2] * c;
+        }
+      }
+    }
+    Real rho, ux, uy, uz;
+    flow_cell<S, Real, General>(
+        table, [&](int i) { return flags(p + Shape::up(S::cx(i), S::cy(i), S::cz(i)), b); },
+        [&](int i) { return Real(read_up<S, B>(g_in, nbr, x, y, z, b, i)); },
+        [&](int i) { return Real(g_in(p, i, b)); }, [&](int i, Real v) { g_out(p, i, b) = v; },
+        omega, Fx, Fy, Fz, own, lev, rho, ux, uy, uz, NoLinks{}, model);
+    if constexpr (Scalars) {
+      // Advected with the mass flux rho*u (see ScalarSet in scalar.hpp).
+      const Real jx = rho * ux, jy = rho * uy, jz = rho * uz;
+      for (int s = 0; s < sc.n; ++s) {
+        Real k[SS::Q];
+        const Real c = pull_scalar<SS, B, Real>(sc.h_in[s], flags, table, nbr, s, x, y, z, b, k);
+        sc.c[s](p, b) = c;  // for buoyancy next step (and when made buoyant later)
+        const Real om = sc.omega[s];
+        LATTIFLOW_UNROLL
+        for (int i = 0; i < SS::Q; ++i)
+          sc.h_out[s](p, i, b) = k[i] + om * (scalar_feq<SS>(i, c, jx, jy, jz) - k[i]);
+      }
+    }
+  }
+};
+
+}  // namespace lattiflow::detail

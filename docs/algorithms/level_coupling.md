@@ -1,0 +1,55 @@
+# Level coupling — `detail/refined_moments.hpp`, `detail/level_coupling.hpp`
+
+[← index](README.md) · overview: [refinement.md](refinement.md) · physics: [methods §14](../methods.md#14-grid-refinement-refinedsolver)
+
+Populations cannot be copied between levels: their non-equilibrium part
+scales with τΔx, which differs by a factor of about 2 between levels. The
+refined solver sends **moments** across an interface and rebuilds the
+populations on the other side.
+
+## Moment records: `refined_moments.hpp`
+
+| Name | What it does |
+|---|---|
+| `raw_moments<S>(f, m)` | record of one cell: ρ, **j**, second moments $S_{ab} = \sum_i c_{ia}c_{ib}f_i$, third moments $S_{abb}$ (+ $S_{xyz}$ in 3D); `kMoments` = 8 (2D) or 17 (3D). All linear in f, so records can be averaged and interpolated |
+| `kRecord<D>` | record length: the flow moments, then per scalar $C$ and $\mathbf{J} = \sum_i \mathbf{c}_i h_i$ |
+| `Buoyancy` | force of a level: $\mathbf F = 2^{-L}(\mathbf f_0 + \sum_s \mathbf b_s C_s)$, from a record or a cell |
+| `StoreMoments` | kernel: pulls the pre-collision state of every interface cell (`mom_cells`) from the post-collision populations and writes its record into `mom_new`; boundary cells get rest-state records |
+
+Each level keeps two record arrays, `mom_old` (time t) and `mom_new`
+(t + Δt), so a finer level can interpolate in time.
+
+## Rebuilding populations: `rebuild()`
+
+$$f^*_i = f^{eq}_i(\rho, \mathbf u) + (1-\omega_t)\,\sigma\,f^{neq}_i + \text{Guo source}(\mathbf F_t)$$
+
+with the regularised non-equilibrium part
+
+$$\Pi^{neq}_{ab} = S_{ab} - \rho c_s^2\delta_{ab} - \rho u_a u_b,\qquad
+f^{neq}_i = \frac{w_i}{2c_s^4}\,Q_{iab}\Pi^{neq}_{ab} + \text{third-order Hermite part},$$
+
+and $\sigma = \tau_t\Delta x_t / (\tau_s\Delta x_s)$ (source s, target t;
+Dupuis & Chopard 2003). $\mathbf u$ includes the source level's half force.
+`third_order()` gives the third-order Hermite part (on D3Q19, which has no
+corner velocities, the orthogonal combinations $H_{abb}\pm H_{acc}$ are used).
+It matters with a body force: it carries momentum across an interface
+parallel to the flow.
+
+## Filling the halo: `HaloFill`
+
+| Direction | Steps |
+|---|---|
+| coarse → fine | time interpolation $(1-w)\,m_{old} + w\,m_{new}$ ($w$ = 0 for the first fine sub-step, ½ for the second); linear space interpolation with gradients from the coarse cell's face neighbours (`stencil`; one-sided next to walls; a neighbour inside the refined region is the average of its fine cells, converted to coarse scaling by `to_coarse()`: stress and third-order parts rescaled, momentum shifted by the force difference); `rebuild` with $\sigma_{c\to f} = \tau_L/(2\tau_{L-1})$ |
+| fine → coarse | average of the $2^d$ fine records; `rebuild` with $\sigma_{f\to c} = 2\tau_L/\tau_{L+1}$ |
+
+Scalars go the same way: `rebuild_scalars()` rebuilds $h_i$ from $C$,
+$\mathbf J$ and the rescaled non-equilibrium flux $\mathbf J - C\mathbf u$.
+
+## Debugging tips
+
+- Spurious waves at an interface: check the scale factors (`scale_c`,
+  `scale_f`, set in `fill_halos()`), and the time weight `w`.
+- A mass leak at an interface: compare `total_mass()` over many steps
+  (`test_refined`, "Mass").
+- A Poiseuille channel refined along the flow must keep the parabola across
+  the interface (`test_refined`, the along-flow case).

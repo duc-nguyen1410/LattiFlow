@@ -61,7 +61,7 @@ the saved fields (to change colours or opacity) without rerunning.
 | Scalars | up to 4 advection–diffusion fields (temperature, salinity, concentration, dye) on **D2Q5** (2D) / **D3Q7** (3D), carried by the flow; fixed-value, zero-flux and outflow boundaries |
 | Buoyancy | Boussinesq: scalars act back on the flow through gravity → natural, Rayleigh–Bénard and double-diffusive (thermohaline) convection |
 | Precision | double (default) or single, chosen at run time |
-| Collision | BGK (default), TRT (D2Q9 / D3Q19 / D3Q27), MRT (D2Q9, D3Q19); optional Smagorinsky LES; regular `Solver` only (`RefinedSolver`: BGK) |
+| Collision | BGK (default), TRT (D2Q9 / D3Q19 / D3Q27), MRT (D2Q9, D3Q19); optional Smagorinsky LES; both solvers |
 | Boundaries | periodic, no-slip / moving walls, velocity inlet, pressure outlet (any cell can be a boundary) |
 | Forcing | uniform body force plus per-cell buoyancy (Guo scheme) |
 | Bodies | STL meshes (3D) and polygons (2D): static bodies with interpolated bounce-back; moving bodies (prescribed translation + rotation) with the immersed boundary method; force and torque |
@@ -78,7 +78,7 @@ the saved fields (to change colours or opacity) without rerunning.
 2. ~~Walls, inlets/outlets, body force; Poiseuille + cavity validation~~ (done)
 3. ~~Python package: `pip install`, NumPy in/out~~ (done) · ~~zero-copy GPU
    arrays for CuPy/PyTorch, point probes (avoid copying whole fields)~~ (done;
-   regular `Solver` only)
+   `RefinedSolver`: one level at a time)
 4. ~~VTK output for ParaView~~ (done) · possible later: compressed / parallel (MPI) VTK files
 5. ~~Scalar transport on D2Q5 / D3Q7, carried by the flow~~ (done) ·
    ~~Boussinesq buoyancy with several scalars (thermal and double-diffusive
@@ -87,7 +87,9 @@ the saved fields (to change colours or opacity) without rerunning.
 6. Static grid refinement (`RefinedSolver`): ~~2D, blocks + halo, several levels,
    boxes + refine-near-boundaries, validated~~ (done) · ~~3D (D3Q19 / D3Q27)~~
    (done) · ~~scalars and buoyancy on refined grids~~ (done) · ~~VTK output
-   (one ImageData per level, hidden ghost cells)~~ (done)
+   (one ImageData per level, hidden ghost cells)~~ (done) · ~~TRT / MRT /
+   Smagorinsky LES, zero-copy arrays and probes~~ (done) · next: IBM and
+   spring-mounted bodies, multiphase, MPI on refined grids
 7. Physics extensions: ~~porous media (REV Brinkman–Forchheimer zones)~~ (done) ·
    ~~bodies from STL / polygons with interpolated bounce-back, force and torque~~
    (done) · ~~immersed boundary method, bodies with prescribed motion~~ (done) ·
@@ -104,8 +106,7 @@ the saved fields (to change colours or opacity) without rerunning.
    the cylinder orbit (acoustic LB modes hide the physical ones), moving walls
    with the local density, 3D validation
 9. Collision and parallelism: ~~TRT, MRT (D2Q9, D3Q19), Smagorinsky LES~~
-   (done; regular `Solver` only) · next: cumulant / HRR collision, TRT/MRT/LES
-   on refined grids, MPI
+   (done; also on refined grids) · next: cumulant / HRR collision, MPI
 
 ## Layout
 
@@ -235,7 +236,7 @@ print(sim.mlups, sim.mass(), sim.viscosity, sim.backend)
 sim.update_boundary(inlet, "velocity", velocity=(0.08, 0, 0))   # e.g. ramp the inflow
 ```
 
-Collision operator (regular `Solver` only; the default is BGK, unchanged):
+Collision operator (both solvers; the default is BGK, unchanged):
 
 ```python
 sim = lattiflow.Solver((400, 100), tau=0.8,
@@ -243,6 +244,7 @@ sim = lattiflow.Solver((400, 100), tau=0.8,
                        trt_lambda=3/16,      # TRT magic parameter: walls exactly half-way for any tau
                        smagorinsky=0.15)     # Smagorinsky LES constant Cs; 0 = off (default)
 ```
+Which one to use, and why: [docs/collision-guide.md](docs/collision-guide.md).
 
 - Arrays come back as fresh NumPy arrays (one device-to-host copy, no extra copy).
 - `run()` releases the GIL, so other Python threads keep working meanwhile.
@@ -620,6 +622,26 @@ to the regular solver without refinement (2D and 3D), conduction through an
 interface exact to 6·10⁻¹⁰, a diffusing sine mode through a refined band within
 0.4 % with the total exactly conserved, and the heated cavity at Ra = 10⁴ with
 refined hot / cold walls gives Nu = 2.2446 (de Vahl Davis: 2.243).
+
+**Collision**: `collision="trt"` / `"mrt"` and `smagorinsky=Cs` work as on
+the regular solver. Between levels the non-equilibrium part is rescaled with
+the even and odd relaxation times separately (TRT keeps Λ fixed on every
+level, so τ₋ follows τ₊); with LES each level uses its own cell as filter
+width and the interface rescaling uses the local total τ (Touil, Ricot &
+Lévêque 2014). Checked: identical to the regular solver without refinement;
+forced Poiseuille flow through a refined band has an error of 8–11·10⁻⁵ of
+u_max with TRT at τ = 0.8, 1.5 and 2.5, where BGK's grows from 2.4·10⁻⁴ to
+1.0·10⁻² (wall slip ∝ τ²); the start-up channel with a refined band differs
+from the regular solver by 1.2·10⁻⁴ (BGK: 2.2·10⁻⁴).
+
+**Zero-copy arrays and probes**, one level at a time (blocks in the order of
+`sim.blocks`):
+
+```python
+rho = cupy.from_dlpack(sim.device_array("density", level=1))   # (nblocks, 16, 16)
+p = sim.probe([(100, 40), (200, 48)])        # finest-grid cells, finest value there
+series = sim.run_probes(1000, [(100, 40)], every=10)   # series["velocity"]: (100, dim, 1)
+```
 
 VTK output: see [Output for ParaView](#output-for-paraview). The level
 interface is not exactly mass conservative: with flow through a refined region

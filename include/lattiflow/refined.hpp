@@ -9,7 +9,9 @@
 // step (local time stepping: a level-L cell is updated 2^L times per level-0
 // step) and relaxation time tau_L = 2^L (tau_0 - 1/2) + 1/2, so the viscosity
 // is the same everywhere in physical units. Velocities and densities are in
-// the same lattice units on every level.
+// the same lattice units on every level. Config::collision, trt_lambda and
+// smagorinsky work as for Solver, on every level (TRT / MRT: Lambda is the
+// same on every level; LES: the filter width is the level's cell size).
 //
 // The refinement is static: it is chosen once by build() and never changes.
 //
@@ -150,6 +152,36 @@ class RefinedSolver {
   // Boussinesq force F = -g sum_s beta_s (C_s - C0_s), as Solver::set_buoyancy.
   virtual void set_gravity(double gx, double gy, double gz = 0.0) = 0;
   virtual void set_buoyancy(int s, double expansion, double reference = 0.0) = 0;
+
+  // ---- zero-copy views, one level at a time (for CuPy / PyTorch) ----------
+  // device_populations(level, field): the stored populations of every block
+  // of `level`, flow (field -1) or scalar `field`, halo cells included:
+  // shape (nblocks, B+2, B+2[, B+2], q), padded cell (x, y, z) = interior
+  // cell (x-1, y-1, z-1), blocks in the order of blocks() for that level.
+  // Valid until the next run() / set_*() call (the buffers swap); read only
+  // (halo cells are refilled from other levels every step).
+  virtual DeviceArray device_populations(int level, int field = -1) = 0;
+  // density / velocity / scalar of the interior cells of every block of
+  // `level`, computed on the device into a buffer the solver owns (one per
+  // quantity and level), float64: shapes (nblocks, B, B[, B]) and
+  // (dim, nblocks, B, B[, B]), strided. Equal to density() etc. at the cells
+  // that level owns. Each call recomputes the buffer.
+  virtual DeviceArray device_density(int level) = 0;
+  virtual DeviceArray device_velocity(int level) = 0;
+  virtual DeviceArray device_scalar(int level, int s = 0) = 0;
+
+  // ---- point probes ---------------------------------------------------------
+  // cells: (x, y, z) indices on the uniform grid of `level` (z = 0 in 2D).
+  // Each value comes from the cell of the finest level that contains the
+  // cell's centre, the one that owns it: equal to density(level) etc. where
+  // `level` is that level or finer (always with the finest level). Per cell
+  //   rho, u_0 .. u_{dim-1}, C_0 .. C_{num_scalars-1}.
+  virtual std::vector<double> probe(const std::vector<std::array<int, 3>>& cells,
+                                    int level) const = 0;
+  // run(steps), recording probe(cells, level) after every `every` steps on the
+  // device: (steps / every) x n x (1 + dim + num_scalars) values.
+  virtual std::vector<double> run_probes(int steps, const std::vector<std::array<int, 3>>& cells,
+                                         int level, int every = 1) = 0;
 
   // ---- performance of the last run() call --------------------------------
   virtual double last_run_seconds() const = 0;

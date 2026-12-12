@@ -279,13 +279,13 @@ int main(int argc, char** argv) {
   }
   std::printf("MRT on D3Q27\n");
   check(thrown, "rejected with std::invalid_argument (%g)", thrown ? 1.0 : 0.0);
-  thrown = false;
+  thrown = false;  // the refined solver: same rule (TRT / MRT / LES: test_refined)
   try {
-    lattiflow::make_refined_solver(config(Lattice::D2Q9, cpu, 32, 32, 1, 0.8, Collision::TRT));
+    lattiflow::make_refined_solver(config(Lattice::D3Q27, cpu, 16, 16, 16, 0.8, Collision::MRT));
   } catch (const std::invalid_argument&) {
     thrown = true;
   }
-  std::printf("RefinedSolver with TRT\n");
+  std::printf("RefinedSolver with MRT on D3Q27\n");
   check(thrown, "rejected with std::invalid_argument (%g)", thrown ? 1.0 : 0.0);
 
   std::printf(failures ? "\n%d check(s) FAILED\n" : "\nall checks passed\n", failures);

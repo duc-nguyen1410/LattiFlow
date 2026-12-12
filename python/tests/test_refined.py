@@ -190,3 +190,62 @@ def test_poiseuille_through_interfaces():
         mask = (lev == M) & ((y > 0) & (y < H))[None, :]
         assert np.abs(u - exact)[mask].max() < 1e-3 * umax
     assert abs(s.mass() / m0 - 1) < 1e-6  # O(Ma^2) leak at interfaces crossed by the flow
+
+
+@pytest.mark.parametrize("collision, cs", [("trt", 0.0), ("mrt", 0.0), ("bgk", 0.17)])
+def test_collision_models(collision, cs):
+    """TRT / MRT / LES: without refinement the regular Solver's numbers."""
+    kw = dict(tau=0.8, device="cpu", collision=collision, smagorinsky=cs)
+    r = lattiflow.RefinedSolver((64, 48), **kw)
+    g = lattiflow.Solver((64, 48), **kw)
+    assert (r.collision, r.smagorinsky) == (collision, cs) and r.trt_lambda == 3 / 16
+    rw, gw = r.add_boundary("wall"), g.add_boundary("wall")
+    r.build(geometry=lambda x, y: np.where((y < 1) | (y > 47), rw, 0))
+    ids = np.zeros((64, 48), dtype=np.int64)
+    ids[:, [0, -1]] = gw
+    g.geometry = ids
+    r.body_force = g.body_force = (1e-6, 0)
+    r.run(300)
+    g.run(300)
+    np.testing.assert_allclose(r.velocity(0), g.velocity(), rtol=0, atol=1e-14)
+    with pytest.raises(Exception):
+        lattiflow.RefinedSolver((16, 16, 16), lattice="D3Q27", device="cpu", collision="mrt")
+
+
+def test_device_arrays_and_probes():
+    """Zero-copy arrays per level and probes equal the getters exactly."""
+    s, _, _ = channel(refine=[((16, 8), (48, 40), 1), ((24, 16), (40, 32), 2)], F=1e-5)
+    i = s.add_scalar(0.05)
+    s.set_scalar(lambda x, y: x / 64, i)
+    s.run(30)
+    B = s.block_size
+    for L in range(s.num_levels):
+        rho, u, c, lm = s.density(L), s.velocity(L), s.scalar(i, L), s.level_map(L)
+        d = np.from_dlpack(s.device_array("density", L))
+        v = np.from_dlpack(s.device_array("velocity", L))
+        h = np.from_dlpack(s.device_array("scalar", L, i))
+        f = np.from_dlpack(s.device_array("populations", L))
+        blocks = [(lo, size) for lv, lo, size in s.blocks if lv == L]
+        assert d.shape == (len(blocks), B, B) and v.shape == (2, len(blocks), B, B)
+        assert f.shape == (len(blocks), B + 2, B + 2, 9)
+        for b, (lo, size) in enumerate(blocks):
+            x0, y0 = int(lo[0] / size) * B, int(lo[1] / size) * B
+            sl = np.s_[x0:x0 + B, y0:y0 + B]
+            assert (lm[sl] == L).all()
+            assert np.array_equal(d[b], rho[sl]) and np.array_equal(h[b], c[sl])
+            assert np.array_equal(v[:, b], u[(slice(None),) + sl])
+            np.testing.assert_allclose(f[b, 1:-1, 1:-1].sum(-1), rho[sl], rtol=1e-14)
+
+    cells = [(5, 7), (64, 50), (128, 96), (255, 191)]
+    p = s.probe(cells)  # finest level
+    idx = tuple(np.array(cells).T)
+    assert np.array_equal(p["density"], s.density()[idx])
+    assert np.array_equal(p["velocity"], s.velocity()[(slice(None),) + idx])
+    assert np.array_equal(p["scalar"][i], s.scalar(i)[idx])
+    p0 = s.probe([(2, 2)], level=0)
+    assert p0["density"][0] == s.density(0)[2, 2]
+    r = s.run_probes(10, cells, every=5)
+    assert r["density"].shape == (2, 4) and list(r["time_step"]) == [35, 40]
+    assert np.array_equal(r["velocity"][-1], s.probe(cells)["velocity"])
+    with pytest.raises(Exception):
+        s.probe([(256, 0)])  # outside the finest grid

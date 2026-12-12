@@ -49,6 +49,7 @@ Chosen with `Config::collision` (`BGK`, `TRT`, `MRT`), `Config::trt_lambda`
 defaults the kernel never touches `CollisionModel`: `flow_cell()` gets the
 empty tag `BgkOnly` and runs `collide()` above, so results are bit-identical
 to the plain BGK solver. Physics and references: [methods §4.1](../methods.md#41-trt-mrt-and-the-smagorinsky-les-model).
+User guide with worked examples and measurements: [collision-guide.md](../collision-guide.md).
 
 | Step | Formula | Function |
 |---|---|---|

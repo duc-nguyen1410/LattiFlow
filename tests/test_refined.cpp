@@ -10,8 +10,16 @@
 //     checks the time interpolation between levels.
 //  5. Mass: the interface is not exactly conservative; the drift with flow
 //     through refined regions is O(Ma^2) and must stay small.
+//  6. TRT / MRT / Smagorinsky: without refinement equal to the regular
+//     solver; Poiseuille with TRT does not depend on tau (BGK does); a
+//     refined start-up channel agrees with the regular solver as well as
+//     BGK does.
+//  7. Zero-copy arrays and probes equal the getters (CPU: the memory is
+//     readable from here).
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <initializer_list>
 #include <memory>
 #include <vector>
 
@@ -30,8 +38,24 @@ void check(bool ok, const char* fmt, double value) {
   if (!ok) ++failures;
 }
 
+// Collision model of the tests (default: BGK)
+struct Model {
+  lattiflow::Collision kind = lattiflow::Collision::BGK;
+  double cs = 0.0;  // Smagorinsky constant
+};
+Model model;  // the model config() uses
+
+const char* name(const Model& m) {
+  static char s[64];
+  std::snprintf(s, sizeof s, "%s%s", lattiflow::to_string(m.kind).c_str(),
+                m.cs > 0 ? " + LES" : "");
+  return s;
+}
+
 lattiflow::Config config(Device d, Precision p, int nx, int ny, double tau) {
   lattiflow::Config c;
+  c.collision = model.kind;
+  c.smagorinsky = model.cs;
   c.lattice = lattiflow::Lattice::D2Q9;
   c.device = d;
   c.precision = p;
@@ -105,7 +129,9 @@ void matches_regular_solver(Device d, Precision p) {
   }
   std::printf("No refinement vs regular solver (%s on %s)\n", lattiflow::to_string(p).c_str(),
               lattiflow::to_string(d).c_str());
-  check(diff / umax < (p == Precision::Double ? 1e-12 : 1e-5),
+  // (LES on a GPU: the two kernels round the sqrt chain differently, ~1e-12)
+  const double tol = p == Precision::Single ? 1e-5 : model.cs > 0 ? 1e-10 : 1e-12;
+  check(diff / umax < tol,
         "max |u_refined - u_regular| / u_max = %.2e", diff / umax);
 }
 
@@ -385,6 +411,177 @@ void mass(Device d) {
   check(drift < 1e-4, "relative mass drift %.2e (< 1e-4; O(Ma^2) at the interfaces)", drift);
 }
 
+// ---------------------------------------------------------------------------
+// 6. TRT / MRT / Smagorinsky
+// ---------------------------------------------------------------------------
+// Start-up channel (t = 0.02 H^2 / nu) with the given refinement; returns
+// max |u_refined - u_regular| / u_max on level 0, the regular solver using
+// the same collision model.
+double startup_vs_regular(Device d, const lattiflow::Refinement& r) {
+  constexpr double tau = 0.8, F = 1e-6, nu = (tau - 0.5) / 3, umax = F * H * H / (8 * nu);
+  const int t = int(0.02 * H * H / nu);
+  Channel ref(d, Precision::Double, tau, r, 0.0, F);
+  auto reg = lattiflow::make_solver(config(d, Precision::Double, NX, NY, tau));
+  const CellId w = reg->add_boundary({BoundaryType::Wall});
+  std::vector<CellId> ids(reg->num_cells(), lattiflow::kFluid);
+  for (int x = 0; x < NX; ++x) ids[x * NY] = ids[x * NY + NY - 1] = w;
+  reg->set_geometry(ids);
+  reg->set_body_force(F, 0.0);
+  ref.sim->run(t);
+  reg->run(t);
+  const auto a = ref.sim->velocity(0), b = reg->velocity();
+  double diff = 0;
+  for (std::size_t k = 0; k < a.size() / 2; ++k) diff = std::max(diff, std::abs(a[k] - b[k]));
+  return diff / umax;
+}
+
+void collision_models(const std::vector<Device>& devices) {
+  using lattiflow::Collision;
+  const Model models[] = {{Collision::TRT, 0.0}, {Collision::MRT, 0.0}, {Collision::BGK, 0.17},
+                          {Collision::TRT, 0.17}};
+  // 6a. without refinement: the regular solver's numbers
+  for (const Model& m : models)
+    for (Device d : devices) {
+      model = m;
+      std::printf("%s: ", name(m));
+      matches_regular_solver(d, Precision::Double);
+    }
+
+  // 6b. Poiseuille with TRT: the wall stays put for every tau
+  const struct {
+    const char* what;
+    lattiflow::Refinement r;
+  } cases[] = {
+      {"uniform level 0", {}},
+      {"refined band across the flow", boxes({{{16, 0, 0}, {48, NY, 0}, 1}})},
+      {"lower half refined", boxes({{{0, 0, 0}, {NX, 24, 0}, 1}})},
+  };
+  const Device fast = devices.back();
+  for (const auto& c : cases)
+    for (Collision k : {Collision::BGK, Collision::TRT}) {
+      model = {k, 0.0};
+      double e[3];
+      const double taus[] = {0.8, 1.5, 2.5};
+      for (int n = 0; n < 3; ++n) {
+        const double tau = taus[n], F = 1e-6, nu = (tau - 0.5) / 3, umax = F * H * H / (8 * nu);
+        Channel ch(fast, Precision::Double, tau, c.r, 0.0, F);
+        ch.sim->run(int(2 * H * H / nu));
+        e[n] = ch.max_error([&](double y) { return F / (2 * nu) * y * (H - y); }) / umax;
+      }
+      std::printf("Poiseuille %s, %s: error / u_max at tau = 0.8 / 1.5 / 2.5: %.2e / %.2e / %.2e\n",
+                  name(model), c.what, e[0], e[1], e[2]);
+      if (k == Collision::BGK)
+        check(e[2] > 10 * e[0], "BGK: error grows with tau (ratio 2.5 / 0.8 = %.0f)", e[2] / e[0]);
+      else if (c.r.boxes.empty())
+        check(std::max(e[0], e[2]) < 1e-8, "TRT: exact for every tau (%.1e, the transient left)",
+              std::max(e[0], e[2]));
+      else
+        check(e[2] < 2 * e[0], "TRT: error does not grow with tau (ratio 2.5 / 0.8 = %.2f)",
+              e[2] / e[0]);
+    }
+
+  // 6c. refined start-up channel vs the regular solver, as close as BGK
+  const auto band = boxes({{{16, 0, 0}, {48, NY, 0}, 1}});
+  model = {};
+  const double bgk = startup_vs_regular(fast, band);
+  std::printf("Start-up channel, refined band vs regular solver: BGK %.2e\n", bgk);
+  for (const Model& m : models) {
+    model = m;
+    const double e = startup_vs_regular(fast, band);
+    char what[120];
+    std::snprintf(what, sizeof what, "%s: max |u - u_regular| / u_max = %%.2e (< 2x BGK's)", name(m));
+    check(e < 2 * bgk, what, e);
+  }
+  model = {};
+}
+
+// ---------------------------------------------------------------------------
+// 7. Zero-copy arrays and probes
+// ---------------------------------------------------------------------------
+// Element (i0, i1, ...) of a DeviceArray of doubles in host memory.
+double at(const lattiflow::DeviceArray& a, std::initializer_list<long long> idx) {
+  long long o = 0, k = 0;
+  for (long long i : idx) o += i * a.strides[k++];
+  return static_cast<const double*>(a.data)[o];
+}
+
+void views_and_probes() {
+  // 3 levels, a scalar with a gradient, flow driven by a body force
+  Channel ch(Device::CPU, Precision::Double, 0.8,
+             boxes({{{16, 8, 0}, {48, 40, 0}, 1}, {{24, 16, 0}, {40, 32, 0}, 2}}), 0.0, 1e-5);
+  auto& sim = *ch.sim;
+  const int s = sim.add_scalar(0.05);
+  sim.set_scalar([](std::size_t n, const double* x, const double*, const double*, double* v) {
+    for (std::size_t k = 0; k < n; ++k) v[k] = x[k] / NX;
+  }, s);
+  sim.run(40);
+  constexpr int B = lattiflow::RefinedSolver::kDefaultBlockSize, P = B + 2;
+  const auto blocks = sim.blocks();
+  double dmax = 0, pmax = 0;
+  long long owned = 0;
+  for (int L = 0; L < sim.num_levels(); ++L) {
+    const int n0 = NX << L, n1 = NY << L;
+    const auto rho = sim.density(L), u = sim.velocity(L), c = sim.scalar(L, s);
+    const auto lev = sim.level_map(L);
+    const auto dr = sim.device_density(L), du = sim.device_velocity(L), dc = sim.device_scalar(L, s);
+    const auto df = sim.device_populations(L);
+    int b = 0;
+    for (const auto& bi : blocks) {
+      if (bi.level != L) continue;
+      const int x0 = int(bi.lo[0] / bi.size) * B, y0 = int(bi.lo[1] / bi.size) * B;
+      for (int x = 0; x < B; ++x)
+        for (int y = 0; y < B; ++y) {
+          const std::size_t o = std::size_t(x0 + x) * n1 + (y0 + y);
+          if (lev[o] != L) continue;  // (every cell of a leaf block is owned)
+          ++owned;
+          dmax = std::max({dmax, std::abs(at(dr, {b, x, y}) - rho[o]),
+                           std::abs(at(du, {0, b, x, y}) - u[o]),
+                           std::abs(at(du, {1, b, x, y}) - u[std::size_t(n0) * n1 + o]),
+                           std::abs(at(dc, {b, x, y}) - c[o])});
+          double sum = 0;
+          for (int i = 0; i < 9; ++i) sum += at(df, {b, x + 1, y + 1, i});
+          pmax = std::max(pmax, std::abs(sum - rho[o]));
+        }
+      ++b;
+    }
+  }
+  std::printf("Zero-copy arrays per level (%lld cells, %d levels)\n", owned, sim.num_levels());
+  check(owned == sim.num_cells() && dmax == 0.0,
+        "device_density / velocity / scalar == getters at every cell (max diff %g)", dmax);
+  check(pmax < 1e-14, "sum of device_populations == density (max diff %.1e)", pmax);
+
+  // probes on the finest grid and on level 0, at cells of every level
+  const int F = sim.num_levels() - 1;
+  const std::vector<std::array<int, 3>> fine = {{5, 7, 0}, {64, 50, 0}, {100, 70, 0}, {128, 96, 0},
+                                                {255, 191, 0}, {80, 40, 0}};
+  const auto pf = sim.probe(fine, F);
+  const int nv = 1 + 2 + 1, n1 = NY << F, N = (NX << F) * n1;
+  const auto rho = sim.density(F), u = sim.velocity(F), c = sim.scalar(F, s);
+  double e = 0;
+  for (std::size_t k = 0; k < fine.size(); ++k) {
+    const std::size_t o = std::size_t(fine[k][0]) * n1 + fine[k][1];
+    e = std::max({e, std::abs(pf[k * nv] - rho[o]), std::abs(pf[k * nv + 1] - u[o]),
+                  std::abs(pf[k * nv + 2] - u[N + o]), std::abs(pf[k * nv + 3] - c[o])});
+  }
+  std::printf("Probes\n");
+  check(e == 0.0, "probe(cells, finest) == density / velocity / scalar (max diff %g)", e);
+  // level 0: cells owned by level 0 equal density(0); a refined cell gives
+  // the value of the finest cell containing its centre
+  const auto p0 = sim.probe({{2, 2, 0}, {32, 24, 0}}, 0);
+  const auto pc = sim.probe({{2 * 4 + 2, 2 * 4 + 2, 0}, {32 * 4 + 2, 24 * 4 + 2, 0}}, F);
+  const auto rho0 = sim.density(0);
+  check(p0[0] == rho0[2 * NY + 2] && p0[nv] == pc[nv],
+        "probe(cells, 0): level-0 cell == density(0), refined cell == its finest cell (%g)",
+        std::abs(p0[nv] - pc[nv]));
+  // run_probes: the last sample is probe() after the run
+  const auto series = sim.run_probes(10, fine, F, 5);
+  const auto after = sim.probe(fine, F);
+  bool same = series.size() == 2 * after.size();
+  for (std::size_t k = 0; same && k < after.size(); ++k) same = series[after.size() + k] == after[k];
+  check(same && sim.time_step() == 50, "run_probes: last sample == probe() after the run (%g)",
+        same ? 1.0 : 0.0);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -402,6 +599,8 @@ int main(int argc, char** argv) {
   scalar_conduction(fast);
   scalar_diffusion(fast);
   heated_cavity(fast);
+  collision_models(devices);
+  views_and_probes();
   std::printf(failures ? "\n%d check(s) FAILED\n" : "\nall checks passed\n", failures);
   return failures ? 1 : 0;
 }

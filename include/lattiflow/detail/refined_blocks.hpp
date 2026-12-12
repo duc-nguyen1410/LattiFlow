@@ -1,0 +1,111 @@
+// Block layout of the refined solver (docs/algorithms/refined_blocks.md):
+//
+//   BlockShape ... a block of B^dim interior cells padded with a one-cell halo,
+//                  index arithmetic (B = 16, 32 or 64, a template parameter)
+//   HaloEntry .... a halo cell that faces another level (filled by HaloFill,
+//                  level_coupling.hpp)
+//   read_up ...... f*_i of the upstream neighbour of a block cell: inside the
+//                  block, in the same-level neighbour block (read in place),
+//                  or in this block's halo
+//   pull_scalar .. streaming + boundary links of a scalar in a block
+//
+// Storage: every level keeps its blocks in arrays f(cell, i, block)
+// (LayoutLeft: the cells of one block contiguous, x fastest), where `cell`
+// runs over the padded block of (B + 2)^dim cells.
+#pragma once
+
+#include <Kokkos_Core.hpp>
+
+#include <type_traits>
+
+#include "lattiflow/detail/boundary_table.hpp"
+#include "lattiflow/detail/scalar.hpp"
+#include "lattiflow/detail/stencils.hpp"
+
+namespace lattiflow::detail {
+
+constexpr int kMaxLevels = 8;
+
+// A block of B^Dim interior cells padded with a one-cell halo. B is a
+// template parameter (16, 32 or 64) so all index arithmetic folds to
+// constants and shifts.
+template <int Dim, int B>
+struct BlockShape {
+  static_assert(B % 2 == 0, "block edge must be even (a coarse cell maps into one fine block)");
+  static constexpr int b = B;      // interior cells per edge
+  static constexpr int p = B + 2;  // padded edge
+  static constexpr int cells = Dim == 2 ? p * p : p * p * p;  // padded
+  static constexpr int interior = Dim == 2 ? B * B : B * B * B;
+  // Padded index of block-local cell (x, y, z), each in -1 .. B.
+  KOKKOS_FORCEINLINE_FUNCTION static constexpr int index(int x, int y, int z) {
+    return Dim == 2 ? (x + 1) + p * (y + 1) : (x + 1) + p * ((y + 1) + p * (z + 1));
+  }
+  // Padded-index offset of the upstream neighbour x - c.
+  KOKKOS_FORCEINLINE_FUNCTION static constexpr int up(int cx, int cy, int cz) {
+    return -(cx + p * cy + (Dim == 3 ? p * p * cz : 0));
+  }
+  KOKKOS_FORCEINLINE_FUNCTION static void coords(int r, int& x, int& y, int& z) {
+    x = r % B;
+    y = (r / B) % B;
+    z = Dim == 3 ? r / (B * B) : 0;
+  }
+};
+
+enum : int { kHaloCopy = 0, kHaloFromCoarse = 1, kHaloFromFine = 2 };
+struct HaloEntry {
+  int dst_cell, dst_block, kind;
+  int src_cell, src_block;  // source cell while building (host only)
+  int sub;                  // kHaloFromCoarse: bit d set = halo cell on the + side in direction d
+  int m[8];                 // moment records: the coarse cell (m[0]) or the 2^dim fine cells
+};
+// Per coarse record, for each face neighbour (-x, +x, -y, +y, -z, +z): kind
+// (0 = none, 1 = coarse record, 2 = average of 2^dim fine records) + 8 records.
+constexpr int kStencil = 6 * 9;
+
+// Post-collision population i of the upstream neighbour of interior cell
+// (x, y, z) of block b. Inside the block it is read directly; across a block
+// face it comes from the neighbouring block on the same level (read in place,
+// nbr(direction, b) >= 0) or, where the neighbour is on another level, from
+// this block's halo cell, which HaloFill has filled.
+template <class S, int B, class G, class NbrView>
+KOKKOS_FORCEINLINE_FUNCTION auto read_up(const G& g, const NbrView& nbr, int x, int y, int z,
+                                         int b, int i) {
+  using Shape = BlockShape<S::dim, B>;
+  const int xs = x - S::cx(i), ys = y - S::cy(i), zs = z - S::cz(i);
+  const int dx = xs < 0 ? -1 : (xs >= B ? 1 : 0);
+  const int dy = ys < 0 ? -1 : (ys >= B ? 1 : 0);
+  const int dz = S::dim == 3 ? (zs < 0 ? -1 : (zs >= B ? 1 : 0)) : 0;
+  if (dx != 0 || dy != 0 || dz != 0) {
+    const int nb = nbr((dx + 1) + 3 * (dy + 1) + 9 * (dz + 1), b);
+    if (nb >= 0) return g(Shape::index(xs - dx * B, ys - dy * B, zs - dz * B), i, nb);
+  }
+  return g(Shape::index(xs, ys, zs), i, b);
+}
+
+// Scalar transport lattice paired with a flow lattice.
+template <class S>
+using ScalarLattice = std::conditional_t<S::dim == 2, D2Q5, D3Q7>;
+
+// Pull the pre-collision populations h_i of scalar s at interior cell
+// (x, y, z) of block b; returns C = sum_i h_i. Boundary links as in
+// the regular solver (ScalarSet): zero flux = bounce-back, value =
+// anti-bounce-back, outflow = own value.
+template <class SS, int B, class Real, class H, class FlagView, class TableView, class NbrView>
+KOKKOS_FORCEINLINE_FUNCTION Real pull_scalar(const H& h, const FlagView& flags,
+                                             const TableView& table, const NbrView& nbr, int s,
+                                             int x, int y, int z, int b, Real* k) {
+  using Shape = BlockShape<SS::dim, B>;
+  const int p = Shape::index(x, y, z);
+  Real c = 0;
+  LATTIFLOW_UNROLL
+  for (int i = 0; i < SS::Q; ++i) {
+    const CellId id = flags(p + Shape::up(SS::cx(i), SS::cy(i), SS::cz(i)), b);
+    k[i] = !is_boundary(id)  // fluid or porous
+               ? Real(read_up<SS, B>(h, nbr, x, y, z, b, i))
+               : scalar_boundary<SS, Real>(i, s, table(id), [&](int j) { return Real(h(p, j, b)); });
+    c += k[i];
+  }
+  return c;
+}
+
+}  // namespace lattiflow::detail

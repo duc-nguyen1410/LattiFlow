@@ -69,7 +69,7 @@ enum class Precision { Double, Single };
 //        2000) and D3Q19 (d'Humieres et al. 2002) only. Odd moments relax
 //        like TRT (trt_lambda), the other non-hydrodynamic moments at fixed
 //        rates from those papers.
-// Only the regular Solver supports TRT / MRT / LES; RefinedSolver is BGK only.
+// Solver and RefinedSolver support all three, with or without LES.
 enum class Collision { BGK, TRT, MRT };
 
 struct Config {

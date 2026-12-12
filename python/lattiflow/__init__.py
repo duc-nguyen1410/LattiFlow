@@ -657,11 +657,17 @@ class RefinedSolver:
         have less halo overhead per cell but refine in coarser pieces; the
         level-0 shape must be a multiple of it.
 
+    collision, trt_lambda, smagorinsky: as for :class:`Solver`, on every
+        level. TRT / MRT keep ``trt_lambda`` on every level; the Smagorinsky
+        filter width is the local cell size (docs/methods.md section 14).
+
     2D: D2Q9; 3D: D3Q19 (default) or D3Q27, with ``geometry(x, y, z)``.
     """
 
     def __init__(self, shape, lattice: str | None = None, tau: float = 0.6,
-                 device: str = "auto", precision: str = "double", block_size: int = 16):
+                 device: str = "auto", precision: str = "double", block_size: int = 16,
+                 collision: str = "bgk", trt_lambda: float = 3.0 / 16.0,
+                 smagorinsky: float = 0.0):
         shape = tuple(int(s) for s in shape)
         if len(shape) not in (2, 3):
             raise ValueError("shape must be (nx, ny) or (nx, ny, nz)")
@@ -670,7 +676,8 @@ class RefinedSolver:
         initialize()
         nz = shape[2] if len(shape) == 3 else 1
         self._c = _core.RefinedSolver(lattice.upper(), (shape[0], shape[1], nz), float(tau),
-                                      device, precision, int(block_size))
+                                      device, precision, int(block_size), collision,
+                                      float(trt_lambda), float(smagorinsky))
         self._shape = shape
         self._force = (0.0,) * len(shape)
         self._gravity = (0.0,) * len(shape)
@@ -689,6 +696,10 @@ class RefinedSolver:
     precision = property(lambda self: self._c.precision)
     backend = property(lambda self: self._c.backend)
     block_size = property(lambda self: self._c.block_size, doc="Cells per block edge.")
+    collision = property(lambda self: self._c.collision, doc="'bgk', 'trt' or 'mrt'.")
+    trt_lambda = property(lambda self: self._c.trt_lambda, doc="TRT / MRT magic parameter Lambda.")
+    smagorinsky = property(lambda self: self._c.smagorinsky,
+                           doc="Smagorinsky constant Cs (0 = no LES).")
     num_levels = property(lambda self: self._c.num_levels, doc="Number of levels (after build).")
     num_cells = property(lambda self: self._c.num_cells, doc="Cells of all levels.")
     num_fluid_cells = property(lambda self: self._c.num_fluid_cells)
@@ -819,6 +830,55 @@ class RefinedSolver:
         """Refinement level covering each cell of the uniform grid of ``level``."""
         level, shape = self._grid(level)
         return self._c.level_map(level).reshape(shape)
+
+    def device_array(self, name: str, level: int, field: int | None = None):
+        """Array ``name`` of one level where the solver keeps it (GPU memory on
+        a GPU), no copy; wrap it with ``cupy.from_dlpack``, ``torch.from_dlpack``
+        or, for a CPU solver, ``numpy.from_dlpack``. Blocks are in the order of
+        :attr:`blocks` for that level (lower corner and cell size there).
+
+        ``"density"``      shape ``(nblocks, B, B[, B])``, float64
+        ``"velocity"``     shape ``(dim, nblocks, B, B[, B])``, float64
+        ``"scalar"``       like density, scalar ``field`` (default 0)
+        ``"populations"``  shape ``(nblocks, B+2, B+2[, B+2], q)`` with the halo
+                           cells (index 0 and B+1), the solver's precision;
+                           flow (``field=-1``, default) or scalar ``field``
+
+        B is :attr:`block_size`. ``"density"`` etc. are computed on the device
+        into one buffer per quantity and level, equal to :meth:`density` at
+        the cells that level owns; the next call overwrites it. ``"populations"``
+        holds the state until the next :meth:`run` (the buffers swap); treat it
+        as read only (halo cells are rebuilt from other levels every step).
+        """
+        if name == "populations":
+            return self._c.device_array(name, int(level), -1 if field is None else int(field))
+        return self._c.device_array(name, int(level), 0 if field is None else int(field))
+
+    def probe(self, cells, level: int | None = None) -> dict:
+        """Values at a few cells of the uniform grid of ``level`` (default:
+        the finest), without copying whole fields.
+
+        Each value is that of the cell that owns the cell's centre (the
+        finest level there), so with the finest level it equals
+        :meth:`density`, :meth:`velocity` and :meth:`scalar`. Returns
+        ``{"density": (n,), "velocity": (dim, n), "scalar": (num_scalars, n)}``.
+        """
+        level, _ = self._grid(level)
+        c = Solver._cells(self, cells)
+        v = self._c.probe(c, level).reshape(1, len(c) // 3, 1 + self.dim + self.num_scalars)
+        return {k: a[0] for k, a in Solver._probe_dict(self, v).items()}
+
+    def run_probes(self, steps: int, cells, every: int = 1, level: int | None = None) -> dict:
+        """:meth:`run` ``steps`` steps, recording :meth:`probe` at ``cells``
+        after every ``every`` steps on the device; as :meth:`Solver.run_probes`."""
+        level, _ = self._grid(level)
+        c = Solver._cells(self, cells)
+        t0, steps, every = self.time_step, int(steps), int(every)
+        v = self._c.run_probes(steps, c, level, every)
+        v = v.reshape(steps // every, len(c) // 3, 1 + self.dim + self.num_scalars)
+        out = Solver._probe_dict(self, v)
+        out["time_step"] = t0 + every * _np.arange(1, v.shape[0] + 1)
+        return out
 
     def mass(self) -> float:
         """Fluid mass in level-0 cell volumes."""
