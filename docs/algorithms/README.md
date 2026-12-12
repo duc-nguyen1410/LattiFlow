@@ -60,6 +60,7 @@ The force used in steps 3–4 comes from `Forcing::at()`
 | [equilibrium.md](equilibrium.md) | `detail/equilibrium.hpp` | `feq()` |
 | [streaming.md](streaming.md) | `detail/streaming.hpp` | `stream()` |
 | [boundary.md](boundary.md) | `detail/boundary.hpp` | bounce-back, anti-bounce-back, Bouzidi |
+| [outflow.md](outflow.md) | `detail/boundary.hpp` | convective outflow (ghost values), moving walls with the local density |
 | [moments.md](moments.md) | `detail/moments.hpp` | ρ, j, u |
 | [forcing.md](forcing.md) | `detail/forcing.hpp` | body force, buoyancy, Guo term, porous drag |
 | [collision.md](collision.md) | `detail/collision.hpp` | `collide()` (BGK); `CollisionModel` (TRT, MRT, Smagorinsky LES) |

@@ -28,12 +28,13 @@ namespace lattiflow::detail {
 
 // Steps 1 + 2: the pre-collision populations f of one fluid cell.
 template <class S, class Real, bool General, class TableView, class NbrId, class NbrF,
-          class OwnF, class Links = NoLinks>
+          class OwnF, class Links = NoLinks, class Ghost = NoGhost>
 KOKKOS_FORCEINLINE_FUNCTION void pull_cell(const TableView& table, const NbrId& nbr_id,
                                            const NbrF& nbr_f, const OwnF& own_f, Real* f,
-                                           const Links& links = Links{}) {
+                                           const Links& links = Links{},
+                                           const Ghost& ghost = Ghost{}) {
   stream<S, Real, General>(nbr_id, nbr_f, f);
-  if constexpr (General) apply_boundaries<S, Real>(table, nbr_id, own_f, f, links);
+  if constexpr (General) apply_boundaries<S, Real>(table, nbr_id, nbr_f, own_f, f, links, ghost);
 }
 
 // Steps 1 - 4 for one fluid cell, shared by the regular and the block-refined
@@ -42,22 +43,25 @@ KOKKOS_FORCEINLINE_FUNCTION void pull_cell(const TableView& table, const NbrId& 
 //   nbr_f(i)   : post-collision f*_i of that neighbour
 //   own_f(i)   : this cell's own post-collision f*_i (boundary links)
 //   store(i, v): write the new post-collision f*_i
+//   ghost(i, v): write the new ghost value of an outflow link (boundary.hpp)
 // (fx, fy, fz): force at this cell (General only). own_id: this cell's id
 // (General only); a porous zone id switches to the Guo-Zhao model, whose
 // permeability is scaled to the level by lev = 2^-L (K_L = 4^L K_0 in level
 // lattice units). Returns rho and u (u includes the half force).
 template <class S, class Real, bool General, class TableView, class NbrId, class NbrF,
-          class OwnF, class Store, class Links = NoLinks, class Model = BgkOnly>
+          class OwnF, class Store, class Links = NoLinks, class Model = BgkOnly,
+          class Ghost = NoGhost>
 KOKKOS_FORCEINLINE_FUNCTION void flow_cell(const TableView& table, const NbrId& nbr_id,
                                            const NbrF& nbr_f, const OwnF& own_f,
                                            const Store& store, Real omega, Real fx, Real fy,
                                            Real fz, CellId own_id, Real lev, Real& rho,
                                            Real& ux, Real& uy, Real& uz,
                                            const Links& links = Links{},
-                                           const Model& model = Model{}) {
+                                           const Model& model = Model{},
+                                           const Ghost& ghost = Ghost{}) {
   // 1 + 2. streaming and boundaries
   Real f[S::Q];
-  pull_cell<S, Real, General>(table, nbr_id, nbr_f, own_f, f, links);
+  pull_cell<S, Real, General>(table, nbr_id, nbr_f, own_f, f, links, ghost);
 
   // 3. moments
   Real jx, jy, jz;
@@ -166,7 +170,12 @@ struct StreamCollide {
         },
         [&](int i) { return Real(f_in(x, y, z, i)); },
         [&](int i, Real v) { f_out(x, y, z, i) = v; }, omega, fx, fy, fz, own, Real(1), rho, ux,
-        uy, uz, links, model);
+        uy, uz, links, model,
+        [&](int i, Real v) {  // outflow ghost: only this cell writes (i, x - c_i)
+          int xs, ys, zs;
+          up(i, xs, ys, zs);
+          f_out(xs, ys, zs, i) = v;
+        });
 
     // 5. scalars, advected with the mass flux rho*u (including the half
     // force). Its divergence vanishes in steady flow (mass conservation), so

@@ -63,6 +63,7 @@ the saved fields (to change colours or opacity) without rerunning.
 | Precision | double (default) or single, chosen at run time |
 | Collision | BGK (default), TRT (D2Q9 / D3Q19 / D3Q27), MRT (D2Q9, D3Q19); optional Smagorinsky LES; both solvers |
 | Boundaries | periodic, no-slip / moving walls, velocity inlet, pressure outlet (any cell can be a boundary) |
+| Outflow | convective outflow (`"outflow"`): reflects 3.5 times less sound than the pressure outlet and keeps a wake shedding even 3 diameters behind a body ([guide](docs/boundaries/outflow-guide.md)) |
 | Forcing | uniform body force plus per-cell buoyancy (Guo scheme) |
 | Bodies | STL meshes (3D) and polygons (2D): static bodies with interpolated bounce-back; moving bodies (prescribed translation + rotation) with the immersed boundary method; spring-mounted bodies (fluid–structure interaction, mass–spring–damper on chosen axes); force and torque |
 | Porous media | REV-scale porous zones (Guo & Zhao 2002 Brinkman–Forchheimer): porosity, permeability, Ergun or custom Forchheimer drag; mixed with clear fluid, walls, scalars and buoyancy; both solvers. Pore-scale: solid grains as wall cells |

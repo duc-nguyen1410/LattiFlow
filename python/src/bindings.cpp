@@ -104,8 +104,9 @@ lattiflow::BoundaryType parse_boundary(const std::string& kind) {
   if (kind == "wall") return lattiflow::BoundaryType::Wall;
   if (kind == "velocity" || kind == "inlet") return lattiflow::BoundaryType::Velocity;
   if (kind == "pressure" || kind == "outlet") return lattiflow::BoundaryType::Pressure;
+  if (kind == "outflow") return lattiflow::BoundaryType::Outflow;
   throw std::invalid_argument("unknown boundary kind '" + kind +
-                              "' (use 'wall', 'velocity' or 'pressure')");
+                              "' (use 'wall', 'velocity', 'pressure' or 'outflow')");
 }
 
 lattiflow::VtkOptions make_vtk_options(const std::vector<std::string>& fields, bool single,

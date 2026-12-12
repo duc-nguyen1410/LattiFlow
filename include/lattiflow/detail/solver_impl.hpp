@@ -1564,6 +1564,7 @@ class KokkosSolver final : public Solver {
     for (CellId c : ids_host_) {
       if (c >= kFirstPorousId) no("porous zones");
       if (is_boundary(c) && table_host_(c).type == kBcPressure) no("Pressure boundaries");
+      if (is_boundary(c) && table_host_(c).type == kBcOutflow) no("Outflow boundaries");
     }
   }
 

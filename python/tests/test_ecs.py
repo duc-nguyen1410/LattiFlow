@@ -290,9 +290,10 @@ def test_newton_finds_travelling_wave(device):
                    search_shift=0)
     assert r.success, r.history
     assert len(r.history) <= 6
-    # rolls carried at about U: 1.6 % faster, as the moving-wall term uses the plate
-    # density 1 and the fluid next to the plates has 0.985 (notes/ecs-design.md)
-    assert abs(r.shift / (U * T) - 1) < 0.05
+    # rolls carried at U: the moving-wall term uses the local density (0.985 next to
+    # the plates); with a fixed density 1 they drifted 1.6 % faster
+    # (docs/boundaries/moving_plates_drift.py: -0.11 % now)
+    assert abs(r.shift / (U * T) - 1) < 0.005
     assert np.ptp(s.scalar()[:, 9]) > 0.1               # rolls, not the conduction state
     assert np.linalg.norm(fmap.shift(fmap(r.x, T), r.shift, 0) - r.x) < 1e-9 * np.linalg.norm(r.x)
     # the shift along the wave is neutral: Floquet multiplier 1
@@ -301,7 +302,9 @@ def test_newton_finds_travelling_wave(device):
     # with the shift direction projected out, the multiplier 1 is gone and the next is unchanged
     sp = ecs.stability(fmap, r.x, T, n=40, tol=1e-8, nconv=1, nmodes=1, shift_axis=0, shift=r.shift,
                        project_neutral=True)
-    assert abs(sp.multiplier[0] - 1) > 1e-3
+    # (the next multiplier is 0.9991 with the local-density moving wall; the neutral
+    # one would be 1 to 1e-6, so 1e-4 still tells them apart)
+    assert abs(sp.multiplier[0] - 1) > 1e-4
     assert abs(sp.multiplier[0] / st.multiplier[1] - 1) < 1e-5
 
 
@@ -410,7 +413,7 @@ def test_continuation_of_travelling_wave(device):
         _gravity(s, H)(p.mu)
         x = fmap.xp.asarray(p.x)
         assert float(fmap.xp.linalg.norm(fmap.shift(fmap(x, T), p.shift, 0) - x)) < 1e-9 * np.linalg.norm(p.x)
-        assert abs(p.stability.multiplier[0] - 1) > 1e-3             # shift mode projected out
+        assert abs(p.stability.multiplier[0] - 1) > 1e-4             # shift mode projected out
         assert abs(p.stability.multiplier[0]) < 1                    # stable rolls
     amp = [np.linalg.norm(p.x - branch[0].x) for p in branch[1:]]
     assert np.all(np.diff(amp) > 0)                                  # moves along the branch

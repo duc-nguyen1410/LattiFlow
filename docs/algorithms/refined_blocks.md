@@ -25,6 +25,7 @@ host.
 | Function | What it does |
 |---|---|
 | `read_up<S, B>(g, nbr, x, y, z, b, i)` | $f^*_i$ of the upstream neighbour of interior cell (x, y, z) of block b: inside the block it is read directly; across a block face from the same-level neighbour block `nbr(direction, b)` (read in place, no copy); if there is none, from this block's halo cell (filled by `HaloFill`, [level_coupling.md](level_coupling.md)) |
+| `write_up<S, B>(g, nbr, x, y, z, b, i, v)` | the mirror of `read_up`: writes $v$ as $f^*_i$ of the upstream cell, used for the ghost values of a convective outflow ([outflow.md](outflow.md)) |
 | `pull_scalar<SS, B>(h, flags, table, nbr, s, x, y, z, b, k)` | the scalar version of streaming + boundary links; the boundary links are the regular solver's `scalar_boundary()` ([scalar.md](scalar.md)); returns $C = \sum_i k_i$ |
 | `ScalarLattice<S>` | D2Q5 for D2Q9, D3Q7 for D3Q19 / D3Q27 |
 
