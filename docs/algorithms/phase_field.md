@@ -2,6 +2,8 @@
 
 [← index](README.md) · physics: [methods §18](../methods.md#18-two-phase-flow-conservative-phase-field)
 
+Tutorial: [multiphase-guide.md §2–§3](../multiphase-guide.md#2-the-interface-the-conservative-allencahn-equation), every formula below derived and checked against NumPy.
+
 Two immiscible fluids, light ($\phi = 0$) and heavy ($\phi = 1$), on the flow
 lattice `S` (D2Q9, D3Q19, D3Q27). Two distributions per cell:
 

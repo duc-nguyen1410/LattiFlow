@@ -2,6 +2,8 @@
 
 [← index](README.md) · physics: [methods §18](../methods.md#18-two-phase-flow-conservative-phase-field)
 
+Tutorial: [multiphase-guide.md §4](../multiphase-guide.md#4-one-time-step-as-the-code-does-it), the two-phase time step explained and checked against NumPy.
+
 The regular solver's time step after `add_phase_field()`. The flow buffers
 `f_` / `f_next_` hold the hydrodynamic populations $g_i$; the phase field has
 its own pair `ph_h_` / `ph_h_next_` on the same lattice. One step is two

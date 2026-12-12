@@ -24,8 +24,8 @@ for n in re.findall(r"\]\(([a-z_0-9]+)\.md\)", _index) + sorted(
         p.stem for p in (ROOT / "docs/algorithms").glob("*.md")):
     if n not in ALG and (ROOT / f"docs/algorithms/{n}.md").exists():
         ALG.append(n)
-GUIDES = [g for g in ("docs/lbm-guide.md", "docs/collision-guide.md", "docs/multiphase/README.md", "docs/adjoint-guide.md",
-                            "docs/scalar-porous-guide.md", "docs/ecs-guide.md")
+GUIDES = [g for g in ("docs/lbm-guide.md", "docs/multiphase-guide.md", "docs/collision-guide.md", "docs/multiphase/README.md",
+                       "docs/adjoint-guide.md", "docs/scalar-porous-guide.md", "docs/ecs-guide.md")
           if (ROOT / g).exists()]
 DOCS = (["readme.md", "docs/methods.md", "docs/code-guide.md"] + GUIDES
         + [f"docs/algorithms/{n}.md" for n in ALG])

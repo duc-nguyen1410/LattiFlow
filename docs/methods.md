@@ -1072,7 +1072,8 @@ were checked against Begmohammadi et al. (2020, §II A) and the summary of
 idea (pressure instead of density as the zeroth moment) is shared with
 Liang et al. (2018), who use a conservative form of the momentum equation
 and extra time-derivative terms; Lattiflow uses the Fakhari et al. (2017)
-form.
+form. Derivations, parameter choice and runnable checks:
+[multiphase-guide.md](multiphase-guide.md).
 
 **Interface (conservative Allen–Cahn).**
 
