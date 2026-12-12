@@ -57,7 +57,7 @@ GPU too). Times below are on an RTX 2000 Ada shared with other jobs.
 | [`newton_roll.py`](ecs/newton_roll.py) | Newton for a convection roll: residual history, cost, mass, checks without Newton (Fig. 2) | 7 s |
 | [`onset_rbc.py`](ecs/onset_rbc.py) | Rayleigh–Bénard onset: Arnoldi against linear theory and against time stepping; choice of T; odd–even modes (Fig. 3) | 20 s |
 | [`rbc_theory.py`](ecs/rbc_theory.py) | linear theory of the onset (Chebyshev), the reference of `onset_rbc.py` | 17 s |
-| [`hopf_cylinder.py`](ecs/hopf_cylinder.py) | cylinder wake: continuation in Re with stability, the Hopf bifurcation, aliasing, time stepping (Fig. 4) | CYL_TIME |
+| [`hopf_cylinder.py`](ecs/hopf_cylinder.py) | cylinder wake: continuation in Re with stability, the Hopf bifurcation, aliasing, time stepping (Fig. 4) | 13 min |
 | [`continuation_rbc.py`](ecs/continuation_rbc.py) | the roll branch followed down to the onset with the mirror symmetry imposed (Fig. 5) | 50 s |
 | [`symmetry_rbc.py`](ecs/symmetry_rbc.py) | reflections and shifts: commutation, symmetric subspaces, the neutral shift mode | 30 s |
 | [`rbc_box.py`](ecs/rbc_box.py) | the Rayleigh–Bénard box shared by the scripts | – |
@@ -728,7 +728,51 @@ script:
   Ra 1900 have $\arg\mu = \pi$, among them $\mu = -1.000000$ twice (neutral
   lattice invariants) and $\mu = -0.152$ twice.
 
-**Hopf bifurcation of the cylinder wake.** CYL_SECTION
+**Hopf bifurcation of the cylinder wake.** [`hopf_cylinder.py`](ecs/hopf_cylinder.py) uses
+the domain of `examples/ecs_cylinder.py` (the nekecs domain) at a coarse
+$D = 8$ cells, $U = 0.1$ (Ma = 0.17), 80 steps per $D/U$ and $T = 2\,D/U$
+(161 steps). It follows the steady wake from Re = 40 with
+`ecs.continuation` and Arnoldi at every point (`n=100`, `tol=1e-6`),
+keeps the leading mode with density share below 0.1 (§4.6), and fits the
+zero of its growth rate.
+
+![Steady cylinder wake: leading eigenvalue against Re, and the growth of a perturbation at Re 60](ecs/hopf_cylinder.png)
+
+*Figure 4. (a) Leading vortical eigenvalue of the steady wake along the
+branch, $D = 8$. (b) Re = 60: the probe signal $v - v^*$ 3 D behind the
+cylinder, time stepping from the steady wake plus $10^{-6}$ of the leading
+mode, against the envelope $e^{\operatorname{Re}\lambda\,t}$ from Arnoldi.*
+
+| Re | Re λ (U/D) | Im λ (U/D) | Ritz residual |
+|---|---|---|---|
+| 40 | (only sound modes converged; density share 0.47) | | |
+| 45.0 | +0.00073 | 0.7195 | 1e-3 |
+| 50.4 | +0.02074 | 0.7244 | 5e-5 |
+| 56.4 | +0.03991 | 0.7267 | 2e-6 |
+| 63.2 | +0.05784 | 0.7263 | 8e-7 |
+
+- **Hopf bifurcation.** A complex pair crosses the axis at Re_c = 44.8
+  (quadratic fit; a linear fit through the first two points gives 44.8 too),
+  with frequency 0.719 U/D, St = 0.114. The commonly quoted values for an
+  unbounded cylinder are Re_c ≈ 46–47 (Jackson 1987; Provansal, Mathis &
+  Boyer 1987) and St ≈ 0.12–0.14 at onset (from memory, unverified). This
+  script tests the ECS machinery on one discretisation, not the cylinder
+  physics: $D = 8$ is coarse, and the domain and Mach number are those of
+  the example.
+- **Sound modes first.** At Re 40 the three leading converged modes were all
+  sound (density share 0.47, $-0.016 \pm 0.180i$ U/D, Ritz residual
+  $8\cdot10^{-2}$): close to the onset the vortical mode is less unstable
+  than the weakly damped sound waves, and Arnoldi with `nconv=2` stops before
+  reaching it. The point is skipped. Raise `nconv`/`nmodes` if you need it.
+- **Arnoldi against time stepping at Re 60.** Arnoldi: $+0.04973 \pm
+  0.72681i$ U/D. The fit of the probe peaks between 20 and 120 $D/U$:
+  growth +0.04973, frequency 0.72680, differences $-6\cdot10^{-6}$ and
+  $-1.4\cdot10^{-5}$.
+- **Aliasing.** With $T = 6.0125\,D/U$ (481 steps) Arnoldi returns
+  $+0.04973 \pm 0.31821i$: the same growth, but the frequency is folded below
+  the Nyquist limit $\pi/T = 0.5225$, since $2\pi/6.0125 - 0.7268 = 0.3182$.
+  With $T = 2.0125\,D/U$ ($\pi/T = 1.561$) the frequency is right. Same
+  growth, different frequency: the signature of aliasing (§4.3).
 
 **Unstable wake at Re = 100 against nekecs.** `examples/ecs_cylinder.py
 --diameter 20` (7 min on a GPU) solves the same problem as the
@@ -919,7 +963,9 @@ strongly unstable state (leading multiplier 2.97) with the mass changed by
 | T independence | `onset_rbc.py` | λ = 1.353846, 1.353845, 1.353845 for T = 255, 511, 1023 |
 | Ra_c from the roll branch | `continuation_rbc.py` | 1717.9 vs 1718.6 (Arnoldi, same grid) |
 | Symmetries | `symmetry_rbc.py` | $RF = FR$ to $6\cdot10^{-16}$; parities ±1.000; shift mode removed |
-CYL_ROWS
+| Cylinder wake, Hopf ($D = 8$) | `hopf_cylinder.py` | Re_c = 44.8, St = 0.114 (literature ≈ 46–47, 0.12–0.14, from memory) |
+| Arnoldi vs time stepping, cylinder Re 60 | `hopf_cylinder.py` | growth equal to $6\cdot10^{-6}$, frequency to $1.4\cdot10^{-5}$ U/D |
+| Aliasing, cylinder Re 60 | `hopf_cylinder.py` | T = 6 D/U folds 0.7268 to 0.3182 = 2π/T − 0.7268 |
 | Unstable wake Re 100 vs nekecs | `examples/ecs_cylinder.py --diameter 20` | λ = 0.1242 ± 0.7311i vs 0.1270 ± 0.7407i U/D |
 | Shedding orbit Re 100 vs nekecs | `examples/ecs_cylinder_orbit.py --diameter 20` | period 5.9995 vs 5.9842 D/U |
 | Floquet multipliers of that orbit | same | **open**: not yet matching nekecs (§10) |

@@ -2,15 +2,16 @@
 in Re with Arnoldi at every point, the aliasing check, and the growth seen in
 time stepping (docs/ecs-guide.md sections 4-5, Figure 4).
 
-    python docs/ecs/hopf_cylinder.py           # run (about 5 min on a GPU), write CSV + PNG
+    python docs/ecs/hopf_cylinder.py           # run (about 13 min on a shared GPU), write CSV + PNG
     python docs/ecs/hopf_cylinder.py --plot    # redraw the figure from the CSV
 
 Domain of examples/ecs_cylinder.py (x in [-14.5, 44.5] D, |y| <= 24.5 D,
 velocity U on the inlet and the sides, pressure outlet), D = 8 cells,
 U = 0.1 (Ma = 0.17), 80 steps per D/U, flow-map time T = 2 D/U (161 steps).
-1. ecs.continuation in Re = U D / nu (set through tau), from Re = 40, with
-   compute_stability: the leading eigenvalue of the steady wake at each
-   point; Re_c where its real part crosses zero.
+1. ecs.continuation in Re = U D / nu (set through tau), from Re = 40 to about
+   60, with compute_stability: the leading vortical eigenvalue of the steady
+   wake at each point (sound modes, density share >= 0.1, are skipped);
+   Re_c where its real part crosses zero (quadratic fit).
 2. Aliasing: at Re = 60 Arnoldi with T = 2 and T = 6 D/U. A multiplier
    mu = exp(lambda T) only gives Im lambda modulo 2 pi / T.
 3. Time stepping at Re = 60 from the steady wake plus 1e-6 times the leading
@@ -58,6 +59,18 @@ def odd(n):
     return n + 1 - n % 2
 
 
+def onset(rows):
+    """Re where the growth rate of the vortical mode crosses zero: quadratic fit
+    through the points that have a vortical mode, root inside their Re range
+    (or just below it)."""
+    r = np.array([[float(v) for v in row[:3]] for row in rows])
+    r = r[~np.isnan(r[:, 1])]
+    roots = np.roots(np.polyfit(r[:, 0], r[:, 1], 2))
+    re_c = min((x.real for x in roots if abs(x.imag) < 1e-12 and x.real > r[0, 0] - 10),
+               key=lambda x: abs(x - r[0, 0]))
+    return re_c, float(np.interp(re_c, r[:, 0], r[:, 2]))
+
+
 def main():
     from lattiflow import ecs
     out = {}
@@ -75,21 +88,23 @@ def main():
     for p in branch:
         st = p.stability
         frac = ecs.density_fraction(fmap, p.x, st.modes)    # ~0.5 acoustic, ~0 vortical
-        k = int(np.argmax(frac < 0.1))                       # leading vortical mode
+        vortical = frac < 0.1
+        if not vortical.any():                               # only sound modes converged: no data
+            print(f"Re {p.mu:6.2f}: no vortical mode among the {len(frac)} leading modes "
+                  f"(density shares {', '.join(f'{f:.2f}' for f in frac)}); point skipped")
+            rows.append([p.mu, np.nan, np.nan, np.nan, frac[0]])
+            continue
+        k = int(np.argmax(vortical))                         # leading vortical mode
         if k:
             print("  skipped acoustic mode(s): " + ", ".join(
                 f"{l.real * SPU:+.5f} +- {abs(l.imag) * SPU:.5f}i (density share {f:.2f})"
                 for l, f in zip(st.growth_rate[:k], frac[:k])))
         lam = st.growth_rate[k] * SPU
-        rows.append([p.mu, lam.real, abs(lam.imag), st.residual[k]])
+        rows.append([p.mu, lam.real, abs(lam.imag), st.residual[k], frac[k]])
         print(f"Re {p.mu:6.2f}: Newton residual {p.residual / np.linalg.norm(p.x):.1e} (relative); "
               f"leading eigenvalue {lam.real:+.5f} +- {abs(lam.imag):.5f}i U/D, Ritz residual "
               f"{st.residual[k]:.0e}, density share {frac[k]:.3f}")
-    g = np.array([r[1] for r in rows])
-    re = np.array([r[0] for r in rows])
-    i = int(np.argmax(g > 0))
-    re_c = re[i - 1] - g[i - 1] * (re[i] - re[i - 1]) / (g[i] - g[i - 1])
-    w_c = np.interp(re_c, re, [r[2] for r in rows])
+    re_c, w_c = onset(rows)
     print(f"Hopf: Re_c = {re_c:.2f}, frequency {w_c:.4f} U/D, St = {w_c / (2 * np.pi):.4f}")
     out.update(re_c=re_c, omega_c=w_c, strouhal_c=w_c / (2 * np.pi), branch=rows)
     # 2. aliasing at Re = 60
@@ -130,7 +145,7 @@ def main():
     (HERE / "hopf_cylinder.json").write_text(json.dumps(out, indent=1))
     with open(HERE / "hopf_cylinder.csv", "w", newline="") as fh:
         w = csv.writer(fh)
-        w.writerow(["Re", "growth", "frequency", "ritz_residual"])
+        w.writerow(["Re", "growth", "frequency", "ritz_residual", "density_share"])
         w.writerows(rows)
     np.savez_compressed(HERE / "hopf_cylinder_probe.npz", t=t, v=v)
 
@@ -140,15 +155,18 @@ def plot():
     rows = list(csv.DictReader(open(HERE / "hopf_cylinder.csv")))
     info = json.loads((HERE / "hopf_cylinder.json").read_text())
     pr = np.load(HERE / "hopf_cylinder_probe.npz")
+    rows = [r for r in rows if r["growth"] not in ("", "nan")]
     re = [float(r["Re"]) for r in rows]
+    re_c, _ = onset([[r["Re"], r["growth"], r["frequency"]] for r in rows])
     fig, ax = plt.subplots(1, 2, figsize=(9, 3.4))
     ax[0].plot(re, [float(r["growth"]) for r in rows], "o-", color=rbc_box.OI["blue"], mfc="none",
                label=r"Re $\lambda$")
     ax[0].plot(re, [float(r["frequency"]) / 10 for r in rows], "s--", color=rbc_box.OI["orange"], mfc="none",
                label=r"$|$Im $\lambda| / 10$")
     ax[0].axhline(0, color="0.6", lw=0.6)
-    ax[0].axvline(info["re_c"], color="0.6", lw=0.6, ls=":")
-    ax[0].text(info["re_c"] + 0.5, -0.04, f"Re$_c$ = {info['re_c']:.1f}", fontsize=8)
+    ax[0].axvline(re_c, color="0.6", lw=0.6, ls=":")
+    ax[0].text(re_c + 0.4, 0.045, f"Re$_c$ = {re_c:.1f}", fontsize=8)
+    ax[0].set_xlim(re_c - 1.5, max(re) + 1)
     ax[0].set_xlabel("Re")
     ax[0].set_ylabel(r"leading eigenvalue ($U/D$)")
     ax[0].legend(fontsize=8)
