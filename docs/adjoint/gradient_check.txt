@@ -1,0 +1,4 @@
+2D D2Q9 BGK               20 derivatives, worst rel. error 1.8e-07 (profile dJ/dalpha(np.int64(10), np.int64(3)))
+2D D2Q9 TRT               20 derivatives, worst rel. error 9.0e-08 (profile dJ/dalpha(np.int64(10), np.int64(3)))
+3D D3Q19 TRT              16 derivatives, worst rel. error 1.5e-08 (drag dJ/drho_out)
+2D periodic (mass mode)    6 derivatives, worst rel. error 1.2e-07 (drag dJ/dalpha(np.int64(9), np.int64(3)))
