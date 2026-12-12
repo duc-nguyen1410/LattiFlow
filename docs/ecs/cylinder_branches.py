@@ -92,16 +92,17 @@ def save(runs, kind, re, row, x=None, mode=None):
 
 
 def leading_vortical(fmap, x, st):
-    """Index of the leading mode with density share < 0.1, and the shares."""
+    """Index of the leading converged mode (Ritz residual < RITZ_MAX) with
+    density share < 0.1, and the density shares of the modes."""
     from lattiflow import ecs
     frac = ecs.density_fraction(fmap, x, st.modes)
-    vort = np.nonzero(frac < 0.1)[0]
+    vort = np.nonzero((frac < 0.1) & (st.residual[:len(frac)] < RITZ_MAX))[0]
     return (int(vort[0]) if len(vort) else None), frac
 
 
 def arnoldi(fmap, x, steps, guess, n):
     from lattiflow import ecs
-    st = ecs.stability(fmap, x, steps, n=n, tol=1e-6, nconv=4, nmodes=8,
+    st = ecs.stability(fmap, x, steps, n=n, tol=1e-6, nconv=4, nmodes=16,
                        guess=None if guess is None else [guess])
     k, frac = leading_vortical(fmap, x, st)
     return st, k, frac
@@ -162,9 +163,10 @@ def steady(D, res, runs, arnoldi_n, krylov):
         row = dict(Re=re, arnoldi_steps=int(len(st.growth_rate) + st.odd_even),
                    odd_even_dropped=int(st.odd_even), seconds=time.time() - t0,
                    leading=[[float(l.real * spu), float(l.imag * spu), float(r_), float(fr)]
-                            for l, r_, fr in zip(st.growth_rate[:8], st.residual[:8], frac)])
+                            for l, r_, fr in zip(st.growth_rate[:16], st.residual[:16], frac)])
         if k is None:
-            log.info(f"Re {re}: no vortical mode among the 8 leading (density shares {np.round(frac, 2)})")
+            log.info(f"Re {re}: no converged vortical mode among the 16 leading (density shares "
+                     f"{np.round(frac, 2)}, Ritz residuals {np.array2string(st.residual[:16], precision=0)})")
         else:
             lam = st.growth_rate[k] * spu
             row.update(growth=float(lam.real), omega=float(abs(lam.imag)), ritz=float(st.residual[k]),
@@ -349,7 +351,7 @@ def summarize(runs, D):
                         f"{r['seconds']:.0f}"])
     out = dict(D=D, U=U, nekecs=NEKECS,
                eq_points=len(eq_ok), eq_dropped=[dict(Re=r["Re"], reason="Newton failed" if not r["converged"] else
-                                    "Arnoldi pending" if "leading" not in r else "no vortical mode"
+                                    "Arnoldi pending" if "leading" not in r else "no converged vortical mode in 16 Ritz values"
                                     if "ritz" not in r else f"Ritz residual {r['ritz']:.1e} > {RITZ_MAX:g}")
                                for r in eq if r not in eq_ok],
                po_points=len(po_ok), po_dropped=[dict(Re=r["Re"], reason="Newton failed")
