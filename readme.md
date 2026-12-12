@@ -905,6 +905,25 @@ The same runs as wall-clock time, in seconds per 1,000 time steps
 - The code restructure into one file per step (textbook `f`) kept the speed:
   0.98–1.07× the previous version on the same cases.
 
+**Data-centre hardware** (same sweep, `lattiflow_run` built on the node with
+`-march=native`; all points in [docs/performance_hpc.csv](docs/performance_hpc.csv)):
+an NVIDIA A100-PCIE-40GB and a two-socket AMD EPYC 7763 node (126 OpenMP threads).
+
+| Case | A100 double | A100 single | EPYC double | EPYC single |
+|---|---|---|---|---|
+| D2Q9, 4096² | 9,290 | **18,737** | 1,355 | 2,563 |
+| D3Q19, 256³ | 4,375 | **8,818** | 451 | 872 |
+| D3Q27, 192³ | 3,094 | **6,175** | 281 | 638 |
+| D2Q9, 2048², walls + body force | 9,016 | **15,730** | 1,117 | 1,212 |
+
+- With full-rate FP64 the A100 is memory-bound in both precisions: single is
+  2× double, the ratio of bytes moved. D3Q19 moves 19 × 2 values per cell, so
+  4,375 MLUPS in double is 1.33 TB/s, 86 % of the A100's 1.56 TB/s.
+- Against the RTX 2000 Ada above: 11–19× faster in double, 6–7× in single.
+- The EPYC node is 7–10× the i9-14900. Its thread scan is noisy (D2Q9 2048²,
+  double: 462 / 900 / 1,713 / 1,343 / 3,050 MLUPS with 16 / 32 / 64 / 96 / 126
+  threads), so the CPU numbers are one sample of a shared node.
+
 **With scalars** (GPU, single precision, walls, best of 3 runs). The scalars are
 updated inside the flow kernel: the advecting velocity stays in registers and
 there is one kernel launch per step instead of one per field. That gave
