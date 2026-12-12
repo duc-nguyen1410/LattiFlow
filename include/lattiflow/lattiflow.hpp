@@ -130,14 +130,37 @@ enum class WallMethod {
                  // delta): markers on the surface, the body may move
 };
 
+// Spring mount of an IBM body (fluid-structure interaction): along its free
+// axes the body moves under the hydrodynamic force,
+//   m x'' + c x' + k x = F,   c = 2 zeta sqrt(k m),
+// x = displacement of the centre from where the body was added. Lattice units
+// (fluid density 1; 2D: per unit length), so the mass ratio is
+// m* = mass / body volume (2D: area). The coupling is explicit: light bodies
+// can be unstable (docs/methods.md §13.1). Rotation stays prescribed.
+struct SpringMount {
+  double mass = 0.0;       // m; 0 = no spring mount (prescribed motion only)
+  double stiffness = 0.0;  // k, the same on every free axis
+  double damping = 0.0;    // damping ratio zeta
+  std::array<bool, 3> dof{false, true, false};  // free axes (default: y, transverse)
+};
+
 struct GeometryOptions {
   Placement placement;  // x_lattice = scale * x + offset
   WallMethod method = WallMethod::Auto;
   // Prescribed rigid motion (lattice units) of an IBM body; change it later
   // with set_body_motion(). Rotation is about the body centre (the centroid
   // of its surface), which moves with `velocity`. 2D: angular_velocity[2].
+  // On the free axes of a spring-mounted body, `velocity` is the initial velocity.
   std::array<double, 3> velocity{0.0, 0.0, 0.0};
   std::array<double, 3> angular_velocity{0.0, 0.0, 0.0};
+  SpringMount spring;  // mass > 0: spring-mounted body (IBM)
+};
+
+// One time step of a spring-mounted body (Solver::body_history()).
+struct BodyRecord {
+  std::array<double, 3> displacement;  // centre - initial centre, end of the step
+  std::array<double, 3> velocity;      // end of the step
+  std::array<double, 3> force;         // hydrodynamic force during the step
 };
 
 using CellId = std::uint8_t;
@@ -245,11 +268,19 @@ class Solver {
   virtual std::array<double, 6> boundary_force(CellId id,
                                                std::array<double, 3> centre = {0.0, 0.0, 0.0}) const = 0;
   // Prescribed motion of an IBM body (constant until changed); the body
-  // moves by `velocity` every time step and turns about its centre.
+  // moves by `velocity` every time step and turns about its centre. The free
+  // axes of a spring-mounted body ignore `velocity`.
   virtual void set_body_motion(CellId id, std::array<double, 3> velocity,
                                std::array<double, 3> angular_velocity = {0.0, 0.0, 0.0}) = 0;
   // Current centre of an IBM body (centroid of its surface, lattice units).
   virtual std::array<double, 3> body_position(CellId id) const = 0;
+  // Centre minus the centre when the body was added, and current velocity
+  // (lattice units per step) of an IBM body.
+  virtual std::array<double, 3> body_displacement(CellId id) const = 0;
+  virtual std::array<double, 3> body_velocity(CellId id) const = 0;
+  // Every time step of a spring-mounted body since it was added (or since
+  // the last clear = true).
+  virtual std::vector<BodyRecord> body_history(CellId id, bool clear = false) = 0;
   // ids: nx*ny*nz values, kFluid or an id from add_boundary() / add_porous().
   virtual void set_geometry(const std::vector<CellId>& ids) = 0;
   virtual std::vector<CellId> geometry() const = 0;

@@ -64,7 +64,7 @@ the saved fields (to change colours or opacity) without rerunning.
 | Collision | BGK (default), TRT (D2Q9 / D3Q19 / D3Q27), MRT (D2Q9, D3Q19); optional Smagorinsky LES; regular `Solver` only (`RefinedSolver`: BGK) |
 | Boundaries | periodic, no-slip / moving walls, velocity inlet, pressure outlet (any cell can be a boundary) |
 | Forcing | uniform body force plus per-cell buoyancy (Guo scheme) |
-| Bodies | STL meshes (3D) and polygons (2D): static bodies with interpolated bounce-back; moving bodies (prescribed translation + rotation) with the immersed boundary method; force and torque |
+| Bodies | STL meshes (3D) and polygons (2D): static bodies with interpolated bounce-back; moving bodies (prescribed translation + rotation) with the immersed boundary method; spring-mounted bodies (fluid–structure interaction, mass–spring–damper on chosen axes); force and torque |
 | Porous media | REV-scale porous zones (Guo & Zhao 2002 Brinkman–Forchheimer): porosity, permeability, Ergun or custom Forchheimer drag; mixed with clear fluid, walls, scalars and buoyancy; both solvers. Pore-scale: solid grains as wall cells |
 | Grid refinement | separate `RefinedSolver` (D2Q9, D3Q19, D3Q27): static block-structured refinement, blocks of 16^d (or 32^d, 64^d) cells, any number of levels, boxes and automatic refinement around chosen boundaries, local time stepping; scalars and buoyancy included |
 | Exact coherent structures | `lattiflow.ecs` (Python): steady states by Newton–Krylov with a hookstep trust region, linear stability by Arnoldi, parameter continuation; Krylov vectors stay on the GPU when CuPy is installed |
@@ -91,8 +91,8 @@ the saved fields (to change colours or opacity) without rerunning.
 7. Physics extensions: ~~porous media (REV Brinkman–Forchheimer zones)~~ (done) ·
    ~~bodies from STL / polygons with interpolated bounce-back, force and torque~~
    (done) · ~~immersed boundary method, bodies with prescribed motion~~ (done) ·
-   next: spring-mounted / free rigid bodies (FSI), IBM on refined grids,
-   multiphase flow
+   ~~spring-mounted bodies (FSI), validated in 2D (VIV of a cylinder)~~ (done) ·
+   next: free rigid bodies (6 DOF), IBM on refined grids, multiphase flow
 8. Exact coherent structures (`lattiflow.ecs`): ~~Newton–Krylov search for
    equilibria, Arnoldi stability, parameter continuation, GPU Krylov vectors~~
    (done) · ~~periodic orbits (period search, Floquet multipliers)~~ (done;
@@ -125,6 +125,7 @@ Lattiflow/
 ├── examples/cylinder.py              flow past a cylinder (Python, vortex street, Strouhal)
 ├── examples/convection.py            Rayleigh–Bénard convection and salt fingers (Python)
 ├── examples/cylinder_refined.py      cylinder on a refined grid vs a uniform fine grid
+├── examples/viv_cylinder.py          vortex-induced vibration of a spring-mounted cylinder (IBM)
 ├── examples/ecs_onset.py             Rayleigh–Bénard onset by Newton + Arnoldi (lattiflow.ecs)
 ├── examples/ecs_rbc_*.py             ECS validation: convection onset and rolls, unstable mode
 ├── examples/ecs_cylinder*.py         ECS validation: unstable cylinder wake, eigenmodes, plots
@@ -134,7 +135,7 @@ Lattiflow/
 ├── tests/test_convection.cpp         validation: buoyancy (heated cavity, convection onsets)
 ├── tests/test_porous.cpp             validation: porous zones (Darcy, Forchheimer, Brinkman, layers)
 ├── tests/test_geometry.cpp           validation: bodies (Schäfer–Turek cylinder, sphere array)
-├── tests/test_ibm.cpp                validation: immersed boundary (static, moving, rotating bodies)
+├── tests/test_ibm.cpp                validation: immersed boundary (static, moving, rotating, spring-mounted bodies)
 ├── tests/test_refined.cpp            validation: refined grids (Couette, Poiseuille, 3 levels, mass)
 ├── tests/test_refined_3d.cpp         validation: refined grids in 3D (D3Q19, D3Q27)
 ├── scripts/setup_wsl_env.sh          one-time: conda env + Kokkos build
@@ -473,6 +474,8 @@ inside: subtract `G × volume` for the drag.
 | Cylinder moving at U through fluid at rest vs fixed cylinder in a stream −U | Galilean invariance | forces equal to 2.6·10⁻³; distance travelled exact |
 | Circular Couette flow: rotating IBM cylinder R1 = 12 inside a wall at R2 = 36 | u_θ = A r + B/r, torque 4πμΩR1²R2²/(R2²−R1²) | L2 error 1.1 %, torque −0.55 % (+9 % without retraction) |
 | Stokes flow through a cubic array of IBM spheres (3D mesh) | Sangani–Acrivos drag factor | K = 1.8398 vs 1.8314 (+0.46 %) |
+| Spring integrator alone, free decay, T_n = 50 / 100 steps, ζ = 0 / 0.05 | exact damped oscillator | period error −1.3·10⁻³ / −3.3·10⁻⁴ (= −(ωΔt)²/12, exact for the trapezoidal rule); energy kept to 10⁻¹³; error ratio 3.98–4.00 (second order) |
+| Spring-mounted cylinder (D = 24, m\* = 2) released in fluid at rest inside a wall at R2 = 5 R1 | added mass: potential flow 1.083 + viscous 4/√(πβ) = 1.57 (β = 21) | C_A = 1.71 (without the enclosed-fluid term it would be about 1 larger) |
 
 Static bodies stay with interpolated bounce-back by default: its wall is sharp
 and second order, whereas the IBM surface is about two cells thick.
@@ -481,6 +484,45 @@ Cost: a 48³ box with a sphere of radius 8 takes 2.8 ms per
 step on the RTX 2000 Ada, against 0.9 ms with interpolated bounce-back (double
 precision). The IBM part is independent of the grid size; on small grids it is
 dominated by kernel launches (about 15 per step).
+
+### Spring-mounted bodies: fluid–structure interaction
+
+An IBM body can sit on springs and move under the fluid force (2D and 3D;
+translation only, rotation stays prescribed):
+
+```python
+D, U = 24, 0.05
+cyl = sim.add_geometry(lattiflow.circle((10 * D, 240), D / 2), method="ibm",
+                       spring=dict(mass_ratio=10, reduced_velocity=5, U=U, D=D,
+                                   damping=0.0, dof="y"))
+sim.run(50_000)
+h = sim.body_history(cyl)  # per step: "displacement", "velocity", "force"
+y = h["displacement"][:, 1] / D
+```
+
+Along the free axes (`dof`, default `"y"`) the centre obeys
+m x'' + c x' + k x = F, with c = 2 ζ √(k m) and F the hydrodynamic force of
+the step. `mass` or `mass_ratio` (m* = m / (ρ × body volume), 2D: area),
+`stiffness` or `reduced_velocity` (U* = U / (f_n D), f_n = √(k/m) / 2π in
+vacuum) and the damping ratio `damping` set the mount; `velocity` is the
+initial velocity on the free axes. The coupling is explicit: the force of a
+step moves the body for the next one (Newmark average acceleration,
+second order, no numerical damping). The fluid inside the body is taken to
+move with it (Uhlmann 2005); its inertia m_f a is added to F with the
+acceleration of the previous step. Light bodies are unstable: use
+**m\* ≥ 2** (m\* = 1 diverges in the added-mass test below).
+`body_displacement()`,
+`body_velocity()` and `body_history(clear=False)` return the motion; C++:
+`GeometryOptions::spring` and `Solver::body_history()`. Equations:
+[docs/methods.md §13.1](docs/methods.md#131-spring-mounted-bodies-fluidstructure-interaction).
+
+Vortex-induced vibration of a cylinder (Re = 100, one run per reduced
+velocity, a few minutes each on the GPU):
+
+```bash
+python examples/viv_cylinder.py --ustar 5 --mstar 10    # prints A/D and f/f_n
+python examples/viv_cylinder.py --ustar 4 --mstar 2.546 --re 150 --D 20 --U 0.08 --periods 100  # a validation point
+```
 
 ## Porous media
 
@@ -819,6 +861,8 @@ ParaView uses) and compare it value by value with the solver's arrays.
 |---|---|---|
 | Cylinder at Re = 100 (`examples/cylinder.py`) | St → 0.164–0.166 unconfined (Williamson 1996) | St = 0.240 / 0.191 / 0.176 at blockage 20 / 10 / 5 % |
 | Taylor–Green vortex, all lattices × precisions × devices | exact decay | 0.13 % amplitude error |
+| Vortex-induced vibration, spring-mounted cylinder, 1 DOF, ζ = 0, D = 20 (`examples/viv_cylinder.py`): Re = 150, m\* = 8/π, U\* = 3 / 4 / 5 / 6 / 7 / 8 | A/D = 0.075 / 0.551 / 0.520 / 0.459 / 0.370 / 0.084 (Ahn & Kallinderis case as computed by Qin et al. 2020, arXiv:2003.12186) | 0.075 / 0.553 / 0.491 / 0.411 / 0.316 / 0.075; locked in (f ≈ f_n) for U\* = 4–7 |
+| Same, Re = 100, m\* = 10, U\* = 4 / 4.5 / 5 / 5.5 / 6 / 7 / 8 | onset near U\* ≈ 4.6 (Cheng, Lien & Dowell, arXiv:2406.04538); A/D ≈ 0.49 at U\* = 6 (Menon & Mittal 2020); 0.55–0.57 at U\* = 5 with 2 DOF | 0.03 / 0.04 / 0.51 / 0.50 / 0.47 / 0.31 / 0.13; f D/U = 0.193 at U\* = 5 (2-DOF references: 0.19) |
 | Poiseuille channel, BGK vs TRT (Λ = 3/16) vs MRT, τ = 0.6 / 1 / 1.5 / 2.5 | exact parabola | BGK 3.7·10⁻³ … 7.9·10⁻² (grows with τ); TRT and MRT ≤ 4·10⁻⁹ for every τ, D2Q9 / D3Q19 / D3Q27 |
 | Taylor–Green vortex with TRT and MRT, CPU and GPU | exact decay | 0.097 % amplitude error; CPU = GPU bit for bit |
 | 3D Taylor–Green vortex, D3Q19 32³, Re = 19 200 | stability | BGK blows up; BGK or TRT + Smagorinsky (Cs = 0.17) stable, energy decays to 3 % / 2 % |

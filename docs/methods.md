@@ -593,6 +593,101 @@ depends on the number of markers, not on the grid size.
 `peskin4`, `IbmMoments`, `IbmInterpolate`, `IbmSpread`, `IbmMove`) and
 `KokkosSolver::ibm_forcing()`, `ibm_move()`, `ibm_force()` in `solver_impl.hpp`.
 
+### 13.1 Spring-mounted bodies (fluid–structure interaction)
+
+An IBM body can be mounted on springs (`GeometryOptions::spring`, Python
+`add_geometry(..., spring=dict(...))`). Along each free axis its centre
+moves under the hydrodynamic force,
+
+$$
+m\,\ddot x + c\,\dot x + k\,x = F_h, \qquad c = 2\zeta\sqrt{km},
+$$
+
+with $x$ the displacement from where the body was added. The other axes and
+the rotation keep their prescribed motion. In lattice units (fluid density
+1, $\Delta t = 1$; 2D: per unit length) the mass ratio is
+$m^* = m/(\rho_f V_b)$ and the natural frequency in vacuum
+$f_n = \sqrt{k/m}/2\pi$, so a reduced velocity $U^* = U/(f_n D)$ gives
+$k = m\,(2\pi U/(U^* D))^2$.
+
+**Hydrodynamic force and the fluid inside the body.** The markers force
+the fluid inside the body as well as outside, so (§13, Uhlmann 2005, eq. 13)
+
+$$
+F_h = F_{ibm} + m_f\,\ddot x, \qquad F_{ibm} = -\sum_m F_m w_m,\quad m_f = \rho_f V_b,
+$$
+
+where the second term is the momentum change of the enclosed fluid,
+assumed to move with the body (Uhlmann's rigid-body approximation; $V_b$ =
+number of cells inside the body). Without it the body would carry the
+enclosed fluid as extra mass. Lattiflow lags the term by one step,
+
+$$
+m\,\ddot x^{\,n} + c\,\dot x + k\,x = F^n_h = F^n_{ibm} + m_f\,a^{n-1},
+\qquad a^{n-1} = (v^n - v^{n-1})/\Delta t .
+$$
+
+Uhlmann instead moves it to the left side, $(m - m_f)\ddot x = F_{ibm}$.
+With multi-direct forcing that form is unstable for light bodies: the
+marker force reacts within the same step to a change of body velocity,
+$\delta F_{ibm} \approx -\mu\,\delta v$, with $\mu$ of the order of the
+enclosed fluid mass ($\mu \approx 1.45\,m_f$ measured at $D = 24$), so a
+velocity error is multiplied by about $\mu/(m - m_f)$ each step. In the
+lagged form the same error is multiplied by about $|m_f - \mu|/m$, which
+is far smaller. The coupling is still explicit (weak): $F_{ibm}$ of a step
+comes from the body position and velocity at the start of that step, and
+lighter bodies need sub-iterations or implicit coupling, which Lattiflow
+does not have. Measured limit (cylinder released in fluid at rest in a
+closed box as in test 6 below, $D = 12$ and 24, $\tau = 0.52$ and 0.6):
+$m^* = 0.5$ always diverges, $m^* = 1$ diverges at $\tau = 0.52$, $m^* = 2$
+is stable in every case. Use $m^* \ge 2$. (Uhlmann 2005, §4, reports his explicit scheme
+stable down to density ratios of about 1.05 for disks; his forcing is a
+single direct-forcing pass.)
+
+**Time integration.** Newmark's average-acceleration method
+($\beta = 1/4$, $\gamma = 1/2$; Newmark 1959) with the force held constant
+over the step. For a linear spring this is the trapezoidal rule:
+
+$$
+m\,(v^{n+1} - v^n) = \Delta t\left[F^n_h - c\,\frac{v^n + v^{n+1}}{2} - k\,\frac{x^n + x^{n+1}}{2}\right],
+\qquad
+x^{n+1} = x^n + \Delta t\,\frac{v^n + v^{n+1}}{2},
+$$
+
+solved for $v^{n+1}$ in closed form,
+
+$$
+v^{n+1} = \frac{(m - h)\,v^n + \Delta t\,(F^n_h - k x^n)}{m + h}, \qquad h = \tfrac12 c\,\Delta t + \tfrac14 k\,\Delta t^2 .
+$$
+
+It is second order, unconditionally stable and adds no numerical damping
+(a free undamped spring keeps its amplitude exactly); the period is too
+long by $(\omega\Delta t)^2/12$ (for $\omega\Delta t \ll 1$). With
+$f_n \sim U/(5D)$ and $D \ge 20$ cells, $\omega\Delta t < 10^{-2}$, so the
+integrator error is below $10^{-5}$ and the fluid coupling dominates.
+
+**One time step** (after stream–collide, in `ibm_move()`):
+
+1. reduce $F_{ibm} = -\sum_m F_m w_m$ over the body's markers (kernel
+   `IbmBodyForce`);
+2. advance $x, v$ (`SpringBody::step()` in `spring.hpp`; host code that
+   only needs the force and $\Delta t$, not the grid);
+3. move the markers rigidly by $x^{n+1} - x^n$ and set the body velocity
+   $V = v^{n+1}$, which the next step's forcing imposes on the markers.
+
+`boundary_force()` and `body_history()` report $F_h = F_{ibm} + m_f a^{n-1}$.
+
+**Validation.** `tests/test_ibm.cpp` (5) checks the integrator alone against
+the exact damped oscillator: frequency, logarithmic decrement, energy and
+second order. Test 6 releases a cylinder ($D = 24$, $m^* = 2$) in fluid at
+rest inside a circular wall of radius $R_2 = 5R_1$ and measures the added
+mass from the period, $C_A = ((T/T_n)^2 - 1)\,m^*$, against potential flow
+in the annulus, $(R_2^2 + R_1^2)/(R_2^2 - R_1^2)$, plus the Stokes–Wang
+viscous term $4/\sqrt{\pi\beta}$ (Wang 1968), $\beta = D^2/(\nu T)$ (the term is for
+an unbounded fluid and $\beta \gg 1$; here $\beta \approx 20$, so the
+check is loose). The vortex-induced vibration sweep is in the
+[readme](../readme.md#validation).
+
 ## 14. Grid refinement (RefinedSolver)
 
 The `RefinedSolver` uses smaller cells only where they are needed. It is a
@@ -937,6 +1032,9 @@ otherwise numpy on the host.
   *Phys. Rev. E* 106, 015308.
 - Mei R., Yu D., Shyy W., Luo L.-S. (2002) Force evaluation in the lattice
   Boltzmann method involving curved geometry. *Phys. Rev. E* 65, 041203.
+- Newmark N. M. (1959) A method of computation for structural dynamics.
+  *J. Eng. Mech. Div. ASCE* 85(EM3), 67–94. (Title, year, DOI
+  10.1061/JMCEA3.0000098 checked.)
 - Peskin C. S. (2002) The immersed boundary method. *Acta Numerica* 11, 479.
 - Saad Y., Schultz M. H. (1986) GMRES: a generalized minimal residual
   algorithm for solving nonsymmetric linear systems. *SIAM J. Sci. Stat.
@@ -948,9 +1046,15 @@ otherwise numpy on the host.
 - Smagorinsky J. (1963) General circulation experiments with the primitive
   equations. *Mon. Weather Rev.* 91, 99. (Checked.)
 - Uhlmann M. (2005) An immersed boundary method with direct forcing for the
-  simulation of particulate flows. *J. Comput. Phys.* 209, 448.
+  simulation of particulate flows. *J. Comput. Phys.* 209, 448. (DOI
+  10.1016/j.jcp.2005.03.017; eq. 13 and the density-ratio limits of §4 read
+  in arXiv:1809.08170.)
 - Viswanath D. (2007) Recurrent motions within plane Couette turbulence.
   *J. Fluid Mech.* 580, 339.
+- Wang C.-Y. (1968) On high-frequency oscillatory viscous flows. *J. Fluid
+  Mech.* 32, 55. (Title, year, DOI 10.1017/S0022112068000583 checked; the
+  added-mass term $4/\sqrt{\pi\beta}$ used in §13.1 is quoted from memory,
+  not read in the paper.)
 - Wang Z., Fan J., Luo K. (2008) Combined multi-direct forcing and immersed
   boundary method for simulating flows with moving particles.
   *Int. J. Multiphase Flow* 34, 283.

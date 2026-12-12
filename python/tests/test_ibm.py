@@ -35,3 +35,38 @@ def test_static_ibm_and_errors():
         s.set_body_motion(wall, velocity=(0.01, 0, 0))  # not an IBM body
     with pytest.raises(ValueError):
         s.add_geometry(lattiflow.sphere(), offset=24.0, method="staircase", velocity=(0.01, 0, 0))
+
+
+def test_spring_mounted_cylinder():
+    s = lattiflow.Solver((64, 64), device="cpu", tau=0.6)
+    v0, Tn = 0.005, 200.0
+    cyl = s.add_geometry(lattiflow.circle((32, 32), 6.0), velocity=(0, v0),
+                         spring=dict(mass_ratio=3.0, reduced_velocity=Tn * 0.01 / 12, U=0.01,
+                                     D=12, dof="y"))
+    assert (s.geometry == 0).all()  # auto -> ibm
+    np.testing.assert_allclose(s.body_velocity(cyl), (0, v0))
+    s.run(150)
+    h = s.body_history(cyl)
+    assert h["displacement"].shape == (150, 2) and h["force"].shape == (150, 2)
+    np.testing.assert_allclose(s.body_displacement(cyl), h["displacement"][-1], atol=1e-12)
+    np.testing.assert_allclose(s.body_velocity(cyl), h["velocity"][-1], atol=1e-12)
+    assert abs(h["displacement"][:, 0]).max() == 0  # x is not free
+    y = h["displacement"][:, 1]
+    assert 0.05 < y.max() < v0 * Tn / (2 * np.pi)  # added mass slows it down
+    assert y[-1] < y.max()  # past the first maximum (about T/4 = 60 steps)
+    assert len(s.body_history(cyl, clear=True)["force"]) == 150
+    assert len(s.body_history(cyl)["force"]) == 0
+
+
+def test_spring_errors():
+    s = lattiflow.Solver((48, 48), device="cpu")
+    circ = lattiflow.circle((24, 24), 5.0)
+    with pytest.raises(ValueError):
+        s.add_geometry(circ, spring=dict(mass_ratio=2.0, stiffness=-1e-3))  # k < 0
+    with pytest.raises(ValueError):
+        s.add_geometry(circ, spring=dict(mass=100.0, stiffness=1e-3, zeta=0.1))  # unknown key
+    with pytest.raises(ValueError):
+        s.add_geometry(circ, spring=dict(mass=100.0, reduced_velocity=5.0))  # needs U and D
+    fixed = s.add_geometry(circ, method="ibm")
+    with pytest.raises(ValueError):
+        s.body_history(fixed)  # not spring-mounted

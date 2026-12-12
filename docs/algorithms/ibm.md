@@ -1,4 +1,4 @@
-# Immersed boundary method — `include/lattiflow/detail/ibm.hpp`, `ibm_markers.hpp`
+# Immersed boundary method — `include/lattiflow/detail/ibm.hpp`, `ibm_markers.hpp`, `spring.hpp`
 
 [← index](README.md) · physics: [methods §13](../methods.md#13-immersed-boundary-method-moving-bodies)
 
@@ -8,7 +8,8 @@ every step). With the immersed boundary method (IBM) the body is a set of
 spread over the cells near the surface. No cell is marked solid.
 
 Lattiflow uses multi-direct forcing (Wang et al. 2008) with Peskin's 4-point
-delta function and prescribed rigid motion.
+delta function. Bodies have prescribed rigid motion, or are spring-mounted
+along some axes (fluid–structure interaction, [below](#spring-mounted-bodies-springhpp)).
 
 ## One step of IBM (inside the time loop)
 
@@ -22,7 +23,10 @@ flowchart TD
     F -- no --> D
     F -- yes --> G["stream_collide() with f added to the force"]
     G --> H["swap_buffers()"]
-    H --> I["ibm_move(): IbmMove, exact rigid motion"]
+    H --> S{"spring-mounted<br/>bodies?"}
+    S -- yes --> T["spring_step(): IbmBodyForce, SpringBody::step()<br/>V = displacement of the step"]
+    S -- no --> I
+    T --> I["ibm_move(): IbmMove, exact rigid motion"]
 ```
 
 The iterations are needed because neighbouring markers' delta functions
@@ -58,9 +62,10 @@ Device side, `ibm.hpp` (every time step), one kernel per step of the flowchart:
 | `IbmInterpolate` | kernel, per marker | 2. interpolate velocity, compute ΔF_m, accumulate F_m |
 | `IbmSpread` | kernel, per marker | 3. spread ΔF_m w_m to the cells (atomic adds) |
 | `IbmMove` | kernel, per marker | 4. rigid motion: $\mathbf{X}_m \leftarrow \mathbf{c} + \mathbf{V} + R(\mathbf{X}_m - \mathbf{c})$ |
+| `IbmBodyForce` | reduction over markers | $-\sum_m \mathbf{F}_m w_m$ of one body (spring-mounted bodies) |
 
 In `solver_impl.hpp` ([solver.md](solver.md)): `add_ibm_body()`,
-`ibm_forcing()`, `ibm_move()` and `ibm_force()`.
+`set_spring()`, `ibm_forcing()`, `ibm_move()`, `spring_step()` and `ibm_force()`.
 
 ## Force on the body: `ibm_force(b, centre)`
 
@@ -73,6 +78,32 @@ $$
 The second term is the inertia of the fluid inside the body (Uhlmann 2005).
 With a body force $\mathbf{G}$, subtract $\mathbf{G}V_b$ to get the drag.
 
+## Spring-mounted bodies: `spring.hpp`
+
+`SpringBody` holds the dynamics of one body along its free axes: mass $m$,
+enclosed fluid mass $m_f$, damping $c$, stiffness $k$, displacement $x$,
+velocity $v$ and the last acceleration $a$. `step(F, dt, dx, Fh)` advances
+them by Newmark's average-acceleration rule under
+$F_h = F_{ibm} + m_f a^{n-1}$ (the enclosed-fluid term lagged one step) and
+returns the displacement of the step and $F_h$. It knows nothing about the grid,
+so the same code serves any IBM that gives a force and a time step (e.g. the
+finest level of a refined grid later).
+
+Per step, `spring_step()` (called first thing in `ibm_move()`, i.e. after
+stream–collide):
+
+| Step | Code | |
+|---|---|---|
+| 1 | `IbmBodyForce` | $F_{ibm} = -\sum_m \mathbf{F}_m w_m$ of this step's forcing |
+| 2 | `SpringBody::step(F, 1, dx, Fh)` | $x, v$ at the end of the step |
+| 3 | `body.s.V = dx` (free axes), upload | `IbmMove` moves the markers by `dx` |
+| 4 | `body.s.V = v` (free axes) | the next forcing imposes $v$ on the markers |
+| 5 | `history.push_back()` | displacement, velocity, $F_h = F_{ibm} + m_f a^{n-1}$ |
+
+Bodies without a spring take none of these steps (bit-identical results).
+Equations, stability and references:
+[methods §13.1](../methods.md#131-spring-mounted-bodies-fluidstructure-interaction).
+
 ## Debugging tips
 
 - Fluid leaking through the body: too few iterations or markers too far
@@ -81,6 +112,9 @@ With a body force $\mathbf{G}$, subtract $\mathbf{G}V_b$ to get the drag.
   about half a cell larger).
 - A sudden start in a small periodic box makes the force oscillate (sound
   waves); average over time.
+- A spring-mounted body whose amplitude grows without bound: check
+  $m^* = m / V_b$ (explicit coupling) and that the mass is per unit length
+  in 2D (lattice units, density 1).
 
 *This file will be restructured in stage 2 of the code reorganisation; this
 page will follow it.*

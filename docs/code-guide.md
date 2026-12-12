@@ -29,6 +29,7 @@ Kokkos kernels (internal)       include/lattiflow/detail/stencils.hpp     veloci
                                 include/lattiflow/detail/solver_impl.hpp  regular solver class
                                 include/lattiflow/detail/ibm.hpp          immersed boundary (kernels)
                                 include/lattiflow/detail/ibm_markers.hpp  IBM markers, body motion
+                                include/lattiflow/detail/spring.hpp       spring-mounted bodies (dynamics)
                                 include/lattiflow/detail/refined_impl.hpp refined solver
 ```
 
@@ -68,6 +69,7 @@ CUDA compiler.
    precision (one template instantiation per combination).
 6. Then, depending on interest: `src/geometry.cpp` + the `add_body()` part of
    `KokkosSolver` (bodies, methods §10–12), `ibm.hpp` (methods §13),
+   `spring.hpp` (spring-mounted bodies, methods §13.1),
    `refined_impl.hpp` (methods §14), `src/vtk.cpp` (methods §15).
 
 ## 3. What happens in one time step (regular solver)
@@ -82,7 +84,8 @@ CUDA compiler.
      if (!ibm_.empty()) ibm_forcing(F);    // IBM force field (methods §13)
      stream_collide<General, Scalars>(F);  // StreamCollide over all cells
      swap_buffers();                       // f_ <-> f_next_
-     if (!ibm_.empty()) ibm_move();        // move the markers
+     if (!ibm_.empty()) ibm_move();        // move the markers (spring-mounted
+                                           // bodies: dynamics first, §13.1)
    }
    ```
 
@@ -167,6 +170,7 @@ feature is used.
 | porous media | `tests/test_porous.cpp` | `test_porous.py` | |
 | bodies (bounce-back) | `tests/test_geometry.cpp` | `test_geometry.py` | |
 | immersed boundary | `tests/test_ibm.cpp` | `test_ibm.py` | |
+| spring-mounted bodies (FSI) | `tests/test_ibm.cpp` (5, 6) | `test_ibm.py` | `examples/viv_cylinder.py` |
 | refinement | `tests/test_refined.cpp`, `test_refined_3d.cpp` | `test_refined.py` | `examples/cylinder_refined.py` |
 | VTK output | | `test_vtk.py` | |
 | exact coherent structures | | `test_ecs.py` | `examples/ecs_onset.py`, `examples/ecs_rbc_validation.py`, `examples/ecs_cylinder.py`, `examples/ecs_cylinder_orbit.py` |
