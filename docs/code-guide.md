@@ -22,6 +22,7 @@ library (compiled once)         src/lattiflow.cpp                         Kokkos
                                 src/refined*.cpp                          make_refined_solver()
                                 src/geometry.cpp                          STL, rasterisation
                                 src/vtk.cpp                               file writers
+                                src/mpi.cpp                               MPI wrapper of Solver (optional)
    │
 Kokkos kernels (internal)       include/lattiflow/detail/stencils.hpp     velocity sets
                                 include/lattiflow/detail/<step>.hpp       one file per algorithm step
@@ -58,6 +59,7 @@ CUDA compiler.
    | `time_step.hpp` | `flow_cell()` (steps 1–4 for one cell) and the `StreamCollide` kernel | §4 |
    | `fields.hpp` | initial fields and outputs (ρ, u, point probes, total mass) | §3 |
    | `momentum_exchange.hpp` | force and torque on walls | §12 |
+   | `halo.hpp` | MPI slabs, ghost-plane pack / exchange (with `src/mpi.cpp`, [mpi.md](algorithms/mpi.md)) | |
 
    `time_step.hpp` is the heart of the code: `flow_cell()` reads like the
    textbook algorithm, one call per step.
@@ -169,6 +171,7 @@ feature is used.
 | immersed boundary | `tests/test_ibm.cpp` | `test_ibm.py` | |
 | refinement | `tests/test_refined.cpp`, `test_refined_3d.cpp` | `test_refined.py` | `examples/cylinder_refined.py` |
 | VTK output | | `test_vtk.py` | |
+| MPI domain decomposition | `tests/test_mpi.cpp` | | |
 | exact coherent structures | | `test_ecs.py` | `examples/ecs_onset.py`, `examples/ecs_rbc_validation.py`, `examples/ecs_cylinder.py`, `examples/ecs_cylinder_orbit.py` |
 
 ## 8. Adding something new

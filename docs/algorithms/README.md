@@ -77,6 +77,7 @@ The force used in steps 3–4 comes from `Forcing::at()`
 | [ibm.md](ibm.md) | `detail/ibm.hpp`, `detail/ibm_markers.hpp` | immersed boundary method (moving bodies) |
 | [refinement.md](refinement.md) | `detail/refined_impl.hpp` | block-structured grid refinement |
 | [vtk.md](vtk.md) | `src/vtk.cpp` | ParaView output |
+| [mpi.md](mpi.md) | `src/mpi.cpp`, `detail/halo.hpp` | MPI domain decomposition (slabs in x, ghost planes) |
 | [ecs.md](ecs.md) | `python/lattiflow/ecs.py` | exact coherent structures: Newton, Arnoldi, continuation |
 
 ## Figures

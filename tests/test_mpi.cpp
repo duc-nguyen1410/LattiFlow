@@ -1,0 +1,225 @@
+// Validation: MPI domain decomposition of the regular Solver.
+//
+// Run with mpirun -n P (ctest: P = 1, 2, 4 on the CPU, 2 on the GPU). Every
+// rank also runs the same case on one device (no MPI) and compares:
+//   * density, velocity, populations, scalar and probes: bit-identical
+//     (each interior cell does the same arithmetic as on one device);
+//   * total mass: conserved (relative drift < 1e-13) and equal to the
+//     one-device mass to round-off (< 1e-13; the sum runs in another order);
+//   * write_vtk: rank 0 writes the same file bytes as the one-device run.
+// Cases: Taylor-Green vortex (D2Q9, nx not a multiple of P), a 3D shear wave
+// varying along the cut axis (D3Q19), Poiseuille between walls on the slab
+// ends (walls at x = 0 and nx - 1, TRT), and Rayleigh-Benard convection
+// (walls in y, a buoyant scalar).
+#include <mpi.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <functional>
+#include <iterator>
+#include <string>
+#include <vector>
+
+#include "lattiflow/lattiflow.hpp"
+#include "lattiflow/vtk.hpp"
+
+namespace {
+
+using lattiflow::Solver;
+
+int rank = 0, failures = 0;
+lattiflow::Device device = lattiflow::Device::CPU;
+
+double max_diff(const std::vector<double>& a, const std::vector<double>& b) {
+  if (a.size() != b.size()) return INFINITY;
+  double m = 0;
+  for (std::size_t i = 0; i < a.size(); ++i) m = std::max(m, std::abs(a[i] - b[i]));
+  return m;
+}
+
+void check(bool ok, const std::string& what) {
+  if (!ok) {
+    ++failures;
+    if (rank == 0) std::printf("  FAIL: %s\n", what.c_str());
+  }
+}
+
+std::string slurp(const std::string& path) {
+  std::ifstream f(path, std::ios::binary);
+  return {std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()};
+}
+
+// Set up the same case on a one-device solver and on the MPI solver, run both,
+// compare.
+void compare(const std::string& name, lattiflow::Config cfg, int steps,
+             const std::function<void(Solver&)>& setup, bool vtk = false) {
+  MPI_Comm comm = MPI_COMM_WORLD;
+  cfg.device = device;
+  auto ref = lattiflow::make_solver(cfg);
+  cfg.mpi_comm = &comm;
+  auto sim = lattiflow::make_solver(cfg);
+  setup(*ref);
+  setup(*sim);
+  const double mass0 = sim->total_mass();
+  ref->run(steps);
+  sim->run(steps);
+  const double mass = sim->total_mass(), mass_ref = ref->total_mass();
+
+  const double d_rho = max_diff(ref->density(), sim->density());
+  const double d_u = max_diff(ref->velocity(), sim->velocity());
+  const double d_f = max_diff(ref->populations(), sim->populations());
+  double d_c = 0;
+  for (int s = 0; s < sim->num_scalars(); ++s) {
+    d_c = std::max(d_c, max_diff(ref->scalar(s), sim->scalar(s)));
+    const double c0 = ref->total_scalar(s);
+    check(std::abs(sim->total_scalar(s) - c0) <= 1e-13 * std::abs(c0) + 1e-14,
+          name + ": total_scalar matches one device");
+  }
+  const auto [nx, ny, nz] = sim->shape();
+  const std::vector<std::array<int, 3>> cells = {
+      {0, ny / 2, 0}, {nx / 2, ny / 3, nz - 1}, {nx - 1, ny - 1, nz / 2}};
+  const double d_p = max_diff(ref->probe(cells), sim->probe(cells));
+  const double drift = std::abs(mass - mass0) / mass0, vs_ref = std::abs(mass - mass_ref) / mass_ref;
+
+  if (rank == 0)
+    std::printf("%-34s ranks %d  max|d rho| %.1e  max|d u| %.1e  max|d f| %.1e  max|d C| %.1e  "
+                "max|d probe| %.1e  mass drift %.1e  mass vs 1 device %.1e  %.1f MLUPS\n",
+                name.c_str(), sim->mpi_size(), d_rho, d_u, d_f, d_c, d_p, drift, vs_ref,
+                sim->last_mlups());
+  // Same kernels, same arithmetic per cell: bit-identical on the CPU. On a
+  // GPU allow round-off (a different kernel launch could contract differently).
+  const double tol = device == lattiflow::Device::CPU ? 0.0 : 1e-12;
+  check(d_rho <= tol && d_u <= tol && d_f <= tol && d_c <= tol && d_p <= tol,
+        name + ": fields equal the one-device run");
+  check(drift < 1e-13, name + ": mass conserved");
+  check(vs_ref < 1e-13, name + ": mass equals the one-device mass");
+  check(sim->geometry() == ref->geometry(), name + ": geometry gathered");
+
+  if (vtk) {
+    const std::string a = "test_mpi_" + std::to_string(sim->mpi_size()) + "_ref.vti";
+    const std::string b = "test_mpi_" + std::to_string(sim->mpi_size()) + "_mpi.vti";
+    if (rank == 0) lattiflow::write_vtk(*ref, a);
+    lattiflow::write_vtk(*sim, b);  // collective; rank 0 writes
+    if (rank == 0) check(slurp(a) == slurp(b) && !slurp(a).empty(), name + ": VTK file identical");
+  }
+}
+
+void taylor_green() {
+  lattiflow::Config cfg;
+  cfg.lattice = lattiflow::Lattice::D2Q9;
+  cfg.nx = 38;  // not a multiple of 4: slabs of 10, 10, 9, 9
+  cfg.ny = 32;
+  cfg.tau = 0.8;
+  compare("Taylor-Green D2Q9 (periodic)", cfg, 300, [](Solver& s) {
+    const auto [nx, ny, nz] = s.shape();
+    const std::size_t n = std::size_t(s.num_cells());
+    const double U = 0.02, kx = 2 * M_PI / nx, ky = 2 * M_PI / ny;
+    std::vector<double> rho(n, 1.0), u(2 * n);
+    for (int x = 0; x < nx; ++x)
+      for (int y = 0; y < ny; ++y) {
+        const std::size_t c = std::size_t(x) * ny + y;
+        u[c] = -U * std::cos(kx * x) * std::sin(ky * y);
+        u[n + c] = U * std::sin(kx * x) * std::cos(ky * y);
+      }
+    s.set_fields(rho, u);
+  }, true);
+}
+
+void shear_wave_3d() {
+  lattiflow::Config cfg;
+  cfg.lattice = lattiflow::Lattice::D3Q19;
+  cfg.nx = 22;
+  cfg.ny = 8;
+  cfg.nz = 6;
+  cfg.tau = 0.7;
+  compare("shear wave D3Q19 (periodic)", cfg, 200, [](Solver& s) {
+    const auto [nx, ny, nz] = s.shape();
+    const std::size_t n = std::size_t(s.num_cells());
+    std::vector<double> rho(n, 1.0), u(3 * n, 0.0);
+    for (int x = 0; x < nx; ++x)
+      for (int c = 0; c < ny * nz; ++c) {
+        u[n + std::size_t(x) * ny * nz + c] = 0.01 * std::sin(2 * M_PI * x / nx);   // uy(x)
+        u[2 * n + std::size_t(x) * ny * nz + c] = 0.005 * std::cos(2 * M_PI * x / nx);  // uz(x)
+      }
+    s.set_fields(rho, u);
+  });
+}
+
+void poiseuille_x_walls() {
+  lattiflow::Config cfg;
+  cfg.lattice = lattiflow::Lattice::D2Q9;
+  cfg.nx = 27;  // walls at x = 0 and 26 (on the first and last rank)
+  cfg.ny = 12;
+  cfg.tau = 0.9;
+  cfg.collision = lattiflow::Collision::TRT;
+  compare("Poiseuille, walls on slab ends", cfg, 1500, [](Solver& s) {
+    const auto [nx, ny, nz] = s.shape();
+    const auto wall = s.add_boundary({lattiflow::BoundaryType::Wall});
+    std::vector<lattiflow::CellId> ids(std::size_t(s.num_cells()), lattiflow::kFluid);
+    for (int y = 0; y < ny; ++y) ids[y] = ids[std::size_t(nx - 1) * ny + y] = wall;
+    s.set_geometry(ids);
+    s.set_body_force(0.0, 1e-6);
+  });
+}
+
+void convection() {
+  lattiflow::Config cfg;
+  cfg.lattice = lattiflow::Lattice::D2Q9;
+  cfg.nx = 40;
+  cfg.ny = 21;  // walls at y = 0 (hot) and 20 (cold)
+  cfg.tau = 0.6;
+  compare("Rayleigh-Benard, scalar + walls", cfg, 800, [](Solver& s) {
+    const auto [nx, ny, nz] = s.shape();
+    lattiflow::Boundary hot{lattiflow::BoundaryType::Wall}, cold = hot;
+    hot.scalar_bc[0] = cold.scalar_bc[0] = lattiflow::ScalarBC::Value;
+    hot.scalar_value[0] = 1.0;
+    const auto h = s.add_boundary(hot), c = s.add_boundary(cold);
+    std::vector<lattiflow::CellId> ids(std::size_t(s.num_cells()), lattiflow::kFluid);
+    for (int x = 0; x < nx; ++x) {
+      ids[std::size_t(x) * ny] = h;
+      ids[std::size_t(x) * ny + ny - 1] = c;
+    }
+    s.set_geometry(ids);
+    s.add_scalar(0.05);
+    std::vector<double> t(std::size_t(s.num_cells()));
+    for (int x = 0; x < nx; ++x)  // linear profile plus a perturbation along x
+      for (int y = 0; y < ny; ++y)
+        t[std::size_t(x) * ny + y] = 1.0 - double(y) / (ny - 1) + 0.01 * std::sin(2 * M_PI * x / nx);
+    s.set_scalar(t);
+    s.set_gravity(0.0, -1e-4);
+    s.set_buoyancy(0, 1.0, 0.5);
+  });
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  MPI_Init(&argc, &argv);
+  MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+  // --device cpu|gpu is ours; the rest goes to Kokkos.
+  std::vector<char*> args;
+  for (int i = 0; i < argc; ++i) {
+    if (std::strcmp(argv[i], "--device") == 0 && i + 1 < argc) {
+      device = lattiflow::parse_device(argv[++i]);
+      continue;
+    }
+    args.push_back(argv[i]);
+  }
+  {
+    lattiflow::ScopeGuard guard(int(args.size()), args.data());
+    if (device == lattiflow::Device::GPU && !lattiflow::gpu_available()) {
+      if (rank == 0) std::printf("no GPU compiled in; skipped\n");
+    } else {
+      taylor_green();
+      shear_wave_3d();
+      poiseuille_x_walls();
+      convection();
+    }
+  }
+  if (rank == 0) std::printf(failures == 0 ? "PASSED\n" : "FAILED (%d checks)\n", failures);
+  MPI_Finalize();
+  return failures == 0 ? 0 : 1;
+}

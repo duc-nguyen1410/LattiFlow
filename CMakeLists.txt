@@ -19,6 +19,7 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 option(LATTIFLOW_BUILD_EXAMPLES "Build the example programs" ON)
 option(LATTIFLOW_BUILD_TESTS "Build the validation tests" ON)
 option(LATTIFLOW_BUILD_PYTHON "Build the Python module lattiflow._core (needs nanobind)" ON)
+option(LATTIFLOW_ENABLE_MPI "MPI domain decomposition of the regular Solver (Config::mpi_comm)" OFF)
 
 # conda-forge CUDA keeps its headers under targets/<arch>/include, where
 # CMake's FindCUDAToolkit (called by Kokkos) does not look by default.
@@ -45,6 +46,15 @@ if(LATTIFLOW_NATIVE_CPU AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
   target_compile_options(lattiflow PRIVATE -march=native)
 endif()
 
+# MPI: slabs along x, one ghost plane per side (src/mpi.cpp). Only the C API is used.
+if(LATTIFLOW_ENABLE_MPI)
+  set(MPI_CXX_SKIP_MPICXX ON)
+  find_package(MPI REQUIRED COMPONENTS CXX)
+  target_sources(lattiflow PRIVATE src/mpi.cpp)
+  target_compile_definitions(lattiflow PRIVATE LATTIFLOW_ENABLE_MPI)
+  target_link_libraries(lattiflow PUBLIC MPI::MPI_CXX)
+endif()
+
 # --- examples ----------------------------------------------------------------
 if(LATTIFLOW_BUILD_EXAMPLES)
   add_executable(lattiflow_run examples/run.cpp)
@@ -64,6 +74,27 @@ if(LATTIFLOW_BUILD_TESTS)
     target_link_libraries(test_${t} PRIVATE lattiflow::lattiflow)
     add_test(NAME ${t} COMMAND test_${t} ${LATTIFLOW_TEST_ARGS})
   endforeach()
+  # The same cases on 1, 2 and 4 ranks (CPU), compared with one device in the
+  # same process; plus a GPU smoke test with 2 ranks sharing the GPU.
+  if(LATTIFLOW_ENABLE_MPI)
+    add_executable(test_mpi tests/test_mpi.cpp)
+    target_link_libraries(test_mpi PRIVATE lattiflow::lattiflow)
+    foreach(np 1 2 4)
+      add_test(NAME mpi_${np}
+               COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${np} ${MPIEXEC_PREFLAGS}
+                       $<TARGET_FILE:test_mpi> ${MPIEXEC_POSTFLAGS} --device cpu
+                       --kokkos-num-threads=2)
+    endforeach()
+    if("CUDA" IN_LIST Kokkos_DEVICES)
+      add_test(NAME mpi_gpu_2
+               COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 2 ${MPIEXEC_PREFLAGS}
+                       $<TARGET_FILE:test_mpi> ${MPIEXEC_POSTFLAGS} --device gpu)
+    endif()
+    # Open MPI binds each rank to one core by default, which would put a rank's
+    # OpenMP threads on that core.
+    set_tests_properties(mpi_1 mpi_2 mpi_4 PROPERTIES ENVIRONMENT
+                         "OMPI_MCA_hwloc_base_binding_policy=none")
+  endif()
 endif()
 
 # --- Python module -----------------------------------------------------------
