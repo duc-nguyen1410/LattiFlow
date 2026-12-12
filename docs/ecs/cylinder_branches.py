@@ -435,7 +435,7 @@ if __name__ == "__main__":
     p.add_argument("--runs", type=Path, help="folder of the saved points (default runs/ecs_branches[/quick])")
     p.add_argument("--krylov", type=int, default=60, help="GMRES Krylov dimension")
     p.add_argument("--arnoldi", type=int, default=100, help="maximum Arnoldi steps")
-    p.add_argument("--floquet", type=int, default=60, help="Arnoldi steps for the Floquet multipliers (0: skip)")
+    p.add_argument("--floquet", type=int, default=100, help="Arnoldi steps for the Floquet multipliers (0: skip)")
     a = p.parse_args()
     D = 8 if a.quick else 20
     runs = a.runs or ROOT / "runs" / "ecs_branches" / ("quick" if a.quick else "D20")
