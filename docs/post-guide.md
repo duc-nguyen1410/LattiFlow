@@ -922,8 +922,21 @@ bash docs/post/build_cpp.sh build/release
 Output:
 
 ```
-POST_EXAMPLE_OUTPUT
+max S_xx = 5.221048e-03   (U/L sin(k)/k = 5.221048e-03, the central-difference value)
+Q > 0 and lambda2 < 0 mark the same cells: 97.38%
+kinetic energy = 2.211840e+01   (U^2 N^3 / 8 = 2.211840e+01)
+max |omega| = 1.044210e-02 at cell (12, 12, 0)
+mean rho over the half box x < N/2 = 1.000000000000
+t = 2 L/U: -dE/dt = 4.796596e-03, int eps = 4.548504e-03 (ratio 1.0545; -> 1 as N grows)
+int eps with S from moments = 4.743609e-03 (ratio to -dE/dt 1.0112)
+50 samples; max <u'u'> = 5.394e-06 (the decay of u over the window)
+time_average has 331776 values (3 x N^3 = 331776)
+wrote post_example_tg.vti
 ```
+
+At $N = 48$ the dissipation from moments closes the energy budget much
+better (1.1%) than finite differences (5.5%): the moments do not suffer
+the $\sin(kh)/(kh)$ loss of §2.2.
 
 ---
 
