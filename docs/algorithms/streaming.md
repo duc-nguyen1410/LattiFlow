@@ -2,6 +2,8 @@
 
 [← index](README.md) · physics: [methods §4](../methods.md#4-one-time-step-pull-streaming--bgk-collision)
 
+Tutorial: [lbm-guide.md §4.2](../lbm-guide.md#42-pull-streaming-fused-with-the-collision), pull streaming fused with the collision, explained.
+
 ## Formula
 
 After the collision, each population moves one cell along its velocity.

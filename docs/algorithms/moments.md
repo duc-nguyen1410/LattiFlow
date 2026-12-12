@@ -2,6 +2,8 @@
 
 [← index](README.md) · physics: [methods §1](../methods.md#1-the-lattice-boltzmann-method), [§5](../methods.md#5-body-force-guo-forcing)
 
+Tutorial: [lbm-guide.md §3.3](../lbm-guide.md#33-moments-of-the-populations), the moments and the half force, derived.
+
 ## Formulas
 
 The fluid quantities are sums ("moments") of the populations:

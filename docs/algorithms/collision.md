@@ -2,6 +2,8 @@
 
 [← index](README.md) · physics: [methods §4](../methods.md#4-one-time-step-pull-streaming--bgk-collision), [§5](../methods.md#5-body-force-guo-forcing)
 
+Tutorial: [lbm-guide.md §4–5](../lbm-guide.md#4-one-time-step-as-the-code-does-it), BGK, and where ν = c_s²(τ − ½) comes from.
+
 ## Formula
 
 BGK (single relaxation time) with Guo forcing:

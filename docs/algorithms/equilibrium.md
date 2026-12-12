@@ -2,6 +2,8 @@
 
 [← index](README.md) · physics: [methods §1](../methods.md#1-the-lattice-boltzmann-method), [§9](../methods.md#9-porous-media-brinkmanforchheimer)
 
+Tutorial: [lbm-guide.md §3](../lbm-guide.md#3-the-equilibrium-and-the-moments), the equilibrium as a truncated Hermite series, and a check against NumPy.
+
 ## Formula
 
 The equilibrium is the state the collision relaxes towards. Second-order

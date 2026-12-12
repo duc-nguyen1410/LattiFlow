@@ -2,6 +2,8 @@
 
 [← index](README.md) · physics: [methods §2](../methods.md#2-velocity-sets)
 
+Tutorial: [lbm-guide.md §2](../lbm-guide.md#2-velocity-sets-d2q9-d3q19-d3q27), how the weights follow from the isotropy conditions, and a check.
+
 A velocity set "DdQq" has q discrete velocities $\mathbf{c}_i$ in d
 dimensions. Each velocity has a weight $w_i$ and an opposite `opp(i)`
 ($\mathbf{c}_{\text{opp}(i)} = -\mathbf{c}_i$). Every kernel is a template

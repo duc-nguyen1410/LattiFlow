@@ -1095,6 +1095,8 @@ moment-based level coupling.
 - **[docs/algorithms/](docs/algorithms/README.md)**: one page per source file,
   with each function's formula, arguments and debugging tips, plus
   flowcharts and figures.
+- **[docs/lbm-guide.md](docs/lbm-guide.md)**: LBM fundamentals, from kinetic
+  theory to the code's time step, with derivations, units and runnable checks.
 - **[docs/adjoint-guide.md](docs/adjoint-guide.md)**: tutorial on the discrete
   adjoint of LBM (gradients for optimization), with a runnable NumPy demo
   checked against the complex-step derivative. Background for the planned

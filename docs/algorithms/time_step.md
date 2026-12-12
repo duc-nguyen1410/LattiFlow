@@ -2,6 +2,8 @@
 
 [← index](README.md) · physics: [methods §4](../methods.md#4-one-time-step-pull-streaming--bgk-collision)
 
+Tutorial: [lbm-guide.md §4](../lbm-guide.md#4-one-time-step-as-the-code-does-it), the time step explained and checked against NumPy.
+
 This file is the heart of the code. It puts the steps of the other files
 together in the order of the textbook algorithm:
 
