@@ -1,0 +1,30 @@
+call                           result on every rank
+add_geometry(Polygon)          throws, not available on 2 of 2 ranks
+boundary_force                 throws, not available on 2 of 2 ranks
+set_body_motion                throws, not available on 2 of 2 ranks
+body_position                  throws, not available on 2 of 2 ranks
+body_displacement              throws, not available on 2 of 2 ranks
+body_velocity                  throws, not available on 2 of 2 ranks
+body_history                   throws, not available on 2 of 2 ranks
+device_populations             throws, not available on 2 of 2 ranks
+device_density                 throws, not available on 2 of 2 ranks
+device_velocity                throws, not available on 2 of 2 ranks
+device_scalar                  throws, not available on 2 of 2 ranks
+add_phase_field                throws, not ported yet on 2 of 2 ranks
+set_phase                      throws, not ported yet on 2 of 2 ranks
+phase                          throws, not ported yet on 2 of 2 ranks
+derived("vorticity")           throws, not ported yet on 2 of 2 ranks
+device_derived                 throws, not ported yet on 2 of 2 ranks
+reduce("mean")                 throws, not ported yet on 2 of 2 ranks
+kinetic_energy                 throws, not ported yet on 2 of 2 ranks
+nusselt                        throws, not ported yet on 2 of 2 ranks
+start_averaging                throws, not ported yet on 2 of 2 ranks
+stop_averaging                 throws, not ported yet on 2 of 2 ranks
+reset_averaging                throws, not ported yet on 2 of 2 ranks
+time_covariance                throws, not ported yet on 2 of 2 ranks
+write_vtk with extra fields    throws, not ported yet on 2 of 2 ranks
+still available: probe -> rho 1.000000, pressure() size 1464, write_vtk plain
+trap 1: set_geometry with an unregistered id in the last slab threw on ranks: 1
+trap 2: make_refined_solver with mpi_comm on 2 ranks: accepted, 1024 cells on rank 0 (the whole 32 x 32 grid)
+nx = 1 < 2 ranks: invalid_argument on 2 ranks
+PASSED

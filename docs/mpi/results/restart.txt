@@ -1,0 +1,12 @@
+saved build/mpi/mpi_checkpoint.bin: step 250 on 2 ranks, 68400 + 25200 values
+restart from step 250 on 4 ranks, +150 steps: max|d f| 0.0e+00  max|d h| 0.0e+00  max|d u| 0.0e+00  max|d C| 0.0e+00  time_step() 150 (1 device: 400)
+PASSED
+saved build/mpi/mpi_checkpoint.bin: step 250 on 4 ranks, 68400 + 25200 values
+restart from step 250 on 2 ranks, +150 steps: max|d f| 0.0e+00  max|d h| 0.0e+00  max|d u| 0.0e+00  max|d C| 0.0e+00  time_step() 150 (1 device: 400)
+PASSED
+saved build/mpi/mpi_checkpoint.bin: step 250 on 2 ranks, 68400 + 25200 values
+restart from step 250 on 1 ranks, +150 steps: max|d f| 0.0e+00  max|d h| 0.0e+00  max|d u| 0.0e+00  max|d C| 0.0e+00  time_step() 150 (1 device: 400)
+PASSED
+saved build/mpi/mpi_checkpoint.bin: step 250 on 1 ranks, 68400 + 25200 values
+restart from step 250 on 4 ranks, +150 steps: max|d f| 0.0e+00  max|d h| 0.0e+00  max|d u| 0.0e+00  max|d C| 0.0e+00  time_step() 150 (1 device: 400)
+PASSED

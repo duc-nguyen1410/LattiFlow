@@ -1,0 +1,22 @@
+case                                           ranks     d_rho       d_u       d_f       d_h       d_C   d_probe  mass_rel     C_rel    MLUPS
+channel2d: inlet, outlet, block, scalar, TRT       1   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00    55.72
+couette: x walls only, mixed kernels               1   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00    48.52
+duct3d: MRT+LES, force, porous, buoyancy           1   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00    35.99
+box3d: D3Q27 single precision, periodic            1   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   158.32
+thin: nx = 4, force, scalar                        1   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00     6.75
+PASSED
+case                                           ranks     d_rho       d_u       d_f       d_h       d_C   d_probe  mass_rel     C_rel    MLUPS
+channel2d: inlet, outlet, block, scalar, TRT       2   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   7.0e-16   6.5e-16     1.11
+couette: x walls only, mixed kernels               2   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   4.3e-15   0.0e+00     0.97
+duct3d: MRT+LES, force, porous, buoyancy           2   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   5.7e-16   1.3e-15     1.98
+box3d: D3Q27 single precision, periodic            2   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00     2.33
+thin: nx = 4, force, scalar                        2   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   5.6e-16   1.1e-16     0.12
+PASSED
+flow         ranks   x_expect     x_1dev      x_mpi      max|dC| scalar per slab (mpi / 1 device)
++x (U=0.1)       2     40.000     40.000     40.000    0.000e+00 1.147/1.147 59.012/59.012
+-x (U=-0.1)      2     24.000     24.000     24.000    0.000e+00 58.127/58.127 2.032/2.032
+PASSED
+scaling D3Q19 128^3 gpu ranks 1: 1.176 s for 200 steps, 356.6 MLUPS
+scaling D3Q19 128^3 gpu ranks 2: 2.617 s for 200 steps, 160.2 MLUPS
+scaling D3Q19 192^3 gpu ranks 1: 2.755 s for 200 steps, 513.7 MLUPS
+scaling D3Q19 192^3 gpu ranks 2: 7.978 s for 200 steps, 177.4 MLUPS
