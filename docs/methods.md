@@ -425,7 +425,8 @@ so clear and porous cells share one kernel.
 
 Known limitation: with BGK, very low permeabilities ($\sqrt{K}$ below about one
 cell) give a τ-dependent error in the thin Brinkman layer at walls. A
-two-relaxation-time collision (roadmap) would remove it.
+two-relaxation-time collision is available for this (`collision="trt"`;
+see [collision-guide.md](collision-guide.md)).
 
 **Code:** `porous_flow()` in `forcing.hpp`, `make_porous_entry()` in `boundary_table.hpp`, and the porous branch of `flow_cell()` in `time_step.hpp`.
 

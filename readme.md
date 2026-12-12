@@ -499,8 +499,9 @@ Notes:
 - The scalar is advected with the mass flux ρu, so a uniform scalar stays
   exactly uniform even though the LBM flow is weakly compressible (advecting
   with u let C drift with the density, by about 1 % along a test channel).
-- Like the flow, the scalar populations are stored relative to a reference
-  value (the mean of the initial field), so single precision stays accurate.
+- Like the flow, the scalar populations are stored as they are (not shifted by
+  a reference value), so single precision loses accuracy when the scalar
+  varies little around a large mean; use double precision there.
 - The outflow condition is first order: where the flow profile at the outlet
   is not uniform it leaves a thin layer (~10 cells, ≲ 1.5 %) next to the outlet.
 
@@ -537,7 +538,7 @@ wall id (bodies, channel walls, a cavity lid) by momentum exchange.
 With BGK collision the effective wall position of bounce-back schemes drifts
 with τ: the sphere-array drag factor is −0.7 % at τ = 0.6, −1.7 % at 0.8 and
 −2.7 % at 1.0, independent of resolution. Use τ ≲ 0.6–0.8 for precise force
-measurements; a two-relaxation-time collision (roadmap) removes this.
+measurements, or use TRT (`collision="trt"`), which fixes the wall position.
 
 ### Moving bodies: immersed boundary method
 
@@ -671,7 +672,7 @@ Brinkman layer grows with τ (at r = √(ε/K) ≈ 0.9 per cell: 1.5 % at τ = 0
 2.6 % at 0.8, 17 % at 1.2; it converges at second order with resolution at
 fixed τ). Resolve the Brinkman layer (r Δx ≪ 1) or keep τ small next to walls
 in porous zones; on refined grids the fine levels run at larger τ. A
-two-relaxation-time collision would remove this dependence (roadmap).
+two-relaxation-time collision (`collision="trt"`) reduces this dependence.
 
 ## Two-phase flow (phase field)
 
