@@ -40,6 +40,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -290,6 +291,52 @@ struct ReduceOptions {
 struct Nusselt {
   double wall = 0, wall_low = 0, wall_high = 0, volume = 0, dissipation_u = 0, dissipation_t = 0;
   double delta = 0, height = 0, rayleigh = 0, prandtl = 0;
+};
+
+// ---- adjoint (docs/adjoint-guide.md §12, docs/algorithms/adjoint.md) ----------
+// Objective J of a steady flow for Solver::objective() / adjoint(). Every term
+// is optional and J is their sum. rho and u are the density and velocity of
+// each fluid cell as the collision uses them (pre-collision, with the half
+// force and the Brinkman drag); arrays use the conventions above.
+//   J = sum_cells [ a rho + b . (rho u) + c/2 |u - u_t|^2 ]
+//     + dissipation * sum_cells [ sigma:sigma / (2 rho nu) + alpha rho |u|^2 ]
+//     + force_direction . F(force_id)
+// sigma is the viscous stress from the non-equilibrium moments (Guo forcing
+// included), F the momentum-exchange force of boundary_force().
+struct Objective {
+  std::vector<double> density_weight;   // a, (nx, ny, nz)
+  std::vector<double> momentum_weight;  // b, (dim, nx, ny, nz)
+  std::vector<double> velocity_weight;  // c, (nx, ny, nz)
+  std::vector<double> velocity_target;  // u_t, (dim, nx, ny, nz)
+  double dissipation = 0.0;
+  CellId force_id = 0;  // 0 = no force term
+  std::array<double, 3> force_direction{0.0, 0.0, 0.0};
+};
+
+// Fixed-point iteration of the steady adjoint, lambda <- Phi_f^T lambda + dJ/df.
+// Stops when max|lambda_new - lambda| <= tolerance * max|lambda| (checked
+// every check_every steps) or after max_steps.
+struct AdjointOptions {
+  int max_steps = 200000;
+  double tolerance = 1e-10;
+  int check_every = 100;
+};
+
+struct AdjointResult {
+  double objective = 0.0;
+  std::vector<double> gradient;           // dJ/dalpha, (nx, ny, nz); 0 on boundary cells
+  std::vector<double> boundary_gradient;  // dJ/d(u_x, u_y, u_z, density) of each id, (256, 4)
+  int steps = 0;
+  double residual = 0.0;
+  bool converged = false;
+  bool mass_mode = false;  // the uniform adjoint mode was projected out (no pressure boundary)
+};
+
+// Transposed one-step Jacobian (Solver::adjoint_step).
+struct AdjointStep {
+  std::vector<double> populations;  // (nx, ny, nz, q)
+  std::vector<double> brinkman;     // (nx, ny, nz)
+  std::vector<double> boundary;     // (256, 4), as AdjointResult::boundary_gradient
 };
 
 // RAII wrapper: initialize() on construction, finalize() on destruction.
@@ -583,6 +630,50 @@ class Solver {
   }
   FieldData time_rms(const std::string& name) const { return derived("time_rms", name); }
   FieldData reynolds_stress() const { return derived("reynolds_stress"); }
+
+  // ---- adjoint and design sensitivities (docs/algorithms/adjoint.md) --------
+  // Uniform Solver only (not MPI); BGK or TRT, walls, velocity and pressure
+  // boundaries, a uniform body force. Not with scalars, IBM, porous zones,
+  // interpolated walls, LES, MRT or a phase field.
+  //
+  // Brinkman field alpha(x) >= 0 (lattice units, nx*ny*nz values): a drag
+  // -alpha rho u on the fluid of each cell, implicit as in Guo & Zhao (2002).
+  // alpha = 0 is fluid, large alpha a solid: the design variable of topology
+  // optimization. Once set, run() uses the Brinkman step; velocity() reports
+  // u = (j* - F_b/2) / (rho (1 - alpha/2)), undefined where alpha = 2 exactly.
+  virtual void set_brinkman(const std::vector<double>& alpha) { no_adjoint("set_brinkman"); }
+  virtual std::vector<double> brinkman() const { no_adjoint("brinkman"); return {}; }
+  // J of the current (steady) state.
+  virtual double objective(const Objective& obj) const { no_adjoint("objective"); return 0; }
+  // Steady discrete adjoint around the current state, which should be a
+  // converged steady state: dJ/dalpha and dJ/d(boundary values).
+  virtual AdjointResult adjoint(const Objective& obj, const AdjointOptions& options = {}) {
+    no_adjoint("adjoint");
+    return {};
+  }
+  // One time step, linearized at the current state (the state is not changed):
+  // the tangent J v (+ dalpha, dboundary (256, 4) perturbations) and the
+  // transpose J^T w. part: "step" (the whole step), "streaming" (streaming +
+  // boundaries) or "collision" (at the pre-collision populations of the state).
+  virtual std::vector<double> tangent_step(const std::vector<double>& v,
+                                           const std::vector<double>& dalpha = {},
+                                           const std::vector<double>& dboundary = {},
+                                           const std::string& part = "step") const {
+    no_adjoint("tangent_step");
+    return {};
+  }
+  virtual AdjointStep adjoint_step(const std::vector<double>& w,
+                                   const std::string& part = "step") const {
+    no_adjoint("adjoint_step");
+    return {};
+  }
+
+ private:
+  [[noreturn]] static void no_adjoint(const char* what) {
+    throw std::logic_error(std::string("lattiflow::") + what +
+                           ": the adjoint is not supported by this solver (uniform Solver on one "
+                           "device only, not MPI)");
+  }
 };
 
 // Create a solver. Throws std::invalid_argument for a bad Config and
