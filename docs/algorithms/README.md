@@ -84,6 +84,9 @@ The force used in steps 3–4 comes from `Forcing::at()`
 | [refined_output.md](refined_output.md) | `detail/refined_output.hpp` | density / velocity / scalar of a block cell; zero-copy views and probes per level |
 | [vtk.md](vtk.md) | `src/vtk.cpp` | ParaView output |
 | [mpi.md](mpi.md) | `src/mpi.cpp`, `detail/halo.hpp` | MPI domain decomposition (slabs in x, ghost planes) |
+| [derivatives.md](derivatives.md) | `detail/derivatives.hpp` | post-processing: derivatives, strain rate, vortex criteria (Q, λ2, Liutex, Ω, Δ), wall shear, stream function |
+| [reductions.md](reductions.md) | `detail/reductions.hpp` | post-processing: integrals, norms, extrema, plane averages, Nusselt numbers, time averages |
+| [statistics.md](statistics.md) | `python/lattiflow/post.py` | FFT, energy spectra, PDFs, frequencies, time series |
 | [ecs.md](ecs.md) | `python/lattiflow/ecs.py` | exact coherent structures: Newton, Arnoldi, continuation |
 
 ## Figures

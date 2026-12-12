@@ -52,8 +52,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 
 
 def save_frame(path):
-    u = sim.velocity()
-    w = np.gradient(u[1], axis=0) - np.gradient(u[0], axis=1)   # vorticity du_y/dx - du_x/dy
+    w = sim.vorticity()                                         # du_y/dx - du_x/dy
     w = np.ma.masked_where(solid, w * D / U)                    # in units of U / D
     fig = plt.figure(figsize=(9.6, 2.4), dpi=100)
     ax = fig.add_axes([0, 0, 1, 1])

@@ -10,6 +10,7 @@ with every function explained, in [algorithms/](algorithms/README.md).
 ```
 Python (lattiflow package)      python/lattiflow/__init__.py              NumPy / DLPack in / out, docstrings
                                 python/lattiflow/ecs.py                   Newton, Arnoldi, continuation
+                                python/lattiflow/post.py                  spectra, PDFs, time series
    │
 nanobind bindings               python/src/bindings.cpp                   thin layer, no logic
    │
@@ -65,6 +66,8 @@ CUDA compiler.
    | `halo.hpp` | MPI slabs, ghost-plane pack / exchange (with `src/mpi.cpp`, [mpi.md](algorithms/mpi.md)) | |
    | `phase_field.hpp` | two-phase flow, one cell: gradients, chemical potential, forces, collisions of g and h | §18 |
    | `phase_step.hpp` | two-phase flow: `PhaseSum` and `PhaseStreamCollide` kernels, initial state, outputs | §18 |
+   | `derivatives.hpp` | post-processing: grad, div, curl, laplacian, strain rate, Q, λ2, Liutex, Ω, wall shear | §19 |
+   | `reductions.hpp` | post-processing: integrals, norms, extrema, plane averages, time-average sums | §19 |
 
    `time_step.hpp` is the heart of the code: `flow_cell()` reads like the
    textbook algorithm, one call per step.
@@ -205,6 +208,7 @@ feature is used.
 | VTK output | | `test_vtk.py` | |
 | MPI domain decomposition | `tests/test_mpi.cpp` | | |
 | two-phase flow (phase field) | | `test_multiphase.py` | `examples/rayleigh_taylor.py`, `docs/multiphase/` |
+| post-processing | `tests/test_postprocess.cpp` | `test_postprocess.py` | `examples/statistics.py`, `examples/wake2d.py` |
 | exact coherent structures | | `test_ecs.py` | `examples/ecs_onset.py`, `examples/ecs_rbc_validation.py`, `examples/ecs_cylinder.py`, `examples/ecs_cylinder_orbit.py` |
 
 ## 8. Adding something new

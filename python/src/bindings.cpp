@@ -65,6 +65,32 @@ nb::ndarray<nb::array_api> wrap(const lattiflow::DeviceArray& a, int drop, nb::h
                        a.gpu ? nb::device::cuda::value : nb::device::cpu::value, a.device_id);
 }
 
+// A post-processing input: a field by name, or an array of any framework
+// (NumPy, CuPy, ... through DLPack; float32 or float64, any strides) when
+// `has_array`. The array must stay alive while the FieldRef is used.
+lattiflow::FieldRef field_ref(const std::string& name, const nb::ndarray<>& a, bool has_array) {
+  if (!has_array) return lattiflow::FieldRef(name);
+  lattiflow::DeviceArray d;
+  d.data = a.data();
+  if (a.dtype() == nb::dtype<double>()) d.bits = 64;
+  else if (a.dtype() == nb::dtype<float>()) d.bits = 32;
+  else throw std::invalid_argument("post-processing arrays must be float32 or float64");
+  for (std::size_t k = 0; k < a.ndim(); ++k) {
+    d.shape.push_back(std::int64_t(a.shape(k)));
+    d.strides.push_back(a.stride(k));
+  }
+  d.gpu = a.device_type() == nb::device::cuda::value;
+  if (!d.gpu && a.device_type() != nb::device::cpu::value)
+    throw std::invalid_argument("post-processing arrays must be in host or CUDA memory");
+  d.device_id = a.device_id();
+  return lattiflow::FieldRef(d);
+}
+
+// Host results: (flat values, shape) for the Python side to reshape.
+nb::tuple field_data(lattiflow::FieldData&& d) {
+  return nb::make_tuple(to_numpy(std::move(d.values)), d.shape);
+}
+
 // Probe cells from an (n, 3) int array (z = 0 in 2D).
 std::vector<std::array<int, 3>> to_cells(const FlatIn<int>& c) {
   if (c.shape(0) % 3) throw std::invalid_argument("probe cells need (x, y, z) triples");
@@ -92,9 +118,7 @@ lattiflow::VtkOptions make_vtk_options(const std::vector<std::string>& fields, b
     else if (f == "velocity") o.velocity = true;
     else if (f == "pressure") o.pressure = true;
     else if (f == "cell_id") o.cell_id = true;
-    else
-      throw std::invalid_argument("unknown VTK field '" + f +
-                                  "' (use density, velocity, pressure, cell_id, scalar)");
+    else o.extra.push_back(f);  // a derived field (Solver::derived checks the name)
   }
   o.single_precision = single;
   o.spacing = spacing;
@@ -488,6 +512,72 @@ NB_MODULE(_core, m) {
              throw std::invalid_argument("unknown array '" + what +
                                          "' (use populations, density, velocity or scalar)");
            })
+      // post-processing (docs/algorithms/derivatives.md, reductions.md)
+      .def(
+          "derived",
+          [](PySolver& p, const std::string& quantity, const std::string& name, nb::object array,
+             double dx, const std::string& method, bool device) -> nb::object {
+            nb::ndarray<> a;
+            const bool has = !array.is_none();
+            if (has) a = nb::cast<nb::ndarray<>>(array);
+            lattiflow::PostOptions o;
+            o.dx = dx;
+            o.method = method;
+            const lattiflow::FieldRef f = field_ref(name, a, has);
+            if (!device) return field_data(p.s().derived(quantity, f, o));
+            const lattiflow::DeviceArray d = p.s().device_derived(quantity, f, o);
+            return nb::cast(wrap(d, p.s().dim() == 2 ? int(d.shape.size()) - 1 : -1, nb::find(&p)));
+          },
+          "quantity"_a, "name"_a, "array"_a.none(), "dx"_a, "method"_a, "device"_a)
+      .def(
+          "reduce",
+          [](const PySolver& p, const std::string& op, const std::string& name, nb::object array,
+             double dx, int axis, int index, std::array<int, 3> lo, std::array<int, 3> hi,
+             const std::string& mask_name, nb::object mask) {
+            nb::ndarray<> a, m;
+            const bool has = !array.is_none(), has_mask = !mask.is_none();
+            if (has) a = nb::cast<nb::ndarray<>>(array);
+            if (has_mask) m = nb::cast<nb::ndarray<>>(mask);
+            lattiflow::ReduceOptions o;
+            o.dx = dx;
+            o.axis = axis;
+            o.index = index;
+            o.lo = lo;
+            o.hi = hi;
+            o.mask = field_ref(mask_name, m, has_mask);
+            return to_numpy(p.s().reduce(op, field_ref(name, a, has), o));
+          },
+          "op"_a, "name"_a, "array"_a.none(), "dx"_a, "axis"_a, "index"_a, "lo"_a, "hi"_a,
+          "mask_name"_a, "mask"_a.none())
+      .def("nusselt",
+           [](const PySolver& p, int s, int axis, double delta, double height) {
+             const lattiflow::Nusselt n = p.s().nusselt(s, axis, delta, height);
+             nb::dict d;
+             d["wall"] = n.wall;
+             d["wall_low"] = n.wall_low;
+             d["wall_high"] = n.wall_high;
+             d["volume"] = n.volume;
+             d["dissipation_u"] = n.dissipation_u;
+             d["dissipation_t"] = n.dissipation_t;
+             d["delta"] = n.delta;
+             d["height"] = n.height;
+             d["rayleigh"] = n.rayleigh;
+             d["prandtl"] = n.prandtl;
+             return d;
+           })
+      .def("gravity", [](const PySolver& p) { return p.s().gravity(); })
+      .def("buoyancy", [](const PySolver& p, int s) { return p.s().buoyancy(s); })
+      .def("start_averaging",
+           [](PySolver& p, const std::vector<std::string>& fields, int every, bool products) {
+             p.s().start_averaging(fields, every, products);
+           })
+      .def("stop_averaging", [](PySolver& p) { p.s().stop_averaging(); })
+      .def("reset_averaging", [](PySolver& p) { p.s().reset_averaging(); })
+      .def("averaging_samples", [](const PySolver& p) { return p.s().averaging_samples(); })
+      .def("time_covariance",
+           [](const PySolver& p, const std::string& a, const std::string& b) {
+             return field_data(p.s().time_covariance(a, b));
+           })
       .def("probe",
            [](const PySolver& p, const FlatIn<int>& cells) {
              return to_numpy(p.s().probe(to_cells(cells)));
@@ -675,8 +765,11 @@ NB_MODULE(_core, m) {
           [](const PyRefined& p, const std::string& path, const std::vector<std::string>& fields,
              bool single, std::array<double, 3> spacing, std::array<double, 3> origin,
              double time) {
-            return lattiflow::write_vtk(p.s(), path, make_vtk_options(fields, single, spacing, origin),
-                                        time);
+            const lattiflow::VtkOptions o = make_vtk_options(fields, single, spacing, origin);
+            if (!o.extra.empty())
+              throw std::invalid_argument("unknown VTK field '" + o.extra[0] +
+                                          "' (refined grids: density, velocity, pressure, cell_id, scalar)");
+            return lattiflow::write_vtk(p.s(), path, o, time);
           },
           "path"_a, "fields"_a, "single"_a, "spacing"_a, "origin"_a, "time"_a);
 

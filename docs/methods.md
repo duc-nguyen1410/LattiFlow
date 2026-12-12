@@ -28,7 +28,8 @@ Contents
 16. [Implementation notes (GPU / CPU)](#16-implementation-notes-gpu--cpu)
 17. [Exact coherent structures (Newton, Arnoldi, continuation)](#17-exact-coherent-structures-newton-arnoldi-continuation)
 18. [Two-phase flow (conservative phase field)](#18-two-phase-flow-conservative-phase-field)
-19. [References](#19-references)
+19. [Post-processing](#19-post-processing)
+20. [References](#20-references)
 
 ---
 
@@ -1173,7 +1174,78 @@ $\partial_t p^* = -\nabla\cdot\mathbf u \ne 0$. Two rules follow:
 **Code:** `include/lattiflow/detail/phase_field.hpp` (one cell),
 `phase_step.hpp` (kernels of the regular solver).
 
-## 19. References
+## 19. Post-processing
+
+Derived quantities are computed on the device from the solver's fields; they
+only read the state, so the time step is unchanged. File by file:
+[algorithms/derivatives.md](algorithms/derivatives.md) (operators, vortex
+criteria), [algorithms/reductions.md](algorithms/reductions.md) (integrals,
+Nusselt numbers, time averages), [algorithms/statistics.md](algorithms/statistics.md)
+(spectra, PDFs).
+
+**Derivatives.** Second-order central differences in the fluid, periodic
+wrap where the domain is periodic, second-order one-sided differences next
+to non-fluid cells (first order where a single fluid cell remains between
+walls). Non-fluid cells get 0. The velocity gradient
+$G_{ij} = \partial u_i/\partial x_j$ gives $S = (G + G^T)/2$,
+$W = (G - G^T)/2$, the dissipation $2\nu S{:}S$, $Q = (|W|^2 - |S|^2)/2$
+(Hunt et al. 1988) and $\lambda_2$ (Jeong & Hussain 1995).
+
+**Strain rate from the populations.** Chapman–Enskog gives
+$\sum_i c_{i\alpha}c_{i\beta}(f_i - f_i^{eq} + F_i/2) = -2\rho c_s^2\tau S_{\alpha\beta}$
+for the pre-collision populations (BGK, TRT and MRT alike); the solver pulls
+the pre-collision populations of the next step to evaluate it, so this
+strain rate belongs to the state one step after `velocity()`. In a steady
+Poiseuille flow it matches the exact value to 1e-10.
+
+**Vortex criteria from the eigenvalues of $G$.** The cubic
+$\lambda^3 + P\lambda^2 + Q\lambda + R = 0$ is solved per cell with
+Cardano's formula written without cancellation. Its discriminant is the
+Δ criterion of Chong, Perry & Cantwell (1990). Where there is a complex pair
+$\lambda_{cr} \pm i\lambda_{ci}$ and a real eigenvalue with unit
+eigenvector $\mathbf r$ ($\boldsymbol\omega\cdot\mathbf r > 0$), the Liutex
+(Rortex) vector of Liu et al. (2018) is $R\,\mathbf r$ with
+$R = \boldsymbol\omega\cdot\mathbf r - \sqrt{(\boldsymbol\omega\cdot\mathbf r)^2 - 4\lambda_{ci}^2}$
+(Wang et al. 2019), twice the angular speed of the local rigid rotation;
+$R = 0$ elsewhere. The normalized criteria are
+$\Omega = |W|^2/(|S|^2 + |W|^2 + \varepsilon)$ (Liu et al. 2016) and
+$\Omega_R = \beta^2/(\alpha^2 + \beta^2 + \varepsilon)$ with
+$\beta = \boldsymbol\omega\cdot\mathbf r/2$,
+$\alpha = \sqrt{(\boldsymbol\omega\cdot\mathbf r)^2 - 4\lambda_{ci}^2}/2$
+(Dong, Gao & Liu 2019); $\varepsilon$ is 0.001 times the field maximum of
+the numerator minus the other term (Dong et al. 2018).
+
+**Reductions** sum over the fluid cells on the device in double precision
+(also for single-precision solvers): integrals, means, norms, extrema with
+their cell, plane averages and surface integrals, optionally over a box or
+a mask.
+
+**Nusselt number.** For a scalar between two walls normal to the gravity
+axis, four forms that agree for a statistically steady state (Ahlers,
+Grossmann & Lohse 2009): the conductive flux at each wall,
+$1 + \langle u_z T\rangle/(\kappa\Delta T/H)$, and the two exact relations
+$\mathrm{Nu} = 1 + \langle\varepsilon_u\rangle H^4/(\nu^3\mathrm{Ra}\,\mathrm{Pr}^{-2})$,
+$\mathrm{Nu} = \langle\varepsilon_T\rangle H^2/(\kappa\Delta T^2)$. In lattice
+units $H$ is the number of fluid cells between the walls (the walls sit
+half a cell outside). For 2D Rayleigh–Bénard at Ra = 1e4, Pr = 0.71,
+aspect ratio 2 and H = 32 the four forms lie between 2.633 and 2.654;
+Clever & Busse (1974) give 2.661.
+
+**Time averages** accumulate on the device in double, as sums of the
+deviation from the first sample (so the variance of a field with a large
+mean, like the density, keeps its digits), with all second-order products
+for Reynolds stresses and fluxes. When averaging is off the time loop is
+the unmodified one.
+
+**Spectra and PDFs** use NumPy or CuPy FFTs and histograms over the
+periodic axes and fluid cells (Welch 1967 for frequency spectra).
+
+**Not yet on refined grids:** each level needs the operators on its own
+spacing plus ghost values at the level interfaces (one-sided differences
+there would lose accuracy); reductions need the overlap between levels
+excluded.
+
+## 20. References
 
 - Begmohammadi A., Haghani-Hassan-Abadi R., Fakhari A., Bolster D. (2020)
   Study of phase-field lattice Boltzmann models based on the conservative
@@ -1263,3 +1335,40 @@ $\partial_t p^* = -\nabla\cdot\mathbf u \ne 0$. Two rules follow:
 - Wang Z., Fan J., Luo K. (2008) Combined multi-direct forcing and immersed
   boundary method for simulating flows with moving particles.
   *Int. J. Multiphase Flow* 34, 283.
+
+Post-processing (§19):
+
+- Ahlers G., Grossmann S., Lohse D. (2009) Heat transfer and large scale
+  dynamics in turbulent Rayleigh-Bénard convection. *Rev. Mod. Phys.* 81, 503.
+  (Checked.)
+- Chong M. S., Perry A. E., Cantwell B. J. (1990) A general classification of
+  three-dimensional flow fields. *Phys. Fluids A* 2, 765. (Checked.)
+- Clever R. M., Busse F. H. (1974) Transition to time-dependent convection.
+  *J. Fluid Mech.* 65, 625. (Nu = 2.661 as quoted by Fei & Luo,
+  arXiv:1610.07114, Table III; journal details from memory.)
+- Dong X., Wang Y., Chen X., Dong Y., Zhang Y., Liu C. (2018) Determination
+  of epsilon for Omega vortex identification method. *J. Hydrodyn.* 30, 541.
+  (The ε rule is confirmed from citing papers only.)
+- Dong X., Gao Y., Liu C. (2019) New normalized Rortex/vortex identification
+  method. *Phys. Fluids* 31, 011701, doi 10.1063/1.5066016. (Checked.)
+- Hunt J. C. R., Wray A. A., Moin P. (1988) Eddies, streams, and convergence
+  zones in turbulent flows. Center for Turbulence Research Report CTR-S88, 193.
+  (From memory, unverified.)
+- Jeong J., Hussain F. (1995) On the identification of a vortex.
+  *J. Fluid Mech.* 285, 69. (From memory, unverified.)
+- Liu C., Wang Y., Yang Y., Duan Z. (2016) New omega vortex identification
+  method. *Sci. China Phys. Mech. Astron.* 59, 684711. (Checked.)
+- Liu C., Gao Y., Tian S., Dong X. (2018) Rortex — a new vortex vector
+  definition and vorticity tensor and vector decompositions. *Phys. Fluids*
+  30, 035103. (From memory, unverified.)
+- Liu J., Liu C. (2019) Modified normalized Rortex/vortex identification
+  method. *Phys. Fluids* 31, doi 10.1063/1.5109437. (ε of Ω_R; title from
+  memory.)
+- Smith O. K. (1961) Eigenvalues of a symmetric 3 × 3 matrix. *Commun. ACM*
+  4, 168. (From memory, unverified.)
+- Wang Y., Gao Y., Liu J., Liu C. (2019) Explicit formula for the Liutex
+  vector and physical meaning of vorticity based on the Liutex-Shear
+  decomposition. *J. Hydrodyn.* 31, 464. (Checked: eqs. 30-31.)
+- Welch P. D. (1967) The use of fast Fourier transform for the estimation of
+  power spectra. *IEEE Trans. Audio Electroacoust.* 15, 70. (From memory,
+  unverified.)
