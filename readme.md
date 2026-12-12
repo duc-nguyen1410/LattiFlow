@@ -1095,6 +1095,10 @@ moment-based level coupling.
 - **[docs/algorithms/](docs/algorithms/README.md)**: one page per source file,
   with each function's formula, arguments and debugging tips, plus
   flowcharts and figures.
+- **[docs/adjoint-guide.md](docs/adjoint-guide.md)**: tutorial on the discrete
+  adjoint of LBM (gradients for optimization), with a runnable NumPy demo
+  checked against the complex-step derivative. Background for the planned
+  adjoint solver; not in Lattiflow yet.
 
 **Memory:** two copies of the populations plus one byte per cell for the
 geometry: `2 × cells × Q × bytes + cells` (8 bytes for double, 4 for single).
