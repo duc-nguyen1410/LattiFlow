@@ -83,6 +83,7 @@ The force used in steps 3–4 comes from `Forcing::at()`
 | [level_coupling.md](level_coupling.md) | `detail/refined_moments.hpp`, `detail/level_coupling.hpp` | moment records, coarse ↔ fine interpolation and restriction, rescaling |
 | [refined_step.md](refined_step.md) | `detail/refined_step.hpp` | one level's stream + collide; where extra physics goes |
 | [refined_output.md](refined_output.md) | `detail/refined_output.hpp` | density / velocity / scalar of a block cell; zero-copy views and probes per level |
+| [refined_ibm.md](refined_ibm.md) | `detail/refined_ibm.hpp` | immersed bodies on refined grids (one level per body, block lookup, level-0 units); tutorial: [../refined-ibm-guide.md](../refined-ibm-guide.md) |
 | [vtk.md](vtk.md) | `src/vtk.cpp` | ParaView output |
 | [mpi.md](mpi.md) | `src/mpi.cpp`, `detail/halo.hpp` | MPI domain decomposition (slabs in x, ghost planes) |
 | [derivatives.md](derivatives.md) | `detail/derivatives.hpp` | post-processing: derivatives, strain rate, vortex criteria (Q, λ2, Liutex, Ω, Δ), wall shear, stream function |

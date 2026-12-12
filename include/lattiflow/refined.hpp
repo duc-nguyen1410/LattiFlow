@@ -48,7 +48,9 @@ struct RefineBox {
   std::array<double, 3> hi{0.0, 0.0, 0.0};
   int level = 1;
 };
-// Refine every block that contains cells with boundary id `id` to `level`.
+// Refine every block that contains cells with boundary id `id` to `level`
+// (an immersed body's id: every block within 4 cells of that level, plus half
+// a level-0 cell, of the box around the body).
 struct RefineNear {
   CellId id = 1;
   int level = 1;
@@ -182,6 +184,38 @@ class RefinedSolver {
   // device: (steps / every) x n x (1 + dim + num_scalars) values.
   virtual std::vector<double> run_probes(int steps, const std::vector<std::array<int, 3>>& cells,
                                          int level, int every = 1) = 0;
+
+  // ---- immersed bodies (IBM) ------------------------------------------------
+  // Add a body (2D: polygon, 3D: triangle mesh; placement in level-0 units)
+  // that acts through the immersed boundary method, as Solver::add_geometry
+  // with WallMethod::IBM (Auto means IBM here; Interpolated / Staircase are
+  // refused: static bounce-back bodies go in the geometry of build()). The
+  // body runs on the finest level that holds its centre, with markers at
+  // that level's resolution, and is forced and moved at every step of that
+  // level. Every cell within 3 cells (of that level) of the body's box must
+  // be on that level: add the body before build() and refine around it with
+  // Refinement::near {id, level} (or a RefineBox covering the path of a
+  // moving body); otherwise add_geometry() / run() throw. Returns the body's
+  // id (no cell is marked with it). Spring mounts are not supported yet.
+  virtual CellId add_geometry(const Mesh& mesh, const GeometryOptions& options = {}) = 0;
+  virtual CellId add_geometry(const Polygon& polygon, const GeometryOptions& options = {}) = 0;
+  // Everything below is in level-0 lattice units: positions in level-0
+  // cells, velocities in lattice units (the same number on every level),
+  // angular velocity per level-0 step, force and torque per level-0 step
+  // (2D: per unit length of one level-0 cell).
+  // Force (fx, fy, fz) and torque (tx, ty, tz) about `centre` on body `id`:
+  // minus the marker forces plus the inertia of the enclosed fluid, as
+  // Solver::boundary_force, averaged over the 2^L steps of the body's level
+  // in the last level-0 step.
+  virtual std::array<double, 6> boundary_force(CellId id,
+                                               std::array<double, 3> centre = {0.0, 0.0, 0.0}) const = 0;
+  virtual void set_body_motion(CellId id, std::array<double, 3> velocity,
+                               std::array<double, 3> angular_velocity = {0.0, 0.0, 0.0}) = 0;
+  virtual std::array<double, 3> body_position(CellId id) const = 0;
+  virtual std::array<double, 3> body_displacement(CellId id) const = 0;
+  virtual std::array<double, 3> body_velocity(CellId id) const = 0;
+  // Level the body runs on (-1 before build()).
+  virtual int body_level(CellId id) const = 0;
 
   // ---- performance of the last run() call --------------------------------
   virtual double last_run_seconds() const = 0;

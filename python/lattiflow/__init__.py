@@ -1315,6 +1315,72 @@ class RefinedSolver:
         self._c.update_porous(int(id), float(porosity), float(permeability),
                               -1.0 if forchheimer is None else float(forchheimer))
 
+    def add_geometry(self, shape, scale: float = 1.0, offset=0.0, method: str = "ibm",
+                     velocity=None, angular_velocity=None) -> int:
+        """Add an immersed-boundary (IBM) body and return its id.
+
+        As :meth:`Solver.add_geometry` with ``method="ibm"`` ("auto" means
+        "ibm" here; static bounce-back bodies go in the ``geometry`` of
+        :meth:`build`). shape: 2D polygon (array (n, 2)), 3D :class:`Mesh`,
+        ``(vertices, triangles)`` or an STL path; scale, offset: placement in
+        level-0 cells. The body runs on the finest level that holds its
+        centre, with markers at that level's resolution, forced and moved at
+        every step of that level. Every cell within 3 cells (of that level)
+        of the body must be on that level: add the body *before*
+        :meth:`build` and refine around it with ``refine_near={id: level}``
+        (a moving body also needs a ``refine`` box over its path).
+        velocity, angular_velocity: prescribed motion in level-0 lattice
+        units (angular velocity per level-0 step). Spring mounts: not yet.
+        """
+        off = [float(offset)] * 3 if _np.isscalar(offset) else [float(o) for o in offset]
+        off = (off + [0.0] * 3)[:3]
+        v, w = Solver._motion(self, velocity, angular_velocity)
+        if isinstance(shape, (str, _os.PathLike)):
+            shape = load_stl(shape)
+        elif isinstance(shape, tuple) and len(shape) == 2:
+            shape = Mesh(*shape)
+        if isinstance(shape, Mesh):
+            return self._c.add_geometry_mesh(_np.ascontiguousarray(shape.vertices).ravel(),
+                                             _np.ascontiguousarray(shape.triangles).ravel(),
+                                             float(scale), off, method, v, w)
+        pts = _np.asarray(shape, dtype=_np.float64)
+        if pts.ndim != 2 or pts.shape[1] != 2:
+            raise ValueError("2D shapes are polygons: an array of shape (n, 2)")
+        return self._c.add_geometry_polygon(_np.ascontiguousarray(pts).ravel(), float(scale),
+                                            off, method, v, w)
+
+    def set_body_motion(self, id: int, velocity=None, angular_velocity=None) -> None:
+        """Change the prescribed motion of an IBM body (level-0 units: lattice
+        velocity, angular velocity per level-0 step)."""
+        v, w = Solver._motion(self, velocity, angular_velocity)
+        self._c.set_body_motion(int(id), v, w)
+
+    def body_position(self, id: int):
+        """Current centre (surface centroid) of an IBM body, level-0 units."""
+        return _np.array(self._c.body_position(int(id)))[: self.dim]
+
+    def body_displacement(self, id: int):
+        """Centre of an IBM body minus its centre when it was placed (level-0 units)."""
+        return _np.array(self._c.body_displacement(int(id)))[: self.dim]
+
+    def body_velocity(self, id: int):
+        """Current velocity of an IBM body (lattice units)."""
+        return _np.array(self._c.body_velocity(int(id)))[: self.dim]
+
+    def body_level(self, id: int) -> int:
+        """Level an IBM body runs on (-1 before :meth:`build`)."""
+        return self._c.body_level(int(id))
+
+    def boundary_force(self, id: int, centre=(0.0, 0.0, 0.0)):
+        """Force and torque (about ``centre``) on IBM body ``id``: minus the
+        marker forces plus the inertia of the enclosed fluid, averaged over
+        the steps of its level in the last level-0 step; level-0 units per
+        level-0 step (2D: per level-0 cell of length). Returns ``(force,
+        torque)``: torque is a number in 2D, a 3-vector in 3D."""
+        c = (list(centre) + [0.0] * 3)[:3]
+        r = _np.array(self._c.boundary_force(int(id), [float(v) for v in c]))
+        return r[: self.dim], (r[5] if self.dim == 2 else r[3:])
+
     def build(self, geometry=None, refine=(), refine_near=None) -> None:
         """Create the blocks (once; the refinement is static).
 
@@ -1326,7 +1392,8 @@ class RefinedSolver:
         refine: list of ``(lo, hi, level)`` boxes in level-0 units; blocks
             overlapping a box are refined to that level.
         refine_near: ``{boundary_id: level}``: refine every block containing
-            cells of that boundary to the level.
+            cells of that boundary to the level; with the id of an IBM body
+            (:meth:`add_geometry`), every block near the body.
         Neighbouring blocks differ by at most one level (added automatically).
         """
         fn = None

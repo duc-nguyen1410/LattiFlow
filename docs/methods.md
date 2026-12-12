@@ -1028,6 +1028,43 @@ solver's speed per cell update (more kernel launches and the interface work).
 see [algorithms/refinement.md](algorithms/refinement.md). API in
 `include/lattiflow/refined.hpp`.
 
+### 14.7 Immersed bodies on refined grids
+
+IBM bodies (§13, prescribed motion) can be added to a `RefinedSolver` with
+`add_geometry()` (2D polygons, 3D meshes). Tutorial with every formula and the
+validation: [refined-ibm-guide.md](refined-ibm-guide.md).
+
+- **One body, one level.** A body lives on the level of the leaf block that
+  contains its centre; its markers are made at that level's resolution
+  (spacing 0.7 and retraction 0.5 in that level's cells). Every block within
+  3 cells of the body's bounding box (delta support 2 + 1) must belong to that
+  level, so no marker touches an interface; this is checked at placement
+  (`ValueError` / `std::invalid_argument`) and before every substep
+  (`RuntimeError` when a moving body leaves its region).
+  `Refinement::near {id, level}` with the body's id refines the blocks within
+  $R_0 + 4\cdot 2^{-L} + \tfrac12$ level-0 cells of its centre.
+- **Time stepping.** The multi-direct forcing of §13 runs inside
+  `step_level(L)` after the halo fill and before stream-collide, the markers
+  move after it: $2^L$ times per level-0 step, in level-$L$ units
+  ($\Omega_L = 2^{-L}\Omega_0$; velocities are the same on every level).
+  Only the field access changes: a block lookup replaces the dense array.
+- **Units.** The API uses level-0 units. Force
+  $\mathbf F_0 = 2^{-L(d-1)}\mathbf F_L$, torque $\mathbf T_0 = 2^{-Ld}\mathbf T_L$,
+  averaged over the $2^L$ substeps of the last level-0 step, including the
+  internal-mass term $2^{-L(d-1)}V_{b,L}\Delta\mathbf V$
+  ($V_{b,L} = 2^{dL}V_{b,0}$, exact polygon area or mesh volume).
+- **Validation.** Without refinement the refined solver reproduces `Solver`
+  to round-off; a cylinder at Re 100 and an oscillating cylinder on level 1
+  agree with the uniform fine grid (numbers in the guide, §5).
+- **Not supported:** spring-mounted bodies (roadmap B1), bounce-back methods
+  in `add_geometry()` (static walls stay in the `build()` geometry), bodies
+  across an interface, MPI.
+
+**Code:** `include/lattiflow/detail/refined_ibm.hpp` (`RefinedIbm`,
+`BlockLocator`, `BlockIbmMoments`, `IbmAccumulate`), hooks in
+`refined_impl.hpp` (`step_level`, `ibm_forcing`) and `refined_step.hpp`
+(`RefinedIbmField`); see [algorithms/refined_ibm.md](algorithms/refined_ibm.md).
+
 ## 15. Output: VTK files
 
 Lattiflow writes VTK XML files that ParaView and VisIt open directly.
