@@ -58,8 +58,8 @@ GPU too). Times below are on an RTX 2000 Ada shared with other jobs.
 | [`onset_rbc.py`](ecs/onset_rbc.py) | Rayleigh–Bénard onset: Arnoldi against linear theory and against time stepping; choice of T; odd–even modes (Fig. 3) | 20 s |
 | [`rbc_theory.py`](ecs/rbc_theory.py) | linear theory of the onset (Chebyshev), the reference of `onset_rbc.py` | 17 s |
 | [`hopf_cylinder.py`](ecs/hopf_cylinder.py) | cylinder wake: continuation in Re with stability, the Hopf bifurcation, aliasing, time stepping (Fig. 4) | 13 min |
-| [`cylinder_branches.py`](ecs/cylinder_branches.py) | cylinder wake: steady branch with Arnoldi and shedding-orbit branch in Re, Hopf point, against nekecs (Fig. 6) | `--quick` 10 min; $D = 20$ on a data-centre GPU: 28 min (steady) + 59 min (orbits) |
-| [`continuation_rbc.py`](ecs/continuation_rbc.py) | the roll branch followed down to the onset with the mirror symmetry imposed (Fig. 5) | 50 s |
+| [`cylinder_branches.py`](ecs/cylinder_branches.py) | cylinder wake: steady branch with Arnoldi and shedding-orbit branch in Re, Hopf point, against nekecs (Fig. 5) | `--quick` 10 min; $D = 20$ on a data-centre GPU: 28 min (steady) + 59 min (orbits) |
+| [`continuation_rbc.py`](ecs/continuation_rbc.py) | the roll branch followed down to the onset with the mirror symmetry imposed (Fig. 6) | 50 s |
 | [`symmetry_rbc.py`](ecs/symmetry_rbc.py) | reflections and shifts: commutation, symmetric subspaces, the neutral shift mode | 30 s |
 | [`rbc_box.py`](ecs/rbc_box.py) | the Rayleigh–Bénard box shared by the scripts | – |
 
@@ -794,7 +794,7 @@ domain of `examples/ecs_cylinder.py`.
 
 ![Cylinder wake: leading eigenvalue of the steady wake against Re, and the Strouhal numbers of the linear mode and of the shedding orbit](ecs/cylinder_branches.png)
 
-*Figure 6. Left: growth rate of the leading eigenvalue of the steady wake;
+*Figure 5. Left: growth rate of the leading eigenvalue of the steady wake;
 the dashed line is the Hopf point. Right: frequency of that eigenvalue,
 $\omega/2\pi$ (circles), and of the shedding orbit, $D/(UT)$ (squares),
 against the experimental fit of Williamson (1988). $D = 20$.*
@@ -872,7 +872,7 @@ against the experimental fit of Williamson (1988). $D = 20$.*
 python docs/ecs/cylinder_branches.py --quick          # D = 8, 6 + 3 points, 10 min on the RTX 2000 Ada, under 3 min on an A30
 python docs/ecs/cylinder_branches.py --branch eq      # steady branch, D = 20 (GPU, CuPy)
 python docs/ecs/cylinder_branches.py --branch po      # orbit branch, D = 20 (GPU, CuPy)
-python docs/ecs/cylinder_branches.py --plot           # redraw Figure 6 from the CSVs
+python docs/ecs/cylinder_branches.py --plot           # redraw Figure 5 from the CSVs
 ```
 
 The saved points go to `runs/ecs_branches/D20` (`--runs` changes it). The
@@ -956,7 +956,7 @@ moves it to its mirror-symmetric phase (§6), and follows it with
 
 ![Roll branch: Nusselt number and leading growth rate against Ra](ecs/continuation_rbc.png)
 
-*Figure 5. (a) Nu along the branch (21 points); the dashed line is a
+*Figure 6. (a) Nu along the branch (21 points); the dashed line is a
 straight-line fit near the onset. (b) Leading growth rate (shift mode
 removed) and $-2\sigma$, $\sigma$ the growth rate of the conduction state
 (from `onset_rbc.py`).*
@@ -1326,7 +1326,7 @@ tool; volume and page numbers were not checked by the tool. Entries marked
 - Williamson C. H. K. (1988) Defining a universal and continuous
   Strouhal–Reynolds number relationship for the laminar vortex shedding of a
   circular cylinder. *Phys. Fluids* 31, 2742–2744. (The fit
-  St = −3.3265/Re + 0.1816 + 1.6·10⁻⁴ Re of Figure 6, as nekecs plots it;
+  St = −3.3265/Re + 0.1816 + 1.6·10⁻⁴ Re of Figure 5, as nekecs plots it;
   the formula itself was not checked against the paper.)
 
 Software: DECS (github.com/duc-nguyen1410/decs), whose `ecs_core` this layer
