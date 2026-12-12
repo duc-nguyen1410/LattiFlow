@@ -164,7 +164,7 @@ def steady(D, res, runs, arnoldi_n, krylov):
         subspace = "full"
         if k is None:   # sound modes in the way: retry among modes antisymmetric in y (as the shedding mode)
             log.info(f"Re {re}: no converged vortical mode in the full space (Ritz residuals "
-                     f"{np.array2string(st.residual[:16], precision=0)}); Arnoldi on R v = -v")
+                     f"{np.array2string(st.residual[:16], formatter={"float_kind": lambda v: f"{v:.0e}"})}); Arnoldi on R v = -v")
             st, k, frac = arnoldi(fmap, x, T, mode, arnoldi_n, symmetry=lambda v: -fmap.reflect(v, 1))
             subspace = "antisymmetric"
         row = dict(Re=re, subspace=subspace, arnoldi_steps=int(len(st.growth_rate) + st.odd_even),
@@ -173,7 +173,7 @@ def steady(D, res, runs, arnoldi_n, krylov):
                             for l, r_, fr in zip(st.growth_rate[:16], st.residual[:16], frac)])
         if k is None:
             log.info(f"Re {re}: no converged vortical mode among the 16 leading (density shares "
-                     f"{np.round(frac, 2)}, Ritz residuals {np.array2string(st.residual[:16], precision=0)})")
+                     f"{np.round(frac, 2)}, Ritz residuals {np.array2string(st.residual[:16], formatter={"float_kind": lambda v: f"{v:.0e}"})})")
         else:
             lam = st.growth_rate[k] * spu
             row.update(growth=float(lam.real), omega=float(abs(lam.imag)), ritz=float(st.residual[k]),
