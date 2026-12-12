@@ -8,7 +8,8 @@ with every function explained, in [algorithms/](algorithms/README.md).
 ## 1. The big picture
 
 ```
-Python (lattiflow package)      python/lattiflow/__init__.py              NumPy in / out, docstrings
+Python (lattiflow package)      python/lattiflow/__init__.py              NumPy / DLPack in / out, docstrings
+                                python/lattiflow/ecs.py                   Newton, Arnoldi, continuation
    │
 nanobind bindings               python/src/bindings.cpp                   thin layer, no logic
    │
@@ -26,7 +27,8 @@ Kokkos kernels (internal)       include/lattiflow/detail/stencils.hpp     veloci
                                 include/lattiflow/detail/<step>.hpp       one file per algorithm step
                                                                           (see the table in §2)
                                 include/lattiflow/detail/solver_impl.hpp  regular solver class
-                                include/lattiflow/detail/ibm.hpp          immersed boundary
+                                include/lattiflow/detail/ibm.hpp          immersed boundary (kernels)
+                                include/lattiflow/detail/ibm_markers.hpp  IBM markers, body motion
                                 include/lattiflow/detail/refined_impl.hpp refined solver
 ```
 
@@ -54,7 +56,7 @@ CUDA compiler.
    | `collision.hpp` | `collide()`: BGK + Guo source | §4, §5 |
    | `scalar.hpp` | scalar equilibrium, boundaries, `ScalarSet::update()` | §7 |
    | `time_step.hpp` | `flow_cell()` (steps 1–4 for one cell) and the `StreamCollide` kernel | §4 |
-   | `fields.hpp` | initial fields and outputs (ρ, u, total mass) | §3 |
+   | `fields.hpp` | initial fields and outputs (ρ, u, point probes, total mass) | §3 |
    | `momentum_exchange.hpp` | force and torque on walls | §12 |
 
    `time_step.hpp` is the heart of the code: `flow_cell()` reads like the
@@ -98,7 +100,10 @@ CUDA compiler.
 
 Results (`density()`, `velocity()`, ...) are computed on demand from the
 populations by small kernels (`compute_moments()`, `compute_scalar()`) and
-copied to the host.
+copied to the host. `device_density()` etc. run the same kernels into a
+solver-owned device buffer and hand out a view of it instead (no copy;
+`DeviceArray`, exposed to Python through DLPack); `probe()` / `run_probes()`
+evaluate the same per-cell code at a few cells only (`probe_cells()`).
 
 ## 4. Templates you will meet
 
@@ -164,6 +169,7 @@ feature is used.
 | immersed boundary | `tests/test_ibm.cpp` | `test_ibm.py` | |
 | refinement | `tests/test_refined.cpp`, `test_refined_3d.cpp` | `test_refined.py` | `examples/cylinder_refined.py` |
 | VTK output | | `test_vtk.py` | |
+| exact coherent structures | | `test_ecs.py` | `examples/ecs_onset.py`, `examples/ecs_rbc_validation.py`, `examples/ecs_cylinder.py` |
 
 ## 8. Adding something new
 

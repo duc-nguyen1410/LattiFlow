@@ -25,6 +25,34 @@ u = sim.velocity()                                     # NumPy, shape (2, 800, 2
 *`examples/cylinder.py`, Re = 100: 60 000 steps take about 4 s of solver time on an
 RTX 2000 Ada (single precision), 11 s including 3 000 field copies for the probe.*
 
+![Cylinder wake in 2D, Rayleigh–Bénard convection and salt fingers in 3D](docs/lattiflow3d.gif)
+
+*Top: vorticity behind a cylinder. Bottom: the temperature (left) and salinity
+(right) fields drawn as volumes, with values near the mean transparent. All
+three ran in single precision on one RTX 2000 Ada
+([MP4 version](docs/lattiflow3d.mp4)):*
+
+| Case | Lattice, grid | Time steps | Solver time | Speed |
+|---|---|---|---|---|
+| Cylinder wake, Re = 150 | D2Q9, 2048 × 512 (1.0 M cells) | 74 000 | 30 s | 2 630 MLUPS |
+| Rayleigh–Bénard, Ra = 3 × 10⁵, Pr = 0.71 | D3Q19 + D3Q7, 192 × 192 × 98 (3.6 M cells) | 54 000 | 3.5 min | 936 MLUPS |
+| Salt fingers, Ra_S = 2 × 10⁵, Le = 4, density ratio 2 | D3Q19 + 2 × D3Q7, 192 × 192 × 98 (3.6 M cells) | 160 000 | 13.8 min | 700 MLUPS |
+
+To make it again (inside the `LattiFlow` env, after `bash scripts/build.sh release`;
+the 3D panels are rendered with VTK, the animation needs ffmpeg:
+`conda install -c conda-forge ffmpeg`):
+
+```bash
+export PYTHONPATH=$PWD/build/release/python
+python examples/wake2d.py                     # build/media/wake2d/
+python examples/convection3d.py --case rbc    # build/media/rbc3d/ (fields saved as .npy)
+python examples/convection3d.py --case fingers
+python examples/make_3d_animation.py          # docs/lattiflow3d.gif and .mp4
+```
+
+`python examples/render3d.py build/media/fingers3d` redraws the 3D frames from
+the saved fields (to change colours or opacity) without rerunning.
+
 ## Status
 
 | | |
@@ -39,6 +67,7 @@ RTX 2000 Ada (single precision), 11 s including 3 000 field copies for the probe
 | Bodies | STL meshes (3D) and polygons (2D): static bodies with interpolated bounce-back; moving bodies (prescribed translation + rotation) with the immersed boundary method; force and torque |
 | Porous media | REV-scale porous zones (Guo & Zhao 2002 Brinkman–Forchheimer): porosity, permeability, Ergun or custom Forchheimer drag; mixed with clear fluid, walls, scalars and buoyancy; both solvers. Pore-scale: solid grains as wall cells |
 | Grid refinement | separate `RefinedSolver` (D2Q9, D3Q19, D3Q27): static block-structured refinement, blocks of 16^d (or 32^d, 64^d) cells, any number of levels, boxes and automatic refinement around chosen boundaries, local time stepping; scalars and buoyancy included |
+| Exact coherent structures | `lattiflow.ecs` (Python): steady states by Newton–Krylov with a hookstep trust region, linear stability by Arnoldi, parameter continuation; Krylov vectors stay on the GPU when CuPy is installed |
 | Devices | CUDA GPU and OpenMP CPU, **chosen at run time** in the same build |
 | Interfaces | Python package `lattiflow` (NumPy in/out) and C++ library |
 | Output | VTK ImageData (`.vti`, binary) + `.pvd` time series for ParaView / VisIt |
@@ -47,8 +76,9 @@ RTX 2000 Ada (single precision), 11 s including 3 000 field copies for the probe
 ### Roadmap
 1. ~~Library + runtime device/lattice/precision selection + MLUPS timing~~ (done)
 2. ~~Walls, inlets/outlets, body force; Poiseuille + cavity validation~~ (done)
-3. ~~Python package: `pip install`, NumPy in/out~~ (done) · still to do: zero-copy GPU
-   arrays for CuPy/PyTorch, point probes (avoid copying whole fields)
+3. ~~Python package: `pip install`, NumPy in/out~~ (done) · ~~zero-copy GPU
+   arrays for CuPy/PyTorch, point probes (avoid copying whole fields)~~ (done;
+   regular `Solver` only)
 4. ~~VTK output for ParaView~~ (done) · possible later: compressed / parallel (MPI) VTK files
 5. ~~Scalar transport on D2Q5 / D3Q7, carried by the flow~~ (done) ·
    ~~Boussinesq buoyancy with several scalars (thermal and double-diffusive
@@ -63,7 +93,13 @@ RTX 2000 Ada (single precision), 11 s including 3 000 field copies for the probe
    (done) · ~~immersed boundary method, bodies with prescribed motion~~ (done) ·
    next: spring-mounted / free rigid bodies (FSI), IBM on refined grids,
    multiphase flow
-8. Later: TRT / MRT / cumulant / HRR collision (TRT also removes the τ-dependent
+8. Exact coherent structures (`lattiflow.ecs`): ~~Newton–Krylov search for
+   equilibria, Arnoldi stability, parameter continuation, GPU Krylov vectors~~
+   (done) · ~~periodic orbits (period search, Floquet multipliers)~~ (done;
+   cylinder shedding period within 0.26 % of nekecs) · ~~travelling waves and
+   relative periodic orbits (shift search), symmetry constraints
+   (reflections)~~ (done) · next: 3D validation
+9. Later: TRT / MRT / cumulant / HRR collision (TRT also removes the τ-dependent
    wall error in porous zones), LES, MPI
 
 ## Layout
@@ -80,13 +116,17 @@ Lattiflow/
 ├── src/refined.cpp                   refined solver factory (dispatch on the lattice)
 ├── src/refined_<lattice>.cpp         refined kernels per lattice (block sizes 16 / 32 / 64)
 ├── python/lattiflow/__init__.py      Python API (lattiflow.Solver)
+├── python/lattiflow/ecs.py           exact coherent structures: Newton, Arnoldi, continuation
 ├── python/src/bindings.cpp           nanobind bindings -> lattiflow._core
-├── python/tests/                     pytest suite (API, physics, VTK read-back)
+├── python/tests/                     pytest suite (API, physics, VTK read-back, ECS)
 ├── examples/run.cpp                  lattiflow_run: runner / benchmark
 ├── examples/cavity.cpp               lattiflow_cavity: lid-driven cavity vs Ghia et al.
 ├── examples/cylinder.py              flow past a cylinder (Python, vortex street, Strouhal)
 ├── examples/convection.py            Rayleigh–Bénard convection and salt fingers (Python)
 ├── examples/cylinder_refined.py      cylinder on a refined grid vs a uniform fine grid
+├── examples/ecs_onset.py             Rayleigh–Bénard onset by Newton + Arnoldi (lattiflow.ecs)
+├── examples/ecs_rbc_*.py             ECS validation: convection onset and rolls, unstable mode
+├── examples/ecs_cylinder*.py         ECS validation: unstable cylinder wake, eigenmodes, plots
 ├── tests/test_taylor_green.cpp       validation: periodic flow, all lattices/precisions/devices
 ├── tests/test_boundaries.cpp         validation: Poiseuille, Couette, cavity, inlet/outlet
 ├── tests/test_scalar.cpp             validation: passive scalar (diffusion, advection, walls)
@@ -198,6 +238,51 @@ sim.update_boundary(inlet, "velocity", velocity=(0.08, 0, 0))   # e.g. ramp the 
   (`lattiflow.initialize(num_threads=8)` or `LATTIFLOW_NUM_THREADS=8`).
 - At interpreter exit Lattiflow releases every solver and shuts the backend down
   cleanly; it cannot be restarted in the same process afterwards.
+
+### Probes and zero-copy GPU arrays
+
+To follow a signal (e.g. the shedding period of a wake) there is no need to
+copy whole fields: probes are evaluated on the device and only their values
+come back, and `run_probes` records a time series without a Python call per
+step. `device_array` hands out a field where the solver keeps it (GPU memory
+on a GPU) through DLPack, for CuPy, PyTorch or NumPy, without a copy.
+
+```python
+import numpy as np
+import lattiflow
+
+sim = lattiflow.Solver((128, 64), tau=0.6)
+sim.set_uniform(1.0, u=(0.05, 0.0))
+wall = sim.add_boundary("wall")
+x, y = np.indices(sim.shape)
+sim.geometry = np.where((x - 32) ** 2 + (y - 32) ** 2 < 6 ** 2, wall, 0)  # a cylinder
+
+p = sim.probe([(64, 32), (100, 40)])      # p["density"] (2,), p["velocity"] (2, 2)
+rec = sim.run_probes(2000, [(64, 40)], every=10)   # 200 samples, one copy at the end
+uy, t = rec["velocity"][:, 1, 0], rec["time_step"]  # u_y(t) at cell (64, 40)
+
+if sim.device == "gpu":
+    import cupy as xp      # or torch.from_dlpack(...)
+else:
+    xp = np
+u = xp.from_dlpack(sim.device_array("velocity"))     # (2, 128, 64), no copy
+f = xp.from_dlpack(sim.device_array("populations"))  # (128, 64, 9), the state itself
+print(float(np.max(uy)), float(xp.abs(u).max()), f.dtype)
+```
+
+- Probes take integer cells (for a point, its nearest cell) and return
+  exactly what `density()`, `velocity()` and `scalar()` give there.
+  `rec["scalar"]` holds the scalars, `(samples, num_scalars, cells)`.
+- `device_array("density" | "velocity" | "scalar")` is computed into one
+  device buffer per quantity, which the next call for the same quantity
+  overwrites: copy it to keep it.
+- `device_array("populations")` (`field=s` for scalar s) is the solver's own
+  state, valid until the next `run()` or `set_*()` call (the two population
+  buffers swap every step); ask for a new one after each run. Writing to it
+  changes the state; on a GPU, synchronise your stream before `run()`.
+  Axes are as in `populations()`; memory order is in the strides (x fastest
+  on GPUs), precision is the solver's (`float32` in single precision).
+- The arrays keep the solver alive; `lattiflow.finalize()` frees them.
 
 ## Output for ParaView
 
@@ -528,6 +613,84 @@ the total mass drifts by O(Ma²), about −2·10⁻⁹ per level-0 step at u = 0
 Pressure boundaries hold the mass fixed; for long runs in closed domains keep
 this in mind.
 
+## Exact coherent structures
+
+`lattiflow.ecs` finds steady states that time stepping cannot reach (unstable
+ones included) and their linear stability. The flow map F^T runs T time steps
+of the solver; a steady state solves x = F^T(x). Newton's method solves it with
+GMRES, using one flow map per Krylov vector (Jacobian by finite differences)
+and a hookstep trust region; Arnoldi on the same linearised flow map gives the
+leading eigenvalues. The algorithms follow
+[DECS](https://github.com/duc-nguyen1410/decs).
+
+```python
+import numpy as np
+import lattiflow
+from lattiflow import ecs
+
+sim = ...                                  # any lattiflow.Solver, set up as usual
+steps = 501                                # flow-map time T: an odd number of steps
+fmap = ecs.FlowMap(sim)                    # state = populations at the fluid cells
+x0 = fmap.state()
+eq = ecs.newton(fmap, x0, steps, tol=1e-10 * np.linalg.norm(x0))
+st = ecs.stability(fmap, eq.x, steps, n=60) # n = most Arnoldi steps
+print(st.growth_rate[:5])                  # per time step, most unstable first
+```
+
+`examples/ecs_onset.py` is a complete case: the onset of Rayleigh–Bénard
+convection in a few seconds,
+
+```bash
+python examples/ecs_onset.py
+```
+
+```
+Ra 1500: Newton converged (2 iterations), leading growth rate -1.715 kappa/H^2 -> stable
+Ra 1900: Newton converged (2 iterations), leading growth rate +1.354 kappa/H^2 -> unstable
+```
+
+Points to know:
+
+- **Odd T.** The lattice Boltzmann method has odd-even modes that change sign
+  every step. With an even T a period-2 oscillation also solves x = F^T(x).
+  `stability()` leaves these modes out of its result (multiplier a negative
+  real number); their number is in `Stability.odd_even`.
+- **Mass.** In a closed domain (walls, periodic sides) the total mass is
+  conserved and set by the initial state; Newton and Arnoldi then work on
+  perturbations of zero total mass. With an inlet or outlet the boundaries set
+  the mass and nothing is removed. `FlowMap(sim).closed` tells which case applies.
+- **GPU.** The state holds every population of every fluid cell (9 per cell in
+  D2Q9), and Newton keeps `krylov_dim + 1` such vectors. With
+  [CuPy](https://cupy.dev) installed, these vectors stay on the GPU and the
+  linear algebra runs there (4–6× faster for a 10-million-entry state);
+  without it numpy on the CPU is used. Install CuPy into the environment with
+  the CUDA version of the environment, e.g.
+  `conda install -c conda-forge cupy cuda-version=12.4`.
+- **Periodic orbits.** `ecs.newton(fmap, x0, T0, search_period=True)` solves for
+  the state and the period (`result.period`, in time steps, not an integer):
+  F^T for a non-integer T interpolates the states of the last few steps (cubic,
+  every second step), and a phase condition fixes the point on the orbit.
+  `ecs.stability(fmap, orbit.x, orbit.period)` gives the Floquet multipliers;
+  one of them is 1 (the shift along the orbit). Start from a time-stepped
+  state and its period measured from a probe signal.
+- **Travelling waves and symmetries.** Along a periodic axis with a uniform
+  geometry, `ecs.newton(fmap, x0, T, search_shift=0, shift=a0)` solves
+  x = S(a) F^T(x) for the state and the shift a in cells (`result.shift`;
+  a = c T for a wave of speed c; FFT shift of the populations, see
+  `fmap.shift`); add `search_period=True` for a relative periodic orbit, and
+  pass `shift_axis=0, shift=result.shift` to `ecs.stability`. `fmap.reflect(x, axis)`
+  mirrors a state (grid and lattice directions); `symmetry=R` in `newton` /
+  `stability` keeps the search in R x = x (`-R`: R x = −x), and
+  `ecs.parity(R, st.modes)` tells symmetric (+1) from antisymmetric (−1) modes:
+
+  ```python
+  R = lambda v: fmap.reflect(v, 0)          # mirror x about the box centre
+  st = ecs.stability(fmap, eq.x, steps, symmetry=R)
+  print(ecs.parity(R, st.modes))            # +1 for each mode
+  ```
+- `ecs.continuation()` follows a steady state in a parameter (secant predictor,
+  step-size control).
+
 ## Using it from C++
 
 ```cpp
@@ -634,6 +797,11 @@ ParaView uses) and compare it value by value with the solver's arrays.
 | Porous: clear fluid over a porous layer | exact coupled solution | 0.23 % / 0.58 % |
 | Porous: block inside a refined box | regular solver on the fine grid | 9.7·10⁻⁴ |
 | Refined grid: heated cavity Ra = 10⁴, hot and cold walls refined | Nu = 2.243 (de Vahl Davis) | 2.2446 (+0.07 %) |
+| ECS unit tests (`python/tests/test_ecs.py`, CPU and GPU, numpy and CuPy) | GMRES / hookstep on linear systems; Arnoldi on maps with known eigenvalues, odd-even modes left out; Newton on the conduction state and an open channel | all pass; Newton quadratic, conduction state to 10⁻¹², open channel steady to the tolerance |
+| ECS: Rayleigh–Bénard onset, box 2H × H, Newton + Arnoldi, H = 16 / 32 (`examples/ecs_rbc_validation.py --H 16`) | Ra_c = 1707.76 at k_c = 3.117 (the box fixes k = π, slightly higher) | 1718.7 / 1710.9, second order; extrapolated 1708.3 |
+| ECS: convection rolls at Ra = 2500 by Newton, H = 16 / 32 (same script) | long time stepping (30 diffusive times) | Nu 1.474809 vs 1.474807 / 1.474464 vs 1.474463 |
+| ECS: unstable steady wake of a cylinder at Re = 100, D = 20, Newton + Arnoldi (`examples/ecs_cylinder.py --diameter 20`, GPU, about 7 min with CuPy) | nekecs (Nektar++, same domain 59 D × 49 D): recirculation 6.19 D, λ = 0.1270 ± 0.7407i U/D | 6.35 D (+2.6 %), λ = 0.1242 ± 0.7311i (growth −2.2 %, frequency −1.3 %), Ritz residual 1.3·10⁻⁷ |
+| ECS: vortex-shedding periodic orbit of the cylinder at Re = 100, D = 20, Newton with period search (`examples/ecs_cylinder_orbit.py`, GPU, about 25 min) | nekecs: T = 5.98417 D/U (St 0.167108) | T = 5.99953 D/U (St 0.166680, +0.26 %), relative residual 4·10⁻¹², closure after 2 periods 2·10⁻¹¹, Floquet multiplier 1.00004 (shift); other multipliers not converged in 40 Arnoldi steps |
 
 Mass is conserved to round-off: the relative drift stays below 10⁻¹² in double
 precision and reaches 10⁻⁵–10⁻⁴ in single precision over long runs (measured

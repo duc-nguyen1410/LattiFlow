@@ -24,20 +24,57 @@ a short transient.
 
 ## Reading results
 
-### `compute_moments<S, Exec>(f, flags, table, forcing, rho, u, nu)`
-Fills ρ and/or **u** per cell, in double, in C order (pass an empty view to
-skip one). The formulas are those of the kernel ([moments.md](moments.md)),
-including the half force, so the output equals the velocity the collision
-used:
+### `cell_moments<S>(f, flags, table, forcing, nu, x, y, z, rho, ux, uy, uz)`
+ρ and **u** of one cell, in double. `compute_moments` and `probe_cells`
+both call it, so a probe returns exactly what `density()` / `velocity()`
+give at that cell.
 
-- fluid cells: $\rho = \sum_i f_i$, $\mathbf{u} = (\mathbf{j} + \mathbf{F}/2)/\rho$;
-- porous cells: the superficial (Darcy) velocity from `porous_flow()`;
+### `compute_moments<S, Exec>(f, flags, table, forcing, rho, u, nu)`
+Fills ρ and/or **u** per cell (`cell_moments`), in double, in C order (pass
+an empty view to skip one). The stored `f` are post-collision populations $f^*$, whose
+momentum already contains the force, $\mathbf{j}^* = \mathbf{j} + \mathbf{F}$
+(Guo forcing). The kernel's velocity is $\rho\mathbf{u} = \mathbf{j} + \mathbf{F}/2$
+([moments.md](moments.md)), so from $f^*$ it is
+$\rho\mathbf{u} = \mathbf{j}^* - \mathbf{F}/2$ (`velocity_post()` in
+`forcing.hpp`). The output equals the velocity the last collision used:
+
+- fluid cells: $\rho = \sum_i f^*_i$, $\mathbf{u} = (\mathbf{j}^* - \mathbf{F}/2)/\rho$;
+- porous cells: the superficial (Darcy) velocity; $\mathbf{F}$ then includes
+  the drag, so `velocity_post()` solves the same kind of quadratic as
+  `porous_flow()`, with $\mathbf{j}^* - \varepsilon\mathbf{F}_b/2$ in place of
+  $\mathbf{j} + \varepsilon\mathbf{F}_b/2$;
 - boundary cells: their boundary's density and velocity from the table.
+
+### `probe_cells<S, SS, Exec>(f, h, ns, flags, table, forcing, nu, cells, out)`
+Point probes: for each listed cell `cells(p, :) = (x, y, z)` writes
+`out(p, :) = ρ, u_0 … u_{dim-1}, C_0 … C_{ns-1}`, with `cell_moments` and
+`cell_scalar` (scalar.hpp), the per-cell code of the full outputs. One thread
+per probe; only `out` is copied to the host. The solver uses it for
+`probe()` and for `run_probes()`, which writes sample k into row k of a
+(samples, cells, values) device buffer after every `every` steps and copies
+the whole series back once at the end.
 
 ### `sum_populations<S, Exec>(f, flags)`
 $\sum_{\text{fluid cells}} \sum_i f_i$, accumulated in double. For the flow
 populations it is `total_mass()`; for scalar populations it is
 `total_scalar(s)`.
+
+## Zero-copy views (`device_populations()`, `device_density()`, …)
+
+These live in `solver_impl.hpp` (`view_of()`); they hand out a pointer,
+shape and element strides of solver memory (`DeviceArray`), which the Python
+module wraps as a DLPack array (`Solver.device_array()`).
+
+- Populations: the current buffer `f_` (or a scalar's `h`), in the storage
+  precision and the backend's layout: LayoutLeft on GPUs (x fastest, stride
+  1), LayoutRight on CPUs (direction i fastest). The axes are always
+  (x, y, z, i); only the strides differ. `f_` and `f_next_` are swapped
+  every step, so a view shows the current state only until the next `run()`
+  or `set_*()`: after an odd number of steps it shows the other buffer (the
+  state one step earlier). Ask for a new view after every run.
+- Density / velocity / scalar: `compute_moments` / `compute_scalar` into a
+  float64, C-order buffer the solver allocates on first use (one per
+  quantity) and fills again on every call.
 
 ## Debugging tips
 

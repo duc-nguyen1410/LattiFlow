@@ -59,4 +59,17 @@ void copy_cells(const Dst& dst, const Src& src) {
       KOKKOS_LAMBDA(const int x, const int y, const int z) { dst(x, y, z) = src(x, y, z); });
 }
 
+// Copy populations (x, y, z, i) between views of any layout and value type.
+template <class Exec, class Dst, class Src>
+void copy_populations(const Dst& dst, const Src& src) {
+  const int nx = dst.extent(0), ny = dst.extent(1), nz = dst.extent(2), q = dst.extent(3);
+  using T = typename Dst::non_const_value_type;
+  Kokkos::parallel_for(
+      "lattiflow::copy_populations",
+      Kokkos::MDRangePolicy<Exec, Kokkos::Rank<3>>({0, 0, 0}, {nx, ny, nz}),
+      KOKKOS_LAMBDA(const int x, const int y, const int z) {
+        for (int i = 0; i < q; ++i) dst(x, y, z, i) = T(src(x, y, z, i));
+      });
+}
+
 }  // namespace lattiflow::detail

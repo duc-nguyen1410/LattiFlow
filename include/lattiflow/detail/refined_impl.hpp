@@ -1613,18 +1613,20 @@ class RefinedKokkosSolver final : public RefinedSolver {
               for (int k = 0; k < sc.n_buoyant; ++k)
                 for (int a = 0; a < 3; ++a) F[a] += double(sc.buoy.b[k][a]) * sc.c[k](p, b);
             }
-            if (id >= kFirstPorousId) {  // superficial (Darcy) velocity
+            // g holds post-collision populations: rho u = j* - F/2 (forcing.hpp);
+            // in porous zones the superficial (Darcy) velocity
+            const bool porous = id >= kFirstPorousId;
+            double eps = 1, nuk = 0, fe = 0;
+            if (porous) {
               const auto e = t(id);
-              const double j[3] = {jx, jy, jz};
-              double uu[3], Ft[3];
-              porous_flow(rho, j, F, double(e.porosity), nu * double(e.inv_k) * lv * lv,
-                          double(e.fe) * lv, uu, Ft);
-              for (int a = 0; a < 3; ++a) d(b, r, a) = uu[a];
-              return;
+              eps = e.porosity;
+              nuk = nu * double(e.inv_k) * lv * lv;
+              fe = double(e.fe) * lv;
             }
-            d(b, r, 0) = (jx + 0.5 * F[0]) / rho;
-            d(b, r, 1) = (jy + 0.5 * F[1]) / rho;
-            d(b, r, 2) = (jz + 0.5 * F[2]) / rho;
+            const double j[3] = {jx, jy, jz};
+            double uu[3];
+            velocity_post(rho, j, F, porous, eps, nuk, fe, uu);
+            for (int a = 0; a < 3; ++a) d(b, r, a) = uu[a];
           });
       return Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), d);
     }
@@ -1664,7 +1666,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
             jy += gi * S::cy(i);
             jz += gi * S::cz(i);
           }
-          const double ru[3] = {jx + 0.5 * fx, jy + 0.5 * fy, jz + 0.5 * fz};  // rho u
+          const double ru[3] = {jx - 0.5 * fx, jy - 0.5 * fy, jz - 0.5 * fz};  // rho u from f*
           const double cv = per_cell ? double(vals(p, b)) : uniform;
           c(p, b) = Real(cv);
           for (int i = 0; i < SS::Q; ++i) {

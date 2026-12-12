@@ -48,6 +48,32 @@ std::vector<T> to_vector(const FlatIn<T>& a) {
   return std::vector<T>(a.data(), a.data() + a.shape(0));
 }
 
+// A view of solver memory as a framework-neutral array (DLPack: __dlpack__,
+// __dlpack_device__; numpy / cupy / torch .from_dlpack), no copy. It keeps the
+// Python solver `owner` alive. Axis `drop` (the z axis of a 2D solver) is
+// removed, or none if drop < 0.
+nb::ndarray<nb::array_api> wrap(const lattiflow::DeviceArray& a, int drop, nb::handle owner) {
+  std::vector<std::size_t> shape;
+  std::vector<std::int64_t> strides;
+  for (int k = 0; k < int(a.shape.size()); ++k) {
+    if (k == drop) continue;
+    shape.push_back(std::size_t(a.shape[k]));
+    strides.push_back(a.strides[k]);
+  }
+  return nb::ndarray<nb::array_api>(a.data, shape.size(), shape.data(), owner, strides.data(),
+                       a.bits == 32 ? nb::dtype<float>() : nb::dtype<double>(),
+                       a.gpu ? nb::device::cuda::value : nb::device::cpu::value, a.device_id);
+}
+
+// Probe cells from an (n, 3) int array (z = 0 in 2D).
+std::vector<std::array<int, 3>> to_cells(const FlatIn<int>& c) {
+  if (c.shape(0) % 3) throw std::invalid_argument("probe cells need (x, y, z) triples");
+  std::vector<std::array<int, 3>> cells(c.shape(0) / 3);
+  for (std::size_t k = 0; k < cells.size(); ++k)
+    cells[k] = {c.data()[3 * k], c.data()[3 * k + 1], c.data()[3 * k + 2]};
+  return cells;
+}
+
 lattiflow::BoundaryType parse_boundary(const std::string& kind) {
   if (kind == "wall") return lattiflow::BoundaryType::Wall;
   if (kind == "velocity" || kind == "inlet") return lattiflow::BoundaryType::Velocity;
@@ -385,6 +411,41 @@ NB_MODULE(_core, m) {
       .def("density", [](const PySolver& p) { return to_numpy(p.s().density()); })
       .def("velocity", [](const PySolver& p) { return to_numpy(p.s().velocity()); })
       .def("total_mass", [](const PySolver& p) { return p.s().total_mass(); })
+      // full state
+      .def("populations", [](const PySolver& p, int field) { return to_numpy(p.s().populations(field)); })
+      .def("set_populations",
+           [](PySolver& p, const FlatIn<double>& v, int field) {
+             p.s().set_populations(std::vector<double>(v.data(), v.data() + v.size()), field);
+           })
+      .def("set_tau", [](PySolver& p, double tau) { p.s().set_tau(tau); })
+      .def("set_scalar_diffusivity",
+           [](PySolver& p, int s, double d) { p.s().set_scalar_diffusivity(s, d); })
+      // zero-copy views (DLPack) and point probes
+      .def("device_array",
+           [](PySolver& p, const std::string& what, int field) {
+             lattiflow::Solver& s = p.s();
+             const bool d2 = s.dim() == 2;
+             if (what == "populations") return wrap(s.device_populations(field), d2 ? 2 : -1, nb::find(&p));
+             if (what == "density") return wrap(s.device_density(), d2 ? 2 : -1, nb::find(&p));
+             if (what == "velocity") return wrap(s.device_velocity(), d2 ? 3 : -1, nb::find(&p));
+             if (what == "scalar") return wrap(s.device_scalar(field), d2 ? 2 : -1, nb::find(&p));
+             throw std::invalid_argument("unknown array '" + what +
+                                         "' (use populations, density, velocity or scalar)");
+           })
+      .def("probe",
+           [](const PySolver& p, const FlatIn<int>& cells) {
+             return to_numpy(p.s().probe(to_cells(cells)));
+           })
+      .def("run_probes",
+           [](PySolver& p, int steps, const FlatIn<int>& cells, int every) {
+             const auto c = to_cells(cells);
+             std::vector<double> v;
+             {
+               nb::gil_scoped_release unlocked;  // as in run()
+               v = p.s().run_probes(steps, c, every);
+             }
+             return to_numpy(std::move(v));
+           })
       .def(
           "write_vtk",
           [](const PySolver& p, const std::string& path, const std::vector<std::string>& fields,

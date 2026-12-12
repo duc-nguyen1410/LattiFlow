@@ -26,7 +26,8 @@ Contents
 14. [Grid refinement (RefinedSolver)](#14-grid-refinement-refinedsolver)
 15. [Output: VTK files](#15-output-vtk-files)
 16. [Implementation notes (GPU / CPU)](#16-implementation-notes-gpu--cpu)
-17. [References](#17-references)
+17. [Exact coherent structures (Newton, Arnoldi, continuation)](#17-exact-coherent-structures-newton-arnoldi-continuation)
+18. [References](#18-references)
 
 ---
 
@@ -736,7 +737,100 @@ Lattiflow writes VTK XML files that ParaView and VisIt open directly.
   `2 × cells × Q × bytes + cells`. A grid that does not fit is rejected before
   allocation with a clear message.
 
-## 17. References
+## 17. Exact coherent structures (Newton, Arnoldi, continuation)
+
+**State and flow map.** The state $x$ holds the populations entering the next
+time step at the active cells (fluid and porous; wall cells never change), the
+flow populations first, then those of each scalar. The flow map $F^T(x)$ runs
+$T$ time steps from $x$. Stored populations are the textbook $f_i$, so $x$
+contains the macroscopic fields and their non-equilibrium parts.
+
+**Steady states** solve $G(x) = x - F^T(x) = 0$. Newton's step $\delta x$
+solves $(DF^T - I)\,\delta x = x - F^T(x)$ (Viswanath 2007):
+
+- **Jacobian-vector products** by a forward difference,
+  $DF^T(x)\,v \approx [F^T(x + h v) - F^T(x)]/h$ with $h = 10^{-7}/\lVert v\rVert$:
+  one flow map per Krylov vector.
+- **GMRES** (Saad & Schultz 1986) builds the Krylov basis
+  $Q$ with Arnoldi's recurrence $A Q_k = Q_{k+1} H_k$. Each new vector is made
+  orthogonal to the basis by classical Gram–Schmidt applied twice.
+- **Hookstep.** After every GMRES step the step is
+  $\delta x = Q_k w$ with $w$ minimising $\lVert H_k w + \beta e_1\rVert$
+  subject to $\lVert w\rVert \le r$ (trust region of radius $r$).
+- **Trust region.** If the true residual does not fall, $r$ is halved and the
+  hookstep solved again. The next radius follows from
+  actual / predicted reduction: doubled above 0.75 (step on the boundary),
+  halved below 0.25.
+
+**Periodic orbits** solve $x = F^T(x)$ with the period $T$ unknown. $T$ is a
+real number of steps: with $n_0$ odd and $T - n_0 \in [2, 4)$, $F^T(x)$ is the
+cubic through $F^{n_0}(x), F^{n_0+2}(x), F^{n_0+4}(x), F^{n_0+6}(x)$ at $T$ (error
+$O((2\omega)^4)$ for a frequency $\omega$ per step). The stride of 2 keeps an
+odd-even mode at multiplier $-1$. The unknowns are $(x, cT)$ with $c = \lVert
+\dot x\rVert$ per step; Newton's system gains the column $\partial F^T/\partial T$
+(the derivative of the cubic) and the phase condition
+$\langle \dot x, \delta x\rangle = 0$, $\dot x = (-3x + 4F^2(x) - F^4(x))/4$.
+Floquet multipliers are the eigenvalues of $DF^T$ at the orbit (Arnoldi as
+below); one is 1, the shift along the orbit.
+
+**Travelling waves and relative periodic orbits** solve $x = S(a)\,F^T(x)$ with
+the shift $a$ (cells, real) unknown along a periodic axis $s$; $(S(a)x)(s) =
+x(s + a)$, so a wave of speed $c$ has $a = cT$. The shift is spectral: every
+population component (flow and scalars) is Fourier transformed along the axis,
+mode $k$ multiplied by $e^{2\pi i k a/n}$ and transformed back, exact for an
+integer $a$. The geometry must be uniform along the axis (each line fluid or
+one boundary). The unknowns gain $c_s a$, $c_s = \lVert \partial_s x\rVert$
+(spectral derivative, the Nyquist mode dropped), Newton's system the column
+$\partial_s (S F^T x)/c_s$ and the phase condition $\langle\partial_s x, \delta
+x\rangle = 0$; with an unknown period as well it is a relative periodic orbit.
+Stability is that of $D(S(a)F^T)$; the shift gives a multiplier 1.
+
+**Symmetries.** A reflection $R$ about the centre plane of an axis maps cell
+$i \to n - 1 - i$ and moves each population to the mirrored direction
+($c_{i,\text{axis}} \to -c_{i,\text{axis}}$), for the flow and the scalars;
+$R^2 = I$, and $R F^T = F^T R$ when geometry, boundaries and forces are
+mirror-symmetric. Newton and Arnoldi can be restricted to the symmetric
+subspace $Rx = x$ by projecting $x_0$, the residual and every Krylov vector with
+$v \to (v + Rv)/2$ (with $-R$: the antisymmetric subspace). A mode $v$ about a
+symmetric state has parity $\operatorname{Re}\langle v, Rv\rangle/\langle v,
+v\rangle = \pm 1$. An integer shift ($S(n/2)$, say) is a symmetry of the same
+kind.
+
+**Odd-even modes.** The lattice Boltzmann method has modes that change sign
+every time step (Floquet multiplier $-1$; the neutral ones are lattice
+invariants and persist). With an even $T$ a period-2 oscillation also satisfies
+$x = F^T(x)$, so $T$ is chosen odd.
+
+**Mass.** In a closed domain collisions and walls conserve
+$M = \sum_{\text{cells}} \sum_i f_i$, so $DF^T$ maps perturbations with
+$\sum \delta f = 0$ to perturbations with $\sum \delta f = 0$, and
+$\delta M$ is a neutral direction ($DF^T$ has eigenvalue 1 on it). The
+residual and every Krylov vector are projected onto $\sum \delta f = 0$; Newton
+then keeps the initial mass. With a velocity or pressure boundary mass is not
+conserved, the boundaries fix it, and no projection is made.
+
+**Stability.** Arnoldi on $DF^T(x^*)$ (the same finite-difference product)
+gives Ritz values $\mu$ of the Hessenberg matrix; the growth rate per time
+step is $\lambda = \log\mu / T$. The relative Ritz residual
+$|h_{k+1,k}\, y_k| / |\mu|$ ($y_k$ the last entry of the Ritz vector) measures
+convergence; Arnoldi stops when the leading modes are below a tolerance.
+Ritz values with negative real $\mu$ are odd-even modes ($\operatorname{Im}\lambda
+= \pi/T$) and are left out.
+
+**Continuation** follows a steady state in a parameter $p$: a secant predictor
+from the last two points in the scaled arclength
+$\Delta s^2 = (\lVert\Delta x\rVert/\lVert x\rVert)^2 + (\Delta p/\max(|p|, p_{ref}))^2$,
+a step adjusted until the predicted residual lies in a set range, and Newton
+at fixed $p$.
+
+**GPU.** For large states the Krylov basis ($k+1$ vectors) is the main memory
+cost: with CuPy it is held on the GPU and the Gram–Schmidt products run there;
+otherwise numpy on the host.
+
+**Code:** `python/lattiflow/ecs.py` (`FlowMap`, `newton`, `stability`,
+`continuation`, `parity`).
+
+## 18. References
 
 - Bouzidi M., Firdaouss M., Lallemand P. (2001) Momentum transfer of a
   Boltzmann-lattice fluid with boundaries. *Phys. Fluids* 13, 3452.
@@ -758,12 +852,17 @@ Lattiflow writes VTK XML files that ParaView and VisIt open directly.
 - Mei R., Yu D., Shyy W., Luo L.-S. (2002) Force evaluation in the lattice
   Boltzmann method involving curved geometry. *Phys. Rev. E* 65, 041203.
 - Peskin C. S. (2002) The immersed boundary method. *Acta Numerica* 11, 479.
+- Saad Y., Schultz M. H. (1986) GMRES: a generalized minimal residual
+  algorithm for solving nonsymmetric linear systems. *SIAM J. Sci. Stat.
+  Comput.* 7, 856.
 - Schäfer M., Turek S. (1996) Benchmark computations of laminar flow around a
   cylinder. *Notes Numer. Fluid Mech.* 52, 547.
 - Skordos P. A. (1993) Initial and boundary conditions for the lattice
   Boltzmann method. *Phys. Rev. E* 48, 4823.
 - Uhlmann M. (2005) An immersed boundary method with direct forcing for the
   simulation of particulate flows. *J. Comput. Phys.* 209, 448.
+- Viswanath D. (2007) Recurrent motions within plane Couette turbulence.
+  *J. Fluid Mech.* 580, 339.
 - Wang Z., Fan J., Luo K. (2008) Combined multi-direct forcing and immersed
   boundary method for simulating flows with moving particles.
   *Int. J. Multiphase Flow* 34, 283.

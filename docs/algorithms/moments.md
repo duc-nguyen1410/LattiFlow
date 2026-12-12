@@ -32,11 +32,15 @@ quadratic for $\mathbf{u}$ in `porous_flow()` ([forcing.md](forcing.md)).
 
 - `flow_cell()` step 3 ([time_step.md](time_step.md));
 - `compute_moments()` for the outputs `density()` / `velocity()`
-  ([fields.md](fields.md)) — same formula, so outputs match the kernel.
+  ([fields.md](fields.md)) — there from the stored post-collision
+  populations, whose momentum is $\mathbf{j} + \mathbf{F}$, so the half force
+  is subtracted: $\rho\mathbf{u} = \mathbf{j}^* - \mathbf{F}/2$.
 
 ## Debugging tips
 
 - ρ should stay close to 1 (within a few %). Large ρ deviations mean strong
   compressibility: the velocity is too high or a pressure boundary is wrong.
-- If an output velocity looks off by $\mathbf{F}/(2\rho)$, check whether the
-  half force was included on both sides of the comparison.
+- If an output velocity looks off by $\mathbf{F}/(2\rho)$ or $\mathbf{F}/\rho$,
+  check whether the populations are pre-collision ($+\mathbf{F}/2$) or
+  post-collision ($-\mathbf{F}/2$). A body force against a wall must give
+  $\mathbf{u} = 0$ exactly (`test_velocity_output.py`).

@@ -1,0 +1,657 @@
+"""
+Exact coherent structures (ECS) with Lattiflow: Newton-Krylov search for
+equilibria, Arnoldi linear stability and parameter continuation, built around
+the GPU/CPU time stepper.
+
+The algorithms are a serial port of ``ecs_core`` in DECS
+(github.com/duc-nguyen1410/decs): GMRES with a hookstep trust region, Arnoldi
+on the linearised flow map, and continuation with a secant predictor and
+step-size control. Needs numpy and scipy. With a GPU solver and CuPy
+installed, the Krylov vectors (Newton's GMRES basis, Arnoldi's basis) live on
+the GPU; only the small Hessenberg matrices are on the host. Inputs and
+results (states, modes) are always numpy arrays.
+
+State
+-----
+x holds the populations entering the next time step at the active cells
+(fluid and porous; wall cells never change): the flow populations f first, then
+those of each scalar. ``FlowMap(solver)(x, steps)`` runs ``steps`` time steps
+from x and returns the new state.
+
+Equilibria
+----------
+An equilibrium solves  x - F^T(x) = 0,  with F^T the flow map over T time steps
+(T an integer number of steps). Use an odd T: the
+lattice Boltzmann method has odd-even modes that flip sign every step, so with
+an even T a period-2 orbit solves x = F^T(x) too. Newton steps are
+found with GMRES in the Krylov space of the Jacobian I - DF^T, applied by finite
+differences, and limited by a trust region (hookstep).
+
+Periodic orbits
+---------------
+``newton(..., search_period=True)`` also solves for the period T, a real
+number of steps: F^T(x) for a non-integer T is the cubic through the states
+after n0, n0 + 2, n0 + 4, n0 + 6 steps (``FlowMap.fractional``), and a phase
+condition <dx/dt, dx> = 0 makes the step unique. ``stability(fmap, x, T)``
+then gives the Floquet multipliers (1 for the shift along the orbit).
+
+Travelling waves and symmetries
+-------------------------------
+Along a periodic axis with a uniform geometry, ``FlowMap.shift(x, a, axis)``
+translates a state by a real number of cells a (FFT of every population along
+the axis). ``newton(..., search_shift=axis)`` solves x = S(a) F^T(x) with a
+unknown: a travelling wave (a relative periodic orbit with search_period too),
+a = c T for a wave of speed c. ``FlowMap.reflect(x, axis)`` mirrors a state
+(grid and lattice directions); with ``symmetry=R`` newton and stability stay in
+the subspace R x = x, and ``parity(R, modes)`` classifies modes as symmetric
+(+1) or antisymmetric (-1).
+
+Mass conservation
+-----------------
+In a closed domain (walls and periodic sides only) collisions and walls
+conserve the total flow mass, so DF^T maps perturbations of zero total mass to
+perturbations of zero total mass. Restricted to that subspace the Newton
+Jacobian is regular and the neutral "add mass" mode drops out of the stability
+spectrum; ``FlowMap.project`` removes the mass component. With an inlet or an
+outlet (velocity or pressure boundary) mass is not conserved and set by the
+boundaries: then ``project`` changes nothing.
+
+Example
+-------
+    fmap = ecs.FlowMap(sim)
+    res = ecs.newton(fmap, fmap.state(), steps=501)
+    st = ecs.stability(fmap, res.x, steps=501)
+    print(st.growth_rate[:5])             # per time step, most unstable first
+"""
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass, field
+
+import numpy as _np
+import scipy.linalg
+import scipy.optimize
+
+try:
+    import cupy as _cp
+except ImportError:  # CPU only: everything in numpy
+    _cp = None
+
+logger = logging.getLogger(__name__)
+
+
+def _xp(a):
+    """Array module of a (cupy for GPU arrays, else numpy)."""
+    return _cp if _cp is not None and isinstance(a, _cp.ndarray) else _np
+
+
+def _host(a):
+    """a as a numpy array."""
+    return _cp.asnumpy(a) if _xp(a) is not _np else _np.asarray(a)
+
+
+def _release_gpu_cache():
+    """Give CuPy's cached free blocks back to the GPU (a Krylov basis is
+    several GB; a cached one does not fit the next, larger request)."""
+    if _cp is not None:
+        _cp.get_default_memory_pool().free_all_blocks()
+
+
+# ----------------------------------------------------------------------
+# Flow map
+# ----------------------------------------------------------------------
+class FlowMap:
+    """State vector and flow map of a :class:`lattiflow.Solver`.
+
+    The state covers the flow and every scalar of the solver, at the active
+    cells (geometry id 0 or a porous id >= 128). Wall cells keep the values they
+    had when the FlowMap was made.
+
+    gpu_arrays: keep Newton's and Arnoldi's vectors on the GPU (needs CuPy).
+    Default: yes for a GPU solver when CuPy is installed.
+    closed: the domain conserves flow mass (see "Mass conservation").
+    Default: no cell of the geometry is an inlet or outlet.
+    """
+
+    def __init__(self, solver, gpu_arrays: bool | None = None, closed: bool | None = None):
+        if gpu_arrays is None:
+            gpu_arrays = _cp is not None and solver.device == "gpu"
+        if gpu_arrays and _cp is None:
+            raise ImportError("gpu_arrays=True needs CuPy")
+        self.xp = _cp if gpu_arrays else _np  # array module of the Krylov vectors
+        self.solver = solver
+        self.fields = [-1] + list(range(solver.num_scalars))
+        geometry = self._geometry = solver.geometry
+        if closed is None:
+            open_ids = list(getattr(solver, "_open_ids", ()))
+            closed = not _np.isin(geometry, open_ids).any()
+        self.closed = closed
+        self.active = (geometry == 0) | (geometry >= 128)
+        self._full = {f: solver.populations(f) for f in self.fields}
+        self._sizes = [int(self.active.sum()) * self._full[f].shape[-1] for f in self.fields]
+        self.n_flow = self._sizes[0]
+
+    def size(self) -> int:
+        return sum(self._sizes)
+
+    def state(self) -> _np.ndarray:
+        """Current state of the solver."""
+        parts = [self.solver.populations(f)[self.active].ravel() for f in self.fields]
+        return _np.concatenate(parts)
+
+    def set_state(self, x) -> None:
+        """Load state x (numpy or cupy) into the solver."""
+        x = _host(x)
+        start = 0
+        for f, n in zip(self.fields, self._sizes):
+            full = self._full[f].copy()
+            full[self.active] = x[start:start + n].reshape(-1, full.shape[-1])
+            self.solver.set_populations(full, f)
+            start += n
+
+    def __call__(self, x, steps) -> _np.ndarray:
+        """F^steps(x): run ``steps`` time steps from state x; same array type as x.
+        A non-integer ``steps`` uses :meth:`fractional`."""
+        if steps != int(steps):
+            return self.fractional(x, steps)
+        self.set_state(x)
+        self.solver.run(int(steps))
+        return _xp(x).asarray(self.state())
+
+    def fractional(self, x, T, derivative=False):
+        """F^T(x) for a real T >= 3 (periodic orbits): the cubic through the states
+        after n0, n0 + 2, n0 + 4, n0 + 6 steps, n0 odd and T - n0 in [2, 4).
+        The stride of 2 steps keeps lattice odd-even modes at multiplier -1.
+        derivative: also return dF^T/dT."""
+        n0 = int(_np.floor(T)) - 2
+        n0 -= 1 - n0 % 2  # odd
+        s = (T - n0) / 2  # in [1, 2): between the middle nodes
+        self.set_state(x)
+        self.solver.run(n0)
+        xp = _xp(x)
+        ys = [xp.asarray(self.state())]
+        for _ in range(3):
+            self.solver.run(2)
+            ys.append(xp.asarray(self.state()))
+        w = [-(s - 1) * (s - 2) * (s - 3) / 6, s * (s - 2) * (s - 3) / 2,
+             -s * (s - 1) * (s - 3) / 2, s * (s - 1) * (s - 2) / 6]
+        fx = sum(wj * yj for wj, yj in zip(w, ys))
+        if not derivative:
+            return fx
+        dw = [-(3 * s * s - 12 * s + 11) / 6, (3 * s * s - 10 * s + 6) / 2,
+              -(3 * s * s - 8 * s + 3) / 2, (3 * s * s - 6 * s + 2) / 6]
+        return fx, sum(dj * yj for dj, yj in zip(dw, ys)) / 2
+
+    def time_derivative(self, x):
+        """dx/dt per time step at state x, (-3 x + 4 F^2(x) - F^4(x)) / 4."""
+        f2 = self(x, 2)
+        return (-3 * x + 4 * f2 - self(f2, 2)) / 4
+
+    def project(self, v) -> _np.ndarray:
+        """v without its total-flow-mass component (sum of the flow part set to 0);
+        a copy of v unchanged if the domain is open."""
+        v = _xp(v).array(v, dtype=float)
+        if self.closed:
+            v[:self.n_flow] -= v[:self.n_flow].mean()
+        return v
+
+    def mass(self, x) -> float:
+        """Total flow mass of state x."""
+        return float(_xp(x).sum(x[:self.n_flow]))
+
+    def _per_field(self, x, fn):
+        """State x with fn applied to the populations of each field on the full
+        grid (shape (*shape, q), zero at inactive cells)."""
+        xp = _xp(x)
+        active = xp.asarray(self.active)
+        out, start = [], 0
+        for f, n in zip(self.fields, self._sizes):
+            p = xp.zeros(self._full[f].shape, dtype=x.dtype)
+            p[active] = x[start:start + n].reshape(-1, p.shape[-1])
+            out.append(fn(p)[active].ravel())
+            start += n
+        return xp.concatenate(out)
+
+    def _fourier(self, x, axis, multiplier):
+        """x with each Fourier mode k along `axis` multiplied by multiplier(k / n)
+        (k = 0 .. n/2). The axis must be periodic with the geometry uniform along it."""
+        g = self._geometry
+        if not (g == g.take([0], axis=axis)).all():
+            raise ValueError(f"shifts along axis {axis} need a periodic axis with the geometry "
+                             "uniform along it (each line along the axis all fluid or one boundary)")
+        xp, n = _xp(x), g.shape[axis]
+        m = multiplier(xp.fft.rfftfreq(n), n).reshape((-1,) + (1,) * (g.ndim - axis))
+        return self._per_field(x, lambda p: xp.fft.irfft(xp.fft.rfft(p, axis=axis) * m,
+                                                         n=n, axis=axis))
+
+    def shift(self, x, a, axis):
+        """S(a) x: state x moved by -a cells along `axis` (cell s takes the value
+        at s + a), a real, by FFT (exact for an integer a). A wave travelling at
+        speed c solves x = S(c T) F^T(x)."""
+        return self._fourier(x, axis, lambda f, n: _xp(f).exp(2j * _np.pi * f * a))
+
+    def shift_derivative(self, x, axis):
+        """dx/ds along `axis` (per cell, spectral; d/da of S(a) x at a = 0)."""
+        def multiplier(f, n):
+            m = 2j * _np.pi * f
+            if n % 2 == 0:
+                m[-1] = 0  # Nyquist mode: no derivative
+            return m
+        return self._fourier(x, axis, multiplier)
+
+    def reflect(self, x, axis):
+        """R x: state x mirrored about the centre plane of `axis` (cell i -> n - 1 - i),
+        each population moved to the mirrored direction (c_axis -> -c_axis).
+        R R = I; a symmetry of the flow if geometry, boundaries and forces are."""
+        g = self._geometry
+        if not (g == _np.flip(g, axis)).all():
+            raise ValueError(f"the geometry is not symmetric about the centre plane of axis {axis}")
+        def mirror(p):
+            xp = _xp(p)
+            return xp.flip(p, axis)[..., xp.asarray(_mirror(p.shape[-1], g.ndim, axis))]
+        return self._per_field(x, mirror)
+
+
+# Lattice velocities in Lattiflow's order (detail/stencils.hpp): D2Q5 is the
+# first 5 of D2Q9; D3Q7 and D3Q19 are the first 7 and 19 of D3Q27.
+_VELOCITIES = {
+    2: _np.array([[0, 1, 0, -1, 0, 1, -1, -1, 1],
+                  [0, 0, 1, 0, -1, 1, 1, -1, -1]]),
+    3: _np.array([[0, 1, -1, 0, 0, 0, 0, 1, -1, 1, -1, 1, -1, 1, -1, 0, 0, 0, 0, 1, -1, 1, -1, 1, -1, 1, -1],
+                  [0, 0, 0, 1, -1, 0, 0, 1, 1, -1, -1, 0, 0, 0, 0, 1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, -1],
+                  [0, 0, 0, 0, 0, 1, -1, 0, 0, 0, 0, 1, 1, -1, -1, 1, 1, -1, -1, 1, 1, 1, 1, -1, -1, -1, -1]]),
+}
+
+
+def _mirror(q, dim, axis):
+    """Index map m of the q-velocity lattice: c_m[i] is c_i with its `axis` component reversed."""
+    c = _VELOCITIES[dim][:, :q].T
+    r = c.copy()
+    r[:, axis] *= -1
+    return _np.array([int(_np.flatnonzero((c == ri).all(axis=1))[0]) for ri in r])
+
+
+def parity(symmetry, modes) -> _np.ndarray:
+    """Re <v, R v> / <v, v> for each column v of modes (e.g. Stability.modes),
+    R = symmetry: +1 symmetric, -1 antisymmetric (about an R-symmetric state)."""
+    modes = _np.asarray(modes).reshape(len(modes), -1)
+    out = []
+    for v in modes.T:
+        rv = _host(symmetry(_np.ascontiguousarray(v.real))) + 1j * _host(symmetry(_np.ascontiguousarray(v.imag)))
+        out.append((_np.vdot(v, rv) / _np.vdot(v, v)).real)
+    return _np.array(out)
+
+
+def jacobian_vector(fmap, x, v, steps, fx=None, eps=1e-7):
+    """DF^steps(x) v by a forward difference with a perturbation of size eps;
+    fx = F^steps(x) if already known."""
+    xp = _xp(v)
+    norm_v = float(xp.linalg.norm(v))
+    if norm_v == 0:
+        return xp.zeros_like(v)
+    if fx is None:
+        fx = fmap(x, steps)
+    h = eps / norm_v
+    return (fmap(x + h * v, steps) - fx) / h
+
+
+# ----------------------------------------------------------------------
+# GMRES with hookstep and trust region (port of DECS ecs_core/krylov.py)
+# ----------------------------------------------------------------------
+def _orthogonalize(Q, k, v):
+    """Orthogonalise v against the basis rows Q[:k] by classical Gram-Schmidt
+    applied twice (as stable as modified Gram-Schmidt, and two matrix-vector
+    products instead of k vector updates). Returns (v, h) with h (numpy) the
+    projections h[:k] and h[k] = ||v|| after orthogonalisation."""
+    xp = _xp(v)
+    h = xp.zeros(k + 1)
+    for _ in range(2):
+        c = Q[:k] @ v
+        v = v - Q[:k].T @ c
+        h[:k] += c
+    h[k] = xp.linalg.norm(v)
+    return v, _host(h)
+
+
+def hookstep(H, beta, k, radius):
+    """Minimise ||H[:k+1, :k] w + beta e1||^2 subject to ||w|| <= radius.
+    Returns (w, squared residual of the linear model)."""
+    F = H[:k + 1, :k]
+    e1 = _np.zeros(k + 1)
+    e1[0] = beta
+    fun = lambda w: (F @ w + e1) @ (F @ w + e1)
+    jac = lambda w: 2 * F.T @ (F @ w + e1)
+    constraint = {"type": "ineq", "fun": lambda w: radius * radius - w @ w,
+                  "jac": lambda w: -2 * w}
+    w0 = _np.zeros(k)
+    w0[0] = 1e-3
+    r = scipy.optimize.minimize(fun, w0, method="SLSQP", jac=jac, constraints=(constraint,),
+                                options={"ftol": 1e-34, "maxiter": 100000000})
+    return r.x, r.fun
+
+
+def gmres_hookstep(matvec, b, kmax, radius, kmin=1, min_error=0.0):
+    """Krylov basis for A dx = b (Q[:, 0] = -b / ||b||, minimising ||H w + beta e1||,
+    as in DECS; Newton passes A = DF - I and b = x - F(x)) with the hookstep solved after every step;
+    stops after kmax steps, or when k >= kmin and the squared linear-model
+    residual is below min_error. Returns (Q, H, k, beta, w, res_sq); the basis
+    vectors are the rows of Q, in the array module of b."""
+    xp = _xp(b)
+    beta = float(xp.linalg.norm(b))
+    Q = xp.zeros((kmax + 1, b.size))
+    H = _np.zeros((kmax + 1, kmax))
+    Q[0] = -b / beta if beta > 0 else -b
+    for k in range(1, kmax + 1):
+        v, h = _orthogonalize(Q, k, matvec(Q[k - 1]))
+        H[:k + 1, k - 1] = h
+        if h[k] > 0:
+            Q[k] = v / h[k]
+        w, res_sq = hookstep(H, beta, k, radius)
+        logger.debug(f"GMRES {k}: squared linear residual {abs(res_sq):.3e}")
+        if (k >= kmin and abs(res_sq) < min_error) or h[k] == 0:
+            break
+    return Q[:k + 1], H, k, beta, w, res_sq
+
+
+def trust_region_step(Q, H, k, beta, w, res_sq, radius, b_norm, evaluate,
+                      radius_min, radius_max):
+    """Take dx = sum_j w_j Q[j] (j < k), halving the radius until the true residual falls,
+    then pick the next radius from ratio = actual / predicted reduction:
+    double if ratio > 0.75 on the boundary, halve if ratio < 0.25.
+    evaluate(dx) -> (residual norm, payload). Returns (dx, error, radius, payload)."""
+    xp = _xp(Q)
+    dx = Q[:k].T @ xp.asarray(w)
+    test, payload = evaluate(dx)
+    while test > 0.99 * b_norm and radius > radius_min:
+        radius *= 0.5
+        w, res_sq = hookstep(H, beta, k, radius)
+        dx = Q[:k].T @ xp.asarray(w)
+        test, payload = evaluate(dx)
+    predicted = b_norm - _np.sqrt(max(res_sq, 0.0))
+    ratio = (b_norm - test) / predicted if predicted > 0 else 0.0
+    if ratio > 0.75 and _np.linalg.norm(w) >= 0.99 * radius:
+        radius_next = min(2 * radius, radius_max)
+    elif ratio < 0.25:
+        radius_next = 0.5 * radius
+    else:
+        radius_next = radius
+    logger.info(f"trust region {radius:.3g}, actual/predicted {ratio:.3f}, next {radius_next:.3g}")
+    return dx, abs(res_sq), max(radius_next, radius_min), payload
+
+
+# ----------------------------------------------------------------------
+# Newton
+# ----------------------------------------------------------------------
+@dataclass
+class NewtonResult:
+    x: _np.ndarray               # final state (numpy)
+    success: bool                # residual below tol
+    residual: float              # ||x - F^T(x)||
+    history: list = field(default_factory=list)   # residual norm per iteration
+    period: float | None = None  # periodic orbit: the period in time steps
+    shift: float | None = None   # travelling wave / relative periodic orbit: the shift in cells
+
+
+def newton(fmap, x0, steps, tol=1e-8, max_iter=20, krylov_dim=50, krylov_dim_min=20,
+           gmres_min_error=1e-20, trust_radius=1.0, trust_radius_min=1e-4,
+           trust_radius_max=None, eps=1e-7, search_period=False, search_shift=None,
+           shift=0.0, symmetry=None):
+    """Equilibrium x = F^steps(x) by Newton-GMRES with hookstep, from x0.
+    Parameter names and defaults follow DECS's ECSSolver.
+
+    search_period: periodic orbit x = F^T(x) with the period T unknown, starting
+    from T = steps (any real >= 3; F^T by FlowMap.fractional). The unknowns are
+    (x, c T), c = |dx/dt| at x0 so that both have the units of x; the phase
+    condition <dx/dt, dx> = 0 fixes the position along the orbit.
+
+    search_shift: an axis (0 = x); travelling wave x = S(a) F^T(x) (a relative
+    periodic orbit with search_period) with the shift a in cells unknown,
+    starting from ``shift`` (S: FlowMap.shift; a = c T for a wave of speed c).
+    Unknown c_s a, c_s = |dx/ds| at x0; phase condition <dx/ds, dx> = 0.
+
+    symmetry: R (state -> state, R R = I, commuting with the flow map), e.g.
+    ``lambda v: fmap.reflect(v, 0)``: x0, residuals and Krylov vectors are
+    projected by v -> (v + R v) / 2, so the search stays in R x = x."""
+    trust_radius_max = trust_radius if trust_radius_max is None else trust_radius_max
+    xp = getattr(fmap, "xp", _np)
+    sym = (lambda v: v) if symmetry is None else (lambda v: (v + symmetry(v)) / 2)
+    project = lambda v: sym(fmap.project(v))
+    x = sym(xp.array(_host(x0), dtype=float))
+    n = x.size
+    c = float(xp.linalg.norm(fmap.time_derivative(x))) if search_period else 1.0
+    c_s = float(xp.linalg.norm(fmap.shift_derivative(x, search_shift))) if search_shift is not None else 1.0
+    extra = ([c * float(steps)] if search_period else []) + ([c_s * shift] if search_shift is not None else [])
+    z = xp.concatenate([x, xp.asarray(extra, dtype=float)])
+
+    def unpack(z):
+        """z -> (x, T, a)."""
+        T = float(z[n]) / c if search_period else steps
+        a = float(z[-1]) / c_s if search_shift is not None else 0.0
+        return z[:n], T, a
+
+    def flow(y, T, a):
+        """(S(a) F^T(y), its derivative in T or None)."""
+        if search_period:
+            fy, dfdT = fmap.fractional(y, T, derivative=True)
+        else:
+            fy, dfdT = fmap(y, T), None
+        if search_shift is not None:
+            fy = fmap.shift(fy, a, search_shift)
+            dfdT = None if dfdT is None else fmap.shift(dfdT, a, search_shift)
+        return fy, dfdT
+
+    def evaluate(z):
+        """Residual b = x - S F^T(x) (and 0 for the phase conditions), (S F^T(x), dF/dT)."""
+        x, T, a = unpack(z)
+        fx, dfdT = flow(x, T, a)
+        return xp.concatenate([project(x - fx), xp.zeros(len(extra))]), (fx, dfdT)
+
+    b, (fx, dfdT) = evaluate(z)
+    norm_b = float(xp.linalg.norm(b))
+    history = [norm_b]
+    logger.info(f"Newton start: residual {norm_b:.5e}")
+    for i in range(max_iter):
+        if norm_b < tol:
+            break
+        z_base, fx_base, dfdT_base = z, fx, dfdT
+        x_base, T_base, a_base = unpack(z_base)
+        columns = []  # (d(S F^T x)/d unknown, unit tangent of its phase condition)
+        if search_period:
+            t = fmap.time_derivative(x_base)
+            columns.append((dfdT_base / c, t / xp.linalg.norm(t)))
+        if search_shift is not None:
+            t = fmap.shift_derivative(x_base, search_shift)
+            columns.append((fmap.shift_derivative(fx_base, search_shift) / c_s, t / xp.linalg.norm(t)))
+        g = lambda y, T, a=a_base: flow(y, T, a)[0]
+
+        def matvec(v):
+            # (D(S F^T) - I) vx + sum_j column_j v_j; phase rows <tangent_j, vx>
+            vx = v[:n]
+            jv = jacobian_vector(g, x_base, vx, T_base, fx_base, eps) - vx
+            for j, (col, _) in enumerate(columns):
+                jv = jv + col * v[n + j]
+            return xp.concatenate([project(jv)] + [(t @ vx)[None] for _, t in columns])
+        Q, H, k, beta, w, res_sq = gmres_hookstep(matvec, b, krylov_dim, trust_radius,
+                                                  krylov_dim_min, gmres_min_error)
+
+        def trial(dz):
+            b_new, payload = evaluate(z_base + dz)
+            return float(xp.linalg.norm(b_new)), (b_new, payload)
+
+        dz, error, trust_radius, (b, (fx, dfdT)) = trust_region_step(
+            Q, H, k, beta, w, res_sq, trust_radius, norm_b, trial,
+            trust_radius_min, trust_radius_max)
+        z = z_base + dz
+        del Q  # free this basis before the next one is built
+        norm_b = float(xp.linalg.norm(b))
+        history.append(norm_b)
+        _, T, a = unpack(z)
+        info = (f", period {T:.8f}" if search_period else "") + \
+               (f", shift {a:.8f}" if search_shift is not None else "")
+        logger.info(f"Newton {i}: residual {norm_b:.5e}, GMRES error {error:.3e}, "
+                    f"trust radius {trust_radius:.3g}{info}")
+    x, T, a = unpack(z)
+    fmap.set_state(x)
+    x = _host(x)
+    _release_gpu_cache()
+    return NewtonResult(x, norm_b < tol, norm_b, history, T if search_period else None,
+                        a if search_shift is not None else None)
+
+
+# ----------------------------------------------------------------------
+# Arnoldi stability (port of DECS ecs_core/stability.py)
+# ----------------------------------------------------------------------
+@dataclass
+class Stability:
+    growth_rate: _np.ndarray     # log(multiplier) / steps, per time step, most unstable first
+    multiplier: _np.ndarray      # eigenvalues of DF^steps
+    residual: _np.ndarray        # relative Ritz residuals
+    modes: _np.ndarray           # leading eigenvectors (columns, numpy), complex, nmodes of them
+    odd_even: int = 0            # Ritz values dropped as lattice odd-even modes
+
+
+def _ritz(H, steps, drop_odd_even=True):
+    """Ritz values of the (k+1, k) Hessenberg matrix, most unstable first.
+    drop_odd_even: leave out negative real multipliers (see stability())."""
+    mu, Y = scipy.linalg.eig(H[:-1, :])
+    with _np.errstate(divide="ignore"):
+        lam = _np.log(mu.astype(complex)) / steps
+    res = _np.abs(H[-1, :] @ Y)
+    idx = _np.argsort(lam.real)[::-1]
+    if drop_odd_even:
+        odd = (mu.real < 0) & (_np.abs(mu.imag) <= 1e-10 * _np.abs(mu))
+        idx = idx[~odd[idx]]
+    return lam[idx], mu[idx], res[idx] / _np.maximum(_np.abs(mu[idx]), 1e-300), Y[:, idx]
+
+
+def stability(fmap, x, steps, n=60, tol=1e-6, nconv=5, nmodes=5, guess=None, eps=1e-7,
+              seed=0, drop_odd_even=True, shift_axis=None, shift=0.0, symmetry=None):
+    """Leading eigenvalues of DF^steps at state x by Arnoldi (at most n steps;
+    stops once the nconv leading modes have relative Ritz residual < tol).
+    guess: state vectors close to the wanted modes (warm start).
+    shift_axis, shift: travelling wave / relative periodic orbit, eigenvalues of
+    D(S(shift) F^steps) (S: FlowMap.shift along shift_axis).
+    symmetry: R as in newton; only modes with R v = v (use -R for R v = -v).
+
+    drop_odd_even: leave out Ritz values with a negative real multiplier
+    (Im lambda = pi / steps). These are lattice odd-even modes that flip sign
+    every time step; the neutral ones (|multiplier| = 1, growth rate 0) are LB
+    invariants and would otherwise rank above every decaying physical mode.
+    A physical mode of the continuous flow has a negative real multiplier
+    only if its period is exactly 2 steps / odd. Their number is in
+    ``Stability.odd_even``; pass False to keep them."""
+    xp = getattr(fmap, "xp", _np)
+    x = xp.asarray(_host(x), dtype=float)
+    flow = fmap if shift_axis is None else (lambda y, T: fmap.shift(fmap(y, T), shift, shift_axis))
+    sym = (lambda v: v) if symmetry is None else (lambda v: (v + symmetry(v)) / 2)
+    project = lambda v: sym(fmap.project(v))
+    fx = flow(x, steps)
+    apply = lambda v: project(jacobian_vector(flow, x, v, steps, fx, eps))
+    rng = _np.random.default_rng(seed)
+    r = rng.random(fmap.size())
+    if guess is not None and len(guess):
+        g = sum(rng.uniform(0.5, 1.0) * p / _np.linalg.norm(p)
+                for v in guess for p in (_np.real(_host(v)), _np.imag(_host(v)))
+                if _np.linalg.norm(p) > 0)
+        r = g / _np.linalg.norm(g) + 1e-4 * r / _np.linalg.norm(r)
+    r = project(xp.asarray(r))
+
+    Q = xp.zeros((n + 1, r.size))  # basis vectors are rows
+    H = _np.zeros((n + 1, n))
+    Q[0] = r / xp.linalg.norm(r)
+    for k in range(1, n + 1):
+        v, h = _orthogonalize(Q, k, apply(Q[k - 1]))
+        H[:k + 1, k - 1] = h
+        if h[k] < 1e-12:
+            logger.info(f"Arnoldi: Krylov space closed at step {k}")
+            break
+        Q[k] = v / h[k]
+        lam, _, rel, _ = _ritz(H[:k + 1, :k], steps, drop_odd_even)
+        logger.debug(f"Arnoldi {k}: leading {lam[:nconv]}, residuals {rel[:nconv]}")
+        if len(lam) >= nconv and rel[:nconv].max() < tol:
+            break
+    H = H[:k + 1, :k]
+    lam, mu, rel, Y = _ritz(H, steps, drop_odd_even)
+    m = min(nmodes, len(lam))
+    Yr, Yi = xp.asarray(Y[:, :m].real), xp.asarray(Y[:, :m].imag)
+    modes = _host(Q[:k].T @ Yr) + 1j * _host(Q[:k].T @ Yi)
+    del Q
+    _release_gpu_cache()
+    logger.info(f"Arnoldi: {k} steps, leading growth rate {lam[0]:.6e}, "
+                f"{k - len(lam)} odd-even modes dropped")
+    return Stability(lam, mu, rel, modes, k - len(lam))
+
+
+# ----------------------------------------------------------------------
+# Continuation (port of the secant predictor of DECS ecs_core/continuation.py)
+# ----------------------------------------------------------------------
+@dataclass
+class BranchPoint:
+    mu: float
+    x: _np.ndarray
+    residual: float
+
+
+def continuation(fmap, set_param, x0, mu0, dmu, steps, n_points=20, mu_end=None,
+                 ds_min=1e-4, ds_max=0.05, guess_error_min=0.1, guess_error_max=10.0,
+                 ndsadjust=5, mu_ref=1.0, **newton_kw):
+    """Follow an equilibrium branch in the parameter mu, set by set_param(mu).
+
+    Two Newton solves at mu0 and mu0 + dmu start the branch; then each new
+    point is predicted along the secant of the last two in the scaled metric
+    ds^2 = (|dx| / |x|)^2 + (dmu / max(|mu|, mu_ref))^2, ds is adjusted until
+    the predicted residual lies in [guess_error_min, guess_error_max], and
+    Newton corrects at fixed mu. Stops after n_points or once mu passes mu_end.
+    Returns the list of BranchPoint."""
+    def solve(x, mu):
+        set_param(mu)
+        r = newton(fmap, x, steps, **newton_kw)
+        logger.info(f"continuation: mu = {mu:.6g}, residual {r.residual:.3e}, "
+                    f"{'converged' if r.success else 'failed'}")
+        return r
+
+    branch = []
+    x = x0
+    for mu in (mu0, mu0 + dmu):
+        r = solve(x, mu)
+        if not r.success:
+            raise RuntimeError(f"continuation: Newton failed at the start, mu = {mu}")
+        branch.append(BranchPoint(mu, r.x, r.residual))
+        x = r.x
+
+    def scaled(dx, dm, x_ref, m_ref):
+        return _np.hypot(_np.linalg.norm(dx) / max(_np.linalg.norm(x_ref), 1e-12),
+                         dm / max(abs(m_ref), abs(mu_ref)))
+
+    a, b = branch[-2], branch[-1]
+    ds = min(scaled(b.x - a.x, b.mu - a.mu, a.x, b.mu), ds_max)
+    target = _np.sqrt(guess_error_min * guess_error_max)
+    while len(branch) < n_points:
+        a, b = branch[-2], branch[-1]
+        if mu_end is not None and (b.mu - mu_end) * (a.mu - mu_end) <= 0:
+            break
+        t = scaled(b.x - a.x, b.mu - a.mu, a.x, b.mu)
+        for _ in range(ndsadjust):
+            mu_p = b.mu + ds * (b.mu - a.mu) / t
+            x_p = b.x + ds * (b.x - a.x) / t
+            set_param(mu_p)
+            err = _np.linalg.norm(fmap.project(x_p - fmap(x_p, steps)))
+            if guess_error_min <= err <= guess_error_max:
+                break
+            if err < guess_error_min:
+                if _np.isclose(ds, ds_max):
+                    break
+                ds = min(ds * 1.15, ds_max)
+            else:
+                ds = max(ds * (target / err) ** (1 / 3), ds_min)
+        r = solve(x_p, mu_p)
+        if r.success:
+            branch.append(BranchPoint(mu_p, r.x, r.residual))
+        elif ds <= ds_min:
+            logger.info("continuation: Newton failed at the smallest step; stopping")
+            break
+        else:
+            ds = max(0.5 * ds, ds_min)
+    set_param(branch[-1].mu)
+    fmap.set_state(branch[-1].x)
+    return branch

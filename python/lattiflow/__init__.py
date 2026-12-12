@@ -236,6 +236,7 @@ class Solver:
         self._shape = shape
         self._force = (0.0,) * len(shape)
         self._gravity = (0.0,) * len(shape)
+        self._open_ids = set()  # boundary ids of inlets and outlets (mass flows through)
 
     # ---- description ------------------------------------------------------
     @property
@@ -296,8 +297,10 @@ class Solver:
               1 and leaves scalar 1 insulated.
         """
         sbc, sval = _scalar_args(kind, scalar, scalar_bc)
-        return self._c.add_boundary(kind.lower(), _vec3(velocity, self.dim), float(density),
-                                    sbc, sval)
+        id = self._c.add_boundary(kind.lower(), _vec3(velocity, self.dim), float(density),
+                                  sbc, sval)
+        self._note_kind(id, kind)
+        return id
 
     def update_boundary(self, id: int, kind: str = "wall", velocity=(0.0, 0.0, 0.0),
                         density: float = 1.0, scalar=None, scalar_bc="auto") -> None:
@@ -305,6 +308,13 @@ class Solver:
         sbc, sval = _scalar_args(kind, scalar, scalar_bc)
         self._c.update_boundary(int(id), kind.lower(), _vec3(velocity, self.dim),
                                 float(density), sbc, sval)
+        self._note_kind(id, kind)
+
+    def _note_kind(self, id, kind):
+        if kind.lower() in ("velocity", "inlet", "pressure", "outlet"):
+            self._open_ids.add(int(id))
+        else:
+            self._open_ids.discard(int(id))
 
     def add_geometry(self, shape, scale: float = 1.0, offset=0.0, method: str = "auto",
                      velocity=None, angular_velocity=None) -> int:
@@ -439,6 +449,28 @@ class Solver:
         """Sum of scalar ``i`` over the fluid cells."""
         return self._c.total_scalar(int(i))
 
+    def set_scalar_diffusivity(self, i: int, diffusivity: float) -> None:
+        """Change the diffusivity of scalar ``i`` between runs."""
+        self._c.set_scalar_diffusivity(int(i), float(diffusivity))
+
+    # ---- full state (used by lattiflow.ecs) ---------------------------------
+    def populations(self, field: int = -1) -> _np.ndarray:
+        """Populations entering the next step, shape ``(*shape, q)``: ``field=-1``
+        the flow, ``field=s`` scalar ``s``. A copy, in double precision."""
+        p = self._c.populations(int(field))
+        return p.reshape(*self.shape, p.size // self.num_cells)
+
+    def set_populations(self, values, field: int = -1) -> None:
+        """Set the populations of the flow (``field=-1``) or of scalar ``field``,
+        shape ``(*shape, q)``. Setting all of them restores a state saved with
+        :meth:`populations` (in double precision, to round-off)."""
+        v = _np.ascontiguousarray(values, dtype=_np.float64)
+        self._c.set_populations(v.ravel(), int(field))
+
+    def set_tau(self, tau: float) -> None:
+        """Change the relaxation time (viscosity) between runs."""
+        self._c.set_tau(float(tau))
+
     @property
     def gravity(self) -> tuple[float, ...]:
         """Gravity vector for buoyancy, e.g. ``(0, -1e-4)``. Default 0 (none)."""
@@ -495,6 +527,78 @@ class Solver:
     def mass(self) -> float:
         """Total mass of the fluid cells."""
         return self._c.total_mass()
+
+    # ---- zero-copy arrays and point probes ----------------------------------
+    def device_array(self, name: str, field: int | None = None):
+        """Array ``name`` where the solver keeps it (GPU memory on a GPU), no copy.
+
+        Returns an array for DLPack exchange: wrap it with ``cupy.from_dlpack``,
+        ``torch.from_dlpack`` or, for a CPU solver, ``numpy.from_dlpack``.
+
+        ``"density"``      shape ``shape``, float64
+        ``"velocity"``     shape ``(dim, *shape)``, float64
+        ``"scalar"``       shape ``shape``, float64, scalar ``field`` (default 0)
+        ``"populations"``  shape ``(*shape, q)``, the solver's precision; flow
+                           (``field=-1``, default) or scalar ``field``
+
+        Axes are those of the NumPy getters; the memory order is in the
+        strides (GPU populations: x fastest). The memory belongs to the solver
+        (the array keeps the solver alive; :func:`finalize` frees it).
+
+        - ``"populations"`` shows the state until the next :meth:`run` or
+          ``set_*`` call: the two population buffers swap every step. Writing
+          to it changes the state (synchronise your GPU stream before
+          :meth:`run`).
+        - ``"density"``, ``"velocity"``, ``"scalar"`` are computed on the
+          device into one buffer per quantity, equal to :meth:`density` etc.
+          The next call for the same quantity overwrites it: copy to keep.
+        """
+        if name == "populations":
+            return self._c.device_array(name, -1 if field is None else int(field))
+        return self._c.device_array(name, 0 if field is None else int(field))
+
+    def probe(self, cells) -> dict:
+        """Values at a few cells, without copying whole fields.
+
+        cells: integer cell indices, shape ``(n, dim)``, e.g. ``[(100, 50)]``
+        (for a point, use its nearest cell). Returns ``{"density": (n,),
+        "velocity": (dim, n), "scalar": (num_scalars, n)}``, exactly the
+        values :meth:`density`, :meth:`velocity` and :meth:`scalar` give there.
+        """
+        c = self._cells(cells)
+        v = self._c.probe(c).reshape(1, len(c) // 3, 1 + self.dim + self.num_scalars)
+        return {k: a[0] for k, a in self._probe_dict(v).items()}
+
+    def run_probes(self, steps: int, cells, every: int = 1) -> dict:
+        """:meth:`run` ``steps`` steps, recording :meth:`probe` at ``cells``
+        after every ``every`` steps, on the device (one copy at the end).
+
+        Returns :meth:`probe`'s dict with a leading time axis of
+        ``m = steps // every`` samples, plus ``"time_step"`` (m,): the step
+        of each sample.
+        """
+        c = self._cells(cells)
+        t0, steps, every = self.time_step, int(steps), int(every)
+        v = self._c.run_probes(steps, c, every)
+        v = v.reshape(steps // every, len(c) // 3, 1 + self.dim + self.num_scalars)
+        out = self._probe_dict(v)
+        out["time_step"] = t0 + every * _np.arange(1, v.shape[0] + 1)
+        return out
+
+    def _cells(self, cells) -> _np.ndarray:
+        c = _np.asarray(cells)
+        if c.size and c.dtype.kind not in "iu":
+            raise TypeError("cells must be integer cell indices")
+        c = c.reshape(-1, self.dim)
+        if self.dim == 2:
+            c = _np.column_stack([c, _np.zeros(len(c), dtype=c.dtype)])
+        return _np.ascontiguousarray(c, dtype=_np.int32).ravel()
+
+    def _probe_dict(self, v: _np.ndarray) -> dict:
+        # v: (samples, cells, 1 + dim + num_scalars) -> one array per quantity
+        d = self.dim
+        return {"density": v[:, :, 0], "velocity": v[:, :, 1:1 + d].transpose(0, 2, 1),
+                "scalar": v[:, :, 1 + d:].transpose(0, 2, 1)}
 
     def write_vtk(self, path, fields=_VTK_DEFAULT, precision: str = "single",
                   spacing=1.0, origin=0.0, time: float | None = None) -> str:

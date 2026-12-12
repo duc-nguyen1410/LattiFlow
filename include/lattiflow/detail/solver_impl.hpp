@@ -16,7 +16,8 @@
 //   scalar.hpp ............ advection-diffusion of scalars
 //   fields.hpp ............ initial states and outputs
 //   momentum_exchange.hpp . force and torque on walls
-//   ibm.hpp ............... immersed boundary method (moving bodies)
+//   ibm.hpp ............... immersed boundary method (moving bodies): kernels
+//   ibm_markers.hpp ....... IBM markers and body motion (host)
 // This file: the Solver class that owns the memory and runs the time loop
 // (KokkosSolver::run_steps).
 //
@@ -391,22 +392,11 @@ class KokkosSolver final : public Solver {
   // ---- time stepping -----------------------------------------------------
   void run(int steps) override {
     if (steps < 0) throw std::invalid_argument("lattiflow::run: steps must be >= 0");
-    const bool general = has_boundaries_ || !scalars_.empty() || !ibm_.empty() ||
-                         force_[0] != 0.0 || force_[1] != 0.0 || force_[2] != 0.0;
     Kokkos::fence();
     Kokkos::Timer timer;
-    if (!scalars_.empty())
-      run_steps<true, true>(steps);
-    else if (general)
-      run_steps<true, false>(steps);
-    else
-      run_steps<false, false>(steps);
+    advance(steps);
     Kokkos::fence();
-    last_seconds_ = timer.seconds();
-    last_mlups_ = (steps > 0 && last_seconds_ > 0)
-                      ? double(fluid_cells_) * steps / last_seconds_ / 1.0e6
-                      : 0.0;
-    time_step_ += steps;
+    finish_run(steps, timer.seconds());
   }
 
   long long time_step() const override { return time_step_; }
@@ -430,6 +420,120 @@ class KokkosSolver final : public Solver {
 
   double total_mass() const override {
     return sum_populations<S, Exec>(f_, flags_);
+  }
+
+  // ---- full state ----------------------------------------------------------
+  using PopsView = Kokkos::View<double****, Kokkos::LayoutRight, DeviceT>;
+  using HostPops = Kokkos::View<double****, Kokkos::LayoutRight, Kokkos::HostSpace,
+                                Kokkos::MemoryTraits<Kokkos::Unmanaged>>;
+
+  std::vector<double> populations(int which) const override {
+    const FView& src = which < 0 ? f_ : field(which, "populations").h;
+    const int q = int(src.extent(3));
+    std::vector<double> out(std::size_t(cells_) * q);
+    PopsView d("lattiflow::pops", cfg_.nx, cfg_.ny, cfg_.nz, q);
+    copy_populations<Exec>(d, src);
+    Kokkos::fence();
+    Kokkos::deep_copy(HostPops(out.data(), cfg_.nx, cfg_.ny, cfg_.nz, q), d);
+    return out;
+  }
+
+  void set_populations(const std::vector<double>& values, int which) override {
+    FView dst = which < 0 ? f_ : field(which, "set_populations").h;
+    const int q = int(dst.extent(3));
+    if (values.size() != std::size_t(cells_) * q)
+      throw std::invalid_argument("lattiflow::set_populations: got " +
+                                  std::to_string(values.size()) + " values, expected nx*ny*nz*" +
+                                  std::to_string(q));
+    HostPops h(const_cast<double*>(values.data()), cfg_.nx, cfg_.ny, cfg_.nz, q);
+    auto d = Kokkos::create_mirror_view_and_copy(Mem(), h);
+    copy_populations<Exec>(dst, d);
+    if (which >= 0) {
+      // The buoyancy force reads C from the previous step; C = sum_i h_i of the
+      // populations entering this step (collision conserves the sum).
+      auto c = scalars_[which].c;
+      Kokkos::parallel_for(
+          "lattiflow::scalar_from_populations",
+          Kokkos::MDRangePolicy<Exec, Kokkos::Rank<3>>({0, 0, 0}, {cfg_.nx, cfg_.ny, cfg_.nz}),
+          KOKKOS_LAMBDA(const int x, const int y, const int z) {
+            Real s = 0;
+            for (int i = 0; i < q; ++i) s += dst(x, y, z, i);
+            c(x, y, z) = s;
+          });
+    }
+    Kokkos::fence();
+  }
+
+  void set_tau(double tau) override {
+    if (!(tau > 0.5))
+      throw std::invalid_argument("lattiflow::set_tau: tau must be > 0.5 (got " +
+                                  std::to_string(tau) + ")");
+    cfg_.tau = tau;
+    omega_ = Real(1.0 / tau);
+  }
+
+  void set_scalar_diffusivity(int s, double diffusivity) override {
+    if (!(diffusivity > 0.0))
+      throw std::invalid_argument("lattiflow::set_scalar_diffusivity: diffusivity must be > 0");
+    ScalarField& sc = field(s, "set_scalar_diffusivity");
+    sc.diffusivity = diffusivity;
+    sc.omega = Real(1.0 / (diffusivity / SS::cs2 + 0.5));
+  }
+
+  // ---- zero-copy views ---------------------------------------------------------
+  DeviceArray device_populations(int which) override {
+    const FView& src = which < 0 ? f_ : field(which, "device_populations").h;
+    return view_of(src, int(sizeof(Real) * 8));
+  }
+
+  DeviceArray device_density() override {
+    if (!out_rho_.data()) out_rho_ = ScalarView("lattiflow::rho_out", cfg_.nx, cfg_.ny, cfg_.nz);
+    compute_moments<S, Exec>(f_, flags_, table_, forcing(), out_rho_, VectorView(), viscosity());
+    Kokkos::fence();
+    return view_of(out_rho_, 64);
+  }
+
+  DeviceArray device_velocity() override {
+    if (!out_u_.data()) out_u_ = VectorView("lattiflow::u_out", S::dim, cfg_.nx, cfg_.ny, cfg_.nz);
+    compute_moments<S, Exec>(f_, flags_, table_, forcing(), ScalarView(), out_u_, viscosity());
+    Kokkos::fence();
+    return view_of(out_u_, 64);
+  }
+
+  DeviceArray device_scalar(int s) override {
+    const ScalarField& sc = field(s, "device_scalar");
+    ScalarView& out = out_c_[s];
+    if (!out.data()) out = ScalarView("lattiflow::scalar_out", cfg_.nx, cfg_.ny, cfg_.nz);
+    compute_scalar<SS, Exec>(sc.h, flags_, table_, out, s);
+    Kokkos::fence();
+    return view_of(out, 64);
+  }
+
+  // ---- point probes ------------------------------------------------------------
+  std::vector<double> probe(const std::vector<std::array<int, 3>>& cells) const override {
+    const CellsView d = cells_on_device(cells, "probe");
+    ProbeView out("lattiflow::probes", 1, d.extent(0), probe_values());
+    record_probes(d, out, 0);
+    return to_host(out);
+  }
+
+  std::vector<double> run_probes(int steps, const std::vector<std::array<int, 3>>& cells,
+                                 int every) override {
+    if (steps < 0) throw std::invalid_argument("lattiflow::run_probes: steps must be >= 0");
+    if (every < 1) throw std::invalid_argument("lattiflow::run_probes: every must be >= 1");
+    const CellsView d = cells_on_device(cells, "run_probes");
+    const int samples = steps / every;
+    ProbeView out("lattiflow::probe_series", samples, d.extent(0), probe_values());
+    Kokkos::fence();
+    Kokkos::Timer timer;
+    for (int k = 0; k < samples; ++k) {
+      advance(every);
+      record_probes(d, out, k);
+    }
+    advance(steps - samples * every);
+    Kokkos::fence();
+    finish_run(steps, timer.seconds());
+    return to_host(out);
   }
 
   // ---- performance -------------------------------------------------------
@@ -573,6 +677,80 @@ class KokkosSolver final : public Solver {
   void swap_buffers() {
     std::swap(f_, f_next_);
     for (auto& sc : scalars_) std::swap(sc.h, sc.h_next);
+  }
+
+  // run() without the fences and the bookkeeping of finish_run().
+  void advance(int steps) {
+    const bool general = has_boundaries_ || !scalars_.empty() || !ibm_.empty() ||
+                         force_[0] != 0.0 || force_[1] != 0.0 || force_[2] != 0.0;
+    if (!scalars_.empty())
+      run_steps<true, true>(steps);
+    else if (general)
+      run_steps<true, false>(steps);
+    else
+      run_steps<false, false>(steps);
+  }
+
+  void finish_run(int steps, double seconds) {
+    last_seconds_ = seconds;
+    last_mlups_ = (steps > 0 && last_seconds_ > 0)
+                      ? double(fluid_cells_) * steps / last_seconds_ / 1.0e6
+                      : 0.0;
+    time_step_ += steps;
+  }
+
+  // ---- zero-copy views and probes ---------------------------------------------
+  template <class View>
+  DeviceArray view_of(const View& v, int bits) const {
+    DeviceArray a;
+    a.data = v.data();
+    a.bits = bits;
+    for (int k = 0; k < int(View::rank); ++k) {
+      a.shape.push_back(std::int64_t(v.extent(k)));
+      a.strides.push_back(std::int64_t(v.stride(k)));
+    }
+    a.gpu = !Kokkos::SpaceAccessibility<Kokkos::HostSpace, Mem>::accessible;
+#ifdef KOKKOS_ENABLE_CUDA
+    if constexpr (std::is_same_v<Exec, Kokkos::Cuda>) a.device_id = Exec().cuda_device();
+#endif
+    return a;
+  }
+
+  // Probe cells (x, y, z) on the device; probe series (sample, cell, value).
+  using CellsView = Kokkos::View<int* [3], Kokkos::LayoutRight, DeviceT>;
+  using ProbeView = Kokkos::View<double***, Kokkos::LayoutRight, DeviceT>;
+
+  int probe_values() const { return 1 + S::dim + int(scalars_.size()); }
+
+  CellsView cells_on_device(const std::vector<std::array<int, 3>>& cells, const char* what) const {
+    for (const auto& c : cells)
+      if (c[0] < 0 || c[0] >= cfg_.nx || c[1] < 0 || c[1] >= cfg_.ny || c[2] < 0 ||
+          c[2] >= cfg_.nz)
+        throw std::out_of_range(std::string("lattiflow::") + what + ": cell (" +
+                                std::to_string(c[0]) + ", " + std::to_string(c[1]) + ", " +
+                                std::to_string(c[2]) + ") is outside the grid");
+    CellsView d("lattiflow::probe_cells", cells.size());
+    Kokkos::View<const int* [3], Kokkos::LayoutRight, Kokkos::HostSpace,
+                 Kokkos::MemoryTraits<Kokkos::Unmanaged>>
+        h(cells.empty() ? nullptr : cells[0].data(), cells.size());
+    Kokkos::deep_copy(d, h);
+    return d;
+  }
+
+  void record_probes(const CellsView& cells, const ProbeView& out, int sample) const {
+    Kokkos::Array<FView, kMaxScalars> h;
+    for (int s = 0; s < int(scalars_.size()); ++s) h[s] = scalars_[s].h;
+    probe_cells<S, SS, Exec>(f_, h, int(scalars_.size()), flags_, table_, forcing(), viscosity(),
+                             cells, Kokkos::subview(out, sample, Kokkos::ALL, Kokkos::ALL));
+  }
+
+  static std::vector<double> to_host(const ProbeView& out) {
+    std::vector<double> res(out.size());
+    Kokkos::deep_copy(Kokkos::View<double***, Kokkos::LayoutRight, Kokkos::HostSpace,
+                                   Kokkos::MemoryTraits<Kokkos::Unmanaged>>(
+                          res.data(), out.extent(0), out.extent(1), out.extent(2)),
+                      out);
+    return res;
   }
 
   // ---- immersed boundary method -------------------------------------------
@@ -813,6 +991,10 @@ class KokkosSolver final : public Solver {
   double force_[3] = {0.0, 0.0, 0.0};
   double gravity_[3] = {0.0, 0.0, 0.0};
   std::vector<ScalarField> scalars_;
+  // Output buffers of device_density() / device_velocity() / device_scalar().
+  ScalarView out_rho_;
+  VectorView out_u_;
+  ScalarView out_c_[kMaxScalars];
   long long time_step_ = 0;
   double last_seconds_ = 0.0;
   double last_mlups_ = 0.0;

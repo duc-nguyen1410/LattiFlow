@@ -1,0 +1,70 @@
+# Exact coherent structures — `python/lattiflow/ecs.py`
+
+[← index](README.md) · details: [methods §17](../methods.md#17-exact-coherent-structures-newton-arnoldi-continuation) · examples: `examples/ecs_onset.py`, `examples/ecs_rbc_validation.py`, `examples/ecs_cylinder.py`
+
+Steady states (stable or not) by Newton–Krylov, their linear stability by
+Arnoldi, and branches of steady states by continuation. Pure Python
+(numpy, scipy; CuPy if installed) around `lattiflow.Solver.run()`.
+
+## One Newton iteration
+
+```mermaid
+flowchart TD
+    A["b = project(x − F^T(x))"] --> B["Q₀ = −b / ‖b‖"]
+    B --> C["v = project(DF^T Q_{k−1} − Q_{k−1})<br/>(one flow map, finite difference)"]
+    C --> D["Gram–Schmidt twice: H[:, k−1], Q_k"]
+    D --> E["hookstep: min ‖H w + β e₁‖, ‖w‖ ≤ r"]
+    E --> F{"k = krylov_dim or<br/>linear residual small?"}
+    F -- no --> C
+    F -- yes --> G["dx = Σ w_j Q_j; trial x + dx"]
+    G --> H{"‖b(x + dx)‖ < ‖b‖?"}
+    H -- no --> I["r ← r / 2, hookstep again"] --> G
+    H -- yes --> J["accept; next r from actual / predicted"]
+```
+
+## Functions
+
+| Name | What it does |
+|---|---|
+| `FlowMap(solver, gpu_arrays=None, closed=None)` | state vector of a solver: `state()`, `set_state(x)`, `fmap(x, steps)` = F^steps(x), `project(v)`, `mass(x)`, `size()`; `closed`: mass conserved (no inlet / outlet); `xp`: numpy or cupy |
+| `FlowMap.fractional(x, T, derivative)` | F^T(x) for a real T: cubic through the states after n0, n0 + 2, n0 + 4, n0 + 6 steps (n0 odd), and dF^T/dT |
+| `FlowMap.time_derivative(x)` | dx/dt per step, (−3x + 4F²(x) − F⁴(x)) / 4 |
+| `FlowMap.shift(x, a, axis)`, `shift_derivative(x, axis)` | S(a) x: x moved by −a cells along a periodic axis (FFT of every population; exact for integer a), and ∂x/∂s; the geometry must be uniform along the axis |
+| `FlowMap.reflect(x, axis)` | R x: mirror about the centre plane of the axis, populations moved to the mirrored directions (flow and scalars); the geometry must be mirror-symmetric |
+| `parity(R, modes)` | Re⟨v, Rv⟩ / ⟨v, v⟩ per mode: +1 symmetric, −1 antisymmetric |
+| `jacobian_vector(fmap, x, v, steps, fx, eps)` | DF^steps(x) v by a forward difference |
+| `gmres_hookstep(matvec, b, kmax, radius, ...)` | Krylov basis (rows of `Q`), Hessenberg `H`, hookstep `w` |
+| `hookstep(H, beta, k, radius)` | the trust-region subproblem (SLSQP on k unknowns, host) |
+| `trust_region_step(...)` | take the step, shrink r until the residual falls, choose the next r |
+| `newton(fmap, x0, steps, tol, ..., search_period=False, search_shift=None, shift=0.0, symmetry=None)` | equilibrium, or periodic orbit with its period (`search_period=True`, `steps` = initial period; phase condition ⟨ẋ, dx⟩ = 0), travelling wave x = S(a) F^T(x) (`search_shift=axis`, `shift` = initial a; phase condition ⟨∂ₛx, dx⟩ = 0; with `search_period` a relative periodic orbit); `symmetry=R` keeps the search in R x = x; returns `NewtonResult(x, success, residual, history, period, shift)` |
+| `stability(fmap, x, steps, n, tol, nconv, nmodes, guess, ..., shift_axis=None, shift=0.0, symmetry=None)` | Arnoldi on DF^steps (D(S(shift) F^steps) for a travelling wave), restricted to R v = v with `symmetry=R`; returns `Stability(growth_rate, multiplier, residual, modes, odd_even)` |
+| `continuation(fmap, set_param, x0, mu0, dmu, steps, ...)` | branch of equilibria in a parameter; list of `BranchPoint(mu, x, residual)` |
+
+Parameter names and defaults (`krylov_dim`, `trust_radius`, …) follow DECS.
+
+## Memory
+
+A Krylov basis has `krylov_dim + 1` (Newton) or `n + 1` (Arnoldi) vectors of
+the state size. Example: the D = 20 cylinder (1180 × 980 cells, D2Q9) has a
+state of 10.4 M doubles (83 MB); Newton with `krylov_dim = 60` needs 5.1 GB,
+Arnoldi with `n = 80` 6.7 GB. Only one basis exists at a time; CuPy's cache is
+emptied after Newton and after Arnoldi.
+
+## Checks
+
+`python/tests/test_ecs.py`: GMRES and hookstep on small linear systems (numpy
+and CuPy), Arnoldi on maps with known eigenvalues (with and without odd-even
+modes), the flow map's mass and determinism, Newton on the conduction state
+(quadratic convergence, linear temperature), Newton on an open channel (no
+drift), the fractional flow map and a periodic orbit with its period and
+Floquet multipliers on a Stuart–Landau oscillator (exact flow as a stand-in
+solver). Symmetries: the FFT shift by an integer equals `np.roll` of the
+populations and a shift by a then −a returns the state; the reflection is an
+involution and commutes with the flow map, R F(x) = F(R x) to round-off, for
+D2Q9/D2Q5, D3Q19/D3Q7 and D3Q27/D3Q7 boxes (this checks the direction
+mapping); Newton finds the travelling wave of convection rolls carried by
+moving plates (shift ≈ U T, Floquet multiplier 1 of the shift) and a relative
+periodic orbit (period and shift) of a stand-in with two drifting
+Stuart–Landau Fourier modes; at Ra 1900 the conduction state's unstable rolls
+are a symmetric and an antisymmetric mode with the same growth rate.
+`continuation()` has no test yet.

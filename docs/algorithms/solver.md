@@ -95,6 +95,10 @@ field it points to is refilled every step by `ibm_forcing()`.
 | `set_scalar_uniform`, `set_scalar` | `fill_scalar` ([scalar.md](scalar.md)) |
 | `scalar`, `total_scalar` | `compute_scalar`, `sum_populations(h)` |
 | `set_gravity`, `set_buoyancy` | stored, used by `forcing()` |
+| `device_populations` | `view_of(f_)` / `view_of(h)`: pointer, shape, strides, no copy ([fields.md](fields.md)) |
+| `device_density`, `device_velocity`, `device_scalar` | `compute_moments` / `compute_scalar` into `out_rho_`, `out_u_`, `out_c_[s]`, then `view_of()` |
+| `probe(cells)` | `probe_cells` into a (1, cells, values) buffer, copied back |
+| `run_probes(steps, cells, every)` | `advance(every)` + `probe_cells` into row k, repeated; one copy back at the end |
 
 ## Debugging tips
 

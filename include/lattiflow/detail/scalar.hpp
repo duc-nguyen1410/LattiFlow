@@ -114,16 +114,29 @@ void fill_scalar(const FView& h, const FView& h2, const COut& c_out, const FView
         c_out(x, y, z) = Real(c);
         LATTIFLOW_UNROLL
         for (int i = 0; i < SS::Q; ++i) {
-          const Real v = Real(scalar_feq<SS, double>(i, c, jx + 0.5 * fx, jy + 0.5 * fy,
-                                                     jz + 0.5 * fz));
+          // f holds post-collision populations: rho u = j* - F/2
+          const Real v = Real(scalar_feq<SS, double>(i, c, jx - 0.5 * fx, jy - 0.5 * fy,
+                                                     jz - 0.5 * fz));
           h(x, y, z, i) = v;
           h2(x, y, z, i) = v;
         }
       });
 }
 
-// Value of scalar s per cell. Boundary cells report their boundary's
-// scalar_value[s].
+// Value of scalar s at cell (x, y, z). Boundary cells report their
+// boundary's scalar_value[s].
+template <class SS, class FView, class FlagView, class TableView>
+KOKKOS_INLINE_FUNCTION double cell_scalar(const FView& h, const FlagView& flags,
+                                          const TableView& table, int s, int x, int y, int z) {
+  const CellId id = flags(x, y, z);
+  if (is_boundary(id)) return table(id).scalar_value[s];
+  double c = 0;
+  LATTIFLOW_UNROLL
+  for (int i = 0; i < SS::Q; ++i) c += double(h(x, y, z, i));
+  return c;
+}
+
+// Value of scalar s per cell (see cell_scalar).
 template <class SS, class Exec, class FView, class FlagView, class TableView, class OutView>
 void compute_scalar(const FView& h, const FlagView& flags, const TableView& table,
                     const OutView& out, int s) {
@@ -135,15 +148,7 @@ void compute_scalar(const FView& h, const FlagView& flags, const TableView& tabl
       KOKKOS_LAMBDA(const index_t idx) {
         int x, y, z;
         cell_coords<Layout>(idx, nx, ny, nz, x, y, z);
-        const CellId id = flags(x, y, z);
-        if (is_boundary(id)) {
-          out(x, y, z) = table(id).scalar_value[s];
-          return;
-        }
-        double c = 0;
-        LATTIFLOW_UNROLL
-        for (int i = 0; i < SS::Q; ++i) c += double(h(x, y, z, i));
-        out(x, y, z) = c;
+        out(x, y, z) = cell_scalar<SS>(h, flags, table, s, x, y, z);
       });
 }
 

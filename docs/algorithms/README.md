@@ -70,13 +70,14 @@ The force used in steps 3–4 comes from `Forcing::at()`
 
 | Page | Source file | Content |
 |---|---|---|
-| [fields.md](fields.md) | `detail/fields.hpp` | initial fields, outputs, total mass |
+| [fields.md](fields.md) | `detail/fields.hpp` | initial fields, outputs, point probes, zero-copy views, total mass |
 | [momentum_exchange.md](momentum_exchange.md) | `detail/momentum_exchange.hpp` | force and torque on walls |
 | [solver.md](solver.md) | `detail/solver_impl.hpp` | the `KokkosSolver` class and its time loop |
 | [geometry.md](geometry.md) | `src/geometry.cpp` | STL / polygon rasterisation, link fractions |
-| [ibm.md](ibm.md) | `detail/ibm.hpp` | immersed boundary method (moving bodies) |
+| [ibm.md](ibm.md) | `detail/ibm.hpp`, `detail/ibm_markers.hpp` | immersed boundary method (moving bodies) |
 | [refinement.md](refinement.md) | `detail/refined_impl.hpp` | block-structured grid refinement |
 | [vtk.md](vtk.md) | `src/vtk.cpp` | ParaView output |
+| [ecs.md](ecs.md) | `python/lattiflow/ecs.py` | exact coherent structures: Newton, Arnoldi, continuation |
 
 ## Figures
 

@@ -1,0 +1,164 @@
+// Immersed boundary method, host side (internal): Lagrangian markers on a
+// body surface and the body's rigid motion over one time step. The per-step
+// kernels are in ibm.hpp. Details: docs/algorithms/ibm.md, docs/methods.md §13.
+//
+// A body is a set of markers X_m on its surface, each standing for a patch of
+// area (3D) or length (2D) w_m, in lattice units:
+//   make_markers(mesh | polygon)  split the surface until every piece is
+//                                 shorter than kIbmSpacing, one marker per
+//                                 piece, moved kIbmRetraction inwards
+//   merge_markers()               one marker per bin of size h
+//   BodyState, step_rotation()    velocity and rotation of a body over a step
+#pragma once
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <map>
+#include <tuple>
+#include <vector>
+
+#include "lattiflow/geometry.hpp"
+
+namespace lattiflow::detail {
+
+inline constexpr double kIbmSpacing = 0.7;  // largest marker spacing (cells)
+// Markers sit this far (cells) inside the surface, which offsets the
+// thickness of the diffuse interface (Breugem 2012). 0.5 was calibrated on
+// circular Couette flow (torque) and checked on Schafer-Turek 2D-1 (C_D):
+// both within 0.6 %, against +9 % and +5.6 % without retraction.
+inline constexpr double kIbmRetraction = 0.5;
+
+// Markers of a surface in lattice coordinates, with weights (patch area /
+// length); spacing <= max_spacing.
+struct MarkerSet {
+  std::vector<std::array<double, 3>> pos;
+  std::vector<double> weight;
+};
+
+// Merge markers closer than about h (a mesh finer than the grid would give
+// far more markers than needed): one marker per bin of size h, at the
+// weighted mean position, carrying the summed weight.
+inline MarkerSet merge_markers(const MarkerSet& in, double h) {
+  struct Acc {
+    double p[3] = {0, 0, 0}, w = 0;
+  };
+  std::map<std::tuple<long, long, long>, Acc> bins;
+  for (std::size_t m = 0; m < in.pos.size(); ++m) {
+    const auto& x = in.pos[m];
+    Acc& a = bins[{long(std::floor(x[0] / h)), long(std::floor(x[1] / h)),
+                   long(std::floor(x[2] / h))}];
+    for (int k = 0; k < 3; ++k) a.p[k] += in.weight[m] * x[k];
+    a.w += in.weight[m];
+  }
+  MarkerSet out;
+  for (const auto& [key, a] : bins) {
+    if (a.w <= 0) continue;
+    out.pos.push_back({a.p[0] / a.w, a.p[1] / a.w, a.p[2] / a.w});
+    out.weight.push_back(a.w);
+  }
+  return out;
+}
+
+inline MarkerSet make_markers(const Mesh& mesh, const Placement& p, double max_spacing,
+                              double retract) {
+  using V3 = std::array<double, 3>;
+  std::vector<std::array<V3, 3>> tris;
+  double volume = 0;  // signed: > 0 if the triangle normals point outwards
+  for (const auto& t : mesh.triangles) {
+    std::array<V3, 3> tri;
+    for (int k = 0; k < 3; ++k)
+      for (int a = 0; a < 3; ++a) tri[k][a] = p.scale * mesh.vertices[t[k]][a] + p.offset[a];
+    const V3 &a = tri[0], &b = tri[1], &c = tri[2];
+    volume += a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) +
+              a[2] * (b[0] * c[1] - b[1] * c[0]);
+    tris.push_back(tri);
+  }
+  const double inward = volume > 0 ? -retract : retract;
+  const auto len = [](const V3& a, const V3& b) {
+    return std::sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) +
+                     (a[2] - b[2]) * (a[2] - b[2]));
+  };
+  MarkerSet m;
+  while (!tris.empty()) {  // split triangles until every edge is short enough
+    const auto t = tris.back();
+    tris.pop_back();
+    if (std::max({len(t[0], t[1]), len(t[1], t[2]), len(t[2], t[0])}) > max_spacing) {
+      V3 m01, m12, m20;
+      for (int a = 0; a < 3; ++a) {
+        m01[a] = 0.5 * (t[0][a] + t[1][a]);
+        m12[a] = 0.5 * (t[1][a] + t[2][a]);
+        m20[a] = 0.5 * (t[2][a] + t[0][a]);
+      }
+      tris.push_back({t[0], m01, m20});
+      tris.push_back({t[1], m12, m01});
+      tris.push_back({t[2], m20, m12});
+      tris.push_back({m01, m12, m20});
+      continue;
+    }
+    V3 c, u, v;
+    for (int a = 0; a < 3; ++a) {
+      c[a] = (t[0][a] + t[1][a] + t[2][a]) / 3;
+      u[a] = t[1][a] - t[0][a];
+      v[a] = t[2][a] - t[0][a];
+    }
+    const V3 n = {u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]};
+    const double nn = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+    if (nn == 0) continue;
+    for (int a = 0; a < 3; ++a) c[a] += inward * n[a] / nn;
+    m.pos.push_back(c);
+    m.weight.push_back(0.5 * nn);
+  }
+  return merge_markers(m, max_spacing);
+}
+
+inline MarkerSet make_markers(const Polygon& poly, const Placement& p, double max_spacing,
+                              double retract) {
+  MarkerSet m;
+  const std::size_t n = poly.points.size();
+  double area = 0;  // signed: > 0 counter-clockwise
+  for (std::size_t k = 0; k < n; ++k) {
+    const auto& a = poly.points[k];
+    const auto& b = poly.points[(k + 1) % n];
+    area += a[0] * b[1] - a[1] * b[0];
+  }
+  const double inward = area > 0 ? retract : -retract;  // +-1 scale keeps orientation
+  for (std::size_t k = 0; k < n; ++k) {
+    const auto& a = poly.points[k];
+    const auto& b = poly.points[(k + 1) % n];
+    const double ax = p.scale * a[0] + p.offset[0], ay = p.scale * a[1] + p.offset[1];
+    const double bx = p.scale * b[0] + p.offset[0], by = p.scale * b[1] + p.offset[1];
+    const double l = std::hypot(bx - ax, by - ay);
+    if (l == 0) continue;
+    const double nx = -(by - ay) / l * inward, ny = (bx - ax) / l * inward;  // left normal
+    const int pieces = std::max(1, int(std::ceil(l / max_spacing)));
+    for (int s = 0; s < pieces; ++s) {
+      const double f = (s + 0.5) / pieces;
+      m.pos.push_back({ax + f * (bx - ax) + nx, ay + f * (by - ay) + ny, 0.5});
+      m.weight.push_back(l / pieces);
+    }
+  }
+  return merge_markers(m, max_spacing);
+}
+
+// Rigid motion of one body during the current time step.
+struct BodyState {
+  double c[3];     // centre of rotation
+  double V[3];     // translational velocity
+  double W[3];     // angular velocity
+  double R[3][3];  // rotation by W over one time step
+};
+
+// Rotation by the angle |W| about W (Rodrigues).
+inline void step_rotation(BodyState& s) {
+  const double a = std::sqrt(s.W[0] * s.W[0] + s.W[1] * s.W[1] + s.W[2] * s.W[2]);
+  for (int i = 0; i < 3; ++i)
+    for (int j = 0; j < 3; ++j) s.R[i][j] = i == j;
+  if (a == 0) return;
+  const double k[3] = {s.W[0] / a, s.W[1] / a, s.W[2] / a}, c = std::cos(a), sn = std::sin(a);
+  const double K[3][3] = {{0, -k[2], k[1]}, {k[2], 0, -k[0]}, {-k[1], k[0], 0}};
+  for (int i = 0; i < 3; ++i)
+    for (int j = 0; j < 3; ++j) s.R[i][j] = c * (i == j) + sn * K[i][j] + (1 - c) * k[i] * k[j];
+}
+
+}  // namespace lattiflow::detail

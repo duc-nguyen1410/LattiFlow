@@ -1,4 +1,4 @@
-# Immersed boundary method — `include/lattiflow/detail/ibm.hpp`
+# Immersed boundary method — `include/lattiflow/detail/ibm.hpp`, `ibm_markers.hpp`
 
 [← index](README.md) · physics: [methods §13](../methods.md#13-immersed-boundary-method-moving-bodies)
 
@@ -38,17 +38,26 @@ overlap; one pass leaves a slip velocity at the surface.
 
 ## Functions and kernels
 
+Host side, `ibm_markers.hpp` (made once, when a body is added):
+
 | Name | Kind | What it does |
 |---|---|---|
-| `peskin4(r)` | device function | 1D 4-point delta $\phi(r)$, support $\lvert r\rvert < 2$; 3D delta = $\phi(r_x)\phi(r_y)\phi(r_z)$ |
 | `MarkerSet` | host struct | marker positions and weights (patch area / length) |
 | `make_markers(mesh or polygon, placement, spacing, retraction)` | host | split triangles (edges) until ≤ spacing, one marker per piece at its centroid, retract inward along the normal |
 | `merge_markers(set, h)` | host | merge markers in the same bin of size h (weighted mean position, summed weight) |
 | `BodyState`, `step_rotation()` | host / device | centre, velocity **V**, angular velocity **Ω**, rotation for one step (Rodrigues) |
-| `IbmMoments` | kernel | ρ and velocity without IBM force in the box around a body |
-| `IbmInterpolate` | kernel, per marker | interpolate velocity, compute ΔF_m, accumulate F_m |
-| `IbmSpread` | kernel, per marker | spread ΔF_m w_m to the cells (atomic adds) |
-| `IbmMove` | kernel, per marker | rigid motion: $\mathbf{X}_m \leftarrow \mathbf{c} + \mathbf{V} + R(\mathbf{X}_m - \mathbf{c})$ |
+
+Device side, `ibm.hpp` (every time step), one kernel per step of the flowchart:
+
+| Name | Kind | What it does |
+|---|---|---|
+| `peskin4(r)` | device function | 1D 4-point delta $\phi(r)$, support $\lvert r\rvert < 2$; 3D delta = $\phi(r_x)\phi(r_y)\phi(r_z)$ |
+| `DeltaStencil<Dim>(X)` | device struct | the $4^{d}$ cells around marker **X** and their weights $\phi\phi(\phi)$; shared by interpolation and spreading, so both use the same delta |
+| `wrap_far(v, n)` | device function | periodic index for any distance (markers are not wrapped, a body may move several periods) |
+| `IbmMoments` | kernel | 1. streaming with plain bounce-back, then `density_momentum()` and `velocity()` ([moments.md](moments.md)): ρ and **u₀** without the IBM force, in the box around a body |
+| `IbmInterpolate` | kernel, per marker | 2. interpolate velocity, compute ΔF_m, accumulate F_m |
+| `IbmSpread` | kernel, per marker | 3. spread ΔF_m w_m to the cells (atomic adds) |
+| `IbmMove` | kernel, per marker | 4. rigid motion: $\mathbf{X}_m \leftarrow \mathbf{c} + \mathbf{V} + R(\mathbf{X}_m - \mathbf{c})$ |
 
 In `solver_impl.hpp` ([solver.md](solver.md)): `add_ibm_body()`,
 `ibm_forcing()`, `ibm_move()` and `ibm_force()`.

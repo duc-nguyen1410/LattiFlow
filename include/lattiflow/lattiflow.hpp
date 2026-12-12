@@ -157,6 +157,19 @@ void finalize();
 bool is_initialized();
 bool gpu_available();  // true if a GPU backend (CUDA/HIP/SYCL) was compiled in
 
+// A view of an array in the solver's memory (GPU or host), no copy: what
+// Solver::device_populations() etc. return. Element (i0, i1, ...) is at
+// data + sum_k i_k * strides[k] (strides in elements). The memory belongs to
+// the solver; see those functions for how long the contents stay valid.
+struct DeviceArray {
+  void* data = nullptr;
+  int bits = 64;                      // float64 or float32
+  std::vector<std::int64_t> shape;
+  std::vector<std::int64_t> strides;  // in elements
+  bool gpu = false;                   // false: host memory
+  int device_id = 0;                  // GPU number when gpu
+};
+
 // RAII wrapper: initialize() on construction, finalize() on destruction.
 class ScopeGuard {
  public:
@@ -261,6 +274,48 @@ class Solver {
   virtual std::vector<double> density() const = 0;   // (nx, ny, nz)
   virtual std::vector<double> velocity() const = 0;  // (dim, nx, ny, nz)
   virtual double total_mass() const = 0;             // sum over fluid cells
+
+  // ---- full state (for Newton-Krylov / exact coherent structures) --------
+  // The populations at the start of the next step, shape (nx, ny, nz, q) in C
+  // order: field -1 is the flow f (q = Q), field s >= 0 is scalar s (q = 5
+  // or 7). Setting the flow and every scalar restores the state (in double
+  // precision to round-off); the time-step counter is not changed.
+  virtual std::vector<double> populations(int field = -1) const = 0;
+  virtual void set_populations(const std::vector<double>& values, int field = -1) = 0;
+  // Change the relaxation time / a scalar's diffusivity between runs.
+  virtual void set_tau(double tau) = 0;
+  virtual void set_scalar_diffusivity(int s, double diffusivity) = 0;
+
+  // ---- zero-copy views (for CuPy / PyTorch through DLPack) ----------------
+  // device_populations(): the stored populations of the flow (field -1) or of
+  // scalar `field`, shape (nx, ny, nz, q), in the precision the solver runs
+  // in, with the backend's layout (strides; x fastest on GPUs). The two
+  // population buffers are swapped every time step, so the view holds the
+  // current state only until the next run() / set_*() call. Writing through
+  // it changes the state (a scalar's buoyancy uses its value from before the
+  // write for one step; set_populations() refreshes it).
+  virtual DeviceArray device_populations(int field = -1) = 0;
+  // Outputs computed on the device into a buffer the solver owns (one per
+  // quantity), exactly density() / velocity() / scalar() without the copy to
+  // the host: shapes (nx, ny, nz), (dim, nx, ny, nz), (nx, ny, nz), C order,
+  // float64. Each call recomputes the buffer, so it changes what an earlier
+  // view of the same quantity shows; copy it to keep a value.
+  virtual DeviceArray device_density() = 0;
+  virtual DeviceArray device_velocity() = 0;
+  virtual DeviceArray device_scalar(int s = 0) = 0;
+
+  // ---- point probes ---------------------------------------------------------
+  // Values at a few cells, computed on the device and only those copied back.
+  // cells: (x, y, z) indices (z = 0 in 2D). Returns, row-major, per cell
+  //   rho, u_0 .. u_{dim-1}, C_0 .. C_{num_scalars-1}
+  // (n x (1 + dim + num_scalars) values), equal to density(), velocity() and
+  // scalar() at those cells.
+  virtual std::vector<double> probe(const std::vector<std::array<int, 3>>& cells) const = 0;
+  // run(steps), recording probe(cells) after every `every` steps in a device
+  // buffer that is copied back once at the end: (steps / every) x n x
+  // (1 + dim + num_scalars) values. Sample k is taken after (k + 1) * every steps.
+  virtual std::vector<double> run_probes(int steps, const std::vector<std::array<int, 3>>& cells,
+                                         int every = 1) = 0;
 
   // ---- performance of the last run() call --------------------------------
   virtual double last_run_seconds() const = 0;

@@ -82,4 +82,34 @@ KOKKOS_FORCEINLINE_FUNCTION void porous_flow(Real rho, const Real* j, const Real
   }
 }
 
+// Velocity from the populations the solvers store between steps, which are
+// post-collision f*. The collision adds the total force F to the momentum,
+// j* = j + F, and the kernel's velocity is rho u = j + F/2, so
+//   rho u = j* - F/2.
+// Outside porous zones F = Fb: u = (j* - Fb/2) / rho. In a porous zone F
+// includes the drag (porous_flow), which depends on u:
+//   u (1 - a - b |u|) = v,  v = (j* - eps Fb / 2) / rho,
+//   a = eps nu / (2 K),  b = eps F_eps / (2 sqrt(K)),
+// solved for m = |u| (the root that vanishes with v), then u = v / (1 - a - b m).
+template <class Real>
+KOKKOS_FORCEINLINE_FUNCTION void velocity_post(Real rho, const Real* jpost, const Real* Fb,
+                                               bool porous, Real eps, Real nuk, Real fe,
+                                               Real* u) {
+  if (!porous) {
+    for (int a = 0; a < 3; ++a) u[a] = (jpost[a] - Real(0.5) * Fb[a]) / rho;
+    return;
+  }
+  Real v[3], w2 = 0;
+  for (int a = 0; a < 3; ++a) {
+    v[a] = (jpost[a] - Real(0.5) * eps * Fb[a]) / rho;
+    w2 += v[a] * v[a];
+  }
+  const Real w = Kokkos::sqrt(w2);
+  const Real c = Real(1) - Real(0.5) * eps * nuk, b = Real(0.5) * eps * fe;
+  // m (c - b m) = w if c - b m > 0, m (b m - c) = w otherwise
+  const Real m = c > 0 ? Real(2) * w / (c + Kokkos::sqrt(Kokkos::fmax(c * c - Real(4) * b * w, Real(0))))
+                       : Real(2) * w / (-c + Kokkos::sqrt(c * c + Real(4) * b * w));
+  for (int a = 0; a < 3; ++a) u[a] = v[a] / (c - b * m);
+}
+
 }  // namespace lattiflow::detail

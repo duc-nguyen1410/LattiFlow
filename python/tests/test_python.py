@@ -159,3 +159,53 @@ def test_gpu_matches_cpu():
         s.run(100)
         out.append(s.velocity())
     np.testing.assert_allclose(out[0], out[1], atol=1e-12)
+
+
+# ---------------------------------------------------------------------------
+# Full state (populations) and changing parameters, used by lattiflow.ecs
+# ---------------------------------------------------------------------------
+def _convection_box(device, tau=0.8):
+    """Small 2D box heated from below, with buoyancy, so restoring the state
+    must restore the scalar's buoyancy force too."""
+    nx, ny = 24, 14
+    s = lattiflow.Solver((nx, ny), tau=tau, device=device, precision="double")
+    hot = s.add_boundary("wall", scalar=1.0)
+    cold = s.add_boundary("wall", scalar=0.0)
+    ids = np.zeros((nx, ny), dtype=np.uint8)
+    ids[:, 0], ids[:, -1] = hot, cold
+    s.geometry = ids
+    s.add_scalar(0.05, expansion=1.0, reference=0.5)
+    rng = np.random.default_rng(1)
+    s.set_scalar(np.linspace(1, 0, ny)[None, :] + 0.05 * rng.standard_normal((nx, ny)))
+    s.gravity = (0.0, -1e-3)
+    return s
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_populations_roundtrip_restores_state(device):
+    s = _convection_box(device)
+    s.run(200)
+    f, h = s.populations(), s.populations(0)
+    assert f.shape == (*s.shape, 9) and h.shape == (*s.shape, 5)
+    s.run(100)
+    u_a, c_a = s.velocity(), s.scalar()
+    s.set_populations(f)
+    s.set_populations(h, 0)
+    s.run(100)
+    assert np.max(np.abs(s.velocity() - u_a)) < 1e-14
+    assert np.max(np.abs(s.scalar() - c_a)) < 1e-13
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_set_tau_and_diffusivity_match_new_solver(device):
+    a = _convection_box(device, tau=0.8)
+    b = _convection_box(device, tau=0.6)
+    a.set_scalar_diffusivity(0, 0.02)
+    b.set_tau(0.8)
+    b.set_scalar_diffusivity(0, 0.02)
+    assert b.tau == 0.8 and abs(b.viscosity - 0.1) < 1e-15
+    assert b.scalar_diffusivity(0) == 0.02
+    a.run(300)
+    b.run(300)
+    assert np.max(np.abs(a.velocity() - b.velocity())) < 1e-15
+    assert np.max(np.abs(a.scalar() - b.scalar())) < 1e-14

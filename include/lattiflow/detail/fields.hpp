@@ -1,5 +1,5 @@
 // Initial states and outputs of the regular solver: populations from (rho, u),
-// and (rho, u) / total mass from the populations.
+// and (rho, u) / point probes / total mass from the populations.
 #pragma once
 
 #include <Kokkos_Core.hpp>
@@ -8,6 +8,7 @@
 #include "lattiflow/detail/equilibrium.hpp"
 #include "lattiflow/detail/forcing.hpp"
 #include "lattiflow/detail/grid.hpp"
+#include "lattiflow/detail/scalar.hpp"
 #include "lattiflow/detail/stencils.hpp"
 
 namespace lattiflow::detail {
@@ -58,9 +59,56 @@ void fill_from_fields(const FView& f, const FView& f2, const RhoView& rho, const
       });
 }
 
-// Density and/or velocity in double (pass an empty view to skip one).
-// Boundary cells report their boundary's density / velocity; porous cells the
-// superficial (Darcy) velocity. nu: lattice viscosity.
+// Density r and velocity v of cell (x, y, z) in double, from the stored
+// post-collision populations: the velocity the next step uses. Boundary cells
+// report their boundary's density / velocity; porous cells the superficial
+// (Darcy) velocity. nu: lattice viscosity. Shared by compute_moments and
+// probe_cells, so probes equal the full fields exactly.
+template <class S, class FView, class FlagView, class TableView, class ForcingT>
+KOKKOS_INLINE_FUNCTION void cell_moments(const FView& f, const FlagView& flags,
+                                         const TableView& table, const ForcingT& forcing,
+                                         double nu, int x, int y, int z, double& r, double& vx,
+                                         double& vy, double& vz) {
+  const CellId id = flags(x, y, z);
+  if (is_boundary(id)) {
+    const auto b = table(id);
+    r = b.rho;
+    vx = b.ux;
+    vy = b.uy;
+    vz = b.uz;
+  } else {
+    double jx = 0.0, jy = 0.0, jz = 0.0;
+    r = 0.0;
+    LATTIFLOW_UNROLL
+    for (int i = 0; i < S::Q; ++i) {
+      const double fi = f(x, y, z, i);
+      r += fi;
+      jx += fi * S::cx(i);
+      jy += fi * S::cy(i);
+      jz += fi * S::cz(i);
+    }
+    // f holds post-collision populations: rho u = j* - F/2 (forcing.hpp)
+    double fx, fy, fz;
+    forcing.at(x, y, z, fx, fy, fz);
+    const double j[3] = {jx, jy, jz}, Fb[3] = {fx, fy, fz};
+    double uu[3];
+    const bool porous = id >= kFirstPorousId;
+    double eps = 1, nuk = 0, fe = 0;
+    if (porous) {
+      const auto e = table(id);
+      eps = e.porosity;
+      nuk = nu * double(e.inv_k);
+      fe = e.fe;
+    }
+    velocity_post(r, j, Fb, porous, eps, nuk, fe, uu);
+    vx = uu[0];
+    vy = uu[1];
+    vz = uu[2];
+  }
+}
+
+// Density and/or velocity in double (pass an empty view to skip one), see
+// cell_moments.
 template <class S, class Exec, class FView, class FlagView, class TableView, class ForcingT,
           class RhoView, class UView>
 void compute_moments(const FView& f, const FlagView& flags, const TableView& table,
@@ -76,46 +124,35 @@ void compute_moments(const FView& f, const FlagView& flags, const TableView& tab
         int x, y, z;
         cell_coords<Layout>(idx, nx, ny, nz, x, y, z);
         double r, vx, vy, vz;
-        const CellId id = flags(x, y, z);
-        if (is_boundary(id)) {
-          const auto b = table(id);
-          r = b.rho;
-          vx = b.ux;
-          vy = b.uy;
-          vz = b.uz;
-        } else {
-          double jx = 0.0, jy = 0.0, jz = 0.0;
-          r = 0.0;
-          LATTIFLOW_UNROLL
-          for (int i = 0; i < S::Q; ++i) {
-            const double fi = f(x, y, z, i);
-            r += fi;
-            jx += fi * S::cx(i);
-            jy += fi * S::cy(i);
-            jz += fi * S::cz(i);
-          }
-          double fx, fy, fz;
-          forcing.at(x, y, z, fx, fy, fz);
-          if (id >= kFirstPorousId) {
-            const auto e = table(id);
-            const double j[3] = {jx, jy, jz}, Fb[3] = {fx, fy, fz};
-            double uu[3], F[3];
-            porous_flow(r, j, Fb, double(e.porosity), nu * double(e.inv_k), double(e.fe), uu, F);
-            vx = uu[0];
-            vy = uu[1];
-            vz = uu[2];
-          } else {
-            vx = (jx + 0.5 * fx) / r;
-            vy = (jy + 0.5 * fy) / r;
-            vz = (jz + 0.5 * fz) / r;
-          }
-        }
+        cell_moments<S>(f, flags, table, forcing, nu, x, y, z, r, vx, vy, vz);
         if (want_rho) rho(x, y, z) = r;
         if (want_u) {
           u(0, x, y, z) = vx;
           u(1, x, y, z) = vy;
           if constexpr (S::dim == 3) u(2, x, y, z) = vz;
         }
+      });
+}
+
+// Point probes: rho, u and the scalars at listed cells, by the per-cell code
+// of compute_moments / compute_scalar, so they equal density(), velocity()
+// and scalar() there exactly. cells(p, :) = (x, y, z); writes out(p, :) =
+// rho, u_0 .. u_{dim-1}, C_0 .. C_{ns-1}. h: the ns scalar populations.
+template <class S, class SS, class Exec, class FView, class FlagView, class TableView,
+          class ForcingT, class CellView, class OutView>
+void probe_cells(const FView& f, const Kokkos::Array<FView, kMaxScalars>& h, int ns,
+                 const FlagView& flags, const TableView& table, const ForcingT& forcing,
+                 double nu, const CellView& cells, const OutView& out) {
+  Kokkos::parallel_for(
+      "lattiflow::probe_cells", Kokkos::RangePolicy<Exec>(0, int(cells.extent(0))),
+      KOKKOS_LAMBDA(const int p) {
+        const int x = cells(p, 0), y = cells(p, 1), z = cells(p, 2);
+        double r, v[3];
+        cell_moments<S>(f, flags, table, forcing, nu, x, y, z, r, v[0], v[1], v[2]);
+        out(p, 0) = r;
+        for (int d = 0; d < S::dim; ++d) out(p, 1 + d) = v[d];
+        for (int s = 0; s < ns; ++s)
+          out(p, 1 + S::dim + s) = cell_scalar<SS>(h[s], flags, table, s, x, y, z);
       });
 }
 

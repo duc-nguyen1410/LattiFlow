@@ -1,0 +1,371 @@
+"""Tests of lattiflow.ecs: Krylov pieces on small matrices, then the flow map,
+Newton and Arnoldi on a small convection box."""
+import numpy as np
+import pytest
+
+import lattiflow
+from lattiflow import ecs
+
+DEVICES = ["cpu"] + (["gpu"] if lattiflow.gpu_available() else [])
+
+
+class LinearMap:
+    """Stand-in for FlowMap: F^steps(x) = M^steps x."""
+
+    def __init__(self, M):
+        self.M = M
+
+    def size(self):
+        return self.M.shape[0]
+
+    def __call__(self, x, steps):
+        for _ in range(steps):
+            x = self.M @ x
+        return x
+
+    def project(self, v):
+        return np.array(v, dtype=float)
+
+    def set_state(self, x):
+        pass
+
+
+@pytest.mark.parametrize("xp", ["numpy", "cupy"])
+def test_gmres_hookstep_solves_linear_system(xp):
+    xp = pytest.importorskip(xp)
+    rng = np.random.default_rng(0)
+    A = np.eye(12) + 0.3 * rng.standard_normal((12, 12))
+    b = rng.standard_normal(12)
+    A_, b_ = xp.asarray(A), xp.asarray(b)
+    Q, H, k, beta, w, res_sq = ecs.gmres_hookstep(lambda v: A_ @ v, b_, 12, radius=1e3)
+    dx = ecs._host(Q[:k].T @ xp.asarray(w))  # basis vectors are the rows of Q
+    assert np.linalg.norm(A @ dx - b) < 1e-6 * np.linalg.norm(b)
+
+
+def test_hookstep_respects_radius():
+    rng = np.random.default_rng(1)
+    A = np.eye(8) + 0.2 * rng.standard_normal((8, 8))
+    b = 10 * rng.standard_normal(8)
+    Q, H, k, beta, w, res_sq = ecs.gmres_hookstep(lambda v: A @ v, b, 8, radius=0.5)
+    assert np.linalg.norm(w) <= 0.5 * (1 + 1e-6)
+
+
+def test_arnoldi_finds_leading_eigenvalues():
+    # diagonal map in a random orthogonal basis: multipliers known exactly
+    rng = np.random.default_rng(2)
+    mult = np.concatenate([[1.05, 0.9, 0.8], 0.5 * rng.random(37)])
+    V, _ = np.linalg.qr(rng.standard_normal((40, 40)))
+    fmap = LinearMap(V @ np.diag(mult) @ V.T)
+    st = ecs.stability(fmap, np.zeros(40), steps=1, n=40, tol=1e-10, nconv=3)
+    assert np.allclose(st.multiplier[:3].real, [1.05, 0.9, 0.8], atol=1e-6)
+    assert abs(st.growth_rate[0].real - np.log(1.05)) < 1e-6
+
+
+def test_arnoldi_drops_odd_even_modes():
+    # LB odd-even modes: negative real multipliers (a neutral -1 pair as in the
+    # convection box, and a decaying -0.95). Dropped by default, kept on request.
+    rng = np.random.default_rng(4)
+    mult = np.concatenate([[-1.0, -1.0, 0.98, -0.95, 0.9], 0.5 * rng.random(35)])
+    V, _ = np.linalg.qr(rng.standard_normal((40, 40)))
+    fmap = LinearMap(V @ np.diag(mult) @ V.T)
+    st = ecs.stability(fmap, np.zeros(40), steps=1, n=40, tol=1e-10, nconv=2, nmodes=2)
+    assert np.allclose(st.multiplier[:2].real, [0.98, 0.9], atol=1e-6)
+    assert np.all(st.multiplier.real > 0)
+    assert st.odd_even == 3
+    assert st.modes.shape == (40, 2)
+    v = V[:, 2]  # eigenvector of 0.98
+    assert abs(abs(np.vdot(v, st.modes[:, 0])) / np.linalg.norm(st.modes[:, 0]) - 1) < 1e-6
+    st = ecs.stability(fmap, np.zeros(40), steps=1, n=40, tol=1e-10, nconv=3,
+                       drop_odd_even=False)
+    assert np.allclose(st.multiplier[:2].real, [-1.0, -1.0], atol=1e-6)  # growth 0 ranks first
+    assert st.odd_even == 0
+
+
+def _box(device, ra_factor):
+    """2D box, hot bottom wall, cold top wall, periodic in x; gravity scaled
+    by ra_factor (1 = Rayleigh number 1000, below onset at 1708)."""
+    nx, ny = 32, 18
+    s = lattiflow.Solver((nx, ny), tau=0.8, device=device, precision="double")
+    hot = s.add_boundary("wall", scalar=1.0)
+    cold = s.add_boundary("wall", scalar=0.0)
+    ids = np.zeros((nx, ny), dtype=np.uint8)
+    ids[:, 0], ids[:, -1] = hot, cold
+    s.geometry = ids
+    nu = s.viscosity
+    kappa = nu  # Prandtl 1
+    s.add_scalar(kappa, expansion=1.0, reference=0.5)
+    H = ny - 2
+    s.gravity = (0.0, -1000.0 * ra_factor * nu * kappa / H**3)
+    rng = np.random.default_rng(3)
+    s.set_scalar(np.linspace(1, 0, ny)[None, :] + 0.02 * rng.standard_normal((nx, ny)))
+    return s
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_flow_map_roundtrip_and_determinism(device):
+    s = _box(device, 1.0)
+    s.run(50)
+    fmap = ecs.FlowMap(s)
+    x = fmap.state()
+    assert x.size == fmap.size() == 32 * 16 * (9 + 5)
+    a = fmap(x, 40)
+    b = fmap(x, 40)
+    assert np.array_equal(a, b)
+    assert abs(fmap.mass(a) - fmap.mass(x)) < 1e-10 * fmap.mass(x)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_newton_finds_conduction_state(device):
+    s = _box(device, 1.0)
+    fmap = ecs.FlowMap(s)
+    x0 = fmap.state()
+    # odd step count: with an even one, period-2 (odd-even) orbits also solve x = F^T(x)
+    r = ecs.newton(fmap, x0, steps=101, tol=1e-10, max_iter=10, krylov_dim=40)
+    assert r.success, r.history
+    assert len(r.history) <= 5                            # quadratic convergence
+    assert np.linalg.norm(r.x - fmap(r.x, 1)) < 1e-12     # steady at every step
+    c = s.scalar()
+    assert np.max(np.abs(c - c[:1])) < 1e-12              # no convection: uniform in x
+    assert np.max(np.abs(np.diff(c[0, 1:-1], 2))) < 1e-9  # linear temperature profile
+    assert abs(fmap.mass(r.x) - fmap.mass(x0)) < 1e-10 * fmap.mass(x0)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_newton_open_channel_is_steady(device):
+    # inlet and outlet: mass is not conserved, so it must not be projected out;
+    # the converged state is then steady including its total mass
+    nx, ny = 48, 18
+    s = lattiflow.Solver((nx, ny), tau=0.8, device=device, precision="double")
+    wall, inlet = s.add_boundary("wall"), s.add_boundary("velocity", velocity=(0.02, 0.0))
+    outlet = s.add_boundary("pressure", density=1.0)
+    ids = np.zeros((nx, ny), np.uint8)
+    ids[:, 0] = ids[:, -1] = wall
+    ids[0, 1:-1], ids[-1, 1:-1] = inlet, outlet
+    s.geometry = ids
+    s.run(200)
+    fmap = ecs.FlowMap(s)
+    assert not fmap.closed
+    x0 = fmap.state()
+    tol = 1e-10 * np.linalg.norm(x0)
+    r = ecs.newton(fmap, x0, steps=101, tol=tol, max_iter=10, krylov_dim=40)
+    assert r.success, r.history
+    assert np.linalg.norm(fmap(r.x, 101) - r.x) < 10 * tol
+
+
+def test_closed_box_is_detected():
+    assert ecs.FlowMap(_box("cpu", 1.0)).closed
+
+
+class StuartLandau:
+    """Stand-in for a Solver: dz/dt = (mu + i omega) z - |z|^2 z, advanced by its
+    exact solution over dt = 1 per time step, state (Re z, Im z) as the
+    populations of 2 cells.
+    Limit cycle |z| = sqrt(mu), period 2 pi / omega, Floquet multipliers
+    1 (shift along the orbit) and exp(-2 mu T)."""
+    device, num_scalars, _open_ids = "cpu", 0, set()
+
+    def __init__(self, mu, omega, z0):
+        self.mu, self.omega, self.z = mu, omega, complex(z0)
+        self.geometry = np.zeros((2, 1), np.uint8)
+
+    def populations(self, field=-1):
+        return np.array([[[self.z.real]], [[self.z.imag]]])
+
+    def set_populations(self, f, field=-1):
+        self.z = complex(f[0, 0, 0], f[1, 0, 0])
+
+    def run(self, steps):
+        r2, theta = abs(self.z) ** 2, np.angle(self.z)
+        g = np.exp(-2 * self.mu * steps)  # r^2 = mu / (1 + (mu / r0^2 - 1) e^{-2 mu t})
+        r = np.sqrt(self.mu / (1 + (self.mu / r2 - 1) * g))
+        self.z = r * np.exp(1j * (theta + self.omega * steps))
+
+
+def test_fractional_flow_map_interpolates():
+    s = StuartLandau(1.0, 2 * np.pi / 200.0, 1.0)  # on the cycle |z| = 1: rotation by omega per step
+    fmap = ecs.FlowMap(s, gpu_arrays=False, closed=False)
+    x = fmap.state()
+    for T in (37.3, 100.0 + 1e-9, 151.75):
+        y, dy = fmap.fractional(x, T, derivative=True)
+        exact = np.exp(1j * s.omega * T)
+        assert abs(complex(*y) - exact) < 1e-6  # O((2 omega)^4): stride-2 cubic
+        assert abs(complex(*dy) - 1j * s.omega * exact) < 1e-6
+
+
+def test_newton_finds_periodic_orbit_and_floquet_multipliers():
+    mu, period = 0.01, 201.37
+    s = StuartLandau(mu, 2 * np.pi / period, 0.12 + 0.03j)  # off the cycle (radius 0.1)
+    fmap = ecs.FlowMap(s, gpu_arrays=False, closed=False)
+    r = ecs.newton(fmap, fmap.state(), steps=195.0, tol=1e-12, max_iter=20, krylov_dim=3,
+                   krylov_dim_min=1, search_period=True, trust_radius=0.1, trust_radius_max=1.0)
+    assert r.success, r.history
+    assert abs(r.period / period - 1) < 1e-6
+    assert abs(np.linalg.norm(r.x) - np.sqrt(mu)) < 1e-6
+    st = ecs.stability(fmap, r.x, r.period, n=2, nconv=2, nmodes=2)
+    assert abs(st.multiplier[0] - 1) < 1e-5
+    assert abs(st.multiplier[1] / np.exp(-2 * mu * period) - 1) < 1e-3
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_shift_by_fft(device):
+    s = _box(device, 1.0)
+    s.run(50)
+    fmap = ecs.FlowMap(s)
+    x = fmap.state()
+    expected = np.concatenate([np.roll(s.populations(f), -3, axis=0)[fmap.active].ravel()
+                               for f in fmap.fields])
+    xd = fmap.xp.asarray(x)
+    assert np.allclose(ecs._host(fmap.shift(xd, 3, 0)), expected, rtol=0, atol=1e-13)
+    # a and then -a returns the state, except the Nyquist mode (even n), which a
+    # real shift scales by cos(pi a): y = S(1/2) x has none
+    y = fmap.shift(xd, 0.5, 0)
+    back = fmap.shift(fmap.shift(y, 0.37, 0), -0.37, 0)
+    assert float(fmap.xp.linalg.norm(back - y)) < 1e-13 * np.linalg.norm(x)
+    with pytest.raises(ValueError):
+        fmap.shift(xd, 1.0, 1)  # walls across y
+
+
+def _random_state(s, rng):
+    """Random velocity and scalar fields, so that every population differs."""
+    s.set_fields(1.0 + 0.01 * rng.standard_normal(s.shape), 0.02 * rng.standard_normal((s.dim,) + s.shape))
+    s.set_scalar(rng.random(s.shape))
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("lattice", ["D2Q9", "D3Q19", "D3Q27"])
+def test_reflection_commutes_with_flow_map(device, lattice):
+    # box with walls across y (hot below, cold above), periodic in the others; mirroring
+    # x or z maps it onto itself, so R F(x) = F(R x) checks the direction mapping
+    shape = (8, 6) if lattice == "D2Q9" else (6, 6, 5)
+    s = lattiflow.Solver(shape, lattice=lattice, tau=0.7, device=device, precision="double")
+    hot, cold = s.add_boundary("wall", scalar=1.0), s.add_boundary("wall", scalar=0.0)
+    ids = np.zeros(shape, np.uint8)
+    ids[:, 0], ids[:, -1] = hot, cold
+    s.geometry = ids
+    s.add_scalar(0.05, expansion=1.0, reference=0.5)
+    s.gravity = (0.0, -1e-3, 0.0)[:len(shape)]
+    _random_state(s, np.random.default_rng(5))
+    fmap = ecs.FlowMap(s)
+    x = fmap.xp.asarray(fmap.state())
+    for axis in [0] + ([2] if len(shape) == 3 else []):
+        R = lambda v: fmap.reflect(v, axis)
+        assert float(fmap.xp.linalg.norm(R(x) - x)) > 1e-3       # x itself is not symmetric
+        assert bool((R(R(x)) == x).all())                         # involution
+        err = fmap.xp.linalg.norm(R(fmap(x, 7)) - fmap(R(x), 7))
+        assert float(err) < 1e-13 * float(fmap.xp.linalg.norm(x))
+    with pytest.raises(ValueError):
+        fmap.reflect(x, 1)  # hot and cold walls swap
+
+
+def _moving_box(device, U):
+    """2D convection box (Ra 3000, Pr 1) whose plates and fluid move at U along x:
+    the steady rolls of the box at rest, carried along, i.e. a travelling wave."""
+    H = 16
+    s = lattiflow.Solver((2 * H, H + 2), tau=0.8, device=device, precision="double")
+    hot = s.add_boundary("wall", velocity=(U, 0.0), scalar=1.0)
+    cold = s.add_boundary("wall", velocity=(U, 0.0), scalar=0.0)
+    ids = np.zeros((2 * H, H + 2), np.uint8)
+    ids[:, 0], ids[:, -1] = hot, cold
+    s.geometry = ids
+    s.set_uniform(1.0, (U, 0.0))
+    s.add_scalar(s.viscosity, expansion=1.0, reference=0.5)
+    s.gravity = (0.0, -3000 * s.viscosity ** 2 / H ** 3)
+    x, y = np.meshgrid(np.arange(2 * H), np.arange(H + 2), indexing="ij")
+    s.set_scalar(1 - y / (H + 1) + 0.1 * np.cos(2 * np.pi * x / (2 * H)) * np.sin(np.pi * y / (H + 1)))
+    return s
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_newton_finds_travelling_wave(device):
+    U, T = 0.01, 101
+    s = _moving_box(device, U)
+    s.run(5000)
+    fmap = ecs.FlowMap(s)
+    x0 = fmap.state()
+    r = ecs.newton(fmap, x0, T, tol=1e-10 * np.linalg.norm(x0), max_iter=10, krylov_dim=40,
+                   search_shift=0)
+    assert r.success, r.history
+    assert len(r.history) <= 6
+    assert abs(r.shift / (U * T) - 1) < 0.05          # rolls carried at about U
+    assert np.ptp(s.scalar()[:, 9]) > 0.1               # rolls, not the conduction state
+    assert np.linalg.norm(fmap.shift(fmap(r.x, T), r.shift, 0) - r.x) < 1e-9 * np.linalg.norm(r.x)
+    # the shift along the wave is neutral: Floquet multiplier 1
+    st = ecs.stability(fmap, r.x, T, n=30, tol=1e-8, nconv=1, nmodes=1, shift_axis=0, shift=r.shift)
+    assert abs(st.multiplier[0] - 1) < 1e-6
+
+
+def test_onset_modes_have_parity():
+    # conduction state at Ra 1900 (examples/ecs_onset.py): the unstable rolls are a
+    # cos / sin pair, one symmetric and one antisymmetric under x -> -x
+    device = "gpu" if lattiflow.gpu_available() else "cpu"
+    H = 16
+    s = lattiflow.Solver((2 * H, H + 2), tau=0.8, device=device, precision="double")
+    hot, cold = s.add_boundary("wall", scalar=1.0), s.add_boundary("wall", scalar=0.0)
+    ids = np.zeros((2 * H, H + 2), np.uint8)
+    ids[:, 0], ids[:, -1] = hot, cold
+    s.geometry = ids
+    s.add_scalar(s.viscosity, expansion=1.0, reference=0.5)
+    s.gravity = (0.0, -1900 * s.viscosity ** 2 / H ** 3)
+    s.set_scalar(np.tile(np.linspace(1, 0, H + 2), (2 * H, 1)))
+    steps = int(0.2 * H * H / s.viscosity) | 1
+    fmap = ecs.FlowMap(s)
+    x0 = fmap.state()
+    eq = ecs.newton(fmap, x0, steps, tol=1e-11 * np.linalg.norm(x0), krylov_dim=40)
+    assert eq.success, eq.history
+    R = lambda v: fmap.reflect(v, 0)
+    growth = []
+    for sign in (1, -1):
+        st = ecs.stability(fmap, eq.x, steps, n=40, tol=1e-8, nconv=1, nmodes=1,
+                           symmetry=lambda v: sign * R(v))
+        assert abs(ecs.parity(R, st.modes)[0] - sign) < 1e-8
+        growth.append(st.growth_rate[0])
+    assert growth[0].real > 0                                    # unstable rolls
+    assert abs(growth[0] - growth[1]) < 1e-6 * abs(growth[0])     # the same pair
+
+
+class DriftingTorus:
+    """Stand-in for a Solver: a field u of n cells (the populations, q = 1) whose
+    Fourier modes 1 and 2 are Stuart-Landau oscillators (|z_m| -> sqrt(mu),
+    frequencies omega_m), all other modes decaying. With S(a) multiplying mode m by
+    exp(2 pi i m a / n), it has the relative periodic orbit
+    T = 2 pi / (omega_2 - 2 omega_1), a = -omega_1 T n / (2 pi)."""
+    device, num_scalars, _open_ids = "cpu", 0, set()
+
+    def __init__(self, n, mu, omega1, omega2, u0):
+        self.mu, self.omega = mu, {1: omega1, 2: omega2}
+        self.u = np.array(u0, dtype=float)
+        self.geometry = np.zeros((n, 1), np.uint8)
+
+    def populations(self, field=-1):
+        return self.u[:, None, None].copy()
+
+    def set_populations(self, f, field=-1):
+        self.u = np.array(f[:, 0, 0])
+
+    def run(self, steps):
+        a = np.fft.rfft(self.u)
+        z = {m: a[m] for m in (1, 2)}
+        a *= np.exp(-0.05 * steps)
+        g = np.exp(-2 * self.mu * steps)
+        for m, zm in z.items():
+            r = np.sqrt(self.mu / (1 + (self.mu / abs(zm) ** 2 - 1) * g))
+            a[m] = r * np.exp(1j * (np.angle(zm) + self.omega[m] * steps))
+        self.u = np.fft.irfft(a, n=self.u.size)
+
+
+def test_newton_finds_relative_periodic_orbit():
+    n, mu = 16, 0.01
+    omega1 = 2 * np.pi / 1000
+    omega2 = 2 * omega1 + 2 * np.pi / 300
+    period, shift = 300.0, -omega1 * 300.0 * n / (2 * np.pi)   # -4.8 cells
+    s = np.arange(n)
+    # off the torus (|z_m| = sqrt(mu) is an amplitude 2 sqrt(mu) / n = 0.0125)
+    u0 = 0.014 * np.cos(2 * np.pi * s / n) + 0.011 * np.sin(4 * np.pi * s / n) + 0.002 * np.sin(6 * np.pi * s / n)
+    fmap = ecs.FlowMap(DriftingTorus(n, mu, omega1, omega2, u0), gpu_arrays=False, closed=False)
+    r = ecs.newton(fmap, fmap.state(), steps=295.0, tol=1e-10, max_iter=20, krylov_dim=n + 2,
+                   krylov_dim_min=1, search_period=True, search_shift=0, shift=-4.6,
+                   trust_radius=0.1, trust_radius_max=1.0)
+    assert r.success, r.history
+    assert len(r.history) <= 6                            # quadratic convergence
+    assert abs(r.period / period - 1) < 1e-6
+    assert abs(r.shift - shift) < 1e-6

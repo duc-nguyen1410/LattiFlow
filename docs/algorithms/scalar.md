@@ -60,13 +60,15 @@ flux $\rho\mathbf{u}$ is passed in registers and the cell ids are read once.
 
 ### `fill_scalar<S, SS, Exec>(h, h2, c_out, f, cvals, uniform, force)`
 Initial state: $h_i = h_i^{eq}(C, \rho\mathbf{u})$ with $\rho\mathbf{u}$ taken
-from the current flow populations `f` (including the half force). $C$ comes
+from the stored (post-collision) flow populations `f`,
+$\rho\mathbf{u} = \mathbf{j}^* - \mathbf{F}/2$ ([fields.md](fields.md)). $C$ comes
 from the per-cell array `cvals`, or is the constant `uniform` if `cvals` is
 empty. Fills both buffers and `c_out`.
 
-### `compute_scalar<SS, Exec>(h, flags, table, out, s)`
-Output: $C = \sum_i h_i$ per cell. Boundary cells report their
-`scalar_value[s]`.
+### `cell_scalar<SS>(h, flags, table, s, x, y, z)` and `compute_scalar<SS, Exec>(h, flags, table, out, s)`
+Output: $C = \sum_i h_i$ of one cell / per cell. Boundary cells report their
+`scalar_value[s]`. `probe_cells` ([fields.md](fields.md)) uses the same
+`cell_scalar`.
 
 ## Debugging tips
 

@@ -16,7 +16,8 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 ALG = ["README", "lattice", "grid", "boundary_table", "equilibrium", "streaming",
        "boundary", "moments", "forcing", "collision", "scalar", "time_step",
-       "fields", "momentum_exchange", "solver", "geometry", "ibm", "refinement", "vtk"]
+       "fields", "momentum_exchange", "solver", "geometry", "ibm", "refinement", "vtk",
+       "ecs"]
 DOCS = (["readme.md", "docs/methods.md", "docs/code-guide.md"]
         + [f"docs/algorithms/{n}.md" for n in ALG])
 OUT_HTML = ROOT / "build" / "docs_pdf" / "lattiflow_docs.html"
