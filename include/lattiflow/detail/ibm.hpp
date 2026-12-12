@@ -10,7 +10,8 @@
 //                      dF_m = 2 rho_m (U_m - u_m)     (U_m: velocity of the body surface)
 //   3. IbmSpread       F_m += dF_m,  f(x) += dF_m w_m delta(x - X_m)
 // then stream-collide with f added to the body force, and
-//   4. IbmMove         move the markers with the body.
+//   4. IbmMove         move the markers with the body (spring-mounted bodies:
+//                      first IbmBodyForce and the dynamics of spring.hpp).
 // The force on the body is -sum_m F_m w_m (plus the inertia of the fluid
 // enclosed by the body). Details: docs/algorithms/ibm.md, docs/methods.md §13.
 #pragma once
@@ -180,6 +181,29 @@ struct IbmMove {
     const double r[3] = {pos(m, 0) - s.c[0], pos(m, 1) - s.c[1], pos(m, 2) - s.c[2]};
     for (int a = 0; a < 3; ++a)
       pos(m, a) = s.c[a] + s.V[a] + s.R[a][0] * r[0] + s.R[a][1] * r[1] + s.R[a][2] * r[2];
+  }
+};
+
+// Force of the markers of body b on the body, -sum_m F_m w_m (an array
+// reduction over the markers; spring-mounted bodies, spring.hpp).
+template <class MView, class WView, class IView>
+struct IbmBodyForce {
+  using value_type = double[];
+  MView force;
+  WView weight;
+  IView body;
+  int b;
+  unsigned value_count = 3;
+
+  KOKKOS_FUNCTION void operator()(const int m, value_type sum) const {
+    if (body(m) != b) return;
+    for (int a = 0; a < 3; ++a) sum[a] -= force(m, a) * weight(m);
+  }
+  KOKKOS_FUNCTION void init(value_type sum) const {
+    for (int a = 0; a < 3; ++a) sum[a] = 0;
+  }
+  KOKKOS_FUNCTION void join(value_type dst, const value_type src) const {
+    for (int a = 0; a < 3; ++a) dst[a] += src[a];
   }
 };
 

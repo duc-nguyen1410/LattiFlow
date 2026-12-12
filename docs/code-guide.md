@@ -22,6 +22,7 @@ library (compiled once)         src/lattiflow.cpp                         Kokkos
                                 src/refined*.cpp                          make_refined_solver()
                                 src/geometry.cpp                          STL, rasterisation
                                 src/vtk.cpp                               file writers
+                                src/mpi.cpp                               MPI wrapper of Solver (optional)
    │
 Kokkos kernels (internal)       include/lattiflow/detail/stencils.hpp     velocity sets
                                 include/lattiflow/detail/<step>.hpp       one file per algorithm step
@@ -29,6 +30,7 @@ Kokkos kernels (internal)       include/lattiflow/detail/stencils.hpp     veloci
                                 include/lattiflow/detail/solver_impl.hpp  regular solver class
                                 include/lattiflow/detail/ibm.hpp          immersed boundary (kernels)
                                 include/lattiflow/detail/ibm_markers.hpp  IBM markers, body motion
+                                include/lattiflow/detail/spring.hpp       spring-mounted bodies (dynamics)
                                 include/lattiflow/detail/refined_impl.hpp refined solver class
                                 include/lattiflow/detail/refined_*.hpp,   refined solver steps
                                   level_coupling.hpp                      (see the table in §2)
@@ -60,6 +62,9 @@ CUDA compiler.
    | `time_step.hpp` | `flow_cell()` (steps 1–4 for one cell) and the `StreamCollide` kernel | §4 |
    | `fields.hpp` | initial fields and outputs (ρ, u, point probes, total mass) | §3 |
    | `momentum_exchange.hpp` | force and torque on walls | §12 |
+   | `halo.hpp` | MPI slabs, ghost-plane pack / exchange (with `src/mpi.cpp`, [mpi.md](algorithms/mpi.md)) | |
+   | `phase_field.hpp` | two-phase flow, one cell: gradients, chemical potential, forces, collisions of g and h | §18 |
+   | `phase_step.hpp` | two-phase flow: `PhaseSum` and `PhaseStreamCollide` kernels, initial state, outputs | §18 |
 
    `time_step.hpp` is the heart of the code: `flow_cell()` reads like the
    textbook algorithm, one call per step.
@@ -70,6 +75,7 @@ CUDA compiler.
    precision (one template instantiation per combination).
 6. Then, depending on interest: `src/geometry.cpp` + the `add_body()` part of
    `KokkosSolver` (bodies, methods §10–12), `ibm.hpp` (methods §13),
+   `spring.hpp` (spring-mounted bodies, methods §13.1),
    the refined solver (methods §14), `src/vtk.cpp` (methods §15).
 
    The refined solver has its own step files, read in this order (start
@@ -97,7 +103,8 @@ CUDA compiler.
      if (!ibm_.empty()) ibm_forcing(F);    // IBM force field (methods §13)
      stream_collide<General, Scalars>(F);  // StreamCollide over all cells
      swap_buffers();                       // f_ <-> f_next_
-     if (!ibm_.empty()) ibm_move();        // move the markers
+     if (!ibm_.empty()) ibm_move();        // move the markers (spring-mounted
+                                           // bodies: dynamics first, §13.1)
    }
    ```
 
@@ -112,6 +119,13 @@ CUDA compiler.
    All five steps run in one GPU kernel, so f is read and written once per
    step (fast), while each step stays a separate, readable function.
 3. measure the time (MLUPS).
+
+With a phase field (`add_phase_field()`), `advance()` runs
+`run_phase_steps()` instead: per step the `PhaseSum` kernel ($\phi = \sum_i h_i$
+after streaming) and the `PhaseStreamCollide` kernel (stream $g$ and $h$, walls,
+`phase_cell()`), then both buffer pairs are swapped
+([algorithms/phase_step.md](algorithms/phase_step.md)). `f_` / `f_next_` then
+hold the hydrodynamic $g_i$.
 
 Results (`density()`, `velocity()`, ...) are computed on demand from the
 populations by small kernels (`compute_moments()`, `compute_scalar()`) and
@@ -152,6 +166,8 @@ they find a neighbour.
 | `scalars_[s].h`, `.h_next` | (nx, ny, nz, Q_s) | scalar populations |
 | `ib_*` | per marker | IBM marker positions, weights, forces |
 | `ib_field_[3]` | (nx, ny, nz) | IBM force field |
+| `ph_h_`, `ph_h_next_` | (nx, ny, nz, Q) | phase-field populations $h_i$ (two-phase only; `f_` then holds $g_i$) |
+| `ph_phi_`, `ph_p_`, `ph_u_[3]` | (nx, ny, nz) | $\phi$, pressure and velocity of the last step (two-phase only) |
 
 Host-side copies: `ids_host_` (the geometry, C order) and the IBM body list
 `ibm_`.
@@ -184,8 +200,11 @@ feature is used.
 | porous media | `tests/test_porous.cpp` | `test_porous.py` | |
 | bodies (bounce-back) | `tests/test_geometry.cpp` | `test_geometry.py` | |
 | immersed boundary | `tests/test_ibm.cpp` | `test_ibm.py` | |
+| spring-mounted bodies (FSI) | `tests/test_ibm.cpp` (5, 6) | `test_ibm.py` | `examples/viv_cylinder.py` |
 | refinement | `tests/test_refined.cpp`, `test_refined_3d.cpp` | `test_refined.py` | `examples/cylinder_refined.py` |
 | VTK output | | `test_vtk.py` | |
+| MPI domain decomposition | `tests/test_mpi.cpp` | | |
+| two-phase flow (phase field) | | `test_multiphase.py` | `examples/rayleigh_taylor.py`, `docs/multiphase/` |
 | exact coherent structures | | `test_ecs.py` | `examples/ecs_onset.py`, `examples/ecs_rbc_validation.py`, `examples/ecs_cylinder.py`, `examples/ecs_cylinder_orbit.py` |
 
 ## 8. Adding something new
@@ -195,6 +214,18 @@ feature is used.
   at a refinement interface).
 - **A new force:** add it to `Forcing::at()` in `forcing.hpp`; `flow_cell()` then applies it with
   the Guo scheme and every output includes it.
+- **Phase field on another grid** (e.g. a refined level): call `phase_cell()`
+  of `phase_field.hpp` with that grid's neighbour access, after a pass that
+  stores $\phi = \sum_i h_i$ (see `phase_step.hpp`). A refined grid also
+  needs: the non-equilibrium parts of $h$ and $g$ rescaled between levels (as
+  for $f$, with the relaxation rate of each level); the lattice mobility
+  scaled like the viscosity, $M_{lat} = M\,\Delta t/\Delta x^2$ (twice the
+  coarse value on the next finer level with $\Delta t \propto \Delta x$), and
+  $W$ either kept in physical units (more cells on fine levels) or in cells
+  (then the interface sharpens across a level interface, which must stay away
+  from it); $\phi$ (and $p^*$)
+  interpolated into the ghost cells before the gradient pass, since
+  $\nabla\phi$ and $\nabla^2\phi$ read one neighbour beyond the step stencil.
 - **A new lattice:** add a struct to `stencils.hpp` (the `static_assert`
   checks it) and an instantiation in `src/lattiflow.cpp`.
 - Always add a validation test against an exact solution or a benchmark.

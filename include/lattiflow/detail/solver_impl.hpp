@@ -16,8 +16,11 @@
 //   scalar.hpp ............ advection-diffusion of scalars
 //   fields.hpp ............ initial states and outputs
 //   momentum_exchange.hpp . force and torque on walls
+//   phase_field.hpp ....... two-phase flow: per-cell phase-field physics
+//   phase_step.hpp ........ two-phase flow: kernels of the regular solver
 //   ibm.hpp ............... immersed boundary method (moving bodies): kernels
 //   ibm_markers.hpp ....... IBM markers and body motion (host)
+//   spring.hpp ............ dynamics of spring-mounted bodies (host)
 // This file: the Solver class that owns the memory and runs the time loop
 // (KokkosSolver::run_steps).
 //
@@ -48,6 +51,7 @@
 #include "lattiflow/detail/grid.hpp"
 #include "lattiflow/detail/moments.hpp"
 #include "lattiflow/detail/momentum_exchange.hpp"
+#include "lattiflow/detail/phase_step.hpp"
 #include "lattiflow/detail/scalar.hpp"
 #include "lattiflow/detail/stencils.hpp"
 #include "lattiflow/detail/streaming.hpp"
@@ -55,6 +59,7 @@
 #include "lattiflow/lattiflow.hpp"
 
 #include "lattiflow/detail/ibm.hpp"
+#include "lattiflow/detail/spring.hpp"
 
 namespace lattiflow::detail {
 
@@ -157,11 +162,12 @@ class KokkosSolver final : public Solver {
   double viscosity() const override { return (cfg_.tau - 0.5) / 3.0; }
   std::size_t memory_bytes() const override {
     return std::size_t(2) * std::size_t(cells_) * S::Q * sizeof(Real) + std::size_t(cells_) +
-           scalars_.size() * scalar_bytes();
+           scalars_.size() * scalar_bytes() + (phase_on_ ? phase_bytes() : 0);
   }
 
   // ---- initial state -----------------------------------------------------
   void set_uniform(double rho, double ux, double uy, double uz) override {
+    if (phase_on_) throw std::logic_error("lattiflow::set_uniform: with a phase field use set_phase()");
     if (S::dim == 2) uz = 0.0;
     fill_uniform<S, Exec>(f_, f_next_, rho, ux, uy, uz);
     Kokkos::fence();
@@ -169,6 +175,7 @@ class KokkosSolver final : public Solver {
   }
 
   void set_fields(const std::vector<double>& rho, const std::vector<double>& u) override {
+    if (phase_on_) throw std::logic_error("lattiflow::set_fields: with a phase field use set_phase()");
     const std::size_t n = std::size_t(cells_);
     if (rho.size() != n)
       throw std::invalid_argument("lattiflow::set_fields: rho has " + std::to_string(rho.size()) +
@@ -245,13 +252,34 @@ class KokkosSolver final : public Solver {
                        std::array<double, 3> angular_velocity) override {
     IbmBody& b = ibm_body(id, "set_body_motion");
     set_motion(b.s, velocity, angular_velocity);
+    if (b.spring)  // the free axes keep their own velocity
+      for (int a = 0; a < 3; ++a)
+        if (b.dyn.free[a]) b.s.V[a] = b.dyn.v[a];
   }
 
   std::array<double, 3> body_position(CellId id) const override {
-    for (const IbmBody& b : ibm_)
-      if (b.id == id) return {b.s.c[0], b.s.c[1], b.s.c[2]};
-    throw std::invalid_argument("lattiflow::body_position: id " + std::to_string(int(id)) +
-                                " is not a body added with the immersed boundary method");
+    const IbmBody& b = ibm_body(id, "body_position");
+    return {b.s.c[0], b.s.c[1], b.s.c[2]};
+  }
+
+  std::array<double, 3> body_displacement(CellId id) const override {
+    const IbmBody& b = ibm_body(id, "body_displacement");
+    return {b.s.c[0] - b.c0[0], b.s.c[1] - b.c0[1], b.s.c[2] - b.c0[2]};
+  }
+
+  std::array<double, 3> body_velocity(CellId id) const override {
+    const IbmBody& b = ibm_body(id, "body_velocity");
+    return {b.s.V[0], b.s.V[1], b.s.V[2]};
+  }
+
+  std::vector<BodyRecord> body_history(CellId id, bool clear) override {
+    IbmBody& b = ibm_body(id, "body_history");
+    if (!b.spring)
+      throw std::invalid_argument("lattiflow::body_history: id " + std::to_string(int(id)) +
+                                  " is not a spring-mounted body");
+    std::vector<BodyRecord> h = b.history;
+    if (clear) b.history.clear();
+    return h;
   }
 
   std::array<double, 6> boundary_force(CellId id, std::array<double, 3> centre) const override {
@@ -291,6 +319,7 @@ class KokkosSolver final : public Solver {
     link_row_ = LinkIdx();
     link_q_ = LinkQ();
     ibm_.clear();
+    has_springs_ = false;
     upload_markers({}, {}, {});
     upload_ids();
     Kokkos::fence();
@@ -414,7 +443,10 @@ class KokkosSolver final : public Solver {
   std::vector<double> density() const override {
     std::vector<double> out(static_cast<std::size_t>(cells_));
     ScalarView d_rho("lattiflow::rho", cfg_.nx, cfg_.ny, cfg_.nz);
-    compute_moments<S, Exec>(f_, flags_, table_, forcing(), d_rho, VectorView(), viscosity());
+    if (phase_on_)
+      phase_outputs(ScalarView(), d_rho, ScalarView(), VectorView());
+    else
+      compute_moments<S, Exec>(f_, flags_, table_, forcing(), d_rho, VectorView(), viscosity());
     Kokkos::deep_copy(HostScalar(out.data(), cfg_.nx, cfg_.ny, cfg_.nz), d_rho);
     return out;
   }
@@ -422,12 +454,22 @@ class KokkosSolver final : public Solver {
   std::vector<double> velocity() const override {
     std::vector<double> out(static_cast<std::size_t>(cells_) * S::dim);
     VectorView d_u("lattiflow::u", S::dim, cfg_.nx, cfg_.ny, cfg_.nz);
-    compute_moments<S, Exec>(f_, flags_, table_, forcing(), ScalarView(), d_u, viscosity());
+    if (phase_on_)
+      phase_outputs(ScalarView(), ScalarView(), ScalarView(), d_u);
+    else
+      compute_moments<S, Exec>(f_, flags_, table_, forcing(), ScalarView(), d_u, viscosity());
     Kokkos::deep_copy(HostVector(out.data(), S::dim, cfg_.nx, cfg_.ny, cfg_.nz), d_u);
     return out;
   }
 
   double total_mass() const override {
+    if (phase_on_) {  // sum of rho(phi) over fluid cells
+      const std::vector<double> r = density();
+      double m = 0.0;
+      for (std::size_t c = 0; c < r.size(); ++c)
+        if (ids_host_.empty() || !is_boundary(ids_host_[c])) m += r[c];
+      return m;
+    }
     return sum_populations<S, Exec>(f_, flags_);
   }
 
@@ -497,14 +539,20 @@ class KokkosSolver final : public Solver {
 
   DeviceArray device_density() override {
     if (!out_rho_.data()) out_rho_ = ScalarView("lattiflow::rho_out", cfg_.nx, cfg_.ny, cfg_.nz);
-    compute_moments<S, Exec>(f_, flags_, table_, forcing(), out_rho_, VectorView(), viscosity());
+    if (phase_on_)
+      phase_outputs(ScalarView(), out_rho_, ScalarView(), VectorView());
+    else
+      compute_moments<S, Exec>(f_, flags_, table_, forcing(), out_rho_, VectorView(), viscosity());
     Kokkos::fence();
     return view_of(out_rho_, 64);
   }
 
   DeviceArray device_velocity() override {
     if (!out_u_.data()) out_u_ = VectorView("lattiflow::u_out", S::dim, cfg_.nx, cfg_.ny, cfg_.nz);
-    compute_moments<S, Exec>(f_, flags_, table_, forcing(), ScalarView(), out_u_, viscosity());
+    if (phase_on_)
+      phase_outputs(ScalarView(), ScalarView(), ScalarView(), out_u_);
+    else
+      compute_moments<S, Exec>(f_, flags_, table_, forcing(), ScalarView(), out_u_, viscosity());
     Kokkos::fence();
     return view_of(out_u_, 64);
   }
@@ -520,6 +568,7 @@ class KokkosSolver final : public Solver {
 
   // ---- point probes ------------------------------------------------------------
   std::vector<double> probe(const std::vector<std::array<int, 3>>& cells) const override {
+    if (phase_on_) throw std::logic_error("lattiflow::probe: not available with a phase field");
     const CellsView d = cells_on_device(cells, "probe");
     ProbeView out("lattiflow::probes", 1, d.extent(0), probe_values());
     record_probes(d, out, 0);
@@ -530,6 +579,7 @@ class KokkosSolver final : public Solver {
                                  int every) override {
     if (steps < 0) throw std::invalid_argument("lattiflow::run_probes: steps must be >= 0");
     if (every < 1) throw std::invalid_argument("lattiflow::run_probes: every must be >= 1");
+    if (phase_on_) throw std::logic_error("lattiflow::run_probes: not available with a phase field");
     const CellsView d = cells_on_device(cells, "run_probes");
     const int samples = steps / every;
     ProbeView out("lattiflow::probe_series", samples, d.extent(0), probe_values());
@@ -543,6 +593,85 @@ class KokkosSolver final : public Solver {
     Kokkos::fence();
     finish_run(steps, timer.seconds());
     return to_host(out);
+  }
+
+  // ---- two-phase flow (phase_field.hpp, phase_step.hpp) ------------------------
+  void add_phase_field(const PhaseField& p) override {
+    const auto positive = [](double v, const char* name) {
+      if (!(v > 0.0))
+        throw std::invalid_argument(std::string("lattiflow::add_phase_field: ") + name +
+                                    " must be > 0 (got " + std::to_string(v) + ")");
+    };
+    positive(p.rho_light, "rho_light");
+    positive(p.rho_heavy, "rho_heavy");
+    positive(p.nu_light, "nu_light");
+    positive(p.nu_heavy, "nu_heavy");
+    positive(p.width, "width");
+    positive(p.mobility, "mobility");
+    if (!(p.sigma >= 0.0))
+      throw std::invalid_argument("lattiflow::add_phase_field: sigma must be >= 0");
+    phase_ = p;
+    if (phase_on_) return;  // new parameters, same state
+    const std::size_t need = phase_bytes(), avail = free_device_bytes<Exec>();
+    if (need > avail)
+      throw std::runtime_error("lattiflow::add_phase_field: needs " +
+                               std::to_string(need / 1073741824.0) + " GiB but only " +
+                               std::to_string(avail / 1073741824.0) + " GiB is free on " +
+                               Exec::name());
+    const auto alloc = [&](const char* label) {
+      return FView(Kokkos::view_alloc(Kokkos::WithoutInitializing, std::string(label)), cfg_.nx,
+                   cfg_.ny, cfg_.nz, S::Q);
+    };
+    ph_h_ = alloc("lattiflow::phase_h");
+    ph_h_next_ = alloc("lattiflow::phase_h_next");
+    ph_phi_ = CView("lattiflow::phase_phi", cfg_.nx, cfg_.ny, cfg_.nz);
+    ph_p_ = CView("lattiflow::phase_p", cfg_.nx, cfg_.ny, cfg_.nz);
+    for (auto& u : ph_u_) u = CView("lattiflow::phase_u", cfg_.nx, cfg_.ny, cfg_.nz);
+    phase_on_ = true;
+    set_phase(std::vector<double>(std::size_t(cells_), 0.0));
+  }
+
+  bool has_phase_field() const override { return phase_on_; }
+
+  void set_phase(const std::vector<double>& values,
+                 const std::vector<double>& pressure = {}) override {
+    phase_check("set_phase");
+    for (const auto* v : {&values, &pressure})
+      if (v->size() != std::size_t(cells_) && !(v == &pressure && v->empty()))
+        throw std::invalid_argument("lattiflow::set_phase: got " + std::to_string(v->size()) +
+                                    " values, expected nx*ny*nz = " + std::to_string(cells_));
+    HostScalar hv(const_cast<double*>(values.data()), cfg_.nx, cfg_.ny, cfg_.nz);
+    auto dv = Kokkos::create_mirror_view_and_copy(Mem(), hv);
+    decltype(dv) dp;
+    if (!pressure.empty())
+      dp = Kokkos::create_mirror_view_and_copy(
+          Mem(), HostScalar(const_cast<double*>(pressure.data()), cfg_.nx, cfg_.ny, cfg_.nz));
+    fill_phase<S, Exec>(f_, f_next_, ph_h_, ph_h_next_, ph_phi_, ph_p_, ph_u_, flags_, dv, dp,
+                        phase_params());
+    Kokkos::fence();
+    time_step_ = 0;
+  }
+
+  std::vector<double> phase() const override {
+    phase_check("phase");
+    std::vector<double> out(static_cast<std::size_t>(cells_));
+    ScalarView d("lattiflow::phi", cfg_.nx, cfg_.ny, cfg_.nz);
+    phase_outputs(d, ScalarView(), ScalarView(), VectorView());
+    Kokkos::deep_copy(HostScalar(out.data(), cfg_.nx, cfg_.ny, cfg_.nz), d);
+    return out;
+  }
+
+  std::vector<double> pressure() const override {
+    if (!phase_on_) {
+      std::vector<double> out = density();
+      for (double& v : out) v /= 3.0;
+      return out;
+    }
+    std::vector<double> out(static_cast<std::size_t>(cells_));
+    ScalarView d("lattiflow::p", cfg_.nx, cfg_.ny, cfg_.nz);
+    phase_outputs(ScalarView(), ScalarView(), d, VectorView());
+    Kokkos::deep_copy(HostScalar(out.data(), cfg_.nx, cfg_.ny, cfg_.nz), d);
+    return out;
   }
 
   // ---- performance -------------------------------------------------------
@@ -700,6 +829,10 @@ class KokkosSolver final : public Solver {
 
   template <class Model>
   void advance(int steps, const Model& model) {
+    if (phase_on_) {
+      run_phase_steps(steps, model);
+      return;
+    }
     const bool general = has_boundaries_ || !scalars_.empty() || !ibm_.empty() ||
                          force_[0] != 0.0 || force_[1] != 0.0 || force_[2] != 0.0;
     if (!scalars_.empty())
@@ -708,6 +841,79 @@ class KokkosSolver final : public Solver {
       run_steps<true, false>(steps, model);
     else
       run_steps<false, false>(steps, model);
+  }
+
+  // ---- two-phase flow ----------------------------------------------------------
+  std::size_t phase_bytes() const {
+    return std::size_t(cells_) * (2 * S::Q * sizeof(Real) + 5 * sizeof(Real));
+  }
+
+  void phase_check(const char* what) const {
+    if (!phase_on_)
+      throw std::logic_error(std::string("lattiflow::") + what + ": call add_phase_field() first");
+  }
+
+  PhaseParams<Real> phase_params() const {
+    const PhaseField& p = phase_;
+    PhaseParams<Real> pp;
+    pp.rho_l = Real(p.rho_light);
+    pp.rho_h = Real(p.rho_heavy);
+    pp.nu_l = Real(p.nu_light);
+    pp.nu_h = Real(p.nu_heavy);
+    pp.beta = Real(12.0 * p.sigma / p.width);
+    pp.kappa = Real(1.5 * p.sigma * p.width);
+    pp.four_over_w = Real(4.0 / p.width);
+    pp.omega_phi = Real(1.0 / (3.0 * p.mobility + 0.5));
+    for (int k = 0; k < 3; ++k) {
+      pp.g[k] = Real(gravity_[k]);
+      pp.f[k] = Real(force_[k]);
+    }
+    return pp;
+  }
+
+  // What the two-phase step does not support (checked before every run).
+  void phase_check_support() const {
+    const auto no = [](const char* what) {
+      throw std::logic_error(std::string("lattiflow::run: ") + what +
+                             " cannot be combined with a phase field");
+    };
+    if (!scalars_.empty()) no("scalars");
+    if (!ibm_.empty()) no("immersed (IBM) bodies");
+    if (!link_qs_.empty()) no("interpolated bounce-back bodies (use WallMethod::Staircase)");
+    if (cfg_.smagorinsky != 0.0) no("the Smagorinsky model");
+    for (CellId c : ids_host_) {
+      if (c >= kFirstPorousId) no("porous zones");
+      if (is_boundary(c) && table_host_(c).type == kBcPressure) no("Pressure boundaries");
+    }
+  }
+
+  void phase_outputs(const ScalarView& phi, const ScalarView& rho, const ScalarView& p,
+                     const VectorView& u) const {
+    compute_phase_outputs<S, Exec>(ph_phi_, ph_p_, ph_u_, flags_, table_, phase_params(), phi, rho,
+                                   p, u);
+    Kokkos::fence();
+  }
+
+  // The two-phase time loop (docs/algorithms/phase_step.md). One step:
+  //   1. phi = sum_i h_i after streaming                PhaseSum
+  //   2. stream g and h, interface forces, collisions   PhaseStreamCollide
+  //   3. swap the buffers of g and h
+  template <class Model>
+  void run_phase_steps(int steps, const Model& model) {
+    phase_check_support();
+    const PhaseParams<Real> pp = phase_params();
+    const Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>> cells(0, cells_);
+    using Sum = PhaseSum<S, Real, FView, CView, FlagView>;
+    using Step = PhaseStreamCollide<S, Real, FView, CView, FlagView, TableView, Model>;
+    for (int step = 0; step < steps; ++step) {
+      Kokkos::parallel_for("lattiflow::phase_sum", cells,
+                           Sum{ph_h_, flags_, ph_phi_, cfg_.nx, cfg_.ny, cfg_.nz});
+      Kokkos::parallel_for("lattiflow::phase_stream_collide", cells,
+                           Step{f_, ph_h_, f_next_, ph_h_next_, ph_phi_, flags_, table_, pp, ph_p_,
+                                ph_u_[0], ph_u_[1], ph_u_[2], cfg_.nx, cfg_.ny, cfg_.nz, model});
+      std::swap(f_, f_next_);
+      std::swap(ph_h_, ph_h_next_);
+    }
   }
 
   void finish_run(int steps, double seconds) {
@@ -785,12 +991,16 @@ class KokkosSolver final : public Solver {
     double radius;        // largest distance of a marker from the centre
     double v_last[3];     // velocity in the previous step
     double inertia[3];    // volume * change of velocity in the last step
+    double c0[3];         // centre when the body was added
+    bool spring;          // spring-mounted: free axes follow dyn
+    SpringBody dyn;
+    std::vector<BodyRecord> history;  // spring-mounted bodies: one record per step
   };
 
   static bool moving(const GeometryOptions& o) {
     for (int a = 0; a < 3; ++a)
       if (o.velocity[a] != 0.0 || o.angular_velocity[a] != 0.0) return true;
-    return false;
+    return o.spring.mass > 0;
   }
 
   static bool uses_ibm(const GeometryOptions& o) {
@@ -810,7 +1020,10 @@ class KokkosSolver final : public Solver {
   }
 
   IbmBody& ibm_body(CellId id, const char* what) {
-    for (auto& b : ibm_)
+    return const_cast<IbmBody&>(std::as_const(*this).ibm_body(id, what));
+  }
+  const IbmBody& ibm_body(CellId id, const char* what) const {
+    for (const auto& b : ibm_)
       if (b.id == id) return b;
     throw std::invalid_argument(std::string("lattiflow::") + what + ": id " + std::to_string(int(id)) +
                                 " is not a body added with the immersed boundary method");
@@ -818,6 +1031,7 @@ class KokkosSolver final : public Solver {
 
   CellId add_ibm_body(const MarkerSet& ms, const detail::Raster& r, const GeometryOptions& o) {
     if (ms.pos.empty()) throw std::invalid_argument("lattiflow::add_geometry: the body has no surface");
+    if (o.spring.mass > 0) check_spring(o.spring);
     // current markers of the other bodies (they may have moved)
     std::vector<std::array<double, 3>> pos;
     std::vector<double> w;
@@ -849,9 +1063,30 @@ class KokkosSolver final : public Solver {
     set_motion(b.s, o.velocity, o.angular_velocity);
     b.volume = double(r.inside.size());
     for (int a = 0; a < 3; ++a) b.v_last[a] = b.s.V[a];
+    for (int a = 0; a < 3; ++a) b.c0[a] = b.s.c[a];
+    if (o.spring.mass > 0) set_spring(b, o.spring);
     ibm_.push_back(b);
     upload_markers(pos, w, body);
     return b.id;
+  }
+
+  // Spring mount (spring.hpp); the fluid inside the body (density 1,
+  // volume = cells inside) moves with it.
+  static void check_spring(const SpringMount& sp) {
+    if (sp.stiffness < 0 || sp.damping < 0)
+      throw std::invalid_argument("lattiflow::add_geometry: spring stiffness and damping must be >= 0");
+  }
+  void set_spring(IbmBody& b, const SpringMount& sp) {
+    b.spring = true;
+    has_springs_ = true;
+    b.dyn.m = sp.mass;
+    b.dyn.m_fluid = b.volume;
+    b.dyn.k = sp.stiffness;
+    b.dyn.c = 2 * sp.damping * std::sqrt(sp.stiffness * sp.mass);
+    for (int a = 0; a < 3; ++a) {
+      b.dyn.free[a] = sp.dof[a] && a < S::dim;
+      b.dyn.v[a] = b.s.V[a];
+    }
   }
 
   void upload_markers(const std::vector<std::array<double, 3>>& pos, const std::vector<double>& w,
@@ -936,10 +1171,43 @@ class KokkosSolver final : public Solver {
   // the forces were computed at for boundary_force().
   void ibm_move() {
     Kokkos::deep_copy(ib_pos_used_, ib_pos_);
+    if (has_springs_) spring_step();
     Kokkos::parallel_for("lattiflow::ibm_move", Kokkos::RangePolicy<Exec>(0, int(ib_pos_.extent(0))),
                          IbmMove<MView, IView, BView>{ib_pos_, ib_body_, ib_state_});
     for (auto& b : ibm_)
       for (int a = 0; a < 3; ++a) b.s.c[a] += b.s.V[a];
+    if (has_springs_)
+      for (auto& b : ibm_)
+        for (int a = 0; a < 3; ++a)
+          if (b.spring && b.dyn.free[a]) b.s.V[a] = b.dyn.v[a];
+  }
+
+  // Spring-mounted bodies: advance the dynamics (spring.hpp) over the step
+  // just taken under the IBM force of that step, and put the displacement of
+  // the step in V for IbmMove (ibm_move() then restores the velocity).
+  void spring_step() {
+    const Kokkos::RangePolicy<Exec> markers(0, int(ib_pos_.extent(0)));
+    for (std::size_t b = 0; b < ibm_.size(); ++b) {
+      IbmBody& body = ibm_[b];
+      if (!body.spring) continue;
+      double F[3] = {0, 0, 0}, dx[3], Fh[3];
+      Kokkos::parallel_reduce("lattiflow::ibm_body_force", markers,
+                              IbmBodyForce<MView, WView, IView>{ib_force_, ib_w_, ib_body_, int(b)}, F);
+      body.dyn.step(F, 1.0, dx, Fh);
+      BodyRecord rec;
+      for (int a = 0; a < 3; ++a) {
+        if (body.dyn.free[a]) {
+          body.s.V[a] = dx[a];
+          body.inertia[a] = Fh[a] - F[a];  // m_f times the previous acceleration
+        }
+        rec.displacement[a] = body.s.c[a] + body.s.V[a] - body.c0[a];
+        rec.velocity[a] = body.dyn.free[a] ? body.dyn.v[a] : body.s.V[a];
+        rec.force[a] = F[a] + body.inertia[a];
+      }
+      body.history.push_back(rec);
+      ib_state_host_(b) = body.s;
+    }
+    Kokkos::deep_copy(ib_state_, ib_state_host_);
   }
 
   std::array<double, 6> ibm_force(int b, std::array<double, 3> centre) const {
@@ -1006,10 +1274,16 @@ class KokkosSolver final : public Solver {
   typename BView::host_mirror_type ib_state_host_;
   CView ib_field_[3];
   FView ib_mom_;  // (x, y, z, 4): rho and velocity without the IBM force
+  bool has_springs_ = false;
   bool has_boundaries_ = false;
   double force_[3] = {0.0, 0.0, 0.0};
   double gravity_[3] = {0.0, 0.0, 0.0};
   std::vector<ScalarField> scalars_;
+  // Two-phase flow: f_ / f_next_ hold the hydrodynamic g, ph_h_ the phase field.
+  bool phase_on_ = false;
+  PhaseField phase_;
+  FView ph_h_, ph_h_next_;
+  CView ph_phi_, ph_p_, ph_u_[3];  // phi, p and u of the last step
   // Output buffers of device_density() / device_velocity() / device_scalar().
   ScalarView out_rho_;
   VectorView out_u_;

@@ -18,7 +18,15 @@ ALG = ["README", "lattice", "grid", "boundary_table", "equilibrium", "streaming"
        "boundary", "moments", "forcing", "collision", "scalar", "time_step",
        "fields", "momentum_exchange", "solver", "geometry", "ibm", "refinement", "vtk",
        "ecs"]
-DOCS = (["readme.md", "docs/methods.md", "docs/code-guide.md"]
+# Pages added later: in the order of the algorithms index, then any others.
+_index = (ROOT / "docs/algorithms/README.md").read_text(encoding="utf-8")
+for n in re.findall(r"\]\(([a-z_0-9]+)\.md\)", _index) + sorted(
+        p.stem for p in (ROOT / "docs/algorithms").glob("*.md")):
+    if n not in ALG and (ROOT / f"docs/algorithms/{n}.md").exists():
+        ALG.append(n)
+GUIDES = [g for g in ("docs/collision-guide.md", "docs/multiphase/README.md")
+          if (ROOT / g).exists()]
+DOCS = (["readme.md", "docs/methods.md", "docs/code-guide.md"] + GUIDES
         + [f"docs/algorithms/{n}.md" for n in ALG])
 OUT_HTML = ROOT / "build" / "docs_pdf" / "lattiflow_docs.html"
 OUT_PDF = ROOT / "docs" / "Lattiflow_documentation.pdf"
@@ -78,7 +86,10 @@ def main():
     exe = next((b for b in browsers if b and pathlib.Path(b).exists()), None)
     if exe is None:
         sys.exit(f"No Edge/Chrome found; open {OUT_HTML} in a browser and print to PDF.")
+    # Own profile: otherwise an Edge/Chrome already open takes the job and no PDF is written.
+    profile = OUT_HTML.parent / "browser_profile"
     subprocess.run([exe, "--headless=new", "--disable-gpu", "--no-pdf-header-footer",
+                    f"--user-data-dir={profile}",
                     "--virtual-time-budget=60000", "--run-all-compositor-stages-before-draw",
                     f"--print-to-pdf={OUT_PDF}", OUT_HTML.as_uri()], check=True)
     print(f"wrote {OUT_PDF}")

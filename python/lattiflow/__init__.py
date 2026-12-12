@@ -130,6 +130,32 @@ def _vec3(v, dim: int) -> list[float]:
     return (v + [0.0, 0.0, 0.0])[:3]
 
 
+def _spring_args(spring, volume):
+    """(mass, stiffness, damping, 0) and the free axes from a ``spring`` dict."""
+    if spring is None:
+        return [0.0] * 4, [False, True, False]
+    sp = dict(spring)
+    known = {"mass", "mass_ratio", "stiffness", "reduced_velocity", "U", "D", "damping", "dof"}
+    if set(sp) - known:
+        raise ValueError(f"unknown spring keys {sorted(set(sp) - known)} (use {sorted(known)})")
+    if ("mass" in sp) == ("mass_ratio" in sp):
+        raise ValueError("spring: give exactly one of 'mass' or 'mass_ratio'")
+    m = float(sp["mass"]) if "mass" in sp else float(sp["mass_ratio"]) * volume
+    if ("stiffness" in sp) == ("reduced_velocity" in sp):
+        raise ValueError("spring: give exactly one of 'stiffness' or 'reduced_velocity'")
+    if "stiffness" in sp:
+        k = float(sp["stiffness"])
+    else:
+        if "U" not in sp or "D" not in sp:
+            raise ValueError("spring: 'reduced_velocity' needs the flow speed 'U' and size 'D'")
+        fn = float(sp["U"]) / (float(sp["reduced_velocity"]) * float(sp["D"]))
+        k = m * (2 * _np.pi * fn) ** 2
+    dof = sp.get("dof", "y").lower()
+    if not dof or set(dof) - set("xyz"):
+        raise ValueError("spring: 'dof' is a string of free axes, e.g. 'y' or 'xy'")
+    return [m, k, float(sp.get("damping", 0.0)), 0.0], [a in dof for a in "xyz"]
+
+
 _VTK_DEFAULT = ("density", "velocity", "cell_id", "scalar")  # scalar only if enabled
 _SCALAR_BCS = ("auto", "value", "zero_flux", "outflow")
 
@@ -337,7 +363,7 @@ class Solver:
             self._open_ids.discard(int(id))
 
     def add_geometry(self, shape, scale: float = 1.0, offset=0.0, method: str = "auto",
-                     velocity=None, angular_velocity=None) -> int:
+                     velocity=None, angular_velocity=None, spring=None) -> int:
         """Add a solid body and return its id.
 
         shape: 3D: an STL file path, a :class:`Mesh` or ``(vertices, triangles)``;
@@ -352,6 +378,22 @@ class Solver:
         velocity, angular_velocity: prescribed motion (lattice units per
             step) of an IBM body; rotation about the body centre. 2D: the
             angular velocity is a number.
+        spring: makes an IBM body spring-mounted (fluid-structure
+            interaction): along its free axes it moves under the fluid force,
+            ``m x'' + c x' + k x = F`` with ``c = 2 zeta sqrt(k m)`` and x the
+            displacement from where it was added (lattice units, fluid density
+            1; 2D: per unit length). A dict with keys
+
+            - ``mass`` or ``mass_ratio`` (m* = m / body volume, 2D: area;
+              the coupling is explicit, see docs/methods.md §13.1 for the
+              lightest stable bodies),
+            - ``stiffness`` k, or ``reduced_velocity`` U* = U / (f_n D) with
+              the flow speed ``U`` and body size ``D`` (f_n = sqrt(k/m) / 2 pi),
+            - ``damping``: damping ratio zeta (default 0),
+            - ``dof``: free axes, e.g. "y" (default, transverse) or "xy".
+
+            On the free axes ``velocity`` is the initial velocity. See
+            :meth:`body_displacement`, :meth:`body_velocity`, :meth:`body_history`.
         Call after setting ``geometry`` (which replaces bodies too).
         """
         off = [float(offset)] * 3 if _np.isscalar(offset) else [float(o) for o in offset]
@@ -362,14 +404,21 @@ class Solver:
         elif isinstance(shape, tuple) and len(shape) == 2:
             shape = Mesh(*shape)
         if isinstance(shape, Mesh):
+            if spring is not None:  # enclosed volume (divergence theorem)
+                t = _np.asarray(shape.vertices, dtype=_np.float64)[_np.asarray(shape.triangles)]
+                vol = abs(_np.einsum("ij,ij->i", t[:, 0], _np.cross(t[:, 1], t[:, 2])).sum()) / 6
+            sp, dof = _spring_args(spring, vol * scale**3 if spring is not None else 0.0)
             return self._c.add_geometry_mesh(_np.ascontiguousarray(shape.vertices).ravel(),
                                              _np.ascontiguousarray(shape.triangles).ravel(),
-                                             float(scale), off, method, v, w)
+                                             float(scale), off, method, v, w, sp, dof)
         pts = _np.asarray(shape, dtype=_np.float64)
         if pts.ndim != 2 or pts.shape[1] != 2:
             raise ValueError("2D shapes are polygons: an array of shape (n, 2)")
+        x, y = pts[:, 0], pts[:, 1]
+        area = 0.5 * abs(_np.dot(x, _np.roll(y, -1)) - _np.dot(y, _np.roll(x, -1)))
+        sp, dof = _spring_args(spring, area * scale**2)
         return self._c.add_geometry_polygon(_np.ascontiguousarray(pts).ravel(), float(scale),
-                                            off, method, v, w)
+                                            off, method, v, w, sp, dof)
 
     def _motion(self, velocity, angular_velocity):
         v = _vec3(velocity if velocity is not None else [0.0] * self.dim, self.dim)
@@ -390,6 +439,24 @@ class Solver:
     def body_position(self, id: int):
         """Current centre (surface centroid) of an IBM body, lattice units."""
         return _np.array(self._c.body_position(int(id)))[: self.dim]
+
+    def body_displacement(self, id: int):
+        """Centre of an IBM body minus its centre when it was added (lattice units)."""
+        return _np.array(self._c.body_displacement(int(id)))[: self.dim]
+
+    def body_velocity(self, id: int):
+        """Current velocity of an IBM body (lattice units per step)."""
+        return _np.array(self._c.body_velocity(int(id)))[: self.dim]
+
+    def body_history(self, id: int, clear: bool = False) -> dict:
+        """Time history of a spring-mounted body, one row per step since it was
+        added (or since the last ``clear=True``): a dict of arrays of shape
+        (steps, dim), ``displacement`` and ``velocity`` at the end of each
+        step and ``force``, the hydrodynamic force during the step (minus the
+        marker forces plus the inertia of the fluid inside the body)."""
+        h = _np.asarray(self._c.body_history(int(id), bool(clear))).reshape(-1, 3, 3)
+        d = self.dim
+        return {"displacement": h[:, 0, :d], "velocity": h[:, 1, :d], "force": h[:, 2, :d]}
 
     def boundary_force(self, id: int, centre=(0.0, 0.0, 0.0)):
         """Hydrodynamic force and torque (about ``centre``) on the cells of wall
@@ -473,6 +540,77 @@ class Solver:
         """Change the diffusivity of scalar ``i`` between runs."""
         self._c.set_scalar_diffusivity(int(i), float(diffusivity))
 
+    # ---- two-phase flow (phase field) ---------------------------------------
+    def add_phase_field(self, rho_light: float, rho_heavy: float, nu_light: float,
+                        nu_heavy: float, sigma: float, width: float = 4.0,
+                        mobility: float = 0.02) -> None:
+        """Switch to two immiscible fluids tracked by a phase field ``phi``
+        (0 = light fluid, 1 = heavy fluid), docs/methods.md §18.
+
+        The interface follows the conservative Allen-Cahn equation (Geier et
+        al. 2015; Fakhari et al. 2017); the flow is incompressible with a
+        velocity-based lattice Boltzmann model that is stable at large density
+        ratios (Fakhari et al. 2017). Density and dynamic viscosity (rho nu)
+        vary linearly with ``phi``; surface tension is the force ``mu_phi grad phi``.
+
+        rho_light, rho_heavy: densities; nu_light, nu_heavy: kinematic
+        viscosities; sigma: surface tension; width: interface width W in
+        cells (3 - 5); mobility: M of the Allen-Cahn equation. Lattice units.
+
+        Call after the geometry is set, then :meth:`set_phase`. Afterwards
+        :meth:`density` is ``rho(phi)``, :meth:`velocity` the fluid velocity,
+        :meth:`pressure` the hydrodynamic pressure. :attr:`gravity` gives the
+        force ``rho(phi) g`` and :attr:`body_force` adds a uniform force (e.g.
+        ``-rho_mean g`` for a periodic direction). Walls (also moving) act
+        with a 90 degree contact angle. Not combinable with scalars, porous
+        zones, pressure boundaries, immersed or interpolated bodies, LES or
+        probes. Calling it again changes the parameters and keeps the state.
+
+        Example (a 2D droplet)::
+
+            sim = lattiflow.Solver(lattice="D2Q9", shape=(128, 128))
+            sim.add_phase_field(1.0, 1000.0, 0.1, 0.1, sigma=1e-3, width=4, mobility=0.02)
+            x, y = np.meshgrid(np.arange(128) + 0.5, np.arange(128) + 0.5, indexing="ij")
+            r = np.hypot(x - 64, y - 64)
+            sim.set_phase(0.5 - 0.5 * np.tanh(2 * (r - 25) / 4))
+            sim.run(10000)
+            p = sim.pressure()
+        """
+        self._c.add_phase_field(float(rho_light), float(rho_heavy), float(nu_light),
+                                float(nu_heavy), float(sigma), float(width), float(mobility))
+
+    has_phase_field = property(lambda self: self._c.has_phase_field,
+                               doc="True after :meth:`add_phase_field`.")
+
+    def set_phase(self, phi, pressure=None) -> None:
+        """Set the order parameter ``phi`` (array of shape ``shape``, 0 light,
+        1 heavy; a smooth tanh profile of width W is best). The fluid starts
+        at rest with the pressure ``pressure`` (shape ``shape``; None: p = 0);
+        the time-step counter is reset.
+
+        With gravity, start from the hydrostatic pressure: from p = 0 the
+        fluid first sloshes in sound waves (period: twice the domain height
+        over c_s = 0.577), which the light fluid hardly damps. For layers
+        stacked along y, ``p = g_y * cumsum(rho, axis=1)`` with
+        ``rho = rho_light + phi * (rho_heavy - rho_light)`` is close enough
+        (a constant added to p changes nothing)."""
+        v = _np.asarray(phi, dtype=_np.float64)
+        if v.shape != self.shape:
+            raise ValueError(f"phase field must have shape {self.shape}, got {v.shape}")
+        p = _np.zeros(0) if pressure is None else _np.asarray(pressure, dtype=_np.float64)
+        if pressure is not None and p.shape != self.shape:
+            raise ValueError(f"pressure must have shape {self.shape}, got {p.shape}")
+        self._c.set_phase(_np.ascontiguousarray(v).ravel(), _np.ascontiguousarray(p).ravel())
+
+    def phase(self) -> _np.ndarray:
+        """Order parameter ``phi``, shape ``shape`` (0 on boundary cells)."""
+        return self._c.phase().reshape(self.shape)
+
+    def pressure(self) -> _np.ndarray:
+        """Hydrodynamic pressure, shape ``shape``. Two-phase: p of the
+        velocity-based model (0 on boundary cells); single-phase: rho / 3."""
+        return self._c.pressure().reshape(self.shape)
+
     # ---- full state (used by lattiflow.ecs) ---------------------------------
     def populations(self, field: int = -1) -> _np.ndarray:
         """Populations entering the next step, shape ``(*shape, q)``: ``field=-1``
@@ -493,7 +631,8 @@ class Solver:
 
     @property
     def gravity(self) -> tuple[float, ...]:
-        """Gravity vector for buoyancy, e.g. ``(0, -1e-4)``. Default 0 (none)."""
+        """Gravity vector for buoyancy, e.g. ``(0, -1e-4)``; with a phase field
+        the force ``rho(phi) g``. Default 0 (none)."""
         return self._gravity
 
     @gravity.setter

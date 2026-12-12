@@ -74,13 +74,16 @@ The force used in steps 3–4 comes from `Forcing::at()`
 | [momentum_exchange.md](momentum_exchange.md) | `detail/momentum_exchange.hpp` | force and torque on walls |
 | [solver.md](solver.md) | `detail/solver_impl.hpp` | the `KokkosSolver` class and its time loop |
 | [geometry.md](geometry.md) | `src/geometry.cpp` | STL / polygon rasterisation, link fractions |
-| [ibm.md](ibm.md) | `detail/ibm.hpp`, `detail/ibm_markers.hpp` | immersed boundary method (moving bodies) |
+| [ibm.md](ibm.md) | `detail/ibm.hpp`, `detail/ibm_markers.hpp`, `detail/spring.hpp` | immersed boundary method (moving and spring-mounted bodies) |
+| [phase_field.md](phase_field.md) | `detail/phase_field.hpp` | two-phase flow: per-cell phase-field physics (gradients, chemical potential, forces, collisions) |
+| [phase_step.md](phase_step.md) | `detail/phase_step.hpp` | two-phase flow: the time step of the regular solver |
 | [refinement.md](refinement.md) | `detail/refined_impl.hpp` | block-structured grid refinement: overview, level loop |
 | [refined_blocks.md](refined_blocks.md) | `detail/refined_blocks.hpp`, `detail/refined_layout.hpp` | blocks and halos, block tree, 2:1 balance, tables |
 | [level_coupling.md](level_coupling.md) | `detail/refined_moments.hpp`, `detail/level_coupling.hpp` | moment records, coarse ↔ fine interpolation and restriction, rescaling |
 | [refined_step.md](refined_step.md) | `detail/refined_step.hpp` | one level's stream + collide; where extra physics goes |
 | [refined_output.md](refined_output.md) | `detail/refined_output.hpp` | density / velocity / scalar of a block cell; zero-copy views and probes per level |
 | [vtk.md](vtk.md) | `src/vtk.cpp` | ParaView output |
+| [mpi.md](mpi.md) | `src/mpi.cpp`, `detail/halo.hpp` | MPI domain decomposition (slabs in x, ghost planes) |
 | [ecs.md](ecs.md) | `python/lattiflow/ecs.py` | exact coherent structures: Newton, Arnoldi, continuation |
 
 ## Figures

@@ -86,6 +86,13 @@ struct Config {
   // width = one cell). The relaxation time becomes local, from the
   // non-equilibrium stress. 0 = off (no LES).
   double smagorinsky = 0.0;
+  // MPI domain decomposition (regular Solver only; needs a build with
+  // -DLATTIFLOW_ENABLE_MPI=ON). Point it at an MPI_Comm, e.g.
+  //   MPI_Comm comm = MPI_COMM_WORLD;  cfg.mpi_comm = &comm;
+  // and call make_solver() on every rank of it. The grid is cut into slabs
+  // along x; every function stays collective and takes / returns the global
+  // arrays on every rank. Only read by make_solver(). nullptr = one device.
+  const void* mpi_comm = nullptr;
 };
 
 enum class BoundaryType {
@@ -130,14 +137,37 @@ enum class WallMethod {
                  // delta): markers on the surface, the body may move
 };
 
+// Spring mount of an IBM body (fluid-structure interaction): along its free
+// axes the body moves under the hydrodynamic force,
+//   m x'' + c x' + k x = F,   c = 2 zeta sqrt(k m),
+// x = displacement of the centre from where the body was added. Lattice units
+// (fluid density 1; 2D: per unit length), so the mass ratio is
+// m* = mass / body volume (2D: area). The coupling is explicit: light bodies
+// can be unstable (docs/methods.md §13.1). Rotation stays prescribed.
+struct SpringMount {
+  double mass = 0.0;       // m; 0 = no spring mount (prescribed motion only)
+  double stiffness = 0.0;  // k, the same on every free axis
+  double damping = 0.0;    // damping ratio zeta
+  std::array<bool, 3> dof{false, true, false};  // free axes (default: y, transverse)
+};
+
 struct GeometryOptions {
   Placement placement;  // x_lattice = scale * x + offset
   WallMethod method = WallMethod::Auto;
   // Prescribed rigid motion (lattice units) of an IBM body; change it later
   // with set_body_motion(). Rotation is about the body centre (the centroid
   // of its surface), which moves with `velocity`. 2D: angular_velocity[2].
+  // On the free axes of a spring-mounted body, `velocity` is the initial velocity.
   std::array<double, 3> velocity{0.0, 0.0, 0.0};
   std::array<double, 3> angular_velocity{0.0, 0.0, 0.0};
+  SpringMount spring;  // mass > 0: spring-mounted body (IBM)
+};
+
+// One time step of a spring-mounted body (Solver::body_history()).
+struct BodyRecord {
+  std::array<double, 3> displacement;  // centre - initial centre, end of the step
+  std::array<double, 3> velocity;      // end of the step
+  std::array<double, 3> force;         // hydrodynamic force during the step
 };
 
 using CellId = std::uint8_t;
@@ -157,6 +187,22 @@ struct PorousZone {
   // Forchheimer coefficient F_eps: < 0 = Ergun's 1.75 / sqrt(150 eps^3),
   // 0 = pure Darcy-Brinkman (no inertial drag).
   double forchheimer = -1.0;
+};
+
+// Two immiscible fluids with a conservative phase field (docs/methods.md §18):
+// an order parameter phi = 0 in the light and 1 in the heavy fluid, moved by
+// the conservative Allen-Cahn equation (Geier et al. 2015, Fakhari et al.
+// 2017) and coupled to an incompressible, velocity-based hydrodynamic model
+// that stays stable at large density ratios (Fakhari et al. 2017). Density and
+// dynamic viscosity rho nu are linear in phi; surface tension acts as the
+// force mu_phi grad phi. All values in lattice units.
+struct PhaseField {
+  double rho_light = 1.0, rho_heavy = 1.0;  // densities (phi = 0 / phi = 1)
+  double nu_light = 1.0 / 6.0;              // kinematic viscosities
+  double nu_heavy = 1.0 / 6.0;
+  double sigma = 1e-3;     // surface tension
+  double width = 4.0;      // interface width W (cells), typically 3 - 5
+  double mobility = 0.02;  // M of the Allen-Cahn equation, > 0
 };
 
 // String helpers, e.g. for command lines and Python ("D2Q9", "gpu", ...).
@@ -245,11 +291,19 @@ class Solver {
   virtual std::array<double, 6> boundary_force(CellId id,
                                                std::array<double, 3> centre = {0.0, 0.0, 0.0}) const = 0;
   // Prescribed motion of an IBM body (constant until changed); the body
-  // moves by `velocity` every time step and turns about its centre.
+  // moves by `velocity` every time step and turns about its centre. The free
+  // axes of a spring-mounted body ignore `velocity`.
   virtual void set_body_motion(CellId id, std::array<double, 3> velocity,
                                std::array<double, 3> angular_velocity = {0.0, 0.0, 0.0}) = 0;
   // Current centre of an IBM body (centroid of its surface, lattice units).
   virtual std::array<double, 3> body_position(CellId id) const = 0;
+  // Centre minus the centre when the body was added, and current velocity
+  // (lattice units per step) of an IBM body.
+  virtual std::array<double, 3> body_displacement(CellId id) const = 0;
+  virtual std::array<double, 3> body_velocity(CellId id) const = 0;
+  // Every time step of a spring-mounted body since it was added (or since
+  // the last clear = true).
+  virtual std::vector<BodyRecord> body_history(CellId id, bool clear = false) = 0;
   // ids: nx*ny*nz values, kFluid or an id from add_boundary() / add_porous().
   virtual void set_geometry(const std::vector<CellId>& ids) = 0;
   virtual std::vector<CellId> geometry() const = 0;
@@ -283,6 +337,30 @@ class Solver {
   // previous time step, and adds to set_body_force().
   virtual void set_gravity(double gx, double gy, double gz = 0.0) = 0;
   virtual void set_buoyancy(int s, double expansion, double reference = 0.0) = 0;
+
+  // ---- two-phase flow (phase field) ----------------------------------------
+  // add_phase_field() switches the solver to two immiscible fluids (see
+  // PhaseField). Call it after set_geometry() / add_boundary(); then set the
+  // initial phi with set_phase(). In this mode
+  //   - density() is rho(phi), velocity() the fluid velocity, pressure() the
+  //     hydrodynamic pressure p, phase() the order parameter phi;
+  //   - set_gravity(g) applies the force rho(phi) g, set_body_force() adds a
+  //     uniform force per volume (e.g. -rho_mean g in a periodic direction);
+  //   - walls (Wall / Velocity boundaries, also moving) are supported, with
+  //     a 90 degree contact angle; Pressure boundaries, porous zones, scalars,
+  //     immersed or interpolated bodies, LES and probes are not;
+  //   - the flow uses Config::collision (BGK / TRT / MRT), phi uses BGK.
+  // Changing the parameters later (calling it again) keeps the state.
+  virtual void add_phase_field(const PhaseField& params) = 0;
+  virtual bool has_phase_field() const = 0;
+  // phi: nx*ny*nz values (0 light, 1 heavy). Starts the fluid at rest with
+  // the pressure p (nx*ny*nz values, e.g. hydrostatic; empty: p = 0) and
+  // resets the time-step counter.
+  virtual void set_phase(const std::vector<double>& phi,
+                         const std::vector<double>& pressure = {}) = 0;
+  virtual std::vector<double> phase() const = 0;     // (nx, ny, nz)
+  // Hydrodynamic pressure p (nx, ny, nz). Single-phase: rho c_s^2 = rho / 3.
+  virtual std::vector<double> pressure() const = 0;
 
   // ---- time stepping -----------------------------------------------------
   virtual void run(int steps) = 0;
@@ -340,6 +418,12 @@ class Solver {
   // ---- performance of the last run() call --------------------------------
   virtual double last_run_seconds() const = 0;
   virtual double last_mlups() const = 0;  // million lattice-cell updates / s
+
+  // ---- MPI (Config::mpi_comm) ------------------------------------------------
+  // Rank of this process and number of ranks the grid is split over (0 and 1
+  // without MPI).
+  virtual int mpi_rank() const { return 0; }
+  virtual int mpi_size() const { return 1; }
 };
 
 // Create a solver. Throws std::invalid_argument for a bad Config and

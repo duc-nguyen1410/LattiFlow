@@ -64,14 +64,15 @@ the saved fields (to change colours or opacity) without rerunning.
 | Collision | BGK (default), TRT (D2Q9 / D3Q19 / D3Q27), MRT (D2Q9, D3Q19); optional Smagorinsky LES; both solvers |
 | Boundaries | periodic, no-slip / moving walls, velocity inlet, pressure outlet (any cell can be a boundary) |
 | Forcing | uniform body force plus per-cell buoyancy (Guo scheme) |
-| Bodies | STL meshes (3D) and polygons (2D): static bodies with interpolated bounce-back; moving bodies (prescribed translation + rotation) with the immersed boundary method; force and torque |
+| Bodies | STL meshes (3D) and polygons (2D): static bodies with interpolated bounce-back; moving bodies (prescribed translation + rotation) with the immersed boundary method; spring-mounted bodies (fluid–structure interaction, mass–spring–damper on chosen axes); force and torque |
 | Porous media | REV-scale porous zones (Guo & Zhao 2002 Brinkman–Forchheimer): porosity, permeability, Ergun or custom Forchheimer drag; mixed with clear fluid, walls, scalars and buoyancy; both solvers. Pore-scale: solid grains as wall cells |
+| Two-phase flow | conservative phase field (Allen–Cahn) + velocity-based hydrodynamics (Fakhari et al. 2017): density ratio up to 1000, surface tension, gravity, 90° contact angle at walls; regular `Solver` |
 | Grid refinement | separate `RefinedSolver` (D2Q9, D3Q19, D3Q27): static block-structured refinement, blocks of 16^d (or 32^d, 64^d) cells, any number of levels, boxes and automatic refinement around chosen boundaries, local time stepping; scalars and buoyancy included |
 | Exact coherent structures | `lattiflow.ecs` (Python): steady states by Newton–Krylov with a hookstep trust region, linear stability by Arnoldi, parameter continuation; Krylov vectors stay on the GPU when CuPy is installed |
 | Devices | CUDA GPU and OpenMP CPU, **chosen at run time** in the same build |
 | Interfaces | Python package `lattiflow` (NumPy in/out) and C++ library |
 | Output | VTK ImageData (`.vti`, binary) + `.pvd` time series for ParaView / VisIt |
-| Validation | Taylor–Green, Poiseuille, Couette, lid-driven cavity (Ghia), inlet/outlet channel, cylinder shedding; scalar diffusion, advection–diffusion, conduction, conservation; heated cavity (de Vahl Davis), Rayleigh–Bénard and salt-finger onset |
+| Validation | Taylor–Green, Poiseuille, Couette, lid-driven cavity (Ghia), inlet/outlet channel, cylinder shedding; scalar diffusion, advection–diffusion, conduction, conservation; heated cavity (de Vahl Davis), Rayleigh–Bénard and salt-finger onset; Laplace law, layered Poiseuille, Rayleigh–Taylor, rising bubble (Hysing) |
 
 ### Roadmap
 1. ~~Library + runtime device/lattice/precision selection + MLUPS timing~~ (done)
@@ -93,8 +94,10 @@ the saved fields (to change colours or opacity) without rerunning.
 7. Physics extensions: ~~porous media (REV Brinkman–Forchheimer zones)~~ (done) ·
    ~~bodies from STL / polygons with interpolated bounce-back, force and torque~~
    (done) · ~~immersed boundary method, bodies with prescribed motion~~ (done) ·
-   next: spring-mounted / free rigid bodies (FSI), IBM on refined grids,
-   multiphase flow
+   ~~multiphase flow (phase field)~~ (done; regular `Solver`, dynamic flows
+   validated to density ratio 100) · ~~spring-mounted bodies (FSI), validated
+   in 2D (VIV of a cylinder)~~ (done) · next: free rigid bodies (6 DOF), IBM
+   and phase field on refined grids, contact angles
 8. Exact coherent structures (`lattiflow.ecs`): ~~Newton–Krylov search for
    equilibria, Arnoldi stability, parameter continuation, GPU Krylov vectors~~
    (done) · ~~periodic orbits (period search, Floquet multipliers)~~ (done;
@@ -106,7 +109,8 @@ the saved fields (to change colours or opacity) without rerunning.
    the cylinder orbit (acoustic LB modes hide the physical ones), moving walls
    with the local density, 3D validation
 9. Collision and parallelism: ~~TRT, MRT (D2Q9, D3Q19), Smagorinsky LES~~
-   (done; also on refined grids) · next: cumulant / HRR collision, MPI
+   (done; also on refined grids) · ~~MPI~~ (done; uniform `Solver` only, slabs
+   in x) · next: cumulant / HRR collision, MPI for refined grids
 
 ## Layout
 
@@ -119,6 +123,7 @@ Lattiflow/
 ├── include/lattiflow/detail/         Kokkos kernels and velocity sets (internal)
 ├── src/lattiflow.cpp                 library: Kokkos setup, solver factory
 ├── src/vtk.cpp                       VTK XML ImageData / .pvd writer
+├── src/mpi.cpp                       MPI domain decomposition of Solver (optional)
 ├── src/refined.cpp                   refined solver factory (dispatch on the lattice)
 ├── src/refined_<lattice>.cpp         refined kernels per lattice (block sizes 16 / 32 / 64)
 ├── python/lattiflow/__init__.py      Python API (lattiflow.Solver)
@@ -130,6 +135,7 @@ Lattiflow/
 ├── examples/cylinder.py              flow past a cylinder (Python, vortex street, Strouhal)
 ├── examples/convection.py            Rayleigh–Bénard convection and salt fingers (Python)
 ├── examples/cylinder_refined.py      cylinder on a refined grid vs a uniform fine grid
+├── examples/viv_cylinder.py          vortex-induced vibration of a spring-mounted cylinder (IBM)
 ├── examples/ecs_onset.py             Rayleigh–Bénard onset by Newton + Arnoldi (lattiflow.ecs)
 ├── examples/ecs_rbc_*.py             ECS validation: convection onset and rolls, unstable mode
 ├── examples/ecs_cylinder*.py         ECS validation: unstable cylinder wake, eigenmodes, plots
@@ -139,9 +145,10 @@ Lattiflow/
 ├── tests/test_convection.cpp         validation: buoyancy (heated cavity, convection onsets)
 ├── tests/test_porous.cpp             validation: porous zones (Darcy, Forchheimer, Brinkman, layers)
 ├── tests/test_geometry.cpp           validation: bodies (Schäfer–Turek cylinder, sphere array)
-├── tests/test_ibm.cpp                validation: immersed boundary (static, moving, rotating bodies)
+├── tests/test_ibm.cpp                validation: immersed boundary (static, moving, rotating, spring-mounted bodies)
 ├── tests/test_refined.cpp            validation: refined grids (Couette, Poiseuille, 3 levels, mass)
 ├── tests/test_refined_3d.cpp         validation: refined grids in 3D (D3Q19, D3Q27)
+├── tests/test_mpi.cpp                 validation: MPI on 1, 2, 4 ranks = one device, bit for bit
 ├── scripts/setup_wsl_env.sh          one-time: conda env + Kokkos build
 ├── scripts/build.sh                  configure + build + test (add `release --no-test` to skip tests)
 ├── scripts/install_python.sh         pip install the Python package into the env (-e: editable)
@@ -479,6 +486,8 @@ inside: subtract `G × volume` for the drag.
 | Cylinder moving at U through fluid at rest vs fixed cylinder in a stream −U | Galilean invariance | forces equal to 2.6·10⁻³; distance travelled exact |
 | Circular Couette flow: rotating IBM cylinder R1 = 12 inside a wall at R2 = 36 | u_θ = A r + B/r, torque 4πμΩR1²R2²/(R2²−R1²) | L2 error 1.1 %, torque −0.55 % (+9 % without retraction) |
 | Stokes flow through a cubic array of IBM spheres (3D mesh) | Sangani–Acrivos drag factor | K = 1.8398 vs 1.8314 (+0.46 %) |
+| Spring integrator alone, free decay, T_n = 50 / 100 steps, ζ = 0 / 0.05 | exact damped oscillator | period error −1.3·10⁻³ / −3.3·10⁻⁴ (= −(ωΔt)²/12, exact for the trapezoidal rule); energy kept to 10⁻¹³; error ratio 3.98–4.00 (second order) |
+| Spring-mounted cylinder (D = 24, m\* = 2) released in fluid at rest inside a wall at R2 = 5 R1 | added mass: potential flow 1.083 + viscous 4/√(πβ) = 1.57 (β = 21) | C_A = 1.71 (without the enclosed-fluid term it would be about 1 larger) |
 
 Static bodies stay with interpolated bounce-back by default: its wall is sharp
 and second order, whereas the IBM surface is about two cells thick.
@@ -487,6 +496,53 @@ Cost: a 48³ box with a sphere of radius 8 takes 2.8 ms per
 step on the RTX 2000 Ada, against 0.9 ms with interpolated bounce-back (double
 precision). The IBM part is independent of the grid size; on small grids it is
 dominated by kernel launches (about 15 per step).
+
+### Spring-mounted bodies: fluid–structure interaction
+
+An IBM body can sit on springs and move under the fluid force (2D and 3D;
+translation only, rotation stays prescribed):
+
+```python
+D, U = 24, 0.05
+cyl = sim.add_geometry(lattiflow.circle((10 * D, 240), D / 2), method="ibm",
+                       spring=dict(mass_ratio=10, reduced_velocity=5, U=U, D=D,
+                                   damping=0.0, dof="y"))
+sim.run(50_000)
+h = sim.body_history(cyl)  # per step: "displacement", "velocity", "force"
+y = h["displacement"][:, 1] / D
+```
+
+Along the free axes (`dof`, default `"y"`) the centre obeys
+m x'' + c x' + k x = F, with c = 2 ζ √(k m) and F the hydrodynamic force of
+the step. `mass` or `mass_ratio` (m* = m / (ρ × body volume), 2D: area),
+`stiffness` or `reduced_velocity` (U* = U / (f_n D), f_n = √(k/m) / 2π in
+vacuum) and the damping ratio `damping` set the mount; `velocity` is the
+initial velocity on the free axes. The coupling is explicit: the force of a
+step moves the body for the next one (Newmark average acceleration,
+second order, no numerical damping). The fluid inside the body is taken to
+move with it (Uhlmann 2005); its inertia m_f a is added to F with the
+acceleration of the previous step. Light bodies are unstable: use
+**m\* ≥ 2** (m\* = 1 diverges in the added-mass test below).
+`body_displacement()`,
+`body_velocity()` and `body_history(clear=False)` return the motion; C++:
+`GeometryOptions::spring` and `Solver::body_history()`. Equations:
+[docs/methods.md §13.1](docs/methods.md#131-spring-mounted-bodies-fluidstructure-interaction).
+
+Vortex-induced vibration of a cylinder (Re = 100, one run per reduced
+velocity, a few minutes each on the GPU):
+
+```bash
+python examples/viv_cylinder.py --ustar 5 --mstar 10    # prints A/D and f/f_n
+python examples/viv_cylinder.py --ustar 4 --mstar 2.546 --re 150 --D 20 --U 0.08 --periods 100  # a validation point
+```
+
+![VIV sweep](docs/viv/viv.png)
+
+Lock-in of a spring-mounted cylinder (1 DOF across the flow, no damping):
+(a) amplitude against reduced velocity, with literature values; (b) the
+response frequency locks onto the spring frequency, f ≈ f_n, for U\* ≈ 4–7;
+(c) the motion at Re 150 inside (U\* = 4) and outside (U\* = 8) lock-in.
+Data and script: [docs/viv](docs/viv/README.md).
 
 ## Porous media
 
@@ -527,6 +583,62 @@ Brinkman layer grows with τ (at r = √(ε/K) ≈ 0.9 per cell: 1.5 % at τ = 0
 fixed τ). Resolve the Brinkman layer (r Δx ≪ 1) or keep τ small next to walls
 in porous zones; on refined grids the fine levels run at larger τ. A
 two-relaxation-time collision would remove this dependence (roadmap).
+
+## Two-phase flow (phase field)
+
+Two immiscible fluids, light and heavy, on the regular `Solver`: a
+conservative phase field φ (0 light, 1 heavy) tracks the interface
+(conservative Allen–Cahn equation) and a velocity-based hydrodynamic
+equation stays stable at density ratios up to 1000 (Fakhari et al. 2017;
+[docs/methods.md §18](docs/methods.md#18-two-phase-flow-conservative-phase-field)).
+Density and viscosity follow φ, surface tension acts through the chemical
+potential, gravity acts as ρ(φ)g (`sim.gravity`); the uniform body force
+`sim.body_force` comes on top, e.g. −ρ_heavy·g to take out the weight of the
+surrounding fluid.
+
+```python
+import numpy as np
+import lattiflow
+
+sim = lattiflow.Solver((128, 128), device="cpu", precision="double")
+sim.add_phase_field(rho_light=1.0, rho_heavy=1000.0, nu_light=0.1, nu_heavy=0.1,
+                    sigma=1e-3, width=4.0, mobility=0.02)
+x, y = np.indices(sim.shape) + 0.5 - 64
+sim.set_phase(0.5 - 0.5 * np.tanh(2 * (np.hypot(x, y) - 20) / 4.0))  # heavy droplet, R = 20
+sim.run(5000)
+p = sim.pressure()
+print(p[64, 64] - p[2, 2], "vs sigma / R =", 1e-3 / 20)   # 4.96e-05 vs 5e-05
+```
+
+`phase()`, `pressure()`, `density()` (ρ(φ)) and `velocity()` return the
+fields. With gravity, pass the hydrostatic pressure to
+`set_phase(phi, pressure=...)` so the run does not start with sound waves.
+[`examples/rayleigh_taylor.py`](examples/rayleigh_taylor.py) runs the
+single-mode Rayleigh–Taylor instability (At = 0.5, about 20 s on a GPU).
+
+Parameters: interface width W = 4–5 cells, mobility 0.01–0.05, both kinematic
+viscosities ≥ 0.005 and interface velocities well below 0.1. Walls (also
+moving) give a 90° contact angle; pressure boundaries, porous zones, scalars,
+IBM or interpolated bodies, LES, probes and the refined solver are not
+supported with a phase field yet (the solver says so). The flow populations
+use `collision=` (BGK, TRT, MRT); φ uses BGK.
+
+Accuracy (`docs/multiphase/`, `python/tests/test_multiphase.py`):
+
+- Laplace law, static droplet R = 12–32 (W = 4): pressure jump within
+  −7 % at density ratio 1 (the error of the discrete surface-tension force on a
+  4-cell interface; −0.7 % at W = 8) and within 2.5 % at ratios 100 and 1000;
+  spurious currents 2·10⁻⁶ (ratio 1) to 10⁻⁸ (ratio 1000) for σ = 10⁻³;
+  ∫φ conserved to 10⁻¹².
+- Layered Poiseuille, viscosity ratio 10: 0.1 % from the diffuse-interface
+  solution, 4–8 % from the sharp-interface one (the interface is W cells thick).
+- Rayleigh–Taylor, At = 0.5: linear growth rate −2.6 % (L = 256), late bubble
+  speed within 3 % of Goncharov's potential-flow value at Re = 256.
+- Rising bubble (Hysing et al. 2009 case 1, ratio 10, D = 100): peak rise
+  velocity +0.5 %, centroid height at t = 3 −0.2 %.
+- Ratio 1000: static and steady cases above are accurate and a rising bubble
+  stays stable, but the Hysing case 2 bubble rises too slowly (centroid
+  0.93 against 1.13 at D = 100); dynamic flows are validated up to ratio 100.
 
 ## Grid refinement (research solver)
 
@@ -827,6 +939,51 @@ int main(int argc, char** argv) {
 Link against the `lattiflow::lattiflow` CMake target. Only the library itself is
 compiled with Kokkos/CUDA, so your own code needs nothing but the header.
 
+### MPI (several CPUs or GPUs)
+
+The regular `Solver` can be split over MPI ranks: slabs along x, one ghost
+plane on each side, exchanged after every step
+([algorithms/mpi.md](docs/algorithms/mpi.md)). The results are bit-identical
+to one device. Build with MPI (any MPI with `mpicxx` / `mpirun`, e.g.
+`sudo apt install libopenmpi-dev` or `conda install -c conda-forge openmpi`),
+then run the MPI tests (1, 2 and 4 CPU ranks, 2 GPU ranks) or one by hand:
+
+```bash
+bash scripts/build.sh mpi --no-test          # preset "mpi": -DLATTIFLOW_ENABLE_MPI=ON, in build/mpi
+conda activate LattiFlow
+ctest --test-dir build/mpi -R mpi --output-on-failure
+mpirun -n 4 --bind-to none build/mpi/test_mpi --device cpu --kokkos-num-threads=2
+```
+
+In your program, start MPI, then pass the communicator in the `Config`;
+every rank calls every function with the same global arrays:
+
+```cpp
+MPI_Init(&argc, &argv);
+{
+  lattiflow::ScopeGuard kokkos(argc, argv);
+  MPI_Comm comm = MPI_COMM_WORLD;
+  lattiflow::Config cfg;
+  cfg.nx = 1024; cfg.ny = 512;
+  cfg.mpi_comm = &comm;                       // nullptr (default): one device
+  auto sim = lattiflow::make_solver(cfg);     // this rank's slab + ghosts
+  sim->set_geometry(ids);                     // global ids, same on every rank
+  sim->run(10000);
+  std::vector<double> u = sim->velocity();    // global field, on every rank
+  lattiflow::write_vtk(*sim, "out/u");        // rank 0 writes one .vti
+}
+MPI_Finalize();
+```
+
+Every rank needs at least one x plane (`nx >= ranks`). Walls and inlets on
+the x ends belong to the first and last rank; without them x stays periodic.
+`total_mass()` and the probes are summed over ranks, `last_mlups()` counts
+all cells. Not available with MPI: `add_geometry()` (pass bodies through
+`set_geometry()`), IBM, `boundary_force()`, the zero-copy `device_*()` views,
+`RefinedSolver` and the Python module. With GPUs, an MPI built with CUDA
+support passes device buffers directly; otherwise the halos go through host
+memory.
+
 **Boundary tips**
 - Boundaries sit half-way between a fluid cell and a boundary cell.
 - `update_boundary(id, ...)` changes an inlet velocity or outlet pressure
@@ -870,6 +1027,8 @@ ParaView uses) and compare it value by value with the solver's arrays.
 |---|---|---|
 | Cylinder at Re = 100 (`examples/cylinder.py`) | St → 0.164–0.166 unconfined (Williamson 1996) | St = 0.240 / 0.191 / 0.176 at blockage 20 / 10 / 5 % |
 | Taylor–Green vortex, all lattices × precisions × devices | exact decay | 0.13 % amplitude error |
+| Vortex-induced vibration, spring-mounted cylinder, 1 DOF, ζ = 0, D = 20 (`examples/viv_cylinder.py`): Re = 150, m\* = 8/π, U\* = 3 / 4 / 5 / 6 / 7 / 8 | A/D = 0.075 / 0.551 / 0.520 / 0.459 / 0.370 / 0.084 (Ahn & Kallinderis case as computed by Qin et al. 2020, arXiv:2003.12186) | 0.075 / 0.553 / 0.491 / 0.411 / 0.316 / 0.075; locked in (f ≈ f_n) for U\* = 4–7 |
+| Same, Re = 100, m\* = 10, U\* = 4 / 4.5 / 5 / 5.5 / 6 / 7 / 8 | onset near U\* ≈ 4.6 (Cheng, Lien & Dowell, arXiv:2406.04538); A/D ≈ 0.49 at U\* = 6 (Menon & Mittal 2020); 0.55–0.57 at U\* = 5 with 2 DOF | 0.03 / 0.04 / 0.51 / 0.50 / 0.47 / 0.31 / 0.13; f D/U = 0.193 at U\* = 5 (2-DOF references: 0.19) |
 | Poiseuille channel, BGK vs TRT (Λ = 3/16) vs MRT, τ = 0.6 / 1 / 1.5 / 2.5 | exact parabola | BGK 3.7·10⁻³ … 7.9·10⁻² (grows with τ); TRT and MRT ≤ 4·10⁻⁹ for every τ, D2Q9 / D3Q19 / D3Q27 |
 | Taylor–Green vortex with TRT and MRT, CPU and GPU | exact decay | 0.097 % amplitude error; CPU = GPU bit for bit |
 | 3D Taylor–Green vortex, D3Q19 32³, Re = 19 200 | stability | BGK blows up; BGK or TRT + Smagorinsky (Cs = 0.17) stable, energy decays to 3 % / 2 % |
@@ -897,6 +1056,11 @@ ParaView uses) and compare it value by value with the solver's arrays.
 | Porous: clear fluid over a porous layer | exact coupled solution | 0.23 % / 0.58 % |
 | Porous: block inside a refined box | regular solver on the fine grid | 9.7·10⁻⁴ |
 | Refined grid: heated cavity Ra = 10⁴, hot and cold walls refined | Nu = 2.243 (de Vahl Davis) | 2.2446 (+0.07 %) |
+| Two-phase: static droplet, 128², R = 12–32, W = 4, σ = 10⁻³ (`docs/multiphase/laplace.py`) | Δp = σ/R | density ratio 1: −6.1 … −7.2 % (discrete surface-tension force, −0.7 % at W = 8); ratio 1000: −2.5 … +0.9 %; spurious currents 1.9·10⁻⁶ / 9·10⁻⁹; ∫φ to 2·10⁻¹² |
+| Two-phase: layered Poiseuille, viscosity ratio 10, h = 32 | diffuse-interface solution; sharp interface | 0.10 % (TRT 0.08 %); 7.6 % (4.2 % at h = 64) |
+| Two-phase: Rayleigh–Taylor, At = 0.5, Re = 3000, a₀ = 0.01 L (`examples/rayleigh_taylor.py`) | linear growth rate; Goncharov (2002) bubble speed | −3.9 % (L = 128), −2.6 % (L = 256); bubble 1.03 / 0.98 / 0.99 × at t* = 2 / 3 / 4 (Re = 256) |
+| Two-phase: rising bubble, Hysing et al. (2009) case 1 (ratio 10), D = 100 | V_max = 0.2417 at t = 0.921, y_c(3) = 1.0813 | 0.2430 at 0.87, 1.0787 |
+| Two-phase: rising bubble, Hysing case 2 (ratio 1000) | y_c(3) = 1.13 | not reproduced: 0.93 (stable, rises too slowly); ratio 100 and 10 variants rise normally |
 | ECS unit tests (`python/tests/test_ecs.py`, CPU and GPU, numpy and CuPy) | GMRES / hookstep on linear systems; Arnoldi on maps with known eigenvalues, odd-even modes left out; Newton on the conduction state and an open channel | all pass; Newton quadratic, conduction state to 10⁻¹², open channel steady to the tolerance |
 | ECS: Rayleigh–Bénard onset, box 2H × H, Newton + Arnoldi, H = 16 / 32 (`examples/ecs_rbc_validation.py --H 16`) | Ra_c = 1707.76 at k_c = 3.117 (the box fixes k = π, slightly higher) | 1718.7 / 1710.9, second order; extrapolated 1708.3 |
 | ECS: convection rolls at Ra = 2500 by Newton, H = 16 / 32 (same script) | long time stepping (30 diffusive times) | Nu 1.474809 vs 1.474807 / 1.474464 vs 1.474463 |

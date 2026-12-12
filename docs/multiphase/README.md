@@ -1,0 +1,24 @@
+# Two-phase flow validation scripts
+
+The scripts and data behind the two-phase validation table
+([methods §18](../methods.md), readme "Two-phase flow"). Each script states its
+arguments in its first lines and writes its CSV to the current folder.
+Install the Python package first (readme, "Install the Python package"), then
+run from this folder, e.g.:
+
+```bash
+cd docs/multiphase
+python laplace.py 1000            # static droplet, density ratio 1000
+python poiseuille.py 1000 1 0.01 0.1 32    # rho_A rho_B nu_A nu_B h
+python rising_bubble.py           # Hysing et al. 2009 (see the script for cases)
+python rayleigh_taylor.py         # single-mode Rayleigh–Taylor
+python bubble1000.py              # Begmohammadi et al. 2020, case A1
+```
+
+| Script | Case | Data |
+|---|---|---|
+| `laplace.py` | Laplace law, static droplet | `laplace_<ratio>_bgk.csv` |
+| `poiseuille.py` | layered Poiseuille flow | `poiseuille_rho*_mu*_h*_W*_*.csv` |
+| `rising_bubble.py` | Hysing rising bubble, cases 1 and 2 | `bubble_case*.csv` |
+| `rayleigh_taylor.py` | Rayleigh–Taylor instability | `rt_*.csv` |
+| `bubble1000.py` | rising bubble at density ratio 1000 | `bubble1000_A1_bgk.csv` |

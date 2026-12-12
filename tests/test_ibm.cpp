@@ -9,11 +9,19 @@
 //     T = 4 pi mu Omega R1^2 R2^2 / (R2^2 - R1^2).
 //  4. Stokes flow through a simple cubic array of IBM spheres (3D, STL mesh
 //     path): drag factor vs Sangani & Acrivos (1982).
+//  5. Spring-mounted body, the integrator alone (no fluid): free decay of
+//     m x'' + c x' + k x = 0 against the exact solution (frequency, damping,
+//     energy, second order).
+//  6. Spring-mounted cylinder (R1) in fluid at rest inside a circular wall
+//     (R2): it oscillates at f_n sqrt(m / (m + C_A m_f)), with the potential-
+//     flow added mass C_A = (R2^2 + R1^2) / (R2^2 - R1^2) plus the Stokes-Wang
+//     viscous part 4 / sqrt(pi beta), beta = D^2 / (nu T).
 #include <cmath>
 #include <cstdio>
 #include <vector>
 
 #include "lattiflow/geometry.hpp"
+#include "lattiflow/detail/spring.hpp"
 #include "lattiflow/lattiflow.hpp"
 
 namespace {
@@ -174,6 +182,120 @@ void sphere_array(Device d) {
   check(std::abs(K / K_sa - 1) < 0.03, "|K / K_SA - 1| = %.2e", std::abs(K / K_sa - 1));
 }
 
+// ---------------------------------------------------------------------------
+// Zero up-crossings of x (linear interpolation) -> mean period; and the
+// ratio of successive maxima (parabola through the three samples around
+// each) -> logarithmic decrement.
+void period_decrement(const std::vector<double>& x, double& period, double& decrement) {
+  std::vector<double> up, peaks;
+  for (std::size_t n = 1; n + 1 < x.size(); ++n) {
+    if (x[n - 1] < 0 && x[n] >= 0) up.push_back(n - 1 + x[n - 1] / (x[n - 1] - x[n]));
+    if (x[n] > x[n - 1] && x[n] >= x[n + 1] && x[n] > 0) {
+      const double a = x[n - 1] - 2 * x[n] + x[n + 1], b = x[n + 1] - x[n - 1];
+      peaks.push_back(x[n] - b * b / (8 * a));
+    }
+  }
+  period = up.size() > 1 ? (up.back() - up.front()) / (up.size() - 1) : 0;
+  decrement = peaks.size() > 1 ? std::log(peaks.front() / peaks.back()) / (peaks.size() - 1) : 0;
+}
+
+void spring_free_decay() {
+  std::printf("Spring integrator alone (Newmark average acceleration), x(0) = 0, v(0) = v0:\n");
+  double err_max[2][2];
+  for (int r = 0; r < 2; ++r) {
+    const double Tn = r == 0 ? 50 : 100, m = 3.0, w = 2 * M_PI / Tn, k = m * w * w;
+    for (int z = 0; z < 2; ++z) {
+      const double zeta = z == 0 ? 0.0 : 0.05;
+      lattiflow::detail::SpringBody b;
+      b.m = m;
+      b.k = k;
+      b.c = 2 * zeta * std::sqrt(k * m);
+      b.v[1] = 0.01;
+      const double wd = w * std::sqrt(1 - zeta * zeta), A = b.v[1] / wd;
+      const double E0 = m * b.v[1] * b.v[1];  // m v^2 + k x^2
+      std::vector<double> x;
+      double err = 0;
+      for (int n = 1; n <= int(20 * Tn); ++n) {
+        const double F[3] = {0, 0, 0};
+        double dx[3], Fh[3];
+        b.step(F, 1.0, dx, Fh);
+        x.push_back(b.x[1]);
+        err = std::max(err, std::abs(b.x[1] - A * std::exp(-zeta * w * n) * std::sin(wd * n)));
+      }
+      err_max[r][z] = err / A;
+      double T, delta;
+      period_decrement(x, T, delta);
+      const double ef = 2 * M_PI / wd / T - 1;  // f / f_d - 1
+      std::printf("  T_n = %3.0f steps, zeta = %.2f: f/f_d - 1 = %+.3e, decrement %.6f (exact "
+                  "%.6f), max |x - x_exact| / A = %.2e over 20 periods\n",
+                  Tn, zeta, ef, delta, 2 * M_PI * zeta / std::sqrt(1 - zeta * zeta), err / A);
+      if (zeta == 0) {
+        // trapezoidal rule: tan(Omega / 2) = w / 2, energy kept exactly
+        const double ef_theory = 2 * std::atan(w / 2) / w - 1;
+        const double E = m * b.v[1] * b.v[1] + k * b.x[1] * b.x[1];
+        check(std::abs(ef - ef_theory) < 1e-6, "|f/f_n - 2 atan(w/2)/w| = %.2e (period error of "
+              "the trapezoidal rule, -(w dt)^2/12)", std::abs(ef - ef_theory));
+        check(std::abs(E / E0 - 1) < 1e-12, "no numerical damping: |E / E0 - 1| = %.2e",
+              std::abs(E / E0 - 1));
+      } else {
+        const double delta_exact = 2 * M_PI * zeta / std::sqrt(1 - zeta * zeta);
+        // second-order errors, of order (w dt)^2 / 6
+        check(std::abs(delta / delta_exact - 1) < w * w / 4,
+              "|decrement / exact - 1| = %.2e (< (w dt)^2 / 4)", std::abs(delta / delta_exact - 1));
+        check(std::abs(ef) < w * w / 4, "|f / f_d - 1| = %.2e", std::abs(ef));
+      }
+    }
+  }
+  for (int z = 0; z < 2; ++z)
+    check(std::abs(err_max[0][z] / err_max[1][z] - 4) < 0.3,
+          "max error ratio for dt / 2 = %.3f (second order: 4)", err_max[0][z] / err_max[1][z]);
+}
+
+void spring_in_fluid(Device d) {
+  // T_n far above the acoustic crossing time of the box (about 200 steps)
+  constexpr int N = 128, steps = 12000;
+  constexpr double R1 = 12, R2 = 60, tau = 0.52, mstar = 2, Tn = 3000, v0 = 0.005;
+  const double c = N / 2.0, mf = M_PI * R1 * R1, m = mstar * mf;
+  auto sim = lattiflow::make_solver(config2d(d, N, N, tau));
+  const CellId wall = sim->add_boundary({BoundaryType::Wall});
+  std::vector<CellId> ids(sim->num_cells(), lattiflow::kFluid);
+  for (int x = 0; x < N; ++x)
+    for (int y = 0; y < N; ++y)
+      if (std::hypot(x + 0.5 - c, y + 0.5 - c) > R2) ids[std::size_t(x) * N + y] = wall;
+  sim->set_geometry(ids);
+  lattiflow::GeometryOptions o;
+  o.method = WallMethod::IBM;
+  o.velocity = {0, v0, 0};  // initial velocity on the free axis y
+  o.spring.mass = m;
+  o.spring.stiffness = m * std::pow(2 * M_PI / Tn, 2);
+  const CellId cyl = sim->add_geometry(lattiflow::circle_polygon({c, c}, R1, 256), o);
+  sim->run(steps);
+  const auto h = sim->body_history(cyl);
+  // moving average over 101 steps: removes the step-to-step jitter of the
+  // explicit coupling before the zero crossings are taken
+  std::vector<double> y;
+  for (std::size_t n = 50; n + 50 < h.size(); ++n) {
+    double s = 0;
+    for (std::size_t j = n - 50; j <= n + 50; ++j) s += h[j].displacement[1];
+    y.push_back(s / 101);
+  }
+  double T, delta;
+  period_decrement(y, T, delta);
+  const double CA = (std::pow(T / Tn, 2) - 1) * mstar;  // (f_n / f)^2 = 1 + C_A / m*
+  const double CA_pot = (R2 * R2 + R1 * R1) / (R2 * R2 - R1 * R1);
+  const double beta = 4 * R1 * R1 / ((tau - 0.5) / 3 * T);  // Stokes number D^2 / (nu T)
+  const double CA_ref = CA_pot + 4 / std::sqrt(M_PI * beta);   // + Stokes-Wang viscous part
+  std::printf("Spring-mounted cylinder in a closed circular box, m* = %g, D = %g, beta = %.1f: "
+              "T / T_n = %.4f, C_A = %.3f (potential flow %.3f, with the viscous part %.3f), "
+              "%zu records\n", mstar, 2 * R1, beta, T / Tn, CA, CA_pot, CA_ref, h.size());
+  check(h.size() == steps, "one history record per step (%g)", double(h.size()));
+  check(std::abs(sim->body_displacement(cyl)[0]) < 1e-12, "x is not free: |x| = %.2e",
+        std::abs(sim->body_displacement(cyl)[0]));
+  // Without the inertia of the enclosed fluid C_A would be about 1 larger.
+  check(std::abs(CA - CA_ref) < 0.25, "|C_A - C_A,ref| = %.3f (C_A,ref: potential flow plus "
+        "4 / sqrt(pi beta))", std::abs(CA - CA_ref));
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -184,6 +306,8 @@ int main(int argc, char** argv) {
   couette(fast);
   sphere_array(fast);
   galilean(Device::CPU);  // the CPU backend runs the same kernels
+  spring_free_decay();
+  spring_in_fluid(fast);
   std::printf(failures ? "\n%d check(s) FAILED\n" : "\nall checks passed\n", failures);
   return failures ? 1 : 0;
 }

@@ -17,6 +17,12 @@
 
 namespace lattiflow {
 
+#ifdef LATTIFLOW_ENABLE_MPI
+namespace detail {
+std::unique_ptr<Solver> make_mpi_solver(const Config& cfg);  // src/mpi.cpp
+}
+#endif
+
 namespace {
 
 std::string lower(std::string s) {
@@ -139,6 +145,14 @@ bool gpu_available() { return LATTIFLOW_HAS_GPU != 0; }
 std::unique_ptr<Solver> make_solver(const Config& cfg) {
   if (!Kokkos::is_initialized())
     throw std::runtime_error("lattiflow: call lattiflow::initialize() (or use lattiflow::ScopeGuard) first");
+  if (cfg.mpi_comm != nullptr) {
+#ifdef LATTIFLOW_ENABLE_MPI
+    return detail::make_mpi_solver(cfg);
+#else
+    throw std::invalid_argument("lattiflow: Config::mpi_comm is set but Lattiflow was built "
+                                "without MPI; rebuild with -DLATTIFLOW_ENABLE_MPI=ON");
+#endif
+  }
   const Device device =
       cfg.device == Device::Auto ? (gpu_available() ? Device::GPU : Device::CPU) : cfg.device;
   switch (cfg.lattice) {
