@@ -111,6 +111,13 @@ the saved fields (to change colours or opacity) without rerunning.
 9. Collision and parallelism: ~~TRT, MRT (D2Q9, D3Q19), Smagorinsky LES~~
    (done; also on refined grids) · ~~MPI~~ (done; uniform `Solver` only, slabs
    in x) · next: cumulant / HRR collision, MPI for refined grids
+10. Adjoint and optimization: ~~discrete adjoint of the uniform `Solver`
+   (BGK / TRT, walls, inlets, outlets, Brinkman design field), steady
+   gradients of drag, pressure drop, dissipation, flow rate and profile
+   objectives, topology optimization with MMA~~ (done; Borrvall–Petersson
+   double pipe within 0.8 % / 2.5 % of Alexandersen 2023, see
+   [docs/adjoint-guide.md §12](docs/adjoint-guide.md#12-how-to-use-it-in-lattiflow))
+   · next: time-dependent adjoint, shape sensitivities, MPI / refined grids
 
 ## Layout
 
@@ -1105,8 +1112,7 @@ moment-based level coupling.
   theory to the code's time step, with derivations, units and runnable checks.
 - **[docs/adjoint-guide.md](docs/adjoint-guide.md)**: tutorial on the discrete
   adjoint of LBM (gradients for optimization), with a runnable NumPy demo
-  checked against the complex-step derivative. Background for the planned
-  adjoint solver; not in Lattiflow yet.
+  checked against the complex-step derivative; §12 shows Lattiflow's adjoint.
 - **[docs/scalar-porous-guide.md](docs/scalar-porous-guide.md)**: scalars,
   Boussinesq buoyancy and porous media, derived step by step, with runnable
   validations (diffusion order, convection onset, Brinkman and Darcy flow).
