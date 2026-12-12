@@ -2,6 +2,8 @@
 
 [← index](README.md) · physics: [methods §7](../methods.md#7-scalar-transport), [§8](../methods.md#8-buoyancy-boussinesq)
 
+User guide with derivations and runnable validations: [scalar-porous-guide.md](../scalar-porous-guide.md).
+
 Up to four scalars $C_s$ (temperature, salinity, dye) obey the
 advection–diffusion equation
 

@@ -360,6 +360,8 @@ the cell ids are read once.
 
 **Code:** `scalar_feq()`, `scalar_boundary()`, `ScalarSet::update()`, `fill_scalar()`, `compute_scalar()` in `scalar.hpp`.
 
+Derivation, validation and pitfalls: [scalar-porous-guide.md §2–§3](scalar-porous-guide.md#2-passive-scalars).
+
 ## 8. Buoyancy (Boussinesq)
 
 With gravity $\mathbf{g}$ and expansion coefficients $\beta_s$, each buoyant
@@ -381,6 +383,8 @@ $C_s(\mathbf{x})$ is the value stored by the scalar update of the previous
 step (one step lag, which is consistent with the first-order coupling).
 
 **Code:** `KokkosSolver::forcing()` in `solver_impl.hpp`; `Forcing::at()` in `forcing.hpp`.
+
+Choosing τ, τ_s and g from Ra and Pr, and validation: [scalar-porous-guide.md §4](scalar-porous-guide.md#4-boussinesq-buoyancy).
 
 ## 9. Porous media (Brinkman–Forchheimer)
 
@@ -424,6 +428,8 @@ cell) give a τ-dependent error in the thin Brinkman layer at walls. A
 two-relaxation-time collision (roadmap) would remove it.
 
 **Code:** `porous_flow()` in `forcing.hpp`, `make_porous_entry()` in `boundary_table.hpp`, and the porous branch of `flow_cell()` in `time_step.hpp`.
+
+Derivation of the model, exact solutions and validation: [scalar-porous-guide.md §5](scalar-porous-guide.md#5-porous-media).
 
 ## 10. Bodies: rasterisation of STL meshes and polygons
 

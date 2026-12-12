@@ -453,6 +453,8 @@ sim.run(1000)
 c = sim.scalar()                                 # NumPy, shape sim.shape
 ```
 
+Guide with derivations, validations and pitfalls: [docs/scalar-porous-guide.md](docs/scalar-porous-guide.md).
+
 Each scalar solves ∂C/∂t + ∇·(C u) = D ∇²C, carried by the flow. Per
 boundary, `scalar_bc` selects `"value"` (Dirichlet, anti-bounce-back),
 `"zero_flux"` (bounce-back) or `"outflow"` (zero gradient); `"auto"` (default)
@@ -630,6 +632,8 @@ response frequency locks onto the spring frequency, f ≈ f_n, for U\* ≈ 4–7
 Data and script: [docs/viv](docs/viv/README.md).
 
 ## Porous media
+
+Guide with the Guo–Zhao model derived and validated: [docs/scalar-porous-guide.md §5](docs/scalar-porous-guide.md#5-porous-media).
 
 Two scales:
 
@@ -1101,6 +1105,9 @@ moment-based level coupling.
   adjoint of LBM (gradients for optimization), with a runnable NumPy demo
   checked against the complex-step derivative. Background for the planned
   adjoint solver; not in Lattiflow yet.
+- **[docs/scalar-porous-guide.md](docs/scalar-porous-guide.md)**: scalars,
+  Boussinesq buoyancy and porous media, derived step by step, with runnable
+  validations (diffusion order, convection onset, Brinkman and Darcy flow).
 
 **Memory:** two copies of the populations plus one byte per cell for the
 geometry: `2 × cells × Q × bytes + cells` (8 bytes for double, 4 for single).
