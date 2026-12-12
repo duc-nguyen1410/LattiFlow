@@ -207,6 +207,7 @@ feature is used.
 | refinement | `tests/test_refined.cpp`, `test_refined_3d.cpp` | `test_refined.py` | `examples/cylinder_refined.py` |
 | VTK output | | `test_vtk.py` | |
 | MPI domain decomposition | `tests/test_mpi.cpp` | | `docs/mpi/`, guide [mpi-guide.md](mpi-guide.md) |
+| GPU / CPU performance | | `test_device_arrays.py` | `docs/gpu/`, guide [gpu-guide.md](gpu-guide.md) |
 | two-phase flow (phase field) | | `test_multiphase.py` | `examples/rayleigh_taylor.py`, `docs/multiphase/` |
 | post-processing | `tests/test_postprocess.cpp` | `test_postprocess.py` | `examples/statistics.py`, `examples/wake2d.py` |
 | exact coherent structures | | `test_ecs.py` | `examples/ecs_onset.py`, `examples/ecs_rbc_validation.py`, `examples/ecs_cylinder.py`, `examples/ecs_cylinder_orbit.py` |

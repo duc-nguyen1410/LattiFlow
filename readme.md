@@ -1185,6 +1185,8 @@ values in [docs/methods.md §3](docs/methods.md#3-populations-and-precision)).
 
 ## Performance
 
+GPU and performance guide (memory layout, bandwidth limit, transfers, profiling): [docs/gpu-guide.md](docs/gpu-guide.md).
+
 ![Lattiflow speed, GPU vs CPU](docs/performance.png)
 
 Measured with `lattiflow_run` (periodic shear wave, best of 3 runs) on an

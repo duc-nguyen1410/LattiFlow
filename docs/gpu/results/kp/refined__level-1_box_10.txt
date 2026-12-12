@@ -1,0 +1,43 @@
+# kernels: launches, time, name
+         2      0.000246 s  Kokkos::Impl::hostspace_parallel_zeromemset
+         1      0.143234 s  Kokkos::View::initialization [lattiflow::boundaries]
+         1      0.001036 s  Kokkos::View::initialization [lattiflow::boundaries_mirror]
+         2      0.000068 s  Kokkos::View::initialization [lattiflow::halo] via memset
+         2      0.000066 s  Kokkos::View::initialization [lattiflow::moment_cells] via memset
+         2      0.000004 s  Kokkos::View::initialization [lattiflow::moment_cells_mirror] via memset
+         2      0.000061 s  Kokkos::View::initialization [lattiflow::moments_new] via memset
+         2      0.000063 s  Kokkos::View::initialization [lattiflow::moments_old] via memset
+         2      0.000077 s  Kokkos::View::initialization [lattiflow::neighbours] via memset
+         2      0.000115 s  Kokkos::View::initialization [lattiflow::refined_ids] via memset
+         2      0.000097 s  Kokkos::View::initialization [lattiflow::stencils] via memset
+         2      0.000252 s  Kokkos::View::initialization [lattiflow::stencils_mirror] via memset
+        30      0.009703 s  lattiflow::block_stream_collide
+        30      0.002178 s  lattiflow::halo_fill
+         4      0.025261 s  lattiflow::refined_fill
+        34      0.001671 s  lattiflow::store_moments
+# fences: count, time, name
+        10      0.000027 s  HostSpace::impl_deallocate before free
+         2      0.000003 s  Kokkos::View::initialization
+        18      0.000010 s  Kokkos::View::initialization via memset
+        28      0.000676 s  Kokkos::deep_copy: copy between contiguous views, post deep copy fence
+        28      0.000025 s  Kokkos::deep_copy: copy between contiguous views, pre view equality check
+         8      0.000009 s  Kokkos::fence: Unnamed Global Fence
+        19      0.004412 s  SharedAllocationRecord<Kokkos::CudaSpace, void>::SharedAllocationRecord(): fence after copying header from HostSpace
+# tool fences (not counted above): 480
+# deep copies: count, time, bytes, destination <- source
+         4      0.000149 s          982400 B  Cuda <- Cuda
+        10      0.000976 s         3669696 B  Cuda <- Host
+# allocations: count, -, bytes, space:label
+         1      0.000000 s           16384 B  Cuda:lattiflow::boundaries
+         2      0.000000 s          193088 B  Cuda:lattiflow::halo
+         2      0.000000 s           49120 B  Cuda:lattiflow::moment_cells
+         2      0.000000 s          491200 B  Cuda:lattiflow::moments_new
+         2      0.000000 s          491200 B  Cuda:lattiflow::moments_old
+         2      0.000000 s          525312 B  Cuda:lattiflow::neighbours
+         2      0.000000 s        56733696 B  Cuda:lattiflow::refined_g
+         2      0.000000 s        56733696 B  Cuda:lattiflow::refined_g_old
+         2      0.000000 s         1575936 B  Cuda:lattiflow::refined_ids
+         2      0.000000 s         1326240 B  Cuda:lattiflow::stencils
+         1      0.000000 s           16384 B  Host:lattiflow::boundaries_mirror
+         2      0.000000 s           49120 B  Host:lattiflow::moment_cells_mirror
+         2      0.000000 s         1326240 B  Host:lattiflow::stencils_mirror

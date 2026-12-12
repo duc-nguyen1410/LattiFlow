@@ -1,0 +1,7 @@
+name                 NVIDIA RTX 2000 Ada Generation
+global memory        16.00 GiB
+memory bus width     128 bit
+memory clock         7001 MHz
+L2 cache             24.0 MiB
+SMs                  22
+compute capability   8.9
