@@ -91,6 +91,38 @@ def test_velocity_uses_force_of_last_step():
     assert np.abs(s.velocity() - u - du).max() < 1e-15
 
 
+@pytest.mark.parametrize("refine", [False, True])
+def test_refined_velocity_uses_force_of_last_step(refine):
+    """A10 on the refined solver: every level view, density() and probe()."""
+    s = _periodic("RefinedSolver", refine)
+    s.set_uniform(1.0, U0)
+    s.run(5)
+    cells = [(3, 4), (16, 16), (20, 9)]
+    u, rho, p = _levels(s), s.density(), s.probe(cells)["velocity"]
+    s.body_force = (1e-3, 1e-3)
+    assert all(np.array_equal(a, b) for a, b in zip(_levels(s), u))
+    assert np.array_equal(s.density(), rho) and np.array_equal(s.probe(cells)["velocity"], p)
+    if not refine:  # one level: the next step is the uniform solver's
+        s.run(1)
+        du = (np.reshape(F, (2, 1, 1)) + 1e-3) / (2 * rho)
+        assert np.abs(s.velocity() - u[0] - du).max() < 1e-15
+
+
+def test_refined_velocity_uses_buoyancy_of_last_step():
+    """Gravity and the expansion coefficient changed after a run do not change velocity()."""
+    s = lattiflow.RefinedSolver((32, 32), tau=0.8, device="cpu", precision="double")
+    s.build(geometry=lambda x, y: np.zeros(x.shape, np.uint8), refine=[((8, 8), (24, 24), 1)])
+    s.gravity = (0.0, -1e-4)
+    s.add_scalar(0.05, expansion=1.0)
+    s.set_scalar(lambda x, y: 0.5 + 0.1 * np.sin(2 * np.pi * x / 32))
+    s.set_uniform(1.0, (0.0, 0.0))
+    s.run(5)
+    u = _levels(s)
+    s.gravity = (0.0, -1e-2)
+    s.set_buoyancy(0, 3.0, 0.5)
+    assert all(np.array_equal(a, b) for a, b in zip(_levels(s), u))
+
+
 def test_probe_matches_velocity_with_brinkman():
     """A11: probe() applies the Brinkman correction as velocity() does."""
     s = lattiflow.Solver((16, 12), tau=0.8, device="cpu", precision="double")
