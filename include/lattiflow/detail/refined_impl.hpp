@@ -277,6 +277,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
             }
           });
     }
+    state_force_ = buoyancy();
     init_moments();
     time_step_ = 0;
   }
@@ -625,11 +626,13 @@ class RefinedKokkosSolver final : public RefinedSolver {
 
   // The scalars of level L as the kernels see them; `current` selects the
   // populations at the current time (h) as input, else the previous (h_old).
-  ScalarsT scalars_for(int L, bool current) const {
+  // `output`: with the force that goes with the stored populations
+  // (state_force_) instead of the force set now.
+  ScalarsT scalars_for(int L, bool current, bool output = false) const {
     ScalarsT t;
     const Level& l = levels_[L];
     t.n = int(l.sc.size());
-    t.buoy = buoyancy();
+    t.buoy = output ? state_force_ : buoyancy();
     t.n_buoyant = t.buoy.n;
     const Real scale = Real(std::ldexp(1.0, -L));
     for (int a = 0; a < 3; ++a) {
@@ -938,6 +941,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
   // run() without the fences and the bookkeeping of finish_run().
   // The default BGK without LES runs the plain collide() (BgkOnly).
   void advance(int steps) {
+    if (steps > 0) state_force_ = buoyancy();  // the force of the last step, for the outputs
     const bool general = has_boundaries_ || force_[0] != 0.0 || force_[1] != 0.0 ||
                          force_[2] != 0.0 || ibm_.active();
     if (cfg_.collision == Collision::BGK && cfg_.smagorinsky == 0.0)
@@ -1170,10 +1174,9 @@ class RefinedKokkosSolver final : public RefinedSolver {
       const FView g = l.cur;
       const FlagView f = l.flags;
       const TableView t = table_;
-      const ScalarsT sc = scalars_for(L, true);  // forces include buoyancy
-      const Real scale = Real(std::ldexp(1.0, -L));
-      const Real fx = Real(force_[0]) * scale, fy = Real(force_[1]) * scale,
-                 fz = Real(force_[2]) * scale;
+      // The force of the last step (state_force_), buoyancy included.
+      const ScalarsT sc = scalars_for(L, true, true);
+      const Real fx = sc.buoy.f0[0], fy = sc.buoy.f0[1], fz = sc.buoy.f0[2];
       const int s = what - 2;
       const double nu = (tau(L) - 0.5) / 3.0, lv = std::ldexp(1.0, -L);
       const FView h = s >= 0 ? l.sc[s].h : FView();
@@ -1206,10 +1209,9 @@ class RefinedKokkosSolver final : public RefinedSolver {
       const FView g = l.cur, none;
       const FlagView f = l.flags;
       const TableView t = table_;
-      const ScalarsT sc = scalars_for(L, true);  // forces include buoyancy
-      const Real scale = Real(std::ldexp(1.0, -L));
-      const Real fx = Real(force_[0]) * scale, fy = Real(force_[1]) * scale,
-                 fz = Real(force_[2]) * scale;
+      // The force of the last step (state_force_), buoyancy included.
+      const ScalarsT sc = scalars_for(L, true, true);
+      const Real fx = sc.buoy.f0[0], fy = sc.buoy.f0[1], fz = sc.buoy.f0[2];
       const double nu = (tau(L) - 0.5) / 3.0, lv = std::ldexp(1.0, -L);
       const int ns = int(l.sc.size());
       Kokkos::Array<FView, kMaxScalars> hs;
@@ -1291,6 +1293,10 @@ class RefinedKokkosSolver final : public RefinedSolver {
   std::vector<Level> levels_;
   bool has_boundaries_ = false;
   std::array<double, 3> force_{0.0, 0.0, 0.0};
+  // The level-0 force model that goes with the stored populations f*: that of
+  // the last step, or of set_uniform. The outputs (velocity(), probes) subtract
+  // half of it, not of the force set now (it may have changed since).
+  Buoyancy<Real> state_force_;
   RefinedIbm<S, Exec, Real, B> ibm_;  // immersed bodies (refined_ibm.hpp)
   std::array<double, 3> gravity_{0.0, 0.0, 0.0};
   std::vector<ScalarInfo> scalars_;
