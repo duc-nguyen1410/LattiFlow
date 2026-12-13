@@ -1112,6 +1112,12 @@ is a complete run. The full example, the objectives and the checks against
 finite differences and the Borrvall–Petersson benchmark are in
 [docs/adjoint-guide.md §12](docs/adjoint-guide.md#12-how-to-use-it-in-lattiflow).
 
+![Borrvall–Petersson double pipe optimized with the adjoint](docs/adjoint/double_pipe.png)
+
+*Borrvall–Petersson double pipe, fluid fraction 1/3 ([`docs/adjoint/double_pipe.py`](docs/adjoint/double_pipe.py)):
+two straight pipes at L_x = 1 (φ = 22.27) and one merged pipe at L_x = 1.5
+(φ = 24.15), 0.8 % and 2.5 % above the finite-element optima of Alexandersen (2023).*
+
 ## Documentation
 
 **Method in one paragraph.** BGK lattice Boltzmann with pull streaming fused into the collision kernel
@@ -1153,7 +1159,7 @@ that does not fit is rejected with a clear error before allocation.
 
 ## Validation
 
-`ctest` runs the nine C++ suites and the Python tests (about 20 minutes, mostly
+`ctest` runs the 13 C++ suites and the Python tests (about 20 minutes, mostly
 the refined-grid suites, whose small grids are dominated by kernel launches). The VTK
 tests read every file back with VTK's own `vtkXMLImageDataReader` (the reader
 ParaView uses) and compare it value by value with the solver's arrays.
@@ -1201,6 +1207,10 @@ ParaView uses) and compare it value by value with the solver's arrays.
 | ECS: convection rolls at Ra = 2500 by Newton, H = 16 / 32 (same script) | long time stepping (30 diffusive times) | Nu 1.474809 vs 1.474807 / 1.474464 vs 1.474463 |
 | ECS: unstable steady wake of a cylinder at Re = 100, D = 20, Newton + Arnoldi (`examples/ecs_cylinder.py --diameter 20`, GPU, about 7 min with CuPy) | nekecs (Nektar++, same domain 59 D × 49 D): recirculation 6.19 D, λ = 0.1270 ± 0.7407i U/D | 6.35 D (+2.6 %), λ = 0.1242 ± 0.7311i (growth −2.2 %, frequency −1.3 %), Ritz residual 1.3·10⁻⁷ |
 | ECS: vortex-shedding periodic orbit of the cylinder at Re = 100, D = 20, Newton with period search (`examples/ecs_cylinder_orbit.py`, GPU, about 25 min) | nekecs: T = 5.98417 D/U (St 0.167108) | T = 5.99953 D/U (St 0.166680, +0.26 %), relative residual 4·10⁻¹², closure after 2 periods 2·10⁻¹¹, Floquet shift multiplier 0.999999 (residual 8·10⁻⁸); nekecs's 0.649, 0.579 ± 0.146i not reached: 120 Arnoldi steps find unconverged multipliers of modulus ≈ 0.95 first (probably weakly damped acoustic modes, unverified) |
+| Adjoint: dot-product test ⟨J v, w⟩ = ⟨v, Jᵀw⟩, collision / streaming / step, D2Q9 and D3Q19, BGK and TRT (`tests/test_adjoint.cpp`) | exact transpose | worst 8.9·10⁻¹⁴ |
+| Adjoint: one step against a complex-step NumPy reference (`docs/adjoint/adjoint_step_check.py`) | independent implementation | forward 1.1·10⁻¹⁵ after 400 steps; adjoint 3.8·10⁻¹⁶ (populations), 2.1·10⁻¹⁶ (α) |
+| Adjoint: steady gradients of 6 objectives w.r.t. α, inlet velocity and outlet density, 2D BGK / TRT, 3D TRT, closed channel (`docs/adjoint/gradient_check.py`) | 4th-order central differences | 62 derivatives, worst 1.8·10⁻⁷ |
+| Topology optimization: Borrvall–Petersson double pipe, L_x = 1 / 1.5 (`docs/adjoint/double_pipe.py`) | φ = 22.0956 / 23.5732 (Alexandersen 2023, FEM) | 22.27 / 24.15 (+0.8 % / +2.5 %), same layouts |
 
 Mass is conserved to round-off: the relative drift stays below 10⁻¹² in double
 precision and reaches 10⁻⁵–10⁻⁴ in single precision over long runs (measured
@@ -1340,6 +1350,8 @@ Lattiflow/
 ├── src/refined_<lattice>.cpp         refined kernels per lattice (block sizes 16 / 32 / 64)
 ├── python/lattiflow/__init__.py      Python API (lattiflow.Solver)
 ├── python/lattiflow/ecs.py           exact coherent structures: Newton, Arnoldi, continuation
+├── python/lattiflow/adjoint.py       adjoint objectives (pressure drop, dissipation, drag, ...)
+├── python/lattiflow/optimize.py      topology optimization (density filter, MMA)
 ├── python/src/bindings.cpp           nanobind bindings -> lattiflow._core
 ├── python/tests/                     pytest suite (API, physics, VTK read-back, ECS)
 ├── examples/run.cpp                  lattiflow_run: runner / benchmark
@@ -1352,6 +1364,7 @@ Lattiflow/
 ├── examples/ecs_onset.py             Rayleigh–Bénard onset by Newton + Arnoldi (lattiflow.ecs)
 ├── examples/ecs_rbc_*.py             ECS validation: convection onset and rolls, unstable mode
 ├── examples/ecs_cylinder*.py         ECS validation: unstable cylinder wake, eigenmodes, plots
+├── examples/adjoint_bend.py          topology optimization of a channel bend (adjoint + MMA)
 ├── tests/test_taylor_green.cpp       validation: periodic flow, all lattices/precisions/devices
 ├── tests/test_boundaries.cpp         validation: Poiseuille, Couette, cavity, inlet/outlet
 ├── tests/test_scalar.cpp             validation: passive scalar (diffusion, advection, walls)
@@ -1363,6 +1376,7 @@ Lattiflow/
 ├── tests/test_refined_3d.cpp         validation: refined grids in 3D (D3Q19, D3Q27)
 ├── tests/test_refined_ibm.cpp        validation: immersed bodies on refined grids
 ├── tests/test_mpi.cpp                 validation: MPI on 1, 2, 4 ranks = one device, bit for bit
+├── tests/test_adjoint.cpp            validation: adjoint dot-product tests, gradients vs finite differences
 ├── scripts/setup_wsl_env.sh          one-time: conda env + Kokkos build
 ├── scripts/build.sh                  configure + build + test (add `release --no-test` to skip tests)
 ├── scripts/install_python.sh         pip install the Python package into the env (-e: editable)
