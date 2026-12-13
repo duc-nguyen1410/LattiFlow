@@ -240,10 +240,17 @@ class TimeSeries:
             self._data[name].append(float(f()))
 
     def run(self, steps: int, every: int = 1) -> "TimeSeries":
-        """Run ``steps`` steps, recording after every ``every`` steps."""
-        for _ in range(int(steps) // int(every)):
-            self.sim.run(int(every))
+        """Run ``steps`` steps, recording after every ``every`` steps. When
+        ``every`` does not divide ``steps`` the remaining steps are run too,
+        without a record after them (as ``Solver.run_probes``)."""
+        steps, every = int(steps), int(every)
+        if every < 1:
+            raise ValueError("every must be >= 1")
+        for _ in range(steps // every):
+            self.sim.run(every)
             self.record()
+        if steps % every:
+            self.sim.run(steps % every)
         return self
 
     @property

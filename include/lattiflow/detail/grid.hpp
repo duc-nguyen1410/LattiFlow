@@ -4,6 +4,7 @@
 
 #include <Kokkos_Core.hpp>
 
+#include <chrono>
 #include <cstddef>
 #include <limits>
 #include <type_traits>
@@ -13,6 +14,18 @@ namespace lattiflow::detail {
 // Cell index. 32-bit on purpose (cheaper index arithmetic on GPUs); 2^31 cells
 // is far beyond what fits in one device's memory (the constructor checks).
 using index_t = int;
+
+// Elapsed seconds on a monotonic clock, for last_run_seconds(). Not
+// Kokkos::Timer: its clock can be the wall clock, which jumps back (WSL).
+class SteadyTimer {
+ public:
+  double seconds() const {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0_).count();
+  }
+
+ private:
+  std::chrono::steady_clock::time_point t0_ = std::chrono::steady_clock::now();
+};
 
 // Free memory on the device that Exec runs on (max size_t if unknown).
 template <class Exec>

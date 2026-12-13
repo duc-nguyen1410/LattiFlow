@@ -15,7 +15,8 @@ For D2Q9, D3Q19 and D3Q27 (CPU, double precision):
    of Lattiflow against stream() + collide() of lbm_numpy.py.
 5. Output velocity (§4.4): velocity() = (sum_i c_i f*_i - F/2) / rho of the
    stored post-collision populations.
-6. Uniform force in a periodic box (§7.4): u after n steps = u0 + (n - 1/2) F / rho.
+6. Uniform force in a periodic box (§7.4): u after n steps = u0 + n F / rho
+   (set_uniform stores f^eq(u0 + F/2rho), so velocity() reads u0 at n = 0).
 """
 import numpy as np
 
@@ -107,9 +108,11 @@ def main():
         u0 = np.array([0.01, -0.02, 0.005][:D])
         sim.set_uniform(1.0, u0)
         nsteps = 50
+        report("6. uniform force: velocity() after set_uniform - u0",
+               np.abs(sim.velocity() - u0.reshape((D,) + (1,) * D)).max())
         sim.run(nsteps)
-        exact = u0 + (nsteps - 0.5) * F
-        report("6. uniform force: u - (u0 + (n - 1/2) F)",
+        exact = u0 + nsteps * F
+        report("6. uniform force: u - (u0 + n F)",
                np.abs(sim.velocity() - exact.reshape((D,) + (1,) * D)).max())
     ok = all(v < 1e-14 for v in worst.values())
     print("all checks match to round-off" if ok else "MISMATCH")

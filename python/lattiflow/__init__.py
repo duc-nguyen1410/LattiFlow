@@ -1089,7 +1089,8 @@ class Solver:
 
     def delta_criterion(self, field="velocity", dx: float = 1.0, device: bool | None = None):
         """Delta = (Q/3)^3 + (R/2)^2 of the velocity gradient (Chong, Perry &
-        Cantwell 1990): > 0 where it has complex eigenvalues (2D: lambda_ci^2)."""
+        Cantwell 1990): > 0 where it has complex eigenvalues (2D: of G padded
+        with zeros, so (Q/3)^3 = lambda_ci^6 / 27 for div u = 0)."""
         return self.derived("delta_criterion", field, dx, device=device)
 
     def stream_function(self, dx: float = 1.0, device: bool | None = None):
@@ -1292,7 +1293,9 @@ class Solver:
         """Kinetic-energy spectrum ``(k, E)`` over the periodic axes, shell
         averaged (``axis=None``) or 1D along ``axis``; averaged over the
         non-periodic axes. ``sum(E) * dk = (1/2) mean(|u|^2)`` (see
-        :func:`lattiflow.post.energy_spectrum`)."""
+        :func:`lattiflow.post.energy_spectrum`), per unit density. Non-fluid
+        cells count as zero (named fields come from :meth:`derived`), so with
+        walls the mean is over every cell of the grid, walls included."""
         from . import post  # noqa: PLC0415
 
         axes = post.periodic_axes(self)
@@ -1301,11 +1304,14 @@ class Solver:
         return post.energy_spectrum(self._values(field), dx, axes, axis)
 
     def scalar_spectrum(self, i: int = 0, axis: int | None = None, dx: float = 1.0):
-        """Spectrum of scalar ``i`` minus its mean: ``sum(E) * dk = (1/2) var``."""
+        """Spectrum of scalar ``i`` minus its mean over the fluid; non-fluid
+        cells count as zero (as in :meth:`energy_spectrum`), so with walls
+        ``sum(E) * dk = (1/2) var`` holds per cell of the whole grid."""
         from . import post  # noqa: PLC0415
 
-        c = self.scalar(i)
-        return post.scalar_spectrum(c - c.mean(), dx, post.periodic_axes(self), axis)
+        c, fluid = self.scalar(i), self._fluid_region(None)
+        c = _np.where(fluid, c - c[fluid].mean(), 0.0)
+        return post.scalar_spectrum(c, dx, post.periodic_axes(self), axis)
 
     def pdf(self, field, bins=50, range=None, region=None):  # noqa: A002
         """PDF of a scalar field over the fluid cells: ``(centres, density)``,
