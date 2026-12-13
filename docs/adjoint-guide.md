@@ -1065,7 +1065,7 @@ body.
 
 | check | result |
 |---|---|
-| one-step dot-product test for populations, marker positions, marker weights and link fractions; D2Q9 (circle, 36 markers, 32 links) and D3Q19 (sphere, 90 markers, 96 links), BGK and TRT, CPU and GPU (`tests/test_shape_adjoint.cpp`) | worst $1.8 \cdot 10^{-14}$ |
+| one-step dot-product test for populations, marker positions, marker weights and link fractions; D2Q9 (circle, 36 markers, 32 links) and D3Q19 (sphere, 90 markers, 96 links), BGK and TRT, CPU and GPU (`tests/test_shape_adjoint.cpp`) | worst $2.8 \cdot 10^{-14}$ |
 | shape gradient against 4th-order central differences, IBM body: 6 Fourier coefficients ($k = 2..4$) of a body of fixed area, objectives drag, lift, pressure drop, dissipation; D2Q9, BGK and TRT, 96 × 56 channel ([`shape_fd_check.py`](adjoint/shape_fd_check.py), output [`shape_fd_check.txt`](adjoint/shape_fd_check.txt)) | 48 derivatives, worst relative difference $2.4 \cdot 10^{-7}$ (BGK), $5.1 \cdot 10^{-7}$ (TRT) |
 | the same body as interpolated bounce-back, 158 links on a fixed raster ($q$ from 0.025 to 0.992); drag (momentum exchange), pressure drop, dissipation | 18 derivatives; 15 within $6.3 \cdot 10^{-7}$. Three small pressure-drop components (25 to 125 times smaller than the largest) differ by $1.3$, $1.1$ and $2.8 \cdot 10^{-6}$; relative to the largest component of each gradient, the worst difference is $5.7 \cdot 10^{-8}$ |
 | D3Q19, an ellipsoid of 200 markers, its 3 semi-axes; drag and dissipation | 6 derivatives, worst $2.6 \cdot 10^{-10}$ |
