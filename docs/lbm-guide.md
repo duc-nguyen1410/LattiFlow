@@ -896,17 +896,20 @@ independent of τ: each step adds exactly $\mathbf F$.
 `check_formulas.py` checks the moments (7.2) of Lattiflow's $F_i$ formula
 (part 3), the time step with a force against NumPy (part 4), and a uniform
 force in a periodic box (part 6). In that box the velocity must grow
-linearly. Starting from `set_uniform(1, u0)`, the step-$n$ collision sees
-$\mathbf j = \rho\mathbf u_0 + (n-1)\mathbf F$, so `velocity()` after $n$
-steps is exactly
+linearly. Starting from `set_uniform(1, u0)`, which stores
+$f^* = f^{eq}(\mathbf u_0 + \mathbf F/2\rho)$ so that `velocity()` reads
+$\mathbf u_0$ at once, the step-$n$ collision sees
+$\mathbf j = \rho\mathbf u_0 + (n - \tfrac12)\mathbf F$, so `velocity()` after
+$n$ steps is exactly
 
 $$
-\mathbf u(n) = \mathbf u_0 + \Big(n - \tfrac12\Big)\frac{\mathbf F}{\rho},
+\mathbf u(n) = \mathbf u_0 + n\,\frac{\mathbf F}{\rho},
 $$
 
-which Lattiflow reproduces to round-off. (The $-\tfrac12$ is the start-up:
-`set_uniform` stores $f^* = f^{eq}(\mathbf u_0)$, which the code reads as
-$\mathbf u_0 - \mathbf F/2\rho$ once a force is set; see §11.)
+which Lattiflow reproduces to round-off. (Before December 2026 `set_uniform`
+stored $f^{eq}(\mathbf u_0)$, which reads as $\mathbf u_0 - \mathbf F/2\rho$:
+the run was then shifted by half a step, $\mathbf u(n) = \mathbf u_0 +
+(n - \tfrac12)\mathbf F/\rho$.)
 
 The Poiseuille channel of §9.2 checks the force in a steady flow with walls.
 
@@ -1268,12 +1271,17 @@ tau = 1.0  steps =   311  nu measured = 0.166795  cs^2 (tau - 1/2) = 0.166667  c
   $\mathbf F/2$ (§7). If you compute ρ**u** yourself from `populations()`,
   subtract $\mathbf F/2$ from $\sum_i\mathbf c_i f_i^*$ (the stored
   populations are post-collision, §4.3), or you are off by $\mathbf F/2$.
-- **Initial state with a force.** `set_fields(rho, u)` stores $f^{eq}(\rho,\mathbf u)$
-  as post-collision populations, which the code reads as velocity
-  $\mathbf u - \mathbf F/2\rho$. With a force set, `velocity()` right after
-  `set_fields` reports this, and the run is shifted by half a step
-  (§7.4). It is an $O(\Delta t)$ start-up offset; it does not affect steady
-  states.
+- **Initial state with a force.** `set_uniform` and `set_fields(rho, u)` store
+  $f^{eq}(\rho,\mathbf u + \mathbf F/2\rho)$ in fluid cells (walls and porous
+  cells: $f^{eq}(\rho,\mathbf u)$), so `velocity()` right after them returns
+  $\mathbf u$ (§7.4). Set the force before them; a force set afterwards is
+  not included.
+- **Which force the outputs use.** `velocity()`, `density()`, probes and the
+  derived fields subtract $\mathbf F/2$ with the force that belongs to the
+  stored populations: that of the last step, or after `set_uniform`,
+  `set_fields` or `set_populations` the force set at that call. Changing
+  `body_force` between `run()` calls does not change what `velocity()`
+  reports until the next step.
 - **Initial state without the non-equilibrium part.** `set_fields` starts
   from $f = f^{eq}$, so the initial stress is zero instead of
   $\rho\nu(\nabla\mathbf u + \nabla\mathbf u^T)$. The flow adjusts within a

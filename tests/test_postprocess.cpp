@@ -10,6 +10,7 @@
 //     profile (one-sided stencils at the walls), wall shear stress, and the
 //     strain rate from the moments against finite differences and the exact
 //     value (tau = 1, where post-collision populations carry no stress).
+//     MRT: the moments strain rate in an acoustic wave (large trace) vs FD.
 //  4. Decaying Taylor-Green run: div u ~ 0; dissipation 2 nu <S:S> = -dE/dt.
 //  5. Liutex and vortex criteria on analytic fields: solid-body rotation
 //     (R = omega), pure shear (R = 0, omega != 0), Lamb-Oseen vortex
@@ -290,6 +291,37 @@ void poiseuille(Device dev, Precision p) {
   std::printf("  strain rate S_xy: moments vs exact %.2e, moments vs FD %.2e\n", em, emf);
   check(em < (p == Precision::Single ? 2e-2 : 1e-4), "moments S_xy vs exact, rel err %.2e", em);
   check(emf < (p == Precision::Single ? 2e-2 : 1e-4), "moments S_xy vs FD, rel err %.2e", emf);
+}
+
+// 3b. MRT strain rate from the moments in a compressive flow: a long acoustic
+// standing wave u_x = U sin(2 pi x / nx) has a large trace S_xx = du/dx. MRT
+// relaxes the trace of the stress at s_e, not 1/tau; the moments must use it.
+void mrt_strain_trace(Lattice l) {
+  const bool d3 = l != Lattice::D2Q9;
+  const int nx = 256, ny = 4, nz = d3 ? 4 : 1, D = d3 ? 3 : 2;
+  lattiflow::Config cfg;
+  cfg.lattice = l;
+  cfg.nx = nx;
+  cfg.ny = ny;
+  cfg.nz = nz;
+  cfg.tau = 1.0;
+  cfg.collision = lattiflow::Collision::MRT;
+  auto s = lattiflow::make_solver(cfg);
+  const std::size_t n = s->num_cells();
+  const double U = 1e-3;
+  std::vector<double> rho(n, 1.0), u(D * n, 0.0);
+  for (std::size_t c = 0; c < n; ++c) u[c] = U * std::sin(2 * M_PI * double(c / (ny * nz)) / nx);
+  s->set_fields(rho, u);
+  s->run(10);  // the non-equilibrium stress settles within a few tau
+  const auto sm = s->strain_rate("moments"), sf = s->strain_rate("fd");
+  double smax = 0, e = 0;
+  for (std::size_t c = 0; c < n; ++c) smax = std::max(smax, std::abs(sf.values[c]));  // S_xx
+  for (int k = 0; k < D * D; ++k)
+    for (std::size_t c = 0; c < n; ++c)
+      e = std::max(e, std::abs(sm.values[k * n + c] - sf.values[k * n + c]));
+  std::printf("  %s MRT, tau 1: max |S_xx| %.2e, max |S_moments - S_FD| / max |S_xx| = %.2e\n",
+              d3 ? "D3Q19" : "D2Q9", smax, e / smax);
+  check(e / smax < 2e-2, "MRT strain rate (moments) vs FD with a trace, rel err %.2e", e / smax);
 }
 
 // ---------------------------------------------------------------------------
@@ -700,6 +732,8 @@ int main(int argc, char** argv) {
   taylor_green_convergence();
   poiseuille(Device::CPU, Precision::Double);
   poiseuille(Device::CPU, Precision::Single);
+  mrt_strain_trace(Lattice::D2Q9);
+  mrt_strain_trace(Lattice::D3Q19);
   taylor_green_run();
   liutex(Lattice::D2Q9);
   liutex(Lattice::D3Q19);
