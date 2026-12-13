@@ -59,6 +59,7 @@
 #include "lattiflow/detail/phase_step.hpp"
 #include "lattiflow/detail/reductions.hpp"
 #include "lattiflow/detail/scalar.hpp"
+#include "lattiflow/detail/scalar_adjoint_solver.hpp"
 #include "lattiflow/detail/stencils.hpp"
 #include "lattiflow/detail/streaming.hpp"
 #include "lattiflow/detail/time_step.hpp"
@@ -1364,30 +1365,77 @@ class KokkosSolver final : public Solver {
   std::map<std::string, RealPost> post_out_;          // device_derived() outputs
 
   // ---- adjoint (adjoint_solver.hpp, docs/algorithms/adjoint.md) -----------------
+  // With scalars, everything goes through sadj_ (scalar_adjoint_solver.hpp).
   void set_brinkman(const std::vector<double>& alpha) override {
-    adj_.set_brinkman(adjoint_flow(), alpha);
+    adj_.set_brinkman(adjoint_flow(!scalars_.empty()), alpha);
   }
   std::vector<double> brinkman() const override { return adj_.brinkman(cfg_); }
   double objective(const Objective& obj) const override {
+    if (!scalars_.empty()) return sadj_.objective(adjoint_flow(true), scalar_flow(), adj_, obj);
+    no_scalar_terms(obj);
     return adj_.objective(adjoint_flow(), obj);
   }
   AdjointResult adjoint(const Objective& obj, const AdjointOptions& options) override {
+    if (!scalars_.empty()) return sadj_.adjoint(adjoint_flow(true), scalar_flow(), adj_, obj, options);
+    no_scalar_terms(obj);
     return adj_.adjoint(adjoint_flow(), obj, options);
   }
   std::vector<double> tangent_step(const std::vector<double>& v, const std::vector<double>& dalpha,
-                                   const std::vector<double>& dboundary,
-                                   const std::string& part) const override {
+                                   const std::vector<double>& dboundary, const std::string& part,
+                                   const std::vector<double>& ddiffusivity,
+                                   const std::vector<double>& dscalar_boundary) const override {
+    if (!scalars_.empty())
+      return sadj_.tangent(adjoint_flow(true), scalar_flow(), adj_, v, dalpha, dboundary, part, ddiffusivity,
+                           dscalar_boundary);
     return adj_.tangent(adjoint_flow(), v, dalpha, dboundary, part);
   }
   AdjointStep adjoint_step(const std::vector<double>& w, const std::string& part) const override {
+    if (!scalars_.empty()) return sadj_.adjoint_step(adjoint_flow(true), scalar_flow(), adj_, w, part);
     return adj_.adjoint_step(adjoint_flow(), w, part);
+  }
+  void set_diffusivity_field(const std::vector<double>& values, int s) override {
+    sadj_.set_diffusivity(adjoint_flow(true), scalar_flow(), s, values);
+  }
+  std::vector<double> diffusivity_field(int s) const override {
+    return sadj_.diffusivity(cfg_, scalar_flow(), s);
   }
 
  private:
-  AdjointFlow<FView, FlagView, TableView> adjoint_flow() const {
+  static void no_scalar_terms(const Objective& obj) {
+    if (has_scalar_terms(obj))
+      throw std::invalid_argument("lattiflow::Objective: scalar terms need a solver with scalars");
+  }
+
+  // Scalars, buoyancy and the uniform diffusivities for the scalar adjoint
+  // (the same force as forcing(), in double).
+  ScalarFlow<FView, CView> scalar_flow() const {
+    ScalarFlow<FView, CView> sf;
+    sf.n = int(scalars_.size());
+    double f[3] = {force_[0], force_[1], force_[2]};
+    const bool gravity = gravity_[0] != 0.0 || gravity_[1] != 0.0 || gravity_[2] != 0.0;
+    for (int s = 0; s < sf.n; ++s) {
+      const ScalarField& sc = scalars_[s];
+      sf.h[s] = sc.h;
+      sf.h_next[s] = sc.h_next;
+      sf.c[s] = sc.c;
+      sf.diffusivity[s] = sc.diffusivity;
+      if (!gravity || sc.expansion == 0.0) continue;
+      sf.buoy.nb = s + 1;
+      for (int k = 0; k < 3; ++k) {
+        const double b = -gravity_[k] * sc.expansion;
+        sf.buoy.b[s][k] = double(Real(b));  // as the kernels see it
+        f[k] -= b * sc.reference;
+      }
+    }
+    for (int k = 0; k < 3; ++k) sf.buoy.fb[k] = double(Real(f[k]));
+    return sf;
+  }
+
+  // with_scalars: the scalar adjoint handles them (else they are rejected).
+  AdjointFlow<FView, FlagView, TableView> adjoint_flow(bool with_scalars = false) const {
     std::string no;
     if (phase_on_) no = "a phase field";
-    else if (!scalars_.empty()) no = "scalars";
+    else if (!scalars_.empty() && !with_scalars) no = "scalars";
     else if (!ibm_.empty()) no = "immersed bodies (IBM)";
     else if (!link_rows_.empty()) no = "interpolated walls (use WallMethod::Staircase)";
     else if (cfg_.smagorinsky != 0.0) no = "the Smagorinsky model";
@@ -1401,6 +1449,7 @@ class KokkosSolver final : public Solver {
     return {f_, flags_, table_, table_host_, &ids_host_, cfg_, {force_[0], force_[1], force_[2]}, no};
   }
   AdjointEngine<S, Exec, Real> adj_;
+  ScalarAdjointEngine<S, SS, Exec, Real> sadj_;
 
   // Lattice directions for the link fractions.
   static detail::Directions dirs() {
@@ -1547,6 +1596,17 @@ class KokkosSolver final : public Solver {
   // run() without the fences and the bookkeeping of finish_run().
   // The default BGK without LES runs the plain collide() (BgkOnly).
   void advance(int steps) {
+    if ((adj_.active() || sadj_.active()) && !scalars_.empty()) {  // the coupled step of the adjoint
+      const auto fl = adjoint_flow(true);
+      if (!fl.unsupported.empty())
+        throw std::logic_error("lattiflow::run: the scalar adjoint does not support " + fl.unsupported);
+      sadj_.sync(cfg_, scalar_flow());
+      for (int step = 0; step < steps; ++step) {
+        sadj_.forward_step(fl, scalar_flow(), adj_, f_, f_next_);
+        swap_buffers();
+      }
+      return;
+    }
     if (adj_.active()) {  // Brinkman field set: the adjoint's forward step
       const auto fl = adjoint_flow();
       if (!fl.unsupported.empty())

@@ -296,6 +296,12 @@ class AdjointEngine {
     if (!alpha_.data()) alpha_ = AView("lattiflow::brinkman", c.nx, c.ny, c.nz);
   }
 
+  // The Brinkman field on the device (zeros until set), for scalar_adjoint_solver.hpp.
+  AView alpha_view(const Config& c) const {
+    ensure_alpha(c);
+    return alpha_;
+  }
+
   static void upload_cells(const std::vector<double>& h, const AView& d) {
     HostC hv(const_cast<double*>(h.data()), d.extent(0), d.extent(1), d.extent(2));
     auto tmp = Kokkos::create_mirror_view_and_copy(Mem(), hv);

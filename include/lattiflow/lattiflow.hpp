@@ -327,6 +327,16 @@ struct Objective {
   double dissipation = 0.0;
   CellId force_id = 0;  // 0 = no force term
   std::array<double, 3> force_direction{0.0, 0.0, 0.0};
+  // Scalar terms (solvers with scalars; docs/adjoint-guide.md §13):
+  //   + sum_s sum_cells [ w_s C_s + q_s . F_s ] + scalar_flux_scale * Q
+  // C_s the value of scalar s (as scalar()), F_s its flux (advective +
+  // diffusive), Q the net flux of scalar scalar_flux_scalar from boundary
+  // scalar_flux_id into the fluid (per step, summed over the boundary links).
+  std::vector<double> scalar_weight;       // w, (num_scalars, nx, ny, nz)
+  std::vector<double> scalar_flux_weight;  // q, (num_scalars, dim, nx, ny, nz)
+  CellId scalar_flux_id = 0;               // 0 = no boundary flux term
+  int scalar_flux_scalar = 0;
+  double scalar_flux_scale = 1.0;
 };
 
 // Fixed-point iteration of the steady adjoint, lambda <- Phi_f^T lambda + dJ/df.
@@ -346,13 +356,18 @@ struct AdjointResult {
   double residual = 0.0;
   bool converged = false;
   bool mass_mode = false;  // the uniform adjoint mode was projected out (no pressure boundary)
+  // with scalars:
+  std::vector<double> diffusivity_gradient;      // dJ/dD_s per cell, (num_scalars, nx, ny, nz)
+  std::vector<double> scalar_boundary_gradient;  // dJ/d scalar_value[s] of each id, (256, kMaxScalars)
 };
 
 // Transposed one-step Jacobian (Solver::adjoint_step).
 struct AdjointStep {
-  std::vector<double> populations;  // (nx, ny, nz, q)
+  std::vector<double> populations;  // (nx, ny, nz, q), then each scalar's (nx, ny, nz, qs)
   std::vector<double> brinkman;     // (nx, ny, nz)
   std::vector<double> boundary;     // (256, 4), as AdjointResult::boundary_gradient
+  std::vector<double> diffusivity;      // with scalars: (num_scalars, nx, ny, nz)
+  std::vector<double> scalar_boundary;  // with scalars: (256, kMaxScalars)
 };
 
 // RAII wrapper: initialize() on construction, finalize() on destruction.
@@ -649,8 +664,11 @@ class Solver {
 
   // ---- adjoint and design sensitivities (docs/algorithms/adjoint.md) --------
   // Uniform Solver only (not MPI); BGK or TRT, walls, velocity and pressure
-  // boundaries, a uniform body force. Not with scalars, IBM, porous zones,
-  // interpolated walls, LES, MRT or a phase field.
+  // boundaries, a uniform body force, scalars with buoyancy (value, zero-flux
+  // and outflow scalar boundaries). Not with IBM, porous zones, interpolated
+  // walls, LES, MRT or a phase field. With scalars, the populations of
+  // tangent_step / adjoint_step are the flow's (nx, ny, nz, q) followed by
+  // each scalar's (nx, ny, nz, qs).
   //
   // Brinkman field alpha(x) >= 0 (lattice units, nx*ny*nz values): a drag
   // -alpha rho u on the fluid of each cell, implicit as in Guo & Zhao (2002).
@@ -671,16 +689,31 @@ class Solver {
   // the tangent J v (+ dalpha, dboundary (256, 4) perturbations) and the
   // transpose J^T w. part: "step" (the whole step), "streaming" (streaming +
   // boundaries) or "collision" (at the pre-collision populations of the state).
+  // With scalars also ddiffusivity (num_scalars, nx, ny, nz) and
+  // dscalar_boundary (256, kMaxScalars) perturbations.
   virtual std::vector<double> tangent_step(const std::vector<double>& v,
                                            const std::vector<double>& dalpha = {},
                                            const std::vector<double>& dboundary = {},
-                                           const std::string& part = "step") const {
+                                           const std::string& part = "step",
+                                           const std::vector<double>& ddiffusivity = {},
+                                           const std::vector<double>& dscalar_boundary = {}) const {
     no_adjoint("tangent_step");
     return {};
   }
   virtual AdjointStep adjoint_step(const std::vector<double>& w,
                                    const std::string& part = "step") const {
     no_adjoint("adjoint_step");
+    return {};
+  }
+  // Diffusivity of scalar s per cell (nx*ny*nz values > 0, lattice units), the
+  // design field of heat-transfer optimization (solid vs fluid conduction).
+  // It replaces the uniform diffusivity; run() then uses the coupled step of
+  // the adjoint (as after set_brinkman).
+  virtual void set_diffusivity_field(const std::vector<double>& values, int s = 0) {
+    no_adjoint("set_diffusivity_field");
+  }
+  virtual std::vector<double> diffusivity_field(int s = 0) const {
+    no_adjoint("diffusivity_field");
     return {};
   }
 
