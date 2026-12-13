@@ -197,7 +197,7 @@ $$S_{\alpha\beta} = -\frac{\Pi_{\alpha\beta}}{2 \rho c_s^2 \tau}.$$
 
 This needs no neighbours and is local: no stencil, no wall rules. It is
 `strain_rate_moments` in `derivatives.hpp`, called by
-`strain_rate(method="moments")`. Three details matter:
+`strain_rate(method="moments")`. Four details matter:
 
 1. **Which populations.** The relation holds for **pre-collision**
    populations. The solver stores post-collision populations, where
@@ -211,6 +211,12 @@ This needs no neighbours and is local: no stencil, no wall rules. It is
    step to round-off.
 2. **LES.** With Smagorinsky on, $\tau$ is the local value of that cell.
 3. **Porous cells** use the porous equilibrium and force.
+4. **MRT.** In the MRT of `collision.hpp` only the deviatoric part of
+   $\Pi$ relaxes at $1/\tau$; its trace (the energy moment) relaxes at
+   $s_e$ (1.64 for D2Q9, 1.19 for D3Q19). The trace part of $S$ is then
+   $-\mathrm{tr}\,\Pi/(2\rho c_s^2 D\,\tau_b)$ with $\tau_b = 1/s_e$
+   (`mrt_bulk_tau` in `collision.hpp`). BGK and TRT use $\tau$ for both.
+   D3Q27 has no MRT basis and runs as TRT.
 
 For steady Poiseuille flow the relation is exact (the profile is
 parabolic): part (d) of `gradients.py` gets $S_{xy}$ from moments, from
@@ -306,10 +312,9 @@ $t^3 + pt + q = 0$, and returns its discriminant
 $D = (q/2)^2 + (p/3)^3$; $D > 0$ means one real eigenvalue $\lambda_r$ and a
 pair $\lambda_{cr} \pm i\lambda_{ci}$ (`eigen_structure`, Cardano's formula
 written so that no root is formed as a difference of large numbers). In
-2D, `delta_criterion` returns instead
-$\lambda_{ci}^2 = -\tfrac14[(a - d)^2 + 4bc]$ for
-$G = \begin{pmatrix} a & b \\ c & d \end{pmatrix}$, which has the same sign
-but other units (see §11).
+2D the same formula is used, with $G$ padded by a zero third row and
+column: its eigenvalues are those of the $2\times2$ block and 0, so
+$D > 0$ exactly where the $2\times2$ block has a complex pair.
 
 **Liutex** (formerly Rortex). Take the real eigenvector $r$ of $G$ (the
 local rotation axis: `real_eigenvector` takes the largest cross product of
@@ -334,15 +339,17 @@ In **2D** with $\nabla\cdot u = 0$, $G = \begin{pmatrix} a & b \\ c & -a\end{pma
 Then $|S|^2 = 2a^2 + \tfrac12(b + c)^2$ and $|W|^2 = \tfrac12(b - c)^2$, so
 
 $$Q = \tfrac12\left(\tfrac12(b-c)^2 - 2a^2 - \tfrac12(b+c)^2\right) = -(a^2 + bc) = \lambda_{ci}^2 .$$
-
-So in 2D **Δ = Q**. With $\omega = c - b$ and
+The cubic of the padded $G$ is $\lambda(\lambda^2 + Q)$ ($P$ and the constant
+term vanish), so $p = Q$, $q = 0$,
+The cubic of the padded $G$ is $\lambda(\lambda^2 + Q)$ ($P$ and the constant term vanish), so $p = Q$, $q = 0$,
+so in 2D **Δ = (Q/3)³**, positive exactly where $Q$ is. With $\omega = c - b$ and
 $(\omega\cdot r)^2 - 4\lambda_{ci}^2 = (c - b)^2 + 4a^2 + 4bc = 2|S|^2$,
 
 $$R = \mathrm{sign}(\omega)\,\max\left(|\omega| - \sqrt2 |S|,\, 0\right).$$
 
 And $\Omega > \tfrac12 \iff |W|^2 > |S|^2 + \varepsilon$, i.e. $Q > \varepsilon/2$.
 In 2D the criteria differ only in scaling and threshold: Q, Δ and R mark the
-same cells. Part (d) of `vortex_criteria.py` checks $\Delta = Q$ (2.0e-16)
+same cells. Part (d) of `vortex_criteria.py` checks $\Delta = (Q/3)^3$ (2.0e-16)
 and the formula for $R$ (1.5e-15) on a discretely divergence-free field.
 (Build it from a stream function with the code's own differences: an
 analytic divergence-free field is not divergence-free under the central
@@ -756,7 +763,8 @@ finds (first and last plane both fluid somewhere).
 **all cells, walls included** (where $u = 0$). With 2 wall rows in 34,
 $\sum E\Delta k$ is $32/34 = 0.941$ of $\tfrac12\overline{|u|^2}$ over the
 fluid. Multiply by $n_y/(n_y - 2)$ if you want the fluid mean, or take
-spectra plane by plane.
+spectra plane by plane. `scalar_spectrum` does the same: it subtracts the
+mean over the fluid cells and counts the non-fluid cells as zero.
 
 ### 7.2 Time signals: windows, leakage, aliasing
 
@@ -808,7 +816,8 @@ samples.*
 `sim.monitor(name=callable, ...)` returns a `post.TimeSeries`:
 `.run(steps, every)` runs and records, `ts["name"]` and `ts.time_step` are
 arrays, `.save(path)` writes a CSV. `run` makes `steps // every` calls of
-`every` steps: a remainder is not run.
+`every` steps, each followed by a record, then runs the remainder
+`steps % every` without a record (so the solver always advances `steps`).
 
 ---
 
@@ -964,9 +973,8 @@ from the populations of the next step. In a fast transient compare it with
 of §3.3 hold to round-off only if $\nabla_h\cdot u = 0$ for the code's own
 stencil. Build test fields from a stream function with `sim.grad`.
 
-**Δ in 2D and 3D are different quantities.** In 2D it is $\lambda_{ci}^2$
-(units of $1/t^2$), in 3D the discriminant (units of $1/t^6$). Compare
-signs, not values. λ2 is 3D only.
+**Δ has units of $1/t^6$** in 2D and 3D (in 2D, $(Q/3)^3$ when div u = 0). Compare
+signs or $\Delta^{1/3}$, not values. λ2 is 3D only.
 
 **Thresholds.** $Q > 0$, $\lambda_2 < 0$, $\Delta > 0$, $R > 0$ are exact
 definitions but mark noise as vortex in quiet regions. For pictures use a
@@ -982,13 +990,10 @@ the field list or `every` silently restarts the sums. Average over many
 periods of the slowest motion.
 
 **Spectra include wall cells.** See §7.1. Also: `scalar_spectrum`
-subtracts the mean over all cells, walls included.
+subtracts the mean over the fluid and counts walls as zero.
 
 **Leakage and aliasing.** A non-periodic signal needs a window (the
 default); a probe sampled too rarely aliases (§7.2).
-
-**MRT and the moments.** With MRT the trace of $S$ from moments is not the
-exact Chapman–Enskog value (§11); the deviatoric part is fine.
 
 **Debugging.**
 
@@ -1005,29 +1010,26 @@ exact Chapman–Enskog value (§11); the deviatoric part is fine.
 
 ## 11. Where the code differs from the literature
 
-1. **Strain rate from moments with MRT.** `strain_rate_moments` uses
-   $\Pi = -2\rho c_s^2\tau S$ and its comment says the stress moments relax
-   at $1/\tau$ for BGK, TRT and MRT. In the MRT of `collision.hpp` the
-   energy moment (the trace of $\Pi$) relaxes at $s_e$ (1.64 for D2Q9, 1.19
-   for D3Q19), not $1/\tau$. So for MRT the trace part of $S$ from moments
-   is scaled wrongly; the deviatoric part is right. The trace is
-   $\nabla\cdot u = O(\mathrm{Ma}^2)$, so the effect is small (observed:
-   $S_{xx}/S_{xy}$ = 8.4e-5 for MRT against 4.7e-5 for BGK in Poiseuille
-   flow). Not changed.
-2. **2D Δ.** Chong et al. (1990) define Δ as the discriminant of the
-   characteristic cubic. In 2D the code returns $\lambda_{ci}^2$, which has
-   the same sign but other units (§3.2).
-3. **Ω threshold and ε.** The code follows Dong et al. (2018):
-   $\varepsilon = 10^{-3}\max(b - a)$. Liu et al. (2016) used a fixed small
-   number. The maximum is over the cells of the current field, so Ω of the
-   same flow on two grids, or of a sub-region, uses different ε.
-4. **Spectra over walls.** Textbook channel spectra are taken per plane
-   at fixed $y$, or over the fluid only; `energy_spectrum` averages over all
-   cells including walls (§7.1).
-5. **Kinetic energy** is $\tfrac12\int|u|^2$, not $\tfrac12\int\rho|u|^2$.
-6. **Fallback periodogram.** Without SciPy, `time_spectrum` uses
+1. **Ω threshold and ε.** The code follows Dong et al. (2018):
+   $\varepsilon = 10^{-3}\max(b - a)$, the maximum over the fluid cells of
+   the field passed in. Liu et al. (2016) used a fixed small number. So Ω of
+   the same flow on two grids, or of a sub-region, uses a different ε; for
+   comparisons, look at the Ω = 0.52 iso-surface of each field, not at Ω
+   values of one field in another (§3.2).
+2. **Spectra over walls.** Textbook channel spectra are taken per plane
+   at fixed $y$, or over the fluid only; `energy_spectrum` and
+   `scalar_spectrum` count wall and other non-fluid cells as zero and
+   normalise per cell of the whole grid (§7.1).
+3. **Kinetic energy** is $\tfrac12\int|u|^2$ (per unit density), not
+   $\tfrac12\int\rho|u|^2$; at low Mach number they differ by
+   $O(\mathrm{Ma}^2)$. Multiply by the reference density for an energy.
+4. **Fallback periodogram.** Without SciPy, `time_spectrum` uses
    `numpy.hanning` (the symmetric window); SciPy's Welch uses the periodic
    Hann window. The two differ by $O(1/n)$.
+
+Fixed: the strain rate from moments with MRT used $1/\tau$ for the trace,
+which in the MRT of `collision.hpp` relaxes at $s_e$ (now §2.4, item 4);
+in 2D Δ was $\lambda_{ci}^2$ instead of the discriminant (now §3.2).
 
 ---
 

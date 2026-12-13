@@ -17,7 +17,7 @@ flow (docs/post-guide.md section 3, Figure 2).
     solver): which cells each criterion marks as vortical, the exact
     inclusions Q > 0 => Delta > 0 and {R > 0} = {Delta > 0}, and a slice of
     each criterion (Figure 2).
-(d) 2D: the identities Delta = lambda_ci^2 = Q and R = |omega| - sqrt(2)|S|
+(d) 2D: the identities Delta = (Q/3)^3 (Q = lambda_ci^2) and R = |omega| - sqrt(2)|S|
     for a divergence-free gradient, checked on an analytic 2D field.
 """
 import argparse
@@ -143,8 +143,10 @@ def part_a(dev):
     lci2 = -disc / 4
     wz = c - b
     R2 = np.where(disc < 0, np.sign(wz) * (np.abs(wz) - np.sqrt(np.maximum(wz**2 - 4 * lci2, 0))), 0)
-    e2 = max(rel(sim2.delta_criterion(u2), lci2), rel(sim2.liutex(u2), R2))
-    print(f"    2D delta (lambda_ci^2) and signed Liutex: max rel. difference {e2:.1e}")
+    G3 = np.zeros((3, 3) + G2.shape[2:])
+    G3[:2, :2] = G2                                  # 2D: G padded with zeros
+    e2 = max(rel(sim2.delta_criterion(u2), np_delta(G3)), rel(sim2.liutex(u2), R2))
+    print(f"    2D delta (discriminant of the padded G) and signed Liutex: max rel. difference {e2:.1e}")
     check(e2 < 1e-13, f"(a) 2D Delta and Liutex = NumPy formulas: {e2:.1e}")
     return errs
 
@@ -270,9 +272,9 @@ def part_d(dev, N=64):
     w = sim.vorticity(u)
     R = sim.liutex(u)
     R_id = np.where(q > 0, np.sign(w) * (np.abs(w) - np.sqrt(2 * (S**2).sum((0, 1)))), 0.0)
-    e1, e2 = rel(d, q), rel(R, R_id)
-    print(f"    2D field: max |div_h u| = {div:.1e}; Delta vs Q {e1:.1e}; R vs |w| - sqrt(2)|S| {e2:.1e}")
-    check(max(e1, e2) < 1e-12, "(d) 2D, div u = 0: Delta = Q and R = sign(w)(|w| - sqrt(2)|S|)")
+    e1, e2 = rel(d, (q / 3) ** 3), rel(R, R_id)
+    print(f"    2D field: max |div_h u| = {div:.1e}; Delta vs (Q/3)^3 {e1:.1e}; R vs |w| - sqrt(2)|S| {e2:.1e}")
+    check(max(e1, e2) < 1e-12, "(d) 2D, div u = 0: Delta = (Q/3)^3 and R = sign(w)(|w| - sqrt(2)|S|)")
 
 
 def plot():
