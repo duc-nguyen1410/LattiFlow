@@ -132,6 +132,11 @@ try:
     from matplotlib.patches import Rectangle
 
     u = ref.velocity(M)
+    m = 1 << M  # level-M cells per level-0 cell: the free-slip rows and the
+    # outlet column are m cells thick; give them their fluid neighbour's
+    # velocity (du/dn = 0) so the differences show no false edge vorticity
+    u[:, :, :m], u[:, :, -m:] = u[:, :, m:m + 1], u[:, :, -m - 1:-m]
+    u[:, -m:] = u[:, -m - 1:-m]
     w = np.gradient(u[1], axis=0) - np.gradient(u[0], axis=1)
     fig, ax = plt.subplots(figsize=(12, 3.4))
     ax.imshow(w.T, origin="lower", cmap="RdBu_r", vmin=-0.02, vmax=0.02,
