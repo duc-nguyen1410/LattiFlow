@@ -158,7 +158,9 @@ def _spring_args(spring, volume):
 
 
 _VTK_DEFAULT = ("density", "velocity", "cell_id", "scalar")  # scalar only if enabled
-_SCALAR_BCS = ("auto", "value", "zero_flux", "outflow")
+_SCALAR_BCS = ("auto", "value", "zero_flux", "outflow", "flux", "robin")
+# boundary kinds that mass flows through (inlets and outlets)
+_OPEN_KINDS = ("velocity", "inlet", "pressure", "outlet", "outflow", "zero_gradient")
 
 
 def _scalar_args(kind, scalar, scalar_bc):
@@ -180,6 +182,55 @@ def _scalar_args(kind, scalar, scalar_bc):
         out_bc.append(bc)
         out_val.append(0.0 if v is None else float(v))
     return out_bc, out_val
+
+
+def _set_boundary(sim, id, kind, velocity, density, scalar, scalar_bc, slip_length, amplitude,
+                  scalar_transfer):
+    """add_boundary (id None) and update_boundary of both solvers; returns the id.
+
+    A velocity field (Solver: shape (dim, *shape)) or a callable of the cell
+    centres becomes the inlet's cell profile; a callable amplitude(t) is
+    applied before every step by run()."""
+    sbc, sval = _scalar_args(kind, scalar, scalar_bc)
+    seq = isinstance(scalar_transfer, (list, tuple, _np.ndarray))
+    transfer = [float(h) for h in scalar_transfer] if seq else [float(scalar_transfer)] * len(sbc)
+    profile = None
+    if callable(velocity) or _np.ndim(velocity) > 1:
+        profile, velocity = velocity, (0.0, 0.0, 0.0)
+    a0 = amplitude(sim.time_step) if callable(amplitude) else amplitude
+    args = [kind.lower(), _vec3(velocity, sim.dim), float(density), sbc, sval,
+            float(slip_length), float(a0), transfer]
+    if id is None:
+        id = sim._c.add_boundary(*args)
+    else:
+        sim._c.update_boundary(int(id), *args)
+    id = int(id)
+    sim._amplitudes.pop(id, None)
+    if callable(amplitude):
+        sim._amplitudes[id] = (amplitude, args)
+    if profile is not None:
+        sim._set_profile(id, profile)
+    return id
+
+
+def _run_steps(sim, steps):
+    """run(): one call, or step by step while an inlet amplitude depends on time."""
+    if not sim._amplitudes:
+        sim._c.run(int(steps))
+        return
+    for _ in range(int(steps)):
+        t = sim.time_step
+        for id, (fn, args) in sim._amplitudes.items():
+            args[6] = float(fn(t))
+            sim._c.update_boundary(id, *args)
+        sim._c.run(1)
+
+
+def _profile_values(fn, dim, x, y, z):
+    """A profile callable's velocity at the points, as a flat (dim * n) array."""
+    pts = (x, y) if dim == 2 else (x, y, z)
+    u = _np.asarray(fn(*pts), dtype=_np.float64)
+    return _np.ascontiguousarray(_np.broadcast_to(u, (dim, len(x)))).ravel()
 
 
 def _vtk_args(fields, precision, spacing, origin, extra=()):
@@ -295,6 +346,9 @@ class Solver:
         self._force = (0.0,) * len(shape)
         self._gravity = (0.0,) * len(shape)
         self._open_ids = set()  # boundary ids of inlets and outlets (mass flows through)
+        self._amplitudes = {}   # id -> (amplitude(t), arguments): time-dependent inlets
+        self._profiles = {}     # id -> inlet profile (dim, *shape), stored with the geometry
+        self._geometry_set = False
 
     # ---- description ------------------------------------------------------
     @property
@@ -346,38 +400,66 @@ class Solver:
 
     # ---- geometry, boundaries, forcing ------------------------------------
     def add_boundary(self, kind: str = "wall", velocity=(0.0, 0.0, 0.0),
-                     density: float = 1.0, scalar=None, scalar_bc="auto") -> int:
+                     density: float = 1.0, scalar=None, scalar_bc="auto",
+                     slip_length: float = 0.0, amplitude=1.0, scalar_transfer=0.0) -> int:
         """Register a boundary behaviour and return its cell id (1..127).
 
         kind: "wall" (no-slip; give ``velocity`` for a moving wall),
               "velocity" (inlet with ``velocity``),
-              "pressure" (outlet with ``density``) or
+              "pressure" (outlet with ``density``; also a pressure inlet),
               "outflow" (convective outlet: reflects much less sound than
-              "pressure"; held weakly at ``density``; use with an inlet).
+              "pressure"; held weakly at ``density``; use with an inlet),
+              "free_slip" (alias "symmetry", "stress_free": u_n = 0,
+              du_t/dn = 0, a symmetry plane),
+              "partial_slip" (Navier slip u_t = slip_length du_t/dn) or
+              "zero_gradient" (Neumann outlet, du/dn = 0; only without a
+              streamwise pressure gradient, e.g. free-slip sides: behind
+              no-slip walls use "pressure" or "outflow").
+              Guide: docs/boundaries/boundary-guide.md.
+        velocity: one vector, or for an inlet a cell profile: an array of
+              shape ``(dim, *shape)`` or a function ``f(x, y[, z])`` of the
+              cell centres (cell (i, j) has its centre at (i + 0.5, j + 0.5))
+              returning the dim components; used at the cells marked with
+              this id once the geometry is set.
+        amplitude: multiplies the inlet velocity or profile; a function
+              ``amplitude(t)`` of the time step is applied before every step
+              of :meth:`run` (not :meth:`run_probes`).
         scalar, scalar_bc: what the boundary does to the scalars.
               "auto": walls are insulated (zero flux) unless given a ``scalar``
               value; inlets bring in ``scalar`` (default 0); outlets let it
-              flow out. Or force one of "value", "zero_flux", "outflow".
+              flow out. Or force one of "value", "zero_flux", "outflow",
+              "flux" (``scalar`` = flux into the fluid per unit area and step)
+              or "robin" (flux ``scalar_transfer * (scalar - C_wall)``).
               One value applies to scalar 0; with several scalars give one
               entry per scalar, e.g. ``scalar=[1.0, None]`` holds scalar 0 at
               1 and leaves scalar 1 insulated.
         """
-        sbc, sval = _scalar_args(kind, scalar, scalar_bc)
-        id = self._c.add_boundary(kind.lower(), _vec3(velocity, self.dim), float(density),
-                                  sbc, sval)
+        id = _set_boundary(self, None, kind, velocity, density, scalar, scalar_bc, slip_length,
+                           amplitude, scalar_transfer)
         self._note_kind(id, kind)
         return id
 
     def update_boundary(self, id: int, kind: str = "wall", velocity=(0.0, 0.0, 0.0),
-                        density: float = 1.0, scalar=None, scalar_bc="auto") -> None:
-        """Change a registered boundary (e.g. ramp an inlet) between runs."""
-        sbc, sval = _scalar_args(kind, scalar, scalar_bc)
-        self._c.update_boundary(int(id), kind.lower(), _vec3(velocity, self.dim),
-                                float(density), sbc, sval)
+                        density: float = 1.0, scalar=None, scalar_bc="auto",
+                        slip_length: float = 0.0, amplitude=1.0, scalar_transfer=0.0) -> None:
+        """Change a registered boundary (e.g. ramp an inlet) between runs. An
+        inlet profile stays until a new one is given."""
+        _set_boundary(self, id, kind, velocity, density, scalar, scalar_bc, slip_length,
+                      amplitude, scalar_transfer)
         self._note_kind(id, kind)
 
+    def _set_profile(self, id, profile):
+        if callable(profile):
+            x = _np.indices(self.shape, dtype=_np.float64) + 0.5
+            profile = _profile_values(profile, self.dim, *(c.ravel() for c in x),
+                                      _np.zeros(x[0].size))
+        u = _np.asarray(profile, dtype=_np.float64).reshape((self.dim,) + self.shape)
+        self._profiles[int(id)] = _np.ascontiguousarray(u).ravel()
+        if self._geometry_set:
+            self._c.set_boundary_profile(int(id), self._profiles[int(id)])
+
     def _note_kind(self, id, kind):
-        if kind.lower() in ("velocity", "inlet", "pressure", "outlet", "outflow"):
+        if kind.lower() in _OPEN_KINDS:
             self._open_ids.add(int(id))
         else:
             self._open_ids.discard(int(id))
@@ -844,6 +926,9 @@ class Solver:
         if ids.min(initial=0) < 0 or ids.max(initial=0) > 255:
             raise ValueError("geometry ids must be in 0..255")
         self._c.set_geometry(_np.ascontiguousarray(ids, dtype=_np.uint8).ravel())
+        self._geometry_set = True
+        for id, u in self._profiles.items():  # inlet profiles live on the marked cells
+            self._c.set_boundary_profile(id, u)
 
     @property
     def body_force(self) -> tuple[float, ...]:
@@ -859,7 +944,7 @@ class Solver:
     # ---- running and results ----------------------------------------------
     def run(self, steps: int) -> "Solver":
         """Advance ``steps`` time steps (other Python threads keep running)."""
-        self._c.run(int(steps))
+        _run_steps(self, steps)
         return self
 
     def density(self) -> _np.ndarray:
@@ -1410,6 +1495,7 @@ class RefinedSolver:
         self._shape = shape
         self._force = (0.0,) * len(shape)
         self._gravity = (0.0,) * len(shape)
+        self._amplitudes = {}  # id -> (amplitude(t), arguments): time-dependent inlets
 
     @property
     def shape(self) -> tuple[int, ...]:
@@ -1453,17 +1539,28 @@ class RefinedSolver:
                 f"precision='{self.precision}')")
 
     def add_boundary(self, kind: str = "wall", velocity=(0.0, 0.0, 0.0),
-                     density: float = 1.0, scalar=None, scalar_bc="auto") -> int:
-        """Register a boundary behaviour (see :meth:`Solver.add_boundary`)."""
-        sbc, sval = _scalar_args(kind, scalar, scalar_bc)
-        return self._c.add_boundary(kind.lower(), _vec3(velocity, self.dim), float(density),
-                                    sbc, sval)
+                     density: float = 1.0, scalar=None, scalar_bc="auto",
+                     slip_length: float = 0.0, amplitude=1.0, scalar_transfer=0.0) -> int:
+        """Register a boundary behaviour (see :meth:`Solver.add_boundary`).
+        ``slip_length`` is in level-0 cells; an inlet profile is a function
+        ``f(x, y[, z])`` of the cell centres in level-0 units, evaluated on
+        every level."""
+        return _set_boundary(self, None, kind, velocity, density, scalar, scalar_bc,
+                             slip_length, amplitude, scalar_transfer)
 
     def update_boundary(self, id: int, kind: str = "wall", velocity=(0.0, 0.0, 0.0),
-                        density: float = 1.0, scalar=None, scalar_bc="auto") -> None:
-        sbc, sval = _scalar_args(kind, scalar, scalar_bc)
-        self._c.update_boundary(int(id), kind.lower(), _vec3(velocity, self.dim),
-                                float(density), sbc, sval)
+                        density: float = 1.0, scalar=None, scalar_bc="auto",
+                        slip_length: float = 0.0, amplitude=1.0, scalar_transfer=0.0) -> None:
+        _set_boundary(self, id, kind, velocity, density, scalar, scalar_bc, slip_length,
+                      amplitude, scalar_transfer)
+
+    def _set_profile(self, id, profile):
+        if not callable(profile):
+            raise TypeError("a RefinedSolver inlet profile is a function f(x, y[, z]) of the "
+                            "cell centres (level-0 units)")
+        dim = self.dim
+        self._c.set_boundary_profile(int(id),
+                                     lambda x, y, z: _profile_values(profile, dim, x, y, z))
 
     def add_porous(self, porosity: float, permeability: float,
                    forchheimer: float | None = None) -> int:
@@ -1604,7 +1701,7 @@ class RefinedSolver:
 
     def run(self, steps: int) -> "RefinedSolver":
         """Advance ``steps`` level-0 time steps."""
-        self._c.run(int(steps))
+        _run_steps(self, steps)
         return self
 
     def _grid(self, level):

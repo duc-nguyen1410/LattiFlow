@@ -16,9 +16,14 @@
 //     BGK does.
 //  7. Zero-copy arrays and probes equal the getters (CPU: the memory is
 //     readable from here).
+//  8. Boundary catalogue with interfaces crossing the boundaries: partial
+//     and free slip channels against the exact profiles, a parabolic inlet
+//     profile into a pressure outlet, plug flow through a free-slip channel
+//     into a zero-gradient outlet, a fixed-flux scalar wall.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <initializer_list>
 #include <memory>
 #include <vector>
@@ -582,6 +587,193 @@ void views_and_probes() {
         same ? 1.0 : 0.0);
 }
 
+
+// ---------------------------------------------------------------------------
+// 8. Boundary catalogue across level interfaces
+// ---------------------------------------------------------------------------
+// Force-driven channel between `bottom` and `top` (rows y < 1, y > NY - 1);
+// max |u - exact| / max exact over all fluid cells, each at its own level.
+double slip_channel(Device d, const lattiflow::Boundary& bottom, const lattiflow::Boundary& top,
+                    const lattiflow::Refinement& r, double F, int steps,
+                    const std::function<double(double)>& exact, int* levels) {
+  auto sim = lattiflow::make_refined_solver(config(d, Precision::Double, NX, NY, 0.8));
+  const CellId b = sim->add_boundary(bottom), t = sim->add_boundary(top);
+  sim->build(
+      [=](std::size_t n, const double*, const double* y, const double*, CellId* ids) {
+        for (std::size_t k = 0; k < n; ++k) ids[k] = y[k] < 1.0 ? b : y[k] > NY - 1.0 ? t : 0;
+      },
+      r);
+  sim->set_body_force(F, 0.0);
+  sim->run(steps);
+  *levels = sim->num_levels();
+  double e = 0, m = 0;
+  for (int M = 0; M < sim->num_levels(); ++M) {
+    const int nx = NX << M, ny = NY << M, s = 1 << M;
+    const auto u = sim->velocity(M);
+    const auto lev = sim->level_map(M);
+    for (int x = 0; x < nx; ++x)
+      for (int y = s; y < ny - s; ++y)
+        if (lev[x * ny + y] == M) {
+          const double ex = exact((y + 0.5) / s - 1.0);
+          e = std::max(e, std::abs(u[x * ny + y] - ex));
+          m = std::max(m, std::abs(ex));
+        }
+  }
+  return e / m;
+}
+
+void boundary_types(Device d) {
+  constexpr double F = 1e-6, nu = 0.1, ls = 4.0;
+  const lattiflow::Refinement band = boxes({{{16, 0, 0}, {48, NY, 0}, 1}});  // crosses both walls
+  const lattiflow::Refinement lower = boxes({{{0, 0, 0}, {NX, 24, 0}, 1}});  // along the bottom wall
+  lattiflow::Boundary slip{BoundaryType::PartialSlip}, free{BoundaryType::FreeSlip},
+      wall{BoundaryType::Wall};
+  slip.slip_length = ls;
+  int levels = 0;
+  for (const auto& [what, r] : {std::pair{"uniform", lattiflow::Refinement{}},
+                                std::pair{"band across the walls", band},
+                                std::pair{"lower half refined", lower}}) {
+    const double e = slip_channel(
+        d, slip, slip, r, F, 40000,
+        [&](double y) { return F / (2 * nu) * (y * (H - y) + H * ls); }, &levels);
+    std::printf("Partial slip l_s = %g, %s (%d levels)\n", ls, what, levels);
+    check(e < 1e-2, "max |u - u_exact| / u_max %.2e (< 1e-2)", e);
+    const double f = slip_channel(
+        d, wall, free, r, F, 60000, [&](double y) { return F / (2 * nu) * y * (2 * H - y); },
+        &levels);
+    std::printf("Wall + free slip (half channel), %s (%d levels)\n", what, levels);
+    check(f < 1e-2, "max |u - u_exact| / u_max %.2e (< 1e-2)", f);
+  }
+
+  // Parabolic inlet profile (a function of the cell centres) into a pressure
+  // outlet; level 1 covers the lower half of the inlet.
+  {
+    constexpr double U = 0.04;
+    auto sim = lattiflow::make_refined_solver(config(d, Precision::Double, NX, NY, 0.8));
+    const CellId w = sim->add_boundary({BoundaryType::Wall});
+    const CellId in = sim->add_boundary({BoundaryType::Velocity});
+    const CellId out = sim->add_boundary({BoundaryType::Pressure});
+    const auto parabola = [](double y) {  // y: level-0 coordinate, walls at 1 and NY - 1
+      const double s = y - 1.0;
+      return s > 0 && s < H ? 4 * U * s * (H - s) / (H * H) : 0.0;
+    };
+    sim->set_boundary_profile(in, [=](std::size_t n, const double*, const double* y,
+                                      const double*, double* u) {
+      for (std::size_t k = 0; k < n; ++k) u[3 * k] = parabola(y[k]), u[3 * k + 1] = u[3 * k + 2] = 0;
+    });
+    sim->build(
+        [=](std::size_t n, const double* x, const double* y, const double*, CellId* ids) {
+          for (std::size_t k = 0; k < n; ++k)
+            ids[k] = y[k] < 1.0 || y[k] > NY - 1.0 ? w : x[k] < 1.0 ? in : x[k] > NX - 1.0 ? out : 0;
+        },
+        boxes({{{0, 0, 0}, {32, 24, 0}, 1}}));
+    sim->run(30000);
+    const auto u = sim->velocity(0);
+    const auto rho = sim->density(0);
+    const auto flux = [&](int x) {
+      double q = 0;
+      for (int y = 1; y < NY - 1; ++y) q += rho[x * NY + y] * u[x * NY + y];
+      return q;
+    };
+    double q_in = 0, mean = 0;
+    for (int y = 1; y < NY - 1; ++y) q_in += parabola(y + 0.5), mean += u[40 * NY + y];
+    mean /= H;
+    double qerr = 0, perr = 0;
+    for (int x = 40; x < NX - 1; ++x) qerr = std::max(qerr, std::abs(flux(x) / flux(40) - 1));
+    for (int y = 1; y < NY - 1; ++y)
+      perr = std::max(perr, std::abs(u[40 * NY + y] / mean - parabola(y + 0.5) / (q_in / H)));
+    std::printf("Parabolic inlet profile into a pressure outlet, inlet half refined\n");
+    check(qerr < 1e-9, "mass flux downstream / at x = 40 - 1: max %.2e (< 1e-9)", qerr);
+    check(std::abs(flux(40) / q_in - 1) < 1e-2, "mass flux / inlet profile flux - 1 = %.2e (< 1e-2)",
+          flux(40) / q_in - 1);
+    check(perr < 1e-2, "profile shape at x = 40 vs parabola: max |u/mean - exact| %.2e (< 1e-2)", perr);
+  }
+
+  // Uniform inlet, free-slip walls, zero-gradient outlet (plug flow, no
+  // streamwise pressure gradient); level 1 covers the outlet end, so the
+  // interface crosses both slip walls and the outlet sits on level 1.
+  {
+    constexpr double U = 0.04;
+    auto sim = lattiflow::make_refined_solver(config(d, Precision::Double, NX, NY, 0.8));
+    const CellId side = sim->add_boundary({BoundaryType::FreeSlip});
+    const CellId in = sim->add_boundary({BoundaryType::Velocity, {U, 0.0, 0.0}});
+    const CellId out = sim->add_boundary({BoundaryType::ZeroGradient});
+    sim->build(
+        [=](std::size_t n, const double* x, const double* y, const double*, CellId* ids) {
+          for (std::size_t k = 0; k < n; ++k)
+            ids[k] = y[k] < 1.0 || y[k] > NY - 1.0 ? side : x[k] < 1.0 ? in : x[k] > NX - 1.0 ? out : 0;
+        },
+        boxes({{{40, 0, 0}, {NX, NY, 0}, 1}}));
+    const auto mean_density = [&] {
+      const auto rho = sim->density(0);
+      double m = 0;
+      for (int x = 1; x < 39; ++x)
+        for (int y = 1; y < NY - 1; ++y) m += rho[x * NY + y];
+      return m / (38 * H);
+    };
+    sim->run(6000);
+    const double m0 = mean_density();
+    sim->run(2000);
+    const double m1 = mean_density();
+    // mass flux per column on level 0 (x < 40) and on level 1 (cells of
+    // height 1/2), against the coarse flux at x = 1
+    const auto u0 = sim->velocity(0), r0 = sim->density(0);
+    const auto u1 = sim->velocity(1), r1 = sim->density(1);
+    const auto lev = sim->level_map(1);
+    const auto flux0 = [&](int x) {
+      double q = 0;
+      for (int y = 1; y < NY - 1; ++y) q += r0[x * NY + y] * u0[x * NY + y];
+      return q;
+    };
+    const auto flux1 = [&](int x) {
+      double q = 0;
+      for (int y = 2; y < 2 * NY - 2; ++y)
+        if (lev[x * 2 * NY + y] == 1) q += 0.5 * r1[x * 2 * NY + y] * u1[x * 2 * NY + y];
+      return q;
+    };
+    double qerr = 0;
+    for (int x = 1; x < 39; ++x) qerr = std::max(qerr, std::abs(flux0(x) / flux0(1) - 1));
+    for (int x = 82; x < 2 * NX - 2; ++x) qerr = std::max(qerr, std::abs(flux1(x) / flux0(1) - 1));
+    std::printf("Uniform inlet, free-slip walls, zero-gradient outlet on level 1 (%d levels)\n",
+                sim->num_levels());
+    check(qerr < 1e-8, "mass flux at every column (both levels) / at x = 1 - 1: max %.2e (< 1e-8)", qerr);
+    check(std::abs(flux0(1) / (U * (H - 1.0 / 3.0)) - 1) < 1e-9, "mass flux / (U (H - 1/3)) - 1 = %.2e (< 1e-9)",
+          flux0(1) / (U * (H - 1.0 / 3.0)) - 1);
+    check(std::abs(m1 / m0 - 1) < 1e-9, "mean density, steps 6000 to 8000: relative change %.2e (< 1e-9)",
+          m1 / m0 - 1);
+  }
+
+  // Fixed-flux scalar wall at the bottom, value 0 at the top, interface
+  // along the bottom wall: C = (q / D)(H - y).
+  {
+    constexpr double Dc = 0.2, q = 1e-3;
+    auto sim = lattiflow::make_refined_solver(config(d, Precision::Double, NX, NY, 0.8));
+    lattiflow::Boundary hot{BoundaryType::Wall};
+    hot.scalar_bc[0] = lattiflow::ScalarBC::Flux;
+    hot.scalar_value[0] = q;
+    const CellId b = sim->add_boundary(hot), t = sim->add_boundary(wall_at(0.0));
+    sim->build(
+        [=](std::size_t n, const double*, const double* y, const double*, CellId* ids) {
+          for (std::size_t k = 0; k < n; ++k) ids[k] = y[k] < 1.0 ? b : y[k] > NY - 1.0 ? t : 0;
+        },
+        lower);
+    sim->add_scalar(Dc);
+    sim->run(int(6 * H * H / Dc));
+    double e = 0;
+    for (int M = 0; M < sim->num_levels(); ++M) {
+      const int nx = NX << M, ny = NY << M, s = 1 << M;
+      const auto c = sim->scalar(M, 0);
+      const auto lev = sim->level_map(M);
+      for (int x = 0; x < nx; x += 5)
+        for (int y = s; y < ny - s; ++y)
+          if (lev[x * ny + y] == M)
+            e = std::max(e, std::abs(c[x * ny + y] - q / Dc * (H - ((y + 0.5) / s - 1.0))));
+    }
+    std::printf("Fixed-flux scalar wall, interface along the wall (%d levels)\n", sim->num_levels());
+    check(e / (q * H / Dc) < 1e-4, "max |C - exact| / (q H / D) %.2e (< 1e-4)", e / (q * H / Dc));
+  }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -601,6 +793,7 @@ int main(int argc, char** argv) {
   heated_cavity(fast);
   collision_models(devices);
   views_and_probes();
+  boundary_types(fast);
   std::printf(failures ? "\n%d check(s) FAILED\n" : "\nall checks passed\n", failures);
   return failures ? 1 : 0;
 }

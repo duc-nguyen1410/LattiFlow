@@ -118,11 +118,11 @@ the saved fields (to change colours or opacity) without rerunning.
 | | |
 |---|---|
 | Flow lattices | 2D: **D2Q9** · 3D: **D3Q19** (default), **D3Q27** (option for fully turbulent flows) |
-| Scalars | up to 4 advection–diffusion fields (temperature, salinity, concentration, dye) on **D2Q5** (2D) / **D3Q7** (3D), carried by the flow; fixed-value, zero-flux and outflow boundaries |
+| Scalars | up to 4 advection–diffusion fields (temperature, salinity, concentration, dye) on **D2Q5** (2D) / **D3Q7** (3D), carried by the flow; fixed-value, zero-flux, outflow, fixed-flux and Robin (convective) boundaries |
 | Buoyancy | Boussinesq: scalars act back on the flow through gravity → natural, Rayleigh–Bénard and double-diffusive (thermohaline) convection |
 | Precision | double (default) or single, chosen at run time |
 | Collision | BGK (default), TRT (D2Q9 / D3Q19 / D3Q27), MRT (D2Q9, D3Q19), HRR (hybrid recursive regularized, all three); optional Smagorinsky LES (not with HRR); both solvers (HRR: uniform solver only, not MPI) |
-| Boundaries | periodic, no-slip / moving walls, velocity inlet, pressure outlet (any cell can be a boundary) |
+| Boundaries | periodic, no-slip / moving walls, free slip (symmetry), partial slip (Navier slip length), velocity inlet (uniform or per-cell profile, time-varying amplitude), pressure outlet or inlet, zero-gradient outlet; any cell can be a boundary ([guide](docs/boundaries/boundary-guide.md)) |
 | Outflow | convective outflow (`"outflow"`): reflects 3.5 times less sound than the pressure outlet and keeps a wake shedding even 3 diameters behind a body ([guide](docs/boundaries/outflow-guide.md)) |
 | Forcing | uniform body force plus per-cell buoyancy (Guo scheme) |
 | Bodies | STL meshes (3D) and polygons (2D): static bodies with interpolated bounce-back; moving bodies (prescribed translation + rotation) with the immersed boundary method; spring-mounted bodies (fluid–structure interaction, mass–spring–damper on chosen axes); force and torque |
@@ -217,6 +217,19 @@ u = sim.velocity()         # (3, nx, ny, nz)    u[component, x, y, z]
 print(sim.mlups, sim.mass(), sim.viscosity, sim.backend)
 
 sim.update_boundary(inlet, "velocity", velocity=(0.08, 0, 0))   # e.g. ramp the inflow
+```
+
+More boundary kinds ([docs/boundaries/boundary-guide.md](docs/boundaries/boundary-guide.md)):
+
+```python
+sym = sim.add_boundary("free_slip")                        # also "symmetry", "stress_free"
+slip = sim.add_boundary("partial_slip", slip_length=4.0)   # u_t = l_s du_t/dn
+inlet = sim.add_boundary("velocity",                       # per-cell profile: array (dim, *shape)
+                         velocity=lambda x, y, z: (0.05 * (1 - ((y - 50) / 50) ** 2), 0 * y, 0 * y),
+                         amplitude=lambda t: 1 + 0.2 * np.sin(t / 500))  # or a number
+outlet = sim.add_boundary("zero_gradient")                 # Neumann outlet; free-slip sides only, not walls
+hot = sim.add_boundary("wall", scalar=1e-3, scalar_bc="flux")            # fixed scalar flux
+cool = sim.add_boundary("wall", scalar=0.0, scalar_bc="robin", scalar_transfer=0.05)
 ```
 
 Collision operator (both solvers; the default is BGK, unchanged):
@@ -843,8 +856,9 @@ lev = sim.level_map()                             # which level covers each cell
 *`examples/cylinder_refined.py` (default `--levels 4`): level 1 (32 cells per
 diameter) over the cylinder and the whole wake, level 2 (64) around the cylinder
 and level 3 (128) on it; the blocks are symmetric about the cylinder, and darker
-outlines mark finer levels. The vortex street passes from the fine levels into
-the coarse grid without visible reflections.*
+outlines mark finer levels. The top and bottom are free-slip planes, so no
+boundary layers grow along them. The vortex street passes from the fine levels
+into the coarse grid without visible reflections.*
 
 How it works:
 - 2D (D2Q9) and 3D (D3Q19 default, D3Q27): pass a 3D shape and a geometry
@@ -888,11 +902,16 @@ flow stays exact (≤ 10⁻⁵) with interfaces along or across the shear and fo
 every block size; Poiseuille flow through interfaces along and across the
 flow, and with three levels, keeps the error at the uniform grid's level
 (≤ 3.4·10⁻⁴ of u_max vs 1.3·10⁻⁴); the start-up transient matches the series
-solution (≤ 3.1·10⁻⁴). The cylinder example with `--levels 2` (level 1 as fine as the
-uniform grid, over the cylinder and the whole wake) gives the same Strouhal
-number as the uniform grid (0.2219 both) and a wake amplitude within 0.2 %,
+solution (≤ 3.1·10⁻⁴). The cylinder example (free-slip channel walls,
+blockage 1/6) with `--levels 2` (level 1 as fine as the uniform grid, over the
+cylinder and the whole wake) gives the same Strouhal number and wake amplitude
+as the uniform grid to the four printed digits (St 0.1918, amplitude 1.365 U),
 with 65 % of the cells; the default `--levels 4` resolves the cylinder 4 times
-finer (128 cells per diameter) and gives St 0.2235 (+0.7 %). In 3D
+finer (128 cells per diameter) and gives St 0.1931 (+0.7 %) and a 1.2 % smaller
+wake amplitude, with 123 % of the uniform grid's cells
+([runs](docs/boundaries/cylinder_refined_runs.txt)). With the earlier no-slip
+channel walls St was 0.2219: their boundary layers raise the effective
+blockage. In 3D
 (`tests/test_refined_3d.cpp`, D3Q19 and D3Q27) the refined
 solver again matches the regular one exactly without refinement, Couette flow
 stays exact (≤ 1.1·10⁻⁵) with interfaces normal to x, y and z, and forced
@@ -1200,6 +1219,12 @@ ParaView uses) and compare it value by value with the solver's arrays.
 | Couette flow (moving wall) | exact linear profile | 2·10⁻¹¹ |
 | Lid-driven cavity, Re = 100, 128² | Ghia, Ghia & Shin (1982) | max deviation 0.5 % of lid speed |
 | Inlet / outlet channel | mass balance, developed parabola | flux constant to 10⁻¹⁴; u_max/u_mean = 1.499 |
+| Free slip: half channel vs full channel, D2Q9 / D3Q19 / D3Q27 (`docs/boundaries/boundary_check.py`) | full channel | equal to 3·10⁻¹⁴ |
+| Partial slip, l_s = 0 / 1 / 4 / 16, TRT and BGK | exact Navier-slip Poiseuille | TRT ≤ 6·10⁻⁷, slip length exact; BGK 2–5·10⁻⁴ (bounce-back slip) |
+| Parabolic inlet profile, pressure outlet; amplitude 1 + 0.5 sin(2πt/2000) | mass balance, parabola, a(t) | flux constant to 2·10⁻¹³, shape 2.4·10⁻³; flux / a(t) constant to 1.2·10⁻³ |
+| Zero-gradient outlet, uniform inlet, free-slip channel | mass balance | flux constant to 10⁻¹⁴, density steady (with no-slip walls mass piles up: [guide §5](docs/boundaries/boundary-guide.md#5-zero-gradient-outlet-and-pressure-inlet)) |
+| Pressure inlet + pressure outlet | Hagen–Poiseuille | flux constant to 10⁻¹²; profile 2·10⁻³ |
+| Scalar walls: fixed flux, Robin h = 0.01 / 1 | exact linear profiles | 6·10⁻¹¹ / 5·10⁻¹³ / 3·10⁻¹³ |
 | Scalar: diffusion of a sine mode, all lattices × precisions × devices | exact decay | 0.08–0.11 % amplitude error |
 | Scalar: advection–diffusion in uniform flow | exact decay and drift | 0.25–0.4 % amplitude, ≤ 5·10⁻⁴ rad phase |
 | Scalar: conduction between a hot and a cold wall | exact linear profile | 3·10⁻⁹ |
@@ -1212,7 +1237,7 @@ ParaView uses) and compare it value by value with the solver's arrays.
 | Refined grid: Couette, interfaces along / across the shear, block sizes 16 / 32 / 64 | exact linear profile | ≤ 1.1·10⁻⁵ of U |
 | Refined grid: Poiseuille, interfaces along / across, 3 levels | exact parabola | ≤ 3.4·10⁻⁴ of u_max (uniform grid: 1.3·10⁻⁴) |
 | Refined grid: start-up Poiseuille | series solution | ≤ 3.1·10⁻⁴ of u_max (uniform: 2.2·10⁻⁴) |
-| Refined grid: cylinder at Re = 100 (`examples/cylinder_refined.py`) | uniform fine grid | `--levels 2`: St 0.2219 vs 0.2219, wake amplitude −0.15 %, 65 % of the cells |
+| Refined grid: cylinder at Re = 100, free-slip channel walls (`examples/cylinder_refined.py`) | uniform fine grid | `--levels 2`: St 0.1918 vs 0.1918, wake amplitude equal to 4 digits, 65 % of the cells |
 | Refined grid: scalar, no refinement / conduction through an interface | regular solver / exact linear profile | identical / 6·10⁻¹⁰ |
 | Porous: uniform medium, Darcy and Forchheimer, all lattices × precisions × devices | u = GK/ν; quadratic Forchheimer root | 10⁻⁶ (double), 10⁻⁴ (single) |
 | Porous: Brinkman channel (ε = 0.6, K = 4) | cosh profile | 0.55 % of u_max; low K (r Δx ≈ 0.9) converges at 2nd order |
@@ -1424,7 +1449,11 @@ Lattiflow/
 Done items are struck through; the next steps of each line follow them.
 
 1. ~~Library + runtime device/lattice/precision selection + MLUPS timing~~ (done)
-2. ~~Walls, inlets/outlets, body force; Poiseuille + cavity validation~~ (done)
+2. ~~Walls, inlets/outlets, body force; Poiseuille + cavity validation~~ (done) ·
+   ~~boundary catalogue: free and partial slip, inlet profiles with a
+   time-varying amplitude, zero-gradient outlet, pressure inlet, scalar fixed
+   flux and Robin walls~~ (done; both solvers, MPI) · next: non-reflecting
+   characteristic (LODI) boundaries, slip on curved walls
 3. ~~Python package: `pip install`, NumPy in/out~~ (done) · ~~zero-copy GPU
    arrays for CuPy/PyTorch, point probes (avoid copying whole fields)~~ (done;
    `RefinedSolver`: one level at a time)

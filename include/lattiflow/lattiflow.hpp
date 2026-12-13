@@ -121,6 +121,18 @@ enum class BoundaryType {
   // reflection than at a Pressure outlet. Use it with a velocity inlet.
   // `velocity` is not used. Guide: docs/boundaries/outflow-guide.md.
   Outflow,
+  // Free slip = stress-free wall = symmetry plane: u_n = 0, du_t/dn = 0
+  // (specular reflection). Guide: docs/boundaries/boundary-guide.md.
+  FreeSlip,
+  // Partial slip (Navier): u_t = slip_length du_t/dn at the wall, through a
+  // mix of bounce-back and specular reflection (Succi 2002).
+  PartialSlip,
+  // Zero-gradient (Neumann) outlet: the outlet cell copies its fluid
+  // neighbour along the normal (du/dn = 0 and drho/dn = 0, first order); no
+  // density level is held. Only for outflows without a streamwise pressure
+  // gradient (free-slip sides, open faces): behind no-slip walls mass piles
+  // up without bound; use Pressure or Outflow there.
+  ZeroGradient,
 };
 
 // Most scalars one solver can carry (e.g. temperature + salinity).
@@ -132,6 +144,8 @@ enum class ScalarBC {
   Value,     // fixed value `scalar_value` (Dirichlet; anti-bounce-back)
   ZeroFlux,  // no diffusive flux through it, e.g. an insulated wall (bounce-back)
   Outflow,   // zero normal gradient: lets the scalar leave with the flow
+  Flux,      // fixed flux `scalar_value` into the fluid per unit area and time (Neumann)
+  Robin,     // flux scalar_transfer * (scalar_value - C_wall) into the fluid (convective)
 };
 
 struct Boundary {
@@ -140,7 +154,13 @@ struct Boundary {
   double density = 1.0;                           // Pressure (and Velocity inlet density)
   // Per scalar, indexed like add_scalar() returns (default Auto / 0).
   std::array<ScalarBC, kMaxScalars> scalar_bc{};
-  std::array<double, kMaxScalars> scalar_value{};  // for ScalarBC::Value
+  std::array<double, kMaxScalars> scalar_value{};  // Value: C_w; Flux: q; Robin: C_inf
+  std::array<double, kMaxScalars> scalar_transfer{};  // Robin: transfer coefficient h
+  double slip_length = 0.0;  // PartialSlip: Navier slip length (level-0 lattice units)
+  // Velocity inlet: multiplies `velocity` or the cell profile given with
+  // set_boundary_profile(). Change it with update_boundary() between steps
+  // for an inlet that varies in time.
+  double amplitude = 1.0;
 };
 
 // How a body added with add_geometry() acts on the flow.
@@ -430,6 +450,11 @@ class Solver {
   // (e.g. ramp an inlet velocity) without touching the geometry.
   virtual CellId add_boundary(const Boundary& boundary) = 0;  // ids 1 .. 127
   virtual void update_boundary(CellId id, const Boundary& boundary) = 0;
+  // Per-cell inlet velocity of the Velocity boundary `id` (e.g. a parabolic
+  // profile): dim*nx*ny*nz values like velocity(); only the cells marked
+  // with `id` are used. The inlet then imposes amplitude * u(cell) instead
+  // of amplitude * velocity.
+  virtual void set_boundary_profile(CellId id, const std::vector<double>& u) = 0;
   // Register a porous zone; returns its cell id (128 .. 255). Mark cells with
   // it in set_geometry() like a boundary; they stay fluid cells.
   virtual CellId add_porous(const PorousZone& zone) = 0;
