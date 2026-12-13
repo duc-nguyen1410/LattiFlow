@@ -4,6 +4,33 @@ A fast Lattice Boltzmann solver that runs on GPUs and CPUs through
 [Kokkos](https://kokkos.org), and is meant to be easy to drive: from Python
 with NumPy arrays, or through a small C++ API.
 
+**Why Lattiflow**
+
+- **Dynamical-systems tools built in.** Newton–Krylov for steady states and
+  periodic orbits, Arnoldi stability, continuation in a parameter and
+  symmetries ([ECS guide](docs/ecs-guide.md)), all running the solver itself on
+  the GPU. The cylinder wake's Hopf point comes out at Re 45.7 against 46.05
+  from a spectral-element code.
+- **As fast as the hardware allows.** Single-precision GPU runs reach 97–98 % of
+  the memory-bandwidth limit on large grids ([GPU guide](docs/gpu-guide.md)).
+- **One code for laptop and cluster.** The same source runs on CPUs (OpenMP)
+  and GPUs (CUDA) through Kokkos, and on several ranks with MPI.
+- **Reproducible.** CPU and GPU give bit-identical populations on the tested
+  cases; MPI runs match one device bit for bit, and the refined solver matches
+  the uniform one bit for bit when nothing is refined.
+- **Python and C++ on equal terms.** NumPy in and out, and GPU fields handed to
+  CuPy or PyTorch without a copy.
+- **Analysis where the data are.** Derivatives, vortex criteria, time averages,
+  spectra and probes are computed on the device
+  ([post-processing guide](docs/post-guide.md)).
+- **Broad physics in one solver.** BGK/TRT/MRT collisions with LES, scalars
+  with buoyancy, porous media, two-phase flow (phase field), bodies by
+  interpolated bounce-back or immersed boundaries (moving, or on springs), and
+  static grid refinement.
+- **Documented down to the derivations.** Guides derive each method and every
+  command in them runs from a fresh clone; the numbers come from committed
+  scripts.
+
 ```python
 import numpy as np, lattiflow
 
