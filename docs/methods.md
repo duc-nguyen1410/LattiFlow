@@ -190,8 +190,9 @@ The time step explained and checked against a NumPy implementation: [lbm-guide.m
 ### 4.1 TRT, MRT, HRR and the Smagorinsky LES model
 
 `Config::collision` (Python `collision=`) picks the collision; τ sets the
-shear viscosity ν = (τ − ½)/3 in all of them. `Solver` and `RefinedSolver`
-support all of them (refined grids: §14.5, "Other collisions").
+shear viscosity ν = (τ − ½)/3 in all of them. `Solver` supports all of
+them; `RefinedSolver` supports BGK, TRT, MRT and LES but not HRR (refined
+grids: §14.5, "Other collisions").
 A detailed user guide (choice, matrices, LES derivation, stability, figures)
 is [collision-guide.md](collision-guide.md) (HRR: its §6).
 
