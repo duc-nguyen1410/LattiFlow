@@ -17,7 +17,8 @@ converged to round-off; FD solves start from the base state):
           dissipation; all 6 parameters
   ibm3d   D3Q19 BGK, an ellipsoid of markers with semi-axes (a, b, c);
           objectives: drag on the markers, dissipation; the 3 semi-axes
-dJ/dp FD: (-J(p+2h) + 8 J(p+h) - 8 J(p-h) + J(p-2h)) / (12 h), h = 1e-4 / 1e-5.
+dJ/dp FD: (-J(p+2h) + 8 J(p+h) - 8 J(p-h) + J(p-2h)) / (12 h), h = 1e-4 (IBB: smaller
+where needed so that no link fraction crosses the kink at q = 1/2).
 """
 import sys
 import time
@@ -30,6 +31,7 @@ from lattiflow import shape as sh
 
 DEV = "cpu" if "--cpu" in sys.argv else "auto"
 OUT = []
+NORM = []  # worst difference relative to the gradient's largest component, per objective
 
 
 def log(s=""):
@@ -74,9 +76,13 @@ def fd(J, p, i, h):
 
 
 def report(name, grad, fdg):
+    """Per component: relative difference, and difference relative to the
+    largest component of this gradient (norm column)."""
+    big = np.abs(fdg).max()
     for i, (a, b) in enumerate(zip(grad, fdg)):
         rel = abs(a - b) / max(abs(b), 1e-300)
-        log(f"  {name:14s} p[{i}]  adjoint {a: .12e}  FD {b: .12e}  rel {rel:.2e}")
+        log(f"  {name:14s} p[{i}]  adjoint {a: .12e}  FD {b: .12e}  rel {rel:.2e}  norm {abs(a - b) / big:.2e}")
+    NORM.append(max(abs(a - b) for a, b in zip(grad, fdg)) / big)
     return max(abs(a - b) / max(abs(b), 1e-300) for a, b in zip(grad, fdg))
 
 
@@ -117,6 +123,9 @@ def ibm2d(collision):
         return cache[key]
 
     worst = 0.0
+    # h = 2e-5 gives larger differences (round-off of J, e.g. the pressure
+    # drop is a difference of two pressures ~1/3); the kinks of phi'' at
+    # |r| = 0, 1 do not dominate at h = 1e-4
     h = 1e-4
     fdg = {k: np.array([fd(lambda q: J_all(q)[k], p0, i, h) for i in range(len(p0))]) for k in objs}
     for k in objs:
@@ -164,13 +173,16 @@ def ibb2d():
         return cache[key]
 
     worst = 0.0
-    h = 1e-4
-    # links near q = 1/2 (kink of the Bouzidi rule) limit the FD step
-    log(f"  closest q to 1/2: {np.abs(q - 0.5).min():.2e}; max |dq/dp| h: {np.abs(dq).max() * 2 * h:.2e}")
-    fdg = {k: np.array([fd(lambda qq: J_all(qq)[k], p0, i, h) for i in range(len(p0))]) for k in objs}
+    # The Bouzidi rule has a kink at q = 1/2: the FD stencil p +- 2h must not
+    # move any link's q across it, so h_i = min(H, 0.4 min_l |q_l - 1/2| / (2 |dq_l/dp_i|)).
+    H = 1e-4
+    gap = np.abs(q - 0.5)
+    hs = [min(H, 0.2 * (gap / np.maximum(np.abs(dq[:, i]), 1e-300)).min()) for i in range(len(p0))]
+    log(f"  closest q to 1/2: {gap.min():.2e}; FD steps h_i = " + ", ".join(f"{h:.1e}" for h in hs))
+    fdg = {k: np.array([fd(lambda qq: J_all(qq)[k], p0, i, hs[i]) for i in range(len(p0))]) for k in objs}
     for k in objs:
         worst = max(worst, report(k, grads[k], fdg[k]))
-    log(f"  ibb2d: worst relative difference {worst:.2e} (h = {h})")
+    log(f"  ibb2d: worst relative difference {worst:.2e} (kink-safe h_i above)")
     return worst
 
 
@@ -255,9 +267,10 @@ if __name__ == "__main__":
         res["ibb2d bgk"] = ibb2d()
     if "ibm3d" in which:
         res["ibm3d bgk"] = ibm3d()
-    log("summary (worst relative difference adjoint vs FD):")
+    log("summary (worst relative difference adjoint vs FD, per component):")
     for k, v in res.items():
         log(f"  {k:10s} {v:.2e}")
+    log(f"worst difference relative to the largest gradient component, any objective: {max(NORM):.2e}")
     with open("docs/adjoint/shape_fd_check.txt" if len(which) == 3 else f"runs/shape_fd_{'_'.join(which)}.txt",
               "w") as fh:
         fh.write("\n".join(OUT) + "\n")

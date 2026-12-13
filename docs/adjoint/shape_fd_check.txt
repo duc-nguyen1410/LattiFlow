@@ -1,0 +1,101 @@
+lattiflow shape gradient vs 4th-order central FD (GPU if available)
+ibm2d bgk: (96, 56), 72 markers, steady in 26000 steps (30 s)
+  drag: J = 1.245811991740e-01, adjoint 20300 steps, residual 8.4e-14
+  lift: J = -3.847755916332e-03, adjoint 16500 steps, residual 9.3e-14
+  pressure_drop: J = 5.231352543812e-03, adjoint 21600 steps, residual 7.9e-14
+  dissipation: J = 7.925886832079e-03, adjoint 21100 steps, residual 6.7e-14
+  drag           p[0]  adjoint -1.409180389084e-02  FD -1.409180391854e-02  rel 1.97e-09  norm 1.97e-09
+  drag           p[1]  adjoint -3.577237565175e-03  FD -3.577237502525e-03  rel 1.75e-08  norm 4.45e-09
+  drag           p[2]  adjoint  3.995672077277e-03  FD  3.995672048114e-03  rel 7.30e-09  norm 2.07e-09
+  drag           p[3]  adjoint  6.292229877617e-04  FD  6.292230037933e-04  rel 2.55e-08  norm 1.14e-09
+  drag           p[4]  adjoint -1.740074389365e-03  FD -1.740074398321e-03  rel 5.15e-09  norm 6.36e-10
+  drag           p[5]  adjoint  5.920218488922e-04  FD  5.920218343567e-04  rel 2.46e-08  norm 1.03e-09
+  lift           p[0]  adjoint -4.433892237177e-05  FD -4.433893302427e-05  rel 2.40e-07  norm 8.49e-10
+  lift           p[1]  adjoint  9.226496572229e-05  FD  9.226496818296e-05  rel 2.67e-08  norm 1.96e-10
+  lift           p[2]  adjoint  4.269652280514e-04  FD  4.269652374733e-04  rel 2.21e-08  norm 7.51e-10
+  lift           p[3]  adjoint -1.255146863286e-02  FD -1.255146865532e-02  rel 1.79e-09  norm 1.79e-09
+  lift           p[4]  adjoint  2.102510343662e-03  FD  2.102510335880e-03  rel 3.70e-09  norm 6.20e-10
+  lift           p[5]  adjoint  2.207017962225e-03  FD  2.207017959422e-03  rel 1.27e-09  norm 2.23e-10
+  pressure_drop  p[0]  adjoint -3.470541778374e-04  FD -3.470541775224e-04  rel 9.08e-10  norm 9.08e-10
+  pressure_drop  p[1]  adjoint -9.512054030814e-05  FD -9.512053663321e-05  rel 3.86e-08  norm 1.06e-08
+  pressure_drop  p[2]  adjoint  9.218705989208e-05  FD  9.218706029665e-05  rel 4.39e-09  norm 1.17e-09
+  pressure_drop  p[3]  adjoint  1.427654919610e-05  FD  1.427654956349e-05  rel 2.57e-08  norm 1.06e-09
+  pressure_drop  p[4]  adjoint -4.058788028049e-05  FD -4.058788087453e-05  rel 1.46e-08  norm 1.71e-09
+  pressure_drop  p[5]  adjoint  1.451829122292e-05  FD  1.451828881725e-05  rel 1.66e-07  norm 6.93e-09
+  dissipation    p[0]  adjoint -5.421273300535e-04  FD -5.421273355825e-04  rel 1.02e-08  norm 1.02e-08
+  dissipation    p[1]  adjoint -1.460445578925e-04  FD -1.460445525726e-04  rel 3.64e-08  norm 9.81e-09
+  dissipation    p[2]  adjoint  1.369606077754e-04  FD  1.369606031524e-04  rel 3.38e-08  norm 8.53e-09
+  dissipation    p[3]  adjoint  2.227287543683e-05  FD  2.227287681257e-05  rel 6.18e-08  norm 2.54e-09
+  dissipation    p[4]  adjoint -6.148015903931e-05  FD -6.148015763008e-05  rel 2.29e-08  norm 2.60e-09
+  dissipation    p[5]  adjoint  1.880861905591e-05  FD  1.880862081823e-05  rel 9.37e-08  norm 3.25e-09
+  ibm2d bgk: worst relative difference 2.40e-07 (h = 0.0001)
+ibm2d trt: (96, 56), 72 markers, steady in 27000 steps (32 s)
+  drag: J = 1.238808174103e-01, adjoint 20300 steps, residual 8.6e-14
+  lift: J = -3.824930738572e-03, adjoint 16500 steps, residual 8.8e-14
+  pressure_drop: J = 5.175022178523e-03, adjoint 21600 steps, residual 7.8e-14
+  dissipation: J = 7.786733446730e-03, adjoint 21100 steps, residual 7.7e-14
+  drag           p[0]  adjoint -1.402887447617e-02  FD -1.402887446928e-02  rel 4.91e-10  norm 4.91e-10
+  drag           p[1]  adjoint -3.518648746973e-03  FD -3.518648708812e-03  rel 1.08e-08  norm 2.72e-09
+  drag           p[2]  adjoint  3.982752419502e-03  FD  3.982752436969e-03  rel 4.39e-09  norm 1.25e-09
+  drag           p[3]  adjoint  6.226524509433e-04  FD  6.226524601356e-04  rel 1.48e-08  norm 6.55e-10
+  drag           p[4]  adjoint -1.718621026458e-03  FD -1.718621008157e-03  rel 1.06e-08  norm 1.30e-09
+  drag           p[5]  adjoint  5.371344983462e-04  FD  5.371345071850e-04  rel 1.65e-08  norm 6.30e-10
+  lift           p[0]  adjoint -4.036267268669e-05  FD -4.036269321232e-05  rel 5.09e-07  norm 1.64e-09
+  lift           p[1]  adjoint  9.417978289689e-05  FD  9.417977821658e-05  rel 4.97e-08  norm 3.74e-10
+  lift           p[2]  adjoint  4.317375895414e-04  FD  4.317376066864e-04  rel 3.97e-08  norm 1.37e-09
+  lift           p[3]  adjoint -1.251999555038e-02  FD -1.251999554040e-02  rel 7.97e-10  norm 7.97e-10
+  lift           p[4]  adjoint  2.023409586951e-03  FD  2.023409597150e-03  rel 5.04e-09  norm 8.15e-10
+  lift           p[5]  adjoint  2.181011335517e-03  FD  2.181011318650e-03  rel 7.73e-09  norm 1.35e-09
+  pressure_drop  p[0]  adjoint -3.456402709597e-04  FD -3.456402678248e-04  rel 9.07e-09  norm 9.07e-09
+  pressure_drop  p[1]  adjoint -9.369522310328e-05  FD -9.369522549456e-05  rel 2.55e-08  norm 6.92e-09
+  pressure_drop  p[2]  adjoint  9.206635247539e-05  FD  9.206635913564e-05  rel 7.23e-08  norm 1.93e-08
+  pressure_drop  p[3]  adjoint  1.412900218445e-05  FD  1.412899976198e-05  rel 1.71e-07  norm 7.01e-09
+  pressure_drop  p[4]  adjoint -4.011146912842e-05  FD -4.011147061852e-05  rel 3.71e-08  norm 4.31e-09
+  pressure_drop  p[5]  adjoint  1.317227792830e-05  FD  1.317227415973e-05  rel 2.86e-07  norm 1.09e-08
+  dissipation    p[0]  adjoint -5.380613112287e-04  FD -5.380613130856e-04  rel 3.45e-09  norm 3.45e-09
+  dissipation    p[1]  adjoint -1.417681374147e-04  FD -1.417681319314e-04  rel 3.87e-08  norm 1.02e-08
+  dissipation    p[2]  adjoint  1.380813831319e-04  FD  1.380813792538e-04  rel 2.81e-08  norm 7.21e-09
+  dissipation    p[3]  adjoint  2.162829487222e-05  FD  2.162829553113e-05  rel 3.05e-08  norm 1.22e-09
+  dissipation    p[4]  adjoint -5.956340245179e-05  FD -5.956340098879e-05  rel 2.46e-08  norm 2.72e-09
+  dissipation    p[5]  adjoint  1.487359237413e-05  FD  1.487359388502e-05  rel 1.02e-07  norm 2.81e-09
+  ibm2d trt: worst relative difference 5.09e-07 (h = 0.0001)
+ibb2d bgk: (96, 56), 158 links (q in [0.025, 0.992]), steady in 29000 steps (3 s)
+  drag: J = 1.234648937813e-01, adjoint 22400 steps, residual 9.1e-14
+  pressure_drop: J = 5.203236535108e-03, adjoint 23700 steps, residual 9.4e-14
+  dissipation: J = 7.852385665529e-03, adjoint 23000 steps, residual 7.6e-14
+  closest q to 1/2: 1.34e-03; FD steps h_i = 8.1e-05, 1.0e-04, 8.5e-05, 1.0e-04, 8.3e-05, 1.0e-04
+  drag           p[0]  adjoint -1.326768946767e-02  FD -1.326768946661e-02  rel 8.02e-11  norm 8.02e-11
+  drag           p[1]  adjoint -2.653525491947e-03  FD -2.653525605402e-03  rel 4.28e-08  norm 8.55e-09
+  drag           p[2]  adjoint  3.361755550454e-03  FD  3.361755543782e-03  rel 1.98e-09  norm 5.03e-10
+  drag           p[3]  adjoint  3.029900478779e-04  FD  3.029902395646e-04  rel 6.33e-07  norm 1.44e-08
+  drag           p[4]  adjoint  3.686779481903e-04  FD  3.686781059006e-04  rel 4.28e-07  norm 1.19e-08
+  drag           p[5]  adjoint  3.698981613790e-04  FD  3.698982158074e-04  rel 1.47e-07  norm 4.10e-09
+  pressure_drop  p[0]  adjoint -3.255936834277e-04  FD -3.255936921344e-04  rel 2.67e-08  norm 2.67e-08
+  pressure_drop  p[1]  adjoint -5.631435053162e-05  FD -5.631436025760e-05  rel 1.73e-07  norm 2.99e-08
+  pressure_drop  p[2]  adjoint  8.608692532682e-05  FD  8.608692540424e-05  rel 8.99e-10  norm 2.38e-10
+  pressure_drop  p[3]  adjoint  1.380694749860e-05  FD  1.380696484299e-05  rel 1.26e-06  norm 5.33e-08
+  pressure_drop  p[4]  adjoint  1.712680023050e-05  FD  1.712681888317e-05  rel 1.09e-06  norm 5.73e-08
+  pressure_drop  p[5]  adjoint -2.608558366878e-06  FD -2.608551040104e-06  rel 2.81e-06  norm 2.25e-08
+  dissipation    p[0]  adjoint -9.534004508122e-04  FD -9.534004456163e-04  rel 5.45e-09  norm 5.45e-09
+  dissipation    p[1]  adjoint  2.918937032990e-05  FD  2.918936281339e-05  rel 2.58e-07  norm 7.88e-09
+  dissipation    p[2]  adjoint  1.624392062046e-04  FD  1.624392054099e-04  rel 4.89e-09  norm 8.34e-10
+  dissipation    p[3]  adjoint  5.547394883729e-05  FD  5.547395634144e-05  rel 1.35e-07  norm 7.87e-09
+  dissipation    p[4]  adjoint  1.058098680615e-05  FD  1.058099149020e-05  rel 4.43e-07  norm 4.91e-09
+  dissipation    p[5]  adjoint  1.483240230803e-05  FD  1.483240342469e-05  rel 7.53e-08  norm 1.17e-09
+  ibb2d: worst relative difference 2.81e-06 (kink-safe h_i above)
+ibm3d bgk: (40, 26, 26), 200 markers, steady in 9000 steps (62 s)
+  drag: J = 1.438211685795e+00, adjoint 10000 steps, residual 9.0e-14
+  dissipation: J = 2.248777737573e-01, adjoint 9900 steps, residual 8.9e-14
+  drag           p[0]  adjoint  1.317899237949e-01  FD  1.317899237853e-01  rel 7.29e-11  norm 3.61e-11
+  drag           p[1]  adjoint  2.614815414178e-01  FD  2.614815414109e-01  rel 2.62e-11  norm 2.57e-11
+  drag           p[2]  adjoint  2.659034395610e-01  FD  2.659034395523e-01  rel 3.28e-11  norm 3.28e-11
+  dissipation    p[0]  adjoint  6.359641173892e-03  FD  6.359641173774e-03  rel 1.86e-11  norm 8.98e-12
+  dissipation    p[1]  adjoint  1.255118621464e-02  FD  1.255118621206e-02  rel 2.05e-10  norm 1.95e-10
+  dissipation    p[2]  adjoint  1.317716534454e-02  FD  1.317716534111e-02  rel 2.61e-10  norm 2.61e-10
+  ibm3d: worst relative difference 2.61e-10 (h = 0.0001)
+summary (worst relative difference adjoint vs FD, per component):
+  ibm2d bgk  2.40e-07
+  ibm2d trt  5.09e-07
+  ibb2d bgk  2.81e-06
+  ibm3d bgk  2.61e-10
+worst difference relative to the largest gradient component, any objective: 5.73e-08
