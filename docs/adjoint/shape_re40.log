@@ -1,0 +1,32 @@
+re40: Re = 40.00, grid (400, 200), D = 20.0, 200 IBM markers, modes 2..10
+  eval   1  C_D = 1.807274  |dC_D/da| = 2.059e-01  flow 118000 + adjoint 55500 steps  625 s
+  eval   2  C_D = 1.768926  |dC_D/da| = 1.757e-01  flow 94000 + adjoint 56000 steps  535 s
+  eval   3  C_D = 1.634024  |dC_D/da| = 1.974e-01  flow 100000 + adjoint 56000 steps  432 s
+  eval   4  C_D = 1.563528  |dC_D/da| = 1.322e-01  flow 96000 + adjoint 55000 steps  428 s
+  eval   5  C_D = 1.522869  |dC_D/da| = 1.079e-01  flow 96000 + adjoint 55000 steps  480 s
+  eval   6  C_D = 1.479619  |dC_D/da| = 1.124e-01  flow 90000 + adjoint 55000 steps  533 s
+  eval   7  C_D = 1.467586  |dC_D/da| = 1.543e-01  flow 90000 + adjoint 55000 steps  551 s
+  eval   8  C_D = 1.449222  |dC_D/da| = 9.666e-02  flow 90000 + adjoint 55000 steps  541 s
+  eval   9  C_D = 1.458162  |dC_D/da| = 2.175e-01  flow 82000 + adjoint 55000 steps  429 s
+  eval  10  C_D = 1.442829  |dC_D/da| = 9.285e-02  flow 86000 + adjoint 55000 steps  432 s
+  eval  11  C_D = 1.439543  |dC_D/da| = 9.021e-02  flow 76000 + adjoint 55000 steps  452 s
+  eval  12  C_D = 1.434583  |dC_D/da| = 9.118e-02  flow 80000 + adjoint 55000 steps  517 s
+  eval  13  C_D = 1.430521  |dC_D/da| = 9.617e-02  flow 82000 + adjoint 55000 steps  482 s
+  eval  14  C_D = 1.426383  |dC_D/da| = 9.862e-02  flow 76000 + adjoint 55000 steps  391 s
+  eval  15  C_D = 1.425632  |dC_D/da| = 9.879e-02  flow 68000 + adjoint 55000 steps  419 s
+  eval  16  C_D = 1.425461  |dC_D/da| = 9.690e-02  flow 60000 + adjoint 55000 steps  587 s
+  eval  17  C_D = 1.425429  |dC_D/da| = 9.657e-02  flow 60000 + adjoint 55000 steps  569 s
+  eval  18  C_D = 1.425330  |dC_D/da| = 9.609e-02  flow 70000 + adjoint 55000 steps  516 s
+  eval  19  C_D = 1.425122  |dC_D/da| = 9.601e-02  flow 70000 + adjoint 55000 steps  415 s
+  eval  20  C_D = 1.425700  |dC_D/da| = 1.113e-01  flow 70000 + adjoint 55000 steps  404 s
+  eval  21  C_D = 1.425020  |dC_D/da| = 9.849e-02  flow 70000 + adjoint 55000 steps  404 s
+  eval  22  C_D = 1.424823  |dC_D/da| = 9.775e-02  flow 66000 + adjoint 55000 steps  393 s
+  eval  23  C_D = 1.424783  |dC_D/da| = 9.818e-02  flow 62000 + adjoint 55000 steps  369 s
+  eval  24  C_D = 1.424773  |dC_D/da| = 9.853e-02  flow 54000 + adjoint 55000 steps  344 s
+  eval  25  C_D = 1.424772  |dC_D/da| = 9.846e-02  flow 48000 + adjoint 55000 steps  345 s
+  eval  26  C_D = 1.424771  |dC_D/da| = 9.849e-02  flow 48000 + adjoint 55000 steps  404 s
+  eval  27  C_D = 1.424771  |dC_D/da| = 9.833e-02  flow 46000 + adjoint 55000 steps  523 s
+  eval  28  C_D = 1.424771  |dC_D/da| = 9.841e-02  flow 44000 + adjoint 55000 steps  514 s
+  eval  29  C_D = 1.424771  |dC_D/da| = 9.841e-02  flow 34000 + adjoint 55000 steps  391 s
+  CONVERGENCE: RELATIVE REDUCTION OF F <= FACTR*EPSMCH; C_D 1.807274 -> 1.424771
+  tip angles (front, back): 48.5, 54.7 degrees

@@ -8,8 +8,9 @@ IBM markers (or interpolated bounce-back links). Each evaluation: steady flow
 rule (lattiflow.shape); L-BFGS-B (scipy) drives the evaluations. Cases:
 
   stokes      Re = 0.48 in a large box (velocity U on the inlet, top and bottom,
-              pressure outlet), IBM markers: the minimum-drag profile of
-              Pironneau (1973), a fore-aft symmetric body with wedge-like ends
+              pressure outlet), IBM markers: Pironneau (1974) finds that the
+              unit-area profile of least drag has a front end shaped like a
+              90-degree wedge (in 3D, Pironneau 1973: 120-degree cones)
   stokes_ibb  the same with interpolated bounce-back: the cells inside the curve
               are a wall, re-rastered at every evaluation; the gradient is
               exact for the current raster (dq/dp), a raster change is a jump
@@ -33,8 +34,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 CASES = {
     #          grid        D    U      tau    centre x  modes markers iterations
-    "stokes": dict(shape=(256, 192), D=20.0, U=0.004, tau=1.0, cx=128.0, K=10, n=200, iters=40),
-    "stokes_ibb": dict(shape=(256, 192), D=20.0, U=0.004, tau=1.0, cx=128.0, K=10, n=200, iters=40,
+    # a2_bound: |a_2| <= a2_bound D / 2 (elongation); 0.3 stopped the Stokes run on the bound
+    "stokes": dict(shape=(256, 192), D=20.0, U=0.004, tau=1.0, cx=128.0, K=10, n=200, iters=40,
+                   a2_bound=0.6),
+    # raster jumps stall L-BFGS-B here (a 40-iteration run stalled at C_D 35.985 from evaluation 14 on)
+    "stokes_ibb": dict(shape=(256, 192), D=20.0, U=0.004, tau=1.0, cx=128.0, K=10, n=200, iters=12,
                        ibb=True),
     "re40": dict(shape=(400, 200), D=20.0, U=0.05, tau=0.575, cx=100.0, K=10, n=200, iters=40),
 }
@@ -123,20 +127,25 @@ def run(case):
         hist.append(dict(a=a.copy(), cd=cd, steps=n, adjoint_steps=r["steps"], gnorm=np.linalg.norm(g) / scale))
         say(f"  eval {len(hist):3d}  C_D = {cd:.6f}  |dC_D/da| = {np.linalg.norm(g) / scale:.3e}  "
             f"flow {n} + adjoint {r['steps']} steps  {time.time() - t0:.0f} s")
+        save(min(hist, key=lambda h: h["cd"])["a"])   # a run stopped early keeps its best shape
         return cd, g / scale
 
+    def save(a, final=False):
+        extra = dict(ux=s.velocity()[0], uy=s.velocity()[1]) if final else {}
+        np.savez(os.path.join(HERE, f"shape_{case}.npz"), a=a, a0=np.zeros(na), cd=[h["cd"] for h in hist],
+                 steps=[h["steps"] for h in hist], adjoint_steps=[h["adjoint_steps"] for h in hist],
+                 D=D, U=U, nu=nu, K=c["K"], center=fs.center, area=fs.area,
+                 angles=tip_angles(fs, np.concatenate([a, np.zeros(na)])), **extra)
+
     a0 = np.zeros(na)
-    lim = 0.3 * D / 2
-    res = minimize(fun, a0, jac=True, method="L-BFGS-B", bounds=[(-lim, lim)] * na,
+    lim = 0.3 * D / 2             # |a_k| <= 0.3 D / 2 for k > 2
+    lim2 = c.get("a2_bound", 0.3) * D / 2
+    res = minimize(fun, a0, jac=True, method="L-BFGS-B", bounds=[(-lim2, lim2)] + [(-lim, lim)] * (na - 1),
                    options=dict(maxiter=c["iters"], gtol=1e-6, ftol=1e-7))
     say(f"  {res.message}; C_D {hist[0]['cd']:.6f} -> {res.fun:.6f}")
-    p = np.concatenate([res.x, np.zeros(na)])
-    angle = tip_angles(fs, p)
+    angle = tip_angles(fs, np.concatenate([res.x, np.zeros(na)]))
     say(f"  tip angles (front, back): {angle[0]:.1f}, {angle[1]:.1f} degrees")
-    np.savez(os.path.join(HERE, f"shape_{case}.npz"), a=res.x, a0=a0, cd=[h["cd"] for h in hist],
-             steps=[h["steps"] for h in hist], adjoint_steps=[h["adjoint_steps"] for h in hist],
-             D=D, U=U, nu=nu, K=c["K"], center=fs.center, area=fs.area, angles=angle,
-             ux=s.velocity()[0], uy=s.velocity()[1])
+    save(res.x, final=True)
     log.close()
 
 
