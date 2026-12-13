@@ -1495,6 +1495,9 @@ class KokkosSolver final : public Solver {
       if (no.empty() && is_boundary(id) && table_host_(id).type == kBcOutflow)
         no = "Outflow boundaries (use a Pressure outlet)";
       if (no.empty() && is_boundary(id)) no = adjoint_unsupported_bc(table_host_(id));
+      for (std::size_t s = 0; no.empty() && with_scalars && is_boundary(id) && s < scalars_.size(); ++s)
+        if (table_host_(id).scalar_type[s] == kScFlux || table_host_(id).scalar_type[s] == kScRobin)
+          no = "Flux / Robin scalar boundaries";
     }
     return {f_, flags_, table_, table_host_, &ids_host_, cfg_, {force_[0], force_[1], force_[2]}, no};
   }

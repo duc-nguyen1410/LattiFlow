@@ -439,8 +439,7 @@ partial-slip wall with a fixed scalar flux and a free-slip wall with a Robin
 condition, gives density, velocity, populations, scalar and probes
 bit-identical to the one-device run (the test allows $10^{-12}$ on the GPU;
 the measured difference is 0 there too), and the same total mass to
-round-off ($1.1\times10^{-15}$ on 2 ranks; the test requires
-$< 10^{-13}$).
+round-off (at most $1.1\times10^{-15}$; the test requires $< 10^{-13}$).
 
 ## 8. Using it from Python and C++
 
@@ -509,7 +508,9 @@ units); call it before or after `build()`.
 - **Adjoint.** `Solver.adjoint`, `tangent_step` and `adjoint_step` reject
   free/partial slip, zero-gradient boundaries and inlet profiles with an
   error naming the boundary; only the walls, uniform inlets and pressure
-  outlets have an adjoint.
+  outlets have an adjoint. With scalars (the scalar adjoint) fixed-flux and
+  Robin scalar walls are rejected the same way; value, zero-flux and
+  outflow scalar boundaries have an adjoint.
 - **Slip walls are flat walls.** Free and partial slip find the wall normal
   from the neighbouring boundary cells, which is exact for walls aligned with
   the grid. On a staircase approximation of a curved or inclined wall the

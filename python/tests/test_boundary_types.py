@@ -192,6 +192,21 @@ def test_adjoint_rejects_profile():
         s.set_brinkman(np.zeros(s.shape))
 
 
+@pytest.mark.parametrize("kind,scalar_bc,match", [("wall", "flux", "Flux / Robin"),
+                                                  ("wall", "robin", "Flux / Robin"),
+                                                  ("free_slip", "value", "FreeSlip")])
+def test_scalar_adjoint_rejects_new_boundaries(kind, scalar_bc, match):
+    s = lattiflow.Solver((8, 8), device="cpu")
+    g = np.zeros((8, 8), np.uint8)
+    g[:, -1] = s.add_boundary(kind, scalar=1.0, scalar_bc=scalar_bc, scalar_transfer=0.1)
+    s.geometry = g
+    s.add_scalar(0.1)
+    with pytest.raises(RuntimeError, match=match):
+        s.set_brinkman(np.zeros((8, 8)))
+    with pytest.raises(RuntimeError, match=match):
+        s.tangent_step(np.zeros((8, 8, 9)), scalars=np.zeros((1, 8, 8, 5)))
+
+
 def test_unknown_kind_lists_new_names():
     s = lattiflow.Solver((8, 8), device="cpu")
     with pytest.raises(ValueError, match="free_slip"):
