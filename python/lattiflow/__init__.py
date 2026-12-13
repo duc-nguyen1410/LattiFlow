@@ -1,4 +1,4 @@
-"""Lattiflow: a lattice Boltzmann solver for GPUs and CPUs.
+"""Lattiflow: a lattice Boltzmann framework for GPUs and CPUs.
 
 Quick start::
 
