@@ -141,3 +141,8 @@ def test_errors():
     sh.set_markers(s, X, w)
     with pytest.raises(RuntimeError):
         s.adjoint(adj.dissipation())  # the plain adjoint does not know the markers
+    slip = s.add_boundary("free_slip")  # boundaries the adjoint does not cover are named
+    g[:, -1] = slip
+    s.geometry = g
+    with pytest.raises(RuntimeError, match="FreeSlip"):
+        sh.objective(s, None, (1, 0))
