@@ -223,6 +223,20 @@ $\sum h$ whatever $f$, $\alpha$ or $D_s$), and its mean is projected out like
 the flow's mass mode. $dJ/dD_s$ is unaffected ($\partial\Phi/\partial D_s$
 conserves $\sum h$).
 
+**Period-2 mode.** In a closed cavity with a porous design region (the heat
+sink of the guide, section 13) the step has an eigenvalue close to $-1$: the
+iterates alternate, the alternation decays by about $10^{-5}$ per step, and
+the one-step change stalled near $5\times10^{-5}$ after $2\times10^5$ steps
+while $dJ/d\alpha$ flipped by $1.5\times10^{-3}$ (relative) between
+consecutive steps. At each check the engine therefore takes one more step and
+continues from the mean $\bar\lambda = (\lambda_n + \lambda_{n+1})/2$; its
+residual $\Phi^{\mathsf T}(\bar\lambda) - \bar\lambda = (\lambda_{n+2} - \lambda_n)/2$
+is the two-step change, which is what `residual` reports. The same case then
+converges to $10^{-13}$ in 43 900 steps (heat sink at 10 cells per unit,
+$\mathrm{Gr}=640$, uniform $x = 0.5$; the gradient error is then about
+$10^3\times$ the tolerance). The flow-only engine keeps the
+one-step check.
+
 **Run.** Once `set_brinkman` or `set_diffusivity_field` is called on a solver
 with scalars, `run()` uses `CoupledStep` (the forward of this section); with
 $\alpha = 0$ and uniform $D$ it equals `StreamCollide` to round-off.
@@ -238,7 +252,16 @@ $\alpha = 0$ and uniform $D$ it equals `StreamCollide` to round-off.
   ([../adjoint/adjoint_step_check.py](../adjoint/adjoint_step_check.py));
 * steady gradients against central finite differences of steady states.
 
-Results: see [guide §12](../adjoint-guide.md#12-how-to-use-it-in-lattiflow).
+With scalars (`tests/test_scalar_adjoint.cpp`, `python/tests/test_scalar_adjoint.py`,
+[../adjoint/scalar_gradient_check.py](../adjoint/scalar_gradient_check.py)):
+the coupled step against `StreamCollide` ($\alpha = 0$, with buoyancy) and a
+uniform $D$ field against `add_scalar()`; dot-product tests for populations,
+$h$, $\alpha$, $D$, boundary values and scalar boundary values; steady
+gradients of Nusselt number, mean temperature, heat flux, point temperatures
+and a mixed objective against central differences.
+
+Results: see [guide §12](../adjoint-guide.md#12-how-to-use-it-in-lattiflow)
+and [§13](../adjoint-guide.md#13-scalars-buoyancy-and-heat-transfer-optimization).
 
 ## Limits
 
@@ -249,3 +272,7 @@ boundaries: these throw `std::logic_error`.
 The Brinkman field is in lattice units; $\alpha = 2$ exactly makes the
 reported velocity $(\mathbf j^* - \mathbf F_b/2)/(\rho(1-\alpha/2))$ undefined
 (the step itself is fine).
+Scalars: no scalar flux (Neumann value) boundary; the per-cell diffusivity
+is a per-cell relaxation rate, with no special treatment of a jump in $D$
+between cells (the adjoint is exact for the step as written; the step's
+accuracy at such interfaces was not measured).
