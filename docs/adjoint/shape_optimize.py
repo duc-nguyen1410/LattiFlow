@@ -130,12 +130,11 @@ def run(case):
         save(min(hist, key=lambda h: h["cd"])["a"])   # a run stopped early keeps its best shape
         return cd, g / scale
 
-    def save(a, final=False):
-        extra = dict(ux=s.velocity()[0], uy=s.velocity()[1]) if final else {}
+    def save(a):
         np.savez(os.path.join(HERE, f"shape_{case}.npz"), a=a, a0=np.zeros(na), cd=[h["cd"] for h in hist],
                  steps=[h["steps"] for h in hist], adjoint_steps=[h["adjoint_steps"] for h in hist],
                  D=D, U=U, nu=nu, K=c["K"], center=fs.center, area=fs.area,
-                 angles=tip_angles(fs, np.concatenate([a, np.zeros(na)])), **extra)
+                 angles=tip_angles(fs, np.concatenate([a, np.zeros(na)])))
 
     a0 = np.zeros(na)
     lim = 0.3 * D / 2             # |a_k| <= 0.3 D / 2 for k > 2
@@ -145,7 +144,7 @@ def run(case):
     say(f"  {res.message}; C_D {hist[0]['cd']:.6f} -> {res.fun:.6f}")
     angle = tip_angles(fs, np.concatenate([res.x, np.zeros(na)]))
     say(f"  tip angles (front, back): {angle[0]:.1f}, {angle[1]:.1f} degrees")
-    save(res.x, final=True)
+    save(res.x)
     log.close()
 
 
