@@ -295,6 +295,75 @@ def jacobian_vector(fmap, x, v, steps, fx=None, eps=1e-7):
     return (fmap(x + h * v, steps) - fx) / h
 
 
+def _full(fmap, v):
+    """Flow state v (active cells) as populations on the full grid, 0 elsewhere."""
+    if len(fmap.fields) > 1:
+        raise NotImplementedError("the exact tangent and adjoint cover the flow only (no scalars)")
+    p = _np.zeros(fmap._full[-1].shape)
+    p[fmap.active] = _host(v).reshape(-1, p.shape[-1])
+    return p
+
+
+def tangent(fmap, x, v, steps):
+    """DF^steps(x) v, exact: forward-mode differentiation of the time step
+    (:meth:`lattiflow.Solver.tangent_steps`), the counterpart of
+    :func:`jacobian_vector` without its finite-difference error."""
+    fmap.set_state(x)
+    out = fmap.solver.tangent_steps(_full(fmap, v), int(steps))
+    return _xp(v).asarray(out[fmap.active].ravel())
+
+
+def vector_jacobian(fmap, x, w, steps, checkpoints=20):
+    """(DF^steps(x))^T w: the transpose of :func:`tangent`, by the unsteady
+    discrete adjoint (:meth:`lattiflow.Solver.adjoint_steps`, binomial
+    checkpointing with ``checkpoints`` stored states). Same array type as w."""
+    fmap.set_state(x)
+    lam, _, _ = fmap.solver.adjoint_steps(_full(fmap, w), int(steps), checkpoints=checkpoints)
+    return _xp(w).asarray(lam[fmap.active].ravel())
+
+
+@dataclass
+class OptimalPerturbation:
+    gain: float            # largest singular value of DF^steps(x): max |DF v| / |v|
+    v: _np.ndarray         # optimal initial perturbation, |v| = 1
+    response: _np.ndarray  # DF^steps(x) v
+    products: int          # number of tangent + adjoint pairs used
+    converged: bool
+
+
+def optimal_perturbation(fmap, x, steps, max_iter=50, tol=1e-8, checkpoints=20, seed=0):
+    """Transient growth: the largest singular value of the linearized flow map
+    DF^steps(x) and its right singular vector (Euclidean norm of the
+    populations): the largest eigenpair of (DF)^T DF by Lanczos
+    (``scipy.sparse.linalg.eigsh``, at most ``max_iter`` restarts, relative
+    tolerance ``tol``), each product one :func:`tangent` and one
+    :func:`vector_jacobian`. In a closed domain the total-mass component is
+    projected out (:meth:`FlowMap.project`)."""
+    import scipy.sparse.linalg as sla  # noqa: PLC0415
+
+    count = [0]
+
+    def jtj(v):
+        count[0] += 1
+        v = _host(fmap.project(_np.asarray(v).ravel()))
+        return _host(fmap.project(vector_jacobian(fmap, x, tangent(fmap, x, v, steps), steps, checkpoints)))
+
+    n = fmap.n_flow
+    op = sla.LinearOperator((n, n), matvec=jtj, dtype=float)
+    v0 = _host(fmap.project(_np.random.default_rng(seed).standard_normal(n)))
+    try:
+        lam, vec = sla.eigsh(op, k=1, which="LA", v0=v0, tol=tol, maxiter=max_iter)
+        converged = True
+    except sla.ArpackNoConvergence as e:
+        lam, vec, converged = e.eigenvalues, e.eigenvectors, False
+        if len(lam) == 0:
+            return OptimalPerturbation(0.0, v0 / _np.linalg.norm(v0), None, count[0], False)
+    v = _host(fmap.project(vec[:, 0]))
+    v /= _np.linalg.norm(v)
+    jv = tangent(fmap, x, v, steps)
+    return OptimalPerturbation(float(_np.linalg.norm(jv)), v, jv, count[0], converged)
+
+
 # ----------------------------------------------------------------------
 # GMRES with hookstep and trust region (port of DECS ecs_core/krylov.py)
 # ----------------------------------------------------------------------

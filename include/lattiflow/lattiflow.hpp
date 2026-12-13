@@ -372,6 +372,32 @@ struct AdjointStep {
   std::vector<double> boundary;     // (256, 4), as AdjointResult::boundary_gradient
 };
 
+// Unsteady adjoint (Solver::unsteady_adjoint, docs/adjoint-guide.md §13): from
+// the current state f*_0, run f*_n+1 = Phi(f*_n) for n < steps = N and take
+//   J = s * sum_{n = average_from}^{N} j(f*_n) + j_final(f*_N) + <final_adjoint, f*_N>
+// j and j_final are Objectives as above, evaluated at the state f*_n as
+// Solver::objective() does; s = 1 / (N - average_from + 1) if average, else 1.
+// The forward states are recomputed from `checkpoints` stored ones (binomial
+// checkpointing, revolve); checkpoints >= N + 1 stores every state.
+struct UnsteadyOptions {
+  int steps = 1;
+  int average_from = 1;  // first sample n of the running objective (0..steps)
+  bool average = true;   // s = 1 / number of samples (else 1: a sum)
+  int checkpoints = 20;  // states kept in device memory (>= 1), the initial one included
+  bool gradient = true;  // false: J only (one forward run, nothing stored)
+  Objective final_objective;         // j_final (empty: none)
+  std::vector<double> final_adjoint;  // cotangent of f*_N, (nx, ny, nz, q) (empty: none)
+};
+
+struct UnsteadyResult {
+  double objective = 0.0;
+  std::vector<double> gradient;           // dJ/dalpha, (nx, ny, nz)
+  std::vector<double> boundary_gradient;  // dJ/d(u_x, u_y, u_z, density) of each id, (256, 4)
+  std::vector<double> initial;            // dJ/df*_0, (nx, ny, nz, q); 0 on boundary cells
+  long long forward_steps = 0;            // time steps run, recomputations included
+  int checkpoints = 0;                    // states stored at most
+};
+
 // RAII wrapper: initialize() on construction, finalize() on destruction.
 class ScopeGuard {
  public:
@@ -703,6 +729,25 @@ class Solver {
   virtual AdjointStep adjoint_step(const std::vector<double>& w,
                                    const std::string& part = "step") const {
     no_adjoint("adjoint_step");
+    return {};
+  }
+  // Unsteady adjoint of options.steps time steps from the current state (which
+  // is not changed): J of the running objective obj and options' final terms,
+  // dJ/dalpha, dJ/d(boundary values) and dJ/d(initial populations). With an
+  // empty obj and options.final_adjoint = w, `initial` is the vector-Jacobian
+  // product (dF^N)^T w of the N-step map, and `gradient`, `boundary` its
+  // parameter parts.
+  virtual UnsteadyResult unsteady_adjoint(const Objective& obj, const UnsteadyOptions& options) const {
+    no_adjoint("unsteady_adjoint");
+    return {};
+  }
+  // N-step tangent: the change of the populations after `steps` steps from the
+  // current state for a change v of the populations (0 on boundary cells),
+  // dalpha of the Brinkman field and dboundary (256, 4) of the boundary values.
+  virtual std::vector<double> tangent_steps(const std::vector<double>& v, int steps,
+                                            const std::vector<double>& dalpha = {},
+                                            const std::vector<double>& dboundary = {}) const {
+    no_adjoint("tangent_steps");
     return {};
   }
 
