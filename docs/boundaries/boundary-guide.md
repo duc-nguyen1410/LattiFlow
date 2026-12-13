@@ -418,10 +418,12 @@ $2.4\times10^{-14}$ on D2Q9, D3Q19 and D3Q27 in double precision, $1.8$ to
 $3.6\times10^{-4}$ in single. Partial slip, the parabolic inlet and the
 zero-gradient outlet give the same numbers on D3Q19 as on D2Q9 (free-slip
 channel with a zero-gradient outlet: flux constant to $2.1\times10^{-14}$).
-Scalar walls in single precision: $6.0\times10^{-4}$ (D2Q9) and
-$1.1\times10^{-3}$ (D3Q19) for the fixed flux, at most $2.3\times10^{-4}$
-for Robin; rounding of the small per-step increments over the diffusion
-time. `tests/test_refined.cpp`, interfaces crossing the boundaries: partial
+Scalar walls after $10H^2/D$ steps: in double precision $5.5\times10^{-11}$
+(fixed flux) and at most $5.2\times10^{-13}$ (Robin) on both lattices; in
+single precision $6.0\times10^{-4}$ (D2Q9) and $1.1\times10^{-3}$ (D3Q19)
+for the fixed flux, at most $2.3\times10^{-4}$ for Robin, the same as after
+$6H^2/D$ steps: rounding of the small per-step increments over the
+diffusion time, not a transient. `tests/test_refined.cpp`, interfaces crossing the boundaries: partial
 slip $l_s = 4$ with a level-1 band across both walls or the lower half
 refined, $1.5$ and $1.7\times10^{-4}$ of $u_{max}$ (uniform grid
 $1.8\times10^{-4}$); wall + free-slip half channel $9.8$ and
@@ -430,7 +432,15 @@ lower half of the inlet refined, flux constant to $5.6\times10^{-14}$ and
 shape $1.7\times10^{-3}$; a zero-gradient outlet on level 1 behind a
 free-slip channel, flux constant through both levels to
 $1.2\times10^{-10}$ and density steady; fixed-flux scalar wall along an
-interface, $3.1\times10^{-7}$.
+interface, $3.1\times10^{-7}$. `tests/test_mpi.cpp` (1, 2 and 4 ranks on
+the CPU, 2 on the GPU): a D2Q9 channel with the parabolic inlet at amplitude
+0.8 and the zero-gradient outlet on the first and last slabs, a
+partial-slip wall with a fixed scalar flux and a free-slip wall with a Robin
+condition, gives density, velocity, populations, scalar and probes
+bit-identical to the one-device run (the test allows $10^{-12}$ on the GPU;
+the measured difference is 0 there too), and the same total mass to
+round-off ($1.1\times10^{-15}$ on 2 ranks; the test requires
+$< 10^{-13}$).
 
 ## 8. Using it from Python and C++
 
