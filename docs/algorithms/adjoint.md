@@ -143,6 +143,90 @@ mass. Derivatives with respect to boundary values that change the mass
 (normal inflow without an outlet pressure) are then not meaningful;
 `AdjointResult::mass_mode` says when this applies.
 
+## Scalars and buoyancy — `scalar_adjoint.hpp`, `scalar_adjoint_solver.hpp`
+
+With scalars (D2Q5 / D3Q7 populations $h_s$, [scalar.md](scalar.md)) the state
+is $(f^*, h^*_s)$ and the step of a fluid cell, as `StreamCollide` fuses it, is
+
+$$
+\begin{aligned}
+f &= P(f^*), \quad h_s = P_s(h^*_s), \qquad
+C_s = \textstyle\sum_k h^*_{s,k}(\mathbf x), \\
+\mathbf F_b &= \mathbf f_b + \textstyle\sum_{s<n_b} \mathbf b_s C_s, \qquad \mathbf b_s = -\mathbf g\beta_s, \\
+f^{*\prime} &= C(f, \mathbf F_b, \alpha), \qquad \mathbf j = \rho\mathbf u, \\
+h^{*\prime}_{s,k} &= h_{s,k} - \omega_s(\mathbf x)\big(h_{s,k} - w_k c_s(1 + \mathbf c_k\cdot\mathbf j/c_s^2)\big),
+\quad c_s = \textstyle\sum_k h_{s,k},
+\quad \omega_s = \frac{1}{D_s(\mathbf x)/c_s^2 + 1/2}.
+\end{aligned}
+$$
+
+$C_s$ is the value the buoyancy force uses: the solver stores the previous
+step's $\sum_k h_{s,k}$, which equals $\sum_k h^*_{s,k}$ of the state because
+the scalar collision conserves $\sum_k h$ (they differ by round-off, checked
+below). $\mathbf j$ is the mass flux of the Brinkman cell (half force and drag
+included), $\mathbf u = s\mathbf v$ of `brinkman_moments`. $D_s(\mathbf x)$ is
+the **per-cell diffusivity**, the second design field
+(`set_diffusivity_field`), uniform $=$ `add_scalar()`'s value by default.
+Scalar boundaries (pull, half-way, at a fluid cell whose upstream neighbour
+$\mathbf x - \mathbf c_i$ is a boundary): zero flux $h_i = h^*_{\bar i}$,
+value $h_i = -h^*_{\bar i} + 2w_iC_w$, outflow $h_i = h^*_i$ (own cell).
+
+The transpose, per cell, from the adjoints $\mu$ of $f^{*\prime}$ and $\eta_s$ of
+$h^{*\prime}_s$ (`CoupledAdjointCollide`):
+
+* scalar collision (`scalar_collide_adjoint`): with $e_k = \omega_s\eta_k$,
+  $\bar c = \sum_k e_k w_k(1 + \mathbf c_k\cdot\mathbf j/c_s^2)$,
+  $\bar h_i = (1-\omega_s)\eta_i + \bar c$,
+  $\bar{\mathbf j} \mathrel{+}= \sum_k e_k w_k c\,\mathbf c_k/c_s^2$,
+  $\bar\omega_s = -\sum_k \eta_k(h_k - h^{\text{eq}}_k)$ and
+  $\partial J/\partial D_s = \bar\omega_s\,(-\omega_s^2/c_s^2)$;
+* $\mathbf j = \rho\mathbf u$ (`mass_flux_adjoint`): $\bar\rho = \bar{\mathbf j}\cdot\mathbf u$,
+  $\bar{\mathbf u} = \rho\bar{\mathbf j}$, through `moments_adjoint` into $\bar f$,
+  $\bar\alpha$ and $\bar{\mathbf F}_b$;
+* flow collision: `brinkman_collide_adjoint`, now also returning $\bar{\mathbf F}_b$
+  (the optional `Fbb` output: $\mathbf F_b$ enters $\mathbf F$ directly and
+  $\mathbf v$ as $\mathbf F_b/2\rho$);
+* buoyancy: $\bar C_s = \mathbf b_s\cdot\bar{\mathbf F}_b$, added to every
+  $\lambda_{s,k}(\mathbf x)$ of the same cell (it is a function of $h^*$, not of $h$).
+
+Then `AdjointStream` ($P^{\mathsf T}$, unchanged) and `ScalarAdjointStream`
+($P_s^{\mathsf T}$): $\lambda_{s,k}(\mathbf x) = \nu_{s,k}(\mathbf x + \mathbf c_k)$ for a
+fluid neighbour; at a boundary neighbour, with $i = \bar k$: zero flux
+$\lambda_k \mathrel{+}= \nu_i$, value $\lambda_k \mathrel{-}= \nu_i$ and
+$\partial J/\partial C_w \mathrel{+}= 2w_i\nu_i$, outflow $\lambda_i \mathrel{+}= \nu_i$;
+then $+\bar C_s + g_{\text{post},s}$.
+
+**Objectives** (`CoupledObjectiveSum` / `CoupledObjectiveSeed`). The flow
+per-cell terms are evaluated with the buoyant $\mathbf F_b(\mathbf x)$, so they
+seed $h^*$ through $C_s$; the force term is `ObjectiveSum`'s. Scalar terms:
+
+$$
+J_s = \sum_s\sum_{\mathbf x}\big[w_s c_s + \mathbf q_s\cdot\mathbf F_s\big]
+ + \kappa\, Q, \qquad
+\mathbf F_s = (1 - \tfrac{\omega_s}{2})\textstyle\sum_k \mathbf c_k h_{s,k} + \tfrac{\omega_s}{2} c_s\mathbf j,
+\qquad Q = \sum_{\text{links into id}} (h_{\text{in}} - h^*_{\text{out}}),
+$$
+
+with $c_s$ the pre-collision value (what `scalar()` reports), $\mathbf F_s$ the
+scalar flux of the cell (mean of the pre- and post-collision first moments:
+advective plus diffusive) and $Q$ the net amount of scalar entering the fluid
+from boundary `scalar_flux_id` per step (the heat rate of a heated wall).
+Python builders: `mean_scalar`, `scalar_at`, `scalar_flux`, `boundary_flux`,
+`nusselt` ($Q L/(A D\Delta T)$).
+
+**Steady adjoint and conserved modes.** `ScalarAdjointEngine::adjoint` runs
+the same fixed point as the flow-only engine on $(\lambda, \eta_s)$. The
+total of scalar $s$ is conserved when no boundary in the geometry holds it at
+a value or lets it out; then $(\mathbf 0, \mathbf 1_{h_s})$ is a left
+eigenvector of the step with eigenvalue 1 (the scalar collision conserves
+$\sum h$ whatever $f$, $\alpha$ or $D_s$), and its mean is projected out like
+the flow's mass mode. $dJ/dD_s$ is unaffected ($\partial\Phi/\partial D_s$
+conserves $\sum h$).
+
+**Run.** Once `set_brinkman` or `set_diffusivity_field` is called on a solver
+with scalars, `run()` uses `CoupledStep` (the forward of this section); with
+$\alpha = 0$ and uniform $D$ it equals `StreamCollide` to round-off.
+
 ## Checks — `tests/test_adjoint.cpp`, `python/tests/test_adjoint.py`
 
 * dot-product tests $\langle Jv, w\rangle = \langle v, J^{\mathsf T}w\rangle$
@@ -158,7 +242,7 @@ Results: see [guide §12](../adjoint-guide.md#12-how-to-use-it-in-lattiflow).
 
 ## Limits
 
-Uniform `Solver` on one device. Not with MPI, the refined solver, scalars, a
+Uniform `Solver` on one device. Not with MPI, the refined solver, a
 phase field, IBM bodies, porous zones (use the Brinkman field), interpolated
 (curved) walls, the Smagorinsky model, MRT, HRR or convective `Outflow`
 boundaries: these throw `std::logic_error`.

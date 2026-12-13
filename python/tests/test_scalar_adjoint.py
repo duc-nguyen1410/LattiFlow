@@ -76,13 +76,15 @@ class Case:
             g[:, 0] = g[:, -1] = self.wall
             g[0, :] = self.heater
             g[-1, :] = self.cold
-            s.gravity = (0.0, -1e-4)
+            s.gravity = (0.0, -1e-3)  # Ra = g beta dT L^3 / (nu D) ~ 550, steady
             s.set_buoyancy(0, 1.0, 0.5)
         s.geometry = g
         s.set_scalar(0.5 if self.kind == "natural" else 0.0)
         s.set_brinkman(self.alpha if alpha is None else alpha)
         s.set_diffusivity_field(self.diff if diff is None else diff)
-        return steady(s)
+        # closed box: round-off moves the mass by ~1e-14 per step, so the state
+        # settles only to ~1e-13 (as in test_adjoint.py)
+        return steady(s, tol=1e-12 if self.kind == "natural" else 1e-14)
 
 
 def objectives(s, case):
@@ -93,7 +95,8 @@ def objectives(s, case):
                           diffusivity=D, delta=case.t_hot)
     mask = np.zeros(sh, bool)
     mask[sh[0] // 2:] = True
-    pts = [(sh[0] // 2, sh[1] // 2) + (sh[2] // 2,) * (len(sh) == 3), (sh[0] - 3, 2) + (1,) * (len(sh) == 3)]
+    extra = (sh[2] // 2,) if len(sh) == 3 else ()
+    pts = [(sh[0] // 2, sh[1] // 2) + extra, (sh[0] - 3, 2) + extra]
     out = {
         "nusselt": nu_wall,
         "mean_T": adj.mean_scalar(s, mask),
@@ -111,39 +114,51 @@ def check(fd, ad, what):
     return err
 
 
-def fd4(f, eps=EPS):
-    return (8 * (f(eps) - f(-eps)) - (f(2 * eps) - f(-2 * eps))) / (12 * eps)
-
-
 def run_case(kind, shape, collision, names):
+    """Adjoint vs fd4 for every objective in ``names`` (None: all); each
+    perturbed steady state is solved once and evaluated for all objectives.
+    Returns [(rel. error, what)]."""
     case = Case(kind, shape, collision)
     s = case.solve()
     objs = objectives(s, case)
     names = list(objs) if names is None else names
-    cells = [tuple(int(a.start) + 1 for a in case.block[:2]) + (1,) * (len(shape) - 2),
-             tuple(int(a.stop) - 2 for a in case.block[:2]) + (0,) * (len(shape) - 2)]
+    res = {}
     for name in names:
         r = s.adjoint(objs[name], tolerance=1e-13, check_every=50)
         assert r["converged"], name
-        J = lambda sim: sim.objective(objs[name])
-        for c in cells:
-            def fa(e, c=c):
-                a = case.alpha.copy()
-                a[c] += e
-                return J(case.solve(alpha=a))
+        res[name] = r
+    cells = [tuple(int(a.start) + 1 for a in case.block[:2]) + (1,) * (len(shape) - 2),
+             tuple(int(a.stop) - 2 for a in case.block[:2]) + (0,) * (len(shape) - 2)]
 
-            def fdd(e, c=c):
-                d = case.diff.copy()
-                d[c] += e
-                return J(case.solve(diff=d))
+    def fd_all(solve):  # fd4 of every objective for one perturbation
+        eps = EPS if kind == "forced" else 1e-3  # closed box: state settles to ~1e-13 only
+        Js = {e: case.solve(**solve(e)) for e in (eps, -eps, 2 * eps, -2 * eps)}
+        Js = {e: {n: sim.objective(objs[n]) for n in names} for e, sim in Js.items()}
+        return {n: (8 * (Js[eps][n] - Js[-eps][n]) - (Js[2 * eps][n] - Js[-2 * eps][n])) / (12 * eps)
+                for n in names}
 
-            check(fd4(fa), r["gradient"][c], f"{kind} {collision} {name} dJ/dalpha{c}")
-            check(fd4(fdd), r["diffusivity_gradient"][(0,) + c], f"{kind} {collision} {name} dJ/dD{c}")
-        check(fd4(lambda e: J(case.solve(t_hot=case.t_hot + e))),
-              r["scalar_boundary_gradient"][case.heater, 0], f"{kind} {collision} {name} dJ/dT_hot")
-        if kind == "forced":
-            check(fd4(lambda e: J(case.solve(u_in=case.u_in + e))),
-                  r["boundary_gradient"][case.inlet, 0], f"{kind} {collision} {name} dJ/du_in")
+    def bump(field, c):
+        def f(e):
+            a = getattr(case, field).copy()
+            a[c] += e
+            return {"alpha" if field == "alpha" else "diff": a}
+        return f
+
+    tests = []
+    for c in cells:
+        tests.append((f"dJ/dalpha{c}", bump("alpha", c), lambda r, c=c: r["gradient"][c]))
+        tests.append((f"dJ/dD{c}", bump("diff", c), lambda r, c=c: r["diffusivity_gradient"][(0,) + c]))
+    tests.append(("dJ/dT_hot", lambda e: {"t_hot": case.t_hot + e},
+                  lambda r: r["scalar_boundary_gradient"][case.heater, 0]))
+    if kind == "forced":
+        tests.append(("dJ/du_in", lambda e: {"u_in": case.u_in + e},
+                      lambda r: r["boundary_gradient"][case.inlet, 0]))
+    errs = []
+    for what, solve, pick in tests:
+        fd = fd_all(solve)
+        for n in names:
+            errs.append((check(fd[n], pick(res[n]), f"{kind} {collision} {n} {what}"), f"{n} {what}"))
+    return errs
 
 
 @pytest.mark.parametrize("collision", ["bgk", "trt"])
