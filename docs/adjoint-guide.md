@@ -37,7 +37,8 @@ python docs/adjoint/adjoint_demo.py      # needs numpy and matplotlib; about 3 s
 12. [How to use it in Lattiflow](#12-how-to-use-it-in-lattiflow)
 13. [Unsteady adjoint and checkpointing](#13-unsteady-adjoint-and-checkpointing)
 14. [Scalars, buoyancy and heat-transfer optimization](#14-scalars-buoyancy-and-heat-transfer-optimization)
-15. [References](#15-references)
+15. [Shape sensitivities](#15-shape-sensitivities)
+16. [References](#16-references)
 
 ---
 
@@ -966,7 +967,223 @@ between $\bar x = 0$ and $\bar x = 10^{-3}$, so this explanation would fit.
 - **Heat-transfer optimization.** `heat_topology_optimize` does not yet
   converge at large conductivity penalties (section 14.5).
 
-## 15. References
+## 15. Shape sensitivities
+
+Topology optimization (§9) moves a porous field; shape optimization moves a
+body's boundary. In a lattice Boltzmann solver a staircase wall cannot move
+smoothly, since a cell is either fluid or solid. Two boundary treatments do
+depend smoothly on where the wall is, and Lattiflow differentiates both:
+
+* **IBM markers.** The body is a set of Lagrangian markers $\mathbf X_m$ with
+  weights $w_m$ (patch length in 2D, area in 3D). They enforce no-slip with a
+  force spread by a smooth kernel, so the flow depends smoothly on
+  $\mathbf X_m$.
+* **Interpolated bounce-back.** Each wall link has a fraction $q_l$, the
+  distance from the fluid cell to the wall in units of $|\mathbf c_k|$, and
+  Bouzidi's rule (Bouzidi et al. 2001) interpolates with it. When the body
+  moves, $q_l$ changes, as long as no cell changes between fluid and solid.
+
+The shape parameters $p$ (Fourier coefficients of a curve, say) enter through
+$\mathbf X_m(p)$, $w_m(p)$ and $q_l(p)$. The adjoint returns
+$\partial J/\partial\mathbf X_m$, $\partial J/\partial w_m$ and
+$\partial J/\partial q_l$, and the chain rule gives
+$dJ/dp = \sum_m \bar{\mathbf X}_m\cdot\partial\mathbf X_m/\partial p +
+\sum_m\bar w_m\,\partial w_m/\partial p + \sum_l\bar q_l\,\partial q_l/\partial p$.
+One adjoint solve gives the derivatives with respect to every marker and every
+link at once.
+
+### 15.1 The step, as the code computes it
+
+One step with markers is $f^*_{n+1} = C\big(P(f^*_n, q),\ \mathbf F_b +
+\mathbf g\big)$. Here $P$ is streaming plus boundaries, with Bouzidi's rule on
+the links:
+
+$$
+f_i(\mathbf x) = \begin{cases} 2q\,f^*_k(\mathbf x) + (1-2q)\,f^*_k(\mathbf x-\mathbf c_k), & q < \tfrac12,\\[2pt]
+\dfrac{1}{2q}f^*_k(\mathbf x) + \dfrac{2q-1}{2q}f^*_i(\mathbf x), & q \ge \tfrac12,\end{cases}
+\qquad i = \bar k .
+$$
+
+When $\mathbf x-\mathbf c_k$ is not fluid, plain bounce-back is used instead.
+The IBM force $\mathbf g$ is multi-direct forcing with $K = 4$ iterations, the
+same formulas as Lattiflow's IBM (`ibm.hpp`). At the cells near the markers:
+
+$$
+\begin{aligned}
+\mathbf u_0 &= (\mathbf j + \mathbf F_b/2)/\rho, \qquad \mathbf g^0 = 0,\\
+\mathbf u^k_m &= \textstyle\sum_{\mathbf x}\delta_m(\mathbf x)\,\big(\mathbf u_0 + \mathbf g^k/2\rho\big),\qquad
+\Delta\mathbf F^k_m = 2\rho_m(\mathbf U - \mathbf u^k_m),\quad \rho_m = \textstyle\sum_{\mathbf x}\delta_m\rho,\\
+\mathbf g^{k+1} &= \mathbf g^k + \textstyle\sum_m w_m\,\Delta\mathbf F^k_m\,\delta_m(\mathbf x),
+\end{aligned}
+$$
+
+and the collision (Guo forcing) uses $\mathbf F_b + \mathbf g^K$. The kernel is
+$\delta_m(\mathbf x) = \prod_a \phi(X_{m,a} - x_a)$, with $\phi$ Peskin's
+4-point function (Peskin 2002). $\phi$ and $\phi'$ are continuous everywhere
+(both vanish at $|r| = 2$). $\phi''$ jumps at $|r| = 0$ and $|r| = 1$, so the
+step is $C^1$ in $\mathbf X$ but not $C^2$. The adjoint uses the exact
+derivative. The finite-difference checks use a step small enough that the
+kinks of $\phi''$ hardly affect them (§15.3). The force of the flow on the
+body is $-\sum_m w_m\mathbf F_m$, with $\mathbf F_m = \sum_k\Delta\mathbf F^k_m$.
+
+### 15.2 The adjoint
+
+The adjoint transposes each kernel in reverse order (`shape_adjoint.hpp`,
+[algorithms/adjoint.md](algorithms/adjoint.md)):
+
+1. Adjoint collision. At the cells near the markers this also gives the
+   adjoint of the cell force, $\bar{\mathbf g}^K = \sum_i\lambda_i\,\partial
+   C_i/\partial\mathbf F$, plus $\partial J/\partial\mathbf F$.
+2. The forcing iterations backwards, for $k = K-1, \dots, 0$:
+   $$
+   \overline{\Delta\mathbf F}{}^k_m = \bar{\mathbf F}_m + w_m\textstyle\sum_{\mathbf x}\delta_m\bar{\mathbf g}^{k+1},\quad
+   \bar{\mathbf u}^k_m = -2\rho_m\overline{\Delta\mathbf F}{}^k_m,\quad
+   \bar{\mathbf g}^k = \bar{\mathbf g}^{k+1} + \textstyle\sum_m\delta_m\bar{\mathbf u}^k_m/2\rho .
+   $$
+   The same loop accumulates $\bar w_m$, $\bar\rho_m$, $\bar{\mathbf u}_0$ and
+   $\bar{\mathbf X}_m$. The marker adjoint collects the
+   $\nabla\delta_m$ terms of spreading, interpolation and $\rho_m$:
+   $$
+   \bar{\mathbf X}_m \mathrel{+}= \textstyle\sum_{\mathbf x}\nabla\delta_m\,\big[w_m\Delta\mathbf F^k_m\cdot\bar{\mathbf g}^{k+1}
+   + \bar{\mathbf u}^k_m\cdot(\mathbf u_0 + \mathbf g^k/2\rho)\big] .
+   $$
+3. Adjoint streaming, then the link correction. Plain bounce-back on each
+   link is replaced by the transpose of Bouzidi's rule, and the link adjoint is
+   $\bar q_l = \nu_i\,\partial f_i/\partial q$, where
+   $\partial f_i/\partial q = 2\big(f^*_k(\mathbf x) - f^*_k(\mathbf x-\mathbf c_k)\big)$
+   for $q < 1/2$ and $(f^*_i - f^*_k)/(2q^2)$ for $q \ge 1/2$. The rule is
+   continuous at $q = 1/2$, but the two branches have different slopes there:
+   this kink is the only point where the link part is not differentiable.
+
+The steady adjoint (§8) iterates this step to its fixed point and then takes
+one final step for the gradient. The objective can be any objective of §12;
+its wall-force term uses the interpolated links. A marker-force term
+$\mathbf e\cdot(-\sum_m w_m\mathbf F_m)$ is added for drag and lift of an IBM
+body.
+
+### 15.3 Checks
+
+| check | result |
+|---|---|
+| one-step dot-product test for populations, marker positions, marker weights and link fractions; D2Q9 (circle, 36 markers, 32 links) and D3Q19 (sphere, 90 markers, 96 links), BGK and TRT, CPU and GPU (`tests/test_shape_adjoint.cpp`) | worst $2.8 \cdot 10^{-14}$ |
+| shape gradient against 4th-order central differences, IBM body: 6 Fourier coefficients ($k = 2..4$) of a body of fixed area, objectives drag, lift, pressure drop, dissipation; D2Q9, BGK and TRT, 96 × 56 channel ([`shape_fd_check.py`](adjoint/shape_fd_check.py), output [`shape_fd_check.txt`](adjoint/shape_fd_check.txt)) | 48 derivatives, worst relative difference $2.4 \cdot 10^{-7}$ (BGK), $5.1 \cdot 10^{-7}$ (TRT) |
+| the same body as interpolated bounce-back, 158 links on a fixed raster ($q$ from 0.025 to 0.992); drag (momentum exchange), pressure drop, dissipation | 18 derivatives; 15 within $6.3 \cdot 10^{-7}$. Three small pressure-drop components (25 to 125 times smaller than the largest) differ by $1.3$, $1.1$ and $2.8 \cdot 10^{-6}$; relative to the largest component of each gradient, the worst difference is $5.7 \cdot 10^{-8}$ |
+| D3Q19, an ellipsoid of 200 markers, its 3 semi-axes; drag and dissipation | 6 derivatives, worst $2.6 \cdot 10^{-10}$ |
+| `python/tests/test_shape.py`: Fourier-body Jacobians against complex step, the one-step transpose through Python (BGK, TRT), small IBM and interpolated-link gradients against finite differences, rejected inputs (bad links, plain `adjoint()` with markers, a free-slip wall) | pass |
+
+The finite differences limit these numbers, not the adjoint. A difference
+of $J$ at $h = 10^{-4}$ carries the round-off of $J$ itself. The pressure drop
+is a difference of two pressures near 1/3 and is known to a few $10^{-16}$, so
+a gradient component of $3 \cdot 10^{-6}$ cannot be resolved better than about
+$10^{-6}$ relative. A smaller step makes these components worse, not better
+($h \approx 4 \cdot 10^{-5}$ gives $9.7 \cdot 10^{-6}$ for the same component;
+with $h = 2 \cdot 10^{-5}$ the IBM case grows to $4 \cdot 10^{-6}$): that is
+round-off. For interpolated bounce-back the step is also limited so that no
+link fraction crosses the kink at $q = 1/2$:
+$h_i = \min\big(10^{-4},\ 0.2\,\min_l |q_l - \tfrac12| / |\partial q_l/\partial p_i|\big)$.
+
+**Drag minimization at fixed area.** The body has the area of a circle of
+diameter $D = 20$ and 9 symmetric Fourier modes ($a_2, \dots, a_{10}$), with
+$|a_k| \le 0.3\,D/2$. L-BFGS-B starts from the circle
+([`shape_optimize.py`](adjoint/shape_optimize.py), logs and shapes in
+`docs/adjoint/shape_<case>.log / .npz`). Each evaluation is one steady flow
+and one steady adjoint.
+
+![Drag minimization at fixed area with the shape adjoint](adjoint/shape_optimization.png)
+
+*Top: initial (dashed) and optimized shapes. Bottom: drag coefficient
+$C_D = F/(\tfrac12\rho U^2 D)$ at each evaluation. Left: Re = 0.48, IBM;
+centre: the same with interpolated bounce-back, re-rastered at every
+evaluation; right: Re = 40, IBM.*
+
+| case | $C_D$, circle → final | evaluations | status |
+|---|---|---|---|
+| Re = 0.48, IBM, 256 × 192, velocity on inlet, top and bottom | 39.081 → 36.125 (−7.6 %) | 15 | converged: gradient norm 1.4 → $2 \cdot 10^{-4}$, no bound active ($|a_2|$ allowed up to $0.6\,D/2$; a first run with $0.3\,D/2$ stopped on that bound at 36.265) |
+| Re = 0.48, interpolated bounce-back | 39.055 → 35.982 (−7.9 %) | 51, stopped by hand | stalled: after evaluation 14, $C_D$ alternates between 35.98 and 36.02 and improves by less than 0.01 %; $a_2$ is on its bound |
+| Re = 40, IBM, 400 × 200 | 1.807 → 1.425 (−21 %) | 29 | converged with $a_2$ on its bound: the optimum under that bound, not the unconstrained one |
+
+**Compared with Pironneau.** Pironneau (1974; only the abstract was read)
+finds that the unit-area profile of least drag has a front end shaped like a
+90° wedge. In 3D, Pironneau (1973) finds cones of 120°. The Re = 0.48
+optimum is fore-aft symmetric, as the near-reversibility of such slow flow
+suggests: the odd modes are at most 0.003, while $a_2 = 3.8$. The body is elongated, with
+$L/D = 1.55$ and $H/D = 0.67$. Its ends are rounded, because 9 Fourier modes
+cannot make a corner. A straight-line fit to the surface between 5 % and 25 %
+of the length from each tip gives 47°. That number is the slope of the end
+region, not a corner angle, so this run does not reproduce the 90° wedge and
+is not a quantitative benchmark. Two further differences are the flow and the
+box. Re = 0.48 is Oseen rather than Stokes flow at the scale of the box (the
+Oseen length $\nu/U$ is $2D$). The free-stream boundary is $4.8D$ above and
+below the body, and in 2D the low-Re drag depends on the far field (the
+Stokes paradox). A quantitative comparison would need a richer shape
+description (more modes, or marker positions with a smoothing filter) and a
+larger box.
+
+The two Re = 0.48 routes give slightly different drags for the same circle
+(39.081 and 39.055), because the diffuse IBM interface and the interpolated
+wall do not put the wall at exactly the same place. With interpolated
+bounce-back, each re-raster changes the discrete problem. The gradient is
+exact for the current raster, but $C_D$ jumps when a cell changes between
+fluid and solid, and the line searches stall. Markers have no such jumps.
+For optimization use the IBM route; the links give exact gradients for a
+fixed raster.
+
+### 15.4 Usage
+
+```python
+import numpy as np
+import lattiflow as lf
+from lattiflow import adjoint as adj, shape as sh
+
+sim = lf.Solver((96, 56), tau=0.8)
+wall = sim.add_boundary("wall")
+inlet = sim.add_boundary("velocity", velocity=(0.03, 0))
+outlet = sim.add_boundary("pressure", density=1.0)
+g = np.zeros(sim.shape, np.uint8)
+g[:, 0] = g[:, -1] = wall
+g[0, 1:-1], g[-1, 1:-1] = inlet, outlet
+sim.geometry = g
+sim.set_uniform(1.0, (0.03, 0))
+
+# a cylinder-derived body: Fourier modes k = 2..4 at the area of a D = 16 circle
+body = sh.FourierShape(center=(32.3, 28.1), modes=4, area=np.pi * 8**2)
+p = np.zeros(body.num_params)
+X, w, dX, dw = body.markers(p)
+sh.set_markers(sim, X, w)             # run() now uses the shape step
+sim.run(40000)                        # steady state
+
+r = sh.adjoint(sim, marker_force=(1, 0), tolerance=1e-10)   # J = drag on the markers
+print(r["objective"], body.gradient(p, r))                  # J, dJ/dp
+r = sh.adjoint(sim, adj.pressure_drop(sim, 0, 1, 94))       # any objective of §12
+```
+
+For interpolated bounce-back, `body.links(p, nx, ny)` returns the cells inside
+the curve, the links around it, $q$ and $dq/dp$. Mark the cells as a wall in
+the geometry, call `sh.set_links(sim, cells, dirs, q)`, and pass
+`links=dq` to `body.gradient`. In C++: `Solver::set_shape_markers`,
+`set_shape_links`, `shape_objective`, `shape_adjoint`, `shape_tangent_step`
+and `shape_adjoint_step` (`lattiflow.hpp`).
+[`docs/adjoint/shape_optimize.py`](adjoint/shape_optimize.py) is the
+optimization loop: steady flow, adjoint, chain rule, then L-BFGS-B (scipy),
+with the area held fixed by eliminating $r_0$.
+
+**Limits.**
+
+* Uniform `Solver` on one device, BGK or TRT, steady adjoint only.
+* No refined grids and no MPI. These are possible next steps, not started.
+* Markers are fixed during a run. Their velocity $\mathbf U$ is prescribed and
+  not differentiated.
+* The markers and links set here replace `add_geometry`'s IBM and
+  interpolated walls, which the plain `adjoint()` still refuses.
+* Links are topology-fixed. A cell that changes between fluid and solid is a
+  jump in the discrete problem, not a derivative. Keep the raster fixed for
+  finite differences. Re-rastering between optimization steps works, but the
+  jumps stall the optimizer (§15.3); markers have no such jumps.
+* In a closed box without a pressure boundary, interpolated bounce-back does
+  not conserve mass exactly, so use a pressure outlet with links.
+* `set_brinkman` and the shape step cannot be combined.
+
+## 16. References
 
 - Alexandersen J. (2023) A detailed introduction to density-based topology
   optimisation of fluid flow problems with implementation in MATLAB. Struct.
@@ -982,6 +1199,9 @@ between $\bar x = 0$ and $\bar x = 10^{-3}$, so this explanation would fit.
 - Borrvall T., Petersson J. (2003) Topology optimization of fluids in Stokes
   flow. *Int. J. Numer. Methods Fluids* 41, 77–107. doi:10.1002/fld.426
   (title, authors and DOI checked; volume and pages from memory).
+- Bouzidi M., Firdaouss M., Lallemand P. (2001) Momentum transfer of a
+  Boltzmann-lattice fluid with boundaries. *Phys. Fluids* 13, 3452–3459.
+  doi:10.1063/1.1399290 (title, authors, year, DOI checked).
 - Dugast F., Favennec Y., Josset C., Fan Y., Luo L. (2018) Topology
   optimization of thermal fluid flows with an adjoint lattice Boltzmann
   method. *J. Comput. Phys.* 365, 376–404. doi:10.1016/j.jcp.2018.03.040
@@ -1000,9 +1220,16 @@ between $\bar x = 0$ and $\bar x = 10^{-3}$, so this explanation would fit.
 - Łaniewski-Wołłk Ł., Rokicki J. (2016) Adjoint lattice Boltzmann for
   topology optimization on multi-GPU architecture. *Comput. Math. Appl.* 71,
   833–848. doi:10.1016/j.camwa.2015.12.043 (title, year, DOI checked).
+- Peskin C. S. (2002) The immersed boundary method. *Acta Numerica* 11,
+  479–517. doi:10.1017/S0962492902000077 (title, author, year, DOI checked;
+  volume and pages from memory).
 - Pingen G., Evgrafov A., Maute K. (2007) Topology optimization of flow
   domains using the lattice Boltzmann method. *Struct. Multidiscip. Optim.*
   34, 507–524. doi:10.1007/s00158-007-0105-7 (title, year, DOI checked).
+- Pironneau O. (1973) On optimum profiles in Stokes flow. *J. Fluid Mech.*
+  59, 117–128. doi:10.1017/S002211207300145X (title, year, DOI checked).
+- Pironneau O. (1974) On optimum design in fluid mechanics. *J. Fluid Mech.*
+  64, 97–110. doi:10.1017/S0022112074002023 (title, year, DOI checked).
 - Squire W., Trapp G. (1998) Using complex variables to estimate derivatives
   of real functions. *SIAM Rev.* 40, 110–112. doi:10.1137/S003614459631241X
   (title, year, DOI checked).

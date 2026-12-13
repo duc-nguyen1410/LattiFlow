@@ -1,4 +1,4 @@
-# Discrete adjoint — `detail/adjoint_cell.hpp`, `adjoint_step.hpp`, `adjoint_solver.hpp`, `unsteady_adjoint.hpp`
+# Discrete adjoint — `detail/adjoint_cell.hpp`, `adjoint_step.hpp`, `adjoint_solver.hpp`, `unsteady_adjoint.hpp`, `shape_adjoint.hpp`
 
 [← index](README.md) · theory: [adjoint guide](../adjoint-guide.md) · use: [guide §12](../adjoint-guide.md#12-how-to-use-it-in-lattiflow)
 
@@ -270,6 +270,53 @@ $\sum_i P(f^*)_i \ne \sum_i f^*_i$ locally.
 (zero on boundary cells) as `Dual` numbers and runs `BrinkmanStep` $N$ times:
 the exact $N$-step tangent, against which the unsteady adjoint is tested.
 
+## Shape sensitivities — `ShapeEngine` (`shape_adjoint.hpp`)
+
+A body whose shape is a design variable is given explicitly, so that the step
+is a smooth function of it: IBM markers $\mathbf X_m$ with weights $w_m$
+(`set_shape_markers`) and/or interpolated bounce-back links (cell, $k$, $q_l$)
+into static walls (`set_shape_links`). Then `run()` uses the shape step
+(`ShapeEngine::step`, templated on the number type):
+
+1. `shape_pull`: streaming and boundaries, with Bouzidi's rule on the links
+   (`interpolated_bb` of `boundary.hpp`, $q$ of number type $R$);
+2. IBM at the *box cells* (the union of the marker stencils, fluid cells
+   only): $\rho$, $\mathbf u_0 = (\mathbf j + \mathbf F_b/2)/\rho$; $K = 4$
+   iterations of `shape_ibm_interpolate`
+   ($\mathbf u_m^k = \sum_x \delta_m(\mathbf u_0 + \mathbf g^k/2\rho)$,
+   $\Delta\mathbf F_m^k = 2\rho_m(\mathbf U - \mathbf u_m^k)$,
+   $\rho_m = \sum_x \delta_m\rho$) and `shape_ibm_spread`
+   ($\mathbf g^{k+1} = \mathbf g^k + \sum_m w_m\Delta\mathbf F^k_m\delta_m$, a
+   gather over a CSR list, so deterministic and `Dual`-safe) — the formulas of
+   `ibm.hpp`;
+3. `shape_collide`: `brinkman_collide` with $\mathbf F_b + \mathbf g^K$.
+
+$\delta_m(\mathbf x) = \prod_a\phi(X_{m,a} - x_a)$ with Peskin's 4-point
+$\phi$, which is $C^1$ ($\phi''$ jumps at $|r| = 0, 1$; $\phi = \phi' = 0$ at
+$|r| = 2$), so the step is $C^1$ in $\mathbf X$; `shape_dphi` is its exact
+derivative. With no markers, pull and collision are fused (one kernel).
+
+The adjoint (`adjoint_one`) is the transpose kernel by kernel:
+`AdjointCollide` (uniform force), then `ibm_reverse`: the box cells' collision
+again with their cell force, plus $\bar{\mathbf g}^K = \sum_i \lambda_i\,
+\partial C_i/\partial\mathbf F$ (three forward `Dual` collisions) and the
+objective's $\partial J/\partial\mathbf F$; the $K$ iterations backwards
+(`shape_adjoint_markers`: $\overline{\Delta\mathbf F}^k_m = \bar{\mathbf F}_m +
+w_m\sum_x\delta_m\bar{\mathbf g}^{k+1}$, $\bar{\mathbf u}_m = -2\rho_m
+\overline{\Delta\mathbf F}$, $\bar\rho_m$, $\bar w_m$ and $\bar{\mathbf X}_m$
+through $\nabla\delta_m$; `shape_adjoint_cells`: $\bar{\mathbf u}_0$,
+$\bar{\mathbf g}^k$, the $1/2\rho$ term); `shape_adjoint_moments` turns
+$\bar\rho, \bar{\mathbf u}_0$ into the populations' adjoint. Then
+`AdjointStream` (plain bounce-back on every wall) and `shape_adjoint_links`,
+which replaces the plain bounce-back by Bouzidi's rule and gives $\bar q_l$:
+$\partial f_i/\partial q = 2(f^*_k - f^*_k(\mathbf x - \mathbf c_k))$ for
+$q < 1/2$, $(f^*_i - f^*_k)/(2q^2)$ for $q \ge 1/2$ (a kink at $q = 1/2$).
+Objectives: everything of `ObjectiveSeed` plus the cell-force correction at
+the box cells, the interpolated wall force on the links, and the marker force
+$J_M = \mathbf e\cdot(-\sum_m w_m\mathbf F_m)$ (`shape_objective`,
+`shape_adjoint(obj, e)`). The steady loop, the mass mode and the final
+gradient step are those of `AdjointEngine::adjoint`.
+
 ## Checks — `tests/test_adjoint.cpp`, `python/tests/test_adjoint.py`
 
 * dot-product tests $\langle Jv, w\rangle = \langle v, J^{\mathsf T}w\rangle$
@@ -284,7 +331,12 @@ the exact $N$-step tangent, against which the unsteady adjoint is tested.
   $N$-step dot-product tests of `tangent_steps` against `unsteady_adjoint`
   (CPU and GPU), checkpointed against stored gradients, the number of forward
   steps against the binomial optimum, gradients of time averages against
-  finite differences, the ECS optimal perturbation against a dense SVD.
+  finite differences, the ECS optimal perturbation against a dense SVD;
+* shape (`tests/test_shape_adjoint.cpp`, `python/tests/test_shape.py`,
+  [../adjoint/shape_fd_check.py](../adjoint/shape_fd_check.py)): dot-product
+  tests of the shape step for populations, marker positions, marker weights
+  and link fractions (D2Q9/D3Q19, BGK/TRT, CPU/GPU), shape gradients against
+  4th-order central differences.
 
 With scalars (`tests/test_scalar_adjoint.cpp`, `python/tests/test_scalar_adjoint.py`,
 [../adjoint/scalar_gradient_check.py](../adjoint/scalar_gradient_check.py)):
@@ -294,15 +346,22 @@ $h$, $\alpha$, $D$, boundary values and scalar boundary values; steady
 gradients of Nusselt number, mean temperature, heat flux, point temperatures
 and a mixed objective against central differences.
 
-Results: see [guide §12](../adjoint-guide.md#12-how-to-use-it-in-lattiflow)
-and [§14](../adjoint-guide.md#14-scalars-buoyancy-and-heat-transfer-optimization).
+Results: see [guide §12](../adjoint-guide.md#12-how-to-use-it-in-lattiflow),
+[§14](../adjoint-guide.md#14-scalars-buoyancy-and-heat-transfer-optimization)
+and [§15](../adjoint-guide.md#15-shape-sensitivities).
 
 ## Limits
 
 Uniform `Solver` on one device. Not with MPI, the refined solver, a
-phase field, IBM bodies, porous zones (use the Brinkman field), interpolated
-(curved) walls, the Smagorinsky model, MRT, HRR or convective `Outflow`
-boundaries: these throw `std::logic_error`.
+phase field, IBM bodies of `add_geometry` (use `set_shape_markers`), porous
+zones (use the Brinkman field), interpolated walls of `add_geometry` (use
+`set_shape_links`), the Smagorinsky model, MRT, HRR or convective `Outflow`
+boundaries: these throw `std::logic_error`. The shape step is steady-only
+(no `unsteady_adjoint`), without scalars, with markers that do not move during
+a run (a prescribed uniform velocity $\mathbf U$, not differentiated), and
+cannot be combined with `set_brinkman`. Links are topology-fixed: a cell that
+changes between fluid and solid is not differentiable; re-raster between
+optimization steps.
 The Brinkman field is in lattice units; $\alpha = 2$ exactly makes the
 reported velocity $(\mathbf j^* - \mathbf F_b/2)/(\rho(1-\alpha/2))$ undefined
 (the step itself is fine).

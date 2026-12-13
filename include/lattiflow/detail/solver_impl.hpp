@@ -46,6 +46,7 @@
 #include <utility>
 
 #include "lattiflow/detail/adjoint_solver.hpp"
+#include "lattiflow/detail/shape_adjoint.hpp"
 #include "lattiflow/detail/unsteady_adjoint.hpp"
 #include "lattiflow/detail/boundary.hpp"
 #include "lattiflow/detail/boundary_table.hpp"
@@ -1449,6 +1450,34 @@ class KokkosSolver final : public Solver {
     return UnsteadyAdjoint<S, Exec, Real>::tangent(adj_, adjoint_flow(), v, steps, dalpha, dboundary);
   }
 
+  // shape sensitivities (shape_adjoint.hpp)
+  void set_shape_markers(const std::vector<double>& p, const std::vector<double>& w,
+                         std::array<double, 3> v) override {
+    shape_.set_markers(p, w, v);
+  }
+  void set_shape_links(const std::vector<int>& c, const std::vector<int>& d,
+                       const std::vector<double>& q) override {
+    shape_.set_links(c, d, q);
+  }
+  void clear_shape() override { shape_.clear(); }
+  double shape_objective(const Objective& obj, std::array<double, 3> e) override {
+    no_scalar_terms(obj);
+    return shape_.objective(adj_, adjoint_flow(false, true), obj, e);
+  }
+  ShapeResult shape_adjoint(const Objective& obj, std::array<double, 3> e,
+                            const AdjointOptions& options) override {
+    no_scalar_terms(obj);
+    return shape_.adjoint(adj_, adjoint_flow(false, true), obj, e, options);
+  }
+  std::vector<double> shape_tangent_step(const std::vector<double>& v, const std::vector<double>& dp,
+                                         const std::vector<double>& dw,
+                                         const std::vector<double>& dq) override {
+    return shape_.tangent(adj_, adjoint_flow(false, true), v, dp, dw, dq);
+  }
+  ShapeStep shape_adjoint_step(const std::vector<double>& w) override {
+    return shape_.adjoint_step(adj_, adjoint_flow(false, true), w);
+  }
+
  private:
   static void no_scalar_terms(const Objective& obj) {
     if (has_scalar_terms(obj))
@@ -1480,10 +1509,12 @@ class KokkosSolver final : public Solver {
     return sf;
   }
 
-  // with_scalars: the scalar adjoint handles them (else they are rejected).
-  AdjointFlow<FView, FlagView, TableView> adjoint_flow(bool with_scalars = false) const {
+  // with_scalars: the scalar adjoint handles them (else they are rejected);
+  // shape: the shape engine handles shape markers / links (shape_adjoint.hpp).
+  AdjointFlow<FView, FlagView, TableView> adjoint_flow(bool with_scalars = false, bool shape = false) const {
     std::string no;
     if (phase_on_) no = "a phase field";
+    else if (!shape && shape_.active()) no = "shape markers or links (use the shape_* functions)";
     else if (!scalars_.empty() && !with_scalars) no = "scalars";
     else if (!ibm_.empty()) no = "immersed bodies (IBM)";
     else if (!link_rows_.empty()) no = "interpolated walls (use WallMethod::Staircase)";
@@ -1503,6 +1534,7 @@ class KokkosSolver final : public Solver {
   }
   AdjointEngine<S, Exec, Real> adj_;
   ScalarAdjointEngine<S, SS, Exec, Real> sadj_;
+  ShapeEngine<S, Exec, Real> shape_;
 
   // Lattice directions for the link fractions.
   static detail::Directions dirs() {
@@ -1668,6 +1700,15 @@ class KokkosSolver final : public Solver {
   // The default BGK without LES runs the plain collide() (BgkOnly).
   void advance(int steps) {
     if (steps > 0) state_forcing_ = forcing();  // the force of the last step, for the outputs
+    if (shape_.active()) {  // shape markers / links: the shape engine's step
+      const auto fl = adjoint_flow(false, true);
+      const auto td = shape_.prepare_run(adj_, fl);
+      for (int step = 0; step < steps; ++step) {
+        shape_.forward_step(adj_, fl, td, f_, f_next_);
+        swap_buffers();
+      }
+      return;
+    }
     if ((adj_.active() || sadj_.active()) && !scalars_.empty()) {  // the coupled step of the adjoint
       const auto fl = adjoint_flow(true);
       if (!fl.unsupported.empty())

@@ -1,0 +1,18 @@
+stokes: Re = 0.48, grid (256, 192), D = 20.0, 200 IBM markers, modes 2..10
+  eval   1  C_D = 39.081196  |dC_D/da| = 1.410e+00  flow 118000 + adjoint 103000 steps  898 s
+  eval   2  C_D = 37.552118  |dC_D/da| = 1.103e+00  flow 96000 + adjoint 100000 steps  651 s
+  eval   3  C_D = 36.957238  |dC_D/da| = 1.244e+00  flow 96000 + adjoint 95500 steps  510 s
+  eval   4  C_D = 36.535650  |dC_D/da| = 5.947e-01  flow 94000 + adjoint 113000 steps  563 s
+  eval   5  C_D = 36.170032  |dC_D/da| = 3.417e-01  flow 86000 + adjoint 67000 steps  389 s
+  eval   6  C_D = 36.350033  |dC_D/da| = 1.239e+00  flow 84000 + adjoint 102000 steps  479 s
+  eval   7  C_D = 36.143865  |dC_D/da| = 2.724e-01  flow 84000 + adjoint 104500 steps  499 s
+  eval   8  C_D = 36.130926  |dC_D/da| = 2.857e-01  flow 72000 + adjoint 110500 steps  492 s
+  eval   9  C_D = 36.142747  |dC_D/da| = 4.963e-01  flow 74000 + adjoint 112000 steps  803 s
+  eval  10  C_D = 36.126646  |dC_D/da| = 9.571e-02  flow 74000 + adjoint 112000 steps  692 s
+  eval  11  C_D = 36.125186  |dC_D/da| = 3.362e-02  flow 72000 + adjoint 112000 steps  418 s
+  eval  12  C_D = 36.124994  |dC_D/da| = 7.696e-03  flow 52000 + adjoint 112000 steps  318 s
+  eval  13  C_D = 36.124978  |dC_D/da| = 4.927e-03  flow 32000 + adjoint 112000 steps  289 s
+  eval  14  C_D = 36.124974  |dC_D/da| = 3.946e-03  flow 50000 + adjoint 112000 steps  315 s
+  eval  15  C_D = 36.124973  |dC_D/da| = 2.143e-04  flow 32000 + adjoint 112000 steps  257 s
+  CONVERGENCE: RELATIVE REDUCTION OF F <= FACTR*EPSMCH; C_D 39.081196 -> 36.124973
+  tip angles (front, back): 46.7, 46.6 degrees

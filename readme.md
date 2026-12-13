@@ -40,8 +40,8 @@ device. It is driven from Python with NumPy arrays or through a small C++ API.
   the uniform one bit for bit when nothing is refined.
 - **Gradients and optimization.** A discrete adjoint of the solver gives
   gradients of drag, pressure drop, dissipation or flow rate with respect to
-  a design field, and drives topology optimization
-  ([adjoint guide](docs/adjoint-guide.md)).
+  a design field or the shape of a body, and drives topology and shape
+  optimization ([adjoint guide](docs/adjoint-guide.md)).
 - **Python and C++ on equal terms.** NumPy in and out, and GPU fields handed to
   CuPy or PyTorch without a copy.
 - **Analysis where the data are.** Derivatives, vortex criteria, time averages,
@@ -130,7 +130,7 @@ the saved fields (to change colours or opacity) without rerunning.
 | Two-phase flow | conservative phase field (Allen–Cahn) + velocity-based hydrodynamics (Fakhari et al. 2017): density ratio up to 1000, surface tension, gravity, 90° contact angle at walls; regular `Solver` |
 | Grid refinement | separate `RefinedSolver` (D2Q9, D3Q19, D3Q27): static block-structured refinement, blocks of 16^d (or 32^d, 64^d) cells, any number of levels, boxes and automatic refinement around chosen boundaries, local time stepping; scalars and buoyancy included; immersed (IBM) bodies with prescribed motion ([guide](docs/refined-ibm-guide.md)) |
 | Exact coherent structures | `lattiflow.ecs` (Python): steady states by Newton–Krylov with a hookstep trust region, linear stability by Arnoldi, parameter continuation; Krylov vectors stay on the GPU when CuPy is installed |
-| Adjoint and optimization | `Solver.adjoint()` (Python): discrete adjoint of the uniform solver (BGK / TRT, walls, inlets, outlets), steady gradients of drag, pressure drop, dissipation, flow rate or a velocity target with respect to a Brinkman design field; scalars and Boussinesq buoyancy with a per-cell diffusivity design field and heat objectives (Nusselt number, heat rate, mean or point temperature); topology optimization with MMA (`lattiflow.optimize`, `lattiflow.heat`); unsteady adjoint of time-averaged objectives with binomial checkpointing (`Solver.unsteady_adjoint()`), exact tangent and transpose of the N-step map for `lattiflow.ecs` |
+| Adjoint and optimization | `Solver.adjoint()` (Python): discrete adjoint of the uniform solver (BGK / TRT, walls, inlets, outlets), steady gradients of drag, pressure drop, dissipation, flow rate or a velocity target with respect to a Brinkman design field; scalars and Boussinesq buoyancy with a per-cell diffusivity design field and heat objectives (Nusselt number, heat rate, mean or point temperature); topology optimization with MMA (`lattiflow.optimize`, `lattiflow.heat`); unsteady adjoint of time-averaged objectives with binomial checkpointing (`Solver.unsteady_adjoint()`), exact tangent and transpose of the N-step map for `lattiflow.ecs`; shape sensitivities with respect to IBM marker positions and interpolated bounce-back link fractions (`lattiflow.shape`) |
 | Devices | CUDA GPU and OpenMP CPU, **chosen at run time** in the same build |
 | Interfaces | Python package `lattiflow` (NumPy in/out) and C++ library |
 | Output | VTK ImageData (`.vti`, binary) + `.pvd` time series for ParaView / VisIt |
@@ -1153,6 +1153,18 @@ optimization driver; on the natural-convection heat sink of Alexandersen et al.
 converge at large conductivity penalties. See
 [docs/adjoint-guide.md §14](docs/adjoint-guide.md#14-scalars-buoyancy-and-heat-transfer-optimization).
 
+`lattiflow.shape` differentiates with respect to the shape of a body, held
+by IBM markers or by interpolated bounce-back links. One steady adjoint solve
+gives ∂J/∂X for every marker position and weight and ∂J/∂q for every link
+fraction; `FourierShape.gradient` turns them into the gradient with respect to
+the Fourier coefficients of a body of fixed area.
+[`docs/adjoint/shape_optimize.py`](docs/adjoint/shape_optimize.py) minimizes
+drag with it. At Re = 0.48, C_D drops by 7.6 % and the optimization converges
+to a fore-aft symmetric, elongated body with rounded ends (9 Fourier modes do
+not reproduce Pironneau's 90° wedge). At Re = 40, C_D drops by 21 %, limited by
+the bound on the elongation mode. See
+[docs/adjoint-guide.md §15](docs/adjoint-guide.md#15-shape-sensitivities).
+
 ![Borrvall–Petersson double pipe optimized with the adjoint](docs/adjoint/double_pipe.png)
 
 *Borrvall–Petersson double pipe, fluid fraction 1/3 ([`docs/adjoint/double_pipe.py`](docs/adjoint/double_pipe.py)):
@@ -1181,7 +1193,7 @@ from a fresh clone.
 | [Two-phase flow](docs/multiphase-guide.md) | conservative phase field and its hydrodynamics ([validation scripts](docs/multiphase/README.md)) |
 | [Immersed bodies on refined grids](docs/refined-ibm-guide.md) | IBM bodies with prescribed motion on the block-refined solver |
 | [Exact coherent structures](docs/ecs-guide.md) | Newton–Krylov, Arnoldi, continuation, periodic orbits, symmetries; cylinder bifurcation diagram |
-| [Discrete adjoint](docs/adjoint-guide.md) | adjoint of the LB step, objectives, gradient checks, topology optimization |
+| [Discrete adjoint](docs/adjoint-guide.md) | adjoint of the LB step, objectives, gradient checks, topology optimization, shape sensitivities |
 | [Post-processing](docs/post-guide.md) | derivatives, vortex criteria, statistics, spectra, probes, VTK |
 | [MPI](docs/mpi-guide.md) | slab decomposition, halo exchange, running on several ranks |
 | [GPUs and CPUs](docs/gpu-guide.md) | memory layout, bandwidth limit, transfers, profiling, tuning |
@@ -1200,7 +1212,7 @@ that does not fit is rejected with a clear error before allocation.
 
 ## Validation
 
-`ctest` runs the 15 C++ suites and the Python tests (about 20 minutes, mostly
+`ctest` runs the 16 C++ suites and the Python tests (about 20 minutes, mostly
 the refined-grid suites, whose small grids are dominated by kernel launches). The VTK
 tests read every file back with VTK's own `vtkXMLImageDataReader` (the reader
 ParaView uses) and compare it value by value with the solver's arrays.
@@ -1261,6 +1273,9 @@ ParaView uses) and compare it value by value with the solver's arrays.
 | Scalar adjoint: steady gradients of Nusselt number, mean / point temperature, heat flux, w.r.t. α, diffusivity, wall temperature, forced and natural convection (`docs/adjoint/scalar_gradient_check.py`) | 4th-order central differences | 140 derivatives, worst 6.2·10⁻⁸ |
 | Unsteady adjoint: N-step dot-product tests, D2Q9 / D3Q19, BGK / TRT, CPU and GPU (`tests/test_unsteady_adjoint.cpp`) | exact transpose | worst 5.7·10⁻¹⁵ |
 | Unsteady adjoint: gradient of the time-averaged drag of a shedding cylinder, Re = 100 (`docs/adjoint/unsteady_check.py`) | 4th-order central differences | 6 derivatives (α, inlet, outlet, initial state), worst 2.2·10⁻⁹; checkpointed (K = 30) = stored to 7.9·10⁻¹⁶ |
+| Shape adjoint: one-step dot-product tests for populations, marker positions and weights, link fractions; D2Q9 / D3Q19, BGK / TRT, CPU and GPU (`tests/test_shape_adjoint.cpp`) | exact transpose | worst 2.8·10⁻¹⁴ |
+| Shape gradients of drag, lift, pressure drop and dissipation w.r.t. Fourier coefficients (2D IBM body, BGK / TRT; the same body with interpolated bounce-back) and ellipsoid semi-axes (3D IBM) (`docs/adjoint/shape_fd_check.py`) | 4th-order central differences | 72 derivatives; worst 5.1·10⁻⁷ (2D IBM), 2.6·10⁻¹⁰ (3D); three small pressure-drop components of the interpolated body 1.1–2.8·10⁻⁶ (round-off in J), 5.7·10⁻⁸ relative to the largest component |
+| Shape optimization: minimum drag at fixed area, Re = 0.48, IBM (`docs/adjoint/shape_optimize.py`) | Pironneau (1974): 90° front wedge | C_D −7.6 %, converged; fore-aft symmetric, rounded ends (47° by a line fit): the wedge is not reproduced with 9 Fourier modes |
 | Topology optimization: Borrvall–Petersson double pipe, L_x = 1 / 1.5 (`docs/adjoint/double_pipe.py`) | φ = 22.0956 / 23.5732 (Alexandersen 2023, FEM) | 22.27 / 24.15 (+0.8 % / +2.5 %), same layouts |
 
 Mass is conserved to round-off: the relative drift stays below 10⁻¹² in double
@@ -1402,6 +1417,7 @@ Lattiflow/
 ├── python/lattiflow/__init__.py      Python API (lattiflow.Solver)
 ├── python/lattiflow/ecs.py           exact coherent structures: Newton, Arnoldi, continuation
 ├── python/lattiflow/adjoint.py       adjoint objectives (pressure drop, dissipation, drag, ...)
+├── python/lattiflow/shape.py         shape sensitivities: IBM markers, interpolated links, Fourier bodies
 ├── python/lattiflow/optimize.py      topology optimization (density filter, MMA)
 ├── python/src/bindings.cpp           nanobind bindings -> lattiflow._core
 ├── python/tests/                     pytest suite (API, physics, VTK read-back, ECS)
@@ -1430,6 +1446,7 @@ Lattiflow/
 ├── tests/test_adjoint.cpp            validation: adjoint dot-product tests, gradients vs finite differences
 ├── tests/test_unsteady_adjoint.cpp   validation: N-step dot-product tests, checkpointing schedule and gradient
 ├── tests/test_scalar_adjoint.cpp     validation: scalar / buoyancy adjoint dot-product tests
+├── tests/test_shape_adjoint.cpp      validation: shape adjoint dot-product tests (markers, links)
 ├── scripts/setup_wsl_env.sh          one-time: conda env + Kokkos build
 ├── scripts/build.sh                  configure + build + test (add `release --no-test` to skip tests)
 ├── scripts/install_python.sh         pip install the Python package into the env (-e: editable)
@@ -1501,9 +1518,12 @@ Done items are struck through; the next steps of each line follow them.
    for ECS~~ (done, [§13](docs/adjoint-guide.md#13-unsteady-adjoint-and-checkpointing))
    · ~~scalar / buoyancy adjoint, per-cell diffusivity design field, heat
    objectives~~ (done, [§14](docs/adjoint-guide.md#14-scalars-buoyancy-and-heat-transfer-optimization))
+   · ~~shape sensitivities of IBM markers and interpolated bounce-back links,
+   drag minimization at fixed area~~ (done, [§15](docs/adjoint-guide.md#15-shape-sensitivities))
    · next: a converged heat-sink optimization (`lattiflow.heat` oscillates at
-   large conductivity penalties), shape sensitivities, unsteady adjoint with
-   scalars, MPI / refined grids
+   large conductivity penalties), unsteady adjoint with scalars, unsteady
+   shape adjoint (moving bodies), MPI / refined grids (also for shape
+   sensitivities)
 
 ## License
 

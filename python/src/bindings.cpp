@@ -744,6 +744,59 @@ NB_MODULE(_core, m) {
              }
              return to_numpy(std::move(out));
            })
+      // shape sensitivities (docs/adjoint-guide.md "Shape sensitivities")
+      .def("set_shape_markers",
+           [](PySolver& p, const FlatIn<double>& pos, const FlatIn<double>& w, std::array<double, 3> v) {
+             p.s().set_shape_markers(to_vector(pos), to_vector(w), v);
+           })
+      .def("set_shape_links",
+           [](PySolver& p, const FlatIn<int>& cells, const FlatIn<int>& dirs, const FlatIn<double>& q) {
+             p.s().set_shape_links(to_vector(cells), to_vector(dirs), to_vector(q));
+           })
+      .def("clear_shape", [](PySolver& p) { p.s().clear_shape(); })
+      .def("shape_objective",
+           [](PySolver& p, const FlatIn<double>& a, const FlatIn<double>& b, const FlatIn<double>& c,
+              const FlatIn<double>& ut, double dissipation, int force_id, std::array<double, 3> force_direction,
+              std::array<double, 3> marker_direction) {
+             return p.s().shape_objective(make_objective(a, b, c, ut, dissipation, force_id, force_direction),
+                                          marker_direction);
+           })
+      .def("shape_adjoint",
+           [](PySolver& p, const FlatIn<double>& a, const FlatIn<double>& b, const FlatIn<double>& c,
+              const FlatIn<double>& ut, double dissipation, int force_id, std::array<double, 3> force_direction,
+              std::array<double, 3> marker_direction, int max_steps, double tolerance, int check_every) {
+             const auto o = make_objective(a, b, c, ut, dissipation, force_id, force_direction);
+             lattiflow::AdjointOptions opt;
+             opt.max_steps = max_steps;
+             opt.tolerance = tolerance;
+             opt.check_every = check_every;
+             lattiflow::ShapeResult r;
+             {
+               nb::gil_scoped_release unlocked;
+               r = p.s().shape_adjoint(o, marker_direction, opt);
+             }
+             nb::dict d;
+             d["objective"] = r.objective;
+             d["positions"] = to_numpy(std::move(r.positions));
+             d["weights"] = to_numpy(std::move(r.weights));
+             d["fractions"] = to_numpy(std::move(r.fractions));
+             d["steps"] = r.steps;
+             d["residual"] = r.residual;
+             d["converged"] = r.converged;
+             d["mass_mode"] = r.mass_mode;
+             return d;
+           })
+      .def("shape_tangent_step",
+           [](PySolver& p, const FlatIn<double>& v, const FlatIn<double>& dp, const FlatIn<double>& dw,
+              const FlatIn<double>& dq) {
+             return to_numpy(p.s().shape_tangent_step(to_vector(v), to_vector(dp), to_vector(dw), to_vector(dq)));
+           })
+      .def("shape_adjoint_step",
+           [](PySolver& p, const FlatIn<double>& w) {
+             auto r = p.s().shape_adjoint_step(to_vector(w));
+             return nb::make_tuple(to_numpy(std::move(r.populations)), to_numpy(std::move(r.positions)),
+                                   to_numpy(std::move(r.weights)), to_numpy(std::move(r.fractions)));
+           })
       .def(
           "write_vtk",
           [](const PySolver& p, const std::string& path, const std::vector<std::string>& fields,
