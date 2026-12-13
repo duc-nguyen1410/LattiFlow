@@ -18,7 +18,8 @@
 //     readable from here).
 //  8. Boundary catalogue with interfaces crossing the boundaries: partial
 //     and free slip channels against the exact profiles, a parabolic inlet
-//     profile into a zero-gradient outlet, a fixed-flux scalar wall.
+//     profile into a pressure outlet, plug flow through a free-slip channel
+//     into a zero-gradient outlet, a fixed-flux scalar wall.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -644,14 +645,14 @@ void boundary_types(Device d) {
     check(f < 1e-2, "max |u - u_exact| / u_max %.2e (< 1e-2)", f);
   }
 
-  // Parabolic inlet profile (a function of the cell centres) into a
-  // zero-gradient outlet; level 1 covers the lower half of the inlet.
+  // Parabolic inlet profile (a function of the cell centres) into a pressure
+  // outlet; level 1 covers the lower half of the inlet.
   {
     constexpr double U = 0.04;
     auto sim = lattiflow::make_refined_solver(config(d, Precision::Double, NX, NY, 0.8));
     const CellId w = sim->add_boundary({BoundaryType::Wall});
     const CellId in = sim->add_boundary({BoundaryType::Velocity});
-    const CellId out = sim->add_boundary({BoundaryType::ZeroGradient});
+    const CellId out = sim->add_boundary({BoundaryType::Pressure});
     const auto parabola = [](double y) {  // y: level-0 coordinate, walls at 1 and NY - 1
       const double s = y - 1.0;
       return s > 0 && s < H ? 4 * U * s * (H - s) / (H * H) : 0.0;
@@ -666,21 +667,80 @@ void boundary_types(Device d) {
             ids[k] = y[k] < 1.0 || y[k] > NY - 1.0 ? w : x[k] < 1.0 ? in : x[k] > NX - 1.0 ? out : 0;
         },
         boxes({{{0, 0, 0}, {32, 24, 0}, 1}}));
-    sim->run(15000);
+    sim->run(30000);
     const auto u = sim->velocity(0);
-    double q_in = 0;
-    for (int y = 1; y < NY - 1; ++y) q_in += parabola(y + 0.5);
-    double qerr = 0, perr = 0;
-    for (int x = 40; x < NX - 1; ++x) {  // level-0 part downstream of the box
+    const auto rho = sim->density(0);
+    const auto flux = [&](int x) {
       double q = 0;
-      for (int y = 1; y < NY - 1; ++y) q += u[x * NY + y];
-      qerr = std::max(qerr, std::abs(q / q_in - 1));
-    }
+      for (int y = 1; y < NY - 1; ++y) q += rho[x * NY + y] * u[x * NY + y];
+      return q;
+    };
+    double q_in = 0, mean = 0;
+    for (int y = 1; y < NY - 1; ++y) q_in += parabola(y + 0.5), mean += u[40 * NY + y];
+    mean /= H;
+    double qerr = 0, perr = 0;
+    for (int x = 40; x < NX - 1; ++x) qerr = std::max(qerr, std::abs(flux(x) / flux(40) - 1));
     for (int y = 1; y < NY - 1; ++y)
-      perr = std::max(perr, std::abs(u[(NX - 2) * NY + y] - parabola(y + 0.5)) / U);
-    std::printf("Parabolic inlet profile into a zero-gradient outlet, inlet half refined\n");
-    check(qerr < 5e-3, "flux / inlet flux - 1 downstream: max %.2e (< 5e-3)", qerr);
-    check(perr < 1e-2, "profile at the outlet vs parabola: max error / U %.2e (< 1e-2)", perr);
+      perr = std::max(perr, std::abs(u[40 * NY + y] / mean - parabola(y + 0.5) / (q_in / H)));
+    std::printf("Parabolic inlet profile into a pressure outlet, inlet half refined\n");
+    check(qerr < 1e-9, "mass flux downstream / at x = 40 - 1: max %.2e (< 1e-9)", qerr);
+    check(std::abs(flux(40) / q_in - 1) < 1e-2, "mass flux / inlet profile flux - 1 = %.2e (< 1e-2)",
+          flux(40) / q_in - 1);
+    check(perr < 1e-2, "profile shape at x = 40 vs parabola: max |u/mean - exact| %.2e (< 1e-2)", perr);
+  }
+
+  // Uniform inlet, free-slip walls, zero-gradient outlet (plug flow, no
+  // streamwise pressure gradient); level 1 covers the outlet end, so the
+  // interface crosses both slip walls and the outlet sits on level 1.
+  {
+    constexpr double U = 0.04;
+    auto sim = lattiflow::make_refined_solver(config(d, Precision::Double, NX, NY, 0.8));
+    const CellId side = sim->add_boundary({BoundaryType::FreeSlip});
+    const CellId in = sim->add_boundary({BoundaryType::Velocity, {U, 0.0, 0.0}});
+    const CellId out = sim->add_boundary({BoundaryType::ZeroGradient});
+    sim->build(
+        [=](std::size_t n, const double* x, const double* y, const double*, CellId* ids) {
+          for (std::size_t k = 0; k < n; ++k)
+            ids[k] = y[k] < 1.0 || y[k] > NY - 1.0 ? side : x[k] < 1.0 ? in : x[k] > NX - 1.0 ? out : 0;
+        },
+        boxes({{{40, 0, 0}, {NX, NY, 0}, 1}}));
+    const auto mean_density = [&] {
+      const auto rho = sim->density(0);
+      double m = 0;
+      for (int x = 1; x < 39; ++x)
+        for (int y = 1; y < NY - 1; ++y) m += rho[x * NY + y];
+      return m / (38 * H);
+    };
+    sim->run(6000);
+    const double m0 = mean_density();
+    sim->run(2000);
+    const double m1 = mean_density();
+    // mass flux per column on level 0 (x < 40) and on level 1 (cells of
+    // height 1/2), against the coarse flux at x = 1
+    const auto u0 = sim->velocity(0), r0 = sim->density(0);
+    const auto u1 = sim->velocity(1), r1 = sim->density(1);
+    const auto lev = sim->level_map(1);
+    const auto flux0 = [&](int x) {
+      double q = 0;
+      for (int y = 1; y < NY - 1; ++y) q += r0[x * NY + y] * u0[x * NY + y];
+      return q;
+    };
+    const auto flux1 = [&](int x) {
+      double q = 0;
+      for (int y = 2; y < 2 * NY - 2; ++y)
+        if (lev[x * 2 * NY + y] == 1) q += 0.5 * r1[x * 2 * NY + y] * u1[x * 2 * NY + y];
+      return q;
+    };
+    double qerr = 0;
+    for (int x = 1; x < 39; ++x) qerr = std::max(qerr, std::abs(flux0(x) / flux0(1) - 1));
+    for (int x = 82; x < 2 * NX - 2; ++x) qerr = std::max(qerr, std::abs(flux1(x) / flux0(1) - 1));
+    std::printf("Uniform inlet, free-slip walls, zero-gradient outlet on level 1 (%d levels)\n",
+                sim->num_levels());
+    check(qerr < 1e-8, "mass flux at every column (both levels) / at x = 1 - 1: max %.2e (< 1e-8)", qerr);
+    check(std::abs(flux0(1) / (U * (H - 1.0 / 3.0)) - 1) < 1e-9, "mass flux / (U (H - 1/3)) - 1 = %.2e (< 1e-9)",
+          flux0(1) / (U * (H - 1.0 / 3.0)) - 1);
+    check(std::abs(m1 / m0 - 1) < 1e-9, "mean density, steps 6000 to 8000: relative change %.2e (< 1e-9)",
+          m1 / m0 - 1);
   }
 
   // Fixed-flux scalar wall at the bottom, value 0 at the top, interface

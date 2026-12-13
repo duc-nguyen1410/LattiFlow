@@ -70,7 +70,7 @@ $$
 
 Free slip (`kBcSlip` with `b.slip < 0`) is specular reflection: for each
 component $a$ of $\mathbf{c}_i$ whose axis neighbour
-$\mathbf{x} - c_{ia}\mathbf{e}_a$ is a boundary, that component is mirrored.
+$\mathbf{x} - c_{ia}\mathbf{e}_a$ is a slip boundary (`normal_components`), that component is mirrored.
 With $\mathbf{c}_j$ = $\mathbf{c}_i$ with the mirrored components negated and
 $\mathbf{t}$ = $\mathbf{c}_i$ with them set to zero,
 
@@ -78,8 +78,9 @@ $$
 f_i(\mathbf{x}) = f^*_j(\mathbf{x} - \mathbf{t}).
 $$
 
-Nothing mirrored (convex corner) or a boundary at $\mathbf{x} - \mathbf{t}$:
-bounce-back. A concave corner mirrors every component, which is bounce-back.
+Nothing mirrored (convex corner): bounce-back. At $\mathbf{x} - \mathbf{t}$ a
+zero-gradient outlet stands for $\mathbf{x}$ ($f^*_j(\mathbf{x})$), any other
+boundary gives bounce-back. A concave corner mirrors every component, which is bounce-back.
 Partial slip (`b.slip` $= l_s \ge 0$, level-0 cells) mixes the two,
 
 $$
@@ -129,8 +130,11 @@ passes:
    - `kBcBounceBack` at rest or an inlet → `bounce_back()` (or
      `profile_bounce_back()` for an inlet profile) with the boundary's
      density, then `interpolated_bb()` if link data exist;
-   - `kBcSlip` → `slip_link()`; `kBcZeroGradient` → $f_i = f^*_i(\mathbf{x})$
-     (`own_f(i)`: the outlet cell copies the fluid cell, zero normal gradient);
+   - `kBcSlip` → `slip_link()`; `kBcZeroGradient` → `zero_gradient_link()`:
+     $f_i = f^*_i(\mathbf{x} - \mathbf{t})$, $\mathbf{t}$ = $\mathbf{c}_i$ without
+     the components crossing an outlet face (the outlet cell copies its fluid
+     neighbour, zero normal gradient; $f^*_i(\mathbf{x})$ for the normal link
+     or if $\mathbf{x} - \mathbf{t}$ is a boundary);
    - a moving wall, `kBcPressure` or `kBcOutflow` → remember the direction in
      a bit mask (`local_links`).
 2. Only if some link was remembered: compute the cell's own

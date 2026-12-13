@@ -412,7 +412,9 @@ class Solver:
               "free_slip" (alias "symmetry", "stress_free": u_n = 0,
               du_t/dn = 0, a symmetry plane),
               "partial_slip" (Navier slip u_t = slip_length du_t/dn) or
-              "zero_gradient" (Neumann outlet, du/dn = 0).
+              "zero_gradient" (Neumann outlet, du/dn = 0; only without a
+              streamwise pressure gradient, e.g. free-slip sides: behind
+              no-slip walls use "pressure" or "outflow").
               Guide: docs/boundaries/boundary-guide.md.
         velocity: one vector, or for an inlet a cell profile: an array of
               shape ``(dim, *shape)`` or a function ``f(x, y[, z])`` of the

@@ -352,7 +352,7 @@ reflection: $f_i(\mathbf{x}) = f^*_j(\mathbf{x} - \mathbf{t})$, with
 $\mathbf{c}_j$ = $\mathbf{c}_i$ with its wall-normal component reversed and
 $\mathbf{t}$ its tangential part. This gives $u_n = 0$ and
 $\partial u_t/\partial n = 0$; the wall normal is found from the neighbouring
-boundary cells (walls aligned with the grid; corners fall back to
+slip boundary cells (walls aligned with the grid; corners fall back to
 bounce-back).
 
 **Partial slip** (`PartialSlip`, slip length $l_s$) — a mix of bounce-back
@@ -372,9 +372,13 @@ $\mathbf{u}_w$ at every boundary cell (`set_boundary_profile`), and its
 velocity is multiplied by `amplitude`, which `update_boundary()` can change
 between steps (time-varying inflow).
 
-**Zero-gradient outlet** (`ZeroGradient`) — $f_i(\mathbf{x}) = f^*_i(\mathbf{x})$:
-the outlet cell copies the fluid cell, $\partial f/\partial n = 0$ to first
-order; no density is imposed.
+**Zero-gradient outlet** (`ZeroGradient`) — $f_i(\mathbf{x}) = f^*_i(\mathbf{x} - \mathbf{t})$,
+$\mathbf{t}$ the part of $\mathbf{c}_i$ parallel to the outlet: the outlet
+cell copies its fluid neighbour, $\partial f/\partial n = 0$ to first order;
+no density is imposed, so the density level floats. Because it also sets
+$\partial\rho/\partial n = 0$ it suits only outflows without a streamwise
+pressure gradient; behind no-slip walls mass piles up (use the pressure or
+convective outlet there).
 
 Derivations and checks of these four: [boundaries/boundary-guide.md](boundaries/boundary-guide.md).
 

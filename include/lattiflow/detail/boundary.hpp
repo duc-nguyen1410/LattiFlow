@@ -120,47 +120,83 @@ KOKKOS_FORCEINLINE_FUNCTION constexpr int direction(int cx, int cy, int cz) {
   return -1;
 }
 
+// Components of c_i that cross a boundary face of type `type`: component a is
+// normal if the axis neighbour x - c_ia e_a is a boundary of that type. m: c_i
+// with the normal components negated (mirror image), t: c_i without them
+// (the tangential part). Returns whether any component is normal.
+template <class S, class TableView, class NbrId>
+KOKKOS_FORCEINLINE_FUNCTION bool normal_components(int i, const TableView& table,
+                                                   const NbrId& nbr_id, int type, int* m, int* t) {
+  const int c[3] = {S::cx(i), S::cy(i), S::cz(i)};
+  bool any = false;
+  for (int a = 0; a < 3; ++a) m[a] = t[a] = c[a];
+  for (int a = 0; a < S::dim; ++a) {
+    if (c[a] == 0) continue;
+    const CellId id = nbr_id(direction<S>(a == 0 ? c[0] : 0, a == 1 ? c[1] : 0, a == 2 ? c[2] : 0));
+    if (is_boundary(id) && table(id).type == type) {
+      m[a] = -c[a];
+      t[a] = 0;
+      any = true;
+    }
+  }
+  return any;
+}
+
 // Free / partial slip link i from the boundary cell x - c_i (Succi 2002):
 //   f_i(x) = r f*_opp(i)(x) + (1 - r) f*_j(x - t)
 // Specular part: every component a of c_i whose axis neighbour x - c_ia e_a is
-// a boundary cell is mirrored, c_j = c_i with those components negated, and
+// a slip boundary is mirrored, c_j = c_i with those components negated, and
 // t = c_i without them; the population f*_j leaving x - t hits the wall
-// half-way and arrives at x along c_i. Nothing to mirror (a convex corner) or
-// a boundary at x - t: bounce-back. Bounce-back fraction r = 3 nu / (3 nu +
-// l_s) gives the Navier slip length l_s (docs/boundaries/boundary-guide.md,
-// section 3); free slip (b.slip < 0) is r = 0.
-template <class S, class Real, class NbrId, class OwnF, class Extra>
-KOKKOS_FORCEINLINE_FUNCTION Real slip_link(int i, const BcEntry<Real>& b, const NbrId& nbr_id,
-                                           const OwnF& own_f, const Extra& extra) {
+// half-way and arrives at x along c_i. Nothing to mirror (a convex corner):
+// bounce-back. At x - t a zero-gradient outlet stands for its fluid
+// neighbour x (the outlet corner of a slip channel); any other boundary
+// there: bounce-back. Bounce-back fraction r = 3 nu / (3 nu + l_s) gives the
+// Navier slip length l_s (docs/boundaries/boundary-guide.md, section 3); free
+// slip (b.slip < 0) is r = 0.
+template <class S, class Real, class TableView, class NbrId, class OwnF, class Extra>
+KOKKOS_FORCEINLINE_FUNCTION Real slip_link(int i, const BcEntry<Real>& b, const TableView& table,
+                                           const NbrId& nbr_id, const OwnF& own_f,
+                                           const Extra& extra) {
   const Real bb = own_f(S::opp(i));
   if constexpr (std::is_same_v<Extra, NoBcExtra>) {
     return bb;
   } else {
-    const int c[3] = {S::cx(i), S::cy(i), S::cz(i)};
-    int m[3] = {c[0], c[1], c[2]}, t[3] = {c[0], c[1], c[2]};
-    bool mirrored = false;
-    for (int a = 0; a < S::dim; ++a) {
-      if (c[a] == 0) continue;
-      const int k = direction<S>(a == 0 ? c[0] : 0, a == 1 ? c[1] : 0, a == 2 ? c[2] : 0);
-      if (is_boundary(nbr_id(k))) {
-        m[a] = -c[a];
-        t[a] = 0;
-        mirrored = true;
-      }
-    }
-    if (!mirrored) return bb;
+    int m[3], t[3];
+    if (!normal_components<S>(i, table, nbr_id, kBcSlip, m, t)) return bb;
     const int j = direction<S>(m[0], m[1], m[2]);
     Real spec;
     if (t[0] == 0 && t[1] == 0 && t[2] == 0) {
       spec = own_f(j);  // the normal link, or a concave corner: j = opp(i)
     } else {
       const int kt = direction<S>(t[0], t[1], t[2]);
-      if (is_boundary(nbr_id(kt))) return bb;
-      spec = Real(extra.f_at(kt, j));
+      const CellId id = nbr_id(kt);
+      if (!is_boundary(id)) spec = Real(extra.f_at(kt, j));
+      else if (table(id).type == kBcZeroGradient) spec = own_f(j);
+      else return bb;
     }
     if (b.slip < Real(0)) return spec;  // free slip
     const Real r = extra.nu3 / (extra.nu3 + b.slip / extra.lev);
     return r * bb + (Real(1) - r) * spec;
+  }
+}
+
+// Zero-gradient outlet link i from the outlet cell x - c_i: the outlet cell is
+// a copy of its fluid neighbour along the outlet normal, x - t (t: c_i without
+// the components that cross an outlet face), so f_i(x) = f*_i(x - t). t = 0
+// (the normal link) or a boundary at x - t: f*_i(x).
+template <class S, class Real, class TableView, class NbrId, class OwnF, class Extra>
+KOKKOS_FORCEINLINE_FUNCTION Real zero_gradient_link(int i, const TableView& table,
+                                                    const NbrId& nbr_id, const OwnF& own_f,
+                                                    const Extra& extra) {
+  if constexpr (std::is_same_v<Extra, NoBcExtra>) {
+    return own_f(i);
+  } else {
+    int m[3], t[3];
+    if (!normal_components<S>(i, table, nbr_id, kBcZeroGradient, m, t) ||
+        (t[0] == 0 && t[1] == 0 && t[2] == 0))
+      return own_f(i);
+    const int kt = direction<S>(t[0], t[1], t[2]);
+    return is_boundary(nbr_id(kt)) ? own_f(i) : Real(extra.f_at(kt, i));
   }
 }
 
@@ -247,9 +283,9 @@ KOKKOS_FORCEINLINE_FUNCTION void apply_boundaries(const TableView& table, const 
       if constexpr (!std::is_same_v<Links, NoLinks>)  // curved static wall
         f[i] = interpolated_bb<Real>(links, S::opp(i), i, own_f(S::opp(i)), own_f(i), f[i]);
     } else if (b.type == kBcSlip) {
-      f[i] = slip_link<S>(i, b, nbr_id, own_f, extra);
+      f[i] = slip_link<S>(i, b, table, nbr_id, own_f, extra);
     } else if (b.type == kBcZeroGradient) {
-      f[i] = own_f(i);
+      f[i] = zero_gradient_link<S, Real>(i, table, nbr_id, own_f, extra);
     } else {
       local_links |= (1u << i);
     }

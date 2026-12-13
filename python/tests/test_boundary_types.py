@@ -48,11 +48,11 @@ def test_partial_slip_poiseuille(ls):
     assert np.abs(u - exact).max() / exact.max() < 2e-3
 
 
-def _duct(device, velocity, nx=64, H=16, amplitude=1.0):
+def _duct(device, velocity, nx=64, H=16, amplitude=1.0, outlet="zero_gradient", side="wall"):
     s = lattiflow.Solver((nx, H + 2), tau=0.8, device=device, precision="double")
-    wall = s.add_boundary("wall")
+    wall = s.add_boundary(side)
     inlet = s.add_boundary("velocity", velocity=velocity, amplitude=amplitude)
-    outlet = s.add_boundary("zero_gradient")
+    outlet = s.add_boundary(outlet)
     ids = np.zeros(s.shape, np.uint8)
     ids[:, 0] = ids[:, -1] = wall
     ids[0, 1:-1], ids[-1, 1:-1] = inlet, outlet
@@ -60,19 +60,41 @@ def _duct(device, velocity, nx=64, H=16, amplitude=1.0):
     return s, inlet
 
 
+def _mass_flux(s):
+    return (s.density() * s.velocity()[0])[1:-1, 1:-1].sum(axis=1)
+
+
 def _parabola(y, H=16, U=0.04):
     return np.where((y > 0.5) & (y < H + 0.5), 4 * U * (y - 0.5) * (H + 0.5 - y) / H**2, 0.0)
 
 
 @pytest.mark.parametrize("device", DEVICES)
-def test_profile_inlet_zero_gradient_outlet(device):
+def test_profile_inlet(device):
     H = 16
-    s, _ = _duct(device, lambda x, y: (_parabola(y - 0.5), 0 * y))
-    s.run(15000)
-    u = s.velocity()[0, :, 1:-1]
-    q_in = _parabola(np.arange(1, H + 1)).sum()
-    assert np.abs(u[1:-1].sum(axis=1) / q_in - 1).max() < 2e-3
-    assert np.abs(u[-2] - _parabola(np.arange(1, H + 1))).max() / 0.04 < 1e-2
+    s, _ = _duct(device, lambda x, y: (_parabola(y - 0.5), 0 * y), outlet="pressure")
+    s.run(20000)
+    q = _mass_flux(s)
+    p = _parabola(np.arange(1, H + 1))
+    assert np.abs(q / q[0] - 1).max() < 1e-9
+    assert abs(q[0] / p.sum() - 1) < 1e-2      # the corner links carry no inflow
+    u = s.velocity()[0, s.shape[0] // 2, 1:-1]
+    assert np.abs(u / u.mean() - p / p.mean()).max() < 1e-2
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_zero_gradient_outlet_free_slip_channel(device):
+    # plug flow has no streamwise pressure gradient: the zero-gradient outlet
+    # passes the inflow exactly and the density stays steady (with no-slip
+    # walls it does not: boundary-guide.md section 5)
+    H, U = 16, 0.04
+    s, _ = _duct(device, (U, 0), side="free_slip")
+    s.run(6000)
+    m0 = s.density()[1:-1, 1:-1].mean()
+    s.run(2000)
+    q = _mass_flux(s)
+    assert np.abs(q / q[0] - 1).max() < 1e-9
+    assert abs(q[0] / (U * (H - 1 / 3)) - 1) < 1e-9   # corner links: H - 1/3
+    assert abs(s.density()[1:-1, 1:-1].mean() / m0 - 1) < 1e-9
 
 
 def test_profile_array_equals_callable():
@@ -89,18 +111,20 @@ def test_profile_array_equals_callable():
 def test_time_varying_amplitude():
     T, H = 1000, 16
     amp = lambda t: 1 + 0.5 * np.sin(2 * np.pi * t / T)  # noqa: E731
-    s, _ = _duct("cpu", lambda x, y: (_parabola(y - 0.5), 0 * y), nx=32, amplitude=amp)
-    q_in = _parabola(np.arange(1, H + 1)).sum()
-    err = 0.0
+    s, _ = _duct("cpu", lambda x, y: (_parabola(y - 0.5), 0 * y), nx=32, amplitude=amp,
+                 outlet="pressure")
+    s.run(T)
+    r = []
     for _ in range(8):
-        s.run(T // 4)
-        q = s.velocity()[0, 1, 1:-1].sum()
-        err = max(err, abs(q - amp(s.time_step - 1) * q_in) / q_in)
-    assert err < 1e-2
-    # a constant amplitude again: back to one run() call
-    s.update_boundary(2, "velocity", velocity=(0.02, 0), amplitude=2.0)
+        s.run(T // 8)
+        r.append(_mass_flux(s)[0] / amp(s.time_step - 1))
+    assert np.ptp(r) / np.max(r) < 1e-2          # flux / a(t) stays constant
+    assert abs(r[0] / _parabola(np.arange(1, H + 1)).sum() - 1) < 3e-2
+    # a constant amplitude again: back to one run() call; the profile stays
+    s.update_boundary(2, "velocity", amplitude=2.0)
+    assert not s._amplitudes
     s.run(3000)
-    assert abs(s.velocity()[0, 1, 1:-1].sum() / (0.04 * H) - 1) < 1e-2
+    assert abs(_mass_flux(s)[0] / (2 * _parabola(np.arange(1, H + 1)).sum()) - 1) < 3e-2
 
 
 def test_pressure_inlet():
@@ -113,7 +137,7 @@ def test_pressure_inlet():
     ids[0, 1:-1], ids[-1, 1:-1] = pin, pout
     s.geometry = ids
     s.run(20000)
-    q = s.velocity()[0, 1:-1, 1:-1].sum(axis=1)
+    q = _mass_flux(s)
     assert q.min() > 0 and np.ptp(q) / q.mean() < 1e-3
 
 
@@ -133,7 +157,7 @@ def test_scalar_flux_and_robin(bc):
     ids[:, 0], ids[:, -1] = bottom, top
     s.geometry = ids
     s.add_scalar(D)
-    s.run(int(6 * H * H / D))
+    s.run(int(10 * H * H / D))   # the slowest diffusive mode decays below 1e-10
     y = np.arange(1, H + 1)
     c = s.scalar()[1, 1:-1]
     assert np.abs(c - (C1 + q / D * (H + 0.5 - y))).max() / (q * H / D) < 1e-6
@@ -148,6 +172,18 @@ def test_adjoint_rejects_new_boundaries(kind, match):
     s.geometry = g
     with pytest.raises(RuntimeError, match=match):
         s.set_brinkman(np.zeros((8, 8)))
+
+
+@pytest.mark.parametrize("kind,match", [("symmetry", "FreeSlip"), ("zero_gradient", "ZeroGradient")])
+def test_unsteady_adjoint_rejects_new_boundaries(kind, match):
+    s = lattiflow.Solver((8, 8), device="cpu")
+    g = np.zeros((8, 8), np.uint8)
+    g[-1] = s.add_boundary(kind)
+    s.geometry = g
+    with pytest.raises(RuntimeError, match=match):
+        s.unsteady_adjoint(None, 2, gradient=False)
+    with pytest.raises(RuntimeError, match=match):
+        s.tangent_steps(np.zeros((8, 8, 9)), 2)
 
 
 def test_adjoint_rejects_profile():

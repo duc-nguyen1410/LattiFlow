@@ -127,8 +127,11 @@ enum class BoundaryType {
   // Partial slip (Navier): u_t = slip_length du_t/dn at the wall, through a
   // mix of bounce-back and specular reflection (Succi 2002).
   PartialSlip,
-  // Zero-gradient (Neumann) outlet: the populations entering from the outlet
-  // equal the fluid cell's own (du/dn = 0, first order). The density floats.
+  // Zero-gradient (Neumann) outlet: the outlet cell copies its fluid
+  // neighbour along the normal (du/dn = 0 and drho/dn = 0, first order); no
+  // density level is held. Only for outflows without a streamwise pressure
+  // gradient (free-slip sides, open faces): behind no-slip walls mass piles
+  // up without bound; use Pressure or Outflow there.
   ZeroGradient,
 };
 

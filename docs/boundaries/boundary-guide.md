@@ -9,7 +9,7 @@ walls, inlets and outlets:
 | `"partial_slip"`, `slip_length=` | `BoundaryType::PartialSlip`, `slip_length` | Navier slip $u_t = l_s\,\partial u_t/\partial n$ |
 | `"velocity"` with an array or a function | `set_boundary_profile()` | a velocity inlet with a different velocity in every cell (e.g. a parabola) |
 | `"velocity"`, `amplitude=` (number or `f(t)`) | `Boundary::amplitude` + `update_boundary()` | an inlet whose velocity varies in time |
-| `"zero_gradient"` | `BoundaryType::ZeroGradient` | Neumann outlet, $\partial f/\partial n = 0$ |
+| `"zero_gradient"` | `BoundaryType::ZeroGradient` | Neumann outlet, $\partial f/\partial n = 0$, for outflows without a streamwise pressure gradient (§5) |
 | `"pressure"` on an inflow face | `BoundaryType::Pressure` | a pressure inlet (nothing new: see §5) |
 | `scalar_bc="flux"`, `scalar=q` | `ScalarBC::Flux` | a fixed scalar flux $q$ into the fluid |
 | `scalar_bc="robin"`, `scalar=C_inf`, `scalar_transfer=h` | `ScalarBC::Robin`, `scalar_transfer` | convective (Robin) wall, flux $h\,(C_\infty - C_w)$ |
@@ -21,7 +21,7 @@ condition, derives the formula the code uses, and points to the check that
 verifies it. Everything is reproduced by one script:
 
 ```bash
-python docs/boundaries/boundary_check.py      # about 1 min on a CPU; writes boundary_check.png
+python docs/boundaries/boundary_check.py      # about 2 min on a CPU; writes boundary_check.png
 ```
 
 Its output is saved in [boundary_check.txt](boundary_check.txt). The code is
@@ -92,9 +92,10 @@ the left ($\mathbf{t} = (1, 0)$). For links normal to the wall
 $\mathbf{t} = 0$ and (2) is bounce-back.
 
 **How the code finds the normal.** Boundary cells carry no normal. For each
-component $a$ of $\mathbf{c}_i$ (`slip_link` in `boundary.hpp`), the code
-looks at the cell $\mathbf{x} - c_{ia}\mathbf{e}_a$: if it is a boundary,
-the wall faces that axis and the component is mirrored. So a flat wall along
+component $a$ of $\mathbf{c}_i$ (`normal_components` and `slip_link` in
+`boundary.hpp`), the code looks at the cell $\mathbf{x} - c_{ia}\mathbf{e}_a$:
+if it is a slip boundary (free or partial), the wall faces that axis and the
+component is mirrored. So a flat wall along
 any axis, a wall in a 3D duct and the corner of two walls are all handled
 without user input:
 
@@ -105,8 +106,18 @@ without user input:
   goes into the corner;
 - *convex corner* (the link only crosses the corner cell, no wall face
   behind either component): nothing to mirror, the code falls back to
-  bounce-back. It also falls back if the source cell $\mathbf{x} - \mathbf{t}$
-  is itself a boundary.
+  bounce-back;
+- *slip wall meeting another boundary* (a no-slip wall, an inlet, an
+  outlet): only the slip wall's component is mirrored. If the source cell
+  $\mathbf{x} - \mathbf{t}$ is then a zero-gradient outlet, it stands for
+  its fluid neighbour $\mathbf{x}$ and $f^*_j(\mathbf{x})$ is used; any
+  other boundary there gives bounce-back.
+
+The first version of the code mirrored a component whenever the axis
+neighbour was *any* boundary. At the corner where a free-slip wall meets an
+outlet this turned the outgoing diagonal links into bounce-back, and a
+free-slip channel with a zero-gradient outlet filled up with mass (density
+3.95 after 12 000 steps). Restricting the test to slip boundaries fixed it.
 
 Mass is conserved exactly: every population that leaves the fluid towards
 the wall comes back once, as another population of the same value.
@@ -224,31 +235,56 @@ profile stays when the boundary is updated.
 
 ## 5. Zero-gradient outlet and pressure inlet
 
-**Zero gradient.** The outlet cell is treated as a ghost whose populations
-equal the neighbouring fluid cell's:
+**Zero gradient.** The outlet cell is treated as a ghost that copies its
+fluid neighbour along the outlet normal. For link $i$ arriving from the
+outlet cell $\mathbf{x} - \mathbf{c}_i$, that neighbour is
+$\mathbf{x} - \mathbf{t}$, with $\mathbf{t}$ the part of $\mathbf{c}_i$
+parallel to the outlet (components whose axis neighbour is a zero-gradient
+cell removed):
 
 $$
-f_i(\mathbf{x}) = f^*_i(\mathbf{x}),
+f_i(\mathbf{x}) = f^*_i(\mathbf{x} - \mathbf{t}),
 \tag{8}
 $$
 
-i.e. the population that would stream in from the outlet cell is the fluid
-cell's own post-collision value, $\partial f_i/\partial n = 0$ to first
-order. Nothing is imposed: velocity, density and the scalar (whose
-automatic boundary at a zero-gradient outlet is `outflow`) leave with zero
-normal gradient. It is the simplest outlet and is robust for developed
-flow; it imposes no reference density (the density level floats, set by the
-inlet and the initial state) and it reflects pressure waves more than the
-convective `"outflow"` ([outflow-guide.md](outflow-guide.md)). Use
-`"pressure"` when the pressure level matters and `"outflow"` for unsteady
-wakes.
+so for the normal link $f_i(\mathbf{x}) = f^*_i(\mathbf{x})$ and a diagonal
+link takes the value of the neighbouring row, as the classic
+"$f_N = f_{N-1}$" outlet does. (A first version used $f^*_i(\mathbf{x})$ for
+every link, which is wrong for diagonals in a sheared profile.) This is
+$\partial f_i/\partial n = 0$ to first order. Nothing is imposed: velocity,
+density and the scalar (whose automatic boundary at a zero-gradient outlet
+is `outflow`) leave with zero normal gradient.
+
+**What it suits, and where it fails.** Copying every population imposes
+$\partial\rho/\partial n = 0$ as well as $\partial\mathbf{u}/\partial n = 0$:
+no pressure gradient across the outlet, and no pressure level. That is
+right for an outflow that has no streamwise pressure gradient: plug flow
+between free-slip or symmetry walls, an open far-field face, a jet or wake
+in a wide domain. There the outlet passes the inflow exactly; in a
+free-slip channel behind a uniform inlet the mass flux is the same at every
+section to $10^{-14}$ and the density is steady (§7.5a). The density level
+is whatever the start-up left; nothing holds it.
+
+A developed flow between **no-slip walls** is different. It needs a
+streamwise pressure gradient to balance the wall friction, the outlet
+removes that gradient, so the flow slows down in front of the outlet and
+mass piles up. Behind a velocity inlet, which fixes the inflow, the domain
+then fills at a constant rate and the density grows without bound. In a
+64 × 16 channel ($\tau = 0.8$, parabolic inlet, $U_{max} = 0.04$) the
+outflow stays 21 % below the inflow and the mean density rises by about
+0.09 every 1000 steps, while the outlet profile still has the right shape
+to 1 % (§7.5b), so a short run can hide the problem; watch `mass()`. (8)
+is the classic "$f_N = f_{N-1}$" rule written for a ghost cell, so this is a
+property of the condition, not a defect of the code. **For channels, pipes and ducts
+with walls use `"pressure"` (fixed density, zero-gradient velocity) or
+`"outflow"` (convective, for unsteady wakes).**
 
 **Pressure inlet.** The pressure boundary (anti-bounce-back,
 [algorithms/boundary.md](../algorithms/boundary.md)) imposes a density on
 the wall and lets the velocity adjust, whichever way the flow goes. So
 `add_boundary("pressure", density=1.003)` on the inflow face and
 `density=1.0` on the outflow face drive a pressure-driven channel; no new
-code. The check in §7.5 verifies it.
+code. The check in §7.6 verifies it.
 
 ## 6. Scalar walls: fixed flux and Robin
 
@@ -314,12 +350,87 @@ under MPI against one device (`tests/test_mpi.cpp`); the Python suite is
 
 ![Checks](boundary_check.png)
 
-*Left: partial-slip channel (TRT), LBM symbols on the exact Navier-slip
-profiles for four slip lengths. Middle: flux next to a parabolic inlet whose
-amplitude varies as $1 + 0.5\sin(2\pi t/2000)$. Right: steady scalar profiles
+*(a) Partial-slip channel (TRT): LBM symbols on the exact Navier-slip
+profiles for four slip lengths. (b) Mass flux next to a parabolic inlet whose
+amplitude varies as $1 + 0.5\sin(2\pi t/2000)$, divided by the profile's
+flux, against $a(t)$. (c) Mean density in a 64 × 16 channel behind a
+velocity inlet with a zero-gradient outlet: steady with free-slip walls,
+rising without bound with no-slip walls (§5). (d) Steady scalar profiles
 with a fixed-flux and two Robin walls at the bottom.*
 
-RESULTS_PLACEHOLDER
+All channels are D2Q9 at $\tau = 0.8$ ($\nu = 0.1$), walls half-way between
+cells, $H$ fluid rows.
+
+**7.1 Free slip** ($H = 16$, force-driven). A half channel with a free-slip
+top equals the full channel of height $2H$ to round-off:
+$\max|u_{half} - u_{full}|/U = 3.0\times10^{-14}$. Both differ from the
+exact parabola by $5.1\times10^{-4}\,U$, the numerical slip of BGK
+bounce-back at the no-slip wall, not an error of the slip wall.
+
+**7.2 Partial slip** ($H = 32$, $l_s$ = 0, 1, 4, 16, started from the exact
+profile, 20 000 steps). With TRT ($\Lambda = 3/16$) the profile matches the
+exact Navier-slip Poiseuille profile to $4.7\times10^{-12}$,
+$3.3\times10^{-11}$, $2.0\times10^{-9}$ and $5.7\times10^{-7}$ of the
+centre velocity (what is left of the start-up transient), and the slip
+length measured from the profile, $u_w/(\partial u/\partial n)$, is the
+requested one to three decimals. With BGK the error is $5.1$, $4.5$, $3.4$
+and $1.7\times10^{-4}$ and the measured slip length is short by 0.004 for
+every $l_s$: the extra term $C$ of (5).
+
+**7.3 Parabolic inlet profile** (64 × 16, $U_{max} = 0.04$, pressure
+outlet, 20 000 steps). The mass flux $\sum_y \rho u_x$ is the same at every
+section to $1.6\times10^{-13}$ and $3.8\times10^{-3}$ below the profile's
+$\sum_y u_{in}(y)$ (the two corner links, §9); mid-channel the profile shape
+$u/\bar u$ matches the parabola to $2.4\times10^{-3}$.
+
+**7.4 Time-varying amplitude** ($a(t) = 1 + 0.5\sin(2\pi t/2000)$,
+48 × 16, pressure outlet, second period). The mass flux next to the inlet
+divided by $a(t)$ is constant to $1.2\times10^{-3}$ (peak to peak over
+max) and $3.9\times10^{-3}$ below the profile's flux, as in 7.3. Further
+downstream the flux lags $a(t)$ by the sound transit time, as it should in
+a weakly compressible fluid.
+
+**7.5 Zero-gradient outlet** (64 × 16). (a) Uniform inlet $U = 0.04$,
+free-slip walls: the mass flux is the same at every section to
+$8.9\times10^{-15}$, equals $U(H - 1/3)$ to $4\times10^{-16}$, and the mean
+density changes by $6\times10^{-13}$ over the last 10 000 of 20 000 steps.
+(b) Parabolic inlet, no-slip walls: the outflow stays at 0.787 of the
+inflow, the domain gains $0.217\,Q_{in}$ of mass per step and its mean
+density rises from 1.07 (step 500) to 2.88 (step 20 000), while the outlet
+profile shape is within $9.7\times10^{-3}$ of the parabola. This is the
+limit described in §5.
+
+**7.6 Pressure inlet** (64 × 16, densities 1.003 and 1.0, 30 000 steps).
+The mass flux is the same at every section to $1.2\times10^{-12}$; the
+mid-channel profile matches Hagen–Poiseuille with the measured pressure
+gradient to $2.0\times10^{-3}$ of $u_{max}$.
+
+**7.7 Scalar walls** ($H = 32$, $D = 0.1$, value $C_1 = 1$ on top,
+$10H^2/D$ steps). Fixed flux $q = 2\times10^{-3}$: the profile is the exact
+linear one to $5.5\times10^{-11}$ of $qH/D$. Robin, $C_\infty = 3$:
+$5.2\times10^{-13}$ ($h = 0.01$) and $2.7\times10^{-13}$ ($h = 1$). Both
+conditions are exact for a linear profile; what is left is the decay of the
+start-up transient.
+
+**C++ suites.** `tests/test_boundaries.cpp` gives the same numbers on CPU
+and GPU. Free slip, half channel vs full channel: $3.0$, $2.3$ and
+$2.4\times10^{-14}$ on D2Q9, D3Q19 and D3Q27 in double precision, $1.8$ to
+$3.6\times10^{-4}$ in single. Partial slip, the parabolic inlet and the
+zero-gradient outlet give the same numbers on D3Q19 as on D2Q9 (free-slip
+channel with a zero-gradient outlet: flux constant to $2.1\times10^{-14}$).
+Scalar walls in single precision: $6.0\times10^{-4}$ (D2Q9) and
+$1.1\times10^{-3}$ (D3Q19) for the fixed flux, at most $2.3\times10^{-4}$
+for Robin; rounding of the small per-step increments over the diffusion
+time. `tests/test_refined.cpp`, interfaces crossing the boundaries: partial
+slip $l_s = 4$ with a level-1 band across both walls or the lower half
+refined, $1.5$ and $1.7\times10^{-4}$ of $u_{max}$ (uniform grid
+$1.8\times10^{-4}$); wall + free-slip half channel $9.8$ and
+$9.5\times10^{-4}$ (uniform $1.0\times10^{-3}$); parabolic inlet with the
+lower half of the inlet refined, flux constant to $5.6\times10^{-14}$ and
+shape $1.7\times10^{-3}$; a zero-gradient outlet on level 1 behind a
+free-slip channel, flux constant through both levels to
+$1.2\times10^{-10}$ and density steady; fixed-flux scalar wall along an
+interface, $3.1\times10^{-7}$.
 
 ## 8. Using it from Python and C++
 
@@ -337,7 +448,7 @@ inlet = s.add_boundary(
     "velocity",
     velocity=lambda x, y: (4 * U * (y - 1) * (H + 1 - y) / H**2, 0 * y),  # cell centres
     amplitude=lambda t: 1 + 0.5 * np.sin(2 * np.pi * t / 2000))
-outlet = s.add_boundary("zero_gradient")
+outlet = s.add_boundary("pressure")      # a channel with a wall: not "zero_gradient" (§5)
 ids = np.zeros(s.shape, np.uint8)
 ids[:, 0], ids[:, -1] = bottom, top
 ids[0, 1:-1], ids[-1, 1:-1] = inlet, outlet
@@ -364,7 +475,7 @@ auto bottom = sim->add_boundary(slip);
 auto top    = sim->add_boundary({lattiflow::BoundaryType::FreeSlip});
 lattiflow::Boundary in{lattiflow::BoundaryType::Velocity};
 auto inlet  = sim->add_boundary(in);
-auto outlet = sim->add_boundary({lattiflow::BoundaryType::ZeroGradient});
+auto outlet = sim->add_boundary({lattiflow::BoundaryType::Pressure});  // walls: not ZeroGradient (§5)
 sim->set_geometry(ids);
 sim->set_boundary_profile(inlet, u);      // u: dim * nx * ny * nz, like velocity()
 for (int t = 0; t < steps; ++t) {         // time-varying amplitude
@@ -400,11 +511,17 @@ units); call it before or after `build()`.
 - **Partial slip and BGK.** With BGK the wall has the extra numerical slip $C$
   of (5), as plain bounce-back does; use TRT (`trt_lambda = 3/16`) for an
   exact slip length.
-- **Zero-gradient outlet.** First order, floats the density level, and
-  reflects more than `"outflow"`; reversed flow entering through it is not
-  controlled. Under MPI the zero-gradient outlet works on any rank (it reads
-  only the fluid cell itself); the convective `"outflow"` is still not
-  available with MPI.
+- **Zero-gradient outlet.** Only for outflows without a streamwise pressure
+  gradient: behind a channel with no-slip walls the domain fills without
+  bound (§5). First order, holds no density level, reflects more than
+  `"outflow"`; reversed flow entering through it is not controlled. Under
+  MPI it works on any rank (it reads only neighbours of the fluid cell, as
+  streaming does); the convective `"outflow"` is still not available with
+  MPI.
+- **Inlet corners.** Where a wall (no-slip or slip) meets a velocity inlet,
+  the diagonal link from the corner cell bounces back without the inlet
+  velocity, so a uniform inlet brings in $U(H - 1/3)$ per layer in 2D and in
+  the D3Q19 / D3Q27 slabs checked here, not $UH$.
 - **Scalar flux.** $q$ is per link: on a wall aligned with the grid it is the
   flux per unit area; on staircase walls the total flux is $q$ times the
   number of wall links, not the true area.
