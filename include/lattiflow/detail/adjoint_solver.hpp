@@ -297,6 +297,7 @@ class AdjointEngine {
   }
 
   // the Brinkman field on the device (zero if never set), for unsteady_adjoint.hpp
+  // and scalar_adjoint_solver.hpp
   const AView& alpha_view(const Config& c) const {
     ensure_alpha(c);
     return alpha_;
