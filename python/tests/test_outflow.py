@@ -52,6 +52,18 @@ def test_outflow_channel(device):
     assert abs(q[0] / (U * H) - 1) < 2e-2
     assert abs(u[-20, H // 2 - 1: H // 2 + 1].mean() / (q[-20] / H) - 1.5) < 2e-2
     assert abs(rho[-1].mean() - 1) < 1e-3
+    # Whole channel: centreline / section mean = 1.5 (Poiseuille). Developed part
+    # (2H from the inlet to H before the outlet): measured 2.0e-3 (the lattice
+    # profile). Near the outlet the zero-gradient ghost of the diagonal links takes
+    # f*_i from the neighbouring row, which in a sheared outlet flow adds a
+    # transverse force ~ du/dy towards the centreline (outflow guide, "Known
+    # limitation"): measured 1.0e-2 in the next H/2 columns and 0.160 in the last H/2 at the outlet
+    # (the pressure outlet: 2.6e-3 and 0.030). Bounds pin these values.
+    r = u[:, H // 2 - 1: H // 2 + 1].mean(axis=1) / u.mean(axis=1) - 1.5
+    n = len(r)  # interior columns
+    assert np.abs(r[2 * H:n - H]).max() < 5e-3
+    assert np.abs(r[n - H:n - H // 2]).max() < 2e-2
+    assert np.abs(r[n - H // 2:]).max() < 0.2
 
 
 def test_outflow_scalar_leaves():

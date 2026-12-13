@@ -42,9 +42,11 @@ struct LevelTables {
 
 // Leaves of the block octree: refinement boxes and `near` ids, then 2:1
 // balance across faces, edges and corners (periodic wrap). nb: level-0
-// blocks per direction. eval(level, corners, extent) returns the cell ids at
-// the centres of cubes of `extent` cells at `level` with lower corners
-// `corners` (cell coordinates at `level`).
+// blocks per direction. eval(level, corners, extent, margin) returns the cell
+// ids at the centres of cubes of `extent` + 2 margin cells at `level` with
+// lower corners `corners` - margin (cell coordinates at `level`, periodic).
+// kNearMargin: child cells around a block that `near` ids also look at.
+constexpr int kNearMargin = 2;
 template <int D, int B, class Eval>
 std::set<BlockKey> make_leaves(const std::array<int, 3>& nb, const Refinement& r, const Eval& eval) {
   std::set<BlockKey> leaves;
@@ -83,7 +85,14 @@ std::set<BlockKey> make_leaves(const std::array<int, 3>& nb, const Refinement& r
       for (const auto& n : r.near)
         if (n.level > L) ids.insert(n.id);
       if (!ids.empty()) {
-        // Look at each block with the resolution of its children.
+        // Look at each block with the resolution of its children, and at
+        // kNearMargin child cells around it: a block is refined also when a
+        // wanted boundary lies just outside it. Otherwise the boundary could
+        // end at the face of the refined neighbour, inside the two fine cells
+        // under the coarse halo cell, and make_tables() would throw "a
+        // boundary crosses a refinement interface". eval(level, corners,
+        // extent, margin) returns the ids of the cubes grown by margin cells.
+        constexpr int m = kNearMargin;
         std::vector<BlockKey> cand;
         std::vector<std::array<int, 3>> corners;
         for (const BlockKey& k : at)
@@ -91,8 +100,8 @@ std::set<BlockKey> make_leaves(const std::array<int, 3>& nb, const Refinement& r
             cand.push_back(k);
             corners.push_back({k[1] * 2 * B, k[2] * 2 * B, k[3] * 2 * B});
           }
-        const std::vector<CellId> g = eval(L + 1, corners, 2 * B);
-        const std::size_t per = std::size_t(2 * B) * (2 * B) * (D == 3 ? 2 * B : 1);
+        const std::vector<CellId> g = eval(L + 1, corners, 2 * B, m);
+        const std::size_t e = 2 * B + 2 * m, per = e * e * (D == 3 ? e : 1);
         for (std::size_t b = 0; b < cand.size(); ++b)
           for (std::size_t c = 0; c < per; ++c)
             if (ids.count(g[b * per + c])) {  // ids: only those wanted finer than L
@@ -152,7 +161,8 @@ inline std::vector<LevelTables> block_lists(const std::set<BlockKey>& leaves) {
 }
 
 // Fill the tables of every level (t from block_lists()). nb: level-0 blocks
-// per direction; eval as for make_leaves(). Throws if a boundary or a porous
+// per direction; eval(level, corners, extent) as for make_leaves() with no
+// margin. Throws if a boundary or a porous
 // zone crosses a level interface in a way the coupling cannot handle.
 template <int D, int B, class Eval>
 void make_tables(const std::array<int, 3>& nb, std::vector<LevelTables>& t, const Eval& eval) {

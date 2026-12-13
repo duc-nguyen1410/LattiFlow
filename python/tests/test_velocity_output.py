@@ -34,3 +34,87 @@ def test_hydrostatic_velocity_is_zero(cls, porous):
     s.run(1)
     u = 0.5 * (u0 + s.velocity())  # averages out the odd-even (period-2) mode
     assert np.max(np.abs(u)) < 1e-3 * G
+
+
+# ---- initial state, force changes and probes (bug batch A7, A10, A11) --------
+F = (2e-5, -1e-5)
+U0 = (0.01, 0.02)
+
+
+def _periodic(cls, refine=False):
+    s = getattr(lattiflow, cls)((32, 32), tau=0.8, device="cpu", precision="double")
+    if cls == "RefinedSolver":
+        s.build(geometry=lambda x, y: np.zeros(x.shape, np.uint8),
+                refine=[((8, 8), (24, 24), 1)] if refine else ())
+    s.body_force = F
+    return s
+
+
+def _levels(s):
+    if isinstance(s, lattiflow.RefinedSolver):
+        return [s.velocity(L) for L in range(s.num_levels)]
+    return [s.velocity()]
+
+
+@pytest.mark.parametrize("cls", ["Solver", "RefinedSolver"])
+def test_set_uniform_with_force_reports_u0(cls):
+    """A7: set_uniform stores f^eq(u0 + F/2rho), so velocity() reads u0 at once
+    and after n steps of a uniform force u0 + n F (was u0 - F/2, u0 + (n - 1/2) F)."""
+    s = _periodic(cls, refine=True)
+    s.set_uniform(1.0, U0)
+    for u in _levels(s):
+        assert np.abs(u - np.reshape(U0, (2, 1, 1))).max() < 1e-15
+    if cls == "Solver":
+        s.run(10)
+        exact = np.reshape(U0, (2, 1, 1)) + 10 * np.reshape(F, (2, 1, 1))
+        assert np.abs(s.velocity() - exact).max() < 1e-15
+
+
+def test_set_fields_with_force_reports_u():
+    s = _periodic("Solver")
+    rng = np.random.default_rng(1)
+    u = 0.01 * rng.standard_normal((2, 32, 32))
+    s.set_fields(1.0 + 0.01 * rng.standard_normal((32, 32)), u)
+    assert np.abs(s.velocity() - u).max() < 1e-15
+
+
+def test_velocity_uses_force_of_last_step():
+    """A10: changing body_force after a run does not change velocity()."""
+    s = _periodic("Solver")
+    s.set_uniform(1.0, U0)
+    s.run(5)
+    u, rho = s.velocity(), s.density()
+    s.body_force = (1e-3, 1e-3)
+    assert np.array_equal(s.velocity(), u) and np.array_equal(s.density(), rho)
+    s.run(1)  # the next step uses the new force G: u + (F + G)/(2 rho) (Guo, uniform box)
+    du = (np.reshape(F, (2, 1, 1)) + 1e-3) / (2 * rho)
+    assert np.abs(s.velocity() - u - du).max() < 1e-15
+
+
+def test_probe_matches_velocity_with_brinkman():
+    """A11: probe() applies the Brinkman correction as velocity() does."""
+    s = lattiflow.Solver((16, 12), tau=0.8, device="cpu", precision="double")
+    wall = s.add_boundary("wall")
+    ids = np.zeros((16, 12), np.uint8)
+    ids[:, 0] = ids[:, -1] = wall
+    s.geometry = ids
+    s.body_force = (1e-5, 0.0)
+    alpha = np.zeros((16, 12))
+    alpha[6:10, 3:9] = 0.5
+    s.set_brinkman(alpha)
+    s.run(200)
+    cells = [(7, 5), (2, 5), (8, 0)]  # inside the Brinkman zone, fluid, wall
+    p, u = s.probe(cells), s.velocity()
+    for k, (x, y) in enumerate(cells):
+        assert np.array_equal(p["velocity"][:, k], u[:, x, y])
+    rec = s.run_probes(4, cells, every=2)
+    assert np.array_equal(rec["velocity"][-1], np.stack([s.velocity()[:, x, y] for x, y in cells], 1))
+
+
+@pytest.mark.parametrize("cls", ["Solver", "RefinedSolver"])
+def test_run_seconds_positive(cls):
+    """A4: the run timer is monotonic (steady_clock), never negative."""
+    s = _periodic(cls)
+    for _ in range(20):
+        s.run(2)
+        assert s.run_seconds > 0 and s.mlups > 0

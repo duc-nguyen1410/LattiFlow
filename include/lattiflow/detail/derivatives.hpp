@@ -336,7 +336,7 @@ enum class GradQuantity {
   LiutexMag,     // R
   OmegaParts,    // |S|^2, |W|^2 (2 components, finished by omega_ratio)
   LiutexOmegaParts,  // beta^2, alpha^2 (2 components)
-  Delta,         // discriminant D (3D), lci^2 (2D)
+  Delta,         // discriminant D of the characteristic cubic (2D: G with a zero 3rd row/col)
   GradSquared,   // du_i/dx_j du_i/dx_j
 };
 
@@ -397,13 +397,8 @@ KOKKOS_INLINE_FUNCTION void grad_quantity(GradQuantity k, const double G[3][3], 
       out[0] = frob2(Sm);
       out[1] = frob2(W);
       return;
-    case GradQuantity::Delta:
-      if (dim == 2) {
-        const double a = G[0][0], b = G[0][1], c = G[1][0], d = G[1][1];
-        out[0] = -0.25 * ((a - d) * (a - d) + 4.0 * b * c);
-      } else {
-        out[0] = eigen_structure(G).D;
-      }
+    case GradQuantity::Delta:  // 2D: of G with a zero third row and column (same units as 3D)
+      out[0] = eigen_structure(G).D;
       return;
     case GradQuantity::GradSquared: out[0] = frob2(G); return;
   }
@@ -525,8 +520,10 @@ void stream_function(const Field& u, double dx, const Field& work, const Field& 
 // Chapman-Enskog (Krueger et al. 2017, sec. 4.1 and 6.3): the pre-collision
 // non-equilibrium stress with the Guo correction,
 //   Pi_ab = sum_i c_ia c_ib (f_i - f_i^eq + F_i / 2) = -2 rho c_s^2 tau S_ab,
-// holds for BGK, TRT and MRT alike (the stress moments relax at 1/tau in all
-// three; with LES tau is the local Smagorinsky value). The stored populations
+// holds for BGK and TRT (the stress moments relax at 1/tau; with LES tau is
+// the local Smagorinsky value). MRT relaxes only the traceless part at 1/tau;
+// the trace (moment e) relaxes at s_e, so there the trace part of Pi uses
+// tau_bulk = 1/s_e (pass tau_bulk > 0; 0 = same as tau). The stored populations
 // are post-collision, where the relation degenerates at tau = 1, so each cell
 // first pulls its pre-collision populations of the next step (streaming and
 // boundaries, exactly as the time step does). out: (dim * dim, x, y, z).
@@ -534,7 +531,7 @@ template <class S, class Exec, class FView, class FlagView, class TableView, cla
           class LinkIdx, class LinkQ, class Out>
 void strain_rate_moments(const FView& f, const FlagView& flags, const TableView& table,
                          const ForcingT& forcing, const LinkIdx& link_row, const LinkQ& link_q,
-                         double tau, double smag_cs2, const Out& out) {
+                         double tau, double smag_cs2, const Out& out, double tau_bulk = 0.0) {
   using Real = typename FView::non_const_value_type;
   using Layout = typename FView::array_layout;
   const int nx = f.extent(0), ny = f.extent(1), nz = f.extent(2);
@@ -613,6 +610,15 @@ void strain_rate_moments(const FView& f, const FlagView& flags, const TableView&
         if (smag_cs2 > 0.0)
           t = 1.0 / double(smagorinsky_omega<S>(fi, eq, F, Real(1.0 / tau), rho, Real(smag_cs2)));
         const double k = -1.0 / (2.0 * double(rho) * (1.0 / 3.0) * t);
+        if (tau_bulk > 0.0) {  // MRT: the trace relaxes at 1 / tau_bulk (moment e)
+          const double kb = -1.0 / (2.0 * double(rho) * (1.0 / 3.0) * tau_bulk);
+          double tr = 0.0;
+          for (int a = 0; a < D; ++a) tr += P[a][a] / D;
+          for (int a = 0; a < D; ++a)
+            for (int b = 0; b < D; ++b)
+              out(a * D + b, x, y, z) = k * (P[a][b] - (a == b ? tr : 0.0)) + (a == b ? kb * tr : 0.0);
+          return;
+        }
         for (int a = 0; a < D; ++a)
           for (int b = 0; b < D; ++b) out(a * D + b, x, y, z) = k * P[a][b];
       });
