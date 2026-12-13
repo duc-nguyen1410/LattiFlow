@@ -122,10 +122,12 @@ KOKKOS_INLINE_FUNCTION void brinkman_collide(const R* f, const R* Fb, const R& a
 // The common tail of every transpose: given the adjoints rb of rho, ub of u
 // and Fbar of the total force F, add the adjoint of f to fbar[] and of alpha
 // to abar (through F = Fb - alpha rho u, u = s v, v = (j + Fb/2) / rho).
+// Fbb (optional): += the adjoint of the body force Fb (buoyancy, scalar_adjoint.hpp).
 template <class S>
 KOKKOS_INLINE_FUNCTION void moments_adjoint(double rho, const double* v, double s, const double* u,
                                             double alpha, double rb, double* ub,
-                                            const double* Fbar, double* fbar, double& abar) {
+                                            const double* Fbar, double* fbar, double& abar,
+                                            double* Fbb = nullptr) {
   double uF = 0;
   for (int a = 0; a < 3; ++a) {
     uF += u[a] * Fbar[a];
@@ -149,6 +151,8 @@ KOKKOS_INLINE_FUNCTION void moments_adjoint(double rho, const double* v, double 
   LATTIFLOW_UNROLL
   for (int i = 0; i < S::Q; ++i)
     fbar[i] += rb + S::cx(i) * jb[0] + S::cy(i) * jb[1] + S::cz(i) * jb[2];
+  if (Fbb)  // Fb enters F directly and v as Fb / (2 rho)
+    for (int a = 0; a < 3; ++a) Fbb[a] += Fbar[a] + 0.5 * jb[a];
 }
 
 // (dC/df)^T mu -> fbar[], (dC/dalpha)^T mu -> abar, at the pre-collision f[].
@@ -156,7 +160,7 @@ template <class S>
 KOKKOS_INLINE_FUNCTION void brinkman_collide_adjoint(const double* f, const double* Fb,
                                                      double alpha, const Rates& k,
                                                      const double* mu, double* fbar,
-                                                     double& abar) {
+                                                     double& abar, double* Fbb = nullptr) {
   double rho, v[3], s, u[3], F[3];
   brinkman_moments<S>(f, Fb, alpha, rho, v, s, u, F);
   const double cp = 1.0 - 0.5 * k.wp, cm = 1.0 - 0.5 * k.wm;
@@ -183,7 +187,7 @@ KOKKOS_INLINE_FUNCTION void brinkman_collide_adjoint(const double* f, const doub
     }
   }
   abar = 0;
-  moments_adjoint<S>(rho, v, s, u, alpha, rb, ub, Fbar, fbar, abar);
+  moments_adjoint<S>(rho, v, s, u, alpha, rb, ub, Fbar, fbar, abar, Fbb);
 }
 
 // ---- objective: per-cell terms --------------------------------------------------
@@ -241,7 +245,8 @@ KOKKOS_INLINE_FUNCTION double objective_cell(const double* f, const double* Fb, 
 template <class S>
 KOKKOS_INLINE_FUNCTION void objective_cell_adjoint(const double* f, const double* Fb, double alpha,
                                                    double omega, const CellWeights& w,
-                                                   double* fbar, double& abar) {
+                                                   double* fbar, double& abar,
+                                                   double* Fbb = nullptr) {
   double rho, v[3], s, u[3], F[3];
   brinkman_moments<S>(f, Fb, alpha, rho, v, s, u, F);
   for (int i = 0; i < S::Q; ++i) fbar[i] = 0;
@@ -288,7 +293,7 @@ KOKKOS_INLINE_FUNCTION void objective_cell_adjoint(const double* f, const double
     rb += w.d * alpha * usq;
     for (int a = 0; a < 3; ++a) ub[a] += 2.0 * w.d * alpha * rho * u[a];
   }
-  moments_adjoint<S>(rho, v, s, u, alpha, rb, ub, Fbar, fbar, abar);
+  moments_adjoint<S>(rho, v, s, u, alpha, rb, ub, Fbar, fbar, abar, Fbb);
 }
 
 }  // namespace lattiflow::detail

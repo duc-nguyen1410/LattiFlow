@@ -65,6 +65,17 @@ lattiflow::Objective make_objective(const FlatIn<double>& a, const FlatIn<double
   return o;
 }
 
+// Scalar terms of the Objective (solvers with scalars).
+void add_scalar_terms(lattiflow::Objective& o, const FlatIn<double>& sw, const FlatIn<double>& sq,
+                      int flux_id, int flux_scalar, double flux_scale) {
+  if (flux_id < 0 || flux_id > 127) throw std::invalid_argument("scalar_flux_id must be 0..127");
+  o.scalar_weight = to_vector(sw);
+  o.scalar_flux_weight = to_vector(sq);
+  o.scalar_flux_id = lattiflow::CellId(flux_id);
+  o.scalar_flux_scalar = flux_scalar;
+  o.scalar_flux_scale = flux_scale;
+}
+
 // A view of solver memory as a framework-neutral array (DLPack: __dlpack__,
 // __dlpack_device__; numpy / cupy / torch .from_dlpack), no copy. It keeps the
 // Python solver `owner` alive. Axis `drop` (the z axis of a 2D solver) is
@@ -639,15 +650,20 @@ NB_MODULE(_core, m) {
       .def("objective",
            [](const PySolver& p, const FlatIn<double>& a, const FlatIn<double>& b,
               const FlatIn<double>& c, const FlatIn<double>& ut, double dissipation, int force_id,
-              std::array<double, 3> force_direction) {
-             return p.s().objective(make_objective(a, b, c, ut, dissipation, force_id, force_direction));
+              std::array<double, 3> force_direction, const FlatIn<double>& sw,
+              const FlatIn<double>& sq, int sflux_id, int sflux_s, double sflux_scale) {
+             auto o = make_objective(a, b, c, ut, dissipation, force_id, force_direction);
+             add_scalar_terms(o, sw, sq, sflux_id, sflux_s, sflux_scale);
+             return p.s().objective(o);
            })
       .def("adjoint",
            [](PySolver& p, const FlatIn<double>& a, const FlatIn<double>& b,
               const FlatIn<double>& c, const FlatIn<double>& ut, double dissipation, int force_id,
               std::array<double, 3> force_direction, int max_steps, double tolerance,
-              int check_every) {
-             const auto o = make_objective(a, b, c, ut, dissipation, force_id, force_direction);
+              int check_every, const FlatIn<double>& sw, const FlatIn<double>& sq, int sflux_id,
+              int sflux_s, double sflux_scale) {
+             auto o = make_objective(a, b, c, ut, dissipation, force_id, force_direction);
+             add_scalar_terms(o, sw, sq, sflux_id, sflux_s, sflux_scale);
              lattiflow::AdjointOptions opt;
              opt.max_steps = max_steps;
              opt.tolerance = tolerance;
@@ -665,19 +681,27 @@ NB_MODULE(_core, m) {
              d["residual"] = r.residual;
              d["converged"] = r.converged;
              d["mass_mode"] = r.mass_mode;
+             d["diffusivity_gradient"] = to_numpy(std::move(r.diffusivity_gradient));
+             d["scalar_boundary_gradient"] = to_numpy(std::move(r.scalar_boundary_gradient));
              return d;
            })
       .def("tangent_step",
            [](const PySolver& p, const FlatIn<double>& v, const FlatIn<double>& da,
-              const FlatIn<double>& db, const std::string& part) {
-             return to_numpy(p.s().tangent_step(to_vector(v), to_vector(da), to_vector(db), part));
+              const FlatIn<double>& db, const std::string& part, const FlatIn<double>& dd,
+              const FlatIn<double>& dsb) {
+             return to_numpy(p.s().tangent_step(to_vector(v), to_vector(da), to_vector(db), part,
+                                                to_vector(dd), to_vector(dsb)));
            })
       .def("adjoint_step",
            [](const PySolver& p, const FlatIn<double>& w, const std::string& part) {
              auto r = p.s().adjoint_step(to_vector(w), part);
              return nb::make_tuple(to_numpy(std::move(r.populations)), to_numpy(std::move(r.brinkman)),
-                                   to_numpy(std::move(r.boundary)));
+                                   to_numpy(std::move(r.boundary)), to_numpy(std::move(r.diffusivity)),
+                                   to_numpy(std::move(r.scalar_boundary)));
            })
+      .def("set_diffusivity_field", [](PySolver& p, const FlatIn<double>& d,
+                                       int s) { p.s().set_diffusivity_field(to_vector(d), s); })
+      .def("diffusivity_field", [](const PySolver& p, int s) { return to_numpy(p.s().diffusivity_field(s)); })
       // unsteady adjoint and N-step tangent (docs/adjoint-guide.md §13)
       .def("unsteady_adjoint",
            [](const PySolver& p, const FlatIn<double>& a, const FlatIn<double>& b,
