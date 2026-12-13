@@ -381,6 +381,23 @@ struct UnsteadyResult {
   int checkpoints = 0;                    // states stored at most
 };
 
+// Shape sensitivities (docs/adjoint-guide.md "Shape sensitivities"): the
+// steady adjoint with respect to IBM marker positions / weights and to the
+// link fractions of interpolated bounce-back (Solver::shape_adjoint).
+struct ShapeResult {
+  double objective = 0.0;
+  std::vector<double> positions;  // dJ/dX, (markers, 3)
+  std::vector<double> weights;    // dJ/dw, (markers)
+  std::vector<double> fractions;  // dJ/dq, (links)
+  int steps = 0;
+  double residual = 0.0;
+  bool converged = false;
+  bool mass_mode = false;
+};
+struct ShapeStep {  // transposed one-step Jacobian (Solver::shape_adjoint_step)
+  std::vector<double> populations, positions, weights, fractions;
+};
+
 // RAII wrapper: initialize() on construction, finalize() on destruction.
 class ScopeGuard {
  public:
@@ -726,6 +743,46 @@ class Solver {
                                             const std::vector<double>& dalpha = {},
                                             const std::vector<double>& dboundary = {}) const {
     no_adjoint("tangent_steps");
+    return {};
+  }
+
+  // ---- shape sensitivities (docs/adjoint-guide.md "Shape sensitivities") -----
+  // A body whose shape is a design variable, given explicitly so that the
+  // step is smooth in it. Markers (IBM, multi-direct forcing with Peskin's
+  // 4-point delta as WallMethod::IBM): positions (markers, 3) in lattice
+  // units, weights (patch length 2D / area 3D), the body velocity. Links
+  // (interpolated bounce-back): cells (links, 3), directions k (the wall
+  // cell is cell + c_k, a static wall of set_geometry()), fractions q in
+  // (0, 1]. Once set, run() uses this step (BGK or TRT; walls, inlets,
+  // pressure outlets, a body force). clear_shape() removes both.
+  virtual void set_shape_markers(const std::vector<double>& positions, const std::vector<double>& weights,
+                                 std::array<double, 3> velocity = {0.0, 0.0, 0.0}) {
+    no_adjoint("set_shape_markers");
+  }
+  virtual void set_shape_links(const std::vector<int>& cells, const std::vector<int>& directions,
+                               const std::vector<double>& fractions) {
+    no_adjoint("set_shape_links");
+  }
+  virtual void clear_shape() { no_adjoint("clear_shape"); }
+  // J = obj (its force term with interpolated links) + e . (-sum_m w_m F_m).
+  virtual double shape_objective(const Objective& obj, std::array<double, 3> marker_force_direction = {}) {
+    no_adjoint("shape_objective");
+    return 0;
+  }
+  virtual ShapeResult shape_adjoint(const Objective& obj, std::array<double, 3> marker_force_direction,
+                                    const AdjointOptions& options = {}) {
+    no_adjoint("shape_adjoint");
+    return {};
+  }
+  virtual std::vector<double> shape_tangent_step(const std::vector<double>& v,
+                                                 const std::vector<double>& dpositions = {},
+                                                 const std::vector<double>& dweights = {},
+                                                 const std::vector<double>& dfractions = {}) {
+    no_adjoint("shape_tangent_step");
+    return {};
+  }
+  virtual ShapeStep shape_adjoint_step(const std::vector<double>& w) {
+    no_adjoint("shape_adjoint_step");
     return {};
   }
 
