@@ -1,7 +1,7 @@
 <h1 align="center">Lattiflow</h1>
 
 <p align="center">
-<b>GPU lattice Boltzmann solver for flow physics, stability analysis and optimization,<br>
+<b>GPU lattice Boltzmann framework for flow physics, stability analysis and optimization,<br>
 driven from Python or C++.</b>
 </p>
 
@@ -12,7 +12,7 @@ driven from Python or C++.</b>
 <img alt="Kokkos 5.1: CUDA and OpenMP" src="https://img.shields.io/badge/Kokkos%205.1-CUDA%20%7C%20OpenMP-informational.svg">
 </p>
 
-Lattiflow solves the lattice Boltzmann equation on GPUs and CPUs through
+Lattiflow is a lattice Boltzmann framework for GPUs and CPUs, built on
 [Kokkos](https://kokkos.org). Besides time stepping, it finds steady states and
 periodic orbits, their stability and how they change with a parameter, and
 computes gradients for optimization, all with the solver running on the
@@ -243,7 +243,10 @@ sim = lattiflow.Solver((400, 100), tau=0.8,
 ```
 Which one to use, and why: [docs/collision-guide.md](docs/collision-guide.md).
 
-- Arrays come back as fresh NumPy arrays (one device-to-host copy, no extra copy).
+- Arrays come back as fresh NumPy arrays. Each call computes the field into a new
+  device array (a pass over the populations), copies it once to the host and
+  hands that buffer to NumPy without a further copy; to read fields often, use
+  `device_array()` or probes (below).
 - `run()` releases the GIL, so other Python threads keep working meanwhile.
 - `lattiflow.gpu_available()` tells whether the build has a GPU backend.
 - The package sets `OMP_PROC_BIND=spread` / `OMP_PLACES=threads` unless you set
@@ -767,7 +770,7 @@ two-relaxation-time collision (`collision="trt"`) reduces this dependence.
 Two immiscible fluids, light and heavy, on the regular `Solver`: a
 conservative phase field φ (0 light, 1 heavy) tracks the interface
 (conservative Allen–Cahn equation) and a velocity-based hydrodynamic
-equation stays stable at density ratios up to 1000 (Fakhari et al. 2017;
+equation runs static drops and steady flows at density ratios up to 1000 (Fakhari et al. 2017;
 [docs/methods.md §18](docs/methods.md#18-two-phase-flow-conservative-phase-field)).
 Tutorial with derivations and runnable checks: [docs/multiphase-guide.md](docs/multiphase-guide.md).
 Density and viscosity follow φ, surface tension acts through the chemical
@@ -1230,7 +1233,7 @@ ParaView uses) and compare it value by value with the solver's arrays.
 | Porous: clear fluid over a porous layer | exact coupled solution | 0.23 % / 0.58 % |
 | Porous: block inside a refined box | regular solver on the fine grid | 9.7·10⁻⁴ |
 | Refined grid: heated cavity Ra = 10⁴, hot and cold walls refined | Nu = 2.243 (de Vahl Davis) | 2.2446 (+0.07 %) |
-| Two-phase: static droplet, 128², R = 12–32, W = 4, σ = 10⁻³ (`docs/multiphase/laplace.py`) | Δp = σ/R | density ratio 1: −6.1 … −7.2 % (discrete surface-tension force, −0.7 % at W = 8); ratio 1000: −2.5 … +0.9 %; spurious currents 1.9·10⁻⁶ / 9·10⁻⁹; ∫φ to 2·10⁻¹² |
+| Two-phase: static droplet, 128², R = 12–32, W = 4, σ = 10⁻³ (`docs/multiphase/laplace.py`) | Δp = σ/R | density ratio 1: −6.1 … −7.2 % (discrete surface-tension force, −1.8 % at W = 8); ratio 1000: −2.5 … +0.9 %; spurious currents 1.9·10⁻⁶ / 9·10⁻⁹; ∫φ to 2·10⁻¹² |
 | Two-phase: layered Poiseuille, viscosity ratio 10, h = 32 | diffuse-interface solution; sharp interface | 0.10 % (TRT 0.08 %); 7.6 % (4.2 % at h = 64) |
 | Two-phase: Rayleigh–Taylor, At = 0.5, Re = 3000, a₀ = 0.01 L (`examples/rayleigh_taylor.py`) | linear growth rate; Goncharov (2002) bubble speed | −3.9 % (L = 128), −2.6 % (L = 256); bubble 1.03 / 0.98 / 0.99 × at t* = 2 / 3 / 4 (Re = 256) |
 | Two-phase: rising bubble, Hysing et al. (2009) case 1 (ratio 10), D = 100 | V_max = 0.2417 at t = 0.921, y_c(3) = 1.0813 | 0.2430 at 0.87, 1.0787 |

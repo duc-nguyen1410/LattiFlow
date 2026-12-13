@@ -212,11 +212,26 @@ class RefinedKokkosSolver final : public RefinedSolver {
     }
     geometry_ = geometry;
     // Refinement::near with an IBM body id refines around the body (its
-    // cells are not marked: only make_leaves() sees it).
+    // cells are not marked: only make_leaves() sees it). The geometry is
+    // evaluated with make_leaves()' margin around the cubes; IBM bodies mark
+    // the cubes only (mark_near() has its own margin).
     const auto eval = [this, &refinement](int level, const std::vector<std::array<int, 3>>& corners,
-                                          int extent) {
-      std::vector<CellId> ids = eval_geometry(level, corners, extent);
-      ibm_.mark_near(refinement, level, corners, extent, ids);
+                                          int extent, int margin) {
+      std::vector<std::array<int, 3>> grown = corners;
+      for (auto& c : grown)
+        for (int d = 0; d < D; ++d) c[d] -= margin;
+      const int e = extent + 2 * margin, ez = D == 3 ? e : 1;
+      std::vector<CellId> ids = eval_geometry(level, grown, e);
+      std::vector<CellId> ibm(ids.size(), kFluid);
+      ibm_.mark_near(refinement, level, grown, e, ibm);
+      const auto inside = [&](int c) { return c >= margin && c < margin + extent; };
+      std::size_t k = 0;
+      for (std::size_t b = 0; b < corners.size(); ++b)
+        for (int cz = 0; cz < ez; ++cz)
+          for (int cy = 0; cy < e; ++cy)
+            for (int cx = 0; cx < e; ++cx, ++k)
+              if (inside(cx) && inside(cy) && (D == 2 || inside(cz)) && ids[k] == kFluid)
+                ids[k] = ibm[k];
       return ids;
     };
     const std::set<Key> leaves = make_leaves<D, B>(nb_, refinement, eval);
@@ -237,15 +252,26 @@ class RefinedKokkosSolver final : public RefinedSolver {
   void set_uniform(double rho, double ux, double uy, double uz) override {
     require_built("set_uniform");
     if (D == 2) uz = 0.0;
-    for (auto& l : levels_) {
+    for (int L = 0; L < num_levels(); ++L) {
+      Level& l = levels_[L];
       FView a = l.cur, b = l.old;
+      const FlagView flags = l.flags;
+      // The outputs read the stored f* as rho u = j* - F/2: store
+      // f^eq(rho, u + F/(2 rho)) in fluid cells (as fields.hpp fill_uniform),
+      // with the level's body force F (buoyancy and IBM forces not included).
+      const double scale = std::ldexp(0.5, -L) / rho;
+      const double hx = force_[0] * scale, hy = force_[1] * scale, hz = force_[2] * scale;
       Kokkos::parallel_for(
           "lattiflow::refined_fill", Policy(0, Shape::cells * l.nblocks),
           KOKKOS_LAMBDA(const index_t idx) {
             const int blk = idx / Shape::cells, p = idx - blk * Shape::cells;
+            const CellId id = flags(p, blk);
+            const bool fluid = !is_boundary(id) && id < kFirstPorousId;
+            const double vx = fluid ? ux + hx : ux, vy = fluid ? uy + hy : uy,
+                         vz = fluid ? uz + hz : uz;
             LATTIFLOW_UNROLL
             for (int i = 0; i < S::Q; ++i) {
-              const Real v = Real(feq<S, double>(i, rho, ux, uy, uz));
+              const Real v = Real(feq<S, double>(i, rho, vx, vy, vz));
               a(p, i, blk) = v;
               b(p, i, blk) = v;
             }
@@ -431,7 +457,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     require_built("run");
     if (steps < 0) throw std::invalid_argument("lattiflow::run: steps must be >= 0");
     Kokkos::fence();
-    Kokkos::Timer timer;
+    const SteadyTimer timer;
     advance(steps);
     Kokkos::fence();
     finish_run(steps, timer.seconds());
@@ -482,7 +508,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     const int samples = steps / every;
     ProbeView out("lattiflow::probe_series", samples, cells.size(), probe_values());
     Kokkos::fence();
-    Kokkos::Timer timer;
+    const SteadyTimer timer;
     for (int k = 0; k < samples; ++k) {
       advance(every);
       record_probes(where, out, k);
@@ -760,14 +786,16 @@ class RefinedKokkosSolver final : public RefinedSolver {
     if (!geometry_ || n == 0) return ids;
     std::vector<double> x(n), y(n), z(n, 0.0);
     const double h = std::ldexp(1.0, -level);
+    const std::array<int, 3> g = grid(level);
+    const auto wrapped = [](int i, int n) { return (i % n + n) % n; };  // cubes may reach past the ends
     std::size_t k = 0;
     for (const auto& c : corners)
       for (int cz = 0; cz < ez; ++cz)
         for (int cy = 0; cy < extent; ++cy)
           for (int cx = 0; cx < extent; ++cx, ++k) {
-            x[k] = (c[0] + cx + 0.5) * h;
-            y[k] = (c[1] + cy + 0.5) * h;
-            if (D == 3) z[k] = (c[2] + cz + 0.5) * h;
+            x[k] = (wrapped(c[0] + cx, g[0]) + 0.5) * h;
+            y[k] = (wrapped(c[1] + cy, g[1]) + 0.5) * h;
+            if (D == 3) z[k] = (wrapped(c[2] + cz, g[2]) + 0.5) * h;
           }
     geometry_(n, x.data(), y.data(), z.data(), ids.data());
     for (CellId id : ids)

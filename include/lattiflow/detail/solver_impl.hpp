@@ -173,11 +173,19 @@ class KokkosSolver final : public Solver {
            scalars_.size() * scalar_bytes() + (phase_on_ ? phase_bytes() : 0);
   }
 
+  // The Brinkman field if set (the fills keep f^eq(rho, u) in its cells, whose
+  // velocity has its own correction), else an empty view.
+  auto brinkman_skip() const {
+    using A = std::decay_t<decltype(adj_.alpha_view(cfg_))>;
+    return adj_.active() ? A(adj_.alpha_view(cfg_)) : A();
+  }
+
   // ---- initial state -----------------------------------------------------
   void set_uniform(double rho, double ux, double uy, double uz) override {
     if (phase_on_) throw std::logic_error("lattiflow::set_uniform: with a phase field use set_phase()");
     if (S::dim == 2) uz = 0.0;
-    fill_uniform<S, Exec>(f_, f_next_, rho, ux, uy, uz);
+    state_forcing_ = forcing();
+    fill_uniform<S, Exec>(f_, f_next_, flags_, state_forcing_, brinkman_skip(), rho, ux, uy, uz);
     Kokkos::fence();
     time_step_ = 0;
   }
@@ -197,7 +205,8 @@ class KokkosSolver final : public Solver {
     HostVector h_u(const_cast<double*>(u.data()), S::dim, cfg_.nx, cfg_.ny, cfg_.nz);
     auto d_rho = Kokkos::create_mirror_view_and_copy(Mem(), h_rho);
     auto d_u = Kokkos::create_mirror_view_and_copy(Mem(), h_u);
-    fill_from_fields<S, Exec>(f_, f_next_, d_rho, d_u);
+    state_forcing_ = forcing();
+    fill_from_fields<S, Exec>(f_, f_next_, flags_, state_forcing_, brinkman_skip(), d_rho, d_u);
     Kokkos::fence();
     time_step_ = 0;
   }
@@ -467,7 +476,7 @@ class KokkosSolver final : public Solver {
   void run(int steps) override {
     if (steps < 0) throw std::invalid_argument("lattiflow::run: steps must be >= 0");
     Kokkos::fence();
-    Kokkos::Timer timer;
+    const SteadyTimer timer;
     advance_sampled(steps);
     Kokkos::fence();
     finish_run(steps, timer.seconds());
@@ -482,7 +491,7 @@ class KokkosSolver final : public Solver {
     if (phase_on_)
       phase_outputs(ScalarView(), d_rho, ScalarView(), VectorView());
     else
-      compute_moments<S, Exec>(f_, flags_, table_, forcing(), d_rho, VectorView(), viscosity());
+      compute_moments<S, Exec>(f_, flags_, table_, output_forcing(), d_rho, VectorView(), viscosity());
     Kokkos::deep_copy(HostScalar(out.data(), cfg_.nx, cfg_.ny, cfg_.nz), d_rho);
     return out;
   }
@@ -493,7 +502,7 @@ class KokkosSolver final : public Solver {
     if (phase_on_)
       phase_outputs(ScalarView(), ScalarView(), ScalarView(), d_u);
     else
-      compute_moments<S, Exec>(f_, flags_, table_, forcing(), ScalarView(), d_u, viscosity());
+      compute_moments<S, Exec>(f_, flags_, table_, output_forcing(), ScalarView(), d_u, viscosity());
     adj_.fix_velocity(d_u, flags_, cfg_);
     Kokkos::deep_copy(HostVector(out.data(), S::dim, cfg_.nx, cfg_.ny, cfg_.nz), d_u);
     return out;
@@ -536,6 +545,7 @@ class KokkosSolver final : public Solver {
     HostPops h(const_cast<double*>(values.data()), cfg_.nx, cfg_.ny, cfg_.nz, q);
     auto d = Kokkos::create_mirror_view_and_copy(Mem(), h);
     copy_populations<Exec>(dst, d);
+    if (which < 0) state_forcing_ = forcing();  // the outputs read f* with the force set now
     if (which >= 0) {
       // The buoyancy force reads C from the previous step; C = sum_i h_i of the
       // populations entering this step (collision conserves the sum).
@@ -579,7 +589,7 @@ class KokkosSolver final : public Solver {
     if (phase_on_)
       phase_outputs(ScalarView(), out_rho_, ScalarView(), VectorView());
     else
-      compute_moments<S, Exec>(f_, flags_, table_, forcing(), out_rho_, VectorView(), viscosity());
+      compute_moments<S, Exec>(f_, flags_, table_, output_forcing(), out_rho_, VectorView(), viscosity());
     Kokkos::fence();
     return view_of(out_rho_, 64);
   }
@@ -589,7 +599,7 @@ class KokkosSolver final : public Solver {
     if (phase_on_)
       phase_outputs(ScalarView(), ScalarView(), ScalarView(), out_u_);
     else
-      compute_moments<S, Exec>(f_, flags_, table_, forcing(), ScalarView(), out_u_, viscosity());
+      compute_moments<S, Exec>(f_, flags_, table_, output_forcing(), ScalarView(), out_u_, viscosity());
     adj_.fix_velocity(out_u_, flags_, cfg_);
     Kokkos::fence();
     return view_of(out_u_, 64);
@@ -610,7 +620,7 @@ class KokkosSolver final : public Solver {
     const CellsView d = cells_on_device(cells, "probe");
     ProbeView out("lattiflow::probes", 1, d.extent(0), probe_values());
     record_probes(d, out, 0);
-    return to_host(out);
+    return brinkman_probes(cells, to_host(out));
   }
 
   std::vector<double> run_probes(int steps, const std::vector<std::array<int, 3>>& cells,
@@ -622,7 +632,7 @@ class KokkosSolver final : public Solver {
     const int samples = steps / every;
     ProbeView out("lattiflow::probe_series", samples, d.extent(0), probe_values());
     Kokkos::fence();
-    Kokkos::Timer timer;
+    const SteadyTimer timer;
     for (int k = 0; k < samples; ++k) {
       advance_sampled(every);
       record_probes(d, out, k);
@@ -630,7 +640,7 @@ class KokkosSolver final : public Solver {
     advance_sampled(steps - samples * every);
     Kokkos::fence();
     finish_run(steps, timer.seconds());
-    return to_host(out);
+    return brinkman_probes(cells, to_host(out));
   }
 
   // ---- two-phase flow (phase_field.hpp, phase_step.hpp) ------------------------
@@ -1076,13 +1086,13 @@ class KokkosSolver final : public Solver {
     const int d = S::dim;
     if (n == "velocity") {
       const PostView b = buffer(n, d);
-      compute_moments<S, Exec>(f_, flags_, table_, forcing(), ScalarView(), b, viscosity());
+      compute_moments<S, Exec>(f_, flags_, table_, output_forcing(), ScalarView(), b, viscosity());
       adj_.fix_velocity(b, flags_, cfg_);
       return make_post(b, {d});
     }
     if (n == "density" || n == "pressure") {
       const PostView b = buffer(n, 1);
-      compute_moments<S, Exec>(f_, flags_, table_, forcing(),
+      compute_moments<S, Exec>(f_, flags_, table_, output_forcing(),
                                Kokkos::subview(b, 0, Kokkos::ALL, Kokkos::ALL, Kokkos::ALL),
                                VectorView(), viscosity());
       if (n == "pressure")
@@ -1224,6 +1234,7 @@ class KokkosSolver final : public Solver {
         const PostView sr = buffer("q:strain_rate_moments", d * d);
         strain_rate_moments<S, Exec>(f_, flags_, table_, forcing(), link_row_, link_q_,
                                      1.0 / double(omega_), cfg_.smagorinsky * cfg_.smagorinsky, sr,
+                                     cfg_.collision == Collision::MRT ? mrt_bulk_tau<S>() : 0.0,
                                      bc_u_);
         if (q == "strain_rate") return make_post(sr, {d, d});
         const PostView b = buffer(key, 1);
@@ -1538,6 +1549,24 @@ class KokkosSolver final : public Solver {
     return F;
   }
 
+  // The force the outputs (velocity(), probes, post-processing) subtract half
+  // of: the one that goes with the stored populations f*, i.e. the force of
+  // the last step, or after set_uniform / set_fields / set_populations the
+  // force set at that call; not the force set now (it may have changed since,
+  // e.g. in a continuation). The per-cell values (scalars, IBM field) are the
+  // current ones, which are those of the last step.
+  ForcingT output_forcing() const {
+    ForcingT F = forcing();
+    const ForcingT& h = state_forcing_;
+    for (int k = 0; k < 3; ++k) F.f[k] = h.f[k];
+    F.n = h.n;
+    for (int s = 0; s < F.n; ++s) {
+      F.c[s] = scalars_[s].c;
+      for (int k = 0; k < 3; ++k) F.b[s][k] = h.b[s][k];
+    }
+    return F;
+  }
+
   // The time loop (docs/algorithms/time_step.md). One step:
   //   1. IBM force of the immersed bodies          ibm_forcing()
   //   2. stream, boundaries, moments, collision and scalars of every cell,
@@ -1586,6 +1615,7 @@ class KokkosSolver final : public Solver {
   // run() without the fences and the bookkeeping of finish_run().
   // The default BGK without LES runs the plain collide() (BgkOnly).
   void advance(int steps) {
+    if (steps > 0) state_forcing_ = forcing();  // the force of the last step, for the outputs
     if (adj_.active()) {  // Brinkman field set: the adjoint's forward step
       const auto fl = adjoint_flow();
       if (!fl.unsupported.empty())
@@ -1748,8 +1778,8 @@ class KokkosSolver final : public Solver {
   void record_probes(const CellsView& cells, const ProbeView& out, int sample) const {
     Kokkos::Array<FView, kMaxScalars> h;
     for (int s = 0; s < int(scalars_.size()); ++s) h[s] = scalars_[s].h;
-    probe_cells<S, SS, Exec>(f_, h, int(scalars_.size()), flags_, table_, forcing(), viscosity(),
-                             cells, Kokkos::subview(out, sample, Kokkos::ALL, Kokkos::ALL));
+    probe_cells<S, SS, Exec>(f_, h, int(scalars_.size()), flags_, table_, output_forcing(),
+                             viscosity(), cells, Kokkos::subview(out, sample, Kokkos::ALL, Kokkos::ALL));
   }
 
   static std::vector<double> to_host(const ProbeView& out) {
@@ -1759,6 +1789,23 @@ class KokkosSolver final : public Solver {
                           res.data(), out.extent(0), out.extent(1), out.extent(2)),
                       out);
     return res;
+  }
+
+  // With a Brinkman field (set_brinkman) velocity() divides u by 1 - alpha/2
+  // (adj_.fix_velocity); the probes v (samples x cells x values) get the same.
+  std::vector<double> brinkman_probes(const std::vector<std::array<int, 3>>& cells,
+                                      std::vector<double> v) const {
+    if (!adj_.active() || cells.empty()) return v;
+    const std::vector<double> a = adj_.brinkman(cfg_);
+    const std::size_t nv = std::size_t(probe_values());
+    for (std::size_t row = 0; row < v.size() / nv; ++row) {
+      const auto& c = cells[row % cells.size()];
+      const std::size_t k = (std::size_t(c[0]) * cfg_.ny + c[1]) * cfg_.nz + c[2];
+      if ((!ids_host_.empty() && is_boundary(ids_host_[k])) || a[k] == 0.0) continue;
+      const double s = 1.0 / (1.0 - 0.5 * a[k]);
+      for (int d = 0; d < S::dim; ++d) v[row * nv + 1 + d] *= s;
+    }
+    return v;
   }
 
   // ---- immersed boundary method -------------------------------------------
@@ -2062,6 +2109,7 @@ class KokkosSolver final : public Solver {
   bool has_boundaries_ = false;
   double force_[3] = {0.0, 0.0, 0.0};
   double gravity_[3] = {0.0, 0.0, 0.0};
+  ForcingT state_forcing_;  // the force that goes with f_ (output_forcing)
   std::vector<ScalarField> scalars_;
   // Two-phase flow: f_ / f_next_ hold the hydrodynamic g, ph_h_ the phase field.
   bool phase_on_ = false;

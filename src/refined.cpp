@@ -3,6 +3,11 @@
 #include "lattiflow/refined.hpp"
 
 #include <stdexcept>
+#include <string>
+
+#ifdef LATTIFLOW_ENABLE_MPI
+#include <mpi.h>
+#endif
 
 #include "refined_factory.hpp"
 
@@ -11,6 +16,21 @@ namespace lattiflow {
 std::unique_ptr<RefinedSolver> make_refined_solver(const Config& cfg, int block_size) {
   if (!is_initialized())
     throw std::runtime_error("lattiflow: call lattiflow::initialize() (or use lattiflow::ScopeGuard) first");
+  if (cfg.mpi_comm != nullptr) {  // not decomposed yet: refuse rather than run the whole grid per rank
+#ifdef LATTIFLOW_ENABLE_MPI
+    int initialized = 0, size = 1;
+    MPI_Initialized(&initialized);
+    if (initialized) MPI_Comm_size(*static_cast<const MPI_Comm*>(cfg.mpi_comm), &size);
+    if (size > 1)
+      throw std::invalid_argument("lattiflow::make_refined_solver: the refined solver does not "
+                                  "support MPI yet, but Config::mpi_comm has " +
+                                  std::to_string(size) + " ranks; leave mpi_comm unset (one "
+                                  "device) or pass a one-rank communicator");
+#else
+    throw std::invalid_argument("lattiflow: Config::mpi_comm is set but Lattiflow was built "
+                                "without MPI; rebuild with -DLATTIFLOW_ENABLE_MPI=ON");
+#endif
+  }
   const Device device =
       cfg.device == Device::Auto ? (gpu_available() ? Device::GPU : Device::CPU) : cfg.device;
   switch (cfg.lattice) {

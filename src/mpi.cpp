@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "lattiflow/detail/boundary_table.hpp"
+#include "lattiflow/detail/grid.hpp"
 #include "lattiflow/detail/halo.hpp"
 #include "lattiflow/lattiflow.hpp"
 
@@ -149,7 +150,24 @@ class MpiSolver final : public Solver {
   void set_geometry(const std::vector<CellId>& ids) override {
     check_size(ids.size(), std::size_t(num_cells()), "set_geometry");
     std::vector<CellId> local = scatter(ids, plane(), 1);
-    s_->set_geometry(local);  // checks that the ids are registered
+    // The local solver checks that the ids are registered, but sees only its
+    // slab: agree on the outcome, so a bad id throws on every rank (no hang),
+    // and ranks whose slab was fine go back to their previous geometry.
+    std::string error;
+    try {
+      s_->set_geometry(local);
+    } catch (const std::exception& e) {
+      error = e.what();
+    }
+    int ok = error.empty() ? 1 : 0;
+    MPI_Allreduce(MPI_IN_PLACE, &ok, 1, MPI_INT, MPI_MIN, comm_);
+    if (!ok) {
+      if (error.empty()) s_->set_geometry(local_ids_);
+      throw std::invalid_argument(error.empty() ? "lattiflow::set_geometry: an id on another rank "
+                                                  "was not registered with add_boundary() / "
+                                                  "add_porous()"
+                                                : error);
+    }
     ids_ = ids;
     local_ids_ = std::move(local);
     fluid_cells_ = std::count_if(ids_.begin(), ids_.end(), [](CellId id) { return !is_boundary(id); });
@@ -213,13 +231,13 @@ class MpiSolver final : public Solver {
   void run(int steps) override {
     if (steps < 0) throw std::invalid_argument("lattiflow::run: steps must be >= 0");
     MPI_Barrier(comm_);
-    const double t0 = MPI_Wtime();
+    const SteadyTimer timer;
     for (int k = 0; k < steps; ++k) {
       s_->run(1);
       exchange(-1);
       for (int s = 0; s < s_->num_scalars(); ++s) exchange(s);
     }
-    double seconds = MPI_Wtime() - t0;
+    double seconds = timer.seconds();
     MPI_Allreduce(MPI_IN_PLACE, &seconds, 1, MPI_DOUBLE, MPI_MAX, comm_);
     last_seconds_ = seconds;
     last_mlups_ = (steps > 0 && seconds > 0) ? double(fluid_cells_) * steps / seconds / 1.0e6 : 0.0;

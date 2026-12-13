@@ -1128,13 +1128,15 @@ $5.8\times10^{-8}$, and the drop returns after one crossing with an $L^1$
 shape change of 0.003 at every ratio from 10 up (0.004–0.006 at ratio 1),
 with $|\mathbf u - \mathbf U| \le 1.6\times10^{-7}$ at ratio 1000.
 
-So: **a density ratio of 1000 runs stably**, for a static and a uniformly
-moving drop, with BGK down to $\nu = 0.03$, and with MRT down to at least
-$\nu = 0.01$, up to $10^5$. The limit is set by $\tau$ (the viscosity), not
-by the ratio itself: BGK at $\nu = 0.01$ fails already at ratio 100.
-These are short runs of a simple flow; a flow with strong shear across the
-interface at ratio 1000 (Hysing case 2, §6.4) is a harder test, which the
-current code does not pass at the resolutions tried.
+So: **a static or uniformly moving drop at ratio 1000 runs stably**, with
+BGK down to $\nu = 0.03$, and with MRT down to at least $\nu = 0.01$, up to
+$10^5$. For this flow the limit is set by $\tau$ (the viscosity), not by the
+ratio itself: BGK at $\nu = 0.01$ fails already at ratio 100. These are
+short runs of a simple flow and do not show that dynamic flows at ratio 1000
+work. Two do not: the oscillating light bubble (1/1000) blows up with BGK
+(§6.3), and the Hysing case 2 bubble (§6.4) stays stable but is **not
+reproduced** (it rises too slowly) at the resolutions tried. Dynamic flows
+are validated up to ratio 100.
 
 ---
 

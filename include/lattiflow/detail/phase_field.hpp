@@ -12,7 +12,7 @@
 //   p* = sum_i g_i,  u = sum_i c_i g_i + F / (2 rho),  p = p* rho c_s^2
 //   F = mu_phi grad phi + rho g + F_body - p* c_s^2 grad rho + nu (grad u + grad u^T) . grad rho
 //   mu_phi = 4 beta phi (phi - 1)(phi - 1/2) - kappa lap phi,  beta = 12 sigma / W,  kappa = 3 sigma W / 2
-//   rho = rho_L + phi (rho_H - rho_L),  nu = nu_L + phi (nu_H - nu_L),  1/omega = nu / c_s^2 + 1/2
+//   rho = rho_L + phi (rho_H - rho_L),  mu = mu_L + phi (mu_H - mu_L) (mu = rho nu), nu = mu / rho,  1/omega = nu / c_s^2 + 1/2
 // Gamma_i(u) = w_i [1 + 3 c_i.u + 4.5 (c_i.u)^2 - 1.5 u.u] (c_s^2 = 1/3). The
 // viscous force uses the local non-equilibrium stress of g instead of finite
 // differences of u ("improved locality").

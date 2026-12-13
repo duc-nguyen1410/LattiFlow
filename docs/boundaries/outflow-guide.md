@@ -439,13 +439,27 @@ speed drift).
 | travelling convection rolls, drift excess over the plate speed (`moving_plates_drift.py`, `test_ecs.py`) | +1.59 % | −0.11 % |
 
 The Couette error before is the density at the lid, $1/0.97 - 1 = 3\,\%$,
-exactly as §5.2 predicts. The remaining −0.11 % of the rolls is a different
-error: it is the same at plate speeds 0.005 and 0.01 (so it is not a Mach
-number effect), changes with $\tau$ (−0.42 % at $\tau = 0.65$) and only a
-little with resolution (−0.08 % with twice as many cells). We did not trace
-it further; candidates are the wall slip of half-way bounce-back, which
-depends on $\tau$, and the scalar and forcing terms next to the moving
-plates.
+exactly as §5.2 predicts. The remaining −0.11 % of the rolls is a
+discretisation error, not an error of the wall term: it falls with
+resolution. Measured from the phase speed of the rolls' Fourier mode
+(`moving_plates_phase.py`; the same −0.106 % as the Newton search):
+
+| case ($U = 0.01$ unless noted) | drift / $U$ − 1 |
+|---|---|
+| BGK, $\tau = 0.8$, $H$ = 16 / 32 / 64 | −0.106 / −0.082 / −0.028 % |
+| BGK, $\tau = 0.8$, $U = 0.005$ | −0.106 % |
+| BGK, $H = 16$, $\tau$ = 0.65 / 0.7 / 0.789 / 0.9 | −0.416 / −0.360 / −0.145 / +0.362 % |
+| TRT ($\Lambda = 3/16$), $H = 16$, $\tau$ = 0.65 / 0.8 / 0.9 | −0.673 / −0.244 / +0.326 % |
+| scalar pattern only (no gravity, uniform flow), $\tau$ = 0.65 / 0.789 / 0.8 | −0.234 / −0.001 / +0.025 % |
+
+It does not depend on $U$ (not a Mach-number effect), and TRT with the
+wall-exact $\Lambda = 3/16$ is no better (not the wall slip of bounce-back).
+The scalar alone drifts by the third-order (dispersion) error of the
+lattice Boltzmann advection, $\propto (\tau^2 - \tau + \tfrac16)(k\,\Delta x)^2$:
+it vanishes at $\tau = \tfrac12 + 1/\sqrt{12} = 0.789$ and falls four times
+when $H$ doubles. The rolls keep −0.145 % at that $\tau$, so the flow's own
+advection error adds to it; we did not separate it further. For a drift
+within 0.05 % use $H \ge 64$ cells (or $\tau$ near 0.85 at $H = 16$).
 
 ## 7. Using it from Python and C++
 
@@ -520,6 +534,30 @@ this does not arise in practice.
   of density $\ne 1$ (buoyancy, gravity, strong pressure gradients) change.
   With density 1 at the wall (a lid-driven cavity at low Mach number) the
   change is of the order of the density variations, $O(\mathrm{Ma}^2)$.
+- **Known limitation: sheared flow at the outlet.** The ghost value of link
+  $i$ is "zero gradient along $\mathbf c_i$": $g_i \approx f^*_i(\mathbf x)$
+  stands for $f^*_i(\mathbf x - \mathbf c_i)$. For a diagonal link the
+  outflow cell $\mathbf x - \mathbf c_i$ is in the neighbouring row, so in a
+  flow sheared along the outlet the two diagonal links of a cell carry the
+  equilibrium difference $\mp 3 w_i\rho\,\partial_t u_n$ (the tangential
+  derivative of the normal velocity) with opposite signs. Their mass and
+  normal momentum cancel, but they add a tangential momentum
+  $\approx 6 w_i \rho\,\partial_t u_n$ per step, which pushes fluid towards
+  the fastest stream. In a Poiseuille channel (160 × 32, $U = 0.02$,
+  $\tau = 0.8$, BGK or HRR) the centreline speed is 1.48 $U$ upstream and
+  rises from about one channel height before the outlet to 1.64 $U$ in the
+  last columns (centreline / section mean: 1.5 + 0.002 in the developed
+  part, + 0.010 at $H$ to $H/2$ before the outlet, + 0.16 at the outlet;
+  pressure outlet: + 0.030), with a transverse velocity of up to 0.1 $U$.
+  The flux is exact at every section. Driving the channel by a body force
+  instead of a pressure drop gives the same rise, so it is not the missing
+  pressure gradient. Keep about one channel height of flow you do not
+  evaluate in front of an outflow placed across a boundary layer or a
+  sheared jet; wakes and vortices crossing the outlet (§6.2, §6.3) are not
+  affected at the accuracy shown there. A fix would take $g_i$ from the
+  fluid cell in the ghost's own row, $f^*_i(\mathbf x - \mathbf c_{i,t})$,
+  which needs a neighbour read in `apply_boundaries()`; not done
+  (`test_outflow.py::test_outflow_channel` pins the present values).
 
 **Debugging tips**
 

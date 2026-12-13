@@ -1178,11 +1178,13 @@ point first (`set_ra(p.mu)`) when you inspect a branch point.
   made with `set_fields` is fine; a guess interpolated from another grid
   should be time-stepped a few dozen steps first so the non-equilibrium part
   is consistent.
-- **Diagnostics need the right force.** `velocity()` adds $\mathbf F/2$ with
-  the force set *now*. After a continuation in Ra the solver holds the last
-  Ra's gravity; Nu of the Ra 2500 roll computed with it came out 1.487
-  instead of 1.4748, and the conduction state got Nu − 1 = $4\cdot10^{-4}$.
-  Call `set_param(p.mu)` before evaluating a point.
+- **Diagnostics need the right force.** `velocity()` subtracts $\mathbf F/2$
+  with the force that belongs to the stored populations: that of the last
+  step, or after `set_state` / `set_populations` the force set at that call.
+  (Before December 2026 it used the force set *now*: after a continuation in
+  Ra the solver held the last Ra's gravity, and Nu of the Ra 2500 roll came
+  out 1.487 instead of 1.4748.) So call `set_param(p.mu)` before
+  `set_state(p.x)` when evaluating a point, as the continuation does.
 
 **Cost**
 

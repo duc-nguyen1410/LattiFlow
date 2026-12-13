@@ -12,7 +12,9 @@
 // ends (walls at x = 0 and nx - 1, TRT), Rayleigh-Benard convection
 // (walls in y, a buoyant scalar), and the boundary catalogue: a parabolic
 // inlet profile and a zero-gradient outlet on the slab ends, free and
-// partial slip walls, fixed-flux and Robin scalar walls.
+// partial slip walls, fixed-flux and Robin scalar walls. Error paths: a bad
+// id in set_geometry throws on every rank; make_refined_solver refuses more
+// than one rank.
 #include <mpi.h>
 
 #include <algorithm>
@@ -22,10 +24,12 @@
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
 #include "lattiflow/lattiflow.hpp"
+#include "lattiflow/refined.hpp"
 #include "lattiflow/vtk.hpp"
 
 namespace {
@@ -38,7 +42,11 @@ lattiflow::Device device = lattiflow::Device::CPU;
 double max_diff(const std::vector<double>& a, const std::vector<double>& b) {
   if (a.size() != b.size()) return INFINITY;
   double m = 0;
-  for (std::size_t i = 0; i < a.size(); ++i) m = std::max(m, std::abs(a[i] - b[i]));
+  for (std::size_t i = 0; i < a.size(); ++i) {
+    const double d = std::abs(a[i] - b[i]);
+    if (std::isnan(d)) return INFINITY;  // a NaN run must fail (std::max would drop the NaN)
+    m = std::max(m, d);
+  }
   return m;
 }
 
@@ -229,6 +237,53 @@ void boundary_types() {
   }, false, false);
 }
 
+// Error paths: they must behave the same on every rank (no rank left waiting).
+void errors() {
+  // A NaN in the results must fail the comparison.
+  check(max_diff({1.0}, {NAN}) == INFINITY, "max_diff turns a NaN into a failure");
+
+  MPI_Comm comm = MPI_COMM_WORLD;
+  int size = 1;
+  MPI_Comm_size(comm, &size);
+  lattiflow::Config cfg;
+  cfg.lattice = lattiflow::Lattice::D2Q9;
+  cfg.nx = 16;
+  cfg.ny = 16;
+  cfg.device = device;
+  cfg.mpi_comm = &comm;
+
+  // set_geometry with an id that was never registered, only in the last x
+  // plane (the last rank's slab): every rank must throw.
+  auto sim = lattiflow::make_solver(cfg);
+  const auto wall = sim->add_boundary({lattiflow::BoundaryType::Wall});
+  std::vector<lattiflow::CellId> ids(std::size_t(sim->num_cells()), lattiflow::kFluid);
+  for (int y = 0; y < cfg.ny; ++y) ids[std::size_t(cfg.nx - 1) * cfg.ny + y] = lattiflow::CellId(wall + 1);
+  int threw = 0;
+  try {
+    sim->set_geometry(ids);
+  } catch (const std::invalid_argument&) {
+    threw = 1;
+  }
+  int all = 0;
+  MPI_Allreduce(&threw, &all, 1, MPI_INT, MPI_MIN, comm);
+  check(all == 1, "set_geometry with an unregistered id throws on every rank");
+  check(sim->num_fluid_cells() == sim->num_cells(), "a failed set_geometry keeps the old geometry");
+  sim->run(2);  // collective: would hang if a rank had gone on
+  check(std::isfinite(sim->total_mass()), "the solver still runs after a failed set_geometry");
+
+  // The refined solver is not decomposed: more than one rank is refused.
+  bool refused = false;
+  try {
+    lattiflow::make_refined_solver(cfg);
+  } catch (const std::invalid_argument&) {
+    refused = true;
+  }
+  check(refused == (size > 1), "make_refined_solver refuses a communicator with > 1 rank");
+  if (rank == 0)
+    std::printf("%-34s ranks %d  bad id threw on all ranks: %s  refined refused: %s\n",
+                "error paths", size, all == 1 ? "yes" : "no", refused ? "yes" : "no");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -253,6 +308,7 @@ int main(int argc, char** argv) {
       poiseuille_x_walls();
       convection();
       boundary_types();
+      errors();
     }
   }
   if (rank == 0) std::printf(failures == 0 ? "PASSED\n" : "FAILED (%d checks)\n", failures);
