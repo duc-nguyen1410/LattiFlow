@@ -1066,9 +1066,67 @@ body.
 | check | result |
 |---|---|
 | one-step dot-product test for populations, marker positions, marker weights and link fractions; D2Q9 (circle, 36 markers, 32 links) and D3Q19 (sphere, 90 markers, 96 links), BGK and TRT, CPU and GPU (`tests/test_shape_adjoint.cpp`) | worst $1.8 \cdot 10^{-14}$ |
-@@CHECKS@@
+| shape gradient against 4th-order central differences, IBM body: 6 Fourier coefficients ($k = 2..4$) of a body of fixed area, objectives drag, lift, pressure drop, dissipation; D2Q9, BGK and TRT, 96 × 56 channel ([`shape_fd_check.py`](adjoint/shape_fd_check.py), output [`shape_fd_check.txt`](adjoint/shape_fd_check.txt)) | 48 derivatives, worst relative difference $2.4 \cdot 10^{-7}$ (BGK), $5.1 \cdot 10^{-7}$ (TRT) |
+| the same body as interpolated bounce-back, 158 links on a fixed raster ($q$ from 0.025 to 0.992); drag (momentum exchange), pressure drop, dissipation | 18 derivatives; 15 within $6.3 \cdot 10^{-7}$. Three small pressure-drop components (25 to 125 times smaller than the largest) differ by $1.3$, $1.1$ and $2.8 \cdot 10^{-6}$; relative to the largest component of each gradient, the worst difference is $5.7 \cdot 10^{-8}$ |
+| D3Q19, an ellipsoid of 200 markers, its 3 semi-axes; drag and dissipation | 6 derivatives, worst $2.6 \cdot 10^{-10}$ |
+| `python/tests/test_shape.py`: Fourier-body Jacobians against complex step, the one-step transpose through Python (BGK, TRT), small IBM and interpolated-link gradients against finite differences, rejected inputs (bad links, plain `adjoint()` with markers, a free-slip wall) | pass |
 
-@@FIGURE@@
+The finite differences limit these numbers, not the adjoint. A difference
+of $J$ at $h = 10^{-4}$ carries the round-off of $J$ itself. The pressure drop
+is a difference of two pressures near 1/3 and is known to a few $10^{-16}$, so
+a gradient component of $3 \cdot 10^{-6}$ cannot be resolved better than about
+$10^{-6}$ relative. A smaller step makes these components worse, not better
+($h \approx 4 \cdot 10^{-5}$ gives $9.7 \cdot 10^{-6}$ for the same component;
+with $h = 2 \cdot 10^{-5}$ the IBM case grows to $4 \cdot 10^{-6}$): that is
+round-off. For interpolated bounce-back the step is also limited so that no
+link fraction crosses the kink at $q = 1/2$:
+$h_i = \min\big(10^{-4},\ 0.2\,\min_l |q_l - \tfrac12| / |\partial q_l/\partial p_i|\big)$.
+
+**Drag minimization at fixed area.** The body has the area of a circle of
+diameter $D = 20$ and 9 symmetric Fourier modes ($a_2, \dots, a_{10}$), with
+$|a_k| \le 0.3\,D/2$. L-BFGS-B starts from the circle
+([`shape_optimize.py`](adjoint/shape_optimize.py), logs and shapes in
+`docs/adjoint/shape_<case>.log / .npz`). Each evaluation is one steady flow
+and one steady adjoint.
+
+![Drag minimization at fixed area with the shape adjoint](adjoint/shape_optimization.png)
+
+*Top: initial (dashed) and optimized shapes. Bottom: drag coefficient
+$C_D = F/(\tfrac12\rho U^2 D)$ at each evaluation. Left: Re = 0.48, IBM;
+centre: the same with interpolated bounce-back, re-rastered at every
+evaluation; right: Re = 40, IBM.*
+
+| case | $C_D$, circle → final | evaluations | status |
+|---|---|---|---|
+| Re = 0.48, IBM, 256 × 192, velocity on inlet, top and bottom | 39.081 → 36.125 (−7.6 %) | 15 | converged: gradient norm 1.4 → $2 \cdot 10^{-4}$, no bound active ($|a_2|$ allowed up to $0.6\,D/2$; a first run with $0.3\,D/2$ stopped on that bound at 36.265) |
+| Re = 0.48, interpolated bounce-back | 39.055 → 35.982 (−7.9 %) | 51, stopped by hand | stalled: after evaluation 14, $C_D$ alternates between 35.98 and 36.02 and improves by less than 0.01 %; $a_2$ is on its bound |
+| Re = 40, IBM, 400 × 200 | 1.807 → 1.425 (−21 %) | 29 | converged with $a_2$ on its bound: the optimum under that bound, not the unconstrained one |
+
+**Compared with Pironneau.** Pironneau (1974; only the abstract was read)
+finds that the unit-area profile of least drag has a front end shaped like a
+90° wedge. In 3D, Pironneau (1973) finds cones of 120°. The Re = 0.48
+optimum is fore-aft symmetric, as the near-reversibility of such slow flow
+suggests: the odd modes are at most 0.003, while $a_2 = 3.8$. The body is elongated, with
+$L/D = 1.55$ and $H/D = 0.67$. Its ends are rounded, because 9 Fourier modes
+cannot make a corner. A straight-line fit to the surface between 5 % and 25 %
+of the length from each tip gives 47°. That number is the slope of the end
+region, not a corner angle, so this run does not reproduce the 90° wedge and
+is not a quantitative benchmark. Two further differences are the flow and the
+box. Re = 0.48 is Oseen rather than Stokes flow at the scale of the box (the
+Oseen length $\nu/U$ is $2D$). The free-stream boundary is $4.8D$ above and
+below the body, and in 2D the low-Re drag depends on the far field (the
+Stokes paradox). A quantitative comparison would need a richer shape
+description (more modes, or marker positions with a smoothing filter) and a
+larger box.
+
+The two Re = 0.48 routes give slightly different drags for the same circle
+(39.081 and 39.055), because the diffuse IBM interface and the interpolated
+wall do not put the wall at exactly the same place. With interpolated
+bounce-back, each re-raster changes the discrete problem. The gradient is
+exact for the current raster, but $C_D$ jumps when a cell changes between
+fluid and solid, and the line searches stall. Markers have no such jumps.
+For optimization use the IBM route; the links give exact gradients for a
+fixed raster.
 
 ### 15.4 Usage
 
@@ -1119,8 +1177,8 @@ with the area held fixed by eliminating $r_0$.
   interpolated walls, which the plain `adjoint()` still refuses.
 * Links are topology-fixed. A cell that changes between fluid and solid is a
   jump in the discrete problem, not a derivative. Keep the raster fixed for
-  finite differences and re-raster between optimization steps; the
-  optimization demo uses markers, which have no such jumps.
+  finite differences. Re-rastering between optimization steps works, but the
+  jumps stall the optimizer (§15.3); markers have no such jumps.
 * In a closed box without a pressure boundary, interpolated bounce-back does
   not conserve mass exactly, so use a pressure outlet with links.
 * `set_brinkman` and the shape step cannot be combined.

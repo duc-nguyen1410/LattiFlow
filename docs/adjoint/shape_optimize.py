@@ -188,7 +188,9 @@ def plot():
         re = float(d["U"]) * D / float(d["nu"])
         ang = d["angles"]
         route = "interpolated bounce-back" if k.endswith("ibb") else "IBM"
-        ax[0, j].set_title(f"Re = {re:.3g}, {route}\ntips {ang[0]:.0f}°, {ang[1]:.0f}°", fontsize=9)
+        on_bound = abs(d["a"][0]) >= 0.999 * CASES[k].get("a2_bound", 0.3) * D / 2
+        ax[0, j].set_title(f"Re = {re:.3g}, {route}\ntips {ang[0]:.0f}°, {ang[1]:.0f}°"
+                           + (", $a_2$ on its bound" if on_bound else ""), fontsize=9)
         ax[0, j].legend(frameon=False, fontsize=8)
         cd = d["cd"]
         ax[1, j].plot(np.arange(1, len(cd) + 1), cd, "o-", ms=3, color="k")

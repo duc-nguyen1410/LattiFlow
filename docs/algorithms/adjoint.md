@@ -346,8 +346,9 @@ $h$, $\alpha$, $D$, boundary values and scalar boundary values; steady
 gradients of Nusselt number, mean temperature, heat flux, point temperatures
 and a mixed objective against central differences.
 
-Results: see [guide §12](../adjoint-guide.md#12-how-to-use-it-in-lattiflow)
-and [§14](../adjoint-guide.md#14-scalars-buoyancy-and-heat-transfer-optimization).
+Results: see [guide §12](../adjoint-guide.md#12-how-to-use-it-in-lattiflow),
+[§14](../adjoint-guide.md#14-scalars-buoyancy-and-heat-transfer-optimization)
+and [§15](../adjoint-guide.md#15-shape-sensitivities).
 
 ## Limits
 
