@@ -221,25 +221,38 @@ class ScalarAdjointEngine {
     for (int s = 0; s < ns; ++s) conserved[s] = scalar_conserved(fl, s);
     const double nf = double(Base::fluid_cells(fl));
 
+    // A closed, buoyant cavity can hold a slowly decaying period-2 mode (eigenvalue
+    // near -1). At each check one more step is taken; the residual is the change over
+    // two steps, i.e. the residual of the mean of the last two iterates, and the
+    // iteration goes on from that mean, which removes the mode.
+    DView lam3 = Base::dview("lambda3", c);
+    HArr eta3;
+    for (int s = 0; s < ns; ++s) eta3[s] = hview("eta3", c);
+    const auto iterate = [&](const DView& li, const HArr& ei, const DView& lo, const HArr& eo) {
+      collide_adjoint(fl, sf, adj, fpre, hpre, cst, li, ei, gpre, ghpre, nu, nuh, dC, AView(), CArr{});
+      adj.adjoint_stream(fl, td, nu, gpost, lo, BView());
+      stream_adjoint(fl, ns, td, nuh, dC, ghpost, eo, BView());
+    };
     for (int step = 1; step <= opt.max_steps; ++step) {
-      collide_adjoint(fl, sf, adj, fpre, hpre, cst, lam, eta, gpre, ghpre, nu, nuh, dC, AView(), CArr{});
-      adj.adjoint_stream(fl, td, nu, gpost, lam2, BView());
-      stream_adjoint(fl, ns, td, nuh, dC, ghpost, eta2, BView());
+      iterate(lam, eta, lam2, eta2);
       res.steps = step;
       if (step % opt.check_every == 0 || step == opt.max_steps) {
+        iterate(lam2, eta2, lam3, eta3);
+        res.steps = ++step;
         double diff = 0, size = 0;
-        const auto field = [&](const DView& a, const DView& b, bool mode) {
+        // a = lambda_{n-1} (overwritten by the mean), b = lambda_n, d = lambda_{n+1}
+        const auto field = [&](const DView& a, const DView& b, const DView& d, bool mode) {
           const double q = double(a.extent(3));
-          const double m_new = mode ? sum(fl, a) / (nf * q) : 0.0, m_old = mode ? sum(fl, b) / (nf * q) : 0.0;
-          diff = std::max(diff, max_diff(fl, a, b, m_new - m_old));
-          size = std::max(size, max_diff(fl, a, DView(), m_new));
-          if (mode) shift(fl, a, -m_new);
+          const auto mean = [&](const DView& v) { return mode ? sum(fl, v) / (nf * q) : 0.0; };
+          diff = std::max(diff, max_diff(fl, d, a, mean(d) - mean(a)));
+          average(fl, a, b, d);
+          const double m = mean(a);
+          size = std::max(size, max_diff(fl, a, DView(), m));
+          if (mode) shift(fl, a, -m);
         };
-        field(lam2, lam, res.mass_mode);
-        for (int s = 0; s < ns; ++s) field(eta2[s], eta[s], conserved[s]);
+        field(lam, lam2, lam3, res.mass_mode);
+        for (int s = 0; s < ns; ++s) field(eta[s], eta2[s], eta3[s], conserved[s]);
         res.residual = size > 0 ? diff / size : 0.0;
-        std::swap(lam, lam2);
-        std::swap(eta, eta2);
         if (res.residual <= opt.tolerance) {
           res.converged = true;
           break;
@@ -727,6 +740,18 @@ class ScalarAdjointEngine {
         },
         Kokkos::Max<double>(m));
     return m;
+  }
+
+  // out = (a + b) / 2
+  template <class Flow>
+  static void average(const Flow& fl, const DView& out, const DView& a, const DView& b) {
+    const Config& c = fl.cfg;
+    const int q = out.extent(3);
+    Kokkos::parallel_for(
+        "lattiflow::sadj_average", Kokkos::MDRangePolicy<Exec, Kokkos::Rank<3>>({0, 0, 0}, {c.nx, c.ny, c.nz}),
+        KOKKOS_LAMBDA(const int x, const int y, const int z) {
+          for (int i = 0; i < q; ++i) out(x, y, z, i) = 0.5 * (a(x, y, z, i) + b(x, y, z, i));
+        });
   }
 
   template <class Flow>

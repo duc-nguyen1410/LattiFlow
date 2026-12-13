@@ -119,7 +119,6 @@ def plot(grs):
         xb, T, u = d["x_bar"], d["T"], d["u"]
         solid = d["geometry"] != 0
         ax[k, 0].imshow(np.where(solid, np.nan, 1 - xb).T, origin="lower", cmap="Blues", vmin=0, vmax=1)
-        sp = np.sqrt(u[0] ** 2 + u[1] ** 2)
         yy, xx = np.mgrid[0:xb.shape[1], 0:xb.shape[0]]
         ax[k, 0].streamplot(xx, yy, u[0].T, u[1].T, color="0.4", density=0.8, linewidth=0.5, arrowsize=0.5)
         ax[k, 0].set_title(f"Gr = {gr:g}: design (dark = solid), streamlines", fontsize=9)
@@ -136,7 +135,6 @@ def plot(grs):
         for a in ax[k, :2]:
             a.set_xticks([])
             a.set_yticks([])
-        del sp
     fig.tight_layout()
     fig.savefig(os.path.join(HERE, "heat_sink.png"), dpi=130)
     print("wrote", os.path.join(HERE, "heat_sink.png"))
