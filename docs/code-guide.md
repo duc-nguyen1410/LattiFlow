@@ -56,9 +56,11 @@ CUDA compiler.
    | `equilibrium.hpp` | `feq()` | §1 |
    | `streaming.hpp` | `stream()`: pull from the upstream neighbour | §4 |
    | `boundary.hpp` | `bounce_back()`, `anti_bounce_back()`, `interpolated_bb()`, `apply_boundaries()` | §6, §11 |
+   | `boundary.hpp` (outflow) | `convective_outflow()`, `NoGhost`, `moving_links_balanced()`: convective outflow with ghost values in the outflow cells; moving walls with the local density ([algorithms/outflow.md](algorithms/outflow.md)) | §6.1, §6.2 |
    | `moments.hpp` | `density_momentum()`, `velocity()` | §1, §5 |
    | `forcing.hpp` | `Forcing`, `guo_force()`, `porous_flow()` | §5, §8, §9 |
    | `collision.hpp` | `collide()`: BGK + Guo source; `CollisionModel`: TRT, MRT, Smagorinsky LES | §4, §4.1, §5 |
+   | `hrr.hpp` | HRR collision: `HrrBasis` (third-order Hermite terms per lattice), `velocity_gradient()`, `HrrModel`, `HrrCell` | §4.1, [collision-guide §6](collision-guide.md#6-hrr-hybrid-recursive-regularized-bgk) |
    | `scalar.hpp` | scalar equilibrium, boundaries, `ScalarSet::update()` | §7 |
    | `time_step.hpp` | `flow_cell()` (steps 1–4 for one cell) and the `StreamCollide` kernel | §4 |
    | `fields.hpp` | initial fields and outputs (ρ, u, point probes, total mass) | §3 |
@@ -92,6 +94,7 @@ CUDA compiler.
    | `level_coupling.hpp` | `rebuild()`, `HaloFill`: coarse ↔ fine | [level_coupling.md](algorithms/level_coupling.md) |
    | `refined_step.hpp` | `BlockStreamCollide`: `flow_cell()` on every block cell | [refined_step.md](algorithms/refined_step.md) |
    | `refined_output.hpp` | `block_cell_values()`: ρ, u, C of a block cell | [refined_output.md](algorithms/refined_output.md) |
+   | `refined_ibm.hpp` | `RefinedIbm`: immersed bodies on one level (block lookup, `BlockIbmMoments`, force sums in level-0 units, placement checks) | [refined_ibm.md](algorithms/refined_ibm.md), [refined-ibm-guide.md](refined-ibm-guide.md) |
    | `refined_impl.hpp` | `RefinedKokkosSolver`: setup, `step_level()` = `fill_halos()` + `stream_collide()` + `store_moments()`, output | [refinement.md](algorithms/refinement.md) |
 
 ## 3. What happens in one time step (regular solver)
@@ -205,10 +208,12 @@ feature is used.
 | immersed boundary | `tests/test_ibm.cpp` | `test_ibm.py` | |
 | spring-mounted bodies (FSI) | `tests/test_ibm.cpp` (5, 6) | `test_ibm.py` | `examples/viv_cylinder.py` |
 | refinement | `tests/test_refined.cpp`, `test_refined_3d.cpp` | `test_refined.py` | `examples/cylinder_refined.py` |
+| immersed bodies on refined grids | `tests/test_refined_ibm.cpp` | `test_refined_ibm.py` | `examples/cylinder_refined_ibm.py`, `docs/refined_ibm/` |
 | VTK output | | `test_vtk.py` | |
 | MPI domain decomposition | `tests/test_mpi.cpp` | | `docs/mpi/`, guide [mpi-guide.md](mpi-guide.md) |
 | GPU / CPU performance | | `test_device_arrays.py` | `docs/gpu/`, guide [gpu-guide.md](gpu-guide.md) |
 | two-phase flow (phase field) | | `test_multiphase.py` | `examples/rayleigh_taylor.py`, `docs/multiphase/` |
+| convective outflow, moving walls (local density) | `tests/test_boundaries.cpp` | `test_outflow.py` | `docs/boundaries/` (`cylinder_outflow.py`, `reflection.py`, `moving_plates_drift.py`) |
 | post-processing | `tests/test_postprocess.cpp` | `test_postprocess.py` | `examples/statistics.py`, `examples/wake2d.py` |
 | exact coherent structures | | `test_ecs.py` | `examples/ecs_onset.py`, `examples/ecs_rbc_validation.py`, `examples/ecs_cylinder.py`, `examples/ecs_cylinder_orbit.py` |
 

@@ -64,8 +64,16 @@ struct MomentumExchange {
       const int i = S::opp(k);
       const BcEntry<double> b{kBcBounceBack, double(table(id).ux), double(table(id).uy),
                               double(table(id).uz), double(table(id).rho)};
+      double rho_w = b.rho;  // a moving wall: the local density as in boundary.hpp
+      if (table(id).local_rho && moving_links_balanced<S>(table, [&](int j) {
+            return flags(wrap(x - S::cx(j), nx), wrap(y - S::cy(j), ny),
+                         S::dim == 3 ? wrap(z - S::cz(j), nz) : 0);
+          })) {
+        rho_w = 0.0;
+        for (int j = 0; j < S::Q; ++j) rho_w += double(f(x, y, z, j));
+      }
       const double fk = f(x, y, z, k), fi = f(x, y, z, i);
-      const double plain = bounce_back<S>(i, fk, b);
+      const double plain = bounce_back<S>(i, fk, b, rho_w);
       const double back = interpolated_bb<double>(links, k, i, fk, fi, plain);
       const double m = fk + back;  // f*_k + f_i
       const double c[3] = {double(S::cx(k)), double(S::cy(k)), double(S::cz(k))};

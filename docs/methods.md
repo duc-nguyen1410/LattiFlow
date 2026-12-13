@@ -187,13 +187,13 @@ There are three compiled variants of the kernel, chosen per `run()` call:
 
 The time step explained and checked against a NumPy implementation: [lbm-guide.md §4](lbm-guide.md#4-one-time-step-as-the-code-does-it).
 
-### 4.1 TRT, MRT and the Smagorinsky LES model
+### 4.1 TRT, MRT, HRR and the Smagorinsky LES model
 
 `Config::collision` (Python `collision=`) picks the collision; τ sets the
 shear viscosity ν = (τ − ½)/3 in all of them. `Solver` and `RefinedSolver`
 support all of them (refined grids: §14.5, "Other collisions").
 A detailed user guide (choice, matrices, LES derivation, stability, figures)
-is [collision-guide.md](collision-guide.md).
+is [collision-guide.md](collision-guide.md) (HRR: its §6).
 
 **TRT** (Ginzburg, Verhaeghe & d'Humières 2008). Split every quantity into
 even and odd parts over opposite directions,
@@ -245,6 +245,32 @@ It replaces $\omega_+$ in BGK, TRT (ω₋ follows from Λ cell by cell) and MRT.
 The porous drag (§9) keeps the molecular ν. `viscosity()` reports the
 molecular ν.
 
+**HRR** (hybrid recursive regularized BGK; Jacob, Malaspinas & Sagaut
+2018, after the regularization of Latt & Chopard 2006 and the recursive
+regularization of Malaspinas 2015 and Coreixas et al. 2017).
+`collision="hrr"`, `hrr_sigma` = σ (default 0.995). The non-equilibrium part
+is discarded and rebuilt from its second-order Hermite coefficient, a blend
+of the projected stress and a finite-difference estimate,
+
+$$
+a^{(1)}_{\alpha\beta} = \sigma\,\Pi_{\alpha\beta}
+ - (1-\sigma)\,\rho c_s^2\tau\,(\partial_\alpha u_\beta + \partial_\beta u_\alpha),
+$$
+
+with Π as for LES. The third-order coefficients follow recursively,
+$a^{(1)}_{\alpha\beta\gamma} = u_\alpha a^{(1)}_{\beta\gamma} + u_\beta a^{(1)}_{\alpha\gamma} + u_\gamma a^{(1)}_{\alpha\beta}$,
+and the equilibrium gets its third-order term $\rho u_\alpha u_\beta u_\gamma$;
+both are kept only for the third-order Hermite polynomials the lattice
+supports (D2Q9: $H_{xxy}, H_{xyy}$; D3Q19: $H_{xxy} \pm H_{yzz}$ and the
+cyclic pairs, no $H_{xyz}$; D3Q27: all seven). Then
+$f_i^* = f_i^{eq} + (1 - 1/\tau) f_i^{(1)} + \tfrac12 F_i$ (BGK is exactly
+$f_i^{eq} + (1 - \omega)(f_i - f_i^{eq} + \tfrac12 F_i) + \tfrac12 F_i$, and the
+bracket is what gets regularized; hence ½ and not $1 - \omega/2$).
+The velocity gradient is taken from the face neighbours' velocities of the
+previous time step (central differences; one-sided next to walls), read from
+their post-collision populations, so no extra field is stored. Not with LES
+or the phase field; not in the MPI solver.
+
 **Default and cost.** With BGK and $C_s = 0$ the kernel is compiled with the
 plain `collide()` (tag `BgkOnly`): results are bit-identical to Lattiflow
 without these options. Other choices compile a second kernel
@@ -253,7 +279,8 @@ without these options. Other choices compile a second kernel
 **Validation** (`tests/test_collision.cpp`): see the table in the readme.
 
 **Code:** `CollisionModel`, `MrtBasis`, `omega_minus()`,
-`smagorinsky_omega()` in `collision.hpp`; chosen in `KokkosSolver::advance()`.
+`smagorinsky_omega()` in `collision.hpp`; `HrrModel`, `HrrCell`, `HrrBasis`,
+`velocity_gradient()` in `hrr.hpp`; chosen in `KokkosSolver::advance()`.
 
 ## 5. Body force (Guo forcing)
 
@@ -302,7 +329,9 @@ f_i(\mathbf{x}) = f^*_{\bar i}(\mathbf{x}) + 6\, w_i\, \rho_w\, \mathbf{c}_i\cdo
 $$
 
 where $\bar i$ = `opp(i)`, $\mathbf{u}_w$ the wall (or inlet) velocity and
-$\rho_w$ the boundary density (1 by default). A resting wall is $\mathbf{u}_w = 0$.
+$\rho_w$ the density: the boundary's density (1 by default) for a velocity
+inlet, the local fluid density for a moving wall (§6.2). A resting wall is
+$\mathbf{u}_w = 0$.
 
 **Pressure outlet** — anti-bounce-back with the local fluid velocity
 $\mathbf{u}$ (computed from the cell's own $f^*$):
@@ -317,6 +346,98 @@ position.
 **Periodic** — the default on every domain edge without boundary cells.
 
 **Code:** `apply_boundaries()`, `bounce_back()`, `anti_bounce_back()` in `boundary.hpp`; table entries from `make_bc_entry()` in `boundary_table.hpp`.
+
+### 6.1 Convective outflow (`BoundaryType::Outflow`)
+
+A pressure outlet fixes the density, and a fixed pressure reflects sound
+(62 % of a pulse in our test), so waves bounce between the inlet and the
+outlet. The convective outflow (Python `"outflow"`) instead lets the unknown
+populations be carried out of the domain,
+$\partial_t \phi + U_c\, \partial_n \phi = 0$ (Orlanski 1976; applied to
+the populations as in Lou, Guo & Shi 2013 and compared with other LBM outflow
+treatments by Yang 2013). The outflow cell keeps its own value $g_i$ of each
+population that streams into the fluid (a ghost node). For a fluid cell
+$\mathbf{x}$ and a link $i$ from an outflow cell, one implicit upwind step
+along the link, with a weak pull towards the boundary's `density` $\rho_0$,
+gives
+
+$$
+f_i(\mathbf{x}) = g_i^{\text{new}} = \frac{g_i^{\text{old}} + \lambda_i f^*_i(\mathbf{x})
++ \kappa\,(\rho_0/\rho) f^*_i(\mathbf{x})}{1 + \lambda_i + \kappa},
+\qquad \lambda_i = -\mathbf{c}_i\cdot\mathbf{u}, \quad \kappa = 0.03,
+$$
+
+with $\rho$, $\mathbf{u}$ the fluid cell's own density and velocity; where
+$\mathbf{c}_i\cdot\mathbf{u} \ge 0$ (backflow) the ghost value is kept. It
+is stable for every $\lambda_i \ge 0$ and needs only the cell's own data.
+The pull ($\kappa$, like the pressure relaxation of partially non-reflecting
+characteristic conditions, Rudy & Strikwerda 1980; Poinsot & Lele 1992)
+anchors the mean density: without it the density level is free, and since a
+velocity inlet fixes $\rho u$ the inflow speed drifted by 1–2 %. Its value
+was chosen by measurement (guide §3.3). We chose the convective condition
+over second-order extrapolation of the populations because extrapolation
+needs two cells along the outlet normal and is less robust at low viscosity.
+Supported on D2Q9, D3Q19 and D3Q27, in the `Solver` and the `RefinedSolver`
+(any level, also across a level interface), on any face; not in the MPI
+solver or with a phase field. The populations next to the outflow are not
+part of an ECS `FlowMap` state. Code and data layout:
+[algorithms/outflow.md](algorithms/outflow.md); a step-by-step
+derivation with a runnable check: [the outflow guide](boundaries/outflow-guide.md).
+
+Validation (`docs/boundaries/`, scripts and CSV files there):
+
+- *Acoustic pulse* leaving through the outlet (`reflection.py`,
+  `test_boundaries.cpp`), reflected / incident amplitude:
+  0.617 with the pressure outlet, 0.178 with the outflow (same on D2Q9,
+  D3Q19, D3Q27).
+- *Vortex* (Gaussian, peak speed 0.01 in a mean flow 0.05) leaving the domain:
+  largest difference from a 4 times longer domain while it crosses the outlet
+  (`reflection.py`): velocity 0.0062 / 0.0054 and pressure 0.041 / 0.036
+  of the vortex's peak speed / pressure dip, pressure outlet / outflow.
+  (Without the density pull, $\kappa = 0$: 0.019 / 0.158, worse than the
+  pressure outlet; see the guide §3.3.)
+- *Cylinder wake* at Re = 100 (D = 30 cells, channel 8 D high, interpolated
+  bounce-back), outlet L D behind the cylinder (`cylinder_outflow.py`), error
+  of St and of the mean Cd against L = 30 D with a pressure outlet:
+  pressure outlet / outflow: $L = 10D$ +0.13 / +0.25 % (St), +0.07 / +0.22 %
+  ($C_d$); $L = 6D$ −0.65 / −0.46 %, −0.24 / −0.18 %; $L = 4D$ −1.9 / −2.3 %,
+  −0.09 / −0.50 %; $L = 3D$: no shedding with the pressure outlet
+  ($C_d$ −14 %), −1.4 % / +0.4 % with the outflow. The outflow at $L = 30D$
+  agrees with the reference to 0.02 %.
+
+### 6.2 Moving walls use the local density
+
+With a fixed $\rho_w = 1$ in the moving-wall term, a wall next to fluid of
+another density gives that fluid the momentum of the wrong mass: the fluid
+next to the wall moves at about $u_w\,\rho_w/\rho$. A moving `Wall` now uses
+$\rho_w = \rho(\mathbf{x}) = \sum_j f^*_j(\mathbf{x})$, the density of the
+fluid cell next to it (a common choice; Krüger et al. 2017, ch. 5, discuss the wall
+density — chapter from memory, unverified). Walls at rest (term zero) give bit-identical results; velocity inlets
+keep their `density`; the wall force (§12) uses the same density. On a flat
+wall the terms of one cell cancel, so they add no mass. Where they do not
+cancel (a cell where a moving wall meets a static one, e.g. the top corners
+of a lid-driven cavity) $\rho_w$ stays the boundary's `density`: there the
+local density would make the mass added at the two corners differ, and the
+cavity's mass drifted by 1.5 % in 64 000 steps; with the rule it is
+conserved to round-off as before.
+
+**This changes moving-wall results.** Measured:
+
+- Couette flow with a body force across the gap, density 0.97–1.03
+  (`couette_stratified` in `test_boundaries.cpp`): max error of the velocity
+  profile 3.0e-2 of $U$ before, 9.4e-4 now.
+- Travelling convection rolls between plates moving at $U$
+  (`test_ecs.py::test_newton_finds_travelling_wave`,
+  `docs/boundaries/moving_plates_drift.py`; density 0.985 next to the plates):
+  the rolls drifted 1.59 % faster than the plates, now 0.11 % slower. The
+  remaining −0.11 % does not depend on the plate speed (the same at
+  $U$ = 0.005 and 0.01, so it is not a Mach-number error) but does depend on
+  $\tau$ (−0.42 % at $\tau$ = 0.65) and only weakly on resolution (−0.08 % at
+  twice the resolution): a discretization error elsewhere (wall, scalar or
+  forcing near the moving plates), not the density term, and not
+  investigated further.
+- Lid-driven cavity (density 1 near the lid): unchanged within the test
+  tolerance.
 
 ## 7. Scalar transport
 
@@ -866,6 +987,10 @@ $\sigma_{f\to c}$.
   BGK and $\sigma_+ = \sigma_- = \sigma$ this is exactly `rebuild()`.
   MRT's fixed-rate moments (energy, …) are relaxed at their rates but not
   rescaled between levels.
+- **HRR:** not available on refined grids (`RefinedSolver` rejects it with
+  `std::invalid_argument`). A version was tested and removed: with a level
+  interface along a Poiseuille channel its error was 12× the uniform
+  grid's, for every σ (collision guide §6.8).
 - **Smagorinsky:** the filter width is each level's own cell size, as in
   most refined LBM-LES (e.g. Touil, Ricot & Lévêque 2014, J. Comput. Phys.
   256): the formula of §4.1 is applied in each level's lattice units. In
@@ -902,6 +1027,43 @@ solver's speed per cell update (more kernel launches and the interface work).
 `rebuild`, `to_coarse`), `refined_impl.hpp` (`create_levels`, `step_level`);
 see [algorithms/refinement.md](algorithms/refinement.md). API in
 `include/lattiflow/refined.hpp`.
+
+### 14.7 Immersed bodies on refined grids
+
+IBM bodies (§13, prescribed motion) can be added to a `RefinedSolver` with
+`add_geometry()` (2D polygons, 3D meshes). Tutorial with every formula and the
+validation: [refined-ibm-guide.md](refined-ibm-guide.md).
+
+- **One body, one level.** A body lives on the level of the leaf block that
+  contains its centre; its markers are made at that level's resolution
+  (spacing 0.7 and retraction 0.5 in that level's cells). Every block within
+  3 cells of the body's bounding box (delta support 2 + 1) must belong to that
+  level, so no marker touches an interface; this is checked at placement
+  (`ValueError` / `std::invalid_argument`) and before every substep
+  (`RuntimeError` when a moving body leaves its region).
+  `Refinement::near {id, level}` with the body's id refines the blocks within
+  $R_0 + 4\cdot 2^{-L} + \tfrac12$ level-0 cells of its centre.
+- **Time stepping.** The multi-direct forcing of §13 runs inside
+  `step_level(L)` after the halo fill and before stream-collide, the markers
+  move after it: $2^L$ times per level-0 step, in level-$L$ units
+  ($\Omega_L = 2^{-L}\Omega_0$; velocities are the same on every level).
+  Only the field access changes: a block lookup replaces the dense array.
+- **Units.** The API uses level-0 units. Force
+  $\mathbf F_0 = 2^{-L(d-1)}\mathbf F_L$, torque $\mathbf T_0 = 2^{-Ld}\mathbf T_L$,
+  averaged over the $2^L$ substeps of the last level-0 step, including the
+  internal-mass term $2^{-L(d-1)}V_{b,L}\Delta\mathbf V$
+  ($V_{b,L} = 2^{dL}V_{b,0}$, exact polygon area or mesh volume).
+- **Validation.** Without refinement the refined solver reproduces `Solver`
+  to round-off; a cylinder at Re 100 and an oscillating cylinder on level 1
+  agree with the uniform fine grid (numbers in the guide, §5).
+- **Not supported:** spring-mounted bodies (roadmap B1), bounce-back methods
+  in `add_geometry()` (static walls stay in the `build()` geometry), bodies
+  across an interface, MPI.
+
+**Code:** `include/lattiflow/detail/refined_ibm.hpp` (`RefinedIbm`,
+`BlockLocator`, `BlockIbmMoments`, `IbmAccumulate`), hooks in
+`refined_impl.hpp` (`step_level`, `ibm_forcing`) and `refined_step.hpp`
+(`RefinedIbmField`); see [algorithms/refined_ibm.md](algorithms/refined_ibm.md).
 
 ## 15. Output: VTK files
 
@@ -1280,6 +1442,10 @@ excluded.
   Boltzmann-lattice fluid with boundaries. *Phys. Fluids* 13, 3452.
 - Breugem W.-P. (2012) A second-order accurate immersed boundary method for
   fully resolved simulations of particle-laden flows. *J. Comput. Phys.* 231, 4469.
+- Coreixas C., Wissocq G., Puigt G., Boussuge J.-F., Sagaut P. (2017)
+  Recursive regularization step for high-order lattice Boltzmann methods.
+  *Phys. Rev. E* 96, 033306. doi:10.1103/PhysRevE.96.033306 (title, authors,
+  DOI checked).
 - Dupuis A., Chopard B. (2003) Theory and applications of an alternative
   lattice Boltzmann grid refinement algorithm. *Phys. Rev. E* 67, 066707.
 - d'Humières D., Ginzburg I., Krafczyk M., Lallemand P., Luo L.-S. (2002)
@@ -1312,6 +1478,11 @@ excluded.
 - Hou S., Sterling J., Chen S., Doolen G. D. (1996) A lattice Boltzmann
   subgrid model for high Reynolds number flows. *Fields Inst. Commun.* 6, 151.
   (Title and DOI 10.1090/fic/006/12 checked; Crossref lists 1995.)
+- Jacob J., Malaspinas O., Sagaut P. (2018) A new hybrid recursive
+  regularised Bhatnagar–Gross–Krook collision model for lattice Boltzmann
+  method-based large eddy simulation. *J. Turbulence* 19, 1051–1076.
+  doi:10.1080/14685248.2018.1540879 (title, authors, year, DOI checked;
+  volume and pages unverified).
 - Krüger T. et al. (2017) *The Lattice Boltzmann Method: Principles and
   Practice.* Springer. (General reference for §1–§6.)
 - Lallemand P., Luo L.-S. (2000) Theory of the lattice Boltzmann method:
@@ -1320,21 +1491,41 @@ excluded.
   checked; the rates s_e = 1.64, s_eps = 1.54 are from memory, unverified.)
 - Ladd A. J. C. (1994) Numerical simulations of particulate suspensions via a
   discretized Boltzmann equation. *J. Fluid Mech.* 271, 285.
+- Lou Q., Guo Z., Shi B. (2013) Evaluation of outflow boundary conditions for
+  two-phase lattice Boltzmann equation. *Phys. Rev. E* 87, 063301. (Title,
+  authors, year, DOI 10.1103/PhysRevE.87.063301 checked; the form of the
+  convective condition in §6.1 is from memory of the paper, unverified.)
 - Li X., Peng C., Zhang C. et al. (2025) Comparative study and critical assessment
   of phase-field lattice Boltzmann models for laminar and turbulent two-phase
   flow simulations. arXiv:2511.11360.
+- Latt J., Chopard B. (2006) Lattice Boltzmann method with regularized
+  pre-collision distribution functions. *Math. Comput. Simul.* 72, 165–168.
+  doi:10.1016/j.matcom.2006.05.017 (title, authors, year, DOI checked;
+  volume and pages unverified).
 - Liang H., Xu J., Chen J., Wang H., Chai Z., Shi B. (2018) Phase-field-based
   lattice Boltzmann modeling of large-density-ratio two-phase flows.
   *Phys. Rev. E* 97, 033309.
 - Lehmann M. et al. (2022) Accuracy and performance of the lattice Boltzmann
   method with 64-bit, 32-bit, and customized 16-bit number formats.
   *Phys. Rev. E* 106, 015308.
+- Malaspinas O. (2015) Increasing stability and accuracy of the lattice
+  Boltzmann scheme: recursivity and regularization. arXiv:1505.06900
+  (title, author, year checked).
 - Mei R., Yu D., Shyy W., Luo L.-S. (2002) Force evaluation in the lattice
   Boltzmann method involving curved geometry. *Phys. Rev. E* 65, 041203.
 - Newmark N. M. (1959) A method of computation for structural dynamics.
   *J. Eng. Mech. Div. ASCE* 85(EM3), 67–94. (Title, year, DOI
   10.1061/JMCEA3.0000098 checked.)
+- Orlanski I. (1976) A simple boundary condition for unbounded hyperbolic
+  flows. *J. Comput. Phys.* 21, 251. (Title, author, year, DOI checked;
+  content from memory, unverified.)
 - Peskin C. S. (2002) The immersed boundary method. *Acta Numerica* 11, 479.
+- Poinsot T. J., Lele S. K. (1992) Boundary conditions for direct
+  simulations of compressible viscous flows. *J. Comput. Phys.* 101, 104.
+  (Title, authors, year, DOI checked; content from memory, unverified.)
+- Rudy D. H., Strikwerda J. C. (1980) A nonreflecting outflow boundary
+  condition for subsonic Navier–Stokes calculations. *J. Comput. Phys.* 36,
+  55. (Title, authors, year, DOI checked; content from memory, unverified.)
 - Saad Y., Schultz M. H. (1986) GMRES: a generalized minimal residual
   algorithm for solving nonsymmetric linear systems. *SIAM J. Sci. Stat.
   Comput.* 7, 856.
@@ -1357,6 +1548,9 @@ excluded.
 - Wang Z., Fan J., Luo K. (2008) Combined multi-direct forcing and immersed
   boundary method for simulating flows with moving particles.
   *Int. J. Multiphase Flow* 34, 283.
+- Yang Z. (2013) Lattice Boltzmann outflow treatments: convective conditions
+  and others. *Comput. Math. Appl.* 65, 160. (Title, author, year, DOI
+  10.1016/j.camwa.2012.11.012 checked; content unverified.)
 
 Post-processing (§19):
 

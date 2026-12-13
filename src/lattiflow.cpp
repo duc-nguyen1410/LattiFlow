@@ -86,7 +86,9 @@ Collision parse_collision(const std::string& name) {
   if (n == "bgk" || n == "srt") return Collision::BGK;
   if (n == "trt") return Collision::TRT;
   if (n == "mrt") return Collision::MRT;
-  throw std::invalid_argument("lattiflow: unknown collision '" + name + "' (use bgk, trt or mrt)");
+  if (n == "hrr") return Collision::HRR;
+  throw std::invalid_argument("lattiflow: unknown collision '" + name +
+                              "' (use bgk, trt, mrt or hrr)");
 }
 
 std::string to_string(Collision collision) {
@@ -94,6 +96,7 @@ std::string to_string(Collision collision) {
     case Collision::BGK: return "bgk";
     case Collision::TRT: return "trt";
     case Collision::MRT: return "mrt";
+    case Collision::HRR: return "hrr";
   }
   return "?";
 }

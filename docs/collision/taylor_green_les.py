@@ -7,7 +7,8 @@ D3Q19, 64^3 periodic cells, u = U (sin x cos y cos z, -cos x sin y cos z, 0)
 with k = 2 pi / N, U = 0.1 (Ma = 0.17), Re = U N / nu = 19 200, so
 tau = 1/2 + 3 U N / Re = 0.501. Run on the GPU (if compiled in) to
 t* = t U k = 20. The grid is far too coarse for this Re: without a model the
-energy piles up at the grid scale and BGK blows up. E is the mean kinetic
+energy piles up at the grid scale and BGK blows up. HRR (no LES model) uses
+its default hrr_sigma = 0.995. E is the mean kinetic
 energy 1/2 <|u|^2>, E0 its initial value.
 """
 import csv
@@ -22,7 +23,7 @@ N, U, RE, T_END = 64, 0.1, 19200.0, 20.0
 TAU = 0.5 + 3 * U * N / RE
 CASES = [("BGK", "bgk", 0.0), ("TRT, Λ = 3/16", "trt", 0.0), ("MRT, Λ = 3/16", "mrt", 0.0),
          ("BGK + LES, Cs = 0.17", "bgk", 0.17), ("TRT + LES, Cs = 0.17", "trt", 0.17),
-         ("TRT + LES, Cs = 0.1", "trt", 0.1)]
+         ("TRT + LES, Cs = 0.1", "trt", 0.1), ("HRR, σ = 0.995", "hrr", 0.0)]
 
 
 def energy_history(collision, cs, samples=80):
@@ -71,7 +72,8 @@ def plot():
     rows = list(csv.DictReader(open(CSV, encoding="utf-8")))
     style = {"BGK": ("#000000", "-"), "TRT, Λ = 3/16": ("#E69F00", ":"),
              "MRT, Λ = 3/16": ("#009E73", ":"), "BGK + LES, Cs = 0.17": ("#0072B2", "-"),
-             "TRT + LES, Cs = 0.17": ("#D55E00", "--"), "TRT + LES, Cs = 0.1": ("#CC79A7", "-.")}
+             "TRT + LES, Cs = 0.17": ("#D55E00", "--"), "TRT + LES, Cs = 0.1": ("#CC79A7", "-."),
+             "HRR, σ = 0.995": ("#56B4E9", "-")}
     fig, ax = plt.subplots(figsize=(6.4, 4.2))
     for label, _, _ in CASES:
         r = [x for x in rows if x["case"] == label]

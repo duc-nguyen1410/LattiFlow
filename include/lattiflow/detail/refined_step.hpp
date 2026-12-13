@@ -9,6 +9,7 @@
 
 #include <Kokkos_Core.hpp>
 
+#include "lattiflow/detail/refined_ibm.hpp"
 #include "lattiflow/detail/refined_moments.hpp"
 #include "lattiflow/detail/time_step.hpp"
 
@@ -48,6 +49,8 @@ struct BlockStreamCollide {
   Real omega, fx, fy, fz;  // uniform force of this level (without buoyancy)
   Real lev;                // 2^-L, scales the porous zones' permeability
   Model model = {};        // BgkOnly (default) or CollisionModel: TRT / MRT / LES
+  // Immersed bodies on this level: their force field (refined_ibm.hpp), off by default.
+  RefinedIbmField<Real, typename FView::device_type> ib = {};
 
   KOKKOS_FUNCTION void operator()(const index_t idx) const {
     const int b = idx / Shape::interior;
@@ -74,12 +77,14 @@ struct BlockStreamCollide {
         }
       }
     }
+    ib.add(p, b, Fx, Fy, Fz);  // immersed bodies (IBM force field of this level)
     Real rho, ux, uy, uz;
     flow_cell<S, Real, General>(
         table, [&](int i) { return flags(p + Shape::up(S::cx(i), S::cy(i), S::cz(i)), b); },
         [&](int i) { return Real(read_up<S, B>(g_in, nbr, x, y, z, b, i)); },
         [&](int i) { return Real(g_in(p, i, b)); }, [&](int i, Real v) { g_out(p, i, b) = v; },
-        omega, Fx, Fy, Fz, own, lev, rho, ux, uy, uz, NoLinks{}, model);
+        omega, Fx, Fy, Fz, own, lev, rho, ux, uy, uz, NoLinks{}, model,
+        [&](int i, Real v) { write_up<S, B>(g_out, nbr, x, y, z, b, i, v); });  // outflow ghost
     if constexpr (Scalars) {
       // Advected with the mass flux rho*u (see ScalarSet in scalar.hpp).
       const Real jx = rho * ux, jy = rho * uy, jz = rho * uz;

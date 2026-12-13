@@ -36,6 +36,10 @@ MODELS = [  # label, collision, Lambda, Cs
     ("MRT, Lambda = 3/16", "mrt", 3 / 16, 0.0),
     ("MRT, Lambda = 1/4", "mrt", 1 / 4, 0.0),
     ("BGK + LES (Cs = 0.17)", "bgk", 3 / 16, 0.17),
+    ("HRR, sigma = 1", "hrr=1.0", 3 / 16, 0.0),  # "hrr=sigma": hrr_sigma
+    ("HRR, sigma = 0.995", "hrr=0.995", 3 / 16, 0.0),
+    ("HRR, sigma = 0.98", "hrr=0.98", 3 / 16, 0.0),
+    ("HRR, sigma = 0", "hrr=0.0", 3 / 16, 0.0),
 ]
 LO, HI, ITERS = 1e-6, 0.1, 9
 
@@ -63,8 +67,9 @@ def shear2d(U, N=128):
 
 def stable(case, U, collision, lam, cs, tau):
     shape, rho, u, steps = case(U)
-    s = lattiflow.Solver(shape, tau=tau, device="auto", collision=collision, trt_lambda=lam,
-                         smagorinsky=cs)
+    kw = {"hrr_sigma": float(collision.split("=")[1])} if "=" in collision else {}
+    s = lattiflow.Solver(shape, tau=tau, device="auto", collision=collision.split("=")[0],
+                         trt_lambda=lam, smagorinsky=cs, **kw)
     s.set_fields(rho, u)
     e0 = 0.5 * np.mean(np.sum(u * u, axis=0))
     chunk = max(1, steps // 20)

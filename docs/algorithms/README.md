@@ -60,6 +60,7 @@ The force used in steps 3–4 comes from `Forcing::at()`
 | [equilibrium.md](equilibrium.md) | `detail/equilibrium.hpp` | `feq()` |
 | [streaming.md](streaming.md) | `detail/streaming.hpp` | `stream()` |
 | [boundary.md](boundary.md) | `detail/boundary.hpp` | bounce-back, anti-bounce-back, Bouzidi |
+| [outflow.md](outflow.md) | `detail/boundary.hpp` | convective outflow (ghost values), moving walls with the local density |
 | [moments.md](moments.md) | `detail/moments.hpp` | ρ, j, u |
 | [forcing.md](forcing.md) | `detail/forcing.hpp` | body force, buoyancy, Guo term, porous drag |
 | [collision.md](collision.md) | `detail/collision.hpp` | `collide()` (BGK); `CollisionModel` (TRT, MRT, Smagorinsky LES) |
@@ -82,12 +83,14 @@ The force used in steps 3–4 comes from `Forcing::at()`
 | [level_coupling.md](level_coupling.md) | `detail/refined_moments.hpp`, `detail/level_coupling.hpp` | moment records, coarse ↔ fine interpolation and restriction, rescaling |
 | [refined_step.md](refined_step.md) | `detail/refined_step.hpp` | one level's stream + collide; where extra physics goes |
 | [refined_output.md](refined_output.md) | `detail/refined_output.hpp` | density / velocity / scalar of a block cell; zero-copy views and probes per level |
+| [refined_ibm.md](refined_ibm.md) | `detail/refined_ibm.hpp` | immersed bodies on refined grids (one level per body, block lookup, level-0 units); tutorial: [../refined-ibm-guide.md](../refined-ibm-guide.md) |
 | [vtk.md](vtk.md) | `src/vtk.cpp` | ParaView output |
 | [mpi.md](mpi.md) | `src/mpi.cpp`, `detail/halo.hpp` | MPI domain decomposition (slabs in x, ghost planes) |
 | [derivatives.md](derivatives.md) | `detail/derivatives.hpp` | post-processing: derivatives, strain rate, vortex criteria (Q, λ2, Liutex, Ω, Δ), wall shear, stream function |
 | [reductions.md](reductions.md) | `detail/reductions.hpp` | post-processing: integrals, norms, extrema, plane averages, Nusselt numbers, time averages |
 | [statistics.md](statistics.md) | `python/lattiflow/post.py` | FFT, energy spectra, PDFs, frequencies, time series |
 | [ecs.md](ecs.md) | `python/lattiflow/ecs.py` | exact coherent structures: Newton, Arnoldi, continuation |
+| [adjoint.md](adjoint.md) | `detail/adjoint_*.hpp`, `python/lattiflow/optimize.py` | discrete adjoint, design gradients, topology optimization |
 
 ## Figures
 

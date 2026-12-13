@@ -252,24 +252,30 @@ class Solver:
     device : "auto", "cpu" or "gpu"
     precision : "double" or "single"
         Single is several times faster on GeForce / workstation GPUs.
-    collision : "bgk", "trt" or "mrt"
+    collision : "bgk", "trt", "mrt" or "hrr"
         Collision operator (docs/methods.md section 4.1). "bgk" (default):
         single relaxation time. "trt": two relaxation times; with
         ``trt_lambda=3/16`` bounce-back walls sit exactly half-way for every
         tau (BGK walls move with tau). "mrt": multiple relaxation times,
-        D2Q9 and D3Q19 only.
+        D2Q9 and D3Q19 only. "hrr": hybrid recursive regularized BGK, stable
+        at high Reynolds number (docs/collision-guide.md section 6).
     trt_lambda : float
         TRT magic parameter Lambda (> 0), default 3/16; also sets the odd
         moments of MRT.
     smagorinsky : float
         Smagorinsky constant Cs of the LES model (typically 0.1 - 0.2, filter
         width one cell); the relaxation time becomes local. 0 (default) = off.
-        Works with all three collisions.
+        Works with BGK, TRT and MRT (not HRR).
+    hrr_sigma : float
+        HRR blending parameter in [0, 1], default 0.995: weight of the
+        projected non-equilibrium stress; ``1 - hrr_sigma`` goes to the
+        finite-difference strain rate.
     """
 
     def __init__(self, shape, lattice: str | None = None, tau: float = 0.6,
                  device: str = "auto", precision: str = "double", collision: str = "bgk",
-                 trt_lambda: float = 3.0 / 16.0, smagorinsky: float = 0.0):
+                 trt_lambda: float = 3.0 / 16.0, smagorinsky: float = 0.0,
+                 hrr_sigma: float = 0.995):
         shape = tuple(int(s) for s in shape)
         if len(shape) not in (2, 3):
             raise ValueError("shape must be (nx, ny) or (nx, ny, nz)")
@@ -283,7 +289,8 @@ class Solver:
         initialize()
         nz = shape[2] if len(shape) == 3 else 1
         self._c = _core.Solver(lattice, (shape[0], shape[1], nz), float(tau), device, precision,
-                               collision, float(trt_lambda), float(smagorinsky))
+                               collision, float(trt_lambda), float(smagorinsky),
+                               float(hrr_sigma))
         self._shape = shape
         self._force = (0.0,) * len(shape)
         self._gravity = (0.0,) * len(shape)
@@ -303,10 +310,11 @@ class Solver:
     precision = property(lambda self: self._c.precision, doc="'double' or 'single'.")
     backend = property(lambda self: self._c.backend, doc="Kokkos backend, e.g. 'Cuda'.")
     tau = property(lambda self: self._c.tau)
-    collision = property(lambda self: self._c.collision, doc="'bgk', 'trt' or 'mrt'.")
+    collision = property(lambda self: self._c.collision, doc="'bgk', 'trt', 'mrt' or 'hrr'.")
     trt_lambda = property(lambda self: self._c.trt_lambda, doc="TRT / MRT magic parameter Lambda.")
     smagorinsky = property(lambda self: self._c.smagorinsky,
                            doc="Smagorinsky constant Cs (0 = no LES).")
+    hrr_sigma = property(lambda self: self._c.hrr_sigma, doc="HRR blending parameter sigma.")
     viscosity = property(lambda self: self._c.viscosity,
                          doc="Kinematic viscosity (lattice units), without the LES eddy viscosity.")
     num_cells = property(lambda self: self._c.num_cells)
@@ -342,8 +350,10 @@ class Solver:
         """Register a boundary behaviour and return its cell id (1..127).
 
         kind: "wall" (no-slip; give ``velocity`` for a moving wall),
-              "velocity" (inlet with ``velocity``) or
-              "pressure" (outlet with ``density``).
+              "velocity" (inlet with ``velocity``),
+              "pressure" (outlet with ``density``) or
+              "outflow" (convective outlet: reflects much less sound than
+              "pressure"; held weakly at ``density``; use with an inlet).
         scalar, scalar_bc: what the boundary does to the scalars.
               "auto": walls are insulated (zero flux) unless given a ``scalar``
               value; inlets bring in ``scalar`` (default 0); outlets let it
@@ -367,7 +377,7 @@ class Solver:
         self._note_kind(id, kind)
 
     def _note_kind(self, id, kind):
-        if kind.lower() in ("velocity", "inlet", "pressure", "outlet"):
+        if kind.lower() in ("velocity", "inlet", "pressure", "outlet", "outflow"):
             self._open_ids.add(int(id))
         else:
             self._open_ids.discard(int(id))
@@ -638,6 +648,61 @@ class Solver:
     def set_tau(self, tau: float) -> None:
         """Change the relaxation time (viscosity) between runs."""
         self._c.set_tau(float(tau))
+
+    # ---- adjoint and design sensitivities (docs/algorithms/adjoint.md) ------
+    def set_brinkman(self, alpha) -> None:
+        """Brinkman field ``alpha >= 0``, shape ``shape`` (lattice units): a drag
+        ``-alpha rho u`` on the fluid, implicit as in Guo & Zhao (2002); 0 is
+        fluid, large values solid. The design variable of the adjoint. Once set,
+        :meth:`run` uses the Brinkman step (BGK or TRT, walls, velocity and
+        pressure boundaries, a body force; no scalars, IBM or porous zones)."""
+        a = _np.asarray(alpha, dtype=_np.float64)
+        if a.shape != self.shape:
+            raise ValueError(f"alpha must have shape {self.shape}, got {a.shape}")
+        self._c.set_brinkman(_np.ascontiguousarray(a).ravel())
+
+    def brinkman(self) -> _np.ndarray:
+        """The Brinkman field, shape ``shape`` (zeros if never set)."""
+        return self._c.brinkman().reshape(self.shape)
+
+    def objective(self, objective) -> float:
+        """J of the current state for a :class:`lattiflow.adjoint.Objective`."""
+        return self._c.objective(*objective._args(self))
+
+    def adjoint(self, objective, max_steps: int = 200000, tolerance: float = 1e-10,
+                check_every: int = 100) -> dict:
+        """Steady discrete adjoint around the current state, which should be a
+        converged steady state. Returns a dict: ``objective`` (J), ``gradient``
+        (dJ/dalpha, shape ``shape``), ``boundary_gradient`` (shape (256, 4):
+        dJ/d(u_x, u_y, u_z, density) of each boundary id), ``steps``,
+        ``residual``, ``converged`` and ``mass_mode`` (True when no pressure
+        boundary fixes the mass; then density derivatives are not meaningful)."""
+        r = self._c.adjoint(*objective._args(self), int(max_steps), float(tolerance),
+                            int(check_every))
+        r["gradient"] = r["gradient"].reshape(self.shape)
+        r["boundary_gradient"] = r["boundary_gradient"].reshape(256, 4)
+        return r
+
+    def tangent_step(self, v, dalpha=None, dboundary=None, part: str = "step") -> _np.ndarray:
+        """One step linearized at the current state (which is not changed):
+        the change of the next populations for a change ``v`` of the
+        populations (shape ``(*shape, q)``), ``dalpha`` of the Brinkman field
+        and ``dboundary`` (256, 4) of the boundary values. ``part``: "step",
+        "streaming" (streaming and boundaries) or "collision" (at the
+        pre-collision populations of the state)."""
+        v = _np.ascontiguousarray(v, dtype=_np.float64).ravel()
+        da = _np.zeros(0) if dalpha is None else _np.ascontiguousarray(dalpha, dtype=_np.float64).ravel()
+        db = _np.zeros(0) if dboundary is None else _np.ascontiguousarray(dboundary, dtype=_np.float64).ravel()
+        out = self._c.tangent_step(v, da, db, part)
+        return out.reshape(*self.shape, out.size // self.num_cells)
+
+    def adjoint_step(self, w, part: str = "step"):
+        """Transpose of :meth:`tangent_step`: returns ``(populations, alpha,
+        boundary)``, the adjoints of the populations, of the Brinkman field and
+        of the boundary values (256, 4) for an adjoint ``w`` of the output."""
+        w = _np.ascontiguousarray(w, dtype=_np.float64).ravel()
+        p, a, b = self._c.adjoint_step(w, part)
+        return p.reshape(*self.shape, p.size // self.num_cells), a.reshape(self.shape), b.reshape(256, 4)
 
     @property
     def gravity(self) -> tuple[float, ...]:
@@ -1202,9 +1267,10 @@ class RefinedSolver:
         have less halo overhead per cell but refine in coarser pieces; the
         level-0 shape must be a multiple of it.
 
-    collision, trt_lambda, smagorinsky: as for :class:`Solver`, on every
-        level. TRT / MRT keep ``trt_lambda`` on every level; the Smagorinsky
-        filter width is the local cell size (docs/methods.md section 14).
+    collision, trt_lambda, smagorinsky: as for :class:`Solver`, on
+        every level. TRT / MRT keep ``trt_lambda`` on every level; the
+        Smagorinsky filter width is the local cell size (docs/methods.md
+        section 14). "hrr" is not available here (ValueError).
 
     2D: D2Q9; 3D: D3Q19 (default) or D3Q27, with ``geometry(x, y, z)``.
     """
@@ -1241,7 +1307,7 @@ class RefinedSolver:
     precision = property(lambda self: self._c.precision)
     backend = property(lambda self: self._c.backend)
     block_size = property(lambda self: self._c.block_size, doc="Cells per block edge.")
-    collision = property(lambda self: self._c.collision, doc="'bgk', 'trt' or 'mrt'.")
+    collision = property(lambda self: self._c.collision, doc="'bgk', 'trt', 'mrt' or 'hrr'.")
     trt_lambda = property(lambda self: self._c.trt_lambda, doc="TRT / MRT magic parameter Lambda.")
     smagorinsky = property(lambda self: self._c.smagorinsky,
                            doc="Smagorinsky constant Cs (0 = no LES).")
@@ -1304,6 +1370,72 @@ class RefinedSolver:
         self._c.update_porous(int(id), float(porosity), float(permeability),
                               -1.0 if forchheimer is None else float(forchheimer))
 
+    def add_geometry(self, shape, scale: float = 1.0, offset=0.0, method: str = "ibm",
+                     velocity=None, angular_velocity=None) -> int:
+        """Add an immersed-boundary (IBM) body and return its id.
+
+        As :meth:`Solver.add_geometry` with ``method="ibm"`` ("auto" means
+        "ibm" here; static bounce-back bodies go in the ``geometry`` of
+        :meth:`build`). shape: 2D polygon (array (n, 2)), 3D :class:`Mesh`,
+        ``(vertices, triangles)`` or an STL path; scale, offset: placement in
+        level-0 cells. The body runs on the finest level that holds its
+        centre, with markers at that level's resolution, forced and moved at
+        every step of that level. Every cell within 3 cells (of that level)
+        of the body must be on that level: add the body *before*
+        :meth:`build` and refine around it with ``refine_near={id: level}``
+        (a moving body also needs a ``refine`` box over its path).
+        velocity, angular_velocity: prescribed motion in level-0 lattice
+        units (angular velocity per level-0 step). Spring mounts: not yet.
+        """
+        off = [float(offset)] * 3 if _np.isscalar(offset) else [float(o) for o in offset]
+        off = (off + [0.0] * 3)[:3]
+        v, w = Solver._motion(self, velocity, angular_velocity)
+        if isinstance(shape, (str, _os.PathLike)):
+            shape = load_stl(shape)
+        elif isinstance(shape, tuple) and len(shape) == 2:
+            shape = Mesh(*shape)
+        if isinstance(shape, Mesh):
+            return self._c.add_geometry_mesh(_np.ascontiguousarray(shape.vertices).ravel(),
+                                             _np.ascontiguousarray(shape.triangles).ravel(),
+                                             float(scale), off, method, v, w)
+        pts = _np.asarray(shape, dtype=_np.float64)
+        if pts.ndim != 2 or pts.shape[1] != 2:
+            raise ValueError("2D shapes are polygons: an array of shape (n, 2)")
+        return self._c.add_geometry_polygon(_np.ascontiguousarray(pts).ravel(), float(scale),
+                                            off, method, v, w)
+
+    def set_body_motion(self, id: int, velocity=None, angular_velocity=None) -> None:
+        """Change the prescribed motion of an IBM body (level-0 units: lattice
+        velocity, angular velocity per level-0 step)."""
+        v, w = Solver._motion(self, velocity, angular_velocity)
+        self._c.set_body_motion(int(id), v, w)
+
+    def body_position(self, id: int):
+        """Current centre (surface centroid) of an IBM body, level-0 units."""
+        return _np.array(self._c.body_position(int(id)))[: self.dim]
+
+    def body_displacement(self, id: int):
+        """Centre of an IBM body minus its centre when it was placed (level-0 units)."""
+        return _np.array(self._c.body_displacement(int(id)))[: self.dim]
+
+    def body_velocity(self, id: int):
+        """Current velocity of an IBM body (lattice units)."""
+        return _np.array(self._c.body_velocity(int(id)))[: self.dim]
+
+    def body_level(self, id: int) -> int:
+        """Level an IBM body runs on (-1 before :meth:`build`)."""
+        return self._c.body_level(int(id))
+
+    def boundary_force(self, id: int, centre=(0.0, 0.0, 0.0)):
+        """Force and torque (about ``centre``) on IBM body ``id``: minus the
+        marker forces plus the inertia of the enclosed fluid, averaged over
+        the steps of its level in the last level-0 step; level-0 units per
+        level-0 step (2D: per level-0 cell of length). Returns ``(force,
+        torque)``: torque is a number in 2D, a 3-vector in 3D."""
+        c = (list(centre) + [0.0] * 3)[:3]
+        r = _np.array(self._c.boundary_force(int(id), [float(v) for v in c]))
+        return r[: self.dim], (r[5] if self.dim == 2 else r[3:])
+
     def build(self, geometry=None, refine=(), refine_near=None) -> None:
         """Create the blocks (once; the refinement is static).
 
@@ -1315,7 +1447,8 @@ class RefinedSolver:
         refine: list of ``(lo, hi, level)`` boxes in level-0 units; blocks
             overlapping a box are refined to that level.
         refine_near: ``{boundary_id: level}``: refine every block containing
-            cells of that boundary to the level.
+            cells of that boundary to the level; with the id of an IBM body
+            (:meth:`add_geometry`), every block near the body.
         Neighbouring blocks differ by at most one level (added automatically).
         """
         fn = None

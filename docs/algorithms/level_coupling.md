@@ -45,6 +45,11 @@ parallel to the flow.
 Scalars go the same way: `rebuild_scalars()` rebuilds $h_i$ from $C$,
 $\mathbf J$ and the rescaled non-equilibrium flux $\mathbf J - C\mathbf u$.
 
+Halo cells with a boundary id get no `HaloFill` entry (`make_tables()` in
+`refined_layout.hpp`): only their id is read, except for a convective
+outflow cell, whose ghost populations the block keeps itself
+([outflow.md](outflow.md)).
+
 ## Debugging tips
 
 - Spurious waves at an interface: check the scale factors (`scale_c`,

@@ -21,13 +21,20 @@ namespace lattiflow::detail {
 // post-collision populations; (fx, fy, fz) is the level's uniform force, sc
 // the level's scalars (buoyancy); nu the level's lattice viscosity and lv =
 // 2^-L scale a porous zone's permeability. Boundary cells report their
-// boundary's values; porous cells the superficial (Darcy) velocity.
+// boundary's values; porous cells the superficial (Darcy) velocity. ib: the
+// level's IBM force field of the last step (RefinedIbmField, refined_ibm.hpp),
+// part of F like on the regular solver.
+struct NoIbmField {
+  template <class T>
+  KOKKOS_FORCEINLINE_FUNCTION void add(int, int, T&, T&, T&) const {}
+};
 template <class S, class SS, class Real, class FView, class FlagView, class TableView,
-          class ScalarsT>
+          class ScalarsT, class IbT = NoIbmField>
 KOKKOS_INLINE_FUNCTION void block_cell_values(const FView& g, const FView& h, const FlagView& f,
                                               const TableView& t, const ScalarsT& sc, Real fx,
                                               Real fy, Real fz, double nu, double lv, int what,
-                                              int p, int b, double* out) {
+                                              int p, int b, double* out,
+                                              const IbT& ib = IbT{}) {
   const int s = what - 2;
   const CellId id = f(p, b);
   if (what == -1) {
@@ -67,6 +74,13 @@ KOKKOS_INLINE_FUNCTION void block_cell_values(const FView& g, const FView& h, co
     for (int a = 0; a < 3; ++a) F[a] = sc.buoy.f0[a];
     for (int k = 0; k < sc.n_buoyant; ++k)
       for (int a = 0; a < 3; ++a) F[a] += double(sc.buoy.b[k][a]) * sc.c[k](p, b);
+  }
+  {  // immersed bodies
+    Real ix = 0, iy = 0, iz = 0;
+    ib.add(p, b, ix, iy, iz);
+    F[0] += ix;
+    F[1] += iy;
+    F[2] += iz;
   }
   // g holds post-collision populations: rho u = j* - F/2 (forcing.hpp);
   // in porous zones the superficial (Darcy) velocity

@@ -8,9 +8,13 @@ runnable program, [`docs/adjoint/adjoint_demo.py`](adjoint/adjoint_demo.py),
 implements every formula and checks the result against finite differences
 and the complex-step derivative.
 
-> **Status.** This is background for roadmap Wave F (adjoint-based
-> optimization). Lattiflow itself has **no adjoint solver yet**; the demo is
-> a stand-alone NumPy code (D2Q9, about 150 lines).
+> **Status.** Lattiflow has a discrete adjoint for the uniform `Solver`
+> (roadmap Wave F, steps 1–3): a Brinkman design field, the steady adjoint
+> with gradients for several objectives, and a topology optimization driver.
+> §12 shows how to use it; [algorithms/adjoint.md](algorithms/adjoint.md)
+> explains the kernels. The demo below is a stand-alone NumPy code (D2Q9,
+> about 150 lines) that teaches the method; its model (collide then stream,
+> a velocity-shift drag) differs in detail from Lattiflow's.
 
 ```bash
 python docs/adjoint/adjoint_demo.py      # needs numpy and matplotlib; about 3 s
@@ -432,23 +436,109 @@ takes hours (Łaniewski-Wołłk & Rokicki 2016, multi-GPU).
   less memory than taping every operation. The small, structured adjoint of
   §4 makes hand-writing practical.
 
-## 12. Plan for Lattiflow
+## 12. How to use it in Lattiflow
 
-Roadmap Wave F, in order; each step comes with the checks of §6 as unit tests:
+The adjoint works on the uniform `Solver` (one device; not MPI or the refined
+solver) with BGK or TRT, walls, moving walls, velocity inlets, pressure
+outlets and a uniform body force. Scalars, a phase field, IBM bodies, porous
+zones, interpolated walls, LES, MRT, HRR and convective `Outflow` boundaries
+raise an error. Moving walls use the local density in their momentum term
+(as the forward step does, docs/algorithms/outflow.md), and so does the adjoint. The kernels are
+described in [algorithms/adjoint.md](algorithms/adjoint.md).
 
-1. **Steady discrete adjoint, uniform solver, BGK.** Adjoint streaming,
-   bounce-back, porous drag (`add_porous`) and BGK collision as Kokkos
-   kernels. Objectives: flow rate, pressure drop, dissipation, force on a
-   boundary. Gradient with respect to a per-cell porosity field.
-2. **Topology optimization driver** in Python (MMA or optimality criteria),
-   validated on Borrvall–Petersson's 2D benchmarks (diffuser, double pipe).
-3. **TRT and MRT adjoints**, and the time-dependent adjoint with
-   checkpointing, for periodic flows and flow control.
-4. **Shape sensitivities** through IBM marker positions, and ECS optimal
-   perturbations, which reuse the same adjoint kernels.
+**Design field.** `set_brinkman(alpha)` puts a drag $-\alpha\rho\mathbf u$
+on the fluid of every cell (lattice units, Guo & Zhao's implicit form; 0 =
+fluid, large = solid). `run()` then uses the Brinkman step.
+
+**Objectives** (`lattiflow.adjoint`) are sums of terms and can be added:
+
+```python
+import numpy as np
+import lattiflow as lf
+from lattiflow import adjoint as adj
+
+sim = lf.Solver((96, 48), tau=0.8, collision="trt")
+wall = sim.add_boundary("wall")
+inlet = sim.add_boundary("velocity", velocity=(0.02, 0))
+outlet = sim.add_boundary("pressure", density=1.0)
+g = np.zeros(sim.shape, np.uint8)
+g[:, 0] = g[:, -1] = wall
+g[0, 1:-1], g[-1, 1:-1] = inlet, outlet
+sim.geometry = g
+alpha = np.zeros(sim.shape)
+alpha[40:56, 10:38] = 0.1                       # a porous block: the design
+sim.set_brinkman(alpha)
+sim.set_uniform(1.0, (0.02, 0))
+sim.run(20000)                                  # a steady state
+
+J = adj.pressure_drop(sim, axis=0, upstream=1, downstream=94) + adj.dissipation(10.0)
+r = sim.adjoint(J, tolerance=1e-10)
+r["objective"]               # J
+r["gradient"]                # dJ/dalpha, shape sim.shape
+r["boundary_gradient"][inlet, 0]   # dJ/d(inlet u_x); [outlet, 3]: dJ/d(outlet density)
+```
+
+Builders: `flow_rate(sim, axis, index)` ($\sum\rho u$ through a plane),
+`mean_pressure`, `pressure_drop`, `dissipation(scale)` (viscous plus
+Brinkman dissipation), `force(id, direction)` (the momentum-exchange force of
+`boundary_force()`), `velocity_target(target, weight)` (match a profile), or
+`Objective(a=..., b=..., c=..., u_target=...)` directly. Without a pressure
+boundary the mass is fixed and the adjoint has a uniform mode, which
+`adjoint()` removes (`r["mass_mode"]`); $dJ/d\alpha$ is then the gradient at
+fixed mass. `tangent_step(v, dalpha, dboundary)` and `adjoint_step(w)` give the
+linearized step and its transpose, for checks and for your own algorithms.
+
+**Topology optimization** (`lattiflow.optimize.topology_optimize`): density
+filter, optional tanh projection, Borrvall–Petersson interpolation
+$\alpha = \alpha_{\min} + (\alpha_{\max}-\alpha_{\min})\,q(1-\bar x)/(q+\bar x)$,
+a fluid-fraction constraint, and MMA (Svanberg 1987). MMA with a single
+constraint has a one-variable dual, solved by bisection, so the driver needs
+no SciPy; a run is in [`examples/adjoint_bend.py`](../examples/adjoint_bend.py).
+
+**Checks** (every number from the scripts named):
+
+| check | result |
+|---|---|
+| dot-product tests, collision / streaming / step, D2Q9 and D3Q19, BGK and TRT, populations, $\alpha$, boundary values (`tests/test_adjoint.cpp`) | worst relative error $8.9\times10^{-14}$ (D3Q19 BGK step), most below $2\times10^{-14}$ |
+| one step against a complex-step NumPy reference, channel of `adjoint_demo.py` ([adjoint_step_check.py](adjoint/adjoint_step_check.py)) | forward 400 steps $1.1\times10^{-15}$; $J^{\mathsf T}w$: $3.8\times10^{-16}$ (populations), $2.1\times10^{-16}$ ($\alpha$) |
+| steady $dJ/d\alpha$, $dJ/du_{\text{in}}$, $dJ/d\rho_{\text{out}}$ vs fourth-order central differences, 6 objectives, 2D BGK/TRT, 3D TRT, closed channel ([gradient_check.py](adjoint/gradient_check.py)) | worst relative error $1.8\times10^{-7}$ (62 derivatives) |
+
+**Benchmark: Borrvall–Petersson double pipe** ([double_pipe.py](adjoint/double_pipe.py)).
+Domain $L_x\times1$, two parabolic inlets and outlets of height 1/6,
+$\alpha_{\max} = 2.5\mu/0.01^2$, fluid fraction 1/3, $q$: 0.01 then 0.1,
+objective $\phi = \tfrac12\int(2\mu S:S + \alpha|\mathbf u|^2)$. Lattiflow:
+96 cells per unit length, TRT, $\mathrm{Re} = UN/\nu = 1.15$, filter radius
+1.5 cells.
+
+| $L_x$ | Lattiflow $\phi$ | Borrvall & Petersson (2003)* | Alexandersen (2023), FEM |
+|---|---|---|---|
+| 1 | 22.27 (two pipes) | 25.67 | 22.0956 |
+| 1.5 | 24.15 (one merged pipe) | 27.64 | 23.5732 |
+
+\*as cited by Alexandersen (2023); the original paper could not be read
+here. The layouts are BP's (two straight pipes at $L_x = 1$, one merged
+pipe at $L_x = 1.5$). $\phi$ is 0.8 % and 2.5 % above Alexandersen's
+finite-element optima and 13 % below BP's reported values; Alexandersen's
+values are themselves 14 % below BP's, so this difference is not specific to
+the LBM. Remaining differences: the LBM solves weakly compressible
+Navier–Stokes at Re ≈ 1 rather than Stokes flow, on a 96-cell grid with a
+density filter, with BP's parabolic outflow imposed as velocity outlets.
+The $L_x = 1.5$ run stopped at 150 iterations with $\phi$ steady to 7 digits
+while single boundary cells still flickered.
+
+![Double pipe](adjoint/double_pipe.png)
+
+**Next steps (F4–F6).** Time-dependent adjoint with checkpointing (periodic
+flows, flow control); adjoints of the porous Forchheimer zones, MRT and LES;
+shape sensitivities through interpolated walls or IBM markers; MPI and refined
+grids; optimal perturbations for `lattiflow.ecs` from `tangent_step` /
+`adjoint_step`.
 
 ## 13. References
 
+- Alexandersen J. (2023) A detailed introduction to density-based topology
+  optimisation of fluid flow problems with implementation in MATLAB. Struct.
+  Multidisc. Optim. (online 2022). doi:10.1007/s00158-022-03420-9; arXiv:2207.13695
 - Borrvall T., Petersson J. (2003) Topology optimization of fluids in Stokes
   flow. *Int. J. Numer. Methods Fluids* 41, 77–107. doi:10.1002/fld.426
   (title, authors and DOI checked; volume and pages from memory).

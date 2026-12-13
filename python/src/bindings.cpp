@@ -48,6 +48,23 @@ std::vector<T> to_vector(const FlatIn<T>& a) {
   return std::vector<T>(a.data(), a.data() + a.shape(0));
 }
 
+// Objective of Solver.objective()/adjoint() from (possibly empty) flat arrays.
+lattiflow::Objective make_objective(const FlatIn<double>& a, const FlatIn<double>& b,
+                                    const FlatIn<double>& c, const FlatIn<double>& ut,
+                                    double dissipation, int force_id,
+                                    std::array<double, 3> force_direction) {
+  if (force_id < 0 || force_id > 127) throw std::invalid_argument("force_id must be 0..127");
+  lattiflow::Objective o;
+  o.density_weight = to_vector(a);
+  o.momentum_weight = to_vector(b);
+  o.velocity_weight = to_vector(c);
+  o.velocity_target = to_vector(ut);
+  o.dissipation = dissipation;
+  o.force_id = lattiflow::CellId(force_id);
+  o.force_direction = force_direction;
+  return o;
+}
+
 // A view of solver memory as a framework-neutral array (DLPack: __dlpack__,
 // __dlpack_device__; numpy / cupy / torch .from_dlpack), no copy. It keeps the
 // Python solver `owner` alive. Axis `drop` (the z axis of a 2D solver) is
@@ -104,8 +121,9 @@ lattiflow::BoundaryType parse_boundary(const std::string& kind) {
   if (kind == "wall") return lattiflow::BoundaryType::Wall;
   if (kind == "velocity" || kind == "inlet") return lattiflow::BoundaryType::Velocity;
   if (kind == "pressure" || kind == "outlet") return lattiflow::BoundaryType::Pressure;
+  if (kind == "outflow") return lattiflow::BoundaryType::Outflow;
   throw std::invalid_argument("unknown boundary kind '" + kind +
-                              "' (use 'wall', 'velocity' or 'pressure')");
+                              "' (use 'wall', 'velocity', 'pressure' or 'outflow')");
 }
 
 lattiflow::VtkOptions make_vtk_options(const std::vector<std::string>& fields, bool single,
@@ -257,12 +275,14 @@ class PySolver : public Releasable {
  public:
   PySolver(const std::string& lattice, std::array<int, 3> shape, double tau,
            const std::string& device, const std::string& precision,
-           const std::string& collision, double trt_lambda, double smagorinsky) {
+           const std::string& collision, double trt_lambda, double smagorinsky,
+           double hrr_sigma) {
     initialize({});
     lattiflow::Config cfg = make_config(lattice, shape, tau, device, precision);
     cfg.collision = lattiflow::parse_collision(collision);
     cfg.trt_lambda = trt_lambda;
     cfg.smagorinsky = smagorinsky;
+    cfg.hrr_sigma = hrr_sigma;
     sim_ = lattiflow::make_solver(cfg);
     live_solvers().insert(this);
   }
@@ -333,9 +353,9 @@ NB_MODULE(_core, m) {
 
   nb::class_<PySolver>(m, "Solver")
       .def(nb::init<const std::string&, std::array<int, 3>, double, const std::string&,
-                    const std::string&, const std::string&, double, double>(),
+                    const std::string&, const std::string&, double, double, double>(),
            "lattice"_a, "shape"_a, "tau"_a, "device"_a, "precision"_a, "collision"_a = "bgk",
-           "trt_lambda"_a = 3.0 / 16.0, "smagorinsky"_a = 0.0)
+           "trt_lambda"_a = 3.0 / 16.0, "smagorinsky"_a = 0.0, "hrr_sigma"_a = 0.995)
       // description
       .def_prop_ro("lattice", [](const PySolver& p) { return lattiflow::to_string(p.s().config().lattice); })
       .def_prop_ro("device", [](const PySolver& p) { return lattiflow::to_string(p.s().config().device); })
@@ -350,6 +370,7 @@ NB_MODULE(_core, m) {
                    [](const PySolver& p) { return lattiflow::to_string(p.s().config().collision); })
       .def_prop_ro("trt_lambda", [](const PySolver& p) { return p.s().config().trt_lambda; })
       .def_prop_ro("smagorinsky", [](const PySolver& p) { return p.s().config().smagorinsky; })
+      .def_prop_ro("hrr_sigma", [](const PySolver& p) { return p.s().config().hrr_sigma; })
       .def_prop_ro("viscosity", [](const PySolver& p) { return p.s().viscosity(); })
       .def_prop_ro("num_cells", [](const PySolver& p) { return p.s().num_cells(); })
       .def_prop_ro("num_fluid_cells", [](const PySolver& p) { return p.s().num_fluid_cells(); })
@@ -592,6 +613,51 @@ NB_MODULE(_core, m) {
              }
              return to_numpy(std::move(v));
            })
+      // adjoint and design sensitivities (docs/algorithms/adjoint.md)
+      .def("set_brinkman", [](PySolver& p, const FlatIn<double>& a) { p.s().set_brinkman(to_vector(a)); })
+      .def("brinkman", [](const PySolver& p) { return to_numpy(p.s().brinkman()); })
+      .def("objective",
+           [](const PySolver& p, const FlatIn<double>& a, const FlatIn<double>& b,
+              const FlatIn<double>& c, const FlatIn<double>& ut, double dissipation, int force_id,
+              std::array<double, 3> force_direction) {
+             return p.s().objective(make_objective(a, b, c, ut, dissipation, force_id, force_direction));
+           })
+      .def("adjoint",
+           [](PySolver& p, const FlatIn<double>& a, const FlatIn<double>& b,
+              const FlatIn<double>& c, const FlatIn<double>& ut, double dissipation, int force_id,
+              std::array<double, 3> force_direction, int max_steps, double tolerance,
+              int check_every) {
+             const auto o = make_objective(a, b, c, ut, dissipation, force_id, force_direction);
+             lattiflow::AdjointOptions opt;
+             opt.max_steps = max_steps;
+             opt.tolerance = tolerance;
+             opt.check_every = check_every;
+             lattiflow::AdjointResult r;
+             {
+               nb::gil_scoped_release unlocked;  // as in run()
+               r = p.s().adjoint(o, opt);
+             }
+             nb::dict d;
+             d["objective"] = r.objective;
+             d["gradient"] = to_numpy(std::move(r.gradient));
+             d["boundary_gradient"] = to_numpy(std::move(r.boundary_gradient));
+             d["steps"] = r.steps;
+             d["residual"] = r.residual;
+             d["converged"] = r.converged;
+             d["mass_mode"] = r.mass_mode;
+             return d;
+           })
+      .def("tangent_step",
+           [](const PySolver& p, const FlatIn<double>& v, const FlatIn<double>& da,
+              const FlatIn<double>& db, const std::string& part) {
+             return to_numpy(p.s().tangent_step(to_vector(v), to_vector(da), to_vector(db), part));
+           })
+      .def("adjoint_step",
+           [](const PySolver& p, const FlatIn<double>& w, const std::string& part) {
+             auto r = p.s().adjoint_step(to_vector(w), part);
+             return nb::make_tuple(to_numpy(std::move(r.populations)), to_numpy(std::move(r.brinkman)),
+                                   to_numpy(std::move(r.boundary)));
+           })
       .def(
           "write_vtk",
           [](const PySolver& p, const std::string& path, const std::vector<std::string>& fields,
@@ -662,6 +728,56 @@ NB_MODULE(_core, m) {
               const std::vector<double>& scalar) {
              return int(
                  p.s().add_boundary(make_boundary(kind, velocity, density, scalar_bc, scalar)));
+           })
+      // immersed (IBM) bodies, level-0 units
+      .def("add_geometry_mesh",
+           [](PyRefined& p, const FlatIn<double>& vertices, const FlatIn<int>& triangles,
+              double scale, std::array<double, 3> offset, const std::string& method,
+              std::array<double, 3> velocity, std::array<double, 3> omega) {
+             return int(p.s().add_geometry(
+                 make_mesh(vertices, triangles),
+                 make_geometry_options(scale, offset, method, velocity, omega, {}, {})));
+           })
+      .def("add_geometry_polygon",
+           [](PyRefined& p, const FlatIn<double>& points, double scale,
+              std::array<double, 3> offset, const std::string& method,
+              std::array<double, 3> velocity, std::array<double, 3> omega) {
+             if (points.shape(0) % 2) throw std::invalid_argument("polygon needs (x, y) pairs");
+             lattiflow::Polygon poly;
+             for (std::size_t k = 0; k < points.shape(0); k += 2)
+               poly.points.push_back({points.data()[k], points.data()[k + 1]});
+             return int(p.s().add_geometry(
+                 poly, make_geometry_options(scale, offset, method, velocity, omega, {}, {})));
+           })
+      .def("set_body_motion",
+           [](PyRefined& p, int id, std::array<double, 3> velocity, std::array<double, 3> omega) {
+             if (id < 1 || id > 127) throw std::invalid_argument("body id must be 1..127");
+             p.s().set_body_motion(lattiflow::CellId(id), velocity, omega);
+           })
+      .def("body_position",
+           [](const PyRefined& p, int id) {
+             if (id < 1 || id > 127) throw std::invalid_argument("body id must be 1..127");
+             return p.s().body_position(lattiflow::CellId(id));
+           })
+      .def("body_displacement",
+           [](const PyRefined& p, int id) {
+             if (id < 1 || id > 127) throw std::invalid_argument("body id must be 1..127");
+             return p.s().body_displacement(lattiflow::CellId(id));
+           })
+      .def("body_velocity",
+           [](const PyRefined& p, int id) {
+             if (id < 1 || id > 127) throw std::invalid_argument("body id must be 1..127");
+             return p.s().body_velocity(lattiflow::CellId(id));
+           })
+      .def("body_level",
+           [](const PyRefined& p, int id) {
+             if (id < 1 || id > 127) throw std::invalid_argument("body id must be 1..127");
+             return p.s().body_level(lattiflow::CellId(id));
+           })
+      .def("boundary_force",
+           [](const PyRefined& p, int id, std::array<double, 3> centre) {
+             if (id < 1 || id > 127) throw std::invalid_argument("body id must be 1..127");
+             return p.s().boundary_force(lattiflow::CellId(id), centre);
            })
       .def("add_porous",
            [](PyRefined& p, double porosity, double permeability, double forchheimer) {

@@ -115,8 +115,15 @@ class MpiSolver final : public Solver {
   }
 
   // ---- geometry, boundaries and forcing -----------------------------------
-  CellId add_boundary(const Boundary& b) override { return s_->add_boundary(b); }
-  void update_boundary(CellId id, const Boundary& b) override { s_->update_boundary(id, b); }
+  // Outflow ghost populations live in the boundary cells and are not exchanged.
+  CellId add_boundary(const Boundary& b) override {
+    if (b.type == BoundaryType::Outflow) not_ported("add_boundary(Outflow)");
+    return s_->add_boundary(b);
+  }
+  void update_boundary(CellId id, const Boundary& b) override {
+    if (b.type == BoundaryType::Outflow) not_ported("update_boundary(Outflow)");
+    s_->update_boundary(id, b);
+  }
   CellId add_porous(const PorousZone& z) override { return s_->add_porous(z); }
   void update_porous(CellId id, const PorousZone& z) override { s_->update_porous(id, z); }
   CellId add_geometry(const Mesh&, const GeometryOptions&) override { unsupported("add_geometry"); }
@@ -383,6 +390,8 @@ std::unique_ptr<Solver> make_mpi_solver(const Config& cfg) {
   Config local = cfg;
   local.mpi_comm = nullptr;
   if (size == 1) return make_solver(local);  // one rank: the plain solver
+  // The HRR strain stencil reaches two cells next to walls; the slabs have one ghost plane.
+  if (cfg.collision == Collision::HRR) not_ported("the HRR collision");
   if (cfg.nx < size)
     throw std::invalid_argument("lattiflow: nx = " + std::to_string(cfg.nx) +
                                 " is smaller than the number of MPI ranks (" +

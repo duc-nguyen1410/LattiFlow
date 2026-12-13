@@ -1,5 +1,6 @@
-"""Collision models (collision="bgk" | "trt" | "mrt", trt_lambda, smagorinsky)
-through the Python API. The physics checks are in tests/test_collision.cpp."""
+"""Collision models (collision="bgk" | "trt" | "mrt" | "hrr", trt_lambda,
+smagorinsky, hrr_sigma) through the Python API. The physics checks are in
+tests/test_collision.cpp."""
 import numpy as np
 import pytest
 
@@ -79,3 +80,50 @@ def test_les_adds_viscosity():
         s.run(500)
         amp[cs] = np.abs(s.velocity()[1]).max()
     assert np.isfinite(amp[0.2]) and amp[0.2] < amp[0.0]
+
+
+def test_hrr_properties_and_errors():
+    s = lattiflow.Solver((8, 8), device="cpu", collision="hrr")
+    assert (s.collision, s.hrr_sigma) == ("hrr", 0.995)
+    t = lattiflow.Solver((8, 8, 8), device="cpu", collision="HRR", hrr_sigma=0.98)
+    assert t.hrr_sigma == 0.98
+    with pytest.raises(ValueError):  # not validated across level interfaces
+        lattiflow.RefinedSolver((32, 32), device="cpu", collision="hrr")
+    for kw in ({"hrr_sigma": 1.2}, {"hrr_sigma": -0.1}, {"smagorinsky": 0.1}):
+        with pytest.raises(ValueError):
+            lattiflow.Solver((8, 8), device="cpu", collision="hrr", **kw)
+
+
+@pytest.mark.parametrize("shape", [(2, 18), (2, 18, 2)])
+def test_hrr_poiseuille_second_order(shape):
+    e16 = poiseuille_error("hrr", 0.8, shape)
+    e32 = poiseuille_error("hrr", 0.8, shape[:1] + (34,) + shape[2:])
+    assert e16 < 2e-2 and e16 / e32 > 3.5
+
+
+def test_hrr_conserves_mass_and_decays_shear_wave():
+    # periodic shear wave: mass exact, amplitude decays at the rate of nu
+    s = lattiflow.Solver((32, 4), tau=0.8, device="cpu", collision="hrr")
+    u = np.zeros((2, 32, 4))
+    u[1] = 0.01 * np.sin(2 * np.pi * np.arange(32) / 32)[:, None]
+    s.set_fields(np.ones((32, 4)), u)
+    m0 = s.mass()
+    s.run(400)
+    k = 2 * np.pi / 32
+    exact = 0.01 * np.exp(-s.viscosity * k * k * 400)
+    assert abs(s.mass() - m0) < 1e-10 * m0
+    assert abs(np.abs(s.velocity()[1]).max() - exact) < 0.01 * exact
+
+
+def test_hrr_restart_is_seamless():
+    # the strain comes from the populations: run(30) + run(30) == run(60)
+    out = []
+    for chunks in ((60,), (30, 30)):
+        s = lattiflow.Solver((16, 12), tau=0.6, device="cpu", collision="hrr")
+        u = np.zeros((2, 16, 12))
+        u[1] = 0.05 * np.sin(2 * np.pi * np.arange(16) / 16)[:, None]
+        s.set_fields(np.ones((16, 12)), u)
+        for n in chunks:
+            s.run(n)
+        out.append(s.populations())
+    assert np.array_equal(out[0], out[1])

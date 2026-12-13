@@ -469,7 +469,7 @@ void wall_shear(const Field& u, const Field& rho, const Flags& flags, const Tabl
         int p[3] = {x, y, z};
         p[a] = wrap_n(p[a] + s, g.n[a]);
         const CellId id = flags(p[0], p[1], p[2]);
-        if (!is_boundary(id) || table(id).type == kBcPressure) continue;
+        if (!is_boundary(id) || table(id).type != kBcBounceBack) continue;  // walls only
         const int in = -s;  // into the fluid
         if (!fluid_shift(flags, g, x, y, z, a, in)) continue;
         const bool two = fluid_shift(flags, g, x, y, z, a, 2 * in);

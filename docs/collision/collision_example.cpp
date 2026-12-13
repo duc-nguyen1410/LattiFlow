@@ -1,6 +1,6 @@
-// The four collision choices from C++ (docs/collision-guide.md, "Usage"):
-// a body-force channel (half-way bounce-back walls) run with BGK, TRT, MRT
-// and TRT + Smagorinsky LES; prints the error against the exact parabola.
+// The collision choices from C++ (docs/collision-guide.md, "Usage"):
+// a body-force channel (half-way bounce-back walls) run with BGK, TRT, MRT,
+// TRT + Smagorinsky LES and HRR; prints the error against the exact parabola.
 //
 //   bash docs/collision/build_cpp.sh build/release   # compile against a build
 //   ./build/release/collision_example
@@ -57,5 +57,11 @@ int main(int argc, char** argv) {
   cfg.collision = lattiflow::Collision::TRT;
   cfg.smagorinsky = 0.15;
   std::printf("TRT + LES  : error %.2e (the eddy viscosity changes the profile)\n", channel(cfg));
+
+  // 5. HRR (hybrid recursive regularized BGK), sigma = 0.995; no LES
+  cfg.collision = lattiflow::Collision::HRR;
+  cfg.smagorinsky = 0.0;
+  cfg.hrr_sigma = 0.995;
+  std::printf("HRR        : error %.2e\n", channel(cfg));
   return 0;
 }

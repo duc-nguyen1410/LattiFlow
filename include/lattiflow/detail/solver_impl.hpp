@@ -45,6 +45,7 @@
 #include <type_traits>
 #include <utility>
 
+#include "lattiflow/detail/adjoint_solver.hpp"
 #include "lattiflow/detail/boundary.hpp"
 #include "lattiflow/detail/boundary_table.hpp"
 #include "lattiflow/detail/collision.hpp"
@@ -121,6 +122,7 @@ class KokkosSolver final : public Solver {
     if (cfg_.collision == Collision::MRT && !MrtBasis<S>::defined)
       throw std::invalid_argument("lattiflow: MRT collision is implemented for D2Q9 and D3Q19 "
                                   "only; use TRT or BGK with " + to_string(cfg_.lattice));
+    check_hrr(cfg_);
     omega_ = Real(1.0 / cfg_.tau);
     const long long cells = 1LL * cfg_.nx * cfg_.ny * cfg_.nz;
     if (cells > INT_MAX)
@@ -463,6 +465,7 @@ class KokkosSolver final : public Solver {
       phase_outputs(ScalarView(), ScalarView(), ScalarView(), d_u);
     else
       compute_moments<S, Exec>(f_, flags_, table_, forcing(), ScalarView(), d_u, viscosity());
+    adj_.fix_velocity(d_u, flags_, cfg_);
     Kokkos::deep_copy(HostVector(out.data(), S::dim, cfg_.nx, cfg_.ny, cfg_.nz), d_u);
     return out;
   }
@@ -558,6 +561,7 @@ class KokkosSolver final : public Solver {
       phase_outputs(ScalarView(), ScalarView(), ScalarView(), out_u_);
     else
       compute_moments<S, Exec>(f_, flags_, table_, forcing(), ScalarView(), out_u_, viscosity());
+    adj_.fix_velocity(out_u_, flags_, cfg_);
     Kokkos::fence();
     return view_of(out_u_, 64);
   }
@@ -1044,6 +1048,7 @@ class KokkosSolver final : public Solver {
     if (n == "velocity") {
       const PostView b = buffer(n, d);
       compute_moments<S, Exec>(f_, flags_, table_, forcing(), ScalarView(), b, viscosity());
+      adj_.fix_velocity(b, flags_, cfg_);
       return make_post(b, {d});
     }
     if (n == "density" || n == "pressure") {
@@ -1358,7 +1363,45 @@ class KokkosSolver final : public Solver {
   mutable std::map<std::string, PostView> post_buf_;  // work buffers by name
   std::map<std::string, RealPost> post_out_;          // device_derived() outputs
 
+  // ---- adjoint (adjoint_solver.hpp, docs/algorithms/adjoint.md) -----------------
+  void set_brinkman(const std::vector<double>& alpha) override {
+    adj_.set_brinkman(adjoint_flow(), alpha);
+  }
+  std::vector<double> brinkman() const override { return adj_.brinkman(cfg_); }
+  double objective(const Objective& obj) const override {
+    return adj_.objective(adjoint_flow(), obj);
+  }
+  AdjointResult adjoint(const Objective& obj, const AdjointOptions& options) override {
+    return adj_.adjoint(adjoint_flow(), obj, options);
+  }
+  std::vector<double> tangent_step(const std::vector<double>& v, const std::vector<double>& dalpha,
+                                   const std::vector<double>& dboundary,
+                                   const std::string& part) const override {
+    return adj_.tangent(adjoint_flow(), v, dalpha, dboundary, part);
+  }
+  AdjointStep adjoint_step(const std::vector<double>& w, const std::string& part) const override {
+    return adj_.adjoint_step(adjoint_flow(), w, part);
+  }
+
  private:
+  AdjointFlow<FView, FlagView, TableView> adjoint_flow() const {
+    std::string no;
+    if (phase_on_) no = "a phase field";
+    else if (!scalars_.empty()) no = "scalars";
+    else if (!ibm_.empty()) no = "immersed bodies (IBM)";
+    else if (!link_rows_.empty()) no = "interpolated walls (use WallMethod::Staircase)";
+    else if (cfg_.smagorinsky != 0.0) no = "the Smagorinsky model";
+    else if (cfg_.collision == Collision::MRT) no = "MRT (use BGK or TRT)";
+    else if (cfg_.collision == Collision::HRR) no = "HRR (use BGK or TRT)";
+    for (CellId id : ids_host_) {
+      if (no.empty() && id >= kFirstPorousId) no = "porous zones (use set_brinkman)";
+      if (no.empty() && is_boundary(id) && table_host_(id).type == kBcOutflow)
+        no = "Outflow boundaries (use a Pressure outlet)";
+    }
+    return {f_, flags_, table_, table_host_, &ids_host_, cfg_, {force_[0], force_[1], force_[2]}, no};
+  }
+  AdjointEngine<S, Exec, Real> adj_;
+
   // Lattice directions for the link fractions.
   static detail::Directions dirs() {
     detail::Directions d;
@@ -1476,8 +1519,12 @@ class KokkosSolver final : public Solver {
   // Steps 1 - 5 of time_step.hpp on every cell: f_ (time t) -> f_next_ (t + 1).
   template <bool General, bool Scalars, class Model>
   void stream_collide(const ForcingT& F, const Model& model) {
-    using Kernel = StreamCollide<S, Real, FView, FlagView, TableView, ForcingT, ScalarSetT,
-                                 LinkIdx, LinkQ, General, Scalars, Model>;
+    using Kernel = std::conditional_t<
+        kIsHrr<Model>,
+        HrrStreamCollide<S, Real, FView, FlagView, TableView, ForcingT, ScalarSetT, LinkIdx,
+                         LinkQ, General, Scalars, Model>,
+        StreamCollide<S, Real, FView, FlagView, TableView, ForcingT, ScalarSetT, LinkIdx, LinkQ,
+                      General, Scalars, Model>>;
     ScalarSetT set;
     set.n = int(scalars_.size());
     for (int s = 0; s < set.n; ++s) {
@@ -1500,8 +1547,20 @@ class KokkosSolver final : public Solver {
   // run() without the fences and the bookkeeping of finish_run().
   // The default BGK without LES runs the plain collide() (BgkOnly).
   void advance(int steps) {
+    if (adj_.active()) {  // Brinkman field set: the adjoint's forward step
+      const auto fl = adjoint_flow();
+      if (!fl.unsupported.empty())
+        throw std::logic_error("lattiflow::run: set_brinkman() does not support " + fl.unsupported);
+      for (int step = 0; step < steps; ++step) {
+        adj_.forward_step(fl, f_, f_next_);
+        swap_buffers();
+      }
+      return;
+    }
     if (cfg_.collision == Collision::BGK && cfg_.smagorinsky == 0.0)
       advance(steps, BgkOnly{});
+    else if (cfg_.collision == Collision::HRR)
+      advance(steps, HrrModel<Real>{Real(cfg_.hrr_sigma)});
     else
       advance(steps, CollisionModel<Real>{cfg_.collision, Real(cfg_.trt_lambda),
                                           Real(cfg_.smagorinsky * cfg_.smagorinsky)});
@@ -1510,7 +1569,10 @@ class KokkosSolver final : public Solver {
   template <class Model>
   void advance(int steps, const Model& model) {
     if (phase_on_) {
-      run_phase_steps(steps, model);
+      if constexpr (kIsHrr<Model>)
+        throw std::logic_error("lattiflow::run: the HRR collision cannot be combined with a phase field");
+      else
+        run_phase_steps(steps, model);
       return;
     }
     const bool general = has_boundaries_ || !scalars_.empty() || !ibm_.empty() ||
@@ -1564,6 +1626,7 @@ class KokkosSolver final : public Solver {
     for (CellId c : ids_host_) {
       if (c >= kFirstPorousId) no("porous zones");
       if (is_boundary(c) && table_host_(c).type == kBcPressure) no("Pressure boundaries");
+      if (is_boundary(c) && table_host_(c).type == kBcOutflow) no("Outflow boundaries");
     }
   }
 

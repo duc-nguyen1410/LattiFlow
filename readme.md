@@ -89,13 +89,14 @@ the saved fields (to change colours or opacity) without rerunning.
 | Scalars | up to 4 advection–diffusion fields (temperature, salinity, concentration, dye) on **D2Q5** (2D) / **D3Q7** (3D), carried by the flow; fixed-value, zero-flux and outflow boundaries |
 | Buoyancy | Boussinesq: scalars act back on the flow through gravity → natural, Rayleigh–Bénard and double-diffusive (thermohaline) convection |
 | Precision | double (default) or single, chosen at run time |
-| Collision | BGK (default), TRT (D2Q9 / D3Q19 / D3Q27), MRT (D2Q9, D3Q19); optional Smagorinsky LES; both solvers |
+| Collision | BGK (default), TRT (D2Q9 / D3Q19 / D3Q27), MRT (D2Q9, D3Q19), HRR (hybrid recursive regularized, all three); optional Smagorinsky LES (not with HRR); both solvers (HRR: uniform solver only, not MPI) |
 | Boundaries | periodic, no-slip / moving walls, velocity inlet, pressure outlet (any cell can be a boundary) |
+| Outflow | convective outflow (`"outflow"`): reflects 3.5 times less sound than the pressure outlet and keeps a wake shedding even 3 diameters behind a body ([guide](docs/boundaries/outflow-guide.md)) |
 | Forcing | uniform body force plus per-cell buoyancy (Guo scheme) |
 | Bodies | STL meshes (3D) and polygons (2D): static bodies with interpolated bounce-back; moving bodies (prescribed translation + rotation) with the immersed boundary method; spring-mounted bodies (fluid–structure interaction, mass–spring–damper on chosen axes); force and torque |
 | Porous media | REV-scale porous zones (Guo & Zhao 2002 Brinkman–Forchheimer): porosity, permeability, Ergun or custom Forchheimer drag; mixed with clear fluid, walls, scalars and buoyancy; both solvers. Pore-scale: solid grains as wall cells |
 | Two-phase flow | conservative phase field (Allen–Cahn) + velocity-based hydrodynamics (Fakhari et al. 2017): density ratio up to 1000, surface tension, gravity, 90° contact angle at walls; regular `Solver` |
-| Grid refinement | separate `RefinedSolver` (D2Q9, D3Q19, D3Q27): static block-structured refinement, blocks of 16^d (or 32^d, 64^d) cells, any number of levels, boxes and automatic refinement around chosen boundaries, local time stepping; scalars and buoyancy included |
+| Grid refinement | separate `RefinedSolver` (D2Q9, D3Q19, D3Q27): static block-structured refinement, blocks of 16^d (or 32^d, 64^d) cells, any number of levels, boxes and automatic refinement around chosen boundaries, local time stepping; scalars and buoyancy included; immersed (IBM) bodies with prescribed motion ([guide](docs/refined-ibm-guide.md)) |
 | Exact coherent structures | `lattiflow.ecs` (Python): steady states by Newton–Krylov with a hookstep trust region, linear stability by Arnoldi, parameter continuation; Krylov vectors stay on the GPU when CuPy is installed |
 | Devices | CUDA GPU and OpenMP CPU, **chosen at run time** in the same build |
 | Interfaces | Python package `lattiflow` (NumPy in/out) and C++ library |
@@ -117,14 +118,16 @@ the saved fields (to change colours or opacity) without rerunning.
    boxes + refine-near-boundaries, validated~~ (done) · ~~3D (D3Q19 / D3Q27)~~
    (done) · ~~scalars and buoyancy on refined grids~~ (done) · ~~VTK output
    (one ImageData per level, hidden ghost cells)~~ (done) · ~~TRT / MRT /
-   Smagorinsky LES, zero-copy arrays and probes~~ (done) · next: IBM and
-   spring-mounted bodies, multiphase, MPI on refined grids
+   Smagorinsky LES, zero-copy arrays and probes~~ (done) · ~~IBM bodies with
+   prescribed motion~~ (done) · next: spring-mounted bodies, multiphase, MPI
+   on refined grids
 7. Physics extensions: ~~porous media (REV Brinkman–Forchheimer zones)~~ (done) ·
    ~~bodies from STL / polygons with interpolated bounce-back, force and torque~~
    (done) · ~~immersed boundary method, bodies with prescribed motion~~ (done) ·
    ~~multiphase flow (phase field)~~ (done; regular `Solver`, dynamic flows
    validated to density ratio 100) · ~~spring-mounted bodies (FSI), validated
-   in 2D (VIV of a cylinder)~~ (done) · next: free rigid bodies (6 DOF), IBM
+   in 2D (VIV of a cylinder)~~ (done) · ~~IBM on refined grids (prescribed
+   motion)~~ (done) · next: free rigid bodies (6 DOF), spring-mounted bodies
    and phase field on refined grids, contact angles
 8. Exact coherent structures (`lattiflow.ecs`): ~~Newton–Krylov search for
    equilibria, Arnoldi stability, parameter continuation, GPU Krylov vectors~~
@@ -138,7 +141,15 @@ the saved fields (to change colours or opacity) without rerunning.
    with the local density, 3D validation
 9. Collision and parallelism: ~~TRT, MRT (D2Q9, D3Q19), Smagorinsky LES~~
    (done; also on refined grids) · ~~MPI~~ (done; uniform `Solver` only, slabs
-   in x) · next: cumulant / HRR collision, MPI for refined grids
+   in x) · ~~HRR collision~~ (done; uniform solver, not refined or MPI) · next: cumulant
+   collision, MPI for refined grids
+10. Adjoint and optimization: ~~discrete adjoint of the uniform `Solver`
+   (BGK / TRT, walls, inlets, outlets, Brinkman design field), steady
+   gradients of drag, pressure drop, dissipation, flow rate and profile
+   objectives, topology optimization with MMA~~ (done; Borrvall–Petersson
+   double pipe within 0.8 % / 2.5 % of Alexandersen 2023, see
+   [docs/adjoint-guide.md §12](docs/adjoint-guide.md#12-how-to-use-it-in-lattiflow))
+   · next: time-dependent adjoint, shape sensitivities, MPI / refined grids
 
 ## Layout
 
@@ -163,6 +174,7 @@ Lattiflow/
 ├── examples/cylinder.py              flow past a cylinder (Python, vortex street, Strouhal)
 ├── examples/convection.py            Rayleigh–Bénard convection and salt fingers (Python)
 ├── examples/cylinder_refined.py      cylinder on a refined grid vs a uniform fine grid
+├── examples/cylinder_refined_ibm.py  cylinder as an immersed body on a refined grid (fixed or towed)
 ├── examples/viv_cylinder.py          vortex-induced vibration of a spring-mounted cylinder (IBM)
 ├── examples/ecs_onset.py             Rayleigh–Bénard onset by Newton + Arnoldi (lattiflow.ecs)
 ├── examples/ecs_rbc_*.py             ECS validation: convection onset and rolls, unstable mode
@@ -176,6 +188,7 @@ Lattiflow/
 ├── tests/test_ibm.cpp                validation: immersed boundary (static, moving, rotating, spring-mounted bodies)
 ├── tests/test_refined.cpp            validation: refined grids (Couette, Poiseuille, 3 levels, mass)
 ├── tests/test_refined_3d.cpp         validation: refined grids in 3D (D3Q19, D3Q27)
+├── tests/test_refined_ibm.cpp        validation: immersed bodies on refined grids
 ├── tests/test_mpi.cpp                 validation: MPI on 1, 2, 4 ranks = one device, bit for bit
 ├── scripts/setup_wsl_env.sh          one-time: conda env + Kokkos build
 ├── scripts/build.sh                  configure + build + test (add `release --no-test` to skip tests)
@@ -185,6 +198,7 @@ Lattiflow/
 ├── docs/methods.md                   numerical methods (formulas, references)
 ├── docs/code-guide.md                how to read the source
 ├── docs/algorithms/                  one page per source file, with figures
+├── docs/refined-ibm-guide.md         tutorial: immersed bodies on refined grids (+ docs/refined_ibm/ scripts)
 ├── docs/*.png                        images for this readme
 ├── third_party/                      Kokkos tarball, downloaded by setup (not in git)
 └── backup/                           local copies of files before edits (not in git)
@@ -275,9 +289,10 @@ Collision operator (both solvers; the default is BGK, unchanged):
 
 ```python
 sim = lattiflow.Solver((400, 100), tau=0.8,
-                       collision="trt",      # "bgk" (default), "trt" or "mrt" (D2Q9 / D3Q19)
+                       collision="trt",      # "bgk" (default), "trt", "mrt" (D2Q9 / D3Q19) or "hrr"
                        trt_lambda=3/16,      # TRT magic parameter: walls exactly half-way for any tau
                        smagorinsky=0.15)     # Smagorinsky LES constant Cs; 0 = off (default)
+# collision="hrr", hrr_sigma=0.995: hybrid recursive regularized BGK (no LES)
 ```
 Which one to use, and why: [docs/collision-guide.md](docs/collision-guide.md).
 
@@ -741,7 +756,7 @@ viscosities ≥ 0.005 and interface velocities well below 0.1. Walls (also
 moving) give a 90° contact angle; pressure boundaries, porous zones, scalars,
 IBM or interpolated bodies, LES, probes and the refined solver are not
 supported with a phase field yet (the solver says so). The flow populations
-use `collision=` (BGK, TRT, MRT); φ uses BGK.
+use `collision=` (BGK, TRT, MRT; not HRR); φ uses BGK.
 
 Accuracy (`docs/multiphase/`, `python/tests/test_multiphase.py`):
 
@@ -824,6 +839,14 @@ How it works:
   the local resolution. A boundary must not cross a level interface unaligned
   with coarse cells; refine around it with `refine_near` (`build()` reports
   the location otherwise).
+- Immersed (IBM) bodies with prescribed motion: `sim.add_geometry(polygon or
+  mesh, velocity=..., angular_velocity=...)` before or after `build()`, and
+  `refine_near={body: level}` to refine around it. A body runs on the finest
+  level that covers it, at every step of that level, with the same IBM as
+  `Solver`; it must stay 3 of its cells inside that level (checked).
+  Positions, velocities and `boundary_force()` are in level-0 units. Guide,
+  formulas and validation: [docs/refined-ibm-guide.md](docs/refined-ibm-guide.md);
+  example: `examples/cylinder_refined_ibm.py`.
 
 Accuracy (all in `tests/test_refined.cpp`): with no refinement the refined
 solver reproduces the regular solver bit for bit in double precision; Couette
@@ -861,7 +884,7 @@ interface exact to 6·10⁻¹⁰, a diffusing sine mode through a refined band w
 refined hot / cold walls gives Nu = 2.2446 (de Vahl Davis: 2.243).
 
 **Collision**: `collision="trt"` / `"mrt"` and `smagorinsky=Cs` work as on
-the regular solver. Between levels the non-equilibrium part is rescaled with
+the regular solver (`"hrr"` is rejected: not validated across levels). Between levels the non-equilibrium part is rescaled with
 the even and odd relaxation times separately (TRT keeps Λ fixed on every
 level, so τ₋ follows τ₊); with LES each level uses its own cell as filter
 width and the interface rescaling uses the local total τ (Touil, Ricot &
@@ -1037,7 +1060,7 @@ int main(int argc, char** argv) {
   cfg.precision = lattiflow::Precision::Single;  // optional: faster on most GPUs
   cfg.nx = 402; cfg.ny = 66;
   cfg.tau = 0.8;
-  // optional: cfg.collision = lattiflow::Collision::TRT;  (BGK default, TRT, MRT)
+  // optional: cfg.collision = lattiflow::Collision::TRT;  (BGK default, TRT, MRT, HRR)
   //           cfg.trt_lambda = 3.0 / 16.0;  cfg.smagorinsky = 0.15;  (LES; 0 = off)
   auto sim = lattiflow::make_solver(cfg);
 
@@ -1141,8 +1164,7 @@ moment-based level coupling.
   theory to the code's time step, with derivations, units and runnable checks.
 - **[docs/adjoint-guide.md](docs/adjoint-guide.md)**: tutorial on the discrete
   adjoint of LBM (gradients for optimization), with a runnable NumPy demo
-  checked against the complex-step derivative. Background for the planned
-  adjoint solver; not in Lattiflow yet.
+  checked against the complex-step derivative; §12 shows Lattiflow's adjoint.
 - **[docs/scalar-porous-guide.md](docs/scalar-porous-guide.md)**: scalars,
   Boussinesq buoyancy and porous media, derived step by step, with runnable
   validations (diffusion order, convection onset, Brinkman and Darcy flow).
