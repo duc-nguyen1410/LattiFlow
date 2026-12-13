@@ -1,7 +1,7 @@
 <h1 align="center">Lattiflow</h1>
 
 <p align="center">
-<b>GPU lattice Boltzmann solver for flow physics, stability analysis and optimization,<br>
+<b>GPU lattice Boltzmann framework for flow physics, stability analysis and optimization,<br>
 driven from Python or C++.</b>
 </p>
 
@@ -12,7 +12,7 @@ driven from Python or C++.</b>
 <img alt="Kokkos 5.1: CUDA and OpenMP" src="https://img.shields.io/badge/Kokkos%205.1-CUDA%20%7C%20OpenMP-informational.svg">
 </p>
 
-Lattiflow solves the lattice Boltzmann equation on GPUs and CPUs through
+Lattiflow is a lattice Boltzmann framework for GPUs and CPUs, built on
 [Kokkos](https://kokkos.org). Besides time stepping, it finds steady states and
 periodic orbits, their stability and how they change with a parameter, and
 computes gradients for optimization, all with the solver running on the
