@@ -86,9 +86,9 @@ $\lambda_{cr} \pm i\lambda_{ci}$. They come from Cardano's formula, written
 without cancellation: $s = \sqrt D$, $A = -\operatorname{sign}(q)\,(|q|/2 + s)^{1/3}$,
 $B = -p/(3A)$, $\lambda_r = A + B - P/3$, $\lambda_{ci} = \tfrac{\sqrt3}{2}|A - B|$.
 For a divergence-free $G$, $D = (Q/3)^3 + (R/2)^2$, the discriminant of
-Chong, Perry & Cantwell (1990). **`delta_criterion` returns $D$ in 3D**, and
-in 2D $\lambda_{ci}^2 = -\tfrac14[(a-d)^2 + 4bc]$ for
-$G = \begin{pmatrix}a & b\\ c & d\end{pmatrix}$. Vortices: $\Delta > 0$.
+Chong, Perry & Cantwell (1990). **`delta_criterion` returns $D$**, in 2D
+of $G$ padded with a zero third row and column ($D = (Q/3)^3 = \lambda_{ci}^6/27$
+for $\nabla\cdot u = 0$). Vortices: $\Delta > 0$.
 
 `real_eigenvector` gives the unit eigenvector $\mathbf r$ of $\lambda_r$ as the
 largest cross product of two rows of $G - \lambda_r I$ (orthogonal to both

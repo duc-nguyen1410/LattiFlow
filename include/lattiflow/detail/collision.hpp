@@ -136,6 +136,16 @@ constexpr bool mrt_basis_orthogonal() {
 }
 static_assert(mrt_basis_orthogonal<D2Q9>() && mrt_basis_orthogonal<D3Q19>());
 
+// MRT relaxation time of the trace of the stress (moment e, row 1): 1 / s_e.
+// 0 for a lattice without an MRT basis (MRT runs as TRT there).
+template <class S>
+constexpr double mrt_bulk_tau() {
+  if constexpr (MrtBasis<S>::defined)
+    return 1.0 / MrtBasis<S>::rate(1);
+  else
+    return 0.0;
+}
+
 // TRT / MRT odd rate from the magic parameter
 //   Lambda = (1/omega_+ - 1/2)(1/omega_- - 1/2).
 template <class Real>

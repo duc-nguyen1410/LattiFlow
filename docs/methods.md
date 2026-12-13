@@ -1343,7 +1343,7 @@ $\partial_t p^* = -\nabla\cdot\mathbf u \ne 0$. Two rules follow:
 
 | Case | Reference | Result |
 |---|---|---|
-| Static droplet, 128², $R$ = 12–32, $W = 4$, $\sigma = 10^{-3}$, $\nu = 0.1$ (`laplace.py`) | $\Delta p = \sigma/R$ | ratio 1: −6.1 … −7.2 %; ratio 10: −1.2 … −3.5 %; ratio 100: −2.7 … +0.6 %; ratio 1000: −2.5 … +0.9 %. The discrete $\mu_\phi\nabla\phi$ alone gives −6 % at $W = 4$, −0.7 % at $W = 8$ (`laplace_discrete.py`); at ratio 1 the measured jump equals its integral to 0.02 % |
+| Static droplet, 128², $R$ = 12–32, $W = 4$, $\sigma = 10^{-3}$, $\nu = 0.1$ (`laplace.py`) | $\Delta p = \sigma/R$ | ratio 1: −6.1 … −7.2 %; ratio 10: −1.2 … −3.5 %; ratio 100: −2.7 … +0.6 %; ratio 1000: −2.5 … +0.9 %. The error is that of the discrete interface: −7 % at $W = 4$, −1.8 % at $W = 8$ (ratio 1, multiphase guide §6.2); at ratio 1 the measured jump equals its integral to 0.02 % |
 | same, spurious currents | 0 | $\max|\mathbf u|$ = 1.7–1.9·10⁻⁶ (ratio 1), 6–9·10⁻⁹ (ratio 1000); $\int\phi$ conserved to 2·10⁻¹² |
 | Layered Poiseuille, ratio 1, $\mu_A/\mu_B = 10$, $h$ = 32 / 64 (`poiseuille.py`) | sharp interface; diffuse-interface solution $\mu(y)u' = C - Gy$ | sharp: 7.6 % / 4.2 % (first order in $W/h$); diffuse: 0.10 % (TRT 0.08 %) |
 | Layered Poiseuille, ratio 1000, $\mu_A/\mu_B = 1000$, $h$ = 32 / 64 | as above | diffuse: 0.85 % / 0.43 %; the heavy layer runs at 0.73–0.76 of the diffuse solution at $W = 4$, 0.93 at $W = 8$ (shear stress across the steep $\ln\rho$ is under-resolved) |

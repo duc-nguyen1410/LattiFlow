@@ -245,8 +245,9 @@ void unsupported() {
   p->set_geometry(std::vector<CellId>(64, z));
   expect_throw("porous zones are rejected", [&] { p->set_brinkman(std::vector<double>(64, 0.1)); });
   auto t = lattiflow::make_solver(config(Lattice::D2Q9, 8, 8, 1, 0.8, Collision::BGK));
-  t->add_scalar(0.1);
-  expect_throw("scalars are rejected", [&] { (void)t->adjoint_step(std::vector<double>(64 * 9, 0.0)); });
+  lattiflow::Objective o;
+  o.scalar_weight.assign(64, 1.0);
+  expect_throw("scalar objective terms need scalars", [&] { (void)t->objective(o); });
 }
 
 }  // namespace

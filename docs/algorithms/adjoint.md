@@ -143,6 +143,104 @@ mass. Derivatives with respect to boundary values that change the mass
 (normal inflow without an outlet pressure) are then not meaningful;
 `AdjointResult::mass_mode` says when this applies.
 
+## Scalars and buoyancy — `scalar_adjoint.hpp`, `scalar_adjoint_solver.hpp`
+
+With scalars (D2Q5 / D3Q7 populations $h_s$, [scalar.md](scalar.md)) the state
+is $(f^*, h^*_s)$ and the step of a fluid cell, as `StreamCollide` fuses it, is
+
+$$
+\begin{aligned}
+f &= P(f^*), \quad h_s = P_s(h^*_s), \qquad
+C_s = \textstyle\sum_k h^*_{s,k}(\mathbf x), \\
+\mathbf F_b &= \mathbf f_b + \textstyle\sum_{s<n_b} \mathbf b_s C_s, \qquad \mathbf b_s = -\mathbf g\beta_s, \\
+f^{*\prime} &= C(f, \mathbf F_b, \alpha), \qquad \mathbf j = \rho\mathbf u, \\
+h^{*\prime}_{s,k} &= h_{s,k} - \omega_s(\mathbf x)\big(h_{s,k} - w_k c_s(1 + \mathbf c_k\cdot\mathbf j/c_s^2)\big),
+\quad c_s = \textstyle\sum_k h_{s,k},
+\quad \omega_s = \frac{1}{D_s(\mathbf x)/c_s^2 + 1/2}.
+\end{aligned}
+$$
+
+$C_s$ is the value the buoyancy force uses: the solver stores the previous
+step's $\sum_k h_{s,k}$, which equals $\sum_k h^*_{s,k}$ of the state because
+the scalar collision conserves $\sum_k h$ (they differ by round-off, checked
+below). $\mathbf j$ is the mass flux of the Brinkman cell (half force and drag
+included), $\mathbf u = s\mathbf v$ of `brinkman_moments`. $D_s(\mathbf x)$ is
+the **per-cell diffusivity**, the second design field
+(`set_diffusivity_field`), uniform $=$ `add_scalar()`'s value by default.
+Scalar boundaries (pull, half-way, at a fluid cell whose upstream neighbour
+$\mathbf x - \mathbf c_i$ is a boundary): zero flux $h_i = h^*_{\bar i}$,
+value $h_i = -h^*_{\bar i} + 2w_iC_w$, outflow $h_i = h^*_i$ (own cell).
+
+The transpose, per cell, from the adjoints $\mu$ of $f^{*\prime}$ and $\eta_s$ of
+$h^{*\prime}_s$ (`CoupledAdjointCollide`):
+
+* scalar collision (`scalar_collide_adjoint`): with $e_k = \omega_s\eta_k$,
+  $\bar c = \sum_k e_k w_k(1 + \mathbf c_k\cdot\mathbf j/c_s^2)$,
+  $\bar h_i = (1-\omega_s)\eta_i + \bar c$,
+  $\bar{\mathbf j} \mathrel{+}= \sum_k e_k w_k c\,\mathbf c_k/c_s^2$,
+  $\bar\omega_s = -\sum_k \eta_k(h_k - h^{\text{eq}}_k)$ and
+  $\partial J/\partial D_s = \bar\omega_s\,(-\omega_s^2/c_s^2)$;
+* $\mathbf j = \rho\mathbf u$ (`mass_flux_adjoint`): $\bar\rho = \bar{\mathbf j}\cdot\mathbf u$,
+  $\bar{\mathbf u} = \rho\bar{\mathbf j}$, through `moments_adjoint` into $\bar f$,
+  $\bar\alpha$ and $\bar{\mathbf F}_b$;
+* flow collision: `brinkman_collide_adjoint`, now also returning $\bar{\mathbf F}_b$
+  (the optional `Fbb` output: $\mathbf F_b$ enters $\mathbf F$ directly and
+  $\mathbf v$ as $\mathbf F_b/2\rho$);
+* buoyancy: $\bar C_s = \mathbf b_s\cdot\bar{\mathbf F}_b$, added to every
+  $\lambda_{s,k}(\mathbf x)$ of the same cell (it is a function of $h^*$, not of $h$).
+
+Then `AdjointStream` ($P^{\mathsf T}$, unchanged) and `ScalarAdjointStream`
+($P_s^{\mathsf T}$): $\lambda_{s,k}(\mathbf x) = \nu_{s,k}(\mathbf x + \mathbf c_k)$ for a
+fluid neighbour; at a boundary neighbour, with $i = \bar k$: zero flux
+$\lambda_k \mathrel{+}= \nu_i$, value $\lambda_k \mathrel{-}= \nu_i$ and
+$\partial J/\partial C_w \mathrel{+}= 2w_i\nu_i$, outflow $\lambda_i \mathrel{+}= \nu_i$;
+then $+\bar C_s + g_{\text{post},s}$.
+
+**Objectives** (`CoupledObjectiveSum` / `CoupledObjectiveSeed`). The flow
+per-cell terms are evaluated with the buoyant $\mathbf F_b(\mathbf x)$, so they
+seed $h^*$ through $C_s$; the force term is `ObjectiveSum`'s. Scalar terms:
+
+$$
+J_s = \sum_s\sum_{\mathbf x}\big[w_s c_s + \mathbf q_s\cdot\mathbf F_s\big]
+ + \kappa\, Q, \qquad
+\mathbf F_s = (1 - \tfrac{\omega_s}{2})\textstyle\sum_k \mathbf c_k h_{s,k} + \tfrac{\omega_s}{2} c_s\mathbf j,
+\qquad Q = \sum_{\text{links into id}} (h_{\text{in}} - h^*_{\text{out}}),
+$$
+
+with $c_s$ the pre-collision value (what `scalar()` reports), $\mathbf F_s$ the
+scalar flux of the cell (mean of the pre- and post-collision first moments:
+advective plus diffusive) and $Q$ the net amount of scalar entering the fluid
+from boundary `scalar_flux_id` per step (the heat rate of a heated wall).
+Python builders: `mean_scalar`, `scalar_at`, `scalar_flux`, `boundary_flux`,
+`nusselt` ($Q L/(A D\Delta T)$).
+
+**Steady adjoint and conserved modes.** `ScalarAdjointEngine::adjoint` runs
+the same fixed point as the flow-only engine on $(\lambda, \eta_s)$. The
+total of scalar $s$ is conserved when no boundary in the geometry holds it at
+a value or lets it out; then $(\mathbf 0, \mathbf 1_{h_s})$ is a left
+eigenvector of the step with eigenvalue 1 (the scalar collision conserves
+$\sum h$ whatever $f$, $\alpha$ or $D_s$), and its mean is projected out like
+the flow's mass mode. $dJ/dD_s$ is unaffected ($\partial\Phi/\partial D_s$
+conserves $\sum h$).
+
+**Period-2 mode.** In a closed cavity with a porous design region (the heat
+sink of the guide, section 14) the step has an eigenvalue close to $-1$: the
+iterates alternate, the alternation decays by about $10^{-5}$ per step, and
+the one-step change stalled near $5\times10^{-5}$ after $2\times10^5$ steps
+while $dJ/d\alpha$ flipped by $1.5\times10^{-3}$ (relative) between
+consecutive steps. At each check the engine therefore takes one more step and
+continues from the mean $\bar\lambda = (\lambda_n + \lambda_{n+1})/2$; its
+residual $\Phi^{\mathsf T}(\bar\lambda) - \bar\lambda = (\lambda_{n+2} - \lambda_n)/2$
+is the two-step change, which is what `residual` reports. The same case then
+converges to $10^{-13}$ in 43 900 steps (heat sink at 10 cells per unit,
+$\mathrm{Gr}=640$, uniform $x = 0.5$; the gradient error is then about
+$10^3\times$ the tolerance). The flow-only engine keeps the
+one-step check.
+
+**Run.** Once `set_brinkman` or `set_diffusivity_field` is called on a solver
+with scalars, `run()` uses `CoupledStep` (the forward of this section); with
+$\alpha = 0$ and uniform $D$ it equals `StreamCollide` to round-off.
+
 ## The unsteady adjoint — `UnsteadyAdjoint` (`unsteady_adjoint.hpp`)
 
 Theory and checks: [guide §13](../adjoint-guide.md#13-unsteady-adjoint-and-checkpointing).
@@ -240,19 +338,33 @@ gradient step are those of `AdjointEngine::adjoint`.
   and link fractions (D2Q9/D3Q19, BGK/TRT, CPU/GPU), shape gradients against
   4th-order central differences.
 
-Results: see [guide §12](../adjoint-guide.md#12-how-to-use-it-in-lattiflow).
+With scalars (`tests/test_scalar_adjoint.cpp`, `python/tests/test_scalar_adjoint.py`,
+[../adjoint/scalar_gradient_check.py](../adjoint/scalar_gradient_check.py)):
+the coupled step against `StreamCollide` ($\alpha = 0$, with buoyancy) and a
+uniform $D$ field against `add_scalar()`; dot-product tests for populations,
+$h$, $\alpha$, $D$, boundary values and scalar boundary values; steady
+gradients of Nusselt number, mean temperature, heat flux, point temperatures
+and a mixed objective against central differences.
+
+Results: see [guide §12](../adjoint-guide.md#12-how-to-use-it-in-lattiflow)
+and [§14](../adjoint-guide.md#14-scalars-buoyancy-and-heat-transfer-optimization).
 
 ## Limits
 
-Uniform `Solver` on one device. Not with MPI, the refined solver, scalars, a
+Uniform `Solver` on one device. Not with MPI, the refined solver, a
 phase field, IBM bodies of `add_geometry` (use `set_shape_markers`), porous
 zones (use the Brinkman field), interpolated walls of `add_geometry` (use
 `set_shape_links`), the Smagorinsky model, MRT, HRR or convective `Outflow`
 boundaries: these throw `std::logic_error`. The shape step is steady-only
-(no `unsteady_adjoint`), with markers that do not move during a run (a prescribed
-uniform velocity $\mathbf U$, not differentiated), and cannot be combined with
-`set_brinkman`. Links are topology-fixed: a cell that changes between fluid
-and solid is not differentiable; re-raster between optimization steps.
+(no `unsteady_adjoint`), without scalars, with markers that do not move during
+a run (a prescribed uniform velocity $\mathbf U$, not differentiated), and
+cannot be combined with `set_brinkman`. Links are topology-fixed: a cell that
+changes between fluid and solid is not differentiable; re-raster between
+optimization steps.
 The Brinkman field is in lattice units; $\alpha = 2$ exactly makes the
 reported velocity $(\mathbf j^* - \mathbf F_b/2)/(\rho(1-\alpha/2))$ undefined
 (the step itself is fine).
+Scalars: no scalar flux (Neumann value) boundary; the per-cell diffusivity
+is a per-cell relaxation rate, with no special treatment of a jump in $D$
+between cells (the adjoint is exact for the step as written; the step's
+accuracy at such interfaces was not measured).

@@ -1,4 +1,4 @@
-"""Lattiflow: a lattice Boltzmann solver for GPUs and CPUs.
+"""Lattiflow: a lattice Boltzmann framework for GPUs and CPUs.
 
 Quick start::
 
@@ -655,7 +655,8 @@ class Solver:
         ``-alpha rho u`` on the fluid, implicit as in Guo & Zhao (2002); 0 is
         fluid, large values solid. The design variable of the adjoint. Once set,
         :meth:`run` uses the Brinkman step (BGK or TRT, walls, velocity and
-        pressure boundaries, a body force; no scalars, IBM or porous zones)."""
+        pressure boundaries, a body force, scalars with buoyancy; no IBM or
+        porous zones)."""
         a = _np.asarray(alpha, dtype=_np.float64)
         if a.shape != self.shape:
             raise ValueError(f"alpha must have shape {self.shape}, got {a.shape}")
@@ -667,7 +668,7 @@ class Solver:
 
     def objective(self, objective) -> float:
         """J of the current state for a :class:`lattiflow.adjoint.Objective`."""
-        return self._c.objective(*objective._args(self))
+        return self._c.objective(*objective._args(self), *objective._scalar_args(self))
 
     def adjoint(self, objective, max_steps: int = 200000, tolerance: float = 1e-10,
                 check_every: int = 100) -> dict:
@@ -676,33 +677,85 @@ class Solver:
         (dJ/dalpha, shape ``shape``), ``boundary_gradient`` (shape (256, 4):
         dJ/d(u_x, u_y, u_z, density) of each boundary id), ``steps``,
         ``residual``, ``converged`` and ``mass_mode`` (True when no pressure
-        boundary fixes the mass; then density derivatives are not meaningful)."""
+        boundary fixes the mass; then density derivatives are not meaningful).
+        With scalars also ``diffusivity_gradient`` (dJ/dD_s per cell, shape
+        ``(num_scalars, *shape)``) and ``scalar_boundary_gradient`` (shape
+        (256, 4): dJ/d of the scalar value of each boundary id and scalar)."""
         r = self._c.adjoint(*objective._args(self), int(max_steps), float(tolerance),
-                            int(check_every))
+                            int(check_every), *objective._scalar_args(self))
         r["gradient"] = r["gradient"].reshape(self.shape)
         r["boundary_gradient"] = r["boundary_gradient"].reshape(256, 4)
+        if self.num_scalars:
+            r["diffusivity_gradient"] = r["diffusivity_gradient"].reshape(self.num_scalars, *self.shape)
+            r["scalar_boundary_gradient"] = r["scalar_boundary_gradient"].reshape(256, 4)
+        else:
+            del r["diffusivity_gradient"], r["scalar_boundary_gradient"]
         return r
 
-    def tangent_step(self, v, dalpha=None, dboundary=None, part: str = "step") -> _np.ndarray:
+    def tangent_step(self, v, dalpha=None, dboundary=None, part: str = "step", scalars=None,
+                     ddiffusivity=None, dscalar_boundary=None):
         """One step linearized at the current state (which is not changed):
         the change of the next populations for a change ``v`` of the
         populations (shape ``(*shape, q)``), ``dalpha`` of the Brinkman field
         and ``dboundary`` (256, 4) of the boundary values. ``part``: "step",
         "streaming" (streaming and boundaries) or "collision" (at the
-        pre-collision populations of the state)."""
-        v = _np.ascontiguousarray(v, dtype=_np.float64).ravel()
-        da = _np.zeros(0) if dalpha is None else _np.ascontiguousarray(dalpha, dtype=_np.float64).ravel()
-        db = _np.zeros(0) if dboundary is None else _np.ascontiguousarray(dboundary, dtype=_np.float64).ravel()
-        out = self._c.tangent_step(v, da, db, part)
-        return out.reshape(*self.shape, out.size // self.num_cells)
+        pre-collision populations of the state).
 
-    def adjoint_step(self, w, part: str = "step"):
+        With scalars (docs/adjoint-guide.md §14) also ``scalars`` (shape
+        ``(num_scalars, *shape, qs)``, default zeros), ``ddiffusivity``
+        ``(num_scalars, *shape)`` and ``dscalar_boundary`` (256, 4); the result
+        is then ``(flow, scalars)``."""
+        def flat(a):
+            return _np.zeros(0) if a is None else _np.ascontiguousarray(a, dtype=_np.float64).ravel()
+        v = flat(v)
+        ns, n = self.num_scalars, self.num_cells
+        if ns:
+            hs = flat(scalars) if scalars is not None else _np.zeros(ns * n * (5 if self.dim == 2 else 7))
+            v = _np.concatenate([v, hs])
+        out = self._c.tangent_step(v, flat(dalpha), flat(dboundary), part, flat(ddiffusivity),
+                                   flat(dscalar_boundary))
+        if not ns:
+            return out.reshape(*self.shape, out.size // n)
+        return self._split_populations(out)
+
+    def _split_populations(self, a):
+        n, ns = self.num_cells, self.num_scalars
+        qs = 5 if self.dim == 2 else 7
+        q = a.size // n - ns * qs
+        return (a[:n * q].reshape(*self.shape, q), a[n * q:].reshape(ns, *self.shape, qs))
+
+    def adjoint_step(self, w, part: str = "step", scalars=None):
         """Transpose of :meth:`tangent_step`: returns ``(populations, alpha,
         boundary)``, the adjoints of the populations, of the Brinkman field and
-        of the boundary values (256, 4) for an adjoint ``w`` of the output."""
+        of the boundary values (256, 4) for an adjoint ``w`` of the output.
+        With scalars, ``scalars`` is the adjoint of the scalar output (default
+        zeros) and the result ``(populations, alpha, boundary, scalars,
+        diffusivity, scalar_boundary)``."""
         w = _np.ascontiguousarray(w, dtype=_np.float64).ravel()
-        p, a, b = self._c.adjoint_step(w, part)
-        return p.reshape(*self.shape, p.size // self.num_cells), a.reshape(self.shape), b.reshape(256, 4)
+        ns, n = self.num_scalars, self.num_cells
+        if ns:
+            hs = (_np.zeros(ns * n * (5 if self.dim == 2 else 7)) if scalars is None
+                  else _np.ascontiguousarray(scalars, dtype=_np.float64).ravel())
+            w = _np.concatenate([w, hs])
+        p, a, b, d, sb = self._c.adjoint_step(w, part)
+        if not ns:
+            return p.reshape(*self.shape, p.size // n), a.reshape(self.shape), b.reshape(256, 4)
+        pf, ps = self._split_populations(p)
+        return pf, a.reshape(self.shape), b.reshape(256, 4), ps, d.reshape(ns, *self.shape), sb.reshape(256, 4)
+
+    def set_diffusivity_field(self, diffusivity, i: int = 0) -> None:
+        """Diffusivity of scalar ``i`` per cell, shape ``shape`` (lattice units,
+        > 0): the conduction design field of heat-transfer optimization
+        (docs/adjoint-guide.md §14). It replaces the uniform diffusivity;
+        :meth:`run` then uses the coupled step of the adjoint."""
+        d = _np.asarray(diffusivity, dtype=_np.float64)
+        if d.shape != self.shape:
+            raise ValueError(f"diffusivity must have shape {self.shape}, got {d.shape}")
+        self._c.set_diffusivity_field(_np.ascontiguousarray(d).ravel(), int(i))
+
+    def diffusivity_field(self, i: int = 0) -> _np.ndarray:
+        """Diffusivity of scalar ``i`` per cell (the uniform value if no field was set)."""
+        return self._c.diffusivity_field(int(i)).reshape(self.shape)
 
     # ---- unsteady adjoint (docs/adjoint-guide.md §13) ------------------------
     def unsteady_adjoint(self, objective=None, steps: int = 1, average_from: int = 1,
@@ -727,6 +780,9 @@ class Solver:
         recomputations included) and ``checkpoints`` (states stored)."""
         from .adjoint import Objective
         none = Objective()
+        for ob in (objective, final):
+            if ob is not None and (ob.scalar is not None or ob.scalar_flux is not None or ob.flux_id):
+                raise ValueError("unsteady_adjoint: scalar objective terms are not supported")
         o = (objective or none)._args(self)
         f = (final or none)._args(self)
         w = _np.zeros(0) if final_adjoint is None else _np.ascontiguousarray(
@@ -1033,7 +1089,8 @@ class Solver:
 
     def delta_criterion(self, field="velocity", dx: float = 1.0, device: bool | None = None):
         """Delta = (Q/3)^3 + (R/2)^2 of the velocity gradient (Chong, Perry &
-        Cantwell 1990): > 0 where it has complex eigenvalues (2D: lambda_ci^2)."""
+        Cantwell 1990): > 0 where it has complex eigenvalues (2D: of G padded
+        with zeros, so (Q/3)^3 = lambda_ci^6 / 27 for div u = 0)."""
         return self.derived("delta_criterion", field, dx, device=device)
 
     def stream_function(self, dx: float = 1.0, device: bool | None = None):
@@ -1236,7 +1293,9 @@ class Solver:
         """Kinetic-energy spectrum ``(k, E)`` over the periodic axes, shell
         averaged (``axis=None``) or 1D along ``axis``; averaged over the
         non-periodic axes. ``sum(E) * dk = (1/2) mean(|u|^2)`` (see
-        :func:`lattiflow.post.energy_spectrum`)."""
+        :func:`lattiflow.post.energy_spectrum`), per unit density. Non-fluid
+        cells count as zero (named fields come from :meth:`derived`), so with
+        walls the mean is over every cell of the grid, walls included."""
         from . import post  # noqa: PLC0415
 
         axes = post.periodic_axes(self)
@@ -1245,11 +1304,14 @@ class Solver:
         return post.energy_spectrum(self._values(field), dx, axes, axis)
 
     def scalar_spectrum(self, i: int = 0, axis: int | None = None, dx: float = 1.0):
-        """Spectrum of scalar ``i`` minus its mean: ``sum(E) * dk = (1/2) var``."""
+        """Spectrum of scalar ``i`` minus its mean over the fluid; non-fluid
+        cells count as zero (as in :meth:`energy_spectrum`), so with walls
+        ``sum(E) * dk = (1/2) var`` holds per cell of the whole grid."""
         from . import post  # noqa: PLC0415
 
-        c = self.scalar(i)
-        return post.scalar_spectrum(c - c.mean(), dx, post.periodic_axes(self), axis)
+        c, fluid = self.scalar(i), self._fluid_region(None)
+        c = _np.where(fluid, c - c[fluid].mean(), 0.0)
+        return post.scalar_spectrum(c, dx, post.periodic_axes(self), axis)
 
     def pdf(self, field, bins=50, range=None, region=None):  # noqa: A002
         """PDF of a scalar field over the fluid cells: ``(centres, density)``,

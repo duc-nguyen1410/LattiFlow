@@ -1,0 +1,10 @@
+forced 2D D2Q9+D2Q5 BGK     30 derivatives, worst rel. error 7.4e-09 (mixed dJ/dalpha(14, 4))
+    per objective: nusselt 6.8e-09, mean_T 3.4e-10, heat_flux_plane 6.7e-09, T_points 5.0e-09, mixed 7.4e-09
+forced 2D D2Q9+D2Q5 TRT     30 derivatives, worst rel. error 6.2e-08 (mixed dJ/dalpha(14, 4))
+    per objective: nusselt 3.5e-09, mean_T 1.8e-08, heat_flux_plane 7.7e-09, T_points 2.8e-08, mixed 6.2e-08
+forced 3D D3Q19+D3Q7 TRT    30 derivatives, worst rel. error 7.3e-09 (mean_T dJ/dD(5, 3, 1))
+    per objective: nusselt 5.4e-09, mean_T 7.3e-09, heat_flux_plane 2.2e-09, T_points 2.1e-09, mixed 5.9e-09
+natural 2D buoyant BGK      25 derivatives, worst rel. error 8.4e-09 (nusselt dJ/dalpha(7, 5))
+    per objective: nusselt 8.4e-09, mean_T 5.8e-09, heat_flux_plane 5.8e-09, T_points 5.8e-09, mixed 5.8e-09
+natural 2D buoyant TRT      25 derivatives, worst rel. error 1.6e-08 (nusselt dJ/dalpha(7, 5))
+    per objective: nusselt 1.6e-08, mean_T 5.8e-09, heat_flux_plane 6.4e-09, T_points 5.8e-09, mixed 5.8e-09

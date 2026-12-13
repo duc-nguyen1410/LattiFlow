@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.25)
 
 project(Lattiflow
         VERSION 0.1.0
-        DESCRIPTION "Lattice Boltzmann flow solver (Kokkos, CPU + GPU)"
+        DESCRIPTION "Lattice Boltzmann framework (Kokkos, CPU + GPU)"
         LANGUAGES CXX)
 
 # Optimised build unless asked otherwise.
@@ -70,7 +70,8 @@ if(LATTIFLOW_BUILD_TESTS)
   # synchronisation dominates (badly so under WSL), so use a few threads.
   set(LATTIFLOW_TEST_ARGS --kokkos-num-threads=8)
   foreach(t taylor_green boundaries scalar convection refined geometry ibm porous refined_3d collision
-            postprocess refined_ibm adjoint unsteady_adjoint shape_adjoint)
+            postprocess refined_ibm adjoint unsteady_adjoint scalar_adjoint
+            shape_adjoint)
     add_executable(test_${t} tests/test_${t}.cpp)
     target_link_libraries(test_${t} PRIVATE lattiflow::lattiflow)
     add_test(NAME ${t} COMMAND test_${t} ${LATTIFLOW_TEST_ARGS})

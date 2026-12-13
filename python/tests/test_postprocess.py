@@ -359,3 +359,39 @@ def test_averaging_off_costs_nothing():
     ref = time.perf_counter() - t0
     print(f"MLUPS: {b.mlups:.1f} after stop_averaging, {c.mlups:.1f} never averaged "
           f"({off:.3f} s vs {ref:.3f} s)")
+
+
+def test_time_series_runs_remainder():
+    s = lattiflow.Solver((4, 4), tau=1.0)
+    ts = s.monitor(t=lambda: s.time_step)
+    ts.run(25, every=10)
+    assert s.time_step == 25 and list(ts.time_step) == [10, 20]
+    with pytest.raises(ValueError):
+        ts.run(5, every=0)
+
+
+def test_delta_2d_is_discriminant():
+    """2D Delta is the cubic discriminant of G padded with zeros: (Q/3)^3 for
+    a discretely divergence-free field (same units as in 3D)."""
+    N = 32
+    s = lattiflow.Solver((N, N), tau=0.8)
+    x, y = np.indices((N, N)) * 2 * np.pi / N
+    g = s.grad(np.sin(x) * np.sin(y) + 0.4 * np.cos(2 * x) + 0.3 * np.sin(x + 2 * y))
+    u = np.stack([g[1], -g[0]])
+    q, d = s.q_criterion(u), s.delta_criterion(u)
+    assert np.abs(d - (q / 3) ** 3).max() < 1e-12 * np.abs(q / 3).max() ** 3
+
+
+def test_scalar_spectrum_excludes_walls():
+    s = lattiflow.Solver((16, 10), tau=0.8)
+    wall = s.add_boundary("wall")
+    ids = np.zeros((16, 10), np.uint8)
+    ids[:, 0] = ids[:, -1] = wall
+    s.geometry = ids
+    s.add_scalar(0.1)
+    c = np.zeros((16, 10))  # walls 0, fluid 3 + sin: the old version saw a k = 0 part
+    c[:, 1:-1] = 3 + np.sin(2 * np.pi * np.arange(16) / 16)[:, None]
+    s.set_scalar(c)
+    k, E = s.scalar_spectrum(0, axis=0)
+    # mean over the fluid removed, walls zero: only k = 1 carries variance
+    assert np.count_nonzero(E > 1e-12 * E.max()) == 1

@@ -5,7 +5,7 @@ build-backend = "scikit_build_core.build"
 [project]
 name = "lattiflow"
 version = "0.1.0"
-description = "Lattice Boltzmann flow solver for GPUs and CPUs (Kokkos)"
+description = "Lattice Boltzmann framework for GPUs and CPUs (Kokkos): flow simulation, stability analysis and optimization"
 readme = "readme.md"
 requires-python = ">=3.9"
 dependencies = ["numpy"]
