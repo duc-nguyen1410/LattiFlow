@@ -24,9 +24,11 @@ What differs here (so the numbers are not comparable):
     per unit length), weakly compressible;
   * the conductivity continuation is shortened (see --qk).
 Comparable: the geometry, Pr, the conductivity ratio, the Darcy number, the
-interpolations and the volume constraint; the qualitative trend of the designs
-with Gr (branching conductive tree at low Gr, fewer, thicker branches shaped
-around the convection cells at higher Gr).
+interpolations and the volume constraint.
+
+Status: the optimization does not converge yet. The heat rate rises within the
+q_k steps 1, 10 and 100 but oscillates at q_k = 1e3 and 1e4, also with a 5 %
+move limit (docs/adjoint-guide.md §14.5).
 
     PYTHONPATH=build/release/python python docs/adjoint/heat_sink.py --gr 640
     python docs/adjoint/heat_sink.py --plot      # figure from the saved data
@@ -140,6 +142,29 @@ def plot(grs):
     print("wrote", os.path.join(HERE, "heat_sink.png"))
 
 
+def plot_history(path):
+    """J per conductivity-penalty step from a history CSV (iteration, q_k, J, ...)."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    rows = list(csv.DictReader(open(path)))
+    it = np.array([int(r["iteration"]) for r in rows])
+    qk = np.array([float(r["q_k"]) for r in rows])
+    Q = -np.array([float(r["J"]) for r in rows])
+    fig, ax = plt.subplots(figsize=(6.5, 3))
+    for k, q in enumerate(sorted(set(qk))):
+        m = qk == q
+        ax.plot(it[m], Q[m], "-", color=f"C{k}", label=f"$q_k$ = {q:g}")
+    ax.set_xlabel("iteration")
+    ax.set_ylabel("heat rate $Q$")
+    ax.legend(fontsize=8, ncol=5, loc="lower left")
+    fig.tight_layout()
+    out = os.path.splitext(path)[0] + ".png"
+    fig.savefig(out, dpi=130)
+    print("wrote", out)
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--gr", type=float, default=640)
@@ -148,8 +173,11 @@ if __name__ == "__main__":
     p.add_argument("--iterations", type=int, default=300)
     p.add_argument("--qk", type=int, default=60, help="iterations per conductivity continuation step")
     p.add_argument("--plot", action="store_true")
+    p.add_argument("--plot-history", metavar="CSV", help="plot J per q_k step from a history CSV")
     a = p.parse_args()
-    if a.plot:
+    if a.plot_history:
+        plot_history(a.plot_history)
+    elif a.plot:
         plot([640, 3200, 6400])
     else:
         run(a.gr, a.n, a.nu, a.iterations, a.qk)

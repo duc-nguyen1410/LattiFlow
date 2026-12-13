@@ -868,18 +868,20 @@ Every number below comes from the script named.
 | dot-product tests: collision, streaming, step; D2Q9+D2Q5 and D3Q19+D3Q7, BGK and TRT, with and without buoyancy; perturbations of $f$, $h$, $\alpha$, $D$, boundary and scalar-boundary values (same test) | worst relative error $1.5\times10^{-14}$ (256 checks) |
 | steady $dJ/d\alpha$, $dJ/dD$, $dJ/dT_{\text{wall}}$ (and $dJ/du_{\text{in}}$) vs fourth-order central differences; objectives Nusselt, mean $T$, plane heat flux, point temperatures, flow + scalar mix; forced convection 2D BGK/TRT and 3D TRT, natural convection 2D BGK/TRT ([scalar_gradient_check.py](adjoint/scalar_gradient_check.py), output in [scalar_gradient_check.txt](adjoint/scalar_gradient_check.txt)) | worst relative error $6.2\times10^{-8}$ over 140 derivatives |
 
-### 14.5 Benchmark: heat sink cooled by natural convection
+### 14.5 Heat sink cooled by natural convection: not converged yet
 
-[heat_sink.py](adjoint/heat_sink.py) follows section 6.1 of Alexandersen et
-al. (2014). The parameters below were checked against the paper (its figure 3
-and table I):
+[heat_sink.py](adjoint/heat_sink.py) sets up section 6.1 of Alexandersen et
+al. (2014). The parameters below were checked against the paper (its figure 3,
+table I and section 6):
 - **Domain:** a closed cavity $H = 4$ high and $W = 7$ wide.
 - **Thermal boundaries:** cold top and side walls; an insulated bottom with a
   heated base of width 0.2 at its centre.
 - **Design domain:** $2.5\times4$ on the bottom.
 - **Material:** $\mathrm{Pr} = 1$; conductivity ratio $k_f/k_s = 10^{-2}$.
 - **Drag:** Darcy number $10^{-7}$; RAMP interpolations.
-- **Continuation:** conductivity penalty $q_k$ = 1, 10, 100, $10^3$, $10^4$.
+- **Continuation:** conductivity penalty $q_k$ = 1, 10, 100, $10^3$, $10^4$, at
+  constant drag penalty.
+- **Optimizer:** MMA with a 20 % move limit.
 - **Constraint:** at most 50 % solid.
 
 **This is not the paper's problem.** The paper heats the base with a fixed
@@ -889,18 +891,63 @@ so here the base is held at $T = 1$ and the heat rate $Q$ is maximized
 
 For pure conduction the two problems pick the same design (both maximize the
 conductance). With convection they differ, so the objective values cannot be
-compared. The design trend with Gr can be compared.
+compared with the paper's (thermal compliance $8.886\times10^{-4}$ at
+$\mathrm{Gr} = 640$, its table II).
 
-The run was Gr = 640 at 20 cells per unit length, TRT, on BENCH_DEVICE.
+**Status: the optimization does not converge, so there is no benchmark
+result.**
 
-```bash
-PYTHONPATH=build/release/python python docs/adjoint/heat_sink.py --gr 640 --n 20   # BENCH_TIME
-python docs/adjoint/heat_sink.py --plot
-```
+The run below was Gr = 640 at 20 cells per unit length (grid 142 × 82), TRT,
+on the GPU, with 60 iterations per $q_k$ step. It was stopped at iteration 260
+of 300, after 95 minutes. Its history is in
+[heat_sink_Gr640_N20_history.csv](adjoint/heat_sink_Gr640_N20_history.csv),
+taken from the run log.
 
-BENCH_RESULT
+![Heat rate per iteration, one colour per q_k step](adjoint/heat_sink_Gr640_N20_history.png)
 
-![Heat sink](adjoint/heat_sink.png)
+*Heat rate $Q$ per design iteration, one colour per $q_k$ step
+(`python docs/adjoint/heat_sink.py --plot-history docs/adjoint/heat_sink_Gr640_N20_history.csv`).*
+
+| $q_k$ | iterations | $Q$ first → best → last | max. design change < 0.2 |
+|---|---|---|---|
+| 1 | 0–59 | 0.2336 → 0.2456 → 0.2456 | 15 of 60 iterations |
+| 10 | 60–119 | 0.2189 → 0.2338 → 0.2338 | never |
+| 100 | 120–179 | 0.1973 → 0.2179 → 0.2173 | never |
+| $10^3$ | 180–239 | 0.1560 → 0.2117 → 0.2117, oscillating by up to 0.03 | never |
+| $10^4$ | 240–260 | 0.1738 → 0.1850 → 0.1367, oscillating 0.07–0.19 | never |
+
+What is known:
+- **The drops in $Q$ are at the $q_k$ steps** (iterations 60, 120, 180 and
+  240). A larger $q_k$ makes the grey cells conduct less, so $Q$ is only
+  comparable within one step.
+- **Within the steps $q_k$ = 1, 10 and 100, $Q$ rises steadily.** So the
+  gradient and MMA work there.
+- **At $q_k = 10^3$ and $10^4$, $Q$ oscillates within the step.** The
+  largest design change stays at the 20 % move limit.
+- **The adjoint is converged.** One short diagnostic run (10 cells per unit
+  length, 30 iterations per $q_k$ step, move limit 5 %) recorded the adjoint
+  residual. Every iteration converged to $\le 10^{-8}$; before the period-2
+  fix of section 14.1 it stalled at $5\times10^{-5}$.
+- **A smaller move limit does not fix it.** In the same run, $Q$ again rose
+  within $q_k$ = 1, 10 and 100, and oscillated at $q_k = 10^3$
+  (0.13–0.17) and $10^4$ (0.07–0.16).
+- **The design is still grey at the end.** 21 % of the design cells had
+  $0.05 < \bar x < 0.95$.
+
+So the cause is not the adjoint's convergence and not the move limit alone.
+
+Not yet tested:
+- **Finite-difference check of the design gradient.** The full $dJ/dx$
+  through `heat.py` (filter, RAMP and Borrvall–Petersson chain rule) has not
+  been checked against finite differences. The checks of section 14.4 stop at
+  $dJ/d\alpha$ and $dJ/dD$.
+- **Forward tolerance.** The forward steady tolerance per iteration
+  ($10^{-9}$) has not been tightened.
+- **MMA settings.** The MMA asymptote settings have not been tuned.
+
+The likeliest explanation, unverified, is that MMA's approximation breaks
+down on a grey design. At $q_k = 10^4$ the RAMP conductivity falls tenfold
+between $\bar x = 0$ and $\bar x = 10^{-3}$, so this explanation would fit.
 
 ### 14.6 Limits
 
@@ -913,8 +960,11 @@ BENCH_RESULT
   outside the adjoint, as for the flow.
 - **Steady only.** The unsteady adjoint of section 13 does not include
   scalars yet.
-- **Cost.** A buoyant closed cavity is slow to reach steady state: the first
-  forward solve of the benchmark takes millions of steps.
+- **Cost.** A buoyant closed cavity is slow to reach steady state. The first
+  forward solve of the heat sink takes $2	imes10^5$–$8	imes10^5$ steps;
+  later design iterations, warm-started, take $3	imes10^4$–$2	imes10^5$.
+- **Heat-transfer optimization.** `heat_topology_optimize` does not yet
+  converge at large conductivity penalties (section 14.5).
 
 ## 15. References
 

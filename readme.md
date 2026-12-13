@@ -1125,8 +1125,10 @@ With scalars, `sim.set_diffusivity_field(D)` adds a per-cell diffusivity as a
 second design field, `adjoint()` also returns `diffusivity_gradient` and
 `scalar_boundary_gradient`, and `lattiflow.adjoint` has heat objectives
 (`nusselt`, `boundary_flux`, `mean_scalar`, `scalar_at`, `scalar_flux`).
-`lattiflow.heat.heat_topology_optimize` optimizes a heat sink
-([docs/adjoint/heat_sink.py](docs/adjoint/heat_sink.py)); see
+`lattiflow.heat.heat_topology_optimize` is a heat-transfer topology
+optimization driver; on the natural-convection heat sink of Alexandersen et al.
+(2014) ([docs/adjoint/heat_sink.py](docs/adjoint/heat_sink.py)) it does not yet
+converge at large conductivity penalties. See
 [docs/adjoint-guide.md §14](docs/adjoint-guide.md#14-scalars-buoyancy-and-heat-transfer-optimization).
 
 ![Borrvall–Petersson double pipe optimized with the adjoint](docs/adjoint/double_pipe.png)
@@ -1466,8 +1468,10 @@ Done items are struck through; the next steps of each line follow them.
    · ~~time-dependent adjoint with binomial checkpointing, exact JVP / VJP
    for ECS~~ (done, [§13](docs/adjoint-guide.md#13-unsteady-adjoint-and-checkpointing))
    · ~~scalar / buoyancy adjoint, per-cell diffusivity design field, heat
-   objectives, heat-sink optimization~~ (done, [§14](docs/adjoint-guide.md#14-scalars-buoyancy-and-heat-transfer-optimization))
-   · next: shape sensitivities, unsteady adjoint with scalars, MPI / refined grids
+   objectives~~ (done, [§14](docs/adjoint-guide.md#14-scalars-buoyancy-and-heat-transfer-optimization))
+   · next: a converged heat-sink optimization (`lattiflow.heat` oscillates at
+   large conductivity penalties), shape sensitivities, unsteady adjoint with
+   scalars, MPI / refined grids
 
 ## License
 
