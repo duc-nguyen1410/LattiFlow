@@ -3,18 +3,22 @@
 
 The body is a radial Fourier curve r(theta) = r0 + sum_{k=2..K} a_k cos k theta
 (symmetric about the flow axis), r0 set by the fixed area pi D^2 / 4, held by
-IBM markers. Each iteration: steady flow (warm start), steady adjoint of the
-x-force on the markers, dJ/da by the chain rule (lattiflow.shape), one L-BFGS-B
-step (scipy). Cases:
+IBM markers (or interpolated bounce-back links). Each evaluation: steady flow
+(warm start), steady adjoint of the x-force on the body, dJ/da by the chain
+rule (lattiflow.shape); L-BFGS-B (scipy) drives the evaluations. Cases:
 
-  stokes  Re = 0.5 in a large box (velocity U on the inlet, top and bottom,
-          pressure outlet): the minimum-drag profile of Pironneau (1973), a
-          fore-aft symmetric body with wedge-like ends
-  re40    Re = 40 channel-free cylinder benchmark set-up (400 x 200, D = 20):
-          drag of the cylinder-derived body
+  stokes      Re = 0.48 in a large box (velocity U on the inlet, top and bottom,
+              pressure outlet), IBM markers: the minimum-drag profile of
+              Pironneau (1973), a fore-aft symmetric body with wedge-like ends
+  stokes_ibb  the same with interpolated bounce-back: the cells inside the curve
+              are a wall, re-rastered at every evaluation; the gradient is
+              exact for the current raster (dq/dp), a raster change is a jump
+  re40        Re = 40, free stream, 400 x 200, D = 20, IBM markers: drag of
+              the cylinder-derived body
 
 Run from the repository root:
     PYTHONPATH=build/release/python python docs/adjoint/shape_optimize.py stokes
+    PYTHONPATH=build/release/python python docs/adjoint/shape_optimize.py stokes_ibb
     PYTHONPATH=build/release/python python docs/adjoint/shape_optimize.py re40
     PYTHONPATH=build/release/python python docs/adjoint/shape_optimize.py --plot
 Writes docs/adjoint/shape_<case>.npz / .log and docs/adjoint/shape_optimization.png.
@@ -29,7 +33,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 CASES = {
     #          grid        D    U      tau    centre x  modes markers iterations
-    "stokes": dict(shape=(320, 240), D=24.0, U=0.004, tau=1.0, cx=160.0, K=10, n=240, iters=40),
+    "stokes": dict(shape=(256, 192), D=20.0, U=0.004, tau=1.0, cx=128.0, K=10, n=200, iters=40),
+    "stokes_ibb": dict(shape=(256, 192), D=20.0, U=0.004, tau=1.0, cx=128.0, K=10, n=200, iters=40,
+                       ibb=True),
     "re40": dict(shape=(400, 200), D=20.0, U=0.05, tau=0.575, cx=100.0, K=10, n=200, iters=40),
 }
 
@@ -40,13 +46,17 @@ def setup(c):
     U = c["U"]
     inlet = s.add_boundary("velocity", velocity=(U, 0, 0))
     outlet = s.add_boundary("pressure", density=1.0)
+    body = s.add_boundary("wall")
     g = np.zeros(c["shape"], np.uint8)
     g[:, 0] = g[:, -1] = inlet      # far field: free stream on top and bottom
     g[0, :] = inlet
     g[-1, 1:-1] = outlet
     s.geometry = g
     s.set_uniform(1.0, (U, 0, 0))
-    return s
+    return s, g, body
+
+
+W9 = np.array([4 / 9] + [1 / 9] * 4 + [1 / 36] * 4)  # D2Q9 weights: rest equilibrium
 
 
 def steady(s, chunk=2000, tol=1e-10, max_steps=2000000):
@@ -62,13 +72,16 @@ def steady(s, chunk=2000, tol=1e-10, max_steps=2000000):
 
 def run(case):
     from scipy.optimize import minimize
+    from lattiflow import adjoint as adj
     from lattiflow import shape as sh
     c = CASES[case]
     D, U = c["D"], c["U"]
     ny = c["shape"][1]
     fs = sh.FourierShape(center=(c["cx"], ny / 2), modes=c["K"], area=np.pi * D**2 / 4, n_markers=c["n"])
     na = c["K"] - 1               # cos modes a_2..a_K; sin modes b_k = 0 (symmetric body)
-    s = setup(c)
+    s, g0, body = setup(c)
+    ibb = c.get("ibb", False)
+    J_obj = adj.force(body, (1.0, 0.0)) if ibb else None
     nu = (c["tau"] - 0.5) / 3
     scale = 0.5 * U**2 * D        # drag coefficient C_D = F / (rho U^2 D / 2)
     hist = []
@@ -79,22 +92,37 @@ def run(case):
         log.write(m + "\n")
         log.flush()
 
-    say(f"{case}: Re = {U * D / nu:.2f}, grid {c['shape']}, D = {D}, {fs.n} markers, modes 2..{c['K']}")
-    last = {}
+    say(f"{case}: Re = {U * D / nu:.2f}, grid {c['shape']}, D = {D}, "
+        f"{'interpolated bounce-back' if ibb else f'{fs.n} IBM markers'}, modes 2..{c['K']}")
 
     def fun(a):
         p = np.concatenate([a, np.zeros(na)])
-        X, w, _, _ = fs.markers(p)
-        sh.set_markers(s, X, w)
+        dq = None
+        if ibb:
+            solid, cells, dirs, q, dq = fs.links(p, *c["shape"])
+            g = g0.copy()
+            g[solid] = body
+            old = s.geometry
+            if not np.array_equal(old, g):
+                f = s.populations()
+                f[(old != 0) & (g == 0)] = W9   # cells that become fluid: fluid at rest
+                s.geometry = g
+                s.set_populations(f)
+            sh.set_links(s, cells, dirs, q)
+        else:
+            X, w, _, _ = fs.markers(p)
+            sh.set_markers(s, X, w)
         t0 = time.time()
         n = steady(s)
-        r = sh.adjoint(s, marker_force=(1, 0), tolerance=1e-8, check_every=500)
-        g = fs.gradient(p, r)[:na]
+        if ibb:
+            r = sh.adjoint(s, J_obj, tolerance=1e-8, check_every=500)
+        else:
+            r = sh.adjoint(s, marker_force=(1, 0), tolerance=1e-8, check_every=500)
+        g = fs.gradient(p, r, links=dq)[:na]
         cd = r["objective"] / scale
         hist.append(dict(a=a.copy(), cd=cd, steps=n, adjoint_steps=r["steps"], gnorm=np.linalg.norm(g) / scale))
         say(f"  eval {len(hist):3d}  C_D = {cd:.6f}  |dC_D/da| = {np.linalg.norm(g) / scale:.3e}  "
             f"flow {n} + adjoint {r['steps']} steps  {time.time() - t0:.0f} s")
-        last.update(state=s.populations())
         return cd, g / scale
 
     a0 = np.zeros(na)
@@ -150,7 +178,8 @@ def plot():
         ax[0, j].set_ylabel("y / D")
         re = float(d["U"]) * D / float(d["nu"])
         ang = d["angles"]
-        ax[0, j].set_title(f"Re = {re:.3g}: tips {ang[0]:.0f}°, {ang[1]:.0f}°")
+        route = "interpolated bounce-back" if k.endswith("ibb") else "IBM"
+        ax[0, j].set_title(f"Re = {re:.3g}, {route}\ntips {ang[0]:.0f}°, {ang[1]:.0f}°", fontsize=9)
         ax[0, j].legend(frameon=False, fontsize=8)
         cd = d["cd"]
         ax[1, j].plot(np.arange(1, len(cd) + 1), cd, "o-", ms=3, color="k")
