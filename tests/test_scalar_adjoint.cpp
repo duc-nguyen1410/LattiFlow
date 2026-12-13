@@ -1,5 +1,5 @@
 // Discrete adjoint with scalars and buoyancy (docs/algorithms/adjoint.md
-// "Scalars and buoyancy", docs/adjoint-guide.md §13).
+// "Scalars and buoyancy", docs/adjoint-guide.md §14).
 //
 //  1. The coupled step: with alpha = 0 and the uniform diffusivity it is the
 //     ordinary step with scalars and buoyancy; a uniform diffusivity field

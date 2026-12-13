@@ -1,5 +1,5 @@
 // Discrete adjoint of the scalars and of Boussinesq buoyancy, the kernels
-// (docs/algorithms/adjoint.md "Scalars and buoyancy", docs/adjoint-guide.md §13).
+// (docs/algorithms/adjoint.md "Scalars and buoyancy", docs/adjoint-guide.md §14).
 //
 // The forward step of a fluid cell x with scalars, as the solver fuses it
 // (time_step.hpp step 5, scalar.hpp), from the state (f*, h*_s):

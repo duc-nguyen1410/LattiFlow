@@ -182,9 +182,9 @@ class ScalarAdjointEngine {
       dC[s] = AView("lattiflow::sadj_dC", c.nx, c.ny, c.nz);
     }
     {
-      using Seed = ObjectiveSeed<S, DView, decltype(fl.flags), TableD, AView, BView, Obj>;
+      using Seed = ObjectiveSeed<S, DView, decltype(fl.f), decltype(fl.flags), TableD, AView, BView, Obj>;
       Kokkos::parallel_for("lattiflow::sadj_force_seed", Base::range(c),
-                           Seed{fpre, gpre, gpost, fl.flags, td, alpha, gdirect, bgrad, force_only(obj),
+                           Seed{fpre, gpre, gpost, fl.f, fl.flags, td, alpha, gdirect, bgrad, force_only(obj),
                                 {sf.buoy.fb[0], sf.buoy.fb[1], sf.buoy.fb[2]}, 1.0 / c.tau, c.nx, c.ny,
                                 c.nz});
       using K = CoupledObjectiveSeed<S, SS, DView, AView, decltype(fl.flags), TableD, BView, Obj, SObj>;

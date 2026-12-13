@@ -1,6 +1,6 @@
 """Density-based topology optimization of heat transfer (conjugate conduction
 and convection, forced or natural) with the discrete adjoint of the flow and
-the scalars (docs/adjoint-guide.md §13).
+the scalars (docs/adjoint-guide.md §14).
 
 A design density x in [0, 1] (1 fluid, 0 solid) sets both the Brinkman field
 and the diffusivity of scalar ``s`` (the temperature) per cell:

@@ -130,7 +130,7 @@ the saved fields (to change colours or opacity) without rerunning.
 | Two-phase flow | conservative phase field (Allen–Cahn) + velocity-based hydrodynamics (Fakhari et al. 2017): density ratio up to 1000, surface tension, gravity, 90° contact angle at walls; regular `Solver` |
 | Grid refinement | separate `RefinedSolver` (D2Q9, D3Q19, D3Q27): static block-structured refinement, blocks of 16^d (or 32^d, 64^d) cells, any number of levels, boxes and automatic refinement around chosen boundaries, local time stepping; scalars and buoyancy included; immersed (IBM) bodies with prescribed motion ([guide](docs/refined-ibm-guide.md)) |
 | Exact coherent structures | `lattiflow.ecs` (Python): steady states by Newton–Krylov with a hookstep trust region, linear stability by Arnoldi, parameter continuation; Krylov vectors stay on the GPU when CuPy is installed |
-| Adjoint and optimization | `Solver.adjoint()` (Python): discrete adjoint of the uniform solver (BGK / TRT, walls, inlets, outlets), steady gradients of drag, pressure drop, dissipation, flow rate or a velocity target with respect to a Brinkman design field; scalars and Boussinesq buoyancy with a per-cell diffusivity design field and heat objectives (Nusselt number, heat rate, mean or point temperature); topology optimization with MMA (`lattiflow.optimize`, `lattiflow.heat`) |
+| Adjoint and optimization | `Solver.adjoint()` (Python): discrete adjoint of the uniform solver (BGK / TRT, walls, inlets, outlets), steady gradients of drag, pressure drop, dissipation, flow rate or a velocity target with respect to a Brinkman design field; scalars and Boussinesq buoyancy with a per-cell diffusivity design field and heat objectives (Nusselt number, heat rate, mean or point temperature); topology optimization with MMA (`lattiflow.optimize`, `lattiflow.heat`); unsteady adjoint of time-averaged objectives with binomial checkpointing (`Solver.unsteady_adjoint()`), exact tangent and transpose of the N-step map for `lattiflow.ecs` |
 | Devices | CUDA GPU and OpenMP CPU, **chosen at run time** in the same build |
 | Interfaces | Python package `lattiflow` (NumPy in/out) and C++ library |
 | Output | VTK ImageData (`.vti`, binary) + `.pvd` time series for ParaView / VisIt |
@@ -1113,13 +1113,21 @@ is a complete run. The full example, the objectives and the checks against
 finite differences and the Borrvall–Petersson benchmark are in
 [docs/adjoint-guide.md §12](docs/adjoint-guide.md#12-how-to-use-it-in-lattiflow).
 
+For unsteady flows, `sim.unsteady_adjoint(J, steps=N, average_from=n0, checkpoints=K)`
+differentiates the average of `J` over steps `n0..N` from the current state,
+storing only `K` states (binomial checkpointing: about 3.6 N forward steps for
+K = 10, N = 1000). `sim.tangent_steps` and `sim.adjoint_steps` are the exact
+N-step Jacobian and its transpose; `lattiflow.ecs.tangent`, `vector_jacobian`
+and `optimal_perturbation` use them on a `FlowMap`
+([docs/adjoint-guide.md §13](docs/adjoint-guide.md#13-unsteady-adjoint-and-checkpointing)).
+
 With scalars, `sim.set_diffusivity_field(D)` adds a per-cell diffusivity as a
 second design field, `adjoint()` also returns `diffusivity_gradient` and
 `scalar_boundary_gradient`, and `lattiflow.adjoint` has heat objectives
 (`nusselt`, `boundary_flux`, `mean_scalar`, `scalar_at`, `scalar_flux`).
 `lattiflow.heat.heat_topology_optimize` optimizes a heat sink
 ([docs/adjoint/heat_sink.py](docs/adjoint/heat_sink.py)); see
-[docs/adjoint-guide.md §13](docs/adjoint-guide.md#13-scalars-buoyancy-and-heat-transfer-optimization).
+[docs/adjoint-guide.md §14](docs/adjoint-guide.md#14-scalars-buoyancy-and-heat-transfer-optimization).
 
 ![Borrvall–Petersson double pipe optimized with the adjoint](docs/adjoint/double_pipe.png)
 
@@ -1168,7 +1176,7 @@ that does not fit is rejected with a clear error before allocation.
 
 ## Validation
 
-`ctest` runs the 13 C++ suites and the Python tests (about 20 minutes, mostly
+`ctest` runs the 15 C++ suites and the Python tests (about 20 minutes, mostly
 the refined-grid suites, whose small grids are dominated by kernel launches). The VTK
 tests read every file back with VTK's own `vtkXMLImageDataReader` (the reader
 ParaView uses) and compare it value by value with the solver's arrays.
@@ -1221,6 +1229,8 @@ ParaView uses) and compare it value by value with the solver's arrays.
 | Adjoint: steady gradients of 6 objectives w.r.t. α, inlet velocity and outlet density, 2D BGK / TRT, 3D TRT, closed channel (`docs/adjoint/gradient_check.py`) | 4th-order central differences | 62 derivatives, worst 1.8·10⁻⁷ |
 | Scalar adjoint: dot-product tests, D2Q9+D2Q5 and D3Q19+D3Q7, BGK and TRT, with and without buoyancy, CPU and GPU (`tests/test_scalar_adjoint.cpp`) | exact transpose | worst 1.5·10⁻¹⁴ |
 | Scalar adjoint: steady gradients of Nusselt number, mean / point temperature, heat flux, w.r.t. α, diffusivity, wall temperature, forced and natural convection (`docs/adjoint/scalar_gradient_check.py`) | 4th-order central differences | 140 derivatives, worst 6.2·10⁻⁸ |
+| Unsteady adjoint: N-step dot-product tests, D2Q9 / D3Q19, BGK / TRT, CPU and GPU (`tests/test_unsteady_adjoint.cpp`) | exact transpose | worst 5.7·10⁻¹⁵ |
+| Unsteady adjoint: gradient of the time-averaged drag of a shedding cylinder, Re = 100 (`docs/adjoint/unsteady_check.py`) | 4th-order central differences | 6 derivatives (α, inlet, outlet, initial state), worst 2.2·10⁻⁹; checkpointed (K = 30) = stored to 7.9·10⁻¹⁶ |
 | Topology optimization: Borrvall–Petersson double pipe, L_x = 1 / 1.5 (`docs/adjoint/double_pipe.py`) | φ = 22.0956 / 23.5732 (Alexandersen 2023, FEM) | 22.27 / 24.15 (+0.8 % / +2.5 %), same layouts |
 
 Mass is conserved to round-off: the relative drift stays below 10⁻¹² in double
@@ -1388,6 +1398,7 @@ Lattiflow/
 ├── tests/test_refined_ibm.cpp        validation: immersed bodies on refined grids
 ├── tests/test_mpi.cpp                 validation: MPI on 1, 2, 4 ranks = one device, bit for bit
 ├── tests/test_adjoint.cpp            validation: adjoint dot-product tests, gradients vs finite differences
+├── tests/test_unsteady_adjoint.cpp   validation: N-step dot-product tests, checkpointing schedule and gradient
 ├── tests/test_scalar_adjoint.cpp     validation: scalar / buoyancy adjoint dot-product tests
 ├── scripts/setup_wsl_env.sh          one-time: conda env + Kokkos build
 ├── scripts/build.sh                  configure + build + test (add `release --no-test` to skip tests)
@@ -1452,10 +1463,11 @@ Done items are struck through; the next steps of each line follow them.
    objectives, topology optimization with MMA~~ (done; Borrvall–Petersson
    double pipe within 0.8 % / 2.5 % of Alexandersen 2023, see
    [docs/adjoint-guide.md §12](docs/adjoint-guide.md#12-how-to-use-it-in-lattiflow))
+   · ~~time-dependent adjoint with binomial checkpointing, exact JVP / VJP
+   for ECS~~ (done, [§13](docs/adjoint-guide.md#13-unsteady-adjoint-and-checkpointing))
    · ~~scalar / buoyancy adjoint, per-cell diffusivity design field, heat
-   objectives, heat-sink optimization~~ (done; see
-   [docs/adjoint-guide.md §13](docs/adjoint-guide.md#13-scalars-buoyancy-and-heat-transfer-optimization))
-   · next: time-dependent adjoint, shape sensitivities, MPI / refined grids
+   objectives, heat-sink optimization~~ (done, [§14](docs/adjoint-guide.md#14-scalars-buoyancy-and-heat-transfer-optimization))
+   · next: shape sensitivities, unsteady adjoint with scalars, MPI / refined grids
 
 ## License
 

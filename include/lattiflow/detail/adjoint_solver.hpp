@@ -137,9 +137,9 @@ class AdjointEngine {
     DView lam = dview("lambda", c), lam2 = dview("lambda2", c);
     AView gdirect("lattiflow::adj_galpha0", c.nx, c.ny, c.nz), gadj("lattiflow::adj_galpha", c.nx, c.ny, c.nz);
     BView bgrad("lattiflow::adj_bgrad", kMaxBoundaryIds, 4);
-    using Seed = ObjectiveSeed<S, DView, decltype(fl.flags), TableD, AView, BView, Obj>;
+    using Seed = ObjectiveSeed<S, DView, decltype(fl.f), decltype(fl.flags), TableD, AView, BView, Obj>;
     Kokkos::parallel_for("lattiflow::adjoint_seed", range(c),
-                         Seed{fpre, gpre, gpost, fl.flags, td, alpha_, gdirect, bgrad, obj,
+                         Seed{fpre, gpre, gpost, fl.f, fl.flags, td, alpha_, gdirect, bgrad, obj,
                               {fl.force[0], fl.force[1], fl.force[2]}, 1.0 / c.tau, c.nx, c.ny,
                               c.nz});
     res.mass_mode = !has_pressure(fl);
@@ -296,8 +296,9 @@ class AdjointEngine {
     if (!alpha_.data()) alpha_ = AView("lattiflow::brinkman", c.nx, c.ny, c.nz);
   }
 
-  // The Brinkman field on the device (zeros until set), for scalar_adjoint_solver.hpp.
-  AView alpha_view(const Config& c) const {
+  // the Brinkman field on the device (zero if never set), for unsteady_adjoint.hpp
+  // and scalar_adjoint_solver.hpp
+  const AView& alpha_view(const Config& c) const {
     ensure_alpha(c);
     return alpha_;
   }

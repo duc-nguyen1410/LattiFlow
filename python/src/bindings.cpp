@@ -682,6 +682,48 @@ NB_MODULE(_core, m) {
       .def("set_diffusivity_field", [](PySolver& p, const FlatIn<double>& d,
                                        int s) { p.s().set_diffusivity_field(to_vector(d), s); })
       .def("diffusivity_field", [](const PySolver& p, int s) { return to_numpy(p.s().diffusivity_field(s)); })
+      // unsteady adjoint and N-step tangent (docs/adjoint-guide.md §13)
+      .def("unsteady_adjoint",
+           [](const PySolver& p, const FlatIn<double>& a, const FlatIn<double>& b,
+              const FlatIn<double>& c, const FlatIn<double>& ut, double dissipation, int force_id,
+              std::array<double, 3> force_direction, const FlatIn<double>& fa, const FlatIn<double>& fb,
+              const FlatIn<double>& fc, const FlatIn<double>& fut, double fdissipation, int fforce_id,
+              std::array<double, 3> fforce_direction, const FlatIn<double>& final_adjoint, int steps,
+              int average_from, bool average, int checkpoints, bool gradient) {
+             const auto o = make_objective(a, b, c, ut, dissipation, force_id, force_direction);
+             lattiflow::UnsteadyOptions opt;
+             opt.final_objective = make_objective(fa, fb, fc, fut, fdissipation, fforce_id, fforce_direction);
+             opt.final_adjoint = to_vector(final_adjoint);
+             opt.steps = steps;
+             opt.average_from = average_from;
+             opt.average = average;
+             opt.checkpoints = checkpoints;
+             opt.gradient = gradient;
+             lattiflow::UnsteadyResult r;
+             {
+               nb::gil_scoped_release unlocked;  // as in run()
+               r = p.s().unsteady_adjoint(o, opt);
+             }
+             nb::dict d;
+             d["objective"] = r.objective;
+             d["gradient"] = to_numpy(std::move(r.gradient));
+             d["boundary_gradient"] = to_numpy(std::move(r.boundary_gradient));
+             d["initial"] = to_numpy(std::move(r.initial));
+             d["forward_steps"] = r.forward_steps;
+             d["checkpoints"] = r.checkpoints;
+             return d;
+           })
+      .def("tangent_steps",
+           [](const PySolver& p, const FlatIn<double>& v, int steps, const FlatIn<double>& da,
+              const FlatIn<double>& db) {
+             const auto vv = to_vector(v), dav = to_vector(da), dbv = to_vector(db);
+             std::vector<double> out;
+             {
+               nb::gil_scoped_release unlocked;
+               out = p.s().tangent_steps(vv, steps, dav, dbv);
+             }
+             return to_numpy(std::move(out));
+           })
       .def(
           "write_vtk",
           [](const PySolver& p, const std::string& path, const std::vector<std::string>& fields,

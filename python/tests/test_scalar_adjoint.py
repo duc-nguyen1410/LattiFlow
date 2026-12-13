@@ -1,5 +1,5 @@
 """Steady discrete adjoint with scalars and buoyancy (docs/adjoint-guide.md
-§13): gradients against fourth-order central differences of converged
+§14): gradients against fourth-order central differences of converged
 steady states.
 
 Derivatives of scalar objectives (Nusselt number of a heated wall, mean

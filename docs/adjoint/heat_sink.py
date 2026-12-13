@@ -1,6 +1,6 @@
 """Topology optimization of a heat sink cooled by natural convection, after
 Alexandersen, Aage, Andreasen & Sigmund (2014), section 6.1, with
-lattiflow.heat (docs/adjoint-guide.md §13).
+lattiflow.heat (docs/adjoint-guide.md §14).
 
 Setup of the paper (figure 3, table I): a closed cavity of height H = 4 and
 width W = 7, cold top and side walls (T_w = 0), insulated bottom wall, a

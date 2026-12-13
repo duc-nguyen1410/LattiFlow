@@ -10,7 +10,7 @@ rho and u the density and velocity the collision uses::
 
 with, for solvers with scalars, C_s the value of scalar s, F_s its flux per
 cell (advective + diffusive) and Q the net flux of scalar ``flux_scalar`` from
-boundary ``flux_id`` into the fluid per step (docs/adjoint-guide.md §13).
+boundary ``flux_id`` into the fluid per step (docs/adjoint-guide.md §14).
 
 Use it with :meth:`lattiflow.Solver.objective` and :meth:`lattiflow.Solver.adjoint`.
 The builders below give the common ones (lattice units throughout).
@@ -151,7 +151,7 @@ def velocity_target(target, weight) -> Objective:
                      u_target=np.asarray(target, dtype=np.float64))
 
 
-# ---- scalar objectives (solvers with scalars; docs/adjoint-guide.md §13) ----
+# ---- scalar objectives (solvers with scalars; docs/adjoint-guide.md §14) ----
 def _scalar_weight(solver, s: int, w) -> np.ndarray:
     out = np.zeros((solver.num_scalars,) + tuple(solver.shape))
     out[s] = w
