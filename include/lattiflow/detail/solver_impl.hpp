@@ -173,12 +173,19 @@ class KokkosSolver final : public Solver {
            scalars_.size() * scalar_bytes() + (phase_on_ ? phase_bytes() : 0);
   }
 
+  // The Brinkman field if set (the fills keep f^eq(rho, u) in its cells, whose
+  // velocity has its own correction), else an empty view.
+  auto brinkman_skip() const {
+    using A = std::decay_t<decltype(adj_.alpha_view(cfg_))>;
+    return adj_.active() ? A(adj_.alpha_view(cfg_)) : A();
+  }
+
   // ---- initial state -----------------------------------------------------
   void set_uniform(double rho, double ux, double uy, double uz) override {
     if (phase_on_) throw std::logic_error("lattiflow::set_uniform: with a phase field use set_phase()");
     if (S::dim == 2) uz = 0.0;
     state_forcing_ = forcing();
-    fill_uniform<S, Exec>(f_, f_next_, flags_, state_forcing_, rho, ux, uy, uz);
+    fill_uniform<S, Exec>(f_, f_next_, flags_, state_forcing_, brinkman_skip(), rho, ux, uy, uz);
     Kokkos::fence();
     time_step_ = 0;
   }
@@ -199,7 +206,7 @@ class KokkosSolver final : public Solver {
     auto d_rho = Kokkos::create_mirror_view_and_copy(Mem(), h_rho);
     auto d_u = Kokkos::create_mirror_view_and_copy(Mem(), h_u);
     state_forcing_ = forcing();
-    fill_from_fields<S, Exec>(f_, f_next_, flags_, state_forcing_, d_rho, d_u);
+    fill_from_fields<S, Exec>(f_, f_next_, flags_, state_forcing_, brinkman_skip(), d_rho, d_u);
     Kokkos::fence();
     time_step_ = 0;
   }

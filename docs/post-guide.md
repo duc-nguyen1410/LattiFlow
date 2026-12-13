@@ -349,7 +349,7 @@ $$R = \mathrm{sign}(\omega)\,\max\left(|\omega| - \sqrt2 |S|,\, 0\right).$$
 
 And $\Omega > \tfrac12 \iff |W|^2 > |S|^2 + \varepsilon$, i.e. $Q > \varepsilon/2$.
 In 2D the criteria differ only in scaling and threshold: Q, Δ and R mark the
-same cells. Part (d) of `vortex_criteria.py` checks $\Delta = (Q/3)^3$ (2.0e-16)
+same cells. Part (d) of `vortex_criteria.py` checks $\Delta = (Q/3)^3$ (6.6e-16)
 and the formula for $R$ (1.5e-15) on a discretely divergence-free field.
 (Build it from a stream function with the code's own differences: an
 analytic divergence-free field is not divergence-free under the central

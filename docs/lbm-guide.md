@@ -457,11 +457,12 @@ D2Q9  grid (7, 5)
    4. populations after  1 step(s) - NumPy                2.8e-16  ok
    4. populations after 20 step(s) - NumPy                3.3e-16  ok
    5. velocity() - (sum c f* - F/2)/rho                   3.5e-18  ok
-   6. uniform force: u - (u0 + (n - 1/2) F)               1.2e-16  ok
+   6. uniform force: velocity() after set_uniform - u0    6.9e-18  ok
+   6. uniform force: u - (u0 + n F)                       7.3e-17  ok
 D3Q19  grid (5, 4, 3)
-   ... the same 14 lines, all ok, largest 4.4e-16; third-moment ratio 0.41
+   ... the same 15 lines, all ok, largest 4.4e-16; third-moment ratio 0.41
 D3Q27  grid (5, 4, 3)
-   ... the same 14 lines, all ok, largest 4.4e-16; third-moment ratio 0.82
+   ... the same 15 lines, all ok, largest 4.4e-16; third-moment ratio 0.82
 all checks match to round-off
 ```
 
@@ -1272,10 +1273,10 @@ tau = 1.0  steps =   311  nu measured = 0.166795  cs^2 (tau - 1/2) = 0.166667  c
   subtract $\mathbf F/2$ from $\sum_i\mathbf c_i f_i^*$ (the stored
   populations are post-collision, §4.3), or you are off by $\mathbf F/2$.
 - **Initial state with a force.** `set_uniform` and `set_fields(rho, u)` store
-  $f^{eq}(\rho,\mathbf u + \mathbf F/2\rho)$ in fluid cells (walls and porous
-  cells: $f^{eq}(\rho,\mathbf u)$), so `velocity()` right after them returns
-  $\mathbf u$ (§7.4). Set the force before them; a force set afterwards is
-  not included.
+  $f^{eq}(\rho,\mathbf u + \mathbf F/2\rho)$ in fluid cells (walls, porous
+  zones and Brinkman-field cells: $f^{eq}(\rho,\mathbf u)$), so `velocity()`
+  right after them returns $\mathbf u$ in fluid cells (§7.4). Set the force
+  before them; a force set afterwards is not included.
 - **Which force the outputs use.** `velocity()`, `density()`, probes and the
   derived fields subtract $\mathbf F/2$ with the force that belongs to the
   stored populations: that of the last step, or after `set_uniform`,
