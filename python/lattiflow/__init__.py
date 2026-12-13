@@ -704,6 +704,62 @@ class Solver:
         p, a, b = self._c.adjoint_step(w, part)
         return p.reshape(*self.shape, p.size // self.num_cells), a.reshape(self.shape), b.reshape(256, 4)
 
+    # ---- unsteady adjoint (docs/adjoint-guide.md §13) ------------------------
+    def unsteady_adjoint(self, objective=None, steps: int = 1, average_from: int = 1,
+                         average: bool = True, final=None, final_adjoint=None,
+                         checkpoints: int = 20, gradient: bool = True) -> dict:
+        """Gradient of an objective collected over ``steps`` = N time steps from
+        the current state (which is not changed)::
+
+            J = s * sum_{n=average_from}^{N} j(state n) + final(state N) + <final_adjoint, f*_N>
+
+        ``objective`` (j) and ``final`` are :class:`lattiflow.adjoint.Objective`
+        (``None``: none), evaluated as :meth:`objective` does after each step;
+        s = 1/(N - average_from + 1) if ``average`` (a time average), else 1.
+        ``final_adjoint``: a cotangent of the final populations, shape
+        ``(*shape, q)``. ``checkpoints``: states kept in memory (binomial
+        checkpointing; ``>= steps + 1`` keeps all, no recomputation).
+        ``gradient=False`` computes J only.
+
+        Returns a dict: ``objective`` (J), ``gradient`` (dJ/dalpha, shape
+        ``shape``), ``boundary_gradient`` (256, 4), ``initial`` (dJ/d initial
+        populations, shape ``(*shape, q)``), ``forward_steps`` (time steps run,
+        recomputations included) and ``checkpoints`` (states stored)."""
+        from .adjoint import Objective
+        none = Objective()
+        o = (objective or none)._args(self)
+        f = (final or none)._args(self)
+        w = _np.zeros(0) if final_adjoint is None else _np.ascontiguousarray(
+            final_adjoint, dtype=_np.float64).ravel()
+        r = self._c.unsteady_adjoint(*o, *f, w, int(steps), int(average_from), bool(average),
+                                     int(checkpoints), bool(gradient))
+        if gradient:
+            r["gradient"] = r["gradient"].reshape(self.shape)
+            r["boundary_gradient"] = r["boundary_gradient"].reshape(256, 4)
+            r["initial"] = r["initial"].reshape(*self.shape, r["initial"].size // self.num_cells)
+        return r
+
+    def tangent_steps(self, v, steps: int, dalpha=None, dboundary=None) -> _np.ndarray:
+        """The N-step tangent: the change of the populations after ``steps``
+        steps from the current state (which is not changed) for a change ``v``
+        of the populations (shape ``(*shape, q)``; boundary cells ignored),
+        ``dalpha`` of the Brinkman field and ``dboundary`` (256, 4) of the
+        boundary values. Exact (forward-mode differentiation of the step)."""
+        v = _np.ascontiguousarray(v, dtype=_np.float64).ravel()
+        da = _np.zeros(0) if dalpha is None else _np.ascontiguousarray(dalpha, dtype=_np.float64).ravel()
+        db = _np.zeros(0) if dboundary is None else _np.ascontiguousarray(dboundary, dtype=_np.float64).ravel()
+        out = self._c.tangent_steps(v, int(steps), da, db)
+        return out.reshape(*self.shape, out.size // self.num_cells)
+
+    def adjoint_steps(self, w, steps: int, checkpoints: int = 20):
+        """Transpose of :meth:`tangent_steps` (a vector-Jacobian product of the
+        N-step map): returns ``(populations, alpha, boundary)``, the adjoints of
+        the initial populations, of the Brinkman field and of the boundary values
+        (256, 4) for an adjoint ``w`` of the final populations."""
+        r = self.unsteady_adjoint(None, steps, average_from=steps, final_adjoint=w,
+                                  checkpoints=checkpoints)
+        return r["initial"], r["gradient"], r["boundary_gradient"]
+
     @property
     def gravity(self) -> tuple[float, ...]:
         """Gravity vector for buoyancy, e.g. ``(0, -1e-4)``; with a phase field

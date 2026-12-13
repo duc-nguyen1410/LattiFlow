@@ -1,4 +1,4 @@
-# Discrete adjoint — `detail/adjoint_cell.hpp`, `adjoint_step.hpp`, `adjoint_solver.hpp`
+# Discrete adjoint — `detail/adjoint_cell.hpp`, `adjoint_step.hpp`, `adjoint_solver.hpp`, `unsteady_adjoint.hpp`
 
 [← index](README.md) · theory: [adjoint guide](../adjoint-guide.md) · use: [guide §12](../adjoint-guide.md#12-how-to-use-it-in-lattiflow)
 
@@ -143,6 +143,35 @@ mass. Derivatives with respect to boundary values that change the mass
 (normal inflow without an outlet pressure) are then not meaningful;
 `AdjointResult::mass_mode` says when this applies.
 
+## The unsteady adjoint — `UnsteadyAdjoint` (`unsteady_adjoint.hpp`)
+
+Theory and checks: [guide §13](../adjoint-guide.md#13-unsteady-adjoint-and-checkpointing).
+From the current state $f^*_0$, $N$ steps of `BrinkmanStep` in double and
+$J = s\sum_{n=n_0}^N j(f^*_n) + j_T(f^*_N) + \langle w_T, f^*_N\rangle$.
+
+1. Copy $f^*_0$ into slot 0. Walk the binomial schedule (`revolve_split`): a
+   stack of segments $(a, b, \text{slot})$; a segment of more than one state
+   runs $j$ steps from its slot into the next slot and splits; with no free
+   slot it runs from its slot to every state.
+2. Visit state $n$ (in the order $N, \dots, 0$): `BrinkmanStep` in mode `Pull`
+   gives $P(f^*_n)$; `ObjectiveSum` adds $j_n$ to $J$; `ObjectiveSeed` gives
+   $g_{\text{pre}}, g_{\text{post}}$, $\partial j_n/\partial\alpha$ and the force
+   term's $\partial j_n/\partial p$ (with the objective pre-scaled by $s$;
+   a final objective is seeded into second buffers and added; $w_T$ is added
+   to $g_{\text{post}}$); then `AdjointCollide` ($\nu$, $C_\alpha^{\mathsf T}\lambda_{n+1}$
+   added to the $\alpha$ gradient) and `AdjointStream` ($\lambda_n$, boundary
+   gradient) with the forward state of step $n$.
+3. Return $J$, $dJ/d\alpha$, $dJ/dp$ and $\lambda_0 = dJ/df^*_0$.
+
+`gradient = false` runs forward once and only sums $J$. The force term on a
+moving wall with balanced links takes its density from $f^*$ (as
+`ObjectiveSum`), which matters away from a steady state, where
+$\sum_i P(f^*)_i \ne \sum_i f^*_i$ locally.
+
+`tangent()` (`Solver::tangent_steps`) packs the state with the perturbation
+(zero on boundary cells) as `Dual` numbers and runs `BrinkmanStep` $N$ times:
+the exact $N$-step tangent, against which the unsteady adjoint is tested.
+
 ## Checks — `tests/test_adjoint.cpp`, `python/tests/test_adjoint.py`
 
 * dot-product tests $\langle Jv, w\rangle = \langle v, J^{\mathsf T}w\rangle$
@@ -152,7 +181,12 @@ mass. Derivatives with respect to boundary values that change the mass
   zone, and Darcy flow $u = F/(\rho\alpha)$;
 * one adjoint step against an independent NumPy reference
   ([../adjoint/adjoint_step_check.py](../adjoint/adjoint_step_check.py));
-* steady gradients against central finite differences of steady states.
+* steady gradients against central finite differences of steady states;
+* unsteady (`tests/test_unsteady_adjoint.cpp`, `python/tests/test_unsteady_adjoint.py`):
+  $N$-step dot-product tests of `tangent_steps` against `unsteady_adjoint`
+  (CPU and GPU), checkpointed against stored gradients, the number of forward
+  steps against the binomial optimum, gradients of time averages against
+  finite differences, the ECS optimal perturbation against a dense SVD.
 
 Results: see [guide §12](../adjoint-guide.md#12-how-to-use-it-in-lattiflow).
 

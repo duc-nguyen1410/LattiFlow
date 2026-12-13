@@ -9,9 +9,10 @@ implements every formula and checks the result against finite differences
 and the complex-step derivative.
 
 > **Status.** Lattiflow has a discrete adjoint for the uniform `Solver`
-> (roadmap Wave F, steps 1–3): a Brinkman design field, the steady adjoint
-> with gradients for several objectives, and a topology optimization driver.
-> §12 shows how to use it; [algorithms/adjoint.md](algorithms/adjoint.md)
+> (roadmap Wave F, steps 1–4): a Brinkman design field, the steady adjoint
+> with gradients for several objectives, a topology optimization driver, and
+> the unsteady adjoint with checkpointing (time-averaged objectives, the
+> vector-Jacobian product of the flow map). §12 and §13 show how to use them; [algorithms/adjoint.md](algorithms/adjoint.md)
 > explains the kernels. The demo below is a stand-alone NumPy code (D2Q9,
 > about 150 lines) that teaches the method; its model (collide then stream,
 > a velocity-shift drag) differs in detail from Lattiflow's.
@@ -33,8 +34,9 @@ python docs/adjoint/adjoint_demo.py      # needs numpy and matplotlib; about 3 s
 9. [Using the gradient: topology optimization](#9-using-the-gradient-topology-optimization)
 10. [Pitfalls](#10-pitfalls)
 11. [Discrete vs continuous adjoint, and automatic differentiation](#11-discrete-vs-continuous-adjoint-and-automatic-differentiation)
-12. [Plan for Lattiflow](#12-plan-for-lattiflow)
-13. [References](#13-references)
+12. [How to use it in Lattiflow](#12-how-to-use-it-in-lattiflow)
+13. [Unsteady adjoint and checkpointing](#13-unsteady-adjoint-and-checkpointing)
+14. [References](#14-references)
 
 ---
 
@@ -528,13 +530,184 @@ while single boundary cells still flickered.
 
 ![Double pipe](adjoint/double_pipe.png)
 
-**Next steps (F4–F6).** Time-dependent adjoint with checkpointing (periodic
-flows, flow control); adjoints of the porous Forchheimer zones, MRT and LES;
-shape sensitivities through interpolated walls or IBM markers; MPI and refined
-grids; optimal perturbations for `lattiflow.ecs` from `tangent_step` /
-`adjoint_step`.
+**Next steps.** The time-dependent adjoint is §13. Still open: adjoints of
+the porous Forchheimer zones, MRT and LES; shape sensitivities through
+interpolated walls or IBM markers; MPI and refined grids.
 
-## 13. References
+## 13. Unsteady adjoint and checkpointing
+
+§3 is the adjoint of $N$ time steps; §12 solved only its steady limit. For an
+unsteady flow, a periodic wake or a transient, the objective is collected
+along the run, and the adjoint has to run backwards through the stored or
+recomputed forward states (§7). `Solver.unsteady_adjoint` does this.
+
+### 13.1 The objective and its adjoint, as the code computes them
+
+Lattiflow's state is the post-collision population $f^*$ (what `populations()`
+returns), and one step is $f^*_{n+1} = \Phi(f^*_n) = C\big(P(f^*_n), \alpha\big)$,
+with $P$ the streaming and boundaries and $C$ the Brinkman collision
+([algorithms/adjoint.md](algorithms/adjoint.md)). From the current state
+$f^*_0$ the solver runs $N$ steps and takes
+
+$$
+J = s\sum_{n=n_0}^{N} j(f^*_n) \;+\; j_T(f^*_N) \;+\; \langle w_T, f^*_N\rangle ,
+\qquad s = \frac{1}{N - n_0 + 1}\ \text{(an average) or } 1\ \text{(a sum)},
+$$
+
+where $j$ and $j_T$ are objectives of §12, evaluated at the state $f^*_n$
+exactly as `Solver.objective()` evaluates them after `run()`: the per-cell
+terms at the pre-collision populations $P(f^*_n)$, the force term at
+$f^*_n$. $w_T$ is an optional cotangent of the final populations. The
+adjoint $\lambda_n = \partial J/\partial f^*_n$ obeys §3 with these pieces,
+
+$$
+\lambda_{N+1} = 0,\qquad
+\nu_n = C_f^{\mathsf T}\lambda_{n+1} + g_{\text{pre},n},\qquad
+\lambda_n = P_f^{\mathsf T}\nu_n + g_{\text{post},n}\qquad(n = N, \dots, 0),
+$$
+
+with the seeds $g_{\text{pre},n} = \partial j_n/\partial f$ (through $P$) and
+$g_{\text{post},n} = \partial j_n/\partial f^*$ (force term, $w_T$ at
+$n = N$) of the steps that carry an objective, and zero elsewhere. Each line is
+one step of the steady adjoint (the same `AdjointCollide` and `AdjointStream`
+kernels), but at the forward state of step $n$. The gradients collect over the
+steps:
+
+$$
+\frac{dJ}{d\alpha} = \sum_n\Big(\frac{\partial j_n}{\partial\alpha} + C_\alpha^{\mathsf T}\lambda_{n+1}\Big),
+\qquad
+\frac{dJ}{dp} = \sum_n\Big(\frac{\partial j_n}{\partial p} + P_p^{\mathsf T}\nu_n\Big),
+\qquad
+\frac{dJ}{df^*_0} = \lambda_0 ,
+$$
+
+$p$ the boundary values. The last one is the sensitivity to the initial state.
+With no objective and only $w_T$, $\lambda_0 = (\partial f^*_N/\partial f^*_0)^{\mathsf T} w_T$:
+the **vector-Jacobian product** of the $N$-step map, the transpose of the
+$N$-step tangent `tangent_steps` (the step run $N$ times with `Dual` numbers).
+
+Unlike the steady adjoint there is no fixed point to converge and no mass mode
+(§8): the recursion is a finite sum, exact to round-off.
+
+### 13.2 Checkpointing
+
+Step $n$ of the adjoint needs $f^*_n$ (for $P(f^*_n)$, the collision Jacobian,
+the moving-wall and outlet terms), and the adjoint visits $f^*_N, \dots, f^*_0$
+in reverse. Storing all $N + 1$ states costs $N + 1$ population arrays, for
+example 2.5 GB each for D3Q19 on $256^3$ cells (§7). With $K$ stored states,
+binomial checkpointing (Griewank 1992; the *revolve* algorithm of Griewank &
+Walther 2000) recomputes the others with the fewest forward steps:
+
+1. A segment is a range of states $x_a \dots x_{a+l-1}$ still to visit, $x_a$
+   stored, with $c$ free slots. If $l = 1$, visit $x_a$.
+2. Otherwise run $j$ steps from $x_a$, store $x_{a+j}$, then do the segment
+   $(a + j, l - j)$ with $c - 1$ free slots, then $(a, j)$ with $c$.
+3. With $s = c + 1$, $\beta(s, t) = \binom{s+t}{s}$ and $t$ the smallest
+   integer with $\beta(s, t) \ge l$: $j = \max\big(1, \beta(s, t-2), l - \beta(s-1, t)\big)$.
+   (No free slot: run from $x_a$ to every state, $l(l-1)/2$ steps.)
+
+The total is $t(N + 1) - \binom{K + t}{t - 1}$ forward steps, $t$ the smallest
+integer with $\binom{K+t}{t} \ge N + 1$: about $tN$, where $t$ grows only
+like $\log N$ for fixed memory. [`revolve_check.py`](adjoint/revolve_check.py)
+checks the split rule against dynamic programming (optimal in all 2990 cases
+$l \le 300$, $c \le 10$) and the solver's step counts against the formula.
+For $N = 1000$:
+
+| stored states $K$ | 2 | 5 | 10 | 20 | 50 | 1001 |
+|---|---|---|---|---|---|---|
+| forward steps / $N$ | 28.9 | 6.29 | 3.64 | 2.75 | 1.95 | 1.00 |
+
+The adjoint step itself costs about two forward steps (collision and streaming
+transposed, plus the pull $P(f^*_n)$), so with $K = 20$ the whole gradient costs
+about {{COST}} forward runs. The recomputed states are bit-identical to the
+stored ones (same kernels, same inputs), so the gradient does not depend on
+$K$ (checked below). Memory: $K$ states plus eight work arrays of populations.
+
+### 13.3 Checks
+
+| check | result |
+|---|---|
+{{CHECKS}}
+
+![Unsteady cylinder: vorticity and drag sensitivity](adjoint/unsteady_cylinder.png)
+
+*(a) Vorticity at the start of the window. (b) $dJ/d\alpha$ for $J$ the drag
+averaged over {{NWIN}} steps ([unsteady_check.py](adjoint/unsteady_check.py)); the
+porous plate is outlined.* {{FIGNOTE}}
+
+### 13.4 Usage
+
+```python
+import numpy as np
+import lattiflow as lf
+from lattiflow import adjoint as adj
+
+sim = lf.Solver((200, 50), tau=0.524, collision="trt")
+wall, cyl = sim.add_boundary("wall"), sim.add_boundary("wall")
+inlet = sim.add_boundary("velocity", velocity=(0.08, 0))
+outlet = sim.add_boundary("pressure", density=1.0)
+X, Y = np.indices(sim.shape)
+g = np.zeros(sim.shape, np.uint8)
+g[:, 0] = g[:, -1] = wall
+g[0, 1:-1], g[-1, 1:-1] = inlet, outlet
+g[(X - 50) ** 2 + (Y - 25.5) ** 2 <= 25] = cyl
+sim.geometry = g
+sim.set_brinkman(np.zeros(sim.shape))     # the design field (here zero)
+sim.set_uniform(1.0, (0.08, 0))
+sim.run(30000)                            # a periodic wake
+
+J = adj.force(cyl, (1, 0))                # drag
+r = sim.unsteady_adjoint(J, steps=1200, average_from=1, checkpoints=20)
+r["objective"]            # drag averaged over steps 1..1200 from the current state
+r["gradient"]             # dJ/dalpha, shape sim.shape
+r["boundary_gradient"][inlet, 0]          # dJ/d(inlet u_x)
+r["initial"]              # dJ/d(current populations), shape (*sim.shape, 9)
+r["forward_steps"]        # forward steps including recomputation
+```
+
+The solver state is not changed. Options: `average=False` for a sum,
+`final=` an objective of the last state, `final_adjoint=` a cotangent of the
+last populations, `gradient=False` for $J$ alone (one forward run, nothing
+stored; this is what finite-difference checks should call). The linear maps:
+
+```python
+v = np.random.rand(*sim.shape, 9)
+jv = sim.tangent_steps(v, 50)                       # (dF^50) v, exact
+lam, dalpha, dbound = sim.adjoint_steps(jv, 50)     # (dF^50)^T w, w = jv
+```
+
+and, for exact coherent structures ([`lattiflow.ecs`](../python/lattiflow/ecs.py)),
+on the active-cell state vector of a `FlowMap`:
+
+```python
+from lattiflow import ecs
+fmap = ecs.FlowMap(sim)
+x = fmap.state()
+jv = ecs.tangent(fmap, x, v_state, 51)              # exact JVP (jacobian_vector is by differences)
+jtw = ecs.vector_jacobian(fmap, x, w_state, 51)     # VJP, the transpose
+opt = ecs.optimal_perturbation(fmap, x, 51)         # transient growth: largest singular value
+opt.gain, opt.v                                     # of dF^51 by power iteration on J^T J
+```
+
+{{ECSNOTE}}
+
+**Limits.** The same features as the steady adjoint (§12): one device, BGK or
+TRT, walls, moving walls, velocity inlets, pressure outlets, a uniform body
+force and the Brinkman field; everything else raises. The flow only: scalars
+have no adjoint yet, so `ecs.tangent`/`vector_jacobian` raise for a `FlowMap`
+with scalars. The forward map of the adjoint is the Brinkman step in double
+precision; `run()` without `set_brinkman` uses the ordinary kernel, which
+agrees to round-off ($\sim 10^{-12}$ relative in velocity after 50 steps,
+`tests/test_adjoint.cpp`), and a single-precision build differs from it at
+single precision. Parameters are the Brinkman field, boundary values and the
+initial state; $\tau$ and the body force are not differentiated. The time
+window is in steps; for a periodic flow average over whole periods (§10), and
+for chaotic flows the adjoint grows exponentially with $N$ (§10).
+Checkpoints live in device memory; the binomial schedule here is the offline
+one (the number of steps is known in advance), not the online variants for an
+unknown $N$.
+
+## 14. References
 
 - Alexandersen J. (2023) A detailed introduction to density-based topology
   optimisation of fluid flow problems with implementation in MATLAB. Struct.
@@ -542,6 +715,9 @@ grids; optimal perturbations for `lattiflow.ecs` from `tangent_step` /
 - Borrvall T., Petersson J. (2003) Topology optimization of fluids in Stokes
   flow. *Int. J. Numer. Methods Fluids* 41, 77–107. doi:10.1002/fld.426
   (title, authors and DOI checked; volume and pages from memory).
+- Griewank A. (1992) Achieving logarithmic growth of temporal and spatial
+  complexity in reverse automatic differentiation. *Optim. Methods Softw.* 1,
+  35–54. (From memory, unverified.)
 - Griewank A., Walther A. (2000) Algorithm 799: revolve: an implementation of
   checkpointing for the reverse or adjoint mode of computational
   differentiation. *ACM Trans. Math. Softw.* 26, 19–45. (From memory,

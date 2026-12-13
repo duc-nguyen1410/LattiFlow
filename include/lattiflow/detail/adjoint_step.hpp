@@ -290,12 +290,14 @@ struct ObjectiveSum {
   }
 };
 
-// Seeds of the steady adjoint: gpre = dJ/df_pre, gpost = dJ/df*,
+// Seeds of the adjoint: gpre = dJ/df_pre, gpost = dJ/df*,
 // galpha = dJ/dalpha (explicit), bgrad += dJ/d boundary values (force term).
-template <class S, class DView, class FlagView, class TableView, class AView, class BView, class Obj>
+template <class S, class DView, class FView, class FlagView, class TableView, class AView, class BView,
+          class Obj>
 struct ObjectiveSeed {
   using Layout = typename DView::array_layout;
   DView fpre, gpre, gpost;
+  FView f;  // the state f* (moving-wall density of the force term, as ObjectiveSum)
   FlagView flags;
   TableView table;
   AView alpha, galpha;
@@ -318,8 +320,7 @@ struct ObjectiveSeed {
     galpha(x, y, z) = ab;
     if (obj.force_id == 0) return;
     const BcEntry<double> b = table(obj.force_id);
-    // a moving wall with balanced links: rho_w = rho(x) (see ObjectiveSum); the
-    // collision conserves mass, so sum_j f_pre,j = sum_j f*_j
+    // a moving wall with balanced links: rho_w = rho(x) = sum_j f*_j (see ObjectiveSum)
     const bool local = b.local_rho && moving_links_balanced<S>(table, [&](int i) {
       return flags(wrap(x - S::cx(i), nx), wrap(y - S::cy(i), ny),
                    S::dim == 3 ? wrap(z - S::cz(i), nz) : 0);
@@ -327,7 +328,7 @@ struct ObjectiveSeed {
     double rho_w = b.rho;
     if (local) {
       rho_w = 0;
-      for (int j = 0; j < S::Q; ++j) rho_w += fpre(x, y, z, j);
+      for (int j = 0; j < S::Q; ++j) rho_w += f(x, y, z, j);
     }
     for (int k = 1; k < S::Q; ++k) {
       const int xn = wrap(x + S::cx(k), nx), yn = wrap(y + S::cy(k), ny);

@@ -46,6 +46,7 @@
 #include <utility>
 
 #include "lattiflow/detail/adjoint_solver.hpp"
+#include "lattiflow/detail/unsteady_adjoint.hpp"
 #include "lattiflow/detail/boundary.hpp"
 #include "lattiflow/detail/boundary_table.hpp"
 #include "lattiflow/detail/collision.hpp"
@@ -1381,6 +1382,14 @@ class KokkosSolver final : public Solver {
   }
   AdjointStep adjoint_step(const std::vector<double>& w, const std::string& part) const override {
     return adj_.adjoint_step(adjoint_flow(), w, part);
+  }
+  UnsteadyResult unsteady_adjoint(const Objective& obj, const UnsteadyOptions& options) const override {
+    return UnsteadyAdjoint<S, Exec, Real>::run(adj_, adjoint_flow(), obj, options);
+  }
+  std::vector<double> tangent_steps(const std::vector<double>& v, int steps,
+                                    const std::vector<double>& dalpha,
+                                    const std::vector<double>& dboundary) const override {
+    return UnsteadyAdjoint<S, Exec, Real>::tangent(adj_, adjoint_flow(), v, steps, dalpha, dboundary);
   }
 
  private:

@@ -295,6 +295,67 @@ def jacobian_vector(fmap, x, v, steps, fx=None, eps=1e-7):
     return (fmap(x + h * v, steps) - fx) / h
 
 
+def _full(fmap, v):
+    """Flow state v (active cells) as populations on the full grid, 0 elsewhere."""
+    if len(fmap.fields) > 1:
+        raise NotImplementedError("the exact tangent and adjoint cover the flow only (no scalars)")
+    p = _np.zeros(fmap._full[-1].shape)
+    p[fmap.active] = _host(v).reshape(-1, p.shape[-1])
+    return p
+
+
+def tangent(fmap, x, v, steps):
+    """DF^steps(x) v, exact: forward-mode differentiation of the time step
+    (:meth:`lattiflow.Solver.tangent_steps`), the counterpart of
+    :func:`jacobian_vector` without its finite-difference error."""
+    fmap.set_state(x)
+    out = fmap.solver.tangent_steps(_full(fmap, v), int(steps))
+    return _xp(v).asarray(out[fmap.active].ravel())
+
+
+def vector_jacobian(fmap, x, w, steps, checkpoints=20):
+    """(DF^steps(x))^T w: the transpose of :func:`tangent`, by the unsteady
+    discrete adjoint (:meth:`lattiflow.Solver.adjoint_steps`, binomial
+    checkpointing with ``checkpoints`` stored states). Same array type as w."""
+    fmap.set_state(x)
+    lam, _, _ = fmap.solver.adjoint_steps(_full(fmap, w), int(steps), checkpoints=checkpoints)
+    return _xp(w).asarray(lam[fmap.active].ravel())
+
+
+@dataclass
+class OptimalPerturbation:
+    gain: float            # largest singular value of DF^steps(x): max |DF v| / |v|
+    v: _np.ndarray         # optimal initial perturbation, |v| = 1
+    response: _np.ndarray  # DF^steps(x) v
+    history: list          # gain estimate per iteration
+    converged: bool
+
+
+def optimal_perturbation(fmap, x, steps, max_iter=50, tol=1e-8, checkpoints=20, seed=0):
+    """Transient growth: the largest singular value of the linearized flow map
+    DF^steps(x) and its right singular vector (Euclidean norm of the
+    populations), by power iteration on (DF)^T DF with :func:`tangent` and
+    :func:`vector_jacobian`. In a closed domain the total-mass component is
+    projected out (:meth:`FlowMap.project`)."""
+    rng = _np.random.default_rng(seed)
+    v = _host(fmap.project(rng.standard_normal(fmap.n_flow)))
+    v /= _np.linalg.norm(v)
+    history, gain, converged = [], 0.0, False
+    for _ in range(max_iter):
+        jv = tangent(fmap, x, v, steps)
+        u = _host(fmap.project(vector_jacobian(fmap, x, jv, steps, checkpoints)))
+        sigma = float(_np.sqrt(abs(_np.dot(u, v))))  # sqrt(v^T J^T J v), v normalised
+        history.append(sigma)
+        v = u / _np.linalg.norm(u)
+        if gain > 0 and abs(sigma - gain) <= tol * sigma:
+            converged = True
+            gain = sigma
+            break
+        gain = sigma
+    jv = tangent(fmap, x, v, steps)
+    return OptimalPerturbation(float(_np.linalg.norm(jv)), v, jv, history, converged)
+
+
 # ----------------------------------------------------------------------
 # GMRES with hookstep and trust region (port of DECS ecs_core/krylov.py)
 # ----------------------------------------------------------------------
