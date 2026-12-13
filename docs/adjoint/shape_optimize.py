@@ -1,0 +1,171 @@
+"""Drag minimization of a 2D body at fixed area with the shape adjoint
+(docs/adjoint-guide.md "Shape sensitivities").
+
+The body is a radial Fourier curve r(theta) = r0 + sum_{k=2..K} a_k cos k theta
+(symmetric about the flow axis), r0 set by the fixed area pi D^2 / 4, held by
+IBM markers. Each iteration: steady flow (warm start), steady adjoint of the
+x-force on the markers, dJ/da by the chain rule (lattiflow.shape), one L-BFGS-B
+step (scipy). Cases:
+
+  stokes  Re = 0.5 in a large box (velocity U on the inlet, top and bottom,
+          pressure outlet): the minimum-drag profile of Pironneau (1973), a
+          fore-aft symmetric body with wedge-like ends
+  re40    Re = 40 channel-free cylinder benchmark set-up (400 x 200, D = 20):
+          drag of the cylinder-derived body
+
+Run from the repository root:
+    PYTHONPATH=build/release/python python docs/adjoint/shape_optimize.py stokes
+    PYTHONPATH=build/release/python python docs/adjoint/shape_optimize.py re40
+    PYTHONPATH=build/release/python python docs/adjoint/shape_optimize.py --plot
+Writes docs/adjoint/shape_<case>.npz / .log and docs/adjoint/shape_optimization.png.
+"""
+import os
+import sys
+import time
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+CASES = {
+    #          grid        D    U      tau    centre x  modes markers iterations
+    "stokes": dict(shape=(320, 240), D=24.0, U=0.004, tau=1.0, cx=160.0, K=10, n=240, iters=40),
+    "re40": dict(shape=(400, 200), D=20.0, U=0.05, tau=0.575, cx=100.0, K=10, n=200, iters=40),
+}
+
+
+def setup(c):
+    import lattiflow
+    s = lattiflow.Solver(c["shape"], tau=c["tau"], collision="trt")
+    U = c["U"]
+    inlet = s.add_boundary("velocity", velocity=(U, 0, 0))
+    outlet = s.add_boundary("pressure", density=1.0)
+    g = np.zeros(c["shape"], np.uint8)
+    g[:, 0] = g[:, -1] = inlet      # far field: free stream on top and bottom
+    g[0, :] = inlet
+    g[-1, 1:-1] = outlet
+    s.geometry = g
+    s.set_uniform(1.0, (U, 0, 0))
+    return s
+
+
+def steady(s, chunk=2000, tol=1e-10, max_steps=2000000):
+    prev = s.velocity()
+    for k in range(max_steps // chunk):
+        s.run(chunk)
+        u = s.velocity()
+        if np.abs(u - prev).max() <= tol * np.abs(u).max():
+            return (k + 1) * chunk
+        prev = u
+    raise RuntimeError("no steady state")
+
+
+def run(case):
+    from scipy.optimize import minimize
+    from lattiflow import shape as sh
+    c = CASES[case]
+    D, U = c["D"], c["U"]
+    ny = c["shape"][1]
+    fs = sh.FourierShape(center=(c["cx"], ny / 2), modes=c["K"], area=np.pi * D**2 / 4, n_markers=c["n"])
+    na = c["K"] - 1               # cos modes a_2..a_K; sin modes b_k = 0 (symmetric body)
+    s = setup(c)
+    nu = (c["tau"] - 0.5) / 3
+    scale = 0.5 * U**2 * D        # drag coefficient C_D = F / (rho U^2 D / 2)
+    hist = []
+    log = open(os.path.join(HERE, f"shape_{case}.log"), "w")
+
+    def say(m):
+        print(m, flush=True)
+        log.write(m + "\n")
+        log.flush()
+
+    say(f"{case}: Re = {U * D / nu:.2f}, grid {c['shape']}, D = {D}, {fs.n} markers, modes 2..{c['K']}")
+    last = {}
+
+    def fun(a):
+        p = np.concatenate([a, np.zeros(na)])
+        X, w, _, _ = fs.markers(p)
+        sh.set_markers(s, X, w)
+        t0 = time.time()
+        n = steady(s)
+        r = sh.adjoint(s, marker_force=(1, 0), tolerance=1e-8, check_every=500)
+        g = fs.gradient(p, r)[:na]
+        cd = r["objective"] / scale
+        hist.append(dict(a=a.copy(), cd=cd, steps=n, adjoint_steps=r["steps"], gnorm=np.linalg.norm(g) / scale))
+        say(f"  eval {len(hist):3d}  C_D = {cd:.6f}  |dC_D/da| = {np.linalg.norm(g) / scale:.3e}  "
+            f"flow {n} + adjoint {r['steps']} steps  {time.time() - t0:.0f} s")
+        last.update(state=s.populations())
+        return cd, g / scale
+
+    a0 = np.zeros(na)
+    lim = 0.3 * D / 2
+    res = minimize(fun, a0, jac=True, method="L-BFGS-B", bounds=[(-lim, lim)] * na,
+                   options=dict(maxiter=c["iters"], gtol=1e-6, ftol=1e-7))
+    say(f"  {res.message}; C_D {hist[0]['cd']:.6f} -> {res.fun:.6f}")
+    p = np.concatenate([res.x, np.zeros(na)])
+    angle = tip_angles(fs, p)
+    say(f"  tip angles (front, back): {angle[0]:.1f}, {angle[1]:.1f} degrees")
+    np.savez(os.path.join(HERE, f"shape_{case}.npz"), a=res.x, a0=a0, cd=[h["cd"] for h in hist],
+             steps=[h["steps"] for h in hist], adjoint_steps=[h["adjoint_steps"] for h in hist],
+             D=D, U=U, nu=nu, K=c["K"], center=fs.center, area=fs.area, angles=angle,
+             ux=s.velocity()[0], uy=s.velocity()[1])
+    log.close()
+
+
+def tip_angles(fs, p, lo=0.05, hi=0.25):
+    """Included angle at the front (theta = pi) and back (theta = 0) tips, from
+    straight-line fits of the upper surface between lo and hi body lengths
+    from the tip (the curve is smooth; this measures the wedge of the ends)."""
+    x, y = fs.curve(p, 4000)
+    x, y = x - fs.center[0], y - fs.center[1]
+    up = y >= 0
+    xu, yu = x[up], y[up]
+    L = x.max() - x.min()
+    out = []
+    for tip, sgn in ((x.min(), 1), (x.max(), -1)):
+        d = sgn * (xu - tip)
+        m = (d > lo * L) & (d < hi * L)
+        slope = np.polyfit(d[m], yu[m], 1)[0]
+        out.append(2 * np.degrees(np.arctan(slope)))
+    return out
+
+
+def plot():
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from lattiflow import shape as sh
+    cases = [k for k in CASES if os.path.exists(os.path.join(HERE, f"shape_{k}.npz"))]
+    fig, ax = plt.subplots(2, len(cases), figsize=(4.2 * len(cases), 5.6), squeeze=False)
+    for j, k in enumerate(cases):
+        d = np.load(os.path.join(HERE, f"shape_{k}.npz"))
+        D = float(d["D"])
+        fs = sh.FourierShape(center=(0, 0), modes=int(d["K"]), area=float(d["area"]))
+        na = int(d["K"]) - 1
+        for a, st, lab in ((d["a0"], "--", "initial (cylinder)"), (d["a"], "-", "optimized")):
+            x, y = fs.curve(np.concatenate([a, np.zeros(na)]))
+            ax[0, j].plot(x / D, y / D, st, color="k" if st == "-" else "0.5", label=lab)
+        ax[0, j].set_aspect("equal")
+        ax[0, j].set_xlabel("x / D")
+        ax[0, j].set_ylabel("y / D")
+        re = float(d["U"]) * D / float(d["nu"])
+        ang = d["angles"]
+        ax[0, j].set_title(f"Re = {re:.3g}: tips {ang[0]:.0f}°, {ang[1]:.0f}°")
+        ax[0, j].legend(frameon=False, fontsize=8)
+        cd = d["cd"]
+        ax[1, j].plot(np.arange(1, len(cd) + 1), cd, "o-", ms=3, color="k")
+        ax[1, j].set_xlabel("flow + adjoint solve")
+        ax[1, j].set_ylabel("drag coefficient $C_D$")
+    fig.tight_layout()
+    out = os.path.join(HERE, "shape_optimization.png")
+    fig.savefig(out, dpi=150)
+    print("wrote", out)
+
+
+if __name__ == "__main__":
+    args = sys.argv[1:]
+    if "--plot" in args:
+        plot()
+    for k in args:
+        if k in CASES:
+            run(k)
