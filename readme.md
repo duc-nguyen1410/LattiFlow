@@ -1,10 +1,30 @@
-# **Lattiflow**: lattice Boltzmann flow solver
+<h1 align="center">Lattiflow</h1>
 
-A fast Lattice Boltzmann solver that runs on GPUs and CPUs through
-[Kokkos](https://kokkos.org), and is meant to be easy to drive: from Python
-with NumPy arrays, or through a small C++ API.
+<p align="center">
+<b>GPU lattice Boltzmann solver for flow physics, stability analysis and optimization,<br>
+driven from Python or C++.</b>
+</p>
 
-**Why Lattiflow**
+<p align="center">
+<a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
+<img alt="C++20" src="https://img.shields.io/badge/C%2B%2B-20-informational.svg">
+<img alt="Python 3.9+" src="https://img.shields.io/badge/python-3.9%2B-informational.svg">
+<img alt="Kokkos 5.1: CUDA and OpenMP" src="https://img.shields.io/badge/Kokkos%205.1-CUDA%20%7C%20OpenMP-informational.svg">
+</p>
+
+Lattiflow solves the lattice Boltzmann equation on GPUs and CPUs through
+[Kokkos](https://kokkos.org). Besides time stepping, it finds steady states and
+periodic orbits, their stability and how they change with a parameter, and
+computes gradients for optimization, all with the solver running on the
+device. It is driven from Python with NumPy arrays or through a small C++ API.
+
+| | |
+|---|---|
+| **Start** | [Highlights](#highlights) · [Quick start](#quick-start) · [Showcase](#showcase) · [Features](#features) · [Installation](#installation) |
+| **Use** | [Python](#using-it-from-python) · [C++ and MPI](#using-it-from-c) · [ParaView output](#output-for-paraview) · [Post-processing](#post-processing) · [Scalars](#scalars-temperature-salinity-concentration-dye) · [Bodies](#bodies-from-stl-files-and-polygons) · [Porous media](#porous-media) · [Two-phase flow](#two-phase-flow-phase-field) · [Grid refinement](#grid-refinement-research-solver) · [Exact coherent structures](#exact-coherent-structures) · [Adjoint](#adjoint-and-topology-optimization) |
+| **Reference** | [Documentation](#documentation) · [Validation](#validation) · [Performance](#performance) · [Project layout](#project-layout) · [Roadmap](#roadmap) · [License](#license) |
+
+## Highlights
 
 - **Dynamical-systems tools built in.** Newton–Krylov for steady states and
   periodic orbits, Arnoldi stability, continuation in a parameter and
@@ -18,18 +38,24 @@ with NumPy arrays, or through a small C++ API.
 - **Reproducible.** CPU and GPU give bit-identical populations on the tested
   cases; MPI runs match one device bit for bit, and the refined solver matches
   the uniform one bit for bit when nothing is refined.
+- **Gradients and optimization.** A discrete adjoint of the solver gives
+  gradients of drag, pressure drop, dissipation or flow rate with respect to
+  a design field, and drives topology optimization
+  ([adjoint guide](docs/adjoint-guide.md)).
 - **Python and C++ on equal terms.** NumPy in and out, and GPU fields handed to
   CuPy or PyTorch without a copy.
 - **Analysis where the data are.** Derivatives, vortex criteria, time averages,
   spectra and probes are computed on the device
   ([post-processing guide](docs/post-guide.md)).
-- **Broad physics in one solver.** BGK/TRT/MRT collisions with LES, scalars
-  with buoyancy, porous media, two-phase flow (phase field), bodies by
-  interpolated bounce-back or immersed boundaries (moving, or on springs), and
-  static grid refinement.
+- **Broad physics in one solver.** BGK, TRT, MRT and HRR collisions with LES,
+  convective outflow, scalars with buoyancy, porous media, two-phase flow
+  (phase field), bodies by interpolated bounce-back or immersed boundaries
+  (moving, or on springs), and static grid refinement.
 - **Documented down to the derivations.** Guides derive each method and every
   command in them runs from a fresh clone; the numbers come from committed
   scripts.
+
+## Quick start
 
 ```python
 import numpy as np, lattiflow
@@ -52,6 +78,12 @@ u = sim.velocity()                                     # NumPy, shape (2, 800, 2
 *`examples/cylinder.py`, Re = 100: 60 000 steps take about 5 s of solver time on an
 RTX 2000 Ada (single precision, 1 900 MLUPS for flow and dye), 13 s including
 3 000 field copies for the probe.*
+
+This needs the Python package; [Installation](#installation) sets it up;
+[Using it from Python](#using-it-from-python) explains
+the API.
+
+## Showcase
 
 ![Cylinder wake in 2D, Rayleigh–Bénard convection and salt fingers in 3D](docs/lattiflow3d.gif)
 
@@ -81,7 +113,7 @@ python examples/make_3d_animation.py          # docs/lattiflow3d.gif and .mp4
 `python examples/render3d.py build/media/fingers3d` redraws the 3D frames from
 the saved fields (to change colours or opacity) without rerunning.
 
-## Status
+## Features
 
 | | |
 |---|---|
@@ -98,113 +130,15 @@ the saved fields (to change colours or opacity) without rerunning.
 | Two-phase flow | conservative phase field (Allen–Cahn) + velocity-based hydrodynamics (Fakhari et al. 2017): density ratio up to 1000, surface tension, gravity, 90° contact angle at walls; regular `Solver` |
 | Grid refinement | separate `RefinedSolver` (D2Q9, D3Q19, D3Q27): static block-structured refinement, blocks of 16^d (or 32^d, 64^d) cells, any number of levels, boxes and automatic refinement around chosen boundaries, local time stepping; scalars and buoyancy included; immersed (IBM) bodies with prescribed motion ([guide](docs/refined-ibm-guide.md)) |
 | Exact coherent structures | `lattiflow.ecs` (Python): steady states by Newton–Krylov with a hookstep trust region, linear stability by Arnoldi, parameter continuation; Krylov vectors stay on the GPU when CuPy is installed |
+| Adjoint and optimization | `Solver.adjoint()` (Python): discrete adjoint of the uniform solver (BGK / TRT, walls, inlets, outlets), steady gradients of drag, pressure drop, dissipation, flow rate or a velocity target with respect to a Brinkman design field; topology optimization with MMA (`lattiflow.optimize`) |
 | Devices | CUDA GPU and OpenMP CPU, **chosen at run time** in the same build |
 | Interfaces | Python package `lattiflow` (NumPy in/out) and C++ library |
 | Output | VTK ImageData (`.vti`, binary) + `.pvd` time series for ParaView / VisIt |
 | Validation | Taylor–Green, Poiseuille, Couette, lid-driven cavity (Ghia), inlet/outlet channel, cylinder shedding; scalar diffusion, advection–diffusion, conduction, conservation; heated cavity (de Vahl Davis), Rayleigh–Bénard and salt-finger onset; Laplace law, layered Poiseuille, Rayleigh–Taylor, rising bubble (Hysing) |
 
-### Roadmap
-1. ~~Library + runtime device/lattice/precision selection + MLUPS timing~~ (done)
-2. ~~Walls, inlets/outlets, body force; Poiseuille + cavity validation~~ (done)
-3. ~~Python package: `pip install`, NumPy in/out~~ (done) · ~~zero-copy GPU
-   arrays for CuPy/PyTorch, point probes (avoid copying whole fields)~~ (done;
-   `RefinedSolver`: one level at a time)
-4. ~~VTK output for ParaView~~ (done) · possible later: compressed / parallel (MPI) VTK files
-5. ~~Scalar transport on D2Q5 / D3Q7, carried by the flow~~ (done) ·
-   ~~Boussinesq buoyancy with several scalars (thermal and double-diffusive
-   convection)~~ (done) · ~~scalars fused into the flow kernel~~ (done) ·
-   possible next: a second-order outflow condition
-6. Static grid refinement (`RefinedSolver`): ~~2D, blocks + halo, several levels,
-   boxes + refine-near-boundaries, validated~~ (done) · ~~3D (D3Q19 / D3Q27)~~
-   (done) · ~~scalars and buoyancy on refined grids~~ (done) · ~~VTK output
-   (one ImageData per level, hidden ghost cells)~~ (done) · ~~TRT / MRT /
-   Smagorinsky LES, zero-copy arrays and probes~~ (done) · ~~IBM bodies with
-   prescribed motion~~ (done) · next: spring-mounted bodies, multiphase, MPI
-   on refined grids
-7. Physics extensions: ~~porous media (REV Brinkman–Forchheimer zones)~~ (done) ·
-   ~~bodies from STL / polygons with interpolated bounce-back, force and torque~~
-   (done) · ~~immersed boundary method, bodies with prescribed motion~~ (done) ·
-   ~~multiphase flow (phase field)~~ (done; regular `Solver`, dynamic flows
-   validated to density ratio 100) · ~~spring-mounted bodies (FSI), validated
-   in 2D (VIV of a cylinder)~~ (done) · ~~IBM on refined grids (prescribed
-   motion)~~ (done) · next: free rigid bodies (6 DOF), spring-mounted bodies
-   and phase field on refined grids, contact angles
-8. Exact coherent structures (`lattiflow.ecs`): ~~Newton–Krylov search for
-   equilibria, Arnoldi stability, parameter continuation, GPU Krylov vectors~~
-   (done) · ~~periodic orbits (period search, Floquet multipliers)~~ (done;
-   cylinder shedding period within 0.26 % of nekecs) · ~~travelling waves and
-   relative periodic orbits (shift search), symmetry constraints
-   (reflections)~~ (done; relative periodic orbit of double-diffusive
-   convection in a test) · ~~continuation of travelling waves and orbits,
-   with stability along the branch~~ (done) · next: Floquet multipliers of
-   the cylinder orbit (acoustic LB modes hide the physical ones), moving walls
-   with the local density, 3D validation
-9. Collision and parallelism: ~~TRT, MRT (D2Q9, D3Q19), Smagorinsky LES~~
-   (done; also on refined grids) · ~~MPI~~ (done; uniform `Solver` only, slabs
-   in x) · ~~HRR collision~~ (done; uniform solver, not refined or MPI) · next: cumulant
-   collision, MPI for refined grids
-10. Adjoint and optimization: ~~discrete adjoint of the uniform `Solver`
-   (BGK / TRT, walls, inlets, outlets, Brinkman design field), steady
-   gradients of drag, pressure drop, dissipation, flow rate and profile
-   objectives, topology optimization with MMA~~ (done; Borrvall–Petersson
-   double pipe within 0.8 % / 2.5 % of Alexandersen 2023, see
-   [docs/adjoint-guide.md §12](docs/adjoint-guide.md#12-how-to-use-it-in-lattiflow))
-   · next: time-dependent adjoint, shape sensitivities, MPI / refined grids
+## Installation
 
-## Layout
-
-```
-Lattiflow/
-├── include/lattiflow/lattiflow.hpp   public API (plain C++, no Kokkos needed)
-├── include/lattiflow/vtk.hpp         VTK output: write_vtk(), VtkSeries
-├── include/lattiflow/refined.hpp     block-refined solver API (RefinedSolver)
-├── include/lattiflow/geometry.hpp    STL meshes, polygons, rasterisation
-├── include/lattiflow/detail/         Kokkos kernels and velocity sets (internal)
-├── src/lattiflow.cpp                 library: Kokkos setup, solver factory
-├── src/vtk.cpp                       VTK XML ImageData / .pvd writer
-├── src/mpi.cpp                       MPI domain decomposition of Solver (optional)
-├── src/refined.cpp                   refined solver factory (dispatch on the lattice)
-├── src/refined_<lattice>.cpp         refined kernels per lattice (block sizes 16 / 32 / 64)
-├── python/lattiflow/__init__.py      Python API (lattiflow.Solver)
-├── python/lattiflow/ecs.py           exact coherent structures: Newton, Arnoldi, continuation
-├── python/src/bindings.cpp           nanobind bindings -> lattiflow._core
-├── python/tests/                     pytest suite (API, physics, VTK read-back, ECS)
-├── examples/run.cpp                  lattiflow_run: runner / benchmark
-├── examples/cavity.cpp               lattiflow_cavity: lid-driven cavity vs Ghia et al.
-├── examples/cylinder.py              flow past a cylinder (Python, vortex street, Strouhal)
-├── examples/convection.py            Rayleigh–Bénard convection and salt fingers (Python)
-├── examples/cylinder_refined.py      cylinder on a refined grid vs a uniform fine grid
-├── examples/cylinder_refined_ibm.py  cylinder as an immersed body on a refined grid (fixed or towed)
-├── examples/viv_cylinder.py          vortex-induced vibration of a spring-mounted cylinder (IBM)
-├── examples/ecs_onset.py             Rayleigh–Bénard onset by Newton + Arnoldi (lattiflow.ecs)
-├── examples/ecs_rbc_*.py             ECS validation: convection onset and rolls, unstable mode
-├── examples/ecs_cylinder*.py         ECS validation: unstable cylinder wake, eigenmodes, plots
-├── tests/test_taylor_green.cpp       validation: periodic flow, all lattices/precisions/devices
-├── tests/test_boundaries.cpp         validation: Poiseuille, Couette, cavity, inlet/outlet
-├── tests/test_scalar.cpp             validation: passive scalar (diffusion, advection, walls)
-├── tests/test_convection.cpp         validation: buoyancy (heated cavity, convection onsets)
-├── tests/test_porous.cpp             validation: porous zones (Darcy, Forchheimer, Brinkman, layers)
-├── tests/test_geometry.cpp           validation: bodies (Schäfer–Turek cylinder, sphere array)
-├── tests/test_ibm.cpp                validation: immersed boundary (static, moving, rotating, spring-mounted bodies)
-├── tests/test_refined.cpp            validation: refined grids (Couette, Poiseuille, 3 levels, mass)
-├── tests/test_refined_3d.cpp         validation: refined grids in 3D (D3Q19, D3Q27)
-├── tests/test_refined_ibm.cpp        validation: immersed bodies on refined grids
-├── tests/test_mpi.cpp                 validation: MPI on 1, 2, 4 ranks = one device, bit for bit
-├── scripts/setup_wsl_env.sh          one-time: conda env + Kokkos build
-├── scripts/build.sh                  configure + build + test (add `release --no-test` to skip tests)
-├── scripts/install_python.sh         pip install the Python package into the env (-e: editable)
-├── pyproject.toml                    Python packaging (scikit-build-core + nanobind)
-├── CMakePresets.json                 cmake --preset release | debug
-├── docs/methods.md                   numerical methods (formulas, references)
-├── docs/code-guide.md                how to read the source
-├── docs/algorithms/                  one page per source file, with figures
-├── docs/refined-ibm-guide.md         tutorial: immersed bodies on refined grids (+ docs/refined_ibm/ scripts)
-├── docs/*.png                        images for this readme
-├── third_party/                      Kokkos tarball, downloaded by setup (not in git)
-└── backup/                           local copies of files before edits (not in git)
-```
-
-## Get started (WSL / Linux, no sudo needed)
+Linux or WSL2 on Windows; no `sudo` needed.
 
 **You need:** Linux or WSL2 on Windows, an NVIDIA GPU with its driver (on WSL
 the normal Windows driver is enough), `git`, and
@@ -349,6 +283,103 @@ print(float(np.max(uy)), float(xp.abs(u).max()), f.dtype)
   Axes are as in `populations()`; memory order is in the strides (x fastest
   on GPUs), precision is the solver's (`float32` in single precision).
 - The arrays keep the solver alive; `lattiflow.finalize()` frees them.
+
+## Using it from C++
+
+```cpp
+#include <lattiflow/lattiflow.hpp>
+
+int main(int argc, char** argv) {
+  lattiflow::ScopeGuard kokkos(argc, argv);   // start/stop Kokkos
+
+  lattiflow::Config cfg;
+  cfg.lattice = lattiflow::Lattice::D2Q9;
+  cfg.device  = lattiflow::Device::GPU;       // CPU, GPU or Auto
+  cfg.precision = lattiflow::Precision::Single;  // optional: faster on most GPUs
+  cfg.nx = 402; cfg.ny = 66;
+  cfg.tau = 0.8;
+  // optional: cfg.collision = lattiflow::Collision::TRT;  (BGK default, TRT, MRT, HRR)
+  //           cfg.trt_lambda = 3.0 / 16.0;  cfg.smagorinsky = 0.15;  (LES; 0 = off)
+  auto sim = lattiflow::make_solver(cfg);
+
+  // Geometry: one uint8 id per cell, 0 = fluid. Register boundary behaviours,
+  // then mark cells. Directions without boundary cells stay periodic.
+  auto wall   = sim->add_boundary({lattiflow::BoundaryType::Wall});
+  auto inlet  = sim->add_boundary({lattiflow::BoundaryType::Velocity, {0.05, 0, 0}});
+  auto outlet = sim->add_boundary({lattiflow::BoundaryType::Pressure, {}, 1.0});
+  std::vector<lattiflow::CellId> ids(cfg.nx * cfg.ny, lattiflow::kFluid);
+  auto at = [&](int x, int y) { return x * cfg.ny + y; };
+  for (int x = 0; x < cfg.nx; ++x) ids[at(x, 0)] = ids[at(x, cfg.ny - 1)] = wall;
+  for (int y = 1; y < cfg.ny - 1; ++y) { ids[at(0, y)] = inlet; ids[at(cfg.nx - 1, y)] = outlet; }
+  // ... e.g. mark a cylinder of `wall` cells ...
+  sim->set_geometry(ids);
+
+  sim->set_body_force(0.0, 0.0);          // optional, e.g. gravity
+  sim->run(10000);
+
+  std::vector<double> rho = sim->density();   // shape (nx, ny, nz), C order
+  std::vector<double> u   = sim->velocity();  // shape (dim, nx, ny, nz)
+  double speed = sim->last_mlups();
+}
+```
+
+Link against the `lattiflow::lattiflow` CMake target. Only the library itself is
+compiled with Kokkos/CUDA, so your own code needs nothing but the header.
+
+### MPI (several CPUs or GPUs)
+
+The regular `Solver` can be split over MPI ranks: slabs along x, one ghost
+plane on each side, exchanged after every step
+([algorithms/mpi.md](docs/algorithms/mpi.md)). The results are bit-identical
+to one device. Build with MPI (any MPI with `mpicxx` / `mpirun`, e.g.
+`sudo apt install libopenmpi-dev` or `conda install -c conda-forge openmpi`),
+then run the MPI tests (1, 2 and 4 CPU ranks, 2 GPU ranks) or one by hand:
+
+```bash
+bash scripts/build.sh mpi --no-test          # preset "mpi": -DLATTIFLOW_ENABLE_MPI=ON, in build/mpi
+conda activate LattiFlow
+ctest --test-dir build/mpi -R mpi --output-on-failure
+mpirun -n 4 --bind-to none build/mpi/test_mpi --device cpu --kokkos-num-threads=2
+```
+
+In your program, start MPI, then pass the communicator in the `Config`;
+every rank calls every function with the same global arrays:
+
+```cpp
+MPI_Init(&argc, &argv);
+{
+  lattiflow::ScopeGuard kokkos(argc, argv);
+  MPI_Comm comm = MPI_COMM_WORLD;
+  lattiflow::Config cfg;
+  cfg.nx = 1024; cfg.ny = 512;
+  cfg.mpi_comm = &comm;                       // nullptr (default): one device
+  auto sim = lattiflow::make_solver(cfg);     // this rank's slab + ghosts
+  sim->set_geometry(ids);                     // global ids, same on every rank
+  sim->run(10000);
+  std::vector<double> u = sim->velocity();    // global field, on every rank
+  lattiflow::write_vtk(*sim, "out/u");        // rank 0 writes one .vti
+}
+MPI_Finalize();
+```
+
+Every rank needs at least one x plane (`nx >= ranks`). Walls and inlets on
+the x ends belong to the first and last rank; without them x stays periodic.
+`total_mass()` and the probes are summed over ranks, `last_mlups()` counts
+all cells. Not available with MPI: `add_geometry()` (pass bodies through
+`set_geometry()`), IBM, `boundary_force()`, the zero-copy `device_*()` views,
+`RefinedSolver` and the Python module. With GPUs, an MPI built with CUDA
+support passes device buffers directly; otherwise the halos go through host
+memory.
+Guide with the decomposition, the halo exchange, bit-for-bit checks and scaling: [docs/mpi-guide.md](docs/mpi-guide.md).
+
+**Boundary tips**
+- Boundaries sit half-way between a fluid cell and a boundary cell.
+- `update_boundary(id, ...)` changes an inlet velocity or outlet pressure
+  between `run()` calls (e.g. to ramp up the inflow) without resending geometry.
+- Where a moving wall meets a stationary one (cavity corners), give the corner
+  cell to **one** behaviour consistently on both sides; mixing them makes the
+  moving-wall terms add net mass every step. The cavity example shows the
+  pattern.
 
 ## Output for ParaView
 
@@ -1046,106 +1077,44 @@ Points to know:
   plates drift 1.6 % faster than U (H = 16, tau 0.8). Pass the fluid's density
   next to the wall (`add_boundary(..., density=)`) if that matters.
 
-## Using it from C++
+## Adjoint and topology optimization
 
-```cpp
-#include <lattiflow/lattiflow.hpp>
+`sim.adjoint(J)` returns the gradient of an objective `J` at a steady state
+with respect to a Brinkman design field (`sim.set_brinkman(alpha)`) and to the
+boundary values, from one adjoint solve. It covers the uniform `Solver` on one
+device with BGK or TRT, walls, moving walls, velocity inlets, pressure outlets
+and a body force; other features raise an error.
 
-int main(int argc, char** argv) {
-  lattiflow::ScopeGuard kokkos(argc, argv);   // start/stop Kokkos
+```python
+import numpy as np, lattiflow
+from lattiflow import adjoint as adj
 
-  lattiflow::Config cfg;
-  cfg.lattice = lattiflow::Lattice::D2Q9;
-  cfg.device  = lattiflow::Device::GPU;       // CPU, GPU or Auto
-  cfg.precision = lattiflow::Precision::Single;  // optional: faster on most GPUs
-  cfg.nx = 402; cfg.ny = 66;
-  cfg.tau = 0.8;
-  // optional: cfg.collision = lattiflow::Collision::TRT;  (BGK default, TRT, MRT, HRR)
-  //           cfg.trt_lambda = 3.0 / 16.0;  cfg.smagorinsky = 0.15;  (LES; 0 = off)
-  auto sim = lattiflow::make_solver(cfg);
+sim = lattiflow.Solver((96, 48), tau=0.8, collision="trt")
+wall   = sim.add_boundary("wall")
+inlet  = sim.add_boundary("velocity", velocity=(0.02, 0))
+outlet = sim.add_boundary("pressure", density=1.0)
+g = np.zeros(sim.shape, np.uint8)
+g[:, 0] = g[:, -1] = wall; g[0, 1:-1], g[-1, 1:-1] = inlet, outlet
+sim.geometry = g
+alpha = np.zeros(sim.shape); alpha[40:56, 10:38] = 0.1   # a porous block: the design
+sim.set_brinkman(alpha)
+sim.set_uniform(1.0, (0.02, 0))
+sim.run(20_000)                                          # a steady state
 
-  // Geometry: one uint8 id per cell, 0 = fluid. Register boundary behaviours,
-  // then mark cells. Directions without boundary cells stay periodic.
-  auto wall   = sim->add_boundary({lattiflow::BoundaryType::Wall});
-  auto inlet  = sim->add_boundary({lattiflow::BoundaryType::Velocity, {0.05, 0, 0}});
-  auto outlet = sim->add_boundary({lattiflow::BoundaryType::Pressure, {}, 1.0});
-  std::vector<lattiflow::CellId> ids(cfg.nx * cfg.ny, lattiflow::kFluid);
-  auto at = [&](int x, int y) { return x * cfg.ny + y; };
-  for (int x = 0; x < cfg.nx; ++x) ids[at(x, 0)] = ids[at(x, cfg.ny - 1)] = wall;
-  for (int y = 1; y < cfg.ny - 1; ++y) { ids[at(0, y)] = inlet; ids[at(cfg.nx - 1, y)] = outlet; }
-  // ... e.g. mark a cylinder of `wall` cells ...
-  sim->set_geometry(ids);
-
-  sim->set_body_force(0.0, 0.0);          // optional, e.g. gravity
-  sim->run(10000);
-
-  std::vector<double> rho = sim->density();   // shape (nx, ny, nz), C order
-  std::vector<double> u   = sim->velocity();  // shape (dim, nx, ny, nz)
-  double speed = sim->last_mlups();
-}
+J = adj.pressure_drop(sim, axis=0, upstream=1, downstream=94) + adj.dissipation(10.0)
+r = sim.adjoint(J, tolerance=1e-10)
+r["gradient"]                                            # dJ/dalpha, shape (96, 48)
 ```
 
-Link against the `lattiflow::lattiflow` CMake target. Only the library itself is
-compiled with Kokkos/CUDA, so your own code needs nothing but the header.
+`lattiflow.optimize.topology_optimize` wraps it in a density-filtered
+topology optimization with MMA; [`examples/adjoint_bend.py`](examples/adjoint_bend.py)
+is a complete run. The full example, the objectives and the checks against
+finite differences and the Borrvall–Petersson benchmark are in
+[docs/adjoint-guide.md §12](docs/adjoint-guide.md#12-how-to-use-it-in-lattiflow).
 
-### MPI (several CPUs or GPUs)
+## Documentation
 
-The regular `Solver` can be split over MPI ranks: slabs along x, one ghost
-plane on each side, exchanged after every step
-([algorithms/mpi.md](docs/algorithms/mpi.md)). The results are bit-identical
-to one device. Build with MPI (any MPI with `mpicxx` / `mpirun`, e.g.
-`sudo apt install libopenmpi-dev` or `conda install -c conda-forge openmpi`),
-then run the MPI tests (1, 2 and 4 CPU ranks, 2 GPU ranks) or one by hand:
-
-```bash
-bash scripts/build.sh mpi --no-test          # preset "mpi": -DLATTIFLOW_ENABLE_MPI=ON, in build/mpi
-conda activate LattiFlow
-ctest --test-dir build/mpi -R mpi --output-on-failure
-mpirun -n 4 --bind-to none build/mpi/test_mpi --device cpu --kokkos-num-threads=2
-```
-
-In your program, start MPI, then pass the communicator in the `Config`;
-every rank calls every function with the same global arrays:
-
-```cpp
-MPI_Init(&argc, &argv);
-{
-  lattiflow::ScopeGuard kokkos(argc, argv);
-  MPI_Comm comm = MPI_COMM_WORLD;
-  lattiflow::Config cfg;
-  cfg.nx = 1024; cfg.ny = 512;
-  cfg.mpi_comm = &comm;                       // nullptr (default): one device
-  auto sim = lattiflow::make_solver(cfg);     // this rank's slab + ghosts
-  sim->set_geometry(ids);                     // global ids, same on every rank
-  sim->run(10000);
-  std::vector<double> u = sim->velocity();    // global field, on every rank
-  lattiflow::write_vtk(*sim, "out/u");        // rank 0 writes one .vti
-}
-MPI_Finalize();
-```
-
-Every rank needs at least one x plane (`nx >= ranks`). Walls and inlets on
-the x ends belong to the first and last rank; without them x stays periodic.
-`total_mass()` and the probes are summed over ranks, `last_mlups()` counts
-all cells. Not available with MPI: `add_geometry()` (pass bodies through
-`set_geometry()`), IBM, `boundary_force()`, the zero-copy `device_*()` views,
-`RefinedSolver` and the Python module. With GPUs, an MPI built with CUDA
-support passes device buffers directly; otherwise the halos go through host
-memory.
-Guide with the decomposition, the halo exchange, bit-for-bit checks and scaling: [docs/mpi-guide.md](docs/mpi-guide.md).
-
-**Boundary tips**
-- Boundaries sit half-way between a fluid cell and a boundary cell.
-- `update_boundary(id, ...)` changes an inlet velocity or outlet pressure
-  between `run()` calls (e.g. to ramp up the inflow) without resending geometry.
-- Where a moving wall meets a stationary one (cavity corners), give the corner
-  cell to **one** behaviour consistently on both sides; mixing them makes the
-  moving-wall terms add net mass every step. The cavity example shows the
-  pattern.
-
-## Method
-
-BGK lattice Boltzmann with pull streaming fused into the collision kernel
+**Method in one paragraph.** BGK lattice Boltzmann with pull streaming fused into the collision kernel
 (one read and one write of the populations per time step, two buffers),
 textbook populations f_i (double precision by default), Guo forcing, half-way
 bounce-back walls, anti-bounce-back pressure outlets, interpolated
@@ -1153,24 +1122,29 @@ bounce-back for curved bodies, the immersed boundary method for moving
 bodies, Guo–Zhao porous zones, and block-structured static refinement with
 moment-based level coupling.
 
-- **[docs/methods.md](docs/methods.md)**: every algorithm and numerical method,
-  with formulas, parameters, limitations, references and the code location.
-- **[docs/code-guide.md](docs/code-guide.md)**: how the source is organised,
-  in which order to read it, and what happens in one time step.
-- **[docs/algorithms/](docs/algorithms/README.md)**: one page per source file,
-  with each function's formula, arguments and debugging tips, plus
-  flowcharts and figures.
-- **[docs/lbm-guide.md](docs/lbm-guide.md)**: LBM fundamentals, from kinetic
-  theory to the code's time step, with derivations, units and runnable checks.
-- **[docs/adjoint-guide.md](docs/adjoint-guide.md)**: tutorial on the discrete
-  adjoint of LBM (gradients for optimization), with a runnable NumPy demo
-  checked against the complex-step derivative; §12 shows Lattiflow's adjoint.
-- **[docs/scalar-porous-guide.md](docs/scalar-porous-guide.md)**: scalars,
-  Boussinesq buoyancy and porous media, derived step by step, with runnable
-  validations (diffusion order, convection onset, Brinkman and Darcy flow).
-- **[docs/ecs-guide.md](docs/ecs-guide.md)**: exact coherent structures
-  (Newton–Krylov, Arnoldi, continuation, symmetries) on top of the LBM, with
-  runnable checks (JVP accuracy, quadratic convergence, onsets vs theory).
+**Guides.** Each derives its method step by step and ends in checks that run
+from a fresh clone.
+
+| Guide | Covers |
+|---|---|
+| [LBM fundamentals](docs/lbm-guide.md) | kinetic theory to the code's time step: lattices, equilibrium, streaming, units, boundaries |
+| [Collision operators](docs/collision-guide.md) | BGK, TRT, MRT, HRR and Smagorinsky LES: when to use which, stability and accuracy |
+| [Open outlets and moving walls](docs/boundaries/outflow-guide.md) | pressure vs convective outflow, reflections, moving walls with the local density |
+| [Scalars, buoyancy and porous media](docs/scalar-porous-guide.md) | advection–diffusion, Boussinesq convection, Brinkman–Forchheimer zones |
+| [Two-phase flow](docs/multiphase-guide.md) | conservative phase field and its hydrodynamics ([validation scripts](docs/multiphase/README.md)) |
+| [Immersed bodies on refined grids](docs/refined-ibm-guide.md) | IBM bodies with prescribed motion on the block-refined solver |
+| [Exact coherent structures](docs/ecs-guide.md) | Newton–Krylov, Arnoldi, continuation, periodic orbits, symmetries; cylinder bifurcation diagram |
+| [Discrete adjoint](docs/adjoint-guide.md) | adjoint of the LB step, objectives, gradient checks, topology optimization |
+| [Post-processing](docs/post-guide.md) | derivatives, vortex criteria, statistics, spectra, probes, VTK |
+| [MPI](docs/mpi-guide.md) | slab decomposition, halo exchange, running on several ranks |
+| [GPUs and CPUs](docs/gpu-guide.md) | memory layout, bandwidth limit, transfers, profiling, tuning |
+
+**Reference.**
+[docs/methods.md](docs/methods.md) lists every algorithm with formulas,
+parameters, limitations, references and code location;
+[docs/code-guide.md](docs/code-guide.md) explains how the source is organised
+and what happens in one time step; [docs/algorithms/](docs/algorithms/README.md)
+has one page per source file with flowcharts and debugging tips.
 
 **Memory:** two copies of the populations plus one byte per cell for the
 geometry: `2 × cells × Q × bytes + cells` (8 bytes for double, 4 for single).
@@ -1349,6 +1323,110 @@ synchronisation dominates on small grids (on this 32-thread WSL machine a
 4×34 grid took ~9 ms per step with 32 threads but ~6 µs with 8). Use fewer
 threads for small problems, e.g. `OMP_NUM_THREADS=8` or
 `--kokkos-num-threads=8`.
+
+## Project layout
+
+```
+Lattiflow/
+├── include/lattiflow/lattiflow.hpp   public API (plain C++, no Kokkos needed)
+├── include/lattiflow/vtk.hpp         VTK output: write_vtk(), VtkSeries
+├── include/lattiflow/refined.hpp     block-refined solver API (RefinedSolver)
+├── include/lattiflow/geometry.hpp    STL meshes, polygons, rasterisation
+├── include/lattiflow/detail/         Kokkos kernels and velocity sets (internal)
+├── src/lattiflow.cpp                 library: Kokkos setup, solver factory
+├── src/vtk.cpp                       VTK XML ImageData / .pvd writer
+├── src/mpi.cpp                       MPI domain decomposition of Solver (optional)
+├── src/refined.cpp                   refined solver factory (dispatch on the lattice)
+├── src/refined_<lattice>.cpp         refined kernels per lattice (block sizes 16 / 32 / 64)
+├── python/lattiflow/__init__.py      Python API (lattiflow.Solver)
+├── python/lattiflow/ecs.py           exact coherent structures: Newton, Arnoldi, continuation
+├── python/src/bindings.cpp           nanobind bindings -> lattiflow._core
+├── python/tests/                     pytest suite (API, physics, VTK read-back, ECS)
+├── examples/run.cpp                  lattiflow_run: runner / benchmark
+├── examples/cavity.cpp               lattiflow_cavity: lid-driven cavity vs Ghia et al.
+├── examples/cylinder.py              flow past a cylinder (Python, vortex street, Strouhal)
+├── examples/convection.py            Rayleigh–Bénard convection and salt fingers (Python)
+├── examples/cylinder_refined.py      cylinder on a refined grid vs a uniform fine grid
+├── examples/cylinder_refined_ibm.py  cylinder as an immersed body on a refined grid (fixed or towed)
+├── examples/viv_cylinder.py          vortex-induced vibration of a spring-mounted cylinder (IBM)
+├── examples/ecs_onset.py             Rayleigh–Bénard onset by Newton + Arnoldi (lattiflow.ecs)
+├── examples/ecs_rbc_*.py             ECS validation: convection onset and rolls, unstable mode
+├── examples/ecs_cylinder*.py         ECS validation: unstable cylinder wake, eigenmodes, plots
+├── tests/test_taylor_green.cpp       validation: periodic flow, all lattices/precisions/devices
+├── tests/test_boundaries.cpp         validation: Poiseuille, Couette, cavity, inlet/outlet
+├── tests/test_scalar.cpp             validation: passive scalar (diffusion, advection, walls)
+├── tests/test_convection.cpp         validation: buoyancy (heated cavity, convection onsets)
+├── tests/test_porous.cpp             validation: porous zones (Darcy, Forchheimer, Brinkman, layers)
+├── tests/test_geometry.cpp           validation: bodies (Schäfer–Turek cylinder, sphere array)
+├── tests/test_ibm.cpp                validation: immersed boundary (static, moving, rotating, spring-mounted bodies)
+├── tests/test_refined.cpp            validation: refined grids (Couette, Poiseuille, 3 levels, mass)
+├── tests/test_refined_3d.cpp         validation: refined grids in 3D (D3Q19, D3Q27)
+├── tests/test_refined_ibm.cpp        validation: immersed bodies on refined grids
+├── tests/test_mpi.cpp                 validation: MPI on 1, 2, 4 ranks = one device, bit for bit
+├── scripts/setup_wsl_env.sh          one-time: conda env + Kokkos build
+├── scripts/build.sh                  configure + build + test (add `release --no-test` to skip tests)
+├── scripts/install_python.sh         pip install the Python package into the env (-e: editable)
+├── pyproject.toml                    Python packaging (scikit-build-core + nanobind)
+├── CMakePresets.json                 cmake --preset release | debug
+├── docs/methods.md                   numerical methods (formulas, references)
+├── docs/code-guide.md                how to read the source
+├── docs/algorithms/                  one page per source file, with figures
+├── docs/refined-ibm-guide.md         tutorial: immersed bodies on refined grids (+ docs/refined_ibm/ scripts)
+├── docs/*.png                        images for this readme
+├── third_party/                      Kokkos tarball, downloaded by setup (not in git)
+└── backup/                           local copies of files before edits (not in git)
+```
+
+## Roadmap
+
+Done items are struck through; the next steps of each line follow them.
+
+1. ~~Library + runtime device/lattice/precision selection + MLUPS timing~~ (done)
+2. ~~Walls, inlets/outlets, body force; Poiseuille + cavity validation~~ (done)
+3. ~~Python package: `pip install`, NumPy in/out~~ (done) · ~~zero-copy GPU
+   arrays for CuPy/PyTorch, point probes (avoid copying whole fields)~~ (done;
+   `RefinedSolver`: one level at a time)
+4. ~~VTK output for ParaView~~ (done) · possible later: compressed / parallel (MPI) VTK files
+5. ~~Scalar transport on D2Q5 / D3Q7, carried by the flow~~ (done) ·
+   ~~Boussinesq buoyancy with several scalars (thermal and double-diffusive
+   convection)~~ (done) · ~~scalars fused into the flow kernel~~ (done) ·
+   possible next: a second-order outflow condition
+6. Static grid refinement (`RefinedSolver`): ~~2D, blocks + halo, several levels,
+   boxes + refine-near-boundaries, validated~~ (done) · ~~3D (D3Q19 / D3Q27)~~
+   (done) · ~~scalars and buoyancy on refined grids~~ (done) · ~~VTK output
+   (one ImageData per level, hidden ghost cells)~~ (done) · ~~TRT / MRT /
+   Smagorinsky LES, zero-copy arrays and probes~~ (done) · ~~IBM bodies with
+   prescribed motion~~ (done) · next: spring-mounted bodies, multiphase, MPI
+   on refined grids
+7. Physics extensions: ~~porous media (REV Brinkman–Forchheimer zones)~~ (done) ·
+   ~~bodies from STL / polygons with interpolated bounce-back, force and torque~~
+   (done) · ~~immersed boundary method, bodies with prescribed motion~~ (done) ·
+   ~~multiphase flow (phase field)~~ (done; regular `Solver`, dynamic flows
+   validated to density ratio 100) · ~~spring-mounted bodies (FSI), validated
+   in 2D (VIV of a cylinder)~~ (done) · ~~IBM on refined grids (prescribed
+   motion)~~ (done) · next: free rigid bodies (6 DOF), spring-mounted bodies
+   and phase field on refined grids, contact angles
+8. Exact coherent structures (`lattiflow.ecs`): ~~Newton–Krylov search for
+   equilibria, Arnoldi stability, parameter continuation, GPU Krylov vectors~~
+   (done) · ~~periodic orbits (period search, Floquet multipliers)~~ (done;
+   cylinder shedding period within 0.26 % of nekecs) · ~~travelling waves and
+   relative periodic orbits (shift search), symmetry constraints
+   (reflections)~~ (done; relative periodic orbit of double-diffusive
+   convection in a test) · ~~continuation of travelling waves and orbits,
+   with stability along the branch~~ (done) · next: Floquet multipliers of
+   the cylinder orbit (acoustic LB modes hide the physical ones), moving walls
+   with the local density, 3D validation
+9. Collision and parallelism: ~~TRT, MRT (D2Q9, D3Q19), Smagorinsky LES~~
+   (done; also on refined grids) · ~~MPI~~ (done; uniform `Solver` only, slabs
+   in x) · ~~HRR collision~~ (done; uniform solver, not refined or MPI) · next: cumulant
+   collision, MPI for refined grids
+10. Adjoint and optimization: ~~discrete adjoint of the uniform `Solver`
+   (BGK / TRT, walls, inlets, outlets, Brinkman design field), steady
+   gradients of drag, pressure drop, dissipation, flow rate and profile
+   objectives, topology optimization with MMA~~ (done; Borrvall–Petersson
+   double pipe within 0.8 % / 2.5 % of Alexandersen 2023, see
+   [docs/adjoint-guide.md §12](docs/adjoint-guide.md#12-how-to-use-it-in-lattiflow))
+   · next: time-dependent adjoint, shape sensitivities, MPI / refined grids
 
 ## License
 

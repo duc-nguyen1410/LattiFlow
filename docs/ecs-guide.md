@@ -37,7 +37,7 @@ follow DECS.
 10. [Where the code differs from the literature, and open items](#10-where-the-code-differs-from-the-literature-and-open-items)
 11. [References](#11-references)
 
-**Running the scripts.** Build Lattiflow first (readme, "Get started"), then
+**Running the scripts.** Build Lattiflow first (readme, "Installation"), then
 run from the repository root inside the conda environment:
 
 ```bash

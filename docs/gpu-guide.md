@@ -41,7 +41,7 @@ an A100), [algorithms/time_step.md](algorithms/time_step.md).
 12. [Known issues](#12-known-issues)
 13. [References](#13-references)
 
-**Running the scripts.** Build Lattiflow (readme, "Get started"), build the
+**Running the scripts.** Build Lattiflow (readme, "Installation"), build the
 two small compiled checks, then run the checks from the repository root
 inside the conda environment:
 

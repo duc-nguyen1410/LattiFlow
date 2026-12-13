@@ -34,7 +34,7 @@ Short versions of this material: [methods §7–§9](methods.md#7-scalar-transpo
 8. [Where the code differs from the literature](#8-where-the-code-differs-from-the-literature)
 9. [References](#9-references)
 
-**Running the scripts.** Build Lattiflow first (readme, "Get started"), then
+**Running the scripts.** Build Lattiflow first (readme, "Installation"), then
 run from the repository root inside the conda environment:
 
 ```bash
