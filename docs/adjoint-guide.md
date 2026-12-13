@@ -619,7 +619,7 @@ For $N = 1000$:
 
 The adjoint step itself costs about two forward steps (collision and streaming
 transposed, plus the pull $P(f^*_n)$), so with $K = 20$ the whole gradient costs
-about {{COST}} forward runs. The recomputed states are bit-identical to the
+about five ($2.75 + 2$; on the small GPU case of §13.3 with $K = 30$ the gradient took 1.1 s, $J$ alone 0.7 s, both including set-up) forward runs. The recomputed states are bit-identical to the
 stored ones (same kernels, same inputs), so the gradient does not depend on
 $K$ (checked below). Memory: $K$ states plus eight work arrays of populations.
 
@@ -627,13 +627,21 @@ $K$ (checked below). Memory: $K$ states plus eight work arrays of populations.
 
 | check | result |
 |---|---|
-{{CHECKS}}
+| forward steps of the schedule, 36 pairs $N \le 101$, $K \le 200$, CPU and GPU (`tests/test_unsteady_adjoint.cpp`, [`revolve_check.py`](adjoint/revolve_check.py)) | equal to $t(N+1) - \binom{K+t}{t-1}$ in all cases; split rule optimal in 2990 of 2990 DP cases ([output](adjoint/revolve_check.txt)) |
+| $J$ with `gradient=False` against the mean of `objective()` after each `run(1)`, 38 steps | $1.3 \cdot 10^{-16}$ (CPU), 0 (GPU) |
+| 12-step dot-product test $\langle J v, w\rangle = \langle v, J^T w\rangle$ for populations, $\alpha$ and boundary values; D2Q9 / D3Q19, BGK / TRT, CPU / GPU, $K = 4$ | worst $5.7 \cdot 10^{-15}$ |
+| `tangent_steps(v, 1)` against the steady adjoint's `tangent_step(v)` | identical |
+| $K = 3$ against $K = 61$ (all states stored), $N = 60$, every objective term plus a final objective and a final cotangent | $J$, $dJ/d\alpha$, $dJ/df^*_0$ identical; boundary values identical here (atomics: round-off in general) |
+| cylinder, Re = 100, $N = 1200$, $K = 30$ ([`unsteady_check.py`](adjoint/unsteady_check.py), [output](adjoint/unsteady_check.txt)): $dJ/d\alpha$ at two plate cells and along a random direction, $dJ/du_\text{in}$, $dJ/d\rho_\text{out}$, $dJ/df^*_0$ along a random direction, against 4th-order central differences | 6 derivatives, worst $2.2 \cdot 10^{-9}$ |
+| same case, $K = 30$ (3075 forward steps) against storing all 1201 states | $dJ/d\alpha$ and $dJ/df^*_0$ identical, boundary values $7.9 \cdot 10^{-16}$ |
+| 2D and 3D channel with all terms, 150 steps averaged from step 50 (`python/tests/test_unsteady_adjoint.py`): $\alpha$ cells, a random $\alpha$ direction, inlet, outlet, initial state, against 4th-order differences | within $10^{-6}$ (asserted) |
+| ECS: `vector_jacobian` against `tangent` (dot test, 31 steps), `tangent` against the finite-difference `jacobian_vector`, `optimal_perturbation` against the SVD of the assembled Jacobian (`python/tests/test_unsteady_adjoint.py`) | $10^{-12}$, $10^{-5}$, $10^{-8}$ (asserted) |
 
 ![Unsteady cylinder: vorticity and drag sensitivity](adjoint/unsteady_cylinder.png)
 
 *(a) Vorticity at the start of the window. (b) $dJ/d\alpha$ for $J$ the drag
-averaged over {{NWIN}} steps ([unsteady_check.py](adjoint/unsteady_check.py)); the
-porous plate is outlined.* {{FIGNOTE}}
+averaged over 1200 steps ([unsteady_check.py](adjoint/unsteady_check.py)); the
+porous plate is outlined.* The shedding period is 525 steps (St = 0.238 with 20 % blockage), so the window covers about 2.3 periods. Porosity upstream of the cylinder lowers the averaged drag, porosity beside it (in the faster flow past the cylinder) raises it; the plate five diameters downstream, where the check differentiates, matters little.
 
 ### 13.4 Usage
 
@@ -686,10 +694,10 @@ x = fmap.state()
 jv = ecs.tangent(fmap, x, v_state, 51)              # exact JVP (jacobian_vector is by differences)
 jtw = ecs.vector_jacobian(fmap, x, w_state, 51)     # VJP, the transpose
 opt = ecs.optimal_perturbation(fmap, x, 51)         # transient growth: largest singular value
-opt.gain, opt.v                                     # of dF^51 by power iteration on J^T J
+opt.gain, opt.v                                     # of dF^51 by Lanczos on J^T J
 ```
 
-{{ECSNOTE}}
+`optimal_perturbation` uses Lanczos (`scipy.sparse.linalg.eigsh`) rather than power iteration: on the lid cavity of the test the two largest singular values of the 20-step map are 1.22731 and 1.22601, and power iteration had not converged in 300 iterations; Lanczos matches the SVD of the assembled Jacobian to $10^{-8}$ after 31 products (gain 1.227313).
 
 **Limits.** The same features as the steady adjoint (§12): one device, BGK or
 TRT, walls, moving walls, velocity inlets, pressure outlets, a uniform body

@@ -16,6 +16,7 @@ the minimum is t l - C(s + t, t - 1) (Griewank 1992).
 
     python docs/adjoint/revolve_check.py                  # the DP part, ~10 s
     PYTHONPATH=build/release/python python docs/adjoint/revolve_check.py --solver
+Saved output of the --solver run: docs/adjoint/revolve_check.txt.
 """
 import sys
 from math import comb

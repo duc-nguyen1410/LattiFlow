@@ -327,33 +327,41 @@ class OptimalPerturbation:
     gain: float            # largest singular value of DF^steps(x): max |DF v| / |v|
     v: _np.ndarray         # optimal initial perturbation, |v| = 1
     response: _np.ndarray  # DF^steps(x) v
-    history: list          # gain estimate per iteration
+    products: int          # number of tangent + adjoint pairs used
     converged: bool
 
 
 def optimal_perturbation(fmap, x, steps, max_iter=50, tol=1e-8, checkpoints=20, seed=0):
     """Transient growth: the largest singular value of the linearized flow map
     DF^steps(x) and its right singular vector (Euclidean norm of the
-    populations), by power iteration on (DF)^T DF with :func:`tangent` and
+    populations): the largest eigenpair of (DF)^T DF by Lanczos
+    (``scipy.sparse.linalg.eigsh``, at most ``max_iter`` restarts, relative
+    tolerance ``tol``), each product one :func:`tangent` and one
     :func:`vector_jacobian`. In a closed domain the total-mass component is
     projected out (:meth:`FlowMap.project`)."""
-    rng = _np.random.default_rng(seed)
-    v = _host(fmap.project(rng.standard_normal(fmap.n_flow)))
+    import scipy.sparse.linalg as sla  # noqa: PLC0415
+
+    count = [0]
+
+    def jtj(v):
+        count[0] += 1
+        v = _host(fmap.project(_np.asarray(v).ravel()))
+        return _host(fmap.project(vector_jacobian(fmap, x, tangent(fmap, x, v, steps), steps, checkpoints)))
+
+    n = fmap.n_flow
+    op = sla.LinearOperator((n, n), matvec=jtj, dtype=float)
+    v0 = _host(fmap.project(_np.random.default_rng(seed).standard_normal(n)))
+    try:
+        lam, vec = sla.eigsh(op, k=1, which="LA", v0=v0, tol=tol, maxiter=max_iter)
+        converged = True
+    except sla.ArpackNoConvergence as e:
+        lam, vec, converged = e.eigenvalues, e.eigenvectors, False
+        if len(lam) == 0:
+            return OptimalPerturbation(0.0, v0 / _np.linalg.norm(v0), None, count[0], False)
+    v = _host(fmap.project(vec[:, 0]))
     v /= _np.linalg.norm(v)
-    history, gain, converged = [], 0.0, False
-    for _ in range(max_iter):
-        jv = tangent(fmap, x, v, steps)
-        u = _host(fmap.project(vector_jacobian(fmap, x, jv, steps, checkpoints)))
-        sigma = float(_np.sqrt(abs(_np.dot(u, v))))  # sqrt(v^T J^T J v), v normalised
-        history.append(sigma)
-        v = u / _np.linalg.norm(u)
-        if gain > 0 and abs(sigma - gain) <= tol * sigma:
-            converged = True
-            gain = sigma
-            break
-        gain = sigma
     jv = tangent(fmap, x, v, steps)
-    return OptimalPerturbation(float(_np.linalg.norm(jv)), v, jv, history, converged)
+    return OptimalPerturbation(float(_np.linalg.norm(jv)), v, jv, count[0], converged)
 
 
 # ----------------------------------------------------------------------

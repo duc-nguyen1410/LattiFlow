@@ -1,0 +1,19 @@
+device gpu; grid 200 x 50, D = 10, U = 0.08, Re = 100, tau = 0.5240, TRT
+transient 30000 steps (3.0 s); shedding period 525 steps, St = f D / U = 0.238; lift amplitude 2.00e-02
+J = mean drag over 1200 steps = 7.226416426353e-02 (C_D = 2.258); J alone (gradient=False) differs by 2.9e-15
+adjoint with K = 30 stored states: 3075 forward steps (2.56 N), 1.1 s; J alone 0.7 s
+
+derivative                                 finite differences              adjoint rel. error
+dJ/dalpha at (103, 17)                    -6.820291616194e-04  -6.820291612597e-04    5.3e-10
+dJ/dalpha at (100, 17)                    -6.927356405867e-04  -6.927356414551e-04    1.3e-09
+dJ/dalpha . d (random d on the plate)     -1.966272365291e-02  -1.966272365362e-02    3.6e-11
+dJ/du_inlet                                1.690249188704e+00   1.690249189392e+00    4.1e-10
+dJ/drho_outlet                            -7.820782663103e-02  -7.820782663013e-02    1.1e-11
+dJ/df0 . v (random v)                     -3.724294616320e-02  -3.724294608050e-02    2.2e-09
+worst relative error 2.2e-09 (fourth-order central differences, step 0.0001)
+
+store all 1201 states: 1200 forward steps, 2.1 s; K = 30: 3075 forward steps, 1.1 s
+  gradient           max |K=30 - all| / max |all| = 0.0e+00
+  boundary_gradient  max |K=30 - all| / max |all| = 7.9e-16
+  initial            max |K=30 - all| / max |all| = 0.0e+00
+  memory of the stored states: 30 x 0.72 MB vs 1201 x 0.72 MB

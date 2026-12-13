@@ -204,11 +204,12 @@ def test_ecs_vector_jacobian():
 
 
 def test_ecs_optimal_perturbation():
-    # gain of the 20-step map: power iteration vs the SVD of the full Jacobian
+    # gain of the 20-step map: Lanczos on J^T J vs the SVD of the full Jacobian
+    # (the two largest singular values differ by 0.1 %: slow for power iteration)
     s = ecs_case()
     fmap = ecs.FlowMap(s)
     x, n = fmap.state(), 20
-    res = ecs.optimal_perturbation(fmap, x, n, max_iter=300, tol=1e-12)
+    res = ecs.optimal_perturbation(fmap, x, n, tol=1e-12)
     assert res.converged
     # the Jacobian on zero-mass perturbations (closed cavity: FlowMap.project)
     m = fmap.size()

@@ -248,13 +248,11 @@ void checkpointed(Lattice l, Collision c, Device dev) {
   const double ei = max_diff(all.initial, few.initial) / max_abs(all.initial);
   const std::string nm = name_of(l, c, dev);
   char fmt[200];
-  std::snprintf(fmt, sizeof fmt, "%s: K = 3 vs 61 stored states (%lld vs %lld steps): J %%.1e, ", nm.c_str(),
-                few.forward_steps, all.forward_steps);
-  std::string f = std::string(fmt) + "dJ/dalpha %.1e";
-  check(eJ == 0 && ea == 0, f.c_str(), ea);
-  std::snprintf(fmt, sizeof fmt, "%s: K = 3 vs 61: dJ/d boundary %%.1e (atomics), dJ/df0 ", nm.c_str());
-  f = std::string(fmt) + "%.1e";
-  check(eb < 1e-13 && ei == 0, f.c_str(), ei);
+  std::snprintf(fmt, sizeof fmt, "%s: K = 3 vs 61 stored states (%lld vs %lld steps): J diff %.1e, dJ/dalpha %%.1e",
+                nm.c_str(), few.forward_steps, all.forward_steps, eJ);
+  check(eJ == 0 && ea == 0, fmt, ea);
+  std::snprintf(fmt, sizeof fmt, "%s: K = 3 vs 61: dJ/d boundary %.1e (atomics), dJ/df0 %%.1e", nm.c_str(), eb);
+  check(eb < 1e-13 && ei == 0, fmt, ei);
 }
 
 }  // namespace
