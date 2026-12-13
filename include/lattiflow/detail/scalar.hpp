@@ -10,6 +10,11 @@
 //   zero flux : h_i(x) = h*_opp(i)(x)                   (bounce-back)
 //   value C_w : h_i(x) = -h*_opp(i)(x) + 2 w_i C_w      (anti-bounce-back)
 //   outflow   : h_i(x) = h*_i(x)                        (zero normal gradient)
+//   flux q    : h_i(x) = h*_opp(i)(x) + q                (q into the fluid per unit
+//               area and step: the link carries exactly h_i - h*_opp)
+//   Robin     : flux q = h (C_inf - C_w) with the wall value of the value rule,
+//               C_w = (h_i + h*_opp) / (2 w_i), solved for h_i:
+//               h_i(x) = [(2 w_i - h) h*_opp(i)(x) + 2 w_i h C_inf] / (2 w_i + h)
 //
 // The scalars are updated inside the flow kernel (time_step.hpp), right after
 // the flow at the same cell, so rho*u never leaves registers.
@@ -41,6 +46,11 @@ KOKKOS_FORCEINLINE_FUNCTION Real scalar_boundary(int i, int s, const BcEntry<Rea
   if (type == kScOutflow) return h_own(i);
   if (type == kScValue)
     return -h_own(SS::opp(i)) + Real(2) * Real(SS::w(i)) * e.scalar_value[s];
+  if (type == kScFlux) return h_own(SS::opp(i)) + e.scalar_value[s];
+  if (type == kScRobin) {
+    const Real w2 = Real(2) * Real(SS::w(i)), h = e.scalar_transfer[s];
+    return ((w2 - h) * h_own(SS::opp(i)) + w2 * h * e.scalar_value[s]) / (w2 + h);
+  }
   return h_own(SS::opp(i));  // zero flux
 }
 

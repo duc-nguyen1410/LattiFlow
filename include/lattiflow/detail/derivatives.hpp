@@ -527,11 +527,13 @@ void stream_function(const Field& u, double dx, const Field& work, const Field& 
 // are post-collision, where the relation degenerates at tau = 1, so each cell
 // first pulls its pre-collision populations of the next step (streaming and
 // boundaries, exactly as the time step does). out: (dim * dim, x, y, z).
+// bc_u: inlet profile velocities (x, y, z, a), or empty.
 template <class S, class Exec, class FView, class FlagView, class TableView, class ForcingT,
           class LinkIdx, class LinkQ, class Out>
 void strain_rate_moments(const FView& f, const FlagView& flags, const TableView& table,
                          const ForcingT& forcing, const LinkIdx& link_row, const LinkQ& link_q,
-                         double tau, double smag_cs2, const Out& out, double tau_bulk = 0.0) {
+                         double tau, double smag_cs2, const Out& out, double tau_bulk = 0.0,
+                         const FView& bc_u = {}) {
   using Real = typename FView::non_const_value_type;
   using Layout = typename FView::array_layout;
   const int nx = f.extent(0), ny = f.extent(1), nz = f.extent(2);
@@ -579,7 +581,19 @@ void strain_rate_moments(const FView& f, const FlagView& flags, const TableView&
               up(i, xs, ys, zs);
               return Real(f(xs, ys, zs, i));
             },
-            [&](int i) { return Real(f(x, y, z, i)); }, fi, links);
+            [&](int i) { return Real(f(x, y, z, i)); }, fi, links, NoGhost{},
+            make_bc_extra<Real>(
+                [&](int k, int j) {
+                  int xs, ys, zs;
+                  up(k, xs, ys, zs);
+                  return Real(f(xs, ys, zs, j));
+                },
+                [&](int i, Real* u) {
+                  int xs, ys, zs;
+                  up(i, xs, ys, zs);
+                  for (int a = 0; a < 3; ++a) u[a] = a < D ? Real(bc_u(xs, ys, zs, a)) : Real(0);
+                },
+                Real(tau) - Real(0.5), Real(1)));
         Real rho, jx, jy, jz, ux, uy, uz, fx, fy, fz;
         forcing.at(x, y, z, fx, fy, fz);
         density_momentum<S>(fi, rho, jx, jy, jz);

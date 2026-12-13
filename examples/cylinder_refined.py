@@ -9,7 +9,8 @@ Runs the same channel twice and compares them:
             whole wake; level 2 (64 cells per diameter) around the cylinder
             with --levels 3 or 4, and level 3 (128 cells per diameter) on
             the cylinder with --levels 4 (default)
-Prints the Strouhal number, the wake velocity amplitude, cell counts and
+The top and bottom of the channel are free-slip (symmetry) planes, so no
+boundary layers grow along them. Prints the Strouhal number, the wake velocity amplitude, cell counts and
 speed, and saves cylinder_refined.png (vorticity with the block outlines).
 """
 import argparse
@@ -38,7 +39,8 @@ tau0 = 3 * nu0 + 0.5
 
 
 def geometry(wall, inlet, outlet, cyl):
-    """Cell ids at cell centres (x, y) in level-0 units."""
+    """Cell ids at cell centres (x, y) in level-0 units (`wall`: the free-slip
+    top and bottom)."""
     def f(x, y):
         ids = np.zeros(x.shape, np.uint8)
         ids[(y < 1) | (y > NY - 1)] = wall
@@ -64,7 +66,7 @@ results = {}
 s = 2  # fine / coarse
 sim = lattiflow.Solver((NX * s, NY * s), tau=3 * nu0 * s + 0.5, device=args.device,
                        precision=args.precision)
-wall, cyl = sim.add_boundary("wall"), sim.add_boundary("wall")
+wall, cyl = sim.add_boundary("free_slip"), sim.add_boundary("wall")
 inlet = sim.add_boundary("velocity", velocity=(U, 0))
 outlet = sim.add_boundary("pressure")
 x, y = (np.indices(sim.shape) + 0.5) / s
@@ -83,7 +85,7 @@ results["uniform"] = dict(St=strouhal(np.array(t), np.array(v), 1.0, D0),
 
 # ---- refined grid ------------------------------------------------------------
 ref = lattiflow.RefinedSolver((NX, NY), tau=tau0, device=args.device, precision=args.precision)
-wall, cyl = ref.add_boundary("wall"), ref.add_boundary("wall")
+wall, cyl = ref.add_boundary("free_slip"), ref.add_boundary("wall")
 inlet = ref.add_boundary("velocity", velocity=(U, 0))
 outlet = ref.add_boundary("pressure")
 # level 1 over the cylinder and the whole wake, up to 2 D before the outlet.
@@ -130,6 +132,11 @@ try:
     from matplotlib.patches import Rectangle
 
     u = ref.velocity(M)
+    m = 1 << M  # level-M cells per level-0 cell: the free-slip rows and the
+    # outlet column are m cells thick; give them their fluid neighbour's
+    # velocity (du/dn = 0) so the differences show no false edge vorticity
+    u[:, :, :m], u[:, :, -m:] = u[:, :, m:m + 1], u[:, :, -m - 1:-m]
+    u[:, -m:] = u[:, -m - 1:-m]
     w = np.gradient(u[1], axis=0) - np.gradient(u[0], axis=1)
     fig, ax = plt.subplots(figsize=(12, 3.4))
     ax.imshow(w.T, origin="lower", cmap="RdBu_r", vmin=-0.02, vmax=0.02,

@@ -66,6 +66,47 @@ $$
 - Effect: the Schäfer–Turek cylinder drag error drops from 1.7 % (staircase)
   to 0.06 %.
 
+## `slip_link<S>(i, b, nbr_id, own_f, extra)` — free and partial slip
+
+Free slip (`kBcSlip` with `b.slip < 0`) is specular reflection: for each
+component $a$ of $\mathbf{c}_i$ whose axis neighbour
+$\mathbf{x} - c_{ia}\mathbf{e}_a$ is a slip boundary (`normal_components`), that component is mirrored.
+With $\mathbf{c}_j$ = $\mathbf{c}_i$ with the mirrored components negated and
+$\mathbf{t}$ = $\mathbf{c}_i$ with them set to zero,
+
+$$
+f_i(\mathbf{x}) = f^*_j(\mathbf{x} - \mathbf{t}).
+$$
+
+Nothing mirrored (convex corner): bounce-back. At $\mathbf{x} - \mathbf{t}$ a
+zero-gradient outlet stands for $\mathbf{x}$ ($f^*_j(\mathbf{x})$), any other
+boundary gives bounce-back. A concave corner mirrors every component, which is bounce-back.
+Partial slip (`b.slip` $= l_s \ge 0$, level-0 cells) mixes the two,
+
+$$
+f_i = r\,f^{bb}_i + (1 - r)\,f^{spec}_i,\qquad r = \frac{3\nu}{3\nu + l_s/\text{lev}}
+$$
+
+(`nu3` $= 3\nu$ and `lev` $= 2^{-L}$ come from `extra`; derivation and checks:
+[boundary-guide.md §3](../boundaries/boundary-guide.md#3-partial-slip-navier-slip-length)).
+$f^*_j(\mathbf{x} - \mathbf{t})$ is read through `extra.f_at(k, j)` =
+$f^*_j(\mathbf{x} - \mathbf{c}_k)$ with $\mathbf{c}_k = \mathbf{t}$ (`direction<S>`).
+With `NoBcExtra` (kernels without neighbour access, e.g. the adjoint) it is
+bounce-back; the adjoint rejects slip boundaries.
+
+## `profile_bounce_back<S>(i, f_opp, b, extra)` — inlet profiles
+
+A velocity inlet with a profile (`b.profile`) uses (1) with the velocity
+`extra.wall_u(i, u)` stored at the boundary cell $\mathbf{x} - \mathbf{c}_i$
+(`set_boundary_profile`), times the amplitude `b.amp`.
+
+### Extra neighbour data: `NoBcExtra`, `BcExtra`, `make_bc_extra`
+
+`BcExtra` bundles `f_at(k, j)` (a population of another neighbour),
+`wall_u(i, u)` (the profile at the upstream boundary cell, or an empty view),
+`nu3` and `lev`. `NoBcExtra` is the default argument of `apply_boundaries`,
+`pull_cell` and `flow_cell`, so callers that do not pass it compile unchanged.
+
 ### Link data: `NoLinks`, `LinkFns`, `make_link_fns`
 
 The link fractions are passed as three small functions so that the same code
@@ -80,14 +121,20 @@ works in both solvers:
 `NoLinks` (all `q = −1`) is the default; with it the compiler removes the
 interpolation code entirely.
 
-## `apply_boundaries<S, Real>(table, nbr_id, nbr_f, own_f, f, links, ghost)`
+## `apply_boundaries<S, Real>(table, nbr_id, nbr_f, own_f, f, links, ghost, extra)`
 
 Fills every $f_i$ of one fluid cell whose upstream cell is a boundary. Two
 passes:
 
 1. For each direction i with a boundary upstream:
-   - `kBcBounceBack` at rest or an inlet → `bounce_back()` with the
-     boundary's density, then `interpolated_bb()` if link data exist;
+   - `kBcBounceBack` at rest or an inlet → `bounce_back()` (or
+     `profile_bounce_back()` for an inlet profile) with the boundary's
+     density, then `interpolated_bb()` if link data exist;
+   - `kBcSlip` → `slip_link()`; `kBcZeroGradient` → `zero_gradient_link()`:
+     $f_i = f^*_i(\mathbf{x} - \mathbf{t})$, $\mathbf{t}$ = $\mathbf{c}_i$ without
+     the components crossing an outlet face (the outlet cell copies its fluid
+     neighbour, zero normal gradient; $f^*_i(\mathbf{x})$ for the normal link
+     or if $\mathbf{x} - \mathbf{t}$ is a boundary);
    - a moving wall, `kBcPressure` or `kBcOutflow` → remember the direction in
      a bit mask (`local_links`).
 2. Only if some link was remembered: compute the cell's own

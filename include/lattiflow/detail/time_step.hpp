@@ -29,13 +29,15 @@ namespace lattiflow::detail {
 
 // Steps 1 + 2: the pre-collision populations f of one fluid cell.
 template <class S, class Real, bool General, class TableView, class NbrId, class NbrF,
-          class OwnF, class Links = NoLinks, class Ghost = NoGhost>
+          class OwnF, class Links = NoLinks, class Ghost = NoGhost, class Extra = NoBcExtra>
 KOKKOS_FORCEINLINE_FUNCTION void pull_cell(const TableView& table, const NbrId& nbr_id,
                                            const NbrF& nbr_f, const OwnF& own_f, Real* f,
                                            const Links& links = Links{},
-                                           const Ghost& ghost = Ghost{}) {
+                                           const Ghost& ghost = Ghost{},
+                                           const Extra& extra = Extra{}) {
   stream<S, Real, General>(nbr_id, nbr_f, f);
-  if constexpr (General) apply_boundaries<S, Real>(table, nbr_id, nbr_f, own_f, f, links, ghost);
+  if constexpr (General)
+    apply_boundaries<S, Real>(table, nbr_id, nbr_f, own_f, f, links, ghost, extra);
 }
 
 // Steps 1 - 4 for one fluid cell, shared by the regular and the block-refined
@@ -45,13 +47,14 @@ KOKKOS_FORCEINLINE_FUNCTION void pull_cell(const TableView& table, const NbrId& 
 //   own_f(i)   : this cell's own post-collision f*_i (boundary links)
 //   store(i, v): write the new post-collision f*_i
 //   ghost(i, v): write the new ghost value of an outflow link (boundary.hpp)
+//   extra      : slip walls and inlet profiles (BcExtra, boundary.hpp)
 // (fx, fy, fz): force at this cell (General only). own_id: this cell's id
 // (General only); a porous zone id switches to the Guo-Zhao model, whose
 // permeability is scaled to the level by lev = 2^-L (K_L = 4^L K_0 in level
 // lattice units). Returns rho and u (u includes the half force).
 template <class S, class Real, bool General, class TableView, class NbrId, class NbrF,
           class OwnF, class Store, class Links = NoLinks, class Model = BgkOnly,
-          class Ghost = NoGhost>
+          class Ghost = NoGhost, class Extra = NoBcExtra>
 KOKKOS_FORCEINLINE_FUNCTION void flow_cell(const TableView& table, const NbrId& nbr_id,
                                            const NbrF& nbr_f, const OwnF& own_f,
                                            const Store& store, Real omega, Real fx, Real fy,
@@ -59,10 +62,11 @@ KOKKOS_FORCEINLINE_FUNCTION void flow_cell(const TableView& table, const NbrId& 
                                            Real& ux, Real& uy, Real& uz,
                                            const Links& links = Links{},
                                            const Model& model = Model{},
-                                           const Ghost& ghost = Ghost{}) {
+                                           const Ghost& ghost = Ghost{},
+                                           const Extra& extra = Extra{}) {
   // 1 + 2. streaming and boundaries
   Real f[S::Q];
-  pull_cell<S, Real, General>(table, nbr_id, nbr_f, own_f, f, links, ghost);
+  pull_cell<S, Real, General>(table, nbr_id, nbr_f, own_f, f, links, ghost, extra);
 
   // 3. moments
   Real jx, jy, jz;
@@ -124,6 +128,7 @@ struct StreamCollide {
   Real omega;
   int nx, ny, nz;
   Model model;  // BgkOnly (default collision) or CollisionModel
+  FView bc_u = {};  // (x, y, z, a): inlet profile velocities (set_boundary_profile), or empty
 
   KOKKOS_FUNCTION void operator()(const index_t idx) const {
     int x, y, z;
@@ -156,6 +161,18 @@ struct StreamCollide {
           up(k, xs, ys, zs);
           return !is_boundary(flags(xs, ys, zs));
         });
+    const auto extra = make_bc_extra<Real>(
+        [&](int k, int j) {  // f*_j of x - c_k
+          int xs, ys, zs;
+          up(k, xs, ys, zs);
+          return Real(f_in(xs, ys, zs, j));
+        },
+        [&](int i, Real* u) {  // profile velocity of x - c_i
+          int xs, ys, zs;
+          up(i, xs, ys, zs);
+          for (int a = 0; a < 3; ++a) u[a] = a < S::dim ? Real(bc_u(xs, ys, zs, a)) : Real(0);
+        },
+        Real(1) / omega - Real(0.5), Real(1));
     Real rho, ux, uy, uz;
     flow_cell<S, Real, General>(
         table,
@@ -176,7 +193,8 @@ struct StreamCollide {
           int xs, ys, zs;
           up(i, xs, ys, zs);
           f_out(xs, ys, zs, i) = v;
-        });
+        },
+        extra);
 
     // 5. scalars, advected with the mass flux rho*u (including the half
     // force). Its divergence vanishes in steady flow (mass conservation), so
@@ -214,6 +232,7 @@ struct HrrStreamCollide {
   Real omega;
   int nx, ny, nz;
   Model model;  // HrrModel
+  FView bc_u = {};  // inlet profile velocities, as in StreamCollide
 
   KOKKOS_FUNCTION void operator()(const index_t idx) const {
     int x, y, z;
@@ -263,6 +282,18 @@ struct HrrStreamCollide {
     };
     Real g[3][3];
     velocity_gradient<S::dim, Real>(vel, g);
+    const auto extra = make_bc_extra<Real>(
+        [&](int k, int j) {  // f*_j of x - c_k
+          int xs, ys, zs;
+          up(k, xs, ys, zs);
+          return Real(f_in(xs, ys, zs, j));
+        },
+        [&](int i, Real* u) {  // profile velocity of x - c_i
+          int xs, ys, zs;
+          up(i, xs, ys, zs);
+          for (int a = 0; a < 3; ++a) u[a] = a < S::dim ? Real(bc_u(xs, ys, zs, a)) : Real(0);
+        },
+        Real(1) / omega - Real(0.5), Real(1));
     flow_cell<S, Real, General>(
         table,
         [&](int i) {
@@ -282,7 +313,8 @@ struct HrrStreamCollide {
           int xs, ys, zs;
           up(i, xs, ys, zs);
           f_out(xs, ys, zs, i) = v;
-        });
+        },
+        extra);
 
     // 5. scalars, advected with the mass flux rho*u (including the half
     // force). Its divergence vanishes in steady flow (mass conservation), so

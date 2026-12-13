@@ -69,6 +69,9 @@ using GeometryFn = std::function<void(std::size_t n, const double* x, const doub
 // Initial scalar field: write values[k] at the cell centres, as for GeometryFn.
 using ScalarFn = std::function<void(std::size_t n, const double* x, const double* y,
                                     const double* z, double* values)>;
+// A vector per cell centre: write u[3k], u[3k + 1], u[3k + 2] (inlet profiles).
+using VectorFn = std::function<void(std::size_t n, const double* x, const double* y,
+                                    const double* z, double* u)>;
 
 // One level on the bounding box of its blocks, in that level's cells: lower
 // corner and size, and per cell (C order, x slowest like the other fields)
@@ -106,6 +109,11 @@ class RefinedSolver {
   // Boundary behaviours as for Solver; register them before build().
   virtual CellId add_boundary(const Boundary& boundary) = 0;
   virtual void update_boundary(CellId id, const Boundary& boundary) = 0;
+  // Per-cell inlet velocity of the Velocity boundary `id`, as
+  // Solver::set_boundary_profile: the function writes u[3k + a] (a = x, y, z)
+  // at the cell centres (x[k], y[k], z[k]), level-0 units, and is evaluated
+  // on every level (halo cells included). Before or after build().
+  virtual void set_boundary_profile(CellId id, const VectorFn& u) = 0;
   // Porous zones as for Solver::add_porous (permeability in level-0 units).
   // A zone must not touch a refinement interface (build() reports it).
   virtual CellId add_porous(const PorousZone& zone) = 0;

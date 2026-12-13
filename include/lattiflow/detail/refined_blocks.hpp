@@ -6,7 +6,7 @@
 //                  level_coupling.hpp)
 //   read_up ...... f*_i of the upstream neighbour of a block cell: inside the
 //                  block, in the same-level neighbour block (read in place),
-//                  or in this block's halo
+//                  or in this block's halo (read_at: f*_j of the neighbour x - c_k)
 //   pull_scalar .. streaming + boundary links of a scalar in a block
 //
 // Storage: every level keeps its blocks in arrays f(cell, i, block)
@@ -68,18 +68,24 @@ constexpr int kStencil = 6 * 9;
 // nbr(direction, b) >= 0) or, where the neighbour is on another level, from
 // this block's halo cell, which HaloFill has filled.
 template <class S, int B, class G, class NbrView>
-KOKKOS_FORCEINLINE_FUNCTION auto read_up(const G& g, const NbrView& nbr, int x, int y, int z,
-                                         int b, int i) {
+KOKKOS_FORCEINLINE_FUNCTION auto read_at(const G& g, const NbrView& nbr, int x, int y, int z,
+                                         int b, int k, int j) {
   using Shape = BlockShape<S::dim, B>;
-  const int xs = x - S::cx(i), ys = y - S::cy(i), zs = z - S::cz(i);
+  const int xs = x - S::cx(k), ys = y - S::cy(k), zs = z - S::cz(k);
   const int dx = xs < 0 ? -1 : (xs >= B ? 1 : 0);
   const int dy = ys < 0 ? -1 : (ys >= B ? 1 : 0);
   const int dz = S::dim == 3 ? (zs < 0 ? -1 : (zs >= B ? 1 : 0)) : 0;
   if (dx != 0 || dy != 0 || dz != 0) {
     const int nb = nbr((dx + 1) + 3 * (dy + 1) + 9 * (dz + 1), b);
-    if (nb >= 0) return g(Shape::index(xs - dx * B, ys - dy * B, zs - dz * B), i, nb);
+    if (nb >= 0) return g(Shape::index(xs - dx * B, ys - dy * B, zs - dz * B), j, nb);
   }
-  return g(Shape::index(xs, ys, zs), i, b);
+  return g(Shape::index(xs, ys, zs), j, b);
+}
+// f*_i of the upstream neighbour x - c_i.
+template <class S, int B, class G, class NbrView>
+KOKKOS_FORCEINLINE_FUNCTION auto read_up(const G& g, const NbrView& nbr, int x, int y, int z,
+                                         int b, int i) {
+  return read_at<S, B>(g, nbr, x, y, z, b, i, i);
 }
 
 // Write v as f*_i of the upstream neighbour x - c_i, the cell read_up() reads

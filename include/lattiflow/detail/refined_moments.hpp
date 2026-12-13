@@ -104,6 +104,8 @@ struct StoreMoments {
   MView out;
   NbrView nbr;
   ScalarsT sc;  // h_in = the scalars' previous-time populations
+  Real omega = 1, lev = 1;  // this level's 1 / tau and 2^-L (slip walls)
+  FView bc_u = {};           // inlet profile velocities, as in BlockStreamCollide
 
   KOKKOS_FUNCTION void operator()(const int k) const {
     const int p = cells(k, 0), b = cells(k, 1);
@@ -122,7 +124,14 @@ struct StoreMoments {
     pull_cell<S, Real, true>(
         table, [&](int i) { return flags(p + Shape::up(S::cx(i), S::cy(i), S::cz(i)), b); },
         [&](int i) { return Real(read_up<S, B>(g, nbr, x, y, z, b, i)); },
-        [&](int i) { return Real(g(p, i, b)); }, gp);
+        [&](int i) { return Real(g(p, i, b)); }, gp, NoLinks{}, NoGhost{},
+        make_bc_extra<Real>(
+            [&](int k, int j) { return Real(read_at<S, B>(g, nbr, x, y, z, b, k, j)); },
+            [&](int i, Real* u) {
+              const int q = p + Shape::up(S::cx(i), S::cy(i), S::cz(i));
+              for (int a = 0; a < 3; ++a) u[a] = a < S::dim ? Real(bc_u(q, a, b)) : Real(0);
+            },
+            Real(1) / omega - Real(0.5), lev));
     raw_moments<S, Real>(gp, m);
     for (int j = 0; j < K; ++j) out(k, j) = m[j];
     for (int s = 0; s < sc.n; ++s) {
