@@ -122,8 +122,13 @@ lattiflow::BoundaryType parse_boundary(const std::string& kind) {
   if (kind == "velocity" || kind == "inlet") return lattiflow::BoundaryType::Velocity;
   if (kind == "pressure" || kind == "outlet") return lattiflow::BoundaryType::Pressure;
   if (kind == "outflow") return lattiflow::BoundaryType::Outflow;
+  if (kind == "free_slip" || kind == "symmetry" || kind == "stress_free")
+    return lattiflow::BoundaryType::FreeSlip;
+  if (kind == "partial_slip") return lattiflow::BoundaryType::PartialSlip;
+  if (kind == "zero_gradient") return lattiflow::BoundaryType::ZeroGradient;
   throw std::invalid_argument("unknown boundary kind '" + kind +
-                              "' (use 'wall', 'velocity', 'pressure' or 'outflow')");
+                              "' (use 'wall', 'velocity', 'pressure', 'outflow', 'free_slip', "
+                              "'symmetry', 'stress_free', 'partial_slip' or 'zero_gradient')");
 }
 
 lattiflow::VtkOptions make_vtk_options(const std::vector<std::string>& fields, bool single,
@@ -149,8 +154,10 @@ lattiflow::ScalarBC parse_scalar_bc(const std::string& kind) {
   if (kind == "value") return lattiflow::ScalarBC::Value;
   if (kind == "zero_flux") return lattiflow::ScalarBC::ZeroFlux;
   if (kind == "outflow") return lattiflow::ScalarBC::Outflow;
+  if (kind == "flux") return lattiflow::ScalarBC::Flux;
+  if (kind == "robin") return lattiflow::ScalarBC::Robin;
   throw std::invalid_argument("unknown scalar boundary '" + kind +
-                              "' (use 'auto', 'value', 'zero_flux' or 'outflow')");
+                              "' (use 'auto', 'value', 'zero_flux', 'outflow', 'flux' or 'robin')");
 }
 
 lattiflow::Config make_config(const std::string& lattice, std::array<int, 3> shape, double tau,
@@ -169,7 +176,9 @@ lattiflow::Config make_config(const std::string& lattice, std::array<int, 3> sha
 // scalar_bc / scalar: one entry per scalar (index 0, 1, ...).
 lattiflow::Boundary make_boundary(const std::string& kind, std::array<double, 3> velocity,
                                   double density, const std::vector<std::string>& scalar_bc,
-                                  const std::vector<double>& scalar) {
+                                  const std::vector<double>& scalar, double slip_length = 0.0,
+                                  double amplitude = 1.0,
+                                  const std::vector<double>& transfer = {}) {
   if (scalar_bc.size() > std::size_t(lattiflow::kMaxScalars))
     throw std::invalid_argument("at most " + std::to_string(lattiflow::kMaxScalars) +
                                 " scalar boundary entries");
@@ -182,7 +191,10 @@ lattiflow::Boundary make_boundary(const std::string& kind, std::array<double, 3>
   for (std::size_t s = 0; s < scalar.size(); ++s) {
     b.scalar_bc[s] = parse_scalar_bc(scalar_bc[s]);
     b.scalar_value[s] = scalar[s];
+    if (s < transfer.size()) b.scalar_transfer[s] = transfer[s];
   }
+  b.slip_length = slip_length;
+  b.amplitude = amplitude;
   return b;
 }
 
@@ -390,9 +402,15 @@ NB_MODULE(_core, m) {
       .def("add_boundary",
            [](PySolver& p, const std::string& kind, std::array<double, 3> velocity,
               double density, const std::vector<std::string>& scalar_bc,
-              const std::vector<double>& scalar) {
-             return int(
-                 p.s().add_boundary(make_boundary(kind, velocity, density, scalar_bc, scalar)));
+              const std::vector<double>& scalar, double slip_length, double amplitude,
+              const std::vector<double>& transfer) {
+             return int(p.s().add_boundary(make_boundary(kind, velocity, density, scalar_bc,
+                                                         scalar, slip_length, amplitude, transfer)));
+           })
+      .def("set_boundary_profile",
+           [](PySolver& p, int id, const FlatIn<double>& u) {
+             if (id < 1 || id > 127) throw std::invalid_argument("boundary id must be 1..127");
+             p.s().set_boundary_profile(lattiflow::CellId(id), to_vector(u));
            })
       .def("add_geometry_mesh",
            [](PySolver& p, const FlatIn<double>& vertices, const FlatIn<int>& triangles,
@@ -464,10 +482,12 @@ NB_MODULE(_core, m) {
       .def("update_boundary",
            [](PySolver& p, int id, const std::string& kind, std::array<double, 3> velocity,
               double density, const std::vector<std::string>& scalar_bc,
-              const std::vector<double>& scalar) {
+              const std::vector<double>& scalar, double slip_length, double amplitude,
+              const std::vector<double>& transfer) {
              if (id < 1 || id > 255) throw std::invalid_argument("boundary id must be 1..255");
              p.s().update_boundary(lattiflow::CellId(id),
-                                   make_boundary(kind, velocity, density, scalar_bc, scalar));
+                                   make_boundary(kind, velocity, density, scalar_bc, scalar,
+                                                 slip_length, amplitude, transfer));
            })
       // scalars and buoyancy
       .def("add_scalar", [](PySolver& p, double d) { return p.s().add_scalar(d); })
@@ -725,9 +745,31 @@ NB_MODULE(_core, m) {
       .def("add_boundary",
            [](PyRefined& p, const std::string& kind, std::array<double, 3> velocity,
               double density, const std::vector<std::string>& scalar_bc,
-              const std::vector<double>& scalar) {
-             return int(
-                 p.s().add_boundary(make_boundary(kind, velocity, density, scalar_bc, scalar)));
+              const std::vector<double>& scalar, double slip_length, double amplitude,
+              const std::vector<double>& transfer) {
+             return int(p.s().add_boundary(make_boundary(kind, velocity, density, scalar_bc,
+                                                         scalar, slip_length, amplitude, transfer)));
+           })
+      .def("set_boundary_profile",
+           [](PyRefined& p, int id, nb::callable cb) {
+             if (id < 1 || id > 127) throw std::invalid_argument("boundary id must be 1..127");
+             const int dim = p.s().dim();
+             // The callback receives (x, y, z) arrays (level-0 units) and returns
+             // dim arrays (or a (dim, n) array) of velocity components.
+             p.s().set_boundary_profile(
+                 lattiflow::CellId(id), [cb, dim](std::size_t n, const double* x, const double* y,
+                                                  const double* z, double* u) {
+                   nb::object r = cb(to_numpy(std::vector<double>(x, x + n)),
+                                     to_numpy(std::vector<double>(y, y + n)),
+                                     to_numpy(std::vector<double>(z, z + n)));
+                   auto a = nb::cast<FlatIn<double>>(r);
+                   if (a.shape(0) != std::size_t(dim) * n)
+                     throw std::invalid_argument("the profile returned " + std::to_string(a.shape(0)) +
+                                                 " values for " + std::to_string(n) +
+                                                 " points; expected dim * n");
+                   for (std::size_t k = 0; k < n; ++k)
+                     for (int c = 0; c < 3; ++c) u[3 * k + c] = c < dim ? a.data()[c * n + k] : 0.0;
+                 });
            })
       // immersed (IBM) bodies, level-0 units
       .def("add_geometry_mesh",
@@ -792,10 +834,12 @@ NB_MODULE(_core, m) {
       .def("update_boundary",
            [](PyRefined& p, int id, const std::string& kind, std::array<double, 3> velocity,
               double density, const std::vector<std::string>& scalar_bc,
-              const std::vector<double>& scalar) {
+              const std::vector<double>& scalar, double slip_length, double amplitude,
+              const std::vector<double>& transfer) {
              if (id < 1 || id > 255) throw std::invalid_argument("boundary id must be 1..255");
              p.s().update_boundary(lattiflow::CellId(id),
-                                   make_boundary(kind, velocity, density, scalar_bc, scalar));
+                                   make_boundary(kind, velocity, density, scalar_bc, scalar,
+                                                 slip_length, amplitude, transfer));
            })
       .def(
           "build",

@@ -162,8 +162,21 @@ class RefinedKokkosSolver final : public RefinedSolver {
     if (id == kFluid || id >= next_id_)
       throw std::invalid_argument("lattiflow::update_boundary: id " + std::to_string(int(id)) +
                                   " was not returned by add_boundary()");
+    const bool profile = table_host_(id).profile;  // set_boundary_profile() stays
     table_host_(id) = make_bc_entry<Real>(b, D);
+    table_host_(id).profile = profile && b.type == BoundaryType::Velocity;
     Kokkos::deep_copy(table_, table_host_);
+  }
+
+  void set_boundary_profile(CellId id, const VectorFn& u) override {
+    if (!is_boundary(id) || id >= next_id_)
+      throw std::invalid_argument("lattiflow::set_boundary_profile: id " + std::to_string(int(id)) +
+                                  " was not returned by add_boundary()");
+    if (!u) throw std::invalid_argument("lattiflow::set_boundary_profile: empty function");
+    profiles_[id] = u;
+    table_host_(id).profile = true;
+    Kokkos::deep_copy(table_, table_host_);
+    fill_profiles();
   }
 
   CellId add_porous(const PorousZone& z) override {
@@ -208,6 +221,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     };
     const std::set<Key> leaves = make_leaves<D, B>(nb_, refinement, eval);
     create_levels(leaves);
+    fill_profiles();
     {
       std::vector<std::vector<std::array<int, 3>>> coords;
       for (const auto& l : levels_) coords.push_back(l.coords);
@@ -536,6 +550,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     CellList stencil;  // (record, kStencil): interpolation neighbours, see HaloFill
     long long fluid = 0;  // fluid interior cells
     Real omega = 1;
+    FView bc_u;  // (padded cell, a, block): inlet profile velocities, or empty
     struct Scalar {
       FView h, h_old;  // populations h_i (cell, i, block), like cur / old
       CView c;         // C per cell, written every step (buoyancy, output)
@@ -837,6 +852,44 @@ class RefinedKokkosSolver final : public RefinedSolver {
     }
   }
 
+  // Inlet profile velocities (set_boundary_profile) of every level, at the
+  // cells whose id has a profile, halo cells included: the function at the
+  // cell centres in level-0 units (periodic images wrapped into the domain).
+  void fill_profiles() {
+    if (profiles_.empty() || levels_.empty()) return;
+    for (int L = 0; L < num_levels(); ++L) {
+      Level& l = levels_[L];
+      if (l.bc_u.data() == nullptr)
+        l.bc_u = FView("lattiflow::refined_bc_profile", Shape::cells, 3, l.nblocks);
+      auto h = Kokkos::create_mirror_view(l.bc_u);
+      Kokkos::deep_copy(h, l.bc_u);
+      const auto ids = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), l.flags);
+      const int n[3] = {cfg_.nx << L, cfg_.ny << L, D == 3 ? cfg_.nz << L : 1};
+      const double hL = std::ldexp(1.0, -L);
+      for (const auto& [id, fn] : profiles_) {
+        std::vector<double> x, y, z;
+        std::vector<std::array<int, 2>> at;  // (padded cell, block)
+        for (int b = 0; b < l.nblocks; ++b)
+          for (int p = 0; p < Shape::cells; ++p) {
+            if (ids(p, b) != id) continue;
+            const int c[3] = {p % kP - 1, (p / kP) % kP - 1, D == 3 ? p / (kP * kP) - 1 : 0};
+            double r[3] = {0.0, 0.0, 0.0};
+            for (int d = 0; d < D; ++d)
+              r[d] = (((l.coords[b][d] * B + c[d]) % n[d] + n[d]) % n[d] + 0.5) * hL;
+            x.push_back(r[0]);
+            y.push_back(r[1]);
+            z.push_back(r[2]);
+            at.push_back({p, b});
+          }
+        std::vector<double> u(3 * at.size(), 0.0);
+        if (!at.empty()) fn(at.size(), x.data(), y.data(), z.data(), u.data());
+        for (std::size_t k = 0; k < at.size(); ++k)
+          for (int a = 0; a < 3; ++a) h(at[k][0], a, at[k][1]) = Real(u[3 * k + a]);
+      }
+      Kokkos::deep_copy(l.bc_u, h);
+    }
+  }
+
   // Moments of level L's interface cells, pulled from `g` and the scalars'
   // h_in (post-collision at the previous time) into mom_new; the previous
   // mom_new becomes mom_old.
@@ -844,10 +897,13 @@ class RefinedKokkosSolver final : public RefinedSolver {
     Level& l = levels_[L];
     std::swap(l.mom_old, l.mom_new);
     if (l.mom_cells.extent(0) == 0) return;
-    Kokkos::parallel_for(
-        "lattiflow::store_moments", Kokkos::RangePolicy<Exec>(0, l.mom_cells.extent(0)),
-        StoreMoments<S, Real, FView, FlagView, TableView, MView, CellList, NbrView, ScalarsT, B>{
-            g, l.flags, table_, l.mom_cells, l.mom_new, l.nbr, sc});
+    StoreMoments<S, Real, FView, FlagView, TableView, MView, CellList, NbrView, ScalarsT, B> st{
+        g, l.flags, table_, l.mom_cells, l.mom_new, l.nbr, sc};
+    st.omega = l.omega;
+    st.lev = Real(std::ldexp(1.0, -L));
+    st.bc_u = l.bc_u;
+    Kokkos::parallel_for("lattiflow::store_moments",
+                         Kokkos::RangePolicy<Exec>(0, l.mom_cells.extent(0)), st);
   }
 
   // ---- time stepping -----------------------------------------------------
@@ -959,6 +1015,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
                Real(force_[0]) * scale, Real(force_[1]) * scale, Real(force_[2]) * scale, scale,
                model};
     kernel.ib = ibm_.field(L);
+    kernel.bc_u = l.bc_u;
     Kokkos::parallel_for("lattiflow::block_stream_collide", Policy(0, Shape::interior * l.nblocks),
                          kernel);
   }
@@ -1202,6 +1259,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
   int next_id_ = 1;
   int next_porous_ = kFirstPorousId;
   GeometryFn geometry_;
+  std::map<CellId, VectorFn> profiles_;  // inlet profiles (set_boundary_profile)
   std::vector<Level> levels_;
   bool has_boundaries_ = false;
   std::array<double, 3> force_{0.0, 0.0, 0.0};

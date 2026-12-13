@@ -9,8 +9,10 @@
 //   * write_vtk: rank 0 writes the same file bytes as the one-device run.
 // Cases: Taylor-Green vortex (D2Q9, nx not a multiple of P), a 3D shear wave
 // varying along the cut axis (D3Q19), Poiseuille between walls on the slab
-// ends (walls at x = 0 and nx - 1, TRT), and Rayleigh-Benard convection
-// (walls in y, a buoyant scalar).
+// ends (walls at x = 0 and nx - 1, TRT), Rayleigh-Benard convection
+// (walls in y, a buoyant scalar), and the boundary catalogue: a parabolic
+// inlet profile and a zero-gradient outlet on the slab ends, free and
+// partial slip walls, fixed-flux and Robin scalar walls.
 #include <mpi.h>
 
 #include <algorithm>
@@ -55,7 +57,7 @@ std::string slurp(const std::string& path) {
 // Set up the same case on a one-device solver and on the MPI solver, run both,
 // compare.
 void compare(const std::string& name, lattiflow::Config cfg, int steps,
-             const std::function<void(Solver&)>& setup, bool vtk = false) {
+             const std::function<void(Solver&)>& setup, bool vtk = false, bool closed = true) {
   MPI_Comm comm = MPI_COMM_WORLD;
   cfg.device = device;
   auto ref = lattiflow::make_solver(cfg);
@@ -94,7 +96,7 @@ void compare(const std::string& name, lattiflow::Config cfg, int steps,
   const double tol = device == lattiflow::Device::CPU ? 0.0 : 1e-12;
   check(d_rho <= tol && d_u <= tol && d_f <= tol && d_c <= tol && d_p <= tol,
         name + ": fields equal the one-device run");
-  check(drift < 1e-13, name + ": mass conserved");
+  if (closed) check(drift < 1e-13, name + ": mass conserved");  // no inlet or outlet
   check(vs_ref < 1e-13, name + ": mass equals the one-device mass");
   check(sim->geometry() == ref->geometry(), name + ": geometry gathered");
 
@@ -194,6 +196,39 @@ void convection() {
   });
 }
 
+void boundary_types() {
+  lattiflow::Config cfg;
+  cfg.lattice = lattiflow::Lattice::D2Q9;
+  cfg.nx = 30;  // inlet at x = 0, outlet at x = 29 (first and last rank)
+  cfg.ny = 14;
+  cfg.tau = 0.7;
+  compare("Inlet profile, slip walls, scalar flux", cfg, 1200, [](Solver& s) {
+    const auto [nx, ny, nz] = s.shape();
+    lattiflow::Boundary in{lattiflow::BoundaryType::Velocity}, slip{lattiflow::BoundaryType::PartialSlip},
+        free{lattiflow::BoundaryType::FreeSlip}, out{lattiflow::BoundaryType::ZeroGradient};
+    in.amplitude = 0.8;
+    slip.slip_length = 3.0;
+    slip.scalar_bc[0] = lattiflow::ScalarBC::Flux;
+    slip.scalar_value[0] = 1e-3;
+    free.scalar_bc[0] = lattiflow::ScalarBC::Robin;
+    free.scalar_value[0] = 1.0;
+    free.scalar_transfer[0] = 0.05;
+    const auto i = s.add_boundary(in), b = s.add_boundary(slip), t = s.add_boundary(free),
+               o = s.add_boundary(out);
+    std::vector<lattiflow::CellId> ids(std::size_t(s.num_cells()), lattiflow::kFluid);
+    std::vector<double> u(std::size_t(2 * s.num_cells()), 0.0);
+    for (int x = 0; x < nx; ++x)
+      for (int y = 0; y < ny; ++y) {
+        const std::size_t c = std::size_t(x) * ny + y;
+        ids[c] = y == 0 ? b : y == ny - 1 ? t : x == 0 ? i : x == nx - 1 ? o : 0;
+        if (x == 0) u[c] = 0.05 * (y - 0.5) * (ny - 1.5 - y) / ((ny - 2) * (ny - 2) / 4.0);
+      }
+    s.set_geometry(ids);
+    s.set_boundary_profile(i, u);
+    s.add_scalar(0.05);
+  }, false, false);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -217,6 +252,7 @@ int main(int argc, char** argv) {
       shear_wave_3d();
       poiseuille_x_walls();
       convection();
+      boundary_types();
     }
   }
   if (rank == 0) std::printf(failures == 0 ? "PASSED\n" : "FAILED (%d checks)\n", failures);

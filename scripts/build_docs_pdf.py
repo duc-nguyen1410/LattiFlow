@@ -27,6 +27,7 @@ for n in re.findall(r"\]\(([a-z_0-9]+)\.md\)", _index) + sorted(
 GUIDES = [g for g in ("docs/lbm-guide.md", "docs/multiphase-guide.md", "docs/collision-guide.md", "docs/multiphase/README.md",
                        "docs/adjoint-guide.md", "docs/scalar-porous-guide.md", "docs/ecs-guide.md", "docs/post-guide.md",
                        "docs/mpi-guide.md", "docs/gpu-guide.md", "docs/boundaries/outflow-guide.md",
+                       "docs/boundaries/boundary-guide.md",
                        "docs/refined-ibm-guide.md")
           if (ROOT / g).exists()]
 DOCS = (["readme.md", "docs/methods.md", "docs/code-guide.md"] + GUIDES

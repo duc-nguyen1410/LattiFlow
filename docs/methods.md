@@ -344,9 +344,43 @@ $$
 This imposes the density $\rho_w$ (i.e. the pressure $\rho_w/3$) at the wall
 position.
 
+A pressure boundary on an inflow face is a **pressure inlet**: two pressure
+faces at different densities drive the flow between them.
+
+**Free slip** (`FreeSlip`; symmetry plane, shear-free surface) — specular
+reflection: $f_i(\mathbf{x}) = f^*_j(\mathbf{x} - \mathbf{t})$, with
+$\mathbf{c}_j$ = $\mathbf{c}_i$ with its wall-normal component reversed and
+$\mathbf{t}$ its tangential part. This gives $u_n = 0$ and
+$\partial u_t/\partial n = 0$; the wall normal is found from the neighbouring
+boundary cells (walls aligned with the grid; corners fall back to
+bounce-back).
+
+**Partial slip** (`PartialSlip`, slip length $l_s$) — a mix of bounce-back
+and specular reflection with bounce-back fraction $r$ (Succi 2002),
+
+$$
+f_i = r\,f^{bb}_i + (1 - r)\,f^{spec}_i ,\qquad r = \frac{3\nu}{3\nu + l_s},
+$$
+
+which imposes the Navier slip $u_t = l_s\,\partial u_t/\partial n$ exactly
+for TRT with $\Lambda = 3/16$ (BGK adds the numerical slip of plain
+bounce-back). On refined level $L$, $l_s$ and $\nu$ are taken in that
+level's units.
+
+**Inlet profile and amplitude** — a velocity inlet may read a different
+$\mathbf{u}_w$ at every boundary cell (`set_boundary_profile`), and its
+velocity is multiplied by `amplitude`, which `update_boundary()` can change
+between steps (time-varying inflow).
+
+**Zero-gradient outlet** (`ZeroGradient`) — $f_i(\mathbf{x}) = f^*_i(\mathbf{x})$:
+the outlet cell copies the fluid cell, $\partial f/\partial n = 0$ to first
+order; no density is imposed.
+
+Derivations and checks of these four: [boundaries/boundary-guide.md](boundaries/boundary-guide.md).
+
 **Periodic** — the default on every domain edge without boundary cells.
 
-**Code:** `apply_boundaries()`, `bounce_back()`, `anti_bounce_back()` in `boundary.hpp`; table entries from `make_bc_entry()` in `boundary_table.hpp`.
+**Code:** `apply_boundaries()`, `bounce_back()`, `anti_bounce_back()`, `slip_link()`, `profile_bounce_back()` in `boundary.hpp`; table entries from `make_bc_entry()` in `boundary_table.hpp`.
 
 ### 6.1 Convective outflow (`BoundaryType::Outflow`)
 
@@ -472,9 +506,12 @@ would appear in this weakly compressible model.
 | zero flux | $h_i = h^*_{\bar i}$ | bounce-back: insulated wall |
 | value $C_w$ | $h_i = -h^*_{\bar i} + 2 w_i C_w$ | anti-bounce-back: fixed temperature / concentration |
 | outflow | $h_i = h^*_i$ (own cell) | zero normal gradient (first order) |
+| fixed flux $q$ | $h_i = h^*_{\bar i} + q$ | flux $q$ into the fluid per unit area and step |
+| Robin $h$, $C_\infty$ | $h_i = \dfrac{(2w_i - h)\,h^*_{\bar i} + 2 w_i h C_\infty}{2 w_i + h}$ | convective wall: flux $h\,(C_\infty - C_w)$, $C_w = (h_i + h^*_{\bar i})/(2 w_i)$ |
 
-Defaults: velocity inlets impose a value, pressure outlets are outflow, walls
-are zero flux.
+Defaults: velocity inlets impose a value, pressure, outflow and
+zero-gradient outlets are outflow, walls (slip walls included) are zero flux.
+Fixed flux and Robin: [boundaries/boundary-guide.md §6](boundaries/boundary-guide.md#6-scalar-walls-fixed-flux-and-robin).
 
 **Fused update.** The scalars are updated inside the flow kernel, right after
 the flow at the same cell, so the advecting flux never leaves registers and

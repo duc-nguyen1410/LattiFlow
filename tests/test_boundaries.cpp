@@ -12,10 +12,20 @@
 //     outlet. Every flow lattice.
 //  5. Moving wall with the local density: Couette flow in a fluid whose
 //     density varies across the gap (body force), against the exact profile.
+//  6. Free slip (symmetry): a half channel with a free-slip top equals the
+//     full channel, and a channel between two free-slip walls stays a plug.
+//  7. Partial slip: force-driven channel against the exact Navier-slip
+//     Poiseuille profile for several slip lengths (BGK and TRT).
+//  8. Velocity inlet with a parabolic cell profile and a zero-gradient
+//     outlet: flux at every section, developed profile to the outlet.
+//  9. Time-varying inlet amplitude: the flux follows a(t).
+// 10. Pressure inlet: Poiseuille flow driven by two pressure faces.
+// 11. Scalar fixed flux and Robin walls: exact steady 1D profiles.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -345,6 +355,303 @@ void couette_stratified(Device device) {
   check(max_err < 2e-3, "max |u - u_exact| / U %.2e (< 2e-3)", max_err);
 }
 
+
+// ---------------------------------------------------------------------------
+// Wave H helpers: channel periodic in x (and z), boundary rows y = 0, ny - 1
+// ---------------------------------------------------------------------------
+lattiflow::Config slab_config(Lattice lattice, Precision precision, Device device, int nx, int ny,
+                              double tau) {
+  lattiflow::Config cfg;
+  cfg.lattice = lattice;
+  cfg.precision = precision;
+  cfg.device = device;
+  cfg.nx = nx;
+  cfg.ny = ny;
+  cfg.nz = lattice == Lattice::D2Q9 ? 1 : 4;
+  cfg.tau = tau;
+  return cfg;
+}
+
+void mark_rows(lattiflow::Solver& sim, CellId bottom, CellId top) {
+  const auto [nx, ny, nz] = sim.shape();
+  const Grid gd{nx, ny, nz};
+  std::vector<CellId> ids(gd.size(), lattiflow::kFluid);
+  for (int x = 0; x < nx; ++x)
+    for (int z = 0; z < nz; ++z) ids[gd.at(x, 0, z)] = bottom, ids[gd.at(x, ny - 1, z)] = top;
+  sim.set_geometry(ids);
+}
+
+const char* names(Lattice l, Precision p, Device d) {
+  static char s[64];
+  std::snprintf(s, sizeof s, "%s %s on %s", lattiflow::to_string(l).c_str(),
+                lattiflow::to_string(p).c_str(), lattiflow::to_string(d).c_str());
+  return s;
+}
+
+// ---------------------------------------------------------------------------
+// 6. Free slip
+// ---------------------------------------------------------------------------
+void free_slip(Lattice lattice, Precision precision, Device device) {
+  constexpr int H = 16;  // half channel: fluid y = 1..H, symmetry plane at H + 1/2
+  constexpr double tau = 0.8, Umax = 0.01;
+  const bool sp = precision == Precision::Single;
+  std::printf("Free slip, %s\n", names(lattice, precision, device));
+  auto half = lattiflow::make_solver(slab_config(lattice, precision, device, 4, H + 2, tau));
+  auto full = lattiflow::make_solver(slab_config(lattice, precision, device, 4, 2 * H + 2, tau));
+  mark_rows(*half, half->add_boundary({BoundaryType::Wall}),
+            half->add_boundary({BoundaryType::FreeSlip}));
+  const CellId w = full->add_boundary({BoundaryType::Wall});
+  mark_rows(*full, w, w);
+  const double nu = half->viscosity(), F = 8.0 * nu * Umax / (4.0 * H * H);
+  half->set_body_force(F, 0.0, 0.0);
+  full->set_body_force(F, 0.0, 0.0);
+  half->run(25000);
+  full->run(25000);
+  const auto [nx, ny, nz] = half->shape();
+  const Grid gh{nx, ny, nz}, gf{nx, 2 * H + 2, nz};
+  const auto uh = half->velocity(), uf = full->velocity();
+  double d = 0, e = 0;
+  for (int x = 0; x < nx; ++x)
+    for (int y = 1; y <= H; ++y)
+      for (int z = 0; z < nz; ++z) {
+        d = std::max(d, std::abs(uh[gh.at(x, y, z)] - uf[gf.at(x, y, z)]) / Umax);
+        e = std::max(e, std::abs(uh[gh.at(x, y, z)] -
+                                 F / (2 * nu) * (y - 0.5) * (2 * H + 0.5 - y)) / Umax);
+      }
+  check(d < (sp ? 1e-4 : 1e-12), "half channel vs full channel: max |du| / u_max %.2e", d);
+  check(e < 5e-3, "half channel vs exact parabola: max error / u_max %.2e (< 5e-3)", e);
+
+  // two free-slip walls: no shear anywhere, the force accelerates a plug
+  auto plug = lattiflow::make_solver(slab_config(lattice, precision, device, 4, H + 2, tau));
+  const CellId fs = plug->add_boundary({BoundaryType::FreeSlip});
+  mark_rows(*plug, fs, fs);
+  plug->set_body_force(1e-6, 0.0, 0.0);
+  plug->run(2000);
+  const auto u = plug->velocity();
+  double lo = 1e9, hi = -1e9;
+  for (int y = 1; y <= H; ++y) lo = std::min(lo, u[gh.at(1, y, 0)]), hi = std::max(hi, u[gh.at(1, y, 0)]);
+  check((hi - lo) / hi < (sp ? 1e-3 : 1e-10), "plug between free-slip walls: (max - min) / max %.2e",
+        (hi - lo) / hi);
+  check(std::abs(hi / (1e-6 * 2000) - 1) < 1e-3, "plug velocity / (F t) - 1 = %.2e",
+        hi / (1e-6 * 2000) - 1);
+}
+
+// ---------------------------------------------------------------------------
+// 7. Partial slip: u_wall = l_s du/dn; exact
+//    u(y) = F / (2 nu) [(y - y0)(y1 - y) + H l_s],  walls half-way (y0, y1)
+// ---------------------------------------------------------------------------
+void partial_slip(Lattice lattice, lattiflow::Collision collision, Device device) {
+  constexpr int H = 32;
+  constexpr double tau = 0.8, Umax = 0.01;
+  std::printf("Partial slip, %s %s\n", names(lattice, Precision::Double, device),
+              lattiflow::to_string(collision).c_str());
+  for (double ls : {0.0, 1.0, 4.0, 16.0}) {
+    auto cfg = slab_config(lattice, Precision::Double, device, 4, H + 2, tau);
+    cfg.collision = collision;
+    auto sim = lattiflow::make_solver(cfg);
+    Boundary b{BoundaryType::PartialSlip};
+    b.slip_length = ls;
+    const CellId id = sim->add_boundary(b);
+    mark_rows(*sim, id, id);
+    const auto [nx, ny, nz] = sim->shape();
+    const Grid gd{nx, ny, nz};
+    const double nu = sim->viscosity(), F = 8.0 * nu * Umax / (H * H);
+    const auto exact = [&](int y) { return F / (2 * nu) * ((y - 0.5) * (H + 0.5 - y) + H * ls); };
+    // start from the exact profile: only the discretisation error develops
+    std::vector<double> rho(gd.size(), 1.0), u(3 * gd.size(), 0.0);
+    for (int x = 0; x < nx; ++x)
+      for (int y = 1; y <= H; ++y)
+        for (int z = 0; z < nz; ++z) u[gd.at(x, y, z)] = exact(y);
+    u.resize(sim->dim() * gd.size());
+    sim->set_fields(rho, u);
+    sim->set_body_force(F, 0.0, 0.0);
+    sim->run(20000);
+    const auto v = sim->velocity();
+    double e = 0;
+    for (int y = 1; y <= H; ++y) e = std::max(e, std::abs(v[gd.at(1, y, 0)] - exact(y)));
+    e /= exact(H / 2);
+    const double tol = collision == lattiflow::Collision::TRT ? 2e-3 : 1e-2;
+    char what[120];
+    std::snprintf(what, sizeof what, "l_s = %4.1f: max |u - u_exact| / u_centre %%.2e (< %.0e)", ls, tol);
+    check(e < tol, what, e);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 8-9. Velocity inlet with a parabolic cell profile, zero-gradient outlet;
+//      then a time-varying amplitude
+// ---------------------------------------------------------------------------
+struct Duct {
+  std::unique_ptr<lattiflow::Solver> sim;
+  Grid gd{};
+  CellId inlet = 0;
+  Boundary in{BoundaryType::Velocity};
+  std::vector<double> profile;  // inlet u_x(y)
+  Duct(Lattice lattice, Device device, int nx, int H, double Umax) {
+    sim = lattiflow::make_solver(slab_config(lattice, Precision::Double, device, nx, H + 2, 0.8));
+    const auto [n0, ny, nz] = sim->shape();
+    gd = {n0, ny, nz};
+    const CellId wall = sim->add_boundary({BoundaryType::Wall});
+    inlet = sim->add_boundary(in);
+    const CellId outlet = sim->add_boundary({BoundaryType::ZeroGradient});
+    std::vector<CellId> ids(gd.size(), lattiflow::kFluid);
+    std::vector<double> u(sim->dim() * gd.size(), 0.0);
+    profile.assign(ny, 0.0);
+    for (int y = 1; y <= H; ++y) profile[y] = 4 * Umax * (y - 0.5) * (H + 0.5 - y) / (H * H);
+    for (int x = 0; x < nx; ++x)
+      for (int y = 0; y < ny; ++y)
+        for (int z = 0; z < nz; ++z) {
+          const auto c = gd.at(x, y, z);
+          ids[c] = y == 0 || y == ny - 1 ? wall : x == 0 ? inlet : x == nx - 1 ? outlet : 0;
+          if (x == 0) u[c] = profile[y];
+        }
+    sim->set_geometry(ids);
+    sim->set_boundary_profile(inlet, u);
+  }
+  double flux(int x) const {  // per z-layer
+    const auto u = sim->velocity();
+    double q = 0;
+    for (int y = 1; y < gd.ny - 1; ++y)
+      for (int z = 0; z < gd.nz; ++z) q += u[gd.at(x, y, z)];
+    return q / gd.nz;
+  }
+  double q_in() const {
+    double q = 0;
+    for (double p : profile) q += p;
+    return q;
+  }
+};
+
+void profile_inlet(Lattice lattice, Device device) {
+  constexpr int nx = 96, H = 16;
+  constexpr double Umax = 0.04;
+  std::printf("Parabolic inlet profile + zero-gradient outlet, %s\n",
+              names(lattice, Precision::Double, device));
+  Duct d(lattice, device, nx, H, Umax);
+  d.sim->run(20000);
+  double qerr = 0;
+  for (int x = 1; x < nx - 1; ++x) qerr = std::max(qerr, std::abs(d.flux(x) / d.q_in() - 1));
+  check(qerr < 2e-3, "flux at every section / inlet flux - 1: max %.2e (< 2e-3)", qerr);
+  const auto u = d.sim->velocity();
+  for (int x : {nx / 2, nx - 2}) {
+    double e = 0;
+    for (int y = 1; y <= H; ++y) e = std::max(e, std::abs(u[d.gd.at(x, y, 0)] - d.profile[y]) / Umax);
+    char what[100];
+    std::snprintf(what, sizeof what, "profile at x = %d vs parabola: max error / U %%.2e (< 1e-2)", x);
+    check(e < 1e-2, what, e);
+  }
+}
+
+void varying_inlet(Device device) {
+  constexpr int nx = 48, H = 16, T = 2000;
+  constexpr double Umax = 0.04;
+  std::printf("Time-varying inlet amplitude a(t) = 1 + 0.5 sin(2 pi t / %d), D2Q9 on %s\n", T,
+              lattiflow::to_string(device).c_str());
+  Duct d(Lattice::D2Q9, device, nx, H, Umax);
+  double e1 = 0, em = 0;
+  for (int t = 0; t < 2 * T; ++t) {
+    const double a = 1 + 0.5 * std::sin(2 * M_PI * t / T);
+    d.in.amplitude = a;
+    d.sim->update_boundary(d.inlet, d.in);  // the profile stays
+    d.sim->run(1);
+    if (t >= T && t % 50 == 0) {
+      e1 = std::max(e1, std::abs(d.flux(1) - a * d.q_in()) / d.q_in());
+      em = std::max(em, std::abs(d.flux(nx / 2) - a * d.q_in()) / d.q_in());
+    }
+  }
+  check(e1 < 1e-2, "flux next to the inlet vs a(t) Q: max error / Q %.2e (< 1e-2)", e1);
+  check(em < 5e-2, "flux mid-channel vs a(t) Q (acoustic lag): max error / Q %.2e (< 5e-2)", em);
+}
+
+// ---------------------------------------------------------------------------
+// 10. Pressure inlet: two pressure faces drive Poiseuille flow
+// ---------------------------------------------------------------------------
+void pressure_inlet(Device device) {
+  constexpr int nx = 64, H = 16;
+  std::printf("Pressure inlet + pressure outlet, D2Q9 on %s\n", lattiflow::to_string(device).c_str());
+  auto sim = lattiflow::make_solver(slab_config(Lattice::D2Q9, Precision::Double, device, nx, H + 2, 0.8));
+  const Grid gd{nx, H + 2, 1};
+  const CellId wall = sim->add_boundary({BoundaryType::Wall});
+  const CellId in = sim->add_boundary({BoundaryType::Pressure, {}, 1.003});
+  const CellId out = sim->add_boundary({BoundaryType::Pressure, {}, 1.0});
+  std::vector<CellId> ids(gd.size(), lattiflow::kFluid);
+  for (int x = 0; x < nx; ++x)
+    for (int y = 0; y < H + 2; ++y)
+      ids[gd.at(x, y, 0)] = y == 0 || y == H + 1 ? wall : x == 0 ? in : x == nx - 1 ? out : 0;
+  sim->set_geometry(ids);
+  sim->run(30000);
+  const auto u = sim->velocity();
+  const auto rho = sim->density();
+  const double nu = sim->viscosity();
+  double q0 = 0, qerr = 0;
+  for (int x = 1; x < nx - 1; ++x) {
+    double q = 0;
+    for (int y = 1; y <= H; ++y) q += u[gd.at(x, y, 0)];
+    if (x == 1) q0 = q;
+    qerr = std::max(qerr, std::abs(q / q0 - 1));
+  }
+  check(q0 > 0 && qerr < 1e-3, "flux at every section / flux at x = 1 - 1: max %.2e (< 1e-3)", qerr);
+  // Hagen-Poiseuille with the measured mid-channel pressure gradient
+  const int xa = nx / 4, xb = 3 * nx / 4, xm = nx / 2;
+  const double G = -(rho[gd.at(xb, H / 2, 0)] - rho[gd.at(xa, H / 2, 0)]) / 3.0 / (xb - xa);
+  double e = 0, umax = 0;
+  for (int y = 1; y <= H; ++y) {
+    const double exact = G / (2 * nu * rho[gd.at(xm, y, 0)]) * (y - 0.5) * (H + 0.5 - y);
+    e = std::max(e, std::abs(u[gd.at(xm, y, 0)] - exact));
+    umax = std::max(umax, exact);
+  }
+  check(e / umax < 2e-2, "mid-channel profile vs Hagen-Poiseuille: max error / u_max %.2e (< 2e-2)",
+        e / umax);
+}
+
+// ---------------------------------------------------------------------------
+// 11. Scalar walls: fixed flux q at the bottom, value C1 at the top:
+//       C(y) = C1 + (q / D)(y1 - y);
+//     Robin h (C_inf - C_wall) at the bottom, value C1 at the top:
+//       C_wall = (h C_inf + (D/H) C1) / (h + D/H), linear in between
+// ---------------------------------------------------------------------------
+void scalar_flux_robin(Lattice lattice, Precision precision, Device device) {
+  constexpr int H = 32;
+  constexpr double D = 0.1, C1 = 1.0;
+  const bool sp = precision == Precision::Single;
+  std::printf("Scalar fixed flux and Robin walls, %s\n", names(lattice, precision, device));
+  struct Case {
+    lattiflow::ScalarBC bc;
+    double value, h;
+  };
+  for (const Case c : {Case{lattiflow::ScalarBC::Flux, 2e-3, 0.0},
+                       Case{lattiflow::ScalarBC::Robin, 3.0, 0.01},
+                       Case{lattiflow::ScalarBC::Robin, 3.0, 1.0}}) {
+    auto sim = lattiflow::make_solver(slab_config(lattice, precision, device, 4, H + 2, 0.8));
+    Boundary bottom{BoundaryType::Wall}, top{BoundaryType::Wall};
+    bottom.scalar_bc[0] = c.bc;
+    bottom.scalar_value[0] = c.value;
+    bottom.scalar_transfer[0] = c.h;
+    top.scalar_bc[0] = lattiflow::ScalarBC::Value;
+    top.scalar_value[0] = C1;
+    mark_rows(*sim, sim->add_boundary(bottom), sim->add_boundary(top));
+    sim->add_scalar(D);
+    const auto [nx, ny, nz] = sim->shape();
+    const Grid gd{nx, ny, nz};
+    const double y0 = 0.5, y1 = H + 0.5;
+    const double q = c.bc == lattiflow::ScalarBC::Flux ? c.value
+                                                         : c.h * (c.value - C1) / (1 + c.h * H / D);
+    const auto exact = [&](int y) { return C1 + q / D * (y1 - y); };
+    sim->run(int(6 * H * H / D));
+    const auto C = sim->scalar();
+    double e = 0;
+    for (int y = 1; y <= H; ++y) e = std::max(e, std::abs(C[gd.at(1, y, 0)] - exact(y)));
+    const double scale = std::abs(q) * (y1 - y0) / D;
+    char what[140];
+    if (c.bc == lattiflow::ScalarBC::Flux)
+      std::snprintf(what, sizeof what, "fixed flux q = %g: max |C - exact| / (q H / D) %%.2e", c.value);
+    else
+      std::snprintf(what, sizeof what, "Robin h = %g, C_inf = %g: max |C - exact| / (C_wall - C1) %%.2e",
+                    c.h, c.value);
+    check(e / scale < (sp ? 1e-3 : 1e-6), what, e / scale);
+  }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -361,6 +668,20 @@ int main(int argc, char** argv) {
   channel(BoundaryType::Pressure);
   channel(BoundaryType::Outflow);
   outflow_pulse();
+
+  for (auto lattice : {Lattice::D2Q9, Lattice::D3Q19, Lattice::D3Q27})
+    for (auto precision : {Precision::Double, Precision::Single})
+      for (auto device : devices) free_slip(lattice, precision, device);
+  for (auto lattice : {Lattice::D2Q9, Lattice::D3Q19})
+    for (auto collision : {lattiflow::Collision::BGK, lattiflow::Collision::TRT})
+      for (auto device : devices) partial_slip(lattice, collision, device);
+  for (auto lattice : {Lattice::D2Q9, Lattice::D3Q19})
+    for (auto device : devices) profile_inlet(lattice, device);
+  for (auto device : devices) varying_inlet(device);
+  for (auto device : devices) pressure_inlet(device);
+  for (auto lattice : {Lattice::D2Q9, Lattice::D3Q19})
+    for (auto precision : {Precision::Double, Precision::Single})
+      for (auto device : devices) scalar_flux_robin(lattice, precision, device);
 
   std::printf(failures ? "\n%d check(s) FAILED\n" : "\nall checks passed\n", failures);
   return failures ? 1 : 0;

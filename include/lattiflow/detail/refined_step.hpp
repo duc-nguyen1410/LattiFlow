@@ -47,10 +47,11 @@ struct BlockStreamCollide {
   NbrView nbr;
   ScalarsT sc;
   Real omega, fx, fy, fz;  // uniform force of this level (without buoyancy)
-  Real lev;                // 2^-L, scales the porous zones' permeability
+  Real lev;                // 2^-L, scales the porous zones' permeability and slip lengths
   Model model = {};        // BgkOnly (default) or CollisionModel: TRT / MRT / LES
   // Immersed bodies on this level: their force field (refined_ibm.hpp), off by default.
   RefinedIbmField<Real, typename FView::device_type> ib = {};
+  FView bc_u = {};  // (padded cell, a, block): inlet profile velocities, or empty
 
   KOKKOS_FUNCTION void operator()(const index_t idx) const {
     const int b = idx / Shape::interior;
@@ -78,13 +79,21 @@ struct BlockStreamCollide {
       }
     }
     ib.add(p, b, Fx, Fy, Fz);  // immersed bodies (IBM force field of this level)
+    const auto extra = make_bc_extra<Real>(
+        [&](int k, int j) { return Real(read_at<S, B>(g_in, nbr, x, y, z, b, k, j)); },
+        [&](int i, Real* u) {
+          const int q = p + Shape::up(S::cx(i), S::cy(i), S::cz(i));
+          for (int a = 0; a < 3; ++a) u[a] = a < S::dim ? Real(bc_u(q, a, b)) : Real(0);
+        },
+        Real(1) / omega - Real(0.5), lev);
     Real rho, ux, uy, uz;
     flow_cell<S, Real, General>(
         table, [&](int i) { return flags(p + Shape::up(S::cx(i), S::cy(i), S::cz(i)), b); },
         [&](int i) { return Real(read_up<S, B>(g_in, nbr, x, y, z, b, i)); },
         [&](int i) { return Real(g_in(p, i, b)); }, [&](int i, Real v) { g_out(p, i, b) = v; },
         omega, Fx, Fy, Fz, own, lev, rho, ux, uy, uz, NoLinks{}, model,
-        [&](int i, Real v) { write_up<S, B>(g_out, nbr, x, y, z, b, i, v); });  // outflow ghost
+        [&](int i, Real v) { write_up<S, B>(g_out, nbr, x, y, z, b, i, v); },  // outflow ghost
+        extra);
     if constexpr (Scalars) {
       // Advected with the mass flux rho*u (see ScalarSet in scalar.hpp).
       const Real jx = rho * ux, jy = rho * uy, jz = rho * uz;

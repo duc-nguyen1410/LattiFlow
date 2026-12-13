@@ -118,11 +118,11 @@ the saved fields (to change colours or opacity) without rerunning.
 | | |
 |---|---|
 | Flow lattices | 2D: **D2Q9** · 3D: **D3Q19** (default), **D3Q27** (option for fully turbulent flows) |
-| Scalars | up to 4 advection–diffusion fields (temperature, salinity, concentration, dye) on **D2Q5** (2D) / **D3Q7** (3D), carried by the flow; fixed-value, zero-flux and outflow boundaries |
+| Scalars | up to 4 advection–diffusion fields (temperature, salinity, concentration, dye) on **D2Q5** (2D) / **D3Q7** (3D), carried by the flow; fixed-value, zero-flux, outflow, fixed-flux and Robin (convective) boundaries |
 | Buoyancy | Boussinesq: scalars act back on the flow through gravity → natural, Rayleigh–Bénard and double-diffusive (thermohaline) convection |
 | Precision | double (default) or single, chosen at run time |
 | Collision | BGK (default), TRT (D2Q9 / D3Q19 / D3Q27), MRT (D2Q9, D3Q19), HRR (hybrid recursive regularized, all three); optional Smagorinsky LES (not with HRR); both solvers (HRR: uniform solver only, not MPI) |
-| Boundaries | periodic, no-slip / moving walls, velocity inlet, pressure outlet (any cell can be a boundary) |
+| Boundaries | periodic, no-slip / moving walls, free slip (symmetry), partial slip (Navier slip length), velocity inlet (uniform or per-cell profile, time-varying amplitude), pressure outlet or inlet, zero-gradient outlet; any cell can be a boundary ([guide](docs/boundaries/boundary-guide.md)) |
 | Outflow | convective outflow (`"outflow"`): reflects 3.5 times less sound than the pressure outlet and keeps a wake shedding even 3 diameters behind a body ([guide](docs/boundaries/outflow-guide.md)) |
 | Forcing | uniform body force plus per-cell buoyancy (Guo scheme) |
 | Bodies | STL meshes (3D) and polygons (2D): static bodies with interpolated bounce-back; moving bodies (prescribed translation + rotation) with the immersed boundary method; spring-mounted bodies (fluid–structure interaction, mass–spring–damper on chosen axes); force and torque |
@@ -217,6 +217,19 @@ u = sim.velocity()         # (3, nx, ny, nz)    u[component, x, y, z]
 print(sim.mlups, sim.mass(), sim.viscosity, sim.backend)
 
 sim.update_boundary(inlet, "velocity", velocity=(0.08, 0, 0))   # e.g. ramp the inflow
+```
+
+More boundary kinds ([docs/boundaries/boundary-guide.md](docs/boundaries/boundary-guide.md)):
+
+```python
+sym = sim.add_boundary("free_slip")                        # also "symmetry", "stress_free"
+slip = sim.add_boundary("partial_slip", slip_length=4.0)   # u_t = l_s du_t/dn
+inlet = sim.add_boundary("velocity",                       # per-cell profile: array (dim, *shape)
+                         velocity=lambda x, y, z: (0.05 * (1 - ((y - 50) / 50) ** 2), 0 * y, 0 * y),
+                         amplitude=lambda t: 1 + 0.2 * np.sin(t / 500))  # or a number
+outlet = sim.add_boundary("zero_gradient")                 # Neumann outlet, du/dn = 0
+hot = sim.add_boundary("wall", scalar=1e-3, scalar_bc="flux")            # fixed scalar flux
+cool = sim.add_boundary("wall", scalar=0.0, scalar_bc="robin", scalar_transfer=0.05)
 ```
 
 Collision operator (both solvers; the default is BGK, unchanged):
@@ -1396,7 +1409,11 @@ Lattiflow/
 Done items are struck through; the next steps of each line follow them.
 
 1. ~~Library + runtime device/lattice/precision selection + MLUPS timing~~ (done)
-2. ~~Walls, inlets/outlets, body force; Poiseuille + cavity validation~~ (done)
+2. ~~Walls, inlets/outlets, body force; Poiseuille + cavity validation~~ (done) ·
+   ~~boundary catalogue: free and partial slip, inlet profiles with a
+   time-varying amplitude, zero-gradient outlet, pressure inlet, scalar fixed
+   flux and Robin walls~~ (done; both solvers, MPI) · next: non-reflecting
+   characteristic (LODI) boundaries, slip on curved walls
 3. ~~Python package: `pip install`, NumPy in/out~~ (done) · ~~zero-copy GPU
    arrays for CuPy/PyTorch, point probes (avoid copying whole fields)~~ (done;
    `RefinedSolver`: one level at a time)

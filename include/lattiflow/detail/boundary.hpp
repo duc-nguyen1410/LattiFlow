@@ -15,6 +15,12 @@
 //   kept in the outflow cell itself:
 //       f_i(x) = g_i_new = (g_i_old + lambda f*_i(x)) / (1 + lambda),
 //       lambda = max(0, -c_i . u), u the local fluid velocity
+//   velocity inlet with a cell profile: as bounce-back, with u_w = amp * u(x - c_i)
+//   free / partial slip (Succi 2002), specular reflection mixed with bounce-back:
+//       f_i(x) = r f*_opp(i)(x) + (1 - r) f*_j(x - t),   r = 3 nu / (3 nu + l_s)
+//       c_j = c_i mirrored at the wall, t = c_i without its wall-normal part,
+//       l_s = Navier slip length in this level's cells (free slip: r = 0)
+//   zero gradient (Neumann outlet):  f_i(x) = f*_i(x)
 //   curved wall (interpolated bounce-back, Bouzidi et al. 2001), wall at a
 //   fraction q of the link from x along c_k = -c_i:
 //       q <  1/2:  f_i(x) = 2q f*_k(x) + (1 - 2q) f*_k(x - c_k)
@@ -86,6 +92,92 @@ struct NoGhost {
   KOKKOS_FORCEINLINE_FUNCTION void operator()(int, Real) const {}
 };
 
+// Neighbour data for the slip walls and the inlet profiles (apply_boundaries):
+//   f_at(k, j)   : f*_j of the cell x - c_k
+//   wall_u(i, u) : the profile velocity u[0..2] of the boundary cell x - c_i
+//   nu3          : 3 nu = tau - 1/2 of this level (partial slip)
+//   lev          : 2^-L (the slip length in this level's cells is slip / lev)
+// NoBcExtra: no such data, for passes that never meet these boundaries (the
+// adjoint rejects them); there slip walls bounce back and profiles are 0.
+struct NoBcExtra {};
+template <class Real, class FAt, class WallU>
+struct BcExtra {
+  FAt f_at;
+  WallU wall_u;
+  Real nu3, lev;
+};
+template <class Real, class FAt, class WallU>
+KOKKOS_FORCEINLINE_FUNCTION BcExtra<Real, FAt, WallU> make_bc_extra(FAt f_at, WallU wall_u,
+                                                                    Real nu3, Real lev) {
+  return {f_at, wall_u, nu3, lev};
+}
+
+// Index of the lattice velocity (cx, cy, cz), -1 if it is not one.
+template <class S>
+KOKKOS_FORCEINLINE_FUNCTION constexpr int direction(int cx, int cy, int cz) {
+  for (int k = 0; k < S::Q; ++k)
+    if (S::cx(k) == cx && S::cy(k) == cy && S::cz(k) == cz) return k;
+  return -1;
+}
+
+// Free / partial slip link i from the boundary cell x - c_i (Succi 2002):
+//   f_i(x) = r f*_opp(i)(x) + (1 - r) f*_j(x - t)
+// Specular part: every component a of c_i whose axis neighbour x - c_ia e_a is
+// a boundary cell is mirrored, c_j = c_i with those components negated, and
+// t = c_i without them; the population f*_j leaving x - t hits the wall
+// half-way and arrives at x along c_i. Nothing to mirror (a convex corner) or
+// a boundary at x - t: bounce-back. Bounce-back fraction r = 3 nu / (3 nu +
+// l_s) gives the Navier slip length l_s (docs/boundaries/boundary-guide.md,
+// section 3); free slip (b.slip < 0) is r = 0.
+template <class S, class Real, class NbrId, class OwnF, class Extra>
+KOKKOS_FORCEINLINE_FUNCTION Real slip_link(int i, const BcEntry<Real>& b, const NbrId& nbr_id,
+                                           const OwnF& own_f, const Extra& extra) {
+  const Real bb = own_f(S::opp(i));
+  if constexpr (std::is_same_v<Extra, NoBcExtra>) {
+    return bb;
+  } else {
+    const int c[3] = {S::cx(i), S::cy(i), S::cz(i)};
+    int m[3] = {c[0], c[1], c[2]}, t[3] = {c[0], c[1], c[2]};
+    bool mirrored = false;
+    for (int a = 0; a < S::dim; ++a) {
+      if (c[a] == 0) continue;
+      const int k = direction<S>(a == 0 ? c[0] : 0, a == 1 ? c[1] : 0, a == 2 ? c[2] : 0);
+      if (is_boundary(nbr_id(k))) {
+        m[a] = -c[a];
+        t[a] = 0;
+        mirrored = true;
+      }
+    }
+    if (!mirrored) return bb;
+    const int j = direction<S>(m[0], m[1], m[2]);
+    Real spec;
+    if (t[0] == 0 && t[1] == 0 && t[2] == 0) {
+      spec = own_f(j);  // the normal link, or a concave corner: j = opp(i)
+    } else {
+      const int kt = direction<S>(t[0], t[1], t[2]);
+      if (is_boundary(nbr_id(kt))) return bb;
+      spec = Real(extra.f_at(kt, j));
+    }
+    if (b.slip < Real(0)) return spec;  // free slip
+    const Real r = extra.nu3 / (extra.nu3 + b.slip / extra.lev);
+    return r * bb + (Real(1) - r) * spec;
+  }
+}
+
+// Bounce-back of an inlet with a cell profile: u_w = amp * u(x - c_i).
+template <class S, class Real, class Extra>
+KOKKOS_FORCEINLINE_FUNCTION Real profile_bounce_back(int i, Real f_opp, const BcEntry<Real>& b,
+                                                     const Extra& extra) {
+  if constexpr (std::is_same_v<Extra, NoBcExtra>) {
+    return f_opp;
+  } else {
+    Real u[3];
+    extra.wall_u(i, u);
+    const Real cu = Real(S::cx(i)) * u[0] + Real(S::cy(i)) * u[1] + Real(S::cz(i)) * u[2];
+    return f_opp + Real(6) * Real(S::w(i)) * b.rho * b.amp * cu;
+  }
+}
+
 // Anti-bounce-back for a pressure (density rho_w) boundary.
 template <class S, class Real>
 KOKKOS_FORCEINLINE_FUNCTION Real anti_bounce_back(int i, Real f_opp, Real rho_w, Real ux, Real uy,
@@ -132,13 +224,15 @@ KOKKOS_FORCEINLINE_FUNCTION Real interpolated_bb(const Links& links, int k, int 
 // Fill every population f_i of one fluid cell whose upstream neighbour is a
 // boundary cell. nbr_id(i): cell id of x - c_i, nbr_f(i): its f*_i (the
 // ghost value of an outflow cell), own_f(i): this cell's f*_i, ghost(i, v):
-// stores the new ghost value of an outflow link (see NoGhost).
+// stores the new ghost value of an outflow link (see NoGhost), extra: data of
+// slip walls and inlet profiles (see NoBcExtra).
 template <class S, class Real, class TableView, class NbrId, class NbrF, class OwnF,
-          class Links = NoLinks, class Ghost = NoGhost>
+          class Links = NoLinks, class Ghost = NoGhost, class Extra = NoBcExtra>
 KOKKOS_FORCEINLINE_FUNCTION void apply_boundaries(const TableView& table, const NbrId& nbr_id,
                                                   const NbrF& nbr_f, const OwnF& own_f, Real* f,
                                                   const Links& links = Links{},
-                                                  const Ghost& ghost = Ghost{}) {
+                                                  const Ghost& ghost = Ghost{},
+                                                  const Extra& extra = Extra{}) {
   // bit i: link i needs the local density / velocity (moving wall, pressure,
   // outflow), handled below
   std::uint32_t local_links = 0;
@@ -148,9 +242,14 @@ KOKKOS_FORCEINLINE_FUNCTION void apply_boundaries(const TableView& table, const 
     if (!is_boundary(id)) continue;  // fluid or porous: streamed normally
     const BcEntry<Real> b = table(id);
     if (b.type == kBcBounceBack && !b.local_rho) {
-      f[i] = bounce_back<S>(i, own_f(S::opp(i)), b, b.rho);
+      f[i] = b.profile ? profile_bounce_back<S>(i, own_f(S::opp(i)), b, extra)
+                       : bounce_back<S>(i, own_f(S::opp(i)), b, b.rho);
       if constexpr (!std::is_same_v<Links, NoLinks>)  // curved static wall
         f[i] = interpolated_bb<Real>(links, S::opp(i), i, own_f(S::opp(i)), own_f(i), f[i]);
+    } else if (b.type == kBcSlip) {
+      f[i] = slip_link<S>(i, b, nbr_id, own_f, extra);
+    } else if (b.type == kBcZeroGradient) {
+      f[i] = own_f(i);
     } else {
       local_links |= (1u << i);
     }

@@ -124,6 +124,10 @@ class MpiSolver final : public Solver {
     if (b.type == BoundaryType::Outflow) not_ported("update_boundary(Outflow)");
     s_->update_boundary(id, b);
   }
+  void set_boundary_profile(CellId id, const std::vector<double>& u) override {
+    check_size(u.size(), std::size_t(num_cells()) * dim(), "set_boundary_profile");
+    s_->set_boundary_profile(id, scatter(u, plane(), dim()));  // ghost planes included
+  }
   CellId add_porous(const PorousZone& z) override { return s_->add_porous(z); }
   void update_porous(CellId id, const PorousZone& z) override { s_->update_porous(id, z); }
   CellId add_geometry(const Mesh&, const GeometryOptions&) override { unsupported("add_geometry"); }

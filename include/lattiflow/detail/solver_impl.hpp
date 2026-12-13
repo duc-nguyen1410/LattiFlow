@@ -215,7 +215,35 @@ class KokkosSolver final : public Solver {
     if (id == kFluid || id >= next_id_)
       throw std::invalid_argument("lattiflow::update_boundary: id " + std::to_string(int(id)) +
                                   " was not returned by add_boundary()");
+    const bool profile = table_host_(id).profile;  // set_boundary_profile() stays
     table_host_(id) = make_bc_entry<Real>(b, S::dim);
+    table_host_(id).profile = profile && b.type == BoundaryType::Velocity;
+    Kokkos::deep_copy(table_, table_host_);
+  }
+
+  void set_boundary_profile(CellId id, const std::vector<double>& u) override {
+    if (!is_boundary(id) || id >= next_id_)
+      throw std::invalid_argument("lattiflow::set_boundary_profile: id " + std::to_string(int(id)) +
+                                  " was not returned by add_boundary()");
+    if (u.size() != std::size_t(cells_) * S::dim)
+      throw std::invalid_argument("lattiflow::set_boundary_profile: got " +
+                                  std::to_string(u.size()) + " values, expected dim*nx*ny*nz = " +
+                                  std::to_string(std::size_t(cells_) * S::dim));
+    if (ids_host_.empty())
+      throw std::logic_error("lattiflow::set_boundary_profile: call set_geometry() first (the "
+                             "profile is stored at the cells marked with the id)");
+    if (bc_u_.data() == nullptr) bc_u_ = FView("lattiflow::bc_profile", cfg_.nx, cfg_.ny, cfg_.nz, 3);
+    auto h = Kokkos::create_mirror_view(bc_u_);
+    Kokkos::deep_copy(h, bc_u_);
+    for (int x = 0; x < cfg_.nx; ++x)
+      for (int y = 0; y < cfg_.ny; ++y)
+        for (int z = 0; z < cfg_.nz; ++z) {
+          const std::size_t c = (std::size_t(x) * cfg_.ny + y) * cfg_.nz + z;
+          if (ids_host_[c] != id) continue;
+          for (int a = 0; a < S::dim; ++a) h(x, y, z, a) = Real(u[std::size_t(a) * cells_ + c]);
+        }
+    Kokkos::deep_copy(bc_u_, h);
+    table_host_(id).profile = true;
     Kokkos::deep_copy(table_, table_host_);
   }
 
@@ -1194,7 +1222,8 @@ class KokkosSolver final : public Solver {
           throw std::invalid_argument("lattiflow::" + q + ": method 'moments' is for the solver's own flow");
         const PostView sr = buffer("q:strain_rate_moments", d * d);
         strain_rate_moments<S, Exec>(f_, flags_, table_, forcing(), link_row_, link_q_,
-                                     1.0 / double(omega_), cfg_.smagorinsky * cfg_.smagorinsky, sr);
+                                     1.0 / double(omega_), cfg_.smagorinsky * cfg_.smagorinsky, sr,
+                                     bc_u_);
         if (q == "strain_rate") return make_post(sr, {d, d});
         const PostView b = buffer(key, 1);
         const double nu = viscosity();
@@ -1397,6 +1426,7 @@ class KokkosSolver final : public Solver {
       if (no.empty() && id >= kFirstPorousId) no = "porous zones (use set_brinkman)";
       if (no.empty() && is_boundary(id) && table_host_(id).type == kBcOutflow)
         no = "Outflow boundaries (use a Pressure outlet)";
+      if (no.empty() && is_boundary(id)) no = adjoint_unsupported_bc(table_host_(id));
     }
     return {f_, flags_, table_, table_host_, &ids_host_, cfg_, {force_[0], force_[1], force_[2]}, no};
   }
@@ -1536,7 +1566,7 @@ class KokkosSolver final : public Solver {
     Kokkos::parallel_for(
         "lattiflow::stream_collide", Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>>(0, cells_),
         Kernel{f_, f_next_, flags_, table_, F, set, link_row_, link_q_, omega_, cfg_.nx, cfg_.ny,
-               cfg_.nz, model});
+               cfg_.nz, model, bc_u_});
   }
 
   void swap_buffers() {
@@ -1627,6 +1657,7 @@ class KokkosSolver final : public Solver {
       if (c >= kFirstPorousId) no("porous zones");
       if (is_boundary(c) && table_host_(c).type == kBcPressure) no("Pressure boundaries");
       if (is_boundary(c) && table_host_(c).type == kBcOutflow) no("Outflow boundaries");
+      if (is_boundary(c) && *adjoint_unsupported_bc(table_host_(c))) no(adjoint_unsupported_bc(table_host_(c)));
     }
   }
 
@@ -2007,6 +2038,7 @@ class KokkosSolver final : public Solver {
   std::map<std::int64_t, int> link_rows_;          // cell -> row
   std::vector<std::array<float, S::Q>> link_qs_;  // row -> q per direction (-1: none)
   LinkIdx link_row_;
+  FView bc_u_;  // (x, y, z, a): inlet profile velocities (set_boundary_profile), or empty
   LinkQ link_q_;
   // Immersed-boundary bodies, their markers and the IBM force field.
   std::vector<IbmBody> ibm_;

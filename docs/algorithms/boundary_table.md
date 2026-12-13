@@ -24,11 +24,14 @@ One table entry:
 
 | Field | Used for | Meaning |
 |---|---|---|
-| `type` | flow | `kBcBounceBack` (wall / velocity inlet), `kBcPressure` (outlet), `kBcPorous` |
-| `ux, uy, uz` | bounce-back | wall or inlet velocity $\mathbf{u}_w$ |
+| `type` | flow | `kBcBounceBack` (wall / velocity inlet), `kBcPressure` (outlet), `kBcOutflow`, `kBcSlip` (free / partial slip), `kBcZeroGradient`, `kBcPorous` |
+| `ux, uy, uz` | bounce-back | wall or inlet velocity $\mathbf{u}_w$ (inlet: times the amplitude) |
 | `rho` | both | $\rho_w$: outlet density, or wall density in the moving-wall term (default 1) |
-| `scalar_type[s]` | scalars | `kScZeroFlux`, `kScValue`, `kScOutflow` |
-| `scalar_value[s]` | scalars | the imposed value $C_w$ for `kScValue` |
+| `slip` | slip | Navier slip length in level-0 cells; < 0 for free slip |
+| `profile`, `amp` | inlet | the inlet reads a per-cell velocity profile, scaled by `amp` |
+| `scalar_type[s]` | scalars | `kScZeroFlux`, `kScValue`, `kScOutflow`, `kScFlux`, `kScRobin` |
+| `scalar_value[s]` | scalars | `kScValue`: $C_w$; `kScFlux`: flux $q$; `kScRobin`: $C_\infty$ |
+| `scalar_transfer[s]` | scalars | `kScRobin`: transfer coefficient $h$ |
 | `porosity, inv_k, fe` | porous | $\varepsilon$, $1/K$, $F_\varepsilon/\sqrt K$ |
 
 The table is a device view of `kMaxBoundaryIds = 256` entries; kernels read
@@ -48,11 +51,21 @@ True for cells that are not updated. Streaming skips them as sources, and
 Converts the public `lattiflow::Boundary` into a `BcEntry`:
 
 - `BoundaryType::Pressure` → `kBcPressure`; `Wall` and `Velocity` →
-  `kBcBounceBack` (both use bounce-back with the given velocity);
+  `kBcBounceBack` (both use bounce-back with the given velocity; an inlet's
+  velocity is multiplied by `amplitude`); `FreeSlip` and `PartialSlip` →
+  `kBcSlip` (`slip` = −1 or `slip_length`; a negative slip length throws);
+  `ZeroGradient` → `kBcZeroGradient`;
 - in 2D the z velocity is set to 0;
 - scalar conditions left at `ScalarBC::Auto` become: Velocity inlet →
-  `Value`, Pressure outlet → `Outflow`, Wall → `ZeroFlux`;
+  `Value`, Pressure / Outflow / ZeroGradient outlet → `Outflow`, Wall and
+  slip walls → `ZeroFlux`; `Robin` needs `scalar_transfer` ≥ 0;
 - throws `std::invalid_argument` if the density is not > 0.
+
+## `adjoint_unsupported_bc(entry)`
+
+Returns the name of what the adjoint cannot differentiate in this entry
+(slip boundaries, zero-gradient outlets, inlet profiles) or `""`; the
+adjoint entry points throw with it.
 
 ## `make_porous_entry<Real>(zone)`
 
