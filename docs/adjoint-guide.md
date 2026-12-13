@@ -34,7 +34,8 @@ python docs/adjoint/adjoint_demo.py      # needs numpy and matplotlib; about 3 s
 10. [Pitfalls](#10-pitfalls)
 11. [Discrete vs continuous adjoint, and automatic differentiation](#11-discrete-vs-continuous-adjoint-and-automatic-differentiation)
 12. [Plan for Lattiflow](#12-plan-for-lattiflow)
-13. [References](#13-references)
+13. [Scalars, buoyancy and heat-transfer optimization](#13-scalars-buoyancy-and-heat-transfer-optimization)
+14. [References](#14-references)
 
 ---
 
@@ -440,7 +441,8 @@ takes hours (Łaniewski-Wołłk & Rokicki 2016, multi-GPU).
 
 The adjoint works on the uniform `Solver` (one device; not MPI or the refined
 solver) with BGK or TRT, walls, moving walls, velocity inlets, pressure
-outlets and a uniform body force. Scalars, a phase field, IBM bodies, porous
+outlets and a uniform body force, and with scalars and Boussinesq buoyancy
+(section 13). A phase field, IBM bodies, porous
 zones, interpolated walls, LES, MRT, HRR and convective `Outflow` boundaries
 raise an error. Moving walls use the local density in their momentum term
 (as the forward step does, docs/algorithms/outflow.md), and so does the adjoint. The kernels are
@@ -534,14 +536,225 @@ shape sensitivities through interpolated walls or IBM markers; MPI and refined
 grids; optimal perturbations for `lattiflow.ecs` from `tangent_step` /
 `adjoint_step`.
 
-## 13. References
+## 13. Scalars, buoyancy and heat-transfer optimization
+
+Lattiflow's adjoint also covers passive or buoyant scalars (D2Q5 / D3Q7,
+[algorithms/scalar.md](algorithms/scalar.md)) with value, zero-flux and
+outflow boundaries and Boussinesq buoyancy. The scalar diffusivity of every
+cell is a second design field. Together with the Brinkman field $\alpha$ this
+is what density-based heat-transfer topology optimization needs (Yaji et al.
+2016 and Dugast et al. 2018 with the LBM; Alexandersen et al. 2014 and 2016
+with finite elements). Kernels:
+[algorithms/adjoint.md](algorithms/adjoint.md#scalars-and-buoyancy--scalar_adjointhpp-scalar_adjoint_solverhpp).
+
+### 13.1 The coupled step and its transpose
+
+The state is now $(f^*, h^*_s)$: the post-collision populations of the flow
+and of every scalar $s$. One step of a fluid cell does the following, in the
+order the code does it:
+
+1. Pull both sets: $f = P(f^*)$, $h_s = P_s(h^*_s)$. The scalar boundaries
+   are applied in the same pull, at a fluid cell whose upstream neighbour is
+   a boundary:
+   - zero flux: $h_i = h^*_{\bar i}$;
+   - value: $h_i = -h^*_{\bar i} + 2w_iC_w$;
+   - outflow: $h_i = h^*_i$.
+2. Buoyancy: $\mathbf F_b = \mathbf f_b + \sum_s \mathbf b_s C_s$, with
+   $\mathbf b_s = -\mathbf g\beta_s$ and $C_s = \sum_k h^*_{s,k}$.
+3. Brinkman collision of $f$ with the force $\mathbf F_b$ and drag
+   $\alpha$ (section 4.4). It gives the mass flux $\mathbf j = \rho\mathbf u$.
+4. Scalar BGK collision with
+   $h^{\text{eq}}_k = w_kc_s(1 + \mathbf c_k\cdot\mathbf j/c_s^2)$ and rate
+   $\omega_s(\mathbf x) = 1/(D_s(\mathbf x)/c_s^2 + \tfrac12)$.
+
+So the flow feeds the scalar through $\mathbf j$ in $h^{\text{eq}}$, and the
+scalar feeds the flow through $C_s$ in the force. The transpose runs these
+pieces backwards, cell by cell:
+
+- **Scalar collision.** It gives $\bar h$, a contribution $\bar{\mathbf j}$ to
+  the mass-flux adjoint, and $\bar\omega_s$. Then
+  $\partial J/\partial D_s = \bar\omega_s\,(-\omega_s^2/c_s^2)$.
+- **$\mathbf j = \rho\mathbf u$.** This adds $\bar{\mathbf j}\cdot\mathbf u$
+  to $\bar\rho$ and $\rho\bar{\mathbf j}$ to $\bar{\mathbf u}$, which then pass
+  through the Brinkman moment adjoint into $\bar f$, $\bar\alpha$ and
+  $\bar{\mathbf F}_b$.
+- **Buoyancy.** $\bar C_s = \mathbf b_s\cdot\bar{\mathbf F}_b$ is added to
+  every $\lambda_{s,k}$ of the cell.
+- **Streaming.** $P_s^{\mathsf T}$ is streaming backwards, with the transposed
+  boundaries:
+  - zero flux: bounce the adjoint back;
+  - value: bounce it back with a minus sign, and add $2w_i\nu_i$ to
+    $\partial J/\partial C_w$;
+  - outflow: keep it in the cell.
+
+The steady adjoint is the fixed point of section 8 on $(\lambda, \eta_s)$.
+Two kinds of uniform mode are projected out:
+- the flow's mass mode, when there is no pressure boundary;
+- a scalar's total, when no boundary holds that scalar at a value or lets it
+  out.
+
+A closed cavity with a porous design region also has a slowly decaying
+period-2 mode (an eigenvalue near $-1$). The fixed point removes it: at each
+check it averages the last two iterates and reports their two-step change as
+`residual` ([algorithms/adjoint.md](algorithms/adjoint.md)).
+
+### 13.2 Objectives
+
+All objectives add up with `+` and scale with `.scaled(c)`, as in section 12.
+The flow terms are evaluated with the buoyant force. The scalar builders in
+`lattiflow.adjoint` are:
+
+| builder | $J$ |
+|---|---|
+| `mean_scalar(sim, mask=None, s=0)` | mean of $C_s$ over the (masked) fluid cells |
+| `scalar_at(sim, points, s=0)` | sum of $C_s$ at the given cells |
+| `scalar_flux(sim, axis, index, s=0)` | flux $\sum F_{s,\text{axis}}$ through a plane, advective plus diffusive |
+| `boundary_flux(id, s=0, scale=1)` | heat rate $Q$: net amount entering the fluid from boundary `id` per step |
+| `nusselt(id, length, area, diffusivity, delta, s=0)` | $Q L/(A D \Delta T)$ |
+
+### 13.3 How to use it
+
+The example below gives the gradients of Nusselt number plus mean temperature
+in a heated, buoyant channel with a porous, conducting block. Run it with
+`PYTHONPATH=build/release/python` after the build in the
+[readme](../README.md). It takes about 3 s on a CPU.
+
+```python
+import numpy as np
+import lattiflow as lf
+from lattiflow import adjoint as adj, heat
+
+sim = lf.Solver((40, 20), tau=0.65, collision="trt")
+sim.add_scalar(0.05)                                 # temperature, diffusivity D = 0.05
+wall = sim.add_boundary("wall")                      # insulated wall
+hot = sim.add_boundary("wall", scalar=1.0)           # wall at T = 1
+inlet = sim.add_boundary("velocity", velocity=(0.02, 0), scalar=0.0)
+outlet = sim.add_boundary("pressure", density=1.0)   # the scalar flows out here
+g = np.zeros(sim.shape, np.uint8)
+g[:, -1] = wall
+g[:, 0] = wall
+g[10:30, 0] = hot
+g[0, 1:-1], g[-1, 1:-1] = inlet, outlet
+sim.geometry = g
+sim.gravity = (0.0, -1e-3)
+sim.set_buoyancy(0, 1.0, 0.0)                        # Boussinesq: F = -g beta (T - T_ref)
+alpha = np.zeros(sim.shape)
+alpha[15:25, 5:12] = 0.05                            # a porous block
+sim.set_brinkman(alpha)
+D = np.full(sim.shape, 0.05)
+D[15:25, 5:12] = 0.2                                 # conducting where it is solid
+sim.set_diffusivity_field(D)
+sim.set_uniform(1.0, (0.02, 0))
+heat.steady_coupled(sim, tol=1e-10)                  # a steady state of flow and scalar
+
+J = adj.nusselt(hot, length=18, area=20, diffusivity=0.05, delta=1.0) + adj.mean_scalar(sim)
+r = sim.adjoint(J, tolerance=1e-10)
+print(r["objective"], r["converged"])
+print(r["gradient"].shape)                           # dJ/dalpha, sim.shape
+print(r["diffusivity_gradient"].shape)               # dJ/dD, (1, *sim.shape)
+print(r["scalar_boundary_gradient"][hot, 0])         # dJ/dT_hot
+```
+
+`set_diffusivity_field(D, i)` sets the per-cell diffusivity of scalar `i`.
+Without it, every cell has `add_scalar()`'s value.
+
+`tangent_step(..., scalars=, ddiffusivity=, dscalar_boundary=)` and
+`adjoint_step(w, part, scalars=)` are the linearized coupled step and its
+transpose.
+
+**Heat-transfer topology optimization.** This is
+`lattiflow.heat.heat_topology_optimize`. Each design variable
+$x\in[0,1]$ (1 = fluid) sets two fields:
+- the drag, through Borrvall–Petersson's $\alpha(x)$ (section 12);
+- the diffusivity, through the RAMP interpolation of Alexandersen et al.
+  (2014), `heat.ramp_conductivity`:
+  $D(x) = D_f\,\frac{x(C(1+q)-1)+1}{C(1+qx)}$ with $C = D_f/D_s$,
+  which equals $D_s$ at $x=0$ and $D_f$ at $x=1$.
+
+The design field is then filtered and projected, a solid-fraction constraint
+is added, and the problem is solved with MMA. `q_alpha`, `q_k` and `beta`
+can be continued (callables of the iteration). Every iteration solves the
+coupled steady state with `heat.steady_coupled`, warm-started, and then the
+adjoint.
+
+### 13.4 Checks
+
+Every number below comes from the script named.
+
+| check | result |
+|---|---|
+| coupled step vs the ordinary step, $\alpha = 0$, with buoyancy; uniform $D$ field vs `add_scalar()` (`tests/test_scalar_adjoint.cpp`, CPU and GPU) | worst relative difference $7.8\times10^{-16}$; identical |
+| dot-product tests: collision, streaming, step; D2Q9+D2Q5 and D3Q19+D3Q7, BGK and TRT, with and without buoyancy; perturbations of $f$, $h$, $\alpha$, $D$, boundary and scalar-boundary values (same test) | worst relative error $1.5\times10^{-14}$ (256 checks) |
+| steady $dJ/d\alpha$, $dJ/dD$, $dJ/dT_{\text{wall}}$ (and $dJ/du_{\text{in}}$) vs fourth-order central differences; objectives Nusselt, mean $T$, plane heat flux, point temperatures, flow + scalar mix; forced convection 2D BGK/TRT and 3D TRT, natural convection 2D BGK/TRT ([scalar_gradient_check.py](adjoint/scalar_gradient_check.py), output in [scalar_gradient_check.txt](adjoint/scalar_gradient_check.txt)) | worst relative error $6.2\times10^{-8}$ over 140 derivatives |
+
+### 13.5 Benchmark: heat sink cooled by natural convection
+
+[heat_sink.py](adjoint/heat_sink.py) follows section 6.1 of Alexandersen et
+al. (2014). The parameters below were checked against the paper (its figure 3
+and table I):
+- **Domain:** a closed cavity $H = 4$ high and $W = 7$ wide.
+- **Thermal boundaries:** cold top and side walls; an insulated bottom with a
+  heated base of width 0.2 at its centre.
+- **Design domain:** $2.5\times4$ on the bottom.
+- **Material:** $\mathrm{Pr} = 1$; conductivity ratio $k_f/k_s = 10^{-2}$.
+- **Drag:** Darcy number $10^{-7}$; RAMP interpolations.
+- **Continuation:** conductivity penalty $q_k$ = 1, 10, 100, $10^3$, $10^4$.
+- **Constraint:** at most 50 % solid.
+
+**This is not the paper's problem.** The paper heats the base with a fixed
+flux and minimizes thermal compliance. Lattiflow has no scalar flux boundary,
+so here the base is held at $T = 1$ and the heat rate $Q$ is maximized
+($J = -Q$). The Grashof number is based on that temperature difference.
+
+For pure conduction the two problems pick the same design (both maximize the
+conductance). With convection they differ, so the objective values cannot be
+compared. The design trend with Gr can be compared.
+
+The run was Gr = 640 at 20 cells per unit length, TRT, on BENCH_DEVICE.
+
+```bash
+PYTHONPATH=build/release/python python docs/adjoint/heat_sink.py --gr 640 --n 20   # BENCH_TIME
+python docs/adjoint/heat_sink.py --plot
+```
+
+BENCH_RESULT
+
+![Heat sink](adjoint/heat_sink.png)
+
+### 13.6 Limits
+
+- **Boundaries.** There is no scalar flux (Neumann) boundary, and
+  `boundary_flux` counts the links of one boundary id.
+- **Diffusivity interfaces.** The per-cell diffusivity is a per-cell
+  relaxation rate, with no special interface treatment. The adjoint is exact
+  for this step; the accuracy of the step at a jump in $D$ was not measured.
+- **Uniform solver only.** Scalars on refined grids, MPI and IBM bodies are
+  outside the adjoint, as for the flow.
+- **Steady only.** The time-dependent (checkpointed) adjoint of section 7 does
+  not include scalars yet.
+- **Cost.** A buoyant closed cavity is slow to reach steady state: the first
+  forward solve of the benchmark takes millions of steps.
+
+## 14. References
 
 - Alexandersen J. (2023) A detailed introduction to density-based topology
   optimisation of fluid flow problems with implementation in MATLAB. Struct.
   Multidisc. Optim. (online 2022). doi:10.1007/s00158-022-03420-9; arXiv:2207.13695
+- Alexandersen J., Aage N., Andreasen C. S., Sigmund O. (2014) Topology
+  optimisation for natural convection problems. *Int. J. Numer. Methods
+  Fluids* 76, 699–721. doi:10.1002/fld.3954 (title, authors, year, DOI
+  checked; section 6.1 parameters and table II read from the paper).
+- Alexandersen J., Sigmund O., Aage N. (2016) Large scale three-dimensional
+  topology optimisation of heat sinks cooled by natural convection. *Int. J.
+  Heat Mass Transf.* 100, 876–891. doi:10.1016/j.ijheatmasstransfer.2016.05.013
+  (title, authors, year, DOI checked).
 - Borrvall T., Petersson J. (2003) Topology optimization of fluids in Stokes
   flow. *Int. J. Numer. Methods Fluids* 41, 77–107. doi:10.1002/fld.426
   (title, authors and DOI checked; volume and pages from memory).
+- Dugast F., Favennec Y., Josset C., Fan Y., Luo L. (2018) Topology
+  optimization of thermal fluid flows with an adjoint lattice Boltzmann
+  method. *J. Comput. Phys.* 365, 376–404. doi:10.1016/j.jcp.2018.03.040
+  (title, authors, year, DOI checked).
 - Griewank A., Walther A. (2000) Algorithm 799: revolve: an implementation of
   checkpointing for the reverse or adjoint mode of computational
   differentiation. *ACM Trans. Math. Softw.* 26, 19–45. (From memory,
@@ -565,5 +778,9 @@ grids; optimal perturbations for `lattiflow.ecs` from `tangent_step` /
 - Wang Q., Hu R., Blonigan P. (2014) Least squares shadowing sensitivity
   analysis of chaotic limit cycle oscillations. *J. Comput. Phys.* 267,
   210–224. doi:10.1016/j.jcp.2014.03.002 (title, year, DOI checked).
+- Yaji K., Yamada T., Yoshino M., Matsumoto T., Izui K., Nishiwaki S. (2016)
+  Topology optimization in thermal-fluid flow using the lattice Boltzmann
+  method. *J. Comput. Phys.* 307, 355–377. doi:10.1016/j.jcp.2015.12.008
+  (title, authors, DOI checked; online 2015).
 
 Volume and page numbers not marked "checked" are from memory.
