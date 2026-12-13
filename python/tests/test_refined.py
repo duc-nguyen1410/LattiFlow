@@ -45,6 +45,38 @@ def test_refine_near_and_balance():
     assert np.abs(np.diff(lm, axis=1)).max() <= 1
 
 
+def test_refine_near_keeps_walls_off_interfaces():
+    """refine_near also refines blocks a wanted boundary lies just outside of,
+    so the boundary never reaches a level interface (examples/cylinder_refined.py
+    with refine_near={cyl: 2} used to throw 'a boundary crosses a refinement
+    interface')."""
+    D0, NX, NY = 16, 384, 96
+    CX, CY = 5 * D0, NY / 2 + 0.5
+    s = lattiflow.RefinedSolver((NX, NY), tau=0.53, device="cpu")
+    wall, cyl = s.add_boundary("wall"), s.add_boundary("wall")
+    inlet = s.add_boundary("velocity", velocity=(0.06, 0))
+    outlet = s.add_boundary("pressure")
+
+    def geometry(x, y):
+        ids = np.zeros(x.shape, np.uint8)
+        ids[(y < 1) | (y > NY - 1)] = wall
+        ids[x < 1] = inlet
+        ids[x > NX - 1] = outlet
+        ids[(x - CX) ** 2 + (y - CY) ** 2 <= (D0 / 2) ** 2] = cyl
+        return ids
+
+    box = ((CX - 2 * D0, NY / 2 - 2 * D0 + 1), (NX - 2 * D0, NY / 2 + 2 * D0 - 1), 1)
+    s.build(geometry=geometry, refine=[box], refine_near={cyl: 2})
+    assert s.num_levels == 3
+    lm = s.level_map(2)
+    yy, xx = np.meshgrid(np.arange(NY * 4), np.arange(NX * 4))
+    near = ((xx + 0.5) / 4 - CX) ** 2 + ((yy + 0.5) / 4 - CY) ** 2 <= (D0 / 2 + 0.5) ** 2  # margin: 2 level-2 cells
+    assert (lm[near] == 2).all()
+    s.set_uniform(1.0, (0.06, 0))
+    s.run(10)
+    assert np.isfinite(s.velocity(0)).all()
+
+
 def test_block_size():
     assert lattiflow.RefinedSolver((64, 64), device="cpu").block_size == 16
     s = lattiflow.RefinedSolver((64, 64), device="cpu", block_size=32)
