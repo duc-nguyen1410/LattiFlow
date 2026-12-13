@@ -1221,7 +1221,8 @@ with the area held fixed by eliminating $r_0$.
   topology optimization on multi-GPU architecture. *Comput. Math. Appl.* 71,
   833–848. doi:10.1016/j.camwa.2015.12.043 (title, year, DOI checked).
 - Peskin C. S. (2002) The immersed boundary method. *Acta Numerica* 11,
-  479–517 (title, author, year checked; journal, volume and pages from memory).
+  479–517. doi:10.1017/S0962492902000077 (title, author, year, DOI checked;
+  volume and pages from memory).
 - Pingen G., Evgrafov A., Maute K. (2007) Topology optimization of flow
   domains using the lattice Boltzmann method. *Struct. Multidiscip. Optim.*
   34, 507–524. doi:10.1007/s00158-007-0105-7 (title, year, DOI checked).
