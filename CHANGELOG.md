@@ -2,21 +2,30 @@
 
 All notable changes to Lattiflow are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
-[semantic versioning](https://semver.org/). No version has been released yet.
+[semantic versioning](https://semver.org/). The first release is 0.1.0.
 
-## Unreleased (towards 0.1.0)
+## 0.1.0 (2026-12-14)
+
+First release. It was tagged at the owner's request before the 0.1 checklist was complete: there is no
+continuous integration yet, no page that lists stable and experimental features, and no ready-made
+wheels. Fixes follow in 0.1.x.
 
 **Baseline, 2026-12-14:** branch `development` at commit `9265922`. Test counts and run times are in
 [docs/baseline.md](docs/baseline.md). Entries below are changes after this baseline; the list under
 "Before the baseline" names the changes of December 2026 that alter results.
 
 ### Added
+- Packaging: a source package for PyPI (licence, author and links in `pyproject.toml`; `docs/` is not
+  in the package), built and uploaded by the workflow `release.yml` from the tag. `pip install lattiflow`
+  compiles the code and needs Kokkos 5.1 or newer; it was tested against Kokkos 5.3 from conda-forge
+  (OpenMP, no GPU).
 - This changelog, the decision log ([docs/decisions.md](docs/decisions.md)), the list of known issues
   ([docs/known-issues.md](docs/known-issues.md)) and the baseline record.
 - The feature catalogue ([docs/feature-catalogue.md](docs/feature-catalogue.md)): for each feature, the
   test or script that validates it and a proposed status for 0.1; the standard features still missing.
 - A documentation site built with Sphinx from the guides in `docs/`, with Python API pages generated
-  from the docstrings ([docs/README-site.md](docs/README-site.md) gives the build commands). Not published yet.
+  from the docstrings ([docs/README-site.md](docs/README-site.md) gives the build commands), published at
+  <https://duc-nguyen1410.github.io/LattiFlow/>.
 - A CPU-only build for machines without a GPU: `bash scripts/setup_wsl_env.sh --cpu` builds a Kokkos
   with OpenMP only in its own folder, and the CMake preset `cpu` (`bash scripts/build.sh cpu`) uses it.
   It needs no CUDA toolkit. The GPU build is unchanged.

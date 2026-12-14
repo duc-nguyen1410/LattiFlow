@@ -71,14 +71,22 @@ bash scripts/install_python.sh            # Python package into the LattiFlow en
 Each step is explained in [Installation](getting-started/installation.md).
 :::
 
-:::{tab-item} pip (planned for v0.1)
-There is no package on PyPI yet; it is planned for v0.1. Until then, build
-from source.
+:::{tab-item} pip
+The package on PyPI is the source code: `pip` compiles it on your machine, so a
+C++ compiler, CMake and Kokkos 5.1 or newer must be there first. In a conda
+environment (CPU build):
+
+```bash
+conda install -c conda-forge kokkos cxx-compiler cmake ninja
+pip install lattiflow
+```
+
+There are no ready-made wheels. For a GPU build, build from source.
 :::
 
-:::{tab-item} conda (planned for v0.1)
-There is no conda package yet; it is planned for v0.1. Until then, build from
-source.
+:::{tab-item} conda
+A conda-forge package has been submitted and is under review. Until it is
+accepted, use pip or build from source.
 :::
 
 ::::

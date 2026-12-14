@@ -9,6 +9,23 @@ description = "Lattice Boltzmann framework for GPUs and CPUs (Kokkos): flow simu
 readme = "readme.md"
 requires-python = ">=3.9"
 dependencies = ["numpy"]
+license = {text = "MIT"}
+authors = [{name = "Duc Nguyen"}]
+keywords = ["lattice Boltzmann", "computational fluid dynamics", "GPU", "Kokkos"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Science/Research",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: C++",
+  "Programming Language :: Python :: 3",
+  "Topic :: Scientific/Engineering :: Physics",
+]
+
+[project.urls]
+Documentation = "https://duc-nguyen1410.github.io/LattiFlow/"
+Repository = "https://github.com/duc-nguyen1410/LattiFlow"
+Changelog = "https://github.com/duc-nguyen1410/LattiFlow/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 test = ["pytest"]
@@ -19,7 +36,7 @@ minimum-version = "0.10"
 cmake.build-type = "Release"
 build-dir = "build/python-{wheel_tag}"
 wheel.packages = ["python/lattiflow"]
-sdist.exclude = ["backup", "third_party", "build"]
+sdist.exclude = ["backup", "third_party", "build", "docs", ".github"]
 
 # The C++ examples and tests are not part of the Python package.
 [tool.scikit-build.cmake.define]
