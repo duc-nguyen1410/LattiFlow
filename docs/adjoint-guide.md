@@ -799,7 +799,7 @@ The flow terms are evaluated with the buoyant force. The scalar builders in
 The example below gives the gradients of Nusselt number plus mean temperature
 in a heated, buoyant channel with a porous, conducting block. Run it with
 `PYTHONPATH=build/release/python` after the build in the
-[readme](../README.md). It takes about 3 s on a CPU.
+[readme](../readme.md). It takes about 3 s on a CPU.
 
 ```python
 import numpy as np
