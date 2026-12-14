@@ -1,0 +1,31 @@
+# Changelog
+
+All notable changes to Lattiflow are listed here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
+[semantic versioning](https://semver.org/). No version has been released yet.
+
+## Unreleased (towards 0.1.0)
+
+**Baseline, 2026-12-14:** branch `development` at commit `9265922`. Test counts and run times are in
+[docs/baseline.md](docs/baseline.md). Entries below are changes after this baseline; the list under
+"Before the baseline" names the changes of December 2026 that alter results.
+
+### Added
+- This changelog, the decision log ([docs/decisions.md](docs/decisions.md)), the list of known issues
+  ([docs/known-issues.md](docs/known-issues.md)) and the baseline record.
+
+### Before the baseline (changes in December 2026 that alter results)
+- `set_uniform` / `set_fields` with a body force store the state so that `velocity()` returns the
+  velocity that was set. Runs with a force start half a step later in the transient than before.
+- `velocity()`, `density()`, `probe()` use the force of the last step, not the force that is set
+  now (uniform, MPI and refined solvers). `probe()` applies the Brinkman correction.
+- Post-processing: the 2D Delta criterion uses the 3D discriminant; spectra count wall cells as
+  zero; `TimeSeries.run` runs the remaining steps; the MRT strain rate from the moments uses the
+  bulk relaxation rate for the trace.
+- `refine_near` keeps a margin of two fine cells, so that a wall does not touch a refinement
+  interface. Layouts made by `refine_near` can contain more blocks than before.
+- MPI: `set_geometry` with a bad id fails on every rank. `make_refined_solver` refuses a
+  communicator with more than one rank.
+- Timers use a steady clock.
+- New boundary types: free slip, partial slip, zero gradient; scalar flux and Robin conditions;
+  inlet profiles (`set_boundary_profile`).

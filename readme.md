@@ -1205,6 +1205,12 @@ parameters, limitations, references and code location;
 and what happens in one time step; [docs/algorithms/](docs/algorithms/README.md)
 has one page per source file with flowcharts and debugging tips.
 
+**Project status.** [CHANGELOG.md](CHANGELOG.md) lists the changes that alter
+results; [docs/known-issues.md](docs/known-issues.md) lists known issues and
+limits with the test or guide for each; [docs/decisions.md](docs/decisions.md)
+records the decisions on scope and design; [docs/baseline.md](docs/baseline.md)
+gives the test counts and run times of the present code.
+
 **Memory:** two copies of the populations plus one byte per cell for the
 geometry: `2 × cells × Q × bytes + cells` (8 bytes for double, 4 for single).
 For example 256³ D3Q19 needs 4.8 GiB in double and 2.4 GiB in single. A grid
