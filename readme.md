@@ -1209,7 +1209,9 @@ has one page per source file with flowcharts and debugging tips.
 results; [docs/known-issues.md](docs/known-issues.md) lists known issues and
 limits with the test or guide for each; [docs/decisions.md](docs/decisions.md)
 records the decisions on scope and design; [docs/baseline.md](docs/baseline.md)
-gives the test counts and run times of the present code.
+gives the test counts and run times of the present code;
+[docs/feature-catalogue.md](docs/feature-catalogue.md) names, for each feature,
+the test or script that validates it.
 
 **Memory:** two copies of the populations plus one byte per cell for the
 geometry: `2 × cells × Q × bytes + cells` (8 bytes for double, 4 for single).
