@@ -15,6 +15,8 @@ All notable changes to Lattiflow are listed here. The format follows
   ([docs/known-issues.md](docs/known-issues.md)) and the baseline record.
 - The feature catalogue ([docs/feature-catalogue.md](docs/feature-catalogue.md)): for each feature, the
   test or script that validates it and a proposed status for 0.1; the standard features still missing.
+- A documentation site built with Sphinx from the guides in `docs/`, with Python API pages generated
+  from the docstrings ([docs/README-site.md](docs/README-site.md) gives the build commands). Not published yet.
 
 ### Before the baseline (changes in December 2026 that alter results)
 - `set_uniform` / `set_fields` with a body force store the state so that `velocity()` returns the
