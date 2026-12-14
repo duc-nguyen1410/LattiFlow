@@ -10,11 +10,13 @@ fresh clone.
 | [Collision operators](../collision-guide.md) | BGK, TRT, MRT, HRR and Smagorinsky LES: when to use which, stability and accuracy |
 | [Boundary catalogue](../boundaries/boundary-guide.md) | slip walls, inlet profiles, outlets and scalar fluxes |
 | [Open outlets and moving walls](../boundaries/outflow-guide.md) | pressure vs convective outflow, reflections, moving walls with the local density |
+| [Shapes on the grid](../geometry-guide.md) | masks and id arrays: shapes, a channel in one call, random porous media, STL import |
 | [Scalars, buoyancy and porous media](../scalar-porous-guide.md) | advection–diffusion, Boussinesq convection, Brinkman–Forchheimer zones |
 | [Two-phase flow](../multiphase-guide.md) | conservative phase field and its hydrodynamics ([validation scripts](../multiphase/README.md)) |
 | [Immersed bodies on refined grids](../refined-ibm-guide.md) | IBM bodies with prescribed motion on the block-refined solver |
 | [Vortex-induced vibration](../viv/README.md) | data and script behind the sweep of a spring-mounted cylinder |
 | [Post-processing](../post-guide.md) | derivatives, vortex criteria, statistics, spectra, probes, VTK |
+| [Plotting](../viz-guide.md) | Matplotlib helpers: speed, vorticity, streamlines, scalars, convergence, animation |
 | [GPUs and CPUs](../gpu-guide.md) | memory layout, bandwidth limit, transfers, profiling, tuning |
 | [MPI](../mpi-guide.md) | slab decomposition, halo exchange, running on several ranks |
 
@@ -36,6 +38,7 @@ Collision operators <../collision-guide>
 
 Boundary catalogue <../boundaries/boundary-guide>
 Open outlets and moving walls <../boundaries/outflow-guide>
+Shapes on the grid <../geometry-guide>
 ```
 
 ```{toctree}
@@ -60,6 +63,7 @@ Vortex-induced vibration <../viv/README>
 :maxdepth: 1
 
 Post-processing <../post-guide>
+Plotting <../viz-guide>
 ```
 
 ```{toctree}

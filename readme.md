@@ -137,6 +137,8 @@ the saved fields (to change colours or opacity) without rerunning.
 | Adjoint and optimization | `Solver.adjoint()` (Python): discrete adjoint of the uniform solver (BGK / TRT, walls, inlets, outlets), steady gradients of drag, pressure drop, dissipation, flow rate or a velocity target with respect to a Brinkman design field; scalars and Boussinesq buoyancy with a per-cell diffusivity design field and heat objectives (Nusselt number, heat rate, mean or point temperature); topology optimization with MMA (`lattiflow.optimize`, `lattiflow.heat`); unsteady adjoint of time-averaged objectives with binomial checkpointing (`Solver.unsteady_adjoint()`), exact tangent and transpose of the N-step map for `lattiflow.ecs`; shape sensitivities with respect to IBM marker positions and interpolated bounce-back link fractions (`lattiflow.shape`) |
 | Devices | CUDA GPU and OpenMP CPU, **chosen at run time** in the same build |
 | Interfaces | Python package `lattiflow` (NumPy in/out) and C++ library |
+| Shapes on the grid | `lattiflow.geometry` (Python): masks and id arrays for `Solver.geometry`: rectangle, box, circle, sphere, ellipse, polygon, a channel with walls, inlet and outlet in one call, random porous media (overlapping or packed grains, target porosity, fixed seed), STL import ([guide](docs/geometry-guide.md)) |
+| Plotting | `lattiflow.viz` (Python, optional: `pip install lattiflow[viz]`): Matplotlib plots of speed, vorticity, streamlines and scalar fields, a convergence plot and an animation, from NumPy or device arrays ([guide](docs/viz-guide.md)) |
 | Output | VTK ImageData (`.vti`, binary) + `.pvd` time series for ParaView / VisIt |
 | Checkpoint and restart | `save_checkpoint()` / `load_checkpoint()`: the full state in one binary file; a restarted run continues bit for bit; both solvers and MPI ([how](#checkpoint-and-restart)) |
 | Validation | Taylor–Green, Poiseuille, Couette, lid-driven cavity (Ghia), inlet/outlet channel, cylinder shedding; scalar diffusion, advection–diffusion, conduction, conservation; heated cavity (de Vahl Davis), Rayleigh–Bénard and salt-finger onset; Laplace law, layered Poiseuille, Rayleigh–Taylor, rising bubble (Hysing) |
@@ -1278,7 +1280,9 @@ from a fresh clone.
 | [Immersed bodies on refined grids](docs/refined-ibm-guide.md) | IBM bodies with prescribed motion on the block-refined solver |
 | [Exact coherent structures](docs/ecs-guide.md) | Newton–Krylov, Arnoldi, continuation, periodic orbits, symmetries; cylinder bifurcation diagram |
 | [Discrete adjoint](docs/adjoint-guide.md) | adjoint of the LB step, objectives, gradient checks, topology optimization, shape sensitivities |
+| [Shapes on the grid](docs/geometry-guide.md) | masks and id arrays: shapes, a channel in one call, random porous media, STL import |
 | [Post-processing](docs/post-guide.md) | derivatives, vortex criteria, statistics, spectra, probes, VTK |
+| [Plotting](docs/viz-guide.md) | Matplotlib helpers: speed, vorticity, streamlines, scalars, convergence, animation |
 | [MPI](docs/mpi-guide.md) | slab decomposition, halo exchange, running on several ranks |
 | [GPUs and CPUs](docs/gpu-guide.md) | memory layout, bandwidth limit, transfers, profiling, tuning |
 
@@ -1511,6 +1515,8 @@ Lattiflow/
 ├── python/lattiflow/adjoint.py       adjoint objectives (pressure drop, dissipation, drag, ...)
 ├── python/lattiflow/shape.py         shape sensitivities: IBM markers, interpolated links, Fourier bodies
 ├── python/lattiflow/optimize.py      topology optimization (density filter, MMA)
+├── python/lattiflow/geometry.py      shapes on the grid: masks, channel, porous media, STL import
+├── python/lattiflow/viz.py           Matplotlib plots (optional): speed, vorticity, streamlines, animation
 ├── python/src/bindings.cpp           nanobind bindings -> lattiflow._core
 ├── python/tests/                     pytest suite (API, physics, VTK read-back, ECS)
 ├── examples/run.cpp                  lattiflow_run: runner / benchmark

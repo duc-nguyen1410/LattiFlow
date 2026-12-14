@@ -4,6 +4,19 @@ All notable changes to Lattiflow are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [semantic versioning](https://semver.org/). The first release is 0.1.0.
 
+## Unreleased (towards 0.2.0)
+
+### Added
+- `lattiflow.geometry` (Python): masks and cell-id arrays for `Solver.geometry` from shapes on the
+  grid. `rectangle`, `box`, `circle`, `sphere`, `ellipse`, `polygon`; `channel` (walls, inlet and
+  outlet in one call); `porous_media` (random overlapping or packed discs and spheres with a target
+  porosity and a seed); `from_stl` (the library's voxelizer); `porosity`, `as_ids`.
+  Guide: [docs/geometry-guide.md](docs/geometry-guide.md).
+- `lattiflow.viz` (Python): Matplotlib plots of 2D fields. `plot_speed`, `plot_vorticity`,
+  `plot_streamlines`, `plot_scalar`, `plot_convergence`, `animate`, and `vorticity` (NumPy). They
+  take NumPy arrays and the arrays of `device_array`, and return the figure and axes. Matplotlib
+  stays optional: `pip install lattiflow[viz]`. Guide: [docs/viz-guide.md](docs/viz-guide.md).
+
 ## 0.1.1 (2026-12-14)
 
 ### Added
