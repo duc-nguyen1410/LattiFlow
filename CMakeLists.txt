@@ -20,6 +20,7 @@ option(LATTIFLOW_BUILD_EXAMPLES "Build the example programs" ON)
 option(LATTIFLOW_BUILD_TESTS "Build the validation tests" ON)
 option(LATTIFLOW_BUILD_PYTHON "Build the Python module lattiflow._core (needs nanobind)" ON)
 option(LATTIFLOW_ENABLE_MPI "MPI domain decomposition of the regular Solver (Config::mpi_comm)" OFF)
+option(LATTIFLOW_CPU_ONLY "Stop if the Kokkos that is found has a GPU backend (set by the cpu preset)" OFF)
 
 # conda-forge CUDA keeps its headers under targets/<arch>/include, where
 # CMake's FindCUDAToolkit (called by Kokkos) does not look by default.
@@ -29,6 +30,11 @@ if(DEFINED ENV{CONDA_PREFIX} AND NOT DEFINED CUDAToolkit_TARGET_DIR
 endif()
 
 find_package(Kokkos 5.1 REQUIRED)
+if(LATTIFLOW_CPU_ONLY AND Kokkos_DEVICES MATCHES "CUDA|HIP|SYCL")
+  message(FATAL_ERROR "LATTIFLOW_CPU_ONLY (preset cpu) needs a Kokkos without a GPU backend, but the "
+    "one in ${Kokkos_DIR} has the devices ${Kokkos_DEVICES}. "
+    "Build one with: bash scripts/setup_wsl_env.sh --cpu")
+endif()
 
 # --- core library ------------------------------------------------------------
 # Only src/ sees Kokkos; the public headers in include/lattiflow/ are plain C++.

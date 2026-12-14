@@ -4,6 +4,7 @@
 #   bash scripts/build.sh                 # Release build + tests
 #   bash scripts/build.sh debug           # Debug build + tests
 #   bash scripts/build.sh release --no-test   # build only
+#   bash scripts/build.sh cpu             # build without a GPU backend (after setup_wsl_env.sh --cpu)
 set -euo pipefail
 
 PRESET=${1:-release}
