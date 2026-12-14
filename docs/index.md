@@ -1,0 +1,227 @@
+# Lattiflow
+
+**GPU lattice Boltzmann framework for flow physics, stability analysis and
+optimization, driven from Python or C++.**
+
+Lattiflow is a lattice Boltzmann framework for GPUs and CPUs, built on
+[Kokkos](https://kokkos.org). Besides time stepping, it finds steady states and
+periodic orbits, their stability and how they change with a parameter, and
+computes gradients for optimization, all with the solver running on the
+device. It is driven from Python with NumPy arrays or through a small C++ API.
+
+::::{grid} 1 3 3 3
+:gutter: 2
+
+:::{grid-item}
+```{button-ref} getting-started/index
+:ref-type: doc
+:color: primary
+:expand:
+
+Get started
+```
+:::
+
+:::{grid-item}
+```{button-link} https://github.com/duc-nguyen1410/LattiFlow
+:color: secondary
+:outline:
+:expand:
+
+View on GitHub
+```
+:::
+
+:::{grid-item}
+```{button-ref} examples/index
+:ref-type: doc
+:color: secondary
+:outline:
+:expand:
+
+Example gallery
+```
+:::
+::::
+
+![Cylinder wake in 2D, Rayleigh–Bénard convection and salt fingers in 3D](lattiflow3d.gif)
+
+*Top: vorticity behind a cylinder. Bottom: the temperature (left) and salinity
+(right) fields drawn as volumes, with values near the mean transparent. All
+three ran in single precision on one RTX 2000 Ada; the commands are in the
+[example gallery](examples/index.md).*
+
+## Install
+
+::::{tab-set}
+
+:::{tab-item} From source (works today)
+Linux or WSL2 on Windows, an NVIDIA GPU with its driver, `git`, and
+[Miniforge](https://github.com/conda-forge/miniforge) installed in
+`~/miniforge3`. No `sudo` needed.
+
+```bash
+git clone https://github.com/duc-nguyen1410/LattiFlow.git
+cd LattiFlow
+bash scripts/setup_wsl_env.sh             # one-time: conda env + Kokkos
+bash scripts/build.sh release --no-test   # build only
+bash scripts/install_python.sh            # Python package into the LattiFlow env
+```
+
+Each step is explained in [Installation](getting-started/installation.md).
+:::
+
+:::{tab-item} pip (planned for v0.1)
+There is no package on PyPI yet; it is planned for v0.1. Until then, build
+from source.
+:::
+
+:::{tab-item} conda (planned for v0.1)
+There is no conda package yet; it is planned for v0.1. Until then, build from
+source.
+:::
+
+::::
+
+## A first simulation
+
+```python
+import numpy as np, lattiflow
+
+sim = lattiflow.Solver((800, 200), tau=0.572, device="gpu", precision="single")
+wall   = sim.add_boundary("wall")
+inlet  = sim.add_boundary("velocity", velocity=(0.06, 0))
+outlet = sim.add_boundary("pressure", density=1.0)
+ids = np.zeros(sim.shape, np.uint8)
+ids[:, [0, -1]] = wall; ids[0, 1:-1] = inlet; ids[-1, 1:-1] = outlet
+x, y = np.indices(sim.shape)
+ids[(x - 200)**2 + (y - 101)**2 <= 20**2] = wall        # cylinder
+sim.geometry = ids
+sim.run(60_000)
+u = sim.velocity()                                     # NumPy, shape (2, 800, 200)
+```
+
+![Vorticity and dye behind a cylinder at Re = 100](cylinder.png)
+
+The [quick start](getting-started/quickstart.md) explains the Python and C++
+interfaces.
+
+## What is in it
+
+::::{grid} 1 2 3 3
+:gutter: 3
+
+:::{grid-item-card} LBM fundamentals
+:link: lbm-guide
+:link-type: doc
+
+Kinetic theory to the code's time step: lattices, equilibrium, streaming,
+units, boundaries.
+:::
+
+:::{grid-item-card} Collision operators
+:link: collision-guide
+:link-type: doc
+
+BGK, TRT, MRT, HRR and Smagorinsky LES: when to use which, stability and
+accuracy.
+:::
+
+:::{grid-item-card} Boundaries and outlets
+:link: boundaries/boundary-guide
+:link-type: doc
+
+Slip walls, inlet profiles, pressure and convective outlets, scalar fluxes.
+:::
+
+:::{grid-item-card} Scalars, buoyancy and porous media
+:link: scalar-porous-guide
+:link-type: doc
+
+Advection–diffusion, Boussinesq convection, Brinkman–Forchheimer zones.
+:::
+
+:::{grid-item-card} Two-phase flow
+:link: multiphase-guide
+:link-type: doc
+
+Conservative phase field and its hydrodynamics.
+:::
+
+:::{grid-item-card} Bodies and grid refinement
+:link: refined-ibm-guide
+:link-type: doc
+
+Immersed bodies with prescribed motion on the block-refined solver.
+:::
+
+:::{grid-item-card} Exact coherent structures
+:link: ecs-guide
+:link-type: doc
+
+Newton–Krylov, Arnoldi, continuation, periodic orbits, symmetries; cylinder
+bifurcation diagram.
+:::
+
+:::{grid-item-card} Adjoint and optimization
+:link: adjoint-guide
+:link-type: doc
+
+Adjoint of the LB step, objectives, gradient checks, topology optimization,
+shape sensitivities.
+:::
+
+:::{grid-item-card} Post-processing
+:link: post-guide
+:link-type: doc
+
+Derivatives, vortex criteria, statistics, spectra, probes, VTK.
+:::
+
+:::{grid-item-card} GPUs and CPUs
+:link: gpu-guide
+:link-type: doc
+
+Memory layout, bandwidth limit, transfers, profiling, tuning.
+:::
+
+:::{grid-item-card} MPI
+:link: mpi-guide
+:link-type: doc
+
+Slab decomposition, halo exchange, running on several ranks.
+:::
+
+:::{grid-item-card} Methods and code
+:link: methodology/index
+:link-type: doc
+
+Every algorithm with formulas, parameters, limitations and code location; one
+page per source file.
+:::
+
+::::
+
+## How to cite
+
+There is no `CITATION.cff` file yet. Until it exists, cite the repository,
+<https://github.com/duc-nguyen1410/LattiFlow>, with the version or commit you
+used.
+
+## Licence
+
+MIT, see [LICENSE](../LICENSE).
+
+```{toctree}
+:hidden:
+:maxdepth: 2
+
+getting-started/index
+examples/index
+user-guide/index
+workflows/index
+methodology/index
+api/index
+developer/index
+resources/index
+```
