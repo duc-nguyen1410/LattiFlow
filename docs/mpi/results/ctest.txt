@@ -1,4 +1,4 @@
-Test project /mnt/d/LattiFlow/.claude/worktrees/agent-ad4ca71b7f87f748b/build/mpi
+Test project build/mpi
     Start 12: mpi_1
 1/4 Test #12: mpi_1 ............................   Passed    0.73 sec
     Start 13: mpi_2

@@ -26,6 +26,11 @@ All notable changes to Lattiflow are listed here. The format follows
   pressure, density and forces in SI units; `Units` is the conversion alone
   ([docs/units-guide.md](docs/units-guide.md), `examples/channel_physical.py`). `Solver` now warns
   when a boundary or initial velocity is above 0.3 in lattice units; its results do not change.
+- Checkpoint and restart: `save_checkpoint(path)` and `load_checkpoint(path)` on the uniform, refined
+  and MPI solvers, C++ and Python. The file holds everything that changes in time; the setup is
+  rebuilt by the same script, and the run then continues as the one that wrote the file
+  ([docs/algorithms/checkpoint.md](docs/algorithms/checkpoint.md)). With MPI, the restart needs the
+  same number of ranks.
 
 ### Changed
 - In a build without a GPU backend, the error for `device="gpu"` now says that the build has no GPU

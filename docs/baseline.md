@@ -51,6 +51,9 @@ test files are:
 | `test_unsteady_adjoint.py` | no GPU (the CPU = GPU comparison) |
 | `test_vtk.py` | the VTK Python package is not installed (read-back check) |
 
+On the workstation the 2 skipped tests are both in `test_device_arrays.py`: the PyTorch case
+(PyTorch is not installed) and the CPU instance of a GPU-only case.
+
 No test is skipped because of a known failure.
 
 ## Size of the repository
@@ -63,6 +66,6 @@ No test is skipped because of a known failure.
 
 ## Not covered by this baseline
 
-- A run on a machine without a GPU (the CPU-only build is not merged yet).
+- A run on a machine without a GPU (the CPU-only build came after this baseline).
 - The names of the 4 skipped tests in the cluster environment.
 - Performance: the speed tables in the readme were measured earlier and are not repeated here.
