@@ -170,6 +170,17 @@ the CUDA packages. That Kokkos sits outside the env, so the other presets
 keep finding the CUDA one; the preset stops at configure time if the Kokkos
 it finds has a GPU backend.
 
+The tests run with 8 OpenMP threads each. On a machine with fewer CPUs
+(a CI runner often has 4), set the number at configure time, because a
+program that starts with more threads than CPUs runs several times slower:
+
+```bash
+bash scripts/build.sh cpu --no-test            # build only
+conda activate LattiFlow
+cmake --preset cpu -DLATTIFLOW_TEST_THREADS=4  # changes only the test commands
+ctest --preset cpu
+```
+
 The constructor checks the memory before allocating: it compares
 `memory_bytes()` with the free device memory (`cudaMemGetInfo`,
 `free_device_bytes()` in `grid.hpp`) and throws a clear error if the grid

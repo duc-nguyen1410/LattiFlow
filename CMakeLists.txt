@@ -74,7 +74,10 @@ if(LATTIFLOW_BUILD_TESTS)
   enable_testing()
   # The test grids are small; with many OpenMP threads the per-step thread
   # synchronisation dominates (badly so under WSL), so use a few threads.
-  set(LATTIFLOW_TEST_ARGS --kokkos-num-threads=8)
+  # Not more than the CPUs the tests may use: an OpenMP program that starts with
+  # more threads than CPUs runs several times slower.
+  set(LATTIFLOW_TEST_THREADS 8 CACHE STRING "OpenMP threads of each test")
+  set(LATTIFLOW_TEST_ARGS --kokkos-num-threads=${LATTIFLOW_TEST_THREADS})
   foreach(t taylor_green boundaries scalar convection refined geometry ibm porous refined_3d collision
             postprocess refined_ibm adjoint unsteady_adjoint scalar_adjoint
             shape_adjoint)
@@ -137,7 +140,7 @@ if(LATTIFLOW_BUILD_PYTHON)
                  COMMAND "${Python_EXECUTABLE}" -m pytest -q
                          "${CMAKE_CURRENT_SOURCE_DIR}/python/tests")
         set_tests_properties(python PROPERTIES ENVIRONMENT
-          "PYTHONPATH=${CMAKE_BINARY_DIR}/python;LATTIFLOW_NUM_THREADS=8")
+          "PYTHONPATH=${CMAKE_BINARY_DIR}/python;LATTIFLOW_NUM_THREADS=${LATTIFLOW_TEST_THREADS}")
       endif()
     endif()
   endif()

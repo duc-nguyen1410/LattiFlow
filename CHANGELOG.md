@@ -17,6 +17,13 @@ All notable changes to Lattiflow are listed here. The format follows
   test or script that validates it and a proposed status for 0.1; the standard features still missing.
 - A documentation site built with Sphinx from the guides in `docs/`, with Python API pages generated
   from the docstrings ([docs/README-site.md](docs/README-site.md) gives the build commands). Not published yet.
+- A CPU-only build for machines without a GPU: `bash scripts/setup_wsl_env.sh --cpu` builds a Kokkos
+  with OpenMP only in its own folder, and the CMake preset `cpu` (`bash scripts/build.sh cpu`) uses it.
+  It needs no CUDA toolkit. The GPU build is unchanged.
+
+### Changed
+- In a build without a GPU backend, the error for `device="gpu"` now says that the build has no GPU
+  support and where to find how to build one.
 
 ### Before the baseline (changes in December 2026 that alter results)
 - `set_uniform` / `set_fields` with a body force store the state so that `velocity()` returns the
