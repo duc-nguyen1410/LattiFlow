@@ -7,6 +7,15 @@ repository's readme.
 :relative-images:
 :relative-docs: docs/
 :start-after: "## Installation"
+:end-before: "### Without a GPU: the CPU-only build"
+```
+
+## Without a GPU: the CPU-only build
+
+```{include} ../../readme.md
+:relative-images:
+:relative-docs: docs/
+:start-after: "### Without a GPU: the CPU-only build"
 :end-before: "## Using it from Python"
 ```
 

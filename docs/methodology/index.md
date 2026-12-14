@@ -49,6 +49,7 @@ One level's time step <../algorithms/refined_step>
 Refined output <../algorithms/refined_output>
 Immersed bodies on refined grids <../algorithms/refined_ibm>
 ParaView output <../algorithms/vtk>
+Checkpoint and restart <../algorithms/checkpoint>
 MPI domain decomposition <../algorithms/mpi>
 Derivatives and vortex criteria <../algorithms/derivatives>
 Reductions, diagnostics and time averages <../algorithms/reductions>
