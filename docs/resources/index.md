@@ -7,6 +7,8 @@ Project records:
 - [Known issues and limits](../known-issues.md), with the test or guide for
   each.
 - [Baseline](../baseline.md): test counts and run times of the present code.
+- [Feature catalogue](../feature-catalogue.md): for each feature, the test or
+  script that validates it.
 
 Results:
 
@@ -29,6 +31,7 @@ changelog
 Decision log <../decisions>
 Known issues and limits <../known-issues>
 Baseline <../baseline>
+Feature catalogue <../feature-catalogue>
 validation
 performance
 ```
