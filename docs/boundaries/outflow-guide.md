@@ -554,10 +554,19 @@ this does not arise in practice.
   pressure gradient. Keep about one channel height of flow you do not
   evaluate in front of an outflow placed across a boundary layer or a
   sheared jet; wakes and vortices crossing the outlet (§6.2, §6.3) are not
-  affected at the accuracy shown there. A fix would take $g_i$ from the
-  fluid cell in the ghost's own row, $f^*_i(\mathbf x - \mathbf c_{i,t})$,
-  which needs a neighbour read in `apply_boundaries()`; not done
-  (`test_outflow.py::test_outflow_channel` pins the present values).
+  affected at the accuracy shown there. Where the profile at the outlet
+  itself matters, use the pressure outlet (+ 0.030).
+
+  Taking $g_i$ from the fluid cell in the ghost's own row,
+  $f^*_i(\mathbf x - \mathbf c_{i,t})$, was tried (December 2026) and is
+  not adopted. It lowers the rise at the outlet from + 0.16 to + 0.004,
+  but the vortex of §6.2 then leaves with errors of 0.021 (velocity) and
+  0.12 (pressure) instead of 0.0054 and 0.036. Eight further settings that
+  keep the own-row value and change the density correction all leave a
+  pressure error of 0.043 to 0.086 for that vortex; the closest one has a
+  rise of + 0.002 (the developed value), a pulse reflection of 0.094 (§6.1) and a pressure error
+  of 0.043. The present form is therefore kept, and
+  `test_outflow.py::test_outflow_channel` pins its values.
 
 **Debugging tips**
 
