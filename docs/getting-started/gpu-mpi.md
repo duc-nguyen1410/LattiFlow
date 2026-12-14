@@ -20,7 +20,7 @@ For small grids on the CPU, use few threads
 ```{include} ../../readme.md
 :relative-images:
 :relative-docs: docs/
-:start-after: "has one page per source file with flowcharts and debugging tips."
+:start-after: "gives the test counts and run times of the present code."
 :end-before: "## Validation"
 ```
 

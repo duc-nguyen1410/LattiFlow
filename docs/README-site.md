@@ -16,7 +16,8 @@ pip install -r docs/requirements.txt
 sphinx-build -b html docs build/site
 ```
 
-Open `build/site/index.html` in a browser. Python 3.11 or newer is needed.
+Open `build/site/index.html` in a browser. Python 3.12 or newer is needed
+(Sphinx 9.1); the build takes about a minute.
 
 ## The Python API pages
 
@@ -29,10 +30,8 @@ the folder named by `LATTIFLOW_BUILD_PYTHON`:
 LATTIFLOW_BUILD_PYTHON=/path/to/build/release/python sphinx-build -b html docs build/site
 ```
 
-The package needs NumPy; if the virtual environment is made from the
-`LattiFlow` conda environment, add `--system-site-packages` to the `venv`
-command to reuse its NumPy. Without the compiled module the build still
-succeeds: the API pages then come from the Python sources alone and say so.
+Without the compiled module the build still succeeds: the API pages then come
+from the Python sources alone and say so.
 
 ## Rules
 

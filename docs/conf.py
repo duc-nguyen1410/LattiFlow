@@ -45,6 +45,7 @@ exclude_patterns = []
 
 # -- Markdown (MyST) -----------------------------------------------------------
 myst_enable_extensions = ["dollarmath", "amsmath", "colon_fence"]
+myst_dmath_double_inline = True         # $$...$$ right after a line of text, as on GitHub
 myst_heading_anchors = 4                # GitHub-style anchors: [text](guide.md#section)
 myst_fence_as_directive = ["mermaid"]   # ```mermaid blocks are drawn as on GitHub
 

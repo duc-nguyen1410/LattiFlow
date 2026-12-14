@@ -6,4 +6,6 @@ pydata-sphinx-theme==0.25.0
 sphinx-design==0.8.0
 sphinx-copybutton==0.5.2
 sphinxcontrib-mermaid==2.1.1
+# imported by the lattiflow package, which the API pages are generated from
 numpy
+scipy

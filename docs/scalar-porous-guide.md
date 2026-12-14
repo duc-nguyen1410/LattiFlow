@@ -165,8 +165,8 @@ $$
 h_i(\mathbf x + \mathbf c_i, t+1) = h_i - \frac{1}{\tau_s}\left(h_i - h_i^{eq}\right). \tag{S4}
 $$
 
-**Chapman–Enskog in four lines.** Expand $h_i = h_i^{(0)} + \epsilon h_i^{(1)}
-+ \epsilon^2 h_i^{(2)}$ with $h_i^{(0)} = h_i^{eq}$, time derivatives
+**Chapman–Enskog in four lines.** Expand $h_i = h_i^{(0)} + \epsilon h_i^{(1)} +
+\epsilon^2 h_i^{(2)}$ with $h_i^{(0)} = h_i^{eq}$, time derivatives
 $\partial_t = \epsilon\partial_{t_1} + \epsilon^2\partial_{t_2}$ and gradients
 $\nabla = \epsilon\nabla_1$, and Taylor-expand the left side of (S4)
 (Krüger et al. 2017, ch. 8, does this in detail). Writing
