@@ -45,12 +45,35 @@ from . import _core  # noqa: E402
 
 __all__ = ["Solver", "RefinedSolver", "VtkSeries", "Mesh", "load_stl", "save_stl", "sphere",
            "circle", "initialize", "finalize", "gpu_available", "FLUID",
-           "Units", "Simulation", "__version__"]
+           "Units", "Simulation", "ExperimentalWarning", "__version__"]
 __version__ = "0.1.1"
 
 FLUID = 0
 _LATTICES_2D = ("D2Q9",)
 _LATTICES_3D = ("D3Q19", "D3Q27")
+_STATUS_URL = "https://duc-nguyen1410.github.io/LattiFlow/feature-status.html"
+
+
+class ExperimentalWarning(UserWarning):
+    """An experimental feature is used for the first time in this session.
+
+    To silence: ``warnings.simplefilter("ignore", lattiflow.ExperimentalWarning)``.
+    """
+
+
+_experimental_seen = set()  # features that have given their notice
+
+
+def _experimental(feature: str, stacklevel: int = 3) -> None:
+    """Give the one-time notice for an experimental feature."""
+    if feature in _experimental_seen:
+        return
+    _experimental_seen.add(feature)
+    _warnings.warn(
+        f"{feature} is experimental in Lattiflow: its validation is incomplete, and its results "
+        f"and interface may change. The status of every feature is at {_STATUS_URL} . "
+        'To silence this notice: warnings.simplefilter("ignore", lattiflow.ExperimentalWarning).',
+        ExperimentalWarning, stacklevel=stacklevel)
 
 
 def initialize(num_threads: int | None = None, device_id: int | None = None,
@@ -367,6 +390,8 @@ class Solver:
         self._c = _core.Solver(lattice, (shape[0], shape[1], nz), float(tau), device, precision,
                                collision, float(trt_lambda), float(smagorinsky),
                                float(hrr_sigma))
+        if smagorinsky:
+            _experimental("The Smagorinsky LES model (smagorinsky > 0)")
         self._shape = shape
         self._force = (0.0,) * len(shape)
         self._gravity = (0.0,) * len(shape)
@@ -545,9 +570,12 @@ class Solver:
                 t = _np.asarray(shape.vertices, dtype=_np.float64)[_np.asarray(shape.triangles)]
                 vol = abs(_np.einsum("ij,ij->i", t[:, 0], _np.cross(t[:, 1], t[:, 2])).sum()) / 6
             sp, dof = _spring_args(spring, vol * scale**3 if spring is not None else 0.0)
-            return self._c.add_geometry_mesh(_np.ascontiguousarray(shape.vertices).ravel(),
-                                             _np.ascontiguousarray(shape.triangles).ravel(),
-                                             float(scale), off, method, v, w, sp, dof)
+            id = self._c.add_geometry_mesh(_np.ascontiguousarray(shape.vertices).ravel(),
+                                           _np.ascontiguousarray(shape.triangles).ravel(),
+                                           float(scale), off, method, v, w, sp, dof)
+            if spring is not None:
+                _experimental("A spring-mounted body in 3D")
+            return id
         pts = _np.asarray(shape, dtype=_np.float64)
         if pts.ndim != 2 or pts.shape[1] != 2:
             raise ValueError("2D shapes are polygons: an array of shape (n, 2)")
@@ -643,12 +671,16 @@ class Solver:
         """
         i = self._c.add_scalar(float(diffusivity))
         if expansion != 0.0:
+            if self.dim == 3:
+                _experimental("Buoyant convection in 3D")
             self.set_buoyancy(i, expansion, reference)
         return i
 
     def set_buoyancy(self, i: int, expansion: float, reference: float = 0.0) -> None:
         """Change how scalar ``i`` acts on the flow (see :meth:`add_scalar`)."""
         self._c.set_buoyancy(int(i), float(expansion), float(reference))
+        if self.dim == 3 and expansion != 0.0:
+            _experimental("Buoyant convection in 3D")
 
     num_scalars = property(lambda self: self._c.num_scalars)
 
@@ -918,7 +950,11 @@ class Solver:
         none = Objective()
         for ob in (objective, final):
             if ob is not None and (ob.scalar is not None or ob.scalar_flux is not None or ob.flux_id):
-                raise ValueError("unsteady_adjoint: scalar objective terms are not supported")
+                raise ValueError(
+                    "unsteady_adjoint: an objective with scalar terms (scalar, scalar_flux or a "
+                    "boundary flux) is not supported: the unsteady adjoint covers the flow only. "
+                    "Use Solver.adjoint (steady) for scalar objectives, or leave the scalar "
+                    "terms out.")
         o = (objective or none)._args(self)
         f = (final or none)._args(self)
         w = _np.zeros(0) if final_adjoint is None else _np.ascontiguousarray(
@@ -1546,6 +1582,8 @@ class RefinedSolver:
         self._c = _core.RefinedSolver(lattice.upper(), (shape[0], shape[1], nz), float(tau),
                                       device, precision, int(block_size), collision,
                                       float(trt_lambda), float(smagorinsky))
+        if smagorinsky:
+            _experimental("The Smagorinsky LES model (smagorinsky > 0)")
         self._shape = shape
         self._force = (0.0,) * len(shape)
         self._gravity = (0.0,) * len(shape)
@@ -1664,9 +1702,11 @@ class RefinedSolver:
         elif isinstance(shape, tuple) and len(shape) == 2:
             shape = Mesh(*shape)
         if isinstance(shape, Mesh):
-            return self._c.add_geometry_mesh(_np.ascontiguousarray(shape.vertices).ravel(),
-                                             _np.ascontiguousarray(shape.triangles).ravel(),
-                                             float(scale), off, method, v, w)
+            id = self._c.add_geometry_mesh(_np.ascontiguousarray(shape.vertices).ravel(),
+                                           _np.ascontiguousarray(shape.triangles).ravel(),
+                                           float(scale), off, method, v, w)
+            _experimental("An immersed body on a refined grid in 3D")
+            return id
         pts = _np.asarray(shape, dtype=_np.float64)
         if pts.ndim != 2 or pts.shape[1] != 2:
             raise ValueError("2D shapes are polygons: an array of shape (n, 2)")
@@ -1852,11 +1892,15 @@ class RefinedSolver:
         Returns its index. Before or after :meth:`build`."""
         i = self._c.add_scalar(float(diffusivity))
         if expansion != 0.0:
+            if self.dim == 3:
+                _experimental("Buoyant convection in 3D")
             self.set_buoyancy(i, expansion, reference)
         return i
 
     def set_buoyancy(self, i: int, expansion: float, reference: float = 0.0) -> None:
         self._c.set_buoyancy(int(i), float(expansion), float(reference))
+        if self.dim == 3 and expansion != 0.0:
+            _experimental("Buoyant convection in 3D")
 
     num_scalars = property(lambda self: self._c.num_scalars)
 

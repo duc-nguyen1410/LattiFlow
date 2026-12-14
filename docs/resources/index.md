@@ -2,6 +2,8 @@
 
 Project records:
 
+- [Feature status](../feature-status.md): which features are stable, which
+  are experimental, and what is not included.
 - [Changelog](changelog.md): the changes that alter results.
 - [Decision log](../decisions.md): the decisions on scope and design.
 - [Known issues and limits](../known-issues.md), with the test or guide for
@@ -26,6 +28,7 @@ Also:
 :hidden:
 :maxdepth: 1
 
+Feature status <../feature-status>
 changelog
 Decision log <../decisions>
 Known issues and limits <../known-issues>

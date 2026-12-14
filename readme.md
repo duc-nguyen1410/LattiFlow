@@ -149,7 +149,9 @@ collision operators, scalars and buoyancy are checked against exact solutions
 and published benchmarks in the test suites. The refined solver is a research
 solver, and some features have no reference comparison yet (for example
 spring-mounted bodies and convection in 3D, and two-phase flows that move at
-density ratios above 100).
+density ratios above 100). The
+[feature status page](https://duc-nguyen1410.github.io/LattiFlow/feature-status.html)
+lists the stable and the experimental features and what is not included.
 
 - [Changelog](https://github.com/duc-nguyen1410/LattiFlow/blob/main/CHANGELOG.md):
   the changes that alter results.

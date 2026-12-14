@@ -191,6 +191,8 @@ def topology_optimize(sim, objective, design, volume_fraction: float, alpha_max:
     design change is below ``tol_change`` (after any continuation finished)
     or after ``iterations``. ``callback(it, x_bar, J)`` is called every iteration.
     """
+    from . import _experimental  # noqa: PLC0415
+    _experimental("Topology optimization (lattiflow.optimize.topology_optimize)")
     design = np.asarray(design, bool)
     if design.shape != tuple(sim.shape):
         raise ValueError(f"design must have shape {tuple(sim.shape)}")

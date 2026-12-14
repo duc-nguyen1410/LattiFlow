@@ -81,6 +81,8 @@ def heat_topology_optimize(sim, objective, design, solid_fraction: float, alpha_
     below ``tol_change`` once the continuation has finished, or after
     ``iterations``. ``callback(it, x_bar, J)`` is called every iteration.
     """
+    from . import _experimental  # noqa: PLC0415
+    _experimental("Heat-sink optimization (lattiflow.heat.heat_topology_optimize)")
     design = np.asarray(design, bool)
     if design.shape != tuple(sim.shape):
         raise ValueError(f"design must have shape {tuple(sim.shape)}")
