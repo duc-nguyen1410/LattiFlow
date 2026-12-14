@@ -17,8 +17,8 @@ eigenvalues against linear theory and against the growth seen in time
 stepping.
 
 Short versions of this material: [methods §17](methods.md#17-exact-coherent-structures-newton-arnoldi-continuation),
-[algorithms/ecs.md](algorithms/ecs.md) and the "Exact coherent structures"
-section of the [readme](../readme.md#exact-coherent-structures). The
+[algorithms/ecs.md](algorithms/ecs.md) and
+[Exact coherent structures in brief](workflows/ecs-usage.md). The
 algorithms are a serial port of `ecs_core` in
 [DECS](https://github.com/duc-nguyen1410/decs); parameter names and defaults
 follow DECS.
@@ -37,7 +37,7 @@ follow DECS.
 10. [Where the code differs from the literature, and open items](#10-where-the-code-differs-from-the-literature-and-open-items)
 11. [References](#11-references)
 
-**Running the scripts.** Build Lattiflow first (readme, "Installation"), then
+**Running the scripts.** Build Lattiflow first ([Installation](getting-started/installation.md)), then
 run from the repository root inside the conda environment:
 
 ```bash
@@ -680,7 +680,7 @@ $c_s^2|\delta\rho|^2 / (c_s^2|\delta\rho|^2 + |\delta\mathbf u|^2)$ summed
 over cells: about ½ for an acoustic mode (equipartition between potential and
 kinetic energy), $O(\mathrm{Ma}^2)$ for a vortical one. For the cylinder
 shedding orbit the sound modes have multipliers $|\mu| \approx 0.87$–0.9,
-above the physical ones (readme, "Points to know").
+above the physical ones ([points to know](workflows/ecs-usage.md)).
 
 ### 4.7 Validation
 
@@ -780,7 +780,7 @@ mode, against the envelope $e^{\operatorname{Re}\lambda\,t}$ from Arnoldi.*
 spectral-element code [nekecs](https://github.com/duc-nguyen1410/nekecs) on
 the same domain: recirculation length 6.35 D (nekecs 6.19 D, +2.6 %), leading
 eigenvalue $0.1242 \pm 0.7311i$ U/D against $0.1270 \pm 0.7407i$ (growth
-−2.2 %, frequency −1.3 %) (readme, "Exact coherent structures"). The shedding
+−2.2 %, frequency −1.3 %) ([Exact coherent structures in brief](workflows/ecs-usage.md)). The shedding
 orbit (`examples/ecs_cylinder_orbit.py`, §3.7) has period 5.9995 D/U against
 5.9842 (0.26 %).
 
@@ -1269,7 +1269,7 @@ point first (`set_ra(p.mu)`) when you inspect a branch point.
   Floquet multipliers do not yet match nekecs. Sound modes with
   $|\mu| \approx 0.87$–0.9 lie above the physical multipliers, and Arnoldi
   finds them first; the physical multipliers below them are not yet
-  resolved (readme, "Points to know"). Sponge layers that absorb the sound at
+  resolved ([points to know](workflows/ecs-usage.md)). Sponge layers that absorb the sound at
   the boundaries are planned.
 
 ---

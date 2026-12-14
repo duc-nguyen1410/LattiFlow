@@ -4,6 +4,16 @@ All notable changes to Lattiflow are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [semantic versioning](https://semver.org/). The first release is 0.1.0.
 
+## Unreleased (towards 0.2.0)
+
+### Changed
+- Documentation: the readme is now a short overview (what Lattiflow does, installation, a first
+  simulation, links). Its sections moved to the documentation site without loss: installation, quick
+  start, MPI, validation and performance hold their text themselves instead of including the readme;
+  new pages "Features at a glance", usage pages per feature (scalars, bodies, porous media, two-phase
+  flow, grid refinement, ParaView output, checkpoint, post-processing, exact coherent structures,
+  adjoint), "Project layout" and "Roadmap". The guides link to these pages instead of the readme.
+
 ## 0.1.1 (2026-12-14)
 
 ### Added

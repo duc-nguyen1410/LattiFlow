@@ -1,0 +1,63 @@
+# Project layout
+
+The files and folders of the repository:
+
+```
+Lattiflow/
+├── include/lattiflow/lattiflow.hpp   public API (plain C++, no Kokkos needed)
+├── include/lattiflow/vtk.hpp         VTK output: write_vtk(), VtkSeries
+├── include/lattiflow/refined.hpp     block-refined solver API (RefinedSolver)
+├── include/lattiflow/geometry.hpp    STL meshes, polygons, rasterisation
+├── include/lattiflow/detail/         Kokkos kernels and velocity sets (internal)
+├── src/lattiflow.cpp                 library: Kokkos setup, solver factory
+├── src/vtk.cpp                       VTK XML ImageData / .pvd writer
+├── src/mpi.cpp                       MPI domain decomposition of Solver (optional)
+├── src/refined.cpp                   refined solver factory (dispatch on the lattice)
+├── src/refined_<lattice>.cpp         refined kernels per lattice (block sizes 16 / 32 / 64)
+├── python/lattiflow/__init__.py      Python API (lattiflow.Solver)
+├── python/lattiflow/ecs.py           exact coherent structures: Newton, Arnoldi, continuation
+├── python/lattiflow/adjoint.py       adjoint objectives (pressure drop, dissipation, drag, ...)
+├── python/lattiflow/shape.py         shape sensitivities: IBM markers, interpolated links, Fourier bodies
+├── python/lattiflow/optimize.py      topology optimization (density filter, MMA)
+├── python/src/bindings.cpp           nanobind bindings -> lattiflow._core
+├── python/tests/                     pytest suite (API, physics, VTK read-back, ECS)
+├── examples/run.cpp                  lattiflow_run: runner / benchmark
+├── examples/cavity.cpp               lattiflow_cavity: lid-driven cavity vs Ghia et al.
+├── examples/cylinder.py              flow past a cylinder (Python, vortex street, Strouhal)
+├── examples/convection.py            Rayleigh–Bénard convection and salt fingers (Python)
+├── examples/cylinder_refined.py      cylinder on a refined grid vs a uniform fine grid
+├── examples/cylinder_refined_ibm.py  cylinder as an immersed body on a refined grid (fixed or towed)
+├── examples/viv_cylinder.py          vortex-induced vibration of a spring-mounted cylinder (IBM)
+├── examples/ecs_onset.py             Rayleigh–Bénard onset by Newton + Arnoldi (lattiflow.ecs)
+├── examples/ecs_rbc_*.py             ECS validation: convection onset and rolls, unstable mode
+├── examples/ecs_cylinder*.py         ECS validation: unstable cylinder wake, eigenmodes, plots
+├── examples/adjoint_bend.py          topology optimization of a channel bend (adjoint + MMA)
+├── tests/test_taylor_green.cpp       validation: periodic flow, all lattices/precisions/devices
+├── tests/test_boundaries.cpp         validation: Poiseuille, Couette, cavity, inlet/outlet
+├── tests/test_scalar.cpp             validation: passive scalar (diffusion, advection, walls)
+├── tests/test_convection.cpp         validation: buoyancy (heated cavity, convection onsets)
+├── tests/test_porous.cpp             validation: porous zones (Darcy, Forchheimer, Brinkman, layers)
+├── tests/test_geometry.cpp           validation: bodies (Schäfer–Turek cylinder, sphere array)
+├── tests/test_ibm.cpp                validation: immersed boundary (static, moving, rotating, spring-mounted bodies)
+├── tests/test_refined.cpp            validation: refined grids (Couette, Poiseuille, 3 levels, mass)
+├── tests/test_refined_3d.cpp         validation: refined grids in 3D (D3Q19, D3Q27)
+├── tests/test_refined_ibm.cpp        validation: immersed bodies on refined grids
+├── tests/test_mpi.cpp                 validation: MPI on 1, 2, 4 ranks = one device, bit for bit
+├── tests/test_adjoint.cpp            validation: adjoint dot-product tests, gradients vs finite differences
+├── tests/test_unsteady_adjoint.cpp   validation: N-step dot-product tests, checkpointing schedule and gradient
+├── tests/test_scalar_adjoint.cpp     validation: scalar / buoyancy adjoint dot-product tests
+├── tests/test_shape_adjoint.cpp      validation: shape adjoint dot-product tests (markers, links)
+├── tests/test_checkpoint.cpp         validation: checkpoint and restart, bit for bit (both solvers)
+├── scripts/setup_wsl_env.sh          one-time: conda env + Kokkos build
+├── scripts/build.sh                  configure + build + test (add `release --no-test` to skip tests)
+├── scripts/install_python.sh         pip install the Python package into the env (-e: editable)
+├── pyproject.toml                    Python packaging (scikit-build-core + nanobind)
+├── CMakePresets.json                 cmake --preset release | debug
+├── docs/methods.md                   numerical methods (formulas, references)
+├── docs/code-guide.md                how to read the source
+├── docs/algorithms/                  one page per source file, with figures
+├── docs/refined-ibm-guide.md         tutorial: immersed bodies on refined grids (+ docs/refined_ibm/ scripts)
+├── docs/*.png                        images of the readme and of this site
+├── third_party/                      Kokkos tarball, downloaded by setup (not in git)
+└── backup/                           local copies of files before edits (not in git)
+```

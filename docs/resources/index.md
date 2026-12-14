@@ -20,8 +20,7 @@ Also:
 
 - The guides as one PDF:
   [Lattiflow_documentation.pdf](../Lattiflow_documentation.pdf).
-- The roadmap is in the repository's
-  [readme](../../readme.md#roadmap).
+- [Roadmap](roadmap.md): what is done and the next steps of each line.
 
 ```{toctree}
 :hidden:
@@ -34,4 +33,5 @@ Baseline <../baseline>
 Feature catalogue <../feature-catalogue>
 validation
 performance
+roadmap
 ```

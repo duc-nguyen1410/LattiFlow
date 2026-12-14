@@ -34,7 +34,7 @@ Short versions of this material: [methods §7–§9](methods.md#7-scalar-transpo
 8. [Where the code differs from the literature](#8-where-the-code-differs-from-the-literature)
 9. [References](#9-references)
 
-**Running the scripts.** Build Lattiflow first (readme, "Installation"), then
+**Running the scripts.** Build Lattiflow first ([Installation](getting-started/installation.md)), then
 run from the repository root inside the conda environment:
 
 ```bash
@@ -228,7 +228,7 @@ flow it conserves mass exactly, $\nabla\cdot(\rho\mathbf u) = 0$, but
 $\nabla\cdot\mathbf u = -\mathbf u\cdot\nabla\rho/\rho = O(Ma^2) \neq 0$.
 With $\mathbf u$ a uniform scalar would see a spurious source
 $C\nabla\cdot\mathbf u$ and drift; with ρ**u** a uniform scalar stays
-exactly uniform (the readme measured a 1 % drift along a channel with
+exactly uniform ([measured](user-guide/scalars.md): a 1 % drift along a channel with
 $\mathbf u$). Since $\rho = 1 + O(Ma^2)$, the two differ by $O(Ma^2)$ in the
 advection speed, the same order as the compressibility error of the flow.
 
@@ -265,7 +265,7 @@ Why these work:
   Python test `test_heated_wall_shorthand_and_vtk` checks it to 10⁻⁶).
 - **Outflow.** Copying the cell's own outgoing population is a zero-gradient
   extrapolation; it is first order and leaves a thin layer where the outflow
-  is not uniform (readme: ≲ 1.5 % over ~10 cells).
+  is not uniform ([notes](user-guide/scalars.md): ≲ 1.5 % over ~10 cells).
 
 The scalar condition is chosen **per boundary id and per scalar**
 (`Boundary::scalar_bc[s]`, `scalar_value[s]`). Defaults (`ScalarBC::Auto`,
@@ -632,7 +632,7 @@ heat diffuses faster than salt. `tests/test_convection.cpp` checks the onset
 against linear theory ($Ra_S - Ra_T = 1707.76$ with both scalars fixed at the
 walls, Lewis number 4, density ratio 2, within 2 %), and that the same layer
 is stable with equal diffusivities. `examples/convection.py` shows the
-fingers (readme, "Buoyancy").
+fingers ([figure](user-guide/scalars.md#buoyancy-natural-and-double-diffusive-convection)).
 
 ---
 
@@ -828,7 +828,7 @@ $$
 - **Effective viscosity:** $\nu_e = \nu$. If your medium needs
   $\nu_e \ne \nu$, it cannot be set per zone.
 - **Refined grids:** $K$ is given in level-0 units and scaled per level; a
-  zone must lie inside one level (readme, "Porous media").
+  zone must lie inside one level ([Porous media in brief](user-guide/porous-media.md)).
 
 ### 5.6 Choosing K, ε and F_ε in lattice units
 
@@ -917,7 +917,7 @@ and the Ergun $F_\varepsilon$ (P3) exactly.
 `python/tests/test_porous.py`): uniform Darcy and Forchheimer flow on every
 lattice, precision and device; Brinkman channel; a porous layer under clear
 fluid against the exact coupled solution; a porous block on the refined
-solver against the regular solver. Numbers: readme, "Porous media".
+solver against the regular solver. Numbers: [Porous media in brief](user-guide/porous-media.md).
 
 ---
 
@@ -1066,7 +1066,7 @@ Brinkman channel Da = 0.01, eps = 0.6: max |u - exact| / (G K / nu) = 4.50e-04
 - **τ_s close to ½.** $D = c_s^2(\tau_s - ½)$; small D on a coarse grid
   means τ_s → ½ and a large grid Péclet number $Pe_\Delta = U\Delta x/D$.
   With sharp fronts the linear-equilibrium scheme then over- and
-  undershoots (readme: −0.02…1.03 for a dye at Péclet 120 in the cylinder
+  undershoots ([notes](user-guide/scalars.md): −0.02…1.03 for a dye at Péclet 120 in the cylinder
   example). Fixes: refine (raise D in lattice units), or smooth the initial
   front. There is no TRT or limiter for scalars.
 - **The diffusivity along the flow is too small by $U^2/c_s^2$** (§2.3, §3.3).
@@ -1131,7 +1131,7 @@ Brinkman channel Da = 0.01, eps = 0.6: max |u - exact| / (G K / nu) = 4.50e-04
 - **Pressure is εp in a zone** (`pressure()` = ρ/3 = εp, §5.2).
 - **BGK wall error in thin Brinkman layers.** Next to a bounce-back wall the
   BGK wall position moves with τ, and in a Brinkman layer thinner than a few
-  cells this changes the result (readme: 17 % at τ = 1.2 with
+  cells this changes the result ([Porous media in brief](user-guide/porous-media.md): 17 % at τ = 1.2 with
   $\sqrt{\varepsilon/K}\approx 0.9$ per cell). Use `collision="trt"`
   (Λ = 3/16), resolve the layer, or keep τ small. At τ = 0.8 the effect is
   small: in §5.8 (b) BGK and TRT both stay within 0.7 % of (P9), BGK

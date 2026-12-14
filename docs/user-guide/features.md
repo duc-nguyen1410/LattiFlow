@@ -1,0 +1,69 @@
+# Features at a glance
+
+What Lattiflow does, in one page. Each line links to the guide that derives
+the method and validates it.
+
+## Highlights
+
+- **Dynamical-systems tools built in.** Newton–Krylov for steady states and
+  periodic orbits, Arnoldi stability, continuation in a parameter and
+  symmetries ([ECS guide](../ecs-guide.md)), all running the solver itself on
+  the GPU. The cylinder wake's Hopf point comes out at Re 45.7 against 46.05
+  from a spectral-element code.
+- **As fast as the hardware allows.** Single-precision GPU runs reach 97–98 % of
+  the memory-bandwidth limit on large grids ([GPU guide](../gpu-guide.md)).
+- **One code for laptop and cluster.** The same source runs on CPUs (OpenMP)
+  and GPUs (CUDA) through Kokkos, and on several ranks with MPI.
+- **Reproducible.** CPU and GPU give bit-identical populations on the tested
+  cases; MPI runs match one device bit for bit, and the refined solver matches
+  the uniform one bit for bit when nothing is refined.
+- **Gradients and optimization.** A discrete adjoint of the solver gives
+  gradients of drag, pressure drop, dissipation or flow rate with respect to
+  a design field or the shape of a body, and drives topology and shape
+  optimization ([adjoint guide](../adjoint-guide.md)).
+- **Python and C++ on equal terms.** NumPy in and out, and GPU fields handed to
+  CuPy or PyTorch without a copy.
+- **Analysis where the data are.** Derivatives, vortex criteria, time averages,
+  spectra and probes are computed on the device
+  ([post-processing guide](../post-guide.md)).
+- **Broad physics in one solver.** BGK, TRT, MRT and HRR collisions with LES,
+  convective outflow, scalars with buoyancy, porous media, two-phase flow
+  (phase field), bodies by interpolated bounce-back or immersed boundaries
+  (moving, or on springs), and static grid refinement.
+- **Documented down to the derivations.** Guides derive each method and every
+  command in them runs from a fresh clone; the numbers come from committed
+  scripts.
+
+## Feature table
+
+| | |
+|---|---|
+| Flow lattices | 2D: **D2Q9** · 3D: **D3Q19** (default), **D3Q27** (option for fully turbulent flows) |
+| Scalars | up to 4 advection–diffusion fields (temperature, salinity, concentration, dye) on **D2Q5** (2D) / **D3Q7** (3D), carried by the flow; fixed-value, zero-flux, outflow, fixed-flux and Robin (convective) boundaries |
+| Buoyancy | Boussinesq: scalars act back on the flow through gravity → natural, Rayleigh–Bénard and double-diffusive (thermohaline) convection |
+| Precision | double (default) or single, chosen at run time |
+| Collision | BGK (default), TRT (D2Q9 / D3Q19 / D3Q27), MRT (D2Q9, D3Q19), HRR (hybrid recursive regularized, all three); optional Smagorinsky LES (not with HRR); both solvers (HRR: uniform solver only, not MPI) |
+| Boundaries | periodic, no-slip / moving walls, free slip (symmetry), partial slip (Navier slip length), velocity inlet (uniform or per-cell profile, time-varying amplitude), pressure outlet or inlet, zero-gradient outlet; any cell can be a boundary ([guide](../boundaries/boundary-guide.md)) |
+| Outflow | convective outflow (`"outflow"`): reflects 3.5 times less sound than the pressure outlet and keeps a wake shedding even 3 diameters behind a body ([guide](../boundaries/outflow-guide.md)) |
+| Forcing | uniform body force plus per-cell buoyancy (Guo scheme) |
+| Bodies | STL meshes (3D) and polygons (2D): static bodies with interpolated bounce-back; moving bodies (prescribed translation + rotation) with the immersed boundary method; spring-mounted bodies (fluid–structure interaction, mass–spring–damper on chosen axes); force and torque |
+| Porous media | REV-scale porous zones (Guo & Zhao 2002 Brinkman–Forchheimer): porosity, permeability, Ergun or custom Forchheimer drag; mixed with clear fluid, walls, scalars and buoyancy; both solvers. Pore-scale: solid grains as wall cells |
+| Two-phase flow | conservative phase field (Allen–Cahn) + velocity-based hydrodynamics (Fakhari et al. 2017): density ratio up to 1000, surface tension, gravity, 90° contact angle at walls; regular `Solver` |
+| Grid refinement | separate `RefinedSolver` (D2Q9, D3Q19, D3Q27): static block-structured refinement, blocks of 16^d (or 32^d, 64^d) cells, any number of levels, boxes and automatic refinement around chosen boundaries, local time stepping; scalars and buoyancy included; immersed (IBM) bodies with prescribed motion ([guide](../refined-ibm-guide.md)) |
+| Exact coherent structures | `lattiflow.ecs` (Python): steady states by Newton–Krylov with a hookstep trust region, linear stability by Arnoldi, parameter continuation; Krylov vectors stay on the GPU when CuPy is installed |
+| Adjoint and optimization | `Solver.adjoint()` (Python): discrete adjoint of the uniform solver (BGK / TRT, walls, inlets, outlets), steady gradients of drag, pressure drop, dissipation, flow rate or a velocity target with respect to a Brinkman design field; scalars and Boussinesq buoyancy with a per-cell diffusivity design field and heat objectives (Nusselt number, heat rate, mean or point temperature); topology optimization with MMA (`lattiflow.optimize`, `lattiflow.heat`); unsteady adjoint of time-averaged objectives with binomial checkpointing (`Solver.unsteady_adjoint()`), exact tangent and transpose of the N-step map for `lattiflow.ecs`; shape sensitivities with respect to IBM marker positions and interpolated bounce-back link fractions (`lattiflow.shape`) |
+| Devices | CUDA GPU and OpenMP CPU, **chosen at run time** in the same build |
+| Interfaces | Python package `lattiflow` (NumPy in/out) and C++ library |
+| Output | VTK ImageData (`.vti`, binary) + `.pvd` time series for ParaView / VisIt |
+| Checkpoint and restart | `save_checkpoint()` / `load_checkpoint()`: the full state in one binary file; a restarted run continues bit for bit; both solvers and MPI ([how](checkpoint.md)) |
+| Validation | Taylor–Green, Poiseuille, Couette, lid-driven cavity (Ghia), inlet/outlet channel, cylinder shedding; scalar diffusion, advection–diffusion, conduction, conservation; heated cavity (de Vahl Davis), Rayleigh–Bénard and salt-finger onset; Laplace law, layered Poiseuille, Rayleigh–Taylor, rising bubble (Hysing) |
+
+## The method in one paragraph
+
+BGK lattice Boltzmann with pull streaming fused into the collision kernel
+(one read and one write of the populations per time step, two buffers),
+textbook populations f_i (double precision by default), Guo forcing, half-way
+bounce-back walls, anti-bounce-back pressure outlets, interpolated
+bounce-back for curved bodies, the immersed boundary method for moving
+bodies, Guo–Zhao porous zones, and block-structured static refinement with
+moment-based level coupling.

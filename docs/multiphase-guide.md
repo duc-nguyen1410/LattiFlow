@@ -28,7 +28,7 @@ its units. A short summary of the same material is in
 8. [Pitfalls and debugging](#8-pitfalls-and-debugging)
 9. [References](#9-references)
 
-**Running the scripts.** Build Lattiflow first (readme, "Installation"), then
+**Running the scripts.** Build Lattiflow first ([Installation](getting-started/installation.md)), then
 run from the repository root inside the conda environment:
 
 ```bash

@@ -112,6 +112,22 @@ Source: [examples/wake2d.py](../../examples/wake2d.py),
 
 :::::
 
+## Showcase runs
+
+The three cases of the animation on the front page
+([MP4 version](../lattiflow3d.mp4)). Top: vorticity behind a cylinder. Bottom: the temperature (left) and salinity
+(right) fields drawn as volumes, with values near the mean transparent. All
+three ran in single precision on one RTX 2000 Ada:
+
+| Case | Lattice, grid | Time steps | Solver time | Speed |
+|---|---|---|---|---|
+| Cylinder wake, Re = 150 | D2Q9, 2048 × 512 (1.0 M cells) | 74 000 | 30 s | 2 630 MLUPS |
+| Rayleigh–Bénard, Ra = 3 × 10⁵, Pr = 0.71 | D3Q19 + D3Q7, 192 × 192 × 98 (3.6 M cells) | 54 000 | 3.5 min | 936 MLUPS |
+| Salt fingers, Ra_S = 2 × 10⁵, Le = 4, density ratio 2 | D3Q19 + 2 × D3Q7, 192 × 192 × 98 (3.6 M cells) | 160 000 | 13.8 min | 700 MLUPS |
+
+`python examples/render3d.py build/media/fingers3d` redraws the 3D frames from
+the saved fields (to change colours or opacity) without rerunning.
+
 ## More examples
 
 These have no image in `docs/` yet.

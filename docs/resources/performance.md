@@ -1,10 +1,117 @@
 # Performance
 
-These are the performance measurements of the repository's readme.
+GPU and performance guide (memory layout, bandwidth limit, transfers, profiling): [docs/gpu-guide.md](../gpu-guide.md).
 
-```{include} ../../readme.md
-:relative-images:
-:relative-docs: docs/
-:start-after: "## Performance"
-:end-before: "## Project layout"
+![Lattiflow speed, GPU vs CPU](../performance.png)
+
+Measured with `lattiflow_run` (periodic shear wave, best of 3 runs) on an
+NVIDIA RTX 2000 Ada (16 GB) and an Intel i9-14900 (32 threads), WSL2. MLUPS =
+million lattice-cell updates per second. To repeat on your machine, after
+`bash scripts/build.sh release` and inside the `LattiFlow` conda env:
+
+```bash
+bash scripts/bench_gpu_vs_cpu.sh      # about 20 min, writes docs/performance.csv
+python scripts/plot_performance.py    # writes docs/performance.png
 ```
+
+Largest grid of each lattice (all points are in [docs/performance.csv](../performance.csv)):
+
+| Case | GPU double | GPU single | CPU double | CPU single |
+|---|---|---|---|---|
+| D2Q9, 4096² (16.8 M cells) | 783 | **2,689** | 171 | 214 |
+| D3Q19, 256³ (16.8 M cells) | 380 | **1,337** | 51 | 57 |
+| D3Q27, 192³ (7.1 M cells) | 288 | **936** | 27 | 32 |
+| D2Q9, 2048², walls + body force | 472 | **2,730** | 96 | 103 |
+
+The same runs as wall-clock time, in seconds per 1,000 time steps
+(= cells / MLUPS / 1000):
+
+| Case | GPU double | GPU single | CPU double | CPU single |
+|---|---|---|---|---|
+| D2Q9, 4096² | 21.4 | **6.2** | 98 | 78 |
+| D3Q19, 256³ | 44.2 | **12.5** | 329 | 294 |
+| D3Q27, 192³ | 24.6 | **7.6** | 267 | 223 |
+| D2Q9, 2048², walls + body force | 8.9 | **1.5** | 44 | 41 |
+
+- **GPU vs CPU:** the GPU is 13–30× faster in single precision and 5–11× in
+  double (the gap grows with the lattice size Q).
+- **Single vs double on the GPU: 3.3–3.5×.** GeForce / workstation GPUs run
+  FP64 at 1/64 of the FP32 rate, so double precision is limited by arithmetic,
+  not memory, and its speed does not change with grid size. Data-centre GPUs
+  (A100/H100) have full-rate FP64. On the CPU both precisions run at about the
+  same speed (memory-bound).
+- **Walls and body force** (the boundary-aware kernel) cost 2 % in single
+  precision and 40 % in double, where the extra arithmetic counts.
+- **Small grids:** 2D grids whose populations fit in the GPU's L2 cache run
+  much faster in single precision (8,200–10,700 MLUPS at 256² and 512²).
+- **CPU threads:** 32 threads was fastest on this machine (D2Q9 1024², double:
+  96 / 162 / 147 / 194 / 196 MLUPS with 4 / 8 / 16 / 24 / 32 threads).
+- The code restructure into one file per step (textbook `f`) kept the speed:
+  0.98–1.07× the previous version on the same cases.
+
+**Data-centre hardware** (same sweep, `lattiflow_run` built on the node with
+`-march=native`; all points in [docs/performance_hpc.csv](../performance_hpc.csv)):
+an NVIDIA A100-PCIE-40GB and a two-socket AMD EPYC 7763 node (126 OpenMP threads).
+
+| Case | A100 double | A100 single | EPYC double | EPYC single |
+|---|---|---|---|---|
+| D2Q9, 4096² | 9,290 | **18,737** | 1,355 | 2,563 |
+| D3Q19, 256³ | 4,375 | **8,818** | 451 | 872 |
+| D3Q27, 192³ | 3,094 | **6,175** | 281 | 638 |
+| D2Q9, 2048², walls + body force | 9,016 | **15,730** | 1,117 | 1,212 |
+
+- With full-rate FP64 the A100 is memory-bound in both precisions: single is
+  2× double, the ratio of bytes moved. D3Q19 moves 19 × 2 values per cell, so
+  4,375 MLUPS in double is 1.33 TB/s, 86 % of the A100's 1.56 TB/s.
+- Against the RTX 2000 Ada above: 11–19× faster in double, 6–7× in single.
+- The EPYC node is 7–10× the i9-14900. Its thread scan is noisy (D2Q9 2048²,
+  double: 462 / 900 / 1,713 / 1,343 / 3,050 MLUPS with 16 / 32 / 64 / 96 / 126
+  threads), so the CPU numbers are one sample of a shared node.
+
+**With scalars** (GPU, single precision, walls, best of 3 runs). The scalars are
+updated inside the flow kernel: the advecting velocity stays in registers and
+there is one kernel launch per step instead of one per field. That gave
+1.2–2.7× over the earlier separate scalar kernels, with identical results:
+
+| Case | no scalar | 1 scalar | 2 scalars | 2 buoyant scalars |
+|---|---|---|---|---|
+| D2Q9 2048² | 1,400–1,590 | 890–900 (was 630–760) | 820–840 (was 519) | 610–730 (was 470) |
+| D3Q19 192³ | 680 | 476–489 (was 350–480) | 409–417 (was 290–345) | 490–530 (was 270–320) |
+| D2Q9 512 × 130 | 1,770–2,830 | 2,330–2,920 (was ~1,000) | 2,020–2,330 (was 1,200–1,700) | 1,850–2,830 (was 1,000–1,300) |
+
+Each scalar adds 2 × 5 (2D) or 2 × 7 (3D) values per cell of memory traffic
+on top of the flow's 2 × 9 or 2 × 19, so some cost remains on large grids.
+GPU throughput on this machine varies by up to 2× between runs (clocks / power
+state under WSL), so compare numbers from the same session.
+
+**Refined solver** (D2Q9, single precision, 2048 × 1024 level-0 grid with
+walls; MLUPS count every cell update, a level-L cell 2^L times per step). Per
+cell update the GPU runs at about 65–85 % of the regular solver's speed (same
+session: 930–1,180 vs 1,160–1,830 MLUPS), whether or not refinement is
+present and with 2 or 3 levels; on the CPU it matches the regular solver
+(135–155 MLUPS on 512 × 256). Reading same-level neighbour blocks in place,
+instead of copying them into halo cells, was what brought the GPU from 35 % to
+this level. Block sizes 16, 32 and 64 give the same results; 32 was not
+clearly faster than 16 within this GPU's run-to-run noise, so 16 (finer control
+over where refinement goes) is the default. On small grids the refined solver's
+extra kernel launches per step dominate: the 384 × 96 cylinder takes about
+1.5× the time of the uniform fine grid (3.9 s vs 2.6 s in one session),
+despite 56 % of the cells. The gain grows with the problem size and the
+fraction of the domain left coarse.
+
+In 3D (192³ level-0 grid, single precision, walls, same session):
+
+| Lattice | regular | refined, 16³ blocks | refined, 32³ blocks | 16³ + level-1 centre box |
+|---|---|---|---|---|
+| D3Q19 | 661 | 345 (52 %) | 427 (65 %) | 309 |
+| D3Q27 | 471 | 224 (48 %) | 275 (58 %) | 211 |
+
+The 3D gap is larger than in 2D because a 16³ block has 37 % of its cells on
+a face (reading from neighbouring blocks) against 23 % in 2D; 32³ blocks
+halve that.
+
+**Small grids on the CPU:** with many OpenMP threads the per-step thread
+synchronisation dominates on small grids (on this 32-thread WSL machine a
+4×34 grid took ~9 ms per step with 32 threads but ~6 µs with 8). Use fewer
+threads for small problems, e.g. `OMP_NUM_THREADS=8` or
+`--kokkos-num-threads=8`.

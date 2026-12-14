@@ -22,7 +22,7 @@ again; the output quoted here is in [`docs/gpu/results/`](gpu/results/).
 
 Related: [lbm-guide §8](lbm-guide.md#8-precision-and-memory) (memory and
 precision from the numerical side), [mpi-guide](mpi-guide.md) (several
-GPUs), the readme section "Performance" (the long benchmark sweep, also on
+GPUs), the [performance page](resources/performance.md) (the long benchmark sweep, also on
 an A100), [algorithms/time_step.md](algorithms/time_step.md).
 
 **Contents**
@@ -41,7 +41,7 @@ an A100), [algorithms/time_step.md](algorithms/time_step.md).
 12. [Known issues](#12-known-issues)
 13. [References](#13-references)
 
-**Running the scripts.** Build Lattiflow (readme, "Installation"), build the
+**Running the scripts.** Build Lattiflow ([Installation](getting-started/installation.md)), build the
 two small compiled checks, then run the checks from the repository root
 inside the conda environment:
 
@@ -102,7 +102,7 @@ So the speed should be set by how fast the hardware moves bytes, not by how
 fast it computes. On the GPU this holds: in single precision Lattiflow runs
 at 97–98 % of the measured copy bandwidth (§3.4). A GPU has 5–10 times the
 memory bandwidth of a desktop CPU, which is why it is 5–30 times faster
-(readme, "Performance"). Three questions decide the speed:
+([performance page](resources/performance.md)). Three questions decide the speed:
 
 1. **How many bytes per cell update** must move between memory and the
    chip, and does the code move only those (§2, §3)?
@@ -728,7 +728,7 @@ What the numbers say:
   and the 3D rates fall faster than $1/Q$ (D2Q9 → D3Q19 is 2.1 times the
   bytes but 3.3–4.3 times slower). Single is no faster than double. Two cores
   cannot saturate the memory bus with this kernel; with all 24 cores of the
-  i9-14900 (32 threads) the readme quotes 171 MLUPS for D2Q9 in double. Why the
+  i9-14900 (32 threads) the [performance page](resources/performance.md) quotes 171 MLUPS for D2Q9 in double. Why the
   CPU kernel is slow (vectorisation, the AoS layout and the `int` index
   arithmetic are candidates) was not investigated here.
 - Two of 84 GPU timings and one of 60 CPU timings in this run had a
@@ -851,7 +851,7 @@ GPU D2Q9 1024² and D3Q19 128³ (CPU: 512² and 64³), $\tau = 0.6$.
 - **On the GPU in single precision, everything that only adds arithmetic is
   free**: force, walls, LES, TRT and MRT cost nothing measurable, because the
   kernel waits for memory anyway. In double, where the GPU is arithmetic
-  bound, they cost more: the readme measures 40 % for walls and body force
+  bound, they cost more: the [performance page](resources/performance.md) measures 40 % for walls and body force
   (not repeated here).
 - **Extra bytes cost in proportion**: a scalar adds $2 Q_s b$ bytes, 40 / 72 =
   0.56 of the D2Q9 traffic and 2 · 7 / 38 = 0.37 of D3Q19's; the measured
@@ -1094,7 +1094,7 @@ Found while writing this guide; none is fixed here.
 2. **Getters allocate on every call.** `density()`, `velocity()`, `scalar()`
    and `populations()` create a new device view each time (allocation plus a
    zero-fill kernel, since Kokkos initialises views) and a zero-filled
-   `std::vector`, then copy. The readme's "one device-to-host copy, no extra
+   `std::vector`, then copy. The earlier readme's "one device-to-host copy, no extra
    copy" is true of the bytes over PCIe, but each call also writes the field
    twice more on the device and once more on the host. `device_array()` keeps
    its buffers and avoids this. Cost: §7.3.
@@ -1118,16 +1118,16 @@ Found while writing this guide; none is fixed here.
    also not with `device="cpu"`; use the CPU-only build (§2.1).
 7. **VTK output runs on one host core.** `write_vtk()` goes through the host
    getters and reorders the arrays in a serial loop (§5.4, §7.3).
-8. **The readme's speed table is older than this build.** It quotes, for
+8. **The speed table of the [performance page](resources/performance.md) is older than this build.** It quotes, for
    example, 783 MLUPS (D2Q9 4096², double) and 2689 (single) on the same
    GPU; §7.1 measures 705 and 2499, 10 % and 7 % less. The table was
 measured by an earlier version (and its own run); this guide does not
 change it.
-9. **The readme calls the CPU step memory bound; it is not, here.** The
-   readme explains equal single and double speed on the CPU by "memory-bound".
+9. **The performance page calls the CPU step memory bound; it is not, here.** The
+   page explains equal single and double speed on the CPU by "memory-bound".
    Measured on 2 cores, the step uses 9–40 % of the copy bandwidth of those
    cores (§7.1), and every extra operation (walls, force, TRT, MRT) costs
-   2–5× (§7.4): it is limited by computation. Even the readme's 32-thread
+   2–5× (§7.4): it is limited by computation. Even the page's 32-thread
    figure, 171 MLUPS for D2Q9 in double, moves only 25 GB/s. Speeding up the
    CPU kernel (vectorisation) is open.
 
