@@ -1,0 +1,516 @@
+"""Physical units: give metres, seconds and kilograms; get results in SI.
+
+:class:`Solver` works in lattice units (cell size 1, time step 1, density 1).
+This module puts a front end over it::
+
+    import lattiflow
+
+    # water between two plates 1 mm apart, 4 mm long, about 1 cm/s
+    sim = lattiflow.Simulation(size=(4e-3, 1e-3), length=1e-3, cells=32,
+                               velocity=0.01, viscosity=1e-6, density=1000.0,
+                               periodic=(True, False))
+    sim.set_body_force(pressure_gradient=(80.0, 0.0))    # Pa/m
+    sim.run(time=2.0)                                     # seconds
+    u = sim.velocity()                                    # m/s
+
+- :class:`Units` holds the conversion (cell size, time step, density) and
+  checks the lattice velocity and the relaxation time.
+- :class:`Simulation` builds a uniform :class:`Solver` and wraps, in physical
+  units: the boundaries on the faces of the box, a uniform body force, the
+  initial velocity, static bodies, ``run`` and the velocity, pressure, density
+  and force getters.
+
+Not covered: moving and spring-mounted bodies, inlet profiles, scalars,
+two-phase flow, porous zones, the adjoint, exact coherent structures and
+:class:`RefinedSolver`. Reach them through ``Simulation.solver``, the ordinary
+:class:`Solver`, in lattice units; ``Simulation.units`` converts the values.
+Guide: docs/units-guide.md; derivation: docs/lbm-guide.md section 6.
+"""
+
+from __future__ import annotations
+
+import math as _math
+import warnings as _warnings
+
+import numpy as _np
+
+from . import _OPEN_KINDS, Solver
+
+__all__ = ["Units", "Simulation", "UnitsWarning"]
+
+_CS2 = 1.0 / 3.0  # speed of sound squared, lattice units
+
+# quantity -> exponents (dx, dt, rho0) of the factor: physical = lattice * factor
+_QUANTITIES = {
+    "length": (1, 0, 0),              # m
+    "time": (0, 1, 0),                # s
+    "velocity": (1, -1, 0),           # m/s
+    "acceleration": (1, -2, 0),       # m/s^2
+    "viscosity": (2, -1, 0),          # m^2/s (kinematic)
+    "density": (0, 0, 1),             # kg/m^3
+    "pressure": (2, -2, 1),           # Pa
+    "force_density": (1, -2, 1),      # N/m^3 (force per volume; also a pressure gradient, Pa/m)
+    "force": (4, -2, 1),              # N (3D)
+    "force_per_length": (3, -2, 1),   # N/m (2D: force per metre of depth)
+}
+
+
+class UnitsWarning(UserWarning):
+    """A lattice velocity or relaxation time outside the comfortable range."""
+
+
+class Units:
+    """Conversion between physical (SI) and lattice units.
+
+    The values that are given are checked (:meth:`check`). Most users start
+    from the flow instead: :meth:`from_flow`.
+
+    Parameters
+    ----------
+    dx : float
+        Cell size (m).
+    dt : float
+        Time step (s).
+    rho0 : float
+        Density of the fluid (kg/m³); lattice density 1.
+    viscosity : float, optional
+        Kinematic viscosity (m²/s). Needed for :attr:`lattice_viscosity`,
+        :attr:`tau` and :attr:`reynolds`.
+    velocity : float, optional
+        Reference velocity (m/s), a typical or the largest speed of the flow.
+        Needed for :attr:`lattice_velocity`, :attr:`mach` and :attr:`reynolds`.
+    length : float, optional
+        Reference length (m). Needed for :attr:`reynolds`.
+    """
+
+    #: lattice velocity: a warning above ``U_WARN``, an error above ``U_MAX``
+    U_WARN, U_MAX = 0.1, 0.3
+    #: relaxation time: a warning below ``TAU_WARN`` or above ``TAU_LARGE``
+    #: (one limit for all collision models, docs/lbm-guide.md section 6.2)
+    TAU_WARN, TAU_LARGE = 0.51, 2.0
+
+    def __init__(self, dx: float, dt: float, rho0: float, viscosity: float | None = None,
+                 velocity: float | None = None, length: float | None = None):
+        self.dx, self.dt, self.rho0 = float(dx), float(dt), float(rho0)
+        if not (self.dx > 0 and self.dt > 0 and self.rho0 > 0):
+            raise ValueError("dx (m), dt (s) and rho0 (kg/m^3) must be positive")
+        self.viscosity = None if viscosity is None else float(viscosity)
+        self.velocity = None if velocity is None else float(velocity)
+        self.length = None if length is None else float(length)
+        self.check()
+
+    @classmethod
+    def from_flow(cls, length: float, cells: float, velocity: float, viscosity: float,
+                  density: float, lattice_velocity: float = 0.05) -> "Units":
+        """Units from the flow (the recipe of docs/lbm-guide.md section 6.2).
+
+        Parameters
+        ----------
+        length : float
+            Reference length (m), e.g. a channel height or a diameter.
+        cells : float
+            Number of cells across ``length``; ``dx = length / cells``.
+        velocity : float
+            Reference velocity (m/s), a typical or the largest speed.
+        viscosity : float
+            Kinematic viscosity (m²/s).
+        density : float
+            Density of the fluid (kg/m³).
+        lattice_velocity : float
+            ``velocity`` in lattice units (no unit), default 0.05. It fixes
+            the time step, ``dt = lattice_velocity dx / velocity``. Smaller
+            is more accurate and needs more steps.
+        """
+        if not (length > 0 and cells > 0 and velocity > 0 and lattice_velocity > 0):
+            raise ValueError("length, cells, velocity and lattice_velocity must be positive")
+        dx = float(length) / float(cells)
+        return cls(dx, float(lattice_velocity) * dx / float(velocity), density,
+                   viscosity=viscosity, velocity=velocity, length=length)
+
+    # ---- numbers of the flow ------------------------------------------------
+    def _need(self, name, what):
+        v = getattr(self, name)
+        if v is None:
+            raise ValueError(f"{what} needs {name}: pass {name}= to Units")
+        return v
+
+    @property
+    def lattice_velocity(self) -> float:
+        """Reference velocity in lattice units, ``velocity dt / dx``."""
+        return self._need("velocity", "lattice_velocity") * self.dt / self.dx
+
+    @property
+    def lattice_viscosity(self) -> float:
+        """Kinematic viscosity in lattice units, ``viscosity dt / dx²``."""
+        return self._need("viscosity", "lattice_viscosity") * self.dt / self.dx ** 2
+
+    @property
+    def tau(self) -> float:
+        """Relaxation time, ``1/2 + 3 lattice_viscosity`` (the ``tau`` of :class:`Solver`)."""
+        return 0.5 + self.lattice_viscosity / _CS2
+
+    @property
+    def mach(self) -> float:
+        """Lattice Mach number, ``lattice_velocity / c_s`` with ``c_s = 1/sqrt(3)``."""
+        return self.lattice_velocity / _math.sqrt(_CS2)
+
+    @property
+    def reynolds(self) -> float:
+        """Reynolds number ``velocity length / viscosity``."""
+        return (self._need("velocity", "reynolds") * self._need("length", "reynolds")
+                / self._need("viscosity", "reynolds"))
+
+    # ---- conversion ---------------------------------------------------------
+    def factor(self, quantity: str) -> float:
+        """Physical value of one lattice unit of ``quantity``.
+
+        quantity: "length" (m), "time" (s), "velocity" (m/s), "acceleration"
+        (m/s²), "viscosity" (m²/s), "density" (kg/m³), "pressure" (Pa),
+        "force_density" (N/m³, also a pressure gradient in Pa/m), "force" (N,
+        3D) or "force_per_length" (N/m, the force on a body in 2D).
+        """
+        if quantity not in _QUANTITIES:
+            raise ValueError(f"unknown quantity '{quantity}' (use one of {sorted(_QUANTITIES)})")
+        a, b, c = _QUANTITIES[quantity]
+        return self.dx ** a * self.dt ** b * self.rho0 ** c
+
+    def to_physical(self, value, quantity: str):
+        """Lattice ``value`` (number or array) of ``quantity`` in SI units
+        (the names and units of :meth:`factor`). Pressure: ``value`` is the
+        lattice pressure difference ``(rho - 1) / 3``; from a lattice density
+        use :meth:`pressure`."""
+        return _np.asarray(value, dtype=_np.float64) * self.factor(quantity)
+
+    def to_lattice(self, value, quantity: str):
+        """SI ``value`` (number or array) of ``quantity`` in lattice units
+        (the names and units of :meth:`factor`)."""
+        return _np.asarray(value, dtype=_np.float64) / self.factor(quantity)
+
+    def pressure(self, lattice_density):
+        """Pressure difference ``p - p0`` (Pa) from the lattice density:
+        ``rho0 c_s² (lattice_density - 1) dx² / dt²``; p0 is the pressure at
+        lattice density 1."""
+        return (_np.asarray(lattice_density, dtype=_np.float64) - 1.0) * (
+            _CS2 * self.factor("pressure"))
+
+    def lattice_density(self, pressure):
+        """Lattice density that gives the pressure difference ``pressure``
+        (Pa, relative to p0); the inverse of :meth:`pressure`."""
+        return 1.0 + _np.asarray(pressure, dtype=_np.float64) / (_CS2 * self.factor("pressure"))
+
+    def steps(self, time: float) -> int:
+        """Number of time steps nearest to ``time`` (s)."""
+        return int(round(float(time) / self.dt))
+
+    # ---- limits ---------------------------------------------------------------
+    def check(self) -> None:
+        """Check the lattice velocity and the relaxation time (those that are known).
+
+        Lattice velocity above 0.3: ``ValueError``; above 0.1:
+        :class:`UnitsWarning` (the compressibility error grows like its
+        square). Relaxation time ``tau <= 0.5``: ``ValueError``; below 0.51
+        (unstable unless the flow is well resolved) or above 2 (bounce-back
+        walls move, accuracy falls): :class:`UnitsWarning`.
+        """
+        if self.velocity is not None:
+            u = abs(self.lattice_velocity)
+            if u > self.U_MAX:
+                raise ValueError(
+                    f"lattice velocity {u:.3g} is above {self.U_MAX} (Mach {u * 3 ** 0.5:.2f}): "
+                    f"the run would be unstable. Lower lattice_velocity (0.05 is a good value), "
+                    f"that is, use a time step {u / 0.05:.3g} times smaller.")
+            if u > self.U_WARN:
+                _warnings.warn(
+                    f"lattice velocity {u:.3g} is above {self.U_WARN}: the compressibility "
+                    f"error grows like its square. Lower lattice_velocity (0.05 is a good "
+                    f"value) unless speed matters more than accuracy.", UnitsWarning, stacklevel=3)
+        if self.viscosity is not None:
+            tau = self.tau
+            if not tau > 0.5:
+                raise ValueError("the viscosity must be positive (relaxation time tau > 0.5)")
+            if tau < self.TAU_WARN:
+                _warnings.warn(
+                    f"relaxation time tau = {tau:.5g} is closer to 0.5 than {self.TAU_WARN}: "
+                    f"the run can become unstable. Use more cells or a higher lattice_velocity "
+                    f"(both raise tau), or a collision model made for this (collision='trt' or "
+                    f"'hrr', or smagorinsky=0.17).", UnitsWarning, stacklevel=3)
+            elif tau > self.TAU_LARGE:
+                _warnings.warn(
+                    f"relaxation time tau = {tau:.4g} is above {self.TAU_LARGE:g}: the result "
+                    f"loses accuracy and BGK walls move. Lower lattice_velocity or use fewer "
+                    f"cells (both lower tau).", UnitsWarning, stacklevel=3)
+
+    def __repr__(self) -> str:
+        s = f"Units(dx={self.dx:.6g} m, dt={self.dt:.6g} s, rho0={self.rho0:.6g} kg/m^3"
+        if self.viscosity is not None:
+            s += f", tau={self.tau:.6g}"
+        if self.velocity is not None:
+            s += f", lattice velocity={self.lattice_velocity:.4g} (Mach {self.mach:.3g})"
+            if self.viscosity is not None and self.length is not None:
+                s += f", Re={self.reynolds:.6g}"
+        return s + ")"
+
+
+_FACES = ("x-", "x+", "y-", "y+", "z-", "z+")
+
+
+class Simulation:
+    """A flow in a box, set up and read in physical (SI) units.
+
+    Parameters
+    ----------
+    size : (Lx, Ly) or (Lx, Ly, Lz)
+        Size of the fluid domain (m). Two entries give a 2D simulation.
+    length : float
+        Reference length (m), e.g. a channel height or a body diameter: the
+        length that ``cells`` resolves and that the Reynolds number uses.
+    cells : int
+        Number of cells across ``length``: the resolution. The cell size is
+        ``length / cells`` (m) and every side of ``size`` must be a whole
+        number of cells.
+    velocity : float
+        Reference velocity (m/s): a typical or the largest speed you expect.
+        It fixes the time step; it does not drive the flow.
+    viscosity : float
+        Kinematic viscosity (m²/s).
+    density : float
+        Density of the fluid (kg/m³).
+    lattice_velocity : float
+        ``velocity`` in lattice units (no unit), default 0.05; see
+        :meth:`Units.from_flow`.
+    periodic : sequence of bool, optional
+        For each axis, whether the flow leaving one side enters at the other.
+        Default: every axis periodic. The two faces of a non-periodic axis are
+        resting walls until :meth:`set_boundary` changes them.
+    **solver_options
+        Passed to :class:`Solver` unchanged: ``device``, ``precision``,
+        ``lattice``, ``collision``, ``trt_lambda``, ``smagorinsky``,
+        ``hrr_sigma``.
+
+    Attributes
+    ----------
+    units : Units
+        The conversion in use.
+    solver : Solver
+        The underlying solver, in lattice units, for everything not wrapped
+        here. Its grid has one extra layer of boundary cells on each side of
+        a non-periodic axis: the point (0, 0) of the domain is the corner of
+        the first fluid cell, at lattice position ``origin``.
+    origin : tuple of int
+        Lattice position of the domain's corner (0, 0) in ``solver``: 1 along
+        a non-periodic axis, 0 along a periodic one.
+    shape : tuple of int
+        Number of fluid cells along each axis (without the boundary layers).
+
+    The front end checks the lattice velocity and the relaxation time when it
+    is built (:meth:`Units.check`). Faces are named "x-", "x+", "y-", "y+",
+    "z-", "z+". Boundaries sit half a cell outside the first fluid cell centre,
+    exactly on the faces of ``size``.
+    """
+
+    def __init__(self, size, length: float, cells: int, velocity: float, viscosity: float,
+                 density: float, lattice_velocity: float = 0.05, periodic=None,
+                 **solver_options):
+        size = tuple(float(s) for s in size)
+        if len(size) not in (2, 3):
+            raise ValueError("size must be (Lx, Ly) or (Lx, Ly, Lz), in metres")
+        if "tau" in solver_options:
+            raise TypeError("tau follows from the viscosity; give viscosity (m^2/s), not tau")
+        periodic = (True,) * len(size) if periodic is None else tuple(bool(p) for p in periodic)
+        if len(periodic) != len(size):
+            raise ValueError(f"periodic needs one entry per axis ({len(size)})")
+        self.units = Units.from_flow(length, cells, velocity, viscosity, density,
+                                     lattice_velocity)
+        n = [s / self.units.dx for s in size]
+        if any(round(v) < 1 or abs(v - round(v)) > 1e-6 for v in n):
+            near = ", ".join(f"{max(1, round(v)) * self.units.dx:.6g}" for v in n)
+            raise ValueError(
+                f"size {size} m is not a whole number of cells of {self.units.dx:.6g} m "
+                f"(= length / cells) on every axis. Nearest sizes: ({near}) m; or change cells.")
+        self.shape = tuple(int(round(v)) for v in n)
+        self.size, self.periodic = size, periodic
+        self.origin = tuple(0 if p else 1 for p in periodic)
+        self.solver = Solver(tuple(s + 2 * o for s, o in zip(self.shape, self.origin)),
+                             tau=self.units.tau, **solver_options)
+        self._inner = tuple(slice(o, o + s) for s, o in zip(self.shape, self.origin))
+        self._faces = {}       # face -> (boundary id, kind) where set_boundary was called
+        self._bodies = False
+        self._wall = None      # id shared by the faces left as resting walls
+        if not all(periodic):
+            self._wall = self.solver.add_boundary("wall")
+            self._paint()
+
+    dim = property(lambda self: len(self.shape), doc="2 or 3.")
+    time = property(lambda self: self.solver.time_step * self.units.dt,
+                    doc="Physical time since the start (s).")
+
+    def __repr__(self) -> str:
+        return (f"lattiflow.Simulation(size={self.size} m, cells={self.shape}, {self.units!r}, "
+                f"device='{self.solver.device}')")
+
+    def coordinates(self) -> tuple[_np.ndarray, ...]:
+        """Cell-centre positions (m) along each axis: a tuple of 1D arrays
+        ``(x, y)`` or ``(x, y, z)`` matching the arrays of the getters."""
+        return tuple((_np.arange(n) + 0.5) * self.units.dx for n in self.shape)
+
+    # ---- boundaries -----------------------------------------------------------
+    def _face(self, face):
+        if face not in _FACES[: 2 * self.dim]:
+            raise ValueError(f"face must be one of {_FACES[: 2 * self.dim]}, got {face!r}")
+        axis = "xyz".index(face[0])
+        if self.periodic[axis]:
+            raise ValueError(f"axis {face[0]} is periodic and has no boundary: build the "
+                             f"Simulation with periodic[{axis}] = False")
+        return axis, (0 if face[1] == "-" else -1)
+
+    def _paint(self):
+        """Mark the boundary layers: open faces first, so walls own the edges."""
+        ids = _np.zeros(self.solver.shape, dtype=_np.uint8)
+        for open_pass in (True, False):
+            for face in _FACES[: 2 * self.dim]:
+                if self.periodic["xyz".index(face[0])]:
+                    continue
+                id, kind = self._faces.get(face, (self._wall, "wall"))
+                if (kind in _OPEN_KINDS) == open_pass:
+                    axis, index = self._face(face)
+                    ids[(slice(None),) * axis + (index,)] = id
+        self.solver.geometry = ids
+
+    def set_boundary(self, face: str, kind: str = "wall", velocity=None,
+                     pressure: float = 0.0, slip_length: float = 0.0) -> int:
+        """Set what one face of the box does; returns the boundary id.
+
+        Where two faces meet, walls take the edge cells. Call before
+        :meth:`add_body`. Calling again for the same face changes it.
+
+        Parameters
+        ----------
+        face : str
+            "x-", "x+", "y-", "y+" (3D also "z-", "z+") of a non-periodic axis.
+        kind : str
+            A kind of :meth:`Solver.add_boundary`: "wall" (no-slip;
+            ``velocity`` moves it), "velocity" (inlet), "pressure" (outlet or
+            pressure inlet), "outflow" (convective outlet), "free_slip",
+            "partial_slip", "zero_gradient".
+        velocity : sequence of float, optional
+            Velocity vector (m/s) of an inlet or a moving wall. Default 0.
+        pressure : float
+            Pressure of a "pressure" or "outflow" face (Pa), relative to the
+            reference pressure p0 (the pressure where the density is
+            ``density``). Default 0.
+        slip_length : float
+            Slip length of "partial_slip" (m).
+        """
+        self._face(face)
+        if self._bodies:
+            raise RuntimeError("set the boundaries before adding bodies (setting the "
+                               "boundary cells removes the bodies)")
+        u = self.units
+        args = dict(kind=kind,
+                    velocity=[0.0] * self.dim if velocity is None
+                    else u.to_lattice(velocity, "velocity"),
+                    density=float(u.lattice_density(pressure)),
+                    slip_length=slip_length / u.dx)
+        if face in self._faces:
+            id = self._faces[face][0]
+            self.solver.update_boundary(id, **args)
+        else:
+            id = self.solver.add_boundary(**args)
+        self._faces[face] = (id, kind.lower())
+        self._paint()
+        return id
+
+    # ---- forcing, initial state, bodies ----------------------------------------
+    def set_body_force(self, acceleration=None, pressure_gradient=None) -> None:
+        """Uniform body force on the fluid. Give exactly one of the two.
+
+        Parameters
+        ----------
+        acceleration : sequence of float, optional
+            Vector (m/s²), e.g. gravity ``(0, -9.81)``.
+        pressure_gradient : sequence of float, optional
+            Vector (Pa/m = N/m³), the pressure drop per metre that the force
+            stands for: ``(80, 0)`` drives the flow towards +x like a
+            pressure falling by 80 Pa per metre along x (the usual way to
+            drive a periodic channel).
+        """
+        if (acceleration is None) == (pressure_gradient is None):
+            raise ValueError("give exactly one of acceleration (m/s^2) or pressure_gradient (Pa/m)")
+        if acceleration is not None:
+            f = self.units.to_lattice(acceleration, "acceleration")
+        else:
+            f = self.units.to_lattice(pressure_gradient, "force_density")
+        self.solver.body_force = f
+
+    def set_velocity(self, velocity) -> None:
+        """Initial velocity (m/s) at the reference density: one vector for
+        all cells, or an array of shape ``(dim, *shape)``."""
+        v = self.units.to_lattice(velocity, "velocity")
+        if v.ndim == 1:
+            self.solver.set_uniform(1.0, v)
+            return
+        full = _np.zeros((self.dim,) + self.solver.shape)
+        full[(slice(None),) + self._inner] = v
+        self.solver.set_fields(1.0, full)
+
+    def add_body(self, shape, scale: float = 1.0, offset=0.0, method: str = "auto") -> int:
+        """Add a resting solid body and return its id (for :meth:`force`).
+
+        Call after :meth:`set_boundary`. Moving bodies: ``solver.add_geometry``.
+
+        Parameters
+        ----------
+        shape : array, path or mesh
+            2D: a polygon, array of shape (n, 2), e.g.
+            ``lattiflow.circle(centre, radius)``; 3D: an STL file path, a
+            :class:`Mesh` or ``(vertices, triangles)``. Coordinates in metres
+            after ``position = scale * coordinates + offset``.
+        scale : float
+            Metres per unit of the shape's coordinates (1e-3 for an STL file
+            in millimetres). Default 1: the shape is in metres.
+        offset : float or sequence of float
+            Shift (m), a number or one value per axis.
+        method : str
+            "auto" (= "interpolated": wall at its exact position),
+            "staircase" or "ibm", as in :meth:`Solver.add_geometry`.
+        """
+        dx = self.units.dx
+        off = _np.broadcast_to(_np.asarray(offset, dtype=_np.float64), (self.dim,))
+        self._bodies = True
+        return self.solver.add_geometry(shape, scale=scale / dx,
+                                        offset=list(off / dx + self.origin), method=method)
+
+    def force(self, id: int) -> _np.ndarray:
+        """Force of the fluid on boundary or body ``id``, ``dim`` components.
+
+        3D: newtons (N). 2D: newtons per metre of depth (N/m), because a 2D
+        body stands for a cylinder of any length. Torque:
+        ``solver.boundary_force`` (lattice units).
+        """
+        f, _ = self.solver.boundary_force(id)
+        return self.units.to_physical(f, "force" if self.dim == 3 else "force_per_length")
+
+    # ---- running and results -----------------------------------------------------
+    def run(self, time: float | None = None, steps: int | None = None) -> "Simulation":
+        """Advance by ``time`` (s, rounded to whole time steps) or by
+        ``steps`` time steps. Give exactly one."""
+        if (time is None) == (steps is None):
+            raise ValueError("give exactly one of time (s) or steps")
+        self.solver.run(self.units.steps(time) if steps is None else int(steps))
+        return self
+
+    def velocity(self) -> _np.ndarray:
+        """Velocity (m/s), shape ``(dim, *shape)``."""
+        u = self.solver.velocity()[(slice(None),) + self._inner]
+        return self.units.to_physical(u, "velocity")
+
+    def pressure(self) -> _np.ndarray:
+        """Pressure (Pa) relative to the reference pressure p0, shape
+        ``shape``: ``p - p0 = c_s² (rho - density)``, with the lattice speed
+        of sound c_s = dx / (sqrt(3) dt)."""
+        return self.units.pressure(self.solver.density()[self._inner])
+
+    def density(self) -> _np.ndarray:
+        """Density (kg/m³), shape ``shape``. It varies a little with the
+        pressure (the method is weakly compressible)."""
+        return self.units.to_physical(self.solver.density()[self._inner], "density")

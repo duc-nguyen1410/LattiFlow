@@ -20,6 +20,12 @@ All notable changes to Lattiflow are listed here. The format follows
 - A CPU-only build for machines without a GPU: `bash scripts/setup_wsl_env.sh --cpu` builds a Kokkos
   with OpenMP only in its own folder, and the CMake preset `cpu` (`bash scripts/build.sh cpu`) uses it.
   It needs no CUDA toolkit. The GPU build is unchanged.
+- A physical-units front end over the uniform solver, Python (`lattiflow.units`, decision 19):
+  `Simulation` takes the domain size, viscosity, density and velocities in SI units, chooses the cell
+  size and the time step, checks the lattice velocity and the relaxation time, and returns velocity,
+  pressure, density and forces in SI units; `Units` is the conversion alone
+  ([docs/units-guide.md](docs/units-guide.md), `examples/channel_physical.py`). `Solver` now warns
+  when a boundary or initial velocity is above 0.3 in lattice units; its results do not change.
 
 ### Changed
 - In a build without a GPU backend, the error for `device="gpu"` now says that the build has no GPU

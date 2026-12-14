@@ -83,6 +83,10 @@ This needs the Python package; [Installation](#installation) sets it up;
 [Using it from Python](#using-it-from-python) explains
 the API.
 
+The numbers above are in lattice units (cell size 1, time step 1); `lattiflow.Simulation`
+takes metres, seconds and pascals instead and returns SI results
+([physical units guide](docs/units-guide.md)).
+
 ## Showcase
 
 ![Cylinder wake in 2D, Rayleigh–Bénard convection and salt fingers in 3D](docs/lattiflow3d.gif)

@@ -33,6 +33,7 @@ from __future__ import annotations
 import atexit as _atexit
 import os as _os
 import sys as _sys
+import warnings as _warnings
 
 # Must be set before the OpenMP runtime loads (it is loaded with _core).
 _os.environ.setdefault("OMP_PROC_BIND", "spread")
@@ -44,7 +45,7 @@ from . import _core  # noqa: E402
 
 __all__ = ["Solver", "RefinedSolver", "VtkSeries", "Mesh", "load_stl", "save_stl", "sphere",
            "circle", "initialize", "finalize", "gpu_available", "FLUID",
-           "__version__"]
+           "Units", "Simulation", "__version__"]
 __version__ = "0.1.0"
 
 FLUID = 0
@@ -130,6 +131,18 @@ def _vec3(v, dim: int) -> list[float]:
     if len(v) not in (dim, 3):
         raise ValueError(f"expected {dim} components, got {len(v)}")
     return (v + [0.0, 0.0, 0.0])[:3]
+
+
+def _warn_fast(u, what, stacklevel=3):
+    """Warn when a velocity the user gave is above 0.3 in lattice units."""
+    u = _np.asarray(u, dtype=_np.float64)
+    speed = float(_np.sqrt((u * u).sum(axis=0)).max()) if u.size else 0.0
+    if speed > 0.3:
+        _warnings.warn(
+            f"{what} has magnitude {speed:.3g} in lattice units (cells per time step), above "
+            "0.3: this is almost always a unit mistake. Solver takes lattice units, where "
+            "velocities stay below about 0.1; lattiflow.units (Simulation, Units) takes and "
+            "converts physical values.", stacklevel=stacklevel)
 
 
 def _spring_args(spring, volume):
@@ -388,6 +401,7 @@ class Solver:
     # ---- initial state ----------------------------------------------------
     def set_uniform(self, rho: float = 1.0, u=(0.0, 0.0, 0.0)) -> None:
         """Set every cell to equilibrium at density ``rho`` and velocity ``u``."""
+        _warn_fast(u, "the initial velocity")
         self._c.set_uniform(float(rho), *_vec3(u, self.dim))
 
     def set_fields(self, rho, u) -> None:
@@ -398,6 +412,7 @@ class Solver:
         if u.shape == (self.dim,):
             u = u.reshape((self.dim,) + (1,) * self.dim)
         u = _np.broadcast_to(u, (self.dim,) + self.shape)
+        _warn_fast(u, "the initial velocity")
         self._c.set_fields(_np.ascontiguousarray(rho).ravel(), _np.ascontiguousarray(u).ravel())
 
     # ---- geometry, boundaries, forcing ------------------------------------
@@ -436,6 +451,7 @@ class Solver:
               entry per scalar, e.g. ``scalar=[1.0, None]`` holds scalar 0 at
               1 and leaves scalar 1 insulated.
         """
+        self._check_velocity(velocity)
         id = _set_boundary(self, None, kind, velocity, density, scalar, scalar_bc, slip_length,
                            amplitude, scalar_transfer)
         self._note_kind(id, kind)
@@ -446,9 +462,14 @@ class Solver:
                         slip_length: float = 0.0, amplitude=1.0, scalar_transfer=0.0) -> None:
         """Change a registered boundary (e.g. ramp an inlet) between runs. An
         inlet profile stays until a new one is given."""
+        self._check_velocity(velocity)
         _set_boundary(self, id, kind, velocity, density, scalar, scalar_bc, slip_length,
                       amplitude, scalar_transfer)
         self._note_kind(id, kind)
+
+    def _check_velocity(self, velocity):
+        if not callable(velocity) and _np.ndim(velocity) == 1:
+            _warn_fast(velocity, "the boundary velocity", stacklevel=4)
 
     def _set_profile(self, id, profile):
         if callable(profile):
@@ -456,6 +477,7 @@ class Solver:
             profile = _profile_values(profile, self.dim, *(c.ravel() for c in x),
                                       _np.zeros(x[0].size))
         u = _np.asarray(profile, dtype=_np.float64).reshape((self.dim,) + self.shape)
+        _warn_fast(u, "the boundary velocity profile")
         self._profiles[int(id)] = _np.ascontiguousarray(u).ravel()
         if self._geometry_set:
             self._c.set_boundary_profile(int(id), self._profiles[int(id)])
@@ -1850,3 +1872,6 @@ class RefinedSolver:
         g = _vec3(g, self.dim)
         self._c.set_gravity(*g)
         self._gravity = tuple(g[: self.dim])
+
+
+from .units import Simulation, Units  # noqa: E402  (needs Solver)
