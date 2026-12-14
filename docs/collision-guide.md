@@ -24,7 +24,7 @@ and [algorithms/collision.md](algorithms/collision.md).
 10. [Debugging and pitfalls](#10-debugging-and-pitfalls)
 11. [References](#11-references)
 
-**Running the scripts.** Build Lattiflow first (readme, "Build"), then run
+**Running the scripts.** Build Lattiflow first ([Installation](getting-started/installation.md)), then run
 from the repository root inside the conda environment:
 
 ```bash
@@ -696,7 +696,7 @@ is gaining TRT, MRT and LES:
 - **Builds made before this change** (for example the `build/trt` build used
   for this guide) accept `collision=` only for `Solver`; `RefinedSolver`
   then raises `TypeError: ... unexpected keyword argument 'collision'`.
-- Validation reported by the refined-solver work (readme, "Refined grids";
+- Validation reported by the refined-solver work ([Grid refinement](user-guide/grid-refinement.md);
   `tests/test_refined.cpp`; not re-run for this guide): identical to the
   regular solver without refinement; Poiseuille through a refined band with
   TRT has an error of 8–11·10⁻⁵ of $u_{max}$ at τ = 0.8, 1.5 and 2.5, where
@@ -1410,7 +1410,7 @@ HRR        : error 6.51e-03
 - **Speed in double precision on GeForce / workstation GPUs.** TRT, MRT and
   LES do more arithmetic per cell; on GPUs with weak FP64 they can be 2–4×
   slower than BGK in double (§1). In single precision the cost is small.
-  Single precision loses accuracy at very low Mach number (readme).
+  Single precision loses accuracy at very low Mach number ([notes on scalars](user-guide/scalars.md)).
 - **NaN after a few hundred steps**: τ too close to ½ for the velocity and
   grid (§7), or $|\mathbf u| > 0.15$ somewhere (§7.2). Check `velocity()`
   before the blow-up.

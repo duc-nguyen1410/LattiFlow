@@ -1,0 +1,126 @@
+# Bodies: STL files, polygons, moving and spring-mounted bodies
+
+```python
+sim = lattiflow.Solver((400, 160, 160), device="gpu", precision="single")   # D3Q19
+car = sim.add_geometry("car.stl", scale=50.0, offset=(80, 30, 0))     # x_lattice = 50 x + offset
+F, T = sim.boundary_force(car, centre=(120, 50, 20))                  # force and torque on it
+
+sim2 = lattiflow.Solver((442, 84))                                         # 2D: polygons
+cyl = sim2.add_geometry(lattiflow.circle((41, 41), 10.0))
+```
+
+`add_geometry()` takes an STL file (binary or ASCII), a `lattiflow.Mesh`
+(`lattiflow.sphere()`, `lattiflow.load_stl()`) or, in 2D, a polygon (`lattiflow.circle()`
+or any (n, 2) array). It registers a new wall id, marks the cells whose centre
+lies inside, and, for static bodies (the default `method="auto"`), uses
+**interpolated bounce-back** (Bouzidi, Firdaouss & Lallemand 2001): for every
+lattice link from a fluid cell into the body the exact fraction q at which the
+link crosses the surface is computed (ray-triangle tests), so the wall acts at
+its true position instead of a staircase. `method="staircase"` gives plain
+bounce-back. Call it after setting `geometry` (which replaces bodies).
+
+`boundary_force(id, centre)` returns the hydrodynamic force and torque on any
+wall id (bodies, channel walls, a cavity lid) by momentum exchange.
+
+| Check (`tests/test_geometry.cpp`) | Reference | Result |
+|---|---|---|
+| Schäfer–Turek 2D-1, cylinder D = 20 cells, Re = 20, interpolated | C_D = 5.5795, C_L = 0.0106 | C_D = 5.5826 (**+0.06 %**), C_L = 0.0124 |
+| same, staircase bounce-back | | C_D = 5.6746 (+1.7 %) |
+| Stokes flow through a cubic array of spheres (STL round trip), τ = 0.6 | Sangani–Acrivos drag factor | −0.7 %; momentum-exchange drag = body force to 3.5·10⁻⁴ |
+
+With BGK collision the effective wall position of bounce-back schemes drifts
+with τ: the sphere-array drag factor is −0.7 % at τ = 0.6, −1.7 % at 0.8 and
+−2.7 % at 1.0, independent of resolution. Use τ ≲ 0.6–0.8 for precise force
+measurements, or use TRT (`collision="trt"`), which fixes the wall position.
+
+## Moving bodies: immersed boundary method
+
+```python
+sim = lattiflow.Solver((400, 200))
+cyl = sim.add_geometry(lattiflow.circle((100, 100), 10.0), velocity=(0.02, 0))  # moving -> IBM
+rot = sim.add_geometry(lattiflow.circle((250, 100), 10.0), angular_velocity=0.002)
+for n in range(1000):
+    sim.set_body_motion(cyl, velocity=(0.02, 0.01 * np.sin(2 * np.pi * n / 500)))  # forced vibration
+    sim.run(1)
+    F, T = sim.boundary_force(cyl, centre=sim.body_position(cyl))
+```
+
+A body given a `velocity` or `angular_velocity` (or added with
+`method="ibm"`) uses the **immersed boundary method**: markers on its surface
+(about one per 0.7 × 0.7 cells; finer meshes are merged) push the fluid towards the body velocity through a force
+spread with Peskin's 4-point delta function; four direct-forcing iterations per
+time step (multi-direct forcing, Wang et al. 2008) keep the slip small. No cell
+is marked as solid, so the body moves freely through the grid (and across
+periodic boundaries); the fluid inside follows it. Markers sit 0.5 cell inside
+the surface to compensate for the thickness of the diffuse interface (Breugem
+2012). The motion is constant until `set_body_motion()` changes it (call
+`run(1)` in a loop for a time-dependent motion); rotation is about the body
+centre (`body_position()`, the centroid of its surface), which moves with the
+body. `boundary_force()` returns minus the sum of the marker forces of the last
+step plus the inertia of the enclosed fluid (volume × change of velocity). For a
+body driven by a body force, the markers also hold the force on the fluid
+inside: subtract `G × volume` for the drag.
+
+| Check (`tests/test_ibm.cpp`) | Reference | Result |
+|---|---|---|
+| Schäfer–Turek 2D-1 with a static IBM cylinder, D = 20 cells | C_D = 5.5795 | C_D = 5.5613 (−0.3 %; +5.6 % without marker retraction) |
+| Cylinder moving at U through fluid at rest vs fixed cylinder in a stream −U | Galilean invariance | forces equal to 2.6·10⁻³; distance travelled exact |
+| Circular Couette flow: rotating IBM cylinder R1 = 12 inside a wall at R2 = 36 | u_θ = A r + B/r, torque 4πμΩR1²R2²/(R2²−R1²) | L2 error 1.1 %, torque −0.55 % (+9 % without retraction) |
+| Stokes flow through a cubic array of IBM spheres (3D mesh) | Sangani–Acrivos drag factor | K = 1.8398 vs 1.8314 (+0.46 %) |
+| Spring integrator alone, free decay, T_n = 50 / 100 steps, ζ = 0 / 0.05 | exact damped oscillator | period error −1.3·10⁻³ / −3.3·10⁻⁴ (= −(ωΔt)²/12, exact for the trapezoidal rule); energy kept to 10⁻¹³; error ratio 3.98–4.00 (second order) |
+| Spring-mounted cylinder (D = 24, m\* = 2) released in fluid at rest inside a wall at R2 = 5 R1 | added mass: potential flow 1.083 + viscous 4/√(πβ) = 1.57 (β = 21) | C_A = 1.71 (without the enclosed-fluid term it would be about 1 larger) |
+
+Static bodies stay with interpolated bounce-back by default: its wall is sharp
+and second order, whereas the IBM surface is about two cells thick.
+
+Cost: a 48³ box with a sphere of radius 8 takes 2.8 ms per
+step on the RTX 2000 Ada, against 0.9 ms with interpolated bounce-back (double
+precision). The IBM part is independent of the grid size; on small grids it is
+dominated by kernel launches (about 15 per step).
+
+## Spring-mounted bodies: fluid–structure interaction
+
+An IBM body can sit on springs and move under the fluid force (2D and 3D;
+translation only, rotation stays prescribed):
+
+```python
+D, U = 24, 0.05
+cyl = sim.add_geometry(lattiflow.circle((10 * D, 240), D / 2), method="ibm",
+                       spring=dict(mass_ratio=10, reduced_velocity=5, U=U, D=D,
+                                   damping=0.0, dof="y"))
+sim.run(50_000)
+h = sim.body_history(cyl)  # per step: "displacement", "velocity", "force"
+y = h["displacement"][:, 1] / D
+```
+
+Along the free axes (`dof`, default `"y"`) the centre obeys
+m x'' + c x' + k x = F, with c = 2 ζ √(k m) and F the hydrodynamic force of
+the step. `mass` or `mass_ratio` (m* = m / (ρ × body volume), 2D: area),
+`stiffness` or `reduced_velocity` (U* = U / (f_n D), f_n = √(k/m) / 2π in
+vacuum) and the damping ratio `damping` set the mount; `velocity` is the
+initial velocity on the free axes. The coupling is explicit: the force of a
+step moves the body for the next one (Newmark average acceleration,
+second order, no numerical damping). The fluid inside the body is taken to
+move with it (Uhlmann 2005); its inertia m_f a is added to F with the
+acceleration of the previous step. Light bodies are unstable: use
+**m\* ≥ 2** (m\* = 1 diverges in the added-mass test below).
+`body_displacement()`,
+`body_velocity()` and `body_history(clear=False)` return the motion; C++:
+`GeometryOptions::spring` and `Solver::body_history()`. Equations:
+[docs/methods.md §13.1](../methods.md#131-spring-mounted-bodies-fluidstructure-interaction).
+
+Vortex-induced vibration of a cylinder (Re = 100, one run per reduced
+velocity, a few minutes each on the GPU):
+
+```bash
+python examples/viv_cylinder.py --ustar 5 --mstar 10    # prints A/D and f/f_n
+python examples/viv_cylinder.py --ustar 4 --mstar 2.546 --re 150 --D 20 --U 0.08 --periods 100  # a validation point
+```
+
+![VIV sweep](../viv/viv.png)
+
+Lock-in of a spring-mounted cylinder (1 DOF across the flow, no damping):
+(a) amplitude against reduced velocity, with literature values; (b) the
+response frequency locks onto the spring frequency, f ≈ f_n, for U\* ≈ 4–7;
+(c) the motion at Re 150 inside (U\* = 4) and outside (U\* = 8) lock-in.
+Data and script: [docs/viv](../viv/README.md).

@@ -4,6 +4,12 @@ This file lists what Lattiflow can do today and what proof of correctness the
 repository holds for each feature. It was written on 2026-12-14 from the
 `development` branch at commit `9265922`.
 
+References of the form `readme.md:line` are to the readme of that commit. On
+2026-12-14 the readme was shortened and its sections became pages of the
+documentation site: the [validation table](resources/validation.md), the
+[performance page](resources/performance.md), the [roadmap](resources/roadmap.md)
+and the usage pages of the [user guide](user-guide/index.md).
+
 How it was made:
 
 - Every statement comes from a file that was opened. The source is given as

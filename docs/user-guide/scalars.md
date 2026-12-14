@@ -1,0 +1,66 @@
+# Scalars and buoyancy in brief
+
+Temperature, salinity, concentration, dye.
+
+```python
+sim.add_scalar(diffusivity=0.02)               # returns its index (0); D2Q5 in 2D, D3Q7 in 3D
+hot   = sim.add_boundary("wall", scalar=1.0)    # wall held at C = 1 (e.g. heated)
+inlet = sim.add_boundary("velocity", velocity=(0.05, 0), scalar=0.5)  # inflow at C = 0.5
+out   = sim.add_boundary("pressure")             # scalar leaves with the flow
+wall  = sim.add_boundary("wall")                 # insulated: no flux
+sim.set_scalar(c0)                               # optional: number or array of shape sim.shape
+sim.run(1000)
+c = sim.scalar()                                 # NumPy, shape sim.shape
+```
+
+Guide with derivations, validations and pitfalls: [docs/scalar-porous-guide.md](../scalar-porous-guide.md).
+
+Each scalar solves ∂C/∂t + ∇·(C u) = D ∇²C, carried by the flow. Per
+boundary, `scalar_bc` selects `"value"` (Dirichlet, anti-bounce-back),
+`"zero_flux"` (bounce-back) or `"outflow"` (zero gradient); `"auto"` (default)
+picks zero-flux for walls (value if you pass `scalar=`), value for inlets and
+outflow for outlets. With several scalars (up to 4) give one entry per scalar:
+`add_boundary("wall", scalar=[1.0, None])` holds scalar 0 at 1 and leaves
+scalar 1 insulated; `sim.scalar(1)`, `sim.set_scalar(c, 1)` address scalar 1.
+In C++: `Solver::add_scalar()`, `Boundary::scalar_bc[s]` / `scalar_value[s]`.
+VTK output includes the scalars automatically (`scalar`, or `scalar0`,
+`scalar1`, … when there are several).
+
+## Buoyancy: natural and double-diffusive convection
+
+```python
+sim.gravity = (0, -1e-4)
+T = sim.add_scalar(kappa_T, expansion=1.0, reference=0.5)    # warm fluid rises
+S = sim.add_scalar(kappa_S, expansion=-0.5, reference=0.0)   # salty fluid sinks
+```
+
+Scalars with a non-zero `expansion` push on the flow through the Boussinesq
+force **F** = −**g** Σₛ βₛ (Cₛ − Cₛ,ref), i.e. a density
+ρ₀(1 − Σ βₛ (Cₛ − Cₛ,ref)) in the gravity term only (β > 0 for temperature,
+β < 0 for salinity). In lattice units the Rayleigh number is
+Ra = g β ΔC H³ / (ν D). Keep the free-fall velocity √(g β ΔC H) at or below
+about 0.1. In C++: `set_gravity(gx, gy, gz)` and
+`set_buoyancy(s, expansion, reference)`.
+
+![Rayleigh–Bénard convection and salt fingers](../convection.png)
+
+*`examples/convection.py`: top, a layer heated from below at Ra = 10⁵; bottom,
+warm salty water over cold fresh water. The bottom layer is stably stratified
+overall (density ratio 2), yet it convects in fingers because heat diffuses
+4× faster than salt. Each run is 512 × 128 cells and 150 000 steps, 9–13 s on
+the GPU in single precision.*
+
+Notes:
+- The force uses each scalar's value from the end of the previous scalar
+  step (one-step lag, the usual explicit coupling).
+- The relaxation time is τ_c = D / c_s² + ½ (c_s² = 1/3 on D2Q5, 1/4 on D3Q7).
+  Very small D (τ_c near ½) with sharp fronts gives small over/undershoots;
+  in the cylinder example (Péclet 120) the dye stays within −0.02…1.03.
+- The scalar is advected with the mass flux ρu, so a uniform scalar stays
+  exactly uniform even though the LBM flow is weakly compressible (advecting
+  with u let C drift with the density, by about 1 % along a test channel).
+- Like the flow, the scalar populations are stored as they are (not shifted by
+  a reference value), so single precision loses accuracy when the scalar
+  varies little around a large mean; use double precision there.
+- The outflow condition is first order: where the flow profile at the outlet
+  is not uniform it leaves a thin layer (~10 cells, ≲ 1.5 %) next to the outlet.

@@ -68,4 +68,4 @@ No test is skipped because of a known failure.
 
 - A run on a machine without a GPU (the CPU-only build came after this baseline).
 - The names of the 4 skipped tests in the cluster environment.
-- Performance: the speed tables in the readme were measured earlier and are not repeated here.
+- Performance: the speed tables of the [performance page](resources/performance.md) were measured earlier and are not repeated here.

@@ -29,7 +29,7 @@ operators beyond BGK (TRT, MRT, LES) have their own guide,
 11. [Pitfalls and debugging](#11-pitfalls-and-debugging)
 12. [References](#12-references)
 
-**Running the scripts.** Build Lattiflow first (readme, "Installation"), then
+**Running the scripts.** Build Lattiflow first ([Installation](getting-started/installation.md)), then
 run from the repository root inside the conda environment:
 
 ```bash

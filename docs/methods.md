@@ -277,7 +277,7 @@ plain `collide()` (tag `BgkOnly`): results are bit-identical to Lattiflow
 without these options. Other choices compile a second kernel
 (`CollisionModel`).
 
-**Validation** (`tests/test_collision.cpp`): see the table in the readme.
+**Validation** (`tests/test_collision.cpp`): see the [validation table](resources/validation.md).
 
 **Code:** `CollisionModel`, `MrtBasis`, `omega_minus()`,
 `smagorinsky_omega()` in `collision.hpp`; `HrrModel`, `HrrCell`, `HrrBasis`,
@@ -870,7 +870,7 @@ in the annulus, $(R_2^2 + R_1^2)/(R_2^2 - R_1^2)$, plus the Stokes–Wang
 viscous term $4/\sqrt{\pi\beta}$ (Wang 1968), $\beta = D^2/(\nu T)$ (the term is for
 an unbounded fluid and $\beta \gg 1$; here $\beta \approx 20$, so the
 check is loose). The vortex-induced vibration sweep is in the
-[readme](../readme.md#validation).
+[validation table](resources/validation.md).
 
 ## 14. Grid refinement (RefinedSolver)
 

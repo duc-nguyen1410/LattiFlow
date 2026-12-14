@@ -1,5 +1,25 @@
 # User guide
 
+[Features at a glance](features.md) lists what Lattiflow does in one page.
+
+## Usage by feature
+
+Short pages: the calls, their options and the accuracy to expect.
+
+| Page | Covers |
+|---|---|
+| [Features at a glance](features.md) | highlights, the feature table, the method in one paragraph |
+| [Scalars and buoyancy](scalars.md) | `add_scalar`, scalar boundaries, Boussinesq buoyancy, notes on accuracy |
+| [Bodies](bodies.md) | `add_geometry` for STL files and polygons, force and torque, moving bodies (IBM), spring-mounted bodies |
+| [Porous media](porous-media.md) | `add_porous`, pore scale and REV scale, accuracy |
+| [Two-phase flow](two-phase.md) | `add_phase_field`, parameters, accuracy |
+| [Grid refinement](grid-refinement.md) | `RefinedSolver`: how it works, scalars, collision, probes, accuracy |
+| [ParaView output](paraview-output.md) | `write_vtk`, `VtkSeries`, files of refined grids |
+| [Checkpoint and restart](checkpoint.md) | `save_checkpoint`, `load_checkpoint`, what the file holds |
+| [Post-processing](post-processing.md) | derivatives, diagnostics, statistics |
+
+## Guides
+
 Each guide derives its method step by step and ends in checks that run from a
 fresh clone.
 
@@ -20,6 +40,21 @@ fresh clone.
 
 The guides on exact coherent structures and on the adjoint are under
 [Workflows](../workflows/index.md).
+
+```{toctree}
+:caption: Usage by feature
+:maxdepth: 1
+
+Features at a glance <features>
+Scalars and buoyancy <scalars>
+Bodies <bodies>
+Porous media <porous-media>
+Two-phase flow <two-phase>
+Grid refinement <grid-refinement>
+ParaView output <paraview-output>
+Checkpoint and restart <checkpoint>
+Post-processing <post-processing>
+```
 
 ```{toctree}
 :caption: Fundamentals

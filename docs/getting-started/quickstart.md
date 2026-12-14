@@ -41,32 +41,192 @@ cell size, the time step and the density are 1, sizes are in cells and
 velocities in cells per time step. Everything the library can do is reached
 through `Solver`; the same kind of flow set up on it directly:
 
-```{include} ../../readme.md
-:relative-images:
-:relative-docs: docs/
-:start-after: "## Quick start"
-:end-before: "This needs the Python package"
+```python
+import numpy as np, lattiflow
+
+sim = lattiflow.Solver((800, 200), tau=0.572, device="gpu", precision="single")
+wall   = sim.add_boundary("wall")
+inlet  = sim.add_boundary("velocity", velocity=(0.06, 0))
+outlet = sim.add_boundary("pressure", density=1.0)
+ids = np.zeros(sim.shape, np.uint8)
+ids[:, [0, -1]] = wall; ids[0, 1:-1] = inlet; ids[-1, 1:-1] = outlet
+x, y = np.indices(sim.shape)
+ids[(x - 200)**2 + (y - 101)**2 <= 20**2] = wall        # cylinder
+sim.geometry = ids
+sim.run(60_000)
+u = sim.velocity()                                     # NumPy, shape (2, 800, 200)
 ```
+
+![Vorticity and dye behind a cylinder at Re = 100](../cylinder.png)
+
+*`examples/cylinder.py`, Re = 100: 60 000 steps take about 5 s of solver time on an
+RTX 2000 Ada (single precision, 1 900 MLUPS for flow and dye), 13 s including
+3 000 field copies for the probe.*
 
 This needs the Python package: [Installation](installation.md) sets it up.
 
 ## Using it from Python
 
-```{include} ../../readme.md
-:relative-images:
-:relative-docs: docs/
-:start-after: "## Using it from Python"
-:end-before: "## Using it from C++"
+```python
+import lattiflow
+
+lattiflow.initialize(num_threads=8)    # optional; starts automatically otherwise
+
+sim = lattiflow.Solver((256, 256, 128),           # 3D -> D3Q19 by default
+                       lattice="D3Q19",           # or "D3Q27"; 2D shapes use "D2Q9"
+                       tau=0.6, device="gpu",     # "cpu", "gpu" or "auto"
+                       precision="single")        # or "double"
+
+sim.set_uniform(rho=1.0, u=(0.02, 0, 0))      # or sim.set_fields(rho, u) with arrays
+wall = sim.add_boundary("wall")               # no-slip; velocity=(...) -> moving wall
+inlet = sim.add_boundary("velocity", velocity=(0.05, 0, 0))
+outlet = sim.add_boundary("pressure", density=1.0)
+sim.geometry = ids                            # uint8 array, shape sim.shape, 0 = fluid
+sim.body_force = (1e-6, 0, 0)                 # optional
+
+sim.run(1000)
+rho = sim.density()        # (nx, ny, nz)       rho[x, y, z]
+u = sim.velocity()         # (3, nx, ny, nz)    u[component, x, y, z]
+print(sim.mlups, sim.mass(), sim.viscosity, sim.backend)
+
+sim.update_boundary(inlet, "velocity", velocity=(0.08, 0, 0))   # e.g. ramp the inflow
 ```
+
+More boundary kinds ([docs/boundaries/boundary-guide.md](../boundaries/boundary-guide.md)):
+
+```python
+sym = sim.add_boundary("free_slip")                        # also "symmetry", "stress_free"
+slip = sim.add_boundary("partial_slip", slip_length=4.0)   # u_t = l_s du_t/dn
+inlet = sim.add_boundary("velocity",                       # per-cell profile: array (dim, *shape)
+                         velocity=lambda x, y, z: (0.05 * (1 - ((y - 50) / 50) ** 2), 0 * y, 0 * y),
+                         amplitude=lambda t: 1 + 0.2 * np.sin(t / 500))  # or a number
+outlet = sim.add_boundary("zero_gradient")                 # Neumann outlet; free-slip sides only, not walls
+hot = sim.add_boundary("wall", scalar=1e-3, scalar_bc="flux")            # fixed scalar flux
+cool = sim.add_boundary("wall", scalar=0.0, scalar_bc="robin", scalar_transfer=0.05)
+```
+
+Collision operator (both solvers; the default is BGK, unchanged):
+
+```python
+sim = lattiflow.Solver((400, 100), tau=0.8,
+                       collision="trt",      # "bgk" (default), "trt", "mrt" (D2Q9 / D3Q19) or "hrr"
+                       trt_lambda=3/16,      # TRT magic parameter: walls exactly half-way for any tau
+                       smagorinsky=0.15)     # Smagorinsky LES constant Cs; 0 = off (default)
+# collision="hrr", hrr_sigma=0.995: hybrid recursive regularized BGK (no LES)
+```
+Which one to use, and why: [docs/collision-guide.md](../collision-guide.md).
+
+- Arrays come back as fresh NumPy arrays. Each call computes the field into a new
+  device array (a pass over the populations), copies it once to the host and
+  hands that buffer to NumPy without a further copy; to read fields often, use
+  `device_array()` or probes (below).
+- `run()` releases the GIL, so other Python threads keep working meanwhile.
+- `lattiflow.gpu_available()` tells whether the build has a GPU backend (false in
+  the CPU-only build).
+- The package sets `OMP_PROC_BIND=spread` / `OMP_PLACES=threads` unless you set
+  them yourself. For small grids on the CPU, use few threads
+  (`lattiflow.initialize(num_threads=8)` or `LATTIFLOW_NUM_THREADS=8`).
+- At interpreter exit Lattiflow releases every solver and shuts the backend down
+  cleanly; it cannot be restarted in the same process afterwards.
+
+### Probes and zero-copy GPU arrays
+
+To follow a signal (e.g. the shedding period of a wake) there is no need to
+copy whole fields: probes are evaluated on the device and only their values
+come back, and `run_probes` records a time series without a Python call per
+step. `device_array` hands out a field where the solver keeps it (GPU memory
+on a GPU) through DLPack, for CuPy, PyTorch or NumPy, without a copy.
+
+```python
+import numpy as np
+import lattiflow
+
+sim = lattiflow.Solver((128, 64), tau=0.6)
+sim.set_uniform(1.0, u=(0.05, 0.0))
+wall = sim.add_boundary("wall")
+x, y = np.indices(sim.shape)
+sim.geometry = np.where((x - 32) ** 2 + (y - 32) ** 2 < 6 ** 2, wall, 0)  # a cylinder
+
+p = sim.probe([(64, 32), (100, 40)])      # p["density"] (2,), p["velocity"] (2, 2)
+rec = sim.run_probes(2000, [(64, 40)], every=10)   # 200 samples, one copy at the end
+uy, t = rec["velocity"][:, 1, 0], rec["time_step"]  # u_y(t) at cell (64, 40)
+
+if sim.device == "gpu":
+    import cupy as xp      # or torch.from_dlpack(...)
+else:
+    xp = np
+u = xp.from_dlpack(sim.device_array("velocity"))     # (2, 128, 64), no copy
+f = xp.from_dlpack(sim.device_array("populations"))  # (128, 64, 9), the state itself
+print(float(np.max(uy)), float(xp.abs(u).max()), f.dtype)
+```
+
+- Probes take integer cells (for a point, its nearest cell) and return
+  exactly what `density()`, `velocity()` and `scalar()` give there.
+  `rec["scalar"]` holds the scalars, `(samples, num_scalars, cells)`.
+- `device_array("density" | "velocity" | "scalar")` is computed into one
+  device buffer per quantity, which the next call for the same quantity
+  overwrites: copy it to keep it.
+- `device_array("populations")` (`field=s` for scalar s) is the solver's own
+  state, valid until the next `run()` or `set_*()` call (the two population
+  buffers swap every step); ask for a new one after each run. Writing to it
+  changes the state; on a GPU, synchronise your stream before `run()`.
+  Axes are as in `populations()`; memory order is in the strides (x fastest
+  on GPUs), precision is the solver's (`float32` in single precision).
+- The arrays keep the solver alive; `lattiflow.finalize()` frees them.
 
 ## Using it from C++
 
-```{include} ../../readme.md
-:relative-images:
-:relative-docs: docs/
-:start-after: "## Using it from C++"
-:end-before: "### MPI (several CPUs or GPUs)"
+```cpp
+#include <lattiflow/lattiflow.hpp>
+
+int main(int argc, char** argv) {
+  lattiflow::ScopeGuard kokkos(argc, argv);   // start/stop Kokkos
+
+  lattiflow::Config cfg;
+  cfg.lattice = lattiflow::Lattice::D2Q9;
+  cfg.device  = lattiflow::Device::GPU;       // CPU, GPU or Auto
+  cfg.precision = lattiflow::Precision::Single;  // optional: faster on most GPUs
+  cfg.nx = 402; cfg.ny = 66;
+  cfg.tau = 0.8;
+  // optional: cfg.collision = lattiflow::Collision::TRT;  (BGK default, TRT, MRT, HRR)
+  //           cfg.trt_lambda = 3.0 / 16.0;  cfg.smagorinsky = 0.15;  (LES; 0 = off)
+  auto sim = lattiflow::make_solver(cfg);
+
+  // Geometry: one uint8 id per cell, 0 = fluid. Register boundary behaviours,
+  // then mark cells. Directions without boundary cells stay periodic.
+  auto wall   = sim->add_boundary({lattiflow::BoundaryType::Wall});
+  auto inlet  = sim->add_boundary({lattiflow::BoundaryType::Velocity, {0.05, 0, 0}});
+  auto outlet = sim->add_boundary({lattiflow::BoundaryType::Pressure, {}, 1.0});
+  std::vector<lattiflow::CellId> ids(cfg.nx * cfg.ny, lattiflow::kFluid);
+  auto at = [&](int x, int y) { return x * cfg.ny + y; };
+  for (int x = 0; x < cfg.nx; ++x) ids[at(x, 0)] = ids[at(x, cfg.ny - 1)] = wall;
+  for (int y = 1; y < cfg.ny - 1; ++y) { ids[at(0, y)] = inlet; ids[at(cfg.nx - 1, y)] = outlet; }
+  // ... e.g. mark a cylinder of `wall` cells ...
+  sim->set_geometry(ids);
+
+  sim->set_body_force(0.0, 0.0);          // optional, e.g. gravity
+  sim->run(10000);
+
+  std::vector<double> rho = sim->density();   // shape (nx, ny, nz), C order
+  std::vector<double> u   = sim->velocity();  // shape (dim, nx, ny, nz)
+  double speed = sim->last_mlups();
+}
 ```
+
+Link against the `lattiflow::lattiflow` CMake target. Only the library itself is
+compiled with Kokkos/CUDA, so your own code needs nothing but the header.
+
+Several CPUs or GPUs with MPI: [GPUs, CPUs and MPI](gpu-mpi.md#mpi-several-cpus-or-gpus).
+
+## Boundary tips
+
+- Boundaries sit half-way between a fluid cell and a boundary cell.
+- `update_boundary(id, ...)` changes an inlet velocity or outlet pressure
+  between `run()` calls (e.g. to ramp up the inflow) without resending geometry.
+- Where a moving wall meets a stationary one (cavity corners), give the corner
+  cell to **one** behaviour consistently on both sides; mixing them makes the
+  moving-wall terms add net mass every step. The cavity example shows the
+  pattern.
 
 ## Where to go next
 

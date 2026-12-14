@@ -14,7 +14,7 @@ solver with the regular solver on a uniform fine grid.
 > `Solver` for those.
 
 ```bash
-# after building (readme.md, "Build"), from the repository root:
+# after building (docs/getting-started/installation.md), from the repository root:
 export PYTHONPATH=build/release/python
 python docs/refined_ibm/oscillating_cylinder.py --out docs/refined_ibm/oscillating            # 1-5 min on a GPU
 python docs/refined_ibm/cylinder_re100.py --D 20 --steps 30000 --out docs/refined_ibm/re100_D20  # ~10 min
