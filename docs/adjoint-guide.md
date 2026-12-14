@@ -799,7 +799,7 @@ The flow terms are evaluated with the buoyant force. The scalar builders in
 The example below gives the gradients of Nusselt number plus mean temperature
 in a heated, buoyant channel with a porous, conducting block. Run it with
 `PYTHONPATH=build/release/python` after the build in the
-[readme](../README.md). It takes about 3 s on a CPU.
+[readme](../readme.md). It takes about 3 s on a CPU.
 
 ```python
 import numpy as np
@@ -1044,8 +1044,8 @@ The adjoint transposes each kernel in reverse order (`shape_adjoint.hpp`,
    $\bar{\mathbf X}_m$. The marker adjoint collects the
    $\nabla\delta_m$ terms of spreading, interpolation and $\rho_m$:
    $$
-   \bar{\mathbf X}_m \mathrel{+}= \textstyle\sum_{\mathbf x}\nabla\delta_m\,\big[w_m\Delta\mathbf F^k_m\cdot\bar{\mathbf g}^{k+1}
-   + \bar{\mathbf u}^k_m\cdot(\mathbf u_0 + \mathbf g^k/2\rho)\big] .
+   \bar{\mathbf X}_m \mathrel{+}= \textstyle\sum_{\mathbf x}\nabla\delta_m\,\big[w_m\Delta\mathbf F^k_m\cdot\bar{\mathbf g}^{k+1} +
+   \bar{\mathbf u}^k_m\cdot(\mathbf u_0 + \mathbf g^k/2\rho)\big] .
    $$
 3. Adjoint streaming, then the link correction. Plain bounce-back on each
    link is replaced by the transpose of Bouzidi's rule, and the link adjoint is
@@ -1098,7 +1098,7 @@ evaluation; right: Re = 40, IBM.*
 
 | case | $C_D$, circle → final | evaluations | status |
 |---|---|---|---|
-| Re = 0.48, IBM, 256 × 192, velocity on inlet, top and bottom | 39.081 → 36.125 (−7.6 %) | 15 | converged: gradient norm 1.4 → $2 \cdot 10^{-4}$, no bound active ($|a_2|$ allowed up to $0.6\,D/2$; a first run with $0.3\,D/2$ stopped on that bound at 36.265) |
+| Re = 0.48, IBM, 256 × 192, velocity on inlet, top and bottom | 39.081 → 36.125 (−7.6 %) | 15 | converged: gradient norm 1.4 → $2 \cdot 10^{-4}$, no bound active ($\vert a_2\vert$ allowed up to $0.6\,D/2$; a first run with $0.3\,D/2$ stopped on that bound at 36.265) |
 | Re = 0.48, interpolated bounce-back | 39.055 → 35.982 (−7.9 %) | 51, stopped by hand | stalled: after evaluation 14, $C_D$ alternates between 35.98 and 36.02 and improves by less than 0.01 %; $a_2$ is on its bound |
 | Re = 40, IBM, 400 × 200 | 1.807 → 1.425 (−21 %) | 29 | converged with $a_2$ on its bound: the optimum under that bound, not the unconstrained one |
 

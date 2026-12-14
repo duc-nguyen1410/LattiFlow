@@ -58,6 +58,7 @@ def initialize(num_threads: int | None = None, device_id: int | None = None,
 
     num_threads: CPU (OpenMP) threads. Small grids run faster with few threads.
         Defaults to the ``LATTIFLOW_NUM_THREADS`` environment variable if set.
+
     device_id: which GPU to use.
     args: extra Kokkos options, e.g. ``["--kokkos-print-configuration"]``.
     Has no effect once the backend is running.
@@ -266,6 +267,7 @@ class VtkSeries:
         "scalar" (written only when the solver has a scalar).
     extra: derived fields by name (:meth:`Solver.write_vtk`; not for a
         :class:`RefinedSolver`).
+
     precision: "single" (Float32, default) or "double".
     spacing, origin: grid placement (scalar or per axis); dt: time per lattice step.
     """
@@ -496,6 +498,7 @@ class Solver:
 
             On the free axes ``velocity`` is the initial velocity. See
             :meth:`body_displacement`, :meth:`body_velocity`, :meth:`body_history`.
+
         Call after setting ``geometry`` (which replaces bodies too).
         """
         off = [float(offset)] * 3 if _np.isscalar(offset) else [float(o) for o in offset]
@@ -966,11 +969,11 @@ class Solver:
         Returns an array for DLPack exchange: wrap it with ``cupy.from_dlpack``,
         ``torch.from_dlpack`` or, for a CPU solver, ``numpy.from_dlpack``.
 
-        ``"density"``      shape ``shape``, float64
-        ``"velocity"``     shape ``(dim, *shape)``, float64
-        ``"scalar"``       shape ``shape``, float64, scalar ``field`` (default 0)
-        ``"populations"``  shape ``(*shape, q)``, the solver's precision; flow
-                           (``field=-1``, default) or scalar ``field``
+        - ``"density"``      shape ``shape``, float64
+        - ``"velocity"``     shape ``(dim, *shape)``, float64
+        - ``"scalar"``       shape ``shape``, float64, scalar ``field`` (default 0)
+        - ``"populations"``  shape ``(*shape, q)``, the solver's precision; flow
+          (``field=-1``, default) or scalar ``field``
 
         Axes are those of the NumPy getters; the memory order is in the
         strides (GPU populations: x fastest). The memory belongs to the solver
@@ -1664,6 +1667,7 @@ class RefinedSolver:
         refine_near: ``{boundary_id: level}``: refine every block containing
             cells of that boundary to the level; with the id of an IBM body
             (:meth:`add_geometry`), every block near the body.
+
         Neighbouring blocks differ by at most one level (added automatically).
         """
         fn = None
@@ -1730,12 +1734,12 @@ class RefinedSolver:
         or, for a CPU solver, ``numpy.from_dlpack``. Blocks are in the order of
         :attr:`blocks` for that level (lower corner and cell size there).
 
-        ``"density"``      shape ``(nblocks, B, B[, B])``, float64
-        ``"velocity"``     shape ``(dim, nblocks, B, B[, B])``, float64
-        ``"scalar"``       like density, scalar ``field`` (default 0)
-        ``"populations"``  shape ``(nblocks, B+2, B+2[, B+2], q)`` with the halo
-                           cells (index 0 and B+1), the solver's precision;
-                           flow (``field=-1``, default) or scalar ``field``
+        - ``"density"``      shape ``(nblocks, B, B[, B])``, float64
+        - ``"velocity"``     shape ``(dim, nblocks, B, B[, B])``, float64
+        - ``"scalar"``       like density, scalar ``field`` (default 0)
+        - ``"populations"``  shape ``(nblocks, B+2, B+2[, B+2], q)`` with the halo
+          cells (index 0 and B+1), the solver's precision;
+          flow (``field=-1``, default) or scalar ``field``
 
         B is :attr:`block_size`. ``"density"`` etc. are computed on the device
         into one buffer per quantity and level, equal to :meth:`density` at

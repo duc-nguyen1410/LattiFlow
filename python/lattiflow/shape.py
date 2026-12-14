@@ -98,7 +98,7 @@ def adjoint(sim, obj: Objective | None = None, marker_force=None, max_steps: int
 
 def tangent_step(sim, v, dpositions=None, dweights=None, dfractions=None) -> np.ndarray:
     """One shape step linearized at the current state: the change of the next
-    populations for changes of the populations ``v`` (shape (*shape, q)), the
+    populations for changes of the populations ``v`` (shape ``(*shape, q)``), the
     marker positions (M, 3), weights (M) and link fractions (L)."""
     def flat(a):
         return np.zeros(0) if a is None else np.ascontiguousarray(a, dtype=np.float64).ravel()
