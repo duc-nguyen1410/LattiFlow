@@ -3,6 +3,9 @@
 # build + install Kokkos into it. No sudo needed.
 #
 #   bash scripts/setup_wsl_env.sh
+#   bash scripts/setup_wsl_env.sh --cpu   # for a machine without a GPU: no CUDA packages, and a
+#                                         # Kokkos with OpenMP only, installed outside the env in
+#                                         # ~/.cache/lattiflow-build/kokkos-cpu (scripts/build.sh cpu)
 #
 # Options (environment variables):
 #   KOKKOS_ARCH   GPU architecture flag   (default: ADA89 -> RTX 40xx / RTX 2000 Ada)
@@ -16,6 +19,10 @@ KOKKOS_ARCH=${KOKKOS_ARCH:-ADA89}
 KOKKOS_VER=5.1.0
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORK="$HOME/.cache/lattiflow-build"
+CPU_ONLY=0
+[ "${1:-}" = "--cpu" ] && CPU_ONLY=1
+CUDA_PKGS="cuda-version=${CUDA_VER} cuda-nvcc cuda-cudart-dev cuda-driver-dev"
+[ "$CPU_ONLY" = 1 ] && CUDA_PKGS=""
 
 source "$HOME/miniforge3/etc/profile.d/conda.sh"
 
@@ -23,7 +30,7 @@ if ! conda env list | grep -qE "^${ENV_NAME}[[:space:]]"; then
   echo ">>> Creating conda env ${ENV_NAME}"
   conda create -y -n "$ENV_NAME" -c conda-forge \
     cmake ninja make "gxx_linux-64=12" "gcc_linux-64=12" \
-    "cuda-version=${CUDA_VER}" cuda-nvcc cuda-cudart-dev cuda-driver-dev \
+    $CUDA_PKGS \
     "python=3.12" numpy nanobind scikit-build-core pip pytest matplotlib vtk-base
 fi
 # conda's activation scripts read unset variables, so relax -u around them.
@@ -35,12 +42,23 @@ set -u
 unset NVCC_PREPEND_FLAGS NVCC_APPEND_FLAGS || true
 export NVCC_WRAPPER_DEFAULT_COMPILER="$CXX"
 
-if [ -f "$CONDA_PREFIX/lib/cmake/Kokkos/KokkosConfig.cmake" ]; then
-  echo ">>> Kokkos already installed in $CONDA_PREFIX"
+# The CPU-only Kokkos gets its own prefix, where the other presets do not look.
+PREFIX="$CONDA_PREFIX"
+BUILD="$WORK/kokkos-build"
+if [ "$CPU_ONLY" = 1 ]; then
+  PREFIX="$WORK/kokkos-cpu"
+  BUILD="$WORK/kokkos-cpu-build"
+fi
+if [ -f "$PREFIX/lib/cmake/Kokkos/KokkosConfig.cmake" ]; then
+  echo ">>> Kokkos already installed in $PREFIX"
   exit 0
 fi
 
-echo ">>> Building Kokkos ${KOKKOS_VER} (CUDA ${KOKKOS_ARCH} + OpenMP)"
+if [ "$CPU_ONLY" = 1 ]; then
+  echo ">>> Building Kokkos ${KOKKOS_VER} (OpenMP, no GPU backend)"
+else
+  echo ">>> Building Kokkos ${KOKKOS_VER} (CUDA ${KOKKOS_ARCH} + OpenMP)"
+fi
 mkdir -p "$WORK"
 # Build from a copy on the Linux filesystem: much faster than /mnt/<drive>.
 # The tarball lives in third_party/; download it if missing.
@@ -55,18 +73,23 @@ if [ ! -d "$WORK/kokkos-${KOKKOS_VER}" ]; then
 fi
 SRC="$WORK/kokkos-${KOKKOS_VER}"
 
-cmake -S "$SRC" -B "$WORK/kokkos-build" -G Ninja \
-  -DCMAKE_CXX_COMPILER="$SRC/bin/nvcc_wrapper" \
+if [ "$CPU_ONLY" = 1 ]; then
+  BACKEND_ARGS=(-DCMAKE_CXX_COMPILER="$CXX" -DCMAKE_INSTALL_LIBDIR=lib)
+else
+  BACKEND_ARGS=(-DCMAKE_CXX_COMPILER="$SRC/bin/nvcc_wrapper"
+    -DKokkos_ENABLE_CUDA=ON
+    -DKokkos_ENABLE_CUDA_CONSTEXPR=ON
+    -DKokkos_ARCH_${KOKKOS_ARCH}=ON
+    -DCUDAToolkit_TARGET_DIR="$CONDA_PREFIX/targets/x86_64-linux")
+fi
+cmake -S "$SRC" -B "$BUILD" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_CXX_STANDARD=20 \
-  -DCMAKE_INSTALL_PREFIX="$CONDA_PREFIX" \
+  -DCMAKE_INSTALL_PREFIX="$PREFIX" \
   -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
   -DKokkos_ENABLE_SERIAL=ON \
   -DKokkos_ENABLE_OPENMP=ON \
-  -DKokkos_ENABLE_CUDA=ON \
-  -DKokkos_ENABLE_CUDA_CONSTEXPR=ON \
-  -DKokkos_ARCH_${KOKKOS_ARCH}=ON \
-  -DCUDAToolkit_TARGET_DIR="$CONDA_PREFIX/targets/x86_64-linux"
-cmake --build "$WORK/kokkos-build" -j "$(nproc)"
-cmake --install "$WORK/kokkos-build"
+  "${BACKEND_ARGS[@]}"
+cmake --build "$BUILD" -j "$(nproc)"
+cmake --install "$BUILD"
 echo ">>> Done. Activate with: conda activate ${ENV_NAME}"

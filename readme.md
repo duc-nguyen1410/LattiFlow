@@ -146,7 +146,8 @@ the saved fields (to change colours or opacity) without rerunning.
 Linux or WSL2 on Windows; no `sudo` needed.
 
 **You need:** Linux or WSL2 on Windows, an NVIDIA GPU with its driver (on WSL
-the normal Windows driver is enough), `git`, and
+the normal Windows driver is enough; without a GPU see
+[the CPU-only build](#without-a-gpu-the-cpu-only-build)), `git`, and
 [Miniforge](https://github.com/conda-forge/miniforge) installed in
 `~/miniforge3` (the scripts look for it there). If you don't have Miniforge yet:
 
@@ -196,6 +197,29 @@ bash Miniforge3-$(uname)-$(uname -m).sh -b -p ~/miniforge3
    conda activate LattiFlow
    python examples/cylinder.py --device gpu   # saves cylinder.png
    ```
+
+### Without a GPU: the CPU-only build
+
+A build made as above needs a GPU when it runs, also for `device="cpu"`
+(Kokkos starts the CUDA backend it was built with). On a machine without one
+(laptop, cluster login node, CI runner) use the CPU-only build instead. It
+needs neither a GPU nor the CUDA toolkit:
+
+```bash
+bash scripts/setup_wsl_env.sh --cpu   # replaces step 1: no CUDA packages; Kokkos with OpenMP only
+bash scripts/build.sh cpu             # replaces step 2: builds build/cpu and runs its tests
+./build/cpu/lattiflow_run --lattice D2Q9 --device cpu --size 512 --steps 500
+conda activate LattiFlow
+PYTHONPATH=build/cpu/python python examples/cylinder.py --device cpu --steps 2000
+```
+
+`setup_wsl_env.sh --cpu` puts this Kokkos in
+`~/.cache/lattiflow-build/kokkos-cpu`, outside the conda env, so on a machine
+that has both, the GPU build above is not affected. In the CPU-only build
+`lattiflow.gpu_available()` is false, `device="auto"` means the CPU, and
+`device="gpu"` raises an error that says the build has no GPU support.
+`scripts/install_python.sh` installs the GPU build only; use the Python
+package of the CPU-only build through `PYTHONPATH` as above.
 
 ## Using it from Python
 
@@ -253,7 +277,8 @@ Which one to use, and why: [docs/collision-guide.md](docs/collision-guide.md).
   hands that buffer to NumPy without a further copy; to read fields often, use
   `device_array()` or probes (below).
 - `run()` releases the GIL, so other Python threads keep working meanwhile.
-- `lattiflow.gpu_available()` tells whether the build has a GPU backend.
+- `lattiflow.gpu_available()` tells whether the build has a GPU backend (false in
+  the CPU-only build).
 - The package sets `OMP_PROC_BIND=spread` / `OMP_PLACES=threads` unless you set
   them yourself. For small grids on the CPU, use few threads
   (`lattiflow.initialize(num_threads=8)` or `LATTIFLOW_NUM_THREADS=8`).

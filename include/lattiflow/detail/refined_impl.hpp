@@ -1382,7 +1382,10 @@ std::unique_ptr<RefinedSolver> make_refined_for(const Config& cfg, Device device
     return std::make_unique<RefinedKokkosSolver<Stencil, Kokkos::DefaultExecutionSpace, Real, B>>(
         cfg, Device::GPU);
 #else
-    throw std::runtime_error("lattiflow: device=GPU requested but no GPU backend was compiled in");
+    throw std::runtime_error(
+        "lattiflow: device=GPU was requested, but this build of Lattiflow has no GPU support "
+        "(its Kokkos has no CUDA, HIP or SYCL backend). Use device=CPU or Auto, or build Lattiflow "
+        "with a GPU backend: see \"Installation\" in the readme.");
 #endif
   }
   return std::make_unique<RefinedKokkosSolver<Stencil, Kokkos::DefaultHostExecutionSpace, Real, B>>(

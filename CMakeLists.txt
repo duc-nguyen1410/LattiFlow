@@ -20,6 +20,7 @@ option(LATTIFLOW_BUILD_EXAMPLES "Build the example programs" ON)
 option(LATTIFLOW_BUILD_TESTS "Build the validation tests" ON)
 option(LATTIFLOW_BUILD_PYTHON "Build the Python module lattiflow._core (needs nanobind)" ON)
 option(LATTIFLOW_ENABLE_MPI "MPI domain decomposition of the regular Solver (Config::mpi_comm)" OFF)
+option(LATTIFLOW_CPU_ONLY "Stop if the Kokkos that is found has a GPU backend (set by the cpu preset)" OFF)
 
 # conda-forge CUDA keeps its headers under targets/<arch>/include, where
 # CMake's FindCUDAToolkit (called by Kokkos) does not look by default.
@@ -29,6 +30,11 @@ if(DEFINED ENV{CONDA_PREFIX} AND NOT DEFINED CUDAToolkit_TARGET_DIR
 endif()
 
 find_package(Kokkos 5.1 REQUIRED)
+if(LATTIFLOW_CPU_ONLY AND Kokkos_DEVICES MATCHES "CUDA|HIP|SYCL")
+  message(FATAL_ERROR "LATTIFLOW_CPU_ONLY (preset cpu) needs a Kokkos without a GPU backend, but the "
+    "one in ${Kokkos_DIR} has the devices ${Kokkos_DEVICES}. "
+    "Build one with: bash scripts/setup_wsl_env.sh --cpu")
+endif()
 
 # --- core library ------------------------------------------------------------
 # Only src/ sees Kokkos; the public headers in include/lattiflow/ are plain C++.
@@ -68,7 +74,10 @@ if(LATTIFLOW_BUILD_TESTS)
   enable_testing()
   # The test grids are small; with many OpenMP threads the per-step thread
   # synchronisation dominates (badly so under WSL), so use a few threads.
-  set(LATTIFLOW_TEST_ARGS --kokkos-num-threads=8)
+  # Not more than the CPUs the tests may use: an OpenMP program that starts with
+  # more threads than CPUs runs several times slower.
+  set(LATTIFLOW_TEST_THREADS 8 CACHE STRING "OpenMP threads of each test")
+  set(LATTIFLOW_TEST_ARGS --kokkos-num-threads=${LATTIFLOW_TEST_THREADS})
   foreach(t taylor_green boundaries scalar convection refined geometry ibm porous refined_3d collision
             postprocess refined_ibm adjoint unsteady_adjoint scalar_adjoint
             shape_adjoint checkpoint)
@@ -134,7 +143,7 @@ if(LATTIFLOW_BUILD_PYTHON)
                  COMMAND "${Python_EXECUTABLE}" -m pytest -q
                          "${CMAKE_CURRENT_SOURCE_DIR}/python/tests")
         set_tests_properties(python PROPERTIES ENVIRONMENT
-          "PYTHONPATH=${CMAKE_BINARY_DIR}/python;LATTIFLOW_NUM_THREADS=8")
+          "PYTHONPATH=${CMAKE_BINARY_DIR}/python;LATTIFLOW_NUM_THREADS=${LATTIFLOW_TEST_THREADS}")
       endif()
     endif()
   endif()

@@ -144,6 +144,43 @@ classes `KokkosSolver<Lattice, Exec, Real>` (`solver_impl.hpp`):
   `OMP_PROC_BIND=spread` and `OMP_PLACES=threads` unless they are set.
 - `sim.backend` (C++ `backend()`) reports `Exec::name()`: `"Cuda"` or `"OpenMP"`.
 
+**A machine without a GPU needs the CPU-only build.** A build with the CUDA
+backend needs a GPU at run time, also for `device="cpu"`:
+`Kokkos::initialize` starts every backend it was built with
+(`ExecSpaceManager::initialize_spaces`, `impl/Kokkos_Core.cpp`), Kokkos 5.1
+has no option to leave one out
+([its options](https://kokkos.org/kokkos-core-wiki/ProgrammingGuide/Initialization.html)),
+and without a visible device the first solver stops with
+`cudaGetDeviceCount ... cudaErrorNoDevice` (checked with
+`CUDA_VISIBLE_DEVICES=""`). On a laptop, a login node or a CI runner, build
+against a Kokkos without a GPU backend, the CMake preset `cpu`:
+
+```bash
+bash scripts/setup_wsl_env.sh --cpu   # once: Kokkos with OpenMP only, in ~/.cache/lattiflow-build/kokkos-cpu
+bash scripts/build.sh cpu             # builds build/cpu and runs its tests
+conda activate LattiFlow
+PYTHONPATH=build/cpu/python python -c "import lattiflow; print(lattiflow.gpu_available(), lattiflow.Solver((64, 64)).backend)"
+```
+
+The last line prints `False OpenMP`. In this build `gpu_available()` is
+false, `"auto"` is the CPU, and `"gpu"` raises an error that says the build
+has no GPU support. Nothing in it uses the CUDA toolkit: on a machine where
+`setup_wsl_env.sh` has not run before, `--cpu` creates the conda env without
+the CUDA packages. That Kokkos sits outside the env, so the other presets
+keep finding the CUDA one; the preset stops at configure time if the Kokkos
+it finds has a GPU backend.
+
+The tests run with 8 OpenMP threads each. On a machine with fewer CPUs
+(a CI runner often has 4), set the number at configure time, because a
+program that starts with more threads than CPUs runs several times slower:
+
+```bash
+bash scripts/build.sh cpu --no-test            # build only
+conda activate LattiFlow
+cmake --preset cpu -DLATTIFLOW_TEST_THREADS=4  # changes only the test commands
+ctest --preset cpu
+```
+
 The constructor checks the memory before allocating: it compares
 `memory_bytes()` with the free device memory (`cudaMemGetInfo`,
 `free_device_bytes()` in `grid.hpp`) and throws a clear error if the grid
@@ -1077,7 +1114,8 @@ Found while writing this guide; none is fixed here.
 6. **`device="auto"` is a compile-time choice.** It means "the GPU if a GPU
    backend was compiled in" (`gpu_available()` returns the build flag
    `LATTIFLOW_HAS_GPU`), not "if a GPU is present": nothing checks at run time
-   whether a usable GPU exists (what then happens was not tested).
+   whether a usable GPU exists. Without one, a GPU build cannot start at all,
+   also not with `device="cpu"`; use the CPU-only build (§2.1).
 7. **VTK output runs on one host core.** `write_vtk()` goes through the host
    getters and reorders the arrays in a serial loop (§5.4, §7.3).
 8. **The readme's speed table is older than this build.** It quotes, for

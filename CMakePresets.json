@@ -20,16 +20,27 @@
       "displayName": "Release with MPI domain decomposition",
       "inherits": "release",
       "cacheVariables": { "LATTIFLOW_ENABLE_MPI": "ON" }
+    },
+    {
+      "name": "cpu",
+      "displayName": "Release without a GPU backend (Kokkos from scripts/setup_wsl_env.sh --cpu)",
+      "inherits": "release",
+      "cacheVariables": {
+        "Kokkos_ROOT": "$env{HOME}/.cache/lattiflow-build/kokkos-cpu",
+        "LATTIFLOW_CPU_ONLY": "ON"
+      }
     }
   ],
   "buildPresets": [
     { "name": "release", "configurePreset": "release" },
     { "name": "debug", "configurePreset": "debug" },
-    { "name": "mpi", "configurePreset": "mpi" }
+    { "name": "mpi", "configurePreset": "mpi" },
+    { "name": "cpu", "configurePreset": "cpu" }
   ],
   "testPresets": [
     { "name": "release", "configurePreset": "release", "output": { "outputOnFailure": true } },
     { "name": "debug", "configurePreset": "debug", "output": { "outputOnFailure": true } },
-    { "name": "mpi", "configurePreset": "mpi", "output": { "outputOnFailure": true } }
+    { "name": "mpi", "configurePreset": "mpi", "output": { "outputOnFailure": true } },
+    { "name": "cpu", "configurePreset": "cpu", "output": { "outputOnFailure": true } }
   ]
 }
