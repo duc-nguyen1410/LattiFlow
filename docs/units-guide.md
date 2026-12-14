@@ -1,0 +1,200 @@
+# Physical units
+
+`Solver` works in lattice units: the cell size is 1, the time step is 1 and
+the density is 1. A velocity of `1.0` there means one cell per time step,
+about 1.7 times the lattice speed of sound, and the run fails. The module
+`lattiflow.units` lets you give metres, seconds, kilograms and pascals
+instead:
+
+- `lattiflow.Simulation` is a front end over the uniform `Solver`, in 2D and
+  3D. You give the size of the domain, the resolution, the fluid and a
+  reference velocity; it chooses the cell size and the time step, checks
+  them, builds the solver and returns results in SI units.
+- `lattiflow.Units` is the conversion alone, for use with `Solver` or
+  `RefinedSolver` directly.
+
+The derivation of the conversion is in the
+[LBM guide, section 6](lbm-guide.md#6-units-lattice-and-physical).
+
+## 1. A complete example
+
+Water (viscosity 10⁻⁶ m²/s, density 1000 kg/m³) between two resting plates
+1 mm apart, driven by a pressure gradient of 80 Pa/m. The exact steady flow
+is a parabola with 1 cm/s in the middle, so the Reynolds number is 10.
+
+```python
+import lattiflow
+
+sim = lattiflow.Simulation(
+    size=(0.5e-3, 1e-3),      # domain: 0.5 mm along x, 1 mm between the plates (m)
+    length=1e-3,              # reference length: the gap (m)
+    cells=32,                 # cells across the reference length
+    velocity=0.01,            # reference velocity: the largest speed expected (m/s)
+    viscosity=1e-6,           # kinematic viscosity (m^2/s)
+    density=1000.0,           # density (kg/m^3)
+    periodic=(True, False),   # periodic along x; the y faces are walls
+    collision="trt")          # any Solver option passes through
+sim.set_body_force(pressure_gradient=(80.0, 0.0))    # Pa/m
+print(sim)                    # cell size, time step, tau, Mach and Reynolds number
+
+sim.run(time=3.0)             # seconds
+x, y = sim.coordinates()      # cell centres (m)
+u = sim.velocity()            # m/s, shape (2, 16, 32)
+p = sim.pressure()            # Pa, relative to the reference pressure
+print(f"largest velocity {u[0].max():.5f} m/s after {sim.time:.2f} s")
+```
+
+It prints `largest velocity 0.00999 m/s after 3.00 s` (the exact value at the
+cell centres nearest the middle is 0.00999). The script
+[`examples/channel_physical.py`](../examples/channel_physical.py) runs the
+same case and compares the profile, the flow rate and the shear stress on a
+plate with the exact solution:
+
+```bash
+python examples/channel_physical.py
+```
+
+## 2. What the front end chooses
+
+From `length`, `cells`, `velocity` and `lattice_velocity` (default 0.05):
+
+| Quantity | Formula | Example of section 1 |
+|---|---|---|
+| cell size Δx | `length / cells` | 31.25 µm |
+| time step Δt | `lattice_velocity · Δx / velocity` | 156.25 µs |
+| lattice viscosity | `viscosity · Δt / Δx²` | 0.16 |
+| relaxation time τ | ½ + 3 × lattice viscosity | 0.98 |
+| Mach number of the lattice | `lattice_velocity · √3` | 0.087 |
+| Reynolds number | `velocity · length / viscosity` | 10 |
+
+`velocity` does not drive the flow. It tells the front end how fast the flow
+will be, so that the fastest fluid moves about `lattice_velocity` cells per
+time step. If the flow turns out much faster than `velocity`, the run loses
+accuracy or fails: give a larger `velocity`.
+
+Every side of `size` must be a whole number of cells; the error message names
+the nearest sizes that are.
+
+## 3. Conversion table
+
+Physical value = lattice value × factor. `sim.units.factor(name)` returns the
+factor; `sim.units.to_lattice(value, name)` and
+`sim.units.to_physical(value, name)` convert numbers and arrays.
+
+| Quantity | Name | Factor | Unit |
+|---|---|---|---|
+| length | `"length"` | Δx | m |
+| time | `"time"` | Δt | s |
+| velocity | `"velocity"` | Δx/Δt | m/s |
+| acceleration | `"acceleration"` | Δx/Δt² | m/s² |
+| kinematic viscosity | `"viscosity"` | Δx²/Δt | m²/s |
+| density | `"density"` | ρ₀ | kg/m³ |
+| pressure difference | `"pressure"` | ρ₀Δx²/Δt² | Pa |
+| force per volume, pressure gradient | `"force_density"` | ρ₀Δx/Δt² | N/m³ = Pa/m |
+| force (3D) | `"force"` | ρ₀Δx⁴/Δt² | N |
+| force per metre of depth (2D) | `"force_per_length"` | ρ₀Δx³/Δt² | N/m |
+
+Pressure comes from the density: $p - p_0 = \rho_0 c_s^2(\rho_{lat} - 1)
+\Delta x^2/\Delta t^2$ with $c_s^2 = 1/3$, where $p_0$ is the pressure at
+lattice density 1. `units.pressure(rho_lat)` and
+`units.lattice_density(pressure)` do this both ways. Only pressure
+differences mean something: the model is weakly compressible, and its
+equation of state is not that of the real fluid.
+
+The conversion alone, for the worked example of the LBM guide (section 6.3):
+
+```python
+from lattiflow.units import Units
+
+un = Units.from_flow(length=0.01, cells=64, velocity=0.01, viscosity=1e-6, density=1000.0)
+print(un)                                  # dx = 1.5625e-04 m, dt = 7.8125e-04 s, tau = 0.596
+print(un.to_lattice(0.8, "force_density")) # 3.125e-06: the body force for 0.8 Pa/m
+print(un.steps(10.0))                      # 12800 time steps for 10 s
+```
+
+## 4. What is wrapped
+
+| Method of `Simulation` | Units | `Solver` call behind it |
+|---|---|---|
+| `set_boundary(face, kind, velocity, pressure, slip_length)` | m/s, Pa, m | `add_boundary` and `geometry` |
+| `set_body_force(acceleration=...)` or `(pressure_gradient=...)` | m/s² or Pa/m | `body_force` |
+| `set_velocity(u)` | m/s | `set_uniform`, `set_fields` |
+| `add_body(shape, scale, offset, method)` | m | `add_geometry` (resting bodies) |
+| `run(time=...)` or `run(steps=...)` | s | `run` |
+| `time` | s | `time_step` |
+| `coordinates()` | m | |
+| `velocity()`, `pressure()`, `density()` | m/s, Pa, kg/m³ | `velocity`, `density` |
+| `force(id)` | N (3D), N/m (2D) | `boundary_force` |
+
+**Boundaries.** An axis is periodic unless `periodic` says otherwise. The two
+faces of a non-periodic axis are resting walls until `set_boundary` changes
+them. Faces are named `"x-"`, `"x+"`, `"y-"`, `"y+"`, `"z-"`, `"z+"`, and
+`kind` is any kind of `Solver.add_boundary`
+([boundary catalogue](boundaries/boundary-guide.md)):
+
+```python
+sim.set_boundary("x-", "velocity", velocity=(0.01, 0.0))   # inlet, m/s
+sim.set_boundary("x+", "pressure", pressure=0.0)           # outlet, Pa
+sim.set_boundary("y+", "wall", velocity=(0.01, 0.0))       # moving wall, m/s
+```
+
+Boundaries lie exactly on the faces of `size`. Where an inlet or outlet meets
+a wall, the wall takes the edge cells. Set the boundaries before adding
+bodies.
+
+**Body force.** `acceleration` is a vector in m/s² (gravity, for example).
+`pressure_gradient` is a vector in Pa/m: the pressure drop per metre that the
+force replaces, pointing the way the flow is pushed. The two are the same
+force: `pressure_gradient = density × acceleration`.
+
+**Bodies.** `add_body` takes a polygon in 2D (`lattiflow.circle(centre,
+radius)` with metres) and an STL file or mesh in 3D; `scale=1e-3` reads a
+file drawn in millimetres. It returns the id for `force(id)`.
+
+**Force in 2D.** A 2D body stands for a cylinder of any length, so `force`
+returns newtons per metre of depth. In 3D it returns newtons.
+
+**Arrays.** The getters return the fluid domain: `velocity()` has the shape
+`(dim, *sim.shape)` and `coordinates()` gives the matching cell centres.
+
+## 5. Limits
+
+The front end checks its choice when it is built, and `Units` does the same:
+
+| Check | Result | What to change |
+|---|---|---|
+| lattice velocity above 0.3 | error | lower `lattice_velocity` |
+| lattice velocity above 0.1 | warning (`UnitsWarning`) | lower `lattice_velocity`; the compressibility error grows like its square |
+| τ below 0.51 | warning | more `cells` or a higher `lattice_velocity`; or `collision="trt"`, `"hrr"`, or `smagorinsky=0.17` ([collision guide](collision-guide.md)) |
+| τ above 2 | warning | lower `lattice_velocity` or fewer `cells` |
+
+τ − ½ = 3 × `lattice_velocity` × `cells` / Re, so a high Reynolds number needs
+many cells across `length`. The limits on τ are the same for every collision
+model; they are a guide, not a guarantee
+([LBM guide, section 6.2](lbm-guide.md#6-units-lattice-and-physical)).
+
+`Solver` itself warns when a boundary or initial velocity is above 0.3 in
+lattice units, which is almost always a physical value given by mistake.
+
+## 6. What is not covered
+
+Reach these through `sim.solver`, the ordinary `Solver`, in lattice units;
+`sim.units` converts the values:
+
+- moving and spring-mounted bodies, inlet profiles and time-dependent inlets;
+- scalars and buoyancy, porous zones, two-phase flow;
+- post-processing, probes, statistics and VTK output (`VtkSeries` takes
+  `spacing=sim.units.dx` and `dt=sim.units.dt`; the fields it writes stay in
+  lattice units);
+- the adjoint and exact coherent structures;
+- `RefinedSolver`.
+
+The grid of `sim.solver` has one extra layer of boundary cells on each side
+of a non-periodic axis. The point (0, 0) of the domain is at the lattice
+position `sim.origin`, and `sim.solver.velocity()` includes the boundary
+layers, where `sim.velocity()` does not:
+
+```python
+ids = sim.solver.geometry                   # cell ids, with the boundary layers
+vorticity = sim.solver.vorticity(dx=1.0) / sim.units.dt     # 1/s
+```

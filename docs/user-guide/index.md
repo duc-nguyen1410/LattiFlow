@@ -6,6 +6,7 @@ fresh clone.
 | Guide | Covers |
 |---|---|
 | [LBM fundamentals](../lbm-guide.md) | kinetic theory to the code's time step: lattices, equilibrium, streaming, units, boundaries |
+| [Physical units](../units-guide.md) | the front end that takes metres, seconds and pascals: `Simulation` and `Units`, conversion table, limits |
 | [Collision operators](../collision-guide.md) | BGK, TRT, MRT, HRR and Smagorinsky LES: when to use which, stability and accuracy |
 | [Boundary catalogue](../boundaries/boundary-guide.md) | slip walls, inlet profiles, outlets and scalar fluxes |
 | [Open outlets and moving walls](../boundaries/outflow-guide.md) | pressure vs convective outflow, reflections, moving walls with the local density |
@@ -25,6 +26,7 @@ The guides on exact coherent structures and on the adjoint are under
 :maxdepth: 1
 
 LBM fundamentals <../lbm-guide>
+Physical units <../units-guide>
 Collision operators <../collision-guide>
 ```
 
