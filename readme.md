@@ -12,6 +12,12 @@ driven from Python or C++.</b>
 <img alt="Kokkos 5.1: CUDA and OpenMP" src="https://img.shields.io/badge/Kokkos%205.1-CUDA%20%7C%20OpenMP-informational.svg">
 </p>
 
+<p align="center">
+<b><a href="https://duc-nguyen1410.github.io/LattiFlow/">Documentation</a></b> ·
+<a href="https://pypi.org/project/lattiflow/">PyPI</a> ·
+<a href="CHANGELOG.md">Changelog</a>
+</p>
+
 Lattiflow is a lattice Boltzmann framework for GPUs and CPUs, built on
 [Kokkos](https://kokkos.org). Besides time stepping, it finds steady states and
 periodic orbits, their stability and how they change with a parameter, and
