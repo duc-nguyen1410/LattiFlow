@@ -77,9 +77,12 @@ C++ compiler, CMake and Kokkos 5.1 or newer must be there first. In a conda
 environment (CPU build):
 
 ```bash
-conda install -c conda-forge kokkos cxx-compiler cmake ninja
+conda install -c conda-forge "kokkos=*=h*" cxx-compiler cmake ninja
 pip install lattiflow
 ```
+
+`"kokkos=*=h*"` selects the Kokkos build without CUDA. On a machine with an NVIDIA GPU a plain
+`kokkos` gives the CUDA build, and the install then stops with "Could not find `nvcc`".
 
 There are no ready-made wheels. For a GPU build, build from source.
 :::
