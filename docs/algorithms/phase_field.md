@@ -32,7 +32,7 @@ knows the grid: the uniform solver calls it from
 | flow forcing | $F_i = 3 w_i\,\mathbf{c}_i\cdot\mathbf{F}/\rho$ |
 | flow collision | $g_i^* = g_i - \omega(g_i - g_i^{eq}) + (1 - \omega/2)F_i$ (or TRT / MRT) |
 | interface equilibrium | $h_i^{eq} = f_i^{eq}(\phi, \mathbf{u})$ (`feq()` with $\rho \to \phi$) |
-| interface source | $R_i = w_i\,\mathbf{c}_i\cdot\mathbf{n}\;4\phi(1 - \phi)/W$, $\mathbf{n} = \nabla\phi/|\nabla\phi|$ |
+| interface source | $R_i = w_i\,\mathbf{c}_i\cdot\mathbf{n}\;4\phi(1 - \phi)/W$, $\mathbf{n} = \nabla\phi/\vert\nabla\phi\vert$ |
 | interface collision | $h_i^* = h_i - \omega_\phi(h_i - h_i^{eq}) + (1 - \omega_\phi/2)R_i$ |
 | pressure | $p = p^*\rho c_s^2$ |
 

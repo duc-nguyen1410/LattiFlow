@@ -790,7 +790,7 @@ $W^{-2}$.
 **Result.** The fitted width $W_{fit}$ (least squares of the tanh to the
 lower interface) and the largest deviation from the exact tanh:
 
-| M | t | $tM/W^2$ | $W_{fit}$ | $\max|\phi - \tanh|$ |
+| M | t | $tM/W^2$ | $W_{fit}$ | $\max\vert\phi - \tanh\vert$ |
 |---|---|---|---|---|
 | 0.005 | 100 | 0.03 | 2.13 | 1.4e-1 |
 | 0.005 | 400 | 0.12 | 3.14 | 5.2e-2 |
@@ -805,7 +805,7 @@ three digits), and it has settled by $tM/W^2 \approx 0.5$. Figure 1(a).
 
 Discrete equilibrium after 20 000 steps from the tanh start:
 
-| W | $W_{fit}$ | $\max|\phi-\tanh|$ | $|\mathbf u|_{max}$, ratio 1 | $|\mathbf u|_{max}$, ratio 1000 |
+| W | $W_{fit}$ | $\max\vert\phi-\tanh\vert$ | $\vert\mathbf u\vert_{max}$, ratio 1 | $\vert\mathbf u\vert_{max}$, ratio 1000 |
 |---|---|---|---|---|
 | 3 | 3.07 | 9.4e-3 | 3.2e-7 | 8.3e-10 |
 | 4 | 4.06 | 5.3e-3 | 5.3e-8 | 1.6e-10 |
@@ -863,7 +863,7 @@ fall as $R$ grows.
 **Result.** Relative error of $\Delta p$ against $(d-1)\sigma/R$ (in brackets:
 against $(d-1)\sigma/R_{eff}$), and the largest velocity:
 
-| case | R | error | $|\mathbf u|_{max}$ |
+| case | R | error | $\vert\mathbf u\vert_{max}$ |
 |---|---|---|---|
 | 2D, W 4, ratio 1 | 12 / 16 / 20 / 24 / 32 | −6.1 / −6.6 / −6.8 / −6.9 / −7.0 % (−5.0 / −6.0 / −6.4 / −6.6 / −6.9 %) | 1.9e-6 – 1.6e-6 |
 | 2D, W 4, ratio 1000 | 12 / 16 / 20 / 24 / 32 | −2.6 / −2.1 / −1.5 / −0.8 / +0.8 % (−1.4 / −1.5 / −1.1 / −0.5 / +1.0 %) | 9.2e-9 – 6.0e-9 |

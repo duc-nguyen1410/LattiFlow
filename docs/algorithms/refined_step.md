@@ -41,7 +41,7 @@ $$\tau_L - ½ = 2^L(\tau_0 - ½),\qquad\text{i.e. } \tau_f = 2\tau_c - ½ .$$
 | BGK | $\omega_L = 1/\tau_L$ |
 | TRT | $\omega_+ = 1/\tau_L$; the magic parameter $\Lambda = (\tau_+ - ½)(\tau_- - ½)$ is the **same on every level**, so $\tau_{-,L} = ½ + \Lambda/(\tau_L - ½)$ (wall position and accuracy properties of TRT are those of Λ, independent of τ) |
 | MRT | as TRT for the shear and odd moments; the other even moments keep their fixed rates on every level (as on the regular grid) |
-| Smagorinsky | in each level's lattice units with the level's own cell size as filter width: $\tau = \tfrac12\bigl(\tau_L + \sqrt{\tau_L^2 + 18\sqrt2\,C_s^2|\Pi|/\rho}\bigr)$. The eddy viscosity in physical units is $(C_s\Delta x_L)^2|S|$, so it is smaller on finer levels, as in an LES on any non-uniform grid. |
+| Smagorinsky | in each level's lattice units with the level's own cell size as filter width: $\tau = \tfrac12\bigl(\tau_L + \sqrt{\tau_L^2 + 18\sqrt2\,C_s^2\vert\Pi\vert/\rho}\bigr)$. The eddy viscosity in physical units is $(C_s\Delta x_L)^2\vert S\vert$, so it is smaller on finer levels, as in an LES on any non-uniform grid. |
 
 ## The level loop
 
