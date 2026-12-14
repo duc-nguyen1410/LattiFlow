@@ -12,7 +12,9 @@
 // ends (walls at x = 0 and nx - 1, TRT), Rayleigh-Benard convection
 // (walls in y, a buoyant scalar), and the boundary catalogue: a parabolic
 // inlet profile and a zero-gradient outlet on the slab ends, free and
-// partial slip walls, fixed-flux and Robin scalar walls. Error paths: a bad
+// partial slip walls, fixed-flux and Robin scalar walls. Checkpoint and
+// restart: bit-identical to the run that was not interrupted; a file of
+// another grid or rank count is refused on every rank. Error paths: a bad
 // id in set_geometry throws on every rank; make_refined_solver refuses more
 // than one rank.
 #include <mpi.h>
@@ -237,6 +239,102 @@ void boundary_types() {
   }, false, false);
 }
 
+// Checkpoint and restart: run 60 steps, save, run 40 more. A new solver with
+// the same setup loads the file and runs the 40 steps: the same bits. (With
+// more than one rank the checkpoint is an index file plus one file per rank.)
+void restart() {
+  MPI_Comm comm = MPI_COMM_WORLD;
+  int size = 1;
+  MPI_Comm_size(comm, &size);
+  lattiflow::Config cfg;
+  cfg.lattice = lattiflow::Lattice::D2Q9;
+  cfg.nx = 42;  // not a multiple of 4
+  cfg.ny = 17;
+  cfg.tau = 0.6;
+  cfg.device = device;
+  cfg.mpi_comm = &comm;
+  const auto setup = [](Solver& s) {  // walls in y, a buoyant scalar, a body force
+    const auto [nx, ny, nz] = s.shape();
+    lattiflow::Boundary hot{lattiflow::BoundaryType::Wall}, cold = hot;
+    hot.scalar_bc[0] = cold.scalar_bc[0] = lattiflow::ScalarBC::Value;
+    hot.scalar_value[0] = 1.0;
+    const auto h = s.add_boundary(hot), c = s.add_boundary(cold);
+    std::vector<lattiflow::CellId> ids(std::size_t(s.num_cells()), lattiflow::kFluid);
+    std::vector<double> t(ids.size());
+    for (int x = 0; x < nx; ++x) {
+      ids[std::size_t(x) * ny] = h;
+      ids[std::size_t(x) * ny + ny - 1] = c;
+      for (int y = 0; y < ny; ++y)
+        t[std::size_t(x) * ny + y] = 1.0 - double(y) / (ny - 1) + 0.05 * std::sin(2 * M_PI * x / nx);
+    }
+    s.set_geometry(ids);
+    s.add_scalar(0.05);
+    s.set_scalar(t);
+    s.set_gravity(0.0, -1e-3);
+    s.set_buoyancy(0, 1.0, 0.5);
+    s.set_body_force(1e-5, 0.0);
+  };
+  const auto diff = [](Solver& a, Solver& b) {
+    return std::max({max_diff(a.populations(), b.populations()), max_diff(a.populations(0), b.populations(0)),
+                     max_diff(a.density(), b.density()), max_diff(a.velocity(), b.velocity()),
+                     max_diff(a.scalar(), b.scalar()), std::abs(double(a.time_step() - b.time_step()))});
+  };
+  const std::string file =
+      "test_mpi_" + std::to_string(size) + "_" + lattiflow::to_string(device) + ".chk";
+
+  auto ref = lattiflow::make_solver(cfg);
+  setup(*ref);
+  ref->run(60);
+  ref->save_checkpoint(file);
+  auto sim = lattiflow::make_solver(cfg);
+  setup(*sim);
+  const double d_before = diff(*ref, *sim);
+  sim->load_checkpoint(file);
+  const double d_load = diff(*ref, *sim);
+  ref->run(40);
+  sim->run(40);
+  const double d_run = diff(*ref, *sim);
+  check(d_before > 0, "restart: the state has changed before the save");
+  check(d_load == 0, "restart: the loaded state equals the saved one");
+  const double tol = device == lattiflow::Device::CPU ? 0.0 : 1e-12;  // as in compare()
+  check(d_run <= tol, "restart: the restarted run equals the uninterrupted one");
+
+  // A file that does not fit: every rank throws, none is left waiting.
+  const auto refuses = [&](Solver& s, const std::string& word) {
+    int ok = 0, all = 0;
+    try {
+      s.load_checkpoint(file);
+    } catch (const std::runtime_error& e) {
+      ok = std::string(e.what()).find(word) != std::string::npos;
+    }
+    MPI_Allreduce(&ok, &all, 1, MPI_INT, MPI_MIN, comm);
+    return all == 1;
+  };
+  cfg.nx = 44;
+  auto other = lattiflow::make_solver(cfg);
+  setup(*other);
+  const bool grid = refuses(*other, "nx is 42 in the file but 44");
+  check(grid, "restart: a file of another grid size is refused on every rank");
+  other->run(2);  // collective: would hang if a rank had gone on
+  cfg.nx = 42;
+  cfg.mpi_comm = nullptr;  // one device per process: not the rank layout of the file
+  bool ranks = true;
+  if (size > 1) {
+    auto single = lattiflow::make_solver(cfg);
+    setup(*single);
+    ranks = refuses(*single, "MPI ranks is " + std::to_string(size) + " in the file but 1");
+    check(ranks, "restart: a file of " + std::to_string(size) + " ranks is refused by one device");
+  }
+  if (rank == 0) {
+    std::printf("%-34s ranks %d  max|d| after load %.1e  after 40 more steps %.1e  "
+                "other grid refused: %s  other rank count refused: %s\n",
+                "checkpoint and restart", size, d_load, d_run, grid ? "yes" : "no",
+                size == 1 ? "-" : ranks ? "yes" : "no");
+    std::remove(file.c_str());
+  }
+  if (size > 1) std::remove((file + ".rank" + std::to_string(rank)).c_str());
+}
+
 // Error paths: they must behave the same on every rank (no rank left waiting).
 void errors() {
   // A NaN in the results must fail the comparison.
@@ -308,6 +406,7 @@ int main(int argc, char** argv) {
       poiseuille_x_walls();
       convection();
       boundary_types();
+      restart();
       errors();
     }
   }

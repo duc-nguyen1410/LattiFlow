@@ -50,6 +50,7 @@
 #include "lattiflow/detail/unsteady_adjoint.hpp"
 #include "lattiflow/detail/boundary.hpp"
 #include "lattiflow/detail/boundary_table.hpp"
+#include "lattiflow/detail/checkpoint.hpp"
 #include "lattiflow/detail/collision.hpp"
 #include "lattiflow/detail/derivatives.hpp"
 #include "lattiflow/detail/equilibrium.hpp"
@@ -578,6 +579,129 @@ class KokkosSolver final : public Solver {
     ScalarField& sc = field(s, "set_scalar_diffusivity");
     sc.diffusivity = diffusivity;
     sc.omega = Real(1.0 / (diffusivity / SS::cs2 + 0.5));
+  }
+
+  // ---- checkpoint and restart (checkpoint.hpp, docs/algorithms/checkpoint.md) --
+  // Everything that changes in time; the setup (boundaries, geometry, bodies,
+  // forces) is not in the file.
+  void save_checkpoint(const std::string& path) const override {
+    Kokkos::fence();
+    CheckpointWriter w(path);
+    const std::vector<index_t> bc = boundary_cells();
+    checkpoint_header(w, "regular", lattice_name(S::dim, S::Q), cfg_.nx, cfg_.ny, cfg_.nz,
+                      precision_name(sizeof(Real)), 1);
+    w.header("scalars", static_cast<long long>(scalars_.size()));
+    w.header("phase field", phase_on_ ? "on" : "off");
+    w.header("boundary cells", static_cast<long long>(bc.size()));
+    w.header("immersed bodies", static_cast<long long>(ibm_.size()));
+    w.header("IBM markers", static_cast<long long>(ib_pos_.extent(0)));
+    w.value(std::int64_t(time_step_));
+    save_buffers(w, f_, f_next_, bc);
+    w.array(state_forcing_.f, 3);  // the force of the last step (output_forcing())
+    w.value(state_forcing_.n);
+    w.array(&state_forcing_.b[0][0], std::size_t(kMaxScalars) * 3);
+    for (const ScalarField& sc : scalars_) {
+      save_buffers(w, sc.h, sc.h_next, bc);
+      write_view(w, sc.c);
+    }
+    if (phase_on_) {
+      save_buffers(w, ph_h_, ph_h_next_, bc);
+      write_view(w, ph_phi_);
+      write_view(w, ph_p_);
+      for (const CView& u : ph_u_) write_view(w, u);
+    }
+    for (const IbmBody& b : ibm_) {
+      w.value(b.s);
+      w.array(b.v_last, 3);
+      w.array(b.inertia, 3);
+      w.array(b.dyn.x, 3);
+      w.array(b.dyn.v, 3);
+      w.array(b.dyn.a, 3);
+      w.value(std::uint64_t(b.history.size()));
+      w.array(b.history.data(), b.history.size());
+    }
+    if (!ibm_.empty()) {
+      write_view(w, ib_pos_);
+      write_view(w, ib_pos_used_);
+      write_view(w, ib_force_);
+      for (const CView& f : ib_field_) write_view(w, f);
+    }
+    const bool averages = avg_.sum1.data() != nullptr;
+    w.value(int(averages));
+    if (averages) {
+      w.value(std::uint64_t(avg_.fields.size()));
+      for (const std::string& f : avg_.fields) w.text(f);
+      w.value(avg_.every);
+      w.value(int(avg_.products));
+      w.value(int(avg_.on));
+      w.value(avg_.phase);
+      w.value(std::int64_t(avg_.samples));
+      write_view(w, avg_.shift);
+      write_view(w, avg_.sum1);
+      write_view(w, avg_.sum2);
+    }
+    w.close();
+  }
+
+  void load_checkpoint(const std::string& path) override {
+    CheckpointReader r(path);
+    const std::vector<index_t> bc = boundary_cells();
+    check_header(r, "regular", lattice_name(S::dim, S::Q), cfg_.nx, cfg_.ny, cfg_.nz,
+                 precision_name(sizeof(Real)), 1);
+    r.expect("scalars", static_cast<long long>(scalars_.size()));
+    r.expect("phase field", phase_on_ ? "on" : "off");
+    r.expect("boundary cells", static_cast<long long>(bc.size()));
+    r.expect("immersed bodies", static_cast<long long>(ibm_.size()));
+    r.expect("IBM markers", static_cast<long long>(ib_pos_.extent(0)));
+    time_step_ = r.value<std::int64_t>();
+    load_buffers(r, f_, f_next_, bc, "flow populations");
+    state_forcing_ = forcing();
+    r.array(state_forcing_.f, 3, "force of the last step");
+    state_forcing_.n = r.value<int>();
+    r.array(&state_forcing_.b[0][0], std::size_t(kMaxScalars) * 3, "buoyancy of the last step");
+    for (ScalarField& sc : scalars_) {
+      load_buffers(r, sc.h, sc.h_next, bc, "scalar populations");
+      read_view(r, sc.c, "scalar values");
+    }
+    if (phase_on_) {
+      load_buffers(r, ph_h_, ph_h_next_, bc, "phase-field populations");
+      read_view(r, ph_phi_, "phase field");
+      read_view(r, ph_p_, "pressure");
+      for (const CView& u : ph_u_) read_view(r, u, "velocity");
+    }
+    for (std::size_t k = 0; k < ibm_.size(); ++k) {
+      IbmBody& b = ibm_[k];
+      b.s = r.value<BodyState>();
+      r.array(b.v_last, 3, "body velocity");
+      r.array(b.inertia, 3, "body inertia");
+      r.array(b.dyn.x, 3, "spring displacement");
+      r.array(b.dyn.v, 3, "spring velocity");
+      r.array(b.dyn.a, 3, "spring acceleration");
+      b.history.resize(std::size_t(r.value<std::uint64_t>()));
+      r.array(b.history.data(), b.history.size(), "body history");
+      ib_state_host_(k) = b.s;
+    }
+    if (!ibm_.empty()) {
+      Kokkos::deep_copy(ib_state_, ib_state_host_);
+      read_view(r, ib_pos_, "IBM marker positions");
+      read_view(r, ib_pos_used_, "IBM marker positions");
+      read_view(r, ib_force_, "IBM marker forces");
+      for (const CView& f : ib_field_) read_view(r, f, "IBM force field");
+    }
+    if (r.value<int>() != 0) {  // running averages: as in the run that wrote the file
+      std::vector<std::string> fields(std::size_t(r.value<std::uint64_t>()));
+      for (std::string& f : fields) f = r.text();
+      const int every = r.value<int>();
+      const bool products = r.value<int>() != 0;
+      start_averaging(fields, every, products);
+      avg_.on = r.value<int>() != 0;
+      avg_.phase = r.value<int>();
+      avg_.samples = r.value<std::int64_t>();
+      read_view(r, avg_.shift, "averages (first sample)");
+      read_view(r, avg_.sum1, "averages (sums)");
+      read_view(r, avg_.sum2, "averages (sums of products)");
+    }
+    Kokkos::fence();
   }
 
   // ---- zero-copy views ---------------------------------------------------------
@@ -2164,6 +2288,52 @@ class KokkosSolver final : public Solver {
     }
     for (int a = 0; a < 3; ++a) out[a] += ibm_[b].inertia[a];
     return out;
+  }
+
+  // ---- checkpoint: a pair of population buffers --------------------------------
+  // C-order index of the boundary cells: the cells a time step does not rewrite.
+  std::vector<index_t> boundary_cells() const {
+    auto h = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), flags_);
+    std::vector<index_t> out;
+    for (int x = 0; x < cfg_.nx; ++x)
+      for (int y = 0; y < cfg_.ny; ++y)
+        for (int z = 0; z < cfg_.nz; ++z)
+          if (is_boundary(h(x, y, z))) out.push_back((index_t(x) * cfg_.ny + y) * cfg_.nz + z);
+    return out;
+  }
+
+  // `in` (read by the next step) in full; of `out` only the boundary cells
+  // `bc`: the step writes every other cell of `out` before anything reads it.
+  // Boundary cells keep their values, e.g. the ghost populations of an Outflow.
+  void save_buffers(CheckpointWriter& w, const FView& in, const FView& out,
+                    const std::vector<index_t>& bc) const {
+    write_view(w, in);
+    const int q = int(out.extent(3));
+    std::vector<Real> v(bc.size() * q);
+    if (!bc.empty()) {
+      auto h = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), out);
+      for (std::size_t k = 0; k < bc.size(); ++k) {
+        const int z = bc[k] % cfg_.nz, y = bc[k] / cfg_.nz % cfg_.ny, x = bc[k] / cfg_.nz / cfg_.ny;
+        for (int i = 0; i < q; ++i) v[k * q + i] = h(x, y, z, i);
+      }
+    }
+    w.array(v.data(), v.size());
+  }
+
+  void load_buffers(CheckpointReader& r, const FView& in, const FView& out,
+                    const std::vector<index_t>& bc, const std::string& what) {
+    read_view(r, in, what);
+    const int q = int(out.extent(3));
+    std::vector<Real> v(bc.size() * q);
+    r.array(v.data(), v.size(), what + " in boundary cells");
+    Kokkos::deep_copy(out, in);
+    if (bc.empty()) return;
+    auto h = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), out);
+    for (std::size_t k = 0; k < bc.size(); ++k) {
+      const int z = bc[k] % cfg_.nz, y = bc[k] / cfg_.nz % cfg_.ny, x = bc[k] / cfg_.nz / cfg_.ny;
+      for (int i = 0; i < q; ++i) h(x, y, z, i) = v[k * q + i];
+    }
+    Kokkos::deep_copy(out, h);
   }
 
   std::size_t scalar_bytes() const { return std::size_t(cells_) * (2 * SS::Q + 1) * sizeof(Real); }

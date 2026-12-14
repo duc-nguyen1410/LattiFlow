@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "lattiflow/detail/boundary_table.hpp"
+#include "lattiflow/detail/checkpoint.hpp"
 #include "lattiflow/detail/grid.hpp"
 #include "lattiflow/detail/halo.hpp"
 #include "lattiflow/lattiflow.hpp"
@@ -263,6 +264,34 @@ class MpiSolver final : public Solver {
   void set_tau(double tau) override { s_->set_tau(tau); }
   void set_scalar_diffusivity(int s, double d) override { s_->set_scalar_diffusivity(s, d); }
 
+  // ---- checkpoint: `path` holds the header (global grid, number of ranks), ----
+  // path + ".rank<r>" the state of rank r's slab with its ghost planes.
+  void save_checkpoint(const std::string& path) const override {
+    std::string error;
+    try {
+      s_->save_checkpoint(rank_file(path));
+      if (rank_ == 0) {
+        CheckpointWriter w(path);
+        checkpoint_header(w, "regular", lattice_name(dim(), q()), nx_, ny_, nz_, precision(), size_);
+        w.close();
+      }
+    } catch (const std::exception& e) {
+      error = e.what();
+    }
+    agree(error, "save_checkpoint");
+  }
+  void load_checkpoint(const std::string& path) override {
+    std::string error;
+    try {
+      CheckpointReader r(path);
+      check_header(r, "regular", lattice_name(dim(), q()), nx_, ny_, nz_, precision(), size_);
+      s_->load_checkpoint(rank_file(path));
+    } catch (const std::exception& e) {
+      error = e.what();
+    }
+    agree(error, "load_checkpoint");
+  }
+
   // ---- zero-copy views: the local slab has ghost planes, so not offered ------
   DeviceArray device_populations(int) override { unsupported("device_populations"); }
   DeviceArray device_density() override { unsupported("device_density"); }
@@ -325,6 +354,23 @@ class MpiSolver final : public Solver {
   std::size_t plane() const { return std::size_t(ny_) * nz_; }  // cells per x plane
   std::size_t field_q(int which) const {
     return which < 0 ? std::size_t(q()) : (dim() == 2 ? 5 : 7);
+  }
+
+  std::string rank_file(const std::string& path) const {
+    return path + ".rank" + std::to_string(rank_);
+  }
+  std::string precision() const {
+    return precision_name(cfg_.precision == Precision::Single ? 4 : 8);
+  }
+
+  // An error on one rank is an error on every rank (none waits for the others).
+  void agree(const std::string& error, const char* what) const {
+    int ok = error.empty() ? 1 : 0;
+    MPI_Allreduce(MPI_IN_PLACE, &ok, 1, MPI_INT, MPI_MIN, comm_);
+    if (!ok)
+      throw std::runtime_error(error.empty() ? std::string("lattiflow::") + what +
+                                                   ": failed on another rank (see its message)"
+                                             : error);
   }
 
   // Global C-order array (comps components of nx planes, `block` values per

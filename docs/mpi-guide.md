@@ -405,6 +405,7 @@ through the global arrays:
 | `total_mass`, `total_scalar` | yes | `MPI_Allreduce`; round-off vs one device |
 | `probe`, `run_probes` | yes | owning rank probes, `MPI_Allreduce` |
 | `write_vtk`, `VtkSeries` | yes | rank 0 writes one `.vti`; not with `VtkOptions::extra` |
+| `save_checkpoint`, `load_checkpoint` | yes | one file per rank plus an index file; restart with the same number of ranks (§5.5) |
 | `last_run_seconds`, `last_mlups`, `mpi_rank`, `mpi_size` | yes | slowest rank; all fluid cells |
 
 The boundary rules need only the fluid cell's own populations and the id of
@@ -477,9 +478,37 @@ order, with the same global arrays.
 
 ### 5.5 Checkpoints and restart
 
-There is no checkpoint function. The full state is the populations of the
-flow and of each scalar, and these are available and settable as global
-arrays:
+**Same number of ranks: `save_checkpoint()` and `load_checkpoint()`.**
+
+```cpp
+sim->save_checkpoint("state.chk");   // collective: every rank calls it
+// later, with the same mpirun -n and the same set-up:
+sim->load_checkpoint("state.chk");   // in place of the initial condition
+sim->run(1000);                      // goes on from the saved step, bit for bit
+```
+
+With $P > 1$ ranks the checkpoint is $P + 1$ files: the index file
+`state.chk`, written by rank 0, which holds the global grid and the number
+of ranks, and one file `state.chk.rank<r>` per rank, written by that rank's
+local solver (its slab and both ghost planes, so nothing has to be
+exchanged after loading). All ranks must see the same directory. With one
+rank `make_solver()` returns the single-device solver and the checkpoint is
+the single file `state.chk`.
+
+On load every rank checks the index file and its own file against its
+solver: format version, lattice, global grid size, precision, number of
+ranks, number of scalars, boundary cells of the slab. The result is agreed
+with an `MPI_Allreduce`, so if one rank refuses, **all** ranks throw
+`std::runtime_error` and none is left waiting; the message names the entry,
+for example `MPI ranks is 4 in the file but 2 in this solver`. `time_step()`
+is restored. As on one device, the file does not hold the set-up
+([algorithms/checkpoint.md](algorithms/checkpoint.md)): repeat it before
+loading. `tests/test_mpi.cpp` checks the restart on 1, 2 and 4 ranks and on
+2 GPU ranks (§7.6).
+
+**Another number of ranks: the global arrays.** The full state of what MPI
+supports is the populations of the flow and of each scalar, and these are
+available and settable as global arrays:
 
 ```cpp
 std::vector<double> f = sim->populations(-1);   // (nx, ny, nz, Q), every rank
@@ -495,7 +524,7 @@ than the run that wrote them. What the file does not hold must be set up
 again before `set_populations()`: the geometry and boundaries, porous zones,
 scalars (`add_scalar`), the body force, gravity and buoyancy. §7.3 shows
 that this restart continues bit for bit. `time_step()` is not restored
-(the counter starts again at 0); keep the step count in the file.
+this way (the counter starts again at 0); keep the step count in the file.
 
 ---
 
@@ -797,7 +826,10 @@ no error (§5.3).
 a 3D shear wave along the cut axis, Poiseuille with walls on the slab ends
 and TRT, Rayleigh–Bénard with a buoyant scalar) on 1, 2 and 4 CPU ranks
 and on 2 GPU ranks, against one device, and checks that `write_vtk` writes
-the same bytes. On this build:
+the same bytes. It also checks the checkpoint of §5.5: a channel with a
+buoyant scalar runs 60 steps, saves, runs 40 more; a second solver loads
+the file and runs the 40 steps (max |difference| 0 on the CPU); a file of
+another grid size or rank count is refused on every rank. On this build:
 
 | Test | Ranks | Result | Time |
 |---|---|---|---|
@@ -897,8 +929,8 @@ decomposition. For one large grid on several devices, use the C++ API.
   slower but correct.
 - **`RefinedSolver` silently ignores `mpi_comm`** (§5.3): if `mpi_size()`
   is what you rely on, note that `RefinedSolver` has no such function.
-- **Restart:** repeat the whole set-up before `set_populations()`, and
-  store `time_step()` yourself (§5.5).
+- **Restart:** repeat the whole set-up before `load_checkpoint()` or
+  `set_populations()`; with the latter store `time_step()` yourself (§5.5).
 - **CUDA-aware detection is Open MPI only** (§3.3).
 - **`Config` copies:** `sim->config().mpi_comm` still points to *your*
   `MPI_Comm` variable; it is not used after `make_solver()`, but do not
@@ -944,8 +976,8 @@ None was changed.
    (`MPI_Allgatherv`), not only on rank 0: a 1024³ velocity is 25.8 GB on
    each rank (§5.4).
 6. **`tests/test_mpi.cpp` misses NaN** in its field differences (§7.6).
-7. **`set_populations` does not restore `time_step()`**; there is no
-   checkpoint API (§5.5).
+7. **`set_populations` does not restore `time_step()`**; the checkpoint
+   functions do, but they need the same number of ranks (§5.5).
 8. **`probe()` and the probe series do one `MPI_Allreduce` per value**
    (§5.4); many probes sampled often add many small collectives.
 9. **Python has no MPI.** The bindings do not expose `mpi_comm`; under

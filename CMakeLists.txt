@@ -71,11 +71,14 @@ if(LATTIFLOW_BUILD_TESTS)
   set(LATTIFLOW_TEST_ARGS --kokkos-num-threads=8)
   foreach(t taylor_green boundaries scalar convection refined geometry ibm porous refined_3d collision
             postprocess refined_ibm adjoint unsteady_adjoint scalar_adjoint
-            shape_adjoint)
+            shape_adjoint checkpoint)
     add_executable(test_${t} tests/test_${t}.cpp)
     target_link_libraries(test_${t} PRIVATE lattiflow::lattiflow)
     add_test(NAME ${t} COMMAND test_${t} ${LATTIFLOW_TEST_ARGS})
   endforeach()
+  # With one thread the immersed-boundary cases restart bit for bit too (with
+  # more threads the order of their parallel sums changes from run to run).
+  add_test(NAME checkpoint_serial COMMAND test_checkpoint --kokkos-num-threads=1)
   # The same cases on 1, 2 and 4 ranks (CPU), compared with one device in the
   # same process; plus a GPU smoke test with 2 ranks sharing the GPU.
   if(LATTIFLOW_ENABLE_MPI)

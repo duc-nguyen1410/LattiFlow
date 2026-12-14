@@ -715,6 +715,9 @@ equals $\tfrac12\sum u_{rms}^2$.
 - `averaging_samples` gives the number of samples.
 - Averaging does not change the flow: `run()` with averaging on gives
   bit-identical populations.
+- A checkpoint (§8.1) holds the sums, the shift, the sample count and the
+  settings: after `load_checkpoint()` the averages continue as if the run
+  had not stopped, without a new call to `start_averaging()`.
 
 Part (d) checks the sample counts of this sequence: 50 steps with
 `every=5` (10), stop and 20 steps (10), start again with the same
@@ -842,6 +845,50 @@ strain rate in 3D. Use the parser to load Lattiflow output without VTK.
 
 For a time series use `lattiflow.VtkSeries` (a `.pvd` file that lists the
 snapshots). The refined solver ignores `extra`.
+
+### 8.1 Checkpoint and restart
+
+A VTK file is for looking at a flow; it cannot restart one (it holds
+density and velocity, not the populations). For that there is a second
+kind of output:
+
+```python
+sim.save_checkpoint("state.chk")       # the full state, one binary file
+```
+
+and later, in a solver **built by the same script** (grid, lattice,
+boundaries, geometry, bodies, scalars, forces):
+
+```python
+sim.load_checkpoint("state.chk")       # in place of set_uniform() / set_fields()
+sim.run(1000)                          # goes on from the saved step
+```
+
+The restarted run gives the same bits as a run that did not stop: the
+populations, the step counter (`time_step`), scalars, the phase field,
+immersed bodies with their spring state and `body_history`, the values of
+the convective outflow and the running averages of §6 are all in the file.
+C++ has the same two functions, and so has `RefinedSolver` (all levels).
+With MPI see the [MPI guide §5.5](mpi-guide.md#55-checkpoints-and-restart).
+
+Three things to know:
+
+- The file does not hold the set-up. Its header records lattice, grid
+  size, precision, the numbers of scalars and bodies and the refinement
+  layout, and a solver that differs refuses the file with an error that
+  names the entry (`nx is 64 in the file but 128 in this solver`). What the
+  header cannot see (another wall position with the same number of wall
+  cells, another relaxation time) is your responsibility.
+- The numbers are raw binary in the solver's precision and the machine's
+  byte order. A file moves between CPU and GPU, not between single and
+  double precision.
+- A run with immersed (IBM) bodies on several threads or on a GPU repeats
+  only to round-off, with or without a restart, because the markers add
+  their forces in parallel.
+
+The file layout and the list of what is saved are in
+[algorithms/checkpoint.md](algorithms/checkpoint.md); the tests are
+`tests/test_checkpoint.cpp` and `python/tests/test_checkpoint.py`.
 
 ---
 

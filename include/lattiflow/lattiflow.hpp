@@ -586,6 +586,23 @@ class Solver {
   virtual void set_tau(double tau) = 0;
   virtual void set_scalar_diffusivity(int s, double diffusivity) = 0;
 
+  // ---- checkpoint and restart (docs/algorithms/checkpoint.md) -------------
+  // save_checkpoint() writes everything that changes in time to one binary
+  // file: the time step, the populations of the flow, the scalars and the
+  // phase field, the force of the last step, the state of immersed bodies
+  // and the running averages. To restart, build the solver as before (grid,
+  // boundaries, geometry, bodies, scalars, forces), then call
+  // load_checkpoint() in place of the initial condition: the run continues
+  // exactly as the run that wrote the file would have (bit for bit on the
+  // same build and device). load_checkpoint() throws std::runtime_error that
+  // names what differs if the file does not fit the solver (lattice, grid
+  // size, precision, MPI ranks, ...). The setup itself is not in the file.
+  // The file holds raw numbers in the solver's precision: read it with a
+  // build of the same precision (CPU or GPU). With MPI every rank also
+  // writes path + ".rank<r>", and the restart needs the same number of ranks.
+  virtual void save_checkpoint(const std::string& path) const = 0;
+  virtual void load_checkpoint(const std::string& path) = 0;
+
   // ---- zero-copy views (for CuPy / PyTorch through DLPack) ----------------
   // device_populations(): the stored populations of the flow (field -1) or of
   // scalar `field`, shape (nx, ny, nz, q), in the precision the solver runs

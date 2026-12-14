@@ -40,6 +40,7 @@
 #include <string>
 #include <vector>
 
+#include "lattiflow/detail/checkpoint.hpp"
 #include "lattiflow/detail/level_coupling.hpp"
 #include "lattiflow/detail/refined_blocks.hpp"
 #include "lattiflow/detail/refined_layout.hpp"
@@ -465,6 +466,73 @@ class RefinedKokkosSolver final : public RefinedSolver {
   }
 
   long long time_step() const override { return time_step_; }
+
+  // ---- checkpoint and restart (checkpoint.hpp, docs/algorithms/checkpoint.md) --
+  // Arrays in the order of the views (the same on every device).
+  void save_checkpoint(const std::string& path) const override {
+    require_built("save_checkpoint");
+    Kokkos::fence();
+    CheckpointWriter w(path);
+    checkpoint_header(w, "refined", lattice_name(D, S::Q), cfg_.nx, cfg_.ny, cfg_.nz,
+                      precision_name(sizeof(Real)), 1);
+    w.header("block size", B);
+    w.header("levels", static_cast<long long>(levels_.size()));
+    for (std::size_t L = 0; L < levels_.size(); ++L)
+      w.header("blocks of level " + std::to_string(L), levels_[L].nblocks);
+    w.header("scalars", static_cast<long long>(scalars_.size()));
+    w.header("immersed bodies", ibm_.num_bodies());
+    w.value(std::int64_t(time_step_));
+    w.value(state_force_);  // the force of the last step
+    for (const Level& l : levels_) {
+      w.array(l.coords.data(), l.coords.size());
+      write_view(w, l.cur, false);
+      write_view(w, l.old, false);
+      write_view(w, l.mom_old, false);
+      write_view(w, l.mom_new, false);
+      for (const auto& sc : l.sc) {
+        write_view(w, sc.h, false);
+        write_view(w, sc.h_old, false);
+        write_view(w, sc.c, false);
+      }
+    }
+    ibm_.save(w);
+    w.close();
+  }
+
+  void load_checkpoint(const std::string& path) override {
+    require_built("load_checkpoint");
+    CheckpointReader r(path);
+    check_header(r, "refined", lattice_name(D, S::Q), cfg_.nx, cfg_.ny, cfg_.nz,
+                 precision_name(sizeof(Real)), 1);
+    r.expect("block size", B);
+    r.expect("levels", static_cast<long long>(levels_.size()));
+    for (std::size_t L = 0; L < levels_.size(); ++L)
+      r.expect("blocks of level " + std::to_string(L), levels_[L].nblocks);
+    r.expect("scalars", static_cast<long long>(scalars_.size()));
+    r.expect("immersed bodies", ibm_.num_bodies());
+    time_step_ = r.value<std::int64_t>();
+    state_force_ = r.value<Buoyancy<Real>>();
+    for (std::size_t L = 0; L < levels_.size(); ++L) {
+      Level& l = levels_[L];
+      std::vector<std::array<int, 3>> coords(l.coords.size());
+      r.array(coords.data(), coords.size(), "blocks of level " + std::to_string(L));
+      if (coords != l.coords)
+        r.fail("the blocks of level " + std::to_string(L) +
+               " are not at the same places in the file and in this solver. Build the solver "
+               "with the same refinement as the run that wrote the file, then load it");
+      read_view(r, l.cur, "populations", false);
+      read_view(r, l.old, "populations", false);
+      read_view(r, l.mom_old, "level coupling", false);
+      read_view(r, l.mom_new, "level coupling", false);
+      for (auto& sc : l.sc) {
+        read_view(r, sc.h, "scalar populations", false);
+        read_view(r, sc.h_old, "scalar populations", false);
+        read_view(r, sc.c, "scalar values", false);
+      }
+    }
+    ibm_.load(r);
+    Kokkos::fence();
+  }
 
   // ---- zero-copy views and probes ------------------------------------------
   DeviceArray device_populations(int level, int field) override {

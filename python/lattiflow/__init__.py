@@ -240,6 +240,16 @@ def _run_steps(sim, steps):
         sim._c.run(1)
 
 
+def _load_checkpoint(sim, path):
+    """load_checkpoint(): the state, then the inlet amplitudes of its last step."""
+    sim._c.load_checkpoint(str(path))
+    t = sim.time_step - 1
+    if t >= 0:
+        for id, (fn, args) in sim._amplitudes.items():
+            args[6] = float(fn(t))
+            sim._c.update_boundary(id, *args)
+
+
 def _profile_values(fn, dim, x, y, z):
     """A profile callable's velocity at the points, as a flat (dim * n) array."""
     pts = (x, y) if dim == 2 else (x, y, z)
@@ -755,6 +765,25 @@ class Solver:
     def set_tau(self, tau: float) -> None:
         """Change the relaxation time (viscosity) between runs."""
         self._c.set_tau(float(tau))
+
+    # ---- checkpoint and restart (docs/algorithms/checkpoint.md) -------------
+    def save_checkpoint(self, path) -> None:
+        """Write everything that changes in time to the binary file ``path``:
+        the time step, the populations of the flow, the scalars and the phase
+        field, the force of the last step, immersed bodies and running
+        averages. The setup (boundaries, geometry, bodies, forces) is not in
+        the file. With MPI every rank also writes ``path + ".rank<r>"``."""
+        self._c.save_checkpoint(str(path))
+
+    def load_checkpoint(self, path) -> None:
+        """Continue the run that wrote ``path`` with :meth:`save_checkpoint`.
+        Build the solver with the same script as before (grid, boundaries,
+        geometry, bodies, scalars, forces), then call this in place of the
+        initial condition: the run continues exactly as it would have (bit for
+        bit on the same build and device). Raises ``RuntimeError`` that names
+        what differs if the file does not fit the solver (lattice, grid size,
+        precision, ...). The file holds raw numbers in the solver's precision."""
+        _load_checkpoint(self, path)
 
     # ---- adjoint and design sensitivities (docs/algorithms/adjoint.md) ------
     def set_brinkman(self, alpha) -> None:
@@ -1729,6 +1758,18 @@ class RefinedSolver:
         """Advance ``steps`` level-0 time steps."""
         _run_steps(self, steps)
         return self
+
+    def save_checkpoint(self, path) -> None:
+        """Write everything that changes in time (every level) to the binary
+        file ``path``, like :meth:`Solver.save_checkpoint`."""
+        self._c.save_checkpoint(str(path))
+
+    def load_checkpoint(self, path) -> None:
+        """Continue the run that wrote ``path``, like
+        :meth:`Solver.load_checkpoint`: build the solver as before, up to and
+        including :meth:`build`, then call this in place of the initial
+        condition."""
+        _load_checkpoint(self, path)
 
     def _grid(self, level):
         level = self.num_levels - 1 if level is None else int(level)

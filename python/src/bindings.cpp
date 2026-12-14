@@ -550,6 +550,8 @@ NB_MODULE(_core, m) {
              p.s().set_populations(std::vector<double>(v.data(), v.data() + v.size()), field);
            })
       .def("set_tau", [](PySolver& p, double tau) { p.s().set_tau(tau); })
+      .def("save_checkpoint", [](const PySolver& p, const std::string& path) { p.s().save_checkpoint(path); })
+      .def("load_checkpoint", [](PySolver& p, const std::string& path) { p.s().load_checkpoint(path); })
       .def("set_scalar_diffusivity",
            [](PySolver& p, int s, double d) { p.s().set_scalar_diffusivity(s, d); })
       // zero-copy views (DLPack) and point probes
@@ -853,6 +855,8 @@ NB_MODULE(_core, m) {
       .def_prop_ro("num_fluid_cells", [](const PyRefined& p) { return p.s().num_fluid_cells(); })
       .def_prop_ro("memory_bytes", [](const PyRefined& p) { return p.s().memory_bytes(); })
       .def_prop_ro("time_step", [](const PyRefined& p) { return p.s().time_step(); })
+      .def("save_checkpoint", [](const PyRefined& p, const std::string& path) { p.s().save_checkpoint(path); })
+      .def("load_checkpoint", [](PyRefined& p, const std::string& path) { p.s().load_checkpoint(path); })
       .def_prop_ro("last_mlups", [](const PyRefined& p) { return p.s().last_mlups(); })
       .def_prop_ro("last_run_seconds", [](const PyRefined& p) { return p.s().last_run_seconds(); })
       .def("blocks",
