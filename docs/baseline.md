@@ -21,6 +21,22 @@ job.
 
 The longest single test is `boundaries` (431 s).
 
+### The same suites on a workstation
+
+Run on commit `9265922` under WSL2: one NVIDIA RTX 2000 Ada GPU (16 GB), 8 CPU threads for each
+test. Other builds and tests ran on the machine at the same time, so the times are upper bounds,
+not a speed measurement.
+
+| Suite | Command | Result | Wall time |
+|---|---|---|---|
+| C++ tests | `ctest --test-dir build/release -E python` | 16 of 16 passed | 1152 s |
+| MPI tests | `ctest --test-dir build/mpi -R mpi` | 4 of 4 passed | 14 s |
+| Python tests | `pytest python/tests` | 250 passed, 2 skipped | 223 s |
+
+The longest tests are `boundaries` (367 s), `ibm` (218 s), `refined_3d` (204 s) and `refined`
+(164 s). The two builds took 2703 s (`release`) and 2824 s (`mpi`), with 4 compile jobs each (45 and 47
+build steps).
+
 ## Tests that can be skipped, and why
 
 The log of this run gives the count of skipped tests (4), not their names. The conditions in the
