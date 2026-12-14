@@ -19,6 +19,8 @@ Lattiflow/
 ├── python/lattiflow/adjoint.py       adjoint objectives (pressure drop, dissipation, drag, ...)
 ├── python/lattiflow/shape.py         shape sensitivities: IBM markers, interpolated links, Fourier bodies
 ├── python/lattiflow/optimize.py      topology optimization (density filter, MMA)
+├── python/lattiflow/geometry.py      shapes on the grid: masks, channel, porous media, STL import
+├── python/lattiflow/viz.py           Matplotlib plots (optional): speed, vorticity, streamlines, animation
 ├── python/src/bindings.cpp           nanobind bindings -> lattiflow._core
 ├── python/tests/                     pytest suite (API, physics, VTK read-back, ECS)
 ├── examples/run.cpp                  lattiflow_run: runner / benchmark

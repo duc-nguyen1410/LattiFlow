@@ -16,6 +16,15 @@ All notable changes to Lattiflow are listed here. The format follows
   immersed bodies on a refined grid in 3D, `lattiflow.ecs` on a 3D solver,
   `lattiflow.optimize.topology_optimize` and `lattiflow.heat.heat_topology_optimize`. Results do not
   change. To silence it: `warnings.simplefilter("ignore", lattiflow.ExperimentalWarning)`.
+- `lattiflow.geometry` (Python): masks and cell-id arrays for `Solver.geometry` from shapes on the
+  grid. `rectangle`, `box`, `circle`, `sphere`, `ellipse`, `polygon`; `channel` (walls, inlet and
+  outlet in one call); `porous_media` (random overlapping or packed discs and spheres with a target
+  porosity and a seed); `from_stl` (the library's voxelizer); `porosity`, `as_ids`.
+  Guide: [docs/geometry-guide.md](docs/geometry-guide.md).
+- `lattiflow.viz` (Python): Matplotlib plots of 2D fields. `plot_speed`, `plot_vorticity`,
+  `plot_streamlines`, `plot_scalar`, `plot_convergence`, `animate`, and `vorticity` (NumPy). They
+  take NumPy arrays and the arrays of `device_array`, and return the figure and axes. Matplotlib
+  stays optional: `pip install lattiflow[viz]`. Guide: [docs/viz-guide.md](docs/viz-guide.md).
 
 ### Changed
 - Python error messages for combinations that are not supported now name the combination and say
