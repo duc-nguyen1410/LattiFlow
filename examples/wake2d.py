@@ -15,6 +15,7 @@ import time
 import numpy as np
 
 import lattiflow
+from progress import Progress, run
 
 p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 p.add_argument("--device", default="auto")
@@ -64,12 +65,13 @@ def save_frame(path):
 
 
 solver_s, t0 = 0.0, time.time()
-sim.run(args.warmup)
-solver_s += sim.run_seconds
-print(f"warm-up {args.warmup} steps: {sim.run_seconds:.1f} s ({sim.mlups:.0f} MLUPS)")
+solver_s += run(sim, args.warmup, "warm-up: ")
+print(f"warm-up {args.warmup} steps: {solver_s:.1f} s ({sim.mlups:.0f} MLUPS)")
+progress = Progress(args.frames * args.every, "frames: ")
 for k in range(args.frames):
     sim.run(args.every)
     solver_s += sim.run_seconds
+    progress.update(sim, args.every)
     save_frame(out / f"frame_{k:03d}.png")
     print(f"frame {k + 1}/{args.frames}, step {sim.time_step}", end="\r")
 

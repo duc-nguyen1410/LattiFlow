@@ -1,13 +1,12 @@
-"""Buoyancy-driven flows: Rayleigh-Benard convection and salt fingers.
+"""Salt fingers: warm salty water over cold fresh water (double-diffusive convection).
 
-    python examples/convection.py [--device gpu|cpu] [--precision single|double]
+    python examples/salt_fingers.py [--device gpu|cpu] [--precision single|double]
 
-1. Rayleigh-Benard: a layer heated from below (one scalar, temperature).
-2. Salt fingers: warm salty water over cold fresh water (two scalars). The
-   layer is stably stratified overall (density ratio 2), yet it convects in
-   thin fingers because heat diffuses 4x faster than salt.
+Two scalars (temperature and salinity) with buoyancy. The layer is stably stratified
+overall (density ratio 2), yet it convects in thin fingers because heat diffuses 4x
+faster than salt. Prints a progress line with the speed while it runs.
 
-Saves convection.png (temperature of 1, salinity of 2).
+Saves salt_fingers.png (salinity).
 """
 import argparse
 import time
@@ -15,6 +14,7 @@ import time
 import numpy as np
 
 import lattiflow
+from progress import run
 
 p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 p.add_argument("--device", default="auto")
@@ -41,19 +41,13 @@ def layer(H, nu, scalars):
         sim.set_scalar(cb + (ct - cb) * z + 1e-3 * noise, i)  # conduction profile + noise
     sim.gravity = (0.0, -1.0)
     t0 = time.time()
-    sim.run(args.steps)
+    run(sim, args.steps, "  ")
     print(f"  {sim.shape[0]}x{H}: {args.steps} steps in {time.time() - t0:.1f} s "
           f"({sim.mlups:.0f} MLUPS)")
     return sim
 
 
 H = args.height
-# Rayleigh number Ra = g beta dT H^3 / (nu kappa), dT = 1, g = 1.
-print("Rayleigh-Benard, Ra = 1e5, Pr = 0.71")
-nu, Pr, Ra = 0.02, 0.71, 1e5
-kappa = nu / Pr
-rb = layer(H, nu, [(kappa, Ra * nu * kappa / H**3, 1.0, 0.0)])
-
 # Salinity makes water heavier: negative expansion coefficient.
 print("Salt fingers, Ra_S = 2e5, Lewis number 4, density ratio 2")
 nu, Le, R, RaS = 0.05, 4.0, 2.0, 2e5
@@ -66,15 +60,12 @@ import matplotlib  # noqa: E402
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
-fig, ax = plt.subplots(2, 1, figsize=(10, 5.4))
-ax[0].imshow(rb.scalar()[:, 1:-1].T, origin="lower", cmap="RdBu_r", vmin=0, vmax=1)
-ax[0].set_title("Rayleigh-Bénard convection, Ra = 1e5: temperature (heated from below)")
-ax[1].imshow(sf.scalar(1)[:, 1:-1].T, origin="lower", cmap="viridis", vmin=0, vmax=1)
-ax[1].set_title("Salt fingers: salinity (warm salty water over cold fresh water, "
-                "stable density ratio 2)")
-for a in ax:
-    a.set_xticks([])
-    a.set_yticks([])
+fig, ax = plt.subplots(figsize=(10, 2.9))
+ax.imshow(sf.scalar(1)[:, 1:-1].T, origin="lower", cmap="viridis", vmin=0, vmax=1)
+ax.set_title("Salt fingers: salinity (warm salty water over cold fresh water, "
+             "stable density ratio 2)")
+ax.set_xticks([])
+ax.set_yticks([])
 fig.tight_layout()
-fig.savefig("convection.png", dpi=110)
-print("saved convection.png")
+fig.savefig("salt_fingers.png", dpi=110)
+print("saved salt_fingers.png")

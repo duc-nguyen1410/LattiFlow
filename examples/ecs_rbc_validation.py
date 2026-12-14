@@ -21,6 +21,7 @@ import time
 import numpy as np
 
 import lattiflow
+from progress import run
 from lattiflow import ecs
 
 p = argparse.ArgumentParser()
@@ -70,7 +71,7 @@ res = {"H": H, "tau": args.tau, "steps": steps, "onset": []}
 x = None
 for ra in args.ras:
     s = box(ra)
-    s.run(steps)
+    run(s, steps, f"Ra {ra:g}: ")
     fmap = ecs.FlowMap(s)
     x0 = fmap.state() if x is None else x
     t = time.time()
@@ -102,7 +103,7 @@ log.info(f"Ra_c (linear interpolation of the leading growth rate) = {ra_c:.1f}  
 # 2. roll
 ra = args.ra_roll
 s = box(ra)
-s.run(int(30 * t_diff))
+run(s, int(30 * t_diff), "time stepping: ")
 fmap = ecs.FlowMap(s)
 x_a, nu_a, T_a = fmap.state(), nusselt(s), s.scalar()
 s.run(1)
@@ -110,7 +111,7 @@ x_dns = 0.5 * (x_a + fmap.state())  # 2-step mean removes the odd-even part
 nu_dns, T_dns = 0.5 * (nu_a + nusselt(s)), 0.5 * (T_a + s.scalar())
 dns_res = np.linalg.norm(fmap(x_dns, steps) - x_dns) / np.linalg.norm(x_dns)
 s2 = box(ra)
-s2.run(int(1.5 * t_diff))
+run(s2, int(1.5 * t_diff), "time stepping: ")
 fmap2 = ecs.FlowMap(s2)
 x0 = fmap2.state()
 t = time.time()

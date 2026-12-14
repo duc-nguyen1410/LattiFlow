@@ -16,6 +16,7 @@ import time
 import numpy as np
 
 import lattiflow
+from progress import Progress
 
 p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 p.add_argument("--device", default="auto")
@@ -65,9 +66,11 @@ series = lattiflow.VtkSeries(args.vtk, fields=("density", "velocity", "pressure"
 vtk_every = max(1, (args.steps // every) // 100)
 t0 = time.perf_counter()
 solver_time = 0.0
+progress = Progress(args.steps // every * every)
 for chunk in range(args.steps // every):
     sim.run(every)
     solver_time += sim.run_seconds
+    progress.update(sim, every)
     samples.append(sim.velocity()[1][probe])
     if series is not None and (chunk + 1) % vtk_every == 0:
         series.write(sim)

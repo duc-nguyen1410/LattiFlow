@@ -16,6 +16,7 @@ import argparse
 import numpy as np
 
 import lattiflow
+from progress import run
 
 p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 p.add_argument("--device", default="auto")
@@ -37,7 +38,7 @@ print(sim)
 print(f"Reynolds number {sim.units.reynolds:g}, cell size {sim.units.dx * 1e6:.4g} um, "
       f"time step {sim.units.dt * 1e6:.4g} us, relaxation time {sim.units.tau:.4g}")
 
-sim.run(time=3.0)                     # seconds: three diffusion times h^2 / nu
+run(sim.solver, sim.units.steps(3.0))   # 3 seconds: three diffusion times h^2 / nu
 
 x, y = sim.coordinates()              # cell centres (m)
 u = sim.velocity()[0, 0]              # x velocity across the gap (m/s)

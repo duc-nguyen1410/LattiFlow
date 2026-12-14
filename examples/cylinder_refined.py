@@ -19,6 +19,7 @@ import time
 import numpy as np
 
 import lattiflow
+from progress import Progress
 
 p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 p.add_argument("--device", default="auto")
@@ -74,9 +75,11 @@ sim.geometry = geometry(wall, inlet, outlet, cyl)(x, y)
 sim.set_uniform(1.0, (U, 0))
 px, py = int(probe[0] * s), int(probe[1] * s)
 t, v, run_time = [], [], 0.0
+progress = Progress(args.steps // 50 * 50 * s, "uniform grid: ")
 for k in range(args.steps // 50):
     sim.run(50 * s)
     run_time += sim.run_seconds
+    progress.update(sim, 50 * s)
     if k * 50 >= args.steps // 2:
         t.append(sim.time_step / s)
         v.append(sim.velocity()[1, px, py])
@@ -107,9 +110,11 @@ M = 1  # sample the probe on the level-1 grid
 qx, qy = int(probe[0] * 2), int(probe[1] * 2)
 series = lattiflow.VtkSeries(args.vtk) if args.vtk else None
 t, v, run_time = [], [], 0.0
+progress = Progress(args.steps // 50 * 50, "refined: ")
 for k in range(args.steps // 50):
     ref.run(50)
     run_time += ref.run_seconds
+    progress.update(ref, 50)
     if series is not None and k % max(1, args.steps // 50 // 30) == 0:
         series.write(ref)
     if k * 50 >= args.steps // 2:

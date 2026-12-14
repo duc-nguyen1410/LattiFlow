@@ -19,6 +19,7 @@ import argparse
 import numpy as np
 
 import lattiflow
+from progress import run
 
 p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 p.add_argument("--ustar", type=float, default=5.0, help="reduced velocity U / (f_n D)")
@@ -53,7 +54,7 @@ cyl = sim.add_geometry(
 print(sim, f"Re = {args.re:g}, m* = {args.mstar:g}, U* = {args.ustar:g}, D = {D}")
 
 steps = int(args.periods * D / U)
-sim.run(steps)
+run(sim, steps)
 h = sim.body_history(cyl)
 y = h["displacement"][:, 1] / D
 fy = h["force"][:, 1]

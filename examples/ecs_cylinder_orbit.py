@@ -25,6 +25,7 @@ from pathlib import Path
 import numpy as np
 
 import lattiflow
+from progress import run
 from lattiflow import ecs
 
 p = argparse.ArgumentParser()
@@ -88,7 +89,7 @@ if args.state:  # Floquet multipliers of an orbit found earlier
 
 # ---- 1. shedding by time stepping, period from a probe ------------------------
 t = time.time()
-sim.run(round(args.warmup * steps_per_unit))
+run(sim, round(args.warmup * steps_per_unit), "warm-up: ")
 px, py = int(cx + 3 * D), int(cy)
 every = 4
 signal = []

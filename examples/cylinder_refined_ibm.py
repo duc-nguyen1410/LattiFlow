@@ -14,6 +14,7 @@ import argparse
 import numpy as np
 
 import lattiflow
+from progress import Progress
 
 p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 p.add_argument("--device", default="auto")
@@ -54,8 +55,10 @@ print(f"{sim.num_levels} levels, {len(sim.blocks)} blocks, body on level {sim.bo
       f"tau_0 = {tau0:.4f}, tau_1 = {sim.tau(1):.4f}")
 
 every, t, cd, cl = 10, [], [], []
+progress = Progress(args.steps // every * every)
 for k in range(args.steps // every):
     sim.run(every)
+    progress.update(sim, every)
     (fx, fy), _ = sim.boundary_force(cyl)          # level-0 units, last level-0 step
     t.append((k + 1) * every)
     cd.append(-2 * fx / (U * U * D0) if args.moving else 2 * fx / (U * U * D0))

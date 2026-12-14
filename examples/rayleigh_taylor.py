@@ -13,6 +13,7 @@ import time
 import numpy as np
 
 import lattiflow
+from progress import run
 
 p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 p.add_argument("--device", default="auto")
@@ -52,7 +53,7 @@ def tip(c):
 
 
 for k in range(1, 5):
-    sim.run(int(round(T)))
+    run(sim, int(round(T)), f"t* = {k - 1} to {k}: ")
     # bubble (light fluid rising) at x = 0, spike (heavy fluid falling) at x = L/2
     print(f"t* = {k}: bubble {tip(0):+.3f} L, spike {tip(L // 2):+.3f} L")
     phi = sim.phase()

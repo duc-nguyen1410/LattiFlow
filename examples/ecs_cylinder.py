@@ -19,6 +19,7 @@ from pathlib import Path
 import numpy as np
 
 import lattiflow
+from progress import run
 from lattiflow import ecs
 
 p = argparse.ArgumentParser()
@@ -64,7 +65,7 @@ log.info(f"{sim}  D={D} U={U} Re={args.re} nu={nu:.5f} tau={sim.tau:.4f} "
 
 # ---- initial guess: time stepping from uniform flow ---------------------------
 t = time.time()
-sim.run(round(args.warmup * steps_per_unit))
+run(sim, round(args.warmup * steps_per_unit), "warm-up: ")
 log.info(f"warm-up {args.warmup:g} D/U: {time.time() - t:.1f} s")
 
 fmap = ecs.FlowMap(sim)

@@ -24,6 +24,7 @@ import time
 import numpy as np
 
 import lattiflow
+from progress import Progress, run
 from render3d import render_volume, to_uint8
 
 p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -74,12 +75,13 @@ for i, (kap, beta, cb, ct) in enumerate(scalars):
 sim.gravity = (0.0, 0.0, -1.0)
 
 solver_s, t0 = 0.0, time.time()
-sim.run(warmup)
-solver_s += sim.run_seconds
-print(f"warm-up {warmup} steps: {sim.run_seconds:.1f} s ({sim.mlups:.0f} MLUPS)")
+solver_s += run(sim, warmup, "warm-up: ")
+print(f"warm-up {warmup} steps: {solver_s:.1f} s ({sim.mlups:.0f} MLUPS)")
+progress = Progress(args.frames * every, "frames: ")
 for k in range(args.frames):
     sim.run(every)
     solver_s += sim.run_seconds
+    progress.update(sim, every)
     # temperature (rbc) or salinity (fingers), fluid cells only, saved as uint8
     c = to_uint8(sim.scalar(len(scalars) - 1)[:, :, 1:-1])
     np.save(out / f"field_{k:03d}.npy", c)
