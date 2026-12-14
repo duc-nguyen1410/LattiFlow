@@ -36,6 +36,8 @@ minimum-version = "0.10"
 cmake.build-type = "Release"
 build-dir = "build/python-{wheel_tag}"
 wheel.packages = ["python/lattiflow"]
+wheel.py-api = "cp312"            # one wheel for Python 3.12 and newer (stable ABI); older ones get their own
+install.components = ["python"]   # only the module, not the files of the Kokkos built inside
 sdist.exclude = ["backup", "third_party", "build", "docs", ".github"]
 
 # The C++ examples and tests are not part of the Python package.
@@ -43,6 +45,11 @@ sdist.exclude = ["backup", "third_party", "build", "docs", ".github"]
 LATTIFLOW_BUILD_EXAMPLES = "OFF"
 LATTIFLOW_BUILD_TESTS = "OFF"
 LATTIFLOW_BUILD_PYTHON = "ON"
+# pip install builds its own Kokkos (OpenMP, no GPU), for any processor of the x86-64 family.
+# To use the Kokkos that is installed (a GPU build, or a conda package):
+#   pip install . -C cmake.define.LATTIFLOW_FETCH_KOKKOS=OFF
+LATTIFLOW_FETCH_KOKKOS = "ON"
+LATTIFLOW_NATIVE_CPU = "OFF"
 
 [tool.pytest.ini_options]
 testpaths = ["python/tests"]

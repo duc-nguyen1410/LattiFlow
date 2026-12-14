@@ -24,10 +24,12 @@ unset CFLAGS CXXFLAGS CPPFLAGS DEBUG_CXXFLAGS DEBUG_CFLAGS || true
 ulimit -s unlimited 2>/dev/null || ulimit -s 1048576 2>/dev/null || true
 
 # --no-build-isolation: use the env's scikit-build-core, nanobind and Kokkos.
+# KOKKOS: the Kokkos of the env and code tuned for this machine (plain pip install builds its own).
+KOKKOS="-Ccmake.define.LATTIFLOW_FETCH_KOKKOS=OFF -Ccmake.define.LATTIFLOW_NATIVE_CPU=ON"
 if [ "${1:-}" = "-e" ]; then
-  pip install --no-build-isolation --no-deps -e . \
+  pip install --no-build-isolation --no-deps -e . $KOKKOS \
       -Ceditable.rebuild=true -Cbuild-dir=build/python-editable
 else
-  pip install --no-build-isolation --no-deps .
+  pip install --no-build-isolation --no-deps . $KOKKOS
 fi
 python -c "import lattiflow; print('lattiflow', lattiflow.__version__, 'installed; GPU available:', lattiflow.gpu_available())"

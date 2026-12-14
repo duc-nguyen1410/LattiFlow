@@ -21,6 +21,7 @@ option(LATTIFLOW_BUILD_TESTS "Build the validation tests" ON)
 option(LATTIFLOW_BUILD_PYTHON "Build the Python module lattiflow._core (needs nanobind)" ON)
 option(LATTIFLOW_ENABLE_MPI "MPI domain decomposition of the regular Solver (Config::mpi_comm)" OFF)
 option(LATTIFLOW_CPU_ONLY "Stop if the Kokkos that is found has a GPU backend (set by the cpu preset)" OFF)
+option(LATTIFLOW_FETCH_KOKKOS "Download Kokkos and build it into this build (OpenMP, no GPU) instead of using an installed one; pip install does this" OFF)
 
 # conda-forge CUDA keeps its headers under targets/<arch>/include, where
 # CMake's FindCUDAToolkit (called by Kokkos) does not look by default.
@@ -29,7 +30,29 @@ if(DEFINED ENV{CONDA_PREFIX} AND NOT DEFINED CUDAToolkit_TARGET_DIR
   set(CUDAToolkit_TARGET_DIR "$ENV{CONDA_PREFIX}/targets/x86_64-linux")
 endif()
 
-find_package(Kokkos 5.1 REQUIRED)
+if(LATTIFLOW_FETCH_KOKKOS)
+  # The self-contained CPU build: needs no Kokkos on the machine. Kokkos is compiled as a
+  # static library and linked into liblattiflow; nothing of it is installed.
+  include(FetchContent)
+  # Kokkos needs OpenMP 4.5, which the Microsoft compiler does not have: C++ threads there.
+  if(MSVC)
+    set(Kokkos_ENABLE_THREADS ON CACHE BOOL "" FORCE)
+    set(LATTIFLOW_FETCHED_DEVICES "THREADS;SERIAL")
+  else()
+    set(Kokkos_ENABLE_OPENMP ON CACHE BOOL "" FORCE)
+    set(LATTIFLOW_FETCHED_DEVICES "OPENMP;SERIAL")
+  endif()
+  set(Kokkos_ENABLE_SERIAL ON CACHE BOOL "" FORCE)
+  set(BUILD_SHARED_LIBS OFF)
+  FetchContent_Declare(Kokkos
+    URL https://github.com/kokkos/kokkos/releases/download/5.1.0/kokkos-5.1.0.tar.gz
+    URL_HASH SHA256=7bdbdfc88033ed7d940c7940ed8919e1f2b78a9656c69276beb76ad45c41ec4e)
+  FetchContent_MakeAvailable(Kokkos)
+  set(Kokkos_VERSION 5.1.0)
+  set(Kokkos_DEVICES "${LATTIFLOW_FETCHED_DEVICES}")
+else()
+  find_package(Kokkos 5.1 REQUIRED)
+endif()
 if(LATTIFLOW_CPU_ONLY AND Kokkos_DEVICES MATCHES "CUDA|HIP|SYCL")
   message(FATAL_ERROR "LATTIFLOW_CPU_ONLY (preset cpu) needs a Kokkos without a GPU backend, but the "
     "one in ${Kokkos_DIR} has the devices ${Kokkos_DEVICES}. "
@@ -130,7 +153,7 @@ if(LATTIFLOW_BUILD_PYTHON)
     nanobind_add_module(_core NB_STATIC STABLE_ABI python/src/bindings.cpp)
     target_link_libraries(_core PRIVATE lattiflow::lattiflow)
     if(SKBUILD)
-      install(TARGETS _core LIBRARY DESTINATION lattiflow)
+      install(TARGETS _core LIBRARY DESTINATION lattiflow COMPONENT python)
     else()
       set(LATTIFLOW_PY_DIR "${CMAKE_BINARY_DIR}/python/lattiflow")
       set_target_properties(_core PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${LATTIFLOW_PY_DIR}")
