@@ -17,6 +17,12 @@ All notable changes to Lattiflow are listed here. The format follows
   test or script that validates it and a proposed status for 0.1; the standard features still missing.
 - A documentation site built with Sphinx from the guides in `docs/`, with Python API pages generated
   from the docstrings ([docs/README-site.md](docs/README-site.md) gives the build commands). Not published yet.
+- A physical-units front end over the uniform solver, Python (`lattiflow.units`, decision 19):
+  `Simulation` takes the domain size, viscosity, density and velocities in SI units, chooses the cell
+  size and the time step, checks the lattice velocity and the relaxation time, and returns velocity,
+  pressure, density and forces in SI units; `Units` is the conversion alone
+  ([docs/units-guide.md](docs/units-guide.md), `examples/channel_physical.py`). `Solver` now warns
+  when a boundary or initial velocity is above 0.3 in lattice units; its results do not change.
 
 ### Before the baseline (changes in December 2026 that alter results)
 - `set_uniform` / `set_fields` with a body force store the state so that `velocity()` returns the
