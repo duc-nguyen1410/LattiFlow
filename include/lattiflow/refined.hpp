@@ -129,6 +129,18 @@ class RefinedSolver {
   virtual void run(int steps) = 0;  // level-0 time steps
   virtual long long time_step() const = 0;
 
+  // ---- checkpoint and restart (docs/algorithms/checkpoint.md) -------------
+  // As Solver::save_checkpoint() / load_checkpoint(): everything that changes
+  // in time (time step, populations of every level, the values the level
+  // coupling keeps between steps, scalars, the force of the last step,
+  // immersed bodies) in one binary file. To restart, build the solver as
+  // before, up to and including build(), then call load_checkpoint() in
+  // place of the initial condition. The file must fit the solver (lattice,
+  // grid size, precision, block size, levels, blocks), or load_checkpoint()
+  // throws std::runtime_error that names what differs.
+  virtual void save_checkpoint(const std::string& path) const = 0;
+  virtual void load_checkpoint(const std::string& path) = 0;
+
   // ---- results -------------------------------------------------------------
   // Fields resampled on the uniform grid of `level` (shape nx 2^level x
   // ny 2^level (x nz 2^level), C order like Solver): finer data is averaged,

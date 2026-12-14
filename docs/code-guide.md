@@ -66,6 +66,7 @@ CUDA compiler.
    | `fields.hpp` | initial fields and outputs (ρ, u, point probes, total mass) | §3 |
    | `momentum_exchange.hpp` | force and torque on walls | §12 |
    | `halo.hpp` | MPI slabs, ghost-plane pack / exchange (with `src/mpi.cpp`, [mpi.md](algorithms/mpi.md)) | |
+   | `checkpoint.hpp` | checkpoint files: `CheckpointWriter`, `CheckpointReader`, header check; used by `save_checkpoint()` / `load_checkpoint()` of both solvers ([checkpoint.md](algorithms/checkpoint.md)) | |
    | `phase_field.hpp` | two-phase flow, one cell: gradients, chemical potential, forces, collisions of g and h | §18 |
    | `phase_step.hpp` | two-phase flow: `PhaseSum` and `PhaseStreamCollide` kernels, initial state, outputs | §18 |
    | `derivatives.hpp` | post-processing: grad, div, curl, laplacian, strain rate, Q, λ2, Liutex, Ω, wall shear | §19 |
@@ -210,6 +211,7 @@ feature is used.
 | refinement | `tests/test_refined.cpp`, `test_refined_3d.cpp` | `test_refined.py` | `examples/cylinder_refined.py` |
 | immersed bodies on refined grids | `tests/test_refined_ibm.cpp` | `test_refined_ibm.py` | `examples/cylinder_refined_ibm.py`, `docs/refined_ibm/` |
 | VTK output | | `test_vtk.py` | |
+| checkpoint and restart | `tests/test_checkpoint.cpp`, `tests/test_mpi.cpp` | `test_checkpoint.py` | |
 | MPI domain decomposition | `tests/test_mpi.cpp` | | `docs/mpi/`, guide [mpi-guide.md](mpi-guide.md) |
 | GPU / CPU performance | | `test_device_arrays.py` | `docs/gpu/`, guide [gpu-guide.md](gpu-guide.md) |
 | two-phase flow (phase field) | | `test_multiphase.py` | `examples/rayleigh_taylor.py`, `docs/multiphase/` |

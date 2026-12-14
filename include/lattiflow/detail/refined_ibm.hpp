@@ -37,6 +37,7 @@
 
 #include <Kokkos_Core.hpp>
 
+#include "lattiflow/detail/checkpoint.hpp"
 #include "lattiflow/detail/ibm.hpp"
 #include "lattiflow/detail/refined_blocks.hpp"
 #include "lattiflow/refined.hpp"
@@ -368,6 +369,43 @@ class RefinedIbm {
     for (int a = 0; a < 3; ++a) out[a] = F[a] + b.inertia_sum[a];  // + enclosed fluid
     for (double& v : out) v /= l.nsub;
     return out;
+  }
+
+  // ---- checkpoint: what changes in time (bodies, then markers per level) -----
+  long long num_bodies() const { return static_cast<long long>(bodies_.size()); }
+
+  void save(CheckpointWriter& w) const {
+    for (const Body& b : bodies_) {
+      w.value(b.V);
+      w.value(b.W);
+      w.value(b.s);
+      w.array(b.v_last, 3);
+      w.array(b.inertia_sum, 3);
+    }
+    for (const LevelData& l : lev_) {
+      if (l.bodies.empty()) continue;
+      w.value(l.nsub);
+      write_view(w, l.pos);
+      write_view(w, l.acc);
+      for (const CView& f : l.field) write_view(w, f, false);
+    }
+  }
+
+  void load(CheckpointReader& r) {
+    for (Body& b : bodies_) {
+      b.V = r.value<std::array<double, 3>>();
+      b.W = r.value<std::array<double, 3>>();
+      b.s = r.value<BodyState>();
+      r.array(b.v_last, 3, "body velocity");
+      r.array(b.inertia_sum, 3, "body inertia");
+    }
+    for (LevelData& l : lev_) {
+      if (l.bodies.empty()) continue;
+      l.nsub = r.value<int>();
+      read_view(r, l.pos, "IBM marker positions");
+      read_view(r, l.acc, "IBM marker forces");
+      for (const CView& f : l.field) read_view(r, f, "IBM force field", false);
+    }
   }
 
   // ---- time stepping --------------------------------------------------------

@@ -85,6 +85,7 @@ The force used in steps 3–4 comes from `Forcing::at()`
 | [refined_output.md](refined_output.md) | `detail/refined_output.hpp` | density / velocity / scalar of a block cell; zero-copy views and probes per level |
 | [refined_ibm.md](refined_ibm.md) | `detail/refined_ibm.hpp` | immersed bodies on refined grids (one level per body, block lookup, level-0 units); tutorial: [../refined-ibm-guide.md](../refined-ibm-guide.md) |
 | [vtk.md](vtk.md) | `src/vtk.cpp` | ParaView output |
+| [checkpoint.md](checkpoint.md) | `detail/checkpoint.hpp` | checkpoint and restart: what is saved, the file, the checks on load |
 | [mpi.md](mpi.md) | `src/mpi.cpp`, `detail/halo.hpp` | MPI domain decomposition (slabs in x, ghost planes) |
 | [derivatives.md](derivatives.md) | `detail/derivatives.hpp` | post-processing: derivatives, strain rate, vortex criteria (Q, λ2, Liutex, Ω, Δ), wall shear, stream function |
 | [reductions.md](reductions.md) | `detail/reductions.hpp` | post-processing: integrals, norms, extrema, plane averages, Nusselt numbers, time averages |

@@ -1,0 +1,121 @@
+# Checkpoint and restart — `detail/checkpoint.hpp`
+
+[← index](README.md) · API: `Solver::save_checkpoint`, `Solver::load_checkpoint` (`include/lattiflow/lattiflow.hpp`), the same two in `RefinedSolver` (`refined.hpp`) · tests: `tests/test_checkpoint.cpp`, `tests/test_mpi.cpp`, `python/tests/test_checkpoint.py`
+
+A run can stop and go on later, with the same result as a run that was not
+interrupted: the same bits on the CPU and on the GPU (bodies of the immersed
+boundary method: to round-off, see below).
+
+## How a restart works
+
+1. `save_checkpoint(path)` writes the state that changes in time to one
+   binary file.
+2. Later, **build the solver again with the same script**: grid, lattice,
+   collision, boundaries, geometry, bodies, scalars, forces.
+3. Call `load_checkpoint(path)` in place of the initial condition
+   (`set_uniform`, `set_fields`, ...), then `run()`.
+
+The file holds the state only, not the set-up. A short header describes the
+solver that wrote the file; loading compares it with the solver that reads
+and throws `std::runtime_error` (Python: `RuntimeError`) that names the
+first entry that differs, for example
+
+```
+lattiflow::load_checkpoint: state.chk: nx is 12 in the file but 14 in this solver.
+Build the solver with the same setup as the run that wrote the file, then load it
+```
+
+## What is in the file
+
+| Solver | Header (checked on load) | State |
+|---|---|---|
+| all | format version, solver kind (regular / refined), lattice, `nx`, `ny`, `nz`, precision, MPI ranks | `time_step` |
+| regular (`solver_impl.hpp`) | number of scalars, phase field on/off, number of boundary cells, number of IBM bodies and of their markers | flow populations; the force of the last step; per scalar: populations and the field $C$; phase field: populations, $\phi$, pressure, velocity; per IBM body: position, velocity, angle, the spring-mount state and its history (`body_history`); marker positions and forces, the force field; running averages: settings, shift, sums, sample count |
+| refined (`refined_impl.hpp`, `refined_ibm.hpp`) | block size, number of levels, blocks per level, number of scalars, number of IBM bodies | per level: block coordinates (checked), both population buffers, the moments at the level interfaces of the last coarse step, per scalar both buffers and the field; the force of the last step; IBM bodies and, per level, marker positions, the accumulated marker forces and the force field |
+| MPI (`mpi.cpp`) | the global grid and the number of ranks, in the index file `path` | one file `path.rank<r>` per rank, written by the rank's local solver: its slab and ghost planes |
+
+Not in the file, because the script sets them again: boundary table and
+inlet profiles, geometry and link fractions, relaxation times, porous
+zones, body shapes and spring constants. Work arrays that every step
+rebuilds are left out too, and so is the working data of the adjoint.
+
+**The second population buffer.** The regular solver keeps two buffers and
+swaps them every step. A step writes every fluid cell of the output
+buffer, but not the boundary cells: these keep what an earlier step left
+there (the ghost values of the convective outflow, for one). So the file
+holds the current buffer in full and, of the other buffer, the boundary
+cells only (`save_buffers()` / `load_buffers()`).
+
+**Running averages.** The file brings the settings back: a solver that
+loads a file with averages continues them without a call to
+`start_averaging()` (calling it with the same arguments is fine: it
+resumes). A file without averages leaves the solver's averaging alone.
+
+**Time-dependent inlets.** The step counter is in the file, so a Python
+inlet `amplitude(t)` continues from the right step.
+
+## The file
+
+```
+magic "LATTIFLOW-CHKPT\n" (16 bytes), byte-order mark, format version (uint32 each)
+header entries: name, value   (texts: uint64 length + characters)
+state: numbers as raw bytes; arrays as uint64 count + values
+end mark "CHKPTEND"
+```
+
+- Numbers are in the **precision of the solver** (a single-precision run
+  writes Float32 populations) and in the byte order of the machine. A file
+  loads only into a build with the same precision, byte order and format
+  version; each of these is checked.
+- Regular solver: arrays are in C order, so a file written on the GPU loads
+  on the CPU and back. Refined solver: arrays are in the order of its views,
+  which is the same on both devices.
+- The file is written as `path.tmp` and renamed at the end, so an older
+  checkpoint at `path` stays whole until the new one is complete. A file
+  without the end mark is refused.
+- Size of a regular flow file: the populations, `8 Q` bytes per cell in
+  double precision (D3Q19: 152 MB for $100^3$ cells), half of that in
+  single, plus the same again for the boundary cells only; each scalar adds
+  its own populations and one field. A refined
+  file holds two population buffers per level.
+
+## Errors
+
+All checks of the header run before anything in the solver changes, so a
+refused file leaves the solver as it was. The same holds for a missing
+file, a file that is not a checkpoint, and a truncated one. Only when the
+header fits but an array later in the file has another size (a different
+refinement with the same number of blocks, say) can the load stop half
+way: set the initial condition or load a good file before going on.
+
+With MPI every rank checks the index file, then loads its own file; the
+ranks agree on the result (`agree()` in `mpi.cpp`), so if one rank fails,
+all ranks throw. An error from the index file (other grid, other number of
+ranks) changes nothing. If only one rank's own file is bad or missing, the
+other ranks have loaded theirs: load a good checkpoint or set the initial
+condition before going on.
+
+## Bit-identical, with one exception
+
+`tests/test_checkpoint.cpp` runs n steps, saves, runs m more; a second
+solver loads and runs the m steps. Populations and all reported fields
+agree with max |difference| = 0, on CPU and GPU, and both runs then write
+the same checkpoint bytes.
+
+The exception is a body of the immersed boundary method. Its markers add
+their forces to the grid in parallel (`Kokkos::atomic_add` in `ibm.hpp`),
+so the order of the additions, and with it the last bits, can change
+between two runs of the same program when it uses more than one thread or
+a GPU. A restarted IBM run then agrees with the uninterrupted one as well
+as two uninterrupted runs agree with each other: about $10^{-14}$ after 20
+to 40 steps in the test, with 4 threads and on the GPU (the test allows
+$10^{-10}$ there). With one CPU thread the order is fixed and the restart
+is exact (ctest `checkpoint_serial`).
+
+## Debugging tips
+
+- The error names the header entry: fix that part of the set-up.
+- "N values in the file but M in this solver" after a header that fits:
+  the geometry, the bodies or the refinement differ.
+- To check a restart of your own case, run it once with a save in the
+  middle and once from the file, and compare `populations()`.

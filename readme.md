@@ -134,6 +134,7 @@ the saved fields (to change colours or opacity) without rerunning.
 | Devices | CUDA GPU and OpenMP CPU, **chosen at run time** in the same build |
 | Interfaces | Python package `lattiflow` (NumPy in/out) and C++ library |
 | Output | VTK ImageData (`.vti`, binary) + `.pvd` time series for ParaView / VisIt |
+| Checkpoint and restart | `save_checkpoint()` / `load_checkpoint()`: the full state in one binary file; a restarted run continues bit for bit; both solvers and MPI ([how](#checkpoint-and-restart)) |
 | Validation | Taylor–Green, Poiseuille, Couette, lid-driven cavity (Ghia), inlet/outlet channel, cylinder shedding; scalar diffusion, advection–diffusion, conduction, conservation; heated cavity (de Vahl Davis), Rayleigh–Bénard and salt-finger onset; Laplace law, layered Poiseuille, Rayleigh–Taylor, rising bubble (Hysing) |
 
 ## Installation
@@ -444,6 +445,60 @@ extra cell array `level` colours the refinement. The size is at most that of
 a uniform grid at the finest level (when the refinement is spread over the
 whole domain), usually far less. Try
 `python examples/cylinder_refined.py --vtk results/cyl`.
+
+## Checkpoint and restart
+
+A run can stop and go on later. `save_checkpoint(path)` writes the state
+that changes in time; a new solver, **built with the same script**, calls
+`load_checkpoint(path)` in place of the initial condition and continues with
+the same bits as a run that was not interrupted:
+
+```python
+import numpy as np
+import lattiflow
+
+def channel():                                 # the set-up, the same for both runs
+    sim = lattiflow.Solver((64, 34), tau=0.8)
+    ids = np.zeros(sim.shape, np.uint8)
+    ids[:, 0] = ids[:, -1] = sim.add_boundary("wall")
+    sim.geometry = ids
+    sim.body_force = (1e-5, 0)
+    return sim
+
+sim = channel()
+sim.run(500)
+sim.save_checkpoint("state.chk")               # the state after 500 steps
+sim.run(500)
+
+again = channel()                              # later, or in another program
+again.load_checkpoint("state.chk")             # in place of set_uniform() / set_fields()
+again.run(500)
+print(again.time_step, np.abs(again.velocity() - sim.velocity()).max())   # 1000 0.0
+```
+
+In C++ the two functions have the same names (`sim->save_checkpoint("state.chk")`),
+for `Solver` and `RefinedSolver`.
+
+- The file holds the state only: populations of the flow, of the scalars and
+  of the phase field, the step counter, immersed bodies (positions,
+  velocities, spring state and history), the convective outflow's values,
+  running averages, and for the refined solver every level. The set-up
+  (geometry, boundaries, bodies, forces) comes from your script.
+- A header records lattice, grid size, precision, number of scalars and
+  bodies, the refinement layout and the number of MPI ranks. A file that does
+  not fit is refused with an error that names the entry, e.g.
+  `nx is 64 in the file but 128 in this solver`.
+- The numbers are raw binary in the solver's precision: a file loads on CPU
+  or GPU, but only into the same precision (single or double) and byte order.
+  Size of a flow file: 8 Q bytes per cell in double, e.g. 152 MB for 100³
+  cells of D3Q19.
+- With MPI the file is `path` plus one `path.rank<r>` per rank; restart with
+  the same number of ranks ([MPI guide §5.5](docs/mpi-guide.md#55-checkpoints-and-restart)).
+- Bodies of the immersed boundary method add their forces in parallel, so
+  with several threads or on a GPU such a run repeats only to round-off
+  (with or without a restart).
+
+Details: [docs/algorithms/checkpoint.md](docs/algorithms/checkpoint.md).
 
 ## Post-processing
 
@@ -1447,6 +1502,7 @@ Lattiflow/
 ├── tests/test_unsteady_adjoint.cpp   validation: N-step dot-product tests, checkpointing schedule and gradient
 ├── tests/test_scalar_adjoint.cpp     validation: scalar / buoyancy adjoint dot-product tests
 ├── tests/test_shape_adjoint.cpp      validation: shape adjoint dot-product tests (markers, links)
+├── tests/test_checkpoint.cpp         validation: checkpoint and restart, bit for bit (both solvers)
 ├── scripts/setup_wsl_env.sh          one-time: conda env + Kokkos build
 ├── scripts/build.sh                  configure + build + test (add `release --no-test` to skip tests)
 ├── scripts/install_python.sh         pip install the Python package into the env (-e: editable)
