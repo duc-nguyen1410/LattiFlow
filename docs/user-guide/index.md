@@ -19,7 +19,8 @@ fresh clone.
 | [MPI](../mpi-guide.md) | slab decomposition, halo exchange, running on several ranks |
 
 The guides on exact coherent structures and on the adjoint are under
-[Workflows](../workflows/index.md).
+[Workflows](../workflows/index.md). Which features are stable and which are
+experimental is on the [feature status](../feature-status.md) page.
 
 ```{toctree}
 :caption: Fundamentals

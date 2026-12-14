@@ -4,6 +4,25 @@ All notable changes to Lattiflow are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [semantic versioning](https://semver.org/). The first release is 0.1.0.
 
+## Unreleased (towards 0.2.0)
+
+### Added
+- A feature status page ([docs/feature-status.md](docs/feature-status.md)): the stable features, the
+  experimental features and what is not included, each with the solver, the interface and the test
+  that backs it.
+- Python: a notice the first time an experimental feature is used in a session, as a warning of the
+  new category `lattiflow.ExperimentalWarning`. It is given once per feature and names the status
+  page. It is given for Smagorinsky LES, spring-mounted bodies in 3D, buoyant convection in 3D,
+  immersed bodies on a refined grid in 3D, `lattiflow.ecs` on a 3D solver,
+  `lattiflow.optimize.topology_optimize` and `lattiflow.heat.heat_topology_optimize`. Results do not
+  change. To silence it: `warnings.simplefilter("ignore", lattiflow.ExperimentalWarning)`.
+
+### Changed
+- Python error messages for combinations that are not supported now name the combination and say
+  what to use instead: `unsteady_adjoint` with scalar objective terms; `ecs.tangent`,
+  `ecs.vector_jacobian` and `ecs.optimal_perturbation` on a solver with scalars; the sum of two
+  `adjoint.Objective` with two velocity targets, forces on two boundaries or two boundary fluxes.
+
 ## 0.1.1 (2026-12-14)
 
 ### Added

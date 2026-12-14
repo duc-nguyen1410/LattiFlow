@@ -48,15 +48,23 @@ class Objective:
             return p if q is None else p + q
 
         if self.u_target is not None and other.u_target is not None:
-            raise ValueError("Objective: only one velocity target term")
+            raise ValueError("Objective: the sum of two velocity-target terms is not supported "
+                             "(one u_target per objective). Run the adjoint once for each "
+                             "objective and add the gradients.")
         if self.force_id and other.force_id and self.force_id != other.force_id:
-            raise ValueError("Objective: only one force term")
+            raise ValueError(
+                f"Objective: the sum of forces on two boundaries (ids {self.force_id} and "
+                f"{other.force_id}) is not supported (one boundary id per objective). Run the "
+                "adjoint once for each and add the gradients.")
         fd = np.add(self.force_direction, other.force_direction) if (
             self.force_id and other.force_id) else (
             self.force_direction if self.force_id else other.force_direction)
         if self.flux_id and other.flux_id and (self.flux_id, self.flux_scalar) != (
                 other.flux_id, other.flux_scalar):
-            raise ValueError("Objective: only one boundary flux term")
+            raise ValueError(
+                "Objective: the sum of boundary fluxes on two boundaries or of two scalars is not "
+                "supported (one boundary id and one scalar per objective). Run the adjoint once "
+                "for each and add the gradients.")
         fs = self.flux_scale * bool(self.flux_id) + other.flux_scale * bool(other.flux_id)
         return Objective(add(self.a, other.a), add(self.b, other.b), add(self.c, other.c),
                          self.u_target if self.u_target is not None else other.u_target,

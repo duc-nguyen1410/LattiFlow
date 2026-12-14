@@ -1289,7 +1289,8 @@ parameters, limitations, references and code location;
 and what happens in one time step; [docs/algorithms/](docs/algorithms/README.md)
 has one page per source file with flowcharts and debugging tips.
 
-**Project status.** [CHANGELOG.md](CHANGELOG.md) lists the changes that alter
+**Project status.** [docs/feature-status.md](docs/feature-status.md) lists the
+stable and the experimental features and what is not included. [CHANGELOG.md](CHANGELOG.md) lists the changes that alter
 results; [docs/known-issues.md](docs/known-issues.md) lists known issues and
 limits with the test or guide for each; [docs/decisions.md](docs/decisions.md)
 records the decisions on scope and design; [docs/baseline.md](docs/baseline.md)

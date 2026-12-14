@@ -122,6 +122,9 @@ class FlowMap:
         self.solver = solver
         self.fields = [-1] + list(range(solver.num_scalars))
         geometry = self._geometry = solver.geometry
+        if geometry.ndim == 3:
+            from . import _experimental  # noqa: PLC0415
+            _experimental("lattiflow.ecs on a 3D solver")
         if closed is None:
             open_ids = list(getattr(solver, "_open_ids", ()))
             closed = not _np.isin(geometry, open_ids).any()
@@ -298,7 +301,10 @@ def jacobian_vector(fmap, x, v, steps, fx=None, eps=1e-7):
 def _full(fmap, v):
     """Flow state v (active cells) as populations on the full grid, 0 elsewhere."""
     if len(fmap.fields) > 1:
-        raise NotImplementedError("the exact tangent and adjoint cover the flow only (no scalars)")
+        raise NotImplementedError(
+            "tangent, vector_jacobian and optimal_perturbation are not implemented for a solver "
+            "with scalars: the exact tangent and adjoint cover the flow only. Use "
+            "jacobian_vector (finite differences) for a state with scalars.")
     p = _np.zeros(fmap._full[-1].shape)
     p[fmap.active] = _host(v).reshape(-1, p.shape[-1])
     return p

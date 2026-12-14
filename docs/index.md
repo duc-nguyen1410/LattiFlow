@@ -117,6 +117,9 @@ interfaces.
 
 ## What is in it
 
+The [feature status](feature-status.md) page lists which features are stable,
+which are experimental, and what is not included.
+
 ::::{grid} 1 2 3 3
 :gutter: 3
 
