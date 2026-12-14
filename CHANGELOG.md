@@ -4,6 +4,26 @@ All notable changes to Lattiflow are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [semantic versioning](https://semver.org/). The first release is 0.1.0.
 
+## 0.1.1 (2026-12-14)
+
+### Added
+- Ready-made wheels on PyPI for Linux (x86-64, also under WSL2), Python 3.10 and newer:
+  `pip install lattiflow` needs no compiler, no conda and no Kokkos. CPU build (OpenMP), Kokkos 5.1.0
+  inside. The workflow `release.yml` builds them and runs the Python tests on each.
+
+### Changed
+- `pip install` from the source package now downloads Kokkos 5.1.0 and builds it into the module
+  (CMake option `LATTIFLOW_FETCH_KOKKOS`), instead of needing an installed Kokkos. To build against an
+  installed Kokkos (a GPU build, a conda package): `pip install . -C cmake.define.LATTIFLOW_FETCH_KOKKOS=OFF`;
+  `scripts/install_python.sh` does this.
+- pip builds no longer use `-march=native` (0.1.0 did, so a module built on one machine could stop with
+  "illegal instruction" on another). `scripts/install_python.sh` and the CMake presets still tune for
+  the build machine.
+
+### Fixed
+- 0.1.0: `pip install lattiflow` on a machine with an NVIDIA GPU and conda's CUDA build of Kokkos
+  stopped with "Could not find `nvcc`". The default pip build no longer looks for an installed Kokkos.
+
 ## 0.1.0 (2026-12-14)
 
 First release. It was tagged at the owner's request before the 0.1 checklist was complete: there is no

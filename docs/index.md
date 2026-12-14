@@ -72,19 +72,17 @@ Each step is explained in [Installation](getting-started/installation.md).
 :::
 
 :::{tab-item} pip
-The package on PyPI is the source code: `pip` compiles it on your machine, so a
-C++ compiler, CMake and Kokkos 5.1 or newer must be there first. In a conda
-environment (CPU build):
-
 ```bash
-conda install -c conda-forge "kokkos=*=h*" cxx-compiler cmake ninja
 pip install lattiflow
 ```
 
-`"kokkos=*=h*"` selects the Kokkos build without CUDA. On a machine with an NVIDIA GPU a plain
-`kokkos` gives the CUDA build, and the install then stops with "Could not find `nvcc`".
+This is the CPU build (OpenMP). On Linux and on Windows with WSL2, for Python 3.10
+and newer on x86-64 processors, pip installs a ready-made wheel: no compiler, no
+conda and no Kokkos are needed. On other systems pip compiles the code, which
+needs a C++20 compiler and takes several minutes; it downloads Kokkos itself.
 
-There are no ready-made wheels. For a GPU build, build from source.
+The wheel is built for any x86-64 processor, so it is somewhat slower than a
+build from source tuned for your machine. For a GPU build, build from source.
 :::
 
 :::{tab-item} conda
