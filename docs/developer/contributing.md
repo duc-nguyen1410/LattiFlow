@@ -21,6 +21,14 @@ conda activate LattiFlow
 ctest --test-dir build/mpi -R mpi --output-on-failure
 ```
 
+**Continuous integration.** On every push to `development` and `main` and on every pull request to
+them, the workflow `.github/workflows/ci.yml` builds Lattiflow without a GPU (4 CPUs) and runs the
+short C++ suites (`ctest -LE long`), the Python tests and, in a second job, the MPI tests on 1, 2
+and 4 ranks. It takes about 25 minutes. It has no GPU job, because the runners have no GPU: the
+Python tests that need a GPU are skipped there, and pytest lists them. The five long suites
+(`refined`, `refined_3d`, `refined_ibm`, `geometry`, `ibm`, CTest label `long`), all GPU cases and
+the examples run only on a developer's machine: run the full `ctest` there before a release.
+
 ## Where things are
 
 [Reading the code](../code-guide.md) explains how the source is organised;

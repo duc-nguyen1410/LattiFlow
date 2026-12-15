@@ -27,6 +27,11 @@ All notable changes to Lattiflow are listed here. The format follows
   stays optional: `pip install lattiflow[viz]`. Guide: [docs/viz-guide.md](docs/viz-guide.md).
 - Examples: a progress line about every two seconds while a script runs (step, speed in MLUPS, time
   passed, time left), from the helper `examples/progress.py`.
+- Continuous integration: the workflow `ci.yml` builds Lattiflow without a GPU on every push to
+  `development` and `main` and on every pull request to them, and runs the short C++ tests, the
+  Python tests and, in a second job with MPI, the MPI tests. It has no GPU job.
+- CTest label `long` on the five long C++ suites (`refined`, `refined_3d`, `refined_ibm`, `geometry`,
+  `ibm`). `ctest` still runs every test; `ctest -LE long` runs the short set.
 
 ### Changed
 - Python error messages for combinations that are not supported now name the combination and say

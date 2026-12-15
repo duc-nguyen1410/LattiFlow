@@ -108,6 +108,9 @@ if(LATTIFLOW_BUILD_TESTS)
     target_link_libraries(test_${t} PRIVATE lattiflow::lattiflow)
     add_test(NAME ${t} COMMAND test_${t} ${LATTIFLOW_TEST_ARGS})
   endforeach()
+  # The long suites. A plain ctest still runs them; the short set (continuous
+  # integration) is: ctest -LE long
+  set_tests_properties(refined geometry ibm refined_3d refined_ibm PROPERTIES LABELS long)
   # With one thread the immersed-boundary cases restart bit for bit too (with
   # more threads the order of their parallel sums changes from run to run).
   add_test(NAME checkpoint_serial COMMAND test_checkpoint --kokkos-num-threads=1)

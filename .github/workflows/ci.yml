@@ -1,0 +1,91 @@
+# Builds Lattiflow without a GPU (Kokkos with OpenMP) and runs the short tests:
+# the C++ suites without the label "long" (ctest -LE long) and the Python tests.
+# A second job builds with MPI and runs the MPI tests.
+# Not covered: the GPU (the runners have none), the five long C++ suites, the examples.
+# The first job uses an installed Kokkos, kept in the cache; the second one builds Kokkos
+# inside the build, so both ways of finding Kokkos are checked.
+# The runner has 4 CPUs. No program may start more OpenMP threads than that:
+# with more threads than CPUs it runs several times slower.
+name: ci
+
+on:
+  push:
+    branches: [main, development]
+  pull_request:
+    branches: [main, development]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  KOKKOS_VERSION: 5.1.0
+  KOKKOS_SHA256: 7bdbdfc88033ed7d940c7940ed8919e1f2b78a9656c69276beb76ad45c41ec4e
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # scipy, vtk and matplotlib are optional: without them their tests are skipped.
+      - run: pip install numpy scipy nanobind pytest vtk matplotlib
+      - id: compiler
+        run: echo "version=$(g++ -dumpfullversion)" >> "$GITHUB_OUTPUT"
+      # Kokkos is built once and kept: installed in ~/kokkos, OpenMP + Serial.
+      - id: kokkos
+        uses: actions/cache@v4
+        with:
+          path: ~/kokkos
+          key: kokkos-${{ env.KOKKOS_VERSION }}-openmp-${{ runner.os }}-gcc-${{ steps.compiler.outputs.version }}
+      - name: Build Kokkos
+        if: steps.kokkos.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL -o kokkos.tar.gz "https://github.com/kokkos/kokkos/releases/download/$KOKKOS_VERSION/kokkos-$KOKKOS_VERSION.tar.gz"
+          echo "$KOKKOS_SHA256  kokkos.tar.gz" | sha256sum -c -
+          tar -xzf kokkos.tar.gz
+          cmake -S "kokkos-$KOKKOS_VERSION" -B kokkos-build \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$HOME/kokkos" \
+            -DCMAKE_CXX_STANDARD=20 -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+            -DKokkos_ENABLE_SERIAL=ON -DKokkos_ENABLE_OPENMP=ON
+          cmake --build kokkos-build -j 4
+          cmake --install kokkos-build
+      - name: Configure
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DKokkos_ROOT="$HOME/kokkos" \
+            -DLATTIFLOW_CPU_ONLY=ON -DLATTIFLOW_TEST_THREADS=4
+      - name: Build
+        run: cmake --build build -j 4
+      - name: C++ tests (short set)
+        run: ctest --test-dir build -LE long -E "^python$" --output-on-failure
+      - name: Python tests
+        env:
+          PYTHONPATH: ${{ github.workspace }}/build/python
+          LATTIFLOW_NUM_THREADS: 4
+        run: python -m pytest -q -rs python/tests
+
+  # Kokkos is downloaded and built inside this build (LATTIFLOW_FETCH_KOKKOS), and only
+  # the MPI test program is built. The tests use 1, 2 and 4 ranks with 2 threads each.
+  mpi:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libopenmpi-dev openmpi-bin
+      # --oversubscribe: Open MPI counts fewer cores on the runner than the 4 ranks of the largest test.
+      - name: Configure
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DLATTIFLOW_FETCH_KOKKOS=ON \
+            -DLATTIFLOW_ENABLE_MPI=ON -DLATTIFLOW_BUILD_PYTHON=OFF -DLATTIFLOW_BUILD_EXAMPLES=OFF \
+            -DMPIEXEC_PREFLAGS="--oversubscribe;--bind-to;none"
+      - name: Build
+        run: cmake --build build -j 4 --target test_mpi
+      - name: MPI tests
+        run: ctest --test-dir build -R mpi --output-on-failure
