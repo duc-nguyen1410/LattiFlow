@@ -974,7 +974,8 @@ class Solver:
         the time step, the populations of the flow, the scalars and the phase
         field, the force of the last step, immersed bodies and running
         averages. The setup (boundaries, geometry, bodies, forces) is not in
-        the file. With MPI every rank also writes ``path + ".rank<r>"``."""
+        the file. (The C++ solver with MPI on more than one rank also writes
+        ``path + ".rank<r>"`` on every rank; this Python module has no MPI.)"""
         self._c.save_checkpoint(str(path))
 
     def load_checkpoint(self, path) -> None:

@@ -394,15 +394,16 @@ through the global arrays:
 |---|---|---|
 | D2Q9, D3Q19, D3Q27; double and single precision | yes | |
 | BGK, TRT, MRT; Smagorinsky LES | yes | all local to a cell |
-| walls, moving walls, velocity inlets, pressure outlets | yes | ids in `set_geometry()`; `update_boundary()` on every rank |
+| walls, moving walls, velocity inlets (also with a profile, `set_boundary_profile`), pressure outlets, free slip, partial slip, zero-gradient outlets | yes | ids in `set_geometry()`; `update_boundary()` on every rank; not the convective outflow (§5.2) |
 | body force (`set_body_force`) | yes | uniform |
 | scalars (up to 4), all scalar boundary rules | yes | each scalar is exchanged like the flow |
 | buoyancy (`set_gravity`, `set_buoyancy`) | yes | uses the cell's own $C_s$ |
+| scalar source terms (`set_scalar_source`), sponge layers (`set_sponge`) | yes | per-cell fields are global arrays, scattered; test case `source_sponge` in `tests/test_mpi.cpp` |
 | porous zones (`add_porous`) | yes | ids in `set_geometry()` |
 | `set_uniform`, `set_fields`, `set_scalar`, `set_scalar_uniform`, `set_populations` | yes | global arrays, scattered |
 | `set_tau`, `set_scalar_diffusivity` | yes | |
 | `density`, `velocity`, `scalar`, `pressure`, `populations`, `geometry` | yes | gathered: the global array on every rank |
-| `total_mass`, `total_scalar` | yes | `MPI_Allreduce`; round-off vs one device |
+| `total_mass`, `total_scalar` | yes | `MPI_Allreduce`; round-off vs one device; with a source term or a sponge target on the scalar, `total_scalar` sums the scalar values (§5.4) |
 | `probe`, `run_probes` | yes | owning rank probes, `MPI_Allreduce` |
 | `write_vtk`, `VtkSeries` | yes | rank 0 writes one `.vti`; not with `VtkOptions::extra` |
 | `save_checkpoint`, `load_checkpoint` | yes | one file per rank plus an index file; restart with the same number of ranks (§5.5) |
@@ -417,7 +418,8 @@ plane.
 ### 5.2 Throws an error
 
 Checked in the code (`mpi.cpp`) and by running every call on 2 ranks
-(§7.5). All throw `std::runtime_error` on every rank, so a program that
+(§7.5; the rows of the convective outflow and of HRR are from the code
+only, they are not in that run). All throw `std::runtime_error` on every rank, so a program that
 catches the error can go on:
 
 | Call | Message ends with | Why |
@@ -430,20 +432,25 @@ catches the error can go on:
 | `reduce` and the helpers `kinetic_energy`, `enstrophy`, `reynolds_number`, `buoyancy_flux`; `nusselt` | "not available ... yet" | not ported |
 | `start_averaging`, `stop_averaging`, `reset_averaging`, `time_covariance` | "not available ... yet" | not ported |
 | `write_vtk` with `VtkOptions::extra` non-empty | (from `derived`) | the extra fields are `derived()` |
+| `add_boundary`, `update_boundary` with `BoundaryType::Outflow` (convective outflow) | "not available ... yet" | its ghost populations live in the boundary cells and are not exchanged |
+| `make_solver()` with `Collision::HRR` on more than one rank | "not available ... yet" | the HRR strain stencil reaches two cells next to walls; the slabs have one ghost plane |
 
 `has_phase_field()` returns false and `averaging_samples()` returns 0.
 `make_solver()` itself throws `std::invalid_argument` when
 `Config::mpi_comm` is set but Lattiflow was built without MPI, and
 `std::runtime_error` when MPI has not been initialised.
+`make_refined_solver()` throws `std::invalid_argument` when
+`Config::mpi_comm` has more than one rank: the refined solver is not
+decomposed ([`src/refined.cpp`](../src/refined.cpp)). A communicator of
+one rank is accepted.
 
-**Not implemented at all**, so nothing to throw: HRR and cumulant
-collisions (Lattiflow has BGK, TRT and MRT only, `enum class Collision`).
+**Not implemented at all**, so nothing to throw: cumulant collisions
+(`enum class Collision` has BGK, TRT, MRT and HRR).
 
 ### 5.3 Not covered by MPI, without an error
 
 | What | What happens | See |
 |---|---|---|
-| `make_refined_solver()` with `Config::mpi_comm` set | the field is **ignored**: every rank builds and runs the whole refined grid | §7.5, §10 |
 | the Python module | has no `mpi_comm`: under `mpirun` every rank runs its own full, independent solver | §8.2 |
 | the ECS layer (`lattiflow/ecs.py`) and the adjoint demo | Python only, so as above | |
 
@@ -462,6 +469,9 @@ order, with the same global arrays.
 - **Sums.** `total_mass()` and `total_scalar(s)` copy the local
   populations to the host, add those of the interior non-boundary cells
   (porous cells count, as on one device) and `MPI_Allreduce` the sum.
+  With a source term or a sponge target on scalar `s` the value is not
+  the sum of the populations, so `total_scalar(s)` sums the scalar values
+  of the same cells instead.
 - **Probes.** The rank that owns a probed cell computes it on its device,
   the others contribute zeros, and an `MPI_Allreduce` (sum) gives every rank
   all values. Adding zeros changes no bits (§7.1, column `d_probe`).
@@ -809,27 +819,39 @@ on how many ranks it was thrown. Then it shows two traps.
 | `start_averaging`, `stop_averaging`, `reset_averaging`, `time_covariance` | throws "… not available with MPI (Config::mpi_comm) yet; use one device.", on 2 of 2 ranks |
 | `write_vtk` with `extra` fields | throws "… not available with MPI (Config::mpi_comm) yet; use one device.", on 2 of 2 ranks |
 | `probe`, `pressure()`, plain `write_vtk` | work (`probe` → ρ = 1.000000, `pressure()` of size 1464 = 61 × 24) |
-| trap 1: `set_geometry` with an unregistered id in the last slab | throws on rank 1 only |
-| trap 2: `make_refined_solver` with `mpi_comm` set | accepted; rank 0 holds all 1024 cells of the 32 × 32 grid |
+| trap 1: `set_geometry` with an unregistered id in the last slab | recorded before the fix: throws on rank 1 only |
+| trap 2: `make_refined_solver` with `mpi_comm` set | recorded before the fix: accepted; rank 0 holds all 1024 cells of the 32 × 32 grid |
 | `nx` = 1 on 2 ranks | `std::invalid_argument` on 2 of 2 ranks |
 
 (The results file labels the second message "not ported yet".) All 24
-unsupported calls throw on every rank, so a program that does not
-catch them stops cleanly. The two traps do not: trap 1 throws on one rank
-only, so a program that catches the error and goes on hangs at the next
-collective call (§9); trap 2 runs the whole refined grid on every rank, with
-no error (§5.3).
+unsupported calls of the results file throw on every rank, so a program
+that does not catch them stops cleanly.
+
+The results file was last committed on 2026-12-12 and holds the output of
+both traps from before they were closed; the check has not been rerun.
+In the present code `set_geometry()` agrees on the outcome with an
+`MPI_Allreduce`: a bad id throws `std::invalid_argument` on every rank, and
+the ranks whose slab was fine go back to their previous geometry
+(`mpi.cpp`). `make_refined_solver()` throws `std::invalid_argument` when
+the communicator has more than one rank (§5.2). `tests/test_mpi.cpp`
+checks both (§7.6).
 
 ### 7.6 Tests in the repository
 
-`tests/test_mpi.cpp` runs four cases (Taylor–Green D2Q9 with 38 planes,
+`tests/test_mpi.cpp` runs six cases (Taylor–Green D2Q9 with 38 planes,
 a 3D shear wave along the cut axis, Poiseuille with walls on the slab ends
-and TRT, Rayleigh–Bénard with a buoyant scalar) on 1, 2 and 4 CPU ranks
+and TRT, Rayleigh–Bénard with a buoyant scalar, a scalar source with a
+sponge, an inlet profile with partial-slip and free-slip walls, a
+zero-gradient outlet and scalar flux and Robin conditions) on 1, 2 and 4 CPU ranks
 and on 2 GPU ranks, against one device, and checks that `write_vtk` writes
 the same bytes. It also checks the checkpoint of §5.5: a channel with a
 buoyant scalar runs 60 steps, saves, runs 40 more; a second solver loads
 the file and runs the 40 steps (max |difference| 0 on the CPU); a file of
-another grid size or rank count is refused on every rank. On this build:
+another grid size or rank count is refused on every rank. A last case
+checks the error paths: `set_geometry` with an unregistered id throws on
+every rank and the solver still runs, and `make_refined_solver` refuses a
+communicator of more than one rank. The times below were recorded on
+2026-12-12, before the source and sponge case was added:
 
 | Test | Ranks | Result | Time |
 |---|---|---|---|
@@ -838,12 +860,11 @@ another grid size or rank count is refused on every rank. On this build:
 | `mpi_4` | 4 CPU | passed | 1.09 s |
 | `mpi_gpu_2` | 2 GPU (sharing one) | passed | 2.98 s |
 
-One caveat about these tests: their `max_diff` uses `std::max`, which drops
-a NaN, so a field that has become NaN reads as a difference of 0. Run under
-the `DROP_HALO=up` mutation of §7.2, the Rayleigh–Bénard case reports 0.0
-for every field difference while its mass is NaN; only the mass checks
-fail it (the run fails 13 checks in total, so the suite still catches the
-broken halo). The `mpi_checks` program uses a NaN-aware difference.
+The `max_diff` of these tests returns infinity when a difference is NaN,
+so a field that has become NaN fails the comparison; the error-path case
+checks this. (An earlier version used `std::max` alone, which drops a NaN
+and read such a field as a difference of 0.) The `mpi_checks` program also
+uses a NaN-aware difference.
 
 ---
 
@@ -917,18 +938,18 @@ decomposition. For one large grid on several devices, use the C++ API.
   `if (rank == 0)`) hangs, because it waits for an `MPI_Allgatherv` the
   other ranks never join. Call the getter on every rank, then use the
   result on rank 0.
-- **An error in one slab hangs the others.** `set_geometry()` checks the
-  ids of each rank's own slab (and ghosts) locally. An unregistered id in
-  one slab throws on the ranks that hold it and not on the others (§7.5),
-  which then wait in the next collective call. Check the id array before
-  calling, or catch, `MPI_Allreduce` an error flag and abort on every rank.
+- **An error in one slab is an error on every rank.** `set_geometry()`
+  checks the ids of each rank's own slab (and ghosts) locally, then the
+  ranks agree on the outcome with an `MPI_Allreduce`: an unregistered id
+  in one slab throws `std::invalid_argument` on every rank and the previous
+  geometry stays (§7.5). The checkpoint functions do the same (§5.5).
 - **Getters cost global memory on every rank** (§5.4). On large grids use
   `probe()`, or write VTK only now and then.
 - **`--bind-to none`.** Without it Open MPI pins each rank to one core and
   the OpenMP threads of the rank fight for it; the run is several times
   slower but correct.
-- **`RefinedSolver` silently ignores `mpi_comm`** (§5.3): if `mpi_size()`
-  is what you rely on, note that `RefinedSolver` has no such function.
+- **`make_refined_solver()` refuses a communicator of more than one rank**
+  (`std::invalid_argument`, §5.2); `RefinedSolver` has no `mpi_size()`.
 - **Restart:** repeat the whole set-up before `load_checkpoint()` or
   `set_populations()`; with the latter store `time_step()` yourself (§5.5).
 - **CUDA-aware detection is Open MPI only** (§3.3).
@@ -955,15 +976,17 @@ decomposition. For one large grid on several devices, use the C++ API.
 ## 10. Known issues
 
 Found while writing this guide, by reading the code and running the checks.
-None was changed.
+None was changed at that time. Issues 1, 2 and 6 have been fixed since and
+are kept here with a note.
 
-1. **`make_refined_solver` ignores `Config::mpi_comm`** without an error
-   ([`src/refined.cpp`](../src/refined.cpp)). The header says MPI is for
-   the regular `Solver` only, but nothing enforces it; every rank then runs
-   the whole refined grid (§7.5, trap 2).
-2. **A `set_geometry` error is thrown only on the ranks whose slab or
-   ghost planes hold the bad id** (§7.5, trap 1). The other ranks go on
-   and hang in the next collective call if the error is caught.
+1. **Fixed: `make_refined_solver` ignored `Config::mpi_comm`** without an
+   error, and every rank ran the whole refined grid (§7.5, trap 2). It now
+   throws `std::invalid_argument` when the communicator has more than one
+   rank ([`src/refined.cpp`](../src/refined.cpp)).
+2. **Fixed: a `set_geometry` error was thrown only on the ranks whose slab
+   or ghost planes held the bad id** (§7.5, trap 1), and the other ranks
+   hung in the next collective call if the error was caught. The ranks
+   now agree on the outcome and all throw.
 3. **The halo sends all Q populations** of the edge planes, though only
    the 3 (D2Q9) to 9 (D3Q27) that cross the cut are needed: 3–7× more
    bytes than necessary (§3.1). There is no overlap of the exchange with
@@ -975,7 +998,8 @@ None was changed.
 5. **Getters and `write_vtk` gather the global array on every rank**
    (`MPI_Allgatherv`), not only on rank 0: a 1024³ velocity is 25.8 GB on
    each rank (§5.4).
-6. **`tests/test_mpi.cpp` misses NaN** in its field differences (§7.6).
+6. **Fixed: `tests/test_mpi.cpp` missed NaN** in its field differences; its
+   `max_diff` now returns infinity for a NaN (§7.6).
 7. **`set_populations` does not restore `time_step()`**; the checkpoint
    functions do, but they need the same number of ranks (§5.5).
 8. **`probe()` and the probe series do one `MPI_Allreduce` per value**

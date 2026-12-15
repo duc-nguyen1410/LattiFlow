@@ -89,6 +89,10 @@ All notable changes to Lattiflow are listed here. The format follows
 
 ### Changed
 
+- Docs: the MPI guide, the Part B table of the feature catalogue and the comments of
+  `docs/mpi/mpi_checks.cpp` say what the code does now (refined solver and `set_geometry` errors
+  under MPI, HRR and convective outflow not available with MPI, source terms and sponge with MPI,
+  checkpoints, runner, units).
 - `examples/cylinder.py` is written with `Simulation`, like the first example of the readme:
   lengths in cylinder diameters, velocities in the inflow speed, the cylinder at the origin. It
   prints the drag coefficient and takes the Strouhal number from the lift. Its options are now

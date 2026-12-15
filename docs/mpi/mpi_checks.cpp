@@ -4,14 +4,14 @@
 //
 // Modes
 //   equality                  five cases, each also run on one device in the same
-//                             process; prints the largest differences (§6.1)
+//                             process; prints the largest differences (§7.1)
 //   halo                      a scalar pulse carried across the slab cuts in +x and
-//                             in -x, compared with one device (§6.2)
-//   save <file> <steps>       run the restart case, write its populations (§6.3)
+//                             in -x, compared with one device (§7.2)
+//   save <file> <steps>       run the restart case, write its populations (§7.3)
 //   restart <file> <steps>    read them, run on, compare with an uninterrupted
-//                             one-device run of save-steps + steps (§6.3)
-//   scaling <n> <steps>       D3Q19, periodic n^3 box: seconds and MLUPS (§6.4)
-//   limits                    which calls throw with MPI, and two traps (§5)
+//                             one-device run of save-steps + steps (§7.3)
+//   scaling <n> <steps>       D3Q19, periodic n^3 box: seconds and MLUPS (§7.4)
+//   limits                    which calls throw with MPI, and two traps (§7.5)
 //
 // Every rank prints nothing; rank 0 prints the results. Exit code 1 if a
 // check fails.
@@ -494,7 +494,8 @@ void limits() {
     std::printf("still available: probe -> rho %.6f, pressure() size %zu, write_vtk plain\n", pr[0],
                 p.size());
 
-  // Trap 1: an error found in one slab only is thrown on that rank only.
+  // Trap 1 (closed): an error found in one slab only was thrown on that rank
+  // only. set_geometry() now agrees on the outcome, so every rank throws.
   {
     Config c2 = couette_cfg();
     c2.device = device;
@@ -520,8 +521,9 @@ void limits() {
       std::printf("\n");
     }
   }
-  // Trap 2: make_refined_solver() ignores Config::mpi_comm: every rank builds
-  // the whole refined grid.
+  // Trap 2 (closed): make_refined_solver() ignored Config::mpi_comm and every
+  // rank built the whole refined grid. It now throws std::invalid_argument
+  // when the communicator has more than one rank.
   {
     Config c3;
     c3.lattice = lattiflow::Lattice::D2Q9;
