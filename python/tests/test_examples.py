@@ -122,6 +122,14 @@ def test_cylinder_refined_ibm(tmp_path):
     run(tmp_path, "cylinder_refined_ibm.py", "--steps", "1000")
 
 
+def test_cylinder_refined_si(tmp_path):
+    out = run(tmp_path, "cylinder_refined_si.py", "--time", "10")
+    cells, levels = numbers(rf"{NUM} cells on {NUM} levels", out)
+    (drag,) = numbers(rf"drag coefficient {NUM}", out)
+    assert (cells, levels) == (27136, 2)                   # 106 blocks of 16 x 16 cells
+    assert 1.5 < drag < 2.6                                # measured 1.969 (start of the run)
+
+
 def test_statistics(tmp_path):
     run(tmp_path, "statistics.py", "--n", "64", "--steps", "400")
 

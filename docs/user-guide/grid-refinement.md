@@ -150,7 +150,7 @@ its name, meaning, unit and default.
 | `run(time=)`, `run(steps=)`, `time` | work |
 | `velocity()`, `pressure()`, `density()`, `scalar(i)`, `coordinates()` | work: on the uniform grid of the finest level, or of `level=` |
 | `force(id)` | works, for staircase bodies, the faces of the domain and immersed bodies |
-| `print(sim)`, `tau(level)`, `cell_size(level)`, `blocks`, `levels` | describe the grid (on a uniform grid: one level, no blocks) |
+| `print(sim)`, `tau(level)`, `cell_size(level)`, `blocks`, `levels`, `level_map()` | describe the grid (on a uniform grid: one level, no blocks); `level_map()` gives the level that covers each cell of the field arrays |
 | `lattiflow.check(sim)`, `runner.Runner(sim, ...)` with callbacks, `NpzSeries` and `H5Series` output | work |
 | `sim.solver` | the `RefinedSolver` below, in lattice units of the coarsest level |
 

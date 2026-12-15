@@ -134,7 +134,7 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `coordinates()` | m | |
 | `velocity()`, `pressure()`, `density()` | m/s, Pa, kg/m³ | `velocity`, `density` |
 | `force(id)` | N (3D), N/m (2D) | `boundary_force` |
-| `tau(level)`, `cell_size(level)`, `levels`, `blocks` | no unit, m | the grid: one level and no blocks unless `refine=` is given |
+| `tau(level)`, `cell_size(level)`, `levels`, `blocks`, `level_map()` | no unit, m | the grid: one level and no blocks unless `refine=` is given; `level_map()` is the level that covers each cell of the field arrays |
 
 All of these work on a refined grid (`refine=`) too, except
 `set_scalar_source`, `set_sponge`, `set_velocity` with an array and

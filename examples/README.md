@@ -27,8 +27,9 @@ The pictures and a short text for each example are on the
   dimensionless numbers (Reynolds, Rayleigh, Prandtl, ...) in its first lines.
 - **`Solver`**, **`RefinedSolver`**: lattice units (lengths in cells, times in
   steps). Used where `Simulation` does not reach yet: moving bodies, porous
-  zones, two-phase flow, the adjoint, exact coherent structures and refined
-  grids.
+  zones, two-phase flow, the adjoint and exact coherent structures. Refined
+  grids are reached by both: `Simulation(..., refine=...)` in
+  `cylinder_refined_si.py`, `RefinedSolver` in the two older scripts.
 
 ## The collection
 
@@ -62,6 +63,7 @@ made for a GPU. "Check" is the number the script prints next to a reference.
 | **Refined grids** | | | | |
 | Static refinement, 2 to 4 levels | [cylinder_refined.py](cylinder_refined.py) | `Solver`, `RefinedSolver` | 50 s | refined against uniform grid: wake velocity, Strouhal number |
 | Immersed body on a refined grid | [cylinder_refined_ibm.py](cylinder_refined_ibm.py) | `RefinedSolver` | 55 s | as above |
+| Refined grid in your own units: `Simulation(..., refine=...)` | [cylinder_refined_si.py](cylinder_refined_si.py) | `Simulation`, dimensionless | 20 s | drag coefficient 2.114 and Strouhal number 0.238 (printed; uniform grids in the [guide](../docs/user-guide/grid-refinement.md)) |
 | **Turbulence and collision models** | | | | |
 | TRT collision | [channel_physical.py](channel_physical.py), [adjoint_bend.py](adjoint_bend.py) | | | |
 | LES, HRR and MRT at a high Reynolds number | none yet (scripts in [docs/collision](../docs/collision/)) | | | |

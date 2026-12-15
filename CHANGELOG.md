@@ -18,7 +18,7 @@ All notable changes to Lattiflow are listed here. The format follows
     `force` and the fields work as on a uniform grid. `velocity()`, `pressure()`, `density()`,
     `scalar(i)` and `coordinates()` are on the uniform grid of the finest level, or of `level=`.
     `print(sim)` gives cell size, time step, relaxation time, cells and region of every level;
-    new: `sim.tau(level)`, `sim.cell_size(level)`, `sim.levels`, `sim.blocks`. A resting body of
+    new: `sim.tau(level)`, `sim.cell_size(level)`, `sim.levels`, `sim.blocks`, `sim.level_map()`. A resting body of
     `add_geometry` is a staircase wall at the resolution of its level (the interpolated wall is not
     on refined grids yet); `method="ibm"` works. The grid is filled up to whole blocks with
     boundary layers outside the domain; a periodic axis must be a multiple of the block size.

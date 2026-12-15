@@ -267,6 +267,27 @@ Source: [examples/cylinder_refined_ibm.py](../../examples/cylinder_refined_ibm.p
 :::
 ::::
 
+::::{grid-item-card} Refined grid in your own units
+:img-top: ../cylinder_refined_si.png
+:img-alt: Vorticity behind a cylinder on three refinement levels with the block outlines
+
+The cylinder at Re = 100 set up like any `Simulation`, with one more
+argument: `refine=`, a list of boxes in the coordinates of the domain. The
+default has 10 cells per diameter on the coarsest level and 20 around the
+cylinder and the wake; it prints the drag coefficient (2.114) and the
+Strouhal number (0.238). The second command made the picture: a second box
+with 40 cells per diameter on the cylinder. `Simulation`, dimensionless.
+Run time: 20 s.
+
+```bash
+python examples/cylinder_refined_si.py
+python examples/cylinder_refined_si.py --levels 3 --time 150 --device gpu
+```
+:::{card-footer}
+Source: [examples/cylinder_refined_si.py](../../examples/cylinder_refined_si.py)
+:::
+::::
+
 :::::
 
 ## Post-processing and output
@@ -428,7 +449,7 @@ the saved fields (to change colours or opacity) without rerunning.
 | Source terms and sponge layers | `lee_waves.py` | |
 | Porous media | | all of it ([guide](../user-guide/porous-media.md)) |
 | Two-phase flow | `rayleigh_taylor.py` | drops and surface tension (scripts in `docs/multiphase/`) |
-| Refined grids | `cylinder_refined.py`, `cylinder_refined_ibm.py` | refinement in 3D, scalars on refined grids |
+| Refined grids | `cylinder_refined.py`, `cylinder_refined_ibm.py`, `cylinder_refined_si.py` (with `Simulation`) | refinement in 3D, scalars on refined grids |
 | Turbulence and collision models | TRT in `channel_physical.py` and `adjoint_bend.py` | LES, HRR and MRT at a high Reynolds number (scripts in `docs/collision/`) |
 | Post-processing and statistics | `statistics.py`; Strouhal number in `cylinder.py`, Nusselt number in `rayleigh_benard.py` | probes |
 | Output | VTK: `cylinder.py --vtk`, `cylinder_refined.py --vtk`, `statistics.py` | NumPy and HDF5 snapshots ([running a simulation](../user-guide/running.md)) |

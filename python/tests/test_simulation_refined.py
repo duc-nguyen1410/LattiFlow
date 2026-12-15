@@ -429,6 +429,13 @@ def test_simulation_scalar_and_runner_on_a_refined_grid():
     run.run()
     assert f.solver.time_step == 100 and len(seen) == 2
     assert f.scalar(tf).shape == (120, 60) and f.scalar(tf, level=0).shape == (60, 30)
+    # level_map: which level covers each cell of the arrays (here the band y < 0.3, in whole blocks)
+    owner = f.level_map()
+    assert owner.shape == (120, 60) and set(np.unique(owner)) == {0, 1}
+    y_fine = f.coordinates()[1]
+    assert (owner[:, y_fine < 0.3] == 1).all() and (owner[:, y_fine > 0.6] == 0).all()
+    assert f.level_map(level=0).shape == (60, 30)
+    assert u.level_map().shape == (60, 30) and not u.level_map().any()
     # the same flow as the uniform grid, to the accuracy of the grids
     dt, du = np.abs(f.scalar(tf, level=0) - u.scalar(tu)).max(), \
         np.abs(f.velocity(level=0) - u.velocity()).max() / np.abs(u.velocity()).max()
