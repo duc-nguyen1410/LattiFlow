@@ -373,23 +373,23 @@ the largest speed of the flow. It fixes the time step (section 2). In
 free-fall units it is about 1; in diffusive units speeds are large, about
 `sqrt(Ra Pr)`. The cost of the run is the same in both.
 
-`Simulation.dimensionless` is the constructor for this: no metres, seconds or
-kilograms. Give the Reynolds number, or the viscosity of your scaling; the
-reference length, the speed scale and the density are 1 unless you say
-otherwise. `add_scalar(prandtl=...)` takes the ratio viscosity / diffusivity
-instead of the diffusivity (the Schmidt number for a concentration).
+Write the coefficients at the top of the script, from the dimensionless
+numbers, and pass them as they are:
 
 ```python
 import numpy as np
 import lattiflow
 
 Ra, Pr = 1.0e4, 0.71
+nu = (Pr / Ra) ** 0.5            # viscosity, in front of the Laplacian of u
+kappa = (Ra * Pr) ** -0.5        # diffusivity, in front of the Laplacian of T
 
-sim = lattiflow.Simulation.dimensionless((2.0, 1.0), cells=32,
-                                         viscosity=(Pr / Ra) ** 0.5,   # free-fall units
-                                         periodic=(True, False), device="cpu")
-print(sim)
-T = sim.add_scalar(prandtl=Pr, buoyancy=(0.0, 1.0))
+# length, velocity and density: the reference length, the largest speed expected
+# (it fixes the time step) and the density, in the units chosen
+sim = lattiflow.Simulation((2.0, 1.0), length=1.0, cells=32, velocity=1.0,
+                           viscosity=nu, density=1.0,
+                           periodic=(True, False), device="cpu")
+T = sim.add_scalar(kappa, buoyancy=(0.0, 1.0))  # du/dt = ... + 1.0 * T upwards
 sim.set_boundary("y-", "wall", scalar=0.5)
 sim.set_boundary("y+", "wall", scalar=-0.5)
 
@@ -398,25 +398,25 @@ sim.set_scalar(0.5 - y[None, :]
                + 0.01 * np.cos(np.pi * x)[:, None] * np.sin(np.pi * y)[None, :])
 sim.run(time=60.0)                              # 60 free-fall times
 
-kappa = (Ra * Pr) ** -0.5
 v = sim.velocity()[1]
 print(f"Nu = {1.0 + (v * sim.scalar(T)).mean() / kappa:.4f}")
 ```
 
 ```text
-lattiflow.Simulation(x=(0, 2), y=(0, 1), cells=(64, 32), Units(dimensionless, dx=0.03125, dt=0.0015625, tau=0.540446, lattice velocity=0.05 (Mach 0.0866), Re=118.678), device='cpu')
 Nu = 2.6462
 ```
-
-The Reynolds number printed is `velocity * length / viscosity` of the units
-chosen, here `sqrt(Ra / Pr)`. A flow given by its Reynolds number is one line:
-`lattiflow.Simulation.dimensionless(x=(-5, 15), y=(-2.5, 2.5), cells=20,
-reynolds=100, periodic=(False, False))`.
 
 The same case with the diffusive row of the table (`viscosity=Pr`,
 `velocity=sqrt(Ra Pr)`, `buoyancy=(0, Ra Pr)` and `sim.run(time=60 /
 sqrt(Ra Pr))`) prints the same Nusselt number, 2.6462, and the same largest
 speed, 0.3632 free-fall speeds.
+
+A shorthand exists for those who prefer it:
+`lattiflow.Simulation.dimensionless(size, cells, reynolds=...)` (or
+`viscosity=...`) sets length, speed and density to 1 and prints without
+metres, seconds and kilograms, and `add_scalar(prandtl=...)` takes the ratio
+viscosity / diffusivity. The examples of this documentation do not use it:
+they state every coefficient.
 
 Several scalars: give each its own diffusivity and its own vector, for
 example `buoyancy=(0, 1)` for temperature and `buoyancy=(0, -1 / R)` for
