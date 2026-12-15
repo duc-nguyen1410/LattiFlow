@@ -344,7 +344,7 @@ class H5Series:
         dx = float(sim.units.dx) if physical else 1.0
         if isinstance(solver, RefinedSolver):    # the uniform grid of the finest level
             shape = tuple(n << (solver.num_levels - 1) for n in shape)
-            dx = 0.5 ** (solver.num_levels - 1)
+            dx *= 0.5 ** (solver.num_levels - 1)
         about = {"lattiflow_version": __version__, "lattice": str(solver.lattice),
                  "precision": str(solver.precision), "shape": np.array(shape, np.int64),
                  "spacing": np.full(dim, dx), "origin": np.array([c[0] for c in coordinates]),

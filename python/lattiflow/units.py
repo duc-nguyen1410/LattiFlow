@@ -20,9 +20,12 @@ This module puts a front end over it::
   initial velocity, static bodies, passive scalars, ``run`` and the velocity,
   pressure, density, scalar and force getters.
 
+A refined grid is the same set-up plus ``refine=[(lower, upper, level), ...]``
+(boxes in metres).
+
 Not covered: moving and spring-mounted bodies, inlet profiles,
-two-phase flow, porous zones, the adjoint, exact coherent structures and
-:class:`RefinedSolver`. Reach them through ``Simulation.solver``, the ordinary
+two-phase flow, porous zones, the adjoint and exact coherent structures.
+Reach them through ``Simulation.solver``, the ordinary
 :class:`Solver`, in lattice units; ``Simulation.units`` converts the values.
 Guide: docs/units-guide.md; derivation: docs/lbm-guide.md section 6.
 """
@@ -34,7 +37,7 @@ import warnings as _warnings
 
 import numpy as _np
 
-from . import _OPEN_KINDS, _SCALAR_BCS, Solver
+from . import _OPEN_KINDS, _SCALAR_BCS, Solver, _NotOnRefinedGrid
 
 __all__ = ["Units", "Simulation", "UnitsWarning"]
 
@@ -287,10 +290,26 @@ class Simulation:
         For each axis, whether the flow leaving one side enters at the other.
         Default: every axis periodic. The two faces of a non-periodic axis are
         resting walls until :meth:`set_boundary` changes them.
+    refine : list of (lower, upper, level), optional
+        Grid refinement, the one extra input of a refined run: boxes with
+        their ``lower`` and ``upper`` corners in metres, in the coordinates
+        of the domain, and the level wanted inside. Level 1 halves the cell
+        size, level 2 halves it again, and so on; each level also halves its
+        time step, so the viscosity and the velocities are the same
+        everywhere. ``cells`` then counts the cells of the coarsest level
+        (level 0) across ``length``. The grid is made of blocks of 16 coarse
+        cells per edge and every block that a box touches is refined, so the
+        refined region is the box rounded outwards to blocks; ``print(sim)``
+        shows the region of each level. Without ``refine`` (default) the grid
+        is uniform. Everything else is given as on a uniform grid;
+        :meth:`velocity` and the other fields come on the uniform grid of the
+        finest level. docs/user-guide/grid-refinement.md lists the calls
+        that a refined grid does not have yet (they raise an error that says
+        so).
     **solver_options
         Passed to :class:`Solver` unchanged: ``device``, ``precision``,
         ``lattice``, ``collision``, ``trt_lambda``, ``smagorinsky``,
-        ``hrr_sigma``.
+        ``hrr_sigma``; with ``refine`` also ``block_size``.
 
     Attributes
     ----------
@@ -300,14 +319,21 @@ class Simulation:
         The underlying solver, in lattice units, for everything not wrapped
         here. Its grid has one extra layer of boundary cells on each side of
         a non-periodic axis: the lower corner of the domain is the corner of
-        the first fluid cell, at lattice position ``origin``.
+        the first fluid cell, at lattice position ``origin``. With ``refine``
+        it is the :class:`RefinedSolver` that ``Solver(..., refine=...)``
+        returns, in level-0 lattice units.
     lower : tuple of float
         Position (m) of the domain's lower corner: the ``min`` of each axis.
     origin : tuple of int
         Lattice position of the domain's lower corner in ``solver``: 1 along
-        a non-periodic axis, 0 along a periodic one.
+        a non-periodic axis, 0 along a periodic one. With ``refine`` a
+        non-periodic axis has more boundary layers where the grid is filled
+        up to whole blocks, and ``origin`` counts them.
     shape : tuple of int
-        Number of fluid cells along each axis (without the boundary layers).
+        Number of fluid cells along each axis (without the boundary layers);
+        with ``refine``, cells of the coarsest level.
+    levels : int
+        Number of refinement levels wanted: 1 without ``refine``.
 
     The front end checks the lattice velocity and the relaxation time when it
     is built (:meth:`Units.check`). Faces are named "x-", "x+", "y-", "y+",
@@ -318,7 +344,7 @@ class Simulation:
     def __init__(self, size=None, length: float = None, cells: int = None,
                  velocity: float = None, viscosity: float = None, density: float = None,
                  lattice_velocity: float = 0.05, periodic=None, *, x=None, y=None, z=None,
-                 **solver_options):
+                 refine=None, **solver_options):
         missing = [k for k, v in (("length", length), ("cells", cells), ("velocity", velocity),
                                   ("viscosity", viscosity), ("density", density)) if v is None]
         if missing:
@@ -355,8 +381,14 @@ class Simulation:
         self.shape = tuple(int(round(v)) for v in n)
         self.size, self.periodic = size, periodic
         self.origin = tuple(0 if p else 1 for p in periodic)
-        self.solver = Solver(tuple(s + 2 * o for s, o in zip(self.shape, self.origin)),
-                             tau=self.units.tau, **solver_options)
+        self._refined = refine is not None
+        self.levels = 1
+        if self._refined:
+            self._build_refined(refine, solver_options)
+        else:
+            self.solver = Solver(tuple(s + 2 * o for s, o in zip(self.shape, self.origin)),
+                                 tau=self.units.tau, **solver_options)
+            self._pads = [(o, o) for o in self.origin]  # boundary layers below and above
         self._inner = tuple(slice(o, o + s) for s, o in zip(self.shape, self.origin))
         self._faces = {}       # face -> (boundary id, kind) where set_boundary was called
         self._bodies = False
@@ -367,19 +399,144 @@ class Simulation:
             self._wall = self.solver.add_boundary("wall")
             self._paint()
 
+    def _build_refined(self, refine, solver_options):
+        """The solver of a refined run: the level-0 grid filled up to whole
+        blocks, the boxes in level-0 cells, the check of the finest level."""
+        dx, block = self.units.dx, int(solver_options.get("block_size", 16))
+        pads = []
+        for axis, (n, p) in enumerate(zip(self.shape, self.periodic)):
+            if p:
+                if n % block:
+                    near = max(1, round(n / block)) * block
+                    raise ValueError(
+                        f"a refined grid is made of blocks of {block} coarse cells per edge: "
+                        f"the periodic axis {'xyz'[axis]} has {n} cells of {dx:.6g} m, not a "
+                        f"multiple of {block}. Nearest size: {near * dx:.6g} m ({near} cells); "
+                        f"or change cells.")
+                pads.append((0, 0))
+            else:  # one boundary layer each side, and more up to whole blocks
+                fill = -(n + 2) % block
+                pads.append((1 + fill // 2, 1 + fill - fill // 2))
+        self._pads = pads
+        self.origin = tuple(lo for lo, _ in pads)
+        from . import RefinedSolver  # noqa: PLC0415  (this module is imported by it)
+        boxes = []
+        for lo, hi, level in RefinedSolver._boxes(refine, self.dim):
+            if any(b <= l0 or a >= l0 + s for a, b, l0, s in zip(lo, hi, self.lower, self.size)):
+                raise ValueError(f"the refine box {lo} to {hi} m lies outside the domain")
+            boxes.append((tuple((a - l0) / dx + o for a, l0, o in zip(lo, self.lower, self.origin)),
+                          tuple((b - l0) / dx + o for b, l0, o in zip(hi, self.lower, self.origin)),
+                          level))
+        self.levels = 1 + max((level for _, _, level in boxes), default=0)
+        tau = self.tau(self.levels - 1)
+        if tau > Units.TAU_LARGE:
+            _warnings.warn(
+                f"relaxation time tau = {tau:.4g} on the finest level ({self.levels - 1}; "
+                f"{self.units.tau:.4g} on the coarsest) is above {Units.TAU_LARGE:g}: the "
+                f"result loses accuracy and BGK walls move there. Lower lattice_velocity, use "
+                f"fewer cells or fewer levels (all lower it), or collision='trt'.",
+                UnitsWarning, stacklevel=3)
+        self.solver = Solver(tuple(s + lo + hi for s, (lo, hi) in zip(self.shape, pads)),
+                             tau=self.units.tau, refine=boxes, **solver_options)
+
     dim = property(lambda self: len(self.shape), doc="2 or 3.")
     time = property(lambda self: self.solver.time_step * self.units.dt,
                     doc="Physical time since the start (s).")
 
+    def tau(self, level: int = 0) -> float:
+        """Relaxation time on a level: ``1/2 + 2**level (units.tau - 1/2)``
+        (the cell size and the time step halve per level and the viscosity
+        stays). Level 0 is the grid of ``cells``."""
+        return 0.5 + 2.0 ** int(level) * (self.units.tau - 0.5)
+
+    def cell_size(self, level: int | None = None) -> float:
+        """Cell size (m) of a level, ``units.dx / 2**level``; default: the
+        finest level, the grid of the arrays that the getters return."""
+        return self.units.dx / 2 ** self._level(level)
+
+    def _level(self, level):
+        """The level asked for (default: the finest), checked."""
+        if level is None:
+            return self.levels - 1
+        if int(level) != level or not 0 <= level < self.levels:
+            raise ValueError(f"level must be an integer from 0 to {self.levels - 1} (this "
+                             f"simulation has {self.levels} level(s)), got {level!r}")
+        return int(level)
+
+    def _cells(self, a, level):
+        """An array of the solver on the grid of ``level``, cut to the fluid domain."""
+        return a[(Ellipsis,) + tuple(slice(o << level, (o + n) << level)
+                                     for n, o in zip(self.shape, self.origin))]
+
+    def _not_refined(self, call):
+        """A clear error for a call that a refined grid does not have yet."""
+        if self._refined:
+            raise _NotOnRefinedGrid(f"Simulation.{call} is not available on a refined grid yet "
+                                    "(docs/user-guide/grid-refinement.md lists what is)")
+
+    @property
+    def blocks(self) -> list:
+        """The blocks of a refined grid: ``(level, lower corner (m), edge
+        length (m))`` of each, e.g. to draw their outlines. Blocks next to a
+        non-periodic face reach into the boundary layers outside the domain.
+        An empty list on a uniform grid."""
+        if not self._refined:
+            return []
+        dx = self.units.dx
+        return [(level, tuple(l0 + (c - o) * dx for c, l0, o in zip(lo, self.lower, self.origin)),
+                 size * dx) for level, lo, size in self.solver.blocks]
+
     def __repr__(self) -> str:
         box = ", ".join(f"{a}=({lo:g}, {lo + s:g})"
                         for a, lo, s in zip("xyz", self.lower, self.size))
+        if self._refined:
+            return (f"lattiflow.Simulation({box} m, cells={self.shape} on level 0, "
+                    f"levels={self.levels}, {self.units!r}, device='{self.solver.device}')")
         return (f"lattiflow.Simulation({box} m, cells={self.shape}, {self.units!r}, "
                 f"device='{self.solver.device}')")
 
-    def coordinates(self) -> tuple[_np.ndarray, ...]:
+    def __str__(self) -> str:
+        """``print(sim)``: on a refined grid also a line per level (this
+        creates the blocks)."""
+        if not self._refined:
+            return repr(self)
+        u, blocks = self.units, self.blocks
+        b = self.solver.block_size
+        lines = [repr(self),
+                 f"  refined grid: {self.solver.num_levels} level(s), {len(blocks)} blocks of "
+                 f"{' x '.join([str(b)] * self.dim)} cells, {self.solver.num_cells} cells "
+                 f"(the uniform grid of level {self.solver.num_levels - 1} would have "
+                 f"{int(_np.prod(self.solver.shape)) << (self.dim * (self.solver.num_levels - 1))})"]
+        for level in range(self.solver.num_levels):
+            mine = [(lo, size) for lv, lo, size in blocks if lv == level]
+            line = (f"  level {level}: cell size {u.dx / 2 ** level:.6g} m "
+                    f"({u.length / u.dx * 2 ** level:g} cells across length), time step "
+                    f"{u.dt / 2 ** level:.6g} s, tau {self.tau(level):.6g}, "
+                    f"{len(mine) * b ** self.dim} cells")
+            if mine and level:
+                lo = [max(min(c[a] for c, _ in mine), self.lower[a]) for a in range(self.dim)]
+                hi = [min(max(c[a] + s for c, s in mine), self.lower[a] + self.size[a])
+                      for a in range(self.dim)]
+                line += " within " + ", ".join(f"{n}=({p:g}, {q:g})"
+                                               for n, p, q in zip("xyz", lo, hi)) + " m"
+            lines.append(line)
+        fill = [f"{'xyz'[a]}: {lo - 1} below, {hi - 1} above"
+                for a, (lo, hi) in enumerate(self._pads) if lo + hi > 2]
+        if fill:
+            lines.append("  boundary layers added outside the domain to fill whole blocks "
+                         "(level-0 cells; they hold no fluid): " + "; ".join(fill))
+        return "\n".join(lines)
+
+    def coordinates(self, level: int | None = None) -> tuple[_np.ndarray, ...]:
         """Cell-centre positions (m) along each axis: a tuple of 1D arrays
-        ``(x, y)`` or ``(x, y, z)`` matching the arrays of the getters."""
+        ``(x, y)`` or ``(x, y, z)`` matching the arrays of the getters. On a
+        refined grid: of the uniform grid of the finest level, or of
+        ``level``."""
+        if self._refined:
+            level = self._level(level)
+            return tuple(lo + (_np.arange(n << level) + 0.5) * self.units.dx / 2 ** level
+                         for n, lo in zip(self.shape, self.lower))
+        self._level(level)
         return tuple(lo + (_np.arange(n) + 0.5) * self.units.dx
                      for n, lo in zip(self.shape, self.lower))
 
@@ -395,6 +552,9 @@ class Simulation:
 
     def _paint(self):
         """Mark the boundary layers: open faces first, so walls own the edges."""
+        if self._refined:
+            self._paint_refined()
+            return
         ids = _np.zeros(self.solver.shape, dtype=_np.uint8)
         for open_pass in (True, False):
             for face in _FACES[: 2 * self.dim]:
@@ -404,6 +564,30 @@ class Simulation:
                 if (kind in _OPEN_KINDS) == open_pass:
                     axis, index = self._face(face)
                     ids[(slice(None),) * axis + (index,)] = id
+        self.solver.geometry = ids
+
+    def _paint_refined(self):
+        """The same on a refined grid, as a function of the cell centres of
+        any level (level-0 units): all that lies outside a face of the
+        domain belongs to that face."""
+        marks = []
+        for open_pass in (True, False):
+            for face in _FACES[: 2 * self.dim]:
+                axis = "xyz".index(face[0])
+                if self.periodic[axis]:
+                    continue
+                id, kind = self._faces.get(face, (self._wall, "wall"))
+                if (kind in _OPEN_KINDS) == open_pass:
+                    marks.append((axis, face[1] == "-", id))
+        lower = self.origin
+        upper = tuple(o + n for o, n in zip(self.origin, self.shape))
+
+        def ids(*points):
+            out = _np.zeros(points[0].shape, dtype=_np.uint8)
+            for axis, below, id in marks:
+                out[points[axis] < lower[axis] if below else points[axis] > upper[axis]] = id
+            return out
+
         self.solver.geometry = ids
 
     def set_boundary(self, face: str, kind: str = "wall", velocity=None,
@@ -576,6 +760,7 @@ class Simulation:
         if v.ndim == 1:
             self.solver.set_uniform(1.0, v)
             return
+        self._not_refined("set_velocity with an array (give one vector for all cells)")
         full = _np.zeros((self.dim,) + self.solver.shape)
         full[(slice(None),) + self._inner] = v
         self.solver.set_fields(1.0, full)
@@ -602,9 +787,20 @@ class Simulation:
         method : str
             "auto" (= "interpolated": wall at its exact position),
             "staircase" or "ibm", as in :meth:`Solver.add_geometry`.
+
+        On a refined grid "auto" is "staircase": the cells of every level
+        whose centre is inside the shape become a no-slip wall (plain
+        bounce-back), so the surface is a staircase at the resolution of the
+        level around the body and the wall sits half-way between cells
+        (first-order in its position). "interpolated" is not available
+        there yet; "ibm" is (the body must lie inside one level, with 3 of
+        its cells to spare). Put the finest level around the body. On a
+        refined grid add the bodies before the first run.
         """
         dx = self.units.dx
         off = _np.broadcast_to(_np.asarray(offset, dtype=_np.float64), (self.dim,))
+        if self._refined and method == "auto":
+            method = "staircase"
         self._bodies = True
         return self.solver.add_geometry(shape, scale=scale / dx,
                                         offset=list((off - self.lower) / dx + self.origin),
@@ -698,13 +894,19 @@ class Simulation:
             return
         v = _np.asarray(values, dtype=_np.float64)
         if v.shape != self.shape:
-            raise ValueError(f"scalar field must have shape {self.shape} (the fluid cells, "
-                             f"as coordinates()), got {v.shape}")
+            raise ValueError(f"scalar field must have shape {self.shape} (the fluid cells"
+                             + (" of level 0, as coordinates(level=0)" if self._refined
+                                else ", as coordinates()") + f"), got {v.shape}")
         # the boundary layers take the value of the nearest fluid cell
-        self.solver.set_scalar(_np.pad(v, [(o, o) for o in self.origin], mode="edge"), i)
+        self.solver.set_scalar(_np.pad(v, self._pads, mode="edge"), i)
 
-    def scalar(self, i: int = 0) -> _np.ndarray:
-        """Scalar ``i`` in its own unit, shape ``shape``."""
+    def scalar(self, i: int = 0, level: int | None = None) -> _np.ndarray:
+        """Scalar ``i`` in its own unit, shape ``shape`` (refined grid: as
+        :meth:`velocity`)."""
+        if self._refined:
+            level = self._level(level)
+            return self._cells(self.solver.scalar(self._scalar_index(i), level), level)
+        self._level(level)
         return self.solver.scalar(self._scalar_index(i))[self._inner]
 
     # ---- source terms and sponge layers -------------------------------------------
@@ -742,6 +944,7 @@ class Simulation:
         Replaces the source set before; the defaults remove it. Not stored in
         a checkpoint.
         """
+        self._not_refined("set_scalar_source")
         i = self._scalar_index(i)
         dt, dx = self.units.dt, self.units.dx
         g = (0.0,) * self.dim if velocity is None else _np.asarray(velocity, dtype=_np.float64)
@@ -785,6 +988,7 @@ class Simulation:
         A difference to the target decays as exp(-rate t). Not stored in a
         checkpoint; not with moving bodies.
         """
+        self._not_refined("set_sponge")
         if rate is None:
             self.solver.set_sponge(None)
             return
@@ -825,18 +1029,39 @@ class Simulation:
         self.solver.run(self.units.steps(time) if steps is None else int(steps))
         return self
 
-    def velocity(self) -> _np.ndarray:
-        """Velocity (m/s), shape ``(dim, *shape)``."""
+    def velocity(self, level: int | None = None) -> _np.ndarray:
+        """Velocity (m/s), shape ``(dim, *shape)``.
+
+        On a refined grid: on the uniform grid of the finest level over the
+        whole domain, shape ``(dim, *(n * 2**(levels - 1) for n in shape))``,
+        matching :meth:`coordinates`. Where the grid is coarser, each coarse
+        value is repeated. ``level`` gives the uniform grid of another level
+        instead (0: the grid of ``cells``; finer cells are averaged)."""
+        if self._refined:
+            level = self._level(level)
+            return self.units.to_physical(self._cells(self.solver.velocity(level), level),
+                                          "velocity")
+        self._level(level)
         u = self.solver.velocity()[(slice(None),) + self._inner]
         return self.units.to_physical(u, "velocity")
 
-    def pressure(self) -> _np.ndarray:
+    def pressure(self, level: int | None = None) -> _np.ndarray:
         """Pressure (Pa) relative to the reference pressure p0, shape
         ``shape``: ``p - p0 = c_s² (rho - density)``, with the lattice speed
-        of sound c_s = dx / (sqrt(3) dt)."""
+        of sound c_s = dx / (sqrt(3) dt). Refined grid: as :meth:`velocity`."""
+        if self._refined:
+            level = self._level(level)
+            return self.units.pressure(self._cells(self.solver.density(level), level))
+        self._level(level)
         return self.units.pressure(self.solver.density()[self._inner])
 
-    def density(self) -> _np.ndarray:
+    def density(self, level: int | None = None) -> _np.ndarray:
         """Density (kg/m³), shape ``shape``. It varies a little with the
-        pressure (the method is weakly compressible)."""
+        pressure (the method is weakly compressible). Refined grid: as
+        :meth:`velocity`."""
+        if self._refined:
+            level = self._level(level)
+            return self.units.to_physical(self._cells(self.solver.density(level), level),
+                                          "density")
+        self._level(level)
         return self.units.to_physical(self.solver.density()[self._inner], "density")
