@@ -62,7 +62,7 @@ table below lists their results):
 |---|---|---|
 | `ecs_rbc_validation.py` | Rayleigh–Bénard onset (growth rates at several Ra, Ra_c) and the convection roll at Ra 2500 by Newton | `python examples/ecs_rbc_validation.py --H 16` (about a minute on a GPU) |
 | `ecs_rbc_mode.py` | plots the unstable onset mode | `python examples/ecs_rbc_mode.py --H 16 --ra 1900` |
-| `ecs_cylinder.py` | unstable steady wake of a cylinder at Re = 100 (Newton) and its leading eigenmodes (Arnoldi) | `python examples/ecs_cylinder.py --diameter 8` (short test); `--diameter 20 --modes 10` for the validation run (about 7 min on a GPU) |
+| `ecs_cylinder.py` | unstable steady wake of a cylinder at Re = 100 (Newton) and its leading eigenmodes (Arnoldi) | `python examples/ecs_cylinder.py` (20 cells across the diameter); add `--modes 10` for the validation run (about 7 min on a GPU) |
 | `ecs_cylinder_mode.py`, `ecs_cylinder_modes.py` | plot the steady wake with its leading mode, and the 10 leading modes | `python examples/ecs_cylinder_mode.py --D 20` |
 | `ecs_cylinder_orbit.py` | vortex-shedding periodic orbit (Newton with period search) and its Floquet multipliers | `python examples/ecs_cylinder_orbit.py --diameter 8 --re 60` (short test; at Re 100, D = 8 gives τ = 0.524 and time stepping blows up); `--diameter 20` (about 25 min on a GPU) |
 

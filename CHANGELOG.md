@@ -75,6 +75,8 @@ All notable changes to Lattiflow are listed here. The format follows
   lattice units.
 
 ### Fixed
+- `examples/ecs_cylinder.py` uses 20 cells across the cylinder diameter by default (before: 8, which
+  gave NaN during the warm-up at Re = 100). The plain command is now the validated case of the ECS guide.
 - Python: an `NpzSeries` of a `RefinedSolver` stored the coordinates `x`, `y` (`z`) of the level-0
   grid next to fields on the finest grid, so their lengths did not match. They are now the
   cell-centre coordinates of the finest grid in level-0 cells (level-0 cell `i` centred on `i`).
