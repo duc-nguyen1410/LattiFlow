@@ -760,7 +760,8 @@ class RefinedKokkosSolver final : public RefinedSolver {
     for (int L = 0; L < num_levels(); ++L) {
       Level& l = levels_[L];
       if (l.mom_cells.extent(0) == 0) continue;
-      for (const MView& out : {l.mom_new, l.mom_old}) {
+      const MView both[2] = {l.mom_new, l.mom_old};  // a plain array: nvcc rejects a braced list here
+      for (const MView& out : both) {
         StoreMoments<S, Real, FView, FlagView, TableView, MView, CellList, NbrView, ScalarsT, B> st{
             l.cur, l.flags, table_, l.mom_cells, out, l.nbr, scalars_for(L, true)};
         st.only = s;
