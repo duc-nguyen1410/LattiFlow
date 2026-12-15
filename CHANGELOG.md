@@ -84,6 +84,8 @@ All notable changes to Lattiflow are listed here. The format follows
   Python tests and, in a second job with MPI, the MPI tests. It has no GPU job.
 - CTest label `long` on the five long C++ suites (`refined`, `refined_3d`, `refined_ibm`, `geometry`,
   `ibm`). `ctest` still runs every test; `ctest -LE long` runs the short set.
+- Tests: checkpoint and restart is now also tested for D3Q27 with a scalar and a body force, and for
+  the refined solver in 3D (two levels; D3Q19, D3Q27, D3Q19 with a scalar), bit for bit.
 
 ### Changed
 
