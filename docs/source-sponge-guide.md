@@ -226,10 +226,15 @@ file. Build the solver with the same script, including `set_scalar_source`
 and `set_sponge`, then call `load_checkpoint`. The run then continues bit for
 bit (`python/tests/test_source_sponge.py`).
 
-**When nothing is set** the solver runs the same kernels as before these
-features existed: results are identical bit for bit and the speed is the
-same. A rate array of zeros, or a source with zero rate, zero vector and a
-zero field, counts as nothing set.
+**When nothing is set** the solver runs the kernels without these features,
+which receive the same data and do the same arithmetic as before. A rate array
+of zeros, or a source with zero rate, zero vector and a zero field, counts as
+nothing set. Against the version before these features, 11 of 14 test cases
+(BGK, single precision, porous zones, 3D, flow only) are identical bit for
+bit. TRT and MRT in double precision with buoyant scalars differ in the last
+digits (10⁻¹⁵ after 200 steps): the compiler fuses multiplications and
+additions differently there; compiled with `-ffp-contract=off` the two
+versions are identical in these cases too.
 
 ## 4. Example: lee waves behind a cylinder
 
