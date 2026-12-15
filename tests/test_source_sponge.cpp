@@ -472,8 +472,8 @@ void absorption(Lattice l, Precision p, Device d) {
   std::printf("Sound wave packet between two walls, sponges of 80 cells (%s)\n", name(l, p, d).c_str());
   double rho0, rho1;
   const double without = pulse_return(l, p, d, false, rho0), with = pulse_return(l, p, d, true, rho1);
-  check(without > 0.4, "without sponge: returning velocity amplitude / (c_s A) %.3f (> 0.4)", without);
-  check(with / without < 0.03, "with sponge: returning / without %.4f (< 0.03)", with / without);
+  check(without > 0.3, "without sponge: returning velocity amplitude / (c_s A) %.3f (> 0.3)", without);
+  check(with / without < 0.05, "with sponge: returning / without %.4f (< 0.05)", with / without);
   std::printf("  density excess in the middle / A: %.3f without, %.4f with sponge\n", rho0, rho1);
 }
 

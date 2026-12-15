@@ -252,12 +252,14 @@ sim.set_sponge(rate, velocity=(U, 0), scalars=[0.0])
 ![Lee waves behind a cylinder](lee_waves.png)
 
 *Stratified flow past a cylinder at Re = 100 and Froude number U/(N D) = 0.4,
-384 × 192 cells, 10 000 steps (@@example_time@@ on the CPU). Top: temperature
+384 × 192 cells, 10 000 steps (9 s on 8 CPU cores). Top: temperature
 perturbation; bottom: vertical velocity. The fluid lifted by the cylinder
 oscillates at the buoyancy frequency while it moves downstream. The measured
-wavelength behind the cylinder is @@example_lambda@@ cells; linear theory
-gives 2πU/N = 40.2 cells. The waves fade inside the sponge layers (dashed
-lines) instead of returning through the periodic top and bottom.*
+wavelength on the axis behind the cylinder is 46.5 cells; the linear estimate
+2πU/N is 40.2 cells (the wake is not a linear wave, so only the order of
+magnitude is expected to agree). The waves fade inside the sponge layers
+(dashed lines) instead of returning through the periodic top and bottom: the
+vertical velocity in the last cells before the top is 1.7 × 10⁻³ U.*
 
 ## 5. Validation
 
@@ -265,7 +267,22 @@ All numbers are from `tests/test_source_sponge.cpp` (C++) and
 `python/tests/test_source_sponge.py`, in double precision on the CPU unless
 noted; the tests run the same cases on the GPU when the build has one.
 
-@@validation@@
+| Case | Reference | Measured | Limit in the test |
+|---|---|---|---|
+| Constant source, uniform flow, periodic box, 200 steps | $C = C_0 + r\,t$ in every cell | error 2 × 10⁻¹⁴ (D2Q9), 1 × 10⁻¹⁴ (D3Q19, D3Q27); single precision 1 × 10⁻⁵ | 10⁻¹² (double) |
+| Velocity source, uniform flow | $C = C_0 + (\mathbf{g}\cdot\mathbf{u})\,t$ | error 4 × 10⁻¹⁴ | 10⁻¹² |
+| Source set before or after `set_scalar` | same value | difference 0 | 0 |
+| Uniform source between two walls at $C = 0$, N = 16 cells | parabola $q\,y(H-y)/(2D)$ | error / C_max 1.30 × 10⁻³ (2D), 6.51 × 10⁻³ (3D); ratio N = 8 to 16: 4.00 | 1.5 × 10⁻³, 7.5 × 10⁻³; ratio in 3.6–4.4 |
+| Sine source switched on at t = 0, unsteady, $D k^2 t = 0.49$ | $q/(Dk^2)\,(1 - e^{-Dk^2 t})$ | error 3.6 × 10⁻³ at N = 32; ratios 16/32 and 32/64: 4.01, 4.00 | 4 × 10⁻³; ratios in 3.6–4.4 |
+| Internal wave in a periodic box, $k_x = k_y$, background gradient by the source, buoyancy | $\omega = N k_x/\lvert k\rvert$, damping $\nu k^2$ ($\nu = \kappa$) | frequency error 2.6 × 10⁻², 6.6 × 10⁻³, 1.7 × 10⁻³ at n = 16, 32, 64 (ratio 3.9); damping error 4.6 × 10⁻³ at n = 64 | 8 × 10⁻³ (32), 2 × 10⁻³ (64), ratios above 3; 10⁻² |
+| Sponge, uniform rate 0.05, periodic box, 100 steps | $(u - u_t)$ and $(C - C_t)$ times $\left(\frac{1-\sigma/2}{1+\sigma/2}\right)^n$ | error 3 × 10⁻¹⁷ (velocity), 4 × 10⁻¹⁶ (scalar); the same with BGK, TRT, MRT, HRR; measured rate / σ − 1 = 2.084 × 10⁻⁴ (σ²/12 = 2.083 × 10⁻⁴) | 10⁻¹²; 2.2 × 10⁻⁴ |
+| Sponge with a body force | steady $u = u_t + F/(\sigma\rho)$ | error 4 × 10⁻¹⁶ | 10⁻¹² |
+| Sponge in a porous zone | decay with $a = \varepsilon\nu/K + \sigma$; steady $u = \sigma u_t / a$ | relative error 9 × 10⁻¹⁵; 4 × 10⁻¹⁶ | 10⁻¹⁰ |
+| Sponge towards the shear $u = S y$ and the profile $C = G y$ between walls, start: target plus a sine, 40 steps | difference times $r^n e^{-\nu k^2 n}$ in every cell | error 4.9 × 10⁻⁴ of the amplitude; measured rate 0.050962 per step against 0.050974 (σ = 0.05 plus diffusion); final state equals the profile within 10⁻¹⁰ | 2 × 10⁻³; 3 × 10⁻⁴ of σ |
+| Sound wave packet between two walls, sponge layers of 80 cells, peak rate 0.08 | returning velocity amplitude without sponges | 3.2 % of the value without sponges (D2Q9 double), 3.4 % (D3Q19 single) | 5 % |
+| Total scalar with a field source, insulated walls and flow | gain = steps × sum of the source | relative error 4 × 10⁻¹³ | 10⁻¹⁰ |
+| Zero source and zero sponge, or both set and then set to zero | the run without them | identical bit for bit | identical |
+| MPI on 1, 2 and 4 ranks (`tests/test_mpi.cpp`): source, sponge ramp, target profiles | the one-device run | @@mpi@@ | identical |
 
 ## 6. Pitfalls
 
@@ -279,10 +296,16 @@ noted; the tests run the same cases on the GPU when the build has one.
   value minus the background at the wall.
 - **A sponge next to an inlet or outlet** should relax to the values that
   boundary imposes; otherwise the two work against each other.
-- **Sound.** The sponge damps the velocity of a sound wave and with it the
-  wave; the mass the wave carried stays in the layer and spreads slowly.
-  In the pulse test of §5 the returning amplitude drops to @@pulse@@ of the
-  value without sponges.
-- **Setting the sponge after the initial flow state** is allowed; the flow
-  then feels it from half a step later, as with a body force that is set
-  after `set_uniform`. The scalars are exact in either order.
+- **Sound and mass.** The sponge acts on the velocity, not on the density. It
+  stops a sound wave, but a pulse that carries net mass leaves that mass in
+  the layer as a small density excess, which spreads slowly. Keep the peak
+  rate below the frequency of the waves to be absorbed ($\sigma_{max} <
+  \omega$): a layer that is much stronger acts like a wall and reflects. In
+  the wave-packet test of §5 the returning amplitude is 3.2 % of the value
+  without sponges.
+- **Changing the sponge during a run.** The scalars keep their values exactly.
+  The flow keeps half a time step of the force that was acting before the
+  change, as it does when a body force is changed: after `set_sponge(None)`
+  the velocity changes once by $-\sigma(\mathbf{u} - \mathbf{u}_t)/2$. Set the
+  sponge before the initial state (`set_uniform`, `set_fields`) to start
+  exactly from the given velocity.

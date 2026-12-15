@@ -138,6 +138,8 @@ The C++ interface gives no notice.
 | Passive scalars (up to 4) | uniform, refined, MPI | C++, Python | `test_scalar.cpp`, `test_scalar.py` | |
 | Natural convection (Boussinesq), 2D | uniform, refined, MPI | C++, Python | `test_convection.cpp`, `test_buoyancy.py`, `test_refined.cpp`, `test_mpi.cpp` | |
 | Double-diffusive convection, 2D | uniform | C++, Python | `test_convection.cpp` | |
+| Scalar source terms (constant, proportional to the velocity, per-cell field) | uniform, MPI | C++, Python | `test_source_sponge.cpp`, `test_source_sponge.py`, `test_mpi.cpp` | Not on the refined solver, not with the adjoint or `lattiflow.ecs`. |
+| Sponge layers (velocity and scalars relaxed to constants or profiles) | uniform, MPI | C++, Python | `test_source_sponge.cpp`, `test_source_sponge.py`, `test_mpi.cpp` | Rate below 2 per time step. Not on the refined solver, not with moving (IBM) bodies, a phase field, the adjoint or `lattiflow.ecs`. The density is not relaxed. |
 | Porous zones (Darcy, Brinkman, Forchheimer) | uniform, refined, MPI | C++, Python | `test_porous.cpp`, `test_porous.py` | A zone must lie inside one refinement level. Open issue 15 for the velocity read after `set_uniform` with a body force. |
 | A shape filled with a porous zone, `add_geometry(shape, porosity=...)` | uniform; refined in 2D | Python | `test_porous_shapes.py` | Porous shapes go before bodies with an interpolated wall and IBM bodies. Not in `Simulation` (use `Simulation.solver`). |
 
