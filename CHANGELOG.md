@@ -17,7 +17,8 @@ All notable changes to Lattiflow are listed here. The format follows
 - Python: preflight checks. `lattiflow.check(sim, steps=None, show=False)` looks at a `Solver`,
   `RefinedSolver` or `Simulation` before a long run and returns a list of findings, each with a
   level ("warning" or "note"), a message and a suggested fix: relaxation time near 0.5 or large,
-  Mach number of the velocity field (boundary velocities included), memory, number of cell updates
+  Mach number of the velocity field (boundary velocities included), memory (with the number of
+  CPU threads on the CPU), number of cell updates
   for `steps`, and fewer than 8 fluid cells across a non-periodic axis. It prints nothing unless
   `show=True` (or `print(report)`) and is never called automatically
   ([docs/user-guide/preflight.md](docs/user-guide/preflight.md)).

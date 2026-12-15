@@ -20,7 +20,7 @@ from typing import NamedTuple
 
 import numpy as _np
 
-from . import RefinedSolver, post as _post
+from . import RefinedSolver, _core, post as _post
 from .units import _CS2, Units
 
 __all__ = ["check", "Finding", "Report"]
@@ -151,9 +151,12 @@ def check(sim, steps: int | None = None, show: bool = False) -> Report:
     # ---- memory ----
     if built:
         b = sim.memory_bytes
+        where = sim.device
+        if where == "cpu":
+            where += f" ({_core.num_threads()} threads)"
         add("note", "memory", b,
-            f"the solver holds {b} bytes ({b / 2**20:.1f} MiB) on the {sim.device} "
-            f"({sim.lattice}, {sim.precision} precision, {sim.num_scalars} scalar(s))",
+            f"the solver holds {b} bytes ({b / 2**20:.1f} MiB) on the {where} "
+            f"({sim.lattice},{sim.precision} precision, {sim.num_scalars} scalar(s))",
             "precision='single' halves it" if sim.precision == "double" else "")
 
     # ---- cell updates ----
