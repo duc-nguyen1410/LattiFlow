@@ -117,10 +117,12 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 
 | Method of `Simulation` | Units | `Solver` call behind it |
 |---|---|---|
-| `set_boundary(face, kind, velocity, pressure, slip_length)` | m/s, Pa, m | `add_boundary` and `geometry` |
+| `set_boundary(face, kind, velocity, pressure, slip_length, scalar, scalar_bc)` | m/s, Pa, m, the scalar's unit | `add_boundary` and `geometry` |
 | `set_body_force(acceleration=...)` or `(pressure_gradient=...)` | m/s² or Pa/m | `body_force` |
 | `set_velocity(u)` | m/s | `set_uniform`, `set_fields` |
 | `add_geometry(shape, scale, offset, method)` (earlier name: `add_body`) | m | `add_geometry` (resting bodies) |
+| `add_scalar(diffusivity, initial)` | m²/s, the scalar's unit | `add_scalar` |
+| `set_scalar(values, i)`, `scalar(i)` | the scalar's unit | `set_scalar`, `scalar` |
 | `run(time=...)` or `run(steps=...)` | s | `run` |
 | `time` | s | `time_step` |
 | `coordinates()` | m | |
@@ -158,6 +160,59 @@ returns newtons per metre of depth. In 3D it returns newtons.
 **Arrays.** The getters return the fluid domain: `velocity()` has the shape
 `(dim, *sim.shape)` and `coordinates()` gives the matching cell centres.
 
+### Scalars
+
+A scalar is a field carried by the flow that also diffuses: temperature, a
+concentration, dye. `add_scalar` takes the diffusivity in m²/s and returns
+the index of the scalar (0 for the first; up to 4 scalars). The values keep
+the unit you give them in (°C, K, kg/m³): they are not converted.
+
+Water at rest between a plate at 20 °C and a plate at 40 °C, 1 mm apart
+(thermal diffusivity 1.4 × 10⁻⁷ m²/s):
+
+```python
+import lattiflow
+
+sim = lattiflow.Simulation(x=(0, 0.25e-3), y=(0, 1e-3), length=1e-3, cells=32,
+                           velocity=0.01, viscosity=1e-6, density=1000.0,
+                           periodic=(True, False))
+T = sim.add_scalar(diffusivity=1.4e-7, initial=20.0)   # m^2/s; returns the index, 0
+sim.set_boundary("y-", "wall", scalar=20.0)            # held at 20 °C
+sim.set_boundary("y+", "wall", scalar=40.0)            # held at 40 °C
+
+x, y = sim.coordinates()                               # cell centres (m)
+for time in (0.5, 10.0):                               # seconds
+    sim.run(time=time - sim.time)
+    temperature = sim.scalar(T)                        # °C, shape sim.shape = (8, 32)
+    print(f"t = {sim.time:4.1f} s: {temperature[0, 15]:.3f} °C at y = {y[15] * 1e3:.3f} mm, "
+          f"{temperature[0, 31]:.3f} °C at y = {y[31] * 1e3:.3f} mm")
+```
+
+It prints
+
+```text
+t =  0.5 s: 23.367 °C at y = 0.484 mm, 39.335 °C at y = 0.984 mm
+t = 10.0 s: 29.687 °C at y = 0.484 mm, 39.687 °C at y = 0.984 mm
+```
+
+After 10 s (1.4 times the diffusion time, gap² / diffusivity = 7.1 s) the
+temperature is the straight line between the plates, 20 °C + 20 °C × y / (1 mm):
+29.6875 °C and 39.6875 °C at these two points.
+
+- `set_boundary(..., scalar=value)`: a wall holds the value; without `scalar`
+  it is insulated. An inlet brings the value in (0 if none is given) and an
+  outlet lets the scalar leave. `scalar_bc="value"`, `"zero_flux"` or
+  `"outflow"` chooses the rule yourself.
+- Several scalars: one entry per scalar, `None` where none applies.
+  `scalar=[40.0, None]` holds scalar 0 at 40 and insulates scalar 1.
+- `set_scalar(values, i=0)` sets scalar `i` to a number or to an array of
+  shape `sim.shape`; `scalar(i=0)` returns it in that shape.
+- Snapshots: `runner.NpzSeries(prefix, fields=("velocity", "scalar"))` stores
+  scalar 0 ([running a simulation](user-guide/running.md)).
+
+The method, the boundary rules and their accuracy are in
+[scalars and buoyancy](user-guide/scalars.md).
+
 ## 5. Limits
 
 The front end checks its choice when it is built, and `Units` does the same:
@@ -183,7 +238,8 @@ Reach these through `sim.solver`, the ordinary `Solver`, in lattice units;
 `sim.units` converts the values:
 
 - moving and spring-mounted bodies, inlet profiles and time-dependent inlets;
-- scalars and buoyancy, porous zones, two-phase flow;
+- buoyancy, scalar boundaries with a given flux or a transfer coefficient
+  (`"flux"`, `"robin"`), porous zones, two-phase flow;
 - post-processing, probes, statistics and VTK output (`VtkSeries` takes
   `spacing=sim.units.dx` and `dt=sim.units.dt`; the fields it writes stay in
   lattice units);

@@ -17,11 +17,11 @@ This module puts a front end over it::
   checks the lattice velocity and the relaxation time.
 - :class:`Simulation` builds a uniform :class:`Solver` and wraps, in physical
   units: the boundaries on the faces of the box, a uniform body force, the
-  initial velocity, static bodies, ``run`` and the velocity, pressure, density
-  and force getters.
+  initial velocity, static bodies, passive scalars, ``run`` and the velocity,
+  pressure, density, scalar and force getters.
 
-Not covered: moving and spring-mounted bodies, inlet profiles, scalars,
-two-phase flow, porous zones, the adjoint, exact coherent structures and
+Not covered: moving and spring-mounted bodies, inlet profiles, buoyancy,
+scalar flux and Robin boundaries, two-phase flow, porous zones, the adjoint, exact coherent structures and
 :class:`RefinedSolver`. Reach them through ``Simulation.solver``, the ordinary
 :class:`Solver`, in lattice units; ``Simulation.units`` converts the values.
 Guide: docs/units-guide.md; derivation: docs/lbm-guide.md section 6.
@@ -405,11 +405,13 @@ class Simulation:
         self.solver.geometry = ids
 
     def set_boundary(self, face: str, kind: str = "wall", velocity=None,
-                     pressure: float = 0.0, slip_length: float = 0.0) -> int:
+                     pressure: float = 0.0, slip_length: float = 0.0,
+                     scalar=None, scalar_bc="auto") -> int:
         """Set what one face of the box does; returns the boundary id.
 
         Where two faces meet, walls take the edge cells. Call before
-        :meth:`add_geometry`. Calling again for the same face changes it.
+        :meth:`add_geometry`. Calling again for the same face sets it anew
+        (arguments left out return to their defaults).
 
         Parameters
         ----------
@@ -428,8 +430,25 @@ class Simulation:
             ``density``). Default 0.
         slip_length : float
             Slip length of "partial_slip" (m).
+        scalar : float or sequence, optional
+            Value of the scalar on the face, in the scalar's own unit (K,
+            kg/m³, ...; scalars are not rescaled). One number is for scalar
+            0; with several scalars give one entry per scalar, None where
+            none applies, e.g. ``scalar=[300.0, None]``.
+        scalar_bc : str or sequence of str
+            What the face does to the scalars, as in
+            :meth:`Solver.add_boundary`. "auto" (default): a wall holds
+            ``scalar`` if it is given and is insulated otherwise, an inlet
+            brings in ``scalar`` (default 0), an outlet lets the scalar
+            leave. Or one of "value", "zero_flux", "outflow"; one entry per
+            scalar for several. "flux" and "robin" are not wrapped: use
+            ``solver.update_boundary``.
         """
         self._face(face)
+        for bc in ([scalar_bc] if isinstance(scalar_bc, str) else scalar_bc):
+            if bc in ("flux", "robin"):
+                raise ValueError(f"scalar_bc '{bc}' is not wrapped by Simulation: use "
+                                 f"solver.update_boundary (lattice units)")
         if self._bodies:
             raise RuntimeError("set the boundaries before adding bodies (setting the "
                                "boundary cells removes the bodies)")
@@ -438,7 +457,7 @@ class Simulation:
                     velocity=[0.0] * self.dim if velocity is None
                     else u.to_lattice(velocity, "velocity"),
                     density=float(u.lattice_density(pressure)),
-                    slip_length=slip_length / u.dx)
+                    slip_length=slip_length / u.dx, scalar=scalar, scalar_bc=scalar_bc)
         if face in self._faces:
             id = self._faces[face][0]
             self.solver.update_boundary(id, **args)
@@ -512,6 +531,56 @@ class Simulation:
                                         method=method)
 
     add_body = add_geometry  # the earlier name of the same call
+
+    # ---- scalars -----------------------------------------------------------------
+    def add_scalar(self, diffusivity: float, initial: float = 0.0) -> int:
+        """Add a scalar carried by the flow (temperature, concentration,
+        dye): dC/dt + u.grad C = diffusivity lap C. Returns its index (0, 1,
+        ...; at most 4), for :meth:`scalar`, :meth:`set_scalar` and the
+        entries of ``scalar`` in :meth:`set_boundary`.
+
+        The scalar keeps the unit you give its values in (K, kg/m³, ...): it
+        is not rescaled. It does not act on the flow; buoyancy:
+        ``solver.set_buoyancy`` and ``solver.gravity``.
+
+        Parameters
+        ----------
+        diffusivity : float
+            Diffusivity (m²/s).
+        initial : float
+            Value everywhere at the start. Default 0.
+        """
+        i = self.solver.add_scalar(float(self.units.to_lattice(diffusivity, "viscosity")))
+        if initial != 0.0:
+            self.solver.set_scalar(float(initial), i)
+        return i
+
+    def _scalar_index(self, i):
+        n = self.solver.num_scalars
+        if n == 0:
+            raise IndexError("this simulation has no scalar: call add_scalar first")
+        if isinstance(i, bool) or not isinstance(i, (int, _np.integer)) or not 0 <= i < n:
+            raise IndexError(f"scalar index must be an integer from 0 to {n - 1} (this "
+                             f"simulation has {n}; add_scalar adds one), got {i!r}")
+        return int(i)
+
+    def set_scalar(self, values, i: int = 0) -> None:
+        """Set scalar ``i``: one number for all cells, or an array of shape
+        ``shape``. The same argument order as :meth:`Solver.set_scalar`."""
+        i = self._scalar_index(i)
+        if _np.ndim(values) == 0:
+            self.solver.set_scalar(float(values), i)
+            return
+        v = _np.asarray(values, dtype=_np.float64)
+        if v.shape != self.shape:
+            raise ValueError(f"scalar field must have shape {self.shape} (the fluid cells, "
+                             f"as coordinates()), got {v.shape}")
+        # the boundary layers take the value of the nearest fluid cell
+        self.solver.set_scalar(_np.pad(v, [(o, o) for o in self.origin], mode="edge"), i)
+
+    def scalar(self, i: int = 0) -> _np.ndarray:
+        """Scalar ``i`` in its own unit, shape ``shape``."""
+        return self.solver.scalar(self._scalar_index(i))[self._inner]
 
     def force(self, id: int) -> _np.ndarray:
         """Force of the fluid on boundary or body ``id``, ``dim`` components.
