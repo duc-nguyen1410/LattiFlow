@@ -8,6 +8,7 @@
 //   level_coupling.hpp   rebuild(), HaloFill: coarse <-> fine halo cells
 //   refined_step.hpp     BlockStreamCollide: flow_cell() on every block cell
 //   refined_output.hpp   density / velocity / scalar of a block cell
+//   refined_force.hpp    force and torque on a bounce-back wall (momentum exchange)
 //   refined_ibm.hpp      immersed (IBM) bodies on their level
 //
 // The cell physics is the regular solver's flow_cell(), so both solvers
@@ -43,6 +44,7 @@
 #include "lattiflow/detail/checkpoint.hpp"
 #include "lattiflow/detail/level_coupling.hpp"
 #include "lattiflow/detail/refined_blocks.hpp"
+#include "lattiflow/detail/refined_force.hpp"
 #include "lattiflow/detail/refined_layout.hpp"
 #include "lattiflow/detail/refined_moments.hpp"
 #include "lattiflow/detail/refined_output.hpp"
@@ -345,8 +347,41 @@ class RefinedKokkosSolver final : public RefinedSolver {
         std::abs(area) / 2 * s * s, o);
   }
 
+  // An IBM body: the force sums of its level (refined_ibm.hpp). A boundary id
+  // of the geometry: momentum exchange over its links on every level
+  // (refined_force.hpp), from the populations at the end of the last level-0
+  // step. A level-L link carries 2^(-dim L) of the mass of a level-0 link,
+  // 2^L times per level-0 step: factor 2^(-(dim - 1) L) to level-0 units.
   std::array<double, 6> boundary_force(CellId id, std::array<double, 3> centre) const override {
-    return ibm_.force(id, centre);
+    if (ibm_.has(id)) return ibm_.force(id, centre);
+    if (!is_boundary(id) || id >= next_id_)
+      throw std::invalid_argument("lattiflow::RefinedSolver::boundary_force: id " +
+                                  std::to_string(int(id)) +
+                                  " is neither a boundary registered with add_boundary() nor a "
+                                  "body added with add_geometry()");
+    require_built("boundary_force");
+    std::array<double, 6> out{};
+    for (int L = 0; L < num_levels(); ++L) {
+      const Level& l = levels_[L];
+      if (l.nblocks == 0) continue;
+      WhereView coords("lattiflow::block_coords", l.nblocks);
+      Kokkos::deep_copy(coords,
+                        Kokkos::View<const int* [3], Kokkos::LayoutRight, Kokkos::HostSpace,
+                                     Kokkos::MemoryTraits<Kokkos::Unmanaged>>(l.coords[0].data(),
+                                                                              l.nblocks));
+      BlockMomentumExchange<S, Real, FView, FlagView, TableView, WhereView, B> fn{
+          6, l.cur, l.flags, table_, coords, id, std::ldexp(1.0, -L),
+          {centre[0], centre[1], centre[2]}};
+      std::array<double, 6> sum{};
+      Kokkos::View<double*, Kokkos::HostSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged>> res(
+          sum.data(), 6);
+      Kokkos::parallel_reduce("lattiflow::refined_momentum_exchange",
+                              Policy(0, Shape::interior * l.nblocks), fn, res);
+      Kokkos::fence();
+      const double scale = std::ldexp(1.0, -(D - 1) * L);
+      for (int k = 0; k < 6; ++k) out[k] += scale * sum[k];
+    }
+    return out;
   }
   void set_body_motion(CellId id, std::array<double, 3> velocity,
                        std::array<double, 3> angular_velocity) override {
