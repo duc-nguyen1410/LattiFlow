@@ -11,8 +11,9 @@ All notable changes to Lattiflow are listed here. The format follows
   the diffusivity in m²/s and returns the index of the scalar; `Simulation.set_scalar(values, i=0)`
   and `Simulation.scalar(i=0)` set and read it on the fluid cells (shape `sim.shape`);
   `Simulation.set_boundary(face, kind, ..., scalar=..., scalar_bc="auto")` gives the value on a
-  face, one entry per scalar for several. Scalar values keep the unit they are given in. Buoyancy
-  and the flux and Robin scalar boundaries stay with `Simulation.solver`. Existing calls are
+  face, one entry per scalar for several. Scalar values keep the unit they are given in. Buoyancy:
+  `add_scalar(..., expansion=, reference=)` with `Simulation.set_gravity(gravity)` in m/s². The
+  flux and Robin scalar boundaries stay with `Simulation.solver`. Existing calls are
   unchanged ([docs/units-guide.md](docs/units-guide.md), section 4).
 - Python: preflight checks. `lattiflow.check(sim, steps=None, show=False)` looks at a `Solver`,
   `RefinedSolver` or `Simulation` before a long run and returns a list of findings, each with a

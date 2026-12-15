@@ -121,7 +121,8 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `set_body_force(acceleration=...)` or `(pressure_gradient=...)` | m/s² or Pa/m | `body_force` |
 | `set_velocity(u)` | m/s | `set_uniform`, `set_fields` |
 | `add_geometry(shape, scale, offset, method)` (earlier name: `add_body`) | m | `add_geometry` (resting bodies) |
-| `add_scalar(diffusivity, initial)` | m²/s, the scalar's unit | `add_scalar` |
+| `add_scalar(diffusivity, initial, expansion, reference)` | m²/s, the scalar's unit, 1 over that unit | `add_scalar` |
+| `set_gravity(gravity)` | m/s² | `gravity` |
 | `set_scalar(values, i)`, `scalar(i)` | the scalar's unit | `set_scalar`, `scalar` |
 | `run(time=...)` or `run(steps=...)` | s | `run` |
 | `time` | s | `time_step` |
@@ -209,6 +210,11 @@ temperature is the straight line between the plates, 20 °C + 20 °C × y / (1 m
   shape `sim.shape`; `scalar(i=0)` returns it in that shape.
 - Snapshots: `runner.NpzSeries(prefix, fields=("velocity", "scalar"))` stores
   scalar 0 ([running a simulation](user-guide/running.md)).
+- Buoyancy: `add_scalar(diffusivity, expansion=2.1e-4, reference=20.0)` with
+  `sim.set_gravity((0, -9.81))` gives the fluid the acceleration
+  `-gravity * expansion * (C - reference)`: the expansion coefficient in 1/K
+  for a temperature (negative for salinity), gravity in m/s². `set_gravity`
+  acts only through `expansion`; a uniform force is `set_body_force`.
 
 The method, the boundary rules and their accuracy are in
 [scalars and buoyancy](user-guide/scalars.md).
@@ -238,7 +244,7 @@ Reach these through `sim.solver`, the ordinary `Solver`, in lattice units;
 `sim.units` converts the values:
 
 - moving and spring-mounted bodies, inlet profiles and time-dependent inlets;
-- buoyancy, scalar boundaries with a given flux or a transfer coefficient
+- scalar boundaries with a given flux or a transfer coefficient
   (`"flux"`, `"robin"`), porous zones, two-phase flow;
 - post-processing, probes, statistics and VTK output (`VtkSeries` takes
   `spacing=sim.units.dx` and `dt=sim.units.dt`; the fields it writes stay in

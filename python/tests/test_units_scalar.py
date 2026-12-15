@@ -107,6 +107,26 @@ def test_simulation_scalars_are_bit_identical_to_solver():
     assert not np.array_equal(a[0], a[1])
 
 
+def test_buoyancy_accelerates_the_fluid_at_g_beta_delta_c():
+    """Periodic box, scalar uniform at reference + 2 K: every cell feels the
+    acceleration -g beta (C - reference), so the velocity gains that times t,
+    in m/s. (The gain between two times: a force set after the initial
+    state adds half a step once, 1/64 of the velocity here.)"""
+    g, beta, t = (0.0, -9.81), 2.0e-4, 0.01
+    sim = Simulation((H, H), cells=16, periodic=(True, True), **KW)
+    sim.add_scalar(1.0e-6, initial=302.0, expansion=beta, reference=300.0)
+    sim.set_gravity(g)
+    assert sim.solver.gravity == pytest.approx(
+        (0.0, -9.81 * sim.units.dt ** 2 / sim.units.dx), rel=1e-14)
+    sim.run(time=t)
+    u0, t0 = sim.velocity(), sim.time
+    sim.run(time=t)
+    u = sim.velocity() - u0
+    exact = 9.81 * beta * 2.0 * (sim.time - t0)
+    assert np.abs(u[0]).max() < 1e-15
+    assert np.abs(u[1] / exact - 1).max() < 1e-10
+
+
 def test_a_number_and_a_uniform_array_start_the_same_run():
     out = []
     for value in (0.7, np.full((32, 16), 0.7)):

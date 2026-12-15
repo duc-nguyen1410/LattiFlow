@@ -20,7 +20,7 @@ This module puts a front end over it::
   initial velocity, static bodies, passive scalars, ``run`` and the velocity,
   pressure, density, scalar and force getters.
 
-Not covered: moving and spring-mounted bodies, inlet profiles, buoyancy,
+Not covered: moving and spring-mounted bodies, inlet profiles,
 scalar flux and Robin boundaries, two-phase flow, porous zones, the adjoint, exact coherent structures and
 :class:`RefinedSolver`. Reach them through ``Simulation.solver``, the ordinary
 :class:`Solver`, in lattice units; ``Simulation.units`` converts the values.
@@ -489,6 +489,13 @@ class Simulation:
             f = self.units.to_lattice(pressure_gradient, "force_density")
         self.solver.body_force = f
 
+    def set_gravity(self, gravity) -> None:
+        """Gravity vector (m/s²) for the buoyancy of scalars, e.g.
+        ``(0, -9.81)``. It acts only through ``expansion`` in
+        :meth:`add_scalar`; a uniform force on all the fluid is
+        :meth:`set_body_force`."""
+        self.solver.gravity = self.units.to_lattice(gravity, "acceleration")
+
     def set_velocity(self, velocity) -> None:
         """Initial velocity (m/s) at the reference density: one vector for
         all cells, or an array of shape ``(dim, *shape)``."""
@@ -533,15 +540,15 @@ class Simulation:
     add_body = add_geometry  # the earlier name of the same call
 
     # ---- scalars -----------------------------------------------------------------
-    def add_scalar(self, diffusivity: float, initial: float = 0.0) -> int:
+    def add_scalar(self, diffusivity: float, initial: float = 0.0,
+                   expansion: float = 0.0, reference: float = 0.0) -> int:
         """Add a scalar carried by the flow (temperature, concentration,
         dye): dC/dt + u.grad C = diffusivity lap C. Returns its index (0, 1,
         ...; at most 4), for :meth:`scalar`, :meth:`set_scalar` and the
         entries of ``scalar`` in :meth:`set_boundary`.
 
         The scalar keeps the unit you give its values in (K, kg/m³, ...): it
-        is not rescaled. It does not act on the flow; buoyancy:
-        ``solver.set_buoyancy`` and ``solver.gravity``.
+        is not rescaled.
 
         Parameters
         ----------
@@ -549,8 +556,15 @@ class Simulation:
             Diffusivity (m²/s).
         initial : float
             Value everywhere at the start. Default 0.
+        expansion, reference : float
+            Buoyancy (Boussinesq). With :meth:`set_gravity`, the fluid feels
+            the acceleration ``-gravity * expansion * (C - reference)``:
+            ``expansion`` in 1 over the scalar's unit (1/K for temperature,
+            positive: warm fluid rises; negative for salinity), ``reference``
+            in the scalar's unit. 0 (default) keeps the scalar passive.
         """
-        i = self.solver.add_scalar(float(self.units.to_lattice(diffusivity, "viscosity")))
+        i = self.solver.add_scalar(float(self.units.to_lattice(diffusivity, "viscosity")),
+                                   expansion=float(expansion), reference=float(reference))
         if initial != 0.0:
             self.solver.set_scalar(float(initial), i)
         return i
