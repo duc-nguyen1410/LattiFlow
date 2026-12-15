@@ -100,11 +100,13 @@ works in SI units:
 ```python
 import lattiflow
 
+Re = 100.0                      # Reynolds number = U D / viscosity, with U = D = 1 below
+
 sim = lattiflow.Simulation(
     x=(-5, 15), y=(-2.5, 2.5),  # domain: (min, max) along each axis
     length=1.0, cells=20,       # reference length: the diameter, 20 cells across it
     velocity=1.0,               # reference velocity: the inflow speed
-    viscosity=0.01,             # kinematic viscosity = 1 / Reynolds number
+    viscosity=1.0 / Re,         # kinematic viscosity, from the Reynolds number
     density=1.0,
     periodic=(False, False))    # no periodic axis: the y faces are walls
 sim.set_boundary("x-", "velocity", velocity=(1.0, 0.0))    # inlet

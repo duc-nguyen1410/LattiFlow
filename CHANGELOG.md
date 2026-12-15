@@ -75,6 +75,12 @@ All notable changes to Lattiflow are listed here. The format follows
   lattice units.
 
 ### Changed
+
+- Documentation: the front page of the site shows the same first simulation as the readme (`Simulation`,
+  cylinder at Re = 100); it showed the lattice-unit `Solver` script. In the readme, the quick start and
+  the front page the script names the Reynolds number and computes the viscosity from it.
+- The Rayleigh–Taylor animation (`examples/rayleigh_taylor.py --gif`) shows four periods side by side,
+  a square picture, instead of one tall 1 : 4 strip.
 - Examples: the folder is now a collection with one script per feature, listed with interface, run
   time and check in [examples/README.md](examples/README.md) and on the
   [examples page](docs/examples/index.md), which is arranged by feature and ends with a table of

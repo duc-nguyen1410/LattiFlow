@@ -100,26 +100,42 @@ accepted, use pip or build from source.
 
 ## A first simulation
 
-```python
-import numpy as np, lattiflow
+Flow past a cylinder at Reynolds number 100 in a channel 20 diameters long and
+5 diameters high. The diameter, the inflow speed and the density are 1, so the
+results are dimensionless; with values in metres, m/s and kg/m³ the same script
+works in SI units:
 
-sim = lattiflow.Solver((800, 200), tau=0.572, device="gpu", precision="single")
-wall   = sim.add_boundary("wall")
-inlet  = sim.add_boundary("velocity", velocity=(0.06, 0))
-outlet = sim.add_boundary("pressure", density=1.0)
-ids = np.zeros(sim.shape, np.uint8)
-ids[:, [0, -1]] = wall; ids[0, 1:-1] = inlet; ids[-1, 1:-1] = outlet
-x, y = np.indices(sim.shape)
-ids[(x - 200)**2 + (y - 101)**2 <= 20**2] = wall        # cylinder
-sim.geometry = ids
-sim.run(60_000)
-u = sim.velocity()                                     # NumPy, shape (2, 800, 200)
+```python
+import lattiflow
+
+Re = 100.0                      # Reynolds number = U D / viscosity, with U = D = 1 below
+
+sim = lattiflow.Simulation(
+    x=(-5, 15), y=(-2.5, 2.5),  # domain: (min, max) along each axis
+    length=1.0, cells=20,       # reference length: the diameter, 20 cells across it
+    velocity=1.0,               # reference velocity: the inflow speed
+    viscosity=1.0 / Re,         # kinematic viscosity, from the Reynolds number
+    density=1.0,
+    periodic=(False, False))    # no periodic axis: the y faces are walls
+sim.set_boundary("x-", "velocity", velocity=(1.0, 0.0))    # inlet
+sim.set_boundary("x+", "pressure", pressure=0.0)           # outlet
+sim.set_velocity((1.0, 0.05))  # initial velocity; the small cross-flow starts the vortex shedding
+cylinder = sim.add_geometry(lattiflow.circle(centre=(0.0, 0.0), radius=0.5))
+print(sim)                    # the cell size, time step and relaxation time it chose
+
+for _ in range(6):            # 60 times D / U in all, one line of output per 10
+    sim.run(time=10.0)
+    drag, lift = sim.force(cylinder)                       # per unit length of cylinder
+    print(f"t = {sim.time:.1f}: drag coefficient {2 * drag:.3f}, lift coefficient {2 * lift:+.3f}")
+u = sim.velocity()            # NumPy array of shape (2, 400, 100)
+p = sim.pressure()            # relative to the outlet
 ```
 
 ![Vorticity behind a cylinder at Re = 100](cylinder.png)
 
-The [quick start](getting-started/quickstart.md) explains the Python and C++
-interfaces.
+`Simulation` chooses the cell size and the time step and builds the solver.
+The [quick start](getting-started/quickstart.md) explains it, the lower level
+in lattice units (`Solver`) and the C++ interface.
 
 ## What is in it
 

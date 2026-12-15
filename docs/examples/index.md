@@ -211,7 +211,8 @@ Source: [examples/lee_waves.py](../../examples/lee_waves.py)
 
 Heavy fluid on top of light fluid (density ratio 3, Re = 256) with the
 phase-field model. Prints the positions of the rising bubble and the falling
-spike at each time unit. `Solver`. Run time: 5 s.
+spike at each time unit. The animation shows four periods of the 1 : 4
+domain side by side. `Solver`. Run time: 5 s.
 
 ```bash
 python examples/rayleigh_taylor.py

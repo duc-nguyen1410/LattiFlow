@@ -30,7 +30,8 @@ and the mobility from the numbers above.
 Prints the height of the bubble and of the spike above mid-height at each
 time unit, and saves rayleigh_taylor.png (the phase field at each time unit);
 with --gif PATH also an animation of the phase field (12 frames per time
-unit; needs Pillow).
+unit; needs Pillow). The animation shows four periods side by side (the
+sides are periodic), which makes a square picture of the 1 : 4 domain.
 The default (64 x 256 cells, 3 time units) takes about 5 s on 8 CPU
 threads. The finer and longer case (128 x 512 cells, 4 time units) is
 
@@ -115,7 +116,8 @@ else:
 
     if args.gif:                                            # the same colours in every frame
         from matplotlib import animation
-        fig = plt.figure(figsize=(2.4, 9.6), dpi=100)
+        movie = [np.tile(f, (1, 4)) for f in movie]         # four periods: 4 L x 4 L, a square
+        fig = plt.figure(figsize=(3.6, 3.6), dpi=100)       # 360 x 360 pixels
         ax = fig.add_axes([0, 0, 1, 1])
         ax.set_axis_off()
         im = ax.imshow(movie[0], origin="lower", cmap=plt.get_cmap("RdBu_r", 16), vmin=0, vmax=1)
