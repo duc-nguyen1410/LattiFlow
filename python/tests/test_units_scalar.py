@@ -170,8 +170,6 @@ def test_scalar_errors_say_what_is_wrong():
         sim.set_scalar(1.0, 2)
     with pytest.raises(ValueError, match=r"shape \(32, 16\).*got \(34, 18\)"):
         sim.set_scalar(np.zeros((34, 18)))
-    with pytest.raises(ValueError, match="'flux' is not wrapped"):
-        sim.set_boundary("y-", "wall", scalar=1.0, scalar_bc="flux")
 
 
 # ---- buoyancy= : the coefficient in front of the scalar in the momentum equation ----
@@ -248,3 +246,148 @@ def test_buoyancy_errors():
     passive = _box()
     passive.add_scalar(1.0e-3, buoyancy=(0.0, 0.0))   # zero: a passive scalar
     passive.set_gravity((0.0, -1.0))                  # so gravity may still be set
+
+
+# ---- flux and Robin faces in SI units -------------------------------------------
+KAPPA = 4.0e-6            # m^2/s; with 8 cells across H the lattice diffusivity is 0.16
+
+
+def _slab():
+    """Fluid at rest between the faces y = 0 and y = H, 8 cells, scalar at 300."""
+    sim = Simulation(x=(0, H / 2), y=(0, H), cells=8, periodic=(True, False), **KW)
+    sim.add_scalar(KAPPA, initial=300.0)
+    return sim
+
+
+@pytest.mark.parametrize("face, other", [("y-", "y+"), ("y+", "y-")])
+@pytest.mark.parametrize("q", [0.04, -0.04])                  # K m/s
+def test_flux_face_gives_the_slope_q_over_kappa(face, other, q):
+    """A face with the flux q into the fluid and a face held at 300: the steady
+    profile is linear with -kappa dC/dn = q, n the distance from the flux face
+    (the normal pointing into the fluid). Positive q heats the fluid."""
+    sim = _slab()
+    sim.set_boundary(face, "wall", scalar=q, scalar_bc="flux")
+    sim.set_boundary(other, "wall", scalar=300.0)
+    assert sim.solver.scalar_diffusivity(0) == pytest.approx(0.16, rel=1e-14)
+    sim.run(time=5.0)             # 49 decay times 4 H^2 / (pi^2 kappa) of the slowest mode
+    y = sim.coordinates()[1]
+    n = y if face == "y-" else H - y
+    exact = 300.0 + q / KAPPA * (H - n)                       # 300 +- 10 K at the flux face
+    c = sim.scalar()
+    assert np.sign(c[0, 0 if face == "y-" else -1] - 300.0) == np.sign(q)
+    assert np.abs(c - exact).max() < 1e-10                    # measured 1.2e-11 K (values near 300)
+    slope = np.polyfit(n, c[0], 1)[0]                         # K/m
+    assert abs(slope / (-q / KAPPA) - 1) < 1e-11              # measured 1.1e-12
+
+
+@pytest.mark.parametrize("h", [8.0e-3, 8.0e-2])               # m/s: Biot number h H / kappa = 2, 20
+def test_robin_face_balances_conduction_and_transfer(h):
+    """A face held at 300 and a Robin face with surroundings at 280: the steady
+    profile is linear and the flux into the fluid at the Robin face,
+    -kappa dC/dn = h (C_inf - C_face), equals the conduction through the slab,
+    so C_face = (300 + Bi C_inf) / (1 + Bi) with Bi = h H / kappa."""
+    c_inf = 280.0
+    sim = _slab()
+    sim.set_boundary("y-", "wall", scalar=300.0)
+    sim.set_boundary("y+", "wall", scalar=c_inf, scalar_bc="robin", scalar_transfer=h)
+    sim.run(time=5.0)
+    y = sim.coordinates()[1]
+    biot = h * H / KAPPA
+    c_face = (300.0 + biot * c_inf) / (1 + biot)              # 286.67 and 280.95
+    c = sim.scalar()
+    assert np.abs(c - (300.0 + (c_face - 300.0) * y / H)).max() < 1e-11   # measured 1.5e-12 K
+    slope, at_zero = np.polyfit(y, c[0], 1)
+    # value on the Robin face; measured 1.8e-12 K
+    assert abs(slope * H + at_zero - c_face) < 1e-11
+    # flux into the fluid at y+ (n = -y): -kappa dC/dn = kappa dC/dy
+    assert KAPPA * slope == pytest.approx(h * (c_inf - c_face), rel=1e-12)   # measured 1.1e-13
+
+
+def _flux_robin_channel(sim_or_none):
+    """Inlet and outlet; lower wall: flux for scalar 0, value for scalar 1;
+    upper wall: insulated for scalar 0, Robin for scalar 1."""
+    nx, ny, q, h, c_inf = 32, 16, 2.0e-3, 4.0e-3, 2.0
+    if sim_or_none is not None:
+        sim = sim_or_none
+        a = sim.add_scalar(1.0e-6)
+        b = sim.add_scalar(2.0e-6, initial=3.0)
+        sim.set_boundary("x-", "velocity", velocity=(U, 0.0), scalar=[1.0, None])
+        sim.set_boundary("x+", "pressure", pressure=0.0)
+        sim.set_boundary("y-", "wall", scalar=[q, 5.0], scalar_bc=["flux", "auto"])
+        sim.set_boundary("y+", "wall", scalar=[None, c_inf], scalar_bc=["auto", "robin"],
+                         scalar_transfer=[None, h])
+        sim.run(steps=300)
+        return sim.scalar(a), sim.scalar(b), sim.velocity()
+    un = lattiflow.Units.from_flow(H, ny, U, NU, RHO)
+    q_lat, h_lat = float(un.to_lattice(q, "velocity")), float(un.to_lattice(h, "velocity"))
+    assert q_lat == pytest.approx(q * un.dt / un.dx, rel=1e-14)       # 0.01
+    assert h_lat == pytest.approx(h * un.dt / un.dx, rel=1e-14)       # 0.02
+    s = lattiflow.Solver((nx + 2, ny + 2), tau=un.tau, device="cpu")
+    s.add_boundary("wall")
+    s.add_scalar(float(un.to_lattice(1.0e-6, "viscosity")))
+    s.add_scalar(float(un.to_lattice(2.0e-6, "viscosity")))
+    s.set_scalar(3.0, 1)
+    inlet = s.add_boundary("velocity", velocity=(un.to_lattice(U, "velocity"), 0.0),
+                           scalar=[1.0, None])
+    outlet = s.add_boundary("pressure", density=1.0)
+    lower = s.add_boundary("wall", scalar=[q_lat, 5.0], scalar_bc=["flux", "auto"])
+    upper = s.add_boundary("wall", scalar=[None, c_inf], scalar_bc=["auto", "robin"],
+                           scalar_transfer=[0.0, h_lat])
+    ids = np.zeros(s.shape, dtype=np.uint8)
+    ids[0], ids[-1] = inlet, outlet
+    ids[:, 0], ids[:, -1] = lower, upper
+    s.geometry = ids
+    s.run(300)
+    inner = (slice(1, -1), slice(1, -1))
+    return (s.scalar(0)[inner], s.scalar(1)[inner],
+            s.velocity()[(slice(None),) + inner] * un.factor("velocity"))
+
+
+def test_flux_and_robin_are_bit_identical_to_solver():
+    """The same bits as a Solver given the flux and the transfer coefficient
+    times dt / dx (``to_lattice(..., "velocity")``)."""
+    sim = Simulation((2 * H, H), cells=16, periodic=(False, False), **KW)
+    a = _flux_robin_channel(sim)
+    b = _flux_robin_channel(None)
+    for fa, fb in zip(a, b):
+        assert np.array_equal(fa, fb)
+    assert a[0][:, 0].max() > 0.01 and a[1][:, -1].min() < 2.99     # both faces have acted
+    # the rules are in use: another flux or coefficient changes the fields
+    other = Simulation((2 * H, H), cells=16, periodic=(False, False), **KW)
+    other.add_scalar(1.0e-6)
+    other.add_scalar(2.0e-6, initial=3.0)
+    other.set_boundary("x-", "velocity", velocity=(U, 0.0), scalar=[1.0, None])
+    other.set_boundary("x+", "pressure", pressure=0.0)
+    other.set_boundary("y-", "wall", scalar=[1.0e-3, 5.0], scalar_bc=["flux", "auto"])
+    other.set_boundary("y+", "wall", scalar=[None, 2.0], scalar_bc=["auto", "robin"],
+                       scalar_transfer=2.0e-3)                # one number: for every scalar
+    other.run(steps=300)
+    assert not np.array_equal(other.scalar(0), a[0])
+    assert not np.array_equal(other.scalar(1), a[1])
+
+
+def test_flux_and_robin_errors_say_what_is_wrong():
+    sim = Simulation((2 * H, H), cells=16, periodic=(True, False), **KW)
+    sim.add_scalar(1.0e-6)
+    sim.add_scalar(1.0e-6)
+    with pytest.raises(ValueError, match="scalar_bc must be one of .*'flux', 'robin'"):
+        sim.set_boundary("y-", "wall", scalar=1.0, scalar_bc="convective")
+    with pytest.raises(ValueError, match="one of .*'robin'.*got 'fluxx'"):
+        sim.set_boundary("y-", "wall", scalar=[1.0, 2.0], scalar_bc=["flux", "fluxx"])
+    with pytest.raises(ValueError, match=r"'robin' needs scalar_transfer=.*m/s"):
+        sim.set_boundary("y-", "wall", scalar=280.0, scalar_bc="robin")
+    with pytest.raises(ValueError, match=r"'robin' needs scalar_transfer=.*entry 1"):
+        sim.set_boundary("y-", "wall", scalar=[1.0, 280.0], scalar_bc=["value", "robin"],
+                         scalar_transfer=[1.0e-3, None])
+    with pytest.raises(ValueError, match="'flux' needs scalar=: the flux into the fluid"):
+        sim.set_boundary("y-", "wall", scalar_bc="flux")
+    with pytest.raises(ValueError, match="'robin' needs scalar=: the value of the surroundings"):
+        sim.set_boundary("y-", "wall", scalar_bc="robin", scalar_transfer=1.0e-3)
+    with pytest.raises(ValueError, match="must not be negative.*got -0.001"):
+        sim.set_boundary("y-", "wall", scalar=280.0, scalar_bc="robin", scalar_transfer=-1.0e-3)
+    with pytest.raises(ValueError, match="same number in each: got 2 in scalar, 3 in scalar_bc"):
+        sim.set_boundary("y-", "wall", scalar=[1.0, 2.0], scalar_bc=["flux"] * 3)
+    with pytest.raises(ValueError, match="got 2 in scalar_bc, 3 in scalar_transfer"):
+        sim.set_boundary("y-", "wall", scalar=280.0, scalar_bc=["robin", "robin"],
+                         scalar_transfer=[1.0e-3] * 3)
+    assert sim._faces == {}                                   # nothing was set

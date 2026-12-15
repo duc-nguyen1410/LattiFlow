@@ -48,8 +48,8 @@ Each finding has five fields:
 | Field | Content |
 |---|---|
 | `level` | `"warning"` (the run is likely to fail or to be wrong) or `"note"` (worth knowing) |
-| `check` | `"tau"`, `"mach"`, `"memory"`, `"updates"` or `"grid"` |
-| `value` | the number that was checked: tau, Mach number, bytes, cell updates, cells |
+| `check` | `"tau"`, `"mach"`, `"scalar"`, `"memory"`, `"updates"` or `"grid"` |
+| `value` | the number that was checked: tau, Mach number, lattice diffusivity, bytes, cell updates, cells |
 | `message` | what was found |
 | `fix` | what to change; empty if there is nothing to change |
 
@@ -72,6 +72,7 @@ All values are in lattice units.
 |---|---|---|---|
 | `tau` | relaxation time `sim.tau` | below 0.51 with plain BGK; above 2 | below 0.51 with another collision model or Smagorinsky LES; from 0.51 to 0.55 with plain BGK; above 1 |
 | `mach` | largest speed of `sim.velocity()` divided by $c_s = 1/\sqrt{3}$ | above 0.3 (speed 0.173) | above 0.1 (speed 0.058) |
+| `scalar` | for each scalar, the relaxation time $\tau_s = \tfrac12 + D / c_s^2$ of its lattice diffusivity D = `sim.scalar_diffusivity(i)` | $\tau_s$ below 0.51; above 1.75 | $\tau_s$ below 0.55; above 1.2 |
 | `memory` | `sim.memory_bytes` | | always |
 | `updates` | `steps * sim.num_cells` | | when `steps` is given |
 | `grid` | number of planes with fluid cells across each non-periodic axis | | fewer than 8 |
@@ -89,6 +90,40 @@ All values are in lattice units.
   squared. Only the current velocity field is read: a speed that the flow
   reaches later (behind a body, in a jet) is not seen, and an inlet with
   `amplitude(t)` counts with its current value.
+- **Scalars.** The lattice diffusivity of a scalar is
+  $D = \kappa\,\Delta t / \Delta x^2$ and its relaxation time is
+  $\tau_s = \tfrac12 + D / c_s^2$, with $c_s^2 = 1/3$ in 2D and $1/4$ in 3D
+  ([scalar guide](../scalar-porous-guide.md)). The limits in D:
+
+  | | warning below | note below | note above | warning above |
+  |---|---|---|---|---|
+  | $\tau_s$ | 0.51 | 0.55 | 1.2 | 1.75 |
+  | D in 2D | 0.0033 | 0.0167 | 0.233 | 0.417 |
+  | D in 3D | 0.0025 | 0.0125 | 0.175 | 0.3125 |
+
+  The upper limits are measured. A sine wave of 32 cells at rest must decay
+  at the rate $D k^2$; the table gives the error of the measured rate
+  (negative: the wave diffuses too slowly). The note is where the error
+  passes 1 % and the warning where it passes 5 %:
+
+  | $\tau_s$ | 0.51 | 0.55 | 0.8 | 1.0 | 1.2 | 1.5 | 1.75 | 2.0 | 2.5 | 3.5 |
+  |---|---|---|---|---|---|---|---|---|---|---|
+  | D in 2D | 0.0033 | 0.0167 | 0.1 | 0.167 | 0.233 | 0.333 | 0.417 | 0.5 | 0.667 | 1.0 |
+  | error, 2D | +0.97 % | +0.96 % | +0.62 % | −0.0003 % | −0.91 % | −2.8 % | −4.9 % | −7.3 % | −13 % | −26 % |
+  | D in 3D | 0.0025 | 0.0125 | 0.075 | 0.125 | 0.175 | 0.25 | 0.3125 | 0.375 | 0.5 | 0.75 |
+  | error, 3D | +0.89 % | +0.88 % | +0.54 % | −0.08 % | −1.0 % | −2.9 % | −4.9 % | −7.3 % | −13 % | −25 % |
+
+  The error falls four times when the wave has twice the cells at the same
+  D, so a field with only a few cells per feature loses more than the table
+  says. The lower limits are not about this error: close to $\tau_s = ½$
+  sharp fronts over- and undershoot and grid-scale noise decays slowly
+  ([scalar guide, section 7](../scalar-porous-guide.md)). To change D, change
+  the grid or the time step: in `Simulation`, D = diffusivity ×
+  `lattice_velocity` × `cells` / (`velocity` × `length`), so more cells or a
+  higher lattice velocity raise it and a lower lattice velocity or fewer
+  cells lower it. On a refined grid D doubles with each level: level 0 is
+  checked against the lower limits and the finest level against the upper
+  ones.
 - **Memory.** The solver's own count: populations, cell ids and scalars. The
   arrays of immersed bodies are not counted. The free memory of a GPU cannot
   be read from Python, so the number is reported without a comparison.

@@ -21,7 +21,7 @@ This module puts a front end over it::
   pressure, density, scalar and force getters.
 
 Not covered: moving and spring-mounted bodies, inlet profiles,
-scalar flux and Robin boundaries, two-phase flow, porous zones, the adjoint, exact coherent structures and
+two-phase flow, porous zones, the adjoint, exact coherent structures and
 :class:`RefinedSolver`. Reach them through ``Simulation.solver``, the ordinary
 :class:`Solver`, in lattice units; ``Simulation.units`` converts the values.
 Guide: docs/units-guide.md; derivation: docs/lbm-guide.md section 6.
@@ -34,7 +34,7 @@ import warnings as _warnings
 
 import numpy as _np
 
-from . import _OPEN_KINDS, Solver
+from . import _OPEN_KINDS, _SCALAR_BCS, Solver
 
 __all__ = ["Units", "Simulation", "UnitsWarning"]
 
@@ -408,7 +408,7 @@ class Simulation:
 
     def set_boundary(self, face: str, kind: str = "wall", velocity=None,
                      pressure: float = 0.0, slip_length: float = 0.0,
-                     scalar=None, scalar_bc="auto") -> int:
+                     scalar=None, scalar_bc="auto", scalar_transfer=None) -> int:
         """Set what one face of the box does; returns the boundary id.
 
         Where two faces meet, walls take the edge cells. Call before
@@ -436,21 +436,48 @@ class Simulation:
             Value of the scalar on the face, in the scalar's own unit (K,
             kg/m³, ...; scalars are not rescaled). One number is for scalar
             0; with several scalars give one entry per scalar, None where
-            none applies, e.g. ``scalar=[300.0, None]``.
+            none applies, e.g. ``scalar=[300.0, None]``. With ``scalar_bc``
+            "flux" it is the flux instead, and with "robin" the value of the
+            surroundings (below).
         scalar_bc : str or sequence of str
             What the face does to the scalars, as in
             :meth:`Solver.add_boundary`. "auto" (default): a wall holds
             ``scalar`` if it is given and is insulated otherwise, an inlet
             brings in ``scalar`` (default 0), an outlet lets the scalar
-            leave. Or one of "value", "zero_flux", "outflow"; one entry per
-            scalar for several. "flux" and "robin" are not wrapped: use
-            ``solver.update_boundary``.
+            leave. Or one of "value", "zero_flux", "outflow", "flux",
+            "robin"; one entry per scalar for several.
+
+            "flux": ``scalar`` is the flux of the scalar through the face
+            into the fluid, in the scalar's unit times m/s (a heat flux in
+            W/m² divided by rho c_p gives K m/s). It is the diffusive flux
+            ``-diffusivity dC/dn`` with n the normal of the face pointing
+            into the fluid: positive adds scalar to the fluid, negative
+            takes it out.
+
+            "robin": the face exchanges with surroundings at the value
+            ``scalar``: the flux into the fluid is
+            ``scalar_transfer * (scalar - C_face)``, where C_face is the
+            value of the fluid on the face.
+        scalar_transfer : float or sequence of float, optional
+            Transfer coefficient of "robin" (m/s, not negative; a heat
+            transfer coefficient in W/(m² K) divided by rho c_p). One number
+            for all scalars, or one entry per scalar (None or 0 where the
+            scalar has no "robin" rule). Required with "robin".
+
+        Conversion of "flux" and "robin": the solver adds the lattice flux
+        ``q_l`` to a cell next to the face in every step, per face of the
+        cell. In SI the cell of volume ``dx^d`` gains ``q dx^(d-1) dt``
+        through its face of area ``dx^(d-1)`` in one step, so its value
+        rises by ``q dt / dx``. So ``q_l = q dt / dx``, the conversion of a
+        velocity. The scalar itself is not rescaled, so the same holds for
+        the transfer coefficient: ``h_l = h dt / dx``.
         """
         self._face(face)
-        for bc in ([scalar_bc] if isinstance(scalar_bc, str) else scalar_bc):
-            if bc in ("flux", "robin"):
-                raise ValueError(f"scalar_bc '{bc}' is not wrapped by Simulation: use "
-                                 f"solver.update_boundary (lattice units)")
+        if scalar_transfer is not None or not set(
+                [scalar_bc] if isinstance(scalar_bc, str) else scalar_bc).isdisjoint(
+                    ("flux", "robin")):
+            scalar, scalar_bc, scalar_transfer = self._flux_robin(scalar, scalar_bc,
+                                                                  scalar_transfer)
         if self._bodies:
             raise RuntimeError("set the boundaries before adding bodies (setting the "
                                "boundary cells removes the bodies)")
@@ -460,6 +487,8 @@ class Simulation:
                     else u.to_lattice(velocity, "velocity"),
                     density=float(u.lattice_density(pressure)),
                     slip_length=slip_length / u.dx, scalar=scalar, scalar_bc=scalar_bc)
+        if scalar_transfer is not None:
+            args["scalar_transfer"] = scalar_transfer
         if face in self._faces:
             id = self._faces[face][0]
             self.solver.update_boundary(id, **args)
@@ -468,6 +497,43 @@ class Simulation:
         self._faces[face] = (id, kind.lower())
         self._paint()
         return id
+
+    def _flux_robin(self, scalar, scalar_bc, scalar_transfer):
+        """Per-scalar lists for the solver, with the flux of "flux" entries
+        and the transfer coefficients converted to lattice units (dt / dx)."""
+        def seq(a):
+            return isinstance(a, (list, tuple, _np.ndarray))
+        given = {"scalar": scalar, "scalar_bc": scalar_bc, "scalar_transfer": scalar_transfer}
+        lengths = {k: len(v) for k, v in given.items() if seq(v)}
+        n = max(lengths.values(), default=1)
+        if any(m != n for m in lengths.values()):
+            raise ValueError(
+                "scalar, scalar_bc and scalar_transfer given as lists need one entry per "
+                "scalar, the same number in each: got "
+                + ", ".join(f"{m} in {k}" for k, m in lengths.items()))
+        values, bcs, transfer = (list(v) if seq(v) else [v] * n for v in given.values())
+        velocity = self.units.factor("velocity")
+        for s, bc in enumerate(bcs):
+            if bc not in _SCALAR_BCS:
+                raise ValueError(f"scalar_bc must be one of {_SCALAR_BCS}, got {bc!r}")
+            if bc in ("flux", "robin") and values[s] is None:
+                raise ValueError(
+                    f"scalar_bc '{bc}' needs scalar=: "
+                    + ("the flux into the fluid (the scalar's unit times m/s)" if bc == "flux"
+                       else "the value of the surroundings (the scalar's unit)")
+                    + (f", entry {s} of the list" if n > 1 else ""))
+            if bc == "flux":
+                values[s] = float(values[s]) / velocity
+            if bc == "robin" and transfer[s] is None:
+                raise ValueError(
+                    "scalar_bc 'robin' needs scalar_transfer=: the transfer coefficient in m/s"
+                    + (f", entry {s} of the list" if n > 1 else "")
+                    + " (0 gives an insulated face)")
+            h = 0.0 if transfer[s] is None else float(transfer[s])
+            if not h >= 0.0:
+                raise ValueError(f"scalar_transfer must not be negative (m/s), got {h:g}")
+            transfer[s] = h / velocity
+        return values, bcs, transfer
 
     # ---- forcing, initial state, bodies ----------------------------------------
     def set_body_force(self, acceleration=None, pressure_gradient=None) -> None:

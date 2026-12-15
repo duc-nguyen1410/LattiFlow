@@ -199,8 +199,8 @@ The C++ interface gives no notice.
 | Feature | Solver | Interface | Backed by | Limits |
 |---|---|---|---|---|
 | Physical-units front end (`lattiflow.units`: `Simulation`, `Units`) | uniform | Python | `test_units.py` | |
-| Scalars in `Simulation`: `add_scalar` (diffusivity in m²/s), `set_scalar`, `scalar`, `set_boundary(..., scalar=...)`, buoyancy (`expansion`, `set_gravity` in m/s²) | uniform | Python | `test_units_scalar.py` | No flux or Robin scalar boundaries (use `Simulation.solver`). |
-| Preflight checks (`lattiflow.check`) | uniform, refined | Python | `test_preflight.py` | Reads the current velocity field only. No comparison with the free GPU memory. No grid check on a refined grid. |
+| Scalars in `Simulation`: `add_scalar` (diffusivity in m²/s), `set_scalar`, `scalar`, `set_boundary(..., scalar=..., scalar_bc=..., scalar_transfer=...)` with the flux (scalar unit × m/s) and Robin (transfer coefficient in m/s) rules, buoyancy (`expansion`, `set_gravity` in m/s²) | uniform | Python | `test_units_scalar.py` | |
+| Preflight checks (`lattiflow.check`): relaxation time, Mach number, lattice diffusivity of each scalar, memory, cell updates, grid | uniform, refined | Python | `test_preflight.py` | Reads the current velocity field only. No comparison with the free GPU memory. No grid check on a refined grid. |
 
 ### Exact coherent structures (`lattiflow.ecs`)
 
