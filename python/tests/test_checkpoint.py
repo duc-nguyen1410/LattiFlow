@@ -4,7 +4,8 @@ Every case: run n steps, save, run m more steps (the reference). A new solver,
 set up the same way, loads the file and runs the m steps. Right after the load
 and after the m steps, populations and reported fields equal those of the run
 that was not interrupted: max |difference| exactly 0. (tests/test_checkpoint.cpp
-has the same cases and more in C++.)
+has the 2D and D3Q19 cases and more in C++; D3Q27 and the refined solver in
+3D are tested here only.)
 """
 import numpy as np
 import pytest
@@ -182,6 +183,71 @@ def test_refined_two_levels(tmp_path, device):
         return [f(level=L) for L in (0, 1) for f in (s.density, s.velocity, s.scalar)]
 
     restart(lambda: refined_channel(device), tmp_path, 20, 20, state=state)
+
+
+def test_d3q27_scalar_and_body_force(tmp_path):
+    def make():
+        s = lattiflow.Solver((12, 10, 8), lattice="D3Q27", tau=0.8, device="cpu",
+                             precision="double")
+        s.geometry = walls(s)
+        s.add_scalar(0.05)
+        x, y, z = np.indices(s.shape)
+        s.set_scalar(1.0 - y / 9 + 0.05 * np.sin(2 * np.pi * x / 12) * np.cos(2 * np.pi * z / 8))
+        s.body_force = (1e-5, 0, 2e-6)
+        return s
+
+    a, b = restart(make, tmp_path, 40, 30)
+    assert a.lattice == b.lattice == "D3Q27" and a.populations().shape[-1] == 27
+
+
+def refined_channel_3d(lattice, scalar):
+    # 2 x 2 x 1 blocks of 16 cells; the box refines the two blocks with x < 16,
+    # so the flow (periodic in x and z, walls in y) crosses the coarse-fine
+    # interfaces at x = 16 and x = 0, and the wake of a sphere in the coarse
+    # half passes through them
+    s = lattiflow.RefinedSolver((32, 32, 16), lattice=lattice, tau=0.7, device="cpu",
+                                precision="double")
+    if scalar:
+        hot, cold = s.add_boundary("wall", scalar=1.0), s.add_boundary("wall", scalar=0.0)
+        s.add_scalar(0.05)
+    else:
+        hot, cold = s.add_boundary("wall"), s.add_boundary("wall")
+    obstacle = s.add_boundary("wall")
+    s.build(geometry=lambda x, y, z: np.where(y < 1, hot, np.where(y > 31, cold, np.where(
+                (x - 23.0) ** 2 + (y - 15.0) ** 2 + (z - 7.0) ** 2 < 9.0, obstacle, 0))),
+            refine=[((2, 2, 2), (14, 30, 14), 1)])
+    if scalar:
+        s.set_scalar(lambda x, y, z: 1.0 - y / 32 + 0.05 * np.sin(2 * np.pi * x / 32)
+                     * np.cos(2 * np.pi * z / 16))
+    s.body_force = (2e-5, 0, 5e-6)
+    return s
+
+
+@pytest.mark.parametrize("lattice,scalar", [("D3Q19", False), ("D3Q27", False), ("D3Q19", True)])
+def test_refined_3d_two_levels(tmp_path, lattice, scalar):
+    q = int(lattice[3:])
+
+    def state(s):
+        # populations of the cells each block owns (the halo cells are rebuilt
+        # from the other level every step), then the reported fields
+        out = []
+        for L in (0, 1):
+            for field in (-1, *range(s.num_scalars)):
+                f = np.from_dlpack(s.device_array("populations", L, field))
+                out.append(f[:, 1:-1, 1:-1, 1:-1].copy())
+            out += [s.density(level=L), s.velocity(level=L)]
+            out += [s.scalar(i, level=L) for i in range(s.num_scalars)]
+        return out
+
+    a, b = restart(lambda: refined_channel_3d(lattice, scalar), tmp_path, 20, 20, state=state)
+    assert a.lattice == b.lattice == lattice and b.num_scalars == int(scalar)
+    assert b.num_levels == 2
+    assert sum(level == 1 for level, _, _ in b.blocks) == 16     # 2 blocks, 8 fine ones each
+    fine = b.level_map(1)                                        # on the 64 x 64 x 32 grid
+    assert fine.shape == (64, 64, 32)
+    assert (fine[:32] == 1).all() and (fine[32:] == 0).all()     # interfaces at x = 16 and x = 0
+    assert np.from_dlpack(b.device_array("populations", 1)).shape == (16, 18, 18, 18, q)
+    assert np.abs(b.velocity(level=1)[0][:32]).max() > 1e-5      # the fine half is not at rest
 
 
 @pytest.mark.skipif(not lattiflow.gpu_available(), reason="needs a GPU")
