@@ -21,7 +21,8 @@ been lifted, in diameters) the equations are
     dT'/dt + u.grad T' = 1 / (Re Pr) lap T' - v
 
 The last term, minus the vertical velocity, is what the background gradient
-leaves in the equation of T' (set_scalar_source). The wavelength is
+leaves in the equation of T': add_scalar puts it there when it is given the
+gradient, background_gradient=(0, 1) in these units. The wavelength is
 2 pi Fr in these units.
 
 Sponge layers (set_sponge) at the top, at the bottom and in front of the
@@ -68,11 +69,11 @@ sim = lattiflow.Simulation(x=(-6, 18), y=(-6, 6), length=1.0, cells=args.cells, 
                            viscosity=nu, density=1.0,
                            periodic=(False, True),          # periodic in y
                            device=args.device, precision=args.precision)
-T = sim.add_scalar(kappa, buoyancy=(0.0, buoyancy))
+# T' about the background T = y: the gradient (0, 1) gives the term -v
+T = sim.add_scalar(kappa, buoyancy=(0.0, buoyancy), background_gradient=(0.0, 1.0))
 sim.set_boundary("x-", "velocity", velocity=(1.0, 0.0), scalar=0.0)    # inlet
 sim.set_boundary("x+", "pressure", pressure=0.0)                       # outlet
 sim.add_geometry(lattiflow.circle(centre=(0.0, 0.0), radius=0.5))
-sim.set_scalar_source(T, velocity=(0.0, -1.0))              # the term -v
 
 # Sponges: zero at their inner edge, quadratic rise to the peak rate at the face.
 rate = sim.sponge_ramp({"x+": 4.0, "y-": 2.0, "y+": 2.0}, rate=6.4)   # thickness in D, rate in U / D
