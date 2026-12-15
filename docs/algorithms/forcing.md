@@ -5,8 +5,9 @@
 Tutorial: [lbm-guide.md §7](../lbm-guide.md#7-forces-the-guo-scheme), why Guo forcing needs the half force, with a derivation.
 User guide (buoyancy parameters, the Guo–Zhao model derived, validations): [scalar-porous-guide.md](../scalar-porous-guide.md#4-boussinesq-buoyancy).
 
-Three pieces: which force acts on a cell (`Forcing`), how a force enters the
-collision (`guo_force`), and the drag of a porous zone (`porous_flow`).
+Four pieces: which force acts on a cell (`Forcing`), how a force enters the
+collision (`guo_force`), the drag of a porous zone (`porous_flow`), and the
+relaxation of a sponge layer (`sponge_force`).
 
 ## `Forcing<Real, CView>` — the force at a cell
 
@@ -19,6 +20,7 @@ $$
 | `f[3]` | uniform part: body force $\mathbf{F}_{body}$ plus the buoyancy reference terms $\sum_s \mathbf{g}\beta_s C_{0,s}$ |
 | `n`, `b[s][3]`, `c[s]` | buoyant scalars: $\mathbf{b}_s = -\mathbf{g}\beta_s$ and the per-cell value view $C_s$ |
 | `ibm`, `ib[3]` | immersed-boundary force field, if there are IBM bodies ([ibm.md](ibm.md)) |
+| `sponge`, `sig`, `ut[3]`, `utf[3]` | sponge layer: the rate view $\sigma(\mathbf{x})$ and the target velocity, uniform (`ut`) or per cell (`utf`, if allocated). `sigma(x, y, z)` and `target(x, y, z, u)` read them. Not part of `at()`: the sponge force depends on the velocity. These members are in `Forcing`; everything above is in its base `ForcingBase`, which is all that the kernels without a sponge receive |
 
 `at(x, y, z, fx, fy, fz)` returns $\mathbf{F}$ at one cell. The struct is built
 on the host by `KokkosSolver::forcing()` ([solver.md](solver.md)) and copied
@@ -70,9 +72,74 @@ $$
 
 With ε = 1 and K → ∞ this reduces to clear fluid (`u = v`, `F = Fb`).
 
+## `sponge_force(sig, ut, rho, jx, jy, jz, fx, fy, fz, half = 1/2)` — sponge layer
+
+`set_sponge` relaxes the velocity towards a target $\mathbf{u}_t$ at the rate
+$\sigma(\mathbf{x}) \ge 0$ (per time step):
+
+$$
+\mathbf{F} = \mathbf{F}_b - \sigma\rho\,(\mathbf{u} - \mathbf{u}_t).
+$$
+
+The force depends on $\mathbf{u}$, and with the Guo scheme $\mathbf{u}$
+depends on half the force, $\rho\mathbf{u} = \mathbf{j} + \mathbf{F}/2$. The
+two linear relations are solved exactly in every cell, nothing is lagged:
+
+$$
+\mathbf{u} = \frac{\mathbf{j} + \mathbf{F}_b/2 + \sigma\rho\,\mathbf{u}_t/2}{\rho\,(1 + \sigma/2)},\qquad
+\mathbf{F} = \mathbf{F}_b - k\,\big(\mathbf{j} + \mathbf{F}_b/2 - \rho\,\mathbf{u}_t\big),\quad k = \frac{\sigma}{1 + \sigma/2}.
+$$
+
+The function replaces the body force `(fx, fy, fz)` $= \mathbf{F}_b$ (body
+force, buoyancy, IBM field) by $\mathbf{F}$. After it `velocity(rho, j, F)`
+returns the $\mathbf{u}$ above and the collision uses $\mathbf{F}$ like any
+other force, so the sponge needs no other change in the step.
+
+**Stability.** For a uniform state the momentum of a cell obeys
+$\rho(\mathbf{u}^{n+1} - \mathbf{u}^n) = (\mathbf{F}^n + \mathbf{F}^{n+1})/2$,
+the Crank–Nicolson rule, so
+
+$$
+\mathbf{u}^{n+1} - \mathbf{u}_t = \frac{1 - \sigma/2}{1 + \sigma/2}\,(\mathbf{u}^n - \mathbf{u}_t).
+$$
+
+The factor has magnitude below 1 for every $\sigma > 0$: the sponge is
+unconditionally stable. For $\sigma < 2$ the decay is monotone, with the rate
+$\ln\frac{1+\sigma/2}{1-\sigma/2} = \sigma\,(1 + \sigma^2/12 + \dots)$ per
+step; at $\sigma = 2$ the difference vanishes in one step, and above 2 it
+changes sign every step. The outputs read the velocity from the stored
+post-collision momentum $\mathbf{j}^* = \mathbf{j} + \mathbf{F}$ as
+$\rho\mathbf{u} = \mathbf{j}^* - \mathbf{F}/2$, which with the sponge is
+(`half = -1/2`)
+
+$$
+\mathbf{u} = \frac{\mathbf{j}^* - \mathbf{F}_b/2 - \sigma\rho\,\mathbf{u}_t/2}{\rho\,(1 - \sigma/2)}
+$$
+
+and does not exist at $\sigma = 2$. `set_sponge` therefore requires
+$0 \le \sigma < 2$ in every cell and throws otherwise. For an accurate rate
+keep $\sigma \lesssim 0.3$ (rate error below 1 %).
+
+**In a porous cell** (`sponge_porous`) the sponge force is a Darcy drag plus a
+body force of the Guo–Zhao model: `porous_flow` is called with
+$\nu/K \to \nu/K + \sigma/\varepsilon$ and
+$\mathbf{F}_b \to \mathbf{F}_b + \sigma\rho\,\mathbf{u}_t/\varepsilon$, which
+adds exactly $-\sigma\rho(\mathbf{u} - \mathbf{u}_t)$ to its total force.
+
+Where the sponge is used: `flow_cell` ([time_step.md](time_step.md)),
+`cell_moments` and `add_half_force` ([fields.md](fields.md)),
+`strain_rate_moments` ([derivatives.md](derivatives.md)) and the neighbour
+velocities of the HRR collision (`post_collision_velocity`, `hrr.hpp`). The
+scalars are relaxed by the same $\sigma$ through their source term
+([scalar.md](scalar.md)).
+
 ## Debugging tips
 
 - To check a body force: a periodic channel with walls must give the
   Poiseuille profile $u(y) = \frac{F}{2\nu} y (H - y)$ (test `test_boundaries`).
+- Sponge check: in a periodic box with a uniform rate a uniform velocity
+  must reach the target as $((1-\sigma/2)/(1+\sigma/2))^n$ to round-off, and
+  with a body force settle at $\mathbf{u}_t + \mathbf{F}/(\sigma\rho)$
+  (`tests/test_source_sponge.cpp`).
 - If buoyancy acts with the wrong sign, check the sign of β (salt: β < 0 in
   this convention) and the direction of $\mathbf{g}$.

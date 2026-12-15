@@ -44,7 +44,7 @@ import numpy as _np  # noqa: E402
 from . import _core  # noqa: E402
 
 __all__ = ["Solver", "RefinedSolver", "VtkSeries", "Mesh", "load_stl", "save_stl", "sphere",
-           "circle", "initialize", "finalize", "gpu_available", "FLUID",
+           "circle", "sponge_ramp", "initialize", "finalize", "gpu_available", "FLUID",
            "Units", "Simulation", "ExperimentalWarning", "__version__"]
 __version__ = "0.1.1"
 
@@ -141,6 +141,27 @@ def sphere(centre=(0.0, 0.0, 0.0), radius: float = 1.0, subdivisions: int = 4) -
     """Triangulated sphere (subdivided icosahedron, 20 * 4^subdivisions triangles)."""
     v, t = _core.sphere_mesh([float(c) for c in centre], float(radius), int(subdivisions))
     return Mesh(v, t)
+
+
+def sponge_ramp(shape, widths, rate: float) -> _np.ndarray:
+    """Rate field for :meth:`Solver.set_sponge`: layers next to faces of the grid.
+
+    shape: the grid shape. widths: layer thickness in cells per face, e.g.
+    ``{"x+": 60, "y-": 30, "y+": 30}`` (faces ``x-``, ``x+``, ``y-``, ``y+``,
+    ``z-``, ``z+``). rate: the peak rate per time step, reached at the face.
+    In a layer the rate is ``rate * (1 - d / width)**2`` with d the distance of
+    the cell centre from the face: zero at the inner edge, so that waves enter
+    without reflection. Where layers overlap the larger value is taken.
+    """
+    shape = tuple(int(n) for n in shape)
+    faces = [a + side for a in "xyz"[:len(shape)] for side in "-+"]
+    w = [0.0] * 6
+    for face, width in dict(widths).items():
+        if face not in faces:
+            raise ValueError(f"unknown face '{face}' for a {len(shape)}D grid (use one of {faces})")
+        w[faces.index(face)] = float(width)
+    full = shape + (1,) * (3 - len(shape))
+    return _core.sponge_ramp(full, w, float(rate)).reshape(shape)
 
 
 def circle(centre=(0.0, 0.0), radius: float = 1.0, points: int = 256) -> _np.ndarray:
@@ -399,6 +420,8 @@ class Solver:
         self._amplitudes = {}   # id -> (amplitude(t), arguments): time-dependent inlets
         self._profiles = {}     # id -> inlet profile (dim, *shape), stored with the geometry
         self._geometry_set = False
+        self._sources = {}      # scalar index -> it has a source term (set_scalar_source)
+        self._sponge = False    # a sponge layer is set (set_sponge)
 
     # ---- description ------------------------------------------------------
     @property
@@ -708,6 +731,91 @@ class Solver:
     def set_scalar_diffusivity(self, i: int, diffusivity: float) -> None:
         """Change the diffusivity of scalar ``i`` between runs."""
         self._c.set_scalar_diffusivity(int(i), float(diffusivity))
+
+    # ---- scalar source terms and sponge layers ----------------------------
+    def set_scalar_source(self, i: int = 0, rate: float = 0.0, velocity=(0.0, 0.0, 0.0),
+                          field=None) -> None:
+        """Source term of scalar ``i``: dC/dt + div(C u) = D lap C + Q with
+
+            Q = rate + velocity . (rho u) + field(x)
+
+        per time step, in lattice units. rate: a number. velocity: a vector
+        g; the term g . (rho u) is the effect of a uniform background gradient
+        taken out of the scalar: with C = Cb + C' and grad Cb = G, C' has
+        ``velocity=-G`` (rho u is the mass flux that advects the scalar; rho is
+        1 up to O(Ma^2)). field: an array of shape ``shape``, or None.
+
+        Second order in time. Replaces the source set before; the defaults
+        remove it. The value of the scalar does not jump when the source
+        changes. Not stored in a checkpoint: set it again before
+        :meth:`load_checkpoint`.
+        """
+        f = _np.zeros(0)
+        if field is not None:
+            f = _np.asarray(field, dtype=_np.float64)
+            if f.shape != self.shape:
+                raise ValueError(f"source field must have shape {self.shape}, got {f.shape}")
+            f = _np.ascontiguousarray(f).ravel()
+        self._c.set_scalar_source(int(i), float(rate), _vec3(velocity, self.dim), f)
+        self._sources[int(i)] = bool(rate) or any(_vec3(velocity, self.dim)) or bool(f.any())
+
+    def set_sponge(self, rate, velocity=(0.0, 0.0, 0.0), scalars=None) -> None:
+        """Sponge (relaxation) layer: where ``rate`` > 0 the flow and the
+        chosen scalars are relaxed towards targets,
+
+            F = -rate rho (u - velocity),    Q_i = -rate (C_i - scalars[i]).
+
+        rate: array of shape ``shape``, per time step, 0 <= rate < 2 (0 = no
+        sponge in that cell); :func:`sponge_ramp` builds the usual layers.
+        ``None`` removes the sponge.
+        velocity: the target velocity, a vector, or a profile as an array of
+        shape ``(dim, *shape)`` (the layout of :meth:`velocity`).
+        scalars: one entry per scalar: a number, a profile of shape ``shape``,
+        or None for a scalar that is not relaxed. Default: no scalar is relaxed.
+
+        The force is solved together with the velocity it depends on (not
+        lagged), so every rate below 2 is stable; a difference to the target
+        shrinks by (1 - rate/2) / (1 + rate/2) per step, which is exp(-rate t)
+        with a relative error rate^2 / 12 in the rate. Adds to the body force,
+        buoyancy and porous drag. Not stored in a checkpoint. Not with moving
+        (IBM) bodies, a phase field, the adjoint or ``lattiflow.ecs``.
+        """
+        empty = _np.zeros(0)
+        if rate is None:
+            self._c.set_sponge(empty, [0.0] * 3, empty, [], [], empty)
+            self._sponge = False
+            return
+        r = _np.asarray(rate, dtype=_np.float64)
+        if r.shape != self.shape:
+            raise ValueError(f"sponge rate must have shape {self.shape}, got {r.shape}")
+        u, uf = _np.asarray(velocity, dtype=_np.float64), empty
+        if u.ndim > 1:
+            if u.shape != (self.dim,) + self.shape:
+                raise ValueError(f"a target velocity profile must have shape "
+                                 f"{(self.dim,) + self.shape}, got {u.shape}")
+            u, uf = (0.0,) * self.dim, _np.ascontiguousarray(u).ravel()
+        if scalars is None:
+            scalars = []
+        elif _np.isscalar(scalars):
+            scalars = [scalars]
+        if len(scalars) > self.num_scalars:
+            raise ValueError(f"scalars needs one entry per scalar: got {len(scalars)} entries, "
+                             f"the solver has {self.num_scalars} scalars")
+        values, with_field, fields = [], [], []
+        for i, t in enumerate(scalars):
+            if t is None or _np.isscalar(t):
+                values.append(float("nan") if t is None else float(t))
+                continue
+            t = _np.asarray(t, dtype=_np.float64)
+            if t.shape != self.shape:
+                raise ValueError(f"the target profile of scalar {i} must have shape {self.shape}, "
+                                 f"got {t.shape}")
+            values.append(float("nan"))
+            with_field.append(i)
+            fields.append(t.ravel())
+        self._c.set_sponge(_np.ascontiguousarray(r).ravel(), _vec3(u, self.dim), uf, values,
+                           with_field, _np.concatenate(fields) if fields else empty)
+        self._sponge = bool(r.any())
 
     # ---- two-phase flow (phase field) ---------------------------------------
     def add_phase_field(self, rho_light: float, rho_heavy: float, nu_light: float,
@@ -1931,6 +2039,16 @@ class RefinedSolver:
     def total_scalar(self, i: int = 0) -> float:
         """Integral of scalar ``i`` over the fluid, in level-0 cell volumes."""
         return self._c.total_scalar(int(i))
+
+    def set_scalar_source(self, *args, **kwargs) -> None:
+        """Not available on refined grids yet (see :meth:`Solver.set_scalar_source`)."""
+        raise NotImplementedError("scalar source terms (set_scalar_source) are not supported on "
+                                  "RefinedSolver yet; use Solver")
+
+    def set_sponge(self, *args, **kwargs) -> None:
+        """Not available on refined grids yet (see :meth:`Solver.set_sponge`)."""
+        raise NotImplementedError("sponge layers (set_sponge) are not supported on RefinedSolver "
+                                  "yet; use Solver")
 
     def write_vtk(self, path, fields=_VTK_DEFAULT, precision: str = "single",
                   spacing=1.0, origin=0.0, time: float | None = None) -> str:

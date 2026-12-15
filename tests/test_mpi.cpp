@@ -10,7 +10,8 @@
 // Cases: Taylor-Green vortex (D2Q9, nx not a multiple of P), a 3D shear wave
 // varying along the cut axis (D3Q19), Poiseuille between walls on the slab
 // ends (walls at x = 0 and nx - 1, TRT), Rayleigh-Benard convection
-// (walls in y, a buoyant scalar), and the boundary catalogue: a parabolic
+// (walls in y, a buoyant scalar), a scalar source with a sponge layer (per-cell
+// fields across the slab boundaries), and the boundary catalogue: a parabolic
 // inlet profile and a zero-gradient outlet on the slab ends, free and
 // partial slip walls, fixed-flux and Robin scalar walls. Checkpoint and
 // restart: bit-identical to the run that was not interrupted; a file of
@@ -204,6 +205,48 @@ void convection() {
     s.set_gravity(0.0, -1e-4);
     s.set_buoyancy(0, 1.0, 0.5);
   });
+}
+
+// A scalar with a constant, a velocity and a per-cell source, and a sponge
+// with a per-cell rate, a target velocity profile and a target scalar profile:
+// every per-cell field crosses the slab boundaries.
+void source_sponge() {
+  lattiflow::Config cfg;
+  cfg.lattice = lattiflow::Lattice::D2Q9;
+  cfg.nx = 37;
+  cfg.ny = 18;
+  cfg.tau = 0.6;
+  compare("Scalar source and sponge", cfg, 400, [](Solver& s) {
+    const auto [nx, ny, nz] = s.shape();
+    const std::size_t n = std::size_t(s.num_cells());
+    s.add_scalar(0.05);
+    s.set_gravity(0.0, -1e-4);
+    s.set_buoyancy(0, 1.0, 0.0);
+    lattiflow::ScalarSource src;
+    src.rate = 1e-5;
+    src.velocity = {0.0, -0.01, 0.0};
+    src.field.resize(n);
+    lattiflow::Sponge sp;
+    sp.rate = lattiflow::sponge_ramp({nx, ny, nz}, {6, 9, 0, 0, 0, 0}, 0.1);
+    sp.velocity_field.resize(2 * n);
+    sp.scalar_fields.resize(1);
+    sp.scalar_fields[0].resize(n);
+    std::vector<double> rho(n, 1.0), u(2 * n), t(n);
+    for (int x = 0; x < nx; ++x)
+      for (int y = 0; y < ny; ++y) {
+        const std::size_t c = std::size_t(x) * ny + y;
+        src.field[c] = 1e-5 * std::sin(2 * M_PI * x / nx) * std::cos(2 * M_PI * y / ny);
+        sp.velocity_field[c] = 0.01 * std::sin(2 * M_PI * y / ny);
+        sp.scalar_fields[0][c] = 0.02 * std::cos(2 * M_PI * y / ny);
+        u[c] = 0.02 * std::sin(2 * M_PI * y / ny);
+        u[n + c] = 0.02 * std::sin(2 * M_PI * x / nx);
+        t[c] = 0.1 * std::cos(2 * M_PI * x / nx);
+      }
+    s.set_sponge(sp);
+    s.set_scalar_source(0, src);
+    s.set_fields(rho, u);
+    s.set_scalar(t);
+  }, false, false);
 }
 
 void boundary_types() {
@@ -405,6 +448,7 @@ int main(int argc, char** argv) {
       shear_wave_3d();
       poiseuille_x_walls();
       convection();
+      source_sponge();
       boundary_types();
       restart();
       errors();

@@ -596,18 +596,24 @@ void strain_rate_moments(const FView& f, const FlagView& flags, const TableView&
                 Real(tau) - Real(0.5), Real(1)));
         Real rho, jx, jy, jz, ux, uy, uz, fx, fy, fz;
         forcing.at(x, y, z, fx, fy, fz);
+        const Real sig = forcing.template sigma<Real>(x, y, z);  // sponge layer
+        Real ut[3];
+        forcing.target(x, y, z, ut);
         density_momentum<S>(fi, rho, jx, jy, jz);
         Real inv_eps = 1;
         if (own >= kFirstPorousId) {
           const BcEntry<Real> e = table(own);
           const Real nu = (Real(tau) - Real(0.5)) / Real(3);
-          const Real j[3] = {jx, jy, jz}, Fb[3] = {fx, fy, fz};
+          const Real j[3] = {jx, jy, jz};
+          Real Fb[3] = {fx, fy, fz}, nuk = nu * e.inv_k;
+          if (sig > Real(0)) sponge_porous(sig, ut, rho, e.porosity, Fb, nuk);
           Real u[3], F[3];
-          porous_flow(rho, j, Fb, e.porosity, nu * e.inv_k, e.fe, u, F);
+          porous_flow(rho, j, Fb, e.porosity, nuk, e.fe, u, F);
           ux = u[0], uy = u[1], uz = u[2];
           fx = F[0], fy = F[1], fz = F[2];
           inv_eps = Real(1) / e.porosity;
         } else {
+          if (sig > Real(0)) sponge_force(sig, ut, rho, jx, jy, jz, fx, fy, fz);
           velocity(rho, jx, jy, jz, fx, fy, fz, ux, uy, uz);
         }
         Real eq[S::Q], F[S::Q];

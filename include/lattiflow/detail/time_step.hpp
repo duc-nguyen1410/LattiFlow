@@ -3,10 +3,11 @@
 //
 //   1. streaming        f_i(x) = f*_i(x - c_i)              streaming.hpp
 //   2. boundaries       links from boundary cells            boundary.hpp
-//   3. moments          rho, u (+ porous drag)               moments.hpp, forcing.hpp
+//   3. moments          rho, u (+ porous drag, sponge)       moments.hpp, forcing.hpp
 //   4. collision        f*_i = f_i - omega (f_i - f_i^eq) + (1 - omega/2) F_i
 //                       (or TRT / MRT / Smagorinsky)         collision.hpp
 //   5. scalars          advection-diffusion with rho u       scalar.hpp
+//                       (+ source terms)
 //
 // All steps of a cell run in one GPU pass (one read and one write of each
 // population per step), so the split into functions costs no speed.
@@ -51,10 +52,18 @@ KOKKOS_FORCEINLINE_FUNCTION void pull_cell(const TableView& table, const NbrId& 
 // (fx, fy, fz): force at this cell (General only). own_id: this cell's id
 // (General only); a porous zone id switches to the Guo-Zhao model, whose
 // permeability is scaled to the level by lev = 2^-L (K_L = 4^L K_0 in level
-// lattice units). Returns rho and u (u includes the half force).
+// lattice units). sponge (a SpongeCell) with sig > 0: sponge layer with the
+// target velocity ut (sponge_force in forcing.hpp). Returns rho and u (u includes the half force).
+struct NoSponge {};
+template <class Real>
+struct SpongeCell {  // sponge layer at one cell: rate and target velocity
+  Real sig = 0;
+  Real ut[3] = {0, 0, 0};
+};
+
 template <class S, class Real, bool General, class TableView, class NbrId, class NbrF,
           class OwnF, class Store, class Links = NoLinks, class Model = BgkOnly,
-          class Ghost = NoGhost, class Extra = NoBcExtra>
+          class Ghost = NoGhost, class Extra = NoBcExtra, class Sponge = NoSponge>
 KOKKOS_FORCEINLINE_FUNCTION void flow_cell(const TableView& table, const NbrId& nbr_id,
                                            const NbrF& nbr_f, const OwnF& own_f,
                                            const Store& store, Real omega, Real fx, Real fy,
@@ -63,7 +72,8 @@ KOKKOS_FORCEINLINE_FUNCTION void flow_cell(const TableView& table, const NbrId& 
                                            const Links& links = Links{},
                                            const Model& model = Model{},
                                            const Ghost& ghost = Ghost{},
-                                           const Extra& extra = Extra{}) {
+                                           const Extra& extra = Extra{},
+                                           [[maybe_unused]] const Sponge& sponge = Sponge{}) {
   // 1 + 2. streaming and boundaries
   Real f[S::Q];
   pull_cell<S, Real, General>(table, nbr_id, nbr_f, own_f, f, links, ghost, extra);
@@ -78,7 +88,14 @@ KOKKOS_FORCEINLINE_FUNCTION void flow_cell(const TableView& table, const NbrId& 
       const Real nu = (Real(1) / omega - Real(0.5)) / Real(3);
       const Real j[3] = {jx, jy, jz}, Fb[3] = {fx, fy, fz};
       Real u[3], F[3];
-      porous_flow(rho, j, Fb, e.porosity, nu * e.inv_k * lev * lev, e.fe * lev, u, F);
+      if constexpr (std::is_same_v<Sponge, NoSponge>) {
+        porous_flow(rho, j, Fb, e.porosity, nu * e.inv_k * lev * lev, e.fe * lev, u, F);
+      } else {
+        Real Fs[3] = {fx, fy, fz}, nuk = nu * e.inv_k * lev * lev;
+        if (sponge.sig > Real(0))
+          sponge_porous(sponge.sig, sponge.ut, rho, e.porosity, Fs, nuk);
+        porous_flow(rho, j, Fs, e.porosity, nuk, e.fe * lev, u, F);
+      }
       ux = u[0];
       uy = u[1];
       uz = u[2];
@@ -87,6 +104,10 @@ KOKKOS_FORCEINLINE_FUNCTION void flow_cell(const TableView& table, const NbrId& 
       fz = F[2];
       inv_eps = Real(1) / e.porosity;
     } else {
+      if constexpr (!std::is_same_v<Sponge, NoSponge>) {
+        if (sponge.sig > Real(0))
+          sponge_force(sponge.sig, sponge.ut, rho, jx, jy, jz, fx, fy, fz);
+      }
       velocity(rho, jx, jy, jz, fx, fy, fz, ux, uy, uz);
     }
   } else {
@@ -108,11 +129,15 @@ KOKKOS_FORCEINLINE_FUNCTION void flow_cell(const TableView& table, const NbrId& 
 //   General = false : fully periodic, no force (fastest path)
 //   General = true  : boundary cells and/or body force / buoyancy
 //   Scalars = true  : also update the scalars (needs General)
+//   Sources = true  : a sponge layer and/or scalar source terms (needs General).
+//                     A separate instantiation, so that the kernels without
+//                     them stay exactly as they were (same results bit for bit).
 template <class S, class Real, class FView, class FlagView, class TableView, class ForcingT,
           class ScalarSetT, class LinkIdx, class LinkQ, bool General, bool Scalars,
-          class Model = BgkOnly>
+          class Model = BgkOnly, bool Sources = false>
 struct StreamCollide {
   static_assert(General || !Scalars);
+  static_assert(General || !Sources);
   using Layout = typename FView::array_layout;
   // Read-only input through the read-only data cache on GPUs.
   using FViewIn = Kokkos::View<const Real****, Layout, typename FView::device_type,
@@ -134,11 +159,16 @@ struct StreamCollide {
     int x, y, z;
     cell_coords<Layout>(idx, nx, ny, nz, x, y, z);
     [[maybe_unused]] Real fx = 0, fy = 0, fz = 0;
+    std::conditional_t<Sources, SpongeCell<Real>, NoSponge> sponge;
     CellId own = kFluid;
     if constexpr (General) {
       own = flags(x, y, z);
       if (is_boundary(own)) return;  // boundary cells are not updated
       forcing.at(x, y, z, fx, fy, fz);
+      if constexpr (Sources) {
+        sponge.sig = forcing.template sigma<Real>(x, y, z);
+        forcing.target(x, y, z, sponge.ut);
+      }
     }
 
     // Upstream neighbour x - c_i (periodic wrap).
@@ -194,16 +224,21 @@ struct StreamCollide {
           up(i, xs, ys, zs);
           f_out(xs, ys, zs, i) = v;
         },
-        extra);
+        extra, sponge);
 
     // 5. scalars, advected with the mass flux rho*u (including the half
     // force). Its divergence vanishes in steady flow (mass conservation), so
     // a uniform scalar stays exactly uniform; advecting with u instead would
     // add a spurious source C div(u) = O(Ma^2) in weakly compressible flow.
+    // The source terms (ScalarSources) use the same flux.
     if constexpr (Scalars) {
       const Real jux = rho * ux, juy = rho * uy, juz = rho * uz;
-      for (int s = 0; s < scalars.n; ++s)
-        scalars.update(s, x, y, z, nx, ny, nz, flags, table, jux, juy, juz);
+      for (int s = 0; s < scalars.n; ++s) {
+        if constexpr (Sources)
+          scalars.update_source(s, x, y, z, nx, ny, nz, flags, table, jux, juy, juz);
+        else
+          scalars.update(s, x, y, z, nx, ny, nz, flags, table, jux, juy, juz);
+      }
     }
   }
 };
@@ -214,9 +249,10 @@ struct StreamCollide {
 // collisions, stays exactly as it was.
 template <class S, class Real, class FView, class FlagView, class TableView, class ForcingT,
           class ScalarSetT, class LinkIdx, class LinkQ, bool General, bool Scalars,
-          class Model>
+          class Model, bool Sources = false>
 struct HrrStreamCollide {
   static_assert(General || !Scalars);
+  static_assert(General || !Sources);
   using Layout = typename FView::array_layout;
   // Read-only input through the read-only data cache on GPUs.
   using FViewIn = Kokkos::View<const Real****, Layout, typename FView::device_type,
@@ -238,11 +274,16 @@ struct HrrStreamCollide {
     int x, y, z;
     cell_coords<Layout>(idx, nx, ny, nz, x, y, z);
     [[maybe_unused]] Real fx = 0, fy = 0, fz = 0;
+    std::conditional_t<Sources, SpongeCell<Real>, NoSponge> sponge;
     CellId own = kFluid;
     if constexpr (General) {
       own = flags(x, y, z);
       if (is_boundary(own)) return;  // boundary cells are not updated
       forcing.at(x, y, z, fx, fy, fz);
+      if constexpr (Sources) {
+        sponge.sig = forcing.template sigma<Real>(x, y, z);
+        forcing.target(x, y, z, sponge.ut);
+      }
     }
 
     // Upstream neighbour x - c_i (periodic wrap).
@@ -272,12 +313,21 @@ struct HrrStreamCollide {
       const int xs = wrap(wrap(x + o[0], nx), nx), ys = wrap(wrap(y + o[1], ny), ny);
       const int zs = S::dim == 3 ? wrap(wrap(z + o[2], nz), nz) : 0;
       Real Fx = 0, Fy = 0, Fz = 0;
+      [[maybe_unused]] Real sg = 0, ug[3] = {0, 0, 0};
       if constexpr (General) {
         if (is_boundary(flags(xs, ys, zs))) return false;
         forcing.at(xs, ys, zs, Fx, Fy, Fz);
+        if constexpr (Sources) {
+          sg = forcing.template sigma<Real>(xs, ys, zs);
+          forcing.target(xs, ys, zs, ug);
+        }
       }
-      post_collision_velocity<S, Real>([&](int i) { return Real(f_in(xs, ys, zs, i)); }, Fx, Fy,
-                                       Fz, u);
+      if constexpr (Sources)
+        post_collision_velocity<S, Real>([&](int i) { return Real(f_in(xs, ys, zs, i)); }, Fx,
+                                         Fy, Fz, u, sg, ug);
+      else
+        post_collision_velocity<S, Real>([&](int i) { return Real(f_in(xs, ys, zs, i)); }, Fx,
+                                         Fy, Fz, u);
       return true;
     };
     Real g[3][3];
@@ -314,16 +364,21 @@ struct HrrStreamCollide {
           up(i, xs, ys, zs);
           f_out(xs, ys, zs, i) = v;
         },
-        extra);
+        extra, sponge);
 
     // 5. scalars, advected with the mass flux rho*u (including the half
     // force). Its divergence vanishes in steady flow (mass conservation), so
     // a uniform scalar stays exactly uniform; advecting with u instead would
     // add a spurious source C div(u) = O(Ma^2) in weakly compressible flow.
+    // The source terms (ScalarSources) use the same flux.
     if constexpr (Scalars) {
       const Real jux = rho * ux, juy = rho * uy, juz = rho * uz;
-      for (int s = 0; s < scalars.n; ++s)
-        scalars.update(s, x, y, z, nx, ny, nz, flags, table, jux, juy, juz);
+      for (int s = 0; s < scalars.n; ++s) {
+        if constexpr (Sources)
+          scalars.update_source(s, x, y, z, nx, ny, nz, flags, table, jux, juy, juz);
+        else
+          scalars.update(s, x, y, z, nx, ny, nz, flags, table, jux, juy, juz);
+      }
     }
   }
 };

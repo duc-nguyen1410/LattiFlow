@@ -45,12 +45,16 @@ $\rho\mathbf{u} = \mathbf{j}^* - \mathbf{F}/2$ (`velocity_post()` in
   the drag, so `velocity_post()` solves the same kind of quadratic as
   `porous_flow()`, with $\mathbf{j}^* - \varepsilon\mathbf{F}_b/2$ in place of
   $\mathbf{j} + \varepsilon\mathbf{F}_b/2$;
+- cells of a sponge layer: $\mathbf{F}$ includes the sponge force, which
+  depends on $\mathbf{u}$: `sponge_force(..., half = -1/2)` solves the
+  relation ([forcing.md](forcing.md));
 - boundary cells: their boundary's density and velocity from the table.
 
-### `probe_cells<S, SS, Exec>(f, h, ns, flags, table, forcing, nu, cells, out)`
+### `probe_cells<S, SS, Exec>(f, h, ns, flags, table, forcing, nu, cells, out, stored)`
 Point probes: for each listed cell `cells(p, :) = (x, y, z)` writes
 `out(p, :) = ρ, u_0 … u_{dim-1}, C_0 … C_{ns-1}`, with `cell_moments` and
-`cell_scalar` (scalar.hpp), the per-cell code of the full outputs. One thread
+`cell_scalar` (scalar.hpp), the per-cell code of the full outputs (`stored`:
+the per-cell values of the scalars with a source term). One thread
 per probe; only `out` is copied to the host. The solver uses it for
 `probe()` and for `run_probes()`, which writes sample k into row k of a
 (samples, cells, values) device buffer after every `every` steps and copies
@@ -60,6 +64,21 @@ the whole series back once at the end.
 $\sum_{\text{fluid cells}} \sum_i f_i$, accumulated in double. For the flow
 populations it is `total_mass()`; for scalar populations it is
 `total_scalar(s)`.
+
+### `sum_cells<Exec>(c, flags)`
+$\sum_{\text{fluid cells}} c$: `total_scalar(s)` of a scalar with a source
+term, whose populations sum to $C + Q/2$ ([scalar.md](scalar.md)).
+
+### `shift_scalar_source<S, SS, Exec>(h, c, f, flags, table, forcing, nu, before, after, s)`
+Called when the source of scalar `s` changes (`set_scalar_source`,
+`set_sponge`): adds $h_i^{eq}((Q_{after} - Q_{before})/2, \mathbf{j})$ to the
+stored populations of every fluid cell, with $Q$ evaluated at the stored
+value `c` and the flux $\mathbf{j} = \rho\mathbf{u}$ of `cell_moments`, so
+that $\sum_i h_i^* = C + Q/2$ holds for the new source and $C$ is unchanged.
+
+### `scalar_from_populations<S, SS, Exec>(h, c, f, flags, table, forcing, nu, src, s)`
+After `set_populations` of a scalar with a source: $C$ per fluid cell from
+$\sum_i h_i^* = C + Q/2$ (`ScalarSources::value_post`), into `c`.
 
 ## Zero-copy views (`device_populations()`, `device_density()`, …)
 

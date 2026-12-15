@@ -28,6 +28,7 @@ Lattiflow/
 ├── examples/cylinder.py              flow past a cylinder (Python, vortex street, Strouhal)
 ├── examples/rayleigh_benard.py       Rayleigh–Bénard convection (Python)
 ├── examples/salt_fingers.py          salt fingers, two scalars (Python)
+├── examples/lee_waves.py             stratified flow past a cylinder: scalar source + sponge layers (Python)
 ├── examples/progress.py              progress lines (step, speed, time left) for the examples
 ├── examples/cylinder_refined.py      cylinder on a refined grid vs a uniform fine grid
 ├── examples/cylinder_refined_ibm.py  cylinder as an immersed body on a refined grid (fixed or towed)
@@ -40,6 +41,7 @@ Lattiflow/
 ├── tests/test_boundaries.cpp         validation: Poiseuille, Couette, cavity, inlet/outlet
 ├── tests/test_scalar.cpp             validation: passive scalar (diffusion, advection, walls)
 ├── tests/test_convection.cpp         validation: buoyancy (heated cavity, convection onsets)
+├── tests/test_source_sponge.cpp      validation: scalar source terms, sponge layers, internal waves
 ├── tests/test_porous.cpp             validation: porous zones (Darcy, Forchheimer, Brinkman, layers)
 ├── tests/test_geometry.cpp           validation: bodies (Schäfer–Turek cylinder, sphere array)
 ├── tests/test_ibm.cpp                validation: immersed boundary (static, moving, rotating, spring-mounted bodies)

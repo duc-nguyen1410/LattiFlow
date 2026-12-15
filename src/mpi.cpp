@@ -15,6 +15,8 @@
 #include <Kokkos_Core.hpp>
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -187,7 +189,55 @@ class MpiSolver final : public Solver {
     s_->set_scalar(scatter(values, plane(), 1), s);
   }
   std::vector<double> scalar(int s) const override { return gather(s_->scalar(s), plane(), 1); }
-  double total_scalar(int s) const override { return sum_interior(s_->populations(s)); }
+  double total_scalar(int s) const override {
+    // with a source term the value is not the sum of the populations (scalar.hpp)
+    if (s >= 0 && s < kMaxScalars && (source_[s] || relaxed_[s])) return sum_interior(s_->scalar(s));
+    return sum_interior(s_->populations(s));
+  }
+  // Source terms and sponge: the per-cell fields go to the slab with its ghost
+  // planes; then the ghost planes of the shifted scalar populations are refreshed.
+  void set_scalar_source(int s, const ScalarSource& src) override {
+    ScalarSource local = src;
+    if (!src.field.empty()) {
+      check_size(src.field.size(), std::size_t(num_cells()), "set_scalar_source");
+      local.field = scatter(src.field, plane(), 1);
+    }
+    s_->set_scalar_source(s, local);
+    exchange(s);
+    source_[s] = src.rate != 0.0 || src.velocity != std::array<double, 3>{} ||
+                 std::any_of(src.field.begin(), src.field.end(), [](double v) { return v != 0.0; });
+  }
+  void set_sponge(const Sponge& sp) override {
+    Sponge local = sp;
+    bool any = false;
+    for (double r : sp.rate) {  // checked on the global array: the same outcome on every rank
+      if (!(r >= 0.0 && r < 2.0))
+        throw std::invalid_argument("lattiflow::set_sponge: the rate must be >= 0 and below 2 "
+                                    "per time step (got " + std::to_string(r) + ")");
+      any = any || r > 0.0;
+    }
+    if (!sp.rate.empty()) {
+      check_size(sp.rate.size(), std::size_t(num_cells()), "set_sponge (rate)");
+      local.rate = scatter(sp.rate, plane(), 1);
+    }
+    if (!sp.velocity_field.empty()) {
+      check_size(sp.velocity_field.size(), std::size_t(num_cells()) * dim(),
+                 "set_sponge (velocity_field)");
+      local.velocity_field = scatter(sp.velocity_field, plane(), dim());
+    }
+    for (std::size_t s = 0; s < sp.scalar_fields.size(); ++s)
+      if (!sp.scalar_fields[s].empty()) {
+        check_size(sp.scalar_fields[s].size(), std::size_t(num_cells()), "set_sponge (scalar_fields)");
+        local.scalar_fields[s] = scatter(sp.scalar_fields[s], plane(), 1);
+      }
+    s_->set_sponge(local);
+    for (int s = 0; s < s_->num_scalars(); ++s) {
+      exchange(s);
+      const std::size_t k = std::size_t(s);
+      relaxed_[s] = any && ((k < sp.scalar_fields.size() && !sp.scalar_fields[k].empty()) ||
+                            (k < sp.scalars.size() && !std::isnan(sp.scalars[k])));
+    }
+  }
   void set_gravity(double gx, double gy, double gz) override { s_->set_gravity(gx, gy, gz); }
   void set_buoyancy(int s, double expansion, double reference) override {
     s_->set_buoyancy(s, expansion, reference);
@@ -434,6 +484,7 @@ class MpiSolver final : public Solver {
   std::vector<int> starts_, counts_;                // slabs of all ranks
   std::vector<CellId> ids_, local_ids_;             // global geometry, local slab + ghosts
   long long fluid_cells_ = 0;
+  bool source_[kMaxScalars] = {}, relaxed_[kMaxScalars] = {};  // source term / sponge on scalar s
   HaloBuffers<Exec, Real> halo_;
   double last_seconds_ = 0, last_mlups_ = 0;
 };

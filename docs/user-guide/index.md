@@ -32,6 +32,7 @@ fresh clone.
 | [Open outlets and moving walls](../boundaries/outflow-guide.md) | pressure vs convective outflow, reflections, moving walls with the local density |
 | [Shapes on the grid](../geometry-guide.md) | masks and id arrays: shapes, a channel in one call, random porous media, STL import |
 | [Scalars, buoyancy and porous media](../scalar-porous-guide.md) | advection–diffusion, Boussinesq convection, Brinkman–Forchheimer zones |
+| [Scalar source terms and sponge layers](../source-sponge-guide.md) | sources in the scalar equation (background gradients, stratified flow in perturbation form), absorbing layers with constant or profile targets |
 | [Two-phase flow](../multiphase-guide.md) | conservative phase field and its hydrodynamics ([validation scripts](../multiphase/README.md)) |
 | [Immersed bodies on refined grids](../refined-ibm-guide.md) | IBM bodies with prescribed motion on the block-refined solver |
 | [Vortex-induced vibration](../viv/README.md) | data and script behind the sweep of a spring-mounted cylinder |
@@ -82,6 +83,7 @@ Shapes on the grid <../geometry-guide>
 :maxdepth: 1
 
 Scalars, buoyancy and porous media <../scalar-porous-guide>
+Scalar source terms and sponge layers <../source-sponge-guide>
 Two-phase flow <../multiphase-guide>
 Two-phase validation scripts <../multiphase/README>
 ```

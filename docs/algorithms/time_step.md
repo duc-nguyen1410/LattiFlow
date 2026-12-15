@@ -60,6 +60,7 @@ Other arguments:
 | `fx, fy, fz` | force at this cell (`Forcing::at`) |
 | `own_id` | this cell's id; an id ≥ 128 switches step 3 to the porous model |
 | `lev` | $2^{-L}$ on refinement level L (1 on the regular grid); scales the porous parameters |
+| `sponge` | last argument, default `NoSponge` (no code): a `SpongeCell` with the sponge rate `sig` and target velocity `ut` at this cell ([forcing.md](forcing.md)); `sig > 0` replaces the force by the total force with the sponge (`sponge_force`, in a porous cell `sponge_porous`) before the velocity is computed |
 | `rho, ux, uy, uz` | outputs: ρ and **u** of this cell (u includes the half force), used by the scalars |
 | `links` | link fractions for interpolated bounce-back, or `NoLinks` |
 | `model` | `BgkOnly` (default: `collide()`), or a `CollisionModel` for TRT / MRT / LES ([collision.md](collision.md)) |
@@ -91,8 +92,17 @@ Template switches, chosen per `run()` call by the solver:
 | `true` | `false` | boundaries, porous zones, a force or IBM bodies | reads ids, table, force |
 | `true` | `true` | scalars present | also updates every scalar at the cell |
 
+A third switch, `Sources`, is `true` when a sponge layer or a scalar source
+term is set (`set_sponge`, `set_scalar_source`). It selects a separate
+instantiation of the kernel that reads the sponge rate and target and calls
+`ScalarSet::update_source()` instead of `update()`. Without them the kernel
+gets `ForcingBase`, `ScalarSetBase` and `NoSponge`: the same code and the
+same data as before these features existed, and the same speed.
+
 `operator()(idx)` does: `cell_coords` → skip boundary cells → `Forcing::at`
-→ `flow_cell` → (scalars) `update` with the mass flux $\rho\mathbf{u}$.
+(and, with `Sources`, `Forcing::sigma` and `target`) → `flow_cell` → (scalars)
+`update` with the mass flux $\rho\mathbf{u}$, which is also the flux of the
+scalar source terms ([scalar.md](scalar.md)).
 
 **Why the scalars use $\rho\mathbf{u}$ and not $\mathbf{u}$:** in steady flow
 $\nabla\cdot(\rho\mathbf{u}) = 0$ exactly in the LBM, so a uniform scalar

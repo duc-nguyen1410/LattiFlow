@@ -15,7 +15,8 @@ and runs the time loop; all physics is in the step files it includes.
 | `flags_` | (nx, ny, nz) | cell ids ([boundary_table.md](boundary_table.md)) |
 | `table_` | 256 | `BcEntry` per id |
 | `link_row_`, `link_q_` | per cell / (rows, Q) | link fractions for interpolated bounce-back |
-| `scalars_[s]` | `ScalarField` | `h`, `h_next` populations, per-cell value `c`, diffusivity, buoyancy data, `omega` |
+| `scalars_[s]` | `ScalarField` | `h`, `h_next` populations, per-cell value `c`, diffusivity, buoyancy data, `omega`; source term (`rate`, `g`, the view `q`) and sponge target (`relax`, `target`, `target_field`) |
+| `sponge_sig_`, `sponge_u_`, `sponge_uf_[3]` | per cell / 3 doubles / per cell | sponge layer: rate (empty: none), target velocity as a constant or as a profile ([forcing.md](forcing.md)) |
 | `ib_*`, `ib_field_[3]` | per marker / per cell | IBM markers and force field ([ibm.md](ibm.md)) |
 | `ids_host_` | host vector | the geometry in C order (kept for `geometry()` and body rasterisation) |
 | `force_`, `gravity_` | 3 doubles each | body force and gravity |
@@ -38,9 +39,11 @@ void swap_buffers();                 // f_ <-> f_next_, h <-> h_next
 
 1. picks the kernel variant: `Scalars` if there are scalars; else `General`
    if there are boundary or porous cells, IBM bodies or a non-zero body
-   force; else the fast periodic path;
-2. calls `run_steps<General, Scalars>(steps)` between two `Kokkos::fence()`
-   and a timer;
+   force; else the fast periodic path. `Sources` selects the kernels with a
+   sponge layer and scalar source terms, only when one is set
+   ([time_step.md](time_step.md));
+2. calls `run_steps<General, Scalars, Sources>(steps)` between two
+   `Kokkos::fence()` and a timer;
 3. records the time and MLUPS = fluid cells × steps / seconds / 10⁶.
 
 `run_steps()` is the textbook loop:
@@ -49,13 +52,14 @@ void swap_buffers();                 // f_ <-> f_next_, h <-> h_next
 const ForcingT F = forcing();               // body force + buoyancy (+ IBM field)
 for (int step = 0; step < steps; ++step) {
   if (!ibm_.empty()) ibm_forcing(F);        // IBM force field for this step
-  stream_collide<General, Scalars>(F);      // every cell: steps 1-5 of time_step.md
+  stream_collide<General, Scalars, Sources>(F);  // every cell: steps 1-5 of time_step.md
   swap_buffers();                           // f* at t+1 becomes the next input
   if (!ibm_.empty()) ibm_move();            // move the markers
 }
 ```
 
-`stream_collide()` packs the scalars into a `ScalarSet`, then launches
+`stream_collide()` packs the scalars into a `ScalarSet` (with `sources()`, the
+`ScalarSources` of [scalar.md](scalar.md), when `Sources`), then launches
 `StreamCollide` ([time_step.md](time_step.md)) as
 `parallel_for(RangePolicy(0, cells))`.
 
@@ -67,7 +71,23 @@ Builds the `Forcing` struct ([forcing.md](forcing.md)) on the host:
   gravity), $\mathbf{b}_s = -\mathbf{g}\beta_s$ and $\mathbf{f} \mathrel{-}= \mathbf{b}_s C_{0,s}$;
 - `c[s]` = the per-cell value view of each buoyant scalar (filled by the
   scalar update every step);
-- with IBM bodies, `ib[3]` = the IBM force field views.
+- with IBM bodies, `ib[3]` = the IBM force field views;
+- with a sponge layer, `sponge`, `sig`, `ut` and `utf` from `set_sponge`.
+
+## `set_scalar_source(s, source)` and `set_sponge(sponge)`
+
+Both store their arguments on the host (per-cell arrays as device views,
+`to_cells()`), and both keep the value of every scalar they touch: they take
+`sources()` before and after the change and call `shift_source()`
+(`shift_scalar_source` in [fields.md](fields.md)). A scalar that had no source
+gets its per-cell value from the populations first (`refresh_value`). Zeros
+(a rate that is zero everywhere, a default `ScalarSource`) free the views and
+turn the feature off; `source_on(s)` tells whether scalar s has a source or
+is relaxed, and `stored_value(s)` gives the outputs its per-cell value.
+`set_sponge` checks $0 \le \sigma < 2$ in every cell and the sizes of the
+arrays. Combinations that are refused, at `run()`: a sponge with IBM bodies
+or a phase field; a sponge or a source with the adjoint (`adjoint_flow()`
+names them as unsupported).
 
 The struct holds views (handles), so it is built once per `run()`; the IBM
 field it points to is refilled every step by `ibm_forcing()`.

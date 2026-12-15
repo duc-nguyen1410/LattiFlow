@@ -26,6 +26,26 @@ In C++: `Solver::add_scalar()`, `Boundary::scalar_bc[s]` / `scalar_value[s]`.
 VTK output includes the scalars automatically (`scalar`, or `scalar0`,
 `scalar1`, … when there are several).
 
+## Source terms and sponge layers
+
+```python
+sim.set_scalar_source(0, rate=1e-5)                    # dC/dt = ... + 1e-5 (per time step)
+sim.set_scalar_source(0, velocity=(0, -gamma))         # ... - gamma * v: a background gradient gamma in y
+sim.set_scalar_source(0, field=q)                      # ... + q(x), array of shape sim.shape
+
+rate = lattiflow.sponge_ramp(sim.shape, {"x+": 60, "y-": 30, "y+": 30}, rate=0.02)
+sim.set_sponge(rate, velocity=(U, 0), scalars=[0.0])   # relax u to (U, 0) and scalar 0 to 0 in the layers
+```
+
+`set_scalar_source` adds Q = rate + velocity·ρu + field to the equation of one
+scalar, second order in time. `set_sponge` adds −σ ρ (u − u_target) to the
+momentum equation and −σ (C − C_target) to the scalars, where σ is the `rate`
+array (0 ≤ σ < 2, per time step; zero outside the layers). The targets may be
+constants or per-cell profiles. Uniform `Solver` only (also with MPI); both
+are set by the script again after `load_checkpoint`. Equations, the
+perturbation form for stratified flow, the limit on the rate and validation:
+[source and sponge guide](../source-sponge-guide.md).
+
 ## Buoyancy: natural and double-diffusive convection
 
 ```python
