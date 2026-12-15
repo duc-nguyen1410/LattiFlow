@@ -1,7 +1,7 @@
 # Scalar source terms and sponge layers
 
 Two additions to the uniform `Solver` (2D and 3D, every lattice and collision
-operator, CPU and GPU, also with MPI):
+operator, CPU and GPU, also with MPI) and to `RefinedSolver` (§7):
 
 - a **source term** in the equation of a scalar, for heating, a reaction at a
   given rate, or a background gradient that has been taken out of the scalar
@@ -214,7 +214,7 @@ the sponge takes momentum and scalar out, not mass.
 | body force, gravity and buoyancy, porous zones, walls, inlets, outlets, static bodies (`add_geometry`, bounce-back) | supported |
 | MPI (`Config::mpi_comm`) | supported; the results equal the one-device run bit for bit |
 | probes, VTK output, post-processing (`derived`, reductions, averages) | supported; they read the velocity and the scalars with the sponge and the source taken into account |
-| `RefinedSolver` | not yet: `set_scalar_source` and `set_sponge` raise `NotImplementedError` |
+| `RefinedSolver` | supported, see §7 |
 | sponge with moving (IBM) bodies | not yet: `run` raises an error |
 | sponge with a phase field | not yet: `run` raises an error |
 | adjoint, tangent and shape functions (`adjoint`, `tangent_step`, `set_brinkman`, …) with a sponge or a source | not yet: they raise an error that names the sponge or the source |
@@ -321,3 +321,97 @@ noted; the tests run the same cases on the GPU when the build has one.
   the velocity changes once by $-\sigma(\mathbf{u} - \mathbf{u}_t)/2$. Set the
   sponge before the initial state (`set_uniform`, `set_fields`) to start
   exactly from the given velocity.
+
+## 7. Refined grids
+
+`RefinedSolver` has the same two calls, with the same arguments and meaning.
+Call them after `build()`.
+
+```python
+sim = lattiflow.RefinedSolver((128, 32), tau=0.8)
+T = sim.add_scalar(0.05)
+sim.build(refine=[((64, 0), (112, 16), 1)])
+sim.set_scalar_source(T, rate=1e-5, velocity=(0, -gamma),
+                      field=lambda x, y: q0 * np.exp(-((x - 88)**2 + (y - 8)**2) / 32))
+rate = lattiflow.sponge_ramp(sim.shape, {"x+": 32}, rate=0.05)   # array on the level-0 grid
+sim.set_sponge(rate, velocity=(0, 0), scalars=[0.0])
+```
+
+**Units and scaling per level.** All rates are per level-0 time step: the
+sponge rate $\sigma$, the constant source, the velocity coefficient
+$\mathbf{g}$ and the per-cell source. A step of level $L$ is $2^{-L}$ level-0
+steps, so level $L$ uses these values times $2^{-L}$ per step of its own. This
+is the scaling of the body force, and it is the only one for which a force
+balanced by a sponge, $\mathbf{u} = \mathbf{u}_t + \mathbf{F}/(\sigma\rho)$,
+is the same state on every level. Targets (velocity, scalar values) are not
+scaled. The limit $\sigma < 2$ applies to the level-0 value. Per level-0 step
+a difference to the target shrinks by $(1-\sigma/2)/(1+\sigma/2)$ on level 0
+and by $\left((1-\sigma/4)/(1+\sigma/4)\right)^2$ on level 1. Both are
+$e^{-\sigma}$ to second order in $\sigma$, and the finer level is closer to
+it.
+
+**Per-cell input.** A rate, a source or a target that varies in space is
+either
+
+- a function `f(x, y)` (2D) or `f(x, y, z)` of the position in level-0 cells
+  (NumPy arrays in, array out; a target velocity returns `dim` components).
+  It is evaluated at the cell centres of every level, so a profile is
+  resolved on the grid of each level; or
+- an array on the level-0 grid, as `Solver` takes it (shape `sim.shape`, a
+  target velocity `(dim, *sim.shape)`; `sponge_ramp(sim.shape, ...)` gives
+  one). Level-0 cells get their value. Finer cells get the value interpolated
+  linearly between the level-0 cell centres, and the value of the nearest
+  centre beyond the outermost ones.
+
+In C++ the functions are `RefinedScalarSource` and `RefinedSponge`
+(`ScalarFn`, `VectorFn`), and the overloads that take the `ScalarSource` and
+`Sponge` of `Solver` convert the arrays with `level0_field`.
+
+**Level interfaces.** A layer or a source region may lie on any level and may
+cross level interfaces. The values a level hands to its neighbour (the moment
+records, [algorithms/level_coupling.md](algorithms/level_coupling.md)) hold
+the velocity and the scalar value themselves, and the halo cells get the
+sponge force and the source of their own position.
+
+**Limits.** As on `Solver`: no sponge together with immersed (IBM) bodies
+(`run` raises an error), not with `lattiflow.ecs`. The settings are not in a
+checkpoint: set them again before `load_checkpoint`. `set_scalar` before or
+after `set_scalar_source` gives the same values, as on `Solver`.
+
+**Validation** (`tests/test_refined_sources.cpp`,
+`python/tests/test_refined_source_sponge.py`; CPU, double precision unless
+noted):
+
+| Case | Reference | Measured | Limit in the test |
+|---|---|---|---|
+| No refinement: channel with walls, body force, sponge ramp with a velocity profile and scalar targets, two scalars with rate, velocity and field sources, one source changed during the run; D2Q9 (BGK, TRT, MRT), D3Q19, D3Q27 | the regular `Solver` | velocity 1.4 to 2.6 × 10⁻¹⁴ of u_max, density and scalars below 2 × 10⁻¹⁵; single precision 8.2 × 10⁻⁶ (velocity), 8.3 × 10⁻⁷ (scalar) | 10⁻¹² (double), 10⁻⁵ (single) |
+| Two levels (half of a periodic box refined), sources balanced by the sponge, no body force; D2Q9, D3Q19 | uniform steady state $C = C_t + Q/\sigma$ on both levels | velocity 9 × 10⁻¹⁵, scalars below 3 × 10⁻¹⁵ | 10⁻¹² |
+| The same with a body force balanced by the sponge; D2Q9 (BGK, TRT), D3Q19, D3Q27 | $\mathbf{u} = \mathbf{u}_t + \mathbf{F}/\sigma$, $C = C_t + Q/\sigma$ | velocity 6 × 10⁻¹⁵ to 6 × 10⁻¹⁴; scalars 8.1 × 10⁻⁹ (2D, 200 steps), 2.6 × 10⁻⁷ (3D, 40 steps): `set_scalar` starts the scalar flux without the half sponge force, as on `Solver`, and that transient decays at the rate of the sponge | 10⁻¹² (velocity); 10⁻⁸, 10⁻⁶ (scalars) |
+| Two levels, uniform source, 8 steps, cells more than 12 level-0 cells from the interface | $C_0 + Q\,t$ on both levels | error 1.3 × 10⁻¹³ (constant), 2.4 × 10⁻¹⁴ (velocity term) of $Q t$ | 10⁻¹² |
+| The same, every cell | $C_0 + Q\,t$ | offset 0.069 $Q$ next to the interface, made once at the start; growth rate between t = 200 and 400 within 3.2 × 10⁻⁵ | 0.2 $Q$; 10⁻⁴ |
+| Two levels, uniform sponge, rate 0.05, 8 steps, away from the interface | each level's factor (above) | velocity 3.9 × 10⁻¹⁵, scalar 3.1 × 10⁻¹⁵ | 10⁻¹² |
+| The same, every cell, t = 40 | $e^{-\sigma t}$ | scalar 1.5 × 10⁻³, velocity 5.4 × 10⁻³ of the remaining difference (level 0 alone: 4.2 × 10⁻⁴) | 3 × 10⁻³, 10⁻² |
+| Channel 128 × 32 with a refined box, body force, sponge ramp of 32 cells that starts inside the box and crosses its edge, Gaussian scalar source inside the box or on its edge, 3000 steps | the regular solver on the fine grid (256 × 64) | velocity: 2.3 × 10⁻³ of u_max inside the box (coarse grid: 4.4 × 10⁻³), 9.0 × 10⁻³ outside (the coarse grid's value); scalar: 3.4 × 10⁻³ of C_max (source inside), 7.2 × 10⁻³ (source on the edge) | 1.5 × 10⁻², closer than the coarse grid inside the box; 10⁻² and at most 1.5 × the control |
+| Control for the row above: no source, the Gaussian as initial value | fine grid | 3.4 × 10⁻³, 7.2 × 10⁻³ (coarse grid: 4.5 × 10⁻⁴, 4.1 × 10⁻⁴) | printed |
+| Uniform source between two walls at $C = 0$, the lower half of the channel refined (Python) | parabola | 6.8 × 10⁻³ of C_max (one level: 3.7 × 10⁻⁴); array and function input agree | 10⁻²; 5 × 10⁻⁴ |
+| Sponge ramp given as a level-0 array, layer in the refined half, one step (Python) | each fine cell's factor with the interpolated rate | 3.4 × 10⁻⁵ | 2 × 10⁻⁴ |
+| Checkpoint with a source and a sponge across interfaces, set again before `load_checkpoint` | the uninterrupted run | identical bit for bit | identical |
+| Zero rate and zero source | nothing set | identical bit for bit | identical |
+
+What the numbers say:
+
+- The sources and the sponge add no error of their own at an interface: the
+  scalar error with a source equals that of the control without one (ratio
+  1.00 and 0.99).
+- The scalar error at an interface is that of the level coupling of a
+  diffusing scalar. It carries the value and the flux of the scalar, not the
+  second moments of its populations. A linear profile passes exactly; a
+  profile with curvature at the interface (a source makes one) has an error
+  of a few 10⁻³ there, larger than that of the coarse grid alone. Keep the
+  interfaces away from strong sources where the scalar matters.
+- The start of a run leaves a one-time offset of 0.069 $Q$ next to an
+  interface, and in the sponge test a density disturbance of 3 × 10⁻⁵. The
+  likely cause (not isolated by a test) is that the first records of the
+  level coupling are taken one step ahead, as with a body force that starts
+  with the run; the larger velocity difference at t = 40 would then be a
+  sound wave, whose velocity a sponge damps at half its rate.

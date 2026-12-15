@@ -192,7 +192,7 @@ regions may cross level interfaces. The limits are those of `Solver` (rate
 below 2 per level-0 step, no sponge together with immersed bodies), and the
 settings are not stored in a checkpoint: set them again before
 `load_checkpoint`. Formulas and validation:
-[source and sponge guide](../source-sponge-guide.md), section 6.
+[source and sponge guide](../source-sponge-guide.md), section 7.
 
 ## What works and what does not
 

@@ -7,6 +7,17 @@ All notable changes to Lattiflow are listed here. The format follows
 ## Unreleased (towards 0.3.0)
 
 ### Added
+- Refined grids: scalar source terms and sponge layers. `RefinedSolver.set_scalar_source` and
+  `RefinedSolver.set_sponge` (C++ and Python) take the arguments of `Solver`; before, they raised
+  `NotImplementedError`. Rates are per level-0 time step and level L uses them times 2^-L, like the
+  body force. A per-cell rate, source or target is a function of position, evaluated on every
+  level, or an array on the level-0 grid (C++: `RefinedScalarSource`, `RefinedSponge`,
+  `level0_field`). Layers and source regions may cross level interfaces. Without refinement the
+  results equal the regular solver (below 3 × 10⁻¹⁴ in double precision); with two levels a
+  balanced uniform state stays uniform to round-off, and a channel case with a layer and a source
+  across the interfaces agrees with the fine uniform grid within 9.0 × 10⁻³ (velocity) and
+  7.2 × 10⁻³ (scalar). Not with immersed bodies (sponge) or `lattiflow.ecs`; not stored in a
+  checkpoint ([docs/source-sponge-guide.md](docs/source-sponge-guide.md), section 7).
 - Refined grids: `RefinedSolver.boundary_force(id, centre)` (C++ and Python) returns the force and
   torque on bounce-back boundaries of the `build()` geometry (channel walls, a moving lid, a
   staircase body) by momentum exchange, as `Solver.boundary_force` does. Before, it worked for

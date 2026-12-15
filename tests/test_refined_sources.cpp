@@ -339,11 +339,14 @@ void decay(Device d) {
     au = std::max(au, b.error(a, [&](int) { return ut[a] + (u0[a] - ut[a]) * ex; }) /
                           (std::abs(u0[a] - ut[a]) * ex));
   const double ac = b.error(3, [&](int) { return ct + (c0 - ct) * ex; }) / ((c0 - ct) * ex);
-  // level 0 alone: 1 - f0^40 / e^-2 = 4.2e-4 (rate error r^2 / 12)
+  // level 0 alone: 1 - f0^40 / e^-2 = 4.2e-4 (rate error r^2 / 12). Measured:
+  // 5.4e-3 (velocity), 1.5e-3 (scalar). The start of the coupling at the
+  // interface sends out a sound wave (density above: 3e-5), whose velocity the
+  // sponge damps at half its rate, so it stands out against exp(-r t) later.
   double dr = 0;
   for (double v : b.sim->density(0)) dr = std::max(dr, std::abs(v - 1.0));
   std::printf("       density at t = 40: max |rho - 1| = %.2e\n", dr);
-  check(au < 2e-2, "velocity offset at t = 40, every cell, against exp(-r t): %.2e", au);
+  check(au < 1e-2, "velocity offset at t = 40, every cell, against exp(-r t): %.2e", au);
   check(ac < 3e-3, "scalar offset at t = 40, every cell, against exp(-r t): %.2e", ac);
 }
 
@@ -491,11 +494,17 @@ void fields(Device d, double ys) {
   const double krf = diff(cref->scalar(0, 0), kf, false) / km, kcf = diff(ccoarse->scalar(0), kf, false) / km;
   std::printf("       control without source (C_max = %.4f): refined - fine %.2e, coarse - fine %.2e\n",
               km, krf, kcf);
+  // Measured (source at y = 8 / 16): u 9.0e-3 of u_max everywhere, the value of
+  // the coarse grid outside the box, and 2.3e-3 inside it (coarse: 4.4e-3);
+  // C 3.4e-3 / 7.2e-3 of C_max, the same as the control (3.4e-3 / 7.2e-3): the
+  // error of C is that of the level coupling of a diffusing scalar, which
+  // carries C and its flux but not the second moments of its populations.
   check(urf < 1.5e-2, "u_x, refined against the fine regular grid: %.2e of u_max", urf);
   check(bu < buc, "u_x inside the refined box is closer to the fine grid than the coarse grid is (%.2f)",
         bu / buc);
   check(crf < 1e-2, "C, refined against the fine regular grid: %.2e of C_max", crf);
-  std::printf("       C error with the source / C error of the control: %.2f\n", crf / krf);
+  check(crf < 1.5 * krf, "C error with the source and the sponge / C error of the control: %.2f",
+        crf / krf);
   // one level, functions as input: the regular solver with the arrays
   auto one = refined(d, false, ys);
   one->run(steps);
