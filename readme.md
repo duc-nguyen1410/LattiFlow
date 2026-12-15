@@ -45,9 +45,10 @@ has the commands.*
 - **Flow solver.** D2Q9, D3Q19 and D3Q27 lattices; BGK, TRT, MRT and HRR
   collisions with Smagorinsky LES; walls, slip, inlets, pressure and
   convective outlets.
-- **More physics in the same solver.** Scalars with buoyancy, porous media,
-  two-phase flow (phase field), bodies by interpolated bounce-back or immersed
-  boundaries (moving, or on springs), and static grid refinement.
+- **More physics in the same solver.** Scalars with buoyancy, source terms and
+  sponge layers, porous media, two-phase flow (phase field), bodies by
+  interpolated bounce-back or immersed boundaries (moving, or on springs), and
+  static grid refinement.
 - **Dynamical-systems tools.** Newton–Krylov for steady states and periodic
   orbits, Arnoldi stability, continuation in a parameter and symmetries, all
   running the solver itself on the GPU.
@@ -56,8 +57,8 @@ has the commands.*
   design field or the shape of a body, and drives topology and shape
   optimization.
 - **Python and C++ on equal terms.** NumPy in and out, GPU fields handed to
-  CuPy or PyTorch without a copy, and a front end that takes metres, seconds
-  and pascals.
+  CuPy or PyTorch without a copy, a front end that takes metres, seconds and
+  pascals, and a check of the setup before a long run.
 - **Analysis and output.** Derivatives, vortex criteria, time averages,
   spectra and probes are computed on the device; VTK files for ParaView;
   checkpoints that restart bit for bit.
@@ -74,12 +75,16 @@ The full list is on the page
 pip install lattiflow
 ```
 
-This is the CPU build (OpenMP). From version 0.1.1, on Linux and on Windows
-with WSL2 (x86-64, Python 3.10 and newer), pip installs a ready-made wheel: no
-compiler, no conda and no Kokkos are needed. On other systems pip compiles the
-code, which needs a C++20 compiler and takes several minutes; it downloads
-Kokkos itself. Version 0.1.0 always compiled on your machine and needed an
-installed Kokkos.
+This is the CPU build. On x86-64 processors pip installs a ready-made wheel: no
+compiler, no conda and no Kokkos are needed.
+
+- Linux, and Windows with WSL2: Python 3.10 and newer (OpenMP threads).
+- Windows itself: Python 3.12 and newer (C++ threads). It gives the same
+  results but is several times slower than the Linux wheel on the same
+  machine, so for long runs on Windows use WSL2.
+
+On other systems pip compiles the code, which needs a C++20 compiler and takes
+several minutes; it downloads Kokkos itself.
 
 For a GPU, build from source: one script sets up a conda environment with
 Kokkos (CUDA and OpenMP), a second one builds and tests. The steps are on the
@@ -165,6 +170,8 @@ lists the stable and the experimental features and what is not included.
   for each feature, the test or script that validates it.
 - [Roadmap](https://duc-nguyen1410.github.io/LattiFlow/resources/roadmap.html):
   what is done and what comes next.
+- [Contributing](https://github.com/duc-nguyen1410/LattiFlow/blob/main/CONTRIBUTING.md):
+  how to build, test and send a change.
 
 ## License
 
