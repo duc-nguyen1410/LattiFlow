@@ -83,7 +83,8 @@ made for a GPU. "Check" is the number the script prints next to a reference.
 | **GPU** | every script with `--device gpu`; [wake2d.py](wake2d.py), [convection3d.py](convection3d.py), [make_3d_animation.py](make_3d_animation.py) make the animation of the front page | | GPU | |
 | **Adjoint and optimization** | | | | |
 | Steady adjoint, topology optimization | [adjoint_bend.py](adjoint_bend.py) | `Solver` | 20 s | adjoint gradient against a finite difference |
-| Unsteady adjoint, scalar adjoint, shape optimization | none yet (scripts in [docs/adjoint](../docs/adjoint/)) | | | |
+| Shape adjoint, shape optimization at fixed area | [adjoint_shape.py](adjoint_shape.py) | `Solver` | 1 min | adjoint gradient against a finite difference; drag before and after |
+| Unsteady adjoint, scalar adjoint | none yet (scripts in [docs/adjoint](../docs/adjoint/)) | | | |
 | **Exact coherent structures** | | | | |
 | Newton and Arnoldi on a steady state | [ecs_onset.py](ecs_onset.py) | `Solver` | 3 s | growth rate changes sign between Ra 1500 and 1900 |
 | The same with more Rayleigh numbers, and the convection roll | [ecs_rbc_validation.py](ecs_rbc_validation.py), [ecs_rbc_mode.py](ecs_rbc_mode.py) | `Solver` | GPU | critical Rayleigh number |
@@ -109,6 +110,7 @@ python examples/rayleigh_taylor.py --width 128 --time 4         # 128 x 512 cell
 python examples/cylinder_refined.py --levels 4 --steps 30000    # 4 levels, developed vortex shedding
 python examples/viv_cylinder.py --cells 24 --time 150           # settled amplitude
 python examples/adjoint_bend.py --cells 48 --iterations 80
+python examples/adjoint_shape.py --cells 96 --iterations 40 --modes 10 --device gpu   # finer, more modes
 ```
 
 ## Animations
@@ -116,8 +118,8 @@ python examples/adjoint_bend.py --cells 48 --iterations 80
 The scripts whose flow changes in time take `--gif PATH` and then also save
 an animated GIF: `cylinder.py`, `rayleigh_benard.py`, `salt_fingers.py`,
 `salt_fingers_gradient.py`, `lee_waves.py`, `rayleigh_taylor.py`,
-`viv_cylinder.py` and
-`cylinder_refined.py`. `adjoint_bend.py` takes it too and animates the
+`viv_cylinder.py`, `cylinder_refined.py` and `cylinder_refined_si.py`.
+`adjoint_bend.py` and `adjoint_shape.py` take it too and animate the
 optimization, one frame per iteration. This needs `matplotlib` and Pillow
 (`pip install pillow`); nothing else. The colour range is the same in every
 frame.

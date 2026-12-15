@@ -61,7 +61,9 @@ the Fourier coefficients of a body of fixed area.
 drag with it. At Re = 0.48, C_D drops by 7.6 % and the optimization converges
 to a fore-aft symmetric, elongated body with rounded ends (9 Fourier modes do
 not reproduce Pironneau's 90° wedge). At Re = 40, C_D drops by 21 %, limited by
-the bound on the elongation mode. See
+the bound on the elongation mode.
+[`examples/adjoint_shape.py`](../../examples/adjoint_shape.py) is a short
+version of it in a channel that runs in a minute. See
 [docs/adjoint-guide.md §15](../adjoint-guide.md#15-shape-sensitivities).
 
 ![Borrvall–Petersson double pipe optimized with the adjoint](../adjoint/double_pipe.png)

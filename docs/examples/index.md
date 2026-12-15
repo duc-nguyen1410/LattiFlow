@@ -35,7 +35,7 @@ T = sim.add_scalar(kappa, buoyancy=(0.0, 1.0), reference=0.5)
 
 **Animations.** The scripts whose flow changes in time take `--gif PATH` and
 then also save an animated GIF (needs Pillow, `pip install pillow`);
-`adjoint_bend.py` animates the optimization, one frame per iteration. The
+`adjoint_bend.py` and `adjoint_shape.py` animate the optimization, one frame per iteration. The
 animations on this page were made that way, on a GPU; the command is under
 each one. The still picture of each run is next to its animation in `docs/`
 (`rayleigh_benard.png` next to `rayleigh_benard.gif`).
@@ -350,10 +350,34 @@ fluid that dissipates least between an inlet and an outlet at a right angle.
 
 ```bash
 python examples/adjoint_bend.py
-python examples/adjoint_bend.py --gif adjoint_bend.gif    # the animation: one frame per iteration
+python examples/adjoint_bend.py --device gpu --gif adjoint_bend.gif    # made the animation: one frame per iteration
 ```
 :::{card-footer}
 Source: [examples/adjoint_bend.py](../../examples/adjoint_bend.py)
+:::
+::::
+
+::::{grid-item-card} Shape of least drag
+:img-top: ../adjoint_shape.gif
+:img-alt: A cylinder in a channel changes into a slender body with rounded ends while its drag coefficient falls
+
+A body of fixed area in a channel at a Reynolds number of 5, held by
+immersed-boundary markers. One steady adjoint solve gives the derivative of
+the drag with respect to every coefficient of its outline; the script checks
+one against a finite difference. L-BFGS-B then changes the outline: the
+cylinder becomes a slender body and the drag coefficient falls by a quarter
+at the same area. The animation shows the shape after each of 16 iterations
+with the modes 2 to 10 of the outline; the drag is flat from iteration 7 on
+because the iteration has converged for these modes, with no mode on its
+bound. `Solver`. Run time: 1 min (the first command); the
+animation above took 7 minutes on a GPU.
+
+```bash
+python examples/adjoint_shape.py
+python examples/adjoint_shape.py --cells 96 --iterations 40 --modes 10 --device gpu --gif adjoint_shape.gif    # made the animation
+```
+:::{card-footer}
+Source: [examples/adjoint_shape.py](../../examples/adjoint_shape.py)
 :::
 ::::
 
@@ -477,5 +501,5 @@ the saved fields (to change colours or opacity) without rerunning.
 | Setup check | | all of it ([guide](../user-guide/preflight.md)) |
 | MPI | | all of it (C++ only; [MPI guide](../mpi-guide.md)) |
 | GPU | every script with `--device gpu`; `wake2d.py`, `convection3d.py` | |
-| Adjoint and optimization | `adjoint_bend.py` | unsteady adjoint, scalar adjoint, shape optimization (scripts in `docs/adjoint/`) |
+| Adjoint and optimization | `adjoint_bend.py` (topology), `adjoint_shape.py` (shape) | unsteady adjoint, scalar adjoint (scripts in `docs/adjoint/`) |
 | Exact coherent structures | `ecs_onset.py`, `ecs_rbc_validation.py`, `ecs_cylinder.py`, `ecs_cylinder_orbit.py` | continuation in a parameter (script `docs/ecs/cylinder_branches.py`) |

@@ -57,6 +57,13 @@ All notable changes to Lattiflow are listed here. The format follows
     coefficient 2.1304 against 2.1306 with 20 cells per diameter and 2.0915 against 2.0971 with
     40; Strouhal number 0.2367 against 0.2371 and 0.2382 against 0.2389
     ([runs](docs/user-guide/cylinder_refined_si_runs.txt)).
+- Example `examples/adjoint_shape.py`: shape optimization with the shape adjoint. A body of fixed
+  area in a channel at a Reynolds number of 5, held by immersed-boundary markers; the script checks
+  the adjoint derivative of the drag coefficient against a finite difference, then lowers the drag
+  with L-BFGS-B (22.46 to 16.79 with the defaults, about a minute on 8 CPU threads). `--gif PATH` saves the
+  shape per iteration. On the examples page under "Adjoint and optimization"; run briefly by
+  `python/tests/test_examples.py`. The animation of `examples/adjoint_bend.py` no longer cuts its
+  title and marks the iteration where `q` changes.
 - Refined grids: `RefinedSolver.boundary_force(id, centre)` (C++ and Python) returns the force and
   torque on bounce-back boundaries of the `build()` geometry (channel walls, a moving lid, a
   staircase body) by momentum exchange, as `Solver.boundary_force` does. Before, it worked for

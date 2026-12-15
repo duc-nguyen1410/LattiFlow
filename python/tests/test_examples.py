@@ -102,6 +102,17 @@ def test_adjoint_bend(tmp_path):
     assert fraction == pytest.approx(0.25, abs=0.02)       # measured 0.247
 
 
+def test_adjoint_shape(tmp_path):
+    pytest.importorskip("scipy")
+    out = run(tmp_path, "adjoint_shape.py", "--cells", "24", "--iterations", "3")
+    adjoint, difference = numbers(rf"adjoint {NUM}, finite difference {NUM}", out)
+    assert adjoint == pytest.approx(difference, rel=1e-4)  # measured -3.171782e+01 and -3.171785e+01
+    before, after = numbers(rf"C_D {NUM} -> {NUM}", out)
+    assert after <= before                                 # measured 26.0614 and 20.9445
+    area_before, area_after = numbers(rf"area {NUM} -> {NUM}", out)
+    assert area_after == pytest.approx(area_before, rel=1e-6)
+
+
 def test_ecs_onset(tmp_path):
     pytest.importorskip("scipy")
     out = run(tmp_path, "ecs_onset.py", "--cells", "8")

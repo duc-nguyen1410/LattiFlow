@@ -20,6 +20,9 @@ The quantity to make small is the dissipated power
    Borrvall & Petersson, method of moving asymptotes). The case is the pipe
    bend of Borrvall & Petersson (2003) at a Reynolds number of about 1; the
    result is a pipe that runs almost straight from the inlet to the outlet.
+   The parameter q of the interpolation goes from 0.01 to 0.1 at iteration
+   30. The same layout is then rated with the new q, so the dissipation
+   jumps at that iteration (marked in the animation) and falls again after.
 
 This example uses lattiflow.Solver in lattice units (lengths in cells, times
 in steps): the adjoint is not wrapped by lattiflow.Simulation yet. Topology
@@ -145,8 +148,12 @@ else:
         b.semilogy(its, phis, color="0.6")
         dot, = b.semilogy(its[:1], phis[:1], "o", color="C3")
         b.set_xlabel("iteration"), b.set_ylabel("dissipation phi")
-        a.set_title("iteration 0", fontsize=10)     # room for the title of each frame
-        fig.tight_layout()
+        if its[-1] >= 30:                           # the planned change of q (see the top)
+            b.axvline(30, color="0.3", lw=0.6)
+            b.annotate("q: 0.01 to 0.1", (30, 1), (-3, -4), xycoords=("data", "axes fraction"),
+                       textcoords="offset points", rotation=90, ha="right", va="top", fontsize=7)
+        # fixed margins, with room above the layout for the title of each frame
+        fig.subplots_adjust(left=0.03, right=0.98, bottom=0.17, top=0.88, wspace=0.3)
 
         def draw(k):
             im.set_data(frames[k][1])
