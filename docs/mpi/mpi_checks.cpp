@@ -432,6 +432,33 @@ void scaling(int n, int steps) {
 }
 
 // ---- limits: what throws, and two traps -----------------------------------------
+// Collective: prints on which ranks a call threw and the first line of the
+// message of the lowest such rank. No outcome is assumed.
+void report_throw(const char* label, bool threw, const std::string& msg) {
+  enum { kLen = 400 };
+  int t = threw ? 1 : 0;
+  std::vector<int> who(std::size_t(nranks), 0);
+  MPI_Allgather(&t, 1, MPI_INT, who.data(), 1, MPI_INT, world);
+  char line[kLen] = {0};
+  std::snprintf(line, sizeof line, "%s", msg.substr(0, msg.find('\n')).c_str());
+  std::vector<char> lines(std::size_t(nranks) * kLen, 0);
+  MPI_Allgather(line, kLen, MPI_CHAR, lines.data(), kLen, MPI_CHAR, world);
+  if (rank != 0) return;
+  std::string ranks;
+  int count = 0, first = -1;
+  for (int r = 0; r < nranks; ++r)
+    if (who[r]) {
+      ranks += " " + std::to_string(r);
+      ++count;
+      if (first < 0) first = r;
+    }
+  if (count == 0)
+    std::printf("%s: did not throw (0 of %d ranks)\n", label, nranks);
+  else
+    std::printf("%s: threw on %d of %d ranks (ranks:%s); message on rank %d: %s\n", label, count,
+                nranks, ranks.c_str(), first, &lines[std::size_t(first) * kLen]);
+}
+
 void limits() {
   Config cfg = channel2d_cfg();
   cfg.device = device;
@@ -506,20 +533,15 @@ void limits() {
     // An unregistered id inside the last slab, away from every ghost plane
     // (x = nx - 1 would also sit in rank 0's lower ghost plane: periodic ring).
     ids[at(c2.nx - 5, c2.ny / 2, 0, c2.ny, 1)] = 7;
-    int threw = 0;
+    bool threw = false;
+    std::string msg;
     try {
       t->set_geometry(ids);
-    } catch (const std::exception&) {
-      threw = 1;
+    } catch (const std::exception& e) {
+      threw = true;
+      msg = e.what();
     }
-    std::vector<int> who(std::size_t(nranks), 0);
-    MPI_Allgather(&threw, 1, MPI_INT, who.data(), 1, MPI_INT, world);
-    if (rank == 0) {
-      std::printf("trap 1: set_geometry with an unregistered id in the last slab threw on ranks:");
-      for (int r = 0; r < nranks; ++r)
-        if (who[r]) std::printf(" %d", r);
-      std::printf("\n");
-    }
+    report_throw("trap 1: set_geometry with an unregistered id in the last slab", threw, msg);
   }
   // Trap 2 (closed): make_refined_solver() ignored Config::mpi_comm and every
   // rank built the whole refined grid. It now throws std::invalid_argument
@@ -530,7 +552,8 @@ void limits() {
     c3.nx = c3.ny = 32;
     c3.device = device;
     c3.mpi_comm = &world;
-    std::string what = "accepted";
+    bool threw = false;
+    std::string msg;
     long long cells = 0;
     try {
       auto r = lattiflow::make_refined_solver(c3);
@@ -541,12 +564,12 @@ void limits() {
       r->run(2);
       cells = r->num_cells();
     } catch (const std::exception& e) {
-      what = std::string("throws: ") + e.what();
+      threw = true;
+      msg = e.what();
     }
-    if (rank == 0)
-      std::printf("trap 2: make_refined_solver with mpi_comm on %d ranks: %s, %lld cells on rank 0 "
-                  "(the whole 32 x 32 grid)\n",
-                  nranks, what.c_str(), cells);
+    report_throw("trap 2: make_refined_solver with mpi_comm set", threw, msg);
+    if (rank == 0 && !threw)
+      std::printf("trap 2: the accepted solver holds %lld cells on rank 0 (grid 32 x 32)\n", cells);
   }
   // nx < ranks is refused on every rank.
   {

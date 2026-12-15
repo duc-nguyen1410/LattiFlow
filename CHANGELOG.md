@@ -93,6 +93,9 @@ All notable changes to Lattiflow are listed here. The format follows
 - The animation of the front page (`docs/lattiflow3d.gif`) shows the wake of the first example:
   Reynolds number 100, cylinder at the origin, 800 x 200 cells. `examples/wake2d.py` is that case on
   `Simulation` (before: Re 150 on 2048 x 512 cells in lattice units).
+- Docs: the recorded MPI checks were rerun on 2026-12-15 (CPU). `docs/mpi/mpi_checks.cpp` prints for the two
+  former traps on which ranks the call threw and its message; `docs/mpi-guide.md` sections 7.1, 7.5 and 7.6
+  quote the new output (both calls throw on every rank).
 - C++: `Config::lattice` defaults to the new value `Lattice::Auto`, which is D2Q9 when `nz` is 1 and
   D3Q19 otherwise, as in Python. A program that set `nz > 1` without naming a lattice ran in 2D
   before (nz was ignored) and now runs in 3D on D3Q19. Programs that name the lattice are unchanged.

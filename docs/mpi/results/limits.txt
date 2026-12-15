@@ -24,7 +24,7 @@ reset_averaging                throws, not ported yet on 2 of 2 ranks
 time_covariance                throws, not ported yet on 2 of 2 ranks
 write_vtk with extra fields    throws, not ported yet on 2 of 2 ranks
 still available: probe -> rho 1.000000, pressure() size 1464, write_vtk plain
-trap 1: set_geometry with an unregistered id in the last slab threw on ranks: 1
-trap 2: make_refined_solver with mpi_comm on 2 ranks: accepted, 1024 cells on rank 0 (the whole 32 x 32 grid)
+trap 1: set_geometry with an unregistered id in the last slab: threw on 2 of 2 ranks (ranks: 0 1); message on rank 0: lattiflow::set_geometry: an id on another rank was not registered with add_boundary() / add_porous()
+trap 2: make_refined_solver with mpi_comm set: threw on 2 of 2 ranks (ranks: 0 1); message on rank 0: lattiflow::make_refined_solver: the refined solver does not support MPI yet, but Config::mpi_comm has 2 ranks; leave mpi_comm unset (one device) or pass a one-rank communicator
 nx = 1 < 2 ranks: invalid_argument on 2 ranks
 PASSED
