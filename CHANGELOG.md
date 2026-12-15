@@ -4,6 +4,21 @@ All notable changes to Lattiflow are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [semantic versioning](https://semver.org/). The first release is 0.1.0.
 
+## Unreleased (towards 0.3.0)
+
+### Added
+- Teaching: three notebooks for readers who know fluid mechanics and are new to the lattice Boltzmann
+  method, in [`notebooks/`](notebooks/README.md), stored with the output of a run on the CPU build:
+  `N01_poiseuille_couette.ipynb` (units, relaxation time, walls, body force; plane Poiseuille and Couette
+  flow against the exact profiles, grid convergence), `N02_lid_driven_cavity.ipynb` (Re = 100 on two
+  grids against the table of Ghia, Ghia and Shin (1982) held in `examples/cavity.cpp`, vortex centre)
+  and `N03_cylinder_wake.ipynb` (the case of `examples/cylinder.py` with 16 cells across the diameter:
+  drag, lift, Strouhal number, blockage). Each ends with a check cell that asserts the result within a
+  stated bound, and with three exercises. A page of the site,
+  [Quick start for students](docs/getting-started/student-quickstart.md), covers the installation with
+  pip, a first run, the notebooks and the three numbers to watch (relaxation time, Mach number, cells
+  across the smallest length).
+
 ## Unreleased (towards 0.2.0)
 
 ### Added

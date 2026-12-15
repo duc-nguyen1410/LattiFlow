@@ -8,6 +8,9 @@ and conda packages are planned for v0.1.
 2. [Quick start](quickstart.md): a first simulation in Python and in C++.
 3. [GPUs, CPUs and MPI](gpu-mpi.md): choosing the device and the precision,
    and running on several ranks.
+4. [Quick start for students](student-quickstart.md): install with pip, a
+   first run and three notebooks for readers new to the lattice Boltzmann
+   method.
 
 ```{toctree}
 :hidden:
@@ -15,4 +18,5 @@ and conda packages are planned for v0.1.
 installation
 quickstart
 gpu-mpi
+student-quickstart
 ```
