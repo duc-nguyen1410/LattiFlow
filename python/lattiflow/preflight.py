@@ -1,0 +1,186 @@
+"""Preflight checks: look at a simulation before a long run.
+
+:func:`check` (also ``lattiflow.check``) reads values the solver already has
+and returns a list of findings; it changes nothing and runs no step::
+
+    import lattiflow
+
+    sim = lattiflow.Solver((400, 100), tau=0.505, device="cpu")
+    report = lattiflow.check(sim, steps=10_000)
+    print(report)                     # or lattiflow.check(sim, show=True)
+    for f in report:
+        print(f.level, f.check, f.value, f.message, f.fix)
+
+It is never called automatically. Guide: docs/user-guide/preflight.md.
+"""
+
+from __future__ import annotations
+
+from typing import NamedTuple
+
+import numpy as _np
+
+from . import RefinedSolver, post as _post
+from .units import _CS2, Units
+
+__all__ = ["check", "Finding", "Report"]
+
+#: relaxation time: a warning below ``TAU_WARN`` (plain BGK; a note with
+#: another collision model or LES), a note below ``TAU_NOTE`` (plain BGK)
+TAU_WARN, TAU_NOTE = Units.TAU_WARN, 0.55
+#: relaxation time: a note above ``TAU_NOTE_LARGE``, a warning above ``TAU_LARGE``
+TAU_NOTE_LARGE, TAU_LARGE = 1.0, Units.TAU_LARGE
+#: Mach number (largest speed / c_s): a note above ``MACH_NOTE``, a warning above ``MACH_WARN``
+MACH_NOTE, MACH_WARN = 0.1, 0.3
+#: fluid cells across a non-periodic axis: a note below ``MIN_CELLS``
+MIN_CELLS = 8
+
+
+class Finding(NamedTuple):
+    """One result of :func:`check`."""
+
+    level: str      #: "warning" or "note"
+    check: str      #: "tau", "mach", "memory", "updates" or "grid"
+    value: float    #: the number that was checked (tau, Mach number, bytes, updates, cells)
+    message: str    #: what was found
+    fix: str        #: what to change ("" if there is nothing to change)
+
+
+class Report(list):
+    """The list of :class:`Finding` of one :func:`check`; ``print(report)``
+    gives the summary."""
+
+    def __str__(self) -> str:
+        n = sum(f.level == "warning" for f in self)
+        lines = [f"Preflight: {n} warning(s), {len(self) - n} note(s)"]
+        for f in self:
+            lines.append(f"  {f.level:7s} [{f.check}] {f.message}")
+            if f.fix:
+                lines.append(f"          fix: {f.fix}")
+        return "\n".join(lines)
+
+
+def check(sim, steps: int | None = None, show: bool = False) -> Report:
+    """Check a simulation before running it; returns a :class:`Report`.
+
+    Nothing is printed unless ``show=True``; nothing is changed and no step
+    is run. Call it after the geometry and the initial state are set (a
+    :class:`RefinedSolver`: after ``build()``), so that the velocity field
+    holds the boundary velocities.
+
+    The checks, with all values in lattice units:
+
+    - ``tau``: relaxation time. Below 0.51 (the limit of :meth:`Units.check`):
+      a warning with plain BGK, a note with another collision model or with
+      Smagorinsky LES. From 0.51 to 0.55 with plain BGK: a note. Above 1: a
+      note (BGK walls move with tau); above 2 (the limit of
+      :meth:`Units.check`): a warning. A :class:`RefinedSolver` is checked
+      with the smallest tau (level 0) and the largest (finest level).
+    - ``mach``: largest speed of the current velocity field divided by
+      ``c_s = 1/sqrt(3)``. Boundary cells hold their boundary velocity once
+      the geometry is set, so inlets and moving walls count. Above 0.3
+      (speed 0.173): a warning; above 0.1 (speed 0.058): a note. Skipped for a
+      :class:`RefinedSolver` before ``build()``.
+    - ``memory``: a note with the solver's ``memory_bytes`` (populations, cell
+      ids and scalars; the arrays of immersed bodies are not counted). The
+      free memory of a GPU is not available from Python, so there is no
+      comparison. Skipped for a :class:`RefinedSolver` before ``build()``.
+    - ``updates`` (only with ``steps``): a note with the number of cell
+      updates, ``steps * num_cells``; on a refined grid a cell of level L
+      counts ``2**L`` times per step. Skipped for a :class:`RefinedSolver`
+      before ``build()``.
+    - ``grid``: a note for each non-periodic axis with fewer than 8 planes
+      that hold fluid cells. Not for a :class:`RefinedSolver` (its grid is at
+      least one block of 16 cells wide).
+
+    Parameters
+    ----------
+    sim : Solver, RefinedSolver or Simulation
+        A :class:`Simulation` is checked through its solver, in lattice units.
+    steps : int, optional
+        Planned number of steps: adds the number of cell updates.
+    show : bool
+        Print the report.
+    """
+    sim = getattr(sim, "solver", sim)  # Simulation -> its Solver
+    refined = isinstance(sim, RefinedSolver)
+    built = not refined or sim.num_levels > 0
+    out = Report()
+
+    def add(level, name, value, message, fix=""):
+        out.append(Finding(level, name, value, message, fix))
+
+    # ---- relaxation time ----
+    tau = sim.tau(0) if refined else sim.tau
+    tau_max = sim.tau(max(sim.num_levels - 1, 0)) if refined else tau
+    plain = sim.collision == "bgk" and not sim.smagorinsky
+    fix = ("use more cells or a higher lattice velocity (both raise tau)"
+           + (", or collision='trt', or smagorinsky=0.17" if plain else ""))
+    if tau < TAU_WARN:
+        add("warning" if plain else "note", "tau", tau,
+            f"relaxation time tau = {tau:.5g} is closer to 0.5 than {TAU_WARN}: "
+            + ("the run can become unstable" if plain
+               else "under-resolved flow; the collision model keeps it stable only up to a point"),
+            fix)
+    elif tau < TAU_NOTE and plain:
+        add("note", "tau", tau,
+            f"relaxation time tau = {tau:.5g} is below {TAU_NOTE}: BGK is unstable here "
+            "unless the flow is well resolved", fix)
+    if tau_max > TAU_NOTE_LARGE:
+        add("warning" if tau_max > TAU_LARGE else "note", "tau", tau_max,
+            f"relaxation time tau = {tau_max:.4g} is above "
+            f"{TAU_LARGE if tau_max > TAU_LARGE else TAU_NOTE_LARGE:g}: "
+            "accuracy falls and BGK bounce-back walls move with tau",
+            "lower the lattice velocity or use fewer cells (both lower tau); collision='trt' "
+            "keeps the walls in place")
+
+    # ---- Mach number ----
+    if built:
+        u = sim.velocity()
+        speed = float(_np.sqrt((u * u).sum(axis=0)).max())
+        mach = speed / _CS2 ** 0.5
+        if mach > MACH_NOTE:
+            warn = mach > MACH_WARN
+            add("warning" if warn else "note", "mach", mach,
+                f"largest speed {speed:.3g} (Mach {mach:.2f}) is above Mach "
+                f"{MACH_WARN if warn else MACH_NOTE:g}: "
+                + ("the flow is no longer nearly incompressible and the run can become unstable"
+                   if warn else "the compressibility error grows like the Mach number squared"),
+                "lower the lattice velocity (0.05 is a good value): a smaller time step")
+
+    # ---- memory ----
+    if built:
+        b = sim.memory_bytes
+        add("note", "memory", b,
+            f"the solver holds {b} bytes ({b / 2**20:.1f} MiB) on the {sim.device} "
+            f"({sim.lattice}, {sim.precision} precision, {sim.num_scalars} scalar(s))",
+            "precision='single' halves it" if sim.precision == "double" else "")
+
+    # ---- cell updates ----
+    if steps is not None and built:
+        if refined:
+            per_step = sim.block_size ** sim.dim * sum(2 ** b[0] for b in sim.blocks)
+        else:
+            per_step = sim.num_cells
+        n = int(steps) * per_step
+        add("note", "updates", n,
+            f"{int(steps)} steps are {n:.3e} cell updates ({per_step} per step)")
+
+    # ---- grid ----
+    if not refined:
+        ids = sim.geometry
+        fluid = (ids == 0) | (ids >= 128)
+        periodic = _post.periodic_axes(sim)
+        for a in range(sim.dim):
+            if a in periodic:
+                continue
+            n = int(fluid.any(axis=tuple(i for i in range(sim.dim) if i != a)).sum())
+            if n < MIN_CELLS:
+                add("note", "grid", n,
+                    f"only {n} cells hold fluid across the non-periodic axis {'xyz'[a]} "
+                    f"(fewer than {MIN_CELLS}): the flow between the walls is poorly resolved",
+                    "use more cells across this axis")
+
+    if show:
+        print(out)
+    return out

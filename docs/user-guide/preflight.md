@@ -1,0 +1,104 @@
+# Preflight checks
+
+`lattiflow.check(sim)` looks at a simulation before a long run and returns a
+list of findings, each with a suggested fix. It reads values the solver
+already has: it changes nothing, runs no step and prints nothing unless
+asked. It is never called automatically.
+
+```python
+import numpy as np
+import lattiflow
+
+sim = lattiflow.Solver((400, 100), tau=0.505, device="cpu")
+wall = sim.add_boundary("wall")
+inlet = sim.add_boundary("velocity", velocity=(0.08, 0.0))
+outlet = sim.add_boundary("pressure")
+ids = np.zeros(sim.shape, dtype=np.uint8)
+ids[0], ids[-1] = inlet, outlet
+ids[:, 0] = ids[:, -1] = wall
+sim.geometry = ids
+
+report = lattiflow.check(sim, steps=20_000)
+print(report)
+```
+
+```text
+Preflight: 1 warning(s), 3 note(s)
+  warning [tau] relaxation time tau = 0.505 is closer to 0.5 than 0.51: the run can become unstable
+          fix: use more cells or a higher lattice velocity (both raise tau), or collision='trt', or smagorinsky=0.17
+  note    [mach] largest speed 0.08 (Mach 0.14) is above Mach 0.1: the compressibility error grows like the Mach number squared
+          fix: lower the lattice velocity (0.05 is a good value): a smaller time step
+  note    [memory] the solver holds 5800000 bytes (5.5 MiB) on the cpu (D2Q9, double precision, 0 scalar(s))
+          fix: precision='single' halves it
+  note    [updates] 20000 steps are 8.000e+08 cell updates (40000 per step)
+```
+
+`lattiflow.check(sim, show=True)` prints the same summary. The report is a
+list, so a script can act on it:
+
+```python
+for f in report:
+    print(f.level, f.check, f.value)
+if any(f.level == "warning" for f in report):
+    raise SystemExit("fix the set-up first")
+```
+
+Each finding has five fields:
+
+| Field | Content |
+|---|---|
+| `level` | `"warning"` (the run is likely to fail or to be wrong) or `"note"` (worth knowing) |
+| `check` | `"tau"`, `"mach"`, `"memory"`, `"updates"` or `"grid"` |
+| `value` | the number that was checked: tau, Mach number, bytes, cell updates, cells |
+| `message` | what was found |
+| `fix` | what to change; empty if there is nothing to change |
+
+`sim` is a `Solver`, a `RefinedSolver` or a `Simulation`. A `Simulation` is
+checked through its solver, so the numbers are in lattice units.
+
+## When to call it
+
+Call it after the geometry and the initial state are set (a `RefinedSolver`:
+after `build()`). From then on the boundary cells of the velocity field hold
+their boundary velocity, so inlets and moving walls enter the Mach number.
+Before that, only the relaxation time (and for a `Solver` the memory and the
+cell updates) can be checked.
+
+## The checks and their thresholds
+
+All values are in lattice units.
+
+| Check | Value read | Warning | Note |
+|---|---|---|---|
+| `tau` | relaxation time `sim.tau` | below 0.51 with plain BGK; above 2 | below 0.51 with another collision model or Smagorinsky LES; from 0.51 to 0.55 with plain BGK; above 1 |
+| `mach` | largest speed of `sim.velocity()` divided by $c_s = 1/\sqrt{3}$ | above 0.3 (speed 0.173) | above 0.1 (speed 0.058) |
+| `memory` | `sim.memory_bytes` | | always |
+| `updates` | `steps * sim.num_cells` | | when `steps` is given |
+| `grid` | number of planes with fluid cells across each non-periodic axis | | fewer than 8 |
+
+- **Relaxation time.** Close to 0.5 the viscosity is small for the grid and
+  BGK becomes unstable unless the flow is well resolved. The limits 0.51 and
+  2 are those of the physical-units front end
+  ([Physical units](../units-guide.md)). Above 1 the accuracy falls, and BGK
+  bounce-back walls move with tau; `collision="trt"` keeps them in place
+  ([Collision operators](../collision-guide.md)). "Plain BGK" means
+  `collision="bgk"` without `smagorinsky`. On a refined grid tau differs
+  between levels: the smallest (level 0) is checked against the lower limits
+  and the largest (finest level) against the upper ones.
+- **Mach number.** The compressibility error grows like the Mach number
+  squared. Only the current velocity field is read: a speed that the flow
+  reaches later (behind a body, in a jet) is not seen, and an inlet with
+  `amplitude(t)` counts with its current value.
+- **Memory.** The solver's own count: populations, cell ids and scalars. The
+  arrays of immersed bodies are not counted. The free memory of a GPU cannot
+  be read from Python, so the number is reported without a comparison.
+- **Cell updates.** `steps` times the number of cells; on a refined grid a
+  cell of level L counts `2**L` times per step. Divide by the speed of your
+  machine (`sim.mlups` after a short run, in million updates per second) for
+  the run time.
+- **Grid.** Fewer than 8 fluid cells between two walls resolve a flow poorly.
+  An axis is periodic when fluid cells face each other across the two ends of
+  the domain; a thin periodic axis is not reported. A refined grid is not
+  checked: its level-0 grid is at least one block (16 cells) wide.
+
+For a `RefinedSolver` before `build()` only the relaxation time is checked.
