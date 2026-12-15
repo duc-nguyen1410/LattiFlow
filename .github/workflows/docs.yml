@@ -1,8 +1,8 @@
 # Builds the documentation site (docs/README-site.md) and, on main, publishes it to GitHub Pages:
 # the released version (main) at the root of the site and the development version (branch
 # development) under dev/, with a version menu in the top bar of both (versions.json at the root).
-# Pages accepts deployments from main only, so after a push to development the site is refreshed
-# by running this workflow on main (gh workflow run docs.yml --ref main).
+# Pages accepts deployments from main only, so a push to development starts this workflow on main
+# once its own build has passed (job refresh-site); by hand: gh workflow run docs.yml --ref main.
 # The build has no compiled module: the Python API pages come from the sources in python/lattiflow.
 name: docs
 
@@ -70,3 +70,15 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  # A push to development: run this workflow on main, which rebuilds the site with the new dev/.
+  refresh-site:
+    if: github.ref == 'refs/heads/development' && github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run docs.yml --repo "$GITHUB_REPOSITORY" --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}
