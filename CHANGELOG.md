@@ -16,6 +16,23 @@ All notable changes to Lattiflow are listed here. The format follows
   (round-off). An id that is no registered boundary raises an error. Tests:
   `tests/test_refined_force.cpp`, `python/tests/test_refined_force.py`; text:
   `docs/user-guide/grid-refinement.md`, `docs/algorithms/momentum_exchange.md`.
+- Python: `RefinedSolver` takes more of the calls of `Solver`
+  ([docs/user-guide/grid-refinement.md](docs/user-guide/grid-refinement.md) lists what works and
+  what is not yet on refined grids). Existing calls are unchanged.
+  - `set_scalar(array)` and an inlet profile `add_boundary("velocity", velocity=array)`: arrays on
+    the level-0 grid (shape `shape`, `(dim, *shape)`). Every cell of every level takes the value of
+    the level-0 cell that holds its centre, without interpolation; the result equals that of the
+    function `lambda x, y: array[floor(x), floor(y)]`.
+  - `pressure(level=None)` (ρ/3, as `Solver.pressure` for one phase) and `viscosity`.
+  - `add_geometry(mesh, porosity=..., permeability=...)` in 3D (it was 2D only): `build()` marks
+    the cells of every level whose centre is inside the surface. Without refinement the run equals
+    the uniform solver's bit for bit.
+  - `runner.H5Series` writes a `RefinedSolver` (it raised a `TypeError`): the fields on the uniform
+    grid of the finest level, as `NpzSeries` stores them, with an XDMF file of that grid;
+    `runner.load_h5` returns what `runner.load_npz` returns. The levels and blocks are not stored.
+  - `lattiflow.check` runs its grid check (fewer than 8 fluid cells across a non-periodic axis) on
+    a `RefinedSolver`, counting each plane of the finest grid in cells of the finest level present
+    in it.
 - `Simulation.add_scalar(..., buoyancy=)`: the buoyancy of a scalar as the vector in front of it in
   the momentum equation (the fluid feels `buoyancy * (C - reference)`), without `set_gravity` and
   an expansion coefficient. With it, equations made dimensionless are entered as they are written:
@@ -56,10 +73,17 @@ All notable changes to Lattiflow are listed here. The format follows
   field)` (scalar unit per second), `sponge_ramp(widths, rate)` (metres, 1/s) and
   `set_sponge(rate, velocity, scalars)`; before, they were reached through `Simulation.solver` in
   lattice units.
-- Dimensionless input: `Simulation.dimensionless(size, cells, reynolds=... or viscosity=...,
-  velocity=1)` builds a simulation of equations made dimensionless (reference length and speed,
-  density 1) and prints without metres, seconds and kilograms. `add_scalar(prandtl=...)` takes the
-  ratio viscosity / diffusivity instead of the diffusivity.
+
+### Fixed
+- Python: an `NpzSeries` of a `RefinedSolver` stored the coordinates `x`, `y` (`z`) of the level-0
+  grid next to fields on the finest grid, so their lengths did not match. They are now the
+  cell-centre coordinates of the finest grid in level-0 cells (level-0 cell `i` centred on `i`).
+  With one level nothing changes.
+- Documentation of the refined solver: the `RefinedSolver.collision` docstring no longer lists
+  `'hrr'` (the refined solver refuses it); `docs/feature-status.md` says that `boundary_force` on
+  the refined solver works for immersed-boundary bodies only, and the flux and Robin scalar walls
+  on refined grids now have a test (`python/tests/test_refined_api.py`: a slab with the level
+  interface across and along the walls, error below 4e-10 of the scalar difference).
 
 ## 0.2.0 (2026-12-15)
 
