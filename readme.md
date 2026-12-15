@@ -104,9 +104,8 @@ sim = lattiflow.Simulation(
     periodic=(False, False))    # no periodic axis: the y faces are walls
 sim.set_boundary("x-", "velocity", velocity=(1.0, 0.0))    # inlet
 sim.set_boundary("x+", "pressure", pressure=0.0)           # outlet
-sim.set_velocity((1.0, 0.0))                               # initial velocity
-# centre 0.05 off the centreline: an exactly symmetric flow sheds no vortices
-cylinder = sim.add_geometry(lattiflow.circle(centre=(0.0, 0.05), radius=0.5))
+sim.set_velocity((1.0, 0.05))  # initial velocity; the small cross-flow starts the vortex shedding
+cylinder = sim.add_geometry(lattiflow.circle(centre=(0.0, 0.0), radius=0.5))
 print(sim)                    # the cell size, time step and relaxation time it chose
 
 sim.run(time=60.0)            # 60 times D / U
