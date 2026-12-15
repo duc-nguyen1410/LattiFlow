@@ -196,6 +196,7 @@ The C++ interface gives no notice.
 | Feature | Solver | Interface | Backed by | Limits |
 |---|---|---|---|---|
 | Physical-units front end (`lattiflow.units`: `Simulation`, `Units`) | uniform | Python | `test_units.py` | |
+| Preflight checks (`lattiflow.check`) | uniform, refined | Python | `test_preflight.py` | Reads the current velocity field only. No comparison with the free GPU memory. No grid check on a refined grid. |
 
 ### Exact coherent structures (`lattiflow.ecs`)
 

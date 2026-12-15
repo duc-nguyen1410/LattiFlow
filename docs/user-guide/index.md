@@ -16,6 +16,7 @@ Short pages: the calls, their options and the accuracy to expect.
 | [Grid refinement](grid-refinement.md) | `RefinedSolver`: how it works, scalars, collision, probes, accuracy |
 | [ParaView output](paraview-output.md) | `write_vtk`, `VtkSeries`, files of refined grids |
 | [Running a simulation](running.md) | the run manager `lattiflow.runner`: schedules, callbacks, progress lines, output on a schedule, automatic checkpoints and pickup |
+| [Preflight checks](preflight.md) | `lattiflow.check`: relaxation time, Mach number, memory, cell updates, thin grids; the thresholds |
 | [Checkpoint and restart](checkpoint.md) | `save_checkpoint`, `load_checkpoint`, what the file holds |
 | [Post-processing](post-processing.md) | derivatives, diagnostics, statistics |
 
@@ -55,6 +56,7 @@ Bodies <bodies>
 Porous media <porous-media>
 Two-phase flow <two-phase>
 Grid refinement <grid-refinement>
+Preflight checks <preflight>
 Running a simulation: schedules, output, checkpoints <running>
 ParaView output <paraview-output>
 Checkpoint and restart <checkpoint>

@@ -45,7 +45,7 @@ from . import _core  # noqa: E402
 
 __all__ = ["Solver", "RefinedSolver", "VtkSeries", "Mesh", "load_stl", "save_stl", "sphere",
            "circle", "initialize", "finalize", "gpu_available", "FLUID",
-           "Units", "Simulation", "ExperimentalWarning", "__version__"]
+           "Units", "Simulation", "check", "ExperimentalWarning", "__version__"]
 __version__ = "0.1.1"
 
 FLUID = 0
@@ -2061,3 +2061,4 @@ class RefinedSolver:
 
 
 from .units import Simulation, Units  # noqa: E402  (needs Solver)
+from .preflight import check  # noqa: E402  (needs the solvers)
