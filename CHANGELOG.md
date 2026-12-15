@@ -4,7 +4,7 @@ All notable changes to Lattiflow are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [semantic versioning](https://semver.org/). The first release is 0.1.0.
 
-## Unreleased (towards 0.2.0)
+## 0.2.0 (2026-12-15)
 
 ### Added
 - For contributors: `CONTRIBUTING.md` (build, tests, branches, what a change must contain), issue and
