@@ -1,0 +1,218 @@
+"""Porous shapes: ``add_geometry(shape, porosity=..., permeability=...)``."""
+import numpy as np
+import pytest
+
+import lattiflow
+from lattiflow import geometry
+
+SLAB = [(0, 0), (32, 0), (32, 16), (0, 16)]  # covers the whole (32, 16) grid
+
+
+def channel(shape=(48, 32)):
+    s = lattiflow.Solver(shape, tau=0.8, device="cpu")
+    wall = s.add_boundary("wall")
+    ids = np.zeros(s.shape, np.uint8)
+    ids[:, [0, -1]] = wall
+    return s, wall, ids
+
+
+def test_cells_of_a_circle():
+    s, wall, ids = channel()
+    s.geometry = ids
+    disc = lattiflow.circle((0.0, 0.0), 1.0)
+    zone = s.add_geometry(disc, scale=7.3, offset=(20.2, 15.6), porosity=0.4, permeability=50.0)
+    assert 128 <= zone <= 255
+    mask = geometry.polygon(s.shape, 7.3 * disc + (20.2, 15.6))
+    assert mask.sum() > 150
+    assert np.count_nonzero((s.geometry == zone) != mask) == 0
+    # the same cells as a solid body marked with method="staircase"
+    t = lattiflow.Solver(s.shape, device="cpu")
+    body = t.add_geometry(disc, scale=7.3, offset=(20.2, 15.6), method="staircase")
+    assert np.count_nonzero((t.geometry == body) != mask) == 0
+    assert s.num_fluid_cells == 48 * 30  # porous cells hold fluid
+
+
+def test_cells_of_an_stl_sphere(tmp_path):
+    path = tmp_path / "ball.stl"
+    lattiflow.save_stl(lattiflow.sphere(radius=1.0, subdivisions=2), path)
+    s = lattiflow.Solver((20, 18, 16), device="cpu")
+    zone = s.add_geometry(path, scale=5.2, offset=(10.1, 9.0, 8.3), porosity=0.6,
+                          permeability=10.0, forchheimer=0)
+    mask = geometry.from_stl(s.shape, path, scale=5.2, offset=(10.1, 9.0, 8.3))
+    assert mask.sum() > 400
+    assert np.count_nonzero((s.geometry == zone) != mask) == 0
+
+
+def test_two_shapes_equal_the_id_array_route():
+    discs = [(lattiflow.circle((14.0, 16.0), 6.0), 0.4, 50.0),
+             (lattiflow.circle((33.0, 15.0), 8.0), 0.7, 5.0)]
+    a, wall, ids = channel()
+    a.geometry = ids
+    zones = [a.add_geometry(p, porosity=eps, permeability=K) for p, eps, K in discs]
+    assert zones[0] != zones[1] and all(z >= 128 for z in zones)
+
+    b, wall, ids = channel()
+    for p, eps, K in discs:  # the existing route: register, then write the ids by hand
+        ids[geometry.polygon(b.shape, p)] = b.add_porous(eps, K)
+    b.geometry = ids
+
+    assert np.array_equal(a.geometry, b.geometry)
+    for z, (p, _, _) in zip(zones, discs):
+        assert np.array_equal(a.geometry == z, geometry.polygon(a.shape, p))
+    for s in (a, b):
+        s.body_force = (1e-5, 0)
+        s.run(300)
+    assert np.array_equal(a.velocity(), b.velocity())  # bit for bit
+    assert np.array_equal(a.density(), b.density())
+    assert abs(a.velocity()[0]).max() > 1e-4
+
+
+def test_boundaries_and_staircase_bodies_stay():
+    s, wall, ids = channel()
+    s.geometry = ids
+    body = s.add_geometry(lattiflow.circle((24.0, 16.0), 5.0), method="staircase")
+    solid = s.geometry == body
+    before = s.geometry
+    # a square over the body, the lower wall and fluid
+    zone = s.add_geometry([(15, -2), (33, -2), (33, 22), (15, 22)], porosity=0.5,
+                          permeability=20.0)
+    after = s.geometry
+    assert solid.sum() > 60 and np.array_equal(after == body, solid)
+    assert np.array_equal(after == wall, before == wall)
+    assert np.array_equal(after == zone, (before == 0) & geometry.rectangle(s.shape, (15, 0),
+                                                                            (33, 22)))
+    assert s.boundary_force(body)[0].shape == (2,)  # still a registered wall
+
+
+def test_sharp_bodies_go_after_porous_shapes():
+    square = [(10, 8), (40, 8), (40, 24), (10, 24)]
+    disc = lattiflow.circle((24.3, 16.2), 4.5)
+    for method in ("auto", "interpolated", "ibm"):
+        s, wall, ids = channel()
+        s.geometry = ids
+        s.add_geometry(disc, method=method)
+        with pytest.raises(RuntimeError, match="before bodies with an interpolated wall"):
+            s.add_geometry(square, porosity=0.5, permeability=20.0)
+    # porous first, then the interpolated body: the same as the id-array route
+    a, wall, ids = channel()
+    a.geometry = ids
+    zone = a.add_geometry(square, porosity=0.5, permeability=20.0)
+    body = a.add_geometry(disc)
+    b, wall, ids = channel()
+    ids[geometry.polygon(b.shape, square)] = b.add_porous(0.5, 20.0)
+    b.geometry = ids
+    b.add_geometry(disc)
+    assert np.array_equal(a.geometry, b.geometry)
+    assert (a.geometry == body).sum() > 50 and (a.geometry == zone).sum() > 300
+    for s in (a, b):
+        s.body_force = (1e-5, 0)
+        s.run(200)
+    assert np.array_equal(a.velocity(), b.velocity())
+    # setting geometry removes the bodies: porous shapes can be added again
+    a.geometry = ids
+    a.add_geometry(square, porosity=0.5, permeability=20.0)
+
+
+def test_overlap_later_shape_wins():
+    s = lattiflow.Solver((32, 16), device="cpu")
+    first = s.add_geometry([(4, 2), (20, 2), (20, 14), (4, 14)], porosity=0.4, permeability=50.0)
+    second = s.add_geometry([(12, 2), (28, 2), (28, 14), (12, 14)], porosity=0.8,
+                            permeability=5.0)
+    ids = s.geometry
+    assert np.array_equal(ids == second, geometry.rectangle(s.shape, (12, 2), (28, 14)))
+    assert np.array_equal(ids == first, geometry.rectangle(s.shape, (4, 2), (12, 14)))
+
+
+def test_errors():
+    s = lattiflow.Solver((32, 16), device="cpu")
+    disc = lattiflow.circle((16.0, 8.0), 4.0)
+    with pytest.raises(ValueError, match="needs permeability"):
+        s.add_geometry(disc, porosity=0.4)
+    with pytest.raises(ValueError, match="give porosity too"):
+        s.add_geometry(disc, permeability=50.0)
+    with pytest.raises(ValueError, match="give porosity too"):
+        s.add_geometry(disc, forchheimer=0)
+    for method in ("ibm", "interpolated"):
+        with pytest.raises(ValueError, match="no sharp wall"):
+            s.add_geometry(disc, method=method, porosity=0.4, permeability=50.0)
+    for motion in (dict(velocity=(0.01, 0)), dict(angular_velocity=1e-3),
+                   dict(spring=dict(mass_ratio=2.0, stiffness=0.1))):
+        with pytest.raises(ValueError, match="does not move"):
+            s.add_geometry(disc, porosity=0.4, permeability=50.0, **motion)
+    with pytest.raises(ValueError, match="covers no cell centre"):
+        s.add_geometry(disc, offset=100, porosity=0.4, permeability=50.0)
+    with pytest.raises(ValueError, match="array of shape"):
+        s.add_geometry(np.zeros((5, 3)), porosity=0.4, permeability=50.0)
+    with pytest.raises(ValueError):  # porosity > 1, as add_porous
+        s.add_geometry(disc, porosity=1.5, permeability=50.0)
+    with pytest.raises(ValueError):  # permeability must be > 0
+        s.add_geometry(disc, porosity=0.4, permeability=0.0)
+    assert not s.geometry.any()  # nothing was marked by the failed calls
+    assert s.add_geometry(disc, porosity=0.4, permeability=50.0) >= 128
+
+
+def test_errors_refined():
+    s = lattiflow.RefinedSolver((32, 16), device="cpu")
+    disc = lattiflow.circle((16.0, 8.0), 4.0)
+    with pytest.raises(ValueError, match="needs permeability"):
+        s.add_geometry(disc, porosity=0.4)
+    with pytest.raises(ValueError, match="give porosity too"):
+        s.add_geometry(disc, permeability=50.0)
+    with pytest.raises(ValueError, match="does not move"):
+        s.add_geometry(disc, porosity=0.4, permeability=50.0, velocity=(0.01, 0))
+    s.build()
+    with pytest.raises(RuntimeError, match="before build"):
+        s.add_geometry(disc, porosity=0.4, permeability=50.0)
+    s3 = lattiflow.RefinedSolver((16, 16, 16), device="cpu")
+    with pytest.raises(NotImplementedError, match="2D polygon"):
+        s3.add_geometry(lattiflow.sphere(), scale=4, offset=8, porosity=0.4, permeability=50.0)
+
+
+@pytest.mark.parametrize("cls", ["Solver", "RefinedSolver"])
+def test_darcy_flow_through_a_filled_slab(cls):
+    # the slab filled by the shortcut, body force G: superficial velocity G K / nu
+    eps, K, G, tau = 0.5, 4.0, 1e-5, 0.8
+    nu = (tau - 0.5) / 3
+    s = getattr(lattiflow, cls)((32, 16), tau=tau, device="cpu")
+    z = s.add_geometry(SLAB, porosity=eps, permeability=K, forchheimer=0)
+    if cls == "RefinedSolver":
+        s.build()
+    s.body_force = (G, 0)
+    s.run(2000)
+    np.testing.assert_allclose(s.velocity()[0], G * K / nu, rtol=1e-6)
+    s.update_porous(z, eps, K / 2, forchheimer=0)  # the returned id is the zone
+    s.run(2000)
+    np.testing.assert_allclose(s.velocity()[0], G * K / 2 / nu, rtol=1e-6)
+
+
+def test_refined_equals_the_geometry_function():
+    # two overlapping squares with different porosity between walls, inside a refined block
+    squares = [((18, 6), (26, 20), 0.4, 50.0), ((22, 12), (30, 26), 0.7, 5.0)]
+    boxes = [((20, 4), (28, 28), 1)]
+
+    def walls(wall):
+        return lambda x, y: np.where((y < 1) | (y > 31), wall, 0)
+
+    a = lattiflow.RefinedSolver((64, 32), tau=0.8, device="cpu")
+    wall = a.add_boundary("wall")
+    for (x0, y0), (x1, y1), eps, K in squares:
+        a.add_geometry([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], porosity=eps, permeability=K)
+    a.build(geometry=walls(wall), refine=boxes)
+
+    b = lattiflow.RefinedSolver((64, 32), tau=0.8, device="cpu")
+    wall = b.add_boundary("wall")
+    zones = [b.add_porous(eps, K) for _, _, eps, K in squares]
+
+    def by_hand(x, y):
+        ids = walls(wall)(x, y)
+        for zone, ((x0, y0), (x1, y1), _, _) in zip(zones, squares):  # the later square wins
+            ids = np.where((x > x0) & (x < x1) & (y > y0) & (y < y1), zone, ids)
+        return ids
+
+    b.build(geometry=by_hand, refine=boxes)
+    for s in (a, b):
+        s.body_force = (1e-5, 0)
+        s.run(100)
+    assert a.num_levels == 2
+    assert np.array_equal(a.velocity(), b.velocity())  # bit for bit
+    assert abs(a.velocity()[0]).max() > 1e-4
