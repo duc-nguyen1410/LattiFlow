@@ -306,4 +306,4 @@ its sums at a pickup.
 Reference: [`lattiflow.runner`](../api/python.md). Tests:
 `python/tests/test_runner.py`. The example
 [examples/cylinder.py](../../examples/cylinder.py) uses the runner for its
-probe, its progress lines and its ParaView output.
+force samples, its progress lines and its ParaView output.

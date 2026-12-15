@@ -15,10 +15,11 @@ passed and the time left.
 
 ::::{grid-item-card} Flow past a cylinder
 :img-top: ../cylinder.png
-:img-alt: Vorticity and dye behind a cylinder at Re = 100
+:img-alt: Vorticity behind a cylinder at Re = 100
 
-Von Kármán vortex street at Re = 100, with dye. Saves `cylinder.png` and
-prints the vortex-shedding Strouhal number.
+Von Kármán vortex street at Re = 100, set up with `Simulation` in cylinder
+diameters and inflow speed. Saves `cylinder.png` and prints the drag
+coefficient and the vortex-shedding Strouhal number.
 
 ```bash
 python examples/cylinder.py --device gpu

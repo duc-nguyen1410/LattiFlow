@@ -108,18 +108,19 @@ sim.set_velocity((1.0, 0.05))  # initial velocity; the small cross-flow starts t
 cylinder = sim.add_geometry(lattiflow.circle(centre=(0.0, 0.0), radius=0.5))
 print(sim)                    # the cell size, time step and relaxation time it chose
 
-sim.run(time=60.0)            # 60 times D / U
+for _ in range(6):            # 60 times D / U in all, one line of output per 10
+    sim.run(time=10.0)
+    drag, lift = sim.force(cylinder)                       # per unit length of cylinder
+    print(f"t = {sim.time:.1f}: drag coefficient {2 * drag:.3f}, lift coefficient {2 * lift:+.3f}")
 u = sim.velocity()            # NumPy array of shape (2, 400, 100)
 p = sim.pressure()            # relative to the outlet
-drag, lift = sim.force(cylinder)                           # per unit length of cylinder
-print(f"t = {sim.time:.1f}: drag coefficient {2 * drag:.3f}, lift coefficient {2 * lift:+.3f}")
 ```
 
 <p align="center">
-<img alt="Vorticity and dye behind a cylinder at Re = 100" src="https://raw.githubusercontent.com/duc-nguyen1410/LattiFlow/main/docs/cylinder.png" width="80%">
+<img alt="Vorticity behind a cylinder at Re = 100" src="https://raw.githubusercontent.com/duc-nguyen1410/LattiFlow/main/docs/cylinder.png" width="80%">
 </p>
 
-*Flow past a cylinder at Re = 100 with dye, from `examples/cylinder.py`.*
+*Flow past a cylinder at Re = 100: the vorticity, from `examples/cylinder.py`, which is the example above with 40 cells across the diameter.*
 
 The run is 24 000 time steps on 400 × 100 cells. With the CPU build it takes a
 few minutes; `sim.run(time=5.0)` is enough for a first test.

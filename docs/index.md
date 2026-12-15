@@ -116,7 +116,7 @@ sim.run(60_000)
 u = sim.velocity()                                     # NumPy, shape (2, 800, 200)
 ```
 
-![Vorticity and dye behind a cylinder at Re = 100](cylinder.png)
+![Vorticity behind a cylinder at Re = 100](cylinder.png)
 
 The [quick start](getting-started/quickstart.md) explains the Python and C++
 interfaces.

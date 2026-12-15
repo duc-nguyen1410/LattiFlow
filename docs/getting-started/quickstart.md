@@ -23,11 +23,12 @@ sim.set_velocity((1.0, 0.05))  # initial velocity; the small cross-flow starts t
 cylinder = sim.add_geometry(lattiflow.circle(centre=(0.0, 0.0), radius=0.5))
 print(sim)                    # the cell size, time step and relaxation time it chose
 
-sim.run(time=60.0)            # 60 times D / U
+for _ in range(6):            # 60 times D / U in all, one line of output per 10
+    sim.run(time=10.0)
+    drag, lift = sim.force(cylinder)                       # per unit length of cylinder
+    print(f"t = {sim.time:.1f}: drag coefficient {2 * drag:.3f}, lift coefficient {2 * lift:+.3f}")
 u = sim.velocity()            # NumPy array of shape (2, 400, 100)
 p = sim.pressure()            # relative to the outlet
-drag, lift = sim.force(cylinder)                           # per unit length of cylinder
-print(f"t = {sim.time:.1f}: drag coefficient {2 * drag:.3f}, lift coefficient {2 * lift:+.3f}")
 ```
 
 `Simulation` chooses the cell size and the time step, warns when the choice
@@ -58,11 +59,12 @@ sim.run(60_000)
 u = sim.velocity()                                     # NumPy, shape (2, 800, 200)
 ```
 
-![Vorticity and dye behind a cylinder at Re = 100](../cylinder.png)
+![Vorticity behind a cylinder at Re = 100](../cylinder.png)
 
-*`examples/cylinder.py`, Re = 100: 60 000 steps take about 5 s of solver time on an
-RTX 2000 Ada (single precision, 1 900 MLUPS for flow and dye), 13 s including
-3 000 field copies for the probe.*
+*`examples/cylinder.py`, Re = 100, 800 × 200 cells: 72 000 steps (90 D/U) take 3.4 s on an
+RTX 2000 Ada (single precision, 4 200 MLUPS), including 1 800 readings of the force on the
+cylinder. It prints a drag coefficient of 2.07 and a Strouhal number of 0.240; the channel
+walls (blockage 0.2) raise both above the values of an unconfined cylinder.*
 
 This needs the Python package: [Installation](installation.md) sets it up.
 

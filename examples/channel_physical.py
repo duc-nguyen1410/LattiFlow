@@ -28,7 +28,7 @@ nu, rho = 1.0e-6, 1000.0              # water: kinematic viscosity (m^2/s), dens
 G = 80.0                              # pressure gradient that drives the flow (Pa/m)
 u_max = G * h ** 2 / (8 * rho * nu)   # expected speed in the middle: 0.01 m/s
 
-sim = lattiflow.Simulation(size=(length, h), length=h, cells=args.cells,
+sim = lattiflow.Simulation(x=(0, length), y=(0, h), length=h, cells=args.cells,
                            velocity=u_max, viscosity=nu, density=rho,
                            periodic=(True, False),      # periodic along x, plates in y
                            collision="trt", device=args.device)

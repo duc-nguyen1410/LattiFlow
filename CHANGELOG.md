@@ -64,6 +64,15 @@ All notable changes to Lattiflow are listed here. The format follows
   `ibm`). `ctest` still runs every test; `ctest -LE long` runs the short set.
 
 ### Changed
+
+- `examples/cylinder.py` is written with `Simulation`, like the first example of the readme:
+  lengths in cylinder diameters, velocities in the inflow speed, the cylinder at the origin. It
+  prints the drag coefficient and takes the Strouhal number from the lift. Its options are now
+  `--time` (D/U), `--cells` (across the diameter) and `--height` (diameters) instead of `--steps`,
+  `--diameter` and `--ny`; the dye is gone (scalars have their own examples). The figure
+  `docs/cylinder.png` shows the vorticity alone.
+- The first example of the readme and the quick start prints one line every 10 time units.
+- `examples/channel_physical.py` gives its domain as `x=(0, length), y=(0, h)`.
 - `Simulation(x=(min, max), y=(min, max)[, z=(min, max)], ...)`: the domain of the SI-units interface
   given by its extent along each axis; positions of bodies and `coordinates()` are then in these
   coordinates. `size=(Lx, Ly[, Lz])` still works (corner at 0).
