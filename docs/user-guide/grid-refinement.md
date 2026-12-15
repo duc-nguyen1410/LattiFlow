@@ -99,10 +99,19 @@ D2Q5 / D3Q7, the same boundary options), carried by the flow on every level:
 
 ```python
 T = sim.add_scalar(kappa, expansion=1.0, reference=0.5)   # before or after build()
-sim.set_scalar(lambda x, y: 0.5 + 0.1 * np.sin(x / 10), T)  # number or f(x, y[, z])
+sim.set_scalar(lambda x, y: 0.5 + 0.1 * np.sin(x / 10), T)  # number, f(x, y[, z]) or array
 sim.gravity = (0, -1e-4)
 temp = sim.scalar(T)                                       # finest grid; level=... for others
 ```
+
+An array for `set_scalar`, or for the velocity profile of an inlet
+(`add_boundary("velocity", velocity=array)`), is given on the level-0 grid:
+shape `sim.shape` for a scalar, `(dim, *sim.shape)` for a profile. Every cell
+of every level takes the value of the level-0 cell that holds its centre.
+Nothing is interpolated, so the mean over a level-0 cell is the given value
+and values inside a wall or outside an inlet never mix in; fine cells start
+in steps of one level-0 cell. Give a function where the field should be
+smooth on the fine levels.
 
 The scalar's relaxation time scales per level like the flow's, and its halo
 cells across levels are rebuilt from the scalar and its flux (non-equilibrium
@@ -132,7 +141,47 @@ p = sim.probe([(100, 40), (200, 48)])        # finest-grid cells, finest value t
 series = sim.run_probes(1000, [(100, 40)], every=10)   # series["velocity"]: (100, dim, 1)
 ```
 
-VTK output: see [Output for ParaView](paraview-output.md). The level
+## What works and what does not
+
+Calls that `RefinedSolver` shares with `Solver` (fields come on the uniform
+grid of the finest level, or of `level=...`):
+
+- walls, moving walls, velocity inlets with a profile (function or level-0
+  array) and a time-dependent amplitude, pressure, convective-outflow and
+  zero-gradient outlets, free slip and partial slip;
+- `body_force`, `set_uniform`, `density`, `velocity`, `pressure` (ρ/3),
+  `viscosity`, `mass`, `probe`, `run_probes`, `device_array`;
+- scalars with buoyancy: `add_scalar`, `set_scalar` (number, function or
+  level-0 array), `scalar`, `total_scalar`, and the value, zero-flux, flux,
+  Robin and outflow rules at boundaries;
+- porous zones (`add_porous`) and shapes filled with a porous zone
+  (`add_geometry(shape, porosity=...)`, polygons in 2D and meshes in 3D);
+- immersed-boundary bodies with prescribed motion and `boundary_force` on
+  them;
+- BGK, TRT and MRT collision, with or without Smagorinsky LES;
+- checkpoints, the run manager (`lattiflow.runner`) with `VtkSeries`,
+  `NpzSeries` and `H5Series` output, `write_vtk`, and `lattiflow.check`.
+
+Not yet on refined grids:
+
+- sponge layers (`set_sponge`) and scalar source terms (`set_scalar_source`);
+- the force on bounce-back walls and bodies: `boundary_force` takes the id of
+  an immersed-boundary body only;
+- `set_fields`, `set_tau`, `set_scalar_diffusivity`, `populations` and
+  `set_populations`;
+- derived fields and statistics (`vorticity`, `derived`, `integrate`, time
+  averages, spectra, `monitor`): compute them from the arrays that `velocity`
+  and `density` return;
+- interpolated bounce-back bodies (static bodies go in the geometry function
+  of `build()`, as staircase walls) and spring-mounted bodies;
+- the HRR collision (`collision="hrr"` raises a `ValueError`);
+- MPI, two-phase flow, the adjoint solvers and `lattiflow.ecs`;
+- the SI-units front end `lattiflow.Simulation`.
+
+HDF5 output (`runner.H5Series`) and NumPy output (`runner.NpzSeries`) store a
+refined run resampled on the uniform grid of the finest level, with one XDMF
+file for ParaView; see [Running a simulation](running.md). VTK output keeps
+every level at its own resolution: see [Output for ParaView](paraview-output.md). The level
 interface is not exactly mass conservative: with flow through a refined region
 the total mass drifts by O(Ma²), about −2·10⁻⁹ per level-0 step at u = 0.05.
 Pressure boundaries hold the mass fixed; for long runs in closed domains keep

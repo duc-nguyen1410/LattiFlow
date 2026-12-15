@@ -265,17 +265,69 @@ def test_pickup_appends_and_gives_the_snapshots_of_one_run(tmp_path, make, compr
         assert f.read() == g.read()                          # every snapshot of both jobs
 
 
-def test_a_file_of_another_run_and_a_refined_solver_are_refused(tmp_path):
+def refined_2d():
+    s = lattiflow.RefinedSolver((64, 32), tau=0.7, device="cpu", precision="double")
+    wall = s.add_boundary("wall")
+    s.build(geometry=lambda x, y: np.where((y < 1) | (y > 31), wall, 0),
+            refine=[((16, 8), (48, 24), 1)])
+    s.body_force = (2e-5, 1e-6)
+    return s
+
+
+def refined_3d():
+    s = lattiflow.RefinedSolver((32, 16, 16), tau=0.7, device="cpu", precision="double")
+    wall = s.add_boundary("wall")
+    s.build(geometry=lambda x, y, z: np.where((y < 1) | (y > 15), wall, 0),
+            refine=[((0, 0, 0), (16, 16, 16), 1)])
+    s.body_force = (2e-5, 1e-6, 3e-6)
+    return s
+
+
+@pytest.mark.parametrize("make", [refined_2d, refined_3d])
+def test_refined_solver_on_the_finest_grid(tmp_path, make):
+    sim = make()
+    dim, fine = sim.dim, tuple(2 * n for n in sim.shape)
+    assert sim.num_levels == 2 and set(np.unique(sim.level_map())) == {0, 1}
+    fields = {"density": "density", "velocity": "velocity", "level": "level_map",
+              "coarse": lambda s: s.density(0)}
+    run_with(sim, [runner.H5Series(tmp_path / "flow", fields),
+                   runner.NpzSeries(tmp_path / "flow", fields)], stop_step=10, every=5)
+    a, b = runner.load_h5(tmp_path / "flow"), runner.load_npz(tmp_path / "flow")
+    assert list(a) == list(b) == ["step", "time", "density", "velocity", "level", "coarse",
+                                  *"xyz"[:dim]]
+    for name in a:                                           # the same arrays, bit for bit
+        assert a[name].dtype == b[name].dtype and a[name].shape == b[name].shape
+        np.testing.assert_array_equal(a[name], b[name])
+    np.testing.assert_array_equal(a["density"][-1], sim.density())
+    np.testing.assert_array_equal(a["velocity"][-1], sim.velocity())
+    assert a["velocity"].shape == (2, dim) + fine and a["coarse"].shape == (2,) + sim.shape
+    for name, n in zip("xyz", fine):                         # level-0 cell i is centred on i
+        np.testing.assert_array_equal(a[name], (np.arange(n) + 0.5) / 2 - 0.5)
+    with h5py.File(tmp_path / "flow.h5", "r") as f:
+        assert tuple(f.attrs["shape"]) == fine and f.attrs["units"] == "lattice"
+        np.testing.assert_array_equal(f.attrs["spacing"], [0.5] * dim)
+        np.testing.assert_array_equal(f.attrs["origin"], [-0.25] * dim)
+        group = f["step_00000010"]
+        assert [group[k].attrs["kind"] for k in group] == ["scalar", "vector", "scalar", "other"]
+        assert group["density"].shape == (1,) * (3 - dim) + fine[::-1]
+    # the XDMF file: one uniform grid of the finest cells, from the corner of the domain
+    grids = ET.parse(tmp_path / "flow.xdmf").getroot().findall("./Domain/Grid/Grid")
+    assert len(grids) == 2
+    nodes = [n + 1 for n in fine[::-1]]
+    assert grids[0].find("Topology").get("Dimensions").split() == \
+        [str(n) for n in ([2] if dim == 2 else []) + nodes]
+    corner, spacing = [[float(v) for v in item.text.split()]
+                       for item in grids[0].findall("Geometry/DataItem")]
+    assert spacing == [0.5] * 3 and corner == [-0.25 if dim == 2 else -0.5, -0.5, -0.5]
+    assert [a.get("Name") for a in grids[0].findall("Attribute")] == ["density", "velocity",
+                                                                      "level"]
+
+
+def test_a_file_of_another_run_is_refused(tmp_path):
     run_with(solver_2d(), [runner.H5Series(tmp_path / "flow")], stop_step=10)
     other = lattiflow.Solver((14, 10), tau=0.8, device="cpu")
     with pytest.raises(ValueError, match="holds another run.*shape"):
         runner.H5Series(tmp_path / "flow").write(other)
-    fine = lattiflow.RefinedSolver((64, 32), tau=0.7, device="cpu")
-    wall = fine.add_boundary("wall")
-    fine.build(geometry=lambda x, y: np.where((y < 1) | (y > 31), wall, 0),
-               refine=[((16, 8), (48, 24), 1)])
-    with pytest.raises(TypeError, match="RefinedSolver"):
-        runner.H5Series(tmp_path / "fine").write(fine)
     with pytest.raises(FileNotFoundError):
         runner.load_h5(tmp_path / "missing")
     assert runner.load_h5(tmp_path / "flow")["time"].tolist() == [10.0]   # default: the step

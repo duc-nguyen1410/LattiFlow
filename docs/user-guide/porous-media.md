@@ -59,9 +59,10 @@ Rules:
   a body with an interpolated wall (the default for a static body) or an IBM
   body raises a `RuntimeError`, because marking the cells would remove that
   body; bodies added with `method="staircase"` may come first.
-- `RefinedSolver.add_geometry(polygon, porosity=..., permeability=...)` does
-  the same in 2D: call it before `build()`, which marks the cells on every
-  level where its `geometry` gives fluid. In 3D use the id route below.
+- `RefinedSolver.add_geometry(shape, porosity=..., permeability=...)` does
+  the same, for a polygon in 2D and a mesh or STL file in 3D: call it before
+  `build()`, which marks the cells on every level where its `geometry` gives
+  fluid.
 - `lattiflow.Simulation` (SI units) has no porous call; use
   `Simulation.solver` in lattice units (K in cells² = K in m² / Δx²), after
   the boundaries are set.
