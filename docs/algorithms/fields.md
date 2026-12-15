@@ -69,6 +69,10 @@ populations it is `total_mass()`; for scalar populations it is
 $\sum_{\text{fluid cells}} c$: `total_scalar(s)` of a scalar with a source
 term, whose populations sum to $C + Q/2$ ([scalar.md](scalar.md)).
 
+### `cells_from<Real, CView, Exec>(values, nx, ny, nz, label)`
+A per-cell view of the kernels (`Real`) from a device view of doubles: the
+source field, the sponge rate and the target profiles.
+
 ### `shift_scalar_source<S, SS, Exec>(h, c, f, flags, table, forcing, nu, before, after, s)`
 Called when the source of scalar `s` changes (`set_scalar_source`,
 `set_sponge`): adds $h_i^{eq}((Q_{after} - Q_{before})/2, \mathbf{j})$ to the

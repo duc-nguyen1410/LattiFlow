@@ -1875,13 +1875,7 @@ class KokkosSolver final : public Solver {
   CView to_cells(const double* values, const char* label) const {
     HostScalar hv(const_cast<double*>(values), cfg_.nx, cfg_.ny, cfg_.nz);
     auto dv = Kokkos::create_mirror_view_and_copy(Mem(), hv);
-    CView out(Kokkos::view_alloc(Kokkos::WithoutInitializing, std::string(label)), cfg_.nx,
-              cfg_.ny, cfg_.nz);
-    Kokkos::parallel_for(
-        "lattiflow::to_cells",
-        Kokkos::MDRangePolicy<Exec, Kokkos::Rank<3>>({0, 0, 0}, {cfg_.nx, cfg_.ny, cfg_.nz}),
-        KOKKOS_LAMBDA(const int x, const int y, const int z) { out(x, y, z) = Real(dv(x, y, z)); });
-    return out;
+    return cells_from<Real, CView, Exec>(dv, cfg_.nx, cfg_.ny, cfg_.nz, label);
   }
 
   // Body force + buoyancy as passed to the kernels.

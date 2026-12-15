@@ -282,7 +282,7 @@ noted; the tests run the same cases on the GPU when the build has one.
 | Sound wave packet between two walls, sponge layers of 80 cells, peak rate 0.08 | returning velocity amplitude without sponges | 3.2 % of the value without sponges (D2Q9 double), 3.4 % (D3Q19 single) | 5 % |
 | Total scalar with a field source, insulated walls and flow | gain = steps × sum of the source | relative error 4 × 10⁻¹³ | 10⁻¹⁰ |
 | Zero source and zero sponge, or both set and then set to zero | the run without them | identical bit for bit | identical |
-| MPI on 1, 2 and 4 ranks (`tests/test_mpi.cpp`): source, sponge ramp, target profiles | the one-device run | @@mpi@@ | identical |
+| MPI on 1, 2 and 4 ranks (`tests/test_mpi.cpp`): source, sponge ramp, target profiles | the one-device run | density, velocity, populations, scalar and probes identical bit for bit (difference 0) | identical |
 
 ## 6. Pitfalls
 

@@ -2,6 +2,8 @@
 // and (rho, u) / point probes / total mass from the populations.
 #pragma once
 
+#include <string>
+
 #include <Kokkos_Core.hpp>
 
 #include "lattiflow/detail/boundary_table.hpp"
@@ -304,6 +306,19 @@ double sum_populations(const FView& f, const FlagView& flags) {
       },
       total);
   return total;
+}
+
+// A per-cell view of the kernels (Real) from a device view of doubles (nx, ny, nz).
+template <class Real, class CView, class Exec, class DView>
+CView cells_from(const DView& values, int nx, int ny, int nz, const char* label) {
+  CView out(Kokkos::view_alloc(Kokkos::WithoutInitializing, std::string(label)), nx, ny, nz);
+  Kokkos::parallel_for(
+      "lattiflow::cells_from",
+      Kokkos::MDRangePolicy<Exec, Kokkos::Rank<3>>({0, 0, 0}, {nx, ny, nz}),
+      KOKKOS_LAMBDA(const int x, const int y, const int z) {
+        out(x, y, z) = Real(values(x, y, z));
+      });
+  return out;
 }
 
 }  // namespace lattiflow::detail
