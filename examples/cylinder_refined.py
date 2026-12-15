@@ -35,12 +35,16 @@ saves cylinder_refined.png (vorticity with the block outlines).
 With --gif PATH the script also saves an animation of the vorticity on the
 refined grid during the second half of the run (needs Pillow).
 
-The default (2 levels, 4000 coarse steps = 15 D / U) takes about TIMEDEFAULT
-on 8 CPU threads; the wake is still symmetric then and has not started to
-shed. The run with 4 levels and developed shedding (112 D / U; on a CPU the
-refined part alone takes about 12 minutes) is
+The default (2 levels, 4000 coarse steps = 15 D / U) takes about 50 s on 8
+CPU threads; the wake is still symmetric then and has not started to shed.
+Longer runs:
 
-    python examples/cylinder_refined.py --levels 4 --steps 30000
+    python examples/cylinder_refined.py --steps 16000                # 60 D / U, about 3 min on a CPU
+    python examples/cylinder_refined.py --levels 4 --steps 30000 --device gpu    # 112 D / U
+
+The first one sheds vortices and prints St = 0.184 for both grids. The second
+has 128 cells per diameter on the cylinder; on a CPU its refined part alone
+takes about 12 minutes.
 """
 import argparse
 import time

@@ -27,8 +27,14 @@ volume average, Nu = 1 + <v T> / kappa, and from the temperature gradient at
 the walls. Saves rayleigh_benard.png (temperature); with --gif PATH also an
 animation of the temperature over the whole run (50 frames; needs Pillow).
 
-The default (Ra = 1e5, 256 x 64 cells, 60 free-fall times) takes about 20 s
-on 8 CPU threads. A check with a known number: `--rayleigh 1e4 --cells 32
+The default (Ra = 1e5, 256 x 64 cells, 60 free-fall times) takes about 30 s
+on 8 CPU threads. At this Rayleigh number the flow in this box does not
+become steady: Nu changes in time, with a mean of 5.0 over the second half
+of the run. A finer run with an animation, for a GPU:
+
+    python examples/rayleigh_benard.py --cells 128 --device gpu --gif rayleigh_benard.gif
+
+A check with a known number: `--rayleigh 1e4 --cells 32
 --length 2 --precision double` gives Nu = 2.6462, the value of the same case
 in docs/units-guide.md.
 """
@@ -114,7 +120,7 @@ else:
 
     if args.gif:                                            # the same colours in every frame
         from matplotlib import animation
-        fig = plt.figure(figsize=(6.4, 6.4 / args.length), dpi=100)
+        fig = plt.figure(figsize=(4.8, 4.8 / args.length), dpi=100)   # 480 pixels wide
         ax = fig.add_axes([0, 0, 1, 1])
         ax.set_axis_off()
         im = ax.imshow(frames[0].T, origin="lower", cmap=plt.get_cmap("RdBu_r", 32),

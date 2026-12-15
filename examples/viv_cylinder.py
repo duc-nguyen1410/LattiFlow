@@ -35,12 +35,10 @@ Prints the amplitude A / D (half the peak-to-peak displacement over the last
 third of the run, and its largest value there) and the frequency ratio
 f / f_n of the motion; --out saves the time history, and --gif PATH an
 animation of the vorticity and the cylinder during the last 15 D / U of the
-run (50 frames; needs matplotlib and Pillow). The default (12 cells
-per diameter, 60 D / U) takes about TIMEDEFAULT on 8 CPU threads and shows the
-start of the motion only. The finer and longer case, in which the amplitude
-has settled, is
+run (50 frames; needs matplotlib and Pillow). The default (12 cells per diameter, 60 D / U) takes about 30 s on 8 CPU
+threads and prints A/D = 0.43 and f/f_n = 0.95. The finer and longer case is
 
-    python examples/viv_cylinder.py --cells 24 --time 150
+    python examples/viv_cylinder.py --cells 24 --time 150 --device gpu --gif viv_cylinder.gif
 """
 import argparse
 
@@ -121,7 +119,7 @@ if args.gif:                                                # the same colours i
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     from matplotlib import animation
-    fig = plt.figure(figsize=(6.4, 2.56), dpi=100)
+    fig = plt.figure(figsize=(4.8, 1.92), dpi=100)             # 480 x 192 pixels
     ax = fig.add_axes([0, 0, 1, 1])
     ax.set_axis_off()
     im = ax.imshow(frames[0][0].T, origin="lower", cmap=plt.get_cmap("RdBu_r", 32),

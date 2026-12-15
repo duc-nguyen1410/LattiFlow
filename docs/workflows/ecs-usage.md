@@ -33,6 +33,7 @@ python examples/ecs_onset.py
 ```
 Ra 1500: Newton converged (2 iterations), leading growth rate -1.715 kappa/H^2 -> stable
 Ra 1900: Newton converged (2 iterations), leading growth rate +1.354 kappa/H^2 -> unstable
+growth rate zero at Ra = 1724 (straight line through the two; 1708 for rolls of wavelength 2 H)
 ```
 
 **Validation: the unstable cylinder wake at Re = 100.** Above Re ≈ 47 the

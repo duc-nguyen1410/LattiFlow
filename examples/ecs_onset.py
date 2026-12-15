@@ -23,7 +23,7 @@ This example uses lattiflow.Solver in lattice units (lengths in cells, times
 in steps): lattiflow.ecs works on a Solver and is not wrapped by
 lattiflow.Simulation yet. It needs SciPy.
 
-The default (32 x 16 cells) takes about TIMEDEFAULT on 8 CPU threads.
+The default (32 x 16 cells) takes about 3 s on 8 CPU threads.
 """
 import argparse
 

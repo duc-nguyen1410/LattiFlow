@@ -31,10 +31,10 @@ Prints the height of the bubble and of the spike above mid-height at each
 time unit, and saves rayleigh_taylor.png (the phase field at each time unit);
 with --gif PATH also an animation of the phase field (12 frames per time
 unit; needs Pillow).
-The default (64 x 256 cells, 3 time units) takes about 15 s on 8 CPU
+The default (64 x 256 cells, 3 time units) takes about 5 s on 8 CPU
 threads. The finer and longer case (128 x 512 cells, 4 time units) is
 
-    python examples/rayleigh_taylor.py --width 128 --time 4
+    python examples/rayleigh_taylor.py --width 128 --time 4 --device gpu --gif rayleigh_taylor.gif
 """
 import argparse
 import numpy as np

@@ -12,7 +12,9 @@ vortex-shedding Strouhal number St = f D / U. An unconfined cylinder at
 Re = 100 sheds at St = 0.164-0.166 (Williamson 1996); channel walls raise it,
 by more the larger the blockage D/H. Use --height to change the channel height.
 With --gif PATH the script also saves an animation of the vorticity during
-the last 12 D / U of the run (48 frames; needs Pillow).
+the last 12 D / U of the run (48 frames; needs Pillow):
+
+    python examples/cylinder.py --device gpu --gif cylinder.gif
 """
 import argparse
 
@@ -112,7 +114,7 @@ else:
 
     if args.gif:                                # the same colours in every frame
         from matplotlib import animation
-        fig = plt.figure(figsize=(6.4, 6.4 * args.height / 20), dpi=100)
+        fig = plt.figure(figsize=(4.8, 4.8 * args.height / 20), dpi=100)   # 480 pixels wide
         ax = fig.add_axes([0, 0, 1, 1])
         ax.set_axis_off()
         im = ax.imshow(viz.vorticity(frames[0], units.dx).T, origin="lower",

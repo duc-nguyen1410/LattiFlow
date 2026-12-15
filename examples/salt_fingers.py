@@ -29,7 +29,7 @@ times in H / U, T in dT and S in dS:
 The script computes the viscosity, the two diffusivities and the two buoyancy
 coefficients (1 and -1 / R) from the four numbers and gives them to
 lattiflow.Simulation. The fingers move much slower than the free-fall speed
-(0.04 U in the default run), so the largest speed expected is set to 0.4 U:
+(0.03 U in the default run), so the largest speed expected is set to 0.4 U:
 this makes the time step 2.5 times longer than with 1 U.
 
 Prints the Nusselt number Nu of the heat and the Sherwood number Sh of the
@@ -47,8 +47,12 @@ tests/test_convection.cpp.)
 
 Saves salt_fingers.png (salinity); with --gif PATH also an animation of the
 salinity over the whole run (50 frames; needs Pillow). The default (256 x 64 cells, 145
-free-fall times) takes about a minute on 8 CPU threads; the case of the
-picture in the documentation is `--cells 128`.
+free-fall times) takes about 40 s on 8 CPU threads and prints Nu = 1.08,
+Sh = 1.84 and gamma = 0.71 (averages over the second half; the fluxes still
+change in time at the end). A finer run is `--cells 128` (512 x 128 cells, about 6 minutes on a CPU);
+with an animation, for a GPU:
+
+    python examples/salt_fingers.py --cells 128 --device gpu --gif salt_fingers.gif
 """
 import argparse
 
@@ -149,7 +153,7 @@ else:
 
     if args.gif:                                            # the same colours in every frame
         from matplotlib import animation
-        fig = plt.figure(figsize=(6.4, 6.4 / args.length), dpi=100)
+        fig = plt.figure(figsize=(4.8, 4.8 / args.length), dpi=100)   # 480 pixels wide
         ax = fig.add_axes([0, 0, 1, 1])
         ax.set_axis_off()
         im = ax.imshow(frames[0].T, origin="lower", cmap=plt.get_cmap("viridis", 32),

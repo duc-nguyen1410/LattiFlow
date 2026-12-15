@@ -33,6 +33,13 @@ sim = lattiflow.Simulation((4.0, 1.0), length=1.0, cells=64, velocity=1.0,
 T = sim.add_scalar(kappa, buoyancy=(0.0, 1.0), reference=0.5)
 ```
 
+**Animations.** The scripts whose flow changes in time take `--gif PATH` and
+then also save an animated GIF (needs Pillow, `pip install pillow`);
+`adjoint_bend.py` animates the optimization, one frame per iteration. The
+animations on this page were made that way, on the CPU; the command is under
+each one. The still picture of each run is next to its animation in `docs/`
+(`rayleigh_benard.png` next to `rayleigh_benard.gif`).
+
 The scripts for moving bodies, two-phase flow, refined grids, the adjoint and
 exact coherent structures use `lattiflow.Solver` or `lattiflow.RefinedSolver`
 in lattice units (cells and time steps), because `Simulation` does not wrap
@@ -50,7 +57,7 @@ these features yet.
 A square box whose lid slides at Re = 100, run until the flow is steady.
 Prints the velocity on the vertical centre line next to the table of Ghia,
 Ghia & Shin (1982): the largest deviation is 0.0054 U with 64 × 64 cells.
-`Simulation`, dimensionless. @cavity@.
+`Simulation`, dimensionless. Run time: 5 s.
 
 ```bash
 python examples/cavity.py
@@ -64,7 +71,7 @@ Source: [examples/cavity.py](../../examples/cavity.py)
 
 Water driven by a pressure gradient between two plates 1 mm apart, given in
 metres, seconds and pascals. Prints the velocity, the flow rate and the wall
-shear stress next to the exact values. `Simulation`, SI units. @channel@.
+shear stress next to the exact values. `Simulation`, SI units. Run time: 1 s.
 
 ```bash
 python examples/channel_physical.py
@@ -82,16 +89,18 @@ Source: [examples/channel_physical.py](../../examples/channel_physical.py)
 :gutter: 3
 
 ::::{grid-item-card} Flow past a cylinder
-:img-top: ../cylinder.png
+:img-top: ../cylinder.gif
 :img-alt: Vorticity behind a cylinder at Re = 100
 
-Von Kármán vortex street at Re = 100 between an inlet and a pressure outlet.
+Von Kármán vortex street at Re = 100 between an inlet and a pressure outlet
+(the animation shows the vorticity).
 The cylinder is a body with an interpolated wall. Prints the drag
 coefficient and the vortex-shedding Strouhal number; `--vtk` writes a time
-series for ParaView. `Simulation`, dimensionless. @cylinder@.
+series for ParaView. `Simulation`, dimensionless. Run time: 4 min.
 
 ```bash
 python examples/cylinder.py
+python examples/cylinder.py --gif cylinder.gif              # the animation: the last 12 D/U
 ```
 :::{card-footer}
 Source: [examples/cylinder.py](../../examples/cylinder.py)
@@ -99,17 +108,18 @@ Source: [examples/cylinder.py](../../examples/cylinder.py)
 ::::
 
 ::::{grid-item-card} Vortex-induced vibration
-:img-top: ../viv/viv.png
-:img-alt: Amplitude and frequency of a spring-mounted cylinder against reduced velocity
+:img-top: ../viv/viv_cylinder.gif
+:img-alt: Vorticity behind a spring-mounted cylinder that moves across the stream
 
 A spring-mounted cylinder (immersed boundary method) that the vortices it
 sheds push across the stream. Prints the amplitude A/D and the frequency
-ratio f/f_n. The default is a short run (@viv@) that shows the start of the
-motion; the second command runs until the amplitude has settled. The figure
-is drawn from the sweep data in [docs/viv](../viv/README.md). `Solver`.
+ratio f/f_n: 0.43 and 0.95 for the default (12 cells per diameter, 60 D/U).
+The third command is the finer and longer run. A sweep over the reduced
+velocity is in [docs/viv](../viv/README.md). `Solver`. Run time: 30 s.
 
 ```bash
 python examples/viv_cylinder.py
+python examples/viv_cylinder.py --gif viv_cylinder.gif     # the animation: the last 15 D/U
 python examples/viv_cylinder.py --cells 24 --time 150 --device gpu
 ```
 :::{card-footer}
@@ -125,17 +135,18 @@ Source: [examples/viv_cylinder.py](../../examples/viv_cylinder.py)
 :gutter: 3
 
 ::::{grid-item-card} Rayleigh–Bénard convection
-:img-top: ../rayleigh_benard.png
+:img-top: ../rayleigh_benard.gif
 :img-alt: Temperature in a layer heated from below at Ra = 1e5
 
 A layer heated from below, given by the Rayleigh and Prandtl numbers
 (default Ra = 10⁵, Pr = 0.71) in free-fall units. Prints the Nusselt number
 from the volume average and from the walls. With `--rayleigh 1e4 --cells 32
 --length 2 --precision double` it prints Nu = 2.6462, the value of the
-[units guide](../units-guide.md). `Simulation`, dimensionless. @rb@.
+[units guide](../units-guide.md). `Simulation`, dimensionless. Run time: 30 s.
 
 ```bash
 python examples/rayleigh_benard.py
+python examples/rayleigh_benard.py --gif rayleigh_benard.gif    # the animation
 ```
 :::{card-footer}
 Source: [examples/rayleigh_benard.py](../../examples/rayleigh_benard.py)
@@ -143,17 +154,18 @@ Source: [examples/rayleigh_benard.py](../../examples/rayleigh_benard.py)
 ::::
 
 ::::{grid-item-card} Salt fingers
-:img-top: ../salt_fingers.png
+:img-top: ../salt_fingers.gif
 :img-alt: Salinity in a layer of warm salty water over cold fresh water
 
 Warm salty water over cold fresh water: two scalars, stably stratified
 overall (density ratio 2), yet convecting in fingers because heat diffuses 4
 times faster than salt. Prints the Nusselt and Sherwood numbers and the flux
 ratio (measured values; the repository holds no reference for them).
-`Simulation`, dimensionless. @sf@.
+`Simulation`, dimensionless. Run time: 40 s.
 
 ```bash
 python examples/salt_fingers.py
+python examples/salt_fingers.py --gif salt_fingers.gif    # the animation
 ```
 :::{card-footer}
 Source: [examples/salt_fingers.py](../../examples/salt_fingers.py)
@@ -168,17 +180,18 @@ Source: [examples/salt_fingers.py](../../examples/salt_fingers.py)
 :gutter: 3
 
 ::::{grid-item-card} Lee waves behind a cylinder
-:img-top: ../lee_waves.png
+:img-top: ../lee_waves.gif
 :img-alt: Lee waves behind a cylinder in a stratified stream
 
 A linearly stratified stream past a cylinder at Re = 100 and Froude number
 0.4, in perturbation form: a scalar source term stands for the background
 gradient, and sponge layers absorb the waves. Prints the wavelength behind
 the cylinder (2.91 D) next to the linear estimate 2π Fr (2.51 D).
-`Simulation`, dimensionless. @lee@.
+`Simulation`, dimensionless. Run time: 20 s.
 
 ```bash
 python examples/lee_waves.py
+python examples/lee_waves.py --gif lee_waves.gif    # the animation
 ```
 :::{card-footer}
 Source: [examples/lee_waves.py](../../examples/lee_waves.py)
@@ -193,15 +206,16 @@ Source: [examples/lee_waves.py](../../examples/lee_waves.py)
 :gutter: 3
 
 ::::{grid-item-card} Rayleigh–Taylor instability
-:img-top: ../rayleigh_taylor.png
+:img-top: ../rayleigh_taylor.gif
 :img-alt: Phase field of a heavy fluid falling through a light fluid at three times
 
 Heavy fluid on top of light fluid (density ratio 3, Re = 256) with the
 phase-field model. Prints the positions of the rising bubble and the falling
-spike at each time unit. `Solver`. @rt@.
+spike at each time unit. `Solver`. Run time: 5 s.
 
 ```bash
 python examples/rayleigh_taylor.py
+python examples/rayleigh_taylor.py --gif rayleigh_taylor.gif    # the animation
 ```
 :::{card-footer}
 Source: [examples/rayleigh_taylor.py](../../examples/rayleigh_taylor.py)
@@ -216,18 +230,21 @@ Source: [examples/rayleigh_taylor.py](../../examples/rayleigh_taylor.py)
 :gutter: 3
 
 ::::{grid-item-card} Cylinder on a refined grid
-:img-top: ../cylinder_refined.png
+:img-top: ../cylinder_refined.gif
 :img-alt: Vorticity on a refined grid
 
-The cylinder at Re = 100 with static block-structured refinement (4 levels),
-compared with a uniform fine grid: wake velocity, cell counts and solver
-time. The default is a short run (@ref@) in which the wake does not shed
-yet; the second command gives the developed vortex street of the figure and
-the Strouhal numbers. `Solver` and `RefinedSolver`.
+The cylinder at Re = 100 with static block-structured refinement, compared
+with a uniform fine grid: wake velocity, cell counts and solver time. The
+default is a short run with 2 levels (50 s) in which the wake does not shed
+yet. The second command made the animation (3 min): the wake sheds and both
+grids print the Strouhal number 0.184. The third, with 4 levels (128 cells
+per diameter on the cylinder), is made for a GPU. `Solver` and
+`RefinedSolver`.
 
 ```bash
 python examples/cylinder_refined.py
-python examples/cylinder_refined.py --steps 30000 --device gpu
+python examples/cylinder_refined.py --steps 16000 --gif cylinder_refined.gif
+python examples/cylinder_refined.py --levels 4 --steps 30000 --device gpu
 ```
 :::{card-footer}
 Source: [examples/cylinder_refined.py](../../examples/cylinder_refined.py)
@@ -239,7 +256,7 @@ Source: [examples/cylinder_refined.py](../../examples/cylinder_refined.py)
 The cylinder as an immersed (IBM) body whose markers live on the fine level
 of a refined grid; with `--moving` it is towed through fluid at rest. Prints
 the drag coefficient, the lift amplitude and the Strouhal number.
-`RefinedSolver`. @refibm@.
+`RefinedSolver`. Run time: 55 s.
 
 ```bash
 python examples/cylinder_refined_ibm.py
@@ -262,7 +279,7 @@ Decaying 2D turbulence in a periodic box: time series of energy, enstrophy
 and dissipation, the energy budget, time averages, vorticity, Q criterion,
 energy spectrum and vorticity PDF. Writes a VTK file with derived fields, a
 CSV file and `statistics.png` under `build/media/statistics/`. `Solver`.
-@stat@.
+Run time: 5 s.
 
 ```bash
 python examples/statistics.py
@@ -280,17 +297,18 @@ Source: [examples/statistics.py](../../examples/statistics.py)
 :gutter: 3
 
 ::::{grid-item-card} Sensitivities and a pipe bend
-:img-top: ../adjoint_bend.png
+:img-top: ../adjoint_bend.gif
 :img-alt: Sensitivity of the dissipation to a Brinkman field, and the optimized pipe bend
 
 One steady adjoint solve gives the sensitivity of the dissipated power to a
 solid fraction in every cell; the script checks one cell against a finite
 difference. A small topology optimization then finds the layout with 25 %
 fluid that dissipates least between an inlet and an outlet at a right angle.
-`Solver`. @adj@.
+`Solver`. Run time: 20 s.
 
 ```bash
 python examples/adjoint_bend.py
+python examples/adjoint_bend.py --gif adjoint_bend.gif    # the animation: one frame per iteration
 ```
 :::{card-footer}
 Source: [examples/adjoint_bend.py](../../examples/adjoint_bend.py)
@@ -308,7 +326,7 @@ Source: [examples/adjoint_bend.py](../../examples/adjoint_bend.py)
 
 Newton–Krylov finds the conduction state of a layer heated from below, also
 where it is unstable, and Arnoldi gives its leading growth rate. The rate
-changes sign between Ra = 1500 and Ra = 1900. `Solver`. @ecs@.
+changes sign between Ra = 1500 and Ra = 1900. `Solver`. Run time: 3 s.
 
 ```bash
 python examples/ecs_onset.py

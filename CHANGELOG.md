@@ -70,7 +70,7 @@ All notable changes to Lattiflow are listed here. The format follows
   time and check in [examples/README.md](examples/README.md) and on the
   [examples page](docs/examples/index.md), which is arranged by feature and ends with a table of
   what has no example yet. `python/tests/test_examples.py` runs 14 of the scripts briefly on the
-  CPU.
+  CPU, and one of them with `--gif`.
   - New `examples/cavity.py`: lid-driven cavity at Re = 100 with `Simulation`, compared with the
     table of Ghia, Ghia & Shin (1982) that `examples/cavity.cpp` holds (largest deviation 0.0054 U
     with 64 x 64 cells).
@@ -88,9 +88,13 @@ All notable changes to Lattiflow are listed here. The format follows
     option where one was missing, a docstring that states the equations and the numbers of the
     case, and a default that is short on a CPU. The earlier, longer case is named in each
     docstring (`--width 128 --time 4`, `--cells 48 --iterations 80`, `--cells 24 --time 150`,
-    `--steps 30000`). `viv_cylinder.py` still accepts `--D` and `--periods`, and
+    `--levels 4 --steps 30000`). `viv_cylinder.py` still accepts `--D` and `--periods`, and
     `adjoint_bend.py` still accepts `--n`. `cylinder_refined.py` also prints the mean wake
     velocity of both grids.
+  - `--gif PATH` on the scripts whose flow changes in time (`cylinder.py`, `rayleigh_benard.py`,
+    `salt_fingers.py`, `lee_waves.py`, `rayleigh_taylor.py`, `viv_cylinder.py`,
+    `cylinder_refined.py`): the script also saves an animated GIF, with the same colour range in
+    every frame. `adjoint_bend.py --gif` animates the optimization, one frame per iteration. It needs matplotlib and Pillow. The examples page shows these animations.
 
 ### Fixed
 - Python: an `NpzSeries` of a `RefinedSolver` stored the coordinates `x`, `y` (`z`) of the level-0

@@ -36,7 +36,9 @@ Saves lee_waves.png (T' and the vertical velocity) and prints the wavelength
 of the vertical velocity behind the cylinder, measured along the line
 y = 1 D, next to 2 pi Fr. The wake is not a linear wave, so the two agree
 only roughly: the default prints 2.91 D against 2.51 D. It takes about 20 s
-on 8 CPU threads.
+on 8 CPU threads. A finer run with an animation, for a GPU:
+
+    python examples/lee_waves.py --cells 32 --device gpu --gif lee_waves.gif
 """
 import argparse
 
