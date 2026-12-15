@@ -231,6 +231,7 @@ class Runner:
     Parameters
     ----------
     sim : Solver, RefinedSolver or Simulation
+        What to run. A ``Simulation`` makes the times seconds.
     stop_step : int, optional
         The run ends when the solver's ``time_step`` reaches this (counted
         from 0, not from where the run starts).
@@ -252,19 +253,24 @@ class Runner:
         checkpoint is written. A failed check raises ``FloatingPointError``
         that names the step.
 
+    Attributes
+    ----------
+    sim
+        The object the runner was built from (what callbacks read).
+    solver
+        The solver that is stepped (``sim.solver`` of a ``Simulation``).
+    dt : float
+        Simulated time per step (1 for a solver, seconds for a ``Simulation``).
+    stop_reason : str
+        Why the last :meth:`run` ended: ``"stop_step"``, ``"stop_time"``,
+        ``"wall_time_limit"`` or the text given to :meth:`stop`.
+    wall_seconds, solver_seconds : float
+        Wall-clock time of the last :meth:`run`, and the part of it spent
+        inside the solver.
+
     Give at least one of ``stop_step``, ``stop_time``, ``wall_time_limit``;
     they may be changed between runs. The solver advances with ``sim.run(n)``,
     with ``n`` the number of steps to the next thing that is due.
-
-    Attributes
-    ----------
-    sim : the object the runner was built from (what callbacks read).
-    solver : the solver that is stepped (``sim.solver`` of a ``Simulation``).
-    dt : simulated time per step (1 for a solver, seconds for a ``Simulation``).
-    stop_reason : why the last :meth:`run` ended: ``"stop_step"``,
-        ``"stop_time"``, ``"wall_time_limit"`` or the text given to :meth:`stop`.
-    wall_seconds, solver_seconds : wall-clock time of the last :meth:`run`, and
-        the part of it spent inside the solver.
     """
 
     def __init__(self, sim, stop_step: int | None = None, stop_time: float | None = None,
@@ -460,7 +466,8 @@ class Runner:
             now = _time.perf_counter()
             step = self.step
             for item in items:
-                if item.next == step or (item in timed and now - item.last >= item.schedule.seconds):
+                if item.next == step or (item in timed
+                                         and now - item.last >= item.schedule.seconds):
                     item.f(self)
                     item.next, item.last = item.schedule.next_step(step, dt), now
             if self.wall_time_limit is not None and now - start >= self.wall_time_limit \

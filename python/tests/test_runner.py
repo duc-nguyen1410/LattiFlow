@@ -40,8 +40,9 @@ def pulsed_inlet(device="cpu"):
 def refined(device="cpu"):
     s = lattiflow.RefinedSolver((64, 32), tau=0.7, device=device)
     wall = s.add_boundary("wall")
-    s.build(geometry=lambda x, y: np.where((y < 1) | (y > 31) | (np.hypot(x - 30.0, y - 15.0) < 3.0),
-                                           wall, 0), refine=[((16, 8), (48, 24), 1)])
+    s.build(geometry=lambda x, y: np.where(
+                (y < 1) | (y > 31) | (np.hypot(x - 30.0, y - 15.0) < 3.0), wall, 0),
+            refine=[((16, 8), (48, 24), 1)])
     s.body_force = (2e-5, 0)
     return s
 
@@ -244,7 +245,8 @@ def test_progress_lines(capsys):
     lines = capsys.readouterr().out.splitlines()
     assert len(lines) == 30
     for line in lines:      # the line of examples/progress.py
-        assert re.fullmatch(r"step \d+/30 \( *\d+ %\)   *\d+ MLUPS  passed  *\d+ s  left  *\d+ s", line)
+        assert re.fullmatch(r"step \d+/30 \( *\d+ %\)   *\d+ MLUPS  passed  *\d+ s  left  *\d+ s",
+                            line)
     assert lines[-1].startswith("step 30/30 (100 %)")
     Runner(channel(), stop_step=30).run()                      # default: every 2 s, and at the end
     assert capsys.readouterr().out.startswith("step 30/30 (100 %)")
@@ -261,7 +263,7 @@ def test_vtk_series_on_a_schedule(tmp_path):
         "flow_000020.vti", "flow_000040.vti", "flow_000060.vti"]
     assert os.path.exists(series.pvd_path)
     series = lattiflow.VtkSeries(tmp_path / "si")
-    run = Runner(physical(), stop_step=20, progress=None)       # a Simulation: its solver is written
+    run = Runner(physical(), stop_step=20, progress=None)   # a Simulation: its solver is written
     run.add_output(series, EverySteps(10))
     run.run()
     assert len(series) == 2
@@ -296,7 +298,8 @@ def test_npz_series_fields_slices_and_functions(tmp_path):
     assert data["u"][-1] == run.sim.velocity()[0, 5, 9]
     assert data["rho"][-1] == run.sim.density()[5, 9]
     assert np.all(np.diff(data["u"]) > 0)                # the flow speeds up under the force
-    assert repr(line) == f"NpzSeries('{tmp_path / 'out' / 'line'}', fields=['density', 'velocity'], index=(5,))"
+    assert repr(line) == (f"NpzSeries('{tmp_path / 'out' / 'line'}', "
+                          "fields=['density', 'velocity'], index=(5,))")
     with pytest.raises(FileNotFoundError):
         runner.load_npz(tmp_path / "missing")
 
@@ -369,7 +372,8 @@ def test_job_that_dies_while_writing_leaves_the_earlier_files(tmp_path):
     run.add_callback(lambda r: steps.append(r.step), EverySteps(5))
     run.run(pickup=True)
     assert steps == [35, 40, 45, 50]                                    # went on from step 30
-    assert sorted(p.name for p in tmp_path.iterdir()) == ["state_00000040.chk", "state_00000050.chk"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["state_00000040.chk",
+                                                          "state_00000050.chk"]
     ref = channel()
     ref.run(50)
     same(ref, again)
