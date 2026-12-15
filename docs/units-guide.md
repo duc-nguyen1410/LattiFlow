@@ -122,6 +122,7 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `set_velocity(u)` | m/s | `set_uniform`, `set_fields` |
 | `add_geometry(shape, scale, offset, method)` (earlier name: `add_body`) | m | `add_geometry` (resting bodies) |
 | `add_scalar(diffusivity, initial, expansion, reference)` | m²/s, the scalar's unit, 1 over that unit | `add_scalar` |
+| `add_scalar(diffusivity, buoyancy=...)` | m/s² per unit of the scalar: the vector in front of the scalar in the momentum equation | `add_scalar` and `gravity` |
 | `set_gravity(gravity)` | m/s² | `gravity` |
 | `set_scalar(values, i)`, `scalar(i)` | the scalar's unit | `set_scalar`, `scalar` |
 | `run(time=...)` or `run(steps=...)` | s | `run` |
@@ -218,6 +219,73 @@ temperature is the straight line between the plates, 20 °C + 20 °C × y / (1 m
 
 The method, the boundary rules and their accuracy are in
 [scalars and buoyancy](user-guide/scalars.md).
+
+### Equations in your own units
+
+The numbers do not have to be in SI units. They only have to belong to one
+consistent set, so equations made dimensionless work as they are: each
+equation takes its own coefficient.
+
+| Equation | Coefficient | Where it goes |
+|---|---|---|
+| Momentum | viscosity | `viscosity=` of `Simulation` |
+| Each scalar | its diffusivity | `add_scalar(diffusivity)` |
+| Buoyancy of each scalar | the vector in front of the scalar | `add_scalar(..., buoyancy=)` |
+
+With `buoyancy=(0, b)` the fluid feels the acceleration `b (C - reference)`
+upwards. No call to `set_gravity` is needed, and the coefficient is not split
+into gravity and an expansion coefficient. `buoyancy=(0, 9.81 * beta)` is the
+same as gravity `(0, -9.81)` with `expansion=beta`. A simulation uses one of
+the two forms, not both.
+
+Rayleigh-Benard convection (height 1, temperature difference 1) in two
+common scalings:
+
+| Scaling | viscosity | diffusivity | buoyancy | speed scale |
+|---|---|---|---|---|
+| Free fall | `sqrt(Pr / Ra)` | `1 / sqrt(Ra Pr)` | 1 | 1 |
+| Thermal diffusion | `Pr` | 1 | `Ra Pr` | `sqrt(Ra Pr)` |
+
+`velocity=` of `Simulation` is still needed, in the same units: an estimate of
+the largest speed of the flow. It fixes the time step (section 2). In
+free-fall units it is about 1; in diffusive units speeds are large, about
+`sqrt(Ra Pr)`. The cost of the run is the same in both.
+
+```python
+import numpy as np
+import lattiflow
+
+Ra, Pr = 1.0e4, 0.71
+
+sim = lattiflow.Simulation((2.0, 1.0), length=1.0, cells=32, velocity=1.0,
+                           viscosity=(Pr / Ra) ** 0.5, density=1.0,
+                           periodic=(True, False), device="cpu")
+kappa = (Ra * Pr) ** -0.5
+T = sim.add_scalar(kappa, buoyancy=(0.0, 1.0))
+sim.set_boundary("y-", "wall", scalar=0.5)
+sim.set_boundary("y+", "wall", scalar=-0.5)
+
+x, y = sim.coordinates()
+sim.set_scalar(0.5 - y[None, :]
+               + 0.01 * np.cos(np.pi * x)[:, None] * np.sin(np.pi * y)[None, :])
+sim.run(time=60.0)                              # 60 free-fall times
+
+v = sim.velocity()[1]
+print(f"Nu = {1.0 + (v * sim.scalar(T)).mean() / kappa:.4f}")
+```
+
+```text
+Nu = 2.6462
+```
+
+The same case with the diffusive row of the table (and `sim.run(time=60 /
+sqrt(Ra Pr))`) prints the same Nusselt number, 2.6462, and the same largest
+speed, 0.3632 free-fall speeds.
+
+Several scalars: give each its own diffusivity and its own vector, for
+example `buoyancy=(0, 1)` for temperature and `buoyancy=(0, -1 / R)` for
+salinity with density ratio `R`. The vectors must lie on one line, because the
+solver has one direction of gravity.
 
 ## 5. Limits
 

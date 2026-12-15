@@ -4,6 +4,16 @@ All notable changes to Lattiflow are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [semantic versioning](https://semver.org/). The first release is 0.1.0.
 
+## Unreleased (towards 0.3.0)
+
+### Added
+- `Simulation.add_scalar(..., buoyancy=)`: the buoyancy of a scalar as the vector in front of it in
+  the momentum equation (the fluid feels `buoyancy * (C - reference)`), without `set_gravity` and
+  an expansion coefficient. With it, equations made dimensionless are entered as they are written:
+  viscosity for the momentum equation, one diffusivity and one buoyancy vector per scalar.
+  `docs/units-guide.md` has the table for the free-fall and the diffusive scaling of
+  Rayleigh-Benard convection; both give the same Nusselt number.
+
 ## 0.2.0 (2026-12-15)
 
 ### Added

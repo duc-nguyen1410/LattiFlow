@@ -360,6 +360,8 @@ class Simulation:
         self._inner = tuple(slice(o, o + s) for s, o in zip(self.shape, self.origin))
         self._faces = {}       # face -> (boundary id, kind) where set_boundary was called
         self._bodies = False
+        self._buoyancy = None      # the first buoyancy= vector of add_scalar
+        self._gravity_set = False  # set_gravity was called
         self._wall = None      # id shared by the faces left as resting walls
         if not all(periodic):
             self._wall = self.solver.add_boundary("wall")
@@ -494,6 +496,11 @@ class Simulation:
         ``(0, -9.81)``. It acts only through ``expansion`` in
         :meth:`add_scalar`; a uniform force on all the fluid is
         :meth:`set_body_force`."""
+        if self._buoyancy is not None:
+            raise ValueError("this simulation gives the buoyancy of its scalars with "
+                             "buoyancy= in add_scalar, which already holds gravity; use "
+                             "either that or set_gravity with expansion=, not both")
+        self._gravity_set = True
         self.solver.gravity = self.units.to_lattice(gravity, "acceleration")
 
     def set_velocity(self, velocity) -> None:
@@ -541,7 +548,8 @@ class Simulation:
 
     # ---- scalars -----------------------------------------------------------------
     def add_scalar(self, diffusivity: float, initial: float = 0.0,
-                   expansion: float = 0.0, reference: float = 0.0) -> int:
+                   expansion: float = 0.0, reference: float = 0.0,
+                   buoyancy=None) -> int:
         """Add a scalar carried by the flow (temperature, concentration,
         dye): dC/dt + u.grad C = diffusivity lap C. Returns its index (0, 1,
         ...; at most 4), for :meth:`scalar`, :meth:`set_scalar` and the
@@ -562,12 +570,49 @@ class Simulation:
             ``expansion`` in 1 over the scalar's unit (1/K for temperature,
             positive: warm fluid rises; negative for salinity), ``reference``
             in the scalar's unit. 0 (default) keeps the scalar passive.
+        buoyancy : sequence of float, optional
+            The other way to give the buoyancy, without :meth:`set_gravity`:
+            the vector in front of this scalar in the momentum equation. The
+            fluid feels the acceleration ``buoyancy * (C - reference)``, so
+            the unit is m/s² per unit of the scalar. ``(0, 9.81 * beta)`` is
+            the same as gravity ``(0, -9.81)`` with ``expansion=beta``; with
+            equations made dimensionless it is the coefficient itself, e.g.
+            ``(0, 1)`` for temperature in free-fall units and ``(0, Ra * Pr)``
+            in diffusive units. The vectors of all scalars must lie on one
+            line (same or opposite direction).
         """
+        if buoyancy is not None:
+            expansion = self._expansion_from(buoyancy, expansion)
         i = self.solver.add_scalar(float(self.units.to_lattice(diffusivity, "viscosity")),
                                    expansion=float(expansion), reference=float(reference))
         if initial != 0.0:
             self.solver.set_scalar(float(initial), i)
         return i
+
+    def _expansion_from(self, buoyancy, expansion):
+        """Set the solver's gravity from the first ``buoyancy`` vector and
+        return the expansion that gives this one."""
+        if expansion != 0.0:
+            raise ValueError("give either expansion= (with set_gravity) or buoyancy=, not both")
+        if self._gravity_set:
+            raise ValueError("set_gravity was called on this simulation: give expansion= to "
+                             "add_scalar, or drop set_gravity and use buoyancy= for every scalar")
+        b = _np.asarray(buoyancy, dtype=_np.float64)
+        if b.shape != (self.dim,) or not _np.all(_np.isfinite(b)):
+            raise ValueError(f"buoyancy must be {self.dim} finite numbers, one per axis, "
+                             f"got {buoyancy!r}")
+        if not b.any():
+            return 0.0
+        if self._buoyancy is None:  # the first one fixes the direction
+            self._buoyancy = b
+            self.solver.gravity = self.units.to_lattice(-b, "acceleration")
+            return 1.0
+        ref = self._buoyancy
+        factor = float(b @ ref) / float(ref @ ref)
+        if not _np.allclose(b, factor * ref, rtol=1e-12, atol=0.0):
+            raise ValueError(f"buoyancy {tuple(b)} is not along the buoyancy of the earlier "
+                             f"scalar {tuple(ref)}: the solver has one direction of gravity")
+        return factor
 
     def _scalar_index(self, i):
         n = self.solver.num_scalars

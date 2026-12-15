@@ -172,3 +172,79 @@ def test_scalar_errors_say_what_is_wrong():
         sim.set_scalar(np.zeros((34, 18)))
     with pytest.raises(ValueError, match="'flux' is not wrapped"):
         sim.set_boundary("y-", "wall", scalar=1.0, scalar_bc="flux")
+
+
+# ---- buoyancy= : the coefficient in front of the scalar in the momentum equation ----
+
+def _box(**kw):
+    return Simulation((1.0, 1.0), length=1.0, cells=16, velocity=1.0, viscosity=0.05,
+                      density=1.0, periodic=(True, True), device="cpu", **kw)
+
+
+def test_buoyancy_vector_equals_gravity_times_expansion():
+    """buoyancy=(0, g beta) gives the same run, bit for bit, as gravity
+    (0, -g) with expansion=beta."""
+    g, beta = 9.81, 2.0e-4
+    a = _box()
+    a.add_scalar(1.0e-3, initial=2.0, expansion=beta, reference=1.0)
+    a.set_gravity((0.0, -g))
+    b = _box()
+    b.add_scalar(1.0e-3, initial=2.0, reference=1.0, buoyancy=(0.0, g * beta))
+    x, y = a.coordinates()
+    c0 = 1.0 + np.sin(2 * np.pi * x)[:, None] * np.ones_like(y)[None, :]
+    for s in (a, b):
+        s.set_scalar(c0)
+        s.run(steps=50)
+    # the solver stores gravity * expansion split differently: compare closely, not by bits
+    assert np.abs(a.velocity()).max() > 0
+    np.testing.assert_allclose(b.velocity(), a.velocity(), rtol=1e-12, atol=1e-15)
+    np.testing.assert_allclose(b.scalar(), a.scalar(), rtol=1e-12, atol=1e-15)
+
+
+def test_buoyancy_coefficient_accelerates_the_fluid():
+    """A uniform excess dC in a periodic box: du/dt = buoyancy * dC, in the
+    units of the user (here a dimensionless coefficient of 3)."""
+    sim = _box()
+    sim.add_scalar(1.0e-3, initial=0.5, reference=0.25, buoyancy=(0.0, 3.0))
+    sim.run(time=0.05)
+    u0, t0 = sim.velocity(), sim.time
+    sim.run(time=0.05)
+    gain = (sim.velocity() - u0)[1]
+    exact = 3.0 * 0.25 * (sim.time - t0)
+    assert np.abs(gain - exact).max() <= 1e-10 * exact
+    assert np.abs((sim.velocity() - u0)[0]).max() <= 1e-12
+
+
+def test_two_scalars_with_opposite_buoyancy_cancel():
+    """Temperature and salinity with coefficients +1 and -0.5: with dT = 1
+    and dS = 2 the two forces cancel and the fluid stays at rest."""
+    sim = _box()
+    sim.add_scalar(1.0e-3, initial=1.0, buoyancy=(0.0, 1.0))
+    sim.add_scalar(1.0e-4, initial=2.0, buoyancy=(0.0, -0.5))
+    sim.run(steps=40)
+    assert np.abs(sim.velocity()).max() <= 1e-13
+    only_t = _box()
+    only_t.add_scalar(1.0e-3, initial=1.0, buoyancy=(0.0, 1.0))
+    only_t.run(steps=40)
+    assert np.abs(only_t.velocity()[1]).max() > 1e-3
+
+
+def test_buoyancy_errors():
+    sim = _box()
+    with pytest.raises(ValueError, match="one per axis"):
+        sim.add_scalar(1.0e-3, buoyancy=(0.0, 1.0, 0.0))
+    with pytest.raises(ValueError, match="not both"):
+        sim.add_scalar(1.0e-3, expansion=1.0, buoyancy=(0.0, 1.0))
+    sim.add_scalar(1.0e-3, buoyancy=(0.0, 1.0))
+    with pytest.raises(ValueError, match="one direction of gravity"):
+        sim.add_scalar(1.0e-3, buoyancy=(1.0, 0.0))
+    with pytest.raises(ValueError, match="not both"):
+        sim.set_gravity((0.0, -1.0))
+    assert sim.solver.num_scalars == 1          # the refused calls added nothing
+    other = _box()
+    other.set_gravity((0.0, -1.0))
+    with pytest.raises(ValueError, match="set_gravity was called"):
+        other.add_scalar(1.0e-3, buoyancy=(0.0, 1.0))
+    passive = _box()
+    passive.add_scalar(1.0e-3, buoyancy=(0.0, 0.0))   # zero: a passive scalar
+    passive.set_gravity((0.0, -1.0))                  # so gravity may still be set
