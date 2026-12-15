@@ -26,7 +26,9 @@ Lattiflow/
 ├── examples/run.cpp                  lattiflow_run: runner / benchmark
 ├── examples/cavity.cpp               lattiflow_cavity: lid-driven cavity vs Ghia et al.
 ├── examples/cylinder.py              flow past a cylinder (Python, vortex street, Strouhal)
-├── examples/convection.py            Rayleigh–Bénard convection and salt fingers (Python)
+├── examples/rayleigh_benard.py       Rayleigh–Bénard convection (Python)
+├── examples/salt_fingers.py          salt fingers, two scalars (Python)
+├── examples/progress.py              progress lines (step, speed, time left) for the examples
 ├── examples/cylinder_refined.py      cylinder on a refined grid vs a uniform fine grid
 ├── examples/cylinder_refined_ibm.py  cylinder as an immersed body on a refined grid (fixed or towed)
 ├── examples/viv_cylinder.py          vortex-induced vibration of a spring-mounted cylinder (IBM)

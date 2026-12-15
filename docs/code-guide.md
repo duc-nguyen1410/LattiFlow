@@ -203,7 +203,7 @@ feature is used.
 | core, all lattices/devices | `tests/test_taylor_green.cpp` | `python/tests/test_python.py` | `examples/run.cpp` |
 | boundaries | `tests/test_boundaries.cpp` | | `examples/cavity.cpp`, `examples/cylinder.py` |
 | scalars | `tests/test_scalar.cpp` | `test_scalar.py` | |
-| buoyancy | `tests/test_convection.cpp` | `test_buoyancy.py` | `examples/convection.py` |
+| buoyancy | `tests/test_convection.cpp` | `test_buoyancy.py` | `examples/rayleigh_benard.py`, `examples/salt_fingers.py` |
 | porous media | `tests/test_porous.cpp` | `test_porous.py` | |
 | bodies (bounce-back) | `tests/test_geometry.cpp` | `test_geometry.py` | |
 | immersed boundary | `tests/test_ibm.cpp` | `test_ibm.py` | |

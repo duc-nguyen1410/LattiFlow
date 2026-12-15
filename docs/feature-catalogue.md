@@ -384,7 +384,7 @@ No `xfail`, `GTEST_SKIP` or `DISABLED` was found.
 | Staircase cylinder C_D = 5.6746 (+1.7 %) | `readme.md:599-632` | Printed by `test_geometry.cpp:132`, not asserted |
 | Sphere-array drag drift with tau for BGK: −0.7, −1.7, −2.7 % at tau 0.6, 0.8, 1.0 | `readme.md:629-632` | The test runs tau = 0.6 only (`test_geometry.cpp:85`). No script found in `examples/` or `docs/` (searched for "Sangani", "sphere_array", "cubic array") |
 | Rising bubble at ratio 100 and 10 "rise normally" | `readme.md:1263` | No reference comparison at ratio 100 found |
-| Heated cavity, −0.05 % at 128² | `readme.md:1245` | The test uses 32² and 64² grids (`test_convection.cpp:228-232`). Whether `examples/convection.py` reproduces the 128² value was not checked |
+| Heated cavity, −0.05 % at 128² | `readme.md:1245` | The test uses 32² and 64² grids (`test_convection.cpp:228-232`). Whether `examples/rayleigh_benard.py` reproduces the 128² value was not checked |
 | Added mass of a spring-mounted cylinder, C_A = 1.71 against 1.57 | `readme.md:669` | The test allows a difference of 0.25 (`test_ibm.cpp:295`); it does not pin 1.71 |
 
 ### D.3 Public Python names with no test call

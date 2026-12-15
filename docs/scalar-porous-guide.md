@@ -631,7 +631,7 @@ convect: warm salty water over cold fresh water forms *salt fingers*, because
 heat diffuses faster than salt. `tests/test_convection.cpp` checks the onset
 against linear theory ($Ra_S - Ra_T = 1707.76$ with both scalars fixed at the
 walls, Lewis number 4, density ratio 2, within 2 %), and that the same layer
-is stable with equal diffusivities. `examples/convection.py` shows the
+is stable with equal diffusivities. `examples/salt_fingers.py` shows the
 fingers ([figure](user-guide/scalars.md#buoyancy-natural-and-double-diffusive-convection)).
 
 ---

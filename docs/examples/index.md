@@ -6,6 +6,10 @@ environment, after the [installation](../getting-started/installation.md)
 (the Python examples need the Python package). Nothing is run when this site
 is built: the images below are the ones committed in `docs/`.
 
+While it runs, each script prints a progress line about every two seconds:
+the step, the speed in MLUPS (million lattice updates per second), the time
+passed and the time left.
+
 :::::{grid} 1 1 2 2
 :gutter: 3
 
@@ -29,13 +33,16 @@ Source: [examples/cylinder.py](../../examples/cylinder.py)
 :img-alt: Rayleigh–Bénard convection and salt fingers
 
 A layer heated from below at Ra = 10⁵, and warm salty water over cold fresh
-water (double-diffusive convection). Saves `convection.png`.
+water (double-diffusive convection), one script each. They save
+`rayleigh_benard.png` and `salt_fingers.png`.
 
 ```bash
-python examples/convection.py --device gpu
+python examples/rayleigh_benard.py --device gpu
+python examples/salt_fingers.py --device gpu
 ```
 :::{card-footer}
-Source: [examples/convection.py](../../examples/convection.py)
+Source: [examples/rayleigh_benard.py](../../examples/rayleigh_benard.py),
+[examples/salt_fingers.py](../../examples/salt_fingers.py)
 :::
 ::::
 

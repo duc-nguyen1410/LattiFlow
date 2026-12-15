@@ -25,12 +25,16 @@ All notable changes to Lattiflow are listed here. The format follows
   `plot_streamlines`, `plot_scalar`, `plot_convergence`, `animate`, and `vorticity` (NumPy). They
   take NumPy arrays and the arrays of `device_array`, and return the figure and axes. Matplotlib
   stays optional: `pip install lattiflow[viz]`. Guide: [docs/viz-guide.md](docs/viz-guide.md).
+- Examples: a progress line about every two seconds while a script runs (step, speed in MLUPS, time
+  passed, time left), from the helper `examples/progress.py`.
 
 ### Changed
 - Python error messages for combinations that are not supported now name the combination and say
   what to use instead: `unsteady_adjoint` with scalar objective terms; `ecs.tangent`,
   `ecs.vector_jacobian` and `ecs.optimal_perturbation` on a solver with scalars; the sum of two
   `adjoint.Objective` with two velocity targets, forces on two boundaries or two boundary fluxes.
+- Examples: `examples/convection.py` is split into `examples/rayleigh_benard.py` and
+  `examples/salt_fingers.py`, each with its own picture.
 - Documentation: the readme is now a short overview (what Lattiflow does, installation, a first
   simulation, links). Its sections moved to the documentation site without loss: installation, quick
   start, MPI, validation and performance hold their text themselves instead of including the readme;
