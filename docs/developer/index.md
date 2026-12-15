@@ -1,6 +1,10 @@
 # Developer
 
-- [Contributing](contributing.md): how to build and test a change.
+- [Contributing](../contributing.md): how to get the code, build it, test a
+  change and send it; what a change must contain; how to report a bug.
+- [Build, test and continuous integration](contributing.md): the MPI build and
+  what continuous integration covers.
+- [Release checklist](../release-checklist.md): the steps of a release.
 - Architecture: [Reading the code](../code-guide.md) explains how the source is
   organised and what happens in one time step;
   [Algorithms, file by file](../algorithms/README.md) has one page per source
@@ -14,7 +18,9 @@
 :hidden:
 :maxdepth: 1
 
-contributing
+Contributing <../contributing>
+Build, test and continuous integration <contributing>
+Release checklist <../release-checklist>
 project-layout
 Building this site <../README-site>
 Design notes: compressible flow <../compressible/design>

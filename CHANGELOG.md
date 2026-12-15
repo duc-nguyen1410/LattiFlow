@@ -7,6 +7,8 @@ All notable changes to Lattiflow are listed here. The format follows
 ## Unreleased (towards 0.2.0)
 
 ### Added
+- For contributors: `CONTRIBUTING.md` (build, tests, branches, what a change must contain), issue and
+  pull request templates, and a release checklist (`docs/release-checklist.md`); both are pages of the site.
 - Python: scalars in the SI-units interface. `Simulation.add_scalar(diffusivity, initial=0.0)` takes
   the diffusivity in m²/s and returns the index of the scalar; `Simulation.set_scalar(values, i=0)`
   and `Simulation.scalar(i=0)` set and read it on the fluid cells (shape `sim.shape`);
