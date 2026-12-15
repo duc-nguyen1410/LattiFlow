@@ -28,7 +28,7 @@ Preflight: 1 warning(s), 3 note(s)
           fix: use more cells or a higher lattice velocity (both raise tau), or collision='trt', or smagorinsky=0.17
   note    [mach] largest speed 0.08 (Mach 0.14) is above Mach 0.1: the compressibility error grows like the Mach number squared
           fix: lower the lattice velocity (0.05 is a good value): a smaller time step
-  note    [memory] the solver holds 5800000 bytes (5.5 MiB) on the cpu (D2Q9, double precision, 0 scalar(s))
+  note    [memory] the solver holds 5800000 bytes (5.5 MiB) on the cpu (8 threads) (D2Q9, double precision, 0 scalar(s))
           fix: precision='single' halves it
   note    [updates] 20000 steps are 8.000e+08 cell updates (40000 per step)
 ```

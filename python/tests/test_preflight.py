@@ -94,6 +94,7 @@ def test_memory_and_cell_updates():
     report = lattiflow.check(sim)
     f, = found(report, "memory")
     assert f.level == "note" and f.value == sim.memory_bytes and "single" in f.fix
+    assert f"on the cpu ({lattiflow._core.num_threads()} threads)" in f.message
     assert f.value > 2 * 32 * 16 * 9 * 8             # more than the populations: the scalar
     assert found(report, "updates") == []            # only with steps
     f, = found(lattiflow.check(sim, steps=1000), "updates")
