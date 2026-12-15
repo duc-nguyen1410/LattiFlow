@@ -416,7 +416,7 @@ No test file imports `lattiflow.optimize` or `lattiflow.heat`.
 | Statement | Disagrees with |
 |---|---|
 | `include/lattiflow/lattiflow.hpp:78`: "Solver and RefinedSolver support all four" collisions | `include/lattiflow/detail/refined_impl.hpp:107-108` throws for HRR; `readme.md:940` says HRR is rejected |
-| `docs/mpi-guide.md:438-439`: Lattiflow "has BGK, TRT and MRT only" | `enum class Collision { BGK, TRT, MRT, HRR }` (`include/lattiflow/lattiflow.hpp:79`); `src/mpi.cpp:415-416` rejects HRR |
+| Resolved on 2026-12-15: `docs/mpi-guide.md` §5.2 said Lattiflow "has BGK, TRT and MRT only"; it now says "`enum class Collision` has BGK, TRT, MRT and HRR" | `enum class Collision { BGK, TRT, MRT, HRR }` (`include/lattiflow/lattiflow.hpp:79`); `src/mpi.cpp:415-416` rejects HRR |
 | `docs/adjoint-guide.md:889`: "Lattiflow has no scalar flux boundary" | `ScalarBC::Flux` and `Robin` exist (`include/lattiflow/lattiflow.hpp:142-149`) |
 | `docs/adjoint-guide.md:536-538`: shape sensitivities "still open" | `docs/adjoint-guide.md` §15 describes them |
 

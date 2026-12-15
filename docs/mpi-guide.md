@@ -379,7 +379,7 @@ Two details could break step 2, and §7.1 tests both:
 `total_scalar()` add the populations in another order (each rank sums its
 slab on the host, then `MPI_Allreduce`; one device sums with a parallel
 reduction on the device). Their relative difference is round-off, at most
-5.2 × 10⁻¹⁵ for the mass and 1.1 × 10⁻¹⁴ for the scalar in §7.1.
+5.2 × 10⁻¹⁵ for the mass and 1.2 × 10⁻¹⁴ for the scalar in §7.1.
 
 ---
 
@@ -614,15 +614,17 @@ and the same number of steps, then every output is compared:
 
 | Case | 2 ranks: fields | 2 ranks: mass_rel, C_rel | 4 ranks: fields | 4 ranks: mass_rel, C_rel |
 |---|---|---|---|---|
-| channel2d | all 0 | 0, 2.2e-16 | all 0 | 7.0e-16, 4.3e-16 |
-| couette | all 0 | 0, 0 | all 0 | 0, 0 |
-| duct3d | all 0 | 7.6e-16, 3.8e-16 | all 0 | 1.7e-15, 1.1e-14 |
+| channel2d | all 0 | 0, 2.2e-16 | all 0 | 5.3e-16, 2.2e-16 |
+| couette | all 0 | 0, 0 | all 0 | 2.2e-15, 0 |
+| duct3d | all 0 | 7.6e-16, 3.8e-16 | all 0 | 1.7e-15, 1.2e-14 |
 | box3d | all 0 | 0, 0 | all 0 | 0, 0 |
 | thin | all 0 | 0, 0 | all 0 | 5.2e-15, 5.9e-15 |
 
 "Fields" are `d_rho`, `d_u`, `d_f`, `d_h`, `d_C` and `d_probe`. One rank
 (the `MpiSolver` is not used: $P = 1$ returns the plain solver) gives 0 in
-every column, as it must. Ranks ran with 2, 2 and 1 OpenMP threads.
+every column, as it must. Ranks ran with 2, 2 and 1 OpenMP threads. The CPU
+table is from the rerun of 2026-12-15 with a CPU-only build; the GPU table
+below is from 2026-12-12.
 
 **Results, GPU, 2 ranks sharing the one GPU** ([`results/gpu.txt`](mpi/results/gpu.txt)):
 
@@ -638,7 +640,7 @@ Every field is **bit-identical** to the one-device run, on the CPU and the
 GPU, for 2D and 3D, double and single precision, uneven slabs, one plane
 per rank, walls on and across the cuts, a velocity inlet and pressure
 outlet, a porous block, a body force, a buoyant scalar, TRT, MRT and LES.
-Only the two sums differ, by round-off (§4.3): at most 1.1 × 10⁻¹⁴
+Only the two sums differ, by round-off (§4.3): at most 1.2 × 10⁻¹⁴
 relative. The proof of §4.3 is an argument about the code; this table is the
 measurement that backs it.
 
@@ -806,9 +808,11 @@ about 1.6 ms, against about 31/P ms of compute for a 512³/P slab.
 
 **Set-up** (mode `limits`, 2 ranks). Builds the channel2d case and calls
 every function of §5.2 in turn, catching the error on each rank and counting
-on how many ranks it was thrown. Then it shows two traps.
+on how many ranks it was thrown. Then it makes the two calls that were
+traps before they were fixed, and prints on which ranks each one threw and
+the first line of the message.
 
-**Results** ([`results/limits.txt`](mpi/results/limits.txt)):
+**Results**, rerun on 2026-12-15 ([`results/limits.txt`](mpi/results/limits.txt)):
 
 | Call | Result |
 |---|---|
@@ -819,17 +823,24 @@ on how many ranks it was thrown. Then it shows two traps.
 | `start_averaging`, `stop_averaging`, `reset_averaging`, `time_covariance` | throws "… not available with MPI (Config::mpi_comm) yet; use one device.", on 2 of 2 ranks |
 | `write_vtk` with `extra` fields | throws "… not available with MPI (Config::mpi_comm) yet; use one device.", on 2 of 2 ranks |
 | `probe`, `pressure()`, plain `write_vtk` | work (`probe` → ρ = 1.000000, `pressure()` of size 1464 = 61 × 24) |
-| trap 1: `set_geometry` with an unregistered id in the last slab | recorded before the fix: throws on rank 1 only |
-| trap 2: `make_refined_solver` with `mpi_comm` set | recorded before the fix: accepted; rank 0 holds all 1024 cells of the 32 × 32 grid |
+| trap 1: `set_geometry` with an unregistered id in the last slab | threw on 2 of 2 ranks (ranks: 0 1) |
+| trap 2: `make_refined_solver` with `mpi_comm` set | threw on 2 of 2 ranks (ranks: 0 1) |
 | `nx` = 1 on 2 ranks | `std::invalid_argument` on 2 of 2 ranks |
 
 (The results file labels the second message "not ported yet".) All 24
 unsupported calls of the results file throw on every rank, so a program
 that does not catch them stops cleanly.
 
-The results file was last committed on 2026-12-12 and holds the output of
-both traps from before they were closed; the check has not been rerun.
-In the present code `set_geometry()` agrees on the outcome with an
+The two trap lines of the results file:
+
+```text
+trap 1: set_geometry with an unregistered id in the last slab: threw on 2 of 2 ranks (ranks: 0 1); message on rank 0: lattiflow::set_geometry: an id on another rank was not registered with add_boundary() / add_porous()
+trap 2: make_refined_solver with mpi_comm set: threw on 2 of 2 ranks (ranks: 0 1); message on rank 0: lattiflow::make_refined_solver: the refined solver does not support MPI yet, but Config::mpi_comm has 2 ranks; leave mpi_comm unset (one device) or pass a one-rank communicator
+```
+
+Both traps are closed. Before the fixes (output of 2026-12-12) trap 1
+threw on rank 1 only, and trap 2 was accepted, with all 1024 cells of the
+32 × 32 grid on rank 0. `set_geometry()` now agrees on the outcome with an
 `MPI_Allreduce`: a bad id throws `std::invalid_argument` on every rank, and
 the ranks whose slab was fine go back to their previous geometry
 (`mpi.cpp`). `make_refined_solver()` throws `std::invalid_argument` when
@@ -850,15 +861,17 @@ the file and runs the 40 steps (max |difference| 0 on the CPU); a file of
 another grid size or rank count is refused on every rank. A last case
 checks the error paths: `set_geometry` with an unregistered id throws on
 every rank and the solver still runs, and `make_refined_solver` refuses a
-communicator of more than one rank. The times below were recorded on
-2026-12-12, before the source and sponge case was added:
+communicator of more than one rank. The CPU times below are from the run of
+2026-12-15 with a CPU-only build (`docs/mpi/results/ctest.txt`), which has
+no GPU test; the time of `mpi_gpu_2` is from 2026-12-12, before the source
+and sponge case was added:
 
 | Test | Ranks | Result | Time |
 |---|---|---|---|
-| `mpi_1` | 1 CPU | passed | 0.73 s |
-| `mpi_2` | 2 CPU | passed | 0.82 s |
-| `mpi_4` | 4 CPU | passed | 1.09 s |
-| `mpi_gpu_2` | 2 GPU (sharing one) | passed | 2.98 s |
+| `mpi_1` | 1 CPU | passed | 0.80 s |
+| `mpi_2` | 2 CPU | passed | 0.96 s |
+| `mpi_4` | 4 CPU | passed | 1.06 s |
+| `mpi_gpu_2` | 2 GPU (sharing one) | passed on 2026-12-12, not rerun | 2.98 s |
 
 The `max_diff` of these tests returns infinity when a difference is NaN,
 so a field that has become NaN fails the comparison; the error-path case

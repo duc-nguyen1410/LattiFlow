@@ -1,21 +1,21 @@
 case                                           ranks     d_rho       d_u       d_f       d_h       d_C   d_probe  mass_rel     C_rel    MLUPS
-channel2d: inlet, outlet, block, scalar, TRT       1   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00    12.79
-couette: x walls only, mixed kernels               1   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00    26.99
-duct3d: MRT+LES, force, porous, buoyancy           1   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00     1.86
-box3d: D3Q27 single precision, periodic            1   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00     8.03
-thin: nx = 4, force, scalar                        1   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00    12.29
+channel2d: inlet, outlet, block, scalar, TRT       1   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00    11.98
+couette: x walls only, mixed kernels               1   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00    12.75
+duct3d: MRT+LES, force, porous, buoyancy           1   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00     2.63
+box3d: D3Q27 single precision, periodic            1   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00    16.75
+thin: nx = 4, force, scalar                        1   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00     6.46
 PASSED
 case                                           ranks     d_rho       d_u       d_f       d_h       d_C   d_probe  mass_rel     C_rel    MLUPS
-channel2d: inlet, outlet, block, scalar, TRT       2   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   2.2e-16    15.76
-couette: x walls only, mixed kernels               2   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00    24.44
-duct3d: MRT+LES, force, porous, buoyancy           2   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   7.6e-16   3.8e-16     2.67
-box3d: D3Q27 single precision, periodic            2   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00     7.90
-thin: nx = 4, force, scalar                        2   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00     4.33
+channel2d: inlet, outlet, block, scalar, TRT       2   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   2.2e-16    11.05
+couette: x walls only, mixed kernels               2   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00    15.72
+duct3d: MRT+LES, force, porous, buoyancy           2   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   7.6e-16   3.8e-16     2.54
+box3d: D3Q27 single precision, periodic            2   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00     8.89
+thin: nx = 4, force, scalar                        2   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00     2.99
 PASSED
 case                                           ranks     d_rho       d_u       d_f       d_h       d_C   d_probe  mass_rel     C_rel    MLUPS
-channel2d: inlet, outlet, block, scalar, TRT       4   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   7.0e-16   4.3e-16    14.06
-couette: x walls only, mixed kernels               4   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00    27.91
-duct3d: MRT+LES, force, porous, buoyancy           4   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   1.7e-15   1.1e-14     2.17
-box3d: D3Q27 single precision, periodic            4   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00     7.11
-thin: nx = 4, force, scalar                        4   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   5.2e-15   5.9e-15     4.14
+channel2d: inlet, outlet, block, scalar, TRT       4   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   5.3e-16   2.2e-16    10.44
+couette: x walls only, mixed kernels               4   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   2.2e-15   0.0e+00    13.07
+duct3d: MRT+LES, force, porous, buoyancy           4   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   1.7e-15   1.2e-14     2.78
+box3d: D3Q27 single precision, periodic            4   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00     8.38
+thin: nx = 4, force, scalar                        4   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   0.0e+00   5.2e-15   5.9e-15     2.28
 PASSED
