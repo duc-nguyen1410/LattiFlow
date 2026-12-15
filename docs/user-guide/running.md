@@ -1,0 +1,296 @@
+# Running a simulation: schedules, output, checkpoints
+
+`sim.run(steps)` advances the flow. A long run also needs things done on the
+way: a progress line, a probe every few steps, files for ParaView, a
+checkpoint every hour, a clean stop before the batch job's time limit. The
+run manager `lattiflow.runner` owns the time loop for that. You attach what
+is to be done, each with a **schedule**, and call `run()`:
+
+```python
+import numpy as np
+import lattiflow
+from lattiflow import runner
+
+# The set-up, in lattice units: a channel with a cylinder, Re = U D / nu = 60.
+nx, ny, D, U = 320, 82, 16, 0.05
+sim = lattiflow.Solver((nx, ny), tau=3 * (U * D / 60) + 0.5)
+wall = sim.add_boundary("wall")
+ids = np.zeros(sim.shape, np.uint8)
+ids[:, 0] = ids[:, -1] = wall
+ids[0, 1:-1] = sim.add_boundary("velocity", velocity=(U, 0))
+ids[-1, 1:-1] = sim.add_boundary("pressure", density=1.0)
+x, y = np.indices(sim.shape)
+ids[(x - 64) ** 2 + (y - 42) ** 2 <= (D / 2) ** 2] = wall
+sim.geometry = ids
+sim.set_uniform(1.0, (U, 0))
+
+run = runner.Runner(sim, stop_step=4000)           # the run ends at time step 4000
+
+# A callback: f(runner), here a probe of the cross-stream velocity behind the cylinder.
+signal = []
+run.add_callback(lambda run: signal.append(sim.velocity()[1, 112, 42]), runner.EverySteps(10),
+                 name="probe")
+
+# A callback may stop the run.
+def watch(run):
+    speed = np.abs(sim.velocity()).max()
+    print(f"step {run.step}: largest speed {speed:.3f}")
+    if speed > 0.3:
+        run.stop("the flow is too fast for the lattice")
+
+run.add_callback(watch, runner.EverySteps(1000))
+
+# Output: files for ParaView, and the velocity on the line y = 42 as NumPy files.
+run.add_output(lattiflow.VtkSeries("running_out/flow"), runner.EverySteps(1000))
+run.add_output(runner.NpzSeries("running_out/line", ["velocity"], index=(slice(None), 42)),
+               runner.EveryTime(500))
+
+# Checkpoints: every 2000 steps and at the end; the two newest files are kept.
+run.add_checkpointer("running_out/state", runner.EverySteps(2000))
+
+print(run)
+run.run(pickup=True)                               # continues from a checkpoint if there is one
+
+print(f"ended at step {run.step} ({run.stop_reason}), {run.wall_seconds:.1f} s, "
+      f"{len(signal)} probe samples in this run")
+line = runner.load_npz("running_out/line")
+print("steps of the line output:", line["step"], " array:", line["velocity"].shape)
+```
+
+Save it as `running.py` and run `python running.py` (about ten seconds on a
+laptop CPU). It prints the runner, the lines of `watch`, a progress line about
+every two seconds, and at the end
+
+```text
+ended at step 4000 (stop_step), ... s, 400 probe samples in this run
+steps of the line output: [ 500 1000 1500 2000 2500 3000 3500 4000]  array: (8, 2, 320)
+```
+
+The folder `running_out/` then holds `flow.pvd` with four `.vti` files, eight
+`line_<step>.npz` files and the checkpoints `state_00002000.chk` and
+`state_00004000.chk`. Run the script a second time: it picks up from step 4000
+and has nothing left to do. Change `stop_step` to 6000 and it runs the 2000
+steps that are missing.
+
+## Schedules
+
+A schedule says when something is due. Steps are the solver's `time_step`,
+counted from 0; time is `time_step * dt`.
+
+| Schedule | Due |
+|---|---|
+| `runner.EverySteps(n)` | at steps n, 2n, 3n, ... |
+| `runner.EveryTime(T)` | at the first step at or after T, 2T, 3T, ... |
+| `runner.AtSteps([s1, s2, ...])` | at these steps |
+| `runner.AtTimes([t1, t2, ...])` | at the first step at or after each time |
+| `runner.EveryWallTime(seconds)` | when this much wall-clock time has passed since it was last due |
+
+- **Time** is lattice time for a `Solver` or a `RefinedSolver` (one unit per
+  step, so `EveryTime(500)` and `EverySteps(500)` are the same) and seconds
+  for a [`Simulation`](../units-guide.md), whose time step is `sim.units.dt`.
+- The time step of a lattice Boltzmann run is fixed, and the runner never
+  changes it. A time that falls between two steps is due at the later one.
+  The k-th time of `EveryTime(T)` is k T, not a sum of rounded intervals, so
+  the output times do not drift.
+- Nothing is due at the step a run starts from. For a file of the initial
+  state, call the writer yourself before `run()`, e.g. `series.write(sim)`.
+- Schedules hold no state, which is why a run that is picked up from a
+  checkpoint is due at the same steps as one that was not interrupted.
+  `EveryWallTime` is the exception: its steps depend on the machine.
+
+The runner advances the solver with `sim.run(n)`, with `n` the number of
+steps to the next thing that is due. The pieces give the same bits as one
+`sim.run(steps)`. With nothing attached, `progress=None` and `check=None` the
+run is one call of `sim.run`; with the defaults it is a piece per 1000 steps
+(the check) and per two seconds (the progress line). With a wall-clock
+schedule the runner estimates from the speed of the last piece how many steps
+fit into the time that is left; the first pieces of a run are short (1, 8,
+64, ... steps) until the speed is known.
+
+The loop itself costs under a microsecond per piece. On an 800 × 200 grid a
+callback every 100 steps changed the run time by less than the scatter
+between repeated runs (about 1 %).
+
+## The runner and when it stops
+
+```python
+run = runner.Runner(sim, stop_step=None, stop_time=None, wall_time_limit=None,
+                    progress=2.0, check=runner.EverySteps(1000))
+```
+
+- `stop_step`: the run ends when `time_step` reaches it. It is counted from
+  step 0, not from where the run starts, so a run that is picked up ends at
+  the same step.
+- `stop_time`: the run ends at the first step at or after this time.
+- `wall_time_limit`: the run ends after the first piece that finishes later
+  than this many seconds after `run()` started. With a checkpointer the state
+  is saved, and the next job continues ([below](#checkpoints-and-pickup)).
+- Give at least one of the three. They are attributes and may be changed
+  between runs: `run.stop_step += 1000; run.run()`.
+- `run.stop_reason` tells why the run ended: `"stop_step"`, `"stop_time"`,
+  `"wall_time_limit"`, or the text a callback gave to `run.stop(text)`.
+- `run.wall_seconds` is the wall-clock time of the last `run()` and
+  `run.solver_seconds` the part of it inside the solver.
+- `print(run)` lists what is attached, with the schedules.
+
+The runner is built from a `Solver`, a `RefinedSolver` or a `Simulation`.
+`run.sim` is that object, `run.solver` the solver that is stepped
+(`sim.solver` of a `Simulation`), `run.step` and `run.time` the present step
+and time. It calls only the public methods of the solver, so it runs on the
+CPU and the GPU alike. The Python module has no MPI
+([MPI guide §8.2](../mpi-guide.md#82-python)), so neither has the runner.
+
+## Callbacks
+
+`run.add_callback(f, schedule, name=None)` calls `f(run)` when the schedule
+is due. Callbacks that are due at the same step are called in the order they
+were added. A callback reads the state from the solver (`run.sim`) and may
+call `run.stop(reason)`: what else is due at that step is still done, then
+the run ends.
+
+A copy of a field to NumPy costs about as much as a few time steps. Sample a
+few cells often and whole fields seldom, or use `sim.probe(cells)`, which
+copies only the cells asked for.
+
+## Progress lines
+
+About every two seconds, and at the end, the runner prints
+
+```text
+step 2300/4000 ( 57 %)     412 MLUPS  passed     2 s  left     1 s
+```
+
+the step, the part done, the speed of the last piece in million lattice
+updates per second, the wall-clock time passed and an estimate of the time
+left. `progress=10` prints every ten seconds, `progress=None` nothing.
+
+## The check for a blow-up
+
+A run with too large a velocity or too small a viscosity for its resolution
+blows up: the numbers grow until they overflow. The runner checks on the
+schedule `check` (default: every 1000 steps), at the end of the run and
+before every checkpoint that the total mass `sim.mass()` is finite, and
+raises `FloatingPointError` otherwise:
+
+```text
+FloatingPointError: the run has blown up: the total mass is nan at step 3000 (it was finite at step 2000). ...
+```
+
+The check is one sum over the grid on the device, with no copy of a field:
+less than the cost of one time step per check. The mass turns into `inf` or
+`nan` when the populations overflow, which in double precision is some
+hundred steps after the growth starts, so the step in the message is the step
+of the check, not of the cause. `check=None` switches the check off.
+
+## Output
+
+`run.add_output(writer, schedule)` writes a snapshot when the schedule is due.
+
+- A [`VtkSeries`](paraview-output.md) writes `.vti` files (lattice units,
+  the whole grid) and the `.pvd` file that ParaView opens.
+- A `runner.NpzSeries(prefix, fields, index=None)` writes NumPy files
+  `prefix_<step>.npz`, one per snapshot, with the arrays in the units of
+  `run.sim` (SI for a `Simulation`), plus `step` and `time`.
+
+`fields` is a list of solver methods that return an array (`"density"`,
+`"velocity"`, `"scalar"`, `"vorticity"`, ...) or a dict of functions
+`f(sim)`:
+
+```python
+runner.NpzSeries("out/full", ["density", "velocity"])                 # whole fields
+runner.NpzSeries("out/plane", ["velocity"], index=(40,))              # the plane (2D: line) x = 40
+runner.NpzSeries("out/line", ["velocity"], index=(slice(None), 42))   # y = 42
+runner.NpzSeries("out/point", ["density"], index=(112, 42))           # one cell (3D: a line along z)
+runner.NpzSeries("out/numbers", {"mass": lambda sim: sim.mass(),
+                                 "energy": lambda sim: sim.kinetic_energy()})
+```
+
+`index` is applied to the grid axes of the fields given by name; a velocity
+keeps its component axis in front. Functions store what they return.
+`runner.load_npz(prefix)` reads a series back as a dict of arrays with the
+snapshots stacked along a new first axis, so a point output becomes a time
+series: `data["density"]` has shape `(snapshots,)`, with the steps in
+`data["step"]`.
+
+One file per snapshot was chosen over one growing file because a `.npz` file
+cannot be appended to: a run that dies loses nothing that was written, and a
+run that is picked up writes files of the same names again. For a signal that
+is sampled every few steps over a long run, collect it in a callback instead
+(as `signal` above) or use `sim.run_probes`. NetCDF and HDF5 output are not
+part of this version.
+
+## Checkpoints and pickup
+
+`run.add_checkpointer(prefix, schedule, keep=2)` writes a
+[checkpoint](checkpoint.md) `prefix_<step>.chk` when the schedule is due and
+when a run ends, and deletes all but the newest `keep` files. A file is
+written under a temporary name and renamed when it is complete. If the job
+dies while writing, the earlier files are intact; this is why two are kept.
+At a step, the checkpoint is written after the callbacks and the output of
+that step.
+
+`run.run(pickup=True)` loads the newest checkpoint and goes on from its
+step. Without a file it starts from the state the script has set up, so the
+same script serves for the first job and for every later one. For a batch
+job with a time limit of two hours:
+
+```python
+run = runner.Runner(sim, stop_step=2_000_000, wall_time_limit=110 * 60)
+run.add_output(lattiflow.VtkSeries("out/flow"), runner.EverySteps(20_000))
+run.add_checkpointer("out/state", runner.EveryWallTime(30 * 60))
+run.run(pickup=True)
+print(run.stop_reason)          # "wall_time_limit": submit the job again; "stop_step": done
+```
+
+After a pickup the run continues as if it had not been interrupted: the
+solver restarts bit for bit ([checkpoint and restart](checkpoint.md)), and
+the schedules are due at the same steps. What happened between the
+checkpoint and the end of the earlier job is done again, and the output
+files of those steps are written again with the same content.
+
+Not restored by a pickup:
+
+- What a callback has collected in Python (a list of probe samples): write
+  it to a file in the callback, or use an `NpzSeries`.
+- The `.pvd` file of a `VtkSeries` lists the snapshots of the last job only.
+  The `.vti` files of the earlier jobs stay on disk.
+- A run with bodies of the immersed boundary method repeats to round-off,
+  not bit for bit, with several threads or on a GPU (with or without a
+  restart).
+
+A checkpoint that does not fit the solver (another grid, lattice or
+precision) is an error, not a fresh start.
+
+## With physical units
+
+With a [`Simulation`](../units-guide.md) times are in seconds and the NumPy
+output in SI units:
+
+```python
+import lattiflow
+from lattiflow import runner
+
+sim = lattiflow.Simulation(size=(0.04, 0.02), length=0.02, cells=32, velocity=0.1,
+                           viscosity=1e-4, density=1000.0, periodic=(True, False))
+sim.set_body_force(acceleration=(0.1, 0.0))
+
+run = runner.Runner(sim, stop_time=1.0)                              # one second
+run.add_output(runner.NpzSeries("running_si/profile", ["velocity"], index=(0,)),
+               runner.EveryTime(0.1))                                # every 0.1 s
+run.run()
+data = runner.load_npz("running_si/profile")
+print(data["time"])                       # 0.1, 0.2, ..., 1.0 to within one time step
+print(data["velocity"][-1, 0].max(), "m/s")
+```
+
+## What is not included
+
+Time averages over an output window are not part of the runner. The solver
+has running averages (`start_averaging`, [post-processing](post-processing.md)),
+and their sums are in the checkpoint. A window average in Python would lose
+its sums at a pickup.
+
+Reference: [`lattiflow.runner`](../api/python.md). Tests:
+`python/tests/test_runner.py`. The example
+[examples/cylinder.py](../../examples/cylinder.py) uses the runner for its
+probe, its progress lines and its ParaView output.

@@ -25,6 +25,17 @@ All notable changes to Lattiflow are listed here. The format follows
   `plot_streamlines`, `plot_scalar`, `plot_convergence`, `animate`, and `vorticity` (NumPy). They
   take NumPy arrays and the arrays of `device_array`, and return the figure and axes. Matplotlib
   stays optional: `pip install lattiflow[viz]`. Guide: [docs/viz-guide.md](docs/viz-guide.md).
+- `lattiflow.runner` (Python): a run manager that owns the time loop. `Runner(sim, stop_step=...,
+  stop_time=..., wall_time_limit=...)` for a `Solver`, a `RefinedSolver` or a `Simulation`;
+  schedules `EverySteps`, `EveryTime`, `EveryWallTime`, `AtSteps`, `AtTimes`; `add_callback`
+  (a callback may stop the run); progress lines; a check that the run has not blown up;
+  `add_output` for a `VtkSeries` or the new NumPy writer `NpzSeries` (whole fields, a plane, a
+  line or a point; `load_npz` reads the series back); `add_checkpointer` (checkpoints on a
+  schedule, the newest two kept, written under a temporary name and renamed) and
+  `run(pickup=True)`, which continues from the newest checkpoint with everything due at the same
+  steps as in a run that was not interrupted. The solver advances in the largest pieces the
+  schedules allow; the results are the same bits as one `run(steps)`. `examples/cylinder.py` uses
+  it. Guide: [docs/user-guide/running.md](docs/user-guide/running.md).
 - Examples: a progress line about every two seconds while a script runs (step, speed in MLUPS, time
   passed, time left), from the helper `examples/progress.py`.
 - Continuous integration: the workflow `ci.yml` builds Lattiflow without a GPU on every push to

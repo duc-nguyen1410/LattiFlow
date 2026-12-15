@@ -24,6 +24,10 @@ ParaView never reads a half-written snapshot. Size per point in single
 precision: 17 bytes with the default fields (density, velocity, cell_id), 21
 with pressure added; a 256³ snapshot is about 285 MB.
 
+The run manager writes the series on a schedule in place of the loop above:
+`run.add_output(out, runner.EverySteps(500))`
+([Running a simulation](running.md#output)).
+
 In C++ the same is in `lattiflow/vtk.hpp`:
 
 ```cpp
