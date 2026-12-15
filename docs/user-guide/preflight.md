@@ -133,7 +133,12 @@ All values are in lattice units.
   the run time.
 - **Grid.** Fewer than 8 fluid cells between two walls resolve a flow poorly.
   An axis is periodic when fluid cells face each other across the two ends of
-  the domain; a thin periodic axis is not reported. A refined grid is not
-  checked: its level-0 grid is at least one block (16 cells) wide.
+  the domain; a thin periodic axis is not reported. A refined grid is
+  checked on the uniform grid of its finest level, where every cell has the
+  size it is solved with: a plane of that grid counts as `2**(L - finest)`
+  cells, with L the finest level that owns a fluid cell in the plane. A gap
+  of 6 level-0 cells is reported; the same gap refined to level 1 holds 12
+  cells and is not. The cell ids come from the geometry function of
+  `build()`, which is evaluated again.
 
 For a `RefinedSolver` before `build()` only the relaxation time is checked.

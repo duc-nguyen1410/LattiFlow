@@ -320,8 +320,11 @@ def test_npz_series_on_a_simulation_and_a_refined_solver(tmp_path):
     run.add_output(runner.NpzSeries(tmp_path / "fine", ["density"], index=(slice(None), 30)),
                    EverySteps(10))
     run.run()
-    np.testing.assert_array_equal(runner.load_npz(tmp_path / "fine")["density"][0],
-                                  fine.density()[:, 30])                         # the finest grid
+    data = runner.load_npz(tmp_path / "fine")
+    np.testing.assert_array_equal(data["density"][0], fine.density()[:, 30])     # the finest grid
+    # its coordinates, in level-0 cells: level-0 cell i is centred on i
+    np.testing.assert_array_equal(data["x"], (np.arange(128) + 0.5) / 2 - 0.5)
+    np.testing.assert_array_equal(data["y"], (np.arange(64) + 0.5) / 2 - 0.5)
 
 
 # ---- checkpoints and pickup ------------------------------------------------------------

@@ -31,6 +31,7 @@ Arrays use the natural (x, y) or (x, y, z) indexing: ``rho[x, y]`` and
 from __future__ import annotations
 
 import atexit as _atexit
+import functools as _functools
 import os as _os
 import sys as _sys
 import warnings as _warnings
@@ -313,6 +314,37 @@ def _profile_values(fn, dim, x, y, z):
     pts = (x, y) if dim == 2 else (x, y, z)
     u = _np.asarray(fn(*pts), dtype=_np.float64)
     return _np.ascontiguousarray(_np.broadcast_to(u, (dim, len(x)))).ravel()
+
+
+def _level0_cell(pts):
+    """Index of the level-0 cell that holds each point (level-0 units)."""
+    return tuple(_np.floor(p).astype(_np.intp) for p in pts)
+
+
+def _inside_mesh(mesh, scale, offset, cache, x, y, z):
+    """True where the points are inside the closed surface ``mesh`` placed by
+    ``scale`` and ``offset`` (level-0 cells). The points are cell centres of
+    one refinement level; the library's voxelizer (geometry.from_stl) runs
+    once per level, on the bounding box of the surface in cells of that level
+    (``cache``: level -> lower corner and mask)."""
+    from .geometry import from_stl  # noqa: PLC0415  (it imports this module)
+
+    level = 0
+    while (x[0] * 2.0**level) % 1.0 != 0.5:  # centres are (i + 1/2) / 2^level
+        level += 1
+    f = 2.0**level
+    v = (scale * _np.asarray(mesh.vertices, dtype=_np.float64).reshape(-1, 3) + offset) * f
+    lo = _np.floor(v.min(axis=0)).astype(_np.intp) - 1
+    n = _np.ceil(v.max(axis=0)).astype(_np.intp) + 1 - lo
+    idx = _np.stack([_np.floor(p * f).astype(_np.intp) for p in (x, y, z)], axis=1) - lo
+    near = ((idx >= 0) & (idx < n)).all(axis=1)
+    inside = _np.zeros(len(x), dtype=bool)
+    if near.any():
+        if level not in cache:
+            cache[level] = from_stl(tuple(int(m) for m in n), mesh, scale=scale * f,
+                                    offset=[o * f - c for o, c in zip(offset, lo)])
+        inside[near] = cache[level][tuple(idx[near].T)]
+    return inside
 
 
 def _vtk_args(fields, precision, spacing, origin, extra=()):
@@ -1760,7 +1792,8 @@ class RefinedSolver:
         self._force = (0.0,) * len(shape)
         self._gravity = (0.0,) * len(shape)
         self._amplitudes = {}  # id -> (amplitude(t), arguments): time-dependent inlets
-        self._porous_shapes = []  # (zone id, polygon in level-0 cells), marked in build()
+        self._porous_shapes = []  # (zone id, inside(x, y, z)), marked in build()
+        self._geometry_fn = None  # the cell ids at points, as build() got them (for _cell_ids)
         self._sources = {}      # scalar index -> it has a source term (set_scalar_source)
         self._sponge = False    # a sponge layer is set (set_sponge)
 
@@ -1778,10 +1811,14 @@ class RefinedSolver:
     precision = property(lambda self: self._c.precision)
     backend = property(lambda self: self._c.backend)
     block_size = property(lambda self: self._c.block_size, doc="Cells per block edge.")
-    collision = property(lambda self: self._c.collision, doc="'bgk', 'trt', 'mrt' or 'hrr'.")
+    collision = property(lambda self: self._c.collision,
+                         doc="'bgk', 'trt' or 'mrt' ('hrr' is not available on refined grids).")
     trt_lambda = property(lambda self: self._c.trt_lambda, doc="TRT / MRT magic parameter Lambda.")
     smagorinsky = property(lambda self: self._c.smagorinsky,
                            doc="Smagorinsky constant Cs (0 = no LES).")
+    viscosity = property(lambda self: (self._c.tau(0) - 0.5) / 3.0,
+                         doc="Kinematic viscosity (level-0 lattice units; the same on every "
+                             "level), without the LES eddy viscosity.")
     num_levels = property(lambda self: self._c.num_levels, doc="Number of levels (after build).")
     num_cells = property(lambda self: self._c.num_cells, doc="Cells of all levels.")
     num_fluid_cells = property(lambda self: self._c.num_fluid_cells)
@@ -1811,7 +1848,10 @@ class RefinedSolver:
         """Register a boundary behaviour (see :meth:`Solver.add_boundary`).
         ``slip_length`` is in level-0 cells; an inlet profile is a function
         ``f(x, y[, z])`` of the cell centres in level-0 units, evaluated on
-        every level."""
+        every level, or an array of shape ``(dim, *shape)`` on the level-0
+        grid: every cell of every level then takes the value of the level-0
+        cell that holds its centre (no interpolation, so values of cells
+        that are not inlet cells never mix in)."""
         return _set_boundary(self, None, kind, velocity, density, scalar, scalar_bc,
                              slip_length, amplitude, scalar_transfer)
 
@@ -1822,10 +1862,16 @@ class RefinedSolver:
                       amplitude, scalar_transfer)
 
     def _set_profile(self, id, profile):
-        if not callable(profile):
-            raise TypeError("a RefinedSolver inlet profile is a function f(x, y[, z]) of the "
-                            "cell centres (level-0 units)")
         dim = self.dim
+        if not callable(profile):
+            u = _np.array(profile, dtype=_np.float64)  # a copy: read again on every level
+            if u.shape != (dim,) + self.shape:
+                raise ValueError(f"a velocity profile must have shape {(dim,) + self.shape} "
+                                 f"(the level-0 grid), got {u.shape}")
+
+            def profile(*pts):
+                return u[(slice(None),) + _level0_cell(pts)]
+
         self._c.set_boundary_profile(int(id),
                                      lambda x, y, z: _profile_values(profile, dim, x, y, z))
 
@@ -1872,31 +1918,45 @@ class RefinedSolver:
         (a moving body also needs a ``refine`` box over its path).
         velocity, angular_velocity: prescribed motion in level-0 lattice
         units (angular velocity per level-0 step). Spring mounts: not yet.
-        porosity, permeability, forchheimer: as in :meth:`Solver.add_geometry`
-        (2D polygons only): :meth:`build` marks the cells of every level
-        whose centre is inside the shape with a new porous zone, where its
-        ``geometry`` gives 0 (fluid) or an earlier porous zone; boundary
-        cells stay. Call before :meth:`build`; ``method`` is not used, and
-        ``velocity`` and ``angular_velocity`` are errors. The zone must lie
-        inside one level, like every porous zone.
+        porosity, permeability, forchheimer: as in :meth:`Solver.add_geometry`:
+        :meth:`build` marks the cells of every level whose centre is inside
+        the shape with a new porous zone, where its ``geometry`` gives 0
+        (fluid) or an earlier porous zone; boundary cells stay. Call before
+        :meth:`build`; ``method`` is not used, and ``velocity`` and
+        ``angular_velocity`` are errors. The zone must lie inside one level,
+        like every porous zone. In 3D the cells are found by the voxelizer
+        of :func:`lattiflow.geometry.from_stl` on the bounding box of the
+        shape at the level of the cells (about 160 bytes per cell of that
+        box while :meth:`build` runs).
         """
         off = [float(offset)] * 3 if _np.isscalar(offset) else [float(o) for o in offset]
         off = (off + [0.0] * 3)[:3]
         if porosity is not None:
             _check_porous_shape("auto", velocity, angular_velocity, None, permeability)
-            if self.dim == 3:
-                raise NotImplementedError(
-                    "RefinedSolver.add_geometry: a porous shape is a 2D polygon here; in 3D "
-                    "register the zone with add_porous() and return its id from the geometry "
-                    "function of build()")
             if self.num_levels:
                 raise RuntimeError("RefinedSolver.add_geometry: add porous shapes before build() "
                                    "(the cells are marked there)")
-            pts = _np.asarray(shape, dtype=_np.float64)
-            if pts.ndim != 2 or pts.shape[1] != 2:
-                raise ValueError("2D shapes are polygons: an array of shape (n, 2)")
+            if self.dim == 3:
+                if isinstance(shape, (str, _os.PathLike)):
+                    shape = load_stl(shape)
+                elif isinstance(shape, tuple) and len(shape) == 2:
+                    shape = Mesh(*shape)
+                if not isinstance(shape, Mesh):
+                    raise ValueError("3D shapes are an STL path, a Mesh or (vertices, triangles)")
+                inside = _functools.partial(_inside_mesh, shape, float(scale), off, {})
+            else:
+                pts = _np.asarray(shape, dtype=_np.float64)
+                if pts.ndim != 2 or pts.shape[1] != 2:
+                    raise ValueError("2D shapes are polygons: an array of shape (n, 2)")
+                from .geometry import _inside_polygon  # noqa: PLC0415  (it imports this module)
+
+                polygon = float(scale) * pts + off[:2]
+
+                def inside(x, y, z):
+                    return _inside_polygon(polygon, x, y)
+
             zone = self.add_porous(porosity, permeability, forchheimer)
-            self._porous_shapes.append((zone, float(scale) * pts + off[:2]))
+            self._porous_shapes.append((zone, inside))
             return zone
         if permeability is not None or forchheimer is not None:
             raise ValueError("add_geometry: permeability and forchheimer describe a porous zone; "
@@ -1971,7 +2031,6 @@ class RefinedSolver:
         shapes = self._porous_shapes  # of add_geometry(porosity=...)
         if geometry is not None or shapes:
             dim = self.dim
-            from .geometry import _inside_polygon  # noqa: PLC0415  (it imports this module)
 
             def fn(x, y, z):
                 ids = 0 if geometry is None else geometry(x, y) if dim == 2 else geometry(x, y, z)
@@ -1979,9 +2038,8 @@ class RefinedSolver:
                 if ids.size and (ids.min() < 0 or ids.max() > 255):
                     raise ValueError("geometry ids must be in 0..255")
                 ids = _np.array(ids, dtype=_np.uint8).ravel()
-                for zone, polygon in shapes:
-                    inside = _inside_polygon(polygon, x, y).ravel()
-                    ids[inside & ((ids == 0) | (ids >= 128))] = zone
+                for zone, inside in shapes:
+                    ids[inside(x, y, z).ravel() & ((ids == 0) | (ids >= 128))] = zone
                 return ids
 
         boxes = []
@@ -1991,6 +2049,27 @@ class RefinedSolver:
             boxes.append((lo[:3], hi[:3], int(level)))
         near = [(int(k), int(v)) for k, v in (refine_near or {}).items()]
         self._c.build(fn, boxes, near)
+        self._geometry_fn = fn
+
+    def _cell_ids(self) -> _np.ndarray:
+        """Cell ids (0 fluid, 1..127 boundary, 128..255 porous) on the uniform
+        grid of the finest level: each cell has the id of the cell that owns
+        it, from the geometry of :meth:`build` evaluated again at the centres
+        of that level (used by :func:`lattiflow.check`)."""
+        finest, shape = self._grid(None)
+        ids = _np.zeros(shape, dtype=_np.uint8)
+        if self._geometry_fn is None:
+            return ids
+        owner = self.level_map()
+        for level in range(self.num_levels):
+            grid = tuple(n << level for n in self.shape)
+            pts = [((c + 0.5) / 2.0**level).ravel() for c in _np.indices(grid)]
+            pts += [_np.zeros(pts[0].size)] * (3 - self.dim)
+            a = _np.asarray(self._geometry_fn(*pts)).reshape(grid)
+            for axis in range(self.dim):
+                a = a.repeat(1 << (finest - level), axis=axis)
+            ids[owner == level] = a[owner == level]
+        return ids
 
     def set_uniform(self, rho: float = 1.0, u=(0.0, 0.0, 0.0)) -> None:
         self._c.set_uniform(float(rho), *_vec3(u, self.dim))
@@ -2037,6 +2116,12 @@ class RefinedSolver:
         """Velocity, shape ``(dim, *grid)``, on the uniform grid of ``level``."""
         level, shape = self._grid(level)
         return self._c.velocity(level).reshape((self.dim,) + shape)
+
+    def pressure(self, level: int | None = None) -> _np.ndarray:
+        """Pressure ``rho / 3`` on the uniform grid of ``level`` (default: the
+        finest), as :meth:`Solver.pressure` for one phase: :meth:`density`
+        times the squared speed of sound."""
+        return self.density(level) / 3.0
 
     def level_map(self, level: int | None = None) -> _np.ndarray:
         """Refinement level covering each cell of the uniform grid of ``level``."""
@@ -2120,20 +2205,37 @@ class RefinedSolver:
         return self._c.scalar_diffusivity(int(i))
 
     def set_scalar(self, values, i: int = 0) -> None:
-        """Set scalar ``i`` (after :meth:`build`): a number, or a function
+        """Set scalar ``i`` (after :meth:`build`): a number, a function
         ``f(x, y)`` / ``f(x, y, z)`` of cell-centre coordinates (level-0 units)
-        evaluated on every level."""
-        if callable(values):
-            dim = self.dim
+        evaluated on every level, or an array of shape ``shape`` on the
+        level-0 grid.
 
-            def fn(x, y, z):
-                v = values(x, y) if dim == 2 else values(x, y, z)
-                v = _np.broadcast_to(_np.asarray(v, dtype=_np.float64), x.shape)
-                return _np.ascontiguousarray(v).ravel()
+        With an array every cell of every level takes the value of the
+        level-0 cell that holds its centre, the same as the function
+        ``lambda x, y: values[np.floor(x).astype(int), np.floor(y).astype(int)]``.
+        There is no interpolation: the mean over each level-0 cell is the
+        given value, and values next to a wall are not mixed with values
+        inside it. Fine cells then start in steps of one level-0 cell; give a
+        function for a field that is smooth on the fine levels."""
+        dim = self.dim
+        if not callable(values):
+            if _np.ndim(values) == 0:
+                self._c.set_scalar_uniform(float(values), int(i))
+                return
+            a = _np.asarray(values, dtype=_np.float64)
+            if a.shape != self.shape:
+                raise ValueError(f"scalar field must have shape {self.shape} (the level-0 "
+                                 f"grid), got {a.shape}")
 
-            self._c.set_scalar(fn, int(i))
-        else:
-            self._c.set_scalar_uniform(float(values), int(i))
+            def values(*pts):
+                return a[_level0_cell(pts)]
+
+        def fn(x, y, z):
+            v = values(x, y) if dim == 2 else values(x, y, z)
+            v = _np.broadcast_to(_np.asarray(v, dtype=_np.float64), x.shape)
+            return _np.ascontiguousarray(v).ravel()
+
+        self._c.set_scalar(fn, int(i))
 
     def scalar(self, i: int = 0, level: int | None = None) -> _np.ndarray:
         """Scalar ``i`` on the uniform grid of ``level`` (default: the finest)."""

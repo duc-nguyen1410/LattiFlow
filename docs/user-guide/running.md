@@ -216,8 +216,11 @@ series: `data["density"]` has shape `(snapshots,)`, with the steps in
 `data["step"]`.
 
 Every file also holds the cell-centre coordinates of the grid, `x`, `y` (and
-`z`): in the units of a `Simulation`, cell numbers for a `Solver`. A plot in
-the coordinates of the domain therefore needs only the files, not the
+`z`): in the units of a `Simulation`, cell numbers for a `Solver`. A
+`RefinedSolver` gives its fields on the uniform grid of the finest level, and
+the coordinates are those of that grid in level-0 cells (level-0 cell `i` is
+centred on `i`; with two levels the first values are -0.25, 0.25, 0.75). A
+plot in the coordinates of the domain therefore needs only the files, not the
 simulation:
 
 ```python
@@ -240,8 +243,8 @@ this version.
 `runner.H5Series(path, fields=("density", "velocity"), compression=None)`
 writes all snapshots of a run into one file `path.h5` and keeps a small text
 file `path.xdmf` next to it that tells ParaView what the HDF5 file holds. It
-works with a `Solver` and with a `Simulation`, in 2D and 3D, in serial. It
-needs the `h5py` package, which is not installed with Lattiflow:
+works with a `Solver`, a `Simulation` and a `RefinedSolver`, in 2D and 3D, in
+serial. It needs the `h5py` package, which is not installed with Lattiflow:
 
 ```bash
 pip install "lattiflow[io]"
@@ -331,7 +334,18 @@ section). An `H5Series` does not write over a file of another run: if the
 file at `path` has another grid, lattice, precision or unit system, the
 first snapshot raises an error. Delete the old file, or choose another path.
 Snapshots of an earlier run on the same grid stay in the file until it is
-deleted. A `RefinedSolver` and a run under MPI are not supported.
+deleted. A run under MPI is not supported.
+
+A `RefinedSolver` is written as an `NpzSeries` writes it: every field on the
+uniform grid of the finest level, as `sim.density()` returns it (finer cells
+averaged, coarser cells repeated). The file and the XDMF file then describe
+one uniform grid: the attribute `shape` is that grid, `spacing` is
+`1 / 2**(num_levels - 1)`, and the coordinates are in level-0 cells, with
+level-0 cell `i` centred on `i` as for a `Solver`. The levels and blocks are
+not in the file. Add `"level": "level_map"` to a dict of fields to store
+which level owns each cell. For files that keep every level at its own
+resolution use `write_vtk` or a `VtkSeries`
+([Output for ParaView](paraview-output.md)).
 
 ## Checkpoints and pickup
 
