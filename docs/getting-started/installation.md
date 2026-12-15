@@ -72,7 +72,7 @@ bash scripts/setup_wsl_env.sh --cpu   # replaces step 1: no CUDA packages; Kokko
 bash scripts/build.sh cpu             # replaces step 2: builds build/cpu and runs its tests
 ./build/cpu/lattiflow_run --lattice D2Q9 --device cpu --size 512 --steps 500
 conda activate LattiFlow
-PYTHONPATH=build/cpu/python python examples/cylinder.py --device cpu --steps 2000
+PYTHONPATH=build/cpu/python python examples/cylinder.py --device cpu --cells 16 --time 10
 ```
 
 `setup_wsl_env.sh --cpu` puts this Kokkos in

@@ -155,7 +155,7 @@ The C++ interface gives no notice.
 |---|---|---|---|---|
 | Block refinement, 2D flow | refined | C++, Python | `test_refined.cpp`, `test_refined.py` | Static refinement. The refined solver has no HRR, phase field, adjoint or derived fields. |
 | Block refinement, 3D flow | refined | C++, Python | `test_refined_3d.cpp`, `test_refined.py` | As in 2D. |
-| Scalars and buoyancy on refined grids | refined | C++, Python | `test_refined.cpp`, `test_refined_3d.cpp`, `test_refined.py` | Buoyancy is validated in 2D only. Open issue 14 for `set_scalar` with a body force. |
+| Scalars and buoyancy on refined grids | refined | C++, Python | `test_refined.cpp`, `test_refined_3d.cpp`, `test_refined.py` | Buoyancy is validated in 2D only. |
 | Immersed boundary on refined grids, 2D | refined | C++, Python | `test_refined_ibm.cpp`, `test_refined_ibm.py` | Checked against the uniform solver. Prescribed motion only. One level per body. |
 
 ### Parallel runs and devices
