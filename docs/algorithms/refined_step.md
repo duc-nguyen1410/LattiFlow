@@ -29,6 +29,16 @@ With `Scalars`, each cell also updates its scalars right after the flow:
 `pull_scalar()` (streaming + boundary links) and the BGK relaxation towards
 `scalar_feq()` ([scalar.md](scalar.md)) with the mass flux $\rho\mathbf{u}$.
 
+A last template parameter `Src` (default `NoBlockSources`) selects the kernel
+with a sponge layer and scalar source terms: `Src = BlockSources`
+(`refined_moments.hpp`) holds the regular solver's `Forcing` (sponge part) and
+`ScalarSources` on per-cell fields of the level, with the level's rates
+($2^{-L}$ × the level-0 rate, like the body force). The kernel passes the
+cell's `SpongeCell` to `flow_cell()` and gives a scalar with a source the
+collision of `ScalarSet::update_source()`. It is a separate instantiation, so
+the kernels without these features are the code they were
+([level_coupling.md](level_coupling.md), "Sponge layers and scalar sources").
+
 ## Relaxation per level
 
 All levels use the same lattice velocities, so $\Delta t_L = \Delta x_L = 2^{-L}$

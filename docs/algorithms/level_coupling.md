@@ -45,6 +45,31 @@ parallel to the flow.
 Scalars go the same way: `rebuild_scalars()` rebuilds $h_i$ from $C$,
 $\mathbf J$ and the rescaled non-equilibrium flux $\mathbf J - C\mathbf u$.
 
+## Sponge layers and scalar sources
+
+With `set_sponge` or `set_scalar_source` the kernels take the level's
+`BlockSources` (`refined_moments.hpp`): the regular solver's `Forcing` (sponge
+part) and `ScalarSources` on per-cell fields of the level, with the rates of
+the level ($2^{-L}$ × the level-0 values).
+
+A cell in a sponge has $\rho\mathbf u = \mathbf j + \mathbf F/2$ with
+$\mathbf F = \mathbf F_b - \sigma\rho(\mathbf u - \mathbf u_t)$, and a scalar
+with a source has $C = \sum_i h_i + Q/2$. `StoreMoments` writes the record in
+the form a cell without them has, so that everything above reads it unchanged:
+
+$$\mathbf j' = \rho\mathbf u - \mathbf F_b/2,\qquad
+S'_{abb} = S_{abb} + c_s^2 (j'_a - j_a),\qquad
+C,\qquad \mathbf J' = \mathbf J + \tfrac{Q}{2}\,\rho\mathbf u .$$
+
+($\mathbf F_b$: body force and buoyancy, the force `Buoyancy::from_record`
+gives.) The record then holds the velocity and the scalar value themselves,
+which are the same on every level, and it does not depend on the rates.
+`HaloFill` adds what belongs to the target cell: `add_sponge()` adds
+$-\sigma_t\rho(\mathbf u - \mathbf u_t)$ with the rate and target at the halo
+cell to the target force of `rebuild()`, and `rebuild_scalars()` builds the
+equilibrium part from $C + Q_t/2$. The rates and targets are stored for every
+padded cell, so a layer or a source region may cross an interface.
+
 Halo cells with a boundary id get no `HaloFill` entry (`make_tables()` in
 `refined_layout.hpp`): only their id is read, except for a convective
 outflow cell, whose ghost populations the block keeps itself
