@@ -87,30 +87,33 @@ Kokkos (CUDA and OpenMP), a second one builds and tests. The steps are on the
 
 ## A first simulation
 
-Water at 1 cm/s past a cylinder of 1 cm diameter in a channel 20 cm long and
-5 cm high (Reynolds number 100), in SI units:
+Flow past a cylinder at Reynolds number 100 in a channel 20 diameters long and
+5 diameters high. The diameter, the inflow speed and the density are 1, so the
+results are dimensionless; with values in metres, m/s and kg/m³ the same script
+works in SI units:
 
 ```python
 import lattiflow
 
 sim = lattiflow.Simulation(
-    x=(0, 0.2), y=(0, 0.05),  # domain: (min, max) along each axis (m)
-    length=0.01, cells=20,    # 20 cells across the cylinder diameter (m)
-    velocity=0.01,            # reference velocity (m/s)
-    viscosity=1e-6,           # kinematic viscosity of water (m^2/s)
-    density=1000.0,           # density (kg/m^3)
-    periodic=(False, False))  # no periodic axis: the y faces are walls
-sim.set_boundary("x-", "velocity", velocity=(0.01, 0.0))   # inlet (m/s)
-sim.set_boundary("x+", "pressure", pressure=0.0)           # outlet (Pa)
-sim.set_velocity((0.01, 0.0))                              # initial velocity (m/s)
-cylinder = sim.add_geometry(lattiflow.circle(centre=(0.05, 0.0255), radius=0.005))
+    x=(-5, 15), y=(-2.5, 2.5),  # domain: (min, max) along each axis
+    length=1.0, cells=20,       # reference length: the diameter, 20 cells across it
+    velocity=1.0,               # reference velocity: the inflow speed
+    viscosity=0.01,             # kinematic viscosity = 1 / Reynolds number
+    density=1.0,
+    periodic=(False, False))    # no periodic axis: the y faces are walls
+sim.set_boundary("x-", "velocity", velocity=(1.0, 0.0))    # inlet
+sim.set_boundary("x+", "pressure", pressure=0.0)           # outlet
+sim.set_velocity((1.0, 0.0))                               # initial velocity
+# centre 0.05 off the centreline: an exactly symmetric flow sheds no vortices
+cylinder = sim.add_geometry(lattiflow.circle(centre=(0.0, 0.05), radius=0.5))
 print(sim)                    # the cell size, time step and relaxation time it chose
 
-sim.run(time=60.0)            # seconds
-u = sim.velocity()            # m/s, NumPy array of shape (2, 400, 100)
-p = sim.pressure()            # Pa, relative to the outlet
-drag, lift = sim.force(cylinder)                           # N per metre of cylinder
-print(f"t = {sim.time:.1f} s: drag {drag:.3e} N/m, lift {lift:.3e} N/m")
+sim.run(time=60.0)            # 60 times D / U
+u = sim.velocity()            # NumPy array of shape (2, 400, 100)
+p = sim.pressure()            # relative to the outlet
+drag, lift = sim.force(cylinder)                           # per unit length of cylinder
+print(f"t = {sim.time:.1f}: drag coefficient {2 * drag:.3f}, lift coefficient {2 * lift:+.3f}")
 ```
 
 <p align="center">
