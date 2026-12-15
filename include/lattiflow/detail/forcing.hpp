@@ -43,6 +43,28 @@ struct ForcingBase {
       fz += T(ib[2](x, y, z));
     }
   }
+
+  // at() with the scalar values C_s from c_of(s) instead of the stored c[s]:
+  // for reading the force of another cell inside the time-step kernel, which
+  // writes c[s] in the same pass (HrrStreamCollide, time_step.hpp).
+  template <class T, class COf>
+  KOKKOS_FORCEINLINE_FUNCTION void at(int x, int y, int z, T& fx, T& fy, T& fz,
+                                      const COf& c_of) const {
+    fx = T(f[0]);
+    fy = T(f[1]);
+    fz = T(f[2]);
+    for (int s = 0; s < n; ++s) {
+      const T cs = T(c_of(s));
+      fx += T(b[s][0]) * cs;
+      fy += T(b[s][1]) * cs;
+      fz += T(b[s][2]) * cs;
+    }
+    if (ibm) {
+      fx += T(ib[0](x, y, z));
+      fy += T(ib[1](x, y, z));
+      fz += T(ib[2](x, y, z));
+    }
+  }
 };
 
 // The force with a sponge layer (sponge_force): rate sig(x) and the target

@@ -78,6 +78,52 @@ def test_set_fields_with_force_reports_u():
     assert np.abs(s.velocity() - u).max() < 1e-15
 
 
+@pytest.mark.parametrize("forchheimer", [0.0, None])
+def test_set_uniform_and_fields_report_u_in_porous_cells(forchheimer):
+    """Issue 15: a porous cell stores the momentum of a collision whose velocity was u,
+    j* = rho u (1 - a - b |u|) + eps F/2 (forcing.hpp), so velocity() reads u
+    (was (u - eps F/2rho) / (1 - a - b |u|))."""
+    s = _periodic("Solver")
+    ids = np.zeros((32, 32), np.uint8)
+    ids[8:20, 4:28] = s.add_porous(0.6, 5.0, forchheimer)
+    s.geometry = ids
+    s.set_uniform(1.0, U0)
+    assert np.abs(s.velocity() - np.reshape(U0, (2, 1, 1))).max() < 1e-15
+    rng = np.random.default_rng(1)
+    u = 0.01 * rng.standard_normal((2, 32, 32))
+    s.set_fields(1.0 + 0.01 * rng.standard_normal((32, 32)), u)
+    assert np.abs(s.velocity() - u).max() < 1e-15
+
+
+@pytest.mark.parametrize("forchheimer", [0.0, None])
+def test_refined_set_uniform_reports_u0_in_porous_cells(forchheimer):
+    """Issue 15 on the refined solver: a porous zone on the fine level, plain fluid on both."""
+    s = lattiflow.RefinedSolver((32, 32), tau=0.8, device="cpu", precision="double")
+    ids = np.zeros((32, 32), np.uint8)
+    ids[2:12, 2:12] = s.add_porous(0.6, 5.0, forchheimer)
+    s.build(geometry=lambda x, y: ids[x.astype(int), y.astype(int)], refine=[((0, 0), (16, 16), 1)])
+    assert s.num_levels == 2
+    s.body_force = F
+    s.set_uniform(1.0, U0)
+    for u in _levels(s):
+        assert np.abs(u - np.reshape(U0, (2, 1, 1))).max() < 1e-15
+
+
+def test_set_uniform_and_fields_report_u_in_brinkman_cells():
+    """Issue 15 with a Brinkman field: j* = rho u (1 - alpha/2) + F/2
+    (was read as (u - F/2rho) / (1 - alpha/2))."""
+    s = _periodic("Solver")
+    alpha = np.zeros((32, 32))
+    alpha[8:20, 4:28] = 0.5
+    s.set_brinkman(alpha)
+    s.set_uniform(1.0, U0)
+    assert np.abs(s.velocity() - np.reshape(U0, (2, 1, 1))).max() < 1e-15
+    rng = np.random.default_rng(1)
+    u = 0.01 * rng.standard_normal((2, 32, 32))
+    s.set_fields(1.0 + 0.01 * rng.standard_normal((32, 32)), u)
+    assert np.abs(s.velocity() - u).max() < 1e-15
+
+
 def test_velocity_uses_force_of_last_step():
     """A10: changing body_force after a run does not change velocity()."""
     s = _periodic("Solver")
@@ -121,6 +167,40 @@ def test_refined_velocity_uses_buoyancy_of_last_step():
     s.gravity = (0.0, -1e-2)
     s.set_buoyancy(0, 3.0, 0.5)
     assert all(np.array_equal(a, b) for a, b in zip(_levels(s), u))
+
+
+@pytest.mark.parametrize("uniform", [True, False])
+def test_refined_set_scalar_keeps_the_flow(uniform):
+    """Issue 14: setting a passive scalar between runs does not change the flow, nor
+    another scalar (set_scalar derived the interface records of the flow and of every
+    scalar again from the stored populations). Half of the domain is refined."""
+    def start():
+        s = lattiflow.RefinedSolver((64, 32), tau=0.8, device="cpu", precision="double")
+        wall = s.add_boundary("wall")
+        s.build(geometry=lambda x, y: np.where((y < 1) | (y > 31), wall, 0).astype(np.uint8),
+                refine=[((0, 0), (32, 32), 1)])
+        s.body_force = F
+        s.add_scalar(0.05)
+        s.add_scalar(0.03)
+        s.set_scalar(lambda x, y: 0.5 + 0.1 * np.sin(2 * np.pi * x / 64), 1)
+        s.set_uniform(1.0, U0)
+        s.run(50)
+        return s
+
+    a, b = start(), start()
+    u = _levels(a)
+    a.body_force = (1e-3, 1e-3)  # a force changed before set_scalar must not matter either
+    if uniform:
+        a.set_scalar(0.3)
+    else:
+        a.set_scalar(lambda x, y: 0.5 + 0.1 * np.sin(2 * np.pi * x / 64))
+    assert all(np.array_equal(v, w) for v, w in zip(_levels(a), u))
+    a.body_force = F
+    a.run(20)
+    b.run(20)
+    assert all(np.array_equal(v, w) for v, w in zip(_levels(a), _levels(b)))
+    assert np.array_equal(a.density(), b.density())
+    assert np.array_equal(a.scalar(1), b.scalar(1))
 
 
 def test_probe_matches_velocity_with_brinkman():

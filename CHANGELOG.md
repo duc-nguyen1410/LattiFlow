@@ -112,6 +112,20 @@ All notable changes to Lattiflow are listed here. The format follows
   1024 x 1024 grid in single precision: 10 MLUPS with one thread, 36 with 16 threads; the Linux wheel
   on the same machine under WSL2 reaches 192, so on Windows WSL2 remains the faster way.
 
+### Fixed
+- HRR collision with a buoyant scalar on several CPU threads: two identical runs gave different
+  results (about 1e-8 in the populations after a few steps on 8 threads), and the result depended on
+  the number of threads. The kernel read the neighbours' stored scalar value while the same pass
+  wrote it. It now takes that value from the scalar populations of the previous step. Results of HRR
+  runs with a buoyant scalar change at that level; BGK, TRT, MRT and HRR without a buoyant scalar
+  are bit-identical. Not tested on a GPU.
+- `set_uniform` / `set_fields`: `velocity()` now returns the given velocity in porous zones (uniform
+  and refined solver) and in cells of a Brinkman field. Before, it returned
+  $(u_0 - F/2\rho)/(1 - \alpha/2)$: 0.6 % off in a zone of porosity 0.6 and permeability 5, 33 % off
+  with a Brinkman field of 0.5. Runs started in such cells change accordingly.
+- Refined solver with more than one level: `set_scalar` after a run no longer changes the flow or
+  the other scalars at the level interfaces (velocity differences of 9e-4 in one test).
+
 ## 0.1.1 (2026-12-14)
 
 ### Added

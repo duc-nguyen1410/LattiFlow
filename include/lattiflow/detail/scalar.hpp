@@ -125,6 +125,17 @@ struct ScalarSetBase {
   CView c_out[kMaxScalars];  // C per cell for the buoyancy force, or empty
   Real omega[kMaxScalars] = {};
 
+  // C of scalar s at cell (x, y, z) at the start of this step, from the input
+  // populations. The collision conserves C, so this is the value the last
+  // step stored in c_out, up to rounding; unlike c_out it is not written in
+  // this pass, so any cell may read it.
+  KOKKOS_FORCEINLINE_FUNCTION Real value_in(int s, int x, int y, int z) const {
+    Real c = 0;
+    LATTIFLOW_UNROLL
+    for (int i = 0; i < SS::Q; ++i) c += Real(h_in[s](x, y, z, i));
+    return c;
+  }
+
   // Stream + collide scalar s at fluid cell (x, y, z), advected by the mass
   // flux (jx, jy, jz) = rho*u of this step's flow update.
   template <class FlagView, class TableView>
