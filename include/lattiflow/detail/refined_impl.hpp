@@ -459,6 +459,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     require_built("run");
     if (steps < 0) throw std::invalid_argument("lattiflow::run: steps must be >= 0");
     Kokkos::fence();
+    const FlushDenormals flush;
     const SteadyTimer timer;
     advance(steps);
     Kokkos::fence();

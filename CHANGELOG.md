@@ -23,6 +23,11 @@ All notable changes to Lattiflow are listed here. The format follows
 ### Fixed
 - 0.1.0: `pip install lattiflow` on a machine with an NVIDIA GPU and conda's CUDA build of Kokkos
   stopped with "Could not find `nvcc`". The default pip build no longer looks for an installed Kokkos.
+- CPU: a scalar with values next to exact zeros (a dye between 0 and 1, for example) ran about four
+  times slower in single precision, because the edge of the scalar fills with denormal numbers
+  (below 1.2e-38). During a run the CPU threads now treat such numbers as zero; the earlier mode is
+  restored after the run. `examples/cylinder.py`, 800 x 200 cells, 8 threads: MLUPS_BEFORE to MLUPS_AFTER MLUPS.
+  Results change only in values below 1.2e-38 (single) or 2.2e-308 (double).
 
 ## 0.1.0 (2026-12-14)
 
