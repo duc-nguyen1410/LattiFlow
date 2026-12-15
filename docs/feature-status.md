@@ -171,6 +171,7 @@ The C++ interface gives no notice.
 | VTK output for refined grids (`.vtm`) | refined | C++, Python | `test_refined.py` | |
 | Restart in memory (`populations`, `set_populations`) | uniform, MPI | C++, Python | `test_python.py` | |
 | Checkpoint and restart (`save_checkpoint`, `load_checkpoint`) | uniform, refined, MPI | C++, Python | `test_checkpoint.cpp`, `test_checkpoint.py`, `test_mpi.cpp` | With MPI the restart needs the same number of ranks. |
+| Run manager (`lattiflow.runner`): schedules, callbacks, progress lines, blow-up check, VTK and NumPy output on a schedule, checkpoints with rotation, pickup, wall-clock limit | uniform, refined | Python | `test_runner.py` | Tested on the CPU with `Solver`, `RefinedSolver` and `Simulation` in 2D; the GPU cases of the test run only on a build with CUDA. The steps of a wall-clock schedule depend on the machine. A pickup does not restore what callbacks hold in Python, and the `.pvd` file of a `VtkSeries` lists the snapshots of the last job only. No time-averaged output; no NetCDF or HDF5. |
 
 ### Post-processing
 

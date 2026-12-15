@@ -440,7 +440,7 @@ class Runner:
         for item in items:
             item.next, item.last = item.schedule.next_step(step, dt), start
         timed = [i for i in items if isinstance(i.schedule, EveryWallTime)]
-        rate = 0.0                                   # steps per second of the last piece
+        rate, piece = 0.0, 1                         # speed (steps/s) and size of the last piece
 
         while self.stop_reason is None and (last is None or step < last):
             # the number of steps to the next thing that is due
@@ -450,12 +450,13 @@ class Runner:
             waits = [i.last + i.schedule.seconds - now for i in timed]
             if self.wall_time_limit is not None:
                 waits.append(start + self.wall_time_limit - now)
-            if waits:                                # wall clock: as many steps as should fit
-                fit = max(1, int(rate * min(waits)))
+            if waits:      # wall clock: as many steps as should fit; a short piece
+                #            measures the speed badly, so at most 8 times the last piece
+                fit = max(1, min(int(rate * min(waits)), 8 * piece))
                 n = fit if n is None else min(n, fit)
             solver.run(n)
             self.solver_seconds += solver.run_seconds
-            rate = n / max(_time.perf_counter() - now, 1e-9)
+            rate, piece = n / max(_time.perf_counter() - now, 1e-9), n
             now = _time.perf_counter()
             step = self.step
             for item in items:
