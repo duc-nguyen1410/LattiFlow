@@ -76,10 +76,15 @@ Each step is explained in [Installation](getting-started/installation.md).
 pip install lattiflow
 ```
 
-This is the CPU build (OpenMP). On Linux and on Windows with WSL2, for Python 3.10
-and newer on x86-64 processors, pip installs a ready-made wheel: no compiler, no
-conda and no Kokkos are needed. On other systems pip compiles the code, which
-needs a C++20 compiler and takes several minutes; it downloads Kokkos itself.
+This is the CPU build. On x86-64 processors pip installs a ready-made wheel, so
+no compiler, no conda and no Kokkos are needed:
+
+- Linux, and Windows with WSL2: Python 3.10 and newer (OpenMP threads);
+- Windows itself: Python 3.12 and newer (C++ threads). This wheel is new: it
+  passes the Python tests, and its speed has not been measured yet.
+
+On other systems pip compiles the code, which needs a C++20 compiler and takes
+several minutes; it downloads Kokkos itself.
 
 The wheel is built for any x86-64 processor, so it is somewhat slower than a
 build from source tuned for your machine. For a GPU build, build from source.

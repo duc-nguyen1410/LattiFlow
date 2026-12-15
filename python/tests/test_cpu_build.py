@@ -13,6 +13,7 @@ pytestmark = pytest.mark.skipif(
 SOLVERS = [lattiflow.Solver, lattiflow.RefinedSolver]
 
 
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc/self/maps (Linux)")
 def test_gpu_available_is_false_and_no_cuda_library_is_loaded():
     assert lattiflow.gpu_available() is False
     # In a new process, so that only lattiflow can have loaded a CUDA library.
@@ -26,7 +27,8 @@ def test_gpu_available_is_false_and_no_cuda_library_is_loaded():
 def test_auto_is_the_cpu(make):
     s = make((32, 32))  # device="auto" is the default
     assert s.device == "cpu"
-    assert s.backend == "OpenMP"
+    # the Windows wheel uses Kokkos with C++ threads (the Microsoft compiler has no OpenMP 4.5)
+    assert s.backend == ("Threads" if sys.platform == "win32" else "OpenMP")
 
 
 @pytest.mark.parametrize("make", SOLVERS)

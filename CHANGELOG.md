@@ -10,6 +10,9 @@ All notable changes to Lattiflow are listed here. The format follows
 - Ready-made wheels on PyPI for Linux (x86-64, also under WSL2), Python 3.10 and newer:
   `pip install lattiflow` needs no compiler, no conda and no Kokkos. CPU build (OpenMP), Kokkos 5.1.0
   inside. The workflow `release.yml` builds them and runs the Python tests on each.
+- A wheel for Windows itself (x86-64, Python 3.12 and newer), built with the Microsoft compiler and
+  Kokkos with C++ threads in place of OpenMP. It passes the Python tests on a Windows machine of the
+  build service; its speed has not been measured.
 
 ### Changed
 - `pip install` from the source package now downloads Kokkos 5.1.0 and builds it into the module
