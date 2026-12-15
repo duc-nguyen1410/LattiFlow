@@ -7,6 +7,16 @@ All notable changes to Lattiflow are listed here. The format follows
 ## Unreleased (towards 0.2.0)
 
 ### Added
+- Python: flux and Robin scalar boundaries in the SI-units interface.
+  `Simulation.set_boundary(..., scalar=q, scalar_bc="flux")` takes the flux into the fluid in the
+  scalar's unit times m/s (−κ ∂C/∂n with the normal pointing into the fluid), and
+  `scalar_bc="robin"` with the new argument `scalar_transfer` (m/s) exchanges with surroundings at
+  the value `scalar`. Both convert like a velocity (× Δt/Δx). These two names raised an error
+  before; other calls are unchanged ([docs/units-guide.md](docs/units-guide.md), section 4).
+- Python: `lattiflow.check` reports the lattice diffusivity of each scalar (check `"scalar"`). With
+  τ_s = ½ + D/c_s² (c_s² = 1/3 in 2D, 1/4 in 3D): a note above 1.2 and a warning above 1.75, where a
+  wave of 32 cells diffuses more than 1 % and 5 % too slowly (measured); a note below 0.55 and a
+  warning below 0.51 ([docs/user-guide/preflight.md](docs/user-guide/preflight.md)).
 - For contributors: `CONTRIBUTING.md` (build, tests, branches, what a change must contain), issue and
   pull request templates, and a release checklist (`docs/release-checklist.md`); both are pages of the site.
 - Python: scalars in the SI-units interface. `Simulation.add_scalar(diffusivity, initial=0.0)` takes

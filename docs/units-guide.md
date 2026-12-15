@@ -117,7 +117,7 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 
 | Method of `Simulation` | Units | `Solver` call behind it |
 |---|---|---|
-| `set_boundary(face, kind, velocity, pressure, slip_length, scalar, scalar_bc)` | m/s, Pa, m, the scalar's unit | `add_boundary` and `geometry` |
+| `set_boundary(face, kind, velocity, pressure, slip_length, scalar, scalar_bc, scalar_transfer)` | m/s, Pa, m, the scalar's unit (a flux: that unit × m/s), m/s | `add_boundary` and `geometry` |
 | `set_body_force(acceleration=...)` or `(pressure_gradient=...)` | m/s² or Pa/m | `body_force` |
 | `set_velocity(u)` | m/s | `set_uniform`, `set_fields` |
 | `add_geometry(shape, scale, offset, method)` (earlier name: `add_body`) | m | `add_geometry` (resting bodies) |
@@ -216,6 +216,73 @@ temperature is the straight line between the plates, 20 °C + 20 °C × y / (1 m
   for a temperature (negative for salinity), gravity in m/s². `set_gravity`
   acts only through `expansion`; a uniform force is `set_body_force`.
 
+**A given flux and a transfer coefficient.** Two more rules for a face:
+
+| `scalar_bc` | `scalar` is | Flux into the fluid |
+|---|---|---|
+| `"flux"` | the flux q, in the scalar's unit × m/s | q |
+| `"robin"` | the value C∞ of the surroundings, in the scalar's unit | h (C∞ − C on the face), with h = `scalar_transfer` in m/s |
+
+The flux is the diffusive flux −κ ∂C/∂n, with n the normal of the face
+pointing into the fluid: a positive flux adds scalar to the fluid on every
+face, a negative one takes it out. For a temperature, divide a heat flux in
+W/m² and a heat transfer coefficient in W/(m² K) by ρ c_p (J/(m³ K)). For a
+concentration in kg/m³ the flux is in kg/(m² s) and h is the mass transfer
+coefficient.
+
+Water at rest between a lower plate that heats it with 2000 W/m² and an
+upper plate that loses heat to surroundings at 20 °C with 5000 W/(m² K):
+
+```python
+import lattiflow
+
+# the water is at rest: the reference velocity only sets the time step
+sim = lattiflow.Simulation(x=(0, 0.25e-3), y=(0, 1e-3), length=1e-3, cells=32,
+                           velocity=0.005, viscosity=1e-6, density=1000.0,
+                           periodic=(True, False))
+kappa, rho_cp = 1.4e-7, 1000.0 * 4180.0                # m^2/s, J/(m^3 K)
+T = sim.add_scalar(diffusivity=kappa, initial=20.0)
+q = 2000.0 / rho_cp                                    # 4.785e-4 K m/s
+h = 5000.0 / rho_cp                                    # 1.196e-3 m/s
+sim.set_boundary("y-", "wall", scalar=q, scalar_bc="flux")
+sim.set_boundary("y+", "wall", scalar=20.0, scalar_bc="robin", scalar_transfer=h)
+
+sim.run(time=40.0)                                     # seconds
+x, y = sim.coordinates()
+temperature = sim.scalar(T)[0]                         # °C along y
+slope = (temperature[-1] - temperature[0]) / (y[-1] - y[0])
+upper = temperature[-1] + slope * (1e-3 - y[-1])       # on the upper plate
+lower = temperature[0] - slope * y[0]                  # on the lower plate
+print(f"-kappa dT/dy = {-kappa * slope:.4e} K m/s, given flux {q:.4e} K m/s")
+print(f"upper plate {upper:.3f} °C, expected 20 + q/h = {20.0 + q / h:.3f} °C")
+print(f"lower plate {lower:.3f} °C, expected {20.0 + q / h + q * 1e-3 / kappa:.3f} °C")
+```
+
+It prints
+
+```text
+-kappa dT/dy = 4.7846e-04 K m/s, given flux 4.7847e-04 K m/s
+upper plate 20.400 °C, expected 20 + q/h = 20.400 °C
+lower plate 23.818 °C, expected 23.818 °C
+```
+
+After 40 s the state is steady to four digits, and the flux q crosses the
+whole gap. The upper plate is
+warmer than the surroundings by q/h, and the temperature falls from the
+lower plate to the upper one by q × gap / κ.
+
+- Conversion: the solver adds the lattice flux to a cell next to the face
+  in every step. In SI the cell gains q Δx^(d−1) Δt through its face in one
+  step, which raises its value by q Δt/Δx. So the lattice flux is q Δt/Δx,
+  the conversion of a velocity, and the lattice transfer coefficient is
+  h Δt/Δx: `sim.units.to_lattice(q, "velocity")`. The scalar itself is not
+  rescaled.
+- `scalar_transfer` is one number for all scalars or one entry per scalar,
+  like `scalar` and `scalar_bc`: `scalar=[q, None], scalar_bc=["flux",
+  "auto"]` gives scalar 0 a flux and leaves scalar 1 with the default rule.
+  `"robin"` without `scalar_transfer` is an error; a coefficient of 0 is an
+  insulated face.
+
 The method, the boundary rules and their accuracy are in
 [scalars and buoyancy](user-guide/scalars.md).
 
@@ -244,8 +311,7 @@ Reach these through `sim.solver`, the ordinary `Solver`, in lattice units;
 `sim.units` converts the values:
 
 - moving and spring-mounted bodies, inlet profiles and time-dependent inlets;
-- scalar boundaries with a given flux or a transfer coefficient
-  (`"flux"`, `"robin"`), porous zones, two-phase flow;
+- porous zones, two-phase flow;
 - post-processing, probes, statistics and VTK output (`VtkSeries` takes
   `spacing=sim.units.dx` and `dt=sim.units.dt`; the fields it writes stay in
   lattice units);

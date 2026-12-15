@@ -144,3 +144,70 @@ def test_refined_solver():
 
     low = lattiflow.RefinedSolver((32, 32), tau=0.505, device="cpu")
     assert levels(lattiflow.check(low), "tau") == ["warning"]
+
+
+def scalar_levels(diffusivity, shape=(32, 16)):
+    sim = channel(shape, tau=0.6)
+    sim.add_scalar(diffusivity)
+    report = lattiflow.check(sim)
+    for f in found(report, "scalar"):
+        assert f.value == pytest.approx(diffusivity) and f.fix and "scalar 0" in f.message
+    return levels(report, "scalar")
+
+
+@pytest.mark.parametrize("tau_s, expected", [
+    (0.505, ["warning"]),                            # below 0.51
+    (0.53, ["note"]),                                # 0.51 .. 0.55
+    (0.56, []),
+    (0.98, []),                                      # the most accurate value
+    (1.19, []),
+    (1.21, ["note"]),                                # above 1.2: error of a 32-cell wave above 1 %
+    (1.74, ["note"]),
+    (1.76, ["warning"]),                             # above 1.75: above 5 %
+])
+def test_scalar_diffusivity(tau_s, expected):
+    # tau_s = 1/2 + D / c_s^2 with c_s^2 = 1/3 in 2D and 1/4 in 3D
+    assert scalar_levels((tau_s - 0.5) / 3) == expected
+    assert scalar_levels((tau_s - 0.5) / 4, shape=(16, 16, 8)) == expected
+
+
+def test_scalar_diffusivity_messages_and_several_scalars():
+    sim = channel(tau=0.6)
+    sim.add_scalar(0.16)                             # fine
+    sim.add_scalar(0.5)                              # too large
+    sim.add_scalar(0.001)                            # too small
+    report = lattiflow.check(sim)
+    assert [f.check for f in report] == ["scalar", "scalar", "memory"]
+    large, small = found(report, "scalar")
+    assert large.level == "warning" and large.value == pytest.approx(0.5)
+    assert "scalar 1" in large.message and "above 0.417" in large.message
+    assert "tau_s = 2" in large.message and "5 %" in large.message
+    assert "lower the lattice velocity" in large.fix and "fewer cells" in large.fix
+    assert small.level == "warning" and small.value == pytest.approx(0.001)
+    assert "scalar 2" in small.message and "below 0.00333" in small.message
+    assert "more cells" in small.fix and "higher lattice velocity" in small.fix
+
+
+def test_scalar_diffusivity_of_a_simulation():
+    def build(lattice_velocity):
+        sim = lattiflow.Simulation(size=(4e-3, 1e-3), length=1e-3, cells=16, velocity=0.01,
+                                   viscosity=1e-6, density=1000.0, periodic=(True, False),
+                                   lattice_velocity=lattice_velocity, device="cpu")
+        sim.add_scalar(2.0e-6)                       # m^2/s
+        return sim
+    assert found(lattiflow.check(build(0.05)), "scalar") == []        # D = 0.16
+    f, = found(lattiflow.check(build(0.09)), "scalar")                # D = 0.288
+    assert f.level == "note" and f.value == pytest.approx(0.288)
+
+
+def test_scalar_diffusivity_on_a_refined_grid():
+    # tau_s - 1/2 doubles with each level: 0.92 on level 0 and 1.34 on level 1
+    sim = lattiflow.RefinedSolver((32, 32), tau=0.6, device="cpu")
+    sim.add_scalar(0.14)
+    assert found(lattiflow.check(sim), "scalar") == []                # before build(): level 0
+    wall = sim.add_boundary("wall")
+    sim.build(geometry=lambda x, y: np.where((y < 1) | (y > 31), wall, 0),
+              refine=[((8, 8), (24, 24), 1)])
+    f, = found(lattiflow.check(sim), "scalar")
+    assert f.level == "note" and f.value == pytest.approx(0.14)
+    assert "tau_s = 1.34 on the finest level (1)" in f.message and "above 0.117" in f.message
