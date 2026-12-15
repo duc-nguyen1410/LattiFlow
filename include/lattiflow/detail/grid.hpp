@@ -8,6 +8,9 @@
 #include <cstddef>
 #include <limits>
 #include <type_traits>
+#if defined(__SSE2__) || defined(_M_X64)
+#include <xmmintrin.h>
+#endif
 
 namespace lattiflow::detail {
 
@@ -25,6 +28,33 @@ class SteadyTimer {
 
  private:
   std::chrono::steady_clock::time_point t0_ = std::chrono::steady_clock::now();
+};
+
+// While one of these exists, the CPU threads treat numbers below the smallest
+// normal value (1.2e-38 in single precision) as zero. Arithmetic on such
+// "denormal" numbers is many times slower on x86, and the edge of a diffusing
+// scalar is full of them: a dye between 0 and 1 ran four times slower. The
+// earlier mode comes back at the end, so the caller's own arithmetic (NumPy)
+// keeps its denormal numbers.
+class FlushDenormals {
+ public:
+#if defined(__SSE2__) || defined(_M_X64)
+  FlushDenormals() : old_(_mm_getcsr()) { set(old_ | 0x8040u); }  // flush to zero, denormals are zero
+  ~FlushDenormals() { set(old_); }
+
+ private:
+  static void set(unsigned int csr) {
+#if defined(_OPENMP)
+#pragma omp parallel
+#endif
+    _mm_setcsr(csr);
+  }
+  unsigned int old_;
+#else
+  FlushDenormals() {}
+#endif
+  FlushDenormals(const FlushDenormals&) = delete;
+  FlushDenormals& operator=(const FlushDenormals&) = delete;
 };
 
 // Free memory on the device that Exec runs on (max size_t if unknown).

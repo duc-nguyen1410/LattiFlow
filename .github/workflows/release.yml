@@ -49,8 +49,8 @@ jobs:
           name: wheels
           path: wheelhouse/*.whl
 
-  # Experiment: a wheel for Windows itself (Microsoft compiler, Kokkos with C++ threads).
-  # Not uploaded, and a failure here does not stop the release.
+  # A wheel for Windows itself (Microsoft compiler, Kokkos with C++ threads), Python 3.12 and
+  # newer. A failure here does not stop the release: the wheel is then left out.
   wheels-windows:
     runs-on: windows-latest
     continue-on-error: true
@@ -63,12 +63,12 @@ jobs:
           CIBW_TEST_COMMAND: pytest -q -p no:cacheprovider {project}/python/tests
       - uses: actions/upload-artifact@v4
         with:
-          name: wheels-windows-experiment
+          name: wheels-windows
           path: wheelhouse/*.whl
 
   pypi:
     if: inputs.publish && startsWith(github.ref, 'refs/tags/v')
-    needs: [sdist, wheels]
+    needs: [sdist, wheels, wheels-windows]
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
@@ -77,6 +77,6 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: dist/
-          pattern: "{sdist,wheels}"
+          pattern: "{sdist,wheels,wheels-windows}"
           merge-multiple: true
       - uses: pypa/gh-action-pypi-publish@release/v1

@@ -479,6 +479,7 @@ class KokkosSolver final : public Solver {
   void run(int steps) override {
     if (steps < 0) throw std::invalid_argument("lattiflow::run: steps must be >= 0");
     Kokkos::fence();
+    const FlushDenormals flush;
     const SteadyTimer timer;
     advance_sampled(steps);
     Kokkos::fence();

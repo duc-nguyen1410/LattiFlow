@@ -79,6 +79,9 @@ All notable changes to Lattiflow are listed here. The format follows
 - Ready-made wheels on PyPI for Linux (x86-64, also under WSL2), Python 3.10 and newer:
   `pip install lattiflow` needs no compiler, no conda and no Kokkos. CPU build (OpenMP), Kokkos 5.1.0
   inside. The workflow `release.yml` builds them and runs the Python tests on each.
+- A wheel for Windows itself (x86-64, Python 3.12 and newer), built with the Microsoft compiler and
+  Kokkos with C++ threads in place of OpenMP. It passes the Python tests on a Windows machine of the
+  build service; its speed has not been measured.
 
 ### Changed
 - `pip install` from the source package now downloads Kokkos 5.1.0 and builds it into the module
@@ -92,6 +95,13 @@ All notable changes to Lattiflow are listed here. The format follows
 ### Fixed
 - 0.1.0: `pip install lattiflow` on a machine with an NVIDIA GPU and conda's CUDA build of Kokkos
   stopped with "Could not find `nvcc`". The default pip build no longer looks for an installed Kokkos.
+- CPU: a scalar with values next to exact zeros (a dye between 0 and 1, for example) ran about four
+  times slower in single precision, because the edge of the scalar fills with denormal numbers
+  (below 1.2e-38). During a run the CPU threads now treat such numbers as zero; the earlier mode is
+  restored after the run. `examples/cylinder.py` (800 x 200 cells, 8 threads) ran at 20 MLUPS with the
+  dye against 91 without it; now the two run at the same speed (43 and 45 MLUPS in one test on a
+  busy machine).
+  Results change only in values below 1.2e-38 (single) or 2.2e-308 (double).
 
 ## 0.1.0 (2026-12-14)
 

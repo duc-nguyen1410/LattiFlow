@@ -67,6 +67,12 @@ add_library(lattiflow::lattiflow ALIAS lattiflow)
 target_include_directories(lattiflow PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
 target_compile_features(lattiflow PUBLIC cxx_std_20)
+if(MSVC)
+  # The template instances exceed the default section limit of an object file; M_PI
+  # needs _USE_MATH_DEFINES with the Microsoft headers.
+  target_compile_options(lattiflow PUBLIC /bigobj)
+  target_compile_definitions(lattiflow PUBLIC _USE_MATH_DEFINES)
+endif()
 target_link_libraries(lattiflow PRIVATE Kokkos::kokkos)
 
 # Tune the CPU (OpenMP) kernels for the build machine.
@@ -142,7 +148,10 @@ endif()
 # CMake build the package is assembled in <build>/python so tests can import
 # it; `pip install .` (scikit-build-core) installs it properly.
 if(LATTIFLOW_BUILD_PYTHON)
-  find_package(Python 3.9 COMPONENTS Interpreter Development.Module)
+  # Development.SABIModule (Python 3.12 and newer) lets nanobind build against the stable
+  # ABI, so that one wheel serves every later Python version.
+  find_package(Python 3.9 COMPONENTS Interpreter Development.Module
+               OPTIONAL_COMPONENTS Development.SABIModule)
   if(Python_FOUND)
     execute_process(
       COMMAND "${Python_EXECUTABLE}" -m nanobind --cmake_dir
