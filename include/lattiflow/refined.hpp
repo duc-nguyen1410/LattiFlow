@@ -227,6 +227,12 @@ class RefinedSolver {
   // minus the marker forces plus the inertia of the enclosed fluid, as
   // Solver::boundary_force, averaged over the 2^L steps of the body's level
   // in the last level-0 step.
+  // `id` may also be a boundary id of the build() geometry (a channel wall,
+  // a staircase body): the force and torque by momentum exchange over the
+  // links between fluid cells and cells of that id, as Solver::boundary_force,
+  // summed over every level (each link on the level of its fluid cell) from
+  // the populations at the end of the last level-0 step. Not correct on slip
+  // walls, as for Solver. Any other id: std::invalid_argument.
   virtual std::array<double, 6> boundary_force(CellId id,
                                                std::array<double, 3> centre = {0.0, 0.0, 0.0}) const = 0;
   virtual void set_body_motion(CellId id, std::array<double, 3> velocity,

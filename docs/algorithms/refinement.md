@@ -19,6 +19,7 @@ solver class (setup, level loop, output on a chosen level).
 | coarse ↔ fine: interpolation, restriction, rescaling | `level_coupling.hpp` | [level_coupling.md](level_coupling.md) |
 | one level's stream + collide | `refined_step.hpp` | [refined_step.md](refined_step.md) |
 | density / velocity / scalar of a block cell | `refined_output.hpp` | [refined_output.md](refined_output.md) |
+| force and torque on a bounce-back wall, one level | `refined_force.hpp` | [momentum_exchange.md](momentum_exchange.md) |
 
 ## Blocks, levels, halos
 
@@ -77,6 +78,7 @@ side: [level_coupling.md](level_coupling.md).
 | `level_values()`, `level_box()` | raw data per level for VTK ([vtk.md](vtk.md)) |
 | `device_*(level)`, `probe(cells, level)`, `run_probes()` | zero-copy views of one level and point probes ([refined_output.md](refined_output.md)) |
 | `total_mass()` | $\sum_L 2^{-dL}\sum_{\text{fluid}}\sum_i f_i$ |
+| `boundary_force()` | IBM body: `RefinedIbm::force()`; wall id: $\sum_L 2^{-(d-1)L}$ × the link sum of level $L$ ([momentum_exchange.md](momentum_exchange.md)) |
 
 ## Debugging tips
 

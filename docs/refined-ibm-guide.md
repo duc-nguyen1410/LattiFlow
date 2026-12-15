@@ -381,6 +381,10 @@ is still a cell id in the `build()` geometry function (with
 `refine_near={id: level}` for the wall); `add_geometry()` on the refined
 solver is only for IBM bodies (`method="ibm"` or `"auto"`), and
 `"interpolated"`/`"staircase"` raise an error that says so.
+`boundary_force(id, centre)` returns the force and torque on such a body too,
+by momentum exchange over its links as on `Solver`
+([grid refinement](user-guide/grid-refinement.md)): the value at the end of
+the last level-0 step, in level-0 units.
 
 ## 5. Validation
 
@@ -592,7 +596,10 @@ cell of length). To compare with a uniform grid of the fine resolution,
 multiply the uniform force by $2^{-L(d-1)}$, or compare coefficients with $D$
 in the units of each grid. The uniform `Solver` reports the force of its last
 step; the refined one the mean over the $2^L$ substeps of the last level-0
-step: average the uniform force over the same substeps.
+step: average the uniform force over the same substeps. This holds for IBM
+bodies. For a bounce-back wall of the `build()` geometry the refined solver
+reports the force at the end of the last level-0 step, like `Solver`: compare
+it with the uniform force of the same time.
 
 **Noise at start-up.** A sudden start or an impulsive change of velocity
 sends sound waves; in a periodic or closed box they bounce around for many
