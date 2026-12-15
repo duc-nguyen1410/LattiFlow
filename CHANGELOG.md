@@ -54,6 +54,8 @@ All notable changes to Lattiflow are listed here. The format follows
   `ibm`). `ctest` still runs every test; `ctest -LE long` runs the short set.
 
 ### Changed
+- `Simulation.add_geometry(shape, ...)` is the name of the call that adds a body in the SI-units
+  interface, the same name as on `Solver` and `RefinedSolver`. The earlier name `add_body` still works.
 - Python error messages for combinations that are not supported now name the combination and say
   what to use instead: `unsteady_adjoint` with scalar objective terms; `ecs.tangent`,
   `ecs.vector_jacobian` and `ecs.optimal_perturbation` on a solver with scalars; the sum of two

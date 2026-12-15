@@ -103,7 +103,7 @@ sim = lattiflow.Simulation(
 sim.set_boundary("x-", "velocity", velocity=(0.01, 0.0))   # inlet (m/s)
 sim.set_boundary("x+", "pressure", pressure=0.0)           # outlet (Pa)
 sim.set_velocity((0.01, 0.0))                              # initial velocity (m/s)
-cylinder = sim.add_body(lattiflow.circle(centre=(0.05, 0.0255), radius=0.005))
+cylinder = sim.add_geometry(lattiflow.circle(centre=(0.05, 0.0255), radius=0.005))
 print(sim)                    # the cell size, time step and relaxation time it chose
 
 sim.run(time=60.0)            # seconds

@@ -119,7 +119,7 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `set_boundary(face, kind, velocity, pressure, slip_length)` | m/s, Pa, m | `add_boundary` and `geometry` |
 | `set_body_force(acceleration=...)` or `(pressure_gradient=...)` | m/s² or Pa/m | `body_force` |
 | `set_velocity(u)` | m/s | `set_uniform`, `set_fields` |
-| `add_body(shape, scale, offset, method)` | m | `add_geometry` (resting bodies) |
+| `add_geometry(shape, scale, offset, method)` (earlier name: `add_body`) | m | `add_geometry` (resting bodies) |
 | `run(time=...)` or `run(steps=...)` | s | `run` |
 | `time` | s | `time_step` |
 | `coordinates()` | m | |
@@ -147,7 +147,7 @@ bodies.
 force replaces, pointing the way the flow is pushed. The two are the same
 force: `pressure_gradient = density × acceleration`.
 
-**Bodies.** `add_body` takes a polygon in 2D (`lattiflow.circle(centre,
+**Bodies.** `add_geometry` takes a polygon in 2D (`lattiflow.circle(centre,
 radius)` with metres) and an STL file or mesh in 3D; `scale=1e-3` reads a
 file drawn in millimetres. It returns the id for `force(id)`.
 

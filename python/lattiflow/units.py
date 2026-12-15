@@ -381,7 +381,7 @@ class Simulation:
         """Set what one face of the box does; returns the boundary id.
 
         Where two faces meet, walls take the edge cells. Call before
-        :meth:`add_body`. Calling again for the same face changes it.
+        :meth:`add_geometry`. Calling again for the same face changes it.
 
         Parameters
         ----------
@@ -453,10 +453,11 @@ class Simulation:
         full[(slice(None),) + self._inner] = v
         self.solver.set_fields(1.0, full)
 
-    def add_body(self, shape, scale: float = 1.0, offset=0.0, method: str = "auto") -> int:
+    def add_geometry(self, shape, scale: float = 1.0, offset=0.0, method: str = "auto") -> int:
         """Add a resting solid body and return its id (for :meth:`force`).
 
         Call after :meth:`set_boundary`. Moving bodies: ``solver.add_geometry``.
+        The same call was named ``add_body`` before; that name still works.
 
         Parameters
         ----------
@@ -479,6 +480,8 @@ class Simulation:
         self._bodies = True
         return self.solver.add_geometry(shape, scale=scale / dx,
                                         offset=list(off / dx + self.origin), method=method)
+
+    add_body = add_geometry  # the earlier name of the same call
 
     def force(self, id: int) -> _np.ndarray:
         """Force of the fluid on boundary or body ``id``, ``dim`` components.

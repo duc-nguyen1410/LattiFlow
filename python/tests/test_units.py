@@ -164,7 +164,8 @@ def test_simulation_is_bit_identical_to_solver():
     sim.set_boundary("x-", "velocity", velocity=(U, 0.0))
     sim.set_boundary("x+", "pressure", pressure=0.02)
     sim.set_velocity((U, 0.0))
-    body = sim.add_body(lattiflow.circle(c, r))
+    body = sim.add_geometry(lattiflow.circle(c, r))
+    assert lattiflow.Simulation.add_body is lattiflow.Simulation.add_geometry  # the earlier name
     sim.run(steps=400)
 
     un = sim.units
