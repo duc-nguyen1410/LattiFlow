@@ -7,6 +7,42 @@ All notable changes to Lattiflow are listed here. The format follows
 ## Unreleased (towards 0.3.0)
 
 ### Added
+- Refined grids are set up with the inputs of a uniform grid plus one argument, `refine=`: a list
+  of boxes `(lower corner, upper corner, level)`. The same script without `refine=` is the uniform
+  run. Guide: [docs/user-guide/grid-refinement.md](docs/user-guide/grid-refinement.md), with the
+  tables of what works; tests: `python/tests/test_simulation_refined.py`; example:
+  `examples/cylinder_refined_si.py`.
+  - `lattiflow.Simulation(..., refine=[...])`, in your own units (SI or dimensionless). Boxes are
+    in the coordinates of the domain; `cells` counts the cells of the coarsest level. Boundaries,
+    body force, gravity, the initial velocity (one vector), bodies, scalars with buoyancy, `run`,
+    `force` and the fields work as on a uniform grid. `velocity()`, `pressure()`, `density()`,
+    `scalar(i)` and `coordinates()` are on the uniform grid of the finest level, or of `level=`.
+    `print(sim)` gives cell size, time step, relaxation time, cells and region of every level;
+    new: `sim.tau(level)`, `sim.cell_size(level)`, `sim.levels`, `sim.blocks`. A resting body of
+    `add_geometry` is a staircase wall at the resolution of its level (the interpolated wall is not
+    on refined grids yet); `method="ibm"` works. The grid is filled up to whole blocks with
+    boundary layers outside the domain; a periodic axis must be a multiple of the block size.
+    Not yet on a refined grid, each with an error that names the call: `set_sponge`,
+    `set_scalar_source`, `set_velocity` with an array, `add_geometry(method="interpolated")`.
+  - `lattiflow.Solver(shape, ..., refine=[...])`, in lattice units: returns a `RefinedSolver` set
+    up from the inputs of `Solver` (`add_boundary`, `sim.geometry = ids`, `add_geometry`,
+    `set_uniform`, `body_force`, scalars, `run`, the field getters). The blocks are created at the
+    first run or read, so the calls come in the order of a uniform script; no `build()`. Without
+    `refine` the call is the uniform `Solver` as before. A call of `Solver` that a refined grid
+    lacks raises `NotImplementedError`: "Solver.<name> is not available on a refined grid yet".
+  - `RefinedSolver`: `build(geometry=...)` and the new `geometry` property take an id array on the
+    level-0 grid, the form of `Solver.geometry`, besides the function;
+    `add_geometry(shape, method="staircase")` adds a resting body as a wall (the cells of every
+    level whose centre is inside) and returns its id for `boundary_force`; the constructor takes
+    `refine=`. Existing calls are unchanged.
+  - Checked: without boxes `Simulation` and `Solver` give the uniform run (velocity, density and
+    pressure bit for bit in double precision; the force to 1.4·10⁻¹⁴ relative, a sum taken block
+    by block); with boxes they equal the same case written by hand on `RefinedSolver` with
+    `build()` in lattice units, bit for bit. Cylinder at Re = 100 for 150 D/U, staircase wall,
+    refined (10 coarse cells per diameter) against the uniform grid as fine at the cylinder: drag
+    coefficient 2.1304 against 2.1306 with 20 cells per diameter and 2.0915 against 2.0971 with
+    40; Strouhal number 0.2367 against 0.2371 and 0.2382 against 0.2389
+    ([runs](docs/user-guide/cylinder_refined_si_runs.txt)).
 - Refined grids: `RefinedSolver.boundary_force(id, centre)` (C++ and Python) returns the force and
   torque on bounce-back boundaries of the `build()` geometry (channel walls, a moving lid, a
   staircase body) by momentum exchange, as `Solver.boundary_force` does. Before, it worked for

@@ -38,6 +38,60 @@ is inaccurate or unstable, and builds the solver. The
 [physical units guide](../units-guide.md) explains what it wraps and how the
 conversion works.
 
+## The same flow on a refined grid
+
+One more argument, `refine=`, puts finer cells where they are needed: a list
+of boxes `(lower corner, upper corner, level)` in the coordinates of the
+domain. Level 1 halves the cell size, level 2 halves it again. `cells` is
+then the resolution of the coarsest level; everything else is given and read
+as before:
+
+```python
+import lattiflow
+
+Re = 100.0                      # Reynolds number = U D / viscosity, with U = D = 1 below
+
+sim = lattiflow.Simulation(
+    x=(-5, 15), y=(-2.5, 2.5),  # domain: (min, max) along each axis
+    length=1.0, cells=10,       # 10 cells across the diameter on the coarsest level
+    velocity=1.0,
+    viscosity=1.0 / Re,
+    density=1.0,
+    periodic=(False, False),
+    refine=[((-1.5, -1.5), (12.0, 1.5), 1),    # (lower corner, upper corner, level): the wake
+            ((-1.0, -1.0), (1.5, 1.0), 2)])    # level 2 around the cylinder
+sim.set_boundary("x-", "velocity", velocity=(1.0, 0.0))    # inlet
+sim.set_boundary("x+", "pressure", pressure=0.0)           # outlet
+sim.set_velocity((1.0, 0.05))
+cylinder = sim.add_geometry(lattiflow.circle(centre=(0.0, 0.0), radius=0.5))
+print(sim)                    # one line per level: cell size, time step, relaxation time, region
+
+sim.run(time=20.0)
+drag, lift = sim.force(cylinder)                           # per unit length of cylinder
+print(f"t = {sim.time:.1f}: drag coefficient {2 * drag:.3f}, lift coefficient {2 * lift:+.3f}")
+u = sim.velocity()            # on the uniform grid of the finest level
+x, y = sim.coordinates()      # the cell centres of that grid
+u0 = sim.velocity(level=0)    # on the grid of `cells`
+print(u.shape, x.shape, y.shape, u0.shape, sim.cell_size())
+```
+
+```text
+lattiflow.Simulation(x=(-5, 15), y=(-2.5, 2.5) m, cells=(200, 50) on level 0, levels=3, Units(dx=0.1 m, dt=0.005 s, rho0=1 kg/m^3, tau=0.515, lattice velocity=0.05 (Mach 0.0866), Re=100), device='cpu')
+  refined grid: 3 level(s), 172 blocks of 16 x 16 cells, 44032 cells (the uniform grid of level 2 would have 212992)
+  level 0: cell size 0.1 m (10 cells across length), time step 0.005 s, tau 0.515, 7168 cells
+  level 1: cell size 0.05 m (20 cells across length), time step 0.0025 s, tau 0.53, 20480 cells within x=(-2.2, 12.2), y=(-2.5, 2.5) m
+  level 2: cell size 0.025 m (40 cells across length), time step 0.00125 s, tau 0.56, 16384 cells within x=(-1.4, 1.8), y=(-1.6, 1.6) m
+  boundary layers added outside the domain to fill whole blocks (level-0 cells; they hold no fluid): x: 3 below, 3 above; y: 6 below, 6 above
+t = 20.0: drag coefficient 1.789, lift coefficient -0.376
+(2, 800, 200) (800,) (200,) (2, 200, 50) 0.025
+```
+
+The cylinder has 40 cells across its diameter here, on 44 032 cells; the
+uniform grid with 40 cells per diameter has 162 004. On a refined grid the cylinder is a
+staircase of wall cells at the resolution of the level around it. The
+[grid refinement guide](../user-guide/grid-refinement.md) explains the
+blocks and lists what a refined grid does not have yet.
+
 ## The lower level: lattice units
 
 `Simulation` is a front end over `Solver`, which works in lattice units: the

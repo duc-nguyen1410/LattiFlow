@@ -488,6 +488,17 @@ class Simulation:
         return [(level, tuple(l0 + (c - o) * dx for c, l0, o in zip(lo, self.lower, self.origin)),
                  size * dx) for level, lo, size in self.solver.blocks]
 
+    def level_map(self, level: int | None = None) -> _np.ndarray:
+        """The refinement level that covers each cell of the arrays of the
+        getters: shape as :meth:`pressure`, on the uniform grid of the
+        finest level or of ``level``. It shows the region that was refined.
+        All zeros on a uniform grid."""
+        if not self._refined:
+            self._level(level)
+            return _np.zeros(self.shape, dtype=_np.int32)
+        level = self._level(level)
+        return self._cells(self.solver.level_map(level), level)
+
     def __repr__(self) -> str:
         box = ", ".join(f"{a}=({lo:g}, {lo + s:g})"
                         for a, lo, s in zip("xyz", self.lower, self.size))

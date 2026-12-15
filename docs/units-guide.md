@@ -6,10 +6,12 @@ about 1.7 times the lattice speed of sound, and the run fails. The module
 `lattiflow.units` lets you give metres, seconds, kilograms and pascals
 instead:
 
-- `lattiflow.Simulation` is a front end over the uniform `Solver`, in 2D and
+- `lattiflow.Simulation` is a front end over `Solver`, in 2D and
   3D. You give the size of the domain, the resolution, the fluid and a
   reference velocity; it chooses the cell size and the time step, checks
-  them, builds the solver and returns results in SI units.
+  them, builds the solver and returns results in SI units. With one more
+  argument, `refine=`, the grid is refined in boxes
+  ([refined grids](#refined-grids) below).
 - `lattiflow.Units` is the conversion alone, for use with `Solver` or
   `RefinedSolver` directly.
 
@@ -132,6 +134,12 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `coordinates()` | m | |
 | `velocity()`, `pressure()`, `density()` | m/s, Pa, kg/m³ | `velocity`, `density` |
 | `force(id)` | N (3D), N/m (2D) | `boundary_force` |
+| `tau(level)`, `cell_size(level)`, `levels`, `blocks` | no unit, m | the grid: one level and no blocks unless `refine=` is given |
+
+All of these work on a refined grid (`refine=`) too, except
+`set_scalar_source`, `set_sponge`, `set_velocity` with an array and
+`add_geometry` with `method="interpolated"`, which raise an error there that
+says so ([refined grids](#refined-grids)).
 
 **Boundaries.** An axis is periodic unless `periodic` says otherwise. The two
 faces of a non-periodic axis are resting walls until `set_boundary` changes
@@ -340,6 +348,38 @@ reaches the outlet. The scheme, its accuracy and the limit on the rate
 (`rate * dt` below 2) are in
 [scalar source terms and sponge layers](source-sponge-guide.md).
 
+### Refined grids
+
+`refine=` is the one extra input of a refined run: a list of boxes
+`(lower corner, upper corner, level)` in the coordinates of the domain.
+Level 1 halves the cell size inside the box, level 2 halves it again; each
+level also halves its time step. `cells` then counts the cells of the
+coarsest level across `length`. Every other argument and method keeps its
+name, meaning, unit and default, and the same script without `refine=` is
+the uniform run:
+
+```python
+import lattiflow
+
+sim = lattiflow.Simulation(
+    x=(-5, 15), y=(-2.5, 2.5), length=1.0, cells=10, velocity=1.0,
+    viscosity=1.0 / 100.0, density=1.0, periodic=(False, False),
+    refine=[((-1.5, -1.5), (12.0, 1.5), 1),    # (lower corner, upper corner, level)
+            ((-1.0, -1.0), (1.5, 1.0), 2)])
+print(sim)                       # cell size, time step, relaxation time and region of each level
+u = sim.velocity()               # on the uniform grid of the finest level, shape (2, 800, 200)
+x, y = sim.coordinates()         # the cell centres of that grid
+u0 = sim.velocity(level=0)       # on the grid of `cells`, shape (2, 200, 50)
+```
+
+The fields come on the uniform grid of the finest level over the whole
+domain, converted as on a uniform grid; `level=` gives the grid of another
+level. A resting body of `add_geometry` is a staircase wall at the
+resolution of the level around it, because the wall at its exact position is
+not available on a refined grid yet. The complete script, what `print(sim)`
+shows, and the table of what works are in the
+[grid refinement guide](user-guide/grid-refinement.md).
+
 ### Equations in your own units
 
 The numbers do not have to be in SI units. They only have to belong to one
@@ -424,6 +464,10 @@ The front end checks its choice when it is built, and `Units` does the same:
 | lattice velocity above 0.1 | warning (`UnitsWarning`) | lower `lattice_velocity`; the compressibility error grows like its square |
 | τ below 0.51 | warning | more `cells` or a higher `lattice_velocity`; or `collision="trt"`, `"hrr"`, or `smagorinsky=0.17` ([collision guide](collision-guide.md)) |
 | τ above 2 | warning | lower `lattice_velocity` or fewer `cells` |
+| refined grid: τ above 2 on the finest level | warning that names the finest and the coarsest value | lower `lattice_velocity`, fewer `cells` or fewer levels; or `collision="trt"` |
+
+On a refined grid the checks above apply to the coarsest level, which has
+the smallest τ. Level L has τ − ½ larger by the factor 2^L (`sim.tau(L)`).
 
 τ − ½ = 3 × `lattice_velocity` × `cells` / Re, so a high Reynolds number needs
 many cells across `length`. The limits on τ are the same for every collision
@@ -443,8 +487,10 @@ Reach these through `sim.solver`, the ordinary `Solver`, in lattice units;
 - post-processing, probes, statistics and VTK output (`VtkSeries` takes
   `spacing=sim.units.dx` and `dt=sim.units.dt`; the fields it writes stay in
   lattice units);
-- the adjoint and exact coherent structures;
-- `RefinedSolver`.
+- the adjoint and exact coherent structures.
+
+With `refine=`, `sim.solver` is the `RefinedSolver` that
+`Solver(..., refine=...)` returns, in lattice units of the coarsest level.
 
 The grid of `sim.solver` has one extra layer of boundary cells on each side
 of a non-periodic axis. The point (0, 0) of the domain is at the lattice
