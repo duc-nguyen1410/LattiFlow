@@ -10,7 +10,7 @@ units:
 import lattiflow
 
 sim = lattiflow.Simulation(
-    size=(0.2, 0.05),         # channel: length and height (m)
+    x=(0, 0.2), y=(0, 0.05),  # domain: (min, max) along each axis (m)
     length=0.01, cells=20,    # 20 cells across the cylinder diameter (m)
     velocity=0.01,            # reference velocity (m/s)
     viscosity=1e-6,           # kinematic viscosity of water (m^2/s)

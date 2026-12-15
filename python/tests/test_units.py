@@ -239,3 +239,26 @@ def test_setup_errors_say_what_to_change():
     with pytest.raises(ValueError, match="exactly one"):
         sim.set_body_force()
     assert lattiflow.Simulation is Simulation and lattiflow.Units is Units
+
+
+def test_domain_by_extent_is_the_same_flow_in_shifted_coordinates():
+    """x=(min, max), y=(min, max): same result as size=, with positions shifted by the minima."""
+    c, r = np.array([H, H / 2]), H / 8
+    kw = dict(length=H, cells=16, velocity=U, viscosity=NU, density=RHO,
+              periodic=(True, False), device="cpu")
+    a = Simulation(size=(2 * H, H), **kw)
+    b = Simulation(x=(-H, H), y=(-H / 2, H / 2), **kw)
+    assert b.lower == (-H, -H / 2) and b.size == a.size and b.shape == a.shape
+    ia = a.add_geometry(lattiflow.circle(c, r))
+    ib = b.add_geometry(lattiflow.circle(c + np.array(b.lower), r))
+    for s in (a, b):
+        s.set_velocity((U, 0.0))
+        s.solver.run(50)
+    assert np.array_equal(a.velocity(), b.velocity())
+    assert np.array_equal(a.force(ia), b.force(ib))
+    for xa, xb, lo in zip(a.coordinates(), b.coordinates(), b.lower):
+        assert np.allclose(xb, xa + lo, rtol=0, atol=1e-15)
+    for bad in (dict(), dict(size=(2 * H, H), x=(0, 2 * H)), dict(x=(0, 2 * H)),
+                dict(x=(H, 0), y=(0, H))):
+        with pytest.raises((TypeError, ValueError)):
+            Simulation(**bad, **kw)

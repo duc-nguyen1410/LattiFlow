@@ -26,7 +26,8 @@ is a parabola with 1 cm/s in the middle, so the Reynolds number is 10.
 import lattiflow
 
 sim = lattiflow.Simulation(
-    size=(0.5e-3, 1e-3),      # domain: 0.5 mm along x, 1 mm between the plates (m)
+    x=(0, 0.5e-3),            # domain: (min, max) along x (m)
+    y=(0, 1e-3),              # 1 mm between the plates (m)
     length=1e-3,              # reference length: the gap (m)
     cells=32,                 # cells across the reference length
     velocity=0.01,            # reference velocity: the largest speed expected (m/s)

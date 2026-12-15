@@ -259,8 +259,13 @@ class Simulation:
 
     Parameters
     ----------
+    x, y, z : (min, max)
+        Extent of the fluid domain along each axis (m), e.g. ``x=(0, 0.2),
+        y=(-0.025, 0.025)``. Without ``z`` the simulation is 2D. Positions
+        (bodies, :meth:`coordinates`) are in these coordinates.
     size : (Lx, Ly) or (Lx, Ly, Lz)
-        Size of the fluid domain (m). Two entries give a 2D simulation.
+        The other way to give the domain: its side lengths (m), with the
+        corner at 0 on every axis. Give either ``size`` or ``x, y[, z]``.
     length : float
         Reference length (m), e.g. a channel height or a body diameter: the
         length that ``cells`` resolves and that the Reynolds number uses.
@@ -294,10 +299,12 @@ class Simulation:
     solver : Solver
         The underlying solver, in lattice units, for everything not wrapped
         here. Its grid has one extra layer of boundary cells on each side of
-        a non-periodic axis: the point (0, 0) of the domain is the corner of
+        a non-periodic axis: the lower corner of the domain is the corner of
         the first fluid cell, at lattice position ``origin``.
+    lower : tuple of float
+        Position (m) of the domain's lower corner: the ``min`` of each axis.
     origin : tuple of int
-        Lattice position of the domain's corner (0, 0) in ``solver``: 1 along
+        Lattice position of the domain's lower corner in ``solver``: 1 along
         a non-periodic axis, 0 along a periodic one.
     shape : tuple of int
         Number of fluid cells along each axis (without the boundary layers).
@@ -308,10 +315,28 @@ class Simulation:
     exactly on the faces of ``size``.
     """
 
-    def __init__(self, size, length: float, cells: int, velocity: float, viscosity: float,
-                 density: float, lattice_velocity: float = 0.05, periodic=None,
+    def __init__(self, size=None, length: float = None, cells: int = None,
+                 velocity: float = None, viscosity: float = None, density: float = None,
+                 lattice_velocity: float = 0.05, periodic=None, *, x=None, y=None, z=None,
                  **solver_options):
-        size = tuple(float(s) for s in size)
+        missing = [k for k, v in (("length", length), ("cells", cells), ("velocity", velocity),
+                                  ("viscosity", viscosity), ("density", density)) if v is None]
+        if missing:
+            raise TypeError("Simulation needs " + ", ".join(missing))
+        if (size is None) == (x is None and y is None and z is None):
+            raise TypeError("give the domain either as x=(min, max), y=(min, max)[, z=(min, max)] "
+                            "or as size=(Lx, Ly[, Lz]), in metres")
+        if size is None:
+            if x is None or y is None:
+                raise TypeError("the domain needs x=(min, max) and y=(min, max); z is optional")
+            extent = [tuple(float(v) for v in a) for a in (x, y, z) if a is not None]
+            if any(len(a) != 2 or a[1] <= a[0] for a in extent):
+                raise ValueError("x, y and z must each be (min, max) with max > min, in metres")
+            self.lower = tuple(a[0] for a in extent)
+            size = tuple(a[1] - a[0] for a in extent)
+        else:
+            size = tuple(float(s) for s in size)
+            self.lower = (0.0,) * len(size)
         if len(size) not in (2, 3):
             raise ValueError("size must be (Lx, Ly) or (Lx, Ly, Lz), in metres")
         if "tau" in solver_options:
@@ -345,13 +370,16 @@ class Simulation:
                     doc="Physical time since the start (s).")
 
     def __repr__(self) -> str:
-        return (f"lattiflow.Simulation(size={self.size} m, cells={self.shape}, {self.units!r}, "
+        box = ", ".join(f"{a}=({lo:g}, {lo + s:g})"
+                        for a, lo, s in zip("xyz", self.lower, self.size))
+        return (f"lattiflow.Simulation({box} m, cells={self.shape}, {self.units!r}, "
                 f"device='{self.solver.device}')")
 
     def coordinates(self) -> tuple[_np.ndarray, ...]:
         """Cell-centre positions (m) along each axis: a tuple of 1D arrays
         ``(x, y)`` or ``(x, y, z)`` matching the arrays of the getters."""
-        return tuple((_np.arange(n) + 0.5) * self.units.dx for n in self.shape)
+        return tuple(lo + (_np.arange(n) + 0.5) * self.units.dx
+                     for n, lo in zip(self.shape, self.lower))
 
     # ---- boundaries -----------------------------------------------------------
     def _face(self, face):
@@ -465,7 +493,8 @@ class Simulation:
             2D: a polygon, array of shape (n, 2), e.g.
             ``lattiflow.circle(centre, radius)``; 3D: an STL file path, a
             :class:`Mesh` or ``(vertices, triangles)``. Coordinates in metres
-            after ``position = scale * coordinates + offset``.
+            after ``position = scale * coordinates + offset``, in the
+            coordinates of the domain (``x``, ``y``, ``z`` of the constructor).
         scale : float
             Metres per unit of the shape's coordinates (1e-3 for an STL file
             in millimetres). Default 1: the shape is in metres.
@@ -479,7 +508,8 @@ class Simulation:
         off = _np.broadcast_to(_np.asarray(offset, dtype=_np.float64), (self.dim,))
         self._bodies = True
         return self.solver.add_geometry(shape, scale=scale / dx,
-                                        offset=list(off / dx + self.origin), method=method)
+                                        offset=list((off - self.lower) / dx + self.origin),
+                                        method=method)
 
     add_body = add_geometry  # the earlier name of the same call
 
