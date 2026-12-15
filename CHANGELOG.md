@@ -7,6 +7,13 @@ All notable changes to Lattiflow are listed here. The format follows
 ## Unreleased (towards 0.3.0)
 
 ### Added
+- Example `examples/adjoint_shape.py`: shape optimization with the shape adjoint. A body of fixed
+  area in a channel at a Reynolds number of 5, held by immersed-boundary markers; the script checks
+  the adjoint derivative of the drag coefficient against a finite difference, then lowers the drag
+  with L-BFGS-B (22.46 to 16.79 with the defaults, about a minute on 8 CPU threads). `--gif PATH` saves the
+  shape per iteration. On the examples page under "Adjoint and optimization"; run briefly by
+  `python/tests/test_examples.py`. The animation of `examples/adjoint_bend.py` no longer cuts its
+  title and marks the iteration where `q` changes.
 - Refined grids: `RefinedSolver.boundary_force(id, centre)` (C++ and Python) returns the force and
   torque on bounce-back boundaries of the `build()` geometry (channel walls, a moving lid, a
   staircase body) by momentum exchange, as `Solver.boundary_force` does. Before, it worked for
