@@ -64,10 +64,6 @@ All notable changes to Lattiflow are listed here. The format follows
   field)` (scalar unit per second), `sponge_ramp(widths, rate)` (metres, 1/s) and
   `set_sponge(rate, velocity, scalars)`; before, they were reached through `Simulation.solver` in
   lattice units.
-- Dimensionless input: `Simulation.dimensionless(size, cells, reynolds=... or viscosity=...,
-  velocity=1)` builds a simulation of equations made dimensionless (reference length and speed,
-  density 1) and prints without metres, seconds and kilograms. `add_scalar(prandtl=...)` takes the
-  ratio viscosity / diffusivity instead of the diffusivity.
 
 ### Fixed
 - Python: an `NpzSeries` of a `RefinedSolver` stored the coordinates `x`, `y` (`z`) of the level-0

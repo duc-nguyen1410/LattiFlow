@@ -241,10 +241,7 @@ class Units:
                     f"cells (both lower tau).", UnitsWarning, stacklevel=3)
 
     def __repr__(self) -> str:
-        if getattr(self, "dimensionless", False):  # set by Simulation.dimensionless
-            s = f"Units(dimensionless, dx={self.dx:.6g}, dt={self.dt:.6g}"
-        else:
-            s = f"Units(dx={self.dx:.6g} m, dt={self.dt:.6g} s, rho0={self.rho0:.6g} kg/m^3"
+        s = f"Units(dx={self.dx:.6g} m, dt={self.dt:.6g} s, rho0={self.rho0:.6g} kg/m^3"
         if self.viscosity is not None:
             s += f", tau={self.tau:.6g}"
         if self.velocity is not None:
@@ -370,56 +367,6 @@ class Simulation:
             self._wall = self.solver.add_boundary("wall")
             self._paint()
 
-    @classmethod
-    def dimensionless(cls, size=None, cells: int = None, reynolds: float = None,
-                      viscosity: float = None, velocity: float = 1.0, length: float = 1.0,
-                      **options) -> "Simulation":
-        """A simulation of equations made dimensionless: no metres, seconds
-        or kilograms. Lengths are in units of your reference length, speeds
-        in units of your reference speed, times in length / speed, and the
-        density is 1 (pressures are in units of density times speed squared).
-
-        Parameters
-        ----------
-        size, x, y, z
-            The domain, as in the constructor, in reference lengths.
-        cells : int
-            Cells across one reference length.
-        reynolds : float
-            Reynolds number ``velocity * length / viscosity``. Give this or
-            ``viscosity``.
-        viscosity : float
-            The coefficient in front of the Laplacian in the momentum
-            equation, for equations scaled in another way: ``sqrt(Pr / Ra)``
-            in free-fall units, ``Pr`` in thermal-diffusion units.
-        velocity : float
-            The largest speed expected, in your units. Default 1. It fixes
-            the time step. In units where speeds are large (diffusive
-            scalings) give the estimate, e.g. ``sqrt(Ra * Pr)``.
-        length : float
-            Reference length in your units. Default 1.
-        **options
-            ``periodic``, ``lattice_velocity`` and the options of
-            :class:`Solver`, as in the constructor.
-
-        Everything else works as for a simulation in SI units; read "m" as
-        reference length and "s" as reference time in the other docstrings.
-        Scalars: ``add_scalar(prandtl=...)`` or ``add_scalar(diffusivity)``,
-        with ``buoyancy=`` for the coefficient in the momentum equation.
-        """
-        if cells is None:
-            raise TypeError("Simulation.dimensionless needs cells (per reference length)")
-        if (reynolds is None) == (viscosity is None):
-            raise TypeError("give exactly one of reynolds or viscosity")
-        if reynolds is not None:
-            if not reynolds > 0:
-                raise ValueError(f"reynolds must be positive, got {reynolds!r}")
-            viscosity = velocity * length / reynolds
-        sim = cls(size, length=length, cells=cells, velocity=velocity, viscosity=viscosity,
-                  density=1.0, **options)
-        sim.units.dimensionless = True
-        return sim
-
     dim = property(lambda self: len(self.shape), doc="2 or 3.")
     time = property(lambda self: self.solver.time_step * self.units.dt,
                     doc="Physical time since the start (s).")
@@ -427,8 +374,7 @@ class Simulation:
     def __repr__(self) -> str:
         box = ", ".join(f"{a}=({lo:g}, {lo + s:g})"
                         for a, lo, s in zip("xyz", self.lower, self.size))
-        m = "" if getattr(self.units, "dimensionless", False) else " m"
-        return (f"lattiflow.Simulation({box}{m}, cells={self.shape}, {self.units!r}, "
+        return (f"lattiflow.Simulation({box} m, cells={self.shape}, {self.units!r}, "
                 f"device='{self.solver.device}')")
 
     def coordinates(self) -> tuple[_np.ndarray, ...]:
@@ -667,9 +613,9 @@ class Simulation:
     add_body = add_geometry  # the earlier name of the same call
 
     # ---- scalars -----------------------------------------------------------------
-    def add_scalar(self, diffusivity: float = None, initial: float = 0.0,
+    def add_scalar(self, diffusivity: float, initial: float = 0.0,
                    expansion: float = 0.0, reference: float = 0.0,
-                   buoyancy=None, prandtl: float = None) -> int:
+                   buoyancy=None) -> int:
         """Add a scalar carried by the flow (temperature, concentration,
         dye): dC/dt + u.grad C = diffusivity lap C. Returns its index (0, 1,
         ...; at most 4), for :meth:`scalar`, :meth:`set_scalar` and the
@@ -681,11 +627,7 @@ class Simulation:
         Parameters
         ----------
         diffusivity : float
-            Diffusivity (m²/s). Give this or ``prandtl``.
-        prandtl : float
-            Instead of the diffusivity: the ratio viscosity / diffusivity,
-            the Prandtl number of a temperature or the Schmidt number of a
-            concentration.
+            Diffusivity (m²/s).
         initial : float
             Value everywhere at the start. Default 0.
         expansion, reference : float
@@ -705,12 +647,6 @@ class Simulation:
             in diffusive units. The vectors of all scalars must lie on one
             line (same or opposite direction).
         """
-        if (diffusivity is None) == (prandtl is None):
-            raise TypeError("add_scalar needs exactly one of diffusivity or prandtl")
-        if prandtl is not None:
-            if not prandtl > 0:
-                raise ValueError(f"prandtl must be positive, got {prandtl!r}")
-            diffusivity = self.units.viscosity / prandtl
         if buoyancy is not None:
             expansion = self._expansion_from(buoyancy, expansion)
         i = self.solver.add_scalar(float(self.units.to_lattice(diffusivity, "viscosity")),

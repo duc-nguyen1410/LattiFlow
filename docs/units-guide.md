@@ -123,11 +123,9 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `add_geometry(shape, scale, offset, method)` (earlier name: `add_body`) | m | `add_geometry` (resting bodies) |
 | `add_scalar(diffusivity, initial, expansion, reference)` | m²/s, the scalar's unit, 1 over that unit | `add_scalar` |
 | `add_scalar(diffusivity, buoyancy=...)` | m/s² per unit of the scalar: the vector in front of the scalar in the momentum equation | `add_scalar` and `gravity` |
-| `add_scalar(prandtl=...)` | instead of the diffusivity: viscosity / diffusivity (Prandtl or Schmidt number) | `add_scalar` |
 | `set_gravity(gravity)` | m/s² | `gravity` |
 | `set_scalar_source(i, rate, velocity, field)` | scalar unit per second; `velocity` in scalar unit per metre | `set_scalar_source` |
 | `sponge_ramp(widths, rate)`, `set_sponge(rate, velocity, scalars)` | m and 1/s; m/s; the scalar's unit | `sponge_ramp`, `set_sponge` |
-| `Simulation.dimensionless(size, cells, reynolds or viscosity, velocity)` | your own units: reference length, reference speed, density 1 | the constructor |
 | `set_scalar(values, i)`, `scalar(i)` | the scalar's unit | `set_scalar`, `scalar` |
 | `run(time=...)` or `run(steps=...)` | s | `run` |
 | `time` | s | `time_step` |
@@ -410,13 +408,6 @@ The same case with the diffusive row of the table (`viscosity=Pr`,
 `velocity=sqrt(Ra Pr)`, `buoyancy=(0, Ra Pr)` and `sim.run(time=60 /
 sqrt(Ra Pr))`) prints the same Nusselt number, 2.6462, and the same largest
 speed, 0.3632 free-fall speeds.
-
-A shorthand exists for those who prefer it:
-`lattiflow.Simulation.dimensionless(size, cells, reynolds=...)` (or
-`viscosity=...`) sets length, speed and density to 1 and prints without
-metres, seconds and kilograms, and `add_scalar(prandtl=...)` takes the ratio
-viscosity / diffusivity. The examples of this documentation do not use it:
-they state every coefficient.
 
 Several scalars: give each its own diffusivity and its own vector, for
 example `buoyancy=(0, 1)` for temperature and `buoyancy=(0, -1 / R)` for
