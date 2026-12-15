@@ -475,3 +475,34 @@ def test_runner_repr(tmp_path):
     ]
     assert repr(Runner(sim, stop_time=2.5, progress=None, check=None)) == (
         f"lattiflow.runner.Runner(stop_time=2.5) at step 0 of {sim!r}")
+
+
+def test_snapshot_files_hold_the_coordinates_and_plot_without_the_simulation(tmp_path):
+    """A plot in the coordinates of the domain needs only the files."""
+    sim = lattiflow.Simulation(x=(-0.01, 0.03), y=(-0.01, 0.01), length=0.02, cells=16,
+                               velocity=0.1, viscosity=1e-4, density=1000.0,
+                               periodic=(True, False), device="cpu")
+    sim.set_body_force(acceleration=(0.5, 0.0))
+    run = Runner(sim, stop_step=20, progress=None)
+    run.add_output(runner.NpzSeries(tmp_path / "full", ["velocity"]), EverySteps(10))
+    run.run()
+    x, y = sim.coordinates()
+    del sim, run
+    data = runner.load_npz(tmp_path / "full")
+    np.testing.assert_array_equal(data["x"], x)          # once, not one copy per snapshot
+    np.testing.assert_array_equal(data["y"], y)
+    assert data["velocity"].shape == (2, 2, len(x), len(y))
+    pytest.importorskip("matplotlib").use("Agg")
+    from lattiflow import viz
+    for plot in (viz.plot_speed, viz.plot_vorticity, viz.plot_streamlines):
+        fig, ax = plot(data["velocity"][-1], x=data["x"], y=data["y"])
+        assert np.allclose(ax.get_xlim(), (-0.01, 0.03)) and np.allclose(ax.get_ylim(), (-0.01, 0.01))
+    fig, ax = viz.plot_scalar(data["velocity"][-1, 0], x=data["x"], y=data["y"])
+    assert np.allclose(ax.get_xlim(), (-0.01, 0.03))
+    with pytest.raises(ValueError):
+        viz.plot_speed(data["velocity"][-1], x=data["x"])
+    # a Solver: the coordinates are the cell numbers
+    s = channel()
+    out = runner.NpzSeries(tmp_path / "cells", ["density"])
+    out.write(s)
+    np.testing.assert_array_equal(runner.load_npz(tmp_path / "cells")["x"], np.arange(s.shape[0]))

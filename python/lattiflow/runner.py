@@ -145,8 +145,11 @@ class NpzSeries:
         ``(i, j)`` a point in 2D (a line in 3D). It acts on the last axes, so
         a velocity keeps its component axis. Functions store what they return.
 
-    Every file also holds ``step`` and ``time``. :func:`load_npz` reads the
-    series back with the snapshots stacked along a first axis. One file per
+    Every file also holds ``step``, ``time`` and the cell-centre coordinates of
+    the whole grid, ``x``, ``y`` (and ``z``): 1D arrays, in the units of the
+    simulation (``Simulation.coordinates()``; cell numbers for a ``Solver``).
+    :func:`load_npz` reads the series back with the snapshots stacked along a
+    first axis; a plot then needs no simulation object. One file per
     snapshot: a run that dies loses nothing that was written, and a run that
     is picked up writes the same files again.
     """
@@ -173,6 +176,12 @@ class NpzSeries:
                 dim = len(sim.shape)
                 a = a[(Ellipsis,) + self.index + (slice(None),) * (dim - len(self.index))]
             data[name] = a
+        if hasattr(sim, "coordinates"):
+            coordinates = sim.coordinates()
+        else:
+            coordinates = [np.arange(n, dtype=float) for n in sim.shape]
+        for name, c in zip("xyz", coordinates):
+            data.setdefault(name, np.asarray(c))     # a field of that name keeps it
         path = f"{self.prefix}_{step:08d}.npz"
         if os.path.dirname(path):
             os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -204,7 +213,9 @@ def _numbered(prefix: str, extension: str) -> list[tuple[int, str]]:
 def load_npz(prefix) -> dict:
     """Read the snapshots of an :class:`NpzSeries`: a dict of arrays with one
     more axis in front, the snapshots in the order of their steps
-    (``data["step"]``, ``data["time"]``, and the fields)."""
+    (``data["step"]``, ``data["time"]``, and the fields). The coordinates
+    ``data["x"]``, ``data["y"]`` (and ``data["z"]``) are the same in every
+    snapshot and come back once, as 1D arrays."""
     files = _numbered(str(prefix), "npz")
     if not files:
         raise FileNotFoundError(f"no files {prefix}_<step>.npz")
@@ -212,7 +223,10 @@ def load_npz(prefix) -> dict:
     for _, path in files:
         with np.load(path) as f:
             snapshots.append({k: f[k] for k in f.files})
-    return {k: np.stack([s[k] for s in snapshots]) for k in snapshots[0]}
+    first = snapshots[0]
+    fixed = {k for k in "xyz" if k in first and first[k].ndim == 1
+             and all(np.array_equal(s[k], first[k]) for s in snapshots)}
+    return {k: first[k] if k in fixed else np.stack([s[k] for s in snapshots]) for k in first}
 
 
 # ---- the runner --------------------------------------------------------------------

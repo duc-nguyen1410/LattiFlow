@@ -7,6 +7,9 @@ All notable changes to Lattiflow are listed here. The format follows
 ## Unreleased (towards 0.2.0)
 
 ### Added
+- Post-processing without the simulation: the snapshot files of `runner.NpzSeries` hold the
+  cell-centre coordinates `x`, `y` (and `z`), `runner.load_npz` returns them, and the plot functions
+  of `lattiflow.viz` take `x=` and `y=`, so the axes show the positions of the domain.
 - Python: porous shapes. `Solver.add_geometry(shape, porosity=..., permeability=..., forchheimer=None)`
   fills a shape (2D polygon, 3D STL file or mesh, placed with `scale` and `offset` like a solid
   body) with a new porous zone and returns the zone id: the cells whose centre is inside the shape

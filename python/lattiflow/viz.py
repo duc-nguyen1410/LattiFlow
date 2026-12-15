@@ -78,10 +78,27 @@ def _axes(ax):
     return _pyplot().subplots()
 
 
-def _image(a, dx, ax, label, **options):
+def _corner(dx, x, y):
+    """Cell size and lower corner of the grid: from the cell-centre coordinates ``x`` and
+    ``y`` (1D arrays, as ``Simulation.coordinates()`` and ``load_npz`` give them) if given,
+    else ``dx`` and (0, 0)."""
+    if x is None and y is None:
+        return dx, 0.0, 0.0
+    if x is None or y is None:
+        raise ValueError("give both x and y (cell-centre coordinates), or neither")
+    x, y = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
+    dx = float(x[1] - x[0]) if len(x) > 1 else float(y[1] - y[0])
+    return dx, float(x[0]) - dx / 2, float(y[0]) - dx / 2
+
+
+def _image(a, dx, ax, label, x=None, y=None, **options):
     fig, ax = _axes(ax)
     nx, ny = a.shape
-    image = ax.imshow(a.T, origin="lower", extent=(0, nx * dx, 0, ny * dx), **options)
+    if (x is not None and len(x) != nx) or (y is not None and len(y) != ny):
+        raise ValueError(f"x and y must have {nx} and {ny} entries, like the field")
+    dx, x0, y0 = _corner(dx, x, y)
+    image = ax.imshow(a.T, origin="lower", extent=(x0, x0 + nx * dx, y0, y0 + ny * dx),
+                      **options)
     # a colour bar as tall as the image, whatever the shape of the grid
     fig.colorbar(image, ax=ax, label=label, fraction=0.046 * min(1.0, ny / nx), pad=0.03)
     ax.set_xlabel("x")
@@ -110,10 +127,14 @@ def vorticity(u, dx: float = 1.0) -> np.ndarray:
     return np.gradient(u[1], dx, axis=0) - np.gradient(u[0], dx, axis=1)
 
 
-def plot_speed(u, dx: float = 1.0, ax=None, cmap: str = "viridis"):
+def plot_speed(u, dx: float = 1.0, ax=None, cmap: str = "viridis", *, x=None, y=None):
     """Colour map of the speed ``|u|`` of a 2D velocity. Returns ``(fig, ax)``.
 
     dx: cell size, for the axes (default 1: the axes count cells).
+    x, y: instead of ``dx``, the cell-centre coordinates along each axis (1D
+    arrays, from ``Simulation.coordinates()`` or :func:`lattiflow.runner.load_npz`):
+    the axes then show the positions of the domain. The other plot functions
+    take them too.
 
     Example
     -------
@@ -126,10 +147,11 @@ def plot_speed(u, dx: float = 1.0, ax=None, cmap: str = "viridis"):
     >>> fig.savefig("speed.png")
     """
     u = _velocity(u)
-    return _image(np.hypot(u[0], u[1]), dx, ax, "speed", cmap=cmap)
+    return _image(np.hypot(u[0], u[1]), dx, ax, "speed", x, y, cmap=cmap)
 
 
-def plot_vorticity(u, dx: float = 1.0, ax=None, cmap: str = "RdBu_r", limit: float | None = None):
+def plot_vorticity(u, dx: float = 1.0, ax=None, cmap: str = "RdBu_r", limit: float | None = None,
+                   *, x=None, y=None):
     """Colour map of the vorticity (:func:`vorticity`) of a 2D velocity, with
     zero in the middle of the colour scale. Returns ``(fig, ax)``.
 
@@ -147,13 +169,14 @@ def plot_vorticity(u, dx: float = 1.0, ax=None, cmap: str = "RdBu_r", limit: flo
     >>> fig, ax = viz.plot_vorticity(u)                       # a Taylor-Green vortex
     >>> fig.savefig("vorticity.png")
     """
-    w = vorticity(u, dx)
+    w = vorticity(u, _corner(dx, x, y)[0])
     if limit is None:
         limit = float(np.abs(w).max()) or 1.0
-    return _image(w, dx, ax, "vorticity", cmap=cmap, vmin=-limit, vmax=limit)
+    return _image(w, dx, ax, "vorticity", x, y, cmap=cmap, vmin=-limit, vmax=limit)
 
 
-def plot_streamlines(u, dx: float = 1.0, ax=None, density: float = 1.0, color="black"):
+def plot_streamlines(u, dx: float = 1.0, ax=None, density: float = 1.0, color="black",
+                     *, x=None, y=None):
     """Streamlines of a 2D velocity. Returns ``(fig, ax)``.
 
     density: how closely the lines are drawn (Matplotlib's ``streamplot``).
@@ -173,17 +196,19 @@ def plot_streamlines(u, dx: float = 1.0, ax=None, density: float = 1.0, color="b
     u = _velocity(u)
     fig, ax = _axes(ax)
     nx, ny = u.shape[1:]
-    ax.streamplot((np.arange(nx) + 0.5) * dx, (np.arange(ny) + 0.5) * dx, u[0].T, u[1].T,
-                  density=density, color=color, linewidth=0.8)
-    ax.set_xlim(0, nx * dx)
-    ax.set_ylim(0, ny * dx)
+    dx, x0, y0 = _corner(dx, x, y)
+    ax.streamplot(x0 + (np.arange(nx) + 0.5) * dx, y0 + (np.arange(ny) + 0.5) * dx, u[0].T,
+                  u[1].T, density=density, color=color, linewidth=0.8)
+    ax.set_xlim(x0, x0 + nx * dx)
+    ax.set_ylim(y0, y0 + ny * dx)
     ax.set_aspect("equal")
     ax.set_xlabel("x")
     ax.set_ylabel("y")
     return fig, ax
 
 
-def plot_scalar(a, dx: float = 1.0, ax=None, label: str = "", cmap: str = "viridis"):
+def plot_scalar(a, dx: float = 1.0, ax=None, label: str = "", cmap: str = "viridis",
+                *, x=None, y=None):
     """Colour map of a 2D scalar field (density, temperature, phase, ...).
     Returns ``(fig, ax)``.
 
@@ -198,7 +223,7 @@ def plot_scalar(a, dx: float = 1.0, ax=None, label: str = "", cmap: str = "virid
     >>> fig, ax = viz.plot_scalar(temperature, label="temperature")
     >>> fig.savefig("scalar.png")
     """
-    return _image(_scalar(a), dx, ax, label, cmap=cmap)
+    return _image(_scalar(a), dx, ax, label, x, y, cmap=cmap)
 
 
 def plot_convergence(residuals, steps=None, ax=None, label=None):

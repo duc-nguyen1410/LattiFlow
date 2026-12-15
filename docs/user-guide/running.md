@@ -212,6 +212,19 @@ snapshots stacked along a new first axis, so a point output becomes a time
 series: `data["density"]` has shape `(snapshots,)`, with the steps in
 `data["step"]`.
 
+Every file also holds the cell-centre coordinates of the grid, `x`, `y` (and
+`z`): in the units of a `Simulation`, cell numbers for a `Solver`. A plot in
+the coordinates of the domain therefore needs only the files, not the
+simulation:
+
+```python
+from lattiflow import runner, viz
+
+data = runner.load_npz("out/flow")            # written by NpzSeries("out/flow", ["velocity"])
+fig, ax = viz.plot_vorticity(data["velocity"][-1], x=data["x"], y=data["y"])
+fig.savefig("vorticity.png")
+```
+
 One file per snapshot was chosen over one growing file because a `.npz` file
 cannot be appended to: a run that dies loses nothing that was written, and a
 run that is picked up writes files of the same names again. For a signal that
