@@ -127,8 +127,9 @@ def test_animation(tmp_path):
 
 
 def test_device_arrays_are_accepted(tmp_path):
-    """The DLPack arrays of Solver.device_array plot like NumPy arrays."""
-    sim = lattiflow.Solver((NX, NY), tau=0.8)
+    """The DLPack arrays of Solver.device_array plot like NumPy arrays (CPU memory;
+    an array in GPU memory must be wrapped first, e.g. with CuPy)."""
+    sim = lattiflow.Solver((NX, NY), tau=0.8, device="cpu")
     sim.set_fields(1.0, vortex() * 0.1)
     sim.run(5)
     u = sim.device_array("velocity")

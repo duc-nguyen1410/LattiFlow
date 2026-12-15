@@ -139,6 +139,7 @@ The C++ interface gives no notice.
 | Natural convection (Boussinesq), 2D | uniform, refined, MPI | C++, Python | `test_convection.cpp`, `test_buoyancy.py`, `test_refined.cpp`, `test_mpi.cpp` | |
 | Double-diffusive convection, 2D | uniform | C++, Python | `test_convection.cpp` | |
 | Porous zones (Darcy, Brinkman, Forchheimer) | uniform, refined, MPI | C++, Python | `test_porous.cpp`, `test_porous.py` | A zone must lie inside one refinement level. Open issue 15 for the velocity read after `set_uniform` with a body force. |
+| A shape filled with a porous zone, `add_geometry(shape, porosity=...)` | uniform; refined in 2D | Python | `test_porous_shapes.py` | Porous shapes go before bodies with an interpolated wall and IBM bodies. Not in `Simulation` (use `Simulation.solver`). |
 
 ### Two-phase flow
 
@@ -171,6 +172,7 @@ The C++ interface gives no notice.
 | VTK output for refined grids (`.vtm`) | refined | C++, Python | `test_refined.py` | |
 | Restart in memory (`populations`, `set_populations`) | uniform, MPI | C++, Python | `test_python.py` | |
 | Checkpoint and restart (`save_checkpoint`, `load_checkpoint`) | uniform, refined, MPI | C++, Python | `test_checkpoint.cpp`, `test_checkpoint.py`, `test_mpi.cpp` | With MPI the restart needs the same number of ranks. |
+| Run manager (`lattiflow.runner`): schedules, callbacks, progress lines, blow-up check, VTK and NumPy output on a schedule, checkpoints with rotation, pickup, wall-clock limit | uniform, refined | Python | `test_runner.py` | Tested on the CPU with `Solver`, `RefinedSolver` and `Simulation` in 2D; the GPU cases of the test run only on a build with CUDA. The steps of a wall-clock schedule depend on the machine. A pickup does not restore what callbacks hold in Python, and the `.pvd` file of a `VtkSeries` lists the snapshots of the last job only. No time-averaged output; no NetCDF or HDF5. |
 
 ### Post-processing
 

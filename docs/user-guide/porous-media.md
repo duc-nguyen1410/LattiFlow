@@ -12,6 +12,66 @@ Two scales:
 
   ∂u/∂t + (u·∇)(u/ε) = −∇(εp)/ρ + ν∇²u − εν/K u − εF_ε/√K |u|u + εG
 
+## One call per shape
+
+`add_geometry(shape, porosity=..., permeability=...)` fills a shape with a
+porous zone: the cells whose centre is inside it become the zone. Call it
+once per shape; every shape has its own porosity and permeability. Two porous
+discs in a channel, and a solid cylinder behind them:
+
+```python
+import numpy as np
+import lattiflow
+
+sim = lattiflow.Solver((240, 80), tau=0.8)
+wall = sim.add_boundary("wall")
+ids = np.zeros(sim.shape, np.uint8)
+ids[:, [0, -1]] = wall
+sim.geometry = ids                                      # boundary cells first
+
+loose = sim.add_geometry(lattiflow.circle((60, 40), 15.0), porosity=0.8, permeability=50.0)
+dense = sim.add_geometry(lattiflow.circle((120, 40), 15.0), porosity=0.4, permeability=2.0)
+cyl = sim.add_geometry(lattiflow.circle((190, 40), 8.0))   # no porosity: a solid body
+
+sim.body_force = (1e-6, 0.0)
+sim.run(2000)
+u = sim.velocity()                                      # superficial (Darcy) velocity in the zones
+print("u in the loose disc %.2e, in the dense disc %.2e" % (u[0, 60, 40], u[0, 120, 40]))
+sim.update_porous(dense, porosity=0.4, permeability=1.0)   # change a zone between runs
+```
+
+The shape is what a solid body takes: a polygon in 2D (`lattiflow.circle()`
+or any (n, 2) array), an STL file, a `lattiflow.Mesh` or `(vertices,
+triangles)` in 3D, placed with the same `scale` and `offset`
+(`x_lattice = scale * x + offset`). `permeability` is required (K in lattice
+units, cells²); `forchheimer` is optional. The call returns the zone id.
+
+Rules:
+
+- Only fluid cells are taken. Boundary cells and the cells of bodies (ids
+  1–127) stay as they are, so a shape may reach into a wall.
+- Where two porous shapes overlap, the later call takes the cells.
+- A zone does not move and has no sharp wall: `velocity`, `angular_velocity`,
+  `spring` and `method="ibm"` or `"interpolated"` together with `porosity`
+  raise a `ValueError`.
+- Order: `geometry` first, then the porous shapes, then the solid bodies
+  (setting `geometry` replaces bodies and zones). A porous shape added after
+  a body with an interpolated wall (the default for a static body) or an IBM
+  body raises a `RuntimeError`, because marking the cells would remove that
+  body; bodies added with `method="staircase"` may come first.
+- `RefinedSolver.add_geometry(polygon, porosity=..., permeability=...)` does
+  the same in 2D: call it before `build()`, which marks the cells on every
+  level where its `geometry` gives fluid. In 3D use the id route below.
+- `lattiflow.Simulation` (SI units) has no porous call; use
+  `Simulation.solver` in lattice units (K in cells² = K in m² / Δx²), after
+  the boundaries are set.
+
+## Zone ids in the geometry array
+
+`add_porous()` registers a zone without a shape and returns its id; write the
+id into the cell ids yourself, like a boundary id. This is the route for
+zones given by an array or a formula:
+
 ```python
 bed = sim.add_porous(porosity=0.4, permeability=2.0)  # K in lattice units (cells²)
 ids[(x > 100) & (x < 160)] = bed                       # mark cells like a boundary

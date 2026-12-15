@@ -7,6 +7,15 @@ All notable changes to Lattiflow are listed here. The format follows
 ## Unreleased (towards 0.2.0)
 
 ### Added
+- Python: porous shapes. `Solver.add_geometry(shape, porosity=..., permeability=..., forchheimer=None)`
+  fills a shape (2D polygon, 3D STL file or mesh, placed with `scale` and `offset` like a solid
+  body) with a new porous zone and returns the zone id: the cells whose centre is inside the shape
+  are marked, one call per shape, each with its own porosity. Boundary cells and bodies stay; where
+  two porous shapes overlap the later one takes the cells; porous shapes go before bodies with an
+  interpolated wall and IBM bodies (an error otherwise). `RefinedSolver.add_geometry` takes the
+  same arguments for 2D polygons, before `build()`. Calls without `porosity` are unchanged, and
+  `add_porous` with ids written into `geometry` remains
+  ([docs/user-guide/porous-media.md](docs/user-guide/porous-media.md)).
 - A feature status page ([docs/feature-status.md](docs/feature-status.md)): the stable features, the
   experimental features and what is not included, each with the solver, the interface and the test
   that backs it.
@@ -25,8 +34,24 @@ All notable changes to Lattiflow are listed here. The format follows
   `plot_streamlines`, `plot_scalar`, `plot_convergence`, `animate`, and `vorticity` (NumPy). They
   take NumPy arrays and the arrays of `device_array`, and return the figure and axes. Matplotlib
   stays optional: `pip install lattiflow[viz]`. Guide: [docs/viz-guide.md](docs/viz-guide.md).
+- `lattiflow.runner` (Python): a run manager that owns the time loop. `Runner(sim, stop_step=...,
+  stop_time=..., wall_time_limit=...)` for a `Solver`, a `RefinedSolver` or a `Simulation`;
+  schedules `EverySteps`, `EveryTime`, `EveryWallTime`, `AtSteps`, `AtTimes`; `add_callback`
+  (a callback may stop the run); progress lines; a check that the run has not blown up;
+  `add_output` for a `VtkSeries` or the new NumPy writer `NpzSeries` (whole fields, a plane, a
+  line or a point; `load_npz` reads the series back); `add_checkpointer` (checkpoints on a
+  schedule, the newest two kept, written under a temporary name and renamed) and
+  `run(pickup=True)`, which continues from the newest checkpoint with everything due at the same
+  steps as in a run that was not interrupted. The solver advances in the largest pieces the
+  schedules allow; the results are the same bits as one `run(steps)`. `examples/cylinder.py` uses
+  it. Guide: [docs/user-guide/running.md](docs/user-guide/running.md).
 - Examples: a progress line about every two seconds while a script runs (step, speed in MLUPS, time
   passed, time left), from the helper `examples/progress.py`.
+- Continuous integration: the workflow `ci.yml` builds Lattiflow without a GPU on every push to
+  `development` and `main` and on every pull request to them, and runs the short C++ tests, the
+  Python tests and, in a second job with MPI, the MPI tests. It has no GPU job.
+- CTest label `long` on the five long C++ suites (`refined`, `refined_3d`, `refined_ibm`, `geometry`,
+  `ibm`). `ctest` still runs every test; `ctest -LE long` runs the short set.
 
 ### Changed
 - Python error messages for combinations that are not supported now name the combination and say

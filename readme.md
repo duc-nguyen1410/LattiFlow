@@ -7,6 +7,7 @@ driven from Python or C++.</b>
 
 <p align="center">
 <a href="https://pypi.org/project/lattiflow/"><img alt="PyPI version" src="https://img.shields.io/pypi/v/lattiflow.svg"></a>
+<a href="https://github.com/duc-nguyen1410/LattiFlow/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/duc-nguyen1410/LattiFlow/actions/workflows/ci.yml/badge.svg?branch=development"></a>
 <a href="https://duc-nguyen1410.github.io/LattiFlow/"><img alt="Documentation" src="https://img.shields.io/badge/docs-online-blue.svg"></a>
 <a href="https://github.com/duc-nguyen1410/LattiFlow/blob/main/LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
 <img alt="C++20" src="https://img.shields.io/badge/C%2B%2B-20-informational.svg">

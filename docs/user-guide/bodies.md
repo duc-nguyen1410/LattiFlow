@@ -19,6 +19,12 @@ link crosses the surface is computed (ray-triangle tests), so the wall acts at
 its true position instead of a staircase. `method="staircase"` gives plain
 bounce-back. Call it after setting `geometry` (which replaces bodies).
 
+`add_geometry()` can be called several times, once per body. A shape can also
+be porous instead of solid, each with its own porosity:
+`sim.add_geometry(shape, porosity=0.4, permeability=50.0)` fills the shape
+with a porous zone and returns the zone id; add porous shapes before the
+solid bodies ([Porous media](porous-media.md)).
+
 `boundary_force(id, centre)` returns the hydrodynamic force and torque on any
 wall id (bodies, channel walls, a cavity lid) by momentum exchange.
 

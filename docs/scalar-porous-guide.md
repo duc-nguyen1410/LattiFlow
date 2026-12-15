@@ -1016,6 +1016,7 @@ quarter. The dye total is conserved to the printed digits.
 | `set_buoyancy(s, β, C0)` | make scalar s buoyant (β = 0: passive again) |
 | `nusselt(s, axis)`, `sherwood(...)`, `buoyancy_flux()` | diagnostics (methods §19) |
 | `add_porous(ε, K, forchheimer=None)` [`add_porous(PorousZone{ε, K, F_ε})`] | new porous zone id (128–255) |
+| `add_geometry(shape, porosity=ε, permeability=K, forchheimer=None)` (Python) | fill a shape (polygon, STL) with a new porous zone, returns its id; [rules](user-guide/porous-media.md) |
 | `update_porous(id, ε, K, forchheimer)` | change a zone between runs |
 | `populations(s)`, `set_populations(h, s)` | raw scalar populations |
 

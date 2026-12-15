@@ -11,12 +11,11 @@ St = 0.164-0.166 (Williamson 1996); channel walls raise it, by more the larger
 the blockage D/H. Use --ny to change the channel height.
 """
 import argparse
-import time
 
 import numpy as np
 
 import lattiflow
-from progress import Progress
+from lattiflow import runner
 
 p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 p.add_argument("--device", default="auto")
@@ -57,24 +56,20 @@ if dye:
     print(f"dye: diffusivity {args.dye_diffusivity:g}, Peclet U D / kappa = "
           f"{U * D / args.dye_diffusivity:.0f}")
 
-# Run, sampling the cross-stream velocity behind the cylinder.
+# Run, sampling the cross-stream velocity behind the cylinder: the runner
+# (docs/user-guide/running.md) owns the time loop and calls what is attached.
 probe = (cx + 3 * D, cy)
 every = 20
 samples = []
 series = lattiflow.VtkSeries(args.vtk, fields=("density", "velocity", "pressure", "cell_id", "scalar"),
                              spacing=1.0 / D, dt=U / D) if args.vtk else None   # lengths in D
 vtk_every = max(1, (args.steps // every) // 100)
-t0 = time.perf_counter()
-solver_time = 0.0
-progress = Progress(args.steps // every * every)
-for chunk in range(args.steps // every):
-    sim.run(every)
-    solver_time += sim.run_seconds
-    progress.update(sim, every)
-    samples.append(sim.velocity()[1][probe])
-    if series is not None and (chunk + 1) % vtk_every == 0:
-        series.write(sim)
-wall_time = time.perf_counter() - t0
+run = runner.Runner(sim, stop_step=args.steps // every * every)   # prints the progress lines
+run.add_callback(lambda run: samples.append(sim.velocity()[1][probe]), runner.EverySteps(every))
+if series is not None:
+    run.add_output(series, runner.EverySteps(every * vtk_every))
+run.run()
+solver_time, wall_time = run.solver_seconds, run.wall_seconds
 if series is not None:
     print(f"wrote {len(series)} VTK snapshots; open {series.pvd_path} in ParaView")
 print(f"{args.steps} steps: {sim.num_fluid_cells * args.steps / solver_time / 1e6:.0f} MLUPS "

@@ -51,4 +51,34 @@ for `Solver` and `RefinedSolver`.
   with several threads or on a GPU such a run repeats only to round-off
   (with or without a restart).
 
+## Automatic checkpoints and pickup
+
+The run manager writes the checkpoints for you, on a schedule and when the
+run ends, keeps the newest two, and continues from the newest one when the
+script is started again:
+
+```python
+import numpy as np
+import lattiflow
+from lattiflow import runner
+
+sim = lattiflow.Solver((64, 34), tau=0.8)      # the set-up, as above
+ids = np.zeros(sim.shape, np.uint8)
+ids[:, 0] = ids[:, -1] = sim.add_boundary("wall")
+sim.geometry = ids
+sim.body_force = (1e-5, 0)
+
+run = runner.Runner(sim, stop_step=1000)
+run.add_checkpointer("state", runner.EverySteps(250))   # state_00000250.chk, ...
+run.run(pickup=True)                # from the newest state_*.chk, or from the start
+print(run.step, run.checkpoints())  # 1000 ['state_00000750.chk', 'state_00001000.chk']
+```
+
+A file is written under a temporary name and renamed when it is complete, so
+a job that dies while writing leaves the earlier files intact. After a pickup
+everything attached to the runner is due at the same steps as in a run that
+was not interrupted. A wall-clock limit (`wall_time_limit`) ends a batch job
+in time with a last checkpoint. See
+[Running a simulation](running.md#checkpoints-and-pickup).
+
 Details: [docs/algorithms/checkpoint.md](../algorithms/checkpoint.md).

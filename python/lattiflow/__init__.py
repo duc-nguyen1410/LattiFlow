@@ -189,6 +189,20 @@ def _warn_fast(u, what, stacklevel=3):
             "converts physical values.", stacklevel=stacklevel)
 
 
+def _check_porous_shape(method, velocity, angular_velocity, spring, permeability):
+    """Arguments of ``add_geometry(..., porosity=...)``: a porous zone is a set of cells."""
+    if permeability is None:
+        raise ValueError("add_geometry: a porous shape needs permeability (lattice units, "
+                         "cells squared) together with porosity")
+    if method.lower() not in ("auto", "staircase"):
+        raise ValueError(f"add_geometry: method={method!r} cannot be used with porosity: a "
+                         "porous zone has no sharp wall (its cells are those whose centre is "
+                         "inside the shape)")
+    if velocity is not None or angular_velocity is not None or spring is not None:
+        raise ValueError("add_geometry: velocity, angular_velocity and spring cannot be used "
+                         "with porosity: a porous zone does not move")
+
+
 def _spring_args(spring, volume):
     """(mass, stiffness, damping, 0) and the free axes from a ``spring`` dict."""
     if spring is None:
@@ -422,6 +436,7 @@ class Solver:
         self._geometry_set = False
         self._sources = {}      # scalar index -> it has a source term (set_scalar_source)
         self._sponge = False    # a sponge layer is set (set_sponge)
+        self._sharp_bodies = False  # interpolated or IBM bodies exist (not kept in the cell ids)
 
     # ---- description ------------------------------------------------------
     @property
@@ -547,8 +562,11 @@ class Solver:
             self._open_ids.discard(int(id))
 
     def add_geometry(self, shape, scale: float = 1.0, offset=0.0, method: str = "auto",
-                     velocity=None, angular_velocity=None, spring=None) -> int:
-        """Add a solid body and return its id.
+                     velocity=None, angular_velocity=None, spring=None,
+                     porosity: float | None = None, permeability: float | None = None,
+                     forchheimer: float | None = None) -> int:
+        """Add a solid body and return its id; with ``porosity``, fill the
+        shape with a porous zone instead and return the zone id.
 
         shape: 3D: an STL file path, a :class:`Mesh` or ``(vertices, triangles)``;
             2D: a polygon, array of shape (n, 2) (e.g. :func:`circle`).
@@ -578,11 +596,52 @@ class Solver:
 
             On the free axes ``velocity`` is the initial velocity. See
             :meth:`body_displacement`, :meth:`body_velocity`, :meth:`body_history`.
+        porosity, permeability, forchheimer: with ``porosity`` the shape is
+            not a solid body: the cells whose centre is inside it (the rule
+            of ``method="staircase"`` and of :mod:`lattiflow.geometry`) become
+            a new porous zone with these properties, as in :meth:`add_porous`
+            (``permeability`` is required), and its id (128..255) is
+            returned, for :meth:`update_porous`. Call once per shape, each
+            with its own porosity. Boundary cells and the cells of bodies
+            (ids 1..127) stay as they are; where two porous shapes overlap,
+            the later one takes the cells. A zone does not move and has no
+            sharp wall: ``method`` other than "auto" or "staircase",
+            ``velocity``, ``angular_velocity`` and ``spring`` are errors. Add
+            porous shapes before bodies with an interpolated wall and IBM
+            bodies (a RuntimeError otherwise: marking the cells would remove
+            them); "staircase" bodies may come first.
 
         Call after setting ``geometry`` (which replaces bodies too).
         """
         off = [float(offset)] * 3 if _np.isscalar(offset) else [float(o) for o in offset]
         off = (off + [0.0] * 3)[:3]
+        if porosity is not None:
+            _check_porous_shape(method, velocity, angular_velocity, spring, permeability)
+            if self._sharp_bodies:
+                raise RuntimeError("add_geometry: add porous shapes before bodies with an "
+                                   "interpolated wall and IBM bodies (marking the porous cells "
+                                   "would remove these bodies), or use method='staircase' for "
+                                   "the bodies")
+            from . import geometry as _geometry  # noqa: PLC0415  (it imports this module)
+
+            if self.dim == 2:
+                pts = _np.asarray(shape, dtype=_np.float64)
+                if pts.ndim != 2 or pts.shape[1] != 2:
+                    raise ValueError("2D shapes are polygons: an array of shape (n, 2)")
+                mask = _geometry.polygon(self.shape, float(scale) * pts + off[:2])
+                if not mask.any():
+                    raise ValueError("add_geometry: the shape covers no cell centre (check its "
+                                     "placement and size)")
+            else:
+                mask = _geometry.from_stl(self.shape, shape, scale=scale, offset=off)
+            zone = self.add_porous(porosity, permeability, forchheimer)
+            ids = self.geometry
+            ids[mask & ((ids == 0) | (ids >= 128))] = zone
+            self.geometry = ids
+            return zone
+        if permeability is not None or forchheimer is not None:
+            raise ValueError("add_geometry: permeability and forchheimer describe a porous zone; "
+                             "give porosity too")
         v, w = self._motion(velocity, angular_velocity)
         if isinstance(shape, (str, _os.PathLike)):
             shape = load_stl(shape)
@@ -596,6 +655,7 @@ class Solver:
             id = self._c.add_geometry_mesh(_np.ascontiguousarray(shape.vertices).ravel(),
                                            _np.ascontiguousarray(shape.triangles).ravel(),
                                            float(scale), off, method, v, w, sp, dof)
+            self._sharp_bodies |= method.lower() != "staircase"
             if spring is not None:
                 _experimental("A spring-mounted body in 3D")
             return id
@@ -605,8 +665,10 @@ class Solver:
         x, y = pts[:, 0], pts[:, 1]
         area = 0.5 * abs(_np.dot(x, _np.roll(y, -1)) - _np.dot(y, _np.roll(x, -1)))
         sp, dof = _spring_args(spring, area * scale**2)
-        return self._c.add_geometry_polygon(_np.ascontiguousarray(pts).ravel(), float(scale),
-                                            off, method, v, w, sp, dof)
+        id = self._c.add_geometry_polygon(_np.ascontiguousarray(pts).ravel(), float(scale),
+                                          off, method, v, w, sp, dof)
+        self._sharp_bodies |= method.lower() != "staircase"
+        return id
 
     def _motion(self, velocity, angular_velocity):
         v = _vec3(velocity if velocity is not None else [0.0] * self.dim, self.dim)
@@ -1125,6 +1187,7 @@ class Solver:
             raise ValueError("geometry ids must be in 0..255")
         self._c.set_geometry(_np.ascontiguousarray(ids, dtype=_np.uint8).ravel())
         self._geometry_set = True
+        self._sharp_bodies = False
         for id, u in self._profiles.items():  # inlet profiles live on the marked cells
             self._c.set_boundary_profile(id, u)
 
@@ -1696,6 +1759,7 @@ class RefinedSolver:
         self._force = (0.0,) * len(shape)
         self._gravity = (0.0,) * len(shape)
         self._amplitudes = {}  # id -> (amplitude(t), arguments): time-dependent inlets
+        self._porous_shapes = []  # (zone id, polygon in level-0 cells), marked in build()
 
     @property
     def shape(self) -> tuple[int, ...]:
@@ -1786,8 +1850,12 @@ class RefinedSolver:
                               -1.0 if forchheimer is None else float(forchheimer))
 
     def add_geometry(self, shape, scale: float = 1.0, offset=0.0, method: str = "ibm",
-                     velocity=None, angular_velocity=None) -> int:
-        """Add an immersed-boundary (IBM) body and return its id.
+                     velocity=None, angular_velocity=None,
+                     porosity: float | None = None, permeability: float | None = None,
+                     forchheimer: float | None = None) -> int:
+        """Add an immersed-boundary (IBM) body and return its id; with
+        ``porosity``, fill the shape with a porous zone instead and return
+        the zone id.
 
         As :meth:`Solver.add_geometry` with ``method="ibm"`` ("auto" means
         "ibm" here; static bounce-back bodies go in the ``geometry`` of
@@ -1801,9 +1869,35 @@ class RefinedSolver:
         (a moving body also needs a ``refine`` box over its path).
         velocity, angular_velocity: prescribed motion in level-0 lattice
         units (angular velocity per level-0 step). Spring mounts: not yet.
+        porosity, permeability, forchheimer: as in :meth:`Solver.add_geometry`
+        (2D polygons only): :meth:`build` marks the cells of every level
+        whose centre is inside the shape with a new porous zone, where its
+        ``geometry`` gives 0 (fluid) or an earlier porous zone; boundary
+        cells stay. Call before :meth:`build`; ``method`` is not used, and
+        ``velocity`` and ``angular_velocity`` are errors. The zone must lie
+        inside one level, like every porous zone.
         """
         off = [float(offset)] * 3 if _np.isscalar(offset) else [float(o) for o in offset]
         off = (off + [0.0] * 3)[:3]
+        if porosity is not None:
+            _check_porous_shape("auto", velocity, angular_velocity, None, permeability)
+            if self.dim == 3:
+                raise NotImplementedError(
+                    "RefinedSolver.add_geometry: a porous shape is a 2D polygon here; in 3D "
+                    "register the zone with add_porous() and return its id from the geometry "
+                    "function of build()")
+            if self.num_levels:
+                raise RuntimeError("RefinedSolver.add_geometry: add porous shapes before build() "
+                                   "(the cells are marked there)")
+            pts = _np.asarray(shape, dtype=_np.float64)
+            if pts.ndim != 2 or pts.shape[1] != 2:
+                raise ValueError("2D shapes are polygons: an array of shape (n, 2)")
+            zone = self.add_porous(porosity, permeability, forchheimer)
+            self._porous_shapes.append((zone, float(scale) * pts + off[:2]))
+            return zone
+        if permeability is not None or forchheimer is not None:
+            raise ValueError("add_geometry: permeability and forchheimer describe a porous zone; "
+                             "give porosity too")
         v, w = Solver._motion(self, velocity, angular_velocity)
         if isinstance(shape, (str, _os.PathLike)):
             shape = load_stl(shape)
@@ -1860,7 +1954,8 @@ class RefinedSolver:
             coordinates in level-0 units (NumPy arrays) returning a cell id
             per point: 0 = fluid, or an id from :meth:`add_boundary`. Called
             for every level, so curved shapes follow the local resolution.
-            Level-0 cell (i, j) spans [i, i+1) x [j, j+1).
+            Level-0 cell (i, j) spans [i, i+1) x [j, j+1). Porous shapes
+            of :meth:`add_geometry` are marked afterwards, on its fluid cells.
         refine: list of ``(lo, hi, level)`` boxes in level-0 units; blocks
             overlapping a box are refined to that level.
         refine_near: ``{boundary_id: level}``: refine every block containing
@@ -1870,15 +1965,21 @@ class RefinedSolver:
         Neighbouring blocks differ by at most one level (added automatically).
         """
         fn = None
-        if geometry is not None:
+        shapes = self._porous_shapes  # of add_geometry(porosity=...)
+        if geometry is not None or shapes:
             dim = self.dim
+            from .geometry import _inside_polygon  # noqa: PLC0415  (it imports this module)
 
             def fn(x, y, z):
-                ids = geometry(x, y) if dim == 2 else geometry(x, y, z)
+                ids = 0 if geometry is None else geometry(x, y) if dim == 2 else geometry(x, y, z)
                 ids = _np.broadcast_to(_np.asarray(ids), x.shape)
                 if ids.size and (ids.min() < 0 or ids.max() > 255):
                     raise ValueError("geometry ids must be in 0..255")
-                return _np.ascontiguousarray(ids, dtype=_np.uint8).ravel()
+                ids = _np.array(ids, dtype=_np.uint8).ravel()
+                for zone, polygon in shapes:
+                    inside = _inside_polygon(polygon, x, y).ravel()
+                    ids[inside & ((ids == 0) | (ids >= 128))] = zone
+                return ids
 
         boxes = []
         for lo, hi, level in refine:
