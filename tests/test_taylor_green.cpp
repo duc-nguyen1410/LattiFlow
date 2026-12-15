@@ -121,6 +121,15 @@ int main(int argc, char** argv) {
         max_diff(res[{Precision::Single, Device::CPU}].u, res[{Precision::Double, Device::CPU}].u);
     check(d / U < 1e-4, "single vs double max |du|/U %.2e (< 1e-4)", d / U);
   }
+  {  // the default lattice follows the grid dimension
+    lattiflow::Config c;
+    c.device = Device::CPU; c.nx = 8; c.ny = 8;
+    check(lattiflow::make_solver(c)->config().lattice == Lattice::D2Q9, "default lattice with nz = 1 is D2Q9 (%.0f dimensions)", 2.0);
+    c.nz = 8;
+    check(lattiflow::make_solver(c)->config().lattice == Lattice::D3Q19, "default lattice with nz = 8 is D3Q19 (%.0f dimensions)", 3.0);
+    c.lattice = Lattice::D3Q27;
+    check(lattiflow::make_solver(c)->config().lattice == Lattice::D3Q27, "a named lattice is kept (D3Q27, %.0f dimensions)", 3.0);
+  }
   std::printf(failures ? "\n%d check(s) FAILED\n" : "\nall checks passed\n", failures);
   return failures ? 1 : 0;
 }

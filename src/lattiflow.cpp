@@ -121,6 +121,7 @@ std::string to_string(Lattice lattice) {
     case Lattice::D2Q9: return "D2Q9";
     case Lattice::D3Q19: return "D3Q19";
     case Lattice::D3Q27: return "D3Q27";
+    case Lattice::Auto: return "auto";
   }
   return "?";
 }
@@ -204,6 +205,11 @@ std::vector<double> sponge_ramp(std::array<int, 3> shape, std::array<double, 6> 
 }
 
 std::unique_ptr<Solver> make_solver(const Config& cfg) {
+  if (cfg.lattice == Lattice::Auto) {  // follow the grid dimension
+    Config c = cfg;
+    c.lattice = cfg.nz > 1 ? Lattice::D3Q19 : Lattice::D2Q9;
+    return make_solver(c);
+  }
   if (!Kokkos::is_initialized())
     throw std::runtime_error("lattiflow: call lattiflow::initialize() (or use lattiflow::ScopeGuard) first");
   if (cfg.mpi_comm != nullptr) {
@@ -220,6 +226,7 @@ std::unique_ptr<Solver> make_solver(const Config& cfg) {
     case Lattice::D2Q9: return make_for<detail::D2Q9>(cfg, device);
     case Lattice::D3Q19: return make_for<detail::D3Q19>(cfg, device);
     case Lattice::D3Q27: return make_for<detail::D3Q27>(cfg, device);
+    case Lattice::Auto: break;  // resolved above
   }
   throw std::invalid_argument("lattiflow: unknown lattice");
 }

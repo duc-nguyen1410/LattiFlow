@@ -90,6 +90,9 @@ All notable changes to Lattiflow are listed here. The format follows
   the refined solver in 3D (two levels; D3Q19, D3Q27, D3Q19 with a scalar), bit for bit.
 
 ### Changed
+- C++: `Config::lattice` defaults to the new value `Lattice::Auto`, which is D2Q9 when `nz` is 1 and
+  D3Q19 otherwise, as in Python. A program that set `nz > 1` without naming a lattice ran in 2D
+  before (nz was ignored) and now runs in 3D on D3Q19. Programs that name the lattice are unchanged.
 
 - Docs: the MPI guide, the Part B table of the feature catalogue and the comments of
   `docs/mpi/mpi_checks.cpp` say what the code does now (refined solver and `set_geometry` errors
@@ -129,7 +132,6 @@ All notable changes to Lattiflow are listed here. The format follows
   1024 x 1024 grid in single precision: 10 MLUPS with one thread, 36 with 16 threads; the Linux wheel
   on the same machine under WSL2 reaches 192, so on Windows WSL2 remains the faster way.
 
-### Fixed
 - HRR collision with a buoyant scalar on several CPU threads: two identical runs gave different
   results (about 1e-8 in the populations after a few steps on 8 threads), and the result depended on
   the number of threads. The kernel read the neighbours' stored scalar value while the same pass

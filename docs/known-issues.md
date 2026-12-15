@@ -37,7 +37,7 @@ listed in the [changelog](../CHANGELOG.md).
 |---|---|---|
 | 16 | [Performance page](resources/performance.md) (in the readme until 2026-12-14): "On the CPU both precisions run at about the same speed (memory-bound)". A code review found that the CPU run is limited by computation, and that the speed table is 7 to 10 % above its own measurements. Not measured again. | open |
 | 17 | [Quick start](getting-started/quickstart.md#using-it-from-python) (in the readme until 2026-12-14): the description of field getters understates the copies made per call. | open |
-| 18 | The default lattice differs between C++ (`Config`: D2Q9) and Python (D3Q19 in 3D). | open; decided: the default follows the grid dimension ([decision 13](decisions.md)) |
+| 18 | The default lattice differed between C++ (`Config`: D2Q9, also with `nz > 1`) and Python (D3Q19 in 3D). | fixed: `Config::lattice` defaults to `Lattice::Auto`, D2Q9 when `nz` is 1 and D3Q19 otherwise ([decision 13](decisions.md)); test in `test_taylor_green.cpp` |
 | 19 | `boundary.hpp`: the header comment for the zero-gradient outlet does not match the code. | open (comment only) |
 | 20 | Methods section 18 cited a script that does not exist; readme and multiphase guide wording for density ratio 1000. | fixed in the documentation |
 

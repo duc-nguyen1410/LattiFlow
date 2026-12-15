@@ -51,7 +51,8 @@ namespace lattiflow {
 // Flow lattices. D3Q19 is the standard 3D choice; D3Q27 is more isotropic and
 // is the option for fully turbulent flows. (Scalars use D2Q5 / D3Q7
 // internally, see add_scalar().)
-enum class Lattice { D2Q9, D3Q19, D3Q27 };
+// Auto (the default of Config) follows the grid: D2Q9 when nz is 1, D3Q19 otherwise.
+enum class Lattice { D2Q9, D3Q19, D3Q27, Auto };
 enum class Device { Auto, CPU, GPU };
 // Storage and arithmetic precision of the populations. Single is several
 // times faster on GPUs with weak FP64 (GeForce / workstation cards) and halves
@@ -79,7 +80,7 @@ enum class Precision { Double, Single };
 enum class Collision { BGK, TRT, MRT, HRR };
 
 struct Config {
-  Lattice lattice = Lattice::D2Q9;
+  Lattice lattice = Lattice::Auto;  // D2Q9 if nz == 1, else D3Q19; config() of a solver holds the one used
   Device device = Device::Auto;  // Auto = GPU if one was compiled in, else CPU
   Precision precision = Precision::Double;
   int nx = 128;

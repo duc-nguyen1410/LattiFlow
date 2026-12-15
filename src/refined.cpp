@@ -14,6 +14,11 @@
 namespace lattiflow {
 
 std::unique_ptr<RefinedSolver> make_refined_solver(const Config& cfg, int block_size) {
+  if (cfg.lattice == Lattice::Auto) {  // follow the grid dimension
+    Config c = cfg;
+    c.lattice = cfg.nz > 1 ? Lattice::D3Q19 : Lattice::D2Q9;
+    return make_refined_solver(c, block_size);
+  }
   if (!is_initialized())
     throw std::runtime_error("lattiflow: call lattiflow::initialize() (or use lattiflow::ScopeGuard) first");
   if (cfg.mpi_comm != nullptr) {  // not decomposed yet: refuse rather than run the whole grid per rank
@@ -37,6 +42,7 @@ std::unique_ptr<RefinedSolver> make_refined_solver(const Config& cfg, int block_
     case Lattice::D2Q9: return detail::make_refined_d2q9(cfg, device, block_size);
     case Lattice::D3Q19: return detail::make_refined_d3q19(cfg, device, block_size);
     case Lattice::D3Q27: return detail::make_refined_d3q27(cfg, device, block_size);
+    case Lattice::Auto: break;  // resolved above
   }
   throw std::invalid_argument("lattiflow: unknown lattice");
 }

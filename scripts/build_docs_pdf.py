@@ -24,13 +24,19 @@ for n in re.findall(r"\]\(([a-z_0-9]+)\.md\)", _index) + sorted(
         p.stem for p in (ROOT / "docs/algorithms").glob("*.md")):
     if n not in ALG and (ROOT / f"docs/algorithms/{n}.md").exists():
         ALG.append(n)
-# Not in the PDF: the guides added after 2026-12-12 (geometry-guide, source-sponge-guide,
-# units-guide, viz-guide) and the pages of docs/user-guide/.
+# Not in the PDF: the site pages (getting started, examples, resources) and the status lists.
 GUIDES = [g for g in ("docs/lbm-guide.md", "docs/multiphase-guide.md", "docs/collision-guide.md", "docs/multiphase/README.md",
                        "docs/adjoint-guide.md", "docs/scalar-porous-guide.md", "docs/ecs-guide.md", "docs/post-guide.md",
                        "docs/mpi-guide.md", "docs/gpu-guide.md", "docs/boundaries/outflow-guide.md",
                        "docs/boundaries/boundary-guide.md",
-                       "docs/refined-ibm-guide.md")
+                       "docs/refined-ibm-guide.md",
+                       "docs/units-guide.md", "docs/geometry-guide.md", "docs/source-sponge-guide.md",
+                       "docs/viz-guide.md",
+                       "docs/user-guide/running.md", "docs/user-guide/preflight.md",
+                       "docs/user-guide/checkpoint.md", "docs/user-guide/scalars.md",
+                       "docs/user-guide/bodies.md", "docs/user-guide/porous-media.md",
+                       "docs/user-guide/two-phase.md", "docs/user-guide/grid-refinement.md",
+                       "docs/user-guide/post-processing.md", "docs/user-guide/paraview-output.md")
           if (ROOT / g).exists()]
 DOCS = (["readme.md", "docs/methods.md", "docs/code-guide.md"] + GUIDES
         + [f"docs/algorithms/{n}.md" for n in ALG])
