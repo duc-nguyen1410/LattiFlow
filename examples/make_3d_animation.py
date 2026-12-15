@@ -33,9 +33,11 @@ n = min(len(f) for f in frames.values())
 
 def caption(m):
     g = " x ".join(map(str, m["grid"]))
+    s = m["solver_seconds"]
+    took = f"{s / 60:.1f} min" if s >= 60 else f"{s:.0f} s"
     return (m["case"],
             f"{m['lattice']}, {g} = {m['cells'] / 1e6:.1f} M cells",
-            f"{m['steps']:,} steps in {m['solver_seconds'] / 60:.1f} min "
+            f"{m['steps']:,} steps in {took} "
             f"({m['mlups']} MLUPS, {m['device'].upper()} {m['precision']})")
 
 
