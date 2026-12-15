@@ -17,20 +17,38 @@ namespace lattiflow::detail {
 // rho u = j* - F/2 (cell_moments). So that a state set with a body force reads
 // back as the given u (and the run is not shifted by half a step), fluid cells
 // store f^eq(rho, u + F/(2 rho)): j* = rho u + F/2, as after a collision whose
-// velocity was u. F: the force per cell (forcing.at). Porous cells (their
-// velocity is not linear in j*), Brinkman cells (skip != 0: the Brinkman field,
-// whose velocity has its own correction; an empty view: none) and boundary
-// cells store f^eq(rho, u).
-template <class S, class FlagView, class ForcingT, class SkipView>
-KOKKOS_INLINE_FUNCTION void add_half_force(const FlagView& flags, const ForcingT& forcing,
-                                           const SkipView& skip, int x,
-                                           int y, int z, double rho, double& ux, double& uy,
-                                           double& uz) {
+// velocity was u. F: the force per cell (forcing.at). Boundary cells store
+// f^eq(rho, u). In porous and Brinkman cells the force of that collision
+// includes the drag, which the outputs take out again:
+//   porous zone (velocity_post, forcing.hpp; nu: lattice viscosity):
+//     j* = rho u (1 - a - b |u|) + eps F/2,  a = eps nu / (2 K),  b = eps F_eps / (2 sqrt(K))
+//   Brinkman cell (skip = the Brinkman field alpha, or an empty view: none):
+//     j* = rho u (1 - alpha/2) + F/2
+template <class S, class FlagView, class TableView, class ForcingT, class SkipView>
+KOKKOS_INLINE_FUNCTION void add_half_force(const FlagView& flags, const TableView& table,
+                                           const ForcingT& forcing, const SkipView& skip,
+                                           double nu, int x, int y, int z, double rho,
+                                           double& ux, double& uy, double& uz) {
   const CellId id = flags(x, y, z);
-  if (is_boundary(id) || id >= kFirstPorousId) return;
-  if (skip.data() && skip(x, y, z) != 0.0) return;
+  if (is_boundary(id)) return;
   double fx, fy, fz;
   forcing.at(x, y, z, fx, fy, fz);
+  if (id >= kFirstPorousId) {
+    const auto e = table(id);
+    const double eps = e.porosity;
+    const double keep = 1.0 - 0.5 * eps * (nu * double(e.inv_k) +
+                                           double(e.fe) * Kokkos::sqrt(ux * ux + uy * uy + uz * uz));
+    ux = ux * keep + 0.5 * eps * fx / rho;
+    uy = uy * keep + 0.5 * eps * fy / rho;
+    if constexpr (S::dim == 3) uz = uz * keep + 0.5 * eps * fz / rho;
+    return;
+  }
+  if (skip.data() && skip(x, y, z) != 0.0) {
+    const double keep = 1.0 - 0.5 * double(skip(x, y, z));
+    ux *= keep;
+    uy *= keep;
+    uz *= keep;
+  }
   ux += 0.5 * fx / rho;
   uy += 0.5 * fy / rho;
   if constexpr (S::dim == 3) uz += 0.5 * fz / rho;
@@ -38,9 +56,10 @@ KOKKOS_INLINE_FUNCTION void add_half_force(const FlagView& flags, const ForcingT
 
 // Set both population buffers to the equilibrium of uniform (rho, u), with
 // the half force of add_half_force.
-template <class S, class Exec, class FView, class FlagView, class ForcingT, class SkipView>
-void fill_uniform(const FView& f, const FView& f2, const FlagView& flags, const ForcingT& forcing,
-                  const SkipView& skip,
+template <class S, class Exec, class FView, class FlagView, class TableView, class ForcingT,
+          class SkipView>
+void fill_uniform(const FView& f, const FView& f2, const FlagView& flags, const TableView& table,
+                  const ForcingT& forcing, const SkipView& skip, double nu,
                   double rho, double ux0, double uy0, double uz0) {
   using Layout = typename FView::array_layout;
   using Real = typename FView::non_const_value_type;
@@ -51,7 +70,7 @@ void fill_uniform(const FView& f, const FView& f2, const FlagView& flags, const 
         int x, y, z;
         cell_coords<Layout>(idx, nx, ny, nz, x, y, z);
         double ux = ux0, uy = uy0, uz = uz0;
-        add_half_force<S>(flags, forcing, skip, x, y, z, rho, ux, uy, uz);
+        add_half_force<S>(flags, table, forcing, skip, nu, x, y, z, rho, ux, uy, uz);
         LATTIFLOW_UNROLL
         for (int i = 0; i < S::Q; ++i) {
           const Real v = Real(feq<S, double>(i, rho, ux, uy, uz));
@@ -64,11 +83,11 @@ void fill_uniform(const FView& f, const FView& f2, const FlagView& flags, const 
 // Equilibrium of per-cell fields, with the half force of add_half_force.
 // rho: (nx, ny, nz), u: (dim, nx, ny, nz), both double in Exec's memory.
 // Evaluated in double, rounded once to Real.
-template <class S, class Exec, class FView, class FlagView, class ForcingT, class RhoView,
-          class UView, class SkipView>
+template <class S, class Exec, class FView, class FlagView, class TableView, class ForcingT,
+          class RhoView, class UView, class SkipView>
 void fill_from_fields(const FView& f, const FView& f2, const FlagView& flags,
-                      const ForcingT& forcing, const SkipView& skip, const RhoView& rho,
-                      const UView& u) {
+                      const TableView& table, const ForcingT& forcing, const SkipView& skip,
+                      double nu, const RhoView& rho, const UView& u) {
   using Layout = typename FView::array_layout;
   using Real = typename FView::non_const_value_type;
   const int nx = f.extent(0), ny = f.extent(1), nz = f.extent(2);
@@ -82,7 +101,7 @@ void fill_from_fields(const FView& f, const FView& f2, const FlagView& flags,
         double uy = u(1, x, y, z);
         double uz = 0.0;
         if constexpr (S::dim == 3) uz = u(2, x, y, z);
-        add_half_force<S>(flags, forcing, skip, x, y, z, rho(x, y, z), ux, uy, uz);
+        add_half_force<S>(flags, table, forcing, skip, nu, x, y, z, rho(x, y, z), ux, uy, uz);
         LATTIFLOW_UNROLL
         for (int i = 0; i < S::Q; ++i) {
           const Real v = Real(feq<S, double>(i, rho(x, y, z), ux, uy, uz));

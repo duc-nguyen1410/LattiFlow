@@ -274,7 +274,14 @@ struct HrrStreamCollide {
       Real Fx = 0, Fy = 0, Fz = 0;
       if constexpr (General) {
         if (is_boundary(flags(xs, ys, zs))) return false;
-        forcing.at(xs, ys, zs, Fx, Fy, Fz);
+        // The stored C of the buoyancy force is written in this pass
+        // (scalars.update below): reading a neighbour's would be a data race.
+        // Its C comes from the scalar's input populations instead.
+        if constexpr (Scalars)
+          forcing.at(xs, ys, zs, Fx, Fy, Fz,
+                     [&](int s) { return scalars.value_in(s, xs, ys, zs); });
+        else
+          forcing.at(xs, ys, zs, Fx, Fy, Fz);
       }
       post_collision_velocity<S, Real>([&](int i) { return Real(f_in(xs, ys, zs, i)); }, Fx, Fy,
                                        Fz, u);

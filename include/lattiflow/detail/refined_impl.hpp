@@ -260,16 +260,30 @@ class RefinedKokkosSolver final : public RefinedSolver {
       // The outputs read the stored f* as rho u = j* - F/2: store
       // f^eq(rho, u + F/(2 rho)) in fluid cells (as fields.hpp fill_uniform),
       // with the level's body force F (buoyancy and IBM forces not included).
+      // Porous cells: j* = rho u (1 - a - b |u|) + eps F/2 (fields.hpp
+      // add_half_force, with the level's viscosity and permeability).
       const double scale = std::ldexp(0.5, -L) / rho;
       const double hx = force_[0] * scale, hy = force_[1] * scale, hz = force_[2] * scale;
+      const TableView table = table_;
+      const double lev = std::ldexp(1.0, -L), nu = (tau(L) - 0.5) / 3.0;
+      const double um = std::sqrt(ux * ux + uy * uy + uz * uz);
       Kokkos::parallel_for(
           "lattiflow::refined_fill", Policy(0, Shape::cells * l.nblocks),
           KOKKOS_LAMBDA(const index_t idx) {
             const int blk = idx / Shape::cells, p = idx - blk * Shape::cells;
             const CellId id = flags(p, blk);
             const bool fluid = !is_boundary(id) && id < kFirstPorousId;
-            const double vx = fluid ? ux + hx : ux, vy = fluid ? uy + hy : uy,
-                         vz = fluid ? uz + hz : uz;
+            double vx = fluid ? ux + hx : ux, vy = fluid ? uy + hy : uy,
+                   vz = fluid ? uz + hz : uz;
+            if (id >= kFirstPorousId) {
+              const auto e = table(id);
+              const double eps = e.porosity;
+              const double keep =
+                  1.0 - 0.5 * eps * (nu * double(e.inv_k) * lev * lev + double(e.fe) * lev * um);
+              vx = ux * keep + eps * hx;
+              vy = uy * keep + eps * hy;
+              vz = uz * keep + eps * hz;
+            }
             LATTIFLOW_UNROLL
             for (int i = 0; i < S::Q; ++i) {
               const Real v = Real(feq<S, double>(i, rho, vx, vy, vz));
@@ -370,7 +384,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     info(s, "set_scalar_uniform");
     require_built("set_scalar_uniform");
     for (int L = 0; L < num_levels(); ++L) fill_scalar(L, s, CView(), value);
-    init_moments();
+    init_scalar_moments(s);
   }
 
   void set_scalar(const ScalarFn& fn, int s) override {
@@ -411,7 +425,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
       Kokkos::deep_copy(dv, mirror);
       fill_scalar(L, s, dv, 0.0);
     }
-    init_moments();
+    init_scalar_moments(s);
   }
 
   std::vector<double> scalar(int M, int s) const override {
@@ -734,6 +748,25 @@ class RefinedKokkosSolver final : public RefinedSolver {
     for (int L = 0; L < num_levels(); ++L) {
       store_moments(L, levels_[L].cur, scalars_for(L, true));
       Kokkos::deep_copy(levels_[L].mom_old, levels_[L].mom_new);
+    }
+    Kokkos::fence();
+  }
+
+  // Interface moments of scalar s alone, old and new, after set_scalar. The
+  // records of the flow and of the other scalars stay those of the last step:
+  // init_moments() would derive them again from the stored populations, which
+  // gives the moments one step ahead and changes the flow at the interfaces.
+  void init_scalar_moments(int s) {
+    for (int L = 0; L < num_levels(); ++L) {
+      Level& l = levels_[L];
+      if (l.mom_cells.extent(0) == 0) continue;
+      for (const MView& out : {l.mom_new, l.mom_old}) {
+        StoreMoments<S, Real, FView, FlagView, TableView, MView, CellList, NbrView, ScalarsT, B> st{
+            l.cur, l.flags, table_, l.mom_cells, out, l.nbr, scalars_for(L, true)};
+        st.only = s;
+        Kokkos::parallel_for("lattiflow::store_scalar_moments",
+                             Kokkos::RangePolicy<Exec>(0, l.mom_cells.extent(0)), st);
+      }
     }
     Kokkos::fence();
   }

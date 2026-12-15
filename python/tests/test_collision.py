@@ -1,6 +1,8 @@
 """Collision models (collision="bgk" | "trt" | "mrt" | "hrr", trt_lambda,
 smagorinsky, hrr_sigma) through the Python API. The physics checks are in
 tests/test_collision.cpp."""
+import os
+
 import numpy as np
 import pytest
 
@@ -127,3 +129,25 @@ def test_hrr_restart_is_seamless():
             s.run(n)
         out.append(s.populations())
     assert np.array_equal(out[0], out[1])
+
+
+def hrr_buoyant_run(shape, steps):
+    s = lattiflow.Solver(shape, tau=0.62, device="cpu", collision="hrr")
+    rng = np.random.default_rng(1)
+    s.set_fields(np.ones(shape), 0.02 * rng.standard_normal((len(shape),) + tuple(shape)))
+    s.add_scalar(0.03, expansion=1.0, reference=0.5)
+    s.set_scalar(rng.random(shape))
+    s.gravity = (0.0, -1e-3) + (0.0,) * (len(shape) - 2)
+    s.run(steps)
+    return s.populations()
+
+
+@pytest.mark.parametrize("shape", [(96, 80), (24, 20, 16)])
+def test_hrr_with_buoyant_scalar_repeats_bit_for_bit(shape):
+    # The strain rate needs the neighbours' velocity, hence their buoyancy
+    # force: it must not read the scalar value that the same pass writes.
+    if int(os.environ.get("LATTIFLOW_NUM_THREADS", "8")) < 2:
+        pytest.skip("needs more than one thread")
+    first = hrr_buoyant_run(shape, 3)
+    for _ in range(5):
+        assert np.array_equal(hrr_buoyant_run(shape, 3), first)

@@ -106,9 +106,26 @@ struct StoreMoments {
   ScalarsT sc;  // h_in = the scalars' previous-time populations
   Real omega = 1, lev = 1;  // this level's 1 / tau and 2^-L (slip walls)
   FView bc_u = {};           // inlet profile velocities, as in BlockStreamCollide
+  int only = -1;             // >= 0: write the record of this scalar alone (set_scalar)
 
   KOKKOS_FUNCTION void operator()(const int k) const {
     const int p = cells(k, 0), b = cells(k, 1);
+    // padded index -> interior coordinates
+    const int x = p % kP - 1, y = (p / kP) % kP - 1, z = S::dim == 3 ? p / (kP * kP) - 1 : 0;
+    if (only >= 0) {
+      Real kk[SS::Q], J[3] = {0, 0, 0}, c = 0;
+      if (!is_boundary(flags(p, b))) {
+        c = pull_scalar<SS, B, Real>(sc.h_in[only], flags, table, nbr, only, x, y, z, b, kk);
+        for (int i = 0; i < SS::Q; ++i) {
+          J[0] += kk[i] * Real(SS::cx(i));
+          J[1] += kk[i] * Real(SS::cy(i));
+          J[2] += kk[i] * Real(SS::cz(i));
+        }
+      }
+      out(k, K + only * KS) = c;
+      for (int a = 0; a < S::dim; ++a) out(k, K + only * KS + 1 + a) = J[a];
+      return;
+    }
     Real m[K];
     if (is_boundary(flags(p, b))) {  // rest state (rho = 1, u = 0), never read as fluid
       Real rest[S::Q];
@@ -118,8 +135,6 @@ struct StoreMoments {
       for (int j = K; j < K + sc.n * KS; ++j) out(k, j) = 0;
       return;
     }
-    // padded index -> interior coordinates
-    const int x = p % kP - 1, y = (p / kP) % kP - 1, z = S::dim == 3 ? p / (kP * kP) - 1 : 0;
     Real gp[S::Q];
     pull_cell<S, Real, true>(
         table, [&](int i) { return flags(p + Shape::up(S::cx(i), S::cy(i), S::cz(i)), b); },
