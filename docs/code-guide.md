@@ -205,6 +205,7 @@ feature is used.
 | scalars | `tests/test_scalar.cpp` | `test_scalar.py` | |
 | buoyancy | `tests/test_convection.cpp` | `test_buoyancy.py` | `examples/rayleigh_benard.py`, `examples/salt_fingers.py` |
 | porous media | `tests/test_porous.cpp` | `test_porous.py` | |
+| source terms, sponge layers | `tests/test_source_sponge.cpp` | `test_source_sponge.py` | `examples/lee_waves.py` |
 | bodies (bounce-back) | `tests/test_geometry.cpp` | `test_geometry.py` | |
 | immersed boundary | `tests/test_ibm.cpp` | `test_ibm.py` | |
 | spring-mounted bodies (FSI) | `tests/test_ibm.cpp` (5, 6) | `test_ibm.py` | `examples/viv_cylinder.py` |

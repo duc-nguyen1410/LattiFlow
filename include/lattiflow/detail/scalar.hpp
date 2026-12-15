@@ -6,6 +6,11 @@
 //   collision   : h*_i = h_i - omega_s (h_i - h_i^eq),  omega_s = 1 / (D / c_s^2 + 1/2)
 //   value       : C = sum_i h_i
 //
+// With a source term Q (ScalarSources), dC/dt + div(C u) = D lap C + Q:
+//   value       : C = sum_i h_i + Q/2
+//   collision   : h*_i = h_i - omega_s (h_i - h_i^eq(C)) + (1 - omega_s/2) h_i^eq(Q)
+//   stored      : sum_i h*_i = C + Q/2
+//
 // Boundary links (pull, wall half-way):
 //   zero flux : h_i(x) = h*_opp(i)(x)                   (bounce-back)
 //   value C_w : h_i(x) = -h*_opp(i)(x) + 2 w_i C_w      (anti-bounce-back)
@@ -54,8 +59,63 @@ KOKKOS_FORCEINLINE_FUNCTION Real scalar_boundary(int i, int s, const BcEntry<Rea
   return h_own(SS::opp(i));  // zero flux
 }
 
+// Source terms of the scalars (set_scalar_source, set_sponge):
+//   Q_s = rate_s + g_s . j + q_s(x) - sig(x) (C_s - Ct_s) = a - sig C_s,
+// with the mass flux j = rho u of the flow step (the flux that advects the
+// scalar, so that a background gradient -g_s taken out of C_s acts as in the
+// full equation), the per-cell field q_s and the sponge rate sig with the
+// target Ct_s (uniform, or the per-cell field tf). The source enters the
+// collision at second order in time (Guo-type): the value is C = m + Q/2 with
+// m = sum_i h_i after streaming, solved exactly for the part linear in C,
+//   C = (m + a/2) / (1 + sig/2),   Q = a - sig C.
+template <class Real, class CView>
+struct ScalarSources {
+  bool on[kMaxScalars] = {};  // scalar s has a source (else the terms below are unused)
+  Real rate[kMaxScalars] = {};
+  Real g[kMaxScalars][3] = {};
+  CView q[kMaxScalars];          // per-cell source, or empty
+  bool relax[kMaxScalars] = {};  // the sponge acts on scalar s
+  Real target[kMaxScalars] = {};
+  CView tf[kMaxScalars];  // per-cell target, or empty (then `target`)
+  CView sig;              // sponge rate per cell
+
+  // The part a of Q that does not depend on C, and the rate sg of the part that does.
+  KOKKOS_FORCEINLINE_FUNCTION void terms(int s, int x, int y, int z, Real jx, Real jy, Real jz,
+                                         Real& a, Real& sg) const {
+    a = rate[s] + g[s][0] * jx + g[s][1] * jy + g[s][2] * jz;
+    if (q[s].data() != nullptr) a += q[s](x, y, z);
+    sg = 0;
+    if (relax[s]) {
+      sg = sig(x, y, z);
+      a += sg * (tf[s].data() != nullptr ? Real(tf[s](x, y, z)) : target[s]);
+    }
+  }
+  // C and Q from m = sum_i h_i after streaming (C = m + Q/2).
+  KOKKOS_FORCEINLINE_FUNCTION void solve(int s, int x, int y, int z, Real jx, Real jy, Real jz,
+                                         Real m, Real& c, Real& Q) const {
+    Real a, sg;
+    terms(s, x, y, z, jx, jy, jz, a, sg);
+    c = (m + Real(0.5) * a) / (Real(1) + Real(0.5) * sg);
+    Q = a - sg * c;
+  }
+  // Q for a given value C.
+  KOKKOS_FORCEINLINE_FUNCTION Real source(int s, int x, int y, int z, Real jx, Real jy, Real jz,
+                                          Real c) const {
+    Real a, sg;
+    terms(s, x, y, z, jx, jy, jz, a, sg);
+    return a - sg * c;
+  }
+  // C from the stored populations, m = sum_i h*_i = C + Q/2 (needs sig < 2).
+  KOKKOS_FORCEINLINE_FUNCTION Real value_post(int s, int x, int y, int z, Real jx, Real jy,
+                                              Real jz, Real m) const {
+    Real a, sg;
+    terms(s, x, y, z, jx, jy, jz, a, sg);
+    return (m - Real(0.5) * a) / (Real(1) - Real(0.5) * sg);
+  }
+};
+
 template <class SS, class Real, class FView, class CView>
-struct ScalarSet {
+struct ScalarSetBase {
   using FViewIn = Kokkos::View<const Real****, typename FView::array_layout,
                                typename FView::device_type,
                                Kokkos::MemoryTraits<Kokkos::RandomAccess>>;
@@ -95,13 +155,68 @@ struct ScalarSet {
   }
 };
 
+// The scalars with source terms. The kernels without them take the
+// ScalarSetBase part only, so that they are the same code as before.
+template <class SS, class Real, class FView, class CView>
+struct ScalarSet : ScalarSetBase<SS, Real, FView, CView> {
+  using Base = ScalarSetBase<SS, Real, FView, CView>;
+  using typename Base::FViewIn;
+  using Base::c_out;
+  using Base::h_in;
+  using Base::h_out;
+  using Base::omega;
+  using Base::update;
+  ScalarSources<Real, CView> src;  // scalars with a source store C in c_out
+
+  // update() for the kernels compiled with source terms (StreamCollide with
+  // Sources = true): a scalar with a source gets the collision with the
+  // source term (formulas at the top), the others update(). A separate
+  // function, so that the kernels without sources stay exactly as they were.
+  template <class FlagView, class TableView>
+  KOKKOS_FORCEINLINE_FUNCTION void update_source(int s, int x, int y, int z, int nx, int ny,
+                                                 int nz, const FlagView& flags,
+                                                 const TableView& table, Real jx, Real jy,
+                                                 Real jz) const {
+    if (!src.on[s]) {
+      update(s, x, y, z, nx, ny, nz, flags, table, jx, jy, jz);
+      return;
+    }
+    const FViewIn& hi = h_in[s];
+    const auto h_own = [&](int k) { return Real(hi(x, y, z, k)); };
+    // streaming + boundaries
+    Real h[SS::Q];
+    Real m = 0;
+    LATTIFLOW_UNROLL
+    for (int i = 0; i < SS::Q; ++i) {
+      const int xs = wrap(x - SS::cx(i), nx);
+      const int ys = wrap(y - SS::cy(i), ny);
+      int zs = 0;
+      if constexpr (SS::dim == 3) zs = wrap(z - SS::cz(i), nz);
+      const CellId id = flags(xs, ys, zs);
+      h[i] = is_boundary(id) ? scalar_boundary<SS>(i, s, table(id), h_own) : hi(xs, ys, zs, i);
+      m += h[i];
+    }
+    Real c, Q;
+    src.solve(s, x, y, z, jx, jy, jz, m, c, Q);
+    c_out[s](x, y, z) = c;
+    // collision
+    const Real om = omega[s], half = Real(1) - Real(0.5) * om;
+    LATTIFLOW_UNROLL
+    for (int i = 0; i < SS::Q; ++i)
+      h_out[s](x, y, z, i) = h[i] - om * (h[i] - scalar_feq<SS>(i, c, jx, jy, jz)) +
+                             half * scalar_feq<SS>(i, Q, jx, jy, jz);
+  }
+};
+
 // Scalar populations at equilibrium with the current mass flux rho*u (from f,
 // including the half force), for C given per cell (C order view) or uniformly
 // (pass an empty view and `uniform`). Also fills the per-cell value c_out used
-// by the buoyancy force.
-template <class S, class SS, class Exec, class FView, class COut, class CView>
+// by the buoyancy force. With a source term (src.on[s]) the populations get
+// C + Q/2, as after a collision whose value was C.
+template <class S, class SS, class Exec, class FView, class COut, class CView, class Src>
 void fill_scalar(const FView& h, const FView& h2, const COut& c_out, const FView& f,
-                 const CView& cvals, double uniform, const double force[3]) {
+                 const CView& cvals, double uniform, const double force[3], const Src& src,
+                 int s) {
   using Layout = typename FView::array_layout;
   using Real = typename FView::non_const_value_type;
   const int nx = f.extent(0), ny = f.extent(1), nz = f.extent(2);
@@ -120,8 +235,11 @@ void fill_scalar(const FView& h, const FView& h2, const COut& c_out, const FView
           jy += fi * S::cy(i);
           jz += fi * S::cz(i);
         }
-        const double c = per_cell ? cvals(x, y, z) : uniform;
+        double c = per_cell ? cvals(x, y, z) : uniform;
         c_out(x, y, z) = Real(c);
+        if (src.on[s])
+          c += 0.5 * double(src.source(s, x, y, z, Real(jx - 0.5 * fx), Real(jy - 0.5 * fy),
+                                       Real(jz - 0.5 * fz), Real(c)));
         LATTIFLOW_UNROLL
         for (int i = 0; i < SS::Q; ++i) {
           // f holds post-collision populations: rho u = j* - F/2
@@ -134,12 +252,15 @@ void fill_scalar(const FView& h, const FView& h2, const COut& c_out, const FView
 }
 
 // Value of scalar s at cell (x, y, z). Boundary cells report their
-// boundary's scalar_value[s].
-template <class SS, class FView, class FlagView, class TableView>
+// boundary's scalar_value[s]. stored: the value C the last step kept per cell
+// (scalars with a source term, where sum_i h_i = C + Q/2), or an empty view.
+template <class SS, class FView, class FlagView, class TableView, class Stored>
 KOKKOS_INLINE_FUNCTION double cell_scalar(const FView& h, const FlagView& flags,
-                                          const TableView& table, int s, int x, int y, int z) {
+                                          const TableView& table, int s, int x, int y, int z,
+                                          const Stored& stored) {
   const CellId id = flags(x, y, z);
   if (is_boundary(id)) return table(id).scalar_value[s];
+  if (stored.data() != nullptr) return double(stored(x, y, z));
   double c = 0;
   LATTIFLOW_UNROLL
   for (int i = 0; i < SS::Q; ++i) c += double(h(x, y, z, i));
@@ -147,9 +268,10 @@ KOKKOS_INLINE_FUNCTION double cell_scalar(const FView& h, const FlagView& flags,
 }
 
 // Value of scalar s per cell (see cell_scalar).
-template <class SS, class Exec, class FView, class FlagView, class TableView, class OutView>
+template <class SS, class Exec, class FView, class FlagView, class TableView, class OutView,
+          class Stored>
 void compute_scalar(const FView& h, const FlagView& flags, const TableView& table,
-                    const OutView& out, int s) {
+                    const OutView& out, int s, const Stored& stored) {
   using Layout = typename FView::array_layout;
   const int nx = h.extent(0), ny = h.extent(1), nz = h.extent(2);
   Kokkos::parallel_for(
@@ -158,7 +280,7 @@ void compute_scalar(const FView& h, const FlagView& flags, const TableView& tabl
       KOKKOS_LAMBDA(const index_t idx) {
         int x, y, z;
         cell_coords<Layout>(idx, nx, ny, nz, x, y, z);
-        out(x, y, z) = cell_scalar<SS>(h, flags, table, s, x, y, z);
+        out(x, y, z) = cell_scalar<SS>(h, flags, table, s, x, y, z, stored);
       });
 }
 

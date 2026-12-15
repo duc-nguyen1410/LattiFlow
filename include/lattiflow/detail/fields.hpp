@@ -2,6 +2,8 @@
 // and (rho, u) / point probes / total mass from the populations.
 #pragma once
 
+#include <string>
+
 #include <Kokkos_Core.hpp>
 
 #include "lattiflow/detail/boundary_table.hpp"
@@ -17,7 +19,8 @@ namespace lattiflow::detail {
 // rho u = j* - F/2 (cell_moments). So that a state set with a body force reads
 // back as the given u (and the run is not shifted by half a step), fluid cells
 // store f^eq(rho, u + F/(2 rho)): j* = rho u + F/2, as after a collision whose
-// velocity was u. F: the force per cell (forcing.at). Porous cells (their
+// velocity was u. F: the force per cell (forcing.at), in a sponge layer with
+// the sponge force of this u, -sig rho (u - ut). Porous cells (their
 // velocity is not linear in j*), Brinkman cells (skip != 0: the Brinkman field,
 // whose velocity has its own correction; an empty view: none) and boundary
 // cells store f^eq(rho, u).
@@ -31,6 +34,14 @@ KOKKOS_INLINE_FUNCTION void add_half_force(const FlagView& flags, const ForcingT
   if (skip.data() && skip(x, y, z) != 0.0) return;
   double fx, fy, fz;
   forcing.at(x, y, z, fx, fy, fz);
+  const double sig = forcing.template sigma<double>(x, y, z);
+  if (sig > 0.0) {
+    double ut[3];
+    forcing.target(x, y, z, ut);
+    fx -= sig * rho * (ux - ut[0]);
+    fy -= sig * rho * (uy - ut[1]);
+    fz -= sig * rho * (uz - ut[2]);
+  }
   ux += 0.5 * fx / rho;
   uy += 0.5 * fy / rho;
   if constexpr (S::dim == 3) uz += 0.5 * fz / rho;
@@ -123,7 +134,8 @@ KOKKOS_INLINE_FUNCTION void cell_moments(const FView& f, const FlagView& flags,
     // f holds post-collision populations: rho u = j* - F/2 (forcing.hpp)
     double fx, fy, fz;
     forcing.at(x, y, z, fx, fy, fz);
-    const double j[3] = {jx, jy, jz}, Fb[3] = {fx, fy, fz};
+    const double j[3] = {jx, jy, jz};
+    double Fb[3] = {fx, fy, fz};
     double uu[3];
     const bool porous = id >= kFirstPorousId;
     double eps = 1, nuk = 0, fe = 0;
@@ -132,6 +144,15 @@ KOKKOS_INLINE_FUNCTION void cell_moments(const FView& f, const FlagView& flags,
       eps = e.porosity;
       nuk = nu * double(e.inv_k);
       fe = e.fe;
+    }
+    const double sig = forcing.template sigma<double>(x, y, z);
+    if (sig > 0.0) {  // sponge layer: its force is part of F (forcing.hpp)
+      double ut[3];
+      forcing.target(x, y, z, ut);
+      if (porous)
+        sponge_porous(sig, ut, r, eps, Fb, nuk);
+      else
+        sponge_force(sig, ut, r, jx, jy, jz, Fb[0], Fb[1], Fb[2], -0.5);
     }
     velocity_post(r, j, Fb, porous, eps, nuk, fe, uu);
     vx = uu[0];
@@ -170,12 +191,14 @@ void compute_moments(const FView& f, const FlagView& flags, const TableView& tab
 // Point probes: rho, u and the scalars at listed cells, by the per-cell code
 // of compute_moments / compute_scalar, so they equal density(), velocity()
 // and scalar() there exactly. cells(p, :) = (x, y, z); writes out(p, :) =
-// rho, u_0 .. u_{dim-1}, C_0 .. C_{ns-1}. h: the ns scalar populations.
+// rho, u_0 .. u_{dim-1}, C_0 .. C_{ns-1}. h: the ns scalar populations;
+// stored: the per-cell values of the scalars with a source term (cell_scalar).
 template <class S, class SS, class Exec, class FView, class FlagView, class TableView,
-          class ForcingT, class CellView, class OutView>
+          class ForcingT, class CellView, class OutView, class Stored>
 void probe_cells(const FView& f, const Kokkos::Array<FView, kMaxScalars>& h, int ns,
                  const FlagView& flags, const TableView& table, const ForcingT& forcing,
-                 double nu, const CellView& cells, const OutView& out) {
+                 double nu, const CellView& cells, const OutView& out,
+                 const Kokkos::Array<Stored, kMaxScalars>& stored) {
   Kokkos::parallel_for(
       "lattiflow::probe_cells", Kokkos::RangePolicy<Exec>(0, int(cells.extent(0))),
       KOKKOS_LAMBDA(const int p) {
@@ -185,8 +208,83 @@ void probe_cells(const FView& f, const Kokkos::Array<FView, kMaxScalars>& h, int
         out(p, 0) = r;
         for (int d = 0; d < S::dim; ++d) out(p, 1 + d) = v[d];
         for (int s = 0; s < ns; ++s)
-          out(p, 1 + S::dim + s) = cell_scalar<SS>(h[s], flags, table, s, x, y, z);
+          out(p, 1 + S::dim + s) = cell_scalar<SS>(h[s], flags, table, s, x, y, z, stored[s]);
       });
+}
+
+// The stored populations of a scalar with a source term hold sum_i h*_i =
+// C + Q/2 (scalar.hpp). When its source changes from `before` to `after`
+// (set_scalar_source, set_sponge) they are shifted by (Q_after - Q_before) / 2,
+// so that the value C (kept in c) does not jump. The flux is that of the stored
+// flow populations (cell_moments).
+template <class S, class SS, class Exec, class FView, class CView, class FlagView,
+          class TableView, class ForcingT, class Src>
+void shift_scalar_source(const FView& h, const CView& c, const FView& f, const FlagView& flags,
+                         const TableView& table, const ForcingT& forcing, double nu,
+                         const Src& before, const Src& after, int s) {
+  using Layout = typename FView::array_layout;
+  using Real = typename FView::non_const_value_type;
+  const int nx = f.extent(0), ny = f.extent(1), nz = f.extent(2);
+  Kokkos::parallel_for(
+      "lattiflow::shift_scalar_source",
+      Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>>(0, nx * ny * nz),
+      KOKKOS_LAMBDA(const index_t idx) {
+        int x, y, z;
+        cell_coords<Layout>(idx, nx, ny, nz, x, y, z);
+        if (is_boundary(flags(x, y, z))) return;
+        double r, vx, vy, vz;
+        cell_moments<S>(f, flags, table, forcing, nu, x, y, z, r, vx, vy, vz);
+        const Real jx = Real(r * vx), jy = Real(r * vy), jz = Real(r * vz), cv = c(x, y, z);
+        Real d = 0;
+        if (after.on[s]) d += after.source(s, x, y, z, jx, jy, jz, cv);
+        if (before.on[s]) d -= before.source(s, x, y, z, jx, jy, jz, cv);
+        d *= Real(0.5);
+        LATTIFLOW_UNROLL
+        for (int i = 0; i < SS::Q; ++i) h(x, y, z, i) += scalar_feq<SS>(i, d, jx, jy, jz);
+      });
+}
+
+// The value C of scalar s per fluid cell from its stored populations, for a
+// scalar with a source term: sum_i h*_i = C + Q/2 solved for C (set_populations).
+template <class S, class SS, class Exec, class FView, class CView, class FlagView,
+          class TableView, class ForcingT, class Src>
+void scalar_from_populations(const FView& h, const CView& c, const FView& f,
+                             const FlagView& flags, const TableView& table,
+                             const ForcingT& forcing, double nu, const Src& src, int s) {
+  using Layout = typename FView::array_layout;
+  using Real = typename FView::non_const_value_type;
+  const int nx = f.extent(0), ny = f.extent(1), nz = f.extent(2);
+  Kokkos::parallel_for(
+      "lattiflow::scalar_from_populations",
+      Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>>(0, nx * ny * nz),
+      KOKKOS_LAMBDA(const index_t idx) {
+        int x, y, z;
+        cell_coords<Layout>(idx, nx, ny, nz, x, y, z);
+        if (is_boundary(flags(x, y, z))) return;
+        double r, vx, vy, vz;
+        cell_moments<S>(f, flags, table, forcing, nu, x, y, z, r, vx, vy, vz);
+        Real m = 0;
+        LATTIFLOW_UNROLL
+        for (int i = 0; i < SS::Q; ++i) m += h(x, y, z, i);
+        c(x, y, z) = src.value_post(s, x, y, z, Real(r * vx), Real(r * vy), Real(r * vz), m);
+      });
+}
+
+// Sum of a per-cell value over fluid cells, in double.
+template <class Exec, class CView, class FlagView>
+double sum_cells(const CView& c, const FlagView& flags) {
+  using Layout = typename CView::array_layout;
+  const int nx = c.extent(0), ny = c.extent(1), nz = c.extent(2);
+  double total = 0.0;
+  Kokkos::parallel_reduce(
+      "lattiflow::sum_cells", Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>>(0, nx * ny * nz),
+      KOKKOS_LAMBDA(const index_t idx, double& acc) {
+        int x, y, z;
+        cell_coords<Layout>(idx, nx, ny, nz, x, y, z);
+        if (!is_boundary(flags(x, y, z))) acc += double(c(x, y, z));
+      },
+      total);
+  return total;
 }
 
 // Sum of all populations over fluid cells, accumulated in double: the fluid
@@ -208,6 +306,19 @@ double sum_populations(const FView& f, const FlagView& flags) {
       },
       total);
   return total;
+}
+
+// A per-cell view of the kernels (Real) from a device view of doubles (nx, ny, nz).
+template <class Real, class CView, class Exec, class DView>
+CView cells_from(const DView& values, int nx, int ny, int nz, const char* label) {
+  CView out(Kokkos::view_alloc(Kokkos::WithoutInitializing, std::string(label)), nx, ny, nz);
+  Kokkos::parallel_for(
+      "lattiflow::cells_from",
+      Kokkos::MDRangePolicy<Exec, Kokkos::Rank<3>>({0, 0, 0}, {nx, ny, nz}),
+      KOKKOS_LAMBDA(const int x, const int y, const int z) {
+        out(x, y, z) = Real(values(x, y, z));
+      });
+  return out;
 }
 
 }  // namespace lattiflow::detail

@@ -47,6 +47,22 @@ Source: [examples/rayleigh_benard.py](../../examples/rayleigh_benard.py),
 :::
 ::::
 
+::::{grid-item-card} Lee waves behind a cylinder
+:img-top: ../lee_waves.png
+:img-alt: Lee waves behind a cylinder in a stratified stream
+
+A linearly stratified stream past a cylinder in perturbation form: a scalar
+source term for the background gradient, and sponge layers that absorb the
+waves. Saves `lee_waves.png`.
+
+```bash
+python examples/lee_waves.py --device cpu
+```
+:::{card-footer}
+Source: [examples/lee_waves.py](../../examples/lee_waves.py)
+:::
+::::
+
 ::::{grid-item-card} Cylinder on a refined grid
 :img-top: ../cylinder_refined.png
 :img-alt: Vorticity on a refined grid

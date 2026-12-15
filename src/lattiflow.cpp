@@ -180,6 +180,29 @@ int num_threads() {
 
 bool gpu_available() { return LATTIFLOW_HAS_GPU != 0; }
 
+std::vector<double> sponge_ramp(std::array<int, 3> shape, std::array<double, 6> widths,
+                                double rate) {
+  for (int a = 0; a < 3; ++a)
+    if (shape[a] < 1) throw std::invalid_argument("lattiflow::sponge_ramp: shape must be >= 1");
+  for (double w : widths)
+    if (!(w >= 0.0)) throw std::invalid_argument("lattiflow::sponge_ramp: widths must be >= 0");
+  std::vector<double> out(std::size_t(shape[0]) * shape[1] * shape[2], 0.0);
+  std::size_t k = 0;
+  for (int x = 0; x < shape[0]; ++x)
+    for (int y = 0; y < shape[1]; ++y)
+      for (int z = 0; z < shape[2]; ++z, ++k) {
+        const int c[3] = {x, y, z};
+        double s = 0.0;  // largest 1 - d / width over the faces
+        for (int a = 0; a < 3; ++a) {
+          if (widths[2 * a] > 0.0) s = std::max(s, 1.0 - (c[a] + 0.5) / widths[2 * a]);
+          if (widths[2 * a + 1] > 0.0)
+            s = std::max(s, 1.0 - (shape[a] - c[a] - 0.5) / widths[2 * a + 1]);
+        }
+        out[k] = rate * s * s;
+      }
+  return out;
+}
+
 std::unique_ptr<Solver> make_solver(const Config& cfg) {
   if (!Kokkos::is_initialized())
     throw std::runtime_error("lattiflow: call lattiflow::initialize() (or use lattiflow::ScopeGuard) first");

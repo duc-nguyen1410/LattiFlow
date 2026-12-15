@@ -95,6 +95,7 @@ class KokkosSolver final : public Solver {
   using TableView = Kokkos::View<BcEntry<Real>*, DeviceT>;
   using ForcingT = Forcing<Real, CView>;
   using ScalarSetT = ScalarSet<SS, Real, FView, CView>;
+  using ScalarSourcesT = ScalarSources<Real, CView>;
   using LinkIdx = Kokkos::View<int***, Layout, DeviceT>;
   using LinkQ = Kokkos::View<float**, Kokkos::LayoutRight, DeviceT>;
   // Macroscopic fields: double, C order on every backend, so they copy
@@ -429,7 +430,7 @@ class KokkosSolver final : public Solver {
 
   void set_scalar_uniform(double value, int s) override {
     ScalarField& sc = field(s, "set_scalar_uniform");
-    fill_scalar<S, SS, Exec>(sc.h, sc.h_next, sc.c, f_, ScalarView(), value, force_);
+    fill_scalar<S, SS, Exec>(sc.h, sc.h_next, sc.c, f_, ScalarView(), value, force_, sources(), s);
     Kokkos::fence();
   }
 
@@ -440,7 +441,7 @@ class KokkosSolver final : public Solver {
                                   " values, expected nx*ny*nz = " + std::to_string(cells_));
     HostScalar hv(const_cast<double*>(values.data()), cfg_.nx, cfg_.ny, cfg_.nz);
     auto dv = Kokkos::create_mirror_view_and_copy(Mem(), hv);
-    fill_scalar<S, SS, Exec>(sc.h, sc.h_next, sc.c, f_, dv, 0.0, force_);
+    fill_scalar<S, SS, Exec>(sc.h, sc.h_next, sc.c, f_, dv, 0.0, force_, sources(), s);
     Kokkos::fence();
   }
 
@@ -448,14 +449,95 @@ class KokkosSolver final : public Solver {
     const ScalarField& sc = field(s, "scalar");
     std::vector<double> out(static_cast<std::size_t>(cells_));
     ScalarView d("lattiflow::scalar", cfg_.nx, cfg_.ny, cfg_.nz);
-    compute_scalar<SS, Exec>(sc.h, flags_, table_, d, s);
+    compute_scalar<SS, Exec>(sc.h, flags_, table_, d, s, stored_value(s));
     Kokkos::deep_copy(HostScalar(out.data(), cfg_.nx, cfg_.ny, cfg_.nz), d);
     return out;
   }
 
   double total_scalar(int s) const override {
     const ScalarField& sc = field(s, "total_scalar");
+    if (source_on(s)) return sum_cells<Exec>(sc.c, flags_);  // sum_i h_i = C + Q/2 there
     return sum_populations<SS, Exec>(sc.h, flags_);
+  }
+
+  // ---- scalar source terms and sponge layers ----------------------------------
+  void set_scalar_source(int s, const ScalarSource& src) override {
+    ScalarField& sc = field(s, "set_scalar_source");
+    if (!src.field.empty() && src.field.size() != std::size_t(cells_))
+      throw std::invalid_argument("lattiflow::set_scalar_source: field has " +
+                                  std::to_string(src.field.size()) +
+                                  " values, expected nx*ny*nz = " + std::to_string(cells_));
+    const ScalarSourcesT before = sources();
+    if (!before.on[s]) refresh_value(s);
+    sc.rate = src.rate;
+    for (int k = 0; k < 3; ++k) sc.g[k] = k < S::dim ? src.velocity[k] : 0.0;
+    const bool any = std::any_of(src.field.begin(), src.field.end(), [](double v) { return v != 0.0; });
+    sc.q = any ? to_cells(src.field.data(), "lattiflow::scalar_source") : CView();
+    shift_source(s, before, sources());
+    Kokkos::fence();
+  }
+
+  void set_sponge(const Sponge& sp) override {
+    const std::size_t n = std::size_t(cells_);
+    const int ns = int(scalars_.size());
+    if (!sp.rate.empty() && sp.rate.size() != n)
+      throw std::invalid_argument("lattiflow::set_sponge: rate has " + std::to_string(sp.rate.size()) +
+                                  " values, expected nx*ny*nz = " + std::to_string(n));
+    bool any = false;
+    for (double r : sp.rate) {
+      if (!(r >= 0.0 && r < 2.0))
+        throw std::invalid_argument(
+            "lattiflow::set_sponge: the rate must be >= 0 and below 2 per time step (got " +
+            std::to_string(r) + "). A difference to the target shrinks by (1 - rate/2) / (1 + "
+            "rate/2) per step: at rate 2 it is gone in one step and the velocity of the cell "
+            "can no longer be read from its populations. Use rates well below 1.");
+      any = any || r > 0.0;
+    }
+    if (!sp.velocity_field.empty() && sp.velocity_field.size() != n * S::dim)
+      throw std::invalid_argument("lattiflow::set_sponge: the target velocity field has " +
+                                  std::to_string(sp.velocity_field.size()) +
+                                  " values, expected dim*nx*ny*nz = " + std::to_string(n * S::dim));
+    if (int(sp.scalars.size()) > ns || int(sp.scalar_fields.size()) > ns)
+      throw std::invalid_argument("lattiflow::set_sponge: got scalar targets for " +
+                                  std::to_string(std::max(sp.scalars.size(), sp.scalar_fields.size())) +
+                                  " scalars, but the solver has " + std::to_string(ns) +
+                                  " (call add_scalar() first)");
+    for (std::size_t s = 0; s < sp.scalar_fields.size(); ++s)
+      if (!sp.scalar_fields[s].empty() && sp.scalar_fields[s].size() != n)
+        throw std::invalid_argument("lattiflow::set_sponge: the target field of scalar " +
+                                    std::to_string(s) + " has " +
+                                    std::to_string(sp.scalar_fields[s].size()) +
+                                    " values, expected nx*ny*nz = " + std::to_string(n));
+    const ScalarSourcesT before = sources();
+    for (int s = 0; s < ns; ++s)
+      if (!before.on[s]) refresh_value(s);
+    sponge_sig_ = any ? to_cells(sp.rate.data(), "lattiflow::sponge_rate") : CView();
+    const bool profile = any && !sp.velocity_field.empty();
+    for (int k = 0; k < 3; ++k) {
+      sponge_u_[k] = k < S::dim ? sp.velocity[k] : 0.0;
+      sponge_uf_[k] = CView();
+      if (profile)  // the third component of a 2D profile is zero
+        sponge_uf_[k] = k < S::dim ? to_cells(sp.velocity_field.data() + k * n, "lattiflow::sponge_u")
+                                   : CView("lattiflow::sponge_u", cfg_.nx, cfg_.ny, cfg_.nz);
+    }
+    for (int s = 0; s < ns; ++s) {
+      ScalarField& sc = scalars_[s];
+      const std::size_t k = std::size_t(s);
+      sc.relax = false;
+      sc.target = 0.0;
+      sc.target_field = CView();
+      if (!any) continue;
+      if (k < sp.scalar_fields.size() && !sp.scalar_fields[k].empty()) {
+        sc.relax = true;
+        sc.target_field = to_cells(sp.scalar_fields[k].data(), "lattiflow::sponge_c");
+      } else if (k < sp.scalars.size() && !std::isnan(sp.scalars[k])) {
+        sc.relax = true;
+        sc.target = sp.scalars[k];
+      }
+    }
+    const ScalarSourcesT after = sources();
+    for (int s = 0; s < ns; ++s) shift_source(s, before, after);
+    Kokkos::fence();
   }
 
   // ---- buoyancy --------------------------------------------------------------
@@ -469,9 +551,9 @@ class KokkosSolver final : public Solver {
     ScalarField& sc = field(s, "set_buoyancy");
     sc.expansion = expansion;
     sc.reference = reference;
-    // The stored per-cell value is only kept up to date for buoyant scalars:
-    // refresh it from the populations.
-    compute_scalar<SS, Exec>(sc.h, flags_, table_, sc.c, s);
+    // The stored per-cell value is only kept up to date for buoyant scalars
+    // and scalars with a source term: refresh it from the populations.
+    if (!source_on(s)) refresh_value(s);
     Kokkos::fence();
   }
 
@@ -550,7 +632,10 @@ class KokkosSolver final : public Solver {
     auto d = Kokkos::create_mirror_view_and_copy(Mem(), h);
     copy_populations<Exec>(dst, d);
     if (which < 0) state_forcing_ = forcing();  // the outputs read f* with the force set now
-    if (which >= 0) {
+    if (which >= 0 && source_on(which)) {  // sum_i h_i = C + Q/2
+      scalar_from_populations<S, SS, Exec>(dst, scalars_[which].c, f_, flags_, table_,
+                                           output_forcing(), viscosity(), sources(), which);
+    } else if (which >= 0) {
       // The buoyancy force reads C from the previous step; C = sum_i h_i of the
       // populations entering this step (collision conserves the sum).
       auto c = scalars_[which].c;
@@ -736,7 +821,7 @@ class KokkosSolver final : public Solver {
     const ScalarField& sc = field(s, "device_scalar");
     ScalarView& out = out_c_[s];
     if (!out.data()) out = ScalarView("lattiflow::scalar_out", cfg_.nx, cfg_.ny, cfg_.nz);
-    compute_scalar<SS, Exec>(sc.h, flags_, table_, out, s);
+    compute_scalar<SS, Exec>(sc.h, flags_, table_, out, s, stored_value(s));
     Kokkos::fence();
     return view_of(out, 64);
   }
@@ -1233,7 +1318,8 @@ class KokkosSolver final : public Solver {
       const ScalarField& sc = field(s, "post-processing");
       const PostView b = buffer("scalar:" + std::to_string(s), 1);
       compute_scalar<SS, Exec>(sc.h, flags_, table_,
-                               Kokkos::subview(b, 0, Kokkos::ALL, Kokkos::ALL, Kokkos::ALL), s);
+                               Kokkos::subview(b, 0, Kokkos::ALL, Kokkos::ALL, Kokkos::ALL), s,
+                               stored_value(s));
       return make_post(b, {});
     }
     if (n.rfind("avg:", 0) == 0) return derived_post("time_average", FieldRef(n.substr(4)), {dx});
@@ -1639,6 +1725,8 @@ class KokkosSolver final : public Solver {
   AdjointFlow<FView, FlagView, TableView> adjoint_flow(bool with_scalars = false, bool shape = false) const {
     std::string no;
     if (phase_on_) no = "a phase field";
+    else if (sponge_sig_.data() != nullptr) no = "sponge layers (set_sponge)";
+    else if (any_source()) no = "scalar source terms (set_scalar_source)";
     else if (!shape && shape_.active()) no = "shape markers or links (use the shape_* functions)";
     else if (!scalars_.empty() && !with_scalars) no = "scalars";
     else if (!ibm_.empty()) no = "immersed bodies (IBM)";
@@ -1732,7 +1820,64 @@ class KokkosSolver final : public Solver {
     double diffusivity = 0.0;
     double expansion = 0.0, reference = 0.0;
     Real omega = 1;
+    // Source term (set_scalar_source) and sponge target (set_sponge).
+    double rate = 0.0, g[3] = {0.0, 0.0, 0.0};
+    CView q;                  // per-cell source, or empty
+    bool relax = false;       // relaxed by the sponge
+    double target = 0.0;      // towards this value, or
+    CView target_field;       // towards this profile
   };
+
+  // Scalar s has a source term or is relaxed by the sponge: its value is
+  // C = sum_i h_i + Q/2 and is kept per cell in ScalarField::c (scalar.hpp).
+  bool source_on(int s) const {
+    const ScalarField& sc = scalars_[s];
+    return sc.rate != 0.0 || sc.g[0] != 0.0 || sc.g[1] != 0.0 || sc.g[2] != 0.0 ||
+           sc.q.data() != nullptr || (sponge_sig_.data() != nullptr && sc.relax);
+  }
+  bool any_source() const {
+    for (int s = 0; s < int(scalars_.size()); ++s)
+      if (source_on(s)) return true;
+    return false;
+  }
+  // The per-cell value of a scalar with a source term (for the outputs), else empty.
+  CView stored_value(int s) const { return source_on(s) ? scalars_[s].c : CView(); }
+
+  // The source terms as passed to the kernels.
+  ScalarSourcesT sources() const {
+    ScalarSourcesT src;
+    for (int s = 0; s < int(scalars_.size()); ++s) {
+      const ScalarField& sc = scalars_[s];
+      src.on[s] = source_on(s);
+      src.rate[s] = Real(sc.rate);
+      for (int k = 0; k < 3; ++k) src.g[s][k] = Real(sc.g[k]);
+      src.q[s] = sc.q;
+      src.relax[s] = sponge_sig_.data() != nullptr && sc.relax;
+      src.target[s] = Real(sc.target);
+      src.tf[s] = sc.target_field;
+    }
+    src.sig = sponge_sig_;
+    return src;
+  }
+
+  // C = sum_i h_i per cell of a scalar without a source term, into its c.
+  void refresh_value(int s) {
+    compute_scalar<SS, Exec>(scalars_[s].h, flags_, table_, scalars_[s].c, s, CView());
+  }
+
+  // Keep the value of scalar s when its source changes (fields.hpp).
+  void shift_source(int s, const ScalarSourcesT& before, const ScalarSourcesT& after) {
+    if (!before.on[s] && !after.on[s]) return;
+    shift_scalar_source<S, SS, Exec>(scalars_[s].h, scalars_[s].c, f_, flags_, table_,
+                                     output_forcing(), viscosity(), before, after, s);
+  }
+
+  // A host array (nx, ny, nz), C order, as a per-cell view of the kernels.
+  CView to_cells(const double* values, const char* label) const {
+    HostScalar hv(const_cast<double*>(values), cfg_.nx, cfg_.ny, cfg_.nz);
+    auto dv = Kokkos::create_mirror_view_and_copy(Mem(), hv);
+    return cells_from<Real, CView, Exec>(dv, cfg_.nx, cfg_.ny, cfg_.nz, label);
+  }
 
   // Body force + buoyancy as passed to the kernels.
   ForcingT forcing() const {
@@ -1755,6 +1900,14 @@ class KokkosSolver final : public Solver {
       F.ibm = true;
       for (int k = 0; k < 3; ++k) F.ib[k] = ib_field_[k];
     }
+    if (sponge_sig_.data() != nullptr) {
+      F.sponge = true;
+      F.sig = sponge_sig_;
+      for (int k = 0; k < 3; ++k) {
+        F.ut[k] = Real(sponge_u_[k]);
+        F.utf[k] = sponge_uf_[k];
+      }
+    }
     return F;
   }
 
@@ -1763,7 +1916,8 @@ class KokkosSolver final : public Solver {
   // the last step, or after set_uniform / set_fields / set_populations the
   // force set at that call; not the force set now (it may have changed since,
   // e.g. in a continuation). The per-cell values (scalars, IBM field) are the
-  // current ones, which are those of the last step.
+  // current ones, which are those of the last step. The sponge is that of the
+  // last step too.
   ForcingT output_forcing() const {
     ForcingT F = forcing();
     const ForcingT& h = state_forcing_;
@@ -1772,6 +1926,12 @@ class KokkosSolver final : public Solver {
     for (int s = 0; s < F.n; ++s) {
       F.c[s] = scalars_[s].c;
       for (int k = 0; k < 3; ++k) F.b[s][k] = h.b[s][k];
+    }
+    F.sponge = h.sponge;
+    F.sig = h.sig;
+    for (int k = 0; k < 3; ++k) {
+      F.ut[k] = h.ut[k];
+      F.utf[k] = h.utf[k];
     }
     return F;
   }
@@ -1782,38 +1942,44 @@ class KokkosSolver final : public Solver {
   //      in one fused pass                         stream_collide()
   //   3. swap the buffers: f* at t + 1 becomes the input of the next step
   //   4. move the immersed bodies                  ibm_move()
-  template <bool General, bool Scalars, class Model>
+  // Sources: a sponge layer or scalar source terms are set (their own kernels).
+  template <bool General, bool Scalars, bool Sources, class Model>
   void run_steps(int steps, const Model& model) {
     const ForcingT F = forcing();
     for (int step = 0; step < steps; ++step) {
       if (!ibm_.empty()) ibm_forcing(F);
-      stream_collide<General, Scalars>(F, model);
+      stream_collide<General, Scalars, Sources>(F, model);
       swap_buffers();
       if (!ibm_.empty()) ibm_move();
     }
   }
 
   // Steps 1 - 5 of time_step.hpp on every cell: f_ (time t) -> f_next_ (t + 1).
-  template <bool General, bool Scalars, class Model>
+  template <bool General, bool Scalars, bool Sources, class Model>
   void stream_collide(const ForcingT& F, const Model& model) {
+    // without sources the kernels get the base parts only (no sponge, no source members)
+    using FK = std::conditional_t<Sources, ForcingT, ForcingBase<Real, CView>>;
+    using SK = std::conditional_t<Sources, ScalarSetT, ScalarSetBase<SS, Real, FView, CView>>;
     using Kernel = std::conditional_t<
         kIsHrr<Model>,
-        HrrStreamCollide<S, Real, FView, FlagView, TableView, ForcingT, ScalarSetT, LinkIdx,
-                         LinkQ, General, Scalars, Model>,
-        StreamCollide<S, Real, FView, FlagView, TableView, ForcingT, ScalarSetT, LinkIdx, LinkQ,
-                      General, Scalars, Model>>;
+        HrrStreamCollide<S, Real, FView, FlagView, TableView, FK, SK, LinkIdx, LinkQ, General,
+                         Scalars, Model, Sources>,
+        StreamCollide<S, Real, FView, FlagView, TableView, FK, SK, LinkIdx, LinkQ, General,
+                      Scalars, Model, Sources>>;
     ScalarSetT set;
     set.n = int(scalars_.size());
+    if constexpr (Sources) set.src = sources();
     for (int s = 0; s < set.n; ++s) {
       set.h_in[s] = scalars_[s].h;
       set.h_out[s] = scalars_[s].h_next;
       set.omega[s] = scalars_[s].omega;
-      if (s < F.n) set.c_out[s] = scalars_[s].c;  // only buoyant scalars need C stored
+      // only buoyant scalars and scalars with a source term need C stored
+      if (s < F.n || set.src.on[s]) set.c_out[s] = scalars_[s].c;
     }
     Kokkos::parallel_for(
         "lattiflow::stream_collide", Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>>(0, cells_),
-        Kernel{f_, f_next_, flags_, table_, F, set, link_row_, link_q_, omega_, cfg_.nx, cfg_.ny,
-               cfg_.nz, model, bc_u_});
+        Kernel{f_, f_next_, flags_, table_, FK(F), SK(set), link_row_, link_q_, omega_, cfg_.nx,
+               cfg_.ny, cfg_.nz, model, bc_u_});
   }
 
   void swap_buffers() {
@@ -1824,6 +1990,9 @@ class KokkosSolver final : public Solver {
   // run() without the fences and the bookkeeping of finish_run().
   // The default BGK without LES runs the plain collide() (BgkOnly).
   void advance(int steps) {
+    if (sponge_sig_.data() != nullptr && !ibm_.empty())
+      throw std::logic_error("lattiflow::run: sponge layers (set_sponge) cannot be combined with "
+                             "immersed (IBM) bodies yet");
     if (steps > 0) state_forcing_ = forcing();  // the force of the last step, for the outputs
     if (shape_.active()) {  // shape markers / links: the shape engine's step
       const auto fl = adjoint_flow(false, true);
@@ -1875,12 +2044,17 @@ class KokkosSolver final : public Solver {
     }
     const bool general = has_boundaries_ || !scalars_.empty() || !ibm_.empty() ||
                          force_[0] != 0.0 || force_[1] != 0.0 || force_[2] != 0.0;
-    if (!scalars_.empty())
-      run_steps<true, true>(steps, model);
+    const bool sources = sponge_sig_.data() != nullptr || any_source();
+    if (sources && !scalars_.empty())
+      run_steps<true, true, true>(steps, model);
+    else if (sources)
+      run_steps<true, false, true>(steps, model);
+    else if (!scalars_.empty())
+      run_steps<true, true, false>(steps, model);
     else if (general)
-      run_steps<true, false>(steps, model);
+      run_steps<true, false, false>(steps, model);
     else
-      run_steps<false, false>(steps, model);
+      run_steps<false, false, false>(steps, model);
   }
 
   // ---- two-phase flow ----------------------------------------------------------
@@ -1918,6 +2092,7 @@ class KokkosSolver final : public Solver {
                              " cannot be combined with a phase field");
     };
     if (!scalars_.empty()) no("scalars");
+    if (sponge_sig_.data() != nullptr) no("sponge layers (set_sponge)");
     if (!ibm_.empty()) no("immersed (IBM) bodies");
     if (!link_qs_.empty()) no("interpolated bounce-back bodies (use WallMethod::Staircase)");
     if (cfg_.smagorinsky != 0.0) no("the Smagorinsky model");
@@ -2006,9 +2181,14 @@ class KokkosSolver final : public Solver {
 
   void record_probes(const CellsView& cells, const ProbeView& out, int sample) const {
     Kokkos::Array<FView, kMaxScalars> h;
-    for (int s = 0; s < int(scalars_.size()); ++s) h[s] = scalars_[s].h;
+    Kokkos::Array<CView, kMaxScalars> stored;
+    for (int s = 0; s < int(scalars_.size()); ++s) {
+      h[s] = scalars_[s].h;
+      stored[s] = stored_value(s);
+    }
     probe_cells<S, SS, Exec>(f_, h, int(scalars_.size()), flags_, table_, output_forcing(),
-                             viscosity(), cells, Kokkos::subview(out, sample, Kokkos::ALL, Kokkos::ALL));
+                             viscosity(), cells, Kokkos::subview(out, sample, Kokkos::ALL, Kokkos::ALL),
+                             stored);
   }
 
   static std::vector<double> to_host(const ProbeView& out) {
@@ -2385,6 +2565,11 @@ class KokkosSolver final : public Solver {
   double force_[3] = {0.0, 0.0, 0.0};
   double gravity_[3] = {0.0, 0.0, 0.0};
   ForcingT state_forcing_;  // the force that goes with f_ (output_forcing)
+  // Sponge layer (set_sponge): rate per cell (empty: none) and the target
+  // velocity, uniform or per cell (sponge_uf_, if allocated).
+  CView sponge_sig_;
+  double sponge_u_[3] = {0.0, 0.0, 0.0};
+  CView sponge_uf_[3];
   std::vector<ScalarField> scalars_;
   // Two-phase flow: f_ / f_next_ hold the hydrodynamic g, ph_h_ the phase field.
   bool phase_on_ = false;

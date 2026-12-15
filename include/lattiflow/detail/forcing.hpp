@@ -3,6 +3,7 @@
 //   Forcing ..... body force per cell: uniform + Boussinesq buoyancy + IBM
 //   guo_force ... Guo et al. (2002) forcing term F_i of the collision
 //   porous_flow . Guo & Zhao (2002) velocity and drag in a porous zone
+//   sponge_force  relaxation towards a target velocity in a sponge layer
 #pragma once
 
 #include <Kokkos_Core.hpp>
@@ -17,7 +18,7 @@ namespace lattiflow::detail {
 // C_s(x) is the value the scalar step stored in the previous time step.
 // With immersed bodies the IBM force field ib is added.
 template <class Real, class CView>
-struct Forcing {
+struct ForcingBase {
   Real f[3] = {0, 0, 0};
   int n = 0;  // scalars 0..n-1 act on the flow
   Real b[kMaxScalars][3] = {};
@@ -41,6 +42,29 @@ struct Forcing {
       fy += T(ib[1](x, y, z));
       fz += T(ib[2](x, y, z));
     }
+  }
+};
+
+// The force with a sponge layer (sponge_force): rate sig(x) and the target
+// velocity, uniform (ut) or per cell (utf, if allocated). Not part of at(): it
+// depends on u. The kernels without a sponge take the ForcingBase part only,
+// so that they are the same code as before the sponge existed.
+template <class Real, class CView>
+struct Forcing : ForcingBase<Real, CView> {
+  bool sponge = false;
+  CView sig;
+  Real ut[3] = {0, 0, 0};
+  CView utf[3];
+
+  // Sponge rate at a cell (0: no sponge there) and its target velocity.
+  template <class T>
+  KOKKOS_FORCEINLINE_FUNCTION T sigma(int x, int y, int z) const {
+    return sponge ? T(sig(x, y, z)) : T(0);
+  }
+  template <class T>
+  KOKKOS_FORCEINLINE_FUNCTION void target(int x, int y, int z, T* u) const {
+    const bool field = utf[0].data() != nullptr;
+    for (int a = 0; a < 3; ++a) u[a] = field ? T(utf[a](x, y, z)) : T(ut[a]);
   }
 };
 
@@ -80,6 +104,36 @@ KOKKOS_FORCEINLINE_FUNCTION void porous_flow(Real rho, const Real* j, const Real
     u[a] = v[a] / den;
     F[a] = -rho * eps * (nuk + fe * um) * u[a] + eps * Fb[a];
   }
+}
+
+// Sponge (relaxation) layer: F = Fb - sig rho (u - ut) with the rate sig >= 0
+// (per time step) and the target velocity ut. The force depends on u and u on
+// half the force, rho u = j + F/2; the two are solved exactly (not lagged):
+//   u = (j + Fb/2 + sig rho ut / 2) / (rho (1 + sig/2)),
+//   F = Fb - k (j + Fb/2 - rho ut),   k = sig / (1 + sig/2).
+// Replaces the body force (fx, fy, fz) = Fb by F, so that velocity(rho, j, F)
+// is this u and the collision uses F like any other force. Per step the
+// difference u - ut shrinks by (1 - sig/2) / (1 + sig/2) (Crank-Nicolson).
+// half = -1/2: from the stored post-collision momentum j* = j + F, where
+// rho u = j* - F/2 (the outputs); this needs sig < 2.
+template <class Real>
+KOKKOS_FORCEINLINE_FUNCTION void sponge_force(Real sig, const Real* ut, Real rho, Real jx, Real jy,
+                                              Real jz, Real& fx, Real& fy, Real& fz,
+                                              Real half = Real(0.5)) {
+  const Real k = sig / (Real(1) + half * sig);
+  fx -= k * (jx + half * fx - rho * ut[0]);
+  fy -= k * (jy + half * fy - rho * ut[1]);
+  fz -= k * (jz + half * fz - rho * ut[2]);
+}
+
+// Sponge in a porous cell: the total force of porous_flow() gains
+// -sig rho (u - ut), which is its own Darcy term and body force with
+//   nu/K -> nu/K + sig/eps,   Fb -> Fb + sig rho ut / eps.
+template <class Real>
+KOKKOS_FORCEINLINE_FUNCTION void sponge_porous(Real sig, const Real* ut, Real rho, Real eps,
+                                               Real* Fb, Real& nuk) {
+  for (int a = 0; a < 3; ++a) Fb[a] += sig * rho * ut[a] / eps;
+  nuk += sig / eps;
 }
 
 // Velocity from the populations the solvers store between steps, which are

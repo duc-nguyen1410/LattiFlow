@@ -3,6 +3,7 @@
 [← index](README.md) · physics: [methods §7](../methods.md#7-scalar-transport), [§8](../methods.md#8-buoyancy-boussinesq)
 
 User guide with derivations and runnable validations: [scalar-porous-guide.md](../scalar-porous-guide.md).
+Source terms and sponge layers: [source-sponge-guide.md](../source-sponge-guide.md).
 
 Up to four scalars $C_s$ (temperature, salinity, dye) obey the
 advection–diffusion equation
@@ -25,6 +26,78 @@ Each scalar has its own populations $h_i$ on a small lattice
 
 The equilibrium is linear in the flux: only the first two moments matter for
 advection–diffusion ($\sum_i h_i^{eq} = C$, $\sum_i \mathbf{c}_i h_i^{eq} = C\mathbf{j}$).
+
+## Source terms — `ScalarSources<Real, CView>`
+
+`set_scalar_source` and `set_sponge` add a source $Q$ to the equation,
+$\partial_t C + \nabla\cdot(C\mathbf{u}) = \nabla\cdot(D\nabla C) + Q$, with
+
+$$
+Q_s = r_s + \mathbf{g}_s\cdot\mathbf{j} + q_s(\mathbf{x}) - \sigma(\mathbf{x})\,\big(C_s - C_{t,s}(\mathbf{x})\big) = a - \sigma C_s .
+$$
+
+$r_s$ is a constant, $\mathbf{g}_s$ a constant vector, $q_s$ a per-cell field,
+$\sigma$ the sponge rate and $C_{t,s}$ the sponge target (a constant or a
+per-cell field). $\mathbf{j} = \rho\mathbf{u}$ is the mass flux of the flow
+step at the same cell and time step (the velocity includes the half force),
+the same flux that advects the scalar: a background gradient
+$-\mathbf{g}_s$ taken out of $C_s$ then acts exactly as the advection of the
+full scalar would.
+
+**Second order in time.** Adding $Q$ to the collision as it stands gives a
+first-order scheme: the source would act on the value at the start of the
+step. The standard remedy (the scalar counterpart of the Guo forcing,
+[forcing.md](forcing.md)) redefines the populations as
+$h_i \to h_i - \tfrac12 Q_i$, which turns the trapezoidal rule along the
+characteristics into an explicit step. In terms of the stored populations:
+
+| Quantity | Formula |
+|---|---|
+| value | $C = m + Q/2$, $m = \sum_i h_i$ after streaming |
+| source populations | $Q_i = h_i^{eq}(Q, \mathbf{j}) = w_i Q\,(1 + \mathbf{c}_i\cdot\mathbf{j}/c_s^2)$ |
+| collision | $h_i^* = h_i - \omega_s\,(h_i - h_i^{eq}(C, \mathbf{j})) + (1 - \omega_s/2)\,Q_i$ |
+| stored sum | $\sum_i h_i^* = m + Q = C + Q/2$ |
+
+The factor $(1 - \omega_s/2)$ removes the part of the source that the
+relaxation of the shifted populations already supplies; without it the
+effective diffusivity would act on the source as well. The first moment of
+$Q_i$ ($Q\mathbf{j}$) cancels the part $\mathbf{u}\,Q$ of the known error term
+$\partial_t(C\mathbf{u})$ in the diffusive flux of an equilibrium that is
+linear in the velocity.
+
+$Q$ depends on $C$ through the sponge, and $C$ on $Q/2$. The relation is
+linear and is solved exactly in every cell (`solve`):
+
+$$
+C = \frac{m + a/2}{1 + \sigma/2},\qquad Q = a - \sigma C .
+$$
+
+With only the sponge acting, $C - C_t$ shrinks by $(1-\sigma/2)/(1+\sigma/2)$
+per step (Crank–Nicolson): stable for every $\sigma \ge 0$, monotone for
+$\sigma < 2$, and equal to $e^{-\sigma}$ up to a relative error
+$\sigma^2/12$ in the rate.
+
+A scalar with a source keeps its value $C$ per cell in `c_out` (as buoyant
+scalars do), and the outputs read it from there: the sum of the stored
+populations is $C + Q/2$, not $C$. Three places keep this consistent:
+
+- `fill_scalar` stores $h_i^{eq}(C + Q/2, \mathbf{j})$, so the first step
+  starts from the given $C$;
+- `shift_scalar_source` ([fields.md](fields.md)) adds
+  $h_i^{eq}((Q_{new} - Q_{old})/2, \mathbf{j})$ when the source changes, so
+  $C$ does not jump and the order of `set_scalar` and `set_scalar_source`
+  does not matter;
+- `scalar_from_populations` ([fields.md](fields.md)) inverts
+  $\sum_i h_i^* = C + Q/2$ after `set_populations`:
+  $C = (m^* - a/2)/(1 - \sigma/2)$ (`value_post`; needs $\sigma < 2$).
+
+| Member | Meaning |
+|---|---|
+| `on[s]` | scalar `s` has a source; if not, `update_source` calls `update` |
+| `rate[s]`, `g[s][3]`, `q[s]` | $r_s$, $\mathbf{g}_s$, the view of $q_s$ (or empty) |
+| `relax[s]`, `target[s]`, `tf[s]` | the sponge acts on `s`; $C_{t,s}$ as a constant or as a view |
+| `sig` | $\sigma(\mathbf{x})$, shared with the flow ([forcing.md](forcing.md)) |
+| `terms`, `solve`, `source`, `value_post` | $a$ and $\sigma$ at a cell; $C$, $Q$ from $m$; $Q$ for a given $C$; $C$ from $m^*$ |
 
 ## Boundary rules (pull, wall half-way)
 
@@ -53,23 +126,31 @@ All scalars of the solver, as one struct copied into the flow kernel:
 | `h_in[s]`, `h_out[s]` | input (read-only) and output population buffers |
 | `c_out[s]` | per-cell value $C_s$ for buoyancy, or empty |
 | `omega[s]` | $\omega_s$ |
+| `src` | the `ScalarSources`. Only in `ScalarSet`; the members above and `update` are in its base `ScalarSetBase`, which is all that the kernels without sources receive |
 
 `update(s, x, y, z, nx, ny, nz, flags, table, jx, jy, jz)` streams scalar `s`
 into cell (x, y, z) (boundary rules where needed), sums $C$, stores it in
-`c_out` if buoyancy needs it, and collides. It is called from the flow kernel
+`c_out` if buoyancy needs it, and collides.
+
+`update_source(...)`, same arguments, is what the kernels compiled with
+`Sources = true` call ([time_step.md](time_step.md)): for a scalar with a
+source (`src.on[s]`) it streams, solves for $C$ and $Q$, stores $C$ and
+collides with the source term; for the other scalars it calls `update`. It is called from the flow kernel
 right after the flow at the same cell ([time_step.md](time_step.md)), so the
 flux $\rho\mathbf{u}$ is passed in registers and the cell ids are read once.
 
-### `fill_scalar<S, SS, Exec>(h, h2, c_out, f, cvals, uniform, force)`
+### `fill_scalar<S, SS, Exec>(h, h2, c_out, f, cvals, uniform, force, src, s)`
 Initial state: $h_i = h_i^{eq}(C, \rho\mathbf{u})$ with $\rho\mathbf{u}$ taken
 from the stored (post-collision) flow populations `f`,
 $\rho\mathbf{u} = \mathbf{j}^* - \mathbf{F}/2$ ([fields.md](fields.md)). $C$ comes
 from the per-cell array `cvals`, or is the constant `uniform` if `cvals` is
-empty. Fills both buffers and `c_out`.
+empty. Fills both buffers and `c_out`. With a source on scalar `s` the
+populations hold $C + Q/2$ (above).
 
-### `cell_scalar<SS>(h, flags, table, s, x, y, z)` and `compute_scalar<SS, Exec>(h, flags, table, out, s)`
+### `cell_scalar<SS>(h, flags, table, s, x, y, z, stored)` and `compute_scalar<SS, Exec>(h, flags, table, out, s, stored)`
 Output: $C = \sum_i h_i$ of one cell / per cell. Boundary cells report their
-`scalar_value[s]`. `probe_cells` ([fields.md](fields.md)) uses the same
+`scalar_value[s]`. `stored`: the per-cell value of a scalar with a source
+(read instead of the sum), or an empty view. `probe_cells` ([fields.md](fields.md)) uses the same
 `cell_scalar`.
 
 ## Debugging tips
@@ -81,3 +162,9 @@ Output: $C = \sum_i h_i$ of one cell / per cell. Boundary cells report their
   with a uniform flow U it also travels, $\sin(k(x - Ut))$. Between a hot
   and a cold wall the steady profile is linear. All three are in
   `tests/test_scalar.cpp`.
+- Source checks (`tests/test_source_sponge.cpp`): a constant source in a
+  periodic box gives $C = C_0 + r\,t$ to round-off in every cell; a uniform
+  source between two walls at $C = 0$ the parabola $q\,y(H-y)/(2D)$; with
+  only the sponge, $C - C_t$ shrinks by $(1-\sigma/2)/(1+\sigma/2)$ per step.
+- If the value read back is off by half a step of the source, a kernel or an
+  output summed the populations instead of using $C = m + Q/2$.

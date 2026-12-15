@@ -17,6 +17,19 @@ All notable changes to Lattiflow are listed here. The format follows
 - Post-processing without the simulation: the snapshot files of `runner.NpzSeries` hold the
   cell-centre coordinates `x`, `y` (and `z`), `runner.load_npz` returns them, and the plot functions
   of `lattiflow.viz` take `x=` and `y=`, so the axes show the positions of the domain.
+- Scalar source terms: `Solver.set_scalar_source(i, rate, velocity, field)` (C++:
+  `Solver::set_scalar_source(s, ScalarSource)`) adds Q = rate + velocity·ρu + field(x) to the equation
+  of one scalar, second order in time. With `velocity` a background gradient can be taken out of a
+  scalar, for stratified flow in perturbation form (internal waves are validated against
+  ω = N kx/|k|). Uniform solver, 2D and 3D, CPU and GPU, also with MPI.
+- Sponge layers: `Solver.set_sponge(rate, velocity, scalars)` (C++: `Solver::set_sponge(Sponge)`)
+  relaxes the velocity and chosen scalars towards targets at a rate given per cell; a target is a
+  constant or a per-cell profile (for example a background shear). The relation between the force and
+  the velocity is solved exactly in each cell; the rate must be below 2 per time step.
+  `lattiflow.sponge_ramp` builds the usual layers next to chosen faces. Guide:
+  [docs/source-sponge-guide.md](docs/source-sponge-guide.md); example `examples/lee_waves.py`.
+  Not yet on the refined solver, with moving (IBM) bodies, a phase field, the adjoint or
+  `lattiflow.ecs`: these raise an error that names the combination.
 - Python: porous shapes. `Solver.add_geometry(shape, porosity=..., permeability=..., forchheimer=None)`
   fills a shape (2D polygon, 3D STL file or mesh, placed with `scale` and `offset` like a solid
   body) with a new porous zone and returns the zone id: the cells whose centre is inside the shape

@@ -226,6 +226,43 @@ struct PorousZone {
   double forchheimer = -1.0;
 };
 
+// Source term Q of a scalar (Solver::set_scalar_source):
+//   dC/dt + div(C u) = D lap C + Q,   Q = rate + velocity . (rho u) + field(x).
+// Per time step, lattice units. `velocity` multiplies the mass flux rho u, the
+// flux that advects the scalar (rho = 1 up to O(Ma^2)): with C = Cb(x) + C'
+// and a uniform background gradient grad Cb = G, C' obeys the same equation
+// with velocity = -G.
+struct ScalarSource {
+  double rate = 0.0;                              // uniform part
+  std::array<double, 3> velocity{0.0, 0.0, 0.0};  // g: Q += g . (rho u)
+  std::vector<double> field;                      // per cell (nx, ny, nz), or empty
+};
+
+// Sponge (relaxation) layer (Solver::set_sponge): where rate(x) > 0 the flow
+// and the chosen scalars are relaxed towards target values,
+//   F = -rate rho (u - u_target),   Q_s = -rate (C_s - C_target,s).
+// rate: per cell (nx, ny, nz), per time step, 0 <= rate < 2 (0 = no sponge
+// there; sponge_ramp() builds the usual layers); empty = no sponge.
+// A target is uniform, or a profile given per cell: velocity_field
+// (dim, nx, ny, nz) replaces `velocity`, scalar_fields[s] (nx, ny, nz) replaces
+// scalars[s]. A scalar is relaxed if it has a field or a value that is not
+// NaN; scalars beyond the end of both lists are not relaxed.
+struct Sponge {
+  std::vector<double> rate;
+  std::array<double, 3> velocity{0.0, 0.0, 0.0};
+  std::vector<double> velocity_field;
+  std::vector<double> scalars;
+  std::vector<std::vector<double>> scalar_fields;
+};
+
+// Rate field for Sponge::rate: layers next to the faces of the grid, 0 at the
+// inner edge of a layer and rising quadratically to `rate` at the face,
+//   rate (1 - d / width)^2,  d = distance of the cell centre from the face.
+// widths: layer thickness in cells at the faces x-, x+, y-, y+, z-, z+ (0 = no
+// layer). Where layers overlap the larger rate is taken.
+std::vector<double> sponge_ramp(std::array<int, 3> shape, std::array<double, 6> widths,
+                                double rate);
+
 // Two immiscible fluids with a conservative phase field (docs/methods.md §18):
 // an order parameter phi = 0 in the light and 1 in the heavy fluid, moved by
 // the conservative Allen-Cahn equation (Geier et al. 2015, Fakhari et al.
@@ -531,6 +568,22 @@ class Solver {
   virtual void set_scalar(const std::vector<double>& values, int s = 0) = 0;  // (nx, ny, nz)
   virtual std::vector<double> scalar(int s = 0) const = 0;                   // (nx, ny, nz)
   virtual double total_scalar(int s = 0) const = 0;  // sum over fluid cells
+  // Source term of scalar s (ScalarSource above); a default ScalarSource
+  // removes it. Second order in time: the collision uses C = sum_i h_i + Q/2
+  // (docs/algorithms/scalar.md). The value does not jump when the source
+  // changes. Not part of a checkpoint: set it again before load_checkpoint().
+  virtual void set_scalar_source(int s, const ScalarSource& source) = 0;
+
+  // ---- sponge (relaxation) layers -------------------------------------------
+  // Relax the flow and the scalars towards targets where Sponge::rate > 0, e.g.
+  // in front of outlets and open sides so that waves and vortices leave
+  // without reflection. Adds to the body force, buoyancy and porous drag; the
+  // force is solved exactly with the velocity it depends on, so every rate
+  // 0 <= rate < 2 is stable and a difference to the target shrinks by
+  // (1 - rate/2) / (1 + rate/2) per step. One sponge per solver: a new call
+  // replaces it, a Sponge without rate removes it. Not part of a checkpoint.
+  // Not with immersed (IBM) bodies, a phase field or the adjoint.
+  virtual void set_sponge(const Sponge& sponge) = 0;
 
   // ---- buoyancy (Boussinesq) ----------------------------------------------
   // Scalars act on the flow through the body force

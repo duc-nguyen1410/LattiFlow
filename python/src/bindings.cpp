@@ -374,6 +374,9 @@ NB_MODULE(_core, m) {
     return mesh_arrays(lattiflow::sphere_mesh(c, r, subdivisions));
   });
   m.def("gpu_available", &lattiflow::gpu_available);
+  m.def("sponge_ramp", [](std::array<int, 3> shape, std::array<double, 6> widths, double rate) {
+    return to_numpy(lattiflow::sponge_ramp(shape, widths, rate));
+  });
 
   nb::class_<PySolver>(m, "Solver")
       .def(nb::init<const std::string&, std::array<int, 3>, double, const std::string&,
@@ -511,6 +514,32 @@ NB_MODULE(_core, m) {
                             int s) { p.s().set_scalar(to_vector(c), s); })
       .def("scalar", [](const PySolver& p, int s) { return to_numpy(p.s().scalar(s)); })
       .def("total_scalar", [](const PySolver& p, int s) { return p.s().total_scalar(s); })
+      .def("set_scalar_source",
+           [](PySolver& p, int s, double rate, std::array<double, 3> velocity,
+              const FlatIn<double>& field) {
+             p.s().set_scalar_source(s, {rate, velocity, to_vector(field)});
+           })
+      // scalar_fields: the target profiles of the scalars listed in `with_field`,
+      // one after the other
+      .def("set_sponge",
+           [](PySolver& p, const FlatIn<double>& rate, std::array<double, 3> velocity,
+              const FlatIn<double>& velocity_field, const std::vector<double>& scalars,
+              const std::vector<int>& with_field, const FlatIn<double>& scalar_fields) {
+             lattiflow::Sponge sp;
+             sp.rate = to_vector(rate);
+             sp.velocity = velocity;
+             sp.velocity_field = to_vector(velocity_field);
+             sp.scalars = scalars;
+             const std::size_t n = with_field.empty() ? 0 : scalar_fields.shape(0) / with_field.size();
+             for (std::size_t k = 0; k < with_field.size(); ++k) {
+               if (with_field[k] < 0) throw std::invalid_argument("bad scalar index");
+               if (sp.scalar_fields.size() <= std::size_t(with_field[k]))
+                 sp.scalar_fields.resize(std::size_t(with_field[k]) + 1);
+               sp.scalar_fields[with_field[k]].assign(scalar_fields.data() + k * n,
+                                                      scalar_fields.data() + (k + 1) * n);
+             }
+             p.s().set_sponge(sp);
+           })
       .def("set_gravity",
            [](PySolver& p, double gx, double gy, double gz) { p.s().set_gravity(gx, gy, gz); })
       .def("set_buoyancy", [](PySolver& p, int s, double expansion, double reference) {

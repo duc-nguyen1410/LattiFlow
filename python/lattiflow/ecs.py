@@ -119,6 +119,10 @@ class FlowMap:
         if gpu_arrays and _cp is None:
             raise ImportError("gpu_arrays=True needs CuPy")
         self.xp = _cp if gpu_arrays else _np  # array module of the Krylov vectors
+        if getattr(solver, "_sponge", False) or any(getattr(solver, "_sources", {}).values()):
+            raise NotImplementedError(
+                "lattiflow.ecs does not support a solver with scalar source terms "
+                "(set_scalar_source) or a sponge layer (set_sponge) yet")
         self.solver = solver
         self.fields = [-1] + list(range(solver.num_scalars))
         geometry = self._geometry = solver.geometry
