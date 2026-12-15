@@ -80,7 +80,9 @@ def test_arnoldi_drops_odd_even_modes():
     assert abs(abs(np.vdot(v, st.modes[:, 0])) / np.linalg.norm(st.modes[:, 0]) - 1) < 1e-6
     st = ecs.stability(fmap, np.zeros(40), steps=1, n=40, tol=1e-10, nconv=3,
                        drop_odd_even=False)
-    assert np.allclose(st.multiplier[:2].real, [-1.0, -1.0], atol=1e-6)  # growth 0 ranks first
+    assert abs(st.multiplier[0].real + 1.0) < 1e-6  # growth 0 ranks first
+    # the second is the other copy of -1 if rounding brought it in (see above), else 0.98
+    assert min(abs(st.multiplier[1].real + 1.0), abs(st.multiplier[1].real - 0.98)) < 1e-6
     assert st.odd_even == 0
 
 

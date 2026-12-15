@@ -130,6 +130,9 @@ All notable changes to Lattiflow are listed here. The format follows
   flow, grid refinement, ParaView output, checkpoint, post-processing, exact coherent structures,
   adjoint), "Project layout" and "Roadmap". The guides link to these pages instead of the readme.
 ### Fixed
+- Tests: `test_arnoldi_drops_odd_even_modes` no longer requires the second copy of a repeated
+  eigenvalue, which a Krylov method finds only through rounding (it failed on the Windows wheel
+  build). The same reason as the change of 0.1.2, in the second half of the test.
 - HRR collision with a buoyant scalar on several CPU threads: two identical runs gave different
   results (about 1e-8 in the populations after a few steps on 8 threads), and the result depended on
   the number of threads. The kernel read the neighbours' stored scalar value while the same pass
