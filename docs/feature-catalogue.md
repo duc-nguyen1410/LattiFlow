@@ -159,7 +159,7 @@ proposed v0.1 status.
 |---|---|---|---|---|---|---|
 | 51 | VTK `.vti` and `.pvd` | U, M; C++, Py | test: file read back value by value (`test_vtk.py::test_vti_roundtrip_matches_solver`); read by VTK's own reader (`::test_readable_by_vtk`, skipped without the VTK package); series (`::test_series_writes_pvd`). | MPI bytes identical (`test_mpi.cpp:116`). | Under MPI rank 0 writes one file; no parallel `.pvti` (`docs/mpi-guide.md:473-476`). | stable |
 | 52 | VTK for refined grids (`.vtm` and one `.vti` per level) | R; C++, Py | test: `test_refined.py::test_vtk_output` (lines 150-192): owned cells equal the solver arrays, the levels tile the domain once; VTK's multiblock reader opens it when the VTK package is installed. | none | Extra derived fields are ignored (`include/lattiflow/vtk.hpp:49`). | stable |
-| 53 | Restart in memory (`populations`, `set_populations`) | U, M; C++, Py | test: `test_python.py::test_populations_roundtrip_restores_state`. | Bit-identical across rank counts (`docs/mpi-guide.md` §7.3). | "There is no checkpoint function"; the step counter is not restored (`docs/mpi-guide.md:480`, `:947-948`). | stable |
+| 53 | Restart in memory (`populations`, `set_populations`) | U, M; C++, Py | test: `test_python.py::test_populations_roundtrip_restores_state`. | Bit-identical across rank counts (`docs/mpi-guide.md` §7.3). | `set_populations` does not restore the step counter (`docs/mpi-guide.md` §5.5). `save_checkpoint` and `load_checkpoint` write and read a file and restore it (`test_checkpoint.py`, `tests/test_checkpoint.cpp`). | stable |
 
 ### A.11 Post-processing, statistics and probes
 
@@ -218,18 +218,21 @@ library feature and has no row.
 Status: `have` = present and proved by a test or a guide; `partial` = some of
 it exists; `missing` = nothing found.
 
+2026-12-15: the table was brought up to date with the code. The current list
+of features is [feature-status.md](feature-status.md).
+
 | Task | Item | Status | Proof, or what is missing |
 |---|---|---|---|
 | SF-1 | Primitive: sphere | have | `lattiflow.sphere` (`python/lattiflow/__init__.py:115`); `test_ibm.py` |
 | SF-1 | Primitive: circle | have | `lattiflow.circle` (`python/lattiflow/__init__.py:121`); `test_geometry.py::test_2d_body_and_force` |
 | SF-1 | Primitive: polygon | have | `Polygon` in `include/lattiflow/geometry.hpp`; `circle` returns a polygon |
-| SF-1 | Primitives: box, cylinder (3D), ellipse, extrusion | missing | No such function in `python/lattiflow/` or `geometry.hpp` |
+| SF-1 | Primitives: box, cylinder (3D), ellipse, extrusion | partial | `lattiflow.geometry.box` and `ellipse` give masks of cells (`test_geometry_module.py::test_rectangle_and_box_are_exact`, `::test_ellipse_area_and_orientation`). No 3D cylinder, no extrusion |
 | SF-1 | Boolean operations (union, intersection, difference) | missing | No hit in the sources |
 | SF-1 | Implicit function as geometry | partial | `RefinedSolver.build(geometry=callable)` paints cell ids (`test_refined.py:97`). No implicit-function body with interpolated walls. No expression strings |
 | SF-1 | Signed-distance arrays | missing | none found |
 | SF-1 | STL, binary | have | `load_stl`, `save_stl`; `test_geometry.py::test_stl_round_trip` |
 | SF-1 | STL, ASCII | have | `test_geometry.py:15-18` reads an ASCII file |
-| SF-1 | STL through a maintained library, optional extra, decision record | missing | Own reader in `src/geometry.cpp`. No `io` extra in `pyproject.toml`. No `docs/decisions.md` |
+| SF-1 | STL through a maintained library, optional extra, decision record | missing | Own reader in `src/geometry.cpp`. No `io` extra in `pyproject.toml`. `docs/decisions.md` exists but has no decision on an STL library |
 | SF-1 | STL: scale, translate | have | `add_geometry(scale=, offset=)` (`test_geometry.py:41`) |
 | SF-1 | STL: units | missing | Lattice units only |
 | SF-1 | STL: rotate | missing | No rotation of the input shape in `geometry.hpp` |
@@ -239,15 +242,15 @@ it exists; `missing` = nothing found.
 | SF-1 | Voxelization with measured accuracy | partial | Volume within 5 % (`test_geometry.py::test_3d_body_from_file`). `docs/algorithms/geometry.md` exists (not read) |
 | SF-1 | Voxel arrays: NumPy | partial | The geometry array is a NumPy array of cell ids. No loader |
 | SF-1 | Voxel arrays: raw binary, PNG/BMP, TIFF, HDF5, VTI | missing | No reader in the package |
-| SF-1 | Boundary selection by face, box, region id, function | partial | The user paints ids into the geometry array, or passes a callable to `RefinedSolver.build`. No named helpers |
+| SF-1 | Boundary selection by face, box, region id, function | partial | By face: `Simulation.set_boundary(face, kind)` (`test_units.py`) and `lattiflow.geometry.channel` (`test_geometry_module.py::test_channel_ids`). Otherwise the user paints ids into the geometry array (`geometry.as_ids` turns a mask into ids), or passes a callable to `RefinedSolver.build`. No helper by region id or function |
 | SF-1 | Boundary selection by STL patch name | missing | none found |
 | SF-1 | Domain from geometry (bounding box with padding) | missing | none found |
 | SF-2 | Initial fields: constants | have | `set_uniform`; `test_python.py` |
 | SF-2 | Initial fields: arrays | have | `set_fields` (`python/lattiflow/__init__.py:391`); `test_velocity_output.py` |
 | SF-2 | Initial fields: functions | partial | Through arrays; the user evaluates the function |
-| SF-2 | Initial fields: previous result file, same grid | partial | `populations` and `set_populations` in memory (`test_python.py::test_populations_roundtrip_restores_state`). No reader of result files |
+| SF-2 | Initial fields: previous result file, same grid | partial | `load_checkpoint` reads the full state of a checkpoint file (`test_checkpoint.py`). `runner.load_npz` reads the fields of a snapshot series as arrays (`test_runner.py::test_npz_series_fields_slices_and_functions`). `populations` and `set_populations` in memory. No reader of `.vti` files |
 | SF-2 | Initial fields: interpolated from another grid | missing | none found |
-| SF-2 | Restart from a checkpoint | partial | "There is no checkpoint function" (`docs/mpi-guide.md:480`). The populations route restarts bit for bit (`docs/mpi-guide.md` §7.3). The step counter is not restored |
+| SF-2 | Restart from a checkpoint | have | `save_checkpoint`, `load_checkpoint` on `Solver` and `RefinedSolver`; the step counter is restored (`python/tests/test_checkpoint.py`, `tests/test_checkpoint.cpp`). With MPI: `docs/mpi-guide.md` §5.5, case `restart` of `tests/test_mpi.cpp` |
 | SF-2 | Boundary values: constant | have | `add_boundary`, `update_boundary`; `test_python.py::test_update_boundary_changes_inflow` |
 | SF-2 | Boundary values: parabolic profile | have | Array or callable profile; `test_boundaries.cpp:541-551`. No named helper |
 | SF-2 | Boundary values: power-law profile | partial | Same mechanism; no test with a power law; no named helper |
@@ -259,16 +262,16 @@ it exists; `missing` = nothing found.
 | SF-3 | `.vtp` surfaces for bodies and markers | missing | No hit in the sources |
 | SF-3 | Refined grids that ParaView opens | have | `.vtm`; `test_refined.py:178-187` (needs the VTK package) |
 | SF-3 | HDF5 with XDMF, attributes, compression | missing | No hit in the sources |
-| SF-3 | Read-back API (`lattiflow.io`) | missing | No `io` module. A `.vti` parser exists only inside `python/tests/test_vtk.py` |
-| SF-3 | NumPy `.npz` | missing | No hit in the package |
+| SF-3 | Read-back API (`lattiflow.io`) | partial | `runner.load_npz` reads a snapshot series back (`test_runner.py::test_snapshot_files_hold_the_coordinates_and_plot_without_the_simulation`). No `io` module. A `.vti` parser exists only inside `python/tests/test_vtk.py` |
+| SF-3 | NumPy `.npz` | have | `runner.NpzSeries`, `runner.load_npz`; `test_runner.py::test_npz_series_fields_slices_and_functions` |
 | SF-3 | CSV time series | partial | `TimeSeries.save` (`python/lattiflow/post.py:266-270`); no test calls it |
 | SF-3 | JSON run summary | missing | none found |
-| SF-3 | Output scheduler: every N steps | partial | `VtkSeries.write` in a user loop; `TimeSeries.run(steps, every)` |
-| SF-3 | Output scheduler: physical time interval, list of times, final step | missing | none found |
+| SF-3 | Output scheduler: every N steps | have | `runner.EverySteps` with `Runner.add_output`; `test_runner.py::test_schedules_fire_at_the_expected_steps`, `::test_vtk_series_on_a_schedule` |
+| SF-3 | Output scheduler: physical time interval, list of times, final step | partial | `runner.EveryTime`, `AtTimes`, `AtSteps`, `EveryWallTime`; `test_runner.py::test_time_schedules_on_a_simulation_use_seconds`, `::test_wall_time_schedule`. No output of its own at the final step (`AtSteps` can name it; a checkpointer writes when a run ends) |
 | SF-3 | Selectable fields | have | `test_vtk.py::test_single_precision_output_and_field_selection` |
 | SF-3 | Lattice or physical units | partial | `write_vtk` takes spacing, origin and time (`python/lattiflow/__init__.py:1433-1434`). Field values stay in lattice units |
 | SF-4 | Probes at points | partial | Nearest cell, no interpolation (`python/lattiflow/__init__.py:991-998`) |
-| SF-4 | Probes on lines and planes, slices | partial | `plane_average`; arrays can be sliced. No line or plane probe with interpolation |
+| SF-4 | Probes on lines and planes, slices | partial | `plane_average`; arrays can be sliced; `runner.NpzSeries(index=)` stores a plane, a line or a point on a schedule (`test_runner.py::test_npz_series_fields_slices_and_functions`). No line or plane probe with interpolation |
 | SF-4 | Kinetic energy, enstrophy | have | `test_postprocess.py::test_flux_and_energy`; `test_postprocess.cpp:377` |
 | SF-4 | Mass flow rate through a plane | have | `flux_through`; `test_postprocess.py::test_flux_and_energy` |
 | SF-4 | Pressure drop between planes | partial | Only as an adjoint objective (`python/lattiflow/adjoint.py:133`) |
@@ -279,15 +282,15 @@ it exists; `missing` = nothing found.
 | SF-4 | Time averages and RMS | have | `test_postprocess.cpp:671-686` |
 | SF-4 | Error norms (L2, L-infinity) as a utility | partial | `norm` and `max` reductions. No error-against-reference helper |
 | SF-4 | FFT helper for frequency and Strouhal number | have | `test_postprocess.py::test_time_spectrum_and_strouhal` |
-| SF-4 | Lattice and physical units | missing | No units helper in the package (`docs/*/units.py` are guide scripts) |
+| SF-4 | Lattice and physical units | have | `lattiflow.Units` and `lattiflow.Simulation` (`python/lattiflow/units.py`); `test_units.py::test_conversions_round_trip`, `::test_poiseuille_pressure_drop_in_pascal` |
 | SF-4 | One documented module `lattiflow.post` | partial | The module holds spectra, PDFs and time series. Field diagnostics are `Solver` methods. Not on `RefinedSolver`, not with MPI |
 | SF-5 | Stop: maximum steps | have | `run(steps)` |
-| SF-5 | Stop: maximum physical time, wall-time limit | missing | none found |
+| SF-5 | Stop: maximum physical time, wall-time limit | have | `runner.Runner(stop_time=, wall_time_limit=)`; `test_runner.py::test_stop_criteria`, `::test_wall_time_limit_stops_and_leaves_a_checkpoint` |
 | SF-5 | Stop: steady-state tolerance | partial | `optimize.steady` (`python/lattiflow/optimize.py:158`); the tests define their own copy |
-| SF-5 | Stop: divergence or NaN detection | missing | `isfinite` appears only in input checks of the adjoint headers |
-| SF-5 | Monitors (mass, energy, maximum speed, MLUPS) | partial | `mass`, `kinetic_energy`, `max`, `monitor`, `mlups` return values. No tau or Mach monitor |
+| SF-5 | Stop: divergence or NaN detection | have | `runner.Runner(check=)` checks that the total mass is finite and raises `FloatingPointError` that names the step; `test_runner.py::test_blow_up_is_caught_and_names_the_step` |
+| SF-5 | Monitors (mass, energy, maximum speed, MLUPS) | partial | `mass`, `kinetic_energy`, `max`, `monitor`, `mlups` return values. `lattiflow.check` reports tau and the Mach number before a run (`test_preflight.py::test_tau`, `::test_mach_of_the_velocity_field`). No tau or Mach monitor during a run |
 | SF-5 | Monitor thresholds, structured log | missing | none found |
-| SF-5 | Log levels, progress, ETA | missing | `logging` is used only in `python/lattiflow/ecs.py:68-80` |
+| SF-5 | Log levels, progress, ETA | partial | `runner.Runner(progress=)` prints the step, per cent, MLUPS, time passed and time left (`test_runner.py::test_progress_lines`). No log levels |
 | SF-5 | Convergence-history file | partial | `TimeSeries.save` writes CSV |
 | SF-5 | Command line (`run`, `check`, `info`, `convert`) | missing | No `[project.scripts]` in `pyproject.toml`; no `__main__` |
 | SF-5 | Parameter-sweep helper | missing | none found |
@@ -297,7 +300,7 @@ it exists; `missing` = nothing found.
 | SF-6 | Candidate: non-equilibrium extrapolation | missing | No hit in the sources |
 | SF-6 | Candidate: Navier slip | have | Part A row 22 |
 | SF-6 | Candidate: Robin thermal boundary | have | Part A row 26 |
-| SF-7 | Optional extras `io`, `viz`, `app` | missing | `pyproject.toml` has `test` and `examples` only |
+| SF-7 | Optional extras `io`, `viz`, `app` | partial | `pyproject.toml` has `test`, `examples` and `viz`. No `io`, no `app` |
 | SF-7 | NumPy and DLPack interop documented | have | `python/lattiflow/__init__.py:966-967`; `test_device_arrays.py` |
 | SF-7 | Type hints | partial | Signatures carry hints (e.g. `python/lattiflow/__init__.py:945`). Coverage not measured |
 | SF-7 | `py.typed` | missing | Not tracked |
@@ -309,8 +312,8 @@ it exists; `missing` = nothing found.
 | SF-7 | `CODE_OF_CONDUCT.md` | missing | Not tracked |
 | SF-7 | Supported-versions table (Python, NumPy) | missing | Only a "Python 3.9+" badge (`readme.md:11`) and `requires-python` in `pyproject.toml` |
 | SF-7 | ParaView script or state helper | missing | No hit |
-| SF-7 | Examples gallery in the docs | partial | `examples/` and the readme list them. No docs site |
-| SF-8 | Catalogue published in the docs site with status and tier | partial | This file exists. No docs-site configuration is tracked |
+| SF-7 | Examples gallery in the docs | have | `docs/examples/index.md`, in the docs site (`docs/conf.py`) |
+| SF-8 | Catalogue published in the docs site with status and tier | partial | The docs site (`docs/conf.py`) holds this file and `docs/feature-status.md`, which gives a status per feature. No tier |
 
 ---
 

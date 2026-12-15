@@ -24,6 +24,8 @@ for n in re.findall(r"\]\(([a-z_0-9]+)\.md\)", _index) + sorted(
         p.stem for p in (ROOT / "docs/algorithms").glob("*.md")):
     if n not in ALG and (ROOT / f"docs/algorithms/{n}.md").exists():
         ALG.append(n)
+# Not in the PDF: the guides added after 2026-12-12 (geometry-guide, source-sponge-guide,
+# units-guide, viz-guide) and the pages of docs/user-guide/.
 GUIDES = [g for g in ("docs/lbm-guide.md", "docs/multiphase-guide.md", "docs/collision-guide.md", "docs/multiphase/README.md",
                        "docs/adjoint-guide.md", "docs/scalar-porous-guide.md", "docs/ecs-guide.md", "docs/post-guide.md",
                        "docs/mpi-guide.md", "docs/gpu-guide.md", "docs/boundaries/outflow-guide.md",
@@ -131,7 +133,7 @@ TEMPLATE = r"""<!DOCTYPE html>
  .toc { break-before: page; } .toc li { margin: 2px 0; }
  a { color: #0072B2; text-decoration: none; }
 </style></head><body>
-<div class="cover"><h1>Lattiflow</h1><p style="font-size:14pt">Documentation: user guide, methods, code guide and algorithm pages</p></div>
+<div class="cover"><h1>Lattiflow</h1><p style="font-size:14pt">Documentation: readme, methods, code guide, topic guides and algorithm pages</p></div>
 <div class="toc"><h1>Contents</h1><ol id="toc"></ol></div>
 <div id="content"></div>
 <script>
