@@ -145,6 +145,7 @@ else:
         b.semilogy(its, phis, color="0.6")
         dot, = b.semilogy(its[:1], phis[:1], "o", color="C3")
         b.set_xlabel("iteration"), b.set_ylabel("dissipation phi")
+        a.set_title("iteration 0", fontsize=10)     # room for the title of each frame
         fig.tight_layout()
 
         def draw(k):

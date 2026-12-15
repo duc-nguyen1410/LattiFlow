@@ -108,7 +108,7 @@ def test_ecs_onset(tmp_path):
 def test_viv_cylinder(tmp_path):
     out = run(tmp_path, "viv_cylinder.py", "--cells", "8", "--time", "40")
     (amplitude,) = numbers(rf"A/D = {NUM}", out)
-    assert 0.0 <= amplitude < 1.0                          # measured VIV_A
+    assert 0.05 < amplitude < 0.6                          # measured 0.215
 
 
 def test_cylinder_refined(tmp_path):
