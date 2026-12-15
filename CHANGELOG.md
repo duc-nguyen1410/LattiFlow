@@ -123,15 +123,7 @@ All notable changes to Lattiflow are listed here. The format follows
   new pages "Features at a glance", usage pages per feature (scalars, bodies, porous media, two-phase
   flow, grid refinement, ParaView output, checkpoint, post-processing, exact coherent structures,
   adjoint), "Project layout" and "Roadmap". The guides link to these pages instead of the readme.
-
-## 0.1.2 (2026-12-15)
-
 ### Fixed
-- Windows wheel: a run used one CPU thread unless `lattiflow.initialize(num_threads=...)` was called.
-  It now starts with every logical core, like the Linux wheel. Measured with the 0.1.1 wheel on a
-  1024 x 1024 grid in single precision: 10 MLUPS with one thread, 36 with 16 threads; the Linux wheel
-  on the same machine under WSL2 reaches 192, so on Windows WSL2 remains the faster way.
-
 - HRR collision with a buoyant scalar on several CPU threads: two identical runs gave different
   results (about 1e-8 in the populations after a few steps on 8 threads), and the result depended on
   the number of threads. The kernel read the neighbours' stored scalar value while the same pass
@@ -144,6 +136,15 @@ All notable changes to Lattiflow are listed here. The format follows
   with a Brinkman field of 0.5. Runs started in such cells change accordingly.
 - Refined solver with more than one level: `set_scalar` after a run no longer changes the flow or
   the other scalars at the level interfaces (velocity differences of 9e-4 in one test).
+
+
+## 0.1.2 (2026-12-15)
+
+### Fixed
+- Windows wheel: a run used one CPU thread unless `lattiflow.initialize(num_threads=...)` was called.
+  It now starts with every logical core, like the Linux wheel. Measured with the 0.1.1 wheel on a
+  1024 x 1024 grid in single precision: 10 MLUPS with one thread, 36 with 16 threads; the Linux wheel
+  on the same machine under WSL2 reaches 192, so on Windows WSL2 remains the faster way.
 
 ## 0.1.1 (2026-12-14)
 
