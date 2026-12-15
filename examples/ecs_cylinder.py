@@ -6,7 +6,7 @@ nekecs (Nektar++, README / DESIGN.md): domain x in [-14.5, 44.5] D,
 the outlet. Steady wake: recirculation 6.19 D; leading eigenvalue
 lambda = 0.127049 +- 0.740684 i (D/U time units).
 
-    python examples/ecs_cylinder.py --diameter 8 --velocity 0.1     # short test
+    python examples/ecs_cylinder.py                 # 20 cells across the diameter
     python examples/ecs_cylinder.py --diameter 16 --velocity 0.05
 Writes cyl_re100_D<D>/: log.txt, results.json, state.npy.
 """
@@ -23,7 +23,7 @@ from progress import run
 from lattiflow import ecs
 
 p = argparse.ArgumentParser()
-p.add_argument("--diameter", type=int, default=8, help="cylinder diameter D in cells")
+p.add_argument("--diameter", type=int, default=20, help="cylinder diameter D in cells")
 p.add_argument("--velocity", type=float, default=0.1, help="inflow speed U (lattice units)")
 p.add_argument("--re", type=float, default=100.0)
 p.add_argument("--warmup", type=float, default=60.0, help="time stepping before Newton, D/U units")

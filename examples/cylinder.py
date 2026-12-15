@@ -1,6 +1,7 @@
 """Flow past a cylinder at Re = 100: von Karman vortex street.
 
     python examples/cylinder.py [--device gpu|cpu] [--precision single|double]
+                                [--cells 40] [--time 90] [--gif PATH]
 
 The flow is set up with lattiflow.Simulation, as in the readme. Lengths are in
 cylinder diameters D and velocities in the inflow speed U, so times are in
@@ -10,6 +11,10 @@ Saves cylinder.png (the vorticity) and prints the drag coefficient and the
 vortex-shedding Strouhal number St = f D / U. An unconfined cylinder at
 Re = 100 sheds at St = 0.164-0.166 (Williamson 1996); channel walls raise it,
 by more the larger the blockage D/H. Use --height to change the channel height.
+With --gif PATH the script also saves an animation of the vorticity during
+the last 12 D / U of the run (48 frames; needs Pillow):
+
+    python examples/cylinder.py --device gpu --gif cylinder.gif
 """
 import argparse
 
@@ -27,6 +32,7 @@ p.add_argument("--cells", type=int, default=40, help="cells across the cylinder 
 p.add_argument("--height", type=float, default=5.0, help="channel height in diameters")
 p.add_argument("--vtk", metavar="PREFIX",
                help="write a ParaView time series PREFIX.pvd + PREFIX_*.vti (100 snapshots)")
+p.add_argument("--gif", metavar="PATH", help="also save an animation of the vorticity")
 args = p.parse_args()
 
 half = args.height / 2
@@ -59,6 +65,10 @@ def record(run):
 
 run = runner.Runner(sim, stop_time=args.time)   # prints the progress lines
 run.add_callback(record, runner.EveryTime(sample))
+frames = []                                     # velocity fields for --gif
+if args.gif:
+    run.add_callback(lambda run: sim.time > args.time - 12 and frames.append(sim.velocity()),
+                     runner.EveryTime(0.25))
 series = None
 if args.vtk:
     series = lattiflow.VtkSeries(args.vtk, fields=("density", "velocity", "pressure", "cell_id"),
@@ -101,3 +111,17 @@ else:
     ax.set_xlabel("x / D"), ax.set_ylabel("y / D")
     fig.savefig("cylinder.png", dpi=110)
     print("saved cylinder.png")
+
+    if args.gif:                                # the same colours in every frame
+        from matplotlib import animation
+        fig = plt.figure(figsize=(4.8, 4.8 * args.height / 20), dpi=100)   # 480 pixels wide
+        ax = fig.add_axes([0, 0, 1, 1])
+        ax.set_axis_off()
+        im = ax.imshow(viz.vorticity(frames[0], units.dx).T, origin="lower",
+                       cmap=plt.get_cmap("RdBu_r", 32), vmin=-3, vmax=3,
+                       extent=(-5, 15, -half, half))
+        ax.add_patch(plt.Circle((0, 0), 0.5 + 1.5 * units.dx, color="0.35"))  # hides the wall cells
+        movie = animation.FuncAnimation(
+            fig, lambda k: im.set_data(viz.vorticity(frames[k], units.dx).T), frames=len(frames))
+        movie.save(args.gif, writer=animation.PillowWriter(fps=12))
+        print(f"saved {args.gif} ({len(frames)} frames)")

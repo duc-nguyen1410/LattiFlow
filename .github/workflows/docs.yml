@@ -1,4 +1,8 @@
-# Builds the documentation site (docs/README-site.md) and, on main, publishes it to GitHub Pages.
+# Builds the documentation site (docs/README-site.md) and, on main, publishes it to GitHub Pages:
+# the released version (main) at the root of the site and the development version (branch
+# development) under dev/, with a version menu in the top bar of both (versions.json at the root).
+# Pages accepts deployments from main only, so a push to development starts this workflow on main
+# once its own build has passed (job refresh-site); by hand: gh workflow run docs.yml --ref main.
 # The build has no compiled module: the Python API pages come from the sources in python/lattiflow.
 name: docs
 
@@ -27,7 +31,28 @@ jobs:
           cache-dependency-path: docs/requirements.txt
       - run: pip install -r docs/requirements.txt
       # -W: a warning fails the build; --keep-going: report all of them
-      - run: sphinx-build -b html -W --keep-going docs build/site
+      - if: github.ref != 'refs/heads/main'
+        run: sphinx-build -b html -W --keep-going docs build/site
+      # On main: the released version at the root. The version menu and the line at the top are
+      # added to conf.py here, so the sources of a release need not know about them.
+      - if: github.ref == 'refs/heads/main'
+        run: |
+          python .github/version_menu.py docs/conf.py stable
+          sphinx-build -b html -W --keep-going docs build/site
+          python .github/version_menu.py --json build/site/versions.json
+      # ... and the development version under dev/. If it does not build, the released site is
+      # still published, without dev/.
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/checkout@v4
+        with:
+          ref: development
+          path: dev-src
+      - if: github.ref == 'refs/heads/main'
+        run: |
+          pip install -r dev-src/docs/requirements.txt
+          python .github/version_menu.py dev-src/docs/conf.py dev
+          sphinx-build -b html -W --keep-going dev-src/docs build/site/dev \
+            || { rm -rf build/site/dev; echo "::warning::the development documentation did not build; dev/ is not published"; }
       - uses: actions/upload-pages-artifact@v3
         with:
           path: build/site
@@ -45,3 +70,15 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  # A push to development: run this workflow on main, which rebuilds the site with the new dev/.
+  refresh-site:
+    if: github.ref == 'refs/heads/development' && github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run docs.yml --repo "$GITHUB_REPOSITORY" --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}

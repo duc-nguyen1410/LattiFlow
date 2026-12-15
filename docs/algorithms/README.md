@@ -72,7 +72,7 @@ The force used in steps 3–4 comes from `Forcing::at()`
 | Page | Source file | Content |
 |---|---|---|
 | [fields.md](fields.md) | `detail/fields.hpp` | initial fields, outputs, point probes, zero-copy views, total mass |
-| [momentum_exchange.md](momentum_exchange.md) | `detail/momentum_exchange.hpp` | force and torque on walls |
+| [momentum_exchange.md](momentum_exchange.md) | `detail/momentum_exchange.hpp`, `detail/refined_force.hpp` | force and torque on walls, uniform and refined grids |
 | [solver.md](solver.md) | `detail/solver_impl.hpp` | the `KokkosSolver` class and its time loop |
 | [geometry.md](geometry.md) | `src/geometry.cpp` | STL / polygon rasterisation, link fractions |
 | [ibm.md](ibm.md) | `detail/ibm.hpp`, `detail/ibm_markers.hpp`, `detail/spring.hpp` | immersed boundary method (moving and spring-mounted bodies) |

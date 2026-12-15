@@ -29,7 +29,7 @@ lev = sim.level_map()                             # which level covers each cell
 
 ![Vorticity on a refined grid](../cylinder_refined.png)
 
-*`examples/cylinder_refined.py` (default `--levels 4`): level 1 (32 cells per
+*`examples/cylinder_refined.py --levels 4 --steps 30000`: level 1 (32 cells per
 diameter) over the cylinder and the whole wake, level 2 (64) around the cylinder
 and level 3 (128) on it; the blocks are symmetric about the cylinder, and darker
 outlines mark finer levels. The top and bottom are free-slip planes, so no
@@ -71,6 +71,38 @@ How it works:
   Positions, velocities and `boundary_force()` are in level-0 units. Guide,
   formulas and validation: [docs/refined-ibm-guide.md](../refined-ibm-guide.md);
   example: `examples/cylinder_refined_ibm.py`.
+- Force and torque on walls: `sim.boundary_force(id, centre)` works for every
+  boundary id of the geometry function (a channel wall, a moving lid, a
+  staircase body), by momentum exchange as on `Solver`, and for IBM bodies.
+  Each link between a fluid cell and a cell of that id is counted once, on
+  the level of the fluid cell, so a wall may lie on several levels and may
+  cross a level interface wherever `build()` accepts it. The result is in
+  level-0 lattice units (2D: per level-0 cell of depth): to compare with a
+  uniform grid as fine as level L, multiply that grid's force by
+  $2^{-(d-1)L}$ and its torque by $2^{-dL}$. A wall gives the value at the
+  end of the last level-0 step, as on `Solver`; an IBM body gives the mean
+  over the sub-steps of its level. Curved walls are staircases at the local
+  resolution: there is no interpolated bounce-back on refined grids. The
+  force is not correct on slip walls, as on `Solver`.
+
+  Checks (`tests/test_refined_force.cpp`, CPU, double precision): with one
+  level the force and torque equal those of `Solver` (≤ 2·10⁻¹⁴ relative).
+  Fluid at rest gives the pressure force ρ/3 per unit area and its torque on
+  walls of level 0, 1 and 2, in 2D and 3D, also where a wall crosses an
+  interface (≤ 2.1·10⁻¹⁴). In Poiseuille flow with the bottom wall on level 1
+  and the top wall on level 0 the two walls together carry the body force
+  (6·10⁻¹² relative); each wall carries half of it to 1.4·10⁻⁴ (BGK) or
+  6.9·10⁻⁵ (TRT), and exactly the shear stress that the velocity profile has
+  at that wall (≤ 7.1·10⁻¹²): the level interface in mid-channel leaves a small
+  uniform shear in the flow. A staircase cylinder (12 fine cells across) in
+  a channel, started from rest: with level 1 everywhere the force equals the
+  uniform fine grid's (2·10⁻¹³); with level 1 only in one block around the
+  cylinder the drag differs by at most 0.13 % and the lift by 0.19 % of the
+  drag between steps 1000 and 3000. The lift is small there (2.5 % of the
+  drag) and differs by 7.6 % of its own value at step 3000: the faces of
+  that block are 3.4 and 6.4 level-0 cells from the cylinder. With level 1
+  from wall to wall the lift differs by 0.05 %. Keep interfaces away from a
+  body when a small force component matters.
 
 Accuracy (all in `tests/test_refined.cpp`): with no refinement the refined
 solver reproduces the regular solver bit for bit in double precision; Couette
@@ -179,16 +211,15 @@ grid of the finest level, or of `level=...`):
   see below;
 - porous zones (`add_porous`) and shapes filled with a porous zone
   (`add_geometry(shape, porosity=...)`, polygons in 2D and meshes in 3D);
-- immersed-boundary bodies with prescribed motion and `boundary_force` on
-  them;
+- immersed-boundary bodies with prescribed motion;
+- `boundary_force` on immersed-boundary bodies and on the bounce-back
+  boundaries of the geometry (channel walls, staircase bodies);
 - BGK, TRT and MRT collision, with or without Smagorinsky LES;
 - checkpoints, the run manager (`lattiflow.runner`) with `VtkSeries`,
   `NpzSeries` and `H5Series` output, `write_vtk`, and `lattiflow.check`.
 
 Not yet on refined grids:
 
-- the force on bounce-back walls and bodies: `boundary_force` takes the id of
-  an immersed-boundary body only;
 - `set_fields`, `set_tau`, `set_scalar_diffusivity`, `populations` and
   `set_populations`;
 - derived fields and statistics (`vorticity`, `derived`, `integrate`, time

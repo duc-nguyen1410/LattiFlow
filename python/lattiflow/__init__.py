@@ -47,7 +47,7 @@ from . import _core  # noqa: E402
 __all__ = ["Solver", "RefinedSolver", "VtkSeries", "Mesh", "load_stl", "save_stl", "sphere",
            "circle", "sponge_ramp", "initialize", "finalize", "gpu_available", "FLUID",
            "Units", "Simulation", "check", "ExperimentalWarning", "__version__"]
-__version__ = "0.2.0"
+__version__ = "0.3.0.dev0"
 
 FLUID = 0
 _LATTICES_2D = ("D2Q9",)
@@ -2001,11 +2001,15 @@ class RefinedSolver:
         return self._c.body_level(int(id))
 
     def boundary_force(self, id: int, centre=(0.0, 0.0, 0.0)):
-        """Force and torque (about ``centre``) on IBM body ``id``: minus the
-        marker forces plus the inertia of the enclosed fluid, averaged over
-        the steps of its level in the last level-0 step; level-0 units per
-        level-0 step (2D: per level-0 cell of length). Returns ``(force,
-        torque)``: torque is a number in 2D, a 3-vector in 3D."""
+        """Force and torque (about ``centre``, level-0 cells) on wall or body
+        ``id``, as :meth:`Solver.boundary_force`. A boundary id of the
+        :meth:`build` geometry (a channel wall, a staircase body): momentum
+        exchange over its links on every level, at the end of the last
+        level-0 step. An IBM body: minus the marker forces plus the inertia
+        of the enclosed fluid, averaged over the steps of its level in the
+        last level-0 step. Level-0 units per level-0 step (2D: per level-0
+        cell of length). Returns ``(force, torque)``: torque is a number in
+        2D, a 3-vector in 3D."""
         c = (list(centre) + [0.0] * 3)[:3]
         r = _np.array(self._c.boundary_force(int(id), [float(v) for v in c]))
         return r[: self.dim], (r[5] if self.dim == 2 else r[3:])

@@ -187,7 +187,7 @@ The C++ interface gives no notice.
 | Stream function (2D) | uniform | Python | `test_postprocess.py` | |
 | Reductions (integral, mean, RMS, norm, maximum, plane average, flux, kinetic energy, enstrophy) | uniform | C++, Python | `test_postprocess.cpp`, `test_postprocess.py` | |
 | Nusselt and Sherwood numbers, buoyancy flux, thermal dissipation | uniform | C++, Python | `test_postprocess.cpp`, `test_postprocess.py` | |
-| Force and torque on bodies (`boundary_force`) | uniform; refined for immersed-boundary bodies only | C++, Python | `test_geometry.cpp`, `test_ibm.cpp`, `test_refined_ibm.cpp`, `test_refined_ibm.py` | Not correct on slip walls. On the refined solver there is no force on bounce-back walls and bodies (the cells of a boundary id). |
+| Force and torque on bodies (`boundary_force`) | uniform, refined | C++, Python | `test_geometry.cpp`, `test_ibm.cpp`, `test_refined_force.cpp`, `test_refined_ibm.cpp`, `test_refined_force.py`, `test_refined_ibm.py` | Not correct on slip walls. Refined grids: bounce-back boundaries of the `build()` geometry (momentum exchange, value at the end of the level-0 step) and IBM bodies (mean over the sub-steps of the body's level), in level-0 units. Curved walls are staircases there (no interpolated bounce-back). |
 | Time averages, RMS, Reynolds stress | uniform | C++, Python | `test_postprocess.cpp`, `test_postprocess.py` | |
 | Spectra, PDFs, skewness, flatness (`lattiflow.post`) | uniform | Python | `test_postprocess.py` | |
 | Time series, dominant frequency, Strouhal number | uniform | Python | `test_postprocess.py` | |

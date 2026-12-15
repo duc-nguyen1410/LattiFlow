@@ -1,0 +1,133 @@
+# Examples
+
+One script per feature of Lattiflow. Run them from the repository root, after
+the [installation](../docs/getting-started/installation.md); the pictures
+need `matplotlib`.
+
+```bash
+python examples/cavity.py
+```
+
+Most scripts take `--device cpu` or `--device gpu` (default: the GPU if the
+build has one), a size option and a time or steps option; `--help` lists the
+options of each. While it runs, a script prints a progress line about every
+two seconds. At the end it prints a result and saves a picture in the current
+folder.
+
+The pictures and a short text for each example are on the
+[examples page](../docs/examples/index.md) of the documentation.
+
+## How the inputs are given
+
+- **`Simulation`**: the script gives lengths, speeds, viscosity and
+  diffusivities, and `lattiflow.Simulation` chooses the cell size and the time
+  step ([units guide](../docs/units-guide.md)). The numbers are in SI units
+  (`channel_physical.py`) or in the units of equations made dimensionless: the
+  script then computes the coefficient in front of each term from the
+  dimensionless numbers (Reynolds, Rayleigh, Prandtl, ...) in its first lines.
+- **`Solver`**, **`RefinedSolver`**: lattice units (lengths in cells, times in
+  steps). Used where `Simulation` does not reach yet: moving bodies, porous
+  zones, two-phase flow, the adjoint, exact coherent structures and refined
+  grids.
+
+## The collection
+
+Run times are for the default settings on 8 CPU threads of a workstation
+that was running other jobs at the same time; "GPU" marks scripts that are
+made for a GPU. "Check" is the number the script prints next to a reference.
+
+| Feature | Example | Interface | Run time | Check |
+|---|---|---|---|---|
+| **Flow basics and boundaries** | | | | |
+| Walls, a moving wall, steady state | [cavity.py](cavity.py) | `Simulation`, dimensionless | 5 s | centre-line velocity against Ghia, Ghia & Shin (1982): largest deviation 0.0054 U |
+| SI units, body force, periodic sides | [channel_physical.py](channel_physical.py) | `Simulation`, SI | 1 s | exact parabola, flow rate and wall shear stress |
+| Inlet, pressure outlet | [cylinder.py](cylinder.py) | `Simulation`, dimensionless | 4 min | drag coefficient and Strouhal number (printed, no reference in the script) |
+| Free-slip walls | [cylinder_refined.py](cylinder_refined.py) | `Solver`, `RefinedSolver` | see below | |
+| Convective outflow, inlet profiles, inlets that change in time, partial slip | none yet | | | |
+| **Bodies and forces** | | | | |
+| Body with an interpolated wall, force on it | [cylinder.py](cylinder.py) | `Simulation`, dimensionless | 4 min | as above |
+| Immersed boundary, body at rest or towed | [cylinder_refined_ibm.py](cylinder_refined_ibm.py) (`--moving`) | `RefinedSolver` | 55 s | drag, lift and Strouhal number (printed) |
+| Spring-mounted body | [viv_cylinder.py](viv_cylinder.py) | `Solver` | 30 s | amplitude and frequency ratio (printed; the sweep is in [docs/viv](../docs/viv/README.md)) |
+| Body from an STL file in 3D | none yet | | | |
+| **Scalars and buoyancy** | | | | |
+| One scalar with buoyancy: Rayleigh-Bénard convection | [rayleigh_benard.py](rayleigh_benard.py) | `Simulation`, dimensionless | 30 s | Nusselt number; 2.6462 at Ra = 10⁴ as in the units guide |
+| Two scalars: salt fingers | [salt_fingers.py](salt_fingers.py) | `Simulation`, dimensionless | 40 s | Nusselt and Sherwood numbers, flux ratio below 1 (measured values) |
+| Convection in 3D, volume rendering | [convection3d.py](convection3d.py), [render3d.py](render3d.py) | `Solver` | GPU | |
+| Walls with a given heat flux or a transfer coefficient; a passive dye | none yet (snippets in the [units guide](../docs/units-guide.md)) | | | |
+| **Source terms and sponge layers** | | | | |
+| Scalar source, sponge layers | [lee_waves.py](lee_waves.py) | `Simulation`, dimensionless | 20 s | wavelength 2.91 D next to the linear estimate 2.51 D |
+| **Porous media** | none yet | | | |
+| **Two-phase flow** | | | | |
+| Phase field with gravity | [rayleigh_taylor.py](rayleigh_taylor.py) | `Solver` | 5 s | bubble and spike positions (printed) |
+| **Refined grids** | | | | |
+| Static refinement, 2 to 4 levels | [cylinder_refined.py](cylinder_refined.py) | `Solver`, `RefinedSolver` | 50 s | refined against uniform grid: wake velocity, Strouhal number |
+| Immersed body on a refined grid | [cylinder_refined_ibm.py](cylinder_refined_ibm.py) | `RefinedSolver` | 55 s | as above |
+| **Turbulence and collision models** | | | | |
+| TRT collision | [channel_physical.py](channel_physical.py), [adjoint_bend.py](adjoint_bend.py) | | | |
+| LES, HRR and MRT at a high Reynolds number | none yet (scripts in [docs/collision](../docs/collision/)) | | | |
+| **Post-processing and statistics** | | | | |
+| Time series, energy budget, spectra, PDFs, averages, vortex criteria | [statistics.py](statistics.py) | `Solver` | 5 s | energy budget dE/dt = -ε |
+| Strouhal number, vorticity plots | [cylinder.py](cylinder.py) | `Simulation` | 4 min | |
+| Nusselt number | [rayleigh_benard.py](rayleigh_benard.py) | `Simulation` | 30 s | |
+| **Output** | | | | |
+| VTK for ParaView | [cylinder.py](cylinder.py) `--vtk`, [cylinder_refined.py](cylinder_refined.py) `--vtk`, [statistics.py](statistics.py) | | | |
+| NumPy and HDF5 snapshots | none yet | | | |
+| **Run manager and checkpoints** | | | | |
+| Progress lines, callbacks, stop when steady | [cavity.py](cavity.py), [cylinder.py](cylinder.py), [rayleigh_benard.py](rayleigh_benard.py), [salt_fingers.py](salt_fingers.py), [lee_waves.py](lee_waves.py) | `Simulation` | | |
+| Checkpoints, restart, wall-clock limit | none yet | | | |
+| **Setup check** (`lattiflow.check`) | none yet | | | |
+| **MPI** | none yet (C++ only; [MPI guide](../docs/mpi-guide.md)) | | | |
+| **GPU** | every script with `--device gpu`; [wake2d.py](wake2d.py), [convection3d.py](convection3d.py), [make_3d_animation.py](make_3d_animation.py) make the animation of the front page | | GPU | |
+| **Adjoint and optimization** | | | | |
+| Steady adjoint, topology optimization | [adjoint_bend.py](adjoint_bend.py) | `Solver` | 20 s | adjoint gradient against a finite difference |
+| Unsteady adjoint, scalar adjoint, shape optimization | none yet (scripts in [docs/adjoint](../docs/adjoint/)) | | | |
+| **Exact coherent structures** | | | | |
+| Newton and Arnoldi on a steady state | [ecs_onset.py](ecs_onset.py) | `Solver` | 3 s | growth rate changes sign between Ra 1500 and 1900 |
+| The same with more Rayleigh numbers, and the convection roll | [ecs_rbc_validation.py](ecs_rbc_validation.py), [ecs_rbc_mode.py](ecs_rbc_mode.py) | `Solver` | GPU | critical Rayleigh number |
+| Steady cylinder wake and its eigenmodes | [ecs_cylinder.py](ecs_cylinder.py), [ecs_cylinder_mode.py](ecs_cylinder_mode.py), [ecs_cylinder_modes.py](ecs_cylinder_modes.py) | `Solver` | GPU | |
+| Periodic orbit and Floquet multipliers | [ecs_cylinder_orbit.py](ecs_cylinder_orbit.py) | `Solver` | GPU | period against a reference code |
+| Continuation in a parameter | none yet (script [docs/ecs/cylinder_branches.py](../docs/ecs/cylinder_branches.py)) | | | |
+
+Two C++ programs are built with the library: [run.cpp](run.cpp)
+(`lattiflow_run`, a speed test) and [cavity.cpp](cavity.cpp)
+(`lattiflow_cavity`, the lid-driven cavity).
+[progress.py](progress.py) prints the progress lines of the scripts that do
+not use the run manager.
+
+## Longer runs
+
+The defaults are short. The longer case of each script is named in its
+docstring:
+
+```bash
+python examples/rayleigh_benard.py --cells 128                  # 512 x 128 cells
+python examples/salt_fingers.py --cells 128                     # 512 x 128 cells
+python examples/rayleigh_taylor.py --width 128 --time 4         # 128 x 512 cells
+python examples/cylinder_refined.py --levels 4 --steps 30000    # 4 levels, developed vortex shedding
+python examples/viv_cylinder.py --cells 24 --time 150           # settled amplitude
+python examples/adjoint_bend.py --cells 48 --iterations 80
+```
+
+## Animations
+
+The scripts whose flow changes in time take `--gif PATH` and then also save
+an animated GIF: `cylinder.py`, `rayleigh_benard.py`, `salt_fingers.py`,
+`lee_waves.py`, `rayleigh_taylor.py`, `viv_cylinder.py` and
+`cylinder_refined.py`. `adjoint_bend.py` takes it too and animates the
+optimization, one frame per iteration. This needs `matplotlib` and Pillow
+(`pip install pillow`); nothing else. The colour range is the same in every
+frame.
+
+```bash
+python examples/rayleigh_benard.py --gif rayleigh_benard.gif
+```
+
+## Tests
+
+`python/tests/test_examples.py` runs every script of the table that is not
+marked "GPU" for a few seconds with small arguments and checks the printed
+numbers loosely:
+
+```bash
+python -m pytest python/tests/test_examples.py
+```
