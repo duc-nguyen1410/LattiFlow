@@ -123,7 +123,11 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `add_geometry(shape, scale, offset, method)` (earlier name: `add_body`) | m | `add_geometry` (resting bodies) |
 | `add_scalar(diffusivity, initial, expansion, reference)` | m²/s, the scalar's unit, 1 over that unit | `add_scalar` |
 | `add_scalar(diffusivity, buoyancy=...)` | m/s² per unit of the scalar: the vector in front of the scalar in the momentum equation | `add_scalar` and `gravity` |
+| `add_scalar(prandtl=...)` | instead of the diffusivity: viscosity / diffusivity (Prandtl or Schmidt number) | `add_scalar` |
 | `set_gravity(gravity)` | m/s² | `gravity` |
+| `set_scalar_source(i, rate, velocity, field)` | scalar unit per second; `velocity` in scalar unit per metre | `set_scalar_source` |
+| `sponge_ramp(widths, rate)`, `set_sponge(rate, velocity, scalars)` | m and 1/s; m/s; the scalar's unit | `sponge_ramp`, `set_sponge` |
+| `Simulation.dimensionless(size, cells, reynolds or viscosity, velocity)` | your own units: reference length, reference speed, density 1 | the constructor |
 | `set_scalar(values, i)`, `scalar(i)` | the scalar's unit | `set_scalar`, `scalar` |
 | `run(time=...)` or `run(steps=...)` | s | `run` |
 | `time` | s | `time_step` |
@@ -287,6 +291,57 @@ lower plate to the upper one by q × gap / κ.
 The method, the boundary rules and their accuracy are in
 [scalars and buoyancy](user-guide/scalars.md).
 
+### Source terms and sponge layers
+
+`set_scalar_source(i, rate, velocity, field)` adds
+`Q = rate + velocity . u + field(x)` to the equation of scalar `i`, in the
+scalar's unit per second. `velocity` is a vector in the scalar's unit per
+metre: with a uniform background gradient `G` taken out of the scalar, the
+remaining part has `velocity=-G`. `field` is an array of shape `sim.shape`.
+
+`set_sponge(rate, velocity, scalars)` pulls the flow and the chosen scalars
+towards targets where `rate` (1/s, an array of shape `sim.shape`) is positive;
+a difference to the target decays as `exp(-rate t)`. `sponge_ramp(widths,
+rate)` builds the usual layers next to faces, with the thickness in metres.
+
+```python
+import numpy as np
+import lattiflow
+
+# a channel 0.4 m long and 0.1 m high, inflow 5 cm/s, Reynolds number 50
+sim = lattiflow.Simulation((0.4, 0.1), length=0.1, cells=32, velocity=0.05,
+                           viscosity=1.0e-4, density=1000.0,
+                           periodic=(False, False), device="cpu")
+T = sim.add_scalar(1.0e-4, initial=20.0)                      # temperature, deg C
+sim.set_boundary("x-", "inlet", velocity=(0.05, 0.0), scalar=20.0)
+sim.set_boundary("x+", "outlet")
+sim.set_velocity((0.05, 0.0))
+
+x, y = sim.coordinates()
+heater = 2.0 * np.exp(-((x[:, None] - 0.1) ** 2 + (y[None, :] - 0.05) ** 2) / 0.01 ** 2)
+sim.set_scalar_source(T, field=heater)                        # deg C per second
+
+rate = sim.sponge_ramp({"x+": 0.1}, 5.0)                      # last 0.1 m, 5 per second at the outlet
+sim.set_sponge(rate, velocity=(0.05, 0.0), scalars=[20.0])
+
+sim.run(time=8.0)
+temp = sim.scalar(T)
+print(f"warmest cell             {temp.max():.3f} deg C")
+print(f"mean at x = 0.25 m       {temp[np.argmin(abs(x - 0.25))].mean():.3f} deg C")
+print(f"mean in the outlet plane {temp[-1].mean():.3f} deg C")
+```
+
+```text
+warmest cell             20.411 deg C
+mean at x = 0.25 m       20.109 deg C
+mean in the outlet plane 20.013 deg C
+```
+
+The warm wake of the heater is pulled back to 20 °C in the layer before it
+reaches the outlet. The scheme, its accuracy and the limit on the rate
+(`rate * dt` below 2) are in
+[scalar source terms and sponge layers](source-sponge-guide.md).
+
 ### Equations in your own units
 
 The numbers do not have to be in SI units. They only have to belong to one
@@ -318,17 +373,23 @@ the largest speed of the flow. It fixes the time step (section 2). In
 free-fall units it is about 1; in diffusive units speeds are large, about
 `sqrt(Ra Pr)`. The cost of the run is the same in both.
 
+`Simulation.dimensionless` is the constructor for this: no metres, seconds or
+kilograms. Give the Reynolds number, or the viscosity of your scaling; the
+reference length, the speed scale and the density are 1 unless you say
+otherwise. `add_scalar(prandtl=...)` takes the ratio viscosity / diffusivity
+instead of the diffusivity (the Schmidt number for a concentration).
+
 ```python
 import numpy as np
 import lattiflow
 
 Ra, Pr = 1.0e4, 0.71
 
-sim = lattiflow.Simulation((2.0, 1.0), length=1.0, cells=32, velocity=1.0,
-                           viscosity=(Pr / Ra) ** 0.5, density=1.0,
-                           periodic=(True, False), device="cpu")
-kappa = (Ra * Pr) ** -0.5
-T = sim.add_scalar(kappa, buoyancy=(0.0, 1.0))
+sim = lattiflow.Simulation.dimensionless((2.0, 1.0), cells=32,
+                                         viscosity=(Pr / Ra) ** 0.5,   # free-fall units
+                                         periodic=(True, False), device="cpu")
+print(sim)
+T = sim.add_scalar(prandtl=Pr, buoyancy=(0.0, 1.0))
 sim.set_boundary("y-", "wall", scalar=0.5)
 sim.set_boundary("y+", "wall", scalar=-0.5)
 
@@ -337,15 +398,23 @@ sim.set_scalar(0.5 - y[None, :]
                + 0.01 * np.cos(np.pi * x)[:, None] * np.sin(np.pi * y)[None, :])
 sim.run(time=60.0)                              # 60 free-fall times
 
+kappa = (Ra * Pr) ** -0.5
 v = sim.velocity()[1]
 print(f"Nu = {1.0 + (v * sim.scalar(T)).mean() / kappa:.4f}")
 ```
 
 ```text
+lattiflow.Simulation(x=(0, 2), y=(0, 1), cells=(64, 32), Units(dimensionless, dx=0.03125, dt=0.0015625, tau=0.540446, lattice velocity=0.05 (Mach 0.0866), Re=118.678), device='cpu')
 Nu = 2.6462
 ```
 
-The same case with the diffusive row of the table (and `sim.run(time=60 /
+The Reynolds number printed is `velocity * length / viscosity` of the units
+chosen, here `sqrt(Ra / Pr)`. A flow given by its Reynolds number is one line:
+`lattiflow.Simulation.dimensionless(x=(-5, 15), y=(-2.5, 2.5), cells=20,
+reynolds=100, periodic=(False, False))`.
+
+The same case with the diffusive row of the table (`viscosity=Pr`,
+`velocity=sqrt(Ra Pr)`, `buoyancy=(0, Ra Pr)` and `sim.run(time=60 /
 sqrt(Ra Pr))`) prints the same Nusselt number, 2.6462, and the same largest
 speed, 0.3632 free-fall speeds.
 

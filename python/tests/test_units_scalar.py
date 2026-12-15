@@ -391,3 +391,135 @@ def test_flux_and_robin_errors_say_what_is_wrong():
         sim.set_boundary("y-", "wall", scalar=280.0, scalar_bc=["robin", "robin"],
                          scalar_transfer=[1.0e-3] * 3)
     assert sim._faces == {}                                   # nothing was set
+
+
+# ---- source terms and sponge layers in SI units ----
+
+def _channel(**kw):
+    """2 m x 1 m, inlet and outlet in x, walls in y, 32 cells across the height."""
+    sim = Simulation((2.0, 1.0), length=1.0, cells=32, velocity=0.1, viscosity=1.0e-3,
+                     density=1000.0, periodic=(False, False), device="cpu", **kw)
+    sim.set_boundary("x-", "inlet", velocity=(0.1, 0.0))
+    sim.set_boundary("x+", "outlet")
+    return sim
+
+
+def test_uniform_source_raises_the_scalar_at_that_rate():
+    """Periodic box at rest with Q = 0.5 K/s: C rises by 0.5 K per second."""
+    sim = Simulation((1.0, 1.0), length=1.0, cells=16, velocity=1.0, viscosity=0.05,
+                     density=1.0, periodic=(True, True), device="cpu")
+    sim.add_scalar(1.0e-3, initial=300.0)
+    sim.set_scalar_source(0, rate=0.5)
+    sim.run(time=0.2)
+    assert np.abs(sim.scalar() - (300.0 + 0.5 * sim.time)).max() <= 1e-11
+
+
+def test_source_equals_the_solver_with_converted_values():
+    """rate, the gradient term and a field, against a Solver given the
+    lattice values: bit for bit."""
+    def build():
+        sim = _channel()
+        sim.add_scalar(2.0e-3)
+        sim.set_boundary("x-", "inlet", velocity=(0.1, 0.0), scalar=0.0)
+        sim.set_boundary("x+", "outlet")
+        return sim
+    a, b = build(), build()
+    x, y = a.coordinates()
+    q = 0.3 * np.exp(-((x[:, None] - 0.5) ** 2 + (y[None, :] - 0.5) ** 2) / 0.01)
+    a.set_scalar_source(0, rate=0.02, velocity=(0.0, -1.5), field=q)
+    un = b.units
+    pad = np.pad(q, [(o, o) for o in b.origin], mode="edge")
+    b.solver.set_scalar_source(0, rate=0.02 * un.dt, velocity=[0.0, -1.5 * un.dx],
+                               field=pad * un.dt)
+    for s in (a, b):
+        s.run(steps=200)
+    assert np.abs(a.scalar()).max() > 0
+    assert np.array_equal(a.scalar(), b.scalar())
+    assert np.array_equal(a.velocity(), b.velocity())
+    a.set_scalar_source(0)                       # the defaults remove the source
+    b.solver.set_scalar_source(0)
+    for s in (a, b):
+        s.run(steps=20)
+    assert np.array_equal(a.scalar(), b.scalar())
+
+
+def test_sponge_pulls_velocity_and_scalar_to_the_target_at_the_rate():
+    """Uniform rate r in a periodic box: the differences to the targets
+    shrink by (1 - r dt/2) / (1 + r dt/2) per step, which is exp(-r t) with a
+    relative error (r dt)^2 / 12 in the rate."""
+    sim = Simulation((1.0, 1.0), length=1.0, cells=16, velocity=1.0, viscosity=0.05,
+                     density=1.0, periodic=(True, True), device="cpu")
+    sim.add_scalar(1.0e-3, initial=2.0)
+    sim.set_velocity((0.5, 0.0))
+    r = 4.0                                            # 1/s
+    sim.set_sponge(np.full(sim.shape, r), velocity=(0.1, 0.0), scalars=[5.0])
+    n = 64
+    sim.run(steps=n)
+    h = r * sim.units.dt
+    factor = ((1 - h / 2) / (1 + h / 2)) ** n
+    assert 0.2 < factor < 0.8                          # the test sees the decay
+    du1 = sim.velocity()[0] - 0.1
+    dc = sim.scalar() - 5.0
+    assert np.abs(dc / (2.0 - 5.0) - factor).max() <= 1e-12
+    assert abs(np.log(factor) / (-r * sim.time) - 1) <= h * h / 10
+    # the velocity between two times (a force that starts after the initial state adds
+    # half a step once, known issue 22)
+    sim.run(steps=n)
+    du2 = sim.velocity()[0] - 0.1
+    assert np.abs(du2 / du1 - factor).max() <= 1e-10
+
+
+def test_sponge_equals_the_solver_with_converted_values():
+    """A ramp layer in metres, a target velocity profile and a scalar target
+    profile, against a Solver given the lattice values: bit for bit."""
+    def build():
+        sim = _channel()
+        sim.add_scalar(2.0e-3, initial=1.0)
+        sim.set_boundary("x-", "inlet", velocity=(0.1, 0.0), scalar=1.0)
+        sim.set_boundary("x+", "outlet")
+        return sim
+    a, b = build(), build()
+    x, y = a.coordinates()
+    rate = a.sponge_ramp({"x+": 0.5}, 6.0)             # 0.5 m thick, 6 per second at the face
+    assert rate.shape == a.shape and rate.max() <= 6.0 and rate[x < 1.5].max() == 0.0
+    assert np.array_equal(rate, lattiflow.sponge_ramp(a.shape, {"x+": 16}, 6.0))
+    target_u = np.stack([0.1 * np.ones(a.shape), np.zeros(a.shape)])
+    target_c = 1.0 + 0.2 * y[None, :] * np.ones(a.shape)
+    a.set_sponge(rate, velocity=target_u, scalars=[target_c])
+    un = b.units
+    width = [(o, o) for o in b.origin]
+    b.solver.set_sponge(np.pad(rate, width, mode="edge") * un.dt,
+                        velocity=un.to_lattice(np.pad(target_u, [(0, 0)] + width, mode="edge"),
+                                               "velocity"),
+                        scalars=[np.pad(target_c, width, mode="edge")])
+    for s in (a, b):
+        s.run(steps=200)
+    assert np.array_equal(a.scalar(), b.scalar())
+    assert np.array_equal(a.velocity(), b.velocity())
+    plain = build()
+    plain.run(steps=200)
+    assert not np.array_equal(plain.scalar(), a.scalar())   # the sponge acts
+    a.set_sponge(None)                                       # removed again
+    b.solver.set_sponge(None)
+    for s in (a, b):
+        s.run(steps=20)
+    assert np.array_equal(a.velocity(), b.velocity())
+
+
+def test_source_and_sponge_errors():
+    sim = _channel()
+    with pytest.raises(IndexError, match="no scalar"):
+        sim.set_scalar_source(0, rate=1.0)
+    sim.add_scalar(1.0e-3)
+    with pytest.raises(ValueError, match=r"source field must have shape \(64, 32\)"):
+        sim.set_scalar_source(0, field=np.zeros((66, 34)))
+    with pytest.raises(ValueError, match="one per axis"):
+        sim.set_scalar_source(0, velocity=(1.0, 0.0, 0.0))
+    with pytest.raises(ValueError, match=r"sponge rate must have shape \(64, 32\)"):
+        sim.set_sponge(np.zeros((66, 34)))
+    with pytest.raises(ValueError, match="profile of shape"):
+        sim.set_sponge(np.zeros(sim.shape), velocity=(1.0, 0.0, 0.0))
+    with pytest.raises(ValueError, match="scalar target profile"):
+        sim.set_sponge(np.zeros(sim.shape), scalars=[np.zeros((3, 3))])
+    with pytest.raises(ValueError, match="unknown face"):
+        sim.sponge_ramp({"z+": 0.5}, 1.0)
