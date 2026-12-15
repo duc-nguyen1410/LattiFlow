@@ -28,8 +28,9 @@ by immersed-boundary markers on the curve (lattiflow.shape.FourierShape).
 2. Optimization. L-BFGS-B (scipy) changes a_2 .. a_K with |a_2| <= 0.6 D / 2
    and |a_k| <= 0.3 D / 2 for k > 2. Each evaluation is one steady flow
    (started from the last one) and one adjoint solve. The cylinder becomes a
-   slender body along the flow; with more modes (--modes 10) its ends become
-   pointed.
+   slender body along the flow with rounded ends. The result is the shape
+   after N iterations with the modes 2..K, not the body of least drag among
+   all shapes: more modes change it (compare --modes 6 and --modes 10).
 
 The case is the one of docs/adjoint/shape_optimize.py (drag at fixed area,
 the same curve, markers and optimizer) in a small channel instead of a large
@@ -47,13 +48,16 @@ sensitivity of C_D on its outline, and around the optimized body; C_D against
 the iteration); with --gif PATH also an animation of the
 optimization, one frame per iteration (needs Pillow). The default
 (H = 48 cells, modes 2..6) takes about a minute on 8 CPU threads and lowers C_D
-from 22.46 to 16.79 (25.3 %) in 11 iterations; the optimizer stops by itself
-when C_D no longer changes. The finer case with more modes is
+from 22.46 to 16.79 (25.3 %) in 11 iterations. C_D is flat from about
+iteration 7 on because the iteration has converged for these modes (the
+optimizer stops by itself when C_D changes by less than 1e-7 of its value);
+no mode is on its bound (a_2 = 0.52 D / 2, a_4 = 0.20 D / 2). The finer case
+with more modes is
 
     python examples/adjoint_shape.py --cells 96 --iterations 40 --modes 10 --device gpu
 
-It lowers C_D from 21.46 to 15.72 (26.7 %) in 16 iterations and takes about
-7 minutes on a GPU.
+It lowers C_D from 21.46 to 15.72 (26.7 %) in 16 iterations, again with no
+mode on its bound, and takes about 7 minutes on a GPU.
 """
 import argparse
 

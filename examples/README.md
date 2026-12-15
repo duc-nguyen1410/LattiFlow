@@ -107,7 +107,7 @@ python examples/rayleigh_taylor.py --width 128 --time 4         # 128 x 512 cell
 python examples/cylinder_refined.py --levels 4 --steps 30000    # 4 levels, developed vortex shedding
 python examples/viv_cylinder.py --cells 24 --time 150           # settled amplitude
 python examples/adjoint_bend.py --cells 48 --iterations 80
-python examples/adjoint_shape.py --cells 96 --iterations 40 --modes 10 --device gpu   # pointed ends
+python examples/adjoint_shape.py --cells 96 --iterations 40 --modes 10 --device gpu   # finer, more modes
 ```
 
 ## Animations

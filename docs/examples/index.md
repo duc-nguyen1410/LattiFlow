@@ -317,14 +317,17 @@ Source: [examples/adjoint_bend.py](../../examples/adjoint_bend.py)
 
 ::::{grid-item-card} Shape of least drag
 :img-top: ../adjoint_shape.gif
-:img-alt: A cylinder in a channel changes into a slender body with pointed ends while its drag coefficient falls
+:img-alt: A cylinder in a channel changes into a slender body with rounded ends while its drag coefficient falls
 
 A body of fixed area in a channel at a Reynolds number of 5, held by
 immersed-boundary markers. One steady adjoint solve gives the derivative of
 the drag with respect to every coefficient of its outline; the script checks
 one against a finite difference. L-BFGS-B then changes the outline: the
 cylinder becomes a slender body and the drag coefficient falls by a quarter
-at the same area. `Solver`. Run time: 1 min (the first command); the
+at the same area. The animation shows the shape after each of 16 iterations
+with the modes 2 to 10 of the outline; the drag is flat from iteration 7 on
+because the iteration has converged for these modes, with no mode on its
+bound. `Solver`. Run time: 1 min (the first command); the
 animation above took 7 minutes on a GPU.
 
 ```bash
