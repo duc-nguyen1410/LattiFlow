@@ -246,25 +246,32 @@ with sponge layers at the top, at the bottom and in front of the outlet.
 python examples/lee_waves.py --device cpu
 ```
 
+The script works in units of the cylinder diameter D and the inflow speed U,
+through `lattiflow.Simulation` ([units guide](units-guide.md)). The scalar is
+the temperature perturbation in units of Γ D, so the coefficients are the
+dimensionless numbers themselves:
+
 ```python
-sim.add_scalar(nu, expansion=1.0)               # T', Prandtl number 1
-sim.gravity = (0.0, -N)                         # N^2 = g alpha Gamma, with alpha = 1 and g = Gamma = N
-sim.set_scalar_source(0, velocity=(0.0, -N))    # Q = -Gamma v: the background gradient
-rate = lattiflow.sponge_ramp(sim.shape, {"x+": 4 * D, "y-": 2 * D, "y+": 2 * D}, rate=0.02)
-sim.set_sponge(rate, velocity=(U, 0), scalars=[0.0])
+T = sim.add_scalar(kappa, buoyancy=(0.0, 1.0 / Fr**2))   # kappa = 1 / (Re Pr); Fr = U / (N D)
+sim.set_scalar_source(T, velocity=(0.0, -1.0))           # Q = -v: the background gradient
+rate = sim.sponge_ramp({"x+": 4.0, "y-": 2.0, "y+": 2.0}, rate=6.4)   # thickness in D, rate in U / D
+sim.set_sponge(rate, velocity=(1.0, 0.0), scalars=[0.0])
 ```
+
+The peak rate 6.4 U/D is 0.02 per time step on the default grid.
 
 ![Lee waves behind a cylinder](lee_waves.png)
 
 *Stratified flow past a cylinder at Re = 100 and Froude number U/(N D) = 0.4,
-384 × 192 cells, 10 000 steps (9 s on 8 CPU cores). Top: temperature
+384 × 192 cells, 30 D/U (9 600 steps, LEETIME on 8 CPU threads). Top: temperature
 perturbation; bottom: vertical velocity. The fluid lifted by the cylinder
-oscillates at the buoyancy frequency while it moves downstream. The measured
-wavelength on the axis behind the cylinder is 46.5 cells; the linear estimate
-2πU/N is 40.2 cells (the wake is not a linear wave, so only the order of
-magnitude is expected to agree). The waves fade inside the sponge layers
-(dashed lines) instead of returning through the periodic top and bottom: the
-vertical velocity in the last cells before the top is 1.7 × 10⁻³ U.*
+oscillates at the buoyancy frequency while it moves downstream. The
+wavelength of the vertical velocity behind the cylinder, measured along the
+line y = D, is 2.91 D; the linear estimate 2πU/N is 2.51 D (the wake is not a
+linear wave, so only the order of magnitude is expected to agree). The waves
+fade inside the sponge layers (dashed lines) instead of returning through the
+periodic top and bottom: the vertical velocity in the last cells before the
+top is 5 × 10⁻⁴ U.*
 
 ## 5. Validation
 

@@ -1,17 +1,42 @@
 """Flow past a cylinder at Re = 100 with static grid refinement.
 
     python examples/cylinder_refined.py [--device gpu|cpu] [--precision single|double]
+                                        [--levels 2|3|4] [--steps 8000]
 
-Runs the same channel twice and compares them:
-  uniform : the regular solver on a uniform fine grid (32 cells per diameter)
-  refined : the refined solver, coarse grid (16 cells per diameter) with a
-            level-1 box (32 cells per diameter) around the cylinder and the
-            whole wake; level 2 (64 cells per diameter) around the cylinder
-            with --levels 3 or 4, and level 3 (128 cells per diameter) on
-            the cylinder with --levels 4 (default)
-The top and bottom of the channel are free-slip (symmetry) planes, so no
-boundary layers grow along them. Prints the Strouhal number, the wake velocity amplitude, cell counts and
-speed, and saves cylinder_refined.png (vorticity with the block outlines).
+A cylinder of diameter D in a channel 24 D long and 6 D high, Reynolds number
+Re = U D / nu = 100. The top and bottom of the channel are free-slip
+(symmetry) planes, so no boundary layers grow along them. The script runs
+the same flow twice and compares the two:
+
+  uniform : lattiflow.Solver on a uniform grid with 32 cells per diameter
+  refined : lattiflow.RefinedSolver on a coarse grid (16 cells per diameter)
+            with a level-1 box (32 cells per diameter) around the cylinder
+            and the whole wake; with --levels 3 or 4 a level-2 box (64 cells
+            per diameter) around the cylinder, and with --levels 4 (default)
+            a level-3 box (128 cells per diameter) on the cylinder
+
+--levels is the resolution option: the coarse grid itself is fixed, because
+the refinement boxes are placed on its blocks of 16 x 16 cells.
+
+Each finer level halves the cell size and the time step, so the refined grid
+resolves the cylinder much better than the uniform grid with far fewer cells.
+
+This example uses lattiflow.Solver and lattiflow.RefinedSolver in lattice
+units (lengths in level-0 cells, times in level-0 steps, inflow 0.06 cells
+per step): refined grids are not wrapped by lattiflow.Simulation yet.
+
+Both runs sample the velocity at a probe 2 D behind the cylinder during the
+second half of the run. The script prints, for each run, the mean streamwise
+velocity there (negative inside the recirculation zone), the amplitude of
+the cross-stream velocity, the Strouhal number St = f D / U of the vortex
+shedding once the wake sheds, the number of cells and the solver time. It
+saves cylinder_refined.png (vorticity with the block outlines).
+
+The default (8000 coarse steps, 30 D / U) takes about TIMEDEFAULT on 8 CPU
+threads; the wake is still symmetric then and has not started to shed. The
+run with developed shedding (112 D / U, several minutes on a CPU) is
+
+    python examples/cylinder_refined.py --steps 30000
 """
 import argparse
 import time
@@ -25,7 +50,7 @@ p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 p.add_argument("--device", default="auto")
 p.add_argument("--precision", default="single")
 p.add_argument("--re", type=float, default=100.0)
-p.add_argument("--steps", type=int, default=30_000, help="level-0 (coarse) time steps")
+p.add_argument("--steps", type=int, default=8_000, help="level-0 (coarse) time steps")
 p.add_argument("--levels", type=int, default=4, choices=(2, 3, 4))
 p.add_argument("--vtk", metavar="PREFIX",
                help="write a ParaView time series of the refined run: PREFIX.pvd + "
@@ -53,9 +78,12 @@ def geometry(wall, inlet, outlet, cyl):
 
 
 def strouhal(t, v, dt, D):
-    """Shedding frequency from upward zero crossings of the probe signal."""
+    """Shedding frequency from upward zero crossings of the probe signal
+    (nan while the wake does not shed: fewer than three crossings)."""
     v = v - v.mean()
     up = np.where((v[:-1] < 0) & (v[1:] >= 0))[0]
+    if len(up) < 3 or np.ptp(v) < 1e-3 * U:
+        return np.nan
     tc = t[up] - v[up] * (t[up + 1] - t[up]) / (v[up + 1] - v[up])
     return D / (np.mean(np.diff(tc)) * dt) / U
 
@@ -74,7 +102,7 @@ x, y = (np.indices(sim.shape) + 0.5) / s
 sim.geometry = geometry(wall, inlet, outlet, cyl)(x, y)
 sim.set_uniform(1.0, (U, 0))
 px, py = int(probe[0] * s), int(probe[1] * s)
-t, v, run_time = [], [], 0.0
+t, u, v, run_time = [], [], [], 0.0
 progress = Progress(args.steps // 50 * 50 * s, "uniform grid: ")
 for k in range(args.steps // 50):
     sim.run(50 * s)
@@ -82,8 +110,9 @@ for k in range(args.steps // 50):
     progress.update(sim, 50 * s)
     if k * 50 >= args.steps // 2:
         t.append(sim.time_step / s)
-        v.append(sim.velocity()[1, px, py])
-results["uniform"] = dict(St=strouhal(np.array(t), np.array(v), 1.0, D0),
+        ux, uy = sim.velocity()[:, px, py]
+        u.append(ux), v.append(uy)
+results["uniform"] = dict(St=strouhal(np.array(t), np.array(v), 1.0, D0), u=np.mean(u) / U,
                           amp=np.ptp(v) / U, cells=sim.num_cells, seconds=run_time)
 
 # ---- refined grid ------------------------------------------------------------
@@ -109,7 +138,7 @@ ref.set_uniform(1.0, (U, 0))
 M = 1  # sample the probe on the level-1 grid
 qx, qy = int(probe[0] * 2), int(probe[1] * 2)
 series = lattiflow.VtkSeries(args.vtk) if args.vtk else None
-t, v, run_time = [], [], 0.0
+t, u, v, run_time = [], [], [], 0.0
 progress = Progress(args.steps // 50 * 50, "refined: ")
 for k in range(args.steps // 50):
     ref.run(50)
@@ -119,14 +148,18 @@ for k in range(args.steps // 50):
         series.write(ref)
     if k * 50 >= args.steps // 2:
         t.append(ref.time_step)
-        v.append(ref.velocity(M)[1, qx, qy])
-results["refined"] = dict(St=strouhal(np.array(t), np.array(v), 1.0, D0),
+        ux, uy = ref.velocity(M)[:, qx, qy]
+        u.append(ux), v.append(uy)
+results["refined"] = dict(St=strouhal(np.array(t), np.array(v), 1.0, D0), u=np.mean(u) / U,
                           amp=np.ptp(v) / U, cells=ref.num_cells, seconds=run_time)
 
 print(f"Re = {args.re:g}, {args.steps} level-0 steps, {args.precision} on {sim.device}")
-print(f"{'':10s} {'St':>7s} {'wake v amp/U':>13s} {'cells':>9s} {'solver s':>9s}")
+print(f"{'':10s} {'wake u/U':>9s} {'wake v amp/U':>13s} {'St':>7s} {'cells':>9s} {'solver s':>9s}")
 for name, r in results.items():
-    print(f"{name:10s} {r['St']:7.4f} {r['amp']:13.4f} {r['cells']:9d} {r['seconds']:9.2f}")
+    print(f"{name:10s} {r['u']:9.4f} {r['amp']:13.4f} {r['St']:7.4f} {r['cells']:9d} "
+          f"{r['seconds']:9.2f}")
+if np.isnan(results["refined"]["St"]):
+    print("the wake does not shed yet (St nan): run longer, e.g. --steps 30000")
 print(f"refined grid: {ref.num_levels} levels, {len(ref.blocks)} blocks, "
       f"{ref.num_cells / results['uniform']['cells']:.0%} of the uniform grid's cells")
 

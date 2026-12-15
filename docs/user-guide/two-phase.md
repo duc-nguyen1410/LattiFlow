@@ -29,7 +29,8 @@ print(p[64, 64] - p[2, 2], "vs sigma / R =", 1e-3 / 20)   # 4.96e-05 vs 5e-05
 fields. With gravity, pass the hydrostatic pressure to
 `set_phase(phi, pressure=...)` so the run does not start with sound waves.
 [`examples/rayleigh_taylor.py`](../../examples/rayleigh_taylor.py) runs the
-single-mode Rayleigh–Taylor instability (At = 0.5, about 20 s on a GPU).
+single-mode Rayleigh–Taylor instability (At = 0.5; with `--width 128 --time 4`
+about 20 s on a GPU).
 
 Parameters: interface width W = 4–5 cells, mobility 0.01–0.05, both kinematic
 viscosities ≥ 0.005 and interface velocities well below 0.1. Walls (also

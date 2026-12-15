@@ -1,16 +1,37 @@
 """Adjoint sensitivities and a small topology optimization: a 90-degree bend.
 
-    python examples/adjoint_bend.py [--n 48] [--iterations 80]
+    python examples/adjoint_bend.py [--device gpu|cpu] [--cells 32] [--iterations 40]
 
-1. Sensitivity: in a square box with an inlet on the left wall and an outlet
-   on the bottom wall, the gradient dJ/dalpha of the dissipation with respect
-   to a Brinkman field, from one steady adjoint solve, checked against a
-   finite difference at one cell.
-2. Optimization: the fluid layout of fluid fraction 0.25 that minimizes the
-   dissipation (the bend of Borrvall & Petersson 2003, here at Re ~ 1), with
-   lattiflow.optimize (density filter, Borrvall-Petersson interpolation, MMA).
+A square box with an inlet on the left wall and an outlet on the bottom wall,
+both one fifth of the side wide, with parabolic velocity profiles. Part of
+the box may be filled with solid. The solid is described by a field alpha(x)
+that brakes the flow (Brinkman term): the steady Navier-Stokes equations get
+the force -alpha u, with alpha = 0 in open fluid and alpha large in solid.
+The quantity to make small is the dissipated power
 
-Saves adjoint_bend.png (gradient field and optimized layout).
+    phi = 1/2 integral (2 mu S:S + alpha u.u) dV      (S: the strain rate)
+
+1. Sensitivity. One steady adjoint solve gives d phi / d alpha in every cell
+   at once (Solver.adjoint). The script checks one cell against a finite
+   difference of two more flow solutions.
+2. Optimization. The layout with 25 % fluid that dissipates least, found by
+   lattiflow.optimize.topology_optimize (density filter, the interpolation of
+   Borrvall & Petersson, method of moving asymptotes). The case is the pipe
+   bend of Borrvall & Petersson (2003) at a Reynolds number of about 1; the
+   result is a curved pipe from the inlet to the outlet.
+
+This example uses lattiflow.Solver in lattice units (lengths in cells, times
+in steps): the adjoint is not wrapped by lattiflow.Simulation yet. Topology
+optimization is an experimental feature (docs/feature-status.md), so the
+script prints that notice once.
+
+Prints the adjoint and the finite-difference value of the sensitivity, and
+the dissipation and the fluid fraction of the optimized layout. Saves
+adjoint_bend.png (sensitivity field and optimized layout). The default
+(32 x 32 cells, 40 iterations) takes about TIMEDEFAULT on 8 CPU threads. The
+finer and longer case is
+
+    python examples/adjoint_bend.py --cells 48 --iterations 80
 """
 import argparse
 
@@ -21,9 +42,9 @@ from lattiflow import adjoint as adj
 from lattiflow import optimize as opt
 
 p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-p.add_argument("--n", type=int, default=48, help="cells per side")
-p.add_argument("--iterations", type=int, default=80)
 p.add_argument("--device", default="auto")
+p.add_argument("--cells", "--n", dest="n", type=int, default=32, help="cells per side")
+p.add_argument("--iterations", type=int, default=40, help="steps of the optimization")
 args = p.parse_args()
 
 N, U, TAU = args.n, 0.002, 1.0
@@ -83,18 +104,21 @@ print(f"optimized: phi = {res.objective:.4f}, fluid fraction {res.x_bar[design].
       f"{len(res.history)} iterations")
 
 try:
+    import matplotlib
+    matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 except ImportError:
-    raise SystemExit
-fig, ax = plt.subplots(1, 2, figsize=(7, 3.3))
-m = np.abs(grad[1:-1, 1:-1]).max()
-ax[0].imshow(grad[1:-1, 1:-1].T, origin="lower", cmap="RdBu_r", vmin=-m, vmax=m)
-ax[0].set_title("dphi/dalpha (uniform alpha)")
-ax[1].imshow(res.x_bar[1:-1, 1:-1].T, origin="lower", cmap="gray", vmin=0, vmax=1)
-ax[1].set_title(f"optimized layout, phi = {res.objective:.3f}")
-for a in ax:
-    a.set_xticks([])
-    a.set_yticks([])
-fig.tight_layout()
-fig.savefig("adjoint_bend.png", dpi=120)
-print("saved adjoint_bend.png")
+    print("matplotlib not installed; skipping the picture")
+else:
+    fig, ax = plt.subplots(1, 2, figsize=(7, 3.3))
+    m = np.abs(grad[1:-1, 1:-1]).max()
+    ax[0].imshow(grad[1:-1, 1:-1].T, origin="lower", cmap="RdBu_r", vmin=-m, vmax=m)
+    ax[0].set_title("dphi/dalpha (uniform alpha)")
+    ax[1].imshow(res.x_bar[1:-1, 1:-1].T, origin="lower", cmap="gray", vmin=0, vmax=1)
+    ax[1].set_title(f"optimized layout, phi = {res.objective:.3f}")
+    for a in ax:
+        a.set_xticks([])
+        a.set_yticks([])
+    fig.tight_layout()
+    fig.savefig("adjoint_bend.png", dpi=120)
+    print("saved adjoint_bend.png")

@@ -1,18 +1,43 @@
-"""Vortex-induced vibration of a spring-mounted cylinder (2D, D2Q9, IBM).
+"""Vortex-induced vibration of a spring-mounted cylinder (immersed boundary method).
 
-    python examples/viv_cylinder.py [--ustar 5] [--mstar 10] [--re 100] [--D 24]
-                                    [--U 0.05] [--periods 150] [--device gpu|cpu] [--out viv.npz]
+    python examples/viv_cylinder.py [--device gpu|cpu] [--ustar 5] [--mstar 10] [--re 100]
+                                    [--cells 12] [--time 60] [--out viv.npz]
 
-The cylinder is free to move across the flow (y) on a spring, m y'' + k y = F_y
-(no damping). Mass ratio m* = m / (rho pi D^2 / 4), reduced velocity
-U* = U / (f_n D) with f_n = sqrt(k / m) / 2 pi in vacuum. The channel is
-10 D upstream, 20 D downstream and 20 D wide; inlet, top and bottom at the
-free-stream velocity U (default 0.05), pressure outlet. The cylinder starts
-with a transverse velocity of 0.1 U, which starts the shedding sooner.
+A cylinder of diameter D and mass m per unit length sits in a stream of speed
+U. It is held by a spring of stiffness k and can move across the stream only.
+The vortices it sheds push it up and down, and it answers like a mass on a
+spring driven by the lift force F_y of the fluid:
 
-Prints the amplitude A/D (half the peak-to-peak displacement over the last
+    m y'' + c y' + k y = F_y        (c = 0 unless --damping is given)
+
+The numbers of the case:
+
+    Re = U D / nu                     Reynolds number (100)
+    m* = m / (rho pi D^2 / 4)         mass ratio: cylinder mass over displaced fluid mass (10)
+    U* = U / (f_n D)                  reduced velocity, f_n = sqrt(k / m) / (2 pi) the natural
+                                      frequency of the spring without fluid (5)
+
+When the shedding frequency comes close to f_n the motion locks on to it and
+the amplitude is large; a sweep over U* is in docs/viv/README.md.
+
+The domain is 30 D long and 20 D wide with the cylinder 10 D from the inlet;
+the inlet, the top and the bottom move at the free-stream velocity and the
+outlet holds the pressure. The cylinder starts with a transverse velocity of
+0.1 U, which starts the shedding sooner.
+
+This example uses lattiflow.Solver in lattice units (lengths in cells, times
+in steps): moving and spring-mounted bodies are not wrapped by
+lattiflow.Simulation yet. --cells is the diameter in cells, --U the free
+stream in cells per step, and --time is in D / U.
+
+Prints the amplitude A / D (half the peak-to-peak displacement over the last
 third of the run, and its largest value there) and the frequency ratio
-f / f_n of the motion; --out saves the time history.
+f / f_n of the motion; --out saves the time history. The default (12 cells
+per diameter, 60 D / U) takes about TIMEDEFAULT on 8 CPU threads and shows the
+start of the motion only. The finer and longer case, in which the amplitude
+has settled, is
+
+    python examples/viv_cylinder.py --cells 24 --time 150
 """
 import argparse
 
@@ -22,14 +47,16 @@ import lattiflow
 from progress import run
 
 p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+p.add_argument("--device", default="auto")
 p.add_argument("--ustar", type=float, default=5.0, help="reduced velocity U / (f_n D)")
 p.add_argument("--mstar", type=float, default=10.0, help="mass ratio m / (rho pi D^2 / 4)")
 p.add_argument("--damping", type=float, default=0.0, help="damping ratio zeta")
 p.add_argument("--re", type=float, default=100.0)
-p.add_argument("--D", type=int, default=24, help="cylinder diameter (cells)")
+p.add_argument("--cells", "--D", dest="D", type=int, default=12,
+               help="cells across the cylinder diameter")
 p.add_argument("--U", type=float, default=0.05, help="free-stream velocity (lattice units)")
-p.add_argument("--periods", type=float, default=150.0, help="run length in D / U")
-p.add_argument("--device", default="auto")
+p.add_argument("--time", "--periods", dest="periods", type=float, default=60.0,
+               help="length of the run in D / U")
 p.add_argument("--out", default=None, help="save the time history (.npz)")
 args = p.parse_args()
 

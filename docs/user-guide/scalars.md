@@ -67,8 +67,11 @@ about 0.1. In C++: `set_gravity(gx, gy, gz)` and
 *`examples/rayleigh_benard.py` and `examples/salt_fingers.py`: top, a layer heated from below at Ra = 10⁵; bottom,
 warm salty water over cold fresh water. The bottom layer is stably stratified
 overall (density ratio 2), yet it convects in fingers because heat diffuses
-4× faster than salt. Each run is 512 × 128 cells and 150 000 steps, 9–13 s on
-the GPU in single precision.*
+4× faster than salt. Each picture is from a run with 512 × 128 cells
+(`--cells 128`) of 150 000 steps, 9–13 s on the GPU in single precision, made
+with an earlier version of the scripts; the scripts now take the Rayleigh,
+Prandtl and Lewis numbers and the density ratio and print the Nusselt and
+Sherwood numbers ([examples](../examples/index.md)).*
 
 Notes:
 - The force uses each scalar's value from the end of the previous scalar
