@@ -35,3 +35,17 @@ def test_auto_is_the_cpu(make):
 def test_gpu_request_says_that_the_build_has_no_gpu_support(make):
     with pytest.raises(RuntimeError, match="no GPU support.*build Lattiflow with a GPU backend"):
         make((32, 32), device="gpu")
+
+
+def test_a_run_starts_with_every_core_unless_a_number_is_given():
+    """In a new process each: the default is every logical core; LATTIFLOW_NUM_THREADS wins."""
+    import os
+    code = ("import lattiflow; from lattiflow import _core; lattiflow.Solver((8, 8)).run(1); "
+            "print(_core.num_threads())")
+    env = {k: v for k, v in os.environ.items()
+           if k not in ("LATTIFLOW_NUM_THREADS", "OMP_NUM_THREADS", "KOKKOS_NUM_THREADS")}
+    run = lambda e: int(subprocess.run([sys.executable, "-c", code], capture_output=True,
+                                       text=True, check=True, env=e).stdout.split()[-1])
+    assert run(env) == len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") \
+        else run(env) == os.cpu_count()
+    assert run({**env, "LATTIFLOW_NUM_THREADS": "2"}) == 2

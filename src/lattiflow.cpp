@@ -5,7 +5,11 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 #include <stdexcept>
+#include <string>
+#include <thread>
+#include <vector>
 
 #include "lattiflow/detail/solver_impl.hpp"
 
@@ -134,6 +138,30 @@ void initialize(int argc, char** argv) {
   if (Kokkos::is_initialized()) return;
   if (Kokkos::is_finalized())
     throw std::runtime_error("lattiflow: cannot initialize again after finalize() in this process");
+#if defined(KOKKOS_ENABLE_THREADS) && !defined(KOKKOS_ENABLE_OPENMP)
+  // Kokkos with C++ threads (the Windows wheel) starts with one thread unless told otherwise;
+  // OpenMP starts with every core. Ask for every core here, unless the caller or the
+  // environment gives a number.
+  bool given = std::getenv("KOKKOS_NUM_THREADS") != nullptr;
+  std::vector<std::string> store;
+  for (int i = 0; i < argc && argv != nullptr && argv[i] != nullptr; ++i) {
+    store.emplace_back(argv[i]);
+    if (store.back().rfind("--kokkos-num-threads", 0) == 0 ||
+        store.back().rfind("--kokkos-threads", 0) == 0)
+      given = true;
+  }
+  const unsigned cores = std::thread::hardware_concurrency();
+  if (!given && cores > 1) {
+    if (store.empty()) store.emplace_back("lattiflow");
+    store.push_back("--kokkos-num-threads=" + std::to_string(cores));
+    std::vector<char*> args;
+    for (auto& s : store) args.push_back(s.data());
+    args.push_back(nullptr);
+    int n = int(store.size());
+    Kokkos::initialize(n, args.data());
+    return;
+  }
+#endif
   if (argc > 0 && argv != nullptr)
     Kokkos::initialize(argc, argv);
   else
@@ -145,6 +173,10 @@ void finalize() {
 }
 
 bool is_initialized() { return Kokkos::is_initialized(); }
+
+int num_threads() {
+  return Kokkos::is_initialized() ? Kokkos::DefaultHostExecutionSpace().concurrency() : 0;
+}
 
 bool gpu_available() { return LATTIFLOW_HAS_GPU != 0; }
 

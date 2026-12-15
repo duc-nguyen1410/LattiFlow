@@ -365,6 +365,7 @@ NB_MODULE(_core, m) {
         "Start Kokkos with optional command-line style arguments.");
   m.def("finalize", &finalize, "Release all solvers and shut Kokkos down.");
   m.def("is_initialized", &lattiflow::is_initialized);
+  m.def("num_threads", &lattiflow::num_threads, "CPU threads of the running backend.");
   m.def("load_stl", [](const std::string& path) { return mesh_arrays(lattiflow::load_stl(path)); });
   m.def("save_stl", [](const FlatIn<double>& v, const FlatIn<int>& t, const std::string& path) {
     lattiflow::save_stl(make_mesh(v, t), path);

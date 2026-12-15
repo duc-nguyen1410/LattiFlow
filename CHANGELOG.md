@@ -75,6 +75,13 @@ All notable changes to Lattiflow are listed here. The format follows
   flow, grid refinement, ParaView output, checkpoint, post-processing, exact coherent structures,
   adjoint), "Project layout" and "Roadmap". The guides link to these pages instead of the readme.
 
+## 0.1.2 (2026-12-15)
+
+### Fixed
+- Windows wheel: a run used one CPU thread unless `lattiflow.initialize(num_threads=...)` was called.
+  It now starts with every logical core, like the Linux wheel. Measured with the 0.1.1 wheel on a
+  1024 x 1024 grid in single precision: 10 MLUPS with one thread, 36 with 16 threads; the Linux wheel
+  on the same machine under WSL2 reaches 192, so on Windows WSL2 remains the faster way.
 
 ## 0.1.1 (2026-12-14)
 

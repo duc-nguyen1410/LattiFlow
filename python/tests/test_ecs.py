@@ -71,7 +71,10 @@ def test_arnoldi_drops_odd_even_modes():
     st = ecs.stability(fmap, np.zeros(40), steps=1, n=40, tol=1e-10, nconv=2, nmodes=2)
     assert np.allclose(st.multiplier[:2].real, [0.98, 0.9], atol=1e-6)
     assert np.all(st.multiplier.real > 0)
-    assert st.odd_even == 3
+    # -0.95 and the -1 pair. A Krylov space from one start vector holds one direction of a
+    # repeated eigenvalue; the second copy of -1 appears only through rounding, so the count
+    # is 2 or 3, depending on the linear-algebra library and the processor.
+    assert st.odd_even in (2, 3)
     assert st.modes.shape == (40, 2)
     v = V[:, 2]  # eigenvector of 0.98
     assert abs(abs(np.vdot(v, st.modes[:, 0])) / np.linalg.norm(st.modes[:, 0]) - 1) < 1e-6
