@@ -15,9 +15,11 @@ VERSION=0.2.0   # the version to release
 
 - A patch release (0.1.n) contains fixes only. Planned work goes into the next
   minor version (decision 20).
-- To confirm: the branch a patch release is made from. `CHANGELOG.md` on
-  `development` collects the work towards 0.2.0 under "Unreleased", so a patch
-  release cannot be cut from `development` as it is.
+- A patch release is made from a branch `release-0.N` (for example
+  `release-0.1`) that starts at the tag of the last release of that series and
+  takes only the fixes. `development` collects the work towards the next minor
+  version under "Unreleased", so a patch release is not cut from it. Afterwards
+  merge the release branch back into `development`.
 
 ## 2. Tests on CPU and GPU
 

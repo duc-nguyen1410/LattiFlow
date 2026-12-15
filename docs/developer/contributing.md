@@ -1,6 +1,6 @@
-# Contributing
+# Build, test and continuous integration
 
-This page is a stub: it states how to build and test a change. The source is
+This page states how to build and test a change. The source is
 at <https://github.com/duc-nguyen1410/LattiFlow>.
 
 ## Build and test
