@@ -8,10 +8,12 @@
 //     whatever level the wall is on and where it crosses a level interface.
 //     This checks the factor 2^(-(dim - 1) L) and the torque arm.
 //  3. Plane Poiseuille flow driven by a body force, one wall on the fine
-//     level and one on the coarse level: at steady state each wall carries
-//     half the body force on the fluid.
-//  4. Staircase cylinder in a channel with a refinement box around it
-//     against the regular solver on a uniform grid of the fine resolution.
+//     level and one on the coarse level: at steady state the two walls carry
+//     the body force on the fluid (exact), half each to 1.4e-4, and each
+//     wall carries the shear stress that the velocity profile has there.
+//  4. Staircase cylinder in a channel against the regular solver on a
+//     uniform grid of the fine resolution: equal with level 1 everywhere
+//     (round-off), close with a refinement box around the cylinder.
 //  5. Ids that are no boundary are refused.
 #include <algorithm>
 #include <array>
@@ -179,27 +181,41 @@ void pressure_at_rest(Device d) {
       for (int k = 0; k < 6; ++k) e = std::max(e, std::abs(f[k] - exact[k]) / (p * area));
     }
     std::printf("Pressure on the walls at rest, %s (%d levels)\n", c.what, sim->num_levels());
-    check(e < 1e-12, "max |F - exact|, |T - exact| / (p A) = %.2e", e);
+    check(e < 2e-13, "max |F - exact|, |T - exact| / (p A) = %.2e", e);
   }
 }
 
 // ---------------------------------------------------------------------------
-// 3. Poiseuille flow: each wall carries half the body force
+// 3. Poiseuille flow: the walls carry the body force
 // ---------------------------------------------------------------------------
 void poiseuille(Device d) {
   constexpr int NX = 16, NY = 32;
   constexpr double tau = 1.0, G = 1e-6, nu = (tau - 0.5) / 3, H = NY - 2.0;
+  // Both walls together carry the body force on the fluid, exactly. With one
+  // wall on each level the split is not exactly half each: the level
+  // interface in the middle of the channel leaves a small uniform shear in
+  // the flow (measured here: 6.9e-5 of the wall stress with TRT, 1.4e-4 with
+  // BGK). The velocity profile shows it, u = parabola + a + b n with n the
+  // distance from a wall, so the force on that wall must be
+  // (G H / 2 + nu b) per unit length: checked for each wall on its level.
+  using lattiflow::Collision;
+  const lattiflow::Refinement lower = boxes({{{0, 0, 0}, {NX, 16, 0}, 1}});
   const struct {
     const char* what;
+    Collision collision;
     lattiflow::Refinement r;
-    double tol;
+    double tol_half;
   } cases[] = {
-      {"uniform level 0", {}, 1e-9},
-      {"lower half refined (bottom wall on level 1, top wall on level 0)",
-       boxes({{{0, 0, 0}, {NX, 16, 0}, 1}}), 1e-9},
+      {"BGK, uniform level 0", Collision::BGK, {}, 4e-11},
+      {"BGK, lower half refined (bottom wall on level 1, top wall on level 0)", Collision::BGK,
+       lower, 5e-4},
+      {"TRT, lower half refined (bottom wall on level 1, top wall on level 0)", Collision::TRT,
+       lower, 3e-4},
   };
   for (const auto& c : cases) {
-    auto sim = lattiflow::make_refined_solver(config(Lattice::D2Q9, d, Precision::Double, NX, NY, 1, tau));
+    auto cfg = config(Lattice::D2Q9, d, Precision::Double, NX, NY, 1, tau);
+    cfg.collision = c.collision;
+    auto sim = lattiflow::make_refined_solver(cfg);
     const CellId bottom = sim->add_boundary({BoundaryType::Wall});
     const CellId top = sim->add_boundary({BoundaryType::Wall});
     sim->build(
@@ -211,11 +227,33 @@ void poiseuille(Device d) {
     sim->run(int(4 * H * H / nu));  // transient left: exp(-4 pi^2) ~ 7e-18
     const double half = 0.5 * G * NX * H;  // half the body force on the fluid
     const double fb = sim->boundary_force(bottom)[0], ft = sim->boundary_force(top)[0];
+    // Slope b of u - parabola against the distance from the wall, from rows
+    // j1 and j2 of the level-M grid (column 3); the bottom wall is on the
+    // finest level, the top wall on level 0.
+    const auto slope = [&](int M, int j1, int j2, bool from_top) {
+      const int ny = NY << M;
+      const auto u = sim->velocity(M);
+      const auto dev = [&](int j, double& n) {
+        const double y = (j + 0.5) / (1 << M) - 1.0;
+        n = from_top ? H - y : y;
+        return u[std::size_t(3) * ny + j] - G / (2 * nu) * y * (H - y);
+      };
+      double n1, n2;
+      const double d1 = dev(j1, n1), d2 = dev(j2, n2);
+      return (d2 - d1) / (n2 - n1);
+    };
+    const int M = sim->num_levels() - 1, s = 1 << M;
+    const double sb = 2 * nu * slope(M, s, s + 4, false) / (G * H);
+    const double st = 2 * nu * slope(0, NY - 2, NY - 6, true) / (G * H);
     std::printf("Poiseuille, %s (%d levels)\n", c.what, sim->num_levels());
-    check(std::abs(fb / half - 1) < c.tol, "bottom wall: F_x / (G V / 2) - 1 = %.2e", fb / half - 1);
-    check(std::abs(ft / half - 1) < c.tol, "top wall: F_x / (G V / 2) - 1 = %.2e", ft / half - 1);
-    check(std::abs((fb + ft) / (2 * half) - 1) < c.tol, "both walls: F_x / (G V) - 1 = %.2e",
+    check(std::abs((fb + ft) / (2 * half) - 1) < 4e-11, "both walls: F_x / (G V) - 1 = %.2e",
           (fb + ft) / (2 * half) - 1);
+    check(std::abs(fb / half - 1) < c.tol_half, "bottom wall: F_x / (G V / 2) - 1 = %.3e", fb / half - 1);
+    check(std::abs(ft / half - 1) < c.tol_half, "top wall: F_x / (G V / 2) - 1 = %.3e", ft / half - 1);
+    check(std::abs(fb / half - 1 - sb) < 7e-11,
+          "bottom wall: force - wall shear stress of the profile, / (G V / 2) = %.2e", fb / half - 1 - sb);
+    check(std::abs(ft / half - 1 - st) < 7e-11,
+          "top wall: force - wall shear stress of the profile, / (G V / 2) = %.2e", ft / half - 1 - st);
   }
 }
 
@@ -229,45 +267,71 @@ void cylinder(Device d) {
   constexpr int steps = 3000, every = 500;
   Shape s{NY, 0, 0, 0, 24.0, 22.6, 3.0};  // diameter 12 fine cells, below the centre line
 
-  auto ref = lattiflow::make_refined_solver(config(Lattice::D2Q9, d, Precision::Double, NX, NY, 1, tau0));
+  // ref: level 1 in one block around the cylinder; wide: level 1 from wall to
+  // wall, x < 48; all: level 1 everywhere (no interface: the uniform fine
+  // grid in level-0 units).
+  const auto cfg = config(Lattice::D2Q9, d, Precision::Double, NX, NY, 1, tau0);
+  auto ref = lattiflow::make_refined_solver(cfg), all = lattiflow::make_refined_solver(cfg),
+       wide = lattiflow::make_refined_solver(cfg);
   auto uni = lattiflow::make_solver(
       config(Lattice::D2Q9, d, Precision::Double, 2 * NX, 2 * NY, 1, 2 * (tau0 - 0.5) + 0.5));
-  for (int k = 0; k < 2; ++k) {
+  for (int k = 0; k < 4; ++k) {
     const auto add = [&](const lattiflow::Boundary& b) {
-      return k == 0 ? uni->add_boundary(b) : ref->add_boundary(b);
+      return k == 0 ? uni->add_boundary(b) : (k == 1 ? ref : k == 2 ? all : wide)->add_boundary(b);
     };
     s.bottom = add({BoundaryType::Wall});
     s.top = add({BoundaryType::Wall});
     s.cyl = add({BoundaryType::Wall});
   }
   ref->build(s.fn(), boxes({{{16, 16, 0}, {32, 32, 0}, 1}}));
+  all->build(s.fn(), boxes({{{0, 0, 0}, {NX, NY, 0}, 1}}));
+  wide->build(s.fn(), boxes({{{0, 0, 0}, {48, NY, 0}, 1}}));
   s.set(*uni, 2);
   ref->set_body_force(G, 0.0);
+  all->set_body_force(G, 0.0);
+  wide->set_body_force(G, 0.0);
   uni->set_body_force(G / 2, 0.0);  // fine lattice units
 
   std::printf("Staircase cylinder in a channel, level 1 around it, vs uniform fine grid "
               "(D = 12 fine cells, %d levels, %d blocks)\n", ref->num_levels(),
               int(ref->blocks().size()));
   const std::array<double, 3> c0 = {s.cx, s.cy, 0.0}, c1 = {2 * s.cx, 2 * s.cy, 0.0};
-  double drag = 0, lift = 0, wall = 0;
+  double drag = 0, lift = 0, wall = 0, same_f = 0, same_t = 0, lift_ref = 0, lift_wide = 0;
   for (int t = every; t <= steps; t += every) {
     ref->run(every);
+    all->run(every);
+    wide->run(every);
     uni->run(2 * every);
-    const auto fr = ref->boundary_force(s.cyl, c0);
+    const auto fr = ref->boundary_force(s.cyl, c0), fa = all->boundary_force(s.cyl, c0);
     auto fu = uni->boundary_force(s.cyl, c1);
-    for (double& v : fu) v /= 2;  // fine -> level-0 units (2D: 2^-L)
+    // fine -> level-0 units, 2D: force 2^-L, torque 2^-2L (its arm is in fine cells)
+    for (int k = 0; k < 6; ++k) fu[k] /= k < 3 ? 2 : 4;
     const double wr = ref->boundary_force(s.bottom)[0] + ref->boundary_force(s.top)[0];
     const double wu = (uni->boundary_force(s.bottom)[0] + uni->boundary_force(s.top)[0]) / 2;
     std::printf("  step %4d: drag %.6e (uniform %.6e), lift %.6e (uniform %.6e), walls %.6e "
                 "(uniform %.6e)\n", t, fr[0], fu[0], fr[1], fu[1], wr, wu);
+    same_f = std::max(same_f, rel_diff(fu, fa, 0));
+    same_t = std::max(same_t, rel_diff(fu, fa, 3));
     if (t < 1000) continue;  // the start-up
     drag = std::max(drag, std::abs(fr[0] / fu[0] - 1));
     lift = std::max(lift, std::abs(fr[1] - fu[1]) / std::abs(fu[0]));
     wall = std::max(wall, std::abs(wr / wu - 1));
+    lift_ref = fr[1] / fu[1] - 1;  // of the last step
+    lift_wide = wide->boundary_force(s.cyl, c0)[1] / fu[1] - 1;
   }
-  check(drag < 1.0, "drag: max |F_x / F_x,uniform - 1| = %.2e (steps 1000 to 3000)", drag);
-  check(lift < 1.0, "lift: max |F_y - F_y,uniform| / F_x = %.2e", lift);
-  check(wall < 1.0, "channel walls (level 0): max |F_x / F_x,uniform - 1| = %.2e", wall);
+  check(all->num_levels() == 2 && int(all->blocks().size()) == 4 * (NX / 16) * (NY / 16),
+        "level 1 everywhere: %g blocks", double(all->blocks().size()));
+  check(same_f < 2e-12, "  force: max |F - F_uniform| / |F| = %.2e", same_f);
+  check(same_t < 8e-12, "  torque: max |T - T_uniform| / |T| = %.2e", same_t);
+  check(drag < 5e-3, "level 1 around the cylinder, drag: max |F_x / F_x,uniform - 1| = %.2e "
+        "(steps 1000 to 3000)", drag);
+  check(lift < 8e-3, "  lift: max |F_y - F_y,uniform| / F_x = %.2e", lift);
+  check(wall < 2e-3, "  channel walls (level 0): max |F_x / F_x,uniform - 1| = %.2e", wall);
+  // The lift is small (2.5 % of the drag) and feels the interfaces 3.4 and
+  // 6.4 level-0 cells from the cylinder; with level 1 from wall to wall it agrees.
+  check(std::abs(lift_ref) < 0.3, "  lift at step 3000: F_y / F_y,uniform - 1 = %.2e", lift_ref);
+  check(std::abs(lift_wide) < 5e-3,
+        "level 1 from wall to wall (x < 48), lift at step 3000: F_y / F_y,uniform - 1 = %.2e", lift_wide);
 }
 
 // ---------------------------------------------------------------------------

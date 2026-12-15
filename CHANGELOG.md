@@ -7,6 +7,15 @@ All notable changes to Lattiflow are listed here. The format follows
 ## Unreleased (towards 0.3.0)
 
 ### Added
+- Refined grids: `RefinedSolver.boundary_force(id, centre)` (C++ and Python) returns the force and
+  torque on bounce-back boundaries of the `build()` geometry (channel walls, a moving lid, a
+  staircase body) by momentum exchange, as `Solver.boundary_force` does. Before, it worked for
+  immersed (IBM) bodies only and raised an error for other ids. The links are summed on the level
+  of their fluid cell and the result is in level-0 lattice units, at the end of the last level-0
+  step. With one level it equals `Solver`; with level 1 everywhere it equals the uniform fine grid
+  (round-off). An id that is no registered boundary raises an error. Tests:
+  `tests/test_refined_force.cpp`, `python/tests/test_refined_force.py`; text:
+  `docs/user-guide/grid-refinement.md`, `docs/algorithms/momentum_exchange.md`.
 - `Simulation.add_scalar(..., buoyancy=)`: the buoyancy of a scalar as the vector in front of it in
   the momentum equation (the fluid feels `buoyancy * (C - reference)`), without `set_gravity` and
   an expansion coefficient. With it, equations made dimensionless are entered as they are written:

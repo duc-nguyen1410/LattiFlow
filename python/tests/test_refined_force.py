@@ -58,6 +58,8 @@ def test_errors():
     s.build()
     force, torque = s.boundary_force(wall)  # registered, no cell marked
     assert np.all(force == 0) and torque == 0
-    for id in (0, wall + 1, 200):
-        with pytest.raises(ValueError, match="boundary_force"):
+    with pytest.raises(ValueError, match="boundary_force"):
+        s.boundary_force(wall + 1)  # not registered
+    for id in (0, 200):  # the fluid id, a porous id
+        with pytest.raises(ValueError):
             s.boundary_force(id)
