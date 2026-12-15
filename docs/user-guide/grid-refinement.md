@@ -141,6 +141,27 @@ p = sim.probe([(100, 40), (200, 48)])        # finest-grid cells, finest value t
 series = sim.run_probes(1000, [(100, 40)], every=10)   # series["velocity"]: (100, dim, 1)
 ```
 
+**Scalar sources and sponge layers** take the arguments of `Solver`, after
+`build()`:
+
+```python
+sim.set_scalar_source(T, rate=1e-5, velocity=(0, -gamma), field=lambda x, y: q0 * (x < 40))
+rate = lattiflow.sponge_ramp(sim.shape, {"x+": 60}, rate=0.02)   # array on the level-0 grid
+sim.set_sponge(rate, velocity=(U, 0), scalars=[0.0])
+```
+
+Rates and sources are per level-0 time step; level L uses them times 2⁻ᴸ per
+step of its own, like the body force, so the physical rate is the same on
+every level. A per-cell rate, source or target is a function `f(x, y[, z])` of
+the position in level-0 cells, evaluated at the cell centres of every level,
+or an array on the level-0 grid (shape `sim.shape`), which finer levels read
+by linear interpolation between the level-0 cell centres. Layers and source
+regions may cross level interfaces. The limits are those of `Solver` (rate
+below 2 per level-0 step, no sponge together with immersed bodies), and the
+settings are not stored in a checkpoint: set them again before
+`load_checkpoint`. Formulas and validation:
+[source and sponge guide](../source-sponge-guide.md), section 6.
+
 ## What works and what does not
 
 Calls that `RefinedSolver` shares with `Solver` (fields come on the uniform
@@ -154,6 +175,8 @@ grid of the finest level, or of `level=...`):
 - scalars with buoyancy: `add_scalar`, `set_scalar` (number, function or
   level-0 array), `scalar`, `total_scalar`, and the value, zero-flux, flux,
   Robin and outflow rules at boundaries;
+- scalar source terms (`set_scalar_source`) and sponge layers (`set_sponge`),
+  see below;
 - porous zones (`add_porous`) and shapes filled with a porous zone
   (`add_geometry(shape, porosity=...)`, polygons in 2D and meshes in 3D);
 - immersed-boundary bodies with prescribed motion and `boundary_force` on
@@ -164,7 +187,6 @@ grid of the finest level, or of `level=...`):
 
 Not yet on refined grids:
 
-- sponge layers (`set_sponge`) and scalar source terms (`set_scalar_source`);
 - the force on bounce-back walls and bodies: `boundary_force` takes the id of
   an immersed-boundary body only;
 - `set_fields`, `set_tau`, `set_scalar_diffusivity`, `populations` and

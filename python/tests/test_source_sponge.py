@@ -210,7 +210,18 @@ def test_errors():
     t.set_scalar_source(0, rate=1e-3)
     with pytest.raises(NotImplementedError, match="source"):
         ecs.FlowMap(t)
-    # RefinedSolver: python/tests/test_refined_source_sponge.py
+    # RefinedSolver takes both calls (python/tests/test_refined_source_sponge.py)
+    r = lattiflow.RefinedSolver((32, 32), device="cpu")
+    r.add_scalar(0.05)
+    r.build()
+    r.set_sponge(np.full((32, 32), 0.1), scalars=[0.0])
+    r.set_scalar_source(0, rate=1.0)
+    r.set_scalar(0.5)
+    r.run(2)
+    c = 0.5
+    for _ in range(2):                       # dC/dt = 1 - 0.1 C, trapezoidal per step
+        c = (0.95 * c + 1.0) / 1.05
+    np.testing.assert_allclose(r.scalar(), c, rtol=1e-12)
 
 
 def test_sponge_with_ibm_body_raises():

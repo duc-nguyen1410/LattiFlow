@@ -409,7 +409,6 @@ class RefinedKokkosSolver final : public RefinedSolver {
     info(s, "set_scalar_uniform");
     require_built("set_scalar_uniform");
     for (int L = 0; L < num_levels(); ++L) fill_scalar(L, s, CView(), value);
-    for (int L = 0; L < num_levels(); ++L) shift_source(L, s, SrcT{}, sources(L));
     init_scalar_moments(s);
   }
 
@@ -451,7 +450,6 @@ class RefinedKokkosSolver final : public RefinedSolver {
       Kokkos::deep_copy(dv, mirror);
       fill_scalar(L, s, dv, 0.0);
     }
-    for (int L = 0; L < num_levels(); ++L) shift_source(L, s, SrcT{}, sources(L));
     init_scalar_moments(s);
   }
 
@@ -819,7 +817,8 @@ class RefinedKokkosSolver final : public RefinedSolver {
   bool source_on(int s) const {
     const ScalarInfo& sc = scalars_[s];
     return sc.rate != 0.0 || sc.g[0] != 0.0 || sc.g[1] != 0.0 || sc.g[2] != 0.0 ||
-           (!levels_.empty() && levels_[0].sc[s].q.data() != nullptr) ||
+           (!levels_.empty() && s < int(levels_[0].sc.size()) &&  // not yet during build()
+            levels_[0].sc[s].q.data() != nullptr) ||
            (sponge_on() && sc.relax);
   }
   bool sources_on() const {
@@ -1642,6 +1641,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     const bool per_cell = vals.data() != nullptr;
     const double scale = std::ldexp(1.0, -L);
     const double fx = force_[0] * scale, fy = force_[1] * scale, fz = force_[2] * scale;
+    const SrcT src = sources(L);
     Kokkos::parallel_for(
         "lattiflow::refined_fill_scalar", Policy(0, Shape::cells * l.nblocks),
         KOKKOS_LAMBDA(const index_t idx) {
@@ -1654,8 +1654,11 @@ class RefinedKokkosSolver final : public RefinedSolver {
             jz += gi * S::cz(i);
           }
           const double ru[3] = {jx - 0.5 * fx, jy - 0.5 * fy, jz - 0.5 * fz};  // rho u from f*
-          const double cv = per_cell ? double(vals(p, b)) : uniform;
+          double cv = per_cell ? double(vals(p, b)) : uniform;
           c(p, b) = Real(cv);
+          if (src.scalar.on[s])  // a source term: the populations get C + Q/2 (scalar.hpp fill_scalar)
+            cv += 0.5 * double(src.scalar.source(s, p, b, 0, Real(ru[0]), Real(ru[1]), Real(ru[2]),
+                                                 Real(cv)));
           for (int i = 0; i < SS::Q; ++i) {
             const double cu = SS::cx(i) * ru[0] + SS::cy(i) * ru[1] + SS::cz(i) * ru[2];
             const Real v = Real(SS::w(i) * (cv + cv * cu / SS::cs2));
