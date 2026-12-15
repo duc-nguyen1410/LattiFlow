@@ -32,10 +32,16 @@ struct BlockScalars {
 
 // Stream + collide the interior cells of every block of one level, flow and
 // scalars.
+// Src = BlockSources: a sponge layer and/or scalar source terms (needs
+// General). A separate instantiation, like StreamCollide with Sources, so
+// that the kernels without them stay exactly as they were.
 template <class S, class Real, class FView, class FlagView, class TableView, class NbrView,
-          class ScalarsT, int B, bool General, bool Scalars, class Model = BgkOnly>
+          class ScalarsT, int B, bool General, bool Scalars, class Model = BgkOnly,
+          class Src = NoBlockSources>
 struct BlockStreamCollide {
+  static constexpr bool kSources = !std::is_same_v<Src, NoBlockSources>;
   static_assert(General || !Scalars);
+  static_assert(General || !kSources);
   using Shape = BlockShape<S::dim, B>;
   using SS = ScalarLattice<S>;
   using FViewIn = Kokkos::View<const Real***, Kokkos::LayoutLeft, typename FView::device_type,
@@ -52,6 +58,7 @@ struct BlockStreamCollide {
   // Immersed bodies on this level: their force field (refined_ibm.hpp), off by default.
   RefinedIbmField<Real, typename FView::device_type> ib = {};
   FView bc_u = {};  // (padded cell, a, block): inlet profile velocities, or empty
+  Src src = {};     // this level's sponge and scalar sources (refined_moments.hpp)
 
   KOKKOS_FUNCTION void operator()(const index_t idx) const {
     const int b = idx / Shape::interior;
@@ -79,6 +86,8 @@ struct BlockStreamCollide {
       }
     }
     ib.add(p, b, Fx, Fy, Fz);  // immersed bodies (IBM force field of this level)
+    std::conditional_t<kSources, SpongeCell<Real>, NoSponge> sponge;
+    if constexpr (kSources) sponge = src.cell(p, b);
     const auto extra = make_bc_extra<Real>(
         [&](int k, int j) { return Real(read_at<S, B>(g_in, nbr, x, y, z, b, k, j)); },
         [&](int i, Real* u) {
@@ -93,13 +102,26 @@ struct BlockStreamCollide {
         [&](int i) { return Real(g_in(p, i, b)); }, [&](int i, Real v) { g_out(p, i, b) = v; },
         omega, Fx, Fy, Fz, own, lev, rho, ux, uy, uz, NoLinks{}, model,
         [&](int i, Real v) { write_up<S, B>(g_out, nbr, x, y, z, b, i, v); },  // outflow ghost
-        extra);
+        extra, sponge);
     if constexpr (Scalars) {
       // Advected with the mass flux rho*u (see ScalarSet in scalar.hpp).
       const Real jx = rho * ux, jy = rho * uy, jz = rho * uz;
       for (int s = 0; s < sc.n; ++s) {
         Real k[SS::Q];
         const Real c = pull_scalar<SS, B, Real>(sc.h_in[s], flags, table, nbr, s, x, y, z, b, k);
+        if constexpr (kSources) {
+          if (src.scalar.on[s]) {  // source term: C = sum_i h_i + Q/2 (ScalarSet::update_source)
+            Real cv, Q;
+            src.scalar.solve(s, p, b, 0, jx, jy, jz, c, cv, Q);
+            sc.c[s](p, b) = cv;
+            const Real oms = sc.omega[s], half = Real(1) - Real(0.5) * oms;
+            LATTIFLOW_UNROLL
+            for (int i = 0; i < SS::Q; ++i)
+              sc.h_out[s](p, i, b) = k[i] - oms * (k[i] - scalar_feq<SS>(i, cv, jx, jy, jz)) +
+                                     half * scalar_feq<SS>(i, Q, jx, jy, jz);
+            continue;
+          }
+        }
         sc.c[s](p, b) = c;  // for buoyancy next step (and when made buoyant later)
         const Real om = sc.omega[s];
         LATTIFLOW_UNROLL

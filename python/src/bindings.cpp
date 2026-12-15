@@ -48,6 +48,28 @@ std::vector<T> to_vector(const FlatIn<T>& a) {
   return std::vector<T>(a.data(), a.data() + a.shape(0));
 }
 
+// A per-cell field of RefinedSolver.set_scalar_source / set_sponge: None
+// (empty), a function of (x, y, z) arrays that returns one value per point,
+// or a flat array on the level-0 grid (interpolated: lattiflow::level0_field).
+lattiflow::ScalarFn refined_field(const lattiflow::RefinedSolver& sim, nb::object field) {
+  if (field.is_none()) return {};
+  if (nb::isinstance<nb::callable>(field)) {
+    nb::callable cb = nb::cast<nb::callable>(field);
+    return [cb](std::size_t n, const double* x, const double* y, const double* z, double* values) {
+      nb::object r = cb(to_numpy(std::vector<double>(x, x + n)),
+                        to_numpy(std::vector<double>(y, y + n)),
+                        to_numpy(std::vector<double>(z, z + n)));
+      auto a = nb::cast<FlatIn<double>>(r);
+      if (a.shape(0) != n)
+        throw std::invalid_argument("the field function returned " + std::to_string(a.shape(0)) +
+                                    " values for " + std::to_string(n) + " points");
+      std::copy(a.data(), a.data() + n, values);
+    };
+  }
+  const lattiflow::Config& c = sim.config();
+  return lattiflow::level0_field(to_vector(nb::cast<FlatIn<double>>(field)), {c.nx, c.ny, c.nz});
+}
+
 // Objective of Solver.objective()/adjoint() from (possibly empty) flat arrays.
 lattiflow::Objective make_objective(const FlatIn<double>& a, const FlatIn<double>& b,
                                     const FlatIn<double>& c, const FlatIn<double>& ut,
@@ -1067,6 +1089,51 @@ NB_MODULE(_core, m) {
       .def("scalar",
            [](const PyRefined& p, int level, int s) { return to_numpy(p.s().scalar(level, s)); })
       .def("total_scalar", [](const PyRefined& p, int s) { return p.s().total_scalar(s); })
+      // A field of set_scalar_source / set_sponge is None, a function of
+      // (x, y, z) arrays, or a flat array on the level-0 grid (refined_field).
+      .def("set_scalar_source",
+           [](PyRefined& p, int s, double rate, std::array<double, 3> velocity, nb::object field) {
+             p.s().set_scalar_source(
+                 s, lattiflow::RefinedScalarSource{rate, velocity, refined_field(p.s(), field)});
+           },
+           "s"_a, "rate"_a, "velocity"_a, "field"_a.none())
+      // velocity_field: None, a function returning dim * n values, or a flat
+      // (dim, nx, ny, nz) array. scalar_fields: one entry (as `field`) per scalar.
+      .def("set_sponge",
+           [](PyRefined& p, nb::object rate, std::array<double, 3> velocity,
+              nb::object velocity_field, const std::vector<double>& scalars, nb::list scalar_fields) {
+             lattiflow::RefinedSponge sp;
+             sp.rate = refined_field(p.s(), rate);
+             sp.velocity = velocity;
+             const int dim = p.s().dim();
+             if (velocity_field.is_none()) {
+             } else if (nb::isinstance<nb::callable>(velocity_field)) {
+               nb::callable cb = nb::cast<nb::callable>(velocity_field);
+               sp.velocity_field = [cb, dim](std::size_t n, const double* x, const double* y,
+                                             const double* z, double* u) {
+                 nb::object r = cb(to_numpy(std::vector<double>(x, x + n)),
+                                   to_numpy(std::vector<double>(y, y + n)),
+                                   to_numpy(std::vector<double>(z, z + n)));
+                 auto a = nb::cast<FlatIn<double>>(r);
+                 if (a.shape(0) != std::size_t(dim) * n)
+                   throw std::invalid_argument("the target velocity returned " +
+                                               std::to_string(a.shape(0)) + " values for " +
+                                               std::to_string(n) + " points; expected dim * n");
+                 for (std::size_t k = 0; k < n; ++k)
+                   for (int c = 0; c < 3; ++c) u[3 * k + c] = c < dim ? a.data()[c * n + k] : 0.0;
+               };
+             } else {
+               const lattiflow::Config& c = p.s().config();
+               sp.velocity_field = lattiflow::level0_vector_field(
+                   to_vector(nb::cast<FlatIn<double>>(velocity_field)), {c.nx, c.ny, c.nz}, dim);
+             }
+             sp.scalars = scalars;
+             for (nb::handle f : scalar_fields)
+               sp.scalar_fields.push_back(refined_field(p.s(), nb::borrow(f)));
+             p.s().set_sponge(sp);
+           },
+           "rate"_a.none(), "velocity"_a, "velocity_field"_a.none(), "scalars"_a,
+           "scalar_fields"_a)
       .def("set_gravity",
            [](PyRefined& p, double gx, double gy, double gz) { p.s().set_gravity(gx, gy, gz); })
       .def("set_buoyancy",
