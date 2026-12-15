@@ -29,7 +29,7 @@ lev = sim.level_map()                             # which level covers each cell
 
 ![Vorticity on a refined grid](../cylinder_refined.png)
 
-*`examples/cylinder_refined.py` (default `--levels 4`): level 1 (32 cells per
+*`examples/cylinder_refined.py --levels 4 --steps 30000`: level 1 (32 cells per
 diameter) over the cylinder and the whole wake, level 2 (64) around the cylinder
 and level 3 (128) on it; the blocks are symmetric about the cylinder, and darker
 outlines mark finer levels. The top and bottom are free-slip planes, so no

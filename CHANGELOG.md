@@ -74,6 +74,37 @@ All notable changes to Lattiflow are listed here. The format follows
   `set_sponge(rate, velocity, scalars)`; before, they were reached through `Simulation.solver` in
   lattice units.
 
+### Changed
+- Examples: the folder is now a collection with one script per feature, listed with interface, run
+  time and check in [examples/README.md](examples/README.md) and on the
+  [examples page](docs/examples/index.md), which is arranged by feature and ends with a table of
+  what has no example yet. `python/tests/test_examples.py` runs 14 of the scripts briefly on the
+  CPU, and one of them with `--gif`.
+  - New `examples/cavity.py`: lid-driven cavity at Re = 100 with `Simulation`, compared with the
+    table of Ghia, Ghia & Shin (1982) that `examples/cavity.cpp` holds (largest deviation 0.0054 U
+    with 64 x 64 cells).
+  - `rayleigh_benard.py`, `salt_fingers.py` and `lee_waves.py` are rewritten on `Simulation`. The
+    inputs are the dimensionless numbers (Rayleigh, Prandtl, Lewis number and density ratio;
+    Reynolds and Froude number), from which the script computes the viscosity, the diffusivities
+    and the buoyancy coefficients; the docstring states the equations as solved. The options
+    changed: `--rayleigh`, `--prandtl`, `--cells`, `--length`, `--time` (and `--lewis`,
+    `--density-ratio`; `--reynolds`, `--froude`) replace `--height`, `--steps`, `--diameter`,
+    `--re`. They print the Nusselt number, the Nusselt and Sherwood numbers with the flux ratio,
+    and the lee wavelength on the line y = D. The defaults are shorter than before; `--cells 128`
+    gives the earlier grid of the two convection scripts.
+  - `rayleigh_taylor.py`, `adjoint_bend.py`, `ecs_onset.py`, `viv_cylinder.py` and
+    `cylinder_refined.py` keep their physics and get `--device`, a size option and a time or steps
+    option where one was missing, a docstring that states the equations and the numbers of the
+    case, and a default that is short on a CPU. The earlier, longer case is named in each
+    docstring (`--width 128 --time 4`, `--cells 48 --iterations 80`, `--cells 24 --time 150`,
+    `--levels 4 --steps 30000`). `viv_cylinder.py` still accepts `--D` and `--periods`, and
+    `adjoint_bend.py` still accepts `--n`. `cylinder_refined.py` also prints the mean wake
+    velocity of both grids.
+  - `--gif PATH` on the scripts whose flow changes in time (`cylinder.py`, `rayleigh_benard.py`,
+    `salt_fingers.py`, `lee_waves.py`, `rayleigh_taylor.py`, `viv_cylinder.py`,
+    `cylinder_refined.py`): the script also saves an animated GIF, with the same colour range in
+    every frame. `adjoint_bend.py --gif` animates the optimization, one frame per iteration. It needs matplotlib and Pillow. The examples page shows these animations.
+
 ### Fixed
 - `examples/ecs_cylinder.py` uses 20 cells across the cylinder diameter by default (before: 8, which
   gave NaN during the warm-up at Re = 100). The plain command is now the validated case of the ECS guide.
