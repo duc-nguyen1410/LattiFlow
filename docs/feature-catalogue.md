@@ -261,8 +261,8 @@ of features is [feature-status.md](feature-status.md).
 | SF-3 | VTK `.pvd` | have | `test_vtk.py::test_series_writes_pvd` |
 | SF-3 | `.vtp` surfaces for bodies and markers | missing | No hit in the sources |
 | SF-3 | Refined grids that ParaView opens | have | `.vtm`; `test_refined.py:178-187` (needs the VTK package) |
-| SF-3 | HDF5 with XDMF, attributes, compression | missing | No hit in the sources |
-| SF-3 | Read-back API (`lattiflow.io`) | partial | `runner.load_npz` reads a snapshot series back (`test_runner.py::test_snapshot_files_hold_the_coordinates_and_plot_without_the_simulation`). No `io` module. A `.vti` parser exists only inside `python/tests/test_vtk.py` |
+| SF-3 | HDF5 with XDMF, attributes, compression | have | `runner.H5Series` (serial, uniform solver; needs `h5py`); `test_runner_h5.py::test_written_fields_are_the_getters_bit_for_bit`, `::test_attributes`, `::test_compression_gives_the_same_data`, `::test_xdmf_describes_what_is_stored`, `::test_pickup_appends_and_gives_the_snapshots_of_one_run`. Not under MPI, not for refined grids |
+| SF-3 | Read-back API (`lattiflow.io`) | partial | `runner.load_npz` reads a snapshot series back (`test_runner.py::test_snapshot_files_hold_the_coordinates_and_plot_without_the_simulation`), and `runner.load_h5` gives the same dict from an HDF5 file (`test_runner_h5.py::test_load_h5_gives_what_load_npz_gives`). No `io` module. A `.vti` parser exists only inside `python/tests/test_vtk.py` |
 | SF-3 | NumPy `.npz` | have | `runner.NpzSeries`, `runner.load_npz`; `test_runner.py::test_npz_series_fields_slices_and_functions` |
 | SF-3 | CSV time series | partial | `TimeSeries.save` (`python/lattiflow/post.py:266-270`); no test calls it |
 | SF-3 | JSON run summary | missing | none found |

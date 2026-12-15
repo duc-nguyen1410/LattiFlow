@@ -32,6 +32,7 @@ Changelog = "https://github.com/duc-nguyen1410/LattiFlow/blob/main/CHANGELOG.md"
 test = ["pytest"]
 examples = ["matplotlib"]
 viz = ["matplotlib"]
+io = ["h5py"]
 
 [tool.scikit-build]
 minimum-version = "0.10"

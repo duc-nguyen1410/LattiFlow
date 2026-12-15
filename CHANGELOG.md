@@ -4,6 +4,19 @@ All notable changes to Lattiflow are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [semantic versioning](https://semver.org/). The first release is 0.1.0.
 
+## Unreleased (towards 0.3.0)
+
+### Added
+- Python: HDF5 output with an XDMF file for ParaView. `runner.H5Series(path, fields=("density",
+  "velocity"), compression=None)` is a writer for `Runner.add_output` that puts all snapshots of a
+  run into one file `path.h5` (one group per snapshot, attributes for the grid, the units and the
+  version, optional gzip compression) and keeps `path.xdmf` up to date, which ParaView opens as a
+  time series. Fields follow the rules of `NpzSeries`; with a `Simulation` values and coordinates
+  are in SI units. A run picked up from a checkpoint appends to the file. `runner.load_h5(path)`
+  reads the file back as the same dict that `runner.load_npz` returns. Serial, for `Solver` and
+  `Simulation`. Needs `h5py`: `pip install "lattiflow[io]"` (new optional extra); without it the
+  package works as before. Guide: `docs/user-guide/running.md`.
+
 ## Unreleased (towards 0.2.0)
 
 ### Added

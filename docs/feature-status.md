@@ -174,7 +174,8 @@ The C++ interface gives no notice.
 | VTK output for refined grids (`.vtm`) | refined | C++, Python | `test_refined.py` | |
 | Restart in memory (`populations`, `set_populations`) | uniform, MPI | C++, Python | `test_python.py` | |
 | Checkpoint and restart (`save_checkpoint`, `load_checkpoint`) | uniform, refined, MPI | C++, Python | `test_checkpoint.cpp`, `test_checkpoint.py`, `test_mpi.cpp` | With MPI the restart needs the same number of ranks. |
-| Run manager (`lattiflow.runner`): schedules, callbacks, progress lines, blow-up check, VTK and NumPy output on a schedule, checkpoints with rotation, pickup, wall-clock limit | uniform, refined | Python | `test_runner.py` | Tested on the CPU with `Solver`, `RefinedSolver` and `Simulation` in 2D; the GPU cases of the test run only on a build with CUDA. The steps of a wall-clock schedule depend on the machine. A pickup does not restore what callbacks hold in Python, and the `.pvd` file of a `VtkSeries` lists the snapshots of the last job only. No time-averaged output; no NetCDF or HDF5. |
+| Run manager (`lattiflow.runner`): schedules, callbacks, progress lines, blow-up check, VTK and NumPy output on a schedule, checkpoints with rotation, pickup, wall-clock limit | uniform, refined | Python | `test_runner.py` | Tested on the CPU with `Solver`, `RefinedSolver` and `Simulation` in 2D; the GPU cases of the test run only on a build with CUDA. The steps of a wall-clock schedule depend on the machine. A pickup does not restore what callbacks hold in Python, and the `.pvd` file of a `VtkSeries` lists the snapshots of the last job only. No time-averaged output; no NetCDF. |
+| HDF5 output with an XDMF file for ParaView (`runner.H5Series`, `runner.load_h5`): one file per run, file and snapshot attributes, gzip compression, appending after a pickup | uniform | Python | `test_runner_h5.py` | Needs `h5py` (`pip install "lattiflow[io]"`). Serial; no refined grids and no MPI. Tested on the CPU with `Solver` and `Simulation` in 2D and 3D. The XDMF files of these four cases were opened in ParaView 6.2.0-RC1 with both of its XDMF readers, and the values read there equal the solver's; this check is not part of the automatic tests. A job killed while a snapshot is written can damage the file. |
 
 ### Post-processing
 
@@ -258,7 +259,7 @@ and by dot-product tests ([decision 18](decisions.md)).
 | Zou–He, regularized and non-equilibrium-extrapolation boundaries; non-reflecting boundaries; slip on curved walls | The boundaries of the [boundary catalogue](boundaries/boundary-guide.md). |
 | Geometry primitives other than circle and sphere (box, cylinder, ellipse); boolean operations; signed-distance input | A polygon, an STL mesh, or cell ids in the geometry array. |
 | Rotation of an STL mesh on input; a watertightness check | Prepare the mesh in another program. |
-| Output as HDF5 with XDMF, `.vtp` surfaces, parallel `.pvti` | `.vti`, `.vtm` and `.pvd` files. |
+| Output as `.vtp` surfaces, parallel `.pvti`; HDF5 output under MPI or for refined grids | `.vti`, `.vtm` and `.pvd` files; serial HDF5 with XDMF for the uniform solver. |
 | A function that reads result files back | Checkpoints for restarts; a VTK reader for the output. |
 | Probes with interpolation between cells | Cell values. |
 | A command-line program | A Python or C++ script. |
