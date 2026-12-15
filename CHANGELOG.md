@@ -7,6 +7,20 @@ All notable changes to Lattiflow are listed here. The format follows
 ## Unreleased (towards 0.3.0)
 
 ### Added
+- `Simulation.add_scalar(..., background_gradient=None, source=None)`: the source of a scalar is
+  given where the scalar is added, in your own units. `source` is the amount created per unit
+  time, a number or an array with a value per cell. `background_gradient=G` makes the scalar the
+  perturbation about a linear background with that gradient (per metre, one number per axis); the
+  term -G·u is added for you. `sim.scalar(i)` returns the perturbation and
+  `sim.scalar(i, total=True)` adds G·x at the cell centres of `sim.coordinates()`; `print(sim)`
+  names the background and the source. Without the two arguments nothing changes and the scalar
+  has no source term. `set_scalar_source` is unchanged and is the call for changing a source
+  during a run: it replaces the source, the background stays. The result equals
+  `set_scalar_source(i, velocity=-G)` bit for bit (`python/tests/test_scalar_background.py`).
+  `examples/lee_waves.py` is written this way and prints the same numbers as before (wavelength
+  2.910 D, residual velocities 1.6·10⁻³ and 8.6·10⁻⁴; with `--cells 32` 2.904 D); new example
+  `examples/salt_fingers_gradient.py`: salt fingers in uniform gradients in a doubly periodic
+  box (growth rate 0.0891 U / H, flux ratio 0.76). Not on refined grids yet.
 - Refined grids are set up with the inputs of a uniform grid plus one argument, `refine=`: a list
   of boxes `(lower corner, upper corner, level)`. The same script without `refine=` is the uniform
   run. Guide: [docs/user-guide/grid-refinement.md](docs/user-guide/grid-refinement.md), with the

@@ -172,6 +172,26 @@ Source: [examples/salt_fingers.py](../../examples/salt_fingers.py)
 :::
 ::::
 
+::::{grid-item-card} Salt fingers in uniform gradients
+:img-top: ../salt_fingers_gradient.gif
+:img-alt: Salinity perturbation of salt fingers in a doubly periodic box
+
+The same instability without layers and walls: temperature and salinity are
+perturbations about linear backgrounds, given by `background_gradient` in
+`add_scalar`, in a box that is periodic in every direction. Prints the
+growth rate of the fingers (0.0891 U / H) and the flux ratio while they grow
+(0.76; measured values, the repository holds no reference for them).
+`Simulation`, dimensionless. Run time: 45 s.
+
+```bash
+python examples/salt_fingers_gradient.py
+python examples/salt_fingers_gradient.py --device gpu --gif salt_fingers_gradient.gif    # the animation shown
+```
+:::{card-footer}
+Source: [examples/salt_fingers_gradient.py](../../examples/salt_fingers_gradient.py)
+:::
+::::
+
 :::::
 
 ## Source terms and sponge layers
@@ -184,8 +204,8 @@ Source: [examples/salt_fingers.py](../../examples/salt_fingers.py)
 :img-alt: Lee waves behind a cylinder in a stratified stream
 
 A linearly stratified stream past a cylinder at Re = 100 and Froude number
-0.4, in perturbation form: a scalar source term stands for the background
-gradient, and sponge layers absorb the waves. Prints the wavelength behind
+0.4, in perturbation form: `background_gradient` in `add_scalar` stands for
+the stratification, and sponge layers absorb the waves. Prints the wavelength behind
 the cylinder (2.91 D) next to the linear estimate 2π Fr (2.51 D).
 `Simulation`, dimensionless. Run time: 20 s.
 
@@ -445,8 +465,8 @@ the saved fields (to change colours or opacity) without rerunning.
 |---|---|---|
 | Flow basics and boundaries | `cavity.py`, `channel_physical.py`, `cylinder.py`; free slip in `cylinder_refined.py` | convective outflow, inlet profiles, inlets that change in time, partial slip (scripts in `docs/boundaries/`) |
 | Bodies and forces | `cylinder.py` (interpolated wall, force), `cylinder_refined_ibm.py` (immersed boundary, at rest or towed), `viv_cylinder.py` (spring-mounted) | a body from an STL file in 3D |
-| Scalars and buoyancy | `rayleigh_benard.py`, `salt_fingers.py`, `convection3d.py` | walls with a given flux or a transfer coefficient, a passive dye (snippets in the [units guide](../units-guide.md)) |
-| Source terms and sponge layers | `lee_waves.py` | |
+| Scalars and buoyancy | `rayleigh_benard.py`, `salt_fingers.py`, `salt_fingers_gradient.py`, `convection3d.py` | walls with a given flux or a transfer coefficient, a passive dye (snippets in the [units guide](../units-guide.md)) |
+| Source terms and sponge layers | `lee_waves.py`, `salt_fingers_gradient.py` (background gradients) | a source given as a rate (script in the [units guide](../units-guide.md)) |
 | Porous media | | all of it ([guide](../user-guide/porous-media.md)) |
 | Two-phase flow | `rayleigh_taylor.py` | drops and surface tension (scripts in `docs/multiphase/`) |
 | Refined grids | `cylinder_refined.py`, `cylinder_refined_ibm.py`, `cylinder_refined_si.py` (with `Simulation`) | refinement in 3D, scalars on refined grids |

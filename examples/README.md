@@ -56,7 +56,8 @@ made for a GPU. "Check" is the number the script prints next to a reference.
 | Convection in 3D, volume rendering | [convection3d.py](convection3d.py), [render3d.py](render3d.py) | `Solver` | GPU | |
 | Walls with a given heat flux or a transfer coefficient; a passive dye | none yet (snippets in the [units guide](../docs/units-guide.md)) | | | |
 | **Source terms and sponge layers** | | | | |
-| Scalar source, sponge layers | [lee_waves.py](lee_waves.py) | `Simulation`, dimensionless | 20 s | wavelength 2.91 D next to the linear estimate 2.51 D |
+| Scalar about a background gradient, sponge layers | [lee_waves.py](lee_waves.py) | `Simulation`, dimensionless | 20 s | wavelength 2.91 D next to the linear estimate 2.51 D |
+| Two scalars about background gradients, periodic in every direction | [salt_fingers_gradient.py](salt_fingers_gradient.py) | `Simulation`, dimensionless | 45 s | growth rate of the fingers 0.0891 U / H, flux ratio 0.76 (measured values) |
 | **Porous media** | none yet | | | |
 | **Two-phase flow** | | | | |
 | Phase field with gravity | [rayleigh_taylor.py](rayleigh_taylor.py) | `Solver` | 5 s | bubble and spike positions (printed) |
@@ -114,7 +115,8 @@ python examples/adjoint_bend.py --cells 48 --iterations 80
 
 The scripts whose flow changes in time take `--gif PATH` and then also save
 an animated GIF: `cylinder.py`, `rayleigh_benard.py`, `salt_fingers.py`,
-`lee_waves.py`, `rayleigh_taylor.py`, `viv_cylinder.py` and
+`salt_fingers_gradient.py`, `lee_waves.py`, `rayleigh_taylor.py`,
+`viv_cylinder.py` and
 `cylinder_refined.py`. `adjoint_bend.py` takes it too and animates the
 optimization, one frame per iteration. This needs `matplotlib` and Pillow
 (`pip install pillow`); nothing else. The colour range is the same in every

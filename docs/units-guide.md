@@ -126,9 +126,11 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `add_scalar(diffusivity, initial, expansion, reference)` | m²/s, the scalar's unit, 1 over that unit | `add_scalar` |
 | `add_scalar(diffusivity, buoyancy=...)` | m/s² per unit of the scalar: the vector in front of the scalar in the momentum equation | `add_scalar` and `gravity` |
 | `set_gravity(gravity)` | m/s² | `gravity` |
-| `set_scalar_source(i, rate, velocity, field)` | scalar unit per second; `velocity` in scalar unit per metre | `set_scalar_source` |
+| `add_scalar(diffusivity, source=...)` | scalar unit per second: a number, or an array with a value per cell | `set_scalar_source` |
+| `add_scalar(diffusivity, background_gradient=...)` | scalar unit per metre, one number per axis; the scalar is then the perturbation about the linear background | `set_scalar_source` |
+| `set_scalar_source(i, rate, velocity, field)`: changes the source during a run | scalar unit per second; `velocity` in scalar unit per metre | `set_scalar_source` |
 | `sponge_ramp(widths, rate)`, `set_sponge(rate, velocity, scalars)` | m and 1/s; m/s; the scalar's unit | `sponge_ramp`, `set_sponge` |
-| `set_scalar(values, i)`, `scalar(i)` | the scalar's unit | `set_scalar`, `scalar` |
+| `set_scalar(values, i)`, `scalar(i)`, `scalar(i, total=True)` | the scalar's unit; `total=True` adds the background of `background_gradient` | `set_scalar`, `scalar` |
 | `run(time=...)` or `run(steps=...)` | s | `run` |
 | `time` | s | `time_step` |
 | `coordinates()` | m | |
@@ -136,10 +138,10 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `force(id)` | N (3D), N/m (2D) | `boundary_force` |
 | `tau(level)`, `cell_size(level)`, `levels`, `blocks`, `level_map()` | no unit, m | the grid: one level and no blocks unless `refine=` is given; `level_map()` is the level that covers each cell of the field arrays |
 
-All of these work on a refined grid (`refine=`) too, except
-`set_scalar_source`, `set_sponge`, `set_velocity` with an array and
-`add_geometry` with `method="interpolated"`, which raise an error there that
-says so ([refined grids](#refined-grids)).
+All of these work on a refined grid (`refine=`) too, except `source=` and
+`background_gradient=` of `add_scalar`, `set_scalar_source`, `set_sponge`,
+`set_velocity` with an array and `add_geometry` with
+`method="interpolated"`, which raise an error there that says so ([refined grids](#refined-grids)).
 
 **Boundaries.** An axis is periodic unless `periodic` says otherwise. The two
 faces of a non-periodic axis are resting walls until `set_boundary` changes
@@ -299,11 +301,62 @@ The method, the boundary rules and their accuracy are in
 
 ### Source terms and sponge layers
 
-`set_scalar_source(i, rate, velocity, field)` adds
-`Q = rate + velocity . u + field(x)` to the equation of scalar `i`, in the
-scalar's unit per second. `velocity` is a vector in the scalar's unit per
-metre: with a uniform background gradient `G` taken out of the scalar, the
-remaining part has `velocity=-G`. `field` is an array of shape `sim.shape`.
+A source of a scalar is given where the scalar is added. Both arguments are
+optional, and a scalar added without them has no source term:
+
+| Argument of `add_scalar` | Meaning |
+|---|---|
+| `source=` | amount of the scalar created per unit time (the scalar's unit per second): a number for the same everywhere, or an array of shape `sim.shape` for a value per cell |
+| `background_gradient=` | gradient G of a linear background (the scalar's unit per metre, one number per axis); the scalar is then the perturbation about the background |
+
+With a background gradient the whole field is C = G . x + C' and the solver
+carries the perturbation C':
+
+    dC'/dt + u . grad C' = diffusivity lap C' - G . u + source
+
+The term -G . u, what the flow does to the background, is added for you.
+This form suits periodic faces and sponge layers, where the whole field
+could not be periodic. Initial values, boundary values and sponge targets of
+such a scalar are values of C'. `sim.scalar(i)` returns C', and
+`sim.scalar(i, total=True)` returns G . x + C' with x the cell centres of
+`sim.coordinates()`: the background is zero at the origin of the coordinates
+of the domain. `print(sim)` names the background gradient and the source of
+each scalar.
+
+```python
+import numpy as np
+import lattiflow
+
+# a box of 0.2 m x 0.1 m, periodic in both directions, in a temperature gradient of 40 K/m
+sim = lattiflow.Simulation(x=(-0.1, 0.1), y=(0.0, 0.1), length=0.1, cells=32, velocity=0.01,
+                           viscosity=1.0e-5, density=1000.0, device="cpu")
+T = sim.add_scalar(1.0e-5, buoyancy=(0.0, 9.81 * 2.1e-4),     # m/s^2 per K
+                   background_gradient=(0.0, 40.0))           # K/m: warm on top, stable
+x, y = sim.coordinates()
+sim.set_scalar(0.1 * np.exp(-((x[:, None]) ** 2 + (y[None, :] - 0.05) ** 2) / 0.01 ** 2), T)
+print(sim)
+
+sim.run(time=20.0)
+perturbation = sim.scalar(T)                # what the solver carries, K
+whole = sim.scalar(T, total=True)           # 40 K/m * y + perturbation
+print(f"perturbation from {perturbation.min():+.4f} to {perturbation.max():+.4f} K")
+print(f"whole field  from {whole.min():+.4f} to {whole.max():+.4f} K")
+print(f"largest vertical speed {np.abs(sim.velocity()[1]).max():.2e} m/s")
+```
+
+```text
+lattiflow.Simulation(x=(-0.1, 0.1), y=(0, 0.1) m, cells=(64, 32), Units(dx=0.003125 m, dt=0.015625 s, rho0=1000 kg/m^3, tau=0.548, lattice velocity=0.05 (Mach 0.0866), Re=100), device='cpu')
+  scalar 0: the perturbation about a background with gradient (0.0, 40.0) per m
+perturbation from -0.0024 to +0.0061 K
+whole field  from +0.0601 to +3.9436 K
+largest vertical speed 2.54e-05 m/s
+```
+
+`set_scalar_source(i, rate, velocity, field)` changes the source during a
+run: it sets `Q = rate + velocity . u + field(x)` and replaces the source
+given before, also the `source` of `add_scalar`. A background gradient is not
+a source and stays; `velocity` of `set_scalar_source` comes on top of its
+term.
 
 `set_sponge(rate, velocity, scalars)` pulls the flow and the chosen scalars
 towards targets where `rate` (1/s, an array of shape `sim.shape`) is positive;
@@ -318,14 +371,12 @@ import lattiflow
 sim = lattiflow.Simulation((0.4, 0.1), length=0.1, cells=32, velocity=0.05,
                            viscosity=1.0e-4, density=1000.0,
                            periodic=(False, False), device="cpu")
-T = sim.add_scalar(1.0e-4, initial=20.0)                      # temperature, deg C
+x, y = sim.coordinates()
+heater = 2.0 * np.exp(-((x[:, None] - 0.1) ** 2 + (y[None, :] - 0.05) ** 2) / 0.01 ** 2)
+T = sim.add_scalar(1.0e-4, initial=20.0, source=heater)       # temperature, deg C; deg C per second
 sim.set_boundary("x-", "inlet", velocity=(0.05, 0.0), scalar=20.0)
 sim.set_boundary("x+", "outlet")
 sim.set_velocity((0.05, 0.0))
-
-x, y = sim.coordinates()
-heater = 2.0 * np.exp(-((x[:, None] - 0.1) ** 2 + (y[None, :] - 0.05) ** 2) / 0.01 ** 2)
-sim.set_scalar_source(T, field=heater)                        # deg C per second
 
 rate = sim.sponge_ramp({"x+": 0.1}, 5.0)                      # last 0.1 m, 5 per second at the outlet
 sim.set_sponge(rate, velocity=(0.05, 0.0), scalars=[20.0])

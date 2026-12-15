@@ -75,6 +75,13 @@ def test_salt_fingers(tmp_path):
     assert 0.0 < gamma < 1.0                               # measured 0.829
 
 
+def test_salt_fingers_gradient(tmp_path):
+    out = run(tmp_path, "salt_fingers_gradient.py", "--cells", "32", "--time", "110")
+    rate, gamma = numbers(rf"growth rate of the fingers {NUM} U / H, flux ratio gamma = {NUM}", out)
+    assert 0.05 < rate < 0.13                              # measured 0.0889
+    assert 0.5 < gamma < 1.0                               # measured 0.788
+
+
 def test_lee_waves(tmp_path):
     out = run(tmp_path, "lee_waves.py", "--cells", "8", "--time", "20")
     (ratio,) = numbers(rf"ratio {NUM}\)", out)
