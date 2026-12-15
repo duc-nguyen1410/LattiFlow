@@ -393,6 +393,8 @@ class Simulation:
         self._faces = {}       # face -> (boundary id, kind) where set_boundary was called
         self._bodies = False
         self._buoyancy = None      # the first buoyancy= vector of add_scalar
+        self._background = {}      # scalar index -> background_gradient of add_scalar
+        self._sources = {}         # scalar index -> the source set, in words (for print)
         self._gravity_set = False  # set_gravity was called
         self._wall = None      # id shared by the faces left as resting walls
         if not all(periodic):
@@ -492,8 +494,20 @@ class Simulation:
         if self._refined:
             return (f"lattiflow.Simulation({box} m, cells={self.shape} on level 0, "
                     f"levels={self.levels}, {self.units!r}, device='{self.solver.device}')")
-        return (f"lattiflow.Simulation({box} m, cells={self.shape}, {self.units!r}, "
+        text = (f"lattiflow.Simulation({box} m, cells={self.shape}, {self.units!r}, "
                 f"device='{self.solver.device}')")
+        for i in sorted(set(self._background) | set(self._sources)):  # scalars with a source
+            line = f"\n  scalar {i}:"
+            if i in self._background:
+                line += (" the perturbation about a background with gradient "
+                         f"{tuple(float(c) for c in self._background[i])} per m"
+                         + (";" if self._sources.get(i) else ""))
+            if self._sources.get(i):
+                line += f" source: {self._sources[i]}"
+            if line.endswith(":"):
+                continue
+            text += line
+        return text
 
     def __str__(self) -> str:
         """``print(sim)``: on a refined grid also a line per level (this
@@ -811,11 +825,11 @@ class Simulation:
     # ---- scalars -----------------------------------------------------------------
     def add_scalar(self, diffusivity: float, initial: float = 0.0,
                    expansion: float = 0.0, reference: float = 0.0,
-                   buoyancy=None) -> int:
+                   buoyancy=None, background_gradient=None, source=None) -> int:
         """Add a scalar carried by the flow (temperature, concentration,
-        dye): dC/dt + u.grad C = diffusivity lap C. Returns its index (0, 1,
-        ...; at most 4), for :meth:`scalar`, :meth:`set_scalar` and the
-        entries of ``scalar`` in :meth:`set_boundary`.
+        dye): dC/dt + u.grad C = diffusivity lap C + source. Returns its
+        index (0, 1, ...; at most 4), for :meth:`scalar`, :meth:`set_scalar`
+        and the entries of ``scalar`` in :meth:`set_boundary`.
 
         The scalar keeps the unit you give its values in (K, kg/m³, ...): it
         is not rescaled.
@@ -842,13 +856,54 @@ class Simulation:
             ``(0, 1)`` for temperature in free-fall units and ``(0, Ra * Pr)``
             in diffusive units. The vectors of all scalars must lie on one
             line (same or opposite direction).
+        background_gradient : sequence of float, optional
+            A uniform background gradient G, one number per axis, in the
+            scalar's unit per metre. The scalar is then the perturbation C'
+            about the linear background: the whole field is C = G . x + C',
+            and the solver carries C' with
+
+                dC'/dt + u.grad C' = diffusivity lap C' - G . u + source,
+
+            where -G . u is what the flow does to the background. Use it
+            with periodic faces or sponge layers, where the whole field
+            could not be periodic. ``initial``, :meth:`set_scalar`, the
+            ``scalar`` values of :meth:`set_boundary`, ``reference`` and the
+            targets of :meth:`set_sponge` are values of C';
+            ``scalar(i, total=True)`` returns G . x + C'. The gradient stays
+            for the whole run.
+        source : float or array, optional
+            Source of the scalar, in the scalar's unit per second: a number
+            (the same rate everywhere) or an array of shape ``shape`` (the
+            rate in each cell). :meth:`set_scalar_source` changes it during
+            a run.
+
+        ``background_gradient`` and ``source`` are not available on a
+        refined grid yet.
         """
+        if background_gradient is not None or source is not None:
+            self._not_refined("add_scalar with background_gradient or source")
+        if background_gradient is not None:
+            gradient = _np.asarray(background_gradient, dtype=_np.float64)
+            if gradient.shape != (self.dim,) or not _np.all(_np.isfinite(gradient)):
+                raise ValueError(f"background_gradient must be {self.dim} finite numbers, one "
+                                 f"per axis, got {background_gradient!r}")
+        if source is not None and _np.ndim(source) != 0 \
+                and _np.shape(source) != self.shape:
+            raise ValueError(f"source must be a number or an array of shape {self.shape} (the "
+                             f"fluid cells, as coordinates()), got shape {_np.shape(source)}")
         if buoyancy is not None:
             expansion = self._expansion_from(buoyancy, expansion)
         i = self.solver.add_scalar(float(self.units.to_lattice(diffusivity, "viscosity")),
                                    expansion=float(expansion), reference=float(reference))
         if initial != 0.0:
             self.solver.set_scalar(float(initial), i)
+        if background_gradient is not None:
+            self._background[i] = gradient
+        if background_gradient is not None or source is not None:
+            if source is None or _np.ndim(source) == 0:
+                self.set_scalar_source(i, rate=0.0 if source is None else float(source))
+            else:
+                self.set_scalar_source(i, field=source)
         return i
 
     def _expansion_from(self, buoyancy, expansion):
@@ -900,14 +955,25 @@ class Simulation:
         # the boundary layers take the value of the nearest fluid cell
         self.solver.set_scalar(_np.pad(v, self._pads, mode="edge"), i)
 
-    def scalar(self, i: int = 0, level: int | None = None) -> _np.ndarray:
+    def scalar(self, i: int = 0, level: int | None = None, total: bool = False) -> _np.ndarray:
         """Scalar ``i`` in its own unit, shape ``shape`` (refined grid: as
-        :meth:`velocity`)."""
+        :meth:`velocity`).
+
+        For a scalar added with ``background_gradient=G`` this is the
+        perturbation C' that the solver carries. ``total=True`` adds the
+        background: ``G . x + C'`` with x the cell centres of
+        :meth:`coordinates`, so the background is zero at the origin of the
+        coordinates of the domain. Without a background gradient ``total``
+        changes nothing."""
         if self._refined:
             level = self._level(level)
             return self._cells(self.solver.scalar(self._scalar_index(i), level), level)
         self._level(level)
-        return self.solver.scalar(self._scalar_index(i))[self._inner]
+        c = self.solver.scalar(self._scalar_index(i))[self._inner]
+        if total and i in self._background:
+            for axis, (g, x) in enumerate(zip(self._background[i], self.coordinates())):
+                c = c + (g * x).reshape([-1 if a == axis else 1 for a in range(self.dim)])
+        return c
 
     # ---- source terms and sponge layers -------------------------------------------
     def _pad(self, field, what, lead=()):
@@ -941,8 +1007,12 @@ class Simulation:
         field : array, optional
             Source per cell (scalar unit / s), shape ``shape``.
 
-        Replaces the source set before; the defaults remove it. Not stored in
-        a checkpoint.
+        Replaces the source set before, also the ``source`` given to
+        :meth:`add_scalar`; the defaults remove it. A
+        ``background_gradient`` of :meth:`add_scalar` is not a source and
+        stays: its term -G . u is kept in every call, and ``velocity`` here
+        comes on top of it (``-G`` is the same as ``velocity=-G`` on a scalar
+        without a background). Not stored in a checkpoint.
         """
         self._not_refined("set_scalar_source")
         i = self._scalar_index(i)
@@ -950,6 +1020,12 @@ class Simulation:
         g = (0.0,) * self.dim if velocity is None else _np.asarray(velocity, dtype=_np.float64)
         if _np.shape(g) != (self.dim,):
             raise ValueError(f"velocity must be {self.dim} numbers, one per axis, got {velocity!r}")
+        parts = ([f"uniform rate {float(rate):g}"] if rate else []) \
+            + ([f"velocity term {tuple(float(c) for c in g)}"] if _np.any(g) else []) \
+            + (["a rate per cell"] if field is not None else [])
+        self._sources[i] = ", ".join(parts)
+        if i in self._background:
+            g = g - self._background[i]
         f = None if field is None else self._pad(field, "source field") * dt
         # g . u: u in lattice units is u dt/dx, and the term is per step (times dt)
         self.solver.set_scalar_source(i, rate=float(rate) * dt,
