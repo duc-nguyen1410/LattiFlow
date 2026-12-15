@@ -2,6 +2,7 @@
 
     python examples/salt_fingers.py [--device gpu|cpu] [--rayleigh 1e5] [--prandtl 1]
                                     [--lewis 4] [--density-ratio 2] [--cells 64] [--time 145]
+                                    [--gif PATH]
 
 A layer of height H between two walls, periodic in x with length 4 H. The top
 wall is warm and salty, the bottom wall cold and fresh. Temperature makes the
@@ -44,7 +45,8 @@ repository holds no reference value for these numbers; they are measured
 values. (The onset of the fingers is checked against linear theory in
 tests/test_convection.cpp.)
 
-Saves salt_fingers.png (salinity). The default (256 x 64 cells, 145
+Saves salt_fingers.png (salinity); with --gif PATH also an animation of the
+salinity over the whole run (50 frames; needs Pillow). The default (256 x 64 cells, 145
 free-fall times) takes about a minute on 8 CPU threads; the case of the
 picture in the documentation is `--cells 128`.
 """
@@ -65,6 +67,7 @@ p.add_argument("--density-ratio", type=float, default=2.0)
 p.add_argument("--cells", type=int, default=64, help="cells across the layer height")
 p.add_argument("--length", type=float, default=4.0, help="length of the layer in heights")
 p.add_argument("--time", type=float, default=145.0, help="length of the run in free-fall times")
+p.add_argument("--gif", metavar="PATH", help="also save an animation of the salinity")
 args = p.parse_args()
 
 Ra, Pr, Le, R = args.rayleigh, args.prandtl, args.lewis, args.density_ratio
@@ -108,6 +111,9 @@ def record(run):
 
 run = runner.Runner(sim, stop_time=args.time)               # prints the progress lines
 run.add_callback(record, runner.EveryTime(1.0))
+frames = []                                                 # salinity fields for --gif
+if args.gif:
+    run.add_callback(lambda run: frames.append(sim.scalar(S)), runner.EveryTime(args.time / 50))
 run.run()
 steps = sim.solver.time_step
 print(f"{steps} steps: {sim.solver.num_fluid_cells * steps / run.solver_seconds / 1e6:.0f} MLUPS "
@@ -140,3 +146,15 @@ else:
     fig.colorbar(im, ax=ax, shrink=0.8)
     fig.savefig("salt_fingers.png", dpi=110)
     print("saved salt_fingers.png")
+
+    if args.gif:                                            # the same colours in every frame
+        from matplotlib import animation
+        fig = plt.figure(figsize=(6.4, 6.4 / args.length), dpi=100)
+        ax = fig.add_axes([0, 0, 1, 1])
+        ax.set_axis_off()
+        im = ax.imshow(frames[0].T, origin="lower", cmap=plt.get_cmap("viridis", 32),
+                       vmin=0, vmax=1)
+        movie = animation.FuncAnimation(fig, lambda k: im.set_data(frames[k].T),
+                                        frames=len(frames))
+        movie.save(args.gif, writer=animation.PillowWriter(fps=10))
+        print(f"saved {args.gif} ({len(frames)} frames)")

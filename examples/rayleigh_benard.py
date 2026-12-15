@@ -1,7 +1,7 @@
 """Rayleigh-Benard convection: a layer of fluid heated from below.
 
     python examples/rayleigh_benard.py [--device gpu|cpu] [--rayleigh 1e5] [--prandtl 0.71]
-                                       [--cells 64] [--time 60]
+                                       [--cells 64] [--time 60] [--gif PATH]
 
 A layer of height H between a hot bottom wall and a cold top wall, periodic
 in x with length 4 H. The inputs are the two dimensionless numbers
@@ -24,7 +24,8 @@ coefficient is 1.
 Prints the Nusselt number Nu (heat flux through the layer over the flux by
 conduction alone) in two ways that agree when the flow is steady: from the
 volume average, Nu = 1 + <v T> / kappa, and from the temperature gradient at
-the walls. Saves rayleigh_benard.png (temperature).
+the walls. Saves rayleigh_benard.png (temperature); with --gif PATH also an
+animation of the temperature over the whole run (50 frames; needs Pillow).
 
 The default (Ra = 1e5, 256 x 64 cells, 60 free-fall times) takes about 20 s
 on 8 CPU threads. A check with a known number: `--rayleigh 1e4 --cells 32
@@ -46,6 +47,7 @@ p.add_argument("--prandtl", type=float, default=0.71)
 p.add_argument("--cells", type=int, default=64, help="cells across the layer height")
 p.add_argument("--length", type=float, default=4.0, help="length of the layer in heights")
 p.add_argument("--time", type=float, default=60.0, help="length of the run in free-fall times")
+p.add_argument("--gif", metavar="PATH", help="also save an animation of the temperature")
 args = p.parse_args()
 
 Ra, Pr = args.rayleigh, args.prandtl
@@ -79,6 +81,9 @@ t, nu_t = [], []
 run = runner.Runner(sim, stop_time=args.time)               # prints the progress lines
 run.add_callback(lambda run: (t.append(sim.time), nu_t.append(nusselt())),
                  runner.EveryTime(0.5))
+frames = []                                                 # temperature fields for --gif
+if args.gif:
+    run.add_callback(lambda run: frames.append(sim.scalar(T)), runner.EveryTime(args.time / 50))
 run.run()
 steps = sim.solver.time_step
 print(f"{steps} steps: {sim.solver.num_fluid_cells * steps / run.solver_seconds / 1e6:.0f} MLUPS "
@@ -106,3 +111,15 @@ else:
     fig.colorbar(im, ax=ax, shrink=0.8)
     fig.savefig("rayleigh_benard.png", dpi=110)
     print("saved rayleigh_benard.png")
+
+    if args.gif:                                            # the same colours in every frame
+        from matplotlib import animation
+        fig = plt.figure(figsize=(6.4, 6.4 / args.length), dpi=100)
+        ax = fig.add_axes([0, 0, 1, 1])
+        ax.set_axis_off()
+        im = ax.imshow(frames[0].T, origin="lower", cmap=plt.get_cmap("RdBu_r", 32),
+                       vmin=0, vmax=1)
+        movie = animation.FuncAnimation(fig, lambda k: im.set_data(frames[k].T),
+                                        frames=len(frames))
+        movie.save(args.gif, writer=animation.PillowWriter(fps=10))
+        print(f"saved {args.gif} ({len(frames)} frames)")

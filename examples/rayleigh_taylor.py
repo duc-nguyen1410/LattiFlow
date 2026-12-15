@@ -1,6 +1,7 @@
 """Rayleigh-Taylor instability: heavy fluid on top of light fluid (two-phase flow).
 
     python examples/rayleigh_taylor.py [--device gpu|cpu] [--width 64] [--re 256] [--time 3]
+                                       [--gif PATH]
 
 Two fluids that do not mix, the heavy one above the light one, in a box of
 width L and height 4 L with walls at the bottom and the top and periodic
@@ -27,25 +28,26 @@ script chooses sqrt(g L) = 0.04 cells per step and derives g, the viscosity
 and the mobility from the numbers above.
 
 Prints the height of the bubble and of the spike above mid-height at each
-time unit, and saves rayleigh_taylor.png (the phase field at each time unit).
+time unit, and saves rayleigh_taylor.png (the phase field at each time unit);
+with --gif PATH also an animation of the phase field (12 frames per time
+unit; needs Pillow).
 The default (64 x 256 cells, 3 time units) takes about 15 s on 8 CPU
 threads. The finer and longer case (128 x 512 cells, 4 time units) is
 
     python examples/rayleigh_taylor.py --width 128 --time 4
 """
 import argparse
-import time
-
 import numpy as np
 
 import lattiflow
-from progress import run
+from lattiflow import runner
 
 p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 p.add_argument("--device", default="auto")
 p.add_argument("--width", type=int, default=64, help="domain width L in cells (height 4 L)")
 p.add_argument("--re", type=float, default=256.0, help="sqrt(g L) L / nu")
 p.add_argument("--time", type=int, default=3, help="length of the run in sqrt(L / g)")
+p.add_argument("--gif", metavar="PATH", help="also save an animation of the phase field")
 args = p.parse_args()
 
 L, At = args.width, 0.5
@@ -69,8 +71,8 @@ sim.set_phase(phi, pressure=-g * np.cumsum(rho, axis=1))  # start from hydrostat
 sim.gravity = (0.0, -g)
 print(sim, f"At = {At:g}, Re = {args.re:g}, L = {L} cells")
 
-T = np.sqrt(L / g)             # time unit in steps
-frames, t0 = [], time.time()
+T = int(round(np.sqrt(L / g)))                    # time unit sqrt(L / g) in steps
+frames, movie = [], []
 
 
 def tip(c):
@@ -80,13 +82,20 @@ def tip(c):
     return (y[c, k - 1] + (0.5 - f[k - 1]) / (f[k] - f[k - 1])) / L
 
 
-for k in range(1, args.time + 1):
-    run(sim, int(round(T)), f"t* = {k - 1} to {k}: ")
+def report(run):
     # bubble (light fluid rising) at x = 0, spike (heavy fluid falling) at x = L/2
-    print(f"t* = {k}: bubble {tip(0):+.3f} L, spike {tip(L // 2):+.3f} L")
-    phi = sim.phase()
-    frames.append(phi.T.copy())
-print(f"{args.time * int(round(T))} steps in {time.time() - t0:.1f} s ({sim.mlups:.0f} MLUPS)")
+    print(f"t* = {sim.time_step // T}: bubble {tip(0):+.3f} L, spike {tip(L // 2):+.3f} L")
+    frames.append(sim.phase().T.copy())
+
+
+run = runner.Runner(sim, stop_step=args.time * T)           # prints the progress lines
+run.add_callback(report, runner.EverySteps(T))
+if args.gif:
+    movie.append(sim.phase().T.copy())                      # the start
+    run.add_callback(lambda run: movie.append(sim.phase().T.copy()), runner.EverySteps(T // 12))
+run.run()
+print(f"{sim.time_step} steps: {sim.num_fluid_cells * sim.time_step / run.solver_seconds / 1e6:.0f} "
+      f"MLUPS in the solver, {run.wall_seconds:.1f} s total")
 
 try:
     import matplotlib
@@ -103,3 +112,13 @@ else:
         ax[0, k].set_xticks([])
     fig.savefig("rayleigh_taylor.png", dpi=100, bbox_inches="tight")
     print("saved rayleigh_taylor.png")
+
+    if args.gif:                                            # the same colours in every frame
+        from matplotlib import animation
+        fig = plt.figure(figsize=(2.4, 9.6), dpi=100)
+        ax = fig.add_axes([0, 0, 1, 1])
+        ax.set_axis_off()
+        im = ax.imshow(movie[0], origin="lower", cmap=plt.get_cmap("RdBu_r", 16), vmin=0, vmax=1)
+        film = animation.FuncAnimation(fig, lambda k: im.set_data(movie[k]), frames=len(movie))
+        film.save(args.gif, writer=animation.PillowWriter(fps=10))
+        print(f"saved {args.gif} ({len(movie)} frames)")

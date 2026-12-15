@@ -1,7 +1,7 @@
 """Lee waves: stratified flow past a cylinder, with a scalar source term and sponge layers.
 
     python examples/lee_waves.py [--device gpu|cpu] [--froude 0.4] [--reynolds 100]
-                                 [--cells 16] [--time 30]
+                                 [--cells 16] [--time 30] [--gif PATH]
 
 A stream of speed U passes a cylinder of diameter D in a fluid whose
 temperature rises linearly with height, T = Gamma y + T'. The cylinder lifts
@@ -29,6 +29,9 @@ outlet pull the flow back to (U, 0) and T' to 0, so that the waves leave
 without reflection; the top and bottom faces themselves are periodic. The
 domain is 24 D long and 12 D high, the cylinder centre is the origin.
 
+With --gif PATH the script also saves an animation of T' over the whole run
+(40 frames; needs Pillow).
+
 Saves lee_waves.png (T' and the vertical velocity) and prints the wavelength
 of the vertical velocity behind the cylinder, measured along the line
 y = 1 D, next to 2 pi Fr. The wake is not a linear wave, so the two agree
@@ -49,6 +52,7 @@ p.add_argument("--reynolds", type=float, default=100.0, help="U D / nu")
 p.add_argument("--froude", type=float, default=0.4, help="U / (N D)")
 p.add_argument("--cells", type=int, default=16, help="cells across the cylinder diameter")
 p.add_argument("--time", type=float, default=30.0, help="length of the run in D / U")
+p.add_argument("--gif", metavar="PATH", help="also save an animation of T'")
 args = p.parse_args()
 
 Re, Fr, Pr = args.reynolds, args.froude, 1.0
@@ -77,6 +81,9 @@ print(f"Lee waves, Re = {Re:g}, Fr = {Fr:g}: viscosity {nu:g}, diffusivity {kapp
       f"buoyancy coefficient {buoyancy:g}, wavelength 2 pi Fr = {2 * np.pi * Fr:.3f} D")
 
 run = runner.Runner(sim, stop_time=args.time)               # prints the progress lines
+frames = []                                                 # fields of T' for --gif
+if args.gif:
+    run.add_callback(lambda run: frames.append(sim.scalar(T)), runner.EveryTime(args.time / 40))
 run.run()
 steps = sim.solver.time_step
 print(f"{steps} steps: {sim.solver.num_fluid_cells * steps / run.solver_seconds / 1e6:.0f} MLUPS "
@@ -123,3 +130,16 @@ else:
     fig.tight_layout()
     fig.savefig("lee_waves.png", dpi=110)
     print("saved lee_waves.png")
+
+    if args.gif:                                            # the same colours in every frame
+        from matplotlib import animation
+        fig = plt.figure(figsize=(6.4, 3.2), dpi=100)
+        ax = fig.add_axes([0, 0, 1, 1])
+        ax.set_axis_off()
+        im = ax.imshow(frames[0].T, origin="lower", cmap=plt.get_cmap("RdBu_r", 32),
+                       vmin=-0.5, vmax=0.5, extent=ext)
+        ax.add_patch(plt.Circle((0, 0), 0.5, color="0.3"))
+        movie = animation.FuncAnimation(fig, lambda k: im.set_data(frames[k].T),
+                                        frames=len(frames))
+        movie.save(args.gif, writer=animation.PillowWriter(fps=10))
+        print(f"saved {args.gif} ({len(frames)} frames)")

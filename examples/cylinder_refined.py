@@ -1,7 +1,7 @@
 """Flow past a cylinder at Re = 100 with static grid refinement.
 
     python examples/cylinder_refined.py [--device gpu|cpu] [--precision single|double]
-                                        [--levels 2|3|4] [--steps 8000]
+                                        [--levels 2|3|4] [--steps 4000] [--gif PATH]
 
 A cylinder of diameter D in a channel 24 D long and 6 D high, Reynolds number
 Re = U D / nu = 100. The top and bottom of the channel are free-slip
@@ -12,8 +12,8 @@ the same flow twice and compares the two:
   refined : lattiflow.RefinedSolver on a coarse grid (16 cells per diameter)
             with a level-1 box (32 cells per diameter) around the cylinder
             and the whole wake; with --levels 3 or 4 a level-2 box (64 cells
-            per diameter) around the cylinder, and with --levels 4 (default)
-            a level-3 box (128 cells per diameter) on the cylinder
+            per diameter) around the cylinder, and with --levels 4 a level-3
+            box (128 cells per diameter) on the cylinder
 
 --levels is the resolution option: the coarse grid itself is fixed, because
 the refinement boxes are placed on its blocks of 16 x 16 cells.
@@ -32,11 +32,15 @@ the cross-stream velocity, the Strouhal number St = f D / U of the vortex
 shedding once the wake sheds, the number of cells and the solver time. It
 saves cylinder_refined.png (vorticity with the block outlines).
 
-The default (8000 coarse steps, 30 D / U) takes about TIMEDEFAULT on 8 CPU
-threads; the wake is still symmetric then and has not started to shed. The
-run with developed shedding (112 D / U, several minutes on a CPU) is
+With --gif PATH the script also saves an animation of the vorticity on the
+refined grid during the second half of the run (needs Pillow).
 
-    python examples/cylinder_refined.py --steps 30000
+The default (2 levels, 4000 coarse steps = 15 D / U) takes about TIMEDEFAULT
+on 8 CPU threads; the wake is still symmetric then and has not started to
+shed. The run with 4 levels and developed shedding (112 D / U; on a CPU the
+refined part alone takes about 12 minutes) is
+
+    python examples/cylinder_refined.py --levels 4 --steps 30000
 """
 import argparse
 import time
@@ -50,8 +54,9 @@ p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 p.add_argument("--device", default="auto")
 p.add_argument("--precision", default="single")
 p.add_argument("--re", type=float, default=100.0)
-p.add_argument("--steps", type=int, default=8_000, help="level-0 (coarse) time steps")
-p.add_argument("--levels", type=int, default=4, choices=(2, 3, 4))
+p.add_argument("--steps", type=int, default=4_000, help="level-0 (coarse) time steps")
+p.add_argument("--levels", type=int, default=2, choices=(2, 3, 4))
+p.add_argument("--gif", metavar="PATH", help="also save an animation of the vorticity")
 p.add_argument("--vtk", metavar="PREFIX",
                help="write a ParaView time series of the refined run: PREFIX.pvd + "
                     "PREFIX_*.vtm (one ImageData file per level), 30 snapshots")
@@ -139,6 +144,7 @@ M = 1  # sample the probe on the level-1 grid
 qx, qy = int(probe[0] * 2), int(probe[1] * 2)
 series = lattiflow.VtkSeries(args.vtk) if args.vtk else None
 t, u, v, run_time = [], [], [], 0.0
+frames = []                                    # level-1 velocity fields for --gif
 progress = Progress(args.steps // 50 * 50, "refined: ")
 for k in range(args.steps // 50):
     ref.run(50)
@@ -150,6 +156,8 @@ for k in range(args.steps // 50):
         t.append(ref.time_step)
         ux, uy = ref.velocity(M)[:, qx, qy]
         u.append(ux), v.append(uy)
+        if args.gif and k % max(1, args.steps // 50 // 100) == 0:   # about 50 frames
+            frames.append(ref.velocity(M))
 results["refined"] = dict(St=strouhal(np.array(t), np.array(v), 1.0, D0), u=np.mean(u) / U,
                           amp=np.ptp(v) / U, cells=ref.num_cells, seconds=run_time)
 
@@ -168,25 +176,43 @@ try:
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     from matplotlib.patches import Rectangle
+except ImportError:
+    print("matplotlib not installed; skipping the picture")
+else:
+    def vorticity(u):
+        """Vorticity of a level-M velocity field, in level-M lattice units."""
+        m = 1 << M  # level-M cells per level-0 cell: the free-slip rows and the
+        # outlet column are m cells thick; give them their fluid neighbour's
+        # velocity (du/dn = 0) so the differences show no false edge vorticity
+        u[:, :, :m], u[:, :, -m:] = u[:, :, m:m + 1], u[:, :, -m - 1:-m]
+        u[:, -m:] = u[:, -m - 1:-m]
+        return np.gradient(u[1], axis=0) - np.gradient(u[0], axis=1)
 
-    u = ref.velocity(M)
-    m = 1 << M  # level-M cells per level-0 cell: the free-slip rows and the
-    # outlet column are m cells thick; give them their fluid neighbour's
-    # velocity (du/dn = 0) so the differences show no false edge vorticity
-    u[:, :, :m], u[:, :, -m:] = u[:, :, m:m + 1], u[:, :, -m - 1:-m]
-    u[:, -m:] = u[:, -m - 1:-m]
-    w = np.gradient(u[1], axis=0) - np.gradient(u[0], axis=1)
+    def draw(ax, w, cmap):
+        """The vorticity with the outlines of the blocks (darker: finer level)."""
+        im = ax.imshow(w.T, origin="lower", cmap=cmap, vmin=-0.02, vmax=0.02,
+                       extent=(0, NX, 0, NY))
+        for lv, lo, size in ref.blocks:
+            ax.add_patch(Rectangle(lo, size, size, fill=False, lw=0.4,
+                                   ec=("0.6", "0.4", "0.2", "0.0")[lv]))
+        return im
+
     fig, ax = plt.subplots(figsize=(12, 3.4))
-    ax.imshow(w.T, origin="lower", cmap="RdBu_r", vmin=-0.02, vmax=0.02,
-              extent=(0, NX, 0, NY))
-    for lv, lo, size in ref.blocks:
-        ax.add_patch(Rectangle(lo, size, size, fill=False, lw=0.4,
-                               ec=("0.6", "0.4", "0.2", "0.0")[lv]))
+    draw(ax, vorticity(ref.velocity(M)), "RdBu_r")
     ax.set_title(f"Re = {args.re:g}: vorticity on the refined grid ({ref.num_levels} levels, "
                  f"16 x 16 blocks)")
     ax.set_xticks([]), ax.set_yticks([])
     fig.tight_layout()
     fig.savefig("cylinder_refined.png", dpi=120)
     print("saved cylinder_refined.png")
-except ImportError:
-    pass
+
+    if args.gif:                                # the same colours in every frame
+        from matplotlib import animation
+        fig = plt.figure(figsize=(6.4, 6.4 * NY / NX), dpi=100)
+        ax = fig.add_axes([0, 0, 1, 1])
+        ax.set_axis_off()
+        im = draw(ax, vorticity(frames[0]), plt.get_cmap("RdBu_r", 32))
+        movie = animation.FuncAnimation(fig, lambda k: im.set_data(vorticity(frames[k]).T),
+                                        frames=len(frames))
+        movie.save(args.gif, writer=animation.PillowWriter(fps=12))
+        print(f"saved {args.gif} ({len(frames)} frames)")
