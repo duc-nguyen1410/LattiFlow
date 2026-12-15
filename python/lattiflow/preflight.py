@@ -108,8 +108,13 @@ def check(sim, steps: int | None = None, show: bool = False) -> Report:
       counts ``2**L`` times per step. Skipped for a :class:`RefinedSolver`
       before ``build()``.
     - ``grid``: a note for each non-periodic axis with fewer than 8 planes
-      that hold fluid cells. Not for a :class:`RefinedSolver` (its grid is at
-      least one block of 16 cells wide).
+      that hold fluid cells. A :class:`RefinedSolver` is checked on the
+      uniform grid of its finest level, where every cell has the size it is
+      solved with: a plane of that grid counts as ``2**(L - finest)`` cells,
+      with L the finest level that owns a fluid cell in the plane (8 planes
+      of level-0 cells, or 8 of level-1 cells, are 8 cells). The cell ids
+      come from the geometry function of ``build()``, evaluated again.
+      Skipped before ``build()``.
 
     Parameters
     ----------
@@ -216,17 +221,24 @@ def check(sim, steps: int | None = None, show: bool = False) -> Report:
             f"{int(steps)} steps are {n:.3e} cell updates ({per_step} per step)")
 
     # ---- grid ----
-    if not refined:
-        ids = sim.geometry
+    if built:
+        ids = sim._cell_ids() if refined else sim.geometry
         fluid = (ids == 0) | (ids >= 128)
-        periodic = _post.periodic_axes(sim)
+        if refined:  # each plane of the finest grid in cells of the finest fluid level in it
+            size = _np.where(fluid, 0.5 ** (sim.num_levels - 1 - sim.level_map()), 0.0)
+            periodic = [a for a in range(sim.dim)
+                        if (_np.take(fluid, 0, axis=a) & _np.take(fluid, -1, axis=a)).any()]
+        else:
+            size = fluid
+            periodic = _post.periodic_axes(sim)
         for a in range(sim.dim):
             if a in periodic:
                 continue
-            n = int(fluid.any(axis=tuple(i for i in range(sim.dim) if i != a)).sum())
+            n = size.max(axis=tuple(i for i in range(sim.dim) if i != a)).sum()
+            n = int(n) if n == int(n) else float(n)
             if n < MIN_CELLS:
                 add("note", "grid", n,
-                    f"only {n} cells hold fluid across the non-periodic axis {'xyz'[a]} "
+                    f"only {n:g} cells hold fluid across the non-periodic axis {'xyz'[a]} "
                     f"(fewer than {MIN_CELLS}): the flow between the walls is poorly resolved",
                     "use more cells across this axis")
 

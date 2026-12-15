@@ -164,8 +164,10 @@ def test_errors_refined():
     with pytest.raises(RuntimeError, match="before build"):
         s.add_geometry(disc, porosity=0.4, permeability=50.0)
     s3 = lattiflow.RefinedSolver((16, 16, 16), device="cpu")
-    with pytest.raises(NotImplementedError, match="2D polygon"):
-        s3.add_geometry(lattiflow.sphere(), scale=4, offset=8, porosity=0.4, permeability=50.0)
+    with pytest.raises(ValueError, match="3D shapes"):   # a polygon is not a 3D shape
+        s3.add_geometry(disc, porosity=0.4, permeability=50.0)
+    assert s3.add_geometry(lattiflow.sphere(), scale=4, offset=8, porosity=0.4,
+                           permeability=50.0) >= 128    # test_refined_api.py runs it
 
 
 @pytest.mark.parametrize("cls", ["Solver", "RefinedSolver"])

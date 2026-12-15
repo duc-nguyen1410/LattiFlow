@@ -142,6 +142,7 @@ def _field_table(fields) -> dict:
 
 def _snapshot(sim, fields: dict, index=None):
     """The step, the fields {name: array} and the cell-centre coordinates of ``sim`` now."""
+    from . import RefinedSolver  # noqa: PLC0415
     step = int(getattr(sim, "solver", sim).time_step)
     data = {}
     for name, f in fields.items():
@@ -155,6 +156,9 @@ def _snapshot(sim, fields: dict, index=None):
         data[name] = a
     if hasattr(sim, "coordinates"):
         coordinates = sim.coordinates()
+    elif isinstance(sim, RefinedSolver):     # the finest grid; level-0 cell i is centred on i
+        h = 0.5 ** (sim.num_levels - 1)
+        coordinates = [(np.arange(n << (sim.num_levels - 1)) + 0.5) * h - 0.5 for n in sim.shape]
     else:
         coordinates = [np.arange(n, dtype=float) for n in sim.shape]
     return step, data, [np.asarray(c) for c in coordinates]
@@ -175,6 +179,10 @@ class NpzSeries:
     Every file also holds ``step``, ``time`` and the cell-centre coordinates of
     the whole grid, ``x``, ``y`` (and ``z``): 1D arrays, in the units of the
     simulation (``Simulation.coordinates()``; cell numbers for a ``Solver``).
+    A ``RefinedSolver`` gives its fields on the uniform grid of the finest
+    level; the coordinates are those of that grid in level-0 cells, with
+    level-0 cell ``i`` centred on ``i`` as for a ``Solver`` (with one more
+    level: -0.25, 0.25, 0.75, ...).
     :func:`load_npz` reads the series back with the snapshots stacked along a
     first axis; a plot then needs no simulation object. One file per
     snapshot: a run that dies loses nothing that was written, and a run that
@@ -258,9 +266,19 @@ _H5_FIXED = ("lattice", "precision", "shape", "spacing", "origin", "dt", "units"
 class H5Series:
     """Snapshots in one HDF5 file ``path.h5``, with ``path.xdmf`` for ParaView.
 
-    For a :class:`~lattiflow.Solver` or a :class:`~lattiflow.Simulation`
-    (serial; not for a ``RefinedSolver``). Needs the ``h5py`` package:
+    For a :class:`~lattiflow.Solver`, a :class:`~lattiflow.Simulation` or a
+    :class:`~lattiflow.RefinedSolver` (serial). Needs the ``h5py`` package:
     ``pip install "lattiflow[io]"``.
+
+    A ``RefinedSolver`` is stored as an :class:`NpzSeries` stores it: every
+    field on the uniform grid of the finest level (finer cells averaged,
+    coarser cells repeated, as ``density()`` returns it), so the file and the
+    XDMF file describe one uniform grid: ``shape`` is that grid, ``spacing``
+    is ``1 / 2**(num_levels - 1)`` and the coordinates are in level-0 cells.
+    The file does not hold the levels or the blocks; add
+    ``{"level": "level_map"}`` to the fields to store which level owns each
+    cell, and use ``write_vtk`` / ``VtkSeries`` for files with every level at
+    its own resolution.
 
     path: the name of the two files without the extension
         (a trailing ``.h5`` is dropped).
@@ -320,13 +338,13 @@ class H5Series:
         from . import RefinedSolver, __version__  # noqa: PLC0415
         h5py = _h5py()
         solver = getattr(sim, "solver", sim)
-        if isinstance(solver, RefinedSolver):
-            raise TypeError("H5Series writes a Solver or a Simulation, not a RefinedSolver "
-                            "(use NpzSeries or VtkSeries)")
         step, data, coordinates = _snapshot(sim, self.fields)
         shape, physical = tuple(int(n) for n in sim.shape), hasattr(sim, "units")
         dim = len(shape)
         dx = float(sim.units.dx) if physical else 1.0
+        if isinstance(solver, RefinedSolver):    # the uniform grid of the finest level
+            shape = tuple(n << (solver.num_levels - 1) for n in shape)
+            dx = 0.5 ** (solver.num_levels - 1)
         about = {"lattiflow_version": __version__, "lattice": str(solver.lattice),
                  "precision": str(solver.precision), "shape": np.array(shape, np.int64),
                  "spacing": np.full(dim, dx), "origin": np.array([c[0] for c in coordinates]),
