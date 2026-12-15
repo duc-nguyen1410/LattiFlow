@@ -50,10 +50,10 @@ jobs:
           path: wheelhouse/*.whl
 
   # A wheel for Windows itself (Microsoft compiler, Kokkos with C++ threads), Python 3.12 and
-  # newer. A failure here does not stop the release: the wheel is then left out.
+  # newer. A failure here stops the upload: a release without this wheel makes pip compile
+  # the code on Windows.
   wheels-windows:
     runs-on: windows-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: pypa/cibuildwheel@v4.4.0
