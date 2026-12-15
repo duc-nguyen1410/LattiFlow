@@ -100,26 +100,28 @@ try:
 except ImportError:
     print("matplotlib not installed; skipping the picture")
 else:
-    w = sim.vorticity()
+    w = sim.vorticity() * D / U                 # in units of U / D
     w[ids != 0] = np.nan
+    # axes in cylinder diameters, with the cylinder centre at (0, 0)
+    box = [(-0.5 - cx) / D, (nx - 0.5 - cx) / D, (-0.5 - cy) / D, (ny - 0.5 - cy) / D]
     lim = np.nanpercentile(np.abs(w), 99)
     rows = 2 if dye else 1
     fig, axes = plt.subplots(rows, 1, figsize=(12, 3.3 * rows), constrained_layout=True,
                              squeeze=False)
     ax = axes[0, 0]
-    im = ax.imshow(w.T, origin="lower", cmap="RdBu_r", vmin=-lim, vmax=lim)
+    im = ax.imshow(w.T, origin="lower", cmap="RdBu_r", vmin=-lim, vmax=lim, extent=box)
     ax.set_title(f"Lattiflow: vorticity behind a cylinder, Re = {args.re:g} "
                  f"({sim.lattice}, {sim.device}, {sim.precision})")
-    ax.set_ylabel("y (cells)")
-    fig.colorbar(im, ax=ax, label="vorticity", shrink=0.8)
+    ax.set_ylabel("y / D")
+    fig.colorbar(im, ax=ax, label="vorticity D / U", shrink=0.8)
     if dye:
         cfield = sim.scalar().astype(float)
         cfield[ids != 0] = np.nan
         ax = axes[1, 0]
-        im = ax.imshow(cfield.T, origin="lower", cmap="viridis", vmin=0, vmax=1)
+        im = ax.imshow(cfield.T, origin="lower", cmap="viridis", vmin=0, vmax=1, extent=box)
         ax.set_title(f"dye (passive scalar, D2Q5), Peclet {U * D / args.dye_diffusivity:.0f}")
-        ax.set_ylabel("y (cells)")
+        ax.set_ylabel("y / D")
         fig.colorbar(im, ax=ax, label="dye concentration", shrink=0.8)
-    axes[-1, 0].set_xlabel("x (cells)")
+    axes[-1, 0].set_xlabel("x / D")
     fig.savefig("cylinder.png", dpi=110)
     print("saved cylinder.png")
