@@ -168,6 +168,7 @@ def test_two_levels_source_parabola_across_the_interface():
             mine[:, : 1 << level] = mine[:, -(1 << level):] = False        # wall cells
             e = max(e, np.abs(s.scalar(0, level) - exact)[mine].max())
         errors.append(e)
+    print("parabola errors (one level, two levels array, two levels function):", errors)
     assert errors[0] < TOL_PARABOLA                     # one level: the half-way wall offset
     assert errors[1] < 1.5 * errors[0]                  # two levels: no worse
     assert errors[2] == pytest.approx(errors[1], rel=1e-9)   # function input == array input
@@ -191,6 +192,7 @@ def test_two_levels_sponge_ramp_array_is_interpolated():
     xf = (np.arange(128) + 0.5) / 2
     sig = np.interp(xf - 0.5, np.arange(64), rate[:, 0])
     expect = 0.02 * ((1 - sig / 4) / (1 + sig / 4)) ** 2
+    print("ramp: max relative difference", np.abs(v[100:126] / expect[100:126] - 1).max(), "v[127]/0.02", v[127] / 0.02)
     np.testing.assert_allclose(v[100:126], expect[100:126], rtol=2e-4)   # inside the layer
     assert v[127] < 0.02 * 0.92 and v[70] == pytest.approx(0.02, rel=1e-12)
 
