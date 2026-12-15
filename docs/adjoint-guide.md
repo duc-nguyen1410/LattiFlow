@@ -1166,6 +1166,8 @@ and `shape_adjoint_step` (`lattiflow.hpp`).
 [`docs/adjoint/shape_optimize.py`](adjoint/shape_optimize.py) is the
 optimization loop: steady flow, adjoint, chain rule, then L-BFGS-B (scipy),
 with the area held fixed by eliminating $r_0$.
+[`examples/adjoint_shape.py`](../examples/adjoint_shape.py) is a short version
+of it in a channel, with the gradient check and an animation of the shape.
 
 **Limits.**
 
