@@ -80,8 +80,9 @@ This is the CPU build. On x86-64 processors pip installs a ready-made wheel, so
 no compiler, no conda and no Kokkos are needed:
 
 - Linux, and Windows with WSL2: Python 3.10 and newer (OpenMP threads);
-- Windows itself: Python 3.12 and newer (C++ threads). This wheel is new: it
-  passes the Python tests, and its speed has not been measured yet.
+- Windows itself: Python 3.12 and newer (C++ threads). It gives the same results
+  but is several times slower than the Linux wheel on the same machine, so for
+  long runs on Windows use WSL2.
 
 On other systems pip compiles the code, which needs a C++20 compiler and takes
 several minutes; it downloads Kokkos itself.

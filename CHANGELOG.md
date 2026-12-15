@@ -4,6 +4,14 @@ All notable changes to Lattiflow are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [semantic versioning](https://semver.org/). The first release is 0.1.0.
 
+## 0.1.2 (2026-12-15)
+
+### Fixed
+- Windows wheel: a run used one CPU thread unless `lattiflow.initialize(num_threads=...)` was called.
+  It now starts with every logical core, like the Linux wheel. Measured with the 0.1.1 wheel on a
+  1024 x 1024 grid in single precision: 10 MLUPS with one thread, 36 with 16 threads; the Linux wheel
+  on the same machine under WSL2 reaches 192, so on Windows WSL2 remains the faster way.
+
 ## 0.1.1 (2026-12-14)
 
 ### Added

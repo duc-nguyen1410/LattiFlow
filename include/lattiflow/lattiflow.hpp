@@ -258,6 +258,8 @@ std::string to_string(Collision collision);
 void initialize(int argc = 0, char** argv = nullptr);
 void finalize();
 bool is_initialized();
+/// Number of CPU threads the backend runs with (0 before initialize()).
+int num_threads();
 bool gpu_available();  // true if a GPU backend (CUDA/HIP/SYCL) was compiled in
 
 // A view of an array in the solver's memory (GPU or host), no copy: what
