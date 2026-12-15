@@ -7,6 +7,15 @@ All notable changes to Lattiflow are listed here. The format follows
 ## Unreleased (towards 0.2.0)
 
 ### Added
+- Python: porous shapes. `Solver.add_geometry(shape, porosity=..., permeability=..., forchheimer=None)`
+  fills a shape (2D polygon, 3D STL file or mesh, placed with `scale` and `offset` like a solid
+  body) with a new porous zone and returns the zone id: the cells whose centre is inside the shape
+  are marked, one call per shape, each with its own porosity. Boundary cells and bodies stay; where
+  two porous shapes overlap the later one takes the cells; porous shapes go before bodies with an
+  interpolated wall and IBM bodies (an error otherwise). `RefinedSolver.add_geometry` takes the
+  same arguments for 2D polygons, before `build()`. Calls without `porosity` are unchanged, and
+  `add_porous` with ids written into `geometry` remains
+  ([docs/user-guide/porous-media.md](docs/user-guide/porous-media.md)).
 - A feature status page ([docs/feature-status.md](docs/feature-status.md)): the stable features, the
   experimental features and what is not included, each with the solver, the interface and the test
   that backs it.

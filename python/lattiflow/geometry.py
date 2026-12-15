@@ -181,10 +181,14 @@ def polygon(shape, vertices) -> np.ndarray:
     p = np.asarray(vertices, dtype=np.float64)
     if p.ndim != 2 or p.shape[1] != 2 or len(p) < 3:
         raise ValueError("vertices must have shape (n, 2) with n >= 3")
-    x, y = _centres(shape)
-    mask = np.zeros(shape, dtype=bool)
+    return _inside_polygon(p, *_centres(shape))
+
+
+def _inside_polygon(p, x, y):
+    """True where the points ``(x, y)`` (arrays that broadcast) are inside polygon ``p``."""
+    mask = np.zeros(np.broadcast(x, y).shape, dtype=bool)
     for (x0, y0), (x1, y1) in zip(p, np.roll(p, -1, axis=0)):
-        if y0 != y1:  # count the edges that a ray towards +x from the cell centre crosses
+        if y0 != y1:  # count the edges that a ray towards +x from the point crosses
             mask ^= ((y0 <= y) != (y1 <= y)) & (x < x0 + (y - y0) * (x1 - x0) / (y1 - y0))
     return mask
 
