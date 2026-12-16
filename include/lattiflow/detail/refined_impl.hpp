@@ -86,6 +86,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
   using Policy = Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>>;
   using Key = BlockKey;  // level, bx, by, bz
   using ValuesView = Kokkos::View<double***, Kokkos::LayoutRight, DeviceT>;  // (block, cell, comp)
+  using StateView = Kokkos::View<double***, Kokkos::LayoutLeft, DeviceT>;  // (cell, rho u_a, block)
   // Probe cells found in the block tree: per level, (output row, padded cell,
   // block) of the cells that level owns; probe series (sample, row, value).
   using WhereView = Kokkos::View<int* [3], Kokkos::LayoutRight, DeviceT>;
@@ -258,32 +259,154 @@ class RefinedKokkosSolver final : public RefinedSolver {
 
   void set_uniform(double rho, double ux, double uy, double uz) override {
     require_built("set_uniform");
-    if (D == 2) uz = 0.0;
+    fill_flow({}, rho, ux, uy, D == 2 ? 0.0 : uz);
+  }
+
+  void set_fields(const ScalarFn& rho, const VectorFn& u) override {
+    require_built("set_fields");
+    if (!rho || !u) throw std::invalid_argument("lattiflow::set_fields: empty function");
+    std::vector<StateView> cells;
+    for (int L = 0; L < num_levels(); ++L) {
+      std::vector<double> x, y, z;
+      cell_centres(L, x, y, z);
+      std::vector<double> r(x.size()), v(3 * x.size(), 0.0);
+      rho(x.size(), x.data(), y.data(), z.data(), r.data());
+      u(x.size(), x.data(), y.data(), z.data(), v.data());
+      StateView d("lattiflow::refined_init", Shape::cells, 4, levels_[L].nblocks);
+      auto h = Kokkos::create_mirror_view(d);
+      for (int b = 0; b < levels_[L].nblocks; ++b)
+        for (int p = 0; p < Shape::cells; ++p) {
+          const std::size_t k = std::size_t(b) * Shape::cells + p;
+          h(p, 0, b) = r[k];
+          for (int c = 0; c < D; ++c) h(p, 1 + c, b) = v[3 * k + c];
+        }
+      Kokkos::deep_copy(d, h);
+      cells.push_back(d);
+    }
+    fill_flow(cells, 1.0, 0.0, 0.0, 0.0);
+  }
+
+  // ---- full state ----------------------------------------------------------
+  // On the uniform grid of the finest level M: the stored populations f* (or h*)
+  // of the cell that owns each cell, not rescaled between levels.
+  std::vector<double> populations(int which) const override {
+    require_built("populations");
+    if (which >= 0) info(which, "populations");
+    const int M = num_levels() - 1, q = which < 0 ? S::Q : SS::Q;
+    const auto n = grid(M);
+    std::vector<double> out(std::size_t(n[0]) * n[1] * n[2] * q);
+    for (int L = 0; L <= M; ++L) {
+      const Level& l = levels_[L];
+      const auto g =
+          Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), which < 0 ? l.cur : l.sc[which].h);
+      for_each_sample(L, M, [&](int b, int r, std::size_t o, double) {
+        int x, y, z;
+        Shape::coords(r, x, y, z);
+        for (int i = 0; i < q; ++i) out[o * q + i] = g(Shape::index(x, y, z), i, b);
+      });
+    }
+    return out;
+  }
+
+  // Every padded cell gets the mean over the cells of the finest grid that it
+  // covers (halo cells too: the interface records are pulled from them).
+  void set_populations(const std::vector<double>& values, int which) override {
+    require_built("set_populations");
+    if (which >= 0) info(which, "set_populations");
+    const int M = num_levels() - 1, q = which < 0 ? S::Q : SS::Q;
+    const auto n = grid(M);
+    if (values.size() != std::size_t(n[0]) * n[1] * n[2] * q)
+      throw std::invalid_argument("lattiflow::set_populations: got " +
+                                  std::to_string(values.size()) + " values, expected nx*ny*nz*" +
+                                  std::to_string(q) + " on the finest level's grid (" +
+                                  std::to_string(n[0]) + ", " + std::to_string(n[1]) + ", " +
+                                  std::to_string(n[2]) + ")");
+    for (int L = 0; L <= M; ++L) {
+      Level& l = levels_[L];
+      const FView dst = which < 0 ? l.cur : l.sc[which].h;
+      auto h = Kokkos::create_mirror_view(dst);
+      const int m = 1 << (M - L), mz = D == 3 ? m : 1;
+      const auto nl = grid(L);
+      const double w = std::ldexp(1.0, -D * (M - L));
+      for (int b = 0; b < l.nblocks; ++b)
+        for (int p = 0; p < Shape::cells; ++p) {
+          const int c[3] = {p % kP - 1, (p / kP) % kP - 1, D == 3 ? p / (kP * kP) - 1 : 0};
+          int g[3] = {0, 0, 0};
+          for (int d = 0; d < D; ++d) g[d] = (l.coords[b][d] * kB + c[d] + nl[d]) % nl[d] * m;
+          const auto at = [&](int i, int j, int k) {
+            return &values[((std::size_t(g[0] + i) * n[1] + g[1] + j) * n[2] + g[2] + k) * q];
+          };
+          const double* first = at(0, 0, 0);
+          for (int a = 0; a < q; ++a) {
+            double mean = 0.0;  // of the differences: exact when the values are equal
+            for (int i = 0; i < m; ++i)
+              for (int j = 0; j < m; ++j)
+                for (int k = 0; k < mz; ++k) mean += w * (at(i, j, k)[a] - first[a]);
+            h(p, a, b) = Real(first[a] + mean);
+          }
+        }
+      Kokkos::deep_copy(dst, h);
+    }
+    if (which < 0) {
+      state_force_ = buoyancy();  // the outputs read f* with the force set now
+      sync_sponge_state();
+      init_moments();
+    } else {
+      for (int L = 0; L <= M; ++L) scalar_from_populations(L, which);
+      init_scalar_moments(which);
+    }
+  }
+
+  void set_tau(double tau_0) override {
+    if (!(tau_0 > 0.5))
+      throw std::invalid_argument("lattiflow::set_tau: tau must be > 0.5 (got " +
+                                  std::to_string(tau_0) + ")");
+    cfg_.tau = tau_0;
+    for (int L = 0; L < num_levels(); ++L) levels_[L].omega = Real(1.0 / tau(L));
+  }
+
+  void set_scalar_diffusivity(int s, double diffusivity) override {
+    if (!(diffusivity > 0.0))
+      throw std::invalid_argument("lattiflow::set_scalar_diffusivity: diffusivity must be > 0");
+    info(s, "set_scalar_diffusivity");
+    scalars_[s].diffusivity = diffusivity;
+  }
+
+  // Both population buffers of every level at the equilibrium of (rho, u):
+  // uniform, or per padded cell of each level when `cells` is not empty. Starts
+  // the run again (time step 0).
+  void fill_flow(const std::vector<StateView>& cells, double rho0, double ux0, double uy0,
+                 double uz0) {
+    const bool per_cell = !cells.empty();
     for (int L = 0; L < num_levels(); ++L) {
       Level& l = levels_[L];
       FView a = l.cur, b = l.old;
       const FlagView flags = l.flags;
+      const StateView in = per_cell ? cells[L] : StateView();
       // The outputs read the stored f* as rho u = j* - F/2: store
       // f^eq(rho, u + F/(2 rho)) in fluid cells (as fields.hpp fill_uniform),
       // with the level's body force F (buoyancy and IBM forces not included).
       // Porous cells: j* = rho u (1 - a - b |u|) + eps F/2 (fields.hpp
       // add_half_force, with the level's viscosity and permeability).
-      const double scale = std::ldexp(0.5, -L) / rho;
-      const double hx = force_[0] * scale, hy = force_[1] * scale, hz = force_[2] * scale;
+      const double half = std::ldexp(0.5, -L), f0 = force_[0], f1 = force_[1], f2 = force_[2];
       const TableView table = table_;
       const double lev = std::ldexp(1.0, -L), nu = (tau(L) - 0.5) / 3.0;
-      const double um = std::sqrt(ux * ux + uy * uy + uz * uz);
       Kokkos::parallel_for(
           "lattiflow::refined_fill", Policy(0, Shape::cells * l.nblocks),
           KOKKOS_LAMBDA(const index_t idx) {
             const int blk = idx / Shape::cells, p = idx - blk * Shape::cells;
             const CellId id = flags(p, blk);
             const bool fluid = !is_boundary(id) && id < kFirstPorousId;
+            const double rho = per_cell ? in(p, 0, blk) : rho0, scale = half / rho;
+            const double ux = per_cell ? in(p, 1, blk) : ux0, uy = per_cell ? in(p, 2, blk) : uy0,
+                         uz = per_cell ? in(p, 3, blk) : uz0;
+            const double hx = f0 * scale, hy = f1 * scale, hz = f2 * scale;
             double vx = fluid ? ux + hx : ux, vy = fluid ? uy + hy : uy,
                    vz = fluid ? uz + hz : uz;
             if (id >= kFirstPorousId) {
               const auto e = table(id);
               const double eps = e.porosity;
+              const double um = Kokkos::sqrt(ux * ux + uy * uy + uz * uz);
               const double keep =
                   1.0 - 0.5 * eps * (nu * double(e.inv_k) * lev * lev + double(e.fe) * lev * um);
               vx = ux * keep + eps * hx;
@@ -310,6 +433,10 @@ class RefinedKokkosSolver final : public RefinedSolver {
               if (is_boundary(id) || id >= kFirstPorousId || !(sig > 0.0)) return;
               double ut[3];
               src.sponge.target(p, blk, 0, ut);
+              const double rho = per_cell ? in(p, 0, blk) : rho0, scale = half / rho;
+              const double ux = per_cell ? in(p, 1, blk) : ux0, uy = per_cell ? in(p, 2, blk) : uy0,
+                           uz = per_cell ? in(p, 3, blk) : uz0;
+              const double hx = f0 * scale, hy = f1 * scale, hz = f2 * scale;
               const double vx = ux + hx - 0.5 * sig * (ux - ut[0]);
               const double vy = uy + hy - 0.5 * sig * (uy - ut[1]);
               const double vz = uz + hz - 0.5 * sig * (uz - ut[2]);
@@ -559,8 +686,51 @@ class RefinedKokkosSolver final : public RefinedSolver {
     Kokkos::fence();
   }
 
+  // Brinkman drag -alpha rho u: the force of a sponge layer with target velocity
+  // zero that relaxes no scalar, so it is stored as one (Level::sponge).
+  void set_brinkman(const ScalarFn& alpha) override {
+    require_built("set_brinkman");
+    if (!alpha) throw std::invalid_argument("lattiflow::set_brinkman: empty function");
+    if (sponge_on() && !brinkman_)
+      throw std::logic_error("lattiflow::set_brinkman: a Brinkman field cannot be combined with a "
+                             "sponge layer (set_sponge)");
+    const std::vector<std::vector<double>> a = eval_cells(alpha);
+    for (const auto& l : a)
+      for (double v : l)
+        if (!(v >= 0.0) || !std::isfinite(v))
+          throw std::invalid_argument("lattiflow::set_brinkman: alpha must be finite and >= 0");
+    brinkman_ = any_nonzero(a);
+    for (int L = 0; L < num_levels(); ++L) {
+      levels_[L].sponge = {};
+      if (brinkman_)
+        levels_[L].sponge.sig =
+            to_cells(L, a[L], std::ldexp(1.0, -L), "lattiflow::refined_brinkman");
+    }
+    for (double& u : sponge_u_) u = 0.0;
+    Kokkos::fence();
+  }
+
+  std::vector<double> brinkman(int M) const override {
+    require_built("brinkman");
+    const auto n = grid(M);
+    std::vector<double> out(std::size_t(n[0]) * n[1] * n[2], 0.0);
+    for (int L = 0; brinkman_ && L < num_levels(); ++L) {
+      const auto sig =
+          Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), levels_[L].sponge.sig);
+      for_each_sample(L, M, [&](int b, int r, std::size_t o, double wgt) {
+        int x, y, z;
+        Shape::coords(r, x, y, z);
+        out[o] += wgt * std::ldexp(double(sig(Shape::index(x, y, z), b)), L);
+      });
+    }
+    return out;
+  }
+
   void set_sponge(const RefinedSponge& sp) override {
     require_built("set_sponge");
+    if (brinkman_)
+      throw std::logic_error("lattiflow::set_sponge: a sponge layer cannot be combined with a "
+                             "Brinkman field (set_brinkman)");
     const int ns = int(scalars_.size());
     std::vector<std::vector<double>> rate;
     if (sp.rate) rate = eval_cells(sp.rate);
@@ -1410,9 +1580,12 @@ class RefinedKokkosSolver final : public RefinedSolver {
   // run() without the fences and the bookkeeping of finish_run().
   // The default BGK without LES runs the plain collide() (BgkOnly).
   void advance(int steps) {
+    if (brinkman_ && next_porous_ > kFirstPorousId)
+      throw std::logic_error("lattiflow::run: set_brinkman() does not support porous zones "
+                             "(add_porous)");
     if (sponge_on() && ibm_.num_bodies() > 0)
-      throw std::logic_error("lattiflow::run: sponge layers (set_sponge) cannot be combined with "
-                             "immersed (IBM) bodies yet");
+      throw std::logic_error("lattiflow::run: sponge layers (set_sponge) and Brinkman fields "
+                             "(set_brinkman) cannot be combined with immersed (IBM) bodies yet");
     if (steps > 0) state_force_ = buoyancy();  // the force of the last step, for the outputs
     if (steps > 0) sync_sponge_state();
     const bool general = has_boundaries_ || force_[0] != 0.0 || force_[1] != 0.0 ||
@@ -2058,6 +2231,38 @@ class RefinedKokkosSolver final : public RefinedSolver {
     Kokkos::fence();
   }
 
+  // The value C of scalar s in every padded cell of level L from its stored
+  // populations: sum_i h*_i, with a source term C + Q/2 = sum_i h*_i solved for C
+  // (fields.hpp scalar_from_populations).
+  void scalar_from_populations(int L, int s) {
+    const Level& l = levels_[L];
+    const FView g = l.cur, h = l.sc[s].h, none;
+    const CView c = l.sc[s].c;
+    const FlagView f = l.flags;
+    const TableView t = table_;
+    const ScalarsT sc = scalars_for(L, true, true);  // the force of the stored populations
+    const SrcT src = sources(L), out = sources(L, true);
+    const Real fx = sc.buoy.f0[0], fy = sc.buoy.f0[1], fz = sc.buoy.f0[2];
+    const double nu = (tau(L) - 0.5) / 3.0, lv = std::ldexp(1.0, -L);
+    const auto ib = ibm_.field(L);
+    Kokkos::parallel_for(
+        "lattiflow::refined_scalar_from_populations", Policy(0, Shape::cells * l.nblocks),
+        KOKKOS_LAMBDA(const index_t idx) {
+          const int b = idx / Shape::cells, p = idx - b * Shape::cells;
+          Real m = 0;
+          for (int i = 0; i < SS::Q; ++i) m += h(p, i, b);
+          if (src.scalar.on[s] && !is_boundary(f(p, b))) {
+            double r[3], v[3];
+            block_cell_values<S, SS>(g, none, f, t, sc, fx, fy, fz, nu, lv, 0, p, b, r);
+            block_cell_values<S, SS>(g, none, f, t, sc, fx, fy, fz, nu, lv, 1, p, b, v, ib, out);
+            m = src.scalar.value_post(s, p, b, 0, Real(r[0] * v[0]), Real(r[0] * v[1]),
+                                      Real(r[0] * v[2]), m);
+          }
+          c(p, b) = m;
+        });
+    Kokkos::fence();
+  }
+
   // The stored populations of a scalar with a source term hold sum_i h*_i =
   // C + Q/2. When its source changes from `before` to `after` they are shifted
   // by (Q_after - Q_before) / 2, so that the value C (kept in c) does not jump
@@ -2112,6 +2317,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
   // Uniform target velocity of the sponge (set_sponge), now and with the
   // stored populations (see Level::sponge_state).
   double sponge_u_[3] = {0.0, 0.0, 0.0}, sponge_u_state_[3] = {0.0, 0.0, 0.0};
+  bool brinkman_ = false;  // Level::sponge holds a Brinkman field (set_brinkman)
   RefinedIbm<S, Exec, Real, B> ibm_;  // immersed bodies (refined_ibm.hpp)
   std::array<double, 3> gravity_{0.0, 0.0, 0.0};
   std::vector<ScalarInfo> scalars_;

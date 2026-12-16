@@ -80,6 +80,8 @@ using VectorFn = std::function<void(std::size_t n, const double* x, const double
 // (dim, nx, ny, nz) like Solver::velocity().
 ScalarFn level0_field(std::vector<double> values, std::array<int, 3> shape);
 VectorFn level0_vector_field(const std::vector<double>& values, std::array<int, 3> shape, int dim);
+// The same without interpolation: the value of the level-0 cell that holds the point.
+ScalarFn level0_cells(std::vector<double> values, std::array<int, 3> shape);
 
 // Source term of a scalar on a refined grid, as ScalarSource: rate and
 // velocity are per level-0 time step. field: the per-cell part as a function
@@ -153,8 +155,31 @@ class RefinedSolver {
   // geometry may be empty (all fluid).
   virtual void build(const GeometryFn& geometry, const Refinement& refinement) = 0;
   virtual void set_uniform(double rho, double ux, double uy, double uz = 0.0) = 0;
+  // Solver::set_fields: equilibrium of per-cell fields, given as functions of
+  // position evaluated at the cell centres of every level. Restarts the run
+  // (time step 0). The second form takes the arrays of Solver on the level-0
+  // grid: every cell of every level gets the value of the level-0 cell that
+  // holds its centre (no interpolation, level0_cells).
+  virtual void set_fields(const ScalarFn& rho, const VectorFn& u) = 0;
+  void set_fields(const std::vector<double>& rho, const std::vector<double>& u);
   // Body force per unit volume in level-0 lattice units (scaled per level).
   virtual void set_body_force(double fx, double fy, double fz = 0.0) = 0;
+
+  // ---- full state ----------------------------------------------------------
+  // Solver::populations() / set_populations() on the uniform grid of the finest
+  // level, shape (NX, NY, NZ, q): each cell shows the populations of the cell
+  // that owns it, as stored (post-collision, not rescaled between levels).
+  // Setting gives every cell the mean over the grid cells it covers, so the
+  // values read back are the values set. With one level this restores a state.
+  // With more, the records of the level interfaces are not in the array: they
+  // are derived from it, and the run continues close to, not exactly as, the
+  // one it was read from (use save_checkpoint() for that).
+  virtual std::vector<double> populations(int field = -1) const = 0;
+  virtual void set_populations(const std::vector<double>& values, int field = -1) = 0;
+  // Change the relaxation time / a scalar's diffusivity between runs: level-0
+  // values, as in Config and add_scalar(); every level follows.
+  virtual void set_tau(double tau) = 0;
+  virtual void set_scalar_diffusivity(int s, double diffusivity) = 0;
 
   // ---- time stepping -----------------------------------------------------
   virtual void run(int steps) = 0;  // level-0 time steps
@@ -222,6 +247,16 @@ class RefinedSolver {
   // centres).
   void set_scalar_source(int s, const ScalarSource& source);
   void set_sponge(const Sponge& sponge);
+
+  // Solver::set_brinkman: the drag -alpha rho u, alpha >= 0 per level-0 time
+  // step (level L uses 2^-L alpha per step of its own), as a function of
+  // position or as an array on the level-0 grid (finer cells interpolate it
+  // linearly, as set_sponge). It may cross a level interface and works with
+  // every collision model and with scalars; not with a sponge, porous zones or
+  // immersed (IBM) bodies. Not part of a checkpoint. All zeros: removed.
+  virtual void set_brinkman(const ScalarFn& alpha) = 0;
+  void set_brinkman(const std::vector<double>& alpha);
+  virtual std::vector<double> brinkman(int level) const = 0;  // zeros if never set
 
   // ---- zero-copy views, one level at a time (for CuPy / PyTorch) ----------
   // device_populations(level, field): the stored populations of every block

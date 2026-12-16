@@ -70,6 +70,23 @@ lattiflow::ScalarFn refined_field(const lattiflow::RefinedSolver& sim, nb::objec
   return lattiflow::level0_field(to_vector(nb::cast<FlatIn<double>>(field)), {c.nx, c.ny, c.nz});
 }
 
+// A velocity function of RefinedSolver: called with (x, y, z) arrays, returns
+// dim * n values (component by component).
+lattiflow::VectorFn refined_velocity(nb::callable cb, int dim, const char* what) {
+  return [cb, dim, what](std::size_t n, const double* x, const double* y, const double* z,
+                         double* u) {
+    nb::object r = cb(to_numpy(std::vector<double>(x, x + n)),
+                      to_numpy(std::vector<double>(y, y + n)),
+                      to_numpy(std::vector<double>(z, z + n)));
+    auto a = nb::cast<FlatIn<double>>(r);
+    if (a.shape(0) != std::size_t(dim) * n)
+      throw std::invalid_argument(std::string(what) + " returned " + std::to_string(a.shape(0)) +
+                                  " values for " + std::to_string(n) + " points; expected dim * n");
+    for (std::size_t k = 0; k < n; ++k)
+      for (int c = 0; c < 3; ++c) u[3 * k + c] = c < dim ? a.data()[c * n + k] : 0.0;
+  };
+}
+
 // Objective of Solver.objective()/adjoint() from (possibly empty) flat arrays.
 lattiflow::Objective make_objective(const FlatIn<double>& a, const FlatIn<double>& b,
                                     const FlatIn<double>& c, const FlatIn<double>& ut,
@@ -1102,6 +1119,20 @@ NB_MODULE(_core, m) {
            [](PyRefined& p, double rho, double ux, double uy, double uz) {
              p.s().set_uniform(rho, ux, uy, uz);
            })
+      .def("set_fields",  // two functions of (x, y, z) arrays
+           [](PyRefined& p, nb::callable rho, nb::callable u) {
+             p.s().set_fields(refined_field(p.s(), rho),
+                              refined_velocity(u, p.s().dim(), "the velocity"));
+           })
+      .def("populations", [](const PyRefined& p, int field) { return to_numpy(p.s().populations(field)); })
+      .def("set_populations", [](PyRefined& p, const FlatIn<double>& v,
+                                 int field) { p.s().set_populations(to_vector(v), field); })
+      .def("set_tau", [](PyRefined& p, double tau) { p.s().set_tau(tau); })
+      .def("set_scalar_diffusivity",
+           [](PyRefined& p, int s, double d) { p.s().set_scalar_diffusivity(s, d); })
+      .def("set_brinkman",
+           [](PyRefined& p, nb::object alpha) { p.s().set_brinkman(refined_field(p.s(), alpha)); })
+      .def("brinkman", [](const PyRefined& p, int level) { return to_numpy(p.s().brinkman(level)); })
       .def("set_body_force",
            [](PyRefined& p, double fx, double fy, double fz) { p.s().set_body_force(fx, fy, fz); })
       .def(
@@ -1160,20 +1191,8 @@ NB_MODULE(_core, m) {
              const int dim = p.s().dim();
              if (velocity_field.is_none()) {
              } else if (nb::isinstance<nb::callable>(velocity_field)) {
-               nb::callable cb = nb::cast<nb::callable>(velocity_field);
-               sp.velocity_field = [cb, dim](std::size_t n, const double* x, const double* y,
-                                             const double* z, double* u) {
-                 nb::object r = cb(to_numpy(std::vector<double>(x, x + n)),
-                                   to_numpy(std::vector<double>(y, y + n)),
-                                   to_numpy(std::vector<double>(z, z + n)));
-                 auto a = nb::cast<FlatIn<double>>(r);
-                 if (a.shape(0) != std::size_t(dim) * n)
-                   throw std::invalid_argument("the target velocity returned " +
-                                               std::to_string(a.shape(0)) + " values for " +
-                                               std::to_string(n) + " points; expected dim * n");
-                 for (std::size_t k = 0; k < n; ++k)
-                   for (int c = 0; c < 3; ++c) u[3 * k + c] = c < dim ? a.data()[c * n + k] : 0.0;
-               };
+               sp.velocity_field = refined_velocity(nb::cast<nb::callable>(velocity_field), dim,
+                                                    "the target velocity");
              } else {
                const lattiflow::Config& c = p.s().config();
                sp.velocity_field = lattiflow::level0_vector_field(
@@ -1198,9 +1217,6 @@ NB_MODULE(_core, m) {
              bool single, std::array<double, 3> spacing, std::array<double, 3> origin,
              double time) {
             const lattiflow::VtkOptions o = make_vtk_options(fields, single, spacing, origin);
-            if (!o.extra.empty())
-              throw std::invalid_argument("unknown VTK field '" + o.extra[0] +
-                                          "' (refined grids: density, velocity, pressure, cell_id, scalar)");
             return lattiflow::write_vtk(p.s(), path, o, time);
           },
           "path"_a, "fields"_a, "single"_a, "spacing"_a, "origin"_a, "time"_a);
