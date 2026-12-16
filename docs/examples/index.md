@@ -468,10 +468,13 @@ Source: [examples/ecs_onset.py](../../examples/ecs_onset.py)
 
 The steady wake of a cylinder at Re = 100 by Newton–Krylov and its leading
 eigenvalues by Arnoldi (about 7 min on a GPU with CuPy); the second script
-draws the figure from the run's output. `Solver`.
+draws the figure from the run's output. `--refine 1` puts the fine cells only
+around the cylinder and its wake ([ECS guide, §4.7](../ecs-guide.md#47-validation)).
+`Solver`.
 
 ```bash
 python examples/ecs_cylinder.py --diameter 20 --modes 10
+python examples/ecs_cylinder.py --diameter 32 --refine 1 --period 2
 python examples/ecs_cylinder_mode.py --D 20
 ```
 :::{card-footer}

@@ -177,7 +177,7 @@ The C++ interface gives no notice.
 |---|---|---|---|---|
 | VTK output (`.vti`, `.pvd`) | uniform, MPI | C++, Python | `test_vtk.py`, `test_mpi.cpp` | Under MPI rank 0 writes one file. |
 | VTK output for refined grids (`.vtm`) | refined | C++, Python | `test_refined.py`, `test_refined_state.py` | With derived fields (`extra=`). |
-| Restart in memory (`populations`, `set_populations`) | uniform, refined, MPI | C++, Python | `test_python.py`, `test_refined_state.cpp`, `test_refined_state.py` | Refined grids: exact on one level; with more levels the run goes on close to the first one (the values exchanged between levels are derived again). |
+| Restart in memory (`populations`, `set_populations`) | uniform, refined, MPI | C++, Python | `test_python.py`, `test_refined_state.cpp`, `test_refined_state.py` | Refined grids: exact on one level; with more levels the run goes on close to the first one (the values exchanged between levels are derived again), and exactly with `interface_records` and `set_interface_records`. |
 | Checkpoint and restart (`save_checkpoint`, `load_checkpoint`) | uniform, refined, MPI | C++, Python | `test_checkpoint.cpp`, `test_checkpoint.py`, `test_mpi.cpp` | With MPI the restart needs the same number of ranks. |
 | Run manager (`lattiflow.runner`): schedules, callbacks, progress lines, blow-up check, VTK and NumPy output on a schedule, checkpoints with rotation, pickup, wall-clock limit | uniform, refined | Python | `test_runner.py` | Tested on the CPU with `Solver`, `RefinedSolver` and `Simulation` in 2D; the GPU cases of the test run only on a build with CUDA. The steps of a wall-clock schedule depend on the machine. A pickup does not restore what callbacks hold in Python, and the `.pvd` file of a `VtkSeries` lists the snapshots of the last job only. No time-averaged output; no NetCDF. |
 | HDF5 output with an XDMF file for ParaView (`runner.H5Series`, `runner.load_h5`): one file per run, file and snapshot attributes, gzip compression, appending after a pickup | uniform, refined | Python | `test_runner_h5.py` | Needs `h5py` (`pip install "lattiflow[io]"`). Serial; no MPI. A refined grid is stored resampled on the uniform grid of its finest level, without the levels and blocks. Tested on the CPU with `Solver`, `Simulation` and `RefinedSolver` in 2D and 3D. The XDMF files of the four `Solver` and `Simulation` cases were opened in ParaView 6.2.0-RC1 with both of its XDMF readers, and the values read there equal the solver's; this check is not part of the automatic tests. A job killed while a snapshot is written can damage the file. |
@@ -211,11 +211,11 @@ The C++ interface gives no notice.
 
 | Feature | Solver | Interface | Backed by | Limits |
 |---|---|---|---|---|
-| Newton–Krylov search for steady states, 2D | uniform | Python | `test_ecs.py`; script `examples/ecs_cylinder.py` | Needs SciPy. |
-| Arnoldi stability of steady states, 2D | uniform | Python | `test_ecs.py`; scripts `docs/ecs/onset_rbc.py`, `examples/ecs_cylinder.py` | |
+| Newton–Krylov search for steady states, 2D | uniform, refined | Python | `test_ecs.py`, `test_ecs_refined.py`; script `examples/ecs_cylinder.py` (`--refine`) | Needs SciPy. Refined grids: not with the convective outlet (`"outflow"`). |
+| Arnoldi stability of steady states, 2D | uniform, refined | Python | `test_ecs.py`, `test_ecs_refined.py`; scripts `docs/ecs/onset_rbc.py`, `examples/ecs_cylinder.py` | |
 | Periodic orbits, 2D | uniform | Python | `test_ecs.py`; script `examples/ecs_cylinder_orbit.py` | |
-| Travelling waves and symmetries (shift, reflection), 2D | uniform | Python | `test_ecs.py` | |
-| Continuation in a parameter, 2D | uniform | Python | `test_ecs.py`; script `docs/ecs/cylinder_branches.py` | A branch stops at a fold. Bifurcations are not detected. |
+| Travelling waves and symmetries (shift, reflection), 2D | uniform, refined | Python | `test_ecs.py`, `test_ecs_refined.py` | Refined grids: only where the refinement has the symmetry; the operators are tested, no travelling wave was computed. |
+| Continuation in a parameter, 2D | uniform, refined | Python | `test_ecs.py`, `test_ecs_refined.py`; script `docs/ecs/cylinder_branches.py` | A branch stops at a fold. Bifurcations are not detected. |
 
 ### Adjoint
 
