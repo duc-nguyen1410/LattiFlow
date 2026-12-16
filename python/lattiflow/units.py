@@ -976,11 +976,13 @@ class Simulation:
         changes nothing."""
         if self._refined:
             level = self._level(level)
-            return self._cells(self.solver.scalar(self._scalar_index(i), level), level)
-        self._level(level)
-        c = self.solver.scalar(self._scalar_index(i))[self._inner]
+            c = self._cells(self.solver.scalar(self._scalar_index(i), level), level)
+        else:
+            self._level(level)
+            level = None
+            c = self.solver.scalar(self._scalar_index(i))[self._inner]
         if total and i in self._background:
-            for axis, (g, x) in enumerate(zip(self._background[i], self.coordinates())):
+            for axis, (g, x) in enumerate(zip(self._background[i], self.coordinates(level))):
                 c = c + (g * x).reshape([-1 if a == axis else 1 for a in range(self.dim)])
         return c
 
