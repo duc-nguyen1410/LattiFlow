@@ -1090,7 +1090,7 @@ The ECS layer is Python only (numpy, scipy; CuPy optional). It works with any
 
 ```python
 import numpy as np
-import lattiflow
+import lattiflow as lf
 from lattiflow import ecs
 
 sim = ...                                   # any Solver, precision="double"

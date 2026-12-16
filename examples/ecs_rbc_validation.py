@@ -20,7 +20,7 @@ import time
 
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 from progress import run
 from lattiflow import ecs
 
@@ -42,7 +42,7 @@ logging.getLogger("lattiflow.ecs").setLevel(logging.WARNING)
 
 
 def box(ra, seed=3):
-    s = lattiflow.Solver((nx, ny), tau=args.tau, device=args.device, precision="double")
+    s = lf.Solver((nx, ny), tau=args.tau, device=args.device, precision="double")
     hot, cold = s.add_boundary("wall", scalar=1.0), s.add_boundary("wall", scalar=0.0)
     ids = np.zeros((nx, ny), np.uint8)
     ids[:, 0], ids[:, -1] = hot, cold

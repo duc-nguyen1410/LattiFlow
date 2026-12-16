@@ -1,7 +1,7 @@
 # BGK (the default): a lid-driven cavity, Re = U N / nu = 0.1 * 128 / 0.0333 = 384.
-import lattiflow
+import lattiflow as lf
 
-sim = lattiflow.Solver((128, 128), tau=0.6)            # collision="bgk" is the default
+sim = lf.Solver((128, 128), tau=0.6)                   # collision="bgk" is the default
 lid = sim.add_boundary("wall", velocity=(0.1, 0.0))
 wall = sim.add_boundary("wall")
 ids = sim.geometry

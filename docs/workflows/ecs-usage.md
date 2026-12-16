@@ -20,7 +20,7 @@ Guide with derivations, validations and pitfalls: [docs/ecs-guide.md](../ecs-gui
 
 ```python
 import numpy as np
-import lattiflow
+import lattiflow as lf
 from lattiflow import ecs
 
 sim = ...                                  # any lattiflow.Solver, set up as usual

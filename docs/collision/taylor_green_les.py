@@ -27,7 +27,7 @@ CASES = [("BGK", "bgk", 0.0), ("TRT, Λ = 3/16", "trt", 0.0), ("MRT, Λ = 3/16",
 
 
 def energy_history(collision, cs, samples=80):
-    import lattiflow
+    import lattiflow as lf
     k = 2 * np.pi / N
     x = np.arange(N) * k
     X, Y, Z = np.meshgrid(x, x, x, indexing="ij")
@@ -35,7 +35,7 @@ def energy_history(collision, cs, samples=80):
     u[0] = U * np.sin(X) * np.cos(Y) * np.cos(Z)
     u[1] = -U * np.cos(X) * np.sin(Y) * np.cos(Z)
     rho = 1 + 3 * U * U / 16 * (np.cos(2 * X) + np.cos(2 * Y)) * (np.cos(2 * Z) + 2)
-    s = lattiflow.Solver((N, N, N), tau=TAU, device="auto", collision=collision, smagorinsky=cs)
+    s = lf.Solver((N, N, N), tau=TAU, device="auto", collision=collision, smagorinsky=cs)
     s.set_fields(rho, u)
     steps = int(round(T_END / (U * k)))
     e0 = 0.5 * np.mean(np.sum(u * u, axis=0))

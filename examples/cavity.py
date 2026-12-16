@@ -31,7 +31,7 @@ import re
 
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 from lattiflow import runner, viz
 
 p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -45,12 +45,12 @@ args = p.parse_args()
 Re = args.reynolds
 nu = 1.0 / Re                    # viscosity: the coefficient in front of lap u
 
-# length, velocity, density: the reference length (the side of the cavity), the largest
+# ref_length, ref_velocity, density: the reference length (the side of the cavity), the largest
 # speed expected (the lid speed; it fixes the time step) and the density, in the units chosen.
-sim = lattiflow.Simulation((1.0, 1.0), length=1.0, cells=args.cells, velocity=1.0,
-                           viscosity=nu, density=1.0,
-                           periodic=(False, False),         # four walls
-                           device=args.device, precision=args.precision)
+sim = lf.Simulation((1.0, 1.0), ref_length=1.0, cells=args.cells, ref_velocity=1.0,
+                    viscosity=nu, density=1.0,
+                    periodic=(False, False),                # four walls
+                    device=args.device, precision=args.precision)
 sim.set_boundary("y+", "wall", velocity=(1.0, 0.0))         # the lid; the other faces rest
 print(sim)
 

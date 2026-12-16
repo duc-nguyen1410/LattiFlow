@@ -52,11 +52,11 @@ log = logging.getLogger("branches")
 def cylinder(D, re):
     """Solver of the nekecs domain with D cells per diameter at Re = U D / nu;
     returns it and the probe cell 3 D behind the cylinder on the centreline."""
-    import lattiflow
+    import lattiflow as lf
     x0, x1, h = -14.5, 44.5, 24.5
     nx, ny = round((x1 - x0) * D), round(2 * h * D)
     cx, cy = -x0 * D, h * D
-    s = lattiflow.Solver((nx, ny), tau=3 * U * D / re + 0.5, device=rbc_box.device(), precision="double")
+    s = lf.Solver((nx, ny), tau=3 * U * D / re + 0.5, device=rbc_box.device(), precision="double")
     far = s.add_boundary("velocity", velocity=(U, 0))
     outlet = s.add_boundary("pressure", density=1.0)
     ids = np.zeros((nx, ny), np.uint8)
@@ -64,7 +64,7 @@ def cylinder(D, re):
     ids[0, :] = far
     ids[-1, 1:-1] = outlet
     s.geometry = ids
-    s.add_geometry(lattiflow.circle((cx, cy), D / 2), method="interpolated")
+    s.add_geometry(lf.circle((cx, cy), D / 2), method="interpolated")
     s.set_uniform(1.0, (U, 0))
     return s, (int(cx + 3 * D), int(cy))
 

@@ -15,7 +15,7 @@ import os
 
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SIGMAS = [1.0, 0.995, 0.98, 0.9, 0.5, 0.0]
@@ -23,7 +23,7 @@ SIGMAS = [1.0, 0.995, 0.98, 0.9, 0.5, 0.0]
 
 def tgv3d(sigma, N=32, U=0.1, Re=19200, checks=(5, 10, 20)):
     tau = 0.5 + 3 * U * N / Re
-    s = lattiflow.Solver((N, N, N), tau=tau, device="auto", collision="hrr", hrr_sigma=sigma)
+    s = lf.Solver((N, N, N), tau=tau, device="auto", collision="hrr", hrr_sigma=sigma)
     k = 2 * np.pi / N
     X, Y, Z = np.meshgrid(*(np.arange(N) * k,) * 3, indexing="ij")
     u = np.zeros((3, N, N, N))
@@ -42,7 +42,7 @@ def tgv3d(sigma, N=32, U=0.1, Re=19200, checks=(5, 10, 20)):
 
 def tg2d_error(sigma, N, tau=0.8):
     U = 0.64 / N
-    s = lattiflow.Solver((N, N), tau=tau, device="auto", collision="hrr", hrr_sigma=sigma)
+    s = lf.Solver((N, N), tau=tau, device="auto", collision="hrr", hrr_sigma=sigma)
     nu, k = s.viscosity, 2 * np.pi / N
     X, Y = np.meshgrid(np.arange(N) * k, np.arange(N) * k, indexing="ij")
     u = np.stack([-U * np.cos(X) * np.sin(Y), U * np.sin(X) * np.cos(Y)])

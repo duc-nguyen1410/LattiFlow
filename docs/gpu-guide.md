@@ -1001,11 +1001,11 @@ some launch parameters, was not tried.
 ### 10.1 Python
 
 ```python
-import lattiflow, numpy as np
+import lattiflow as lf, numpy as np
 
-lattiflow.initialize(num_threads=4)            # CPU threads (optional); before the first Solver
-sim = lattiflow.Solver((1024, 1024), lattice="D2Q9", tau=0.6,
-                       device="gpu", precision="single")
+lf.initialize(num_threads=4)                   # CPU threads (optional); before the first Solver
+sim = lf.Solver((1024, 1024), lattice="D2Q9", tau=0.6,
+                device="gpu", precision="single")
 sim.set_uniform(1.0, u=(0.05, 0.0))
 
 sim.run(10_000)                                # one call, many steps

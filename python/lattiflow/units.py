@@ -3,12 +3,12 @@
 :class:`Solver` works in lattice units (cell size 1, time step 1, density 1).
 This module puts a front end over it::
 
-    import lattiflow
+    import lattiflow as lf
 
     # water between two plates 1 mm apart, 4 mm long, about 1 cm/s
-    sim = lattiflow.Simulation(size=(4e-3, 1e-3), length=1e-3, cells=32,
-                               velocity=0.01, viscosity=1e-6, density=1000.0,
-                               periodic=(True, False))
+    sim = lf.Simulation(size=(4e-3, 1e-3), ref_length=1e-3, cells=32,
+                        ref_velocity=0.01, viscosity=1e-6, density=1000.0,
+                        periodic=(True, False))
     sim.set_body_force(pressure_gradient=(80.0, 0.0))    # Pa/m
     sim.run(time=2.0)                                     # seconds
     u = sim.velocity()                                    # m/s
@@ -289,22 +289,25 @@ class Simulation:
     size : (Lx, Ly) or (Lx, Ly, Lz)
         The other way to give the domain: its side lengths (m), with the
         corner at 0 on every axis. Give either ``size`` or ``x, y[, z]``.
-    length : float
+    ref_length : float
         Reference length (m), e.g. a channel height or a body diameter: the
         length that ``cells`` resolves and that the Reynolds number uses.
+        ``length`` is the older name of the same argument.
     cells : int
-        Number of cells across ``length``: the resolution. The cell size is
-        ``length / cells`` (m) and every side of ``size`` must be a whole
+        Number of cells across ``ref_length``: the resolution. The cell size is
+        ``ref_length / cells`` (m) and every side of ``size`` must be a whole
         number of cells.
-    velocity : float
+    ref_velocity : float
         Reference velocity (m/s): a typical or the largest speed you expect.
-        It fixes the time step; it does not drive the flow.
+        It fixes the time step; it does not drive the flow. ``velocity`` is the
+        older name of the same argument.
     viscosity : float
         Kinematic viscosity (m²/s).
     density : float
-        Density of the fluid (kg/m³).
+        Density of the fluid (kg/m³), default 1. It scales pressures and
+        forces; the velocity does not depend on it.
     lattice_velocity : float
-        ``velocity`` in lattice units (no unit), default 0.05; see
+        ``ref_velocity`` in lattice units (no unit), default 0.05; see
         :meth:`Units.from_flow`.
     periodic : sequence of bool, optional
         For each axis, whether the flow leaving one side enters at the other.
@@ -317,7 +320,7 @@ class Simulation:
         size, level 2 halves it again, and so on; each level also halves its
         time step, so the viscosity and the velocities are the same
         everywhere. ``cells`` then counts the cells of the coarsest level
-        (level 0) across ``length``. The grid is made of blocks of 16 coarse
+        (level 0) across ``ref_length``. The grid is made of blocks of 16 coarse
         cells per edge and every block that a box touches is refined, so the
         refined region is the box rounded outwards to blocks; ``print(sim)``
         shows the region of each level. Without ``refine`` (default) the grid
@@ -374,11 +377,19 @@ class Simulation:
     """
 
     def __init__(self, size=None, length: float = None, cells: int = None,
-                 velocity: float = None, viscosity: float = None, density: float = None,
+                 velocity: float = None, viscosity: float = None, density: float = 1.0,
                  lattice_velocity: float = 0.05, periodic=None, *, x=None, y=None, z=None,
+                 ref_length: float = None, ref_velocity: float = None,
                  refine=None, background_velocity=None, **solver_options):
-        missing = [k for k, v in (("length", length), ("cells", cells), ("velocity", velocity),
-                                  ("viscosity", viscosity), ("density", density)) if v is None]
+        for new, a, old, b in (("ref_length", ref_length, "length", length),
+                               ("ref_velocity", ref_velocity, "velocity", velocity)):
+            if a is not None and b is not None:
+                raise TypeError(f"give {new} or {old}, not both: they are the same argument")
+        length = length if ref_length is None else ref_length
+        velocity = velocity if ref_velocity is None else ref_velocity
+        missing = [k for k, v in (("ref_length", length), ("cells", cells),
+                                  ("ref_velocity", velocity), ("viscosity", viscosity))
+                   if v is None]
         if missing:
             raise TypeError("Simulation needs " + ", ".join(missing))
         if (size is None) == (x is None and y is None and z is None):
@@ -409,7 +420,7 @@ class Simulation:
             near = ", ".join(f"{max(1, round(v)) * self.units.dx:.6g}" for v in n)
             raise ValueError(
                 f"size {size} m is not a whole number of cells of {self.units.dx:.6g} m "
-                f"(= length / cells) on every axis. Nearest sizes: ({near}) m; or change cells.")
+                f"(= ref_length / cells) on every axis. Nearest sizes: ({near}) m; or change cells.")
         self.shape = tuple(int(round(v)) for v in n)
         self.size, self.periodic = size, periodic
         self.origin = tuple(0 if p else 1 for p in periodic)
@@ -632,7 +643,7 @@ class Simulation:
         for level in range(self.solver.num_levels):
             mine = [(lo, size) for lv, lo, size in blocks if lv == level]
             line = (f"  level {level}: cell size {u.dx / 2 ** level:.6g} m "
-                    f"({u.length / u.dx * 2 ** level:g} cells across length), time step "
+                    f"({u.length / u.dx * 2 ** level:g} cells across ref_length), time step "
                     f"{u.dt / 2 ** level:.6g} s, tau {self.tau(level):.6g}, "
                     f"{len(mine) * b ** self.dim} cells")
             if mine and level:
@@ -928,7 +939,7 @@ class Simulation:
         self.solver.set_body_force_field(force)
 
     def set_gravity(self, gravity) -> None:
-        """Gravity vector (m/s²) for the buoyancy of scalars, e.g.
+        """Set ``gravity``, the vector (m/s²) for the buoyancy of scalars, e.g.
         ``(0, -9.81)``. It acts only through ``expansion`` in
         :meth:`add_scalar`; a uniform force on all the fluid is
         :meth:`set_body_force`."""
@@ -1168,8 +1179,8 @@ class Simulation:
         return getattr(self, _FIELDS[name])() if name in _FIELDS else self.scalar(name)
 
     def set_scalar(self, values, i: int | str = 0) -> None:
-        """Set scalar ``i`` (its number or its name): one number for all cells, or an array of shape
-        ``shape``. The same argument order as :meth:`Solver.set_scalar`."""
+        """Set scalar ``i`` (its number or its name): ``values`` is one number for all cells,
+        or an array of shape ``shape``. The same argument order as :meth:`Solver.set_scalar`."""
         i = self._scalar_index(i)
         if _np.ndim(values) == 0:
             self.solver.set_scalar(float(values), i)
@@ -1184,7 +1195,7 @@ class Simulation:
 
     def scalar(self, i: int | str = 0, level: int | None = None, total: bool = False) -> _np.ndarray:
         """Scalar ``i`` (its number or its name) in its own unit, shape
-        ``shape`` (refined grid: as :meth:`velocity`).
+        ``shape`` (refined grid, and ``level``: as :meth:`velocity`).
 
         For a scalar added with ``background_gradient=G`` this is the
         perturbation C' that the solver carries. ``total=True`` adds the
@@ -1457,7 +1468,8 @@ class Simulation:
     def pressure(self, level: int | None = None) -> _np.ndarray:
         """Pressure (Pa) relative to the reference pressure p0, shape
         ``shape``: ``p - p0 = c_s² (rho - density)``, with the lattice speed
-        of sound c_s = dx / (sqrt(3) dt). Refined grid: as :meth:`velocity`."""
+        of sound c_s = dx / (sqrt(3) dt). Refined grid, and ``level``: as
+        :meth:`velocity`."""
         if self._refined:
             level = self._level(level)
             return self.units.pressure(self._cells(self.solver.density(level), level))
@@ -1466,8 +1478,8 @@ class Simulation:
 
     def density(self, level: int | None = None) -> _np.ndarray:
         """Density (kg/m³), shape ``shape``. It varies a little with the
-        pressure (the method is weakly compressible). Refined grid: as
-        :meth:`velocity`."""
+        pressure (the method is weakly compressible). Refined grid, and
+        ``level``: as :meth:`velocity`."""
         if self._refined:
             level = self._level(level)
             return self.units.to_physical(self._cells(self.solver.density(level), level),

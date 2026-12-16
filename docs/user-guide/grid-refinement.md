@@ -28,14 +28,14 @@ with 10 cells across the diameter on the coarsest level, 20 in a box around
 the cylinder and its wake, and 40 around the cylinder:
 
 ```python
-import lattiflow
+import lattiflow as lf
 
 Re = 100.0                      # Reynolds number = U D / viscosity, with U = D = 1 below
 
-sim = lattiflow.Simulation(
+sim = lf.Simulation(
     x=(-5, 15), y=(-2.5, 2.5),  # domain: (min, max) along each axis
-    length=1.0, cells=10,       # 10 cells across the diameter on the coarsest level
-    velocity=1.0,
+    ref_length=1.0, cells=10,   # 10 cells across the diameter on the coarsest level
+    ref_velocity=1.0,
     viscosity=1.0 / Re,
     density=1.0,
     periodic=(False, False),
@@ -44,7 +44,7 @@ sim = lattiflow.Simulation(
 sim.set_boundary("x-", "velocity", velocity=(1.0, 0.0))    # inlet
 sim.set_boundary("x+", "pressure", pressure=0.0)           # outlet
 sim.set_velocity((1.0, 0.05))
-cylinder = sim.add_geometry(lattiflow.circle(centre=(0.0, 0.0), radius=0.5))
+cylinder = sim.add_geometry(lf.circle(centre=(0.0, 0.0), radius=0.5))
 print(sim)                    # one line per level: cell size, time step, relaxation time, region
 
 sim.run(time=20.0)
@@ -59,15 +59,15 @@ print(u.shape, x.shape, y.shape, u0.shape, sim.cell_size())
 ```text
 lattiflow.Simulation(x=(-5, 15), y=(-2.5, 2.5) m, cells=(200, 50) on level 0, levels=3, Units(dx=0.1 m, dt=0.005 s, rho0=1 kg/m^3, tau=0.515, lattice velocity=0.05 (Mach 0.0866), Re=100), device='cpu')
   refined grid: 3 level(s), 172 blocks of 16 x 16 cells, 44032 cells (the uniform grid of level 2 would have 212992)
-  level 0: cell size 0.1 m (10 cells across length), time step 0.005 s, tau 0.515, 7168 cells
-  level 1: cell size 0.05 m (20 cells across length), time step 0.0025 s, tau 0.53, 20480 cells within x=(-2.2, 12.2), y=(-2.5, 2.5) m
-  level 2: cell size 0.025 m (40 cells across length), time step 0.00125 s, tau 0.56, 16384 cells within x=(-1.4, 1.8), y=(-1.6, 1.6) m
+  level 0: cell size 0.1 m (10 cells across ref_length), time step 0.005 s, tau 0.515, 7168 cells
+  level 1: cell size 0.05 m (20 cells across ref_length), time step 0.0025 s, tau 0.53, 20480 cells within x=(-2.2, 12.2), y=(-2.5, 2.5) m
+  level 2: cell size 0.025 m (40 cells across ref_length), time step 0.00125 s, tau 0.56, 16384 cells within x=(-1.4, 1.8), y=(-1.6, 1.6) m
   boundary layers added outside the domain to fill whole blocks (level-0 cells; they hold no fluid): x: 3 below, 3 above; y: 6 below, 6 above
 t = 20.0: drag coefficient 1.757, lift coefficient -0.339
 (2, 800, 200) (800,) (200,) (2, 200, 50) 0.025
 ```
 
-- `cells` counts the cells of the coarsest level across `length`. The checks
+- `cells` counts the cells of the coarsest level across `ref_length`. The checks
   of the relaxation time name both ends: the coarsest level has the smallest
   relaxation time (stability), the finest the largest (accuracy);
   `sim.tau(level)` returns it.
@@ -149,7 +149,7 @@ its name, meaning, unit and default.
 
 | `Simulation` | On a refined grid |
 |---|---|
-| constructor: `x`, `y`, `z` or `size`, `length`, `cells`, `velocity`, `viscosity`, `density`, `lattice_velocity`, `periodic`, `device`, `precision`, `lattice`, `collision`, `trt_lambda`, `smagorinsky` | as on a uniform grid; `cells` is for the coarsest level. `collision="hrr"` raises an error. |
+| constructor: `x`, `y`, `z` or `size`, `ref_length`, `cells`, `ref_velocity`, `viscosity`, `density`, `lattice_velocity`, `periodic`, `device`, `precision`, `lattice`, `collision`, `trt_lambda`, `smagorinsky` | as on a uniform grid; `cells` is for the coarsest level. `collision="hrr"` raises an error. |
 | `set_boundary` (every kind, with the scalar rules) | works |
 | `set_body_force`, `set_gravity` | work. Set a steady force before the initial state (`set_uniform`, `set_fields`): after it, the force starts half a level-0 step late |
 | `set_body_force_field` | works: a function is evaluated on every level, an array has shape `(dim, *sim.shape)` (the cells of the coarsest level) and finer cells interpolate it. Not with immersed bodies |
@@ -175,11 +175,11 @@ available on a refined grid yet"; none fails later inside the run.
 
 ```python
 import numpy as np
-import lattiflow
+import lattiflow as lf
 
-sim = lattiflow.Solver((384, 96), tau=0.529, precision="single",        # Re = 100
-                       refine=[((48, 16), (240, 80), 1),     # boxes: (lower, upper, level)
-                               ((64, 32), (112, 64), 2)])    # level 2 around the cylinder
+sim = lf.Solver((384, 96), tau=0.529, precision="single",               # Re = 100
+                refine=[((48, 16), (240, 80), 1),            # boxes: (lower, upper, level)
+                        ((64, 32), (112, 64), 2)])           # level 2 around the cylinder
 wall, cyl = sim.add_boundary("wall"), sim.add_boundary("wall")
 inlet = sim.add_boundary("velocity", velocity=(0.06, 0))
 outlet = sim.add_boundary("pressure")
@@ -269,7 +269,7 @@ the refinement in one call, `build()`, which also refines around chosen
 boundaries (`refine_near`):
 
 ```python
-sim = lattiflow.RefinedSolver((384, 96), tau=0.529, device="gpu", precision="single")  # Re = 100
+sim = lf.RefinedSolver((384, 96), tau=0.529, device="gpu", precision="single")         # Re = 100
 wall, cyl = sim.add_boundary("wall"), sim.add_boundary("wall")
 inlet = sim.add_boundary("velocity", velocity=(0.06, 0))
 outlet = sim.add_boundary("pressure")
@@ -450,7 +450,7 @@ series = sim.run_probes(1000, [(100, 40)], every=10)   # series["velocity"]: (10
 
 ```python
 sim.set_scalar_source(T, rate=1e-5, velocity=(0, -gamma), field=lambda x, y: q0 * (x < 40))
-rate = lattiflow.sponge_ramp(sim.shape, {"x+": 60}, rate=0.02)   # array on the level-0 grid
+rate = lf.sponge_ramp(sim.shape, {"x+": 60}, rate=0.02)          # array on the level-0 grid
 sim.set_sponge(rate, velocity=(U, 0), scalars=[0.0])
 ```
 

@@ -72,13 +72,13 @@ def check_identities():
 
 
 def check_code():
-    import lattiflow
+    import lattiflow as lf
     print("\nLattiflow's tables (read back through the Python module, CPU)")
     eps = 0.1
     for name, shape in (("D2Q9", (2, 2)), ("D3Q19", (2, 2, 2)), ("D3Q27", (2, 2, 2))):
         c, w = velocity_set(name)
         D = c.shape[1]
-        sim = lattiflow.Solver(shape, lattice=name, tau=0.8, device="cpu")
+        sim = lf.Solver(shape, lattice=name, tau=0.8, device="cpu")
         sim.set_uniform(1.0, (0.0,) * D)
         w_code = sim.populations()[(0,) * D]
         c_code = np.zeros_like(c, dtype=float)

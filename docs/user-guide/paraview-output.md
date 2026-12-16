@@ -5,11 +5,11 @@ How to write VTK files. The format is described in [algorithms/vtk.md](../algori
 ```python
 sim.write_vtk("results/state.vti")                 # one snapshot
 
-out = lattiflow.VtkSeries("results/run",               # results/run.pvd + results/run_<step>.vti
-                          fields=("density", "velocity", "pressure", "cell_id"),
-                          precision="single",          # Float32 (default) or "double"
-                          spacing=0.01, origin=(0, 0, 0),   # physical grid placement
-                          dt=1e-4)                     # physical time per step (ParaView time axis)
+out = lf.VtkSeries("results/run",                      # results/run.pvd + results/run_<step>.vti
+                   fields=("density", "velocity", "pressure", "cell_id"),
+                   precision="single",                 # Float32 (default) or "double"
+                   spacing=0.01, origin=(0, 0, 0),          # physical grid placement
+                   dt=1e-4)                            # physical time per step (ParaView time axis)
 for _ in range(100):
     sim.run(500)
     out.write(sim)

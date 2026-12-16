@@ -7,9 +7,9 @@ asked. It is never called automatically.
 
 ```python
 import numpy as np
-import lattiflow
+import lattiflow as lf
 
-sim = lattiflow.Solver((400, 100), tau=0.505, device="cpu")
+sim = lf.Solver((400, 100), tau=0.505, device="cpu")
 wall = sim.add_boundary("wall")
 inlet = sim.add_boundary("velocity", velocity=(0.08, 0.0))
 outlet = sim.add_boundary("pressure")
@@ -18,7 +18,7 @@ ids[0], ids[-1] = inlet, outlet
 ids[:, 0] = ids[:, -1] = wall
 sim.geometry = ids
 
-report = lattiflow.check(sim, steps=20_000)
+report = lf.check(sim, steps=20_000)
 print(report)
 ```
 

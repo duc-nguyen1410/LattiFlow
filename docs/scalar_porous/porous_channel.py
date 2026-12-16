@@ -38,9 +38,9 @@ def brinkman(y, G, K, eps=EPS, nu=NU):
 
 
 def channel(Da, collision, G=1e-5):
-    import lattiflow
+    import lattiflow as lf
     K = Da * H**2
-    sim = lattiflow.Solver((4, H + 2), tau=TAU, device="cpu", collision=collision, trt_lambda=3 / 16)
+    sim = lf.Solver((4, H + 2), tau=TAU, device="cpu", collision=collision, trt_lambda=3 / 16)
     wall = sim.add_boundary("wall")
     bed = sim.add_porous(porosity=EPS, permeability=K, forchheimer=0.0)
     ids = np.full(sim.shape, bed, np.uint8)
@@ -56,8 +56,8 @@ def channel(Da, collision, G=1e-5):
 
 
 def uniform_medium(G, eps=UNI_EPS, K=UNI_K):
-    import lattiflow
-    sim = lattiflow.Solver((4, 4), tau=TAU, device="cpu")
+    import lattiflow as lf
+    sim = lf.Solver((4, 4), tau=TAU, device="cpu")
     zone = sim.add_porous(porosity=eps, permeability=K)  # Ergun's F_eps
     sim.geometry = np.full(sim.shape, zone, np.uint8)
     sim.body_force = (G, 0.0)
@@ -69,8 +69,8 @@ def uniform_medium(G, eps=UNI_EPS, K=UNI_K):
 
 
 def compute():
-    import lattiflow
-    lattiflow.initialize(num_threads=8)
+    import lattiflow as lf
+    lf.initialize(num_threads=8)
     rows = []
     for Da in PROFILE_DA:
         y, u, ue = channel(Da, "trt")

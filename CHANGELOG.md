@@ -9,6 +9,11 @@ All notable changes to Lattiflow are listed here. The format follows
 ### Added
 - The seven teaching notebooks are pages of the documentation site, with their saved figures and
   results: section 3 of the [quick start for students](docs/getting-started/student-quickstart.md).
+- `Simulation(ref_length=, ref_velocity=)`: clearer names for the reference length and velocity,
+  which set the cell size and the time step and do not drive the flow. The older names `length` and
+  `velocity` work as before. `density` is now 1 if it is not given. The guides and the examples use
+  the new names and `import lattiflow as lf`, and the first script of the readme is shorter. Test:
+  `python/tests/test_reference_names.py`.
 - Names for the fields of a `Simulation`: `add_scalar(kappa, name="T")`, then `sim["T"]`, and
   `sim["u"]`, `sim["p"]`, `sim["rho"]` for velocity, pressure and density. Every call that takes a
   scalar takes the name: `set_boundary("y-", "wall", scalar={"T": 1.0, "S": 0.0})`, `set_scalar`,
@@ -267,6 +272,9 @@ All notable changes to Lattiflow are listed here. The format follows
     every frame. `adjoint_bend.py --gif` animates the optimization, one frame per iteration. It needs matplotlib and Pillow. The examples page shows these animations.
 
 ### Fixed
+- A `free_slip` or `partial_slip` face holds the scalar value it is given, for example the temperature
+  of a heated wall; the value was ignored without a message and the face was insulated. Test:
+  `python/tests/test_slip_wall_scalar.py`.
 - Refined grids: an error while the grid is built (a wall on a refinement edge, a body without a
   cell) can be caught; the next call used to crash. `load_checkpoint` starts running averages again
   from zero instead of mixing two histories. `Simulation.set_sponge` and a scalar source per cell

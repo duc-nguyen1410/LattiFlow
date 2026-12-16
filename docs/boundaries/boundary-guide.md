@@ -447,10 +447,10 @@ Python:
 
 ```python
 import numpy as np
-import lattiflow
+import lattiflow as lf
 
-s = lattiflow.Solver((200, 34), tau=0.8)
-top = s.add_boundary("free_slip")                        # or "symmetry"
+s = lf.Solver((200, 34), tau=0.8)
+top = s.add_boundary("free_slip")                        # or "stress_free", "symmetry"
 bottom = s.add_boundary("partial_slip", slip_length=4.0)
 U, H = 0.04, 32
 inlet = s.add_boundary(

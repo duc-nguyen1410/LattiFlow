@@ -28,8 +28,8 @@ front of each term from the dimensionless numbers in its first lines:
 Ra, Pr = 1e5, 0.71
 nu = (Pr / Ra) ** 0.5            # viscosity: the coefficient in front of lap u
 kappa = (Ra * Pr) ** -0.5        # diffusivity: the coefficient in front of lap T
-sim = lattiflow.Simulation((4.0, 1.0), length=1.0, cells=64, velocity=1.0,
-                           viscosity=nu, density=1.0, periodic=(True, False))
+sim = lf.Simulation((4.0, 1.0), ref_length=1.0, cells=64, ref_velocity=1.0,
+                    viscosity=nu, density=1.0, periodic=(True, False))
 sim.add_scalar(kappa, buoyancy=(0.0, 1.0), reference=0.5, name="T")
 ```
 

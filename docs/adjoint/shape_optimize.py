@@ -45,8 +45,8 @@ CASES = {
 
 
 def setup(c):
-    import lattiflow
-    s = lattiflow.Solver(c["shape"], tau=c["tau"], collision="trt")
+    import lattiflow as lf
+    s = lf.Solver(c["shape"], tau=c["tau"], collision="trt")
     U = c["U"]
     inlet = s.add_boundary("velocity", velocity=(U, 0, 0))
     outlet = s.add_boundary("pressure", density=1.0)

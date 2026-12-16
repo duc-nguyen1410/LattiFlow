@@ -5,10 +5,10 @@ boundary. The module `lattiflow.geometry` builds such arrays from shapes, so
 a set-up does not start with index arithmetic:
 
 ```python
-import lattiflow
+import lattiflow as lf
 from lattiflow import geometry
 
-sim = lattiflow.Solver((200, 80), tau=0.8)
+sim = lf.Solver((200, 80), tau=0.8)
 wall = sim.add_boundary("wall")
 inlet = sim.add_boundary("velocity", velocity=(0.02, 0.0))
 outlet = sim.add_boundary("pressure", density=1.0)
@@ -135,7 +135,7 @@ touch, which leaves no fluid cell between them.
 Flow through a bed of grains in a channel:
 
 ```python
-sim = lattiflow.Solver((240, 80), tau=0.8)
+sim = lf.Solver((240, 80), tau=0.8)
 wall = sim.add_boundary("wall")
 inlet = sim.add_boundary("velocity", velocity=(0.002, 0.0))
 outlet = sim.add_boundary("pressure", density=1.0)
@@ -167,7 +167,7 @@ triangle surface: an STL file, a `lattiflow.Mesh` or `(vertices, triangles)`.
 A mesh point `x` lands at `scale * x + offset` cells, as in `add_geometry`.
 
 ```python
-ball = lattiflow.sphere(centre=(0, 0, 0), radius=1.0)             # a mesh of radius 1
+ball = lf.sphere(centre=(0, 0, 0), radius=1.0)                    # a mesh of radius 1
 mask = geometry.from_stl((32, 32, 32), ball, scale=10, offset=16)
 print(mask.sum(), 4 / 3 * np.pi * 10**3)                          # 4224 cells, exact 4188.8
 # from a file: geometry.from_stl((32, 32, 32), "part.stl", scale=10, offset=16)

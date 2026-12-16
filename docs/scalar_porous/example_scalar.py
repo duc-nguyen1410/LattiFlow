@@ -4,10 +4,10 @@
 """
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 
 nx, H, U = 240, 40, 0.05
-sim = lattiflow.Solver((nx, H + 2), tau=0.8)                    # D2Q9 flow; scalars use D2Q5
+sim = lf.Solver((nx, H + 2), tau=0.8)                           # D2Q9 flow; scalars use D2Q5
 dye = sim.add_scalar(diffusivity=0.01)                          # scalar 0
 heat = sim.add_scalar(diffusivity=0.05)                         # scalar 1
 inlet = sim.add_boundary("velocity", velocity=(U, 0), scalar=[1.0, 0.0])   # dye 1, cold

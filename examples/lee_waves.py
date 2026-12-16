@@ -45,7 +45,7 @@ import argparse
 
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 from lattiflow import runner
 
 p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -63,17 +63,17 @@ nu = 1.0 / Re                    # viscosity: the coefficient in front of lap u
 kappa = 1.0 / (Re * Pr)          # diffusivity: the coefficient in front of lap T'
 buoyancy = 1.0 / Fr**2           # the coefficient in front of T' e_y
 
-# length, velocity, density: the reference length (the diameter), the largest speed
+# ref_length, ref_velocity, density: the reference length (the diameter), the largest speed
 # expected (it fixes the time step) and the density, in the units chosen.
-sim = lattiflow.Simulation(x=(-6, 18), y=(-6, 6), length=1.0, cells=args.cells, velocity=1.0,
-                           viscosity=nu, density=1.0,
-                           periodic=(False, True),          # periodic in y
-                           device=args.device, precision=args.precision)
+sim = lf.Simulation(x=(-6, 18), y=(-6, 6), ref_length=1.0, cells=args.cells, ref_velocity=1.0,
+                    viscosity=nu, density=1.0,
+                    periodic=(False, True),                 # periodic in y
+                    device=args.device, precision=args.precision)
 # T' about the background T = y: the gradient (0, 1) gives the term -v
 sim.add_scalar(kappa, buoyancy=(0.0, buoyancy), background_gradient=(0.0, 1.0), name="T")
 sim.set_boundary("x-", "velocity", velocity=(1.0, 0.0), scalar={"T": 0.0})    # inlet
 sim.set_boundary("x+", "pressure", pressure=0.0)                       # outlet
-sim.add_geometry(lattiflow.circle(centre=(0.0, 0.0), radius=0.5))
+sim.add_geometry(lf.circle(centre=(0.0, 0.0), radius=0.5))
 
 # Sponges: zero at their inner edge, quadratic rise to the peak rate at the face.
 rate = sim.sponge_ramp({"x+": 4.0, "y-": 2.0, "y+": 2.0}, rate=6.4)   # thickness in D, rate in U / D

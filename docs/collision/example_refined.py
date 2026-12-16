@@ -2,9 +2,9 @@
 # takes collision= (see the guide, "Refined grids"). A body-force channel of
 # 32 level-0 cells, refined to level 1 next to the walls.
 import numpy as np
-import lattiflow
+import lattiflow as lf
 
-sim = lattiflow.RefinedSolver((32, 32), tau=0.8, collision="trt", trt_lambda=3 / 16)
+sim = lf.RefinedSolver((32, 32), tau=0.8, collision="trt", trt_lambda=3 / 16)
 wall = sim.add_boundary("wall")
 sim.build(lambda x, y: np.where((y < 1) | (y > 31), wall, 0),   # walls: first and last row
           refine_near={wall: 1})

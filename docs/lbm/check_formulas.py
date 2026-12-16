@@ -20,7 +20,7 @@ For D2Q9, D3Q19 and D3Q27 (CPU, double precision):
 """
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 from lbm_numpy import CS2, collide, feq, guo, stream, velocity_set
 
 SHAPES = {"D2Q9": (7, 5), "D3Q19": (5, 4, 3), "D3Q27": (5, 4, 3)}
@@ -48,7 +48,7 @@ def main():
         cf = c.astype(float)
         F = np.array([2e-4, -1e-4, 5e-5][:D])
         print(f"{name}  grid {shape}")
-        sim = lattiflow.Solver(shape, lattice=name, tau=TAU, device="cpu")
+        sim = lf.Solver(shape, lattice=name, tau=TAU, device="cpu")
 
         # 1. equilibrium and outputs
         rho, u = random_fields(rng, shape, D)

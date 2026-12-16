@@ -38,13 +38,13 @@ def exact(shape, A, s0, D, t):
 
 
 def run(N, tau_s, dim):
-    import lattiflow
+    import lattiflow as lf
     cs2 = 1 / 3 if dim == 2 else 1 / 4
     D = cs2 * (tau_s - 0.5)
     shape = (N,) * dim
     s0, A = N / 16, 1.0
     steps = int(round(s0**2 / D))
-    sim = lattiflow.Solver(shape, tau=0.8, device="cpu")   # fluid at rest
+    sim = lf.Solver(shape, tau=0.8, device="cpu")          # fluid at rest
     sim.add_scalar(D)
     sim.set_scalar(exact(shape, A, s0, D, 0.0))
     sim.run(steps)
@@ -53,8 +53,8 @@ def run(N, tau_s, dim):
 
 
 def compute():
-    import lattiflow
-    lattiflow.initialize(num_threads=8)
+    import lattiflow as lf
+    lf.initialize(num_threads=8)
     rows = []
     for tau_s in TAUS:
         for N in NS_2D:

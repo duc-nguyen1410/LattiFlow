@@ -58,7 +58,7 @@ import argparse
 
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 from lattiflow import runner
 
 p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -81,12 +81,12 @@ kappa_S = kappa_T / Le           # diffusivity of the salt: in front of lap S
 buoyancy_T = 1.0                 # in front of (T - 1/2) e_y: warm water rises
 buoyancy_S = -1.0 / R            # in front of (S - 1/2) e_y: salty water sinks
 
-# length, velocity, density: the reference length (the layer height), the largest
+# ref_length, ref_velocity, density: the reference length (the layer height), the largest
 # speed expected (it fixes the time step; see above) and the density, in the units chosen.
-sim = lattiflow.Simulation((args.length, 1.0), length=1.0, cells=args.cells, velocity=0.4,
-                           viscosity=nu, density=1.0,
-                           periodic=(True, False),          # periodic in x, walls in y
-                           device=args.device, precision=args.precision)
+sim = lf.Simulation((args.length, 1.0), ref_length=1.0, cells=args.cells, ref_velocity=0.4,
+                    viscosity=nu, density=1.0,
+                    periodic=(True, False),                 # periodic in x, walls in y
+                    device=args.device, precision=args.precision)
 sim.add_scalar(kappa_T, buoyancy=(0.0, buoyancy_T), reference=0.5, name="T")
 sim.add_scalar(kappa_S, buoyancy=(0.0, buoyancy_S), reference=0.5, name="S")
 sim.set_boundary("y-", "wall", scalar={"T": 0.0, "S": 0.0})    # cold and fresh

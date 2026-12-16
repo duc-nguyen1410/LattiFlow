@@ -53,7 +53,7 @@ import math
 
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 from lattiflow import runner
 
 p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -81,16 +81,16 @@ G_S = args.density_ratio * G_T
 boxes = [((-5.0, -5.0), (30.0, 5.0), 1),     # wake and waves: half the cell size
          ((-3.0, -3.0), (14.0, 3.0), 2),     # a quarter
          ((-1.5, -2.0), (8.0, 2.0), 3)]      # cylinder and near wake: an eighth
-sim = lattiflow.Simulation(x=(-20, 40), y=(-20, 20), length=1.0, cells=args.cells, velocity=1.0,
-                           viscosity=nu, density=1.0, periodic=(False, False),
-                           refine=boxes[:args.levels], device=args.device, precision=args.precision)
+sim = lf.Simulation(x=(-20, 40), y=(-20, 20), ref_length=1.0, cells=args.cells, ref_velocity=1.0,
+                    viscosity=nu, density=1.0, periodic=(False, False),
+                    refine=boxes[:args.levels], device=args.device, precision=args.precision)
 sim.add_scalar(kappa_T, buoyancy=(0.0, 1.0), background_gradient=(0.0, -G_T), name="T")
 sim.add_scalar(kappa_S, buoyancy=(0.0, -1.0), background_gradient=(0.0, -G_S), name="S")
 inlet = sim.set_boundary("x-", "velocity", velocity=(1.0, 0.0), scalar={"T": 0.0, "S": 0.0})
 sim.set_boundary("x+", "outflow")
 sim.set_boundary("y-", "free_slip")
 sim.set_boundary("y+", "free_slip")
-cylinder = sim.add_geometry(lattiflow.circle(centre=(0.0, 0.0), radius=0.5))
+cylinder = sim.add_geometry(lf.circle(centre=(0.0, 0.0), radius=0.5))
 x, y = sim.coordinates(level=0)
 sim.set_scalar(0.1 * np.exp(-((x[:, None] + 3.0)**2 + (y[None, :] + 0.3)**2) / 0.5), "T")
 print(sim)

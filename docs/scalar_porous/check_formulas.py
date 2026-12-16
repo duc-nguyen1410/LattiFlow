@@ -17,7 +17,7 @@ Prints the largest difference for each; all are round-off (1e-16 .. 1e-15).
 """
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 
 rng = np.random.default_rng(7)
 
@@ -156,7 +156,7 @@ def check(title, shape, lattice, cs_set, tau, diffs, setup=None, gravity=None, b
     dim = len(shape)
     c, w = d2q9() if dim == 2 else d3q19()
     cs, ws, cs2 = cs_set
-    sim = lattiflow.Solver(shape, lattice=lattice, tau=tau, device="cpu")
+    sim = lf.Solver(shape, lattice=lattice, tau=tau, device="cpu")
     ids = np.zeros(shape, np.uint8)
     bc = {}
     if layout_walls:  # bottom: value wall (moving), top: zero-flux wall, a block of outflow cells

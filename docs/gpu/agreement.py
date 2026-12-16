@@ -19,21 +19,21 @@ process.
 """
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 
 from common import THREADS, write_csv
 
-lattiflow.initialize(num_threads=THREADS)
+lf.initialize(num_threads=THREADS)
 NX, NY = 256, 96
 
 
 def make(device, precision):
-    s = lattiflow.Solver((NX, NY), lattice="D2Q9", tau=0.56, device=device, precision=precision)
+    s = lf.Solver((NX, NY), lattice="D2Q9", tau=0.56, device=device, precision=precision)
     wall = s.add_boundary("wall")
     ids = np.zeros((NX, NY), dtype=np.uint8)
     ids[:, 0] = ids[:, -1] = wall
     s.geometry = ids
-    s.add_geometry(lattiflow.circle((60.0, 50.0), 10.0))  # off-centre: the wake starts at once
+    s.add_geometry(lf.circle((60.0, 50.0), 10.0))         # off-centre: the wake starts at once
     s.body_force = (2e-6, 0.0)
     x, y = np.indices((NX, NY)) + 0.5
     u = np.zeros((2, NX, NY))

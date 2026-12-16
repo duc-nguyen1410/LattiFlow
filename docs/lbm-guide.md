@@ -1190,10 +1190,10 @@ $x_0 \pm c_s t$.*
 
 ```python
 import numpy as np
-import lattiflow
+import lattiflow as lf
 
 # 2D, D2Q9 (the default for 2D shapes), tau sets the viscosity
-sim = lattiflow.Solver((64, 64), tau=0.8)          # device="auto", precision="double"
+sim = lf.Solver((64, 64), tau=0.8)                 # device="auto", precision="double"
 print(sim.lattice, sim.device, sim.viscosity)      # D2Q9 gpu 0.1 (= (tau - 1/2)/3)
 
 # initial state: equilibrium of given fields (stored as post-collision f*)
@@ -1210,7 +1210,7 @@ p = sim.pressure()                                   # rho / 3 (single phase)
 f = sim.populations()                                # (64, 64, 9), post-collision f*
 
 # 3D: D3Q19 by default, or choose the set and the precision
-sim3 = lattiflow.Solver((128, 64, 64), lattice="D3Q27", tau=0.6, precision="single")
+sim3 = lf.Solver((128, 64, 64), lattice="D3Q27", tau=0.6, precision="single")
 sim3.body_force = (1e-6, 0.0, 0.0)                   # Guo forcing
 print(sim3.memory_bytes / 2**30, "GiB")
 ```

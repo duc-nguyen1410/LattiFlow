@@ -22,9 +22,9 @@ surrounding fluid.
 
 ```python
 import numpy as np
-import lattiflow
+import lattiflow as lf
 
-sim = lattiflow.Solver((128, 128), device="cpu", precision="double")
+sim = lf.Solver((128, 128), device="cpu", precision="double")
 sim.add_phase_field(rho_light=1.0, rho_heavy=1000.0, nu_light=0.1, nu_heavy=0.1,
                     sigma=1e-3, width=4.0, mobility=0.02)
 x, y = np.indices(sim.shape) + 0.5 - 64

@@ -27,8 +27,8 @@ MODELS = [("BGK", "bgk", 3 / 16), ("TRT, Λ = 3/16", "trt", 3 / 16),
 
 
 def error(collision, lam, tau, length=6):
-    import lattiflow
-    s = lattiflow.Solver((2, H + 2), tau=tau, device="cpu", collision=collision, trt_lambda=lam)
+    import lattiflow as lf
+    s = lf.Solver((2, H + 2), tau=tau, device="cpu", collision=collision, trt_lambda=lam)
     wall = s.add_boundary("wall")
     ids = np.zeros(s.shape, np.uint8)
     ids[:, 0] = ids[:, -1] = wall
@@ -51,8 +51,8 @@ def predicted(collision, lam, tau):
 
 
 def run():
-    import lattiflow
-    lattiflow.initialize(num_threads=1)  # 36 cells: one CPU thread is fastest
+    import lattiflow as lf
+    lf.initialize(num_threads=1)         # 36 cells: one CPU thread is fastest
     with open(CSV, "w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
         w.writerow(["collision", "lambda", "tau", "error", "predicted"])

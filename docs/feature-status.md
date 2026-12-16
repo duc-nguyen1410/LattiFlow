@@ -41,8 +41,8 @@ features gives none.
 To silence the notice:
 
 ```python
-import warnings, lattiflow
-warnings.simplefilter("ignore", lattiflow.ExperimentalWarning)
+import warnings, lattiflow as lf
+warnings.simplefilter("ignore", lf.ExperimentalWarning)
 ```
 
 To turn it into an error, for example in a test suite, use `"error"` in place

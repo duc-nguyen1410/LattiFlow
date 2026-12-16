@@ -10,13 +10,13 @@ from pathlib import Path
 
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 from lattiflow import post
 
-lattiflow.initialize(num_threads=4)
+lf.initialize(num_threads=4)
 N, U, Re = 256, 0.05, 10000
 nu = U * N / Re
-sim = lattiflow.Solver((N, N), tau=3 * nu + 0.5)
+sim = lf.Solver((N, N), tau=3 * nu + 0.5)
 
 # double shear layer (Brown & Minion 1995): two thin layers and a small kink
 x, y = np.indices((N, N)) / N

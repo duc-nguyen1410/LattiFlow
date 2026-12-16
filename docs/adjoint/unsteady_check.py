@@ -26,7 +26,7 @@ import time
 
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 from lattiflow import adjoint as adj
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -53,7 +53,7 @@ alpha0[plate] = 0.01
 
 
 def make(alpha=alpha0, u_in=U, rho_out=1.0):
-    s = lattiflow.Solver((NX, NY), tau=tau, collision="trt")
+    s = lf.Solver((NX, NY), tau=tau, collision="trt")
     ids = {"wall": s.add_boundary("wall"), "cyl": s.add_boundary("wall"),
            "inlet": s.add_boundary("velocity", velocity=(u_in, 0)),
            "outlet": s.add_boundary("pressure", density=rho_out)}

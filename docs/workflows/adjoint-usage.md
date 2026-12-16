@@ -17,10 +17,10 @@ and a body force, and with scalars and Boussinesq buoyancy; other features
 raise an error.
 
 ```python
-import numpy as np, lattiflow
+import numpy as np, lattiflow as lf
 from lattiflow import adjoint as adj
 
-sim = lattiflow.Solver((96, 48), tau=0.8, collision="trt")
+sim = lf.Solver((96, 48), tau=0.8, collision="trt")
 wall   = sim.add_boundary("wall")
 inlet  = sim.add_boundary("velocity", velocity=(0.02, 0))
 outlet = sim.add_boundary("pressure", density=1.0)

@@ -51,8 +51,8 @@ def variances(C, xc, yc):
 
 
 def run(U):
-    import lattiflow
-    sim = lattiflow.Solver((NX, NY), tau=0.8, device="cpu")
+    import lattiflow as lf
+    sim = lf.Solver((NX, NY), tau=0.8, device="cpu")
     sim.set_uniform(1.0, (U, 0.0))
     sim.add_scalar(D)
     x0, y0 = NX / 4, NY / 2
@@ -77,8 +77,8 @@ def run(U):
 
 
 def compute():
-    import lattiflow
-    lattiflow.initialize(num_threads=8)
+    import lattiflow as lf
+    lf.initialize(num_threads=8)
     rows, fields = [], {}
     for U in US:
         Dx, Dy, Dxp, en, ea, shift, C = run(U)

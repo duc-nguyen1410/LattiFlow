@@ -30,14 +30,14 @@ CAVITY = [(1e3, 1.118, 32), (1e4, 2.243, 64), (1e5, 4.519, 64)]  # Ra, Nu (de Va
 
 
 def growth_rate(Ra, H, nu=0.1, Pr=0.71, device="auto"):
-    import lattiflow
+    import lattiflow as lf
     kappa = nu / Pr
     # about 5 diffusion times H^2 / kappa (82000 steps at H = 48): the same amplification
     # at every H, so the mode stays linear (small) through the fit window at Ra = 1850
     steps = 1000 * round(5 * H**2 / kappa / 1000)
     gbeta = Ra * nu * kappa / H**3               # g beta dT with dT = 1
     nx = int(round(2 * np.pi / KC * H))
-    sim = lattiflow.Solver((nx, H + 2), tau=3 * nu + 0.5, device=device, precision="double")
+    sim = lf.Solver((nx, H + 2), tau=3 * nu + 0.5, device=device, precision="double")
     hot = sim.add_boundary("wall", scalar=1.0)
     cold = sim.add_boundary("wall", scalar=0.0)
     ids = np.zeros(sim.shape, np.uint8)
@@ -62,10 +62,10 @@ def growth_rate(Ra, H, nu=0.1, Pr=0.71, device="auto"):
 
 
 def cavity(Ra, N, Pr=0.71, U=0.1, device="auto"):
-    import lattiflow
+    import lattiflow as lf
     nu = U * N * np.sqrt(Pr / Ra)                           # U = sqrt(g beta dT N): free-fall velocity
     kappa = nu / Pr
-    sim = lattiflow.Solver((N + 2, N + 2), tau=3 * nu + 0.5, device=device, precision="double")
+    sim = lf.Solver((N + 2, N + 2), tau=3 * nu + 0.5, device=device, precision="double")
     hot = sim.add_boundary("wall", scalar=1.0)
     cold = sim.add_boundary("wall", scalar=0.0)
     insulated = sim.add_boundary("wall")
@@ -88,8 +88,8 @@ def cavity(Ra, N, Pr=0.71, U=0.1, device="auto"):
 
 
 def compute():
-    import lattiflow
-    lattiflow.initialize(num_threads=8)
+    import lattiflow as lf
+    lf.initialize(num_threads=8)
     rows = []
     for H in ONSET_H:
         for Ra in ONSET_RA:

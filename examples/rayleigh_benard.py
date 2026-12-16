@@ -42,7 +42,7 @@ import argparse
 
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 from lattiflow import runner
 
 p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -60,12 +60,12 @@ Ra, Pr = args.rayleigh, args.prandtl
 nu = (Pr / Ra) ** 0.5            # viscosity: the coefficient in front of lap u
 kappa = (Ra * Pr) ** -0.5        # diffusivity: the coefficient in front of lap T
 
-# length, velocity, density: the reference length (the layer height), the largest
+# ref_length, ref_velocity, density: the reference length (the layer height), the largest
 # speed expected (it fixes the time step) and the density, in the units chosen.
-sim = lattiflow.Simulation((args.length, 1.0), length=1.0, cells=args.cells, velocity=1.0,
-                           viscosity=nu, density=1.0,
-                           periodic=(True, False),          # periodic in x, walls in y
-                           device=args.device, precision=args.precision)
+sim = lf.Simulation((args.length, 1.0), ref_length=1.0, cells=args.cells, ref_velocity=1.0,
+                    viscosity=nu, density=1.0,
+                    periodic=(True, False),                 # periodic in x, walls in y
+                    device=args.device, precision=args.precision)
 sim.add_scalar(kappa, buoyancy=(0.0, 1.0), reference=0.5, name="T")   # the term (T - 1/2) e_y
 sim.set_boundary("y-", "wall", scalar=1.0)                  # hot bottom wall
 sim.set_boundary("y+", "wall", scalar=0.0)                  # cold top wall

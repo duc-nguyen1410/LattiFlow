@@ -4,10 +4,10 @@
 """
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 
 nx, H, G = 200, 40, 2e-6
-sim = lattiflow.Solver((nx, H + 2), tau=0.8, collision="trt")   # TRT: walls exact for any tau
+sim = lf.Solver((nx, H + 2), tau=0.8, collision="trt")          # TRT: walls exact for any tau
 wall = sim.add_boundary("wall")
 block = sim.add_porous(porosity=0.4, permeability=2.0)          # K in cells^2; Ergun F_eps
 ids = np.zeros(sim.shape, np.uint8)

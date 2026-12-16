@@ -3,9 +3,9 @@
 Quick start::
 
     import numpy as np
-    import lattiflow
+    import lattiflow as lf
 
-    sim = lattiflow.Solver((400, 100), tau=0.6, device="gpu", precision="single")
+    sim = lf.Solver((400, 100), tau=0.6, device="gpu", precision="single")
 
     wall = sim.add_boundary("wall")
     inlet = sim.add_boundary("velocity", velocity=(0.05, 0.0))
@@ -261,8 +261,8 @@ def _scalar_args(kind, scalar, scalar_bc):
     for v, bc in zip(values, bcs):
         if bc not in _SCALAR_BCS:
             raise ValueError(f"scalar_bc must be one of {_SCALAR_BCS}")
-        # A wall given a scalar value holds that value (e.g. a heated wall).
-        if v is not None and bc == "auto" and kind.lower() == "wall":
+        # A wall, slip walls included, holds the scalar value it is given (e.g. a heated wall).
+        if v is not None and bc == "auto" and kind.lower() not in _OPEN_KINDS:
             bc = "value"
         out_bc.append(bc)
         out_val.append(0.0 if v is None else float(v))
@@ -383,7 +383,7 @@ class VtkSeries:
 
     Open the .pvd file in ParaView to get every snapshot on one time axis::
 
-        out = lattiflow.VtkSeries("results/cavity")
+        out = lf.VtkSeries("results/cavity")
         for _ in range(100):
             sim.run(500)
             out.write(sim)
@@ -587,8 +587,8 @@ class Solver:
               ``amplitude(t)`` of the time step is applied before every step
               of :meth:`run` (not :meth:`run_probes`).
         scalar, scalar_bc: what the boundary does to the scalars.
-              "auto": walls are insulated (zero flux) unless given a ``scalar``
-              value; inlets bring in ``scalar`` (default 0); outlets let it
+              "auto": walls (slip walls too) are insulated (zero flux) unless
+              given a ``scalar`` value; inlets bring in ``scalar`` (default 0); outlets let it
               flow out. Or force one of "value", "zero_flux", "outflow",
               "flux" (``scalar`` = flux into the fluid per unit area and step)
               or "robin" (flux ``scalar_transfer * (scalar - C_wall)``).
@@ -975,7 +975,7 @@ class Solver:
 
         Example (a 2D droplet)::
 
-            sim = lattiflow.Solver(lattice="D2Q9", shape=(128, 128))
+            sim = lf.Solver(lattice="D2Q9", shape=(128, 128))
             sim.add_phase_field(1.0, 1000.0, 0.1, 0.1, sigma=1e-3, width=4, mobility=0.02)
             x, y = np.meshgrid(np.arange(128) + 0.5, np.arange(128) + 0.5, indexing="ij")
             r = np.hypot(x - 64, y - 64)
@@ -1827,7 +1827,7 @@ class RefinedSolver:
     tau_L = 2^L (tau - 1/2) + 1/2, so the viscosity is uniform. Velocities are
     in the same lattice units on every level::
 
-        sim = lattiflow.RefinedSolver((512, 128), tau=0.55, device="gpu")
+        sim = lf.RefinedSolver((512, 128), tau=0.55, device="gpu")
         wall = sim.add_boundary("wall")
         cyl = sim.add_boundary("wall")
         sim.build(geometry=lambda x, y: np.where((x - 100)**2 + (y - 64)**2 < 100, cyl, 0),

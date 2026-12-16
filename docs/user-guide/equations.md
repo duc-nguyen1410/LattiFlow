@@ -87,7 +87,7 @@ says so.
 |---|---|
 | no slip | `sim.set_boundary("y-", "wall")` |
 | moving wall | `sim.set_boundary("y+", "wall", velocity=(U, 0))` |
-| free slip, no flow through | `sim.set_boundary("y-", "free_slip")` |
+| stress-free wall (free slip, symmetry plane), no flow through | `sim.set_boundary("y-", "free_slip")`; `"stress_free"` and `"symmetry"` are other names for it |
 | slip length | `sim.set_boundary("y-", "partial_slip", slip_length=b)` |
 | given velocity (inlet) | `sim.set_boundary("x-", "velocity", velocity=(U, 0))` |
 | given pressure | `sim.set_boundary("x+", "pressure", pressure=0.0)` |
@@ -131,13 +131,13 @@ $$
 with $T = 0$ and $\mathbf{u} = 0$ at $y = 0$ and $y = 1$, periodic in $x$.
 
 ```python
-import lattiflow
+import lattiflow as lf
 
 nu, kappa = 0.004, 0.004          # viscosity and diffusivity
 q = 0.02                          # heating
 
-sim = lattiflow.Simulation((2.0, 1.0), length=1.0, cells=48, velocity=0.5,
-                           viscosity=nu, density=1.0, periodic=(True, False))
+sim = lf.Simulation((2.0, 1.0), ref_length=1.0, cells=48, ref_velocity=0.5,
+                    viscosity=nu, density=1.0, periodic=(True, False))
 sim.add_scalar(kappa, buoyancy=(0, 1), source=q, name="T")    # kappa lap T + q,  and T e_y
 sim.set_boundary("y-", "wall", scalar={"T": 0.0})
 sim.set_boundary("y+", "wall", scalar={"T": 0.0})

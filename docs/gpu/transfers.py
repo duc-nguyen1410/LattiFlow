@@ -21,14 +21,14 @@ import time
 
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 
 from common import THREADS, timed, repeat, run_time, write_csv
 
 p = argparse.ArgumentParser()
 p.add_argument("--device", default="gpu", choices=("gpu", "cpu"))
 args = p.parse_args()
-lattiflow.initialize(num_threads=THREADS)
+lf.initialize(num_threads=THREADS)
 gpu = args.device == "gpu"
 if gpu:
     import cupy as cp
@@ -40,7 +40,7 @@ else:
 
 rows = []
 for lattice, shape in (("D2Q9", (2048, 2048)), ("D3Q19", (128, 128, 128))):
-    sim = lattiflow.Solver(shape, lattice=lattice, device=args.device, precision="single")
+    sim = lf.Solver(shape, lattice=lattice, device=args.device, precision="single")
     sim.set_uniform(1.0, u=(0.05, 0.02, 0.01)[: len(shape)])
     sim.run(20)
     steps = 200 if gpu else 20
@@ -75,7 +75,7 @@ write_csv(f"transfers_{args.device}.csv", rows)
 # run(1) x n against run(n)
 loop = []
 for n_side in (64, 256, 1024, 2048):
-    sim = lattiflow.Solver((n_side, n_side), device=args.device, precision="single")
+    sim = lf.Solver((n_side, n_side), device=args.device, precision="single")
     sim.set_uniform(1.0, u=(0.05, 0.02))
     n = 1000 if n_side <= 256 else (200 if gpu else 20)
     sim.run(n)  # warm-up

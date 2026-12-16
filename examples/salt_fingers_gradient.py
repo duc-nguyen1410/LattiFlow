@@ -44,7 +44,7 @@ import argparse
 
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 from lattiflow import runner
 
 p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -66,12 +66,12 @@ kappa_S = kappa_T / Le           # diffusivity of the salt: in front of lap S'
 buoyancy_T = 1.0                 # in front of T' e_y: warm water rises
 buoyancy_S = -1.0 / R            # in front of S' e_y: salty water sinks
 
-# length, velocity, density: the reference length, the largest speed expected (it
+# ref_length, ref_velocity, density: the reference length, the largest speed expected (it
 # fixes the time step; the fingers stay well below the free-fall speed) and the density.
-sim = lattiflow.Simulation((2.0, 2.0), length=1.0, cells=args.cells, velocity=0.4,
-                           viscosity=nu, density=1.0,
-                           periodic=(True, True),           # no walls
-                           device=args.device, precision=args.precision)
+sim = lf.Simulation((2.0, 2.0), ref_length=1.0, cells=args.cells, ref_velocity=0.4,
+                    viscosity=nu, density=1.0,
+                    periodic=(True, True),                  # no walls
+                    device=args.device, precision=args.precision)
 # The perturbations about the backgrounds T = y and S = y (gradient 1 along y).
 sim.add_scalar(kappa_T, buoyancy=(0.0, buoyancy_T), background_gradient=(0.0, 1.0), name="T")
 sim.add_scalar(kappa_S, buoyancy=(0.0, buoyancy_S), background_gradient=(0.0, 1.0), name="S")

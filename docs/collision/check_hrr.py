@@ -25,7 +25,7 @@ import itertools
 
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 
 TAU, FORCE = 0.7, (2e-4, -1e-4, 5e-5)
 CS2 = 1 / 3
@@ -101,8 +101,8 @@ def reference(name, fstar, sigma):
 
 def lattiflow_step(name, fstar, sigma):
     shape = fstar.shape[:-1]
-    sim = lattiflow.Solver(shape, lattice=name, tau=TAU, device="cpu", collision="hrr",
-                           hrr_sigma=sigma)
+    sim = lf.Solver(shape, lattice=name, tau=TAU, device="cpu", collision="hrr",
+                    hrr_sigma=sigma)
     sim.set_populations(fstar)
     sim.body_force = FORCE[:len(shape)]
     sim.run(1)

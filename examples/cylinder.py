@@ -20,7 +20,7 @@ import argparse
 
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 from lattiflow import post, runner, viz
 
 p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -36,10 +36,10 @@ p.add_argument("--gif", metavar="PATH", help="also save an animation of the vort
 args = p.parse_args()
 
 half = args.height / 2
-sim = lattiflow.Simulation(
+sim = lf.Simulation(
     x=(-5, 15), y=(-half, half),    # domain: (min, max) along each axis
-    length=1.0, cells=args.cells,   # reference length: the diameter
-    velocity=1.0,                   # reference velocity: the inflow speed
+    ref_length=1.0, cells=args.cells,  # reference length: the diameter
+    ref_velocity=1.0,               # reference velocity: the inflow speed
     viscosity=1.0 / args.re,        # kinematic viscosity = 1 / Reynolds number
     density=1.0,
     periodic=(False, False),        # no periodic axis: the y faces are walls
@@ -50,7 +50,7 @@ sim.set_velocity((1.0, 0.05))   # initial velocity; the small cross-flow starts 
 print(sim)
 
 solver, units = sim.solver, sim.units
-cylinder = sim.add_geometry(lattiflow.circle(centre=(0.0, 0.0), radius=0.5))
+cylinder = sim.add_geometry(lf.circle(centre=(0.0, 0.0), radius=0.5))
 
 # Run, sampling the force on the cylinder: the runner (docs/user-guide/running.md)
 # owns the time loop and calls what is attached.
@@ -71,8 +71,8 @@ if args.gif:
                      runner.EveryTime(0.25))
 series = None
 if args.vtk:
-    series = lattiflow.VtkSeries(args.vtk, fields=("density", "velocity", "pressure", "cell_id"),
-                                 spacing=units.dx, dt=units.dt)
+    series = lf.VtkSeries(args.vtk, fields=("density", "velocity", "pressure", "cell_id"),
+                          spacing=units.dx, dt=units.dt)
     run.add_output(series, runner.EveryTime(args.time / 100))
 run.run()
 steps = solver.time_step

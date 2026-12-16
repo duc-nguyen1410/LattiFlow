@@ -6,12 +6,12 @@ One build holds the CUDA GPU backend and the OpenMP CPU backend; the device
 and the precision are chosen at run time:
 
 ```python
-import lattiflow
+import lattiflow as lf
 
-sim = lattiflow.Solver((256, 256, 128), tau=0.6,
-                       device="gpu",          # "cpu", "gpu" or "auto"
-                       precision="single")    # or "double" (default)
-print(sim.backend, lattiflow.gpu_available())
+sim = lf.Solver((256, 256, 128), tau=0.6,
+                device="gpu",                 # "cpu", "gpu" or "auto"
+                precision="single")           # or "double" (default)
+print(sim.backend, lf.gpu_available())
 ```
 
 For small grids on the CPU, use few threads

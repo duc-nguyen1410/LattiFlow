@@ -37,7 +37,7 @@ import argparse
 
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 from lattiflow import post, runner, viz
 
 p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -55,10 +55,10 @@ boxes = [((-1.5, -1.5), (12.0, 1.5), 1)]              # (lower, upper, level): t
 if args.levels == 3:
     boxes.append(((-1.0, -1.0), (1.5, 1.0), 2))       # the cylinder
 
-sim = lattiflow.Simulation(
+sim = lf.Simulation(
     x=(-5, 15), y=(-2.5, 2.5),      # domain: (min, max) along each axis
-    length=1.0, cells=args.cells,   # reference length: the diameter; cells of the coarsest level
-    velocity=1.0,                   # reference velocity: the inflow speed
+    ref_length=1.0, cells=args.cells,  # reference length: the diameter; cells of the coarsest level
+    ref_velocity=1.0,               # reference velocity: the inflow speed
     viscosity=1.0 / args.re,        # kinematic viscosity = 1 / Reynolds number
     density=1.0,
     periodic=(False, False),        # no periodic axis: the y faces are walls
@@ -67,7 +67,7 @@ sim = lattiflow.Simulation(
 sim.set_boundary("x-", "velocity", velocity=(1.0, 0.0))    # inlet
 sim.set_boundary("x+", "pressure", pressure=0.0)           # outlet
 sim.set_velocity((1.0, 0.05))   # initial velocity; the small cross-flow starts the vortex shedding
-cylinder = sim.add_geometry(lattiflow.circle(centre=(0.0, 0.0), radius=0.5))
+cylinder = sim.add_geometry(lf.circle(centre=(0.0, 0.0), radius=0.5))
 print(sim)                      # the levels: cell size, time step, relaxation time, region
 
 # Run, sampling the force on the cylinder, as in examples/cylinder.py.

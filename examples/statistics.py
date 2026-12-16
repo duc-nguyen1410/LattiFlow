@@ -14,7 +14,7 @@ import pathlib
 
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 
 p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 p.add_argument("--device", default="auto")
@@ -25,7 +25,7 @@ out = pathlib.Path("build/media/statistics")
 out.mkdir(parents=True, exist_ok=True)
 
 n, U, nu = args.n, 0.05, 0.002
-sim = lattiflow.Solver((n, n), tau=3 * nu + 0.5, device=args.device)
+sim = lf.Solver((n, n), tau=3 * nu + 0.5, device=args.device)
 print(sim)
 
 # Random stream function with energy near wavenumber k0, u = dpsi/dy, v = -dpsi/dx.
