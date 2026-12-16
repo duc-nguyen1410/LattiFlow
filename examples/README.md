@@ -27,8 +27,9 @@ The pictures and a short text for each example are on the
   dimensionless numbers (Reynolds, Rayleigh, Prandtl, ...) in its first lines.
 - **`Solver`**, **`RefinedSolver`**: lattice units (lengths in cells, times in
   steps). Used where `Simulation` does not reach yet: moving bodies, porous
-  zones, two-phase flow, the adjoint, exact coherent structures and refined
-  grids.
+  zones, two-phase flow, the adjoint and exact coherent structures. Refined
+  grids are reached by both: `Simulation(..., refine=...)` in
+  `cylinder_refined_si.py`, `RefinedSolver` in the two older scripts.
 
 ## The collection
 
@@ -55,13 +56,15 @@ made for a GPU. "Check" is the number the script prints next to a reference.
 | Convection in 3D, volume rendering | [convection3d.py](convection3d.py), [render3d.py](render3d.py) | `Solver` | GPU | |
 | Walls with a given heat flux or a transfer coefficient; a passive dye | none yet (snippets in the [units guide](../docs/units-guide.md)) | | | |
 | **Source terms and sponge layers** | | | | |
-| Scalar source, sponge layers | [lee_waves.py](lee_waves.py) | `Simulation`, dimensionless | 20 s | wavelength 2.91 D next to the linear estimate 2.51 D |
+| Scalar about a background gradient, sponge layers | [lee_waves.py](lee_waves.py) | `Simulation`, dimensionless | 20 s | wavelength 2.91 D next to the linear estimate 2.51 D |
+| Two scalars about background gradients, periodic in every direction | [salt_fingers_gradient.py](salt_fingers_gradient.py) | `Simulation`, dimensionless | 45 s | growth rate of the fingers 0.0891 U / H, flux ratio 0.76 (measured values) |
 | **Porous media** | none yet | | | |
 | **Two-phase flow** | | | | |
 | Phase field with gravity | [rayleigh_taylor.py](rayleigh_taylor.py) | `Solver` | 5 s | bubble and spike positions (printed) |
 | **Refined grids** | | | | |
 | Static refinement, 2 to 4 levels | [cylinder_refined.py](cylinder_refined.py) | `Solver`, `RefinedSolver` | 50 s | refined against uniform grid: wake velocity, Strouhal number |
 | Immersed body on a refined grid | [cylinder_refined_ibm.py](cylinder_refined_ibm.py) | `RefinedSolver` | 55 s | as above |
+| Refined grid in your own units: `Simulation(..., refine=...)` | [cylinder_refined_si.py](cylinder_refined_si.py) | `Simulation`, dimensionless | 20 s | drag coefficient 2.114 and Strouhal number 0.238 (printed; uniform grids in the [guide](../docs/user-guide/grid-refinement.md)) |
 | **Turbulence and collision models** | | | | |
 | TRT collision | [channel_physical.py](channel_physical.py), [adjoint_bend.py](adjoint_bend.py) | | | |
 | LES, HRR and MRT at a high Reynolds number | none yet (scripts in [docs/collision](../docs/collision/)) | | | |
@@ -114,9 +117,10 @@ python examples/adjoint_shape.py --cells 96 --iterations 40 --modes 10 --device 
 
 The scripts whose flow changes in time take `--gif PATH` and then also save
 an animated GIF: `cylinder.py`, `rayleigh_benard.py`, `salt_fingers.py`,
-`lee_waves.py`, `rayleigh_taylor.py`, `viv_cylinder.py` and
-`cylinder_refined.py`. `adjoint_bend.py` and `adjoint_shape.py` take it too
-and animate the optimization, one frame per iteration. This needs `matplotlib` and Pillow
+`salt_fingers_gradient.py`, `lee_waves.py`, `rayleigh_taylor.py`,
+`viv_cylinder.py`, `cylinder_refined.py` and `cylinder_refined_si.py`.
+`adjoint_bend.py` and `adjoint_shape.py` take it too and animate the
+optimization, one frame per iteration. This needs `matplotlib` and Pillow
 (`pip install pillow`); nothing else. The colour range is the same in every
 frame.
 

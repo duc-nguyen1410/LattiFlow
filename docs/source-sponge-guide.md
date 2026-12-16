@@ -91,6 +91,38 @@ The half source in the value and the factor $1 - \omega/2$ belong together:
 they are the scalar counterpart of the Guo forcing of the flow. The derivation
 is in [algorithms/scalar.md](algorithms/scalar.md).
 
+### 1.4 With `Simulation`: the source is given in `add_scalar`
+
+`lattiflow.Simulation` ([units guide](units-guide.md)) takes the source where
+the scalar is added, in your own units. Both arguments are optional; without
+them the scalar has no source term at all.
+
+| Argument of `Simulation.add_scalar` | Meaning | Unit |
+|---|---|---|
+| `source=` | amount of the scalar created per unit time: a number for the same everywhere, an array of shape `sim.shape` for a value per cell | scalar unit per second |
+| `background_gradient=` | gradient $\mathbf{G}$ of a linear background; the scalar is then the perturbation about it (section 1.2), and the term $-\mathbf{G}\cdot\mathbf{u}$ is added for you | scalar unit per metre, one number per axis |
+
+```python
+T = sim.add_scalar(kappa, buoyancy=(0.0, b), background_gradient=(0.0, G))   # T' about T = G y
+S = sim.add_scalar(kappa_s, source=heater)        # a rate per cell
+perturbation = sim.scalar(T)                      # what the solver carries
+whole = sim.scalar(T, total=True)                 # G . x + T', x from sim.coordinates()
+```
+
+The background is zero at the origin of the coordinates of the domain, so
+`scalar(i, total=True)` is the perturbation plus $\mathbf{G}\cdot\mathbf{x}$
+at the cell centres of `sim.coordinates()`. Initial values, boundary values
+and sponge targets of such a scalar are values of the perturbation.
+`print(sim)` names the background gradient and the source of each scalar.
+
+`Simulation.set_scalar_source(i, rate, velocity, field)` is the call for
+changing a source during a run. It replaces the source given before, also
+the `source` of `add_scalar`. The background gradient is not a source and
+stays: its term is kept in every call, and `velocity` of
+`set_scalar_source` comes on top of it. The result is the same, bit for bit,
+as `set_scalar_source(i, velocity=-G)` on a scalar added without a
+background (`python/tests/test_scalar_background.py`).
+
 ## 2. Sponge layers
 
 ### 2.1 The equations
@@ -252,8 +284,9 @@ the temperature perturbation in units of Γ D, so the coefficients are the
 dimensionless numbers themselves:
 
 ```python
-T = sim.add_scalar(kappa, buoyancy=(0.0, 1.0 / Fr**2))   # kappa = 1 / (Re Pr); Fr = U / (N D)
-sim.set_scalar_source(T, velocity=(0.0, -1.0))           # Q = -v: the background gradient
+# T' about the background T = y: the gradient (0, 1) gives the source Q = -v
+T = sim.add_scalar(kappa, buoyancy=(0.0, 1.0 / Fr**2),   # kappa = 1 / (Re Pr); Fr = U / (N D)
+                   background_gradient=(0.0, 1.0))
 rate = sim.sponge_ramp({"x+": 4.0, "y-": 2.0, "y+": 2.0}, rate=6.4)   # thickness in D, rate in U / D
 sim.set_sponge(rate, velocity=(1.0, 0.0), scalars=[0.0])
 ```

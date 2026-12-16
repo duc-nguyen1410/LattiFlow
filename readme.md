@@ -156,7 +156,7 @@ The documentation is at <https://duc-nguyen1410.github.io/LattiFlow/>.
 ## Status
 
 Lattiflow is released on [PyPI](https://pypi.org/project/lattiflow/); the
-[changelog](CHANGELOG.md) lists what each version added. The uniform solver, its boundaries,
+[changelog](https://github.com/duc-nguyen1410/LattiFlow/blob/main/CHANGELOG.md) lists what each version added. The uniform solver, its boundaries,
 collision operators, scalars and buoyancy are checked against exact solutions
 and published benchmarks in the test suites. The refined solver is a research
 solver, and some features have no reference comparison yet (for example

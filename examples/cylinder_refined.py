@@ -23,7 +23,8 @@ resolves the cylinder much better than the uniform grid with far fewer cells.
 
 This example uses lattiflow.Solver and lattiflow.RefinedSolver in lattice
 units (lengths in level-0 cells, times in level-0 steps, inflow 0.06 cells
-per step): refined grids are not wrapped by lattiflow.Simulation yet.
+per step). The same kind of run with the inputs of lattiflow.Simulation and
+one extra argument, refine=, is examples/cylinder_refined_si.py.
 
 Both runs sample the velocity at a probe 2 D behind the cylinder during the
 second half of the run. The script prints, for each run, the mean streamwise

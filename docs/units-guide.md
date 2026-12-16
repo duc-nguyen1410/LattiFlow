@@ -6,10 +6,12 @@ about 1.7 times the lattice speed of sound, and the run fails. The module
 `lattiflow.units` lets you give metres, seconds, kilograms and pascals
 instead:
 
-- `lattiflow.Simulation` is a front end over the uniform `Solver`, in 2D and
+- `lattiflow.Simulation` is a front end over `Solver`, in 2D and
   3D. You give the size of the domain, the resolution, the fluid and a
   reference velocity; it chooses the cell size and the time step, checks
-  them, builds the solver and returns results in SI units.
+  them, builds the solver and returns results in SI units. With one more
+  argument, `refine=`, the grid is refined in boxes
+  ([refined grids](#refined-grids) below).
 - `lattiflow.Units` is the conversion alone, for use with `Solver` or
   `RefinedSolver` directly.
 
@@ -124,14 +126,22 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `add_scalar(diffusivity, initial, expansion, reference)` | m²/s, the scalar's unit, 1 over that unit | `add_scalar` |
 | `add_scalar(diffusivity, buoyancy=...)` | m/s² per unit of the scalar: the vector in front of the scalar in the momentum equation | `add_scalar` and `gravity` |
 | `set_gravity(gravity)` | m/s² | `gravity` |
-| `set_scalar_source(i, rate, velocity, field)` | scalar unit per second; `velocity` in scalar unit per metre | `set_scalar_source` |
+| `add_scalar(diffusivity, source=...)` | scalar unit per second: a number, or an array with a value per cell | `set_scalar_source` |
+| `add_scalar(diffusivity, background_gradient=...)` | scalar unit per metre, one number per axis; the scalar is then the perturbation about the linear background | `set_scalar_source` |
+| `set_scalar_source(i, rate, velocity, field)`: changes the source during a run | scalar unit per second; `velocity` in scalar unit per metre | `set_scalar_source` |
 | `sponge_ramp(widths, rate)`, `set_sponge(rate, velocity, scalars)` | m and 1/s; m/s; the scalar's unit | `sponge_ramp`, `set_sponge` |
-| `set_scalar(values, i)`, `scalar(i)` | the scalar's unit | `set_scalar`, `scalar` |
+| `set_scalar(values, i)`, `scalar(i)`, `scalar(i, total=True)` | the scalar's unit; `total=True` adds the background of `background_gradient` | `set_scalar`, `scalar` |
 | `run(time=...)` or `run(steps=...)` | s | `run` |
 | `time` | s | `time_step` |
 | `coordinates()` | m | |
 | `velocity()`, `pressure()`, `density()` | m/s, Pa, kg/m³ | `velocity`, `density` |
 | `force(id)` | N (3D), N/m (2D) | `boundary_force` |
+| `tau(level)`, `cell_size(level)`, `levels`, `blocks`, `level_map()` | no unit, m | the grid: one level and no blocks unless `refine=` is given; `level_map()` is the level that covers each cell of the field arrays |
+
+All of these work on a refined grid (`refine=`) too, except `source=` and
+`background_gradient=` of `add_scalar`, `set_scalar_source`, `set_sponge`,
+`set_velocity` with an array and `add_geometry` with
+`method="interpolated"`, which raise an error there that says so ([refined grids](#refined-grids)).
 
 **Boundaries.** An axis is periodic unless `periodic` says otherwise. The two
 faces of a non-periodic axis are resting walls until `set_boundary` changes
@@ -291,11 +301,62 @@ The method, the boundary rules and their accuracy are in
 
 ### Source terms and sponge layers
 
-`set_scalar_source(i, rate, velocity, field)` adds
-`Q = rate + velocity . u + field(x)` to the equation of scalar `i`, in the
-scalar's unit per second. `velocity` is a vector in the scalar's unit per
-metre: with a uniform background gradient `G` taken out of the scalar, the
-remaining part has `velocity=-G`. `field` is an array of shape `sim.shape`.
+A source of a scalar is given where the scalar is added. Both arguments are
+optional, and a scalar added without them has no source term:
+
+| Argument of `add_scalar` | Meaning |
+|---|---|
+| `source=` | amount of the scalar created per unit time (the scalar's unit per second): a number for the same everywhere, or an array of shape `sim.shape` for a value per cell |
+| `background_gradient=` | gradient G of a linear background (the scalar's unit per metre, one number per axis); the scalar is then the perturbation about the background |
+
+With a background gradient the whole field is C = G . x + C' and the solver
+carries the perturbation C':
+
+    dC'/dt + u . grad C' = diffusivity lap C' - G . u + source
+
+The term -G . u, what the flow does to the background, is added for you.
+This form suits periodic faces and sponge layers, where the whole field
+could not be periodic. Initial values, boundary values and sponge targets of
+such a scalar are values of C'. `sim.scalar(i)` returns C', and
+`sim.scalar(i, total=True)` returns G . x + C' with x the cell centres of
+`sim.coordinates()`: the background is zero at the origin of the coordinates
+of the domain. `print(sim)` names the background gradient and the source of
+each scalar.
+
+```python
+import numpy as np
+import lattiflow
+
+# a box of 0.2 m x 0.1 m, periodic in both directions, in a temperature gradient of 40 K/m
+sim = lattiflow.Simulation(x=(-0.1, 0.1), y=(0.0, 0.1), length=0.1, cells=32, velocity=0.01,
+                           viscosity=1.0e-5, density=1000.0, device="cpu")
+T = sim.add_scalar(1.0e-5, buoyancy=(0.0, 9.81 * 2.1e-4),     # m/s^2 per K
+                   background_gradient=(0.0, 40.0))           # K/m: warm on top, stable
+x, y = sim.coordinates()
+sim.set_scalar(0.1 * np.exp(-((x[:, None]) ** 2 + (y[None, :] - 0.05) ** 2) / 0.01 ** 2), T)
+print(sim)
+
+sim.run(time=20.0)
+perturbation = sim.scalar(T)                # what the solver carries, K
+whole = sim.scalar(T, total=True)           # 40 K/m * y + perturbation
+print(f"perturbation from {perturbation.min():+.4f} to {perturbation.max():+.4f} K")
+print(f"whole field  from {whole.min():+.4f} to {whole.max():+.4f} K")
+print(f"largest vertical speed {np.abs(sim.velocity()[1]).max():.2e} m/s")
+```
+
+```text
+lattiflow.Simulation(x=(-0.1, 0.1), y=(0, 0.1) m, cells=(64, 32), Units(dx=0.003125 m, dt=0.015625 s, rho0=1000 kg/m^3, tau=0.548, lattice velocity=0.05 (Mach 0.0866), Re=100), device='cpu')
+  scalar 0: the perturbation about a background with gradient (0.0, 40.0) per m
+perturbation from -0.0024 to +0.0061 K
+whole field  from +0.0601 to +3.9436 K
+largest vertical speed 2.54e-05 m/s
+```
+
+`set_scalar_source(i, rate, velocity, field)` changes the source during a
+run: it sets `Q = rate + velocity . u + field(x)` and replaces the source
+given before, also the `source` of `add_scalar`. A background gradient is not
+a source and stays; `velocity` of `set_scalar_source` comes on top of its
+term.
 
 `set_sponge(rate, velocity, scalars)` pulls the flow and the chosen scalars
 towards targets where `rate` (1/s, an array of shape `sim.shape`) is positive;
@@ -310,14 +371,12 @@ import lattiflow
 sim = lattiflow.Simulation((0.4, 0.1), length=0.1, cells=32, velocity=0.05,
                            viscosity=1.0e-4, density=1000.0,
                            periodic=(False, False), device="cpu")
-T = sim.add_scalar(1.0e-4, initial=20.0)                      # temperature, deg C
+x, y = sim.coordinates()
+heater = 2.0 * np.exp(-((x[:, None] - 0.1) ** 2 + (y[None, :] - 0.05) ** 2) / 0.01 ** 2)
+T = sim.add_scalar(1.0e-4, initial=20.0, source=heater)       # temperature, deg C; deg C per second
 sim.set_boundary("x-", "inlet", velocity=(0.05, 0.0), scalar=20.0)
 sim.set_boundary("x+", "outlet")
 sim.set_velocity((0.05, 0.0))
-
-x, y = sim.coordinates()
-heater = 2.0 * np.exp(-((x[:, None] - 0.1) ** 2 + (y[None, :] - 0.05) ** 2) / 0.01 ** 2)
-sim.set_scalar_source(T, field=heater)                        # deg C per second
 
 rate = sim.sponge_ramp({"x+": 0.1}, 5.0)                      # last 0.1 m, 5 per second at the outlet
 sim.set_sponge(rate, velocity=(0.05, 0.0), scalars=[20.0])
@@ -339,6 +398,38 @@ The warm wake of the heater is pulled back to 20 °C in the layer before it
 reaches the outlet. The scheme, its accuracy and the limit on the rate
 (`rate * dt` below 2) are in
 [scalar source terms and sponge layers](source-sponge-guide.md).
+
+### Refined grids
+
+`refine=` is the one extra input of a refined run: a list of boxes
+`(lower corner, upper corner, level)` in the coordinates of the domain.
+Level 1 halves the cell size inside the box, level 2 halves it again; each
+level also halves its time step. `cells` then counts the cells of the
+coarsest level across `length`. Every other argument and method keeps its
+name, meaning, unit and default, and the same script without `refine=` is
+the uniform run:
+
+```python
+import lattiflow
+
+sim = lattiflow.Simulation(
+    x=(-5, 15), y=(-2.5, 2.5), length=1.0, cells=10, velocity=1.0,
+    viscosity=1.0 / 100.0, density=1.0, periodic=(False, False),
+    refine=[((-1.5, -1.5), (12.0, 1.5), 1),    # (lower corner, upper corner, level)
+            ((-1.0, -1.0), (1.5, 1.0), 2)])
+print(sim)                       # cell size, time step, relaxation time and region of each level
+u = sim.velocity()               # on the uniform grid of the finest level, shape (2, 800, 200)
+x, y = sim.coordinates()         # the cell centres of that grid
+u0 = sim.velocity(level=0)       # on the grid of `cells`, shape (2, 200, 50)
+```
+
+The fields come on the uniform grid of the finest level over the whole
+domain, converted as on a uniform grid; `level=` gives the grid of another
+level. A resting body of `add_geometry` is a staircase wall at the
+resolution of the level around it, because the wall at its exact position is
+not available on a refined grid yet. The complete script, what `print(sim)`
+shows, and the table of what works are in the
+[grid refinement guide](user-guide/grid-refinement.md).
 
 ### Equations in your own units
 
@@ -424,6 +515,10 @@ The front end checks its choice when it is built, and `Units` does the same:
 | lattice velocity above 0.1 | warning (`UnitsWarning`) | lower `lattice_velocity`; the compressibility error grows like its square |
 | τ below 0.51 | warning | more `cells` or a higher `lattice_velocity`; or `collision="trt"`, `"hrr"`, or `smagorinsky=0.17` ([collision guide](collision-guide.md)) |
 | τ above 2 | warning | lower `lattice_velocity` or fewer `cells` |
+| refined grid: τ above 2 on the finest level | warning that names the finest and the coarsest value | lower `lattice_velocity`, fewer `cells` or fewer levels; or `collision="trt"` |
+
+On a refined grid the checks above apply to the coarsest level, which has
+the smallest τ. Level L has τ − ½ larger by the factor 2^L (`sim.tau(L)`).
 
 τ − ½ = 3 × `lattice_velocity` × `cells` / Re, so a high Reynolds number needs
 many cells across `length`. The limits on τ are the same for every collision
@@ -443,8 +538,10 @@ Reach these through `sim.solver`, the ordinary `Solver`, in lattice units;
 - post-processing, probes, statistics and VTK output (`VtkSeries` takes
   `spacing=sim.units.dx` and `dt=sim.units.dt`; the fields it writes stay in
   lattice units);
-- the adjoint and exact coherent structures;
-- `RefinedSolver`.
+- the adjoint and exact coherent structures.
+
+With `refine=`, `sim.solver` is the `RefinedSolver` that
+`Solver(..., refine=...)` returns, in lattice units of the coarsest level.
 
 The grid of `sim.solver` has one extra layer of boundary cells on each side
 of a non-periodic axis. The point (0, 0) of the domain is at the lattice

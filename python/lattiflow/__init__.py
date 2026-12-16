@@ -436,12 +436,41 @@ class Solver:
         HRR blending parameter in [0, 1], default 0.995: weight of the
         projected non-equilibrium stress; ``1 - hrr_sigma`` goes to the
         finite-difference strain rate.
+    refine : list of (lower, upper, level), optional
+        Grid refinement, the one extra input of a refined run: boxes in cells
+        of this grid (``lower`` and ``upper`` corners) and the level wanted
+        inside (1 halves the cell size, 2 halves it again, ...). Every block
+        of ``block_size`` cells per edge that a box touches is refined.
+        Without ``refine`` (default) the grid is uniform and this class is
+        used. With ``refine``, also an empty list, the call returns a
+        :class:`RefinedSolver` set up from the same inputs (``tau`` is the
+        relaxation time of this grid, level 0): give boundaries, ``geometry``,
+        the initial state and ``run`` as on a uniform grid; the blocks are
+        created at the first run or field read. Calls that a refined grid
+        does not have yet raise an error that says so
+        (docs/user-guide/grid-refinement.md lists them).
+    block_size : int, optional
+        Only with ``refine``: cells per block edge, 16 (default), 32 or 64;
+        ``shape`` must be a multiple of it.
     """
+
+    def __new__(cls, shape=None, lattice=None, tau=0.6, device="auto", precision="double",
+                collision="bgk", trt_lambda=3.0 / 16.0, smagorinsky=0.0, hrr_sigma=0.995,
+                refine=None, block_size=None):
+        if refine is None:
+            return super().__new__(cls)
+        # a refined grid: the same inputs, handled by RefinedSolver (not a subclass)
+        return RefinedSolver(shape, lattice=lattice, tau=tau, device=device, precision=precision,
+                             block_size=16 if block_size is None else block_size,
+                             collision=collision, trt_lambda=trt_lambda,
+                             smagorinsky=smagorinsky, refine=refine)
 
     def __init__(self, shape, lattice: str | None = None, tau: float = 0.6,
                  device: str = "auto", precision: str = "double", collision: str = "bgk",
                  trt_lambda: float = 3.0 / 16.0, smagorinsky: float = 0.0,
-                 hrr_sigma: float = 0.995):
+                 hrr_sigma: float = 0.995, refine=None, block_size: int | None = None):
+        if block_size is not None:
+            raise TypeError("block_size belongs to a refined grid: give refine= too")
         shape = tuple(int(s) for s in shape)
         if len(shape) not in (2, 3):
             raise ValueError("shape must be (nx, ny) or (nx, ny, nz)")
@@ -1740,6 +1769,24 @@ class Solver:
                                  -1.0 if time is None else float(time))
 
 
+class _NotOnRefinedGrid(AttributeError, NotImplementedError):
+    """A call of :class:`Solver` that :class:`RefinedSolver` does not have yet."""
+
+
+class _MethodNotOnRefinedGrid(_NotOnRefinedGrid, ValueError):
+    """The same for a value of an argument (a ValueError before 0.3.0 and still one)."""
+
+
+def _setup(state: bool = False):
+    """A RefinedSolver method that sets the run up: see RefinedSolver._call."""
+    def wrap(method):
+        @_functools.wraps(method)
+        def call(self, *args, **kwargs):
+            return self._call(method, args, kwargs, state)
+        return call
+    return wrap
+
+
 class RefinedSolver:
     """Lattice Boltzmann on a block-structured, statically refined grid.
 
@@ -1770,22 +1817,43 @@ class RefinedSolver:
         section 14). "hrr" is not available here (ValueError).
 
     2D: D2Q9; 3D: D3Q19 (default) or D3Q27, with ``geometry(x, y, z)``.
+
+    refine: the inputs of a uniform grid plus the refinement. With
+        ``refine=[(lower, upper, level), ...]`` here (boxes as in
+        :meth:`build`; an empty list for no refinement) the solver is used
+        like :class:`Solver`: boundaries, ``sim.geometry = ids`` (an id array
+        on the level-0 grid, or a function), bodies, the initial state, then
+        ``run``. There is no call to :meth:`build`: the blocks are created at
+        the first run or the first read of a result, from all that was given
+        until then. A change of the geometry after that creates them again
+        from the inputs, as long as no step has run; later it is an error.
+        ``lattiflow.Solver(shape, ..., refine=[...])`` returns this object.
+        Fields come on the uniform grid of the finest level (``level=...``
+        for another one).
     """
 
     def __init__(self, shape, lattice: str | None = None, tau: float = 0.6,
                  device: str = "auto", precision: str = "double", block_size: int = 16,
                  collision: str = "bgk", trt_lambda: float = 3.0 / 16.0,
-                 smagorinsky: float = 0.0):
+                 smagorinsky: float = 0.0, refine=None):
         shape = tuple(int(s) for s in shape)
         if len(shape) not in (2, 3):
             raise ValueError("shape must be (nx, ny) or (nx, ny, nz)")
         if lattice is None:
             lattice = "D2Q9" if len(shape) == 2 else "D3Q19"
+        if refine is not None:
+            refine = self._boxes(refine, len(shape))
+            if any(n % int(block_size) for n in shape):
+                raise ValueError(
+                    f"a refined grid is made of blocks of {int(block_size)} cells per edge: "
+                    f"shape {shape} must be a multiple of {int(block_size)} on every axis "
+                    f"(nearest: {tuple(max(1, round(n / int(block_size))) * int(block_size) for n in shape)})")
         initialize()
         nz = shape[2] if len(shape) == 3 else 1
-        self._c = _core.RefinedSolver(lattice.upper(), (shape[0], shape[1], nz), float(tau),
-                                      device, precision, int(block_size), collision,
-                                      float(trt_lambda), float(smagorinsky))
+        self._core_args = (lattice.upper(), (shape[0], shape[1], nz), float(tau),
+                           device, precision, int(block_size), collision,
+                           float(trt_lambda), float(smagorinsky))
+        self._c = _core.RefinedSolver(*self._core_args)
         if smagorinsky:
             _experimental("The Smagorinsky LES model (smagorinsky > 0)")
         self._shape = shape
@@ -1793,7 +1861,94 @@ class RefinedSolver:
         self._gravity = (0.0,) * len(shape)
         self._amplitudes = {}  # id -> (amplitude(t), arguments): time-dependent inlets
         self._porous_shapes = []  # (zone id, inside(x, y, z)), marked in build()
+        self._solid_shapes = []  # (wall id, inside(x, y, z)) of staircase bodies, marked in build()
         self._geometry_fn = None  # the cell ids at points, as build() got them (for _cell_ids)
+        self._geometry = None  # what `geometry = ...` got: used by build() without geometry
+        self._refine = refine  # boxes of the constructor: the blocks are created when needed
+        self._near = None  # refine_near of an explicit build(), kept for _regrid
+        self._log = []  # with refine=: (needs the blocks, method, args, kwargs) until the first step
+        self._noting = True  # False while a noted call runs (its inner calls are not noted)
+
+    @staticmethod
+    def _boxes(refine, dim):
+        """``refine`` as a list of (lower, upper, level), checked."""
+        boxes = []
+        for box in refine:
+            try:
+                lo, hi, level = box
+                lo, hi = [float(v) for v in lo], [float(v) for v in hi]
+            except (TypeError, ValueError):
+                raise ValueError("refine must be a list of boxes (lower, upper, level), e.g. "
+                                 f"[((16, 16), (48, 32), 1)]; got the entry {box!r}") from None
+            if len(lo) != dim or len(hi) != dim or any(b <= a for a, b in zip(lo, hi)):
+                raise ValueError(f"a refine box needs {dim} lower and {dim} upper coordinates "
+                                 f"with upper > lower, got {box!r}")
+            if int(level) != level or not 1 <= level <= 7:
+                raise ValueError(f"the level of a refine box is an integer from 1 to 7, "
+                                 f"got {level!r}")
+            boxes.append((tuple(lo), tuple(hi), int(level)))
+        return boxes
+
+    # ---- the blocks are created when needed (refine= in the constructor) ------
+    def __getattr__(self, name):
+        if not name.startswith("_") and hasattr(Solver, name):
+            raise _NotOnRefinedGrid(
+                f"Solver.{name} is not available on a refined grid yet (this is a "
+                f"lattiflow.RefinedSolver; docs/user-guide/grid-refinement.md lists what is)")
+        raise AttributeError(f"'{type(self).__name__}' object has no attribute '{name}'")
+
+    def _ready(self) -> None:
+        """With ``refine=`` in the constructor: create the blocks now if they
+        do not exist yet."""
+        if self._refine is not None and not self._c.num_levels:
+            self.build()
+
+    def _call(self, method, args, kwargs, state: bool = False):
+        """Run ``method``. With ``refine=`` in the constructor the call is
+        also kept until the first step, so that the blocks can be created
+        (again) from the inputs. ``state``: the call needs the blocks
+        (initial values); it waits for them."""
+        if self._refine is None or not self._noting:
+            return method(self, *args, **kwargs)
+        if self._c.time_step > 0:
+            self._log.clear()  # the run has started: the blocks stay
+        else:
+            self._log.append((state, method, args, kwargs))
+            if state and not self._c.num_levels:
+                return None
+        self._noting = False  # calls made inside are part of this one
+        try:
+            return method(self, *args, **kwargs)
+        finally:
+            self._noting = True
+
+    def _replay(self, state: bool) -> None:
+        self._noting = False
+        try:
+            for st, method, args, kwargs in self._log:
+                if st == state:
+                    method(self, *args, **kwargs)
+        finally:
+            self._noting = True
+
+    def _regrid(self, what: str) -> None:
+        """A change of the geometry (``what``) when the blocks exist: with
+        ``refine=`` in the constructor and no step run, start again from the
+        inputs (the blocks are created anew when needed)."""
+        if not self._c.num_levels:
+            return
+        if self._refine is None:
+            raise RuntimeError(f"{what}: the refinement is static, give it before build() "
+                               "(or pass refine= to the constructor: the blocks are then "
+                               "created from the inputs when the run starts)")
+        if self._c.time_step > 0:
+            raise RuntimeError(f"{what} is not available on a refined grid after the run has "
+                               "started yet: the blocks are created once, from the geometry "
+                               "given before the first step")
+        self._c = _core.RefinedSolver(*self._core_args)
+        self._amplitudes, self._porous_shapes, self._solid_shapes = {}, [], []
+        self._geometry_fn = None
+        self._replay(state=False)
 
     @property
     def shape(self) -> tuple[int, ...]:
@@ -1817,10 +1972,12 @@ class RefinedSolver:
     viscosity = property(lambda self: (self._c.tau(0) - 0.5) / 3.0,
                          doc="Kinematic viscosity (level-0 lattice units; the same on every "
                              "level), without the LES eddy viscosity.")
-    num_levels = property(lambda self: self._c.num_levels, doc="Number of levels (after build).")
-    num_cells = property(lambda self: self._c.num_cells, doc="Cells of all levels.")
-    num_fluid_cells = property(lambda self: self._c.num_fluid_cells)
-    memory_bytes = property(lambda self: self._c.memory_bytes)
+    num_levels = property(lambda self: self._ready() or self._c.num_levels,
+                          doc="Number of levels (after build).")
+    num_cells = property(lambda self: self._ready() or self._c.num_cells,
+                         doc="Cells of all levels.")
+    num_fluid_cells = property(lambda self: self._ready() or self._c.num_fluid_cells)
+    memory_bytes = property(lambda self: self._ready() or self._c.memory_bytes)
     time_step = property(lambda self: self._c.time_step, doc="Level-0 steps run.")
     mlups = property(lambda self: self._c.last_mlups,
                      doc="Cell updates per second of the last run() (fine cells count 2^L).")
@@ -1833,13 +1990,19 @@ class RefinedSolver:
     @property
     def blocks(self) -> list[tuple[int, tuple[float, ...], float]]:
         """(level, lower corner, edge length) of every block, level-0 units."""
+        self._ready()
         return [(lv, tuple(lo[: self.dim]), size) for lv, lo, size in self._c.blocks()]
 
     def __repr__(self) -> str:
-        return (f"lattiflow.RefinedSolver(shape={self.shape}, levels={self.num_levels}, "
+        if self._refine is not None and not self._c.num_levels:
+            return (f"lattiflow.RefinedSolver(shape={self.shape}, refine={self._refine}, "
+                    f"blocks not created yet, device='{self.device}', "
+                    f"precision='{self.precision}')")
+        return (f"lattiflow.RefinedSolver(shape={self.shape}, levels={self._c.num_levels}, "
                 f"blocks={len(self._c.blocks())}, device='{self.device}', "
                 f"precision='{self.precision}')")
 
+    @_setup()
     def add_boundary(self, kind: str = "wall", velocity=(0.0, 0.0, 0.0),
                      density: float = 1.0, scalar=None, scalar_bc="auto",
                      slip_length: float = 0.0, amplitude=1.0, scalar_transfer=0.0) -> int:
@@ -1853,6 +2016,7 @@ class RefinedSolver:
         return _set_boundary(self, None, kind, velocity, density, scalar, scalar_bc,
                              slip_length, amplitude, scalar_transfer)
 
+    @_setup()
     def update_boundary(self, id: int, kind: str = "wall", velocity=(0.0, 0.0, 0.0),
                         density: float = 1.0, scalar=None, scalar_bc="auto",
                         slip_length: float = 0.0, amplitude=1.0, scalar_transfer=0.0) -> None:
@@ -1873,6 +2037,7 @@ class RefinedSolver:
         self._c.set_boundary_profile(int(id),
                                      lambda x, y, z: _profile_values(profile, dim, x, y, z))
 
+    @_setup()
     def add_porous(self, porosity: float, permeability: float,
                    forchheimer: float | None = None) -> int:
         """Register a porous zone and return its cell id (128..255); mark cells
@@ -1890,6 +2055,7 @@ class RefinedSolver:
         return self._c.add_porous(float(porosity), float(permeability),
                                   -1.0 if forchheimer is None else float(forchheimer))
 
+    @_setup()
     def update_porous(self, id: int, porosity: float, permeability: float,
                       forchheimer: float | None = None) -> None:
         """Change a porous zone's properties between runs."""
@@ -1899,7 +2065,7 @@ class RefinedSolver:
     def add_geometry(self, shape, scale: float = 1.0, offset=0.0, method: str = "ibm",
                      velocity=None, angular_velocity=None,
                      porosity: float | None = None, permeability: float | None = None,
-                     forchheimer: float | None = None) -> int:
+                     forchheimer: float | None = None, spring=None) -> int:
         """Add an immersed-boundary (IBM) body and return its id; with
         ``porosity``, fill the shape with a porous zone instead and return
         the zone id.
@@ -1926,39 +2092,77 @@ class RefinedSolver:
         of :func:`lattiflow.geometry.from_stl` on the bounding box of the
         shape at the level of the cells (about 160 bytes per cell of that
         box while :meth:`build` runs).
+        method "staircase": a resting solid body as on :class:`Solver`:
+        :meth:`build` marks the cells of every level whose centre is inside
+        the shape as a no-slip wall (plain bounce-back, the wall half-way
+        between the cells, a staircase at the local resolution), where its
+        ``geometry`` gives fluid or a porous zone. Returns the boundary id,
+        for :meth:`boundary_force`. Call before :meth:`build`.
+        "interpolated" (the wall at its exact position) and ``spring`` are
+        not available on a refined grid yet.
         """
+        if spring is not None:
+            raise _NotOnRefinedGrid("add_geometry(spring=...), a spring-mounted body, is not "
+                                    "available on a refined grid yet")
+        if str(method).lower() == "interpolated":
+            raise _MethodNotOnRefinedGrid(
+                "add_geometry(method='interpolated') is not available on a refined grid yet: "
+                "use method='staircase' (bounce-back on the cells inside the shape, at the "
+                "resolution of the level around it) or method='ibm' (immersed boundary)")
+        solid = str(method).lower() == "staircase"
+        if solid or (porosity is not None and self._refine is not None):
+            self._regrid("add_geometry with a shape marked on the cells")
+        return self._call(RefinedSolver._add_geometry,
+                          (shape, scale, offset, method, velocity, angular_velocity, porosity,
+                           permeability, forchheimer), {})
+
+    def _inside(self, shape, scale, off):
+        """``inside(x, y, z)``: True where the points (level-0 units) are in
+        the shape placed by ``scale`` and ``off``."""
+        if self.dim == 3:
+            if isinstance(shape, (str, _os.PathLike)):
+                shape = load_stl(shape)
+            elif isinstance(shape, tuple) and len(shape) == 2:
+                shape = Mesh(*shape)
+            if not isinstance(shape, Mesh):
+                raise ValueError("3D shapes are an STL path, a Mesh or (vertices, triangles)")
+            return _functools.partial(_inside_mesh, shape, float(scale), off, {})
+        pts = _np.asarray(shape, dtype=_np.float64)
+        if pts.ndim != 2 or pts.shape[1] != 2:
+            raise ValueError("2D shapes are polygons: an array of shape (n, 2)")
+        from .geometry import _inside_polygon  # noqa: PLC0415  (it imports this module)
+
+        polygon = float(scale) * pts + off[:2]
+
+        def inside(x, y, z):
+            return _inside_polygon(polygon, x, y)
+
+        return inside
+
+    def _add_geometry(self, shape, scale, offset, method, velocity, angular_velocity,
+                      porosity, permeability, forchheimer):
         off = [float(offset)] * 3 if _np.isscalar(offset) else [float(o) for o in offset]
         off = (off + [0.0] * 3)[:3]
         if porosity is not None:
             _check_porous_shape("auto", velocity, angular_velocity, None, permeability)
-            if self.num_levels:
+            if self._c.num_levels:
                 raise RuntimeError("RefinedSolver.add_geometry: add porous shapes before build() "
                                    "(the cells are marked there)")
-            if self.dim == 3:
-                if isinstance(shape, (str, _os.PathLike)):
-                    shape = load_stl(shape)
-                elif isinstance(shape, tuple) and len(shape) == 2:
-                    shape = Mesh(*shape)
-                if not isinstance(shape, Mesh):
-                    raise ValueError("3D shapes are an STL path, a Mesh or (vertices, triangles)")
-                inside = _functools.partial(_inside_mesh, shape, float(scale), off, {})
-            else:
-                pts = _np.asarray(shape, dtype=_np.float64)
-                if pts.ndim != 2 or pts.shape[1] != 2:
-                    raise ValueError("2D shapes are polygons: an array of shape (n, 2)")
-                from .geometry import _inside_polygon  # noqa: PLC0415  (it imports this module)
-
-                polygon = float(scale) * pts + off[:2]
-
-                def inside(x, y, z):
-                    return _inside_polygon(polygon, x, y)
-
+            inside = self._inside(shape, scale, off)
             zone = self.add_porous(porosity, permeability, forchheimer)
             self._porous_shapes.append((zone, inside))
             return zone
         if permeability is not None or forchheimer is not None:
             raise ValueError("add_geometry: permeability and forchheimer describe a porous zone; "
                              "give porosity too")
+        if method.lower() == "staircase":
+            if velocity is not None or angular_velocity is not None:
+                raise ValueError("add_geometry: a staircase body does not move; give "
+                                 "method='ibm' for a moving body")
+            inside = self._inside(shape, scale, off)
+            id = self.add_boundary("wall")
+            self._solid_shapes.append((id, inside))
+            return id
         v, w = Solver._motion(self, velocity, angular_velocity)
         if isinstance(shape, (str, _os.PathLike)):
             shape = load_stl(shape)
@@ -1976,6 +2180,7 @@ class RefinedSolver:
         return self._c.add_geometry_polygon(_np.ascontiguousarray(pts).ravel(), float(scale),
                                             off, method, v, w)
 
+    @_setup()
     def set_body_motion(self, id: int, velocity=None, angular_velocity=None) -> None:
         """Change the prescribed motion of an IBM body (level-0 units: lattice
         velocity, angular velocity per level-0 step)."""
@@ -2008,6 +2213,7 @@ class RefinedSolver:
         last level-0 step. Level-0 units per level-0 step (2D: per level-0
         cell of length). Returns ``(force, torque)``: torque is a number in
         2D, a 3-vector in 3D."""
+        self._ready()
         c = (list(centre) + [0.0] * 3)[:3]
         r = _np.array(self._c.boundary_force(int(id), [float(v) for v in c]))
         return r[: self.dim], (r[5] if self.dim == 2 else r[3:])
@@ -2028,10 +2234,26 @@ class RefinedSolver:
             (:meth:`add_geometry`), every block near the body.
 
         Neighbouring blocks differ by at most one level (added automatically).
+
+        ``geometry`` may also be an array of cell ids on the level-0 grid
+        (shape ``shape``), the form of ``Solver.geometry``: every cell of
+        every level takes the id of the level-0 cell that holds its centre.
+        Without ``geometry``, what ``sim.geometry = ...`` got is used. Shapes
+        of :meth:`add_geometry` with ``method="staircase"`` are marked last.
+        With ``refine=`` in the constructor there is no need to call this;
+        a call adds its boxes to those.
         """
+        if geometry is None:
+            geometry = self._geometry
+        if geometry is not None and not callable(geometry):
+            geometry = self._ids_function(geometry)
+        if self._refine is not None:
+            refine = list(self._refine) + list(refine)
+            self._near = refine_near = self._near if refine_near is None else refine_near
         fn = None
         shapes = self._porous_shapes  # of add_geometry(porosity=...)
-        if geometry is not None or shapes:
+        solids = self._solid_shapes  # of add_geometry(method="staircase")
+        if geometry is not None or shapes or solids:
             dim = self.dim
 
             def fn(x, y, z):
@@ -2042,6 +2264,8 @@ class RefinedSolver:
                 ids = _np.array(ids, dtype=_np.uint8).ravel()
                 for zone, inside in shapes:
                     ids[inside(x, y, z).ravel() & ((ids == 0) | (ids >= 128))] = zone
+                for wall, inside in solids:
+                    ids[inside(x, y, z).ravel() & ((ids == 0) | (ids >= 128))] = wall
                 return ids
 
         boxes = []
@@ -2052,6 +2276,54 @@ class RefinedSolver:
         near = [(int(k), int(v)) for k, v in (refine_near or {}).items()]
         self._c.build(fn, boxes, near)
         self._geometry_fn = fn
+        self._replay(state=True)  # with refine= in the constructor: the initial values given
+
+    def _ids_function(self, ids):
+        """An id array on the level-0 grid as a function of points."""
+        ids = _np.asarray(ids)
+        if ids.shape != self.shape:
+            raise ValueError(f"geometry must have shape {self.shape} (the level-0 grid) or be "
+                             f"a function of the cell centres, got shape {ids.shape}")
+        if ids.dtype == bool:
+            raise TypeError("pass boundary ids, not a boolean mask "
+                            "(e.g. ids = np.where(mask, wall, 0))")
+        if ids.min(initial=0) < 0 or ids.max(initial=0) > 255:
+            raise ValueError("geometry ids must be in 0..255")
+        ids = _np.array(ids, dtype=_np.uint8)  # a copy: read again for every level
+        return lambda *pts: ids[_level0_cell(pts)]
+
+    @property
+    def geometry(self) -> _np.ndarray:
+        """Cell ids on the level-0 grid, shape ``shape``: 0 = fluid, 1..127 a
+        boundary, 128..255 a porous zone; the ids that the cells of every
+        level take come from the same geometry at their own centres.
+
+        Setting it is the form of :class:`Solver`: an id array on the level-0
+        grid (a cell of a finer level takes the id of the level-0 cell that
+        holds its centre, so walls stay where the level-0 grid has them) or a
+        function ``f(x, y[, z])`` of cell centres as in :meth:`build`, which
+        follows curved walls on every level. Set it before :meth:`build`.
+        With ``refine=`` in the constructor it can be set until the first
+        step: the blocks are created anew."""
+        fn = self._geometry_fn
+        if fn is None and self._geometry is None:
+            return _np.zeros(self.shape, dtype=_np.uint8)
+        pts = [(c + 0.5).ravel() for c in _np.indices(self.shape)]
+        if fn is not None:
+            pts += [_np.zeros(pts[0].size)] * (3 - self.dim)
+            return _np.asarray(fn(*pts), dtype=_np.uint8).reshape(self.shape)
+        g = self._geometry
+        if not callable(g):
+            return _np.array(g, dtype=_np.uint8)
+        return _np.array(_np.broadcast_to(g(*pts), pts[0].shape), dtype=_np.uint8).reshape(self.shape)
+
+    @geometry.setter
+    def geometry(self, ids) -> None:
+        if not callable(ids):
+            self._ids_function(ids)  # checks the shape and the ids
+            ids = _np.array(ids, dtype=_np.uint8)
+        self._regrid("setting the geometry")
+        self._geometry = ids
 
     def _cell_ids(self) -> _np.ndarray:
         """Cell ids (0 fluid, 1..127 boundary, 128..255 porous) on the uniform
@@ -2073,6 +2345,7 @@ class RefinedSolver:
             ids[owner == level] = a[owner == level]
         return ids
 
+    @_setup(state=True)
     def set_uniform(self, rho: float = 1.0, u=(0.0, 0.0, 0.0)) -> None:
         self._c.set_uniform(float(rho), *_vec3(u, self.dim))
 
@@ -2084,17 +2357,20 @@ class RefinedSolver:
     @body_force.setter
     def body_force(self, f) -> None:
         f = _vec3(f, self.dim)
-        self._c.set_body_force(*f)
         self._force = tuple(f[: self.dim])
+        # kept in the order of the calls with set_uniform (the initial state depends on it)
+        self._call(lambda self: self._c.set_body_force(*f), (), {}, state=True)
 
     def run(self, steps: int) -> "RefinedSolver":
         """Advance ``steps`` level-0 time steps."""
+        self._ready()
         _run_steps(self, steps)
         return self
 
     def save_checkpoint(self, path) -> None:
         """Write everything that changes in time (every level) to the binary
         file ``path``, like :meth:`Solver.save_checkpoint`."""
+        self._ready()
         self._c.save_checkpoint(str(path))
 
     def load_checkpoint(self, path) -> None:
@@ -2102,6 +2378,7 @@ class RefinedSolver:
         :meth:`Solver.load_checkpoint`: build the solver as before, up to and
         including :meth:`build`, then call this in place of the initial
         condition."""
+        self._ready()
         _load_checkpoint(self, path)
 
     def _grid(self, level):
@@ -2149,6 +2426,7 @@ class RefinedSolver:
         holds the state until the next :meth:`run` (the buffers swap); treat it
         as read only (halo cells are rebuilt from other levels every step).
         """
+        self._ready()
         if name == "populations":
             return self._c.device_array(name, int(level), -1 if field is None else int(field))
         return self._c.device_array(name, int(level), 0 if field is None else int(field))
@@ -2181,9 +2459,11 @@ class RefinedSolver:
 
     def mass(self) -> float:
         """Fluid mass in level-0 cell volumes."""
+        self._ready()
         return self._c.total_mass()
 
     # ---- scalars and buoyancy (as in Solver) --------------------------------
+    @_setup()
     def add_scalar(self, diffusivity: float, expansion: float = 0.0,
                    reference: float = 0.0) -> int:
         """Add a scalar carried by the flow on every level (see
@@ -2196,6 +2476,7 @@ class RefinedSolver:
             self.set_buoyancy(i, expansion, reference)
         return i
 
+    @_setup()
     def set_buoyancy(self, i: int, expansion: float, reference: float = 0.0) -> None:
         self._c.set_buoyancy(int(i), float(expansion), float(reference))
         if self.dim == 3 and expansion != 0.0:
@@ -2206,6 +2487,7 @@ class RefinedSolver:
     def scalar_diffusivity(self, i: int = 0) -> float:
         return self._c.scalar_diffusivity(int(i))
 
+    @_setup(state=True)
     def set_scalar(self, values, i: int = 0) -> None:
         """Set scalar ``i`` (after :meth:`build`): a number, a function
         ``f(x, y)`` / ``f(x, y, z)`` of cell-centre coordinates (level-0 units)
@@ -2246,6 +2528,7 @@ class RefinedSolver:
 
     def total_scalar(self, i: int = 0) -> float:
         """Integral of scalar ``i`` over the fluid, in level-0 cell volumes."""
+        self._ready()
         return self._c.total_scalar(int(i))
 
     def set_scalar_source(self, *args, **kwargs) -> None:
@@ -2269,6 +2552,7 @@ class RefinedSolver:
         level-0 cell size. Fields as for :meth:`Solver.write_vtk`; an extra
         cell array "level" is always written. Returns the .vtm path.
         """
+        self._ready()
         f, single, sp, og = _vtk_args(fields, precision, spacing, origin)
         return self._c.write_vtk(str(path), f, single, sp, og,
                                  -1.0 if time is None else float(time))
@@ -2281,8 +2565,8 @@ class RefinedSolver:
     @gravity.setter
     def gravity(self, g) -> None:
         g = _vec3(g, self.dim)
-        self._c.set_gravity(*g)
         self._gravity = tuple(g[: self.dim])
+        self._call(lambda self: self._c.set_gravity(*g), (), {}, state=True)
 
 
 from .units import Simulation, Units  # noqa: E402  (needs Solver)

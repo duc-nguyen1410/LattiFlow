@@ -75,6 +75,13 @@ def test_salt_fingers(tmp_path):
     assert 0.0 < gamma < 1.0                               # measured 0.829
 
 
+def test_salt_fingers_gradient(tmp_path):
+    out = run(tmp_path, "salt_fingers_gradient.py", "--cells", "32", "--time", "110")
+    rate, gamma = numbers(rf"growth rate of the fingers {NUM} U / H, flux ratio gamma = {NUM}", out)
+    assert 0.05 < rate < 0.13                              # measured 0.0889
+    assert 0.5 < gamma < 1.0                               # measured 0.788
+
+
 def test_lee_waves(tmp_path):
     out = run(tmp_path, "lee_waves.py", "--cells", "8", "--time", "20")
     (ratio,) = numbers(rf"ratio {NUM}\)", out)
@@ -131,6 +138,14 @@ def test_cylinder_refined(tmp_path):
 
 def test_cylinder_refined_ibm(tmp_path):
     run(tmp_path, "cylinder_refined_ibm.py", "--steps", "1000")
+
+
+def test_cylinder_refined_si(tmp_path):
+    out = run(tmp_path, "cylinder_refined_si.py", "--time", "10")
+    cells, levels = numbers(rf"{NUM} cells on {NUM} levels", out)
+    (drag,) = numbers(rf"drag coefficient {NUM}", out)
+    assert (cells, levels) == (27136, 2)                   # 106 blocks of 16 x 16 cells
+    assert 1.5 < drag < 2.6                                # measured 1.969 (start of the run)
 
 
 def test_statistics(tmp_path):
