@@ -1026,7 +1026,7 @@ NB_MODULE(_core, m) {
                      for (int c = 0; c < 3; ++c) u[3 * k + c] = c < dim ? a.data()[c * n + k] : 0.0;
                  });
            })
-      // immersed (IBM) bodies, level-0 units
+      // bodies (interpolated walls or IBM), level-0 units
       .def("add_geometry_mesh",
            [](PyRefined& p, const FlatIn<double>& vertices, const FlatIn<int>& triangles,
               double scale, std::array<double, 3> offset, const std::string& method,

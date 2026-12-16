@@ -227,7 +227,7 @@ class RefinedIbm {
 
   // ---- bodies --------------------------------------------------------------
   // A new body with id `id` (registered by the caller); placed at once if the
-  // grid exists, else by placed_all() at the end of build().
+  // grid exists, else at the end of build().
   void add(CellId id, MarkerFn markers, VolumeFn volume, const GeometryOptions& o) {
     if (o.method == WallMethod::Interpolated || o.method == WallMethod::Staircase)
       throw std::invalid_argument(
