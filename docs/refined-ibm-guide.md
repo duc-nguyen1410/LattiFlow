@@ -376,11 +376,11 @@ the intermediate levels around it). The extra 4 level-$L$ cells cover the
 block test. This box is fixed at `build()`: refinement is static, so a body
 that moves needs a `RefineBox` over its whole path.
 
-**Static bodies** are not affected by any of this: a static bounce-back body
-is still a cell id in the `build()` geometry function (with
-`refine_near={id: level}` for the wall); `add_geometry()` on the refined
-solver is only for IBM bodies (`method="ibm"` or `"auto"`), and
-`"interpolated"`/`"staircase"` raise an error that says so.
+**Static bodies** are not affected by any of this: `add_geometry()` with the
+default `method="auto"` gives a resting body an interpolated wall, as on
+`Solver`, and only `method="ibm"` or a motion makes it an IBM body. Use
+`refine_near={id: level}` around a wall too
+([grid refinement](user-guide/grid-refinement.md)).
 `boundary_force(id, centre)` returns the force and torque on such a body too,
 by momentum exchange over its links as on `Solver`
 ([grid refinement](user-guide/grid-refinement.md)): the value at the end of

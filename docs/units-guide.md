@@ -139,9 +139,8 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `tau(level)`, `cell_size(level)`, `levels`, `blocks`, `level_map()` | no unit, m | the grid: one level and no blocks unless `refine=` is given; `level_map()` is the level that covers each cell of the field arrays |
 
 All of these work on a refined grid (`refine=`) too, except `source=` and
-`background_gradient=` of `add_scalar`, `set_scalar_source`, `set_sponge`,
-`set_velocity` with an array and `add_geometry` with
-`method="interpolated"`, which raise an error there that says so ([refined grids](#refined-grids)).
+`background_gradient=` of `add_scalar`, `set_scalar_source`, `set_sponge` and
+`set_velocity` with an array, which raise an error there that says so ([refined grids](#refined-grids)).
 
 **Boundaries.** An axis is periodic unless `periodic` says otherwise. The two
 faces of a non-periodic axis are resting walls until `set_boundary` changes
@@ -425,9 +424,8 @@ u0 = sim.velocity(level=0)       # on the grid of `cells`, shape (2, 200, 50)
 
 The fields come on the uniform grid of the finest level over the whole
 domain, converted as on a uniform grid; `level=` gives the grid of another
-level. A resting body of `add_geometry` is a staircase wall at the
-resolution of the level around it, because the wall at its exact position is
-not available on a refined grid yet. The complete script, what `print(sim)`
+level. A resting body of `add_geometry` has its wall at its exact position, as
+on a uniform grid; the body must lie inside one level. The complete script, what `print(sim)`
 shows, and the table of what works are in the
 [grid refinement guide](user-guide/grid-refinement.md).
 

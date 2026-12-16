@@ -125,8 +125,8 @@ The C++ interface gives no notice.
 | Feature | Solver | Interface | Backed by | Limits |
 |---|---|---|---|---|
 | Geometry input: polygons (2D), STL meshes (3D), `sphere`, `circle` | uniform, refined | C++, Python | `test_geometry.py` | |
-| Interpolated bounce-back, static bodies | uniform | C++, Python | `test_geometry.cpp` | |
-| Staircase bodies | uniform | C++, Python | `test_geometry.py` (cells of the body), `test_boundaries.cpp` (the wall rule) | First-order wall position. No test checks the drag: `test_geometry.cpp` prints it. |
+| Interpolated bounce-back, static bodies | uniform, refined | C++, Python | `test_geometry.cpp`, `test_refined_curved.cpp`, `test_simulation_refined.py` | On a refined grid the surface must lie inside one level (an error names the place otherwise) and the body is added before `build()`. 3D there: one sphere, against the uniform solver. |
+| Staircase bodies | uniform, refined | C++, Python | `test_geometry.py` (cells of the body), `test_boundaries.cpp` (the wall rule) | First-order wall position. No test checks the drag: `test_geometry.cpp` prints it. |
 | Immersed boundary, static body | uniform, refined | C++, Python | `test_ibm.cpp` | |
 | Immersed boundary, prescribed motion | uniform, refined | C++, Python | `test_ibm.cpp`, `test_ibm.py` | |
 | Spring-mounted body, 2D | uniform | C++, Python | `test_ibm.cpp`, `test_ibm.py`; script `examples/viv_cylinder.py` | Translation only. Mass ratio 2 or more. |
@@ -251,7 +251,6 @@ and by dot-product tests ([decision 18](decisions.md)).
 | HRR collision on the refined solver, or together with LES | BGK, TRT or MRT. |
 | MRT collision on D3Q27 | D3Q19, or TRT. |
 | Refinement that changes during a run | Static refinement, set in `build`. |
-| Interpolated bounce-back bodies on the refined solver | Immersed-boundary bodies, or wall cells in the geometry. |
 | Spring-mounted bodies on the refined solver; free rotation of a body | The uniform solver; prescribed rotation. |
 | Phase field on the refined solver; contact angles other than 90 degrees | The uniform solver. |
 | Derived fields, reductions and time averages on the refined solver | The field getters and NumPy. |

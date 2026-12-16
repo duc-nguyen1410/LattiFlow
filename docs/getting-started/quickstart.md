@@ -87,8 +87,8 @@ t = 20.0: drag coefficient 1.789, lift coefficient -0.376
 ```
 
 The cylinder has 40 cells across its diameter here, on 44 032 cells; the
-uniform grid with 40 cells per diameter has 162 004. On a refined grid the cylinder is a
-staircase of wall cells at the resolution of the level around it. The
+uniform grid with 40 cells per diameter has 162 004. The cylinder must lie
+inside one level, with a margin of two of its cells. The
 [grid refinement guide](../user-guide/grid-refinement.md) explains the
 blocks and lists what a refined grid does not have yet.
 
