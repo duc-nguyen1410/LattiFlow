@@ -1068,8 +1068,8 @@ $\sigma_{f\to c}$.
   level. At an interface τ is local: $\tau_s$ follows from the record's
   $|\Pi^{neq}|$ with the closed form of §4.1, and since the eddy viscosity in
   level units scales like $\Delta t$, $\tau_t = \tau_{0,t} + r(\tau_s - \tau_{0,s})$,
-  $r = \Delta x_t/\Delta x_s$; $\sigma_\pm$ use these local τ. The target's
-  collision recomputes exactly this $\tau_t$ from the rebuilt stress. (The
+  $r = \Delta x_t/\Delta x_s$; $\sigma_\pm$ use these local τ. Without a force
+  the target's collision recomputes exactly this $\tau_t$ from the rebuilt stress. (The
   force term $(\mathbf u\mathbf F + \mathbf F\mathbf u)/2$ of the interior
   estimate of $\Pi$ is left out at the interface.)
 - The default (BGK, $C_s = 0$) runs the unchanged code (`BgkOnly`,
@@ -1451,7 +1451,8 @@ $W = (G - G^T)/2$, the dissipation $2\nu S{:}S$, $Q = (|W|^2 - |S|^2)/2$
 
 **Strain rate from the populations.** Chapman–Enskog gives
 $\sum_i c_{i\alpha}c_{i\beta}(f_i - f_i^{eq} + F_i/2) = -2\rho c_s^2\tau S_{\alpha\beta}$
-for the pre-collision populations (BGK, TRT and MRT alike); the solver pulls
+for the pre-collision populations (BGK and TRT; with MRT for the trace-free part,
+since the trace relaxes at the rate of the bulk viscosity); the solver pulls
 the pre-collision populations of the next step to evaluate it, so this
 strain rate belongs to the state one step after `velocity()`. In a steady
 Poiseuille flow it matches the exact value to 1e-10.

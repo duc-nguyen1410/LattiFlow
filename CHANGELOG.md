@@ -370,6 +370,39 @@ All notable changes to Lattiflow are listed here. The format follows
   `tests/test_refined_stability.cpp`.
 - The flux and Robin scalar walls on refined grids now have a test (`python/tests/test_refined_api.py`: a slab with the level
   interface across and along the walls, error below 4e-10 of the scalar difference).
+- Two-phase flow: "velocity", "density" and "pressure" by name (derived fields, integrals, averages)
+  used the populations as in a single-phase run; they are now those of `velocity()`, `density()` and
+  `pressure()`. Quantities that need one viscosity or density raise an error.
+- `set_uniform` / `set_fields`: the velocity in a porous zone under a sponge layer is the given one;
+  the force of an immersed body from an earlier run no longer enters the new state; scalars keep their
+  values and move with the new velocity, whichever of the two is set first.
+- `set_gravity` after a run without gravity uses the present scalar values, not those of the start.
+- `curl`, `enstrophy` and others of a field given as `"vorticity"` read a buffer they wrote.
+- Cells of an inlet with a profile report the profile in `velocity()` and the probes, and
+  `boundary_force` on such an inlet uses it.
+- `nusselt` / `sherwood` with a flux, transfer or no-flux wall returned a wrong number; they raise an
+  error. So do a moving velocity given to a body with an interpolated wall, and a profile for a boundary
+  that is not a velocity boundary.
+- `add_geometry`: a wall that passes exactly through a cell centre lost its link.
+- Refined grids: fields on a grid coarser than the finest mixed wall cells into fluid cells; a
+  `build()` that failed left the solver marked as built; scalars next to a level edge could be one state
+  old when `set_uniform` followed a run; steps done before an error in `run()` count in `time_step`.
+- Adjoint: a flow or an adjoint that became NaN was reported as converged. A number given to
+  `set_scalar_diffusivity` replaces a diffusivity per cell.
+- Tests of the corrections above: `python/tests/test_readback.py`.
+- Python inputs: a refused call on a refined grid before the first step no longer comes back at the
+  next one; inputs are copied when given; an error inside a geometry function is reported as it is;
+  the components of an inlet profile are checked (one may be a number); negative bounds of a
+  `region` box count from the end, as in NumPy; `populations` needs the right shape.
+- `Simulation`: a body with a motion that starts from rest is an immersed one (it was taken for a
+  body at rest, then refused its motion); a uniform inlet or a wall given after an inlet profile
+  replaces the profile; `body_history` starts again with the state; `post.TimeSeries` works with a
+  `Simulation`; `viz.animate` leaves masked cells blank.
+- `lattiflow.ecs` refuses the convective outlet (`"outflow"`) on a uniform grid too: its own values
+  are not in the state, and Newton's method reported a solution that was none.
+- Tests: `python/tests/test_inputs.py`.
+- `examples/rayleigh_benard.py`, `salt_fingers.py` and `docs/ecs/cylinder_branches.py` did not run with
+  Python 3.10 and 3.11. The ECS examples choose the device themselves (`--device auto`).
 
 ## 0.2.0 (2026-12-15)
 

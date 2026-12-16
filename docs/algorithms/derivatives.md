@@ -137,7 +137,7 @@ threshold is 0.52.
 
 ## Wall shear stress — `wall_shear`
 
-At a fluid cell next to a wall (a boundary cell other than a pressure outlet)
+At a fluid cell next to a wall (a no-slip wall or a velocity boundary; slip walls and outlets give 0)
 along a grid axis $a$, with $n$ the normal into the fluid, the wall-normal
 derivative is extrapolated to the wall, half a cell behind the cell centre,
 from the fluid cells 0, 1, 2 along $n$:

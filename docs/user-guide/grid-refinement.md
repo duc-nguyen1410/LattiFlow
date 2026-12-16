@@ -348,8 +348,8 @@ How it works:
   closer than 3 cells to the edge of its level stops the run with the place.
   Example: `python examples/viv_cylinder.py --refine`.
 - Force and torque on walls: `sim.boundary_force(id, centre)` works for every
-  boundary id of the geometry function (a channel wall, a moving lid, a
-  staircase body), by momentum exchange as on `Solver`, and for IBM bodies.
+  no-slip wall or velocity boundary of the geometry function (a channel wall, a
+  moving lid, a staircase body; not slip walls), by momentum exchange as on `Solver`, and for IBM bodies.
   Each link between a fluid cell and a cell of that id is counted once, on
   the level of the fluid cell, so a wall may lie on several levels and may
   cross a level interface wherever `build()` accepts it. The result is in

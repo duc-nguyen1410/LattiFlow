@@ -80,8 +80,8 @@ The C++ interface gives no notice.
 |---|---|---|---|---|
 | D2Q9 lattice (2D) | uniform, refined, MPI | C++, Python | `test_taylor_green.cpp`, `test_boundaries.cpp` | |
 | D3Q19 lattice (3D, default) | uniform, refined, MPI | C++, Python | `test_taylor_green.cpp`, `test_boundaries.cpp`, `test_refined_3d.cpp` | |
-| D3Q27 lattice (3D) | uniform, refined, MPI | C++, Python | `test_taylor_green.cpp`, `test_boundaries.cpp`, `test_refined_3d.cpp` | No MRT collision on this lattice. |
-| Single precision | uniform, refined, MPI | C++, Python | `test_taylor_green.cpp` | The mass drifts by 1e-5 to 1e-4 over long runs. |
+| D3Q27 lattice (3D) | uniform, refined, MPI | C++, Python | `test_taylor_green.cpp`, `test_boundaries.cpp`, `test_refined_3d.cpp` | No MRT collision on this lattice. Not tested with MPI. |
+| Single precision | uniform, refined, MPI | C++, Python | `test_taylor_green.cpp` | The mass drifts by 1e-5 to 1e-4 over long runs. Not tested with MPI. |
 
 ### Collision models
 
@@ -89,7 +89,7 @@ The C++ interface gives no notice.
 |---|---|---|---|---|
 | BGK collision | uniform, refined, MPI | C++, Python | `test_taylor_green.cpp`, `test_boundaries.cpp` | The wall position of bounce-back depends on the relaxation time. |
 | TRT collision | uniform, refined, MPI | C++, Python | `test_collision.cpp`, `test_collision.py`, `test_refined_stability.cpp` | On more than one level Λ has an upper bound for a relaxation time below 0.6. |
-| MRT collision | uniform, refined, MPI | C++, Python | `test_collision.cpp` | D2Q9 and D3Q19 only. |
+| MRT collision | uniform, refined, MPI | C++, Python | `test_collision.cpp` | D2Q9 and D3Q19 only. Not tested with MPI. |
 | HRR collision | uniform, refined | C++, Python | `test_collision.cpp`, `test_collision.py`, `test_refined_hrr.cpp` | Not with MPI, not with LES. Not validated in porous zones. |
 
 ### Forcing and flow boundaries
@@ -104,7 +104,7 @@ The C++ interface gives no notice.
 | Inlet velocity profile (array or function) | uniform, refined, MPI | C++, Python | `test_boundaries.cpp`, `test_boundary_types.py`, `test_refined.cpp` | |
 | Inlet amplitude that varies in time | uniform | C++, Python | `test_boundaries.cpp`, `test_boundary_types.py` | `run_probes` refuses it with an error. |
 | Pressure outlet | uniform, refined, MPI | C++, Python | `test_boundaries.cpp` | Reflects sound. |
-| Pressure outlet or inlet by extrapolation (`pressure_extrapolated`) | uniform, refined | C++, Python | `test_boundaries.cpp` | For a relaxation time close to 1/2. Reflects sound. The density holds at the centre of the boundary cell. |
+| Pressure outlet or inlet by extrapolation (`pressure_extrapolated`) | uniform, refined | C++, Python | `test_boundaries.cpp` | For a relaxation time close to 1/2. Reflects sound. The density holds at the centre of the boundary cell. The refined solver has no test of it. |
 | Pressure inlet | uniform | C++, Python | `test_boundaries.cpp`, `test_boundary_types.py` | |
 | Convective outflow | uniform, refined | C++, Python | `test_boundaries.cpp`, `test_outflow.py`; script `docs/boundaries/cylinder_outflow.py` | Needs a velocity inlet. In a sheared flow the profile is distorted in the last half channel height before the outlet (issue 6). |
 | Zero-gradient outlet | uniform, refined, MPI | C++, Python | `test_boundaries.cpp`, `test_refined.cpp` | First order. For outflows without a pressure gradient along the flow. |
@@ -147,7 +147,7 @@ The C++ interface gives no notice.
 | Drag with a rate per velocity component (`set_drag`) and Coriolis force (`set_rotation`) | uniform, refined | C++ (`Sponge::directions`, `Sponge::rotation`), Python (`Solver`, `RefinedSolver`, `Simulation`) | `test_source_sponge.py` | Below 2 per time step. Not with a sponge layer, moving (IBM) bodies, a phase field or the adjoint; not with porous zones, except a drag equal in every component. Constant in space. MPI: not tested. |
 | Background velocity held against viscosity (shear layers) | uniform, refined | Python (`Simulation`) | `test_background_velocity.py` | Steady profile. |
 | Random noise on the start (`add_noise`) | uniform, refined | Python (`Simulation`) | `test_add_noise.py` | Size, seed, zero divergence, fading at walls and equal noise on both grids tested on the CPU |
-| Porous zones (Darcy, Brinkman, Forchheimer) | uniform, refined, MPI | C++, Python | `test_porous.cpp`, `test_porous.py` | A zone must lie inside one refinement level. |
+| Porous zones (Darcy, Brinkman, Forchheimer) | uniform, refined, MPI | C++, Python | `test_porous.cpp`, `test_porous.py` | A zone must lie inside one refinement level. Not tested with MPI. |
 | A shape filled with a porous zone, `add_geometry(shape, porosity=...)` | uniform, refined | Python | `test_porous_shapes.py`, `test_refined_api.py` (refined in 3D) | On the refined solver the shape goes before `build()` and must lie inside one level. Porous shapes go before bodies with an interpolated wall and IBM bodies. Not in `Simulation` (use `Simulation.solver`). |
 
 ### Two-phase flow
@@ -237,7 +237,7 @@ and by dot-product tests ([decision 18](decisions.md)).
 
 | Feature | Solver | Interface | Backed by | What is missing |
 |---|---|---|---|---|
-| Smagorinsky LES | uniform, refined, MPI | C++, Python | `test_collision.cpp`, `test_collision.py`: stability and added viscosity only | No comparison with a turbulent reference flow. No wall damping. |
+| Smagorinsky LES | uniform, refined, MPI | C++, Python | `test_collision.cpp`, `test_collision.py`: stability and added viscosity only | No comparison with a turbulent reference flow. No wall damping. Not tested with MPI. |
 | Spring-mounted body, 3D | uniform, refined | C++, Python | `test_refined_ibm.cpp`: a sphere on level 1 against the uniform grid | No 3D validation. |
 | Buoyant convection, 3D | uniform, refined | C++, Python | no test; example `examples/convection3d.py` | No 3D reference value. |
 | Two-phase flow with a moving interface, density ratio up to 10 | uniform | C++, Python | no test; scripts `docs/multiphase/rising_bubble.py`, `examples/rayleigh_taylor.py` | The benchmark is reproduced by a script, not by a test. |

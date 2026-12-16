@@ -10,8 +10,8 @@ post-collision populations:
 |---|---|
 | −1 | cell id |
 | 0 | density $\rho = \sum_i f_i$ |
-| 1 | velocity (`out[0..2]`): `velocity_post()` with the level's force (uniform + buoyancy), as in the regular solver ([forcing.md](forcing.md)); porous cells give the superficial velocity |
-| 2 + s | scalar s, $C = \sum_i h_i$ |
+| 1 | velocity (`out[0..2]`): `velocity_post()` with the level's force (uniform, buoyancy, force per cell, immersed bodies, sponge, drag and rotation), as in the regular solver ([forcing.md](forcing.md)); porous cells give the superficial velocity |
+| 2 + s | scalar s, $C = \sum_i h_i$; with a source term or a sponge the value that the last step stored, because the sum is $C + Q/2$ |
 
 Boundary cells report their boundary's values. Every output path
 (`density()`, `velocity()`, `scalar()`, `level_values()`, VTK) calls this one

@@ -326,7 +326,7 @@ What differs inside, each point backed by `python/tests/test_ecs_refined.py`:
   that is mirror symmetric. Otherwise they raise a `ValueError` that says so.
 - **Not yet:** `tangent`, `vector_jacobian` and `optimal_perturbation`, which need
   the adjoint, and the convective outlet (`"outflow"`), whose own values are not
-  in the state. They raise `NotImplementedError`.
+  in the state (refused on a uniform grid too). They raise an error.
 
 The populations pass through an array on the grid of the finest level, so its
 size, not only the number of cells, sets the memory and the cost of a call.

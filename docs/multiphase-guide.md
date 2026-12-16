@@ -1217,7 +1217,9 @@ dp = 4.9260e-05  sigma/R = 5.0000e-05  error -1.48 %  max|u| = 7.6e-09  mass dri
 outflow boundaries, immersed (IBM) and interpolated bounce-back bodies, sponge
 layers, a drag or a rotation, a body force per cell, the Smagorinsky model and
 the HRR collision (`phase_check_support()` in `solver_impl.hpp`). `probe()` and
-`run_probes()` are not available either. Walls and
+`run_probes()` are not available either, nor are `boundary_force()`, `nusselt()`,
+`dissipation`, `wall_shear_stress` and `strain_rate("moments")`, which need one
+viscosity and one density. Walls and
 velocity boundaries work, also moving ones, with a 90° contact angle. The
 refined solver has no phase field.
 
