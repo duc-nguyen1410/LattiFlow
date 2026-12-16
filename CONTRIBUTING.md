@@ -77,9 +77,9 @@ Open `build/site/index.html`. A new page must be listed in a `toctree`.
 
 - Work goes to the branch `development`: open pull requests against it.
 - `main` holds the released version; the documentation site is published from it.
-- Patch releases (0.1.n) contain fixes only. Planned work (new features, changed
-  defaults) goes into the next minor version, 0.2.0. See entries 20 and 21 of
-  the [decision log](docs/decisions.md).
+- Patch releases (0.N.n) contain fixes only. Planned work (new features, changed
+  defaults) goes into the next minor version. See entries 20 and 21 of the
+  [decision log](docs/decisions.md).
 
 ## What a change must contain
 

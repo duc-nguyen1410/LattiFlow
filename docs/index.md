@@ -55,7 +55,7 @@ three ran in single precision on one RTX 2000 Ada; the commands are in the
 
 ::::{tab-set}
 
-:::{tab-item} From source (works today)
+:::{tab-item} From source
 Linux or WSL2 on Windows, an NVIDIA GPU with its driver, `git`, and
 [Miniforge](https://github.com/conda-forge/miniforge) installed in
 `~/miniforge3`. No `sudo` needed.
