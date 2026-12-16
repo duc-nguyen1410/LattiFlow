@@ -1,8 +1,8 @@
 <h1 align="center">Lattiflow</h1>
 
 <p align="center">
-<b>Fast GPU lattice Boltzmann framework for flow around complex bodies, stability analysis<br>
-and optimization, driven from Python or C++.</b>
+<b>Fast GPU lattice Boltzmann framework for flow physics, stability analysis and optimization,<br>
+driven from Python or C++.</b>
 </p>
 
 <p align="center">
