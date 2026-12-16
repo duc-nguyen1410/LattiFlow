@@ -16,11 +16,10 @@ the cylinder has 2 x cells of them with --levels 2 and 4 x cells with
 --levels 3. Each finer level halves its time step too. Without the refine=
 argument the same script is the uniform run with --cells cells per diameter.
 
-On a refined grid the cylinder is a staircase of wall cells at the
-resolution of the level around it (plain bounce-back); the wall at its exact
-position (interpolated bounce-back), which the uniform grid uses, is not
-available there yet. The top and bottom of the channel are no-slip walls as
-in examples/cylinder.py (blockage D/H = 0.2).
+The cylinder has its wall at its exact position (interpolated bounce-back),
+as on the uniform grid; it must lie inside one level. The top and bottom of
+the channel are no-slip walls as in examples/cylinder.py (blockage
+D/H = 0.2).
 
 Saves cylinder_refined_si.png (the vorticity with the outlines of the blocks)
 and prints the grid, the drag coefficient, the lift amplitude and the
