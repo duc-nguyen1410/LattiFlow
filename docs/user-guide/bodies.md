@@ -18,6 +18,8 @@ lattice link from a fluid cell into the body the exact fraction q at which the
 link crosses the surface is computed (ray-triangle tests), so the wall acts at
 its true position instead of a staircase. `method="staircase"` gives plain
 bounce-back. Call it after setting `geometry` (which replaces bodies).
+On a [refined grid](grid-refinement.md) the call and its defaults are the same;
+the body must lie inside one level.
 
 `add_geometry()` can be called several times, once per body. A shape can also
 be porous instead of solid, each with its own porosity:
@@ -113,7 +115,8 @@ acceleration of the previous step. Light bodies are unstable: use
 **m\* ≥ 2** (m\* = 1 diverges in the added-mass test below).
 `body_displacement()`,
 `body_velocity()` and `body_history(clear=False)` return the motion; C++:
-`GeometryOptions::spring` and `Solver::body_history()`. Equations:
+`GeometryOptions::spring` and `Solver::body_history()`. The same calls work on
+a [refined grid](grid-refinement.md). Equations:
 [docs/methods.md §13.1](../methods.md#131-spring-mounted-bodies-fluidstructure-interaction).
 
 Vortex-induced vibration of a cylinder (Re = 100, one run per reduced

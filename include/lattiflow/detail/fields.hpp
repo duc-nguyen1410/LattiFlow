@@ -232,6 +232,41 @@ void probe_cells(const FView& f, const Kokkos::Array<FView, kMaxScalars>& h, int
       });
 }
 
+// Scalar populations at equilibrium with the mass flux rho u of the stored flow
+// (cell_moments: the velocity the outputs give), for C given per cell (C order
+// view) or uniformly (pass an empty view and `uniform`). Also fills the per-cell
+// value c_out used by the buoyancy force. With a source term (src.on[s]) the
+// populations get C + Q/2, as after a collision whose value was C.
+template <class S, class SS, class Exec, class FView, class COut, class CView, class FlagView,
+          class TableView, class ForcingT, class Src>
+void fill_scalar(const FView& h, const FView& h2, const COut& c_out, const FView& f,
+                 const FlagView& flags, const TableView& table, const ForcingT& forcing, double nu,
+                 const CView& cvals, double uniform, const Src& src, int s) {
+  using Layout = typename FView::array_layout;
+  using Real = typename FView::non_const_value_type;
+  const int nx = f.extent(0), ny = f.extent(1), nz = f.extent(2);
+  const bool per_cell = cvals.data() != nullptr;
+  Kokkos::parallel_for(
+      "lattiflow::fill_scalar", Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>>(0, nx * ny * nz),
+      KOKKOS_LAMBDA(const index_t idx) {
+        int x, y, z;
+        cell_coords<Layout>(idx, nx, ny, nz, x, y, z);
+        double r, vx, vy, vz;  // read before c_out is written: it is part of a buoyancy force
+        cell_moments<S>(f, flags, table, forcing, nu, x, y, z, r, vx, vy, vz);
+        const double jx = r * vx, jy = r * vy, jz = r * vz;
+        double c = per_cell ? cvals(x, y, z) : uniform;
+        c_out(x, y, z) = Real(c);
+        if (src.on[s])
+          c += 0.5 * double(src.source(s, x, y, z, Real(jx), Real(jy), Real(jz), Real(c)));
+        LATTIFLOW_UNROLL
+        for (int i = 0; i < SS::Q; ++i) {
+          const Real v = Real(scalar_feq<SS, double>(i, c, jx, jy, jz));
+          h(x, y, z, i) = v;
+          h2(x, y, z, i) = v;
+        }
+      });
+}
+
 // The stored populations of a scalar with a source term hold sum_i h*_i =
 // C + Q/2 (scalar.hpp). When its source changes from `before` to `after`
 // (set_scalar_source, set_sponge) they are shifted by (Q_after - Q_before) / 2,

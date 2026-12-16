@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import atexit as _atexit
 import functools as _functools
+import inspect as _inspect
 import os as _os
 import sys as _sys
 import warnings as _warnings
@@ -202,6 +203,17 @@ def _check_porous_shape(method, velocity, angular_velocity, spring, permeability
     if velocity is not None or angular_velocity is not None or spring is not None:
         raise ValueError("add_geometry: velocity, angular_velocity and spring cannot be used "
                          "with porosity: a porous zone does not move")
+
+
+def _polygon_area(pts):
+    x, y = pts[:, 0], pts[:, 1]
+    return 0.5 * abs(_np.dot(x, _np.roll(y, -1)) - _np.dot(y, _np.roll(x, -1)))
+
+
+def _mesh_volume(mesh):
+    """Enclosed volume (divergence theorem)."""
+    t = _np.asarray(mesh.vertices, dtype=_np.float64)[_np.asarray(mesh.triangles)]
+    return abs(_np.einsum("ij,ij->i", t[:, 0], _np.cross(t[:, 1], t[:, 2])).sum()) / 6
 
 
 def _spring_args(spring, volume):
@@ -378,9 +390,8 @@ class VtkSeries:
 
     fields: any of "density", "velocity", "pressure" (= (rho - 1) / 3), "cell_id",
         "scalar" (written only when the solver has a scalar).
-    extra: derived fields by name (:meth:`Solver.write_vtk`; not for a
-        :class:`RefinedSolver`).
 
+    extra: derived fields by name (:meth:`Solver.write_vtk`).
     precision: "single" (Float32, default) or "double".
     spacing, origin: grid placement (scalar or per axis); dt: time per lattice step.
     """
@@ -709,10 +720,8 @@ class Solver:
         elif isinstance(shape, tuple) and len(shape) == 2:
             shape = Mesh(*shape)
         if isinstance(shape, Mesh):
-            if spring is not None:  # enclosed volume (divergence theorem)
-                t = _np.asarray(shape.vertices, dtype=_np.float64)[_np.asarray(shape.triangles)]
-                vol = abs(_np.einsum("ij,ij->i", t[:, 0], _np.cross(t[:, 1], t[:, 2])).sum()) / 6
-            sp, dof = _spring_args(spring, vol * scale**3 if spring is not None else 0.0)
+            sp, dof = _spring_args(
+                spring, _mesh_volume(shape) * scale**3 if spring is not None else 0.0)
             id = self._c.add_geometry_mesh(_np.ascontiguousarray(shape.vertices).ravel(),
                                            _np.ascontiguousarray(shape.triangles).ravel(),
                                            float(scale), off, method, v, w, sp, dof)
@@ -723,9 +732,7 @@ class Solver:
         pts = _np.asarray(shape, dtype=_np.float64)
         if pts.ndim != 2 or pts.shape[1] != 2:
             raise ValueError("2D shapes are polygons: an array of shape (n, 2)")
-        x, y = pts[:, 0], pts[:, 1]
-        area = 0.5 * abs(_np.dot(x, _np.roll(y, -1)) - _np.dot(y, _np.roll(x, -1)))
-        sp, dof = _spring_args(spring, area * scale**2)
+        sp, dof = _spring_args(spring, _polygon_area(pts) * scale**2)
         id = self._c.add_geometry_polygon(_np.ascontiguousarray(pts).ravel(), float(scale),
                                           off, method, v, w, sp, dof)
         self._sharp_bodies |= method.lower() != "staircase"
@@ -1263,6 +1270,28 @@ class Solver:
         f = _vec3(f, self.dim)
         self._c.set_body_force(*f)
         self._force = tuple(f[: self.dim])
+
+    def set_body_force_field(self, field) -> None:
+        """Steady body force per unit volume that varies in space, added to
+        :attr:`body_force`: an array of shape ``(dim, *shape)`` (the layout of
+        :meth:`velocity`), or None for no such force. Replaces the field set
+        before.
+
+        The same Guo forcing as for the uniform force (second order), with
+        every collision model, scalars, buoyancy, a sponge layer, porous zones
+        and immersed (IBM) bodies. Set it before the initial state, like
+        :attr:`body_force`. Not stored in a checkpoint: set it again before
+        :meth:`load_checkpoint`. Not with a phase field or the adjoint
+        (:meth:`run` raises an error).
+        """
+        if field is None:
+            self._c.set_body_force_field(_np.zeros(0))
+            return
+        f = _np.asarray(field, dtype=_np.float64)
+        if f.shape != (self.dim,) + self.shape:
+            raise ValueError(f"the body force field must have shape {(self.dim,) + self.shape}, "
+                             f"got {f.shape}")
+        self._c.set_body_force_field(_np.ascontiguousarray(f).ravel())
 
     # ---- running and results ----------------------------------------------
     def run(self, steps: int) -> "Solver":
@@ -1862,6 +1891,7 @@ class RefinedSolver:
         self._amplitudes = {}  # id -> (amplitude(t), arguments): time-dependent inlets
         self._porous_shapes = []  # (zone id, inside(x, y, z)), marked in build()
         self._solid_shapes = []  # (wall id, inside(x, y, z)) of staircase bodies, marked in build()
+        self._wall_shapes = []  # the same for bodies with an interpolated wall (the solver marks them)
         self._geometry_fn = None  # the cell ids at points, as build() got them (for _cell_ids)
         self._geometry = None  # what `geometry = ...` got: used by build() without geometry
         self._refine = refine  # boxes of the constructor: the blocks are created when needed
@@ -1949,6 +1979,7 @@ class RefinedSolver:
                                "given before the first step")
         self._c = _core.RefinedSolver(*self._core_args)
         self._amplitudes, self._porous_shapes, self._solid_shapes = {}, [], []
+        self._wall_shapes = []
         self._sources, self._sponge = {}, False
         self._geometry_fn = None
         self._replay(state=False)
@@ -2065,26 +2096,43 @@ class RefinedSolver:
         self._c.update_porous(int(id), float(porosity), float(permeability),
                               -1.0 if forchheimer is None else float(forchheimer))
 
-    def add_geometry(self, shape, scale: float = 1.0, offset=0.0, method: str = "ibm",
+    def add_geometry(self, shape, scale: float = 1.0, offset=0.0, method: str = "auto",
                      velocity=None, angular_velocity=None,
                      porosity: float | None = None, permeability: float | None = None,
                      forchheimer: float | None = None, spring=None) -> int:
-        """Add an immersed-boundary (IBM) body and return its id; with
-        ``porosity``, fill the shape with a porous zone instead and return
-        the zone id.
+        """Add a solid body and return its id; with ``porosity``, fill the
+        shape with a porous zone instead and return the zone id.
 
-        As :meth:`Solver.add_geometry` with ``method="ibm"`` ("auto" means
-        "ibm" here; static bounce-back bodies go in the ``geometry`` of
-        :meth:`build`). shape: 2D polygon (array (n, 2)), 3D :class:`Mesh`,
-        ``(vertices, triangles)`` or an STL path; scale, offset: placement in
-        level-0 cells. The body runs on the finest level that holds its
-        centre, with markers at that level's resolution, forced and moved at
-        every step of that level. Every cell within 3 cells (of that level)
-        of the body must be on that level: add the body *before*
-        :meth:`build` and refine around it with ``refine_near={id: level}``
-        (a moving body also needs a ``refine`` box over its path).
-        velocity, angular_velocity: prescribed motion in level-0 lattice
-        units (angular velocity per level-0 step). Spring mounts: not yet.
+        As :meth:`Solver.add_geometry`, with the same ``method``: "auto"
+        (a body at rest: "interpolated"; a moving body: "ibm"),
+        "interpolated", "staircase" or "ibm". shape: 2D polygon (array
+        (n, 2)), 3D :class:`Mesh`, ``(vertices, triangles)`` or an STL path;
+        scale, offset: placement in level-0 cells.
+
+        method "interpolated": a resting body whose wall acts at its exact
+        position (interpolated bounce-back, second order), as on
+        :class:`Solver`. The cells of every level whose centre is inside the
+        shape become a wall, over what the ``geometry`` gives there, and the
+        wall distances are taken from the shape with the cell size of the
+        level. The body must lie inside one level, its surface at
+        least 2 cells of that level away from the other levels: refine around
+        it with ``refine_near={id: level}`` or a ``refine`` box (:meth:`build`
+        reports the place otherwise). Returns the boundary id, for
+        :meth:`boundary_force`. Call before :meth:`build`.
+
+        method "ibm": an immersed-boundary body. It runs on the finest level
+        that holds its centre, with markers at that level's resolution,
+        forced and moved at every step of that level. Every cell within 3
+        cells (of that level) of the body must be on that level: add the body
+        *before* :meth:`build` and refine around it with
+        ``refine_near={id: level}`` (a moving body also needs a ``refine``
+        box over its path). velocity, angular_velocity: prescribed motion in
+        level-0 lattice units (angular velocity per level-0 step).
+        spring: a spring-mounted body, as :meth:`Solver.add_geometry`, with
+        mass, stiffness, U and D in level-0 lattice units. Its motion is
+        advanced with the time step of its level; the level must cover the
+        whole path (the run stops with the place otherwise). See
+        :meth:`body_history`.
         porosity, permeability, forchheimer: as in :meth:`Solver.add_geometry`:
         :meth:`build` marks the cells of every level whose centre is inside
         the shape with a new porous zone, where its ``geometry`` gives 0
@@ -2101,23 +2149,24 @@ class RefinedSolver:
         between the cells, a staircase at the local resolution), where its
         ``geometry`` gives fluid or a porous zone. Returns the boundary id,
         for :meth:`boundary_force`. Call before :meth:`build`.
-        "interpolated" (the wall at its exact position) and ``spring`` are
-        not available on a refined grid yet.
         """
-        if spring is not None:
-            raise _NotOnRefinedGrid("add_geometry(spring=...), a spring-mounted body, is not "
-                                    "available on a refined grid yet")
-        if str(method).lower() == "interpolated":
-            raise _MethodNotOnRefinedGrid(
-                "add_geometry(method='interpolated') is not available on a refined grid yet: "
-                "use method='staircase' (bounce-back on the cells inside the shape, at the "
-                "resolution of the level around it) or method='ibm' (immersed boundary)")
-        solid = str(method).lower() == "staircase"
-        if solid or (porosity is not None and self._refine is not None):
+        kind = self._wall_method(method, velocity, angular_velocity, porosity, spring)
+        if kind == "staircase" or (self._refine is not None
+                                   and (kind == "interpolated" or porosity is not None)):
             self._regrid("add_geometry with a shape marked on the cells")
         return self._call(RefinedSolver._add_geometry,
                           (shape, scale, offset, method, velocity, angular_velocity, porosity,
-                           permeability, forchheimer), {})
+                           permeability, forchheimer, spring), {})
+
+    def _wall_method(self, method, velocity, angular_velocity, porosity=None, spring=None):
+        """``method`` of :meth:`add_geometry` in lower case, with "auto" as on
+        :class:`Solver`: "interpolated" for a body at rest, "ibm" for a
+        moving one (a porous shape keeps "auto")."""
+        kind = str(method).lower()
+        if kind == "auto" and porosity is None:
+            v, w = Solver._motion(self, velocity, angular_velocity)
+            kind = "ibm" if spring is not None or any(c != 0.0 for c in v + w) else "interpolated"
+        return kind
 
     def _inside(self, shape, scale, off):
         """``inside(x, y, z)``: True where the points (level-0 units) are in
@@ -2143,11 +2192,11 @@ class RefinedSolver:
         return inside
 
     def _add_geometry(self, shape, scale, offset, method, velocity, angular_velocity,
-                      porosity, permeability, forchheimer):
+                      porosity, permeability, forchheimer, spring):
         off = [float(offset)] * 3 if _np.isscalar(offset) else [float(o) for o in offset]
         off = (off + [0.0] * 3)[:3]
         if porosity is not None:
-            _check_porous_shape("auto", velocity, angular_velocity, None, permeability)
+            _check_porous_shape("auto", velocity, angular_velocity, spring, permeability)
             if self._c.num_levels:
                 raise RuntimeError("RefinedSolver.add_geometry: add porous shapes before build() "
                                    "(the cells are marked there)")
@@ -2159,7 +2208,7 @@ class RefinedSolver:
             raise ValueError("add_geometry: permeability and forchheimer describe a porous zone; "
                              "give porosity too")
         if method.lower() == "staircase":
-            if velocity is not None or angular_velocity is not None:
+            if velocity is not None or angular_velocity is not None or spring is not None:
                 raise ValueError("add_geometry: a staircase body does not move; give "
                                  "method='ibm' for a moving body")
             inside = self._inside(shape, scale, off)
@@ -2167,21 +2216,42 @@ class RefinedSolver:
             self._solid_shapes.append((id, inside))
             return id
         v, w = Solver._motion(self, velocity, angular_velocity)
+        walls = self._wall_method(method, velocity, angular_velocity,
+                                  spring=spring) == "interpolated"
+        if walls:  # the solver marks the cells; `inside` is for the ids this class reports
+            self._wall_shapes.append([None, self._inside(shape, scale, off)])
+        try:
+            id = self._add_body(shape, scale, off, method, v, w, spring, ibm=not walls)
+        except Exception:
+            if walls:
+                self._wall_shapes.pop()
+            raise
+        if walls:
+            self._wall_shapes[-1][0] = id
+        return id
+
+    def _add_body(self, shape, scale, off, method, v, w, spring, ibm):
         if isinstance(shape, (str, _os.PathLike)):
             shape = load_stl(shape)
         elif isinstance(shape, tuple) and len(shape) == 2:
             shape = Mesh(*shape)
         if isinstance(shape, Mesh):
+            sp, dof = _spring_args(
+                spring, _mesh_volume(shape) * scale**3 if spring is not None else 0.0)
             id = self._c.add_geometry_mesh(_np.ascontiguousarray(shape.vertices).ravel(),
                                            _np.ascontiguousarray(shape.triangles).ravel(),
-                                           float(scale), off, method, v, w)
-            _experimental("An immersed body on a refined grid in 3D")
+                                           float(scale), off, method, v, w, sp, dof)
+            if ibm:
+                _experimental("An immersed body on a refined grid in 3D")
+            if spring is not None:
+                _experimental("A spring-mounted body in 3D")
             return id
         pts = _np.asarray(shape, dtype=_np.float64)
         if pts.ndim != 2 or pts.shape[1] != 2:
             raise ValueError("2D shapes are polygons: an array of shape (n, 2)")
+        sp, dof = _spring_args(spring, _polygon_area(pts) * scale**2)
         return self._c.add_geometry_polygon(_np.ascontiguousarray(pts).ravel(), float(scale),
-                                            off, method, v, w)
+                                            off, method, v, w, sp, dof)
 
     @_setup()
     def set_body_motion(self, id: int, velocity=None, angular_velocity=None) -> None:
@@ -2201,6 +2271,14 @@ class RefinedSolver:
     def body_velocity(self, id: int):
         """Current velocity of an IBM body (lattice units)."""
         return _np.array(self._c.body_velocity(int(id)))[: self.dim]
+
+    def body_history(self, id: int, clear: bool = False) -> dict:
+        """Time history of a spring-mounted body, as :meth:`Solver.body_history`:
+        one row per level-0 step (a step of :meth:`run`), level-0 units.
+        ``displacement`` and ``velocity`` are at the end of the step, ``force``
+        is the mean over the 2^L steps of the body's level in it (the value of
+        :meth:`boundary_force` after that step)."""
+        return Solver.body_history(self, id, clear)
 
     def body_level(self, id: int) -> int:
         """Level an IBM body runs on (-1 before :meth:`build`)."""
@@ -2242,7 +2320,9 @@ class RefinedSolver:
         (shape ``shape``), the form of ``Solver.geometry``: every cell of
         every level takes the id of the level-0 cell that holds its centre.
         Without ``geometry``, what ``sim.geometry = ...`` got is used. Shapes
-        of :meth:`add_geometry` with ``method="staircase"`` are marked last.
+        of :meth:`add_geometry` with ``method="staircase"`` are marked last, in
+        the fluid only; a body with an interpolated wall replaces the ids under
+        it, as on :class:`Solver`.
         With ``refine=`` in the constructor there is no need to call this;
         a call adds its boxes to those.
         """
@@ -2278,6 +2358,15 @@ class RefinedSolver:
             boxes.append((lo[:3], hi[:3], int(level)))
         near = [(int(k), int(v)) for k, v in (refine_near or {}).items()]
         self._c.build(fn, boxes, near)
+        walls = list(self._wall_shapes)  # add_geometry with an interpolated wall
+        if walls:
+            def report(x, y, z, fn=fn):
+                ids = _np.zeros(x.size, dtype=_np.uint8) if fn is None else fn(x, y, z)
+                for wall, inside in walls:
+                    ids[inside(x, y, z).ravel()] = wall
+                return ids
+
+            fn = report
         self._geometry_fn = fn
         self._replay(state=True)  # with refine= in the constructor: the initial values given
 
@@ -2352,6 +2441,92 @@ class RefinedSolver:
     def set_uniform(self, rho: float = 1.0, u=(0.0, 0.0, 0.0)) -> None:
         self._c.set_uniform(float(rho), *_vec3(u, self.dim))
 
+    @_setup(state=True)
+    def set_fields(self, rho, u) -> None:
+        """Set equilibrium from fields, as :meth:`Solver.set_fields`: ``rho``
+        a number or an array of shape ``shape``, ``u`` one vector or an array
+        of shape ``(dim, *shape)``, both on the level-0 grid; or functions
+        ``f(x, y)`` / ``f(x, y, z)`` of cell-centre coordinates (level-0
+        units) evaluated on every level (``u`` returns the ``dim``
+        components). With an array every cell of every level takes the value
+        of the level-0 cell that holds its centre, as in :meth:`set_scalar`;
+        give a function for a field that is smooth on the fine levels."""
+        dim = self.dim
+
+        def on_cells(values, shape):
+            if not callable(values):
+                a = _np.asarray(values, dtype=_np.float64)
+                if len(shape) > dim and a.shape == (dim,):
+                    a = a.reshape((dim,) + (1,) * dim)
+                a = _np.broadcast_to(a, shape)
+
+                def values(*pts):
+                    return a[(...,) + _level0_cell(pts)]
+
+            def fn(x, y, z):
+                v = values(x, y) if dim == 2 else values(x, y, z)
+                if len(shape) > dim:
+                    v = [_np.broadcast_to(_np.asarray(c, dtype=_np.float64), x.shape) for c in v]
+                else:
+                    v = _np.broadcast_to(_np.asarray(v, dtype=_np.float64), x.shape)
+                return _np.ascontiguousarray(v).ravel()
+
+            return fn
+
+        if not callable(u):
+            _warn_fast(_np.asarray(u, dtype=_np.float64), "the initial velocity", stacklevel=5)
+        self._c.set_fields(on_cells(rho, self.shape), on_cells(u, (dim,) + self.shape))
+
+    # ---- full state and parameters (as in Solver) ---------------------------
+    def populations(self, field: int = -1) -> _np.ndarray:
+        """Populations of the flow (``field=-1``) or of scalar ``field`` on the
+        uniform grid of the finest level, shape ``(*grid, q)``: each cell shows
+        those of the cell that owns it, as stored (not rescaled between
+        levels). A copy, in double precision; the shape of
+        :meth:`Solver.populations` without refinement."""
+        _, shape = self._grid(None)
+        return self._c.populations(int(field)).reshape(*shape, -1)
+
+    @_setup(state=True)
+    def set_populations(self, values, field: int = -1) -> None:
+        """Set the populations from an array as :meth:`populations` returns
+        it; a coarser cell takes the mean over the cells it covers, so
+        :meth:`populations` gives the same values back. Without refinement this
+        restores a state, as :meth:`Solver.set_populations`. With refinement
+        the values that the levels exchange between steps are derived again
+        from the array: the run goes on close to the first one, not bit for
+        bit. Use :meth:`save_checkpoint` for an exact restart."""
+        v = _np.ascontiguousarray(values, dtype=_np.float64)
+        self._c.set_populations(v.ravel(), int(field))
+
+    @_setup()
+    def set_tau(self, tau: float) -> None:
+        """Change the relaxation time (viscosity) between runs: the level-0
+        value, as in the constructor; level L gets 2^L (tau - 1/2) + 1/2."""
+        self._c.set_tau(float(tau))
+
+    @_setup(state=True)
+    def set_brinkman(self, alpha) -> None:
+        """Brinkman field ``alpha >= 0`` on every level, as
+        :meth:`Solver.set_brinkman`: a drag ``-alpha rho u``, alpha per level-0
+        time step (a level-L step uses 2^-L alpha). An array of shape
+        ``shape`` (the level-0 grid; finer cells get the value interpolated
+        linearly between the level-0 cell centres) or a function ``f(x, y)`` /
+        ``f(x, y, z)`` of cell-centre coordinates (level-0 units) evaluated on
+        every level. The field may cross a level interface. All zeros removes
+        it. Works with every collision model and with scalars; not with a
+        sponge layer, porous zones or immersed (IBM) bodies. Not stored in a
+        checkpoint: set it again before :meth:`load_checkpoint`."""
+        if not callable(alpha) and _np.shape(alpha) != self.shape:
+            raise ValueError(f"alpha must have shape {self.shape}, got {_np.shape(alpha)}")
+        self._c.set_brinkman(self._field(alpha, "alpha"))
+
+    def brinkman(self, level: int | None = None) -> _np.ndarray:
+        """The Brinkman field per level-0 step on the uniform grid of ``level``
+        (default: the finest; zeros if never set)."""
+        level, shape = self._grid(level)
+        return self._c.brinkman(level).reshape(shape)
+
     @property
     def body_force(self) -> tuple[float, ...]:
         """Uniform body force per unit volume, level-0 lattice units."""
@@ -2363,6 +2538,32 @@ class RefinedSolver:
         self._force = tuple(f[: self.dim])
         # kept in the order of the calls with set_uniform (the initial state depends on it)
         self._call(lambda self: self._c.set_body_force(*f), (), {}, state=True)
+
+    @_setup(state=True)
+    def set_body_force_field(self, field) -> None:
+        """Steady body force per cell on every level, added to
+        :attr:`body_force`, as :meth:`Solver.set_body_force_field` (after
+        :meth:`build`), in level-0 lattice units.
+
+        field: a function ``f(x, y)`` / ``f(x, y, z)`` of cell-centre
+        coordinates (level-0 units) that returns the ``dim`` components,
+        evaluated on every level; an array of shape ``(dim, *shape)`` (the
+        level-0 grid; finer cells get the value interpolated linearly between
+        the level-0 cell centres); or None for no such force.
+
+        The force may vary across a level interface. Not stored in a
+        checkpoint. Not with immersed (IBM) bodies yet (:meth:`run` raises an
+        error).
+        """
+        if callable(field):
+            field = self._vector_fn(field)
+        elif field is not None:
+            field = _np.asarray(field, dtype=_np.float64)
+            if field.shape != (self.dim,) + self.shape:
+                raise ValueError(f"the body force field must be a function of position or an array "
+                                 f"of shape {(self.dim,) + self.shape}, got {field.shape}")
+            field = _np.ascontiguousarray(field).ravel()
+        self._c.set_body_force_field(field)
 
     def run(self, steps: int) -> "RefinedSolver":
         """Advance ``steps`` level-0 time steps."""
@@ -2380,11 +2581,13 @@ class RefinedSolver:
         """Continue the run that wrote ``path``, like
         :meth:`Solver.load_checkpoint`: build the solver as before, up to and
         including :meth:`build`, then call this in place of the initial
-        condition."""
+        condition. Running averages are not in the file: they start again
+        from zero."""
         self._ready()
         _load_checkpoint(self, path)
 
     def _grid(self, level):
+        self._ready()
         level = self.num_levels - 1 if level is None else int(level)
         return level, tuple(n << level for n in self.shape)
 
@@ -2490,6 +2693,11 @@ class RefinedSolver:
     def scalar_diffusivity(self, i: int = 0) -> float:
         return self._c.scalar_diffusivity(int(i))
 
+    @_setup()
+    def set_scalar_diffusivity(self, i: int, diffusivity: float) -> None:
+        """Change scalar ``i``'s diffusivity between runs (level-0 lattice units)."""
+        self._c.set_scalar_diffusivity(int(i), float(diffusivity))
+
     @_setup(state=True)
     def set_scalar(self, values, i: int = 0) -> None:
         """Set scalar ``i`` (after :meth:`build`): a number, a function
@@ -2556,6 +2764,19 @@ class RefinedSolver:
                              f"shape {self.shape} (the level-0 grid), got shape {v.shape}")
         return _np.ascontiguousarray(v).ravel()
 
+    def _vector_fn(self, fn):
+        """A function of position that returns the ``dim`` components, as the
+        compiled module calls it."""
+        dim = self.dim
+
+        def vector(x, y, z):
+            v = fn(x, y) if dim == 2 else fn(x, y, z)
+            v = _np.asarray([_np.broadcast_to(_np.asarray(c, dtype=_np.float64), x.shape)
+                             for c in v])
+            return _np.ascontiguousarray(v).ravel()
+
+        return vector
+
     @_setup(state=True)
     def set_scalar_source(self, i: int = 0, rate: float = 0.0, velocity=(0.0, 0.0, 0.0),
                           field=None) -> None:
@@ -2611,14 +2832,7 @@ class RefinedSolver:
         r = self._field(rate, "the sponge rate")
         u, uf = velocity, None
         if callable(velocity):
-
-            def uf(x, y, z):
-                v = velocity(x, y) if dim == 2 else velocity(x, y, z)
-                v = _np.asarray([_np.broadcast_to(_np.asarray(c, dtype=_np.float64), x.shape)
-                                 for c in v])
-                return _np.ascontiguousarray(v).ravel()
-
-            u = (0.0,) * dim
+            u, uf = (0.0,) * dim, self._vector_fn(velocity)
         elif _np.ndim(velocity) > 1:
             uf = _np.asarray(velocity, dtype=_np.float64)
             if uf.shape != (dim,) + self.shape:
@@ -2644,18 +2858,19 @@ class RefinedSolver:
         self._sponge = callable(r) or bool(r.any())
 
     def write_vtk(self, path, fields=_VTK_DEFAULT, precision: str = "single",
-                  spacing=1.0, origin=0.0, time: float | None = None) -> str:
+                  spacing=1.0, origin=0.0, time: float | None = None, extra=()) -> str:
         """Write the current state for ParaView: ``path.vtm`` (multiblock)
         plus one ImageData file per level in the directory ``path/``.
 
         Each level file covers the bounding box of that level's blocks with
         cell data; cells owned by another level are hidden (vtkGhostType), so
         ParaView shows each region at its own resolution. ``spacing`` is the
-        level-0 cell size. Fields as for :meth:`Solver.write_vtk`; an extra
-        cell array "level" is always written. Returns the .vtm path.
+        level-0 cell size. ``fields`` and ``extra`` as for
+        :meth:`Solver.write_vtk` (derived fields of every level, see
+        :meth:`derived`); a cell array "level" is always written. Returns the .vtm path.
         """
         self._ready()
-        f, single, sp, og = _vtk_args(fields, precision, spacing, origin)
+        f, single, sp, og = _vtk_args(fields, precision, spacing, origin, extra)
         return self._c.write_vtk(str(path), f, single, sp, og,
                                  -1.0 if time is None else float(time))
 
@@ -2669,6 +2884,132 @@ class RefinedSolver:
         g = _vec3(g, self.dim)
         self._gravity = tuple(g[: self.dim])
         self._call(lambda self: self._c.set_gravity(*g), (), {}, state=True)
+
+    # ---- time averages (as in Solver); the per-level readers are added below -
+    @_setup(state=True)
+    def start_averaging(self, fields=("velocity",), every: int = 1, products: bool = True) -> None:
+        """Accumulate running sums on every level after every ``every``
+        level-0 steps of :meth:`run`, as :meth:`Solver.start_averaging`.
+        fields: "velocity", "density", "pressure", "scalar:<i>". A derived
+        quantity cannot be averaged here; take it of an average instead, e.g.
+        ``sim.vorticity("avg:velocity")``. The sums are not part of a
+        checkpoint (those of :class:`Solver` are)."""
+        Solver.start_averaging(self, fields, every, products)
+
+    @_setup(state=True)
+    def stop_averaging(self) -> None:
+        """Pause the averaging, as :meth:`Solver.stop_averaging`."""
+        self._c.stop_averaging()
+
+    @_setup(state=True)
+    def reset_averaging(self) -> None:
+        """Zero the sums and the sample count."""
+        self._c.reset_averaging()
+
+    @property
+    def averaging_samples(self) -> int:
+        """Number of samples in the running sums."""
+        return self._c.averaging_samples()
+
+    monitor = Solver.monitor
+
+
+class _LevelCore:
+    """The post-processing calls of the compiled solver for one level."""
+
+    def __init__(self, core, level):
+        self._core, self._level = core, level
+
+    def derived(self, quantity, name, array, dx, method, device):
+        if device:
+            raise ValueError("device=True is not available on a refined grid: the result is a "
+                             "NumPy array (RefinedSolver.device_array gives the blocks of one "
+                             "level in device memory)")
+        return self._core.derived(self._level, quantity, name, array, dx, method)
+
+    def reduce(self, *args):
+        return self._core.reduce(self._level, *args)
+
+    def nusselt(self, *args):
+        return self._core.nusselt(self._level, *args)
+
+    def time_covariance(self, a, b):
+        return self._core.time_covariance(self._level, a, b)
+
+
+class _LevelGrid(Solver):
+    """The post-processing methods of :class:`Solver` on the uniform grid of
+    one level of a :class:`RefinedSolver`."""
+
+    shape = dim = viscosity = None      # properties of Solver, set per object here
+    device = "cpu"                      # arrays given in GPU memory are copied to the host
+
+    def __init__(self, sim, level):
+        self._level, self.shape = sim._grid(level)
+        self.dim, self.viscosity, self._sim = sim.dim, sim.viscosity, sim
+        self._c = _LevelCore(sim._c, self._level)
+
+    def _field(self, field):
+        return super()._field(field)[:2] + (None,)      # results are NumPy arrays
+
+    @property
+    def geometry(self):
+        """1 in the boundary cells of this grid, 0 elsewhere. A cell that
+        covers finer cells is a boundary cell if they all are."""
+        ids = self._sim._cell_ids()
+        finer = self._level - (self._sim.num_levels - 1)
+        for axis in range(self.dim if finer > 0 else 0):
+            ids = ids.repeat(1 << finer, axis)
+        m = 1 << max(-finer, 0)
+        wall = ((ids > 0) & (ids < 128)).reshape([k for n in self.shape for k in (n, m)])
+        return wall.all(axis=tuple(range(1, 2 * self.dim, 2))).astype(_np.uint8)
+
+    def scalar(self, i=0):
+        return self.derived("value", f"scalar:{int(i)}")
+
+    def energy_spectrum(self, axis=None, dx=1.0, field="velocity"):
+        return super().energy_spectrum(axis, dx / 2.0**self._level, field)
+
+    def scalar_spectrum(self, i=0, axis=None, dx=1.0):
+        return super().scalar_spectrum(i, axis, dx / 2.0**self._level)
+
+
+def _on_level(name):
+    """``Solver.<name>`` as a method of RefinedSolver, with ``level=``."""
+    method = getattr(Solver, name)
+
+    @_functools.wraps(method)
+    def call(self, *args, level: int | None = None, **kwargs):
+        return getattr(_LevelGrid(self, level), name)(*args, **kwargs)
+
+    sig = _inspect.signature(method)
+    level = _inspect.Parameter("level", _inspect.Parameter.KEYWORD_ONLY, default=None,
+                               annotation="int | None")
+    call.__signature__ = sig.replace(parameters=[*sig.parameters.values(), level])
+    call.__qualname__ = f"RefinedSolver.{name}"
+    call.__doc__ = (_inspect.cleandoc(method.__doc__) + "\n\n"
+                    "On the uniform grid of ``level`` (default: the finest): arrays, boxes and "
+                    "indices are those of that grid, ``dx`` is the size of a level-0 cell. "
+                    "See docs/algorithms/refined_output.md.")
+    return call
+
+
+for _name in ("derived", "grad", "div", "curl", "laplacian", "vorticity", "strain_rate",
+              "dissipation", "q_criterion", "lambda2", "liutex", "liutex_magnitude",
+              "omega_criterion", "liutex_omega", "delta_criterion", "stream_function",
+              "wall_shear_stress", "thermal_dissipation", "integrate", "mean", "norm", "rms",
+              "max", "min", "plane_average", "surface_integral", "flux_through",
+              "kinetic_energy", "enstrophy", "reynolds_number", "nusselt", "sherwood",
+              "buoyancy_flux", "time_average", "time_rms", "time_covariance", "reynolds_stress",
+              "fft", "energy_spectrum", "scalar_spectrum", "pdf", "joint_pdf", "skewness",
+              "flatness"):
+    setattr(RefinedSolver, _name, _on_level(_name))
+del _name
+for _name in ("nusselt", "sherwood"):
+    getattr(RefinedSolver, _name).__doc__ += (
+        " The wall flux is a one-sided difference on the grid of ``level``: where the grid at the "
+        "walls is coarser than the finest level, give the level of the walls.")
+del _name
 
 
 from .units import Simulation, Units  # noqa: E402  (needs Solver)

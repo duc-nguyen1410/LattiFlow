@@ -7,10 +7,54 @@ All notable changes to Lattiflow are listed here. The format follows
 ## Unreleased (towards 0.3.0)
 
 ### Added
+- Spring-mounted bodies on refined grids: `add_geometry(shape, spring=dict(...))` and
+  `body_history(id)` of `RefinedSolver` and of `Solver(..., refine=[...])`, with the arguments, units
+  (level-0 lattice units) and arrays of `Solver`; in C++ `GeometryOptions::spring` and
+  `RefinedSolver::body_history()`. The body moves with the time step of its level and the history has
+  one row per level-0 step. With `refine=[]` the history equals that of `Solver` to round-off. A
+  body that swings out of its level stops the run with the place. Checkpoints keep the motion and the
+  history. Vortex-induced vibration of a
+  cylinder (Re = 100, 16 finest cells across it) on two levels against the uniform grid: amplitude
+  +0.1 %, frequency +0.02 %, with 37 % of the cells. `examples/viv_cylinder.py` has `--refine`. Tests: `tests/test_refined_ibm.cpp`,
+  `tests/test_checkpoint.cpp`, `python/tests/test_refined_ibm.py`.
+- `Simulation(background_velocity=...)`: a steady background flow, e.g. a shear layer
+  `lambda x, z: (np.tanh(z), 0.0)`, on uniform and refined grids. The simulation starts from it and
+  a force keeps viscosity from smoothing it; `velocity(total=False)` gives the flow without it, and
+  inlets and sponges take it by default. `set_velocity` also takes a function of position and, with
+  `total=False`, a disturbance on top of the background.
+  Test: `python/tests/test_background_velocity.py`.
+- A steady body force that varies in space, added to the uniform one: `set_body_force_field` of
+  `Solver` (array `(dim, *shape)`), `RefinedSolver` (array on the level-0 grid or a function of
+  position evaluated on every level) and `Simulation` (acceleration in m/s² or force per volume in
+  Pa/m, array or function). Second order, with BGK, TRT, MRT and HRR, scalars, sponge layers and
+  MPI. Not with a phase field or the adjoint, and on a refined grid not with immersed bodies; it is
+  not in a checkpoint. Tests: `python/tests/test_body_force_field.py`,
+  `tests/test_refined_sources.cpp`, `tests/test_mpi.cpp`.
+- `Simulation.add_noise(velocity=, scalars=, seed=)`: random noise on top of the start, so that an
+  instability can grow; sizes in the units of the run, velocity noise without divergence, the same
+  noise with and without `refine=`. Test: `python/tests/test_add_noise.py`.
+- New example `examples/kelvin_helmholtz.py`: billow of a stratified shear layer, with the grid
+  refined around the layer, and a chaotic case with several waves.
 - New example `examples/double_diffusive_wake.py`: wake of a cylinder in a background of heat and
   salt on a refined grid, with sponge layers, the convective outlet and a smooth start from rest
   (drag coefficient 1.106, rms lift coefficient 0.180, Strouhal number 0.1472 with 64 cells across
   the cylinder).
+- `RefinedSolver` has the derived fields, reductions, averages and statistics of `Solver`
+  (`vorticity`, `q_criterion`, `nusselt`, `mean`, `time_average`, `energy_spectrum`, ...) with the
+  same arguments plus `level=` (default: the uniform grid of the finest level). With `refine=[]`
+  they equal `Solver` to 3·10⁻¹³ of the largest value. Derivatives are second order inside every
+  level and first order in the cells next to an interface. Not on a refined grid:
+  `method="moments"`, `device=True` and averages of derived fields; the averages are not in a
+  checkpoint. Tests: `tests/test_refined_post.cpp`, `python/tests/test_refined_post.py`;
+  [docs/algorithms/refined_output.md](docs/algorithms/refined_output.md).
+- `RefinedSolver` has `set_fields`, `populations`, `set_populations`, `set_tau`,
+  `set_scalar_diffusivity`, `set_brinkman`, `brinkman` and `write_vtk(extra=...)` of `Solver`, and
+  `Simulation.set_velocity` takes an array on a refined grid (known issue 15). Arrays are on the
+  level-0 grid (`set_populations`: the finest grid), `tau`, diffusivity and `alpha` are the level-0
+  values. With `refine=[]` the runs equal `Solver` to 2·10⁻¹³. On two levels the viscosity measured
+  after `set_tau` is within 0.07 % and the drag of a Brinkman patch within 0.01 % of a fine uniform
+  grid. `set_brinkman` does not work with a sponge layer, porous zones or immersed bodies and is not
+  in a checkpoint. Tests: `tests/test_refined_state.cpp`, `python/tests/test_refined_state.py`.
 - `Simulation.add_scalar(..., background_gradient=None, source=None)`: the source of a scalar is
   given where the scalar is added, in your own units. `source` is the amount created per unit
   time, a number or an array with a value per cell. `background_gradient=G` makes the scalar the
@@ -36,12 +80,9 @@ All notable changes to Lattiflow are listed here. The format follows
     `force` and the fields work as on a uniform grid. `velocity()`, `pressure()`, `density()`,
     `scalar(i)` and `coordinates()` are on the uniform grid of the finest level, or of `level=`.
     `print(sim)` gives cell size, time step, relaxation time, cells and region of every level;
-    new: `sim.tau(level)`, `sim.cell_size(level)`, `sim.levels`, `sim.blocks`, `sim.level_map()`. A resting body of
-    `add_geometry` is a staircase wall at the resolution of its level (the interpolated wall is not
-    on refined grids yet); `method="ibm"` works. The grid is filled up to whole blocks with
+    new: `sim.tau(level)`, `sim.cell_size(level)`, `sim.levels`, `sim.blocks`, `sim.level_map()`. Bodies of
+    `add_geometry` work with every method (see the next entry). The grid is filled up to whole blocks with
     boundary layers outside the domain; a periodic axis must be a multiple of the block size.
-    Not yet on a refined grid, each with an error that
-    names the call: `set_velocity` with an array, `add_geometry(method="interpolated")`.
   - `lattiflow.Solver(shape, ..., refine=[...])`, in lattice units: returns a `RefinedSolver` set
     up from the inputs of `Solver` (`add_boundary`, `sim.geometry = ids`, `add_geometry`,
     `set_uniform`, `body_force`, scalars, `run`, the field getters). The blocks are created at the
@@ -61,6 +102,20 @@ All notable changes to Lattiflow are listed here. The format follows
     coefficient 2.1304 against 2.1306 with 20 cells per diameter and 2.0915 against 2.0971 with
     40; Strouhal number 0.2367 against 0.2371 and 0.2382 against 0.2389
     ([runs](docs/user-guide/cylinder_refined_si_runs.txt)).
+- Curved walls on refined grids: `add_geometry(shape)` puts the wall of a resting body at its exact
+  position by interpolated bounce-back on every level, with the fractions the uniform grid as fine
+  as that level has. 2D polygons and 3D meshes; C++ (`RefinedSolver::add_geometry`) and Python
+  (`Simulation`, `Solver(..., refine=...)`, `RefinedSolver`). `force` / `boundary_force` work with
+  it. The surface must lie inside one level, two of its cells away from the others; otherwise an
+  error names the place. Checked: without boxes the velocity
+  equals `Solver` bit for bit and the force to round-off, in 2D and 3D; with level 1 everywhere the
+  same holds against the uniform grid with twice the cells. In a channel inclined by atan(1/2) the
+  error falls with a mean order of 1.70 (staircase wall: 0.96). Cylinder at Re = 100 for 150 D/U
+  against the uniform grid as fine at the cylinder: drag coefficient 2.0752 against 2.0736 with 20
+  cells per diameter, 2.0645 against 2.0691 with 40; Strouhal number 0.2390 against 0.2391 and
+  0.2395 against 0.2401 ([runs](docs/user-guide/cylinder_refined_si_runs.txt)). Tests:
+  `tests/test_refined_curved.cpp`, `python/tests/test_simulation_refined.py`.
+  How it works: [docs/algorithms/refined_step.md](docs/algorithms/refined_step.md#curved-walls).
 - Example `examples/adjoint_shape.py`: shape optimization with the shape adjoint. A body of fixed
   area in a channel at a Reynolds number of 5, held by immersed-boundary markers; the script checks
   the adjoint derivative of the drag coefficient against a finite difference, then lowers the drag
@@ -156,6 +211,15 @@ All notable changes to Lattiflow are listed here. The format follows
 
 ### Changed
 
+- `add_geometry` on a refined grid: `method="auto"` now gives a resting body the interpolated wall,
+  as on the uniform grid, and it is the default of `RefinedSolver.add_geometry` too. In 0.2.0
+  `RefinedSolver` (Python default and `"auto"`, C++ `WallMethod::Auto`) made a resting body an
+  immersed-boundary body. Pass `method="ibm"` (`WallMethod::IBM`) to keep that, also for a resting
+  body added after `build()`, which only the immersed boundary allows. Moving bodies are immersed
+  bodies as before.
+- Immersed bodies on a refined grid: the enclosed volume in the force is now the number of cells
+  inside the body on its level, as in `Solver` (before: the exact polygon area or mesh volume). Only
+  the force on an accelerating body changes, by 0.3 % of its maximum for a cylinder of radius 6 cells.
 - Documentation: the front page of the site shows the same first simulation as the readme (`Simulation`,
   cylinder at Re = 100); it showed the lattice-unit `Solver` script. In the readme, the quick start and
   the front page the script names the Reynolds number and computes the viscosity from it.
@@ -192,6 +256,21 @@ All notable changes to Lattiflow are listed here. The format follows
     every frame. `adjoint_bend.py --gif` animates the optimization, one frame per iteration. It needs matplotlib and Pillow. The examples page shows these animations.
 
 ### Fixed
+- Refined grids: an error while the grid is built (a wall on a refinement edge, a body without a
+  cell) can be caught; the next call used to crash. `load_checkpoint` starts running averages again
+  from zero instead of mixing two histories. `Simulation.set_sponge` and a scalar source per cell
+  work for every domain size. Test: `python/tests/test_refined_review.py`.
+- `RefinedSolver` with more than one level: a body force changed during a run started earlier on the
+  finer levels, which left a constant velocity error of a quarter of the change (known issue 13). A force
+  set after the initial state starts half a level-0 step later on every level; set a steady force
+  before it.
+- `set_scalar` / `set_scalar_uniform` after a run: the flux of the new scalar uses the velocity that
+  `velocity()` gives, not the force set for the next step (known issue 14, both solvers).
+- `RefinedSolver.set_uniform` left the buoyancy force out of the initial populations: with gravity
+  set before it, the first velocities differed from `Solver` by half a step of that force.
+- `RefinedSolver`: `velocity(0)` and the other getters with a `level` before the first step raised
+  "call build() first" with `refine=` in the constructor; they create the blocks now.
+- `write_vtk` of a refined grid on which every level-0 block is refined ended with a memory error.
 - `examples/ecs_cylinder.py` uses 20 cells across the cylinder diameter by default (before: 8, which
   gave NaN during the warm-up at Re = 100). The plain command is now the validated case of the ECS guide.
 - Python: an `NpzSeries` of a `RefinedSolver` stored the coordinates `x`, `y` (`z`) of the level-0

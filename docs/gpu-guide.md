@@ -1121,11 +1121,9 @@ Found while writing this guide; none is fixed here.
 8. **The speed table of the [performance page](resources/performance.md) is older than this build.** It quotes, for
    example, 783 MLUPS (D2Q9 4096², double) and 2689 (single) on the same
    GPU; §7.1 measures 705 and 2499, 10 % and 7 % less. The table was
-measured by an earlier version (and its own run); this guide does not
-change it.
-9. **The performance page calls the CPU step memory bound; it is not, here.** The
-   page explains equal single and double speed on the CPU by "memory-bound".
-   Measured on 2 cores, the step uses 9–40 % of the copy bandwidth of those
+measured by an earlier version (and its own run); the page now says so.
+9. **The CPU step is not memory bound, here.** (The performance page said so
+   until 0.3.0.) Measured on 2 cores, the step uses 9–40 % of the copy bandwidth of those
    cores (§7.1), and every extra operation (walls, force, TRT, MRT) costs
    2–5× (§7.4): it is limited by computation. Even the page's 32-thread
    figure, 171 MLUPS for D2Q9 in double, moves only 25 GB/s. Speeding up the

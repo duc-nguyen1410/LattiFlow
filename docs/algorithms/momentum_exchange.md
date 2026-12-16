@@ -56,8 +56,9 @@ use `ibm_force()` instead ([ibm.md](ibm.md)).
 `RefinedKokkosSolver::boundary_force(id, centre)` uses the same link formula
 on every level. `BlockMomentumExchange` is the functor above on the blocks of
 one level: a `parallel_reduce` over the interior cells of every block, with
-`bounce_back()` for the returning population (refined grids have no link
-fractions, so $q = ½$).
+`interpolated_bb()` for the returning population where the cell has link
+fractions ([refined_step.md](refined_step.md#curved-walls)) and `bounce_back()`
+($q = ½$) elsewhere.
 
 - **Each link once.** A link belongs to its fluid cell, and every fluid cell
   is an interior cell of exactly one block. The wall cell at the other end
@@ -68,7 +69,7 @@ fractions, so $q = ½$).
   and is crossed $2^{L}$ times per level-0 step, so the link sum of level
   $L$ is multiplied by $2^{-(d-1)L}$ and the levels are added. The result is
   in level-0 lattice units (2D: per level-0 cell of depth). The torque arm
-  $\mathbf{r} = \mathbf{x} + ½\mathbf{c}_k\,2^{-L} - \mathbf{x}_c$ is in
+  $\mathbf{r} = \mathbf{x} + q\,\mathbf{c}_k\,2^{-L} - \mathbf{x}_c$ is in
   level-0 cells and the torque gets the same factor.
 - **Time.** The populations are those at the end of the last level-0 step,
   when all levels are at the same time: an instantaneous value, as on the

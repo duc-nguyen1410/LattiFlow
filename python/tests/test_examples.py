@@ -95,6 +95,13 @@ def test_double_diffusive_wake(tmp_path):
     assert (tmp_path / "double_diffusive_wake.png").exists()
 
 
+def test_kelvin_helmholtz(tmp_path):
+    out = run(tmp_path, "kelvin_helmholtz.py", "--time", "40", timeout=400)
+    (rate,) = numbers(rf"growth rate {NUM}", out)
+    assert 0.07 < rate < 0.11                              # measured 0.0857
+    assert (tmp_path / "kelvin_helmholtz.png").exists()
+
+
 def test_rayleigh_taylor(tmp_path):
     out = run(tmp_path, "rayleigh_taylor.py", "--width", "32", "--time", "2")
     bubble, spike = numbers(rf"t\* = 2: bubble {NUM} L, spike {NUM} L", out)
@@ -134,6 +141,9 @@ def test_viv_cylinder(tmp_path):
     out = run(tmp_path, "viv_cylinder.py", "--cells", "8", "--time", "40")
     (amplitude,) = numbers(rf"A/D = {NUM}", out)
     assert 0.05 < amplitude < 0.6                          # measured 0.215
+    out = run(tmp_path, "viv_cylinder.py", "--cells", "8", "--time", "40", "--refine")
+    (refined,) = numbers(rf"A/D = {NUM}", out)
+    assert abs(refined - amplitude) < 0.1 * amplitude      # measured 0.217
 
 
 def test_cylinder_refined(tmp_path):
@@ -152,7 +162,7 @@ def test_cylinder_refined_si(tmp_path):
     cells, levels = numbers(rf"{NUM} cells on {NUM} levels", out)
     (drag,) = numbers(rf"drag coefficient {NUM}", out)
     assert (cells, levels) == (27136, 2)                   # 106 blocks of 16 x 16 cells
-    assert 1.5 < drag < 2.6                                # measured 1.969 (start of the run)
+    assert 1.5 < drag < 2.6                                # measured 1.922 (start of the run)
 
 
 def test_statistics(tmp_path):

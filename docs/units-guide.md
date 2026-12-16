@@ -121,7 +121,10 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 |---|---|---|
 | `set_boundary(face, kind, velocity, pressure, slip_length, scalar, scalar_bc, scalar_transfer)` | m/s, Pa, m, the scalar's unit (a flux: that unit × m/s), m/s | `add_boundary` and `geometry` |
 | `set_body_force(acceleration=...)` or `(pressure_gradient=...)` | m/s² or Pa/m | `body_force` |
-| `set_velocity(u)` | m/s | `set_uniform`, `set_fields` |
+| `set_body_force_field(acceleration=...)` or `(pressure_gradient=...)` | m/s² or Pa/m, a function of position (m) or an array `(dim, *shape)` | `set_body_force_field` |
+| `Simulation(background_velocity=f)` | m/s, a function of position (m) or a vector | `set_fields` and `set_body_force_field` |
+| `set_velocity(u)`, `set_velocity(f, total=False)` | m/s: a vector, an array or a function of position; `total=False`: on top of the background | `set_uniform`, `set_fields` |
+| `add_noise(velocity, scalars, seed)`: random noise on top of the start | m/s; the scalar's unit: root mean square over the domain | `set_fields`, `set_scalar` |
 | `add_geometry(shape, scale, offset, method)` (earlier name: `add_body`) | m | `add_geometry` (resting bodies) |
 | `add_scalar(diffusivity, initial, expansion, reference)` | m²/s, the scalar's unit, 1 over that unit | `add_scalar` |
 | `add_scalar(diffusivity, buoyancy=...)` | m/s² per unit of the scalar: the vector in front of the scalar in the momentum equation | `add_scalar` and `gravity` |
@@ -138,8 +141,7 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `force(id)` | N (3D), N/m (2D) | `boundary_force` |
 | `tau(level)`, `cell_size(level)`, `levels`, `blocks`, `level_map()` | no unit, m | the grid: one level and no blocks unless `refine=` is given; `level_map()` is the level that covers each cell of the field arrays |
 
-All of these work on a refined grid (`refine=`) too, except `set_velocity` with an array and `add_geometry` with
-`method="interpolated"`, which raise an error there that says so ([refined grids](#refined-grids)).
+All of these work on a refined grid (`refine=`) too ([refined grids](#refined-grids)).
 
 **Boundaries.** An axis is periodic unless `periodic` says otherwise. The two
 faces of a non-periodic axis are resting walls until `set_boundary` changes
@@ -356,6 +358,64 @@ given before, also the `source` of `add_scalar`. A background gradient is not
 a source and stays; `velocity` of `set_scalar_source` comes on top of its
 term.
 
+A background flow is given the same way, in the constructor:
+`background_velocity` is a function of position (or one vector), for example
+a shear layer. The simulation starts from it, and a force equal to
+`-viscosity` times its Laplacian keeps viscosity from smoothing it. The solver
+computes the total velocity; `velocity(total=False)` is the flow without the
+background, and `set_velocity(..., total=False)` starts a disturbance on top
+of it:
+
+```python
+import numpy as np
+import lattiflow
+
+# a shear layer of half depth 1, Reynolds number 100, between free-slip walls
+sim = lattiflow.Simulation(x=(0, 8), y=(-8, 8), length=1.0, cells=8, velocity=1.0,
+                           viscosity=1.0 / 100, density=1.0, periodic=(True, False),
+                           background_velocity=lambda x, z: (np.tanh(z), 0.0), device="cpu")
+sim.set_boundary("y-", "free_slip")
+sim.set_boundary("y+", "free_slip")
+sim.set_velocity(lambda x, z: (0.0 * x, 0.01 * np.cos(np.pi * x / 4) * np.exp(-z**2)), total=False)
+sim.run(time=10.0)
+print(f"largest speed              {np.abs(sim.velocity()).max():.3f}")
+print(f"largest disturbance speed  {np.abs(sim.velocity(total=False)).max():.3f}")
+```
+
+```text
+largest speed              1.001
+largest disturbance speed  0.009
+```
+
+The profile must be a steady solution apart from viscosity, as every parallel
+flow is. An inlet and a sponge take the background when no other velocity is
+given. A longer case is
+[examples/kelvin_helmholtz.py](../examples/kelvin_helmholtz.py).
+
+A steady force of your own that varies in space is `set_body_force_field`, a
+function of position (or an array `(dim, *sim.shape)`) in m/s²; it adds to
+`set_body_force` and to the force that holds a background. Here it drives
+vortices against viscosity, $u = A / (2 \nu k^2)$ times the pattern:
+
+```python
+import numpy as np
+import lattiflow
+
+k, nu = 2 * np.pi, 0.01                   # 1/m, m²/s
+A = 0.1 * 2 * nu * k**2                   # m/s², for a speed of 0.1 m/s
+sim = lattiflow.Simulation(x=(0, 1), y=(0, 1), length=1.0, cells=32, velocity=0.1,
+                           viscosity=nu, density=1.0, periodic=(True, True), device="cpu")
+sim.set_body_force_field(lambda x, y: (A * np.sin(k * x) * np.cos(k * y),
+                                       -A * np.cos(k * x) * np.sin(k * y)))
+sim.set_velocity((0.0, 0.0))
+sim.run(time=6.0)
+print(f"largest speed {np.abs(sim.velocity()).max():.4f} m/s")
+```
+
+```text
+largest speed 0.0978 m/s
+```
+
 `set_sponge(rate, velocity, scalars)` pulls the flow and the chosen scalars
 towards targets where `rate` (1/s, an array of shape `sim.shape`) is positive;
 a difference to the target decays as `exp(-rate t)`. `sponge_ramp(widths,
@@ -397,6 +457,40 @@ reaches the outlet. The scheme, its accuracy and the limit on the rate
 (`rate * dt` below 2) are in
 [scalar source terms and sponge layers](source-sponge-guide.md).
 
+### Random noise on the start
+
+An instability needs a disturbance to grow from. `add_noise` adds one on top of
+what `set_velocity` and `set_scalar` have set; call it after them and before
+the first `run`:
+
+```python
+import numpy as np
+import lattiflow
+
+Ra, Pr = 1e5, 0.71
+# a layer of height 1 between a hot (T = 1) and a cold (T = 0) wall
+sim = lattiflow.Simulation((2.0, 1.0), length=1.0, cells=64, velocity=1.0,
+                           viscosity=(Pr / Ra) ** 0.5, density=1.0,
+                           periodic=(True, False), device="cpu")
+T = sim.add_scalar((Ra * Pr) ** -0.5, buoyancy=(0.0, 1.0))
+sim.set_boundary("y-", "wall", scalar=1.0)
+sim.set_boundary("y+", "wall", scalar=0.0)
+x, y = np.meshgrid(*sim.coordinates(), indexing="ij")
+sim.set_scalar(1.0 - y, T)
+sim.add_noise(velocity=1e-3, scalars=1e-3, seed=1)
+sim.run(time=20.0)
+print("largest speed", np.abs(sim.velocity()).max())
+```
+
+- `velocity` and `scalars` are the sizes of the noise, as a root mean square
+  over the domain. With several scalars give one entry per scalar, `None` for a
+  scalar without noise: `scalars=[1e-3, None]`.
+- The velocity noise has no divergence, so it starts almost no sound waves.
+- The noise is smooth over about four cells of `cells` and fades to zero at the
+  faces that are not periodic.
+- The same `seed` and `cells` give the same noise, on a refined grid too; there
+  the fine levels get it by linear interpolation.
+
 ### Refined grids
 
 `refine=` is the one extra input of a refined run: a list of boxes
@@ -423,9 +517,8 @@ u0 = sim.velocity(level=0)       # on the grid of `cells`, shape (2, 200, 50)
 
 The fields come on the uniform grid of the finest level over the whole
 domain, converted as on a uniform grid; `level=` gives the grid of another
-level. A resting body of `add_geometry` is a staircase wall at the
-resolution of the level around it, because the wall at its exact position is
-not available on a refined grid yet. The complete script, what `print(sim)`
+level. A resting body of `add_geometry` has its wall at its exact position, as
+on a uniform grid; the body must lie inside one level. The complete script, what `print(sim)`
 shows, and the table of what works are in the
 [grid refinement guide](user-guide/grid-refinement.md).
 

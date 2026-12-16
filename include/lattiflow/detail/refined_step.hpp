@@ -10,6 +10,7 @@
 #include <Kokkos_Core.hpp>
 
 #include "lattiflow/detail/refined_ibm.hpp"
+#include "lattiflow/detail/refined_links.hpp"
 #include "lattiflow/detail/refined_moments.hpp"
 #include "lattiflow/detail/time_step.hpp"
 
@@ -59,6 +60,8 @@ struct BlockStreamCollide {
   RefinedIbmField<Real, typename FView::device_type> ib = {};
   FView bc_u = {};  // (padded cell, a, block): inlet profile velocities, or empty
   Src src = {};     // this level's sponge and scalar sources (refined_moments.hpp)
+  // Wall fractions of interpolated bounce-back (refined_links.hpp), or empty.
+  BlockLinks<typename FView::device_type> links = {};
 
   KOKKOS_FUNCTION void operator()(const index_t idx) const {
     const int b = idx / Shape::interior;
@@ -87,7 +90,10 @@ struct BlockStreamCollide {
     }
     ib.add(p, b, Fx, Fy, Fz);  // immersed bodies (IBM force field of this level)
     std::conditional_t<kSources, SpongeCell<Real>, NoSponge> sponge;
-    if constexpr (kSources) sponge = src.cell(p, b);
+    if constexpr (kSources) {
+      src.sponge.add_field(p, b, 0, Fx, Fy, Fz);  // given force per cell
+      sponge = src.cell(p, b);
+    }
     const auto extra = make_bc_extra<Real>(
         [&](int k, int j) { return Real(read_at<S, B>(g_in, nbr, x, y, z, b, k, j)); },
         [&](int i, Real* u) {
@@ -95,12 +101,17 @@ struct BlockStreamCollide {
           for (int a = 0; a < 3; ++a) u[a] = a < S::dim ? Real(bc_u(q, a, b)) : Real(0);
         },
         Real(1) / omega - Real(0.5), lev);
+    const int row = General ? links.at(p, b) : -1;
+    const auto link_fns = make_link_fns(
+        [&](int k) { return links.frac(row, k); },
+        [&](int k) { return double(read_up<S, B>(g_in, nbr, x, y, z, b, k)); },
+        [&](int k) { return !is_boundary(flags(p + Shape::up(S::cx(k), S::cy(k), S::cz(k)), b)); });
     Real rho, ux, uy, uz;
     flow_cell<S, Real, General>(
         table, [&](int i) { return flags(p + Shape::up(S::cx(i), S::cy(i), S::cz(i)), b); },
         [&](int i) { return Real(read_up<S, B>(g_in, nbr, x, y, z, b, i)); },
         [&](int i) { return Real(g_in(p, i, b)); }, [&](int i, Real v) { g_out(p, i, b) = v; },
-        omega, Fx, Fy, Fz, own, lev, rho, ux, uy, uz, NoLinks{}, model,
+        omega, Fx, Fy, Fz, own, lev, rho, ux, uy, uz, link_fns, model,
         [&](int i, Real v) { write_up<S, B>(g_out, nbr, x, y, z, b, i, v); },  // outflow ghost
         extra, sponge);
     if constexpr (Scalars) {
@@ -129,6 +140,35 @@ struct BlockStreamCollide {
           sc.h_out[s](p, i, b) = k[i] + om * (scalar_feq<SS>(i, c, jx, jy, jz) - k[i]);
       }
     }
+  }
+};
+
+// The level interfaces with a given force per cell (set_body_force_field):
+// StoreMoments and HaloFill know a uniform force f0 plus buoyancy, so each
+// cell runs them with the force of that cell added to f0. A record is read
+// with the force of the halo cell it is interpolated to; the difference to the
+// force of the record's own cells is a linear interpolation error (second
+// order) for a smooth force and zero for a uniform one.
+template <class Real, class Store>
+struct StoreMomentsForce {
+  Store st;
+  KOKKOS_FUNCTION void operator()(const int k) const {
+    Store s = st;
+    Real* f = s.sc.buoy.f0;  // in units of this level
+    st.src.sponge.add_field(st.cells(k, 0), st.cells(k, 1), 0, f[0], f[1], f[2]);
+    s(k);
+  }
+};
+template <class Real, class Fill>
+struct HaloFillForce {
+  Fill fill;
+  KOKKOS_FUNCTION void operator()(const int k) const {
+    Fill h = fill;
+    const auto& e = fill.entries(k);
+    Real f[3] = {0, 0, 0};
+    fill.src.sponge.add_field(e.dst_cell, e.dst_block, 0, f[0], f[1], f[2]);
+    for (int a = 0; a < 3; ++a) h.buoy.f0[a] += f[a] / fill.lev;  // in level-0 units
+    h(k);
   }
 };
 

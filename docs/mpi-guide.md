@@ -396,6 +396,7 @@ through the global arrays:
 | BGK, TRT, MRT; Smagorinsky LES | yes | all local to a cell |
 | walls, moving walls, velocity inlets (also with a profile, `set_boundary_profile`), pressure outlets, free slip, partial slip, zero-gradient outlets | yes | ids in `set_geometry()`; `update_boundary()` on every rank; not the convective outflow (§5.2) |
 | body force (`set_body_force`) | yes | uniform |
+| body force per cell (`set_body_force_field`) | yes | a global array, scattered; test case `body_force_field` in `tests/test_mpi.cpp` |
 | scalars (up to 4), all scalar boundary rules | yes | each scalar is exchanged like the flow |
 | buoyancy (`set_gravity`, `set_buoyancy`) | yes | uses the cell's own $C_s$ |
 | scalar source terms (`set_scalar_source`), sponge layers (`set_sponge`) | yes | per-cell fields are global arrays, scattered; test case `source_sponge` in `tests/test_mpi.cpp` |

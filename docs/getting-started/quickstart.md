@@ -82,13 +82,13 @@ lattiflow.Simulation(x=(-5, 15), y=(-2.5, 2.5) m, cells=(200, 50) on level 0, le
   level 1: cell size 0.05 m (20 cells across length), time step 0.0025 s, tau 0.53, 20480 cells within x=(-2.2, 12.2), y=(-2.5, 2.5) m
   level 2: cell size 0.025 m (40 cells across length), time step 0.00125 s, tau 0.56, 16384 cells within x=(-1.4, 1.8), y=(-1.6, 1.6) m
   boundary layers added outside the domain to fill whole blocks (level-0 cells; they hold no fluid): x: 3 below, 3 above; y: 6 below, 6 above
-t = 20.0: drag coefficient 1.789, lift coefficient -0.376
+t = 20.0: drag coefficient 1.757, lift coefficient -0.339
 (2, 800, 200) (800,) (200,) (2, 200, 50) 0.025
 ```
 
 The cylinder has 40 cells across its diameter here, on 44 032 cells; the
-uniform grid with 40 cells per diameter has 162 004. On a refined grid the cylinder is a
-staircase of wall cells at the resolution of the level around it. The
+uniform grid with 40 cells per diameter has 162 004. The cylinder must lie
+inside one level, with a margin of two of its cells. The
 [grid refinement guide](../user-guide/grid-refinement.md) explains the
 blocks and lists what a refined grid does not have yet.
 
@@ -177,8 +177,10 @@ Which one to use, and why: [docs/collision-guide.md](../collision-guide.md).
 
 - Arrays come back as fresh NumPy arrays. Each call computes the field into a new
   device array (a pass over the populations), copies it once to the host and
-  hands that buffer to NumPy without a further copy; to read fields often, use
-  `device_array()` or probes (below).
+  hands that buffer to NumPy without a further copy. On a GPU one call costs as
+  much as tens of time steps (21 steps for `velocity()` on a 2048² grid, [GPU guide,
+  section 5.1](../gpu-guide.md)); to read fields often, use `device_array()` or
+  probes (below).
 - `run()` releases the GIL, so other Python threads keep working meanwhile.
 - `lattiflow.gpu_available()` tells whether the build has a GPU backend (false in
   the CPU-only build).

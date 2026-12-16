@@ -39,6 +39,52 @@ collision of `ScalarSet::update_source()`. It is a separate instantiation, so
 the kernels without these features are the code they were
 ([level_coupling.md](level_coupling.md), "Sponge layers and scalar sources").
 
+A Brinkman field (`set_brinkman`) uses the same kernel. The drag
+$-\alpha\rho\mathbf{u}$ is the force of a sponge layer with target velocity
+zero that relaxes no scalar, so $2^{-L}\alpha$ is stored in `Level::sponge` and
+the flag `brinkman_` keeps the two features apart. Unlike a sponge rate,
+$\alpha$ has no upper limit. With one level this is the regular solver's
+Brinkman step to round-off (`test_refined_state`).
+
+## Curved walls
+
+A resting body of `add_geometry()` (`WallMethod::Auto` or `Interpolated`) has
+interpolated bounce-back on every level, with the rule and the code of the
+regular solver: `interpolated_bb()` ([boundary.md](boundary.md)). The files are
+`refined_links.hpp` (host) and the member `links` of `BlockStreamCollide`,
+`StoreMoments` and `BlockMomentumExchange`.
+
+1. `rasterize_body()` places the body in cells of level $L$ (scale and offset
+   times $2^L$, exact in floating point) and calls `rasterize()`
+   ([geometry.md](geometry.md)) on a window around it. Level $L$ thus gets the
+   cells and fractions $q$ that a uniform grid as fine as level $L$ has.
+2. `mark_wall_bodies()` gives the cells inside their wall id, over the id of
+   the geometry function, so `refine_near` sees the body.
+3. `make_block_links()` stores the fractions as a row number per padded cell
+   and a table (row, direction), as `link_row_` / `link_q_` of the regular
+   solver. Without such a body both views are empty and every link is plain
+   bounce-back.
+
+$q$ is a fraction of a link of the level, and the rule uses populations of one
+time only, so no factor between levels enters. For $q < ½$ it reads
+$f^*_k(\mathbf{x} - \mathbf{c}_k)$ from the neighbour on the other side of the
+cell (`read_up()`).
+
+**The surface must lie inside one level.** A halo cell that faces another
+level has the id of that level's cell, which lies in another staircase of the
+same body, and the population from the other side of a cell next to the
+interface would be a rebuilt one. `make_block_links()` therefore refuses a
+body if a fluid cell with a link to it has a neighbour cell on another level,
+and names the place. `Refinement::near` leaves the two fine cells that this
+needs (`kNearMargin`). Level interfaces deep inside a body do no harm.
+
+Checks (`tests/test_refined_curved.cpp`): without refinement, or with level 1
+everywhere, the velocity equals the regular solver's bit for bit. Poiseuille
+flow in a channel inclined by atan(1/2), $32 × 16$ to $128 × 64$ level-0
+cells: the error falls from 2.9e-3 to 2.7e-4 of the maximum velocity (mean
+order 1.70; staircase walls 4.4e-2 to 1.2e-2, order 0.96), and is 1.15 times
+that of the uniform fine grid on the last one, where level 0 fills the centre.
+
 ## Relaxation per level
 
 All levels use the same lattice velocities, so $\Delta t_L = \Delta x_L = 2^{-L}$
@@ -52,6 +98,10 @@ $$\tau_L - ½ = 2^L(\tau_0 - ½),\qquad\text{i.e. } \tau_f = 2\tau_c - ½ .$$
 | TRT | $\omega_+ = 1/\tau_L$; the magic parameter $\Lambda = (\tau_+ - ½)(\tau_- - ½)$ is the **same on every level**, so $\tau_{-,L} = ½ + \Lambda/(\tau_L - ½)$ (wall position and accuracy properties of TRT are those of Λ, independent of τ) |
 | MRT | as TRT for the shear and odd moments; the other even moments keep their fixed rates on every level (as on the regular grid) |
 | Smagorinsky | in each level's lattice units with the level's own cell size as filter width: $\tau = \tfrac12\bigl(\tau_L + \sqrt{\tau_L^2 + 18\sqrt2\,C_s^2\vert\Pi\vert/\rho}\bigr)$. The eddy viscosity in physical units is $(C_s\Delta x_L)^2\vert S\vert$, so it is smaller on finer levels, as in an LES on any non-uniform grid. |
+
+`set_tau()` and `set_scalar_diffusivity()` change the level-0 value; `tau(L)`,
+`tau_s(s, L)` and $\omega_L$ follow on every level, and the factors of the
+interface rescaling are formed from them in every step.
 
 ## The level loop
 

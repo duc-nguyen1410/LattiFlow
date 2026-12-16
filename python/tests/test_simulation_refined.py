@@ -122,23 +122,105 @@ def test_solver_geometry_function_and_staircase_body():
             lattiflow.circle((16, 16), 4.0), method="staircase", velocity=(0.01, 0.0))
 
 
+def channel_with_cylinder(refine, centre=(22.3, 16.2), radius=3.5, scale=1, **options):
+    """A cylinder with the default method in a channel with walls one level-0
+    cell thick, driven by a body force. scale: cells per level-0 cell."""
+    n = scale
+    s = lattiflow.Solver((64 * n, 32 * n), tau=0.5 + 0.2 * n, device="cpu", refine=refine)
+    wall = s.add_boundary("wall")
+    ids = np.zeros((64 * n, 32 * n), np.uint8)
+    ids[:, :n] = ids[:, -n:] = wall
+    s.geometry = ids
+    body = s.add_geometry(lattiflow.circle(centre, radius), scale=n, **options)
+    s.body_force = (1e-5 / n, 0.0)
+    return s, body
+
+
+def test_solver_interpolated_body():
+    """add_geometry of a body at rest is the interpolated wall of Solver, with
+    the same call: equal without boxes, and close to the uniform grid of the
+    finest cell size with level 1 around the body."""
+    for centre in ((22.3, 16.2), (22.3, 2.4)):      # the second one cuts the bottom wall
+        (u, bu), (r, br) = channel_with_cylinder(None, centre), channel_with_cylinder([], centre)
+        assert type(r) is lattiflow.RefinedSolver and br == bu
+        u.run(400), r.run(400)
+        assert np.array_equal(r.geometry, u.geometry) and (r.geometry == br).sum() > 20
+        assert np.abs(r.velocity() - u.velocity()).max() == 0.0
+        assert np.allclose(r.boundary_force(br, centre)[0], u.boundary_force(bu, centre)[0],
+                           rtol=1e-12, atol=1e-15)
+        assert r.boundary_force(br, centre)[1] == pytest.approx(u.boundary_force(bu, centre)[1],
+                                                                rel=1e-10)
+    named, b = channel_with_cylinder([], method="interpolated")       # the name of the default
+    auto, _ = channel_with_cylinder([])
+    stairs, _ = channel_with_cylinder([], method="staircase")
+    for s in (named, auto, stairs):
+        s.run(200)
+    assert np.array_equal(named.velocity(), auto.velocity())
+    assert np.abs(stairs.velocity() - auto.velocity()).max() > 1e-6
+
+    (f, bf), (u, bu) = channel_with_cylinder(BOXES), channel_with_cylinder(None, scale=4)
+    f.run(1000), u.run(4000)
+    drag_f, drag_u = f.boundary_force(bf)[0][0], u.boundary_force(bu)[0][0] / 4
+    print("drag, level-0 units: refined", drag_f, "uniform, fine", drag_u)
+    assert f.num_levels == 3 and drag_f == pytest.approx(drag_u, rel=2e-2)
+    assert (f._cell_ids() == bf).sum() == (u.geometry == bu).sum()
+
+
+def test_solver_interpolated_body_errors():
+    refine = [((8, 8), (40, 24), 1)]
+    s = lattiflow.Solver((64, 32), tau=0.7, device="cpu", refine=refine)
+    s.add_geometry(lattiflow.circle((48, 16), 4.0))               # across the edge of level 1
+    with pytest.raises(RuntimeError, match=r"refinement interface near level-0 point \((4|3)"):
+        s.run(1)
+    s = lattiflow.Solver((64, 32), tau=0.7, device="cpu", refine=refine)
+    s.add_geometry(lattiflow.circle((53.0, 16), 4.4))             # beside it, on level 0
+    with pytest.raises(RuntimeError, match="interpolated wall of body 1 touches a refinement "
+                                           "interface"):
+        s.run(1)
+    s = lattiflow.Solver((64, 32), tau=0.7, device="cpu", refine=refine)
+    with pytest.raises(ValueError, match="a moving body needs"):
+        s.add_geometry(lattiflow.circle((24, 16), 4.0), method="interpolated", velocity=(0.01, 0))
+    assert not s._wall_shapes                                      # nothing kept of the failed call
+    s.add_geometry(lattiflow.circle((24, 16), 4.0))
+    s.run(1)
+    with pytest.raises(RuntimeError, match="after the run has started"):
+        s.add_geometry(lattiflow.circle((48, 16), 2.0))
+    s = lattiflow.RefinedSolver((64, 32), tau=0.7, device="cpu")
+    s.build()
+    with pytest.raises(ValueError, match=r"must be added before build\(\)"):
+        s.add_geometry(lattiflow.circle((24, 16), 4.0))
+    s = lattiflow.Solver((64, 32), tau=0.7, device="cpu", refine=[])
+    s.add_geometry(lattiflow.circle((24, 16), 4.0), offset=(100, 0))
+    with pytest.raises(ValueError, match="covers no cell centre"):
+        s.run(1)
+
+
+def test_solver_interpolated_sphere():
+    """The same call in 3D: equal to Solver without boxes; no force in a
+    fluid at rest with level 1 around the sphere and level 0 elsewhere."""
+    def make(refine):
+        s = lattiflow.Solver((48,) * 3, tau=0.6, device="cpu", refine=refine)
+        return s, s.add_geometry(lattiflow.sphere(), scale=4.3, offset=(24.2, 23.7, 24.1))
+    (u, bu), (r, br), (f, bf) = make(None), make([]), make([((16, 16, 16), (32, 32, 32), 1)])
+    assert f.num_levels == 2 and len(f.blocks) == 26 + 8
+    f.run(5)
+    assert np.abs(f.boundary_force(bf)[0]).max() < 1e-12
+    for s in (u, r):
+        s.body_force = (1e-5, 0, 0)
+        s.run(40)
+    assert np.array_equal(u.velocity(), r.velocity()) and np.array_equal(u.geometry, r.geometry)
+    assert np.allclose(r.boundary_force(br)[0], u.boundary_force(bu)[0], rtol=0, atol=1e-12)
+
+
 def test_solver_calls_missing_on_a_refined_grid_say_so():
     s = lattiflow.Solver((32, 32), tau=0.8, device="cpu", refine=[((8, 8), (24, 24), 1)])
-    for call in ("set_fields", "set_tau", "populations", "set_populations", "vorticity",
-                 "derived", "add_phase_field", "set_brinkman", "start_averaging",
-                 "energy_spectrum", "set_scalar_diffusivity", "body_history", "hrr_sigma"):
+    for call in ("add_phase_field", "hrr_sigma", "adjoint_step"):
         with pytest.raises(NotImplementedError,
                            match=f"Solver.{call} is not available on a refined grid yet"):
             getattr(s, call)
         assert not hasattr(s, call)
     with pytest.raises(AttributeError, match="has no attribute 'no_such_call'"):
         s.no_such_call
-    with pytest.raises(NotImplementedError, match="method='interpolated'.* is not available on "
-                                                  "a refined grid yet"):
-        s.add_geometry(lattiflow.circle((16, 16), 4.0), method="interpolated")
-    with pytest.raises(NotImplementedError, match="spring.* is not available on a refined grid "
-                                                  "yet"):
-        s.add_geometry(lattiflow.circle((16, 16), 4.0), spring={"mass_ratio": 2.0})
     with pytest.raises(ValueError, match="HRR collision is not available"):
         lattiflow.Solver((32, 32), device="cpu", collision="hrr", refine=[])
     with pytest.raises(ValueError, match=r"shape \(40, 32\) must be a multiple of 16 on every "
@@ -231,7 +313,7 @@ def cylinder(refine, cells=8, method="auto", **options):
 def test_simulation_without_boxes_is_the_uniform_simulation():
     """(a) refine=[] against no refine: the grid is filled up to whole blocks
     with boundary layers outside the domain, and nothing else differs."""
-    (u, bu), (r, br) = cylinder(None, method="staircase"), cylinder([])
+    (u, bu), (r, br) = cylinder(None), cylinder([])
     assert type(r.solver) is lattiflow.RefinedSolver and r.levels == u.levels == 1
     assert r.shape == u.shape == (64, 32)
     assert r.solver.shape == (80, 48) and r.origin == (8, 8) and u.origin == (1, 1)
@@ -277,7 +359,7 @@ def by_hand(steps):
 
 def test_simulation_with_boxes_is_the_refined_solver_in_lattice_units():
     """(b) and (c): the wrapper only converts units."""
-    sim, body = cylinder(SI_BOXES)
+    sim, body = cylinder(SI_BOXES, method="staircase")     # by_hand marks the cells
     sim.run(time=1.0)
     steps = sim.solver.time_step
     assert steps == 160 and sim.time == pytest.approx(1.0)
@@ -313,6 +395,32 @@ def test_simulation_with_boxes_is_the_refined_solver_in_lattice_units():
     fine = [(lo, size) for level, lo, size in sim.blocks if level == 2]
     assert all(size == 0.5 for _, size in fine)
     assert min(lo[0] for lo, _ in fine) == -1.0 and max(lo[0] for lo, _ in fine) + 0.5 == 1.0
+
+
+def test_simulation_interpolated_cylinder_on_the_fine_level():
+    """The default body on a refined grid against the uniform grid of the
+    finest cell size: the set-up of examples/cylinder_refined_si.py at
+    Re = 100, mean drag from 3 to 15 D / U (the mean takes out the sound
+    waves of the start)."""
+    def run(cells, refine, method="auto"):
+        sim = lattiflow.Simulation(x=(-5, 15), y=(-2.5, 2.5), length=1.0, cells=cells, velocity=1.0,
+                                   viscosity=0.01, density=1.0, periodic=(False, False),
+                                   device="cpu", refine=refine)
+        sim.set_boundary("x-", "velocity", velocity=(1.0, 0.0))
+        sim.set_boundary("x+", "pressure", pressure=0.0)
+        sim.set_velocity((1.0, 0.05))
+        body = sim.add_geometry(lattiflow.circle((0.0, 0.0), 0.5), method=method)
+        sim.run(time=3.0)
+        drag = []
+        for _ in range(120):
+            sim.run(time=0.1)
+            drag.append(2 * sim.force(body)[0])
+        return np.mean(drag)
+    boxes = [((-1.5, -1.5), (12.0, 1.5), 1)]
+    uniform, refined, stairs = run(20, None), run(10, boxes), run(10, boxes, "staircase")
+    print("mean Cd: uniform", uniform, "refined", refined, "refined, staircase", stairs)
+    assert refined == pytest.approx(uniform, rel=1e-2)
+    assert abs(refined - uniform) < 0.5 * abs(stairs - uniform)
 
 
 def test_simulation_inputs_in_any_order_and_print():
@@ -353,14 +461,8 @@ def test_simulation_calls_missing_on_a_refined_grid_say_so():
     missing = "is not available on a refined grid yet"
     sim.set_sponge(np.zeros(sim.shape))   # sources and sponge layers exist on a refined grid
     sim.set_scalar_source(t, rate=1.0)
-    with pytest.raises(NotImplementedError,
-                       match=rf"Simulation.set_velocity with an array .* {missing}"):
-        sim.set_velocity(np.zeros((2,) + sim.shape))
-    with pytest.raises(NotImplementedError, match=f"method='interpolated'.* {missing}"):
-        sim.add_geometry(SQUARE, method="interpolated")
-    for call in ("set_fields", "vorticity", "add_phase_field", "set_tau"):
-        with pytest.raises(NotImplementedError, match=f"Solver.{call} {missing}"):
-            getattr(sim.solver, call)
+    with pytest.raises(NotImplementedError, match=f"Solver.add_phase_field {missing}"):
+        sim.solver.add_phase_field
     with pytest.raises(ValueError, match="level must be an integer from 0 to 2"):
         sim.velocity(level=3)
     with pytest.raises(ValueError, match="level must be an integer from 0 to 0"):

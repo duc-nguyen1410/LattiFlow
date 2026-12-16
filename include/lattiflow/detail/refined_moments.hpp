@@ -13,6 +13,7 @@
 #include <type_traits>
 
 #include "lattiflow/detail/refined_blocks.hpp"
+#include "lattiflow/detail/refined_links.hpp"
 #include "lattiflow/detail/time_step.hpp"
 
 namespace lattiflow::detail {
@@ -147,13 +148,23 @@ struct StoreMoments {
   FView bc_u = {};           // inlet profile velocities, as in BlockStreamCollide
   int only = -1;             // >= 0: write the record of this scalar alone (set_scalar)
   Src src = {};              // this level's sponge and scalar sources
+  // Wall fractions of interpolated bounce-back, as in BlockStreamCollide.
+  BlockLinks<typename FView::device_type> links = {};
 
   // Pre-collision populations of the flow at fluid cell p of block b.
   KOKKOS_FORCEINLINE_FUNCTION void pull(int p, int b, int x, int y, int z, Real* gp) const {
+    const int row = links.at(p, b);
     pull_cell<S, Real, true>(
         table, [&](int i) { return flags(p + Shape::up(S::cx(i), S::cy(i), S::cz(i)), b); },
         [&](int i) { return Real(read_up<S, B>(g, nbr, x, y, z, b, i)); },
-        [&](int i) { return Real(g(p, i, b)); }, gp, NoLinks{}, NoGhost{},
+        [&](int i) { return Real(g(p, i, b)); }, gp,
+        make_link_fns(
+            [&](int k) { return links.frac(row, k); },
+            [&](int k) { return double(read_up<S, B>(g, nbr, x, y, z, b, k)); },
+            [&](int k) {
+              return !is_boundary(flags(p + Shape::up(S::cx(k), S::cy(k), S::cz(k)), b));
+            }),
+        NoGhost{},
         make_bc_extra<Real>(
             [&](int k, int j) { return Real(read_at<S, B>(g, nbr, x, y, z, b, k, j)); },
             [&](int i, Real* u) {

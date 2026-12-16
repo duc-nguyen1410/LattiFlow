@@ -139,10 +139,11 @@ collides with the source term; for the other scalars it calls `update`. It is ca
 right after the flow at the same cell ([time_step.md](time_step.md)), so the
 flux $\rho\mathbf{u}$ is passed in registers and the cell ids are read once.
 
-### `fill_scalar<S, SS, Exec>(h, h2, c_out, f, cvals, uniform, force, src, s)`
+### `fill_scalar<S, SS, Exec>(h, h2, c_out, f, flags, table, forcing, nu, cvals, uniform, src, s)` (`fields.hpp`)
 Initial state: $h_i = h_i^{eq}(C, \rho\mathbf{u})$ with $\rho\mathbf{u}$ taken
-from the stored (post-collision) flow populations `f`,
-$\rho\mathbf{u} = \mathbf{j}^* - \mathbf{F}/2$ ([fields.md](fields.md)). $C$ comes
+from the stored (post-collision) flow populations `f` by `cell_moments`
+([fields.md](fields.md)): $\rho\mathbf{u} = \mathbf{j}^* - \mathbf{F}/2$ with the
+whole force of the last step, the velocity that `velocity()` gives. $C$ comes
 from the per-cell array `cvals`, or is the constant `uniform` if `cvals` is
 empty. Fills both buffers and `c_out`. With a source on scalar `s` the
 populations hold $C + Q/2$ (above).

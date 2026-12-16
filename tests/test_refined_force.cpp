@@ -291,6 +291,10 @@ void cylinder(Device d) {
   all->set_body_force(G, 0.0);
   wide->set_body_force(G, 0.0);
   uni->set_body_force(G / 2, 0.0);  // fine lattice units
+  // At rest with the force on: a force set after the initial state starts half a
+  // level-0 step later, on a uniform fine grid half a fine step.
+  for (auto* sim : {ref.get(), all.get(), wide.get()}) sim->set_uniform(1.0, 0.0, 0.0);
+  uni->set_uniform(1.0, 0.0, 0.0);
 
   std::printf("Staircase cylinder in a channel, level 1 around it, vs uniform fine grid "
               "(D = 12 fine cells, %d levels, %d blocks)\n", ref->num_levels(),

@@ -59,6 +59,7 @@ made for a GPU. "Check" is the number the script prints next to a reference.
 | **Source terms and sponge layers** | | | | |
 | Scalar about a background gradient, sponge layers | [lee_waves.py](lee_waves.py) | `Simulation`, dimensionless | 20 s | wavelength 2.91 D next to the linear estimate 2.51 D |
 | Two scalars about background gradients on a refined grid, sponge layers, smooth start | [double_diffusive_wake.py](double_diffusive_wake.py) | `Simulation`, dimensionless | 3 min | drag coefficient 1.162, rms lift coefficient 0.170, Strouhal number 0.1489 (printed; 1.106, 0.180 and 0.1472 with `--levels 3 --time 250`) |
+| Background velocity (shear layer) on a refined grid, stratification | [kelvin_helmholtz.py](kelvin_helmholtz.py) | `Simulation`, dimensionless | 80 s | growth rate 0.0857 U/d, largest energy 5.56·10⁻³ U² at t = 62 |
 | Two scalars about background gradients, periodic in every direction | [salt_fingers_gradient.py](salt_fingers_gradient.py) | `Simulation`, dimensionless | 45 s | growth rate of the fingers 0.0891 U / H, flux ratio 0.76 (measured values) |
 | **Porous media** | none yet | | | |
 | **Two-phase flow** | | | | |
@@ -66,7 +67,7 @@ made for a GPU. "Check" is the number the script prints next to a reference.
 | **Refined grids** | | | | |
 | Static refinement, 2 to 4 levels | [cylinder_refined.py](cylinder_refined.py) | `Solver`, `RefinedSolver` | 50 s | refined against uniform grid: wake velocity, Strouhal number |
 | Immersed body on a refined grid | [cylinder_refined_ibm.py](cylinder_refined_ibm.py) | `RefinedSolver` | 55 s | as above |
-| Refined grid in your own units: `Simulation(..., refine=...)` | [cylinder_refined_si.py](cylinder_refined_si.py) | `Simulation`, dimensionless | 20 s | drag coefficient 2.114 and Strouhal number 0.238 (printed; uniform grids in the [guide](../docs/user-guide/grid-refinement.md)) |
+| Refined grid in your own units: `Simulation(..., refine=...)` | [cylinder_refined_si.py](cylinder_refined_si.py) | `Simulation`, dimensionless | 20 s | drag coefficient 2.057 and Strouhal number 0.240 (printed; uniform grids in the [guide](../docs/user-guide/grid-refinement.md)) |
 | **Turbulence and collision models** | | | | |
 | TRT collision | [channel_physical.py](channel_physical.py), [adjoint_bend.py](adjoint_bend.py) | | | |
 | LES, HRR and MRT at a high Reynolds number | none yet (scripts in [docs/collision](../docs/collision/)) | | | |
@@ -111,6 +112,8 @@ python examples/salt_fingers.py --cells 128                     # 512 x 128 cell
 python examples/rayleigh_taylor.py --width 128 --time 4         # 128 x 512 cells
 python examples/cylinder_refined.py --levels 4 --steps 30000    # 4 levels, developed vortex shedding
 python examples/double_diffusive_wake.py --levels 3 --time 250 --device gpu   # 64 cells across the cylinder
+python examples/kelvin_helmholtz.py --cells 18 --device gpu     # 36 cells per unit length in the layer
+python examples/kelvin_helmholtz.py --waves 4 --reynolds 4000 --richardson 0.05 --cells 18 --band 6 4 --time 160 --device gpu    # chaotic, 22 min
 python examples/viv_cylinder.py --cells 24 --time 150           # settled amplitude
 python examples/adjoint_bend.py --cells 48 --iterations 80
 python examples/adjoint_shape.py --cells 96 --iterations 40 --modes 10 --device gpu   # finer, more modes
@@ -120,7 +123,8 @@ python examples/adjoint_shape.py --cells 96 --iterations 40 --modes 10 --device 
 
 The scripts whose flow changes in time take `--gif PATH` and then also save
 an animated GIF: `cylinder.py`, `rayleigh_benard.py`, `salt_fingers.py`,
-`salt_fingers_gradient.py`, `lee_waves.py`, `double_diffusive_wake.py`, `rayleigh_taylor.py`,
+`salt_fingers_gradient.py`, `lee_waves.py`, `double_diffusive_wake.py`,
+`kelvin_helmholtz.py`, `rayleigh_taylor.py`,
 `viv_cylinder.py`, `cylinder_refined.py` and `cylinder_refined_si.py`.
 `adjoint_bend.py` and `adjoint_shape.py` take it too and animate the
 optimization, one frame per iteration. This needs `matplotlib` and Pillow

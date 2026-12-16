@@ -48,7 +48,10 @@ struct Directions {
 };
 
 // Result of rasterising a body on an nx x ny x nz grid. Periodic wrap is not
-// applied: parts of a body outside the grid are cut off.
+// applied: parts of a body outside the grid are cut off. lo: the lattice cell
+// that is cell (0, 0, 0) of the grid (a window of a larger lattice; cell
+// indices count from it). A window gives the cells and fractions of the whole
+// lattice exactly, for the cells it holds.
 //   inside: cell indices (C order) whose centre is inside the body;
 //   links:  for fluid cells next to the body, the fraction q in (0, 1] of the
 //           link from the cell centre along c[i] to the surface.
@@ -63,9 +66,9 @@ struct Raster {
 };
 
 Raster rasterize(const Mesh& mesh, const Placement& place, std::array<int, 3> n,
-                 const Directions& dirs);
+                 const Directions& dirs, std::array<int, 3> lo = {0, 0, 0});
 Raster rasterize(const Polygon& poly, const Placement& place, std::array<int, 3> n,
-                 const Directions& dirs);
+                 const Directions& dirs, std::array<int, 3> lo = {0, 0, 0});
 
 }  // namespace detail
 }  // namespace lattiflow

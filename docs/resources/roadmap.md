@@ -21,7 +21,7 @@ Done items are struck through; the next steps of each line follow them.
    (done) · ~~scalars and buoyancy on refined grids~~ (done) · ~~VTK output
    (one ImageData per level, hidden ghost cells)~~ (done) · ~~TRT / MRT /
    Smagorinsky LES, zero-copy arrays and probes~~ (done) · ~~IBM bodies with
-   prescribed motion~~ (done) · next: spring-mounted bodies, multiphase, MPI
+   prescribed motion or on springs~~ (done) · next: multiphase, MPI
    on refined grids
 7. Physics extensions: ~~porous media (REV Brinkman–Forchheimer zones)~~ (done) ·
    ~~bodies from STL / polygons with interpolated bounce-back, force and torque~~
@@ -29,8 +29,8 @@ Done items are struck through; the next steps of each line follow them.
    ~~multiphase flow (phase field)~~ (done; regular `Solver`, dynamic flows
    validated to density ratio 100) · ~~spring-mounted bodies (FSI), validated
    in 2D (VIV of a cylinder)~~ (done) · ~~IBM on refined grids (prescribed
-   motion)~~ (done) · next: free rigid bodies (6 DOF), spring-mounted bodies
-   and phase field on refined grids, contact angles
+   motion, spring-mounted bodies)~~ (done) · next: free rigid bodies (6 DOF),
+   phase field on refined grids, contact angles
 8. Exact coherent structures (`lattiflow.ecs`): ~~Newton–Krylov search for
    equilibria, Arnoldi stability, parameter continuation, GPU Krylov vectors~~
    (done) · ~~periodic orbits (period search, Floquet multipliers)~~ (done;

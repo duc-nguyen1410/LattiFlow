@@ -521,7 +521,7 @@ Fixed flux and Robin: [boundaries/boundary-guide.md §6](boundaries/boundary-gui
 the flow at the same cell, so the advecting flux never leaves registers and
 the cell ids are read once.
 
-**Code:** `scalar_feq()`, `scalar_boundary()`, `ScalarSet::update()`, `fill_scalar()`, `compute_scalar()` in `scalar.hpp`.
+**Code:** `scalar_feq()`, `scalar_boundary()`, `ScalarSet::update()`, `compute_scalar()` in `scalar.hpp`, `fill_scalar()` in `fields.hpp`.
 
 Derivation, validation and pitfalls: [scalar-porous-guide.md §2–§3](scalar-porous-guide.md#2-passive-scalars).
 
@@ -1094,11 +1094,14 @@ validation: [refined-ibm-guide.md](refined-ibm-guide.md).
   $\mathbf F_0 = 2^{-L(d-1)}\mathbf F_L$, torque $\mathbf T_0 = 2^{-Ld}\mathbf T_L$,
   averaged over the $2^L$ substeps of the last level-0 step, including the
   internal-mass term $2^{-L(d-1)}V_{b,L}\Delta\mathbf V$
-  ($V_{b,L} = 2^{dL}V_{b,0}$, exact polygon area or mesh volume).
+  ($V_{b,L}$: number of level-$L$ cells inside the body, as `Solver`).
+- **Spring-mounted bodies** (§13.1): the equation of motion is advanced with
+  the step of level $L$, with $m_L = 2^{dL}m$, $k_L = 2^{(d-2)L}k$ and the same
+  damping ratio. `body_history()` has one record per level-0 step.
 - **Validation.** Without refinement the refined solver reproduces `Solver`
   to round-off; a cylinder at Re 100 and an oscillating cylinder on level 1
   agree with the uniform fine grid (numbers in the guide, §5).
-- **Not supported:** spring-mounted bodies (roadmap B1), bounce-back methods
+- **Not supported:** bounce-back methods
   in `add_geometry()` (static walls stay in the `build()` geometry), bodies
   across an interface, MPI.
 

@@ -114,13 +114,15 @@ Source: [examples/cylinder.py](../../examples/cylinder.py)
 A spring-mounted cylinder (immersed boundary method) that the vortices it
 sheds push across the stream. Prints the amplitude A/D and the frequency
 ratio f/f_n: 0.43 and 0.95 for the default (12 cells per diameter, 60 D/U).
-The third command is the finer and longer run. A sweep over the reduced
+The third command is the finer and longer run; the fourth is the same run on a
+refined grid, with these cells around the cylinder only. A sweep over the reduced
 velocity is in [docs/viv](../viv/README.md). `Solver`. Run time: 30 s.
 
 ```bash
 python examples/viv_cylinder.py
 python examples/viv_cylinder.py --cells 24 --time 150 --device gpu --gif viv_cylinder.gif   # the animation shown (5 min on a GPU)
 python examples/viv_cylinder.py --cells 24 --time 150 --device gpu
+python examples/viv_cylinder.py --cells 24 --time 150 --device gpu --refine
 ```
 :::{card-footer}
 Source: [examples/viv_cylinder.py](../../examples/viv_cylinder.py)
@@ -238,6 +240,44 @@ Source: [examples/double_diffusive_wake.py](../../examples/double_diffusive_wake
 :::
 ::::
 
+::::{grid-item-card} Kelvin-Helmholtz billow in a stratified shear layer
+:img-top: ../kelvin_helmholtz.gif
+:img-alt: Buoyancy and vorticity of a Kelvin-Helmholtz billow that rolls up
+
+Two streams with light fluid above heavy fluid (Re = 1000, Ri = 0.1). The shear
+layer is given once as `background_velocity`, and the grid is refined in a band
+around it. Prints the growth rate of the first wave and the largest kinetic
+energy of the billow (0.0857 U/d and 5.56·10⁻³ U² at t = 62; 0.0858 and
+5.60·10⁻³ with the second command).
+`Simulation`, dimensionless. Run time: 80 s.
+
+```bash
+python examples/kelvin_helmholtz.py
+python examples/kelvin_helmholtz.py --cells 18 --device gpu --gif kelvin_helmholtz.gif    # the animation shown
+```
+:::{card-footer}
+Source: [examples/kelvin_helmholtz.py](../../examples/kelvin_helmholtz.py)
+:::
+::::
+
+::::{grid-item-card} Chaotic stratified shear layer
+:img-top: ../kelvin_helmholtz_chaotic.gif
+:img-alt: Buoyancy and vorticity of a row of billows that pair and break down into many small vortices
+
+The same script with four wavelengths, a higher Reynolds number and a weaker
+stratification (Re = 4000, Ri = 0.05), on three grid levels. The billows pair
+and the flow becomes chaotic. It is two-dimensional, so this is not
+turbulence. `Simulation`, dimensionless. For a GPU: 1.8 million cells, 22 min
+on the GPU of a workstation.
+
+```bash
+python examples/kelvin_helmholtz.py --waves 4 --reynolds 4000 --richardson 0.05 --cells 18 --band 6 4 --time 160 --device gpu --gif kelvin_helmholtz_chaotic.gif    # the animation shown
+```
+:::{card-footer}
+Source: [examples/kelvin_helmholtz.py](../../examples/kelvin_helmholtz.py)
+:::
+::::
+
 :::::
 
 ## Two-phase flow
@@ -314,8 +354,8 @@ Source: [examples/cylinder_refined_ibm.py](../../examples/cylinder_refined_ibm.p
 The cylinder at Re = 100 set up like any `Simulation`, with one more
 argument: `refine=`, a list of boxes in the coordinates of the domain. The
 default has 10 cells per diameter on the coarsest level and 20 around the
-cylinder and the wake; it prints the drag coefficient (2.114) and the
-Strouhal number (0.238). The second command made the picture: a second box
+cylinder and the wake; it prints the drag coefficient (2.057) and the
+Strouhal number (0.240). The second command made the picture: a second box
 with 40 cells per diameter on the cylinder. `Simulation`, dimensionless.
 Run time: 20 s.
 
@@ -510,10 +550,10 @@ the saved fields (to change colours or opacity) without rerunning.
 | Flow basics and boundaries | `cavity.py`, `channel_physical.py`, `cylinder.py`; free slip in `cylinder_refined.py`; convective outflow and an inlet that changes in time in `double_diffusive_wake.py` | inlet profiles, partial slip (scripts in `docs/boundaries/`) |
 | Bodies and forces | `cylinder.py` (interpolated wall, force), `cylinder_refined_ibm.py` (immersed boundary, at rest or towed), `viv_cylinder.py` (spring-mounted) | a body from an STL file in 3D |
 | Scalars and buoyancy | `rayleigh_benard.py`, `salt_fingers.py`, `salt_fingers_gradient.py`, `convection3d.py` | walls with a given flux or a transfer coefficient, a passive dye (snippets in the [units guide](../units-guide.md)) |
-| Source terms and sponge layers | `lee_waves.py`, `salt_fingers_gradient.py`, `double_diffusive_wake.py` (background gradients) | a source given as a rate (script in the [units guide](../units-guide.md)) |
+| Source terms and sponge layers | `lee_waves.py`, `salt_fingers_gradient.py`, `double_diffusive_wake.py` (background gradients), `kelvin_helmholtz.py` (background velocity) | a source given as a rate (script in the [units guide](../units-guide.md)) |
 | Porous media | | all of it ([guide](../user-guide/porous-media.md)) |
 | Two-phase flow | `rayleigh_taylor.py` | drops and surface tension (scripts in `docs/multiphase/`) |
-| Refined grids | `cylinder_refined.py`, `cylinder_refined_ibm.py`, `cylinder_refined_si.py` (with `Simulation`), `double_diffusive_wake.py` (scalars, sponges) | refinement in 3D |
+| Refined grids | `cylinder_refined.py`, `cylinder_refined_ibm.py`, `cylinder_refined_si.py` (with `Simulation`), `double_diffusive_wake.py` (scalars, sponges), `kelvin_helmholtz.py` (background velocity) | refinement in 3D |
 | Turbulence and collision models | TRT in `channel_physical.py` and `adjoint_bend.py` | LES, HRR and MRT at a high Reynolds number (scripts in `docs/collision/`) |
 | Post-processing and statistics | `statistics.py`; Strouhal number in `cylinder.py`, Nusselt number in `rayleigh_benard.py` | probes |
 | Output | VTK: `cylinder.py --vtk`, `cylinder_refined.py --vtk`, `statistics.py` | NumPy and HDF5 snapshots ([running a simulation](../user-guide/running.md)) |

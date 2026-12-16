@@ -45,6 +45,38 @@ parallel to the flow.
 Scalars go the same way: `rebuild_scalars()` rebuilds $h_i$ from $C$,
 $\mathbf J$ and the rescaled non-equilibrium flux $\mathbf J - C\mathbf u$.
 
+## A force that changes during a run
+
+The stored populations hold half a step of the force, $\mathbf F_L/2$ with
+$\mathbf F_L = 2^{-L}\mathbf F$, so on one level a force changed by
+$\mathbf D$ starts half a step after the last one: the next step gains
+$(\mathbf F_{old} + \mathbf F_{new})/2$. On a finer level half a step is
+shorter and the new force would start earlier than on level 0.
+`start_changed_force()` (`refined_impl.hpp`) writes the state at the change as
+that of the velocity $\mathbf u - \mathbf D/2\rho$ with the new force. The
+populations of level 0 are then unchanged, and
+
+$$\mathbf j^*_L \mathrel{-}= \tfrac12(1 - 2^{-L})\,\mathbf D,\qquad
+\mathbf j_{record} \mathrel{-}= \tfrac12(1 + 2^{-L})\,\mathbf D ,$$
+
+with the second moments of the new momentum and the scalar fluxes
+$\mathbf J \mathrel{-}= C\mathbf D/2\rho$. The next level-0 step then gains the
+same on every level.
+
+## A given force per cell
+
+`set_body_force_field` goes the same way as the sponge, through `BlockSources`
+(member `sponge.ff`, the level-0 force times $2^{-L}$). `StoreMoments` and
+`HaloFill` know a force $\mathbf f_0$ that is uniform apart from buoyancy, so
+`StoreMomentsForce` and `HaloFillForce` (`refined_step.hpp`) run them cell by
+cell with the force of that cell added to $\mathbf f_0$: the force of the
+record's own cell when it is written, that of the halo cell when it is read.
+For a uniform field this is the uniform force exactly. For a smooth one the
+difference between the two is a linear interpolation error, second order like
+the interpolation of the moments. Where the force jumps within one coarse cell
+of an interface, the velocity read there is off by half the jump times the
+coarse time step.
+
 ## Sponge layers and scalar sources
 
 With `set_sponge` or `set_scalar_source` the kernels take the level's

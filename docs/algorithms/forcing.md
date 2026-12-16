@@ -20,7 +20,8 @@ $$
 | `f[3]` | uniform part: body force $\mathbf{F}_{body}$ plus the buoyancy reference terms $\sum_s \mathbf{g}\beta_s C_{0,s}$ |
 | `n`, `b[s][3]`, `c[s]` | buoyant scalars: $\mathbf{b}_s = -\mathbf{g}\beta_s$ and the per-cell value view $C_s$ |
 | `ibm`, `ib[3]` | immersed-boundary force field, if there are IBM bodies ([ibm.md](ibm.md)) |
-| `sponge`, `sig`, `ut[3]`, `utf[3]` | sponge layer: the rate view $\sigma(\mathbf{x})$ and the target velocity, uniform (`ut`) or per cell (`utf`, if allocated). `sigma(x, y, z)` and `target(x, y, z, u)` read them. Not part of `at()`: the sponge force depends on the velocity. These members are in `Forcing`; everything above is in its base `ForcingBase`, which is all that the kernels without a sponge receive |
+| `ff[3]` | given force per cell (`set_body_force_field`), or empty views. Part of `at()`. In `Forcing`, like the sponge members below |
+| `sponge`, `sig`, `ut[3]`, `utf[3]` | sponge layer: the rate view $\sigma(\mathbf{x})$ and the target velocity, uniform (`ut`) or per cell (`utf`, if allocated). `sigma(x, y, z)` and `target(x, y, z, u)` read them. Not part of `at()`: the sponge force depends on the velocity. These members and `ff` are in `Forcing`; the others are in its base `ForcingBase`, which is all that the kernels without a force per cell, a sponge or scalar sources receive |
 
 `at(x, y, z, fx, fy, fz)` returns $\mathbf{F}$ at one cell. The struct is built
 on the host by `KokkosSolver::forcing()` ([solver.md](solver.md)) and copied

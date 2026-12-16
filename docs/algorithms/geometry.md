@@ -53,12 +53,20 @@ flowchart LR
 
 The body is not wrapped periodically: parts outside the grid are cut off.
 
+The optional last argument `lo` makes the grid a window of a larger lattice
+whose cell `lo` is cell (0, 0, 0) of the window. The cells and fractions are
+those of the whole lattice, bit for bit. The refined solver uses it to
+rasterise a body on every level without arrays of the size of that level.
+
 ## What the solver does with it
 
 - **Static body** (`WallMethod::Auto` or `Interpolated`): `add_body()` gives
   the inside cells a new wall id and stores the link fractions in
   `link_row_` / `link_q_`; the kernel then uses `interpolated_bb()`.
   `WallMethod::Staircase` keeps plain bounce-back.
+- **Static body on the refined solver**: the same cells and fractions on every
+  level, stored per block
+  ([refined_step.md](refined_step.md#curved-walls)).
 - **Moving body** (a velocity or angular velocity given, or `WallMethod::IBM`):
   the cells stay fluid and the surface becomes IBM markers.
 

@@ -209,7 +209,7 @@ feature is used.
 | source terms, sponge layers | `tests/test_source_sponge.cpp` | `test_source_sponge.py` | `examples/lee_waves.py` |
 | bodies (bounce-back) | `tests/test_geometry.cpp` | `test_geometry.py` | |
 | immersed boundary | `tests/test_ibm.cpp` | `test_ibm.py` | |
-| spring-mounted bodies (FSI) | `tests/test_ibm.cpp` (5, 6) | `test_ibm.py` | `examples/viv_cylinder.py` |
+| spring-mounted bodies (FSI) | `tests/test_ibm.cpp` (5, 6), `test_refined_ibm.cpp` | `test_ibm.py`, `test_refined_ibm.py` | `examples/viv_cylinder.py` |
 | refinement | `tests/test_refined.cpp`, `test_refined_3d.cpp` | `test_refined.py` | `examples/cylinder_refined.py` |
 | immersed bodies on refined grids | `tests/test_refined_ibm.cpp` | `test_refined_ibm.py` | `examples/cylinder_refined_ibm.py`, `docs/refined_ibm/` |
 | VTK output | | `test_vtk.py` | |

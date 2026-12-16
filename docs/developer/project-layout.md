@@ -30,6 +30,7 @@ Lattiflow/
 ├── examples/salt_fingers.py          salt fingers, two scalars (Python)
 ├── examples/lee_waves.py             stratified flow past a cylinder: scalar source + sponge layers (Python)
 ├── examples/double_diffusive_wake.py  cylinder wake with heat and salt on a refined grid (Python)
+├── examples/kelvin_helmholtz.py      stratified shear layer: background velocity, refined band (Python)
 ├── examples/progress.py              progress lines (step, speed, time left) for the examples
 ├── examples/cylinder_refined.py      cylinder on a refined grid vs a uniform fine grid
 ├── examples/cylinder_refined_ibm.py  cylinder as an immersed body on a refined grid (fixed or towed)
@@ -48,6 +49,7 @@ Lattiflow/
 ├── tests/test_ibm.cpp                validation: immersed boundary (static, moving, rotating, spring-mounted bodies)
 ├── tests/test_refined.cpp            validation: refined grids (Couette, Poiseuille, 3 levels, mass)
 ├── tests/test_refined_3d.cpp         validation: refined grids in 3D (D3Q19, D3Q27)
+├── tests/test_refined_curved.cpp     validation: interpolated walls on refined grids
 ├── tests/test_refined_ibm.cpp        validation: immersed bodies on refined grids
 ├── tests/test_mpi.cpp                 validation: MPI on 1, 2, 4 ranks = one device, bit for bit
 ├── tests/test_adjoint.cpp            validation: adjoint dot-product tests, gradients vs finite differences

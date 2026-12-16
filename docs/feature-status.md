@@ -96,7 +96,7 @@ The C++ interface gives no notice.
 
 | Feature | Solver | Interface | Backed by | Limits |
 |---|---|---|---|---|
-| Uniform body force | uniform, refined, MPI | C++, Python | `test_boundaries.cpp`, `test_velocity_output.py` | Refined solver with two levels: open issue 13 for the step after the force is changed. |
+| Uniform body force | uniform, refined, MPI | C++, Python | `test_boundaries.cpp`, `test_velocity_output.py` | A force changed during a run starts at the same time on every level. |
 | Periodic edges | uniform, refined, MPI | C++, Python | `test_taylor_green.cpp` | |
 | No-slip wall | uniform, refined, MPI | C++, Python | `test_boundaries.cpp` | |
 | Moving wall | uniform, refined, MPI | C++, Python | `test_boundaries.cpp`, `test_outflow.py` | |
@@ -125,11 +125,11 @@ The C++ interface gives no notice.
 | Feature | Solver | Interface | Backed by | Limits |
 |---|---|---|---|---|
 | Geometry input: polygons (2D), STL meshes (3D), `sphere`, `circle` | uniform, refined | C++, Python | `test_geometry.py` | |
-| Interpolated bounce-back, static bodies | uniform | C++, Python | `test_geometry.cpp` | |
-| Staircase bodies | uniform | C++, Python | `test_geometry.py` (cells of the body), `test_boundaries.cpp` (the wall rule) | First-order wall position. No test checks the drag: `test_geometry.cpp` prints it. |
+| Interpolated bounce-back, static bodies | uniform, refined | C++, Python | `test_geometry.cpp`, `test_refined_curved.cpp`, `test_simulation_refined.py` | On a refined grid the surface must lie inside one level (an error names the place otherwise) and the body is added before `build()`. 3D there: one sphere, against the uniform solver. |
+| Staircase bodies | uniform, refined | C++, Python | `test_geometry.py` (cells of the body), `test_boundaries.cpp` (the wall rule) | First-order wall position. No test checks the drag: `test_geometry.cpp` prints it. |
 | Immersed boundary, static body | uniform, refined | C++, Python | `test_ibm.cpp` | |
 | Immersed boundary, prescribed motion | uniform, refined | C++, Python | `test_ibm.cpp`, `test_ibm.py` | |
-| Spring-mounted body, 2D | uniform | C++, Python | `test_ibm.cpp`, `test_ibm.py`; script `examples/viv_cylinder.py` | Translation only. Mass ratio 2 or more. |
+| Spring-mounted body, 2D | uniform, refined | C++, Python | `test_ibm.cpp`, `test_ibm.py`, `test_refined_ibm.cpp`, `test_refined_ibm.py`; script `examples/viv_cylinder.py` | Translation only. Mass ratio 2 or more. Refined: the whole path must lie inside one level (checked every step). |
 
 ### Scalars, buoyancy and porous media
 
@@ -138,8 +138,11 @@ The C++ interface gives no notice.
 | Passive scalars (up to 4) | uniform, refined, MPI | C++, Python | `test_scalar.cpp`, `test_scalar.py` | |
 | Natural convection (Boussinesq), 2D | uniform, refined, MPI | C++, Python | `test_convection.cpp`, `test_buoyancy.py`, `test_refined.cpp`, `test_mpi.cpp` | |
 | Double-diffusive convection, 2D | uniform | C++, Python | `test_convection.cpp` | |
+| Body force per cell (`set_body_force_field`) | uniform, MPI, refined | C++, Python (`Solver` and `RefinedSolver` in lattice units, `Simulation` in SI units) | `test_body_force_field.py`, `test_refined_sources.cpp`, `test_mpi.cpp` | Steady. Not with a phase field or the adjoint; on a refined grid not with immersed (IBM) bodies. Not in a checkpoint. |
 | Scalar source terms (constant, proportional to the velocity, per-cell field) | uniform, MPI, refined | C++, Python (`Solver` and `RefinedSolver` in lattice units, `Simulation` in SI units) | `test_source_sponge.cpp`, `test_source_sponge.py`, `test_mpi.cpp`, `test_refined_sources.cpp`, `test_refined_source_sponge.py` | Not with the adjoint or `lattiflow.ecs`. Refined: rates per level-0 time step; a field is a function of position or an array on the level-0 grid. |
 | Sponge layers (velocity and scalars relaxed to constants or profiles) | uniform, MPI, refined | C++, Python (`Solver` and `RefinedSolver` in lattice units, `Simulation` in SI units) | `test_source_sponge.cpp`, `test_source_sponge.py`, `test_mpi.cpp`, `test_refined_sources.cpp`, `test_refined_source_sponge.py` | Rate below 2 per time step (refined: per level-0 time step). Not with moving (IBM) bodies, a phase field, the adjoint or `lattiflow.ecs`. The density is not relaxed. |
+| Background velocity held against viscosity (shear layers) | uniform, refined | Python (`Simulation`) | `test_background_velocity.py` | Steady profile. |
+| Random noise on the start (`add_noise`) | uniform, refined | Python (`Simulation`) | `test_add_noise.py` | Size, seed, zero divergence, fading at walls and equal noise on both grids tested on the CPU |
 | Porous zones (Darcy, Brinkman, Forchheimer) | uniform, refined, MPI | C++, Python | `test_porous.cpp`, `test_porous.py` | A zone must lie inside one refinement level. Open issue 15 for the velocity read after `set_uniform` with a body force. |
 | A shape filled with a porous zone, `add_geometry(shape, porosity=...)` | uniform, refined | Python | `test_porous_shapes.py`, `test_refined_api.py` (refined in 3D) | On the refined solver the shape goes before `build()` and must lie inside one level. Porous shapes go before bodies with an interpolated wall and IBM bodies. Not in `Simulation` (use `Simulation.solver`). |
 
@@ -153,11 +156,11 @@ The C++ interface gives no notice.
 
 | Feature | Solver | Interface | Backed by | Limits |
 |---|---|---|---|---|
-| Block refinement, 2D flow | refined | C++, Python | `test_refined.cpp`, `test_refined.py`, `test_refined_api.py` | Static refinement. The refined solver has no HRR, phase field, adjoint or derived fields; the [grid refinement guide](user-guide/grid-refinement.md) lists what is not yet on refined grids. |
+| Block refinement, 2D flow | refined | C++, Python | `test_refined.cpp`, `test_refined.py`, `test_refined_api.py` | Static refinement. The refined solver has no HRR, phase field or adjoint; the [grid refinement guide](user-guide/grid-refinement.md) lists what is not yet on refined grids. |
 | Block refinement, 3D flow | refined | C++, Python | `test_refined_3d.cpp`, `test_refined.py` | As in 2D. |
 | A refined grid from the inputs of a uniform one: `Simulation(..., refine=...)` in your own units, `Solver(..., refine=...)` in lattice units | refined | Python | `test_simulation_refined.py`: without boxes the uniform run (bit for bit), with boxes the same case on `RefinedSolver` with `build()` (bit for bit) | Resting bodies are staircase walls (no interpolated wall yet). Not yet: an initial velocity field given as an array, and the calls that the [grid refinement guide](user-guide/grid-refinement.md) lists; they raise an error that says so. Static refinement, fixed after the first step. |
 | Scalars and buoyancy on refined grids | refined | C++, Python | `test_refined.cpp`, `test_refined_3d.cpp`, `test_refined.py` | Buoyancy is validated in 2D only. |
-| Immersed boundary on refined grids, 2D | refined | C++, Python | `test_refined_ibm.cpp`, `test_refined_ibm.py` | Checked against the uniform solver. Prescribed motion only. One level per body. |
+| Immersed boundary on refined grids, 2D | refined | C++, Python | `test_refined_ibm.cpp`, `test_refined_ibm.py` | Checked against the uniform solver. Prescribed motion or a spring mount. One level per body. |
 
 ### Parallel runs and devices
 
@@ -172,8 +175,8 @@ The C++ interface gives no notice.
 | Feature | Solver | Interface | Backed by | Limits |
 |---|---|---|---|---|
 | VTK output (`.vti`, `.pvd`) | uniform, MPI | C++, Python | `test_vtk.py`, `test_mpi.cpp` | Under MPI rank 0 writes one file. |
-| VTK output for refined grids (`.vtm`) | refined | C++, Python | `test_refined.py` | |
-| Restart in memory (`populations`, `set_populations`) | uniform, MPI | C++, Python | `test_python.py` | |
+| VTK output for refined grids (`.vtm`) | refined | C++, Python | `test_refined.py`, `test_refined_state.py` | With derived fields (`extra=`). |
+| Restart in memory (`populations`, `set_populations`) | uniform, refined, MPI | C++, Python | `test_python.py`, `test_refined_state.cpp`, `test_refined_state.py` | Refined grids: exact on one level; with more levels the run goes on close to the first one (the values exchanged between levels are derived again). |
 | Checkpoint and restart (`save_checkpoint`, `load_checkpoint`) | uniform, refined, MPI | C++, Python | `test_checkpoint.cpp`, `test_checkpoint.py`, `test_mpi.cpp` | With MPI the restart needs the same number of ranks. |
 | Run manager (`lattiflow.runner`): schedules, callbacks, progress lines, blow-up check, VTK and NumPy output on a schedule, checkpoints with rotation, pickup, wall-clock limit | uniform, refined | Python | `test_runner.py` | Tested on the CPU with `Solver`, `RefinedSolver` and `Simulation` in 2D; the GPU cases of the test run only on a build with CUDA. The steps of a wall-clock schedule depend on the machine. A pickup does not restore what callbacks hold in Python, and the `.pvd` file of a `VtkSeries` lists the snapshots of the last job only. No time-averaged output; no NetCDF. |
 | HDF5 output with an XDMF file for ParaView (`runner.H5Series`, `runner.load_h5`): one file per run, file and snapshot attributes, gzip compression, appending after a pickup | uniform, refined | Python | `test_runner_h5.py` | Needs `h5py` (`pip install "lattiflow[io]"`). Serial; no MPI. A refined grid is stored resampled on the uniform grid of its finest level, without the levels and blocks. Tested on the CPU with `Solver`, `Simulation` and `RefinedSolver` in 2D and 3D. The XDMF files of the four `Solver` and `Simulation` cases were opened in ParaView 6.2.0-RC1 with both of its XDMF readers, and the values read there equal the solver's; this check is not part of the automatic tests. A job killed while a snapshot is written can damage the file. |
@@ -182,15 +185,15 @@ The C++ interface gives no notice.
 
 | Feature | Solver | Interface | Backed by | Limits |
 |---|---|---|---|---|
-| Gradient, divergence, curl, Laplacian, vorticity | uniform | C++, Python | `test_postprocess.cpp`, `test_postprocess.py` | |
-| Strain rate, dissipation, wall shear stress | uniform | C++, Python | `test_postprocess.cpp` | |
-| Vortex criteria (Q, lambda-2, Liutex, Omega, Delta) | uniform | C++, Python | `test_postprocess.cpp`, `test_postprocess.py` | |
-| Stream function (2D) | uniform | Python | `test_postprocess.py` | |
-| Reductions (integral, mean, RMS, norm, maximum, plane average, flux, kinetic energy, enstrophy) | uniform | C++, Python | `test_postprocess.cpp`, `test_postprocess.py` | |
-| Nusselt and Sherwood numbers, buoyancy flux, thermal dissipation | uniform | C++, Python | `test_postprocess.cpp`, `test_postprocess.py` | |
+| Gradient, divergence, curl, Laplacian, vorticity | uniform, refined | C++, Python | `test_postprocess.cpp`, `test_postprocess.py`, `test_refined_post.cpp`, `test_refined_post.py` | Refined grids: first order next to a level interface, second order elsewhere. |
+| Strain rate, dissipation, wall shear stress | uniform, refined | C++, Python | `test_postprocess.cpp`, `test_refined_post.cpp`, `test_refined_post.py` | |
+| Vortex criteria (Q, lambda-2, Liutex, Omega, Delta) | uniform, refined | C++, Python | `test_postprocess.cpp`, `test_postprocess.py`, `test_refined_post.cpp`, `test_refined_post.py` | |
+| Stream function (2D) | uniform, refined | Python | `test_postprocess.py`, `test_refined_post.py` | |
+| Reductions (integral, mean, RMS, norm, maximum, plane average, flux, kinetic energy, enstrophy) | uniform, refined | C++, Python | `test_postprocess.cpp`, `test_postprocess.py`, `test_refined_post.cpp`, `test_refined_post.py` | |
+| Nusselt and Sherwood numbers, buoyancy flux, thermal dissipation | uniform, refined | C++, Python | `test_postprocess.cpp`, `test_postprocess.py`, `test_refined_post.cpp`, `test_refined_post.py` | |
 | Force and torque on bodies (`boundary_force`) | uniform, refined | C++, Python | `test_geometry.cpp`, `test_ibm.cpp`, `test_refined_force.cpp`, `test_refined_ibm.cpp`, `test_refined_force.py`, `test_refined_ibm.py` | Not correct on slip walls. Refined grids: bounce-back boundaries of the `build()` geometry (momentum exchange, value at the end of the level-0 step) and IBM bodies (mean over the sub-steps of the body's level), in level-0 units. Curved walls are staircases there (no interpolated bounce-back). |
-| Time averages, RMS, Reynolds stress | uniform | C++, Python | `test_postprocess.cpp`, `test_postprocess.py` | |
-| Spectra, PDFs, skewness, flatness (`lattiflow.post`) | uniform | Python | `test_postprocess.py` | |
+| Time averages, RMS, Reynolds stress | uniform, refined | C++, Python | `test_postprocess.cpp`, `test_postprocess.py`, `test_refined_post.cpp`, `test_refined_post.py` | Refined grids: not stored in a checkpoint. |
+| Spectra, PDFs, skewness, flatness (`lattiflow.post`) | uniform, refined | Python | `test_postprocess.py`, `test_refined_post.py` | |
 | Time series, dominant frequency, Strouhal number | uniform | Python | `test_postprocess.py` | |
 | Probes (`probe`, `run_probes`) | uniform, refined, MPI | C++, Python | `test_device_arrays.py`, `test_refined.cpp`, `test_mpi.cpp` | Cell values, no interpolation. |
 | Zero-copy device arrays (DLPack) | uniform, refined | C++, Python | `test_device_arrays.py` | |
@@ -230,7 +233,7 @@ and by dot-product tests ([decision 18](decisions.md)).
 | Feature | Solver | Interface | Backed by | What is missing |
 |---|---|---|---|---|
 | Smagorinsky LES | uniform, refined, MPI | C++, Python | `test_collision.cpp`, `test_collision.py`: stability and added viscosity only | No comparison with a turbulent reference flow. No wall damping. |
-| Spring-mounted body, 3D | uniform | C++, Python | no test | No 3D validation. |
+| Spring-mounted body, 3D | uniform, refined | C++, Python | `test_refined_ibm.cpp`: a sphere on level 1 against the uniform grid | No 3D validation. |
 | Buoyant convection, 3D | uniform, refined | C++, Python | no test; example `examples/convection3d.py` | No 3D reference value. |
 | Two-phase flow with a moving interface, density ratio up to 10 | uniform | C++, Python | no test; scripts `docs/multiphase/rising_bubble.py`, `examples/rayleigh_taylor.py` | The benchmark is reproduced by a script, not by a test. |
 | Two-phase flow with a moving interface, high density ratio | uniform | C++, Python | no test | The rising bubble at density ratio 1000 is not reproduced. |
@@ -251,8 +254,7 @@ and by dot-product tests ([decision 18](decisions.md)).
 | HRR collision on the refined solver, or together with LES | BGK, TRT or MRT. |
 | MRT collision on D3Q27 | D3Q19, or TRT. |
 | Refinement that changes during a run | Static refinement, set in `build`. |
-| Interpolated bounce-back bodies on the refined solver | Immersed-boundary bodies, or wall cells in the geometry. |
-| Spring-mounted bodies on the refined solver; free rotation of a body | The uniform solver; prescribed rotation. |
+| Free rotation of a body | Prescribed rotation. |
 | Phase field on the refined solver; contact angles other than 90 degrees | The uniform solver. |
 | Derived fields, reductions and time averages on the refined solver | The field getters and NumPy. |
 | Adjoint with MRT, HRR, LES, a phase field or convective outflow; unsteady adjoint with scalars | BGK or TRT; the steady adjoint for scalars. |

@@ -37,7 +37,7 @@ import warnings as _warnings
 
 import numpy as _np
 
-from . import _OPEN_KINDS, _SCALAR_BCS, Solver, _NotOnRefinedGrid
+from . import _OPEN_KINDS, _SCALAR_BCS, Solver
 
 __all__ = ["Units", "Simulation", "UnitsWarning"]
 
@@ -257,6 +257,22 @@ class Units:
 _FACES = ("x-", "x+", "y-", "y+", "z-", "z+")
 
 
+def _interpolate(values, pts):
+    """Linear interpolation of an array on the level-0 cells at the cell coordinates ``pts``."""
+    low, part = [], []
+    for q, n in zip(pts, values.shape):
+        q = _np.clip(_np.asarray(q) - 0.5, 0, n - 1)
+        i = _np.minimum(q.astype(int), max(n - 2, 0))
+        low.append(i), part.append(q - i)
+    out = 0.0
+    for corner in _np.ndindex(*(min(2, n) for n in values.shape)):
+        w = 1.0
+        for c, f in zip(corner, part):
+            w = w * (f if c else 1 - f)
+        out = out + w * values[tuple(i + c for i, c in zip(low, corner))]
+    return out
+
+
 class Simulation:
     """A flow in a box, set up and read in physical (SI) units.
 
@@ -306,6 +322,18 @@ class Simulation:
         finest level. docs/user-guide/grid-refinement.md lists the calls
         that a refined grid does not have yet (they raise an error that says
         so).
+    background_velocity : function or sequence of float, optional
+        A steady flow U that the simulation starts from and that a force
+        keeps from being smoothed by viscosity, e.g. a shear layer
+        ``lambda x, z: (np.tanh(z), 0.0)``: a function of position (m), given
+        arrays, that returns the velocity components (m/s); or one vector.
+        The solver still computes the total velocity. The force is
+        ``-viscosity`` times the Laplacian of U, so U must be a steady
+        solution otherwise (a parallel flow is), be smooth, and repeat along
+        periodic axes. A moving wall must be given its speed by
+        :meth:`set_boundary`; an inlet and a sponge take U unless they are
+        given another velocity. ``velocity(total=False)`` and
+        ``set_velocity(..., total=False)`` count from U.
     **solver_options
         Passed to :class:`Solver` unchanged: ``device``, ``precision``,
         ``lattice``, ``collision``, ``trt_lambda``, ``smagorinsky``,
@@ -344,7 +372,7 @@ class Simulation:
     def __init__(self, size=None, length: float = None, cells: int = None,
                  velocity: float = None, viscosity: float = None, density: float = None,
                  lattice_velocity: float = 0.05, periodic=None, *, x=None, y=None, z=None,
-                 refine=None, **solver_options):
+                 refine=None, background_velocity=None, **solver_options):
         missing = [k for k, v in (("length", length), ("cells", cells), ("velocity", velocity),
                                   ("viscosity", viscosity), ("density", density)) if v is None]
         if missing:
@@ -397,9 +425,79 @@ class Simulation:
         self._sources = {}         # scalar index -> the source set, in words (for print)
         self._gravity_set = False  # set_gravity was called
         self._wall = None      # id shared by the faces left as resting walls
+        self._flow = None      # background_velocity as a function of position, or None
+        self._hold = False     # the background needs a force (_hold_force)
         if not all(periodic):
             self._wall = self.solver.add_boundary("wall")
             self._paint()
+        if background_velocity is not None:
+            self._set_background(background_velocity)
+
+    # ---- background velocity ------------------------------------------------------
+    def _set_background(self, velocity):
+        """Keep the profile, find the force that holds it, start the flow from it."""
+        if not callable(velocity):
+            u = _np.asarray(velocity, dtype=_np.float64)
+            if u.shape != (self.dim,):
+                raise ValueError(f"background_velocity must be {self.dim} numbers, one per axis, or "
+                                 f"a function of position that returns them, got {velocity!r}")
+            self._flow = self._vector_function(lambda *pts: u, "background_velocity")
+        else:
+            self._flow = self._vector_function(velocity, "background_velocity")
+        size = self.units.velocity**2 / self.units.length
+        self._hold = _np.abs(self._hold_force(*self._centres())).max() > 1e-6 * size
+        self.set_body_force_field()  # the holding force alone
+        self.set_velocity(_np.zeros(self.dim), total=False)
+
+    def _vector_function(self, f, what):
+        """``f(x, y[, z])`` in metres as a function that returns one array
+        ``(dim, *shape of x)``; positions outside the domain count as on its face."""
+        upper = [lo + s for lo, s in zip(self.lower, self.size)]
+
+        def fn(*pts):
+            pts = [p if per else _np.clip(p, lo, up)
+                   for p, per, lo, up in zip(pts, self.periodic, self.lower, upper)]
+            v = f(*pts)
+            if len(v) != self.dim:
+                raise ValueError(f"{what} must return {self.dim} components, got {len(v)}")
+            return _np.stack([_np.broadcast_to(_np.asarray(c, dtype=_np.float64),
+                                               _np.shape(pts[0])) for c in v])
+
+        return fn
+
+    def _hold_force(self, *pts):
+        """-viscosity lap U (m/s²): what keeps the background from being smoothed."""
+        h = self.units.dx / 2 ** (self.levels + 2)  # stays inside the fluid next to a wall
+        lap = -2 * self.dim * self._flow(*pts)
+        for axis in range(self.dim):
+            for step in (-h, h):
+                lap = lap + self._flow(*(q + step * (a == axis) for a, q in enumerate(pts)))
+        return -self.units.viscosity / h**2 * lap
+
+    def _centres(self):
+        """Positions (m) of the cells of the solver's (level-0) grid, boundary layers included."""
+        return _np.meshgrid(*(lo + (_np.arange(n) + 0.5 - o) * self.units.dx
+                              for n, lo, o in zip(self.solver.shape, self.lower, self.origin)),
+                            indexing="ij")
+
+    def _in_lattice(self, f, kind="velocity"):
+        """A function of metres (a velocity, or another ``kind`` of
+        :meth:`Units.to_lattice`) as one of the solver's cell coordinates."""
+        return lambda *pts: self.units.to_lattice(
+            f(*(lo + (_np.asarray(q) - o) * self.units.dx
+                for q, lo, o in zip(pts, self.lower, self.origin))), kind)
+
+    def _on_solver_cells(self, f):
+        """A function of the solver's cell coordinates at its (level-0) cell centres."""
+        return f(*_np.meshgrid(*(_np.arange(n) + 0.5 for n in self.solver.shape), indexing="ij"))
+
+    def _background_on_cells(self):
+        """The background on the array of :meth:`velocity`: where the grid is
+        coarser, its value at the centre of the coarse cell."""
+        x = _np.meshgrid(*(_np.arange(n << self.levels - 1) for n in self.shape), indexing="ij")
+        r = 2 ** (self.levels - 1 - _np.asarray(self.level_map()))
+        h = self.cell_size()
+        return self._flow(*(lo + (i // r + 0.5) * r * h for i, lo in zip(x, self.lower)))
 
     def _build_refined(self, refine, solver_options):
         """The solver of a refined run: the level-0 grid filled up to whole
@@ -469,12 +567,6 @@ class Simulation:
         """An array of the solver on the grid of ``level``, cut to the fluid domain."""
         return a[(Ellipsis,) + tuple(slice(o << level, (o + n) << level)
                                      for n, o in zip(self.shape, self.origin))]
-
-    def _not_refined(self, call):
-        """A clear error for a call that a refined grid does not have yet."""
-        if self._refined:
-            raise _NotOnRefinedGrid(f"Simulation.{call} is not available on a refined grid yet "
-                                    "(docs/user-guide/grid-refinement.md lists what is)")
 
     @property
     def blocks(self) -> list:
@@ -634,7 +726,9 @@ class Simulation:
             pressure inlet), "outflow" (convective outlet), "free_slip",
             "partial_slip", "zero_gradient".
         velocity : sequence of float, optional
-            Velocity vector (m/s) of an inlet or a moving wall. Default 0.
+            Velocity vector (m/s) of an inlet or a moving wall. Default 0;
+            for an inlet of a simulation with ``background_velocity``, that
+            profile.
         pressure : float
             Pressure of a "pressure" or "outflow" face (Pa), relative to the
             reference pressure p0 (the pressure where the density is
@@ -692,8 +786,9 @@ class Simulation:
                                "boundary cells removes the bodies)")
         u = self.units
         args = dict(kind=kind,
-                    velocity=[0.0] * self.dim if velocity is None
-                    else u.to_lattice(velocity, "velocity"),
+                    velocity=u.to_lattice(velocity, "velocity") if velocity is not None
+                    else self._in_lattice(self._flow) if kind.lower() in ("velocity", "inlet") and self._flow
+                    else [0.0] * self.dim,
                     density=float(u.lattice_density(pressure)),
                     slip_length=slip_length / u.dx, scalar=scalar, scalar_bc=scalar_bc)
         if scalar_transfer is not None:
@@ -766,6 +861,55 @@ class Simulation:
             f = self.units.to_lattice(pressure_gradient, "force_density")
         self.solver.body_force = f
 
+    def set_body_force_field(self, acceleration=None, pressure_gradient=None) -> None:
+        """Steady body force that varies in space, added to the uniform one of
+        :meth:`set_body_force`. Give one of the two; without any the force is
+        removed. Call it before :meth:`set_velocity`.
+
+        Parameters
+        ----------
+        acceleration : function or array, optional
+            Force per unit mass (m/s²): a function ``f(x, y[, z])`` of
+            position (m), given arrays, that returns the ``dim`` components,
+            evaluated on every level of a refined grid; or an array of shape
+            ``(dim, *shape)`` on the fluid cells (on a refined grid the
+            level-0 cells, interpolated linearly in finer ones).
+        pressure_gradient : function or array, optional
+            The same as a force per unit volume (Pa/m = N/m³), see
+            :meth:`set_body_force`.
+
+        Notes
+        -----
+        Replaces the field set before. The force that holds a curved
+        ``background_velocity`` is separate and stays. Not stored in a
+        checkpoint. Not with immersed (IBM) bodies on a refined grid, a phase
+        field or the adjoint: the run raises an error.
+        """
+        if acceleration is not None and pressure_gradient is not None:
+            raise ValueError("give one of acceleration (m/s^2) or pressure_gradient (Pa/m)")
+        value, kind = ((acceleration, "acceleration") if pressure_gradient is None
+                       else (pressure_gradient, "force_density"))
+        if callable(value):
+            force = self._in_lattice(self._vector_function(value, kind.replace("_", " ")), kind)
+        elif value is not None:
+            force = self.units.to_lattice(self._pad(value, "a force per cell", lead=(self.dim,)), kind)
+        else:
+            force = None
+        if self._hold:
+            hold = self._in_lattice(self._hold_force, "acceleration")
+            add = force
+            if add is None:
+                force = hold
+            elif callable(add):
+                def force(*pts):
+                    return hold(*pts) + add(*pts)
+            else:
+                def force(*pts):
+                    return hold(*pts) + _np.stack([_interpolate(c, pts) for c in add])
+        if callable(force) and not self._refined:
+            force = self._on_solver_cells(force)
+        self.solver.set_body_force_field(force)
+
     def set_gravity(self, gravity) -> None:
         """Gravity vector (m/s²) for the buoyancy of scalars, e.g.
         ``(0, -9.81)``. It acts only through ``expansion`` in
@@ -778,14 +922,33 @@ class Simulation:
         self._gravity_set = True
         self.solver.gravity = self.units.to_lattice(gravity, "acceleration")
 
-    def set_velocity(self, velocity) -> None:
+    def set_velocity(self, velocity, total: bool = True) -> None:
         """Initial velocity (m/s) at the reference density: one vector for
-        all cells, or an array of shape ``(dim, *shape)``."""
+        all cells, an array of shape ``(dim, *shape)`` (on a refined grid
+        the level-0 cells, as ``coordinates(level=0)``: finer cells take the
+        value of the level-0 cell that holds them), or a function
+        ``f(x, y[, z])`` of position (m) that returns the ``dim`` components,
+        evaluated on every level. ``total=False``: ``velocity`` (a vector or
+        a function) comes on top of ``background_velocity``."""
+        if not total:
+            if self._flow is None:
+                raise ValueError("total=False needs background_velocity in the constructor")
+            if not callable(velocity) and _np.shape(velocity) != (self.dim,):
+                raise ValueError("with total=False give a vector or a function of position")
+            add = self._vector_function(velocity if callable(velocity) else lambda *pts: velocity,
+                                        "velocity")
+            self.set_velocity(lambda *pts: self._flow(*pts) + add(*pts))
+            return
+        if callable(velocity):
+            f = self._in_lattice(self._vector_function(velocity, "velocity"))
+            if not self._refined:
+                f = self._on_solver_cells(f)
+            self.solver.set_fields(1.0, f)
+            return
         v = self.units.to_lattice(velocity, "velocity")
         if v.ndim == 1:
             self.solver.set_uniform(1.0, v)
             return
-        self._not_refined("set_velocity with an array (give one vector for all cells)")
         full = _np.zeros((self.dim,) + self.solver.shape)
         full[(slice(None),) + self._inner] = v
         self.solver.set_fields(1.0, full)
@@ -795,6 +958,15 @@ class Simulation:
 
         Call after :meth:`set_boundary`. Moving bodies: ``solver.add_geometry``.
         The same call was named ``add_body`` before; that name still works.
+
+        On a refined grid the methods are the same and "auto" is
+        "interpolated" too: the wall distances come from the shape with the
+        cell size of the level around the body. The body must then lie inside
+        one level, its surface at least 2 cells of that level away from the
+        other levels (with "ibm": 3 cells); the first run reports the place
+        otherwise. Put the finest level around the body, or use "staircase",
+        which may cross a level edge along the cell faces. On a refined grid
+        add the bodies before the first run.
 
         Parameters
         ----------
@@ -812,20 +984,9 @@ class Simulation:
         method : str
             "auto" (= "interpolated": wall at its exact position),
             "staircase" or "ibm", as in :meth:`Solver.add_geometry`.
-
-        On a refined grid "auto" is "staircase": the cells of every level
-        whose centre is inside the shape become a no-slip wall (plain
-        bounce-back), so the surface is a staircase at the resolution of the
-        level around the body and the wall sits half-way between cells
-        (first-order in its position). "interpolated" is not available
-        there yet; "ibm" is (the body must lie inside one level, with 3 of
-        its cells to spare). Put the finest level around the body. On a
-        refined grid add the bodies before the first run.
         """
         dx = self.units.dx
         off = _np.broadcast_to(_np.asarray(offset, dtype=_np.float64), (self.dim,))
-        if self._refined and method == "auto":
-            method = "staircase"
         self._bodies = True
         return self.solver.add_geometry(shape, scale=scale / dx,
                                         offset=list((off - self.lower) / dx + self.origin),
@@ -986,6 +1147,92 @@ class Simulation:
                 c = c + (g * x).reshape([-1 if a == axis else 1 for a in range(self.dim)])
         return c
 
+    # ---- random noise on the start ------------------------------------------------
+    def add_noise(self, velocity: float = 0.0, scalars=None, seed: int = 0) -> None:
+        """Add random noise to the start, so that an instability can grow.
+        It comes on top of what :meth:`set_velocity` and :meth:`set_scalar`
+        have set; call it after them and before the first :meth:`run`.
+
+        Parameters
+        ----------
+        velocity : float
+            Size of the velocity noise (m/s): its root mean square over the
+            domain. The noise has no divergence, so it starts (almost) no
+            sound waves.
+        scalars : float or sequence, optional
+            The same for the scalars, each in its own unit: one number for
+            all of them, or one entry per scalar (``None``: no noise). Every
+            scalar gets its own noise.
+        seed : int
+            The same seed and ``cells`` give the same noise, with ``refine``
+            and without.
+
+        Notes
+        -----
+        The noise is smooth over about four level-0 cells and fades to zero at
+        the faces that are not periodic. A refined grid gets the same field on
+        every level. The populations are set to equilibrium, so after a
+        :meth:`run` the call restarts the flow from its present velocity.
+        """
+        n = self.solver.num_scalars
+        if scalars is None or _np.ndim(scalars) == 0:
+            scalars = [scalars] * n if scalars is None or n else [scalars]
+        if len(scalars) != n:
+            raise ValueError(f"scalars needs one entry per scalar ({n}), got {len(scalars)}")
+        sizes = [float(a or 0.0) for a in (velocity, *scalars)]
+        if not all(0 <= a < _np.inf for a in sizes):
+            raise ValueError(f"the size of the noise must be a number >= 0, got {velocity!r} for "
+                             f"the velocity and {scalars!r} for the scalars")
+        rng, fade = _np.random.default_rng(int(seed)), 1.0
+        for x, lo, size, p in zip(_np.meshgrid(*self.coordinates(0), indexing="ij"),
+                                  self.lower, self.size, self.periodic):
+            if not p:
+                fade = fade * _np.sin(_np.pi * (x - lo) / size)
+
+        def smooth_noise():
+            a = rng.standard_normal(self.shape)
+            for axis in range(self.dim):
+                for _ in range(4):
+                    a = (_np.roll(a, 1, axis) + 2 * a + _np.roll(a, -1, axis)) / 4
+            return a - a.mean()
+
+        def at(field, pts):
+            """A field of the solver (finest grid) at the level-0 cell coordinates ``pts``."""
+            k = 2 ** (self.levels - 1)
+            return field[(Ellipsis,) + tuple(
+                _np.clip(_np.floor(_np.asarray(q) * k).astype(int), 0, k * n - 1)
+                for q, n in zip(pts, self.solver.shape))]
+
+        def on_top(field, noise, size):
+            """``field`` of the solver plus the components ``noise``, scaled to ``size``."""
+            noise = noise * (size / _np.sqrt((noise**2).sum(0).mean()))
+            noise = [_np.pad(_np.pad(c, self._pads), 1, mode="wrap") for c in noise]
+
+            def fn(*pts):
+                add = [_interpolate(c, [q + 1 for q in pts]) for c in noise]
+                return at(field, pts) + (add[0] if field.ndim == self.dim else _np.stack(add))
+
+            return fn if self._refined else fn(*_np.meshgrid(
+                *(_np.arange(n) + 0.5 for n in self.solver.shape), indexing="ij"))
+
+        def d(a, axis):
+            return (_np.roll(a, -1, axis) - _np.roll(a, 1, axis)) / 2
+
+        if sizes[0]:  # the curl of a random vector potential
+            a = [fade**2 * smooth_noise() for _ in range(1 if self.dim == 2 else 3)]
+            curl = [d(a[0], 1), -d(a[0], 0)] if self.dim == 2 else \
+                [d(a[2], 1) - d(a[1], 2), d(a[0], 2) - d(a[2], 0), d(a[1], 0) - d(a[0], 1)]
+            rho = self.solver.density()
+            self.solver.set_fields((lambda *pts: at(rho, pts)) if self._refined else rho,
+                                   on_top(self.solver.velocity(), _np.stack(curl),
+                                          float(self.units.to_lattice(sizes[0], "velocity"))))
+        for i, size in enumerate(sizes[1:]):
+            c = self.solver.scalar(i)
+            if size:
+                self.solver.set_scalar(on_top(c, (fade * smooth_noise())[None], size), i)
+            elif sizes[0]:  # the same values, in equilibrium with the new velocity
+                self.solver.set_scalar((lambda *pts: at(c, pts)) if self._refined else c, i)
+
     # ---- source terms and sponge layers -------------------------------------------
     def _pad(self, field, what, lead=()):
         """A field on the fluid cells, extended to the solver's grid: the
@@ -994,7 +1241,7 @@ class Simulation:
         if v.shape != tuple(lead) + self.shape:
             raise ValueError(f"{what} must have shape {tuple(lead) + self.shape} (the fluid "
                              f"cells, as coordinates()), got {v.shape}")
-        return _np.pad(v, [(0, 0)] * len(lead) + [(o, o) for o in self.origin], mode="edge")
+        return _np.pad(v, [(0, 0)] * len(lead) + list(self._pads), mode="edge")
 
     def set_scalar_source(self, i: int = 0, rate: float = 0.0, velocity=None,
                           field=None) -> None:
@@ -1068,7 +1315,8 @@ class Simulation:
             removes the sponge.
         velocity : sequence of float or array, optional
             Target velocity (m/s): a vector, or a profile of shape
-            ``(dim, *shape)``. Default: rest.
+            ``(dim, *shape)``. Default: ``background_velocity``, or rest
+            without one.
         scalars : optional
             One entry per scalar: a number, a profile of shape ``shape``, or
             ``None`` for a scalar that is not relaxed. Default: none is.
@@ -1081,7 +1329,9 @@ class Simulation:
             return
         r = self._pad(rate, "sponge rate") * self.units.dt
         if velocity is None:
-            u = (0.0,) * self.dim
+            u = (0.0,) * self.dim if self._flow is None else self._in_lattice(self._flow)
+            if callable(u) and not self._refined:
+                u = self._on_solver_cells(u)
         else:
             u = _np.asarray(velocity, dtype=_np.float64)
             if u.ndim > 1:
@@ -1116,14 +1366,24 @@ class Simulation:
         self.solver.run(self.units.steps(time) if steps is None else int(steps))
         return self
 
-    def velocity(self, level: int | None = None) -> _np.ndarray:
-        """Velocity (m/s), shape ``(dim, *shape)``.
+    def velocity(self, level: int | None = None, total: bool = True) -> _np.ndarray:
+        """Velocity (m/s), shape ``(dim, *shape)``. ``total=False``: without
+        the ``background_velocity`` of the constructor (zero inside bodies).
 
         On a refined grid: on the uniform grid of the finest level over the
         whole domain, shape ``(dim, *(n * 2**(levels - 1) for n in shape))``,
         matching :meth:`coordinates`. Where the grid is coarser, each coarse
         value is repeated. ``level`` gives the uniform grid of another level
         instead (0: the grid of ``cells``; finer cells are averaged)."""
+        if not total and self._flow is not None:
+            n = 2 ** (self.levels - 1 - self._level(level))    # finest cells per cell, per axis
+            ids = self._cells(self.solver._cell_ids(), self.levels - 1) if self._refined \
+                else self.solver.geometry[self._inner]
+            u = _np.where((ids > 0) & (ids < 128), 0.0,
+                          self.velocity() - self._background_on_cells())
+            for axis in range(1, self.dim + 1):
+                u = u.reshape(*u.shape[:axis], -1, n, *u.shape[axis + 1:]).mean(axis + 1)
+            return u
         if self._refined:
             level = self._level(level)
             return self.units.to_physical(self._cells(self.solver.velocity(level), level),

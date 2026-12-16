@@ -29,7 +29,8 @@ struct NoIbmField {
   template <class T>
   KOKKOS_FORCEINLINE_FUNCTION void add(int, int, T&, T&, T&) const {}
 };
-// src (BlockSources): the level's sponge, whose force is part of F, and the
+// src (BlockSources): the level's given force per cell (set_body_force_field)
+// and its sponge, whose forces are part of F, and the
 // scalars with a source term, whose value is the one the last step kept per
 // cell (sum_i h_i = C + Q/2 there).
 template <class S, class SS, class Real, class FView, class FlagView, class TableView,
@@ -94,6 +95,7 @@ KOKKOS_INLINE_FUNCTION void block_cell_values(const FView& g, const FView& h, co
     F[1] += iy;
     F[2] += iz;
   }
+  if constexpr (kSources) src.sponge.add_field(p, b, 0, F[0], F[1], F[2]);
   // g holds post-collision populations: rho u = j* - F/2 (forcing.hpp);
   // in porous zones the superficial (Darcy) velocity
   const bool porous = id >= kFirstPorousId;

@@ -1,6 +1,7 @@
 // Forces on the fluid (docs/methods.md §5, §8, §9).
 //
-//   Forcing ..... body force per cell: uniform + Boussinesq buoyancy + IBM
+//   Forcing ..... body force per cell: uniform + Boussinesq buoyancy + IBM,
+//                 and a given force per cell (set_body_force_field)
 //   guo_force ... Guo et al. (2002) forcing term F_i of the collision
 //   porous_flow . Guo & Zhao (2002) velocity and drag in a porous zone
 //   sponge_force  relaxation towards a target velocity in a sponge layer
@@ -67,16 +68,38 @@ struct ForcingBase {
   }
 };
 
-// The force with a sponge layer (sponge_force): rate sig(x) and the target
-// velocity, uniform (ut) or per cell (utf, if allocated). Not part of at(): it
-// depends on u. The kernels without a sponge take the ForcingBase part only,
-// so that they are the same code as before the sponge existed.
+// The force with a given force per cell ff (set_body_force_field; empty views:
+// none), which is part of at(), and a sponge layer (sponge_force): rate sig(x)
+// and the target velocity, uniform (ut) or per cell (utf, if allocated). The
+// sponge is not part of at(): it depends on u. The kernels without either take
+// the ForcingBase part only, so that they are the same code as without them.
 template <class Real, class CView>
 struct Forcing : ForcingBase<Real, CView> {
+  CView ff[3];  // in 2D the third one stays empty
   bool sponge = false;
   CView sig;
   Real ut[3] = {0, 0, 0};
   CView utf[3];
+
+  // Add the given force of the cell to (fx, fy, fz).
+  template <class T>
+  KOKKOS_FORCEINLINE_FUNCTION void add_field(int x, int y, int z, T& fx, T& fy, T& fz) const {
+    if (ff[0].data() == nullptr) return;
+    fx += T(ff[0](x, y, z));
+    fy += T(ff[1](x, y, z));
+    if (ff[2].data() != nullptr) fz += T(ff[2](x, y, z));
+  }
+  template <class T>
+  KOKKOS_FORCEINLINE_FUNCTION void at(int x, int y, int z, T& fx, T& fy, T& fz) const {
+    ForcingBase<Real, CView>::at(x, y, z, fx, fy, fz);
+    add_field(x, y, z, fx, fy, fz);
+  }
+  template <class T, class COf>
+  KOKKOS_FORCEINLINE_FUNCTION void at(int x, int y, int z, T& fx, T& fy, T& fz,
+                                      const COf& c_of) const {
+    ForcingBase<Real, CView>::at(x, y, z, fx, fy, fz, c_of);
+    add_field(x, y, z, fx, fy, fz);
+  }
 
   // Sponge rate at a cell (0: no sponge there) and its target velocity.
   template <class T>
