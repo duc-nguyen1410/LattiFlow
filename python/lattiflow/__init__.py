@@ -2424,7 +2424,8 @@ class RefinedSolver:
         one row per level-0 step (a step of :meth:`run`), level-0 units.
         ``displacement`` and ``velocity`` are at the end of the step, ``force``
         is the mean over the 2^L steps of the body's level in it (the value of
-        :meth:`boundary_force` after that step)."""
+        :meth:`boundary_force` after that step). ``id`` is the body id of
+        :meth:`add_geometry`; ``clear=True`` empties the record after reading."""
         return Solver.body_history(self, id, clear)
 
     def body_level(self, id: int) -> int:
@@ -2637,8 +2638,9 @@ class RefinedSolver:
     @_setup(state=True)
     def set_populations(self, values, field: int = -1) -> None:
         """Set the populations from an array as :meth:`populations` returns
-        it; a coarser cell takes the mean over the cells it covers, so
-        :meth:`populations` gives the same values back. Without refinement this
+        it (``field``: -1 for the flow, i for scalar i); a coarser cell takes the
+        mean over the cells it covers, so :meth:`populations` gives the same
+        values back. Without refinement this
         restores a state, as :meth:`Solver.set_populations`. With refinement
         the values that the levels exchange between steps are derived again
         from the array: the run goes on close to the first one, not bit for
@@ -3136,7 +3138,8 @@ class RefinedSolver:
     def start_averaging(self, fields=("velocity",), every: int = 1, products: bool = True) -> None:
         """Accumulate running sums on every level after every ``every``
         level-0 steps of :meth:`run`, as :meth:`Solver.start_averaging`.
-        fields: "velocity", "density", "pressure", "scalar:<i>". A derived
+        fields: "velocity", "density", "pressure", "scalar:<i>". ``products``:
+        also the sums of products, for fluctuations and fluxes. A derived
         quantity cannot be averaged here; take it of an average instead, e.g.
         ``sim.vorticity("avg:velocity")``. The sums are not part of a
         checkpoint (those of :class:`Solver` are)."""
