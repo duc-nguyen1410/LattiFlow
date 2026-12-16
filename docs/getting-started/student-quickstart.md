@@ -29,9 +29,9 @@ parabola is $G h^2 / (8 \rho \nu)$ = 0.01 m/s; it lies in the middle of the
 gap, between two cell centres.
 
 ```python
-import lattiflow
+import lattiflow as lf
 
-sim = lattiflow.Simulation(
+sim = lf.Simulation(
     x=(0, 0.5e-3), y=(0, 1e-3),   # domain (m): 1 mm between the plates
     length=1e-3, cells=32,        # 32 cells across the gap
     velocity=0.01,                # the largest speed expected (m/s)
@@ -40,7 +40,7 @@ sim = lattiflow.Simulation(
     periodic=(True, False))       # periodic along x; the y faces are walls
 sim.set_body_force(pressure_gradient=(80.0, 0.0))    # Pa/m
 print(sim)                        # cell size, time step, relaxation time, Mach number
-print(lattiflow.check(sim))       # the preflight check
+print(lf.check(sim))              # the preflight check
 sim.run(time=3.0)                 # seconds
 print(f"largest velocity {sim.velocity()[0].max():.5f} m/s")
 ```
@@ -52,7 +52,7 @@ the time step and converts the results back
 ## 3. The notebooks
 
 The notebooks are in the folder
-[`notebooks/`](https://github.com/duc-nguyen1410/LattiFlow/tree/main/notebooks)
+[`notebooks/`](../../notebooks)
 of the repository. Download the folder (or clone the repository), then:
 
 ```bash
@@ -61,7 +61,7 @@ jupyter lab            # or: jupyter notebook
 ```
 
 Open a notebook and choose *Run All*. The measured run times are in
-[`notebooks/README.md`](https://github.com/duc-nguyen1410/LattiFlow/blob/main/notebooks/README.md).
+[`notebooks/README.md`](../../notebooks/README.md).
 
 | Notebook | Flow | What it teaches |
 |---|---|---|

@@ -38,6 +38,8 @@ from the Python sources alone and say so.
 - The guides stay readable on GitHub: plain Markdown, relative links, `$...$`
   math. Links to files that are not pages (scripts, data, source files) become
   links to the repository on GitHub (`link_files_to_github` in `docs/conf.py`).
+  They point to `development` while the version has `dev` in it, and to `main` for a
+  release. Always write such a link as a relative path.
 - A new guide must be listed in a `toctree` of one of the section pages
   (`docs/user-guide/index.md`, `docs/workflows/index.md`, ...), otherwise
   Sphinx warns that it is not included.

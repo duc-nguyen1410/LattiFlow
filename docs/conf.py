@@ -24,7 +24,8 @@ release = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["
 version = release
 
 github_url = "https://github.com/duc-nguyen1410/LattiFlow"
-github_branch = "main"  # branch that links to files of the repository point to
+# branch that links to files of the repository point to: main has only what is released
+github_branch = "development" if "dev" in release else "main"
 
 extensions = [
     "myst_parser",
