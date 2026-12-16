@@ -30,6 +30,9 @@ solid bodies ([Porous media](porous-media.md)).
 `boundary_force(id, centre)` returns the hydrodynamic force and torque on any
 wall id (bodies, channel walls, a cavity lid) by momentum exchange.
 
+Example: [examples/stl_body.py](../../examples/stl_body.py), the drag of a body
+read from an STL file.
+
 | Check (`tests/test_geometry.cpp`) | Reference | Result |
 |---|---|---|
 | Schäfer–Turek 2D-1, cylinder D = 20 cells, Re = 20, interpolated | C_D = 5.5795, C_L = 0.0106 | C_D = 5.5826 (**+0.06 %**), C_L = 0.0124 |
@@ -69,6 +72,9 @@ body. `boundary_force()` returns minus the sum of the marker forces of the last
 step plus the inertia of the enclosed fluid (volume × change of velocity). For a
 body driven by a body force, the markers also hold the force on the fluid
 inside: subtract `G × volume` for the drag.
+
+Example: [examples/oscillating_cylinder.py](../../examples/oscillating_cylinder.py),
+a prescribed motion with the force in time.
 
 | Check (`tests/test_ibm.cpp`) | Reference | Result |
 |---|---|---|

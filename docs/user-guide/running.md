@@ -424,4 +424,6 @@ its sums at a pickup.
 Reference: [`lattiflow.runner`](../api/python.md). Tests:
 `python/tests/test_runner.py`, `python/tests/test_runner_h5.py`. The example
 [examples/cylinder.py](../../examples/cylinder.py) uses the runner for its
-force samples, its progress lines and its ParaView output.
+force samples, its progress lines and its ParaView output;
+[examples/long_run.py](../../examples/long_run.py) has checkpoints, a restart
+and HDF5 output.

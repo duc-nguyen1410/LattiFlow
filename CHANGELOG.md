@@ -43,6 +43,13 @@ All notable changes to Lattiflow are listed here. The format follows
 - `Simulation.add_noise(velocity=, scalars=, seed=)`: random noise on top of the start, so that an
   instability can grow; sizes in the units of the run, velocity noise without divergence, the same
   noise with and without `refine=`. Test: `python/tests/test_add_noise.py`.
+- Six new examples: `examples/porous_channel.py` (flow over and through a porous bed, against the
+  exact Brinkman solution), `examples/stl_body.py` (drag of a 3D body from an STL file, checked by a
+  momentum balance), `examples/oscillating_cylinder.py` (prescribed motion, force against Stokes'
+  solution), `examples/taylor_green_turbulence.py` (BGK, MRT, LES and HRR at Re = 19200),
+  `examples/long_run.py` (checkpoint, restart and HDF5 output) and `examples/mpi_vortices.cpp`
+  (program `lattiflow_mpi`, built with the `mpi` preset). Tests: `python/tests/test_examples.py` (the
+  five scripts).
 - New example `examples/kelvin_helmholtz.py`: billow of a stratified shear layer, with the grid
   refined around the layer, and a chaotic case with several waves.
 - New example `examples/double_diffusive_wake.py`: wake of a cylinder in a background of heat and

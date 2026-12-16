@@ -11,7 +11,8 @@ Most scripts take `--device cpu` or `--device gpu`, a size option and a time
 or steps option; `--help` lists the options of each. While it runs, a script
 prints a progress line about every two seconds: the step, the speed in MLUPS
 (million lattice updates per second), the time passed and the time left. At
-the end it prints a result and saves a picture in the current folder.
+the end it prints a result and saves a picture in the current folder or in
+its subfolder `build/`.
 
 The run times below are for the default settings on 8 CPU threads of a
 workstation that was running other jobs at the same time. The docstring of
@@ -40,7 +41,7 @@ animations on this page were made that way, on a GPU; the command is under
 each one. The still picture of each run is next to its animation in `docs/`
 (`rayleigh_benard.png` next to `rayleigh_benard.gif`).
 
-The scripts for moving bodies, two-phase flow, refined grids, the adjoint and
+The scripts for moving bodies, porous media, two-phase flow, refined grids, the adjoint and
 exact coherent structures use `lattiflow.Solver` or `lattiflow.RefinedSolver`
 in lattice units (cells and time steps), because `Simulation` does not wrap
 these features yet.
@@ -126,6 +127,47 @@ python examples/viv_cylinder.py --cells 24 --time 150 --device gpu --refine
 ```
 :::{card-footer}
 Source: [examples/viv_cylinder.py](../../examples/viv_cylinder.py)
+:::
+::::
+
+::::{grid-item-card} Oscillating cylinder
+:img-top: ../oscillating_cylinder.gif
+:img-alt: Vorticity around a cylinder that moves back and forth in fluid at rest
+
+A cylinder moves back and forth in fluid at rest with a given velocity
+(immersed boundary method). Prints the added mass and the friction coefficient
+of the force next to Stokes' exact solution for a short path: 1.58 and 0.569
+against 1.506 and 0.566 with the default 24 cells per diameter, 1.55 and 0.588
+with 48 ([force in time](../oscillating_cylinder_stokes.png)). The animation
+has a path ten times as long (KC = 5), where Stokes' solution no longer holds:
+the cylinder moves through the vortices it has shed. `Solver`. Run time: 20 s.
+
+```bash
+python examples/oscillating_cylinder.py
+python examples/oscillating_cylinder.py --cells 48 --device gpu                # finer, for the force
+python examples/oscillating_cylinder.py --kc 5 --cells 48 --device gpu --gif oscillating_cylinder.gif   # the animation shown
+```
+:::{card-footer}
+Source: [examples/oscillating_cylinder.py](../../examples/oscillating_cylinder.py)
+:::
+::::
+
+::::{grid-item-card} 3D body from an STL file
+:img-top: ../stl_body.png
+:img-alt: Velocity around an ellipsoid at Re = 100, its triangles, and its drag coefficient in time
+
+The script writes an ellipsoid as an STL file in millimetres, reads it back
+and puts it in a stream at Re = 100; `--stl FILE` takes your own body. Prints
+the drag coefficient from the force on the surface and from the momentum the
+stream has lost: 1.304 and 1.306 for the picture (20 cells across the body).
+`Simulation`, dimensionless. Run time: 75 s.
+
+```bash
+python examples/stl_body.py
+python examples/stl_body.py --cells 20 --time 20 --device gpu      # the picture shown (1 min on a GPU)
+```
+:::{card-footer}
+Source: [examples/stl_body.py](../../examples/stl_body.py)
 :::
 ::::
 
@@ -280,6 +322,31 @@ Source: [examples/kelvin_helmholtz.py](../../examples/kelvin_helmholtz.py)
 
 :::::
 
+## Porous media
+
+:::::{grid} 1 1 2 2
+:gutter: 3
+
+::::{grid-item-card} Channel with a porous bed
+:img-top: ../porous_channel.png
+:img-alt: Velocity profiles over and through a porous bed for three Darcy numbers, on the exact solution
+
+Flow over and through a bed of grains on the floor of a channel, for three
+Darcy numbers K/H². Prints the velocity deep in the bed, the flow rate and the
+largest error against the exact solution of the Brinkman equation: 0.04 % to
+0.44 % of the largest velocity with 64 cells across the channel. `Solver`.
+Run time: 7 s.
+
+```bash
+python examples/porous_channel.py
+```
+:::{card-footer}
+Source: [examples/porous_channel.py](../../examples/porous_channel.py)
+:::
+::::
+
+:::::
+
 ## Two-phase flow
 
 :::::{grid} 1 1 2 2
@@ -370,6 +437,34 @@ Source: [examples/cylinder_refined_si.py](../../examples/cylinder_refined_si.py)
 
 :::::
 
+## Turbulence and collision models
+
+:::::{grid} 1 1 2 2
+:gutter: 3
+
+::::{grid-item-card} Turbulence on a coarse grid: four collision models
+:img-top: ../taylor_green_turbulence.gif
+:img-alt: Vorticity of the Taylor-Green vortex with four collision models; two of them stop
+
+The 3D Taylor–Green vortex at Re = 19 200 on a grid far too coarse for its
+smallest vortices. With BGK and with MRT the energy rises above the start, which
+is impossible, and the script stops them (at t = 6.7 and 2.4). BGK with an eddy
+viscosity (LES) and HRR run to the end. That makes them stable, not exact: the
+energy left at t = 20 is 0.178 and 0.193 of the start with 64³ cells, 0.196 and
+0.301 with the default 48³. [Energy in time](../taylor_green_turbulence.png).
+`Simulation`, dimensionless. Run time: 25 s.
+
+```bash
+python examples/taylor_green_turbulence.py
+python examples/taylor_green_turbulence.py --cells 64 --device gpu --gif taylor_green_turbulence.gif   # the animation shown
+```
+:::{card-footer}
+Source: [examples/taylor_green_turbulence.py](../../examples/taylor_green_turbulence.py)
+:::
+::::
+
+:::::
+
 ## Post-processing and output
 
 :::::{grid} 1 1 2 2
@@ -388,6 +483,33 @@ python examples/statistics.py
 ```
 :::{card-footer}
 Source: [examples/statistics.py](../../examples/statistics.py)
+:::
+::::
+
+:::::
+
+## Run manager and checkpoints
+
+:::::{grid} 1 1 2 2
+:gutter: 3
+
+::::{grid-item-card} A long run in two jobs
+:img-top: ../long_run.gif
+:img-alt: Vorticity behind a cylinder, drawn from the HDF5 file that two jobs have written
+
+A cylinder wake computed in two jobs: the first stops half-way and leaves a
+checkpoint, the second goes on from it, and both write to the same HDF5 file.
+Prints the largest difference between the restarted run and one without a
+break: 0. The figures are made from the HDF5 file
+([lift in time](../long_run.png)). Needs `h5py` (`pip install
+"lattiflow[io]"`). `Simulation`, dimensionless. Run time: 80 s.
+
+```bash
+python examples/long_run.py
+python examples/long_run.py --device gpu --gif long_run.gif      # the animation shown
+```
+:::{card-footer}
+Source: [examples/long_run.py](../../examples/long_run.py)
 :::
 ::::
 
@@ -540,6 +662,11 @@ the saved fields (to change colours or opacity) without rerunning.
 |---|---|---|
 | [run.cpp](../../examples/run.cpp) | `lattiflow_run`: periodic shear wave, prints the speed in MLUPS | `./build/release/lattiflow_run --lattice D2Q9 --device gpu --size 2048 --steps 2000` |
 | [cavity.cpp](../../examples/cavity.cpp) | `lattiflow_cavity`: lid-driven cavity against Ghia, Ghia & Shin (1982) | `./build/release/lattiflow_cavity --re 100 --n 128 --device gpu` |
+| [mpi_vortices.cpp](../../examples/mpi_vortices.cpp) | `lattiflow_mpi`: decaying vortices on several processes with MPI, against the exact solution | `mpiexec -n 2 --bind-to none ./build/mpi/lattiflow_mpi --device cpu --kokkos-num-threads=4` |
+
+`lattiflow_mpi` is built when MPI is on (`bash scripts/build.sh mpi --no-test`,
+[MPI guide](../mpi-guide.md)). It prints the same largest error on any number
+of processes: 1.17·10⁻⁴ of the speed with the default 256 × 256 cells (compared on 1, 2 and 4).
 
 ## Features and their examples
 
@@ -548,18 +675,18 @@ the saved fields (to change colours or opacity) without rerunning.
 | Feature | Example | Not shown by an example yet |
 |---|---|---|
 | Flow basics and boundaries | `cavity.py`, `channel_physical.py`, `cylinder.py`; free slip in `cylinder_refined.py`; convective outflow and an inlet that changes in time in `double_diffusive_wake.py` | inlet profiles, partial slip (scripts in `docs/boundaries/`) |
-| Bodies and forces | `cylinder.py` (interpolated wall, force), `cylinder_refined_ibm.py` (immersed boundary, at rest or towed), `viv_cylinder.py` (spring-mounted) | a body from an STL file in 3D |
+| Bodies and forces | `cylinder.py` (interpolated wall, force), `cylinder_refined_ibm.py` (immersed boundary, at rest or towed), `viv_cylinder.py` (spring-mounted), `oscillating_cylinder.py` (prescribed motion), `stl_body.py` (STL file, 3D) | a body that rotates |
 | Scalars and buoyancy | `rayleigh_benard.py`, `salt_fingers.py`, `salt_fingers_gradient.py`, `convection3d.py` | walls with a given flux or a transfer coefficient, a passive dye (snippets in the [units guide](../units-guide.md)) |
 | Source terms and sponge layers | `lee_waves.py`, `salt_fingers_gradient.py`, `double_diffusive_wake.py` (background gradients), `kelvin_helmholtz.py` (background velocity) | a source given as a rate (script in the [units guide](../units-guide.md)) |
-| Porous media | | all of it ([guide](../user-guide/porous-media.md)) |
+| Porous media | `porous_channel.py` | the Forchheimer drag, zones on refined grids ([guide](../user-guide/porous-media.md)) |
 | Two-phase flow | `rayleigh_taylor.py` | drops and surface tension (scripts in `docs/multiphase/`) |
 | Refined grids | `cylinder_refined.py`, `cylinder_refined_ibm.py`, `cylinder_refined_si.py` (with `Simulation`), `double_diffusive_wake.py` (scalars, sponges), `kelvin_helmholtz.py` (background velocity) | refinement in 3D |
-| Turbulence and collision models | TRT in `channel_physical.py` and `adjoint_bend.py` | LES, HRR and MRT at a high Reynolds number (scripts in `docs/collision/`) |
+| Turbulence and collision models | BGK, MRT, LES and HRR in `taylor_green_turbulence.py`; TRT in `channel_physical.py`, `porous_channel.py` and `adjoint_bend.py` | LES with TRT (script in `docs/collision/`) |
 | Post-processing and statistics | `statistics.py`; Strouhal number in `cylinder.py`, Nusselt number in `rayleigh_benard.py` | probes |
-| Output | VTK: `cylinder.py --vtk`, `cylinder_refined.py --vtk`, `statistics.py` | NumPy and HDF5 snapshots ([running a simulation](../user-guide/running.md)) |
-| Run manager and checkpoints | run manager in `cavity.py`, `cylinder.py`, `rayleigh_benard.py`, `salt_fingers.py`, `lee_waves.py` | checkpoints, restart, wall-clock limit ([checkpoints](../user-guide/checkpoint.md)) |
+| Output | VTK: `cylinder.py --vtk`, `cylinder_refined.py --vtk`, `statistics.py`; HDF5: `long_run.py` | NumPy snapshots ([running a simulation](../user-guide/running.md)) |
+| Run manager and checkpoints | run manager in `cavity.py`, `cylinder.py`, `rayleigh_benard.py`, `salt_fingers.py`, `lee_waves.py`; checkpoint and restart in `long_run.py` | wall-clock limit ([running a simulation](../user-guide/running.md)) |
 | Setup check | | all of it ([guide](../user-guide/preflight.md)) |
-| MPI | | all of it (C++ only; [MPI guide](../mpi-guide.md)) |
+| MPI | `mpi_vortices.cpp` (C++ only) | bodies and scalars on several processes ([MPI guide](../mpi-guide.md)) |
 | GPU | every script with `--device gpu`; `wake2d.py`, `convection3d.py` | |
 | Adjoint and optimization | `adjoint_bend.py` (topology), `adjoint_shape.py` (shape) | unsteady adjoint, scalar adjoint (scripts in `docs/adjoint/`) |
 | Exact coherent structures | `ecs_onset.py`, `ecs_rbc_validation.py`, `ecs_cylinder.py`, `ecs_cylinder_orbit.py` | continuation in a parameter (script `docs/ecs/cylinder_branches.py`) |

@@ -67,6 +67,10 @@ Rules:
   `Simulation.solver` in lattice units (K in cells² = K in m² / Δx²), after
   the boundaries are set.
 
+Example with an exact solution:
+[examples/porous_channel.py](../../examples/porous_channel.py), flow over and
+through a porous bed.
+
 ## Zone ids in the geometry array
 
 `add_porous()` registers a zone without a shape and returns its id; write the

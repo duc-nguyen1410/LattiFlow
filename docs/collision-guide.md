@@ -1230,6 +1230,9 @@ python docs/collision/taylor_green_les.py          # seven runs of 2037 steps on
 python docs/collision/taylor_green_les.py --plot   # redraw from taylor_green_les.csv
 ```
 
+A shorter script for the same case, with `Simulation` and an animation, is
+[examples/taylor_green_turbulence.py](../examples/taylor_green_turbulence.py).
+
 E is the mean kinetic energy, sampled 80 times per run; × marks the last
 sample before a blow-up.
 
