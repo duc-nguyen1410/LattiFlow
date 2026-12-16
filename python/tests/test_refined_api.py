@@ -87,7 +87,7 @@ def test_inlet_profile_array_equals_the_function():
     r.run(200)
     u.run(200)
     np.testing.assert_array_equal(r.velocity(0), u.velocity())
-    with pytest.raises(ValueError, match="level-0 grid"):
+    with pytest.raises(ValueError, match=r"must have shape \(2, 48, 16\)"):
         r.update_boundary(2, "velocity", velocity=np.zeros((2, 2 * nx, 2 * (H + 2))))
 
 

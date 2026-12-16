@@ -190,9 +190,8 @@ def test_solver_interpolated_body_errors():
     with pytest.raises(ValueError, match=r"must be added before build\(\)"):
         s.add_geometry(lattiflow.circle((24, 16), 4.0))
     s = lattiflow.Solver((64, 32), tau=0.7, device="cpu", refine=[])
-    s.add_geometry(lattiflow.circle((24, 16), 4.0), offset=(100, 0))
     with pytest.raises(ValueError, match="covers no cell centre"):
-        s.run(1)
+        s.add_geometry(lattiflow.circle((24, 16), 4.0), offset=(100, 0))
 
 
 def test_solver_interpolated_sphere():

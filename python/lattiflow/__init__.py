@@ -2844,8 +2844,8 @@ class RefinedSolver:
     def _grid(self, level):
         self._ready()
         level = self.num_levels - 1 if level is None else int(level)
-        if not 0 <= level < self.num_levels:
-            raise ValueError(f"level must be from 0 to {self.num_levels - 1}, got {level}")
+        if level < 0:
+            raise ValueError(f"level must be 0 or more, got {level}")
         return level, tuple(n << level for n in self.shape)
 
     def density(self, level: int | None = None) -> _np.ndarray:

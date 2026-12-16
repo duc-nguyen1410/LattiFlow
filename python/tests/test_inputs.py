@@ -130,9 +130,10 @@ def test_read_only_arrays():
 
 def test_level_out_of_range():
     s = refined()
-    for level in (-1, 2):
-        with pytest.raises(ValueError, match="0 to 1"):
-            s.density(level)
+    with pytest.raises(ValueError, match="level must be 0 or more"):
+        s.density(-1)
+    fine = s.density(1)                        # finer than the finest level: cells repeated
+    np.testing.assert_array_equal(s.density(2), fine.repeat(2, 0).repeat(2, 1))
 
 
 @pytest.mark.parametrize("method", ["staircase", "interpolated"])
