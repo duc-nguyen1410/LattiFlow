@@ -34,7 +34,7 @@ differs between the levels.
 
 ## Rebuilding populations: `rebuild()`
 
-$$f^*_i = f^{eq}_i(\rho, \mathbf u) + (1-\omega_t)\,\sigma\,f^{neq}_i + \text{Guo source}(\mathbf F_t)$$
+$$f^*_i = f^{eq}_i(\rho, \mathbf u) + (1-\omega_t)\,f^{neq,t}_i + \text{Guo source}(\mathbf F_t)$$
 
 with the regularised non-equilibrium part
 
@@ -43,6 +43,16 @@ f^{neq}_i = \frac{w_i}{2c_s^4}\,Q_{iab}\Pi^{neq}_{ab} + \text{third-order Hermit
 
 and $\sigma = \tau_t\Delta x_t / (\tau_s\Delta x_s)$ (source s, target t;
 Dupuis & Chopard 2003). $\mathbf u$ includes the source level's half force.
+$f^{neq,t}$ is $f^{neq}$ with its parts converted to the target level: the
+third-order part is multiplied by $\sigma$, the stress by `rescale_stress()`,
+
+$$\Pi^{neq,t} = \sigma\left[\Pi^{neq} + \tfrac12(\mathbf u\mathbf F_s + \mathbf F_s\mathbf u)\right]
+ - \tfrac12(\mathbf u\mathbf F_t + \mathbf F_t\mathbf u) ,$$
+
+because a force adds $-\tfrac12(\mathbf u\mathbf F + \mathbf F\mathbf u)$ to
+$\Pi^{neq}$ whatever τ is; only the stress of the velocity gradients is
+proportional to $\tau\Delta x$. Rescaling all of it with σ left an error at the
+level edge proportional to $\mathbf u\mathbf F$.
 `third_order()` gives the third-order Hermite part (on D3Q19, which has no
 corner velocities, the orthogonal combinations $H_{abb}\pm H_{acc}$ are used).
 It matters with a body force: it carries momentum across an interface
@@ -135,10 +145,12 @@ with a source has $C = \sum_i h_i + Q/2$. `StoreMoments` writes the record in
 the form a cell without them has, so that everything above reads it unchanged:
 
 $$\mathbf j' = \rho\mathbf u - \mathbf F_b/2,\qquad
+S'_{ab} = S_{ab} + \tfrac12(u_a F_{s,b} + F_{s,a} u_b),\qquad
 S'_{abb} = S_{abb} + c_s^2 (j'_a - j_a),\qquad
 C,\qquad \mathbf J' = \mathbf J + \tfrac{Q}{2}\,\rho\mathbf u .$$
 
-($\mathbf F_b$: body force and buoyancy, the force `Buoyancy::from_record`
+($\mathbf F_s = \mathbf F - \mathbf F_b$: the sponge force, drag or rotation;
+$\mathbf F_b$: body force and buoyancy, the force `Buoyancy::from_record`
 gives.) The record then holds the velocity and the scalar value themselves,
 which are the same on every level, and it does not depend on the rates.
 `HaloFill` adds what belongs to the target cell: `add_sponge()` adds

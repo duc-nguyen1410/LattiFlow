@@ -128,7 +128,8 @@ struct BlockSources {
 //   momentum : j' = rho u - Fb/2     (Fb: body force + buoyancy of the record)
 //   scalar   : C, and the flux J' = J + (Q/2) rho u
 // The third moments move with j (S_abb += c_s^2 (j' - j)), which keeps the
-// third-order non-equilibrium part a_abb = S_abb - c_s^2 j_a. HaloFill then
+// third-order non-equilibrium part a_abb = S_abb - c_s^2 j_a, and the second
+// moments lose the part -(u Fs + Fs u) / 2 of the sponge force Fs. HaloFill then
 // adds the sponge force and the source of the target cell.
 template <class S, class Real, class FView, class FlagView, class TableView, class MView,
           class CellList, class NbrView, class ScalarsT, int B, class Src = NoBlockSources>
@@ -215,9 +216,16 @@ struct StoreMoments {
       for (int a = 0; a < S::dim; ++a) out(k, K + s * KS + 1 + a) = J[s][a] + (c - cm[s]) * ru[a];
     }
     if (only >= 0) return;
-    // flow: j' = rho u - Fb/2 = j + (F - Fb)/2
+    // flow: j' = rho u - Fb/2 = j + (F - Fb)/2, S' = S + (u (F - Fb) + (F - Fb) u)/2
+    constexpr int D = S::dim;
+    const Real h[3] = {Real(0.5) * (F[0] - Fb[0]), Real(0.5) * (F[1] - Fb[1]),
+                       Real(0.5) * (F[2] - Fb[2])};
+    for (int a = 0, c = 1 + 2 * D; a < D; ++a) {
+      m[1 + D + a] += Real(2) * ru[a] * h[a] / m[0];                                   // Saa
+      for (int e = a + 1; e < D; ++e) m[c++] += (ru[a] * h[e] + ru[e] * h[a]) / m[0];  // Sae
+    }
     for (int a = 0; a < S::dim; ++a) {
-      const Real d = Real(0.5) * (F[a] - Fb[a]);
+      const Real d = h[a];
       m[1 + a] += d;
       if constexpr (S::dim == 2) {
         m[6 + a] += cs2 * d;  // Sxyy with jx, Sxxy with jy

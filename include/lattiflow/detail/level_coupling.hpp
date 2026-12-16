@@ -52,6 +52,22 @@ KOKKOS_FORCEINLINE_FUNCTION Real third_order(const Real* a, Real cx, Real cy, Re
   }
 }
 
+// Non-equilibrium stress Pi_neq = {xx, yy, zz, xy, xz, yz} of a record with the
+// source level's force fs -> the one of the target level, with its force ft.
+// A force adds -(u F + F u) / 2 to Pi_neq whatever tau is; only the rest (the
+// stress of the velocity gradients) is proportional to tau dx.
+template <int D, class Real>
+KOKKOS_FORCEINLINE_FUNCTION void rescale_stress(const Real* u, const Real* fs, const Real* ft,
+                                                Real scale, Real* p) {
+  constexpr int ia[6] = {0, 1, 2, 0, 0, 1}, ib[6] = {0, 1, 2, 1, 2, 2};
+  for (int c = 0; c < (D == 2 ? 4 : 6); ++c) {
+    if (D == 2 && c == 2) continue;
+    const int a = ia[c], b = ib[c];
+    p[c] = scale * (p[c] + Real(0.5) * (u[a] * fs[b] + u[b] * fs[a])) -
+           Real(0.5) * (u[a] * ft[b] + u[b] * ft[a]);
+  }
+}
+
 // Post-collision populations, in the units of a target level, of a cell whose
 // pre-collision moments m were taken on a source level:
 //   f* = f_eq(rho, u) + (1 - omega_t) * scale * f_neq + Guo source (target force)
@@ -59,7 +75,7 @@ KOKKOS_FORCEINLINE_FUNCTION Real third_order(const Real* a, Real cx, Real cy, Re
 //   Pi_neq = S - rho c_s^2 I - rho u u,   f_neq_i = w_i / (2 c_s^4) Q_i : Pi_neq,
 // and scale = (tau_t dx_t) / (tau_s dx_s): the non-equilibrium part is
 // proportional to tau times the velocity gradient in lattice units
-// (Dupuis & Chopard 2003). u includes the source level's half force fs / 2.
+// (Dupuis & Chopard 2003), apart from its force part (rescale_stress). u includes the source level's half force fs / 2.
 template <class S, class Real>
 KOKKOS_FORCEINLINE_FUNCTION void rebuild(const Real* m, const Real* fs, Real omega_t, Real scale,
                                          const Real* ft, Real* out) {
@@ -93,14 +109,17 @@ KOKKOS_FORCEINLINE_FUNCTION void rebuild(const Real* m, const Real* fs, Real ome
     a3[6] = m[16];               // xyz
   }
   const Real uF = ux * ft[0] + uy * ft[1] + uz * ft[2];
-  const Real kneq = (Real(1) - omega_t) * scale * Real(4.5);
+  const Real u[3] = {ux, uy, uz};
+  Real p[6] = {pxx, pyy, pzz, pxy, pxz, pyz};
+  rescale_stress<S::dim>(u, fs, ft, scale, p);
+  const Real kneq = (Real(1) - omega_t) * Real(4.5);
   const Real ksrc = Real(1) - Real(0.5) * omega_t;
   LATTIFLOW_UNROLL
   for (int i = 0; i < S::Q; ++i) {
     const Real cx = Real(S::cx(i)), cy = Real(S::cy(i)), cz = Real(S::cz(i));
-    Real qpi = (cx * cx - cs2) * pxx + (cy * cy - cs2) * pyy + (cz * cz - cs2) * pzz +
-               Real(2) * (cx * cy * pxy + cx * cz * pxz + cy * cz * pyz);
-    qpi += third_order<S, Real>(a3, cx, cy, cz);
+    Real qpi = (cx * cx - cs2) * p[0] + (cy * cy - cs2) * p[1] + (cz * cz - cs2) * p[2] +
+               Real(2) * (cx * cy * p[3] + cx * cz * p[4] + cy * cz * p[5]);
+    qpi += scale * third_order<S, Real>(a3, cx, cy, cz);
     const Real cu = cx * ux + cy * uy + cz * uz;
     const Real cF = cx * ft[0] + cy * ft[1] + cz * ft[2];
     // Pre-collision momentum is rho u - F_t / 2 (Guo), so the non-equilibrium
@@ -191,7 +210,8 @@ KOKKOS_FORCEINLINE_FUNCTION void neq_scales(const CollisionModel<Real>& model, c
 }
 
 // rebuild() for TRT / MRT / LES: the pre-collision populations
-//   f_i = f_eq + w_i [ 4.5 (sp Q_i : Pi_neq + sm H3_i) - 1.5 c_i . F_t ]
+//   f_i = f_eq + w_i [ 4.5 (Q_i : Pi_neq,t + sm H3_i) - 1.5 c_i . F_t ]
+// with Pi_neq,t the stress rescaled by sp (rescale_stress)
 // are collided by the target level's model, the operator of its interior
 // cells. With BGK and sp = sm = scale this is rebuild(). MRT: the moments
 // with fixed rates (class 3) are relaxed at their rates, not rescaled.
@@ -202,6 +222,7 @@ KOKKOS_FORCEINLINE_FUNCTION void rebuild_model(const CollisionModel<Real>& model
   constexpr Real cs2 = Real(1.0 / 3.0);
   Real rho, u[3], p[6], a3[7], f[S::Q];
   neq_parts<S>(m, fs, rho, u, p, a3);
+  rescale_stress<S::dim>(u, fs, ft, sp, p);
   LATTIFLOW_UNROLL
   for (int i = 0; i < S::Q; ++i) {
     const Real cx = Real(S::cx(i)), cy = Real(S::cy(i)), cz = Real(S::cz(i));
@@ -209,7 +230,7 @@ KOKKOS_FORCEINLINE_FUNCTION void rebuild_model(const CollisionModel<Real>& model
                      Real(2) * (cx * cy * p[3] + cx * cz * p[4] + cy * cz * p[5]);
     const Real cF = cx * ft[0] + cy * ft[1] + cz * ft[2];
     f[i] = feq<S, Real>(i, rho, u[0], u[1], u[2]) +
-           Real(S::w(i)) * (Real(4.5) * (sp * qpi + sm * third_order<S, Real>(a3, cx, cy, cz)) -
+           Real(S::w(i)) * (Real(4.5) * (qpi + sm * third_order<S, Real>(a3, cx, cy, cz)) -
                             Real(1.5) * cF);
   }
   model.template collide<S, true>(f, omega_t, rho, u[0], u[1], u[2], ft[0], ft[1], ft[2], Real(1),
@@ -225,16 +246,10 @@ template <class S, class Real>
 KOKKOS_FORCEINLINE_FUNCTION void rebuild_hrr(const Real* m, const Real* fs, Real omega_t,
                                              Real scale, const Real* ft, Real* out) {
   constexpr Real cs2 = Real(1.0 / 3.0);
-  constexpr int ia[6] = {0, 1, 2, 0, 0, 1}, ib[6] = {0, 1, 2, 1, 2, 2};  // xx, yy, zz, xy, xz, yz
   Real rho, u[3], p[6], a3[7], f[S::Q];
   neq_parts<S>(m, fs, rho, u, p, a3);
   // the Pi_neq of this level whose a1 is the rescaled one
-  for (int c = 0; c < (S::dim == 2 ? 4 : 6); ++c) {
-    const int a = ia[c], b = ib[c];
-    if (S::dim == 2 && a == 2) continue;
-    p[c] = scale * (p[c] + Real(0.5) * (u[a] * fs[b] + u[b] * fs[a])) -
-           Real(0.5) * (u[a] * ft[b] + u[b] * ft[a]);
-  }
+  rescale_stress<S::dim>(u, fs, ft, scale, p);
   LATTIFLOW_UNROLL
   for (int i = 0; i < S::Q; ++i) {
     const Real cx = Real(S::cx(i)), cy = Real(S::cy(i)), cz = Real(S::cz(i));
@@ -335,7 +350,7 @@ struct HaloFill {
     buoy.template from_record<S::dim>(m, lev, f);
     buoy.template from_record<S::dim>(m, lev_c, fc);
     const Real rho = m[0];
-    Real k = Real(1) / scale_c - Real(1);  // S += k * Pi_neq
+    Real k = Real(1) / scale_c - Real(1);  // S += k * Pi_neq, and its force part (rescale_stress)
     Real k3 = k + Real(1);                 // third order: a *= k3
     if constexpr (kGeneral) {  // even and odd parts scale with tau_+ and tau_-
       Real sp, sm;
@@ -356,10 +371,15 @@ struct HaloFill {
         J = c * ru[a] + ks * (J - c * ru[a]);
       }
     }
+    // force part: k u f / 2 + u (f - fc) / 2, symmetric
+    const auto uf = [&](Real ua, int a, Real ub, int b) {
+      const auto g = [&](int d) { return Real(0.5) * ((k + Real(1)) * f[d] - fc[d]); };
+      return ua * g(b) + ub * g(a);
+    };
     if constexpr (S::dim == 2) {  // m = rho, jx, jy, Sxx, Syy, Sxy, Sxyy, Sxxy
-      m[3] += k * (m[3] - rho * cs2 - rho * ux * ux);
-      m[4] += k * (m[4] - rho * cs2 - rho * uy * uy);
-      m[5] += k * (m[5] - rho * ux * uy);
+      m[3] += k * (m[3] - rho * cs2 - rho * ux * ux) + uf(ux, 0, ux, 0);
+      m[4] += k * (m[4] - rho * cs2 - rho * uy * uy) + uf(uy, 1, uy, 1);
+      m[5] += k * (m[5] - rho * ux * uy) + uf(ux, 0, uy, 1);
       // third order: a = S3 - c_s^2 j is scaled; then rebuilt on the new j below
       const Real axyy = (m[6] - cs2 * m[1]) * k3;
       const Real axxy = (m[7] - cs2 * m[2]) * k3;
@@ -369,12 +389,12 @@ struct HaloFill {
       m[7] = axxy + cs2 * m[2];
     } else {  // m = rho, jx, jy, jz, Sxx, Syy, Szz, Sxy, Sxz, Syz, ...
       uz = (m[3] + Real(0.5) * f[2]) / rho;
-      m[4] += k * (m[4] - rho * cs2 - rho * ux * ux);
-      m[5] += k * (m[5] - rho * cs2 - rho * uy * uy);
-      m[6] += k * (m[6] - rho * cs2 - rho * uz * uz);
-      m[7] += k * (m[7] - rho * ux * uy);
-      m[8] += k * (m[8] - rho * ux * uz);
-      m[9] += k * (m[9] - rho * uy * uz);
+      m[4] += k * (m[4] - rho * cs2 - rho * ux * ux) + uf(ux, 0, ux, 0);
+      m[5] += k * (m[5] - rho * cs2 - rho * uy * uy) + uf(uy, 1, uy, 1);
+      m[6] += k * (m[6] - rho * cs2 - rho * uz * uz) + uf(uz, 2, uz, 2);
+      m[7] += k * (m[7] - rho * ux * uy) + uf(ux, 0, uy, 1);
+      m[8] += k * (m[8] - rho * ux * uz) + uf(ux, 0, uz, 2);
+      m[9] += k * (m[9] - rho * uy * uz) + uf(uy, 1, uz, 2);
       // third order: a = S_abb - c_s^2 j_a is scaled, then rebuilt on the new j
       Real a[6];
       for (int c = 0; c < 6; ++c) a[c] = (m[10 + c] - cs2 * m[1 + c / 2]) * k3;
