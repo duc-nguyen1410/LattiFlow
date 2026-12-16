@@ -114,13 +114,15 @@ Source: [examples/cylinder.py](../../examples/cylinder.py)
 A spring-mounted cylinder (immersed boundary method) that the vortices it
 sheds push across the stream. Prints the amplitude A/D and the frequency
 ratio f/f_n: 0.43 and 0.95 for the default (12 cells per diameter, 60 D/U).
-The third command is the finer and longer run. A sweep over the reduced
+The third command is the finer and longer run; the fourth is the same run on a
+refined grid, with these cells around the cylinder only. A sweep over the reduced
 velocity is in [docs/viv](../viv/README.md). `Solver`. Run time: 30 s.
 
 ```bash
 python examples/viv_cylinder.py
 python examples/viv_cylinder.py --cells 24 --time 150 --device gpu --gif viv_cylinder.gif   # the animation shown (5 min on a GPU)
 python examples/viv_cylinder.py --cells 24 --time 150 --device gpu
+python examples/viv_cylinder.py --cells 24 --time 150 --device gpu --refine
 ```
 :::{card-footer}
 Source: [examples/viv_cylinder.py](../../examples/viv_cylinder.py)

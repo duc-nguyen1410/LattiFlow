@@ -7,6 +7,16 @@ All notable changes to Lattiflow are listed here. The format follows
 ## Unreleased (towards 0.3.0)
 
 ### Added
+- Spring-mounted bodies on refined grids: `add_geometry(shape, spring=dict(...))` and
+  `body_history(id)` of `RefinedSolver` and of `Solver(..., refine=[...])`, with the arguments, units
+  (level-0 lattice units) and arrays of `Solver`; in C++ `GeometryOptions::spring` and
+  `RefinedSolver::body_history()`. The body moves with the time step of its level and the history has
+  one row per level-0 step. With `refine=[]` the history equals that of `Solver` to round-off. A
+  body that swings out of its level stops the run with the place. Checkpoints keep the motion and the
+  history. Vortex-induced vibration of a
+  cylinder (Re = 100, 16 finest cells across it) on two levels against the uniform grid: amplitude
+  +0.1 %, frequency +0.02 %, with 37 % of the cells. `examples/viv_cylinder.py` has `--refine`. Tests: `tests/test_refined_ibm.cpp`,
+  `tests/test_checkpoint.cpp`, `python/tests/test_refined_ibm.py`.
 - `Simulation(background_velocity=...)`: a steady background flow, e.g. a shear layer
   `lambda x, z: (np.tanh(z), 0.0)`, on uniform and refined grids. The simulation starts from it and
   a force keeps viscosity from smoothing it; `velocity(total=False)` gives the flow without it, and
@@ -207,6 +217,9 @@ All notable changes to Lattiflow are listed here. The format follows
   immersed-boundary body. Pass `method="ibm"` (`WallMethod::IBM`) to keep that, also for a resting
   body added after `build()`, which only the immersed boundary allows. Moving bodies are immersed
   bodies as before.
+- Immersed bodies on a refined grid: the enclosed volume in the force is now the number of cells
+  inside the body on its level, as in `Solver` (before: the exact polygon area or mesh volume). Only
+  the force on an accelerating body changes, by 0.3 % of its maximum for a cylinder of radius 6 cells.
 - Documentation: the front page of the site shows the same first simulation as the readme (`Simulation`,
   cylinder at Re = 100); it showed the lattice-unit `Solver` script. In the readme, the quick start and
   the front page the script names the Reynolds number and computes the viscosity from it.

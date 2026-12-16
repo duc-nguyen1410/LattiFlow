@@ -129,7 +129,7 @@ The C++ interface gives no notice.
 | Staircase bodies | uniform, refined | C++, Python | `test_geometry.py` (cells of the body), `test_boundaries.cpp` (the wall rule) | First-order wall position. No test checks the drag: `test_geometry.cpp` prints it. |
 | Immersed boundary, static body | uniform, refined | C++, Python | `test_ibm.cpp` | |
 | Immersed boundary, prescribed motion | uniform, refined | C++, Python | `test_ibm.cpp`, `test_ibm.py` | |
-| Spring-mounted body, 2D | uniform | C++, Python | `test_ibm.cpp`, `test_ibm.py`; script `examples/viv_cylinder.py` | Translation only. Mass ratio 2 or more. |
+| Spring-mounted body, 2D | uniform, refined | C++, Python | `test_ibm.cpp`, `test_ibm.py`, `test_refined_ibm.cpp`, `test_refined_ibm.py`; script `examples/viv_cylinder.py` | Translation only. Mass ratio 2 or more. Refined: the whole path must lie inside one level (checked every step). |
 
 ### Scalars, buoyancy and porous media
 
@@ -160,7 +160,7 @@ The C++ interface gives no notice.
 | Block refinement, 3D flow | refined | C++, Python | `test_refined_3d.cpp`, `test_refined.py` | As in 2D. |
 | A refined grid from the inputs of a uniform one: `Simulation(..., refine=...)` in your own units, `Solver(..., refine=...)` in lattice units | refined | Python | `test_simulation_refined.py`: without boxes the uniform run (bit for bit), with boxes the same case on `RefinedSolver` with `build()` (bit for bit) | Resting bodies are staircase walls (no interpolated wall yet). Not yet: an initial velocity field given as an array, and the calls that the [grid refinement guide](user-guide/grid-refinement.md) lists; they raise an error that says so. Static refinement, fixed after the first step. |
 | Scalars and buoyancy on refined grids | refined | C++, Python | `test_refined.cpp`, `test_refined_3d.cpp`, `test_refined.py` | Buoyancy is validated in 2D only. |
-| Immersed boundary on refined grids, 2D | refined | C++, Python | `test_refined_ibm.cpp`, `test_refined_ibm.py` | Checked against the uniform solver. Prescribed motion only. One level per body. |
+| Immersed boundary on refined grids, 2D | refined | C++, Python | `test_refined_ibm.cpp`, `test_refined_ibm.py` | Checked against the uniform solver. Prescribed motion or a spring mount. One level per body. |
 
 ### Parallel runs and devices
 
@@ -233,7 +233,7 @@ and by dot-product tests ([decision 18](decisions.md)).
 | Feature | Solver | Interface | Backed by | What is missing |
 |---|---|---|---|---|
 | Smagorinsky LES | uniform, refined, MPI | C++, Python | `test_collision.cpp`, `test_collision.py`: stability and added viscosity only | No comparison with a turbulent reference flow. No wall damping. |
-| Spring-mounted body, 3D | uniform | C++, Python | no test | No 3D validation. |
+| Spring-mounted body, 3D | uniform, refined | C++, Python | `test_refined_ibm.cpp`: a sphere on level 1 against the uniform grid | No 3D validation. |
 | Buoyant convection, 3D | uniform, refined | C++, Python | no test; example `examples/convection3d.py` | No 3D reference value. |
 | Two-phase flow with a moving interface, density ratio up to 10 | uniform | C++, Python | no test; scripts `docs/multiphase/rising_bubble.py`, `examples/rayleigh_taylor.py` | The benchmark is reproduced by a script, not by a test. |
 | Two-phase flow with a moving interface, high density ratio | uniform | C++, Python | no test | The rising bubble at density ratio 1000 is not reproduced. |
@@ -254,7 +254,7 @@ and by dot-product tests ([decision 18](decisions.md)).
 | HRR collision on the refined solver, or together with LES | BGK, TRT or MRT. |
 | MRT collision on D3Q27 | D3Q19, or TRT. |
 | Refinement that changes during a run | Static refinement, set in `build`. |
-| Spring-mounted bodies on the refined solver; free rotation of a body | The uniform solver; prescribed rotation. |
+| Free rotation of a body | Prescribed rotation. |
 | Phase field on the refined solver; contact angles other than 90 degrees | The uniform solver. |
 | Derived fields, reductions and time averages on the refined solver | The field getters and NumPy. |
 | Adjoint with MRT, HRR, LES, a phase field or convective outflow; unsteady adjoint with scalars | BGK or TRT; the steady adjoint for scalars. |

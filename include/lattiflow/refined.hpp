@@ -315,7 +315,9 @@ class RefinedSolver {
   // be on that level: add the body before build() and refine around it with
   // Refinement::near {id, level} (or a RefineBox covering the path of a
   // moving body); otherwise add_geometry() / run() throw. No cell is marked
-  // with its id. Spring mounts are not supported yet.
+  // with its id. options.spring mounts an IBM body on springs, as on Solver:
+  // mass, stiffness and initial velocity in level-0 units; the equation of
+  // motion is advanced with the step of the body's level.
   // Returns the body's id.
   virtual CellId add_geometry(const Mesh& mesh, const GeometryOptions& options = {}) = 0;
   virtual CellId add_geometry(const Polygon& polygon, const GeometryOptions& options = {}) = 0;
@@ -340,6 +342,11 @@ class RefinedSolver {
   virtual std::array<double, 3> body_position(CellId id) const = 0;
   virtual std::array<double, 3> body_displacement(CellId id) const = 0;
   virtual std::array<double, 3> body_velocity(CellId id) const = 0;
+  // As Solver::body_history(): one record per level-0 step of a spring-mounted
+  // body, in level-0 units: displacement and velocity at the end of the step,
+  // force averaged over the 2^L steps of the body's level in it (the value of
+  // boundary_force() after that step).
+  virtual std::vector<BodyRecord> body_history(CellId id, bool clear = false) = 0;
   // Level the body runs on (-1 before build()).
   virtual int body_level(CellId id) const = 0;
 

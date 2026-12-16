@@ -115,7 +115,8 @@ acceleration of the previous step. Light bodies are unstable: use
 **m\* ≥ 2** (m\* = 1 diverges in the added-mass test below).
 `body_displacement()`,
 `body_velocity()` and `body_history(clear=False)` return the motion; C++:
-`GeometryOptions::spring` and `Solver::body_history()`. Equations:
+`GeometryOptions::spring` and `Solver::body_history()`. The same calls work on
+a [refined grid](grid-refinement.md). Equations:
 [docs/methods.md §13.1](../methods.md#131-spring-mounted-bodies-fluidstructure-interaction).
 
 Vortex-induced vibration of a cylinder (Re = 100, one run per reduced

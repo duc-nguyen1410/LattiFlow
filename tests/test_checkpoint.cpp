@@ -14,7 +14,7 @@
 // convective outflow and an interpolated body; two scalars with buoyancy;
 // phase field; an IBM cylinder on a spring plus a rotating one; running
 // averages; the refined solver with two levels (scalar and buoyancy), and
-// with a moving IBM body; on the CPU and, when compiled in, on the GPU.
+// with a moving IBM body and one on a spring; on the CPU and, when compiled in, on the GPU.
 // Then the errors: a file of another grid, lattice, precision, solver or
 // format version, a truncated file, a file that is not a checkpoint, no file.
 //
@@ -33,6 +33,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "lattiflow/geometry.hpp"
@@ -107,12 +108,12 @@ Sim wrap(std::shared_ptr<Solver> s, Extra extra = {}) {
   return sim;
 }
 
-Sim wrap(std::shared_ptr<RefinedSolver> s, std::vector<CellId> bodies = {}) {
+Sim wrap(std::shared_ptr<RefinedSolver> s, std::vector<CellId> bodies = {}, CellId spring = 0) {
   Sim sim;
   sim.run = [s](int n) { s->run(n); };
   sim.save = [s](const std::string& p) { s->save_checkpoint(p); };
   sim.load = [s](const std::string& p) { s->load_checkpoint(p); };
-  sim.state = [s, bodies] {  // the populations of the levels are compared through the files
+  sim.state = [s, bodies, spring] {  // the populations of the levels are compared through the files
     std::vector<double> v;
     for (int L = 0; L < s->num_levels(); ++L) {
       append(v, s->density(L));
@@ -122,7 +123,14 @@ Sim wrap(std::shared_ptr<RefinedSolver> s, std::vector<CellId> bodies = {}) {
     for (CellId id : bodies) {
       append(v, s->body_position(id));
       append(v, s->boundary_force(id));
+      append(v, s->body_velocity(id));
     }
+    if (spring)
+      for (const lattiflow::BodyRecord& r : s->body_history(spring)) {
+        append(v, r.displacement);
+        append(v, r.velocity);
+        append(v, r.force);
+      }
     v.push_back(double(s->time_step()));
     return v;
   };
@@ -398,6 +406,41 @@ void refuses(S& sim, const std::string& file, const std::string& word, const std
   check(ok, what + ": error names '" + word + "' and the file");
 }
 
+// A cylinder on a spring (both axes free) and a moving one on level 1, with a
+// body force: the history goes on from the file.
+void refined_spring(Device d, double tol) {
+  const auto make = [=](bool on_spring) {
+    std::shared_ptr<RefinedSolver> s = lattiflow::make_refined_solver(config(Lattice::D2Q9, d, 64, 48, 1, 0.6));
+    lattiflow::GeometryOptions spring;
+    spring.velocity = {0.0, 0.004, 0.0};
+    if (on_spring) {
+      spring.spring.mass = 3.0 * M_PI * 9.0;
+      spring.spring.stiffness = spring.spring.mass * std::pow(2 * M_PI / 150.0, 2);
+      spring.spring.damping = 0.05;
+      spring.spring.dof = {true, true, false};
+    }
+    lattiflow::GeometryOptions moving;
+    moving.velocity = {-0.01, 0.005, 0.0};
+    moving.angular_velocity = {0.0, 0.0, 0.002};
+    const CellId a = s->add_geometry(lattiflow::circle_polygon({20.3, 24.6}, 3.0, 96), spring);
+    const CellId b = s->add_geometry(lattiflow::circle_polygon({44.2, 22.4}, 2.5, 80), moving);
+    lattiflow::Refinement r;
+    r.boxes.push_back({{8, 8, 0}, {56, 40, 0}, 1});
+    s->build({}, r);
+    s->set_body_force(2e-5, 0.0);
+    return std::tuple(s, a, b);
+  };
+  restart("refined, 2 levels, spring-mounted + moving", d, [=](bool) {
+    const auto t = make(true);
+    return wrap(std::get<0>(t), {std::get<1>(t), std::get<2>(t)}, std::get<1>(t));
+  }, 40, 40, tol);
+  const std::string file = file_name("refined_spring");
+  std::get<0>(make(true))->save_checkpoint(file);
+  refuses(*std::get<0>(make(false)), file, "immersed bodies is 2 (spring-mounted: 1) in the file but 2",
+          "refined: body without its spring");
+  std::remove(file.c_str());
+}
+
 void errors() {
   std::printf("Files that do not fit the solver\n");
   const Device d = Device::CPU;
@@ -471,6 +514,7 @@ void all(Device d) {
   averages(d);
   refined(d);
   refined_ibm(d, ibm_tol);
+  refined_spring(d, ibm_tol);
 }
 
 }  // namespace

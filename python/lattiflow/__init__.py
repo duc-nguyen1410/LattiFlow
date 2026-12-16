@@ -205,6 +205,17 @@ def _check_porous_shape(method, velocity, angular_velocity, spring, permeability
                          "with porosity: a porous zone does not move")
 
 
+def _polygon_area(pts):
+    x, y = pts[:, 0], pts[:, 1]
+    return 0.5 * abs(_np.dot(x, _np.roll(y, -1)) - _np.dot(y, _np.roll(x, -1)))
+
+
+def _mesh_volume(mesh):
+    """Enclosed volume (divergence theorem)."""
+    t = _np.asarray(mesh.vertices, dtype=_np.float64)[_np.asarray(mesh.triangles)]
+    return abs(_np.einsum("ij,ij->i", t[:, 0], _np.cross(t[:, 1], t[:, 2])).sum()) / 6
+
+
 def _spring_args(spring, volume):
     """(mass, stiffness, damping, 0) and the free axes from a ``spring`` dict."""
     if spring is None:
@@ -709,10 +720,8 @@ class Solver:
         elif isinstance(shape, tuple) and len(shape) == 2:
             shape = Mesh(*shape)
         if isinstance(shape, Mesh):
-            if spring is not None:  # enclosed volume (divergence theorem)
-                t = _np.asarray(shape.vertices, dtype=_np.float64)[_np.asarray(shape.triangles)]
-                vol = abs(_np.einsum("ij,ij->i", t[:, 0], _np.cross(t[:, 1], t[:, 2])).sum()) / 6
-            sp, dof = _spring_args(spring, vol * scale**3 if spring is not None else 0.0)
+            sp, dof = _spring_args(
+                spring, _mesh_volume(shape) * scale**3 if spring is not None else 0.0)
             id = self._c.add_geometry_mesh(_np.ascontiguousarray(shape.vertices).ravel(),
                                            _np.ascontiguousarray(shape.triangles).ravel(),
                                            float(scale), off, method, v, w, sp, dof)
@@ -723,9 +732,7 @@ class Solver:
         pts = _np.asarray(shape, dtype=_np.float64)
         if pts.ndim != 2 or pts.shape[1] != 2:
             raise ValueError("2D shapes are polygons: an array of shape (n, 2)")
-        x, y = pts[:, 0], pts[:, 1]
-        area = 0.5 * abs(_np.dot(x, _np.roll(y, -1)) - _np.dot(y, _np.roll(x, -1)))
-        sp, dof = _spring_args(spring, area * scale**2)
+        sp, dof = _spring_args(spring, _polygon_area(pts) * scale**2)
         id = self._c.add_geometry_polygon(_np.ascontiguousarray(pts).ravel(), float(scale),
                                           off, method, v, w, sp, dof)
         self._sharp_bodies |= method.lower() != "staircase"
@@ -2120,8 +2127,12 @@ class RefinedSolver:
         *before* :meth:`build` and refine around it with
         ``refine_near={id: level}`` (a moving body also needs a ``refine``
         box over its path). velocity, angular_velocity: prescribed motion in
-        level-0 lattice units (angular velocity per level-0 step). Spring
-        mounts: not yet.
+        level-0 lattice units (angular velocity per level-0 step).
+        spring: a spring-mounted body, as :meth:`Solver.add_geometry`, with
+        mass, stiffness, U and D in level-0 lattice units. Its motion is
+        advanced with the time step of its level; the level must cover the
+        whole path (the run stops with the place otherwise). See
+        :meth:`body_history`.
         porosity, permeability, forchheimer: as in :meth:`Solver.add_geometry`:
         :meth:`build` marks the cells of every level whose centre is inside
         the shape with a new porous zone, where its ``geometry`` gives 0
@@ -2138,27 +2149,23 @@ class RefinedSolver:
         between the cells, a staircase at the local resolution), where its
         ``geometry`` gives fluid or a porous zone. Returns the boundary id,
         for :meth:`boundary_force`. Call before :meth:`build`.
-        ``spring`` is not available on a refined grid yet.
         """
-        if spring is not None:
-            raise _NotOnRefinedGrid("add_geometry(spring=...), a spring-mounted body, is not "
-                                    "available on a refined grid yet")
-        kind = self._wall_method(method, velocity, angular_velocity, porosity)
+        kind = self._wall_method(method, velocity, angular_velocity, porosity, spring)
         if kind == "staircase" or (self._refine is not None
                                    and (kind == "interpolated" or porosity is not None)):
             self._regrid("add_geometry with a shape marked on the cells")
         return self._call(RefinedSolver._add_geometry,
                           (shape, scale, offset, method, velocity, angular_velocity, porosity,
-                           permeability, forchheimer), {})
+                           permeability, forchheimer, spring), {})
 
-    def _wall_method(self, method, velocity, angular_velocity, porosity=None):
+    def _wall_method(self, method, velocity, angular_velocity, porosity=None, spring=None):
         """``method`` of :meth:`add_geometry` in lower case, with "auto" as on
         :class:`Solver`: "interpolated" for a body at rest, "ibm" for a
         moving one (a porous shape keeps "auto")."""
         kind = str(method).lower()
         if kind == "auto" and porosity is None:
             v, w = Solver._motion(self, velocity, angular_velocity)
-            kind = "ibm" if any(c != 0.0 for c in v + w) else "interpolated"
+            kind = "ibm" if spring is not None or any(c != 0.0 for c in v + w) else "interpolated"
         return kind
 
     def _inside(self, shape, scale, off):
@@ -2185,11 +2192,11 @@ class RefinedSolver:
         return inside
 
     def _add_geometry(self, shape, scale, offset, method, velocity, angular_velocity,
-                      porosity, permeability, forchheimer):
+                      porosity, permeability, forchheimer, spring):
         off = [float(offset)] * 3 if _np.isscalar(offset) else [float(o) for o in offset]
         off = (off + [0.0] * 3)[:3]
         if porosity is not None:
-            _check_porous_shape("auto", velocity, angular_velocity, None, permeability)
+            _check_porous_shape("auto", velocity, angular_velocity, spring, permeability)
             if self._c.num_levels:
                 raise RuntimeError("RefinedSolver.add_geometry: add porous shapes before build() "
                                    "(the cells are marked there)")
@@ -2201,7 +2208,7 @@ class RefinedSolver:
             raise ValueError("add_geometry: permeability and forchheimer describe a porous zone; "
                              "give porosity too")
         if method.lower() == "staircase":
-            if velocity is not None or angular_velocity is not None:
+            if velocity is not None or angular_velocity is not None or spring is not None:
                 raise ValueError("add_geometry: a staircase body does not move; give "
                                  "method='ibm' for a moving body")
             inside = self._inside(shape, scale, off)
@@ -2209,11 +2216,12 @@ class RefinedSolver:
             self._solid_shapes.append((id, inside))
             return id
         v, w = Solver._motion(self, velocity, angular_velocity)
-        walls = self._wall_method(method, velocity, angular_velocity) == "interpolated"
+        walls = self._wall_method(method, velocity, angular_velocity,
+                                  spring=spring) == "interpolated"
         if walls:  # the solver marks the cells; `inside` is for the ids this class reports
             self._wall_shapes.append([None, self._inside(shape, scale, off)])
         try:
-            id = self._add_body(shape, scale, off, method, v, w, ibm=not walls)
+            id = self._add_body(shape, scale, off, method, v, w, spring, ibm=not walls)
         except Exception:
             if walls:
                 self._wall_shapes.pop()
@@ -2222,23 +2230,28 @@ class RefinedSolver:
             self._wall_shapes[-1][0] = id
         return id
 
-    def _add_body(self, shape, scale, off, method, v, w, ibm):
+    def _add_body(self, shape, scale, off, method, v, w, spring, ibm):
         if isinstance(shape, (str, _os.PathLike)):
             shape = load_stl(shape)
         elif isinstance(shape, tuple) and len(shape) == 2:
             shape = Mesh(*shape)
         if isinstance(shape, Mesh):
+            sp, dof = _spring_args(
+                spring, _mesh_volume(shape) * scale**3 if spring is not None else 0.0)
             id = self._c.add_geometry_mesh(_np.ascontiguousarray(shape.vertices).ravel(),
                                            _np.ascontiguousarray(shape.triangles).ravel(),
-                                           float(scale), off, method, v, w)
+                                           float(scale), off, method, v, w, sp, dof)
             if ibm:
                 _experimental("An immersed body on a refined grid in 3D")
+            if spring is not None:
+                _experimental("A spring-mounted body in 3D")
             return id
         pts = _np.asarray(shape, dtype=_np.float64)
         if pts.ndim != 2 or pts.shape[1] != 2:
             raise ValueError("2D shapes are polygons: an array of shape (n, 2)")
+        sp, dof = _spring_args(spring, _polygon_area(pts) * scale**2)
         return self._c.add_geometry_polygon(_np.ascontiguousarray(pts).ravel(), float(scale),
-                                            off, method, v, w)
+                                            off, method, v, w, sp, dof)
 
     @_setup()
     def set_body_motion(self, id: int, velocity=None, angular_velocity=None) -> None:
@@ -2258,6 +2271,14 @@ class RefinedSolver:
     def body_velocity(self, id: int):
         """Current velocity of an IBM body (lattice units)."""
         return _np.array(self._c.body_velocity(int(id)))[: self.dim]
+
+    def body_history(self, id: int, clear: bool = False) -> dict:
+        """Time history of a spring-mounted body, as :meth:`Solver.body_history`:
+        one row per level-0 step (a step of :meth:`run`), level-0 units.
+        ``displacement`` and ``velocity`` are at the end of the step, ``force``
+        is the mean over the 2^L steps of the body's level in it (the value of
+        :meth:`boundary_force` after that step)."""
+        return Solver.body_history(self, id, clear)
 
     def body_level(self, id: int) -> int:
         """Level an IBM body runs on (-1 before :meth:`build`)."""
