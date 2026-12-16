@@ -53,6 +53,16 @@ jobs:
           python .github/version_menu.py dev-src/docs/conf.py dev
           sphinx-build -b html -W --keep-going dev-src/docs build/site/dev \
             || { rm -rf build/site/dev; echo "::warning::the development documentation did not build; dev/ is not published"; }
+      # ... and each older release of the version menu in its own folder.
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/checkout@v4
+        with:
+          ref: v0.2.0
+          path: old-src
+      - if: github.ref == 'refs/heads/main'
+        run: |
+          python .github/version_menu.py old-src/docs/conf.py 0.2.0
+          sphinx-build -b html -W --keep-going old-src/docs build/site/0.2.0
       - uses: actions/upload-pages-artifact@v3
         with:
           path: build/site

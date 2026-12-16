@@ -1,6 +1,6 @@
 """Version menu of the documentation site (used by .github/workflows/docs.yml).
 
-    python .github/version_menu.py <conf.py> stable|dev    append the menu settings to a conf.py
+    python .github/version_menu.py <conf.py> stable|dev|<version>    append the menu settings to a conf.py
     python .github/version_menu.py --json <versions.json>  write the list of versions
 
 The site has the released version at its root and the development version under dev/.
@@ -14,10 +14,12 @@ SITE = "https://duc-nguyen1410.github.io/LattiFlow"
 VERSIONS = [   # name in the menu, key, folder under the site root
     ("stable (released)", "stable", ""),
     ("dev (unreleased)", "dev", "dev/"),
+    ("0.2.0", "0.2.0", "0.2.0/"),
 ]
 LINE = {
     "stable": f"Documentation of the released version. The development version is <a href='{SITE}/dev/'>here</a>.",
     "dev": f"Documentation of the development version (unreleased). The released version is <a href='{SITE}/'>here</a>.",
+    "0.2.0": f"Documentation of version 0.2.0. The newest released version is <a href='{SITE}/'>here</a>.",
 }
 
 if sys.argv[1] == "--json":
