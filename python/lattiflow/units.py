@@ -31,6 +31,7 @@ Guide: docs/units-guide.md; derivation: docs/lbm-guide.md section 6.
 
 from __future__ import annotations
 
+import inspect as _inspect
 import math as _math
 import warnings as _warnings
 
@@ -481,6 +482,65 @@ class Simulation:
 
         return fn
 
+    def _takes_time(self, f, what):
+        """Whether the function ``f`` takes the time after the position."""
+        try:
+            need = [p.name for p in _inspect.signature(f).parameters.values()
+                    if p.default is p.empty and p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)]
+        except (TypeError, ValueError):  # no signature (some compiled functions)
+            return False
+        if len(need) == self.dim and need[-1] == "t":
+            raise ValueError(f"{what}: a function of time takes all {self.dim} coordinates and "
+                             f"then t, got f({', '.join(need)})")
+        return len(need) == self.dim + 1
+
+    def _set_timed(self, name, every, update):
+        """Keep a term that depends on time up to date during the run.
+        ``update(step, k)`` gives it the value for the steps ``step`` to
+        ``step + k`` (k = 0: the value at ``step``, which the caller sets)."""
+        k = 1 if every is None else self.units.steps(every)
+        if k < 1:
+            raise ValueError(f"every must be at least half a time step ({self.units.dt:.6g} s), "
+                             f"got {every!r}")
+        self.solver._timed[name] = [k, update, None]
+
+    def _set_timed_force(self, name, every, update):
+        """:meth:`_set_timed` for a force. The stored state holds half the
+        force of the step; at the start of a run it is set again, so that the
+        velocity there does not depend on the order of the calls."""
+        self._set_timed(name, every, update)
+
+        def change(solver):
+            if solver.time_step > 0:
+                update(solver.time_step, 0)
+                return
+            rho, u = solver.density(), solver.velocity()
+            update(0, 0)
+            if self._refined:
+                solver.set_fields(lambda *pts: self._finest(rho, pts),
+                                  lambda *pts: self._finest(u, pts))
+            else:
+                solver.set_fields(rho, u)
+
+        if self._refined:  # waits for the blocks, in the order of the calls
+            self.solver._call(change, (), {}, state=True)
+        else:
+            change(self.solver)
+
+    def _restart_timed(self):
+        """Terms that depend on time at t = 0, before the state is set anew."""
+        if self.solver.time_step > 0:
+            for term in self.solver._timed.values():
+                term[1](0, 0)
+                term[2] = None
+
+    def _finest(self, field, pts):
+        """A field of the solver (finest grid) at its level-0 cell coordinates ``pts``."""
+        k = 2 ** (self.levels - 1)
+        return field[(Ellipsis,) + tuple(
+            _np.clip(_np.floor(_np.asarray(q) * k).astype(int), 0, k * n - 1)
+            for q, n in zip(pts, self.solver.shape))]
+
     def _hold_force(self, *pts):
         """-viscosity lap U (m/s²): what keeps the background from being smoothed."""
         h = self.units.dx / 2 ** (self.levels + 2)  # stays inside the fluid next to a wall
@@ -856,31 +916,64 @@ class Simulation:
         return values, bcs, transfer
 
     # ---- forcing, initial state, bodies ----------------------------------------
-    def set_body_force(self, acceleration=None, pressure_gradient=None) -> None:
-        """Uniform body force on the fluid. Give exactly one of the two.
+    def set_body_force(self, acceleration=None, pressure_gradient=None,
+                       every: float | None = None) -> None:
+        """Uniform body force on the fluid. Give exactly one of the two, as a
+        vector or as a function of the time t (s) that returns the vector,
+        e.g. ``lambda t: (A * np.cos(omega * t), 0.0)``.
 
         Parameters
         ----------
-        acceleration : sequence of float, optional
+        acceleration : sequence of float or function, optional
             Vector (m/s²), e.g. gravity ``(0, -9.81)``.
-        pressure_gradient : sequence of float, optional
+        pressure_gradient : sequence of float or function, optional
             Vector (Pa/m = N/m³), the pressure drop per metre that the force
             stands for: ``(80, 0)`` drives the flow towards +x like a
             pressure falling by 80 Pa per metre along x (the usual way to
             drive a periodic channel).
+        every : float, optional
+            For a function of time: time (s) between two evaluations, rounded
+            to whole time steps; the force is constant in between, with its
+            value at the middle. Default: every time step.
+
+        Notes
+        -----
+        A force that depends on time is second order in the time step (and in
+        ``every``), on every level of a refined grid. The start velocity is the same whether the function
+        is given before or after :meth:`set_velocity`. Not with
+        ``run_probes``, the adjoint or ``lattiflow.ecs``.
         """
         if (acceleration is None) == (pressure_gradient is None):
             raise ValueError("give exactly one of acceleration (m/s^2) or pressure_gradient (Pa/m)")
-        if acceleration is not None:
-            f = self.units.to_lattice(acceleration, "acceleration")
-        else:
-            f = self.units.to_lattice(pressure_gradient, "force_density")
-        self.solver.body_force = f
+        value, kind = ((acceleration, "acceleration") if acceleration is not None
+                       else (pressure_gradient, "force_density"))
+        if callable(value):
+            def update(step, k):
+                self.solver.body_force = self.units.to_lattice(value(self._force_time(step, k)), kind)
 
-    def set_body_force_field(self, acceleration=None, pressure_gradient=None) -> None:
-        """Steady body force that varies in space, added to the uniform one of
-        :meth:`set_body_force`. Give one of the two; without any the force is
-        removed. Call it before :meth:`set_velocity`.
+            self._set_timed_force("body force", every, update)
+            return
+        self._steady("body force", every)
+        self.solver.body_force = self.units.to_lattice(value, kind)
+
+    def _force_time(self, step, k):
+        """Time (s) of the force for the steps ``step`` to ``step + k``: their
+        middle, counted at the ends of the steps, on every level
+        (docs/source-sponge-guide.md section 1.4); ``step`` itself for k = 0."""
+        return (step + (k + 1) / 2 if k else step) * self.units.dt
+
+    def _steady(self, name, every):
+        """The term ``name`` no longer depends on time."""
+        if every is not None:
+            raise ValueError("every= is for a function of the time t")
+        self.solver._timed.pop(name, None)
+
+    def set_body_force_field(self, acceleration=None, pressure_gradient=None,
+                             every: float | None = None) -> None:
+        """Body force that varies in space, and in time if you like, added to
+        the uniform one of :meth:`set_body_force`. Give one of the two;
+        without any the force is removed. Call it before :meth:`set_velocity`
+        (with a function of time the order does not matter).
 
         Parameters
         ----------
@@ -889,10 +982,20 @@ class Simulation:
             position (m), given arrays, that returns the ``dim`` components,
             evaluated on every level of a refined grid; or an array of shape
             ``(dim, *shape)`` on the fluid cells (on a refined grid the
-            level-0 cells, interpolated linearly in finer ones).
+            level-0 cells, interpolated linearly in finer ones). A function
+            with one more argument, ``f(x, y[, z], t)``, also depends on the
+            time t (s); parameters come from the surrounding code, e.g.
+            ``lambda x, y, t: (A * np.sin(k * y) * np.cos(omega * t), 0.0)``.
         pressure_gradient : function or array, optional
             The same as a force per unit volume (Pa/m = N/m³), see
             :meth:`set_body_force`.
+        every : float, optional
+            For a function of time: time (s) between two evaluations, rounded
+            to whole time steps; the force is constant in between, with its
+            value at the middle. Default: every time step, which is exact to
+            second order but slow on a GPU (the values are computed by NumPy
+            and copied); docs/source-sponge-guide.md has the cost and the
+            error. A uniform force is much cheaper in :meth:`set_body_force`.
 
         Notes
         -----
@@ -905,12 +1008,26 @@ class Simulation:
             raise ValueError("give one of acceleration (m/s^2) or pressure_gradient (Pa/m)")
         value, kind = ((acceleration, "acceleration") if pressure_gradient is None
                        else (pressure_gradient, "force_density"))
+        if callable(value) and self._takes_time(value, kind.replace("_", " ")):
+            def update(step, k):
+                t = self._force_time(step, k)
+                self._put_force_field(self._in_lattice(self._vector_function(
+                    lambda *x: value(*x, t), kind.replace("_", " ")), kind))
+
+            self._set_timed_force("body force field", every, update)
+            return
+        self._steady("body force field", every)
         if callable(value):
             force = self._in_lattice(self._vector_function(value, kind.replace("_", " ")), kind)
         elif value is not None:
             force = self.units.to_lattice(self._pad(value, "a force per cell", lead=(self.dim,)), kind)
         else:
             force = None
+        self._put_force_field(force)
+
+    def _put_force_field(self, force):
+        """Give the solver ``force`` (lattice units: a function of its cell
+        coordinates, an array or None) plus the force that holds the background."""
         if self._hold:
             hold = self._in_lattice(self._hold_force, "acceleration")
             add = force
@@ -955,6 +1072,7 @@ class Simulation:
                                         "velocity")
             self.set_velocity(lambda *pts: self._flow(*pts) + add(*pts))
             return
+        self._restart_timed()
         if callable(velocity):
             f = self._in_lattice(self._vector_function(velocity, "velocity"))
             if not self._refined:
@@ -1150,11 +1268,12 @@ class Simulation:
             targets of :meth:`set_sponge` are values of C';
             ``scalar(i, total=True)`` returns G . x + C'. The gradient stays
             for the whole run.
-        source : float or array, optional
+        source : float, array or function, optional
             Source of the scalar, in the scalar's unit per second: a number
-            (the same rate everywhere) or an array of shape ``shape`` (the
-            rate in each cell). :meth:`set_scalar_source` changes it during
-            a run.
+            (the same rate everywhere), an array of shape ``shape`` (the
+            rate in each cell), or a function ``f(x, y[, z])`` of position
+            (m) or ``f(x, y[, z], t)`` of position and time (s).
+            :meth:`set_scalar_source` changes it during a run.
 
         On a refined grid an array for ``source`` has a value per cell of
         the coarsest level (shape ``shape``).
@@ -1164,7 +1283,7 @@ class Simulation:
             if gradient.shape != (self.dim,) or not _np.all(_np.isfinite(gradient)):
                 raise ValueError(f"background_gradient must be {self.dim} finite numbers, one "
                                  f"per axis, got {background_gradient!r}")
-        if source is not None and _np.ndim(source) != 0 \
+        if source is not None and not callable(source) and _np.ndim(source) != 0 \
                 and _np.shape(source) != self.shape:
             raise ValueError(f"source must be a number or an array of shape {self.shape} (the "
                              f"fluid cells, as coordinates()), got shape {_np.shape(source)}")
@@ -1177,7 +1296,7 @@ class Simulation:
         if background_gradient is not None:
             self._background[i] = gradient
         if background_gradient is not None or source is not None:
-            if source is None or _np.ndim(source) == 0:
+            if source is None or not callable(source) and _np.ndim(source) == 0:
                 self.set_scalar_source(i, rate=0.0 if source is None else float(source))
             else:
                 self.set_scalar_source(i, field=source)
@@ -1311,12 +1430,7 @@ class Simulation:
                     a = (_np.roll(a, 1, axis) + 2 * a + _np.roll(a, -1, axis)) / 4
             return a - a.mean()
 
-        def at(field, pts):
-            """A field of the solver (finest grid) at the level-0 cell coordinates ``pts``."""
-            k = 2 ** (self.levels - 1)
-            return field[(Ellipsis,) + tuple(
-                _np.clip(_np.floor(_np.asarray(q) * k).astype(int), 0, k * n - 1)
-                for q, n in zip(pts, self.solver.shape))]
+        at = self._finest
 
         def on_top(field, noise, size):
             """``field`` of the solver plus the components ``noise``, scaled to ``size``."""
@@ -1338,9 +1452,10 @@ class Simulation:
             curl = [d(a[0], 1), -d(a[0], 0)] if self.dim == 2 else \
                 [d(a[2], 1) - d(a[1], 2), d(a[0], 2) - d(a[2], 0), d(a[1], 0) - d(a[0], 1)]
             rho = self.solver.density()
-            self.solver.set_fields((lambda *pts: at(rho, pts)) if self._refined else rho,
-                                   on_top(self.solver.velocity(), _np.stack(curl),
-                                          float(self.units.to_lattice(sizes[0], "velocity"))))
+            u = on_top(self.solver.velocity(), _np.stack(curl),
+                       float(self.units.to_lattice(sizes[0], "velocity")))
+            self._restart_timed()
+            self.solver.set_fields((lambda *pts: at(rho, pts)) if self._refined else rho, u)
         for i, size in enumerate(sizes[1:]):
             c = self.solver.scalar(i)
             if size:
@@ -1359,7 +1474,7 @@ class Simulation:
         return _np.pad(v, [(0, 0)] * len(lead) + list(self._pads), mode="edge")
 
     def set_scalar_source(self, i: int = 0, rate: float = 0.0, velocity=None,
-                          field=None) -> None:
+                          field=None, every: float | None = None) -> None:
         """Source term of scalar ``i``: dC/dt + u.grad C = diffusivity lap C + Q
         with
 
@@ -1371,14 +1486,22 @@ class Simulation:
         ----------
         i : int
             Index of the scalar.
-        rate : float
-            Uniform source (scalar unit / s).
+        rate : float or function
+            Uniform source (scalar unit / s): a number, or a function of the
+            time t (s).
         velocity : sequence of float, optional
             A vector g (scalar unit / m): the term g . u. It is the effect of
             a uniform background gradient taken out of the scalar: with
             C = Cb + C' and grad Cb = G, the part C' has ``velocity=-G``.
-        field : array, optional
-            Source per cell (scalar unit / s), shape ``shape``.
+        field : array or function, optional
+            Source per cell (scalar unit / s): an array of shape ``shape``, a
+            function ``f(x, y[, z])`` of position (m), given arrays and
+            evaluated on every level of a refined grid, or a function
+            ``f(x, y[, z], t)`` of position and time (s).
+        every : float, optional
+            For a function of time: time (s) between two evaluations, rounded
+            to whole time steps, as in :meth:`set_body_force_field`. Default:
+            every time step.
 
         Notes
         -----
@@ -1394,16 +1517,32 @@ class Simulation:
         g = (0.0,) * self.dim if velocity is None else _np.asarray(velocity, dtype=_np.float64)
         if _np.shape(g) != (self.dim,):
             raise ValueError(f"velocity must be {self.dim} numbers, one per axis, got {velocity!r}")
-        parts = ([f"uniform rate {float(rate):g}"] if rate else []) \
+        timed = callable(rate) or callable(field) and self._takes_time(field, "source field")
+        parts = (["uniform rate, a function of time"] if callable(rate)
+                 else [f"uniform rate {float(rate):g}"] if rate else []) \
             + ([f"velocity term {tuple(float(c) for c in g)}"] if _np.any(g) else []) \
             + (["a rate per cell"] if field is not None else [])
-        self._sources[i] = ", ".join(parts)
         if i in self._background:
             g = g - self._background[i]
-        f = None if field is None else self._pad(field, "source field") * dt
-        # g . u: u in lattice units is u dt/dx, and the term is per step (times dt)
-        self.solver.set_scalar_source(i, rate=float(rate) * dt,
-                                      velocity=[float(c) * dx for c in g], field=f)
+        values = field if field is None or callable(field) \
+            else self._pad(field, "source field") * dt
+
+        def update(step, k):
+            t, f = (step + k / 2) * dt, values  # the middle of the steps
+            if callable(f):
+                f = self._cell_function(
+                    (lambda *x: field(*x, t)) if self._takes_time(field, "source field") else field, dt)
+                f = f if self._refined else self._on_solver_cells(f)
+            # g . u: u in lattice units is u dt/dx, and the term is per step (times dt)
+            self.solver.set_scalar_source(i, rate=float(rate(t) if callable(rate) else rate) * dt,
+                                          velocity=[float(c) * dx for c in g], field=f)
+
+        if timed:
+            self._set_timed(("source", i), every, update)
+        else:
+            self._steady(("source", i), every)
+        update(self.solver.time_step, 0)
+        self._sources[i] = ", ".join(parts)
 
     def sponge_ramp(self, widths, rate: float) -> _np.ndarray:
         """Rate field for :meth:`set_sponge`: layers next to faces of the
