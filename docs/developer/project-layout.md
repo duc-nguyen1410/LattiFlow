@@ -10,6 +10,7 @@ Lattiflow/
 ├── include/lattiflow/geometry.hpp    STL meshes, polygons, rasterisation
 ├── include/lattiflow/detail/         Kokkos kernels and velocity sets (internal)
 ├── src/lattiflow.cpp                 library: Kokkos setup, solver factory
+├── src/uniform_<lattice>.cpp         uniform-grid kernels per lattice
 ├── src/vtk.cpp                       VTK XML ImageData / .pvd writer
 ├── src/mpi.cpp                       MPI domain decomposition of Solver (optional)
 ├── src/refined.cpp                   refined solver factory (dispatch on the lattice)

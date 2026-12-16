@@ -20,6 +20,7 @@ public C++ API (no Kokkos)      include/lattiflow/lattiflow.hpp           Solver
                                 include/lattiflow/vtk.hpp                 VTK output
    │
 library (compiled once)         src/lattiflow.cpp                         Kokkos start/stop, make_solver()
+                                src/uniform_<lattice>.cpp                 uniform kernels, one file per lattice
                                 src/refined*.cpp                          make_refined_solver()
                                 src/geometry.cpp                          STL, rasterisation
                                 src/vtk.cpp                               file writers
@@ -77,8 +78,8 @@ CUDA compiler.
 4. **`include/lattiflow/detail/solver_impl.hpp`**: `KokkosSolver`, the class
    behind `lattiflow::Solver`. Start at `run()` and `run_steps()` (the time
    loop); the rest are setters and getters.
-5. **`src/lattiflow.cpp`**: how `make_solver()` picks the lattice, device and
-   precision (one template instantiation per combination).
+5. **`src/lattiflow.cpp`**: how `make_solver()` picks the lattice; `src/uniform_impl.hpp`
+   picks the device and precision (one template instantiation per combination).
 6. Then, depending on interest: `src/geometry.cpp` + the `add_body()` part of
    `KokkosSolver` (bodies, methods §10–12), `ibm.hpp` (methods §13),
    `spring.hpp` (spring-mounted bodies, methods §13.1),
@@ -241,5 +242,5 @@ feature is used.
   interpolated into the ghost cells before the gradient pass, since
   $\nabla\phi$ and $\nabla^2\phi$ read one neighbour beyond the step stencil.
 - **A new lattice:** add a struct to `stencils.hpp` (the `static_assert`
-  checks it) and an instantiation in `src/lattiflow.cpp`.
+  checks it) and an instantiation like `src/uniform_d3q19.cpp`.
 - Always add a validation test against an exact solution or a benchmark.

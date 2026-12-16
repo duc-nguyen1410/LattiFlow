@@ -62,6 +62,7 @@ endif()
 # --- core library ------------------------------------------------------------
 # Only src/ sees Kokkos; the public headers in include/lattiflow/ are plain C++.
 add_library(lattiflow STATIC src/lattiflow.cpp src/vtk.cpp src/geometry.cpp src/refined.cpp
+            src/uniform_d2q9.cpp src/uniform_d3q19.cpp src/uniform_d3q27.cpp
             src/refined_d2q9.cpp src/refined_d3q19.cpp src/refined_d3q27.cpp)
 add_library(lattiflow::lattiflow ALIAS lattiflow)
 target_include_directories(lattiflow PUBLIC
