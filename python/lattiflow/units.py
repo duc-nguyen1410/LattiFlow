@@ -16,15 +16,14 @@ This module puts a front end over it::
 - :class:`Units` holds the conversion (cell size, time step, density) and
   checks the lattice velocity and the relaxation time.
 - :class:`Simulation` builds a uniform :class:`Solver` and wraps, in physical
-  units: the boundaries on the faces of the box, a uniform body force, the
-  initial velocity, static bodies, passive scalars, ``run`` and the velocity,
-  pressure, density, scalar and force getters.
+  units: the boundaries on the faces of the box, body forces, the initial
+  velocity, resting, moving and spring-mounted bodies, scalars, ``run`` and
+  the velocity, pressure, density, scalar and force getters.
 
 A refined grid is the same set-up plus ``refine=[(lower, upper, level), ...]``
 (boxes in metres).
 
-Not covered: moving and spring-mounted bodies, inlet profiles,
-two-phase flow, porous zones, the adjoint and exact coherent structures.
+Not covered: inlet profiles, two-phase flow, porous zones, the adjoint and exact coherent structures.
 Reach them through ``Simulation.solver``, the ordinary
 :class:`Solver`, in lattice units; ``Simulation.units`` converts the values.
 Guide: docs/units-guide.md; derivation: docs/lbm-guide.md section 6.
@@ -452,16 +451,33 @@ class Simulation:
     def _vector_function(self, f, what):
         """``f(x, y[, z])`` in metres as a function that returns one array
         ``(dim, *shape of x)``; positions outside the domain count as on its face."""
-        upper = [lo + s for lo, s in zip(self.lower, self.size)]
-
         def fn(*pts):
-            pts = [p if per else _np.clip(p, lo, up)
-                   for p, per, lo, up in zip(pts, self.periodic, self.lower, upper)]
+            pts = self._inside(pts)
             v = f(*pts)
             if len(v) != self.dim:
                 raise ValueError(f"{what} must return {self.dim} components, got {len(v)}")
             return _np.stack([_np.broadcast_to(_np.asarray(c, dtype=_np.float64),
                                                _np.shape(pts[0])) for c in v])
+
+        return fn
+
+    def _inside(self, pts):
+        """Positions (m), those outside a face of the domain moved onto it."""
+        return [p if per else _np.clip(p, lo, lo + s)
+                for p, per, lo, s in zip(pts, self.periodic, self.lower, self.size)]
+
+    def _in_metres(self, pts):
+        """The solver's cell coordinates as positions (m) in the domain."""
+        return [lo + (_np.asarray(q) - o) * self.units.dx
+                for q, lo, o in zip(pts, self.lower, self.origin)]
+
+    def _cell_function(self, f, factor: float = 1.0):
+        """``factor f(x, y[, z])``, one number per point and f in metres, as a
+        function of the solver's cell coordinates; positions outside the
+        domain count as on its face."""
+        def fn(*pts):
+            v = factor * _np.asarray(f(*self._inside(self._in_metres(pts))), dtype=_np.float64)
+            return _np.broadcast_to(v, _np.shape(pts[0]))
 
         return fn
 
@@ -483,9 +499,7 @@ class Simulation:
     def _in_lattice(self, f, kind="velocity"):
         """A function of metres (a velocity, or another ``kind`` of
         :meth:`Units.to_lattice`) as one of the solver's cell coordinates."""
-        return lambda *pts: self.units.to_lattice(
-            f(*(lo + (_np.asarray(q) - o) * self.units.dx
-                for q, lo, o in zip(pts, self.lower, self.origin))), kind)
+        return lambda *pts: self.units.to_lattice(f(*self._in_metres(pts)), kind)
 
     def _on_solver_cells(self, f):
         """A function of the solver's cell coordinates at its (level-0) cell centres."""
@@ -955,11 +969,14 @@ class Simulation:
         full[(slice(None),) + self._inner] = v
         self.solver.set_fields(1.0, full)
 
-    def add_geometry(self, shape, scale: float = 1.0, offset=0.0, method: str = "auto") -> int:
-        """Add a resting solid body and return its id (for :meth:`force`).
+    def add_geometry(self, shape, scale: float = 1.0, offset=0.0, method: str = "auto",
+                     velocity=None, angular_velocity=None, spring=None) -> int:
+        """Add a solid body and return its id (for :meth:`force`). It rests,
+        moves as prescribed (``velocity``, ``angular_velocity``) or hangs on a
+        spring and moves under the force of the fluid (``spring``).
 
-        Call after :meth:`set_boundary`. Moving bodies: ``solver.add_geometry``.
-        The same call was named ``add_body`` before; that name still works.
+        Call after :meth:`set_boundary`. The same call was named ``add_body``
+        before; that name still works.
 
         On a refined grid the methods are the same and "auto" is
         "interpolated" too: the wall distances come from the shape with the
@@ -968,7 +985,9 @@ class Simulation:
         other levels (with "ibm": 3 cells); the first run reports the place
         otherwise. Put the finest level around the body, or use "staircase",
         which may cross a level edge along the cell faces. On a refined grid
-        add the bodies before the first run.
+        add the bodies before the first run. The level around a moving body
+        must cover its whole path (the run stops otherwise and names the
+        place in level-0 cells of ``solver``).
 
         Parameters
         ----------
@@ -985,16 +1004,102 @@ class Simulation:
             Shift (m), a number or one value per axis.
         method : str
             "auto" (= "interpolated": wall at its exact position),
-            "staircase" or "ibm", as in :meth:`Solver.add_geometry`.
+            "staircase" or "ibm", as in :meth:`Solver.add_geometry`. A moving
+            body is always "ibm" (markers on the surface force the fluid).
+        velocity : sequence of float, optional
+            Velocity of the body (m/s), constant until
+            :meth:`set_body_motion` changes it. Along a free axis of
+            ``spring``: the velocity at the start.
+        angular_velocity : float or sequence of 3 floats, optional
+            Rotation about the centre of the body (rad/s), positive
+            counter-clockwise in 2D; a vector in 3D.
+        spring : dict, optional
+            Mounts the body on a spring: along its free axes it obeys
+            ``m x'' + c x' + k x = F`` with x the displacement from where it
+            was added and F the force of the fluid. In 2D a body stands for a
+            cylinder, and m, c, k and F are per metre of depth. Keys:
+
+            - ``mass`` m (3D: kg; 2D: kg/m), or ``mass_ratio``, m over the
+              mass of the fluid that the body displaces;
+            - ``stiffness`` k (3D: N/m; 2D: N/m per metre of depth = N/m²),
+              or ``reduced_velocity`` ``U / (f_n D)`` with the flow speed
+              ``U`` (m/s) and the size ``D`` (m), ``f_n = sqrt(k/m) / (2 pi)``;
+            - ``damping``, the ratio ``c / (2 sqrt(k m))`` (no unit), or
+              ``damping_coefficient`` c (3D: kg/s; 2D: kg/(m s)), which needs
+              ``mass`` and ``stiffness``. Default: no damping;
+            - ``dof``: the free axes, "y" (default), "x", "xy", ...
+
+            The motion is returned by :meth:`body_history`. Light bodies
+            (mass ratio about 1 and below) can be unstable:
+            docs/methods.md section 13.1.
         """
         dx = self.units.dx
+        motion = {}
+        if velocity is not None or angular_velocity is not None:
+            motion = self._motion(velocity, angular_velocity)
+        if spring is not None:
+            motion["spring"] = self._spring(spring)
         off = _np.broadcast_to(_np.asarray(offset, dtype=_np.float64), (self.dim,))
         self._bodies = True
         return self.solver.add_geometry(shape, scale=scale / dx,
                                         offset=list((off - self.lower) / dx + self.origin),
-                                        method=method)
+                                        method=method, **motion)
 
     add_body = add_geometry  # the earlier name of the same call
+
+    def _motion(self, velocity, angular_velocity):
+        """``velocity`` (m/s) and ``angular_velocity`` (rad/s) per time step of the solver."""
+        return {"velocity": None if velocity is None
+                else self.units.to_lattice(velocity, "velocity"),
+                "angular_velocity": None if angular_velocity is None
+                else _np.asarray(angular_velocity, dtype=_np.float64)[()] * self.units.dt}
+
+    def _spring(self, spring):
+        """The ``spring`` of :meth:`add_geometry` in lattice units."""
+        sp, u = dict(spring), self.units
+        mass = u.rho0 * u.dx ** self.dim  # kg, 2D: kg per metre of depth
+        c = sp.pop("damping_coefficient", None)
+        if c is not None:
+            if "damping" in sp or not (sp.get("mass", 0) > 0 and sp.get("stiffness", 0) > 0):
+                raise ValueError("spring: 'damping_coefficient' needs 'mass' and 'stiffness' "
+                                 "(both > 0) and takes the place of 'damping', the ratio")
+            sp["damping"] = float(c) / (2 * _math.sqrt(sp["mass"] * sp["stiffness"]))
+        for key, unit in (("mass", mass), ("stiffness", mass / u.dt**2),
+                          ("U", u.factor("velocity")), ("D", u.dx)):
+            if key in sp:
+                sp[key] = float(sp[key]) / unit
+        return sp
+
+    def set_body_motion(self, id: int, velocity=None, angular_velocity=None) -> None:
+        """Change the prescribed motion of body ``id``: ``velocity`` (m/s) and
+        ``angular_velocity`` (rad/s) as in :meth:`add_geometry`, constant until
+        the next call. What is left out becomes 0."""
+        self.solver.set_body_motion(id, **self._motion(velocity, angular_velocity))
+
+    def body_position(self, id: int) -> _np.ndarray:
+        """Centre (m) of a body of method "ibm" (every moving body) now, in the
+        coordinates of the domain; it is not wrapped on a periodic axis."""
+        return _np.array(self._in_metres(self.solver.body_position(id)))
+
+    def body_history(self, id: int, clear: bool = False) -> dict:
+        """Motion of a spring-mounted body, one row per time step since it was
+        added (or since the last ``clear=True``), as a dict of arrays:
+
+        - ``time`` (s), shape ``(steps,)``: the end of each step;
+        - ``displacement`` (m) from where the body was added and
+          ``velocity`` (m/s) at that time, shape ``(steps, dim)``;
+        - ``force`` of the fluid on the body during the step, in N (3D) or
+          N per metre of depth (2D), the unit of :meth:`force`.
+
+        On a refined grid a time step is that of the coarsest level and the
+        force is its mean over the step.
+        """
+        h, u = self.solver.body_history(id, clear), self.units
+        n = len(h["force"])
+        return {"time": (self.solver.time_step - n + 1 + _np.arange(n)) * u.dt,
+                "displacement": u.to_physical(h["displacement"], "length"),
+                "velocity": u.to_physical(h["velocity"], "velocity"),
+                "force": u.to_physical(h["force"], self._force_unit)}
 
     # ---- scalars -----------------------------------------------------------------
     def add_scalar(self, diffusivity: float, initial: float = 0.0,
@@ -1113,9 +1218,17 @@ class Simulation:
         return int(i)
 
     def set_scalar(self, values, i: int = 0) -> None:
-        """Set scalar ``i``: one number for all cells, or an array of shape
-        ``shape``. The same argument order as :meth:`Solver.set_scalar`."""
+        """Set scalar ``i``: one number for all cells, an array of shape
+        ``shape`` (on a refined grid the level-0 cells, as
+        ``coordinates(level=0)``: finer cells take the value of the level-0
+        cell that holds them), or a function ``f(x, y[, z])`` of position (m),
+        given arrays, e.g. ``lambda x, y: 1.0 - y``, evaluated on every level.
+        The same argument order as :meth:`Solver.set_scalar`."""
         i = self._scalar_index(i)
+        if callable(values):
+            f = self._cell_function(values)
+            self.solver.set_scalar(f if self._refined else self._on_solver_cells(f), i)
+            return
         if _np.ndim(values) == 0:
             self.solver.set_scalar(float(values), i)
             return
@@ -1357,7 +1470,9 @@ class Simulation:
         ``solver.boundary_force`` (lattice units).
         """
         f, _ = self.solver.boundary_force(id)
-        return self.units.to_physical(f, "force" if self.dim == 3 else "force_per_length")
+        return self.units.to_physical(f, self._force_unit)
+
+    _force_unit = property(lambda self: "force" if self.dim == 3 else "force_per_length")
 
     # ---- running and results -----------------------------------------------------
     def run(self, time: float | None = None, steps: int | None = None) -> "Simulation":
