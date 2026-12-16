@@ -25,7 +25,7 @@ print(report)
 ```text
 Preflight: 1 warning(s), 3 note(s)
   warning [tau] relaxation time tau = 0.505 is closer to 0.5 than 0.51: the run can become unstable
-          fix: use more cells or a higher lattice velocity (both raise tau), or collision='trt', or smagorinsky=0.17
+          fix: use more cells or a higher lattice velocity (both raise tau), or collision='hrr', or smagorinsky=0.17
   note    [mach] largest speed 0.08 (Mach 0.14) is above Mach 0.1: the compressibility error grows like the Mach number squared
           fix: lower the lattice velocity (0.05 is a good value): a smaller time step
   note    [memory] the solver holds 5800000 bytes (5.5 MiB) on the cpu (8 threads) (D2Q9, double precision, 0 scalar(s))

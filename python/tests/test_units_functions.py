@@ -197,6 +197,11 @@ def test_errors_of_functions():
     sim.set_body_force(lambda t: (1.0, 0.0))
     with pytest.raises(NotImplementedError, match="call run and probe in turn"):
         sim.solver.run_probes(2, [(1, 1)])
+    with pytest.raises(NotImplementedError, match="depends on time"):
+        sim.solver.unsteady_adjoint(steps=2)
+    from lattiflow import ecs
+    with pytest.raises(NotImplementedError, match="depends on time"):
+        ecs.FlowMap(sim.solver)
 
 
 def test_immersed_body_with_an_oscillating_force():

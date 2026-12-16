@@ -161,6 +161,9 @@ class FlowMap:
             raise NotImplementedError(
                 "lattiflow.ecs does not support a solver with scalar source terms "
                 "(set_scalar_source) or a sponge layer that relaxes a scalar (set_sponge) yet")
+        if getattr(solver, "_timed", None) or getattr(solver, "_amplitudes", None):
+            raise NotImplementedError("lattiflow.ecs needs equations that do not change in time: the "
+                                      "solver has a force, a source or an inlet that depends on time")
         self.solver = solver
         self.fields = [-1] + list(range(solver.num_scalars))
 

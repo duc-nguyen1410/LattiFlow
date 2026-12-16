@@ -94,6 +94,7 @@ says so.
 | no slip | `sim.set_boundary("y-", "wall")` |
 | moving wall | `sim.set_boundary("y+", "wall", velocity=(U, 0))` |
 | stress-free wall (free slip, symmetry plane), no flow through | `sim.set_boundary("y-", "free_slip")`; `"stress_free"` and `"symmetry"` are other names for it |
+| wall moving or heated in time | `sim.set_boundary("y-", "wall", velocity=lambda t: (U * np.cos(w * t), 0), scalar={"T": lambda t: np.sin(w * t)})`; the same for inlets ([units guide](../units-guide.md#walls-inlets-and-bodies-that-depend-on-time)) |
 | slip length | `sim.set_boundary("y-", "partial_slip", slip_length=b)` |
 | given velocity (inlet) | `sim.set_boundary("x-", "velocity", velocity=(U, 0))` |
 | given pressure | `sim.set_boundary("x+", "pressure", pressure=0.0)` |

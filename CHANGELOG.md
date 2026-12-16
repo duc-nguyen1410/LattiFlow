@@ -42,6 +42,10 @@ All notable changes to Lattiflow are listed here. The format follows
   sources also as functions of position. Evaluated every time step or at the interval `every=`;
   second order in time, no offset from an oscillating force, the same result after a restart. Test:
   `python/tests/test_units_functions.py`.
+- Walls, inlets and prescribed body motion as functions of time in `Simulation`, on uniform and
+  refined grids: `set_boundary(velocity=f(t), pressure=f(t), scalar={"T": f(t)})`, an inlet profile
+  `velocity=f(x, y[, z], t)`, `add_geometry` and `set_body_motion` with `velocity=f(t)` and
+  `angular_velocity=f(t)`. Test: `python/tests/test_units_time_walls.py`.
 - Moving and spring-mounted bodies in `Simulation`, on uniform and refined grids:
   `add_geometry(..., velocity=, angular_velocity=, spring=dict(mass=, stiffness=,
   damping_coefficient=, dof=))`, `set_body_motion`, `body_position` and `body_history` with SI units
@@ -329,6 +333,12 @@ All notable changes to Lattiflow are listed here. The format follows
     every frame. `adjoint_bend.py --gif` animates the optimization, one frame per iteration. It needs matplotlib and Pillow. The examples page shows these animations.
 
 ### Fixed
+- Refined grids: at the start with a body force, a drag, a rotation or a scalar source, the cells next
+  to a level edge got a kick in the first step (known issue 25). Test:
+  `python/tests/test_refined_start.py`.
+- `run_probes`, `unsteady_adjoint` and `lattiflow.ecs` raise an error when a term or a boundary depends
+  on time; they held its last value without a message. The warning of a low relaxation time names
+  `collision='hrr'` first.
 - A `free_slip` or `partial_slip` face holds the scalar value it is given, for example the temperature
   of a heated wall; the value was ignored without a message and the face was insulated. Test:
   `python/tests/test_slip_wall_scalar.py`.

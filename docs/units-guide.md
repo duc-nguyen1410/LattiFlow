@@ -325,6 +325,81 @@ level, and every level gets the value of the same time. Functions of time do not
 work with `run_probes`, the adjoint or `lattiflow.ecs`, and a force field not
 with immersed bodies on a refined grid (there `set_body_force(f(t))` does).
 
+### Walls, inlets and bodies that depend on time
+
+The values of a face and the motion of a body can be functions of the time too:
+
+| Call | Function | Returns |
+|---|---|---|
+| `set_boundary(face, "wall", velocity=f)`, also for an inlet | `f(t)` | a vector |
+| `set_boundary(face, "velocity", velocity=f)` (inlet profile) | `f(x, y[, z])` or `f(x, y[, z], t)` | one array or number per component |
+| `set_boundary(face, ..., scalar={"T": f})`, value, flux or surroundings (`scalar_bc`) | `f(t)` | a number |
+| `set_boundary(face, "pressure", pressure=f)` | `f(t)` | a number |
+| `add_geometry(shape, velocity=f, angular_velocity=g)`, `set_body_motion(id, ...)` | `f(t)`, `g(t)` | a vector; a number (3D: a vector) |
+
+A value on a wall is uniform along the face. The motion of a body is given as its
+velocity, the time derivative of its path.
+
+A shear flow whose strength changes in time, U = S(t) y, with a lower wall whose
+temperature oscillates. The walls move with the shear, and the force dU/dt keeps
+the fluid between them in step (for a curved profile U(y, t) the force is
+dU/dt − ν d²U/dy²):
+
+```python
+import numpy as np
+import lattiflow as lf
+
+nu, kappa, omega = 0.02, 0.02, 2 * np.pi / 5             # viscosity, diffusivity, frequency
+S = lambda t: 1.0 + 0.5 * np.sin(omega * t)              # shear rate
+dSdt = lambda t: 0.5 * omega * np.cos(omega * t)
+
+sim = lf.Simulation(x=(0, 1), y=(-0.5, 0.5), ref_length=1.0, cells=32, ref_velocity=0.75,
+                    viscosity=nu, density=1.0, periodic=(True, False))
+sim.add_scalar(kappa, name="T")
+sim.set_boundary("y-", "wall", velocity=lambda t: (-0.5 * S(t), 0.0),
+                 scalar={"T": lambda t: np.sin(omega * t)})
+sim.set_boundary("y+", "wall", velocity=lambda t: (0.5 * S(t), 0.0), scalar={"T": 0.0})
+sim.set_body_force_field(acceleration=lambda x, y, t: (dSdt(t) * y, 0.0))
+sim.set_velocity(lambda x, y: (S(0.0) * y, 0.0))
+sim.run(time=21.25)                                      # sin(omega t) = 1
+
+x, y = sim.coordinates()
+error = np.abs(sim["u"][0] - S(sim.time) * y).max()
+print(f"t = {sim.time:.2f}: shear rate {S(sim.time):.2f}, velocity error {error:.1e}, "
+      f"T next to the lower wall {sim['T'][0, 0]:.2f}")
+```
+
+```text
+t = 21.25: shear rate 1.50, velocity error 2.0e-07, T next to the lower wall 0.91
+```
+
+A cylinder that moves up and down and turns to and fro in fluid at rest:
+
+```python
+import numpy as np
+import lattiflow as lf
+
+A, omega = 0.3, 2 * np.pi / 2                            # amplitude, frequency
+sim = lf.Simulation(x=(-2, 2), y=(-2, 2), ref_length=1.0, cells=16, ref_velocity=A * omega,
+                    viscosity=0.05, density=1.0)
+cylinder = sim.add_geometry(lf.circle((0.0, 0.0), 0.5), method="ibm",
+                            velocity=lambda t: (0.0, A * omega * np.cos(omega * t)),
+                            angular_velocity=lambda t: 0.5 * np.sin(omega * t))
+sim.run(time=4.5)
+print(f"t = {sim.time:.2f}: y = {sim.body_position(cylinder)[1]:.3f}, "
+      f"path A sin(omega t) = {A * np.sin(omega * sim.time):.3f}")
+```
+
+```text
+t = 4.50: y = 0.300, path A sin(omega t) = 0.300
+```
+
+These functions are evaluated at the middle of every time step (faces: or every
+`every=` seconds). A value that is uniform on a face costs little; an inlet
+profile in time is computed by NumPy each time. `set_body_motion` or
+`set_boundary` with constant values ends the dependence on time. A body on a
+spring takes no function: the fluid moves it.
+
 ### Scalars
 
 A scalar is a field carried by the flow that also diffuses: temperature, a

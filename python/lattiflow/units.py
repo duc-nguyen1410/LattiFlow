@@ -239,8 +239,8 @@ class Units:
                 _warnings.warn(
                     f"relaxation time tau = {tau:.5g} is closer to 0.5 than {self.TAU_WARN}: "
                     f"the run can become unstable. Use more cells or a higher lattice_velocity "
-                    f"(both raise tau), or a collision model made for this (collision='trt' or "
-                    f"'hrr', or smagorinsky=0.17).", UnitsWarning, stacklevel=3)
+                    f"(both raise tau), or a collision model made for this (collision='hrr', "
+                    f"or smagorinsky=0.17).", UnitsWarning, stacklevel=3)
             elif tau > self.TAU_LARGE:
                 _warnings.warn(
                     f"relaxation time tau = {tau:.4g} is above {self.TAU_LARGE:g}: the result "
@@ -509,6 +509,17 @@ class Simulation:
             raise ValueError(f"{what}: a function of time takes all {self.dim} coordinates and "
                              f"then t, got f({', '.join(need)})")
         return len(need) == self.dim + 1
+
+    @staticmethod
+    def _only_time(f):
+        """Whether the function ``f`` takes one argument, the time."""
+        try:
+            p = _inspect.signature(f).parameters.values()
+        except (TypeError, ValueError):  # no signature (some compiled functions)
+            return False
+        need = [q for q in p if q.kind in (q.POSITIONAL_ONLY, q.POSITIONAL_OR_KEYWORD)]
+        return (sum(q.default is q.empty for q in need) == 1 and
+                not any(q.kind == q.VAR_POSITIONAL for q in p))
 
     def _set_timed(self, name, every, update):
         """Keep a term that depends on time up to date during the run.
@@ -799,8 +810,14 @@ class Simulation:
 
     def set_boundary(self, face: str, kind: str = "wall", velocity=None,
                      pressure: float = 0.0, slip_length: float = 0.0,
-                     scalar=None, scalar_bc="auto", scalar_transfer=None) -> int:
+                     scalar=None, scalar_bc="auto", scalar_transfer=None,
+                     every: float | None = None) -> int:
         """Set what one face of the box does; returns the boundary id.
+
+        ``velocity``, ``pressure`` and the values in ``scalar`` can be
+        functions of the time t (s): an oscillating wall is
+        ``velocity=lambda t: (U * np.cos(omega * t), 0.0)``, a wall whose
+        temperature changes ``scalar={"T": lambda t: 1.0 + 0.1 * np.sin(omega * t)}``.
 
         Where two faces meet, walls take the edge cells. Call before
         :meth:`add_geometry`. Calling again for the same face sets it anew
@@ -819,15 +836,17 @@ class Simulation:
         velocity : sequence of float, optional
             Velocity vector (m/s) of an inlet or a moving wall. Default 0;
             for an inlet of a simulation with ``background_velocity``, that
-            profile.
-        pressure : float
+            profile. Or a function that returns the vector: ``f(t)`` of the
+            time (s); for an inlet also a profile ``f(x, y[, z])`` of the
+            position (m), given arrays, or ``f(x, y[, z], t)`` of both.
+        pressure : float or function of t
             Pressure of a "pressure", "pressure_extrapolated" or "outflow"
             face (Pa), relative to the
             reference pressure p0 (the pressure where the density is
             ``density``). Default 0.
         slip_length : float
             Slip length of "partial_slip" (m).
-        scalar : float or sequence, optional
+        scalar : float, function of t, or sequence of these, optional
             Value of the scalar on the face, in the scalar's own unit (K,
             kg/m³, ...; scalars are not rescaled). One number is for scalar
             0; with several scalars give the value by name, e.g.
@@ -861,6 +880,11 @@ class Simulation:
             transfer coefficient in W/(m² K) divided by rho c_p). One number
             for all scalars, or one entry per scalar (None or 0 where the
             scalar has no "robin" rule). Required with "robin".
+        every : float, optional
+            For a function of time: time (s) between two evaluations, rounded
+            to whole time steps. Default: every time step, at its middle (a
+            profile ``f(x, y[, z], t)`` is slow then: NumPy computes it and it
+            is copied to the solver).
 
         Conversion of "flux" and "robin": the solver adds the lattice flux
         ``q_l`` to a cell next to the face in every step, per face of the
@@ -880,28 +904,50 @@ class Simulation:
             scalar = self._per_scalar(scalar)
             scalar_bc = self._per_scalar(scalar_bc, "auto")
             scalar_transfer = self._per_scalar(scalar_transfer)
-        if scalar_transfer is not None or not set(
-                [scalar_bc] if isinstance(scalar_bc, str) else scalar_bc).isdisjoint(
-                    ("flux", "robin")):
-            scalar, scalar_bc, scalar_transfer = self._flux_robin(scalar, scalar_bc,
-                                                                  scalar_transfer)
+        flux = scalar_transfer is not None or not set(
+            [scalar_bc] if isinstance(scalar_bc, str) else scalar_bc).isdisjoint(("flux", "robin"))
         if self._bodies:
             raise RuntimeError("set the boundaries before adding bodies (setting the "
                                "boundary cells removes the bodies)")
-        u = self.units
-        args = dict(kind=kind,
-                    velocity=u.to_lattice(velocity, "velocity") if velocity is not None
-                    else self._in_lattice(self._flow) if kind.lower() in ("velocity", "inlet") and self._flow
-                    else [0.0] * self.dim,
-                    density=float(u.lattice_density(pressure)),
-                    slip_length=slip_length / u.dx, scalar=scalar, scalar_bc=scalar_bc)
-        if scalar_transfer is not None:
-            args["scalar_transfer"] = scalar_transfer
+        u, inlet = self.units, kind.lower() in ("velocity", "inlet")
+        profile = callable(velocity) and not self._only_time(velocity)
+        if profile and not inlet:
+            raise ValueError(f"a velocity that varies along the face is for an inlet (kind "
+                             f"'velocity'), not for '{kind}'")
+        moving = profile and self._takes_time(velocity, "velocity")
+        several = isinstance(scalar, (list, tuple, _np.ndarray))
+        timed = (moving or callable(velocity) and not profile or callable(pressure)
+                 or any(callable(v) for v in (scalar if several else [scalar])))
+
+        def arguments(t):
+            """The arguments for the solver with the values at time t (s)."""
+            def at(v):
+                return v(t) if callable(v) else v
+            values, bcs, transfer = [at(v) for v in scalar] if several else at(scalar), scalar_bc, None
+            if flux:
+                values, bcs, transfer = self._flux_robin(values, scalar_bc, scalar_transfer)
+            if profile:
+                v = self._in_lattice(self._vector_function(
+                    (lambda *x: velocity(*x, t)) if moving else velocity, "velocity"))
+            elif velocity is not None:
+                v = u.to_lattice(at(velocity), "velocity")
+            else:
+                v = self._in_lattice(self._flow) if inlet and self._flow else [0.0] * self.dim
+            args = dict(kind=kind, velocity=v, density=float(u.lattice_density(at(pressure))),
+                        slip_length=slip_length / u.dx, scalar=values, scalar_bc=bcs)
+            return args if transfer is None else dict(args, scalar_transfer=transfer)
+
+        args = arguments(self.solver.time_step * u.dt)
+        if not timed:
+            self._steady(("boundary", face), every)
         if face in self._faces:
             id = self._faces[face][0]
             self.solver.update_boundary(id, **args)
         else:
             id = self.solver.add_boundary(**args)
+        if timed:  # the fluid meets the face in the middle of a step
+            self._set_timed(("boundary", face), every, lambda step, k: self.solver.update_boundary(
+                id, **arguments((step + k / 2) * u.dt)))
         self._faces[face] = (id, kind.lower())
         self._paint()
         return id
@@ -1152,13 +1198,16 @@ class Simulation:
             "auto" (= "interpolated": wall at its exact position),
             "staircase" or "ibm", as in :meth:`Solver.add_geometry`. A moving
             body is always "ibm" (markers on the surface force the fluid).
-        velocity : sequence of float, optional
+        velocity : sequence of float or function of t, optional
             Velocity of the body (m/s), constant until
-            :meth:`set_body_motion` changes it. Along a free axis of
-            ``spring``: the velocity at the start.
-        angular_velocity : float or sequence of 3 floats, optional
+            :meth:`set_body_motion` changes it, or a function ``f(t)`` of the
+            time (s) that returns it, e.g.
+            ``lambda t: (0.0, A * omega * np.cos(omega * t))`` for the
+            displacement ``A sin(omega t)``. Along a free axis of
+            ``spring``: the velocity at the start, no function.
+        angular_velocity : float, sequence of 3 floats or function of t, optional
             Rotation about the centre of the body (rad/s), positive
-            counter-clockwise in 2D; a vector in 3D.
+            counter-clockwise in 2D; a vector in 3D; or a function ``f(t)``.
         spring : dict, optional
             Mounts the body on a spring: along its free axes it obeys
             ``m x'' + c x' + k x = F`` with x the displacement from where it
@@ -1180,25 +1229,32 @@ class Simulation:
             docs/methods.md section 13.1.
         """
         dx = self.units.dx
-        motion = {}
+        motion, timed = {}, callable(velocity) or callable(angular_velocity)
+        if timed and spring is not None:
+            raise ValueError("a body on a spring takes the velocity at the start, not a function")
         if velocity is not None or angular_velocity is not None:
             motion = self._motion(velocity, angular_velocity)
         if spring is not None:
             motion["spring"] = self._spring(spring)
         off = _np.broadcast_to(_np.asarray(offset, dtype=_np.float64), (self.dim,))
         self._bodies = True
-        return self.solver.add_geometry(shape, scale=scale / dx,
-                                        offset=list((off - self.lower) / dx + self.origin),
-                                        method=method, **motion)
+        id = self.solver.add_geometry(shape, scale=scale / dx,
+                                      offset=list((off - self.lower) / dx + self.origin),
+                                      method=method, **motion)
+        if timed:
+            self.set_body_motion(id, velocity, angular_velocity)
+        return id
 
     add_body = add_geometry  # the earlier name of the same call
 
-    def _motion(self, velocity, angular_velocity):
-        """``velocity`` (m/s) and ``angular_velocity`` (rad/s) per time step of the solver."""
-        return {"velocity": None if velocity is None
-                else self.units.to_lattice(velocity, "velocity"),
-                "angular_velocity": None if angular_velocity is None
-                else _np.asarray(angular_velocity, dtype=_np.float64)[()] * self.units.dt}
+    def _motion(self, velocity, angular_velocity, t=None):
+        """``velocity`` (m/s) and ``angular_velocity`` (rad/s) per time step of
+        the solver; functions of time at ``t`` (s), default now."""
+        t = self.time if t is None else t
+        v, w = (f(t) if callable(f) else f for f in (velocity, angular_velocity))
+        return {"velocity": None if v is None else self.units.to_lattice(v, "velocity"),
+                "angular_velocity": None if w is None
+                else _np.asarray(w, dtype=_np.float64)[()] * self.units.dt}
 
     def _spring(self, spring):
         """The ``spring`` of :meth:`add_geometry` in lattice units."""
@@ -1219,17 +1275,24 @@ class Simulation:
     def set_body_motion(self, id: int, velocity=None, angular_velocity=None) -> None:
         """Change the prescribed motion of body ``id``: ``velocity`` (m/s) and
         ``angular_velocity`` (rad/s) as in :meth:`add_geometry`, constant until
-        the next call. What is left out becomes 0."""
+        the next call or functions ``f(t)`` of the time (s), evaluated at the
+        middle of every time step. What is left out becomes 0."""
+        if callable(velocity) or callable(angular_velocity):
+            self._set_timed(("body", id), None, lambda step, k: self.solver.set_body_motion(
+                id, **self._motion(velocity, angular_velocity, (step + k / 2) * self.units.dt)))
+        else:
+            self._steady(("body", id), None)
         self.solver.set_body_motion(id, **self._motion(velocity, angular_velocity))
 
     def body_position(self, id: int) -> _np.ndarray:
-        """Centre (m) of a body of method "ibm" (every moving body) now, in the
+        """Centre (m) of the body ``id`` (from :meth:`add_geometry`; method "ibm",
+        as every moving body) now, in the
         coordinates of the domain; it is not wrapped on a periodic axis."""
         return _np.array(self._in_metres(self.solver.body_position(id)))
 
     def body_history(self, id: int, clear: bool = False) -> dict:
-        """Motion of a spring-mounted body, one row per time step since it was
-        added (or since the last ``clear=True``), as a dict of arrays:
+        """Motion of the spring-mounted body ``id`` (from :meth:`add_geometry`),
+        one row per time step since it was added (or since the last ``clear=True``), as a dict of arrays:
 
         - ``time`` (s), shape ``(steps,)``: the end of each step;
         - ``displacement`` (m) from where the body was added and
@@ -1405,7 +1468,7 @@ class Simulation:
         return getattr(self, _FIELDS[name])() if name in _FIELDS else self.scalar(name)
 
     def set_scalar(self, values, i: int | str = 0) -> None:
-        """Set scalar ``i`` (its number or its name): one number for all cells,
+        """Set scalar ``i`` (its number or its name) to ``values``: one number for all cells,
         an array of shape ``shape`` (on a refined grid the level-0 cells, as
         ``coordinates(level=0)``: finer cells take the value of the level-0
         cell that holds them), or a function ``f(x, y[, z])`` of position (m),

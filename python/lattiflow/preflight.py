@@ -138,7 +138,7 @@ def check(sim, steps: int | None = None, show: bool = False) -> Report:
     tau_max = sim.tau(max(sim.num_levels - 1, 0)) if refined else tau
     plain = sim.collision == "bgk" and not sim.smagorinsky
     fix = ("use more cells or a higher lattice velocity (both raise tau)"
-           + (", or collision='trt', or smagorinsky=0.17" if plain else ""))
+           + (", or collision='hrr', or smagorinsky=0.17" if plain else ""))
     if tau < TAU_WARN:
         add("warning" if plain else "note", "tau", tau,
             f"relaxation time tau = {tau:.5g} is closer to 0.5 than {TAU_WARN}: "

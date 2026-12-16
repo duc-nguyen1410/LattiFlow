@@ -350,6 +350,13 @@ class RefinedKokkosSolver final : public RefinedSolver {
         }
       Kokkos::deep_copy(dst, h);
     }
+    for (int L = 0; L <= M; ++L) {  // the interface records are pulled from the old buffer
+      const Level& l = levels_[L];
+      if (which < 0)
+        Kokkos::deep_copy(l.old, l.cur);
+      else
+        Kokkos::deep_copy(l.sc[which].h_old, l.sc[which].h);
+    }
     if (which < 0) {
       state_force_ = buoyancy();  // the outputs read f* with the force set now
       sync_sponge_state();
@@ -440,7 +447,9 @@ class RefinedKokkosSolver final : public RefinedSolver {
 
   // Both population buffers of every level at the equilibrium of (rho, u):
   // uniform, or per padded cell of each level when `cells` is not empty. Starts
-  // the run again (time step 0).
+  // the run again (time step 0). The current buffer holds rho u + F/2, after the
+  // collision; the old one rho u - F/2, what that collision started from: the
+  // interface records are pulled from it (init_moments()).
   void fill_flow(const std::vector<StateView>& cells, double rho0, double ux0, double uy0,
                  double uz0) {
     const bool per_cell = !cells.empty();
@@ -487,9 +496,8 @@ class RefinedKokkosSolver final : public RefinedSolver {
             }
             LATTIFLOW_UNROLL
             for (int i = 0; i < S::Q; ++i) {
-              const Real v = Real(feq<S, double>(i, rho, vx, vy, vz));
-              a(p, i, blk) = v;
-              b(p, i, blk) = v;
+              a(p, i, blk) = Real(feq<S, double>(i, rho, vx, vy, vz));
+              b(p, i, blk) = Real(feq<S, double>(i, rho, 2 * ux - vx, 2 * uy - vy, 2 * uz - vz));
             }
           });
       // In a sponge layer the force of that collision includes the sponge
@@ -519,9 +527,8 @@ class RefinedKokkosSolver final : public RefinedSolver {
               const double vz = uz + hz - 0.5 * sig * wq[2];
               LATTIFLOW_UNROLL
               for (int i = 0; i < S::Q; ++i) {
-                const Real v = Real(feq<S, double>(i, rho, vx, vy, vz));
-                a(p, i, blk) = v;
-                b(p, i, blk) = v;
+                a(p, i, blk) = Real(feq<S, double>(i, rho, vx, vy, vz));
+                b(p, i, blk) = Real(feq<S, double>(i, rho, 2 * ux - vx, 2 * uy - vy, 2 * uz - vz));
               }
             });
       }
@@ -1390,10 +1397,12 @@ class RefinedKokkosSolver final : public RefinedSolver {
     }
   }
 
-  // Interface moments of every level at the current time (after a reset).
+  // Interface moments of every level at the current time (after a reset): from the
+  // old buffers, as after a step. The current ones hold the force and the sources of
+  // the last collision already, and these differ between the levels.
   void init_moments() {
     for (int L = 0; L < num_levels(); ++L) {
-      store_moments(L, levels_[L].cur, scalars_for(L, true));
+      store_moments(L, levels_[L].old, scalars_for(L, false));
       Kokkos::deep_copy(levels_[L].mom_old, levels_[L].mom_new);
     }
     Kokkos::fence();
@@ -1411,9 +1420,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
   }
 
   // Interface moments of scalar s alone, old and new, after set_scalar. The
-  // records of the flow and of the other scalars stay those of the last step:
-  // init_moments() would derive them again from the stored populations, which
-  // gives the moments one step ahead and changes the flow at the interfaces.
+  // records of the flow and of the other scalars stay those of the last step.
   void init_scalar_moments(int s) {
     for (int L = 0; L < num_levels(); ++L) {
       Level& l = levels_[L];
@@ -1421,9 +1428,9 @@ class RefinedKokkosSolver final : public RefinedSolver {
       const MView both[2] = {l.mom_new, l.mom_old};  // a plain array: nvcc rejects a braced list here
       for (const MView& out : both) {
         if (sources_on())
-          store_moments(L, l.cur, scalars_for(L, true), out, s, sources(L));
+          store_moments(L, l.old, scalars_for(L, false), out, s, sources(L));
         else
-          store_moments(L, l.cur, scalars_for(L, true), out, s, NoBlockSources{});
+          store_moments(L, l.old, scalars_for(L, false), out, s, NoBlockSources{});
       }
     }
     Kokkos::fence();
@@ -2633,16 +2640,16 @@ class RefinedKokkosSolver final : public RefinedSolver {
           block_cell_values<S, SS>(g, none, f, t, sc, fx, fy, fz, nu, lv, 0, p, b, r);
           block_cell_values<S, SS>(g, none, f, t, sc, fx, fy, fz, nu, lv, 1, p, b, v, ib, out);
           const double ru[3] = {r[0] * v[0], r[0] * v[1], r[0] * v[2]};
-          double cv = per_cell ? double(vals(p, b)) : uniform;
+          double cv = per_cell ? double(vals(p, b)) : uniform, half = 0;
           c(p, b) = Real(cv);
           if (src.scalar.on[s])  // a source term: the populations get C + Q/2 (scalar.hpp fill_scalar)
-            cv += 0.5 * double(src.scalar.source(s, p, b, 0, Real(ru[0]), Real(ru[1]), Real(ru[2]),
-                                                 Real(cv)));
+            half = 0.5 * double(src.scalar.source(s, p, b, 0, Real(ru[0]), Real(ru[1]), Real(ru[2]),
+                                                  Real(cv)));
           for (int i = 0; i < SS::Q; ++i) {
             const double cu = SS::cx(i) * ru[0] + SS::cy(i) * ru[1] + SS::cz(i) * ru[2];
-            const Real v = Real(SS::w(i) * (cv + cv * cu / SS::cs2));
-            h(p, i, b) = v;
-            h2(p, i, b) = v;
+            const double after = cv + half, before = cv - half;
+            h(p, i, b) = Real(SS::w(i) * (after + after * cu / SS::cs2));
+            h2(p, i, b) = Real(SS::w(i) * (before + before * cu / SS::cs2));  // before the collision (init_scalar_moments())
           }
         });
     Kokkos::fence();

@@ -24,6 +24,14 @@ overwritten at the next step. `interface_cells(level)`,
 `interface_records(level)` and `set_interface_records(values, level)` read and
 set it for the fluid cells; `set_populations` alone derives it anew.
 
+At the start there is no last collision. `fill_flow()` and `fill_scalar()`
+therefore write two states: the current buffer after a collision
+($\mathbf j^* = \rho\mathbf u + \mathbf F_L/2$) and the old buffer before it
+($\mathbf j = \rho\mathbf u - \mathbf F_L/2$, $\sum_i h_i = C - Q_L/2$), and the first
+records are read from the old one. Records read from the current buffer would
+hold one extra step of the force, $\mathbf F_L = 2^{-L}\mathbf F$, which
+differs between the levels.
+
 ## Rebuilding populations: `rebuild()`
 
 $$f^*_i = f^{eq}_i(\rho, \mathbf u) + (1-\omega_t)\,\sigma\,f^{neq}_i + \text{Guo source}(\mathbf F_t)$$

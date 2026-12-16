@@ -648,7 +648,7 @@ class Solver:
               this id once the geometry is set.
         amplitude: multiplies the inlet velocity or profile; a function
               ``amplitude(t)`` of the time step is applied before every step
-              of :meth:`run` (not :meth:`run_probes`).
+              of :meth:`run` (:meth:`run_probes` raises an error).
         scalar, scalar_bc: what the boundary does to the scalars.
               "auto": walls (slip walls too) are insulated (zero flux) unless
               given a ``scalar`` value; inlets bring in ``scalar`` (default 0); outlets let it
@@ -1324,6 +1324,9 @@ class Solver:
                     "boundary flux) is not supported: the unsteady adjoint covers the flow only. "
                     "Use Solver.adjoint (steady) for scalar objectives, or leave the scalar "
                     "terms out.")
+        if self._timed or self._amplitudes:
+            raise NotImplementedError("unsteady_adjoint does not update a force, a source or an "
+                                      "inlet that depends on time")
         o = (objective or none)._args(self)
         f = (final or none)._args(self)
         w = _np.zeros(0) if final_adjoint is None else _np.ascontiguousarray(
@@ -1490,9 +1493,9 @@ class Solver:
         ``m = steps // every`` samples, plus ``"time_step"`` (m,): the step
         of each sample.
         """
-        if self._timed:
-            raise NotImplementedError("run_probes does not update a force or a source that depends "
-                                      "on time: call run and probe in turn")
+        if self._timed or self._amplitudes:
+            raise NotImplementedError("run_probes does not update a force, a source or an inlet that "
+                                      "depends on time: call run and probe in turn")
         c = self._cells(cells)
         t0, steps, every = self.time_step, int(steps), int(every)
         v = self._c.run_probes(steps, c, every)
@@ -2828,9 +2831,9 @@ class RefinedSolver:
         """:meth:`run` ``steps`` steps, recording :meth:`probe` at ``cells``
         after every ``every`` steps on the device; as :meth:`Solver.run_probes`."""
         level, _ = self._grid(level)
-        if self._timed:
-            raise NotImplementedError("run_probes does not update a force or a source that depends "
-                                      "on time: call run and probe in turn")
+        if self._timed or self._amplitudes:
+            raise NotImplementedError("run_probes does not update a force, a source or an inlet that "
+                                      "depends on time: call run and probe in turn")
         c = Solver._cells(self, cells)
         t0, steps, every = self.time_step, int(steps), int(every)
         v = self._c.run_probes(steps, c, level, every)
