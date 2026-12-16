@@ -62,7 +62,7 @@ enum class Device { Auto, CPU, GPU };
 // returned as double.
 enum class Precision { Double, Single };
 // Collision operator of the flow (docs/methods.md §4.1). tau sets the shear
-// viscosity in all three.
+// viscosity in all four.
 //   BGK: single relaxation time (default).
 //   TRT: two relaxation times; the odd rate follows from trt_lambda. With
 //        Lambda = 3/16 bounce-back walls sit exactly half-way for every tau
@@ -148,7 +148,7 @@ inline constexpr int kMaxScalars = 4;
 
 // What a boundary does to a scalar (see Solver::add_scalar).
 enum class ScalarBC {
-  Auto,      // Wall -> ZeroFlux, Velocity (inlet) -> Value, Pressure (outlet) -> Outflow
+  Auto,      // walls -> ZeroFlux, Velocity (inlet) -> Value, every outlet -> Outflow
   Value,     // fixed value `scalar_value` (Dirichlet; anti-bounce-back)
   ZeroFlux,  // no diffusive flux through it, e.g. an insulated wall (bounce-back)
   Outflow,   // zero normal gradient: lets the scalar leave with the flow
@@ -298,7 +298,7 @@ struct PhaseField {
 Lattice parse_lattice(const std::string& name);
 Device parse_device(const std::string& name);
 Precision parse_precision(const std::string& name);  // "double"/"fp64", "single"/"float"/"fp32"
-Collision parse_collision(const std::string& name);  // "bgk", "trt", "mrt"
+Collision parse_collision(const std::string& name);  // "bgk", "trt", "mrt", "hrr"
 std::string to_string(Lattice lattice);
 std::string to_string(Device device);
 std::string to_string(Precision precision);
@@ -628,7 +628,9 @@ class Solver {
   //   - walls (Wall / Velocity boundaries, also moving) are supported, with
   //     a 90 degree contact angle; Pressure boundaries, porous zones, scalars,
   //     immersed or interpolated bodies, LES and probes are not;
-  //   - the flow uses Config::collision (BGK / TRT / MRT), phi uses BGK.
+  //   - the flow uses Config::collision (BGK / TRT / MRT), phi uses BGK;
+  //   - boundary_force(), nusselt() and the derived fields that need one viscosity
+  //     (dissipation, wall_shear_stress, strain_rate by moments) throw.
   // Changing the parameters later (calling it again) keeps the state.
   virtual void add_phase_field(const PhaseField& params) = 0;
   virtual bool has_phase_field() const = 0;
@@ -837,6 +839,7 @@ class Solver {
   // alpha = 0 is fluid, large alpha a solid: the design variable of topology
   // optimization. Once set, run() uses the Brinkman step; velocity() reports
   // u = (j* - F_b/2) / (rho (1 - alpha/2)), undefined where alpha = 2 exactly.
+  // It uses the alpha and tau set now: after a change they are right from the next step on.
   virtual void set_brinkman(const std::vector<double>& alpha) { no_adjoint("set_brinkman"); }
   virtual std::vector<double> brinkman() const { no_adjoint("brinkman"); return {}; }
   // J of the current (steady) state.

@@ -87,6 +87,8 @@ def test_stream_function_recovers_velocity():
     dpsidy = 0.5 * (np.roll(psi, -1, 1) - np.roll(psi, 1, 1))
     inner = (slice(2, -2), slice(2, -2))
     assert np.abs(dpsidy[inner] - u[0][inner]).max() < 1e-2 * np.abs(u[0]).max()
+    dpsidx = 0.5 * (np.roll(psi, -1, 0) - np.roll(psi, 1, 0))
+    assert np.abs(-dpsidx[inner] - u[1][inner]).max() < 1e-2 * np.abs(u[1]).max()
 
 
 def test_lambda2_3d_and_names():

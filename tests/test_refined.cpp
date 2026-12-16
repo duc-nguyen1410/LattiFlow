@@ -31,6 +31,8 @@
 #include "lattiflow/lattiflow.hpp"
 #include "lattiflow/refined.hpp"
 
+#include "worst.hpp"
+
 namespace {
 
 using lattiflow::BoundaryType, lattiflow::CellId, lattiflow::Device, lattiflow::Precision;
@@ -106,7 +108,7 @@ struct Channel {
       for (int x = 0; x < nx; ++x)
         for (int y = s; y < ny - s; ++y)
           if (lev[x * ny + y] == M)
-            e = std::max(e, std::abs(u[x * ny + y] - exact((y + 0.5) / s - 1.0)));
+            e = worst(e, std::abs(u[x * ny + y] - exact((y + 0.5) / s - 1.0)));
     }
     return e;
   }
@@ -129,8 +131,8 @@ void matches_regular_solver(Device d, Precision p) {
   const auto a = ref.sim->velocity(0), b = reg->velocity();
   double diff = 0, umax = 0;
   for (std::size_t k = 0; k < a.size(); ++k) {
-    diff = std::max(diff, std::abs(a[k] - b[k]));
-    umax = std::max(umax, std::abs(b[k]));
+    diff = worst(diff, std::abs(a[k] - b[k]));
+    umax = worst(umax, std::abs(b[k]));
   }
   std::printf("No refinement vs regular solver (%s on %s)\n", lattiflow::to_string(p).c_str(),
               lattiflow::to_string(d).c_str());
@@ -241,7 +243,7 @@ void block_sizes(Device d) {
       for (int x = 0; x < n; x += 7)
         for (int y = s; y < n - s; ++y)
           if (lev[x * n + y] == M)
-            e = std::max(e, std::abs(u[x * n + y] - U * ((y + 0.5) / s - 1.0) / h));
+            e = worst(e, std::abs(u[x * n + y] - U * ((y + 0.5) / s - 1.0) / h));
     }
     std::printf("Couette with block size %d (%d levels, %d blocks)\n", sim->block_size(),
                 sim->num_levels(), int(sim->blocks().size()));
@@ -288,7 +290,7 @@ void scalar_matches_regular(Device d) {
   reg->run(500);
   const auto a = ref->scalar(0), b = reg->scalar();
   double diff = 0;
-  for (std::size_t k = 0; k < a.size(); ++k) diff = std::max(diff, std::abs(a[k] - b[k]));
+  for (std::size_t k = 0; k < a.size(); ++k) diff = worst(diff, std::abs(a[k] - b[k]));
   std::printf("Scalar, no refinement vs regular solver (%s)\n", lattiflow::to_string(d).c_str());
   check(diff < 1e-12, "max |C_refined - C_regular| = %.2e", diff);
 }
@@ -315,7 +317,7 @@ void scalar_conduction(Device d) {
     for (int x = 0; x < nx; x += 5)
       for (int y = s; y < ny - s; ++y)
         if (lev[x * ny + y] == M)
-          e = std::max(e, std::abs(c[x * ny + y] - (1.0 - ((y + 0.5) / s - 1.0) / H)));
+          e = worst(e, std::abs(c[x * ny + y] - (1.0 - ((y + 0.5) / s - 1.0) / H)));
   }
   std::printf("Scalar conduction across an interface (%d levels)\n", sim->num_levels());
   check(e < 1e-5, "max |C - linear| = %.2e", e);
@@ -436,7 +438,7 @@ double startup_vs_regular(Device d, const lattiflow::Refinement& r) {
   reg->run(t);
   const auto a = ref.sim->velocity(0), b = reg->velocity();
   double diff = 0;
-  for (std::size_t k = 0; k < a.size() / 2; ++k) diff = std::max(diff, std::abs(a[k] - b[k]));
+  for (std::size_t k = 0; k < a.size() / 2; ++k) diff = worst(diff, std::abs(a[k] - b[k]));
   return diff / umax;
 }
 
@@ -478,8 +480,8 @@ void collision_models(const std::vector<Device>& devices) {
       if (k == Collision::BGK)
         check(e[2] > 10 * e[0], "BGK: error grows with tau (ratio 2.5 / 0.8 = %.0f)", e[2] / e[0]);
       else if (c.r.boxes.empty())
-        check(std::max(e[0], e[2]) < 1e-8, "TRT: exact for every tau (%.1e, the transient left)",
-              std::max(e[0], e[2]));
+        check(worst(e[0], e[2]) < 1e-8, "TRT: exact for every tau (%.1e, the transient left)",
+              worst(e[0], e[2]));
       else
         check(e[2] < 2 * e[0], "TRT: error does not grow with tau (ratio 2.5 / 0.8 = %.2f)",
               e[2] / e[0]);
@@ -545,7 +547,7 @@ void views_and_probes() {
                            std::abs(at(dc, {b, x, y}) - c[o])});
           double sum = 0;
           for (int i = 0; i < 9; ++i) sum += at(df, {b, x + 1, y + 1, i});
-          pmax = std::max(pmax, std::abs(sum - rho[o]));
+          pmax = worst(pmax, std::abs(sum - rho[o]));
         }
       ++b;
     }
@@ -615,8 +617,8 @@ double slip_channel(Device d, const lattiflow::Boundary& bottom, const lattiflow
       for (int y = s; y < ny - s; ++y)
         if (lev[x * ny + y] == M) {
           const double ex = exact((y + 0.5) / s - 1.0);
-          e = std::max(e, std::abs(u[x * ny + y] - ex));
-          m = std::max(m, std::abs(ex));
+          e = worst(e, std::abs(u[x * ny + y] - ex));
+          m = worst(m, std::abs(ex));
         }
   }
   return e / m;
@@ -679,9 +681,9 @@ void boundary_types(Device d) {
     for (int y = 1; y < NY - 1; ++y) q_in += parabola(y + 0.5), mean += u[40 * NY + y];
     mean /= H;
     double qerr = 0, perr = 0;
-    for (int x = 40; x < NX - 1; ++x) qerr = std::max(qerr, std::abs(flux(x) / flux(40) - 1));
+    for (int x = 40; x < NX - 1; ++x) qerr = worst(qerr, std::abs(flux(x) / flux(40) - 1));
     for (int y = 1; y < NY - 1; ++y)
-      perr = std::max(perr, std::abs(u[40 * NY + y] / mean - parabola(y + 0.5) / (q_in / H)));
+      perr = worst(perr, std::abs(u[40 * NY + y] / mean - parabola(y + 0.5) / (q_in / H)));
     std::printf("Parabolic inlet profile into a pressure outlet, inlet half refined\n");
     check(qerr < 1e-9, "mass flux downstream / at x = 40 - 1: max %.2e (< 1e-9)", qerr);
     check(std::abs(flux(40) / q_in - 1) < 1e-2, "mass flux / inlet profile flux - 1 = %.2e (< 1e-2)",
@@ -732,8 +734,8 @@ void boundary_types(Device d) {
       return q;
     };
     double qerr = 0;
-    for (int x = 1; x < 39; ++x) qerr = std::max(qerr, std::abs(flux0(x) / flux0(1) - 1));
-    for (int x = 82; x < 2 * NX - 2; ++x) qerr = std::max(qerr, std::abs(flux1(x) / flux0(1) - 1));
+    for (int x = 1; x < 39; ++x) qerr = worst(qerr, std::abs(flux0(x) / flux0(1) - 1));
+    for (int x = 82; x < 2 * NX - 2; ++x) qerr = worst(qerr, std::abs(flux1(x) / flux0(1) - 1));
     std::printf("Uniform inlet, free-slip walls, zero-gradient outlet on level 1 (%d levels)\n",
                 sim->num_levels());
     check(qerr < 1e-8, "mass flux at every column (both levels) / at x = 1 - 1: max %.2e (< 1e-8)", qerr);
@@ -767,7 +769,7 @@ void boundary_types(Device d) {
       for (int x = 0; x < nx; x += 5)
         for (int y = s; y < ny - s; ++y)
           if (lev[x * ny + y] == M)
-            e = std::max(e, std::abs(c[x * ny + y] - q / Dc * (H - ((y + 0.5) / s - 1.0))));
+            e = worst(e, std::abs(c[x * ny + y] - q / Dc * (H - ((y + 0.5) / s - 1.0))));
     }
     std::printf("Fixed-flux scalar wall, interface along the wall (%d levels)\n", sim->num_levels());
     check(e / (q * H / Dc) < 1e-4, "max |C - exact| / (q H / D) %.2e (< 1e-4)", e / (q * H / Dc));

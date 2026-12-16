@@ -16,8 +16,8 @@
 //       t = c_i without its outlet-normal part, rho and u of the cell x - t
 //   convective outflow (Lou, Guo & Shi 2013), ghost g_i = f*_i(x - c_i)
 //   kept in the outflow cell itself:
-//       f_i(x) = g_i_new = (g_i_old + lambda f*_i(x)) / (1 + lambda),
-//       lambda = max(0, -c_i . u), u the local fluid velocity
+//       f_i(x) = g_i_new = (g_i_old + (lambda + r rho_w / rho) f*_i(x)) / (1 + lambda + r),
+//       lambda = -c_i . u > 0 (else g_i stays), u the local velocity, r: weak pull to rho_w
 //   velocity inlet with a cell profile: as bounce-back, with u_w = amp * u(x - c_i)
 //   free / partial slip (Succi 2002), specular reflection mixed with bounce-back:
 //       f_i(x) = r f*_opp(i)(x) + (1 - r) f*_j(x - t),   r = 3 nu / (3 nu + l_s)

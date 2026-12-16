@@ -20,6 +20,8 @@
 
 #include "lattiflow/lattiflow.hpp"
 
+#include "worst.hpp"
+
 namespace {
 
 using lattiflow::BoundaryType, lattiflow::Collision, lattiflow::CellId, lattiflow::Lattice;
@@ -145,7 +147,7 @@ void dot_tests(const char* name, lattiflow::Solver& s, const std::vector<CellId>
 
 double max_diff(const std::vector<double>& a, const std::vector<double>& b) {
   double m = 0;
-  for (std::size_t i = 0; i < a.size(); ++i) m = std::max(m, std::abs(a[i] - b[i]));
+  for (std::size_t i = 0; i < a.size(); ++i) m = worst(m, std::abs(a[i] - b[i]));
   return m;
 }
 
@@ -162,7 +164,7 @@ void brinkman_forward(Lattice l, Collision c, bool is3d) {
     b.sim->run(50);
     const auto ua = a.sim->velocity(), ub = b.sim->velocity();
     double umax = 0;
-    for (double x : ua) umax = std::max(umax, std::abs(x));
+    for (double x : ua) umax = worst(umax, std::abs(x));
     const double e = max_diff(ua, ub) / umax;
     char fmt[160];
     std::snprintf(fmt, sizeof fmt, "%s %s: alpha = 0 is the ordinary step, rel. diff %%.2e", name, coll);
@@ -201,7 +203,7 @@ void brinkman_forward(Lattice l, Collision c, bool is3d) {
     };
     const auto ub = run_one(true), up = run_one(false);
     double umax = 0;
-    for (double x : up) umax = std::max(umax, std::abs(x));
+    for (double x : up) umax = worst(umax, std::abs(x));
     const double e = max_diff(ub, up) / umax;
     char fmt[160];
     std::snprintf(fmt, sizeof fmt, "%s %s: Brinkman field = porous zone (eps 1, Darcy), rel. diff %%.2e",

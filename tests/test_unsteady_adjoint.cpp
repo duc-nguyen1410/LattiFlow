@@ -21,6 +21,8 @@
 
 #include "lattiflow/lattiflow.hpp"
 
+#include "worst.hpp"
+
 namespace {
 
 using lattiflow::BoundaryType, lattiflow::Collision, lattiflow::CellId, lattiflow::Device,
@@ -48,12 +50,12 @@ double dot(const std::vector<double>& a, const std::vector<double>& b) {
 }
 double max_abs(const std::vector<double>& a) {
   double m = 0;
-  for (double x : a) m = std::max(m, std::abs(x));
+  for (double x : a) m = worst(m, std::abs(x));
   return m;
 }
 double max_diff(const std::vector<double>& a, const std::vector<double>& b) {
   double m = 0;
-  for (std::size_t i = 0; i < a.size(); ++i) m = std::max(m, std::abs(a[i] - b[i]));
+  for (std::size_t i = 0; i < a.size(); ++i) m = worst(m, std::abs(a[i] - b[i]));
   return m;
 }
 

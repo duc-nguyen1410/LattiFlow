@@ -19,6 +19,8 @@
 
 #include "lattiflow/lattiflow.hpp"
 
+#include "worst.hpp"
+
 namespace {
 
 constexpr double U = 0.01;
@@ -77,7 +79,7 @@ Result taylor_green(lattiflow::Lattice lattice, lattiflow::Device device, lattif
 
 double max_diff(const std::vector<double>& a, const std::vector<double>& b) {
   double d = 0;
-  for (std::size_t i = 0; i < a.size(); ++i) d = std::max(d, std::abs(a[i] - b[i]));
+  for (std::size_t i = 0; i < a.size(); ++i) d = worst(d, std::abs(a[i] - b[i]));
   return d;
 }
 

@@ -16,6 +16,8 @@
 #include "lattiflow/lattiflow.hpp"
 #include "lattiflow/refined.hpp"
 
+#include "worst.hpp"
+
 namespace {
 
 using lattiflow::Collision, lattiflow::Device, lattiflow::Lattice, lattiflow::to_string;
@@ -43,7 +45,7 @@ lattiflow::Config config(Lattice l, Device d, int nx, int ny, int nz, double tau
 double max_diff(const std::vector<double>& a, const std::vector<double>& b) {
   double m = a.size() == b.size() ? 0.0 : 1e300;
   for (std::size_t i = 0; i < std::min(a.size(), b.size()); ++i)
-    if (!(std::abs(a[i] - b[i]) <= m)) m = std::abs(a[i] - b[i]);
+    m = worst(m, std::abs(a[i] - b[i]));
   return m;
 }
 
@@ -96,7 +98,7 @@ void equals_solver(Lattice l, Device d) {
   b->run(200);
   const auto u = a->velocity();
   double umax = 0;
-  for (double v : u) umax = std::max(umax, std::abs(v));
+  for (double v : u) umax = worst(umax, std::abs(v));
   std::printf("HRR without refinement vs Solver, buoyant scalar, %s (%s)\n", to_string(l).c_str(),
               to_string(d).c_str());
   check(max_diff(u, b->velocity(0)) / umax < 1e-11, "max |u - u_solver| / u_max = %.2e",
@@ -268,7 +270,7 @@ void buoyant_repeat(Device d) {
   };
   const auto a = run();
   double umax = 0;
-  for (double v : a) umax = std::max(umax, std::abs(v));
+  for (double v : a) umax = worst(umax, std::abs(v));
   std::printf("HRR with a buoyant scalar on two levels (%s), u_max = %.3f\n", to_string(d).c_str(),
               umax);
   check(std::isfinite(umax) && umax > 1e-3 && max_diff(a, run()) == 0.0,

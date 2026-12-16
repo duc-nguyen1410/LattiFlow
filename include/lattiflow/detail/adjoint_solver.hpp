@@ -155,7 +155,7 @@ class AdjointEngine {
         const double sh = res.mass_mode ? m_new : 0.0;
         const double diff = max_diff(fl, lam2, lam, d), size = max_diff(fl, lam2, DView(), sh);
         if (res.mass_mode) shift(fl, lam2, -m_new);
-        res.residual = size > 0 ? diff / size : 0.0;
+        res.residual = size == 0 ? 0.0 : diff / size;
         std::swap(lam, lam2);
         if (res.residual <= opt.tolerance) {
           res.converged = true;
@@ -510,7 +510,7 @@ class AdjointEngine {
           if (is_boundary(flags(x, y, z))) return;
           for (int i = 0; i < S::Q; ++i) {
             const double e = Kokkos::fabs(a(x, y, z, i) - (hb ? b(x, y, z, i) : 0.0) - d);
-            if (e > acc) acc = e;
+            if (!(e <= acc)) acc = e == e ? e : HUGE_VAL;  // NaN: no convergence
           }
         },
         Kokkos::Max<double>(m));

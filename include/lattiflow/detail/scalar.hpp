@@ -126,8 +126,8 @@ struct ScalarSetBase {
   Real omega[kMaxScalars] = {};
 
   // C of scalar s at cell (x, y, z) at the start of this step, from the input
-  // populations. The collision conserves C, so this is the value the last
-  // step stored in c_out, up to rounding; unlike c_out it is not written in
+  // populations. Without a source the collision conserves C, so this is the value
+  // the last step stored in c_out, up to rounding (with a source Q: that plus Q/2); unlike c_out it is not written in
   // this pass, so any cell may read it.
   KOKKOS_FORCEINLINE_FUNCTION Real value_in(int s, int x, int y, int z) const {
     Real c = 0;

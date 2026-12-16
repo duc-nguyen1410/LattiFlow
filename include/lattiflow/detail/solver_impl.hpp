@@ -39,6 +39,7 @@
 #include <cstdint>
 #include <limits>
 #include <map>
+#include <set>
 #include <vector>
 #include <stdexcept>
 #include <string>
@@ -188,10 +189,11 @@ class KokkosSolver final : public Solver {
   void set_uniform(double rho, double ux, double uy, double uz) override {
     if (phase_on_) throw std::logic_error("lattiflow::set_uniform: with a phase field use set_phase()");
     if (S::dim == 2) uz = 0.0;
+    clear_ibm_field();
     state_forcing_ = forcing();
     fill_uniform<S, Exec>(f_, f_next_, flags_, table_, state_forcing_, brinkman_skip(), viscosity(),
                           rho, ux, uy, uz);
-    Kokkos::fence();
+    refill_scalars();
     time_step_ = 0;
   }
 
@@ -210,10 +212,11 @@ class KokkosSolver final : public Solver {
     HostVector h_u(const_cast<double*>(u.data()), S::dim, cfg_.nx, cfg_.ny, cfg_.nz);
     auto d_rho = Kokkos::create_mirror_view_and_copy(Mem(), h_rho);
     auto d_u = Kokkos::create_mirror_view_and_copy(Mem(), h_u);
+    clear_ibm_field();
     state_forcing_ = forcing();
     fill_from_fields<S, Exec>(f_, f_next_, flags_, table_, state_forcing_, brinkman_skip(),
                               viscosity(), d_rho, d_u);
-    Kokkos::fence();
+    refill_scalars();
     time_step_ = 0;
   }
 
@@ -231,8 +234,10 @@ class KokkosSolver final : public Solver {
     if (id == kFluid || id >= next_id_)
       throw std::invalid_argument("lattiflow::update_boundary: id " + std::to_string(int(id)) +
                                   " was not returned by add_boundary()");
+    if (interpolated_.count(id)) require_at_rest(b);
     const bool profile = table_host_(id).profile;  // set_boundary_profile() stays
     table_host_(id) = make_bc_entry<Real>(b, S::dim);
+    types_[id] = b.type;
     table_host_(id).profile = profile && b.type == BoundaryType::Velocity;
     Kokkos::deep_copy(table_, table_host_);
   }
@@ -241,6 +246,9 @@ class KokkosSolver final : public Solver {
     if (!is_boundary(id) || id >= next_id_)
       throw std::invalid_argument("lattiflow::set_boundary_profile: id " + std::to_string(int(id)) +
                                   " was not returned by add_boundary()");
+    if (types_[id] != BoundaryType::Velocity)
+      throw std::invalid_argument("lattiflow::set_boundary_profile: boundary " +
+                                  std::to_string(int(id)) + " is not a velocity boundary");
     if (u.size() != std::size_t(cells_) * S::dim)
       throw std::invalid_argument("lattiflow::set_boundary_profile: got " +
                                   std::to_string(u.size()) + " values, expected dim*nx*ny*nz = " +
@@ -339,9 +347,13 @@ class KokkosSolver final : public Solver {
     if (!is_boundary(id) || id >= next_id_)
       throw std::invalid_argument("lattiflow::boundary_force: id " + std::to_string(int(id)) +
                                   " is not a registered boundary");
+    no_phase("boundary_force");
+    if (shape_.num_links() > 0)
+      throw std::logic_error("lattiflow::boundary_force: not available with the links of a shape "
+                             "(set_shape_links)");
     using Fn = MomentumExchange<S, Real, FView, FlagView, TableView, LinkIdx, LinkQ>;
     Fn fn{6, f_, flags_, table_, link_row_, link_q_, id, cfg_.nx, cfg_.ny, cfg_.nz,
-          {centre[0], centre[1], centre[2]}};
+          {centre[0], centre[1], centre[2]}, bc_u_};
     std::array<double, 6> out{};
     Kokkos::View<double*, Kokkos::HostSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged>> res(out.data(),
                                                                                           6);
@@ -576,6 +588,10 @@ class KokkosSolver final : public Solver {
     gravity_[0] = gx;
     gravity_[1] = gy;
     gravity_[2] = S::dim == 3 ? gz : 0.0;
+    // The value per cell of a scalar is kept only while a force or source reads it.
+    for (int s = 0; s < int(scalars_.size()); ++s)
+      if (!source_on(s)) refresh_value(s);
+    Kokkos::fence();
   }
 
   void set_buoyancy(int s, double expansion, double reference) override {
@@ -619,7 +635,8 @@ class KokkosSolver final : public Solver {
     if (phase_on_)
       phase_outputs(ScalarView(), ScalarView(), ScalarView(), d_u);
     else
-      compute_moments<S, Exec>(f_, flags_, table_, output_forcing(), ScalarView(), d_u, viscosity());
+      compute_moments<S, Exec>(f_, flags_, table_, output_forcing(), ScalarView(), d_u, viscosity(),
+                                bc_u_);
     adj_.fix_velocity(d_u, flags_, cfg_);
     Kokkos::deep_copy(HostVector(out.data(), S::dim, cfg_.nx, cfg_.ny, cfg_.nz), d_u);
     return out;
@@ -696,6 +713,7 @@ class KokkosSolver final : public Solver {
     ScalarField& sc = field(s, "set_scalar_diffusivity");
     sc.diffusivity = diffusivity;
     sc.omega = Real(1.0 / (diffusivity / SS::cs2 + 0.5));
+    sadj_.clear_field(s);
   }
 
   // ---- checkpoint and restart (checkpoint.hpp, docs/algorithms/checkpoint.md) --
@@ -842,7 +860,8 @@ class KokkosSolver final : public Solver {
     if (phase_on_)
       phase_outputs(ScalarView(), ScalarView(), ScalarView(), out_u_);
     else
-      compute_moments<S, Exec>(f_, flags_, table_, output_forcing(), ScalarView(), out_u_, viscosity());
+      compute_moments<S, Exec>(f_, flags_, table_, output_forcing(), ScalarView(), out_u_, viscosity(),
+                                bc_u_);
     adj_.fix_velocity(out_u_, flags_, cfg_);
     Kokkos::fence();
     return view_of(out_u_, 64);
@@ -1066,6 +1085,8 @@ class KokkosSolver final : public Solver {
 
   Nusselt nusselt(int s, int axis, double delta, double height) const override {
     const ScalarField& sc = field(s, "nusselt");
+    no_phase("nusselt");
+    no_diffusivity_field(s, "nusselt");
     if (axis < 0) axis = S::dim - 1;
     if (axis >= S::dim) throw std::invalid_argument("lattiflow::nusselt: axis out of range");
     const int n[3] = {cfg_.nx, cfg_.ny, cfg_.nz};
@@ -1085,6 +1106,10 @@ class KokkosSolver final : public Solver {
         hi = q;
       }
     if (lo < 0) throw std::runtime_error("lattiflow::nusselt: no fluid cells");
+    std::vector<char> value_wall;
+    for (int id = 0; id < kMaxBoundaryIds; ++id)
+      value_wall.push_back(table_host_(id).scalar_type[s] == kScValue);
+    require_value_walls(ids_host_, n, axis, lo, hi, value_wall);
     // wall value and one-sided wall gradient (quadratic through the wall
     // value at -1/2 and the fluid cells at 1/2, 3/2): dT/dn = (-8 Tw + 9 T0 - T1) / 3
     const auto wall = [&](int plane, int dir, double& tw, double& grad) {
@@ -1329,12 +1354,22 @@ class KokkosSolver final : public Solver {
     const int d = S::dim;
     if (n == "velocity") {
       const PostView b = buffer(n, d);
-      compute_moments<S, Exec>(f_, flags_, table_, output_forcing(), ScalarView(), b, viscosity());
+      if (phase_on_)
+        phase_outputs(ScalarView(), ScalarView(), ScalarView(), b);
+      else
+        compute_moments<S, Exec>(f_, flags_, table_, output_forcing(), ScalarView(), b, viscosity(),
+                                 bc_u_);
       adj_.fix_velocity(b, flags_, cfg_);
       return make_post(b, {d});
     }
     if (n == "density" || n == "pressure") {
       const PostView b = buffer(n, 1);
+      if (phase_on_) {
+        const ScalarView one(b.data(), cfg_.nx, cfg_.ny, cfg_.nz);
+        phase_outputs(ScalarView(), n == "density" ? one : ScalarView(),
+                      n == "pressure" ? one : ScalarView(), VectorView());
+        return make_post(b, {});
+      }
       compute_moments<S, Exec>(f_, flags_, table_, output_forcing(),
                                Kokkos::subview(b, 0, Kokkos::ALL, Kokkos::ALL, Kokkos::ALL),
                                VectorView(), viscosity());
@@ -1406,6 +1441,7 @@ class KokkosSolver final : public Solver {
     if (q == "thermal_dissipation") {
       const std::string name = fr.name.empty() ? "scalar:0" : fr.name;
       const double kappa = field(scalar_index(name), "thermal_dissipation").diffusivity;
+      no_diffusivity_field(scalar_index(name), "thermal_dissipation");
       const PostView T = resolve(FieldRef(name), o.dx, "input").v;
       const PostView b = buffer(key, 1);
       for_fluid_cells<Exec>("lattiflow::thermal_dissipation", b, flags_,
@@ -1469,6 +1505,7 @@ class KokkosSolver final : public Solver {
       detail::stream_function<Exec>(u.v, o.dx, buffer("q:psi_work", 2), b);
       return make_post(b, {});
     }
+    if (q == "dissipation" || q == "wall_shear_stress" || o.method == "moments") no_phase(q);
     if (q == "strain_rate" || q == "dissipation") {
       if (o.method != "fd" && o.method != "moments")
         throw std::invalid_argument("lattiflow::" + q + ": method must be 'fd' or 'moments'");
@@ -1507,7 +1544,8 @@ class KokkosSolver final : public Solver {
     }
     need_vector(u);
     if (q == "vorticity" || q == "enstrophy_density") {
-      const PostView w = buffer("q:vorticity", d == 2 ? 1 : 3);
+      const PostView w = buffer(fr.name == "vorticity" ? "q:vorticity_of" : "q:vorticity",
+                                d == 2 ? 1 : 3);
       detail::curl<Exec>(u.v, flags_, g, w);
       if (q == "vorticity")
         return make_post(w, d == 2 ? std::vector<std::int64_t>{} : std::vector<std::int64_t>{3});
@@ -1684,6 +1722,7 @@ class KokkosSolver final : public Solver {
     return sadj_.diffusivity(cfg_, scalar_flow(), s);
   }
   UnsteadyResult unsteady_adjoint(const Objective& obj, const UnsteadyOptions& options) const override {
+    no_scalar_terms(obj);
     return UnsteadyAdjoint<S, Exec, Real>::run(adj_, adjoint_flow(), obj, options);
   }
   std::vector<double> tangent_steps(const std::vector<double>& v, int steps,
@@ -1799,6 +1838,7 @@ class KokkosSolver final : public Solver {
     if (ids_host_.empty()) ids_host_.assign(std::size_t(cells_), kFluid);
     for (std::int64_t c : r.inside) ids_host_[std::size_t(c)] = id;
     if (o.method != WallMethod::Staircase) {  // Auto / Interpolated for a static body
+      interpolated_.insert(id);
       for (const auto& L : r.links) {
         if (is_boundary(ids_host_[std::size_t(L.cell)])) continue;
         auto [it, added] = link_rows_.try_emplace(L.cell, int(link_qs_.size()));
@@ -1897,6 +1937,20 @@ class KokkosSolver final : public Solver {
     compute_scalar<SS, Exec>(scalars_[s].h, flags_, table_, scalars_[s].c, s, CView());
   }
 
+  // Every scalar at its present values, in equilibrium with the velocity of f_ (a new
+  // initial state of the flow).
+  void refill_scalars() {
+    ScalarView v;
+    for (int s = 0; s < int(scalars_.size()); ++s) {
+      ScalarField& sc = scalars_[s];
+      if (!v.data()) v = ScalarView("lattiflow::scalar_values", cfg_.nx, cfg_.ny, cfg_.nz);
+      compute_scalar<SS, Exec>(sc.h, flags_, table_, v, s, stored_value(s));
+      fill_scalar<S, SS, Exec>(sc.h, sc.h_next, sc.c, f_, flags_, table_, output_forcing(),
+                               viscosity(), v, 0.0, sources(), s);
+    }
+    Kokkos::fence();
+  }
+
   // Keep the value of scalar s when its source changes (fields.hpp).
   void shift_source(int s, const ScalarSourcesT& before, const ScalarSourcesT& after) {
     if (!before.on[s] && !after.on[s]) return;
@@ -1945,6 +1999,12 @@ class KokkosSolver final : public Solver {
       }
     }
     return F;
+  }
+
+  // No force of the immersed bodies yet: a new initial state of the flow.
+  void clear_ibm_field() {
+    if (ib_field_[0].data() != nullptr)
+      for (auto& f : ib_field_) Kokkos::deep_copy(f, Real(0));
   }
 
   // The force the outputs (velocity(), probes, post-processing) subtract half
@@ -2151,6 +2211,18 @@ class KokkosSolver final : public Solver {
     }
   }
 
+  // Results that need one density and one viscosity.
+  void no_phase(const std::string& what) const {
+    if (phase_on_)
+      throw std::logic_error("lattiflow::" + what + ": not available with a phase field");
+  }
+
+  void no_diffusivity_field(int s, const std::string& what) const {
+    if (sadj_.has_field(s))
+      throw std::logic_error("lattiflow::" + what + ": not available with a diffusivity per cell "
+                             "(set_diffusivity_field)");
+  }
+
   void phase_outputs(const ScalarView& phi, const ScalarView& rho, const ScalarView& p,
                      const VectorView& u) const {
     compute_phase_outputs<S, Exec>(ph_phi_, ph_p_, ph_u_, flags_, table_, phase_params(), phi, rho,
@@ -2235,7 +2307,7 @@ class KokkosSolver final : public Solver {
     }
     probe_cells<S, SS, Exec>(f_, h, int(scalars_.size()), flags_, table_, output_forcing(),
                              viscosity(), cells, Kokkos::subview(out, sample, Kokkos::ALL, Kokkos::ALL),
-                             stored);
+                             stored, bc_u_);
   }
 
   static std::vector<double> to_host(const ProbeView& out) {
@@ -2596,6 +2668,8 @@ class KokkosSolver final : public Solver {
   std::map<std::int64_t, int> link_rows_;          // cell -> row
   std::vector<std::array<float, S::Q>> link_qs_;  // row -> q per direction (-1: none)
   LinkIdx link_row_;
+  std::array<BoundaryType, kMaxBoundaryIds> types_{};  // as given to add / update_boundary()
+  std::set<CellId> interpolated_;  // bodies whose walls are interpolated
   FView bc_u_;  // (x, y, z, a): inlet profile velocities (set_boundary_profile), or empty
   LinkQ link_q_;
   // Immersed-boundary bodies, their markers and the IBM force field.

@@ -24,6 +24,8 @@
 #include "lattiflow/detail/spring.hpp"
 #include "lattiflow/lattiflow.hpp"
 
+#include "worst.hpp"
+
 namespace {
 
 using lattiflow::Boundary, lattiflow::BoundaryType, lattiflow::CellId, lattiflow::Device, lattiflow::Lattice,
@@ -220,7 +222,7 @@ void spring_free_decay() {
         double dx[3], Fh[3];
         b.step(F, 1.0, dx, Fh);
         x.push_back(b.x[1]);
-        err = std::max(err, std::abs(b.x[1] - A * std::exp(-zeta * w * n) * std::sin(wd * n)));
+        err = worst(err, std::abs(b.x[1] - A * std::exp(-zeta * w * n) * std::sin(wd * n)));
       }
       err_max[r][z] = err / A;
       double T, delta;

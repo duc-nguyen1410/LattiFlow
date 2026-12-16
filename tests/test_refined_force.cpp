@@ -26,6 +26,8 @@
 #include "lattiflow/lattiflow.hpp"
 #include "lattiflow/refined.hpp"
 
+#include "worst.hpp"
+
 namespace {
 
 using lattiflow::BoundaryType, lattiflow::CellId, lattiflow::Device, lattiflow::Lattice,
@@ -88,7 +90,7 @@ struct Shape {
 double rel_diff(const std::array<double, 6>& a, const std::array<double, 6>& b, int first) {
   double d = 0, n = 0;
   for (int k = first; k < first + 3; ++k) {
-    d = std::max(d, std::abs(a[k] - b[k]));
+    d = worst(d, std::abs(a[k] - b[k]));
     n += a[k] * a[k];
   }
   return d / std::sqrt(n);
@@ -178,7 +180,7 @@ void pressure_at_rest(Device d) {
       const double fy = (w == 0 ? -p : p) * area;
       const std::array<double, 6> exact = {0, fy, 0, c.nz > 1 ? -fy * c.nz / 2 : 0.0, 0, fy * c.nx / 2};
       const auto f = sim->boundary_force(w == 0 ? bottom : top);
-      for (int k = 0; k < 6; ++k) e = std::max(e, std::abs(f[k] - exact[k]) / (p * area));
+      for (int k = 0; k < 6; ++k) e = worst(e, std::abs(f[k] - exact[k]) / (p * area));
     }
     std::printf("Pressure on the walls at rest, %s (%d levels)\n", c.what, sim->num_levels());
     check(e < 2e-13, "max |F - exact|, |T - exact| / (p A) = %.2e", e);
@@ -314,12 +316,12 @@ void cylinder(Device d) {
     const double wu = (uni->boundary_force(s.bottom)[0] + uni->boundary_force(s.top)[0]) / 2;
     std::printf("  step %4d: drag %.6e (uniform %.6e), lift %.6e (uniform %.6e), walls %.6e "
                 "(uniform %.6e)\n", t, fr[0], fu[0], fr[1], fu[1], wr, wu);
-    same_f = std::max(same_f, rel_diff(fu, fa, 0));
-    same_t = std::max(same_t, rel_diff(fu, fa, 3));
+    same_f = worst(same_f, rel_diff(fu, fa, 0));
+    same_t = worst(same_t, rel_diff(fu, fa, 3));
     if (t < 1000) continue;  // the start-up
-    drag = std::max(drag, std::abs(fr[0] / fu[0] - 1));
-    lift = std::max(lift, std::abs(fr[1] - fu[1]) / std::abs(fu[0]));
-    wall = std::max(wall, std::abs(wr / wu - 1));
+    drag = worst(drag, std::abs(fr[0] / fu[0] - 1));
+    lift = worst(lift, std::abs(fr[1] - fu[1]) / std::abs(fu[0]));
+    wall = worst(wall, std::abs(wr / wu - 1));
     lift_ref = fr[1] / fu[1] - 1;  // of the last step
     lift_wide = wide->boundary_force(s.cyl, c0)[1] / fu[1] - 1;
   }

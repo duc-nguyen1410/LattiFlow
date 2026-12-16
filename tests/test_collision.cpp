@@ -24,6 +24,8 @@
 #include "lattiflow/lattiflow.hpp"
 #include "lattiflow/refined.hpp"
 
+#include "worst.hpp"
+
 namespace {
 
 using lattiflow::BoundaryType, lattiflow::CellId, lattiflow::Collision, lattiflow::Device,
@@ -87,7 +89,7 @@ double poiseuille_error(Lattice l, Collision c, double tau, Device d, int H = 16
   double e = 0;
   for (int y = 1; y <= H; ++y) {
     const double yw = y - 0.5, ex = G / (2 * nu) * yw * (H - yw);
-    e = std::max(e, std::abs(u[(0 * NY + y) * nz + 0] - ex));
+    e = worst(e, std::abs(u[(0 * NY + y) * nz + 0] - ex));
   }
   return e / umax;
 }
@@ -169,7 +171,7 @@ std::vector<double> taylor_green(Lattice l, Collision c, Device d, double tau, i
 
 double max_diff(const std::vector<double>& a, const std::vector<double>& b) {
   double m = 0;
-  for (std::size_t i = 0; i < a.size(); ++i) m = std::max(m, std::abs(a[i] - b[i]));
+  for (std::size_t i = 0; i < a.size(); ++i) m = worst(m, std::abs(a[i] - b[i]));
   return m;
 }
 
@@ -247,12 +249,12 @@ void trt_equals_bgk(Device d) {
 // ---------------------------------------------------------------------------
 // 4. LES
 // ---------------------------------------------------------------------------
-// Cs = 0 runs the default BGK kernel: populations bit-identical.
+// The LES kernel with Cs -> 0 is BGK.
 void les_off_is_bgk(Device d) {
   std::vector<double> f[2];
   for (int k = 0; k < 2; ++k) {
     lattiflow::Config cfg = config(Lattice::D2Q9, d, 24, 18, 1, 0.7, Collision::BGK);
-    if (k == 1) cfg.smagorinsky = 0.0;
+    if (k == 1) cfg.smagorinsky = 1e-9;
     auto sim = lattiflow::make_solver(cfg);
     const CellId wall = sim->add_boundary({BoundaryType::Wall});
     std::vector<CellId> ids(sim->num_cells(), lattiflow::kFluid);
@@ -265,8 +267,8 @@ void les_off_is_bgk(Device d) {
     sim->run(100);
     f[k] = sim->populations();
   }
-  std::printf("LES with Cs = 0 vs default BGK (channel with a body force)\n");
-  check(f[0] == f[1], "populations bit-identical (%g)", f[0] == f[1] ? 1.0 : 0.0);
+  std::printf("LES with Cs = 1e-9 vs BGK (channel with a body force)\n");
+  check(max_diff(f[0], f[1]) < 1e-14, "populations: max difference %.1e (< 1e-14)", max_diff(f[0], f[1]));
 }
 
 // 3D Taylor-Green vortex, u = U (sin x cos y cos z, -cos x sin y cos z, 0)

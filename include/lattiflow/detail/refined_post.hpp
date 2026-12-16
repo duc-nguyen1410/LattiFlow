@@ -58,6 +58,7 @@ struct LevelPostSetup {
   std::vector<double> diffusivity, expansion, reference;  // per scalar
   std::vector<CellId> ids;        // cell ids of the grid, C order
   std::vector<int> types;         // kMaxBoundaryIds values: the boundary type of each id
+  std::vector<std::vector<char>> value_wall;  // per scalar and id: a wall with a fixed value
   // The field `name` on the grid: "velocity", "density", "scalar:<s>",
   // "avg:<name>", "rms:<name>", "cov:<a>:<b>". Returns false for other names;
   // throws what the solver has to say about a name it knows.
@@ -195,6 +196,7 @@ class LevelPost {
         hi = q;
       }
     if (lo < 0) throw std::runtime_error("lattiflow::nusselt: no fluid cells");
+    require_value_walls(s_.ids, n, axis, lo, hi, s_.value_wall[s]);
     // wall value and one-sided wall gradient (quadratic through the wall
     // value at -1/2 and the fluid cells at 1/2, 3/2): dT/dn = (-8 Tw + 9 T0 - T1) / 3
     const auto wall = [&](int plane, int dir, double& tw, double& grad) {

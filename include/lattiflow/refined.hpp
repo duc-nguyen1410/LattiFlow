@@ -220,8 +220,8 @@ class RefinedSolver {
 
   // ---- results -------------------------------------------------------------
   // Fields resampled on the uniform grid of `level` (shape nx 2^level x
-  // ny 2^level (x nz 2^level), C order like Solver): finer data is averaged,
-  // coarser data repeated. Boundary cells report their boundary's values.
+  // ny 2^level (x nz 2^level), C order like Solver): finer data is averaged
+  // (over the fluid cells where there are any), coarser data repeated. Boundary cells report their boundary's values.
   virtual std::vector<double> density(int level) const = 0;
   virtual std::vector<double> velocity(int level) const = 0;  // (dim, ...)
   // Refinement level of the block covering each cell of that grid.

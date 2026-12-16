@@ -199,7 +199,7 @@ void make_links(const std::vector<std::uint8_t>& inside, const std::vector<std::
       const V3 a = {lo[0] + fx + 0.5, lo[1] + fy + 0.5, lo[2] + fz + 0.5};
       const V3 dir = {double(d.c[k][0]), double(d.c[k][1]), double(d.c[k][2])};
       double q = hit(a, dir);
-      if (!(q > 0.0 && q <= 1.0)) q = 0.5;  // grazing / missed: plain bounce-back
+      if (!(q >= 0.0 && q <= 1.0)) q = 0.5;  // grazing / missed: plain bounce-back
       links.push_back({f, k, float(std::max(q, 1e-3))});
     }
   }

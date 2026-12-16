@@ -14,6 +14,8 @@
 #include "lattiflow/lattiflow.hpp"
 #include "lattiflow/refined.hpp"
 
+#include "worst.hpp"
+
 namespace {
 
 using lattiflow::Collision, lattiflow::Device;
@@ -54,7 +56,7 @@ double shear_layers(Device d, Collision k, const lattiflow::Refinement& r, int s
   for (int L = 0; L < s->num_levels(); ++L) {
     const auto v = s->velocity(L);
     for (std::size_t i = v.size() / 2; i < v.size(); ++i)
-      if (!(std::abs(v[i]) <= m)) m = std::abs(v[i]);
+      m = worst(m, std::abs(v[i]));
   }
   return m;
 }

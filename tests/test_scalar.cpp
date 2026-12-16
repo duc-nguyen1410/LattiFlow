@@ -15,6 +15,8 @@
 
 #include "lattiflow/lattiflow.hpp"
 
+#include "worst.hpp"
+
 namespace {
 
 using lattiflow::Boundary, lattiflow::BoundaryType, lattiflow::CellId, lattiflow::Device, lattiflow::Lattice,
@@ -123,7 +125,7 @@ void conduction(Lattice l, Device d) {
   sim->run(20000);
   const auto c = sim->scalar();
   double err = 0;
-  for (int y = 1; y <= H; ++y) err = std::max(err, std::abs(c[at(1, y, 0)] - (1.0 - (y - 0.5) / H)));
+  for (int y = 1; y <= H; ++y) err = worst(err, std::abs(c[at(1, y, 0)] - (1.0 - (y - 0.5) / H)));
   std::printf("Conduction between walls %s\n", name(l, Precision::Double, d).c_str());
   check(err < 1e-6, "max |C - linear| %.2e (< 1e-6)", err);
 }
@@ -160,8 +162,8 @@ void channel_fill() {
   for (int x = 1; x < L - 1; ++x)
     for (int y = 1; y <= H; ++y) {
       const double e = std::abs(c[at(x, y)] - 1.0);
-      err_all = std::max(err_all, e);
-      if (x < L - 12) err_interior = std::max(err_interior, e);
+      err_all = worst(err_all, e);
+      if (x < L - 12) err_interior = worst(err_interior, e);
     }
   std::printf("Channel filled from the inlet (D2Q9+D2Q5 on %s)\n",
               lattiflow::to_string(sim->config().device).c_str());

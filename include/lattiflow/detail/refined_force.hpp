@@ -47,6 +47,7 @@ struct BlockMomentumExchange {
   double centre[3];     // level-0 units
   NbrView nbr;          // same-level neighbour blocks (read_up)
   BlockLinks<typename FView::device_type> links;  // wall fractions, or empty
+  FView bc_u;           // inlet profile velocities, or empty
 
   KOKKOS_FUNCTION void init(value_type v) const {
     for (int k = 0; k < 6; ++k) v[k] = 0;
@@ -67,10 +68,16 @@ struct BlockMomentumExchange {
         [&](int k) { return !is_boundary(flags(p + Shape::up(S::cx(k), S::cy(k), S::cz(k)), b)); });
     for (int k = 1; k < S::Q; ++k) {
       // downstream cell x + c_k: is it part of the wall?
-      if (flags(p - Shape::up(S::cx(k), S::cy(k), S::cz(k)), b) != id) continue;
+      const int pw = p - Shape::up(S::cx(k), S::cy(k), S::cz(k));
+      if (flags(pw, b) != id) continue;
       const int i = S::opp(k);
-      const BcEntry<double> e{kBcBounceBack, double(table(id).ux), double(table(id).uy),
-                              double(table(id).uz), double(table(id).rho)};
+      BcEntry<double> e{kBcBounceBack, double(table(id).ux), double(table(id).uy),
+                        double(table(id).uz), double(table(id).rho)};
+      if (table(id).profile && bc_u.data() != nullptr) {
+        e.ux = double(table(id).amp) * double(bc_u(pw, 0, b));
+        e.uy = double(table(id).amp) * double(bc_u(pw, 1, b));
+        e.uz = double(table(id).amp) * double(bc_u(pw, 2, b));
+      }
       double rho_w = e.rho;  // a moving wall: the local density as in boundary.hpp
       if (table(id).local_rho && moving_links_balanced<S>(table, [&](int j) {
             return flags(p + Shape::up(S::cx(j), S::cy(j), S::cz(j)), b);

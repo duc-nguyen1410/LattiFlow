@@ -32,6 +32,8 @@
 #include "lattiflow/lattiflow.hpp"
 #include "lattiflow/refined.hpp"
 
+#include "worst.hpp"
+
 namespace {
 
 using lattiflow::Boundary, lattiflow::BoundaryType, lattiflow::CellId, lattiflow::Collision,
@@ -68,12 +70,12 @@ lattiflow::Refinement boxes(std::vector<lattiflow::RefineBox> b) {
 
 double max_diff(const std::vector<double>& a, const std::vector<double>& b) {
   double m = 0;
-  for (std::size_t k = 0; k < a.size(); ++k) m = std::max(m, std::abs(a[k] - b[k]));
+  for (std::size_t k = 0; k < a.size(); ++k) m = worst(m, std::abs(a[k] - b[k]));
   return m;
 }
 double max_abs(const std::vector<double>& a) {
   double m = 0;
-  for (double v : a) m = std::max(m, std::abs(v));
+  for (double v : a) m = worst(m, std::abs(v));
   return m;
 }
 
@@ -201,7 +203,7 @@ struct Box {
         const double xc = (x + 0.5) / (1 << M);
         if (std::min({std::abs(xc), std::abs(xc - 32.0), std::abs(xc - 64.0)}) <= far) continue;
         for (std::size_t k = std::size_t(x) * ny * n3; k < std::size_t(x + 1) * ny * n3; ++k)
-          if (lev[k] == M) e = std::max(e, std::abs(f[off + k] - value(M)));
+          if (lev[k] == M) e = worst(e, std::abs(f[off + k] - value(M)));
       }
     }
     return e;
@@ -212,11 +214,7 @@ struct Box {
 // the scalars: the uniform steady state u = ut + F / (sig rho),
 // C = Ct + Q / sig. It stays uniform across the interface only if force,
 // rate and source are scaled alike per level.
-// force = false: no body force, u = ut. Then the scalars start exactly in
-// their steady state. With a force they start with a flux that is off by the
-// half sponge force (set_scalar takes rho u from the populations minus half
-// the uniform force only, on both solvers), which leaves a small transient at
-// the interface that the sponge removes.
+// force = false: no body force, u = ut. The scalars start in their steady state.
 void balance(Lattice l, Device d, bool force, Collision collision = Collision::BGK) {
   const bool is3d = l != Lattice::D2Q9;
   Box b(l, d, collision);
@@ -246,14 +244,14 @@ void balance(Lattice l, Device d, bool force, Collision collision = Collision::B
   b.sim->run(steps);
   double eu = 0;
   for (int a = 0; a < (is3d ? 3 : 2); ++a)
-    eu = std::max(eu, b.error(a, [&](int) { return u[a]; }) / std::abs(u[0]));
+    eu = worst(eu, b.error(a, [&](int) { return u[a]; }) / std::abs(u[0]));
   const double e0 = b.error(3, [&](int) { return C0; }) / C0;
   const double e1 = b.error(4, [&](int) { return C1; }) / std::abs(C1);
   std::printf("Two levels, %ssources balanced by the sponge (%s %s on %s, %d levels)\n",
               force ? "force and " : "", lattiflow::to_string(l).c_str(), lattiflow::to_string(collision).c_str(),
               lattiflow::to_string(d).c_str(), b.sim->num_levels());
   check(eu < 1e-12, "velocity stays u = ut + F / sig on both levels: max error %.2e", eu);
-  const double ts = !force ? 1e-12 : is3d ? 1e-6 : 1e-8;  // measured with a force: 2e-9 (2D), 1.3e-7 (3D)
+  const double ts = 1e-12;
   check(e0 < ts, "scalar with a constant source stays Ct + Q / sig: max error %.2e", e0);
   check(e1 < ts, "scalar with a velocity source stays Ct + g.u / sig: max error %.2e", e1);
 }
@@ -294,7 +292,7 @@ void growth(Device d) {
     const auto c2 = b.sim->scalar(M, 0);
     const auto lev = b.sim->level_map(M);
     for (std::size_t k = 0; k < c2.size(); ++k)
-      if (lev[k] == M) er = std::max(er, std::abs((c2[k] - c1[M][k]) / (200 * Q0) - 1.0));
+      if (lev[k] == M) er = worst(er, std::abs((c2[k] - c1[M][k]) / (200 * Q0) - 1.0));
   }
   check(er < 1e-4, "growth between t = 200 and 400 in every cell: rate error %.2e", er);
 }
@@ -325,7 +323,7 @@ void decay(Device d) {
   std::printf("Two levels, uniform sponge, rate %.2f (%s)\n", r, lattiflow::to_string(d).c_str());
   double eu = 0;
   for (int a = 0; a < 2; ++a)
-    eu = std::max(eu, b.error(a, [&](int M) { return ut[a] + (u0[a] - ut[a]) * factor(M); }, 12.0) /
+    eu = worst(eu, b.error(a, [&](int M) { return ut[a] + (u0[a] - ut[a]) * factor(M); }, 12.0) /
                           std::abs(u0[a] - ut[a]));
   const double ec =
       b.error(3, [&](int M) { return ct + (c0 - ct) * factor(M); }, 12.0) / (c0 - ct);
@@ -339,7 +337,7 @@ void decay(Device d) {
   const double ex = std::exp(-r * more);
   double au = 0;
   for (int a = 0; a < 2; ++a)
-    au = std::max(au, b.error(a, [&](int) { return ut[a] + (u0[a] - ut[a]) * ex; }) /
+    au = worst(au, b.error(a, [&](int) { return ut[a] + (u0[a] - ut[a]) * ex; }) /
                           (std::abs(u0[a] - ut[a]) * ex));
   const double ac = b.error(3, [&](int) { return ct + (c0 - ct) * ex; }) / ((c0 - ct) * ex);
   // level 0 alone: 1 - f0^40 / e^-2 = 4.2e-4 (rate error r^2 / 12). Measured:
@@ -347,7 +345,7 @@ void decay(Device d) {
   // interface sends out a sound wave (density above: 3e-5), whose velocity the
   // sponge damps at half its rate, so it stands out against exp(-r t) later.
   double dr = 0;
-  for (double v : b.sim->density(0)) dr = std::max(dr, std::abs(v - 1.0));
+  for (double v : b.sim->density(0)) dr = worst(dr, std::abs(v - 1.0));
   std::printf("       density at t = 40: max |rho - 1| = %.2e\n", dr);
   check(au < 1e-2, "velocity offset at t = 40, every cell, against exp(-r t): %.2e", au);
   check(ac < 3e-3, "scalar offset at t = 40, every cell, against exp(-r t): %.2e", ac);
@@ -452,7 +450,7 @@ double diff(const std::vector<double>& a, const std::vector<double>& b, bool box
   double e = 0;
   for (int x = box ? 64 : 0; x < (box ? 112 : NX); ++x)
     for (int y = 1; y < (box ? 16 : NY - 1); ++y)
-      e = std::max(e, std::abs(a[x * NY + y] - b[x * NY + y]));
+      e = worst(e, std::abs(a[x * NY + y] - b[x * NY + y]));
   return e;
 }
 }  // namespace layer

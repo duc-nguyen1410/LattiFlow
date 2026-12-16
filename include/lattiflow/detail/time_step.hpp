@@ -130,7 +130,7 @@ KOKKOS_FORCEINLINE_FUNCTION void flow_cell(const TableView& table, const NbrId& 
 //   General = false : fully periodic, no force (fastest path)
 //   General = true  : boundary cells and/or body force / buoyancy
 //   Scalars = true  : also update the scalars (needs General)
-//   Sources = true  : a sponge layer and/or scalar source terms (needs General).
+//   Sources = true  : a sponge layer, a force per cell and/or scalar sources (needs General).
 //                     A separate instantiation, so that the kernels without
 //                     them stay exactly as they were (same results bit for bit).
 template <class S, class Real, class FView, class FlagView, class TableView, class ForcingT,

@@ -19,6 +19,8 @@
 
 #include "lattiflow/lattiflow.hpp"
 
+#include "worst.hpp"
+
 namespace {
 
 using lattiflow::Boundary, lattiflow::BoundaryType, lattiflow::CellId, lattiflow::Device, lattiflow::Precision,
@@ -157,7 +159,7 @@ double growth_rate(Device d, int H, double nu, const std::vector<LayerScalar>& s
       std::complex<double> m = 0;
       for (int x = 0; x < nx; ++x)
         m += u[uy0 + std::size_t(x) * ny + y] * std::polar(1.0, -2 * M_PI * x / nx);
-      amp = std::max(amp, std::abs(m));
+      amp = worst(amp, std::abs(m));
     }
     t.push_back(double(sim->time_step()));
     a.push_back(std::log(amp));

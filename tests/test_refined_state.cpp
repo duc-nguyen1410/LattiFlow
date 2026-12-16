@@ -24,6 +24,8 @@
 #include "lattiflow/lattiflow.hpp"
 #include "lattiflow/refined.hpp"
 
+#include "worst.hpp"
+
 namespace {
 
 using lattiflow::Collision, lattiflow::Config, lattiflow::Device, lattiflow::Lattice;
@@ -54,8 +56,8 @@ double rel_diff(const Vec& a, const Vec& b) {
   if (a.size() != b.size() || a.empty()) return INFINITY;
   double m = 0, s = 1e-300;
   for (std::size_t k = 0; k < a.size(); ++k) {
-    m = std::max(m, std::abs(a[k] - b[k]));
-    s = std::max(s, std::abs(b[k]));
+    m = worst(m, std::abs(a[k] - b[k]));
+    s = worst(s, std::abs(b[k]));
   }
   return m / s;
 }
@@ -318,7 +320,7 @@ void brinkman(Device d) {
   double e = 0;
   for (int L = 0; L < 2; ++L) {
     const Vec u = s->velocity(L);
-    for (std::size_t k = 0; k < u.size() / 2; ++k) e = std::max(e, std::abs(u[k] / exact - 1));
+    for (std::size_t k = 0; k < u.size() / 2; ++k) e = worst(e, std::abs(u[k] / exact - 1));
   }
   check(e < 1e-3, "start-up under a uniform drag, largest relative error %.1e", e);
 

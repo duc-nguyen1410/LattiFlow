@@ -67,6 +67,8 @@ class ScalarAdjointEngine {
   bool active() const { return on_; }
 
   // ---- per-cell diffusivity -------------------------------------------------------
+  bool has_field(int s) const { return field_[s]; }
+  void clear_field(int s) { field_[s] = false; }  // back to the uniform value (sync)
   template <class Flow, class SFlow>
   void set_diffusivity(const Flow& fl, const SFlow& sf, int s, const std::vector<double>& d) {
     Base::check(fl, "set_diffusivity_field");
@@ -252,7 +254,7 @@ class ScalarAdjointEngine {
         };
         field(lam, lam2, lam3, res.mass_mode);
         for (int s = 0; s < ns; ++s) field(eta[s], eta2[s], eta3[s], conserved[s]);
-        res.residual = size > 0 ? diff / size : 0.0;
+        res.residual = size == 0 ? 0.0 : diff / size;
         if (res.residual <= opt.tolerance) {
           res.converged = true;
           break;
@@ -735,7 +737,7 @@ class ScalarAdjointEngine {
           if (is_boundary(flags(x, y, z))) return;
           for (int i = 0; i < q; ++i) {
             const double e = Kokkos::fabs(a(x, y, z, i) - (hb ? b(x, y, z, i) : 0.0) - d);
-            if (e > acc) acc = e;
+            if (!(e <= acc)) acc = e == e ? e : HUGE_VAL;  // NaN: no convergence
           }
         },
         Kokkos::Max<double>(m));

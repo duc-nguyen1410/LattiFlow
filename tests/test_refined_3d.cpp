@@ -14,6 +14,8 @@
 #include "lattiflow/lattiflow.hpp"
 #include "lattiflow/refined.hpp"
 
+#include "worst.hpp"
+
 namespace {
 
 using lattiflow::BoundaryType, lattiflow::CellId, lattiflow::Device, lattiflow::Lattice, lattiflow::Precision;
@@ -74,7 +76,7 @@ double max_error(const lattiflow::RefinedSolver& sim, Exact&& exact) {
       for (int y = s; y < n - s; ++y)
         for (int z = 0; z < n; ++z) {
           const std::size_t k = (std::size_t(x) * n + y) * n + z;
-          if (lev[k] == M) e = std::max(e, std::abs(u[k] - exact((y + 0.5) / s - 1.0)));
+          if (lev[k] == M) e = worst(e, std::abs(u[k] - exact((y + 0.5) / s - 1.0)));
         }
   }
   return e;
@@ -106,8 +108,8 @@ void matches_regular_solver(Lattice l, Device d, Precision p) {
   const auto a = ref->velocity(0), b = reg->velocity();
   double diff = 0, umax = 0;
   for (std::size_t k = 0; k < a.size(); ++k) {
-    diff = std::max(diff, std::abs(a[k] - b[k]));
-    umax = std::max(umax, std::abs(b[k]));
+    diff = worst(diff, std::abs(a[k] - b[k]));
+    umax = worst(umax, std::abs(b[k]));
   }
   std::printf("%s, no refinement vs regular solver (%s on %s)\n", lattiflow::to_string(l).c_str(),
               lattiflow::to_string(p).c_str(), lattiflow::to_string(d).c_str());
@@ -187,7 +189,7 @@ void scalars(Lattice l, Device d) {
     reg->run(200);
     const auto a = ref->scalar(0), b = reg->scalar();
     double diff = 0;
-    for (std::size_t k = 0; k < a.size(); ++k) diff = std::max(diff, std::abs(a[k] - b[k]));
+    for (std::size_t k = 0; k < a.size(); ++k) diff = worst(diff, std::abs(a[k] - b[k]));
     std::printf("%s scalar, no refinement vs regular solver\n", lattiflow::to_string(l).c_str());
     check(diff < 1e-12, "max |C_refined - C_regular| = %.2e", diff);
   }
@@ -207,7 +209,7 @@ void scalars(Lattice l, Device d) {
         for (int y = s; y < n - s; ++y)
           for (int z = 0; z < n; z += 3) {
             const std::size_t k = (std::size_t(x) * n + y) * n + z;
-            if (lev[k] == M) e = std::max(e, std::abs(c[k] - (1.0 - ((y + 0.5) / s - 1.0) / H)));
+            if (lev[k] == M) e = worst(e, std::abs(c[k] - (1.0 - ((y + 0.5) / s - 1.0) / H)));
           }
     }
     std::printf("%s scalar conduction through an interface\n", lattiflow::to_string(l).c_str());

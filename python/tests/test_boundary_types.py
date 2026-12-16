@@ -187,8 +187,8 @@ def test_unsteady_adjoint_rejects_new_boundaries(kind, match):
 
 
 def test_adjoint_rejects_profile():
-    s, _ = _duct("cpu", lambda x, y: (_parabola(y - 0.5), 0 * y), nx=16)
-    with pytest.raises(RuntimeError, match="ZeroGradient|profile"):
+    s, _ = _duct("cpu", lambda x, y: (_parabola(y - 0.5), 0 * y), nx=16, outlet="pressure")
+    with pytest.raises(RuntimeError, match="profile"):
         s.set_brinkman(np.zeros(s.shape))
 
 

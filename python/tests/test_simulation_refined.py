@@ -540,4 +540,4 @@ def test_simulation_scalar_and_runner_on_a_refined_grid():
     dt, du = np.abs(f.scalar(tf, level=0) - u.scalar(tu)).max(), \
         np.abs(f.velocity(level=0) - u.velocity()).max() / np.abs(u.velocity()).max()
     print("refined against uniform: scalar", dt, "velocity / max", du)
-    assert dt < 0.01 and du < 0.15                  # measured 2.6e-4 and 0.069 (a weak start-up flow)
+    assert dt < 1e-3 and du < 0.15                  # measured 2.6e-4 and 0.069 (a weak start-up flow)

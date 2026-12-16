@@ -25,6 +25,8 @@
 #include "lattiflow/lattiflow.hpp"
 #include "lattiflow/refined.hpp"
 
+#include "worst.hpp"
+
 namespace {
 
 using lattiflow::BoundaryType, lattiflow::CellId, lattiflow::Device, lattiflow::GeometryOptions,
@@ -69,7 +71,7 @@ GeometryOptions scaled(double scale, WallMethod method = WallMethod::Auto) {
 double rel_diff(const std::array<double, 6>& a, const std::array<double, 6>& b, int first) {
   double d = 0, n = 0;
   for (int k = first; k < first + 3; ++k) {
-    d = std::max(d, std::abs(a[k] - b[k]));
+    d = worst(d, std::abs(a[k] - b[k]));
     n += a[k] * a[k];
   }
   return d / std::sqrt(n);
@@ -77,7 +79,7 @@ double rel_diff(const std::array<double, 6>& a, const std::array<double, 6>& b, 
 
 double max_diff(const std::vector<double>& a, const std::vector<double>& b) {
   double d = a.size() == b.size() ? 0 : 1e300;
-  for (std::size_t k = 0; k < std::min(a.size(), b.size()); ++k) d = std::max(d, std::abs(a[k] - b[k]));
+  for (std::size_t k = 0; k < std::min(a.size(), b.size()); ++k) d = worst(d, std::abs(a[k] - b[k]));
   return d;
 }
 
@@ -317,15 +319,15 @@ void at_rest(Device d) {
   sim->run(50);
   auto f = sim->boundary_force(id, {31.3, 32.6, 0.0});
   double m = 0;
-  for (double v : f) m = std::max(m, std::abs(v));
+  for (double v : f) m = worst(m, std::abs(v));
   check(m < 1e-13, "2D: max |F|, |T| = %.2e", m);
-  auto s3 = lattiflow::make_refined_solver(config(Lattice::D3Q27, d, Precision::Double, 32, 32, 32, 0.7));
-  const CellId b = s3->add_geometry(lattiflow::sphere_mesh({15.8, 16.3, 16.1}, 3.4, 3));
-  s3->build({}, box({8, 8, 8}, {24, 24, 24}));
+  auto s3 = lattiflow::make_refined_solver(config(Lattice::D3Q27, d, Precision::Double, 64, 64, 64, 0.7));
+  const CellId b = s3->add_geometry(lattiflow::sphere_mesh({31.8, 32.3, 32.1}, 3.4, 3));
+  s3->build({}, box({24, 24, 24}, {40, 40, 40}));
   s3->run(10);
-  f = s3->boundary_force(b, {15.8, 16.3, 16.1});
+  f = s3->boundary_force(b, {31.8, 32.3, 32.1});
   m = 0;
-  for (double v : f) m = std::max(m, std::abs(v));
+  for (double v : f) m = worst(m, std::abs(v));
   check(m < 1e-12, "3D: max |F|, |T| = %.2e", m);
 }
 

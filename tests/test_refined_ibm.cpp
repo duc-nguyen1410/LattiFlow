@@ -28,6 +28,8 @@
 #include "lattiflow/lattiflow.hpp"
 #include "lattiflow/refined.hpp"
 
+#include "worst.hpp"
+
 namespace {
 
 using lattiflow::CellId, lattiflow::Device, lattiflow::Lattice, lattiflow::Precision,
@@ -90,8 +92,8 @@ void matches_regular(Device d, Precision p) {
   const auto u1 = reg->velocity(), u2 = ref->velocity(0);
   double diff = 0, umax = 0;
   for (std::size_t k = 0; k < u1.size(); ++k) {
-    diff = std::max(diff, std::abs(u1[k] - u2[k]));
-    umax = std::max(umax, std::abs(u1[k]));
+    diff = worst(diff, std::abs(u1[k] - u2[k]));
+    umax = worst(umax, std::abs(u1[k]));
   }
   const auto f1 = reg->boundary_force(a, {32, 32, 0}), f2 = ref->boundary_force(b, {32, 32, 0});
   const double fn = std::hypot(f1[0], f1[1]);
@@ -125,8 +127,8 @@ void accelerating_matches_regular(Device d) {
     reg->run(1);
     ref->run(1);
     const double f1 = reg->boundary_force(a)[0], f2 = ref->boundary_force(b)[0];
-    diff = std::max(diff, std::abs(f1 - f2));
-    fmax = std::max(fmax, std::abs(f1));
+    diff = worst(diff, std::abs(f1 - f2));
+    fmax = worst(fmax, std::abs(f1));
   }
   std::printf("No refinement vs regular solver, accelerating IBM cylinder (%s)\n",
               lattiflow::to_string(d).c_str());
@@ -169,8 +171,8 @@ void oscillating_cylinder(Device d) {
   }
   double diff = 0, fmax = 0;
   for (std::size_t k = fr.size() / 2; k < fr.size(); ++k) {  // second period
-    diff = std::max(diff, std::abs(fr[k] - fu[k]));
-    fmax = std::max(fmax, std::abs(fu[k]));
+    diff = worst(diff, std::abs(fr[k] - fu[k]));
+    fmax = worst(fmax, std::abs(fu[k]));
   }
   const double dx = ref->body_displacement(b)[0] - uni->body_displacement(a)[0] / 2;
   std::printf("Oscillating cylinder on level 1 vs uniform fine grid (D = 12 fine cells, "
@@ -422,8 +424,8 @@ void release(Lattice lat, Device d, int N0, int lo, int hi, double tau0, double 
 double displacement_difference(const History& a, const History& b) {
   double diff = 0, size = 0;
   for (std::size_t n = 0; n < a.size(); ++n) {
-    diff = std::max(diff, std::abs(a[n].displacement[1] - b[n].displacement[1]));
-    size = std::max(size, std::abs(b[n].displacement[1]));
+    diff = worst(diff, std::abs(a[n].displacement[1] - b[n].displacement[1]));
+    size = worst(size, std::abs(b[n].displacement[1]));
   }
   return diff / size;
 }

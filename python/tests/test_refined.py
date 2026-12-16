@@ -31,7 +31,7 @@ def test_api_and_layout():
     assert s.velocity().shape == (2, 128, 96)
     assert s.density(0).shape == (64, 48)
     assert s.level_map(1)[0, 0] == 1 and s.level_map(1)[-1, -1] == 0
-    with pytest.raises(Exception):
+    with pytest.raises(RuntimeError, match="already built"):
         s.build()  # static: only once
 
 
@@ -83,9 +83,9 @@ def test_block_size():
     s.build(refine=[((0, 0), (16, 16), 1)])
     assert s.block_size == 32
     assert sorted({size for _, _, size in s.blocks}) == [16.0, 32.0]  # 32 cells at levels 0, 1
-    with pytest.raises(Exception):
+    with pytest.raises(ValueError, match="multiple of 32"):
         lattiflow.RefinedSolver((64, 48), device="cpu", block_size=32)  # 48 not a multiple of 32
-    with pytest.raises(Exception):
+    with pytest.raises(ValueError, match="16, 32 or 64"):
         lattiflow.RefinedSolver((64, 64), device="cpu", block_size=24)  # not 16, 32 or 64
 
 
@@ -194,9 +194,9 @@ def test_vtk_output(tmp_path):
 
 def test_errors():
     s = lattiflow.RefinedSolver((64, 48), device="cpu")
-    with pytest.raises(Exception):
+    with pytest.raises(RuntimeError, match="call build"):
         s.run(1)  # not built
-    with pytest.raises(Exception):
+    with pytest.raises(ValueError, match="multiple of 16"):
         lattiflow.RefinedSolver((60, 48), device="cpu")  # not a multiple of the block size
     s.add_boundary("wall")
     with pytest.raises(ValueError):
@@ -240,7 +240,7 @@ def test_collision_models(collision, cs):
     r.run(300)
     g.run(300)
     np.testing.assert_allclose(r.velocity(0), g.velocity(), rtol=0, atol=1e-14)
-    with pytest.raises(Exception):
+    with pytest.raises(ValueError, match="MRT collision"):
         lattiflow.RefinedSolver((16, 16, 16), lattice="D3Q27", device="cpu", collision="mrt")
 
 
@@ -279,5 +279,5 @@ def test_device_arrays_and_probes():
     r = s.run_probes(10, cells, every=5)
     assert r["density"].shape == (2, 4) and list(r["time_step"]) == [35, 40]
     assert np.array_equal(r["velocity"][-1], s.probe(cells)["velocity"])
-    with pytest.raises(Exception):
+    with pytest.raises(IndexError, match="outside"):
         s.probe([(256, 0)])  # outside the finest grid

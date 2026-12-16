@@ -22,7 +22,7 @@ namespace lattiflow::detail {
 // velocity was u. F: the force per cell (forcing.at), in a sponge layer with
 // the sponge force of this u, -sig rho (u - ut). Boundary cells store
 // f^eq(rho, u). In porous and Brinkman cells the force of that collision
-// includes the drag, which the outputs take out again (no sponge force there):
+// includes the drag, which the outputs take out again (a sponge: sponge_porous):
 //   porous zone (velocity_post, forcing.hpp; nu: lattice viscosity):
 //     j* = rho u (1 - a - b |u|) + eps F/2,  a = eps nu / (2 K),  b = eps F_eps / (2 sqrt(K))
 //   Brinkman cell (skip = the Brinkman field alpha, or an empty view: none):
@@ -39,11 +39,18 @@ KOKKOS_INLINE_FUNCTION void add_half_force(const FlagView& flags, const TableVie
   if (id >= kFirstPorousId) {
     const auto e = table(id);
     const double eps = e.porosity;
-    const double keep = 1.0 - 0.5 * eps * (nu * double(e.inv_k) +
-                                           double(e.fe) * Kokkos::sqrt(ux * ux + uy * uy + uz * uz));
-    ux = ux * keep + 0.5 * eps * fx / rho;
-    uy = uy * keep + 0.5 * eps * fy / rho;
-    if constexpr (S::dim == 3) uz = uz * keep + 0.5 * eps * fz / rho;
+    double Fb[3] = {fx, fy, fz}, nuk = nu * double(e.inv_k);
+    const double sig = forcing.template sigma<double>(x, y, z);
+    if (sig > 0.0) {
+      double ut[3];
+      forcing.target(x, y, z, ut);
+      sponge_porous(sig, ut, rho, eps, Fb, nuk);
+    }
+    const double keep =
+        1.0 - 0.5 * eps * (nuk + double(e.fe) * Kokkos::sqrt(ux * ux + uy * uy + uz * uz));
+    ux = ux * keep + 0.5 * eps * Fb[0] / rho;
+    uy = uy * keep + 0.5 * eps * Fb[1] / rho;
+    if constexpr (S::dim == 3) uz = uz * keep + 0.5 * eps * Fb[2] / rho;
     return;
   }
   if (skip.data() && skip(x, y, z) != 0.0) {
@@ -132,18 +139,20 @@ void fill_from_fields(const FView& f, const FView& f2, const FlagView& flags,
 // report their boundary's density / velocity; porous cells the superficial
 // (Darcy) velocity. nu: lattice viscosity. Shared by compute_moments and
 // probe_cells, so probes equal the full fields exactly.
+// bc_u: the inlet profiles (set_boundary_profile), or empty.
 template <class S, class FView, class FlagView, class TableView, class ForcingT>
 KOKKOS_INLINE_FUNCTION void cell_moments(const FView& f, const FlagView& flags,
                                          const TableView& table, const ForcingT& forcing,
                                          double nu, int x, int y, int z, double& r, double& vx,
-                                         double& vy, double& vz) {
+                                         double& vy, double& vz, const FView& bc_u = FView()) {
   const CellId id = flags(x, y, z);
   if (is_boundary(id)) {
     const auto b = table(id);
+    const bool profile = b.profile && bc_u.data() != nullptr;
     r = b.rho;
-    vx = b.ux;
-    vy = b.uy;
-    vz = b.uz;
+    vx = profile ? double(b.amp) * double(bc_u(x, y, z, 0)) : double(b.ux);
+    vy = profile ? double(b.amp) * double(bc_u(x, y, z, 1)) : double(b.uy);
+    vz = profile ? double(b.amp) * double(bc_u(x, y, z, 2)) : double(b.uz);
   } else {
     double jx = 0.0, jy = 0.0, jz = 0.0;
     r = 0.0;
@@ -192,7 +201,8 @@ KOKKOS_INLINE_FUNCTION void cell_moments(const FView& f, const FlagView& flags,
 template <class S, class Exec, class FView, class FlagView, class TableView, class ForcingT,
           class RhoView, class UView>
 void compute_moments(const FView& f, const FlagView& flags, const TableView& table,
-                     const ForcingT& forcing, const RhoView& rho, const UView& u, double nu) {
+                     const ForcingT& forcing, const RhoView& rho, const UView& u, double nu,
+                     const FView& bc_u = FView()) {
   using Layout = typename FView::array_layout;
   const int nx = f.extent(0), ny = f.extent(1), nz = f.extent(2);
   const bool want_rho = rho.data() != nullptr;
@@ -204,7 +214,7 @@ void compute_moments(const FView& f, const FlagView& flags, const TableView& tab
         int x, y, z;
         cell_coords<Layout>(idx, nx, ny, nz, x, y, z);
         double r, vx, vy, vz;
-        cell_moments<S>(f, flags, table, forcing, nu, x, y, z, r, vx, vy, vz);
+        cell_moments<S>(f, flags, table, forcing, nu, x, y, z, r, vx, vy, vz, bc_u);
         if (want_rho) rho(x, y, z) = r;
         if (want_u) {
           u(0, x, y, z) = vx;
@@ -224,13 +234,13 @@ template <class S, class SS, class Exec, class FView, class FlagView, class Tabl
 void probe_cells(const FView& f, const Kokkos::Array<FView, kMaxScalars>& h, int ns,
                  const FlagView& flags, const TableView& table, const ForcingT& forcing,
                  double nu, const CellView& cells, const OutView& out,
-                 const Kokkos::Array<Stored, kMaxScalars>& stored) {
+                 const Kokkos::Array<Stored, kMaxScalars>& stored, const FView& bc_u = FView()) {
   Kokkos::parallel_for(
       "lattiflow::probe_cells", Kokkos::RangePolicy<Exec>(0, int(cells.extent(0))),
       KOKKOS_LAMBDA(const int p) {
         const int x = cells(p, 0), y = cells(p, 1), z = cells(p, 2);
         double r, v[3];
-        cell_moments<S>(f, flags, table, forcing, nu, x, y, z, r, v[0], v[1], v[2]);
+        cell_moments<S>(f, flags, table, forcing, nu, x, y, z, r, v[0], v[1], v[2], bc_u);
         out(p, 0) = r;
         for (int d = 0; d < S::dim; ++d) out(p, 1 + d) = v[d];
         for (int s = 0; s < ns; ++s)

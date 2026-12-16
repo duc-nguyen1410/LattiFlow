@@ -34,6 +34,7 @@ struct MomentumExchange {
   CellId id;  // the wall
   int nx, ny, nz;
   double centre[3];
+  FView bc_u;  // inlet profile velocities, or empty
 
   KOKKOS_FUNCTION void init(value_type v) const {
     for (int k = 0; k < 6; ++k) v[k] = 0;
@@ -62,8 +63,13 @@ struct MomentumExchange {
       const int zs = S::dim == 3 ? wrap(z + S::cz(k), nz) : 0;
       if (flags(xs, ys, zs) != id) continue;
       const int i = S::opp(k);
-      const BcEntry<double> b{kBcBounceBack, double(table(id).ux), double(table(id).uy),
-                              double(table(id).uz), double(table(id).rho)};
+      BcEntry<double> b{kBcBounceBack, double(table(id).ux), double(table(id).uy),
+                        double(table(id).uz), double(table(id).rho)};
+      if (table(id).profile && bc_u.data() != nullptr) {
+        b.ux = double(table(id).amp) * double(bc_u(xs, ys, zs, 0));
+        b.uy = double(table(id).amp) * double(bc_u(xs, ys, zs, 1));
+        b.uz = double(table(id).amp) * double(bc_u(xs, ys, zs, 2));
+      }
       double rho_w = b.rho;  // a moving wall: the local density as in boundary.hpp
       if (table(id).local_rho && moving_links_balanced<S>(table, [&](int j) {
             return flags(wrap(x - S::cx(j), nx), wrap(y - S::cy(j), ny),

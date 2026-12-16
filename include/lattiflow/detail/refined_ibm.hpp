@@ -325,6 +325,20 @@ class RefinedIbm {
     for (int b = 0; b < int(bodies_.size()); ++b) place(b, "build");
   }
 
+  // Back to the state before built() (a build that failed).
+  void unbuild() {
+    built_ = false;
+    lev_.clear();
+    for (Body& b : bodies_) b.level = -1;
+  }
+
+  // No force of the bodies yet: a new initial state of the flow.
+  void clear_field() {
+    for (LevelData& l : lev_)
+      for (auto& f : l.field)
+        if (f.data() != nullptr) Kokkos::deep_copy(f, 0);
+  }
+
   void set_motion(CellId id, std::array<double, 3> v, std::array<double, 3> w) {
     Body& b = body(id, "set_body_motion");
     if (D == 2) v[2] = w[0] = w[1] = 0.0;

@@ -20,6 +20,8 @@
 #include "lattiflow/lattiflow.hpp"
 #include "lattiflow/refined.hpp"
 
+#include "worst.hpp"
+
 namespace {
 
 using lattiflow::Boundary, lattiflow::BoundaryType, lattiflow::CellId, lattiflow::Device,
@@ -46,14 +48,14 @@ lattiflow::Config config(Lattice l, Device d, int nx, int ny, int nz, double tau
 
 double max_abs(const std::vector<double>& a) {
   double m = 0;
-  for (double v : a) m = std::max(m, std::abs(v));
+  for (double v : a) m = worst(m, std::abs(v));
   return m;
 }
 // max |a - b| / max |b|; infinity if the sizes differ
 double rel_diff(const std::vector<double>& a, const std::vector<double>& b) {
   if (a.size() != b.size() || a.empty()) return INFINITY;
   double m = 0;
-  for (std::size_t k = 0; k < a.size(); ++k) m = std::max(m, std::abs(a[k] - b[k]));
+  for (std::size_t k = 0; k < a.size(); ++k) m = worst(m, std::abs(a[k] - b[k]));
   return m / std::max(max_abs(b), 1e-300);
 }
 
@@ -131,19 +133,19 @@ void matches_regular(Lattice l, Device d) {
   same_u.shape = {cfg.lattice == Lattice::D2Q9 ? 2 : 3, nx, ny, nz};
   same_u.strides = {std::int64_t(nx) * ny * nz, std::int64_t(ny) * nz, nz, 1};
   same_u.bits = 64;
-  double worst = 0;
+  double largest = 0;
   for (const auto& [q, f] : fields) {
     const FieldRef field = q == "liutex_omega" ? FieldRef(same_u) : FieldRef(f);
     const auto a = ref->derived(q, 0, field, o), b = reg->derived(q, field, o);
     const double e = a.shape == b.shape ? rel_diff(a.values, b.values) : INFINITY;
     if (!(e < 1e-12) || max_abs(b.values) == 0.0)
       check(false, (q + "(" + f + "): relative difference %.2e, or all zero").c_str(), e);
-    worst = std::max(worst, e);
+    largest = worst(largest, e);
   }
-  check(worst < 1e-12, "derived fields: largest relative difference %.2e", worst);
+  check(largest < 1e-12, "derived fields: largest relative difference %.2e", largest);
 
   // reductions: the whole grid, a box, a mask
-  worst = 0;
+  largest = 0;
   std::vector<double> mask;
   for (std::size_t k = 0; k < ids.size(); ++k) mask.push_back(k % 3 == 0);
   lattiflow::DeviceArray m;
@@ -167,14 +169,14 @@ void matches_regular(Lattice l, Device d) {
         }
         const auto a = ref->reduce(op, 0, FieldRef(f), r), b = reg->reduce(op, FieldRef(f), r);
         double e = a.size() == b.size() ? 0.0 : INFINITY;
-        for (std::size_t k = 0; e == 0.0 && k < a.size(); ++k)  // NaN: a plane without fluid
+        for (std::size_t k = 0; k < std::min(a.size(), b.size()); ++k)  // NaN: a plane without fluid
           if (!(std::isnan(a[k]) && std::isnan(b[k])))
-            e = std::max(e, std::abs(a[k] - b[k]) / std::max(max_abs(b), 1e-300));
+            e = worst(e, std::abs(a[k] - b[k]) / std::max(max_abs(b), 1e-300));
         if (!(e < 1e-12))
           check(false, (std::string(op) + "(" + f + "): relative difference %.2e").c_str(), e);
-        worst = std::max(worst, e);
+        largest = worst(largest, e);
       }
-  check(worst < 1e-12, "reductions: largest relative difference %.2e", worst);
+  check(largest < 1e-12, "reductions: largest relative difference %.2e", largest);
 
   const auto na = ref->nusselt(0), nb = reg->nusselt();
   const std::vector<double> va = {na.wall,  na.wall_low, na.wall_high, na.volume,
@@ -183,10 +185,10 @@ void matches_regular(Lattice l, Device d) {
   const std::vector<double> vb = {nb.wall,  nb.wall_low, nb.wall_high, nb.volume,
                                   nb.delta, nb.height,   nb.rayleigh,  nb.prandtl,
                                   nb.dissipation_u, nb.dissipation_t};
-  worst = 0;
+  largest = 0;
   for (std::size_t k = 0; k < va.size(); ++k)
-    worst = std::max(worst, std::abs(va[k] - vb[k]) / std::max(std::abs(vb[k]), 1e-300));
-  check(worst < 1e-12, "nusselt: largest relative difference %.2e", worst);
+    largest = worst(largest, std::abs(va[k] - vb[k]) / std::max(std::abs(vb[k]), 1e-300));
+  check(largest < 1e-12, "nusselt: largest relative difference %.2e", largest);
   const double ec = std::max(
       rel_diff(ref->time_covariance("velocity", "scalar:0", 0).values,
                reg->time_covariance("velocity", "scalar:0").values),
@@ -241,7 +243,7 @@ Errors gradient_errors(Lattice l, Device d, int n, const std::string& what) {
         }
         const double dist = std::min({std::abs(X - n / 2.0), X, n - X});  // periodic
         double& m = dist < 3 ? e.edge : X > n / 2.0 ? e.fine : e.coarse;
-        m = std::max(m, err);
+        m = worst(m, err);
       }
   return e;
 }
@@ -283,7 +285,7 @@ void reductions(Device d) {
   double e = 0, total = sim->total_scalar(0);
   for (int level : {0, 1}) {
     const double s = sim->reduce("integrate", level, FieldRef("scalar:0"))[0];
-    e = std::max(e, std::abs(s - total) / total);
+    e = worst(e, std::abs(s - total) / total);
   }
   check(e < 1e-13, "integrate on both grids = total_scalar: relative difference %.2e", e);
   ReduceOptions plane;

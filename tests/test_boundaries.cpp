@@ -35,6 +35,8 @@
 
 #include "lattiflow/lattiflow.hpp"
 
+#include "worst.hpp"
+
 namespace {
 
 using lattiflow::Boundary, lattiflow::BoundaryType, lattiflow::CellId, lattiflow::Device, lattiflow::Lattice,
@@ -132,7 +134,7 @@ void couette(Device device) {
   const auto u = sim->velocity();
   double max_err = 0;
   for (int y = 1; y <= H; ++y)
-    max_err = std::max(max_err, std::abs(u[gd.at(0, y, 0)] - U * (y - 0.5) / H) / U);
+    max_err = worst(max_err, std::abs(u[gd.at(0, y, 0)] - U * (y - 0.5) / H) / U);
   std::printf("Couette D2Q9 double on %s\n", lattiflow::to_string(device).c_str());
   check(max_err < 1e-3, "max |u - u_exact| / U %.2e (< 1e-3)", max_err);
 }
@@ -178,7 +180,7 @@ void cavity() {
     const int y0 = std::clamp(int(std::floor(yc)), 1, N - 1);
     const double t = yc - y0;
     const double ul = (1 - t) * u_center(y0) + t * u_center(y0 + 1);
-    max_err = std::max(max_err, std::abs(ul - p[1]));
+    max_err = worst(max_err, std::abs(ul - p[1]));
     if (std::getenv("LATTIFLOW_VERBOSE"))
       std::printf("    y %.4f  ghia %+.5f  lattiflow %+.5f\n", p[0], p[1], ul);
   }
@@ -228,7 +230,7 @@ void channel(BoundaryType out_type) {
   double qmin = 1e300, qmax = -1e300;
   for (int x = 1; x <= L - 2; ++x) {
     qmin = std::min(qmin, flux(x));
-    qmax = std::max(qmax, flux(x));
+    qmax = worst(qmax, flux(x));
   }
   const double q_in = U * H;
   // Fully developed: centreline velocity 1.5 x mean.
@@ -294,7 +296,7 @@ double pulse_reflection(Lattice lattice, BoundaryType out_type) {
   sim->run(650);  // the reflected wave is near x = 420, the other half near x = 60
   const auto r = sim->density();
   double amp = 0;
-  for (int x = 300; x <= 560; ++x) amp = std::max(amp, std::abs(r[gd.at(x, 0, 0)] - 1.0));
+  for (int x = 300; x <= 560; ++x) amp = worst(amp, std::abs(r[gd.at(x, 0, 0)] - 1.0));
   return amp / (0.5 * eps);
 }
 
@@ -421,8 +423,8 @@ void free_slip(Lattice lattice, Precision precision, Device device) {
   for (int x = 0; x < nx; ++x)
     for (int y = 1; y <= H; ++y)
       for (int z = 0; z < nz; ++z) {
-        d = std::max(d, std::abs(uh[gh.at(x, y, z)] - uf[gf.at(x, y, z)]) / Umax);
-        e = std::max(e, std::abs(uh[gh.at(x, y, z)] -
+        d = worst(d, std::abs(uh[gh.at(x, y, z)] - uf[gf.at(x, y, z)]) / Umax);
+        e = worst(e, std::abs(uh[gh.at(x, y, z)] -
                                  F / (2 * nu) * (y - 0.5) * (2 * H + 0.5 - y)) / Umax);
       }
   // single: the two runs round differently (measured 2-4e-4)
@@ -437,7 +439,7 @@ void free_slip(Lattice lattice, Precision precision, Device device) {
   plug->run(2000);
   const auto u = plug->velocity();
   double lo = 1e9, hi = -1e9;
-  for (int y = 1; y <= H; ++y) lo = std::min(lo, u[gh.at(1, y, 0)]), hi = std::max(hi, u[gh.at(1, y, 0)]);
+  for (int y = 1; y <= H; ++y) lo = std::min(lo, u[gh.at(1, y, 0)]), hi = worst(hi, u[gh.at(1, y, 0)]);
   check((hi - lo) / hi < (sp ? 1e-3 : 1e-10), "plug between free-slip walls: (max - min) / max %.2e",
         (hi - lo) / hi);
   // F t to 1/(2 t) in double; single accumulates round-off of F = 1e-6 (measured < 7e-3)
@@ -477,7 +479,7 @@ void partial_slip(Lattice lattice, lattiflow::Collision collision, Device device
     sim->run(20000);
     const auto v = sim->velocity();
     double e = 0;
-    for (int y = 1; y <= H; ++y) e = std::max(e, std::abs(v[gd.at(1, y, 0)] - exact(y)));
+    for (int y = 1; y <= H; ++y) e = worst(e, std::abs(v[gd.at(1, y, 0)] - exact(y)));
     e /= exact(H / 2);
     // TRT (Lambda = 3/16): the slip relation is exact (measured <= 6e-7, the
     // rest of the start-up transient); BGK: the numerical slip of bounce-back
@@ -542,7 +544,7 @@ void profile_inlet(Lattice lattice, Device device) {
   Duct d(lattice, device, nx, H, Umax);
   d.sim->run(20000);
   double qerr = 0;
-  for (int x = 1; x < nx - 1; ++x) qerr = std::max(qerr, std::abs(d.flux(x) / d.flux(1) - 1));
+  for (int x = 1; x < nx - 1; ++x) qerr = worst(qerr, std::abs(d.flux(x) / d.flux(1) - 1));
   check(qerr < 1e-9, "mass flux at every section / at x = 1 - 1: max %.2e (< 1e-9)", qerr);
   // a little below sum(profile): the two corner links carry no inflow
   check(std::abs(d.flux(1) / d.q_in() - 1) < 1e-2, "mass flux / inlet profile flux - 1 = %.2e (< 1e-2)",
@@ -552,7 +554,7 @@ void profile_inlet(Lattice lattice, Device device) {
   double mean = 0, e = 0;
   for (int y = 1; y <= H; ++y) mean += u[d.gd.at(nx / 2, y, 0)] / H;
   for (int y = 1; y <= H; ++y)
-    e = std::max(e, std::abs(u[d.gd.at(nx / 2, y, 0)] / mean - d.profile[y] / (d.q_in() / H)));
+    e = worst(e, std::abs(u[d.gd.at(nx / 2, y, 0)] / mean - d.profile[y] / (d.q_in() / H)));
   check(e < 1e-2, "shape at x = nx/2 vs parabola: max |u/mean - exact| %.2e (< 1e-2)", e);
 }
 
@@ -574,7 +576,7 @@ void varying_inlet(Device device) {
     d.sim->run(1);
     if (t >= T && t % 50 == 0) {
       const double r1 = d.flux(1) / a;
-      lo1 = std::min(lo1, r1), hi1 = std::max(hi1, r1);
+      lo1 = std::min(lo1, r1), hi1 = worst(hi1, r1);
     }
   }
   check((hi1 - lo1) / hi1 < 1e-2, "flux next to the inlet / a(t): (max - min) / max %.2e (< 1e-2)",
@@ -628,7 +630,7 @@ void zero_gradient_outlet(Lattice lattice, Device device) {
     for (int y = 1; y <= H; ++y)
       for (int z = 0; z < nz; ++z) q[x] += rho[gd.at(x, y, z)] * u[gd.at(x, y, z)] / nz;
   double qerr = 0;
-  for (int x = 1; x < nx - 1; ++x) qerr = std::max(qerr, std::abs(q[x] / q[1] - 1));
+  for (int x = 1; x < nx - 1; ++x) qerr = worst(qerr, std::abs(q[x] / q[1] - 1));
   check(qerr < 1e-9, "mass flux at every section / at x = 1 - 1: max %.2e (< 1e-9)", qerr);
   // the inlet's two corner links (from the free-slip corner cells) bounce
   // back without the inlet velocity: inflow U (H - 1/3) per layer
@@ -665,7 +667,7 @@ void pressure_inlet(Device device, BoundaryType type) {
     double q = 0;
     for (int y = 1; y <= H; ++y) q += rho[gd.at(x, y, 0)] * u[gd.at(x, y, 0)];
     if (x == 1) q0 = q;
-    qerr = std::max(qerr, std::abs(q / q0 - 1));
+    qerr = worst(qerr, std::abs(q / q0 - 1));
   }
   check(q0 > 0 && qerr < 1e-3, "mass flux at every section / at x = 1 - 1: max %.2e (< 1e-3)", qerr);
   // Hagen-Poiseuille with the measured mid-channel pressure gradient
@@ -674,8 +676,8 @@ void pressure_inlet(Device device, BoundaryType type) {
   double e = 0, umax = 0;
   for (int y = 1; y <= H; ++y) {
     const double exact = G / (2 * nu * rho[gd.at(xm, y, 0)]) * (y - 0.5) * (H + 0.5 - y);
-    e = std::max(e, std::abs(u[gd.at(xm, y, 0)] - exact));
-    umax = std::max(umax, exact);
+    e = worst(e, std::abs(u[gd.at(xm, y, 0)] - exact));
+    umax = worst(umax, exact);
   }
   check(e / umax < 2e-2, "mid-channel profile vs Hagen-Poiseuille: max error / u_max %.2e (< 2e-2)",
         e / umax);
@@ -724,7 +726,7 @@ void scalar_flux_robin(Lattice lattice, Precision precision, Device device) {
     sim->run(int(10 * H * H / D));
     const auto C = sim->scalar();
     double e = 0;
-    for (int y = 1; y <= H; ++y) e = std::max(e, std::abs(C[gd.at(1, y, 0)] - exact(y)));
+    for (int y = 1; y <= H; ++y) e = worst(e, std::abs(C[gd.at(1, y, 0)] - exact(y)));
     const double scale = std::abs(q) * (y1 - y0) / D;
     char what[140];
     if (c.bc == lattiflow::ScalarBC::Flux)
@@ -767,7 +769,7 @@ void outlet_low_tau(Device device, BoundaryType type) {
   for (std::size_t k = 0; k < u.size(); ++k)
     if (!(std::abs(u[k]) <= umax) && !std::isnan(umax)) umax = std::abs(u[k]);
   for (int y = 1; y < ny - 1; ++y)
-    osc = std::max(osc, std::abs(rho[gd.at(nx - 2, y - 1, 0)] - 2 * rho[gd.at(nx - 2, y, 0)] +
+    osc = worst(osc, std::abs(rho[gd.at(nx - 2, y - 1, 0)] - 2 * rho[gd.at(nx - 2, y, 0)] +
                                  rho[gd.at(nx - 2, y + 1, 0)]));
   std::printf("Square cylinder at tau = 0.503, %s outlet, %s: max |u_a| / U %.2f, oscillation of rho %.1e\n",
               type == BoundaryType::Pressure ? "Pressure" : "PressureExtrapolated",

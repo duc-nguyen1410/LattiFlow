@@ -40,6 +40,8 @@
 #include "lattiflow/lattiflow.hpp"
 #include "lattiflow/refined.hpp"
 
+#include "worst.hpp"
+
 namespace {
 
 using lattiflow::Boundary, lattiflow::BoundaryType, lattiflow::CellId, lattiflow::Device, lattiflow::Lattice,
@@ -59,7 +61,7 @@ double max_diff(const std::vector<double>& a, const std::vector<double>& b) {
   for (std::size_t i = 0; i < a.size(); ++i) {
     const double d = std::abs(a[i] - b[i]);
     if (std::isnan(d)) return INFINITY;  // a NaN run must fail (std::max would drop the NaN)
-    m = std::max(m, d);
+    m = worst(m, d);
   }
   return m;
 }
@@ -406,11 +408,11 @@ void refuses(S& sim, const std::string& file, const std::string& word, const std
   check(ok, what + ": error names '" + word + "' and the file");
 }
 
-// A cylinder on a spring (both axes free) and a moving one on level 1, with a
-// body force: the history goes on from the file.
+// A cylinder on a spring (both axes free) and a moving one on level 1 of a grid
+// with level-0 blocks at x > 64, with a body force: the history goes on from the file.
 void refined_spring(Device d, double tol) {
   const auto make = [=](bool on_spring) {
-    std::shared_ptr<RefinedSolver> s = lattiflow::make_refined_solver(config(Lattice::D2Q9, d, 64, 48, 1, 0.6));
+    std::shared_ptr<RefinedSolver> s = lattiflow::make_refined_solver(config(Lattice::D2Q9, d, 96, 48, 1, 0.6));
     lattiflow::GeometryOptions spring;
     spring.velocity = {0.0, 0.004, 0.0};
     if (on_spring) {

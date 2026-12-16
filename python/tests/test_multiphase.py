@@ -56,16 +56,16 @@ def test_layered_poiseuille():
 def test_errors():
     s = lattiflow.Solver((16, 16), device="cpu")
     assert not s.has_phase_field
-    with pytest.raises(Exception):
+    with pytest.raises(ValueError, match="rho_light must be > 0"):
         s.add_phase_field(-1.0, 1.0, 0.1, 0.1, 1e-3)
     s.add_phase_field(1.0, 10.0, 0.1, 0.1, 1e-3)
     assert s.has_phase_field
-    with pytest.raises(Exception):
+    with pytest.raises(ValueError, match="must have shape"):
         s.set_phase(np.zeros((3, 3)))
-    with pytest.raises(Exception):
+    with pytest.raises(RuntimeError, match="use set_phase"):
         s.set_uniform(1.0, (0, 0))
     s.add_scalar(0.1)
-    with pytest.raises(Exception):
+    with pytest.raises(RuntimeError, match="scalars cannot be combined"):
         s.run(1)
 
 
