@@ -65,6 +65,55 @@ VectorFn level0_vector_field(const std::vector<double>& values, std::array<int, 
   };
 }
 
+ScalarFn level0_cells(std::vector<double> values, std::array<int, 3> n) {
+  if (n[0] < 1 || n[1] < 1 || n[2] < 1 || values.size() != std::size_t(n[0]) * n[1] * n[2])
+    throw std::invalid_argument("lattiflow::level0_cells: got " + std::to_string(values.size()) +
+                                " values for the shape (" + std::to_string(n[0]) + ", " +
+                                std::to_string(n[1]) + ", " + std::to_string(n[2]) + ")");
+  return [v = std::move(values), n](std::size_t count, const double* x, const double* y,
+                                    const double* z, double* out) {
+    for (std::size_t k = 0; k < count; ++k) {
+      const double r[3] = {x[k], y[k], z[k]};
+      int i[3];
+      for (int d = 0; d < 3; ++d) i[d] = std::clamp(int(std::floor(r[d])), 0, n[d] - 1);
+      out[k] = v[(std::size_t(i[0]) * n[1] + i[1]) * n[2] + i[2]];
+    }
+  };
+}
+
+void RefinedSolver::set_fields(const std::vector<double>& rho, const std::vector<double>& u) {
+  const Config& c = config();
+  const std::array<int, 3> n{c.nx, c.ny, c.nz};
+  const std::size_t cells = std::size_t(c.nx) * c.ny * c.nz;
+  const int nd = dim();
+  if (rho.size() != cells)
+    throw std::invalid_argument("lattiflow::set_fields: rho has " + std::to_string(rho.size()) +
+                                " values, expected nx*ny*nz = " + std::to_string(cells));
+  if (u.size() != cells * nd)
+    throw std::invalid_argument("lattiflow::set_fields: u has " + std::to_string(u.size()) +
+                                " values, expected dim*nx*ny*nz = " + std::to_string(cells * nd));
+  std::vector<ScalarFn> comp;
+  for (int a = 0; a < nd; ++a)
+    comp.push_back(
+        level0_cells(std::vector<double>(u.begin() + a * cells, u.begin() + (a + 1) * cells), n));
+  set_fields(level0_cells(rho, n), [&](std::size_t count, const double* x, const double* y,
+                                       const double* z, double* out) {
+    std::vector<double> v(count);
+    for (int a = 0; a < nd; ++a) {
+      comp[a](count, x, y, z, v.data());
+      for (std::size_t k = 0; k < count; ++k) out[3 * k + a] = v[k];
+    }
+  });
+}
+
+void RefinedSolver::set_brinkman(const std::vector<double>& alpha) {
+  const Config& c = config();
+  if (alpha.size() != std::size_t(c.nx) * c.ny * c.nz)
+    throw std::invalid_argument("lattiflow::set_brinkman: got " + std::to_string(alpha.size()) +
+                                " values, expected nx*ny*nz");
+  set_brinkman(level0_field(alpha, {c.nx, c.ny, c.nz}));
+}
+
 void RefinedSolver::set_scalar_source(int s, const ScalarSource& source) {
   const Config& c = config();
   RefinedScalarSource r;

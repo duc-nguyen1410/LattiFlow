@@ -124,9 +124,7 @@ def test_solver_geometry_function_and_staircase_body():
 
 def test_solver_calls_missing_on_a_refined_grid_say_so():
     s = lattiflow.Solver((32, 32), tau=0.8, device="cpu", refine=[((8, 8), (24, 24), 1)])
-    for call in ("set_fields", "set_tau", "populations", "set_populations", "vorticity",
-                 "derived", "add_phase_field", "set_brinkman", "start_averaging",
-                 "energy_spectrum", "set_scalar_diffusivity", "body_history", "hrr_sigma"):
+    for call in ("add_phase_field", "body_history", "hrr_sigma", "adjoint_step"):
         with pytest.raises(NotImplementedError,
                            match=f"Solver.{call} is not available on a refined grid yet"):
             getattr(s, call)
@@ -353,12 +351,9 @@ def test_simulation_calls_missing_on_a_refined_grid_say_so():
     missing = "is not available on a refined grid yet"
     sim.set_sponge(np.zeros(sim.shape))   # sources and sponge layers exist on a refined grid
     sim.set_scalar_source(t, rate=1.0)
-    with pytest.raises(NotImplementedError,
-                       match=rf"Simulation.set_velocity with an array .* {missing}"):
-        sim.set_velocity(np.zeros((2,) + sim.shape))
     with pytest.raises(NotImplementedError, match=f"method='interpolated'.* {missing}"):
         sim.add_geometry(SQUARE, method="interpolated")
-    for call in ("set_fields", "vorticity", "add_phase_field", "set_tau"):
+    for call in ("add_phase_field", "body_history"):
         with pytest.raises(NotImplementedError, match=f"Solver.{call} {missing}"):
             getattr(sim.solver, call)
     with pytest.raises(ValueError, match="level must be an integer from 0 to 2"):

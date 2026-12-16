@@ -141,11 +141,10 @@ its name, meaning, unit and default.
 | constructor: `x`, `y`, `z` or `size`, `length`, `cells`, `velocity`, `viscosity`, `density`, `lattice_velocity`, `periodic`, `device`, `precision`, `lattice`, `collision`, `trt_lambda`, `smagorinsky` | as on a uniform grid; `cells` is for the coarsest level. `collision="hrr"` raises an error. |
 | `set_boundary` (every kind, with the scalar rules) | works |
 | `set_body_force`, `set_gravity` | work |
-| `set_velocity(vector)` | works |
-| `set_velocity(array)` | not yet: raises an error |
+| `set_velocity(vector)`, `set_velocity(array)` | work; the array has shape `(dim, *sim.shape)` (the cells of the coarsest level), and a fine cell takes the value of the coarse cell that holds it |
 | `add_geometry(shape, scale, offset)` | works: staircase wall (see above); `method="ibm"` works; `method="interpolated"` raises an error |
 | `add_scalar(diffusivity, initial, expansion, reference, buoyancy)` | works |
-| `add_scalar(..., background_gradient=, source=)`, `set_scalar_source`, `set_sponge` | work; a `source` array has a value per cell of the coarsest level |
+| `add_scalar(..., background_gradient=, source=)`, `set_scalar_source`, `set_sponge` | work; arrays have shape `sim.shape` (the cells of the coarsest level), and finer cells interpolate them |
 | `set_scalar(number)`, `set_scalar(array)` | work; the array has shape `sim.shape` (the cells of the coarsest level), and a fine cell takes the value of the coarse cell that holds it |
 | `run(time=)`, `run(steps=)`, `time` | work |
 | `velocity()`, `pressure()`, `density()`, `scalar(i)`, `coordinates()` | work: on the uniform grid of the finest level, or of `level=` |
@@ -154,8 +153,8 @@ its name, meaning, unit and default.
 | `lattiflow.check(sim)`, `runner.Runner(sim, ...)` with callbacks, `NpzSeries` and `H5Series` output | work |
 | `sim.solver` | the `RefinedSolver` below, in lattice units of the coarsest level |
 
-The calls marked "not yet" raise an error that names the call and says "is
-not available on a refined grid yet"; none fails later inside the run.
+A call that is missing raises an error that names it and says "is not
+available on a refined grid yet"; none fails later inside the run.
 
 ## With Solver, in lattice units
 
@@ -227,18 +226,21 @@ bit (`python/tests/test_simulation_refined.py`).
 | `add_geometry(shape, method="interpolated")`, `add_geometry(spring=...)`, `body_history` | not yet |
 | `add_porous`, `update_porous`, `add_geometry(shape, porosity=...)` | same; a zone must lie inside one level |
 | `set_uniform` | same |
-| `set_fields`, `populations`, `set_populations`, `set_tau`, `set_brinkman` | not yet |
+| `set_fields` | same: a number or array for `rho`, a vector or array for `u`, on the level-0 grid (a fine cell takes the value of the level-0 cell that holds its centre); also functions `f(x, y[, z])` of the cell centres, called for every level |
+| `populations`, `set_populations` | same; the array is on the uniform grid of the finest level (see below) |
+| `set_tau`, `set_scalar_diffusivity` | same: the level-0 value, every level follows |
+| `set_brinkman`, `brinkman` | same: an array on the level-0 grid (finer cells interpolate it) or a function. Not with a sponge, porous zones or immersed bodies |
 | `tau` | differs in form: `tau(level)`, a method, because each level has its own |
 | `body_force`, `gravity` | same |
 | `add_scalar`, `set_buoyancy`, `set_scalar` (number, array or function), `scalar`, `total_scalar`, `scalar_diffusivity` | same; an array is given on the level-0 grid |
-| `set_scalar_source`, `set_sponge` | same; rates per level-0 time step, an array is given on the level-0 grid |
-| `set_scalar_diffusivity` | not yet |
+| `set_scalar_source`, `set_sponge` | same; rates per level-0 time step, a field is an array on the level-0 grid (finer cells interpolate it) or a function |
 | `run(steps)`, `time_step` | same, in steps of level 0 |
 | `density()`, `velocity()`, `pressure()`, `scalar(i)` | same names; the arrays are on the uniform grid of the finest level, shape `shape` times `2**(num_levels - 1)` per axis. `level=` gives the grid of another level. |
 | `boundary_force(id, centre)` | same, in level-0 lattice units |
-| `mass`, `probe`, `run_probes`, `save_checkpoint`, `load_checkpoint`, `write_vtk`, `num_cells`, `mlups` | same (`probe` and `run_probes` on the finest grid or `level=`) |
+| `mass`, `probe`, `run_probes`, `save_checkpoint`, `load_checkpoint`, `write_vtk` (with `extra=`), `num_cells`, `mlups` | same (`probe` and `run_probes` on the finest grid or `level=`) |
 | `device_array(name)` | differs in form: `device_array(name, level)`, one level at a time |
-| derived fields (`vorticity`, `derived`, ...), reductions, time averages, spectra, `monitor` | not yet |
+| derived fields (`vorticity`, `derived`, ...), reductions, `nusselt`, time averages, spectra | same, on the uniform grid of the finest level or of `level=`. Not yet: `device=True`, `method="moments"`, averages of a derived field |
+| `monitor` | same |
 | phase field (`add_phase_field`, ...), adjoint and tangent calls, `lattiflow.ecs`, MPI | not yet |
 
 A call marked "not yet" raises `NotImplementedError` with the text
@@ -441,6 +443,41 @@ settings are not stored in a checkpoint: set them again before
 `load_checkpoint`. Formulas and validation:
 [source and sponge guide](../source-sponge-guide.md), section 7.
 
+**Derived fields, reductions and averages** have the names and arguments of
+`Solver`, plus `level=`:
+
+```python
+w = sim.vorticity()                    # on the uniform grid of the finest level
+w0 = sim.vorticity(level=0)            # on the level-0 grid
+e = sim.kinetic_energy()               # integral over the fluid, in level-0 cell volumes
+sim.start_averaging(("velocity",))
+sim.run(1000)
+mean = sim.time_average("velocity")    # also as a field: sim.vorticity("avg:velocity")
+sim.write_vtk("flow", extra=("vorticity", "q_criterion"))   # every level at its resolution
+```
+
+The fields are first put on the uniform grid of `level` (finer cells averaged,
+coarser cells interpolated linearly) and then treated as on `Solver`. Arrays
+you pass, boxes and plane indices belong to the grid of `level`; `dx`
+is the size of a level-0 cell. Running averages are not stored in a
+checkpoint. Derivatives are first order next to a level interface
+and second order elsewhere; measured errors: [refined output](../algorithms/refined_output.md).
+
+**State and parameters between runs**:
+
+```python
+sim.set_fields(1.0, lambda x, y: (U * np.sin(k * y), 0 * x))   # or arrays on the level-0 grid
+sim.set_tau(0.52)                                  # level-0 value; sim.tau(1) follows
+sim.set_brinkman(lambda x, y: 0.1 * (x > 80))      # drag -alpha rho u per level-0 step
+f = sim.populations()                              # (nx, ny, 9) on the finest level's grid
+sim.set_populations(f)
+```
+
+`set_populations` restores a state exactly on one level. With more levels the
+values that the levels exchange are derived again from the array, so the run
+goes on close to the first one, not bit for bit; `save_checkpoint` gives the
+exact restart. The Brinkman field is not stored in a checkpoint.
+
 ## What works and what does not
 
 Calls that a refined grid shares with `Solver` (fields come on the uniform
@@ -457,8 +494,12 @@ grid of the finest level, or of `level=...`):
 - scalars with buoyancy: `add_scalar`, `set_scalar` (number, function or
   level-0 array), `scalar`, `total_scalar`, and the value, zero-flux, flux,
   Robin and outflow rules at boundaries;
-- scalar source terms (`set_scalar_source`) and sponge layers (`set_sponge`),
-  see below;
+- scalar source terms (`set_scalar_source`), sponge layers (`set_sponge`) and
+  a Brinkman field (`set_brinkman`), see above;
+- `set_fields`, `populations`, `set_populations`, `set_tau` and
+  `set_scalar_diffusivity`;
+- derived fields, reductions, Nusselt numbers, time averages, spectra and
+  `monitor`, on the grid of any level;
 - porous zones (`add_porous`) and shapes filled with a porous zone
   (`add_geometry(shape, porosity=...)`, polygons in 2D and meshes in 3D);
 - immersed-boundary bodies with prescribed motion;
@@ -470,11 +511,6 @@ grid of the finest level, or of `level=...`):
 
 Not yet on refined grids:
 
-- `set_fields`, `set_tau`, `set_scalar_diffusivity`, `populations` and
-  `set_populations`;
-- derived fields and statistics (`vorticity`, `derived`, `integrate`, time
-  averages, spectra, `monitor`): compute them from the arrays that `velocity`
-  and `density` return;
 - interpolated bounce-back bodies (static bodies are staircase walls:
   `add_geometry(shape, method="staircase")` or the geometry) and
   spring-mounted bodies;

@@ -37,6 +37,57 @@ level equals `density(finest)`; on a coarser level it equals `density(level)`
 where that level owns the cell and the finest cell otherwise (where
 `density(level)` averages).
 
+## Derived fields and reductions (refined_post.hpp)
+
+`derived()`, `reduce()` and `nusselt()` work on the uniform grid of one level
+with the kernels of the regular solver ([derivatives.md](derivatives.md),
+[reductions.md](reductions.md)), so a grid without refinement gives the numbers
+of `Solver`. Two steps:
+
+1. `resample()` puts the field an operator needs (velocity, density, a scalar,
+   a running average) on that grid, from level 0 up. A cell that covers finer
+   cells takes the mean of the fluid cells among them. A cell inside a coarser
+   cell takes the value of that cell plus its slope times the offset
+   ($\pm\Delta x_c/4$ per axis), with the central difference of the coarser
+   grid as slope (one-sided next to a boundary). A repeated value as in
+   `velocity(level)` would give steps, and their derivative is wrong.
+2. `LevelPost` applies the operator or the sum on this grid, with its cell
+   size in level-0 units. An array given by the user is taken as it is, on the
+   grid of `level`.
+
+Derivatives are second order inside every level. In the cells next to an
+interface they are first order: the mean of the finer cells differs from the
+value at the centre, and the slope is that of the coarser grid.
+
+Running averages (`start_averaging`) are kept per block on every level, one
+sample per `every` level-0 steps. They are not part of a checkpoint.
+
+Vorticity of a decaying Taylor-Green vortex on a periodic square whose middle
+half is refined, largest error relative to the largest vorticity
+(`test_refined_state.cpp`):
+
+| Cells | N = 64, start | N = 128, start | N = 64, decayed | N = 128, decayed | order, decayed |
+|---|---|---|---|---|---|
+| level 0, inside | 1.6e-3 | 3.9e-4 | 1.9e-3 | 4.9e-4 | 2.0 |
+| level 0, next to the interface | 1.7e-3 | 4.2e-4 | 1.9e-3 | 4.8e-4 | 2.0 |
+| level 1, inside | 3.8e-4 | 9.6e-5 | 6.2e-4 | 1.6e-4 | 2.0 |
+| level 1, next to the interface | 3.0e-3 | 1.5e-3 | 3.3e-3 | 1.5e-3 | 1.1 |
+
+N is the number of level-0 cells per side; "next to the interface" is the strip
+within N/32 level-0 cells of it.
+
+## Populations
+
+`populations(field)` gives, on the uniform grid of the finest level, the
+stored post-collision populations of the cell that owns each position, without
+the rescaling of [level_coupling.md](level_coupling.md). `set_populations()`
+writes the mean over the covered cells into every padded cell and derives the
+interface records again. Those belong to one step earlier in a run
+([known issue 14](../known-issues.md)), so on two levels a run continued from
+the array differs from the original one: by 6e-5 in the velocity and
+1e-4 in a scalar after 100 steps of the case in `test_refined_state.cpp`
+(relative to the largest value). `save_checkpoint()` stores the records.
+
 ## Debugging tips
 
 - An output that differs from the regular solver on an unrefined grid:

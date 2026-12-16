@@ -124,6 +124,22 @@ def test_set_uniform_and_fields_report_u_in_brinkman_cells():
     assert np.abs(s.velocity() - u).max() < 1e-15
 
 
+def test_refined_set_uniform_and_fields_report_u_in_brinkman_cells():
+    """The same on two levels, with the field across the level interface."""
+    s = _periodic("RefinedSolver", True)
+    alpha = np.zeros((32, 32))
+    alpha[4:20, 4:28] = 0.5
+    s.set_brinkman(alpha)
+    s.set_uniform(1.0, U0)
+    for u in _levels(s):
+        assert np.abs(u - np.reshape(U0, (2, 1, 1))).max() < 1e-15
+    s.set_fields(1.01, lambda x, y: (0.01 * np.sin(x), 0.01 * np.cos(y)))
+    x, y = np.meshgrid(*2 * [(np.arange(64) + 0.5) / 2], indexing="ij")
+    fine = s.level_map() == 1
+    exact = np.array([0.01 * np.sin(x), 0.01 * np.cos(y)])
+    assert np.abs(s.velocity() - exact)[:, fine].max() < 1e-15
+
+
 def test_velocity_uses_force_of_last_step():
     """A10: changing body_force after a run does not change velocity()."""
     s = _periodic("Solver")

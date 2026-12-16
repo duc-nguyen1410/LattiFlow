@@ -70,6 +70,23 @@ lattiflow::ScalarFn refined_field(const lattiflow::RefinedSolver& sim, nb::objec
   return lattiflow::level0_field(to_vector(nb::cast<FlatIn<double>>(field)), {c.nx, c.ny, c.nz});
 }
 
+// A velocity function of RefinedSolver: called with (x, y, z) arrays, returns
+// dim * n values (component by component).
+lattiflow::VectorFn refined_velocity(nb::callable cb, int dim, const char* what) {
+  return [cb, dim, what](std::size_t n, const double* x, const double* y, const double* z,
+                         double* u) {
+    nb::object r = cb(to_numpy(std::vector<double>(x, x + n)),
+                      to_numpy(std::vector<double>(y, y + n)),
+                      to_numpy(std::vector<double>(z, z + n)));
+    auto a = nb::cast<FlatIn<double>>(r);
+    if (a.shape(0) != std::size_t(dim) * n)
+      throw std::invalid_argument(std::string(what) + " returned " + std::to_string(a.shape(0)) +
+                                  " values for " + std::to_string(n) + " points; expected dim * n");
+    for (std::size_t k = 0; k < n; ++k)
+      for (int c = 0; c < 3; ++c) u[3 * k + c] = c < dim ? a.data()[c * n + k] : 0.0;
+  };
+}
+
 // Objective of Solver.objective()/adjoint() from (possibly empty) flat arrays.
 lattiflow::Objective make_objective(const FlatIn<double>& a, const FlatIn<double>& b,
                                     const FlatIn<double>& c, const FlatIn<double>& ut,
@@ -139,6 +156,21 @@ lattiflow::FieldRef field_ref(const std::string& name, const nb::ndarray<>& a, b
 // Host results: (flat values, shape) for the Python side to reshape.
 nb::tuple field_data(lattiflow::FieldData&& d) {
   return nb::make_tuple(to_numpy(std::move(d.values)), d.shape);
+}
+
+nb::dict nusselt_dict(const lattiflow::Nusselt& n) {
+  nb::dict d;
+  d["wall"] = n.wall;
+  d["wall_low"] = n.wall_low;
+  d["wall_high"] = n.wall_high;
+  d["volume"] = n.volume;
+  d["dissipation_u"] = n.dissipation_u;
+  d["dissipation_t"] = n.dissipation_t;
+  d["delta"] = n.delta;
+  d["height"] = n.height;
+  d["rayleigh"] = n.rayleigh;
+  d["prandtl"] = n.prandtl;
+  return d;
 }
 
 // Probe cells from an (n, 3) int array (z = 0 in 2D).
@@ -657,19 +689,7 @@ NB_MODULE(_core, m) {
           "mask_name"_a, "mask"_a.none())
       .def("nusselt",
            [](const PySolver& p, int s, int axis, double delta, double height) {
-             const lattiflow::Nusselt n = p.s().nusselt(s, axis, delta, height);
-             nb::dict d;
-             d["wall"] = n.wall;
-             d["wall_low"] = n.wall_low;
-             d["wall_high"] = n.wall_high;
-             d["volume"] = n.volume;
-             d["dissipation_u"] = n.dissipation_u;
-             d["dissipation_t"] = n.dissipation_t;
-             d["delta"] = n.delta;
-             d["height"] = n.height;
-             d["rayleigh"] = n.rayleigh;
-             d["prandtl"] = n.prandtl;
-             return d;
+             return nusselt_dict(p.s().nusselt(s, axis, delta, height));
            })
       .def("gravity", [](const PySolver& p) { return p.s().gravity(); })
       .def("buoyancy", [](const PySolver& p, int s) { return p.s().buoyancy(s); })
@@ -899,6 +919,55 @@ NB_MODULE(_core, m) {
              }
              return to_numpy(std::move(v));
            })
+      // post-processing on the uniform grid of `level`
+      .def(
+          "derived",
+          [](const PyRefined& p, int level, const std::string& quantity, const std::string& name,
+             nb::object array, double dx, const std::string& method) {
+            nb::ndarray<> a;
+            const bool has = !array.is_none();
+            if (has) a = nb::cast<nb::ndarray<>>(array);
+            lattiflow::PostOptions o;
+            o.dx = dx;
+            o.method = method;
+            return field_data(p.s().derived(quantity, level, field_ref(name, a, has), o));
+          },
+          "level"_a, "quantity"_a, "name"_a, "array"_a.none(), "dx"_a, "method"_a)
+      .def(
+          "reduce",
+          [](const PyRefined& p, int level, const std::string& op, const std::string& name,
+             nb::object array, double dx, int axis, int index, std::array<int, 3> lo,
+             std::array<int, 3> hi, const std::string& mask_name, nb::object mask) {
+            nb::ndarray<> a, m;
+            const bool has = !array.is_none(), has_mask = !mask.is_none();
+            if (has) a = nb::cast<nb::ndarray<>>(array);
+            if (has_mask) m = nb::cast<nb::ndarray<>>(mask);
+            lattiflow::ReduceOptions o;
+            o.dx = dx;
+            o.axis = axis;
+            o.index = index;
+            o.lo = lo;
+            o.hi = hi;
+            o.mask = field_ref(mask_name, m, has_mask);
+            return to_numpy(p.s().reduce(op, level, field_ref(name, a, has), o));
+          },
+          "level"_a, "op"_a, "name"_a, "array"_a.none(), "dx"_a, "axis"_a, "index"_a, "lo"_a,
+          "hi"_a, "mask_name"_a, "mask"_a.none())
+      .def("nusselt",
+           [](const PyRefined& p, int level, int s, int axis, double delta, double height) {
+             return nusselt_dict(p.s().nusselt(level, s, axis, delta, height));
+           })
+      .def("start_averaging",
+           [](PyRefined& p, const std::vector<std::string>& fields, int every, bool products) {
+             p.s().start_averaging(fields, every, products);
+           })
+      .def("stop_averaging", [](PyRefined& p) { p.s().stop_averaging(); })
+      .def("reset_averaging", [](PyRefined& p) { p.s().reset_averaging(); })
+      .def("averaging_samples", [](const PyRefined& p) { return p.s().averaging_samples(); })
+      .def("time_covariance",
+           [](const PyRefined& p, int level, const std::string& a, const std::string& b) {
+             return field_data(p.s().time_covariance(a, b, level));
+           })
       .def_prop_ro("collision",
                    [](const PyRefined& p) { return lattiflow::to_string(p.s().config().collision); })
       .def_prop_ro("trt_lambda", [](const PyRefined& p) { return p.s().config().trt_lambda; })
@@ -1050,6 +1119,20 @@ NB_MODULE(_core, m) {
            [](PyRefined& p, double rho, double ux, double uy, double uz) {
              p.s().set_uniform(rho, ux, uy, uz);
            })
+      .def("set_fields",  // two functions of (x, y, z) arrays
+           [](PyRefined& p, nb::callable rho, nb::callable u) {
+             p.s().set_fields(refined_field(p.s(), rho),
+                              refined_velocity(u, p.s().dim(), "the velocity"));
+           })
+      .def("populations", [](const PyRefined& p, int field) { return to_numpy(p.s().populations(field)); })
+      .def("set_populations", [](PyRefined& p, const FlatIn<double>& v,
+                                 int field) { p.s().set_populations(to_vector(v), field); })
+      .def("set_tau", [](PyRefined& p, double tau) { p.s().set_tau(tau); })
+      .def("set_scalar_diffusivity",
+           [](PyRefined& p, int s, double d) { p.s().set_scalar_diffusivity(s, d); })
+      .def("set_brinkman",
+           [](PyRefined& p, nb::object alpha) { p.s().set_brinkman(refined_field(p.s(), alpha)); })
+      .def("brinkman", [](const PyRefined& p, int level) { return to_numpy(p.s().brinkman(level)); })
       .def("set_body_force",
            [](PyRefined& p, double fx, double fy, double fz) { p.s().set_body_force(fx, fy, fz); })
       .def(
@@ -1108,20 +1191,8 @@ NB_MODULE(_core, m) {
              const int dim = p.s().dim();
              if (velocity_field.is_none()) {
              } else if (nb::isinstance<nb::callable>(velocity_field)) {
-               nb::callable cb = nb::cast<nb::callable>(velocity_field);
-               sp.velocity_field = [cb, dim](std::size_t n, const double* x, const double* y,
-                                             const double* z, double* u) {
-                 nb::object r = cb(to_numpy(std::vector<double>(x, x + n)),
-                                   to_numpy(std::vector<double>(y, y + n)),
-                                   to_numpy(std::vector<double>(z, z + n)));
-                 auto a = nb::cast<FlatIn<double>>(r);
-                 if (a.shape(0) != std::size_t(dim) * n)
-                   throw std::invalid_argument("the target velocity returned " +
-                                               std::to_string(a.shape(0)) + " values for " +
-                                               std::to_string(n) + " points; expected dim * n");
-                 for (std::size_t k = 0; k < n; ++k)
-                   for (int c = 0; c < 3; ++c) u[3 * k + c] = c < dim ? a.data()[c * n + k] : 0.0;
-               };
+               sp.velocity_field = refined_velocity(nb::cast<nb::callable>(velocity_field), dim,
+                                                    "the target velocity");
              } else {
                const lattiflow::Config& c = p.s().config();
                sp.velocity_field = lattiflow::level0_vector_field(
@@ -1146,9 +1217,6 @@ NB_MODULE(_core, m) {
              bool single, std::array<double, 3> spacing, std::array<double, 3> origin,
              double time) {
             const lattiflow::VtkOptions o = make_vtk_options(fields, single, spacing, origin);
-            if (!o.extra.empty())
-              throw std::invalid_argument("unknown VTK field '" + o.extra[0] +
-                                          "' (refined grids: density, velocity, pressure, cell_id, scalar)");
             return lattiflow::write_vtk(p.s(), path, o, time);
           },
           "path"_a, "fields"_a, "single"_a, "spacing"_a, "origin"_a, "time"_a);

@@ -80,6 +80,8 @@ using VectorFn = std::function<void(std::size_t n, const double* x, const double
 // (dim, nx, ny, nz) like Solver::velocity().
 ScalarFn level0_field(std::vector<double> values, std::array<int, 3> shape);
 VectorFn level0_vector_field(const std::vector<double>& values, std::array<int, 3> shape, int dim);
+// The same without interpolation: the value of the level-0 cell that holds the point.
+ScalarFn level0_cells(std::vector<double> values, std::array<int, 3> shape);
 
 // Source term of a scalar on a refined grid, as ScalarSource: rate and
 // velocity are per level-0 time step. field: the per-cell part as a function
@@ -153,8 +155,31 @@ class RefinedSolver {
   // geometry may be empty (all fluid).
   virtual void build(const GeometryFn& geometry, const Refinement& refinement) = 0;
   virtual void set_uniform(double rho, double ux, double uy, double uz = 0.0) = 0;
+  // Solver::set_fields: equilibrium of per-cell fields, given as functions of
+  // position evaluated at the cell centres of every level. Restarts the run
+  // (time step 0). The second form takes the arrays of Solver on the level-0
+  // grid: every cell of every level gets the value of the level-0 cell that
+  // holds its centre (no interpolation, level0_cells).
+  virtual void set_fields(const ScalarFn& rho, const VectorFn& u) = 0;
+  void set_fields(const std::vector<double>& rho, const std::vector<double>& u);
   // Body force per unit volume in level-0 lattice units (scaled per level).
   virtual void set_body_force(double fx, double fy, double fz = 0.0) = 0;
+
+  // ---- full state ----------------------------------------------------------
+  // Solver::populations() / set_populations() on the uniform grid of the finest
+  // level, shape (NX, NY, NZ, q): each cell shows the populations of the cell
+  // that owns it, as stored (post-collision, not rescaled between levels).
+  // Setting gives every cell the mean over the grid cells it covers, so the
+  // values read back are the values set. With one level this restores a state.
+  // With more, the records of the level interfaces are not in the array: they
+  // are derived from it, and the run continues close to, not exactly as, the
+  // one it was read from (use save_checkpoint() for that).
+  virtual std::vector<double> populations(int field = -1) const = 0;
+  virtual void set_populations(const std::vector<double>& values, int field = -1) = 0;
+  // Change the relaxation time / a scalar's diffusivity between runs: level-0
+  // values, as in Config and add_scalar(); every level follows.
+  virtual void set_tau(double tau) = 0;
+  virtual void set_scalar_diffusivity(int s, double diffusivity) = 0;
 
   // ---- time stepping -----------------------------------------------------
   virtual void run(int steps) = 0;  // level-0 time steps
@@ -223,6 +248,16 @@ class RefinedSolver {
   void set_scalar_source(int s, const ScalarSource& source);
   void set_sponge(const Sponge& sponge);
 
+  // Solver::set_brinkman: the drag -alpha rho u, alpha >= 0 per level-0 time
+  // step (level L uses 2^-L alpha per step of its own), as a function of
+  // position or as an array on the level-0 grid (finer cells interpolate it
+  // linearly, as set_sponge). It may cross a level interface and works with
+  // every collision model and with scalars; not with a sponge, porous zones or
+  // immersed (IBM) bodies. Not part of a checkpoint. All zeros: removed.
+  virtual void set_brinkman(const ScalarFn& alpha) = 0;
+  void set_brinkman(const std::vector<double>& alpha);
+  virtual std::vector<double> brinkman(int level) const = 0;  // zeros if never set
+
   // ---- zero-copy views, one level at a time (for CuPy / PyTorch) ----------
   // device_populations(level, field): the stored populations of every block
   // of `level`, flow (field -1) or scalar `field`, halo cells included:
@@ -290,6 +325,51 @@ class RefinedSolver {
   virtual std::array<double, 3> body_velocity(CellId id) const = 0;
   // Level the body runs on (-1 before build()).
   virtual int body_level(CellId id) const = 0;
+
+  // ---- post-processing (as in Solver; docs/algorithms/refined_output.md) ----
+  // Solver::derived(), reduce() and nusselt() on the uniform grid of `level`
+  // (nx 2^level x ny 2^level (x nz 2^level) cells), with the same quantities,
+  // operations and kernels, in level-0 lattice units. The fields they act on
+  // are resampled on that grid first:
+  //   - where the grid is finer than `level`, a cell is the mean of the fluid
+  //     cells it covers (a boundary cell if it covers no fluid cell);
+  //   - where it is coarser, a cell takes the value of the coarse cell plus
+  //     its slope times the offset of the centres (central differences of the
+  //     coarse values; one-sided next to a boundary cell), which keeps the
+  //     mean of the coarse cell; boundary cells are repeated.
+  // So a derivative is second order in the local cell size inside each level.
+  // In the cells next to a level interface the two sides of the difference have
+  // different errors: it is first order there, with the small coefficient
+  // H/32 times the second derivative (H: cell size of the coarser side).
+  // dx (PostOptions, ReduceOptions) is the size of a level-0 cell; the box
+  // lo / hi and `index` of ReduceOptions count cells of the level's grid, and
+  // a field given as an array has the shape of that grid (host memory).
+  // max / min act on these resampled values. Not available: strain_rate /
+  // dissipation with method "moments".
+  virtual FieldData derived(const std::string& quantity, int level, const FieldRef& field = {},
+                            const PostOptions& options = {}) const = 0;
+  virtual std::vector<double> reduce(const std::string& op, int level, const FieldRef& field,
+                                     const ReduceOptions& options = {}) const = 0;
+  // Nusselt::height in level-0 cells.
+  virtual Nusselt nusselt(int level, int s = 0, int axis = -1, double delta = -1.0,
+                          double height = -1.0) const = 0;
+  virtual std::array<double, 3> gravity() const = 0;
+  virtual std::array<double, 2> buoyancy(int s) const = 0;  // expansion, reference
+
+  // ---- time averages (as in Solver) ------------------------------------------
+  // Running sums on every level, on the device, after every `every` level-0
+  // steps of run() / run_probes(). fields: "velocity", "density", "pressure",
+  // "scalar:<s>" (a derived quantity cannot be averaged here: take it of an
+  // average, e.g. derived("vorticity", level, "avg:velocity")). Read with
+  // derived("time_average" / "time_rms", level, name), "reynolds_stress" and
+  // time_covariance(). Not part of a checkpoint (unlike Solver's).
+  virtual void start_averaging(const std::vector<std::string>& fields, int every = 1,
+                               bool products = true) = 0;
+  virtual void stop_averaging() = 0;
+  virtual void reset_averaging() = 0;
+  virtual long long averaging_samples() const = 0;
+  virtual FieldData time_covariance(const std::string& a, const std::string& b,
+                                    int level) const = 0;
 
   // ---- performance of the last run() call --------------------------------
   virtual double last_run_seconds() const = 0;

@@ -37,7 +37,7 @@ import warnings as _warnings
 
 import numpy as _np
 
-from . import _OPEN_KINDS, _SCALAR_BCS, Solver, _NotOnRefinedGrid
+from . import _OPEN_KINDS, _SCALAR_BCS, Solver
 
 __all__ = ["Units", "Simulation", "UnitsWarning"]
 
@@ -470,12 +470,6 @@ class Simulation:
         return a[(Ellipsis,) + tuple(slice(o << level, (o + n) << level)
                                      for n, o in zip(self.shape, self.origin))]
 
-    def _not_refined(self, call):
-        """A clear error for a call that a refined grid does not have yet."""
-        if self._refined:
-            raise _NotOnRefinedGrid(f"Simulation.{call} is not available on a refined grid yet "
-                                    "(docs/user-guide/grid-refinement.md lists what is)")
-
     @property
     def blocks(self) -> list:
         """The blocks of a refined grid: ``(level, lower corner (m), edge
@@ -780,12 +774,13 @@ class Simulation:
 
     def set_velocity(self, velocity) -> None:
         """Initial velocity (m/s) at the reference density: one vector for
-        all cells, or an array of shape ``(dim, *shape)``."""
+        all cells, or an array of shape ``(dim, *shape)`` (on a refined grid
+        the level-0 cells, as ``coordinates(level=0)``: finer cells take the
+        value of the level-0 cell that holds them)."""
         v = self.units.to_lattice(velocity, "velocity")
         if v.ndim == 1:
             self.solver.set_uniform(1.0, v)
             return
-        self._not_refined("set_velocity with an array (give one vector for all cells)")
         full = _np.zeros((self.dim,) + self.solver.shape)
         full[(slice(None),) + self._inner] = v
         self.solver.set_fields(1.0, full)
