@@ -75,8 +75,17 @@ Open a notebook and choose *Run All*. The measured run times are in
 
 Each notebook ends with a check cell: it asserts that the result agrees with
 the reference within a stated bound, so you know that your installation
-computes the same flow. Three exercises follow. Do N01 to N03 in order; N04 to
-N07 each add one topic and can be taken in any order.
+computes the same flow. Three exercises follow; their solutions, with the
+numbers of a real run, are in
+[`notebooks/solutions/`](https://github.com/duc-nguyen1410/LattiFlow/tree/main/notebooks/solutions).
+Do N01 to N03 in order; N04 to N07 each add one topic and can be taken in any
+order.
+
+To run the notebooks without opening them, and see whether all checks pass:
+
+```bash
+python run_notebooks.py N01 N02      # without a name: all seven
+```
 
 ## 4. Three numbers to watch
 
@@ -92,12 +101,18 @@ three and proposes a fix ([Preflight checks](../user-guide/preflight.md)).
 
 The three are linked. With the default `lattice_velocity=0.05` the Mach number
 is 0.087, and then τ = ½ + 0.15 × `cells` / Re: more cells raise τ, a higher
-Reynolds number lowers it. When τ comes close to ½, use more cells or pass
-`collision="trt"`. The derivation is in the
+Reynolds number lowers it. When τ comes close to ½, use more cells first; other
+remedies are in [Pitfalls](../students/pitfalls.md#1-relaxation-time-close-to-one-half).
+The derivation is in the
 [LBM guide, section 6](../lbm-guide.md#6-units-lattice-and-physical).
 
 ## 5. Where to go next
 
+- [The lattice Boltzmann method in 30 minutes](../students/lbm-in-30-minutes.md):
+  why the method works, with the few formulas you need.
+- [Pitfalls](../students/pitfalls.md): symptom, cause and remedy of the usual
+  mistakes.
+- [Glossary](../students/glossary.md).
 - [Quick start](quickstart.md): the same solver in lattice units, probes and
   the C++ interface.
 - [Physical units](../units-guide.md): everything `Simulation` wraps.

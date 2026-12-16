@@ -1,7 +1,7 @@
 # Getting started
 
-Lattiflow is built from source today, on Linux or on WSL2 under Windows; pip
-and conda packages are planned for v0.1.
+`pip install lattiflow` gives the CPU build; for a GPU, Lattiflow is built from
+source on Linux or on WSL2 under Windows.
 
 1. [Installation](installation.md): the conda environment, Kokkos, the build
    and the Python package.
@@ -10,7 +10,7 @@ and conda packages are planned for v0.1.
    and running on several ranks.
 4. [Quick start for students](student-quickstart.md): install with pip, a
    first run and seven notebooks for readers new to the lattice Boltzmann
-   method.
+   method. It belongs to the section [Students](../students/index.md).
 
 ```{toctree}
 :hidden:
@@ -18,5 +18,4 @@ and conda packages are planned for v0.1.
 installation
 quickstart
 gpu-mpi
-student-quickstart
 ```

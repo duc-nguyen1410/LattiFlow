@@ -4,7 +4,8 @@ Seven notebooks for readers who know fluid mechanics and are new to the
 lattice Boltzmann method. Each one computes a flow with a known result,
 explains every step before the code that does it, and ends with a check cell
 and three exercises. Do N01 to N03 in order; N04 to N07 each add one topic and
-can be taken in any order.
+can be taken in any order. The exercises are solved in
+[`solutions/`](solutions), one notebook for each.
 
 | Notebook | Flow | What it teaches |
 |---|---|---|
@@ -32,11 +33,16 @@ The notebooks use `lattiflow.check`, `lattiflow.viz`, `lattiflow.post` and
 later); the first code cell of each notebook stops with a message if your version is too old
 (`pip install --upgrade lattiflow`).
 
-To run a notebook from the command line and keep its output:
+To run notebooks from the command line and see whether their checks pass:
 
 ```bash
-jupyter nbconvert --to notebook --execute --inplace N01_poiseuille_couette.ipynb
+python run_notebooks.py                  # all seven
+python run_notebooks.py N01 N04          # some of them
+python run_notebooks.py --solutions N01  # the solutions of the exercises
 ```
+
+The notebook files are not changed; with `--save` the new output is stored in
+them. `--threads 4` sets the number of CPU threads.
 
 The number of CPU threads is set with the environment variable
 `LATTIFLOW_NUM_THREADS` before Jupyter starts, for example
@@ -44,21 +50,21 @@ The number of CPU threads is set with the environment variable
 
 ## Run times
 
-Measured on 15 December 2026 with the CPU build (OpenMP) on a workstation,
-8 threads (`LATTIFLOW_NUM_THREADS=8`) on 4 cores, double precision, under
-Linux (WSL2). The time is that of the whole notebook with `jupyter nbconvert
---execute`, start of the Python kernel included. Other jobs ran on the
-machine at the same time, so the times are upper estimates for this machine.
+Measured on 16 December 2026 with the CPU build (OpenMP) on a workstation,
+4 threads on 2 cores, double precision, under Linux (WSL2), with
+`python run_notebooks.py --threads 4`. The time is that of the whole notebook,
+start of the Python kernel included. Other jobs ran on the machine at the same
+time, so the times are upper estimates for this machine.
 
-| Notebook | Run time | Largest grid | Size of the file with output |
-|---|---|---|---|
-| `N01_poiseuille_couette.ipynb` | 6 s | 4 × 64 cells | 0.12 MB |
-| `N02_lid_driven_cavity.ipynb` | 28 s | 128 × 128 cells | 0.21 MB |
-| `N03_cylinder_wake.ipynb` | 23 s | 320 × 80 cells | 0.31 MB |
-| `N04_scalars_convection.ipynb` | 12 s | 64 × 64 cells | 0.33 MB |
-| `N05_porous_media.ipynb` | 20 s | 96 × 96 cells | 0.13 MB |
-| `N06_complex_geometry.ipynb` | 64 s | 440 × 82 cells; 24 × 24 × 24 in 3D | 0.32 MB |
-| `N07_refined_grids.ipynb` | 97 s | 400 × 100 cells; 44 032 cells on three levels | 0.27 MB |
+| Notebook | Run time | Its solutions | Largest grid | Size of the file with output |
+|---|---|---|---|---|
+| `N01_poiseuille_couette.ipynb` | 6 s | 6 s | 4 × 64 cells | 0.12 MB |
+| `N02_lid_driven_cavity.ipynb` | 39 s | 471 s | 128 × 128 cells | 0.21 MB |
+| `N03_cylinder_wake.ipynb` | 33 s | 79 s | 320 × 80 cells | 0.31 MB |
+| `N04_scalars_convection.ipynb` | 15 s | 218 s | 64 × 64 cells | 0.33 MB |
+| `N05_porous_media.ipynb` | 33 s | 38 s | 96 × 96 cells | 0.13 MB |
+| `N06_complex_geometry.ipynb` | 108 s | 140 s | 440 × 82 cells; 24 × 24 × 24 in 3D | 0.32 MB |
+| `N07_refined_grids.ipynb` | 237 s | 552 s | 400 × 100 cells; 44 032 cells on three levels | 0.27 MB |
 
 The native Windows package is several times slower than the Linux one on the
 same machine (see the installation notes in the readme of the repository);

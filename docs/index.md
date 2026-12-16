@@ -145,6 +145,14 @@ which are experimental, and what is not included.
 ::::{grid} 1 2 3 3
 :gutter: 3
 
+:::{grid-item-card} Students
+:link: students/index
+:link-type: doc
+
+New to the method: the LBM in 30 minutes, seven notebooks with solved
+exercises, pitfalls, glossary.
+:::
+
 :::{grid-item-card} LBM fundamentals
 :link: lbm-guide
 :link-type: doc
@@ -251,6 +259,7 @@ MIT, see [LICENSE](../LICENSE).
 :maxdepth: 2
 
 getting-started/index
+students/index
 examples/index
 user-guide/index
 workflows/index

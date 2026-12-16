@@ -83,7 +83,7 @@ html_theme = "pydata_sphinx_theme"
 html_title = "Lattiflow"
 html_theme_options = {
     "github_url": github_url,
-    "header_links_before_dropdown": 8,
+    "header_links_before_dropdown": 9,
     "navbar_align": "left",
     "show_toc_level": 2,
 }
