@@ -1241,8 +1241,9 @@ class RefinedKokkosSolver final : public RefinedSolver {
     return it->second;
   }
 
-  // Mark the cells inside the bodies with their ids, where the geometry gives
-  // fluid or a porous zone (arguments as eval_geometry). A body is rasterised
+  // Mark the cells inside the bodies with their ids, over what the geometry
+  // gives, in the order of add_geometry(), as Solver (arguments as
+  // eval_geometry). A body is rasterised
   // at a level only if a cube reaches into its window there.
   void mark_wall_bodies(int level, const std::vector<std::array<int, 3>>& corners, int extent,
                         std::vector<CellId>& ids) const {
@@ -1271,8 +1272,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
         for (int cz = 0; cz < ez; ++cz)
           for (int cy = 0; cy < extent; ++cy)
             for (int cx = 0; cx < extent; ++cx, ++k)
-              if ((ids[k] == kFluid || ids[k] >= kFirstPorousId) &&
-                  r->has(wrapped(c[0] + cx, g[0]), wrapped(c[1] + cy, g[1]),
+              if (r->has(wrapped(c[0] + cx, g[0]), wrapped(c[1] + cy, g[1]),
                          D == 3 ? wrapped(c[2] + cz, g[2]) : 0))
                 ids[k] = wall_bodies_[w].id;
       }
@@ -1317,6 +1317,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
             " covers no cell centre (check its placement and size)");
     wall_rasters_.clear();  // the windows are not needed after build()
   }
+
   auto geometry_eval() const {
     return [this](int level, const std::vector<std::array<int, 3>>& corners, int extent) {
       return eval_geometry(level, corners, extent);

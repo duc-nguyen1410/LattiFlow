@@ -253,18 +253,27 @@ class RefinedSolver {
   virtual std::vector<double> run_probes(int steps, const std::vector<std::array<int, 3>>& cells,
                                          int level, int every = 1) = 0;
 
-  // ---- immersed bodies (IBM) ------------------------------------------------
-  // Add a body (2D: polygon, 3D: triangle mesh; placement in level-0 units)
-  // that acts through the immersed boundary method, as Solver::add_geometry
-  // with WallMethod::IBM (Auto means IBM here; Interpolated / Staircase are
-  // refused: static bounce-back bodies go in the geometry of build()). The
+  // ---- bodies ---------------------------------------------------------------
+  // Add a body (2D: polygon, 3D: triangle mesh; placement in level-0 units),
+  // as Solver::add_geometry. Auto: Interpolated for a body at rest, IBM for a
+  // moving one. Staircase is refused: a staircase body goes in the geometry
+  // of build().
+  // Interpolated: the cells of every level inside the body become a new wall
+  // id, over what the geometry gives there, with the fractions q of the links
+  // measured on the shape in cells of their level. Add the body before
+  // build() (std::invalid_argument afterwards). It must lie inside one level,
+  // its surface at least 2 cells of that level away from the others; build()
+  // throws std::runtime_error with the place otherwise. Refine around it with
+  // Refinement::near {id, level} or a RefineBox.
+  // IBM: the cells stay fluid and the surface acts through markers. The
   // body runs on the finest level that holds its centre, with markers at
   // that level's resolution, and is forced and moved at every step of that
   // level. Every cell within 3 cells (of that level) of the body's box must
   // be on that level: add the body before build() and refine around it with
   // Refinement::near {id, level} (or a RefineBox covering the path of a
-  // moving body); otherwise add_geometry() / run() throw. Returns the body's
-  // id (no cell is marked with it). Spring mounts are not supported yet.
+  // moving body); otherwise add_geometry() / run() throw. No cell is marked
+  // with its id. Spring mounts are not supported yet.
+  // Returns the body's id.
   virtual CellId add_geometry(const Mesh& mesh, const GeometryOptions& options = {}) = 0;
   virtual CellId add_geometry(const Polygon& polygon, const GeometryOptions& options = {}) = 0;
   // Everything below is in level-0 lattice units: positions in level-0
@@ -276,7 +285,7 @@ class RefinedSolver {
   // Solver::boundary_force, averaged over the 2^L steps of the body's level
   // in the last level-0 step.
   // `id` may also be a boundary id of the build() geometry (a channel wall,
-  // a staircase body): the force and torque by momentum exchange over the
+  // a staircase body) or a body with an interpolated wall: the force and torque by momentum exchange over the
   // links between fluid cells and cells of that id, as Solver::boundary_force,
   // summed over every level (each link on the level of its fluid cell) from
   // the populations at the end of the last level-0 step. Not correct on slip

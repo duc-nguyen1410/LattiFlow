@@ -2083,9 +2083,9 @@ class RefinedSolver:
         method "interpolated": a resting body whose wall acts at its exact
         position (interpolated bounce-back, second order), as on
         :class:`Solver`. The cells of every level whose centre is inside the
-        shape become a wall, where the ``geometry`` gives fluid or a porous
-        zone, and the wall distances are taken from the shape with the cell
-        size of the level. The body must lie inside one level, its surface at
+        shape become a wall, over what the ``geometry`` gives there, and the
+        wall distances are taken from the shape with the cell size of the
+        level. The body must lie inside one level, its surface at
         least 2 cells of that level away from the other levels: refine around
         it with ``refine_near={id: level}`` or a ``refine`` box (:meth:`build`
         reports the place otherwise). Returns the boundary id, for
@@ -2318,7 +2318,7 @@ class RefinedSolver:
             def report(x, y, z, fn=fn):
                 ids = _np.zeros(x.size, dtype=_np.uint8) if fn is None else fn(x, y, z)
                 for wall, inside in walls:
-                    ids[inside(x, y, z).ravel() & ((ids == 0) | (ids >= 128))] = wall
+                    ids[inside(x, y, z).ravel()] = wall
                 return ids
 
             fn = report

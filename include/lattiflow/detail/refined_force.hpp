@@ -13,7 +13,8 @@
 // every link is counted once, at the fluid cell that owns it.
 //
 // The sums are in this level's lattice units; the torque arm
-// r = x + q c_k - centre (q = 1/2 without a wall fraction) is in level-0 cells. RefinedKokkosSolver::
+// r = x + q c_k - centre (q = 1/2 without a wall fraction) is in level-0
+// cells. RefinedKokkosSolver::
 // boundary_force() multiplies the sum of level L by 2^(-(dim - 1) L) to get
 // level-0 units: a level-L link carries 2^(-dim L) of the mass of a level-0
 // link, 2^L times per level-0 step.
