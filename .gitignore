@@ -22,6 +22,6 @@ third_party/
 
 # Run outputs, HPC job scripts and working notes stay local
 runs/
-submitjob_uconn_hpc/
+submitjob_*/
 notes/
 CLAUDE.md
