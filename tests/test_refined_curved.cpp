@@ -131,9 +131,9 @@ void matches_regular_2d(Device d, Precision p, double cy, const char* what) {
 // 1, 2. Sphere in a periodic box driven by a body force (3D)
 // ---------------------------------------------------------------------------
 void sphere(Device d) {
-  constexpr int N = 32, steps = 150;
+  constexpr int N = 48, steps = 150;
   constexpr double G = 1e-5, tau0 = 0.6;
-  const std::array<double, 3> c = {16.2, 15.7, 16.1}, c2 = {32.4, 31.4, 32.2};
+  const std::array<double, 3> c = {24.2, 23.7, 24.1}, c2 = {48.4, 47.4, 48.2};
   const auto mesh = lattiflow::sphere_mesh(c, 4.3, 3);
   const auto cfg = config(Lattice::D3Q19, d, Precision::Double, N, N, N, tau0);
   auto reg = lattiflow::make_solver(cfg);
@@ -143,7 +143,7 @@ void sphere(Device d) {
   const CellId a = reg->add_geometry(mesh), b = none->add_geometry(mesh), r = ref->add_geometry(mesh),
                u = uni->add_geometry(mesh, scaled(2));
   none->build({}, {});
-  ref->build({}, box({8, 8, 8}, {24, 24, 24}));
+  ref->build({}, box({16, 16, 16}, {32, 32, 32}));  // the middle one of 27 blocks
   reg->set_body_force(G, 0, 0);
   none->set_body_force(G, 0, 0);
   ref->set_body_force(G, 0, 0);
@@ -157,7 +157,12 @@ void sphere(Device d) {
   check(max_diff(reg->velocity(), none->velocity(0)) < 1e-15,
         "no refinement vs regular solver, velocity: max difference %.2e",
         max_diff(reg->velocity(), none->velocity(0)));
-  check(rel_diff(fa, fb, 0) < 1e-12, "  force: relative difference %.2e", rel_diff(fa, fb, 0));
+  // The round-off of the force is that of the pressure on the body, rho
+  // c_s^2 pi R^2, much larger than the drag; it depends on the number of threads.
+  const double pressure = 3.14159 * 4.3 * 4.3 / 3, drag = std::hypot(fa[0], fa[1], fa[2]);
+  check(rel_diff(fa, fb, 0) * drag / pressure < 1e-13,
+        "  force: difference / pressure force on the cross-section %.2e",
+        rel_diff(fa, fb, 0) * drag / pressure);
   const auto fr = ref->boundary_force(r, c);
   auto fu = uni->boundary_force(u, c2);
   for (double& v : fu) v /= 4;  // fine -> level-0 units in 3D, force

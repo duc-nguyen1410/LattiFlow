@@ -196,12 +196,13 @@ def test_solver_interpolated_body_errors():
 
 
 def test_solver_interpolated_sphere():
-    """The same call in 3D: equal to Solver without boxes, close to the fine
-    grid with level 1 around the sphere; no force in a fluid at rest."""
-    def make(n, refine):
-        s = lattiflow.Solver((32 * n,) * 3, tau=0.5 + 0.1 * n, device="cpu", refine=refine)
-        return s, s.add_geometry(lattiflow.sphere(), scale=4.3 * n, offset=(16.2 * n, 15.7 * n, 16.1 * n))
-    (u, bu), (r, br), (f, bf) = make(1, None), make(1, []), make(1, [((8, 8, 8), (24, 24, 24), 1)])
+    """The same call in 3D: equal to Solver without boxes; no force in a
+    fluid at rest with level 1 around the sphere and level 0 elsewhere."""
+    def make(refine):
+        s = lattiflow.Solver((48,) * 3, tau=0.6, device="cpu", refine=refine)
+        return s, s.add_geometry(lattiflow.sphere(), scale=4.3, offset=(24.2, 23.7, 24.1))
+    (u, bu), (r, br), (f, bf) = make(None), make([]), make([((16, 16, 16), (32, 32, 32), 1)])
+    assert f.num_levels == 2 and len(f.blocks) == 26 + 8
     f.run(5)
     assert np.abs(f.boundary_force(bf)[0]).max() < 1e-12
     for s in (u, r):
