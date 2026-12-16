@@ -95,6 +95,13 @@ def test_double_diffusive_wake(tmp_path):
     assert (tmp_path / "double_diffusive_wake.png").exists()
 
 
+def test_kelvin_helmholtz(tmp_path):
+    out = run(tmp_path, "kelvin_helmholtz.py", "--time", "40")
+    (rate,) = numbers(rf"growth rate {NUM}", out)
+    assert 0.07 < rate < 0.11                              # measured 0.0857
+    assert (tmp_path / "kelvin_helmholtz.png").exists()
+
+
 def test_rayleigh_taylor(tmp_path):
     out = run(tmp_path, "rayleigh_taylor.py", "--width", "32", "--time", "2")
     bubble, spike = numbers(rf"t\* = 2: bubble {NUM} L, spike {NUM} L", out)

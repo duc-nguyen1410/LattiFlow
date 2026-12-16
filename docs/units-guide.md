@@ -121,7 +121,8 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 |---|---|---|
 | `set_boundary(face, kind, velocity, pressure, slip_length, scalar, scalar_bc, scalar_transfer)` | m/s, Pa, m, the scalar's unit (a flux: that unit × m/s), m/s | `add_boundary` and `geometry` |
 | `set_body_force(acceleration=...)` or `(pressure_gradient=...)` | m/s² or Pa/m | `body_force` |
-| `set_velocity(u)` | m/s | `set_uniform`, `set_fields` |
+| `Simulation(background_velocity=f)` | m/s, a function of position (m) or a vector | `set_fields` and `set_sponge` |
+| `set_velocity(u)`, `set_velocity(f, total=False)` | m/s: a vector, an array or a function of position; `total=False`: on top of the background | `set_uniform`, `set_fields` |
 | `add_geometry(shape, scale, offset, method)` (earlier name: `add_body`) | m | `add_geometry` (resting bodies) |
 | `add_scalar(diffusivity, initial, expansion, reference)` | m²/s, the scalar's unit, 1 over that unit | `add_scalar` |
 | `add_scalar(diffusivity, buoyancy=...)` | m/s² per unit of the scalar: the vector in front of the scalar in the momentum equation | `add_scalar` and `gravity` |
@@ -354,6 +355,42 @@ run: it sets `Q = rate + velocity . u + field(x)` and replaces the source
 given before, also the `source` of `add_scalar`. A background gradient is not
 a source and stays; `velocity` of `set_scalar_source` comes on top of its
 term.
+
+A background flow is given the same way, in the constructor:
+`background_velocity` is a function of position (or one vector), for example
+a shear layer. The simulation starts from it, and a force equal to
+`-viscosity` times its Laplacian keeps viscosity from smoothing it. The solver
+computes the total velocity; `velocity(total=False)` is the flow without the
+background, and `set_velocity(..., total=False)` starts a disturbance on top
+of it:
+
+```python
+import numpy as np
+import lattiflow
+
+# a shear layer of half depth 1, Reynolds number 100, between free-slip walls
+sim = lattiflow.Simulation(x=(0, 8), y=(-8, 8), length=1.0, cells=8, velocity=1.0,
+                           viscosity=1.0 / 100, density=1.0, periodic=(True, False),
+                           background_velocity=lambda x, z: (np.tanh(z), 0.0), device="cpu")
+sim.set_boundary("y-", "free_slip")
+sim.set_boundary("y+", "free_slip")
+sim.set_velocity(lambda x, z: (0.0 * x, 0.01 * np.cos(np.pi * x / 4) * np.exp(-z**2)), total=False)
+sim.run(time=10.0)
+print(f"largest speed              {np.abs(sim.velocity()).max():.3f}")
+print(f"largest disturbance speed  {np.abs(sim.velocity(total=False)).max():.3f}")
+```
+
+```text
+largest speed              1.001
+largest disturbance speed  0.009
+```
+
+The profile must be a steady solution apart from viscosity, as every parallel
+flow is. An inlet and a sponge take the background when no other velocity is
+given. The force is applied as a very weak sponge (the rate is 10⁻⁴
+`velocity / length`), so a sponge that also acts on scalars is refused when
+the profile is curved. A longer case is
+[examples/kelvin_helmholtz.py](../examples/kelvin_helmholtz.py).
 
 `set_sponge(rate, velocity, scalars)` pulls the flow and the chosen scalars
 towards targets where `rate` (1/s, an array of shape `sim.shape`) is positive;

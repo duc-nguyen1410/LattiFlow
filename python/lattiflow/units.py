@@ -257,6 +257,22 @@ class Units:
 _FACES = ("x-", "x+", "y-", "y+", "z-", "z+")
 
 
+def _interpolate(values, pts):
+    """Linear interpolation of an array on the level-0 cells at the cell coordinates ``pts``."""
+    low, part = [], []
+    for q, n in zip(pts, values.shape):
+        q = _np.clip(_np.asarray(q) - 0.5, 0, n - 1)
+        i = _np.minimum(q.astype(int), max(n - 2, 0))
+        low.append(i), part.append(q - i)
+    out = 0.0
+    for corner in _np.ndindex(*(min(2, n) for n in values.shape)):
+        w = 1.0
+        for c, f in zip(corner, part):
+            w = w * (f if c else 1 - f)
+        out = out + w * values[tuple(i + c for i, c in zip(low, corner))]
+    return out
+
+
 class Simulation:
     """A flow in a box, set up and read in physical (SI) units.
 
@@ -306,6 +322,18 @@ class Simulation:
         finest level. docs/user-guide/grid-refinement.md lists the calls
         that a refined grid does not have yet (they raise an error that says
         so).
+    background_velocity : function or sequence of float, optional
+        A steady flow U that the simulation starts from and that a force
+        keeps from being smoothed by viscosity, e.g. a shear layer
+        ``lambda x, z: (np.tanh(z), 0.0)``: a function of position (m), given
+        arrays, that returns the velocity components (m/s); or one vector.
+        The solver still computes the total velocity. The force is
+        ``-viscosity`` times the Laplacian of U, so U must be a steady
+        solution otherwise (a parallel flow is), be smooth, and repeat along
+        periodic axes. A moving wall must be given its speed by
+        :meth:`set_boundary`; an inlet and a sponge take U unless they are
+        given another velocity. ``velocity(total=False)`` and
+        ``set_velocity(..., total=False)`` count from U.
     **solver_options
         Passed to :class:`Solver` unchanged: ``device``, ``precision``,
         ``lattice``, ``collision``, ``trt_lambda``, ``smagorinsky``,
@@ -344,7 +372,7 @@ class Simulation:
     def __init__(self, size=None, length: float = None, cells: int = None,
                  velocity: float = None, viscosity: float = None, density: float = None,
                  lattice_velocity: float = 0.05, periodic=None, *, x=None, y=None, z=None,
-                 refine=None, **solver_options):
+                 refine=None, background_velocity=None, **solver_options):
         missing = [k for k, v in (("length", length), ("cells", cells), ("velocity", velocity),
                                   ("viscosity", viscosity), ("density", density)) if v is None]
         if missing:
@@ -397,9 +425,75 @@ class Simulation:
         self._sources = {}         # scalar index -> the source set, in words (for print)
         self._gravity_set = False  # set_gravity was called
         self._wall = None      # id shared by the faces left as resting walls
+        self._flow = None      # background_velocity as a function of position, or None
         if not all(periodic):
             self._wall = self.solver.add_boundary("wall")
             self._paint()
+        if background_velocity is not None:
+            self._set_background(background_velocity)
+
+    # ---- background velocity ------------------------------------------------------
+    def _set_background(self, velocity):
+        """Keep the profile, find the force that holds it, start the flow from it."""
+        if not callable(velocity):
+            u = _np.asarray(velocity, dtype=_np.float64)
+            if u.shape != (self.dim,):
+                raise ValueError(f"background_velocity must be {self.dim} numbers, one per axis, or "
+                                 f"a function of position that returns them, got {velocity!r}")
+            self._flow = self._vector_function(lambda *pts: u, "background_velocity")
+        else:
+            self._flow = self._vector_function(velocity, "background_velocity")
+        self._hold = 0.0
+        size = self.units.velocity**2 / self.units.length
+        if _np.abs(self._hold_force(*self._centres())).max() > 1e-6 * size:
+            self._hold = 1e-4 * self.units.velocity / self.units.length
+        self.set_velocity(0.0 * _np.zeros(self.dim), total=False)
+        self.set_sponge(None)
+
+    def _vector_function(self, f, what):
+        """``f(x, y[, z])`` in metres as a function that returns one array
+        ``(dim, *shape of x)``; positions outside the domain count as on its face."""
+        upper = [lo + s for lo, s in zip(self.lower, self.size)]
+
+        def fn(*pts):
+            pts = [p if per else _np.clip(p, lo, up)
+                   for p, per, lo, up in zip(pts, self.periodic, self.lower, upper)]
+            v = f(*pts)
+            if len(v) != self.dim:
+                raise ValueError(f"{what} must return {self.dim} components, got {len(v)}")
+            return _np.stack([_np.broadcast_to(_np.asarray(c, dtype=_np.float64),
+                                               _np.shape(pts[0])) for c in v])
+
+        return fn
+
+    def _hold_force(self, *pts):
+        """-viscosity lap U (m/s²): what keeps the background from being smoothed."""
+        h = self.units.dx / 2 ** (self.levels + 2)  # stays inside the fluid next to a wall
+        lap = -2 * self.dim * self._flow(*pts)
+        for axis in range(self.dim):
+            for step in (-h, h):
+                lap = lap + self._flow(*(q + step * (a == axis) for a, q in enumerate(pts)))
+        return -self.units.viscosity / h**2 * lap
+
+    def _centres(self):
+        """Positions (m) of the cells of the solver's (level-0) grid, boundary layers included."""
+        return _np.meshgrid(*(lo + (_np.arange(n) + 0.5 - o) * self.units.dx
+                              for n, lo, o in zip(self.solver.shape, self.lower, self.origin)),
+                            indexing="ij")
+
+    def _in_lattice(self, f):
+        """A velocity function of metres as one of the solver's cell coordinates."""
+        return lambda *pts: self.units.to_lattice(
+            f(*(lo + (_np.asarray(q) - o) * self.units.dx
+                for q, lo, o in zip(pts, self.lower, self.origin))), "velocity")
+
+    def _background_on_cells(self):
+        """The background on the array of :meth:`velocity`: where the grid is
+        coarser, its value at the centre of the coarse cell."""
+        x = _np.meshgrid(*(_np.arange(n << self.levels - 1) for n in self.shape), indexing="ij")
+        r = 2 ** (self.levels - 1 - _np.asarray(self.level_map()))
+        h = self.cell_size()
+        return self._flow(*(lo + (i // r + 0.5) * r * h for i, lo in zip(x, self.lower)))
 
     def _build_refined(self, refine, solver_options):
         """The solver of a refined run: the level-0 grid filled up to whole
@@ -628,7 +722,9 @@ class Simulation:
             pressure inlet), "outflow" (convective outlet), "free_slip",
             "partial_slip", "zero_gradient".
         velocity : sequence of float, optional
-            Velocity vector (m/s) of an inlet or a moving wall. Default 0.
+            Velocity vector (m/s) of an inlet or a moving wall. Default 0;
+            for an inlet of a simulation with ``background_velocity``, that
+            profile.
         pressure : float
             Pressure of a "pressure" or "outflow" face (Pa), relative to the
             reference pressure p0 (the pressure where the density is
@@ -686,8 +782,9 @@ class Simulation:
                                "boundary cells removes the bodies)")
         u = self.units
         args = dict(kind=kind,
-                    velocity=[0.0] * self.dim if velocity is None
-                    else u.to_lattice(velocity, "velocity"),
+                    velocity=u.to_lattice(velocity, "velocity") if velocity is not None
+                    else self._in_lattice(self._flow) if kind.lower() in ("velocity", "inlet") and self._flow
+                    else [0.0] * self.dim,
                     density=float(u.lattice_density(pressure)),
                     slip_length=slip_length / u.dx, scalar=scalar, scalar_bc=scalar_bc)
         if scalar_transfer is not None:
@@ -772,11 +869,30 @@ class Simulation:
         self._gravity_set = True
         self.solver.gravity = self.units.to_lattice(gravity, "acceleration")
 
-    def set_velocity(self, velocity) -> None:
+    def set_velocity(self, velocity, total: bool = True) -> None:
         """Initial velocity (m/s) at the reference density: one vector for
-        all cells, or an array of shape ``(dim, *shape)`` (on a refined grid
+        all cells, an array of shape ``(dim, *shape)`` (on a refined grid
         the level-0 cells, as ``coordinates(level=0)``: finer cells take the
-        value of the level-0 cell that holds them)."""
+        value of the level-0 cell that holds them), or a function
+        ``f(x, y[, z])`` of position (m) that returns the ``dim`` components,
+        evaluated on every level. ``total=False``: ``velocity`` (a vector or
+        a function) comes on top of ``background_velocity``."""
+        if not total:
+            if self._flow is None:
+                raise ValueError("total=False needs background_velocity in the constructor")
+            if not callable(velocity) and _np.shape(velocity) != (self.dim,):
+                raise ValueError("with total=False give a vector or a function of position")
+            add = self._vector_function(velocity if callable(velocity) else lambda *pts: velocity,
+                                        "velocity")
+            self.set_velocity(lambda *pts: self._flow(*pts) + add(*pts))
+            return
+        if callable(velocity):
+            f = self._in_lattice(self._vector_function(velocity, "velocity"))
+            if not self._refined:
+                f = f(*_np.meshgrid(*(_np.arange(n) + 0.5 for n in self.solver.shape),
+                                    indexing="ij"))
+            self.solver.set_fields(1.0, f)
+            return
         v = self.units.to_lattice(velocity, "velocity")
         if v.ndim == 1:
             self.solver.set_uniform(1.0, v)
@@ -1061,7 +1177,8 @@ class Simulation:
             removes the sponge.
         velocity : sequence of float or array, optional
             Target velocity (m/s): a vector, or a profile of shape
-            ``(dim, *shape)``. Default: rest.
+            ``(dim, *shape)``. Default: ``background_velocity``, or rest
+            without one.
         scalars : optional
             One entry per scalar: a number, a profile of shape ``shape``, or
             ``None`` for a scalar that is not relaxed. Default: none is.
@@ -1070,11 +1187,16 @@ class Simulation:
         checkpoint; not with moving bodies.
         """
         if rate is None:
-            self.solver.set_sponge(None)
+            if self._flow is not None and self._hold:
+                self._set_hold(None, None, None)
+            else:
+                self.solver.set_sponge(None)
             return
         r = self._pad(rate, "sponge rate") * self.units.dt
         if velocity is None:
-            u = (0.0,) * self.dim
+            u = (0.0,) * self.dim if self._flow is None \
+                else self._in_lattice(self._flow)(*_np.meshgrid(
+                    *(_np.arange(n) + 0.5 for n in self.solver.shape), indexing="ij"))
         else:
             u = _np.asarray(velocity, dtype=_np.float64)
             if u.ndim > 1:
@@ -1088,7 +1210,43 @@ class Simulation:
                 scalars = [scalars]
             scalars = [t if t is None or _np.ndim(t) == 0
                        else self._pad(t, "a scalar target profile") for t in scalars]
-        self.solver.set_sponge(r, velocity=u, scalars=scalars)
+        if self._flow is not None and self._hold:
+            self._set_hold(r, u, scalars)
+        else:
+            self.solver.set_sponge(r, velocity=u, scalars=scalars)
+
+    def _set_hold(self, rate, target, scalars):
+        """The sponge of :meth:`set_sponge` (lattice units, arrays on the
+        solver's grid) together with the force that holds a curved background.
+        The solver has no force per cell, but a pull at a very small rate H
+        to U + force / H is that force plus the damping -H (u - U)."""
+        dt, dx, hold = self.units.dt, self.units.dx, self._hold * self.units.dt
+        if rate is not None:
+            target = _np.broadcast_to(_np.reshape(target, (self.dim,) + (1,) * self.dim)
+                                      if _np.ndim(target) == 1 else target,
+                                      (self.dim,) + self.solver.shape)
+            if scalars is not None and any(t is not None for t in scalars):
+                raise NotImplementedError(
+                    "a sponge on scalars together with a curved background_velocity is not "
+                    "available yet: the same sponge rate would also act on the scalars in the "
+                    "whole domain")
+        flow = self._in_lattice(self._flow)
+        force = self._in_lattice(self._hold_force)   # m/s² times dt/dx; times dt: per step
+
+        def total_rate(*pts):
+            return hold + (0.0 if rate is None else _interpolate(rate, pts))
+
+        def pull(*pts):
+            v = hold * flow(*pts) + force(*pts) * dt
+            if rate is not None:
+                v = v + _interpolate(rate, pts) * _np.stack([_interpolate(c, pts) for c in target])
+            return v / total_rate(*pts)
+
+        if self._refined:
+            self.solver.set_sponge(lambda *pts: total_rate(*pts) + 0.0 * pts[0], velocity=pull)
+        else:
+            pts = _np.meshgrid(*(_np.arange(n) + 0.5 for n in self.solver.shape), indexing="ij")
+            self.solver.set_sponge(total_rate(*pts) + 0.0 * pts[0], velocity=pull(*pts))
 
     def force(self, id: int) -> _np.ndarray:
         """Force of the fluid on boundary or body ``id``, ``dim`` components.
@@ -1109,14 +1267,21 @@ class Simulation:
         self.solver.run(self.units.steps(time) if steps is None else int(steps))
         return self
 
-    def velocity(self, level: int | None = None) -> _np.ndarray:
-        """Velocity (m/s), shape ``(dim, *shape)``.
+    def velocity(self, level: int | None = None, total: bool = True) -> _np.ndarray:
+        """Velocity (m/s), shape ``(dim, *shape)``. ``total=False``: without
+        the ``background_velocity`` of the constructor.
 
         On a refined grid: on the uniform grid of the finest level over the
         whole domain, shape ``(dim, *(n * 2**(levels - 1) for n in shape))``,
         matching :meth:`coordinates`. Where the grid is coarser, each coarse
         value is repeated. ``level`` gives the uniform grid of another level
         instead (0: the grid of ``cells``; finer cells are averaged)."""
+        if not total and self._flow is not None:
+            n = 2 ** (self.levels - 1 - self._level(level))    # finest cells per cell, per axis
+            u = self.velocity() - self._background_on_cells()
+            for axis in range(1, self.dim + 1):
+                u = u.reshape(*u.shape[:axis], -1, n, *u.shape[axis + 1:]).mean(axis + 1)
+            return u
         if self._refined:
             level = self._level(level)
             return self.units.to_physical(self._cells(self.solver.velocity(level), level),
