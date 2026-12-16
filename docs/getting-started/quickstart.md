@@ -134,6 +134,7 @@ This needs the Python package: [Installation](installation.md) sets it up.
 ## Using it from Python
 
 ```python
+import numpy as np
 import lattiflow as lf
 
 lf.initialize(num_threads=8)           # optional; starts automatically otherwise
@@ -147,7 +148,10 @@ sim.set_uniform(rho=1.0, u=(0.02, 0, 0))      # or sim.set_fields(rho, u) with a
 wall = sim.add_boundary("wall")               # no-slip; velocity=(...) -> moving wall
 inlet = sim.add_boundary("velocity", velocity=(0.05, 0, 0))
 outlet = sim.add_boundary("pressure", density=1.0)
-sim.geometry = ids                            # uint8 array, shape sim.shape, 0 = fluid
+ids = np.zeros(sim.shape, np.uint8)           # one number per cell, 0 = fluid
+ids[0], ids[-1] = inlet, outlet               # planes x = 0 and x = nx - 1
+ids[:, 0] = ids[:, -1] = wall                 # planes y = 0 and y = ny - 1
+sim.geometry = ids
 sim.body_force = (1e-6, 0, 0)                 # optional
 
 sim.run(1000)
