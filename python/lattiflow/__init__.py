@@ -1773,6 +1773,10 @@ class _NotOnRefinedGrid(AttributeError, NotImplementedError):
     """A call of :class:`Solver` that :class:`RefinedSolver` does not have yet."""
 
 
+class _MethodNotOnRefinedGrid(_NotOnRefinedGrid, ValueError):
+    """The same for a value of an argument (a ValueError before 0.3.0 and still one)."""
+
+
 def _setup(state: bool = False):
     """A RefinedSolver method that sets the run up: see RefinedSolver._call."""
     def wrap(method):
@@ -2101,10 +2105,10 @@ class RefinedSolver:
             raise _NotOnRefinedGrid("add_geometry(spring=...), a spring-mounted body, is not "
                                     "available on a refined grid yet")
         if str(method).lower() == "interpolated":
-            raise _NotOnRefinedGrid(
+            raise _MethodNotOnRefinedGrid(
                 "add_geometry(method='interpolated') is not available on a refined grid yet: "
                 "use method='staircase' (bounce-back on the cells inside the shape, at the "
-                "resolution of the level around it) or method='ibm'")
+                "resolution of the level around it) or method='ibm' (immersed boundary)")
         solid = str(method).lower() == "staircase"
         if solid or (porosity is not None and self._refine is not None):
             self._regrid("add_geometry with a shape marked on the cells")

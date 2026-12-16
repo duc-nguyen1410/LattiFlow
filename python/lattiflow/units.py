@@ -1018,6 +1018,8 @@ class Simulation:
         field : array, optional
             Source per cell (scalar unit / s), shape ``shape``.
 
+        Notes
+        -----
         Replaces the source set before, also the ``source`` given to
         :meth:`add_scalar`; the defaults remove it. A
         ``background_gradient`` of :meth:`add_scalar` is not a source and
