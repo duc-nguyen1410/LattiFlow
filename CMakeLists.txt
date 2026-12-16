@@ -109,14 +109,15 @@ if(LATTIFLOW_BUILD_TESTS)
   set(LATTIFLOW_TEST_ARGS --kokkos-num-threads=${LATTIFLOW_TEST_THREADS})
   foreach(t taylor_green boundaries scalar convection refined geometry ibm porous refined_3d collision
             postprocess refined_ibm adjoint unsteady_adjoint scalar_adjoint
-            shape_adjoint checkpoint source_sponge refined_sources refined_force refined_post refined_state)
+            shape_adjoint checkpoint source_sponge refined_sources refined_force refined_post refined_state
+            refined_curved)
     add_executable(test_${t} tests/test_${t}.cpp)
     target_link_libraries(test_${t} PRIVATE lattiflow::lattiflow)
     add_test(NAME ${t} COMMAND test_${t} ${LATTIFLOW_TEST_ARGS})
   endforeach()
   # The long suites. A plain ctest still runs them; the short set (continuous
   # integration) is: ctest -LE long
-  set_tests_properties(refined geometry ibm refined_3d refined_ibm PROPERTIES LABELS long)
+  set_tests_properties(refined geometry ibm refined_3d refined_ibm refined_curved PROPERTIES LABELS long)
   # With one thread the immersed-boundary cases restart bit for bit too (with
   # more threads the order of their parallel sums changes from run to run).
   add_test(NAME checkpoint_serial COMMAND test_checkpoint --kokkos-num-threads=1)

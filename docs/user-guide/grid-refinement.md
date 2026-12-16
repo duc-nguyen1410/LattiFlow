@@ -63,7 +63,7 @@ lattiflow.Simulation(x=(-5, 15), y=(-2.5, 2.5) m, cells=(200, 50) on level 0, le
   level 1: cell size 0.05 m (20 cells across length), time step 0.0025 s, tau 0.53, 20480 cells within x=(-2.2, 12.2), y=(-2.5, 2.5) m
   level 2: cell size 0.025 m (40 cells across length), time step 0.00125 s, tau 0.56, 16384 cells within x=(-1.4, 1.8), y=(-1.6, 1.6) m
   boundary layers added outside the domain to fill whole blocks (level-0 cells; they hold no fluid): x: 3 below, 3 above; y: 6 below, 6 above
-t = 20.0: drag coefficient 1.789, lift coefficient -0.376
+t = 20.0: drag coefficient 1.757, lift coefficient -0.339
 (2, 800, 200) (800,) (200,) (2, 200, 50) 0.025
 ```
 
@@ -88,18 +88,18 @@ t = 20.0: drag coefficient 1.789, lift coefficient -0.376
   its cell size. The conversion to your units is the one of the uniform grid.
 - `sim.run(time=...)`, `sim.time` and `sim.force(body)` are as on a uniform
   grid. A step of `run(steps=...)` is a step of the coarsest level.
-- `sim.add_geometry(shape)` marks the cells of every level whose centre is
-  inside the shape as a no-slip wall (plain bounce-back, the method
-  `"staircase"` of the uniform grid). The surface is a staircase at the
-  resolution of the level around the body, and its position is exact to
-  half a cell of that level only: put the finest level around the body. The
-  wall at its exact position (`"interpolated"`, what a uniform grid uses by
-  default) is not available on a refined grid yet. `method="ibm"` gives an
-  immersed-boundary body; it must lie inside one level with 3 of its cells
-  to spare.
-- A body or a wall must not cross the edge of a refined region at an angle:
-  the error message names the place. Keep one coarse cell between a body and
-  the edge of its level.
+- `sim.add_geometry(shape)` is the call of the uniform grid with the same
+  default: a body at rest gets a no-slip wall at its exact position
+  (`method="interpolated"`), measured on the shape with the cell size of the
+  level around it. `method="staircase"` marks the cells whose centre is
+  inside, with the wall half-way between the cells, so its position is exact
+  to half a cell only. `method="ibm"` gives an immersed-boundary body. Put
+  the finest level around the body.
+- A body must lie inside one level. An interpolated wall needs two cells of
+  that level between the surface and the edge of the level, an
+  immersed-boundary body three; otherwise the first run stops with an error
+  that names the place. A staircase wall may cross the edge of a level only
+  along the faces of the coarse cells.
 - The inputs can come in any order until the first step, as on a uniform
   grid. After the first step the geometry is fixed: the refinement is static.
 
@@ -115,19 +115,29 @@ Strouhal number from the second half of the run
 |---|---|---|---|---|---|---|---|
 | uniform, `cells=20` | 20 | exact position | 41 004 | 2.0736 | 0.4788 | 0.2391 | 6.2 s |
 | uniform, `cells=20` | 20 | staircase | 41 004 | 2.1306 | 0.5202 | 0.2371 | 6.1 s |
+| refined, `cells=10`, level 1 | 20 | exact position | 27 136 | 2.0752 | 0.4836 | 0.2390 | – |
 | refined, `cells=10`, level 1 | 20 | staircase | 27 136 | 2.1304 | 0.5163 | 0.2367 | 6.1 s |
 | uniform, `cells=40` | 40 | exact position | 162 004 | 2.0691 | 0.4908 | 0.2401 | 45.0 s |
 | uniform, `cells=40` | 40 | staircase | 162 004 | 2.0971 | 0.5066 | 0.2389 | 44.1 s |
+| refined, `cells=10`, levels 1 and 2 | 40 | exact position | 44 032 | 2.0645 | 0.4903 | 0.2395 | – |
 | refined, `cells=10`, levels 1 and 2 | 40 | staircase | 44 032 | 2.0915 | 0.5168 | 0.2382 | 14.6 s |
 
+The two rows without a time ran on a CPU (8 threads), where they took 34 s
+and 88 s, and the uniform grids with the same wall 64 s (`cells=20`) and
+472 s (`cells=40`).
+
 With the same kind of wall the refined grid follows the uniform grid that is
-as fine at the cylinder: the drag differs by 0.01 % with 20 cells per
-diameter and by 0.3 % with 40, the Strouhal number by 0.2 % and 0.3 %, the
+as fine at the cylinder. With the wall at its exact position, the default,
+the drag differs by 0.08 % with 20 cells per diameter and by 0.2 % with 40,
+the lift amplitude by 1.0 % and 0.1 %, the Strouhal number by less than
+0.1 % and by 0.2 %. With the staircase wall the drag differs by 0.01 % and
+0.3 %, the Strouhal number by 0.2 % and 0.3 %, the
 lift amplitude by 0.8 % and 2.0 %. The staircase wall itself costs more than
 the refinement: against the wall at its exact position the drag is 2.7 %
 higher with 20 cells per diameter and 1.4 % higher with 40. The drag also
-oscillates more on the refined grids (amplitude 0.09 and 0.08, against 0.05
-and 0.04 on the uniform grids with a staircase wall); the coarse uniform
+oscillates more on the refined grids (amplitude 0.07 with either number of
+levels, against 0.04 on the uniform grids, with the wall at its exact
+position); the coarse uniform
 grid with 10 cells per diameter shows 0.12. On this small 2D case the
 refined grid with one extra level is not faster than the uniform grid on a
 GPU, although it has two thirds of the cells; with two extra levels it takes
@@ -142,13 +152,13 @@ its name, meaning, unit and default.
 | `set_boundary` (every kind, with the scalar rules) | works |
 | `set_body_force`, `set_gravity` | work |
 | `set_velocity(vector)`, `set_velocity(array)` | work; the array has shape `(dim, *sim.shape)` (the cells of the coarsest level), and a fine cell takes the value of the coarse cell that holds it |
-| `add_geometry(shape, scale, offset)` | works: staircase wall (see above); `method="ibm"` works; `method="interpolated"` raises an error |
+| `add_geometry(shape, scale, offset, method)` | works, every method; the body must lie inside one level (see above) |
 | `add_scalar(diffusivity, initial, expansion, reference, buoyancy)` | works |
 | `add_scalar(..., background_gradient=, source=)`, `set_scalar_source`, `set_sponge` | work; arrays have shape `sim.shape` (the cells of the coarsest level), and finer cells interpolate them |
 | `set_scalar(number)`, `set_scalar(array)` | work; the array has shape `sim.shape` (the cells of the coarsest level), and a fine cell takes the value of the coarse cell that holds it |
 | `run(time=)`, `run(steps=)`, `time` | work |
 | `velocity()`, `pressure()`, `density()`, `scalar(i)`, `coordinates()` | work: on the uniform grid of the finest level, or of `level=` |
-| `force(id)` | works, for staircase bodies, the faces of the domain and immersed bodies |
+| `force(id)` | works, for every body and the faces of the domain |
 | `print(sim)`, `tau(level)`, `cell_size(level)`, `blocks`, `levels`, `level_map()` | describe the grid (on a uniform grid: one level, no blocks); `level_map()` gives the level that covers each cell of the field arrays |
 | `lattiflow.check(sim)`, `runner.Runner(sim, ...)` with callbacks, `NpzSeries` and `H5Series` output | work |
 | `sim.solver` | the `RefinedSolver` below, in lattice units of the coarsest level |
@@ -220,10 +230,10 @@ bit (`python/tests/test_simulation_refined.py`).
 | `collision="hrr"`, `hrr_sigma` | not yet |
 | `add_boundary`, `update_boundary`: every kind, inlet profile as an array or a function, `amplitude`, scalar rules | same |
 | `sim.geometry = ids` | same: an id array on the level-0 grid; a cell of a finer level takes the id of the level-0 cell that holds its centre. Also a function `f(x, y[, z])` of the cell centres, called for every level, so that curved walls follow the local resolution. Fixed after the first step. |
+| `add_geometry(shape)` with `method="auto"` or `"interpolated"`: a body at rest, wall at its exact position | same; the surface must lie inside one level |
 | `add_geometry(shape, method="staircase")` | same: the cells of every level whose centre is inside |
 | `add_geometry(shape, method="ibm", velocity=, angular_velocity=)`, `set_body_motion` | same; the body runs on one level |
-| `add_geometry(shape)` with `method="auto"` | differs: an immersed-boundary body (on `Solver`: an interpolated wall for a resting body) |
-| `add_geometry(shape, method="interpolated")`, `add_geometry(spring=...)`, `body_history` | not yet |
+| `add_geometry(spring=...)`, `body_history` | not yet |
 | `add_porous`, `update_porous`, `add_geometry(shape, porosity=...)` | same; a zone must lie inside one level |
 | `set_uniform` | same |
 | `set_fields` | same: a number or array for `rho`, a vector or array for `u`, on the level-0 grid (a fine cell takes the value of the level-0 cell that holds its centre); also functions `f(x, y[, z])` of the cell centres, called for every level |
@@ -312,6 +322,12 @@ How it works:
   the local resolution. A boundary must not cross a level interface unaligned
   with coarse cells; refine around it with `refine_near` (`build()` reports
   the location otherwise).
+- Bodies at rest: `add_geometry(shape)` gives a wall at its exact position by
+  interpolated bounce-back, as on `Solver`, in 2D (polygon) and 3D (mesh,
+  STL). Call it before `build()`, with `refine_near={id: level}` or a box
+  around the body. The surface must lie inside one level, two of its cells
+  away from the others (checked). How it works:
+  [Curved walls](../algorithms/refined_step.md#curved-walls).
 - Immersed (IBM) bodies with prescribed motion: `sim.add_geometry(polygon or
   mesh, velocity=..., angular_velocity=...)` before or after `build()`, and
   `refine_near={body: level}` to refine around it. A body runs on the finest
@@ -330,8 +346,7 @@ How it works:
   uniform grid as fine as level L, multiply that grid's force by
   $2^{-(d-1)L}$ and its torque by $2^{-dL}$. A wall gives the value at the
   end of the last level-0 step, as on `Solver`; an IBM body gives the mean
-  over the sub-steps of its level. Curved walls are staircases at the local
-  resolution: there is no interpolated bounce-back on refined grids. The
+  over the sub-steps of its level. The
   force is not correct on slip walls, as on `Solver`.
 
   Checks (`tests/test_refined_force.cpp`, CPU, double precision): with one
@@ -502,18 +517,16 @@ grid of the finest level, or of `level=...`):
   `monitor`, on the grid of any level;
 - porous zones (`add_porous`) and shapes filled with a porous zone
   (`add_geometry(shape, porosity=...)`, polygons in 2D and meshes in 3D);
-- immersed-boundary bodies with prescribed motion;
-- `boundary_force` on immersed-boundary bodies and on the bounce-back
-  boundaries of the geometry (channel walls, staircase bodies);
+- bodies at rest with an interpolated or a staircase wall, and
+  immersed-boundary bodies with prescribed motion (`add_geometry`);
+- `boundary_force` on these bodies and on the boundaries of the geometry;
 - BGK, TRT and MRT collision, with or without Smagorinsky LES;
 - checkpoints, the run manager (`lattiflow.runner`) with `VtkSeries`,
   `NpzSeries` and `H5Series` output, `write_vtk`, and `lattiflow.check`.
 
 Not yet on refined grids:
 
-- interpolated bounce-back bodies (static bodies are staircase walls:
-  `add_geometry(shape, method="staircase")` or the geometry) and
-  spring-mounted bodies;
+- spring-mounted bodies;
 - the HRR collision (`collision="hrr"` raises a `ValueError`);
 - MPI, two-phase flow, the adjoint solvers and `lattiflow.ecs`.
 

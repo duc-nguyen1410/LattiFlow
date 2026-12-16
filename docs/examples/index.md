@@ -314,8 +314,8 @@ Source: [examples/cylinder_refined_ibm.py](../../examples/cylinder_refined_ibm.p
 The cylinder at Re = 100 set up like any `Simulation`, with one more
 argument: `refine=`, a list of boxes in the coordinates of the domain. The
 default has 10 cells per diameter on the coarsest level and 20 around the
-cylinder and the wake; it prints the drag coefficient (2.114) and the
-Strouhal number (0.238). The second command made the picture: a second box
+cylinder and the wake; it prints the drag coefficient (2.057) and the
+Strouhal number (0.240). The second command made the picture: a second box
 with 40 cells per diameter on the cylinder. `Simulation`, dimensionless.
 Run time: 20 s.
 

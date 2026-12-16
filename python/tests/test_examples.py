@@ -152,7 +152,7 @@ def test_cylinder_refined_si(tmp_path):
     cells, levels = numbers(rf"{NUM} cells on {NUM} levels", out)
     (drag,) = numbers(rf"drag coefficient {NUM}", out)
     assert (cells, levels) == (27136, 2)                   # 106 blocks of 16 x 16 cells
-    assert 1.5 < drag < 2.6                                # measured 1.969 (start of the run)
+    assert 1.5 < drag < 2.6                                # measured 1.922 (start of the run)
 
 
 def test_statistics(tmp_path):

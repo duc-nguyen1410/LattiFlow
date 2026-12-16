@@ -791,6 +791,15 @@ class Simulation:
         Call after :meth:`set_boundary`. Moving bodies: ``solver.add_geometry``.
         The same call was named ``add_body`` before; that name still works.
 
+        On a refined grid the methods are the same and "auto" is
+        "interpolated" too: the wall distances come from the shape with the
+        cell size of the level around the body. The body must then lie inside
+        one level, its surface at least 2 cells of that level away from the
+        other levels (with "ibm": 3 cells); the first run reports the place
+        otherwise. Put the finest level around the body, or use "staircase",
+        which may cross a level edge along the cell faces. On a refined grid
+        add the bodies before the first run.
+
         Parameters
         ----------
         shape : array, path or mesh
@@ -807,20 +816,9 @@ class Simulation:
         method : str
             "auto" (= "interpolated": wall at its exact position),
             "staircase" or "ibm", as in :meth:`Solver.add_geometry`.
-
-        On a refined grid "auto" is "staircase": the cells of every level
-        whose centre is inside the shape become a no-slip wall (plain
-        bounce-back), so the surface is a staircase at the resolution of the
-        level around the body and the wall sits half-way between cells
-        (first-order in its position). "interpolated" is not available
-        there yet; "ibm" is (the body must lie inside one level, with 3 of
-        its cells to spare). Put the finest level around the body. On a
-        refined grid add the bodies before the first run.
         """
         dx = self.units.dx
         off = _np.broadcast_to(_np.asarray(offset, dtype=_np.float64), (self.dim,))
-        if self._refined and method == "auto":
-            method = "staircase"
         self._bodies = True
         return self.solver.add_geometry(shape, scale=scale / dx,
                                         offset=list((off - self.lower) / dx + self.origin),

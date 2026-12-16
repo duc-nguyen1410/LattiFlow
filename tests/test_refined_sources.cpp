@@ -606,7 +606,9 @@ void zeros_and_errors() {
   for (int k = 0; k < 16; ++k)
     poly.points.push_back({32 + 4 * std::cos(k * 0.39269908169872414),
                            32 + 4 * std::sin(k * 0.39269908169872414)});
-  ib->add_geometry(poly);
+  lattiflow::GeometryOptions ibm;
+  ibm.method = lattiflow::WallMethod::IBM;
+  ib->add_geometry(poly, ibm);
   ib->build({}, {});
   Sponge sp;
   sp.rate.assign(64 * 64, 0.01);

@@ -18,6 +18,8 @@ lattice link from a fluid cell into the body the exact fraction q at which the
 link crosses the surface is computed (ray-triangle tests), so the wall acts at
 its true position instead of a staircase. `method="staircase"` gives plain
 bounce-back. Call it after setting `geometry` (which replaces bodies).
+On a [refined grid](grid-refinement.md) the call and its defaults are the same;
+the body must lie inside one level.
 
 `add_geometry()` can be called several times, once per body. A shape can also
 be porous instead of solid, each with its own porosity:

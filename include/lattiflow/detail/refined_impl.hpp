@@ -11,6 +11,7 @@
 //   refined_post.hpp     derived fields and reductions on the grid of one level
 //   refined_force.hpp    force and torque on a bounce-back wall (momentum exchange)
 //   refined_ibm.hpp      immersed (IBM) bodies on their level
+//   refined_links.hpp    resting bodies with an interpolated wall (link fractions)
 //
 // The cell physics is the regular solver's flow_cell(), so both solvers
 // compute exactly the same thing on a uniform grid; only the memory access
@@ -49,6 +50,7 @@
 #include "lattiflow/detail/refined_blocks.hpp"
 #include "lattiflow/detail/refined_force.hpp"
 #include "lattiflow/detail/refined_layout.hpp"
+#include "lattiflow/detail/refined_links.hpp"
 #include "lattiflow/detail/refined_moments.hpp"
 #include "lattiflow/detail/refined_output.hpp"
 #include "lattiflow/detail/refined_post.hpp"
@@ -481,6 +483,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
       throw std::invalid_argument("lattiflow::RefinedSolver::add_geometry: a Mesh needs a 3D "
                                   "lattice (use a Polygon in 2D)");
     if (mesh.triangles.empty()) throw std::invalid_argument("lattiflow: empty mesh");
+    if (is_wall_body(o)) return add_wall_body(mesh, o);
     double vol = 0;  // enclosed volume (divergence theorem)
     for (const auto& t : mesh.triangles) {
       const auto &a = mesh.vertices.at(t[0]), &b = mesh.vertices.at(t[1]), &c = mesh.vertices.at(t[2]);
@@ -504,6 +507,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
                                   "lattice (use a Mesh in 3D)");
     const std::size_t n = poly.points.size();
     if (n < 3) throw std::invalid_argument("lattiflow: a polygon needs at least 3 points");
+    if (is_wall_body(o)) return add_wall_body(poly, o);
     double area = 0;
     for (std::size_t k = 0; k < n; ++k)
       area += poly.points[k][0] * poly.points[(k + 1) % n][1] -
@@ -541,9 +545,9 @@ class RefinedKokkosSolver final : public RefinedSolver {
                         Kokkos::View<const int* [3], Kokkos::LayoutRight, Kokkos::HostSpace,
                                      Kokkos::MemoryTraits<Kokkos::Unmanaged>>(l.coords[0].data(),
                                                                               l.nblocks));
-      BlockMomentumExchange<S, Real, FView, FlagView, TableView, WhereView, B> fn{
+      BlockMomentumExchange<S, Real, FView, FlagView, TableView, WhereView, NbrView, B> fn{
           6, l.cur, l.flags, table_, coords, id, std::ldexp(1.0, -L),
-          {centre[0], centre[1], centre[2]}};
+          {centre[0], centre[1], centre[2]}, l.nbr, l.links};
       std::array<double, 6> sum{};
       Kokkos::View<double*, Kokkos::HostSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged>> res(
           sum.data(), 6);
@@ -1080,6 +1084,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     CellList stencil;  // (record, kStencil): interpolation neighbours, see HaloFill
     long long fluid = 0;  // fluid interior cells
     Real omega = 1;
+    BlockLinks<DeviceT> links;  // wall fractions of interpolated bounce-back, or empty
     FView bc_u;  // (padded cell, a, block): inlet profile velocities, or empty
     struct Scalar {
       FView h, h_old;  // populations h_i (cell, i, block), like cur / old
@@ -1428,7 +1433,11 @@ class RefinedKokkosSolver final : public RefinedSolver {
     const int ez = D == 3 ? extent : 1;
     const std::size_t per = std::size_t(extent) * extent * ez, n = per * corners.size();
     std::vector<CellId> ids(n, kFluid);
-    if (!geometry_ || n == 0) return ids;
+    if (n == 0) return ids;
+    if (!geometry_) {
+      mark_wall_bodies(level, corners, extent, ids);
+      return ids;
+    }
     std::vector<double> x(n), y(n), z(n, 0.0);
     const double h = std::ldexp(1.0, -level);
     const std::array<int, 3> g = grid(level);
@@ -1447,8 +1456,131 @@ class RefinedKokkosSolver final : public RefinedSolver {
       if ((is_boundary(id) && id >= next_id_) || (id >= kFirstPorousId && id >= next_porous_))
         throw std::invalid_argument("lattiflow: the geometry returned id " + std::to_string(int(id)) +
                                     ", which was not registered with add_boundary()");
+    mark_wall_bodies(level, corners, extent, ids);
     return ids;
   }
+
+  // ---- resting bodies with an interpolated wall (refined_links.hpp) ----------
+  // As Solver: a body at rest with WallMethod::Auto or Interpolated is a wall
+  // with interpolated bounce-back; everything else goes to the IBM.
+  static bool is_wall_body(const GeometryOptions& o) {
+    bool moving = o.spring.mass > 0;
+    for (int a = 0; a < 3; ++a)
+      moving = moving || o.velocity[a] != 0.0 || o.angular_velocity[a] != 0.0;
+    if (o.method == WallMethod::Interpolated && moving)
+      throw std::invalid_argument("lattiflow::add_geometry: a moving body needs WallMethod::IBM "
+                                  "(or Auto)");
+    return o.method == WallMethod::Interpolated || (o.method == WallMethod::Auto && !moving);
+  }
+
+  template <class Body>
+  CellId add_wall_body(const Body& body, const GeometryOptions& o) {
+    if (!levels_.empty())
+      throw std::invalid_argument(
+          "lattiflow::RefinedSolver::add_geometry: a body at rest with an interpolated wall "
+          "(WallMethod::Interpolated, or Auto without a motion) must be added before build(): "
+          "the refinement is static and build() marks the cells of the body. After build() "
+          "only immersed boundary bodies (WallMethod::IBM) can be added");
+    const CellId id = add_boundary({BoundaryType::Wall});
+    wall_bodies_.push_back(make_wall_body(id, body, o.placement));
+    return id;
+  }
+
+  static Directions directions() {
+    Directions d;
+    d.q = S::Q;
+    for (int i = 0; i < S::Q; ++i) d.c.push_back({S::cx(i), S::cy(i), S::cz(i)});
+    return d;
+  }
+
+  // Body w at `level`, rasterised when first needed.
+  const WallRaster& wall_raster(int w, int level) const {
+    auto it = wall_rasters_.find({w, level});
+    if (it == wall_rasters_.end())
+      it = wall_rasters_
+               .emplace(std::pair<int, int>{w, level},
+                        rasterize_body(wall_bodies_[w], level, grid(level), D, directions()))
+               .first;
+    return it->second;
+  }
+
+  // Mark the cells inside the bodies with their ids, over what the geometry
+  // gives, in the order of add_geometry(), as Solver (arguments as
+  // eval_geometry). A body is rasterised
+  // at a level only if a cube reaches into its window there.
+  void mark_wall_bodies(int level, const std::vector<std::array<int, 3>>& corners, int extent,
+                        std::vector<CellId>& ids) const {
+    const int ez = D == 3 ? extent : 1;
+    const std::array<int, 3> g = grid(level);
+    const auto wrapped = [](int i, int n) { return (i % n + n) % n; };
+    for (int w = 0; w < int(wall_bodies_.size()); ++w) {
+      std::array<int, 3> lo, n;
+      body_window(wall_bodies_[w], level, g, D, lo, n);
+      if (n[0] <= 0 || n[1] <= 0 || n[2] <= 0) continue;
+      const auto reaches = [&](int c, int a) {  // cells c .. c + extent - 1 (periodic) meet the window
+        for (int i = 0; i < (a < D ? extent : 1); ++i) {
+          const int v = wrapped(c + i, g[a]);
+          if (v >= lo[a] && v < lo[a] + n[a]) return true;
+        }
+        return false;
+      };
+      const WallRaster* r = nullptr;
+      std::size_t k = 0;
+      for (const auto& c : corners) {
+        if (!(reaches(c[0], 0) && reaches(c[1], 1) && reaches(c[2], 2))) {
+          k += std::size_t(extent) * extent * ez;
+          continue;
+        }
+        if (r == nullptr) r = &wall_raster(w, level);
+        for (int cz = 0; cz < ez; ++cz)
+          for (int cy = 0; cy < extent; ++cy)
+            for (int cx = 0; cx < extent; ++cx, ++k)
+              if (r->has(wrapped(c[0] + cx, g[0]), wrapped(c[1] + cy, g[1]),
+                         D == 3 ? wrapped(c[2] + cz, g[2]) : 0))
+                ids[k] = wall_bodies_[w].id;
+      }
+    }
+  }
+
+  // The link fractions of every level from the block tables, on the device.
+  void make_wall_links(const std::vector<LevelTables>& t) {
+    if (wall_bodies_.empty()) return;
+    std::vector<long long> cells(wall_bodies_.size(), 0);
+    for (int L = 0; L < int(t.size()); ++L) {
+      Level& l = levels_[L];
+      std::vector<const WallRaster*> rasters(wall_bodies_.size(), nullptr);
+      for (int w = 0; w < int(wall_bodies_.size()); ++w)
+        if (auto it = wall_rasters_.find({w, L}); it != wall_rasters_.end()) rasters[w] = &it->second;
+      const LinkTable lt = make_block_links<D, B>(L, t[L], wall_bodies_, rasters, directions());
+      for (int b = 0; b < l.nblocks; ++b)
+        for (int r = 0; r < Shape::interior; ++r) {
+          int x, y, z;
+          Shape::coords(r, x, y, z);
+          const CellId id = t[L].flags[std::size_t(b) * Shape::cells + Shape::index(x, y, z)];
+          for (std::size_t w = 0; w < wall_bodies_.size(); ++w)
+            if (id == wall_bodies_[w].id) ++cells[w];
+        }
+      if (lt.row.empty()) continue;
+      const int rows = int(lt.q.size() / S::Q);
+      l.links.row = decltype(l.links.row)("lattiflow::refined_link_row", Shape::cells, l.nblocks);
+      Kokkos::deep_copy(l.links.row,
+                        Kokkos::View<const int**, Kokkos::LayoutLeft, Kokkos::HostSpace,
+                                     Kokkos::MemoryTraits<Kokkos::Unmanaged>>(
+                            lt.row.data(), Shape::cells, l.nblocks));
+      l.links.q = decltype(l.links.q)("lattiflow::refined_link_q", rows, S::Q);
+      Kokkos::deep_copy(l.links.q,
+                        Kokkos::View<const float**, Kokkos::LayoutRight, Kokkos::HostSpace,
+                                     Kokkos::MemoryTraits<Kokkos::Unmanaged>>(lt.q.data(), rows,
+                                                                              S::Q));
+    }
+    for (std::size_t w = 0; w < wall_bodies_.size(); ++w)
+      if (cells[w] == 0)
+        throw std::invalid_argument(
+            "lattiflow::add_geometry: body " + std::to_string(int(wall_bodies_[w].id)) +
+            " covers no cell centre (check its placement and size)");
+    wall_rasters_.clear();  // the windows are not needed after build()
+  }
+
   auto geometry_eval() const {
     return [this](int level, const std::vector<std::array<int, 3>>& corners, int extent) {
       return eval_geometry(level, corners, extent);
@@ -1474,6 +1606,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
                                Exec::name());
 
     make_tables<D, B>(nb_, t, geometry_eval());
+    make_wall_links(t);
 
     has_boundaries_ = false;
     for (int L = 0; L < nlev; ++L) {
@@ -1588,6 +1721,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     st.bc_u = l.bc_u;
     st.only = only;
     st.src = src;
+    st.links = l.links;
     Kokkos::parallel_for(only < 0 ? "lattiflow::store_moments" : "lattiflow::store_scalar_moments",
                          Kokkos::RangePolicy<Exec>(0, l.mom_cells.extent(0)), st);
   }
@@ -1730,6 +1864,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     kernel.ib = ibm_.field(L);
     kernel.bc_u = l.bc_u;
     kernel.src = src;
+    kernel.links = l.links;
     Kokkos::parallel_for("lattiflow::block_stream_collide", Policy(0, Shape::interior * l.nblocks),
                          kernel);
   }
@@ -2336,6 +2471,8 @@ class RefinedKokkosSolver final : public RefinedSolver {
   double sponge_u_[3] = {0.0, 0.0, 0.0}, sponge_u_state_[3] = {0.0, 0.0, 0.0};
   bool brinkman_ = false;  // Level::sponge holds a Brinkman field (set_brinkman)
   RefinedIbm<S, Exec, Real, B> ibm_;  // immersed bodies (refined_ibm.hpp)
+  std::vector<WallBody> wall_bodies_;  // resting bodies with an interpolated wall (refined_links.hpp)
+  mutable std::map<std::pair<int, int>, WallRaster> wall_rasters_;  // (body, level), during build()
   std::array<double, 3> gravity_{0.0, 0.0, 0.0};
   std::vector<ScalarInfo> scalars_;
   long long time_step_ = 0;

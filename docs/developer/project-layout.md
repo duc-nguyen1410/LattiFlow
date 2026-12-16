@@ -48,6 +48,7 @@ Lattiflow/
 ├── tests/test_ibm.cpp                validation: immersed boundary (static, moving, rotating, spring-mounted bodies)
 ├── tests/test_refined.cpp            validation: refined grids (Couette, Poiseuille, 3 levels, mass)
 ├── tests/test_refined_3d.cpp         validation: refined grids in 3D (D3Q19, D3Q27)
+├── tests/test_refined_curved.cpp     validation: interpolated walls on refined grids
 ├── tests/test_refined_ibm.cpp        validation: immersed bodies on refined grids
 ├── tests/test_mpi.cpp                 validation: MPI on 1, 2, 4 ranks = one device, bit for bit
 ├── tests/test_adjoint.cpp            validation: adjoint dot-product tests, gradients vs finite differences
