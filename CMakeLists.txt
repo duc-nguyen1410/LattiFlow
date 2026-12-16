@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 
 project(Lattiflow
-        VERSION 0.3.0   # CMake takes numbers only; the Python package says 0.3.0.dev0 until the release
+        VERSION 0.3.0
         DESCRIPTION "Lattice Boltzmann framework (Kokkos, CPU + GPU)"
         LANGUAGES CXX)
 

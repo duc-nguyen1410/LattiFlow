@@ -48,7 +48,7 @@ from . import _core  # noqa: E402
 __all__ = ["Solver", "RefinedSolver", "VtkSeries", "Mesh", "load_stl", "save_stl", "sphere",
            "circle", "sponge_ramp", "initialize", "finalize", "gpu_available", "FLUID",
            "Units", "Simulation", "check", "ExperimentalWarning", "__version__"]
-__version__ = "0.3.0.dev0"
+__version__ = "0.3.0"
 
 FLUID = 0
 _LATTICES_2D = ("D2Q9",)
