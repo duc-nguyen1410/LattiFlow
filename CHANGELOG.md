@@ -36,8 +36,8 @@ All notable changes to Lattiflow are listed here. The format follows
     `add_geometry` is a staircase wall at the resolution of its level (the interpolated wall is not
     on refined grids yet); `method="ibm"` works. The grid is filled up to whole blocks with
     boundary layers outside the domain; a periodic axis must be a multiple of the block size.
-    Not yet on a refined grid, each with an error that names the call: `set_sponge`,
-    `set_scalar_source`, `set_velocity` with an array, `add_geometry(method="interpolated")`.
+    Not yet on a refined grid, each with an error that
+    names the call: `set_velocity` with an array, `add_geometry(method="interpolated")`.
   - `lattiflow.Solver(shape, ..., refine=[...])`, in lattice units: returns a `RefinedSolver` set
     up from the inputs of `Solver` (`add_boundary`, `sim.geometry = ids`, `add_geometry`,
     `set_uniform`, `body_force`, scalars, `run`, the field getters). The blocks are created at the

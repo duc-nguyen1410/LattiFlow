@@ -145,7 +145,7 @@ its name, meaning, unit and default.
 | `set_velocity(array)` | not yet: raises an error |
 | `add_geometry(shape, scale, offset)` | works: staircase wall (see above); `method="ibm"` works; `method="interpolated"` raises an error |
 | `add_scalar(diffusivity, initial, expansion, reference, buoyancy)` | works |
-| `add_scalar(..., background_gradient=, source=)`, `set_scalar_source`, `set_sponge` | not yet: raise an error |
+| `add_scalar(..., background_gradient=, source=)`, `set_scalar_source`, `set_sponge` | work; a `source` array has a value per cell of the coarsest level |
 | `set_scalar(number)`, `set_scalar(array)` | work; the array has shape `sim.shape` (the cells of the coarsest level), and a fine cell takes the value of the coarse cell that holds it |
 | `run(time=)`, `run(steps=)`, `time` | work |
 | `velocity()`, `pressure()`, `density()`, `scalar(i)`, `coordinates()` | work: on the uniform grid of the finest level, or of `level=` |
@@ -231,7 +231,8 @@ bit (`python/tests/test_simulation_refined.py`).
 | `tau` | differs in form: `tau(level)`, a method, because each level has its own |
 | `body_force`, `gravity` | same |
 | `add_scalar`, `set_buoyancy`, `set_scalar` (number, array or function), `scalar`, `total_scalar`, `scalar_diffusivity` | same; an array is given on the level-0 grid |
-| `set_scalar_diffusivity`, `set_scalar_source`, `set_sponge` | not yet |
+| `set_scalar_source`, `set_sponge` | same; rates per level-0 time step, an array is given on the level-0 grid |
+| `set_scalar_diffusivity` | not yet |
 | `run(steps)`, `time_step` | same, in steps of level 0 |
 | `density()`, `velocity()`, `pressure()`, `scalar(i)` | same names; the arrays are on the uniform grid of the finest level, shape `shape` times `2**(num_levels - 1)` per axis. `level=` gives the grid of another level. |
 | `boundary_force(id, centre)` | same, in level-0 lattice units |

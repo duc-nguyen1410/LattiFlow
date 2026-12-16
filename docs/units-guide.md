@@ -138,9 +138,7 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `force(id)` | N (3D), N/m (2D) | `boundary_force` |
 | `tau(level)`, `cell_size(level)`, `levels`, `blocks`, `level_map()` | no unit, m | the grid: one level and no blocks unless `refine=` is given; `level_map()` is the level that covers each cell of the field arrays |
 
-All of these work on a refined grid (`refine=`) too, except `source=` and
-`background_gradient=` of `add_scalar`, `set_scalar_source`, `set_sponge`,
-`set_velocity` with an array and `add_geometry` with
+All of these work on a refined grid (`refine=`) too, except `set_velocity` with an array and `add_geometry` with
 `method="interpolated"`, which raise an error there that says so ([refined grids](#refined-grids)).
 
 **Boundaries.** An axis is periodic unless `periodic` says otherwise. The two
