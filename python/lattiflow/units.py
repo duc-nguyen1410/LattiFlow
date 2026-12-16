@@ -1095,6 +1095,88 @@ class Simulation:
                 c = c + (g * x).reshape([-1 if a == axis else 1 for a in range(self.dim)])
         return c
 
+    # ---- random noise on the start ------------------------------------------------
+    def add_noise(self, velocity: float = 0.0, scalars=None, seed: int = 0) -> None:
+        """Add random noise to the start, so that an instability can grow.
+        It comes on top of what :meth:`set_velocity` and :meth:`set_scalar`
+        have set; call it after them and before the first :meth:`run`.
+
+        Parameters
+        ----------
+        velocity : float
+            Size of the velocity noise (m/s): its root mean square over the
+            domain. The noise has no divergence, so it starts (almost) no
+            sound waves.
+        scalars : float or sequence, optional
+            The same for the scalars, each in its own unit: one number for
+            all of them, or one entry per scalar (``None``: no noise). Every
+            scalar gets its own noise.
+        seed : int
+            The same seed and ``cells`` give the same noise, with ``refine``
+            and without.
+
+        The noise is smooth over about four level-0 cells and fades to zero at
+        the faces that are not periodic. A refined grid gets the same field on
+        every level. The populations are set to equilibrium, so after a
+        :meth:`run` the call restarts the flow from its present velocity.
+        """
+        n = self.solver.num_scalars
+        if scalars is None or _np.ndim(scalars) == 0:
+            scalars = [scalars] * n if scalars is None or n else [scalars]
+        if len(scalars) != n:
+            raise ValueError(f"scalars needs one entry per scalar ({n}), got {len(scalars)}")
+        sizes = [float(a or 0.0) for a in (velocity, *scalars)]
+        if not all(0 <= a < _np.inf for a in sizes):
+            raise ValueError(f"the size of the noise must be a number >= 0, got {velocity!r} for "
+                             f"the velocity and {scalars!r} for the scalars")
+        rng, fade = _np.random.default_rng(int(seed)), 1.0
+        for x, lo, size, p in zip(_np.meshgrid(*self.coordinates(0), indexing="ij"),
+                                  self.lower, self.size, self.periodic):
+            if not p:
+                fade = fade * _np.sin(_np.pi * (x - lo) / size)
+
+        def smooth_noise():
+            a = rng.standard_normal(self.shape)
+            for axis in range(self.dim):
+                for _ in range(4):
+                    a = (_np.roll(a, 1, axis) + 2 * a + _np.roll(a, -1, axis)) / 4
+            return a - a.mean()
+
+        def at(field, pts):
+            """A field of the solver (finest grid) at the level-0 cell coordinates ``pts``."""
+            k = 2 ** (self.levels - 1)
+            return field[(Ellipsis,) + tuple(
+                _np.clip(_np.floor(_np.asarray(q) * k).astype(int), 0, k * n - 1)
+                for q, n in zip(pts, self.solver.shape))]
+
+        def on_top(field, noise, size):
+            """``field`` of the solver plus the components ``noise``, scaled to ``size``."""
+            noise = noise * (size / _np.sqrt((noise**2).sum(0).mean()))
+            noise = [_np.pad(_np.pad(c, self._pads), 1, mode="wrap") for c in noise]
+
+            def fn(*pts):
+                add = [_interpolate(c, [q + 1 for q in pts]) for c in noise]
+                return at(field, pts) + (add[0] if field.ndim == self.dim else _np.stack(add))
+
+            return fn if self._refined else fn(*_np.meshgrid(
+                *(_np.arange(n) + 0.5 for n in self.solver.shape), indexing="ij"))
+
+        def d(a, axis):
+            return (_np.roll(a, -1, axis) - _np.roll(a, 1, axis)) / 2
+
+        if sizes[0]:  # the curl of a random vector potential
+            a = [fade**2 * smooth_noise() for _ in range(1 if self.dim == 2 else 3)]
+            curl = [d(a[0], 1), -d(a[0], 0)] if self.dim == 2 else \
+                [d(a[2], 1) - d(a[1], 2), d(a[0], 2) - d(a[2], 0), d(a[1], 0) - d(a[0], 1)]
+            rho = self.solver.density()
+            self.solver.set_fields((lambda *pts: at(rho, pts)) if self._refined else rho,
+                                   on_top(self.solver.velocity(), _np.stack(curl),
+                                          float(self.units.to_lattice(sizes[0], "velocity"))))
+        for i, size in enumerate(sizes[1:]):
+            if size:
+                self.solver.set_scalar(on_top(self.solver.scalar(i), (fade * smooth_noise())[None],
+                                              size), i)
+
     # ---- source terms and sponge layers -------------------------------------------
     def _pad(self, field, what, lead=()):
         """A field on the fluid cells, extended to the solver's grid: the

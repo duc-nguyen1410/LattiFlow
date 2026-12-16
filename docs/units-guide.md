@@ -123,6 +123,7 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `set_body_force(acceleration=...)` or `(pressure_gradient=...)` | m/s² or Pa/m | `body_force` |
 | `Simulation(background_velocity=f)` | m/s, a function of position (m) or a vector | `set_fields` and `set_sponge` |
 | `set_velocity(u)`, `set_velocity(f, total=False)` | m/s: a vector, an array or a function of position; `total=False`: on top of the background | `set_uniform`, `set_fields` |
+| `add_noise(velocity, scalars, seed)`: random noise on top of the start | m/s; the scalar's unit: root mean square over the domain | `set_fields`, `set_scalar` |
 | `add_geometry(shape, scale, offset, method)` (earlier name: `add_body`) | m | `add_geometry` (resting bodies) |
 | `add_scalar(diffusivity, initial, expansion, reference)` | m²/s, the scalar's unit, 1 over that unit | `add_scalar` |
 | `add_scalar(diffusivity, buoyancy=...)` | m/s² per unit of the scalar: the vector in front of the scalar in the momentum equation | `add_scalar` and `gravity` |
@@ -432,6 +433,40 @@ The warm wake of the heater is pulled back to 20 °C in the layer before it
 reaches the outlet. The scheme, its accuracy and the limit on the rate
 (`rate * dt` below 2) are in
 [scalar source terms and sponge layers](source-sponge-guide.md).
+
+### Random noise on the start
+
+An instability needs a disturbance to grow from. `add_noise` adds one on top of
+what `set_velocity` and `set_scalar` have set; call it after them and before
+the first `run`:
+
+```python
+import numpy as np
+import lattiflow
+
+Ra, Pr = 1e5, 0.71
+# a layer of height 1 between a hot (T = 1) and a cold (T = 0) wall
+sim = lattiflow.Simulation((2.0, 1.0), length=1.0, cells=64, velocity=1.0,
+                           viscosity=(Pr / Ra) ** 0.5, density=1.0,
+                           periodic=(True, False), device="cpu")
+T = sim.add_scalar((Ra * Pr) ** -0.5, buoyancy=(0.0, 1.0))
+sim.set_boundary("y-", "wall", scalar=1.0)
+sim.set_boundary("y+", "wall", scalar=0.0)
+x, y = np.meshgrid(*sim.coordinates(), indexing="ij")
+sim.set_scalar(1.0 - y, T)
+sim.add_noise(velocity=1e-3, scalars=1e-3, seed=1)
+sim.run(time=20.0)
+print("largest speed", np.abs(sim.velocity()).max())
+```
+
+- `velocity` and `scalars` are the sizes of the noise, as a root mean square
+  over the domain. With several scalars give one entry per scalar, `None` for a
+  scalar without noise: `scalars=[1e-3, None]`.
+- The velocity noise has no divergence, so it starts almost no sound waves.
+- The noise is smooth over about four cells of `cells` and fades to zero at the
+  faces that are not periodic.
+- The same `seed` and `cells` give the same noise, on a refined grid too; there
+  the fine levels get it by linear interpolation.
 
 ### Refined grids
 
