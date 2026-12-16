@@ -65,7 +65,8 @@ Every rank needs at least one x plane (`nx >= ranks`). Walls and inlets on
 the x ends belong to the first and last rank; without them x stays periodic.
 `total_mass()` and the probes are summed over ranks, `last_mlups()` counts
 all cells. Not available with MPI: `add_geometry()` (pass bodies through
-`set_geometry()`), IBM, `boundary_force()`, the zero-copy `device_*()` views,
+`set_geometry()`), IBM, `boundary_force()`, the HRR collision, the
+convective outflow, two-phase flow, the adjoint, derived fields, reductions and time averages, the zero-copy `device_*()` views,
 `RefinedSolver` and the Python module. With GPUs, an MPI built with CUDA
 support passes device buffers directly; otherwise the halos go through host
 memory.

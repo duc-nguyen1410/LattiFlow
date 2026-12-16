@@ -98,6 +98,7 @@ implements the whole `Solver` interface on top of the local solver:
 | `mpi_rank`, `mpi_size` | this rank, number of ranks |
 | `add_geometry`, `boundary_force`, `set_body_motion`, `body_position`, `body_displacement`, `body_velocity`, `body_history`, `device_*` | throw `std::runtime_error` |
 | two-phase flow (`add_phase_field`, `set_phase`, `phase`), post-processing (`derived`, `reduce`, `nusselt`, time averages) | not ported yet: throw `std::runtime_error`; `has_phase_field()` is false, `averaging_samples()` is 0 |
+| `BoundaryType::Outflow`, `Collision::HRR` | not ported: throw (the ghost values of the outflow are not exchanged; the HRR stencil reaches two cells next to walls, the slabs have one ghost plane) |
 | `pressure`, `gravity`, `buoyancy` | ρ/3 (gathered); this rank's settings (the same on all ranks) |
 
 All calls are **collective**: every rank calls them in the same order with

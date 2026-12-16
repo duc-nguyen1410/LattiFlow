@@ -41,10 +41,10 @@ animations on this page were made that way, on a GPU; the command is under
 each one. The still picture of each run is next to its animation in `docs/`
 (`rayleigh_benard.png` next to `rayleigh_benard.gif`).
 
-The scripts for moving bodies, porous media, two-phase flow, refined grids, the adjoint and
-exact coherent structures use `lattiflow.Solver` or `lattiflow.RefinedSolver`
-in lattice units (cells and time steps), because `Simulation` does not wrap
-these features yet.
+The scripts for porous media, two-phase flow, the adjoint and exact coherent
+structures use `lattiflow.Solver` or `lattiflow.RefinedSolver` in lattice units
+(cells and time steps), because `Simulation` does not wrap these features yet.
+So do `oscillating_cylinder.py`, `cylinder_refined.py` and `cylinder_refined_ibm.py`.
 
 ## Flow basics and boundaries
 

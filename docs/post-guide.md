@@ -339,8 +339,7 @@ In **2D** with $\nabla\cdot u = 0$, $G = \begin{pmatrix} a & b \\ c & -a\end{pma
 Then $|S|^2 = 2a^2 + \tfrac12(b + c)^2$ and $|W|^2 = \tfrac12(b - c)^2$, so
 
 $$Q = \tfrac12\left(\tfrac12(b-c)^2 - 2a^2 - \tfrac12(b+c)^2\right) = -(a^2 + bc) = \lambda_{ci}^2 .$$
-The cubic of the padded $G$ is $\lambda(\lambda^2 + Q)$ ($P$ and the constant
-term vanish), so $p = Q$, $q = 0$,
+
 The cubic of the padded $G$ is $\lambda(\lambda^2 + Q)$ ($P$ and the constant term vanish), so $p = Q$, $q = 0$,
 so in 2D **Δ = (Q/3)³**, positive exactly where $Q$ is. With $\omega = c - b$ and
 $(\omega\cdot r)^2 - 4\lambda_{ci}^2 = (c - b)^2 + 4a^2 + 4bc = 2|S|^2$,
@@ -844,7 +843,7 @@ for vorticity, Q, strain rate, `avg:velocity`, `rms:velocity`,
 strain rate in 3D. Use the parser to load Lattiflow output without VTK.
 
 For a time series use `lattiflow.VtkSeries` (a `.pvd` file that lists the
-snapshots). The refined solver ignores `extra`.
+snapshots). On a refined grid the `extra` fields are written for every level.
 
 ### 8.1 Checkpoint and restart
 

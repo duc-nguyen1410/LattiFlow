@@ -304,7 +304,7 @@ run time (the slowest rank's time is reported).
 `MpiSolver::run(steps)` in `mpi.cpp`, written out:
 
 ```text
-MPI_Barrier(comm); t0 = MPI_Wtime()
+MPI_Barrier(comm); start a steady timer
 for k = 1 .. steps:
     local.run(1)                  # KokkosSolver::run: fence, StreamCollide over (n_r + 2) n_y n_z cells,
                                   #   swap the two buffers, fence
@@ -445,6 +445,9 @@ catches the error can go on:
 decomposed ([`src/refined.cpp`](../src/refined.cpp)). A communicator of
 one rank is accepted.
 
+The adjoint calls (`set_brinkman`, `adjoint`, `unsteady_adjoint` and the shape
+calls) throw too: the adjoint is for the uniform solver on one device.
+
 **Not implemented at all**, so nothing to throw: cumulant collisions
 (`enum class Collision` has BGK, TRT, MRT and HRR).
 
@@ -453,7 +456,7 @@ one rank is accepted.
 | What | What happens | See |
 |---|---|---|
 | the Python module | has no `mpi_comm`: under `mpirun` every rank runs its own full, independent solver | §8.2 |
-| the ECS layer (`lattiflow/ecs.py`) and the adjoint demo | Python only, so as above | |
+| the ECS layer (`lattiflow/ecs.py`) | Python only, so as above | |
 
 ### 5.4 Outputs, sums and probes
 
@@ -850,10 +853,10 @@ checks both (§7.6).
 
 ### 7.6 Tests in the repository
 
-`tests/test_mpi.cpp` runs six cases (Taylor–Green D2Q9 with 38 planes,
+`tests/test_mpi.cpp` runs seven cases (Taylor–Green D2Q9 with 38 planes,
 a 3D shear wave along the cut axis, Poiseuille with walls on the slab ends
 and TRT, Rayleigh–Bénard with a buoyant scalar, a scalar source with a
-sponge, an inlet profile with partial-slip and free-slip walls, a
+sponge, a body force per cell, an inlet profile with partial-slip and free-slip walls, a
 zero-gradient outlet and scalar flux and Robin conditions) on 1, 2 and 4 CPU ranks
 and on 2 GPU ranks, against one device, and checks that `write_vtk` writes
 the same bytes. It also checks the checkpoint of §5.5: a channel with a
@@ -1020,11 +1023,13 @@ are kept here with a note.
    `max_diff` now returns infinity for a NaN (§7.6).
 7. **`set_populations` does not restore `time_step()`**; the checkpoint
    functions do, but they need the same number of ranks (§5.5).
-8. **`probe()` and the probe series do one `MPI_Allreduce` per value**
-   (§5.4); many probes sampled often add many small collectives.
+8. **`probe()` and the probe series do one `MPI_Allreduce` per sample**
+   (all cells and values together, §5.4); sampling often adds many small
+   collectives.
 9. **Python has no MPI.** The bindings do not expose `mpi_comm`; under
-   `mpirun` every Python rank runs its own full solver (§8.2). ECS and the
-   adjoint, which are Python-only, therefore have no MPI path either.
+   `mpirun` every Python rank runs its own full solver (§8.2). ECS, which
+   is Python-only, therefore has no MPI path either; the C++ adjoint calls
+   throw (§5.2).
 
 ---
 

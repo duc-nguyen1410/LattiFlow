@@ -153,7 +153,7 @@ All notable changes to Lattiflow are listed here. The format follows
   `examples/cylinder_refined_si.py`.
   - `lattiflow.Simulation(..., refine=[...])`, in your own units (SI or dimensionless). Boxes are
     in the coordinates of the domain; `cells` counts the cells of the coarsest level. Boundaries,
-    body force, gravity, the initial velocity (one vector), bodies, scalars with buoyancy, `run`,
+    body force, gravity, the initial velocity, bodies, scalars with buoyancy, `run`,
     `force` and the fields work as on a uniform grid. `velocity()`, `pressure()`, `density()`,
     `scalar(i)` and `coordinates()` are on the uniform grid of the finest level, or of `level=`.
     `print(sim)` gives cell size, time step, relaxation time, cells and region of every level;
@@ -209,7 +209,7 @@ All notable changes to Lattiflow are listed here. The format follows
   results equal the regular solver (below 3 × 10⁻¹⁴ in double precision); with two levels a
   balanced uniform state stays uniform to round-off, and a channel case with a layer and a source
   across the interfaces agrees with the fine uniform grid within 9.0 × 10⁻³ (velocity) and
-  7.2 × 10⁻³ (scalar). Not with immersed bodies (sponge) or `lattiflow.ecs`; not stored in a
+  7.2 × 10⁻³ (scalar). Not with immersed bodies (sponge); in `lattiflow.ecs` only a sponge that relaxes the velocity alone; not stored in a
   checkpoint ([docs/source-sponge-guide.md](docs/source-sponge-guide.md), section 7).
 - Refined grids: `RefinedSolver.boundary_force(id, centre)` (C++ and Python) returns the force and
   torque on bounce-back boundaries of the `build()` geometry (channel walls, a moving lid, a
@@ -249,8 +249,8 @@ All notable changes to Lattiflow are listed here. The format follows
   version, optional gzip compression) and keeps `path.xdmf` up to date, which ParaView opens as a
   time series. Fields follow the rules of `NpzSeries`; with a `Simulation` values and coordinates
   are in SI units. A run picked up from a checkpoint appends to the file. `runner.load_h5(path)`
-  reads the file back as the same dict that `runner.load_npz` returns. Serial, for `Solver` and
-  `Simulation`. Needs `h5py`: `pip install "lattiflow[io]"` (new optional extra); without it the
+  reads the file back as the same dict that `runner.load_npz` returns. Serial, for `Solver`,
+  `RefinedSolver` and `Simulation`. Needs `h5py`: `pip install "lattiflow[io]"` (new optional extra); without it the
   package works as before. Guide: `docs/user-guide/running.md`.
 - Python: flux and Robin scalar boundaries in the SI-units interface.
   `Simulation.set_boundary(..., scalar=q, scalar_bc="flux")` takes the flux into the fluid in the
@@ -305,7 +305,7 @@ All notable changes to Lattiflow are listed here. The format follows
 - Examples: the folder is now a collection with one script per feature, listed with interface, run
   time and check in [examples/README.md](examples/README.md) and on the
   [examples page](docs/examples/index.md), which is arranged by feature and ends with a table of
-  what has no example yet. `python/tests/test_examples.py` runs 14 of the scripts briefly on the
+  what has no example yet. `python/tests/test_examples.py` runs 25 of the scripts briefly on the
   CPU, and one of them with `--gif`.
   - New `examples/cavity.py`: lid-driven cavity at Re = 100 with `Simulation`, compared with the
     table of Ghia, Ghia & Shin (1982) that `examples/cavity.cpp` holds (largest deviation 0.0054 U
@@ -368,9 +368,7 @@ All notable changes to Lattiflow are listed here. The format follows
   min(`trt_lambda`, s(1/10 + 20 s)) with s = τ_L − 1/2. Results of refined TRT and MRT runs change
   where τ_L is below 0.6 (default Λ); BGK, uniform grids and larger τ do not change. Test:
   `tests/test_refined_stability.cpp`.
-- Documentation of the refined solver: `docs/feature-status.md` says that `boundary_force` on
-  the refined solver works for immersed-boundary bodies only, and the flux and Robin scalar walls
-  on refined grids now have a test (`python/tests/test_refined_api.py`: a slab with the level
+- The flux and Robin scalar walls on refined grids now have a test (`python/tests/test_refined_api.py`: a slab with the level
   interface across and along the walls, error below 4e-10 of the scalar difference).
 
 ## 0.2.0 (2026-12-15)

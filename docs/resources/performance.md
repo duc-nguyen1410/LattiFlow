@@ -70,7 +70,7 @@ an NVIDIA A100-PCIE-40GB and a two-socket AMD EPYC 7763 node (126 OpenMP threads
   2× double, the ratio of bytes moved. D3Q19 moves 19 × 2 values per cell, so
   4,375 MLUPS in double is 1.33 TB/s, 86 % of the A100's 1.56 TB/s.
 - Against the RTX 2000 Ada above: 11–19× faster in double, 6–7× in single.
-- The EPYC node is 7–10× the i9-14900. Its thread scan is noisy (D2Q9 2048²,
+- The EPYC node is 8–12× the i9-14900 in double precision and 12–20× in single. Its thread scan is noisy (D2Q9 2048²,
   double: 462 / 900 / 1,713 / 1,343 / 3,050 MLUPS with 16 / 32 / 64 / 96 / 126
   threads), so the CPU numbers are one sample of a shared node.
 

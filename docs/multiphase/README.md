@@ -6,9 +6,9 @@ folder (`check_formulas.py`, `flat_interface.py`, `laplace_law.py`,
 `droplet.cpp`), is [docs/multiphase-guide.md](../multiphase-guide.md).
 
 The scripts and data behind the two-phase validation table
-([methods §18](../methods.md), readme "Two-phase flow"). Each script states its
+([methods §18](../methods.md), [Two-phase flow in brief](../user-guide/two-phase.md)). Each script states its
 arguments in its first lines and writes its CSV to the current folder.
-Install the Python package first (readme, "Install the Python package"), then
+Install the Python package first ([Installation](../getting-started/installation.md)), then
 run from this folder, e.g.:
 
 ```bash

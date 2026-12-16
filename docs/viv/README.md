@@ -1,6 +1,6 @@
 # Vortex-induced vibration of a spring-mounted cylinder
 
-The data behind `viv.png` (readme, "Moving bodies"). Each point is one run of
+The data behind `viv.png` ([Bodies](../user-guide/bodies.md), "Spring-mounted bodies"). Each point is one run of
 `examples/viv_cylinder.py`: 1 DOF across the flow, no damping (ζ = 0),
 D = 20 cells, U = 0.08, a 30D × 20D channel, 100–120 D/U per run.
 

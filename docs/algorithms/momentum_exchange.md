@@ -48,7 +48,8 @@ $\Delta\mathbf{P}$ and torque. Sums are in double whatever the storage
 precision.
 
 Called by `KokkosSolver::boundary_force(id, centre)` ([solver.md](solver.md)).
-Works for any boundary id: a body, a channel wall, a moving lid. IBM bodies
+Works for any wall or velocity boundary with bounce-back (a body, a channel
+wall, a moving lid), not for free-slip or partial-slip walls. IBM bodies
 use `ibm_force()` instead ([ibm.md](ibm.md)).
 
 ## Refined grids: `BlockMomentumExchange` (`detail/refined_force.hpp`)

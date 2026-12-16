@@ -43,7 +43,7 @@ Done items are struck through; the next steps of each line follow them.
    with the local density, 3D validation
 9. Collision and parallelism: ~~TRT, MRT (D2Q9, D3Q19), Smagorinsky LES~~
    (done; also on refined grids) · ~~MPI~~ (done; uniform `Solver` only, slabs
-   in x) · ~~HRR collision~~ (done; uniform solver, not refined or MPI) · next: cumulant
+   in x) · ~~HRR collision~~ (done; uniform and refined solvers, not MPI) · next: cumulant
    collision, MPI for refined grids
 10. Adjoint and optimization: ~~discrete adjoint of the uniform `Solver`
    (BGK / TRT, walls, inlets, outlets, Brinkman design field), steady

@@ -151,9 +151,9 @@ its name, meaning, unit and default.
 |---|---|
 | constructor: `x`, `y`, `z` or `size`, `ref_length`, `cells`, `ref_velocity`, `viscosity`, `density`, `lattice_velocity`, `periodic`, `device`, `precision`, `lattice`, `collision`, `trt_lambda`, `smagorinsky`, `hrr_sigma` | as on a uniform grid; `cells` is for the coarsest level. |
 | `set_boundary` (every kind, with the scalar rules) | works |
-| `set_body_force`, `set_gravity` | work, also as a function of time. Set a steady force before the initial state (`set_uniform`, `set_fields`): after it, the force starts half a level-0 step late |
+| `set_body_force`, `set_gravity` | work, also as a function of time. Set a steady force before the initial state (`set_velocity`): after it, the force starts half a level-0 step late |
 | `set_body_force_field` | works: a function of position, or of position and time, is evaluated on every level, an array has shape `(dim, *sim.shape)` (the cells of the coarsest level) and finer cells interpolate it. Not with immersed bodies |
-| `set_velocity(vector)`, `set_velocity(array)` | work; the array has shape `(dim, *sim.shape)` (the cells of the coarsest level), and a fine cell takes the value of the coarse cell that holds it |
+| `set_velocity(vector)`, `set_velocity(array)` | work; the array has shape `(dim, *sim.shape)` (the cells of the coarsest level), and a fine cell takes the value of the coarse cell that holds it. `set_velocity(function)` is evaluated on every level |
 | `add_geometry(shape, scale, offset, method)` | works, every method; the body must lie inside one level (see above) |
 | `add_geometry(..., velocity=, angular_velocity=, spring=)`, `set_body_motion`, `body_position`, `body_history` | work; the level around the body must cover its whole path, otherwise the run stops and names the place. One row of `body_history` per time step of the coarsest level |
 | `add_scalar(diffusivity, initial, expansion, reference, buoyancy)` | works |
@@ -259,7 +259,7 @@ bit (`python/tests/test_simulation_refined.py`).
 | `lattiflow.ecs`: `FlowMap`, `newton`, `stability`, `continuation` | same, one step is a step of level 0 ([what the state holds](../ecs-guide.md#26-refined-grids)). Not yet: `tangent`, `vector_jacobian`, `optimal_perturbation` |
 | phase field (`add_phase_field`, ...), adjoint and tangent calls, MPI | not yet |
 
-A call marked "not yet" raises `NotImplementedError` with the text
+A method of `Solver` that is missing here raises `NotImplementedError` with the text
 "Solver.<name> is not available on a refined grid yet".
 
 ## The class behind it: RefinedSolver
@@ -389,7 +389,7 @@ solution (≤ 3.1·10⁻⁴). The cylinder example (free-slip channel walls,
 blockage 1/6) with `--levels 2` (level 1 as fine as the uniform grid, over the
 cylinder and the whole wake) gives the same Strouhal number and wake amplitude
 as the uniform grid to the four printed digits (St 0.1918, amplitude 1.365 U),
-with 65 % of the cells; the default `--levels 4` resolves the cylinder 4 times
+with 65 % of the cells; `--levels 4` resolves the cylinder 4 times
 finer (128 cells per diameter) and gives St 0.1931 (+0.7 %) and a 1.2 % smaller
 wake amplitude, with 123 % of the uniform grid's cells
 ([runs](../boundaries/cylinder_refined_runs.txt)). With the earlier no-slip

@@ -46,8 +46,8 @@ scalar, second order in time. `set_sponge` adds −σ ρ (u − u_target) to the
 momentum equation and −σ (C − C_target) to the scalars, where σ is the `rate`
 array (0 ≤ σ < 2, per time step; zero outside the layers). So the `rate` of a source is an amount added per
 time step, and the `rate` of a sponge is how fast a difference to the target disappears. The targets may be
-constants or per-cell profiles. Uniform `Solver` only (also with MPI); both
-are set by the script again after `load_checkpoint`. Equations, the
+constants or per-cell profiles. Both work on the uniform `Solver` (also with
+MPI) and on refined grids; both are set by the script again after `load_checkpoint`. Equations, the
 perturbation form for stratified flow, the limit on the rate and validation:
 [source and sponge guide](../source-sponge-guide.md).
 

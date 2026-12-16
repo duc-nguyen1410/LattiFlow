@@ -118,15 +118,15 @@ four named sub-steps, then two steps of level L + 1:
 
 ## Where extra physics goes
 
-Not implemented yet; these are the places it plugs in. (Immersed bodies are
-done this way: `ib.add(p, b, Fx, Fy, Fz)` after buoyancy in
+The places where new physics plugs in. (Immersed bodies and the given force
+per cell are done this way: `ib.add(p, b, Fx, Fy, Fz)` after buoyancy in
 `BlockStreamCollide`, `ibm_forcing(L)` before `stream_collide(L)` and
 `ibm_.move(L)` after the swap in `step_level()`; see
 [refined_ibm.md](refined_ibm.md).)
 
 | Physics | Where |
 |---|---|
-| a per-cell force (phase-field surface tension) | `BlockStreamCollide::operator()`, the `Fx, Fy, Fz` block before `flow_cell()` (as buoyancy and the IBM field `ib`); the force field is a per-level view like `BlockScalars::c`, scaled by $2^{-L}$ |
+| another per-cell force (phase-field surface tension) | `BlockStreamCollide::operator()`, the `Fx, Fy, Fz` block before `flow_cell()` (as buoyancy and the IBM field `ib`); the force field is a per-level view like `BlockScalars::c`, scaled by $2^{-L}$ |
 | a second distribution (phase field) | like the scalars: a per-level struct like `BlockScalars`, updated in `BlockStreamCollide` after the flow; its interface moments in `StoreMoments` / `HaloFill` (as `kScalarMoments`) |
 | per-block halo exchange (MPI) | `fill_halos(L, w)`: blocks owned by another rank are another source of halo cells, beside the coarse / fine entries of `HaloFill`; `read_up` then reads them from the halo instead of in place |
 | second-order outflow | the boundary links in `flow_cell()` (`boundary.hpp`, shared with the regular solver). Extrapolation needs a cell two cells inward; `read_up` reads only one cell across a block face, so it needs a two-cell lookup through `nbr` (and an outflow kept off level interfaces) |

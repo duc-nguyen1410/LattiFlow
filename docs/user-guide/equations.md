@@ -162,8 +162,9 @@ print(f"highest temperature {sim['T'].max():.3f}; without flow q / (8 kappa) = {
 - A Coriolis parameter that varies in space (beta plane).
 - The induced magnetic field, and the magnetic force in 3D.
 - Reactions: a source that depends on the scalars themselves.
-- A sponge together with a drag or a rotation; a rotation with moving bodies or
-  porous zones.
+- A sponge together with a drag or a rotation; a sponge, a drag or a rotation
+  with moving (IBM) bodies; a rotation, or a drag that differs between the
+  components, with porous zones.
 
 ## Which models take your own units, and which run on a refined grid
 
@@ -174,11 +175,11 @@ print(f"highest temperature {sim['T'].max():.3f}; without flow q / (8 kappa) = {
 | Model | Own units (`Simulation`) | Refined grid |
 |---|---|---|
 | Flow, scalars and every term on this page, bodies at rest | yes | yes |
-| Moving and spring-mounted bodies | not yet | yes |
+| [Moving and spring-mounted bodies](bodies.md) | yes | yes |
 | [Porous media](porous-media.md) | not yet | yes |
 | [Two-phase flow](two-phase.md) | not yet | not yet |
 | [Optimization (adjoint)](../workflows/adjoint-usage.md) | not yet | not yet |
-| [Steady states and stability](../workflows/ecs-usage.md) | not yet | not yet |
+| [Steady states and stability](../workflows/ecs-usage.md) | not yet | yes |
 
 Where each term works (regular grid, refined grid, MPI, CPU and GPU):
 [features at a glance](features.md). Two-phase flow and porous media have their own

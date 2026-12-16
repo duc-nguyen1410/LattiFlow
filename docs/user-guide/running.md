@@ -418,7 +418,8 @@ print(data["velocity"][-1, 0].max(), "m/s")
 
 Time averages over an output window are not part of the runner. The solver
 has running averages (`start_averaging`, [post-processing](post-processing.md)),
-and their sums are in the checkpoint. A window average in Python would lose
+and their sums are in the checkpoint (uniform solver only; on a refined grid
+they start again). A window average in Python would lose
 its sums at a pickup.
 
 Reference: [`lattiflow.runner`](../api/python.md). Tests:

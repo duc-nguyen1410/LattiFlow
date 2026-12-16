@@ -98,6 +98,8 @@ CUDA compiler.
    | `refined_output.hpp` | `block_cell_values()`: ρ, u, C of a block cell | [refined_output.md](algorithms/refined_output.md) |
    | `refined_force.hpp` | `BlockMomentumExchange`: force and torque on a bounce-back wall, one level | [momentum_exchange.md](algorithms/momentum_exchange.md) |
    | `refined_ibm.hpp` | `RefinedIbm`: immersed bodies on one level (block lookup, `BlockIbmMoments`, force sums in level-0 units, placement checks) | [refined_ibm.md](algorithms/refined_ibm.md), [refined-ibm-guide.md](refined-ibm-guide.md) |
+   | `refined_links.hpp` | interpolated walls of resting bodies, one level | [refined_step.md](algorithms/refined_step.md#curved-walls) |
+   | `refined_post.hpp` | derived fields, reductions and averages on one level | [refined_output.md](algorithms/refined_output.md) |
    | `refined_impl.hpp` | `RefinedKokkosSolver`: setup, `step_level()` = `fill_halos()` + `stream_collide()` + `store_moments()`, output | [refinement.md](algorithms/refinement.md) |
 
 ## 3. What happens in one time step (regular solver)
@@ -110,7 +112,7 @@ CUDA compiler.
    ```cpp
    for (int step = 0; step < steps; ++step) {
      if (!ibm_.empty()) ibm_forcing(F);    // IBM force field (methods §13)
-     stream_collide<General, Scalars>(F);  // StreamCollide over all cells
+     stream_collide<General, Scalars, Sources>(F, model);  // StreamCollide over all cells
      swap_buffers();                       // f_ <-> f_next_
      if (!ibm_.empty()) ibm_move();        // move the markers (spring-mounted
                                            // bodies: dynamics first, §13.1)

@@ -521,7 +521,7 @@ the Newton iteration.*
 
 | Run | Iterations | Flow maps (time steps) | Mass change | Residuals |
 |---|---|---|---|---|
-| defaults (`krylov_dim=40`, `krylov_dim_min=20`) | 3 | 64 (32 704) | −6e-14 | 2.4e-2, 8.0e-4, 3.5e-7, 5.2e-14 |
+| `krylov_dim=40`, `krylov_dim_min=20` (the default minimum) | 3 | 64 (32 704) | −6e-14 | 2.4e-2, 8.0e-4, 3.5e-7, 5.2e-14 |
 | `krylov_dim_min=5` | 3 | 26 (13 286) | 0 | 2.4e-2, 8.0e-4, 3.5e-7, 6.1e-14 |
 | `krylov_dim=5` | 3 | 19 (9 709) | 0 | 2.4e-2, 8.0e-4, 3.5e-7, 6.6e-14 |
 | `eps=1e-3` (poor JVP) | 5 | 120 (61 320) | 0 | …, 3.1e-7, 1.0e-11, 1.5e-11, 8.4e-15 |
@@ -536,7 +536,7 @@ the Newton iteration.*
   Figure 1) converges at the same rate while the Newton step is large, then
   stalls near $10^{-11}$ and needs two more iterations.
 - **Mass.** The total mass is $M = 512$; every run keeps it to round-off.
-  Before a fix (§9), the default run changed it by $+0.21$ and so converged
+  Before a fix (§9), the first run changed it by $+0.21$ and so converged
   to a slightly different roll (an equilibrium with a different mean
   density).
 - **Checks without Newton.** $\lVert F^{kT}(x) - x\rVert/\lVert x\rVert$ =
@@ -670,16 +670,17 @@ A real $\mu < 0$ gives $\operatorname{Im}\lambda = \pi/T$: a mode that changes
 sign over the odd number of steps $T$, a lattice odd–even mode (§2.4). The
 neutral ones have $|\mu| = 1$ exactly and would rank above every decaying
 physical mode. `stability()` therefore drops Ritz values with
-$\operatorname{Re}\mu < 0$ and $|\operatorname{Im}\mu| \le 10^{-10}|\mu|$
+$\operatorname{Re}\mu < 0$ and $|\operatorname{Im}\mu| \le 10^{-6}|\mu|$
 (`drop_odd_even=True`; their number is `Stability.odd_even`).
 
 Two things can still sit at $\operatorname{Im}\lambda = \pm\pi/T$:
 
 1. **Odd–even modes the filter missed.** A double multiplier $-1$ is often
    returned by Arnoldi as a pair $-1 \pm i\delta$ with $\delta \sim 10^{-7}$,
-   above the $10^{-10}$ threshold. They then appear as a neutral pair with
+   above the threshold of $10^{-10}$ that the runs of this guide had (it is now
+   $10^{-6}$, §10). They then appeared as a neutral pair with
    $\operatorname{Re}\lambda \approx 0$ and $\operatorname{Im}\lambda T =
-   \pm\pi$. In `onset_rbc.py` this happens at several Ra (printed as
+   \pm\pi$. In `onset_rbc.py` this happened at several Ra (printed as
    "+2 more at arg(μ) = π"). Without a second filter the $H = 32$ onset came
    out as Ra_c = 1700.0 instead of 1710.7, because a spurious neutral pair
    ranked first below the onset.
@@ -1358,8 +1359,8 @@ point first (`set_ra(p.mu)`) when you inspect a branch point.
   Floquet multipliers do not yet match nekecs. Sound modes with
   $|\mu| \approx 0.87$–0.9 lie above the physical multipliers, and Arnoldi
   finds them first; the physical multipliers below them are not yet
-  resolved ([points to know](workflows/ecs-usage.md)). Sponge layers that absorb the sound at
-  the boundaries are planned.
+  resolved ([points to know](workflows/ecs-usage.md)). A sponge layer (`set_sponge`) that
+  absorbs the sound at the boundaries has not been tried on this orbit.
 
 ---
 

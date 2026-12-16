@@ -12,7 +12,7 @@ relaxation of a sponge layer (`sponge_force`).
 ## `Forcing<Real, CView>` — the force at a cell
 
 $$
-\mathbf{F}(\mathbf{x}) = \mathbf{f} + \sum_{s<n} \mathbf{b}_s\, C_s(\mathbf{x}) + \mathbf{f}_{IBM}(\mathbf{x})
+\mathbf{F}(\mathbf{x}) = \mathbf{f} + \sum_{s<n} \mathbf{b}_s\, C_s(\mathbf{x}) + \mathbf{f}_{field}(\mathbf{x}) + \mathbf{f}_{IBM}(\mathbf{x})
 $$
 
 | Member | Meaning |
@@ -21,7 +21,7 @@ $$
 | `n`, `b[s][3]`, `c[s]` | buoyant scalars: $\mathbf{b}_s = -\mathbf{g}\beta_s$ and the per-cell value view $C_s$ |
 | `ibm`, `ib[3]` | immersed-boundary force field, if there are IBM bodies ([ibm.md](ibm.md)) |
 | `ff[3]` | given force per cell (`set_body_force_field`), or empty views. Part of `at()`. In `Forcing`, like the sponge members below |
-| `sponge`, `sig`, `w[3]`, `ut[3]`, `utf[3]` | sponge layer: the rate view $\sigma(\mathbf{x})$, its factor per velocity component (`directions`, default 1) and the target velocity, uniform (`ut`) or per cell (`utf`, if allocated). `sigma(x, y, z)` and `target(x, y, z, u)` read them. Not part of `at()`: the sponge force depends on the velocity. These members and `ff` are in `Forcing`; the others are in its base `ForcingBase`, which is all that the kernels without a force per cell, a sponge or scalar sources receive |
+| `sponge`, `sig`, `w[6]`, `ut[3]`, `utf[3]` | sponge layer: the rate view $\sigma(\mathbf{x})$, its factors per velocity component (`directions`) and the rotation vector (`rotation`), see `drag_matrix`, and the target velocity, uniform (`ut`) or per cell (`utf`, if allocated). `sigma(x, y, z)` and `target(x, y, z, u)` read them. Not part of `at()`: the sponge force depends on the velocity. These members and `ff` are in `Forcing`; the others are in its base `ForcingBase`, which is all that the kernels without a force per cell, a sponge or scalar sources receive |
 
 `at(x, y, z, fx, fy, fz)` returns $\mathbf{F}$ at one cell. The struct is built
 on the host by `KokkosSolver::forcing()` ([solver.md](solver.md)) and copied
@@ -92,10 +92,11 @@ $$
 $$
 
 With a factor $w_a$ per component (`directions`) the same holds for each
-component $a$ with $\sigma_a = w_a\sigma$ in place of $\sigma$.
+component $a$ with $\sigma_a = w_a\sigma$ in place of $\sigma$. With a
+rotation the three components are solved together.
 
 The function replaces the body force `(fx, fy, fz)` $= \mathbf{F}_b$ (body
-force, buoyancy, IBM field) by $\mathbf{F}$. After it `velocity(rho, j, F)`
+force, buoyancy, force per cell) by $\mathbf{F}$. After it `velocity(rho, j, F)`
 returns the $\mathbf{u}$ above and the collision uses $\mathbf{F}$ like any
 other force, so the sponge needs no other change in the step.
 

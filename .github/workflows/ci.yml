@@ -2,7 +2,7 @@
 # the C++ suites without the label "long" (ctest -LE long) and the Python tests.
 # A second job builds with MPI and runs the MPI tests. A third one installs the package with pip and
 # runs the teaching notebooks: it fails if a check cell finds a wrong result.
-# Not covered: the GPU (the runners have none), the five long C++ suites, the examples.
+# Not covered: the GPU (the runners have none), the six long C++ suites, the examples.
 # The first job uses an installed Kokkos, kept in the cache; the second one builds Kokkos
 # inside the build, so both ways of finding Kokkos are checked.
 # The runner has 4 CPUs. No program may start more OpenMP threads than that:

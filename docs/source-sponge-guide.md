@@ -141,8 +141,8 @@ function at the middle of the steps for which the value holds: at
 $(n + k/2)\,\Delta t$ for the steps $n$ to $n + k$, where $k$ is `every=` in
 steps (1 without it). The same time serves all levels of a refined grid.
 
-A body force is different. The velocity is read as $\mathbf{j} -
-\mathbf{F}/2$ with the force of the last step, so the force of the step $n \to
+A body force is different. The velocity is read from the stored populations
+(after the collision) as $\mathbf{j}^* - \mathbf{F}/2$ with the force of the last step, so the force of the step $n \to
 n + 1$ must be the one at $t_{n+1}$; the velocity is then the sum of the forces
 by the trapezoidal rule. With `every=` it is taken at $(n + (k+1)/2)\,\Delta
 t$. The time is the same on every level of a refined grid: there a changed force
@@ -228,7 +228,7 @@ target[0] = S * y
 sim.set_sponge(np.full(sim.shape, 1e-3), velocity=target, scalars=[G * y])
 ```
 
-The second argument holds a linear scalar profile in the same way. With a
+The argument `scalars` holds a linear scalar profile in the same way. With a
 uniform rate and nothing else acting, the difference to the target decays as
 $e^{-\sigma t}$ in every cell (§4).
 
@@ -335,7 +335,7 @@ these.
 | porous zones with a rotation, or with a drag that differs between the components | not available: `run` raises an error |
 | sponge with a phase field | not yet: `run` raises an error |
 | adjoint, tangent and shape functions (`adjoint`, `tangent_step`, `set_brinkman`, …) with a sponge or a source | not yet: they raise an error that names the sponge or the source |
-| `lattiflow.ecs` with a drag, a rotation, or a sponge that relaxes the velocity only | supported on `Solver` |
+| `lattiflow.ecs` with a drag, a rotation, or a sponge that relaxes the velocity only | supported on `Solver` and `RefinedSolver` |
 | `lattiflow.ecs` with a source, or with a sponge that relaxes a scalar | not yet: `FlowMap` raises `NotImplementedError` |
 
 **Checkpoint and restart.** The source and the sponge are part of the set-up,
@@ -382,7 +382,7 @@ The peak rate 6.4 U/D is 0.02 per time step on the default grid.
 ![Lee waves behind a cylinder](lee_waves.png)
 
 *Stratified flow past a cylinder at Re = 100 and Froude number U/(N D) = 0.4,
-384 × 192 cells, 30 D/U (9 600 steps, LEETIME on 8 CPU threads). Top: temperature
+384 × 192 cells, 30 D/U (9 600 steps). Top: temperature
 perturbation; bottom: vertical velocity. The fluid lifted by the cylinder
 oscillates at the buoyancy frequency while it moves downstream. The
 wavelength of the vertical velocity behind the cylinder, measured along the

@@ -340,8 +340,7 @@ Two choices here deserve a word.
   $\rho_H\nu_L/4$ when $\nu_L \gg \nu_H$: a viscous shell around a bubble
   that, in the rising-bubble benchmark with $\nu_L = 10\nu_H$, halved the
   rise velocity (methods §18). Linear $\mu$ stays between the two fluids'
-  values. (The comment at the top of `phase_field.hpp` still writes
-  $\nu = \nu_L + \phi(\nu_H - \nu_L)$; the code below it uses linear $\mu$.)
+  values.
 - **Clipping.** $\phi$ overshoots $[0, 1]$ by a little (§6.1); at a density
   ratio of 1000 an undershoot $\phi = -0.002$ would give $\rho \approx -1$.
   The clip applies only to the properties; $\phi$ itself (and its mass) is
@@ -1214,9 +1213,11 @@ dp = 4.9260e-05  sigma/R = 5.0000e-05  error -1.48 %  max|u| = 7.6e-09  mass dri
 
 ### 7.3 What does not combine with a phase field
 
-`run()` refuses (with a message) scalars, porous zones, pressure
-boundaries, immersed (IBM) and interpolated bounce-back bodies, and the
-Smagorinsky model (`phase_check_support()` in `solver_impl.hpp`). Walls and
+`run()` refuses (with a message) scalars, porous zones, pressure and
+outflow boundaries, immersed (IBM) and interpolated bounce-back bodies, sponge
+layers, a drag or a rotation, a body force per cell, the Smagorinsky model and
+the HRR collision (`phase_check_support()` in `solver_impl.hpp`). `probe()` and
+`run_probes()` are not available either. Walls and
 velocity boundaries work, also moving ones, with a 90° contact angle. The
 refined solver has no phase field.
 

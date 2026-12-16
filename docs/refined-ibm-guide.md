@@ -514,7 +514,7 @@ GPU:
    within 3 %;
 3. placement: `refine_near` with a body id, level-0 position and
    displacement, refusal of a body too close to an interface, of a body that
-   moves out of its level and of bounce-back methods;
+   moves out of its level and of `WallMethod::Staircase`;
 4. 3D smoke test: a sphere (D = 10 fine cells) moving at constant speed on
    level 1 of a 32³ grid vs the uniform 64³ grid. The level-1 box touches all
    eight level-0 blocks, so the whole domain is level 1 and the two runs agree
@@ -606,6 +606,9 @@ const auto f = sim->boundary_force(cyl, sim->body_position(cyl));  // Fx, Fy, Fz
 - **Two bodies closer than about four cells** of their level interact
   through overlapping delta functions, as on the uniform grid.
 - **No MPI** for the refined solver.
+- **Not together with** a sponge layer, a drag or a rotation, a Brinkman field
+  (`set_brinkman`) or a body force per cell (`set_body_force_field`): `run()`
+  throws.
 - The internal-mass correction covers translation only (no rotational
   inertia of the enclosed fluid), as on the uniform grid.
 

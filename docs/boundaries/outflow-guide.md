@@ -459,7 +459,8 @@ lattice Boltzmann advection, $\propto (\tau^2 - \tau + \tfrac16)(k\,\Delta x)^2$
 it vanishes at $\tau = \tfrac12 + 1/\sqrt{12} = 0.789$ and falls four times
 when $H$ doubles. The rolls keep −0.145 % at that $\tau$, so the flow's own
 advection error adds to it; we did not separate it further. For a drift
-within 0.05 % use $H \ge 64$ cells (or $\tau$ near 0.85 at $H = 16$).
+within 0.05 % use $H \ge 64$ cells (or, at $H = 16$,
+$\tau$ near 0.82 with BGK and 0.84 with TRT, interpolated from the table).
 
 ## 7. Using it from Python and C++
 
@@ -518,7 +519,8 @@ in §1.1) and holds the density half a cell outside the face.
 **Not supported** (an error is raised): the MPI solver (ghost values are not
 exchanged between ranks), the phase-field solver. The ghost values are not
 part of an ECS `FlowMap` state: an ECS search with an outflow would see a
-map that depends on hidden state. ECS problems are periodic or walled, so
+map that depends on hidden state (on a refined grid `FlowMap` raises
+`NotImplementedError`; use a `"pressure"` or `"zero_gradient"` outlet). ECS problems are periodic or walled, so
 this does not arise in practice.
 
 **Pitfalls**

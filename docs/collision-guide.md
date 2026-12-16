@@ -1,9 +1,9 @@
 # Collision operators in Lattiflow: a user guide
 
-This guide explains the four collision choices of Lattiflow — **BGK**, **TRT**,
-**MRT** and the **Smagorinsky LES** model, which works with all three — and
+This guide explains the five collision choices of Lattiflow — **BGK**, **TRT**,
+**MRT**, **HRR** and the **Smagorinsky LES** model, which works with the first three — and
 how to pick one. Every formula, matrix row and rate below is taken from the
-code (`include/lattiflow/detail/collision.hpp`), and a script checks that the
+code (`collision.hpp` and `hrr.hpp` in `include/lattiflow/detail/`), and a script checks that the
 code and the formulas agree to round-off. Every number comes from a run you
 can repeat with the scripts in [`docs/collision/`](collision/).
 
@@ -106,7 +106,7 @@ single 383 / 295 / 307 / 559 / 332 / 291. A third D2Q9 run gave 273 / 92 /
 agree on:
 
 - In **double** precision on this GPU, TRT, MRT and LES cost a factor of
-  about 2–4 against BGK. The extra floating-point work dominates, because
+  about 1.5–4 against BGK. The extra floating-point work dominates, because
   this card has few FP64 units. On GPUs with full FP64 (A100 and similar)
   we expect a much smaller gap, but we have not measured it.
 - In **single** precision on D2Q9 all operators run at the same speed: the
@@ -164,7 +164,7 @@ be larger than ½; τ = ½ means zero viscosity. `Solver.viscosity` returns this
 | 0.5 | 0 | limit, unstable |
 | 0.51 | 0.0033 | high Re on a coarse grid; needs LES in 3D turbulence (§7) |
 | 0.6 | 0.033 | a good default |
-| 0.933 | 0.144 | BGK's "magic" τ: bounce-back walls exactly half-way (§2.3) |
+| 0.933 | 0.144 | BGK's "magic" τ: bounce-back walls exactly half-way (§2.4) |
 | 1 | 1/6 | $f$ reaches $f^{eq}$ in one step |
 | 2.5 | 0.667 | creeping flow; BGK walls are 8 % off at H = 16 |
 
@@ -550,8 +550,8 @@ rates for each lattice. Lattiflow has them for D2Q9 and D3Q19 only
 error when the solver is created (C++ `std::invalid_argument`, Python
 `ValueError`). For D3Q27 use TRT (tested: exact Poiseuille, exact
 Taylor–Green decay), with LES if needed. A D3Q27 basis could be added the
-same way; it is not on the current roadmap (the roadmap lists cumulant / HRR
-collisions next).
+same way; it is not planned for now. For stability without a subgrid model,
+HRR (§6) supports D3Q27.
 
 ---
 
@@ -585,8 +585,8 @@ $$
 
 The $F_i/2$ is the force correction: with Guo forcing the second moment of
 $f - f^{eq}$ contains half the force term's second moment, which is not
-strain. Adding $F_i/2$ removes it. (Lattiflow's interface code for refined
-grids leaves this term out; see §5.5.)
+strain. Adding $F_i/2$ removes it. (The LES estimate of τ at the interfaces of
+refined grids leaves this term out; see §5.5.)
 
 Its norm, with the symmetric off-diagonal terms counted twice:
 
@@ -680,21 +680,17 @@ out as the grid resolves the flow.
 
 ### 5.5 Refined grids
 
-At the time of writing (December 2026) the refined solver (`RefinedSolver`)
-is gaining TRT, MRT and LES:
+The refined solver (`RefinedSolver`) runs every operator of this guide:
 
-- **The code in the development branch supports them** (`refined.hpp`,
-  `level_coupling.hpp`; methods §14.5, "Other collisions"): every level runs
+- **TRT, MRT and LES** (`level_coupling.hpp`; methods §14.5, "Other
+  collisions"): every level runs
   the same `CollisionModel` with its own $\tau_L$; TRT/MRT keep Λ the same on
   every level (since 0.3.0 with an upper bound at $\tau_L < 0.6$, methods §14.5); the LES filter width is each level's own cell (as in Touil,
   Ricot & Lévêque 2014), so the eddy viscosity in physical units is 4×
   smaller per level. At level interfaces the even and odd non-equilibrium
   parts are rescaled separately, with the local τ when LES is on. The
-  force term of Π is left out at the interface.
+  LES estimate of τ at an interface leaves out the force term of Π.
 - **HRR** works on refined grids since 0.3.0 (§6.6).
-- **Builds made before this change** (for example the `build/trt` build used
-  for this guide) accept `collision=` only for `Solver`; `RefinedSolver`
-  then raises `TypeError: ... unexpected keyword argument 'collision'`.
 - Validation reported by the refined-solver work ([Grid refinement](user-guide/grid-refinement.md);
   `tests/test_refined.cpp`; not re-run for this guide): identical to the
   regular solver without refinement; Poiseuille through a refined band with
@@ -702,7 +698,7 @@ is gaining TRT, MRT and LES:
   BGK's grows from 2.4·10⁻⁴ to 1.0·10⁻².
 
 [`example_refined.py`](collision/example_refined.py) runs TRT on a refined
-channel; we ran it with a build of the current development code.
+channel.
 
 ---
 
@@ -962,7 +958,7 @@ exact in the interior). σ = 0 diverged at τ = 2.5.
 **Stability** ([`stability.py`](collision/stability.py), §7.1): HRR was
 stable at the lowest τ tried, τ − ½ = 10⁻⁶, in all three cases (tgv3d
 U = 0.05 and 0.1, shear2d), for σ = 1, 0.995, 0.98 and 0. BGK needs
-0.0019–0.0038 there, TRT and MRT 0.0034–0.030.
+0.0019–0.0038 there, TRT and MRT 0.0020–0.030.
 
 **Under-resolved turbulence** (Fig. 2, 64³, Re 19 200): HRR without any
 model was stable to $t^* = 20$ and ended at E/E₀ = 0.177, against 0.180 for
@@ -1318,8 +1314,7 @@ sim = lf.Solver((N, N, N), tau=tau, collision="hrr", hrr_sigma=0.995)
 # E / E0 after 500, 1000, ... steps: 0.5189 0.2742 0.1967 0.1142 0.0735
 ```
 
-**Refined grid** — [`example_refined.py`](collision/example_refined.py)
-(needs a build of the current development code, §5.5):
+**Refined grid** — [`example_refined.py`](collision/example_refined.py) (§5.5):
 
 ```python
 sim = lf.RefinedSolver((32, 32), tau=0.8, collision="trt", trt_lambda=3 / 16)
@@ -1417,8 +1412,6 @@ HRR        : error 6.51e-03
 - **NaN after a few hundred steps**: τ too close to ½ for the velocity and
   grid (§7), or $|\mathbf u| > 0.15$ somewhere (§7.2). Check `velocity()`
   before the blow-up.
-- **Refined grids**: check that your build's `RefinedSolver` takes
-  `collision=` (§5.5).
 
 ---
 

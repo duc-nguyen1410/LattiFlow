@@ -24,7 +24,7 @@ through a block lookup. The user sees level-0 units.
 | `BlockCellField`, `BlockCellMoments` | adapters with the `(x, y, z)` / `(x, y, z, c)` call of a dense view, so `IbmInterpolate` and `IbmSpread` of `ibm.hpp` run unchanged |
 | `BlockIbmMoments` | step 1: in a box around a body, clears the force field and computes ρ and $\mathbf u_0 = (\mathbf j + \mathbf F_L/2)/\rho$ from the pulled populations (bounce-back at walls; ρ = 0 at boundary cells) |
 | `IbmAccumulate` | after the iterations: per marker, $-2^{-L(d-1)}\mathbf F_m w_m$ and $2^{-L}\mathbf X_m\times(\cdot)$, summed over the substeps (level-0 units) |
-| `RefinedIbm::add` | registers a body; refuses bounce-back methods; keeps the spring mount; centre and radius from level-0 markers |
+| `RefinedIbm::add` | registers a body; refuses `Staircase` (interpolated walls of resting bodies go to `add_wall_body()`, [refined_step.md](refined_step.md#curved-walls)); keeps the spring mount; centre and radius from level-0 markers |
 | `RefinedIbm::mark_near` | `Refinement::near {body id, L}`: marks the samples within $R_0 + 4\cdot2^{-L} + \tfrac12$ of the centre so `make_leaves()` refines there |
 | `RefinedIbm::built` / `place` | after `build()`: block lookups, then for every body the level, markers at scale $2^L$, enclosed volume (cells of level $L$ inside, as `Solver`), spring constants in level-$L$ units, region check |
 | `RefinedIbm::check_region` | every block touching $[\lfloor c - R\rfloor - 3, \lceil c + R\rceil + 3]$ must be of level $L$; throws `invalid_argument` at placement, `runtime_error` during the run |

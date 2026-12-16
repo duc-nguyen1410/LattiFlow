@@ -24,9 +24,11 @@ One table entry:
 
 | Field | Used for | Meaning |
 |---|---|---|
-| `type` | flow | `kBcBounceBack` (wall / velocity inlet), `kBcPressure` (outlet), `kBcOutflow`, `kBcSlip` (free / partial slip), `kBcZeroGradient`, `kBcPorous` |
+| `type` | flow | `kBcBounceBack` (wall / velocity inlet), `kBcPressure` (outlet), `kBcOutflow`, `kBcSlip` (free / partial slip), `kBcZeroGradient`, `kBcPressureExtrapolated`, `kBcPorous` |
 | `ux, uy, uz` | bounce-back | wall or inlet velocity $\mathbf{u}_w$ (inlet: times the amplitude) |
-| `rho` | both | $\rho_w$: outlet density, or wall density in the moving-wall term (default 1) |
+| `rho` | both | $\rho_w$: outlet density, reference density of the outflow, or the density in the momentum term of an inlet (default 1) |
+| `local_rho` | moving wall | use the density of the fluid cell instead of `rho` |
+| `relax` | outflow | pull of the ghost values towards `rho`, per step |
 | `slip` | slip | Navier slip length in level-0 cells; < 0 for free slip |
 | `profile`, `amp` | inlet | the inlet reads a per-cell velocity profile, scaled by `amp` |
 | `scalar_type[s]` | scalars | `kScZeroFlux`, `kScValue`, `kScOutflow`, `kScFlux`, `kScRobin` |
@@ -54,17 +56,18 @@ Converts the public `lattiflow::Boundary` into a `BcEntry`:
   `kBcBounceBack` (both use bounce-back with the given velocity; an inlet's
   velocity is multiplied by `amplitude`); `FreeSlip` and `PartialSlip` →
   `kBcSlip` (`slip` = −1 or `slip_length`; a negative slip length throws);
-  `ZeroGradient` → `kBcZeroGradient`;
+  `ZeroGradient` → `kBcZeroGradient`; `Outflow` → `kBcOutflow`;
+  `PressureExtrapolated` → `kBcPressureExtrapolated`;
 - in 2D the z velocity is set to 0;
 - scalar conditions left at `ScalarBC::Auto` become: Velocity inlet →
-  `Value`, Pressure / Outflow / ZeroGradient outlet → `Outflow`, Wall and
+  `Value`, Pressure / Outflow / ZeroGradient / PressureExtrapolated outlet → `Outflow`, Wall and
   slip walls → `ZeroFlux`; `Robin` needs `scalar_transfer` ≥ 0;
 - throws `std::invalid_argument` if the density is not > 0.
 
 ## `adjoint_unsupported_bc(entry)`
 
 Returns the name of what the adjoint cannot differentiate in this entry
-(slip boundaries, zero-gradient outlets, inlet profiles) or `""`; the
+(slip boundaries, zero-gradient and extrapolated-pressure outlets, inlet profiles) or `""`; the
 adjoint entry points throw with it.
 
 ## `make_porous_entry<Real>(zone)`
@@ -80,4 +83,4 @@ $1/K$ and $F_\varepsilon/\sqrt K$ so the kernel only multiplies.
 - To see the geometry the solver uses, write the `cell_id` field to VTK
   ([vtk.md](vtk.md)) and colour by it in ParaView.
 - A boundary that "does nothing": check that the id was set in the cells
-  (`set_cells`, `add_geometry`) and that the entry type is what you expect.
+  (`set_geometry`, `add_geometry`) and that the entry type is what you expect.

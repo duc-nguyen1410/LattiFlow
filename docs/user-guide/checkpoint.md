@@ -34,7 +34,7 @@ for `Solver` and `RefinedSolver`.
 - The file holds the state only: populations of the flow, of the scalars and
   of the phase field, the step counter, immersed bodies (positions,
   velocities, spring state and history), the convective outflow's values,
-  running averages, and for the refined solver every level. The set-up
+  running averages (uniform solver only), and for the refined solver every level. The set-up
   (geometry, boundaries, bodies, forces, scalar source terms and the sponge
   layer) comes from your script.
 - A header records lattice, grid size, precision, number of scalars and

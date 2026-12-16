@@ -316,9 +316,11 @@ long, because the force that holds the background is computed with it.
 So use `set_body_force` for a force that is the same everywhere, and `every=`
 for a slow one.
 
-**The start** does not depend on the order of the calls: the velocity at t = 0
-is the one of `set_velocity`, and an oscillating force leaves no constant
-velocity behind. A force given during a run starts half a time step late.
+**The start** does not depend on the order of the calls when the force is a
+function of time: the velocity at t = 0 is the one of `set_velocity`, and an
+oscillating force leaves no constant velocity behind. Set a steady force before
+`set_velocity` ([pitfalls, section 6](students/pitfalls.md#6-a-force-set-after-the-initial-state));
+a force given later, or during a run, starts half a time step late.
 
 On a refined grid a function is evaluated once per time step of the coarsest
 level, and every level gets the value of the same time. Functions of time do not
@@ -825,7 +827,7 @@ Nu = 2.6462
 ```
 
 The same case with the diffusive row of the table (`viscosity=Pr`,
-`velocity=sqrt(Ra Pr)`, `buoyancy=(0, Ra Pr)` and `sim.run(time=60 /
+`ref_velocity=sqrt(Ra Pr)`, `buoyancy=(0, Ra Pr)` and `sim.run(time=60 /
 sqrt(Ra Pr))`) prints the same Nusselt number, 2.6462, and the same largest
 speed, 0.3632 free-fall speeds.
 
@@ -862,9 +864,8 @@ lattice units, which is almost always a physical value given by mistake.
 Reach these through `sim.solver`, the ordinary `Solver`, in lattice units;
 `sim.units` converts the values:
 
-- inlet profiles and time-dependent inlets;
 - terms that depend on the solution, other than buoyancy, a source
-  proportional to the velocity and sponge layers;
+  proportional to the velocity, sponge layers, a drag and a rotation;
 - porous zones, two-phase flow;
 - post-processing, probes, statistics and VTK output (`VtkSeries` takes
   `spacing=sim.units.dx` and `dt=sim.units.dt`; the fields it writes stay in

@@ -26,8 +26,8 @@ The pictures and a short text for each example are on the
   script then computes the coefficient in front of each term from the
   dimensionless numbers (Reynolds, Rayleigh, Prandtl, ...) in its first lines.
 - **`Solver`**, **`RefinedSolver`**: lattice units (lengths in cells, times in
-  steps). Used where `Simulation` does not reach yet: moving bodies, porous
-  zones, two-phase flow, the adjoint and exact coherent structures. Refined
+  steps). Used where `Simulation` does not reach yet: porous zones, two-phase
+  flow, the adjoint and exact coherent structures; also in `oscillating_cylinder.py`. Refined
   grids are reached by both: `Simulation(..., refine=...)` in
   `cylinder_refined_si.py`, `RefinedSolver` in the two older scripts.
 
@@ -139,7 +139,7 @@ python examples/adjoint_shape.py --cells 96 --iterations 40 --modes 10 --device 
 The scripts whose flow changes in time take `--gif PATH` and then also save
 an animated GIF: `cylinder.py`, `rayleigh_benard.py`, `salt_fingers.py`,
 `salt_fingers_gradient.py`, `lee_waves.py`, `double_diffusive_wake.py`,
-`kelvin_helmholtz.py`, `rayleigh_taylor.py`,
+`kelvin_helmholtz.py`, `magnetoconvection.py`, `rayleigh_taylor.py`,
 `viv_cylinder.py`, `oscillating_cylinder.py`, `taylor_green_turbulence.py`,
 `long_run.py`, `cylinder_refined.py` and `cylinder_refined_si.py`.
 `adjoint_bend.py` and `adjoint_shape.py` take it too and animate the

@@ -115,6 +115,3 @@ Equations, stability and references:
 - A spring-mounted body whose amplitude grows without bound: check
   $m^* = m / V_b$ (explicit coupling) and that the mass is per unit length
   in 2D (lattice units, density 1).
-
-*This file will be restructured in stage 2 of the code reorganisation; this
-page will follow it.*

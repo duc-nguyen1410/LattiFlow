@@ -44,7 +44,7 @@ $\sum_i \mathbf{c}_i f_i^* = \sum_i \mathbf{c}_i f_i + \mathbf{F}$.
 | 0.6–0.8 | 0.033–0.1 | accurate walls and forces (recommended) |
 | 1 | 1/6 | the equilibrium is reached in one step; walls shift slightly with BGK |
 
-## TRT, MRT and LES: `CollisionModel<Real>` (regular `Solver` only)
+## TRT, MRT and LES: `CollisionModel<Real>` (both solvers)
 
 Chosen with `Config::collision` (`BGK`, `TRT`, `MRT`), `Config::trt_lambda`
 (Λ, default 3/16) and `Config::smagorinsky` ($C_s$, default 0 = off). With the
@@ -127,16 +127,11 @@ included).
 the gradient and passes `HrrModel::at(g)`, an `HrrCell` holding σ and the
 gradient, to `flow_cell()` as its model.
 
-Not available: LES (`smagorinsky` must be 0), two-phase flow, the MPI solver
-with more than one rank, and `RefinedSolver` (rejected with
-`std::invalid_argument`). A refined version was written and tested: with
-the interface across the flow it matched the uniform grid (Poiseuille error
-1.5·10⁻⁴ vs 0.9·10⁻⁴ of $u_{max}$), but with the interface along the flow
-the error was 1.2·10⁻³, 12× the uniform grid's and independent of σ (it
-grew linearly towards the interface; the likely cause, not confirmed, is
-the level coupling: it rescales the odd non-equilibrium part with BGK's
-τ, while HRR rebuilds that part as if it relaxed at rate 1). It was
-removed rather than shipped unvalidated.
+Not available: LES (`smagorinsky` must be 0), two-phase flow and the MPI
+solver with more than one rank. `RefinedSolver` runs HRR on every level: halo
+cells are rebuilt by `rebuild_hrr()` ([level_coupling.md](level_coupling.md));
+for the velocity gradient next to an interface see
+[refined_step.md](refined_step.md).
 
 ## Debugging tips
 

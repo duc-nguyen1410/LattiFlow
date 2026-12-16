@@ -40,7 +40,7 @@ fresh clone.
 | [Scalars, buoyancy and porous media](../scalar-porous-guide.md) | advection–diffusion, Boussinesq convection, Brinkman–Forchheimer zones |
 | [Scalar source terms and sponge layers](../source-sponge-guide.md) | sources in the scalar equation (background gradients, stratified flow in perturbation form), absorbing layers with constant or profile targets |
 | [Two-phase flow](../multiphase-guide.md) | conservative phase field and its hydrodynamics ([validation scripts](../multiphase/README.md)) |
-| [Immersed bodies on refined grids](../refined-ibm-guide.md) | IBM bodies with prescribed motion on the block-refined solver |
+| [Immersed bodies on refined grids](../refined-ibm-guide.md) | IBM bodies with prescribed motion or on springs on the block-refined solver |
 | [Vortex-induced vibration](../viv/README.md) | data and script behind the sweep of a spring-mounted cylinder |
 | [Post-processing](../post-guide.md) | derivatives, vortex criteria, statistics, spectra, probes, VTK |
 | [Plotting](../viz-guide.md) | Matplotlib helpers: speed, vorticity, streamlines, scalars, convergence, animation |

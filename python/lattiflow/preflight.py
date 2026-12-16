@@ -207,7 +207,7 @@ def check(sim, steps: int | None = None, show: bool = False) -> Report:
             where += f" ({_core.num_threads()} threads)"
         add("note", "memory", b,
             f"the solver holds {b} bytes ({b / 2**20:.1f} MiB) on the {where} "
-            f"({sim.lattice},{sim.precision} precision, {sim.num_scalars} scalar(s))",
+            f"({sim.lattice}, {sim.precision} precision, {sim.num_scalars} scalar(s))",
             "precision='single' halves it" if sim.precision == "double" else "")
 
     # ---- cell updates ----

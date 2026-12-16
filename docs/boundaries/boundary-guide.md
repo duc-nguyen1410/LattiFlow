@@ -175,7 +175,7 @@ row) and keeping the terms linear in $u$ and $u'$ gives
 
 $$
 u_w = \frac{1 - r}{r}\,\Bigl(\tau - \tfrac12\Bigr)\,u'_w \;-\; C,
-\qquad C = \frac{u''}{12}\Bigl(16\,\Lambda - 3\Bigr),\quad
+\qquad C = \frac{u''}{24}\Bigl(16\,\Lambda - 3\Bigr),\quad
 \Lambda = \Bigl(\tau - \tfrac12\Bigr)^2 .
 \tag{5}
 $$
@@ -539,7 +539,8 @@ units); call it before or after `build()`.
   number of wall links, not the true area.
 - **Time-varying amplitude in Python** steps one at a time (one
   `update_boundary` per step); that costs little for large grids and
-  noticeably for very small ones. `run_probes` does not apply it.
+  noticeably for very small ones. `run_probes` raises an error
+  with such an amplitude.
 
 ## 10. References
 

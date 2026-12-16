@@ -119,7 +119,7 @@ All values are in lattice units.
   sharp fronts over- and undershoot and grid-scale noise decays slowly
   ([scalar guide, section 7](../scalar-porous-guide.md)). To change D, change
   the grid or the time step: in `Simulation`, D = diffusivity ×
-  `lattice_velocity` × `cells` / (`velocity` × `length`), so more cells or a
+  `lattice_velocity` × `cells` / (`ref_velocity` × `ref_length`), so more cells or a
   higher lattice velocity raise it and a lower lattice velocity or fewer
   cells lower it. On a refined grid D doubles with each level: level 0 is
   checked against the lower limits and the finest level against the upper

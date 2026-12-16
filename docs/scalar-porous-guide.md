@@ -275,7 +275,7 @@ The scalar condition is chosen **per boundary id and per scalar**
 |---|---|
 | wall | zero flux; in Python, a wall given `scalar=` holds that value |
 | velocity inlet | value (`scalar`, default 0) |
-| pressure outlet | outflow |
+| pressure or convective outlet | outflow |
 
 The scalar rules do not use the wall velocity: a moving wall carries no
 scalar flux of its own (its normal velocity is zero). The flow and the
@@ -1011,7 +1011,7 @@ quarter. The dye total is conserved to the printed digits.
 | `set_scalar(c, s)` [`set_scalar_uniform`, `set_scalar`] | set C (a number or an array) at equilibrium with the flow |
 | `scalar(s)`, `total_scalar(s)` | C per cell; ΣC over fluid cells |
 | `set_scalar_diffusivity(s, D)` | change D between runs |
-| `add_boundary(kind, scalar=..., scalar_bc=...)` [`Boundary::scalar_bc[s]`, `scalar_value[s]`] | scalar condition per boundary and scalar: `"auto"`, `"value"`, `"zero_flux"`, `"outflow"` |
+| `add_boundary(kind, scalar=..., scalar_bc=...)` [`Boundary::scalar_bc[s]`, `scalar_value[s]`] | scalar condition per boundary and scalar: `"auto"`, `"value"`, `"zero_flux"`, `"outflow"`, `"flux"`, `"robin"` ([boundary guide](boundaries/boundary-guide.md)) |
 | `gravity = (gx, gy[, gz])` [`set_gravity`] | gravity vector for buoyancy |
 | `set_buoyancy(s, β, C0)` | make scalar s buoyant (β = 0: passive again) |
 | `nusselt(s, axis)`, `sherwood(...)`, `buoyancy_flux()` | diagnostics (methods §19) |

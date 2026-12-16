@@ -33,13 +33,13 @@ flowchart TD
     SC -- yes --> SU["5 ScalarSet::update() for each scalar"]
 ```
 
-## `pull_cell<S, Real, General>(table, nbr_id, nbr_f, own_f, f, links)`
+## `pull_cell<S, Real, General>(table, nbr_id, nbr_f, own_f, f, links, ghost, extra)`
 
 Steps 1 and 2: the pre-collision populations `f[Q]` of one fluid cell.
 `stream()` pulls from the neighbours; with `General` it then calls
 `apply_boundaries()` for links that come from boundary cells.
 
-## `flow_cell<S, Real, General>(table, nbr_id, nbr_f, own_f, store, omega, fx, fy, fz, own_id, lev, rho, ux, uy, uz, links, model)`
+## `flow_cell<S, Real, General>(table, nbr_id, nbr_f, own_f, store, omega, fx, fy, fz, own_id, lev, rho, ux, uy, uz, links, model, ghost, extra, sponge)`
 
 Steps 1–4 for one fluid cell. It is shared by the regular solver and the
 refined solver ([refinement.md](refinement.md)); the caller supplies how to
@@ -63,7 +63,7 @@ Other arguments:
 | `sponge` | last argument, default `NoSponge` (no code): a `SpongeCell` with the sponge rate `sig` and target velocity `ut` at this cell ([forcing.md](forcing.md)); `sig > 0` replaces the force by the total force with the sponge (`sponge_force`, in a porous cell `sponge_porous`) before the velocity is computed |
 | `rho, ux, uy, uz` | outputs: ρ and **u** of this cell (u includes the half force), used by the scalars |
 | `links` | link fractions for interpolated bounce-back, or `NoLinks` |
-| `model` | `BgkOnly` (default: `collide()`), or a `CollisionModel` for TRT / MRT / LES ([collision.md](collision.md)) |
+| `model` | `BgkOnly` (default: `collide()`), a `CollisionModel` for TRT / MRT / LES, or the cell model of HRR ([collision.md](collision.md)) |
 
 In a porous cell the force passed to `collide()` is the total force
 (body force + drag) returned by `porous_flow()`, and `inv_eps = 1/ε`.
@@ -82,7 +82,7 @@ A Kokkos functor run once per time step over all cells
 | `scalars` | the `ScalarSet` |
 | `link_row`, `link_q` | interpolated bounce-back data (empty if no bodies) |
 | `omega`, `nx, ny, nz` | relaxation rate and grid size |
-| `model` | `BgkOnly` or `CollisionModel` (template parameter `Model`; the solver picks `BgkOnly` for BGK without LES) |
+| `model` | `BgkOnly` or `CollisionModel` (template parameter `Model`; the solver picks `BgkOnly` for BGK without LES; HRR has its own kernel, `HrrStreamCollide`) |
 
 Template switches, chosen per `run()` call by the solver:
 

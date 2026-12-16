@@ -15,7 +15,7 @@ This module puts a front end over it::
 
 - :class:`Units` holds the conversion (cell size, time step, density) and
   checks the lattice velocity and the relaxation time.
-- :class:`Simulation` builds a uniform :class:`Solver` and wraps, in physical
+- :class:`Simulation` builds a :class:`Solver` and wraps, in physical
   units: the boundaries on the faces of the box, body forces, the initial
   velocity, resting, moving and spring-mounted bodies, scalars, ``run`` and
   the velocity, pressure, density, scalar and force getters.
@@ -23,7 +23,7 @@ This module puts a front end over it::
 A refined grid is the same set-up plus ``refine=[(lower, upper, level), ...]``
 (boxes in metres).
 
-Not covered: inlet profiles, two-phase flow, porous zones, the adjoint and exact coherent structures.
+Not covered: two-phase flow, porous zones, the adjoint and exact coherent structures.
 Reach them through ``Simulation.solver``, the ordinary
 :class:`Solver`, in lattice units; ``Simulation.units`` converts the values.
 Guide: docs/units-guide.md; derivation: docs/lbm-guide.md section 6.

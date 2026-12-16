@@ -106,6 +106,8 @@ populations is $C + Q/2$, not $C$. Three places keep this consistent:
 | zero flux | $h_i = h^*_{\bar i}$ | bounce-back: insulated wall |
 | value $C_w$ | $h_i = -h^*_{\bar i} + 2 w_i C_w$ | anti-bounce-back: fixed temperature / concentration |
 | outflow | $h_i = h^*_i$ (own cell) | zero normal gradient (first order) |
+| fixed flux $q$ | $h_i = h^*_{\bar i} + q$ | flux into the fluid |
+| Robin $h$, $C_\infty$ | $h_i = \dfrac{(2w_i - h)\,h^*_{\bar i} + 2 w_i h C_\infty}{2 w_i + h}$ | flux $h(C_\infty - C_w)$ |
 
 ## Functions
 

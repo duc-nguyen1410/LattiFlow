@@ -118,7 +118,7 @@ step moves the body for the next one (Newmark average acceleration,
 second order, no numerical damping). The fluid inside the body is taken to
 move with it (Uhlmann 2005); its inertia m_f a is added to F with the
 acceleration of the previous step. Light bodies are unstable: use
-**m\* ≥ 2** (m\* = 1 diverges in the added-mass test below).
+**m\* ≥ 2** (m\* = 1 diverges in the added-mass test above).
 `body_displacement()`,
 `body_velocity()` and `body_history(clear=False)` return the motion; C++:
 `GeometryOptions::spring` and `Solver::body_history()`. The same calls work on

@@ -25,7 +25,7 @@ VERSION=X.Y.Z   # the version to release
 
 Continuous integration (`ci.yml`) runs only the short C++ suites, the Python
 tests and the MPI tests, on CPUs. Before a release run the full set, with the
-five long suites, on a developer's machine, for both builds
+six long suites, on a developer's machine, for both builds
 (setup: [Contributing](contributing.md)):
 
 ```bash

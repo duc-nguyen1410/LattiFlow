@@ -20,6 +20,9 @@ solver class (setup, level loop, output on a chosen level).
 | one level's stream + collide | `refined_step.hpp` | [refined_step.md](refined_step.md) |
 | density / velocity / scalar of a block cell | `refined_output.hpp` | [refined_output.md](refined_output.md) |
 | force and torque on a bounce-back wall, one level | `refined_force.hpp` | [momentum_exchange.md](momentum_exchange.md) |
+| interpolated walls of resting bodies | `refined_links.hpp` | [refined_step.md](refined_step.md#curved-walls) |
+| immersed bodies | `refined_ibm.hpp` | [refined_ibm.md](refined_ibm.md) |
+| derived fields, reductions, averages | `refined_post.hpp` | [refined_output.md](refined_output.md) |
 
 ## Blocks, levels, halos
 

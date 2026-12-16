@@ -7,7 +7,7 @@
 ```
 
 *The order of the calls, and what each one finds. `sim` is a `Solver`, in lattice
-units, on a uniform grid.*
+units, on a uniform or a refined grid (`refine=`).*
 
 `lattiflow.ecs` finds steady states that time stepping cannot reach (unstable
 ones included) and their linear stability. The flow map F^T runs T time steps
@@ -23,7 +23,7 @@ import numpy as np
 import lattiflow as lf
 from lattiflow import ecs
 
-sim = ...                                  # any lattiflow.Solver, set up as usual
+sim = ...                                  # a lf.Solver (also with refine=) or lf.RefinedSolver
 steps = 501                                # flow-map time T: an odd number of steps
 fmap = ecs.FlowMap(sim)                    # state = populations at the fluid cells
 x0 = fmap.state()

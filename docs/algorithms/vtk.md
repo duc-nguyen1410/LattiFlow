@@ -19,7 +19,8 @@ scalars) and the precision (Float32 by default, Float64 on request).
 `VtkOptions::extra` adds derived fields by name (`Solver::derived`, e.g.
 "vorticity", "q_criterion", "liutex", "avg:velocity", "reynolds_stress";
 [derivatives.md](derivatives.md)): 2D vectors are padded to 3 components,
-2×2 tensors to 3×3, and ":" in a name is written as "_". Uniform solver only.
+2×2 tensors to 3×3, and ":" in a name is written as "_". Both solvers: on a
+refined grid each level writes `derived(name, level)`.
 
 ## How a file is built
 

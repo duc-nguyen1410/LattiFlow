@@ -199,7 +199,7 @@ Conservative phase field and its hydrodynamics.
 :link: refined-ibm-guide
 :link-type: doc
 
-Immersed bodies with prescribed motion on the block-refined solver.
+Immersed bodies with prescribed motion or on springs on the block-refined solver.
 :::
 
 :::{grid-item-card} Exact coherent structures

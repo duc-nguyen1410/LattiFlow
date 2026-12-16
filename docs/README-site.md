@@ -1,7 +1,7 @@
 # Building the documentation site
 
 The site is built with [Sphinx](https://www.sphinx-doc.org) from the Markdown
-files of `docs/` (MyST-Parser, PyData theme). Nothing is deployed: the pages
+files of `docs/` (MyST-Parser, PyData theme). A local build deploys nothing: the pages
 are written to `build/site`, which git ignores.
 
 ## Build

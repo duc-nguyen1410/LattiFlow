@@ -15,9 +15,7 @@ pip install lattiflow matplotlib jupyter
 and on Windows (see [Install](../index.md#install) for the Python versions).
 On Windows itself the package is several times slower than under WSL2.
 
-The notebooks and the first run below use `lattiflow.check`, and the
-notebooks also `lattiflow.viz` and `lattiflow.runner`. They need version
-0.2.0 or later (N04 and N07: 0.3.0 or later). Each notebook tests this in its first code cell and tells you
+The first run below and the notebooks need version 0.3.0 or later. Each notebook tests this in its first code cell and tells you
 to upgrade (`pip install --upgrade lattiflow`) if they are missing.
 
 ## 2. A first run
@@ -33,8 +31,8 @@ import lattiflow as lf
 
 sim = lf.Simulation(
     x=(0, 0.5e-3), y=(0, 1e-3),   # domain (m): 1 mm between the plates
-    length=1e-3, cells=32,        # 32 cells across the gap
-    velocity=0.01,                # the largest speed expected (m/s)
+    ref_length=1e-3, cells=32,    # 32 cells across the gap
+    ref_velocity=0.01,            # the largest speed expected (m/s)
     viscosity=1e-6,               # kinematic viscosity of water (m^2/s)
     density=1000.0,               # density (kg/m^3)
     periodic=(True, False))       # periodic along x; the y faces are walls

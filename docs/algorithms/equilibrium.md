@@ -60,6 +60,7 @@ test when you change the function.
 ## Debugging tips
 
 - At rest ($\rho = 1$, $\mathbf{u} = 0$), $f_i^{eq} = w_i$ exactly.
-- If the velocity reaches $|\mathbf{u}| \gtrsim 0.3$, some $f_i^{eq}$ become
-  negative and the simulation usually blows up: reduce the velocity
+- Some $f_i^{eq}$ can become negative only above
+  $|\mathbf{u}| = 1/\sqrt3 \approx 0.58$, but a simulation usually blows up well
+  before that ($|\mathbf{u}| \gtrsim 0.3$): reduce the velocity
   (Mach number) or refine the grid.
