@@ -2519,7 +2519,7 @@ class RefinedSolver:
         return self._c.interface_cells(int(level)).reshape(-1, 3)[:, :self.dim]
 
     def interface_records(self, level: int) -> _np.ndarray:
-        """What the levels exchange at the next step, the part of the state that
+        """What ``level`` exchanges at the next step, the part of the state that
         :meth:`populations` does not hold: the moments of the populations
         before the last collision in the cells of :meth:`interface_cells`.
 
@@ -2533,8 +2533,8 @@ class RefinedSolver:
 
     @_setup(state=True)
     def set_interface_records(self, values, level: int) -> None:
-        """Set the records of ``level`` as :meth:`interface_records` returns
-        them. After :meth:`set_populations` of the flow and of every scalar
+        """Set the records of ``level``: ``values`` as :meth:`interface_records`
+        returns them. After :meth:`set_populations` of the flow and of every scalar
         (which derives the records anew) this restores a state exactly."""
         v = _np.ascontiguousarray(values, dtype=_np.float64)
         self._c.set_interface_records(v.ravel(), int(level))
