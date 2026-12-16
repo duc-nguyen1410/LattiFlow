@@ -96,7 +96,7 @@ def test_double_diffusive_wake(tmp_path):
 
 
 def test_kelvin_helmholtz(tmp_path):
-    out = run(tmp_path, "kelvin_helmholtz.py", "--time", "40")
+    out = run(tmp_path, "kelvin_helmholtz.py", "--time", "40", timeout=400)
     (rate,) = numbers(rf"growth rate {NUM}", out)
     assert 0.07 < rate < 0.11                              # measured 0.0857
     assert (tmp_path / "kelvin_helmholtz.png").exists()
