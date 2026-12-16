@@ -113,6 +113,7 @@ python examples/rayleigh_taylor.py --width 128 --time 4         # 128 x 512 cell
 python examples/cylinder_refined.py --levels 4 --steps 30000    # 4 levels, developed vortex shedding
 python examples/double_diffusive_wake.py --levels 3 --time 250 --device gpu   # 64 cells across the cylinder
 python examples/kelvin_helmholtz.py --cells 18 --device gpu     # 36 cells per unit length in the layer
+python examples/kelvin_helmholtz.py --waves 4 --reynolds 4000 --richardson 0.05 --cells 18 --band 6 4 --time 160 --device gpu    # chaotic, 22 min
 python examples/viv_cylinder.py --cells 24 --time 150           # settled amplitude
 python examples/adjoint_bend.py --cells 48 --iterations 80
 python examples/adjoint_shape.py --cells 96 --iterations 40 --modes 10 --device gpu   # finer, more modes

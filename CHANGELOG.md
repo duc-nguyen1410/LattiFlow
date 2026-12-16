@@ -17,7 +17,7 @@ All notable changes to Lattiflow are listed here. The format follows
   instability can grow; sizes in the units of the run, velocity noise without divergence, the same
   noise with and without `refine=`. Test: `python/tests/test_add_noise.py`.
 - New example `examples/kelvin_helmholtz.py`: billow of a stratified shear layer, with the grid
-  refined around the layer.
+  refined around the layer, and a chaotic case with several waves.
 - New example `examples/double_diffusive_wake.py`: wake of a cylinder in a background of heat and
   salt on a refined grid, with sponge layers, the convective outlet and a smooth start from rest
   (drag coefficient 1.106, rms lift coefficient 0.180, Strouhal number 0.1472 with 64 cells across

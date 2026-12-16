@@ -245,7 +245,8 @@ Source: [examples/double_diffusive_wake.py](../../examples/double_diffusive_wake
 Two streams with light fluid above heavy fluid (Re = 1000, Ri = 0.1). The shear
 layer is given once as `background_velocity`, and the grid is refined in a band
 around it. Prints the growth rate of the first wave and the largest kinetic
-energy of the billow (growth rate 0.0857 U/d, largest energy 5.56·10⁻³ U² at t = 62).
+energy of the billow (0.0857 U/d and 5.56·10⁻³ U² at t = 62; 0.0858 and
+5.60·10⁻³ with the second command).
 `Simulation`, dimensionless. Run time: 80 s.
 
 ```bash
@@ -264,7 +265,8 @@ Source: [examples/kelvin_helmholtz.py](../../examples/kelvin_helmholtz.py)
 The same script with four wavelengths, a higher Reynolds number and a weaker
 stratification (Re = 4000, Ri = 0.05), on three grid levels. The billows pair
 and the flow becomes chaotic. It is two-dimensional, so this is not
-turbulence. `Simulation`, dimensionless. For a GPU.
+turbulence. `Simulation`, dimensionless. For a GPU: 1.8 million cells, 22 min
+on the GPU of a workstation.
 
 ```bash
 python examples/kelvin_helmholtz.py --waves 4 --reynolds 4000 --richardson 0.05 --cells 18 --band 6 4 --time 160 --device gpu --gif kelvin_helmholtz_chaotic.gif    # the animation shown
