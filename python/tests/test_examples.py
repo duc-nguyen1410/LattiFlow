@@ -11,6 +11,7 @@ make_3d_animation.py, ecs_cylinder.py, ecs_cylinder_mode.py,
 ecs_cylinder_modes.py, ecs_cylinder_orbit.py, ecs_rbc_validation.py,
 ecs_rbc_mode.py.
 """
+import importlib.util
 import pathlib
 import re
 import subprocess
@@ -28,6 +29,11 @@ def run(tmp_path, script, *args, timeout=120):
                        cwd=tmp_path, capture_output=True, text=True, timeout=timeout)
     assert r.returncode == 0, f"{script} failed:\n{r.stdout[-1500:]}\n{r.stderr[-1500:]}"
     return r.stdout
+
+
+def picture(path):
+    """The example drew its picture (it draws none without Matplotlib)."""
+    assert path.exists() or importlib.util.find_spec("matplotlib") is None
 
 
 def numbers(pattern, text):
@@ -57,7 +63,7 @@ def test_cavity(tmp_path):
     out = run(tmp_path, "cavity.py", "--cells", "32")
     (deviation,) = numbers(rf"max \|u - u_Ghia\| / U = {NUM}", out)
     assert deviation < 0.03                                # measured 0.0098 (0.0054 with 64 cells)
-    assert (tmp_path / "cavity.png").exists()
+    picture(tmp_path / "cavity.png")
 
 
 def test_rayleigh_benard(tmp_path):
@@ -101,14 +107,14 @@ def test_double_diffusive_wake(tmp_path):
     out = run(tmp_path, "double_diffusive_wake.py", "--time", "10", timeout=400)
     (drag,) = numbers(rf"drag coefficient {NUM}", out)
     assert 1.0 < drag < 1.7                                # measured 1.416
-    assert (tmp_path / "double_diffusive_wake.png").exists()
+    picture(tmp_path / "double_diffusive_wake.png")
 
 
 def test_kelvin_helmholtz(tmp_path):
     out = run(tmp_path, "kelvin_helmholtz.py", "--time", "40", timeout=400)
     (rate,) = numbers(rf"growth rate {NUM}", out)
     assert 0.07 < rate < 0.11                              # measured 0.0857
-    assert (tmp_path / "kelvin_helmholtz.png").exists()
+    picture(tmp_path / "kelvin_helmholtz.png")
 
 
 def test_rayleigh_taylor(tmp_path):

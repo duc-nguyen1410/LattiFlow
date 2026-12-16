@@ -33,11 +33,16 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      # Syntax that only newer Pythons know: compile every script with an older one.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - run: python -m compileall -q python examples docs notebooks scripts
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      # scipy, vtk and matplotlib are optional: without them their tests are skipped.
-      - run: pip install numpy scipy nanobind pytest vtk matplotlib
+      # scipy, vtk, matplotlib and h5py are optional: without them their tests are skipped.
+      - run: pip install numpy scipy nanobind pytest vtk matplotlib h5py
       - id: compiler
         run: echo "version=$(g++ -dumpfullversion)" >> "$GITHUB_OUTPUT"
       # Kokkos is built once and kept: installed in ~/kokkos, OpenMP + Serial.

@@ -36,7 +36,7 @@ p.add_argument("--krylov", type=int, default=60)
 p.add_argument("--newton-iter", type=int, default=8)
 p.add_argument("--arnoldi", type=int, default=80, help="maximum Arnoldi steps (0: skip)")
 p.add_argument("--modes", type=int, default=1, help="leading modes to save (conjugates counted once)")
-p.add_argument("--device", default="gpu")
+p.add_argument("--device", default="auto")
 p.add_argument("--tag", default="", help="suffix of the output folder name")
 args = p.parse_args()
 

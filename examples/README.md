@@ -2,7 +2,8 @@
 
 One script per feature of Lattiflow. Run them from the repository root, after
 the [installation](../docs/getting-started/installation.md); the pictures
-need `matplotlib`.
+need `matplotlib`, the `ecs_*` examples and `adjoint_shape.py` need `scipy`,
+`long_run.py` needs `h5py`, and the GIFs need `pillow`.
 
 ```bash
 python examples/cavity.py

@@ -132,7 +132,7 @@ if Sh - 1.0 > 1e-3:
           f"(fingers need gamma < 1)")
 else:
     print("no fingers yet (run longer?)")
-print(f"largest speed {np.abs(sim["u"]).max():.3f} free-fall speeds")
+print(f"largest speed {np.abs(sim['u']).max():.3f} free-fall speeds")
 
 try:
     import matplotlib

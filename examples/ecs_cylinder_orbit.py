@@ -38,7 +38,7 @@ p.add_argument("--tol", type=float, default=1e-9, help="Newton tolerance, relati
 p.add_argument("--krylov", type=int, default=60)
 p.add_argument("--newton-iter", type=int, default=8)
 p.add_argument("--arnoldi", type=int, default=40, help="maximum Arnoldi steps (0: skip)")
-p.add_argument("--device", default="gpu")
+p.add_argument("--device", default="auto")
 p.add_argument("--state", help="results folder of an earlier run: skip steps 1-2, Floquet only")
 args = p.parse_args()
 
@@ -47,7 +47,7 @@ nu = U * D / args.re
 out = Path(f"cyl_orbit_D{D}")
 out.mkdir(exist_ok=True)
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s",
-                    handlers=[logging.FileHandler(out / "log.txt", "w"), logging.StreamHandler()])
+                    handlers=[logging.FileHandler(out / "log.txt", "a"), logging.StreamHandler()])
 log = logging.getLogger("orbit")
 
 # ---- geometry: nekecs domain, D cells per diameter (as ecs_cylinder.py) -------

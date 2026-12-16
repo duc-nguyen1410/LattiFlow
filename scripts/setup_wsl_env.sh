@@ -31,7 +31,7 @@ if ! conda env list | grep -qE "^${ENV_NAME}[[:space:]]"; then
   conda create -y -n "$ENV_NAME" -c conda-forge \
     cmake ninja make "gxx_linux-64=12" "gcc_linux-64=12" \
     $CUDA_PKGS \
-    "python=3.12" numpy nanobind scikit-build-core pip pytest matplotlib vtk-base
+    "python=3.12" numpy nanobind scikit-build-core pip pytest matplotlib scipy h5py pillow vtk-base
 fi
 # conda's activation scripts read unset variables, so relax -u around them.
 set +u

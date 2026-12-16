@@ -24,8 +24,8 @@ and K0, K1 the modified Bessel functions. With a longer path vortices form at
 the cylinder and the force differs from it.
 
 This example uses lattiflow.Solver in lattice units (lengths in cells, times
-in steps): moving bodies are not wrapped by lattiflow.Simulation yet. The
-cylinder is an immersed body: points on its surface push the fluid to the
+in steps); Simulation.add_geometry(velocity=...) does the same in physical
+units. The cylinder is an immersed body: points on its surface push the fluid to the
 velocity of the surface, and the body crosses the cells freely. The domain is
 a closed box, 10 D wide. --cells is the diameter in cells and --time the
 length of the run in periods 1 / f.
@@ -113,8 +113,9 @@ parts = -mass * omega * U * np.stack([np.cos(omega * t), np.sin(omega * t)], axi
 
 def bessel_k(n, s):
     """K_n(s) = integral of exp(-s cosh q) cosh(n q) over q > 0."""
+    trapezoid = getattr(np, "trapezoid", None) or np.trapz    # its name before NumPy 2
     q = np.linspace(0, 12, 20001)
-    return np.trapezoid(np.exp(-s * np.cosh(q)) * np.cosh(n * q), q)
+    return trapezoid(np.exp(-s * np.cosh(q)) * np.cosh(n * q), q)
 
 
 s = D / 2 * np.sqrt(1j * omega / nu)

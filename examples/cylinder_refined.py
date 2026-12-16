@@ -18,8 +18,9 @@ the same flow twice and compares the two:
 --levels is the resolution option: the coarse grid itself is fixed, because
 the refinement boxes are placed on its blocks of 16 x 16 cells.
 
-Each finer level halves the cell size and the time step, so the refined grid
-resolves the cylinder much better than the uniform grid with far fewer cells.
+Each finer level halves the cell size and the time step. With the default two
+levels the cells at the cylinder have the size of the uniform grid, with about
+two thirds of its cells; more levels resolve the cylinder better.
 
 This example uses lattiflow.Solver and lattiflow.RefinedSolver in lattice
 units (lengths in level-0 cells, times in level-0 steps, inflow 0.06 cells

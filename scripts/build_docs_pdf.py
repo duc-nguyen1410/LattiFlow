@@ -30,7 +30,7 @@ GUIDES = [g for g in ("docs/lbm-guide.md", "docs/multiphase-guide.md", "docs/col
                        "docs/mpi-guide.md", "docs/gpu-guide.md", "docs/boundaries/outflow-guide.md",
                        "docs/boundaries/boundary-guide.md",
                        "docs/refined-ibm-guide.md",
-                       "docs/units-guide.md", "docs/geometry-guide.md", "docs/source-sponge-guide.md",
+                       "docs/user-guide/equations.md", "docs/units-guide.md", "docs/geometry-guide.md", "docs/source-sponge-guide.md",
                        "docs/viz-guide.md",
                        "docs/user-guide/running.md", "docs/user-guide/preflight.md",
                        "docs/user-guide/checkpoint.md", "docs/user-guide/scalars.md",

@@ -20,7 +20,7 @@ from lattiflow import ecs
 p = argparse.ArgumentParser()
 p.add_argument("--H", type=int, default=32)
 p.add_argument("--ra", type=float, default=1900)
-p.add_argument("--device", default="gpu")
+p.add_argument("--device", default="auto")
 args = p.parse_args()
 H, nx, ny = args.H, 2 * args.H, args.H + 2
 

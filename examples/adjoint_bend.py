@@ -18,7 +18,8 @@ The quantity to make small is the dissipated power
 2. Optimization. The layout with 25 % fluid that dissipates least, found by
    lattiflow.optimize.topology_optimize (density filter, the interpolation of
    Borrvall & Petersson, method of moving asymptotes). The case is the pipe
-   bend of Borrvall & Petersson (2003) at a Reynolds number of about 1; the
+   bend of Borrvall & Petersson (2003) at a Reynolds number of about 0.4
+   (largest inlet speed, side of the box); the
    result is a pipe that runs almost straight from the inlet to the outlet.
    The parameter q of the interpolation goes from 0.01 to 0.1 at iteration
    30. The same layout is then rated with the new q, so the dissipation

@@ -48,7 +48,7 @@ X, Y = x[ix], y[iy]
 panels = [
     (w_b, "Steady wake (Newton), vorticity ωD/U", 3.0, "RdBu_r"),
     (w_m.real, f"Leading eigenmode, Re part: λ = {lam.real:+.4f} {lam.imag:+.4f}i (D/U)", 1.0, "PuOr_r"),
-    (w_m.imag, "Leading eigenmode, Im part (a quarter period later)", 1.0, "PuOr_r"),
+    (w_m.imag, "Leading eigenmode, Im part (a quarter period apart)", 1.0, "PuOr_r"),
 ]
 for ax, (w, title, vmax, cmap) in zip(axs, panels):
     c = ax.pcolormesh(X, Y, w.T, cmap=cmap, vmin=-vmax, vmax=vmax, shading="auto",
