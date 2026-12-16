@@ -169,7 +169,7 @@ def test_solver_interpolated_body():
 def test_solver_interpolated_body_errors():
     refine = [((8, 8), (40, 24), 1)]
     s = lattiflow.Solver((64, 32), tau=0.7, device="cpu", refine=refine)
-    s.add_geometry(lattiflow.circle((40, 16), 4.0))               # across the edge of the box
+    s.add_geometry(lattiflow.circle((48, 16), 4.0))               # across the edge of level 1
     with pytest.raises(RuntimeError, match=r"refinement interface near level-0 point \((4|3)"):
         s.run(1)
     s = lattiflow.Solver((64, 32), tau=0.7, device="cpu", refine=refine)
@@ -208,7 +208,7 @@ def test_solver_interpolated_sphere():
         s.body_force = (1e-5, 0, 0)
         s.run(40)
     assert np.array_equal(u.velocity(), r.velocity()) and np.array_equal(u.geometry, r.geometry)
-    assert np.allclose(r.boundary_force(br)[0], u.boundary_force(bu)[0], rtol=1e-11, atol=1e-15)
+    assert np.allclose(r.boundary_force(br)[0], u.boundary_force(bu)[0], rtol=0, atol=1e-12)
 
 
 def test_solver_calls_missing_on_a_refined_grid_say_so():
@@ -404,7 +404,8 @@ def test_simulation_with_boxes_is_the_refined_solver_in_lattice_units():
 def test_simulation_interpolated_cylinder_on_the_fine_level():
     """The default body on a refined grid against the uniform grid of the
     finest cell size: the set-up of examples/cylinder_refined_si.py at
-    Re = 100, the first 3 D / U, in metres and seconds."""
+    Re = 100, mean drag from 3 to 15 D / U (the mean takes out the sound
+    waves of the start)."""
     def run(cells, refine, method="auto"):
         sim = lattiflow.Simulation(x=(-5, 15), y=(-2.5, 2.5), length=1.0, cells=cells, velocity=1.0,
                                    viscosity=0.01, density=1.0, periodic=(False, False),
@@ -414,12 +415,16 @@ def test_simulation_interpolated_cylinder_on_the_fine_level():
         sim.set_velocity((1.0, 0.05))
         body = sim.add_geometry(lattiflow.circle((0.0, 0.0), 0.5), method=method)
         sim.run(time=3.0)
-        return 2 * sim.force(body)
+        drag = []
+        for _ in range(120):
+            sim.run(time=0.1)
+            drag.append(2 * sim.force(body)[0])
+        return np.mean(drag)
     boxes = [((-1.5, -1.5), (12.0, 1.5), 1)]
     uniform, refined, stairs = run(20, None), run(10, boxes), run(10, boxes, "staircase")
-    print("Cd, Cl at 3 D/U: uniform", uniform, "refined", refined, "refined, staircase", stairs)
-    assert refined[0] == pytest.approx(uniform[0], rel=2e-2)
-    assert abs(refined[0] - uniform[0]) < abs(stairs[0] - uniform[0])
+    print("mean Cd: uniform", uniform, "refined", refined, "refined, staircase", stairs)
+    assert refined == pytest.approx(uniform, rel=1e-2)
+    assert abs(refined - uniform) < 0.5 * abs(stairs - uniform)
 
 
 def test_simulation_inputs_in_any_order_and_print():

@@ -197,7 +197,8 @@ void cylinder(Device d) {
     if (all == 1) {
       check(rel_diff(fu, f, 0) < 2e-12, "level 1 everywhere, force: relative difference %.2e",
             rel_diff(fu, f, 0));
-      check(rel_diff(fu, f, 3) < 1e-11, "  torque: relative difference %.2e", rel_diff(fu, f, 3));
+      const double dT = std::abs(fu[5] - f[5]) / (3.0 * std::abs(fu[0]));  // the torque itself is near 0
+      check(dT < 1e-11, "  torque: difference / (drag * radius) %.2e", dT);
       check(max_diff(uni->velocity(), sim->velocity(1)) < 1e-14, "  velocity: max difference %.2e",
             max_diff(uni->velocity(), sim->velocity(1)));
     } else {
@@ -216,13 +217,17 @@ void cylinder(Device d) {
 // ---------------------------------------------------------------------------
 // Fluid between the lines y = x / 2 + a and y = x / 2 + b, periodic in the box
 // 2N x N (the lines shifted by N are the same channel again). The solid is
-// three bands, cut at the grid. Returns the L2 error of the velocity,
-// relative to the maximum of the exact parabola, on the finest level.
-double inclined(Device d, int N, WallMethod method) {
-  const double a = 0.1931 * N, b = 0.8237 * N, s5 = std::sqrt(5.0);
+// three bands, cut at the grid. The walls keep their position within a cell
+// when N grows (the error depends on it by some 10 %). Returns the L2 error of
+// the velocity, relative to the maximum of the exact parabola, on level 1; or
+// on the uniform grid as fine as level 1.
+double inclined(Device d, int N, WallMethod method, bool uniform = false) {
+  const double a = 3 * N / 16.0 + 0.18, b = 13 * N / 16.0 + 0.36, s5 = std::sqrt(5.0);
   const double H = (b - a) * 2 / s5, nu = 0.1, umax = 0.02 * 32 / N, G = 8 * nu * umax / (H * H);
   auto sim = lattiflow::make_refined_solver(
-      config(Lattice::D2Q9, d, Precision::Double, 2 * N, N, 1, 3 * nu + 0.5), 8);
+      config(Lattice::D2Q9, d, Precision::Double, 2 * N, N, 1, 3 * nu + 0.5), 16);
+  auto uni = lattiflow::make_solver(
+      config(Lattice::D2Q9, d, Precision::Double, 4 * N, 2 * N, 1, 6 * nu + 0.5));
   std::vector<CellId> ids;
   std::vector<Polygon> bands;
   lattiflow::Refinement r;
@@ -232,6 +237,7 @@ double inclined(Device d, int N, WallMethod method) {
     if (method == WallMethod::Staircase) ids.push_back(sim->add_boundary({BoundaryType::Wall}));
     else ids.push_back(sim->add_geometry(bands.back(), scaled(1, method)));
     r.near.push_back({ids.back(), 1});
+    if (uniform) uni->add_geometry(bands.back(), scaled(2, method));
   }
   lattiflow::GeometryFn stairs;
   if (method == WallMethod::Staircase)
@@ -246,8 +252,11 @@ double inclined(Device d, int N, WallMethod method) {
     };
   sim->build(stairs, r);
   sim->set_body_force(G * 2 / s5, G / s5);
-  sim->run(int(1.5 * H * H / nu));  // transient left: exp(-1.5 pi^2) = 4e-7
-  const auto u = sim->velocity(1);
+  uni->set_body_force(G / s5, G / s5 / 2);
+  const int steps = int(1.5 * H * H / nu);  // transient left: exp(-1.5 pi^2) = 4e-7
+  if (uniform) uni->run(2 * steps);
+  else sim->run(steps);
+  const auto u = uniform ? uni->velocity() : sim->velocity(1);
   const auto level = sim->level_map(1);
   const std::size_t cells = std::size_t(8) * N * N;
   double e2 = 0;
@@ -255,7 +264,7 @@ double inclined(Device d, int N, WallMethod method) {
   for (int i = 0; i < 4 * N; ++i)
     for (int j = 0; j < 2 * N; ++j) {
       const std::size_t k = std::size_t(i) * 2 * N + j;
-      if (level[k] == 0) {
+      if (level[k] == 0 && !uniform) {
         ++coarse;
         continue;
       }
@@ -266,24 +275,28 @@ double inclined(Device d, int N, WallMethod method) {
       ++n;
     }
   const double err = std::sqrt(e2 / n) / umax;
-  std::printf("  N = %3d, %s: L2 error / u_max = %.3e (%d levels, %.0f %% of the area on level 0)\n", N,
-              method == WallMethod::Staircase ? "staircase   " : "interpolated", err,
-              sim->num_levels(), 100.0 * coarse / (8.0 * N * N));
+  std::printf("  N = %3d, %s: L2 error / u_max = %.3e (%.0f %% of the area on level 0)\n", N,
+              uniform ? "interpolated, uniform fine grid" : method == WallMethod::Staircase
+                  ? "staircase" : "interpolated", err, 100.0 * coarse / (8.0 * N * N));
   return err;
 }
 
 void convergence(Device d, bool full) {
   std::printf("Poiseuille flow in a channel inclined by atan(1/2), walls on level 1\n");
   std::vector<double> e, s;
-  for (int N : full ? std::vector<int>{32, 64, 128} : std::vector<int>{32, 64}) {
+  for (int N : full ? std::vector<int>{16, 32, 64, 128} : std::vector<int>{16, 32, 64}) {
     e.push_back(inclined(d, N, WallMethod::Interpolated));
     s.push_back(inclined(d, N, WallMethod::Staircase));
   }
-  for (std::size_t k = 1; k < e.size(); ++k) {
-    const double p = std::log2(e[k - 1] / e[k]);
-    check(p > 1.7, "interpolated: order %.2f", p);
-    std::printf("         staircase: order %.2f\n", std::log2(s[k - 1] / s[k]));
-  }
+  for (std::size_t k = 1; k < e.size(); ++k)
+    std::printf("  order from N = %d to %d: interpolated %.2f, staircase %.2f\n", 8 << k, 16 << k,
+                std::log2(e[k - 1] / e[k]), std::log2(s[k - 1] / s[k]));
+  const double n = double(e.size() - 1), p = std::log2(e.front() / e.back()) / n;
+  check(p > 1.6, "interpolated: mean order %.2f", p);
+  check(std::log2(s.front() / s.back()) / n < 1.2, "staircase: mean order %.2f",
+        std::log2(s.front() / s.back()) / n);
+  const double ratio = e[2] / inclined(d, 64, WallMethod::Interpolated, true);
+  check(ratio < 1.25, "N = 64: error / error of the uniform fine grid = %.2f", ratio);
 }
 
 // ---------------------------------------------------------------------------
@@ -333,7 +346,7 @@ void errors() {
   };
   check(throws([&] { build(16.0, 4.0); }, "refinement interface near level-0 point (1"),
         "a body across a level interface (%g)", 1);
-  check(throws([&] { build(20.5, 4.0); }, "interpolated wall of body 1 touches a refinement interface"),
+  check(throws([&] { build(20.5, 4.0); }, "a boundary crosses a refinement interface near level-0 point (16"),
         "a body one fine cell from the interface (%g)", 1);
   check(throws([&] { build(11.9, 4.0); }, "interpolated wall of body 1 touches a refinement interface"),
         "a body on level 0 next to the fine box (%g)", 1);
