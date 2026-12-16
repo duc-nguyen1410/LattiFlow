@@ -117,7 +117,7 @@ sheds push across the stream. Prints the amplitude A/D and the frequency
 ratio f/f_n: 0.43 and 0.95 for the default (12 cells per diameter, 60 D/U).
 The third command is the finer and longer run; the fourth is the same run on a
 refined grid, with these cells around the cylinder only. A sweep over the reduced
-velocity is in [docs/viv](../viv/README.md). `Solver`. Run time: 30 s.
+velocity is in [docs/viv](../viv/README.md). `Simulation`, dimensionless. Run time: 30 s.
 
 ```bash
 python examples/viv_cylinder.py
@@ -613,10 +613,13 @@ Source: [examples/ecs_onset.py](../../examples/ecs_onset.py)
 
 The steady wake of a cylinder at Re = 100 by Newton–Krylov and its leading
 eigenvalues by Arnoldi (about 7 min on a GPU with CuPy); the second script
-draws the figure from the run's output. `Solver`.
+draws the figure from the run's output. `--refine 1` puts the fine cells only
+around the cylinder and its wake ([ECS guide, §4.7](../ecs-guide.md#47-validation)).
+`Solver`.
 
 ```bash
 python examples/ecs_cylinder.py --diameter 20 --modes 10
+python examples/ecs_cylinder.py --diameter 32 --refine 1 --period 2
 python examples/ecs_cylinder_mode.py --D 20
 ```
 :::{card-footer}

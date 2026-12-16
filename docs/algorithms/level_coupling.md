@@ -17,7 +17,12 @@ populations on the other side.
 | `StoreMoments` | kernel: pulls the pre-collision state of every interface cell (`mom_cells`) from the post-collision populations and writes its record into `mom_new`; boundary cells get rest-state records |
 
 Each level keeps two record arrays, `mom_old` (time t) and `mom_new`
-(t + Δt), so a finer level can interpolate in time.
+(t + Δt), so a finer level can interpolate in time. Between two level-0 steps
+`mom_new` is part of the state: it holds moments from before the last
+collision, which the populations no longer contain, and `mom_old` is
+overwritten at the next step. `interface_cells(level)`,
+`interface_records(level)` and `set_interface_records(values, level)` read and
+set it for the fluid cells; `set_populations` alone derives it anew.
 
 ## Rebuilding populations: `rebuild()`
 

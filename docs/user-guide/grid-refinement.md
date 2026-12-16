@@ -256,7 +256,8 @@ bit (`python/tests/test_simulation_refined.py`).
 | `device_array(name)` | differs in form: `device_array(name, level)`, one level at a time |
 | derived fields (`vorticity`, `derived`, ...), reductions, `nusselt`, time averages, spectra | same, on the uniform grid of the finest level or of `level=`. Not yet: `device=True`, `method="moments"`, averages of a derived field |
 | `monitor` | same |
-| phase field (`add_phase_field`, ...), adjoint and tangent calls, `lattiflow.ecs`, MPI | not yet |
+| `lattiflow.ecs`: `FlowMap`, `newton`, `stability`, `continuation` | same, one step is a step of level 0 ([what the state holds](../ecs-guide.md#26-refined-grids)). Not yet: `tangent`, `vector_jacobian`, `optimal_perturbation` |
+| phase field (`add_phase_field`, ...), adjoint and tangent calls, MPI | not yet |
 
 A call marked "not yet" raises `NotImplementedError` with the text
 "Solver.<name> is not available on a refined grid yet".
@@ -556,7 +557,7 @@ grid of the finest level, or of `level=...`):
 
 Not yet on refined grids:
 
-- MPI, two-phase flow, the adjoint solvers and `lattiflow.ecs`.
+- MPI, two-phase flow and the adjoint solvers.
 
 The two tables above list the same per input of `Simulation` and of
 `Solver`.

@@ -48,6 +48,20 @@ All notable changes to Lattiflow are listed here. The format follows
   (2D: per metre of depth). `examples/viv_cylinder.py` is written with it. Test:
   `python/tests/test_units_bodies.py`.
 - `Simulation.set_scalar` takes a function of position, as `set_velocity` does.
+- `lattiflow.ecs` on refined grids: `FlowMap` takes `Solver(..., refine=[...])` and `RefinedSolver`,
+  and `newton`, `stability` and `continuation` keep their arguments and results; one step is one
+  level-0 step. The state holds the cells that each level solves, weighted by volume, and the records
+  that the levels exchange, so that a restart equals the uninterrupted run. `stability` also leaves out
+  the odd-even modes of the finer levels (`FlowMap.fine_odd_even`). `shift` and `reflect` work where
+  the refinement has the symmetry. Not yet: `tangent`, `vector_jacobian`, `optimal_perturbation`, the
+  convective outlet.
+  Steady cylinder wake at Re = 100 (32 finest cells across it) on two levels against the uniform
+  grid: drag coefficient 1.1089 against 1.1088, leading eigenvalue 0.12532 ± 0.73342i against
+  0.12531 ± 0.73337i, with 29 % of the cells; Newton took 413 s against 1715 s.
+  `examples/ecs_cylinder.py` has `--refine`.
+  New on `RefinedSolver`: `interface_cells`, `interface_records`, `set_interface_records` (C++ and
+  Python), the part of the state that `populations` does not hold.
+  Tests: `python/tests/test_ecs_refined.py`, `tests/test_refined_state.cpp`.
 - Spring-mounted bodies on refined grids: `add_geometry(shape, spring=dict(...))` and
   `body_history(id)` of `RefinedSolver` and of `Solver(..., refine=[...])`, with the arguments, units
   (level-0 lattice units) and arrays of `Solver`; in C++ `GeometryOptions::spring` and

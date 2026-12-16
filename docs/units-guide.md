@@ -216,15 +216,15 @@ in m/s and `D` in m in place of `stiffness`, and the damping ratio
 
 ```python
 import numpy as np
-import lattiflow
+import lattiflow as lf
 
 # water at 1 cm/s past a cylinder of 10 mm that can move across the flow (Re = 100)
-sim = lattiflow.Simulation(x=(-0.05, 0.15), y=(-0.05, 0.05), length=0.01, cells=10,
-                           velocity=0.01, viscosity=1e-6, density=1000.0,
-                           periodic=(False, True))
+sim = lf.Simulation(x=(-0.05, 0.15), y=(-0.05, 0.05), ref_length=0.01, cells=10,
+                    ref_velocity=0.01, viscosity=1e-6, density=1000.0,
+                    periodic=(False, True))
 sim.set_boundary("x-", "velocity", velocity=(0.01, 0.0))
 sim.set_boundary("x+", "pressure")
-cylinder = sim.add_geometry(lattiflow.circle((0.0, 0.0), 0.005), method="ibm",
+cylinder = sim.add_geometry(lf.circle((0.0, 0.0), 0.005), method="ibm",
                             velocity=(0.0, 0.001),               # m/s, at the start
                             spring=dict(mass=0.8, stiffness=1.2,  # kg/m, N/m^2
                                         damping_coefficient=0.0, dof="y"))
@@ -265,26 +265,26 @@ count.
 
 ```python
 import numpy as np
-import lattiflow
+import lattiflow as lf
 
 # water over a plate, driven to and fro with a period of 10 s (a Stokes layer)
 nu, U, omega = 1e-6, 0.01, 2 * np.pi / 10                        # m^2/s, m/s, 1/s
 delta = np.sqrt(2 * nu / omega)                                  # thickness of the layer, m
-sim = lattiflow.Simulation(x=(0, 2e-3), y=(0, 20e-3), length=20e-3, cells=40, velocity=U,
-                           viscosity=nu, density=1000.0, periodic=(True, False))
+sim = lf.Simulation(x=(0, 2e-3), y=(0, 20e-3), ref_length=20e-3, cells=40, ref_velocity=U,
+                    viscosity=nu, density=1000.0, periodic=(True, False))
 sim.set_boundary("y+", "free_slip")
 sim.set_body_force(acceleration=lambda t: (U * omega * np.cos(omega * t), 0.0))
 sim.set_velocity(lambda x, y: (U * np.exp(-y / delta) * np.sin(y / delta), 0.0))
 # a tracer released for 2 s, 5 mm above the plate (its unit per second)
-C = sim.add_scalar(diffusivity=1e-6,
-                   source=lambda x, y, t: (t < 2.0) * np.exp(-((y - 5e-3) / 1e-3) ** 2))
+sim.add_scalar(diffusivity=1e-6, name="C",
+               source=lambda x, y, t: (t < 2.0) * np.exp(-((y - 5e-3) / 1e-3) ** 2))
 sim.run(time=12.5)
 
 x, y = sim.coordinates()
 t = sim.time
 exact = U * (np.sin(omega * t) - np.exp(-y / delta) * np.sin(omega * t - y / delta))
-print(f"t = {t:.1f} s: velocity error {np.abs(sim.velocity()[0] - exact).max() / U:.1e} of U, "
-      f"tracer {sim.scalar(C).mean() * 20:.3f} (released: {2 * np.sqrt(np.pi):.3f})")
+print(f"t = {t:.1f} s: velocity error {np.abs(sim['u'][0] - exact).max() / U:.1e} of U, "
+      f"tracer {sim['C'].mean() * 20:.3f} (released: {2 * np.sqrt(np.pi):.3f})")
 ```
 
 ```text

@@ -276,6 +276,18 @@ void round_trip(Device d) {
   check(du < 1e-3, "100 more steps from the populations: velocity %.1e", du);
   check(dc < 1e-3, "100 more steps from the populations: scalar %.1e", dc);
 
+  // With the records of the interfaces the restart is exact.
+  const Vec f1 = a->populations(), h1 = a->populations(0);
+  const Vec r0 = a->interface_records(0), r1 = a->interface_records(1);
+  check(r0.size() == a->interface_cells(0).size() * 11 && !r0.empty() && !r1.empty(),
+        "interface records of level 0: %.0f", double(r0.size()));
+  b->set_populations(f1), b->set_populations(h1, 0);
+  b->set_interface_records(0, r0), b->set_interface_records(1, r1);
+  a->run(7), b->run(7);
+  const double df = std::max(rel_diff(b->populations(), a->populations()),
+                             rel_diff(b->populations(0), a->populations(0)));
+  check(df < 1e-13, "7 more steps from populations and records: %.1e", df);
+
   // arrays on the level-0 grid: the value of the level-0 cell in every fine cell
   const std::size_t m = std::size_t(n) * n;
   Vec rho(m), u(2 * m);

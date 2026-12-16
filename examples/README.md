@@ -49,7 +49,7 @@ made for a GPU. "Check" is the number the script prints next to a reference.
 | **Bodies and forces** | | | | |
 | Body with an interpolated wall, force on it | [cylinder.py](cylinder.py) | `Simulation`, dimensionless | 4 min | as above |
 | Immersed boundary, body at rest or towed | [cylinder_refined_ibm.py](cylinder_refined_ibm.py) (`--moving`) | `RefinedSolver` | 55 s | drag, lift and Strouhal number (printed) |
-| Spring-mounted body | [viv_cylinder.py](viv_cylinder.py) | `Solver` | 30 s | amplitude and frequency ratio (printed; the sweep is in [docs/viv](../docs/viv/README.md)) |
+| Spring-mounted body | [viv_cylinder.py](viv_cylinder.py) | `Simulation`, dimensionless | 30 s | amplitude and frequency ratio (printed; the sweep is in [docs/viv](../docs/viv/README.md)) |
 | Body that moves as prescribed | [oscillating_cylinder.py](oscillating_cylinder.py) | `Solver` | 20 s | added mass 1.58 and friction 0.569 against Stokes' 1.506 and 0.566 |
 | Body from an STL file in 3D | [stl_body.py](stl_body.py) | `Simulation`, dimensionless | 75 s | drag coefficient from the surface and from the momentum balance: 1.341 and 1.350 |
 | **Scalars and buoyancy** | | | | |
@@ -96,7 +96,7 @@ made for a GPU. "Check" is the number the script prints next to a reference.
 | **Exact coherent structures** | | | | |
 | Newton and Arnoldi on a steady state | [ecs_onset.py](ecs_onset.py) | `Solver` | 3 s | growth rate changes sign between Ra 1500 and 1900 |
 | The same with more Rayleigh numbers, and the convection roll | [ecs_rbc_validation.py](ecs_rbc_validation.py), [ecs_rbc_mode.py](ecs_rbc_mode.py) | `Solver` | GPU | critical Rayleigh number |
-| Steady cylinder wake and its eigenmodes | [ecs_cylinder.py](ecs_cylinder.py), [ecs_cylinder_mode.py](ecs_cylinder_mode.py), [ecs_cylinder_modes.py](ecs_cylinder_modes.py) | `Solver` | GPU | |
+| Steady cylinder wake and its eigenmodes | [ecs_cylinder.py](ecs_cylinder.py), [ecs_cylinder_mode.py](ecs_cylinder_mode.py), [ecs_cylinder_modes.py](ecs_cylinder_modes.py) | `Solver`, `RefinedSolver` (`ecs_cylinder.py --refine`) | GPU | |
 | Periodic orbit and Floquet multipliers | [ecs_cylinder_orbit.py](ecs_cylinder_orbit.py) | `Solver` | GPU | period against a reference code |
 | Continuation in a parameter | none yet (script [docs/ecs/cylinder_branches.py](../docs/ecs/cylinder_branches.py)) | | | |
 
