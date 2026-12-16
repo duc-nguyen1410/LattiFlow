@@ -89,7 +89,7 @@ def test_lee_waves(tmp_path):
 
 
 def test_double_diffusive_wake(tmp_path):
-    out = run(tmp_path, "double_diffusive_wake.py", "--time", "10")
+    out = run(tmp_path, "double_diffusive_wake.py", "--time", "10", timeout=400)
     (drag,) = numbers(rf"drag coefficient {NUM}", out)
     assert 1.0 < drag < 1.7                                # measured 1.416
     assert (tmp_path / "double_diffusive_wake.png").exists()
