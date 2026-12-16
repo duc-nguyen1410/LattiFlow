@@ -1813,6 +1813,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
       throw std::out_of_range("lattiflow::level_box: level " + std::to_string(L) + " out of range");
     const Level& l = levels_[L];
     LevelBox box;
+    if (l.coords.empty()) return box;  // refined everywhere
     std::array<int, 3> hi{0, 0, 0};
     box.lo = {INT_MAX, INT_MAX, D == 3 ? INT_MAX : 0};
     for (const auto& c : l.coords)

@@ -379,8 +379,8 @@ class VtkSeries:
 
     fields: any of "density", "velocity", "pressure" (= (rho - 1) / 3), "cell_id",
         "scalar" (written only when the solver has a scalar).
-    extra: derived fields by name (:meth:`Solver.write_vtk`).
 
+    extra: derived fields by name (:meth:`Solver.write_vtk`).
     precision: "single" (Float32, default) or "double".
     spacing, origin: grid placement (scalar or per axis); dt: time per lattice step.
     """
@@ -2471,6 +2471,7 @@ class RefinedSolver:
         _load_checkpoint(self, path)
 
     def _grid(self, level):
+        self._ready()
         level = self.num_levels - 1 if level is None else int(level)
         return level, tuple(n << level for n in self.shape)
 
@@ -2823,7 +2824,7 @@ class _LevelGrid(Solver):
 
     def __init__(self, sim, level):
         self._level, self.shape = sim._grid(level)
-        self.dim, self.viscosity = sim.dim, sim.viscosity
+        self.dim, self.viscosity, self._sim = sim.dim, sim.viscosity, sim
         self._c = _LevelCore(sim._c, self._level)
 
     def _field(self, field):
@@ -2831,8 +2832,12 @@ class _LevelGrid(Solver):
 
     @property
     def geometry(self):
-        """0 in the fluid cells of this grid, 1 elsewhere."""
-        return (self.derived("value", _np.ones(self.shape)) == 0.0).astype(_np.uint8)
+        """1 in the boundary cells of this grid, 0 elsewhere. A cell that
+        covers finer cells is a boundary cell if they all are."""
+        ids = self._sim._cell_ids()
+        m = 1 << (self._sim.num_levels - 1 - self._level)
+        wall = ((ids > 0) & (ids < 128)).reshape([k for n in self.shape for k in (n, m)])
+        return wall.all(axis=tuple(range(1, 2 * self.dim, 2))).astype(_np.uint8)
 
     def scalar(self, i=0):
         return self.derived("value", f"scalar:{int(i)}")

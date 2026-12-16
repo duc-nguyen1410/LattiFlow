@@ -142,10 +142,12 @@ const lattiflow::ScalarFn kOne = [](std::size_t n, const double*, const double*,
                                     double* v) { std::fill(v, v + n, 1.0); };
 
 // Largest error of the vorticity over the cells of one level, relative to the
-// largest vorticity, away from the interface and within 2 cells of it.
+// largest vorticity, within N / 32 of the interface (the same strip on every grid)
+// and outside it.
 void vorticity_error(const lattiflow::RefinedSolver& s, int L, double k, double w0, double& inside,
                      double& edge) {
   const int n = s.config().nx << L;
+  const int m = n / 32;
   const double h = 1.0 / (1 << L);
   const Vec w = s.derived("vorticity", L).values;
   const auto level = s.level_map(L);
@@ -154,8 +156,8 @@ void vorticity_error(const lattiflow::RefinedSolver& s, int L, double k, double 
     for (int j = 0; j < n; ++j) {
       if (level[std::size_t(i) * n + j] != L) continue;
       bool near = false;
-      for (int a = -2; a <= 2; ++a)
-        for (int b = -2; b <= 2; ++b)
+      for (int a = -m; a <= m; ++a)
+        for (int b = -m; b <= m; ++b)
           near |= level[std::size_t((i + a + n) % n) * n + (j + b + n) % n] != L;
       const double x = (i + 0.5) * h, y = (j + 0.5) * h;
       const double e = std::abs(w[std::size_t(i) * n + j] / w0 - std::sin(k * x) * std::sin(k * y));

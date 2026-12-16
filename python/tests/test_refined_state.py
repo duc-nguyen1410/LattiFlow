@@ -10,7 +10,7 @@ import pytest
 
 import lattiflow
 
-BOX = [((8, 8), (24, 24), 1)]
+BOX = [((0, 0), (16, 16), 1)]      # one of the four 16 x 16 blocks of level 0
 X, Y = np.meshgrid(np.arange(32) + 0.5, np.arange(32) + 0.5, indexing="ij")
 K = 2 * np.pi / 32
 
@@ -136,17 +136,17 @@ def test_vtk_extra_fields(tmp_path):
     s = solver(BOX)
     s.set_fields(1.0, waves)
     s.run(5)
-    s.write_vtk(tmp_path / "flow", precision="double", extra=("vorticity", "grad:velocity"))
+    s.write_vtk(tmp_path / "flow", precision="double", extra=("vorticity", "strain_rate"))
     files = sorted((tmp_path / "flow").glob("*.vti"))
     assert len(files) == 2
     a = vti_arrays(files[0])                            # level 0: the whole domain
     owned = s.level_map(0).T.ravel() == 0
     w = np.where(owned, s.vorticity(level=0).T.ravel(), 0.0)
     assert np.array_equal(a["vorticity"][:, 0], w) and np.abs(w).max() > 1e-3
-    g = s.grad("velocity", level=0)
-    assert a["grad_velocity"].shape[1] == 9             # 2 x 2 padded to 3 x 3
-    assert np.array_equal(a["grad_velocity"][owned, 1], g[0, 1].T.ravel()[owned])
-    assert np.abs(a["grad_velocity"][:, 8]).max() == 0.0
+    g = s.strain_rate(level=0)
+    assert a["strain_rate"].shape[1] == 9               # 2 x 2 padded to 3 x 3
+    assert np.array_equal(a["strain_rate"][owned, 1], g[0, 1].T.ravel()[owned])
+    assert np.abs(a["strain_rate"][:, 8]).max() == 0.0
     b = vti_arrays(files[1])                            # level 1: the box of its blocks
     lo = [int(2 * min(c[k] for lv, c, _ in s.blocks if lv == 1)) for k in range(2)]
     n = int(round(len(b["vorticity"])**0.5))
@@ -158,6 +158,9 @@ def test_vtk_extra_fields(tmp_path):
     assert "q_criterion" in vti_arrays(sorted(tmp_path.glob("s*/*.vti"))[0])
     with pytest.raises(ValueError, match="no_such"):
         s.write_vtk(tmp_path / "bad", extra=("no_such",))
+    s = solver([((8, 8), (24, 24), 1)])                 # every block is refined: no level-0 file
+    s.write_vtk(tmp_path / "all")
+    assert [f.name for f in (tmp_path / "all").iterdir()] == ["level_1.vti"]
 
 
 def test_simulation_set_velocity_with_an_array():

@@ -7,6 +7,22 @@ All notable changes to Lattiflow are listed here. The format follows
 ## Unreleased (towards 0.3.0)
 
 ### Added
+- `RefinedSolver` has the derived fields, reductions, averages and statistics of `Solver`
+  (`vorticity`, `q_criterion`, `nusselt`, `mean`, `time_average`, `energy_spectrum`, ...) with the
+  same arguments plus `level=` (default: the uniform grid of the finest level). With `refine=[]`
+  they equal `Solver` to 3·10⁻¹³ of the largest value. Derivatives are second order inside every
+  level and first order in the cells next to an interface. Not on a refined grid:
+  `method="moments"`, `device=True` and averages of derived fields; the averages are not in a
+  checkpoint. Tests: `tests/test_refined_post.cpp`, `python/tests/test_refined_post.py`;
+  [docs/algorithms/refined_output.md](docs/algorithms/refined_output.md).
+- `RefinedSolver` has `set_fields`, `populations`, `set_populations`, `set_tau`,
+  `set_scalar_diffusivity`, `set_brinkman`, `brinkman` and `write_vtk(extra=...)` of `Solver`, and
+  `Simulation.set_velocity` takes an array on a refined grid (known issue 15). Arrays are on the
+  level-0 grid (`set_populations`: the finest grid), `tau`, diffusivity and `alpha` are the level-0
+  values. With `refine=[]` the runs equal `Solver` to 2·10⁻¹³. On two levels the viscosity measured
+  after `set_tau` is within 0.07 % and the drag of a Brinkman patch within 0.01 % of a fine uniform
+  grid. `set_brinkman` does not work with a sponge layer, porous zones or immersed bodies and is not
+  in a checkpoint. Tests: `tests/test_refined_state.cpp`, `python/tests/test_refined_state.py`.
 - `Simulation.add_scalar(..., background_gradient=None, source=None)`: the source of a scalar is
   given where the scalar is added, in your own units. `source` is the amount created per unit
   time, a number or an array with a value per cell. `background_gradient=G` makes the scalar the
@@ -180,6 +196,11 @@ All notable changes to Lattiflow are listed here. The format follows
     every frame. `adjoint_bend.py --gif` animates the optimization, one frame per iteration. It needs matplotlib and Pillow. The examples page shows these animations.
 
 ### Fixed
+- `RefinedSolver.set_uniform` left the buoyancy force out of the initial populations: with gravity
+  set before it, the first velocities differed from `Solver` by half a step of that force.
+- `RefinedSolver`: `velocity(0)` and the other getters with a `level` before the first step raised
+  "call build() first" with `refine=` in the constructor; they create the blocks now.
+- `write_vtk` of a refined grid on which every level-0 block is refined ended with a memory error.
 - `examples/ecs_cylinder.py` uses 20 cells across the cylinder diameter by default (before: 8, which
   gave NaN during the warm-up at Re = 100). The plain command is now the validated case of the ECS guide.
 - Python: an `NpzSeries` of a `RefinedSolver` stored the coordinates `x`, `y` (`z`) of the level-0

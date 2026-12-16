@@ -11,7 +11,7 @@ import lattiflow
 from lattiflow import post
 
 N = 32
-BOX = [((8, 8), (24, 24), 1)]
+BOX = [((0, 0), (16, 16), 1)]      # one of the four 16 x 16 blocks of level 0
 
 
 def convection(refine, steps=60):
@@ -96,7 +96,9 @@ CALLS = {
 def test_every_call_without_boxes_equals_the_uniform_solver():
     u, r = convection(None), convection([])
     assert u.averaging_samples == r.averaging_samples == 10
-    bad = [name for name, call in CALLS.items() if not same(call(r), call(u))]
+    # (the buoyancy flux is a mean of values of both signs: round-off of the larger terms)
+    bad = [name for name, call in CALLS.items()
+           if not same(call(r), call(u), 1e-11 if name == "buoyancy_flux" else 1e-12)]
     assert bad == []
     for name in CALLS:              # the same arguments, plus level=
         a = inspect.signature(getattr(lattiflow.Solver, name)).parameters

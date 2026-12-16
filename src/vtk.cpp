@@ -306,6 +306,7 @@ std::string write_vtk(const RefinedSolver& solver, const std::string& path_in,
     << "  <vtkMultiBlockDataSet>\n";
   for (int L = 0; L < solver.num_levels(); ++L) {
     const LevelBox box = solver.level_box(L);
+    if (box.owned.empty()) continue;  // no block of this level
     const std::vector<Array> arrays = opt.single_precision
                                           ? collect_level<float>(solver, L, box, opt)
                                           : collect_level<double>(solver, L, box, opt);

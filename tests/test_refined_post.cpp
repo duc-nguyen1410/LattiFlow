@@ -124,9 +124,17 @@ void matches_regular(Lattice l, Device d) {
       {"vorticity", "avg:velocity"}};
   fields.push_back(is3d ? std::pair<std::string, std::string>{"lambda2", ""}
                         : std::pair<std::string, std::string>{"stream_function", ""});
+  // a ratio of small differences where the fluid rests: the same velocity for both
+  std::vector<double> u = reg->velocity();
+  lattiflow::DeviceArray same_u;
+  same_u.data = u.data();
+  same_u.shape = {cfg.lattice == Lattice::D2Q9 ? 2 : 3, nx, ny, nz};
+  same_u.strides = {std::int64_t(nx) * ny * nz, std::int64_t(ny) * nz, nz, 1};
+  same_u.bits = 64;
   double worst = 0;
   for (const auto& [q, f] : fields) {
-    const auto a = ref->derived(q, 0, FieldRef(f), o), b = reg->derived(q, FieldRef(f), o);
+    const FieldRef field = q == "liutex_omega" ? FieldRef(same_u) : FieldRef(f);
+    const auto a = ref->derived(q, 0, field, o), b = reg->derived(q, field, o);
     const double e = a.shape == b.shape ? rel_diff(a.values, b.values) : INFINITY;
     if (!(e < 1e-12) || max_abs(b.values) == 0.0)
       check(false, (q + "(" + f + "): relative difference %.2e, or all zero").c_str(), e);
@@ -358,7 +366,7 @@ void errors(Device d) {
   sim->build({}, {});
   check(throws([&] { sim->derived("vorticity", 99); }, "level"), "level 99 (%.0f)", 1);
   check(throws([&] { sim->derived("no_such", 0); }, "no_such"), "unknown quantity (%.0f)", 1);
-  check(throws([&] { sim->derived("value", 0, FieldRef("scalar:0")); }, "out of range"),
+  check(throws([&] { sim->derived("value", 0, FieldRef("scalar:0")); }, "add_scalar"),
         "a scalar that does not exist (%.0f)", 1);
   PostOptions moments;
   moments.method = "moments";
