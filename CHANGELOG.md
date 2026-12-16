@@ -7,6 +7,14 @@ All notable changes to Lattiflow are listed here. The format follows
 ## Unreleased (towards 0.3.0)
 
 ### Added
+- Names for the fields of a `Simulation`: `add_scalar(kappa, name="T")`, then `sim["T"]`, and
+  `sim["u"]`, `sim["p"]`, `sim["rho"]` for velocity, pressure and density. Every call that takes a
+  scalar takes the name: `set_boundary("y-", "wall", scalar={"T": 1.0, "S": 0.0})`, `set_scalar`,
+  `scalar`, `add_noise`, `set_scalar_source`, `set_sponge`. The numbers of the scalars work as
+  before. The examples with scalars use names. Test: `python/tests/test_field_names.py`.
+- Page "Equations and their terms" in the user guide: every term and every boundary condition with
+  the call that sets it, in pictures and tables, and which models take your own units and refined
+  grids. Pictures of the same kind for two-phase flow, porous media, optimization and steady states.
 - Spring-mounted bodies on refined grids: `add_geometry(shape, spring=dict(...))` and
   `body_history(id)` of `RefinedSolver` and of `Solver(..., refine=[...])`, with the arguments, units
   (level-0 lattice units) and arrays of `Solver`; in C++ `GeometryOptions::spring` and
@@ -32,7 +40,8 @@ All notable changes to Lattiflow are listed here. The format follows
   `tests/test_refined_sources.cpp`, `tests/test_mpi.cpp`.
 - `Simulation.add_noise(velocity=, scalars=, seed=)`: random noise on top of the start, so that an
   instability can grow; sizes in the units of the run, velocity noise without divergence, the same
-  noise with and without `refine=`. Test: `python/tests/test_add_noise.py`.
+  noise with and without `refine=`. Test: `python/tests/test_add_noise.py`. The convection and
+  salt finger examples use it; their printed numbers changed with the start.
 - New example `examples/kelvin_helmholtz.py`: billow of a stratified shear layer, with the grid
   refined around the layer, and a chaotic case with several waves.
 - New example `examples/double_diffusive_wake.py`: wake of a cylinder in a background of heat and
@@ -68,7 +77,7 @@ All notable changes to Lattiflow are listed here. The format follows
   `examples/lee_waves.py` is written this way and prints the same numbers as before (wavelength
   2.910 D, residual velocities 1.6·10⁻³ and 8.6·10⁻⁴; with `--cells 32` 2.904 D); new example
   `examples/salt_fingers_gradient.py`: salt fingers in uniform gradients in a doubly periodic
-  box (growth rate 0.0891 U / H, flux ratio 0.76).
+  box (growth rate 0.0871 U / H, flux ratio 0.82).
 - Refined grids are set up with the inputs of a uniform grid plus one argument, `refine=`: a list
   of boxes `(lower corner, upper corner, level)`. The same script without `refine=` is the uniform
   run. Guide: [docs/user-guide/grid-refinement.md](docs/user-guide/grid-refinement.md), with the

@@ -32,9 +32,11 @@ Prints the growth rate of the fingers (from the vertical velocity while it
 is small) and the flux ratio gamma = R <v T'> / <v S'> of the growing
 fingers: the potential energy that the heat carried by the fingers takes up
 over the potential energy that their salt releases, below 1 for fingers.
-The default prints 0.0891 U / H and 0.761 and takes about 45 s on 8 CPU
-threads. The repository holds no reference value for these numbers; they
-are measured values. Saves salt_fingers_gradient.png (S' and the whole salinity); with
+The default prints 0.0871 U / H and 0.823 and takes about 45 s on 8 CPU
+threads. Linear theory
+gives 0.0947 for the fastest fingers (four pairs across the box), with gamma
+= 0.739; three pairs grow almost as fast (0.0942, gamma = 0.877), and the run
+starts with a mixture. Saves salt_fingers_gradient.png (S' and the whole salinity); with
 --gif PATH also an animation of S' over the whole run (50 frames; needs
 Pillow).
 """
@@ -71,22 +73,20 @@ sim = lattiflow.Simulation((2.0, 2.0), length=1.0, cells=args.cells, velocity=0.
                            periodic=(True, True),           # no walls
                            device=args.device, precision=args.precision)
 # The perturbations about the backgrounds T = y and S = y (gradient 1 along y).
-T = sim.add_scalar(kappa_T, buoyancy=(0.0, buoyancy_T), background_gradient=(0.0, 1.0))
-S = sim.add_scalar(kappa_S, buoyancy=(0.0, buoyancy_S), background_gradient=(0.0, 1.0))
+sim.add_scalar(kappa_T, buoyancy=(0.0, buoyancy_T), background_gradient=(0.0, 1.0), name="T")
+sim.add_scalar(kappa_S, buoyancy=(0.0, buoyancy_S), background_gradient=(0.0, 1.0), name="S")
 print(sim)
 print(f"Salt fingers in uniform gradients, Ra = {Ra:g}, Pr = {Pr:g}, Le = {Le:g}, density "
       f"ratio {R:g}: viscosity {nu:.5g}, diffusivities {kappa_T:.5g} and {kappa_S:.5g}")
 
 # Start: no perturbation except small noise in both fields.
-noise = 1e-3 * np.random.default_rng(1).standard_normal(sim.shape)
-sim.set_scalar(noise, T)
-sim.set_scalar(noise, S)
+sim.add_noise(scalars=1e-3)
 
 t, rms, gamma = [], [], []
 
 
 def record(run):
-    v, Tp, Sp = sim.velocity()[1], sim.scalar(T), sim.scalar(S)
+    v, Tp, Sp = sim["u"][1], sim["T"], sim["S"]
     t.append(sim.time)
     rms.append(np.sqrt((v * v).mean()))
     gamma.append(R * (v * Tp).mean() / (v * Sp).mean())     # flux ratio
@@ -96,7 +96,7 @@ run = runner.Runner(sim, stop_time=args.time)               # prints the progres
 run.add_callback(record, runner.EveryTime(5.0))
 frames = []                                                 # fields of S' for --gif
 if args.gif:
-    run.add_callback(lambda run: frames.append(sim.scalar(S)), runner.EveryTime(args.time / 50))
+    run.add_callback(lambda run: frames.append(sim["S"]), runner.EveryTime(args.time / 50))
 run.run()
 steps = sim.solver.time_step
 print(f"{steps} steps: {sim.solver.num_fluid_cells * steps / run.solver_seconds / 1e6:.0f} MLUPS "
@@ -120,8 +120,8 @@ except ImportError:
     print("matplotlib not installed; skipping the picture")
 else:
     fig, axes = plt.subplots(1, 2, figsize=(9, 4.4))
-    for ax, field, name in ((axes[0], sim.scalar(S), "S' (perturbation)"),
-                            (axes[1], sim.scalar(S, total=True), "S (background + perturbation)")):
+    for ax, field, name in ((axes[0], sim["S"], "S' (perturbation)"),
+                            (axes[1], sim.scalar("S", total=True), "S (background + perturbation)")):
         im = ax.imshow(field.T, origin="lower", extent=(0, 2, 0, 2), cmap="RdBu_r")
         ax.set_title(name), ax.set_xlabel("x / H")
         fig.colorbar(im, ax=ax, shrink=0.8)

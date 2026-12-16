@@ -84,15 +84,15 @@ boxes = [((-5.0, -5.0), (30.0, 5.0), 1),     # wake and waves: half the cell siz
 sim = lattiflow.Simulation(x=(-20, 40), y=(-20, 20), length=1.0, cells=args.cells, velocity=1.0,
                            viscosity=nu, density=1.0, periodic=(False, False),
                            refine=boxes[:args.levels], device=args.device, precision=args.precision)
-T = sim.add_scalar(kappa_T, buoyancy=(0.0, 1.0), background_gradient=(0.0, -G_T))
-S = sim.add_scalar(kappa_S, buoyancy=(0.0, -1.0), background_gradient=(0.0, -G_S))
-inlet = sim.set_boundary("x-", "velocity", velocity=(1.0, 0.0), scalar=[0.0, 0.0])
+sim.add_scalar(kappa_T, buoyancy=(0.0, 1.0), background_gradient=(0.0, -G_T), name="T")
+sim.add_scalar(kappa_S, buoyancy=(0.0, -1.0), background_gradient=(0.0, -G_S), name="S")
+inlet = sim.set_boundary("x-", "velocity", velocity=(1.0, 0.0), scalar={"T": 0.0, "S": 0.0})
 sim.set_boundary("x+", "outflow")
 sim.set_boundary("y-", "free_slip")
 sim.set_boundary("y+", "free_slip")
 cylinder = sim.add_geometry(lattiflow.circle(centre=(0.0, 0.0), radius=0.5))
 x, y = sim.coordinates(level=0)
-sim.set_scalar(0.1 * np.exp(-((x[:, None] + 3.0)**2 + (y[None, :] + 0.3)**2) / 0.5), T)
+sim.set_scalar(0.1 * np.exp(-((x[:, None] + 3.0)**2 + (y[None, :] + 0.3)**2) / 0.5), "T")
 print(sim)
 print(f"Double-diffusive wake, Re = {args.reynolds:g}, Pr = {args.prandtl:g}, tau = {args.tau:g}, "
       f"Ri = {args.richardson:g}, R_rho = {args.density_ratio:g}: {args.cells * 2**args.levels} cells "
@@ -115,7 +115,7 @@ for n in range(round(RAMP / dt)):
 sim.set_body_force(acceleration=(0.0, 0.0))
 # Sponges at the outlet, the bottom and the top: they pull the flow to (U, 0) and T', S' to 0.
 rate = sim.sponge_ramp({"x+": 8.0, "y-": 5.0, "y+": 5.0}, rate=1.0)
-sim.set_sponge(rate, velocity=(1.0, 0.0), scalars=[0.0, 0.0])
+sim.set_sponge(rate, velocity=(1.0, 0.0), scalars={"T": 0.0, "S": 0.0})
 
 history, frames = [], []
 run = runner.Runner(sim, stop_time=args.time)               # prints the progress lines
@@ -123,7 +123,7 @@ run.add_callback(lambda run: history.append((sim.time, *(2.0 * sim.force(cylinde
                  runner.EveryTime(0.1))
 if args.gif:
     film = min(28.0, args.time - RAMP)                       # the last 28 D / U: about four periods
-    run.add_callback(lambda run: sim.time > args.time - film and frames.append(sim.scalar(S, level=1)),
+    run.add_callback(lambda run: sim.time > args.time - film and frames.append(sim.scalar("S", level=1)),
                      runner.EveryTime(film / 40))
 run.run()
 
@@ -153,9 +153,9 @@ else:
     top = 1.5 * G_S                                          # colour range of S'
     fig, axes = plt.subplots(3, 1, figsize=(9, 8.6), sharex=True)
     for ax, field, limit, title in ((axes[0], vorticity, 2.0, "vorticity D / U"),
-                                    (axes[1], sim.scalar(T, level=1), top / args.density_ratio,
+                                    (axes[1], sim.scalar("T", level=1), top / args.density_ratio,
                                      "T' (as buoyancy, U^2 / D)"),
-                                    (axes[2], sim.scalar(S, level=1), top, "S' (as buoyancy, U^2 / D)")):
+                                    (axes[2], sim.scalar("S", level=1), top, "S' (as buoyancy, U^2 / D)")):
         im = ax.imshow(field.T, origin="lower", cmap="RdBu_r", vmin=-limit, vmax=limit, extent=ext)
         ax.add_patch(plt.Circle((0, 0), 0.5, color="0.3"))
         ax.set(xlim=(-3, 27), ylim=(-5, 5), ylabel="y / D")

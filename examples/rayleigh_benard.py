@@ -29,8 +29,8 @@ animation of the temperature over the whole run (50 frames; needs Pillow).
 
 The default (Ra = 1e5, 256 x 64 cells, 60 free-fall times) takes about 30 s
 on 8 CPU threads. At this Rayleigh number the flow in this box does not
-become steady: Nu changes in time, with a mean of 5.0 over the second half
-of the run. A finer run with an animation, for a GPU:
+become steady: Nu changes in time, with a mean of 5.2 over the second half
+of the run (4.6 to 5.2 with other noise at the start). A finer run with an animation, for a GPU:
 
     python examples/rayleigh_benard.py --cells 128 --device gpu --gif rayleigh_benard.gif
 
@@ -66,21 +66,21 @@ sim = lattiflow.Simulation((args.length, 1.0), length=1.0, cells=args.cells, vel
                            viscosity=nu, density=1.0,
                            periodic=(True, False),          # periodic in x, walls in y
                            device=args.device, precision=args.precision)
-T = sim.add_scalar(kappa, buoyancy=(0.0, 1.0), reference=0.5)   # the term (T - 1/2) e_y
+sim.add_scalar(kappa, buoyancy=(0.0, 1.0), reference=0.5, name="T")   # the term (T - 1/2) e_y
 sim.set_boundary("y-", "wall", scalar=1.0)                  # hot bottom wall
 sim.set_boundary("y+", "wall", scalar=0.0)                  # cold top wall
 print(sim)
 print(f"Rayleigh-Benard, Ra = {Ra:g}, Pr = {Pr:g}: viscosity {nu:.5g}, diffusivity {kappa:.5g}")
 
 # Start: the conduction profile T = 1 - y, with small noise so that convection can begin.
-x, y = sim.coordinates()
-noise = np.random.default_rng(1).standard_normal(sim.shape) * np.sin(np.pi * y)
-sim.set_scalar(1.0 - y + 1e-3 * noise, T)
+x, y = np.meshgrid(*sim.coordinates(), indexing="ij")
+sim.set_scalar(1.0 - y, "T")
+sim.add_noise(scalars=1e-3)
 
 
 def nusselt():
     """Nu = 1 + <v T> / kappa, the average over all fluid cells."""
-    return 1.0 + (sim.velocity()[1] * sim.scalar(T)).mean() / kappa
+    return 1.0 + (sim["u"][1] * sim["T"]).mean() / kappa
 
 
 t, nu_t = [], []
@@ -89,17 +89,17 @@ run.add_callback(lambda run: (t.append(sim.time), nu_t.append(nusselt())),
                  runner.EveryTime(0.5))
 frames = []                                                 # temperature fields for --gif
 if args.gif:
-    run.add_callback(lambda run: frames.append(sim.scalar(T)), runner.EveryTime(args.time / 50))
+    run.add_callback(lambda run: frames.append(sim["T"]), runner.EveryTime(args.time / 50))
 run.run()
 steps = sim.solver.time_step
 print(f"{steps} steps: {sim.solver.num_fluid_cells * steps / run.solver_seconds / 1e6:.0f} MLUPS "
       f"in the solver, {run.wall_seconds:.1f} s total")
 
 late = np.array(nu_t[len(nu_t) // 2:])                      # second half of the run
-wall = sim.solver.nusselt(T)["wall"]                        # from dT/dy at the two walls
+wall = sim.solver.nusselt(0)["wall"]                        # from dT/dy at the two walls
 print(f"Nusselt number Nu = {nusselt():.4f} (volume average), {wall:.4f} (at the walls); "
       f"second half of the run: mean {late.mean():.4f}, changes by {np.ptp(late):.1e}")
-print(f"largest speed {np.abs(sim.velocity()).max():.3f} free-fall speeds")
+print(f"largest speed {np.abs(sim["u"]).max():.3f} free-fall speeds")
 
 try:
     import matplotlib
@@ -109,7 +109,7 @@ except ImportError:
     print("matplotlib not installed; skipping the picture")
 else:
     fig, ax = plt.subplots(figsize=(10, 2.9), constrained_layout=True)
-    im = ax.imshow(sim.scalar(T).T, origin="lower", cmap="RdBu_r", vmin=0, vmax=1,
+    im = ax.imshow(sim["T"].T, origin="lower", cmap="RdBu_r", vmin=0, vmax=1,
                    extent=(0, args.length, 0, 1))
     ax.set_title(f"Rayleigh-Bénard convection, Ra = {Ra:g}, Pr = {Pr:g}: temperature "
                  f"(Nu = {nusselt():.2f})")

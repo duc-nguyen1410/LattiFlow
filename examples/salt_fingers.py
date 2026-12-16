@@ -47,8 +47,8 @@ tests/test_convection.cpp.)
 
 Saves salt_fingers.png (salinity); with --gif PATH also an animation of the
 salinity over the whole run (50 frames; needs Pillow). The default (256 x 64 cells, 145
-free-fall times) takes about 40 s on 8 CPU threads and prints Nu = 1.08,
-Sh = 1.84 and gamma = 0.71 (averages over the second half; the fluxes still
+free-fall times) takes about 40 s on 8 CPU threads and prints Nu = 1.15,
+Sh = 2.53 and gamma = 0.79 (averages over the second half; the fluxes still
 change in time at the end). A finer run is `--cells 128` (512 x 128 cells, about 6 minutes on a CPU);
 with an animation, for a GPU:
 
@@ -87,37 +87,37 @@ sim = lattiflow.Simulation((args.length, 1.0), length=1.0, cells=args.cells, vel
                            viscosity=nu, density=1.0,
                            periodic=(True, False),          # periodic in x, walls in y
                            device=args.device, precision=args.precision)
-T = sim.add_scalar(kappa_T, buoyancy=(0.0, buoyancy_T), reference=0.5)
-S = sim.add_scalar(kappa_S, buoyancy=(0.0, buoyancy_S), reference=0.5)
-sim.set_boundary("y-", "wall", scalar=[0.0, 0.0])           # cold and fresh: [T, S]
-sim.set_boundary("y+", "wall", scalar=[1.0, 1.0])           # warm and salty
+sim.add_scalar(kappa_T, buoyancy=(0.0, buoyancy_T), reference=0.5, name="T")
+sim.add_scalar(kappa_S, buoyancy=(0.0, buoyancy_S), reference=0.5, name="S")
+sim.set_boundary("y-", "wall", scalar={"T": 0.0, "S": 0.0})    # cold and fresh
+sim.set_boundary("y+", "wall", scalar={"T": 1.0, "S": 1.0})    # warm and salty
 print(sim)
 print(f"Salt fingers, Ra = {Ra:g}, Pr = {Pr:g}, Le = {Le:g}, density ratio {R:g} "
       f"(Rayleigh number of the salt {Ra * Le / R:g}): viscosity {nu:.5g}, "
       f"diffusivities {kappa_T:.5g} and {kappa_S:.5g}")
 
 # Start: the diffusion profiles T = S = y, with small noise so that the fingers can begin.
-x, y = sim.coordinates()
-noise = np.random.default_rng(1).standard_normal(sim.shape) * np.sin(np.pi * y)
-sim.set_scalar(y + 1e-3 * noise, T)
-sim.set_scalar(y + 1e-3 * noise, S)
+x, y = np.meshgrid(*sim.coordinates(), indexing="ij")
+sim.set_scalar(y, "T")
+sim.set_scalar(y, "S")
+sim.add_noise(scalars=1e-3)
 
 t, nusselt, sherwood = [], [], []
 
 
 def record(run):
     """Nu and Sh from the averages over all fluid cells. Both fluxes point down."""
-    v = sim.velocity()[1]
+    v = sim["u"][1]
     t.append(sim.time)
-    nusselt.append(1.0 - (v * sim.scalar(T)).mean() / kappa_T)
-    sherwood.append(1.0 - (v * sim.scalar(S)).mean() / kappa_S)
+    nusselt.append(1.0 - (v * sim["T"]).mean() / kappa_T)
+    sherwood.append(1.0 - (v * sim["S"]).mean() / kappa_S)
 
 
 run = runner.Runner(sim, stop_time=args.time)               # prints the progress lines
 run.add_callback(record, runner.EveryTime(1.0))
 frames = []                                                 # salinity fields for --gif
 if args.gif:
-    run.add_callback(lambda run: frames.append(sim.scalar(S)), runner.EveryTime(args.time / 50))
+    run.add_callback(lambda run: frames.append(sim["S"]), runner.EveryTime(args.time / 50))
 run.run()
 steps = sim.solver.time_step
 print(f"{steps} steps: {sim.solver.num_fluid_cells * steps / run.solver_seconds / 1e6:.0f} MLUPS "
@@ -132,7 +132,7 @@ if Sh - 1.0 > 1e-3:
           f"(fingers need gamma < 1)")
 else:
     print("no fingers yet (run longer?)")
-print(f"largest speed {np.abs(sim.velocity()).max():.3f} free-fall speeds")
+print(f"largest speed {np.abs(sim["u"]).max():.3f} free-fall speeds")
 
 try:
     import matplotlib
@@ -142,7 +142,7 @@ except ImportError:
     print("matplotlib not installed; skipping the picture")
 else:
     fig, ax = plt.subplots(figsize=(10, 2.9), constrained_layout=True)
-    im = ax.imshow(sim.scalar(S).T, origin="lower", cmap="viridis", vmin=0, vmax=1,
+    im = ax.imshow(sim["S"].T, origin="lower", cmap="viridis", vmin=0, vmax=1,
                    extent=(0, args.length, 0, 1))
     ax.set_title(f"Salt fingers: salinity (warm salty water over cold fresh water, "
                  f"density ratio {R:g}, Le = {Le:g})")

@@ -80,7 +80,8 @@ t = 20.0: drag coefficient 1.757, lift coefficient -0.339
   they hold no fluid and change nothing in the flow. A periodic axis has no
   room for that: its number of coarse cells must be a multiple of 16, and the
   error message names the nearest size.
-- `sim.velocity()`, `sim.pressure()`, `sim.density()` and `sim.scalar(i)`
+- `sim.velocity()`, `sim.pressure()`, `sim.density()`, `sim.scalar(i)` and
+  `sim["T"]` (a scalar added with `name="T"`)
   return the field on the uniform grid of the finest level over the whole
   domain, and `sim.coordinates()` the cell centres of that grid. Where the
   grid is coarser, the coarse value is repeated. `level=` gives the grid of

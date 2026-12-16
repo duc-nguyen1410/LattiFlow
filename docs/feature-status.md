@@ -203,6 +203,7 @@ The C++ interface gives no notice.
 | Feature | Solver | Interface | Backed by | Limits |
 |---|---|---|---|---|
 | Physical-units front end (`lattiflow.units`: `Simulation`, `Units`) | uniform | Python | `test_units.py` | |
+| Names of fields in `Simulation`: `add_scalar(..., name="T")`, `sim["T"]`, `sim["u"]`, `sim["p"]`, `sim["rho"]`, names in `set_boundary`, `set_scalar`, `scalar`, `add_noise`, `set_scalar_source`, `set_sponge` | uniform, refined | Python | `test_field_names.py` | |
 | Scalars in `Simulation`: `add_scalar` (diffusivity in m²/s), `set_scalar`, `scalar`, `set_boundary(..., scalar=..., scalar_bc=..., scalar_transfer=...)` with the flux (scalar unit × m/s) and Robin (transfer coefficient in m/s) rules, buoyancy (`expansion`, `set_gravity` in m/s²) | uniform | Python | `test_units_scalar.py` | |
 | Preflight checks (`lattiflow.check`): relaxation time, Mach number, lattice diffusivity of each scalar, memory, cell updates, grid | uniform, refined | Python | `test_preflight.py` | Reads the current velocity field only. No comparison with the free GPU memory. The grid check of a refined grid evaluates the geometry function of `build()` again. |
 

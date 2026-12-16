@@ -1,6 +1,9 @@
 # User guide
 
-[Features at a glance](features.md) lists what Lattiflow does in one page.
+Start with [Equations and their terms](equations.md): every term of the equations
+(forces, buoyancy, sources, backgrounds, sponges), the boundary conditions, and the
+call that adds each. [Features at a glance](features.md) lists what Lattiflow does in
+one page.
 
 ## Usage by feature
 
@@ -8,6 +11,7 @@ Short pages: the calls, their options and the accuracy to expect.
 
 | Page | Covers |
 |---|---|
+| [Equations and their terms](equations.md) | each term of your equations and the call that adds it; boundary and initial conditions |
 | [Features at a glance](features.md) | highlights, the feature table, the method in one paragraph |
 | [Scalars and buoyancy](scalars.md) | `add_scalar`, scalar boundaries, Boussinesq buoyancy, notes on accuracy |
 | [Bodies](bodies.md) | `add_geometry` for STL files and polygons, force and torque, moving bodies (IBM), spring-mounted bodies |
@@ -51,6 +55,7 @@ experimental is on the [feature status](../feature-status.md) page.
 :caption: Usage by feature
 :maxdepth: 1
 
+Equations and their terms <equations>
 Features at a glance <features>
 Scalars and buoyancy <scalars>
 Bodies <bodies>

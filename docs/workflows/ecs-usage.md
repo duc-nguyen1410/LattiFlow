@@ -1,5 +1,14 @@
 # Exact coherent structures in brief
 
+```{image} ../user-guide/ecs_map.png
+:alt: First guess, steady state by Newton and stability by Arnoldi with the call of each step, and a diagram of stable and unstable states followed in a parameter
+:width: 100%
+:target: ../_images/ecs_map.png
+```
+
+*The order of the calls, and what each one finds. `sim` is a `Solver`, in lattice
+units, on a uniform grid.*
+
 `lattiflow.ecs` finds steady states that time stepping cannot reach (unstable
 ones included) and their linear stability. The flow map F^T runs T time steps
 of the solver; a steady state solves x = F^T(x). Newton's method solves it with

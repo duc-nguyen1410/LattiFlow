@@ -86,7 +86,7 @@ sim = lattiflow.Simulation(x=(0, length), y=(-10, 10), length=1.0, cells=args.ce
                            refine=[((0, -h), (length, h), n + 1) for n, h in enumerate(args.band)],
                            background_velocity=lambda x, z: (np.tanh(z), 0.0),
                            device=args.device, precision=args.precision)
-b = sim.add_scalar(kappa, buoyancy=(0.0, args.richardson), background_gradient=(0.0, 1.0))
+sim.add_scalar(kappa, buoyancy=(0.0, args.richardson), background_gradient=(0.0, 1.0), name="b")
 sim.set_boundary("y-", "free_slip")
 sim.set_boundary("y+", "free_slip")
 
@@ -127,9 +127,9 @@ def energy(run):
 
 def fields():
     """Total buoyancy and vorticity du/dz - dw/dx."""
-    u, w = sim.velocity()
+    u, w = sim["u"]
     h = sim.cell_size()
-    return sim.scalar(b, total=True), np.gradient(u, h, axis=1) - np.gradient(w, h, axis=0)
+    return sim.scalar("b", total=True), np.gradient(u, h, axis=1) - np.gradient(w, h, axis=0)
 
 
 run = runner.Runner(sim, stop_time=args.time)                # prints the progress lines

@@ -13,6 +13,10 @@ sim.run(1000)
 c = sim.scalar()                                 # NumPy, shape sim.shape
 ```
 
+This is the interface in lattice units. With `Simulation` the coefficients are in your
+own units and the scalars have names: `add_scalar(kappa, name="T")`, then `sim["T"]`
+([physical units](../units-guide.md), [equations and their terms](equations.md)).
+
 Guide with derivations, validations and pitfalls: [docs/scalar-porous-guide.md](../scalar-porous-guide.md).
 
 Each scalar solves ∂C/∂t + ∇·(C u) = D ∇²C, carried by the flow. Per

@@ -49,6 +49,10 @@ has the commands.*
   sponge layers, porous media, two-phase flow (phase field), bodies by
   interpolated bounce-back or immersed boundaries (moving, or on springs), and
   static grid refinement.
+- **Scripts that read like your equations.** One call per term, with the
+  coefficient you have in front of it, and fields by name: `sim["u"]`,
+  `sim["T"]`. [Every term and its call](https://duc-nguyen1410.github.io/LattiFlow/dev/user-guide/equations.html)
+  (development version).
 - **Dynamical-systems tools.** Newton–Krylov for steady states and periodic
   orbits, Arnoldi stability, continuation in a parameter and symmetries, all
   running the solver itself on the GPU.

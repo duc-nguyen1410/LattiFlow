@@ -126,6 +126,7 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `set_velocity(u)`, `set_velocity(f, total=False)` | m/s: a vector, an array or a function of position; `total=False`: on top of the background | `set_uniform`, `set_fields` |
 | `add_noise(velocity, scalars, seed)`: random noise on top of the start | m/s; the scalar's unit: root mean square over the domain | `set_fields`, `set_scalar` |
 | `add_geometry(shape, scale, offset, method)` (earlier name: `add_body`) | m | `add_geometry` (resting bodies) |
+| `add_scalar(diffusivity, name="T")`, then `sim["T"]`; `sim["u"]`, `sim["p"]`, `sim["rho"]` for velocity, pressure, density | the scalar's unit; m/s, Pa, kg/m³ | `scalar`, `velocity`, `density` |
 | `add_scalar(diffusivity, initial, expansion, reference)` | m²/s, the scalar's unit, 1 over that unit | `add_scalar` |
 | `add_scalar(diffusivity, buoyancy=...)` | m/s² per unit of the scalar: the vector in front of the scalar in the momentum equation | `add_scalar` and `gravity` |
 | `set_gravity(gravity)` | m/s² | `gravity` |
@@ -190,14 +191,14 @@ import lattiflow
 sim = lattiflow.Simulation(x=(0, 0.25e-3), y=(0, 1e-3), length=1e-3, cells=32,
                            velocity=0.01, viscosity=1e-6, density=1000.0,
                            periodic=(True, False))
-T = sim.add_scalar(diffusivity=1.4e-7, initial=20.0)   # m^2/s; returns the index, 0
+sim.add_scalar(diffusivity=1.4e-7, initial=20.0, name="T")   # m^2/s
 sim.set_boundary("y-", "wall", scalar=20.0)            # held at 20 °C
 sim.set_boundary("y+", "wall", scalar=40.0)            # held at 40 °C
 
 x, y = sim.coordinates()                               # cell centres (m)
 for time in (0.5, 10.0):                               # seconds
     sim.run(time=time - sim.time)
-    temperature = sim.scalar(T)                        # °C, shape sim.shape = (8, 32)
+    temperature = sim["T"]                             # °C, shape sim.shape = (8, 32)
     print(f"t = {sim.time:4.1f} s: {temperature[0, 15]:.3f} °C at y = {y[15] * 1e3:.3f} mm, "
           f"{temperature[0, 31]:.3f} °C at y = {y[31] * 1e3:.3f} mm")
 ```
@@ -217,9 +218,15 @@ temperature is the straight line between the plates, 20 °C + 20 °C × y / (1 m
   it is insulated. An inlet brings the value in (0 if none is given) and an
   outlet lets the scalar leave. `scalar_bc="value"`, `"zero_flux"` or
   `"outflow"` chooses the rule yourself.
-- Several scalars: one entry per scalar, `None` where none applies.
-  `scalar=[40.0, None]` holds scalar 0 at 40 and insulates scalar 1.
-- `set_scalar(values, i=0)` sets scalar `i` to a number or to an array of
+- Names: `add_scalar(..., name="T")` gives the scalar a name, and every call that
+  takes a scalar takes the name. `sim["T"]` is the field, the same array as
+  `sim.scalar("T")`; `sim["u"]`, `sim["p"]` and `sim["rho"]` are the velocity, the
+  pressure and the density. The number that `add_scalar` returns works too.
+- Several scalars: give the values by name, or one entry per scalar with `None`
+  where none applies. With scalars named T and S, `scalar={"T": 40.0}` and
+  `scalar=[40.0, None]` both hold T at 40 and insulate S. The same holds for
+  `scalars` in `add_noise` and `set_sponge`.
+- `set_scalar(values, i=0)` sets scalar `i` (number or name) to a number or to an array of
   shape `sim.shape`; `scalar(i=0)` returns it in that shape.
 - Snapshots: `runner.NpzSeries(prefix, fields=("velocity", "scalar"))` stores
   scalar 0 ([running a simulation](user-guide/running.md)).
