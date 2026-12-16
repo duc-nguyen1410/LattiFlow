@@ -1,7 +1,7 @@
 # Quick start for students
 
 This page is for readers who know fluid mechanics and are new to the lattice
-Boltzmann method. It takes you from an empty Python environment to three
+Boltzmann method. It takes you from an empty Python environment to seven
 notebooks that each compare a computed flow with a known result. A laptop
 without a GPU is enough.
 
@@ -17,7 +17,7 @@ On Windows itself the package is several times slower than under WSL2.
 
 The notebooks and the first run below use `lattiflow.check`, and the
 notebooks also `lattiflow.viz` and `lattiflow.runner`. They need version
-0.2.0 or later. Each notebook tests this in its first code cell and tells you
+0.2.0 or later (N04 and N07: 0.3.0 or later). Each notebook tests this in its first code cell and tells you
 to upgrade (`pip install --upgrade lattiflow`) if they are missing.
 
 ## 2. A first run
@@ -68,10 +68,15 @@ Open a notebook and choose *Run All*. The measured run times are in
 | `N01_poiseuille_couette.ipynb` | Plane Poiseuille and Couette flow | Cell size, time step and lattice velocity; the relaxation time and the viscosity; walls; a body force in place of a pressure gradient; grid convergence against the exact profiles |
 | `N02_lid_driven_cavity.ipynb` | Lid-driven cavity at Re = 100 | A moving wall; running to a steady state and knowing when it is reached; streamlines; comparison with the table of Ghia, Ghia and Shin (1982) on two grids |
 | `N03_cylinder_wake.ipynb` | Cylinder in a channel at Re = 100 | Inlet and outlet; a body; drag and lift coefficients; the Strouhal number from the lift signal; the effect of the channel walls (blockage) and of the grid |
+| `N04_scalars_convection.ipynb` | Heated square cavity, Ra = 10³ to 10⁵ (air) | A scalar carried by the flow (advection and diffusion) against an exact solution; buoyancy (Boussinesq); Rayleigh and Prandtl numbers; the Nusselt number measured in two ways against de Vahl Davis (1983) |
+| `N05_porous_media.ipynb` | Flow between grains, and through a porous zone | Pore scale and the scale of many pores (REV); permeability and Darcy's law; the Forchheimer correction; the Brinkman layer at a wall against the exact profile |
+| `N06_complex_geometry.ipynb` | Cylinder in a channel at Re = 20, tilted ellipse, array of spheres | Polygons and STL files; bounce-back on a staircase and at the true position of the wall; drag, lift and torque against Schäfer and Turek (1996); a balance of forces as a test |
+| `N07_refined_grids.ipynb` | The cylinder of N03 on block-refined grids | `refine=` on an ordinary `Simulation`; accuracy and cost against the uniform grid that is as fine at the body; where to put the refined region; two levels |
 
 Each notebook ends with a check cell: it asserts that the result agrees with
 the reference within a stated bound, so you know that your installation
-computes the same flow. Three exercises follow.
+computes the same flow. Three exercises follow. Do N01 to N03 in order; N04 to
+N07 each add one topic and can be taken in any order.
 
 ## 4. Three numbers to watch
 
