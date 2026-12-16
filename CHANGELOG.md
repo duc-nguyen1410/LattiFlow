@@ -401,6 +401,8 @@ All notable changes to Lattiflow are listed here. The format follows
 - `lattiflow.ecs` refuses the convective outlet (`"outflow"`) on a uniform grid too: its own values
   are not in the state, and Newton's method reported a solution that was none.
 - Tests: `python/tests/test_inputs.py`.
+- `scripts/setup_wsl_env.sh` reads the type of the GPU with `nvidia-smi`: one command for every NVIDIA
+  card from the GTX 10xx to the RTX 50xx. It built for an RTX 40xx unless `KOKKOS_ARCH` was set.
 - `examples/rayleigh_benard.py`, `salt_fingers.py` and `docs/ecs/cylinder_branches.py` did not run with
   Python 3.10 and 3.11. The ECS examples choose the device themselves (`--device auto`).
 

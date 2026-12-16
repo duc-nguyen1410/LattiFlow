@@ -982,7 +982,7 @@ counters enabled for non-admin users (NVIDIA Control Panel, "Developer").
 | CPU threads | `lattiflow.initialize(num_threads=)`, `LATTIFLOW_NUM_THREADS`, `OMP_NUM_THREADS`, `--kokkos-num-threads` | OpenMP threads |
 | thread binding | `OMP_PROC_BIND`, `OMP_PLACES` | the Python package sets `spread` / `threads` unless set |
 | GPU number | `lattiflow.initialize(device_id=)`, `--kokkos-device-id` | which GPU |
-| `KOKKOS_ARCH` | `scripts/setup_wsl_env.sh` | the GPU architecture Kokkos compiles for (ADA89 here) |
+| `KOKKOS_ARCH` | `scripts/setup_wsl_env.sh` | the GPU architecture Kokkos compiles for; read from the GPU if not set (ADA89 here) |
 | `LATTIFLOW_NATIVE_CPU` | CMake option, ON | `-march=native` for host code (GCC) |
 | `block_size` 16 / 32 / 64 | `RefinedSolver(...)` | block edge of the refined solver |
 
