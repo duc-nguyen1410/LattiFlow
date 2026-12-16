@@ -2277,7 +2277,9 @@ class RefinedSolver:
         (shape ``shape``), the form of ``Solver.geometry``: every cell of
         every level takes the id of the level-0 cell that holds its centre.
         Without ``geometry``, what ``sim.geometry = ...`` got is used. Shapes
-        of :meth:`add_geometry` with ``method="staircase"`` are marked last.
+        of :meth:`add_geometry` with ``method="staircase"`` are marked last, in
+        the fluid only; a body with an interpolated wall replaces the ids under
+        it, as on :class:`Solver`.
         With ``refine=`` in the constructor there is no need to call this;
         a call adds its boxes to those.
         """
