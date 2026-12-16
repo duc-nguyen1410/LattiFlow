@@ -113,7 +113,7 @@ def test_spring_mounted_cylinder():
     with pytest.raises(ValueError, match="unknown spring keys"):
         f.add_geometry(circle, spring=dict(mass=100.0, stiffness=1e-3, zeta=0.1))
     with pytest.raises(ValueError, match="staircase body does not move"):
-        f.add_geometry(circle, spring=spring, method="staircase")
+        make([])[0].add_geometry(circle, spring=spring, method="staircase")
     with pytest.raises(ValueError, match="needs WallMethod::IBM"):
         make([])[0].add_geometry(circle, spring=spring, method="interpolated")
 

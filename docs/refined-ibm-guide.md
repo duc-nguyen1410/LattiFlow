@@ -407,6 +407,16 @@ its end, and the force averaged over its $2^L$ substeps (what
 `boundary_force()` returns after that step). The check of §4.9 runs before
 every substep, so the refined box must cover the whole swing of the body.
 
+Measured on the CPU, double precision, BGK, two levels against the uniform
+grid with the fine cell size:
+
+| Case | Quantity | Refined | Uniform |
+|---|---|---|---|
+| Cylinder released in fluid at rest, $D = 24$ fine cells, $m^* = 2$ (`test_refined_ibm`) | period $T/T_n$ | 1.3739 | 1.3734 |
+| | logarithmic decrement | 0.5668 | 0.5671 |
+| Vortex-induced vibration, Re 100, $m^* = 10$, $U^* = 5$, $D = 16$ fine cells, 60 $D/U$ (56 036 cells against 152 004) | $A/D$ | 0.4360 | 0.4356 |
+| | $f/f_n$ | 0.9561 | 0.9559 |
+
 ## 5. Validation
 
 The scripts are in [`docs/refined_ibm/`](refined_ibm/); the CSVs they wrote

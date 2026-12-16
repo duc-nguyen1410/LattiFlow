@@ -2,7 +2,7 @@
 
     python examples/viv_cylinder.py [--device gpu|cpu] [--ustar 5] [--mstar 10] [--re 100]
                                     [--cells 12] [--time 60] [--out viv.npz]
-                                    [--gif PATH]
+                                    [--refine] [--gif PATH]
 
 A cylinder of diameter D and mass m per unit length sits in a stream of speed
 U. It is held by a spring of stiffness k and can move across the stream only.
@@ -29,7 +29,9 @@ outlet holds the pressure. The cylinder starts with a transverse velocity of
 This example uses lattiflow.Solver in lattice units (lengths in cells, times
 in steps): moving and spring-mounted bodies are not wrapped by
 lattiflow.Simulation yet. --cells is the diameter in cells, --U the free
-stream in cells per step, and --time is in D / U.
+stream in cells per step, and --time is in D / U. --refine keeps these cells
+around the cylinder and in its near wake only and makes the rest of the domain
+twice as coarse, with the same calls.
 
 Prints the amplitude A / D (half the peak-to-peak displacement over the last
 third of the run, and its largest value there) and the frequency ratio
@@ -58,16 +60,26 @@ p.add_argument("--cells", "--D", dest="D", type=int, default=12,
 p.add_argument("--U", type=float, default=0.05, help="free-stream velocity (lattice units)")
 p.add_argument("--time", "--periods", dest="periods", type=float, default=60.0,
                help="length of the run in D / U")
+p.add_argument("--refine", action="store_true",
+               help="cells twice as large outside a box around the cylinder")
 p.add_argument("--out", default=None, help="save the time history (.npz)")
 p.add_argument("--gif", metavar="PATH", help="also save an animation of the vorticity")
 args = p.parse_args()
 
 D, U = args.D, args.U
+boxes = None
+if args.refine:                                             # D, nx, ny below: cells of level 0
+    D = args.D // 2
+    args.D = 2 * D
+    boxes = [((7 * D, 6 * D), (18 * D, 14 * D), 1)]         # (lower corner, upper corner, level)
 nx, ny = 30 * D, 20 * D
+if args.refine:                                             # a refined grid is made of 16 x 16 blocks
+    nx, ny = 16 * round(nx / 16), 16 * round(ny / 16)
 nu = U * D / args.re
-sim = lattiflow.Solver((nx, ny), tau=3 * nu + 0.5, device=args.device)
+sim = lattiflow.Solver((nx, ny), tau=3 * nu + 0.5, device=args.device, refine=boxes)
 inflow = sim.add_boundary("velocity", velocity=(U, 0))
-outlet = sim.add_boundary("pressure", density=1.0)
+# the pressure outlet is unstable in the larger cells (docs/known-issues.md, 23)
+outlet = sim.add_boundary("outflow" if args.refine else "pressure", density=1.0)
 ids = np.zeros(sim.shape, np.uint8)
 ids[:, 0] = ids[:, -1] = inflow  # top and bottom move with the free stream
 ids[0, :] = inflow
@@ -80,12 +92,13 @@ cyl = sim.add_geometry(
     velocity=(0, 0.1 * U),  # initial velocity: starts the shedding
     spring=dict(mass_ratio=args.mstar, reduced_velocity=args.ustar, U=U, D=D,
                 damping=args.damping, dof="y"))
-print(sim, f"Re = {args.re:g}, m* = {args.mstar:g}, U* = {args.ustar:g}, D = {D}")
+print(sim, f"Re = {args.re:g}, m* = {args.mstar:g}, U* = {args.ustar:g}, D = {args.D}")
 
 steps = int(args.periods * D / U)
 run = runner.Runner(sim, stop_step=steps)                   # prints the progress lines
 frames = []                                                 # (vorticity, cylinder position) for --gif
-view = (slice(5 * D, 25 * D), slice(6 * D, 14 * D))         # the part of the domain shown
+n, mid = args.D, ny * args.D // D // 2                      # in cells of the finest grid
+view = (slice(5 * n, 25 * n), slice(mid - 4 * n, mid + 4 * n))  # the part of the domain shown
 if args.gif:
     def frame(run):
         if sim.time_step > steps - 15 * D / U:
@@ -104,7 +117,7 @@ f = (len(up) - 1) / (up[-1] - up[0]) if len(up) > 1 else 0.0  # cycles per step
 fn = U / (args.ustar * D)
 peaks = [yc[a:b].max() - yc[a:b].min() for a, b in zip(up[:-1], up[1:])]
 A = 0.5 * np.mean(peaks) if peaks else 0.0
-print(f"{steps} steps: {sim.num_fluid_cells * steps / run.solver_seconds / 1e6:.0f} MLUPS "
+print(f"{steps} steps on {sim.num_fluid_cells} cells: {sim.mlups:.0f} MLUPS "
       f"in the solver, {run.wall_seconds:.1f} s total")
 print(f"A/D = {A:.3f} (largest {0.5 * max(peaks, default=0):.3f}), "
       f"f/f_n = {f / fn:.3f}, f D/U = {f * D / U:.4f}, "

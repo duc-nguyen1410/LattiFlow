@@ -143,7 +143,7 @@ def test_viv_cylinder(tmp_path):
     assert 0.05 < amplitude < 0.6                          # measured 0.215
     out = run(tmp_path, "viv_cylinder.py", "--cells", "8", "--time", "40", "--refine")
     (refined,) = numbers(rf"A/D = {NUM}", out)
-    assert abs(refined - amplitude) < 0.1 * amplitude      # TODO measured
+    assert abs(refined - amplitude) < 0.1 * amplitude      # measured 0.217
 
 
 def test_cylinder_refined(tmp_path):
