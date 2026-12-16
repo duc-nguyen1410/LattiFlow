@@ -134,6 +134,13 @@ enum class BoundaryType {
   // gradient (free-slip sides, open faces): behind no-slip walls mass piles
   // up without bound; use Pressure or Outflow there.
   ZeroGradient,
+  // Pressure / density outlet by non-equilibrium extrapolation (Guo, Zheng &
+  // Shi 2002): the outlet cell has the density `density`, and the velocity and
+  // the non-equilibrium part of its fluid neighbour along the normal. Stays
+  // stable at tau close to 1/2, where Pressure grows a cell-to-cell
+  // oscillation. The density holds at the centre of the outlet cell, half a
+  // cell behind the face where Pressure holds it.
+  PressureExtrapolated,
 };
 
 // Most scalars one solver can carry (e.g. temperature + salinity).

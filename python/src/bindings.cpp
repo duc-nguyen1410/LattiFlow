@@ -191,9 +191,11 @@ lattiflow::BoundaryType parse_boundary(const std::string& kind) {
     return lattiflow::BoundaryType::FreeSlip;
   if (kind == "partial_slip") return lattiflow::BoundaryType::PartialSlip;
   if (kind == "zero_gradient") return lattiflow::BoundaryType::ZeroGradient;
+  if (kind == "pressure_extrapolated") return lattiflow::BoundaryType::PressureExtrapolated;
   throw std::invalid_argument("unknown boundary kind '" + kind +
                               "' (use 'wall', 'velocity', 'pressure', 'outflow', 'free_slip', "
-                              "'symmetry', 'stress_free', 'partial_slip' or 'zero_gradient')");
+                              "'symmetry', 'stress_free', 'partial_slip', 'zero_gradient' or "
+                              "'pressure_extrapolated')");
 }
 
 lattiflow::VtkOptions make_vtk_options(const std::vector<std::string>& fields, bool single,

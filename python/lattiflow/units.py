@@ -720,13 +720,15 @@ class Simulation:
             A kind of :meth:`Solver.add_boundary`: "wall" (no-slip;
             ``velocity`` moves it), "velocity" (inlet), "pressure" (outlet or
             pressure inlet), "outflow" (convective outlet), "free_slip",
-            "partial_slip", "zero_gradient".
+            "partial_slip", "zero_gradient", "pressure_extrapolated" (a
+            pressure outlet for a relaxation time close to 1/2).
         velocity : sequence of float, optional
             Velocity vector (m/s) of an inlet or a moving wall. Default 0;
             for an inlet of a simulation with ``background_velocity``, that
             profile.
         pressure : float
-            Pressure of a "pressure" or "outflow" face (Pa), relative to the
+            Pressure of a "pressure", "pressure_extrapolated" or "outflow"
+            face (Pa), relative to the
             reference pressure p0 (the pressure where the density is
             ``density``). Default 0.
         slip_length : float

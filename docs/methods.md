@@ -347,6 +347,20 @@ position.
 A pressure boundary on an inflow face is a **pressure inlet**: two pressure
 faces at different densities drive the flow between them.
 
+**Pressure by extrapolation** (`PressureExtrapolated`) — non-equilibrium
+extrapolation (Guo, Zheng & Shi 2002, *Chinese Physics* 11, 366):
+
+$$
+f_i(\mathbf{x}) = f_i^{eq}(\rho_w, \mathbf{u}) + f^*_i(\mathbf{x}-\mathbf{t})
+- f_i^{eq}(\rho, \mathbf{u}),
+$$
+
+with ρ and **u** of the cell $\mathbf{x}-\mathbf{t}$, the fluid neighbour of
+the outlet cell along the face normal. The density $\rho_w$ holds at the
+centre of the boundary cell, half a cell outside the face where
+anti-bounce-back holds it. It stays stable at τ close to ½, where
+anti-bounce-back starts a cell-to-cell oscillation at the outlet.
+
 **Free slip** (`FreeSlip`; symmetry plane, shear-free surface) — specular
 reflection: $f_i(\mathbf{x}) = f^*_j(\mathbf{x} - \mathbf{t})$, with
 $\mathbf{c}_j$ = $\mathbf{c}_i$ with its wall-normal component reversed and

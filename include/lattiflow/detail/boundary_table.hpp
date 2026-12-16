@@ -16,7 +16,7 @@
 namespace lattiflow::detail {
 
 enum : int { kBcBounceBack = 0, kBcPressure = 1, kBcPorous = 2, kBcOutflow = 3,  // flow
-             kBcSlip = 4, kBcZeroGradient = 5 };
+             kBcSlip = 4, kBcZeroGradient = 5, kBcPressureExtrapolated = 6 };
 enum : int { kScZeroFlux = 0, kScValue = 1, kScOutflow = 2, kScFlux = 3, kScRobin = 4 };  // scalar
 
 template <class Real>
@@ -56,6 +56,7 @@ BcEntry<Real> make_bc_entry(const Boundary& b, int dim) {
            : b.type == BoundaryType::Outflow      ? kBcOutflow
            : slip                                 ? kBcSlip
            : b.type == BoundaryType::ZeroGradient ? kBcZeroGradient
+           : b.type == BoundaryType::PressureExtrapolated ? kBcPressureExtrapolated
                                                   : kBcBounceBack;
   if (b.type == BoundaryType::PartialSlip) e.slip = Real(b.slip_length);
   // a velocity inlet imposes amplitude * velocity (or * its cell profile, see e.amp)
@@ -71,7 +72,8 @@ BcEntry<Real> make_bc_entry(const Boundary& b, int dim) {
   for (int s = 0; s < kMaxScalars; ++s) {
     ScalarBC sbc = b.scalar_bc[s];
     const bool open = b.type == BoundaryType::Pressure || b.type == BoundaryType::Outflow ||
-                      b.type == BoundaryType::ZeroGradient;
+                      b.type == BoundaryType::ZeroGradient ||
+                      b.type == BoundaryType::PressureExtrapolated;
     if (sbc == ScalarBC::Auto)  // free / partial slip: zero flux (the mirror of the wall)
       sbc = b.type == BoundaryType::Velocity ? ScalarBC::Value
             : open                           ? ScalarBC::Outflow
@@ -90,11 +92,12 @@ BcEntry<Real> make_bc_entry(const Boundary& b, int dim) {
 }
 
 // The boundary behaviours the adjoint and the two-phase step do not support
-// (free / partial slip, zero gradient, inlet profiles): their name, or "".
+// (free / partial slip, zero gradient, extrapolated pressure, inlet profiles): their name, or "".
 template <class Real>
 const char* adjoint_unsupported_bc(const BcEntry<Real>& e) {
   if (e.type == kBcSlip) return "FreeSlip / PartialSlip boundaries";
   if (e.type == kBcZeroGradient) return "ZeroGradient boundaries";
+  if (e.type == kBcPressureExtrapolated) return "PressureExtrapolated boundaries";
   if (e.profile) return "velocity profiles (set_boundary_profile)";
   return "";
 }

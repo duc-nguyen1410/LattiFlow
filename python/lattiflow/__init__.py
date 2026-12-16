@@ -234,7 +234,8 @@ def _spring_args(spring, volume):
 _VTK_DEFAULT = ("density", "velocity", "cell_id", "scalar")  # scalar only if enabled
 _SCALAR_BCS = ("auto", "value", "zero_flux", "outflow", "flux", "robin")
 # boundary kinds that mass flows through (inlets and outlets)
-_OPEN_KINDS = ("velocity", "inlet", "pressure", "outlet", "outflow", "zero_gradient")
+_OPEN_KINDS = ("velocity", "inlet", "pressure", "outlet", "outflow", "zero_gradient",
+               "pressure_extrapolated")
 
 
 def _scalar_args(kind, scalar, scalar_bc):
@@ -562,10 +563,13 @@ class Solver:
               "pressure"; held weakly at ``density``; use with an inlet),
               "free_slip" (alias "symmetry", "stress_free": u_n = 0,
               du_t/dn = 0, a symmetry plane),
-              "partial_slip" (Navier slip u_t = slip_length du_t/dn) or
+              "partial_slip" (Navier slip u_t = slip_length du_t/dn),
               "zero_gradient" (Neumann outlet, du/dn = 0; only without a
               streamwise pressure gradient, e.g. free-slip sides: behind
-              no-slip walls use "pressure" or "outflow").
+              no-slip walls use "pressure" or "outflow") or
+              "pressure_extrapolated" (as "pressure", for a relaxation time
+              close to 1/2, where "pressure" becomes unstable; ``density``
+              holds half a cell behind the face).
               Guide: docs/boundaries/boundary-guide.md.
         velocity: one vector, or for an inlet a cell profile: an array of
               shape ``(dim, *shape)`` or a function ``f(x, y[, z])`` of the

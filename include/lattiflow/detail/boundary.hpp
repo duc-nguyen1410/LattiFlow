@@ -11,6 +11,9 @@
 //   pressure (anti-bounce-back):
 //       f_i(x) = -f*_opp(i)(x) + 2 w_i rho_w [1 + 4.5 (c_i.u)^2 - 1.5 u.u]
 //       with u the local fluid velocity from f*(x)
+//   pressure, non-equilibrium extrapolation (Guo, Zheng & Shi 2002):
+//       f_i(x) = f_i^eq(rho_w, u) + f*_i(x - t) - f_i^eq(rho, u)
+//       t = c_i without its outlet-normal part, rho and u of the cell x - t
 //   convective outflow (Lou, Guo & Shi 2013), ghost g_i = f*_i(x - c_i)
 //   kept in the outflow cell itself:
 //       f_i(x) = g_i_new = (g_i_old + lambda f*_i(x)) / (1 + lambda),
@@ -33,6 +36,7 @@
 #include <type_traits>
 
 #include "lattiflow/detail/boundary_table.hpp"
+#include "lattiflow/detail/equilibrium.hpp"
 #include "lattiflow/detail/stencils.hpp"
 
 namespace lattiflow::detail {
@@ -200,6 +204,50 @@ KOKKOS_FORCEINLINE_FUNCTION Real zero_gradient_link(int i, const TableView& tabl
   }
 }
 
+// Pressure outlet link i from the outlet cell x - c_i by non-equilibrium
+// extrapolation: the outlet cell has the density rho_w, and the velocity and
+// non-equilibrium part of its fluid neighbour along the normal, x - t (t as in
+// zero_gradient_link; a boundary at x - t: this cell x instead).
+template <class S, class Real, class TableView, class NbrId, class OwnF, class Extra>
+KOKKOS_FORCEINLINE_FUNCTION Real extrapolated_pressure_link(int i, Real rho_w,
+                                                            const TableView& table,
+                                                            const NbrId& nbr_id, const OwnF& own_f,
+                                                            const Extra& extra) {
+  const auto from = [&](const auto& f) {
+    Real rho = 0, ux = 0, uy = 0, uz = 0;
+    for (int j = 0; j < S::Q; ++j) {
+      const Real fj = f(j);
+      rho += fj;
+      ux += fj * Real(S::cx(j));
+      uy += fj * Real(S::cy(j));
+      uz += fj * Real(S::cz(j));
+    }
+    // f_i^eq is linear in rho at a given u
+    return f(i) + feq<S, Real>(i, rho_w - rho, ux / rho, uy / rho, uz / rho);
+  };
+  if constexpr (!std::is_same_v<Extra, NoBcExtra>) {
+    int m[3], t[3];
+    if (normal_components<S>(i, table, nbr_id, kBcPressureExtrapolated, m, t) &&
+        (t[0] != 0 || t[1] != 0 || t[2] != 0)) {
+      const int kt = direction<S>(t[0], t[1], t[2]);
+      if (!is_boundary(nbr_id(kt))) return from([&](int j) { return Real(extra.f_at(kt, j)); });
+    }
+  }
+  return from([&](int j) { return Real(own_f(j)); });
+}
+// The same as a function call. Inlined into the 3D kernels (called from the 2D
+// ones) the link changes how the compiler rounds the other cells, and the
+// regular and the refined solver no longer agree bit by bit.
+template <class S, class Real, class TableView, class NbrId, class OwnF, class Extra>
+#if !defined(__CUDA_ARCH__) && !defined(__HIP_DEVICE_COMPILE__)
+__attribute__((noinline))
+#endif
+KOKKOS_FUNCTION Real extrapolated_pressure_call(int i, Real rho_w, const TableView& table,
+                                                const NbrId& nbr_id, const OwnF& own_f,
+                                                const Extra& extra) {
+  return extrapolated_pressure_link<S, Real>(i, rho_w, table, nbr_id, own_f, extra);
+}
+
 // Bounce-back of an inlet with a cell profile: u_w = amp * u(x - c_i).
 template <class S, class Real, class Extra>
 KOKKOS_FORCEINLINE_FUNCTION Real profile_bounce_back(int i, Real f_opp, const BcEntry<Real>& b,
@@ -286,6 +334,11 @@ KOKKOS_FORCEINLINE_FUNCTION void apply_boundaries(const TableView& table, const 
       f[i] = slip_link<S>(i, b, table, nbr_id, own_f, extra);
     } else if (b.type == kBcZeroGradient) {
       f[i] = zero_gradient_link<S, Real>(i, table, nbr_id, own_f, extra);
+    } else if (b.type == kBcPressureExtrapolated) {
+      if constexpr (S::dim == 2)
+        f[i] = extrapolated_pressure_link<S, Real>(i, b.rho, table, nbr_id, own_f, extra);
+      else
+        f[i] = extrapolated_pressure_call<S, Real>(i, b.rho, table, nbr_id, own_f, extra);
     } else {
       local_links |= (1u << i);
     }
