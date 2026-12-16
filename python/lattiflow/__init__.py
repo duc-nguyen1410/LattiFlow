@@ -1895,6 +1895,7 @@ class RefinedSolver:
         self._force = (0.0,) * len(shape)
         self._gravity = (0.0,) * len(shape)
         self._amplitudes = {}  # id -> (amplitude(t), arguments): time-dependent inlets
+        self._kinds = {}  # boundary id -> kind: the inlets and outlets, for lattiflow.ecs
         self._porous_shapes = []  # (zone id, inside(x, y, z)), marked in build()
         self._solid_shapes = []  # (wall id, inside(x, y, z)) of staircase bodies, marked in build()
         self._wall_shapes = []  # the same for bodies with an interpolated wall (the solver marks them)
@@ -2054,8 +2055,10 @@ class RefinedSolver:
         grid: every cell of every level then takes the value of the level-0
         cell that holds its centre (no interpolation, so values of cells
         that are not inlet cells never mix in)."""
-        return _set_boundary(self, None, kind, velocity, density, scalar, scalar_bc,
-                             slip_length, amplitude, scalar_transfer)
+        id = _set_boundary(self, None, kind, velocity, density, scalar, scalar_bc,
+                           slip_length, amplitude, scalar_transfer)
+        self._kinds[id] = kind.lower()
+        return id
 
     @_setup()
     def update_boundary(self, id: int, kind: str = "wall", velocity=(0.0, 0.0, 0.0),
@@ -2063,6 +2066,7 @@ class RefinedSolver:
                         slip_length: float = 0.0, amplitude=1.0, scalar_transfer=0.0) -> None:
         _set_boundary(self, id, kind, velocity, density, scalar, scalar_bc, slip_length,
                       amplitude, scalar_transfer)
+        self._kinds[int(id)] = kind.lower()
 
     def _set_profile(self, id, profile):
         dim = self.dim
@@ -2502,9 +2506,38 @@ class RefinedSolver:
         restores a state, as :meth:`Solver.set_populations`. With refinement
         the values that the levels exchange between steps are derived again
         from the array: the run goes on close to the first one, not bit for
-        bit. Use :meth:`save_checkpoint` for an exact restart."""
+        bit. Use :meth:`save_checkpoint` for an exact restart, or set the
+        :meth:`interface_records` too."""
         v = _np.ascontiguousarray(values, dtype=_np.float64)
         self._c.set_populations(v.ravel(), int(field))
+
+    def interface_cells(self, level: int) -> _np.ndarray:
+        """The fluid cells of ``level`` next to another level that have a
+        record (:meth:`interface_records`): indices on the uniform grid of
+        ``level``, shape ``(n, dim)``."""
+        self._ready()
+        return self._c.interface_cells(int(level)).reshape(-1, 3)[:, :self.dim]
+
+    def interface_records(self, level: int) -> _np.ndarray:
+        """What the levels exchange at the next step, the part of the state that
+        :meth:`populations` does not hold: the moments of the populations
+        before the last collision in the cells of :meth:`interface_cells`.
+
+        Shape ``(n, m)``. Columns in 2D: rho, jx, jy, Sxx, Syy, Sxy, Sxyy,
+        Sxxy (``S_ab = sum_i c_ia c_ib f_i``), in 3D 17 (rho, j, Sxx, Syy, Szz,
+        Sxy, Sxz, Syz, Sxyy, Sxzz, Syxx, Syzz, Szxx, Szyy, Sxyz); then for every
+        scalar C and the ``dim`` components of its flux."""
+        n = len(self.interface_cells(level))
+        m = (8 if self.dim == 2 else 17) + self.num_scalars * (1 + self.dim)
+        return self._c.interface_records(int(level)).reshape(n, m)
+
+    @_setup(state=True)
+    def set_interface_records(self, values, level: int) -> None:
+        """Set the records of ``level`` as :meth:`interface_records` returns
+        them. After :meth:`set_populations` of the flow and of every scalar
+        (which derives the records anew) this restores a state exactly."""
+        v = _np.ascontiguousarray(values, dtype=_np.float64)
+        self._c.set_interface_records(v.ravel(), int(level))
 
     @_setup()
     def set_tau(self, tau: float) -> None:

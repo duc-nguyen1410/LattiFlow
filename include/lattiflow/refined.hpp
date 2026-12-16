@@ -182,9 +182,19 @@ class RefinedSolver {
   // values read back are the values set. With one level this restores a state.
   // With more, the records of the level interfaces are not in the array: they
   // are derived from it, and the run continues close to, not exactly as, the
-  // one it was read from (use save_checkpoint() for that).
+  // one it was read from (use save_checkpoint() for that, or set the records too).
   virtual std::vector<double> populations(int field = -1) const = 0;
   virtual void set_populations(const std::vector<double>& values, int field = -1) = 0;
+  // The records of the level interfaces (docs/algorithms/level_coupling.md), the
+  // part of the state between two steps that populations() does not hold: the
+  // moments of the last step's pre-collision populations in the cells next to
+  // another level. interface_cells(): the fluid cells of `level` that have one,
+  // as (x, y, z) on the grid of that level. interface_records(): their values,
+  // shape (cells, kMoments + scalars * (1 + dim)). Set them after every
+  // set_populations(), which derives them anew.
+  virtual std::vector<std::array<int, 3>> interface_cells(int level) const = 0;
+  virtual std::vector<double> interface_records(int level) const = 0;
+  virtual void set_interface_records(int level, const std::vector<double>& values) = 0;
   // Change the relaxation time / a scalar's diffusivity between runs: level-0
   // values, as in Config and add_scalar(); every level follows.
   virtual void set_tau(double tau) = 0;

@@ -360,6 +360,47 @@ class RefinedKokkosSolver final : public RefinedSolver {
     }
   }
 
+  // The rows of mom_new that belong to fluid cells, with their cells on the
+  // grid of the level (the records of boundary cells never change).
+  std::vector<std::array<int, 3>> interface_cells(int level) const override {
+    const Level& l = levels_[built_level(level, "interface_cells")];
+    const auto n = grid(level);
+    const auto cells = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), l.mom_cells);
+    std::vector<std::array<int, 3>> out;
+    for (int k : fluid_records(level)) {
+      const int p = cells(k, 0), b = cells(k, 1);
+      const int c[3] = {p % kP - 1, (p / kP) % kP - 1, D == 3 ? p / (kP * kP) - 1 : 0};
+      std::array<int, 3> g{0, 0, 0};
+      for (int d = 0; d < D; ++d) g[d] = (l.coords[b][d] * kB + c[d] + n[d]) % n[d];
+      out.push_back(g);
+    }
+    return out;
+  }
+
+  std::vector<double> interface_records(int level) const override {
+    const Level& l = levels_[built_level(level, "interface_records")];
+    const auto rec = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), l.mom_new);
+    const int nv = kMoments<D> + int(l.sc.size()) * kScalarMoments<D>;
+    std::vector<double> out;
+    for (int k : fluid_records(level))
+      for (int j = 0; j < nv; ++j) out.push_back(rec(k, j));
+    return out;
+  }
+
+  void set_interface_records(int level, const std::vector<double>& values) override {
+    const Level& l = levels_[built_level(level, "set_interface_records")];
+    const std::vector<int> rows = fluid_records(level);
+    const std::size_t nv = kMoments<D> + l.sc.size() * kScalarMoments<D>;
+    if (values.size() != rows.size() * nv)
+      throw std::invalid_argument("lattiflow::set_interface_records: got " +
+                                  std::to_string(values.size()) + " values, expected " +
+                                  std::to_string(rows.size()) + " cells x " + std::to_string(nv));
+    const auto rec = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), l.mom_new);
+    for (std::size_t k = 0; k < rows.size(); ++k)
+      for (std::size_t j = 0; j < nv; ++j) rec(rows[k], j) = Real(values[k * nv + j]);
+    Kokkos::deep_copy(l.mom_new, rec);
+  }
+
   void set_tau(double tau_0) override {
     if (!(tau_0 > 0.5))
       throw std::invalid_argument("lattiflow::set_tau: tau must be > 0.5 (got " +
@@ -1336,6 +1377,17 @@ class RefinedKokkosSolver final : public RefinedSolver {
       Kokkos::deep_copy(levels_[L].mom_old, levels_[L].mom_new);
     }
     Kokkos::fence();
+  }
+
+  // Rows of the records of `level` that belong to fluid cells.
+  std::vector<int> fluid_records(int level) const {
+    const Level& l = levels_[level];
+    const auto cells = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), l.mom_cells);
+    const auto f = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), l.flags);
+    std::vector<int> rows;
+    for (int k = 0; k < int(cells.extent(0)); ++k)
+      if (!is_boundary(f(cells(k, 0), cells(k, 1)))) rows.push_back(k);
+    return rows;
   }
 
   // Interface moments of scalar s alone, old and new, after set_scalar. The

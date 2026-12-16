@@ -1148,6 +1148,18 @@ NB_MODULE(_core, m) {
       .def("populations", [](const PyRefined& p, int field) { return to_numpy(p.s().populations(field)); })
       .def("set_populations", [](PyRefined& p, const FlatIn<double>& v,
                                  int field) { p.s().set_populations(to_vector(v), field); })
+      .def("interface_cells",
+           [](const PyRefined& p, int level) {
+             std::vector<int> out;
+             for (const auto& c : p.s().interface_cells(level)) out.insert(out.end(), c.begin(), c.end());
+             return to_numpy(std::move(out));
+           })
+      .def("interface_records",
+           [](const PyRefined& p, int level) { return to_numpy(p.s().interface_records(level)); })
+      .def("set_interface_records",
+           [](PyRefined& p, const FlatIn<double>& v, int level) {
+             p.s().set_interface_records(level, to_vector(v));
+           })
       .def("set_tau", [](PyRefined& p, double tau) { p.s().set_tau(tau); })
       .def("set_scalar_diffusivity",
            [](PyRefined& p, int s, double d) { p.s().set_scalar_diffusivity(s, d); })
