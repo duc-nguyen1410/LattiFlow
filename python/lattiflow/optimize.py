@@ -22,6 +22,7 @@ alpha <- x_bar <- x~ <- x exactly.
 
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -156,7 +157,8 @@ class MMA:
 
 
 def steady(sim, chunk: int = 500, tol: float = 1e-10, max_steps: int = 500000) -> int:
-    """Run until max |u(t + chunk) - u(t)| <= tol * max |u|; returns the steps."""
+    """Run until max |u(t + chunk) - u(t)| <= tol * max |u|, or for at
+    most ``max_steps`` (whole chunks); returns the steps it ran."""
     prev = sim.velocity()
     for k in range(1, max_steps // chunk + 1):
         sim.run(chunk)
@@ -164,7 +166,7 @@ def steady(sim, chunk: int = 500, tol: float = 1e-10, max_steps: int = 500000) -
         if np.abs(u - prev).max() <= tol * max(np.abs(u).max(), 1e-300):
             return k * chunk
         prev = u
-    return max_steps
+    return max_steps // chunk * chunk
 
 
 @dataclass
@@ -173,7 +175,7 @@ class Result:
     x_bar: np.ndarray         # filtered and projected densities
     alpha: np.ndarray         # Brinkman field of the final design
     objective: float          # J of the final design
-    history: list = field(default_factory=list)  # per iteration: dict(J, volume, change, steps)
+    history: list = field(default_factory=list)  # per iteration: dict(J, volume, change, steps, ...)
 
 
 def topology_optimize(sim, objective, design, volume_fraction: float, alpha_max: float,
@@ -196,6 +198,8 @@ def topology_optimize(sim, objective, design, volume_fraction: float, alpha_max:
     design = np.asarray(design, bool)
     if design.shape != tuple(sim.shape):
         raise ValueError(f"design must have shape {tuple(sim.shape)}")
+    if iterations < 1:
+        raise ValueError(f"iterations must be at least 1, got {iterations}")
     nd = int(design.sum())
     qf = q if callable(q) else (lambda it: q)
     bf = beta if callable(beta) else (lambda it: beta)
@@ -214,6 +218,9 @@ def topology_optimize(sim, objective, design, volume_fraction: float, alpha_max:
         sim.set_brinkman(alpha)
         steps = steady(sim, tol=steady_tol)
         r = sim.adjoint(objective, tolerance=adjoint_tol)
+        if not r["converged"]:
+            warnings.warn(f"iteration {it}: the adjoint did not converge (residual "
+                          f"{r['residual']:.1e}); the gradient is not reliable", stacklevel=2)
         J = r["objective"]
         dJ = filt.transpose(np.where(design, r["gradient"] * da * dxb, 0.0))[design]
         vol = xb[design].mean()
@@ -223,14 +230,14 @@ def topology_optimize(sim, objective, design, volume_fraction: float, alpha_max:
         xn = mma.update(x, J * scale, dJ * scale, vol / volume_fraction - 1.0, dvol / volume_fraction)
         change = float(np.abs(xn - x).max())
         hist.append(dict(J=J, volume=vol, change=change, steps=steps, adjoint_steps=r["steps"],
-                         q=qf(it), beta=bf(it)))
+                         adjoint_residual=r["residual"], q=qf(it), beta=bf(it)))
         if verbose:
             print(f"it {it:4d}  J {J:.6e}  vol {vol:.4f}  change {change:.3e}  "
                   f"steps {steps} / {r['steps']}", flush=True)
         if callback is not None:
             callback(it, xb, J)
         x = xn
-        settled = qf(it + 1) == qf(it) and bf(it + 1) == bf(it)
+        settled = all(qf(k) == qf(it) and bf(k) == bf(it) for k in range(it + 1, iterations))
         if settled and change < tol_change:
             break
     grid = np.zeros(design.shape)

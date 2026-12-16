@@ -51,6 +51,11 @@ class Objective:
             raise ValueError("Objective: the sum of two velocity-target terms is not supported "
                              "(one u_target per objective). Run the adjoint once for each "
                              "objective and add the gradients.")
+        if self.c is not None and other.c is not None and (
+                self.u_target is not None or other.u_target is not None):
+            raise ValueError("Objective: the sum of a velocity-target term and a |u|^2 term without "
+                             "u_target is not supported (the target would apply to both). Run the "
+                             "adjoint once for each objective and add the gradients.")
         if self.force_id and other.force_id and self.force_id != other.force_id:
             raise ValueError(
                 f"Objective: the sum of forces on two boundaries (ids {self.force_id} and "

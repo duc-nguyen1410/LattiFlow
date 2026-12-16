@@ -75,11 +75,17 @@ def _dir3(d):
     return (d + [0.0] * 3)[:3]
 
 
+def _flow_only(obj):
+    if obj.scalar is not None or obj.scalar_flux is not None or obj.flux_id:
+        raise ValueError("shape: an objective with scalar terms is not supported (flow terms only)")
+    return obj
+
+
 def objective(sim, obj: Objective | None = None, marker_force=None) -> float:
     """J at the current state: ``obj`` (its wall-force term with the
     interpolated links) plus ``marker_force . (-sum_m w_m F_m)``, the force of
     the flow on the marker body along ``marker_force``."""
-    obj = obj if obj is not None else Objective()
+    obj = _flow_only(obj if obj is not None else Objective())
     return sim._c.shape_objective(*obj._args(sim), _dir3(marker_force))
 
 
@@ -89,7 +95,7 @@ def adjoint(sim, obj: Objective | None = None, marker_force=None, max_steps: int
     dict: ``objective``, ``positions`` dJ/dX (M, 3), ``weights`` dJ/dw (M),
     ``fractions`` dJ/dq (L), ``steps``, ``residual``, ``converged``,
     ``mass_mode``."""
-    obj = obj if obj is not None else Objective()
+    obj = _flow_only(obj if obj is not None else Objective())
     r = sim._c.shape_adjoint(*obj._args(sim), _dir3(marker_force), int(max_steps), float(tolerance),
                              int(check_every))
     r["positions"] = r["positions"].reshape(-1, 3)
