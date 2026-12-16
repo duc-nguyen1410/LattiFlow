@@ -137,6 +137,14 @@ All notable changes to Lattiflow are listed here. The format follows
   [Quick start for students](docs/getting-started/student-quickstart.md), covers the installation with
   pip, a first run, the notebooks and the three numbers to watch (relaxation time, Mach number, cells
   across the smallest length).
+- Teaching: four more notebooks in [`notebooks/`](notebooks/README.md), in the same form:
+  `N04_scalars_convection.ipynb` (a blob carried by a uniform flow against the exact solution; heated
+  cavity at Ra = 10³, 10⁴ and 10⁵ against de Vahl Davis (1983)), `N05_porous_media.ipynb` (permeability
+  from the flow between grains, Darcy and Forchheimer laws, a porous zone and its Brinkman layer against
+  the exact solutions), `N06_complex_geometry.ipynb` (polygons and STL files, staircase and interpolated
+  walls, force and torque; cylinder at Re = 20 against Schäfer and Turek (1996), array of spheres against
+  Sangani and Acrivos (1982)) and `N07_refined_grids.ipynb` (the cylinder of N03 with `refine=`: accuracy
+  and cost against the uniform grid). N04 and N07 need version 0.3.0.
 - `Simulation`: source terms and sponge layers in SI units. `set_scalar_source(i, rate, velocity,
   field)` (scalar unit per second), `sponge_ramp(widths, rate)` (metres, 1/s) and
   `set_sponge(rate, velocity, scalars)`; before, they were reached through `Simulation.solver` in
