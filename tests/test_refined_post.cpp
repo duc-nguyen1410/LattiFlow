@@ -169,9 +169,12 @@ void matches_regular(Lattice l, Device d) {
         }
         const auto a = ref->reduce(op, 0, FieldRef(f), r), b = reg->reduce(op, FieldRef(f), r);
         double e = a.size() == b.size() ? 0.0 : INFINITY;
+        double scale = 1e-300;  // planes without fluid (NaN) do not count
+        for (double v : b)
+          if (!std::isnan(v)) scale = std::max(scale, std::abs(v));
         for (std::size_t k = 0; k < std::min(a.size(), b.size()); ++k)  // NaN: a plane without fluid
           if (!(std::isnan(a[k]) && std::isnan(b[k])))
-            e = worst(e, std::abs(a[k] - b[k]) / std::max(max_abs(b), 1e-300));
+            e = worst(e, std::abs(a[k] - b[k]) / scale);
         if (!(e < 1e-12))
           check(false, (std::string(op) + "(" + f + "): relative difference %.2e").c_str(), e);
         largest = worst(largest, e);
