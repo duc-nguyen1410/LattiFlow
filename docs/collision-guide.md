@@ -686,13 +686,12 @@ is gaining TRT, MRT and LES:
 - **The code in the development branch supports them** (`refined.hpp`,
   `level_coupling.hpp`; methods §14.5, "Other collisions"): every level runs
   the same `CollisionModel` with its own $\tau_L$; TRT/MRT keep Λ the same on
-  every level; the LES filter width is each level's own cell (as in Touil,
+  every level (since 0.3.0 with an upper bound at $\tau_L < 0.6$, methods §14.5); the LES filter width is each level's own cell (as in Touil,
   Ricot & Lévêque 2014), so the eddy viscosity in physical units is 4×
   smaller per level. At level interfaces the even and odd non-equilibrium
   parts are rescaled separately, with the local τ when LES is on. The
   force term of Π is left out at the interface.
-- **HRR** is not available on refined grids: `RefinedSolver` rejects it
-  (§6.6, §6.8).
+- **HRR** works on refined grids since 0.3.0 (§6.6).
 - **Builds made before this change** (for example the `build/trt` build used
   for this guide) accept `collision=` only for `Solver`; `RefinedSolver`
   then raises `TypeError: ... unexpected keyword argument 'collision'`.
@@ -956,7 +955,7 @@ exact in the interior). σ = 0 diverged at τ = 2.5.
 | Taylor–Green convergence, L2 error at N = 16 / 32 / 64 | HRR: 1.71·10⁻² / 4.30·10⁻³ / 1.07·10⁻³ on D2Q9, D3Q19 and D3Q27, order 2.01 (BGK, D2Q9: 1.86·10⁻² / 4.68·10⁻³ / 1.16·10⁻³, order 2.01) |
 | Taylor–Green decay, 64², U = 0.01, τ = 0.8, 500 steps (D2Q9, D3Q19, D3Q27) | amplitude error 1.09·10⁻³ on all three lattices, CPU and GPU (TRT, MRT: 9.74·10⁻⁴) |
 | 3D Taylor–Green, D3Q19 32³, Re 19 200, E/E₀ every 500 steps | stable, monotone decay: 0.519, 0.274, 0.195, 0.112, 0.072, 0.053 (BGK: NaN from the first check) |
-| Rejections: LES, σ ∉ [0, 1], `RefinedSolver` (C++ and Python); σ = 0 and 1 accepted | as in §6.8. Not tested: the phase-field and MPI rejections (code paths only) |
+| Rejections: LES, σ ∉ [0, 1] (C++ and Python); σ = 0 and 1 accepted | as in §6.8. Not tested: the phase-field and MPI rejections (code paths only) |
 | Python: properties, errors, Poiseuille order, mass and shear-wave decay, `run(a)` + `run(b)` = `run(a + b)` | pass (the full Python suite: 162 passed, 2 skipped) |
 | Other operators bit-identical to the code before HRR (BGK, TRT, MRT, LES on D2Q9 / D3Q19 / D3Q27, CPU and GPU, 38 arrays) | 38 / 38 bit-identical |
 
@@ -977,15 +976,22 @@ far too coarse grid, not accuracy: no reference solution is compared.
 29 % of BGK (D2Q9) and 20 % (D3Q19), slower than TRT and MRT; in single
 precision the measurements are too noisy to rank.
 
-**Refined grids: not available.** A refined version was written and run
-on the 2-level Poiseuille channel of `tests/test_refined.cpp` (64 × 48,
-H = 46, τ = 0.8, D2Q9, GPU). Without refinement it matched the regular
-solver; uniform level 0 gave 9.45·10⁻⁵ of $u_{max}$ (the formula above:
-9.5·10⁻⁵); a refined band across the flow gave 1.52·10⁻⁴. But with the
-lower half refined (interface along the flow) the error was 1.18·10⁻³, 12×
-the uniform grid's, the same for σ = 1, 0.995 and 0.9, and growing linearly
-towards the interface (BGK on the same grid: 2.4·10⁻⁴). So `RefinedSolver`
-rejects HRR (§6.8).
+**Refined grids** (since 0.3.0, `tests/test_refined_hrr.cpp`, D2Q9, CPU,
+τ = 0.8, level 1 in part of the domain). Without refinement the fields equal
+the regular solver's, also with walls, a body force and a buoyant scalar.
+
+| Case, N = 32 / 64 | HRR error | BGK error |
+|---|---|---|
+| Taylor–Green, one quarter refined (L2) | 4.33·10⁻³ / 1.01·10⁻³, order 2.10 | 4.93·10⁻³ / 1.16·10⁻³ |
+| Poiseuille, lower half refined (max) | 2.44·10⁻⁴ / 5.92·10⁻⁵, order 2.04 | – / 1.35·10⁻⁴ |
+| Poiseuille, box on the lower wall (max) | 3.43·10⁻⁴ / 7.69·10⁻⁵, order 2.16 | – / 1.35·10⁻⁴ |
+
+A double shear layer at Re = 10⁵ (128 level-0 cells, U = 0.1,
+τ − ½ = 3.8·10⁻⁴) through level edges stays stable: the energy falls to 0.983
+of its first value at t = 2L/U, where BGK has ended in NaN. An earlier version
+had 12 times the error of the uniform grid with an interface along a channel;
+it passed BGK's third-order part between the levels, which HRR does not have
+(methods §14.5).
 
 ### 6.7 Choosing σ
 
@@ -1042,12 +1048,6 @@ What this shows:
 - **Porous zones**: run, but the third-order equilibrium is not divided by
   the porosity, and the neighbours' drag is left out of their velocity.
   Not validated.
-- **Not on refined grids**: `RefinedSolver` rejects HRR
-  (`std::invalid_argument` / `ValueError`). The version we tested was 12×
-  less accurate than the uniform grid with a level interface along a
-  channel (§6.6). Likely cause (not confirmed): the level coupling rescales
-  the odd non-equilibrium part with BGK's τ, while HRR rebuilds that part
-  as if it relaxed at rate 1.
 - **Initial state.** The first step takes the strain from the populations
   you set (`set_fields()` sets $f = f^{eq}$, so the velocities are those you
   gave).

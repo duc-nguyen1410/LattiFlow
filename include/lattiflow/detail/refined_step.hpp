@@ -9,6 +9,7 @@
 
 #include <Kokkos_Core.hpp>
 
+#include "lattiflow/detail/hrr.hpp"
 #include "lattiflow/detail/refined_ibm.hpp"
 #include "lattiflow/detail/refined_links.hpp"
 #include "lattiflow/detail/refined_moments.hpp"
@@ -55,13 +56,82 @@ struct BlockStreamCollide {
   ScalarsT sc;
   Real omega, fx, fy, fz;  // uniform force of this level (without buoyancy)
   Real lev;                // 2^-L, scales the porous zones' permeability and slip lengths
-  Model model = {};        // BgkOnly (default) or CollisionModel: TRT / MRT / LES
+  Model model = {};        // BgkOnly (default), CollisionModel (TRT / MRT / LES) or HrrModel
   // Immersed bodies on this level: their force field (refined_ibm.hpp), off by default.
   RefinedIbmField<Real, typename FView::device_type> ib = {};
   FView bc_u = {};  // (padded cell, a, block): inlet profile velocities, or empty
   Src src = {};     // this level's sponge and scalar sources (refined_moments.hpp)
   // Wall fractions of interpolated bounce-back (refined_links.hpp), or empty.
   BlockLinks<typename FView::device_type> links = {};
+
+  // Velocity at time t of the cell at offset o (one axis, up to 2 cells) from
+  // cell (x, y, z) of block b, from its post-collision populations, for the
+  // strain rate of the HRR collision (hrr.hpp); false if it is not fluid or not
+  // stored. A neighbour block of this level is read in place. Across a level
+  // interface the halo cell holds the f* of this level at time t (HaloFill has
+  // run before this kernel); the halo is one cell wide. Not force-inlined: it is
+  // called several times per cell, and the GPU compiler needs hours otherwise.
+  KOKKOS_FUNCTION bool velocity_at(int x, int y, int z, int b, const int* o,
+                                               Real* u) const {
+    int c[3] = {x + o[0], y + o[1], z + o[2]}, d[3] = {0, 0, 0};
+    bool halo = false;
+    for (int a = 0; a < S::dim; ++a) d[a] = c[a] < 0 ? -1 : (c[a] >= B ? 1 : 0);
+    if (d[0] != 0 || d[1] != 0 || d[2] != 0) {
+      const int nb = nbr((d[0] + 1) + 3 * (d[1] + 1) + 9 * (d[2] + 1), b);
+      halo = nb < 0;
+      if (!halo) {
+        b = nb;
+        for (int a = 0; a < 3; ++a) c[a] -= d[a] * B;
+      }
+    }
+    if (halo)
+      for (int a = 0; a < S::dim; ++a)
+        if (c[a] < -1 || c[a] > B) return false;
+    const int p = Shape::index(c[0], c[1], c[2]);
+    Real Fx = fx, Fy = fy, Fz = fz;
+    if constexpr (General) {
+      if (is_boundary(flags(p, b))) return false;
+      if constexpr (Scalars) {
+        // The stored C of the buoyancy force is written in this pass; a
+        // neighbour's C comes from the scalar's input populations instead
+        // (as in HrrStreamCollide, time_step.hpp).
+        if (sc.n_buoyant > 0) {
+          Fx = sc.buoy.f0[0];
+          Fy = sc.buoy.f0[1];
+          Fz = sc.buoy.f0[2];
+          for (int s = 0; s < sc.n_buoyant; ++s) {
+            Real cs = 0;
+            for (int i = 0; i < SS::Q; ++i) cs += Real(sc.h_in[s](p, i, b));
+            Fx += sc.buoy.b[s][0] * cs;
+            Fy += sc.buoy.b[s][1] * cs;
+            Fz += sc.buoy.b[s][2] * cs;
+          }
+        }
+      }
+      if constexpr (kSources) src.sponge.add_field(p, b, 0, Fx, Fy, Fz);
+      ib.add(p, b, Fx, Fy, Fz);
+    }
+    const auto pop = [&](int i) { return Real(g_in(p, i, b)); };
+    if constexpr (kSources) {
+      const SpongeCell<Real> sp = src.cell(p, b);
+      post_collision_velocity<S, Real>(pop, Fx, Fy, Fz, u, sp.sig, sp.ut);
+    } else {
+      post_collision_velocity<S, Real>(pop, Fx, Fy, Fz, u);
+    }
+    return true;
+  }
+  // The collision of this cell: the model itself, or HRR with the cell's
+  // velocity gradient.
+  KOKKOS_FORCEINLINE_FUNCTION auto cell_model(int x, int y, int z, int b) const {
+    if constexpr (kIsHrr<Model>) {
+      Real g[3][3];
+      velocity_gradient<S::dim, Real>(
+          [&](const int* o, Real* u) { return velocity_at(x, y, z, b, o, u); }, g);
+      return model.at(g);
+    } else {
+      return model;
+    }
+  }
 
   KOKKOS_FUNCTION void operator()(const index_t idx) const {
     const int b = idx / Shape::interior;
@@ -111,7 +181,7 @@ struct BlockStreamCollide {
         table, [&](int i) { return flags(p + Shape::up(S::cx(i), S::cy(i), S::cz(i)), b); },
         [&](int i) { return Real(read_up<S, B>(g_in, nbr, x, y, z, b, i)); },
         [&](int i) { return Real(g_in(p, i, b)); }, [&](int i, Real v) { g_out(p, i, b) = v; },
-        omega, Fx, Fy, Fz, own, lev, rho, ux, uy, uz, link_fns, model,
+        omega, Fx, Fy, Fz, own, lev, rho, ux, uy, uz, link_fns, cell_model(x, y, z, b),
         [&](int i, Real v) { write_up<S, B>(g_out, nbr, x, y, z, b, i, v); },  // outflow ghost
         extra, sponge);
     if constexpr (Scalars) {

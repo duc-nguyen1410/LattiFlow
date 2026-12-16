@@ -214,15 +214,15 @@ def test_solver_interpolated_sphere():
 
 def test_solver_calls_missing_on_a_refined_grid_say_so():
     s = lattiflow.Solver((32, 32), tau=0.8, device="cpu", refine=[((8, 8), (24, 24), 1)])
-    for call in ("add_phase_field", "hrr_sigma", "adjoint_step"):
+    for call in ("add_phase_field", "adjoint_step"):
         with pytest.raises(NotImplementedError,
                            match=f"Solver.{call} is not available on a refined grid yet"):
             getattr(s, call)
         assert not hasattr(s, call)
     with pytest.raises(AttributeError, match="has no attribute 'no_such_call'"):
         s.no_such_call
-    with pytest.raises(ValueError, match="HRR collision is not available"):
-        lattiflow.Solver((32, 32), device="cpu", collision="hrr", refine=[])
+    with pytest.raises(ValueError, match="HRR collision has no LES model"):
+        lattiflow.Solver((32, 32), device="cpu", collision="hrr", smagorinsky=0.1, refine=[])
     with pytest.raises(ValueError, match=r"shape \(40, 32\) must be a multiple of 16 on every "
                                          r"axis \(nearest: \(32, 32\)\)"):
         lattiflow.Solver((40, 32), device="cpu", refine=[])

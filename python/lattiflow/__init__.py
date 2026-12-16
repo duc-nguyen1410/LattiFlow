@@ -245,7 +245,8 @@ def _spring_args(spring, volume):
 _VTK_DEFAULT = ("density", "velocity", "cell_id", "scalar")  # scalar only if enabled
 _SCALAR_BCS = ("auto", "value", "zero_flux", "outflow", "flux", "robin")
 # boundary kinds that mass flows through (inlets and outlets)
-_OPEN_KINDS = ("velocity", "inlet", "pressure", "outlet", "outflow", "zero_gradient")
+_OPEN_KINDS = ("velocity", "inlet", "pressure", "outlet", "outflow", "zero_gradient",
+               "pressure_extrapolated")
 
 
 def _scalar_args(kind, scalar, scalar_bc):
@@ -474,7 +475,7 @@ class Solver:
         return RefinedSolver(shape, lattice=lattice, tau=tau, device=device, precision=precision,
                              block_size=16 if block_size is None else block_size,
                              collision=collision, trt_lambda=trt_lambda,
-                             smagorinsky=smagorinsky, refine=refine)
+                             smagorinsky=smagorinsky, refine=refine, hrr_sigma=hrr_sigma)
 
     def __init__(self, shape, lattice: str | None = None, tau: float = 0.6,
                  device: str = "auto", precision: str = "double", collision: str = "bgk",
@@ -573,10 +574,13 @@ class Solver:
               "pressure"; held weakly at ``density``; use with an inlet),
               "free_slip" (alias "symmetry", "stress_free": u_n = 0,
               du_t/dn = 0, a symmetry plane),
-              "partial_slip" (Navier slip u_t = slip_length du_t/dn) or
+              "partial_slip" (Navier slip u_t = slip_length du_t/dn),
               "zero_gradient" (Neumann outlet, du/dn = 0; only without a
               streamwise pressure gradient, e.g. free-slip sides: behind
-              no-slip walls use "pressure" or "outflow").
+              no-slip walls use "pressure" or "outflow") or
+              "pressure_extrapolated" (as "pressure", for a relaxation time
+              close to 1/2, where "pressure" becomes unstable; ``density``
+              holds half a cell behind the face).
               Guide: docs/boundaries/boundary-guide.md.
         velocity: one vector, or for an inlet a cell profile: an array of
               shape ``(dim, *shape)`` or a function ``f(x, y[, z])`` of the
@@ -1840,10 +1844,12 @@ class RefinedSolver:
         have less halo overhead per cell but refine in coarser pieces; the
         level-0 shape must be a multiple of it.
 
-    collision, trt_lambda, smagorinsky: as for :class:`Solver`, on
-        every level. TRT / MRT keep ``trt_lambda`` on every level; the
-        Smagorinsky filter width is the local cell size (docs/methods.md
-        section 14). "hrr" is not available here (ValueError).
+    collision, trt_lambda, smagorinsky, hrr_sigma: as for :class:`Solver`,
+        on every level. With more than one level TRT / MRT use
+        ``min(trt_lambda, s (1/10 + 20 s))`` with ``s = tau_L - 1/2`` on level
+        L. The default 3/16 is unchanged for tau >= 0.6; below, the smaller
+        value keeps flows through a level interface stable. The Smagorinsky
+        filter width is the local cell size (docs/methods.md section 14).
 
     2D: D2Q9; 3D: D3Q19 (default) or D3Q27, with ``geometry(x, y, z)``.
 
@@ -1864,7 +1870,7 @@ class RefinedSolver:
     def __init__(self, shape, lattice: str | None = None, tau: float = 0.6,
                  device: str = "auto", precision: str = "double", block_size: int = 16,
                  collision: str = "bgk", trt_lambda: float = 3.0 / 16.0,
-                 smagorinsky: float = 0.0, refine=None):
+                 smagorinsky: float = 0.0, refine=None, hrr_sigma: float = 0.995):
         shape = tuple(int(s) for s in shape)
         if len(shape) not in (2, 3):
             raise ValueError("shape must be (nx, ny) or (nx, ny, nz)")
@@ -1881,7 +1887,7 @@ class RefinedSolver:
         nz = shape[2] if len(shape) == 3 else 1
         self._core_args = (lattice.upper(), (shape[0], shape[1], nz), float(tau),
                            device, precision, int(block_size), collision,
-                           float(trt_lambda), float(smagorinsky))
+                           float(trt_lambda), float(smagorinsky), float(hrr_sigma))
         self._c = _core.RefinedSolver(*self._core_args)
         if smagorinsky:
             _experimental("The Smagorinsky LES model (smagorinsky > 0)")
@@ -1999,10 +2005,11 @@ class RefinedSolver:
     backend = property(lambda self: self._c.backend)
     block_size = property(lambda self: self._c.block_size, doc="Cells per block edge.")
     collision = property(lambda self: self._c.collision,
-                         doc="'bgk', 'trt' or 'mrt' ('hrr' is not available on refined grids).")
+                         doc="'bgk', 'trt', 'mrt' or 'hrr'.")
     trt_lambda = property(lambda self: self._c.trt_lambda, doc="TRT / MRT magic parameter Lambda.")
     smagorinsky = property(lambda self: self._c.smagorinsky,
                            doc="Smagorinsky constant Cs (0 = no LES).")
+    hrr_sigma = property(lambda self: self._c.hrr_sigma, doc="HRR blending parameter sigma.")
     viscosity = property(lambda self: (self._c.tau(0) - 0.5) / 3.0,
                          doc="Kinematic viscosity (level-0 lattice units; the same on every "
                              "level), without the LES eddy viscosity.")

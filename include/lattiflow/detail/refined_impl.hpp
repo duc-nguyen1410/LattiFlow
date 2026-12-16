@@ -114,10 +114,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     if (cfg_.collision == Collision::MRT && !MrtBasis<S>::defined)
       throw std::invalid_argument("lattiflow: MRT collision is implemented for D2Q9 and D3Q19 "
                                   "only; use TRT or BGK with " + to_string(cfg_.lattice));
-    if (cfg_.collision == Collision::HRR)
-      throw std::invalid_argument("lattiflow: the HRR collision is not available on RefinedSolver "
-                                  "(not validated across level interfaces); use Solver, or BGK / "
-                                  "TRT / MRT (+ LES) on refined grids");
+    check_hrr(cfg_);
     nb_ ={cfg_.nx / kB, cfg_.ny / kB, D == 3 ? cfg_.nz / kB : 1};
     table_ = TableView("lattiflow::boundaries", kMaxBoundaryIds);
     table_host_ = Kokkos::create_mirror_view(table_);
@@ -1797,6 +1794,8 @@ class RefinedKokkosSolver final : public RefinedSolver {
                          force_[2] != 0.0 || ibm_.active() || sources_on();
     if (cfg_.collision == Collision::BGK && cfg_.smagorinsky == 0.0)
       advance(steps, general, BgkOnly{});
+    else if (cfg_.collision == Collision::HRR)
+      advance(steps, general, HrrModel<Real>{Real(cfg_.hrr_sigma)});
     else
       advance(steps, general,
               CollisionModel<Real>{cfg_.collision, Real(cfg_.trt_lambda),
@@ -1830,9 +1829,10 @@ class RefinedKokkosSolver final : public RefinedSolver {
   template <bool General, bool Scalars, class Model>
   void step_level(int L, Real w, const Model& model) {
     Level& l = levels_[L];
-    fill_halos(L, w, model);
+    const Model here = level_model(L, model);
+    fill_halos(L, w, here);
     if (ibm_.on(L)) ibm_forcing(L);
-    stream_collide<General, Scalars>(L, model);
+    stream_collide<General, Scalars>(L, here);
     std::swap(l.cur, l.old);
     for (auto& s : l.sc) std::swap(s.h, s.h_old);
     if (ibm_.on(L)) ibm_.move(L);
@@ -1841,6 +1841,17 @@ class RefinedKokkosSolver final : public RefinedSolver {
       step_level<General, Scalars>(L + 1, Real(0), model);
       step_level<General, Scalars>(L + 1, Real(0.5), model);
     }
+  }
+
+  // Lambda of TRT / MRT on level L: level_lambda() with more than one level,
+  // trt_lambda as it is without refinement (the regular solver's collision).
+  Real odd_lambda(int L) const {
+    return Real(num_levels() > 1 ? level_lambda(cfg_.trt_lambda, tau(L)) : cfg_.trt_lambda);
+  }
+  template <class Model>
+  Model level_model(int L, Model m) const {
+    if constexpr (std::is_same_v<Model, CollisionModel<Real>>) m.lambda = odd_lambda(L);
+    return m;
   }
 
   // Halo cells of level L that face another level, at time t (w: weight of
@@ -1876,6 +1887,8 @@ class RefinedKokkosSolver final : public RefinedSolver {
       fill.scale_f = Real(finer ? 2.0 * tau(L) / tau(L + 1) : 1.0);
       if constexpr (Fill::kGeneral) {  // TRT / MRT / LES
         fill.model = model;
+        fill.lam_c = coarser ? odd_lambda(L - 1) : Real(0);
+        fill.lam_f = finer ? odd_lambda(L + 1) : Real(0);
         fill.tau_l = Real(tau(L));
         fill.tau_lc = Real(coarser ? tau(L - 1) : 1.0);
         fill.tau_lf = Real(finer ? tau(L + 1) : 1.0);

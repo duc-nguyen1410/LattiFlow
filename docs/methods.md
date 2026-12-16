@@ -191,8 +191,7 @@ The time step explained and checked against a NumPy implementation: [lbm-guide.m
 
 `Config::collision` (Python `collision=`) picks the collision; τ sets the
 shear viscosity ν = (τ − ½)/3 in all of them. `Solver` supports all of
-them; `RefinedSolver` supports BGK, TRT, MRT and LES but not HRR (refined
-grids: §14.5, "Other collisions").
+them and so does `RefinedSolver` (refined grids: §14.5, "Other collisions").
 A detailed user guide (choice, matrices, LES derivation, stability, figures)
 is [collision-guide.md](collision-guide.md) (HRR: its §6).
 
@@ -346,6 +345,20 @@ position.
 
 A pressure boundary on an inflow face is a **pressure inlet**: two pressure
 faces at different densities drive the flow between them.
+
+**Pressure by extrapolation** (`PressureExtrapolated`) — non-equilibrium
+extrapolation (Guo, Zheng & Shi 2002, *Chinese Physics* 11, 366):
+
+$$
+f_i(\mathbf{x}) = f_i^{eq}(\rho_w, \mathbf{u}) + f^*_i(\mathbf{x}-\mathbf{t})
+- f_i^{eq}(\rho, \mathbf{u}),
+$$
+
+with ρ and **u** of the cell $\mathbf{x}-\mathbf{t}$, the fluid neighbour of
+the outlet cell along the face normal. The density $\rho_w$ holds at the
+centre of the boundary cell, half a cell outside the face where
+anti-bounce-back holds it. It stays stable at τ close to ½, where
+anti-bounce-back starts a cell-to-cell oscillation at the outlet.
 
 **Free slip** (`FreeSlip`; symmetry plane, shear-free surface) — specular
 reflection: $f_i(\mathbf{x}) = f^*_j(\mathbf{x} - \mathbf{t})$, with
@@ -1019,7 +1032,10 @@ $\sigma_{f\to c}$.
 `CollisionModel` as the regular solver (§4.1) with its own $\tau_L$:
 
 - **TRT / MRT:** Λ is the same on every level, so $\tau_{-,L} = ½ + Λ/(\tau_L - ½)$
-  and the wall position does not depend on the level. At an interface the
+  and the wall position does not depend on the level. With
+  $s = \tau_L - ½$ it is at most $s(\tfrac1{10} + 20 s)$, which changes the default
+  3/16 for $\tau_L < 0.6$: a larger $\tau_-$ makes shear flow through an
+  interface unstable ([level coupling](algorithms/level_coupling.md)). At an interface the
   even (stress) and odd (third-order) non-equilibrium parts are rescaled
   separately, with $\sigma_+$ (from $\tau_+$, as above) and
   $\sigma_- = \tau_{-,t}\Delta x_t/(\tau_{-,s}\Delta x_s)$; `to_coarse()` does
@@ -1029,10 +1045,10 @@ $\sigma_{f\to c}$.
   BGK and $\sigma_+ = \sigma_- = \sigma$ this is exactly `rebuild()`.
   MRT's fixed-rate moments (energy, …) are relaxed at their rates but not
   rescaled between levels.
-- **HRR:** not available on refined grids (`RefinedSolver` rejects it with
-  `std::invalid_argument`). A version was tested and removed: with a level
-  interface along a Poiseuille channel its error was 12× the uniform
-  grid's, for every σ (collision guide §6.8).
+- **HRR:** the stress $a_1$ is rescaled with $\sigma$ like BGK's
+  $\Pi^{neq}$, and the third-order part of the record is dropped, because HRR
+  rebuilds that part from the stress (`rebuild_hrr()`). The strain rate next
+  to an interface takes the neighbour velocity from the halo cell.
 - **Smagorinsky:** the filter width is each level's own cell size, as in
   most refined LBM-LES (e.g. Touil, Ricot & Lévêque 2014, J. Comput. Phys.
   256): the formula of §4.1 is applied in each level's lattice units. In

@@ -35,6 +35,38 @@ corner velocities, the orthogonal combinations $H_{abb}\pm H_{acc}$ are used).
 It matters with a body force: it carries momentum across an interface
 parallel to the flow.
 
+**TRT and MRT** rescale the even and the odd part with their own relaxation
+times (`neq_scales()`, `rebuild_model()`). They also need a bound on Λ on
+every level (`level_lambda()`), used when the grid has more than one level:
+
+$$\Lambda_L = \min\!\left(\Lambda,\; s\left(\tfrac1{10} + 20 s\right)\right),\qquad
+s = \tau_L - \tfrac12 .$$
+
+With a fixed Λ the odd relaxation time $\tau_- = \tfrac12 + \Lambda/s$ grows
+without limit as τ → ½ (139 at τ = 0.50135). The third-order part of f is about
+$-\tau_- c_s^2\,\partial_b(\rho u_a u_a)\,\Delta x$; at such a $\tau_-$ it is as
+large as the momentum, and it differs by a factor of 4 between two levels. A
+shear flow through an interface then gets a spurious cross-flow proportional
+to $\tau_-$ that ends in NaN. Other factors for the halo cells do not cure it:
+the run with edges across the layers failed with the odd part rescaled by
+$\tau_-\Delta x$, by 1, by the factor of the even part, and with the odd part
+set to zero. The default
+Λ = 3/16 is below the bound for τ ≥ 0.6, so nothing changes there. The two
+numbers are fits to runs of a tanh shear layer through an interface (80 × 192
+cells, U = 0.05 and 0.1): with Λ = 3/16 it ended in NaN for τ ≤ 0.51 (U = 0.05)
+and τ ≤ 0.53 (U = 0.1); with the bound, TRT and MRT are stable and their
+cross-flow follows BGK's from τ = 0.505 up. Below τ ≈ 0.501 BGK itself fails in
+this flow at U = 0.1. The price is the exact wall position of TRT: with a
+smaller Λ the error of a channel flow is of second order, like BGK's, instead
+of zero. BGK has $\tau_- = \tau_+$ and is not affected. Test: `tests/test_refined_stability.cpp`.
+
+**HRR** takes everything beyond the second moments from the stress
+$a_1 = \Pi^{neq} + \tfrac12(\mathbf u\mathbf F + \mathbf F\mathbf u)$, so
+`rebuild_hrr()` rescales $a_1$ with $\sigma$, drops the third-order part of the
+record and collides the halo cell with the HRR collision at its σ parameter
+equal to 1 (a halo cell has no velocity gradient of its own; to leading order
+$a_1$ is the stress of the strain rate that σ < 1 blends in).
+
 ## Filling the halo: `HaloFill`
 
 | Direction | Steps |

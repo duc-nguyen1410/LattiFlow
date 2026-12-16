@@ -47,7 +47,7 @@ def test_constant_field_is_the_uniform_force_on_the_solver(options):
         assert np.abs(a - b).max() < 1e-14
 
 
-@pytest.mark.parametrize("collision", ["bgk", "trt", "mrt"])
+@pytest.mark.parametrize("collision", ["bgk", "trt", "mrt", "hrr"])
 @pytest.mark.parametrize("as_array", [False, True])
 def test_constant_field_is_the_uniform_force_on_two_levels(collision, as_array):
     f = (2e-5, -1e-5)
@@ -105,7 +105,7 @@ def vortex_error(n, collision, refined):
     return np.abs(u - exact).max() / u0
 
 
-@pytest.mark.parametrize("collision", ["bgk", "trt", "mrt"])
+@pytest.mark.parametrize("collision", ["bgk", "trt", "mrt", "hrr"])
 @pytest.mark.parametrize("refined, sizes", [(False, (16, 32)), (True, (64, 128))])
 def test_steady_vortices_converge_with_second_order(collision, refined, sizes):
     coarse, fine = (vortex_error(n, collision, refined) for n in sizes)

@@ -23,7 +23,7 @@ block of one level by one step of that level. It is the refined twin of
 | `omega` | $1/\tau_L$, $\tau_L = 2^L(\tau_0 - ½) + ½$ |
 | `fx, fy, fz` | uniform body force of the level, $2^{-L}$ × the level-0 force |
 | `lev` | $2^{-L}$, scales a porous zone's permeability |
-| `model` | `BgkOnly` (default BGK, the plain `collide()`) or `CollisionModel` (TRT / MRT / Smagorinsky, [collision.md](collision.md)) with the level's own `omega` |
+| `model` | `BgkOnly` (default BGK, the plain `collide()`), `CollisionModel` (TRT / MRT / Smagorinsky) or `HrrModel` ([collision.md](collision.md)) with the level's own `omega` |
 
 With `Scalars`, each cell also updates its scalars right after the flow:
 `pull_scalar()` (streaming + boundary links) and the BGK relaxation towards
@@ -95,8 +95,9 @@ $$\tau_L - ½ = 2^L(\tau_0 - ½),\qquad\text{i.e. } \tau_f = 2\tau_c - ½ .$$
 | Collision | Per level |
 |---|---|
 | BGK | $\omega_L = 1/\tau_L$ |
-| TRT | $\omega_+ = 1/\tau_L$; the magic parameter $\Lambda = (\tau_+ - ½)(\tau_- - ½)$ is the **same on every level**, so $\tau_{-,L} = ½ + \Lambda/(\tau_L - ½)$ (wall position and accuracy properties of TRT are those of Λ, independent of τ) |
+| TRT | $\omega_+ = 1/\tau_L$; the magic parameter $\Lambda = (\tau_+ - ½)(\tau_- - ½)$ is the **same on every level** where $\tau_L \ge 0.6$ (default Λ), so $\tau_{-,L} = ½ + \Lambda/(\tau_L - ½)$ (wall position and accuracy properties of TRT are those of Λ, independent of τ); at smaller $\tau_L$ it is bounded for stability, see [level_coupling.md](level_coupling.md) |
 | MRT | as TRT for the shear and odd moments; the other even moments keep their fixed rates on every level (as on the regular grid) |
+| HRR | $\omega = 1/\tau_L$, the same σ on every level. The velocity gradient of a cell (`velocity_at()`) reads the $f^*$ of its neighbours at time t: in the block, in a neighbour block of the same level, or in the block's own halo, which `HaloFill` has filled for this step. The halo is one cell wide, so next to an interface the one-sided stencil is first order |
 | Smagorinsky | in each level's lattice units with the level's own cell size as filter width: $\tau = \tfrac12\bigl(\tau_L + \sqrt{\tau_L^2 + 18\sqrt2\,C_s^2\vert\Pi\vert/\rho}\bigr)$. The eddy viscosity in physical units is $(C_s\Delta x_L)^2\vert S\vert$, so it is smaller on finer levels, as in an LES on any non-uniform grid. |
 
 `set_tau()` and `set_scalar_diffusivity()` change the level-0 value; `tau(L)`,

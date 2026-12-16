@@ -23,6 +23,8 @@
 //     through it exactly (steady, no streamwise pressure gradient).
 // 11. Pressure inlet: Poiseuille flow driven by two pressure faces.
 // 12. Scalar fixed flux and Robin walls: exact steady 1D profiles.
+// 13. Wake of a square cylinder at tau = 0.503: the extrapolated pressure
+//     outlet stays stable (the anti-bounce-back one does not, known issue 23).
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -234,7 +236,9 @@ void channel(BoundaryType out_type) {
   const double uc = 0.5 * (u[gd.at(xc, H / 2, 0)] + u[gd.at(xc, H / 2 + 1, 0)]);
   const double umean = flux(xc) / H;
   std::printf("Inlet/outlet channel %dx%d (%s outlet), D2Q9 on %s\n", L, H,
-              out_type == BoundaryType::Outflow ? "convective" : "pressure",
+              out_type == BoundaryType::Outflow    ? "convective"
+              : out_type == BoundaryType::Pressure ? "pressure"
+                                                   : "extrapolated pressure",
               lattiflow::to_string(sim->config().device).c_str());
   check((qmax - qmin) / q_in < 1e-3, "flux variation along channel %.2e (< 1e-3)",
         (qmax - qmin) / q_in);
@@ -298,9 +302,10 @@ void outflow_pulse() {
   for (auto lattice : {Lattice::D2Q9, Lattice::D3Q19, Lattice::D3Q27}) {
     const double rp = pulse_reflection(lattice, BoundaryType::Pressure);
     const double rc = pulse_reflection(lattice, BoundaryType::Outflow);
+    const double re = pulse_reflection(lattice, BoundaryType::PressureExtrapolated);
     std::printf("Acoustic pulse at the outlet, %s: reflected / incident amplitude "
-                "pressure %.3f, convective outflow %.3f\n",
-                lattiflow::to_string(lattice).c_str(), rp, rc);
+                "pressure %.3f, convective outflow %.3f, extrapolated pressure %.3f\n",
+                lattiflow::to_string(lattice).c_str(), rp, rc, re);
     check(rp > 0.5, "pressure outlet reflects the pulse: %.3f (> 0.5)", rp);
     check(rc < 0.4 * rp, "convective outflow / pressure reflection %.3f (< 0.4)", rc / rp);
   }
@@ -636,14 +641,16 @@ void zero_gradient_outlet(Lattice lattice, Device device) {
 // ---------------------------------------------------------------------------
 // 11. Pressure inlet: two pressure faces drive Poiseuille flow
 // ---------------------------------------------------------------------------
-void pressure_inlet(Device device) {
+void pressure_inlet(Device device, BoundaryType type) {
   constexpr int nx = 64, H = 16;
-  std::printf("Pressure inlet + pressure outlet, D2Q9 on %s\n", lattiflow::to_string(device).c_str());
+  const bool extrapolated = type == BoundaryType::PressureExtrapolated;
+  std::printf("%s inlet and outlet, D2Q9 on %s\n", extrapolated ? "Extrapolated pressure" : "Pressure",
+              lattiflow::to_string(device).c_str());
   auto sim = lattiflow::make_solver(slab_config(Lattice::D2Q9, Precision::Double, device, nx, H + 2, 0.8));
   const Grid gd{nx, H + 2, 1};
   const CellId wall = sim->add_boundary({BoundaryType::Wall});
-  const CellId in = sim->add_boundary({BoundaryType::Pressure, {}, 1.003});
-  const CellId out = sim->add_boundary({BoundaryType::Pressure, {}, 1.0});
+  const CellId in = sim->add_boundary({type, {}, 1.003});
+  const CellId out = sim->add_boundary({type, {}, 1.0});
   std::vector<CellId> ids(gd.size(), lattiflow::kFluid);
   for (int x = 0; x < nx; ++x)
     for (int y = 0; y < H + 2; ++y)
@@ -672,6 +679,13 @@ void pressure_inlet(Device device) {
   }
   check(e / umax < 2e-2, "mid-channel profile vs Hagen-Poiseuille: max error / u_max %.2e (< 2e-2)",
         e / umax);
+  // PressureExtrapolated: the pressure holds at the centres of the boundary
+  // cells, nx - 1 apart
+  if (extrapolated) {
+    const double G0 = 0.003 / 3.0 / (nx - 1);
+    check(std::abs(G / G0 - 1) < 1e-2, "pressure gradient / imposed gradient - 1 = %.2e (< 1e-2)",
+          G / G0 - 1);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -726,6 +740,43 @@ void scalar_flux_robin(Lattice lattice, Precision precision, Device device) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// 13. Pressure outlets at tau close to 1/2: wake of a square cylinder (edge 8
+//     cells, U = 0.05, Re = 400, tau = 0.503), outlet 12 edges behind it
+// ---------------------------------------------------------------------------
+void outlet_low_tau(Device device, BoundaryType type) {
+  constexpr int D = 8, nx = 20 * D, ny = 16 * D;
+  constexpr double U = 0.05;
+  auto sim = lattiflow::make_solver(slab_config(Lattice::D2Q9, Precision::Double, device, nx, ny, 0.503));
+  const Grid gd{nx, ny, 1};
+  const CellId body = sim->add_boundary({BoundaryType::Wall});
+  const CellId in = sim->add_boundary({BoundaryType::Velocity, {U, 0.0, 0.0}});
+  const CellId out = sim->add_boundary({type});
+  std::vector<CellId> ids(gd.size(), lattiflow::kFluid);
+  for (int x = 0; x < nx; ++x)
+    for (int y = 0; y < ny; ++y) {
+      const bool square = x >= 7 * D && x < 8 * D && y >= ny / 2 - D / 2 + 1 && y < ny / 2 + D / 2 + 1;
+      ids[gd.at(x, y, 0)] = square ? body : x == 0 ? in : x == nx - 1 ? out : 0;
+    }
+  sim->set_geometry(ids);
+  sim->set_uniform(1.0, U, 0.0);
+  sim->run(int(50 * D / U));
+  // largest speed, and the cell-to-cell oscillation of rho along the outlet
+  const auto u = sim->velocity(), rho = sim->density();
+  double umax = 0, osc = 0;
+  for (std::size_t k = 0; k < u.size(); ++k)
+    if (!(std::abs(u[k]) <= umax) && !std::isnan(umax)) umax = std::abs(u[k]);
+  for (int y = 1; y < ny - 1; ++y)
+    osc = std::max(osc, std::abs(rho[gd.at(nx - 2, y - 1, 0)] - 2 * rho[gd.at(nx - 2, y, 0)] +
+                                 rho[gd.at(nx - 2, y + 1, 0)]));
+  std::printf("Square cylinder at tau = 0.503, %s outlet, %s: max |u_a| / U %.2f, oscillation of rho %.1e\n",
+              type == BoundaryType::Pressure ? "Pressure" : "PressureExtrapolated",
+              lattiflow::to_string(device).c_str(), umax / U, osc);
+  if (type == BoundaryType::Pressure) return;  // unstable here: for comparison only
+  check(umax < 2.5 * U, "max |u_a| / U after 50 D / U = %.2f (< 2.5)", umax / U);
+  check(osc < 1e-3, "cell-to-cell oscillation of rho next to the outlet %.1e (< 1e-3)", osc);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -741,6 +792,7 @@ int main(int argc, char** argv) {
   cavity();
   channel(BoundaryType::Pressure);
   channel(BoundaryType::Outflow);
+  channel(BoundaryType::PressureExtrapolated);
   outflow_pulse();
 
   for (auto lattice : {Lattice::D2Q9, Lattice::D3Q19, Lattice::D3Q27})
@@ -754,7 +806,12 @@ int main(int argc, char** argv) {
   for (auto device : devices) varying_inlet(device);
   for (auto lattice : {Lattice::D2Q9, Lattice::D3Q19})
     for (auto device : devices) zero_gradient_outlet(lattice, device);
-  for (auto device : devices) pressure_inlet(device);
+  for (auto device : devices) {
+    pressure_inlet(device, BoundaryType::Pressure);
+    pressure_inlet(device, BoundaryType::PressureExtrapolated);
+    outlet_low_tau(device, BoundaryType::Pressure);
+    outlet_low_tau(device, BoundaryType::PressureExtrapolated);
+  }
   for (auto lattice : {Lattice::D2Q9, Lattice::D3Q19})
     for (auto precision : {Precision::Double, Precision::Single})
       for (auto device : devices) scalar_flux_robin(lattice, precision, device);

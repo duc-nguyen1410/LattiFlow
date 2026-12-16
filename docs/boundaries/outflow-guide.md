@@ -507,6 +507,14 @@ region painted into `geometry`, since the rule is per link. Scalars at an
 outflow default to `ScalarBC::Outflow` (zero gradient), as at a pressure
 outlet.
 
+**A fixed pressure at τ close to ½.** The rule of `"pressure"` starts a
+cell-to-cell oscillation at the outlet when τ is close to ½ (a cylinder wake
+with 8 cells across the cylinder at Re = 100, τ = 0.512, ends in NaN after
+40 D/U). Use this outflow, or `"pressure_extrapolated"` if the pressure must
+be fixed (methods §6); both stay stable there. The second one reflects sound
+almost as `"pressure"` does (0.59 and 0.62 of the amplitude of the test pulse
+in §1.1) and holds the density half a cell outside the face.
+
 **Not supported** (an error is raised): the MPI solver (ghost values are not
 exchanged between ranks), the phase-field solver. The ghost values are not
 part of an ECS `FlowMap` state: an ECS search with an outflow would see a
