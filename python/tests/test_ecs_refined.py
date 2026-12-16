@@ -7,13 +7,14 @@ import pytest
 import lattiflow
 from lattiflow import ecs
 
+DEVICES = ["cpu"] + (["gpu"] if lattiflow.gpu_available() else [])
 BOXES = {1: [], 2: [((16, 16), (48, 48), 1)],
          3: [((16, 16), (48, 48), 1), ((24, 24), (40, 40), 2)]}
 
 
-def _closed(levels, scalar=False, refine=None, uniform=False, tau=0.8):
+def _closed(levels, scalar=False, refine=None, uniform=False, tau=0.8, device="cpu"):
     """64 x 64, walls at y = 0 and 63, periodic in x, vortices at the start."""
-    s = lattiflow.Solver((64, 64), tau=tau, device="cpu",
+    s = lattiflow.Solver((64, 64), tau=tau, device=device,
                          **({} if uniform else {"refine": BOXES[levels] if refine is None else refine}))
     wall = s.add_boundary("wall")
     ids = np.zeros((64, 64), np.uint8)
@@ -55,10 +56,11 @@ def test_no_refinement_equals_solver(scalar):
         assert np.allclose(op(fb), op(fa), rtol=0, atol=1e-13)
 
 
+@pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("levels", [2, 3])
 @pytest.mark.parametrize("scalar", [False, True])
-def test_state_is_complete(levels, scalar):
-    s = _closed(levels, scalar)
+def test_state_is_complete(levels, scalar, device):
+    s = _closed(levels, scalar, device=device)
     s.run(30)
     fmap = ecs.FlowMap(s)
     x = fmap.state()
@@ -116,10 +118,11 @@ def test_newton_finds_the_steady_cavity():
     assert np.abs(late.velocity() - u).max() < 1e-5  # the state that time stepping ends in
 
 
+@pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("refine", [[], [((0, 0), (32, 16), 1)]])
-def test_stability_gives_the_viscous_decay_rate(refine):
+def test_stability_gives_the_viscous_decay_rate(refine, device):
     # fluid at rest between walls at distance H: slowest mode sin(pi y / H), rate -nu (pi / H)^2
-    s = lattiflow.Solver((32, 32), tau=0.8, device="cpu", refine=refine)
+    s = lattiflow.Solver((32, 32), tau=0.8, device=device, refine=refine)
     wall = s.add_boundary("wall")
     ids = np.zeros((32, 32), np.uint8)
     ids[:, 0] = ids[:, -1] = wall
@@ -166,17 +169,18 @@ def test_continuation_in_the_lid_velocity():
     assert np.abs(direct.velocity() - s.velocity()).max() < 1e-5
 
 
+@pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("scalar", [False, True])
-def test_reflection_of_a_symmetric_layout(scalar):
-    s = _closed(3, scalar)
+def test_reflection_of_a_symmetric_layout(scalar, device):
+    s = _closed(3, scalar, device=device)
     s.run(25)
     fmap = ecs.FlowMap(s)
-    x = fmap.state()
+    x = fmap.xp.asarray(fmap.state())
     for axis in (0, 1) if not scalar else (0,):  # gravity breaks the symmetry in y
         R = lambda v: fmap.reflect(v, axis)
-        assert np.array_equal(R(R(x)), x)
-        assert np.abs(R(x) - x).max() > 1e-3
-        assert np.abs(fmap(R(x), 20) - R(fmap(x, 20))).max() < 1e-13
+        assert bool((R(R(x)) == x).all())
+        assert abs(R(x) - x).max() > 1e-3
+        assert abs(fmap(R(x), 20) - R(fmap(x, 20))).max() < 1e-13
 
 
 def test_shift_along_a_uniform_axis():

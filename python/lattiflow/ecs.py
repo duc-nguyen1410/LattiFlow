@@ -361,6 +361,10 @@ class _RefinedFlowMap(FlowMap):
         self._root = self.xp.asarray(_np.concatenate(
             [_np.full(p.index.size * p.columns, p.scale) for p in self._parts if p.field == -1]))
 
+    def _weights(self, x):
+        """Square root of the cell volume of every flow value, array type of x."""
+        return _host(self._root) if _xp(x) is _np else _cp.asarray(self._root)
+
     def _read(self, part, values):
         """The rows of ``part`` from the populations on the finest grid."""
         m = values.shape[0] // part.shape[0]
@@ -390,16 +394,16 @@ class _RefinedFlowMap(FlowMap):
     def project(self, v) -> _np.ndarray:
         v = _xp(v).array(v, dtype=float)
         if self.closed:  # subtract a uniform change of all flow populations
-            w = _xp(v).asarray(self._root)
+            w = self._weights(v)
             v[:self.n_flow] -= w * ((w @ v[:self.n_flow]) / (w @ w))
         return v
 
     def mass(self, x) -> float:
         """Total flow mass of state x in level-0 cell volumes."""
-        return float(_xp(x).asarray(self._root) @ x[:self.n_flow])
+        return float(self._weights(x) @ x[:self.n_flow])
 
     def _flow_cells(self, x):
-        return (x[:self.n_flow] / _xp(x).asarray(self._root)).reshape(
+        return (x[:self.n_flow] / self._weights(x)).reshape(
             -1, self._full[-1].shape[-1])
 
     def fine_odd_even(self, mode) -> bool:
