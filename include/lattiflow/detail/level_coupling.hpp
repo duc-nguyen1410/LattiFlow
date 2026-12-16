@@ -139,11 +139,28 @@ KOKKOS_FORCEINLINE_FUNCTION void neq_parts(const Real* m, const Real* fs, Real& 
   }
 }
 
+// Lambda = (tau_+ - 1/2)(tau_- - 1/2) of TRT / MRT on a level of a refined
+// grid: trt_lambda, but at most the value that gives
+//     tau_- - 1/2 = 1/10 + 20 (tau_+ - 1/2),
+// above the default Lambda = 3/16 for tau_+ >= 0.6. The two numbers are fits: a
+// shear layer through an interface was stable wherever BGK was, down to
+// tau_+ = 0.505 at U = 0.05 and 0.1 (tests/test_refined_stability.cpp tests one
+// case). A fixed Lambda lets tau_- grow without bound at tau_+ -> 1/2. The
+// third-order part of f, about -tau_- c_s^2 d_b(rho u_a u_a) dx, then becomes
+// as large as the momentum and differs by a factor 4 between two levels: a flow
+// with shear that crosses the interface gets a spurious cross-flow that grows
+// with tau_- and ends in NaN, whatever factor rescales the halo cells
+// (docs/algorithms/level_coupling.md, known issue 24).
+inline double level_lambda(double lambda, double tau) {
+  const double s = tau - 0.5;
+  return Kokkos::min(lambda, s * (0.1 + 20.0 * s));
+}
+
 // Factors (target / source) of the even (stress) and odd (third-order)
 // non-equilibrium parts of record m: sp = tau+_t dx_t / (tau+_s dx_s), sm the
 // same with tau_-. tau_s, tau_t are the molecular tau of the two levels,
-// r = dx_t / dx_s. TRT and MRT keep Lambda = (tau_+ - 1/2)(tau_- - 1/2) on
-// every level. With LES (filter width = the level's cell) tau_+ is local:
+// r = dx_t / dx_s, lam_s and lam_t their Lambda = (tau_+ - 1/2)(tau_- - 1/2)
+// (level_lambda). With LES (filter width = the level's cell) tau_+ is local:
 // tau_s from |Pi_neq| by smagorinsky_omega()'s closed form, and the eddy
 // viscosity in level units scales like dt, so tau_t = tau0_t + r (tau_s - tau0_s).
 // (The interior estimate also has the force term (u F + F u) / 2 in Pi; it is
@@ -151,7 +168,7 @@ KOKKOS_FORCEINLINE_FUNCTION void neq_parts(const Real* m, const Real* fs, Real& 
 template <class S, class Real>
 KOKKOS_FORCEINLINE_FUNCTION void neq_scales(const CollisionModel<Real>& model, const Real* m,
                                             const Real* fs, Real tau_s, Real tau_t, Real r,
-                                            Real& sp, Real& sm) {
+                                            Real lam_s, Real lam_t, Real& sp, Real& sm) {
   Real ts = tau_s, tt = tau_t;
   if (model.cs2 > 0) {
     Real rho, u[3], p[6], a3[7];
@@ -165,8 +182,8 @@ KOKKOS_FORCEINLINE_FUNCTION void neq_scales(const CollisionModel<Real>& model, c
   sp = tt * r / ts;
   sm = sp;
   if (model.kind != Collision::BGK) {
-    const Real ms = Real(0.5) + model.lambda / (ts - Real(0.5));
-    const Real mt = Real(0.5) + model.lambda / (tt - Real(0.5));
+    const Real ms = Real(0.5) + lam_s / (ts - Real(0.5));
+    const Real mt = Real(0.5) + lam_t / (tt - Real(0.5));
     sm = mt * r / ms;
   }
 }
@@ -234,6 +251,7 @@ struct HaloFill {
   Real omega_s[kMaxScalars] = {}, scale_sc[kMaxScalars] = {}, scale_sf[kMaxScalars] = {};
   Model model = {};
   Real tau_l = 1, tau_lc = 1, tau_lf = 1;  // molecular tau of this, the coarser, the finer level
+  Real lam_c = 0, lam_f = 0;  // Lambda of the coarser, the finer level (this level: model.lambda)
   Src src = {};                            // this level's sponge and scalar sources
 
   KOKKOS_FORCEINLINE_FUNCTION int nm() const { return K + nsc * KS; }
@@ -284,7 +302,7 @@ struct HaloFill {
     Real k3 = k + Real(1);                 // third order: a *= k3
     if constexpr (kGeneral) {  // even and odd parts scale with tau_+ and tau_-
       Real sp, sm;
-      neq_scales<S>(model, m, f, tau_l, tau_lc, Real(2), sp, sm);
+      neq_scales<S>(model, m, f, tau_l, tau_lc, Real(2), model.lambda, lam_c, sp, sm);
       k = sp - Real(1);
       k3 = sm;
     }
@@ -394,7 +412,7 @@ struct HaloFill {
       if constexpr (kSources) add_sponge(m, fs, e.dst_cell, e.dst_block, ft);
       if constexpr (kGeneral) {
         Real sp, sm;
-        neq_scales<S>(model, m, fs, tau_lc, tau_l, Real(0.5), sp, sm);
+        neq_scales<S>(model, m, fs, tau_lc, tau_l, Real(0.5), lam_c, model.lambda, sp, sm);
         rebuild_model<S>(model, m, fs, omega, sp, sm, ft, out);
       } else {
         rebuild<S, Real>(m, fs, omega, scale_c, ft, out);
@@ -412,7 +430,7 @@ struct HaloFill {
       if constexpr (kSources) add_sponge(m, fs, e.dst_cell, e.dst_block, ft);
       if constexpr (kGeneral) {
         Real sp, sm;
-        neq_scales<S>(model, m, fs, tau_lf, tau_l, Real(2), sp, sm);
+        neq_scales<S>(model, m, fs, tau_lf, tau_l, Real(2), lam_f, model.lambda, sp, sm);
         rebuild_model<S>(model, m, fs, omega, sp, sm, ft, out);
       } else {
         rebuild<S, Real>(m, fs, omega, scale_f, ft, out);
