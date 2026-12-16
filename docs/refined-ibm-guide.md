@@ -528,6 +528,11 @@ short refined-vs-uniform force comparison).
 
 ### 6.1 Python
 
+In your own units, with the arguments of a uniform grid:
+`lattiflow.Simulation(..., refine=...)` and `add_geometry(..., velocity=...)` or
+`spring=...` ([units guide](units-guide.md#moving-and-spring-mounted-bodies)).
+The class behind it, in lattice units of level 0:
+
 ```python
 import numpy as np
 import lattiflow as lf

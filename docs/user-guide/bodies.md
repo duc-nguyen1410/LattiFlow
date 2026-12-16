@@ -125,6 +125,11 @@ acceleration of the previous step. Light bodies are unstable: use
 a [refined grid](grid-refinement.md). Equations:
 [docs/methods.md §13.1](../methods.md#131-spring-mounted-bodies-fluidstructure-interaction).
 
+`lattiflow.Simulation` takes the same arguments in your own units: `velocity` in
+m/s, `angular_velocity` in rad/s, and `spring` with `mass`, `stiffness` and
+`damping_coefficient` in SI units, per metre of depth in 2D
+([units guide](../units-guide.md#moving-and-spring-mounted-bodies)).
+
 Vortex-induced vibration of a cylinder (Re = 100, one run per reduced
 velocity, a few minutes each on the GPU):
 

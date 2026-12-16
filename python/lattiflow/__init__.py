@@ -336,22 +336,42 @@ def _set_boundary(sim, id, kind, velocity, density, scalar, scalar_bc, slip_leng
 
 
 def _run_steps(sim, steps):
-    """run(): one call, or step by step while an inlet amplitude depends on time."""
-    if not sim._amplitudes:
+    """run(): one call, or in pieces while an inlet amplitude (every step) or a
+    term of :class:`Simulation` (``_timed``) depends on time."""
+    if not (sim._amplitudes or sim._timed):
         sim._c.run(int(steps))
         return
-    for _ in range(int(steps)):
-        t = sim.time_step
+    t = sim.time_step
+    end = t + int(steps)
+    while t < end:
         for id, (fn, args) in sim._amplitudes.items():
             args[6] = float(fn(t))
             sim._c.update_boundary(id, *args)
-        sim._c.run(1)
+        stop = min(t + 1 if sim._amplitudes else end, _update_timed(sim, t))
+        sim._c.run(stop - t)
+        t = stop
+
+
+def _update_timed(sim, step):
+    """Give the terms that depend on time their values for the step after
+    ``step``; returns the step until which they hold."""
+    until = _np.inf
+    for term in sim._timed.values():
+        every, update, start = term
+        if start != step // every * every:
+            term[2] = step // every * every
+            update(term[2], every)
+        until = min(until, term[2] + every)
+    return until
 
 
 def _load_checkpoint(sim, path):
     """load_checkpoint(): the state, then the inlet amplitudes of its last step."""
     sim._c.load_checkpoint(str(path))
     t = sim.time_step - 1
+    if t >= 0 and sim._timed:  # the file holds the state with the terms of its last step
+        _update_timed(sim, t)
+        sim._c.load_checkpoint(str(path))
     if t >= 0:
         for id, (fn, args) in sim._amplitudes.items():
             args[6] = float(fn(t))
@@ -541,6 +561,7 @@ class Solver:
         self._gravity = (0.0,) * len(shape)
         self._open_ids = set()  # boundary ids of inlets and outlets (mass flows through)
         self._amplitudes = {}   # id -> (amplitude(t), arguments): time-dependent inlets
+        self._timed = {}  # name -> [every, update(step, every), step of the last update] (Simulation)
         self._profiles = {}     # id -> inlet profile (dim, *shape), stored with the geometry
         self._geometry_set = False
         self._sources = {}      # scalar index -> it has a source term (set_scalar_source)
@@ -1469,6 +1490,9 @@ class Solver:
         ``m = steps // every`` samples, plus ``"time_step"`` (m,): the step
         of each sample.
         """
+        if self._timed:
+            raise NotImplementedError("run_probes does not update a force or a source that depends "
+                                      "on time: call run and probe in turn")
         c = self._cells(cells)
         t0, steps, every = self.time_step, int(steps), int(every)
         v = self._c.run_probes(steps, c, every)
@@ -2000,6 +2024,7 @@ class RefinedSolver:
         self._force = (0.0,) * len(shape)
         self._gravity = (0.0,) * len(shape)
         self._amplitudes = {}  # id -> (amplitude(t), arguments): time-dependent inlets
+        self._timed = {}  # name -> [every, update(step, every), step of the last update] (Simulation)
         self._porous_shapes = []  # (zone id, inside(x, y, z)), marked in build()
         self._solid_shapes = []  # (wall id, inside(x, y, z)) of staircase bodies, marked in build()
         self._wall_shapes = []  # the same for bodies with an interpolated wall (the solver marks them)
@@ -2770,6 +2795,9 @@ class RefinedSolver:
         """:meth:`run` ``steps`` steps, recording :meth:`probe` at ``cells``
         after every ``every`` steps on the device; as :meth:`Solver.run_probes`."""
         level, _ = self._grid(level)
+        if self._timed:
+            raise NotImplementedError("run_probes does not update a force or a source that depends "
+                                      "on time: call run and probe in turn")
         c = Solver._cells(self, cells)
         t0, steps, every = self.time_step, int(steps), int(every)
         v = self._c.run_probes(steps, c, level, every)

@@ -36,6 +36,18 @@ All notable changes to Lattiflow are listed here. The format follows
   [`notebooks/solutions/`](notebooks/README.md), with executed output.
   [`notebooks/run_notebooks.py`](notebooks/run_notebooks.py) runs the notebooks from the command line
   and reports whether their checks pass; the continuous integration runs it on the CPU.
+- Forces and scalar sources as Python functions of time in `Simulation`, on uniform and refined
+  grids: `set_body_force(f(t))`, `set_body_force_field(f(x, y[, z], t))`,
+  `add_scalar(source=f(x, y[, z], t))` and `set_scalar_source(rate=f(t), field=f(x, y[, z], t))`;
+  sources also as functions of position. Evaluated every time step or at the interval `every=`;
+  second order in time, no offset from an oscillating force, the same result after a restart. Test:
+  `python/tests/test_units_functions.py`.
+- Moving and spring-mounted bodies in `Simulation`, on uniform and refined grids:
+  `add_geometry(..., velocity=, angular_velocity=, spring=dict(mass=, stiffness=,
+  damping_coefficient=, dof=))`, `set_body_motion`, `body_position` and `body_history` with SI units
+  (2D: per metre of depth). `examples/viv_cylinder.py` is written with it. Test:
+  `python/tests/test_units_bodies.py`.
+- `Simulation.set_scalar` takes a function of position, as `set_velocity` does.
 - Spring-mounted bodies on refined grids: `add_geometry(shape, spring=dict(...))` and
   `body_history(id)` of `RefinedSolver` and of `Solver(..., refine=[...])`, with the arguments, units
   (level-0 lattice units) and arrays of `Solver`; in C++ `GeometryOptions::spring` and

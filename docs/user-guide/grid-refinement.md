@@ -151,14 +151,15 @@ its name, meaning, unit and default.
 |---|---|
 | constructor: `x`, `y`, `z` or `size`, `ref_length`, `cells`, `ref_velocity`, `viscosity`, `density`, `lattice_velocity`, `periodic`, `device`, `precision`, `lattice`, `collision`, `trt_lambda`, `smagorinsky`, `hrr_sigma` | as on a uniform grid; `cells` is for the coarsest level. |
 | `set_boundary` (every kind, with the scalar rules) | works |
-| `set_body_force`, `set_gravity` | work. Set a steady force before the initial state (`set_uniform`, `set_fields`): after it, the force starts half a level-0 step late |
-| `set_body_force_field` | works: a function is evaluated on every level, an array has shape `(dim, *sim.shape)` (the cells of the coarsest level) and finer cells interpolate it. Not with immersed bodies |
+| `set_body_force`, `set_gravity` | work, also as a function of time. Set a steady force before the initial state (`set_uniform`, `set_fields`): after it, the force starts half a level-0 step late |
+| `set_body_force_field` | works: a function of position, or of position and time, is evaluated on every level, an array has shape `(dim, *sim.shape)` (the cells of the coarsest level) and finer cells interpolate it. Not with immersed bodies |
 | `set_velocity(vector)`, `set_velocity(array)` | work; the array has shape `(dim, *sim.shape)` (the cells of the coarsest level), and a fine cell takes the value of the coarse cell that holds it |
 | `add_geometry(shape, scale, offset, method)` | works, every method; the body must lie inside one level (see above) |
+| `add_geometry(..., velocity=, angular_velocity=, spring=)`, `set_body_motion`, `body_position`, `body_history` | work; the level around the body must cover its whole path, otherwise the run stops and names the place. One row of `body_history` per time step of the coarsest level |
 | `add_scalar(diffusivity, initial, expansion, reference, buoyancy)` | works |
 | `set_drag`, `set_rotation` | work |
-| `add_scalar(..., background_gradient=, source=)`, `set_scalar_source`, `set_sponge` | work; arrays have shape `sim.shape` (the cells of the coarsest level), and finer cells interpolate them |
-| `set_scalar(number)`, `set_scalar(array)` | work; the array has shape `sim.shape` (the cells of the coarsest level), and a fine cell takes the value of the coarse cell that holds it |
+| `add_scalar(..., background_gradient=, source=)`, `set_scalar_source`, `set_sponge` | work; arrays have shape `sim.shape` (the cells of the coarsest level), and finer cells interpolate them; functions are evaluated on every level |
+| `set_scalar(number)`, `set_scalar(array)`, `set_scalar(function)` | work; a function is evaluated on every level; the array has shape `sim.shape` (the cells of the coarsest level), and a fine cell takes the value of the coarse cell that holds it |
 | `run(time=)`, `run(steps=)`, `time` | work |
 | `velocity()`, `pressure()`, `density()`, `scalar(i)`, `coordinates()` | work: on the uniform grid of the finest level, or of `level=` |
 | `force(id)` | works, for every body and the faces of the domain |

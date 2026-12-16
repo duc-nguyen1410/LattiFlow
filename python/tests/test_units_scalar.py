@@ -140,6 +140,27 @@ def test_a_number_and_a_uniform_array_start_the_same_run():
     assert np.array_equal(*out)
 
 
+@pytest.mark.parametrize("refine", [None, [((0.5, 0.0), (1.0, 1.0), 1)]])
+def test_set_scalar_takes_a_function_of_position(refine):
+    """The value at the centre of every cell of every level, in metres."""
+    sim = Simulation(x=(-1.0, 1.0), y=(0.0, 0.875), length=1.0, cells=16, velocity=1.0,
+                     viscosity=0.02, density=1.0, periodic=(True, False), refine=refine,
+                     device="cpu")
+    sim.add_scalar(0.02)
+    i = sim.add_scalar(0.02)
+    sim.set_scalar(lambda x, y: 1.0 - y + 0.1 * x, i)
+    x, y = np.meshgrid(*sim.coordinates(), indexing="ij")
+    coarse = np.asarray(sim.level_map()) < sim.levels - 1      # shows the value of the coarse centre
+    h = 2 * sim.cell_size()
+    xc, yc = (np.where(coarse, lo + (np.floor((a - lo) / h) + 0.5) * h, a)
+              for a, lo in ((x, -1.0), (y, 0.0)))
+    assert coarse.any() == (refine is not None)
+    assert np.abs(sim.scalar(i) - (1.0 - yc + 0.1 * xc)).max() < 1e-14
+    assert not sim.scalar(0).any()
+    sim.set_scalar(lambda x, y: 0.25, i)                       # a constant works too
+    assert np.abs(sim.scalar(i) - 0.25).max() < 1e-15
+
+
 def test_snapshots_store_the_scalar(tmp_path):
     sim = Simulation(x=(0, H / 4), y=(-H / 2, H / 2), cells=16, periodic=(True, False), **KW)
     sim.add_scalar(1.0e-6)
