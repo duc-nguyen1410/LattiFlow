@@ -242,7 +242,9 @@ KOKKOS_FORCEINLINE_FUNCTION Real extrapolated_pressure_link(int i, Real rho_w,
 // ones) the link changes how the compiler rounds the other cells, and the
 // regular and the refined solver no longer agree bit by bit.
 template <class S, class Real, class TableView, class NbrId, class OwnF, class Extra>
-#if !defined(__CUDA_ARCH__) && !defined(__HIP_DEVICE_COMPILE__)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#elif !defined(__CUDA_ARCH__) && !defined(__HIP_DEVICE_COMPILE__)
 __attribute__((noinline))
 #endif
 KOKKOS_FUNCTION Real extrapolated_pressure_call(int i, Real rho_w, const TableView& table,
