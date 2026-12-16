@@ -32,12 +32,13 @@ wall id (bodies, channel walls, a cavity lid) by momentum exchange.
 |---|---|---|
 | Schäfer–Turek 2D-1, cylinder D = 20 cells, Re = 20, interpolated | C_D = 5.5795, C_L = 0.0106 | C_D = 5.5826 (**+0.06 %**), C_L = 0.0124 |
 | same, staircase bounce-back | | C_D = 5.6746 (+1.7 %) |
-| Stokes flow through a cubic array of spheres (STL round trip), τ = 0.6 | Sangani–Acrivos drag factor | −0.7 %; momentum-exchange drag = body force to 3.5·10⁻⁴ |
+| Stokes flow through a cubic array of spheres (STL round trip), τ = 0.6 | Sangani–Acrivos drag factor | +1.3 %; momentum-exchange drag = body force to 3.5·10⁻⁴ |
 
 With BGK collision the effective wall position of bounce-back schemes drifts
-with τ: the sphere-array drag factor is −0.7 % at τ = 0.6, −1.7 % at 0.8 and
-−2.7 % at 1.0, independent of resolution. Use τ ≲ 0.6–0.8 for precise force
-measurements, or use TRT (`collision="trt"`), which fixes the wall position.
+with τ: with spheres of radius 8 cells the drag factor is +1.3 % at τ = 0.6,
++0.3 % at 0.8 and −0.7 % at 1.0. The errors shrink with the resolution (radius
+12 cells: +0.6 % at τ = 0.6, −0.4 % at 1.0). With TRT (`collision="trt"`) the
+wall position depends less on τ: 0.0 %, −0.2 % and −0.4 % with radius 8.
 
 ## Moving bodies: immersed boundary method
 
@@ -72,7 +73,7 @@ inside: subtract `G × volume` for the drag.
 | Schäfer–Turek 2D-1 with a static IBM cylinder, D = 20 cells | C_D = 5.5795 | C_D = 5.5613 (−0.3 %; +5.6 % without marker retraction) |
 | Cylinder moving at U through fluid at rest vs fixed cylinder in a stream −U | Galilean invariance | forces equal to 2.6·10⁻³; distance travelled exact |
 | Circular Couette flow: rotating IBM cylinder R1 = 12 inside a wall at R2 = 36 | u_θ = A r + B/r, torque 4πμΩR1²R2²/(R2²−R1²) | L2 error 1.1 %, torque −0.55 % (+9 % without retraction) |
-| Stokes flow through a cubic array of IBM spheres (3D mesh) | Sangani–Acrivos drag factor | K = 1.8398 vs 1.8314 (+0.46 %) |
+| Stokes flow through a cubic array of IBM spheres (3D mesh) | Sangani–Acrivos drag factor | K = 1.8769 vs 1.8314 (+2.5 %) |
 | Spring integrator alone, free decay, T_n = 50 / 100 steps, ζ = 0 / 0.05 | exact damped oscillator | period error −1.3·10⁻³ / −3.3·10⁻⁴ (= −(ωΔt)²/12, exact for the trapezoidal rule); energy kept to 10⁻¹³; error ratio 3.98–4.00 (second order) |
 | Spring-mounted cylinder (D = 24, m\* = 2) released in fluid at rest inside a wall at R2 = 5 R1 | added mass: potential flow 1.083 + viscous 4/√(πβ) = 1.57 (β = 21) | C_A = 1.71 (without the enclosed-fluid term it would be about 1 larger) |
 

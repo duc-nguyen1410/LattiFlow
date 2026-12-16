@@ -79,8 +79,8 @@ Things to keep in mind when choosing parameters:
 - **Compressibility error:** the method is accurate when the Mach number
   $|\mathbf{u}|/c_s$ is small; keep $|\mathbf{u}| \lesssim 0.1$ (errors grow as $Ma^2$).
 - **Wall position and τ:** with BGK the effective position of bounce-back
-  walls drifts slightly with τ (measured: sphere drag −0.7 % at τ = 0.6,
-  −2.7 % at τ = 1). Use τ ≲ 0.8 for accurate wall forces.
+  walls drifts slightly with τ (measured: sphere of radius 8 cells, drag +1.3 % at τ = 0.6,
+  −0.7 % at τ = 1; radius 12 cells, +0.6 % and −0.4 %). Use τ ≲ 0.8 for accurate wall forces.
 
 **Code:** `flow_cell()` in `include/lattiflow/detail/time_step.hpp`; `feq()` in `equilibrium.hpp`.
 

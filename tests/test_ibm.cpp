@@ -163,17 +163,17 @@ void sphere_array(Device d) {
   sim->run(int(1.5 * N * N / nu));
   const auto u = sim->velocity();
   double flux = 0;
-  long long inside = 0;
   for (int x = 0; x < N; ++x)
     for (int y = 0; y < N; ++y)
       for (int z = 0; z < N; ++z) {
         const double r = std::hypot(x + 0.5 - N / 2.0, y + 0.5 - N / 2.0, z + 0.5 - N / 2.0);
-        if (r < a) ++inside;
-        else flux += u[(std::size_t(x) * N + y) * N + z];
+        if (r >= a) flux += u[(std::size_t(x) * N + y) * N + z];
       }
   const double U = flux / (double(N) * N * N);  // superficial velocity
-  // The markers also hold the body force on the fluid inside the sphere.
-  const double F = sim->boundary_force(sphere)[0] - G * inside;
+  // The markers also hold the body force on the fluid inside the sphere. It
+  // belongs to the drag of the formula, which balances the mean pressure
+  // gradient (here G) over the whole cell, sphere included.
+  const double F = sim->boundary_force(sphere)[0];
   const double c = 4.0 / 3.0 * M_PI * a * a * a / (double(N) * N * N);
   const double K_sa = 1.0 / (1 - 1.7601 * std::cbrt(c) + c - 1.5593 * c * c +
                              3.9799 * std::pow(c, 8.0 / 3.0) - 3.0734 * std::pow(c, 10.0 / 3.0));
