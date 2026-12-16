@@ -120,20 +120,23 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | Method of `Simulation` | Units | `Solver` call behind it |
 |---|---|---|
 | `set_boundary(face, kind, velocity, pressure, slip_length, scalar, scalar_bc, scalar_transfer)` | m/s, Pa, m, the scalar's unit (a flux: that unit × m/s), m/s | `add_boundary` and `geometry` |
-| `set_body_force(acceleration=...)` or `(pressure_gradient=...)` | m/s² or Pa/m | `body_force` |
-| `set_body_force_field(acceleration=...)` or `(pressure_gradient=...)` | m/s² or Pa/m, a function of position (m) or an array `(dim, *shape)` | `set_body_force_field` |
+| `set_body_force(acceleration=...)` or `(pressure_gradient=...)` | m/s² or Pa/m, a vector or a function of time (s) | `body_force` |
+| `set_body_force_field(acceleration=...)` or `(pressure_gradient=...)` | m/s² or Pa/m, a function of position (m), or of position and time (s), or an array `(dim, *shape)` | `set_body_force_field` |
 | `Simulation(background_velocity=f)` | m/s, a function of position (m) or a vector | `set_fields` and `set_body_force_field` |
 | `set_velocity(u)`, `set_velocity(f, total=False)` | m/s: a vector, an array or a function of position; `total=False`: on top of the background | `set_uniform`, `set_fields` |
 | `add_noise(velocity, scalars, seed)`: random noise on top of the start | m/s; the scalar's unit: root mean square over the domain | `set_fields`, `set_scalar` |
-| `add_geometry(shape, scale, offset, method)` (earlier name: `add_body`) | m | `add_geometry` (resting bodies) |
+| `add_geometry(shape, scale, offset, method)` (earlier name: `add_body`) | m | `add_geometry` |
+| `add_geometry(shape, velocity=, angular_velocity=)`, `set_body_motion(id, velocity, angular_velocity)` | m/s, rad/s | `add_geometry`, `set_body_motion` |
+| `add_geometry(shape, spring=dict(mass=, stiffness=, damping_coefficient=, dof=))` | kg, N/m, kg/s in 3D; kg/m, N/m², kg/(m s) in 2D (per metre of depth) | `add_geometry(spring=...)` |
+| `body_position(id)`, `body_history(id)` | m; s, m, m/s, N (2D: N/m) | `body_position`, `body_history` |
 | `add_scalar(diffusivity, initial, expansion, reference)` | m²/s, the scalar's unit, 1 over that unit | `add_scalar` |
 | `add_scalar(diffusivity, buoyancy=...)` | m/s² per unit of the scalar: the vector in front of the scalar in the momentum equation | `add_scalar` and `gravity` |
 | `set_gravity(gravity)` | m/s² | `gravity` |
-| `add_scalar(diffusivity, source=...)` | scalar unit per second: a number, or an array with a value per cell | `set_scalar_source` |
+| `add_scalar(diffusivity, source=...)` | scalar unit per second: a number, an array with a value per cell, or a function of position, or of position and time | `set_scalar_source` |
 | `add_scalar(diffusivity, background_gradient=...)` | scalar unit per metre, one number per axis; the scalar is then the perturbation about the linear background | `set_scalar_source` |
-| `set_scalar_source(i, rate, velocity, field)`: changes the source during a run | scalar unit per second; `velocity` in scalar unit per metre | `set_scalar_source` |
+| `set_scalar_source(i, rate, velocity, field, every)`: changes the source during a run | scalar unit per second; `rate` also as a function of time, `field` as in `source=`; `velocity` in scalar unit per metre | `set_scalar_source` |
 | `sponge_ramp(widths, rate)`, `set_sponge(rate, velocity, scalars)` | m and 1/s; m/s; the scalar's unit | `sponge_ramp`, `set_sponge` |
-| `set_scalar(values, i)`, `scalar(i)`, `scalar(i, total=True)` | the scalar's unit; `total=True` adds the background of `background_gradient` | `set_scalar`, `scalar` |
+| `set_scalar(values, i)`, `scalar(i)`, `scalar(i, total=True)` | the scalar's unit: a number, an array or a function of position; `total=True` adds the background of `background_gradient` | `set_scalar`, `scalar` |
 | `run(time=...)` or `run(steps=...)` | s | `run` |
 | `time` | s | `time_step` |
 | `coordinates()` | m | |
@@ -162,17 +165,158 @@ bodies.
 **Body force.** `acceleration` is a vector in m/s² (gravity, for example).
 `pressure_gradient` is a vector in Pa/m: the pressure drop per metre that the
 force replaces, pointing the way the flow is pushed. The two are the same
-force: `pressure_gradient = density × acceleration`.
+force: `pressure_gradient = density × acceleration`. Both may vary in space and
+in time ([functions of time](#forces-and-sources-that-depend-on-time)).
 
 **Bodies.** `add_geometry` takes a polygon in 2D (`lattiflow.circle(centre,
 radius)` with metres) and an STL file or mesh in 3D; `scale=1e-3` reads a
-file drawn in millimetres. It returns the id for `force(id)`.
+file drawn in millimetres. It returns the id for `force(id)`. A body rests,
+moves as you say, or hangs on a spring
+([moving bodies](#moving-and-spring-mounted-bodies)).
 
 **Force in 2D.** A 2D body stands for a cylinder of any length, so `force`
 returns newtons per metre of depth. In 3D it returns newtons.
 
 **Arrays.** The getters return the fluid domain: `velocity()` has the shape
 `(dim, *sim.shape)` and `coordinates()` gives the matching cell centres.
+
+### Moving and spring-mounted bodies
+
+`add_geometry(shape, velocity=..., angular_velocity=...)` adds a body that
+moves with a velocity in m/s and turns about its centre in rad/s;
+`set_body_motion(id, ...)` changes both during a run. `spring=dict(...)` mounts
+the body on a spring instead. Along its free axes it obeys
+
+    m x'' + c x' + k x = F
+
+with x the displacement from where it was added and F the force of the fluid.
+The coefficients are plain numbers:
+
+| Key of `spring` | Meaning | 3D | 2D, per metre of depth |
+|---|---|---|---|
+| `mass` | m | kg | kg/m |
+| `stiffness` | k | N/m | N/m² |
+| `damping_coefficient` | c | kg/s | kg/(m s) |
+| `dof` | free axes: `"y"` (default), `"x"`, `"xy"`, ... | | |
+
+The keys of `Solver` without a unit work too: `mass_ratio` (m over the mass of
+the displaced fluid) in place of `mass`, `reduced_velocity` U/(f_n D) with `U`
+in m/s and `D` in m in place of `stiffness`, and the damping ratio
+`damping` = c/(2 √(k m)) in place of `damping_coefficient`.
+
+`body_history(id)` returns the motion, one row per time step: `"time"` (s),
+`"displacement"` (m), `"velocity"` (m/s) and `"force"` (N, in 2D N/m).
+
+```python
+import numpy as np
+import lattiflow
+
+# water at 1 cm/s past a cylinder of 10 mm that can move across the flow (Re = 100)
+sim = lattiflow.Simulation(x=(-0.05, 0.15), y=(-0.05, 0.05), length=0.01, cells=10,
+                           velocity=0.01, viscosity=1e-6, density=1000.0,
+                           periodic=(False, True))
+sim.set_boundary("x-", "velocity", velocity=(0.01, 0.0))
+sim.set_boundary("x+", "pressure")
+cylinder = sim.add_geometry(lattiflow.circle((0.0, 0.0), 0.005), method="ibm",
+                            velocity=(0.0, 0.001),               # m/s, at the start
+                            spring=dict(mass=0.8, stiffness=1.2,  # kg/m, N/m^2
+                                        damping_coefficient=0.0, dof="y"))
+sim.set_velocity((0.01, 0.0))
+sim.run(time=40.0)
+h = sim.body_history(cylinder)                                   # one row per time step
+y, late = 1000 * h["displacement"][:, 1], h["time"] > 30
+print(f"t = {h['time'][-1]:.1f} s: largest displacement after 30 s {np.abs(y[late]).max():.2f} mm, "
+      f"mean drag {1000 * h['force'][late, 0].mean():.2f} mN/m")
+```
+
+```text
+t = 40.0 s: largest displacement after 30 s 3.85 mm, mean drag 0.92 mN/m
+```
+
+With lengths in D, velocities in U and a density of 1 the same arguments take
+the coefficients of the equations without units:
+[examples/viv_cylinder.py](../examples/viv_cylinder.py). A moving body uses the
+immersed boundary method, and a light one (m about the displaced mass or less)
+can be unstable ([bodies](user-guide/bodies.md)). On a refined grid the level
+around the body must cover its whole path.
+
+### Forces and sources that depend on time
+
+A force or a source can be a Python function. Its arguments say what it
+depends on, and other parameters come from the surrounding code:
+
+| Call | Function | Returns |
+|---|---|---|
+| `set_body_force(acceleration=f)` or `(pressure_gradient=f)` | `f(t)` | a vector |
+| `set_body_force_field(acceleration=f)` or `(pressure_gradient=f)` | `f(x, y[, z])` or `f(x, y[, z], t)` | one array or number per component |
+| `add_scalar(..., source=f)`, `set_scalar_source(i, field=f)` | `f(x, y[, z])` or `f(x, y[, z], t)` | an array |
+| `set_scalar_source(i, rate=f)` | `f(t)` | a number |
+
+Positions are arrays in metres, t is `sim.time` in seconds and the results have
+the units of the table in section 4. Arguments with a default value do not
+count.
+
+```python
+import numpy as np
+import lattiflow
+
+# water over a plate, driven to and fro with a period of 10 s (a Stokes layer)
+nu, U, omega = 1e-6, 0.01, 2 * np.pi / 10                        # m^2/s, m/s, 1/s
+delta = np.sqrt(2 * nu / omega)                                  # thickness of the layer, m
+sim = lattiflow.Simulation(x=(0, 2e-3), y=(0, 20e-3), length=20e-3, cells=40, velocity=U,
+                           viscosity=nu, density=1000.0, periodic=(True, False))
+sim.set_boundary("y+", "free_slip")
+sim.set_body_force(acceleration=lambda t: (U * omega * np.cos(omega * t), 0.0))
+sim.set_velocity(lambda x, y: (U * np.exp(-y / delta) * np.sin(y / delta), 0.0))
+# a tracer released for 2 s, 5 mm above the plate (its unit per second)
+C = sim.add_scalar(diffusivity=1e-6,
+                   source=lambda x, y, t: (t < 2.0) * np.exp(-((y - 5e-3) / 1e-3) ** 2))
+sim.run(time=12.5)
+
+x, y = sim.coordinates()
+t = sim.time
+exact = U * (np.sin(omega * t) - np.exp(-y / delta) * np.sin(omega * t - y / delta))
+print(f"t = {t:.1f} s: velocity error {np.abs(sim.velocity()[0] - exact).max() / U:.1e} of U, "
+      f"tracer {sim.scalar(C).mean() * 20:.3f} (released: {2 * np.sqrt(np.pi):.3f})")
+```
+
+```text
+t = 12.5 s: velocity error 6.5e-03 of U, tracer 3.545 (released: 3.545)
+```
+
+**How often it is evaluated.** Every time step, unless `every=` (seconds,
+rounded to whole steps; `every=10 * sim.units.dt` is ten steps) says otherwise.
+The term is constant in between, with its value at the middle of the interval,
+so the error is second order in `every`: at most (ω × `every`)²/8 of the velocity
+amplitude for a force cos(ωt). `f(t)` costs little. A function of position and
+time is computed by NumPy and copied to the device each time, which on a GPU
+takes longer than the time step itself:
+
+| Time per step, RTX 2000 Ada, double precision | 2D, 1024² | 3D, 128³ |
+|---|---|---|
+| no force | 1.4 ms | 5.5 ms |
+| force field, steady | 2.4 ms | 8.9 ms |
+| `set_body_force(f(t))` | 2.4 ms | 9.2 ms |
+| `set_body_force_field(f(x, y[, z], t))`, every step | 44 ms | 137 ms |
+| the same, `every=10 * sim.units.dt` | 8.4 ms | 24 ms |
+| the same, `every=100 * sim.units.dt` | 3.0 ms | 10 ms |
+| a scalar without a source | 3.8 ms | 10 ms |
+| a scalar with `source=f(x, y[, z], t)`, every step | 37 ms | 92 ms |
+
+With a `background_velocity` a force field in time takes about four times as
+long, because the force that holds the background is computed with it.
+
+So use `set_body_force` for a force that is the same everywhere, and `every=`
+for a slow one.
+
+**The start** does not depend on the order of the calls: the velocity at t = 0
+is the one of `set_velocity`, and an oscillating force leaves no constant
+velocity behind. A force given during a run starts half a time step late.
+
+On a refined grid a function is evaluated once per time step of the coarsest
+level, and every level gets the value of the same time. Functions of time do not
+work with `run_probes`, the adjoint or `lattiflow.ecs`, and a force field not
+with immersed bodies on a refined grid (there `set_body_force(f(t))` does).
 
 ### Scalars
 
@@ -219,8 +363,10 @@ temperature is the straight line between the plates, 20 °C + 20 °C × y / (1 m
   `"outflow"` chooses the rule yourself.
 - Several scalars: one entry per scalar, `None` where none applies.
   `scalar=[40.0, None]` holds scalar 0 at 40 and insulates scalar 1.
-- `set_scalar(values, i=0)` sets scalar `i` to a number or to an array of
-  shape `sim.shape`; `scalar(i=0)` returns it in that shape.
+- `set_scalar(values, i=0)` sets scalar `i` to a number, an array of shape
+  `sim.shape` or a function of position, e.g.
+  `sim.set_scalar(lambda x, y: 1.0 - y, i)`; `scalar(i=0)` returns it in that
+  shape.
 - Snapshots: `runner.NpzSeries(prefix, fields=("velocity", "scalar"))` stores
   scalar 0 ([running a simulation](user-guide/running.md)).
 - Buoyancy: `add_scalar(diffusivity, expansion=2.1e-4, reference=20.0)` with
@@ -306,7 +452,7 @@ optional, and a scalar added without them has no source term:
 
 | Argument of `add_scalar` | Meaning |
 |---|---|
-| `source=` | amount of the scalar created per unit time (the scalar's unit per second): a number for the same everywhere, or an array of shape `sim.shape` for a value per cell |
+| `source=` | amount of the scalar created per unit time (the scalar's unit per second): a number for the same everywhere, an array of shape `sim.shape` for a value per cell, or a function of position, or of position and time |
 | `background_gradient=` | gradient G of a linear background (the scalar's unit per metre, one number per axis); the scalar is then the perturbation about the background |
 
 With a background gradient the whole field is C = G . x + C' and the solver
@@ -624,7 +770,9 @@ lattice units, which is almost always a physical value given by mistake.
 Reach these through `sim.solver`, the ordinary `Solver`, in lattice units;
 `sim.units` converts the values:
 
-- moving and spring-mounted bodies, inlet profiles and time-dependent inlets;
+- inlet profiles and time-dependent inlets;
+- terms that depend on the solution, other than buoyancy, a source
+  proportional to the velocity and sponge layers;
 - porous zones, two-phase flow;
 - post-processing, probes, statistics and VTK output (`VtkSeries` takes
   `spacing=sim.units.dx` and `dt=sim.units.dt`; the fields it writes stay in

@@ -99,7 +99,7 @@ them the scalar has no source term at all.
 
 | Argument of `Simulation.add_scalar` | Meaning | Unit |
 |---|---|---|
-| `source=` | amount of the scalar created per unit time: a number for the same everywhere, an array of shape `sim.shape` for a value per cell | scalar unit per second |
+| `source=` | amount of the scalar created per unit time: a number for the same everywhere, an array of shape `sim.shape` for a value per cell, a function `f(x, y[, z])` of position (m), or `f(x, y[, z], t)` of position and time (s) | scalar unit per second |
 | `background_gradient=` | gradient $\mathbf{G}$ of a linear background; the scalar is then the perturbation about it (section 1.2), and the term $-\mathbf{G}\cdot\mathbf{u}$ is added for you | scalar unit per metre, one number per axis |
 
 ```python
@@ -115,13 +115,34 @@ at the cell centres of `sim.coordinates()`. Initial values, boundary values
 and sponge targets of such a scalar are values of the perturbation.
 `print(sim)` names the background gradient and the source of each scalar.
 
-`Simulation.set_scalar_source(i, rate, velocity, field)` is the call for
-changing a source during a run. It replaces the source given before, also
+`Simulation.set_scalar_source(i, rate, velocity, field, every)` is the call for
+changing a source during a run. `rate` may be a function of time and `field`
+the functions of `source=`. It replaces the source given before, also
 the `source` of `add_scalar`. The background gradient is not a source and
 stays: its term is kept in every call, and `velocity` of
 `set_scalar_source` comes on top of it. The result is the same, bit for bit,
 as `set_scalar_source(i, velocity=-G)` on a scalar added without a
 background (`python/tests/test_scalar_background.py`).
+
+**A source that depends on time.** The scalar that the solver stores holds half
+of the source of a step, and the getters add it
+([section 1.3](#13-the-scheme)). A source that is held during a step is
+therefore second order in time when it is taken at the middle of the step, and
+the scalar does not jump when the source changes. `Simulation` evaluates the
+function at the middle of the steps for which the value holds: at
+$(n + k/2)\,\Delta t$ for the steps $n$ to $n + k$, where $k$ is `every=` in
+steps (1 without it). The same time serves all levels of a refined grid.
+
+A body force is different. The velocity is read as $\mathbf{j} -
+\mathbf{F}/2$ with the force of the last step, so the force of the step $n \to
+n + 1$ must be the one at $t_{n+1}$; the velocity is then the sum of the forces
+by the trapezoidal rule. With `every=` it is taken at $(n + (k+1)/2)\,\Delta
+t$. The time is the same on every level of a refined grid: there a changed force
+acts half a level-0 step after the last step on all levels. A force function of time sets the start
+state again, so that the velocity at $t = 0$ is the given one and no half of
+the first force stays behind ([known issue 22](known-issues.md)). Tests
+against exact solutions: `python/tests/test_units_functions.py`; cost and use:
+[units guide](units-guide.md#forces-and-sources-that-depend-on-time).
 
 ## 2. Sponge layers
 
