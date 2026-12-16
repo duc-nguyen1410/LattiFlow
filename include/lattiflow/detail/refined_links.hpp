@@ -17,11 +17,11 @@
 // and has no time step or relaxation time in it, so every level uses it
 // unchanged with its own q.
 //
-// A body must lie inside one level: every fluid cell with a link to the body
-// must have all its neighbours on its own level, and no cell of the body may
-// lie in a halo cell that faces another level (a halo cell has the id of the
-// other level's cell, which is a different staircase). make_block_links()
-// reports the place otherwise.
+// The surface must lie inside one level: every fluid cell with a link to the
+// body must have all its neighbours on its own level, and no fluid cell may
+// have a cell of the body among its neighbours of another level (a halo cell
+// has the id of the other level's cell, which is a different staircase).
+// make_block_links() reports the place otherwise.
 #pragma once
 
 #include <Kokkos_Core.hpp>
@@ -183,13 +183,22 @@ LinkTable make_block_links(int level, const LevelTables& t, const std::vector<Wa
     return std::array<int, 3>{t.coords[b][0] * B + c[0], t.coords[b][1] * B + c[1],
                               D == 3 ? t.coords[b][2] * B + c[2] : 0};
   };
-  // 1. No cell of a body in a halo cell that faces another level.
+  // 1. No fluid cell next to a cell of a body on another level.
+  const auto next_to_fluid = [&](int b, const int* c) {  // halo cell c of block b
+    for (int dz = (D == 3 ? -1 : 0); dz <= (D == 3 ? 1 : 0); ++dz)
+      for (int dy = -1; dy <= 1; ++dy)
+        for (int dx = -1; dx <= 1; ++dx) {
+          const int n[3] = {c[0] + dx, c[1] + dy, c[2] + dz};
+          if (side(n) == 13 && !is_boundary(flag(b, Shape::index(n[0], n[1], n[2])))) return true;
+        }
+    return false;
+  };
   for (int b = 0; b < t.nblocks; ++b)
     for (int p = 0; p < Shape::cells; ++p) {
       const int c[3] = {p % kP - 1, (p / kP) % kP - 1, D == 3 ? p / (kP * kP) - 1 : 0};
       const int d = side(c);
       if (d == 13 || t.nbrs[std::size_t(b) * 27 + d] >= 0) continue;
-      if (ids.count(flag(b, p))) wall_touches_interface(flag(b, p), level, global(b, c), D);
+      if (ids.count(flag(b, p)) && next_to_fluid(b, c)) wall_touches_interface(flag(b, p), level, global(b, c), D);
     }
   // 2. The links, each at the fluid cell that owns it.
   std::map<std::array<int, 3>, int> index;

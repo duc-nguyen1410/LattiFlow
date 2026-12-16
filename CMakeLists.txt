@@ -109,7 +109,7 @@ if(LATTIFLOW_BUILD_TESTS)
   set(LATTIFLOW_TEST_ARGS --kokkos-num-threads=${LATTIFLOW_TEST_THREADS})
   foreach(t taylor_green boundaries scalar convection refined geometry ibm porous refined_3d collision
             postprocess refined_ibm adjoint unsteady_adjoint scalar_adjoint
-            shape_adjoint checkpoint source_sponge refined_sources refined_force)
+            shape_adjoint checkpoint source_sponge refined_sources refined_force refined_curved)
     add_executable(test_${t} tests/test_${t}.cpp)
     target_link_libraries(test_${t} PRIVATE lattiflow::lattiflow)
     add_test(NAME ${t} COMMAND test_${t} ${LATTIFLOW_TEST_ARGS})

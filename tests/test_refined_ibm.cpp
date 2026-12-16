@@ -204,10 +204,10 @@ void placement(Device d) {
   {
     auto sim = lattiflow::make_refined_solver(cfg);
     lattiflow::GeometryOptions o;
-    o.method = WallMethod::Interpolated;
+    o.method = WallMethod::Staircase;
     check(throws([&] { sim->add_geometry(lattiflow::circle_polygon({32, 32}, 4.0, 32), o); },
                  "immersed boundary"),
-          "WallMethod::Interpolated is refused (%g)", 1);
+          "WallMethod::Staircase is refused (%g)", 1);
     o.method = WallMethod::IBM;
     o.spring.mass = 1;
     check(throws([&] { sim->add_geometry(lattiflow::circle_polygon({32, 32}, 4.0, 32), o); },
