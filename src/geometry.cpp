@@ -159,17 +159,20 @@ std::int64_t cell_index(const std::array<int, 3>& n, int x, int y, int z) {
 // positions. The tiny offsets keep the ray off mesh edges and vertices.
 constexpr double kJitterY = 1.234567e-7, kJitterZ = 7.654321e-8;
 
+// lo: the lower corner of the grid (see rasterize()): crossings are positions
+// on the whole lattice, cell indices count from lo.
 void fill_rows(std::vector<std::vector<double>>& crossings, const std::array<int, 3>& n,
-               std::vector<std::uint8_t>& inside, std::vector<std::int64_t>& list) {
+               const std::array<int, 3>& lo, std::vector<std::uint8_t>& inside,
+               std::vector<std::int64_t>& list) {
   for (int y = 0; y < n[1]; ++y)
     for (int z = 0; z < n[2]; ++z) {
       auto& xs = crossings[std::size_t(y) * n[2] + z];
       std::sort(xs.begin(), xs.end());
       for (std::size_t k = 0; k + 1 < xs.size(); k += 2) {
-        const int x0 = std::max(0, int(std::ceil(xs[k] - 0.5)));
-        const int x1 = std::min(n[0] - 1, int(std::ceil(xs[k + 1] - 0.5)) - 1);
+        const int x0 = std::max(lo[0], int(std::ceil(xs[k] - 0.5)));
+        const int x1 = std::min(lo[0] + n[0] - 1, int(std::ceil(xs[k + 1] - 0.5)) - 1);
         for (int x = x0; x <= x1; ++x) {
-          const std::int64_t c = cell_index(n, x, y, z);
+          const std::int64_t c = cell_index(n, x - lo[0], y, z);
           if (!inside[c]) {
             inside[c] = 1;
             list.push_back(c);
@@ -183,8 +186,8 @@ void fill_rows(std::vector<std::vector<double>>& crossings, const std::array<int
 // gets the fraction q of its link f -> f + c_k at which `hit` finds the surface.
 template <class Hit>
 void make_links(const std::vector<std::uint8_t>& inside, const std::vector<std::int64_t>& list,
-                const std::array<int, 3>& n, const Directions& d, Hit&& hit,
-                std::vector<Raster::Link>& links) {
+                const std::array<int, 3>& n, const std::array<int, 3>& lo, const Directions& d,
+                Hit&& hit, std::vector<Raster::Link>& links) {
   for (std::int64_t s : list) {
     const int sx = int(s / (std::int64_t(n[1]) * n[2])), sy = int((s / n[2]) % n[1]),
               sz = int(s % n[2]);
@@ -193,7 +196,7 @@ void make_links(const std::vector<std::uint8_t>& inside, const std::vector<std::
       if (fx < 0 || fy < 0 || fz < 0 || fx >= n[0] || fy >= n[1] || fz >= n[2]) continue;
       const std::int64_t f = cell_index(n, fx, fy, fz);
       if (inside[f]) continue;
-      const V3 a = {fx + 0.5, fy + 0.5, fz + 0.5};
+      const V3 a = {lo[0] + fx + 0.5, lo[1] + fy + 0.5, lo[2] + fz + 0.5};
       const V3 dir = {double(d.c[k][0]), double(d.c[k][1]), double(d.c[k][2])};
       double q = hit(a, dir);
       if (!(q > 0.0 && q <= 1.0)) q = 0.5;  // grazing / missed: plain bounce-back
@@ -205,7 +208,7 @@ void make_links(const std::vector<std::uint8_t>& inside, const std::vector<std::
 }  // namespace
 
 Raster rasterize(const Mesh& mesh_in, const Placement& place, std::array<int, 3> n,
-                 const Directions& d) {
+                 const Directions& d, std::array<int, 3> lo) {
   if (mesh_in.triangles.empty()) throw std::invalid_argument("lattiflow: empty mesh");
   std::vector<V3> v(mesh_in.vertices.size());
   for (std::size_t k = 0; k < v.size(); ++k)
@@ -218,8 +221,10 @@ Raster rasterize(const Mesh& mesh_in, const Placement& place, std::array<int, 3>
     const V3 &A = v[t[0]], &B = v[t[1]], &C = v[t[2]];
     const double ylo = std::min({A[1], B[1], C[1]}), yhi = std::max({A[1], B[1], C[1]});
     const double zlo = std::min({A[2], B[2], C[2]}), zhi = std::max({A[2], B[2], C[2]});
-    for (int y = std::max(0, int(std::floor(ylo - 0.5))); y <= std::min(n[1] - 1, int(yhi)); ++y)
-      for (int z = std::max(0, int(std::floor(zlo - 0.5))); z <= std::min(n[2] - 1, int(zhi)); ++z) {
+    for (int y = std::max(lo[1], int(std::floor(ylo - 0.5)));
+         y <= std::min(lo[1] + n[1] - 1, int(yhi)); ++y)
+      for (int z = std::max(lo[2], int(std::floor(zlo - 0.5)));
+           z <= std::min(lo[2] + n[2] - 1, int(zhi)); ++z) {
         const double py = y + 0.5 + kJitterY, pz = z + 0.5 + kJitterZ;
         // point in the (y, z) projection of the triangle (signed areas)
         const auto edge = [&](const V3& P, const V3& Q) {
@@ -231,18 +236,20 @@ Raster rasterize(const Mesh& mesh_in, const Placement& place, std::array<int, 3>
         if (area == 0) continue;
         // barycentric weights: e1 belongs to A, e2 to B, e0 to C
         const double x = (e1 * A[0] + e2 * B[0] + e0 * C[0]) / area;
-        crossings[std::size_t(y) * n[2] + z].push_back(x);
+        crossings[std::size_t(y - lo[1]) * n[2] + (z - lo[2])].push_back(x);
       }
   }
   Raster r;
   std::vector<std::uint8_t> inside(std::size_t(n[0]) * n[1] * n[2], 0);
-  fill_rows(crossings, n, inside, r.inside);
+  fill_rows(crossings, n, lo, inside, r.inside);
 
   // Triangles binned in boxes of 4 cells for the link intersections.
   constexpr int kBin = 4;
   const std::array<int, 3> nb = {n[0] / kBin + 1, n[1] / kBin + 1, n[2] / kBin + 1};
   std::vector<std::vector<int>> bins(std::size_t(nb[0]) * nb[1] * nb[2]);
-  const auto bin_of = [&](double x, int a) { return std::clamp(int(std::floor(x / kBin)), 0, nb[a] - 1); };
+  const auto bin_of = [&](double x, int a) {
+    return std::clamp(int(std::floor((x - lo[a]) / kBin)), 0, nb[a] - 1);
+  };
   for (int t = 0; t < int(tris.size()); ++t) {
     V3 lo, hi;
     for (int a = 0; a < 3; ++a) {
@@ -281,12 +288,12 @@ Raster rasterize(const Mesh& mesh_in, const Placement& place, std::array<int, 3>
           }
     return best;
   };
-  make_links(inside, r.inside, n, d, hit, r.links);
+  make_links(inside, r.inside, n, lo, d, hit, r.links);
   return r;
 }
 
 Raster rasterize(const Polygon& poly, const Placement& place, std::array<int, 3> n,
-                 const Directions& d) {
+                 const Directions& d, std::array<int, 3> lo) {
   const std::size_t np = poly.points.size();
   if (np < 3) throw std::invalid_argument("lattiflow: a polygon needs at least 3 points");
   std::vector<std::array<double, 2>> p(np);
@@ -298,16 +305,17 @@ Raster rasterize(const Polygon& poly, const Placement& place, std::array<int, 3>
   for (std::size_t k = 0; k < np; ++k) {
     const auto &P = p[k], &Q = p[(k + 1) % np];
     const double ylo = std::min(P[1], Q[1]), yhi = std::max(P[1], Q[1]);
-    for (int y = std::max(0, int(std::floor(ylo - 0.5))); y <= std::min(n[1] - 1, int(yhi)); ++y) {
+    for (int y = std::max(lo[1], int(std::floor(ylo - 0.5)));
+         y <= std::min(lo[1] + n[1] - 1, int(yhi)); ++y) {
       const double py = y + 0.5 + kJitterY;
       if (!((P[1] <= py && py < Q[1]) || (Q[1] <= py && py < P[1]))) continue;
       const double x = P[0] + (py - P[1]) / (Q[1] - P[1]) * (Q[0] - P[0]);
-      for (int z = 0; z < n[2]; ++z) crossings[std::size_t(y) * n[2] + z].push_back(x);
+      for (int z = 0; z < n[2]; ++z) crossings[std::size_t(y - lo[1]) * n[2] + z].push_back(x);
     }
   }
   Raster r;
   std::vector<std::uint8_t> inside(std::size_t(n[0]) * n[1] * n[2], 0);
-  fill_rows(crossings, n, inside, r.inside);
+  fill_rows(crossings, n, lo, inside, r.inside);
   // Nearest crossing of the segment a + s dir with the polygon edges.
   const auto hit = [&](const V3& a, const V3& dir) {
     double best = 2.0;
@@ -323,7 +331,7 @@ Raster rasterize(const Polygon& poly, const Placement& place, std::array<int, 3>
     }
     return best;
   };
-  make_links(inside, r.inside, n, d, hit, r.links);
+  make_links(inside, r.inside, n, lo, d, hit, r.links);
   return r;
 }
 

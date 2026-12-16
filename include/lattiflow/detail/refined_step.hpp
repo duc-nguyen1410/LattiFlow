@@ -10,6 +10,7 @@
 #include <Kokkos_Core.hpp>
 
 #include "lattiflow/detail/refined_ibm.hpp"
+#include "lattiflow/detail/refined_links.hpp"
 #include "lattiflow/detail/refined_moments.hpp"
 #include "lattiflow/detail/time_step.hpp"
 
@@ -59,6 +60,8 @@ struct BlockStreamCollide {
   RefinedIbmField<Real, typename FView::device_type> ib = {};
   FView bc_u = {};  // (padded cell, a, block): inlet profile velocities, or empty
   Src src = {};     // this level's sponge and scalar sources (refined_moments.hpp)
+  // Wall fractions of interpolated bounce-back (refined_links.hpp), or empty.
+  BlockLinks<typename FView::device_type> links = {};
 
   KOKKOS_FUNCTION void operator()(const index_t idx) const {
     const int b = idx / Shape::interior;
@@ -95,12 +98,17 @@ struct BlockStreamCollide {
           for (int a = 0; a < 3; ++a) u[a] = a < S::dim ? Real(bc_u(q, a, b)) : Real(0);
         },
         Real(1) / omega - Real(0.5), lev);
+    const int row = General ? links.at(p, b) : -1;
+    const auto link_fns = make_link_fns(
+        [&](int k) { return links.frac(row, k); },
+        [&](int k) { return double(read_up<S, B>(g_in, nbr, x, y, z, b, k)); },
+        [&](int k) { return !is_boundary(flags(p + Shape::up(S::cx(k), S::cy(k), S::cz(k)), b)); });
     Real rho, ux, uy, uz;
     flow_cell<S, Real, General>(
         table, [&](int i) { return flags(p + Shape::up(S::cx(i), S::cy(i), S::cz(i)), b); },
         [&](int i) { return Real(read_up<S, B>(g_in, nbr, x, y, z, b, i)); },
         [&](int i) { return Real(g_in(p, i, b)); }, [&](int i, Real v) { g_out(p, i, b) = v; },
-        omega, Fx, Fy, Fz, own, lev, rho, ux, uy, uz, NoLinks{}, model,
+        omega, Fx, Fy, Fz, own, lev, rho, ux, uy, uz, link_fns, model,
         [&](int i, Real v) { write_up<S, B>(g_out, nbr, x, y, z, b, i, v); },  // outflow ghost
         extra, sponge);
     if constexpr (Scalars) {

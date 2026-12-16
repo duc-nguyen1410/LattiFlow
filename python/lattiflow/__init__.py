@@ -1862,6 +1862,7 @@ class RefinedSolver:
         self._amplitudes = {}  # id -> (amplitude(t), arguments): time-dependent inlets
         self._porous_shapes = []  # (zone id, inside(x, y, z)), marked in build()
         self._solid_shapes = []  # (wall id, inside(x, y, z)) of staircase bodies, marked in build()
+        self._wall_shapes = []  # the same for bodies with an interpolated wall (the solver marks them)
         self._geometry_fn = None  # the cell ids at points, as build() got them (for _cell_ids)
         self._geometry = None  # what `geometry = ...` got: used by build() without geometry
         self._refine = refine  # boxes of the constructor: the blocks are created when needed
@@ -1949,6 +1950,7 @@ class RefinedSolver:
                                "given before the first step")
         self._c = _core.RefinedSolver(*self._core_args)
         self._amplitudes, self._porous_shapes, self._solid_shapes = {}, [], []
+        self._wall_shapes = []
         self._sources, self._sponge = {}, False
         self._geometry_fn = None
         self._replay(state=False)
@@ -2065,26 +2067,39 @@ class RefinedSolver:
         self._c.update_porous(int(id), float(porosity), float(permeability),
                               -1.0 if forchheimer is None else float(forchheimer))
 
-    def add_geometry(self, shape, scale: float = 1.0, offset=0.0, method: str = "ibm",
+    def add_geometry(self, shape, scale: float = 1.0, offset=0.0, method: str = "auto",
                      velocity=None, angular_velocity=None,
                      porosity: float | None = None, permeability: float | None = None,
                      forchheimer: float | None = None, spring=None) -> int:
-        """Add an immersed-boundary (IBM) body and return its id; with
-        ``porosity``, fill the shape with a porous zone instead and return
-        the zone id.
+        """Add a solid body and return its id; with ``porosity``, fill the
+        shape with a porous zone instead and return the zone id.
 
-        As :meth:`Solver.add_geometry` with ``method="ibm"`` ("auto" means
-        "ibm" here; static bounce-back bodies go in the ``geometry`` of
-        :meth:`build`). shape: 2D polygon (array (n, 2)), 3D :class:`Mesh`,
-        ``(vertices, triangles)`` or an STL path; scale, offset: placement in
-        level-0 cells. The body runs on the finest level that holds its
-        centre, with markers at that level's resolution, forced and moved at
-        every step of that level. Every cell within 3 cells (of that level)
-        of the body must be on that level: add the body *before*
-        :meth:`build` and refine around it with ``refine_near={id: level}``
-        (a moving body also needs a ``refine`` box over its path).
-        velocity, angular_velocity: prescribed motion in level-0 lattice
-        units (angular velocity per level-0 step). Spring mounts: not yet.
+        As :meth:`Solver.add_geometry`, with the same ``method``: "auto"
+        (a body at rest: "interpolated"; a moving body: "ibm"),
+        "interpolated", "staircase" or "ibm". shape: 2D polygon (array
+        (n, 2)), 3D :class:`Mesh`, ``(vertices, triangles)`` or an STL path;
+        scale, offset: placement in level-0 cells.
+
+        method "interpolated": a resting body whose wall acts at its exact
+        position (interpolated bounce-back, second order), as on
+        :class:`Solver`. The cells of every level whose centre is inside the
+        shape become a wall, where the ``geometry`` gives fluid or a porous
+        zone, and the wall distances are taken from the shape with the cell
+        size of the level. The body must lie inside one level, its surface at
+        least 2 cells of that level away from the other levels: refine around
+        it with ``refine_near={id: level}`` or a ``refine`` box (:meth:`build`
+        reports the place otherwise). Returns the boundary id, for
+        :meth:`boundary_force`. Call before :meth:`build`.
+
+        method "ibm": an immersed-boundary body. It runs on the finest level
+        that holds its centre, with markers at that level's resolution,
+        forced and moved at every step of that level. Every cell within 3
+        cells (of that level) of the body must be on that level: add the body
+        *before* :meth:`build` and refine around it with
+        ``refine_near={id: level}`` (a moving body also needs a ``refine``
+        box over its path). velocity, angular_velocity: prescribed motion in
+        level-0 lattice units (angular velocity per level-0 step). Spring
+        mounts: not yet.
         porosity, permeability, forchheimer: as in :meth:`Solver.add_geometry`:
         :meth:`build` marks the cells of every level whose centre is inside
         the shape with a new porous zone, where its ``geometry`` gives 0
@@ -2101,23 +2116,28 @@ class RefinedSolver:
         between the cells, a staircase at the local resolution), where its
         ``geometry`` gives fluid or a porous zone. Returns the boundary id,
         for :meth:`boundary_force`. Call before :meth:`build`.
-        "interpolated" (the wall at its exact position) and ``spring`` are
-        not available on a refined grid yet.
+        ``spring`` is not available on a refined grid yet.
         """
         if spring is not None:
             raise _NotOnRefinedGrid("add_geometry(spring=...), a spring-mounted body, is not "
                                     "available on a refined grid yet")
-        if str(method).lower() == "interpolated":
-            raise _MethodNotOnRefinedGrid(
-                "add_geometry(method='interpolated') is not available on a refined grid yet: "
-                "use method='staircase' (bounce-back on the cells inside the shape, at the "
-                "resolution of the level around it) or method='ibm' (immersed boundary)")
-        solid = str(method).lower() == "staircase"
-        if solid or (porosity is not None and self._refine is not None):
+        kind = self._wall_method(method, velocity, angular_velocity, porosity)
+        if kind == "staircase" or (self._refine is not None
+                                   and (kind == "interpolated" or porosity is not None)):
             self._regrid("add_geometry with a shape marked on the cells")
         return self._call(RefinedSolver._add_geometry,
                           (shape, scale, offset, method, velocity, angular_velocity, porosity,
                            permeability, forchheimer), {})
+
+    def _wall_method(self, method, velocity, angular_velocity, porosity=None):
+        """``method`` of :meth:`add_geometry` in lower case, with "auto" as on
+        :class:`Solver`: "interpolated" for a body at rest, "ibm" for a
+        moving one (a porous shape keeps "auto")."""
+        kind = str(method).lower()
+        if kind == "auto" and porosity is None:
+            v, w = Solver._motion(self, velocity, angular_velocity)
+            kind = "ibm" if any(c != 0.0 for c in v + w) else "interpolated"
+        return kind
 
     def _inside(self, shape, scale, off):
         """``inside(x, y, z)``: True where the points (level-0 units) are in
@@ -2167,6 +2187,20 @@ class RefinedSolver:
             self._solid_shapes.append((id, inside))
             return id
         v, w = Solver._motion(self, velocity, angular_velocity)
+        walls = self._wall_method(method, velocity, angular_velocity) == "interpolated"
+        if walls:  # the solver marks the cells; `inside` is for the ids this class reports
+            self._wall_shapes.append([None, self._inside(shape, scale, off)])
+        try:
+            id = self._add_body(shape, scale, off, method, v, w, ibm=not walls)
+        except Exception:
+            if walls:
+                self._wall_shapes.pop()
+            raise
+        if walls:
+            self._wall_shapes[-1][0] = id
+        return id
+
+    def _add_body(self, shape, scale, off, method, v, w, ibm):
         if isinstance(shape, (str, _os.PathLike)):
             shape = load_stl(shape)
         elif isinstance(shape, tuple) and len(shape) == 2:
@@ -2175,7 +2209,8 @@ class RefinedSolver:
             id = self._c.add_geometry_mesh(_np.ascontiguousarray(shape.vertices).ravel(),
                                            _np.ascontiguousarray(shape.triangles).ravel(),
                                            float(scale), off, method, v, w)
-            _experimental("An immersed body on a refined grid in 3D")
+            if ibm:
+                _experimental("An immersed body on a refined grid in 3D")
             return id
         pts = _np.asarray(shape, dtype=_np.float64)
         if pts.ndim != 2 or pts.shape[1] != 2:
@@ -2278,6 +2313,15 @@ class RefinedSolver:
             boxes.append((lo[:3], hi[:3], int(level)))
         near = [(int(k), int(v)) for k, v in (refine_near or {}).items()]
         self._c.build(fn, boxes, near)
+        walls = list(self._wall_shapes)  # add_geometry with an interpolated wall
+        if walls:
+            def report(x, y, z, fn=fn):
+                ids = _np.zeros(x.size, dtype=_np.uint8) if fn is None else fn(x, y, z)
+                for wall, inside in walls:
+                    ids[inside(x, y, z).ravel() & ((ids == 0) | (ids >= 128))] = wall
+                return ids
+
+            fn = report
         self._geometry_fn = fn
         self._replay(state=True)  # with refine= in the constructor: the initial values given
 

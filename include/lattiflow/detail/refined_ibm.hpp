@@ -223,9 +223,10 @@ class RefinedIbm {
   void add(CellId id, MarkerFn markers, double volume0, const GeometryOptions& o) {
     if (o.method == WallMethod::Interpolated || o.method == WallMethod::Staircase)
       throw std::invalid_argument(
-          "lattiflow::RefinedSolver::add_geometry: on the refined solver bodies use the immersed "
-          "boundary method (WallMethod::IBM or Auto); put a static bounce-back body in the "
-          "geometry function of build() instead");
+          "lattiflow::RefinedSolver::add_geometry: WallMethod::Staircase is not available here: "
+          "put a staircase body in the geometry function of build(), or use the interpolated "
+          "wall (WallMethod::Interpolated, a body at rest) or the immersed boundary method "
+          "(WallMethod::IBM)");
     if (o.spring.mass > 0)
       throw std::invalid_argument(
           "lattiflow::RefinedSolver::add_geometry: spring-mounted bodies are not supported on the "
