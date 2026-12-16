@@ -69,3 +69,58 @@ def test_oscillating_cylinder_matches_uniform_fine_grid():
         fr.append(ref.boundary_force(b)[0][0])
     fr, fu = np.array(fr[T0:]), np.array(fu[T0:])
     assert np.abs(fr - fu).max() < 0.05 * np.abs(fu).max()
+
+
+def test_spring_mounted_cylinder():
+    """Spring mount: Solver's history without boxes (round-off); on level 1 one
+    row per level-0 step in level-0 units; the errors."""
+    circle = lattiflow.circle((24.2, 23.9), 3.0, 96)
+    spring = dict(mass_ratio=3.0, reduced_velocity=5.0, U=0.03, D=6.0, damping=0.02, dof="xy")
+
+    def make(refine):
+        s = lattiflow.Solver((48, 48), tau=0.6, device="cpu", refine=refine)
+        b = s.add_geometry(circle, velocity=(0.002, 0.004), spring=spring)
+        s.body_force = (1e-5, 0)
+        return s, b
+
+    (u, bu), (r, br), (f, bf) = make(None), make([]), make([((8, 8), (40, 40), 1)])
+    for s in (u, r, f):
+        s.run(80)
+    hu, hr, hf = u.body_history(bu), r.body_history(br), f.body_history(bf)
+    assert f.num_levels == 2 and f.body_level(bf) == 1
+    for key in ("displacement", "velocity", "force"):
+        assert hu[key].shape == hf[key].shape == (80, 2)
+        np.testing.assert_allclose(hr[key], hu[key], rtol=0, atol=1e-10 * np.abs(hu[key]).max())
+    np.testing.assert_allclose(hf["displacement"][-1], f.body_displacement(bf), atol=1e-12)
+    np.testing.assert_allclose(hf["velocity"][-1], f.body_velocity(bf), atol=1e-12)
+    np.testing.assert_allclose(hf["force"][-1], f.boundary_force(bf)[0], atol=1e-12)
+
+    # the uniform grid with the fine cell size: same motion at the end of every level-0 step
+    fine = lattiflow.Solver((96, 96), tau=0.7, device="cpu")
+    b = fine.add_geometry(2 * circle, velocity=(0.002, 0.004), spring={**spring, "D": 12.0})
+    fine.body_force = (0.5e-5, 0)
+    fine.run(160)
+    y = fine.body_history(b)["displacement"][1::2] / 2
+    assert np.abs(hf["displacement"] - y).max() < 0.02 * np.abs(y).max()
+    assert len(f.body_history(bf, clear=True)["force"]) == 80
+    assert len(f.body_history(bf)["force"]) == 0
+
+    fixed = f.add_geometry(lattiflow.circle((24.2, 32.9), 2.0), method="ibm")
+    with pytest.raises(ValueError, match="not a spring-mounted body"):
+        f.body_history(fixed)
+    with pytest.raises(ValueError, match="stiffness and damping must be >= 0"):
+        f.add_geometry(circle, spring=dict(mass_ratio=2.0, stiffness=-1e-3))
+    with pytest.raises(ValueError, match="unknown spring keys"):
+        f.add_geometry(circle, spring=dict(mass=100.0, stiffness=1e-3, zeta=0.1))
+    with pytest.raises(ValueError, match="staircase body does not move"):
+        f.add_geometry(circle, spring=spring, method="staircase")
+    with pytest.raises(ValueError, match="needs WallMethod::IBM"):
+        make([])[0].add_geometry(circle, spring=spring, method="interpolated")
+
+
+def test_spring_mounted_body_leaves_its_level():
+    s = lattiflow.Solver((48, 48), tau=0.6, device="cpu", refine=[((16, 16), (32, 32), 1)])
+    s.add_geometry(lattiflow.circle((24, 24), 3.0), velocity=(0, 0.05),
+                   spring=dict(mass_ratio=10.0, stiffness=1e-4))
+    with pytest.raises(RuntimeError, match="must lie inside level 1"):
+        s.run(500)

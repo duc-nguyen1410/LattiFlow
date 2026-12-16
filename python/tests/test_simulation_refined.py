@@ -214,16 +214,13 @@ def test_solver_interpolated_sphere():
 
 def test_solver_calls_missing_on_a_refined_grid_say_so():
     s = lattiflow.Solver((32, 32), tau=0.8, device="cpu", refine=[((8, 8), (24, 24), 1)])
-    for call in ("add_phase_field", "body_history", "hrr_sigma", "adjoint_step"):
+    for call in ("add_phase_field", "hrr_sigma", "adjoint_step"):
         with pytest.raises(NotImplementedError,
                            match=f"Solver.{call} is not available on a refined grid yet"):
             getattr(s, call)
         assert not hasattr(s, call)
     with pytest.raises(AttributeError, match="has no attribute 'no_such_call'"):
         s.no_such_call
-    with pytest.raises(NotImplementedError, match="spring.* is not available on a refined grid "
-                                                  "yet"):
-        s.add_geometry(lattiflow.circle((16, 16), 4.0), spring={"mass_ratio": 2.0})
     with pytest.raises(ValueError, match="HRR collision is not available"):
         lattiflow.Solver((32, 32), device="cpu", collision="hrr", refine=[])
     with pytest.raises(ValueError, match=r"shape \(40, 32\) must be a multiple of 16 on every "
@@ -464,9 +461,8 @@ def test_simulation_calls_missing_on_a_refined_grid_say_so():
     missing = "is not available on a refined grid yet"
     sim.set_sponge(np.zeros(sim.shape))   # sources and sponge layers exist on a refined grid
     sim.set_scalar_source(t, rate=1.0)
-    for call in ("add_phase_field", "body_history"):
-        with pytest.raises(NotImplementedError, match=f"Solver.{call} {missing}"):
-            getattr(sim.solver, call)
+    with pytest.raises(NotImplementedError, match=f"Solver.add_phase_field {missing}"):
+        sim.solver.add_phase_field
     with pytest.raises(ValueError, match="level must be an integer from 0 to 2"):
         sim.velocity(level=3)
     with pytest.raises(ValueError, match="level must be an integer from 0 to 0"):

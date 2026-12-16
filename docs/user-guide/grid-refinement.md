@@ -233,7 +233,7 @@ bit (`python/tests/test_simulation_refined.py`).
 | `add_geometry(shape)` with `method="auto"` or `"interpolated"`: a body at rest, wall at its exact position | same; the surface must lie inside one level |
 | `add_geometry(shape, method="staircase")` | same: the cells of every level whose centre is inside |
 | `add_geometry(shape, method="ibm", velocity=, angular_velocity=)`, `set_body_motion` | same; the body runs on one level |
-| `add_geometry(spring=...)`, `body_history` | not yet |
+| `add_geometry(spring=...)`, `body_history` | same: mass, stiffness, `U` and `D` in lattice units of level 0; one row per step of `run`, the force averaged over the steps of the body's level. The whole path must lie inside that level |
 | `add_porous`, `update_porous`, `add_geometry(shape, porosity=...)` | same; a zone must lie inside one level |
 | `set_uniform` | same |
 | `set_fields` | same: a number or array for `rho`, a vector or array for `u`, on the level-0 grid (a fine cell takes the value of the level-0 cell that holds its centre); also functions `f(x, y[, z])` of the cell centres, called for every level |
@@ -336,6 +336,11 @@ How it works:
   Positions, velocities and `boundary_force()` are in level-0 units. Guide,
   formulas and validation: [docs/refined-ibm-guide.md](../refined-ibm-guide.md);
   example: `examples/cylinder_refined_ibm.py`.
+- Spring-mounted bodies: `add_geometry(shape, spring=dict(...))` and
+  `body_history(id)`, as on `Solver`, in level-0 units. The body moves with
+  the time step of its level. Put a box over the whole path: a body that comes
+  closer than 3 cells to the edge of its level stops the run with the place.
+  Example: `python examples/viv_cylinder.py --refine`.
 - Force and torque on walls: `sim.boundary_force(id, centre)` works for every
   boundary id of the geometry function (a channel wall, a moving lid, a
   staircase body), by momentum exchange as on `Solver`, and for IBM bodies.
@@ -518,7 +523,8 @@ grid of the finest level, or of `level=...`):
 - porous zones (`add_porous`) and shapes filled with a porous zone
   (`add_geometry(shape, porosity=...)`, polygons in 2D and meshes in 3D);
 - bodies at rest with an interpolated or a staircase wall, and
-  immersed-boundary bodies with prescribed motion (`add_geometry`);
+  immersed-boundary bodies with prescribed motion or on springs
+  (`add_geometry`, `body_history`);
 - `boundary_force` on these bodies and on the boundaries of the geometry;
 - BGK, TRT and MRT collision, with or without Smagorinsky LES;
 - checkpoints, the run manager (`lattiflow.runner`) with `VtkSeries`,
@@ -526,7 +532,6 @@ grid of the finest level, or of `level=...`):
 
 Not yet on refined grids:
 
-- spring-mounted bodies;
 - the HRR collision (`collision="hrr"` raises a `ValueError`);
 - MPI, two-phase flow, the adjoint solvers and `lattiflow.ecs`.
 

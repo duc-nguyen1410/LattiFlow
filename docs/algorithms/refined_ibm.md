@@ -24,12 +24,13 @@ through a block lookup. The user sees level-0 units.
 | `BlockCellField`, `BlockCellMoments` | adapters with the `(x, y, z)` / `(x, y, z, c)` call of a dense view, so `IbmInterpolate` and `IbmSpread` of `ibm.hpp` run unchanged |
 | `BlockIbmMoments` | step 1: in a box around a body, clears the force field and computes ρ and $\mathbf u_0 = (\mathbf j + \mathbf F_L/2)/\rho$ from the pulled populations (bounce-back at walls; ρ = 0 at boundary cells) |
 | `IbmAccumulate` | after the iterations: per marker, $-2^{-L(d-1)}\mathbf F_m w_m$ and $2^{-L}\mathbf X_m\times(\cdot)$, summed over the substeps (level-0 units) |
-| `RefinedIbm::add` | registers a body; refuses bounce-back methods and spring mounts; centre and radius from level-0 markers |
+| `RefinedIbm::add` | registers a body; refuses bounce-back methods; keeps the spring mount; centre and radius from level-0 markers |
 | `RefinedIbm::mark_near` | `Refinement::near {body id, L}`: marks the samples within $R_0 + 4\cdot2^{-L} + \tfrac12$ of the centre so `make_leaves()` refines there |
-| `RefinedIbm::built` / `place` | after `build()`: block lookups, then for every body the level, markers at scale $2^L$, volume $2^{dL}V_{b,0}$, region check |
+| `RefinedIbm::built` / `place` | after `build()`: block lookups, then for every body the level, markers at scale $2^L$, enclosed volume (cells of level $L$ inside, as `Solver`), spring constants in level-$L$ units, region check |
 | `RefinedIbm::check_region` | every block touching $[\lfloor c - R\rfloor - 3, \lceil c + R\rceil + 3]$ must be of level $L$; throws `invalid_argument` at placement, `runtime_error` during the run |
 | `RefinedIbm::forcing` | per level-$L$ step: check, internal-mass sum, `BlockIbmMoments`, 4 × (`IbmInterpolate`, `IbmSpread`), `IbmAccumulate` |
-| `RefinedIbm::move` | `IbmMove`, centres $\mathbf c \mathrel{+}= \mathbf V$ |
+| `RefinedIbm::move` | `spring_step()`, `IbmMove`, centres $\mathbf c \mathrel{+}= \mathbf V$ |
+| `RefinedIbm::spring_step` | spring-mounted bodies: `IbmBodyForce`, `SpringBody::step()` over one level-$L$ step, the record of `body_history()` |
 | `RefinedIbm::force` | sums the accumulators of the body, torque about the centre, adds the internal-mass term, divides by the number of substeps |
 
 ## Order inside `step_level(L)`
@@ -40,6 +41,28 @@ fill_halos(L)  ->  ibm_forcing(L)  ->  stream_collide(L) (+ ib field)  ->  swap 
 
 `advance()` calls `ibm_.begin_step()` before every level-0 step, so
 `boundary_force()` is the mean over the $2^L$ substeps of the last one.
+
+## Spring-mounted bodies
+
+The dynamics of [spring.hpp](ibm.md#spring-mounted-bodies-springhpp) run on
+the level of the body, once per step of that level, with $\Delta t = 1$ in
+level-$L$ units. `place()` converts the mount given in level-0 units
+(cell and step of level $L$: $2^{-L}$ in level-0 units; density 1 and
+velocities are the same numbers on every level):
+
+$$m_L = 2^{dL} m,\qquad k_L = 2^{(d-2)L} k,\qquad c_L = 2\zeta\sqrt{k_L m_L} = 2^{(d-1)L} c .$$
+
+The natural period is then $2^L$ times as many level-$L$ steps as level-0
+steps, the same time. The inertia of the enclosed fluid uses the acceleration
+of the previous level-$L$ step, as on a uniform grid of that resolution.
+
+`body_history()` has one record per level-0 step, so `run(n)` adds $n$
+records as on `Solver`: displacement and velocity at the end of the step, and
+the mean force over its $2^L$ substeps, the value `boundary_force()` gives
+after that step. `check_region()` runs before every step of the level, so a
+body that swings out of its level stops the run before it forces a cell of
+another level. A position that is not finite (an unstable coupling) is
+reported too.
 
 ## Debugging tips
 

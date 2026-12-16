@@ -484,13 +484,6 @@ class RefinedKokkosSolver final : public RefinedSolver {
                                   "lattice (use a Polygon in 2D)");
     if (mesh.triangles.empty()) throw std::invalid_argument("lattiflow: empty mesh");
     if (is_wall_body(o)) return add_wall_body(mesh, o);
-    double vol = 0;  // enclosed volume (divergence theorem)
-    for (const auto& t : mesh.triangles) {
-      const auto &a = mesh.vertices.at(t[0]), &b = mesh.vertices.at(t[1]), &c = mesh.vertices.at(t[2]);
-      vol += a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) +
-             a[2] * (b[0] * c[1] - b[1] * c[0]);
-    }
-    const double s = o.placement.scale;
     return add_ibm(
         [mesh, pl = o.placement](double f) {
           Placement p = pl;
@@ -498,21 +491,16 @@ class RefinedKokkosSolver final : public RefinedSolver {
           for (double& v : p.offset) v *= f;
           return make_markers(mesh, p, kIbmSpacing, kIbmRetraction);
         },
-        std::abs(vol) / 6 * s * s * s, o);
+        inside_cells(mesh, o.placement), o);
   }
 
   CellId add_geometry(const Polygon& poly, const GeometryOptions& o) override {
     if (D != 2)
       throw std::invalid_argument("lattiflow::RefinedSolver::add_geometry: a Polygon needs a 2D "
                                   "lattice (use a Mesh in 3D)");
-    const std::size_t n = poly.points.size();
-    if (n < 3) throw std::invalid_argument("lattiflow: a polygon needs at least 3 points");
+    if (poly.points.size() < 3)
+      throw std::invalid_argument("lattiflow: a polygon needs at least 3 points");
     if (is_wall_body(o)) return add_wall_body(poly, o);
-    double area = 0;
-    for (std::size_t k = 0; k < n; ++k)
-      area += poly.points[k][0] * poly.points[(k + 1) % n][1] -
-              poly.points[k][1] * poly.points[(k + 1) % n][0];
-    const double s = o.placement.scale;
     return add_ibm(
         [poly, pl = o.placement](double f) {
           Placement p = pl;
@@ -520,7 +508,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
           for (double& v : p.offset) v *= f;
           return make_markers(poly, p, kIbmSpacing, kIbmRetraction);
         },
-        std::abs(area) / 2 * s * s, o);
+        inside_cells(poly, o.placement), o);
   }
 
   // An IBM body: the force sums of its level (refined_ibm.hpp). A boundary id
@@ -568,6 +556,9 @@ class RefinedKokkosSolver final : public RefinedSolver {
     return ibm_.displacement(id);
   }
   std::array<double, 3> body_velocity(CellId id) const override { return ibm_.velocity(id); }
+  std::vector<BodyRecord> body_history(CellId id, bool clear) override {
+    return ibm_.history(id, clear);
+  }
   int body_level(CellId id) const override { return ibm_.level(id); }
 
   // ---- scalars and buoyancy ----------------------------------------------------
@@ -845,7 +836,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     for (std::size_t L = 0; L < levels_.size(); ++L)
       w.header("blocks of level " + std::to_string(L), levels_[L].nblocks);
     w.header("scalars", static_cast<long long>(scalars_.size()));
-    w.header("immersed bodies", ibm_.num_bodies());
+    w.header("immersed bodies", ibm_.summary());
     w.value(std::int64_t(time_step_));
     w.value(state_force_);  // the force of the last step
     for (const Level& l : levels_) {
@@ -874,7 +865,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     for (std::size_t L = 0; L < levels_.size(); ++L)
       r.expect("blocks of level " + std::to_string(L), levels_[L].nblocks);
     r.expect("scalars", static_cast<long long>(scalars_.size()));
-    r.expect("immersed bodies", ibm_.num_bodies());
+    r.expect("immersed bodies", ibm_.summary());
     time_step_ = r.value<std::int64_t>();
     state_force_ = r.value<Buoyancy<Real>>();
     for (std::size_t L = 0; L < levels_.size(); ++L) {
@@ -1877,11 +1868,24 @@ class RefinedKokkosSolver final : public RefinedSolver {
     ibm_.forcing(L, l.cur, l.flags, l.nbr, scalars_for(L, true), f, grid(L));
   }
 
-  CellId add_ibm(typename RefinedIbm<S, Exec, Real, B>::MarkerFn markers, double volume,
-                 const GeometryOptions& o) {
+  // Cells of a level whose centre is inside an immersed body: the volume of
+  // the fluid that moves with it, counted as Solver does (no links: q = 1).
+  template <class Body>
+  typename RefinedIbm<S, Exec, Real, B>::VolumeFn inside_cells(const Body& body,
+                                                               const Placement& place) const {
+    return [this, w = make_wall_body(kFluid, body, place)](int L) {
+      Directions rest;
+      rest.q = 1;
+      const WallRaster r = rasterize_body(w, L, grid(L), D, rest);
+      return double(std::count(r.inside.begin(), r.inside.end(), 1));
+    };
+  }
+
+  CellId add_ibm(typename RefinedIbm<S, Exec, Real, B>::MarkerFn markers,
+                 typename RefinedIbm<S, Exec, Real, B>::VolumeFn volume, const GeometryOptions& o) {
     const CellId id = add_boundary({BoundaryType::Wall});  // an id only: no cell is marked
     try {
-      ibm_.add(id, std::move(markers), volume, o);
+      ibm_.add(id, std::move(markers), std::move(volume), o);
     } catch (...) {
       --next_id_;
       throw;
