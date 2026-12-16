@@ -297,8 +297,10 @@ struct HaloFill {
                                               Real* ft) const {
     const SpongeCell<Real> sp = src.cell(p, b);
     if (!(sp.sig > Real(0))) return;
-    for (int a = 0; a < S::dim; ++a)
-      ft[a] -= sp.sig * (m[1 + a] + Real(0.5) * fs[a] - m[0] * sp.ut[a]);
+    Real q[3] = {0, 0, 0}, wq[3];
+    for (int a = 0; a < S::dim; ++a) q[a] = m[1 + a] + Real(0.5) * fs[a] - m[0] * sp.ut[a];
+    drag_matrix(sp.w, q, wq);
+    for (int a = 0; a < S::dim; ++a) ft[a] -= sp.sig * wq[a];
   }
 
   KOKKOS_FORCEINLINE_FUNCTION void coarse_at(int r, Real* m) const {

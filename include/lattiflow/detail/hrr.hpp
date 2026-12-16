@@ -168,11 +168,12 @@ KOKKOS_FORCEINLINE_FUNCTION void velocity_gradient(const Vel& vel, Real g[3][3])
 
 // Velocity of a cell from its post-collision populations f*_i and the force
 // F it was collided with: the collision adds F to the momentum, so
-// u = (sum_i c_i f*_i - F / 2) / rho. In a sponge layer (sig > 0, target ut) F
+// u = (sum_i c_i f*_i - F / 2) / rho. In a sponge layer (sig > 0, factors w, target ut) F
 // gains the sponge force (sponge_force in forcing.hpp).
 template <class S, class Real, class Pop>
 KOKKOS_FORCEINLINE_FUNCTION void post_collision_velocity(const Pop& pop, Real fx, Real fy, Real fz,
                                                          Real* u, Real sig = Real(0),
+                                                         const Real* w = nullptr,
                                                          const Real* ut = nullptr) {
   Real r = 0, jx = 0, jy = 0, jz = 0;
   LATTIFLOW_UNROLL
@@ -183,7 +184,7 @@ KOKKOS_FORCEINLINE_FUNCTION void post_collision_velocity(const Pop& pop, Real fx
     jy += Real(S::cy(i)) * v;
     jz += Real(S::cz(i)) * v;
   }
-  if (sig > Real(0)) sponge_force(sig, ut, r, jx, jy, jz, fx, fy, fz, Real(-0.5));
+  if (sig > Real(0)) sponge_force(sig, w, ut, r, jx, jy, jz, fx, fy, fz, Real(-0.5));
   const Real inv = Real(1) / r;
   u[0] = (jx - Real(0.5) * fx) * inv;
   u[1] = (jy - Real(0.5) * fy) * inv;

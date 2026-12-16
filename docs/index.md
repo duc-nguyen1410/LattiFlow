@@ -145,6 +145,14 @@ which are experimental, and what is not included.
 ::::{grid} 1 2 3 3
 :gutter: 3
 
+:::{grid-item-card} Equations and their terms
+:link: user-guide/equations
+:link-type: doc
+
+Your equations, term by term: forces, buoyancy, rotation, drag, sources,
+backgrounds, sponges and boundary conditions, with the call for each.
+:::
+
 :::{grid-item-card} LBM fundamentals
 :link: lbm-guide
 :link-type: doc

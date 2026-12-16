@@ -111,11 +111,13 @@ KOKKOS_INLINE_FUNCTION void block_cell_values(const FView& g, const FView& h, co
     const double sig = src.sponge.template sigma<double>(p, b, 0);
     if (sig > 0.0) {
       double ut[3];
+      double w[6];
+      for (int a = 0; a < 6; ++a) w[a] = src.sponge.w[a];
       src.sponge.target(p, b, 0, ut);
       if (porous)
         sponge_porous(sig, ut, rho, eps, F, nuk);
       else
-        sponge_force(sig, ut, rho, jx, jy, jz, F[0], F[1], F[2], -0.5);
+        sponge_force(sig, w, ut, rho, jx, jy, jz, F[0], F[1], F[2], -0.5);
     }
   }
   velocity_post(rho, j, F, porous, eps, nuk, fe, out);

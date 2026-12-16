@@ -114,7 +114,8 @@ struct BlockStreamCollide {
     const auto pop = [&](int i) { return Real(g_in(p, i, b)); };
     if constexpr (kSources) {
       const SpongeCell<Real> sp = src.cell(p, b);
-      post_collision_velocity<S, Real>(pop, Fx, Fy, Fz, u, sp.sig, sp.ut);
+      post_collision_velocity<S, Real>(pop, Fx, Fy, Fz, u, sp.sig, sp.w,
+                                       sp.ut);
     } else {
       post_collision_velocity<S, Real>(pop, Fx, Fy, Fz, u);
     }

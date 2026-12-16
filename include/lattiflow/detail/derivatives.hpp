@@ -613,7 +613,7 @@ void strain_rate_moments(const FView& f, const FlagView& flags, const TableView&
           fx = F[0], fy = F[1], fz = F[2];
           inv_eps = Real(1) / e.porosity;
         } else {
-          if (sig > Real(0)) sponge_force(sig, ut, rho, jx, jy, jz, fx, fy, fz);
+          if (sig > Real(0)) sponge_force(sig, forcing.w, ut, rho, jx, jy, jz, fx, fy, fz);
           velocity(rho, jx, jy, jz, fx, fy, fz, ux, uy, uz);
         }
         Real eq[S::Q], F[S::Q];

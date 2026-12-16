@@ -16,7 +16,7 @@ and runs the time loop; all physics is in the step files it includes.
 | `table_` | 256 | `BcEntry` per id |
 | `link_row_`, `link_q_` | per cell / (rows, Q) | link fractions for interpolated bounce-back |
 | `scalars_[s]` | `ScalarField` | `h`, `h_next` populations, per-cell value `c`, diffusivity, buoyancy data, `omega`; source term (`rate`, `g`, the view `q`) and sponge target (`relax`, `target`, `target_field`) |
-| `sponge_sig_`, `sponge_u_`, `sponge_uf_[3]` | per cell / 3 doubles / per cell | sponge layer: rate (empty: none), target velocity as a constant or as a profile ([forcing.md](forcing.md)) |
+| `sponge_sig_`, `sponge_w_`, `sponge_u_`, `sponge_uf_[3]` | per cell / 3 doubles / 3 doubles / per cell | sponge layer: rate (empty: none), its factor per velocity component, target velocity as a constant or as a profile ([forcing.md](forcing.md)) |
 | `ib_*`, `ib_field_[3]` | per marker / per cell | IBM markers and force field ([ibm.md](ibm.md)) |
 | `ids_host_` | host vector | the geometry in C order (kept for `geometry()` and body rasterisation) |
 | `force_`, `gravity_` | 3 doubles each | body force and gravity |
@@ -87,7 +87,8 @@ turn the feature off; `source_on(s)` tells whether scalar s has a source or
 is relaxed, and `stored_value(s)` gives the outputs its per-cell value.
 `set_sponge` checks $0 \le \sigma < 2$ in every cell and the sizes of the
 arrays. Combinations that are refused, at `run()`: a sponge with IBM bodies
-or a phase field; a sponge or a source with the adjoint (`adjoint_flow()`
+or a phase field; `directions` other than 1 with porous zones; a sponge or a
+source with the adjoint (`adjoint_flow()`
 names them as unsupported).
 
 The struct holds views (handles), so it is built once per `run()`; the IBM

@@ -14,6 +14,14 @@ Formulas in the code: [algorithms/scalar.md](algorithms/scalar.md) (source
 term) and [algorithms/forcing.md](algorithms/forcing.md) (sponge force). All
 values are in lattice units (cell size 1, time step 1).
 
+Both take an argument called `rate`, with different meanings:
+
+| | Source: `set_scalar_source(i, rate=q)` | Sponge: `set_sponge(rate)` |
+|---|---|---|
+| Term | $+q$ in the equation of $C$ | $-\sigma\,(\mathbf{u} - \mathbf{u}_t)$ for the velocity, $-\sigma\,(C - C_t)$ for the scalars you name |
+| Unit | scalar per time (K/s in `Simulation`) | 1 per time (1/s) |
+| Effect | adds the same amount at all times, whatever $C$ is | pulls towards a target; the difference decays as $e^{-\sigma t}$ |
+
 ## 1. Source terms
 
 ### 1.1 The equation
@@ -238,6 +246,61 @@ The sponge adds to the body force and to buoyancy. In a porous zone it adds
 to the Darcy drag (the drag coefficients add). The density is not relaxed:
 the sponge takes momentum and scalar out, not mass.
 
+### 2.5 A drag in the equations: `set_drag`
+
+A sponge is a numerical tool: layers near open faces that absorb what reaches
+them. A drag that belongs to the equations has its own call, with one rate per
+velocity component, in the whole domain, towards zero:
+
+```python
+sim.set_drag((rate_x, rate_y))      # du_x/dt = ... - rate_x u_x,  du_y/dt = ... - rate_y u_y
+```
+
+It is computed like the sponge, so §2.4 holds for each component with its own
+rate. A drag and a sponge cannot be used together yet. In C++ it is the member
+`directions` of `Sponge`, a factor of the rate per component.
+
+The use it was made for is the flow of a conducting fluid in a strong imposed
+magnetic field along $y$. When the flow does not change the field (the
+quasi-static limit), the magnetic force in 2D is $-Q\nu\,u_x/H^2$ along $x$ and
+nothing along $y$, with $Q$ the Chandrasekhar number for the length $H$. In
+`Simulation` with $H = 1$:
+
+```python
+sim.set_drag((Q * nu, 0))
+```
+
+[`examples/magnetoconvection.py`](../examples/magnetoconvection.py) is the
+complete case, written for the departure T' from the conduction profile
+(`background_gradient=(0, -1)` in `add_scalar`), so that the run starts without
+pressure waves. In 3D the force needs the electric potential and is not this
+simple drag; it is not available.
+
+### 2.6 A rotating frame: `set_rotation`
+
+In a frame that rotates, the Coriolis force $-\mathbf{f}\times\mathbf{u}$ acts on
+the fluid. $\mathbf{f}$ is the Coriolis parameter, twice the rotation rate:
+
+```python
+sim.set_rotation(f)                 # about z: du_x/dt = ... + f u_y,  du_y/dt = ... - f u_x
+sim.set_rotation((fx, fy, fz))      # 3D, any axis; (0, f, 0) when y is the vertical
+```
+
+The centrifugal force is left to the pressure. Like the sponge, the force is
+solved together with the velocity it depends on, here as a 3 × 3 system in each
+cell. For a uniform flow the Coriolis force then turns the velocity by the angle
+$2\arctan(f\Delta t/2)$ per time step and keeps its size: it does no work, as
+in the exact equations. $|f|\,\Delta t$ must stay below 2.
+
+It can be combined with `set_drag`. In C++ it is the member `rotation` of
+`Sponge`.
+
+**In 2D a constant $f$ usually changes nothing.** In an incompressible flow in
+the plane, between walls or in a periodic box, the pressure balances the Coriolis
+force and the velocity stays the same. Rotation matters with all three velocity
+components: Ekman layers, rotating convection, inertial waves. Use a 3D grid for
+these.
+
 ## 3. With other features
 
 | Combination | Status |
@@ -248,9 +311,11 @@ the sponge takes momentum and scalar out, not mass.
 | probes, VTK output, post-processing (`derived`, reductions, averages) | supported; they read the velocity and the scalars with the sponge and the source taken into account |
 | `RefinedSolver` | supported, see §7 |
 | sponge with moving (IBM) bodies | not yet: `run` raises an error |
+| porous zones with a rotation, or with a drag that differs between the components | not available: `run` raises an error |
 | sponge with a phase field | not yet: `run` raises an error |
 | adjoint, tangent and shape functions (`adjoint`, `tangent_step`, `set_brinkman`, …) with a sponge or a source | not yet: they raise an error that names the sponge or the source |
-| `lattiflow.ecs` with a sponge or a source | not yet: `FlowMap` raises `NotImplementedError` |
+| `lattiflow.ecs` with a drag, a rotation, or a sponge that relaxes the velocity only | supported on `Solver` |
+| `lattiflow.ecs` with a source, or with a sponge that relaxes a scalar | not yet: `FlowMap` raises `NotImplementedError` |
 
 **Checkpoint and restart.** The source and the sponge are part of the set-up,
 like the body force, gravity and porous zones: they are not in the checkpoint
@@ -407,7 +472,7 @@ the velocity and the scalar value themselves, and the halo cells get the
 sponge force and the source of their own position.
 
 **Limits.** As on `Solver`: no sponge together with immersed (IBM) bodies
-(`run` raises an error), not with `lattiflow.ecs`. The settings are not in a
+(`run` raises an error). The settings are not in a
 checkpoint: set them again before `load_checkpoint`. `set_scalar` before or
 after `set_scalar_source` gives the same values, as on `Solver`.
 

@@ -21,7 +21,7 @@ $$
 | `n`, `b[s][3]`, `c[s]` | buoyant scalars: $\mathbf{b}_s = -\mathbf{g}\beta_s$ and the per-cell value view $C_s$ |
 | `ibm`, `ib[3]` | immersed-boundary force field, if there are IBM bodies ([ibm.md](ibm.md)) |
 | `ff[3]` | given force per cell (`set_body_force_field`), or empty views. Part of `at()`. In `Forcing`, like the sponge members below |
-| `sponge`, `sig`, `ut[3]`, `utf[3]` | sponge layer: the rate view $\sigma(\mathbf{x})$ and the target velocity, uniform (`ut`) or per cell (`utf`, if allocated). `sigma(x, y, z)` and `target(x, y, z, u)` read them. Not part of `at()`: the sponge force depends on the velocity. These members and `ff` are in `Forcing`; the others are in its base `ForcingBase`, which is all that the kernels without a force per cell, a sponge or scalar sources receive |
+| `sponge`, `sig`, `w[3]`, `ut[3]`, `utf[3]` | sponge layer: the rate view $\sigma(\mathbf{x})$, its factor per velocity component (`directions`, default 1) and the target velocity, uniform (`ut`) or per cell (`utf`, if allocated). `sigma(x, y, z)` and `target(x, y, z, u)` read them. Not part of `at()`: the sponge force depends on the velocity. These members and `ff` are in `Forcing`; the others are in its base `ForcingBase`, which is all that the kernels without a force per cell, a sponge or scalar sources receive |
 
 `at(x, y, z, fx, fy, fz)` returns $\mathbf{F}$ at one cell. The struct is built
 on the host by `KokkosSolver::forcing()` ([solver.md](solver.md)) and copied
@@ -73,7 +73,7 @@ $$
 
 With ε = 1 and K → ∞ this reduces to clear fluid (`u = v`, `F = Fb`).
 
-## `sponge_force(sig, ut, rho, jx, jy, jz, fx, fy, fz, half = 1/2)` — sponge layer
+## `sponge_force(sig, w, ut, rho, jx, jy, jz, fx, fy, fz, half = 1/2)` — sponge layer
 
 `set_sponge` relaxes the velocity towards a target $\mathbf{u}_t$ at the rate
 $\sigma(\mathbf{x}) \ge 0$ (per time step):
@@ -90,6 +90,9 @@ $$
 \mathbf{u} = \frac{\mathbf{j} + \mathbf{F}_b/2 + \sigma\rho\,\mathbf{u}_t/2}{\rho\,(1 + \sigma/2)},\qquad
 \mathbf{F} = \mathbf{F}_b - k\,\big(\mathbf{j} + \mathbf{F}_b/2 - \rho\,\mathbf{u}_t\big),\quad k = \frac{\sigma}{1 + \sigma/2}.
 $$
+
+With a factor $w_a$ per component (`directions`) the same holds for each
+component $a$ with $\sigma_a = w_a\sigma$ in place of $\sigma$.
 
 The function replaces the body force `(fx, fy, fz)` $= \mathbf{F}_b$ (body
 force, buoyancy, IBM field) by $\mathbf{F}$. After it `velocity(rho, j, F)`
@@ -125,7 +128,8 @@ keep $\sigma \lesssim 0.3$ (rate error below 1 %).
 body force of the Guo–Zhao model: `porous_flow` is called with
 $\nu/K \to \nu/K + \sigma/\varepsilon$ and
 $\mathbf{F}_b \to \mathbf{F}_b + \sigma\rho\,\mathbf{u}_t/\varepsilon$, which
-adds exactly $-\sigma\rho(\mathbf{u} - \mathbf{u}_t)$ to its total force.
+adds exactly $-\sigma\rho(\mathbf{u} - \mathbf{u}_t)$ to its total force. This holds
+for one rate in all directions; other `directions` are refused with porous zones.
 
 Where the sponge is used: `flow_cell` ([time_step.md](time_step.md)),
 `cell_moments` and `add_half_force` ([fields.md](fields.md)),

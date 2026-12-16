@@ -105,6 +105,8 @@ struct RefinedSponge {
   VectorFn velocity_field;
   std::vector<double> scalars;
   std::vector<ScalarFn> scalar_fields;
+  std::array<double, 3> directions{1.0, 1.0, 1.0};  // as in Sponge
+  std::array<double, 3> rotation{0.0, 0.0, 0.0};    // as in Sponge
 };
 
 // One level on the bounding box of its blocks, in that level's cells: lower

@@ -273,7 +273,7 @@ def test_errors():
         s.set_sponge(lambda x, y: -0.1 + 0 * x)
     with pytest.raises(ValueError, match="one entry per scalar"):
         s.set_sponge(np.full(s.shape, 0.1), scalars=[0.0, 0.0])
-    s.set_sponge(np.full(s.shape, 0.1))
+    s.set_sponge(np.full(s.shape, 0.1), scalars=[0.0])
     from lattiflow import ecs
     with pytest.raises(NotImplementedError, match="sponge"):
         ecs.FlowMap(s)

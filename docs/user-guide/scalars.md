@@ -40,7 +40,8 @@ sim.set_sponge(rate, velocity=(U, 0), scalars=[0.0])   # relax u to (U, 0) and s
 `set_scalar_source` adds Q = rate + velocity·ρu + field to the equation of one
 scalar, second order in time. `set_sponge` adds −σ ρ (u − u_target) to the
 momentum equation and −σ (C − C_target) to the scalars, where σ is the `rate`
-array (0 ≤ σ < 2, per time step; zero outside the layers). The targets may be
+array (0 ≤ σ < 2, per time step; zero outside the layers). So the `rate` of a source is an amount added per
+time step, and the `rate` of a sponge is how fast a difference to the target disappears. The targets may be
 constants or per-cell profiles. Uniform `Solver` only (also with MPI); both
 are set by the script again after `load_checkpoint`. Equations, the
 perturbation form for stratified flow, the limit on the rate and validation:

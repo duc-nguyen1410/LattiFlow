@@ -155,6 +155,7 @@ its name, meaning, unit and default.
 | `set_velocity(vector)`, `set_velocity(array)` | work; the array has shape `(dim, *sim.shape)` (the cells of the coarsest level), and a fine cell takes the value of the coarse cell that holds it |
 | `add_geometry(shape, scale, offset, method)` | works, every method; the body must lie inside one level (see above) |
 | `add_scalar(diffusivity, initial, expansion, reference, buoyancy)` | works |
+| `set_drag`, `set_rotation` | work |
 | `add_scalar(..., background_gradient=, source=)`, `set_scalar_source`, `set_sponge` | work; arrays have shape `sim.shape` (the cells of the coarsest level), and finer cells interpolate them |
 | `set_scalar(number)`, `set_scalar(array)` | work; the array has shape `sim.shape` (the cells of the coarsest level), and a fine cell takes the value of the coarse cell that holds it |
 | `run(time=)`, `run(steps=)`, `time` | work |
@@ -244,6 +245,7 @@ bit (`python/tests/test_simulation_refined.py`).
 | `body_force`, `gravity` | same |
 | `set_body_force_field` | same: an array `(dim, *shape)` on the level-0 grid (finer cells interpolate it) or a function. Not with immersed bodies |
 | `add_scalar`, `set_buoyancy`, `set_scalar` (number, array or function), `scalar`, `total_scalar`, `scalar_diffusivity` | same; an array is given on the level-0 grid |
+| `set_drag`, `set_rotation` | same; rates per level-0 time step |
 | `set_scalar_source`, `set_sponge` | same; rates per level-0 time step, a field is an array on the level-0 grid (finer cells interpolate it) or a function |
 | `run(steps)`, `time_step` | same, in steps of level 0 |
 | `density()`, `velocity()`, `pressure()`, `scalar(i)` | same names; the arrays are on the uniform grid of the finest level, shape `shape` times `2**(num_levels - 1)` per axis. `level=` gives the grid of another level. |

@@ -58,6 +58,10 @@ _QUANTITIES = {
 }
 
 
+# names of the flow fields in Simulation.__getitem__, and the methods that return them
+_FIELDS = {"u": "velocity", "p": "pressure", "rho": "density"}
+
+
 class UnitsWarning(UserWarning):
     """A lattice velocity or relaxation time outside the comfortable range."""
 
@@ -422,6 +426,7 @@ class Simulation:
         self._bodies = False
         self._buoyancy = None      # the first buoyancy= vector of add_scalar
         self._background = {}      # scalar index -> background_gradient of add_scalar
+        self._names = []           # the name of each scalar, None without one
         self._sources = {}         # scalar index -> the source set, in words (for print)
         self._gravity_set = False  # set_gravity was called
         self._wall = None      # id shared by the faces left as resting walls
@@ -600,7 +605,7 @@ class Simulation:
         text = (f"lattiflow.Simulation({box} m, cells={self.shape}, {self.units!r}, "
                 f"device='{self.solver.device}')")
         for i in sorted(set(self._background) | set(self._sources)):  # scalars with a source
-            line = f"\n  scalar {i}:"
+            line = f"\n  scalar {i if self._names[i] is None else self._names[i]}:"
             if i in self._background:
                 line += (" the perturbation about a background with gradient "
                          f"{tuple(float(c) for c in self._background[i])} per m"
@@ -740,8 +745,11 @@ class Simulation:
         scalar : float or sequence, optional
             Value of the scalar on the face, in the scalar's own unit (K,
             kg/m³, ...; scalars are not rescaled). One number is for scalar
-            0; with several scalars give one entry per scalar, None where
-            none applies, e.g. ``scalar=[300.0, None]``. With ``scalar_bc``
+            0; with several scalars give the value by name, e.g.
+            ``scalar={"T": 300.0}``, or one entry per scalar, None where
+            none applies, e.g. ``scalar=[300.0, None]``. A scalar that is not
+            named is left at the default of "auto" below; ``scalar_bc`` and
+            ``scalar_transfer`` can be given by name too. With ``scalar_bc``
             "flux" it is the flux instead, and with "robin" the value of the
             surroundings (below).
         scalar_bc : str or sequence of str
@@ -778,6 +786,15 @@ class Simulation:
         the transfer coefficient: ``h_l = h dt / dx``.
         """
         self._face(face)
+        if any(isinstance(a, dict) for a in (scalar, scalar_bc, scalar_transfer)):
+            if not isinstance(scalar, (dict, type(None))):
+                raise ValueError("with scalar_bc or scalar_transfer by name, give scalar by name "
+                                 f"too, e.g. scalar={{'T': 1.0}}; got {scalar!r}")
+            if isinstance(scalar, dict) and isinstance(scalar_bc, str):
+                scalar_bc = dict.fromkeys(scalar, scalar_bc)    # for the scalars named only
+            scalar = self._per_scalar(scalar)
+            scalar_bc = self._per_scalar(scalar_bc, "auto")
+            scalar_transfer = self._per_scalar(scalar_transfer)
         if scalar_transfer is not None or not set(
                 [scalar_bc] if isinstance(scalar_bc, str) else scalar_bc).isdisjoint(
                     ("flux", "robin")):
@@ -999,11 +1016,13 @@ class Simulation:
     # ---- scalars -----------------------------------------------------------------
     def add_scalar(self, diffusivity: float, initial: float = 0.0,
                    expansion: float = 0.0, reference: float = 0.0,
-                   buoyancy=None, background_gradient=None, source=None) -> int:
+                   buoyancy=None, background_gradient=None, source=None,
+                   name: str | None = None) -> int:
         """Add a scalar carried by the flow (temperature, concentration,
-        dye): dC/dt + u.grad C = diffusivity lap C + source. Returns its
-        index (0, 1, ...; at most 4), for :meth:`scalar`, :meth:`set_scalar`
-        and the entries of ``scalar`` in :meth:`set_boundary`.
+        dye): dC/dt + u.grad C = diffusivity lap C + source. Give it a
+        ``name`` to write ``sim["T"]`` for its field. Returns its index
+        (0, 1, ...; at most 4). Every call that takes a scalar takes the
+        name or the index.
 
         The scalar keeps the unit you give its values in (K, kg/m³, ...): it
         is not rescaled.
@@ -1050,10 +1069,21 @@ class Simulation:
             (the same rate everywhere) or an array of shape ``shape`` (the
             rate in each cell). :meth:`set_scalar_source` changes it during
             a run.
+        name : str, optional
+            Name of the scalar, e.g. ``"T"``: then ``sim["T"]`` is its
+            field, and ``{"T": value}`` gives a value for it in
+            :meth:`set_boundary`, :meth:`add_noise` and :meth:`set_sponge`.
+            Not ``"u"``, ``"p"`` or ``"rho"``, the fields of the flow.
 
         On a refined grid an array for ``source`` has a value per cell of
         the coarsest level (shape ``shape``).
         """
+        if name is not None:
+            if not isinstance(name, str) or not name or name in _FIELDS:
+                raise ValueError(f"name must be a text other than {', '.join(_FIELDS)} (the "
+                                 f"fields of the flow), got {name!r}")
+            if name in self._names:
+                raise ValueError(f"this simulation already has a scalar named {name!r}")
         if background_gradient is not None:
             gradient = _np.asarray(background_gradient, dtype=_np.float64)
             if gradient.shape != (self.dim,) or not _np.all(_np.isfinite(gradient)):
@@ -1067,6 +1097,7 @@ class Simulation:
             expansion = self._expansion_from(buoyancy, expansion)
         i = self.solver.add_scalar(float(self.units.to_lattice(diffusivity, "viscosity")),
                                    expansion=float(expansion), reference=float(reference))
+        self._names.append(name)
         if initial != 0.0:
             self.solver.set_scalar(float(initial), i)
         if background_gradient is not None:
@@ -1104,6 +1135,13 @@ class Simulation:
         return factor
 
     def _scalar_index(self, i):
+        """The number of a scalar given by name or number."""
+        if isinstance(i, str):
+            if i not in self._names:
+                known = ", ".join(a for a in self._names if a is not None)
+                raise KeyError(f"no field {i!r}: the named scalars are {known or '(none)'}; "
+                               "give a name with add_scalar(..., name=...)")
+            return self._names.index(i)
         n = self.solver.num_scalars
         if n == 0:
             raise IndexError("this simulation has no scalar: call add_scalar first")
@@ -1112,8 +1150,27 @@ class Simulation:
                              f"simulation has {n}; add_scalar adds one), got {i!r}")
         return int(i)
 
-    def set_scalar(self, values, i: int = 0) -> None:
-        """Set scalar ``i``: one number for all cells, or an array of shape
+    def _per_scalar(self, values, missing=None):
+        """A dict {name or number: value} as a list with one entry per scalar."""
+        if not isinstance(values, dict):
+            return values
+        out = [missing] * self.solver.num_scalars
+        for key, v in values.items():
+            out[self._scalar_index(key)] = v
+        return out
+
+    def __getitem__(self, name: str) -> _np.ndarray:
+        """A field by its name: ``sim["u"]`` the velocity, ``sim["p"]`` the
+        pressure, ``sim["rho"]`` the density, ``sim["T"]`` the scalar added
+        with ``name="T"``. The same arrays as :meth:`velocity`,
+        :meth:`pressure`, :meth:`density` and :meth:`scalar`, which also take
+        ``level`` and ``total``."""
+        if not isinstance(name, str):
+            raise TypeError(f"sim[...] takes the name of a field, got {name!r}")
+        return getattr(self, _FIELDS[name])() if name in _FIELDS else self.scalar(name)
+
+    def set_scalar(self, values, i: int | str = 0) -> None:
+        """Set scalar ``i`` (its number or its name): one number for all cells, or an array of shape
         ``shape``. The same argument order as :meth:`Solver.set_scalar`."""
         i = self._scalar_index(i)
         if _np.ndim(values) == 0:
@@ -1127,9 +1184,9 @@ class Simulation:
         # the boundary layers take the value of the nearest fluid cell
         self.solver.set_scalar(_np.pad(v, self._pads, mode="edge"), i)
 
-    def scalar(self, i: int = 0, level: int | None = None, total: bool = False) -> _np.ndarray:
-        """Scalar ``i`` in its own unit, shape ``shape`` (refined grid: as
-        :meth:`velocity`).
+    def scalar(self, i: int | str = 0, level: int | None = None, total: bool = False) -> _np.ndarray:
+        """Scalar ``i`` (its number or its name) in its own unit, shape
+        ``shape`` (refined grid: as :meth:`velocity`).
 
         For a scalar added with ``background_gradient=G`` this is the
         perturbation C' that the solver carries. ``total=True`` adds the
@@ -1137,13 +1194,14 @@ class Simulation:
         :meth:`coordinates`, so the background is zero at the origin of the
         coordinates of the domain. Without a background gradient ``total``
         changes nothing."""
+        i = self._scalar_index(i)
         if self._refined:
             level = self._level(level)
-            c = self._cells(self.solver.scalar(self._scalar_index(i), level), level)
+            c = self._cells(self.solver.scalar(i, level), level)
         else:
             self._level(level)
             level = None
-            c = self.solver.scalar(self._scalar_index(i))[self._inner]
+            c = self.solver.scalar(i)[self._inner]
         if total and i in self._background:
             for axis, (g, x) in enumerate(zip(self._background[i], self.coordinates(level))):
                 c = c + (g * x).reshape([-1 if a == axis else 1 for a in range(self.dim)])
@@ -1163,8 +1221,9 @@ class Simulation:
             sound waves.
         scalars : float or sequence, optional
             The same for the scalars, each in its own unit: one number for
-            all of them, or one entry per scalar (``None``: no noise). Every
-            scalar gets its own noise.
+            all of them, by name (``{"T": 1e-3}``: the others get none), or
+            one entry per scalar (``None``: no noise). Every scalar gets its
+            own noise.
         seed : int
             The same seed and ``cells`` give the same noise, with ``refine``
             and without.
@@ -1177,6 +1236,7 @@ class Simulation:
         :meth:`run` the call restarts the flow from its present velocity.
         """
         n = self.solver.num_scalars
+        scalars = self._per_scalar(scalars)
         if scalars is None or _np.ndim(scalars) == 0:
             scalars = [scalars] * n if scalars is None or n else [scalars]
         if len(scalars) != n:
@@ -1245,7 +1305,7 @@ class Simulation:
                              f"cells, as coordinates()), got {v.shape}")
         return _np.pad(v, [(0, 0)] * len(lead) + list(self._pads), mode="edge")
 
-    def set_scalar_source(self, i: int = 0, rate: float = 0.0, velocity=None,
+    def set_scalar_source(self, i: int | str = 0, rate: float = 0.0, velocity=None,
                           field=None) -> None:
         """Source term of scalar ``i``: dC/dt + u.grad C = diffusivity lap C + Q
         with
@@ -1256,8 +1316,8 @@ class Simulation:
 
         Parameters
         ----------
-        i : int
-            Index of the scalar.
+        i : int or str
+            Index or name of the scalar.
         rate : float
             Uniform source (scalar unit / s).
         velocity : sequence of float, optional
@@ -1321,10 +1381,14 @@ class Simulation:
             without one.
         scalars : optional
             One entry per scalar: a number, a profile of shape ``shape``, or
-            ``None`` for a scalar that is not relaxed. Default: none is.
+            ``None`` for a scalar that is not relaxed; or by name,
+            ``{"T": 0.0}``, and the others are not relaxed. Default: none is.
 
+        Notes
+        -----
         A difference to the target decays as exp(-rate t). Not stored in a
-        checkpoint; not with moving bodies.
+        checkpoint; not with moving bodies. For a drag in the equations
+        themselves use :meth:`set_drag`.
         """
         if rate is None:
             self.solver.set_sponge(None)
@@ -1342,12 +1406,60 @@ class Simulation:
                 raise ValueError(f"velocity must be {self.dim} numbers, one per axis, or a "
                                  f"profile of shape {(self.dim,) + self.shape}, got {velocity!r}")
             u = self.units.to_lattice(u, "velocity")
+        scalars = self._per_scalar(scalars)
         if scalars is not None:
             if _np.isscalar(scalars):
                 scalars = [scalars]
             scalars = [t if t is None or _np.ndim(t) == 0
                        else self._pad(t, "a scalar target profile") for t in scalars]
         self.solver.set_sponge(r, velocity=u, scalars=scalars)
+
+    def set_drag(self, rate) -> None:
+        """Drag on the velocity in the whole domain, one rate per component:
+
+            du_a/dt = ... - rate[a] u_a.
+
+        Parameters
+        ----------
+        rate : sequence of float, float or None
+            Rates (1/s), one per axis, or one number for all. ``rate * dt``
+            must stay below 2. ``None`` removes the drag.
+
+        Notes
+        -----
+        ``set_drag((Q * nu, 0))`` is the magnetic force on a conducting fluid
+        in a strong field along y in 2D, in units with the length 1 (the
+        quasi-static limit; Q is the Chandrasekhar number). With a
+        ``background_velocity`` the drag acts on the whole velocity. Set it
+        before the initial state. Not together with :meth:`set_sponge`, moving
+        bodies or (with different rates) porous zones; not stored in a
+        checkpoint.
+        """
+        self.solver.set_drag(None if rate is None else _np.multiply(rate, self.units.dt))
+
+    def set_rotation(self, f) -> None:
+        """Coriolis force of a rotating frame, in the whole domain:
+
+            du/dt = ... - f x u.
+
+        Parameters
+        ----------
+        f : float, sequence of 3 floats or None
+            Coriolis parameter (1/s), twice the rotation rate. One number: the
+            rotation is about z, so that du_x/dt = ... + f u_y and
+            du_y/dt = ... - f u_x. In 3D also the vector ``(f_x, f_y, f_z)``,
+            e.g. ``(0, f, 0)`` when y is the vertical. ``f * dt`` must stay
+            below 2. ``None`` removes it.
+
+        Notes
+        -----
+        The centrifugal force is left to the pressure. In 2D an incompressible
+        flow between walls or in a periodic box does not feel a constant ``f``:
+        the pressure balances the force. Set it before the initial state. Can
+        be used with :meth:`set_drag`; not with :meth:`set_sponge`, moving
+        bodies or porous zones; not stored in a checkpoint.
+        """
+        self.solver.set_rotation(None if f is None else _np.multiply(f, self.units.dt))
 
     def force(self, id: int) -> _np.ndarray:
         """Force of the fluid on boundary or body ``id``, ``dim`` components.

@@ -56,8 +56,9 @@ KOKKOS_FORCEINLINE_FUNCTION void pull_cell(const TableView& table, const NbrId& 
 // target velocity ut (sponge_force in forcing.hpp). Returns rho and u (u includes the half force).
 struct NoSponge {};
 template <class Real>
-struct SpongeCell {  // sponge layer at one cell: rate and target velocity
+struct SpongeCell {  // sponge layer at one cell: rate, drag_matrix (forcing.hpp), target velocity
   Real sig = 0;
+  Real w[6] = {1, 1, 1, 0, 0, 0};
   Real ut[3] = {0, 0, 0};
 };
 
@@ -106,7 +107,7 @@ KOKKOS_FORCEINLINE_FUNCTION void flow_cell(const TableView& table, const NbrId& 
     } else {
       if constexpr (!std::is_same_v<Sponge, NoSponge>) {
         if (sponge.sig > Real(0))
-          sponge_force(sponge.sig, sponge.ut, rho, jx, jy, jz, fx, fy, fz);
+          sponge_force(sponge.sig, sponge.w, sponge.ut, rho, jx, jy, jz, fx, fy, fz);
       }
       velocity(rho, jx, jy, jz, fx, fy, fz, ux, uy, uz);
     }
@@ -167,6 +168,7 @@ struct StreamCollide {
       forcing.at(x, y, z, fx, fy, fz);
       if constexpr (Sources) {
         sponge.sig = forcing.template sigma<Real>(x, y, z);
+        for (int a = 0; a < 6; ++a) sponge.w[a] = forcing.w[a];
         forcing.target(x, y, z, sponge.ut);
       }
     }
@@ -282,6 +284,7 @@ struct HrrStreamCollide {
       forcing.at(x, y, z, fx, fy, fz);
       if constexpr (Sources) {
         sponge.sig = forcing.template sigma<Real>(x, y, z);
+        for (int a = 0; a < 6; ++a) sponge.w[a] = forcing.w[a];
         forcing.target(x, y, z, sponge.ut);
       }
     }
@@ -331,7 +334,7 @@ struct HrrStreamCollide {
       }
       if constexpr (Sources)
         post_collision_velocity<S, Real>([&](int i) { return Real(f_in(xs, ys, zs, i)); }, Fx,
-                                         Fy, Fz, u, sg, ug);
+                                         Fy, Fz, u, sg, forcing.w, ug);
       else
         post_collision_velocity<S, Real>([&](int i) { return Real(f_in(xs, ys, zs, i)); }, Fx,
                                          Fy, Fz, u);

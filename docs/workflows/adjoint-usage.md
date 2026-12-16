@@ -1,5 +1,14 @@
 # Adjoint and topology optimization in brief
 
+```{image} ../user-guide/adjoint_map.png
+:alt: The loop of an optimization: design, steady flow, gradient from one adjoint solve, better design, with the call of each step, and the quantities that can be changed
+:width: 100%
+:target: ../_images/adjoint_map.png
+```
+
+*One turn of an optimization and the call of each step. `sim` is a `Solver`, in
+lattice units, on a uniform grid.*
+
 `sim.adjoint(J)` returns the gradient of an objective `J` at a steady state
 with respect to a Brinkman design field (`sim.set_brinkman(alpha)`) and to the
 boundary values, from one adjoint solve. It covers the uniform `Solver` on one

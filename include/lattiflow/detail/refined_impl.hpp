@@ -469,9 +469,13 @@ class RefinedKokkosSolver final : public RefinedSolver {
               double hx = f0 * scale, hy = f1 * scale, hz = f2 * scale;
               if (nb > 0) half_force(sc, nb, p, blk, rho, hx, hy, hz);
               add_half_field(src, p, blk, rho, hx, hy, hz);
-              const double vx = ux + hx - 0.5 * sig * (ux - ut[0]);
-              const double vy = uy + hy - 0.5 * sig * (uy - ut[1]);
-              const double vz = uz + hz - 0.5 * sig * (uz - ut[2]);
+              double w[6], wq[3];
+              for (int a = 0; a < 6; ++a) w[a] = src.sponge.w[a];
+              const double q[3] = {ux - ut[0], uy - ut[1], uz - ut[2]};
+              drag_matrix(w, q, wq);
+              const double vx = ux + hx - 0.5 * sig * wq[0];
+              const double vy = uy + hy - 0.5 * sig * wq[1];
+              const double vz = uz + hz - 0.5 * sig * wq[2];
               LATTIFLOW_UNROLL
               for (int i = 0; i < S::Q; ++i) {
                 const Real v = Real(feq<S, double>(i, rho, vx, vy, vz));
@@ -753,6 +757,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
             to_cells(L, a[L], std::ldexp(1.0, -L), "lattiflow::refined_brinkman");
     }
     for (double& u : sponge_u_) u = 0.0;
+    for (int a = 0; a < 6; ++a) sponge_w_[a] = a < 3 ? 1.0 : 0.0;
     Kokkos::fence();
   }
 
@@ -778,6 +783,14 @@ class RefinedKokkosSolver final : public RefinedSolver {
       throw std::logic_error("lattiflow::set_sponge: a sponge layer cannot be combined with a "
                              "Brinkman field (set_brinkman)");
     const int ns = int(scalars_.size());
+    for (double w : sp.directions)
+      if (!(w >= 0.0 && w <= 1.0))
+        throw std::invalid_argument("lattiflow::set_sponge: directions are factors of the rate, "
+                                    "each from 0 to 1 (got " + std::to_string(w) + ")");
+    for (double w : sp.rotation)
+      if (!(w >= -1.0 && w <= 1.0))
+        throw std::invalid_argument("lattiflow::set_sponge: the rotation is a factor of the rate, "
+                                    "each component from -1 to 1 (got " + std::to_string(w) + ")");
     std::vector<std::vector<double>> rate;
     if (sp.rate) rate = eval_cells(sp.rate);
     for (const auto& l : rate)
@@ -820,7 +833,11 @@ class RefinedKokkosSolver final : public RefinedSolver {
                                 : CView("lattiflow::refined_sponge_u", Shape::cells, l.nblocks);
       }
     }
-    for (int a = 0; a < 3; ++a) sponge_u_[a] = a < D ? sp.velocity[a] : 0.0;
+    for (int a = 0; a < 3; ++a) {
+      sponge_u_[a] = a < D ? sp.velocity[a] : 0.0;
+      sponge_w_[a] = a < D ? sp.directions[a] : 1.0;
+      sponge_w_[3 + a] = D == 3 || a == 2 ? sp.rotation[a] : 0.0;  // 2D: about z
+    }
     for (int s = 0; s < ns; ++s) {
       const std::size_t k = std::size_t(s);
       ScalarInfo& sc = scalars_[s];
@@ -1178,6 +1195,8 @@ class RefinedKokkosSolver final : public RefinedSolver {
     const auto& sp = output ? l.sponge_state : l.sponge;
     t.sponge.sponge = sp.sig.data() != nullptr;
     t.sponge.sig = {sp.sig};
+    for (int a = 0; a < 6; ++a)
+      t.sponge.w[a] = Real(output ? sponge_w_state_[a] : sponge_w_[a]);
     for (int a = 0; a < 3; ++a) {
       t.sponge.ut[a] = Real(output ? sponge_u_state_[a] : sponge_u_[a]);
       t.sponge.utf[a] = {sp.utf[a]};
@@ -1205,6 +1224,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
       l.force_state = l.force;
     }
     for (int a = 0; a < 3; ++a) sponge_u_state_[a] = sponge_u_[a];
+    for (int a = 0; a < 6; ++a) sponge_w_state_[a] = sponge_w_[a];
   }
 
   // Positions (level-0 units) of every padded cell of level L, halo positions
@@ -1781,6 +1801,11 @@ class RefinedKokkosSolver final : public RefinedSolver {
     if (brinkman_ && next_porous_ > kFirstPorousId)
       throw std::logic_error("lattiflow::run: set_brinkman() does not support porous zones "
                              "(add_porous)");
+    if (sponge_on() && next_porous_ > kFirstPorousId &&
+        (sponge_w_[0] != 1.0 || sponge_w_[1] != 1.0 || sponge_w_[2] != 1.0 || sponge_w_[3] != 0.0 ||
+         sponge_w_[4] != 0.0 || sponge_w_[5] != 0.0))
+      throw std::logic_error("lattiflow::run: a rotation, or a drag that differs between the "
+                             "components, does not support porous zones (add_porous)");
     if (sponge_on() && ibm_.num_bodies() > 0)
       throw std::logic_error("lattiflow::run: sponge layers (set_sponge) and Brinkman fields "
                              "(set_brinkman) cannot be combined with immersed (IBM) bodies yet");
@@ -2657,6 +2682,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
   // Uniform target velocity of the sponge (set_sponge), now and with the
   // stored populations (see Level::sponge_state).
   double sponge_u_[3] = {0.0, 0.0, 0.0}, sponge_u_state_[3] = {0.0, 0.0, 0.0};
+  double sponge_w_[6] = {1.0, 1.0, 1.0, 0.0, 0.0, 0.0}, sponge_w_state_[6] = {1.0, 1.0, 1.0, 0.0, 0.0, 0.0};
   bool brinkman_ = false;  // Level::sponge holds a Brinkman field (set_brinkman)
   RefinedIbm<S, Exec, Real, B> ibm_;  // immersed bodies (refined_ibm.hpp)
   std::vector<WallBody> wall_bodies_;  // resting bodies with an interpolated wall (refined_links.hpp)

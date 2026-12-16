@@ -251,6 +251,9 @@ struct ScalarSource {
 //   F = -rate rho (u - u_target),   Q_s = -rate (C_s - C_target,s).
 // rate: per cell (nx, ny, nz), per time step, 0 <= rate < 2 (0 = no sponge
 // there; sponge_ramp() builds the usual layers); empty = no sponge.
+// directions: factor of the rate for each velocity component, 0 to 1, e.g.
+// {1, 0, 0} for a drag on u_x alone (a strong magnetic field along y). Not 1
+// everywhere: not with porous zones. The scalars are relaxed at the full rate.
 // A target is uniform, or a profile given per cell: velocity_field
 // (dim, nx, ny, nz) replaces `velocity`, scalar_fields[s] (nx, ny, nz) replaces
 // scalars[s]. A scalar is relaxed if it has a field or a value that is not
@@ -261,6 +264,10 @@ struct Sponge {
   std::vector<double> velocity_field;
   std::vector<double> scalars;
   std::vector<std::vector<double>> scalar_fields;
+  std::array<double, 3> directions{1.0, 1.0, 1.0};
+  // Adds -rate rho (rotation x (u - velocity)): the Coriolis force of the Coriolis
+  // parameter rate * rotation (2D: about z). Each component from -1 to 1.
+  std::array<double, 3> rotation{0.0, 0.0, 0.0};
 };
 
 // Rate field for Sponge::rate: layers next to the faces of the grid, 0 at the

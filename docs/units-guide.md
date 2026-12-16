@@ -133,6 +133,8 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `add_scalar(diffusivity, background_gradient=...)` | scalar unit per metre, one number per axis; the scalar is then the perturbation about the linear background | `set_scalar_source` |
 | `set_scalar_source(i, rate, velocity, field)`: changes the source during a run | scalar unit per second; `velocity` in scalar unit per metre | `set_scalar_source` |
 | `sponge_ramp(widths, rate)`, `set_sponge(rate, velocity, scalars)` | m and 1/s; m/s; the scalar's unit | `sponge_ramp`, `set_sponge` |
+| `set_drag((rate_x, rate_y))` | 1/s | `set_drag` |
+| `set_rotation(f)`, 3D also `set_rotation((fx, fy, fz))` | 1/s | `set_rotation` |
 | `set_scalar(values, i)`, `scalar(i)`, `scalar(i, total=True)` | the scalar's unit; `total=True` adds the background of `background_gradient` | `set_scalar`, `scalar` |
 | `run(time=...)` or `run(steps=...)` | s | `run` |
 | `time` | s | `time_step` |
@@ -417,8 +419,11 @@ largest speed 0.0978 m/s
 ```
 
 `set_sponge(rate, velocity, scalars)` pulls the flow and the chosen scalars
-towards targets where `rate` (1/s, an array of shape `sim.shape`) is positive;
-a difference to the target decays as `exp(-rate t)`. `sponge_ramp(widths,
+towards targets where `rate` (1/s, an array of shape `sim.shape`) is positive; a difference to the target decays as
+`exp(-rate t)`. This is not the `rate` of a source, which adds a fixed amount
+per second. A drag that belongs to the equations is `set_drag((rate_x, rate_y))`
+(1/s), for example the force of a strong magnetic field
+([example](../examples/magnetoconvection.py)). `sponge_ramp(widths,
 rate)` builds the usual layers next to faces, with the thickness in metres.
 
 ```python
@@ -526,7 +531,8 @@ shows, and the table of what works are in the
 
 The numbers do not have to be in SI units. They only have to belong to one
 consistent set, so equations made dimensionless work as they are: each
-equation takes its own coefficient.
+equation takes its own coefficient. The page
+[equations and their terms](user-guide/equations.md) lists every term and its call.
 
 | Equation | Coefficient | Where it goes |
 |---|---|---|

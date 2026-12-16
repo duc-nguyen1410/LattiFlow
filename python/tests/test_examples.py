@@ -82,6 +82,15 @@ def test_salt_fingers_gradient(tmp_path):
     assert 0.5 < gamma < 1.0                               # measured 0.788
 
 
+def test_magnetoconvection(tmp_path):
+    out = run(tmp_path, "magnetoconvection.py", "--rayleigh", "5000", "--chandrasekhar", "100",
+              "--rolls", "1", "--length", "2", "--cells", "24", "--time", "200")
+    rate, exact = numbers(rf"growth rate of the rolls {NUM} per free-fall time, exact {NUM}", out)
+    (nusselt,) = numbers(rf"Nusselt number Nu = {NUM}", out)
+    assert abs(rate / exact - 1) < 0.02                    # measured 0.15772, exact 0.15786
+    assert abs(nusselt - 2.04) < 0.02                      # measured 2.0393, 2.0404 with 48 cells
+
+
 def test_lee_waves(tmp_path):
     out = run(tmp_path, "lee_waves.py", "--cells", "8", "--time", "20")
     (ratio,) = numbers(rf"ratio {NUM}\)", out)

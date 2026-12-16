@@ -111,6 +111,7 @@ struct BlockSources {
   KOKKOS_FORCEINLINE_FUNCTION SpongeCell<Real> cell(int p, int b) const {
     SpongeCell<Real> c;
     c.sig = sponge.template sigma<Real>(p, b, 0);
+    for (int a = 0; a < 6; ++a) c.w[a] = sponge.w[a];
     sponge.target(p, b, 0, c.ut);
     return c;
   }
@@ -199,7 +200,7 @@ struct StoreMoments {
       for (int a = 0; a < 3; ++a) F[a] += sc.buoy.b[s][a] * cm[s];
     const SpongeCell<Real> sp = src.cell(p, b);
     if (sp.sig > Real(0) && flags(p, b) < kFirstPorousId)
-      sponge_force(sp.sig, sp.ut, m[0], j[0], j[1], j[2], F[0], F[1], F[2]);
+      sponge_force(sp.sig, sp.w, sp.ut, m[0], j[0], j[1], j[2], F[0], F[1], F[2]);
     const Real ru[3] = {j[0] + Real(0.5) * F[0], j[1] + Real(0.5) * F[1], j[2] + Real(0.5) * F[2]};
     // scalars: C = m + Q/2, J' = J + (C - m) rho u
     Real Fb[3];

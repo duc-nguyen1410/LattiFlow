@@ -504,6 +504,14 @@ class KokkosSolver final : public Solver {
     if (!sp.rate.empty() && sp.rate.size() != n)
       throw std::invalid_argument("lattiflow::set_sponge: rate has " + std::to_string(sp.rate.size()) +
                                   " values, expected nx*ny*nz = " + std::to_string(n));
+    for (double w : sp.directions)
+      if (!(w >= 0.0 && w <= 1.0))
+        throw std::invalid_argument("lattiflow::set_sponge: directions are factors of the rate, "
+                                    "each from 0 to 1 (got " + std::to_string(w) + ")");
+    for (double w : sp.rotation)
+      if (!(w >= -1.0 && w <= 1.0))
+        throw std::invalid_argument("lattiflow::set_sponge: the rotation is a factor of the rate, "
+                                    "each component from -1 to 1 (got " + std::to_string(w) + ")");
     bool any = false;
     for (double r : sp.rate) {
       if (!(r >= 0.0 && r < 2.0))
@@ -536,6 +544,8 @@ class KokkosSolver final : public Solver {
     const bool profile = any && !sp.velocity_field.empty();
     for (int k = 0; k < 3; ++k) {
       sponge_u_[k] = k < S::dim ? sp.velocity[k] : 0.0;
+      sponge_w_[k] = k < S::dim ? sp.directions[k] : 1.0;
+      sponge_w_[3 + k] = S::dim == 3 || k == 2 ? sp.rotation[k] : 0.0;  // 2D: about z
       sponge_uf_[k] = CView();
       if (profile)  // the third component of a 2D profile is zero
         sponge_uf_[k] = k < S::dim ? to_cells(sp.velocity_field.data() + k * n, "lattiflow::sponge_u")
@@ -1928,6 +1938,7 @@ class KokkosSolver final : public Solver {
     if (sponge_sig_.data() != nullptr) {
       F.sponge = true;
       F.sig = sponge_sig_;
+      for (int k = 0; k < 6; ++k) F.w[k] = Real(sponge_w_[k]);
       for (int k = 0; k < 3; ++k) {
         F.ut[k] = Real(sponge_u_[k]);
         F.utf[k] = sponge_uf_[k];
@@ -1954,6 +1965,7 @@ class KokkosSolver final : public Solver {
     }
     F.sponge = h.sponge;
     F.sig = h.sig;
+    for (int k = 0; k < 6; ++k) F.w[k] = h.w[k];
     for (int k = 0; k < 3; ++k) {
       F.ut[k] = h.ut[k];
       F.utf[k] = h.utf[k];
@@ -2021,6 +2033,11 @@ class KokkosSolver final : public Solver {
     if (sponge_sig_.data() != nullptr && !ibm_.empty())
       throw std::logic_error("lattiflow::run: sponge layers (set_sponge) cannot be combined with "
                              "immersed (IBM) bodies yet");
+    if (sponge_sig_.data() != nullptr && next_porous_ > kFirstPorousId &&
+        (sponge_w_[0] != 1.0 || sponge_w_[1] != 1.0 || sponge_w_[2] != 1.0 || sponge_w_[3] != 0.0 ||
+         sponge_w_[4] != 0.0 || sponge_w_[5] != 0.0))
+      throw std::logic_error("lattiflow::run: a rotation, or a drag that differs between the "
+                             "components, does not support porous zones (add_porous)");
     if (steps > 0) state_forcing_ = forcing();  // the force of the last step, for the outputs
     if (shape_.active()) {  // shape markers / links: the shape engine's step
       const auto fl = adjoint_flow(false, true);
@@ -2600,6 +2617,7 @@ class KokkosSolver final : public Solver {
   // velocity, uniform or per cell (sponge_uf_, if allocated).
   CView sponge_sig_;
   double sponge_u_[3] = {0.0, 0.0, 0.0};
+  double sponge_w_[6] = {1.0, 1.0, 1.0, 0.0, 0.0, 0.0};  // drag_matrix (forcing.hpp)
   CView sponge_uf_[3];
   std::vector<ScalarField> scalars_;
   // Two-phase flow: f_ / f_next_ hold the hydrodynamic g, ph_h_ the phase field.

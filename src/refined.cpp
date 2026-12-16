@@ -134,6 +134,8 @@ void RefinedSolver::set_sponge(const Sponge& sponge) {
   RefinedSponge r;
   r.velocity = sponge.velocity;
   r.scalars = sponge.scalars;
+  r.directions = sponge.directions;
+  r.rotation = sponge.rotation;
   if (!sponge.rate.empty()) r.rate = level0_field(sponge.rate, n);
   if (!sponge.velocity_field.empty())
     r.velocity_field = level0_vector_field(sponge.velocity_field, n, dim());

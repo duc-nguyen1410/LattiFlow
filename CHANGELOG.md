@@ -7,6 +7,17 @@ All notable changes to Lattiflow are listed here. The format follows
 ## Unreleased (towards 0.3.0)
 
 ### Added
+- `set_drag(rate)` on `Solver`, `RefinedSolver` and `Simulation`: a drag on the velocity in the whole
+  domain with one rate per component. `sim.set_drag((Q * nu, 0))` is the magnetic force on a
+  conducting fluid in a strong field along y (2D, quasi-static limit);
+  `examples/magnetoconvection.py`. In C++ `Sponge::directions`. Test:
+  `python/tests/test_source_sponge.py`.
+- `set_rotation(f)` on the same classes: the Coriolis force of a rotating frame, about z or in 3D
+  about any axis, solved together with the velocity so that it does no work. In C++
+  `Sponge::rotation`. Test: `python/tests/test_source_sponge.py`.
+- `lattiflow.ecs` works with a drag, a rotation and a sponge that relaxes the velocity only.
+- Documentation page "Equations and their terms": every term of the equations with the call that
+  adds it.
 - Spring-mounted bodies on refined grids: `add_geometry(shape, spring=dict(...))` and
   `body_history(id)` of `RefinedSolver` and of `Solver(..., refine=[...])`, with the arguments, units
   (level-0 lattice units) and arrays of `Solver`; in C++ `GeometryOptions::spring` and

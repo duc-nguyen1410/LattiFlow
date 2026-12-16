@@ -1,5 +1,14 @@
 # Two-phase flow in brief
 
+```{image} two_phase_map.png
+:alt: The phase-field equation, the momentum equation and a drop between two walls, with a box at each term that names the call of Solver that sets it
+:width: 100%
+:target: ../_images/two_phase_map.png
+```
+
+*The two equations and the calls of `Solver` that set each term. `add_phase_field`
+is one call that takes all its parameters together.*
+
 Two immiscible fluids, light and heavy, on the regular `Solver`: a
 conservative phase field φ (0 light, 1 heavy) tracks the interface
 (conservative Allen–Cahn equation) and a velocity-based hydrodynamic

@@ -582,9 +582,12 @@ NB_MODULE(_core, m) {
       .def("set_sponge",
            [](PySolver& p, const FlatIn<double>& rate, std::array<double, 3> velocity,
               const FlatIn<double>& velocity_field, const std::vector<double>& scalars,
-              const std::vector<int>& with_field, const FlatIn<double>& scalar_fields) {
+              const std::vector<int>& with_field, const FlatIn<double>& scalar_fields,
+              std::array<double, 3> directions, std::array<double, 3> rotation) {
              lattiflow::Sponge sp;
              sp.rate = to_vector(rate);
+             sp.directions = directions;
+             sp.rotation = rotation;
              sp.velocity = velocity;
              sp.velocity_field = to_vector(velocity_field);
              sp.scalars = scalars;
@@ -1217,9 +1220,12 @@ NB_MODULE(_core, m) {
       // (dim, nx, ny, nz) array. scalar_fields: one entry (as `field`) per scalar.
       .def("set_sponge",
            [](PyRefined& p, nb::object rate, std::array<double, 3> velocity,
-              nb::object velocity_field, const std::vector<double>& scalars, nb::list scalar_fields) {
+              nb::object velocity_field, const std::vector<double>& scalars, nb::list scalar_fields,
+              std::array<double, 3> directions, std::array<double, 3> rotation) {
              lattiflow::RefinedSponge sp;
              sp.rate = refined_field(p.s(), rate);
+             sp.directions = directions;
+             sp.rotation = rotation;
              sp.velocity = velocity;
              const int dim = p.s().dim();
              if (velocity_field.is_none()) {
@@ -1237,7 +1243,7 @@ NB_MODULE(_core, m) {
              p.s().set_sponge(sp);
            },
            "rate"_a.none(), "velocity"_a, "velocity_field"_a.none(), "scalars"_a,
-           "scalar_fields"_a)
+           "scalar_fields"_a, "directions"_a, "rotation"_a)
       .def("set_gravity",
            [](PyRefined& p, double gx, double gy, double gz) { p.s().set_gravity(gx, gy, gz); })
       .def("set_buoyancy",

@@ -122,7 +122,7 @@ class FlowMap:
         if getattr(solver, "_sponge", False) or any(getattr(solver, "_sources", {}).values()):
             raise NotImplementedError(
                 "lattiflow.ecs does not support a solver with scalar source terms "
-                "(set_scalar_source) or a sponge layer (set_sponge) yet")
+                "(set_scalar_source) or a sponge layer that relaxes a scalar (set_sponge) yet")
         self.solver = solver
         self.fields = [-1] + list(range(solver.num_scalars))
         geometry = self._geometry = solver.geometry

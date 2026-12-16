@@ -172,6 +172,42 @@ def circle(centre=(0.0, 0.0), radius: float = 1.0, points: int = 256) -> _np.nda
     return _np.stack([centre[0] + radius * _np.cos(a), centre[1] + radius * _np.sin(a)], 1)
 
 
+def _damping_parts(drag, rotation, dim: int):
+    """(rate, directions, rotation) of the C++ Sponge for set_drag and set_rotation: the
+    largest coefficient, and the coefficients divided by it."""
+    d = _np.zeros(3) if drag is None else _np.append(drag, [0.0] * (3 - dim))
+    f = _np.zeros(3) if rotation is None else _np.asarray(rotation)
+    rate = float(max(d.max(), _np.abs(f).max()))
+    if rate == 0.0:
+        return 0.0, [1.0] * 3, [0.0] * 3
+    if dim == 2:
+        d[2] = rate
+    return rate, list(d / rate), list(f / rate)
+
+
+def _drag_rates(rate, dim: int):
+    """The argument of set_drag as one rate per velocity component."""
+    r = _np.asarray(rate, dtype=_np.float64)
+    if r.ndim == 0:
+        r = _np.full(dim, float(r))
+    if r.shape != (dim,) or not (r >= 0).all():
+        raise ValueError(f"the drag rate must be {dim} numbers >= 0, one per velocity component, "
+                         f"or one number, got {rate!r}")
+    return r
+
+
+def _rotation_vector(f, dim: int):
+    """The argument of set_rotation as a vector (2D: about z)."""
+    v = _np.asarray(f, dtype=_np.float64)
+    if v.ndim == 0:
+        v = _np.array([0.0, 0.0, float(v)])
+    if v.shape != (3,) or not _np.isfinite(v).all() or (dim == 2 and v[:2].any()):
+        raise ValueError("the Coriolis parameter must be one number (rotation about z)"
+                         + ("" if dim == 2 else " or three, the rotation vector")
+                         + f", got {f!r}")
+    return v
+
+
 def _vec3(v, dim: int) -> list[float]:
     v = [float(c) for c in v]
     if len(v) not in (dim, 3):
@@ -262,8 +298,8 @@ def _scalar_args(kind, scalar, scalar_bc):
     for v, bc in zip(values, bcs):
         if bc not in _SCALAR_BCS:
             raise ValueError(f"scalar_bc must be one of {_SCALAR_BCS}")
-        # A wall given a scalar value holds that value (e.g. a heated wall).
-        if v is not None and bc == "auto" and kind.lower() == "wall":
+        # A wall, slip walls included, holds the scalar value it is given (e.g. a heated wall).
+        if v is not None and bc == "auto" and kind.lower() not in _OPEN_KINDS:
             bc = "value"
         out_bc.append(bc)
         out_val.append(0.0 if v is None else float(v))
@@ -508,7 +544,9 @@ class Solver:
         self._profiles = {}     # id -> inlet profile (dim, *shape), stored with the geometry
         self._geometry_set = False
         self._sources = {}      # scalar index -> it has a source term (set_scalar_source)
-        self._sponge = False    # a sponge layer is set (set_sponge)
+        self._sponge = False    # a sponge layer that relaxes a scalar is set (set_sponge)
+        self._damping = None    # "sponge" (set_sponge) or "drag" (set_drag, set_rotation)
+        self._drag = self._rotation = None
         self._sharp_bodies = False  # interpolated or IBM bodies exist (not kept in the cell ids)
 
     # ---- description ------------------------------------------------------
@@ -591,8 +629,8 @@ class Solver:
               ``amplitude(t)`` of the time step is applied before every step
               of :meth:`run` (not :meth:`run_probes`).
         scalar, scalar_bc: what the boundary does to the scalars.
-              "auto": walls are insulated (zero flux) unless given a ``scalar``
-              value; inlets bring in ``scalar`` (default 0); outlets let it
+              "auto": walls (slip walls too) are insulated (zero flux) unless
+              given a ``scalar`` value; inlets bring in ``scalar`` (default 0); outlets let it
               flow out. Or force one of "value", "zero_flux", "outflow",
               "flux" (``scalar`` = flux into the fluid per unit area and step)
               or "robin" (flux ``scalar_transfer * (scalar - C_wall)``).
@@ -906,18 +944,25 @@ class Solver:
         shape ``(dim, *shape)`` (the layout of :meth:`velocity`).
         scalars: one entry per scalar: a number, a profile of shape ``shape``,
         or None for a scalar that is not relaxed. Default: no scalar is relaxed.
+        For a drag in the equations themselves use :meth:`set_drag`.
 
         The force is solved together with the velocity it depends on (not
         lagged), so every rate below 2 is stable; a difference to the target
         shrinks by (1 - rate/2) / (1 + rate/2) per step, which is exp(-rate t)
         with a relative error rate^2 / 12 in the rate. Adds to the body force,
         buoyancy and porous drag. Not stored in a checkpoint. Not with moving
-        (IBM) bodies, a phase field, the adjoint or ``lattiflow.ecs``.
+        (IBM) bodies, a phase field or the adjoint; ``lattiflow.ecs`` takes a
+        sponge that relaxes no scalar.
         """
+        if self._damping == "drag":
+            if rate is None:
+                return
+            raise NotImplementedError("a sponge layer (set_sponge) cannot be used together "
+                                      "with set_drag or set_rotation yet")
         empty = _np.zeros(0)
         if rate is None:
-            self._c.set_sponge(empty, [0.0] * 3, empty, [], [], empty)
-            self._sponge = False
+            self._c.set_sponge(empty, [0.0] * 3, empty, [], [], empty, [1.0] * 3, [0.0] * 3)
+            self._sponge, self._damping = False, None
             return
         r = _np.asarray(rate, dtype=_np.float64)
         if r.shape != self.shape:
@@ -948,8 +993,68 @@ class Solver:
             with_field.append(i)
             fields.append(t.ravel())
         self._c.set_sponge(_np.ascontiguousarray(r).ravel(), _vec3(u, self.dim), uf, values,
-                           with_field, _np.concatenate(fields) if fields else empty)
-        self._sponge = bool(r.any())
+                           with_field, _np.concatenate(fields) if fields else empty,
+                           [1.0] * 3, [0.0] * 3)
+        self._sponge = bool(r.any()) and any(t is not None for t in scalars)
+        self._damping = "sponge"
+
+    def set_drag(self, rate) -> None:
+        """Drag on the velocity in every cell, one rate per component:
+
+            F_a = -rate[a] rho u_a.
+
+        rate: one number per axis (or one for all), per time step, 0 <=
+        rate < 2; ``None`` removes it. ``(Q nu / H^2, 0)`` is the magnetic
+        force on a conducting fluid in a strong field along y in 2D (the
+        quasi-static limit, Q the Chandrasekhar number for the length H).
+
+        The force is solved together with the velocity it depends on, so it is
+        stable at every rate below 2. Can be used with :meth:`set_rotation`, not
+        with :meth:`set_sponge`. Set it before the initial state. Not stored in
+        a checkpoint. Not with moving (IBM) bodies, a phase field or the adjoint;
+        with porous zones only with the same rate for every component.
+        """
+        self._set_damping(None if rate is None else _drag_rates(rate, self.dim), self._rotation)
+
+    def set_rotation(self, f) -> None:
+        """Coriolis force in every cell of a frame that rotates:
+
+            F = -rho f x u.
+
+        f: the Coriolis parameter, twice the rotation rate, per time step:
+        one number for a rotation about z (2D and 3D; F = rho f (u_y, -u_x)),
+        or in 3D the vector ``(f_x, f_y, f_z)``. Each component below 2 in
+        size, may be negative; ``None`` removes it. The centrifugal force is
+        left to the pressure.
+
+        The force is solved together with the velocity, so it does no work and
+        is stable: it turns u by the angle 2 atan(f / 2) per step and keeps
+        its size. In 2D an incompressible flow between walls or in a periodic
+        box does not feel a constant f (the pressure balances it). Can be used
+        with :meth:`set_drag`, not with :meth:`set_sponge`. Set it before the
+        initial state. Not stored in a checkpoint. Not with moving (IBM)
+        bodies, porous zones, a phase field or the adjoint.
+        """
+        self._set_damping(self._drag, None if f is None else _rotation_vector(f, self.dim))
+
+    def _set_damping(self, drag, rotation) -> None:
+        if self._damping == "sponge":
+            if drag is None and rotation is None:
+                return
+            raise NotImplementedError("a sponge layer (set_sponge) cannot be used together "
+                                      "with set_drag or set_rotation yet")
+        empty = _np.zeros(0)
+        rate, directions, rotation_part = _damping_parts(drag, rotation, self.dim)
+        if rate == 0.0:
+            self._c.set_sponge(empty, [0.0] * 3, empty, [], [], empty, [1.0] * 3, [0.0] * 3)
+        else:
+            if rate >= 2.0:
+                raise ValueError(f"a drag rate or Coriolis parameter must be below 2 per "
+                                 f"time step, got {rate:g}; use a smaller time step")
+            self._c.set_sponge(_np.full(int(_np.prod(self.shape)), rate), [0.0] * 3, empty, [], [],
+                               empty, directions, rotation_part)
+        self._drag, self._rotation = drag, rotation
+        self._damping = "drag" if rate > 0.0 else None
 
     # ---- two-phase flow (phase field) ---------------------------------------
     def add_phase_field(self, rho_light: float, rho_heavy: float, nu_light: float,
@@ -1902,7 +2007,9 @@ class RefinedSolver:
         self._geometry = None  # what `geometry = ...` got: used by build() without geometry
         self._refine = refine  # boxes of the constructor: the blocks are created when needed
         self._sources = {}      # scalar index -> it has a source term (set_scalar_source)
-        self._sponge = False    # a sponge layer is set (set_sponge)
+        self._sponge = False    # a sponge layer that relaxes a scalar is set (set_sponge)
+        self._damping = None    # "sponge" (set_sponge) or "drag" (set_drag, set_rotation)
+        self._drag = self._rotation = None
         self._near = None  # refine_near of an explicit build(), kept for _regrid
         self._log = []  # with refine=: (needs the blocks, method, args, kwargs) until the first step
         self._noting = True  # False while a noted call runs (its inner calls are not noted)
@@ -1986,7 +2093,8 @@ class RefinedSolver:
         self._c = _core.RefinedSolver(*self._core_args)
         self._amplitudes, self._porous_shapes, self._solid_shapes = {}, [], []
         self._wall_shapes = []
-        self._sources, self._sponge = {}, False
+        self._sources, self._sponge, self._damping = {}, False, None
+        self._drag = self._rotation = None
         self._geometry_fn = None
         self._replay(state=False)
 
@@ -2831,10 +2939,15 @@ class RefinedSolver:
         level interface. Not stored in a checkpoint. Not with immersed (IBM)
         bodies (:meth:`run` raises an error) or ``lattiflow.ecs``.
         """
+        if self._damping == "drag":
+            if rate is None:
+                return
+            raise NotImplementedError("a sponge layer (set_sponge) cannot be used together "
+                                      "with set_drag or set_rotation yet")
         dim = self.dim
         if rate is None:
-            self._c.set_sponge(None, [0.0] * 3, None, [], [])
-            self._sponge = False
+            self._c.set_sponge(None, [0.0] * 3, None, [], [], [1.0] * 3, [0.0] * 3)
+            self._sponge, self._damping = False, None
             return
         r = self._field(rate, "the sponge rate")
         u, uf = velocity, None
@@ -2861,8 +2974,70 @@ class RefinedSolver:
             else:
                 values.append(float("nan"))
                 fields.append(self._field(t, f"the target profile of scalar {i}"))
-        self._c.set_sponge(r, _vec3(u, dim), uf, values, fields)
-        self._sponge = callable(r) or bool(r.any())
+        self._c.set_sponge(r, _vec3(u, dim), uf, values, fields, [1.0] * 3, [0.0] * 3)
+        self._sponge = (callable(r) or bool(r.any())) and any(t is not None for t in scalars)
+        self._damping = "sponge"
+
+    @_setup(state=True)
+    def set_drag(self, rate) -> None:
+        """Drag on the velocity in every cell, one rate per component:
+
+            F_a = -rate[a] rho u_a.
+
+        rate: one number per axis (or one for all), per level-0 time step, 0 <=
+        rate < 2; ``None`` removes it. ``(Q nu / H^2, 0)`` is the magnetic
+        force on a conducting fluid in a strong field along y in 2D (the
+        quasi-static limit, Q the Chandrasekhar number for the length H).
+
+        A level-L step uses the value times 2^-L.
+        The force is solved together with the velocity it depends on, so it is
+        stable at every rate below 2. Can be used with :meth:`set_rotation`, not
+        with :meth:`set_sponge`. Set it before the initial state. Not stored in
+        a checkpoint. Not with moving (IBM) bodies, a phase field or the adjoint;
+        with porous zones only with the same rate for every component.
+        """
+        self._set_damping(None if rate is None else _drag_rates(rate, self.dim), self._rotation)
+
+    @_setup(state=True)
+    def set_rotation(self, f) -> None:
+        """Coriolis force in every cell of a frame that rotates:
+
+            F = -rho f x u.
+
+        f: the Coriolis parameter, twice the rotation rate, per level-0 time step:
+        one number for a rotation about z (2D and 3D; F = rho f (u_y, -u_x)),
+        or in 3D the vector ``(f_x, f_y, f_z)``. Each component below 2 in
+        size, may be negative; ``None`` removes it. The centrifugal force is
+        left to the pressure.
+
+        A level-L step uses the value times 2^-L.
+        The force is solved together with the velocity, so it does no work and
+        is stable: it turns u by the angle 2 atan(f / 2) per step and keeps
+        its size. In 2D an incompressible flow between walls or in a periodic
+        box does not feel a constant f (the pressure balances it). Can be used
+        with :meth:`set_drag`, not with :meth:`set_sponge`. Set it before the
+        initial state. Not stored in a checkpoint. Not with moving (IBM)
+        bodies, porous zones, a phase field or the adjoint.
+        """
+        self._set_damping(self._drag, None if f is None else _rotation_vector(f, self.dim))
+
+    def _set_damping(self, drag, rotation) -> None:
+        if self._damping == "sponge":
+            if drag is None and rotation is None:
+                return
+            raise NotImplementedError("a sponge layer (set_sponge) cannot be used together "
+                                      "with set_drag or set_rotation yet")
+        rate, directions, rotation_part = _damping_parts(drag, rotation, self.dim)
+        if rate == 0.0:
+            self._c.set_sponge(None, [0.0] * 3, None, [], [], [1.0] * 3, [0.0] * 3)
+        else:
+            if rate >= 2.0:
+                raise ValueError(f"a drag rate or Coriolis parameter must be below 2 per "
+                                 f"time step, got {rate:g}; use a smaller time step")
+            self._c.set_sponge(self._field(_np.full(self.shape, rate), "the rate"), [0.0] * 3, None,
+                               [], [], directions, rotation_part)
+        self._drag, self._rotation = drag, rotation
+        self._damping = "drag" if rate > 0.0 else None
 
     def write_vtk(self, path, fields=_VTK_DEFAULT, precision: str = "single",
                   spacing=1.0, origin=0.0, time: float | None = None, extra=()) -> str:

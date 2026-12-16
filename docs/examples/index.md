@@ -240,6 +240,29 @@ Source: [examples/double_diffusive_wake.py](../../examples/double_diffusive_wake
 :::
 ::::
 
+::::{grid-item-card} Magnetoconvection
+:img-top: ../magnetoconvection.gif
+:img-alt: Temperature of narrow convection rolls that grow in a strong vertical magnetic field
+
+A layer of conducting fluid heated from below in a strong vertical magnetic
+field (Ra = 1.5·10⁷, Q = 10⁶, Pr = 1). The field acts as a drag on the velocity
+across it, given with one `set_drag` call, and makes the rolls narrow. The
+scalar is the departure from the conduction profile (`background_gradient`).
+Prints the growth rate of the rolls (0.0720 per free-fall time with 64 cells
+across the layer, 0.0798 with 96, exact 0.0849) and the mean Nusselt number (1.64
+with 64 cells, 1.71 with 96; 1.78 in
+[Bader & Zhu 2023](https://doi.org/10.1017/jfm.2023.902)).
+`Simulation`, dimensionless. Run time: 65 s.
+
+```bash
+python examples/magnetoconvection.py
+python examples/magnetoconvection.py --cells 96 --gif magnetoconvection.gif    # the animation shown
+```
+:::{card-footer}
+Source: [examples/magnetoconvection.py](../../examples/magnetoconvection.py)
+:::
+::::
+
 ::::{grid-item-card} Kelvin-Helmholtz billow in a stratified shear layer
 :img-top: ../kelvin_helmholtz.gif
 :img-alt: Buoyancy and vorticity of a Kelvin-Helmholtz billow that rolls up
@@ -550,7 +573,7 @@ the saved fields (to change colours or opacity) without rerunning.
 | Flow basics and boundaries | `cavity.py`, `channel_physical.py`, `cylinder.py`; free slip in `cylinder_refined.py`; convective outflow and an inlet that changes in time in `double_diffusive_wake.py` | inlet profiles, partial slip (scripts in `docs/boundaries/`) |
 | Bodies and forces | `cylinder.py` (interpolated wall, force), `cylinder_refined_ibm.py` (immersed boundary, at rest or towed), `viv_cylinder.py` (spring-mounted) | a body from an STL file in 3D |
 | Scalars and buoyancy | `rayleigh_benard.py`, `salt_fingers.py`, `salt_fingers_gradient.py`, `convection3d.py` | walls with a given flux or a transfer coefficient, a passive dye (snippets in the [units guide](../units-guide.md)) |
-| Source terms and sponge layers | `lee_waves.py`, `salt_fingers_gradient.py`, `double_diffusive_wake.py` (background gradients), `kelvin_helmholtz.py` (background velocity) | a source given as a rate (script in the [units guide](../units-guide.md)) |
+| Source terms and sponge layers | `lee_waves.py`, `salt_fingers_gradient.py`, `double_diffusive_wake.py` (background gradients), `kelvin_helmholtz.py` (background velocity), `magnetoconvection.py` (drag with one rate per component) | a source given as a rate (script in the [units guide](../units-guide.md)) |
 | Porous media | | all of it ([guide](../user-guide/porous-media.md)) |
 | Two-phase flow | `rayleigh_taylor.py` | drops and surface tension (scripts in `docs/multiphase/`) |
 | Refined grids | `cylinder_refined.py`, `cylinder_refined_ibm.py`, `cylinder_refined_si.py` (with `Simulation`), `double_diffusive_wake.py` (scalars, sponges), `kelvin_helmholtz.py` (background velocity) | refinement in 3D |
