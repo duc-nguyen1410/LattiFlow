@@ -177,8 +177,10 @@ Which one to use, and why: [docs/collision-guide.md](../collision-guide.md).
 
 - Arrays come back as fresh NumPy arrays. Each call computes the field into a new
   device array (a pass over the populations), copies it once to the host and
-  hands that buffer to NumPy without a further copy; to read fields often, use
-  `device_array()` or probes (below).
+  hands that buffer to NumPy without a further copy. On a GPU one call costs as
+  much as tens of time steps (21 steps for `velocity()` on a 2048² grid, [GPU guide,
+  section 5.1](../gpu-guide.md)); to read fields often, use `device_array()` or
+  probes (below).
 - `run()` releases the GIL, so other Python threads keep working meanwhile.
 - `lattiflow.gpu_available()` tells whether the build has a GPU backend (false in
   the CPU-only build).
