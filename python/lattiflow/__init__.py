@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import atexit as _atexit
 import functools as _functools
+import inspect as _inspect
 import os as _os
 import sys as _sys
 import warnings as _warnings
@@ -2669,6 +2670,120 @@ class RefinedSolver:
         g = _vec3(g, self.dim)
         self._gravity = tuple(g[: self.dim])
         self._call(lambda self: self._c.set_gravity(*g), (), {}, state=True)
+
+    # ---- time averages (as in Solver); the per-level readers are added below -
+    @_setup(state=True)
+    def start_averaging(self, fields=("velocity",), every: int = 1, products: bool = True) -> None:
+        """Accumulate running sums on every level after every ``every``
+        level-0 steps of :meth:`run`, as :meth:`Solver.start_averaging`.
+        fields: "velocity", "density", "pressure", "scalar:<i>". A derived
+        quantity cannot be averaged here; take it of an average instead, e.g.
+        ``sim.vorticity("avg:velocity")``. The sums are not part of a
+        checkpoint (those of :class:`Solver` are)."""
+        Solver.start_averaging(self, fields, every, products)
+
+    @_setup(state=True)
+    def stop_averaging(self) -> None:
+        """Pause the averaging, as :meth:`Solver.stop_averaging`."""
+        self._c.stop_averaging()
+
+    @_setup(state=True)
+    def reset_averaging(self) -> None:
+        """Zero the sums and the sample count."""
+        self._c.reset_averaging()
+
+    @property
+    def averaging_samples(self) -> int:
+        """Number of samples in the running sums."""
+        return self._c.averaging_samples()
+
+    monitor = Solver.monitor
+
+
+class _LevelCore:
+    """The post-processing calls of the compiled solver for one level."""
+
+    def __init__(self, core, level):
+        self._core, self._level = core, level
+
+    def derived(self, quantity, name, array, dx, method, device):
+        if device:
+            raise ValueError("device=True is not available on a refined grid: the result is a "
+                             "NumPy array (RefinedSolver.device_array gives the blocks of one "
+                             "level in device memory)")
+        return self._core.derived(self._level, quantity, name, array, dx, method)
+
+    def reduce(self, *args):
+        return self._core.reduce(self._level, *args)
+
+    def nusselt(self, *args):
+        return self._core.nusselt(self._level, *args)
+
+    def time_covariance(self, a, b):
+        return self._core.time_covariance(self._level, a, b)
+
+
+class _LevelGrid(Solver):
+    """The post-processing methods of :class:`Solver` on the uniform grid of
+    one level of a :class:`RefinedSolver`."""
+
+    shape = dim = viscosity = None      # properties of Solver, set per object here
+    device = "cpu"                      # arrays given in GPU memory are copied to the host
+
+    def __init__(self, sim, level):
+        self._level, self.shape = sim._grid(level)
+        self.dim, self.viscosity = sim.dim, sim.viscosity
+        self._c = _LevelCore(sim._c, self._level)
+
+    def _field(self, field):
+        return super()._field(field)[:2] + (None,)      # results are NumPy arrays
+
+    @property
+    def geometry(self):
+        """0 in the fluid cells of this grid, 1 elsewhere."""
+        return (self.derived("value", _np.ones(self.shape)) == 0.0).astype(_np.uint8)
+
+    def scalar(self, i=0):
+        return self.derived("value", f"scalar:{int(i)}")
+
+    def energy_spectrum(self, axis=None, dx=1.0, field="velocity"):
+        return super().energy_spectrum(axis, dx / 2.0**self._level, field)
+
+    def scalar_spectrum(self, i=0, axis=None, dx=1.0):
+        return super().scalar_spectrum(i, axis, dx / 2.0**self._level)
+
+
+def _on_level(name):
+    """``Solver.<name>`` as a method of RefinedSolver, with ``level=``."""
+    method = getattr(Solver, name)
+
+    @_functools.wraps(method)
+    def call(self, *args, level: int | None = None, **kwargs):
+        return getattr(_LevelGrid(self, level), name)(*args, **kwargs)
+
+    sig = _inspect.signature(method)
+    level = _inspect.Parameter("level", _inspect.Parameter.KEYWORD_ONLY, default=None,
+                               annotation="int | None")
+    call.__signature__ = sig.replace(parameters=[*sig.parameters.values(), level])
+    call.__qualname__ = f"RefinedSolver.{name}"
+    call.__doc__ = (_inspect.cleandoc(method.__doc__) + "\n\n"
+                    "On the uniform grid of ``level`` (default: the finest): arrays, boxes and "
+                    "indices are those of that grid, ``dx`` is the size of a level-0 cell. "
+                    "See docs/algorithms/refined_output.md.")
+    return call
+
+
+for _name in ("derived", "grad", "div", "curl", "laplacian", "vorticity", "strain_rate",
+              "dissipation", "q_criterion", "lambda2", "liutex", "liutex_magnitude",
+              "omega_criterion", "liutex_omega", "delta_criterion", "stream_function",
+              "wall_shear_stress", "thermal_dissipation", "integrate", "mean", "norm", "rms",
+              "max", "min", "plane_average", "surface_integral", "flux_through",
+              "kinetic_energy", "enstrophy", "reynolds_number", "nusselt", "sherwood",
+              "buoyancy_flux", "time_average", "time_rms", "time_covariance", "reynolds_stress",
+              "fft", "energy_spectrum", "scalar_spectrum", "pdf", "joint_pdf", "skewness",
+              "flatness"):
+    setattr(RefinedSolver, _name, _on_level(_name))
+del _name
 
 
 from .units import Simulation, Units  # noqa: E402  (needs Solver)

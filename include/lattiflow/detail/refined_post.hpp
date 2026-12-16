@@ -297,7 +297,9 @@ class LevelPost {
     return b;
   }
 
-  static Post make_post(const PostView& v, std::vector<std::int64_t> comp) { return {v, std::move(comp)}; }
+  static Post make_post(const PostView& v, std::vector<std::int64_t> comp) {
+    return {v, std::move(comp)};
+  }
 
   // A host field of the solver in work buffer `key`.
   Post upload(const HostField& f, const std::string& key) const {

@@ -141,6 +141,21 @@ nb::tuple field_data(lattiflow::FieldData&& d) {
   return nb::make_tuple(to_numpy(std::move(d.values)), d.shape);
 }
 
+nb::dict nusselt_dict(const lattiflow::Nusselt& n) {
+  nb::dict d;
+  d["wall"] = n.wall;
+  d["wall_low"] = n.wall_low;
+  d["wall_high"] = n.wall_high;
+  d["volume"] = n.volume;
+  d["dissipation_u"] = n.dissipation_u;
+  d["dissipation_t"] = n.dissipation_t;
+  d["delta"] = n.delta;
+  d["height"] = n.height;
+  d["rayleigh"] = n.rayleigh;
+  d["prandtl"] = n.prandtl;
+  return d;
+}
+
 // Probe cells from an (n, 3) int array (z = 0 in 2D).
 std::vector<std::array<int, 3>> to_cells(const FlatIn<int>& c) {
   if (c.shape(0) % 3) throw std::invalid_argument("probe cells need (x, y, z) triples");
@@ -657,19 +672,7 @@ NB_MODULE(_core, m) {
           "mask_name"_a, "mask"_a.none())
       .def("nusselt",
            [](const PySolver& p, int s, int axis, double delta, double height) {
-             const lattiflow::Nusselt n = p.s().nusselt(s, axis, delta, height);
-             nb::dict d;
-             d["wall"] = n.wall;
-             d["wall_low"] = n.wall_low;
-             d["wall_high"] = n.wall_high;
-             d["volume"] = n.volume;
-             d["dissipation_u"] = n.dissipation_u;
-             d["dissipation_t"] = n.dissipation_t;
-             d["delta"] = n.delta;
-             d["height"] = n.height;
-             d["rayleigh"] = n.rayleigh;
-             d["prandtl"] = n.prandtl;
-             return d;
+             return nusselt_dict(p.s().nusselt(s, axis, delta, height));
            })
       .def("gravity", [](const PySolver& p) { return p.s().gravity(); })
       .def("buoyancy", [](const PySolver& p, int s) { return p.s().buoyancy(s); })
@@ -898,6 +901,55 @@ NB_MODULE(_core, m) {
                v = p.s().run_probes(steps, c, level, every);
              }
              return to_numpy(std::move(v));
+           })
+      // post-processing on the uniform grid of `level`
+      .def(
+          "derived",
+          [](const PyRefined& p, int level, const std::string& quantity, const std::string& name,
+             nb::object array, double dx, const std::string& method) {
+            nb::ndarray<> a;
+            const bool has = !array.is_none();
+            if (has) a = nb::cast<nb::ndarray<>>(array);
+            lattiflow::PostOptions o;
+            o.dx = dx;
+            o.method = method;
+            return field_data(p.s().derived(quantity, level, field_ref(name, a, has), o));
+          },
+          "level"_a, "quantity"_a, "name"_a, "array"_a.none(), "dx"_a, "method"_a)
+      .def(
+          "reduce",
+          [](const PyRefined& p, int level, const std::string& op, const std::string& name,
+             nb::object array, double dx, int axis, int index, std::array<int, 3> lo,
+             std::array<int, 3> hi, const std::string& mask_name, nb::object mask) {
+            nb::ndarray<> a, m;
+            const bool has = !array.is_none(), has_mask = !mask.is_none();
+            if (has) a = nb::cast<nb::ndarray<>>(array);
+            if (has_mask) m = nb::cast<nb::ndarray<>>(mask);
+            lattiflow::ReduceOptions o;
+            o.dx = dx;
+            o.axis = axis;
+            o.index = index;
+            o.lo = lo;
+            o.hi = hi;
+            o.mask = field_ref(mask_name, m, has_mask);
+            return to_numpy(p.s().reduce(op, level, field_ref(name, a, has), o));
+          },
+          "level"_a, "op"_a, "name"_a, "array"_a.none(), "dx"_a, "axis"_a, "index"_a, "lo"_a,
+          "hi"_a, "mask_name"_a, "mask"_a.none())
+      .def("nusselt",
+           [](const PyRefined& p, int level, int s, int axis, double delta, double height) {
+             return nusselt_dict(p.s().nusselt(level, s, axis, delta, height));
+           })
+      .def("start_averaging",
+           [](PyRefined& p, const std::vector<std::string>& fields, int every, bool products) {
+             p.s().start_averaging(fields, every, products);
+           })
+      .def("stop_averaging", [](PyRefined& p) { p.s().stop_averaging(); })
+      .def("reset_averaging", [](PyRefined& p) { p.s().reset_averaging(); })
+      .def("averaging_samples", [](const PyRefined& p) { return p.s().averaging_samples(); })
+      .def("time_covariance",
+           [](const PyRefined& p, int level, const std::string& a, const std::string& b) {
+             return field_data(p.s().time_covariance(a, b, level));
            })
       .def_prop_ro("collision",
                    [](const PyRefined& p) { return lattiflow::to_string(p.s().config().collision); })

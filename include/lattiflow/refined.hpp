@@ -302,13 +302,15 @@ class RefinedSolver {
   //     its slope times the offset of the centres (central differences of the
   //     coarse values; one-sided next to a boundary cell), which keeps the
   //     mean of the coarse cell; boundary cells are repeated.
-  // So a derivative is second order in the cell size of `level` where the
-  // grid is as fine as `level` or finer, and second order in the local cell
-  // size where it is coarser, also in the cells next to a level interface.
+  // So a derivative is second order in the local cell size inside each level.
+  // In the cells next to a level interface the two sides of the difference have
+  // different errors: it is first order there, with the small coefficient
+  // H/32 times the second derivative (H: cell size of the coarser side).
   // dx (PostOptions, ReduceOptions) is the size of a level-0 cell; the box
   // lo / hi and `index` of ReduceOptions count cells of the level's grid, and
   // a field given as an array has the shape of that grid (host memory).
-  // Not available: strain_rate / dissipation with method "moments".
+  // max / min act on these resampled values. Not available: strain_rate /
+  // dissipation with method "moments".
   virtual FieldData derived(const std::string& quantity, int level, const FieldRef& field = {},
                             const PostOptions& options = {}) const = 0;
   virtual std::vector<double> reduce(const std::string& op, int level, const FieldRef& field,

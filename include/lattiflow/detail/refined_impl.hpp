@@ -8,6 +8,7 @@
 //   level_coupling.hpp   rebuild(), HaloFill: coarse <-> fine halo cells
 //   refined_step.hpp     BlockStreamCollide: flow_cell() on every block cell
 //   refined_output.hpp   density / velocity / scalar of a block cell
+//   refined_post.hpp     derived fields and reductions on the grid of one level
 //   refined_force.hpp    force and torque on a bounce-back wall (momentum exchange)
 //   refined_ibm.hpp      immersed (IBM) bodies on their level
 //
@@ -35,7 +36,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdlib>
 #include <map>
+#include <memory>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -48,6 +51,7 @@
 #include "lattiflow/detail/refined_layout.hpp"
 #include "lattiflow/detail/refined_moments.hpp"
 #include "lattiflow/detail/refined_output.hpp"
+#include "lattiflow/detail/refined_post.hpp"
 #include "lattiflow/detail/refined_step.hpp"
 #include "lattiflow/detail/solver_impl.hpp"
 #include "lattiflow/refined.hpp"
@@ -631,7 +635,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     Kokkos::fence();
     const FlushDenormals flush;
     const SteadyTimer timer;
-    advance(steps);
+    advance_sampled(steps);
     Kokkos::fence();
     finish_run(steps, timer.seconds());
   }
@@ -751,10 +755,10 @@ class RefinedKokkosSolver final : public RefinedSolver {
     Kokkos::fence();
     const SteadyTimer timer;
     for (int k = 0; k < samples; ++k) {
-      advance(every);
+      advance_sampled(every);
       record_probes(where, out, k);
     }
-    advance(steps - samples * every);
+    advance_sampled(steps - samples * every);
     Kokkos::fence();
     finish_run(steps, timer.seconds());
     return to_host(out);
@@ -797,6 +801,79 @@ class RefinedKokkosSolver final : public RefinedSolver {
       total += std::ldexp(m, -D * L);
     }
     return total;
+  }
+
+  // ---- post-processing (refined_post.hpp, docs/algorithms/refined_output.md) ----
+  FieldData derived(const std::string& quantity, int M, const FieldRef& field,
+                    const PostOptions& o) const override {
+    return level_post(M, "derived").derived(quantity, field, o);
+  }
+  std::vector<double> reduce(const std::string& op, int M, const FieldRef& field,
+                             const ReduceOptions& o) const override {
+    return level_post(M, "reduce").reduce(op, field, o);
+  }
+  Nusselt nusselt(int M, int s, int axis, double delta, double height) const override {
+    info(s, "nusselt");
+    return level_post(M, "nusselt").nusselt(s, axis, delta, height);
+  }
+  std::array<double, 3> gravity() const override { return gravity_; }
+  std::array<double, 2> buoyancy(int s) const override {
+    const ScalarInfo& sc = info(s, "buoyancy");
+    return {sc.expansion, sc.reference};
+  }
+
+  // ---- time averages: sums per cell of every level ------------------------------
+  void start_averaging(const std::vector<std::string>& fields, int every, bool products) override {
+    require_built("start_averaging");
+    if (fields.empty()) throw std::invalid_argument("lattiflow::start_averaging: no fields");
+    if (every < 1) throw std::invalid_argument("lattiflow::start_averaging: every must be >= 1");
+    const bool same = !avg_.levels.empty() && fields == avg_.fields && every == avg_.every &&
+                      products == avg_.products;
+    if (!same) {
+      Averaging a;
+      a.fields = fields;
+      a.every = every;
+      a.products = products;
+      for (const std::string& f : fields) {
+        const int what = f == "pressure" ? 0 : field_index(f);
+        if (what < 0)
+          throw std::invalid_argument("lattiflow::start_averaging: cannot average '" + f +
+                                      "' on a refined grid (velocity, density, pressure, "
+                                      "scalar:<s>); take a derived field of the average instead");
+        a.offset.push_back(a.nk);
+        a.nk += what == 1 ? D : 1;
+      }
+      for (const Level& l : levels_) {
+        const auto sums = [&](const char* label, int nk) {
+          return AvgView(label, nk, l.nblocks, Shape::interior, 1);
+        };
+        a.levels.push_back({sums("lattiflow::avg_work", a.nk), sums("lattiflow::avg_shift", a.nk),
+                            sums("lattiflow::avg_sum1", a.nk),
+                            sums("lattiflow::avg_sum2", products ? a.nk * (a.nk + 1) / 2 : 0)});
+      }
+      avg_ = std::move(a);
+    }
+    avg_.on = true;
+  }
+  void stop_averaging() override { avg_.on = false; }
+  void reset_averaging() override {
+    for (const auto& l : avg_.levels) {
+      Kokkos::deep_copy(l.sum1, 0.0);
+      Kokkos::deep_copy(l.sum2, 0.0);
+    }
+    avg_.samples = 0;
+    avg_.phase = 0;
+  }
+  long long averaging_samples() const override { return avg_.samples; }
+  FieldData time_covariance(const std::string& a, const std::string& b, int M) const override {
+    require_built("time_covariance");
+    HostField f = covariance(M, grid_ids(M), a, b);
+    const auto n = grid(M);
+    FieldData out;
+    out.values = std::move(f.values);
+    out.shape = f.comp;
+    out.shape.insert(out.shape.end(), {n[0], n[1], n[2]});
+    return out;
   }
 
   double last_run_seconds() const override { return last_seconds_; }
@@ -1610,6 +1687,283 @@ class RefinedKokkosSolver final : public RefinedSolver {
             for (int a = 0; a < 3; ++a) d(b, r, a) = v[a];
           });
     }
+  }
+
+  // ---- post-processing: fields on the uniform level-M grid for LevelPost --------
+  // `what` of values_on_device() for a field name, or -1.
+  int field_index(const std::string& name) const {
+    if (name == "density") return 0;
+    if (name == "velocity") return 1;
+    if (name != "scalar" && name.rfind("scalar:", 0) != 0) return -1;
+    char* end = nullptr;
+    const std::string digits = name == "scalar" ? "0" : name.substr(7);
+    const long s = std::strtol(digits.c_str(), &end, 10);
+    if (digits.empty() || *end != '\0')
+      throw std::invalid_argument("lattiflow: bad scalar name '" + name + "' (use scalar:<index>)");
+    info(int(s), name.c_str());
+    return 2 + int(s);
+  }
+
+  // Cell ids: of every block (block, cell, 0), and on the uniform grids of
+  // levels 0 .. M. A cell of such a grid that covers finer cells is a boundary
+  // cell only if they all are; one inside a coarser cell has that cell's id.
+  struct GridIds {
+    std::vector<HostValues> block;
+    std::vector<std::vector<CellId>> grid;
+  };
+  GridIds grid_ids(int M) const {
+    GridIds ids;
+    for (int L = 0; L < num_levels(); ++L) ids.block.push_back(block_values(L, kCellId));
+    for (int k = 0; k <= M; ++k) {
+      const auto n = grid(k);
+      std::vector<int> id(std::size_t(n[0]) * n[1] * n[2], -1);
+      for (int L = k; L < num_levels(); ++L)
+        for_each_sample(L, k, [&](int b, int r, std::size_t o, double) {
+          const CellId own = CellId(ids.block[L](b, r, 0));
+          if (id[o] < 0 || (is_boundary(CellId(id[o])) && !is_boundary(own))) id[o] = own;
+        });
+      for_each_coarse(n, [&](std::size_t o, std::size_t parent, const int*) {
+        if (id[o] < 0) id[o] = ids.grid[k - 1][parent];
+      });
+      ids.grid.emplace_back(id.begin(), id.end());
+    }
+    return ids;
+  }
+  // Calls fn(index, index of the cell of the next coarser grid that holds it,
+  // x[3]) for every cell of an n[0] x n[1] x n[2] grid.
+  template <class Fn>
+  static void for_each_coarse(const std::array<int, 3>& n, Fn&& fn) {
+    const std::size_t ny = n[1] / 2, nz = D == 3 ? n[2] / 2 : 1;
+    std::size_t o = 0;
+    for (int x = 0; x < n[0]; ++x)
+      for (int y = 0; y < n[1]; ++y)
+        for (int z = 0; z < n[2]; ++z, ++o) {
+          const int c[3] = {x, y, z};
+          fn(o, (std::size_t(x / 2) * ny + y / 2) * nz + (D == 3 ? z / 2 : 0), c);
+        }
+  }
+
+  // Values v[L](block, cell, component) of every level on the uniform level-M
+  // grid, from level 0 up: a cell that covers cells of this or a finer level
+  // takes the mean of the fluid cells among them; one inside a coarser cell
+  // takes that cell's value plus slope times offset (+- 1/4 coarse cell), with
+  // the slope d1() of the coarser grid, one-sided next to a boundary.
+  std::vector<double> resample(int M, const GridIds& ids, const std::vector<HostValues>& v,
+                               int nc) const {
+    std::vector<double> coarse, out;
+    for (int k = 0; k <= M; ++k) {
+      const auto n = grid(k);
+      const std::size_t N = std::size_t(n[0]) * n[1] * n[2];
+      out.assign(N * nc, 0.0);
+      std::vector<double> part(N, 0.0);
+      for (int L = k; L < num_levels(); ++L)
+        for_each_sample(L, k, [&](int b, int r, std::size_t o, double wgt) {
+          if (is_boundary(CellId(ids.block[L](b, r, 0))) && !is_boundary(ids.grid[k][o])) return;
+          part[o] += wgt;
+          for (int c = 0; c < nc; ++c) out[c * N + o] += wgt * v[L](b, r, c);
+        });
+      for (std::size_t o = 0; o < N; ++o)
+        if (part[o] > 0.0 && part[o] != 1.0)
+          for (int c = 0; c < nc; ++c) out[c * N + o] /= part[o];
+      if (k > 0) {
+        GridExt g;
+        const auto nh = grid(k - 1);
+        for (int a = 0; a < 3; ++a) g.n[a] = nh[a];
+        const Kokkos::View<const double****, Kokkos::LayoutRight, Kokkos::HostSpace,
+                           Kokkos::MemoryTraits<Kokkos::Unmanaged>>
+            cv(coarse.data(), nc, nh[0], nh[1], nh[2]);
+        const Kokkos::View<const CellId***, Kokkos::LayoutRight, Kokkos::HostSpace,
+                           Kokkos::MemoryTraits<Kokkos::Unmanaged>>
+            flags(ids.grid[k - 1].data(), nh[0], nh[1], nh[2]);
+        for_each_coarse(n, [&](std::size_t o, std::size_t parent, const int* x) {
+          if (part[o] > 0.0) return;
+          const int p[3] = {x[0] / 2, x[1] / 2, D == 3 ? x[2] / 2 : 0};
+          const bool fluid = !is_boundary(ids.grid[k - 1][parent]);
+          for (int c = 0; c < nc; ++c) {
+            double value = cv(c, p[0], p[1], p[2]);
+            for (int a = 0; fluid && a < D; ++a)
+              value += (x[a] % 2 ? 0.25 : -0.25) * d1(cv, c, flags, g, p[0], p[1], p[2], a);
+            out[c * N + o] = value;
+          }
+        });
+      }
+      coarse = out;
+    }
+    return out;
+  }
+
+  LevelPost<Exec> level_post(int M, const char* what) const {
+    require_built(what);
+    const auto ids = std::make_shared<const GridIds>(grid_ids(M));
+    LevelPostSetup p;
+    p.dim = D;
+    p.n = grid(M);
+    p.cells_per_unit = std::ldexp(1.0, M);
+    p.viscosity = (cfg_.tau - 0.5) / 3.0;
+    p.gravity = gravity_;
+    for (const ScalarInfo& sc : scalars_) {
+      p.diffusivity.push_back(sc.diffusivity);
+      p.expansion.push_back(sc.expansion);
+      p.reference.push_back(sc.reference);
+    }
+    p.ids = ids->grid[M];
+    for (int id = 0; id < kMaxBoundaryIds; ++id) p.types.push_back(int(table_host_(id).type));
+    p.source = [this, M, ids](const std::string& name, HostField& out) {
+      const bool avg = name.rfind("avg:", 0) == 0, rms = name.rfind("rms:", 0) == 0;
+      if (name == "cov:velocity:velocity") {
+        out = covariance(M, *ids, "velocity", "velocity");
+        return true;
+      }
+      if (avg || rms) {
+        out = average(M, *ids, name.substr(4), rms);
+        return true;
+      }
+      const int what = field_index(name);
+      if (what < 0) return false;
+      std::vector<HostValues> v;
+      for (int L = 0; L < num_levels(); ++L) v.push_back(block_values(L, what));
+      out.values = resample(M, *ids, v, what == 1 ? D : 1);
+      if (what == 1) out.comp = {D};
+      return true;
+    };
+    return LevelPost<Exec>(std::move(p));
+  }
+
+  // ---- time averages ---------------------------------------------------------------
+  // As Averaging in solver_impl.hpp, with sums (component, block, interior
+  // cell, 1) per level, so that accumulate_samples() serves both.
+  using AvgView = typename LevelPost<Exec>::PostView;
+  struct Averaging {
+    struct LevelSums {
+      AvgView work, shift, sum1, sum2;
+    };
+    std::vector<std::string> fields;
+    std::vector<int> offset;  // first component of each field
+    int nk = 0, every = 1, phase = 0;
+    bool products = true, on = false;
+    long long samples = 0;
+    std::vector<LevelSums> levels;
+  };
+  Averaging avg_;
+
+  int averaged_field(const std::string& name, const char* what) const {
+    if (avg_.samples == 0)
+      throw std::logic_error(std::string("lattiflow::") + what +
+                             ": no samples yet (start_averaging, then run)");
+    for (int k = 0; k < int(avg_.fields.size()); ++k)
+      if (avg_.fields[k] == name) return k;
+    throw std::invalid_argument(std::string("lattiflow::") + what + ": '" + name +
+                                "' is not averaged (see start_averaging)");
+  }
+  void need_products(const char* what) const {
+    if (!avg_.products)
+      throw std::logic_error(std::string("lattiflow::") + what +
+                             ": start_averaging(..., products=true) first");
+  }
+
+  void accumulate_average() {
+    for (int L = 0; L < num_levels(); ++L) {
+      const auto& s = avg_.levels[L];
+      const ValuesView d(Kokkos::view_alloc(Kokkos::WithoutInitializing, "lattiflow::avg_sample"),
+                         levels_[L].nblocks, Shape::interior, 3);
+      const AvgView work = s.work;
+      for (int k = 0; k < int(avg_.fields.size()); ++k) {
+        const bool pressure = avg_.fields[k] == "pressure";
+        const int what = pressure ? 0 : field_index(avg_.fields[k]);
+        const int off = avg_.offset[k], nc = what == 1 ? D : 1;
+        values_on_device(L, what, d);
+        Kokkos::parallel_for(
+            "lattiflow::avg_sample", Policy(0, Shape::interior * levels_[L].nblocks),
+            KOKKOS_LAMBDA(const index_t idx) {
+              const int b = idx / Shape::interior, r = idx - b * Shape::interior;
+              for (int c = 0; c < nc; ++c)
+                work(off + c, b, r, 0) = pressure ? (d(b, r, c) - 1.0) / 3.0 : d(b, r, c);
+            });
+      }
+      if (avg_.samples == 0) Kokkos::deep_copy(s.shift, s.work);
+      accumulate_samples<Exec>(s.work, s.shift, s.sum1, s.sum2, avg_.products);
+    }
+    ++avg_.samples;
+  }
+
+  // advance() with a sample after every `every` steps, as in solver_impl.hpp.
+  void advance_sampled(int steps) {
+    if (!avg_.on) {
+      advance(steps);
+      return;
+    }
+    while (steps > 0) {
+      const int k = std::min(steps, avg_.every - avg_.phase);
+      advance(k);
+      steps -= k;
+      avg_.phase += k;
+      if (avg_.phase == avg_.every) {
+        accumulate_average();
+        avg_.phase = 0;
+      }
+    }
+  }
+
+  // Mean or rms fluctuation of an averaged field, per cell, then resampled.
+  HostField average(int M, const GridIds& ids, const std::string& name, bool rms) const {
+    const int k = averaged_field(name, rms ? "time_rms" : "time_average");
+    if (rms) need_products("time_rms");
+    const int off = avg_.offset[k], nk = avg_.nk, nc = name == "velocity" ? D : 1;
+    const double inv = 1.0 / double(avg_.samples);
+    std::vector<HostValues> v;
+    for (int L = 0; L < num_levels(); ++L) {
+      const AvgView s1 = avg_.levels[L].sum1, s2 = avg_.levels[L].sum2, sh = avg_.levels[L].shift;
+      const ValuesView d("lattiflow::time_average", levels_[L].nblocks, Shape::interior, nc);
+      Kokkos::parallel_for(
+          "lattiflow::time_average", Policy(0, Shape::interior * levels_[L].nblocks),
+          KOKKOS_LAMBDA(const index_t idx) {
+            const int b = idx / Shape::interior, r = idx - b * Shape::interior;
+            for (int c = 0; c < nc; ++c) {
+              const double m = s1(off + c, b, r, 0) * inv;
+              if (rms) {
+                const double var = s2(pair_index(off + c, off + c, nk), b, r, 0) * inv - m * m;
+                d(b, r, c) = Kokkos::sqrt(var > 0.0 ? var : 0.0);
+              } else {
+                d(b, r, c) = sh(off + c, b, r, 0) + m;
+              }
+            }
+          });
+      v.push_back(Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), d));
+    }
+    HostField out;
+    out.values = resample(M, ids, v, nc);
+    if (rms)  // the slopes of resample() may take a value near zero below it
+      for (double& x : out.values) x = std::max(x, 0.0);
+    if (name == "velocity") out.comp = {D};
+    return out;
+  }
+
+  HostField covariance(int M, const GridIds& ids, const std::string& a, const std::string& b) const {
+    const int ka = averaged_field(a, "time_covariance"), kb = averaged_field(b, "time_covariance");
+    need_products("time_covariance");
+    const int oa = avg_.offset[ka], ob = avg_.offset[kb], nk = avg_.nk;
+    const int na = a == "velocity" ? D : 1, nb = b == "velocity" ? D : 1;
+    const double inv = 1.0 / double(avg_.samples);
+    std::vector<HostValues> v;
+    for (int L = 0; L < num_levels(); ++L) {
+      const AvgView s1 = avg_.levels[L].sum1, s2 = avg_.levels[L].sum2;
+      const ValuesView d("lattiflow::time_covariance", levels_[L].nblocks, Shape::interior, na * nb);
+      Kokkos::parallel_for(
+          "lattiflow::time_covariance", Policy(0, Shape::interior * levels_[L].nblocks),
+          KOKKOS_LAMBDA(const index_t idx) {
+            const int blk = idx / Shape::interior, r = idx - blk * Shape::interior;
+            for (int i = 0; i < na; ++i)
+              for (int j = 0; j < nb; ++j)
+                d(blk, r, i * nb + j) = s2(pair_index(oa + i, ob + j, nk), blk, r, 0) * inv -
+                                        s1(oa + i, blk, r, 0) * inv * s1(ob + j, blk, r, 0) * inv;
+          });
+      v.push_back(Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), d));
+    }
+    HostField out;
+    out.values = resample(M, ids, v, na * nb);
+    if (a == "velocity") out.comp.push_back(D);
+    if (b == "velocity") out.comp.push_back(D);
+    return out;
   }
 
   int probe_values() const { return 1 + D + int(scalars_.size()); }
