@@ -29,8 +29,7 @@ Open a notebook and choose *Run All*. No GPU is needed: `pip install lattiflow`
 gives the CPU build.
 
 The notebooks use `lattiflow.check`, `lattiflow.viz`, `lattiflow.post` and
-`lattiflow.runner`. They need version 0.2.0 or later (N04 and N07: 0.3.0 or
-later); the first code cell of each notebook stops with a message if your version is too old
+`lattiflow.runner`. They need version 0.3.0 or later; the first code cell of each notebook stops with a message if your version is too old
 (`pip install --upgrade lattiflow`).
 
 To run notebooks from the command line and see whether their checks pass:
