@@ -261,7 +261,9 @@ All notable changes to Lattiflow are listed here. The format follows
   from zero instead of mixing two histories. `Simulation.set_sponge` and a scalar source per cell
   work for every domain size. Test: `python/tests/test_refined_review.py`.
 - `RefinedSolver` with more than one level: a body force changed during a run started earlier on the
-  finer levels, which left a constant velocity error of a quarter of the change (known issue 13).
+  finer levels, which left a constant velocity error of a quarter of the change (known issue 13). A force
+  set after the initial state starts half a level-0 step later on every level; set a steady force
+  before it.
 - `set_scalar` / `set_scalar_uniform` after a run: the flux of the new scalar uses the velocity that
   `velocity()` gives, not the force set for the next step (known issue 14, both solvers).
 - `RefinedSolver.set_uniform` left the buoyancy force out of the initial populations: with gravity

@@ -184,6 +184,7 @@ void cylinder(Device d) {
   channel(*uni, uni->add_boundary({BoundaryType::Wall}), 2);
   const CellId u = uni->add_geometry(circle, scaled(2));
   uni->set_body_force(G / 2, 0.0);
+  uni->set_uniform(1.0, 0.0, 0.0);  // after the force: the same start on both grids
   uni->run(2 * steps);
   auto fu = uni->boundary_force(u, c2);
   for (int k = 0; k < 6; ++k) fu[k] /= k < 3 ? 2 : 4;  // fine -> level-0 units
@@ -197,6 +198,7 @@ void cylinder(Device d) {
     else r = all ? box({0, 0, 0}, {NX, NY, 0}) : box({16, 16, 0}, {32, 32, 0});
     sim->build(channel(wall, NY), r);
     sim->set_body_force(G, 0.0);
+    sim->set_uniform(1.0, 0.0, 0.0);
     sim->run(steps);
     const auto f = sim->boundary_force(id, c);
     if (all == 1) {

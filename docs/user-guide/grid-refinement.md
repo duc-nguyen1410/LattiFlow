@@ -150,7 +150,7 @@ its name, meaning, unit and default.
 |---|---|
 | constructor: `x`, `y`, `z` or `size`, `length`, `cells`, `velocity`, `viscosity`, `density`, `lattice_velocity`, `periodic`, `device`, `precision`, `lattice`, `collision`, `trt_lambda`, `smagorinsky` | as on a uniform grid; `cells` is for the coarsest level. `collision="hrr"` raises an error. |
 | `set_boundary` (every kind, with the scalar rules) | works |
-| `set_body_force`, `set_gravity` | work |
+| `set_body_force`, `set_gravity` | work. Set a steady force before the initial state (`set_uniform`, `set_fields`): after it, the force starts half a level-0 step late |
 | `set_body_force_field` | works: a function is evaluated on every level, an array has shape `(dim, *sim.shape)` (the cells of the coarsest level) and finer cells interpolate it. Not with immersed bodies |
 | `set_velocity(vector)`, `set_velocity(array)` | work; the array has shape `(dim, *sim.shape)` (the cells of the coarsest level), and a fine cell takes the value of the coarse cell that holds it |
 | `add_geometry(shape, scale, offset, method)` | works, every method; the body must lie inside one level (see above) |

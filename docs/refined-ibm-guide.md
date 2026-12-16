@@ -416,6 +416,9 @@ grid with the fine cell size:
 | | logarithmic decrement | 0.5668 | 0.5671 |
 | Vortex-induced vibration, Re 100, $m^* = 10$, $U^* = 5$, $D = 16$ fine cells, 60 $D/U$ (56 036 cells against 152 004) | $A/D$ | 0.4360 | 0.4356 |
 | | $f/f_n$ | 0.9561 | 0.9559 |
+| The same with $D = 48$ fine cells, 100 $D/U$, GPU (499 876 cells against 1 377 604; 124 s against 368 s) | $A/D$ | 0.5417 | 0.5418 |
+| | $f/f_n$ | 0.9735 | 0.9734 |
+| | $C_D$ | 2.2175 | 2.2171 |
 
 ## 5. Validation
 
