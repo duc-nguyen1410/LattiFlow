@@ -13,6 +13,7 @@
 #include "lattiflow/detail/boundary_table.hpp"
 #include "lattiflow/detail/forcing.hpp"
 #include "lattiflow/detail/refined_blocks.hpp"
+#include "lattiflow/detail/refined_moments.hpp"
 
 namespace lattiflow::detail {
 
@@ -28,13 +29,17 @@ struct NoIbmField {
   template <class T>
   KOKKOS_FORCEINLINE_FUNCTION void add(int, int, T&, T&, T&) const {}
 };
+// src (BlockSources): the level's sponge, whose force is part of F, and the
+// scalars with a source term, whose value is the one the last step kept per
+// cell (sum_i h_i = C + Q/2 there).
 template <class S, class SS, class Real, class FView, class FlagView, class TableView,
-          class ScalarsT, class IbT = NoIbmField>
+          class ScalarsT, class IbT = NoIbmField, class Src = NoBlockSources>
 KOKKOS_INLINE_FUNCTION void block_cell_values(const FView& g, const FView& h, const FlagView& f,
                                               const TableView& t, const ScalarsT& sc, Real fx,
                                               Real fy, Real fz, double nu, double lv, int what,
                                               int p, int b, double* out,
-                                              const IbT& ib = IbT{}) {
+                                              const IbT& ib = IbT{}, const Src& src = Src{}) {
+  constexpr bool kSources = !std::is_same_v<Src, NoBlockSources>;
   const int s = what - 2;
   const CellId id = f(p, b);
   if (what == -1) {
@@ -43,10 +48,17 @@ KOKKOS_INLINE_FUNCTION void block_cell_values(const FView& g, const FView& h, co
   }
   if (what >= 2) {  // scalar: boundary cells report their value
     double c = 0;
-    if (is_boundary(id))
+    if (is_boundary(id)) {
       c = t(id).scalar_value[s];
-    else
+    } else {
+      if constexpr (kSources) {
+        if (src.scalar.on[s]) {
+          out[0] = double(sc.c[s](p, b));
+          return;
+        }
+      }
       for (int i = 0; i < SS::Q; ++i) c += double(h(p, i, b));
+    }
     out[0] = c;
     return;
   }
@@ -93,6 +105,17 @@ KOKKOS_INLINE_FUNCTION void block_cell_values(const FView& g, const FView& h, co
     fe = double(e.fe) * lv;
   }
   const double j[3] = {jx, jy, jz};
+  if constexpr (kSources) {  // sponge layer, as cell_moments() (fields.hpp)
+    const double sig = src.sponge.template sigma<double>(p, b, 0);
+    if (sig > 0.0) {
+      double ut[3];
+      src.sponge.target(p, b, 0, ut);
+      if (porous)
+        sponge_porous(sig, ut, rho, eps, F, nuk);
+      else
+        sponge_force(sig, ut, rho, jx, jy, jz, F[0], F[1], F[2], -0.5);
+    }
+  }
   velocity_post(rho, j, F, porous, eps, nuk, fe, out);
 }
 

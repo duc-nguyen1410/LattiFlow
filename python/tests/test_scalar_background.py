@@ -118,9 +118,19 @@ def test_errors():
     refined = lattiflow.Simulation(x=(0.0, 0.2), y=(0.0, 0.1), length=0.1, cells=16,
                                    velocity=0.02, viscosity=2.0e-5, density=1000.0,
                                    device="cpu", refine=[])
-    for arguments in ({"background_gradient": G}, {"source": 0.05}):
-        with pytest.raises(NotImplementedError,
-                           match="Simulation.add_scalar with background_gradient or source is "
-                                 "not available on a refined grid yet"):
-            refined.add_scalar(1.0e-5, **arguments)
     assert refined.add_scalar(1.0e-5) == 0
+
+
+def test_background_on_a_refined_grid_without_boxes_is_the_uniform_run():
+    """refine=[] with a background gradient and a source gives the fields of the uniform run."""
+    def run(**kw):
+        sim = lattiflow.Simulation(x=(0.0, 0.2), y=(0.0, 0.1), length=0.1, cells=16,
+                                   velocity=0.02, viscosity=2.0e-5, density=1000.0,
+                                   device="cpu", **kw)
+        t = sim.add_scalar(1.0e-5, buoyancy=(0.0, 0.5), background_gradient=G, source=0.05)
+        x, y = sim.coordinates()
+        sim.set_scalar(0.1 * np.sin(2 * np.pi * x[:, None] / 0.2) * np.ones_like(y)[None, :], t)
+        sim.run(steps=40)
+        return sim.scalar(t), sim.scalar(t, total=True), sim.velocity()
+    for a, b in zip(run(), run(refine=[])):
+        assert np.abs(a - b).max() < 1.0e-12 * max(1.0, np.abs(a).max())

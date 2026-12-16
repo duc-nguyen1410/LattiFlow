@@ -351,10 +351,8 @@ def test_simulation_calls_missing_on_a_refined_grid_say_so():
     sim, _ = cylinder(SI_BOXES)
     t = sim.add_scalar(0.01)
     missing = "is not available on a refined grid yet"
-    with pytest.raises(NotImplementedError, match=f"Simulation.set_sponge {missing}"):
-        sim.set_sponge(np.zeros(sim.shape))
-    with pytest.raises(NotImplementedError, match=f"Simulation.set_scalar_source {missing}"):
-        sim.set_scalar_source(t, rate=1.0)
+    sim.set_sponge(np.zeros(sim.shape))   # sources and sponge layers exist on a refined grid
+    sim.set_scalar_source(t, rate=1.0)
     with pytest.raises(NotImplementedError,
                        match=rf"Simulation.set_velocity with an array .* {missing}"):
         sim.set_velocity(np.zeros((2,) + sim.shape))

@@ -1865,6 +1865,8 @@ class RefinedSolver:
         self._geometry_fn = None  # the cell ids at points, as build() got them (for _cell_ids)
         self._geometry = None  # what `geometry = ...` got: used by build() without geometry
         self._refine = refine  # boxes of the constructor: the blocks are created when needed
+        self._sources = {}      # scalar index -> it has a source term (set_scalar_source)
+        self._sponge = False    # a sponge layer is set (set_sponge)
         self._near = None  # refine_near of an explicit build(), kept for _regrid
         self._log = []  # with refine=: (needs the blocks, method, args, kwargs) until the first step
         self._noting = True  # False while a noted call runs (its inner calls are not noted)
@@ -1947,6 +1949,7 @@ class RefinedSolver:
                                "given before the first step")
         self._c = _core.RefinedSolver(*self._core_args)
         self._amplitudes, self._porous_shapes, self._solid_shapes = {}, [], []
+        self._sources, self._sponge = {}, False
         self._geometry_fn = None
         self._replay(state=False)
 
@@ -2531,15 +2534,114 @@ class RefinedSolver:
         self._ready()
         return self._c.total_scalar(int(i))
 
-    def set_scalar_source(self, *args, **kwargs) -> None:
-        """Not available on refined grids yet (see :meth:`Solver.set_scalar_source`)."""
-        raise NotImplementedError("scalar source terms (set_scalar_source) are not supported on "
-                                  "RefinedSolver yet; use Solver")
+    # ---- scalar source terms and sponge layers (as in Solver) ---------------
+    def _field(self, values, what: str):
+        """A per-cell input of :meth:`set_scalar_source` / :meth:`set_sponge`
+        as the compiled module takes it: None, a function of (x, y, z)
+        arrays, or a flat array on the level-0 grid."""
+        if values is None:
+            return None
+        if callable(values):
+            dim = self.dim
 
-    def set_sponge(self, *args, **kwargs) -> None:
-        """Not available on refined grids yet (see :meth:`Solver.set_sponge`)."""
-        raise NotImplementedError("sponge layers (set_sponge) are not supported on RefinedSolver "
-                                  "yet; use Solver")
+            def fn(x, y, z):
+                v = values(x, y) if dim == 2 else values(x, y, z)
+                v = _np.broadcast_to(_np.asarray(v, dtype=_np.float64), x.shape)
+                return _np.ascontiguousarray(v).ravel()
+
+            return fn
+        v = _np.asarray(values, dtype=_np.float64)
+        if v.shape != self.shape:
+            raise ValueError(f"{what} must be a function f(x, y[, z]) of position or an array of "
+                             f"shape {self.shape} (the level-0 grid), got shape {v.shape}")
+        return _np.ascontiguousarray(v).ravel()
+
+    @_setup(state=True)
+    def set_scalar_source(self, i: int = 0, rate: float = 0.0, velocity=(0.0, 0.0, 0.0),
+                          field=None) -> None:
+        """Source term of scalar ``i`` on every level, as
+        :meth:`Solver.set_scalar_source` (after :meth:`build`):
+
+            Q = rate + velocity . (rho u) + field(x)
+
+        per level-0 time step, in level-0 lattice units. A level-L step is
+        2^-L of that and adds 2^-L of the source, like the body force.
+        field: a function ``f(x, y)`` / ``f(x, y, z)`` of cell-centre
+        coordinates (level-0 units) evaluated on every level, or an array of
+        shape ``shape`` (the level-0 grid; finer cells get the value
+        interpolated linearly between the level-0 cell centres), or None.
+        The source region may cross a level interface.
+
+        Replaces the source set before; the defaults remove it. Not stored in
+        a checkpoint: set it again before :meth:`load_checkpoint`. Not with
+        ``lattiflow.ecs``.
+        """
+        f = self._field(field, "the source field")
+        self._c.set_scalar_source(int(i), float(rate), _vec3(velocity, self.dim), f)
+        self._sources[int(i)] = (bool(rate) or any(_vec3(velocity, self.dim)) or callable(f)
+                                 or (f is not None and bool(f.any())))
+
+    @_setup(state=True)
+    def set_sponge(self, rate, velocity=(0.0, 0.0, 0.0), scalars=None) -> None:
+        """Sponge (relaxation) layer on every level, as
+        :meth:`Solver.set_sponge` (after :meth:`build`):
+
+            F = -rate rho (u - velocity),    Q_i = -rate (C_i - scalars[i]).
+
+        rate: per level-0 time step, 0 <= rate < 2: a function ``f(x, y)`` /
+        ``f(x, y, z)`` of cell-centre coordinates (level-0 units), or an
+        array of shape ``shape`` (the level-0 grid, e.g. from
+        :func:`sponge_ramp`; finer cells get the value interpolated linearly
+        between the level-0 cell centres). ``None`` removes the sponge.
+        velocity: the target velocity, a vector, a function that returns the
+        ``dim`` components, or an array of shape ``(dim, *shape)``.
+        scalars: one entry per scalar: a number, a function, an array of
+        shape ``shape``, or None for a scalar that is not relaxed.
+
+        A level-L step uses the rate 2^-L, like the body force, so the
+        relaxation time is the same on every level. The layer may cross a
+        level interface. Not stored in a checkpoint. Not with immersed (IBM)
+        bodies (:meth:`run` raises an error) or ``lattiflow.ecs``.
+        """
+        dim = self.dim
+        if rate is None:
+            self._c.set_sponge(None, [0.0] * 3, None, [], [])
+            self._sponge = False
+            return
+        r = self._field(rate, "the sponge rate")
+        u, uf = velocity, None
+        if callable(velocity):
+
+            def uf(x, y, z):
+                v = velocity(x, y) if dim == 2 else velocity(x, y, z)
+                v = _np.asarray([_np.broadcast_to(_np.asarray(c, dtype=_np.float64), x.shape)
+                                 for c in v])
+                return _np.ascontiguousarray(v).ravel()
+
+            u = (0.0,) * dim
+        elif _np.ndim(velocity) > 1:
+            uf = _np.asarray(velocity, dtype=_np.float64)
+            if uf.shape != (dim,) + self.shape:
+                raise ValueError(f"a target velocity profile must be a function of position or "
+                                 f"an array of shape {(dim,) + self.shape}, got {uf.shape}")
+            u, uf = (0.0,) * dim, _np.ascontiguousarray(uf).ravel()
+        if scalars is None:
+            scalars = []
+        elif _np.isscalar(scalars) or callable(scalars):
+            scalars = [scalars]
+        if len(scalars) > self.num_scalars:
+            raise ValueError(f"scalars needs one entry per scalar: got {len(scalars)} entries, "
+                             f"the solver has {self.num_scalars} scalars")
+        values, fields = [], []
+        for i, t in enumerate(scalars):
+            if t is None or _np.isscalar(t):
+                values.append(float("nan") if t is None else float(t))
+                fields.append(None)
+            else:
+                values.append(float("nan"))
+                fields.append(self._field(t, f"the target profile of scalar {i}"))
+        self._c.set_sponge(r, _vec3(u, dim), uf, values, fields)
+        self._sponge = callable(r) or bool(r.any())
 
     def write_vtk(self, path, fields=_VTK_DEFAULT, precision: str = "single",
                   spacing=1.0, origin=0.0, time: float | None = None) -> str:

@@ -888,11 +888,9 @@ class Simulation:
             rate in each cell). :meth:`set_scalar_source` changes it during
             a run.
 
-        ``background_gradient`` and ``source`` are not available on a
-        refined grid yet.
+        On a refined grid an array for ``source`` has a value per cell of
+        the coarsest level (shape ``shape``).
         """
-        if background_gradient is not None or source is not None:
-            self._not_refined("add_scalar with background_gradient or source")
         if background_gradient is not None:
             gradient = _np.asarray(background_gradient, dtype=_np.float64)
             if gradient.shape != (self.dim,) or not _np.all(_np.isfinite(gradient)):
@@ -1027,7 +1025,6 @@ class Simulation:
         comes on top of it (``-G`` is the same as ``velocity=-G`` on a scalar
         without a background). Not stored in a checkpoint.
         """
-        self._not_refined("set_scalar_source")
         i = self._scalar_index(i)
         dt, dx = self.units.dt, self.units.dx
         g = (0.0,) * self.dim if velocity is None else _np.asarray(velocity, dtype=_np.float64)
@@ -1077,7 +1074,6 @@ class Simulation:
         A difference to the target decays as exp(-rate t). Not stored in a
         checkpoint; not with moving bodies.
         """
-        self._not_refined("set_sponge")
         if rate is None:
             self.solver.set_sponge(None)
             return

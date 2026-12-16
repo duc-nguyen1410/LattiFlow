@@ -204,11 +204,17 @@ KOKKOS_FORCEINLINE_FUNCTION void rebuild_model(const CollisionModel<Real>& model
 // differences, one-sided next to walls; a neighbour inside the refined region
 // is the average of its fine cells at the current time). Flow and scalar
 // populations are then rebuilt from the moments.
+//
+// With a sponge or scalar sources (Src = BlockSources of this level) the
+// records come without them (StoreMoments): the halo cell gets the sponge
+// force of its own position and velocity, and its scalars the half source
+// that stored populations hold (sum_i h*_i = C + Q/2).
 template <class S, class Real, class FView, class MView, class HaloView, class StencilView,
-          class Model = BgkOnly>
+          class Model = BgkOnly, class Src = NoBlockSources>
 struct HaloFill {
   // BgkOnly: rebuild(); CollisionModel (TRT / MRT / LES): neq_scales() + rebuild_model()
   static constexpr bool kGeneral = !std::is_same_v<Model, BgkOnly>;
+  static constexpr bool kSources = !std::is_same_v<Src, NoBlockSources>;
   using SS = ScalarLattice<S>;
   static constexpr int K = kMoments<S::dim>, KS = kScalarMoments<S::dim>;
   static constexpr int KR = kRecord<S::dim>;
@@ -228,8 +234,19 @@ struct HaloFill {
   Real omega_s[kMaxScalars] = {}, scale_sc[kMaxScalars] = {}, scale_sf[kMaxScalars] = {};
   Model model = {};
   Real tau_l = 1, tau_lc = 1, tau_lf = 1;  // molecular tau of this, the coarser, the finer level
+  Src src = {};                            // this level's sponge and scalar sources
 
   KOKKOS_FORCEINLINE_FUNCTION int nm() const { return K + nsc * KS; }
+
+  // Add the sponge force of halo cell (p, b) of this level to its force ft:
+  // -sig rho (u - ut) with the record's velocity rho u = j + fs/2.
+  KOKKOS_FORCEINLINE_FUNCTION void add_sponge(const Real* m, const Real* fs, int p, int b,
+                                              Real* ft) const {
+    const SpongeCell<Real> sp = src.cell(p, b);
+    if (!(sp.sig > Real(0))) return;
+    for (int a = 0; a < S::dim; ++a)
+      ft[a] -= sp.sig * (m[1 + a] + Real(0.5) * fs[a] - m[0] * sp.ut[a]);
+  }
 
   KOKKOS_FORCEINLINE_FUNCTION void coarse_at(int r, Real* m) const {
     for (int j = 0; j < nm(); ++j)
@@ -329,6 +346,20 @@ struct HaloFill {
       Real jn[3] = {0, 0, 0};
       for (int a = 0; a < S::dim; ++a) jn[a] = m[K + s * KS + 1 + a] - c * ru[a];
       const Real kn = (Real(1) - omega_s[s]) * scale[s];
+      if constexpr (kSources) {
+        if (src.scalar.on[s]) {  // the equilibrium part holds C + Q/2
+          const Real ce = c + Real(0.5) * src.scalar.source(s, dst_cell, dst_block, 0, ru[0],
+                                                            ru[1], ru[2], c);
+          for (int i = 0; i < SS::Q; ++i) {
+            const Real cx = Real(SS::cx(i)), cy = Real(SS::cy(i)), cz = Real(SS::cz(i));
+            const Real cru = cx * ru[0] + cy * ru[1] + cz * ru[2];
+            const Real cjn = cx * jn[0] + cy * jn[1] + cz * jn[2];
+            hdst[s](dst_cell, i, dst_block) =
+                Real(SS::w(i)) * (ce + ce * inv_cs2 * cru + kn * inv_cs2 * cjn);
+          }
+          continue;
+        }
+      }
       for (int i = 0; i < SS::Q; ++i) {
         const Real cx = Real(SS::cx(i)), cy = Real(SS::cy(i)), cz = Real(SS::cz(i));
         const Real cru = cx * ru[0] + cy * ru[1] + cz * ru[2];
@@ -360,6 +391,7 @@ struct HaloFill {
       }
       buoy.template from_record<S::dim>(m, lev_c, fs);
       buoy.template from_record<S::dim>(m, lev, ft);
+      if constexpr (kSources) add_sponge(m, fs, e.dst_cell, e.dst_block, ft);
       if constexpr (kGeneral) {
         Real sp, sm;
         neq_scales<S>(model, m, fs, tau_lc, tau_l, Real(0.5), sp, sm);
@@ -377,6 +409,7 @@ struct HaloFill {
       }
       buoy.template from_record<S::dim>(m, lev_f, fs);
       buoy.template from_record<S::dim>(m, lev, ft);
+      if constexpr (kSources) add_sponge(m, fs, e.dst_cell, e.dst_block, ft);
       if constexpr (kGeneral) {
         Real sp, sm;
         neq_scales<S>(model, m, fs, tau_lf, tau_l, Real(2), sp, sm);

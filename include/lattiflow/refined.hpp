@@ -73,6 +73,37 @@ using ScalarFn = std::function<void(std::size_t n, const double* x, const double
 using VectorFn = std::function<void(std::size_t n, const double* x, const double* y,
                                     const double* z, double* u)>;
 
+// A field given per level-0 cell (shape[0] x shape[1] x shape[2] values, C
+// order, as the arrays of Solver) as a function of position: the value of a
+// cell at its centre, linear between the centres, constant beyond the
+// outermost centres. level0_vector_field: dim components, component-major
+// (dim, nx, ny, nz) like Solver::velocity().
+ScalarFn level0_field(std::vector<double> values, std::array<int, 3> shape);
+VectorFn level0_vector_field(const std::vector<double>& values, std::array<int, 3> shape, int dim);
+
+// Source term of a scalar on a refined grid, as ScalarSource: rate and
+// velocity are per level-0 time step. field: the per-cell part as a function
+// of position (level-0 units, evaluated at the cell centres of every level),
+// or empty.
+struct RefinedScalarSource {
+  double rate = 0.0;
+  std::array<double, 3> velocity{0.0, 0.0, 0.0};
+  ScalarFn field;
+};
+
+// Sponge layer on a refined grid, as Sponge, with functions of position in
+// place of the per-cell arrays. rate: per level-0 time step, 0 <= rate < 2
+// (empty = no sponge). velocity_field replaces `velocity`, scalar_fields[s]
+// replaces scalars[s]; a scalar is relaxed if it has a field or a value that
+// is not NaN.
+struct RefinedSponge {
+  ScalarFn rate;
+  std::array<double, 3> velocity{0.0, 0.0, 0.0};
+  VectorFn velocity_field;
+  std::vector<double> scalars;
+  std::vector<ScalarFn> scalar_fields;
+};
+
 // One level on the bounding box of its blocks, in that level's cells: lower
 // corner and size, and per cell (C order, x slowest like the other fields)
 // whether this level owns it (1) or the cell belongs to another level (0).
@@ -174,6 +205,23 @@ class RefinedSolver {
   // Boussinesq force F = -g sum_s beta_s (C_s - C0_s), as Solver::set_buoyancy.
   virtual void set_gravity(double gx, double gy, double gz = 0.0) = 0;
   virtual void set_buoyancy(int s, double expansion, double reference = 0.0) = 0;
+
+  // ---- scalar source terms and sponge layers (as in Solver) ----------------
+  // Solver::set_scalar_source and Solver::set_sponge on every level, after
+  // build(). Rates are per level-0 time step; level L, whose time step is
+  // 2^-L of that, uses rate 2^-L per step of its own, like the body force.
+  // A layer or a source region may cross a level interface. The functions are
+  // evaluated at the cell centres of every level. Not part of a checkpoint:
+  // set them again before load_checkpoint(). A sponge cannot be combined with
+  // immersed (IBM) bodies yet: run() throws.
+  virtual void set_scalar_source(int s, const RefinedScalarSource& source) = 0;
+  virtual void set_sponge(const RefinedSponge& sponge) = 0;
+  // The same with the arrays of Solver, given on the level-0 grid (nx, ny, nz):
+  // a level-0 cell gets its value; a finer cell the value interpolated
+  // linearly between the level-0 cell centres (constant beyond the outermost
+  // centres).
+  void set_scalar_source(int s, const ScalarSource& source);
+  void set_sponge(const Sponge& sponge);
 
   // ---- zero-copy views, one level at a time (for CuPy / PyTorch) ----------
   // device_populations(level, field): the stored populations of every block
