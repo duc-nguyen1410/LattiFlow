@@ -218,6 +218,26 @@ Source: [examples/lee_waves.py](../../examples/lee_waves.py)
 :::
 ::::
 
+::::{grid-item-card} Double-diffusive wake on a refined grid
+:img-top: ../double_diffusive_wake.gif
+:img-alt: Salinity perturbation in the vortex street behind a cylinder in a double-diffusive background
+
+A stream at Re = 100 past a cylinder in water with background gradients of
+heat and salt (Ri = 0.1, density ratio 2), in perturbation form on a refined
+grid. The flow starts smoothly from rest, which keeps sound waves out of the
+forces. Prints the mean drag coefficient, the rms lift coefficient and the
+Strouhal number (1.162, 0.170 and 0.1489; 1.106, 0.180 and 0.1472 with the
+second command). `Simulation`, dimensionless. Run time: 3 min.
+
+```bash
+python examples/double_diffusive_wake.py
+python examples/double_diffusive_wake.py --levels 3 --time 250 --device gpu --gif double_diffusive_wake.gif    # the animation shown
+```
+:::{card-footer}
+Source: [examples/double_diffusive_wake.py](../../examples/double_diffusive_wake.py)
+:::
+::::
+
 :::::
 
 ## Two-phase flow
@@ -487,13 +507,13 @@ the saved fields (to change colours or opacity) without rerunning.
 
 | Feature | Example | Not shown by an example yet |
 |---|---|---|
-| Flow basics and boundaries | `cavity.py`, `channel_physical.py`, `cylinder.py`; free slip in `cylinder_refined.py` | convective outflow, inlet profiles, inlets that change in time, partial slip (scripts in `docs/boundaries/`) |
+| Flow basics and boundaries | `cavity.py`, `channel_physical.py`, `cylinder.py`; free slip in `cylinder_refined.py`; convective outflow and an inlet that changes in time in `double_diffusive_wake.py` | inlet profiles, partial slip (scripts in `docs/boundaries/`) |
 | Bodies and forces | `cylinder.py` (interpolated wall, force), `cylinder_refined_ibm.py` (immersed boundary, at rest or towed), `viv_cylinder.py` (spring-mounted) | a body from an STL file in 3D |
 | Scalars and buoyancy | `rayleigh_benard.py`, `salt_fingers.py`, `salt_fingers_gradient.py`, `convection3d.py` | walls with a given flux or a transfer coefficient, a passive dye (snippets in the [units guide](../units-guide.md)) |
-| Source terms and sponge layers | `lee_waves.py`, `salt_fingers_gradient.py` (background gradients) | a source given as a rate (script in the [units guide](../units-guide.md)) |
+| Source terms and sponge layers | `lee_waves.py`, `salt_fingers_gradient.py`, `double_diffusive_wake.py` (background gradients) | a source given as a rate (script in the [units guide](../units-guide.md)) |
 | Porous media | | all of it ([guide](../user-guide/porous-media.md)) |
 | Two-phase flow | `rayleigh_taylor.py` | drops and surface tension (scripts in `docs/multiphase/`) |
-| Refined grids | `cylinder_refined.py`, `cylinder_refined_ibm.py`, `cylinder_refined_si.py` (with `Simulation`) | refinement in 3D, scalars on refined grids |
+| Refined grids | `cylinder_refined.py`, `cylinder_refined_ibm.py`, `cylinder_refined_si.py` (with `Simulation`), `double_diffusive_wake.py` (scalars, sponges) | refinement in 3D |
 | Turbulence and collision models | TRT in `channel_physical.py` and `adjoint_bend.py` | LES, HRR and MRT at a high Reynolds number (scripts in `docs/collision/`) |
 | Post-processing and statistics | `statistics.py`; Strouhal number in `cylinder.py`, Nusselt number in `rayleigh_benard.py` | probes |
 | Output | VTK: `cylinder.py --vtk`, `cylinder_refined.py --vtk`, `statistics.py` | NumPy and HDF5 snapshots ([running a simulation](../user-guide/running.md)) |

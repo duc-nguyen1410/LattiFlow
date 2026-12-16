@@ -88,6 +88,13 @@ def test_lee_waves(tmp_path):
     assert 0.8 < ratio < 1.6                               # measured 1.162
 
 
+def test_double_diffusive_wake(tmp_path):
+    out = run(tmp_path, "double_diffusive_wake.py", "--time", "10")
+    (drag,) = numbers(rf"drag coefficient {NUM}", out)
+    assert 1.0 < drag < 1.7                                # measured 1.416
+    assert (tmp_path / "double_diffusive_wake.png").exists()
+
+
 def test_rayleigh_taylor(tmp_path):
     out = run(tmp_path, "rayleigh_taylor.py", "--width", "32", "--time", "2")
     bubble, spike = numbers(rf"t\* = 2: bubble {NUM} L, spike {NUM} L", out)

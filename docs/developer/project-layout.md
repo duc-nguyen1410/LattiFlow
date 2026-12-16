@@ -29,6 +29,7 @@ Lattiflow/
 ├── examples/rayleigh_benard.py       Rayleigh–Bénard convection (Python)
 ├── examples/salt_fingers.py          salt fingers, two scalars (Python)
 ├── examples/lee_waves.py             stratified flow past a cylinder: scalar source + sponge layers (Python)
+├── examples/double_diffusive_wake.py  cylinder wake with heat and salt on a refined grid (Python)
 ├── examples/progress.py              progress lines (step, speed, time left) for the examples
 ├── examples/cylinder_refined.py      cylinder on a refined grid vs a uniform fine grid
 ├── examples/cylinder_refined_ibm.py  cylinder as an immersed body on a refined grid (fixed or towed)

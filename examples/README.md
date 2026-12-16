@@ -44,7 +44,8 @@ made for a GPU. "Check" is the number the script prints next to a reference.
 | SI units, body force, periodic sides | [channel_physical.py](channel_physical.py) | `Simulation`, SI | 1 s | exact parabola, flow rate and wall shear stress |
 | Inlet, pressure outlet | [cylinder.py](cylinder.py) | `Simulation`, dimensionless | 4 min | drag coefficient and Strouhal number (printed, no reference in the script) |
 | Free-slip walls | [cylinder_refined.py](cylinder_refined.py) | `Solver`, `RefinedSolver` | see below | |
-| Convective outflow, inlet profiles, inlets that change in time, partial slip | none yet | | | |
+| Convective outflow, inlet that changes in time | [double_diffusive_wake.py](double_diffusive_wake.py) | `Simulation`, dimensionless | 3 min | see below |
+| Inlet profiles, partial slip | none yet | | | |
 | **Bodies and forces** | | | | |
 | Body with an interpolated wall, force on it | [cylinder.py](cylinder.py) | `Simulation`, dimensionless | 4 min | as above |
 | Immersed boundary, body at rest or towed | [cylinder_refined_ibm.py](cylinder_refined_ibm.py) (`--moving`) | `RefinedSolver` | 55 s | drag, lift and Strouhal number (printed) |
@@ -57,6 +58,7 @@ made for a GPU. "Check" is the number the script prints next to a reference.
 | Walls with a given heat flux or a transfer coefficient; a passive dye | none yet (snippets in the [units guide](../docs/units-guide.md)) | | | |
 | **Source terms and sponge layers** | | | | |
 | Scalar about a background gradient, sponge layers | [lee_waves.py](lee_waves.py) | `Simulation`, dimensionless | 20 s | wavelength 2.91 D next to the linear estimate 2.51 D |
+| Two scalars about background gradients on a refined grid, sponge layers, smooth start | [double_diffusive_wake.py](double_diffusive_wake.py) | `Simulation`, dimensionless | 3 min | drag coefficient 1.162, rms lift coefficient 0.170, Strouhal number 0.1489 (printed; 1.106, 0.180 and 0.1472 with `--levels 3 --time 250`) |
 | Two scalars about background gradients, periodic in every direction | [salt_fingers_gradient.py](salt_fingers_gradient.py) | `Simulation`, dimensionless | 45 s | growth rate of the fingers 0.0891 U / H, flux ratio 0.76 (measured values) |
 | **Porous media** | none yet | | | |
 | **Two-phase flow** | | | | |
@@ -108,6 +110,7 @@ python examples/rayleigh_benard.py --cells 128                  # 512 x 128 cell
 python examples/salt_fingers.py --cells 128                     # 512 x 128 cells
 python examples/rayleigh_taylor.py --width 128 --time 4         # 128 x 512 cells
 python examples/cylinder_refined.py --levels 4 --steps 30000    # 4 levels, developed vortex shedding
+python examples/double_diffusive_wake.py --levels 3 --time 250 --device gpu   # 64 cells across the cylinder
 python examples/viv_cylinder.py --cells 24 --time 150           # settled amplitude
 python examples/adjoint_bend.py --cells 48 --iterations 80
 python examples/adjoint_shape.py --cells 96 --iterations 40 --modes 10 --device gpu   # finer, more modes
@@ -117,7 +120,7 @@ python examples/adjoint_shape.py --cells 96 --iterations 40 --modes 10 --device 
 
 The scripts whose flow changes in time take `--gif PATH` and then also save
 an animated GIF: `cylinder.py`, `rayleigh_benard.py`, `salt_fingers.py`,
-`salt_fingers_gradient.py`, `lee_waves.py`, `rayleigh_taylor.py`,
+`salt_fingers_gradient.py`, `lee_waves.py`, `double_diffusive_wake.py`, `rayleigh_taylor.py`,
 `viv_cylinder.py`, `cylinder_refined.py` and `cylinder_refined_si.py`.
 `adjoint_bend.py` and `adjoint_shape.py` take it too and animate the
 optimization, one frame per iteration. This needs `matplotlib` and Pillow

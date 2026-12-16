@@ -7,6 +7,10 @@ All notable changes to Lattiflow are listed here. The format follows
 ## Unreleased (towards 0.3.0)
 
 ### Added
+- New example `examples/double_diffusive_wake.py`: wake of a cylinder in a background of heat and
+  salt on a refined grid, with sponge layers, the convective outlet and a smooth start from rest
+  (drag coefficient 1.106, rms lift coefficient 0.180, Strouhal number 0.1472 with 64 cells across
+  the cylinder).
 - `Simulation.add_scalar(..., background_gradient=None, source=None)`: the source of a scalar is
   given where the scalar is added, in your own units. `source` is the amount created per unit
   time, a number or an array with a value per cell. `background_gradient=G` makes the scalar the
@@ -20,7 +24,7 @@ All notable changes to Lattiflow are listed here. The format follows
   `examples/lee_waves.py` is written this way and prints the same numbers as before (wavelength
   2.910 D, residual velocities 1.6·10⁻³ and 8.6·10⁻⁴; with `--cells 32` 2.904 D); new example
   `examples/salt_fingers_gradient.py`: salt fingers in uniform gradients in a doubly periodic
-  box (growth rate 0.0891 U / H, flux ratio 0.76). Not on refined grids yet.
+  box (growth rate 0.0891 U / H, flux ratio 0.76).
 - Refined grids are set up with the inputs of a uniform grid plus one argument, `refine=`: a list
   of boxes `(lower corner, upper corner, level)`. The same script without `refine=` is the uniform
   run. Guide: [docs/user-guide/grid-refinement.md](docs/user-guide/grid-refinement.md), with the
