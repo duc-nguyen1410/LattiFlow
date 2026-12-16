@@ -17,10 +17,10 @@ the rule of ``Solver.add_geometry(..., method="staircase")``.
 
 Example (flow through a random bed of discs in a channel)::
 
-    import lattiflow
+    import lattiflow as lf
     from lattiflow import geometry
 
-    sim = lattiflow.Solver((200, 80), tau=0.8)
+    sim = lf.Solver((200, 80), tau=0.8)
     wall = sim.add_boundary("wall")
     inlet = sim.add_boundary("velocity", velocity=(0.02, 0.0))
     outlet = sim.add_boundary("pressure", density=1.0)
@@ -205,9 +205,9 @@ def channel(shape, wall: int, inlet: int, outlet: int, axis: int = 0) -> np.ndar
 
     Example
     -------
-    >>> import lattiflow
+    >>> import lattiflow as lf
     >>> from lattiflow import geometry
-    >>> sim = lattiflow.Solver((60, 20), tau=0.8)
+    >>> sim = lf.Solver((60, 20), tau=0.8)
     >>> wall = sim.add_boundary("wall")
     >>> inlet = sim.add_boundary("velocity", velocity=(0.02, 0.0))
     >>> outlet = sim.add_boundary("pressure", density=1.0)
@@ -362,9 +362,9 @@ def from_stl(shape, mesh, scale: float = 1.0, offset=0.0) -> np.ndarray:
     Example
     -------
     >>> import numpy as np
-    >>> import lattiflow
+    >>> import lattiflow as lf
     >>> from lattiflow import geometry
-    >>> ball = lattiflow.sphere(centre=(0, 0, 0), radius=1.0)
+    >>> ball = lf.sphere(centre=(0, 0, 0), radius=1.0)
     >>> mask = geometry.from_stl((32, 32, 32), ball, scale=10, offset=16)
     >>> bool(abs(mask.sum() / (4 / 3 * np.pi * 10**3) - 1) < 0.02)
     True

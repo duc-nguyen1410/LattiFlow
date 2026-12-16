@@ -35,10 +35,10 @@ FORMS = ("wall", "volume", "dissipation_u", "dissipation_t")
 
 
 def rb_cell(Ra, H, dev, amp=0.05):
-    import lattiflow
+    import lattiflow as lf
     nu = U * H * np.sqrt(PR / Ra)
     kappa = nu / PR
-    sim = lattiflow.Solver((2 * H, H + 2), tau=3 * nu + 0.5, device=dev)
+    sim = lf.Solver((2 * H, H + 2), tau=3 * nu + 0.5, device=dev)
     hot = sim.add_boundary("wall", scalar=1.0)
     cold = sim.add_boundary("wall", scalar=0.0)
     ids = np.zeros(sim.shape, np.uint8)
@@ -184,8 +184,8 @@ def plot():
 
 
 def main():
-    import lattiflow
-    lattiflow.initialize(num_threads=4)
+    import lattiflow as lf
+    lf.initialize(num_threads=4)
     dev = device()
     print(f"device {dev}")
     print("(a) conduction")

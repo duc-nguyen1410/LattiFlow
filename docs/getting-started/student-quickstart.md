@@ -29,9 +29,9 @@ parabola is $G h^2 / (8 \rho \nu)$ = 0.01 m/s; it lies in the middle of the
 gap, between two cell centres.
 
 ```python
-import lattiflow
+import lattiflow as lf
 
-sim = lattiflow.Simulation(
+sim = lf.Simulation(
     x=(0, 0.5e-3), y=(0, 1e-3),   # domain (m): 1 mm between the plates
     length=1e-3, cells=32,        # 32 cells across the gap
     velocity=0.01,                # the largest speed expected (m/s)
@@ -40,7 +40,7 @@ sim = lattiflow.Simulation(
     periodic=(True, False))       # periodic along x; the y faces are walls
 sim.set_body_force(pressure_gradient=(80.0, 0.0))    # Pa/m
 print(sim)                        # cell size, time step, relaxation time, Mach number
-print(lattiflow.check(sim))       # the preflight check
+print(lf.check(sim))              # the preflight check
 sim.run(time=3.0)                 # seconds
 print(f"largest velocity {sim.velocity()[0].max():.5f} m/s")
 ```
@@ -51,9 +51,9 @@ the time step and converts the results back
 
 ## 3. The notebooks
 
-The notebooks are in the folder
-[`notebooks/`](https://github.com/duc-nguyen1410/LattiFlow/tree/main/notebooks)
-of the repository. Download the folder (or clone the repository), then:
+To read a notebook with its figures and results, click its name in the table
+below. To run them, download the folder [`notebooks/`](../../notebooks) of the
+repository (or clone the repository), then:
 
 ```bash
 cd notebooks
@@ -61,22 +61,34 @@ jupyter lab            # or: jupyter notebook
 ```
 
 Open a notebook and choose *Run All*. The measured run times are in
-[`notebooks/README.md`](https://github.com/duc-nguyen1410/LattiFlow/blob/main/notebooks/README.md).
+[`notebooks/README.md`](../../notebooks/README.md).
 
 | Notebook | Flow | What it teaches |
 |---|---|---|
-| `N01_poiseuille_couette.ipynb` | Plane Poiseuille and Couette flow | Cell size, time step and lattice velocity; the relaxation time and the viscosity; walls; a body force in place of a pressure gradient; grid convergence against the exact profiles |
-| `N02_lid_driven_cavity.ipynb` | Lid-driven cavity at Re = 100 | A moving wall; running to a steady state and knowing when it is reached; streamlines; comparison with the table of Ghia, Ghia and Shin (1982) on two grids |
-| `N03_cylinder_wake.ipynb` | Cylinder in a channel at Re = 100 | Inlet and outlet; a body; drag and lift coefficients; the Strouhal number from the lift signal; the effect of the channel walls (blockage) and of the grid |
-| `N04_scalars_convection.ipynb` | Heated square cavity, Ra = 10³ to 10⁵ (air) | A scalar carried by the flow (advection and diffusion) against an exact solution; buoyancy (Boussinesq); Rayleigh and Prandtl numbers; the Nusselt number measured in two ways against de Vahl Davis (1983) |
-| `N05_porous_media.ipynb` | Flow between grains, and through a porous zone | Pore scale and the scale of many pores (REV); permeability and Darcy's law; the Forchheimer correction; the Brinkman layer at a wall against the exact profile |
-| `N06_complex_geometry.ipynb` | Cylinder in a channel at Re = 20, tilted ellipse, array of spheres | Polygons and STL files; bounce-back on a staircase and at the true position of the wall; drag, lift and torque against Schäfer and Turek (1996); a balance of forces as a test |
-| `N07_refined_grids.ipynb` | The cylinder of N03 on block-refined grids | `refine=` on an ordinary `Simulation`; accuracy and cost against the uniform grid that is as fine at the body; where to put the refined region; two levels |
+| [`N01_poiseuille_couette.ipynb`](../../notebooks/N01_poiseuille_couette.ipynb) | Plane Poiseuille and Couette flow | Cell size, time step and lattice velocity; the relaxation time and the viscosity; walls; a body force in place of a pressure gradient; grid convergence against the exact profiles |
+| [`N02_lid_driven_cavity.ipynb`](../../notebooks/N02_lid_driven_cavity.ipynb) | Lid-driven cavity at Re = 100 | A moving wall; running to a steady state and knowing when it is reached; streamlines; comparison with the table of Ghia, Ghia and Shin (1982) on two grids |
+| [`N03_cylinder_wake.ipynb`](../../notebooks/N03_cylinder_wake.ipynb) | Cylinder in a channel at Re = 100 | Inlet and outlet; a body; drag and lift coefficients; the Strouhal number from the lift signal; the effect of the channel walls (blockage) and of the grid |
+| [`N04_scalars_convection.ipynb`](../../notebooks/N04_scalars_convection.ipynb) | Heated square cavity, Ra = 10³ to 10⁵ (air) | A scalar carried by the flow (advection and diffusion) against an exact solution; buoyancy (Boussinesq); Rayleigh and Prandtl numbers; the Nusselt number measured in two ways against de Vahl Davis (1983) |
+| [`N05_porous_media.ipynb`](../../notebooks/N05_porous_media.ipynb) | Flow between grains, and through a porous zone | Pore scale and the scale of many pores (REV); permeability and Darcy's law; the Forchheimer correction; the Brinkman layer at a wall against the exact profile |
+| [`N06_complex_geometry.ipynb`](../../notebooks/N06_complex_geometry.ipynb) | Cylinder in a channel at Re = 20, tilted ellipse, array of spheres | Polygons and STL files; bounce-back on a staircase and at the true position of the wall; drag, lift and torque against Schäfer and Turek (1996); a balance of forces as a test |
+| [`N07_refined_grids.ipynb`](../../notebooks/N07_refined_grids.ipynb) | The cylinder of N03 on block-refined grids | `refine=` on an ordinary `Simulation`; accuracy and cost against the uniform grid that is as fine at the body; where to put the refined region; two levels |
 
 Each notebook ends with a check cell: it asserts that the result agrees with
 the reference within a stated bound, so you know that your installation
 computes the same flow. Three exercises follow. Do N01 to N03 in order; N04 to
 N07 each add one topic and can be taken in any order.
+
+```{toctree}
+:hidden:
+
+../notebooks/N01_poiseuille_couette
+../notebooks/N02_lid_driven_cavity
+../notebooks/N03_cylinder_wake
+../notebooks/N04_scalars_convection
+../notebooks/N05_porous_media
+../notebooks/N06_complex_geometry
+../notebooks/N07_refined_grids
+```
 
 ## 4. Three numbers to watch
 

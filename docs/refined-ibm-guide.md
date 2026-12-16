@@ -530,14 +530,14 @@ short refined-vs-uniform force comparison).
 
 ```python
 import numpy as np
-import lattiflow
+import lattiflow as lf
 
 NX, NY, U, D0 = 256, 64, 0.06, 10.0          # level-0 grid, inflow, diameter (level-0 cells)
-sim = lattiflow.RefinedSolver((NX, NY), tau=0.518)   # level 0: nu = U D0 / Re = 0.006
+sim = lf.RefinedSolver((NX, NY), tau=0.518)          # level 0: nu = U D0 / Re = 0.006
 wall = sim.add_boundary("wall")
 inlet = sim.add_boundary("velocity", velocity=(U, 0))
 outlet = sim.add_boundary("pressure")
-cyl = sim.add_geometry(lattiflow.circle((60, 32.5), D0 / 2), method="ibm")
+cyl = sim.add_geometry(lf.circle((60, 32.5), D0 / 2), method="ibm")
 
 
 def geometry(x, y):                          # level-0 coordinates of cell centres

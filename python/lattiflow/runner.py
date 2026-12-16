@@ -5,15 +5,15 @@ A :class:`Runner` owns the loop of a :class:`~lattiflow.Solver`, a
 to do during the run are attached with a schedule each; the runner advances the
 solver in the largest pieces the schedules allow::
 
-    import lattiflow
+    import lattiflow as lf
     from lattiflow import runner
 
-    sim = lattiflow.Solver((200, 100), tau=0.8)
+    sim = lf.Solver((200, 100), tau=0.8)
     sim.body_force = (1e-6, 0)
 
     run = runner.Runner(sim, stop_step=5000)
     run.add_callback(lambda run: print(run.step, run.sim.mass()), runner.EverySteps(1000))
-    run.add_output(lattiflow.VtkSeries("out/flow"), runner.EverySteps(500))
+    run.add_output(lf.VtkSeries("out/flow"), runner.EverySteps(500))
     run.add_output(runner.NpzSeries("out/line", ["velocity"], index=(100,)), runner.EveryTime(250))
     run.add_checkpointer("out/state", runner.EveryWallTime(600))
     run.run(pickup=True)       # continues from out/state_*.chk if there is one

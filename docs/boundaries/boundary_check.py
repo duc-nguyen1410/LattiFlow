@@ -23,7 +23,7 @@ import pathlib
 
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 
 p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 p.add_argument("--device", default="cpu")
@@ -32,8 +32,8 @@ DEV = args.device
 
 
 def slab(bottom, top, H, collision="bgk", **kw):
-    s = lattiflow.Solver((4, H + 2), tau=0.8, device=DEV, precision="double",
-                         collision=collision)
+    s = lf.Solver((4, H + 2), tau=0.8, device=DEV, precision="double",
+                  collision=collision)
     b, t = s.add_boundary(bottom, **kw), s.add_boundary(top, **kw)
     ids = np.zeros(s.shape, np.uint8)
     ids[:, 0], ids[:, -1] = b, t
@@ -82,7 +82,7 @@ for collision in ("trt", "bgk"):
 
 # 3-4. inlet profile into a pressure outlet, varying amplitude ---------------------
 def duct(nx, H, inlet, outlet="pressure", side="wall", amplitude=1.0):
-    s = lattiflow.Solver((nx, H + 2), tau=0.8, device=DEV, precision="double")
+    s = lf.Solver((nx, H + 2), tau=0.8, device=DEV, precision="double")
     wall = s.add_boundary(side)
     inl = s.add_boundary("velocity", velocity=inlet, amplitude=amplitude)
     out = s.add_boundary(outlet)
@@ -154,7 +154,7 @@ for side, inlet in (("free_slip", (U, 0)), ("wall", par)):
 
 # 6. pressure inlet ------------------------------------------------------------
 nx, H = 64, 16
-s = lattiflow.Solver((nx, H + 2), tau=0.8, device=DEV, precision="double")
+s = lf.Solver((nx, H + 2), tau=0.8, device=DEV, precision="double")
 wall, pin, pout = (s.add_boundary("wall"), s.add_boundary("pressure", density=1.003),
                    s.add_boundary("pressure", density=1.0))
 ids = np.zeros(s.shape, np.uint8)
@@ -181,7 +181,7 @@ for name, kw, q in (("flux q = 2e-3", dict(scalar=2e-3, scalar_bc="flux"), 2e-3)
                     ("Robin h = 1, C_inf = 3", dict(scalar=3.0, scalar_bc="robin",
                                                     scalar_transfer=1.0),
                      1.0 * 2 / (1 + 1.0 * H / D))):
-    s = lattiflow.Solver((4, H + 2), tau=0.8, device=DEV, precision="double")
+    s = lf.Solver((4, H + 2), tau=0.8, device=DEV, precision="double")
     b, t = s.add_boundary("wall", **kw), s.add_boundary("wall", scalar=C1)
     ids = np.zeros(s.shape, np.uint8)
     ids[:, 0], ids[:, -1] = b, t

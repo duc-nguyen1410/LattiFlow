@@ -17,7 +17,7 @@ import time
 
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 
 p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 p.add_argument("--device", default="auto")
@@ -35,8 +35,8 @@ YC = H / 2 + 1 + 0.3             # slightly off-centre: sheds sooner
 
 def run(outlet_kind, L):
     nx = int(X0 + L * D) + 1
-    sim = lattiflow.Solver((nx, H + 2), tau=3 * nu + 0.5, device=args.device,
-                           precision=args.precision)
+    sim = lf.Solver((nx, H + 2), tau=3 * nu + 0.5, device=args.device,
+                    precision=args.precision)
     wall = sim.add_boundary("wall")
     inlet = sim.add_boundary("velocity", velocity=(U, 0))
     outlet = sim.add_boundary(outlet_kind)
@@ -45,7 +45,7 @@ def run(outlet_kind, L):
     ids[0, 1:-1] = inlet
     ids[-1, 1:-1] = outlet
     sim.geometry = ids
-    cyl = sim.add_geometry(lattiflow.circle((X0, YC), D / 2))
+    cyl = sim.add_geometry(lf.circle((X0, YC), D / 2))
     sim.set_uniform(1.0, (U, 0))
     every, t, fx, fy = 10, [], [], []
     t0 = time.perf_counter()

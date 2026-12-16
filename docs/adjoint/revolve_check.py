@@ -66,10 +66,10 @@ print("forward steps / N for N = 1000:",
 if "--solver" in sys.argv:
     import numpy as np
 
-    import lattiflow
+    import lattiflow as lf
     from lattiflow import adjoint as adj
 
-    s = lattiflow.Solver((16, 8), tau=0.7, device="cpu")
+    s = lf.Solver((16, 8), tau=0.7, device="cpu")
     g = np.zeros(s.shape, np.uint8)
     g[:, 0] = g[:, -1] = s.add_boundary("wall")
     s.geometry = g

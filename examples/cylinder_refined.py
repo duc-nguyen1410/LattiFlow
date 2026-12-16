@@ -52,7 +52,7 @@ import time
 
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 from progress import Progress
 
 p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -103,8 +103,8 @@ results = {}
 
 # ---- uniform fine grid (regular solver) -------------------------------------
 s = 2  # fine / coarse
-sim = lattiflow.Solver((NX * s, NY * s), tau=3 * nu0 * s + 0.5, device=args.device,
-                       precision=args.precision)
+sim = lf.Solver((NX * s, NY * s), tau=3 * nu0 * s + 0.5, device=args.device,
+                precision=args.precision)
 wall, cyl = sim.add_boundary("free_slip"), sim.add_boundary("wall")
 inlet = sim.add_boundary("velocity", velocity=(U, 0))
 outlet = sim.add_boundary("pressure")
@@ -126,7 +126,7 @@ results["uniform"] = dict(St=strouhal(np.array(t), np.array(v), 1.0, D0), u=np.m
                           amp=np.ptp(v) / U, cells=sim.num_cells, seconds=run_time)
 
 # ---- refined grid ------------------------------------------------------------
-ref = lattiflow.RefinedSolver((NX, NY), tau=tau0, device=args.device, precision=args.precision)
+ref = lf.RefinedSolver((NX, NY), tau=tau0, device=args.device, precision=args.precision)
 wall, cyl = ref.add_boundary("free_slip"), ref.add_boundary("wall")
 inlet = ref.add_boundary("velocity", velocity=(U, 0))
 outlet = ref.add_boundary("pressure")
@@ -147,7 +147,7 @@ ref.build(geometry=geometry(wall, inlet, outlet, cyl), refine=boxes)
 ref.set_uniform(1.0, (U, 0))
 M = 1  # sample the probe on the level-1 grid
 qx, qy = int(probe[0] * 2), int(probe[1] * 2)
-series = lattiflow.VtkSeries(args.vtk) if args.vtk else None
+series = lf.VtkSeries(args.vtk) if args.vtk else None
 t, u, v, run_time = [], [], [], 0.0
 frames = []                                    # level-1 velocity fields for --gif
 progress = Progress(args.steps // 50 * 50, "refined: ")

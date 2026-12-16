@@ -7,10 +7,10 @@ the same bits as a run that was not interrupted:
 
 ```python
 import numpy as np
-import lattiflow
+import lattiflow as lf
 
 def channel():                                 # the set-up, the same for both runs
-    sim = lattiflow.Solver((64, 34), tau=0.8)
+    sim = lf.Solver((64, 34), tau=0.8)
     ids = np.zeros(sim.shape, np.uint8)
     ids[:, 0] = ids[:, -1] = sim.add_boundary("wall")
     sim.geometry = ids
@@ -59,10 +59,10 @@ script is started again:
 
 ```python
 import numpy as np
-import lattiflow
+import lattiflow as lf
 from lattiflow import runner
 
-sim = lattiflow.Solver((64, 34), tau=0.8)      # the set-up, as above
+sim = lf.Solver((64, 34), tau=0.8)             # the set-up, as above
 ids = np.zeros(sim.shape, np.uint8)
 ids[:, 0] = ids[:, -1] = sim.add_boundary("wall")
 sim.geometry = ids

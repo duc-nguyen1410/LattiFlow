@@ -34,8 +34,8 @@ TAUS = (0.6, 0.8, MAGIC, 1.0, 1.5)
 
 
 def channel(H, tau, device="auto", umax=0.01):
-    import lattiflow
-    sim = lattiflow.Solver((2, H + 2), tau=tau, device=device)
+    import lattiflow as lf
+    sim = lf.Solver((2, H + 2), tau=tau, device=device)
     wall = sim.add_boundary("wall")
     ids = sim.geometry
     ids[:, 0] = ids[:, -1] = wall

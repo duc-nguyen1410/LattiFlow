@@ -16,7 +16,7 @@ import pathlib
 
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 
 p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 p.add_argument("--device", default="cpu")
@@ -25,7 +25,7 @@ args = p.parse_args()
 
 def pulse(kind):
     nx, x0, U, eps = 600, 400, 0.05, 1e-3
-    s = lattiflow.Solver((nx, 2), tau=0.6, device=args.device, precision="double")
+    s = lf.Solver((nx, 2), tau=0.6, device=args.device, precision="double")
     inlet, outlet = s.add_boundary("velocity", velocity=(U, 0)), s.add_boundary(kind)
     ids = np.zeros(s.shape, np.uint8)
     ids[0], ids[-1] = inlet, outlet
@@ -41,7 +41,7 @@ def pulse(kind):
 
 def couette(lid_kind):
     H, U, Fy = 32, 0.05, -6.25e-4
-    s = lattiflow.Solver((4, H + 2), tau=0.8, device=args.device, precision="double")
+    s = lf.Solver((4, H + 2), tau=0.8, device=args.device, precision="double")
     wall, lid = s.add_boundary("wall"), s.add_boundary(lid_kind, velocity=(U, 0))
     ids = np.zeros(s.shape, np.uint8)
     ids[:, 0], ids[:, -1] = wall, lid

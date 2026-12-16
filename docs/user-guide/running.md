@@ -8,12 +8,12 @@ is to be done, each with a **schedule**, and call `run()`:
 
 ```python
 import numpy as np
-import lattiflow
+import lattiflow as lf
 from lattiflow import runner
 
 # The set-up, in lattice units: a channel with a cylinder, Re = U D / nu = 60.
 nx, ny, D, U = 320, 82, 16, 0.05
-sim = lattiflow.Solver((nx, ny), tau=3 * (U * D / 60) + 0.5)
+sim = lf.Solver((nx, ny), tau=3 * (U * D / 60) + 0.5)
 wall = sim.add_boundary("wall")
 ids = np.zeros(sim.shape, np.uint8)
 ids[:, 0] = ids[:, -1] = wall
@@ -41,7 +41,7 @@ def watch(run):
 run.add_callback(watch, runner.EverySteps(1000))
 
 # Output: files for ParaView, and the velocity on the line y = 42 as NumPy files.
-run.add_output(lattiflow.VtkSeries("running_out/flow"), runner.EverySteps(1000))
+run.add_output(lf.VtkSeries("running_out/flow"), runner.EverySteps(1000))
 run.add_output(runner.NpzSeries("running_out/line", ["velocity"], index=(slice(None), 42)),
                runner.EveryTime(500))
 
@@ -251,11 +251,11 @@ pip install "lattiflow[io]"
 ```
 
 ```python
-import lattiflow
+import lattiflow as lf
 from lattiflow import runner
 
-sim = lattiflow.Simulation(size=(0.04, 0.02), length=0.02, cells=32, velocity=0.1,
-                           viscosity=1e-4, density=1000.0, periodic=(True, False))
+sim = lf.Simulation(size=(0.04, 0.02), ref_length=0.02, cells=32, ref_velocity=0.1,
+                    viscosity=1e-4, density=1000.0, periodic=(True, False))
 sim.set_body_force(acceleration=(0.1, 0.0))
 
 run = runner.Runner(sim, stop_time=1.0)
@@ -364,7 +364,7 @@ job with a time limit of two hours:
 
 ```python
 run = runner.Runner(sim, stop_step=2_000_000, wall_time_limit=110 * 60)
-run.add_output(lattiflow.VtkSeries("out/flow"), runner.EverySteps(20_000))
+run.add_output(lf.VtkSeries("out/flow"), runner.EverySteps(20_000))
 run.add_checkpointer("out/state", runner.EveryWallTime(30 * 60))
 run.run(pickup=True)
 print(run.stop_reason)          # "wall_time_limit": submit the job again; "stop_step": done
@@ -398,11 +398,11 @@ With a [`Simulation`](../units-guide.md) times are in seconds and the NumPy
 output in SI units:
 
 ```python
-import lattiflow
+import lattiflow as lf
 from lattiflow import runner
 
-sim = lattiflow.Simulation(size=(0.04, 0.02), length=0.02, cells=32, velocity=0.1,
-                           viscosity=1e-4, density=1000.0, periodic=(True, False))
+sim = lf.Simulation(size=(0.04, 0.02), ref_length=0.02, cells=32, ref_velocity=0.1,
+                    viscosity=1e-4, density=1000.0, periodic=(True, False))
 sim.set_body_force(acceleration=(0.1, 0.0))
 
 run = runner.Runner(sim, stop_time=1.0)                              # one second

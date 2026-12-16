@@ -11,10 +11,10 @@ Guide with derivations, validations and pitfalls: [docs/post-guide.md](../post-g
 
 ```python
 import numpy as np
-import lattiflow
+import lattiflow as lf
 
 n = 64
-sim = lattiflow.Solver((n, n), tau=0.8)                  # periodic box
+sim = lf.Solver((n, n), tau=0.8)                         # periodic box
 x, y = np.meshgrid(np.arange(n), np.arange(n), indexing="ij")
 k = 2 * np.pi / n
 sim.set_fields(np.ones((n, n)), 0.02 * np.stack([-np.cos(k * x) * np.sin(k * y),

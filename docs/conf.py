@@ -5,7 +5,9 @@ Build (see docs/README-site.md):
     sphinx-build -b html docs build/site
 """
 
+import base64
 import importlib.util
+import json
 import os
 import sys
 import tomllib
@@ -24,7 +26,8 @@ release = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["
 version = release
 
 github_url = "https://github.com/duc-nguyen1410/LattiFlow"
-github_branch = "main"  # branch that links to files of the repository point to
+# branch that links to files of the repository point to: main has only what is released
+github_branch = "development" if "dev" in release else "main"
 
 extensions = [
     "myst_parser",
@@ -114,11 +117,46 @@ def link_files_to_github(app, doctree):
             path = Path(os.path.normpath(ROOT / target))
         if not path.exists() or not path.is_relative_to(ROOT):
             continue
+        if path.suffix == ".ipynb":         # a notebook: its page on this site
+            uri = app.builder.get_relative_uri(app.env.docname, f"notebooks/{path.stem}")
+            node.replace_self(nodes.reference("", "", *node.children, refuri=uri))
+            continue
         kind = "tree" if path.is_dir() else "blob"
         uri = f"{github_url}/{kind}/{github_branch}/{path.relative_to(ROOT).as_posix()}"
         if fragment:
             uri += "#" + fragment
         node.replace_self(nodes.reference("", "", *node.children, refuri=uri))
+
+
+def write_notebook_pages(app):
+    """Write docs/notebooks/<name>.md for every notebook: its text, code and saved results.
+
+    The notebooks are not run here.
+    """
+    folder = DOCS / "notebooks"
+    folder.mkdir(exist_ok=True)
+    for notebook in sorted((ROOT / "notebooks").glob("*.ipynb")):
+        page = []
+        for cell in json.loads(notebook.read_text(encoding="utf-8"))["cells"]:
+            source = "".join(cell["source"])
+            if cell["cell_type"] == "markdown":
+                page.append(source)
+                continue
+            page.append(f"```python\n{source}\n```")
+            for output in cell["outputs"]:
+                if output["output_type"] == "stream":
+                    page.append(f"```text\n{''.join(output['text']).rstrip()}\n```")
+                elif "image/png" in output.get("data", {}):
+                    image = f"{notebook.stem}_{len(page)}.png"
+                    (folder / image).write_bytes(base64.b64decode("".join(output["data"]["image/png"])))
+                    page.append(f"![Figure drawn by the code above]({image})")
+        title, _, rest = page[0].partition("\n")
+        file = f"{github_branch}/notebooks/{notebook.name}"
+        note = (f"This page shows the notebook with its saved results. To run it yourself: "
+                f"[download]({github_url}/raw/{file}) or "
+                f"[open on GitHub]({github_url}/blob/{file}).")
+        page[0] = f"{title}\n\n:::{{note}}\n{note}\n:::\n{rest}"
+        (folder / f"{notebook.stem}.md").write_text("\n\n".join(page) + "\n", encoding="utf-8")
 
 
 def docstring_marks(app, what, name, obj, options, lines):
@@ -134,6 +172,7 @@ def docstring_marks(app, what, name, obj, options, lines):
 
 
 def setup(app):
+    app.connect("builder-inited", write_notebook_pages)
     # Before Sphinx collects the download links (priority 500).
     app.connect("doctree-read", link_files_to_github, priority=400)
     app.connect("autodoc-process-docstring", docstring_marks)

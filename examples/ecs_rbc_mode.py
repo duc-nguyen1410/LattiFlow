@@ -14,7 +14,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 from lattiflow import ecs
 
 p = argparse.ArgumentParser()
@@ -24,7 +24,7 @@ p.add_argument("--device", default="gpu")
 args = p.parse_args()
 H, nx, ny = args.H, 2 * args.H, args.H + 2
 
-s = lattiflow.Solver((nx, ny), tau=0.8, device=args.device, precision="double")
+s = lf.Solver((nx, ny), tau=0.8, device=args.device, precision="double")
 hot, cold = s.add_boundary("wall", scalar=1.0), s.add_boundary("wall", scalar=0.0)
 ids = np.zeros((nx, ny), np.uint8)
 ids[:, 0], ids[:, -1] = hot, cold

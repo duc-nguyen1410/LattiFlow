@@ -13,10 +13,10 @@ pip install lattiflow[viz]
 Matplotlib a plot stops with an error that names the command above.
 
 ```python
-import lattiflow
+import lattiflow as lf
 from lattiflow import geometry, viz
 
-sim = lattiflow.Solver((240, 80), tau=0.8)
+sim = lf.Solver((240, 80), tau=0.8)
 wall = sim.add_boundary("wall")
 inlet = sim.add_boundary("velocity", velocity=(0.01, 0.0))
 outlet = sim.add_boundary("pressure", density=1.0)

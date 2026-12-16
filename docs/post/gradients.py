@@ -76,11 +76,11 @@ def np_d2(f, fluid, axis, dx=1.0):
 
 
 def part_a(dev):
-    import lattiflow
+    import lattiflow as lf
     rng = np.random.default_rng(3)
     worst = 0.0
     for shape in ((24, 20), (12, 10, 9)):
-        sim = lattiflow.Solver(shape, tau=0.8, device=dev)
+        sim = lf.Solver(shape, tau=0.8, device=dev)
         w = sim.add_boundary("wall")
         ids = np.where(rng.random(shape) < 0.25, w, 0).astype(np.uint8)
         sim.geometry = ids
@@ -116,12 +116,12 @@ def part_a(dev):
 # (b) order of accuracy
 # ---------------------------------------------------------------------------
 def part_b(dev, Ns=(16, 32, 64, 128)):
-    import lattiflow
+    import lattiflow as lf
     rows = []
     for N in Ns:
         h = 1.0 / N
         # periodic: f = sin(2 pi x + 0.3) cos(4 pi y), cells at x = i h
-        sim = lattiflow.Solver((N, N), tau=0.8, device=dev)
+        sim = lf.Solver((N, N), tau=0.8, device=dev)
         x, y = np.indices((N, N)) * h
         f = np.sin(2 * np.pi * x + 0.3) * np.cos(4 * np.pi * y)
         fy = -4 * np.pi * np.sin(2 * np.pi * x + 0.3) * np.sin(4 * np.pi * y)
@@ -130,7 +130,7 @@ def part_b(dev, Ns=(16, 32, 64, 128)):
         e_per2 = np.abs(sim.laplacian(f, dx=h) - lap).max()
         # channel: fluid rows j = 1..N, walls at j = 0 and N + 1, wall surfaces at
         # y = 0 and 1 (half a cell outside); f = sin(2 pi x) exp(y)
-        sim = lattiflow.Solver((8, N + 2), tau=0.8, device=dev)
+        sim = lf.Solver((8, N + 2), tau=0.8, device=dev)
         wall = sim.add_boundary("wall")
         ids = np.zeros(sim.shape, np.uint8)
         ids[:, 0] = ids[:, -1] = wall
@@ -149,7 +149,7 @@ def part_b(dev, Ns=(16, 32, 64, 128)):
         e_int = np.abs(gy[:, rows_i] - fy[:, rows_i]).max()
         e_wall2 = np.abs(lp[:, rows_w] - f_y_only[:, rows_w]).max()
         # two-cell gap: fluid rows 1, 2 only; f = exp(y) with y = (j - 0.5) h
-        sim = lattiflow.Solver((8, 4), tau=0.8, device=dev)
+        sim = lf.Solver((8, 4), tau=0.8, device=dev)
         wall = sim.add_boundary("wall")
         ids = np.zeros(sim.shape, np.uint8)
         ids[:, 0] = ids[:, -1] = wall
@@ -173,11 +173,11 @@ def part_b(dev, Ns=(16, 32, 64, 128)):
 # (c) stream function
 # ---------------------------------------------------------------------------
 def part_c(dev):
-    import lattiflow
+    import lattiflow as lf
     errs = []
     for N in (16, 32, 64, 128):
         h = 2 * np.pi / N
-        sim = lattiflow.Solver((N, N), tau=0.8, device=dev)
+        sim = lf.Solver((N, N), tau=0.8, device=dev)
         x, y = np.indices((N, N)) * h
         u = np.stack([np.sin(x) * np.cos(y), -np.cos(x) * np.sin(y)])   # psi = sin x sin y
         psi = sim.derived("stream_function", u, dx=h)
@@ -191,11 +191,11 @@ def part_c(dev):
 # (d) Poiseuille: wall shear and strain rate (fd, moments)
 # ---------------------------------------------------------------------------
 def part_d(dev, H=16):
-    import lattiflow
+    import lattiflow as lf
     worst, diag = 0.0, {}
     for coll, tau, g in (("bgk", 0.8, 1e-6), ("bgk", 0.8, 5e-7), ("bgk", 1.0, 1e-6),
                          ("trt", 0.8, 1e-6), ("mrt", 0.8, 1e-6)):
-        sim = lattiflow.Solver((4, H + 2), tau=tau, device=dev, collision=coll)
+        sim = lf.Solver((4, H + 2), tau=tau, device=dev, collision=coll)
         wall = sim.add_boundary("wall")
         ids = np.zeros(sim.shape, np.uint8)
         ids[:, 0] = ids[:, -1] = wall
@@ -253,10 +253,10 @@ def np_strain_moments(f_post, tau):
 
 
 def part_e_numpy(dev, N=32, tau=0.8, U=0.02):
-    import lattiflow
+    import lattiflow as lf
     k = 2 * np.pi / N
     x, y = np.indices((N, N))
-    sim = lattiflow.Solver((N, N), tau=tau, device=dev)
+    sim = lf.Solver((N, N), tau=tau, device=dev)
     sim.set_fields(np.ones((N, N)), U * np.stack([-np.cos(k * x) * np.sin(k * y),
                                                   np.sin(k * x) * np.cos(k * y)]))
     sim.run(50)
@@ -272,7 +272,7 @@ def part_e_numpy(dev, N=32, tau=0.8, U=0.02):
 
 
 def part_e(dev, Ns=(16, 32, 64, 128), tau=0.8, ma=0.05):
-    import lattiflow
+    import lattiflow as lf
     rows = []
     for N in Ns:
         U = ma / np.sqrt(3) * 16 / N             # diffusive scaling: U ~ 1/N
@@ -281,7 +281,7 @@ def part_e(dev, Ns=(16, 32, 64, 128), tau=0.8, ma=0.05):
         x, y = np.indices((N, N))
         phi = np.stack([-np.cos(k * x) * np.sin(k * y), np.sin(k * x) * np.cos(k * y)])
         rho = 1 - 0.75 * U * U * (np.cos(2 * k * x) + np.cos(2 * k * y))   # TG pressure
-        sim = lattiflow.Solver((N, N), tau=tau, device=dev)
+        sim = lf.Solver((N, N), tau=tau, device=dev)
         sim.set_fields(rho, U * phi)
         sim.run(int(round(0.5 / (2 * nu * k * k))))   # amplitude down to exp(-1/2)
         S0 = spectral_strain(sim.velocity())          # exact gradient of the grid field, step t
@@ -356,8 +356,8 @@ def plot():
 
 
 def main():
-    import lattiflow
-    lattiflow.initialize(num_threads=4)
+    import lattiflow as lf
+    lf.initialize(num_threads=4)
     dev = device()
     print(f"device {dev}")
     print("(a) code against NumPy stencils")

@@ -173,7 +173,7 @@ component).
 ### 2.2 The usual layers: `sponge_ramp`
 
 ```python
-rate = lattiflow.sponge_ramp(sim.shape, {"x+": 60, "y-": 30, "y+": 30}, rate=0.02)
+rate = lf.sponge_ramp(sim.shape, {"x+": 60, "y-": 30, "y+": 30}, rate=0.02)
 ```
 
 builds layers next to the named faces (`x-`, `x+`, `y-`, `y+`, `z-`, `z+`)
@@ -426,12 +426,12 @@ noted; the tests run the same cases on the GPU when the build has one.
 Call them after `build()`.
 
 ```python
-sim = lattiflow.RefinedSolver((128, 32), tau=0.8)
+sim = lf.RefinedSolver((128, 32), tau=0.8)
 T = sim.add_scalar(0.05)
 sim.build(refine=[((64, 0), (112, 16), 1)])
 sim.set_scalar_source(T, rate=1e-5, velocity=(0, -gamma),
                       field=lambda x, y: q0 * np.exp(-((x - 88)**2 + (y - 8)**2) / 32))
-rate = lattiflow.sponge_ramp(sim.shape, {"x+": 32}, rate=0.05)   # array on the level-0 grid
+rate = lf.sponge_ramp(sim.shape, {"x+": 32}, rate=0.05)          # array on the level-0 grid
 sim.set_sponge(rate, velocity=(0, 0), scalars=[0.0])
 ```
 

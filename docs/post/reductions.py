@@ -33,10 +33,10 @@ PNG = HERE / "reductions.png"
 
 
 def part_a(dev):
-    import lattiflow
+    import lattiflow as lf
     rng = np.random.default_rng(11)
     shape = (20, 16, 12)
-    sim = lattiflow.Solver(shape, tau=0.8, device=dev)
+    sim = lf.Solver(shape, tau=0.8, device=dev)
     wall = sim.add_boundary("wall")
     zone = sim.add_porous(0.5, 10.0)
     ids = np.zeros(shape, np.uint8)
@@ -88,9 +88,9 @@ def part_a(dev):
 
 
 def part_b(dev):
-    import lattiflow
+    import lattiflow as lf
     n = 1024
-    sim = lattiflow.Solver((n, n), tau=0.8, device=dev, precision="single")
+    sim = lf.Solver((n, n), tau=0.8, device=dev, precision="single")
     rng = np.random.default_rng(2)
     r32 = (1 + 1e-3 * rng.standard_normal((n, n))).astype(np.float32)
     exact = r32.astype(np.float64).sum()            # float64 sum of the float32 values
@@ -104,10 +104,10 @@ def part_b(dev):
 
 
 def part_c(dev):
-    import lattiflow
+    import lattiflow as lf
     rng = np.random.default_rng(5)
     N = 24
-    sim = lattiflow.Solver((N, N, N), tau=0.7, device=dev)
+    sim = lf.Solver((N, N, N), tau=0.7, device=dev)
     u = rng.standard_normal((3, N, N, N))
     sim.set_fields(np.ones((N, N, N)), 0.01 * u)
     nu = sim.viscosity
@@ -125,10 +125,10 @@ def part_c(dev):
 
 
 def taylor_green(dev, N, Re, U):
-    import lattiflow
+    import lattiflow as lf
     L = N / (2 * np.pi)
     nu = U * L / Re
-    sim = lattiflow.Solver((N, N, N), tau=3 * nu + 0.5, device=dev)
+    sim = lf.Solver((N, N, N), tau=3 * nu + 0.5, device=dev)
     x, y, z = np.indices((N, N, N)) / L
     u = U * np.stack([np.sin(x) * np.cos(y) * np.cos(z), -np.cos(x) * np.sin(y) * np.cos(z),
                       np.zeros_like(x)])
@@ -238,8 +238,8 @@ def plot():
 
 
 def main():
-    import lattiflow
-    lattiflow.initialize(num_threads=4)
+    import lattiflow as lf
+    lf.initialize(num_threads=4)
     dev = device()
     print(f"device {dev}")
     print("(a) reductions against NumPy")

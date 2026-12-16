@@ -50,10 +50,10 @@ def exact(N, U, nu, t, D):
 
 def run(N, tau, U, lattice="D2Q9", device="auto", precision="double", samples=20):
     """Times, amplitudes, final relative L2 error, solver; one e-folding time."""
-    import lattiflow
+    import lattiflow as lf
     D = 2 if lattice == "D2Q9" else 3
     shape = (N, N) if D == 2 else (N, N, 1)
-    sim = lattiflow.Solver(shape, lattice=lattice, tau=tau, device=device, precision=precision)
+    sim = lf.Solver(shape, lattice=lattice, tau=tau, device=device, precision=precision)
     nu = sim.viscosity
     k = 2 * math.pi / N
     t_end = max(samples, int(round(1 / (2 * nu * k * k))))

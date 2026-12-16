@@ -900,7 +900,7 @@ The file layout and the list of what is saved are in
 and uses every part of this guide:
 
 ```python
-sim = lattiflow.Solver((N, N), tau=3 * nu + 0.5)
+sim = lf.Solver((N, N), tau=3 * nu + 0.5)
 ...
 ts = sim.monitor(energy=sim.kinetic_energy, enstrophy=sim.enstrophy,
                  wmax=lambda: sim.max("vorticity")[0])

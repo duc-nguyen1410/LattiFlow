@@ -19,7 +19,7 @@ import pathlib
 
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 from lattiflow import ecs
 
 p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -30,7 +30,7 @@ args = p.parse_args()
 kind = "velocity" if args.old else "wall"
 
 U, T, H = 0.01, 101, 16
-s = lattiflow.Solver((2 * H, H + 2), tau=0.8, device=args.device, precision="double")
+s = lf.Solver((2 * H, H + 2), tau=0.8, device=args.device, precision="double")
 hot = s.add_boundary(kind, velocity=(U, 0.0), scalar=1.0)
 cold = s.add_boundary(kind, velocity=(U, 0.0), scalar=0.0)
 ids = np.zeros((2 * H, H + 2), np.uint8)

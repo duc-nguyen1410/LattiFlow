@@ -57,12 +57,15 @@ of the method, which the choice of the time step takes care of
 
 ## Terms of a scalar equation
 
+Give each scalar a name: `sim.add_scalar(kappa, name="T")`. Every call that takes a
+scalar takes the name, and `sim["T"]` is the field.
+
 | Term | Call | Coefficient |
 |---|---|---|
 | diffusion $\kappa\nabla^2 C$ | `sim.add_scalar(kappa)` | $\kappa$ |
-| source $q$, uniform or per cell | `sim.add_scalar(kappa, source=q)`; `sim.set_scalar_source(i, ...)` changes it during a run | scalar unit per time |
+| source $q$, uniform or per cell | `sim.add_scalar(kappa, source=q)`; `sim.set_scalar_source("T", ...)` changes it during a run | scalar unit per time |
 | background gradient: $C = \mathbf{G}\cdot\mathbf{x} + C'$, solved for $C'$ | `sim.add_scalar(kappa, background_gradient=(Gx, Gy))` | $\mathbf{G}$ |
-| sponge $-\sigma\,(C - C_t)$ | `sim.set_sponge(rate, scalars=[Ct])` | the same $\sigma(\mathbf{x})$ as for the velocity |
+| sponge $-\sigma\,(C - C_t)$ | `sim.set_sponge(rate, scalars={"T": Tt})` | the same $\sigma(\mathbf{x})$ as for the velocity |
 
 **Drag or sponge?** Both slow the flow. A *drag* is part of your equations and
 acts in the whole domain. A *sponge* is not part of them: it is a layer next to an
@@ -90,7 +93,7 @@ says so.
 |---|---|
 | no slip | `sim.set_boundary("y-", "wall")` |
 | moving wall | `sim.set_boundary("y+", "wall", velocity=(U, 0))` |
-| free slip, no flow through | `sim.set_boundary("y-", "free_slip")` |
+| stress-free wall (free slip, symmetry plane), no flow through | `sim.set_boundary("y-", "free_slip")`; `"stress_free"` and `"symmetry"` are other names for it |
 | slip length | `sim.set_boundary("y-", "partial_slip", slip_length=b)` |
 | given velocity (inlet) | `sim.set_boundary("x-", "velocity", velocity=(U, 0))` |
 | given pressure | `sim.set_boundary("x+", "pressure", pressure=0.0)` |
@@ -99,7 +102,7 @@ says so.
 | scalar: given flux | `scalar=q, scalar_bc="flux"` |
 | scalar: exchange with the surroundings | `scalar=C_out, scalar_bc="robin", scalar_transfer=h` |
 
-With several scalars, `scalar` has one entry per scalar: `scalar=[1.0, 0.0]`. All
+With several scalars, give the values by name: `scalar={"T": 1.0, "S": 0.0}`. All
 kinds and their accuracy: [boundary catalogue](../boundaries/boundary-guide.md).
 Bodies in the flow: [bodies](bodies.md).
 
@@ -108,10 +111,18 @@ Bodies in the flow: [bodies](bodies.md).
 | Start | Call |
 |---|---|
 | velocity | `sim.set_velocity(...)`: a vector, an array or a function of position |
-| scalar | `sim.set_scalar(values, i)`; `initial=` of `add_scalar` for a constant |
+| scalar | `sim.set_scalar(values, "T")`; `initial=` of `add_scalar` for a constant |
 | small random noise | `sim.add_noise(velocity=1e-3, scalars=1e-3)` |
 
 Set forces, drag and rotation before the initial state.
+
+## Results
+
+| Field | Call |
+|---|---|
+| velocity, pressure, density | `sim["u"]`, `sim["p"]`, `sim["rho"]` |
+| scalar added with `name="T"` | `sim["T"]` |
+| on a level of a refined grid, or with the background added | `sim.velocity(level=0)`, `sim.scalar("T", total=True)` |
 
 ## An example: your equations, then the script
 
@@ -126,21 +137,21 @@ $$
 with $T = 0$ and $\mathbf{u} = 0$ at $y = 0$ and $y = 1$, periodic in $x$.
 
 ```python
-import lattiflow
+import lattiflow as lf
 
 nu, kappa = 0.004, 0.004          # viscosity and diffusivity
 r = 0.05                          # friction
 q = 0.02                          # heating
 
-sim = lattiflow.Simulation((2.0, 1.0), length=1.0, cells=48, velocity=0.5,
-                           viscosity=nu, density=1.0, periodic=(True, False))
-T = sim.add_scalar(kappa, buoyancy=(0, 1), source=q)      # kappa lap T + q,  and T e_y
-sim.set_drag(r)                                           # - r u
-sim.set_boundary("y-", "wall", scalar=0.0)
-sim.set_boundary("y+", "wall", scalar=0.0)
+sim = lf.Simulation((2.0, 1.0), ref_length=1.0, cells=48, ref_velocity=0.5,
+                    viscosity=nu, density=1.0, periodic=(True, False))
+sim.add_scalar(kappa, buoyancy=(0, 1), source=q, name="T")    # kappa lap T + q,  and T e_y
+sim.set_drag(r)                                               # - r u
+sim.set_boundary("y-", "wall", scalar={"T": 0.0})
+sim.set_boundary("y+", "wall", scalar={"T": 0.0})
 sim.add_noise(scalars=1e-3)
 sim.run(time=60.0)
-print(f"highest temperature {sim.scalar(T).max():.3f}; without flow q / (8 kappa) = {q / (8 * kappa):.3f}")
+print(f"highest temperature {sim['T'].max():.3f}; without flow q / (8 kappa) = {q / (8 * kappa):.3f}")
 ```
 
 ## What is not available

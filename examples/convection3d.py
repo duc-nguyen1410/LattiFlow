@@ -23,7 +23,7 @@ import time
 
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 from progress import Progress, run
 from render3d import render_volume, to_uint8
 
@@ -59,8 +59,8 @@ else:
 
 nx = ny = 2 * H
 nz = H + 2
-sim = lattiflow.Solver((nx, ny, nz), lattice="D3Q19", tau=3 * nu + 0.5, device=args.device,
-                       precision=args.precision)
+sim = lf.Solver((nx, ny, nz), lattice="D3Q19", tau=3 * nu + 0.5, device=args.device,
+                precision=args.precision)
 print(sim, title)
 bottom = sim.add_boundary("wall", scalar=[s[2] for s in scalars])
 top = sim.add_boundary("wall", scalar=[s[3] for s in scalars])

@@ -932,7 +932,7 @@ run for this guide; the output is shown.
 a dye from the inlet and heat from a warm wall in one channel:
 
 ```python
-sim = lattiflow.Solver((nx, H + 2), tau=0.8)                    # D2Q9 flow; scalars use D2Q5
+sim = lf.Solver((nx, H + 2), tau=0.8)                           # D2Q9 flow; scalars use D2Q5
 dye = sim.add_scalar(diffusivity=0.01)                          # scalar 0
 heat = sim.add_scalar(diffusivity=0.05)                         # scalar 1
 inlet = sim.add_boundary("velocity", velocity=(U, 0), scalar=[1.0, 0.0])   # dye 1, cold
@@ -959,7 +959,7 @@ Rayleigh–Bénard at Ra = 10⁴ with the parameters of §4.3:
 
 ```python
 p = lattice_parameters(Ra, Pr, H, U=0.1)                        # from units.py
-sim = lattiflow.Solver((2 * H, H + 2), tau=p["tau"])
+sim = lf.Solver((2 * H, H + 2), tau=p["tau"])
 hot = sim.add_boundary("wall", scalar=1.0)                      # bottom wall, T = 1
 cold = sim.add_boundary("wall", scalar=0.0)                     # top wall, T = 0
 ...
@@ -985,7 +985,7 @@ are those of §4.4.
 porous block in a channel with a dye:
 
 ```python
-sim = lattiflow.Solver((nx, H + 2), tau=0.8, collision="trt")   # TRT: walls exact for any tau
+sim = lf.Solver((nx, H + 2), tau=0.8, collision="trt")          # TRT: walls exact for any tau
 block = sim.add_porous(porosity=0.4, permeability=2.0)          # K in cells^2; Ergun F_eps
 ids[80:120, 1:-1] = block                                        # cells stay fluid
 sim.geometry = ids

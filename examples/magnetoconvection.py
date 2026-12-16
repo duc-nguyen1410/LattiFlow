@@ -43,7 +43,7 @@ import argparse
 
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 from lattiflow import runner
 
 p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -67,12 +67,12 @@ nu = (Pr / Ra) ** 0.5            # viscosity: the coefficient in front of lap u
 kappa = (Ra * Pr) ** -0.5        # diffusivity: the coefficient in front of lap T
 drag = Q * nu                    # the coefficient in front of -u_x e_x
 
-sim = lattiflow.Simulation((args.length, 1.0), length=1.0, cells=args.cells,
-                           velocity=args.velocity, viscosity=nu, density=1.0,
-                           periodic=(True, False),          # periodic in x, walls in y
-                           device=args.device, precision=args.precision)
+sim = lf.Simulation((args.length, 1.0), ref_length=1.0, cells=args.cells,
+                    ref_velocity=args.velocity, viscosity=nu, density=1.0,
+                    periodic=(True, False),          # periodic in x, walls in y
+                    device=args.device, precision=args.precision)
 # T = 1 - y + T': the solver carries T', with the buoyancy T' e_y.
-T = sim.add_scalar(kappa, buoyancy=(0.0, 1.0), background_gradient=(0.0, -1.0))
+sim.add_scalar(kappa, buoyancy=(0.0, 1.0), background_gradient=(0.0, -1.0), name="T")
 sim.set_boundary("y-", "free_slip", scalar=0.0)             # T' = 0: T = 1, hot bottom
 sim.set_boundary("y+", "free_slip", scalar=0.0)             # T' = 0: T = 0, cold top
 if Q > 0:
@@ -100,11 +100,11 @@ print(f"Magnetoconvection, Ra = {Ra:g}, Q = {Q:g}, Pr = {Pr:g}: Ra / Ra_c = {Ra 
 
 # Start: weak rolls.
 x, y = np.meshgrid(*sim.coordinates(), indexing="ij")
-sim.set_scalar(1e-5 * np.sin(np.pi * y) * np.cos(k * x), T)
+sim.set_scalar(1e-5 * np.sin(np.pi * y) * np.cos(k * x), "T")
 
 
 def temperature():
-    return 1.0 + sim.scalar(T, total=True)                  # total=True adds the background -y
+    return 1.0 + sim.scalar("T", total=True)                  # total=True adds the background -y
 
 
 t, speed, nu_t, re_t = [], [], [], []
@@ -114,7 +114,7 @@ def record(run):
     v = sim.velocity()
     t.append(sim.time)
     speed.append(np.sqrt((v[1] ** 2).mean()))
-    nu_t.append(1.0 + (v[1] * sim.scalar(T)).mean() / kappa)
+    nu_t.append(1.0 + (v[1] * sim["T"]).mean() / kappa)
     re_t.append(np.sqrt((v ** 2).sum(axis=0).mean()) / nu)
 
 
@@ -148,8 +148,8 @@ except ImportError:
     print("matplotlib not installed; skipping the picture")
 else:
     fig, axes = plt.subplots(2, 1, figsize=(10, 5.8), sharex=True, constrained_layout=True)
-    top = abs(sim.scalar(T)).max()
-    for ax, field, low, high, label in [(axes[0], sim.scalar(T), -top, top, "perturbation T'"),
+    top = abs(sim["T"]).max()
+    for ax, field, low, high, label in [(axes[0], sim["T"], -top, top, "perturbation T'"),
                                         (axes[1], temperature(), 0, 1, "temperature T")]:
         im = ax.imshow(field.T, origin="lower", cmap="RdBu_r", vmin=low, vmax=high,
                        extent=(0, args.length, 0, 1))

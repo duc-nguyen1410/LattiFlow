@@ -23,7 +23,7 @@ import pathlib
 
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 
 p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 p.add_argument("--device", default="auto")
@@ -34,7 +34,7 @@ rows = []
 def pulse(lattice, kind):
     nx, x0, U, eps, sigma = 600, 400, 0.05, 1e-3, 8.0
     shape = (nx, 2) if lattice == "D2Q9" else (nx, 2, 2)
-    s = lattiflow.Solver(shape, lattice=lattice, tau=0.6, device=args.device, precision="double")
+    s = lf.Solver(shape, lattice=lattice, tau=0.6, device=args.device, precision="double")
     inlet = s.add_boundary("velocity", velocity=(U, 0, 0)[: len(shape)])
     outlet = s.add_boundary(kind)
     ids = np.zeros(shape, np.uint8)
@@ -52,7 +52,7 @@ def pulse(lattice, kind):
 def vortex(kind, nx=400, times=(1800, 2100, 2400, 2700)):
     """Fields in x < 380 at the given times while a vortex crosses the outlet at x = nx - 1."""
     ny, U, R, umax, x0 = 200, 0.05, 10.0, 0.01, 300
-    s = lattiflow.Solver((nx, ny), tau=0.56, device=args.device, precision="double")
+    s = lf.Solver((nx, ny), tau=0.56, device=args.device, precision="double")
     inlet = s.add_boundary("velocity", velocity=(U, 0))
     outlet = s.add_boundary(kind)
     ids = np.zeros(s.shape, np.uint8)

@@ -29,17 +29,17 @@ discs in a channel, and a solid cylinder behind them:
 
 ```python
 import numpy as np
-import lattiflow
+import lattiflow as lf
 
-sim = lattiflow.Solver((240, 80), tau=0.8)
+sim = lf.Solver((240, 80), tau=0.8)
 wall = sim.add_boundary("wall")
 ids = np.zeros(sim.shape, np.uint8)
 ids[:, [0, -1]] = wall
 sim.geometry = ids                                      # boundary cells first
 
-loose = sim.add_geometry(lattiflow.circle((60, 40), 15.0), porosity=0.8, permeability=50.0)
-dense = sim.add_geometry(lattiflow.circle((120, 40), 15.0), porosity=0.4, permeability=2.0)
-cyl = sim.add_geometry(lattiflow.circle((190, 40), 8.0))   # no porosity: a solid body
+loose = sim.add_geometry(lf.circle((60, 40), 15.0), porosity=0.8, permeability=50.0)
+dense = sim.add_geometry(lf.circle((120, 40), 15.0), porosity=0.4, permeability=2.0)
+cyl = sim.add_geometry(lf.circle((190, 40), 8.0))          # no porosity: a solid body
 
 sim.body_force = (1e-6, 0.0)
 sim.run(2000)

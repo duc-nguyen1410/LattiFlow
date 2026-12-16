@@ -108,10 +108,10 @@ def rel(a, b):
 
 
 def part_a(dev):
-    import lattiflow
+    import lattiflow as lf
     rng = np.random.default_rng(7)
     shape = (14, 12, 10)
-    sim = lattiflow.Solver(shape, tau=0.8, device=dev)
+    sim = lf.Solver(shape, tau=0.8, device=dev)
     w = sim.add_boundary("wall")
     ids = np.where(rng.random(shape) < 0.15, w, 0).astype(np.uint8)
     sim.geometry = ids
@@ -135,7 +135,7 @@ def part_a(dev):
           f"(a) 3D criteria = NumPy formulas: max rel. diff {max(errs.values()):.1e} "
           "(Liutex: eigenvectors of nearly defective G lose digits)")
     # 2D
-    sim2 = lattiflow.Solver((20, 18), tau=0.8, device=dev)
+    sim2 = lf.Solver((20, 18), tau=0.8, device=dev)
     u2 = rng.standard_normal((2, 20, 18))
     G2 = sim2.grad(u2)
     a, b, c, d = G2[0, 0], G2[0, 1], G2[1, 0], G2[1, 1]
@@ -182,11 +182,11 @@ def burgers(N, nz=12, a=0.2, gamma=6.0, delta=1.0, L=8.0):
 
 
 def part_b(dev):
-    import lattiflow
+    import lattiflow as lf
     rows = []
     for N in (32, 64, 128):
         u, G, h, r, R_exact = burgers(N)
-        sim = lattiflow.Solver(u.shape[1:], tau=0.8, device=dev)
+        sim = lf.Solver(u.shape[1:], tau=0.8, device=dev)
         inner = (slice(3, -3), slice(3, -3), slice(3, -3))   # away from the non-periodic edges
         core = (r < 0.8)[inner]                               # R smooth (min = u_theta / r there)
         e = {"q": rel(sim.q_criterion(u, dx=h)[inner], np_q(G)[inner]),
@@ -209,10 +209,10 @@ def part_b(dev):
 # (c) 3D Taylor-Green
 # ---------------------------------------------------------------------------
 def part_c(dev, N=96, Re=400.0, U=0.05, t_star=7.0):
-    import lattiflow
+    import lattiflow as lf
     L = N / (2 * np.pi)
     nu = U * L / Re
-    sim = lattiflow.Solver((N, N, N), tau=3 * nu + 0.5, device=dev, collision="trt")
+    sim = lf.Solver((N, N, N), tau=3 * nu + 0.5, device=dev, collision="trt")
     x, y, z = np.indices((N, N, N)) / L
     u = U * np.stack([np.sin(x) * np.cos(y) * np.cos(z), -np.cos(x) * np.sin(y) * np.cos(z),
                       np.zeros_like(x)])
@@ -257,8 +257,8 @@ def part_c(dev, N=96, Re=400.0, U=0.05, t_star=7.0):
 # (d) 2D identities
 # ---------------------------------------------------------------------------
 def part_d(dev, N=64):
-    import lattiflow
-    sim = lattiflow.Solver((N, N), tau=0.8, device=dev)
+    import lattiflow as lf
+    sim = lf.Solver((N, N), tau=0.8, device=dev)
     k = 2 * np.pi / N
     x, y = np.indices((N, N)) * k
     # discretely divergence-free: u = D_y psi, v = -D_x psi with the code's own central
@@ -316,8 +316,8 @@ def plot():
 
 
 def main():
-    import lattiflow
-    lattiflow.initialize(num_threads=4)
+    import lattiflow as lf
+    lf.initialize(num_threads=4)
     dev = device()
     print(f"device {dev}")
     print("(a) code against NumPy formulas")

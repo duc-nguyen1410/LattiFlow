@@ -59,7 +59,7 @@ import math
 
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 from lattiflow import runner
 
 p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -81,12 +81,12 @@ kappa = nu / args.prandtl                # diffusivity of the buoyancy
 # The length 2 sqrt(2) pi, rounded to whole blocks of 16 cells (a refined grid is made of blocks).
 length = 16 * max(1, round(args.waves * 2 * math.sqrt(2) * math.pi * args.cells / 16)) / args.cells
 
-sim = lattiflow.Simulation(x=(0, length), y=(-10, 10), length=1.0, cells=args.cells, velocity=1.0,
-                           viscosity=nu, density=1.0, periodic=(True, False),
-                           refine=[((0, -h), (length, h), n + 1) for n, h in enumerate(args.band)],
-                           background_velocity=lambda x, z: (np.tanh(z), 0.0),
-                           device=args.device, precision=args.precision)
-b = sim.add_scalar(kappa, buoyancy=(0.0, args.richardson), background_gradient=(0.0, 1.0))
+sim = lf.Simulation(x=(0, length), y=(-10, 10), ref_length=1.0, cells=args.cells, ref_velocity=1.0,
+                    viscosity=nu, density=1.0, periodic=(True, False),
+                    refine=[((0, -h), (length, h), n + 1) for n, h in enumerate(args.band)],
+                    background_velocity=lambda x, z: (np.tanh(z), 0.0),
+                    device=args.device, precision=args.precision)
+sim.add_scalar(kappa, buoyancy=(0.0, args.richardson), background_gradient=(0.0, 1.0), name="b")
 sim.set_boundary("y-", "free_slip")
 sim.set_boundary("y+", "free_slip")
 
@@ -127,9 +127,9 @@ def energy(run):
 
 def fields():
     """Total buoyancy and vorticity du/dz - dw/dx."""
-    u, w = sim.velocity()
+    u, w = sim["u"]
     h = sim.cell_size()
-    return sim.scalar(b, total=True), np.gradient(u, h, axis=1) - np.gradient(w, h, axis=0)
+    return sim.scalar("b", total=True), np.gradient(u, h, axis=1) - np.gradient(w, h, axis=0)
 
 
 run = runner.Runner(sim, stop_time=args.time)                # prints the progress lines

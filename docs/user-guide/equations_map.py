@@ -135,11 +135,11 @@ s = equation(y, [
     (r"$\kappa\nabla^2 C$", "scalar"), ("$+$", None), (r"$q$", "scalar"), ("$-$", None),
     (r"$\mathbf{G}\cdot\mathbf{u}$", "scalar"), ("$-$", None), (r"$\sigma(C-C_t)$", "sponge")], 1.2, 10.8)
 up, dn = y + 0.33, y - 0.33
-box(4.35, 2.62, "scalar", "diffusion", "add_scalar(kappa)", to=(s[2], up))
+box(4.35, 2.62, "scalar", "diffusion", 'add_scalar(kappa, name="T")', to=(s[2], up))
 box(8.40, 2.62, "scalar", "background gradient", "add_scalar(kappa, background_gradient=G)",
     to=(s[6], up))
 box(4.90, 0.65, "scalar", "source", "add_scalar(kappa, source=q)", to=(s[4], dn))
-box(9.60, 0.65, "sponge", "sponge layer", "set_sponge(rate, scalars=[Ct])", to=(s[8], dn))
+box(9.60, 0.65, "sponge", "sponge layer", 'set_sponge(rate, scalars={"T": Tt})', to=(s[8], dn))
 
 save("equations_map.png")
 

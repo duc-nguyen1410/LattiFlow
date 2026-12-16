@@ -26,9 +26,9 @@ TIMES = list(range(60, 241, 20))
 
 
 def pulse(lattice, device):
-    import lattiflow
+    import lattiflow as lf
     shape = (NX, 1) if lattice == "D2Q9" else (NX, 1, 1)
-    sim = lattiflow.Solver(shape, lattice=lattice, tau=TAU, device=device)
+    sim = lf.Solver(shape, lattice=lattice, tau=TAU, device=device)
     x = np.arange(NX, dtype=float)
     rho = 1 + AMP * np.exp(-((x - X0) ** 2) / (2 * SIG ** 2))
     D = len(shape)

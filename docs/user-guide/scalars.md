@@ -13,6 +13,10 @@ sim.run(1000)
 c = sim.scalar()                                 # NumPy, shape sim.shape
 ```
 
+This is the interface in lattice units. With `Simulation` the coefficients are in your
+own units and the scalars have names: `add_scalar(kappa, name="T")`, then `sim["T"]`
+([physical units](../units-guide.md), [equations and their terms](equations.md)).
+
 Guide with derivations, validations and pitfalls: [docs/scalar-porous-guide.md](../scalar-porous-guide.md).
 
 Each scalar solves ∂C/∂t + ∇·(C u) = D ∇²C, carried by the flow. Per
@@ -33,7 +37,7 @@ sim.set_scalar_source(0, rate=1e-5)                    # dC/dt = ... + 1e-5 (per
 sim.set_scalar_source(0, velocity=(0, -gamma))         # ... - gamma * v: a background gradient gamma in y
 sim.set_scalar_source(0, field=q)                      # ... + q(x), array of shape sim.shape
 
-rate = lattiflow.sponge_ramp(sim.shape, {"x+": 60, "y-": 30, "y+": 30}, rate=0.02)
+rate = lf.sponge_ramp(sim.shape, {"x+": 60, "y-": 30, "y+": 30}, rate=0.02)
 sim.set_sponge(rate, velocity=(U, 0), scalars=[0.0])   # relax u to (U, 0) and scalar 0 to 0 in the layers
 ```
 

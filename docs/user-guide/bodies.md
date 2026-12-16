@@ -1,12 +1,12 @@
 # Bodies: STL files, polygons, moving and spring-mounted bodies
 
 ```python
-sim = lattiflow.Solver((400, 160, 160), device="gpu", precision="single")   # D3Q19
+sim = lf.Solver((400, 160, 160), device="gpu", precision="single")          # D3Q19
 car = sim.add_geometry("car.stl", scale=50.0, offset=(80, 30, 0))     # x_lattice = 50 x + offset
 F, T = sim.boundary_force(car, centre=(120, 50, 20))                  # force and torque on it
 
-sim2 = lattiflow.Solver((442, 84))                                         # 2D: polygons
-cyl = sim2.add_geometry(lattiflow.circle((41, 41), 10.0))
+sim2 = lf.Solver((442, 84))                                                # 2D: polygons
+cyl = sim2.add_geometry(lf.circle((41, 41), 10.0))
 ```
 
 `add_geometry()` takes an STL file (binary or ASCII), a `lattiflow.Mesh`
@@ -45,9 +45,9 @@ wall position depends less on τ: 0.0 %, −0.2 % and −0.4 % with radius 8.
 ## Moving bodies: immersed boundary method
 
 ```python
-sim = lattiflow.Solver((400, 200))
-cyl = sim.add_geometry(lattiflow.circle((100, 100), 10.0), velocity=(0.02, 0))  # moving -> IBM
-rot = sim.add_geometry(lattiflow.circle((250, 100), 10.0), angular_velocity=0.002)
+sim = lf.Solver((400, 200))
+cyl = sim.add_geometry(lf.circle((100, 100), 10.0), velocity=(0.02, 0))         # moving -> IBM
+rot = sim.add_geometry(lf.circle((250, 100), 10.0), angular_velocity=0.002)
 for n in range(1000):
     sim.set_body_motion(cyl, velocity=(0.02, 0.01 * np.sin(2 * np.pi * n / 500)))  # forced vibration
     sim.run(1)
@@ -94,7 +94,7 @@ translation only, rotation stays prescribed):
 
 ```python
 D, U = 24, 0.05
-cyl = sim.add_geometry(lattiflow.circle((10 * D, 240), D / 2), method="ibm",
+cyl = sim.add_geometry(lf.circle((10 * D, 240), D / 2), method="ibm",
                        spring=dict(mass_ratio=10, reduced_velocity=5, U=U, D=D,
                                    damping=0.0, dof="y"))
 sim.run(50_000)

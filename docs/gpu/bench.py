@@ -14,7 +14,7 @@ clock around run(); mlups_solver is the solver's own last_mlups (median), and
 zero_readings counts runs whose last_mlups came back as 0.
 """
 import argparse
-import lattiflow
+import lattiflow as lf
 
 from common import THREADS, bytes_per_cell, repeat, run_time, write_csv
 
@@ -24,7 +24,7 @@ p.add_argument("--threads", type=int, default=THREADS, help="OpenMP threads (CPU
 p.add_argument("--target", type=float, default=None, help="seconds per timing")
 p.add_argument("--repeats", type=int, default=3)
 args = p.parse_args()
-lattiflow.initialize(num_threads=args.threads)
+lf.initialize(num_threads=args.threads)
 target = args.target or (1.0 if args.device == "gpu" else 0.5)
 
 if args.device == "gpu":
@@ -39,7 +39,7 @@ else:
 rows = []
 for lattice, shape in cases:
     for prec in ("double", "single"):
-        sim = lattiflow.Solver(shape, lattice=lattice, tau=0.6, device=args.device, precision=prec)
+        sim = lf.Solver(shape, lattice=lattice, tau=0.6, device=args.device, precision=prec)
         sim.set_uniform(1.0, u=(0.05, 0.02, 0.01)[: len(shape)])
         steps = max(5, int(target / (run_time(sim, 3) / 3)))  # warm-up; estimates the time per step
 

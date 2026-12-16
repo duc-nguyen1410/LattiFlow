@@ -38,9 +38,16 @@ from the Python sources alone and say so.
 - The guides stay readable on GitHub: plain Markdown, relative links, `$...$`
   math. Links to files that are not pages (scripts, data, source files) become
   links to the repository on GitHub (`link_files_to_github` in `docs/conf.py`).
+  They point to `development` while the version has `dev` in it, and to `main` for a
+  release. Always write such a link as a relative path.
 - A new guide must be listed in a `toctree` of one of the section pages
   (`docs/user-guide/index.md`, `docs/workflows/index.md`, ...), otherwise
   Sphinx warns that it is not included.
 - `docs/api/generated/` is written by the build and ignored by git.
+- `docs/notebooks/` too: one page per notebook of `notebooks/`, with the results saved in
+  it (`write_notebook_pages` in `docs/conf.py`). The build does not run the notebooks.
+  Link to a notebook by its relative path, `../../notebooks/<name>.ipynb`: the link
+  opens the page on the site and the notebook on GitHub. List a new notebook in the
+  `toctree` of `docs/getting-started/student-quickstart.md`.
 - Check a change with `sphinx-build -b html -W --keep-going docs build/site`,
   which fails on any warning.

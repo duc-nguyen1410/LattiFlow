@@ -3,10 +3,10 @@
 :func:`check` (also ``lattiflow.check``) reads values the solver already has
 and returns a list of findings; it changes nothing and runs no step::
 
-    import lattiflow
+    import lattiflow as lf
 
-    sim = lattiflow.Solver((400, 100), tau=0.505, device="cpu")
-    report = lattiflow.check(sim, steps=10_000)
+    sim = lf.Solver((400, 100), tau=0.505, device="cpu")
+    report = lf.check(sim, steps=10_000)
     print(report)                     # or lattiflow.check(sim, show=True)
     for f in report:
         print(f.level, f.check, f.value, f.message, f.fix)

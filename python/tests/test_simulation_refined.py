@@ -429,8 +429,8 @@ def test_simulation_inputs_in_any_order_and_print():
     sim, body = cylinder(SI_BOXES)
     text = str(sim)
     assert "3 level(s)" in text and "on level 0, levels=3" in text
-    assert "level 0: cell size 0.125 m (8 cells across length), time step 0.00625 s" in text
-    assert "level 2: cell size 0.03125 m (32 cells across length), time step 0.0015625 s" in text
+    assert "level 0: cell size 0.125 m (8 cells across ref_length), time step 0.00625 s" in text
+    assert "level 2: cell size 0.03125 m (32 cells across ref_length), time step 0.0015625 s" in text
     assert "tau 0.56" in text and "within x=(-1, 1), y=(-1, 1) m" in text
     assert "boundary layers added outside the domain to fill whole blocks" in text
     assert "x: 7 below, 7 above; y: 7 below, 7 above" in text

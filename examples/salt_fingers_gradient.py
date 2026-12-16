@@ -44,7 +44,7 @@ import argparse
 
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 from lattiflow import runner
 
 p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -66,15 +66,15 @@ kappa_S = kappa_T / Le           # diffusivity of the salt: in front of lap S'
 buoyancy_T = 1.0                 # in front of T' e_y: warm water rises
 buoyancy_S = -1.0 / R            # in front of S' e_y: salty water sinks
 
-# length, velocity, density: the reference length, the largest speed expected (it
+# ref_length, ref_velocity, density: the reference length, the largest speed expected (it
 # fixes the time step; the fingers stay well below the free-fall speed) and the density.
-sim = lattiflow.Simulation((2.0, 2.0), length=1.0, cells=args.cells, velocity=0.4,
-                           viscosity=nu, density=1.0,
-                           periodic=(True, True),           # no walls
-                           device=args.device, precision=args.precision)
+sim = lf.Simulation((2.0, 2.0), ref_length=1.0, cells=args.cells, ref_velocity=0.4,
+                    viscosity=nu, density=1.0,
+                    periodic=(True, True),                  # no walls
+                    device=args.device, precision=args.precision)
 # The perturbations about the backgrounds T = y and S = y (gradient 1 along y).
-T = sim.add_scalar(kappa_T, buoyancy=(0.0, buoyancy_T), background_gradient=(0.0, 1.0))
-S = sim.add_scalar(kappa_S, buoyancy=(0.0, buoyancy_S), background_gradient=(0.0, 1.0))
+sim.add_scalar(kappa_T, buoyancy=(0.0, buoyancy_T), background_gradient=(0.0, 1.0), name="T")
+sim.add_scalar(kappa_S, buoyancy=(0.0, buoyancy_S), background_gradient=(0.0, 1.0), name="S")
 print(sim)
 print(f"Salt fingers in uniform gradients, Ra = {Ra:g}, Pr = {Pr:g}, Le = {Le:g}, density "
       f"ratio {R:g}: viscosity {nu:.5g}, diffusivities {kappa_T:.5g} and {kappa_S:.5g}")
@@ -86,7 +86,7 @@ t, rms, gamma = [], [], []
 
 
 def record(run):
-    v, Tp, Sp = sim.velocity()[1], sim.scalar(T), sim.scalar(S)
+    v, Tp, Sp = sim["u"][1], sim["T"], sim["S"]
     t.append(sim.time)
     rms.append(np.sqrt((v * v).mean()))
     gamma.append(R * (v * Tp).mean() / (v * Sp).mean())     # flux ratio
@@ -96,7 +96,7 @@ run = runner.Runner(sim, stop_time=args.time)               # prints the progres
 run.add_callback(record, runner.EveryTime(5.0))
 frames = []                                                 # fields of S' for --gif
 if args.gif:
-    run.add_callback(lambda run: frames.append(sim.scalar(S)), runner.EveryTime(args.time / 50))
+    run.add_callback(lambda run: frames.append(sim["S"]), runner.EveryTime(args.time / 50))
 run.run()
 steps = sim.solver.time_step
 print(f"{steps} steps: {sim.solver.num_fluid_cells * steps / run.solver_seconds / 1e6:.0f} MLUPS "
@@ -120,8 +120,8 @@ except ImportError:
     print("matplotlib not installed; skipping the picture")
 else:
     fig, axes = plt.subplots(1, 2, figsize=(9, 4.4))
-    for ax, field, name in ((axes[0], sim.scalar(S), "S' (perturbation)"),
-                            (axes[1], sim.scalar(S, total=True), "S (background + perturbation)")):
+    for ax, field, name in ((axes[0], sim["S"], "S' (perturbation)"),
+                            (axes[1], sim.scalar("S", total=True), "S (background + perturbation)")):
         im = ax.imshow(field.T, origin="lower", extent=(0, 2, 0, 2), cmap="RdBu_r")
         ax.set_title(name), ax.set_xlabel("x / H")
         fig.colorbar(im, ax=ax, shrink=0.8)

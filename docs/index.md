@@ -55,7 +55,7 @@ three ran in single precision on one RTX 2000 Ada; the commands are in the
 
 ::::{tab-set}
 
-:::{tab-item} From source (works today)
+:::{tab-item} From source
 Linux or WSL2 on Windows, an NVIDIA GPU with its driver, `git`, and
 [Miniforge](https://github.com/conda-forge/miniforge) installed in
 `~/miniforge3`. No `sudo` needed.
@@ -106,36 +106,33 @@ results are dimensionless; with values in metres, m/s and kg/m³ the same script
 works in SI units:
 
 ```python
-import lattiflow
+import lattiflow as lf
 
 Re = 100.0                      # Reynolds number = U D / viscosity, with U = D = 1 below
+U_ref = 1.0                     # reference velocity: the inflow speed
 
-sim = lattiflow.Simulation(
+sim = lf.Simulation(
     x=(-5, 15), y=(-2.5, 2.5),  # domain: (min, max) along each axis
-    length=1.0, cells=20,       # reference length: the diameter, 20 cells across it
-    velocity=1.0,               # reference velocity: the inflow speed
+    ref_length=1.0, cells=20,   # reference length: the diameter, 20 cells across it
+    ref_velocity=U_ref,
     viscosity=1.0 / Re,         # kinematic viscosity, from the Reynolds number
-    density=1.0,
     periodic=(False, False))    # no periodic axis: the y faces are walls
-sim.set_boundary("x-", "velocity", velocity=(1.0, 0.0))    # inlet
+sim.set_boundary("x-", "velocity", velocity=(U_ref, 0.0))  # inlet
 sim.set_boundary("x+", "pressure", pressure=0.0)           # outlet
-sim.set_velocity((1.0, 0.05))  # initial velocity; the small cross-flow starts the vortex shedding
-cylinder = sim.add_geometry(lattiflow.circle(centre=(0.0, 0.0), radius=0.5))
-print(sim)                    # the cell size, time step and relaxation time it chose
+sim.set_velocity((U_ref, 0.05))  # initial velocity; the small cross-flow starts the vortex shedding
+cylinder = sim.add_geometry(lf.circle(centre=(0.0, 0.0), radius=0.5))
 
-for _ in range(6):            # 60 times D / U in all, one line of output per 10
-    sim.run(time=10.0)
-    drag, lift = sim.force(cylinder)                       # per unit length of cylinder
-    print(f"t = {sim.time:.1f}: drag coefficient {2 * drag:.3f}, lift coefficient {2 * lift:+.3f}")
-u = sim.velocity()            # NumPy array of shape (2, 400, 100)
-p = sim.pressure()            # relative to the outlet
+sim.run(time=100.0)             # 100 time units, each D / U
 ```
+
+Full script to run this case and plot the results: [`examples/cylinder.py`](../examples/cylinder.py).
 
 ![Vorticity behind a cylinder at Re = 100](cylinder.png)
 
-`Simulation` chooses the cell size and the time step and builds the solver.
-The [quick start](getting-started/quickstart.md) explains it, the lower level
-in lattice units (`Solver`) and the C++ interface.
+`sim.force(cylinder)`, `sim.velocity()` and `sim.pressure()` return the
+results, the fields as NumPy arrays. `Simulation` chooses the cell size and the
+time step and builds the solver. The [quick start](getting-started/quickstart.md)
+explains it, the lower level in lattice units (`Solver`) and the C++ interface.
 
 ## What is in it
 

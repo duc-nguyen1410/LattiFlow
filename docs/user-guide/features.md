@@ -43,7 +43,7 @@ the method and validates it.
 | Buoyancy | Boussinesq: scalars act back on the flow through gravity → natural, Rayleigh–Bénard and double-diffusive (thermohaline) convection |
 | Precision | double (default) or single, chosen at run time |
 | Collision | BGK (default), TRT (D2Q9 / D3Q19 / D3Q27), MRT (D2Q9, D3Q19), HRR (hybrid recursive regularized, all three); optional Smagorinsky LES (not with HRR); both solvers (HRR: not MPI) |
-| Boundaries | periodic, no-slip / moving walls, free slip (symmetry), partial slip (Navier slip length), velocity inlet (uniform or per-cell profile, time-varying amplitude), pressure outlet or inlet, zero-gradient outlet; any cell can be a boundary ([guide](../boundaries/boundary-guide.md)) |
+| Boundaries | periodic, no-slip / moving walls, free slip (stress-free, symmetry), partial slip (Navier slip length), velocity inlet (uniform or per-cell profile, time-varying amplitude), pressure outlet or inlet, zero-gradient outlet; any cell can be a boundary ([guide](../boundaries/boundary-guide.md)) |
 | Outflow | convective outflow (`"outflow"`): reflects 3.5 times less sound than the pressure outlet and keeps a wake shedding even 3 diameters behind a body ([guide](../boundaries/outflow-guide.md)) |
 | Forcing | uniform body force plus per-cell buoyancy (Guo scheme) |
 | Source terms and sponge layers | scalar sources (constant, proportional to the velocity, per-cell field), second order in time; sponge layers relaxing the velocity and the scalars to constants or profiles, solved exactly per cell; uniform solver, also with MPI, and `RefinedSolver` ([guide](../source-sponge-guide.md)) |

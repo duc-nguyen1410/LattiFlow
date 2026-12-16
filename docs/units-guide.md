@@ -25,14 +25,14 @@ Water (viscosity 10⁻⁶ m²/s, density 1000 kg/m³) between two resting plates
 is a parabola with 1 cm/s in the middle, so the Reynolds number is 10.
 
 ```python
-import lattiflow
+import lattiflow as lf
 
-sim = lattiflow.Simulation(
+sim = lf.Simulation(
     x=(0, 0.5e-3),            # domain: (min, max) along x (m)
     y=(0, 1e-3),              # 1 mm between the plates (m)
-    length=1e-3,              # reference length: the gap (m)
+    ref_length=1e-3,          # reference length: the gap (m)
     cells=32,                 # cells across the reference length
-    velocity=0.01,            # reference velocity: the largest speed expected (m/s)
+    ref_velocity=0.01,        # reference velocity: the largest speed expected (m/s)
     viscosity=1e-6,           # kinematic viscosity (m^2/s)
     density=1000.0,           # density (kg/m^3)
     periodic=(True, False),   # periodic along x; the y faces are walls
@@ -59,21 +59,25 @@ python examples/channel_physical.py
 
 ## 2. What the front end chooses
 
-From `length`, `cells`, `velocity` and `lattice_velocity` (default 0.05):
+From `ref_length`, `cells`, `ref_velocity` and `lattice_velocity` (default 0.05):
 
 | Quantity | Formula | Example of section 1 |
 |---|---|---|
-| cell size Δx | `length / cells` | 31.25 µm |
-| time step Δt | `lattice_velocity · Δx / velocity` | 156.25 µs |
+| cell size Δx | `ref_length / cells` | 31.25 µm |
+| time step Δt | `lattice_velocity · Δx / ref_velocity` | 156.25 µs |
 | lattice viscosity | `viscosity · Δt / Δx²` | 0.16 |
 | relaxation time τ | ½ + 3 × lattice viscosity | 0.98 |
 | Mach number of the lattice | `lattice_velocity · √3` | 0.087 |
-| Reynolds number | `velocity · length / viscosity` | 10 |
+| Reynolds number | `ref_velocity · ref_length / viscosity` | 10 |
 
-`velocity` does not drive the flow. It tells the front end how fast the flow
+`ref_velocity` does not drive the flow. It tells the front end how fast the flow
 will be, so that the fastest fluid moves about `lattice_velocity` cells per
-time step. If the flow turns out much faster than `velocity`, the run loses
-accuracy or fails: give a larger `velocity`.
+time step. If the flow turns out much faster than `ref_velocity`, the run
+loses accuracy or fails: give a larger `ref_velocity`.
+
+`length` and `velocity` are the older names of `ref_length` and `ref_velocity`;
+scripts that use them run as before. `density` is 1 if it is not given: it
+scales the pressures and forces, not the velocities.
 
 Every side of `size` must be a whole number of cells; the error message names
 the nearest sizes that are.
@@ -126,6 +130,7 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `set_velocity(u)`, `set_velocity(f, total=False)` | m/s: a vector, an array or a function of position; `total=False`: on top of the background | `set_uniform`, `set_fields` |
 | `add_noise(velocity, scalars, seed)`: random noise on top of the start | m/s; the scalar's unit: root mean square over the domain | `set_fields`, `set_scalar` |
 | `add_geometry(shape, scale, offset, method)` (earlier name: `add_body`) | m | `add_geometry` (resting bodies) |
+| `add_scalar(diffusivity, name="T")`, then `sim["T"]`; `sim["u"]`, `sim["p"]`, `sim["rho"]` for velocity, pressure, density | the scalar's unit; m/s, Pa, kg/m³ | `scalar`, `velocity`, `density` |
 | `add_scalar(diffusivity, initial, expansion, reference)` | m²/s, the scalar's unit, 1 over that unit | `add_scalar` |
 | `add_scalar(diffusivity, buoyancy=...)` | m/s² per unit of the scalar: the vector in front of the scalar in the momentum equation | `add_scalar` and `gravity` |
 | `set_gravity(gravity)` | m/s² | `gravity` |
@@ -187,19 +192,19 @@ Water at rest between a plate at 20 °C and a plate at 40 °C, 1 mm apart
 (thermal diffusivity 1.4 × 10⁻⁷ m²/s):
 
 ```python
-import lattiflow
+import lattiflow as lf
 
-sim = lattiflow.Simulation(x=(0, 0.25e-3), y=(0, 1e-3), length=1e-3, cells=32,
-                           velocity=0.01, viscosity=1e-6, density=1000.0,
-                           periodic=(True, False))
-T = sim.add_scalar(diffusivity=1.4e-7, initial=20.0)   # m^2/s; returns the index, 0
+sim = lf.Simulation(x=(0, 0.25e-3), y=(0, 1e-3), ref_length=1e-3, cells=32,
+                    ref_velocity=0.01, viscosity=1e-6, density=1000.0,
+                    periodic=(True, False))
+sim.add_scalar(diffusivity=1.4e-7, initial=20.0, name="T")   # m^2/s
 sim.set_boundary("y-", "wall", scalar=20.0)            # held at 20 °C
 sim.set_boundary("y+", "wall", scalar=40.0)            # held at 40 °C
 
 x, y = sim.coordinates()                               # cell centres (m)
 for time in (0.5, 10.0):                               # seconds
     sim.run(time=time - sim.time)
-    temperature = sim.scalar(T)                        # °C, shape sim.shape = (8, 32)
+    temperature = sim["T"]                             # °C, shape sim.shape = (8, 32)
     print(f"t = {sim.time:4.1f} s: {temperature[0, 15]:.3f} °C at y = {y[15] * 1e3:.3f} mm, "
           f"{temperature[0, 31]:.3f} °C at y = {y[31] * 1e3:.3f} mm")
 ```
@@ -219,9 +224,15 @@ temperature is the straight line between the plates, 20 °C + 20 °C × y / (1 m
   it is insulated. An inlet brings the value in (0 if none is given) and an
   outlet lets the scalar leave. `scalar_bc="value"`, `"zero_flux"` or
   `"outflow"` chooses the rule yourself.
-- Several scalars: one entry per scalar, `None` where none applies.
-  `scalar=[40.0, None]` holds scalar 0 at 40 and insulates scalar 1.
-- `set_scalar(values, i=0)` sets scalar `i` to a number or to an array of
+- Names: `add_scalar(..., name="T")` gives the scalar a name, and every call that
+  takes a scalar takes the name. `sim["T"]` is the field, the same array as
+  `sim.scalar("T")`; `sim["u"]`, `sim["p"]` and `sim["rho"]` are the velocity, the
+  pressure and the density. The number that `add_scalar` returns works too.
+- Several scalars: give the values by name, or one entry per scalar with `None`
+  where none applies. With scalars named T and S, `scalar={"T": 40.0}` and
+  `scalar=[40.0, None]` both hold T at 40 and insulate S. The same holds for
+  `scalars` in `add_noise` and `set_sponge`.
+- `set_scalar(values, i=0)` sets scalar `i` (number or name) to a number or to an array of
   shape `sim.shape`; `scalar(i=0)` returns it in that shape.
 - Snapshots: `runner.NpzSeries(prefix, fields=("velocity", "scalar"))` stores
   scalar 0 ([running a simulation](user-guide/running.md)).
@@ -249,12 +260,12 @@ Water at rest between a lower plate that heats it with 2000 W/m² and an
 upper plate that loses heat to surroundings at 20 °C with 5000 W/(m² K):
 
 ```python
-import lattiflow
+import lattiflow as lf
 
 # the water is at rest: the reference velocity only sets the time step
-sim = lattiflow.Simulation(x=(0, 0.25e-3), y=(0, 1e-3), length=1e-3, cells=32,
-                           velocity=0.005, viscosity=1e-6, density=1000.0,
-                           periodic=(True, False))
+sim = lf.Simulation(x=(0, 0.25e-3), y=(0, 1e-3), ref_length=1e-3, cells=32,
+                    ref_velocity=0.005, viscosity=1e-6, density=1000.0,
+                    periodic=(True, False))
 kappa, rho_cp = 1.4e-7, 1000.0 * 4180.0                # m^2/s, J/(m^3 K)
 T = sim.add_scalar(diffusivity=kappa, initial=20.0)
 q = 2000.0 / rho_cp                                    # 4.785e-4 K m/s
@@ -327,11 +338,11 @@ each scalar.
 
 ```python
 import numpy as np
-import lattiflow
+import lattiflow as lf
 
 # a box of 0.2 m x 0.1 m, periodic in both directions, in a temperature gradient of 40 K/m
-sim = lattiflow.Simulation(x=(-0.1, 0.1), y=(0.0, 0.1), length=0.1, cells=32, velocity=0.01,
-                           viscosity=1.0e-5, density=1000.0, device="cpu")
+sim = lf.Simulation(x=(-0.1, 0.1), y=(0.0, 0.1), ref_length=0.1, cells=32, ref_velocity=0.01,
+                    viscosity=1.0e-5, density=1000.0, device="cpu")
 T = sim.add_scalar(1.0e-5, buoyancy=(0.0, 9.81 * 2.1e-4),     # m/s^2 per K
                    background_gradient=(0.0, 40.0))           # K/m: warm on top, stable
 x, y = sim.coordinates()
@@ -370,12 +381,12 @@ of it:
 
 ```python
 import numpy as np
-import lattiflow
+import lattiflow as lf
 
 # a shear layer of half depth 1, Reynolds number 100, between free-slip walls
-sim = lattiflow.Simulation(x=(0, 8), y=(-8, 8), length=1.0, cells=8, velocity=1.0,
-                           viscosity=1.0 / 100, density=1.0, periodic=(True, False),
-                           background_velocity=lambda x, z: (np.tanh(z), 0.0), device="cpu")
+sim = lf.Simulation(x=(0, 8), y=(-8, 8), ref_length=1.0, cells=8, ref_velocity=1.0,
+                    viscosity=1.0 / 100, density=1.0, periodic=(True, False),
+                    background_velocity=lambda x, z: (np.tanh(z), 0.0), device="cpu")
 sim.set_boundary("y-", "free_slip")
 sim.set_boundary("y+", "free_slip")
 sim.set_velocity(lambda x, z: (0.0 * x, 0.01 * np.cos(np.pi * x / 4) * np.exp(-z**2)), total=False)
@@ -401,12 +412,12 @@ vortices against viscosity, $u = A / (2 \nu k^2)$ times the pattern:
 
 ```python
 import numpy as np
-import lattiflow
+import lattiflow as lf
 
 k, nu = 2 * np.pi, 0.01                   # 1/m, m²/s
 A = 0.1 * 2 * nu * k**2                   # m/s², for a speed of 0.1 m/s
-sim = lattiflow.Simulation(x=(0, 1), y=(0, 1), length=1.0, cells=32, velocity=0.1,
-                           viscosity=nu, density=1.0, periodic=(True, True), device="cpu")
+sim = lf.Simulation(x=(0, 1), y=(0, 1), ref_length=1.0, cells=32, ref_velocity=0.1,
+                    viscosity=nu, density=1.0, periodic=(True, True), device="cpu")
 sim.set_body_force_field(lambda x, y: (A * np.sin(k * x) * np.cos(k * y),
                                        -A * np.cos(k * x) * np.sin(k * y)))
 sim.set_velocity((0.0, 0.0))
@@ -428,12 +439,12 @@ rate)` builds the usual layers next to faces, with the thickness in metres.
 
 ```python
 import numpy as np
-import lattiflow
+import lattiflow as lf
 
 # a channel 0.4 m long and 0.1 m high, inflow 5 cm/s, Reynolds number 50
-sim = lattiflow.Simulation((0.4, 0.1), length=0.1, cells=32, velocity=0.05,
-                           viscosity=1.0e-4, density=1000.0,
-                           periodic=(False, False), device="cpu")
+sim = lf.Simulation((0.4, 0.1), ref_length=0.1, cells=32, ref_velocity=0.05,
+                    viscosity=1.0e-4, density=1000.0,
+                    periodic=(False, False), device="cpu")
 x, y = sim.coordinates()
 heater = 2.0 * np.exp(-((x[:, None] - 0.1) ** 2 + (y[None, :] - 0.05) ** 2) / 0.01 ** 2)
 T = sim.add_scalar(1.0e-4, initial=20.0, source=heater)       # temperature, deg C; deg C per second
@@ -470,13 +481,13 @@ the first `run`:
 
 ```python
 import numpy as np
-import lattiflow
+import lattiflow as lf
 
 Ra, Pr = 1e5, 0.71
 # a layer of height 1 between a hot (T = 1) and a cold (T = 0) wall
-sim = lattiflow.Simulation((2.0, 1.0), length=1.0, cells=64, velocity=1.0,
-                           viscosity=(Pr / Ra) ** 0.5, density=1.0,
-                           periodic=(True, False), device="cpu")
+sim = lf.Simulation((2.0, 1.0), ref_length=1.0, cells=64, ref_velocity=1.0,
+                    viscosity=(Pr / Ra) ** 0.5, density=1.0,
+                    periodic=(True, False), device="cpu")
 T = sim.add_scalar((Ra * Pr) ** -0.5, buoyancy=(0.0, 1.0))
 sim.set_boundary("y-", "wall", scalar=1.0)
 sim.set_boundary("y+", "wall", scalar=0.0)
@@ -502,15 +513,15 @@ print("largest speed", np.abs(sim.velocity()).max())
 `(lower corner, upper corner, level)` in the coordinates of the domain.
 Level 1 halves the cell size inside the box, level 2 halves it again; each
 level also halves its time step. `cells` then counts the cells of the
-coarsest level across `length`. Every other argument and method keeps its
+coarsest level across `ref_length`. Every other argument and method keeps its
 name, meaning, unit and default, and the same script without `refine=` is
 the uniform run:
 
 ```python
-import lattiflow
+import lattiflow as lf
 
-sim = lattiflow.Simulation(
-    x=(-5, 15), y=(-2.5, 2.5), length=1.0, cells=10, velocity=1.0,
+sim = lf.Simulation(
+    x=(-5, 15), y=(-2.5, 2.5), ref_length=1.0, cells=10, ref_velocity=1.0,
     viscosity=1.0 / 100.0, density=1.0, periodic=(False, False),
     refine=[((-1.5, -1.5), (12.0, 1.5), 1),    # (lower corner, upper corner, level)
             ((-1.0, -1.0), (1.5, 1.0), 2)])
@@ -554,7 +565,7 @@ common scalings:
 | Free fall | `sqrt(Pr / Ra)` | `1 / sqrt(Ra Pr)` | 1 | 1 |
 | Thermal diffusion | `Pr` | 1 | `Ra Pr` | `sqrt(Ra Pr)` |
 
-`velocity=` of `Simulation` is still needed, in the same units: an estimate of
+`ref_velocity=` of `Simulation` is still needed, in the same units: an estimate of
 the largest speed of the flow. It fixes the time step (section 2). In
 free-fall units it is about 1; in diffusive units speeds are large, about
 `sqrt(Ra Pr)`. The cost of the run is the same in both.
@@ -564,17 +575,17 @@ numbers, and pass them as they are:
 
 ```python
 import numpy as np
-import lattiflow
+import lattiflow as lf
 
 Ra, Pr = 1.0e4, 0.71
 nu = (Pr / Ra) ** 0.5            # viscosity, in front of the Laplacian of u
 kappa = (Ra * Pr) ** -0.5        # diffusivity, in front of the Laplacian of T
 
-# length, velocity and density: the reference length, the largest speed expected
+# ref_length, ref_velocity and density: the reference length, the largest speed expected
 # (it fixes the time step) and the density, in the units chosen
-sim = lattiflow.Simulation((2.0, 1.0), length=1.0, cells=32, velocity=1.0,
-                           viscosity=nu, density=1.0,
-                           periodic=(True, False), device="cpu")
+sim = lf.Simulation((2.0, 1.0), ref_length=1.0, cells=32, ref_velocity=1.0,
+                    viscosity=nu, density=1.0,
+                    periodic=(True, False), device="cpu")
 T = sim.add_scalar(kappa, buoyancy=(0.0, 1.0))  # du/dt = ... + 1.0 * T upwards
 sim.set_boundary("y-", "wall", scalar=0.5)
 sim.set_boundary("y+", "wall", scalar=-0.5)
@@ -618,7 +629,7 @@ On a refined grid the checks above apply to the coarsest level, which has
 the smallest τ. Level L has τ − ½ larger by the factor 2^L (`sim.tau(L)`).
 
 τ − ½ = 3 × `lattice_velocity` × `cells` / Re, so a high Reynolds number needs
-many cells across `length`. The limits on τ are the same for every collision
+many cells across `ref_length`. The limits on τ are the same for every collision
 model; they are a guide, not a guarantee
 ([LBM guide, section 6.2](lbm-guide.md#6-units-lattice-and-physical)).
 

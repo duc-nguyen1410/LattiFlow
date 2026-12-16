@@ -84,10 +84,10 @@ def part_b():
 
 
 def part_c(dev):
-    import lattiflow
+    import lattiflow as lf
     rng = np.random.default_rng(5)
     N = 32
-    sim = lattiflow.Solver((N, N, N), tau=0.6, device=dev)
+    sim = lf.Solver((N, N, N), tau=0.6, device=dev)
     u, _ = prescribed_field(N, 1.0, rng)
     u *= 0.02 / np.abs(u).max()
     sim.set_fields(np.ones((N, N, N)), u)
@@ -98,7 +98,7 @@ def part_c(dev):
     check(e < 1e-12, f"(c) periodic box: sum(E) dk * cells = kinetic_energy within {e:.1e}")
     # channel: walls at y = 0 and y = ny - 1
     nx, ny = 64, 34
-    ch = lattiflow.Solver((nx, ny), tau=0.8, device=dev)
+    ch = lf.Solver((nx, ny), tau=0.8, device=dev)
     ids = np.zeros(ch.shape, np.uint8)
     w = ch.add_boundary("wall")
     ids[:, 0] = ids[:, -1] = w
@@ -119,7 +119,7 @@ def part_c(dev):
           f"{(ny - 2) / ny:.4f})")
     check(abs(s / half_all - 1) < 1e-12 and np.abs(v[:, ~fluid]).max() == 0,
           "(c) channel: the spectrum averages over every cell, walls (u = 0) included")
-    check(lattiflow.post.periodic_axes(ch) == (0,), "(c) periodic_axes finds x only")
+    check(lf.post.periodic_axes(ch) == (0,), "(c) periodic_axes finds x only")
 
 
 def part_d():
@@ -171,7 +171,7 @@ def part_d():
 
 
 def part_e(dev):
-    import lattiflow
+    import lattiflow as lf
     from lattiflow import post
     rng = np.random.default_rng(3)
     g = rng.standard_normal(2_000_000)
@@ -191,7 +191,7 @@ def part_e(dev):
     fu = post.flatness(rng.random(n))
     check(abs(fu - 1.8) < 0.01, f"(e) uniform: flatness {fu:.4f} = 1.8")
     # sim.pdf uses only fluid cells
-    sim = lattiflow.Solver((40, 30), tau=0.8, device=dev)
+    sim = lf.Solver((40, 30), tau=0.8, device=dev)
     ids = np.zeros(sim.shape, np.uint8)
     ids[:, :3] = sim.add_boundary("wall")
     sim.geometry = ids
@@ -241,8 +241,8 @@ def plot():
 
 
 def main():
-    import lattiflow
-    lattiflow.initialize(num_threads=4)
+    import lattiflow as lf
+    lf.initialize(num_threads=4)
     dev = device()
     print(f"device {dev}")
     rng = np.random.default_rng(0)

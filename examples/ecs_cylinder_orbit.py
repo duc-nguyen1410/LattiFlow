@@ -24,7 +24,7 @@ from pathlib import Path
 
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 from progress import run
 from lattiflow import ecs
 
@@ -54,7 +54,7 @@ log = logging.getLogger("orbit")
 x0, x1, h = -14.5, 44.5, 24.5
 nx, ny = round((x1 - x0) * D), round(2 * h * D)
 cx, cy = -x0 * D, h * D
-sim = lattiflow.Solver((nx, ny), tau=3 * nu + 0.5, device=args.device, precision="double")
+sim = lf.Solver((nx, ny), tau=3 * nu + 0.5, device=args.device, precision="double")
 far = sim.add_boundary("velocity", velocity=(U, 0))
 outlet = sim.add_boundary("pressure", density=1.0)
 ids = np.zeros((nx, ny), np.uint8)
@@ -62,7 +62,7 @@ ids[:, 0] = ids[:, -1] = far
 ids[0, :] = far
 ids[-1, 1:-1] = outlet
 sim.geometry = ids
-sim.add_geometry(lattiflow.circle((cx, cy), D / 2), method="interpolated")
+sim.add_geometry(lf.circle((cx, cy), D / 2), method="interpolated")
 u = np.zeros((2, nx, ny))
 u[0] = U
 xs, ys = np.meshgrid(np.arange(nx) + 0.5, np.arange(ny) + 0.5, indexing="ij")

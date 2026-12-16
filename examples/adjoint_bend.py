@@ -43,7 +43,7 @@ import argparse
 
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 from lattiflow import adjoint as adj
 from lattiflow import optimize as opt
 
@@ -59,7 +59,7 @@ NU = (TAU - 0.5) / 3
 
 
 def bend():
-    sim = lattiflow.Solver((N + 2, N + 2), tau=TAU, collision="trt", device=args.device)
+    sim = lf.Solver((N + 2, N + 2), tau=TAU, collision="trt", device=args.device)
     wall = sim.add_boundary("wall")
     g = np.zeros(sim.shape, np.uint8)
     g[0, :] = g[-1, :] = g[:, 0] = g[:, -1] = wall

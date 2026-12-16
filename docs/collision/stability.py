@@ -25,7 +25,7 @@ import sys
 
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODELS = [  # label, collision, Lambda, Cs
@@ -68,8 +68,8 @@ def shear2d(U, N=128):
 def stable(case, U, collision, lam, cs, tau):
     shape, rho, u, steps = case(U)
     kw = {"hrr_sigma": float(collision.split("=")[1])} if "=" in collision else {}
-    s = lattiflow.Solver(shape, tau=tau, device="auto", collision=collision.split("=")[0],
-                         trt_lambda=lam, smagorinsky=cs, **kw)
+    s = lf.Solver(shape, tau=tau, device="auto", collision=collision.split("=")[0],
+                  trt_lambda=lam, smagorinsky=cs, **kw)
     s.set_fields(rho, u)
     e0 = 0.5 * np.mean(np.sum(u * u, axis=0))
     chunk = max(1, steps // 20)

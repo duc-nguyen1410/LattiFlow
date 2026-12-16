@@ -64,7 +64,7 @@ import argparse
 import numpy as np
 from scipy.optimize import minimize
 
-import lattiflow
+import lattiflow as lf
 from lattiflow import shape as sh
 
 p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -82,7 +82,7 @@ NU = (TAU - 0.5) / 3
 U = RE * NU / D
 NA = args.modes - 1             # design variables a_2 .. a_K, in units of R
 
-sim = lattiflow.Solver((2 * H, H), tau=TAU, collision="trt", device=args.device)
+sim = lf.Solver((2 * H, H), tau=TAU, collision="trt", device=args.device)
 wall = sim.add_boundary("wall")
 inlet = sim.add_boundary("velocity", velocity=(U, 0, 0))
 outlet = sim.add_boundary("pressure", density=1.0)

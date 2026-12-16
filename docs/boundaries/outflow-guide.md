@@ -468,9 +468,9 @@ Python: pick the outflow where you would put a pressure outlet. Its
 
 ```python
 import numpy as np
-import lattiflow
+import lattiflow as lf
 
-s = lattiflow.Solver((400, 122), tau=0.56)
+s = lf.Solver((400, 122), tau=0.56)
 wall = s.add_boundary("wall")
 inlet = s.add_boundary("velocity", velocity=(0.06, 0))
 outlet = s.add_boundary("outflow")              # instead of "pressure"
@@ -479,7 +479,7 @@ ids[:, 0] = ids[:, -1] = wall
 ids[0, 1:-1] = inlet
 ids[-1, 1:-1] = outlet
 s.geometry = ids
-s.add_geometry(lattiflow.circle((90, 61.3), 10))
+s.add_geometry(lf.circle((90, 61.3), 10))
 s.set_uniform(1.0, (0.06, 0))
 s.run(1000)
 ```

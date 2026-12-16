@@ -46,7 +46,7 @@ import argparse
 
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 from lattiflow import runner
 
 p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -76,7 +76,7 @@ nx, ny = 30 * D, 20 * D
 if args.refine:                                             # a refined grid is made of 16 x 16 blocks
     nx, ny = 16 * round(nx / 16), 16 * round(ny / 16)
 nu = U * D / args.re
-sim = lattiflow.Solver((nx, ny), tau=3 * nu + 0.5, device=args.device, refine=boxes)
+sim = lf.Solver((nx, ny), tau=3 * nu + 0.5, device=args.device, refine=boxes)
 inflow = sim.add_boundary("velocity", velocity=(U, 0))
 # the pressure outlet is unstable in the larger cells (docs/known-issues.md, 23)
 outlet = sim.add_boundary("outflow" if args.refine else "pressure", density=1.0)
@@ -88,7 +88,7 @@ sim.geometry = ids
 sim.set_uniform(1.0, (U, 0))
 
 cyl = sim.add_geometry(
-    lattiflow.circle((10 * D, ny / 2), D / 2), method="ibm",
+    lf.circle((10 * D, ny / 2), D / 2), method="ibm",
     velocity=(0, 0.1 * U),  # initial velocity: starts the shedding
     spring=dict(mass_ratio=args.mstar, reduced_velocity=args.ustar, U=U, D=D,
                 damping=args.damping, dof="y"))

@@ -1,7 +1,8 @@
 # Getting started
 
-Lattiflow is built from source today, on Linux or on WSL2 under Windows; pip
-and conda packages are planned for v0.1.
+`pip install lattiflow` installs the CPU build on Linux, WSL2 and Windows,
+without a compiler on x86-64 processors. A GPU needs a build from source, on
+Linux or on WSL2. The front page lists [every way to install](../index.md#install).
 
 1. [Installation](installation.md): the conda environment, Kokkos, the build
    and the Python package.

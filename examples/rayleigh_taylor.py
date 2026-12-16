@@ -40,7 +40,7 @@ threads. The finer and longer case (128 x 512 cells, 4 time units) is
 import argparse
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 from lattiflow import runner
 
 p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -56,7 +56,7 @@ U = 0.04                       # sqrt(g L) in lattice units
 g = U * U / L
 nu = U * L / args.re
 rho_l, rho_h = 1.0, (1 + At) / (1 - At)
-sim = lattiflow.Solver((L, 4 * L + 2), device=args.device, precision="double")
+sim = lf.Solver((L, 4 * L + 2), device=args.device, precision="double")
 wall = sim.add_boundary("wall")
 ids = np.zeros(sim.shape, np.uint8)
 ids[:, 0] = ids[:, -1] = wall                       # walls at the bottom and the top

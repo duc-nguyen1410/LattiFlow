@@ -15,7 +15,7 @@ Prints the largest difference per case (expected: round-off, ~1e-16).
 """
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 
 from mrt_matrix import BASES
 
@@ -60,8 +60,8 @@ def reference(name, f, collision, cs):
 
 def lattiflow_step(name, f, collision, cs):
     shape = (2, 2) if name == "D2Q9" else (2, 2, 2)
-    sim = lattiflow.Solver(shape, lattice=name, tau=TAU, device="cpu", collision=collision,
-                           trt_lambda=LAMBDA, smagorinsky=cs)
+    sim = lf.Solver(shape, lattice=name, tau=TAU, device="cpu", collision=collision,
+                    trt_lambda=LAMBDA, smagorinsky=cs)
     sim.set_populations(np.broadcast_to(f, shape + f.shape))
     sim.body_force = FORCE[:len(shape)]
     sim.run(1)

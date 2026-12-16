@@ -29,7 +29,7 @@ import argparse
 
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 from lattiflow import ecs
 
 p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -45,7 +45,7 @@ device = args.device
 
 def box(ra):
     """Box 2H x H, hot plate below, cold above, periodic in x, Pr = 1."""
-    s = lattiflow.Solver((2 * H, H + 2), tau=0.8, device=device)
+    s = lf.Solver((2 * H, H + 2), tau=0.8, device=device)
     hot, cold = s.add_boundary("wall", scalar=1.0), s.add_boundary("wall", scalar=0.0)
     ids = np.zeros((2 * H, H + 2), np.uint8)
     ids[:, 0], ids[:, -1] = hot, cold

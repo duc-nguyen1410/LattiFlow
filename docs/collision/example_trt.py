@@ -1,10 +1,10 @@
 # TRT with Lambda = 3/16: a body-force channel whose bounce-back walls sit
 # exactly half-way for any tau, so the parabola is exact (to round-off).
 import numpy as np
-import lattiflow
+import lattiflow as lf
 
 H, G, tau = 16, 1e-6, 1.5
-sim = lattiflow.Solver((4, H + 2), tau=tau, collision="trt", trt_lambda=3 / 16)
+sim = lf.Solver((4, H + 2), tau=tau, collision="trt", trt_lambda=3 / 16)
 wall = sim.add_boundary("wall")
 ids = sim.geometry
 ids[:, 0] = ids[:, -1] = wall

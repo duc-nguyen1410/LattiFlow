@@ -719,7 +719,7 @@ finite-difference estimate from the velocity field; the second part adds a
 little numerical dissipation where the velocity is not smooth.
 
 ```python
-sim = lattiflow.Solver((N, N, N), tau=tau, collision="hrr", hrr_sigma=0.995)
+sim = lf.Solver((N, N, N), tau=tau, collision="hrr", hrr_sigma=0.995)
 ```
 
 The formulas below are those of `include/lattiflow/detail/hrr.hpp`;
@@ -1263,9 +1263,9 @@ for this guide (Python with `build/trt`; output shown).
 **BGK** (default) — [`example_bgk.py`](collision/example_bgk.py):
 
 ```python
-import lattiflow
+import lattiflow as lf
 
-sim = lattiflow.Solver((128, 128), tau=0.6)            # collision="bgk" is the default
+sim = lf.Solver((128, 128), tau=0.6)                   # collision="bgk" is the default
 lid = sim.add_boundary("wall", velocity=(0.1, 0.0))
 wall = sim.add_boundary("wall")
 ids = sim.geometry
@@ -1280,7 +1280,7 @@ are exact for any τ:
 
 ```python
 H, G, tau = 16, 1e-6, 1.5
-sim = lattiflow.Solver((4, H + 2), tau=tau, collision="trt", trt_lambda=3 / 16)
+sim = lf.Solver((4, H + 2), tau=tau, collision="trt", trt_lambda=3 / 16)
 wall = sim.add_boundary("wall")
 ids = sim.geometry
 ids[:, 0] = ids[:, -1] = wall
@@ -1293,7 +1293,7 @@ sim.run(int(6 * H * H / sim.viscosity))
 **MRT** — [`example_mrt.py`](collision/example_mrt.py) (D2Q9 or D3Q19 only):
 
 ```python
-sim = lattiflow.Solver((32, 32, 32), tau=0.51, collision="mrt")   # trt_lambda sets the odd moments
+sim = lf.Solver((32, 32, 32), tau=0.51, collision="mrt")          # trt_lambda sets the odd moments
 sim.set_fields(rho, u)                                            # a 3D Taylor-Green vortex
 sim.run(1000)
 ```
@@ -1303,7 +1303,7 @@ sim.run(1000)
 
 ```python
 tau = 0.5 + 3 * U * N / Re                                        # 0.5005 for Re = 19 200, N = 32
-sim = lattiflow.Solver((N, N, N), tau=tau, collision="trt", smagorinsky=0.17)
+sim = lf.Solver((N, N, N), tau=tau, collision="trt", smagorinsky=0.17)
 # E / E0 after 500, 1000, ... steps: 0.365 0.120 0.063 0.042 0.031
 ```
 
@@ -1311,7 +1311,7 @@ sim = lattiflow.Solver((N, N, N), tau=tau, collision="trt", smagorinsky=0.17)
 without a subgrid model (§6):
 
 ```python
-sim = lattiflow.Solver((N, N, N), tau=tau, collision="hrr", hrr_sigma=0.995)
+sim = lf.Solver((N, N, N), tau=tau, collision="hrr", hrr_sigma=0.995)
 # E / E0 after 500, 1000, ... steps: 0.5189 0.2742 0.1967 0.1142 0.0735
 ```
 
@@ -1319,7 +1319,7 @@ sim = lattiflow.Solver((N, N, N), tau=tau, collision="hrr", hrr_sigma=0.995)
 (needs a build of the current development code, §5.5):
 
 ```python
-sim = lattiflow.RefinedSolver((32, 32), tau=0.8, collision="trt", trt_lambda=3 / 16)
+sim = lf.RefinedSolver((32, 32), tau=0.8, collision="trt", trt_lambda=3 / 16)
 ```
 
 Properties: `sim.collision` ("bgk" / "trt" / "mrt" / "hrr"),

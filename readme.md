@@ -49,6 +49,10 @@ has the commands.*
   sponge layers, porous media, two-phase flow (phase field), bodies by
   interpolated bounce-back or immersed boundaries (moving, or on springs), and
   static grid refinement.
+- **Scripts that read like your equations.** One call per term, with the
+  coefficient you have in front of it, and fields by name: `sim["u"]`,
+  `sim["T"]`. [Every term and its call](https://duc-nguyen1410.github.io/LattiFlow/dev/user-guide/equations.html)
+  (development version).
 - **Dynamical-systems tools.** Newton–Krylov for steady states and periodic
   orbits, Arnoldi stability, continuation in a parameter and symmetries, all
   running the solver itself on the GPU.
@@ -98,39 +102,36 @@ results are dimensionless; with values in metres, m/s and kg/m³ the same script
 works in SI units:
 
 ```python
-import lattiflow
+import lattiflow as lf
 
 Re = 100.0                      # Reynolds number = U D / viscosity, with U = D = 1 below
+U_ref = 1.0                     # reference velocity: the inflow speed
 
-sim = lattiflow.Simulation(
+sim = lf.Simulation(
     x=(-5, 15), y=(-2.5, 2.5),  # domain: (min, max) along each axis
-    length=1.0, cells=20,       # reference length: the diameter, 20 cells across it
-    velocity=1.0,               # reference velocity: the inflow speed
+    ref_length=1.0, cells=20,   # reference length: the diameter, 20 cells across it
+    ref_velocity=U_ref,
     viscosity=1.0 / Re,         # kinematic viscosity, from the Reynolds number
-    density=1.0,
     periodic=(False, False))    # no periodic axis: the y faces are walls
-sim.set_boundary("x-", "velocity", velocity=(1.0, 0.0))    # inlet
+sim.set_boundary("x-", "velocity", velocity=(U_ref, 0.0))  # inlet
 sim.set_boundary("x+", "pressure", pressure=0.0)           # outlet
-sim.set_velocity((1.0, 0.05))  # initial velocity; the small cross-flow starts the vortex shedding
-cylinder = sim.add_geometry(lattiflow.circle(centre=(0.0, 0.0), radius=0.5))
-print(sim)                    # the cell size, time step and relaxation time it chose
+sim.set_velocity((U_ref, 0.05))  # initial velocity; the small cross-flow starts the vortex shedding
+cylinder = sim.add_geometry(lf.circle(centre=(0.0, 0.0), radius=0.5))
 
-for _ in range(6):            # 60 times D / U in all, one line of output per 10
-    sim.run(time=10.0)
-    drag, lift = sim.force(cylinder)                       # per unit length of cylinder
-    print(f"t = {sim.time:.1f}: drag coefficient {2 * drag:.3f}, lift coefficient {2 * lift:+.3f}")
-u = sim.velocity()            # NumPy array of shape (2, 400, 100)
-p = sim.pressure()            # relative to the outlet
+sim.run(time=100.0)             # 100 time units, each D / U
 ```
+
+Full script to run this case and plot the results: [`examples/cylinder.py`](https://github.com/duc-nguyen1410/LattiFlow/blob/main/examples/cylinder.py).
 
 <p align="center">
 <img alt="Vorticity behind a cylinder at Re = 100" src="https://raw.githubusercontent.com/duc-nguyen1410/LattiFlow/main/docs/cylinder.png" width="80%">
 </p>
 
-*Flow past a cylinder at Re = 100: the vorticity, from `examples/cylinder.py`, which is the example above with 40 cells across the diameter.*
+*Vorticity at Re = 100, from the full script, which uses 40 cells across the diameter.*
 
-The run is 24 000 time steps on 400 × 100 cells. With the CPU build it takes a
-few minutes; `sim.run(time=5.0)` is enough for a first test.
+The run is 40 000 time steps on 400 × 100 cells; `sim.run(time=5.0)` is enough
+for a first test. Then `sim.force(cylinder)`, `sim.velocity()` and
+`sim.pressure()` return the results, the fields as NumPy arrays.
 
 `Simulation` chooses the cell size and the time step and builds the solver.
 Below it, `lattiflow.Solver` works in lattice units and gives access to
