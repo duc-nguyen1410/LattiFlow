@@ -29,8 +29,8 @@ animation of the temperature over the whole run (50 frames; needs Pillow).
 
 The default (Ra = 1e5, 256 x 64 cells, 60 free-fall times) takes about 30 s
 on 8 CPU threads. At this Rayleigh number the flow in this box does not
-become steady: Nu changes in time, with a mean of 5.0 over the second half
-of the run. A finer run with an animation, for a GPU:
+become steady: Nu changes in time, with a mean of 5.2 over the second half
+of the run (4.6 to 5.2 with other noise at the start). A finer run with an animation, for a GPU:
 
     python examples/rayleigh_benard.py --cells 128 --device gpu --gif rayleigh_benard.gif
 
@@ -73,9 +73,9 @@ print(sim)
 print(f"Rayleigh-Benard, Ra = {Ra:g}, Pr = {Pr:g}: viscosity {nu:.5g}, diffusivity {kappa:.5g}")
 
 # Start: the conduction profile T = 1 - y, with small noise so that convection can begin.
-x, y = sim.coordinates()
-noise = np.random.default_rng(1).standard_normal(sim.shape) * np.sin(np.pi * y)
-sim.set_scalar(1.0 - y + 1e-3 * noise, T)
+x, y = np.meshgrid(*sim.coordinates(), indexing="ij")
+sim.set_scalar(1.0 - y, T)
+sim.add_noise(scalars=1e-3)
 
 
 def nusselt():

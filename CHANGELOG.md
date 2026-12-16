@@ -42,7 +42,8 @@ All notable changes to Lattiflow are listed here. The format follows
   `tests/test_refined_sources.cpp`, `tests/test_mpi.cpp`.
 - `Simulation.add_noise(velocity=, scalars=, seed=)`: random noise on top of the start, so that an
   instability can grow; sizes in the units of the run, velocity noise without divergence, the same
-  noise with and without `refine=`. Test: `python/tests/test_add_noise.py`.
+  noise with and without `refine=`. Test: `python/tests/test_add_noise.py`. The convection and
+  salt finger examples use it; their printed numbers changed with the start.
 - New example `examples/kelvin_helmholtz.py`: billow of a stratified shear layer, with the grid
   refined around the layer, and a chaotic case with several waves.
 - New example `examples/double_diffusive_wake.py`: wake of a cylinder in a background of heat and
@@ -78,7 +79,7 @@ All notable changes to Lattiflow are listed here. The format follows
   `examples/lee_waves.py` is written this way and prints the same numbers as before (wavelength
   2.910 D, residual velocities 1.6·10⁻³ and 8.6·10⁻⁴; with `--cells 32` 2.904 D); new example
   `examples/salt_fingers_gradient.py`: salt fingers in uniform gradients in a doubly periodic
-  box (growth rate 0.0891 U / H, flux ratio 0.76).
+  box (growth rate 0.0871 U / H, flux ratio 0.82).
 - Refined grids are set up with the inputs of a uniform grid plus one argument, `refine=`: a list
   of boxes `(lower corner, upper corner, level)`. The same script without `refine=` is the uniform
   run. Guide: [docs/user-guide/grid-refinement.md](docs/user-guide/grid-refinement.md), with the

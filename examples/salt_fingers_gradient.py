@@ -32,9 +32,11 @@ Prints the growth rate of the fingers (from the vertical velocity while it
 is small) and the flux ratio gamma = R <v T'> / <v S'> of the growing
 fingers: the potential energy that the heat carried by the fingers takes up
 over the potential energy that their salt releases, below 1 for fingers.
-The default prints 0.0891 U / H and 0.761 and takes about 45 s on 8 CPU
-threads. The repository holds no reference value for these numbers; they
-are measured values. Saves salt_fingers_gradient.png (S' and the whole salinity); with
+The default prints 0.0871 U / H and 0.823 and takes about 45 s on 8 CPU
+threads. Linear theory
+gives 0.0947 for the fastest fingers (four pairs across the box), with gamma
+= 0.739; three pairs grow almost as fast (0.0942, gamma = 0.877), and the run
+starts with a mixture. Saves salt_fingers_gradient.png (S' and the whole salinity); with
 --gif PATH also an animation of S' over the whole run (50 frames; needs
 Pillow).
 """
@@ -78,9 +80,7 @@ print(f"Salt fingers in uniform gradients, Ra = {Ra:g}, Pr = {Pr:g}, Le = {Le:g}
       f"ratio {R:g}: viscosity {nu:.5g}, diffusivities {kappa_T:.5g} and {kappa_S:.5g}")
 
 # Start: no perturbation except small noise in both fields.
-noise = 1e-3 * np.random.default_rng(1).standard_normal(sim.shape)
-sim.set_scalar(noise, T)
-sim.set_scalar(noise, S)
+sim.add_noise(scalars=1e-3)
 
 t, rms, gamma = [], [], []
 

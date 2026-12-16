@@ -181,8 +181,8 @@ Source: [examples/salt_fingers.py](../../examples/salt_fingers.py)
 The same instability without layers and walls: temperature and salinity are
 perturbations about linear backgrounds, given by `background_gradient` in
 `add_scalar`, in a box that is periodic in every direction. Prints the
-growth rate of the fingers (0.0891 U / H) and the flux ratio while they grow
-(0.76; measured values, the repository holds no reference for them).
+growth rate of the fingers (0.0871 U / H; linear theory gives 0.0947 for the
+fastest ones) and the flux ratio while they grow (0.82).
 `Simulation`, dimensionless. Run time: 45 s.
 
 ```bash

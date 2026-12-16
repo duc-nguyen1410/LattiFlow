@@ -47,8 +47,8 @@ tests/test_convection.cpp.)
 
 Saves salt_fingers.png (salinity); with --gif PATH also an animation of the
 salinity over the whole run (50 frames; needs Pillow). The default (256 x 64 cells, 145
-free-fall times) takes about 40 s on 8 CPU threads and prints Nu = 1.08,
-Sh = 1.84 and gamma = 0.71 (averages over the second half; the fluxes still
+free-fall times) takes about 40 s on 8 CPU threads and prints Nu = 1.15,
+Sh = 2.53 and gamma = 0.79 (averages over the second half; the fluxes still
 change in time at the end). A finer run is `--cells 128` (512 x 128 cells, about 6 minutes on a CPU);
 with an animation, for a GPU:
 
@@ -97,10 +97,10 @@ print(f"Salt fingers, Ra = {Ra:g}, Pr = {Pr:g}, Le = {Le:g}, density ratio {R:g}
       f"diffusivities {kappa_T:.5g} and {kappa_S:.5g}")
 
 # Start: the diffusion profiles T = S = y, with small noise so that the fingers can begin.
-x, y = sim.coordinates()
-noise = np.random.default_rng(1).standard_normal(sim.shape) * np.sin(np.pi * y)
-sim.set_scalar(y + 1e-3 * noise, T)
-sim.set_scalar(y + 1e-3 * noise, S)
+x, y = np.meshgrid(*sim.coordinates(), indexing="ij")
+sim.set_scalar(y, T)
+sim.set_scalar(y, S)
+sim.add_noise(scalars=1e-3)
 
 t, nusselt, sherwood = [], [], []
 
