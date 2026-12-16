@@ -30,8 +30,8 @@ bash scripts/build.sh                     # builds build/release and runs all te
 bash scripts/build.sh release --no-test   # build only
 ```
 
-The default GPU target is `ADA89`; for another GPU set `KOKKOS_ARCH` as the
-installation page describes. The presets `cpu`, `release`, `debug` and `mpi`
+The setup script finds the type of the GPU itself; to build for another one set
+`KOKKOS_ARCH` as the installation page describes. The presets `cpu`, `release`, `debug` and `mpi`
 are defined in `CMakePresets.json`; `scripts/build.sh <preset>` uses them.
 
 ## Run the tests

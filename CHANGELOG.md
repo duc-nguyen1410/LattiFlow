@@ -301,6 +301,8 @@ All notable changes to Lattiflow are listed here. The format follows
   the refined solver works for immersed-boundary bodies only, and the flux and Robin scalar walls
   on refined grids now have a test (`python/tests/test_refined_api.py`: a slab with the level
   interface across and along the walls, error below 4e-10 of the scalar difference).
+- `scripts/setup_wsl_env.sh` reads the type of the GPU with `nvidia-smi`: one command for every NVIDIA
+  card from the GTX 10xx to the RTX 50xx. It built for an RTX 40xx unless `KOKKOS_ARCH` was set.
 
 ## 0.2.0 (2026-12-15)
 
