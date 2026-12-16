@@ -257,6 +257,23 @@ Source: [examples/kelvin_helmholtz.py](../../examples/kelvin_helmholtz.py)
 :::
 ::::
 
+::::{grid-item-card} Chaotic stratified shear layer
+:img-top: ../kelvin_helmholtz_chaotic.gif
+:img-alt: Buoyancy and vorticity of a row of billows that pair and break down into many small vortices
+
+The same script with four wavelengths, a higher Reynolds number and a weaker
+stratification (Re = 4000, Ri = 0.05), on three grid levels. The billows pair
+and the flow becomes chaotic. It is two-dimensional, so this is not
+turbulence. `Simulation`, dimensionless. For a GPU.
+
+```bash
+python examples/kelvin_helmholtz.py --waves 4 --reynolds 4000 --richardson 0.05 --cells 18 --band 6 4 --time 160 --device gpu --gif kelvin_helmholtz_chaotic.gif    # the animation shown
+```
+:::{card-footer}
+Source: [examples/kelvin_helmholtz.py](../../examples/kelvin_helmholtz.py)
+:::
+::::
+
 :::::
 
 ## Two-phase flow
