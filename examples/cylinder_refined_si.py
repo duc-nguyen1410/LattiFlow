@@ -28,7 +28,7 @@ PATH it also saves an animation of the vorticity during the last 12 D / U
 (48 frames; needs Pillow).
 
 The default (2 levels, 60 D / U) takes about 20 s on 8 CPU threads and prints
-a drag coefficient of 2.114 and St = 0.238; the lift amplitude has not
+a drag coefficient of 2.057 and St = 0.240; the lift amplitude has not
 settled by then. Longer and finer:
 
     python examples/cylinder_refined_si.py --levels 3 --time 150 --device gpu

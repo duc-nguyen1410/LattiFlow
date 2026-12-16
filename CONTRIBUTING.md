@@ -41,7 +41,7 @@ are defined in `CMakePresets.json`; `scripts/build.sh <preset>` uses them.
 ```bash
 conda activate LattiFlow
 ctest --preset cpu                 # every C++ suite and the Python tests, CPU-only build
-ctest --preset cpu -LE long        # the short set: without the five suites labelled "long"
+ctest --preset cpu -LE long        # the short set: without the six suites labelled "long"
 ctest --preset release             # the same with the GPU build
 PYTHONPATH=build/cpu/python python -m pytest -q python/tests   # the Python tests alone
 ```

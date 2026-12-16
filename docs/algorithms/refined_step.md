@@ -71,6 +71,13 @@ body if a fluid cell with a link to it has a neighbour cell on another level,
 and names the place. `Refinement::near` leaves the two fine cells that this
 needs (`kNearMargin`). Level interfaces deep inside a body do no harm.
 
+Checks (`tests/test_refined_curved.cpp`): without refinement, or with level 1
+everywhere, the velocity equals the regular solver's bit for bit. Poiseuille
+flow in a channel inclined by atan(1/2), $32 × 16$ to $128 × 64$ level-0
+cells: the error falls from 2.9e-3 to 2.7e-4 of the maximum velocity (mean
+order 1.70; staircase walls 4.4e-2 to 1.2e-2, order 0.96), and is 1.15 times
+that of the uniform fine grid on the last one, where level 0 fills the centre.
+
 ## Relaxation per level
 
 All levels use the same lattice velocities, so $\Delta t_L = \Delta x_L = 2^{-L}$
