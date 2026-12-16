@@ -88,9 +88,9 @@ The C++ interface gives no notice.
 | Feature | Solver | Interface | Backed by | Limits |
 |---|---|---|---|---|
 | BGK collision | uniform, refined, MPI | C++, Python | `test_taylor_green.cpp`, `test_boundaries.cpp` | The wall position of bounce-back depends on the relaxation time. |
-| TRT collision | uniform, refined, MPI | C++, Python | `test_collision.cpp`, `test_collision.py` | |
+| TRT collision | uniform, refined, MPI | C++, Python | `test_collision.cpp`, `test_collision.py`, `test_refined_stability.cpp` | On more than one level Λ has an upper bound for a relaxation time below 0.6. |
 | MRT collision | uniform, refined, MPI | C++, Python | `test_collision.cpp` | D2Q9 and D3Q19 only. |
-| HRR collision | uniform | C++, Python | `test_collision.cpp`, `test_collision.py` | Not on the refined solver, not with MPI, not with LES. Not validated in porous zones. |
+| HRR collision | uniform, refined | C++, Python | `test_collision.cpp`, `test_collision.py`, `test_refined_hrr.cpp` | Not with MPI, not with LES. Not validated in porous zones. |
 
 ### Forcing and flow boundaries
 
@@ -104,6 +104,7 @@ The C++ interface gives no notice.
 | Inlet velocity profile (array or function) | uniform, refined, MPI | C++, Python | `test_boundaries.cpp`, `test_boundary_types.py`, `test_refined.cpp` | |
 | Inlet amplitude that varies in time | uniform | C++, Python | `test_boundaries.cpp`, `test_boundary_types.py` | `run_probes` does not apply it in Python. |
 | Pressure outlet | uniform, refined, MPI | C++, Python | `test_boundaries.cpp` | Reflects sound. |
+| Pressure outlet or inlet by extrapolation (`pressure_extrapolated`) | uniform, refined | C++, Python | `test_boundaries.cpp` | For a relaxation time close to 1/2. Reflects sound. The density holds at the centre of the boundary cell. |
 | Pressure inlet | uniform | C++, Python | `test_boundaries.cpp`, `test_boundary_types.py` | |
 | Convective outflow | uniform, refined | C++, Python | `test_boundaries.cpp`, `test_outflow.py`; script `docs/boundaries/cylinder_outflow.py` | Needs a velocity inlet. In a sheared flow the profile is distorted in the last half channel height before the outlet (issue 6). |
 | Zero-gradient outlet | uniform, refined, MPI | C++, Python | `test_boundaries.cpp`, `test_refined.cpp` | First order. For outflows without a pressure gradient along the flow. |
@@ -249,7 +250,7 @@ and by dot-product tests ([decision 18](decisions.md)).
 | MPI runs from Python | The C++ interface, see the [MPI guide](mpi-guide.md). |
 | Refined solver on several MPI ranks | One device. |
 | Under MPI: bodies, phase field, HRR, convective outflow, derived fields, reductions, time averages, device arrays | One device, or the features of the MPI guide, section 5.1. |
-| HRR collision on the refined solver, or together with LES | BGK, TRT or MRT. |
+| HRR collision together with LES | BGK, TRT or MRT. |
 | MRT collision on D3Q27 | D3Q19, or TRT. |
 | Refinement that changes during a run | Static refinement, set in `build`. |
 | Spring-mounted bodies on the refined solver; free rotation of a body | The uniform solver; prescribed rotation. |

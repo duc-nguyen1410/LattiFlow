@@ -190,12 +190,32 @@ def test_porous_shape_3d_on_a_fine_level():
 
 
 # ---- HRR -------------------------------------------------------------------------------
-def test_hrr_is_refused_with_a_clear_message():
-    with pytest.raises(ValueError, match="HRR collision is not available on RefinedSolver.*"
-                                         "use Solver, or BGK / TRT / MRT"):
-        lattiflow.RefinedSolver((32, 32), device="cpu", collision="hrr")
-    doc = lattiflow.RefinedSolver.collision.__doc__
-    assert "'hrr' is not available" in doc
+@pytest.mark.parametrize("shape, lattice", [((32, 32), "D2Q9"), ((32, 16, 16), "D3Q19"),
+                                            ((32, 16, 16), "D3Q27")])
+def test_hrr_equals_solver_without_refinement(shape, lattice):
+    k = [2 * np.pi / n for n in shape]
+
+    def u0(x, y, z=0.0):
+        a = 0.04 * np.sin(k[0] * x) * np.cos(k[1] * y)
+        b = -0.04 * np.cos(k[0] * x) * np.sin(k[1] * y)
+        return np.stack([a, b] + [0 * a] * (len(shape) - 2))
+
+    runs = []
+    for extra in ({}, {"refine": []}):
+        s = lattiflow.Solver(shape, lattice=lattice, tau=0.51, device="cpu", collision="hrr",
+                             hrr_sigma=0.9, **extra)
+        assert (s.collision, s.hrr_sigma) == ("hrr", 0.9)
+        s.set_fields(1.0, u0(*(np.indices(shape) + 0.5)))
+        s.run(50)
+        runs.append(s.velocity())
+    assert np.abs(runs[0] - runs[1]).max() < 1e-14
+
+
+def test_hrr_with_les_is_refused_with_a_clear_message():
+    with pytest.raises(ValueError, match="the HRR collision has no LES model"):
+        lattiflow.RefinedSolver((32, 32), device="cpu", collision="hrr", smagorinsky=0.1)
+    with pytest.raises(ValueError, match="hrr_sigma must be in"):
+        lattiflow.RefinedSolver((32, 32), device="cpu", collision="hrr", hrr_sigma=1.5)
 
 
 # ---- flux and Robin scalar walls -------------------------------------------------------

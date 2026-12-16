@@ -383,12 +383,14 @@ class PyRefined : public Releasable {
  public:
   PyRefined(const std::string& lattice, std::array<int, 3> shape, double tau,
             const std::string& device, const std::string& precision, int block_size,
-            const std::string& collision, double trt_lambda, double smagorinsky) {
+            const std::string& collision, double trt_lambda, double smagorinsky,
+            double hrr_sigma) {
     initialize({});
     lattiflow::Config cfg = make_config(lattice, shape, tau, device, precision);
     cfg.collision = lattiflow::parse_collision(collision);
     cfg.trt_lambda = trt_lambda;
     cfg.smagorinsky = smagorinsky;
+    cfg.hrr_sigma = hrr_sigma;
     sim_ = lattiflow::make_refined_solver(cfg, block_size);
     live_solvers().insert(this);
   }
@@ -885,9 +887,10 @@ NB_MODULE(_core, m) {
 
   nb::class_<PyRefined>(m, "RefinedSolver")
       .def(nb::init<const std::string&, std::array<int, 3>, double, const std::string&,
-                    const std::string&, int, const std::string&, double, double>(),
+                    const std::string&, int, const std::string&, double, double, double>(),
            "lattice"_a, "shape"_a, "tau"_a, "device"_a, "precision"_a, "block_size"_a,
-           "collision"_a = "bgk", "trt_lambda"_a = 3.0 / 16.0, "smagorinsky"_a = 0.0)
+           "collision"_a = "bgk", "trt_lambda"_a = 3.0 / 16.0, "smagorinsky"_a = 0.0,
+           "hrr_sigma"_a = 0.995)
       .def_prop_ro("block_size", [](const PyRefined& p) { return p.s().block_size(); })
       .def_prop_ro("lattice", [](const PyRefined& p) { return lattiflow::to_string(p.s().config().lattice); })
       .def_prop_ro("device", [](const PyRefined& p) { return lattiflow::to_string(p.s().config().device); })
@@ -974,6 +977,7 @@ NB_MODULE(_core, m) {
                    [](const PyRefined& p) { return lattiflow::to_string(p.s().config().collision); })
       .def_prop_ro("trt_lambda", [](const PyRefined& p) { return p.s().config().trt_lambda; })
       .def_prop_ro("smagorinsky", [](const PyRefined& p) { return p.s().config().smagorinsky; })
+      .def_prop_ro("hrr_sigma", [](const PyRefined& p) { return p.s().config().hrr_sigma; })
       .def_prop_ro("num_cells", [](const PyRefined& p) { return p.s().num_cells(); })
       .def_prop_ro("num_fluid_cells", [](const PyRefined& p) { return p.s().num_fluid_cells(); })
       .def_prop_ro("memory_bytes", [](const PyRefined& p) { return p.s().memory_bytes(); })

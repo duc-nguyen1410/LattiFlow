@@ -7,6 +7,16 @@ All notable changes to Lattiflow are listed here. The format follows
 ## Unreleased (towards 0.3.0)
 
 ### Added
+- HRR collision on refined grids: `collision="hrr"` and `hrr_sigma` on `RefinedSolver` and with
+  `refine=` on `Solver` and `Simulation` (D2Q9, D3Q19, D3Q27). Second order through level edges
+  along and across the flow, with errors below BGK's in the tests, and stable in a double shear
+  layer at Re = 10⁵ where BGK ends in NaN. Not together with LES, as on `Solver`. Test:
+  `tests/test_refined_hrr.cpp`.
+- Boundary kind `"pressure_extrapolated"` (`BoundaryType::PressureExtrapolated`): a pressure outlet
+  or inlet by non-equilibrium extrapolation for a relaxation time close to 1/2, where `"pressure"`
+  starts a cell-to-cell oscillation and ends in NaN (known issue 23). The density holds at the
+  centre of the boundary cell, half a cell outside the face. Not with the adjoint solvers or
+  two-phase flow. `"pressure"` is unchanged. Test: `tests/test_boundaries.cpp`.
 - `Simulation(background_velocity=...)`: a steady background flow, e.g. a shear layer
   `lambda x, z: (np.tanh(z), 0.0)`, on uniform and refined grids. The simulation starts from it and
   a force keeps viscosity from smoothing it; `velocity(total=False)` gives the flow without it, and
@@ -244,8 +254,12 @@ All notable changes to Lattiflow are listed here. The format follows
   grid next to fields on the finest grid, so their lengths did not match. They are now the
   cell-centre coordinates of the finest grid in level-0 cells (level-0 cell `i` centred on `i`).
   With one level nothing changes.
-- Documentation of the refined solver: the `RefinedSolver.collision` docstring no longer lists
-  `'hrr'` (the refined solver refuses it); `docs/feature-status.md` says that `boundary_force` on
+- TRT and MRT on a refined grid at a relaxation time close to 1/2: a shear flow through a level
+  edge ended in NaN (known issue 24). With more than one level, Λ on level L is now
+  min(`trt_lambda`, s(1/10 + 20 s)) with s = τ_L − 1/2. Results of refined TRT and MRT runs change
+  where τ_L is below 0.6 (default Λ); BGK, uniform grids and larger τ do not change. Test:
+  `tests/test_refined_stability.cpp`.
+- Documentation of the refined solver: `docs/feature-status.md` says that `boundary_force` on
   the refined solver works for immersed-boundary bodies only, and the flux and Robin scalar walls
   on refined grids now have a test (`python/tests/test_refined_api.py`: a slab with the level
   interface across and along the walls, error below 4e-10 of the scalar difference).

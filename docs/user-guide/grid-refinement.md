@@ -148,7 +148,7 @@ its name, meaning, unit and default.
 
 | `Simulation` | On a refined grid |
 |---|---|
-| constructor: `x`, `y`, `z` or `size`, `length`, `cells`, `velocity`, `viscosity`, `density`, `lattice_velocity`, `periodic`, `device`, `precision`, `lattice`, `collision`, `trt_lambda`, `smagorinsky` | as on a uniform grid; `cells` is for the coarsest level. `collision="hrr"` raises an error. |
+| constructor: `x`, `y`, `z` or `size`, `length`, `cells`, `velocity`, `viscosity`, `density`, `lattice_velocity`, `periodic`, `device`, `precision`, `lattice`, `collision`, `trt_lambda`, `smagorinsky`, `hrr_sigma` | as on a uniform grid; `cells` is for the coarsest level. |
 | `set_boundary` (every kind, with the scalar rules) | works |
 | `set_body_force`, `set_gravity` | work |
 | `set_velocity(vector)`, `set_velocity(array)` | work; the array has shape `(dim, *sim.shape)` (the cells of the coarsest level), and a fine cell takes the value of the coarse cell that holds it |
@@ -226,8 +226,7 @@ bit (`python/tests/test_simulation_refined.py`).
 
 | Input of `Solver` | With `refine=` |
 |---|---|
-| `shape`, `lattice`, `tau`, `device`, `precision`, `collision` ("bgk", "trt", "mrt"), `trt_lambda`, `smagorinsky` | same; `shape` a multiple of the block size |
-| `collision="hrr"`, `hrr_sigma` | not yet |
+| `shape`, `lattice`, `tau`, `device`, `precision`, `collision` ("bgk", "trt", "mrt", "hrr"), `trt_lambda`, `smagorinsky`, `hrr_sigma` | same; `shape` a multiple of the block size |
 | `add_boundary`, `update_boundary`: every kind, inlet profile as an array or a function, `amplitude`, scalar rules | same |
 | `sim.geometry = ids` | same: an id array on the level-0 grid; a cell of a finer level takes the id of the level-0 cell that holds its centre. Also a function `f(x, y[, z])` of the cell centres, called for every level, so that curved walls follow the local resolution. Fixed after the first step. |
 | `add_geometry(shape)` with `method="auto"` or `"interpolated"`: a body at rest, wall at its exact position | same; the surface must lie inside one level |
@@ -417,16 +416,22 @@ interface exact to 6·10⁻¹⁰, a diffusing sine mode through a refined band w
 0.4 % with the total exactly conserved, and the heated cavity at Ra = 10⁴ with
 refined hot / cold walls gives Nu = 2.2446 (de Vahl Davis: 2.243).
 
-**Collision**: `collision="trt"` / `"mrt"` and `smagorinsky=Cs` work as on
-the regular solver (`"hrr"` is rejected: not validated across levels). Between levels the non-equilibrium part is rescaled with
-the even and odd relaxation times separately (TRT keeps Λ fixed on every
-level, so τ₋ follows τ₊); with LES each level uses its own cell as filter
+**Collision**: `collision="trt"` / `"mrt"` / `"hrr"` and `smagorinsky=Cs` work
+as on the regular solver. Between levels the non-equilibrium part is rescaled
+with the even and odd relaxation times separately. TRT and MRT keep Λ fixed on
+every level for τ ≥ 0.6; below, Λ is at most s(0.1 + 20 s) with s = τ − ½ of the
+level, because a larger odd relaxation time makes a shear flow through an
+interface unstable ([level coupling](../algorithms/level_coupling.md)). With LES each level uses its own cell as filter
 width and the interface rescaling uses the local total τ (Touil, Ricot &
 Lévêque 2014). Checked: identical to the regular solver without refinement;
 forced Poiseuille flow through a refined band has an error of 8–11·10⁻⁵ of
 u_max with TRT at τ = 0.8, 1.5 and 2.5, where BGK's grows from 2.4·10⁻⁴ to
 1.0·10⁻² (wall slip ∝ τ²); the start-up channel with a refined band differs
 from the regular solver by 1.2·10⁻⁴ (BGK: 2.2·10⁻⁴).
+HRR (`collision="hrr"`, `hrr_sigma`) is second order through level edges along
+and across the flow, with an error of about half of BGK's in a channel, and
+keeps a double shear layer at Re = 10⁵ stable on 128 level-0 cells where BGK
+ends in NaN ([collision guide, §6.6](../collision-guide.md#66-checks-and-results)).
 
 **Zero-copy arrays and probes**, one level at a time (blocks in the order of
 `sim.blocks`):
@@ -502,8 +507,8 @@ grid of the finest level, or of `level=...`):
   and `lattiflow.Solver(..., refine=...)` in lattice units;
 
 - walls, moving walls, velocity inlets with a profile (function or level-0
-  array) and a time-dependent amplitude, pressure, convective-outflow and
-  zero-gradient outlets, free slip and partial slip;
+  array) and a time-dependent amplitude, pressure (both kinds),
+  convective-outflow and zero-gradient outlets, free slip and partial slip;
 - `body_force`, `set_uniform`, `density`, `velocity`, `pressure` (ρ/3),
   `viscosity`, `mass`, `probe`, `run_probes`, `device_array`;
 - scalars with buoyancy: `add_scalar`, `set_scalar` (number, function or
@@ -520,14 +525,13 @@ grid of the finest level, or of `level=...`):
 - bodies at rest with an interpolated or a staircase wall, and
   immersed-boundary bodies with prescribed motion (`add_geometry`);
 - `boundary_force` on these bodies and on the boundaries of the geometry;
-- BGK, TRT and MRT collision, with or without Smagorinsky LES;
+- BGK, TRT and MRT collision, with or without Smagorinsky LES, and HRR;
 - checkpoints, the run manager (`lattiflow.runner`) with `VtkSeries`,
   `NpzSeries` and `H5Series` output, `write_vtk`, and `lattiflow.check`.
 
 Not yet on refined grids:
 
 - spring-mounted bodies;
-- the HRR collision (`collision="hrr"` raises a `ValueError`);
 - MPI, two-phase flow, the adjoint solvers and `lattiflow.ecs`.
 
 The two tables above list the same per input of `Simulation` and of

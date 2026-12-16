@@ -6,6 +6,7 @@
 //   rebuild_model, neq_scales .. the same for TRT / MRT / LES: even and odd
 //               non-equilibrium parts rescaled with tau_+ and tau_-, then the
 //               target level's collision
+//   rebuild_hrr .. the same for the HRR collision (stress only)
 //   HaloFill .. kernel filling the halo cells that face another level:
 //                 coarse -> fine : time interpolation (weight w), linear
 //                                  space interpolation, rebuild
@@ -16,6 +17,7 @@
 #include <Kokkos_Core.hpp>
 
 #include "lattiflow/detail/equilibrium.hpp"
+#include "lattiflow/detail/hrr.hpp"
 #include "lattiflow/detail/refined_moments.hpp"
 
 namespace lattiflow::detail {
@@ -214,6 +216,38 @@ KOKKOS_FORCEINLINE_FUNCTION void rebuild_model(const CollisionModel<Real>& model
                                   [&](int i, Real v) { out[i] = v; });
 }
 
+// rebuild() for the HRR collision, which takes everything beyond the second
+// moments from the stress a1 = Pi_neq + (u F + F u) / 2 (hrr.hpp): a1 of the
+// record is rescaled by scale and the halo cell collided with it. There is no
+// velocity gradient at a halo cell, so sigma = 1 there; to leading order a1 is
+// the stress of the strain rate that sigma < 1 blends in.
+template <class S, class Real>
+KOKKOS_FORCEINLINE_FUNCTION void rebuild_hrr(const Real* m, const Real* fs, Real omega_t,
+                                             Real scale, const Real* ft, Real* out) {
+  constexpr Real cs2 = Real(1.0 / 3.0);
+  constexpr int ia[6] = {0, 1, 2, 0, 0, 1}, ib[6] = {0, 1, 2, 1, 2, 2};  // xx, yy, zz, xy, xz, yz
+  Real rho, u[3], p[6], a3[7], f[S::Q];
+  neq_parts<S>(m, fs, rho, u, p, a3);
+  // the Pi_neq of this level whose a1 is the rescaled one
+  for (int c = 0; c < (S::dim == 2 ? 4 : 6); ++c) {
+    const int a = ia[c], b = ib[c];
+    if (S::dim == 2 && a == 2) continue;
+    p[c] = scale * (p[c] + Real(0.5) * (u[a] * fs[b] + u[b] * fs[a])) -
+           Real(0.5) * (u[a] * ft[b] + u[b] * ft[a]);
+  }
+  LATTIFLOW_UNROLL
+  for (int i = 0; i < S::Q; ++i) {
+    const Real cx = Real(S::cx(i)), cy = Real(S::cy(i)), cz = Real(S::cz(i));
+    const Real qpi = (cx * cx - cs2) * p[0] + (cy * cy - cs2) * p[1] + (cz * cz - cs2) * p[2] +
+                     Real(2) * (cx * cy * p[3] + cx * cz * p[4] + cy * cz * p[5]);
+    f[i] = feq<S, Real>(i, rho, u[0], u[1], u[2]) +
+           Real(S::w(i)) * (Real(4.5) * qpi - Real(1.5) * (cx * ft[0] + cy * ft[1] + cz * ft[2]));
+  }
+  const HrrCell<Real> cell{Real(1), {}};
+  cell.template collide<S, true>(f, omega_t, rho, u[0], u[1], u[2], ft[0], ft[1], ft[2], Real(1),
+                                 [&](int i, Real v) { out[i] = v; });
+}
+
 // Fill the halo cells of one level that face another level (see the header
 // comment). A halo cell taken from a coarser level sits a quarter coarse cell
 // off the coarse centre in every direction; its moments are interpolated
@@ -229,8 +263,9 @@ KOKKOS_FORCEINLINE_FUNCTION void rebuild_model(const CollisionModel<Real>& model
 template <class S, class Real, class FView, class MView, class HaloView, class StencilView,
           class Model = BgkOnly, class Src = NoBlockSources>
 struct HaloFill {
-  // BgkOnly: rebuild(); CollisionModel (TRT / MRT / LES): neq_scales() + rebuild_model()
-  static constexpr bool kGeneral = !std::is_same_v<Model, BgkOnly>;
+  // BgkOnly: rebuild(); HrrModel: rebuild_hrr(); CollisionModel (TRT / MRT /
+  // LES): neq_scales() + rebuild_model()
+  static constexpr bool kGeneral = !std::is_same_v<Model, BgkOnly> && !kIsHrr<Model>;
   static constexpr bool kSources = !std::is_same_v<Src, NoBlockSources>;
   using SS = ScalarLattice<S>;
   static constexpr int K = kMoments<S::dim>, KS = kScalarMoments<S::dim>;
@@ -414,6 +449,8 @@ struct HaloFill {
         Real sp, sm;
         neq_scales<S>(model, m, fs, tau_lc, tau_l, Real(0.5), lam_c, model.lambda, sp, sm);
         rebuild_model<S>(model, m, fs, omega, sp, sm, ft, out);
+      } else if constexpr (kIsHrr<Model>) {
+        rebuild_hrr<S, Real>(m, fs, omega, scale_c, ft, out);
       } else {
         rebuild<S, Real>(m, fs, omega, scale_c, ft, out);
       }
@@ -432,6 +469,8 @@ struct HaloFill {
         Real sp, sm;
         neq_scales<S>(model, m, fs, tau_lf, tau_l, Real(2), lam_f, model.lambda, sp, sm);
         rebuild_model<S>(model, m, fs, omega, sp, sm, ft, out);
+      } else if constexpr (kIsHrr<Model>) {
+        rebuild_hrr<S, Real>(m, fs, omega, scale_f, ft, out);
       } else {
         rebuild<S, Real>(m, fs, omega, scale_f, ft, out);
       }

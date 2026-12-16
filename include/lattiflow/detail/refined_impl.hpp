@@ -114,10 +114,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     if (cfg_.collision == Collision::MRT && !MrtBasis<S>::defined)
       throw std::invalid_argument("lattiflow: MRT collision is implemented for D2Q9 and D3Q19 "
                                   "only; use TRT or BGK with " + to_string(cfg_.lattice));
-    if (cfg_.collision == Collision::HRR)
-      throw std::invalid_argument("lattiflow: the HRR collision is not available on RefinedSolver "
-                                  "(not validated across level interfaces); use Solver, or BGK / "
-                                  "TRT / MRT (+ LES) on refined grids");
+    check_hrr(cfg_);
     nb_ ={cfg_.nx / kB, cfg_.ny / kB, D == 3 ? cfg_.nz / kB : 1};
     table_ = TableView("lattiflow::boundaries", kMaxBoundaryIds);
     table_host_ = Kokkos::create_mirror_view(table_);
@@ -1742,6 +1739,8 @@ class RefinedKokkosSolver final : public RefinedSolver {
                          force_[2] != 0.0 || ibm_.active() || sources_on();
     if (cfg_.collision == Collision::BGK && cfg_.smagorinsky == 0.0)
       advance(steps, general, BgkOnly{});
+    else if (cfg_.collision == Collision::HRR)
+      advance(steps, general, HrrModel<Real>{Real(cfg_.hrr_sigma)});
     else
       advance(steps, general,
               CollisionModel<Real>{cfg_.collision, Real(cfg_.trt_lambda),
@@ -1796,7 +1795,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
   }
   template <class Model>
   Model level_model(int L, Model m) const {
-    if constexpr (!std::is_same_v<Model, BgkOnly>) m.lambda = odd_lambda(L);
+    if constexpr (std::is_same_v<Model, CollisionModel<Real>>) m.lambda = odd_lambda(L);
     return m;
   }
 

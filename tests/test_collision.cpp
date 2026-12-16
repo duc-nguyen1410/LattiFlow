@@ -401,11 +401,11 @@ int main(int argc, char** argv) {
   check(thrown, "rejected with std::invalid_argument (%g)", thrown ? 1.0 : 0.0);
   thrown = false;
   try {
-    lattiflow::make_refined_solver(config(Lattice::D2Q9, cpu, 32, 32, 1, 0.8, Collision::HRR));
+    lattiflow::make_refined_solver(config(Lattice::D2Q9, cpu, 32, 32, 1, 0.8, Collision::HRR, 0.1));
   } catch (const std::invalid_argument&) {
     thrown = true;
   }
-  std::printf("RefinedSolver with HRR\n");
+  std::printf("RefinedSolver with HRR and LES\n");
   check(thrown, "rejected with std::invalid_argument (%g)", thrown ? 1.0 : 0.0);
 
   std::printf(failures ? "\n%d check(s) FAILED\n" : "\nall checks passed\n", failures);
