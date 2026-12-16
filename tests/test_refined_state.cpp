@@ -170,8 +170,14 @@ void taylor_green(Device d) {
     const int n = 64 << g, steps = 50 << (2 * g);
     const double k = 2.0 * kPi / n, U = 0.04 / (1 << g), tau = 0.8;
     auto s = two_levels(d, n, tau);
-    s->set_fields(kOne, [&](std::size_t m, const double* x, const double* y, const double*,
-                            double* u) {
+    // p = rho U^2 / 4 (cos 2kx + cos 2ky), rho = 1 + 3 p
+    const auto density = [&](std::size_t m, const double* x, const double* y, const double*,
+                             double* r) {
+      for (std::size_t q = 0; q < m; ++q)
+        r[q] = 1.0 + 0.75 * U * U * (std::cos(2 * k * x[q]) + std::cos(2 * k * y[q]));
+    };
+    s->set_fields(density, [&](std::size_t m, const double* x, const double* y, const double*,
+                               double* u) {
       for (std::size_t q = 0; q < m; ++q) {
         u[3 * q] = U * std::sin(k * x[q]) * std::cos(k * y[q]);
         u[3 * q + 1] = -U * std::cos(k * x[q]) * std::sin(k * y[q]);
@@ -326,8 +332,8 @@ void brinkman(Device d) {
   reg->set_uniform(1.0, 0.0, 0.0);
   reg->set_brinkman(fine);
   reg->run(2 * steps);
-  const Vec alpha = ref->brinkman(1), u = ref->velocity(1), v = reg->velocity(), r = ref->density(1),
-            q = reg->density();
+  const Vec alpha = ref->brinkman(1), u = ref->velocity(1), v = reg->velocity(),
+            r = ref->density(1), q = reg->density();
   double drag = 0, drag_reg = 0;
   for (std::size_t k = 0; k < fine.size(); ++k) {
     drag += 0.25 * alpha[k] * r[k] * u[k];
@@ -335,7 +341,14 @@ void brinkman(Device d) {
   }
   check(std::abs(drag / drag_reg - 1) < 2e-3, "drag of the patch against the fine regular grid: %.1e",
         drag / drag_reg - 1);
-  check(rel_diff(u, v) < 1e-2, "velocity: %.1e", rel_diff(u, v));
+  // the velocity on the level-0 grid (velocity(1) repeats the coarse values)
+  Vec mean(std::size_t(2) * n * n, 0.0);
+  for (int a = 0; a < 2; ++a)
+    for (int i = 0; i < 2 * n; ++i)
+      for (int j = 0; j < 2 * n; ++j)
+        mean[(std::size_t(a) * n + i / 2) * n + j / 2] +=
+            0.25 * v[(std::size_t(a) * 2 * n + i) * 2 * n + j];
+  check(rel_diff(ref->velocity(0), mean) < 1e-2, "velocity: %.1e", rel_diff(ref->velocity(0), mean));
   // all zeros removes it: nothing is left of the drag
   ref->set_brinkman(Vec(std::size_t(n) * n, 0.0));
   ref->set_uniform(1.0, 0.0, 0.0);
@@ -405,7 +418,7 @@ void errors(Device d) {
   s->set_brinkman(one);
   check(throws([&] { s->set_sponge(lattiflow::RefinedSponge{}); }, "Brinkman"),
         "sponge with a Brinkman field (%.0f)", 1);
-  s->add_porous(0.5, 1.0);
+  s->add_porous({0.5, 1.0});
   check(throws([&] { s->run(1); }, "porous zones"), "Brinkman field with porous zones (%.0f)", 1);
 }
 

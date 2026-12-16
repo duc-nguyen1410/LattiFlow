@@ -153,7 +153,7 @@ The C++ interface gives no notice.
 
 | Feature | Solver | Interface | Backed by | Limits |
 |---|---|---|---|---|
-| Block refinement, 2D flow | refined | C++, Python | `test_refined.cpp`, `test_refined.py`, `test_refined_api.py` | Static refinement. The refined solver has no HRR, phase field, adjoint or derived fields; the [grid refinement guide](user-guide/grid-refinement.md) lists what is not yet on refined grids. |
+| Block refinement, 2D flow | refined | C++, Python | `test_refined.cpp`, `test_refined.py`, `test_refined_api.py` | Static refinement. The refined solver has no HRR, phase field or adjoint; the [grid refinement guide](user-guide/grid-refinement.md) lists what is not yet on refined grids. |
 | Block refinement, 3D flow | refined | C++, Python | `test_refined_3d.cpp`, `test_refined.py` | As in 2D. |
 | A refined grid from the inputs of a uniform one: `Simulation(..., refine=...)` in your own units, `Solver(..., refine=...)` in lattice units | refined | Python | `test_simulation_refined.py`: without boxes the uniform run (bit for bit), with boxes the same case on `RefinedSolver` with `build()` (bit for bit) | Resting bodies are staircase walls (no interpolated wall yet). Not yet: sources, sponge layers, an initial velocity field, and the calls that the [grid refinement guide](user-guide/grid-refinement.md) lists; they raise an error that says so. Static refinement, fixed after the first step. |
 | Scalars and buoyancy on refined grids | refined | C++, Python | `test_refined.cpp`, `test_refined_3d.cpp`, `test_refined.py` | Buoyancy is validated in 2D only. |
@@ -172,8 +172,8 @@ The C++ interface gives no notice.
 | Feature | Solver | Interface | Backed by | Limits |
 |---|---|---|---|---|
 | VTK output (`.vti`, `.pvd`) | uniform, MPI | C++, Python | `test_vtk.py`, `test_mpi.cpp` | Under MPI rank 0 writes one file. |
-| VTK output for refined grids (`.vtm`) | refined | C++, Python | `test_refined.py` | |
-| Restart in memory (`populations`, `set_populations`) | uniform, MPI | C++, Python | `test_python.py` | |
+| VTK output for refined grids (`.vtm`) | refined | C++, Python | `test_refined.py`, `test_refined_state.py` | With derived fields (`extra=`). |
+| Restart in memory (`populations`, `set_populations`) | uniform, refined, MPI | C++, Python | `test_python.py`, `test_refined_state.cpp`, `test_refined_state.py` | Refined grids: exact on one level; with more levels the run goes on close to the first one (the values exchanged between levels are derived again). |
 | Checkpoint and restart (`save_checkpoint`, `load_checkpoint`) | uniform, refined, MPI | C++, Python | `test_checkpoint.cpp`, `test_checkpoint.py`, `test_mpi.cpp` | With MPI the restart needs the same number of ranks. |
 | Run manager (`lattiflow.runner`): schedules, callbacks, progress lines, blow-up check, VTK and NumPy output on a schedule, checkpoints with rotation, pickup, wall-clock limit | uniform, refined | Python | `test_runner.py` | Tested on the CPU with `Solver`, `RefinedSolver` and `Simulation` in 2D; the GPU cases of the test run only on a build with CUDA. The steps of a wall-clock schedule depend on the machine. A pickup does not restore what callbacks hold in Python, and the `.pvd` file of a `VtkSeries` lists the snapshots of the last job only. No time-averaged output; no NetCDF. |
 | HDF5 output with an XDMF file for ParaView (`runner.H5Series`, `runner.load_h5`): one file per run, file and snapshot attributes, gzip compression, appending after a pickup | uniform, refined | Python | `test_runner_h5.py` | Needs `h5py` (`pip install "lattiflow[io]"`). Serial; no MPI. A refined grid is stored resampled on the uniform grid of its finest level, without the levels and blocks. Tested on the CPU with `Solver`, `Simulation` and `RefinedSolver` in 2D and 3D. The XDMF files of the four `Solver` and `Simulation` cases were opened in ParaView 6.2.0-RC1 with both of its XDMF readers, and the values read there equal the solver's; this check is not part of the automatic tests. A job killed while a snapshot is written can damage the file. |
@@ -182,15 +182,15 @@ The C++ interface gives no notice.
 
 | Feature | Solver | Interface | Backed by | Limits |
 |---|---|---|---|---|
-| Gradient, divergence, curl, Laplacian, vorticity | uniform | C++, Python | `test_postprocess.cpp`, `test_postprocess.py` | |
-| Strain rate, dissipation, wall shear stress | uniform | C++, Python | `test_postprocess.cpp` | |
-| Vortex criteria (Q, lambda-2, Liutex, Omega, Delta) | uniform | C++, Python | `test_postprocess.cpp`, `test_postprocess.py` | |
-| Stream function (2D) | uniform | Python | `test_postprocess.py` | |
-| Reductions (integral, mean, RMS, norm, maximum, plane average, flux, kinetic energy, enstrophy) | uniform | C++, Python | `test_postprocess.cpp`, `test_postprocess.py` | |
-| Nusselt and Sherwood numbers, buoyancy flux, thermal dissipation | uniform | C++, Python | `test_postprocess.cpp`, `test_postprocess.py` | |
+| Gradient, divergence, curl, Laplacian, vorticity | uniform, refined | C++, Python | `test_postprocess.cpp`, `test_postprocess.py`, `test_refined_post.cpp`, `test_refined_post.py` | Refined grids: first order next to a level interface, second order elsewhere. |
+| Strain rate, dissipation, wall shear stress | uniform, refined | C++, Python | `test_postprocess.cpp`, `test_refined_post.cpp`, `test_refined_post.py` | |
+| Vortex criteria (Q, lambda-2, Liutex, Omega, Delta) | uniform, refined | C++, Python | `test_postprocess.cpp`, `test_postprocess.py`, `test_refined_post.cpp`, `test_refined_post.py` | |
+| Stream function (2D) | uniform, refined | Python | `test_postprocess.py`, `test_refined_post.py` | |
+| Reductions (integral, mean, RMS, norm, maximum, plane average, flux, kinetic energy, enstrophy) | uniform, refined | C++, Python | `test_postprocess.cpp`, `test_postprocess.py`, `test_refined_post.cpp`, `test_refined_post.py` | |
+| Nusselt and Sherwood numbers, buoyancy flux, thermal dissipation | uniform, refined | C++, Python | `test_postprocess.cpp`, `test_postprocess.py`, `test_refined_post.cpp`, `test_refined_post.py` | |
 | Force and torque on bodies (`boundary_force`) | uniform, refined | C++, Python | `test_geometry.cpp`, `test_ibm.cpp`, `test_refined_force.cpp`, `test_refined_ibm.cpp`, `test_refined_force.py`, `test_refined_ibm.py` | Not correct on slip walls. Refined grids: bounce-back boundaries of the `build()` geometry (momentum exchange, value at the end of the level-0 step) and IBM bodies (mean over the sub-steps of the body's level), in level-0 units. Curved walls are staircases there (no interpolated bounce-back). |
-| Time averages, RMS, Reynolds stress | uniform | C++, Python | `test_postprocess.cpp`, `test_postprocess.py` | |
-| Spectra, PDFs, skewness, flatness (`lattiflow.post`) | uniform | Python | `test_postprocess.py` | |
+| Time averages, RMS, Reynolds stress | uniform, refined | C++, Python | `test_postprocess.cpp`, `test_postprocess.py`, `test_refined_post.cpp`, `test_refined_post.py` | Refined grids: not stored in a checkpoint. |
+| Spectra, PDFs, skewness, flatness (`lattiflow.post`) | uniform, refined | Python | `test_postprocess.py`, `test_refined_post.py` | |
 | Time series, dominant frequency, Strouhal number | uniform | Python | `test_postprocess.py` | |
 | Probes (`probe`, `run_probes`) | uniform, refined, MPI | C++, Python | `test_device_arrays.py`, `test_refined.cpp`, `test_mpi.cpp` | Cell values, no interpolation. |
 | Zero-copy device arrays (DLPack) | uniform, refined | C++, Python | `test_device_arrays.py` | |

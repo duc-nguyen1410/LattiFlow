@@ -203,7 +203,7 @@ Errors gradient_errors(Lattice l, Device d, int n, const std::string& what) {
   auto sim = lattiflow::make_refined_solver(config(l, d, n, n, is3d ? n : 1, 0.8));
   sim->add_scalar(0.05);
   lattiflow::Refinement r;
-  r.boxes = {{{n / 4.0, 0, 0}, {3 * n / 4.0, double(n), double(is3d ? n : 1)}, 1}};
+  r.boxes = {{{n / 2.0, 0, 0}, {double(n), double(n), double(is3d ? n : 1)}, 1}};
   sim->build({}, r);
   const auto f = [=](double x, double y, double z) {
     return std::sin(k * x + 0.4) * std::cos(k * y) * (is3d ? std::cos(k * z) : 1.0);
@@ -231,8 +231,8 @@ Errors gradient_errors(Lattice l, Device d, int n, const std::string& what) {
           const double gy = -k * std::sin(k * X + 0.4) * std::sin(k * Y) * std::cos(k * Z);
           err = std::max(std::abs(g.values[o] - gx), std::abs(g.values[cells + o] - gy)) / k;
         }
-        const double dist = std::min(std::abs(X - n / 4.0), std::abs(X - 3 * n / 4.0));
-        double& m = dist < 3 ? e.edge : X > n / 4.0 && X < 3 * n / 4.0 ? e.fine : e.coarse;
+        const double dist = std::min({std::abs(X - n / 2.0), X, n - X});  // periodic
+        double& m = dist < 3 ? e.edge : X > n / 2.0 ? e.fine : e.coarse;
         m = std::max(m, err);
       }
   return e;

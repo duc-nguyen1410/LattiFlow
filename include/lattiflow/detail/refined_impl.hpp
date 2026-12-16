@@ -372,6 +372,17 @@ class RefinedKokkosSolver final : public RefinedSolver {
     scalars_[s].diffusivity = diffusivity;
   }
 
+  // F / (2 rho) of cell (p, b), buoyancy included (sc.buoy.f0 holds the body force).
+  KOKKOS_INLINE_FUNCTION static void half_force(const ScalarsT& sc, int nb, int p, int b,
+                                                double rho, double& hx, double& hy, double& hz) {
+    double f[3] = {double(sc.buoy.f0[0]), double(sc.buoy.f0[1]), double(sc.buoy.f0[2])};
+    for (int s = 0; s < nb; ++s)
+      for (int a = 0; a < 3; ++a) f[a] += double(sc.buoy.b[s][a]) * double(sc.c[s](p, b));
+    hx = 0.5 * f[0] / rho;
+    hy = 0.5 * f[1] / rho;
+    hz = 0.5 * f[2] / rho;
+  }
+
   // Both population buffers of every level at the equilibrium of (rho, u):
   // uniform, or per padded cell of each level when `cells` is not empty. Starts
   // the run again (time step 0).
@@ -385,10 +396,13 @@ class RefinedKokkosSolver final : public RefinedSolver {
       const StateView in = per_cell ? cells[L] : StateView();
       // The outputs read the stored f* as rho u = j* - F/2: store
       // f^eq(rho, u + F/(2 rho)) in fluid cells (as fields.hpp fill_uniform),
-      // with the level's body force F (buoyancy and IBM forces not included).
+      // with the level's force F: body force and buoyancy (not the IBM force).
       // Porous cells: j* = rho u (1 - a - b |u|) + eps F/2 (fields.hpp
       // add_half_force, with the level's viscosity and permeability).
-      const double half = std::ldexp(0.5, -L), f0 = force_[0], f1 = force_[1], f2 = force_[2];
+      const double half = std::ldexp(0.5, -L);
+      const double f0 = force_[0], f1 = force_[1], f2 = force_[2];
+      const ScalarsT sc = scalars_for(L, true);
+      const int nb = std::min(sc.n_buoyant, sc.n);  // sc.n = 0 during build()
       const TableView table = table_;
       const double lev = std::ldexp(1.0, -L), nu = (tau(L) - 0.5) / 3.0;
       Kokkos::parallel_for(
@@ -400,7 +414,8 @@ class RefinedKokkosSolver final : public RefinedSolver {
             const double rho = per_cell ? in(p, 0, blk) : rho0, scale = half / rho;
             const double ux = per_cell ? in(p, 1, blk) : ux0, uy = per_cell ? in(p, 2, blk) : uy0,
                          uz = per_cell ? in(p, 3, blk) : uz0;
-            const double hx = f0 * scale, hy = f1 * scale, hz = f2 * scale;
+            double hx = f0 * scale, hy = f1 * scale, hz = f2 * scale;
+            if (nb > 0) half_force(sc, nb, p, blk, rho, hx, hy, hz);
             double vx = fluid ? ux + hx : ux, vy = fluid ? uy + hy : uy,
                    vz = fluid ? uz + hz : uz;
             if (id >= kFirstPorousId) {
@@ -436,7 +451,8 @@ class RefinedKokkosSolver final : public RefinedSolver {
               const double rho = per_cell ? in(p, 0, blk) : rho0, scale = half / rho;
               const double ux = per_cell ? in(p, 1, blk) : ux0, uy = per_cell ? in(p, 2, blk) : uy0,
                            uz = per_cell ? in(p, 3, blk) : uz0;
-              const double hx = f0 * scale, hy = f1 * scale, hz = f2 * scale;
+              double hx = f0 * scale, hy = f1 * scale, hz = f2 * scale;
+              if (nb > 0) half_force(sc, nb, p, blk, rho, hx, hy, hz);
               const double vx = ux + hx - 0.5 * sig * (ux - ut[0]);
               const double vy = uy + hy - 0.5 * sig * (uy - ut[1]);
               const double vz = uz + hz - 0.5 * sig * (uz - ut[2]);

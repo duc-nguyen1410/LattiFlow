@@ -39,6 +39,13 @@ collision of `ScalarSet::update_source()`. It is a separate instantiation, so
 the kernels without these features are the code they were
 ([level_coupling.md](level_coupling.md), "Sponge layers and scalar sources").
 
+A Brinkman field (`set_brinkman`) uses the same kernel. The drag
+$-\alpha\rho\mathbf{u}$ is the force of a sponge layer with target velocity
+zero that relaxes no scalar, so $2^{-L}\alpha$ is stored in `Level::sponge` and
+the flag `brinkman_` keeps the two features apart. Unlike a sponge rate,
+$\alpha$ has no upper limit. With one level this is the regular solver's
+Brinkman step to round-off (`test_refined_state`).
+
 ## Relaxation per level
 
 All levels use the same lattice velocities, so $\Delta t_L = \Delta x_L = 2^{-L}$
@@ -52,6 +59,10 @@ $$\tau_L - ½ = 2^L(\tau_0 - ½),\qquad\text{i.e. } \tau_f = 2\tau_c - ½ .$$
 | TRT | $\omega_+ = 1/\tau_L$; the magic parameter $\Lambda = (\tau_+ - ½)(\tau_- - ½)$ is the **same on every level**, so $\tau_{-,L} = ½ + \Lambda/(\tau_L - ½)$ (wall position and accuracy properties of TRT are those of Λ, independent of τ) |
 | MRT | as TRT for the shear and odd moments; the other even moments keep their fixed rates on every level (as on the regular grid) |
 | Smagorinsky | in each level's lattice units with the level's own cell size as filter width: $\tau = \tfrac12\bigl(\tau_L + \sqrt{\tau_L^2 + 18\sqrt2\,C_s^2\vert\Pi\vert/\rho}\bigr)$. The eddy viscosity in physical units is $(C_s\Delta x_L)^2\vert S\vert$, so it is smaller on finer levels, as in an LES on any non-uniform grid. |
+
+`set_tau()` and `set_scalar_diffusivity()` change the level-0 value; `tau(L)`,
+`tau_s(s, L)` and $\omega_L$ follow on every level, and the factors of the
+interface rescaling are formed from them in every step.
 
 ## The level loop
 
