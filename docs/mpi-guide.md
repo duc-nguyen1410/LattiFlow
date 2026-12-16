@@ -923,6 +923,10 @@ int main(int argc, char** argv) {
 }
 ```
 
+A complete small program is
+[examples/mpi_vortices.cpp](../examples/mpi_vortices.cpp); the `mpi` preset
+builds it as `build/mpi/lattiflow_mpi`.
+
 Run it with `mpirun -n 4 --bind-to none ./prog --kokkos-num-threads=4` on
 CPUs, or one rank per GPU. The order matters: the solver must be destroyed
 before Kokkos (`ScopeGuard`) and both before `MPI_Finalize()` (the solver's

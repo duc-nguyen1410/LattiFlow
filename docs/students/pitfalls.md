@@ -4,7 +4,7 @@ What goes wrong most often, how it looks, why, and what to do. Start with
 
 ```python
 print(sim)                     # cell size, time step, relaxation time, Mach number
-print(lf.check(sim))    # what the preflight check finds
+print(lf.check(sim))           # what the preflight check finds
 ```
 
 | What you see | Look at |

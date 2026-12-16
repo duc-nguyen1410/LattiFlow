@@ -97,6 +97,10 @@ if(LATTIFLOW_BUILD_EXAMPLES)
   target_link_libraries(lattiflow_run PRIVATE lattiflow::lattiflow)
   add_executable(lattiflow_cavity examples/cavity.cpp)
   target_link_libraries(lattiflow_cavity PRIVATE lattiflow::lattiflow)
+  if(LATTIFLOW_ENABLE_MPI)
+    add_executable(lattiflow_mpi examples/mpi_vortices.cpp)
+    target_link_libraries(lattiflow_mpi PRIVATE lattiflow::lattiflow)
+  endif()
 endif()
 
 # --- tests -------------------------------------------------------------------
