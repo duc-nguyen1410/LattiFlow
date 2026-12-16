@@ -291,6 +291,49 @@ class RefinedSolver {
   // Level the body runs on (-1 before build()).
   virtual int body_level(CellId id) const = 0;
 
+  // ---- post-processing (as in Solver; docs/algorithms/refined_output.md) ----
+  // Solver::derived(), reduce() and nusselt() on the uniform grid of `level`
+  // (nx 2^level x ny 2^level (x nz 2^level) cells), with the same quantities,
+  // operations and kernels, in level-0 lattice units. The fields they act on
+  // are resampled on that grid first:
+  //   - where the grid is finer than `level`, a cell is the mean of the fluid
+  //     cells it covers (a boundary cell if it covers no fluid cell);
+  //   - where it is coarser, a cell takes the value of the coarse cell plus
+  //     its slope times the offset of the centres (central differences of the
+  //     coarse values; one-sided next to a boundary cell), which keeps the
+  //     mean of the coarse cell; boundary cells are repeated.
+  // So a derivative is second order in the cell size of `level` where the
+  // grid is as fine as `level` or finer, and second order in the local cell
+  // size where it is coarser, also in the cells next to a level interface.
+  // dx (PostOptions, ReduceOptions) is the size of a level-0 cell; the box
+  // lo / hi and `index` of ReduceOptions count cells of the level's grid, and
+  // a field given as an array has the shape of that grid (host memory).
+  // Not available: strain_rate / dissipation with method "moments".
+  virtual FieldData derived(const std::string& quantity, int level, const FieldRef& field = {},
+                            const PostOptions& options = {}) const = 0;
+  virtual std::vector<double> reduce(const std::string& op, int level, const FieldRef& field,
+                                     const ReduceOptions& options = {}) const = 0;
+  // Nusselt::height in level-0 cells.
+  virtual Nusselt nusselt(int level, int s = 0, int axis = -1, double delta = -1.0,
+                          double height = -1.0) const = 0;
+  virtual std::array<double, 3> gravity() const = 0;
+  virtual std::array<double, 2> buoyancy(int s) const = 0;  // expansion, reference
+
+  // ---- time averages (as in Solver) ------------------------------------------
+  // Running sums on every level, on the device, after every `every` level-0
+  // steps of run() / run_probes(). fields: "velocity", "density", "pressure",
+  // "scalar:<s>" (a derived quantity cannot be averaged here: take it of an
+  // average, e.g. derived("vorticity", level, "avg:velocity")). Read with
+  // derived("time_average" / "time_rms", level, name), "reynolds_stress" and
+  // time_covariance(). Not part of a checkpoint (unlike Solver's).
+  virtual void start_averaging(const std::vector<std::string>& fields, int every = 1,
+                               bool products = true) = 0;
+  virtual void stop_averaging() = 0;
+  virtual void reset_averaging() = 0;
+  virtual long long averaging_samples() const = 0;
+  virtual FieldData time_covariance(const std::string& a, const std::string& b,
+                                    int level) const = 0;
+
   // ---- performance of the last run() call --------------------------------
   virtual double last_run_seconds() const = 0;
   // Million cell updates per second; a level-L cell counts 2^L updates per step.
