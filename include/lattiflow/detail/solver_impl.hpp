@@ -396,6 +396,23 @@ class KokkosSolver final : public Solver {
     force_[2] = S::dim == 3 ? fz : 0.0;
   }
 
+  void set_body_force_field(const std::vector<double>& f) override {
+    const std::size_t n = std::size_t(cells_);
+    if (!f.empty() && f.size() != n * S::dim)
+      throw std::invalid_argument("lattiflow::set_body_force_field: got " + std::to_string(f.size()) +
+                                  " values, expected dim*nx*ny*nz = " + std::to_string(n * S::dim));
+    bool any = false;
+    for (double v : f) {
+      if (!std::isfinite(v))
+        throw std::invalid_argument("lattiflow::set_body_force_field: the force must be finite");
+      any = any || v != 0.0;
+    }
+    // New views: state_forcing_ keeps the old ones until the next step.
+    for (int k = 0; k < S::dim; ++k)
+      force_field_[k] = any ? to_cells(f.data() + k * n, "lattiflow::body_force_field") : CView();
+    Kokkos::fence();
+  }
+
   // ---- scalars -------------------------------------------------------------
   int add_scalar(double diffusivity) override {
     if (!(diffusivity > 0.0))
@@ -432,7 +449,8 @@ class KokkosSolver final : public Solver {
 
   void set_scalar_uniform(double value, int s) override {
     ScalarField& sc = field(s, "set_scalar_uniform");
-    fill_scalar<S, SS, Exec>(sc.h, sc.h_next, sc.c, f_, ScalarView(), value, force_, sources(), s);
+    fill_scalar<S, SS, Exec>(sc.h, sc.h_next, sc.c, f_, flags_, table_, output_forcing(),
+                             viscosity(), ScalarView(), value, sources(), s);
     Kokkos::fence();
   }
 
@@ -443,7 +461,8 @@ class KokkosSolver final : public Solver {
                                   " values, expected nx*ny*nz = " + std::to_string(cells_));
     HostScalar hv(const_cast<double*>(values.data()), cfg_.nx, cfg_.ny, cfg_.nz);
     auto dv = Kokkos::create_mirror_view_and_copy(Mem(), hv);
-    fill_scalar<S, SS, Exec>(sc.h, sc.h_next, sc.c, f_, dv, 0.0, force_, sources(), s);
+    fill_scalar<S, SS, Exec>(sc.h, sc.h_next, sc.c, f_, flags_, table_, output_forcing(),
+                             viscosity(), dv, 0.0, sources(), s);
     Kokkos::fence();
   }
 
@@ -1728,6 +1747,7 @@ class KokkosSolver final : public Solver {
     std::string no;
     if (phase_on_) no = "a phase field";
     else if (sponge_sig_.data() != nullptr) no = "sponge layers (set_sponge)";
+    else if (force_field_[0].data() != nullptr) no = "a body force per cell (set_body_force_field)";
     else if (any_source()) no = "scalar source terms (set_scalar_source)";
     else if (!shape && shape_.active()) no = "shape markers or links (use the shape_* functions)";
     else if (!scalars_.empty() && !with_scalars) no = "scalars";
@@ -1897,7 +1917,10 @@ class KokkosSolver final : public Solver {
       }
     }
     for (int s = 0; s < F.n; ++s) F.c[s] = scalars_[s].c;
-    for (int k = 0; k < 3; ++k) F.f[k] = Real(f[k]);
+    for (int k = 0; k < 3; ++k) {
+      F.f[k] = Real(f[k]);
+      F.ff[k] = force_field_[k];
+    }
     if (!ibm_.empty()) {
       F.ibm = true;
       for (int k = 0; k < 3; ++k) F.ib[k] = ib_field_[k];
@@ -1918,8 +1941,8 @@ class KokkosSolver final : public Solver {
   // the last step, or after set_uniform / set_fields / set_populations the
   // force set at that call; not the force set now (it may have changed since,
   // e.g. in a continuation). The per-cell values (scalars, IBM field) are the
-  // current ones, which are those of the last step. The sponge is that of the
-  // last step too.
+  // current ones, which are those of the last step. The sponge and the given
+  // force per cell are those of the last step too.
   ForcingT output_forcing() const {
     ForcingT F = forcing();
     const ForcingT& h = state_forcing_;
@@ -1934,6 +1957,7 @@ class KokkosSolver final : public Solver {
     for (int k = 0; k < 3; ++k) {
       F.ut[k] = h.ut[k];
       F.utf[k] = h.utf[k];
+      F.ff[k] = h.ff[k];
     }
     return F;
   }
@@ -1944,7 +1968,8 @@ class KokkosSolver final : public Solver {
   //      in one fused pass                         stream_collide()
   //   3. swap the buffers: f* at t + 1 becomes the input of the next step
   //   4. move the immersed bodies                  ibm_move()
-  // Sources: a sponge layer or scalar source terms are set (their own kernels).
+  // Sources: a body force per cell, a sponge layer or scalar source terms are
+  // set (their own kernels).
   template <bool General, bool Scalars, bool Sources, class Model>
   void run_steps(int steps, const Model& model) {
     const ForcingT F = forcing();
@@ -1959,7 +1984,8 @@ class KokkosSolver final : public Solver {
   // Steps 1 - 5 of time_step.hpp on every cell: f_ (time t) -> f_next_ (t + 1).
   template <bool General, bool Scalars, bool Sources, class Model>
   void stream_collide(const ForcingT& F, const Model& model) {
-    // without sources the kernels get the base parts only (no sponge, no source members)
+    // without sources the kernels get the base parts only (no force per cell, no
+    // sponge, no source members)
     using FK = std::conditional_t<Sources, ForcingT, ForcingBase<Real, CView>>;
     using SK = std::conditional_t<Sources, ScalarSetT, ScalarSetBase<SS, Real, FView, CView>>;
     using Kernel = std::conditional_t<
@@ -2046,7 +2072,8 @@ class KokkosSolver final : public Solver {
     }
     const bool general = has_boundaries_ || !scalars_.empty() || !ibm_.empty() ||
                          force_[0] != 0.0 || force_[1] != 0.0 || force_[2] != 0.0;
-    const bool sources = sponge_sig_.data() != nullptr || any_source();
+    const bool sources = force_field_[0].data() != nullptr || sponge_sig_.data() != nullptr ||
+                         any_source();
     if (sources && !scalars_.empty())
       run_steps<true, true, true>(steps, model);
     else if (sources)
@@ -2095,6 +2122,7 @@ class KokkosSolver final : public Solver {
     };
     if (!scalars_.empty()) no("scalars");
     if (sponge_sig_.data() != nullptr) no("sponge layers (set_sponge)");
+    if (force_field_[0].data() != nullptr) no("a body force per cell (set_body_force_field)");
     if (!ibm_.empty()) no("immersed (IBM) bodies");
     if (!link_qs_.empty()) no("interpolated bounce-back bodies (use WallMethod::Staircase)");
     if (cfg_.smagorinsky != 0.0) no("the Smagorinsky model");
@@ -2565,6 +2593,7 @@ class KokkosSolver final : public Solver {
   bool has_springs_ = false;
   bool has_boundaries_ = false;
   double force_[3] = {0.0, 0.0, 0.0};
+  CView force_field_[3];  // set_body_force_field, or empty
   double gravity_[3] = {0.0, 0.0, 0.0};
   ForcingT state_forcing_;  // the force that goes with f_ (output_forcing)
   // Sponge layer (set_sponge): rate per cell (empty: none) and the target

@@ -121,7 +121,8 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 |---|---|---|
 | `set_boundary(face, kind, velocity, pressure, slip_length, scalar, scalar_bc, scalar_transfer)` | m/s, Pa, m, the scalar's unit (a flux: that unit × m/s), m/s | `add_boundary` and `geometry` |
 | `set_body_force(acceleration=...)` or `(pressure_gradient=...)` | m/s² or Pa/m | `body_force` |
-| `Simulation(background_velocity=f)` | m/s, a function of position (m) or a vector | `set_fields` and `set_sponge` |
+| `set_body_force_field(acceleration=...)` or `(pressure_gradient=...)` | m/s² or Pa/m, a function of position (m) or an array `(dim, *shape)` | `set_body_force_field` |
+| `Simulation(background_velocity=f)` | m/s, a function of position (m) or a vector | `set_fields` and `set_body_force_field` |
 | `set_velocity(u)`, `set_velocity(f, total=False)` | m/s: a vector, an array or a function of position; `total=False`: on top of the background | `set_uniform`, `set_fields` |
 | `add_noise(velocity, scalars, seed)`: random noise on top of the start | m/s; the scalar's unit: root mean square over the domain | `set_fields`, `set_scalar` |
 | `add_geometry(shape, scale, offset, method)` (earlier name: `add_body`) | m | `add_geometry` (resting bodies) |
@@ -388,10 +389,32 @@ largest disturbance speed  0.009
 
 The profile must be a steady solution apart from viscosity, as every parallel
 flow is. An inlet and a sponge take the background when no other velocity is
-given. The force is applied as a very weak sponge (the rate is 10⁻⁴
-`velocity / length`), so a sponge that also acts on scalars is refused when
-the profile is curved. A longer case is
+given. A longer case is
 [examples/kelvin_helmholtz.py](../examples/kelvin_helmholtz.py).
+
+A steady force of your own that varies in space is `set_body_force_field`, a
+function of position (or an array `(dim, *sim.shape)`) in m/s²; it adds to
+`set_body_force` and to the force that holds a background. Here it drives
+vortices against viscosity, $u = A / (2 \nu k^2)$ times the pattern:
+
+```python
+import numpy as np
+import lattiflow
+
+k, nu = 2 * np.pi, 0.01                   # 1/m, m²/s
+A = 0.1 * 2 * nu * k**2                   # m/s², for a speed of 0.1 m/s
+sim = lattiflow.Simulation(x=(0, 1), y=(0, 1), length=1.0, cells=32, velocity=0.1,
+                           viscosity=nu, density=1.0, periodic=(True, True), device="cpu")
+sim.set_body_force_field(lambda x, y: (A * np.sin(k * x) * np.cos(k * y),
+                                       -A * np.cos(k * x) * np.sin(k * y)))
+sim.set_velocity((0.0, 0.0))
+sim.run(time=6.0)
+print(f"largest speed {np.abs(sim.velocity()).max():.4f} m/s")
+```
+
+```text
+largest speed 0.0978 m/s
+```
 
 `set_sponge(rate, velocity, scalars)` pulls the flow and the chosen scalars
 towards targets where `rate` (1/s, an array of shape `sim.shape`) is positive;

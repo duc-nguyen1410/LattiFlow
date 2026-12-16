@@ -106,6 +106,11 @@ void RefinedSolver::set_fields(const std::vector<double>& rho, const std::vector
   });
 }
 
+void RefinedSolver::set_body_force_field(const std::vector<double>& f) {
+  const Config& c = config();
+  set_body_force_field(f.empty() ? VectorFn() : level0_vector_field(f, {c.nx, c.ny, c.nz}, dim()));
+}
+
 void RefinedSolver::set_brinkman(const std::vector<double>& alpha) {
   const Config& c = config();
   if (alpha.size() != std::size_t(c.nx) * c.ny * c.nz)

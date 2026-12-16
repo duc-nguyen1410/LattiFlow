@@ -426,6 +426,7 @@ class Simulation:
         self._gravity_set = False  # set_gravity was called
         self._wall = None      # id shared by the faces left as resting walls
         self._flow = None      # background_velocity as a function of position, or None
+        self._hold = False     # the background needs a force (_hold_force)
         if not all(periodic):
             self._wall = self.solver.add_boundary("wall")
             self._paint()
@@ -443,12 +444,10 @@ class Simulation:
             self._flow = self._vector_function(lambda *pts: u, "background_velocity")
         else:
             self._flow = self._vector_function(velocity, "background_velocity")
-        self._hold = 0.0
         size = self.units.velocity**2 / self.units.length
-        if _np.abs(self._hold_force(*self._centres())).max() > 1e-6 * size:
-            self._hold = 1e-4 * self.units.velocity / self.units.length
-        self.set_velocity(0.0 * _np.zeros(self.dim), total=False)
-        self.set_sponge(None)
+        self._hold = _np.abs(self._hold_force(*self._centres())).max() > 1e-6 * size
+        self.set_body_force_field()  # the holding force alone
+        self.set_velocity(_np.zeros(self.dim), total=False)
 
     def _vector_function(self, f, what):
         """``f(x, y[, z])`` in metres as a function that returns one array
@@ -481,11 +480,16 @@ class Simulation:
                               for n, lo, o in zip(self.solver.shape, self.lower, self.origin)),
                             indexing="ij")
 
-    def _in_lattice(self, f):
-        """A velocity function of metres as one of the solver's cell coordinates."""
+    def _in_lattice(self, f, kind="velocity"):
+        """A function of metres (a velocity, or another ``kind`` of
+        :meth:`Units.to_lattice`) as one of the solver's cell coordinates."""
         return lambda *pts: self.units.to_lattice(
             f(*(lo + (_np.asarray(q) - o) * self.units.dx
-                for q, lo, o in zip(pts, self.lower, self.origin))), "velocity")
+                for q, lo, o in zip(pts, self.lower, self.origin))), kind)
+
+    def _on_solver_cells(self, f):
+        """A function of the solver's cell coordinates at its (level-0) cell centres."""
+        return f(*_np.meshgrid(*(_np.arange(n) + 0.5 for n in self.solver.shape), indexing="ij"))
 
     def _background_on_cells(self):
         """The background on the array of :meth:`velocity`: where the grid is
@@ -857,6 +861,55 @@ class Simulation:
             f = self.units.to_lattice(pressure_gradient, "force_density")
         self.solver.body_force = f
 
+    def set_body_force_field(self, acceleration=None, pressure_gradient=None) -> None:
+        """Steady body force that varies in space, added to the uniform one of
+        :meth:`set_body_force`. Give one of the two; without any the force is
+        removed. Call it before :meth:`set_velocity`.
+
+        Parameters
+        ----------
+        acceleration : function or array, optional
+            Force per unit mass (m/s²): a function ``f(x, y[, z])`` of
+            position (m), given arrays, that returns the ``dim`` components,
+            evaluated on every level of a refined grid; or an array of shape
+            ``(dim, *shape)`` on the fluid cells (on a refined grid the
+            level-0 cells, interpolated linearly in finer ones).
+        pressure_gradient : function or array, optional
+            The same as a force per unit volume (Pa/m = N/m³), see
+            :meth:`set_body_force`.
+
+        Notes
+        -----
+        Replaces the field set before. The force that holds a curved
+        ``background_velocity`` is separate and stays. Not stored in a
+        checkpoint. Not with immersed (IBM) bodies on a refined grid, a phase
+        field or the adjoint: the run raises an error.
+        """
+        if acceleration is not None and pressure_gradient is not None:
+            raise ValueError("give one of acceleration (m/s^2) or pressure_gradient (Pa/m)")
+        value, kind = ((acceleration, "acceleration") if pressure_gradient is None
+                       else (pressure_gradient, "force_density"))
+        if callable(value):
+            force = self._in_lattice(self._vector_function(value, kind.replace("_", " ")), kind)
+        elif value is not None:
+            force = self.units.to_lattice(self._pad(value, "a force per cell", lead=(self.dim,)), kind)
+        else:
+            force = None
+        if self._hold:
+            hold = self._in_lattice(self._hold_force, "acceleration")
+            add = force
+            if add is None:
+                force = hold
+            elif callable(add):
+                def force(*pts):
+                    return hold(*pts) + add(*pts)
+            else:
+                def force(*pts):
+                    return hold(*pts) + _np.stack([_interpolate(c, pts) for c in add])
+        if callable(force) and not self._refined:
+            force = self._on_solver_cells(force)
+        self.solver.set_body_force_field(force)
+
     def set_gravity(self, gravity) -> None:
         """Gravity vector (m/s²) for the buoyancy of scalars, e.g.
         ``(0, -9.81)``. It acts only through ``expansion`` in
@@ -889,8 +942,7 @@ class Simulation:
         if callable(velocity):
             f = self._in_lattice(self._vector_function(velocity, "velocity"))
             if not self._refined:
-                f = f(*_np.meshgrid(*(_np.arange(n) + 0.5 for n in self.solver.shape),
-                                    indexing="ij"))
+                f = self._on_solver_cells(f)
             self.solver.set_fields(1.0, f)
             return
         v = self.units.to_lattice(velocity, "velocity")
@@ -1273,16 +1325,13 @@ class Simulation:
         checkpoint; not with moving bodies.
         """
         if rate is None:
-            if self._flow is not None and self._hold:
-                self._set_hold(None, None, None)
-            else:
-                self.solver.set_sponge(None)
+            self.solver.set_sponge(None)
             return
         r = self._pad(rate, "sponge rate") * self.units.dt
         if velocity is None:
-            u = (0.0,) * self.dim if self._flow is None \
-                else self._in_lattice(self._flow)(*_np.meshgrid(
-                    *(_np.arange(n) + 0.5 for n in self.solver.shape), indexing="ij"))
+            u = (0.0,) * self.dim if self._flow is None else self._in_lattice(self._flow)
+            if callable(u) and not self._refined:
+                u = self._on_solver_cells(u)
         else:
             u = _np.asarray(velocity, dtype=_np.float64)
             if u.ndim > 1:
@@ -1296,43 +1345,7 @@ class Simulation:
                 scalars = [scalars]
             scalars = [t if t is None or _np.ndim(t) == 0
                        else self._pad(t, "a scalar target profile") for t in scalars]
-        if self._flow is not None and self._hold:
-            self._set_hold(r, u, scalars)
-        else:
-            self.solver.set_sponge(r, velocity=u, scalars=scalars)
-
-    def _set_hold(self, rate, target, scalars):
-        """The sponge of :meth:`set_sponge` (lattice units, arrays on the
-        solver's grid) together with the force that holds a curved background.
-        The solver has no force per cell, but a pull at a very small rate H
-        to U + force / H is that force plus the damping -H (u - U)."""
-        dt, dx, hold = self.units.dt, self.units.dx, self._hold * self.units.dt
-        if rate is not None:
-            target = _np.broadcast_to(_np.reshape(target, (self.dim,) + (1,) * self.dim)
-                                      if _np.ndim(target) == 1 else target,
-                                      (self.dim,) + self.solver.shape)
-            if scalars is not None and any(t is not None for t in scalars):
-                raise NotImplementedError(
-                    "a sponge on scalars together with a curved background_velocity is not "
-                    "available yet: the same sponge rate would also act on the scalars in the "
-                    "whole domain")
-        flow = self._in_lattice(self._flow)
-        force = self._in_lattice(self._hold_force)   # m/s² times dt/dx; times dt: per step
-
-        def total_rate(*pts):
-            return hold + (0.0 if rate is None else _interpolate(rate, pts))
-
-        def pull(*pts):
-            v = hold * flow(*pts) + force(*pts) * dt
-            if rate is not None:
-                v = v + _interpolate(rate, pts) * _np.stack([_interpolate(c, pts) for c in target])
-            return v / total_rate(*pts)
-
-        if self._refined:
-            self.solver.set_sponge(lambda *pts: total_rate(*pts) + 0.0 * pts[0], velocity=pull)
-        else:
-            pts = _np.meshgrid(*(_np.arange(n) + 0.5 for n in self.solver.shape), indexing="ij")
-            self.solver.set_sponge(total_rate(*pts) + 0.0 * pts[0], velocity=pull(*pts))
+        self.solver.set_sponge(r, velocity=u, scalars=scalars)
 
     def force(self, id: int) -> _np.ndarray:
         """Force of the fluid on boundary or body ``id``, ``dim`` components.

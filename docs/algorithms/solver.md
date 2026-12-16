@@ -72,6 +72,7 @@ Builds the `Forcing` struct ([forcing.md](forcing.md)) on the host:
 - `c[s]` = the per-cell value view of each buoyant scalar (filled by the
   scalar update every step);
 - with IBM bodies, `ib[3]` = the IBM force field views;
+- `ff[3]` = the force per cell of `set_body_force_field`, or empty views;
 - with a sponge layer, `sponge`, `sig`, `ut` and `utf` from `set_sponge`.
 
 ## `set_scalar_source(s, source)` and `set_sponge(sponge)`

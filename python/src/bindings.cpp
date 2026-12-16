@@ -619,6 +619,8 @@ NB_MODULE(_core, m) {
       .def("geometry", [](const PySolver& p) { return to_numpy(p.s().geometry()); })
       .def("set_body_force",
            [](PySolver& p, double fx, double fy, double fz) { p.s().set_body_force(fx, fy, fz); })
+      .def("set_body_force_field",  // empty array: none
+           [](PySolver& p, const FlatIn<double>& f) { p.s().set_body_force_field(to_vector(f)); })
       // time stepping: release the GIL so other Python threads keep running
       .def(
           "run", [](PySolver& p, int steps) { p.s().run(steps); }, "steps"_a,
@@ -1135,6 +1137,18 @@ NB_MODULE(_core, m) {
       .def("brinkman", [](const PyRefined& p, int level) { return to_numpy(p.s().brinkman(level)); })
       .def("set_body_force",
            [](PyRefined& p, double fx, double fy, double fz) { p.s().set_body_force(fx, fy, fz); })
+      // None, a function returning dim * n values, or a flat (dim, nx, ny, nz) array
+      .def("set_body_force_field",
+           [](PyRefined& p, nb::object field) {
+             if (nb::isinstance<nb::callable>(field))
+               p.s().set_body_force_field(refined_velocity(nb::cast<nb::callable>(field), p.s().dim(),
+                                                           "the body force function"));
+             else if (field.is_none())
+               p.s().set_body_force_field(lattiflow::VectorFn());
+             else
+               p.s().set_body_force_field(to_vector(nb::cast<FlatIn<double>>(field)));
+           },
+           "field"_a.none())
       .def(
           "run", [](PyRefined& p, int steps) { p.s().run(steps); }, "steps"_a,
           nb::call_guard<nb::gil_scoped_release>())

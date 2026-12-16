@@ -521,7 +521,7 @@ Fixed flux and Robin: [boundaries/boundary-guide.md §6](boundaries/boundary-gui
 the flow at the same cell, so the advecting flux never leaves registers and
 the cell ids are read once.
 
-**Code:** `scalar_feq()`, `scalar_boundary()`, `ScalarSet::update()`, `fill_scalar()`, `compute_scalar()` in `scalar.hpp`.
+**Code:** `scalar_feq()`, `scalar_boundary()`, `ScalarSet::update()`, `compute_scalar()` in `scalar.hpp`, `fill_scalar()` in `fields.hpp`.
 
 Derivation, validation and pitfalls: [scalar-porous-guide.md §2–§3](scalar-porous-guide.md#2-passive-scalars).
 

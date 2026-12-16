@@ -151,6 +151,7 @@ its name, meaning, unit and default.
 | constructor: `x`, `y`, `z` or `size`, `length`, `cells`, `velocity`, `viscosity`, `density`, `lattice_velocity`, `periodic`, `device`, `precision`, `lattice`, `collision`, `trt_lambda`, `smagorinsky` | as on a uniform grid; `cells` is for the coarsest level. `collision="hrr"` raises an error. |
 | `set_boundary` (every kind, with the scalar rules) | works |
 | `set_body_force`, `set_gravity` | work |
+| `set_body_force_field` | works: a function is evaluated on every level, an array has shape `(dim, *sim.shape)` (the cells of the coarsest level) and finer cells interpolate it. Not with immersed bodies |
 | `set_velocity(vector)`, `set_velocity(array)` | work; the array has shape `(dim, *sim.shape)` (the cells of the coarsest level), and a fine cell takes the value of the coarse cell that holds it |
 | `add_geometry(shape, scale, offset, method)` | works, every method; the body must lie inside one level (see above) |
 | `add_scalar(diffusivity, initial, expansion, reference, buoyancy)` | works |
@@ -242,6 +243,7 @@ bit (`python/tests/test_simulation_refined.py`).
 | `set_brinkman`, `brinkman` | same: an array on the level-0 grid (finer cells interpolate it) or a function. Not with a sponge, porous zones or immersed bodies |
 | `tau` | differs in form: `tau(level)`, a method, because each level has its own |
 | `body_force`, `gravity` | same |
+| `set_body_force_field` | same: an array `(dim, *shape)` on the level-0 grid (finer cells interpolate it) or a function. Not with immersed bodies |
 | `add_scalar`, `set_buoyancy`, `set_scalar` (number, array or function), `scalar`, `total_scalar`, `scalar_diffusivity` | same; an array is given on the level-0 grid |
 | `set_scalar_source`, `set_sponge` | same; rates per level-0 time step, a field is an array on the level-0 grid (finer cells interpolate it) or a function |
 | `run(steps)`, `time_step` | same, in steps of level 0 |
@@ -458,6 +460,16 @@ settings are not stored in a checkpoint: set them again before
 `load_checkpoint`. Formulas and validation:
 [source and sponge guide](../source-sponge-guide.md), section 7.
 
+**A body force that varies in space** is given the same way, in level-0
+lattice units, and adds to `body_force`:
+
+```python
+sim.set_body_force_field(lambda x, y: (1e-6 * np.sin(k * y), 0 * x))   # or an array (dim, *shape)
+```
+
+Set it before the initial state. It is not stored in a checkpoint, and a run
+with immersed bodies raises an error.
+
 **Derived fields, reductions and averages** have the names and arguments of
 `Solver`, plus `level=`:
 
@@ -511,8 +523,9 @@ grid of the finest level, or of `level=...`):
 - scalars with buoyancy: `add_scalar`, `set_scalar` (number, function or
   level-0 array), `scalar`, `total_scalar`, and the value, zero-flux, flux,
   Robin and outflow rules at boundaries;
-- scalar source terms (`set_scalar_source`), sponge layers (`set_sponge`) and
-  a Brinkman field (`set_brinkman`), see above;
+- a body force per cell (`set_body_force_field`), scalar source terms
+  (`set_scalar_source`), sponge layers (`set_sponge`) and a Brinkman field
+  (`set_brinkman`), see above;
 - `set_fields`, `populations`, `set_populations`, `set_tau` and
   `set_scalar_diffusivity`;
 - derived fields, reductions, Nusselt numbers, time averages, spectra and

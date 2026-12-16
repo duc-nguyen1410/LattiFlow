@@ -90,6 +90,7 @@ implements the whole `Solver` interface on top of the local solver:
 | `set_fields`, `set_geometry`, `set_scalar`, `set_populations` | global array → this rank's planes + ghosts (wrapped) |
 | `density`, `velocity`, `scalar`, `populations`, `geometry` | interior planes gathered: the **global array on every rank** |
 | `total_mass`, `total_scalar` | sum over interior non-boundary cells, `MPI_Allreduce` |
+| `set_body_force_field` | per-cell array: global array → this rank's planes + ghosts; no exchange |
 | `set_scalar_source`, `set_sponge` | per-cell arrays (source field, rate, target profiles): global array → this rank's planes + ghosts, as `set_scalar`; then a halo exchange, because the call shifts the stored scalar populations. The limit on the rate is checked on the global array, so every rank throws alike |
 | `probe`, `run_probes` | the owning rank probes, the others add zeros |
 | `run` | `run(1)` + exchange per step; time = slowest rank; MLUPS = all fluid cells / time |

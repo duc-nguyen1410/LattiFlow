@@ -554,6 +554,13 @@ class Solver {
   // gradient or gravity. Velocities reported by velocity() include the
   // half-step force correction.
   virtual void set_body_force(double fx, double fy, double fz = 0.0) = 0;
+  // A steady body force per cell, added to the uniform one: dim*nx*ny*nz
+  // values (one component after the other, like set_fields()), the same Guo
+  // forcing (second order). A new call replaces it, an empty vector removes
+  // it. Set it before set_fields() / set_uniform(), like the uniform force.
+  // Not part of a checkpoint: set it again before load_checkpoint(). Not with
+  // a phase field or the adjoint (run() throws).
+  virtual void set_body_force_field(const std::vector<double>& f) = 0;
 
   // ---- scalars (temperature, salinity, concentration, dye) ----------------
   // add_scalar() adds an advection-diffusion equation dC/dt + u.grad C =

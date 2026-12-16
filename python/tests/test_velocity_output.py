@@ -246,3 +246,64 @@ def test_run_seconds_positive(cls):
     for _ in range(20):
         s.run(2)
         assert s.run_seconds > 0 and s.mlups > 0
+
+
+# ---- a force that changes during a run (issues 13 and 14) ----------------------
+def _wave(*x):
+    """A force (or velocity) that varies in space, as a function of position."""
+    k = 2 * np.pi / 32
+    return 1e-5 * np.sin(k * x[1]), 2e-5 * np.sin(k * x[0])
+
+
+def _set_force(s, kind):
+    grid = np.meshgrid(*[np.arange(32) + 0.5] * 2, indexing="ij")
+    if kind == "body_force":
+        s.body_force = F
+    elif kind == "field":
+        s.set_body_force_field(np.stack(_wave(*grid)))
+    elif kind == "sponge":
+        s.set_sponge(0.02 * (grid[0] > 20), velocity=(0.05, 0.0))
+    elif kind == "scalar":
+        s.set_scalar(1.0 + 0.1 * np.sin(2 * np.pi * grid[0] / 32))
+
+
+@pytest.mark.parametrize("refine", [None, False, True])
+@pytest.mark.parametrize("kind", ["body_force", "field", "sponge"])
+def test_set_scalar_uses_the_stored_velocity(refine, kind):
+    """Issue 14: a scalar set after a run starts with the flux of the velocity that
+    velocity() gives, whatever force is set for the next step."""
+    out = []
+    for order in (("force", "scalar"), ("scalar", "force")):
+        s = _periodic("Solver" if refine is None else "RefinedSolver", bool(refine))
+        s.add_scalar(0.05)
+        s.set_uniform(1.0, (0.05, 0.0))
+        s.run(20)
+        for step in order:
+            if step == "scalar":
+                _set_force(s, "scalar")
+            elif kind == "body_force":
+                s.body_force = (1e-3, 0.0)
+            else:
+                _set_force(s, kind)
+        s.run(1)
+        out.append(s.scalar(0))
+    assert np.abs(out[0] - out[1]).max() < 1e-14
+
+
+@pytest.mark.parametrize("kind", ["body_force", "field"])
+def test_changed_force_starts_at_the_same_time_on_every_level(kind):
+    """Issue 13: in a uniform box the step after a change of the force F -> G gains
+    (F + G)/2 on every level, as on one level, and G in every later step."""
+    G = np.array([1e-3, 5e-4])
+    s = _periodic("RefinedSolver", True)
+    s.set_uniform(1.0, U0)
+    s.run(5)
+    u = s.velocity()
+    if kind == "body_force":
+        s.body_force = tuple(G)
+    else:
+        s.set_body_force_field(np.ones((2, 32, 32)) * (G - F).reshape(2, 1, 1))
+    for n in range(1, 11):
+        s.run(1)
+        du = (np.array(F) + G) / 2 + (n - 1) * G
+        assert np.abs(s.velocity() - u - du.reshape(2, 1, 1)).max() < 1e-14

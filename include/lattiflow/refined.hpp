@@ -164,6 +164,14 @@ class RefinedSolver {
   void set_fields(const std::vector<double>& rho, const std::vector<double>& u);
   // Body force per unit volume in level-0 lattice units (scaled per level).
   virtual void set_body_force(double fx, double fy, double fz = 0.0) = 0;
+  // Solver::set_body_force_field on every level, after build(): a steady force
+  // per cell in level-0 lattice units (scaled per level), evaluated at the
+  // cell centres of every level; an empty function removes it. The second form
+  // takes the array of Solver on the level-0 grid, interpolated linearly in
+  // finer cells like the arrays of set_sponge(). Not part of a checkpoint. Not
+  // with immersed (IBM) bodies yet: run() throws.
+  virtual void set_body_force_field(const VectorFn& f) = 0;
+  void set_body_force_field(const std::vector<double>& f);
 
   // ---- full state ----------------------------------------------------------
   // Solver::populations() / set_populations() on the uniform grid of the finest

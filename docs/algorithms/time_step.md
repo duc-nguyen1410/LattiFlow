@@ -92,9 +92,10 @@ Template switches, chosen per `run()` call by the solver:
 | `true` | `false` | boundaries, porous zones, a force or IBM bodies | reads ids, table, force |
 | `true` | `true` | scalars present | also updates every scalar at the cell |
 
-A third switch, `Sources`, is `true` when a sponge layer or a scalar source
-term is set (`set_sponge`, `set_scalar_source`). It selects a separate
-instantiation of the kernel that reads the sponge rate and target and calls
+A third switch, `Sources`, is `true` when a force per cell, a sponge layer or
+a scalar source term is set (`set_body_force_field`, `set_sponge`,
+`set_scalar_source`). It selects a separate instantiation of the kernel that
+reads the force, the sponge rate and target and calls
 `ScalarSet::update_source()` instead of `update()`. Without them the kernel
 gets `ForcingBase`, `ScalarSetBase` and `NoSponge`: the same code and the
 same data as before these features existed, and the same speed.
