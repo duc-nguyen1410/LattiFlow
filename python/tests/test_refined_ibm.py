@@ -33,7 +33,7 @@ def test_level_units_and_errors():
     assert s.body_velocity(b)[0] == pytest.approx(0.05)
     force, torque = s.boundary_force(b)
     assert force.shape == (2,) and np.all(np.isfinite(force)) and np.isfinite(torque)
-    with pytest.raises(ValueError, match="immersed boundary"):
+    with pytest.raises(ValueError, match="before build"):      # a resting wall after build()
         s.add_geometry(lattiflow.circle((10, 10), 2.0), method="interpolated")
 
     s = lattiflow.RefinedSolver((64, 64), tau=0.6, device="cpu")
