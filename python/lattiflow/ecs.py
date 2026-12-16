@@ -89,6 +89,9 @@ import scipy.optimize
 
 try:
     import cupy as _cp
+
+    if not _cp.cuda.is_available():  # CuPy without a usable GPU
+        _cp = None
 except ImportError:  # CPU only: everything in numpy
     _cp = None
 
@@ -122,7 +125,8 @@ class FlowMap:
     cells (geometry id 0 or a porous id >= 128). Wall cells keep the values they
     had when the FlowMap was made.
 
-    gpu_arrays: keep Newton's and Arnoldi's vectors on the GPU (needs CuPy).
+    gpu_arrays: keep Newton's and Arnoldi's vectors on the GPU (needs CuPy
+    and a GPU that it can use).
     Default: yes for a GPU solver when CuPy is installed.
     closed: the domain conserves flow mass (see "Mass conservation").
     Default: no cell of the geometry is an inlet or outlet.
@@ -161,7 +165,7 @@ class FlowMap:
         if gpu_arrays is None:
             gpu_arrays = _cp is not None and solver.device == "gpu"
         if gpu_arrays and _cp is None:
-            raise ImportError("gpu_arrays=True needs CuPy")
+            raise ImportError("gpu_arrays=True needs CuPy and a GPU that it can use")
         self.xp = _cp if gpu_arrays else _np  # array module of the Krylov vectors
         if getattr(solver, "_sponge", False) or any(getattr(solver, "_sources", {}).values()):
             raise NotImplementedError(

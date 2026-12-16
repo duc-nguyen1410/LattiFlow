@@ -33,6 +33,8 @@ class LinearMap:
 @pytest.mark.parametrize("xp", ["numpy", "cupy"])
 def test_gmres_hookstep_solves_linear_system(xp):
     xp = pytest.importorskip(xp)
+    if xp is not np and not xp.cuda.is_available():
+        pytest.skip("CuPy finds no GPU")
     rng = np.random.default_rng(0)
     A = np.eye(12) + 0.3 * rng.standard_normal((12, 12))
     b = rng.standard_normal(12)

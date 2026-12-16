@@ -336,6 +336,8 @@ All notable changes to Lattiflow are listed here. The format follows
 - Refined grids: at the start with a body force, a drag, a rotation or a scalar source, the cells next
   to a level edge got a kick in the first step, and an error proportional to speed times force at every
   step (known issue 25). Test: `python/tests/test_refined_start.py`.
+- `lattiflow.ecs` works on the CPU when CuPy is installed but finds no usable GPU; it stopped with a CUDA
+  error before.
 - `run_probes`, `unsteady_adjoint` and `lattiflow.ecs` raise an error when a term or a boundary depends
   on time; they held its last value without a message. The warning of a low relaxation time names
   `collision='hrr'` first.
