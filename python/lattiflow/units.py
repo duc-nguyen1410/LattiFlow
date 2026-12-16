@@ -1115,6 +1115,8 @@ class Simulation:
             The same seed and ``cells`` give the same noise, with ``refine``
             and without.
 
+        Notes
+        -----
         The noise is smooth over about four level-0 cells and fades to zero at
         the faces that are not periodic. A refined grid gets the same field on
         every level. The populations are set to equilibrium, so after a
