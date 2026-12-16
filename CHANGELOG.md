@@ -7,6 +7,8 @@ All notable changes to Lattiflow are listed here. The format follows
 ## Unreleased (towards 0.3.0)
 
 ### Added
+- The seven teaching notebooks are pages of the documentation site, with their saved figures and
+  results: section 3 of the [quick start for students](docs/getting-started/student-quickstart.md).
 - Names for the fields of a `Simulation`: `add_scalar(kappa, name="T")`, then `sim["T"]`, and
   `sim["u"]`, `sim["p"]`, `sim["rho"]` for velocity, pressure and density. Every call that takes a
   scalar takes the name: `set_boundary("y-", "wall", scalar={"T": 1.0, "S": 0.0})`, `set_scalar`,

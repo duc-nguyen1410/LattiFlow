@@ -44,5 +44,10 @@ from the Python sources alone and say so.
   (`docs/user-guide/index.md`, `docs/workflows/index.md`, ...), otherwise
   Sphinx warns that it is not included.
 - `docs/api/generated/` is written by the build and ignored by git.
+- `docs/notebooks/` too: one page per notebook of `notebooks/`, with the results saved in
+  it (`write_notebook_pages` in `docs/conf.py`). The build does not run the notebooks.
+  Link to a notebook by its relative path, `../../notebooks/<name>.ipynb`: the link
+  opens the page on the site and the notebook on GitHub. List a new notebook in the
+  `toctree` of `docs/getting-started/student-quickstart.md`.
 - Check a change with `sphinx-build -b html -W --keep-going docs build/site`,
   which fails on any warning.
