@@ -96,7 +96,7 @@ The C++ interface gives no notice.
 
 | Feature | Solver | Interface | Backed by | Limits |
 |---|---|---|---|---|
-| Uniform body force | uniform, refined, MPI | C++, Python | `test_boundaries.cpp`, `test_velocity_output.py` | Refined solver with two levels: open issue 13 for the step after the force is changed. |
+| Uniform body force | uniform, refined, MPI | C++, Python | `test_boundaries.cpp`, `test_velocity_output.py` | A force changed during a run starts at the same time on every level. |
 | Periodic edges | uniform, refined, MPI | C++, Python | `test_taylor_green.cpp` | |
 | No-slip wall | uniform, refined, MPI | C++, Python | `test_boundaries.cpp` | |
 | Moving wall | uniform, refined, MPI | C++, Python | `test_boundaries.cpp`, `test_outflow.py` | |

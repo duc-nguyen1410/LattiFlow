@@ -288,3 +288,22 @@ def test_set_scalar_uses_the_stored_velocity(refine, kind):
         s.run(1)
         out.append(s.scalar(0))
     assert np.abs(out[0] - out[1]).max() < 1e-14
+
+
+@pytest.mark.parametrize("kind", ["body_force", "field"])
+def test_changed_force_starts_at_the_same_time_on_every_level(kind):
+    """Issue 13: in a uniform box the step after a change of the force F -> G gains
+    (F + G)/2 on every level, as on one level, and G in every later step."""
+    G = np.array([1e-3, 5e-4])
+    s = _periodic("RefinedSolver", True)
+    s.set_uniform(1.0, U0)
+    s.run(5)
+    u = s.velocity()
+    if kind == "body_force":
+        s.body_force = tuple(G)
+    else:
+        s.set_body_force_field(np.ones((2, 32, 32)) * (G - F).reshape(2, 1, 1))
+    for n in range(1, 11):
+        s.run(1)
+        du = (np.array(F) + G) / 2 + (n - 1) * G
+        assert np.abs(s.velocity() - u - du.reshape(2, 1, 1)).max() < 1e-14

@@ -1792,6 +1792,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     if (force_field_on() && ibm_.num_bodies() > 0)
       throw std::logic_error("lattiflow::run: a body force per cell (set_body_force_field) cannot "
                              "be combined with immersed (IBM) bodies on a refined grid yet");
+    if (steps > 0) start_changed_force();
     if (steps > 0) state_force_ = buoyancy();  // the force of the last step, for the outputs
     if (steps > 0) sync_sponge_state();
     const bool general = has_boundaries_ || force_[0] != 0.0 || force_[1] != 0.0 ||
@@ -2406,6 +2407,106 @@ class RefinedKokkosSolver final : public RefinedSolver {
                           D == 3 ? l.coords[b][2] * kB + z - box.lo[2] : 0};
         fn(b, r, (std::size_t(g[0]) * box.n[1] + g[1]) * box.n[2] + g[2]);
       }
+  }
+
+  // The force was changed after a step, by D in level-0 units. The stored
+  // populations hold half a step of the old force, and half a step is shorter on a
+  // finer level (2^-L): the new force would start earlier there, at another time
+  // than on level 0. So that every level changes the force half a level-0 step
+  // after the last step, as one level does, the state becomes that of the velocity
+  // u - D/(2 rho) with the new force:
+  //   stored populations : j* += -(D/2)(1 - 2^-L)   (level 0: unchanged)
+  //   interface records  : j  += -(D/2)(1 + 2^-L),  J += -C D/(2 rho)
+  // with the second moments of the new momentum.
+  void start_changed_force() {
+    const Buoyancy<Real> now = buoyancy();
+    bool changed = now.n != state_force_.n;
+    for (int a = 0; a < 3; ++a) {
+      changed = changed || now.f0[a] != state_force_.f0[a] ||
+                levels_[0].force.f[a].data() != levels_[0].force_state.f[a].data();
+      for (int s = 0; s < now.n; ++s) changed = changed || now.b[s][a] != state_force_.b[s][a];
+    }
+    if (!changed || num_levels() == 1) return;
+    for (int L = 0; L < num_levels(); ++L) {
+      const Level& l = levels_[L];
+      const FView g = l.cur;
+      const FlagView f = l.flags;
+      const TableView t = table_;
+      const ScalarsT old = scalars_for(L, true, true), sc = scalars_for(L, true);
+      const SrcT src_old = sources(L, true), src = sources(L);
+      const double m = std::ldexp(1.0, L);
+      if (L > 0)
+        Kokkos::parallel_for(
+            "lattiflow::refined_changed_force", Policy(0, Shape::cells * l.nblocks),
+            KOKKOS_LAMBDA(const index_t idx) {
+              const int b = idx / Shape::cells, p = idx - b * Shape::cells;
+              const CellId id = f(p, b);
+              if (is_boundary(id)) return;
+              double d[3], j[3] = {0, 0, 0}, rho = 0;  // d: D 2^-L, this level's units
+              force_change(old, sc, src_old, src, p, b, d);
+              for (int i = 0; i < S::Q; ++i) {
+                const double gi = g(p, i, b);
+                rho += gi;
+                j[0] += gi * S::cx(i);
+                j[1] += gi * S::cy(i);
+                j[2] += gi * S::cz(i);
+              }
+              const double h = -0.5 * (m - 1.0) * (id >= kFirstPorousId ? double(t(id).porosity) : 1.0);
+              for (int i = 0; i < S::Q; ++i)
+                g(p, i, b) += Real(feq<S, double>(i, rho, (j[0] + h * d[0]) / rho,
+                                                  (j[1] + h * d[1]) / rho, (j[2] + h * d[2]) / rho) -
+                                   feq<S, double>(i, rho, j[0] / rho, j[1] / rho, j[2] / rho));
+            });
+      if (l.mom_cells.extent(0) == 0) continue;
+      const MView rec = l.mom_new;
+      const CellList cells = l.mom_cells;
+      const int ns = int(l.sc.size());
+      Kokkos::parallel_for(
+          "lattiflow::refined_changed_force_records", Kokkos::RangePolicy<Exec>(0, cells.extent(0)),
+          KOKKOS_LAMBDA(const int k) {
+            constexpr int K = kMoments<D>, KS = kScalarMoments<D>;
+            const int p = cells(k, 0), b = cells(k, 1);
+            if (is_boundary(f(p, b))) return;
+            double d[3];
+            force_change(old, sc, src_old, src, p, b, d);
+            const double rho = rec(k, 0), h = -0.5 * (m + 1.0);
+            double j[3] = {0, 0, 0}, jn[3] = {0, 0, 0};
+            for (int a = 0; a < D; ++a) {
+              j[a] = rec(k, 1 + a);
+              jn[a] = j[a] + h * d[a];
+              rec(k, 1 + a) = Real(jn[a]);
+              const int third = D == 2 ? 6 + a : 10 + 2 * a;  // S_abb follow c_s^2 j_a
+              rec(k, third) += Real(h * d[a] / 3.0);
+              if (D == 3) rec(k, third + 1) += Real(h * d[a] / 3.0);
+              for (int s = 0; s < ns; ++s)
+                rec(k, K + s * KS + 1 + a) -= Real(double(rec(k, K + s * KS)) * 0.5 * m * d[a] / rho);
+            }
+            for (int a = 0; a < D; ++a) {
+              rec(k, 1 + D + a) += Real((jn[a] * jn[a] - j[a] * j[a]) / rho);  // S_aa
+              for (int c = a + 1; c < D; ++c)                                  // S_xy, S_xz, S_yz
+                rec(k, D + D + a + c) += Real((jn[a] * jn[c] - j[a] * j[c]) / rho);
+            }
+          });
+    }
+    Kokkos::fence();
+  }
+  // The change of the level's force in cell (p, b): body force, buoyancy and the
+  // given force per cell, now minus those of the stored populations.
+  KOKKOS_INLINE_FUNCTION static void force_change(const ScalarsT& old, const ScalarsT& now,
+                                                  const SrcT& src_old, const SrcT& src, int p,
+                                                  int b, double* d) {
+    double before[3] = {0, 0, 0}, after[3] = {0, 0, 0};
+    for (int a = 0; a < 3; ++a) {
+      before[a] = old.buoy.f0[a];
+      after[a] = now.buoy.f0[a];
+      for (int s = 0; s < old.n_buoyant; ++s)
+        before[a] += double(old.buoy.b[s][a]) * double(old.c[s](p, b));
+      for (int s = 0; s < now.n_buoyant; ++s)
+        after[a] += double(now.buoy.b[s][a]) * double(now.c[s](p, b));
+    }
+    src_old.sponge.add_field(p, b, 0, before[0], before[1], before[2]);
+    src.sponge.add_field(p, b, 0, after[0], after[1], after[2]);
+    for (int a = 0; a < 3; ++a) d[a] = after[a] - before[a];
   }
 
   // Set scalar s of level L to equilibrium with the mass flux rho u of the stored

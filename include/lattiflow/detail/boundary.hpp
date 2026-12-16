@@ -20,7 +20,10 @@
 //       f_i(x) = r f*_opp(i)(x) + (1 - r) f*_j(x - t),   r = 3 nu / (3 nu + l_s)
 //       c_j = c_i mirrored at the wall, t = c_i without its wall-normal part,
 //       l_s = Navier slip length in this level's cells (free slip: r = 0)
-//   zero gradient (Neumann outlet):  f_i(x) = f*_i(x)
+//   zero gradient (Neumann outlet), the outlet cell x - c_i copies its fluid
+//   neighbour along the outlet normal:
+//       f_i(x) = f*_i(x - t),   t = c_i without its outlet-normal part
+//       (f*_i(x) on the normal link, t = 0, or if x - t is a boundary cell)
 //   curved wall (interpolated bounce-back, Bouzidi et al. 2001), wall at a
 //   fraction q of the link from x along c_k = -c_i:
 //       q <  1/2:  f_i(x) = 2q f*_k(x) + (1 - 2q) f*_k(x - c_k)
