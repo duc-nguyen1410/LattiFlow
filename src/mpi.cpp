@@ -178,6 +178,13 @@ class MpiSolver final : public Solver {
   std::vector<CellId> geometry() const override { return ids_; }
   long long num_fluid_cells() const override { return fluid_cells_; }
   void set_body_force(double fx, double fy, double fz) override { s_->set_body_force(fx, fy, fz); }
+  void set_body_force_field(const std::vector<double>& f) override {
+    for (double v : f)  // checked on the global array: the same outcome on every rank
+      if (!std::isfinite(v))
+        throw std::invalid_argument("lattiflow::set_body_force_field: the force must be finite");
+    if (!f.empty()) check_size(f.size(), std::size_t(num_cells()) * dim(), "set_body_force_field");
+    s_->set_body_force_field(f.empty() ? f : scatter(f, plane(), dim()));
+  }
 
   // ---- scalars ---------------------------------------------------------------
   int add_scalar(double diffusivity) override { return s_->add_scalar(diffusivity); }

@@ -64,9 +64,37 @@ def test_sponge_pulls_to_the_background():
 
 
 def test_uniform_and_linear_profiles_need_no_force():
-    assert layer(background=(0.3, 0.0))._hold == 0
-    assert layer(background=lambda x, z: (0.1 * z, 0.0))._hold == 0
-    assert layer()._hold > 0
+    assert not layer(background=(0.3, 0.0))._hold
+    assert not layer(background=lambda x, z: (0.1 * z, 0.0))._hold
+    assert layer()._hold
+
+
+@pytest.mark.parametrize("refine", [None, BAND])
+def test_sponge_on_a_scalar_with_a_curved_background(refine):
+    """The sponge acts on the scalar in its layer only, and the flow is held."""
+    sim = layer(refine=refine)
+    sim.add_scalar(0.01)
+    sim.set_scalar(1.0)
+    z = np.meshgrid(*(sim.coordinates(level=0) if refine else sim.coordinates()), indexing="ij")[1]
+    sim.set_sponge(np.where(z > 4, 2.0, 0.0), scalars=[0.0])
+    sim.run(3.0)
+    c = sim.scalar(0)
+    z = np.meshgrid(*sim.coordinates(), indexing="ij")[1]
+    assert c[z > 6].max() == pytest.approx(np.exp(-6.0), rel=0.01)   # exp(-rate t)
+    assert np.abs(c[z < 0] - 1.0).max() < 1e-6
+    assert np.abs(sim.velocity(total=False)).max() < 2e-3
+
+
+def test_user_force_adds_to_the_holding_force():
+    sim = layer()
+    sim.set_body_force_field(acceleration=lambda x, z: (0.01 + 0.0 * x, 0.0))
+    sim.set_velocity((0.0, 0.0), total=False)
+    sim.run(4.0)
+    x, z = np.meshgrid(*sim.coordinates(), indexing="ij")
+    assert sim.velocity(total=False)[0].mean() == pytest.approx(0.04, rel=1e-3)
+    sim.set_body_force_field()     # the holding force stays
+    sim.run(4.0)
+    assert np.abs(sim.velocity(total=False)[0] - 0.04).max() < 2e-3
 
 
 @pytest.mark.parametrize("kind", ["velocity", "inlet"])

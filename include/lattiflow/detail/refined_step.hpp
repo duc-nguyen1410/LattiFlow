@@ -90,7 +90,10 @@ struct BlockStreamCollide {
     }
     ib.add(p, b, Fx, Fy, Fz);  // immersed bodies (IBM force field of this level)
     std::conditional_t<kSources, SpongeCell<Real>, NoSponge> sponge;
-    if constexpr (kSources) sponge = src.cell(p, b);
+    if constexpr (kSources) {
+      src.sponge.add_field(p, b, 0, Fx, Fy, Fz);  // given force per cell
+      sponge = src.cell(p, b);
+    }
     const auto extra = make_bc_extra<Real>(
         [&](int k, int j) { return Real(read_at<S, B>(g_in, nbr, x, y, z, b, k, j)); },
         [&](int i, Real* u) {
@@ -137,6 +140,35 @@ struct BlockStreamCollide {
           sc.h_out[s](p, i, b) = k[i] + om * (scalar_feq<SS>(i, c, jx, jy, jz) - k[i]);
       }
     }
+  }
+};
+
+// The level interfaces with a given force per cell (set_body_force_field):
+// StoreMoments and HaloFill know a uniform force f0 plus buoyancy, so each
+// cell runs them with the force of that cell added to f0. A record is read
+// with the force of the halo cell it is interpolated to; the difference to the
+// force of the record's own cells is a linear interpolation error (second
+// order) for a smooth force and zero for a uniform one.
+template <class Real, class Store>
+struct StoreMomentsForce {
+  Store st;
+  KOKKOS_FUNCTION void operator()(const int k) const {
+    Store s = st;
+    Real* f = s.sc.buoy.f0;  // in units of this level
+    st.src.sponge.add_field(st.cells(k, 0), st.cells(k, 1), 0, f[0], f[1], f[2]);
+    s(k);
+  }
+};
+template <class Real, class Fill>
+struct HaloFillForce {
+  Fill fill;
+  KOKKOS_FUNCTION void operator()(const int k) const {
+    Fill h = fill;
+    const auto& e = fill.entries(k);
+    Real f[3] = {0, 0, 0};
+    fill.src.sponge.add_field(e.dst_cell, e.dst_block, 0, f[0], f[1], f[2]);
+    for (int a = 0; a < 3; ++a) h.buoy.f0[a] += f[a] / fill.lev;  // in level-0 units
+    h(k);
   }
 };
 

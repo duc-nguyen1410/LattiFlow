@@ -45,6 +45,20 @@ parallel to the flow.
 Scalars go the same way: `rebuild_scalars()` rebuilds $h_i$ from $C$,
 $\mathbf J$ and the rescaled non-equilibrium flux $\mathbf J - C\mathbf u$.
 
+## A given force per cell
+
+`set_body_force_field` goes the same way as the sponge, through `BlockSources`
+(member `sponge.ff`, the level-0 force times $2^{-L}$). `StoreMoments` and
+`HaloFill` know a force $\mathbf f_0$ that is uniform apart from buoyancy, so
+`StoreMomentsForce` and `HaloFillForce` (`refined_step.hpp`) run them cell by
+cell with the force of that cell added to $\mathbf f_0$: the force of the
+record's own cell when it is written, that of the halo cell when it is read.
+For a uniform field this is the uniform force exactly. For a smooth one the
+difference between the two is a linear interpolation error, second order like
+the interpolation of the moments. Where the force jumps within one coarse cell
+of an interface, the velocity read there is off by half the jump times the
+coarse time step.
+
 ## Sponge layers and scalar sources
 
 With `set_sponge` or `set_scalar_source` the kernels take the level's

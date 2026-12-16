@@ -88,7 +88,7 @@ void matches_regular(Lattice l, Precision p, Device d, Collision collision = Col
   const lattiflow::Config cfg = config(l, p, d, nx, ny, nz, 0.8, collision);
 
   // per-cell inputs (nx, ny, nz), C order
-  std::vector<double> q(n), profile(n), uprofile((is3d ? 3 : 2) * n, 0.0);
+  std::vector<double> q(n), profile(n), uprofile((is3d ? 3 : 2) * n, 0.0), force(uprofile);
   for (int x = 0; x < nx; ++x)
     for (int y = 0; y < ny; ++y)
       for (int z = 0; z < nz; ++z) {
@@ -97,6 +97,8 @@ void matches_regular(Lattice l, Precision p, Device d, Collision collision = Col
         q[k] = 2e-4 * std::exp(-r2 / 18.0);
         profile[k] = 0.1 + 0.01 * y;
         uprofile[k] = 0.03 * y / ny;  // u_x target; the other components 0
+        for (std::size_t a = 0; a < force.size() / n; ++a)  // set_body_force_field
+          force[a * n + k] = 2e-6 * std::sin(2 * M_PI * (x + 2.0 * y + 3.0 * z + a) / 16);
       }
   Sponge sponge;
   sponge.rate = lattiflow::sponge_ramp({nx, ny, nz}, {0, 12, 0, 0, 0, 0}, 0.05);
@@ -138,6 +140,7 @@ void matches_regular(Lattice l, Precision p, Device d, Collision collision = Col
 
   const auto setup = [&](auto& sim) {
     sim.set_body_force(2e-6, 0.0, 0.0);
+    sim.set_body_force_field(force);
     sim.set_sponge(sponge);
     sim.set_scalar_source(0, s0);
     sim.set_uniform(1.0, 0.03, 0.0, 0.0);

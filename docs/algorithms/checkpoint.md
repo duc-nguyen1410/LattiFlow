@@ -36,8 +36,8 @@ Build the solver with the same setup as the run that wrote the file, then load i
 
 Not in the file, because the script sets them again: boundary table and
 inlet profiles, geometry and link fractions, relaxation times, porous
-zones, scalar source terms and the sponge layer (`set_scalar_source`,
-`set_sponge`), body shapes and spring constants. The value $C$ of a scalar
+zones, the force per cell (`set_body_force_field`), scalar source terms and
+the sponge layer (`set_scalar_source`, `set_sponge`), body shapes and spring constants. The value $C$ of a scalar
 with a source is in the file (the field $C$), so a restart with the same
 source and sponge continues bit for bit. Work arrays that every step
 rebuilds are left out too, and so is the working data of the adjoint.

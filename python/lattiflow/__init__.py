@@ -1264,6 +1264,28 @@ class Solver:
         self._c.set_body_force(*f)
         self._force = tuple(f[: self.dim])
 
+    def set_body_force_field(self, field) -> None:
+        """Steady body force per unit volume that varies in space, added to
+        :attr:`body_force`: an array of shape ``(dim, *shape)`` (the layout of
+        :meth:`velocity`), or None for no such force. Replaces the field set
+        before.
+
+        The same Guo forcing as for the uniform force (second order), with
+        every collision model, scalars, buoyancy, a sponge layer, porous zones
+        and immersed (IBM) bodies. Set it before the initial state, like
+        :attr:`body_force`. Not stored in a checkpoint: set it again before
+        :meth:`load_checkpoint`. Not with a phase field or the adjoint
+        (:meth:`run` raises an error).
+        """
+        if field is None:
+            self._c.set_body_force_field(_np.zeros(0))
+            return
+        f = _np.asarray(field, dtype=_np.float64)
+        if f.shape != (self.dim,) + self.shape:
+            raise ValueError(f"the body force field must have shape {(self.dim,) + self.shape}, "
+                             f"got {f.shape}")
+        self._c.set_body_force_field(_np.ascontiguousarray(f).ravel())
+
     # ---- running and results ----------------------------------------------
     def run(self, steps: int) -> "Solver":
         """Advance ``steps`` time steps (other Python threads keep running)."""
@@ -2496,6 +2518,32 @@ class RefinedSolver:
         # kept in the order of the calls with set_uniform (the initial state depends on it)
         self._call(lambda self: self._c.set_body_force(*f), (), {}, state=True)
 
+    @_setup(state=True)
+    def set_body_force_field(self, field) -> None:
+        """Steady body force per cell on every level, added to
+        :attr:`body_force`, as :meth:`Solver.set_body_force_field` (after
+        :meth:`build`), in level-0 lattice units.
+
+        field: a function ``f(x, y)`` / ``f(x, y, z)`` of cell-centre
+        coordinates (level-0 units) that returns the ``dim`` components,
+        evaluated on every level; an array of shape ``(dim, *shape)`` (the
+        level-0 grid; finer cells get the value interpolated linearly between
+        the level-0 cell centres); or None for no such force.
+
+        The force may vary across a level interface. Not stored in a
+        checkpoint. Not with immersed (IBM) bodies yet (:meth:`run` raises an
+        error).
+        """
+        if callable(field):
+            field = self._vector_fn(field)
+        elif field is not None:
+            field = _np.asarray(field, dtype=_np.float64)
+            if field.shape != (self.dim,) + self.shape:
+                raise ValueError(f"the body force field must be a function of position or an array "
+                                 f"of shape {(self.dim,) + self.shape}, got {field.shape}")
+            field = _np.ascontiguousarray(field).ravel()
+        self._c.set_body_force_field(field)
+
     def run(self, steps: int) -> "RefinedSolver":
         """Advance ``steps`` level-0 time steps."""
         self._ready()
@@ -2694,6 +2742,19 @@ class RefinedSolver:
                              f"shape {self.shape} (the level-0 grid), got shape {v.shape}")
         return _np.ascontiguousarray(v).ravel()
 
+    def _vector_fn(self, fn):
+        """A function of position that returns the ``dim`` components, as the
+        compiled module calls it."""
+        dim = self.dim
+
+        def vector(x, y, z):
+            v = fn(x, y) if dim == 2 else fn(x, y, z)
+            v = _np.asarray([_np.broadcast_to(_np.asarray(c, dtype=_np.float64), x.shape)
+                             for c in v])
+            return _np.ascontiguousarray(v).ravel()
+
+        return vector
+
     @_setup(state=True)
     def set_scalar_source(self, i: int = 0, rate: float = 0.0, velocity=(0.0, 0.0, 0.0),
                           field=None) -> None:
@@ -2749,14 +2810,7 @@ class RefinedSolver:
         r = self._field(rate, "the sponge rate")
         u, uf = velocity, None
         if callable(velocity):
-
-            def uf(x, y, z):
-                v = velocity(x, y) if dim == 2 else velocity(x, y, z)
-                v = _np.asarray([_np.broadcast_to(_np.asarray(c, dtype=_np.float64), x.shape)
-                                 for c in v])
-                return _np.ascontiguousarray(v).ravel()
-
-            u = (0.0,) * dim
+            u, uf = (0.0,) * dim, self._vector_fn(velocity)
         elif _np.ndim(velocity) > 1:
             uf = _np.asarray(velocity, dtype=_np.float64)
             if uf.shape != (dim,) + self.shape:

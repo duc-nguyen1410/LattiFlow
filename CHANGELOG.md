@@ -11,8 +11,15 @@ All notable changes to Lattiflow are listed here. The format follows
   `lambda x, z: (np.tanh(z), 0.0)`, on uniform and refined grids. The simulation starts from it and
   a force keeps viscosity from smoothing it; `velocity(total=False)` gives the flow without it, and
   inlets and sponges take it by default. `set_velocity` also takes a function of position and, with
-  `total=False`, a disturbance on top of the background. Not yet: a sponge on scalars together with
-  a curved background. Test: `python/tests/test_background_velocity.py`.
+  `total=False`, a disturbance on top of the background.
+  Test: `python/tests/test_background_velocity.py`.
+- A steady body force that varies in space, added to the uniform one: `set_body_force_field` of
+  `Solver` (array `(dim, *shape)`), `RefinedSolver` (array on the level-0 grid or a function of
+  position evaluated on every level) and `Simulation` (acceleration in m/s² or force per volume in
+  Pa/m, array or function). Second order, with BGK, TRT, MRT and HRR, scalars, sponge layers and
+  MPI. Not with a phase field or the adjoint, and on a refined grid not with immersed bodies; it is
+  not in a checkpoint. Tests: `python/tests/test_body_force_field.py`,
+  `tests/test_refined_sources.cpp`, `tests/test_mpi.cpp`.
 - New example `examples/kelvin_helmholtz.py`: billow of a stratified shear layer, with the grid
   refined around the layer.
 - New example `examples/double_diffusive_wake.py`: wake of a cylinder in a background of heat and
@@ -233,6 +240,8 @@ All notable changes to Lattiflow are listed here. The format follows
     every frame. `adjoint_bend.py --gif` animates the optimization, one frame per iteration. It needs matplotlib and Pillow. The examples page shows these animations.
 
 ### Fixed
+- `set_scalar` / `set_scalar_uniform` after a run: the flux of the new scalar uses the velocity that
+  `velocity()` gives, not the force set for the next step (known issue 14, both solvers).
 - `RefinedSolver.set_uniform` left the buoyancy force out of the initial populations: with gravity
   set before it, the first velocities differed from `Solver` by half a step of that force.
 - `RefinedSolver`: `velocity(0)` and the other getters with a `level` before the first step raised
