@@ -165,6 +165,45 @@ def test_cylinder_refined_si(tmp_path):
     assert 1.5 < drag < 2.6                                # measured 1.922 (start of the run)
 
 
+def test_porous_channel(tmp_path):
+    out = run(tmp_path, "porous_channel.py", "--cells", "32", "--darcy", "1e-2", "1e-3")
+    coarse = [float(e) for e in re.findall(rf"largest error {NUM} of u_max", out)]
+    assert len(coarse) == 2 and max(coarse) < 0.02         # measured 0.0014 and 0.0082
+
+
+def test_stl_body(tmp_path):
+    out = run(tmp_path, "stl_body.py", "--cells", "8", "--time", "12", timeout=400)
+    surface, balance = numbers(rf"drag coefficient {NUM} from the surface, {NUM} from the momentum", out)
+    assert 1.1 < surface < 1.7                             # measured 1.3961
+    assert abs(balance - surface) < 0.03 * surface         # measured 1.3913
+
+
+def test_oscillating_cylinder(tmp_path):
+    out = run(tmp_path, "oscillating_cylinder.py", "--cells", "12", "--time", "3", timeout=400)
+    added, added_exact = numbers(rf"added mass C_a = {NUM} \(Stokes {NUM}\)", out)
+    friction, friction_exact = numbers(rf"friction C_v = {NUM} \(Stokes {NUM}\)", out)
+    assert abs(added - added_exact) < 0.3                  # measured 1.752 and 1.506
+    assert abs(friction - friction_exact) < 0.2            # measured 0.528 and 0.566
+
+
+def test_taylor_green_turbulence(tmp_path):
+    out = run(tmp_path, "taylor_green_turbulence.py", "--cells", "24", "--time", "10", timeout=400)
+    assert "mrt: stopped" in out and "bgk: stopped" in out
+    for model in ("les", "hrr"):
+        (energy,) = numbers(rf"{model}: ran to t = 10.0, energy {NUM} of the start", out)
+        assert 0.1 < energy < 0.99                         # measured 0.3218 and 0.4684
+
+
+def test_long_run(tmp_path):
+    pytest.importorskip("h5py")
+    out = run(tmp_path, "long_run.py", "--cells", "8", "--time", "10", timeout=400)
+    assert "picked up from" in out
+    (difference,) = numbers(rf"largest difference of the velocity {NUM} U", out)
+    assert difference == 0.0
+    snapshots, first = numbers(rf"HDF5 file: {NUM} snapshots from .*, {NUM} of them from job 1", out)
+    assert (snapshots, first) == (40, 20)                  # every 0.25 D / U, in both jobs
+
+
 def test_statistics(tmp_path):
     run(tmp_path, "statistics.py", "--n", "64", "--steps", "400")
 
