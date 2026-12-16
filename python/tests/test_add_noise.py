@@ -89,6 +89,16 @@ def test_body_force_and_levels_add_nothing_else():
         assert np.abs(sim.velocity().mean(axis=(1, 2)) - before).max() < 1e-4
 
 
+@pytest.mark.parametrize("refine", [None, BOX])
+def test_scalar_without_noise_keeps_its_values(refine):
+    sim = box(refine=refine, scalars=1)
+    x, y = np.meshgrid(*sim.coordinates(0), indexing="ij")
+    sim.set_scalar(y, 0)
+    before = sim.scalar(0)
+    sim.add_noise(velocity=0.01)
+    assert np.abs(sim.scalar(0) - before).max() < 1e-12
+
+
 def test_starts_little_sound():
     sim = box(periodic=(True, True))
     sim.add_noise(velocity=0.01)

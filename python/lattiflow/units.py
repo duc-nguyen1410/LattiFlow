@@ -1175,9 +1175,11 @@ class Simulation:
                                    on_top(self.solver.velocity(), _np.stack(curl),
                                           float(self.units.to_lattice(sizes[0], "velocity"))))
         for i, size in enumerate(sizes[1:]):
+            c = self.solver.scalar(i)
             if size:
-                self.solver.set_scalar(on_top(self.solver.scalar(i), (fade * smooth_noise())[None],
-                                              size), i)
+                self.solver.set_scalar(on_top(c, (fade * smooth_noise())[None], size), i)
+            elif sizes[0]:  # the same values, in equilibrium with the new velocity
+                self.solver.set_scalar((lambda *pts: at(c, pts)) if self._refined else c, i)
 
     # ---- source terms and sponge layers -------------------------------------------
     def _pad(self, field, what, lead=()):
@@ -1187,7 +1189,7 @@ class Simulation:
         if v.shape != tuple(lead) + self.shape:
             raise ValueError(f"{what} must have shape {tuple(lead) + self.shape} (the fluid "
                              f"cells, as coordinates()), got {v.shape}")
-        return _np.pad(v, [(0, 0)] * len(lead) + [(o, o) for o in self.origin], mode="edge")
+        return _np.pad(v, [(0, 0)] * len(lead) + list(self._pads), mode="edge")
 
     def set_scalar_source(self, i: int = 0, rate: float = 0.0, velocity=None,
                           field=None) -> None:
@@ -1353,7 +1355,7 @@ class Simulation:
 
     def velocity(self, level: int | None = None, total: bool = True) -> _np.ndarray:
         """Velocity (m/s), shape ``(dim, *shape)``. ``total=False``: without
-        the ``background_velocity`` of the constructor.
+        the ``background_velocity`` of the constructor (zero inside bodies).
 
         On a refined grid: on the uniform grid of the finest level over the
         whole domain, shape ``(dim, *(n * 2**(levels - 1) for n in shape))``,
@@ -1362,7 +1364,10 @@ class Simulation:
         instead (0: the grid of ``cells``; finer cells are averaged)."""
         if not total and self._flow is not None:
             n = 2 ** (self.levels - 1 - self._level(level))    # finest cells per cell, per axis
-            u = self.velocity() - self._background_on_cells()
+            ids = self._cells(self.solver._cell_ids(), self.levels - 1) if self._refined \
+                else self.solver.geometry[self._inner]
+            u = _np.where((ids > 0) & (ids < 128), 0.0,
+                          self.velocity() - self._background_on_cells())
             for axis in range(1, self.dim + 1):
                 u = u.reshape(*u.shape[:axis], -1, n, *u.shape[axis + 1:]).mean(axis + 1)
             return u

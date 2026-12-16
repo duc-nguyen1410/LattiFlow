@@ -2512,7 +2512,8 @@ class RefinedSolver:
         """Continue the run that wrote ``path``, like
         :meth:`Solver.load_checkpoint`: build the solver as before, up to and
         including :meth:`build`, then call this in place of the initial
-        condition."""
+        condition. Running averages are not in the file: they start again
+        from zero."""
         self._ready()
         _load_checkpoint(self, path)
 
@@ -2881,7 +2882,10 @@ class _LevelGrid(Solver):
         """1 in the boundary cells of this grid, 0 elsewhere. A cell that
         covers finer cells is a boundary cell if they all are."""
         ids = self._sim._cell_ids()
-        m = 1 << (self._sim.num_levels - 1 - self._level)
+        finer = self._level - (self._sim.num_levels - 1)
+        for axis in range(self.dim if finer > 0 else 0):
+            ids = ids.repeat(1 << finer, axis)
+        m = 1 << max(-finer, 0)
         wall = ((ids > 0) & (ids < 128)).reshape([k for n in self.shape for k in (n, m)])
         return wall.all(axis=tuple(range(1, 2 * self.dim, 2))).astype(_np.uint8)
 
@@ -2925,6 +2929,11 @@ for _name in ("derived", "grad", "div", "curl", "laplacian", "vorticity", "strai
               "fft", "energy_spectrum", "scalar_spectrum", "pdf", "joint_pdf", "skewness",
               "flatness"):
     setattr(RefinedSolver, _name, _on_level(_name))
+del _name
+for _name in ("nusselt", "sherwood"):
+    getattr(RefinedSolver, _name).__doc__ += (
+        " The wall flux is a one-sided difference on the grid of ``level``: where the grid at the "
+        "walls is coarser than the finest level, give the level of the walls.")
 del _name
 
 

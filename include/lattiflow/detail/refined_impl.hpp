@@ -245,7 +245,13 @@ class RefinedKokkosSolver final : public RefinedSolver {
       return ids;
     };
     const std::set<Key> leaves = make_leaves<D, B>(nb_, refinement, eval);
-    create_levels(leaves);
+    try {
+      create_levels(leaves);
+    } catch (...) {  // e.g. a wall on a level edge: not built, so that later calls say so
+      levels_.clear();
+      wall_rasters_.clear();
+      throw;
+    }
     fill_profiles();
     {
       std::vector<std::vector<std::array<int, 3>>> coords;
@@ -897,6 +903,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     }
     ibm_.load(r);
     sync_sponge_state();  // not in the file: the sponge set now (as Solver)
+    reset_averaging();    // not in the file: sums of another history
     Kokkos::fence();
   }
 

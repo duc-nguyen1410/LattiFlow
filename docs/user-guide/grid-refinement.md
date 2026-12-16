@@ -474,7 +474,9 @@ sim.write_vtk("flow", extra=("vorticity", "q_criterion"))   # every level at its
 The fields are first put on the uniform grid of `level` (finer cells averaged,
 coarser cells interpolated linearly) and then treated as on `Solver`. Arrays
 you pass, boxes and plane indices belong to the grid of `level`; `dx`
-is the size of a level-0 cell. Running averages are not stored in a
+is the size of a level-0 cell. `nusselt` takes the wall flux on that grid:
+where the walls are coarser than the finest level, give `level=` of the walls.
+Running averages are not stored in a
 checkpoint. Derivatives are first order next to a level interface
 and second order elsewhere; measured errors: [refined output](../algorithms/refined_output.md).
 

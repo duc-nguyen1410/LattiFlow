@@ -236,6 +236,10 @@ All notable changes to Lattiflow are listed here. The format follows
     every frame. `adjoint_bend.py --gif` animates the optimization, one frame per iteration. It needs matplotlib and Pillow. The examples page shows these animations.
 
 ### Fixed
+- Refined grids: an error while the grid is built (a wall on a refinement edge, a body without a
+  cell) can be caught; the next call used to crash. `load_checkpoint` starts running averages again
+  from zero instead of mixing two histories. `Simulation.set_sponge` and a scalar source per cell
+  work for every domain size. Test: `python/tests/test_refined_review.py`.
 - `RefinedSolver.set_uniform` left the buoyancy force out of the initial populations: with gravity
   set before it, the first velocities differed from `Solver` by half a step of that force.
 - `RefinedSolver`: `velocity(0)` and the other getters with a `level` before the first step raised

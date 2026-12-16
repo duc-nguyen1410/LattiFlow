@@ -52,6 +52,16 @@ def test_perturbation_on_level_0_of_a_refined_grid():
     assert np.abs(sim.velocity(0, total=False)).max() < 2e-4
 
 
+@pytest.mark.parametrize("refine", [None, [((0.0, -4.0), (8.0, 4.0), 1)]])
+def test_no_perturbation_inside_a_body(refine):
+    sim = layer(background=(0.3, 0.0), refine=refine)
+    sim.add_geometry(lattiflow.circle((4.0, 0.0), 1.0))
+    sim.run(steps=1)
+    x, z = np.meshgrid(*sim.coordinates(), indexing="ij")
+    inside = np.hypot(x - 4, z) < 0.8
+    assert (sim.velocity(total=False)[:, inside] == 0).all()
+
+
 def test_sponge_pulls_to_the_background():
     sim = layer()
     sim.set_velocity(lambda x, z: (0.2 + 0.0 * x, 0.0), total=False)
