@@ -86,7 +86,7 @@ html_theme = "pydata_sphinx_theme"
 html_title = "Lattiflow"
 html_theme_options = {
     "github_url": github_url,
-    "header_links_before_dropdown": 8,
+    "header_links_before_dropdown": 9,
     "navbar_align": "left",
     "show_toc_level": 2,
 }
@@ -129,13 +129,13 @@ def link_files_to_github(app, doctree):
 
 
 def write_notebook_pages(app):
-    """Write docs/notebooks/<name>.md for every notebook: its text, code and saved results.
+    """Write docs/notebooks/<name>.md for every notebook and solution: text, code and saved results.
 
     The notebooks are not run here.
     """
     folder = DOCS / "notebooks"
     folder.mkdir(exist_ok=True)
-    for notebook in sorted((ROOT / "notebooks").glob("*.ipynb")):
+    for notebook in sorted((ROOT / "notebooks").rglob("N*.ipynb")):
         page = []
         for cell in json.loads(notebook.read_text(encoding="utf-8"))["cells"]:
             source = "".join(cell["source"])
@@ -151,7 +151,7 @@ def write_notebook_pages(app):
                     (folder / image).write_bytes(base64.b64decode("".join(output["data"]["image/png"])))
                     page.append(f"![Figure drawn by the code above]({image})")
         title, _, rest = page[0].partition("\n")
-        file = f"{github_branch}/notebooks/{notebook.name}"
+        file = f"{github_branch}/{notebook.relative_to(ROOT).as_posix()}"
         note = (f"This page shows the notebook with its saved results. To run it yourself: "
                 f"[download]({github_url}/raw/{file}) or "
                 f"[open on GitHub]({github_url}/blob/{file}).")

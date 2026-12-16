@@ -11,7 +11,7 @@ Linux or on WSL2. The front page lists [every way to install](../index.md#instal
    and running on several ranks.
 4. [Quick start for students](student-quickstart.md): install with pip, a
    first run and seven notebooks for readers new to the lattice Boltzmann
-   method.
+   method. It belongs to the section [Students](../students/index.md).
 
 ```{toctree}
 :hidden:
@@ -19,5 +19,4 @@ Linux or on WSL2. The front page lists [every way to install](../index.md#instal
 installation
 quickstart
 gpu-mpi
-student-quickstart
 ```

@@ -30,6 +30,12 @@ All notable changes to Lattiflow are listed here. The format follows
   scalar takes the name: `set_boundary("y-", "wall", scalar={"T": 1.0, "S": 0.0})`, `set_scalar`,
   `scalar`, `add_noise`, `set_scalar_source`, `set_sponge`. The numbers of the scalars work as
   before. The examples with scalars use names. Test: `python/tests/test_field_names.py`.
+- Teaching: a section [Students](docs/students/index.md) in the documentation: the lattice Boltzmann
+  method in 30 minutes (from the Navier–Stokes equations to a first simulation), pitfalls (symptom,
+  cause, remedy) and a glossary. The exercises of the seven notebooks are solved in
+  [`notebooks/solutions/`](notebooks/README.md), with executed output.
+  [`notebooks/run_notebooks.py`](notebooks/run_notebooks.py) runs the notebooks from the command line
+  and reports whether their checks pass; the continuous integration runs it on the CPU.
 - Spring-mounted bodies on refined grids: `add_geometry(shape, spring=dict(...))` and
   `body_history(id)` of `RefinedSolver` and of `Solver(..., refine=[...])`, with the arguments, units
   (level-0 lattice units) and arrays of `Solver`; in C++ `GeometryOptions::spring` and

@@ -150,6 +150,14 @@ Your equations, term by term: forces, buoyancy, rotation, drag, sources,
 backgrounds, sponges and boundary conditions, with the call for each.
 :::
 
+:::{grid-item-card} Students
+:link: students/index
+:link-type: doc
+
+New to the method: the LBM in 30 minutes, seven notebooks with solved
+exercises, pitfalls, glossary.
+:::
+
 :::{grid-item-card} LBM fundamentals
 :link: lbm-guide
 :link-type: doc
@@ -256,6 +264,7 @@ MIT, see [LICENSE](../LICENSE).
 :maxdepth: 2
 
 getting-started/index
+students/index
 examples/index
 user-guide/index
 workflows/index
