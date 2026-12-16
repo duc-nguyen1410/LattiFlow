@@ -32,12 +32,11 @@ All notable changes to Lattiflow are listed here. The format follows
     `force` and the fields work as on a uniform grid. `velocity()`, `pressure()`, `density()`,
     `scalar(i)` and `coordinates()` are on the uniform grid of the finest level, or of `level=`.
     `print(sim)` gives cell size, time step, relaxation time, cells and region of every level;
-    new: `sim.tau(level)`, `sim.cell_size(level)`, `sim.levels`, `sim.blocks`, `sim.level_map()`. A resting body of
-    `add_geometry` is a staircase wall at the resolution of its level (the interpolated wall is not
-    on refined grids yet); `method="ibm"` works. The grid is filled up to whole blocks with
+    new: `sim.tau(level)`, `sim.cell_size(level)`, `sim.levels`, `sim.blocks`, `sim.level_map()`. Bodies of
+    `add_geometry` work with every method (see the next entry). The grid is filled up to whole blocks with
     boundary layers outside the domain; a periodic axis must be a multiple of the block size.
     Not yet on a refined grid, each with an error that names the call: `set_sponge`,
-    `set_scalar_source`, `set_velocity` with an array, `add_geometry(method="interpolated")`.
+    `set_scalar_source`, `set_velocity` with an array.
   - `lattiflow.Solver(shape, ..., refine=[...])`, in lattice units: returns a `RefinedSolver` set
     up from the inputs of `Solver` (`add_boundary`, `sim.geometry = ids`, `add_geometry`,
     `set_uniform`, `body_force`, scalars, `run`, the field getters). The blocks are created at the
@@ -57,6 +56,20 @@ All notable changes to Lattiflow are listed here. The format follows
     coefficient 2.1304 against 2.1306 with 20 cells per diameter and 2.0915 against 2.0971 with
     40; Strouhal number 0.2367 against 0.2371 and 0.2382 against 0.2389
     ([runs](docs/user-guide/cylinder_refined_si_runs.txt)).
+- Curved walls on refined grids: `add_geometry(shape)` puts the wall of a resting body at its exact
+  position by interpolated bounce-back on every level, with the fractions the uniform grid as fine
+  as that level has. 2D polygons and 3D meshes; C++ (`RefinedSolver::add_geometry`) and Python
+  (`Simulation`, `Solver(..., refine=...)`, `RefinedSolver`). `force` / `boundary_force` work with
+  it. The surface must lie inside one level, two of its cells away from the others; otherwise an
+  error names the place. Checked: without boxes the velocity
+  equals `Solver` bit for bit and the force to round-off, in 2D and 3D; with level 1 everywhere the
+  same holds against the uniform grid with twice the cells. In a channel inclined by atan(1/2) the
+  error falls with a mean order of 1.70 (staircase wall: 0.96). Cylinder at Re = 100 for 150 D/U
+  against the uniform grid as fine at the cylinder: drag coefficient 2.0752 against 2.0736 with 20
+  cells per diameter, 2.0645 against 2.0691 with 40; Strouhal number 0.2390 against 0.2391 and
+  0.2395 against 0.2401 ([runs](docs/user-guide/cylinder_refined_si_runs.txt)). Tests:
+  `tests/test_refined_curved.cpp`, `python/tests/test_simulation_refined.py`.
+  How it works: [docs/algorithms/refined_step.md](docs/algorithms/refined_step.md#curved-walls).
 - Example `examples/adjoint_shape.py`: shape optimization with the shape adjoint. A body of fixed
   area in a channel at a Reynolds number of 5, held by immersed-boundary markers; the script checks
   the adjoint derivative of the drag coefficient against a finite difference, then lowers the drag
@@ -144,6 +157,12 @@ All notable changes to Lattiflow are listed here. The format follows
 
 ### Changed
 
+- `add_geometry` on a refined grid: `method="auto"` now gives a resting body the interpolated wall,
+  as on the uniform grid, and it is the default of `RefinedSolver.add_geometry` too. In 0.2.0
+  `RefinedSolver` (Python default and `"auto"`, C++ `WallMethod::Auto`) made a resting body an
+  immersed-boundary body. Pass `method="ibm"` (`WallMethod::IBM`) to keep that, also for a resting
+  body added after `build()`, which only the immersed boundary allows. Moving bodies are immersed
+  bodies as before.
 - Documentation: the front page of the site shows the same first simulation as the readme (`Simulation`,
   cylinder at Re = 100); it showed the lattice-unit `Solver` script. In the readme, the quick start and
   the front page the script names the Reynolds number and computes the viscosity from it.

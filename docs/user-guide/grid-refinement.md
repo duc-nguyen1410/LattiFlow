@@ -115,19 +115,29 @@ Strouhal number from the second half of the run
 |---|---|---|---|---|---|---|---|
 | uniform, `cells=20` | 20 | exact position | 41 004 | 2.0736 | 0.4788 | 0.2391 | 6.2 s |
 | uniform, `cells=20` | 20 | staircase | 41 004 | 2.1306 | 0.5202 | 0.2371 | 6.1 s |
+| refined, `cells=10`, level 1 | 20 | exact position | 27 136 | 2.0752 | 0.4836 | 0.2390 | – |
 | refined, `cells=10`, level 1 | 20 | staircase | 27 136 | 2.1304 | 0.5163 | 0.2367 | 6.1 s |
 | uniform, `cells=40` | 40 | exact position | 162 004 | 2.0691 | 0.4908 | 0.2401 | 45.0 s |
 | uniform, `cells=40` | 40 | staircase | 162 004 | 2.0971 | 0.5066 | 0.2389 | 44.1 s |
+| refined, `cells=10`, levels 1 and 2 | 40 | exact position | 44 032 | 2.0645 | 0.4903 | 0.2395 | – |
 | refined, `cells=10`, levels 1 and 2 | 40 | staircase | 44 032 | 2.0915 | 0.5168 | 0.2382 | 14.6 s |
 
+The two rows without a time ran on a CPU (8 threads), where they took 34 s
+and 88 s, and the uniform grids with the same wall 64 s (`cells=20`) and
+472 s (`cells=40`).
+
 With the same kind of wall the refined grid follows the uniform grid that is
-as fine at the cylinder: the drag differs by 0.01 % with 20 cells per
-diameter and by 0.3 % with 40, the Strouhal number by 0.2 % and 0.3 %, the
+as fine at the cylinder. With the wall at its exact position, the default,
+the drag differs by 0.08 % with 20 cells per diameter and by 0.2 % with 40,
+the lift amplitude by 1.0 % and 0.1 %, the Strouhal number by less than
+0.1 % and by 0.2 %. With the staircase wall the drag differs by 0.01 % and
+0.3 %, the Strouhal number by 0.2 % and 0.3 %, the
 lift amplitude by 0.8 % and 2.0 %. The staircase wall itself costs more than
 the refinement: against the wall at its exact position the drag is 2.7 %
 higher with 20 cells per diameter and 1.4 % higher with 40. The drag also
-oscillates more on the refined grids (amplitude 0.09 and 0.08, against 0.05
-and 0.04 on the uniform grids with a staircase wall); the coarse uniform
+oscillates more on the refined grids (amplitude 0.07 with either number of
+levels, against 0.04 on the uniform grids, with the wall at its exact
+position); the coarse uniform
 grid with 10 cells per diameter shows 0.12. On this small 2D case the
 refined grid with one extra level is not faster than the uniform grid on a
 GPU, although it has two thirds of the cells; with two extra levels it takes
