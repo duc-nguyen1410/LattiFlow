@@ -378,3 +378,24 @@ def test_sponge_with_ibm_body_raises():
     s.set_sponge(lattiflow.sponge_ramp(s.shape, {"x+": 8}, rate=0.1))
     with pytest.raises(RuntimeError, match="sponge"):
         s.run(1)
+
+
+@pytest.mark.parametrize("refine", [None, [((0.5, 0.5), (1.5, 1.5), 1)]])
+def test_drag_and_rotation_of_a_simulation_in_seconds(refine):
+    """A uniform flow in a periodic box: u_x decays as exp(-rate t) under a drag, and turns by f t."""
+    def make():
+        return lattiflow.Simulation(x=(0, 4), y=(0, 4), length=1.0, cells=16, velocity=1.0,
+                                    viscosity=0.05, density=1.0, periodic=(True, True),
+                                    device="cpu", **({} if refine is None else {"refine": refine}))
+    s = make()
+    s.set_drag((0.8, 0.0))
+    s.set_velocity((0.5, 0.2))
+    s.run(steps=400)
+    np.testing.assert_allclose(s.velocity().reshape(2, -1).mean(1),
+                               (0.5 * np.exp(-0.8 * s.time), 0.2), rtol=2e-4)
+    s = make()
+    s.set_rotation(1.5)
+    s.set_velocity((0.5, 0.0))
+    s.run(steps=400)
+    np.testing.assert_allclose(s.velocity().reshape(2, -1).mean(1),
+                               (0.5 * np.cos(1.5 * s.time), -0.5 * np.sin(1.5 * s.time)), atol=2e-4)

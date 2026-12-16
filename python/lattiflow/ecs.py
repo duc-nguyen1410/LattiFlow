@@ -142,6 +142,12 @@ class FlowMap:
         if geometry.ndim == 3:
             from . import _experimental  # noqa: PLC0415
             _experimental("lattiflow.ecs on a 3D solver")
+        outflow = [i for i, kind in getattr(solver, "_kinds", {}).items() if kind == "outflow"]
+        if _np.isin(geometry, outflow).any():
+            raise NotImplementedError(
+                "lattiflow.ecs does not support the convective outflow (kind \"outflow\"): the "
+                "populations of its cells are not part of the state. Use a \"pressure\" or "
+                "\"zero_gradient\" outlet")
         if closed is None:
             open_ids = list(getattr(solver, "_open_ids", ()))
             closed = not _np.isin(geometry, open_ids).any()

@@ -276,7 +276,7 @@ def animate(frames, dx: float = 1.0, label: str = "", cmap: str = "viridis",
     _pyplot()  # the error that names the extra, if Matplotlib is missing
     from matplotlib.animation import FuncAnimation  # noqa: PLC0415
 
-    frames = [np.array(_scalar(f)) for f in frames]
+    frames = [_scalar(f).copy() for f in frames]  # copy() keeps a mask
     if not frames:
         raise ValueError("animate needs at least one frame")
     fig, ax = _image(frames[0], dx, None, label, cmap=cmap,

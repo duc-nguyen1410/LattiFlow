@@ -319,6 +319,9 @@ def _set_boundary(sim, id, kind, velocity, density, scalar, scalar_bc, slip_leng
     profile = None
     if callable(velocity) or _np.ndim(velocity) > 1:
         profile, velocity = velocity, (0.0, 0.0, 0.0)
+        if not callable(profile) and _np.shape(profile) != (sim.dim,) + sim.shape:
+            raise ValueError(f"a velocity profile must have shape {(sim.dim,) + sim.shape}, the "
+                             f"components first; got {_np.shape(profile)}")
     a0 = amplitude(sim.time_step) if callable(amplitude) else amplitude
     args = [kind.lower(), _vec3(velocity, sim.dim), float(density), sbc, sval,
             float(slip_length), float(a0), transfer]
@@ -338,8 +341,11 @@ def _set_boundary(sim, id, kind, velocity, density, scalar, scalar_bc, slip_leng
 def _run_steps(sim, steps):
     """run(): one call, or in pieces while an inlet amplitude (every step) or a
     term of :class:`Simulation` (``_timed``) depends on time."""
+    sim._run_seconds = updates = 0.0
+    sim._mlups = None
     if not (sim._amplitudes or sim._timed):
         sim._c.run(int(steps))
+        sim._run_seconds, sim._mlups = sim._c.last_run_seconds, sim._c.last_mlups
         return
     t = sim.time_step
     end = t + int(steps)
@@ -350,6 +356,9 @@ def _run_steps(sim, steps):
         stop = min(t + 1 if sim._amplitudes else end, _update_timed(sim, t))
         sim._c.run(stop - t)
         t = stop
+        sim._run_seconds += sim._c.last_run_seconds
+        updates += sim._c.last_run_seconds * sim._c.last_mlups
+        sim._mlups = updates / sim._run_seconds if sim._run_seconds > 0 else 0.0
 
 
 def _update_timed(sim, step):
@@ -381,8 +390,12 @@ def _load_checkpoint(sim, path):
 def _profile_values(fn, dim, x, y, z):
     """A profile callable's velocity at the points, as a flat (dim * n) array."""
     pts = (x, y) if dim == 2 else (x, y, z)
-    u = _np.asarray(fn(*pts), dtype=_np.float64)
-    return _np.ascontiguousarray(_np.broadcast_to(u, (dim, len(x)))).ravel()
+    u = fn(*pts)
+    n = len(u) if _np.iterable(u) else 1
+    if n != dim:
+        raise ValueError(f"a velocity profile must return its {dim} components, e.g. "
+                         f"lambda x, y: (0.1 * y, 0.0); got {n}")
+    return _np.concatenate([_np.broadcast_to(_np.asarray(c, dtype=_np.float64), len(x)) for c in u])
 
 
 def _level0_cell(pts):
@@ -560,6 +573,8 @@ class Solver:
         self._force = (0.0,) * len(shape)
         self._gravity = (0.0,) * len(shape)
         self._open_ids = set()  # boundary ids of inlets and outlets (mass flows through)
+        self._kinds = {}        # boundary id -> kind
+        self._run_seconds, self._mlups = 0.0, None  # of the last run()
         self._amplitudes = {}   # id -> (amplitude(t), arguments): time-dependent inlets
         self._timed = {}  # name -> [every, update(step, every), step of the last update] (Simulation)
         self._profiles = {}     # id -> inlet profile (dim, *shape), stored with the geometry
@@ -595,9 +610,10 @@ class Solver:
     num_fluid_cells = property(lambda self: self._c.num_fluid_cells)
     memory_bytes = property(lambda self: self._c.memory_bytes)
     time_step = property(lambda self: self._c.time_step, doc="Steps run since the last reset.")
-    mlups = property(lambda self: self._c.last_mlups,
+    mlups = property(lambda self: self._mlups or 0.0,
                      doc="Speed of the last run() in million lattice updates per second.")
-    run_seconds = property(lambda self: self._c.last_run_seconds)
+    run_seconds = property(lambda self: self._run_seconds,
+                           doc="Seconds that the solver needed for the last run().")
 
     def __repr__(self) -> str:
         return (f"lattiflow.Solver(shape={self.shape}, lattice='{self.lattice}', tau={self.tau}, "
@@ -691,6 +707,9 @@ class Solver:
             self._c.set_boundary_profile(int(id), self._profiles[int(id)])
 
     def _note_kind(self, id, kind):
+        self._kinds[int(id)] = kind.lower()
+        if kind.lower() not in ("velocity", "inlet"):
+            self._profiles.pop(int(id), None)
         if kind.lower() in _OPEN_KINDS:
             self._open_ids.add(int(id))
         else:
@@ -840,10 +859,13 @@ class Solver:
         return {"displacement": h[:, 0, :d], "velocity": h[:, 1, :d], "force": h[:, 2, :d]}
 
     def boundary_force(self, id: int, centre=(0.0, 0.0, 0.0)):
-        """Hydrodynamic force and torque (about ``centre``) on the cells of wall
-        ``id`` (e.g. a body from :meth:`add_geometry`), momentum exchange (IBM
-        bodies: minus the marker forces), lattice units per step. Returns ``(force, torque)``: force has ``dim``
-        components; torque is a number in 2D, a 3-vector in 3D."""
+        """Hydrodynamic force and torque (about ``centre``) on the cells of
+        boundary ``id`` (e.g. a body from :meth:`add_geometry`), lattice units
+        per step. A wall or velocity boundary: momentum exchange. An IBM body:
+        minus the marker forces plus the inertia of the enclosed fluid. Not
+        available with a phase field or with shape links. Returns ``(force,
+        torque)``: force has ``dim`` components; torque is a number in 2D, a
+        3-vector in 3D."""
         c = (list(centre) + [0.0] * 3)[:3]
         r = _np.array(self._c.boundary_force(int(id), [float(v) for v in c]))
         return r[: self.dim], (r[5] if self.dim == 2 else r[3:])
@@ -1160,6 +1182,8 @@ class Solver:
         shape ``(*shape, q)``. Setting all of them restores a state saved with
         :meth:`populations` (in double precision, to round-off)."""
         v = _np.ascontiguousarray(values, dtype=_np.float64)
+        if v.shape[:-1] != self.shape:
+            raise ValueError(f"the populations must have shape {self.shape + ('q',)}, got {v.shape}")
         self._c.set_populations(v.ravel(), int(field))
 
     def set_tau(self, tau: float) -> None:
@@ -1499,6 +1523,7 @@ class Solver:
         c = self._cells(cells)
         t0, steps, every = self.time_step, int(steps), int(every)
         v = self._c.run_probes(steps, c, every)
+        self._run_seconds, self._mlups = self._c.last_run_seconds, self._c.last_mlups
         v = v.reshape(steps // every, len(c) // 3, 1 + self.dim + self.num_scalars)
         out = self._probe_dict(v)
         out["time_step"] = t0 + every * _np.arange(1, v.shape[0] + 1)
@@ -1543,6 +1568,8 @@ class Solver:
             a = _np.asarray(a)
             if a.dtype not in (_np.float32, _np.float64):
                 a = a.astype(_np.float64)
+            if not a.flags.writeable:
+                a = _np.array(a, order="C")
         else:
             mod = type(a).__module__.split(".")[0]
             gpu = a.__dlpack_device__()[0] == 2  # kDLCUDA
@@ -1585,7 +1612,9 @@ class Solver:
         "omega_criterion", "liutex_omega", "delta_criterion",
         "stream_function", "wall_shear_stress", "kinetic_energy_density",
         "enstrophy_density"; of a scalar: "thermal_dissipation"; and
-        "buoyancy_flux", "reynolds_stress".
+        "buoyancy_flux", "reynolds_stress". With a phase field "dissipation",
+        "wall_shear_stress" and ``method="moments"`` raise an error: the
+        viscosity is not one number there.
         """
         name, a, mod = self._field(field)
         dev = (mod is not None) if device is None else bool(device)
@@ -1674,7 +1703,8 @@ class Solver:
     def wall_shear_stress(self, dx: float = 1.0, device: bool | None = None):
         """Wall shear stress rho nu du_t/dn at fluid cells next to walls, ``(dim, *shape)``
         (n into the fluid: the force per area the fluid exerts on the wall);
-        second order, wall half-way between cells. 0 elsewhere."""
+        second order, wall half-way between cells. 0 elsewhere,
+        also at slip walls and outlets."""
         return self.derived("wall_shear_stress", None, dx, device=device)
 
     def thermal_dissipation(self, i: int = 0, dx: float = 1.0, device: bool | None = None):
@@ -1687,8 +1717,9 @@ class Solver:
         lo, hi, mname, m = (0, 0, 0), (-1, -1, -1), "", None
         if region is not None:
             if isinstance(region, tuple) and len(region) == 2 and not hasattr(region[0], "shape"):
-                lo = tuple(int(v) for v in region[0]) + (0,) * (3 - self.dim)
-                hi = tuple(-1 if v is None else int(v) for v in region[1]) + (-1,) * (3 - self.dim)
+                box = [slice(a, b).indices(n)[:2] for a, b, n in zip(*region, self.shape)]
+                lo = tuple(a for a, _ in box) + (0,) * (3 - self.dim)
+                hi = tuple(b for _, b in box) + (-1,) * (3 - self.dim)
             else:
                 mname, m, _ = self._field(region)
         return self._c.reduce(op, name, a, float(dx), int(axis), int(index), lo, hi, mname, m)
@@ -1780,6 +1811,9 @@ class Solver:
         "prandtl" (from gravity, expansion, nu, kappa). dT and H default to
         the wall temperatures and the fluid height. All forms are equal for a
         statistically steady state (Ahlers, Grossmann & Lohse 2009).
+
+        Both walls need a fixed value of the scalar: a flux, transfer or
+        no-flux wall, and a diffusivity per cell, raise an error.
         """
         return self._c.nusselt(int(i), int(axis), -1.0 if delta is None else float(delta),
                                -1.0 if height is None else float(height))
@@ -1942,6 +1976,17 @@ class _MethodNotOnRefinedGrid(_NotOnRefinedGrid, ValueError):
     """The same for a value of an argument (a ValueError before 0.3.0 and still one)."""
 
 
+def _copied(a):
+    """Arguments with copies of their NumPy arrays."""
+    if isinstance(a, _np.ndarray):
+        return a.copy()
+    if type(a) in (tuple, list):
+        return type(a)(_copied(v) for v in a)
+    if type(a) is dict:
+        return {k: _copied(v) for k, v in a.items()}
+    return a
+
+
 def _setup(state: bool = False):
     """A RefinedSolver method that sets the run up: see RefinedSolver._call."""
     def wrap(method):
@@ -2042,6 +2087,8 @@ class RefinedSolver:
         self._near = None  # refine_near of an explicit build(), kept for _regrid
         self._log = []  # with refine=: (needs the blocks, method, args, kwargs) until the first step
         self._noting = True  # False while a noted call runs (its inner calls are not noted)
+        self._started = False  # with refine=: a step was run, the blocks stay
+        self._run_seconds, self._mlups = 0.0, None  # of the last run()
 
     @staticmethod
     def _boxes(refine, dim):
@@ -2075,7 +2122,10 @@ class RefinedSolver:
         """With ``refine=`` in the constructor: create the blocks now if they
         do not exist yet."""
         if self._refine is not None and not self._c.num_levels:
-            self.build()
+            try:
+                self.build()
+            except AttributeError as e:  # in a property Python would hide it behind __getattr__
+                raise RuntimeError(f"creating the blocks failed: {e}") from e
 
     def _call(self, method, args, kwargs, state: bool = False):
         """Run ``method``. With ``refine=`` in the constructor the call is
@@ -2084,26 +2134,41 @@ class RefinedSolver:
         (initial values); it waits for them."""
         if self._refine is None or not self._noting:
             return method(self, *args, **kwargs)
-        if self._c.time_step > 0:
+        entry = None
+        if self._started or self._c.time_step > 0:
             self._log.clear()  # the run has started: the blocks stay
+            self._started = True
         else:
-            self._log.append((state, method, args, kwargs))
+            entry = (state, method, _copied(args), _copied(kwargs))
+            self._log.append(entry)
             if state and not self._c.num_levels:
                 return None
         self._noting = False  # calls made inside are part of this one
         try:
             return method(self, *args, **kwargs)
+        except Exception:  # a refused call is not repeated
+            self._log = [e for e in self._log if e is not entry]
+            raise
         finally:
             self._noting = True
 
     def _replay(self, state: bool) -> None:
-        self._noting = False
-        try:
-            for st, method, args, kwargs in self._log:
-                if st == state:
-                    method(self, *args, **kwargs)
-        finally:
-            self._noting = True
+        for entry in list(self._log):
+            st, method, args, kwargs = entry
+            if st != state:
+                continue
+            self._noting = False
+            try:
+                method(self, *args, **kwargs)
+            except Exception:
+                # An initial value is checked only here, after its call: leave it out and
+                # keep the others for the next time the blocks are created.
+                self._log = [e for e in self._log if e is not entry]
+                if state:
+                    self._regrid("an initial value")
+                raise
+            finally:
+                self._noting = True
 
     def _regrid(self, what: str) -> None:
         """A change of the geometry (``what``) when the blocks exist: with
@@ -2115,7 +2180,7 @@ class RefinedSolver:
             raise RuntimeError(f"{what}: the refinement is static, give it before build() "
                                "(or pass refine= to the constructor: the blocks are then "
                                "created from the inputs when the run starts)")
-        if self._c.time_step > 0:
+        if self._started or self._c.time_step > 0:
             raise RuntimeError(f"{what} is not available on a refined grid after the run has "
                                "started yet: the blocks are created once, from the geometry "
                                "given before the first step")
@@ -2157,9 +2222,10 @@ class RefinedSolver:
     num_fluid_cells = property(lambda self: self._ready() or self._c.num_fluid_cells)
     memory_bytes = property(lambda self: self._ready() or self._c.memory_bytes)
     time_step = property(lambda self: self._c.time_step, doc="Level-0 steps run.")
-    mlups = property(lambda self: self._c.last_mlups,
+    mlups = property(lambda self: self._mlups or 0.0,
                      doc="Cell updates per second of the last run() (fine cells count 2^L).")
-    run_seconds = property(lambda self: self._c.last_run_seconds)
+    run_seconds = property(lambda self: self._run_seconds,
+                           doc="Seconds that the solver needed for the last run().")
 
     def tau(self, level: int = 0) -> float:
         """Relaxation time on a level."""
@@ -2208,9 +2274,6 @@ class RefinedSolver:
         dim = self.dim
         if not callable(profile):
             u = _np.array(profile, dtype=_np.float64)  # a copy: read again on every level
-            if u.shape != (dim,) + self.shape:
-                raise ValueError(f"a velocity profile must have shape {(dim,) + self.shape} "
-                                 f"(the level-0 grid), got {u.shape}")
 
             def profile(*pts):
                 return u[(slice(None),) + _level0_cell(pts)]
@@ -2325,6 +2388,7 @@ class RefinedSolver:
                 shape = Mesh(*shape)
             if not isinstance(shape, Mesh):
                 raise ValueError("3D shapes are an STL path, a Mesh or (vertices, triangles)")
+            self._in_domain(float(scale) * _np.asarray(shape.vertices) + off)
             return _functools.partial(_inside_mesh, shape, float(scale), off, {})
         pts = _np.asarray(shape, dtype=_np.float64)
         if pts.ndim != 2 or pts.shape[1] != 2:
@@ -2332,14 +2396,21 @@ class RefinedSolver:
         from .geometry import _inside_polygon  # noqa: PLC0415  (it imports this module)
 
         polygon = float(scale) * pts + off[:2]
+        self._in_domain(polygon)
 
         def inside(x, y, z):
             return _inside_polygon(polygon, x, y)
 
         return inside
 
+    def _in_domain(self, points):
+        if any(points[:, a].max() <= 0 or points[:, a].min() >= n for a, n in enumerate(self.shape)):
+            raise ValueError("add_geometry: the shape covers no cell centre: it lies outside the "
+                             "domain (check its placement and scale)")
+
     def _add_geometry(self, shape, scale, offset, method, velocity, angular_velocity,
                       porosity, permeability, forchheimer, spring):
+        method = str(method).lower()
         off = [float(offset)] * 3 if _np.isscalar(offset) else [float(o) for o in offset]
         off = (off + [0.0] * 3)[:3]
         if porosity is not None:
@@ -2354,7 +2425,7 @@ class RefinedSolver:
         if permeability is not None or forchheimer is not None:
             raise ValueError("add_geometry: permeability and forchheimer describe a porous zone; "
                              "give porosity too")
-        if method.lower() == "staircase":
+        if method == "staircase":
             if velocity is not None or angular_velocity is not None or spring is not None:
                 raise ValueError("add_geometry: a staircase body does not move; give "
                                  "method='ibm' for a moving body")
@@ -2516,6 +2587,8 @@ class RefinedSolver:
 
             fn = report
         self._geometry_fn = fn
+        if self._refine is not None:  # for _regrid
+            self._refine, self._geometry = refine, geometry
         self._replay(state=True)  # with refine= in the constructor: the initial values given
 
     def _ids_function(self, ids):
@@ -2647,6 +2720,9 @@ class RefinedSolver:
         bit. Use :meth:`save_checkpoint` for an exact restart, or set the
         :meth:`interface_records` too."""
         v = _np.ascontiguousarray(values, dtype=_np.float64)
+        shape = self._grid(None)[1]
+        if v.shape[:-1] != shape:
+            raise ValueError(f"the populations must have shape {shape + ('q',)}, got {v.shape}")
         self._c.set_populations(v.ravel(), int(field))
 
     def interface_cells(self, level: int) -> _np.ndarray:
@@ -2727,7 +2803,8 @@ class RefinedSolver:
         coordinates (level-0 units) that returns the ``dim`` components,
         evaluated on every level; an array of shape ``(dim, *shape)`` (the
         level-0 grid; finer cells get the value interpolated linearly between
-        the level-0 cell centres); or None for no such force.
+        the level-0 cell centres, and that of the nearest one in the outer half
+        of the first and last cells, also at a periodic side); or None for no such force.
 
         The force may vary across a level interface. Not stored in a
         checkpoint. Not with immersed (IBM) bodies yet (:meth:`run` raises an
@@ -2767,6 +2844,8 @@ class RefinedSolver:
     def _grid(self, level):
         self._ready()
         level = self.num_levels - 1 if level is None else int(level)
+        if not 0 <= level < self.num_levels:
+            raise ValueError(f"level must be from 0 to {self.num_levels - 1}, got {level}")
         return level, tuple(n << level for n in self.shape)
 
     def density(self, level: int | None = None) -> _np.ndarray:
@@ -2839,6 +2918,7 @@ class RefinedSolver:
         c = Solver._cells(self, cells)
         t0, steps, every = self.time_step, int(steps), int(every)
         v = self._c.run_probes(steps, c, level, every)
+        self._run_seconds, self._mlups = self._c.last_run_seconds, self._c.last_mlups
         v = v.reshape(steps // every, len(c) // 3, 1 + self.dim + self.num_scalars)
         out = Solver._probe_dict(self, v)
         out["time_step"] = t0 + every * _np.arange(1, v.shape[0] + 1)

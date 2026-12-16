@@ -228,7 +228,7 @@ class TimeSeries:
     """
 
     def __init__(self, sim, **quantities):
-        self.sim = sim
+        self.sim = getattr(sim, "solver", sim)  # of a Simulation: run() counts steps
         self.quantities = quantities
         self._data = {name: [] for name in quantities}
         self._steps = []

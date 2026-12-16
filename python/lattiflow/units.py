@@ -435,6 +435,8 @@ class Simulation:
         self._inner = tuple(slice(o, o + s) for s, o in zip(self.shape, self.origin))
         self._faces = {}       # face -> (boundary id, kind) where set_boundary was called
         self._bodies = False
+        self._profiled = set()  # faces that were an inlet with a profile
+        self._springs = []     # bodies on a spring
         self._buoyancy = None      # the first buoyancy= vector of add_scalar
         self._background = {}      # scalar index -> background_gradient of add_scalar
         self._names = []           # the name of each scalar, None without one
@@ -560,6 +562,8 @@ class Simulation:
             for term in self.solver._timed.values():
                 term[1](0, 0)
                 term[2] = None
+            for id in self._springs:  # the time of body_history() starts again too
+                self.solver.body_history(id, True)
 
     def _finest(self, field, pts):
         """A field of the solver (finest grid) at its level-0 cell coordinates ``pts``."""
@@ -696,10 +700,11 @@ class Simulation:
         box = ", ".join(f"{a}=({lo:g}, {lo + s:g})"
                         for a, lo, s in zip("xyz", self.lower, self.size))
         if self._refined:
-            return (f"lattiflow.Simulation({box} m, cells={self.shape} on level 0, "
+            text = (f"lattiflow.Simulation({box} m, cells={self.shape} on level 0, "
                     f"levels={self.levels}, {self.units!r}, device='{self.solver.device}')")
-        text = (f"lattiflow.Simulation({box} m, cells={self.shape}, {self.units!r}, "
-                f"device='{self.solver.device}')")
+        else:
+            text = (f"lattiflow.Simulation({box} m, cells={self.shape}, {self.units!r}, "
+                    f"device='{self.solver.device}')")
         for i in sorted(set(self._background) | set(self._sources)):  # scalars with a source
             line = f"\n  scalar {i if self._names[i] is None else self._names[i]}:"
             if i in self._background:
@@ -933,15 +938,24 @@ class Simulation:
                 v = u.to_lattice(at(velocity), "velocity")
             else:
                 v = self._in_lattice(self._flow) if inlet and self._flow else [0.0] * self.dim
+            if inlet and not callable(v) and face in self._profiled:
+                # the solver keeps an inlet's profile until it gets a new one
+                v = (lambda *pts, c=tuple(v): c)
             args = dict(kind=kind, velocity=v, density=float(u.lattice_density(at(pressure))),
                         slip_length=slip_length / u.dx, scalar=values, scalar_bc=bcs)
             return args if transfer is None else dict(args, scalar_transfer=transfer)
 
+        id, old = self._faces.get(face, (None, "wall"))
+        paint = id is None or (old in _OPEN_KINDS) != (kind.lower() in _OPEN_KINDS)
+        if paint and self._refined and (self.solver._started or self.solver.time_step > 0):
+            raise RuntimeError("on a refined grid a face cannot change between an inlet or outlet "
+                               "and a wall after the run has started")
         args = arguments(self.solver.time_step * u.dt)
+        if callable(args["velocity"]):
+            self._profiled.add(face)
         if not timed:
             self._steady(("boundary", face), every)
-        if face in self._faces:
-            id = self._faces[face][0]
+        if id is not None:
             self.solver.update_boundary(id, **args)
         else:
             id = self.solver.add_boundary(**args)
@@ -949,7 +963,8 @@ class Simulation:
             self._set_timed(("boundary", face), every, lambda step, k: self.solver.update_boundary(
                 id, **arguments((step + k / 2) * u.dt)))
         self._faces[face] = (id, kind.lower())
-        self._paint()
+        if paint:  # who owns the edges changed
+            self._paint()
         return id
 
     def _flux_robin(self, scalar, scalar_bc, scalar_transfer):
@@ -1234,6 +1249,8 @@ class Simulation:
             raise ValueError("a body on a spring takes the velocity at the start, not a function")
         if velocity is not None or angular_velocity is not None:
             motion = self._motion(velocity, angular_velocity)
+            if method.lower() == "auto":  # also when it starts from rest
+                method = "ibm"
         if spring is not None:
             motion["spring"] = self._spring(spring)
         off = _np.broadcast_to(_np.asarray(offset, dtype=_np.float64), (self.dim,))
@@ -1241,6 +1258,8 @@ class Simulation:
         id = self.solver.add_geometry(shape, scale=scale / dx,
                                       offset=list((off - self.lower) / dx + self.origin),
                                       method=method, **motion)
+        if spring is not None:
+            self._springs.append(id)
         if timed:
             self.set_body_motion(id, velocity, angular_velocity)
         return id
