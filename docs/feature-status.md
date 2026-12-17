@@ -137,6 +137,7 @@ The C++ interface gives no notice.
 | Feature | Solver | Interface | Backed by | Limits |
 |---|---|---|---|---|
 | Passive scalars (up to 4) | uniform, refined, MPI | C++, Python | `test_scalar.cpp`, `test_scalar.py` | |
+| Finite-volume scalars with WENO5-Z (`add_scalar(..., scheme="weno5")`), for sharp scalars at high cell Peclet number; mixed with lattice scalars | uniform | C++, Python (`Solver`, `Simulation`) | `test_weno.cpp`, `test_weno_scalar.py` | Periodic axes and walls on whole domain faces (zero flux or fixed value) only; not with inlets, outlets, bodies, porous zones, sponge layers, the adjoint, `lattiflow.ecs`, checkpoints, MPI or `RefinedSolver`. Diffusivity at most 1/(4 dim). No limiter: overshoots of order 1e-6 and below. Not more accurate than the lattice scheme where the grid resolves the scalar. |
 | Natural convection (Boussinesq), 2D | uniform, refined, MPI | C++, Python | `test_convection.cpp`, `test_buoyancy.py`, `test_refined.cpp`, `test_mpi.cpp` | |
 | Double-diffusive convection, 2D | uniform | C++, Python | `test_convection.cpp` | |
 | Body force per cell (`set_body_force_field`) | uniform, MPI, refined | C++, Python (`Solver` and `RefinedSolver` in lattice units, `Simulation` in SI units) | `test_body_force_field.py`, `test_refined_sources.cpp`, `test_mpi.cpp` | Steady; in `Simulation` also a function of time (next row). Not with a phase field or the adjoint; on a refined grid not with immersed (IBM) bodies. Not in a checkpoint. |

@@ -6,7 +6,19 @@ All notable changes to Lattiflow are listed here. The format follows
 
 ## Unreleased (towards 0.4.0)
 
-Nothing yet.
+### Added
+
+- Finite-volume scalars with fifth-order WENO-Z: `add_scalar(diffusivity, scheme="weno5")`
+  on `Solver` and `Simulation` (C++: `add_scalar(diffusivity, ScalarScheme::Weno5)`). One
+  value per cell, face fluxes from the mass flux of the flow and the WENO-Z value from the
+  upwind side, SSP-RK3 once every few flow steps (chosen from the largest mass flux, at
+  most 16), buoyancy at the middle of each window. For sharp scalars of very low
+  diffusivity that the grid does not resolve, such as salt beside heat; it mixes with
+  lattice scalars. Not more accurate than the lattice scheme where the grid resolves the
+  scalar. Regular grids with periodic faces or walls (zero flux or fixed value) only;
+  `run()` raises for what it does not support. Guide:
+  [scalar-porous-guide §2.8](docs/scalar-porous-guide.md#28-sharp-scalars-the-weno5-scheme),
+  algorithm: [docs/algorithms/weno_scalar.md](docs/algorithms/weno_scalar.md).
 
 ## 0.3.0 (2026-12-16)
 
