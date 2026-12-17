@@ -144,7 +144,7 @@ if(LATTIFLOW_BUILD_TESTS)
   set(LATTIFLOW_TESTS taylor_green boundaries scalar convection refined geometry ibm porous refined_3d collision
             postprocess refined_ibm adjoint unsteady_adjoint scalar_adjoint
             shape_adjoint checkpoint source_sponge refined_sources refined_force refined_post refined_state
-            refined_curved refined_stability refined_hrr)
+            refined_curved refined_stability refined_hrr weno)
   # The suites that create a 3D refined solver.
   set(LATTIFLOW_TESTS_REFINED_3D refined_3d refined_ibm refined_sources refined_force refined_post
       refined_state refined_curved refined_hrr)

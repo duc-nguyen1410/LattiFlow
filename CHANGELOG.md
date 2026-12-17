@@ -8,6 +8,17 @@ All notable changes to Lattiflow are listed here. The format follows
 
 ### Added
 
+- Finite-volume scalars with fifth-order WENO-Z: `add_scalar(diffusivity, scheme="weno5")`
+  on `Solver` and `Simulation` (C++: `add_scalar(diffusivity, ScalarScheme::Weno5)`). One
+  value per cell, face fluxes from the mass flux of the flow and the WENO-Z value from the
+  upwind side, SSP-RK3 once every few flow steps (chosen from the largest mass flux, at
+  most 16), buoyancy at the middle of each window. For sharp scalars of very low
+  diffusivity that the grid does not resolve, such as salt beside heat; it mixes with
+  lattice scalars. Not more accurate than the lattice scheme where the grid resolves the
+  scalar. Regular grids with periodic faces or walls (zero flux or fixed value) only;
+  `run()` raises for what it does not support. Guide:
+  [scalar-porous-guide §2.8](docs/scalar-porous-guide.md#28-sharp-scalars-the-weno5-scheme),
+  algorithm: [docs/algorithms/weno_scalar.md](docs/algorithms/weno_scalar.md).
 - CMake option `LATTIFLOW_REFINED_3D` (default ON). With `-DLATTIFLOW_REFINED_3D=OFF` the refined
   solver for D3Q19 and D3Q27 is not compiled, which makes the GPU build much shorter; creating a
   3D refined solver then raises an error that names the option.

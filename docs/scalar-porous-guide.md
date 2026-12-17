@@ -313,6 +313,57 @@ hot = sim.add_boundary("wall", scalar=[1.0, None])   # T held at 1, S insulated
 - `total_scalar(s)` is $\sum C$ over the fluid cells, accumulated in double.
 - `populations(s)` / `set_populations(h, s)` read and write the raw $h_i$.
 
+### 2.8 Sharp scalars: the WENO5 scheme
+
+A scalar of very low diffusivity, such as salt beside heat (diffusivity ratio
+0.01), keeps fronts one or two cells wide. At a cell Peclet number
+$|u|\Delta x / D \gg 1$ the lattice scalar is then close to $\tau_s = 1/2$ and
+oscillates around the fronts. For such a scalar choose the finite-volume
+scheme:
+
+```python
+S = sim.add_scalar(D_S, expansion=-1.0, scheme="weno5")
+```
+
+It stores one value $C$ per cell and updates it conservatively,
+$dC/dt = Q - \sum_\text{faces}(j_f C_f - D\,\partial C/\partial n)$, with
+$j_f$ the mass flux $\rho\mathbf u$ of the flow averaged over the two cells of
+a face and $C_f$ the fifth-order WENO-Z value from the upwind side.
+SSP-RK3 advances it once every $m$ flow steps ($m \le 16$, chosen from the
+largest mass flux so that the CFL number of the window stays below 0.5), and
+the flow feels its buoyancy at the middle of each window. Sources
+(`set_scalar_source`) and buoyancy work as for a lattice scalar, and the two
+kinds mix: heat on the lattice, salt by WENO5. Details:
+[algorithms/weno_scalar.md](algorithms/weno_scalar.md).
+
+[`example_weno5.py`](scalar_porous/example_weno5.py) carries a blob with an
+edge 0.015 box widths thick around a periodic box until it is back in place ($N = 128$, cell
+Peclet number about 600) with both schemes:
+
+```bash
+python docs/scalar_porous/example_weno5.py       # a few seconds on the CPU
+```
+
+```text
+lattice  min -2.11e-01  max 1.1495  difference from the start 0.128  total 1167.641844
+weno5    min -1.52e-11  max 1.0000  difference from the start 0.040  total 1167.641844
+start    total 1167.641844  (the exact solution is the start, smoothed by diffusion over sqrt(2 kappa t) = 0.97 cells)
+```
+
+When not to use it:
+
+- where the grid resolves the scalar it is not more accurate than the
+  lattice scheme (salt fingers at the resolution the temperature needs gave
+  the same result);
+- it needs `diffusivity <= 1/(4 dim)`, periodic faces or walls that fill
+  whole faces of the grid (zero flux or a fixed value); `run()` raises for
+  inlets, outlets, bodies, porous zones, sponge layers, Flux, Robin and
+  Outflow scalar boundaries, the adjoint and `lattiflow.ecs`;
+- it has no populations and cannot be checkpointed; `RefinedSolver` and MPI
+  do not offer it yet;
+- it has no limiter: values can leave the initial range by about $10^{-6}$
+  and less near a front.
+
 ---
 
 ## 3. Validation of the scalar solver

@@ -567,6 +567,12 @@ NB_MODULE(_core, m) {
            })
       // scalars and buoyancy
       .def("add_scalar", [](PySolver& p, double d) { return p.s().add_scalar(d); })
+      .def("add_scalar",
+           [](PySolver& p, double d, const std::string& scheme) {
+             if (scheme == "lattice") return p.s().add_scalar(d, lattiflow::ScalarScheme::Lattice);
+             if (scheme == "weno5") return p.s().add_scalar(d, lattiflow::ScalarScheme::Weno5);
+             throw std::invalid_argument("scheme must be 'lattice' or 'weno5', got '" + scheme + "'");
+           })
       .def_prop_ro("num_scalars", [](const PySolver& p) { return p.s().num_scalars(); })
       .def("scalar_diffusivity", [](const PySolver& p, int s) { return p.s().scalar_diffusivity(s); })
       .def("set_scalar_uniform",
