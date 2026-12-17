@@ -1,7 +1,9 @@
 # Python API
 
-The package `lattiflow` holds the solvers (`Solver`, `RefinedSolver`), bodies
-and VTK output; its modules add exact coherent structures (`ecs`), adjoint
+The package `lattiflow` holds `Simulation` (inputs in SI or dimensionless
+units, module `units`), the solvers in lattice units (`Solver`,
+`RefinedSolver`), the setup check `check` (module `preflight`), bodies and VTK
+output; its modules add exact coherent structures (`ecs`), adjoint
 objectives (`adjoint`), topology optimization (`optimize`, `heat`), shape
 sensitivities (`shape`), statistics (`post`), shapes on the grid (`geometry`),
 plots (`viz`) and the run manager (`runner`: schedules, output, checkpoints). The pages below are generated

@@ -126,9 +126,9 @@ struct ScalarSetBase {
   Real omega[kMaxScalars] = {};
 
   // C of scalar s at cell (x, y, z) at the start of this step, from the input
-  // populations. The collision conserves C, so this is the value the last
-  // step stored in c_out, up to rounding; unlike c_out it is not written in
-  // this pass, so any cell may read it.
+  // populations. Without a source the collision conserves C, so this is the value
+  // the last step stored in c_out, up to rounding (with a source Q: that plus Q/2);
+  // unlike c_out it is not written in this pass, so any cell may read it.
   KOKKOS_FORCEINLINE_FUNCTION Real value_in(int s, int x, int y, int z) const {
     Real c = 0;
     LATTIFLOW_UNROLL
@@ -218,49 +218,6 @@ struct ScalarSet : ScalarSetBase<SS, Real, FView, CView> {
                              half * scalar_feq<SS>(i, Q, jx, jy, jz);
   }
 };
-
-// Scalar populations at equilibrium with the current mass flux rho*u (from f,
-// including the half force), for C given per cell (C order view) or uniformly
-// (pass an empty view and `uniform`). Also fills the per-cell value c_out used
-// by the buoyancy force. With a source term (src.on[s]) the populations get
-// C + Q/2, as after a collision whose value was C.
-template <class S, class SS, class Exec, class FView, class COut, class CView, class Src>
-void fill_scalar(const FView& h, const FView& h2, const COut& c_out, const FView& f,
-                 const CView& cvals, double uniform, const double force[3], const Src& src,
-                 int s) {
-  using Layout = typename FView::array_layout;
-  using Real = typename FView::non_const_value_type;
-  const int nx = f.extent(0), ny = f.extent(1), nz = f.extent(2);
-  const bool per_cell = cvals.data() != nullptr;
-  const double fx = force[0], fy = force[1], fz = force[2];
-  Kokkos::parallel_for(
-      "lattiflow::fill_scalar", Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>>(0, nx * ny * nz),
-      KOKKOS_LAMBDA(const index_t idx) {
-        int x, y, z;
-        cell_coords<Layout>(idx, nx, ny, nz, x, y, z);
-        double jx = 0, jy = 0, jz = 0;
-        LATTIFLOW_UNROLL
-        for (int i = 0; i < S::Q; ++i) {
-          const double fi = f(x, y, z, i);
-          jx += fi * S::cx(i);
-          jy += fi * S::cy(i);
-          jz += fi * S::cz(i);
-        }
-        double c = per_cell ? cvals(x, y, z) : uniform;
-        c_out(x, y, z) = Real(c);
-        if (src.on[s])
-          c += 0.5 * double(src.source(s, x, y, z, Real(jx - 0.5 * fx), Real(jy - 0.5 * fy),
-                                       Real(jz - 0.5 * fz), Real(c)));
-        LATTIFLOW_UNROLL
-        for (int i = 0; i < SS::Q; ++i) {
-          // f holds post-collision populations: rho u = j* - F/2
-          const Real v = Real(scalar_feq<SS, double>(i, c, jx - 0.5 * fx, jy - 0.5 * fy,
-                                                     jz - 0.5 * fz));
-          h(x, y, z, i) = v;
-          h2(x, y, z, i) = v;
-        }
-      });
-}
 
 // Value of scalar s at cell (x, y, z). Boundary cells report their
 // boundary's scalar_value[s]. stored: the value C the last step kept per cell

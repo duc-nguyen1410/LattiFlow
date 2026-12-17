@@ -6,12 +6,12 @@ One build holds the CUDA GPU backend and the OpenMP CPU backend; the device
 and the precision are chosen at run time:
 
 ```python
-import lattiflow
+import lattiflow as lf
 
-sim = lattiflow.Solver((256, 256, 128), tau=0.6,
-                       device="gpu",          # "cpu", "gpu" or "auto"
-                       precision="single")    # or "double" (default)
-print(sim.backend, lattiflow.gpu_available())
+sim = lf.Solver((256, 256, 128), tau=0.6,
+                device="gpu",                 # "cpu", "gpu" or "auto"
+                precision="single")           # or "double" (default)
+print(sim.backend, lf.gpu_available())
 ```
 
 For small grids on the CPU, use few threads
@@ -65,7 +65,8 @@ Every rank needs at least one x plane (`nx >= ranks`). Walls and inlets on
 the x ends belong to the first and last rank; without them x stays periodic.
 `total_mass()` and the probes are summed over ranks, `last_mlups()` counts
 all cells. Not available with MPI: `add_geometry()` (pass bodies through
-`set_geometry()`), IBM, `boundary_force()`, the zero-copy `device_*()` views,
+`set_geometry()`), IBM, `boundary_force()`, the HRR collision, the
+convective outflow, two-phase flow, the adjoint, derived fields, reductions and time averages, the zero-copy `device_*()` views,
 `RefinedSolver` and the Python module. With GPUs, an MPI built with CUDA
 support passes device buffers directly; otherwise the halos go through host
 memory.

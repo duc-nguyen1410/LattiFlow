@@ -15,7 +15,7 @@ import argparse
 
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 
 from common import THREADS, repeat, run_time, write_csv
 
@@ -25,12 +25,12 @@ p.add_argument("--dim", type=int, default=0, help="2 or 3 (default both)")
 p.add_argument("--case", default=None)
 p.add_argument("--count", type=int, default=0, help="only run this many steps (kernel counting)")
 args = p.parse_args()
-lattiflow.initialize(num_threads=THREADS)
+lf.initialize(num_threads=THREADS)
 gpu = args.device == "gpu"
 
 
 def plain(shape, **kw):
-    s = lattiflow.Solver(shape, device=args.device, precision="single", tau=0.6, **kw)
+    s = lf.Solver(shape, device=args.device, precision="single", tau=0.6, **kw)
     s.set_uniform(1.0, u=(0.02, 0.0, 0.0)[: len(shape)])
     return s
 
@@ -38,7 +38,7 @@ def plain(shape, **kw):
 def body(shape):
     c = [n / 2 for n in shape]
     r = shape[1] / 16
-    return lattiflow.circle(c, r) if len(shape) == 2 else lattiflow.sphere(c, r)
+    return lf.circle(c, r) if len(shape) == 2 else lf.sphere(c, r)
 
 
 def force(shape):
@@ -73,7 +73,7 @@ def with_body(shape, **kw):
 
 
 def refined(shape, box):
-    s = lattiflow.RefinedSolver(shape, device=args.device, precision="single", tau=0.6)
+    s = lf.RefinedSolver(shape, device=args.device, precision="single", tau=0.6)
     lo = [n * 3 // 8 for n in shape]
     hi = [n * 5 // 8 for n in shape]
     s.build(refine=[(lo, hi, 1)] if box else [])
@@ -82,7 +82,7 @@ def refined(shape, box):
 
 
 def phase(shape):
-    s = lattiflow.Solver(shape, device=args.device, precision="single", tau=0.6)
+    s = lf.Solver(shape, device=args.device, precision="single", tau=0.6)
     s.add_phase_field(1.0, 10.0, 0.1, 0.1, sigma=1e-3)
     g = np.indices(shape) + 0.5
     r = np.sqrt(sum((g[k] - shape[k] / 2) ** 2 for k in range(len(shape))))

@@ -123,8 +123,8 @@ The CPU kernel, measured on 2 cores, is also far from its bandwidth limit
 ### 2.1 Choosing the device
 
 `make_solver()` in [`src/lattiflow.cpp`](../src/lattiflow.cpp) resolves
-`Config::device` (Python: `device=`) and instantiates one of six solver
-classes `KokkosSolver<Lattice, Exec, Real>` (`solver_impl.hpp`):
+`Config::device` (Python: `device=`) and instantiates one of twelve solver
+classes (six in a build without a GPU) `KokkosSolver<Lattice, Exec, Real>` (`solver_impl.hpp`):
 
 | `device` | Execution space `Exec` | Memory space | Array layout |
 |---|---|---|---|
@@ -245,7 +245,7 @@ Everything a cell does in one step runs in **one kernel**,
    interpolated (Bouzidi) walls (`boundary.hpp`);
 3. moments $\rho$, $\mathbf u$, with the half force and porous drag
    (`moments.hpp`, `forcing.hpp`);
-4. collision, BGK + Guo forcing, or TRT / MRT / Smagorinsky
+4. collision, BGK + Guo forcing, or TRT / MRT / HRR / Smagorinsky
    (`collision.hpp`);
 5. the scalars of that cell, advected with $\rho\mathbf u$ of step 3, which
    stays in registers (`scalar.hpp`).
@@ -254,17 +254,19 @@ The populations live in a local array `Real f[S::Q]` between the steps; all
 loops over $i$ are unrolled (`LATTIFLOW_UNROLL`, `stencils.hpp`). Each
 population is read once and written once per step.
 
-The kernel has three compile-time variants, chosen per call by
+The kernel has five compile-time variants, chosen per call by
 `advance()` in `solver_impl.hpp`:
 
-| `General` | `Scalars` | When | What it skips |
-|---|---|---|---|
-| `false` | `false` | no boundary cells, no scalars, no IBM body, zero body force | cell ids, boundary table, force: reads only f |
-| `true` | `false` | boundary cells or body force or IBM | |
-| `true` | `true` | at least one scalar | |
+| `General` | `Scalars` | `Sources` | When | What it skips |
+|---|---|---|---|---|
+| `false` | `false` | `false` | no boundary cells, no scalars, no IBM body, zero body force | cell ids, boundary table, force: reads only f |
+| `true` | `false` | `false` | boundary cells or body force or IBM | |
+| `true` | `true` | `false` | at least one scalar | |
+| `true` | `false` or `true` | `true` | a body force per cell, a sponge layer (also a drag or a rotation) or a scalar source | |
 
 and a collision variant: plain BGK (`BgkOnly`) when `collision="bgk"` and
-`smagorinsky=0`, else `CollisionModel` (TRT, MRT, LES). The phase field has
+`smagorinsky=0`, else `CollisionModel` (TRT, MRT, LES); HRR has its own
+kernel (`HrrStreamCollide`). The phase field has
 its own kernels (§6.6).
 
 ### 2.4 Precision: what is stored in which type
@@ -424,7 +426,7 @@ memory, on 2 cores. §7.1 discusses it.
 
 ```cpp
 Kokkos::fence();                 // finish anything queued before
-Kokkos::Timer timer;
+const SteadyTimer timer;         // std::chrono::steady_clock
 advance_sampled(steps);          // = advance(steps) unless time averaging is on
 Kokkos::fence();                 // wait for the last step
 finish_run(steps, timer.seconds());   // last_run_seconds, last_mlups, time_step += steps
@@ -672,7 +674,7 @@ All step timings use Python's monotonic clock (`time.perf_counter()`)
 around `run()`, not the solver's `last_run_seconds`: on this machine
 `last_run_seconds` came back **negative** in 2–3 of the 144 timed runs of
 every `bench.py` run (8 times in five runs, from −0.09 s to −0.56 s), which
-made `last_mlups` read 0 (§12, issue 1). The solver's own `last_mlups`, where
+made `last_mlups` read 0 (fixed since, §12, issue 1). The solver's own `last_mlups`, where
 positive, agrees with the Python clock to 0.2 % (`mlups_solver` in the CSV).
 
 ### 7.1 MLUPS against the bandwidth limit (`bench.py`)
@@ -732,7 +734,7 @@ What the numbers say:
   CPU kernel is slow (vectorisation, the AoS layout and the `int` index
   arithmetic are candidates) was not investigated here.
 - Two of 84 GPU timings and one of 60 CPU timings in this run had a
-  negative `last_run_seconds` (`zero_readings` in the CSV; §12, issue 1);
+  negative `last_run_seconds` (`zero_readings` in the CSV; fixed since, §12, issue 1);
   the MLUPS above do not use it.
 
 ### 7.2 CPU against GPU (`agreement.py`)
@@ -980,7 +982,7 @@ counters enabled for non-admin users (NVIDIA Control Panel, "Developer").
 | CPU threads | `lattiflow.initialize(num_threads=)`, `LATTIFLOW_NUM_THREADS`, `OMP_NUM_THREADS`, `--kokkos-num-threads` | OpenMP threads |
 | thread binding | `OMP_PROC_BIND`, `OMP_PLACES` | the Python package sets `spread` / `threads` unless set |
 | GPU number | `lattiflow.initialize(device_id=)`, `--kokkos-device-id` | which GPU |
-| `KOKKOS_ARCH` | `scripts/setup_wsl_env.sh` | the GPU architecture Kokkos compiles for (ADA89 here) |
+| `KOKKOS_ARCH` | `scripts/setup_wsl_env.sh` | the GPU architecture Kokkos compiles for; read from the GPU if not set (ADA89 here) |
 | `LATTIFLOW_NATIVE_CPU` | CMake option, ON | `-march=native` for host code (GCC) |
 | `block_size` 16 / 32 / 64 | `RefinedSolver(...)` | block edge of the refined solver |
 
@@ -1001,11 +1003,11 @@ some launch parameters, was not tried.
 ### 10.1 Python
 
 ```python
-import lattiflow, numpy as np
+import lattiflow as lf, numpy as np
 
-lattiflow.initialize(num_threads=4)            # CPU threads (optional); before the first Solver
-sim = lattiflow.Solver((1024, 1024), lattice="D2Q9", tau=0.6,
-                       device="gpu", precision="single")
+lf.initialize(num_threads=4)                   # CPU threads (optional); before the first Solver
+sim = lf.Solver((1024, 1024), lattice="D2Q9", tau=0.6,
+                device="gpu", precision="single")
 sim.set_uniform(1.0, u=(0.05, 0.0))
 
 sim.run(10_000)                                # one call, many steps
@@ -1052,10 +1054,7 @@ int main(int argc, char** argv) {
    FP32 here; the plain step reaches 55–60 % of the bandwidth limit in
    double, so single is 3.5–3.7 times faster (§7.1). Check that single is
    accurate enough for your case (§7.2, lbm-guide §8.2).
-4. **Timing with `sim.mlups` on WSL.** `last_run_seconds` can come back
-   negative (§12, issue 1). Time `run()` with `time.perf_counter()` or check
-   that `mlups > 0`.
-5. **Small grids.** Below about 10⁵–10⁶ cells, launch overhead and the L2
+4. **Small grids.** Below about 10⁵–10⁶ cells, launch overhead and the L2
    cache dominate: MLUPS is either far below the limit (launch bound) or
    above it (the grid fits in the 24 MiB L2) (§7.1). Size benchmarks so that
    `memory_bytes` is well above the L2 size.
@@ -1078,19 +1077,16 @@ adds host round trips.
 
 ## 12. Known issues
 
-Found while writing this guide; none is fixed here.
+Found while writing this guide. Item 1 is fixed since.
 
-1. **`last_run_seconds` can be negative, and `last_mlups` then reads 0.**
-   `run()` times itself with `Kokkos::Timer`, which reads
+1. **Fixed: `last_run_seconds` could be negative, and `last_mlups` then read 0.**
+   `run()` timed itself with `Kokkos::Timer`, which reads
    `std::chrono::high_resolution_clock`; in libstdc++ that is the wall clock
    (`system_clock`), which may be stepped by time synchronisation. Under WSL
    it went backwards in 2–3 of the 144 timed runs of every `bench.py` run
    (8 times in five runs, −0.09 to −0.56 s; `bench.py` logs them), and
-   `finish_run()` then set `last_mlups = 0`. A steady clock
-   (`std::chrono::steady_clock`) would avoid it. Worse, a script that sizes
-   its next run from `run_seconds` gets an absurd step count: an early version
-   of `bench.py` computed 5·10⁸ steps from one negative reading and had to be
-   killed. The checks here time with Python's monotonic clock.
+   `finish_run()` then set `last_mlups = 0`. It now uses a steady clock
+   (`std::chrono::steady_clock`). The checks here time with Python's monotonic clock.
 2. **Getters allocate on every call.** `density()`, `velocity()`, `scalar()`
    and `populations()` create a new device view each time (allocation plus a
    zero-fill kernel, since Kokkos initialises views) and a zero-filled
@@ -1121,11 +1117,9 @@ Found while writing this guide; none is fixed here.
 8. **The speed table of the [performance page](resources/performance.md) is older than this build.** It quotes, for
    example, 783 MLUPS (D2Q9 4096², double) and 2689 (single) on the same
    GPU; §7.1 measures 705 and 2499, 10 % and 7 % less. The table was
-measured by an earlier version (and its own run); this guide does not
-change it.
-9. **The performance page calls the CPU step memory bound; it is not, here.** The
-   page explains equal single and double speed on the CPU by "memory-bound".
-   Measured on 2 cores, the step uses 9–40 % of the copy bandwidth of those
+measured by an earlier version (and its own run); the page now says so.
+9. **The CPU step is not memory bound, here.** (The performance page said so
+   until 0.3.0.) Measured on 2 cores, the step uses 9–40 % of the copy bandwidth of those
    cores (§7.1), and every extra operation (walls, force, TRT, MRT) costs
    2–5× (§7.4): it is limited by computation. Even the page's 32-thread
    figure, 171 MLUPS for D2Q9 in double, moves only 25 GB/s. Speeding up the

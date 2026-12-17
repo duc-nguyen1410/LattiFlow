@@ -5,11 +5,11 @@ How to write VTK files. The format is described in [algorithms/vtk.md](../algori
 ```python
 sim.write_vtk("results/state.vti")                 # one snapshot
 
-out = lattiflow.VtkSeries("results/run",               # results/run.pvd + results/run_<step>.vti
-                          fields=("density", "velocity", "pressure", "cell_id"),
-                          precision="single",          # Float32 (default) or "double"
-                          spacing=0.01, origin=(0, 0, 0),   # physical grid placement
-                          dt=1e-4)                     # physical time per step (ParaView time axis)
+out = lf.VtkSeries("results/run",                      # results/run.pvd + results/run_<step>.vti
+                   fields=("density", "velocity", "pressure", "cell_id"),
+                   precision="single",                 # Float32 (default) or "double"
+                   spacing=0.01, origin=(0, 0, 0),          # physical grid placement
+                   dt=1e-4)                            # physical time per step (ParaView time axis)
 for _ in range(100):
     sim.run(500)
     out.write(sim)
@@ -47,7 +47,8 @@ a multiblock file `state.vtm` plus one ImageData file per level in
 level's blocks with *cell* data (spacing / 2^L); cells that belong to another
 level are flagged `vtkGhostType` = 32 (hidden), so ParaView shows every region
 at its own resolution and the levels tile the domain without overlap. An
-extra cell array `level` colours the refinement. The size is at most that of
+extra cell array `level` colours the refinement. Derived fields
+(`extra=("vorticity",)`) are written for every level. The size is at most that of
 a uniform grid at the finest level (when the refinement is spread over the
 whole domain), usually far less. Try
 `python examples/cylinder_refined.py --vtk results/cyl`.

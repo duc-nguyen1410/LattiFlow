@@ -56,6 +56,21 @@ spectrum; ``FlowMap.project`` removes the mass component. With an inlet or an
 outlet (velocity or pressure boundary) mass is not conserved and set by the
 boundaries: then ``project`` changes nothing.
 
+Refined grids
+-------------
+``FlowMap`` also takes a refined grid (``Solver(..., refine=[...])``,
+``RefinedSolver``), and newton, stability and continuation are then called in
+the same way; one step is one level-0 step. The state x holds, level by level,
+the populations of the cells that a level solves (a coarse cell under finer ones
+is not in it), then the records that the levels exchange at the next step
+(``RefinedSolver.interface_records``): without them a restart is not the same
+run. Every value is multiplied by the square root of its cell's volume,
+2^(-dim L / 2) on level L, so norms, inner products, the mass and ``project``
+are sums over volume; on level 0 nothing changes. ``FlowMap.shift`` needs a
+refinement that is uniform along the axis, ``reflect`` one that is mirror
+symmetric; otherwise they raise a ValueError. ``tangent``, ``vector_jacobian``
+and ``optimal_perturbation`` are for uniform grids only.
+
 Example
 -------
     fmap = ecs.FlowMap(sim)
@@ -74,6 +89,9 @@ import scipy.optimize
 
 try:
     import cupy as _cp
+
+    if not _cp.cuda.is_available():  # CuPy without a usable GPU
+        _cp = None
 except ImportError:  # CPU only: everything in numpy
     _cp = None
 
@@ -107,28 +125,33 @@ class FlowMap:
     cells (geometry id 0 or a porous id >= 128). Wall cells keep the values they
     had when the FlowMap was made.
 
-    gpu_arrays: keep Newton's and Arnoldi's vectors on the GPU (needs CuPy).
+    gpu_arrays: keep Newton's and Arnoldi's vectors on the GPU (needs CuPy
+    and a GPU that it can use).
     Default: yes for a GPU solver when CuPy is installed.
     closed: the domain conserves flow mass (see "Mass conservation").
     Default: no cell of the geometry is an inlet or outlet.
+
+    A refined grid (``Solver(..., refine=[...])``, :class:`lattiflow.RefinedSolver`)
+    is used in the same way; one step is one level-0 step. See "Refined grids"
+    above for what its state holds.
     """
 
+    def __new__(cls, solver, *args, **kwargs):
+        from . import RefinedSolver  # noqa: PLC0415
+        return super().__new__(_RefinedFlowMap if isinstance(solver, RefinedSolver) else cls)
+
     def __init__(self, solver, gpu_arrays: bool | None = None, closed: bool | None = None):
-        if gpu_arrays is None:
-            gpu_arrays = _cp is not None and solver.device == "gpu"
-        if gpu_arrays and _cp is None:
-            raise ImportError("gpu_arrays=True needs CuPy")
-        self.xp = _cp if gpu_arrays else _np  # array module of the Krylov vectors
-        if getattr(solver, "_sponge", False) or any(getattr(solver, "_sources", {}).values()):
-            raise NotImplementedError(
-                "lattiflow.ecs does not support a solver with scalar source terms "
-                "(set_scalar_source) or a sponge layer (set_sponge) yet")
-        self.solver = solver
-        self.fields = [-1] + list(range(solver.num_scalars))
+        self._start(solver, gpu_arrays)
         geometry = self._geometry = solver.geometry
         if geometry.ndim == 3:
             from . import _experimental  # noqa: PLC0415
             _experimental("lattiflow.ecs on a 3D solver")
+        outflow = [i for i, kind in getattr(solver, "_kinds", {}).items() if kind == "outflow"]
+        if _np.isin(geometry, outflow).any():
+            raise NotImplementedError(
+                "lattiflow.ecs does not support the convective outflow (kind \"outflow\"): the "
+                "populations of its cells are not part of the state. Use a \"pressure\" or "
+                "\"zero_gradient\" outlet")
         if closed is None:
             open_ids = list(getattr(solver, "_open_ids", ()))
             closed = not _np.isin(geometry, open_ids).any()
@@ -137,6 +160,22 @@ class FlowMap:
         self._full = {f: solver.populations(f) for f in self.fields}
         self._sizes = [int(self.active.sum()) * self._full[f].shape[-1] for f in self.fields]
         self.n_flow = self._sizes[0]
+
+    def _start(self, solver, gpu_arrays):
+        if gpu_arrays is None:
+            gpu_arrays = _cp is not None and solver.device == "gpu"
+        if gpu_arrays and _cp is None:
+            raise ImportError("gpu_arrays=True needs CuPy and a GPU that it can use")
+        self.xp = _cp if gpu_arrays else _np  # array module of the Krylov vectors
+        if getattr(solver, "_sponge", False) or any(getattr(solver, "_sources", {}).values()):
+            raise NotImplementedError(
+                "lattiflow.ecs does not support a solver with scalar source terms "
+                "(set_scalar_source) or a sponge layer that relaxes a scalar (set_sponge) yet")
+        if getattr(solver, "_timed", None) or getattr(solver, "_amplitudes", None):
+            raise NotImplementedError("lattiflow.ecs needs equations that do not change in time: the "
+                                      "solver has a force, a source or an inlet that depends on time")
+        self.solver = solver
+        self.fields = [-1] + list(range(solver.num_scalars))
 
     def size(self) -> int:
         return sum(self._sizes)
@@ -206,6 +245,10 @@ class FlowMap:
         """Total flow mass of state x."""
         return float(_xp(x).sum(x[:self.n_flow]))
 
+    def _flow_cells(self, x):
+        """Flow populations of state x, shape (active cells, q)."""
+        return x[:self.n_flow].reshape(-1, self._full[-1].shape[-1])
+
     def _per_field(self, x, fn):
         """State x with fn applied to the populations of each field on the full
         grid (shape (*shape, q), zero at inactive cells)."""
@@ -259,6 +302,199 @@ class FlowMap:
         return self._per_field(x, mirror)
 
 
+class _Part:
+    """A piece of the state of a refined grid: the values of one field in the
+    active cells of one level (records=False), or the interface records of one
+    level (records=True)."""
+
+    def __init__(self, field, level, shape, cells, columns, start, records=False):
+        self.field, self.level, self.records = field, level, records
+        self.shape, self.columns = shape, columns  # grid of the level, values per cell
+        self.index = _np.ravel_multi_index(tuple(cells), shape)  # flat cell numbers on that grid
+        self.slice = slice(start, start + self.index.size * columns)
+        self.scale = 2.0 ** (-0.5 * len(shape) * level)  # square root of the cell volume
+
+
+class _RefinedFlowMap(FlowMap):
+    """FlowMap of a :class:`lattiflow.RefinedSolver` (see "Refined grids" above)."""
+
+    def __init__(self, solver, gpu_arrays: bool | None = None, closed: bool | None = None):
+        self._start(solver, gpu_arrays)
+        finest, dim = solver.num_levels - 1, solver.dim
+        ids = self._geometry = solver._cell_ids()  # on the grid of the finest level
+        owner = self._owner = solver.level_map()
+        if dim == 3:
+            from . import _experimental  # noqa: PLC0415
+            _experimental("lattiflow.ecs on a 3D solver")
+        kinds = {k: _np.isin(ids, [i for i, kind in solver._kinds.items() if kind == k]).any()
+                 for k in set(solver._kinds.values())}
+        if kinds.get("outflow") and finest > 0:
+            raise NotImplementedError(
+                "lattiflow.ecs does not support the convective outflow (kind \"outflow\") on a "
+                "refined grid: its ghost populations are not part of the state. Use a "
+                "\"pressure\" or \"zero_gradient\" outlet")
+        if closed is None:
+            from . import _OPEN_KINDS  # noqa: PLC0415
+            closed = not any(kinds.get(k) for k in _OPEN_KINDS)
+        self.closed = closed
+        self.active = (ids == 0) | (ids >= 128)
+        self._full = {f: solver.populations(f) for f in self.fields}
+        self._parts, start = [], 0
+        row = _np.full(ids.shape, -1)  # number of the owner among the active cells of all levels
+        for f in self.fields:
+            count = 0
+            for level in range(finest + 1):
+                m = 1 << (finest - level)
+                corner = (slice(None, None, m),) * dim  # one cell of the finest grid per cell
+                mine = ((owner == level) & self.active)[corner]
+                part = _Part(f, level, mine.shape, _np.nonzero(mine), self._full[f].shape[-1], start)
+                self._parts.append(part)
+                if f == -1:
+                    number = _np.full(mine.shape, -1)
+                    number.flat[part.index] = count + _np.arange(part.index.size)
+                    for axis in range(dim):
+                        number = number.repeat(m, axis=axis)
+                    row = _np.where((owner == level) & self.active, number, row)
+                count += part.index.size
+                start = part.slice.stop
+            if f == -1:
+                self.n_flow, self._n_cells = start, count
+        self._filled = _np.flatnonzero(row >= 0)  # cells of the finest grid that set_state fills
+        self._row = row.flat[self._filled]
+        if finest > 0:
+            for level in range(finest + 1):
+                cells = solver.interface_cells(level)
+                columns = solver.interface_records(level).shape[1]
+                part = _Part(None, level, tuple(n << level for n in solver.shape), cells.T, columns,
+                             start, records=True)
+                self._parts.append(part)
+                start = part.slice.stop
+        self._sizes = [start]
+        # square root of the cell volume of every flow value of the state
+        self._root = self.xp.asarray(_np.concatenate(
+            [_np.full(p.index.size * p.columns, p.scale) for p in self._parts if p.field == -1]))
+
+    def _weights(self, x):
+        """Square root of the cell volume of every flow value, array type of x."""
+        return _host(self._root) if _xp(x) is _np else _cp.asarray(self._root)
+
+    def _read(self, part, values):
+        """The rows of ``part`` from the populations on the finest grid."""
+        m = values.shape[0] // part.shape[0]
+        cells = _np.unravel_index(part.index, part.shape)
+        return values[tuple(c * m for c in cells)]
+
+    def state(self) -> _np.ndarray:
+        values = {f: self.solver.populations(f) for f in self.fields}
+        return _np.concatenate([
+            part.scale * (self.solver.interface_records(part.level) if part.records
+                          else self._read(part, values[part.field])).ravel()
+            for part in self._parts])
+
+    def set_state(self, x) -> None:
+        x = _host(x)
+        rows = {p: x[p.slice].reshape(-1, p.columns) / p.scale for p in self._parts}
+        for f in self.fields:
+            full = self._full[f].copy()
+            q = full.shape[-1]
+            cells = _np.concatenate([rows[p] for p in self._parts if p.field == f])
+            full.reshape(-1, q)[self._filled] = cells[self._row]
+            self.solver.set_populations(full, f)
+        for p in self._parts:  # after the populations, which derive the records anew
+            if p.records:
+                self.solver.set_interface_records(rows[p], p.level)
+
+    def project(self, v) -> _np.ndarray:
+        v = _xp(v).array(v, dtype=float)
+        if self.closed:  # subtract a uniform change of all flow populations
+            w = self._weights(v)
+            v[:self.n_flow] -= w * ((w @ v[:self.n_flow]) / (w @ w))
+        return v
+
+    def mass(self, x) -> float:
+        """Total flow mass of state x in level-0 cell volumes."""
+        return float(self._weights(x) @ x[:self.n_flow])
+
+    def _flow_cells(self, x):
+        return (x[:self.n_flow] / self._weights(x)).reshape(
+            -1, self._full[-1].shape[-1])
+
+    def fine_odd_even(self, mode) -> bool:
+        """Is this mode a lattice odd-even mode of a level finer than 0? Such a
+        mode changes sign at every step of its level, and a level-0 step holds
+        an even number of those, so its multiplier is positive and only its
+        pattern tells: the sign also alternates from cell to cell, and the mean
+        over blocks of 2^dim cells removes it. True if that mean removes more
+        than half of the momentum squared of the mode, on the levels above 0.
+        mode: one complex or real vector (numpy or cupy)."""
+        if self.solver.num_levels == 1:
+            return False
+        xp, dim = _xp(mode), self.solver.dim
+        c = xp.asarray(_VELOCITIES[dim][:, :self._full[-1].shape[-1]].T.astype(float))
+        total = removed = 0.0
+        for part in self._parts:
+            if part.field != -1:
+                continue
+            j = xp.zeros((int(_np.prod(part.shape)), dim + 1), dtype=mode.dtype)
+            index = xp.asarray(part.index)
+            j[index, :dim] = mode[part.slice].reshape(-1, part.columns) @ c
+            j[index, dim] = 1.0  # counts the cells of the block that the level solves
+            energy = float(xp.sum(xp.abs(j[:, :dim]) ** 2))
+            total += energy
+            if part.level > 0:
+                blocks = j.reshape([k for n in part.shape for k in (n // 2, 2)] + [dim + 1]).sum(
+                    axis=tuple(range(1, 2 * dim, 2)))
+                cells = xp.maximum(blocks[..., dim].real, 1.0)
+                removed += energy - float(xp.sum((xp.abs(blocks[..., :dim]) ** 2).sum(-1) / cells))
+        return removed > 0.5 * total
+
+    def _per_part(self, x, fn):
+        """State x with fn(values, part) applied to every part, its values on the
+        grid of its level (shape (*grid, columns), zero where it has no cells)."""
+        xp = _xp(x)
+        out = xp.empty_like(x)
+        for part in self._parts:
+            p = xp.zeros((int(_np.prod(part.shape)), part.columns), dtype=x.dtype)
+            index = xp.asarray(part.index)
+            p[index] = x[part.slice].reshape(-1, part.columns)
+            p = fn(p.reshape(part.shape + (part.columns,)), part)
+            out[part.slice] = p.reshape(-1, part.columns)[index].ravel()
+        return out
+
+    def _fourier(self, x, axis, multiplier):
+        for a, what in ((self._geometry, "geometry"), (self._owner, "refinement")):
+            if not (a == a.take([0], axis=axis)).all():
+                raise ValueError(
+                    f"shifts along axis {axis} need a periodic axis with the geometry and the "
+                    f"refinement uniform along it, and the {what} is not: " +
+                    ("each line along the axis must be all fluid or one boundary"
+                     if what == "geometry" else
+                     "every refined region must reach over the full length of the axis"))
+        xp = _xp(x)
+
+        def apply(p, part):
+            n = p.shape[axis]
+            # wave numbers per level-0 cell on every level
+            m = multiplier(xp.fft.rfftfreq(n) * 2.0**part.level, n)
+            m = m.reshape((-1,) + (1,) * (p.ndim - 1 - axis))
+            return xp.fft.irfft(xp.fft.rfft(p, axis=axis) * m, n=n, axis=axis)
+        return self._per_part(x, apply)
+
+    def reflect(self, x, axis):
+        for a, what in ((self._geometry, "geometry"), (self._owner, "layout of the refined blocks")):
+            if not (a == _np.flip(a, axis)).all():
+                raise ValueError(f"the {what} is not symmetric about the centre plane of axis {axis}")
+        dim = self.solver.dim
+
+        def mirror(p, part):
+            xp = _xp(p)
+            p = xp.flip(p, axis)
+            if part.records:
+                return p * xp.asarray(_record_signs(dim, part.columns, axis))
+            return p[..., xp.asarray(_mirror(part.columns, dim, axis))]
+        return self._per_part(x, mirror)
+
+
 # Lattice velocities in Lattiflow's order (detail/stencils.hpp): D2Q5 is the
 # first 5 of D2Q9; D3Q7 and D3Q19 are the first 7 and 19 of D3Q27.
 _VELOCITIES = {
@@ -276,6 +512,24 @@ def _mirror(q, dim, axis):
     r = c.copy()
     r[:, axis] *= -1
     return _np.array([int(_np.flatnonzero((c == ri).all(axis=1))[0]) for ri in r])
+
+
+# Powers of (c_x, c_y[, c_z]) in the flow moments of an interface record
+# (detail/refined_moments.hpp raw_moments)
+_RECORD_POWERS = {
+    2: [(0, 0), (1, 0), (0, 1), (2, 0), (0, 2), (1, 1), (1, 2), (2, 1)],
+    3: [(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1), (2, 0, 0), (0, 2, 0), (0, 0, 2),
+        (1, 1, 0), (1, 0, 1), (0, 1, 1), (1, 2, 0), (1, 0, 2), (2, 1, 0), (0, 1, 2),
+        (2, 0, 1), (0, 2, 1), (1, 1, 1)],
+}
+
+
+def _record_signs(dim, columns, axis):
+    """Sign of each column of an interface record when `axis` is mirrored: -1
+    for an odd power of c_axis. After the flow: C and its flux of every scalar."""
+    flow = [(-1.0) ** p[axis] for p in _RECORD_POWERS[dim]]
+    scalar = [1.0] + [-1.0 if a == axis else 1.0 for a in range(dim)]
+    return _np.array(flow + scalar * ((columns - len(flow)) // len(scalar)))
 
 
 def parity(symmetry, modes) -> _np.ndarray:
@@ -314,10 +568,20 @@ def _full(fmap, v):
     return p
 
 
+def _needs_uniform_grid(fmap, what):
+    if isinstance(fmap, _RefinedFlowMap):
+        raise NotImplementedError(
+            f"lattiflow.ecs.{what} is not available on a refined grid yet: it needs the exact "
+            "tangent and adjoint of the time step, which only the uniform Solver has. "
+            "jacobian_vector (finite differences) works on refined grids, and with it newton, "
+            "stability and continuation")
+
+
 def tangent(fmap, x, v, steps):
     """DF^steps(x) v, exact: forward-mode differentiation of the time step
     (:meth:`lattiflow.Solver.tangent_steps`), the counterpart of
     :func:`jacobian_vector` without its finite-difference error."""
+    _needs_uniform_grid(fmap, "tangent")
     fmap.set_state(x)
     out = fmap.solver.tangent_steps(_full(fmap, v), int(steps))
     return _xp(v).asarray(out[fmap.active].ravel())
@@ -327,6 +591,7 @@ def vector_jacobian(fmap, x, w, steps, checkpoints=20):
     """(DF^steps(x))^T w: the transpose of :func:`tangent`, by the unsteady
     discrete adjoint (:meth:`lattiflow.Solver.adjoint_steps`, binomial
     checkpointing with ``checkpoints`` stored states). Same array type as w."""
+    _needs_uniform_grid(fmap, "vector_jacobian")
     fmap.set_state(x)
     lam, _, _ = fmap.solver.adjoint_steps(_full(fmap, w), int(steps), checkpoints=checkpoints)
     return _xp(w).asarray(lam[fmap.active].ravel())
@@ -349,6 +614,7 @@ def optimal_perturbation(fmap, x, steps, max_iter=50, tol=1e-8, checkpoints=20, 
     tolerance ``tol``), each product one :func:`tangent` and one
     :func:`vector_jacobian`. In a closed domain the total-mass component is
     projected out (:meth:`FlowMap.project`)."""
+    _needs_uniform_grid(fmap, "optimal_perturbation")
     import scipy.sparse.linalg as sla  # noqa: PLC0415
 
     count = [0]
@@ -613,6 +879,20 @@ def _ritz(H, steps, drop_odd_even=True):
     return lam[idx], mu[idx], res[idx] / _np.maximum(_np.abs(mu[idx]), 1e-300), Y[:, idx]
 
 
+def _drop_fine_odd_even(fmap, Q, lam, mu, rel, Y, count):
+    """Ritz values (sorted) without the odd-even modes of the finer levels of a
+    refined grid, looked for until `count` other ones are found; Q: basis (rows)."""
+    xp, keep, good = _xp(Q), [], 0
+    for i in range(len(lam)):
+        if good < count:
+            mode = Q.T @ xp.asarray(Y[:, i].real) + 1j * (Q.T @ xp.asarray(Y[:, i].imag))
+            if fmap.fine_odd_even(mode):
+                continue
+            good += 1
+        keep.append(i)
+    return lam[keep], mu[keep], rel[keep], Y[:, keep]
+
+
 def density_fraction(fmap, x, modes) -> _np.ndarray:
     """Share of each mode's energy in density (pressure) perturbations:
     cs^2 |drho|^2 / (cs^2 |drho|^2 + |du|^2) summed over the active cells, with
@@ -623,7 +903,7 @@ def density_fraction(fmap, x, modes) -> _np.ndarray:
     Stability.modes (columns of modes; complex allowed)."""
     q = fmap._full[-1].shape[-1]
     c = _VELOCITIES[fmap._geometry.ndim][:, :q].T.astype(float)
-    f0 = _host(x)[:fmap.n_flow].reshape(-1, q)
+    f0 = fmap._flow_cells(_host(x))
     rho = f0.sum(axis=1)
     u = f0 @ c / rho[:, None]
     modes = _np.asarray(modes).reshape(len(modes), -1)
@@ -689,7 +969,10 @@ def stability(fmap, x, steps, n=60, tol=1e-6, nconv=5, nmodes=5, guess=None, eps
     invariants and would otherwise rank above every decaying physical mode.
     A physical mode of the continuous flow has a negative real multiplier
     only if its period is exactly 2 steps / odd. Their number is in
-    ``Stability.odd_even``; pass False to keep them."""
+    ``Stability.odd_even``; pass False to keep them. On a refined grid the
+    odd-even modes of the finer levels have positive multipliers (an even
+    number of steps per level-0 step); they are recognised by their
+    cell-to-cell pattern (FlowMap.fine_odd_even) and left out too."""
     xp = getattr(fmap, "xp", _np)
     x = xp.asarray(_host(x), dtype=float)
     flow = fmap if shift_axis is None else (lambda y, T: fmap.shift(fmap(y, T), shift, shift_axis))
@@ -714,6 +997,7 @@ def stability(fmap, x, steps, n=60, tol=1e-6, nconv=5, nmodes=5, guess=None, eps
         r = g / _np.linalg.norm(g) + 1e-4 * r / _np.linalg.norm(r)
     r = project(xp.asarray(r))
 
+    refined = drop_odd_even and isinstance(fmap, _RefinedFlowMap)
     Q = xp.zeros((n + 1, r.size))  # basis vectors are rows
     H = _np.zeros((n + 1, n))
     Q[0] = r / xp.linalg.norm(r)
@@ -728,10 +1012,14 @@ def stability(fmap, x, steps, n=60, tol=1e-6, nconv=5, nmodes=5, guess=None, eps
         Q[k] = v / h[k]
         lam, _, rel, _ = _ritz(H[:k + 1, :k], steps, drop_odd_even)
         logger.debug(f"Arnoldi {k}: leading {lam[:nconv]}, residuals {rel[:nconv]}")
+        if refined and (rel < tol).sum() >= nconv:
+            lam, _, rel, _ = _drop_fine_odd_even(fmap, Q[:k], *_ritz(H[:k + 1, :k], steps), nconv)
         if len(lam) >= nconv and rel[:nconv].max() < tol:
             break
     H = H[:k + 1, :k]
     lam, mu, rel, Y = _ritz(H, steps, drop_odd_even)
+    if refined:
+        lam, mu, rel, Y = _drop_fine_odd_even(fmap, Q[:k], lam, mu, rel, Y, max(nconv, nmodes))
     m = min(nmodes, len(lam))
     Yr, Yi = xp.asarray(Y[:, :m].real), xp.asarray(Y[:, :m].imag)
     modes = _host(Q[:k].T @ Yr) + 1j * _host(Q[:k].T @ Yi)

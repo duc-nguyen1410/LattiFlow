@@ -12,7 +12,8 @@ and the complex-step derivative.
 > (roadmap Wave F, steps 1–4): a Brinkman design field, the steady adjoint
 > with gradients for several objectives, a topology optimization driver, and
 > the unsteady adjoint with checkpointing (time-averaged objectives, the
-> vector-Jacobian product of the flow map). §12 and §13 show how to use them; [algorithms/adjoint.md](algorithms/adjoint.md)
+> vector-Jacobian product of the flow map). The steady adjoint also covers
+> scalars with buoyancy (§14) and shape sensitivities (§15). §12 and §13 show how to use them; [algorithms/adjoint.md](algorithms/adjoint.md)
 > explains the kernels. The demo below is a stand-alone NumPy code (D2Q9,
 > about 150 lines) that teaches the method; its model (collide then stream,
 > a velocity-shift drag) differs in detail from Lattiflow's.
@@ -533,9 +534,9 @@ while single boundary cells still flickered.
 
 ![Double pipe](adjoint/double_pipe.png)
 
-**Next steps.** The time-dependent adjoint is §13. Still open: adjoints of
-the porous Forchheimer zones, MRT and LES; shape sensitivities through
-interpolated walls or IBM markers; MPI and refined grids.
+**Next steps.** The time-dependent adjoint is §13, scalars are §14, and shape
+sensitivities through interpolated walls and IBM markers are §15. Still open:
+adjoints of the porous Forchheimer zones, MRT and LES; MPI and refined grids.
 
 ## 13. Unsteady adjoint and checkpointing
 
@@ -702,10 +703,10 @@ opt.gain, opt.v                                     # of dF^51 by Lanczos on J^T
 
 `optimal_perturbation` uses Lanczos (`scipy.sparse.linalg.eigsh`) rather than power iteration: on the lid cavity of the test the two largest singular values of the 20-step map are 1.22731 and 1.22601, and power iteration had not converged in 300 iterations; Lanczos matches the SVD of the assembled Jacobian to $10^{-8}$ after 31 products (gain 1.227313).
 
-**Limits.** The same features as the steady adjoint (§12): one device, BGK or
+**Limits.** The same features as the steady adjoint of the flow (§12): one device, BGK or
 TRT, walls, moving walls, velocity inlets, pressure outlets, a uniform body
-force and the Brinkman field; everything else raises. The flow only: scalars
-have no adjoint yet, so `ecs.tangent`/`vector_jacobian` raise for a `FlowMap`
+force and the Brinkman field; everything else raises. The flow only: the
+unsteady adjoint does not cover scalars (the steady one does, §14), so `ecs.tangent`/`vector_jacobian` raise for a `FlowMap`
 with scalars. The forward map of the adjoint is the Brinkman step in double
 precision; `run()` without `set_brinkman` uses the ordinary kernel, which
 agrees to round-off ($\sim 10^{-12}$ relative in velocity after 50 steps,
@@ -962,8 +963,8 @@ between $\bar x = 0$ and $\bar x = 10^{-3}$, so this explanation would fit.
 - **Steady only.** The unsteady adjoint of section 13 does not include
   scalars yet.
 - **Cost.** A buoyant closed cavity is slow to reach steady state. The first
-  forward solve of the heat sink takes $2	imes10^5$–$8	imes10^5$ steps;
-  later design iterations, warm-started, take $3	imes10^4$–$2	imes10^5$.
+  forward solve of the heat sink takes $2\times10^5$–$8\times10^5$ steps;
+  later design iterations, warm-started, take $3\times10^4$–$2\times10^5$.
 - **Heat-transfer optimization.** `heat_topology_optimize` does not yet
   converge at large conductivity penalties (section 14.5).
 
@@ -1020,7 +1021,7 @@ $$
 and the collision (Guo forcing) uses $\mathbf F_b + \mathbf g^K$. The kernel is
 $\delta_m(\mathbf x) = \prod_a \phi(X_{m,a} - x_a)$, with $\phi$ Peskin's
 4-point function (Peskin 2002). $\phi$ and $\phi'$ are continuous everywhere
-(both vanish at $|r| = 2$). $\phi''$ jumps at $|r| = 0$ and $|r| = 1$, so the
+(both vanish at $|r| = 2$). $\phi''$ jumps at $|r| = 1$ and $|r| = 2$, so the
 step is $C^1$ in $\mathbf X$ but not $C^2$. The adjoint uses the exact
 derivative. The finite-difference checks use a step small enough that the
 kinks of $\phi''$ hardly affect them (§15.3). The force of the flow on the
@@ -1166,6 +1167,8 @@ and `shape_adjoint_step` (`lattiflow.hpp`).
 [`docs/adjoint/shape_optimize.py`](adjoint/shape_optimize.py) is the
 optimization loop: steady flow, adjoint, chain rule, then L-BFGS-B (scipy),
 with the area held fixed by eliminating $r_0$.
+[`examples/adjoint_shape.py`](../examples/adjoint_shape.py) is a short version
+of it in a channel, with the gradient check and an animation of the shape.
 
 **Limits.**
 

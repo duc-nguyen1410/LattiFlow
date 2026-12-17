@@ -137,7 +137,7 @@ threshold is 0.52.
 
 ## Wall shear stress — `wall_shear`
 
-At a fluid cell next to a wall (a boundary cell other than a pressure outlet)
+At a fluid cell next to a wall (a no-slip wall or a velocity boundary; slip walls and outlets give 0)
 along a grid axis $a$, with $n$ the normal into the fluid, the wall-normal
 derivative is extrapolated to the wall, half a cell behind the cell centre,
 from the fluid cells 0, 1, 2 along $n$:
@@ -184,9 +184,8 @@ local, no special stencil at walls.
 `KokkosSolver::derived_post` (solver_impl.hpp) resolves the input (a name or
 a user array, see [Post-processing in brief](../user-guide/post-processing.md)) into a `(c, x, y, z)` double buffer and calls
 these functions. Results: `Solver::derived()` (host copy, double) or
-`device_derived()` (device, the solver's precision). A refined solver can
-call the same functions per level; it also needs ghost values at the level
-interfaces, which is why `RefinedSolver` has no post-processing yet.
+`device_derived()` (device, the solver's precision). `RefinedSolver` computes
+them on the uniform grid of one level ([refined output](refined_output.md)).
 
 ## Tests
 

@@ -1,5 +1,14 @@
 # Exact coherent structures in brief
 
+```{image} ../user-guide/ecs_map.png
+:alt: First guess, steady state by Newton and stability by Arnoldi with the call of each step, and a diagram of stable and unstable states followed in a parameter
+:width: 100%
+:target: ../_images/ecs_map.png
+```
+
+*The order of the calls, and what each one finds. `sim` is a `Solver`, in lattice
+units, on a uniform or a refined grid (`refine=`).*
+
 `lattiflow.ecs` finds steady states that time stepping cannot reach (unstable
 ones included) and their linear stability. The flow map F^T runs T time steps
 of the solver; a steady state solves x = F^T(x). Newton's method solves it with
@@ -11,10 +20,10 @@ Guide with derivations, validations and pitfalls: [docs/ecs-guide.md](../ecs-gui
 
 ```python
 import numpy as np
-import lattiflow
+import lattiflow as lf
 from lattiflow import ecs
 
-sim = ...                                  # any lattiflow.Solver, set up as usual
+sim = ...                                  # a lf.Solver (also with refine=) or lf.RefinedSolver
 steps = 501                                # flow-map time T: an odd number of steps
 fmap = ecs.FlowMap(sim)                    # state = populations at the fluid cells
 x0 = fmap.state()
@@ -33,6 +42,7 @@ python examples/ecs_onset.py
 ```
 Ra 1500: Newton converged (2 iterations), leading growth rate -1.715 kappa/H^2 -> stable
 Ra 1900: Newton converged (2 iterations), leading growth rate +1.354 kappa/H^2 -> unstable
+growth rate zero at Ra = 1724 (straight line through the two; 1708 for rolls of wavelength 2 H)
 ```
 
 **Validation: the unstable cylinder wake at Re = 100.** Above Re ≈ 47 the
@@ -62,7 +72,7 @@ table below lists their results):
 |---|---|---|
 | `ecs_rbc_validation.py` | Rayleigh–Bénard onset (growth rates at several Ra, Ra_c) and the convection roll at Ra 2500 by Newton | `python examples/ecs_rbc_validation.py --H 16` (about a minute on a GPU) |
 | `ecs_rbc_mode.py` | plots the unstable onset mode | `python examples/ecs_rbc_mode.py --H 16 --ra 1900` |
-| `ecs_cylinder.py` | unstable steady wake of a cylinder at Re = 100 (Newton) and its leading eigenmodes (Arnoldi) | `python examples/ecs_cylinder.py --diameter 8` (short test); `--diameter 20 --modes 10` for the validation run (about 7 min on a GPU) |
+| `ecs_cylinder.py` | unstable steady wake of a cylinder at Re = 100 (Newton) and its leading eigenmodes (Arnoldi) | `python examples/ecs_cylinder.py` (20 cells across the diameter); add `--modes 10` for the validation run (about 7 min on a GPU) |
 | `ecs_cylinder_mode.py`, `ecs_cylinder_modes.py` | plot the steady wake with its leading mode, and the 10 leading modes | `python examples/ecs_cylinder_mode.py --D 20` |
 | `ecs_cylinder_orbit.py` | vortex-shedding periodic orbit (Newton with period search) and its Floquet multipliers | `python examples/ecs_cylinder_orbit.py --diameter 8 --re 60` (short test; at Re 100, D = 8 gives τ = 0.524 and time stepping blows up); `--diameter 20` (about 25 min on a GPU) |
 

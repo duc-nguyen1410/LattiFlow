@@ -4,6 +4,410 @@ All notable changes to Lattiflow are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [semantic versioning](https://semver.org/). The first release is 0.1.0.
 
+## 0.3.0 (2026-12-16)
+
+### Added
+- `set_drag(rate)` on `Solver`, `RefinedSolver` and `Simulation`: a drag on the velocity in the whole
+  domain with one rate per component. `sim.set_drag((Q * nu, 0))` is the magnetic force on a
+  conducting fluid in a strong field along y (2D, quasi-static limit);
+  `examples/magnetoconvection.py`. In C++ `Sponge::directions`. Test:
+  `python/tests/test_source_sponge.py`.
+- `set_rotation(f)` on the same classes: the Coriolis force of a rotating frame, about z or in 3D
+  about any axis, solved together with the velocity so that it does no work. In C++
+  `Sponge::rotation`. Test: `python/tests/test_source_sponge.py`.
+- `lattiflow.ecs` works with a drag, a rotation and a sponge that relaxes the velocity only.
+- Documentation page "Equations and their terms": every term of the equations with the call that
+  adds it.
+- The seven teaching notebooks are pages of the documentation site, with their saved figures and
+  results: section 3 of the [quick start for students](docs/getting-started/student-quickstart.md).
+- `Simulation(ref_length=, ref_velocity=)`: clearer names for the reference length and velocity,
+  which set the cell size and the time step and do not drive the flow. The older names `length` and
+  `velocity` work as before. `density` is now 1 if it is not given. The guides and the examples use
+  the new names and `import lattiflow as lf`, and the first script of the readme is shorter. Test:
+  `python/tests/test_reference_names.py`.
+- Names for the fields of a `Simulation`: `add_scalar(kappa, name="T")`, then `sim["T"]`, and
+  `sim["u"]`, `sim["p"]`, `sim["rho"]` for velocity, pressure and density. Every call that takes a
+  scalar takes the name: `set_boundary("y-", "wall", scalar={"T": 1.0, "S": 0.0})`, `set_scalar`,
+  `scalar`, `add_noise`, `set_scalar_source`, `set_sponge`. The numbers of the scalars work as
+  before. The examples with scalars use names. Test: `python/tests/test_field_names.py`.
+- Teaching: a section [Students](docs/students/index.md) in the documentation: the lattice Boltzmann
+  method in 30 minutes (from the Navier–Stokes equations to a first simulation), pitfalls (symptom,
+  cause, remedy) and a glossary. The exercises of the seven notebooks are solved in
+  [`notebooks/solutions/`](notebooks/README.md), with executed output.
+  [`notebooks/run_notebooks.py`](notebooks/run_notebooks.py) runs the notebooks from the command line
+  and reports whether their checks pass; the continuous integration runs it on the CPU.
+- Forces and scalar sources as Python functions of time in `Simulation`, on uniform and refined
+  grids: `set_body_force(f(t))`, `set_body_force_field(f(x, y[, z], t))`,
+  `add_scalar(source=f(x, y[, z], t))` and `set_scalar_source(rate=f(t), field=f(x, y[, z], t))`;
+  sources also as functions of position. Evaluated every time step or at the interval `every=`;
+  second order in time, no offset from an oscillating force, the same result after a restart. Test:
+  `python/tests/test_units_functions.py`.
+- Walls, inlets and prescribed body motion as functions of time in `Simulation`, on uniform and
+  refined grids: `set_boundary(velocity=f(t), pressure=f(t), scalar={"T": f(t)})`, an inlet profile
+  `velocity=f(x, y[, z], t)`, `add_geometry` and `set_body_motion` with `velocity=f(t)` and
+  `angular_velocity=f(t)`. Test: `python/tests/test_units_time_walls.py`.
+- Moving and spring-mounted bodies in `Simulation`, on uniform and refined grids:
+  `add_geometry(..., velocity=, angular_velocity=, spring=dict(mass=, stiffness=,
+  damping_coefficient=, dof=))`, `set_body_motion`, `body_position` and `body_history` with SI units
+  (2D: per metre of depth). `examples/viv_cylinder.py` is written with it. Test:
+  `python/tests/test_units_bodies.py`.
+- `Simulation.set_scalar` takes a function of position, as `set_velocity` does.
+- `lattiflow.ecs` on refined grids: `FlowMap` takes `Solver(..., refine=[...])` and `RefinedSolver`,
+  and `newton`, `stability` and `continuation` keep their arguments and results; one step is one
+  level-0 step. The state holds the cells that each level solves, weighted by volume, and the records
+  that the levels exchange, so that a restart equals the uninterrupted run. `stability` also leaves out
+  the odd-even modes of the finer levels (`FlowMap.fine_odd_even`). `shift` and `reflect` work where
+  the refinement has the symmetry. Not yet: `tangent`, `vector_jacobian`, `optimal_perturbation`, the
+  convective outlet.
+  Steady cylinder wake at Re = 100 (32 finest cells across it) on two levels against the uniform
+  grid: drag coefficient 1.1089 against 1.1088, leading eigenvalue 0.12532 ± 0.73342i against
+  0.12531 ± 0.73337i, with 29 % of the cells; Newton took 413 s against 1715 s.
+  `examples/ecs_cylinder.py` has `--refine`.
+  New on `RefinedSolver`: `interface_cells`, `interface_records`, `set_interface_records` (C++ and
+  Python), the part of the state that `populations` does not hold.
+  Tests: `python/tests/test_ecs_refined.py`, `tests/test_refined_state.cpp`.
+- Spring-mounted bodies on refined grids: `add_geometry(shape, spring=dict(...))` and
+  `body_history(id)` of `RefinedSolver` and of `Solver(..., refine=[...])`, with the arguments, units
+  (level-0 lattice units) and arrays of `Solver`; in C++ `GeometryOptions::spring` and
+  `RefinedSolver::body_history()`. The body moves with the time step of its level and the history has
+  one row per level-0 step. With `refine=[]` the history equals that of `Solver` to round-off. A
+  body that swings out of its level stops the run with the place. Checkpoints keep the motion and the
+  history. Vortex-induced vibration of a
+  cylinder (Re = 100, 16 finest cells across it) on two levels against the uniform grid: amplitude
+  +0.1 %, frequency +0.02 %, with 37 % of the cells. `examples/viv_cylinder.py` has `--refine`. Tests: `tests/test_refined_ibm.cpp`,
+  `tests/test_checkpoint.cpp`, `python/tests/test_refined_ibm.py`.
+- HRR collision on refined grids: `collision="hrr"` and `hrr_sigma` on `RefinedSolver` and with
+  `refine=` on `Solver` and `Simulation` (D2Q9, D3Q19, D3Q27). Second order through level edges
+  along and across the flow, with errors below BGK's in the tests, and stable in a double shear
+  layer at Re = 10⁵ where BGK ends in NaN. Not together with LES, as on `Solver`. Test:
+  `tests/test_refined_hrr.cpp`.
+- Boundary kind `"pressure_extrapolated"` (`BoundaryType::PressureExtrapolated`): a pressure outlet
+  or inlet by non-equilibrium extrapolation for a relaxation time close to 1/2, where `"pressure"`
+  starts a cell-to-cell oscillation and ends in NaN (known issue 23). The density holds at the
+  centre of the boundary cell, half a cell outside the face. Not with the adjoint solvers or
+  two-phase flow. `"pressure"` is unchanged. Test: `tests/test_boundaries.cpp`.
+- `Simulation(background_velocity=...)`: a steady background flow, e.g. a shear layer
+  `lambda x, z: (np.tanh(z), 0.0)`, on uniform and refined grids. The simulation starts from it and
+  a force keeps viscosity from smoothing it; `velocity(total=False)` gives the flow without it, and
+  inlets and sponges take it by default. `set_velocity` also takes a function of position and, with
+  `total=False`, a disturbance on top of the background.
+  Test: `python/tests/test_background_velocity.py`.
+- A steady body force that varies in space, added to the uniform one: `set_body_force_field` of
+  `Solver` (array `(dim, *shape)`), `RefinedSolver` (array on the level-0 grid or a function of
+  position evaluated on every level) and `Simulation` (acceleration in m/s² or force per volume in
+  Pa/m, array or function). Second order, with BGK, TRT, MRT and HRR, scalars, sponge layers and
+  MPI. Not with a phase field or the adjoint, and on a refined grid not with immersed bodies; it is
+  not in a checkpoint. Tests: `python/tests/test_body_force_field.py`,
+  `tests/test_refined_sources.cpp`, `tests/test_mpi.cpp`.
+- `Simulation.add_noise(velocity=, scalars=, seed=)`: random noise on top of the start, so that an
+  instability can grow; sizes in the units of the run, velocity noise without divergence, the same
+  noise with and without `refine=`. Test: `python/tests/test_add_noise.py`. The convection and
+  salt finger examples use it; their printed numbers changed with the start.
+- Six new examples: `examples/porous_channel.py` (flow over and through a porous bed, against the
+  exact Brinkman solution), `examples/stl_body.py` (drag of a 3D body from an STL file, checked by a
+  momentum balance), `examples/oscillating_cylinder.py` (prescribed motion, force against Stokes'
+  solution), `examples/taylor_green_turbulence.py` (BGK, MRT, LES and HRR at Re = 19200),
+  `examples/long_run.py` (checkpoint, restart and HDF5 output) and `examples/mpi_vortices.cpp`
+  (program `lattiflow_mpi`, built with the `mpi` preset). Tests: `python/tests/test_examples.py` (the
+  five scripts).
+- New example `examples/kelvin_helmholtz.py`: billow of a stratified shear layer, with the grid
+  refined around the layer, and a chaotic case with several waves.
+- New example `examples/double_diffusive_wake.py`: wake of a cylinder in a background of heat and
+  salt on a refined grid, with sponge layers, the convective outlet and a smooth start from rest
+  (drag coefficient 1.106, rms lift coefficient 0.180, Strouhal number 0.1472 with 64 cells across
+  the cylinder).
+- `RefinedSolver` has the derived fields, reductions, averages and statistics of `Solver`
+  (`vorticity`, `q_criterion`, `nusselt`, `mean`, `time_average`, `energy_spectrum`, ...) with the
+  same arguments plus `level=` (default: the uniform grid of the finest level). With `refine=[]`
+  they equal `Solver` to 3·10⁻¹³ of the largest value. Derivatives are second order inside every
+  level and first order in the cells next to an interface. Not on a refined grid:
+  `method="moments"`, `device=True` and averages of derived fields; the averages are not in a
+  checkpoint. Tests: `tests/test_refined_post.cpp`, `python/tests/test_refined_post.py`;
+  [docs/algorithms/refined_output.md](docs/algorithms/refined_output.md).
+- `RefinedSolver` has `set_fields`, `populations`, `set_populations`, `set_tau`,
+  `set_scalar_diffusivity`, `set_brinkman`, `brinkman` and `write_vtk(extra=...)` of `Solver`, and
+  `Simulation.set_velocity` takes an array on a refined grid (known issue 15). Arrays are on the
+  level-0 grid (`set_populations`: the finest grid), `tau`, diffusivity and `alpha` are the level-0
+  values. With `refine=[]` the runs equal `Solver` to 2·10⁻¹³. On two levels the viscosity measured
+  after `set_tau` is within 0.07 % and the drag of a Brinkman patch within 0.01 % of a fine uniform
+  grid. `set_brinkman` does not work with a sponge layer, porous zones or immersed bodies and is not
+  in a checkpoint. Tests: `tests/test_refined_state.cpp`, `python/tests/test_refined_state.py`.
+- `Simulation.add_scalar(..., background_gradient=None, source=None)`: the source of a scalar is
+  given where the scalar is added, in your own units. `source` is the amount created per unit
+  time, a number or an array with a value per cell. `background_gradient=G` makes the scalar the
+  perturbation about a linear background with that gradient (per metre, one number per axis); the
+  term -G·u is added for you. `sim.scalar(i)` returns the perturbation and
+  `sim.scalar(i, total=True)` adds G·x at the cell centres of `sim.coordinates()`; `print(sim)`
+  names the background and the source. Without the two arguments nothing changes and the scalar
+  has no source term. `set_scalar_source` is unchanged and is the call for changing a source
+  during a run: it replaces the source, the background stays. The result equals
+  `set_scalar_source(i, velocity=-G)` bit for bit (`python/tests/test_scalar_background.py`).
+  `examples/lee_waves.py` is written this way and prints the same numbers as before (wavelength
+  2.910 D, residual velocities 1.6·10⁻³ and 8.6·10⁻⁴; with `--cells 32` 2.904 D); new example
+  `examples/salt_fingers_gradient.py`: salt fingers in uniform gradients in a doubly periodic
+  box (growth rate 0.0871 U / H, flux ratio 0.82).
+- Refined grids are set up with the inputs of a uniform grid plus one argument, `refine=`: a list
+  of boxes `(lower corner, upper corner, level)`. The same script without `refine=` is the uniform
+  run. Guide: [docs/user-guide/grid-refinement.md](docs/user-guide/grid-refinement.md), with the
+  tables of what works; tests: `python/tests/test_simulation_refined.py`; example:
+  `examples/cylinder_refined_si.py`.
+  - `lattiflow.Simulation(..., refine=[...])`, in your own units (SI or dimensionless). Boxes are
+    in the coordinates of the domain; `cells` counts the cells of the coarsest level. Boundaries,
+    body force, gravity, the initial velocity, bodies, scalars with buoyancy, `run`,
+    `force` and the fields work as on a uniform grid. `velocity()`, `pressure()`, `density()`,
+    `scalar(i)` and `coordinates()` are on the uniform grid of the finest level, or of `level=`.
+    `print(sim)` gives cell size, time step, relaxation time, cells and region of every level;
+    new: `sim.tau(level)`, `sim.cell_size(level)`, `sim.levels`, `sim.blocks`, `sim.level_map()`. Bodies of
+    `add_geometry` work with every method (see the next entry). The grid is filled up to whole blocks with
+    boundary layers outside the domain; a periodic axis must be a multiple of the block size.
+  - `lattiflow.Solver(shape, ..., refine=[...])`, in lattice units: returns a `RefinedSolver` set
+    up from the inputs of `Solver` (`add_boundary`, `sim.geometry = ids`, `add_geometry`,
+    `set_uniform`, `body_force`, scalars, `run`, the field getters). The blocks are created at the
+    first run or read, so the calls come in the order of a uniform script; no `build()`. Without
+    `refine` the call is the uniform `Solver` as before. A call of `Solver` that a refined grid
+    lacks raises `NotImplementedError`: "Solver.<name> is not available on a refined grid yet".
+  - `RefinedSolver`: `build(geometry=...)` and the new `geometry` property take an id array on the
+    level-0 grid, the form of `Solver.geometry`, besides the function;
+    `add_geometry(shape, method="staircase")` adds a resting body as a wall (the cells of every
+    level whose centre is inside) and returns its id for `boundary_force`; the constructor takes
+    `refine=`. Existing calls are unchanged.
+  - Checked: without boxes `Simulation` and `Solver` give the uniform run (velocity, density and
+    pressure bit for bit in double precision; the force to 1.4·10⁻¹⁴ relative, a sum taken block
+    by block); with boxes they equal the same case written by hand on `RefinedSolver` with
+    `build()` in lattice units, bit for bit. Cylinder at Re = 100 for 150 D/U, staircase wall,
+    refined (10 coarse cells per diameter) against the uniform grid as fine at the cylinder: drag
+    coefficient 2.1304 against 2.1306 with 20 cells per diameter and 2.0915 against 2.0971 with
+    40; Strouhal number 0.2367 against 0.2371 and 0.2382 against 0.2389
+    ([runs](docs/user-guide/cylinder_refined_si_runs.txt)).
+- Curved walls on refined grids: `add_geometry(shape)` puts the wall of a resting body at its exact
+  position by interpolated bounce-back on every level, with the fractions the uniform grid as fine
+  as that level has. 2D polygons and 3D meshes; C++ (`RefinedSolver::add_geometry`) and Python
+  (`Simulation`, `Solver(..., refine=...)`, `RefinedSolver`). `force` / `boundary_force` work with
+  it. The surface must lie inside one level, two of its cells away from the others; otherwise an
+  error names the place. Checked: without boxes the velocity
+  equals `Solver` bit for bit and the force to round-off, in 2D and 3D; with level 1 everywhere the
+  same holds against the uniform grid with twice the cells. In a channel inclined by atan(1/2) the
+  error falls with a mean order of 1.70 (staircase wall: 0.96). Cylinder at Re = 100 for 150 D/U
+  against the uniform grid as fine at the cylinder: drag coefficient 2.0752 against 2.0736 with 20
+  cells per diameter, 2.0645 against 2.0691 with 40; Strouhal number 0.2390 against 0.2391 and
+  0.2395 against 0.2401 ([runs](docs/user-guide/cylinder_refined_si_runs.txt)). Tests:
+  `tests/test_refined_curved.cpp`, `python/tests/test_simulation_refined.py`.
+  How it works: [docs/algorithms/refined_step.md](docs/algorithms/refined_step.md#curved-walls).
+- Example `examples/adjoint_shape.py`: shape optimization with the shape adjoint. A body of fixed
+  area in a channel at a Reynolds number of 5, held by immersed-boundary markers; the script checks
+  the adjoint derivative of the drag coefficient against a finite difference, then lowers the drag
+  with L-BFGS-B (22.46 to 16.79 with the defaults, about a minute on 8 CPU threads). `--gif PATH` saves the
+  shape per iteration. On the examples page under "Adjoint and optimization"; run briefly by
+  `python/tests/test_examples.py`. The animation of `examples/adjoint_bend.py` no longer cuts its
+  title and marks the iteration where `q` changes.
+- Refined grids: scalar source terms and sponge layers. `RefinedSolver.set_scalar_source` and
+  `RefinedSolver.set_sponge` (C++ and Python) take the arguments of `Solver`; before, they raised
+  `NotImplementedError`. Rates are per level-0 time step and level L uses them times 2^-L, like the
+  body force. A per-cell rate, source or target is a function of position, evaluated on every
+  level, or an array on the level-0 grid (C++: `RefinedScalarSource`, `RefinedSponge`,
+  `level0_field`). Layers and source regions may cross level interfaces. Without refinement the
+  results equal the regular solver (below 3 × 10⁻¹⁴ in double precision); with two levels a
+  balanced uniform state stays uniform to round-off, and a channel case with a layer and a source
+  across the interfaces agrees with the fine uniform grid within 9.0 × 10⁻³ (velocity) and
+  7.2 × 10⁻³ (scalar). Not with immersed bodies (sponge); in `lattiflow.ecs` only a sponge that relaxes the velocity alone; not stored in a
+  checkpoint ([docs/source-sponge-guide.md](docs/source-sponge-guide.md), section 7).
+- Refined grids: `RefinedSolver.boundary_force(id, centre)` (C++ and Python) returns the force and
+  torque on bounce-back boundaries of the `build()` geometry (channel walls, a moving lid, a
+  staircase body) by momentum exchange, as `Solver.boundary_force` does. Before, it worked for
+  immersed (IBM) bodies only and raised an error for other ids. The links are summed on the level
+  of their fluid cell and the result is in level-0 lattice units, at the end of the last level-0
+  step. With one level it equals `Solver`; with level 1 everywhere it equals the uniform fine grid
+  (round-off). An id that is no registered boundary raises an error. Tests:
+  `tests/test_refined_force.cpp`, `python/tests/test_refined_force.py`; text:
+  `docs/user-guide/grid-refinement.md`, `docs/algorithms/momentum_exchange.md`.
+- Python: `RefinedSolver` takes more of the calls of `Solver`
+  ([docs/user-guide/grid-refinement.md](docs/user-guide/grid-refinement.md) lists what works and
+  what is not yet on refined grids). Existing calls are unchanged.
+  - `set_scalar(array)` and an inlet profile `add_boundary("velocity", velocity=array)`: arrays on
+    the level-0 grid (shape `shape`, `(dim, *shape)`). Every cell of every level takes the value of
+    the level-0 cell that holds its centre, without interpolation; the result equals that of the
+    function `lambda x, y: array[floor(x), floor(y)]`.
+  - `pressure(level=None)` (ρ/3, as `Solver.pressure` for one phase) and `viscosity`.
+  - `add_geometry(mesh, porosity=..., permeability=...)` in 3D (it was 2D only): `build()` marks
+    the cells of every level whose centre is inside the surface. Without refinement the run equals
+    the uniform solver's bit for bit.
+  - `runner.H5Series` writes a `RefinedSolver` (it raised a `TypeError`): the fields on the uniform
+    grid of the finest level, as `NpzSeries` stores them, with an XDMF file of that grid;
+    `runner.load_h5` returns what `runner.load_npz` returns. The levels and blocks are not stored.
+  - `lattiflow.check` runs its grid check (fewer than 8 fluid cells across a non-periodic axis) on
+    a `RefinedSolver`, counting each plane of the finest grid in cells of the finest level present
+    in it.
+- `Simulation.add_scalar(..., buoyancy=)`: the buoyancy of a scalar as the vector in front of it in
+  the momentum equation (the fluid feels `buoyancy * (C - reference)`), without `set_gravity` and
+  an expansion coefficient. With it, equations made dimensionless are entered as they are written:
+  viscosity for the momentum equation, one diffusivity and one buoyancy vector per scalar.
+  `docs/units-guide.md` has the table for the free-fall and the diffusive scaling of
+  Rayleigh-Benard convection; both give the same Nusselt number.
+- Python: HDF5 output with an XDMF file for ParaView. `runner.H5Series(path, fields=("density",
+  "velocity"), compression=None)` is a writer for `Runner.add_output` that puts all snapshots of a
+  run into one file `path.h5` (one group per snapshot, attributes for the grid, the units and the
+  version, optional gzip compression) and keeps `path.xdmf` up to date, which ParaView opens as a
+  time series. Fields follow the rules of `NpzSeries`; with a `Simulation` values and coordinates
+  are in SI units. A run picked up from a checkpoint appends to the file. `runner.load_h5(path)`
+  reads the file back as the same dict that `runner.load_npz` returns. Serial, for `Solver`,
+  `RefinedSolver` and `Simulation`. Needs `h5py`: `pip install "lattiflow[io]"` (new optional extra); without it the
+  package works as before. Guide: `docs/user-guide/running.md`.
+- Python: flux and Robin scalar boundaries in the SI-units interface.
+  `Simulation.set_boundary(..., scalar=q, scalar_bc="flux")` takes the flux into the fluid in the
+  scalar's unit times m/s (−κ ∂C/∂n with the normal pointing into the fluid), and
+  `scalar_bc="robin"` with the new argument `scalar_transfer` (m/s) exchanges with surroundings at
+  the value `scalar`. Both convert like a velocity (× Δt/Δx). These two names raised an error
+  before; other calls are unchanged ([docs/units-guide.md](docs/units-guide.md), section 4).
+- Python: `lattiflow.check` reports the lattice diffusivity of each scalar (check `"scalar"`). With
+  τ_s = ½ + D/c_s² (c_s² = 1/3 in 2D, 1/4 in 3D): a note above 1.2 and a warning above 1.75, where a
+  wave of 32 cells diffuses more than 1 % and 5 % too slowly (measured); a note below 0.55 and a
+  warning below 0.51 ([docs/user-guide/preflight.md](docs/user-guide/preflight.md)).
+- Teaching: three notebooks for readers who know fluid mechanics and are new to the lattice Boltzmann
+  method, in [`notebooks/`](notebooks/README.md), stored with the output of a run on the CPU build:
+  `N01_poiseuille_couette.ipynb` (units, relaxation time, walls, body force; plane Poiseuille and Couette
+  flow against the exact profiles, grid convergence), `N02_lid_driven_cavity.ipynb` (Re = 100 on two
+  grids against the table of Ghia, Ghia and Shin (1982) held in `examples/cavity.cpp`, vortex centre)
+  and `N03_cylinder_wake.ipynb` (the case of `examples/cylinder.py` with 16 cells across the diameter:
+  drag, lift, Strouhal number, blockage). Each ends with a check cell that asserts the result within a
+  stated bound, and with three exercises. A page of the site,
+  [Quick start for students](docs/getting-started/student-quickstart.md), covers the installation with
+  pip, a first run, the notebooks and the three numbers to watch (relaxation time, Mach number, cells
+  across the smallest length).
+- Teaching: four more notebooks in [`notebooks/`](notebooks/README.md), in the same form:
+  `N04_scalars_convection.ipynb` (a blob carried by a uniform flow against the exact solution; heated
+  cavity at Ra = 10³, 10⁴ and 10⁵ against de Vahl Davis (1983)), `N05_porous_media.ipynb` (permeability
+  from the flow between grains, Darcy and Forchheimer laws, a porous zone and its Brinkman layer against
+  the exact solutions), `N06_complex_geometry.ipynb` (polygons and STL files, staircase and interpolated
+  walls, force and torque; cylinder at Re = 20 against Schäfer and Turek (1996), array of spheres against
+  Sangani and Acrivos (1982)) and `N07_refined_grids.ipynb` (the cylinder of N03 with `refine=`: accuracy
+  and cost against the uniform grid). N04 and N07 need version 0.3.0.
+- `Simulation`: source terms and sponge layers in SI units. `set_scalar_source(i, rate, velocity,
+  field)` (scalar unit per second), `sponge_ramp(widths, rate)` (metres, 1/s) and
+  `set_sponge(rate, velocity, scalars)`; before, they were reached through `Simulation.solver` in
+  lattice units.
+
+### Changed
+
+- `add_geometry` on a refined grid: `method="auto"` now gives a resting body the interpolated wall,
+  as on the uniform grid, and it is the default of `RefinedSolver.add_geometry` too. In 0.2.0
+  `RefinedSolver` (Python default and `"auto"`, C++ `WallMethod::Auto`) made a resting body an
+  immersed-boundary body. Pass `method="ibm"` (`WallMethod::IBM`) to keep that, also for a resting
+  body added after `build()`, which only the immersed boundary allows. Moving bodies are immersed
+  bodies as before.
+- Immersed bodies on a refined grid: the enclosed volume in the force is now the number of cells
+  inside the body on its level, as in `Solver` (before: the exact polygon area or mesh volume). Only
+  the force on an accelerating body changes, by 0.3 % of its maximum for a cylinder of radius 6 cells.
+- Documentation: the front page of the site shows the same first simulation as the readme (`Simulation`,
+  cylinder at Re = 100); it showed the lattice-unit `Solver` script. In the readme, the quick start and
+  the front page the script names the Reynolds number and computes the viscosity from it.
+- The Rayleigh–Taylor animation (`examples/rayleigh_taylor.py --gif`) shows four periods side by side,
+  a square picture, instead of one tall 1 : 4 strip.
+- Examples: the folder is now a collection with one script per feature, listed with interface, run
+  time and check in [examples/README.md](examples/README.md) and on the
+  [examples page](docs/examples/index.md), which is arranged by feature and ends with a table of
+  what has no example yet. `python/tests/test_examples.py` runs 25 of the scripts briefly on the
+  CPU, and one of them with `--gif`.
+  - New `examples/cavity.py`: lid-driven cavity at Re = 100 with `Simulation`, compared with the
+    table of Ghia, Ghia & Shin (1982) that `examples/cavity.cpp` holds (largest deviation 0.0054 U
+    with 64 x 64 cells).
+  - `rayleigh_benard.py`, `salt_fingers.py` and `lee_waves.py` are rewritten on `Simulation`. The
+    inputs are the dimensionless numbers (Rayleigh, Prandtl, Lewis number and density ratio;
+    Reynolds and Froude number), from which the script computes the viscosity, the diffusivities
+    and the buoyancy coefficients; the docstring states the equations as solved. The options
+    changed: `--rayleigh`, `--prandtl`, `--cells`, `--length`, `--time` (and `--lewis`,
+    `--density-ratio`; `--reynolds`, `--froude`) replace `--height`, `--steps`, `--diameter`,
+    `--re`. They print the Nusselt number, the Nusselt and Sherwood numbers with the flux ratio,
+    and the lee wavelength on the line y = D. The defaults are shorter than before; `--cells 128`
+    gives the earlier grid of the two convection scripts.
+  - `rayleigh_taylor.py`, `adjoint_bend.py`, `ecs_onset.py`, `viv_cylinder.py` and
+    `cylinder_refined.py` keep their physics and get `--device`, a size option and a time or steps
+    option where one was missing, a docstring that states the equations and the numbers of the
+    case, and a default that is short on a CPU. The earlier, longer case is named in each
+    docstring (`--width 128 --time 4`, `--cells 48 --iterations 80`, `--cells 24 --time 150`,
+    `--levels 4 --steps 30000`). `viv_cylinder.py` still accepts `--D` and `--periods`, and
+    `adjoint_bend.py` still accepts `--n`. `cylinder_refined.py` also prints the mean wake
+    velocity of both grids.
+  - `--gif PATH` on the scripts whose flow changes in time (`cylinder.py`, `rayleigh_benard.py`,
+    `salt_fingers.py`, `lee_waves.py`, `rayleigh_taylor.py`, `viv_cylinder.py`,
+    `cylinder_refined.py`): the script also saves an animated GIF, with the same colour range in
+    every frame. `adjoint_bend.py --gif` animates the optimization, one frame per iteration. It needs matplotlib and Pillow. The examples page shows these animations.
+
+### Fixed
+- Refined grids: at the start with a body force, a drag, a rotation or a scalar source, the cells next
+  to a level edge got a kick in the first step, and an error proportional to speed times force at every
+  step (known issue 25). Test: `python/tests/test_refined_start.py`.
+- `lattiflow.ecs` works on the CPU when CuPy is installed but finds no usable GPU; it stopped with a CUDA
+  error before.
+- `run_probes`, `unsteady_adjoint` and `lattiflow.ecs` raise an error when a term or a boundary depends
+  on time; they held its last value without a message. The warning of a low relaxation time names
+  `collision='hrr'` first.
+- A `free_slip` or `partial_slip` face holds the scalar value it is given, for example the temperature
+  of a heated wall; the value was ignored without a message and the face was insulated. Test:
+  `python/tests/test_slip_wall_scalar.py`.
+- Refined grids: an error while the grid is built (a wall on a refinement edge, a body without a
+  cell) can be caught; the next call used to crash. `load_checkpoint` starts running averages again
+  from zero instead of mixing two histories. `Simulation.set_sponge` and a scalar source per cell
+  work for every domain size. Test: `python/tests/test_refined_review.py`.
+- `RefinedSolver` with more than one level: a body force changed during a run started earlier on the
+  finer levels, which left a constant velocity error of a quarter of the change (known issue 13). A force
+  set after the initial state starts half a level-0 step later on every level; set a steady force
+  before it.
+- `set_scalar` / `set_scalar_uniform` after a run: the flux of the new scalar uses the velocity that
+  `velocity()` gives, not the force set for the next step (known issue 14, both solvers).
+- `RefinedSolver.set_uniform` left the buoyancy force out of the initial populations: with gravity
+  set before it, the first velocities differed from `Solver` by half a step of that force.
+- `RefinedSolver`: `velocity(0)` and the other getters with a `level` before the first step raised
+  "call build() first" with `refine=` in the constructor; they create the blocks now.
+- `write_vtk` of a refined grid on which every level-0 block is refined ended with a memory error.
+- `examples/ecs_cylinder.py` uses 20 cells across the cylinder diameter by default (before: 8, which
+  gave NaN during the warm-up at Re = 100). The plain command is now the validated case of the ECS guide.
+- Python: an `NpzSeries` of a `RefinedSolver` stored the coordinates `x`, `y` (`z`) of the level-0
+  grid next to fields on the finest grid, so their lengths did not match. They are now the
+  cell-centre coordinates of the finest grid in level-0 cells (level-0 cell `i` centred on `i`).
+  With one level nothing changes.
+- TRT and MRT on a refined grid at a relaxation time close to 1/2: a shear flow through a level
+  edge ended in NaN (known issue 24). With more than one level, Λ on level L is now
+  min(`trt_lambda`, s(1/10 + 20 s)) with s = τ_L − 1/2. Results of refined TRT and MRT runs change
+  where τ_L is below 0.6 (default Λ); BGK, uniform grids and larger τ do not change. Test:
+  `tests/test_refined_stability.cpp`.
+- The flux and Robin scalar walls on refined grids now have a test (`python/tests/test_refined_api.py`: a slab with the level
+  interface across and along the walls, error below 4e-10 of the scalar difference).
+- Two-phase flow: "velocity", "density" and "pressure" by name (derived fields, integrals, averages)
+  used the populations as in a single-phase run; they are now those of `velocity()`, `density()` and
+  `pressure()`. Quantities that need one viscosity or density raise an error.
+- `set_uniform` / `set_fields`: the velocity in a porous zone under a sponge layer is the given one;
+  the force of an immersed body from an earlier run no longer enters the new state; scalars keep their
+  values and move with the new velocity, whichever of the two is set first.
+- `set_gravity` after a run without gravity uses the present scalar values, not those of the start.
+- `curl`, `enstrophy` and others of a field given as `"vorticity"` read a buffer they wrote.
+- Cells of an inlet with a profile report the profile in `velocity()` and the probes, and
+  `boundary_force` on such an inlet uses it.
+- `nusselt` / `sherwood` with a flux, transfer or no-flux wall returned a wrong number; they raise an
+  error. So do a moving velocity given to a body with an interpolated wall, and a profile for a boundary
+  that is not a velocity boundary.
+- `add_geometry`: a wall that passes exactly through a cell centre lost its link.
+- Refined grids: fields on a grid coarser than the finest mixed wall cells into fluid cells; a
+  `build()` that failed left the solver marked as built; scalars next to a level edge could be one state
+  old when `set_uniform` followed a run; steps done before an error in `run()` count in `time_step`.
+- Adjoint: a flow or an adjoint that became NaN was reported as converged. A number given to
+  `set_scalar_diffusivity` replaces a diffusivity per cell.
+- Tests of the corrections above: `python/tests/test_readback.py`.
+- Python inputs: a refused call on a refined grid before the first step no longer comes back at the
+  next one; inputs are copied when given; an error inside a geometry function is reported as it is;
+  the components of an inlet profile are checked (one may be a number); negative bounds of a
+  `region` box count from the end, as in NumPy; `populations` needs the right shape.
+- `Simulation`: a body with a motion that starts from rest is an immersed one (it was taken for a
+  body at rest, then refused its motion); a uniform inlet or a wall given after an inlet profile
+  replaces the profile; `body_history` starts again with the state; `post.TimeSeries` works with a
+  `Simulation`; `viz.animate` leaves masked cells blank.
+- `lattiflow.ecs` refuses the convective outlet (`"outflow"`) on a uniform grid too: its own values
+  are not in the state, and Newton's method reported a solution that was none.
+- Tests: `python/tests/test_inputs.py`.
+- `scripts/setup_wsl_env.sh` reads the type of the GPU with `nvidia-smi`: one command for every NVIDIA
+  card from the GTX 10xx to the RTX 50xx. It built for an RTX 40xx unless `KOKKOS_ARCH` was set.
+- `examples/rayleigh_benard.py`, `salt_fingers.py` and `docs/ecs/cylinder_branches.py` did not run with
+  Python 3.10 and 3.11. The ECS examples choose the device themselves (`--device auto`).
+
 ## 0.2.0 (2026-12-15)
 
 ### Added

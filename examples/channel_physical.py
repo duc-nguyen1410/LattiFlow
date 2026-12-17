@@ -15,7 +15,7 @@ import argparse
 
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 from progress import run
 
 p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -28,10 +28,10 @@ nu, rho = 1.0e-6, 1000.0              # water: kinematic viscosity (m^2/s), dens
 G = 80.0                              # pressure gradient that drives the flow (Pa/m)
 u_max = G * h ** 2 / (8 * rho * nu)   # expected speed in the middle: 0.01 m/s
 
-sim = lattiflow.Simulation(x=(0, length), y=(0, h), length=h, cells=args.cells,
-                           velocity=u_max, viscosity=nu, density=rho,
-                           periodic=(True, False),      # periodic along x, plates in y
-                           collision="trt", device=args.device)
+sim = lf.Simulation(x=(0, length), y=(0, h), ref_length=h, cells=args.cells,
+                    ref_velocity=u_max, viscosity=nu, density=rho,
+                    periodic=(True, False),             # periodic along x, plates in y
+                    collision="trt", device=args.device)
 bottom = sim.set_boundary("y-", "wall")                 # to read the force on this plate
 sim.set_body_force(pressure_gradient=(G, 0.0))
 print(sim)

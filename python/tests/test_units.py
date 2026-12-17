@@ -262,3 +262,4 @@ def test_domain_by_extent_is_the_same_flow_in_shifted_coordinates():
                 dict(x=(H, 0), y=(0, H))):
         with pytest.raises((TypeError, ValueError)):
             Simulation(**bad, **kw)
+

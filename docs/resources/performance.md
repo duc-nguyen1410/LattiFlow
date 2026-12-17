@@ -14,6 +14,10 @@ bash scripts/bench_gpu_vs_cpu.sh      # about 20 min, writes docs/performance.cs
 python scripts/plot_performance.py    # writes docs/performance.png
 ```
 
+This table was measured with an earlier version. A later run of the Python
+benchmark on the same GPU gave 705 MLUPS (double) and 2,499 (single) for D2Q9
+4096², 7 to 10 % less ([GPU guide, section 7.1](../gpu-guide.md)).
+
 Largest grid of each lattice (all points are in [docs/performance.csv](../performance.csv)):
 
 | Case | GPU double | GPU single | CPU double | CPU single |
@@ -38,8 +42,10 @@ The same runs as wall-clock time, in seconds per 1,000 time steps
 - **Single vs double on the GPU: 3.3–3.5×.** GeForce / workstation GPUs run
   FP64 at 1/64 of the FP32 rate, so double precision is limited by arithmetic,
   not memory, and its speed does not change with grid size. Data-centre GPUs
-  (A100/H100) have full-rate FP64. On the CPU both precisions run at about the
-  same speed (memory-bound).
+  (A100/H100) have full-rate FP64. On this
+  desktop CPU single precision is at most 1.3× faster: the step is limited by
+  computation, not by memory ([GPU guide, section 7.1](../gpu-guide.md): 9–40 % of
+  the measured memory bandwidth on 2 cores).
 - **Walls and body force** (the boundary-aware kernel) cost 2 % in single
   precision and 40 % in double, where the extra arithmetic counts.
 - **Small grids:** 2D grids whose populations fit in the GPU's L2 cache run
@@ -64,7 +70,7 @@ an NVIDIA A100-PCIE-40GB and a two-socket AMD EPYC 7763 node (126 OpenMP threads
   2× double, the ratio of bytes moved. D3Q19 moves 19 × 2 values per cell, so
   4,375 MLUPS in double is 1.33 TB/s, 86 % of the A100's 1.56 TB/s.
 - Against the RTX 2000 Ada above: 11–19× faster in double, 6–7× in single.
-- The EPYC node is 7–10× the i9-14900. Its thread scan is noisy (D2Q9 2048²,
+- The EPYC node is 8–12× the i9-14900 in double precision and 12–20× in single. Its thread scan is noisy (D2Q9 2048²,
   double: 462 / 900 / 1,713 / 1,343 / 3,050 MLUPS with 16 / 32 / 64 / 96 / 126
   threads), so the CPU numbers are one sample of a shared node.
 

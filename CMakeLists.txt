@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 
 project(Lattiflow
-        VERSION 0.2.0
+        VERSION 0.3.0
         DESCRIPTION "Lattice Boltzmann framework (Kokkos, CPU + GPU)"
         LANGUAGES CXX)
 
@@ -62,6 +62,7 @@ endif()
 # --- core library ------------------------------------------------------------
 # Only src/ sees Kokkos; the public headers in include/lattiflow/ are plain C++.
 add_library(lattiflow STATIC src/lattiflow.cpp src/vtk.cpp src/geometry.cpp src/refined.cpp
+            src/uniform_d2q9.cpp src/uniform_d3q19.cpp src/uniform_d3q27.cpp
             src/refined_d2q9.cpp src/refined_d3q19.cpp src/refined_d3q27.cpp)
 add_library(lattiflow::lattiflow ALIAS lattiflow)
 target_include_directories(lattiflow PUBLIC
@@ -96,6 +97,10 @@ if(LATTIFLOW_BUILD_EXAMPLES)
   target_link_libraries(lattiflow_run PRIVATE lattiflow::lattiflow)
   add_executable(lattiflow_cavity examples/cavity.cpp)
   target_link_libraries(lattiflow_cavity PRIVATE lattiflow::lattiflow)
+  if(LATTIFLOW_ENABLE_MPI)
+    add_executable(lattiflow_mpi examples/mpi_vortices.cpp)
+    target_link_libraries(lattiflow_mpi PRIVATE lattiflow::lattiflow)
+  endif()
 endif()
 
 # --- tests -------------------------------------------------------------------
@@ -109,14 +114,15 @@ if(LATTIFLOW_BUILD_TESTS)
   set(LATTIFLOW_TEST_ARGS --kokkos-num-threads=${LATTIFLOW_TEST_THREADS})
   foreach(t taylor_green boundaries scalar convection refined geometry ibm porous refined_3d collision
             postprocess refined_ibm adjoint unsteady_adjoint scalar_adjoint
-            shape_adjoint checkpoint source_sponge)
+            shape_adjoint checkpoint source_sponge refined_sources refined_force refined_post refined_state
+            refined_curved refined_stability refined_hrr)
     add_executable(test_${t} tests/test_${t}.cpp)
     target_link_libraries(test_${t} PRIVATE lattiflow::lattiflow)
     add_test(NAME ${t} COMMAND test_${t} ${LATTIFLOW_TEST_ARGS})
   endforeach()
   # The long suites. A plain ctest still runs them; the short set (continuous
   # integration) is: ctest -LE long
-  set_tests_properties(refined geometry ibm refined_3d refined_ibm PROPERTIES LABELS long)
+  set_tests_properties(boundaries refined geometry ibm refined_3d refined_ibm refined_curved PROPERTIES LABELS long)
   # With one thread the immersed-boundary cases restart bit for bit too (with
   # more threads the order of their parallel sums changes from run to run).
   add_test(NAME checkpoint_serial COMMAND test_checkpoint --kokkos-num-threads=1)

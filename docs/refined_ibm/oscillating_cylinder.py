@@ -16,7 +16,7 @@ import time
 
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 
 p = argparse.ArgumentParser()
 p.add_argument("--D", type=int, default=20, help="diameter, fine cells")
@@ -59,9 +59,9 @@ def polygon(c, r, n=512):
 print(f"level-0 box {NX} x {NY}, D = {D} fine cells, A/D = {A0 / D0:.3f}, T = {T0:.0f} "
       f"level-0 steps, tau_f = {tau_f:.4f}", flush=True)
 
-uni = lattiflow.Solver((2 * NX, 2 * NY), tau=tau_f, device=args.device)
+uni = lf.Solver((2 * NX, 2 * NY), tau=tau_f, device=args.device)
 a = uni.add_geometry(polygon((CX, CY), D0 / 2), scale=2.0, method="ibm")
-ref = lattiflow.RefinedSolver((NX, NY), tau=tau0, device=args.device)
+ref = lf.RefinedSolver((NX, NY), tau=tau0, device=args.device)
 b = ref.add_geometry(polygon((CX, CY), D0 / 2), method="ibm")
 mx = A0 + D0 / 2 + args.margin[0] * D0      # body path plus the margin
 my = args.margin[1] * D0

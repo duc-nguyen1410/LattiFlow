@@ -25,7 +25,7 @@ the solver (CPU, double precision) and compare with phase_numpy.py.
 """
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 from phase_numpy import (CS2, chemical_potential, feq, gradients, initial, params,
                          pressure_eq, step, velocity_set)
 
@@ -170,7 +170,7 @@ def part5to7():
         D = c.shape[1]
         print(f"{name}  grid {shape}  density ratio {ratio:g}  walls: {'y = 0, y = ny-1' if walls else 'none'}")
         pp = params(1.0, ratio, 0.05, 0.01, 2e-3, 4.0, 0.03, g=[1e-6, -2e-6, 1e-6][:D], f=[0, 3e-6, 0][:D])
-        sim = lattiflow.Solver(shape, lattice=name, device="cpu", precision="double")
+        sim = lf.Solver(shape, lattice=name, device="cpu", precision="double")
         wall = np.zeros(shape, bool)
         if walls:
             wid = sim.add_boundary("wall")

@@ -35,6 +35,8 @@
 #include "lattiflow/refined.hpp"
 #include "lattiflow/vtk.hpp"
 
+#include "worst.hpp"
+
 namespace {
 
 using lattiflow::Solver;
@@ -48,7 +50,7 @@ double max_diff(const std::vector<double>& a, const std::vector<double>& b) {
   for (std::size_t i = 0; i < a.size(); ++i) {
     const double d = std::abs(a[i] - b[i]);
     if (std::isnan(d)) return INFINITY;  // a NaN run must fail (std::max would drop the NaN)
-    m = std::max(m, d);
+    m = worst(m, d);
   }
   return m;
 }
@@ -86,7 +88,7 @@ void compare(const std::string& name, lattiflow::Config cfg, int steps,
   const double d_f = max_diff(ref->populations(), sim->populations());
   double d_c = 0;
   for (int s = 0; s < sim->num_scalars(); ++s) {
-    d_c = std::max(d_c, max_diff(ref->scalar(s), sim->scalar(s)));
+    d_c = worst(d_c, max_diff(ref->scalar(s), sim->scalar(s)));
     const double c0 = ref->total_scalar(s);
     check(std::abs(sim->total_scalar(s) - c0) <= 1e-13 * std::abs(c0) + 1e-14,
           name + ": total_scalar matches one device");
@@ -247,6 +249,27 @@ void source_sponge() {
     s.set_fields(rho, u);
     s.set_scalar(t);
   }, false, false);
+}
+
+// A body force per cell that varies along x, across the slab boundaries.
+void body_force_field() {
+  lattiflow::Config cfg;
+  cfg.lattice = lattiflow::Lattice::D2Q9;
+  cfg.nx = 37;
+  cfg.ny = 18;
+  cfg.tau = 0.6;
+  compare("Body force per cell", cfg, 400, [](Solver& s) {
+    const auto [nx, ny, nz] = s.shape();
+    const std::size_t n = std::size_t(s.num_cells());
+    std::vector<double> f(2 * n);
+    for (int x = 0; x < nx; ++x)
+      for (int y = 0; y < ny; ++y) {
+        f[std::size_t(x) * ny + y] = 1e-5 * std::sin(2 * M_PI * y / ny);
+        f[n + std::size_t(x) * ny + y] = 1e-5 * std::sin(2 * M_PI * x / nx);
+      }
+    s.set_body_force_field(f);
+    s.set_uniform(1.0, 0.01, 0.0, 0.0);
+  });
 }
 
 void boundary_types() {
@@ -449,6 +472,7 @@ int main(int argc, char** argv) {
       poiseuille_x_walls();
       convection();
       source_sponge();
+      body_force_field();
       boundary_types();
       restart();
       errors();

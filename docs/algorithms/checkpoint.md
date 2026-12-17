@@ -31,13 +31,13 @@ Build the solver with the same setup as the run that wrote the file, then load i
 |---|---|---|
 | all | format version, solver kind (regular / refined), lattice, `nx`, `ny`, `nz`, precision, MPI ranks | `time_step` |
 | regular (`solver_impl.hpp`) | number of scalars, phase field on/off, number of boundary cells, number of IBM bodies and of their markers | flow populations; the force of the last step; per scalar: populations and the field $C$; phase field: populations, $\phi$, pressure, velocity; per IBM body: position, velocity, angle, the spring-mount state and its history (`body_history`); marker positions and forces, the force field; running averages: settings, shift, sums, sample count |
-| refined (`refined_impl.hpp`, `refined_ibm.hpp`) | block size, number of levels, blocks per level, number of scalars, number of IBM bodies | per level: block coordinates (checked), both population buffers, the moments at the level interfaces of the last coarse step, per scalar both buffers and the field; the force of the last step; IBM bodies and, per level, marker positions, the accumulated marker forces and the force field |
+| refined (`refined_impl.hpp`, `refined_ibm.hpp`) | block size, number of levels, blocks per level, number of scalars, number of IBM bodies and of those on springs | per level: block coordinates (checked), both population buffers, the moments at the level interfaces of the last coarse step, per scalar both buffers and the field; the force of the last step; IBM bodies (with the spring-mount state and history) and, per level, marker positions, the accumulated marker forces and the force field |
 | MPI (`mpi.cpp`) | the global grid and the number of ranks, in the index file `path` | one file `path.rank<r>` per rank, written by the rank's local solver: its slab and ghost planes |
 
 Not in the file, because the script sets them again: boundary table and
 inlet profiles, geometry and link fractions, relaxation times, porous
-zones, scalar source terms and the sponge layer (`set_scalar_source`,
-`set_sponge`), body shapes and spring constants. The value $C$ of a scalar
+zones, the force per cell (`set_body_force_field`), scalar source terms and
+the sponge layer (`set_scalar_source`, `set_sponge`), body shapes and spring constants. The value $C$ of a scalar
 with a source is in the file (the field $C$), so a restart with the same
 source and sponge continues bit for bit. Work arrays that every step
 rebuilds are left out too, and so is the working data of the adjoint.

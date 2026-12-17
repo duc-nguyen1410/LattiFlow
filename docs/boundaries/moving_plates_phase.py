@@ -8,7 +8,7 @@ passive: no gravity; a scalar pattern carried by the uniform flow U between
 plates moving at U (the flow is exactly uniform), isolating the scalar."""
 import sys
 import numpy as np
-import lattiflow
+import lattiflow as lf
 
 case, tau = sys.argv[1], float(sys.argv[2])
 H = int(sys.argv[3]) if len(sys.argv) > 3 else 16
@@ -16,7 +16,7 @@ U = float(sys.argv[4]) if len(sys.argv) > 4 else 0.01
 kfac = float(sys.argv[5]) if len(sys.argv) > 5 else 1.0
 import os
 col = os.environ.get("COL", "bgk")
-s = lattiflow.Solver((2 * H, H + 2), tau=tau, device="cpu", precision="double", collision=col)
+s = lf.Solver((2 * H, H + 2), tau=tau, device="cpu", precision="double", collision=col)
 hot = s.add_boundary("wall", velocity=(U, 0.0), scalar=1.0)
 cold = s.add_boundary("wall", velocity=(U, 0.0), scalar=0.0)
 ids = np.zeros((2 * H, H + 2), np.uint8)

@@ -1,0 +1,27 @@
+Flow past a cylinder at Re = 100 (the first simulation of the quick start): uniform against refined grids.
+lattiflow.Simulation, x = (-5, 15), y = (-2.5, 2.5), no-slip walls at the top and bottom (blockage 0.2),
+inlet velocity 1, pressure outlet, initial velocity (1, 0.05), double precision, GPU (RTX 2000 Ada), 150 D/U.
+Mean drag coefficient, lift amplitude (half the range) and Strouhal number from the second half of the run,
+force sampled every 0.05 D/U. "cells": all cells of the solver; "fluid": fluid cells.
+uniformN_interpolated: N cells per diameter, cylinder with the wall at its exact position (the default of a uniform grid).
+uniformN_staircase:    N cells per diameter, add_geometry(..., method="staircase").
+refined10_L1:          cells=10, refine=[((-1.5, -1.5), (12.0, 1.5), 1)]: 20 cells per diameter around the cylinder and the wake.
+refined10_L1L2:        the same plus ((-1.0, -1.0), (1.5, 1.0), 2): 40 cells per diameter around the cylinder.
+refined..._interpolated: the default of a refined grid, the wall at its exact position; the others: method="staircase".
+The second group ran on a CPU (8 threads), with the interpolated wall on refined grids; the first group on the GPU, before it.
+
+uniform20_interpolated   cells    41004 fluid    39684 levels 1 steps  60000 Cd 2.0736 Cd_amp 0.0385 Cl_amp 0.4788 Cl_rms 0.3349 St 0.2391 solver_s 6.2 wall_s 6.7 gpu T 150
+uniform20_staircase      cells    41004 fluid    39684 levels 1 steps  60000 Cd 2.1306 Cd_amp 0.0480 Cl_amp 0.5202 Cl_rms 0.3660 St 0.2371 solver_s 6.1 wall_s 6.6 gpu T 150
+refined10_L1_staircase   cells    27136 fluid    23508 levels 2 steps  30000 Cd 2.1304 Cd_amp 0.0936 Cl_amp 0.5163 Cl_rms 0.3607 St 0.2367 solver_s 6.1 wall_s 8.9 gpu T 150
+refined10_L1L2_staircase cells    44032 fluid    37440 levels 3 steps  30000 Cd 2.0915 Cd_amp 0.0824 Cl_amp 0.5168 Cl_rms 0.3510 St 0.2382 solver_s 14.6 wall_s 17.0 gpu T 150
+uniform10_staircase      cells    10504 fluid     9920 levels 1 steps  30000 Cd 2.2060 Cd_amp 0.1202 Cl_amp 0.4817 Cl_rms 0.3354 St 0.2340 solver_s 1.1 wall_s 1.5 gpu T 150
+uniform40_interpolated   cells   162004 fluid   158736 levels 1 steps 120000 Cd 2.0691 Cd_amp 0.0366 Cl_amp 0.4908 Cl_rms 0.3448 St 0.2401 solver_s 45.0 wall_s 49.4 gpu T 150
+uniform40_staircase      cells   162004 fluid   158736 levels 1 steps 120000 Cd 2.0971 Cd_amp 0.0403 Cl_amp 0.5066 Cl_rms 0.3542 St 0.2389 solver_s 44.1 wall_s 47.2 gpu T 150
+
+uniform20_interpolated       cells    41004 levels 1 steps   60000 Cd 2.0736 Cd_amp 0.0385 Cl_amp 0.4788 Cl_rms 0.3349 St 0.2391 solver_s 63.9 wall_s 65.7 cpu T 150
+refined10_L1_interpolated    cells    27136 levels 2 steps   30000 Cd 2.0752 Cd_amp 0.0732 Cl_amp 0.4836 Cl_rms 0.3318 St 0.2390 solver_s 33.7 wall_s 34.3 cpu T 150
+refined10_L1L2_interpolated  cells    44032 levels 3 steps   30000 Cd 2.0645 Cd_amp 0.0719 Cl_amp 0.4903 Cl_rms 0.3413 St 0.2395 solver_s 88.0 wall_s 88.8 cpu T 150
+uniform40_interpolated       cells   162004 levels 1 steps  120000 Cd 2.0691 Cd_amp 0.0366 Cl_amp 0.4908 Cl_rms 0.3448 St 0.2401 solver_s 472.0 wall_s 475.3 cpu T 150
+uniform20_staircase          cells    41004 levels 1 steps   60000 Cd 2.1306 Cd_amp 0.0480 Cl_amp 0.5202 Cl_rms 0.3660 St 0.2371 solver_s 57.3 wall_s 58.2 cpu T 150
+refined10_L1_staircase       cells    27136 levels 2 steps   30000 Cd 2.1304 Cd_amp 0.0936 Cl_amp 0.5163 Cl_rms 0.3607 St 0.2367 solver_s 30.0 wall_s 30.5 cpu T 150
+refined10_L1L2_staircase     cells    44032 levels 3 steps   30000 Cd 2.0915 Cd_amp 0.0824 Cl_amp 0.5168 Cl_rms 0.3510 St 0.2382 solver_s 78.2 wall_s 79.0 cpu T 150

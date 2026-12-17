@@ -16,7 +16,7 @@ and runs the time loop; all physics is in the step files it includes.
 | `table_` | 256 | `BcEntry` per id |
 | `link_row_`, `link_q_` | per cell / (rows, Q) | link fractions for interpolated bounce-back |
 | `scalars_[s]` | `ScalarField` | `h`, `h_next` populations, per-cell value `c`, diffusivity, buoyancy data, `omega`; source term (`rate`, `g`, the view `q`) and sponge target (`relax`, `target`, `target_field`) |
-| `sponge_sig_`, `sponge_u_`, `sponge_uf_[3]` | per cell / 3 doubles / per cell | sponge layer: rate (empty: none), target velocity as a constant or as a profile ([forcing.md](forcing.md)) |
+| `sponge_sig_`, `sponge_w_`, `sponge_u_`, `sponge_uf_[3]` | per cell / 6 doubles / 3 doubles / per cell | sponge layer: rate (empty: none), its factor per velocity component and the rotation, target velocity as a constant or as a profile ([forcing.md](forcing.md)) |
 | `ib_*`, `ib_field_[3]` | per marker / per cell | IBM markers and force field ([ibm.md](ibm.md)) |
 | `ids_host_` | host vector | the geometry in C order (kept for `geometry()` and body rasterisation) |
 | `force_`, `gravity_` | 3 doubles each | body force and gravity |
@@ -28,10 +28,10 @@ Memory: `2 × cells × Q × sizeof(Real) + cells` bytes for the flow, plus
 
 ```cpp
 void run(int steps);                 // public entry point
-template <bool General, bool Scalars>
-void run_steps(int steps);           // the loop
-template <bool General, bool Scalars>
-void stream_collide(const ForcingT& F);   // one StreamCollide launch
+template <bool General, bool Scalars, bool Sources, class Model>
+void run_steps(int steps, const Model& model);             // the loop
+template <bool General, bool Scalars, bool Sources, class Model>
+void stream_collide(const ForcingT& F, const Model& model);   // one StreamCollide launch
 void swap_buffers();                 // f_ <-> f_next_, h <-> h_next
 ```
 
@@ -72,7 +72,11 @@ Builds the `Forcing` struct ([forcing.md](forcing.md)) on the host:
 - `c[s]` = the per-cell value view of each buoyant scalar (filled by the
   scalar update every step);
 - with IBM bodies, `ib[3]` = the IBM force field views;
+- `ff[3]` = the force per cell of `set_body_force_field`, or empty views;
 - with a sponge layer, `sponge`, `sig`, `ut` and `utf` from `set_sponge`.
+
+The struct holds views (handles), so it is built once per `run()`; the IBM
+field it points to is refilled every step by `ibm_forcing()`.
 
 ## `set_scalar_source(s, source)` and `set_sponge(sponge)`
 
@@ -86,11 +90,9 @@ turn the feature off; `source_on(s)` tells whether scalar s has a source or
 is relaxed, and `stored_value(s)` gives the outputs its per-cell value.
 `set_sponge` checks $0 \le \sigma < 2$ in every cell and the sizes of the
 arrays. Combinations that are refused, at `run()`: a sponge with IBM bodies
-or a phase field; a sponge or a source with the adjoint (`adjoint_flow()`
+or a phase field; a rotation, or `directions` other than 1, with porous zones; a sponge or a
+source with the adjoint (`adjoint_flow()`
 names them as unsupported).
-
-The struct holds views (handles), so it is built once per `run()`; the IBM
-field it points to is refilled every step by `ibm_forcing()`.
 
 ## Geometry and boundaries
 
@@ -113,7 +115,7 @@ field it points to is refilled every step by `ibm_forcing()`.
 | `total_mass` | `sum_populations(f_)` |
 | `add_scalar(D)` | allocates `h`, `h_next`, sets $\omega_s = 1/(D/c_s^2 + ½)$ |
 | `set_scalar_uniform`, `set_scalar` | `fill_scalar` ([scalar.md](scalar.md)) |
-| `scalar`, `total_scalar` | `compute_scalar`, `sum_populations(h)` |
+| `scalar`, `total_scalar` | `compute_scalar`; `sum_populations(h)`, or the sum of the per-cell values for a scalar with a source |
 | `set_gravity`, `set_buoyancy` | stored, used by `forcing()` |
 | `device_populations` | `view_of(f_)` / `view_of(h)`: pointer, shape, strides, no copy ([fields.md](fields.md)) |
 | `device_density`, `device_velocity`, `device_scalar` | `compute_moments` / `compute_scalar` into `out_rho_`, `out_u_`, `out_c_[s]`, then `view_of()` |

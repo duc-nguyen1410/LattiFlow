@@ -14,7 +14,7 @@ import os
 
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CASES = [("D2Q9", (1024, 1024)), ("D3Q19", (128, 128, 128))]
@@ -24,8 +24,8 @@ WARMUP, STEPS, ROUNDS = 50, 300, 3
 
 
 def mlups(lattice, shape, precision, collision, cs):
-    s = lattiflow.Solver(shape, lattice=lattice, tau=0.6, device="auto", precision=precision,
-                         collision=collision, smagorinsky=cs)
+    s = lf.Solver(shape, lattice=lattice, tau=0.6, device="auto", precision=precision,
+                  collision=collision, smagorinsky=cs)
     u = np.zeros((len(shape),) + shape)
     x = np.arange(shape[0]) * 2 * np.pi / shape[0]
     u[1] = 0.05 * np.sin(x).reshape((-1,) + (1,) * (len(shape) - 1))  # shear wave

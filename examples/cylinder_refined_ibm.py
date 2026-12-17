@@ -13,7 +13,7 @@ import argparse
 
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 from progress import Progress
 
 p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -28,11 +28,11 @@ nu_fine = U * 2 * D0 / RE             # viscosity in level-1 units (D = 20 fine 
 tau0 = 1.5 * nu_fine + 0.5            # level 0: nu_0 = nu_fine / 2
 CX, CY = (60.0 if not args.moving else 40.0), NY / 2 + 0.5
 
-sim = lattiflow.RefinedSolver((NX, NY), tau=tau0, device=args.device)
+sim = lf.RefinedSolver((NX, NY), tau=tau0, device=args.device)
 wall = sim.add_boundary("wall")
 inlet = sim.add_boundary("velocity", velocity=(0 if args.moving else U, 0))
 outlet = sim.add_boundary("pressure")
-cyl = sim.add_geometry(lattiflow.circle((CX, CY), D0 / 2), method="ibm",
+cyl = sim.add_geometry(lf.circle((CX, CY), D0 / 2), method="ibm",
                        velocity=(U, 0) if args.moving else None)
 
 

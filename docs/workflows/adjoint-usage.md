@@ -1,5 +1,14 @@
 # Adjoint and topology optimization in brief
 
+```{image} ../user-guide/adjoint_map.png
+:alt: The loop of an optimization: design, steady flow, gradient from one adjoint solve, better design, with the call of each step, and the quantities that can be changed
+:width: 100%
+:target: ../_images/adjoint_map.png
+```
+
+*One turn of an optimization and the call of each step. `sim` is a `Solver`, in
+lattice units, on a uniform grid.*
+
 `sim.adjoint(J)` returns the gradient of an objective `J` at a steady state
 with respect to a Brinkman design field (`sim.set_brinkman(alpha)`) and to the
 boundary values, from one adjoint solve. It covers the uniform `Solver` on one
@@ -8,10 +17,10 @@ and a body force, and with scalars and Boussinesq buoyancy; other features
 raise an error.
 
 ```python
-import numpy as np, lattiflow
+import numpy as np, lattiflow as lf
 from lattiflow import adjoint as adj
 
-sim = lattiflow.Solver((96, 48), tau=0.8, collision="trt")
+sim = lf.Solver((96, 48), tau=0.8, collision="trt")
 wall   = sim.add_boundary("wall")
 inlet  = sim.add_boundary("velocity", velocity=(0.02, 0))
 outlet = sim.add_boundary("pressure", density=1.0)
@@ -61,7 +70,9 @@ the Fourier coefficients of a body of fixed area.
 drag with it. At Re = 0.48, C_D drops by 7.6 % and the optimization converges
 to a fore-aft symmetric, elongated body with rounded ends (9 Fourier modes do
 not reproduce Pironneau's 90° wedge). At Re = 40, C_D drops by 21 %, limited by
-the bound on the elongation mode. See
+the bound on the elongation mode.
+[`examples/adjoint_shape.py`](../../examples/adjoint_shape.py) is a short
+version of it in a channel that runs in a minute. See
 [docs/adjoint-guide.md §15](../adjoint-guide.md#15-shape-sensitivities).
 
 ![Borrvall–Petersson double pipe optimized with the adjoint](../adjoint/double_pipe.png)

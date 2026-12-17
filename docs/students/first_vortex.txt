@@ -1,0 +1,9 @@
+lattiflow.Simulation(x=(0, 1), y=(0, 1) m, cells=(64, 64), Units(dx=0.015625 m, dt=0.00078125 s, rho0=1 kg/m^3, tau=0.596, lattice velocity=0.05 (Mach 0.0866), Re=100), device='cpu')
+Preflight: 0 warning(s), 1 note(s)
+  note    [memory] the solver holds 593920 bytes (0.6 MiB) on the cpu (2 threads) (D2Q9, double precision, 0 scalar(s))
+          fix: precision='single' halves it
+t = 0.25: largest speed 0.8190, exact 0.8189, largest error 1.99%
+t = 0.50: largest speed 0.6715, exact 0.6722, largest error 0.58%
+t = 0.75: largest speed 0.5513, exact 0.5518, largest error 1.29%
+t = 1.00: largest speed 0.4521, exact 0.4529, largest error 0.58%
+t = 1.25: largest speed 0.3713, exact 0.3718, largest error 0.84%

@@ -46,7 +46,7 @@ struct VtkOptions {
   std::array<double, 3> origin{0.0, 0.0, 0.0};
   // Derived fields written as well, by Solver::derived name: "vorticity",
   // "q_criterion", "liutex", "avg:velocity", "reynolds_stress", ... (":" is
-  // written as "_"). Uniform solver only; a RefinedSolver ignores them.
+  // written as "_"). With a RefinedSolver the file of every level holds them.
   std::vector<std::string> extra;
 };
 

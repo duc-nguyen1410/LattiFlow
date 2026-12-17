@@ -8,19 +8,36 @@
 #                                         # ~/.cache/lattiflow-build/kokkos-cpu (scripts/build.sh cpu)
 #
 # Options (environment variables):
-#   KOKKOS_ARCH   GPU architecture flag   (default: ADA89 -> RTX 40xx / RTX 2000 Ada)
-#   CUDA_VER      CUDA version            (default: 12.4)
+#   KOKKOS_ARCH   GPU architecture flag   (default: read from the first GPU that nvidia-smi lists)
+#   CUDA_VER      CUDA version            (default: 12.4; 12.8 for an RTX 50xx, which needs it)
 #   ENV_NAME      conda env name          (default: LattiFlow)
 set -euo pipefail
 
 ENV_NAME=${ENV_NAME:-LattiFlow}
-CUDA_VER=${CUDA_VER:-12.4}
-KOKKOS_ARCH=${KOKKOS_ARCH:-ADA89}
 KOKKOS_VER=5.1.0
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORK="$HOME/.cache/lattiflow-build"
 CPU_ONLY=0
 [ "${1:-}" = "--cpu" ] && CPU_ONLY=1
+if [ "$CPU_ONLY" = 0 ] && [ -z "${KOKKOS_ARCH:-}" ]; then
+  CC=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | head -n 1 || true)
+  case "$CC" in
+    6.0|6.1)             KOKKOS_ARCH=PASCAL${CC/./} ;;
+    7.0|7.2)             KOKKOS_ARCH=VOLTA${CC/./} ;;
+    7.5)                 KOKKOS_ARCH=TURING75 ;;
+    8.0|8.6|8.7)         KOKKOS_ARCH=AMPERE${CC/./} ;;
+    8.9)                 KOKKOS_ARCH=ADA89 ;;
+    9.0)                 KOKKOS_ARCH=HOPPER90 ;;
+    10.0|10.3|12.0|12.1) KOKKOS_ARCH=BLACKWELL${CC/./} ;;
+    *) echo "No supported NVIDIA GPU found (nvidia-smi: '${CC:-nothing}'). Set KOKKOS_ARCH, or use --cpu." >&2
+       exit 1 ;;
+  esac
+  echo ">>> GPU with compute capability $CC: $KOKKOS_ARCH"
+fi
+case "${KOKKOS_ARCH:-}" in
+  BLACKWELL*) CUDA_VER=${CUDA_VER:-12.8} ;;
+  *)          CUDA_VER=${CUDA_VER:-12.4} ;;
+esac
 CUDA_PKGS="cuda-version=${CUDA_VER} cuda-nvcc cuda-cudart-dev cuda-driver-dev"
 [ "$CPU_ONLY" = 1 ] && CUDA_PKGS=""
 
@@ -31,7 +48,7 @@ if ! conda env list | grep -qE "^${ENV_NAME}[[:space:]]"; then
   conda create -y -n "$ENV_NAME" -c conda-forge \
     cmake ninja make "gxx_linux-64=12" "gcc_linux-64=12" \
     $CUDA_PKGS \
-    "python=3.12" numpy nanobind scikit-build-core pip pytest matplotlib vtk-base
+    "python=3.12" numpy nanobind scikit-build-core pip pytest matplotlib scipy h5py pillow vtk-base
 fi
 # conda's activation scripts read unset variables, so relax -u around them.
 set +u

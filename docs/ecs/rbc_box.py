@@ -14,16 +14,16 @@ OI = {"black": "#000000", "orange": "#E69F00", "sky": "#56B4E9", "green": "#009E
 
 
 def device():
-    import lattiflow
-    return "gpu" if lattiflow.gpu_available() else "cpu"
+    import lattiflow as lf
+    return "gpu" if lf.gpu_available() else "cpu"
 
 
 def box(ra, H=16, tau=0.8, precision="double", noise=0.0, seed=3, dev=None):
     """Solver of the box at Rayleigh number ra; the temperature starts from the
     conduction profile plus `noise` times a Gaussian random field."""
-    import lattiflow
+    import lattiflow as lf
     nx, ny = 2 * H, H + 2
-    s = lattiflow.Solver((nx, ny), tau=tau, device=dev or device(), precision=precision)
+    s = lf.Solver((nx, ny), tau=tau, device=dev or device(), precision=precision)
     hot, cold = s.add_boundary("wall", scalar=1.0), s.add_boundary("wall", scalar=0.0)
     ids = np.zeros((nx, ny), np.uint8)
     ids[:, 0], ids[:, -1] = hot, cold

@@ -3,10 +3,10 @@
 :func:`check` (also ``lattiflow.check``) reads values the solver already has
 and returns a list of findings; it changes nothing and runs no step::
 
-    import lattiflow
+    import lattiflow as lf
 
-    sim = lattiflow.Solver((400, 100), tau=0.505, device="cpu")
-    report = lattiflow.check(sim, steps=10_000)
+    sim = lf.Solver((400, 100), tau=0.505, device="cpu")
+    report = lf.check(sim, steps=10_000)
     print(report)                     # or lattiflow.check(sim, show=True)
     for f in report:
         print(f.level, f.check, f.value, f.message, f.fix)
@@ -32,6 +32,13 @@ TAU_WARN, TAU_NOTE = Units.TAU_WARN, 0.55
 TAU_NOTE_LARGE, TAU_LARGE = 1.0, Units.TAU_LARGE
 #: Mach number (largest speed / c_s): a note above ``MACH_NOTE``, a warning above ``MACH_WARN``
 MACH_NOTE, MACH_WARN = 0.1, 0.3
+#: relaxation time of a scalar, ``tau_s = 1/2 + diffusivity / c_s^2`` (c_s^2 = 1/3 in
+#: 2D, 1/4 in 3D): a warning below ``TAU_S_WARN``, a note below ``TAU_S_NOTE``
+TAU_S_WARN, TAU_S_NOTE = 0.51, 0.55
+#: relaxation time of a scalar: a note above ``TAU_S_NOTE_LARGE`` (diffusion of a wave
+#: of 32 cells slower by 1 %), a warning above ``TAU_S_LARGE`` (by 5 %); measured,
+#: docs/user-guide/preflight.md
+TAU_S_NOTE_LARGE, TAU_S_LARGE = 1.2, 1.75
 #: fluid cells across a non-periodic axis: a note below ``MIN_CELLS``
 MIN_CELLS = 8
 
@@ -40,8 +47,9 @@ class Finding(NamedTuple):
     """One result of :func:`check`."""
 
     level: str      #: "warning" or "note"
-    check: str      #: "tau", "mach", "memory", "updates" or "grid"
-    value: float    #: the number that was checked (tau, Mach number, bytes, updates, cells)
+    check: str      #: "tau", "mach", "scalar", "memory", "updates" or "grid"
+    value: float    #: the number that was checked (tau, Mach number, lattice diffusivity,
+                    #: bytes, updates, cells)
     message: str    #: what was found
     fix: str        #: what to change ("" if there is nothing to change)
 
@@ -81,6 +89,16 @@ def check(sim, steps: int | None = None, show: bool = False) -> Report:
       the geometry is set, so inlets and moving walls count. Above 0.3
       (speed 0.173): a warning; above 0.1 (speed 0.058): a note. Skipped for a
       :class:`RefinedSolver` before ``build()``.
+    - ``scalar``: for each scalar, its lattice diffusivity D
+      (``scalar_diffusivity(i)``) through the relaxation time of the scalar,
+      ``tau_s = 1/2 + D / c_s^2`` with c_s^2 = 1/3 in 2D and 1/4 in 3D.
+      ``tau_s`` above 1.2 (D above 0.233 in 2D, 0.175 in 3D): a note, a wave
+      of 32 cells diffuses more than 1 % too slowly; above 1.75 (D above
+      0.417 in 2D, 0.3125 in 3D): a warning, more than 5 %. ``tau_s`` below
+      0.55 (D below 0.0167 in 2D, 0.0125 in 3D): a note; below 0.51 (D below
+      0.0033 in 2D, 0.0025 in 3D): a warning: sharp fronts overshoot and
+      grid-scale noise hardly decays. A :class:`RefinedSolver` is checked
+      with the smallest ``tau_s`` (level 0) and the largest (finest level).
     - ``memory``: a note with the solver's ``memory_bytes`` (populations, cell
       ids and scalars; the arrays of immersed bodies are not counted). The
       free memory of a GPU is not available from Python, so there is no
@@ -90,8 +108,13 @@ def check(sim, steps: int | None = None, show: bool = False) -> Report:
       counts ``2**L`` times per step. Skipped for a :class:`RefinedSolver`
       before ``build()``.
     - ``grid``: a note for each non-periodic axis with fewer than 8 planes
-      that hold fluid cells. Not for a :class:`RefinedSolver` (its grid is at
-      least one block of 16 cells wide).
+      that hold fluid cells. A :class:`RefinedSolver` is checked on the
+      uniform grid of its finest level, where every cell has the size it is
+      solved with: a plane of that grid counts as ``2**(L - finest)`` cells,
+      with L the finest level that owns a fluid cell in the plane (8 planes
+      of level-0 cells, or 8 of level-1 cells, are 8 cells). The cell ids
+      come from the geometry function of ``build()``, evaluated again.
+      Skipped before ``build()``.
 
     Parameters
     ----------
@@ -115,7 +138,7 @@ def check(sim, steps: int | None = None, show: bool = False) -> Report:
     tau_max = sim.tau(max(sim.num_levels - 1, 0)) if refined else tau
     plain = sim.collision == "bgk" and not sim.smagorinsky
     fix = ("use more cells or a higher lattice velocity (both raise tau)"
-           + (", or collision='trt', or smagorinsky=0.17" if plain else ""))
+           + (", or collision='hrr', or smagorinsky=0.17" if plain else ""))
     if tau < TAU_WARN:
         add("warning" if plain else "note", "tau", tau,
             f"relaxation time tau = {tau:.5g} is closer to 0.5 than {TAU_WARN}: "
@@ -148,6 +171,34 @@ def check(sim, steps: int | None = None, show: bool = False) -> Report:
                    if warn else "the compressibility error grows like the Mach number squared"),
                 "lower the lattice velocity (0.05 is a good value): a smaller time step")
 
+    # ---- scalars ----
+    cs2 = 1.0 / 3.0 if sim.dim == 2 else 0.25  # D2Q5, D3Q7 (detail/stencils.hpp)
+    finest = max(sim.num_levels - 1, 0) if refined else 0
+    for i in range(sim.num_scalars):
+        d = sim.scalar_diffusivity(i)
+        ts, ts_max = 0.5 + d / cs2, 0.5 + 2 ** finest * d / cs2
+        on_finest = f" on the finest level ({finest})" if finest else ""
+        if ts < TAU_S_NOTE:
+            warn = ts < TAU_S_WARN
+            lim = TAU_S_WARN if warn else TAU_S_NOTE
+            add("warning" if warn else "note", "scalar", d,
+                f"scalar {i}: lattice diffusivity {d:.4g} is below {cs2 * (lim - 0.5):.3g} "
+                f"(relaxation time tau_s = {ts:.4g}, below {lim}): sharp fronts over- and "
+                f"undershoot and grid-scale noise "
+                + ("hardly decays" if warn else "decays slowly"),
+                "raise the lattice diffusivity, kappa dt / dx^2: use more cells or a higher "
+                "lattice velocity; smooth a sharp initial field")
+        if ts_max > TAU_S_NOTE_LARGE:
+            warn = ts_max > TAU_S_LARGE
+            lim = TAU_S_LARGE if warn else TAU_S_NOTE_LARGE
+            add("warning" if warn else "note", "scalar", d,
+                f"scalar {i}: lattice diffusivity {d:.4g} is above "
+                f"{cs2 * (lim - 0.5) / 2 ** finest:.3g} (relaxation time tau_s = {ts_max:.4g}"
+                f"{on_finest}, above {lim}): a wave of 32 cells diffuses more than "
+                f"{5 if warn else 1} % too slowly",
+                "lower the lattice diffusivity, kappa dt / dx^2: lower the lattice velocity "
+                "(a smaller time step) or use fewer cells")
+
     # ---- memory ----
     if built:
         b = sim.memory_bytes
@@ -156,7 +207,7 @@ def check(sim, steps: int | None = None, show: bool = False) -> Report:
             where += f" ({_core.num_threads()} threads)"
         add("note", "memory", b,
             f"the solver holds {b} bytes ({b / 2**20:.1f} MiB) on the {where} "
-            f"({sim.lattice},{sim.precision} precision, {sim.num_scalars} scalar(s))",
+            f"({sim.lattice}, {sim.precision} precision, {sim.num_scalars} scalar(s))",
             "precision='single' halves it" if sim.precision == "double" else "")
 
     # ---- cell updates ----
@@ -170,17 +221,24 @@ def check(sim, steps: int | None = None, show: bool = False) -> Report:
             f"{int(steps)} steps are {n:.3e} cell updates ({per_step} per step)")
 
     # ---- grid ----
-    if not refined:
-        ids = sim.geometry
+    if built:
+        ids = sim._cell_ids() if refined else sim.geometry
         fluid = (ids == 0) | (ids >= 128)
-        periodic = _post.periodic_axes(sim)
+        if refined:  # each plane of the finest grid in cells of the finest fluid level in it
+            size = _np.where(fluid, 0.5 ** (sim.num_levels - 1 - sim.level_map()), 0.0)
+            periodic = [a for a in range(sim.dim)
+                        if (_np.take(fluid, 0, axis=a) & _np.take(fluid, -1, axis=a)).any()]
+        else:
+            size = fluid
+            periodic = _post.periodic_axes(sim)
         for a in range(sim.dim):
             if a in periodic:
                 continue
-            n = int(fluid.any(axis=tuple(i for i in range(sim.dim) if i != a)).sum())
+            n = size.max(axis=tuple(i for i in range(sim.dim) if i != a)).sum()
+            n = int(n) if n == int(n) else float(n)
             if n < MIN_CELLS:
                 add("note", "grid", n,
-                    f"only {n} cells hold fluid across the non-periodic axis {'xyz'[a]} "
+                    f"only {n:g} cells hold fluid across the non-periodic axis {'xyz'[a]} "
                     f"(fewer than {MIN_CELLS}): the flow between the walls is poorly resolved",
                     "use more cells across this axis")
 

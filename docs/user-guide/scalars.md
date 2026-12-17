@@ -13,6 +13,10 @@ sim.run(1000)
 c = sim.scalar()                                 # NumPy, shape sim.shape
 ```
 
+This is the interface in lattice units. With `Simulation` the coefficients are in your
+own units and the scalars have names: `add_scalar(kappa, name="T")`, then `sim["T"]`
+([physical units](../units-guide.md), [equations and their terms](equations.md)).
+
 Guide with derivations, validations and pitfalls: [docs/scalar-porous-guide.md](../scalar-porous-guide.md).
 
 Each scalar solves ∂C/∂t + ∇·(C u) = D ∇²C, carried by the flow. Per
@@ -33,16 +37,17 @@ sim.set_scalar_source(0, rate=1e-5)                    # dC/dt = ... + 1e-5 (per
 sim.set_scalar_source(0, velocity=(0, -gamma))         # ... - gamma * v: a background gradient gamma in y
 sim.set_scalar_source(0, field=q)                      # ... + q(x), array of shape sim.shape
 
-rate = lattiflow.sponge_ramp(sim.shape, {"x+": 60, "y-": 30, "y+": 30}, rate=0.02)
+rate = lf.sponge_ramp(sim.shape, {"x+": 60, "y-": 30, "y+": 30}, rate=0.02)
 sim.set_sponge(rate, velocity=(U, 0), scalars=[0.0])   # relax u to (U, 0) and scalar 0 to 0 in the layers
 ```
 
 `set_scalar_source` adds Q = rate + velocity·ρu + field to the equation of one
 scalar, second order in time. `set_sponge` adds −σ ρ (u − u_target) to the
 momentum equation and −σ (C − C_target) to the scalars, where σ is the `rate`
-array (0 ≤ σ < 2, per time step; zero outside the layers). The targets may be
-constants or per-cell profiles. Uniform `Solver` only (also with MPI); both
-are set by the script again after `load_checkpoint`. Equations, the
+array (0 ≤ σ < 2, per time step; zero outside the layers). So the `rate` of a source is an amount added per
+time step, and the `rate` of a sponge is how fast a difference to the target disappears. The targets may be
+constants or per-cell profiles. Both work on the uniform `Solver` (also with
+MPI) and on refined grids; both are set by the script again after `load_checkpoint`. Equations, the
 perturbation form for stratified flow, the limit on the rate and validation:
 [source and sponge guide](../source-sponge-guide.md).
 
@@ -67,8 +72,11 @@ about 0.1. In C++: `set_gravity(gx, gy, gz)` and
 *`examples/rayleigh_benard.py` and `examples/salt_fingers.py`: top, a layer heated from below at Ra = 10⁵; bottom,
 warm salty water over cold fresh water. The bottom layer is stably stratified
 overall (density ratio 2), yet it convects in fingers because heat diffuses
-4× faster than salt. Each run is 512 × 128 cells and 150 000 steps, 9–13 s on
-the GPU in single precision.*
+4× faster than salt. Each picture is from a run with 512 × 128 cells
+(`--cells 128`) of 150 000 steps, 9–13 s on the GPU in single precision, made
+with an earlier version of the scripts; the scripts now take the Rayleigh,
+Prandtl and Lewis numbers and the density ratio and print the Nusselt and
+Sherwood numbers ([examples](../examples/index.md)).*
 
 Notes:
 - The force uses each scalar's value from the end of the previous scalar

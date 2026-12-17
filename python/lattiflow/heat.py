@@ -19,6 +19,7 @@ filter, projection and MMA are those of :mod:`lattiflow.optimize`.
 
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -39,7 +40,8 @@ def ramp_conductivity(x, ratio: float, q: float):
 
 def steady_coupled(sim, chunk: int = 500, tol: float = 1e-10, max_steps: int = 2000000) -> int:
     """Run until velocity and scalars change by at most tol (relative to their
-    largest value) over ``chunk`` steps; returns the steps."""
+    largest value) over ``chunk`` steps, or for at most ``max_steps`` (whole
+    chunks); returns the steps it ran."""
     def state():
         return [sim.velocity()] + [sim.scalar(i) for i in range(sim.num_scalars)]
 
@@ -50,7 +52,7 @@ def steady_coupled(sim, chunk: int = 500, tol: float = 1e-10, max_steps: int = 2
         if all(np.abs(c - p).max() <= tol * max(np.abs(c).max(), 1e-300) for c, p in zip(cur, prev)):
             return k * chunk
         prev = cur
-    return max_steps
+    return max_steps // chunk * chunk
 
 
 @dataclass
@@ -86,6 +88,8 @@ def heat_topology_optimize(sim, objective, design, solid_fraction: float, alpha_
     design = np.asarray(design, bool)
     if design.shape != tuple(sim.shape):
         raise ValueError(f"design must have shape {tuple(sim.shape)}")
+    if iterations < 1:
+        raise ValueError(f"iterations must be at least 1, got {iterations}")
     nd = int(design.sum())
     qa = q_alpha if callable(q_alpha) else (lambda it: q_alpha)
     qk = q_k if callable(q_k) else (lambda it: q_k)
@@ -113,6 +117,9 @@ def heat_topology_optimize(sim, objective, design, solid_fraction: float, alpha_
         sim.set_diffusivity_field(diff, s)
         steps = steady_coupled(sim, tol=steady_tol)
         r = sim.adjoint(objective, tolerance=adjoint_tol)
+        if not r["converged"]:
+            warnings.warn(f"iteration {it}: the adjoint did not converge (residual "
+                          f"{r['residual']:.1e}); the gradient is not reliable", stacklevel=2)
         J = r["objective"]
         g = r["gradient"] * da + r["diffusivity_gradient"][s] * dd
         dJ = filt.transpose(np.where(design, g * dxb, 0.0))[design]
@@ -130,7 +137,8 @@ def heat_topology_optimize(sim, objective, design, solid_fraction: float, alpha_
         if callback is not None:
             callback(it, xb, J)
         x = xn
-        settled = qa(it + 1) == qa(it) and qk(it + 1) == qk(it) and bf(it + 1) == bf(it)
+        settled = all(qa(k) == qa(it) and qk(k) == qk(it) and bf(k) == bf(it)
+                      for k in range(it + 1, iterations))
         if settled and change < tol_change:
             break
     grid, xb, _, alpha, _, diff, _ = fields(x, it)

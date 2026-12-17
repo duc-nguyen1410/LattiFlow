@@ -275,7 +275,7 @@ The scalar condition is chosen **per boundary id and per scalar**
 |---|---|
 | wall | zero flux; in Python, a wall given `scalar=` holds that value |
 | velocity inlet | value (`scalar`, default 0) |
-| pressure outlet | outflow |
+| pressure or convective outlet | outflow |
 
 The scalar rules do not use the wall velocity: a moving wall carries no
 scalar flux of its own (its normal velocity is zero). The flow and the
@@ -932,7 +932,7 @@ run for this guide; the output is shown.
 a dye from the inlet and heat from a warm wall in one channel:
 
 ```python
-sim = lattiflow.Solver((nx, H + 2), tau=0.8)                    # D2Q9 flow; scalars use D2Q5
+sim = lf.Solver((nx, H + 2), tau=0.8)                           # D2Q9 flow; scalars use D2Q5
 dye = sim.add_scalar(diffusivity=0.01)                          # scalar 0
 heat = sim.add_scalar(diffusivity=0.05)                         # scalar 1
 inlet = sim.add_boundary("velocity", velocity=(U, 0), scalar=[1.0, 0.0])   # dye 1, cold
@@ -959,7 +959,7 @@ Rayleigh–Bénard at Ra = 10⁴ with the parameters of §4.3:
 
 ```python
 p = lattice_parameters(Ra, Pr, H, U=0.1)                        # from units.py
-sim = lattiflow.Solver((2 * H, H + 2), tau=p["tau"])
+sim = lf.Solver((2 * H, H + 2), tau=p["tau"])
 hot = sim.add_boundary("wall", scalar=1.0)                      # bottom wall, T = 1
 cold = sim.add_boundary("wall", scalar=0.0)                     # top wall, T = 0
 ...
@@ -985,7 +985,7 @@ are those of §4.4.
 porous block in a channel with a dye:
 
 ```python
-sim = lattiflow.Solver((nx, H + 2), tau=0.8, collision="trt")   # TRT: walls exact for any tau
+sim = lf.Solver((nx, H + 2), tau=0.8, collision="trt")          # TRT: walls exact for any tau
 block = sim.add_porous(porosity=0.4, permeability=2.0)          # K in cells^2; Ergun F_eps
 ids[80:120, 1:-1] = block                                        # cells stay fluid
 sim.geometry = ids
@@ -1011,7 +1011,7 @@ quarter. The dye total is conserved to the printed digits.
 | `set_scalar(c, s)` [`set_scalar_uniform`, `set_scalar`] | set C (a number or an array) at equilibrium with the flow |
 | `scalar(s)`, `total_scalar(s)` | C per cell; ΣC over fluid cells |
 | `set_scalar_diffusivity(s, D)` | change D between runs |
-| `add_boundary(kind, scalar=..., scalar_bc=...)` [`Boundary::scalar_bc[s]`, `scalar_value[s]`] | scalar condition per boundary and scalar: `"auto"`, `"value"`, `"zero_flux"`, `"outflow"` |
+| `add_boundary(kind, scalar=..., scalar_bc=...)` [`Boundary::scalar_bc[s]`, `scalar_value[s]`] | scalar condition per boundary and scalar: `"auto"`, `"value"`, `"zero_flux"`, `"outflow"`, `"flux"`, `"robin"` ([boundary guide](boundaries/boundary-guide.md)) |
 | `gravity = (gx, gy[, gz])` [`set_gravity`] | gravity vector for buoyancy |
 | `set_buoyancy(s, β, C0)` | make scalar s buoyant (β = 0: passive again) |
 | `nusselt(s, axis)`, `sherwood(...)`, `buoyancy_flux()` | diagnostics (methods §19) |

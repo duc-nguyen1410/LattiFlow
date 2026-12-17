@@ -28,6 +28,8 @@
 
 #include "lattiflow/lattiflow.hpp"
 
+#include "worst.hpp"
+
 namespace {
 
 using lattiflow::Boundary, lattiflow::BoundaryType, lattiflow::CellId, lattiflow::Device,
@@ -65,7 +67,7 @@ std::unique_ptr<lattiflow::Solver> make(Lattice l, Precision p, Device d, int nx
 
 double max_abs_diff(const std::vector<double>& a, double b) {
   double m = 0;
-  for (double v : a) m = std::max(m, std::abs(v - b));
+  for (double v : a) m = worst(m, std::abs(v - b));
   return m;
 }
 
@@ -143,7 +145,7 @@ double parabola_error(Lattice l, Precision p, Device d, int N) {
   double err = 0;
   for (int y = 1; y <= N; ++y) {  // walls half-way: at y = 1/2 and N + 1/2
     const double exact = q0 / (2 * D) * (y - 0.5) * (N + 0.5 - y);
-    err = std::max(err, std::abs(c[at(1, y, 0)] - exact));
+    err = worst(err, std::abs(c[at(1, y, 0)] - exact));
   }
   return err / cmax;
 }
@@ -222,6 +224,10 @@ void wave_errors(Device d, int n, double& e_omega, double& e_gamma) {
   std::vector<double> zeros;
   for (int s = 1; s < steps; ++s)
     if (v(s) * v(s + 1) < 0) zeros.push_back(s + v(s) / (v(s) - v(s + 1)));
+  if (zeros.size() < 2) {
+    e_omega = NAN;  // no oscillation
+    return;
+  }
   const double w = kPi * (zeros.size() - 1) / (zeros.back() - zeros.front());
   e_omega = std::abs(w - omega) / omega;
   // decay between two times one period apart, near the extrema
@@ -277,9 +283,9 @@ void sponge_decay(Lattice l, Precision p, Device d,
     const double f = std::pow(r, steps);
     double eu = 0, ec = 0;
     for (std::size_t k = 0; k < cells; ++k) {
-      eu = std::max(eu, std::abs(u[k] - (ut + (u0 - ut) * f)));
-      eu = std::max(eu, std::abs(u[cells + k] - v0 * f));
-      ec = std::max(ec, std::abs(c[k] - (ct + (c0 - ct) * f)));
+      eu = worst(eu, std::abs(u[k] - (ut + (u0 - ut) * f)));
+      eu = worst(eu, std::abs(u[cells + k] - v0 * f));
+      ec = worst(ec, std::abs(c[k] - (ct + (c0 - ct) * f)));
     }
     if (order == 0) {
       check(start < tol, "state before the first step: error %.2e", start);
@@ -295,7 +301,8 @@ void sponge_decay(Lattice l, Precision p, Device d,
       }
     } else {
       // set after the state: the flow feels it half a step later (as a body force does)
-      check(eu < sigma * u0 && ec < tol, "sponge set after the state: scalar error %.2e", ec);
+      check(eu < sigma * u0, "sponge set after the state: velocity error %.2e", eu);
+      check(ec < tol, "sponge set after the state: scalar error %.2e", ec);
     }
   }
   if (p != Precision::Double || collision != lattiflow::Collision::BGK) return;
@@ -391,8 +398,8 @@ void sponge_profiles(Lattice l, Precision p, Device d) {
   double eu = 0, ec = 0;
   for (int y = 1; y <= N; ++y) {
     const double shape = std::sin(k * (y - 0.5));
-    eu = std::max(eu, std::abs(u[at(3, y, 0)] - S * (y - 0.5) - Au * shape * fu) / (Au * fu));
-    ec = std::max(ec, std::abs(c[at(3, y, 0)] - G * (y - 0.5) - Ac * shape * fc) / (Ac * fc));
+    eu = worst(eu, std::abs(u[at(3, y, 0)] - S * (y - 0.5) - Au * shape * fu) / (Au * fu));
+    ec = worst(ec, std::abs(c[at(3, y, 0)] - G * (y - 0.5) - Ac * shape * fc) / (Ac * fc));
   }
   check(eu < 2e-3, "u - u_target against r^n exp(-nu k^2 n) per cell: max error / amplitude %.2e", eu);
   check(ec < 2e-3, "C - C_target against r^n exp(-D k^2 n) per cell: max error / amplitude %.2e", ec);
@@ -413,9 +420,9 @@ void sponge_profiles(Lattice l, Precision p, Device d) {
   c = sim->scalar();
   eu = ec = 0;
   for (int y = 1; y <= N; ++y) {
-    eu = std::max(eu, std::abs(u[at(3, y, 0)] - S * (y - 0.5)) / (S * N));
-    eu = std::max(eu, std::abs(u[cells + at(3, y, 0)]) / (S * N));
-    ec = std::max(ec, std::abs(c[at(3, y, 0)] - G * (y - 0.5)) / (G * N));
+    eu = worst(eu, std::abs(u[at(3, y, 0)] - S * (y - 0.5)) / (S * N));
+    eu = worst(eu, std::abs(u[cells + at(3, y, 0)]) / (S * N));
+    ec = worst(ec, std::abs(c[at(3, y, 0)] - G * (y - 0.5)) / (G * N));
   }
   const double tol2 = p == Precision::Double ? 1e-10 : 2e-5;
   check(eu < tol2, "final state: max |u - S y| / U %.2e (every fluid cell)", eu);
@@ -461,8 +468,8 @@ double pulse_return(Lattice l, Precision p, Device d, bool sponge, double& rho_a
     const auto r = sim->density();
     const auto v = sim->velocity();
     for (int x = 150; x < 250; ++x) {
-      rho_amp = std::max(rho_amp, std::abs(r[std::size_t(x) * ny * nz] - 1) / A);
-      amp = std::max(amp, std::abs(v[std::size_t(x) * ny * nz]));
+      rho_amp = worst(rho_amp, std::abs(r[std::size_t(x) * ny * nz] - 1) / A);
+      amp = worst(amp, std::abs(v[std::size_t(x) * ny * nz]));
     }
   }
   return amp / (A / std::sqrt(3.0));

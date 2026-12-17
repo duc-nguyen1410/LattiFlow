@@ -25,7 +25,7 @@ import time
 
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 from lattiflow import adjoint as adj
 from lattiflow import shape as sh
 
@@ -51,7 +51,7 @@ def steady(s, chunk=1000, tol=1e-14, max_steps=600000):
 
 
 def channel(shape, collision="bgk", u=0.03, tau=0.8):
-    s = lattiflow.Solver(shape, tau=tau, collision=collision, device=DEV)
+    s = lf.Solver(shape, tau=tau, collision=collision, device=DEV)
     wall = s.add_boundary("wall")
     body = s.add_boundary("wall")
     inlet = s.add_boundary("velocity", velocity=(u, 0, 0))

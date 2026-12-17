@@ -602,7 +602,7 @@ compressible solver runs its own kernels, as the phase field does
 first. Memory per cell: Q populations ×2, plus ρ, u (D components), T, s and
 s* (about D + 4 scalars).
 
-### D1 (in progress elsewhere): HRR collision
+### D1 (done): HRR collision
 
 The D1 agent adds HRR to `collision.hpp` (`CollisionModel`).
 

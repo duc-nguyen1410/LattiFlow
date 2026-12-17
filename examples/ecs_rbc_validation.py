@@ -20,7 +20,7 @@ import time
 
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 from progress import run
 from lattiflow import ecs
 
@@ -29,7 +29,7 @@ p.add_argument("--H", type=int, default=16)
 p.add_argument("--tau", type=float, default=0.8)
 p.add_argument("--ras", type=float, nargs="+", default=[1500, 1650, 1750, 1900])
 p.add_argument("--ra-roll", type=float, default=2500)
-p.add_argument("--device", default="gpu")
+p.add_argument("--device", default="auto")
 args = p.parse_args()
 
 H, nx, ny = args.H, 2 * args.H, args.H + 2
@@ -42,7 +42,7 @@ logging.getLogger("lattiflow.ecs").setLevel(logging.WARNING)
 
 
 def box(ra, seed=3):
-    s = lattiflow.Solver((nx, ny), tau=args.tau, device=args.device, precision="double")
+    s = lf.Solver((nx, ny), tau=args.tau, device=args.device, precision="double")
     hot, cold = s.add_boundary("wall", scalar=1.0), s.add_boundary("wall", scalar=0.0)
     ids = np.zeros((nx, ny), np.uint8)
     ids[:, 0], ids[:, -1] = hot, cold
@@ -85,7 +85,7 @@ for ra in args.ras:
     C = st.modes[fmap.n_flow:, 0].reshape(-1, 5).sum(1).reshape(nx, H)
     k = int(np.argmax(np.abs(np.fft.rfft(C.real, axis=0)).sum(1)[1:]) + 1)
     log.info(f"Ra {ra:6.0f}: Newton {len(r.history) - 1} its, residual {r.residual:.1e}, "
-             f"max|u| {u_max:.1e}; growth rates (H^2/kappa) {np.round(g, 4)}, "
+             f"max|u| {u_max:.1e}; growth rates (kappa/H^2) {np.round(g, 4)}, "
              f"Ritz residual {rp[0]:.1e}, odd-even modes dropped {n_odd}, mode x-wavenumber index {k}  "
              f"({time.time() - t:.1f} s)")
     res["onset"].append({"ra": ra, "newton_its": len(r.history) - 1, "residual": r.residual,
@@ -128,7 +128,7 @@ log.info(f"Roll Ra {ra:.0f}: Newton from DNS at 1.5 diffusive times: {r.success}
          f"({time.time() - t:.1f} s)")
 log.info(f"  Nu Newton {nu_n:.6f}, Nu DNS (30 diffusive times, 2-step mean) {nu_dns:.6f}; its relative "
          f"||F(x) - x|| {dns_res:.1e}; max |T_newton - T_dns| after shift {best}: {dT:.1e}")
-log.info(f"  roll growth rates (H^2/kappa) {np.round(g, 5)}, Ritz residual {rp[:2]}")
+log.info(f"  roll growth rates (kappa/H^2) {np.round(g, 5)}, Ritz residual {rp[:2]}")
 res["roll"] = {"ra": ra, "success": bool(r.success), "history": list(map(float, r.history)),
                "nu_newton": float(nu_n), "nu_dns": float(nu_dns), "dns_residual": float(dns_res),
                "max_dT": float(dT), "growth": [complex(v).real for v in g]}

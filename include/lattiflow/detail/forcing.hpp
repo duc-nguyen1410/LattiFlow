@@ -1,6 +1,7 @@
 // Forces on the fluid (docs/methods.md §5, §8, §9).
 //
-//   Forcing ..... body force per cell: uniform + Boussinesq buoyancy + IBM
+//   Forcing ..... body force per cell: uniform + Boussinesq buoyancy + IBM,
+//                 and a given force per cell (set_body_force_field)
 //   guo_force ... Guo et al. (2002) forcing term F_i of the collision
 //   porous_flow . Guo & Zhao (2002) velocity and drag in a porous zone
 //   sponge_force  relaxation towards a target velocity in a sponge layer
@@ -67,16 +68,40 @@ struct ForcingBase {
   }
 };
 
-// The force with a sponge layer (sponge_force): rate sig(x) and the target
-// velocity, uniform (ut) or per cell (utf, if allocated). Not part of at(): it
-// depends on u. The kernels without a sponge take the ForcingBase part only,
-// so that they are the same code as before the sponge existed.
+// The force with a given force per cell ff (set_body_force_field; empty views:
+// none), which is part of at(), and a sponge layer (sponge_force): rate sig(x)
+// (times the matrix w, drag_matrix below) and the target velocity, uniform (ut)
+// or per cell (utf, if allocated). The
+// sponge is not part of at(): it depends on u. The kernels without either take
+// the ForcingBase part only, so that they are the same code as without them.
 template <class Real, class CView>
 struct Forcing : ForcingBase<Real, CView> {
+  CView ff[3];  // in 2D the third one stays empty
   bool sponge = false;
   CView sig;
+  Real w[6] = {1, 1, 1, 0, 0, 0};  // drag_matrix
   Real ut[3] = {0, 0, 0};
   CView utf[3];
+
+  // Add the given force of the cell to (fx, fy, fz).
+  template <class T>
+  KOKKOS_FORCEINLINE_FUNCTION void add_field(int x, int y, int z, T& fx, T& fy, T& fz) const {
+    if (ff[0].data() == nullptr) return;
+    fx += T(ff[0](x, y, z));
+    fy += T(ff[1](x, y, z));
+    if (ff[2].data() != nullptr) fz += T(ff[2](x, y, z));
+  }
+  template <class T>
+  KOKKOS_FORCEINLINE_FUNCTION void at(int x, int y, int z, T& fx, T& fy, T& fz) const {
+    ForcingBase<Real, CView>::at(x, y, z, fx, fy, fz);
+    add_field(x, y, z, fx, fy, fz);
+  }
+  template <class T, class COf>
+  KOKKOS_FORCEINLINE_FUNCTION void at(int x, int y, int z, T& fx, T& fy, T& fz,
+                                      const COf& c_of) const {
+    ForcingBase<Real, CView>::at(x, y, z, fx, fy, fz, c_of);
+    add_field(x, y, z, fx, fy, fz);
+  }
 
   // Sponge rate at a cell (0: no sponge there) and its target velocity.
   template <class T>
@@ -128,6 +153,16 @@ KOKKOS_FORCEINLINE_FUNCTION void porous_flow(Real rho, const Real* j, const Real
   }
 }
 
+// out = W q = {w[0] q0, w[1] q1, w[2] q2} + {w[3], w[4], w[5]} x q: the matrix of
+// a drag with a factor per component and a rotation (Coriolis force), both
+// relative to the rate sig.
+template <class Real>
+KOKKOS_FORCEINLINE_FUNCTION void drag_matrix(const Real* w, const Real* q, Real* out) {
+  out[0] = w[0] * q[0] + w[4] * q[2] - w[5] * q[1];
+  out[1] = w[1] * q[1] + w[5] * q[0] - w[3] * q[2];
+  out[2] = w[2] * q[2] + w[3] * q[1] - w[4] * q[0];
+}
+
 // Sponge (relaxation) layer: F = Fb - sig rho (u - ut) with the rate sig >= 0
 // (per time step) and the target velocity ut. The force depends on u and u on
 // half the force, rho u = j + F/2; the two are solved exactly (not lagged):
@@ -138,19 +173,45 @@ KOKKOS_FORCEINLINE_FUNCTION void porous_flow(Real rho, const Real* j, const Real
 // difference u - ut shrinks by (1 - sig/2) / (1 + sig/2) (Crank-Nicolson).
 // half = -1/2: from the stored post-collision momentum j* = j + F, where
 // rho u = j* - F/2 (the outputs); this needs sig < 2.
+// w: the matrix of drag_matrix() in front of u - ut. With w = {1, 1, 1, 0, 0, 0}
+// it is the identity; w[a] != 1: sig -> sig w[a] in component a (a drag that
+// differs between the components). With a rotation part the components are
+// coupled and the 3 x 3 system
+//   (I + half sig W) q = j + half Fb - rho ut,   q = rho (u - ut),   F = Fb - sig W q
+// is solved in closed form. The Coriolis force alone (w[0..2] = 0) then turns
+// u by a fixed angle per step and keeps |u|.
 template <class Real>
-KOKKOS_FORCEINLINE_FUNCTION void sponge_force(Real sig, const Real* ut, Real rho, Real jx, Real jy,
-                                              Real jz, Real& fx, Real& fy, Real& fz,
-                                              Real half = Real(0.5)) {
-  const Real k = sig / (Real(1) + half * sig);
-  fx -= k * (jx + half * fx - rho * ut[0]);
-  fy -= k * (jy + half * fy - rho * ut[1]);
-  fz -= k * (jz + half * fz - rho * ut[2]);
+KOKKOS_FORCEINLINE_FUNCTION void sponge_force(Real sig, const Real* w, const Real* ut, Real rho,
+                                              Real jx, Real jy, Real jz, Real& fx, Real& fy,
+                                              Real& fz, Real half = Real(0.5)) {
+  if (w[3] != Real(0) || w[4] != Real(0) || w[5] != Real(0)) {
+    const Real h = half * sig;
+    const Real a0 = Real(1) + h * w[0], a1 = Real(1) + h * w[1], a2 = Real(1) + h * w[2];
+    const Real c0 = h * w[3], c1 = h * w[4], c2 = h * w[5];
+    const Real r0 = jx + half * fx - rho * ut[0], r1 = jy + half * fy - rho * ut[1],
+               r2 = jz + half * fz - rho * ut[2];
+    const Real inv = Real(1) / (a0 * a1 * a2 + a0 * c0 * c0 + a1 * c1 * c1 + a2 * c2 * c2);
+    const Real q[3] = {
+        inv * ((a1 * a2 + c0 * c0) * r0 + (c0 * c1 + a2 * c2) * r1 + (c0 * c2 - a1 * c1) * r2),
+        inv * ((c0 * c1 - a2 * c2) * r0 + (a0 * a2 + c1 * c1) * r1 + (c1 * c2 + a0 * c0) * r2),
+        inv * ((c0 * c2 + a1 * c1) * r0 + (c1 * c2 - a0 * c0) * r1 + (a0 * a1 + c2 * c2) * r2)};
+    Real wq[3];
+    drag_matrix(w, q, wq);
+    fx -= sig * wq[0];
+    fy -= sig * wq[1];
+    fz -= sig * wq[2];
+    return;
+  }
+  const auto k = [&](int a) { return sig * w[a] / (Real(1) + half * sig * w[a]); };
+  fx -= k(0) * (jx + half * fx - rho * ut[0]);
+  fy -= k(1) * (jy + half * fy - rho * ut[1]);
+  fz -= k(2) * (jz + half * fz - rho * ut[2]);
 }
 
 // Sponge in a porous cell: the total force of porous_flow() gains
 // -sig rho (u - ut), which is its own Darcy term and body force with
 //   nu/K -> nu/K + sig/eps,   Fb -> Fb + sig rho ut / eps.
+// The same rate in every direction only (the solvers refuse others there).
 template <class Real>
 KOKKOS_FORCEINLINE_FUNCTION void sponge_porous(Real sig, const Real* ut, Real rho, Real eps,
                                                Real* Fb, Real& nuk) {

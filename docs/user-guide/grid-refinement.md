@@ -1,13 +1,278 @@
 # Grid refinement (research solver)
 
-`lattiflow.RefinedSolver` puts fine cells only where they are needed. It is a
-separate solver from `lattiflow.Solver`, which stays the simplest and fastest
-choice for uniform grids (teaching, quick 2D studies); both share the same
-cell physics and boundary conditions, so their results are directly
-comparable.
+A refined grid puts fine cells only where they are needed. A refined run is
+the regular run plus one input, `refine=`: a list of boxes with the level
+wanted inside. Everything else (the domain, the fluid, the boundaries, the
+bodies, the initial state, the run and the results) is given and read as on
+a uniform grid, and the same script without the `refine=` argument is the
+uniform run of the same case.
+
+- [`lattiflow.Simulation(..., refine=...)`](#with-simulation-in-your-own-units):
+  inputs and results in your own units.
+- [`lattiflow.Solver(..., refine=...)`](#with-solver-in-lattice-units): the
+  same in lattice units.
+- [`lattiflow.RefinedSolver`](#the-class-behind-it-refinedsolver) is the
+  class behind both, with `build()` and a few calls of its own.
+
+Level 1 halves the cell size, level 2 halves it again, and so on. Each level
+also halves its time step, so the viscosity and the velocities are the same
+on every level. The coarsest grid (level 0) is split into blocks of 16 cells
+per edge, and every block that a box touches is refined: the refined region
+is the box rounded outwards to blocks. Neighbouring blocks differ by at most
+one level; blocks are added for that where needed.
+
+## With Simulation, in your own units
+
+The flow past a cylinder of the [quick start](../getting-started/quickstart.md),
+with 10 cells across the diameter on the coarsest level, 20 in a box around
+the cylinder and its wake, and 40 around the cylinder:
 
 ```python
-sim = lattiflow.RefinedSolver((384, 96), tau=0.529, device="gpu", precision="single")  # Re = 100
+import lattiflow as lf
+
+Re = 100.0                      # Reynolds number = U D / viscosity, with U = D = 1 below
+
+sim = lf.Simulation(
+    x=(-5, 15), y=(-2.5, 2.5),  # domain: (min, max) along each axis
+    ref_length=1.0, cells=10,   # 10 cells across the diameter on the coarsest level
+    ref_velocity=1.0,
+    viscosity=1.0 / Re,
+    density=1.0,
+    periodic=(False, False),
+    refine=[((-1.5, -1.5), (12.0, 1.5), 1),    # (lower corner, upper corner, level): the wake
+            ((-1.0, -1.0), (1.5, 1.0), 2)])    # level 2 around the cylinder
+sim.set_boundary("x-", "velocity", velocity=(1.0, 0.0))    # inlet
+sim.set_boundary("x+", "pressure", pressure=0.0)           # outlet
+sim.set_velocity((1.0, 0.05))
+cylinder = sim.add_geometry(lf.circle(centre=(0.0, 0.0), radius=0.5))
+print(sim)                    # one line per level: cell size, time step, relaxation time, region
+
+sim.run(time=20.0)
+drag, lift = sim.force(cylinder)                           # per unit length of cylinder
+print(f"t = {sim.time:.1f}: drag coefficient {2 * drag:.3f}, lift coefficient {2 * lift:+.3f}")
+u = sim.velocity()            # on the uniform grid of the finest level
+x, y = sim.coordinates()      # the cell centres of that grid
+u0 = sim.velocity(level=0)    # on the grid of `cells`
+print(u.shape, x.shape, y.shape, u0.shape, sim.cell_size())
+```
+
+```text
+lattiflow.Simulation(x=(-5, 15), y=(-2.5, 2.5) m, cells=(200, 50) on level 0, levels=3, Units(dx=0.1 m, dt=0.005 s, rho0=1 kg/m^3, tau=0.515, lattice velocity=0.05 (Mach 0.0866), Re=100), device='cpu')
+  refined grid: 3 level(s), 172 blocks of 16 x 16 cells, 44032 cells (the uniform grid of level 2 would have 212992)
+  level 0: cell size 0.1 m (10 cells across ref_length), time step 0.005 s, tau 0.515, 7168 cells
+  level 1: cell size 0.05 m (20 cells across ref_length), time step 0.0025 s, tau 0.53, 20480 cells within x=(-2.2, 12.2), y=(-2.5, 2.5) m
+  level 2: cell size 0.025 m (40 cells across ref_length), time step 0.00125 s, tau 0.56, 16384 cells within x=(-1.4, 1.8), y=(-1.6, 1.6) m
+  boundary layers added outside the domain to fill whole blocks (level-0 cells; they hold no fluid): x: 3 below, 3 above; y: 6 below, 6 above
+t = 20.0: drag coefficient 1.757, lift coefficient -0.339
+(2, 800, 200) (800,) (200,) (2, 200, 50) 0.025
+```
+
+- `cells` counts the cells of the coarsest level across `ref_length`. The checks
+  of the relaxation time name both ends: the coarsest level has the smallest
+  relaxation time (stability), the finest the largest (accuracy);
+  `sim.tau(level)` returns it.
+- `print(sim)` creates the blocks and shows, for each level, the cell size,
+  the time step, the relaxation time, the number of cells and the region it
+  covers. `sim.blocks` lists every block as `(level, lower corner, edge
+  length)` in your units, for a picture of the grid.
+- The grid needs whole blocks. Along a non-periodic axis the front end fills
+  the grid up with boundary layers outside the domain (the last line above);
+  they hold no fluid and change nothing in the flow. A periodic axis has no
+  room for that: its number of coarse cells must be a multiple of 16, and the
+  error message names the nearest size.
+- `sim.velocity()`, `sim.pressure()`, `sim.density()`, `sim.scalar(i)` and
+  `sim["T"]` (a scalar added with `name="T"`)
+  return the field on the uniform grid of the finest level over the whole
+  domain, and `sim.coordinates()` the cell centres of that grid. Where the
+  grid is coarser, the coarse value is repeated. `level=` gives the grid of
+  another level instead (finer cells are averaged); `sim.cell_size(level)` is
+  its cell size. The conversion to your units is the one of the uniform grid.
+- `sim.run(time=...)`, `sim.time` and `sim.force(body)` are as on a uniform
+  grid. A step of `run(steps=...)` is a step of the coarsest level.
+- `sim.add_geometry(shape)` is the call of the uniform grid with the same
+  default: a body at rest gets a no-slip wall at its exact position
+  (`method="interpolated"`), measured on the shape with the cell size of the
+  level around it. `method="staircase"` marks the cells whose centre is
+  inside, with the wall half-way between the cells, so its position is exact
+  to half a cell only. `method="ibm"` gives an immersed-boundary body. Put
+  the finest level around the body.
+- A body must lie inside one level. An interpolated wall needs two cells of
+  that level between the surface and the edge of the level, an
+  immersed-boundary body three; otherwise the first run stops with an error
+  that names the place. A staircase wall may cross the edge of a level only
+  along the faces of the coarse cells.
+- The inputs can come in any order until the first step, as on a uniform
+  grid. After the first step the geometry is fixed: the refinement is static.
+
+The example [`examples/cylinder_refined_si.py`](../../examples/cylinder_refined_si.py)
+runs this flow with a picture of the vorticity and the blocks.
+
+**Against the uniform grid.** The same flow for 150 D/U on a GPU in double
+precision, with the mean drag coefficient, the lift amplitude and the
+Strouhal number from the second half of the run
+([runs](cylinder_refined_si_runs.txt)):
+
+| Grid | Cells per diameter at the cylinder | Wall | Cells | Drag coefficient | Lift amplitude | Strouhal number | Solver time |
+|---|---|---|---|---|---|---|---|
+| uniform, `cells=20` | 20 | exact position | 41 004 | 2.0736 | 0.4788 | 0.2391 | 6.2 s |
+| uniform, `cells=20` | 20 | staircase | 41 004 | 2.1306 | 0.5202 | 0.2371 | 6.1 s |
+| refined, `cells=10`, level 1 | 20 | exact position | 27 136 | 2.0752 | 0.4836 | 0.2390 | – |
+| refined, `cells=10`, level 1 | 20 | staircase | 27 136 | 2.1304 | 0.5163 | 0.2367 | 6.1 s |
+| uniform, `cells=40` | 40 | exact position | 162 004 | 2.0691 | 0.4908 | 0.2401 | 45.0 s |
+| uniform, `cells=40` | 40 | staircase | 162 004 | 2.0971 | 0.5066 | 0.2389 | 44.1 s |
+| refined, `cells=10`, levels 1 and 2 | 40 | exact position | 44 032 | 2.0645 | 0.4903 | 0.2395 | – |
+| refined, `cells=10`, levels 1 and 2 | 40 | staircase | 44 032 | 2.0915 | 0.5168 | 0.2382 | 14.6 s |
+
+The two rows without a time ran on a CPU (8 threads), where they took 34 s
+and 88 s, and the uniform grids with the same wall 64 s (`cells=20`) and
+472 s (`cells=40`).
+
+With the same kind of wall the refined grid follows the uniform grid that is
+as fine at the cylinder. With the wall at its exact position, the default,
+the drag differs by 0.08 % with 20 cells per diameter and by 0.2 % with 40,
+the lift amplitude by 1.0 % and 0.1 %, the Strouhal number by less than
+0.1 % and by 0.2 %. With the staircase wall the drag differs by 0.01 % and
+0.3 %, the Strouhal number by 0.2 % and 0.3 %, the
+lift amplitude by 0.8 % and 2.0 %. The staircase wall itself costs more than
+the refinement: against the wall at its exact position the drag is 2.7 %
+higher with 20 cells per diameter and 1.4 % higher with 40. The drag also
+oscillates more on the refined grids (amplitude 0.07 with either number of
+levels, against 0.04 on the uniform grids, with the wall at its exact
+position); the coarse uniform
+grid with 10 cells per diameter shows 0.12. On this small 2D case the
+refined grid with one extra level is not faster than the uniform grid on a
+GPU, although it has two thirds of the cells; with two extra levels it takes
+a third of the time of the uniform grid with 40 cells per diameter.
+
+**What `Simulation` does on a refined grid.** Every argument and method keeps
+its name, meaning, unit and default.
+
+| `Simulation` | On a refined grid |
+|---|---|
+| constructor: `x`, `y`, `z` or `size`, `ref_length`, `cells`, `ref_velocity`, `viscosity`, `density`, `lattice_velocity`, `periodic`, `device`, `precision`, `lattice`, `collision`, `trt_lambda`, `smagorinsky`, `hrr_sigma` | as on a uniform grid; `cells` is for the coarsest level. |
+| `set_boundary` (every kind, with the scalar rules) | works |
+| `set_body_force`, `set_gravity` | work, also as a function of time. Set a steady force before the initial state (`set_velocity`): after it, the force starts half a level-0 step late |
+| `set_body_force_field` | works: a function of position, or of position and time, is evaluated on every level, an array has shape `(dim, *sim.shape)` (the cells of the coarsest level) and finer cells interpolate it. Not with immersed bodies |
+| `set_velocity(vector)`, `set_velocity(array)` | work; the array has shape `(dim, *sim.shape)` (the cells of the coarsest level), and a fine cell takes the value of the coarse cell that holds it. `set_velocity(function)` is evaluated on every level |
+| `add_geometry(shape, scale, offset, method)` | works, every method; the body must lie inside one level (see above) |
+| `add_geometry(..., velocity=, angular_velocity=, spring=)`, `set_body_motion`, `body_position`, `body_history` | work; the level around the body must cover its whole path, otherwise the run stops and names the place. One row of `body_history` per time step of the coarsest level |
+| `add_scalar(diffusivity, initial, expansion, reference, buoyancy)` | works |
+| `set_drag`, `set_rotation` | work |
+| `add_scalar(..., background_gradient=, source=)`, `set_scalar_source`, `set_sponge` | work; arrays have shape `sim.shape` (the cells of the coarsest level), and finer cells interpolate them; functions are evaluated on every level |
+| `set_scalar(number)`, `set_scalar(array)`, `set_scalar(function)` | work; a function is evaluated on every level; the array has shape `sim.shape` (the cells of the coarsest level), and a fine cell takes the value of the coarse cell that holds it |
+| `run(time=)`, `run(steps=)`, `time` | work |
+| `velocity()`, `pressure()`, `density()`, `scalar(i)`, `coordinates()` | work: on the uniform grid of the finest level, or of `level=` |
+| `force(id)` | works, for every body and the faces of the domain |
+| `print(sim)`, `tau(level)`, `cell_size(level)`, `blocks`, `levels`, `level_map()` | describe the grid (on a uniform grid: one level, no blocks); `level_map()` gives the level that covers each cell of the field arrays |
+| `lattiflow.check(sim)`, `runner.Runner(sim, ...)` with callbacks, `NpzSeries` and `H5Series` output | work |
+| `sim.solver` | the `RefinedSolver` below, in lattice units of the coarsest level |
+
+A call that is missing raises an error that names it and says "is not
+available on a refined grid yet"; none fails later inside the run.
+
+## With Solver, in lattice units
+
+`lattiflow.Solver(shape, ..., refine=[...])` takes the inputs of a uniform
+`Solver` and the boxes, in cells of the grid given by `shape` (level 0):
+
+```python
+import numpy as np
+import lattiflow as lf
+
+sim = lf.Solver((384, 96), tau=0.529, precision="single",               # Re = 100
+                refine=[((48, 16), (240, 80), 1),            # boxes: (lower, upper, level)
+                        ((64, 32), (112, 64), 2)])           # level 2 around the cylinder
+wall, cyl = sim.add_boundary("wall"), sim.add_boundary("wall")
+inlet = sim.add_boundary("velocity", velocity=(0.06, 0))
+outlet = sim.add_boundary("pressure")
+
+def geometry(x, y):                       # cell centres, level-0 units, called for every level
+    ids = np.zeros(x.shape, np.uint8)
+    ids[(y < 1) | (y > 95)] = wall
+    ids[x < 1], ids[x > 383] = inlet, outlet
+    ids[(x - 80) ** 2 + (y - 48.5) ** 2 <= 64] = cyl
+    return ids
+
+sim.geometry = geometry                   # or an id array of shape sim.shape, as on a uniform grid
+sim.set_uniform(1.0, (0.06, 0))
+sim.run(2000)                             # level-0 time steps
+u = sim.velocity()                        # on the uniform grid of the finest level
+u1 = sim.velocity(level=1)                # or of another level
+force, torque = sim.boundary_force(cyl)   # level-0 lattice units
+print(sim)
+print(u.shape, u1.shape, force)
+```
+
+```text
+lattiflow.RefinedSolver(shape=(384, 96), levels=3, blocks=360, device='cpu', precision='single')
+(2, 1536, 384) (2, 768, 192) [ 0.05320876 -0.00104921]
+```
+
+Without `refine` the call builds the uniform `Solver`, exactly as before.
+With `refine` (also an empty list) it returns a `RefinedSolver` set up from
+the same inputs: `isinstance(sim, lattiflow.RefinedSolver)` is true, and
+`isinstance(sim, lattiflow.Solver)` is false, because the two solvers are
+separate classes. `tau` is the relaxation time of level 0, `shape` must be a
+multiple of the block size (`block_size=16`, 32 or 64), and a step of `run`
+is a step of level 0. There is no call to `build()`: the blocks are created
+at the first run or the first read of a result, from everything given until
+then, so the calls can come in the order of a uniform script. A change of the
+geometry after a result was read creates the blocks again from the inputs,
+as long as no step has run.
+
+With no box the result equals that of the uniform `Solver` (velocity and
+density bit for bit in double precision; the force on a wall to round-off,
+because the sum over the wall links is taken block by block), and with boxes
+it equals the same case written with `RefinedSolver` and `build()` bit for
+bit (`python/tests/test_simulation_refined.py`).
+
+**The inputs of `Solver` on a refined grid.**
+
+| Input of `Solver` | With `refine=` |
+|---|---|
+| `shape`, `lattice`, `tau`, `device`, `precision`, `collision` ("bgk", "trt", "mrt", "hrr"), `trt_lambda`, `smagorinsky`, `hrr_sigma` | same; `shape` a multiple of the block size |
+| `add_boundary`, `update_boundary`: every kind, inlet profile as an array or a function, `amplitude`, scalar rules | same |
+| `sim.geometry = ids` | same: an id array on the level-0 grid; a cell of a finer level takes the id of the level-0 cell that holds its centre. Also a function `f(x, y[, z])` of the cell centres, called for every level, so that curved walls follow the local resolution. Fixed after the first step. |
+| `add_geometry(shape)` with `method="auto"` or `"interpolated"`: a body at rest, wall at its exact position | same; the surface must lie inside one level |
+| `add_geometry(shape, method="staircase")` | same: the cells of every level whose centre is inside |
+| `add_geometry(shape, method="ibm", velocity=, angular_velocity=)`, `set_body_motion` | same; the body runs on one level |
+| `add_geometry(spring=...)`, `body_history` | same: mass, stiffness, `U` and `D` in lattice units of level 0; one row per step of `run`, the force averaged over the steps of the body's level. The whole path must lie inside that level |
+| `add_porous`, `update_porous`, `add_geometry(shape, porosity=...)` | same; a zone must lie inside one level |
+| `set_uniform` | same |
+| `set_fields` | same: a number or array for `rho`, a vector or array for `u`, on the level-0 grid (a fine cell takes the value of the level-0 cell that holds its centre); also functions `f(x, y[, z])` of the cell centres, called for every level |
+| `populations`, `set_populations` | same; the array is on the uniform grid of the finest level (see below) |
+| `set_tau`, `set_scalar_diffusivity` | same: the level-0 value, every level follows |
+| `set_brinkman`, `brinkman` | same: an array on the level-0 grid (finer cells interpolate it) or a function. Not with a sponge, porous zones or immersed bodies |
+| `tau` | differs in form: `tau(level)`, a method, because each level has its own |
+| `body_force`, `gravity` | same |
+| `set_body_force_field` | same: an array `(dim, *shape)` on the level-0 grid (finer cells interpolate it) or a function. Not with immersed bodies |
+| `add_scalar`, `set_buoyancy`, `set_scalar` (number, array or function), `scalar`, `total_scalar`, `scalar_diffusivity` | same; an array is given on the level-0 grid |
+| `set_drag`, `set_rotation` | same; rates per level-0 time step |
+| `set_scalar_source`, `set_sponge` | same; rates per level-0 time step, a field is an array on the level-0 grid (finer cells interpolate it) or a function |
+| `run(steps)`, `time_step` | same, in steps of level 0 |
+| `density()`, `velocity()`, `pressure()`, `scalar(i)` | same names; the arrays are on the uniform grid of the finest level, shape `shape` times `2**(num_levels - 1)` per axis. `level=` gives the grid of another level. |
+| `boundary_force(id, centre)` | same, in level-0 lattice units |
+| `mass`, `probe`, `run_probes`, `save_checkpoint`, `load_checkpoint`, `write_vtk` (with `extra=`), `num_cells`, `mlups` | same (`probe` and `run_probes` on the finest grid or `level=`) |
+| `device_array(name)` | differs in form: `device_array(name, level)`, one level at a time |
+| derived fields (`vorticity`, `derived`, ...), reductions, `nusselt`, time averages, spectra | same, on the uniform grid of the finest level or of `level=`. Not yet: `device=True`, `method="moments"`, averages of a derived field |
+| `monitor` | same |
+| `lattiflow.ecs`: `FlowMap`, `newton`, `stability`, `continuation` | same, one step is a step of level 0 ([what the state holds](../ecs-guide.md#26-refined-grids)). Not yet: `tangent`, `vector_jacobian`, `optimal_perturbation` |
+| phase field (`add_phase_field`, ...), adjoint and tangent calls, MPI | not yet |
+
+A method of `Solver` that is missing here raises `NotImplementedError` with the text
+"Solver.<name> is not available on a refined grid yet".
+
+## The class behind it: RefinedSolver
+
+`lattiflow.RefinedSolver` is a separate solver from `lattiflow.Solver`, which
+stays the simplest and fastest choice for uniform grids (teaching, quick 2D
+studies); both share the same cell physics and boundary conditions, so their
+results are directly comparable. Used directly, it takes the geometry and
+the refinement in one call, `build()`, which also refines around chosen
+boundaries (`refine_near`):
+
+```python
+sim = lf.RefinedSolver((384, 96), tau=0.529, device="gpu", precision="single")         # Re = 100
 wall, cyl = sim.add_boundary("wall"), sim.add_boundary("wall")
 inlet = sim.add_boundary("velocity", velocity=(0.06, 0))
 outlet = sim.add_boundary("pressure")
@@ -29,7 +294,7 @@ lev = sim.level_map()                             # which level covers each cell
 
 ![Vorticity on a refined grid](../cylinder_refined.png)
 
-*`examples/cylinder_refined.py` (default `--levels 4`): level 1 (32 cells per
+*`examples/cylinder_refined.py --levels 4 --steps 30000`: level 1 (32 cells per
 diameter) over the cylinder and the whole wake, level 2 (64) around the cylinder
 and level 3 (128) on it; the blocks are symmetric about the cylinder, and darker
 outlines mark finer levels. The top and bottom are free-slip planes, so no
@@ -63,6 +328,12 @@ How it works:
   the local resolution. A boundary must not cross a level interface unaligned
   with coarse cells; refine around it with `refine_near` (`build()` reports
   the location otherwise).
+- Bodies at rest: `add_geometry(shape)` gives a wall at its exact position by
+  interpolated bounce-back, as on `Solver`, in 2D (polygon) and 3D (mesh,
+  STL). Call it before `build()`, with `refine_near={id: level}` or a box
+  around the body. The surface must lie inside one level, two of its cells
+  away from the others (checked). How it works:
+  [Curved walls](../algorithms/refined_step.md#curved-walls).
 - Immersed (IBM) bodies with prescribed motion: `sim.add_geometry(polygon or
   mesh, velocity=..., angular_velocity=...)` before or after `build()`, and
   `refine_near={body: level}` to refine around it. A body runs on the finest
@@ -71,6 +342,42 @@ How it works:
   Positions, velocities and `boundary_force()` are in level-0 units. Guide,
   formulas and validation: [docs/refined-ibm-guide.md](../refined-ibm-guide.md);
   example: `examples/cylinder_refined_ibm.py`.
+- Spring-mounted bodies: `add_geometry(shape, spring=dict(...))` and
+  `body_history(id)`, as on `Solver`, in level-0 units. The body moves with
+  the time step of its level. Put a box over the whole path: a body that comes
+  closer than 3 cells to the edge of its level stops the run with the place.
+  Example: `python examples/viv_cylinder.py --refine`.
+- Force and torque on walls: `sim.boundary_force(id, centre)` works for every
+  no-slip wall or velocity boundary of the geometry function (a channel wall, a
+  moving lid, a staircase body; not slip walls), by momentum exchange as on `Solver`, and for IBM bodies.
+  Each link between a fluid cell and a cell of that id is counted once, on
+  the level of the fluid cell, so a wall may lie on several levels and may
+  cross a level interface wherever `build()` accepts it. The result is in
+  level-0 lattice units (2D: per level-0 cell of depth): to compare with a
+  uniform grid as fine as level L, multiply that grid's force by
+  $2^{-(d-1)L}$ and its torque by $2^{-dL}$. A wall gives the value at the
+  end of the last level-0 step, as on `Solver`; an IBM body gives the mean
+  over the sub-steps of its level. The
+  force is not correct on slip walls, as on `Solver`.
+
+  Checks (`tests/test_refined_force.cpp`, CPU, double precision): with one
+  level the force and torque equal those of `Solver` (≤ 2·10⁻¹⁴ relative).
+  Fluid at rest gives the pressure force ρ/3 per unit area and its torque on
+  walls of level 0, 1 and 2, in 2D and 3D, also where a wall crosses an
+  interface (≤ 2.1·10⁻¹⁴). In Poiseuille flow with the bottom wall on level 1
+  and the top wall on level 0 the two walls together carry the body force
+  (6·10⁻¹² relative); each wall carries half of it to 1.4·10⁻⁴ (BGK) or
+  6.9·10⁻⁵ (TRT), and exactly the shear stress that the velocity profile has
+  at that wall (≤ 7.1·10⁻¹²): the level interface in mid-channel leaves a small
+  uniform shear in the flow. A staircase cylinder (12 fine cells across) in
+  a channel, started from rest: with level 1 everywhere the force equals the
+  uniform fine grid's (2·10⁻¹³); with level 1 only in one block around the
+  cylinder the drag differs by at most 0.13 % and the lift by 0.19 % of the
+  drag between steps 1000 and 3000. The lift is small there (2.5 % of the
+  drag) and differs by 7.6 % of its own value at step 3000: the faces of
+  that block are 3.4 and 6.4 level-0 cells from the cylinder. With level 1
+  from wall to wall the lift differs by 0.05 %. Keep interfaces away from a
+  body when a small force component matters.
 
 Accuracy (all in `tests/test_refined.cpp`): with no refinement the refined
 solver reproduces the regular solver bit for bit in double precision; Couette
@@ -82,7 +389,7 @@ solution (≤ 3.1·10⁻⁴). The cylinder example (free-slip channel walls,
 blockage 1/6) with `--levels 2` (level 1 as fine as the uniform grid, over the
 cylinder and the whole wake) gives the same Strouhal number and wake amplitude
 as the uniform grid to the four printed digits (St 0.1918, amplitude 1.365 U),
-with 65 % of the cells; the default `--levels 4` resolves the cylinder 4 times
+with 65 % of the cells; `--levels 4` resolves the cylinder 4 times
 finer (128 cells per diameter) and gives St 0.1931 (+0.7 %) and a 1.2 % smaller
 wake amplitude, with 123 % of the uniform grid's cells
 ([runs](../boundaries/cylinder_refined_runs.txt)). With the earlier no-slip
@@ -99,10 +406,19 @@ D2Q5 / D3Q7, the same boundary options), carried by the flow on every level:
 
 ```python
 T = sim.add_scalar(kappa, expansion=1.0, reference=0.5)   # before or after build()
-sim.set_scalar(lambda x, y: 0.5 + 0.1 * np.sin(x / 10), T)  # number or f(x, y[, z])
+sim.set_scalar(lambda x, y: 0.5 + 0.1 * np.sin(x / 10), T)  # number, f(x, y[, z]) or array
 sim.gravity = (0, -1e-4)
 temp = sim.scalar(T)                                       # finest grid; level=... for others
 ```
+
+An array for `set_scalar`, or for the velocity profile of an inlet
+(`add_boundary("velocity", velocity=array)`), is given on the level-0 grid:
+shape `sim.shape` for a scalar, `(dim, *sim.shape)` for a profile. Every cell
+of every level takes the value of the level-0 cell that holds its centre.
+Nothing is interpolated, so the mean over a level-0 cell is the given value
+and values inside a wall or outside an inlet never mix in; fine cells start
+in steps of one level-0 cell. Give a function where the field should be
+smooth on the fine levels.
 
 The scalar's relaxation time scales per level like the flow's, and its halo
 cells across levels are rebuilt from the scalar and its flux (non-equilibrium
@@ -112,16 +428,22 @@ interface exact to 6·10⁻¹⁰, a diffusing sine mode through a refined band w
 0.4 % with the total exactly conserved, and the heated cavity at Ra = 10⁴ with
 refined hot / cold walls gives Nu = 2.2446 (de Vahl Davis: 2.243).
 
-**Collision**: `collision="trt"` / `"mrt"` and `smagorinsky=Cs` work as on
-the regular solver (`"hrr"` is rejected: not validated across levels). Between levels the non-equilibrium part is rescaled with
-the even and odd relaxation times separately (TRT keeps Λ fixed on every
-level, so τ₋ follows τ₊); with LES each level uses its own cell as filter
+**Collision**: `collision="trt"` / `"mrt"` / `"hrr"` and `smagorinsky=Cs` work
+as on the regular solver. Between levels the non-equilibrium part is rescaled
+with the even and odd relaxation times separately. TRT and MRT keep Λ fixed on
+every level for τ ≥ 0.6; below, Λ is at most s(0.1 + 20 s) with s = τ − ½ of the
+level, because a larger odd relaxation time makes a shear flow through an
+interface unstable ([level coupling](../algorithms/level_coupling.md)). With LES each level uses its own cell as filter
 width and the interface rescaling uses the local total τ (Touil, Ricot &
 Lévêque 2014). Checked: identical to the regular solver without refinement;
 forced Poiseuille flow through a refined band has an error of 8–11·10⁻⁵ of
 u_max with TRT at τ = 0.8, 1.5 and 2.5, where BGK's grows from 2.4·10⁻⁴ to
 1.0·10⁻² (wall slip ∝ τ²); the start-up channel with a refined band differs
 from the regular solver by 1.2·10⁻⁴ (BGK: 2.2·10⁻⁴).
+HRR (`collision="hrr"`, `hrr_sigma`) is second order through level edges along
+and across the flow, with an error of about half of BGK's in a channel, and
+keeps a double shear layer at Re = 10⁵ stable on 128 level-0 cells where BGK
+ends in NaN ([collision guide, §6.6](../collision-guide.md#66-checks-and-results)).
 
 **Zero-copy arrays and probes**, one level at a time (blocks in the order of
 `sim.blocks`):
@@ -132,7 +454,118 @@ p = sim.probe([(100, 40), (200, 48)])        # finest-grid cells, finest value t
 series = sim.run_probes(1000, [(100, 40)], every=10)   # series["velocity"]: (100, dim, 1)
 ```
 
-VTK output: see [Output for ParaView](paraview-output.md). The level
+**Scalar sources and sponge layers** take the arguments of `Solver`, after
+`build()`:
+
+```python
+sim.set_scalar_source(T, rate=1e-5, velocity=(0, -gamma), field=lambda x, y: q0 * (x < 40))
+rate = lf.sponge_ramp(sim.shape, {"x+": 60}, rate=0.02)          # array on the level-0 grid
+sim.set_sponge(rate, velocity=(U, 0), scalars=[0.0])
+```
+
+Rates and sources are per level-0 time step; level L uses them times 2⁻ᴸ per
+step of its own, like the body force, so the physical rate is the same on
+every level. A per-cell rate, source or target is a function `f(x, y[, z])` of
+the position in level-0 cells, evaluated at the cell centres of every level,
+or an array on the level-0 grid (shape `sim.shape`), which finer levels read
+by linear interpolation between the level-0 cell centres. Layers and source
+regions may cross level interfaces. The limits are those of `Solver` (rate
+below 2 per level-0 step, no sponge together with immersed bodies), and the
+settings are not stored in a checkpoint: set them again before
+`load_checkpoint`. Formulas and validation:
+[source and sponge guide](../source-sponge-guide.md), section 7.
+
+**A body force that varies in space** is given the same way, in level-0
+lattice units, and adds to `body_force`:
+
+```python
+sim.set_body_force_field(lambda x, y: (1e-6 * np.sin(k * y), 0 * x))   # or an array (dim, *shape)
+```
+
+Set it before the initial state. It is not stored in a checkpoint, and a run
+with immersed bodies raises an error.
+
+**Derived fields, reductions and averages** have the names and arguments of
+`Solver`, plus `level=`:
+
+```python
+w = sim.vorticity()                    # on the uniform grid of the finest level
+w0 = sim.vorticity(level=0)            # on the level-0 grid
+e = sim.kinetic_energy()               # integral over the fluid, in level-0 cell volumes
+sim.start_averaging(("velocity",))
+sim.run(1000)
+mean = sim.time_average("velocity")    # also as a field: sim.vorticity("avg:velocity")
+sim.write_vtk("flow", extra=("vorticity", "q_criterion"))   # every level at its resolution
+```
+
+The fields are first put on the uniform grid of `level` (finer cells averaged,
+coarser cells interpolated linearly) and then treated as on `Solver`. Arrays
+you pass, boxes and plane indices belong to the grid of `level`; `dx`
+is the size of a level-0 cell. `nusselt` takes the wall flux on that grid:
+where the walls are coarser than the finest level, give `level=` of the walls.
+Running averages are not stored in a
+checkpoint. Derivatives are first order next to a level interface
+and second order elsewhere; measured errors: [refined output](../algorithms/refined_output.md).
+
+**State and parameters between runs**:
+
+```python
+sim.set_fields(1.0, lambda x, y: (U * np.sin(k * y), 0 * x))   # or arrays on the level-0 grid
+sim.set_tau(0.52)                                  # level-0 value; sim.tau(1) follows
+sim.set_brinkman(lambda x, y: 0.1 * (x > 80))      # drag -alpha rho u per level-0 step
+f = sim.populations()                              # (nx, ny, 9) on the finest level's grid
+sim.set_populations(f)
+```
+
+`set_populations` restores a state exactly on one level. With more levels the
+values that the levels exchange are derived again from the array, so the run
+goes on close to the first one, not bit for bit; `save_checkpoint` gives the
+exact restart. The Brinkman field is not stored in a checkpoint.
+
+## What works and what does not
+
+Calls that a refined grid shares with `Solver` (fields come on the uniform
+grid of the finest level, or of `level=...`):
+
+- the front ends `lattiflow.Simulation(..., refine=...)` in your own units
+  and `lattiflow.Solver(..., refine=...)` in lattice units;
+
+- walls, moving walls, velocity inlets with a profile (function or level-0
+  array) and a time-dependent amplitude, pressure (both kinds),
+  convective-outflow and zero-gradient outlets, free slip and partial slip;
+- `body_force`, `set_uniform`, `density`, `velocity`, `pressure` (ρ/3),
+  `viscosity`, `mass`, `probe`, `run_probes`, `device_array`;
+- scalars with buoyancy: `add_scalar`, `set_scalar` (number, function or
+  level-0 array), `scalar`, `total_scalar`, and the value, zero-flux, flux,
+  Robin and outflow rules at boundaries;
+- a body force per cell (`set_body_force_field`), scalar source terms
+  (`set_scalar_source`), sponge layers (`set_sponge`) and a Brinkman field
+  (`set_brinkman`), see above;
+- `set_fields`, `populations`, `set_populations`, `set_tau` and
+  `set_scalar_diffusivity`;
+- derived fields, reductions, Nusselt numbers, time averages, spectra and
+  `monitor`, on the grid of any level;
+- porous zones (`add_porous`) and shapes filled with a porous zone
+  (`add_geometry(shape, porosity=...)`, polygons in 2D and meshes in 3D);
+- bodies at rest with an interpolated or a staircase wall, and
+  immersed-boundary bodies with prescribed motion or on springs
+  (`add_geometry`, `body_history`);
+- `boundary_force` on these bodies and on the boundaries of the geometry;
+- BGK, TRT and MRT collision, with or without Smagorinsky LES, and HRR;
+- checkpoints, the run manager (`lattiflow.runner`) with `VtkSeries`,
+  `NpzSeries` and `H5Series` output, `write_vtk`, and `lattiflow.check`.
+
+Not yet on refined grids:
+
+- MPI, two-phase flow and the adjoint solvers.
+
+The two tables above list the same per input of `Simulation` and of
+`Solver`.
+
+HDF5 output (`runner.H5Series`) and NumPy output (`runner.NpzSeries`) store a
+refined run resampled on the uniform grid of the finest level, with one XDMF
+file for ParaView; see [Running a simulation](running.md). VTK output keeps
+every level at its own resolution: see [Output for ParaView](paraview-output.md). The level
 interface is not exactly mass conservative: with flow through a refined region
 the total mass drifts by O(Ma²), about −2·10⁻⁹ per level-0 step at u = 0.05.
 Pressure boundaries hold the mass fixed; for long runs in closed domains keep

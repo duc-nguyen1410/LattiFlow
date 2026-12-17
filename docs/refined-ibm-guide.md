@@ -9,9 +9,8 @@ runnable scripts in [`docs/refined_ibm/`](refined_ibm/) compare the refined
 solver with the regular solver on a uniform fine grid.
 
 > **Status.** Bodies with prescribed motion (translation and rotation) work in
-> 2D (D2Q9) and 3D (D3Q19, D3Q27). Spring-mounted bodies (fluid–structure
-> interaction) are not supported on refined grids yet (roadmap B1); use
-> `Solver` for those.
+> 2D (D2Q9) and 3D (D3Q19, D3Q27), and so do spring-mounted bodies
+> (fluid–structure interaction, §4.10).
 
 ```bash
 # after building (docs/getting-started/installation.md), from the repository root:
@@ -154,9 +153,9 @@ is **placed**:
 3. The markers are made again **at that level's resolution**: the placement
    (scale and offset of the polygon or mesh) is multiplied by $2^L$, so the
    spacing (0.7) and retraction (0.5) are in level-$L$ cells, exactly as on a
-   uniform grid of that resolution. The enclosed volume becomes
-   $V_{b,L} = 2^{dL}\,V_{b,0}$ in level-$L$ cell volumes ($V_{b,0}$ from the
-   exact polygon area (shoelace formula) or mesh volume (divergence theorem)).
+   uniform grid of that resolution. The enclosed volume $V_{b,L}$ is the number
+   of level-$L$ cells whose centre is inside the body, counted as `Solver` does
+   on a uniform grid of that resolution.
 4. The region check (§4.9) runs.
 
 From then on the body works entirely in level-$L$ lattice units: its centre
@@ -376,11 +375,50 @@ the intermediate levels around it). The extra 4 level-$L$ cells cover the
 block test. This box is fixed at `build()`: refinement is static, so a body
 that moves needs a `RefineBox` over its whole path.
 
-**Static bodies** are not affected by any of this: a static bounce-back body
-is still a cell id in the `build()` geometry function (with
-`refine_near={id: level}` for the wall); `add_geometry()` on the refined
-solver is only for IBM bodies (`method="ibm"` or `"auto"`), and
-`"interpolated"`/`"staircase"` raise an error that says so.
+**Static bodies** are not affected by any of this: `add_geometry()` with the
+default `method="auto"` gives a resting body an interpolated wall, as on
+`Solver`, and only `method="ibm"` or a motion makes it an IBM body. Use
+`refine_near={id: level}` around a wall too
+([grid refinement](user-guide/grid-refinement.md)).
+`boundary_force(id, centre)` returns the force and torque on such a body too,
+by momentum exchange over its links as on `Solver`
+([grid refinement](user-guide/grid-refinement.md)): the value at the end of
+the last level-0 step, in level-0 units.
+
+### 4.10 Spring-mounted bodies
+
+Along its free axes a spring-mounted body obeys
+$m\ddot x + c\dot x + kx = F$ ([methods §13.1](methods.md#131-spring-mounted-bodies-fluidstructure-interaction)).
+On a refined grid this equation is advanced on the level of the body, once
+per step of that level, with the force of that step: the same scheme as
+`Solver` on a uniform grid of that resolution. You give mass, stiffness and
+initial velocity in level-0 units; with $\Delta x_L = \Delta t_L = 2^{-L}$ they
+become
+
+| Quantity | in level-$L$ units |
+|---|---|
+| mass (2D: per unit length) | $m_L = 2^{dL} m$ |
+| stiffness | $k_L = 2^{(d-2)L} k$ (2D: unchanged) |
+| damping coefficient | $c_L = 2^{(d-1)L} c$, with $c = 2\zeta\sqrt{km}$ |
+| velocity | unchanged |
+
+`body_history(id)` has one row per level-0 step: displacement and velocity at
+its end, and the force averaged over its $2^L$ substeps (what
+`boundary_force()` returns after that step). The check of §4.9 runs before
+every substep, so the refined box must cover the whole swing of the body.
+
+Measured on the CPU, double precision, BGK, two levels against the uniform
+grid with the fine cell size:
+
+| Case | Quantity | Refined | Uniform |
+|---|---|---|---|
+| Cylinder released in fluid at rest, $D = 24$ fine cells, $m^* = 2$ (`test_refined_ibm`) | period $T/T_n$ | 1.3739 | 1.3734 |
+| | logarithmic decrement | 0.5668 | 0.5671 |
+| Vortex-induced vibration, Re 100, $m^* = 10$, $U^* = 5$, $D = 16$ fine cells, 60 $D/U$ (56 036 cells against 152 004) | $A/D$ | 0.4360 | 0.4356 |
+| | $f/f_n$ | 0.9561 | 0.9559 |
+| The same with $D = 48$ fine cells, 100 $D/U$, GPU (499 876 cells against 1 377 604; 124 s against 368 s) | $A/D$ | 0.5417 | 0.5418 |
+| | $f/f_n$ | 0.9735 | 0.9734 |
+| | $C_D$ | 2.2175 | 2.2171 |
 
 ## 5. Validation
 
@@ -476,7 +514,7 @@ GPU:
    within 3 %;
 3. placement: `refine_near` with a body id, level-0 position and
    displacement, refusal of a body too close to an interface, of a body that
-   moves out of its level, of bounce-back methods and of spring mounts;
+   moves out of its level and of `WallMethod::Staircase`;
 4. 3D smoke test: a sphere (D = 10 fine cells) moving at constant speed on
    level 1 of a 32³ grid vs the uniform 64³ grid. The level-1 box touches all
    eight level-0 blocks, so the whole domain is level 1 and the two runs agree
@@ -490,16 +528,21 @@ short refined-vs-uniform force comparison).
 
 ### 6.1 Python
 
+In your own units, with the arguments of a uniform grid:
+`lattiflow.Simulation(..., refine=...)` and `add_geometry(..., velocity=...)` or
+`spring=...` ([units guide](units-guide.md#moving-and-spring-mounted-bodies)).
+The class behind it, in lattice units of level 0:
+
 ```python
 import numpy as np
-import lattiflow
+import lattiflow as lf
 
 NX, NY, U, D0 = 256, 64, 0.06, 10.0          # level-0 grid, inflow, diameter (level-0 cells)
-sim = lattiflow.RefinedSolver((NX, NY), tau=0.518)   # level 0: nu = U D0 / Re = 0.006
+sim = lf.RefinedSolver((NX, NY), tau=0.518)          # level 0: nu = U D0 / Re = 0.006
 wall = sim.add_boundary("wall")
 inlet = sim.add_boundary("velocity", velocity=(U, 0))
 outlet = sim.add_boundary("pressure")
-cyl = sim.add_geometry(lattiflow.circle((60, 32.5), D0 / 2), method="ibm")
+cyl = sim.add_geometry(lf.circle((60, 32.5), D0 / 2), method="ibm")
 
 
 def geometry(x, y):                          # level-0 coordinates of cell centres
@@ -558,14 +601,14 @@ const auto f = sim->boundary_force(cyl, sim->body_position(cyl));  // Fx, Fy, Fz
   layer of blocks around it).
 - **Static refinement.** The grid does not follow the body; cover its whole
   path with a `RefineBox`.
-- **Prescribed motion only.** Spring-mounted bodies throw. Adding them is
-  mostly bookkeeping: the dynamics of `spring.hpp` would run once per
-  substep of the body's level with the level-$L$ force and mass
-  ($m_L = 2^{dL} m_0$ in level-$L$ units), and the displacement would be
-  reported through `to_level0()`. It is not done (roadmap B1).
+- **No free rotation.** A spring mount moves the body along its free axes;
+  its rotation stays prescribed, as on the uniform grid.
 - **Two bodies closer than about four cells** of their level interact
   through overlapping delta functions, as on the uniform grid.
 - **No MPI** for the refined solver.
+- **Not together with** a sponge layer, a drag or a rotation, a Brinkman field
+  (`set_brinkman`) or a body force per cell (`set_body_force_field`): `run()`
+  throws.
 - The internal-mass correction covers translation only (no rotational
   inertia of the enclosed fluid), as on the uniform grid.
 
@@ -579,20 +622,22 @@ body throws during `run()`, its refinement box ends before its path does.
 of the leaf block containing the centre *after* the 2:1 balance; check
 `body_level(id)` after `build()` and plot `sim.blocks`.
 
-**Internal mass: exact volume vs cell count.** The refined solver takes the
-enclosed volume from the polygon area or mesh volume; the regular `Solver`
-counts the cells inside the body. For an accelerating body the
-$V_b\Delta\mathbf V$ term then differs slightly: with the whole domain on
-level 1 (no interface at all) the §5.3 case with an impulsive start differs
-from `Solver` by 0.2 %, most likely from this term (not isolated); a body
-at constant velocity agrees to round-off (§5.4, case 4).
+**Internal mass.** Both solvers count the cells inside the body for the
+enclosed volume $V_b$, the refined one on the level of the body. Up to 0.2.0
+the refined solver took the exact polygon area or mesh volume instead, so the
+$V_b\Delta\mathbf V$ term of an accelerating body differed (by 0.3 % of the
+largest force for a cylinder of radius 6 cells); without refinement the force
+now equals that of `Solver` to round-off (`test_refined_ibm`, "accelerating").
 
 **Force units.** `boundary_force()` is in level-0 units (2D: per level-0
 cell of length). To compare with a uniform grid of the fine resolution,
 multiply the uniform force by $2^{-L(d-1)}$, or compare coefficients with $D$
 in the units of each grid. The uniform `Solver` reports the force of its last
 step; the refined one the mean over the $2^L$ substeps of the last level-0
-step: average the uniform force over the same substeps.
+step: average the uniform force over the same substeps. This holds for IBM
+bodies. For a bounce-back wall of the `build()` geometry the refined solver
+reports the force at the end of the last level-0 step, like `Solver`: compare
+it with the uniform force of the same time.
 
 **Noise at start-up.** A sudden start or an impulsive change of velocity
 sends sound waves; in a periodic or closed box they bounce around for many

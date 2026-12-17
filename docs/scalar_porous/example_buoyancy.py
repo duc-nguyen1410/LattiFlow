@@ -7,14 +7,14 @@ import sys
 
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from units import lattice_parameters  # noqa: E402
 
 Ra, Pr, H = 1e4, 0.71, 32
 p = lattice_parameters(Ra, Pr, H, U=0.1)                        # nu, tau, kappa, tau_s, g beta dT
-sim = lattiflow.Solver((2 * H, H + 2), tau=p["tau"])
+sim = lf.Solver((2 * H, H + 2), tau=p["tau"])
 hot = sim.add_boundary("wall", scalar=1.0)                      # bottom wall, T = 1
 cold = sim.add_boundary("wall", scalar=0.0)                     # top wall, T = 0
 ids = np.zeros(sim.shape, np.uint8)

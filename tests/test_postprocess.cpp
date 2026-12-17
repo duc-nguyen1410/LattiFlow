@@ -35,6 +35,8 @@
 
 #include "lattiflow/lattiflow.hpp"
 
+#include "worst.hpp"
+
 namespace {
 
 using lattiflow::Boundary, lattiflow::BoundaryType, lattiflow::CellId, lattiflow::Device,
@@ -120,10 +122,10 @@ double max_err(const lattiflow::Solver& s, const std::vector<double>& a, int com
           const std::size_t i = (std::size_t(x) * ny + y) * nz + z;
           const double v = a[k * n + i];
           if (ids[i] != lattiflow::kFluid) {
-            sz = std::max(sz, std::abs(v));
+            sz = worst(sz, std::abs(v));
             continue;
           }
-          e = std::max(e, std::abs(v - exact(k, x, y, z)));
+          e = worst(e, std::abs(v - exact(k, x, y, z)));
         }
   if (solid_zero_check && solid_max) *solid_max = sz;
   return e;
@@ -260,8 +262,8 @@ void poiseuille(Device dev, Precision p) {
     for (int y = 1; y <= H; ++y) {
       const double dudy = F / nu * (H / 2.0 - (y - 0.5));
       const double err = std::abs(g.values[1 * n + std::size_t(x) * ny + y] - dudy) / gmax;
-      e = std::max(e, err);
-      if (y == 1 || y == H) ewall = std::max(ewall, err);
+      e = worst(e, err);
+      if (y == 1 || y == H) ewall = worst(ewall, err);
     }
   const double tol = p == Precision::Single ? 1e-2 : 1e-6;
   std::printf("  u_max %.3e, max |du/dy| %.3e\n", umax, gmax);
@@ -285,8 +287,8 @@ void poiseuille(Device dev, Precision p) {
     for (int y = 1; y <= H; ++y) {
       const std::size_t i = std::size_t(x) * ny + y;
       const double exact = 0.5 * F / nu * (H / 2.0 - (y - 0.5));
-      em = std::max(em, std::abs(sm.values[1 * n + i] - exact) / (0.5 * gmax));
-      emf = std::max(emf, std::abs(sm.values[1 * n + i] - sf.values[1 * n + i]) / (0.5 * gmax));
+      em = worst(em, std::abs(sm.values[1 * n + i] - exact) / (0.5 * gmax));
+      emf = worst(emf, std::abs(sm.values[1 * n + i] - sf.values[1 * n + i]) / (0.5 * gmax));
     }
   std::printf("  strain rate S_xy: moments vs exact %.2e, moments vs FD %.2e\n", em, emf);
   check(em < (p == Precision::Single ? 2e-2 : 1e-4), "moments S_xy vs exact, rel err %.2e", em);
@@ -315,10 +317,10 @@ void mrt_strain_trace(Lattice l) {
   s->run(10);  // the non-equilibrium stress settles within a few tau
   const auto sm = s->strain_rate("moments"), sf = s->strain_rate("fd");
   double smax = 0, e = 0;
-  for (std::size_t c = 0; c < n; ++c) smax = std::max(smax, std::abs(sf.values[c]));  // S_xx
+  for (std::size_t c = 0; c < n; ++c) smax = worst(smax, std::abs(sf.values[c]));  // S_xx
   for (int k = 0; k < D * D; ++k)
     for (std::size_t c = 0; c < n; ++c)
-      e = std::max(e, std::abs(sm.values[k * n + c] - sf.values[k * n + c]));
+      e = worst(e, std::abs(sm.values[k * n + c] - sf.values[k * n + c]));
   std::printf("  %s MRT, tau 1: max |S_xx| %.2e, max |S_moments - S_FD| / max |S_xx| = %.2e\n",
               d3 ? "D3Q19" : "D2Q9", smax, e / smax);
   check(e / smax < 2e-2, "MRT strain rate (moments) vs FD with a trace, rel err %.2e", e / smax);
@@ -428,7 +430,7 @@ void liutex(Lattice l) {
   auto lo = vortex(ut);
   const auto Rl = s->derived("liutex_magnitude", host_field(lo, dim, *s));
   double rmax = 0;
-  for (double v : Rl.values) rmax = std::max(rmax, v);
+  for (double v : Rl.values) rmax = worst(rmax, v);
   const auto exactR = [&](int, double x, double y, double) {
     const double r = std::hypot(x - c, y - c);
     if (r < 1e-9) return G / (M_PI * rc * rc);  // 2 * rotation rate at the centre
@@ -447,7 +449,7 @@ void liutex(Lattice l) {
   if (d3) L2 = s->derived("lambda2", host_field(lo, dim, *s));
   const auto ids = s->geometry();
   double qmax = 0;
-  for (double v : Q.values) qmax = std::max(qmax, v);
+  for (double v : Q.values) qmax = worst(qmax, v);
   int disagree = 0, cells = 0, core = 0;
   for (std::size_t i = 0; i < ids.size(); ++i) {
     if (ids[i] != lattiflow::kFluid || std::abs(Q.values[i]) < 0.05 * qmax) continue;
@@ -485,7 +487,7 @@ void liutex_taylor_green_3d() {
   for (std::size_t i = 0; i < n; ++i) {
     const double wm = std::sqrt(w.values[i] * w.values[i] + w.values[n + i] * w.values[n + i] +
                                 w.values[2 * n + i] * w.values[2 * n + i]);
-    over = std::max(over, Rm.values[i] - wm);
+    over = worst(over, Rm.values[i] - wm);
     if (Rm.values[i] <= 0) continue;
     double dot = 0;
     for (int c = 0; c < 3; ++c) dot += R.values[c * n + i] * w.values[c * n + i];
@@ -550,7 +552,7 @@ void reductions() {
   o.axis = 2;
   const auto pa = s->reduce("plane_average", host_field(f, 0, *s), o);
   double e = 0;
-  for (int z = 0; z < nz; ++z) e = std::max(e, std::abs(pa[z] - (1 + 7.5 + 2 * 5.5 * z)));
+  for (int z = 0; z < nz; ++z) e = worst(e, std::abs(pa[z] - (1 + 7.5 + 2 * 5.5 * z)));
   check(e < 1e-12, "plane_average along z exact, max err %.1e", e);
   o.index = 3;
   const double si = s->reduce("surface_integral", host_field(f, 0, *s), o)[0];
@@ -612,7 +614,7 @@ void nusselt_conduction() {
   // the plane average of the conduction profile is linear: T = 1 - (y - 0.5) / H
   const auto pa = s->reduce("plane_average", "scalar");
   double ep = 0;
-  for (int y = 1; y <= 16; ++y) ep = std::max(ep, std::abs(pa[y] - (1 - (y - 0.5) / 16)));
+  for (int y = 1; y <= 16; ++y) ep = worst(ep, std::abs(pa[y] - (1 - (y - 0.5) / 16)));
   check(ep < 1e-5 && std::isnan(pa[0]), "plane average = linear profile, max err %.2e", ep);
 }
 
@@ -675,17 +677,21 @@ void time_averages() {
   const auto mr = a->time_average("density");
   double em = 0, er = 0, ed = 0;
   for (std::size_t i = 0; i < n; ++i) {
-    for (int c = 0; c < 2; ++c) em = std::max(em, std::abs(mu.values[c * n + i] - m[c * n + i]));
+    for (int c = 0; c < 2; ++c) em = worst(em, std::abs(mu.values[c * n + i] - m[c * n + i]));
     for (int c = 0; c < 2; ++c)
       for (int e = 0; e < 2; ++e)
-        er = std::max(er, std::abs(rs.values[(c * 2 + e) * n + i] -
+        er = worst(er, std::abs(rs.values[(c * 2 + e) * n + i] -
                                    (uu[(c * 2 + e) * n + i] - m[c * n + i] * m[e * n + i])));
-    ed = std::max(ed, std::abs(mr.values[i] - r1[i]));
+    ed = worst(ed, std::abs(mr.values[i] - r1[i]));
   }
   check(em < 1e-15 && ed < 1e-14, "time average = mean of snapshots, max err %.1e", std::max(em, ed));
   check(er < 1e-15, "Reynolds stress = snapshot covariance, max err %.1e", er);
   const auto vort = a->derived("curl", "avg:velocity");  // derivatives of the mean flow
-  check(vort.values.size() == n, "curl of the mean velocity: %.0f values", double(vort.values.size()));
+  const auto vort_m = a->derived("curl", host_field(m, 2, *a));
+  double ev = vort.values.size() == n ? 0.0 : INFINITY;
+  for (std::size_t i = 0; i < std::min(n, vort.values.size()); ++i)
+    ev = worst(ev, std::abs(vort.values[i] - vort_m.values[i]));
+  check(ev < 1e-14, "curl of the mean velocity = curl of the mean of the snapshots, max err %.1e", ev);
   a->stop_averaging();
   a->run(4);
   check(a->averaging_samples() == samples, "stop_averaging pauses: %.0f samples", double(a->averaging_samples()));
@@ -704,8 +710,8 @@ void cpu_gpu() {
       const auto a = c->derived(q), b = g->derived(q);
       double d = 0, s = 1e-300;
       for (std::size_t i = 0; i < a.values.size(); ++i) {
-        d = std::max(d, std::abs(a.values[i] - b.values[i]));
-        s = std::max(s, std::abs(a.values[i]));
+        d = worst(d, std::abs(a.values[i] - b.values[i]));
+        s = worst(s, std::abs(a.values[i]));
       }
       char fmt[96];
       std::snprintf(fmt, sizeof fmt, "%s: max |CPU - GPU| / max %%.1e", q);

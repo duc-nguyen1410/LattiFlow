@@ -8,33 +8,96 @@ results are dimensionless; with values in metres, m/s and kg/m³ the same script
 works in SI units:
 
 ```python
-import lattiflow
+import lattiflow as lf
 
-sim = lattiflow.Simulation(
+Re = 100.0                      # Reynolds number = U D / viscosity, with U = D = 1 below
+U_ref = 1.0                     # reference velocity: the inflow speed
+
+sim = lf.Simulation(
     x=(-5, 15), y=(-2.5, 2.5),  # domain: (min, max) along each axis
-    length=1.0, cells=20,       # reference length: the diameter, 20 cells across it
-    velocity=1.0,               # reference velocity: the inflow speed
-    viscosity=0.01,             # kinematic viscosity = 1 / Reynolds number
-    density=1.0,
+    ref_length=1.0, cells=20,   # reference length: the diameter, 20 cells across it
+    ref_velocity=U_ref,
+    viscosity=1.0 / Re,         # kinematic viscosity, from the Reynolds number
     periodic=(False, False))    # no periodic axis: the y faces are walls
-sim.set_boundary("x-", "velocity", velocity=(1.0, 0.0))    # inlet
+sim.set_boundary("x-", "velocity", velocity=(U_ref, 0.0))  # inlet
 sim.set_boundary("x+", "pressure", pressure=0.0)           # outlet
-sim.set_velocity((1.0, 0.05))  # initial velocity; the small cross-flow starts the vortex shedding
-cylinder = sim.add_geometry(lattiflow.circle(centre=(0.0, 0.0), radius=0.5))
-print(sim)                    # the cell size, time step and relaxation time it chose
+sim.set_velocity((U_ref, 0.05))  # initial velocity; the small cross-flow starts the vortex shedding
+cylinder = sim.add_geometry(lf.circle(centre=(0.0, 0.0), radius=0.5))
 
-for _ in range(6):            # 60 times D / U in all, one line of output per 10
-    sim.run(time=10.0)
-    drag, lift = sim.force(cylinder)                       # per unit length of cylinder
-    print(f"t = {sim.time:.1f}: drag coefficient {2 * drag:.3f}, lift coefficient {2 * lift:+.3f}")
-u = sim.velocity()            # NumPy array of shape (2, 400, 100)
-p = sim.pressure()            # relative to the outlet
+sim.run(time=100.0)             # 100 time units, each D / U
 ```
+
+Full script to run this case and plot the results: [`examples/cylinder.py`](../../examples/cylinder.py).
+
+Read the results after the run, or between several calls of `run`:
+
+```python
+drag, lift = sim.force(cylinder)   # per unit length of cylinder; the coefficients are 2 drag, 2 lift
+u = sim.velocity()                 # NumPy array of shape (2, 400, 100)
+p = sim.pressure()                 # relative to the outlet
+```
+
+`lf` is the short name that all pages and examples of this documentation use for
+`lattiflow`. `print(sim)` shows the cell size, the time step and the relaxation time that
+were chosen.
 
 `Simulation` chooses the cell size and the time step, warns when the choice
 is inaccurate or unstable, and builds the solver. The
 [physical units guide](../units-guide.md) explains what it wraps and how the
 conversion works.
+
+## The same flow on a refined grid
+
+One more argument, `refine=`, puts finer cells where they are needed: a list
+of boxes `(lower corner, upper corner, level)` in the coordinates of the
+domain. Level 1 halves the cell size, level 2 halves it again. `cells` is
+then the resolution of the coarsest level; everything else is given and read
+as before:
+
+```python
+import lattiflow as lf
+
+Re = 100.0                      # Reynolds number = U D / viscosity, with U = D = 1 below
+
+sim = lf.Simulation(
+    x=(-5, 15), y=(-2.5, 2.5),  # domain: (min, max) along each axis
+    ref_length=1.0, cells=10,   # 10 cells across the diameter on the coarsest level
+    ref_velocity=1.0,
+    viscosity=1.0 / Re,
+    periodic=(False, False),
+    refine=[((-1.5, -1.5), (12.0, 1.5), 1),    # (lower corner, upper corner, level): the wake
+            ((-1.0, -1.0), (1.5, 1.0), 2)])    # level 2 around the cylinder
+sim.set_boundary("x-", "velocity", velocity=(1.0, 0.0))    # inlet
+sim.set_boundary("x+", "pressure", pressure=0.0)           # outlet
+sim.set_velocity((1.0, 0.05))
+cylinder = sim.add_geometry(lf.circle(centre=(0.0, 0.0), radius=0.5))
+print(sim)                    # one line per level: cell size, time step, relaxation time, region
+
+sim.run(time=20.0)
+drag, lift = sim.force(cylinder)                           # per unit length of cylinder
+print(f"t = {sim.time:.1f}: drag coefficient {2 * drag:.3f}, lift coefficient {2 * lift:+.3f}")
+u = sim.velocity()            # on the uniform grid of the finest level
+x, y = sim.coordinates()      # the cell centres of that grid
+u0 = sim.velocity(level=0)    # on the grid of `cells`
+print(u.shape, x.shape, y.shape, u0.shape, sim.cell_size())
+```
+
+```text
+lattiflow.Simulation(x=(-5, 15), y=(-2.5, 2.5) m, cells=(200, 50) on level 0, levels=3, Units(dx=0.1 m, dt=0.005 s, rho0=1 kg/m^3, tau=0.515, lattice velocity=0.05 (Mach 0.0866), Re=100), device='cpu')
+  refined grid: 3 level(s), 172 blocks of 16 x 16 cells, 44032 cells (the uniform grid of level 2 would have 212992)
+  level 0: cell size 0.1 m (10 cells across ref_length), time step 0.005 s, tau 0.515, 7168 cells
+  level 1: cell size 0.05 m (20 cells across ref_length), time step 0.0025 s, tau 0.53, 20480 cells within x=(-2.2, 12.2), y=(-2.5, 2.5) m
+  level 2: cell size 0.025 m (40 cells across ref_length), time step 0.00125 s, tau 0.56, 16384 cells within x=(-1.4, 1.8), y=(-1.6, 1.6) m
+  boundary layers added outside the domain to fill whole blocks (level-0 cells; they hold no fluid): x: 3 below, 3 above; y: 6 below, 6 above
+t = 20.0: drag coefficient 1.757, lift coefficient -0.339
+(2, 800, 200) (800,) (200,) (2, 200, 50) 0.025
+```
+
+The cylinder has 40 cells across its diameter here, on 44 032 cells; the
+uniform grid with 40 cells per diameter has 162 004. The cylinder must lie
+inside one level, with a margin of two of its cells. The
+[grid refinement guide](../user-guide/grid-refinement.md) explains the
+blocks and lists what a refined grid does not have yet.
 
 ## The lower level: lattice units
 
@@ -44,9 +107,9 @@ velocities in cells per time step. Everything the library can do is reached
 through `Solver`; the same kind of flow set up on it directly:
 
 ```python
-import numpy as np, lattiflow
+import numpy as np, lattiflow as lf
 
-sim = lattiflow.Solver((800, 200), tau=0.572, device="gpu", precision="single")
+sim = lf.Solver((800, 200), tau=0.572, device="gpu", precision="single")
 wall   = sim.add_boundary("wall")
 inlet  = sim.add_boundary("velocity", velocity=(0.06, 0))
 outlet = sim.add_boundary("pressure", density=1.0)
@@ -71,20 +134,24 @@ This needs the Python package: [Installation](installation.md) sets it up.
 ## Using it from Python
 
 ```python
-import lattiflow
+import numpy as np
+import lattiflow as lf
 
-lattiflow.initialize(num_threads=8)    # optional; starts automatically otherwise
+lf.initialize(num_threads=8)           # optional; starts automatically otherwise
 
-sim = lattiflow.Solver((256, 256, 128),           # 3D -> D3Q19 by default
-                       lattice="D3Q19",           # or "D3Q27"; 2D shapes use "D2Q9"
-                       tau=0.6, device="gpu",     # "cpu", "gpu" or "auto"
-                       precision="single")        # or "double"
+sim = lf.Solver((256, 256, 128),                  # 3D -> D3Q19 by default
+                lattice="D3Q19",                  # or "D3Q27"; 2D shapes use "D2Q9"
+                tau=0.6, device="gpu",            # "cpu", "gpu" or "auto"
+                precision="single")               # or "double"
 
 sim.set_uniform(rho=1.0, u=(0.02, 0, 0))      # or sim.set_fields(rho, u) with arrays
 wall = sim.add_boundary("wall")               # no-slip; velocity=(...) -> moving wall
 inlet = sim.add_boundary("velocity", velocity=(0.05, 0, 0))
 outlet = sim.add_boundary("pressure", density=1.0)
-sim.geometry = ids                            # uint8 array, shape sim.shape, 0 = fluid
+ids = np.zeros(sim.shape, np.uint8)           # one number per cell, 0 = fluid
+ids[0], ids[-1] = inlet, outlet               # planes x = 0 and x = nx - 1
+ids[:, 0] = ids[:, -1] = wall                 # planes y = 0 and y = ny - 1
+sim.geometry = ids
 sim.body_force = (1e-6, 0, 0)                 # optional
 
 sim.run(1000)
@@ -111,18 +178,20 @@ cool = sim.add_boundary("wall", scalar=0.0, scalar_bc="robin", scalar_transfer=0
 Collision operator (both solvers; the default is BGK, unchanged):
 
 ```python
-sim = lattiflow.Solver((400, 100), tau=0.8,
-                       collision="trt",      # "bgk" (default), "trt", "mrt" (D2Q9 / D3Q19) or "hrr"
-                       trt_lambda=3/16,      # TRT magic parameter: walls exactly half-way for any tau
-                       smagorinsky=0.15)     # Smagorinsky LES constant Cs; 0 = off (default)
+sim = lf.Solver((400, 100), tau=0.8,
+                collision="trt",             # "bgk" (default), "trt", "mrt" (D2Q9 / D3Q19) or "hrr"
+                trt_lambda=3/16,             # TRT magic parameter: walls exactly half-way for any tau
+                smagorinsky=0.15)            # Smagorinsky LES constant Cs; 0 = off (default)
 # collision="hrr", hrr_sigma=0.995: hybrid recursive regularized BGK (no LES)
 ```
 Which one to use, and why: [docs/collision-guide.md](../collision-guide.md).
 
 - Arrays come back as fresh NumPy arrays. Each call computes the field into a new
   device array (a pass over the populations), copies it once to the host and
-  hands that buffer to NumPy without a further copy; to read fields often, use
-  `device_array()` or probes (below).
+  hands that buffer to NumPy without a further copy. On a GPU one call costs as
+  much as tens of time steps (21 steps for `velocity()` on a 2048² grid, [GPU guide,
+  section 5.1](../gpu-guide.md)); to read fields often, use `device_array()` or
+  probes (below).
 - `run()` releases the GIL, so other Python threads keep working meanwhile.
 - `lattiflow.gpu_available()` tells whether the build has a GPU backend (false in
   the CPU-only build).
@@ -142,9 +211,9 @@ on a GPU) through DLPack, for CuPy, PyTorch or NumPy, without a copy.
 
 ```python
 import numpy as np
-import lattiflow
+import lattiflow as lf
 
-sim = lattiflow.Solver((128, 64), tau=0.6)
+sim = lf.Solver((128, 64), tau=0.6)
 sim.set_uniform(1.0, u=(0.05, 0.0))
 wall = sim.add_boundary("wall")
 x, y = np.indices(sim.shape)

@@ -42,7 +42,7 @@ jobs:
           # The Python 3.12 wheel uses the stable ABI and serves 3.12 and newer.
           CIBW_BUILD: "cp310-manylinux_x86_64 cp311-manylinux_x86_64 cp312-manylinux_x86_64"
           CIBW_MANYLINUX_X86_64_IMAGE: manylinux_2_28
-          CIBW_TEST_REQUIRES: pytest scipy
+          CIBW_TEST_REQUIRES: pytest scipy matplotlib
           CIBW_TEST_COMMAND: pytest -q -p no:cacheprovider {project}/python/tests
       - uses: actions/upload-artifact@v4
         with:
@@ -59,7 +59,7 @@ jobs:
       - uses: pypa/cibuildwheel@v4.4.0
         env:
           CIBW_BUILD: "cp312-win_amd64"
-          CIBW_TEST_REQUIRES: pytest scipy
+          CIBW_TEST_REQUIRES: pytest scipy matplotlib
           CIBW_TEST_COMMAND: pytest -q -p no:cacheprovider {project}/python/tests
       - uses: actions/upload-artifact@v4
         with:

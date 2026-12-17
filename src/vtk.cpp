@@ -45,6 +45,33 @@ std::vector<char> to_vtk_order(const std::vector<In>& src, int components, int n
   return bytes;
 }
 
+// A derived field by name (derived(), shape (comps..., nx, ny, nz)): 2D vectors are
+// padded to 3 components and 2 x 2 tensors to 3 x 3, as ParaView expects.
+template <class Real>
+Array derived_array(const std::string& name, const FieldData& d, int dim) {
+  const std::size_t r = d.shape.size() - 3;
+  const int nx = int(d.shape[r]), ny = int(d.shape[r + 1]), nz = int(d.shape[r + 2]);
+  const std::size_t n = std::size_t(nx) * ny * nz;
+  std::int64_t comps = 1;
+  for (std::size_t k = 0; k < r; ++k) comps *= d.shape[k];
+  const bool vec = d.shape.size() == 4 && comps == dim && dim == 2;
+  const bool ten = d.shape.size() == 5 && comps == dim * dim && dim == 2;
+  const int out = vec ? 3 : (ten ? 9 : int(comps));
+  std::string label = name;
+  std::replace(label.begin(), label.end(), ':', '_');
+  return {label, sizeof(Real) == 4 ? "Float32" : "Float64", out,
+          to_vtk_order<Real>(d.values, out, nx, ny, nz, n,
+                             [n, vec, ten](const auto& v, std::size_t s, int c) {
+                               int k = c;
+                               if (vec && c > 1) return 0.0;
+                               if (ten) {
+                                 if (c / 3 > 1 || c % 3 > 1) return 0.0;
+                                 k = (c / 3) * 2 + c % 3;
+                               }
+                               return v[std::size_t(k) * n + s];
+                             })};
+}
+
 template <class Real>
 std::vector<Array> collect(const Solver& solver, const VtkOptions& opt) {
   const auto [nx, ny, nz] = solver.shape();
@@ -89,29 +116,8 @@ std::vector<Array> collect(const Solver& solver, const VtkOptions& opt) {
                           ids, 1, nx, ny, nz, n,
                           [](const auto& v, std::size_t s, int) { return v[s]; })});
   }
-  // Derived fields by name (Solver::derived): 2D vectors are padded to 3
-  // components and 2 x 2 tensors to 3 x 3, as ParaView expects.
-  for (const std::string& name : opt.extra) {
-    const FieldData d = solver.derived("value", name);
-    std::int64_t comps = 1;
-    for (std::size_t k = 0; k + 3 < d.shape.size(); ++k) comps *= d.shape[k];
-    const bool vec = d.shape.size() == 4 && comps == dim && dim == 2;
-    const bool ten = d.shape.size() == 5 && comps == dim * dim && dim == 2;
-    const int out = vec ? 3 : (ten ? 9 : int(comps));
-    std::string label = name;
-    std::replace(label.begin(), label.end(), ':', '_');
-    arrays.push_back({label, type, out,
-                      to_vtk_order<Real>(d.values, out, nx, ny, nz, n,
-                                         [n, vec, ten](const auto& v, std::size_t s, int c) {
-                                           int k = c;
-                                           if (vec && c > 1) return 0.0;
-                                           if (ten) {
-                                             if (c / 3 > 1 || c % 3 > 1) return 0.0;
-                                             k = (c / 3) * 2 + c % 3;
-                                           }
-                                           return v[std::size_t(k) * n + s];
-                                         })});
-  }
+  for (const std::string& name : opt.extra)
+    arrays.push_back(derived_array<Real>(name, solver.derived("value", name), dim));
   return arrays;
 }
 
@@ -192,6 +198,27 @@ void write_image(const std::string& path, const std::vector<Array>& arrays,
   write_atomically(path, h.str(), arrays, "\n  </AppendedData>\n</VTKFile>\n");
 }
 
+// The cells of `box` of a field on the uniform grid of its level; 0 in the cells
+// that another level owns, as level_values().
+FieldData cut(const FieldData& d, const LevelBox& box) {
+  const std::size_t r = d.shape.size() - 3;
+  const std::int64_t ny = d.shape[r + 1], nz = d.shape[r + 2], n = d.shape[r] * ny * nz;
+  FieldData out;
+  out.shape = d.shape;
+  for (int a = 0; a < 3; ++a) out.shape[r + a] = box.n[a];
+  for (std::int64_t first = 0; first < std::int64_t(d.values.size()); first += n) {
+    std::size_t s = 0;
+    for (int x = 0; x < box.n[0]; ++x)
+      for (int y = 0; y < box.n[1]; ++y)
+        for (int z = 0; z < box.n[2]; ++z, ++s)
+          out.values.push_back(
+              box.owned[s] ? d.values[std::size_t(
+                                 first + ((box.lo[0] + x) * ny + box.lo[1] + y) * nz + box.lo[2] + z)]
+                           : 0.0);
+  }
+  return out;
+}
+
 // Cell data of one level of a refined solver on its bounding box. Cells owned
 // by another level carry vtkGhostType = 32 (HIDDENCELL), so ParaView shows
 // each region at its own resolution.
@@ -234,6 +261,8 @@ std::vector<Array> collect_level(const RefinedSolver& solver, int L, const Level
                       to_vtk_order<std::uint8_t>(
                           solver.level_values(L, RefinedSolver::kCellId), 1, nx, ny, nz, n,
                           [](const auto& v, std::size_t s, int) { return v[s]; })});
+  for (const std::string& name : opt.extra)
+    arrays.push_back(derived_array<Real>(name, cut(solver.derived("value", L, name), box), dim));
   arrays.push_back({"level", "UInt8", 1,
                     to_vtk_order<std::uint8_t>(box.owned, 1, nx, ny, nz, n,
                                                [L](const auto&, std::size_t, int) { return L; })});
@@ -277,6 +306,7 @@ std::string write_vtk(const RefinedSolver& solver, const std::string& path_in,
     << "  <vtkMultiBlockDataSet>\n";
   for (int L = 0; L < solver.num_levels(); ++L) {
     const LevelBox box = solver.level_box(L);
+    if (box.owned.empty()) continue;  // no block of this level
     const std::vector<Array> arrays = opt.single_precision
                                           ? collect_level<float>(solver, L, box, opt)
                                           : collect_level<double>(solver, L, box, opt);

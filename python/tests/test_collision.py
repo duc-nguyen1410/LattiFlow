@@ -89,8 +89,8 @@ def test_hrr_properties_and_errors():
     assert (s.collision, s.hrr_sigma) == ("hrr", 0.995)
     t = lattiflow.Solver((8, 8, 8), device="cpu", collision="HRR", hrr_sigma=0.98)
     assert t.hrr_sigma == 0.98
-    with pytest.raises(ValueError):  # not validated across level interfaces
-        lattiflow.RefinedSolver((32, 32), device="cpu", collision="hrr")
+    r = lattiflow.RefinedSolver((32, 32), device="cpu", collision="hrr")
+    assert (r.collision, r.hrr_sigma) == ("hrr", 0.995)
     for kw in ({"hrr_sigma": 1.2}, {"hrr_sigma": -0.1}, {"smagorinsky": 0.1}):
         with pytest.raises(ValueError):
             lattiflow.Solver((8, 8), device="cpu", collision="hrr", **kw)

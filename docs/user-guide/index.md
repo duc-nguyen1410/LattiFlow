@@ -1,6 +1,9 @@
 # User guide
 
-[Features at a glance](features.md) lists what Lattiflow does in one page.
+Start with [Equations and their terms](equations.md): every term of the equations
+(forces, buoyancy, rotation, drag, sources, backgrounds, sponges), the boundary
+conditions, and the call that adds each. [Features at a glance](features.md) lists
+what Lattiflow does in one page.
 
 ## Usage by feature
 
@@ -8,6 +11,7 @@ Short pages: the calls, their options and the accuracy to expect.
 
 | Page | Covers |
 |---|---|
+| [Equations and their terms](equations.md) | each term of your equations and the call that adds it; boundary and initial conditions |
 | [Features at a glance](features.md) | highlights, the feature table, the method in one paragraph |
 | [Scalars and buoyancy](scalars.md) | `add_scalar`, scalar boundaries, Boussinesq buoyancy, notes on accuracy |
 | [Bodies](bodies.md) | `add_geometry` for STL files and polygons, force and torque, moving bodies (IBM), spring-mounted bodies |
@@ -36,7 +40,7 @@ fresh clone.
 | [Scalars, buoyancy and porous media](../scalar-porous-guide.md) | advection–diffusion, Boussinesq convection, Brinkman–Forchheimer zones |
 | [Scalar source terms and sponge layers](../source-sponge-guide.md) | sources in the scalar equation (background gradients, stratified flow in perturbation form), absorbing layers with constant or profile targets |
 | [Two-phase flow](../multiphase-guide.md) | conservative phase field and its hydrodynamics ([validation scripts](../multiphase/README.md)) |
-| [Immersed bodies on refined grids](../refined-ibm-guide.md) | IBM bodies with prescribed motion on the block-refined solver |
+| [Immersed bodies on refined grids](../refined-ibm-guide.md) | IBM bodies with prescribed motion or on springs on the block-refined solver |
 | [Vortex-induced vibration](../viv/README.md) | data and script behind the sweep of a spring-mounted cylinder |
 | [Post-processing](../post-guide.md) | derivatives, vortex criteria, statistics, spectra, probes, VTK |
 | [Plotting](../viz-guide.md) | Matplotlib helpers: speed, vorticity, streamlines, scalars, convergence, animation |
@@ -51,6 +55,7 @@ experimental is on the [feature status](../feature-status.md) page.
 :caption: Usage by feature
 :maxdepth: 1
 
+Equations and their terms <equations>
 Features at a glance <features>
 Scalars and buoyancy <scalars>
 Bodies <bodies>

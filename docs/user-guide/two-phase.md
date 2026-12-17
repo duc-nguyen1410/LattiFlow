@@ -1,5 +1,14 @@
 # Two-phase flow in brief
 
+```{image} two_phase_map.png
+:alt: The phase-field equation, the momentum equation and a drop between two walls, with a box at each term that names the call of Solver that sets it
+:width: 100%
+:target: ../_images/two_phase_map.png
+```
+
+*The two equations and the calls of `Solver` that set each term. `add_phase_field`
+is one call that takes all its parameters together.*
+
 Two immiscible fluids, light and heavy, on the regular `Solver`: a
 conservative phase field φ (0 light, 1 heavy) tracks the interface
 (conservative Allen–Cahn equation) and a velocity-based hydrodynamic
@@ -13,9 +22,9 @@ surrounding fluid.
 
 ```python
 import numpy as np
-import lattiflow
+import lattiflow as lf
 
-sim = lattiflow.Solver((128, 128), device="cpu", precision="double")
+sim = lf.Solver((128, 128), device="cpu", precision="double")
 sim.add_phase_field(rho_light=1.0, rho_heavy=1000.0, nu_light=0.1, nu_heavy=0.1,
                     sigma=1e-3, width=4.0, mobility=0.02)
 x, y = np.indices(sim.shape) + 0.5 - 64
@@ -29,7 +38,8 @@ print(p[64, 64] - p[2, 2], "vs sigma / R =", 1e-3 / 20)   # 4.96e-05 vs 5e-05
 fields. With gravity, pass the hydrostatic pressure to
 `set_phase(phi, pressure=...)` so the run does not start with sound waves.
 [`examples/rayleigh_taylor.py`](../../examples/rayleigh_taylor.py) runs the
-single-mode Rayleigh–Taylor instability (At = 0.5, about 20 s on a GPU).
+single-mode Rayleigh–Taylor instability (At = 0.5; with `--width 128 --time 4`
+about 20 s on a GPU).
 
 Parameters: interface width W = 4–5 cells, mobility 0.01–0.05, both kinematic
 viscosities ≥ 0.005 and interface velocities well below 0.1. Walls (also

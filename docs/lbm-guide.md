@@ -11,7 +11,7 @@ from a script in [`docs/lbm/`](lbm/) that you can rerun.
 
 Shorter versions of this material: [methods §1–§5](methods.md#1-the-lattice-boltzmann-method)
 and the pages of [docs/algorithms/](algorithms/README.md). The collision
-operators beyond BGK (TRT, MRT, LES) have their own guide,
+operators beyond BGK (TRT, MRT, LES, HRR) have their own guide,
 [collision-guide.md](collision-guide.md).
 
 **Contents**
@@ -341,7 +341,8 @@ traffic per cell update. The kernel is memory-bound (§8.1), so D3Q19 is
 about 1.4 times faster for the same grid (measured: 1269 vs 897 MLUPS at
 128³ in single precision). That is why the Python `Solver` uses
 D3Q19 for 3D shapes unless you pass `lattice="D3Q27"`. (The C++ `Config`
-default is D2Q9: set `cfg.lattice` for 3D.)
+does the same: `Lattice::Auto` is D2Q9 for `nz = 1` and D3Q19 otherwise; set
+`cfg.lattice` for D3Q27.)
 
 D3Q27 has more of the higher-order moments right (the $c_x^2c_y^2c_z^2$
 family above). That matters for under-resolved turbulence and for some
@@ -572,7 +573,7 @@ $(\sum_i\mathbf c_i f_i^* - \mathbf F/2)/\rho$ to round-off.
 The choice is made per `run()` call. A force switches to the general kernel
 even on a periodic grid. With `collision="bgk"` (the default) the kernel
 calls `collide()` directly (tag `BgkOnly`); TRT, MRT and LES go through
-`CollisionModel` (collision guide).
+`CollisionModel`, HRR has its own kernel (collision guide).
 
 ### 4.5 Memory layout
 
@@ -756,7 +757,7 @@ limits of its own:
 - **Relaxation time.** $\tau = \tfrac12 + 3\nu_{lat}$ with
   $\nu_{lat} = \nu\Delta t/\Delta x^2$. BGK becomes unstable when τ gets
   close to ½ and the flow is under-resolved (the margin depends on the
-  velocity and the grid; collision guide §6). Large τ (≳ 2) is stable but
+  velocity and the grid; collision guide §7). Large τ (≳ 2) is stable but
   moves bounce-back walls (§9.2). A comfortable range is 0.51–1.5.
 
 The recipe: pick the resolution (how many cells across the smallest feature
@@ -881,7 +882,8 @@ result is second order in time and free of the spurious terms.
 - `collide()` in `collision.hpp` adds $(1 - \omega/2) F_i$.
 - `velocity()` in `moments.hpp` adds $\mathbf F/2$, (3.3).
 - `Forcing::at()` in `forcing.hpp` assembles $\mathbf F$ at each cell: the
-  uniform `body_force`, the Boussinesq buoyancy of the scalars, the IBM force.
+  uniform `body_force`, the Boussinesq buoyancy of the scalars, the force per cell and the
+  IBM force. The sponge force depends on $\mathbf u$ and is added separately.
 
 The momentum balance of one collision, from (7.2) and (3.3):
 
@@ -1190,10 +1192,10 @@ $x_0 \pm c_s t$.*
 
 ```python
 import numpy as np
-import lattiflow
+import lattiflow as lf
 
 # 2D, D2Q9 (the default for 2D shapes), tau sets the viscosity
-sim = lattiflow.Solver((64, 64), tau=0.8)          # device="auto", precision="double"
+sim = lf.Solver((64, 64), tau=0.8)                 # device="auto", precision="double"
 print(sim.lattice, sim.device, sim.viscosity)      # D2Q9 gpu 0.1 (= (tau - 1/2)/3)
 
 # initial state: equilibrium of given fields (stored as post-collision f*)
@@ -1210,14 +1212,14 @@ p = sim.pressure()                                   # rho / 3 (single phase)
 f = sim.populations()                                # (64, 64, 9), post-collision f*
 
 # 3D: D3Q19 by default, or choose the set and the precision
-sim3 = lattiflow.Solver((128, 64, 64), lattice="D3Q27", tau=0.6, precision="single")
+sim3 = lf.Solver((128, 64, 64), lattice="D3Q27", tau=0.6, precision="single")
 sim3.body_force = (1e-6, 0.0, 0.0)                   # Guo forcing
 print(sim3.memory_bytes / 2**30, "GiB")
 ```
 
 For complete, short programs see [`taylor_green.py`](lbm/taylor_green.py)
 (a periodic flow) and [`poiseuille.py`](lbm/poiseuille.py) (walls and a body
-force, the channel of §6.3).
+force, the channel of §9.2).
 
 ### 10.2 C++
 
@@ -1226,7 +1228,7 @@ Taylor–Green decay, from C++:
 
 ```cpp
 lattiflow::ScopeGuard kokkos(argc, argv);   // start Kokkos first (stops at exit)
-lattiflow::Config cfg;            // lattice D2Q9, double precision by default
+lattiflow::Config cfg;            // nz = 1: lattice D2Q9; double precision by default
 cfg.nx = N;
 cfg.ny = N;
 cfg.tau = tau;
@@ -1265,7 +1267,7 @@ tau = 1.0  steps =   311  nu measured = 0.166795  cs^2 (tau - 1/2) = 0.166667  c
   Check `np.abs(sim.velocity()).max()` during the run; keep it ≲ 0.1.
 - **τ close to ½ blows up.** BGK with τ = 0.51 runs a smooth vortex fine
   (§9.1) but not an under-resolved shear layer. Refine, lower $u_{lat}$, or
-  add LES (collision guide §6).
+  add LES (collision guide §5).
 - **Results change with τ at a fixed grid, near walls.** That is the
   τ-dependent wall position of bounce-back (§9.2). Use TRT with Λ = 3/16.
 - **Velocity with a force.** All velocities Lattiflow reports include

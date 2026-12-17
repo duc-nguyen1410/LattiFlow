@@ -20,6 +20,7 @@ public C++ API (no Kokkos)      include/lattiflow/lattiflow.hpp           Solver
                                 include/lattiflow/vtk.hpp                 VTK output
    │
 library (compiled once)         src/lattiflow.cpp                         Kokkos start/stop, make_solver()
+                                src/uniform_<lattice>.cpp                 uniform kernels, one file per lattice
                                 src/refined*.cpp                          make_refined_solver()
                                 src/geometry.cpp                          STL, rasterisation
                                 src/vtk.cpp                               file writers
@@ -77,8 +78,8 @@ CUDA compiler.
 4. **`include/lattiflow/detail/solver_impl.hpp`**: `KokkosSolver`, the class
    behind `lattiflow::Solver`. Start at `run()` and `run_steps()` (the time
    loop); the rest are setters and getters.
-5. **`src/lattiflow.cpp`**: how `make_solver()` picks the lattice, device and
-   precision (one template instantiation per combination).
+5. **`src/lattiflow.cpp`**: how `make_solver()` picks the lattice; `src/uniform_impl.hpp`
+   picks the device and precision (one template instantiation per combination).
 6. Then, depending on interest: `src/geometry.cpp` + the `add_body()` part of
    `KokkosSolver` (bodies, methods §10–12), `ibm.hpp` (methods §13),
    `spring.hpp` (spring-mounted bodies, methods §13.1),
@@ -95,7 +96,10 @@ CUDA compiler.
    | `level_coupling.hpp` | `rebuild()`, `HaloFill`: coarse ↔ fine | [level_coupling.md](algorithms/level_coupling.md) |
    | `refined_step.hpp` | `BlockStreamCollide`: `flow_cell()` on every block cell | [refined_step.md](algorithms/refined_step.md) |
    | `refined_output.hpp` | `block_cell_values()`: ρ, u, C of a block cell | [refined_output.md](algorithms/refined_output.md) |
+   | `refined_force.hpp` | `BlockMomentumExchange`: force and torque on a bounce-back wall, one level | [momentum_exchange.md](algorithms/momentum_exchange.md) |
    | `refined_ibm.hpp` | `RefinedIbm`: immersed bodies on one level (block lookup, `BlockIbmMoments`, force sums in level-0 units, placement checks) | [refined_ibm.md](algorithms/refined_ibm.md), [refined-ibm-guide.md](refined-ibm-guide.md) |
+   | `refined_links.hpp` | interpolated walls of resting bodies, one level | [refined_step.md](algorithms/refined_step.md#curved-walls) |
+   | `refined_post.hpp` | derived fields, reductions and averages on one level | [refined_output.md](algorithms/refined_output.md) |
    | `refined_impl.hpp` | `RefinedKokkosSolver`: setup, `step_level()` = `fill_halos()` + `stream_collide()` + `store_moments()`, output | [refinement.md](algorithms/refinement.md) |
 
 ## 3. What happens in one time step (regular solver)
@@ -108,7 +112,7 @@ CUDA compiler.
    ```cpp
    for (int step = 0; step < steps; ++step) {
      if (!ibm_.empty()) ibm_forcing(F);    // IBM force field (methods §13)
-     stream_collide<General, Scalars>(F);  // StreamCollide over all cells
+     stream_collide<General, Scalars, Sources>(F, model);  // StreamCollide over all cells
      swap_buffers();                       // f_ <-> f_next_
      if (!ibm_.empty()) ibm_move();        // move the markers (spring-mounted
                                            // bodies: dynamics first, §13.1)
@@ -208,7 +212,7 @@ feature is used.
 | source terms, sponge layers | `tests/test_source_sponge.cpp` | `test_source_sponge.py` | `examples/lee_waves.py` |
 | bodies (bounce-back) | `tests/test_geometry.cpp` | `test_geometry.py` | |
 | immersed boundary | `tests/test_ibm.cpp` | `test_ibm.py` | |
-| spring-mounted bodies (FSI) | `tests/test_ibm.cpp` (5, 6) | `test_ibm.py` | `examples/viv_cylinder.py` |
+| spring-mounted bodies (FSI) | `tests/test_ibm.cpp` (5, 6), `test_refined_ibm.cpp` | `test_ibm.py`, `test_refined_ibm.py` | `examples/viv_cylinder.py` |
 | refinement | `tests/test_refined.cpp`, `test_refined_3d.cpp` | `test_refined.py` | `examples/cylinder_refined.py` |
 | immersed bodies on refined grids | `tests/test_refined_ibm.cpp` | `test_refined_ibm.py` | `examples/cylinder_refined_ibm.py`, `docs/refined_ibm/` |
 | VTK output | | `test_vtk.py` | |
@@ -240,5 +244,5 @@ feature is used.
   interpolated into the ghost cells before the gradient pass, since
   $\nabla\phi$ and $\nabla^2\phi$ read one neighbour beyond the step stencil.
 - **A new lattice:** add a struct to `stencils.hpp` (the `static_assert`
-  checks it) and an instantiation in `src/lattiflow.cpp`.
+  checks it) and an instantiation like `src/uniform_d3q19.cpp`.
 - Always add a validation test against an exact solution or a benchmark.

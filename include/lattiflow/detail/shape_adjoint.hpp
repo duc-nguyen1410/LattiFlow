@@ -280,7 +280,7 @@ class ShapeEngine {
         const double sh = res.mass_mode ? m_new : 0.0;
         const double diff = Adj::max_diff(fl, lam2, lam, d), size = Adj::max_diff(fl, lam2, DView(), sh);
         if (res.mass_mode) Adj::shift(fl, lam2, -m_new);
-        res.residual = size > 0 ? diff / size : 0.0;
+        res.residual = size == 0 ? 0.0 : diff / size;
         std::swap(lam, lam2);
         if (res.residual <= opt.tolerance) {
           res.converged = true;

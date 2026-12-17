@@ -2,8 +2,7 @@
 // criteria built on the velocity gradient (docs/algorithms/derivatives.md).
 //
 // Every function acts on plain views plus a cell-id view (the fluid mask), so
-// any solver can call them on its own grid (the block-refined solver later per
-// level). Fields are double, C order on every backend:
+// any solver can call them on its own grid (the block-refined solver per level). Fields are double, C order on every backend:
 //   Field (c, x, y, z): c components (1 scalar, dim vector, dim*dim tensor).
 // A cell is fluid unless is_boundary(id) (porous cells are fluid). Outputs are
 // 0 on non-fluid cells.
@@ -445,8 +444,8 @@ void omega_ratio(const Field& parts, int num, const Flags& flags, const Field& o
 
 // ---- wall shear stress and stream function ------------------------------------
 
-// Wall shear stress at fluid cells next to a wall (a boundary cell other than
-// a pressure outlet) along a grid axis: for each such face with inward normal
+// Wall shear stress at fluid cells next to a wall (a no-slip wall or a
+// velocity boundary; slip walls and outlets give 0) along a grid axis: for each such face with inward normal
 // n = -s e_a, the wall-normal derivative extrapolated to the wall (half a cell
 // behind the cell centre) from the fluid cells 0, 1, 2 along n,
 //   du/dn|wall = (-2 u0 + 3 u1 - u2) / dx   (exact for quadratic u; first
@@ -613,7 +612,7 @@ void strain_rate_moments(const FView& f, const FlagView& flags, const TableView&
           fx = F[0], fy = F[1], fz = F[2];
           inv_eps = Real(1) / e.porosity;
         } else {
-          if (sig > Real(0)) sponge_force(sig, ut, rho, jx, jy, jz, fx, fy, fz);
+          if (sig > Real(0)) sponge_force(sig, forcing.w, ut, rho, jx, jy, jz, fx, fy, fz);
           velocity(rho, jx, jy, jz, fx, fy, fz, ux, uy, uz);
         }
         Real eq[S::Q], F[S::Q];

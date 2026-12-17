@@ -6,8 +6,9 @@
 //     bounce-back vs plain (staircase) bounce-back.
 //  2. Stokes flow through a simple cubic array of spheres (sphere from an STL
 //     file written and read back): the momentum-exchange drag equals the
-//     driving body force, and the drag factor K = F / (6 pi mu a U) matches
-//     the dilute expansion of Sangani & Acrivos (1982).
+//     driving body force, and the drag factor K = F / (6 pi mu a U), F the
+//     body force times the volume of the whole cell, matches the dilute
+//     expansion of Sangani & Acrivos (1982).
 #include <cmath>
 #include <cstdio>
 #include <memory>
@@ -80,8 +81,8 @@ void schafer_turek(Device d, WallMethod method, double tol_cd) {
 void sphere_array(Device d, Lattice l) {
   constexpr int N = 48;
   // With BGK the effective wall position of bounce-back drifts with tau
-  // (K is 0.7 % low at tau = 0.6, 2.7 % at tau = 1.0, independent of the
-  // resolution); a two-relaxation-time collision would remove that.
+  // (for this radius K is 1.3 % high at tau = 0.6, 0.7 % low at tau = 1.0);
+  // with a radius of 12 cells the errors are +0.6 % and -0.4 %.
   constexpr double a = 8.0, tau = 0.6, nu = (tau - 0.5) / 3, G = 1e-7;
   // a sphere written to STL and read back (tests the STL round trip too)
   const std::string stl = "test_sphere.stl";
@@ -114,7 +115,10 @@ void sphere_array(Device d, Lattice l) {
   const double c = 4.0 / 3.0 * M_PI * a * a * a / (double(N) * N * N);
   const double K_sa = 1.0 / (1 - 1.7601 * std::cbrt(c) + c - 1.5593 * c * c +
                              3.9799 * std::pow(c, 8.0 / 3.0) - 3.0734 * std::pow(c, 10.0 / 3.0));
-  const double K = F[0] / (6 * M_PI * nu * a * U);
+  // The drag of the formula balances the mean pressure gradient (here G) over
+  // the whole cell, sphere included; G acts on the fluid only, so the force on
+  // the surface lacks G times the volume of the sphere.
+  const double K = (F[0] + G * c * N * N * N) / (6 * M_PI * nu * a * U);
   std::printf("Sphere array (%s, a = %g, solid fraction %.4f): K = %.4f (Sangani-Acrivos %.4f)\n",
               lattiflow::to_string(l).c_str(), a, c, K, K_sa);
   check(std::abs(F[0] / balance - 1) < 1e-2, "|F_drag / body force - 1| = %.2e",

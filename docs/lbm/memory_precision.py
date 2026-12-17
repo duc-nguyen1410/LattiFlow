@@ -13,7 +13,7 @@
 """
 import argparse
 
-import lattiflow
+import lattiflow as lf
 from taylor_green import run
 
 p = argparse.ArgumentParser()
@@ -23,7 +23,7 @@ args = p.parse_args()
 print("1. Memory (bytes): Solver.memory_bytes vs 2 * cells * Q * bytes + cells")
 for lattice, shape, Q in (("D2Q9", (64, 32), 9), ("D3Q19", (16, 8, 4), 19), ("D3Q27", (16, 8, 4), 27)):
     for prec, b in (("double", 8), ("single", 4)):
-        sim = lattiflow.Solver(shape, lattice=lattice, precision=prec, device=args.device)
+        sim = lf.Solver(shape, lattice=lattice, precision=prec, device=args.device)
         cells = sim.num_cells
         formula = 2 * cells * Q * b + cells
         big_cells, big_name = (4096 ** 2, "4096^2") if lattice == "D2Q9" else (256 ** 3, "256^3")

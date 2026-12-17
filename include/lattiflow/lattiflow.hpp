@@ -62,7 +62,7 @@ enum class Device { Auto, CPU, GPU };
 // returned as double.
 enum class Precision { Double, Single };
 // Collision operator of the flow (docs/methods.md §4.1). tau sets the shear
-// viscosity in all three.
+// viscosity in all four.
 //   BGK: single relaxation time (default).
 //   TRT: two relaxation times; the odd rate follows from trt_lambda. With
 //        Lambda = 3/16 bounce-back walls sit exactly half-way for every tau
@@ -134,6 +134,13 @@ enum class BoundaryType {
   // gradient (free-slip sides, open faces): behind no-slip walls mass piles
   // up without bound; use Pressure or Outflow there.
   ZeroGradient,
+  // Pressure / density outlet by non-equilibrium extrapolation (Guo, Zheng &
+  // Shi 2002): the outlet cell has the density `density`, and the velocity and
+  // the non-equilibrium part of its fluid neighbour along the normal. Stays
+  // stable at tau close to 1/2, where Pressure grows a cell-to-cell
+  // oscillation. The density holds at the centre of the outlet cell, half a
+  // cell behind the face where Pressure holds it.
+  PressureExtrapolated,
 };
 
 // Most scalars one solver can carry (e.g. temperature + salinity).
@@ -141,7 +148,7 @@ inline constexpr int kMaxScalars = 4;
 
 // What a boundary does to a scalar (see Solver::add_scalar).
 enum class ScalarBC {
-  Auto,      // Wall -> ZeroFlux, Velocity (inlet) -> Value, Pressure (outlet) -> Outflow
+  Auto,      // walls -> ZeroFlux, Velocity (inlet) -> Value, every outlet -> Outflow
   Value,     // fixed value `scalar_value` (Dirichlet; anti-bounce-back)
   ZeroFlux,  // no diffusive flux through it, e.g. an insulated wall (bounce-back)
   Outflow,   // zero normal gradient: lets the scalar leave with the flow
@@ -244,6 +251,9 @@ struct ScalarSource {
 //   F = -rate rho (u - u_target),   Q_s = -rate (C_s - C_target,s).
 // rate: per cell (nx, ny, nz), per time step, 0 <= rate < 2 (0 = no sponge
 // there; sponge_ramp() builds the usual layers); empty = no sponge.
+// directions: factor of the rate for each velocity component, 0 to 1, e.g.
+// {1, 0, 0} for a drag on u_x alone (a strong magnetic field along y). Not 1
+// everywhere: not with porous zones. The scalars are relaxed at the full rate.
 // A target is uniform, or a profile given per cell: velocity_field
 // (dim, nx, ny, nz) replaces `velocity`, scalar_fields[s] (nx, ny, nz) replaces
 // scalars[s]. A scalar is relaxed if it has a field or a value that is not
@@ -254,6 +264,10 @@ struct Sponge {
   std::vector<double> velocity_field;
   std::vector<double> scalars;
   std::vector<std::vector<double>> scalar_fields;
+  std::array<double, 3> directions{1.0, 1.0, 1.0};
+  // Adds -rate rho (rotation x (u - velocity)): the Coriolis force of the Coriolis
+  // parameter rate * rotation (2D: about z). Each component from -1 to 1.
+  std::array<double, 3> rotation{0.0, 0.0, 0.0};
 };
 
 // Rate field for Sponge::rate: layers next to the faces of the grid, 0 at the
@@ -284,7 +298,7 @@ struct PhaseField {
 Lattice parse_lattice(const std::string& name);
 Device parse_device(const std::string& name);
 Precision parse_precision(const std::string& name);  // "double"/"fp64", "single"/"float"/"fp32"
-Collision parse_collision(const std::string& name);  // "bgk", "trt", "mrt"
+Collision parse_collision(const std::string& name);  // "bgk", "trt", "mrt", "hrr"
 std::string to_string(Lattice lattice);
 std::string to_string(Device device);
 std::string to_string(Precision precision);
@@ -554,6 +568,13 @@ class Solver {
   // gradient or gravity. Velocities reported by velocity() include the
   // half-step force correction.
   virtual void set_body_force(double fx, double fy, double fz = 0.0) = 0;
+  // A steady body force per cell, added to the uniform one: dim*nx*ny*nz
+  // values (one component after the other, like set_fields()), the same Guo
+  // forcing (second order). A new call replaces it, an empty vector removes
+  // it. Set it before set_fields() / set_uniform(), like the uniform force.
+  // Not part of a checkpoint: set it again before load_checkpoint(). Not with
+  // a phase field or the adjoint (run() throws).
+  virtual void set_body_force_field(const std::vector<double>& f) = 0;
 
   // ---- scalars (temperature, salinity, concentration, dye) ----------------
   // add_scalar() adds an advection-diffusion equation dC/dt + u.grad C =
@@ -607,7 +628,9 @@ class Solver {
   //   - walls (Wall / Velocity boundaries, also moving) are supported, with
   //     a 90 degree contact angle; Pressure boundaries, porous zones, scalars,
   //     immersed or interpolated bodies, LES and probes are not;
-  //   - the flow uses Config::collision (BGK / TRT / MRT), phi uses BGK.
+  //   - the flow uses Config::collision (BGK / TRT / MRT), phi uses BGK;
+  //   - boundary_force(), nusselt() and the derived fields that need one viscosity
+  //     (dissipation, wall_shear_stress, strain_rate by moments) throw.
   // Changing the parameters later (calling it again) keeps the state.
   virtual void add_phase_field(const PhaseField& params) = 0;
   virtual bool has_phase_field() const = 0;
@@ -816,6 +839,7 @@ class Solver {
   // alpha = 0 is fluid, large alpha a solid: the design variable of topology
   // optimization. Once set, run() uses the Brinkman step; velocity() reports
   // u = (j* - F_b/2) / (rho (1 - alpha/2)), undefined where alpha = 2 exactly.
+  // It uses the alpha and tau set now: after a change they are right from the next step on.
   virtual void set_brinkman(const std::vector<double>& alpha) { no_adjoint("set_brinkman"); }
   virtual std::vector<double> brinkman() const { no_adjoint("brinkman"); return {}; }
   // J of the current (steady) state.

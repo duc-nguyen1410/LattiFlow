@@ -86,8 +86,8 @@ velocity $v$ and the last acceleration $a$. `step(F, dt, dx, Fh)` advances
 them by Newmark's average-acceleration rule under
 $F_h = F_{ibm} + m_f a^{n-1}$ (the enclosed-fluid term lagged one step) and
 returns the displacement of the step and $F_h$. It knows nothing about the grid,
-so the same code serves any IBM that gives a force and a time step (e.g. the
-finest level of a refined grid later).
+so the same code serves the [refined solver](refined_ibm.md#spring-mounted-bodies),
+where a body moves with the time step of its level.
 
 Per step, `spring_step()` (called first thing in `ibm_move()`, i.e. after
 stream–collide):
@@ -115,6 +115,3 @@ Equations, stability and references:
 - A spring-mounted body whose amplitude grows without bound: check
   $m^* = m / V_b$ (explicit coupling) and that the mass is per unit length
   in 2D (lattice units, density 1).
-
-*This file will be restructured in stage 2 of the code reorganisation; this
-page will follow it.*

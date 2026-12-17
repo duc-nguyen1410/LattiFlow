@@ -23,11 +23,67 @@ block of one level by one step of that level. It is the refined twin of
 | `omega` | $1/\tau_L$, $\tau_L = 2^L(\tau_0 - ½) + ½$ |
 | `fx, fy, fz` | uniform body force of the level, $2^{-L}$ × the level-0 force |
 | `lev` | $2^{-L}$, scales a porous zone's permeability |
-| `model` | `BgkOnly` (default BGK, the plain `collide()`) or `CollisionModel` (TRT / MRT / Smagorinsky, [collision.md](collision.md)) with the level's own `omega` |
+| `model` | `BgkOnly` (default BGK, the plain `collide()`), `CollisionModel` (TRT / MRT / Smagorinsky) or `HrrModel` ([collision.md](collision.md)) with the level's own `omega` |
 
 With `Scalars`, each cell also updates its scalars right after the flow:
 `pull_scalar()` (streaming + boundary links) and the BGK relaxation towards
 `scalar_feq()` ([scalar.md](scalar.md)) with the mass flux $\rho\mathbf{u}$.
+
+A last template parameter `Src` (default `NoBlockSources`) selects the kernel
+with a sponge layer and scalar source terms: `Src = BlockSources`
+(`refined_moments.hpp`) holds the regular solver's `Forcing` (sponge part) and
+`ScalarSources` on per-cell fields of the level, with the level's rates
+($2^{-L}$ × the level-0 rate, like the body force). The kernel passes the
+cell's `SpongeCell` to `flow_cell()` and gives a scalar with a source the
+collision of `ScalarSet::update_source()`. It is a separate instantiation, so
+the kernels without these features are the code they were
+([level_coupling.md](level_coupling.md), "Sponge layers and scalar sources").
+
+A Brinkman field (`set_brinkman`) uses the same kernel. The drag
+$-\alpha\rho\mathbf{u}$ is the force of a sponge layer with target velocity
+zero that relaxes no scalar, so $2^{-L}\alpha$ is stored in `Level::sponge` and
+the flag `brinkman_` keeps the two features apart. Unlike a sponge rate,
+$\alpha$ has no upper limit. With one level this is the regular solver's
+Brinkman step to round-off (`test_refined_state`).
+
+## Curved walls
+
+A resting body of `add_geometry()` (`WallMethod::Auto` or `Interpolated`) has
+interpolated bounce-back on every level, with the rule and the code of the
+regular solver: `interpolated_bb()` ([boundary.md](boundary.md)). The files are
+`refined_links.hpp` (host) and the member `links` of `BlockStreamCollide`,
+`StoreMoments` and `BlockMomentumExchange`.
+
+1. `rasterize_body()` places the body in cells of level $L$ (scale and offset
+   times $2^L$, exact in floating point) and calls `rasterize()`
+   ([geometry.md](geometry.md)) on a window around it. Level $L$ thus gets the
+   cells and fractions $q$ that a uniform grid as fine as level $L$ has.
+2. `mark_wall_bodies()` gives the cells inside their wall id, over the id of
+   the geometry function, so `refine_near` sees the body.
+3. `make_block_links()` stores the fractions as a row number per padded cell
+   and a table (row, direction), as `link_row_` / `link_q_` of the regular
+   solver. Without such a body both views are empty and every link is plain
+   bounce-back.
+
+$q$ is a fraction of a link of the level, and the rule uses populations of one
+time only, so no factor between levels enters. For $q < ½$ it reads
+$f^*_k(\mathbf{x} - \mathbf{c}_k)$ from the neighbour on the other side of the
+cell (`read_up()`).
+
+**The surface must lie inside one level.** A halo cell that faces another
+level has the id of that level's cell, which lies in another staircase of the
+same body, and the population from the other side of a cell next to the
+interface would be a rebuilt one. `make_block_links()` therefore refuses a
+body if a fluid cell with a link to it has a neighbour cell on another level,
+and names the place. `Refinement::near` leaves the two fine cells that this
+needs (`kNearMargin`). Level interfaces deep inside a body do no harm.
+
+Checks (`tests/test_refined_curved.cpp`): without refinement, or with level 1
+everywhere, the velocity equals the regular solver's bit for bit. Poiseuille
+flow in a channel inclined by atan(1/2), $32 × 16$ to $128 × 64$ level-0
+cells: the error falls from 2.9e-3 to 2.7e-4 of the maximum velocity (mean
+order 1.70; staircase walls 4.4e-2 to 1.2e-2, order 0.96), and is 1.15 times
+that of the uniform fine grid on the last one, where level 0 fills the centre.
 
 ## Relaxation per level
 
@@ -39,9 +95,14 @@ $$\tau_L - ½ = 2^L(\tau_0 - ½),\qquad\text{i.e. } \tau_f = 2\tau_c - ½ .$$
 | Collision | Per level |
 |---|---|
 | BGK | $\omega_L = 1/\tau_L$ |
-| TRT | $\omega_+ = 1/\tau_L$; the magic parameter $\Lambda = (\tau_+ - ½)(\tau_- - ½)$ is the **same on every level**, so $\tau_{-,L} = ½ + \Lambda/(\tau_L - ½)$ (wall position and accuracy properties of TRT are those of Λ, independent of τ) |
+| TRT | $\omega_+ = 1/\tau_L$; the magic parameter $\Lambda = (\tau_+ - ½)(\tau_- - ½)$ is the **same on every level** where $\tau_L \ge 0.6$ (default Λ), so $\tau_{-,L} = ½ + \Lambda/(\tau_L - ½)$ (wall position and accuracy properties of TRT are those of Λ, independent of τ); at smaller $\tau_L$ it is bounded for stability, see [level_coupling.md](level_coupling.md) |
 | MRT | as TRT for the shear and odd moments; the other even moments keep their fixed rates on every level (as on the regular grid) |
+| HRR | $\omega = 1/\tau_L$, the same σ on every level. The velocity gradient of a cell (`velocity_at()`) reads the $f^*$ of its neighbours at time t: in the block, in a neighbour block of the same level, or in the block's own halo, which `HaloFill` has filled for this step. The halo is one cell wide, so next to an interface the one-sided stencil is first order |
 | Smagorinsky | in each level's lattice units with the level's own cell size as filter width: $\tau = \tfrac12\bigl(\tau_L + \sqrt{\tau_L^2 + 18\sqrt2\,C_s^2\vert\Pi\vert/\rho}\bigr)$. The eddy viscosity in physical units is $(C_s\Delta x_L)^2\vert S\vert$, so it is smaller on finer levels, as in an LES on any non-uniform grid. |
+
+`set_tau()` and `set_scalar_diffusivity()` change the level-0 value; `tau(L)`,
+`tau_s(s, L)` and $\omega_L$ follow on every level, and the factors of the
+interface rescaling are formed from them in every step.
 
 ## The level loop
 
@@ -57,15 +118,15 @@ four named sub-steps, then two steps of level L + 1:
 
 ## Where extra physics goes
 
-Not implemented yet; these are the places it plugs in. (Immersed bodies are
-done this way: `ib.add(p, b, Fx, Fy, Fz)` after buoyancy in
+The places where new physics plugs in. (Immersed bodies and the given force
+per cell are done this way: `ib.add(p, b, Fx, Fy, Fz)` after buoyancy in
 `BlockStreamCollide`, `ibm_forcing(L)` before `stream_collide(L)` and
 `ibm_.move(L)` after the swap in `step_level()`; see
 [refined_ibm.md](refined_ibm.md).)
 
 | Physics | Where |
 |---|---|
-| a per-cell force (phase-field surface tension) | `BlockStreamCollide::operator()`, the `Fx, Fy, Fz` block before `flow_cell()` (as buoyancy and the IBM field `ib`); the force field is a per-level view like `BlockScalars::c`, scaled by $2^{-L}$ |
+| another per-cell force (phase-field surface tension) | `BlockStreamCollide::operator()`, the `Fx, Fy, Fz` block before `flow_cell()` (as buoyancy and the IBM field `ib`); the force field is a per-level view like `BlockScalars::c`, scaled by $2^{-L}$ |
 | a second distribution (phase field) | like the scalars: a per-level struct like `BlockScalars`, updated in `BlockStreamCollide` after the flow; its interface moments in `StoreMoments` / `HaloFill` (as `kScalarMoments`) |
 | per-block halo exchange (MPI) | `fill_halos(L, w)`: blocks owned by another rank are another source of halo cells, beside the coarse / fine entries of `HaloFill`; `read_up` then reads them from the halo instead of in place |
 | second-order outflow | the boundary links in `flow_cell()` (`boundary.hpp`, shared with the regular solver). Extrapolation needs a cell two cells inward; `read_up` reads only one cell across a block face, so it needs a two-cell lookup through `nbr` (and an outflow kept off level interfaces) |

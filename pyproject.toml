@@ -4,7 +4,7 @@ build-backend = "scikit_build_core.build"
 
 [project]
 name = "lattiflow"
-version = "0.2.0"
+version = "0.3.0"
 description = "Lattice Boltzmann framework for GPUs and CPUs (Kokkos): flow simulation, stability analysis and optimization"
 readme = "readme.md"
 requires-python = ">=3.9"
@@ -30,8 +30,9 @@ Changelog = "https://github.com/duc-nguyen1410/LattiFlow/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 test = ["pytest"]
-examples = ["matplotlib"]
+examples = ["matplotlib", "scipy", "h5py", "pillow"]
 viz = ["matplotlib"]
+io = ["h5py"]
 
 [tool.scikit-build]
 minimum-version = "0.10"

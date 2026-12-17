@@ -1,5 +1,13 @@
 # Porous media in brief
 
+```{image} porous_map.png
+:alt: The momentum equation inside a porous zone and a channel with a loose zone, a dense zone and a solid body, with a box at each that names the call of Solver that sets it
+:width: 100%
+:target: ../_images/porous_map.png
+```
+
+*The equation inside a porous zone and the calls of `Solver` that set each term.*
+
 Guide with the Guo–Zhao model derived and validated: [docs/scalar-porous-guide.md §5](../scalar-porous-guide.md#5-porous-media).
 
 Two scales:
@@ -21,17 +29,17 @@ discs in a channel, and a solid cylinder behind them:
 
 ```python
 import numpy as np
-import lattiflow
+import lattiflow as lf
 
-sim = lattiflow.Solver((240, 80), tau=0.8)
+sim = lf.Solver((240, 80), tau=0.8)
 wall = sim.add_boundary("wall")
 ids = np.zeros(sim.shape, np.uint8)
 ids[:, [0, -1]] = wall
 sim.geometry = ids                                      # boundary cells first
 
-loose = sim.add_geometry(lattiflow.circle((60, 40), 15.0), porosity=0.8, permeability=50.0)
-dense = sim.add_geometry(lattiflow.circle((120, 40), 15.0), porosity=0.4, permeability=2.0)
-cyl = sim.add_geometry(lattiflow.circle((190, 40), 8.0))   # no porosity: a solid body
+loose = sim.add_geometry(lf.circle((60, 40), 15.0), porosity=0.8, permeability=50.0)
+dense = sim.add_geometry(lf.circle((120, 40), 15.0), porosity=0.4, permeability=2.0)
+cyl = sim.add_geometry(lf.circle((190, 40), 8.0))          # no porosity: a solid body
 
 sim.body_force = (1e-6, 0.0)
 sim.run(2000)
@@ -59,12 +67,17 @@ Rules:
   a body with an interpolated wall (the default for a static body) or an IBM
   body raises a `RuntimeError`, because marking the cells would remove that
   body; bodies added with `method="staircase"` may come first.
-- `RefinedSolver.add_geometry(polygon, porosity=..., permeability=...)` does
-  the same in 2D: call it before `build()`, which marks the cells on every
-  level where its `geometry` gives fluid. In 3D use the id route below.
+- `RefinedSolver.add_geometry(shape, porosity=..., permeability=...)` does
+  the same, for a polygon in 2D and a mesh or STL file in 3D: call it before
+  `build()`, which marks the cells on every level where its `geometry` gives
+  fluid.
 - `lattiflow.Simulation` (SI units) has no porous call; use
   `Simulation.solver` in lattice units (K in cells² = K in m² / Δx²), after
   the boundaries are set.
+
+Example with an exact solution:
+[examples/porous_channel.py](../../examples/porous_channel.py), flow over and
+through a porous bed.
 
 ## Zone ids in the geometry array
 

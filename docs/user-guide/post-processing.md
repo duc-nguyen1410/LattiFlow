@@ -6,15 +6,17 @@ touching the time step. A field is a name (`"velocity"`, `"density"`,
 `"pressure"`, `"scalar"` / `"scalar:1"`, any derived name such as
 `"vorticity"`) or an array of the grid's shape (NumPy, or CuPy / torch). The
 result is a NumPy array; with `device=True`, or for a CuPy input, it stays on
-the GPU. Wall and obstacle cells are 0.
+the GPU. Wall and obstacle cells are 0. The field
+`"pressure"` is (rho - 1) / 3 in lattice units, the difference to the state at rest; the method
+`Solver.pressure()` returns rho / 3, and `Simulation.pressure()` the difference in pascals.
 Guide with derivations, validations and pitfalls: [docs/post-guide.md](../post-guide.md).
 
 ```python
 import numpy as np
-import lattiflow
+import lattiflow as lf
 
 n = 64
-sim = lattiflow.Solver((n, n), tau=0.8)                  # periodic box
+sim = lf.Solver((n, n), tau=0.8)                         # periodic box
 x, y = np.meshgrid(np.arange(n), np.arange(n), indexing="ij")
 k = 2 * np.pi / n
 sim.set_fields(np.ones((n, n)), 0.02 * np.stack([-np.cos(k * x) * np.sin(k * y),

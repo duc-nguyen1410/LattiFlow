@@ -7,9 +7,9 @@ asked. It is never called automatically.
 
 ```python
 import numpy as np
-import lattiflow
+import lattiflow as lf
 
-sim = lattiflow.Solver((400, 100), tau=0.505, device="cpu")
+sim = lf.Solver((400, 100), tau=0.505, device="cpu")
 wall = sim.add_boundary("wall")
 inlet = sim.add_boundary("velocity", velocity=(0.08, 0.0))
 outlet = sim.add_boundary("pressure")
@@ -18,14 +18,14 @@ ids[0], ids[-1] = inlet, outlet
 ids[:, 0] = ids[:, -1] = wall
 sim.geometry = ids
 
-report = lattiflow.check(sim, steps=20_000)
+report = lf.check(sim, steps=20_000)
 print(report)
 ```
 
 ```text
 Preflight: 1 warning(s), 3 note(s)
   warning [tau] relaxation time tau = 0.505 is closer to 0.5 than 0.51: the run can become unstable
-          fix: use more cells or a higher lattice velocity (both raise tau), or collision='trt', or smagorinsky=0.17
+          fix: use more cells or a higher lattice velocity (both raise tau), or collision='hrr', or smagorinsky=0.17
   note    [mach] largest speed 0.08 (Mach 0.14) is above Mach 0.1: the compressibility error grows like the Mach number squared
           fix: lower the lattice velocity (0.05 is a good value): a smaller time step
   note    [memory] the solver holds 5800000 bytes (5.5 MiB) on the cpu (8 threads) (D2Q9, double precision, 0 scalar(s))
@@ -48,8 +48,8 @@ Each finding has five fields:
 | Field | Content |
 |---|---|
 | `level` | `"warning"` (the run is likely to fail or to be wrong) or `"note"` (worth knowing) |
-| `check` | `"tau"`, `"mach"`, `"memory"`, `"updates"` or `"grid"` |
-| `value` | the number that was checked: tau, Mach number, bytes, cell updates, cells |
+| `check` | `"tau"`, `"mach"`, `"scalar"`, `"memory"`, `"updates"` or `"grid"` |
+| `value` | the number that was checked: tau, Mach number, lattice diffusivity, bytes, cell updates, cells |
 | `message` | what was found |
 | `fix` | what to change; empty if there is nothing to change |
 
@@ -72,6 +72,7 @@ All values are in lattice units.
 |---|---|---|---|
 | `tau` | relaxation time `sim.tau` | below 0.51 with plain BGK; above 2 | below 0.51 with another collision model or Smagorinsky LES; from 0.51 to 0.55 with plain BGK; above 1 |
 | `mach` | largest speed of `sim.velocity()` divided by $c_s = 1/\sqrt{3}$ | above 0.3 (speed 0.173) | above 0.1 (speed 0.058) |
+| `scalar` | for each scalar, the relaxation time $\tau_s = \tfrac12 + D / c_s^2$ of its lattice diffusivity D = `sim.scalar_diffusivity(i)` | $\tau_s$ below 0.51; above 1.75 | $\tau_s$ below 0.55; above 1.2 |
 | `memory` | `sim.memory_bytes` | | always |
 | `updates` | `steps * sim.num_cells` | | when `steps` is given |
 | `grid` | number of planes with fluid cells across each non-periodic axis | | fewer than 8 |
@@ -89,6 +90,40 @@ All values are in lattice units.
   squared. Only the current velocity field is read: a speed that the flow
   reaches later (behind a body, in a jet) is not seen, and an inlet with
   `amplitude(t)` counts with its current value.
+- **Scalars.** The lattice diffusivity of a scalar is
+  $D = \kappa\,\Delta t / \Delta x^2$ and its relaxation time is
+  $\tau_s = \tfrac12 + D / c_s^2$, with $c_s^2 = 1/3$ in 2D and $1/4$ in 3D
+  ([scalar guide](../scalar-porous-guide.md)). The limits in D:
+
+  | | warning below | note below | note above | warning above |
+  |---|---|---|---|---|
+  | $\tau_s$ | 0.51 | 0.55 | 1.2 | 1.75 |
+  | D in 2D | 0.0033 | 0.0167 | 0.233 | 0.417 |
+  | D in 3D | 0.0025 | 0.0125 | 0.175 | 0.3125 |
+
+  The upper limits are measured. A sine wave of 32 cells at rest must decay
+  at the rate $D k^2$; the table gives the error of the measured rate
+  (negative: the wave diffuses too slowly). The note is where the error
+  passes 1 % and the warning where it passes 5 %:
+
+  | $\tau_s$ | 0.51 | 0.55 | 0.8 | 1.0 | 1.2 | 1.5 | 1.75 | 2.0 | 2.5 | 3.5 |
+  |---|---|---|---|---|---|---|---|---|---|---|
+  | D in 2D | 0.0033 | 0.0167 | 0.1 | 0.167 | 0.233 | 0.333 | 0.417 | 0.5 | 0.667 | 1.0 |
+  | error, 2D | +0.97 % | +0.96 % | +0.62 % | −0.0003 % | −0.91 % | −2.8 % | −4.9 % | −7.3 % | −13 % | −26 % |
+  | D in 3D | 0.0025 | 0.0125 | 0.075 | 0.125 | 0.175 | 0.25 | 0.3125 | 0.375 | 0.5 | 0.75 |
+  | error, 3D | +0.89 % | +0.88 % | +0.54 % | −0.08 % | −1.0 % | −2.9 % | −4.9 % | −7.3 % | −13 % | −25 % |
+
+  The error falls four times when the wave has twice the cells at the same
+  D, so a field with only a few cells per feature loses more than the table
+  says. The lower limits are not about this error: close to $\tau_s = ½$
+  sharp fronts over- and undershoot and grid-scale noise decays slowly
+  ([scalar guide, section 7](../scalar-porous-guide.md)). To change D, change
+  the grid or the time step: in `Simulation`, D = diffusivity ×
+  `lattice_velocity` × `cells` / (`ref_velocity` × `ref_length`), so more cells or a
+  higher lattice velocity raise it and a lower lattice velocity or fewer
+  cells lower it. On a refined grid D doubles with each level: level 0 is
+  checked against the lower limits and the finest level against the upper
+  ones.
 - **Memory.** The solver's own count: populations, cell ids and scalars. The
   arrays of immersed bodies are not counted. The free memory of a GPU cannot
   be read from Python, so the number is reported without a comparison.
@@ -98,7 +133,12 @@ All values are in lattice units.
   the run time.
 - **Grid.** Fewer than 8 fluid cells between two walls resolve a flow poorly.
   An axis is periodic when fluid cells face each other across the two ends of
-  the domain; a thin periodic axis is not reported. A refined grid is not
-  checked: its level-0 grid is at least one block (16 cells) wide.
+  the domain; a thin periodic axis is not reported. A refined grid is
+  checked on the uniform grid of its finest level, where every cell has the
+  size it is solved with: a plane of that grid counts as `2**(L - finest)`
+  cells, with L the finest level that owns a fluid cell in the plane. A gap
+  of 6 level-0 cells is reported; the same gap refined to level 1 holds 12
+  cells and is not. The cell ids come from the geometry function of
+  `build()`, which is evaluated again.
 
 For a `RefinedSolver` before `build()` only the relaxation time is checked.

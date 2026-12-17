@@ -267,6 +267,70 @@ pressure boundary is present (then the boundaries set the mass and nothing is
 projected). Scalars are never projected: a fixed-value wall exchanges heat.
 §9 shows how round-off could break this, and the fix.
 
+### 2.6 Refined grids
+
+`ecs.FlowMap` takes a [refined grid](user-guide/grid-refinement.md) as it takes
+a uniform one, and `newton`, `stability` and `continuation` keep their
+arguments and results. One step of the flow map is one level-0 step.
+
+```python
+import numpy as np
+import lattiflow as lf
+from lattiflow import ecs
+
+n, lid = 64, 0.05                                    # cells of level 0, lid velocity
+sim = lf.Solver((n, n), tau=0.6, device="cpu",
+                refine=[((0, 48), (64, 64), 1)])   # finer cells below the lid
+wall, top = sim.add_boundary("wall"), sim.add_boundary("wall", velocity=(lid, 0.0))
+ids = np.zeros((n, n), np.uint8)
+ids[0] = ids[-1] = ids[:, 0] = wall
+ids[:, -1] = top
+sim.geometry = ids
+sim.run(2000)
+
+fmap = ecs.FlowMap(sim)
+eq = ecs.newton(fmap, fmap.state(), steps=201, tol=1e-10)
+st = ecs.stability(fmap, eq.x, steps=201, n=40, nconv=2)
+print(eq.success, st.growth_rate[:2])
+```
+
+What differs inside, each point backed by `python/tests/test_ecs_refined.py`:
+
+- **The state has a second part.** The populations of a refined grid are not its
+  whole state: the levels exchange moments of the populations *before* the last
+  collision, which the stored populations no longer contain. A restart from
+  `populations()` alone is off by about $2\times10^{-4}$ after one step of a test
+  flow in which the populations change by $10^{-3}$ per step. The state vector
+  therefore also holds these records (`RefinedSolver.interface_records`), and
+  the restart then equals the uninterrupted run.
+- **Every solved cell once.** A coarse cell that finer cells cover is not in the
+  state. Each value is multiplied by the square root of its cell's volume,
+  $2^{-dL/2}$ on level $L$ in $d$ dimensions, so that norms, the mass and
+  `project` are sums over volume. To read populations, use `fmap.set_state(x)`
+  and the outputs of the solver, not the entries of `x`.
+- **Mass in a closed domain** is conserved up to the interpolation between the
+  levels: in a lid-driven cavity on two levels the mass drifts by
+  $-1.8\times10^{-9}$ of itself per step (round-off on the uniform grid). Newton
+  projects this part out. The state it finds is steady in velocity (to
+  $10^{-8}$ over 6000 steps) while the mean density follows the drift, and the
+  eigenvalues are the same with and without the projection.
+- **Odd–even modes of the finer levels have positive multipliers.** They change
+  sign at every step of *their* level, so an even number of times per level-0
+  step: an odd $T$ does not single them out. `stability` recognises them by their
+  cell-to-cell pattern (`FlowMap.fine_odd_even`) and leaves them out, as it does
+  those of level 0. A level that covers the whole domain has neutral ones
+  (multiplier 1), and Newton's solution is then not unique; leave part of the
+  domain on level 0.
+- **Symmetries must be exact.** `FlowMap.shift` (travelling waves) needs a
+  refinement that is uniform along the axis, `FlowMap.reflect` a block layout
+  that is mirror symmetric. Otherwise they raise a `ValueError` that says so.
+- **Not yet:** `tangent`, `vector_jacobian` and `optimal_perturbation`, which need
+  the adjoint, and the convective outlet (`"outflow"`), whose own values are not
+  in the state (refused on a uniform grid too). They raise an error.
+
+The populations pass through an array on the grid of the finest level, so its
+size, not only the number of cells, sets the memory and the cost of a call.
+
 ---
 
 ## 3. Newton–Krylov
@@ -457,7 +521,7 @@ the Newton iteration.*
 
 | Run | Iterations | Flow maps (time steps) | Mass change | Residuals |
 |---|---|---|---|---|
-| defaults (`krylov_dim=40`, `krylov_dim_min=20`) | 3 | 64 (32 704) | −6e-14 | 2.4e-2, 8.0e-4, 3.5e-7, 5.2e-14 |
+| `krylov_dim=40`, `krylov_dim_min=20` (the default minimum) | 3 | 64 (32 704) | −6e-14 | 2.4e-2, 8.0e-4, 3.5e-7, 5.2e-14 |
 | `krylov_dim_min=5` | 3 | 26 (13 286) | 0 | 2.4e-2, 8.0e-4, 3.5e-7, 6.1e-14 |
 | `krylov_dim=5` | 3 | 19 (9 709) | 0 | 2.4e-2, 8.0e-4, 3.5e-7, 6.6e-14 |
 | `eps=1e-3` (poor JVP) | 5 | 120 (61 320) | 0 | …, 3.1e-7, 1.0e-11, 1.5e-11, 8.4e-15 |
@@ -472,7 +536,7 @@ the Newton iteration.*
   Figure 1) converges at the same rate while the Newton step is large, then
   stalls near $10^{-11}$ and needs two more iterations.
 - **Mass.** The total mass is $M = 512$; every run keeps it to round-off.
-  Before a fix (§9), the default run changed it by $+0.21$ and so converged
+  Before a fix (§9), the first run changed it by $+0.21$ and so converged
   to a slightly different roll (an equilibrium with a different mean
   density).
 - **Checks without Newton.** $\lVert F^{kT}(x) - x\rVert/\lVert x\rVert$ =
@@ -606,16 +670,17 @@ A real $\mu < 0$ gives $\operatorname{Im}\lambda = \pi/T$: a mode that changes
 sign over the odd number of steps $T$, a lattice odd–even mode (§2.4). The
 neutral ones have $|\mu| = 1$ exactly and would rank above every decaying
 physical mode. `stability()` therefore drops Ritz values with
-$\operatorname{Re}\mu < 0$ and $|\operatorname{Im}\mu| \le 10^{-10}|\mu|$
+$\operatorname{Re}\mu < 0$ and $|\operatorname{Im}\mu| \le 10^{-6}|\mu|$
 (`drop_odd_even=True`; their number is `Stability.odd_even`).
 
 Two things can still sit at $\operatorname{Im}\lambda = \pm\pi/T$:
 
 1. **Odd–even modes the filter missed.** A double multiplier $-1$ is often
    returned by Arnoldi as a pair $-1 \pm i\delta$ with $\delta \sim 10^{-7}$,
-   above the $10^{-10}$ threshold. They then appear as a neutral pair with
+   above the threshold of $10^{-10}$ that the runs of this guide had (it is now
+   $10^{-6}$, §10). They then appeared as a neutral pair with
    $\operatorname{Re}\lambda \approx 0$ and $\operatorname{Im}\lambda T =
-   \pm\pi$. In `onset_rbc.py` this happens at several Ra (printed as
+   \pm\pi$. In `onset_rbc.py` this happened at several Ra (printed as
    "+2 more at arg(μ) = π"). Without a second filter the $H = 32$ onset came
    out as Ra_c = 1700.0 instead of 1710.7, because a spurious neutral pair
    ranked first below the onset.
@@ -783,6 +848,30 @@ eigenvalue $0.1242 \pm 0.7311i$ U/D against $0.1270 \pm 0.7407i$ (growth
 −2.2 %, frequency −1.3 %) ([Exact coherent structures in brief](workflows/ecs-usage.md)). The shedding
 orbit (`examples/ecs_cylinder_orbit.py`, §3.7) has period 5.9995 D/U against
 5.9842 (0.26 %).
+
+**The same wake on a refined grid.** `--refine 1` keeps the fine cells in a box
+from 3 D in front of the cylinder to 20 D behind it, 6 D wide (§2.6). Both runs
+have $D = 32$ cells on the finest level, the same domain and the same settings
+($T = 2\,D/U$, Krylov dimension 40, 55 Arnoldi steps):
+
+| | uniform | two levels | difference |
+|---|---|---|---|
+| cells | 2 960 384 | 869 120 | 29 % of the cells |
+| drag coefficient | 1.1088 | 1.1089 | +0.01 % |
+| recirculation length (D) | 6.331 | 6.331 | below 0.01 % |
+| λ (U/D) | $0.12531 \pm 0.73337i$ | $0.12532 \pm 0.73342i$ | +0.01 %, +0.01 % |
+| relative residual of Newton, 7 steps | $3.5\cdot10^{-11}$ | $2.4\cdot10^{-11}$ | |
+| time of Newton | 1715 s | 413 s | 4.2 times faster |
+| time of Arnoldi | 511 s | 101 s | 5.0 times faster |
+
+The times are from one workstation GPU that other jobs used at the same time, so
+they are indicative. The two grids agree with each other far better than with
+nekecs (growth −1.4 %, frequency −1.0 % at this $D$), so that difference does not
+come from the refinement.
+
+```bash
+python examples/ecs_cylinder.py --diameter 32 --refine 1 --period 2 --newton-iter 12 --krylov 40 --arnoldi 55
+```
 
 ### 4.8 Bifurcation diagram of the cylinder wake
 
@@ -1070,6 +1159,7 @@ its mass also drifted, by −0.47.)
 | Arnoldi vs time stepping, cylinder Re 60 | `hopf_cylinder.py` | growth equal to $6\cdot10^{-6}$, frequency to $1.4\cdot10^{-5}$ U/D |
 | Aliasing, cylinder Re 60 | `hopf_cylinder.py` | T = 6 D/U folds 0.7268 to 0.3182 = 2π/T − 0.7268 |
 | Unstable wake Re 100 vs nekecs | `examples/ecs_cylinder.py --diameter 20` | λ = 0.1242 ± 0.7311i vs 0.1270 ± 0.7407i U/D |
+| Unstable wake Re 100, two levels vs uniform | `examples/ecs_cylinder.py --diameter 32 --refine 1` | drag, recirculation length and λ equal to 0.02 %, 29 % of the cells |
 | Shedding orbit Re 100 vs nekecs | `examples/ecs_cylinder_orbit.py --diameter 20` | period 5.9995 vs 5.9842 D/U |
 | Hopf point, cylinder ($D = 20$) | `cylinder_branches.py` | Re_c = 45.74, St_c = 0.1182 vs nekecs 46.05, 0.1191 (−0.7 %, −0.8 %) |
 | Shedding-orbit branch Re 48–95 | `cylinder_branches.py` | 12 orbits, St 1.4–1.7 % above Williamson's fit |
@@ -1085,12 +1175,12 @@ and continuation ([algorithms/ecs.md](algorithms/ecs.md)).
 ## 8. Usage
 
 The ECS layer is Python only (numpy, scipy; CuPy optional). It works with any
-`lattiflow.Solver`; in C++ the same hooks exist (`populations()`,
+`lattiflow.Solver`, uniform or refined (§2.6); in C++ the same hooks exist (`populations()`,
 `set_populations()`, `run()`), but there is no C++ ECS layer.
 
 ```python
 import numpy as np
-import lattiflow
+import lattiflow as lf
 from lattiflow import ecs
 
 sim = ...                                   # any Solver, precision="double"
@@ -1269,8 +1359,8 @@ point first (`set_ra(p.mu)`) when you inspect a branch point.
   Floquet multipliers do not yet match nekecs. Sound modes with
   $|\mu| \approx 0.87$–0.9 lie above the physical multipliers, and Arnoldi
   finds them first; the physical multipliers below them are not yet
-  resolved ([points to know](workflows/ecs-usage.md)). Sponge layers that absorb the sound at
-  the boundaries are planned.
+  resolved ([points to know](workflows/ecs-usage.md)). A sponge layer (`set_sponge`) that
+  absorbs the sound at the boundaries has not been tried on this orbit.
 
 ---
 

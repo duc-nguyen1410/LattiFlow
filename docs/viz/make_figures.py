@@ -11,13 +11,13 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 
-import lattiflow  # noqa: E402
+import lattiflow as lf  # noqa: E402
 from lattiflow import geometry, viz  # noqa: E402
 
 here = Path(__file__).parent
 
 # ---- 1. slow flow through a bed of grains: speed, streamlines, convergence ----
-sim = lattiflow.Solver((240, 80), tau=0.8, device="cpu")
+sim = lf.Solver((240, 80), tau=0.8, device="cpu")
 wall = sim.add_boundary("wall")
 inlet = sim.add_boundary("velocity", velocity=(0.002, 0.0))
 outlet = sim.add_boundary("pressure", density=1.0)
@@ -48,7 +48,7 @@ print(f"bed: porosity {geometry.porosity(ids[60:180, 1:-1]):.3f}, last residual 
 
 # ---- 2. the wake of a cylinder at Reynolds number 100: vorticity -------------
 speed, diameter = 0.05, 24
-sim = lattiflow.Solver((400, 120), tau=0.5 + 3 * speed * diameter / 100, device="cpu")
+sim = lf.Solver((400, 120), tau=0.5 + 3 * speed * diameter / 100, device="cpu")
 wall = sim.add_boundary("wall")
 inlet = sim.add_boundary("velocity", velocity=(speed, 0.0))
 outlet = sim.add_boundary("outflow", density=1.0)

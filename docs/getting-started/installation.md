@@ -25,19 +25,24 @@ bash Miniforge3-$(uname)-$(uname -m).sh -b -p ~/miniforge3
    cd LattiFlow
    ```
 1. **One-time setup.** Creates the `LattiFlow` conda env
-   (GCC 12, CMake, CUDA 12.4 `nvcc`, Python tools), downloads Kokkos 5.1.0 and
-   builds it with CUDA + OpenMP into the env. The default GPU target is `ADA89`
-   (RTX 40xx / RTX 2000 Ada); for another GPU set `KOKKOS_ARCH`, e.g.
-   `KOKKOS_ARCH=AMPERE86 bash scripts/setup_wsl_env.sh` for an RTX 30xx
+   (GCC 12, CMake, CUDA `nvcc`, Python tools), downloads Kokkos 5.1.0 and
+   builds it with CUDA + OpenMP into the env. The script reads the type of the
+   GPU with `nvidia-smi`, so the command is the same for every NVIDIA card from
+   the GTX 10xx to the RTX 50xx (CUDA 12.4; 12.8 for the RTX 50xx). Tested on an
+   RTX 2000 Ada. To build for a GPU that is not in this computer, set
+   `KOKKOS_ARCH`, e.g. `KOKKOS_ARCH=AMPERE86 bash scripts/setup_wsl_env.sh` for an RTX 30xx
    ([list of names](https://kokkos.org/kokkos-core-wiki/get-started/configuration-guide.html)).
    ```bash
    bash scripts/setup_wsl_env.sh
    ```
 2. **Build and test.**
    ```bash
-   bash scripts/build.sh                     # build + all tests (about 20 minutes)
+   bash scripts/build.sh                     # build + all tests
    bash scripts/build.sh release --no-test   # build only
    ```
+   The first GPU build takes long: the refined 3D solver is one file that compiled for more
+   than one and a half hours on our workstation. Later builds compile only what changed.
+
    The script raises the stack limit (`ulimit -s unlimited`): the CUDA
    compilers need more than the default 8 MB for the kernel files and otherwise
    crash with "internal compiler error: Segmentation fault" at random places.

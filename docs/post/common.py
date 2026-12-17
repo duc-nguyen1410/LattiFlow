@@ -16,11 +16,11 @@ FAILED = []
 
 def device():
     """The GPU if this build has one, else the CPU (override: LATTIFLOW_DEVICE)."""
-    import lattiflow
+    import lattiflow as lf
     d = os.environ.get("LATTIFLOW_DEVICE")
     if d:
         return d
-    return "gpu" if lattiflow.gpu_available() else "cpu"
+    return "gpu" if lf.gpu_available() else "cpu"
 
 
 def check(ok, text):

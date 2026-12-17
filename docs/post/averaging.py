@@ -52,8 +52,8 @@ def part_a():
 
 
 def acoustic(dev, A, N=64, every=1):
-    import lattiflow
-    sim = lattiflow.Solver((N, 4), tau=0.6, device=dev)
+    import lattiflow as lf
+    sim = lf.Solver((N, 4), tau=0.6, device=dev)
     x = np.indices((N, 4))[0]
     sim.set_fields(1 + A * np.cos(2 * np.pi * x / N), (0.0, 0.0))
     return sim
@@ -89,7 +89,7 @@ def part_b(dev, rows, N=64):
 
 
 def random_flow(dev, N=48, U=0.03, seed=4):
-    import lattiflow
+    import lattiflow as lf
     rng = np.random.default_rng(seed)
     k = np.fft.fftfreq(N) * N
     kx, ky = np.meshgrid(k, k, indexing="ij")
@@ -98,7 +98,7 @@ def random_flow(dev, N=48, U=0.03, seed=4):
     psi = np.real(np.fft.ifft2(psi_h))
     u = np.stack([np.gradient(psi, axis=1), -np.gradient(psi, axis=0)])
     u *= U / np.abs(u).max()
-    sim = lattiflow.Solver((N, N), tau=0.55, device=dev)
+    sim = lf.Solver((N, N), tau=0.55, device=dev)
     sim.set_fields(np.ones((N, N)), u)
     return sim
 
@@ -208,8 +208,8 @@ def plot():
 
 
 def main():
-    import lattiflow
-    lattiflow.initialize(num_threads=4)
+    import lattiflow as lf
+    lf.initialize(num_threads=4)
     dev = device()
     print(f"device {dev}")
     print("(a) cancellation in NumPy")

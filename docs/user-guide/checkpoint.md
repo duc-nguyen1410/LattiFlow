@@ -7,10 +7,10 @@ the same bits as a run that was not interrupted:
 
 ```python
 import numpy as np
-import lattiflow
+import lattiflow as lf
 
 def channel():                                 # the set-up, the same for both runs
-    sim = lattiflow.Solver((64, 34), tau=0.8)
+    sim = lf.Solver((64, 34), tau=0.8)
     ids = np.zeros(sim.shape, np.uint8)
     ids[:, 0] = ids[:, -1] = sim.add_boundary("wall")
     sim.geometry = ids
@@ -34,7 +34,7 @@ for `Solver` and `RefinedSolver`.
 - The file holds the state only: populations of the flow, of the scalars and
   of the phase field, the step counter, immersed bodies (positions,
   velocities, spring state and history), the convective outflow's values,
-  running averages, and for the refined solver every level. The set-up
+  running averages (uniform solver only), and for the refined solver every level. The set-up
   (geometry, boundaries, bodies, forces, scalar source terms and the sponge
   layer) comes from your script.
 - A header records lattice, grid size, precision, number of scalars and
@@ -59,10 +59,10 @@ script is started again:
 
 ```python
 import numpy as np
-import lattiflow
+import lattiflow as lf
 from lattiflow import runner
 
-sim = lattiflow.Solver((64, 34), tau=0.8)      # the set-up, as above
+sim = lf.Solver((64, 34), tau=0.8)             # the set-up, as above
 ids = np.zeros(sim.shape, np.uint8)
 ids[:, 0] = ids[:, -1] = sim.add_boundary("wall")
 sim.geometry = ids
@@ -80,5 +80,8 @@ everything attached to the runner is due at the same steps as in a run that
 was not interrupted. A wall-clock limit (`wall_time_limit`) ends a batch job
 in time with a last checkpoint. See
 [Running a simulation](running.md#checkpoints-and-pickup).
+
+Example: [examples/long_run.py](../../examples/long_run.py) runs a wake in two
+jobs and compares it with a run without a break.
 
 Details: [docs/algorithms/checkpoint.md](../algorithms/checkpoint.md).

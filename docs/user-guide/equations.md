@@ -1,0 +1,189 @@
+# Equations and their terms
+
+You write down your equations, then switch on each term with one call. This page
+lists every term that Lattiflow can solve and the call of `Simulation` that adds
+it. Each call takes the coefficient in front of the term, in SI units or in
+dimensionless units, whichever your equations use.
+
+```{image} equations_map.png
+:alt: The momentum equation and the scalar equation, with a box at each term that names the call of Simulation that sets it
+:width: 100%
+:target: ../_images/equations_map.png
+```
+
+*Every term with the call that sets it, all methods or arguments of `Simulation`.
+Leave a call out and its term is zero. Click the picture to enlarge it.*
+
+## The equations
+
+$$
+\frac{\partial \mathbf{u}}{\partial t} + \mathbf{u}\cdot\nabla\mathbf{u} =
+-\frac{1}{\rho}\nabla p + \nu\nabla^2\mathbf{u}
++ \underbrace{\mathbf{a}}_{\text{force}}
++ \underbrace{\sum_i \mathbf{b}_i (C_i - C_{i,0})}_{\text{buoyancy}}
+- \underbrace{\mathbf{f}\times\mathbf{u}}_{\text{Coriolis}}
+- \underbrace{\mathbf{r}\,\mathbf{u}}_{\text{drag}}
+- \underbrace{\sigma\,(\mathbf{u} - \mathbf{u}_t)}_{\text{sponge}},
+\qquad \nabla\cdot\mathbf{u} = 0
+$$
+
+$$
+\frac{\partial C_i}{\partial t} + \mathbf{u}\cdot\nabla C_i = \kappa_i\nabla^2 C_i
++ \underbrace{q_i}_{\text{source}}
+- \underbrace{\mathbf{G}_i\cdot\mathbf{u}}_{\text{background gradient}}
+- \underbrace{\sigma\,(C_i - C_{i,t})}_{\text{sponge}}
+$$
+
+There can be up to four scalars $C_i$ (temperature, salinity, dye, ...). The
+flow is weakly compressible: the speeds must stay small against the sound speed
+of the method, which the choice of the time step takes care of
+([physical units](../units-guide.md)).
+
+## Terms of the momentum equation
+
+| Term | Call | Coefficient |
+|---|---|---|
+| viscosity $\nu\nabla^2\mathbf{u}$ | `Simulation(..., viscosity=nu)` | $\nu$ |
+| uniform force $\mathbf{a}$ | `sim.set_body_force((ax, ay))` | acceleration |
+| mean pressure gradient | `sim.set_body_force(pressure_gradient=(gx, gy))` | pressure per length |
+| force that depends on position | `sim.set_body_force_field(...)` | acceleration per cell |
+| buoyancy $\mathbf{b}\,(C - C_0)$ | `sim.add_scalar(kappa, buoyancy=(bx, by), reference=C0)` | $\mathbf{b}$, e.g. `(0, 1)` in free-fall units |
+| buoyancy from gravity | `sim.set_gravity((0, -g))` and `sim.add_scalar(kappa, expansion=beta, reference=C0)` | $g$ and $\beta$ |
+| Coriolis force $-\mathbf{f}\times\mathbf{u}$ | `sim.set_rotation(f)`, in 3D also `sim.set_rotation((fx, fy, fz))` | Coriolis parameter, twice the rotation rate |
+| drag $-r_x u_x,\ -r_y u_y$ | `sim.set_drag((rx, ry))` | one rate per component |
+| force of a strong magnetic field along $y$ (2D) | `sim.set_drag((Q * nu, 0))` | Chandrasekhar number $Q$ |
+| background flow $\mathbf{U}(\mathbf{x})$, kept against viscosity | `Simulation(..., background_velocity=...)` | a function of position |
+| sponge $-\sigma\,(\mathbf{u} - \mathbf{u}_t)$ | `sim.set_sponge(rate, velocity=ut)` | $\sigma(\mathbf{x})$ from `sim.sponge_ramp(...)` |
+
+## Terms of a scalar equation
+
+Give each scalar a name: `sim.add_scalar(kappa, name="T")`. Every call that takes a
+scalar takes the name, and `sim["T"]` is the field.
+
+| Term | Call | Coefficient |
+|---|---|---|
+| diffusion $\kappa\nabla^2 C$ | `sim.add_scalar(kappa)` | $\kappa$ |
+| source $q$, uniform or per cell | `sim.add_scalar(kappa, source=q)`; `sim.set_scalar_source("T", ...)` changes it during a run | scalar unit per time |
+| background gradient: $C = \mathbf{G}\cdot\mathbf{x} + C'$, solved for $C'$ | `sim.add_scalar(kappa, background_gradient=(Gx, Gy))` | $\mathbf{G}$ |
+| sponge $-\sigma\,(C - C_t)$ | `sim.set_sponge(rate, scalars={"T": Tt})` | the same $\sigma(\mathbf{x})$ as for the velocity |
+
+**Drag or sponge?** Both slow the flow. A *drag* is part of your equations and
+acts in the whole domain. A *sponge* is not part of them: it is a layer next to an
+open boundary that absorbs waves and vortices before they reach it.
+
+**Source or sponge?** A *source* adds a fixed amount per time. A *sponge* pulls
+towards a target value, harder the further away the solution is.
+
+## Boundary conditions
+
+```{image} domain_map.png
+:alt: A flow domain with inlet, outlet, walls, body, refined cells and sponge layer, with a box at each that names the call of Simulation that sets it
+:width: 100%
+:target: ../_images/domain_map.png
+```
+
+*A domain and the calls that set its faces, the body in it, the finer cells and
+the start.*
+
+`sim.set_boundary(face, kind, ...)` with the face `"x-"`, `"x+"`, `"y-"`, `"y+"`
+(3D also `"z-"`, `"z+"`). Axes are periodic where `Simulation(..., periodic=)`
+says so.
+
+| Condition | Call |
+|---|---|
+| no slip | `sim.set_boundary("y-", "wall")` |
+| moving wall | `sim.set_boundary("y+", "wall", velocity=(U, 0))` |
+| stress-free wall (free slip, symmetry plane), no flow through | `sim.set_boundary("y-", "free_slip")`; `"stress_free"` and `"symmetry"` are other names for it |
+| wall moving or heated in time | `sim.set_boundary("y-", "wall", velocity=lambda t: (U * np.cos(w * t), 0), scalar={"T": lambda t: np.sin(w * t)})`; the same for inlets ([units guide](../units-guide.md#walls-inlets-and-bodies-that-depend-on-time)) |
+| slip length | `sim.set_boundary("y-", "partial_slip", slip_length=b)` |
+| given velocity (inlet) | `sim.set_boundary("x-", "velocity", velocity=(U, 0))` |
+| given pressure | `sim.set_boundary("x+", "pressure", pressure=0.0)` |
+| open outlet | `sim.set_boundary("x+", "outflow")` |
+| scalar: given value | `scalar=1.0` in the same call |
+| scalar: given flux | `scalar=q, scalar_bc="flux"` |
+| scalar: exchange with the surroundings | `scalar=C_out, scalar_bc="robin", scalar_transfer=h` |
+
+With several scalars, give the values by name: `scalar={"T": 1.0, "S": 0.0}`. All
+kinds and their accuracy: [boundary catalogue](../boundaries/boundary-guide.md).
+Bodies in the flow: [bodies](bodies.md).
+
+## Initial conditions
+
+| Start | Call |
+|---|---|
+| velocity | `sim.set_velocity(...)`: a vector, an array or a function of position |
+| scalar | `sim.set_scalar(values, "T")`; `initial=` of `add_scalar` for a constant |
+| small random noise | `sim.add_noise(velocity=1e-3, scalars=1e-3)` |
+
+Set forces, drag and rotation before the initial state.
+
+## Results
+
+| Field | Call |
+|---|---|
+| velocity, pressure, density | `sim["u"]`, `sim["p"]`, `sim["rho"]` |
+| scalar added with `name="T"` | `sim["T"]` |
+| on a level of a refined grid, or with the background added | `sim.velocity(level=0)`, `sim.scalar("T", total=True)` |
+
+## An example: your equations, then the script
+
+A layer of fluid heated from inside, with friction, between two cold plates:
+
+$$
+\frac{\partial\mathbf{u}}{\partial t} + \mathbf{u}\cdot\nabla\mathbf{u} =
+-\nabla p + \nu\nabla^2\mathbf{u} + T\,\mathbf{e}_y - r\,\mathbf{u},\qquad
+\frac{\partial T}{\partial t} + \mathbf{u}\cdot\nabla T = \kappa\nabla^2 T + q,
+$$
+
+with $T = 0$ and $\mathbf{u} = 0$ at $y = 0$ and $y = 1$, periodic in $x$.
+
+```python
+import lattiflow as lf
+
+nu, kappa = 0.004, 0.004          # viscosity and diffusivity
+r = 0.05                          # friction
+q = 0.02                          # heating
+
+sim = lf.Simulation((2.0, 1.0), ref_length=1.0, cells=48, ref_velocity=0.5,
+                    viscosity=nu, density=1.0, periodic=(True, False))
+sim.add_scalar(kappa, buoyancy=(0, 1), source=q, name="T")    # kappa lap T + q,  and T e_y
+sim.set_drag(r)                                               # - r u
+sim.set_boundary("y-", "wall", scalar={"T": 0.0})
+sim.set_boundary("y+", "wall", scalar={"T": 0.0})
+sim.add_noise(scalars=1e-3)
+sim.run(time=60.0)
+print(f"highest temperature {sim['T'].max():.3f}; without flow q / (8 kappa) = {q / (8 * kappa):.3f}")
+```
+
+## What is not available
+
+- A viscosity or diffusivity that varies in space (the Smagorinsky model adds an
+  eddy viscosity, see [collision operators](../collision-guide.md)).
+- A Coriolis parameter that varies in space (beta plane).
+- The induced magnetic field, and the magnetic force in 3D.
+- Reactions: a source that depends on the scalars themselves.
+- A sponge together with a drag or a rotation; a sponge, a drag or a rotation
+  with moving (IBM) bodies; a rotation, or a drag that differs between the
+  components, with porous zones.
+
+## Which models take your own units, and which run on a refined grid
+
+`Simulation` takes your own units (SI or dimensionless) and a refined grid with
+`refine=[...]`. Models without a `Simulation` form are set up with
+`Solver(...)` in lattice units; with `Solver(..., refine=[...])` the grid is refined.
+
+| Model | Own units (`Simulation`) | Refined grid |
+|---|---|---|
+| Flow, scalars and every term on this page, bodies at rest | yes | yes |
+| [Moving and spring-mounted bodies](bodies.md) | yes | yes |
+| [Porous media](porous-media.md) | not yet | yes |
+| [Two-phase flow](two-phase.md) | not yet | not yet |
+| [Optimization (adjoint)](../workflows/adjoint-usage.md) | not yet | not yet |
+| [Steady states and stability](../workflows/ecs-usage.md) | not yet | yes |
+
+Where each term works (regular grid, refined grid, MPI, CPU and GPU):
+[features at a glance](features.md). Two-phase flow and porous media have their own
+pages, each with a picture like the ones above: [two-phase](two-phase.md),
+[porous media](porous-media.md). Formulas and
+accuracy of sources, sponge, drag and rotation:
+[source and sponge guide](../source-sponge-guide.md).

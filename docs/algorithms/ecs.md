@@ -33,6 +33,8 @@ flowchart TD
 | `FlowMap.time_derivative(x)` | dx/dt per step, (−3x + 4F²(x) − F⁴(x)) / 4 |
 | `FlowMap.shift(x, a, axis)`, `shift_derivative(x, axis)` | S(a) x: x moved by −a cells along a periodic axis (FFT of every population; exact for integer a), and ∂x/∂s; the geometry must be uniform along the axis |
 | `FlowMap.reflect(x, axis)` | R x: mirror about the centre plane of the axis, populations moved to the mirrored directions (flow and scalars); the geometry must be mirror-symmetric |
+| `FlowMap` of a refined grid | state: the populations of the cells that each level solves, then the interface records of each level, times 2^(−dim L/2); `shift` per level (a·2^L cells), `reflect` with the sign of each moment; both refuse a layout without the symmetry |
+| `FlowMap.fine_odd_even(mode)` | refined grid: is the mode an odd–even mode of a level above 0 (the mean over 2^dim cells removes more than half of its momentum squared)? `stability` leaves these out |
 | `parity(R, modes)` | Re⟨v, Rv⟩ / ⟨v, v⟩ per mode: +1 symmetric, −1 antisymmetric |
 | `jacobian_vector(fmap, x, v, steps, fx, eps)` | DF^steps(x) v by a forward difference |
 | `gmres_hookstep(matvec, b, kmax, radius, ...)` | Krylov basis (rows of `Q`), Hessenberg `H`, hookstep `w` |

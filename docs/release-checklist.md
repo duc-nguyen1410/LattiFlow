@@ -8,12 +8,12 @@ The steps of a release, in order. They follow the workflow
 The commands use the version number as a shell variable. Set it first:
 
 ```bash
-VERSION=0.2.0   # the version to release
+VERSION=X.Y.Z   # the version to release
 ```
 
 ## 1. Decide what the version contains
 
-- A patch release (0.1.n) contains fixes only. Planned work goes into the next
+- A patch release (0.N.n) contains fixes only. Planned work goes into the next
   minor version (decision 20).
 - A patch release is made from a branch `release-0.N` (for example
   `release-0.1`) that starts at the tag of the last release of that series and
@@ -25,7 +25,7 @@ VERSION=0.2.0   # the version to release
 
 Continuous integration (`ci.yml`) runs only the short C++ suites, the Python
 tests and the MPI tests, on CPUs. Before a release run the full set, with the
-five long suites, on a developer's machine, for both builds
+six long suites, on a developer's machine, for both builds
 (setup: [Contributing](contributing.md)):
 
 ```bash
@@ -128,7 +128,7 @@ On Windows itself (PowerShell, Python 3.12 or newer; put the version in):
 ```powershell
 py -m venv $env:TEMP\lattiflow-check
 & $env:TEMP\lattiflow-check\Scripts\Activate.ps1
-pip install lattiflow==0.2.0
+pip install lattiflow==X.Y.Z
 python -c "import lattiflow; print(lattiflow.__version__)"
 ```
 

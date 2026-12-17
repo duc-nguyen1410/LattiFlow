@@ -26,12 +26,15 @@ bash scripts/build.sh cpu             # configures, builds build/cpu and runs it
 
 ```bash
 bash scripts/setup_wsl_env.sh             # one-time: conda env "LattiFlow", CUDA compiler, Kokkos
-bash scripts/build.sh                     # builds build/release and runs all tests (about 20 minutes)
+bash scripts/build.sh                     # builds build/release and runs all tests
 bash scripts/build.sh release --no-test   # build only
 ```
 
-The default GPU target is `ADA89`; for another GPU set `KOKKOS_ARCH` as the
-installation page describes. The presets `cpu`, `release`, `debug` and `mpi`
+The first GPU build takes long: the refined 3D solver is one file that compiled for more than one and
+a half hours on our workstation. Later builds compile only what changed.
+
+The setup script finds the type of the GPU itself; to build for another one set
+`KOKKOS_ARCH` as the installation page describes. The presets `cpu`, `release`, `debug` and `mpi`
 are defined in `CMakePresets.json`; `scripts/build.sh <preset>` uses them.
 
 ## Run the tests
@@ -41,7 +44,7 @@ are defined in `CMakePresets.json`; `scripts/build.sh <preset>` uses them.
 ```bash
 conda activate LattiFlow
 ctest --preset cpu                 # every C++ suite and the Python tests, CPU-only build
-ctest --preset cpu -LE long        # the short set: without the five suites labelled "long"
+ctest --preset cpu -LE long        # the short set: without the six suites labelled "long"
 ctest --preset release             # the same with the GPU build
 PYTHONPATH=build/cpu/python python -m pytest -q python/tests   # the Python tests alone
 ```
@@ -51,7 +54,7 @@ need a GPU are skipped in a CPU-only build, and pytest lists them.
 
 The C++ suites are the files `tests/test_*.cpp`, listed in `CMakeLists.txt`;
 the Python tests are in `python/tests/`. The suites labelled `long` are
-`refined`, `refined_3d`, `refined_ibm`, `geometry` and `ibm`. Continuous
+`refined`, `refined_3d`, `refined_ibm`, `refined_curved`, `geometry` and `ibm`. Continuous
 integration runs the short set, the Python tests and the MPI tests on CPUs; it
 has no GPU. A change to the C++ kernels must therefore also be tested with the
 GPU build when a GPU is available. If you have none, say so in the pull request.
@@ -77,9 +80,9 @@ Open `build/site/index.html`. A new page must be listed in a `toctree`.
 
 - Work goes to the branch `development`: open pull requests against it.
 - `main` holds the released version; the documentation site is published from it.
-- Patch releases (0.1.n) contain fixes only. Planned work (new features, changed
-  defaults) goes into the next minor version, 0.2.0. See entries 20 and 21 of
-  the [decision log](docs/decisions.md).
+- Patch releases (0.N.n) contain fixes only. Planned work (new features, changed
+  defaults) goes into the next minor version. See entries 20 and 21 of the
+  [decision log](docs/decisions.md).
 
 ## What a change must contain
 

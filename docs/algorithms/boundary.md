@@ -66,7 +66,7 @@ $$
 - Effect: the Schäfer–Turek cylinder drag error drops from 1.7 % (staircase)
   to 0.06 %.
 
-## `slip_link<S>(i, b, nbr_id, own_f, extra)` — free and partial slip
+## `slip_link<S>(i, b, table, nbr_id, own_f, extra)` — free and partial slip
 
 Free slip (`kBcSlip` with `b.slip < 0`) is specular reflection: for each
 component $a$ of $\mathbf{c}_i$ whose axis neighbour
@@ -96,7 +96,7 @@ bounce-back; the adjoint rejects slip boundaries.
 
 ## `profile_bounce_back<S>(i, f_opp, b, extra)` — inlet profiles
 
-A velocity inlet with a profile (`b.profile`) uses (1) with the velocity
+A velocity inlet with a profile (`b.profile`) uses the bounce-back formula above with the velocity
 `extra.wall_u(i, u)` stored at the boundary cell $\mathbf{x} - \mathbf{c}_i$
 (`set_boundary_profile`), times the amplitude `b.amp`.
 
@@ -135,6 +135,9 @@ passes:
      the components crossing an outlet face (the outlet cell copies its fluid
      neighbour, zero normal gradient; $f^*_i(\mathbf{x})$ for the normal link
      or if $\mathbf{x} - \mathbf{t}$ is a boundary);
+     `kBcPressureExtrapolated` → `extrapolated_pressure_link()`: the same
+     $f^*_i(\mathbf{x} - \mathbf{t})$ with its density replaced by $\rho_w$,
+     $+ f^{eq}_i(\rho_w - \rho, \mathbf u)$;
    - a moving wall, `kBcPressure` or `kBcOutflow` → remember the direction in
      a bit mask (`local_links`).
 2. Only if some link was remembered: compute the cell's own

@@ -4,12 +4,16 @@
 //   raw_moments .. rho, j, second and third moments of one cell's populations
 //   kRecord ...... record layout: flow moments + per scalar (C, J)
 //   Buoyancy ..... body force of a level from a record (or a cell's C)
+//   BlockSources . sponge layer and scalar source terms of one level
 //   StoreMoments . kernel: records of the cells that feed another level
 #pragma once
 
 #include <Kokkos_Core.hpp>
 
+#include <type_traits>
+
 #include "lattiflow/detail/refined_blocks.hpp"
+#include "lattiflow/detail/refined_links.hpp"
 #include "lattiflow/detail/time_step.hpp"
 
 namespace lattiflow::detail {
@@ -87,12 +91,50 @@ struct Buoyancy {
   }
 };
 
+// Sponge layer and scalar source terms of one level (set_sponge,
+// set_scalar_source): the regular solver's structs (forcing.hpp, scalar.hpp)
+// on per-cell fields of the level, (padded cell, block). Their (x, y, z) is
+// (padded cell, block, 0) here. The rates are those of the level: the level-0
+// values times 2^-L, like the body force (a level-L step is 2^-L level-0 steps).
+template <class CView>
+struct BlockField {
+  CView v;
+  KOKKOS_FORCEINLINE_FUNCTION auto data() const { return v.data(); }
+  KOKKOS_FORCEINLINE_FUNCTION auto operator()(int p, int b, int) const { return v(p, b); }
+};
+struct NoBlockSources {};  // the kernels without a sponge and without sources
+template <class Real, class CView>
+struct BlockSources {
+  Forcing<Real, BlockField<CView>> sponge;        // sponge, sig, ut, utf (the force part unused)
+  ScalarSources<Real, BlockField<CView>> scalar;  // rate, g, q, sig, targets
+  // The sponge at padded cell p of block b, for flow_cell().
+  KOKKOS_FORCEINLINE_FUNCTION SpongeCell<Real> cell(int p, int b) const {
+    SpongeCell<Real> c;
+    c.sig = sponge.template sigma<Real>(p, b, 0);
+    for (int a = 0; a < 6; ++a) c.w[a] = sponge.w[a];
+    sponge.target(p, b, 0, c.ut);
+    return c;
+  }
+};
+
 // Store the pre-collision moments of the listed cells, flow and scalars:
 // pull from the post-collision values of the previous time (halo included),
 // i.e. exactly the state the stream-collide kernel just relaxed.
+//
+// With a sponge or scalar sources (Src = BlockSources) the record is written
+// in the form a cell without them has, so that the level coupling reads it
+// unchanged: with rho u = j + F/2 the velocity of the cell (F = Fb + sponge
+// force, solved as in flow_cell) and C = m + Q/2 its scalar value,
+//   momentum : j' = rho u - Fb/2     (Fb: body force + buoyancy of the record)
+//   scalar   : C, and the flux J' = J + (Q/2) rho u
+// The third moments move with j (S_abb += c_s^2 (j' - j)), which keeps the
+// third-order non-equilibrium part a_abb = S_abb - c_s^2 j_a, and the second
+// moments lose the part -(u Fs + Fs u) / 2 of the sponge force Fs. HaloFill then
+// adds the sponge force and the source of the target cell.
 template <class S, class Real, class FView, class FlagView, class TableView, class MView,
-          class CellList, class NbrView, class ScalarsT, int B>
+          class CellList, class NbrView, class ScalarsT, int B, class Src = NoBlockSources>
 struct StoreMoments {
+  static constexpr bool kSources = !std::is_same_v<Src, NoBlockSources>;
   using Shape = BlockShape<S::dim, B>;
   using SS = ScalarLattice<S>;
   static constexpr int kP = Shape::p;
@@ -107,11 +149,104 @@ struct StoreMoments {
   Real omega = 1, lev = 1;  // this level's 1 / tau and 2^-L (slip walls)
   FView bc_u = {};           // inlet profile velocities, as in BlockStreamCollide
   int only = -1;             // >= 0: write the record of this scalar alone (set_scalar)
+  Src src = {};              // this level's sponge and scalar sources
+  // Wall fractions of interpolated bounce-back, as in BlockStreamCollide.
+  BlockLinks<typename FView::device_type> links = {};
+
+  // Pre-collision populations of the flow at fluid cell p of block b.
+  KOKKOS_FORCEINLINE_FUNCTION void pull(int p, int b, int x, int y, int z, Real* gp) const {
+    const int row = links.at(p, b);
+    pull_cell<S, Real, true>(
+        table, [&](int i) { return flags(p + Shape::up(S::cx(i), S::cy(i), S::cz(i)), b); },
+        [&](int i) { return Real(read_up<S, B>(g, nbr, x, y, z, b, i)); },
+        [&](int i) { return Real(g(p, i, b)); }, gp,
+        make_link_fns(
+            [&](int k) { return links.frac(row, k); },
+            [&](int k) { return double(read_up<S, B>(g, nbr, x, y, z, b, k)); },
+            [&](int k) {
+              return !is_boundary(flags(p + Shape::up(S::cx(k), S::cy(k), S::cz(k)), b));
+            }),
+        NoGhost{},
+        make_bc_extra<Real>(
+            [&](int k, int j) { return Real(read_at<S, B>(g, nbr, x, y, z, b, k, j)); },
+            [&](int i, Real* u) {
+              const int q = p + Shape::up(S::cx(i), S::cy(i), S::cz(i));
+              for (int a = 0; a < 3; ++a) u[a] = a < S::dim ? Real(bc_u(q, a, b)) : Real(0);
+            },
+            Real(1) / omega - Real(0.5), lev));
+  }
+
+  // The record of fluid cell p with a sponge or scalar sources (see above).
+  KOKKOS_FORCEINLINE_FUNCTION void store_sources(int k, int p, int b, int x, int y, int z) const {
+    constexpr Real cs2 = Real(1.0 / 3.0);
+    Real gp[S::Q], m[K];
+    pull(p, b, x, y, z, gp);
+    raw_moments<S, Real>(gp, m);
+    Real cm[kMaxScalars], J[kMaxScalars][3];  // m = sum_i h_i and the flux of every scalar
+    for (int s = 0; s < sc.n; ++s) {
+      Real kk[SS::Q];
+      cm[s] = pull_scalar<SS, B, Real>(sc.h_in[s], flags, table, nbr, s, x, y, z, b, kk);
+      for (int a = 0; a < 3; ++a) J[s][a] = 0;
+      for (int i = 0; i < SS::Q; ++i) {
+        J[s][0] += kk[i] * Real(SS::cx(i));
+        J[s][1] += kk[i] * Real(SS::cy(i));
+        J[s][2] += kk[i] * Real(SS::cz(i));
+      }
+    }
+    // rho u = j + F/2 with the sponge force (not in porous cells: no interface there)
+    const Real j[3] = {m[1], m[2], S::dim == 3 ? m[3] : Real(0)};
+    Real F[3];
+    for (int a = 0; a < 3; ++a) F[a] = sc.buoy.f0[a];
+    for (int s = 0; s < sc.n_buoyant; ++s)
+      for (int a = 0; a < 3; ++a) F[a] += sc.buoy.b[s][a] * cm[s];
+    const SpongeCell<Real> sp = src.cell(p, b);
+    if (sp.sig > Real(0) && flags(p, b) < kFirstPorousId)
+      sponge_force(sp.sig, sp.w, sp.ut, m[0], j[0], j[1], j[2], F[0], F[1], F[2]);
+    const Real ru[3] = {j[0] + Real(0.5) * F[0], j[1] + Real(0.5) * F[1], j[2] + Real(0.5) * F[2]};
+    // scalars: C = m + Q/2, J' = J + (C - m) rho u
+    Real Fb[3];
+    for (int a = 0; a < 3; ++a) Fb[a] = sc.buoy.f0[a];
+    for (int s = 0; s < sc.n; ++s) {
+      Real c = cm[s], Q;
+      if (src.scalar.on[s]) src.scalar.solve(s, p, b, 0, ru[0], ru[1], ru[2], cm[s], c, Q);
+      if (s < sc.n_buoyant)
+        for (int a = 0; a < 3; ++a) Fb[a] += sc.buoy.b[s][a] * c;
+      if (only >= 0 && s != only) continue;
+      out(k, K + s * KS) = c;
+      for (int a = 0; a < S::dim; ++a) out(k, K + s * KS + 1 + a) = J[s][a] + (c - cm[s]) * ru[a];
+    }
+    if (only >= 0) return;
+    // flow: j' = rho u - Fb/2 = j + (F - Fb)/2, S' = S + (u (F - Fb) + (F - Fb) u)/2
+    constexpr int D = S::dim;
+    const Real h[3] = {Real(0.5) * (F[0] - Fb[0]), Real(0.5) * (F[1] - Fb[1]),
+                       Real(0.5) * (F[2] - Fb[2])};
+    for (int a = 0, c = 1 + 2 * D; a < D; ++a) {
+      m[1 + D + a] += Real(2) * ru[a] * h[a] / m[0];                                   // Saa
+      for (int e = a + 1; e < D; ++e) m[c++] += (ru[a] * h[e] + ru[e] * h[a]) / m[0];  // Sae
+    }
+    for (int a = 0; a < S::dim; ++a) {
+      const Real d = h[a];
+      m[1 + a] += d;
+      if constexpr (S::dim == 2) {
+        m[6 + a] += cs2 * d;  // Sxyy with jx, Sxxy with jy
+      } else {
+        m[10 + 2 * a] += cs2 * d;  // Sxyy, Sxzz with jx; Syxx, Syzz with jy; Szxx, Szyy with jz
+        m[11 + 2 * a] += cs2 * d;
+      }
+    }
+    for (int i = 0; i < K; ++i) out(k, i) = m[i];
+  }
 
   KOKKOS_FUNCTION void operator()(const int k) const {
     const int p = cells(k, 0), b = cells(k, 1);
     // padded index -> interior coordinates
     const int x = p % kP - 1, y = (p / kP) % kP - 1, z = S::dim == 3 ? p / (kP * kP) - 1 : 0;
+    if constexpr (kSources) {
+      if (!is_boundary(flags(p, b))) {
+        store_sources(k, p, b, x, y, z);
+        return;
+      }
+    }
     if (only >= 0) {
       Real kk[SS::Q], J[3] = {0, 0, 0}, c = 0;
       if (!is_boundary(flags(p, b))) {
@@ -136,17 +271,7 @@ struct StoreMoments {
       return;
     }
     Real gp[S::Q];
-    pull_cell<S, Real, true>(
-        table, [&](int i) { return flags(p + Shape::up(S::cx(i), S::cy(i), S::cz(i)), b); },
-        [&](int i) { return Real(read_up<S, B>(g, nbr, x, y, z, b, i)); },
-        [&](int i) { return Real(g(p, i, b)); }, gp, NoLinks{}, NoGhost{},
-        make_bc_extra<Real>(
-            [&](int k, int j) { return Real(read_at<S, B>(g, nbr, x, y, z, b, k, j)); },
-            [&](int i, Real* u) {
-              const int q = p + Shape::up(S::cx(i), S::cy(i), S::cz(i));
-              for (int a = 0; a < 3; ++a) u[a] = a < S::dim ? Real(bc_u(q, a, b)) : Real(0);
-            },
-            Real(1) / omega - Real(0.5), lev));
+    pull(p, b, x, y, z, gp);
     raw_moments<S, Real>(gp, m);
     for (int j = 0; j < K; ++j) out(k, j) = m[j];
     for (int s = 0; s < sc.n; ++s) {

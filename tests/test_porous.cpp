@@ -23,6 +23,8 @@
 #include "lattiflow/lattiflow.hpp"
 #include "lattiflow/refined.hpp"
 
+#include "worst.hpp"
+
 namespace {
 
 using lattiflow::BoundaryType, lattiflow::Collision, lattiflow::CellId, lattiflow::Device, lattiflow::Lattice, lattiflow::Precision;
@@ -71,7 +73,7 @@ void uniform_medium(Lattice l, Device d, Precision p, bool forchheimer) {
   double umin = 1e9, umax = -1e9;
   for (long long k = 0; k < sim->num_cells(); ++k) {
     umin = std::min(umin, u[k]);
-    umax = std::max(umax, u[k]);
+    umax = worst(umax, u[k]);
   }
   const double a = Fe / std::sqrt(K), b = nu / K;  // a u^2 + b u = G
   const double exact = forchheimer ? (-b + std::sqrt(b * b + 4 * a * G)) / (2 * a) : G * K / nu;
@@ -132,8 +134,8 @@ double channel_error(const Layer& L0, Device d, int s, Collision col = Collision
   double e = 0, umax = 0;
   for (int y = 1; y <= H; ++y) {
     const double ex = layered_exact(L, H, nu, G, y - 0.5);
-    e = std::max(e, std::abs(u[3 * NY + y] - ex));
-    umax = std::max(umax, ex);
+    e = worst(e, std::abs(u[3 * NY + y] - ex));
+    umax = worst(umax, ex);
   }
   return e / umax;
 }
@@ -169,8 +171,8 @@ void channel(const char* what, const Layer& L, Device d) {
   double e = 0, umax = 0;
   for (int y = 1; y <= H; ++y) {
     const double ex = layered_exact(L, H, nu, G, y - 0.5);
-    e = std::max(e, std::abs(u[3 * NY + y] - ex));
-    umax = std::max(umax, ex);
+    e = worst(e, std::abs(u[3 * NY + y] - ex));
+    umax = worst(umax, ex);
   }
   std::printf("%s (eps = %.1f, K = %g, layer %g of %d)\n", what, L.eps, L.K, L.a, H);
   check(e / umax < 1e-2, "max |u - exact| / u_max = %.2e (< 1e-2)", e / umax);
@@ -217,7 +219,7 @@ void refined(Device d) {
   const auto b = reg->velocity();
   const int FY = 2 * NY;
   double e = 0, umax = 0;
-  for (std::size_t k = 0; k < b.size() / 2; ++k) umax = std::max(umax, std::abs(b[k]));
+  for (std::size_t k = 0; k < b.size() / 2; ++k) umax = worst(umax, std::abs(b[k]));
   for (int M = 0; M < 2; ++M) {
     const auto a = ref->velocity(M);
     const auto lev = ref->level_map(M);
@@ -228,7 +230,7 @@ void refined(Device d) {
         double avg = 0;
         for (int i = 0; i < s; ++i)
           for (int j = 0; j < s; ++j) avg += b[(x * s + i) * FY + (y * s + j)];
-        e = std::max(e, std::abs(a[x * ny + y] - avg / (s * s)));
+        e = worst(e, std::abs(a[x * ny + y] - avg / (s * s)));
       }
   }
   std::printf("Refined solver, porous block inside a level-1 box vs the regular solver on the "

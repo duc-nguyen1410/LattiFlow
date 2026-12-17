@@ -79,8 +79,8 @@ Things to keep in mind when choosing parameters:
 - **Compressibility error:** the method is accurate when the Mach number
   $|\mathbf{u}|/c_s$ is small; keep $|\mathbf{u}| \lesssim 0.1$ (errors grow as $Ma^2$).
 - **Wall position and τ:** with BGK the effective position of bounce-back
-  walls drifts slightly with τ (measured: sphere drag −0.7 % at τ = 0.6,
-  −2.7 % at τ = 1). Use τ ≲ 0.8 for accurate wall forces.
+  walls drifts slightly with τ (measured: sphere of radius 8 cells, drag +1.3 % at τ = 0.6,
+  −0.7 % at τ = 1; radius 12 cells, +0.6 % and −0.4 %). Use τ ≲ 0.8 for accurate wall forces.
 
 **Code:** `flow_cell()` in `include/lattiflow/detail/time_step.hpp`; `feq()` in `equilibrium.hpp`.
 
@@ -191,8 +191,7 @@ The time step explained and checked against a NumPy implementation: [lbm-guide.m
 
 `Config::collision` (Python `collision=`) picks the collision; τ sets the
 shear viscosity ν = (τ − ½)/3 in all of them. `Solver` supports all of
-them; `RefinedSolver` supports BGK, TRT, MRT and LES but not HRR (refined
-grids: §14.5, "Other collisions").
+them and so does `RefinedSolver` (refined grids: §14.5, "Other collisions").
 A detailed user guide (choice, matrices, LES derivation, stability, figures)
 is [collision-guide.md](collision-guide.md) (HRR: its §6).
 
@@ -302,7 +301,7 @@ velocities that Lattiflow reports include the half-force correction.
 The force per cell is assembled by `Forcing::at()`:
 
 $$
-\mathbf{F}(\mathbf{x}) = \mathbf{F}_{body} + \sum_s \mathbf{b}_s\, C_s(\mathbf{x}) + \mathbf{f}_{IBM}(\mathbf{x}),
+\mathbf{F}(\mathbf{x}) = \mathbf{F}_{body} + \sum_s \mathbf{b}_s\, C_s(\mathbf{x}) + \mathbf{f}_{field}(\mathbf{x}) + \mathbf{f}_{IBM}(\mathbf{x}),
 $$
 
 (the buoyancy terms are explained in §8, the IBM field in §13).
@@ -347,6 +346,20 @@ position.
 A pressure boundary on an inflow face is a **pressure inlet**: two pressure
 faces at different densities drive the flow between them.
 
+**Pressure by extrapolation** (`PressureExtrapolated`) — non-equilibrium
+extrapolation (Guo, Zheng & Shi 2002, *Chinese Physics* 11, 366):
+
+$$
+f_i(\mathbf{x}) = f_i^{eq}(\rho_w, \mathbf{u}) + f^*_i(\mathbf{x}-\mathbf{t})
+- f_i^{eq}(\rho, \mathbf{u}),
+$$
+
+with ρ and **u** of the cell $\mathbf{x}-\mathbf{t}$, the fluid neighbour of
+the outlet cell along the face normal. The density $\rho_w$ holds at the
+centre of the boundary cell, half a cell outside the face where
+anti-bounce-back holds it. It stays stable at τ close to ½, where
+anti-bounce-back starts a cell-to-cell oscillation at the outlet.
+
 **Free slip** (`FreeSlip`; symmetry plane, shear-free surface) — specular
 reflection: $f_i(\mathbf{x}) = f^*_j(\mathbf{x} - \mathbf{t})$, with
 $\mathbf{c}_j$ = $\mathbf{c}_i$ with its wall-normal component reversed and
@@ -380,7 +393,7 @@ $\partial\rho/\partial n = 0$ it suits only outflows without a streamwise
 pressure gradient; behind no-slip walls mass piles up (use the pressure or
 convective outlet there).
 
-Derivations and checks of these four: [boundaries/boundary-guide.md](boundaries/boundary-guide.md).
+Derivations and checks of these conditions: [boundaries/boundary-guide.md](boundaries/boundary-guide.md).
 
 **Periodic** — the default on every domain edge without boundary cells.
 
@@ -419,7 +432,7 @@ needs two cells along the outlet normal and is less robust at low viscosity.
 Supported on D2Q9, D3Q19 and D3Q27, in the `Solver` and the `RefinedSolver`
 (any level, also across a level interface), on any face; not in the MPI
 solver or with a phase field. The populations next to the outflow are not
-part of an ECS `FlowMap` state. Code and data layout:
+part of an ECS `FlowMap` state (on a refined grid `FlowMap` raises an error). Code and data layout:
 [algorithms/outflow.md](algorithms/outflow.md); a step-by-step
 derivation with a runnable check: [the outflow guide](boundaries/outflow-guide.md).
 
@@ -513,7 +526,7 @@ would appear in this weakly compressible model.
 | fixed flux $q$ | $h_i = h^*_{\bar i} + q$ | flux $q$ into the fluid per unit area and step |
 | Robin $h$, $C_\infty$ | $h_i = \dfrac{(2w_i - h)\,h^*_{\bar i} + 2 w_i h C_\infty}{2 w_i + h}$ | convective wall: flux $h\,(C_\infty - C_w)$, $C_w = (h_i + h^*_{\bar i})/(2 w_i)$ |
 
-Defaults: velocity inlets impose a value, pressure, outflow and
+Defaults: velocity inlets impose a value, pressure (both kinds), outflow and
 zero-gradient outlets are outflow, walls (slip walls included) are zero flux.
 Fixed flux and Robin: [boundaries/boundary-guide.md §6](boundaries/boundary-guide.md#6-scalar-walls-fixed-flux-and-robin).
 
@@ -521,7 +534,7 @@ Fixed flux and Robin: [boundaries/boundary-guide.md §6](boundaries/boundary-gui
 the flow at the same cell, so the advecting flux never leaves registers and
 the cell ids are read once.
 
-**Code:** `scalar_feq()`, `scalar_boundary()`, `ScalarSet::update()`, `fill_scalar()`, `compute_scalar()` in `scalar.hpp`.
+**Code:** `scalar_feq()`, `scalar_boundary()`, `ScalarSet::update()`, `compute_scalar()` in `scalar.hpp`, `fill_scalar()` in `fields.hpp`.
 
 Derivation, validation and pitfalls: [scalar-porous-guide.md §2–§3](scalar-porous-guide.md#2-passive-scalars).
 
@@ -645,7 +658,8 @@ $$
 
 For $q = 1/2$ both reduce to plain bounce-back. If the second cell $\mathbf{x} - \mathbf{c}_k$ needed for $q < 1/2$ is
 not fluid (a gap one cell wide), plain bounce-back is used for that link.
-Bodies added with `add_geometry()` are static walls (velocity 0).
+Bodies that use this method are at rest; moving ones use the immersed
+boundary method (§13).
 
 Measured: Schäfer–Turek cylinder (D = 20 cells) drag error +0.06 % versus
 +1.7 % with staircase bounce-back.
@@ -673,7 +687,8 @@ $$
 with the returning population computed by the same (interpolated) bounce-back
 rule as in the time step, and the torque arm taken at the wall point
 $\mathbf{x}_w = \mathbf{x} + q\,\mathbf{c}_k$ relative to the chosen centre
-$\mathbf{x}_c$. This works for any boundary id (bodies, channel walls, a moving lid).
+$\mathbf{x}_c$. This works for any wall or velocity boundary with bounce-back (bodies,
+channel walls, a moving lid), not for free-slip or partial-slip walls.
 
 **Code:** `MomentumExchange` in `momentum_exchange.hpp`; `KokkosSolver::boundary_force()` in `solver_impl.hpp`.
 
@@ -773,8 +788,9 @@ boundaries, and the fluid inside follows it.
 **Cost.** Steps 1–4 are about 15 small kernels per time step; their cost
 depends on the number of markers, not on the grid size.
 
-**Code:** `include/lattiflow/detail/ibm.hpp` (`make_markers`, `merge_markers`,
-`peskin4`, `IbmMoments`, `IbmInterpolate`, `IbmSpread`, `IbmMove`) and
+**Code:** `ibm_markers.hpp` (`make_markers`, `merge_markers`) and `ibm.hpp`
+(`peskin4`, `IbmMoments`, `IbmInterpolate`, `IbmSpread`, `IbmMove`) in
+`include/lattiflow/detail/`, and
 `KokkosSolver::ibm_forcing()`, `ibm_move()`, `ibm_force()` in `solver_impl.hpp`.
 
 ### 13.1 Spring-mounted bodies (fluid–structure interaction)
@@ -979,7 +995,7 @@ Records are kept only for the cells that feed an interface.
 4. post-collision populations
 
 $$
-f_i^* = f_i^{eq}(\rho, \mathbf{u}) + w_i\left[(1-\omega_t)\,\sigma\left(\tfrac92\,Q_i\!:\!\Pi^{neq} + H^{(3)}_i\right) - (1-\omega_t)\tfrac32\,\mathbf{c}_i\cdot\mathbf{F}_t\right] + \left(1-\tfrac{\omega_t}{2}\right) w_i\left[3(\mathbf{c}_i - \mathbf{u})\cdot\mathbf{F}_t + 9(\mathbf{c}_i\cdot\mathbf{u})(\mathbf{c}_i\cdot\mathbf{F}_t)\right],
+f_i^* = f_i^{eq}(\rho, \mathbf{u}) + w_i\left[(1-\omega_t)\tfrac92\left(Q_i\!:\!\Pi^{neq,t} + \sigma H^{(3)}_i\right) - (1-\omega_t)\tfrac32\,\mathbf{c}_i\cdot\mathbf{F}_t\right] + \left(1-\tfrac{\omega_t}{2}\right) w_i\left[3(\mathbf{c}_i - \mathbf{u})\cdot\mathbf{F}_t + 9(\mathbf{c}_i\cdot\mathbf{u})(\mathbf{c}_i\cdot\mathbf{F}_t)\right],
 $$
 
 with $Q_{i,ab} = c_{ia}c_{ib} - c_s^2\delta_{ab}$, $\omega_t$ and $\mathbf{F}_t$
@@ -987,8 +1003,16 @@ of the target level, and $H^{(3)}_i$ the third-order Hermite term built from
 the $a_{abb}$ (for D3Q19, whose third-order Hermite polynomials are not all
 independent, pairs are combined as $3(a_1+a_2)(h_1+h_2) + (a_1-a_2)(h_1-h_2)$).
 
-**Rescaling.** The non-equilibrium part is proportional to $\tau\,\Delta x$
-(Dupuis & Chopard 2003), so it is multiplied by
+**Rescaling.** The part of the non-equilibrium that comes from velocity
+gradients is proportional to $\tau\,\Delta x$ (Dupuis & Chopard 2003). A force
+adds $-\tfrac12(\mathbf u\mathbf F + \mathbf F\mathbf u)$ to the stress
+whatever τ is, so `rescale_stress()` converts
+
+$$
+\Pi^{neq,t} = \sigma\left[\Pi^{neq} + \tfrac12(\mathbf u\mathbf F_s + \mathbf F_s\mathbf u)\right] - \tfrac12(\mathbf u\mathbf F_t + \mathbf F_t\mathbf u) ;
+$$
+
+the third-order part is multiplied by σ, with
 
 $$
 \sigma = \frac{\tau_t\,\Delta x_t}{\tau_s\,\Delta x_s}:\qquad
@@ -1019,20 +1043,24 @@ $\sigma_{f\to c}$.
 `CollisionModel` as the regular solver (§4.1) with its own $\tau_L$:
 
 - **TRT / MRT:** Λ is the same on every level, so $\tau_{-,L} = ½ + Λ/(\tau_L - ½)$
-  and the wall position does not depend on the level. At an interface the
+  and the wall position does not depend on the level. With
+  $s = \tau_L - ½$ it is at most $s(\tfrac1{10} + 20 s)$, which changes the default
+  3/16 for $\tau_L < 0.6$: a larger $\tau_-$ makes shear flow through an
+  interface unstable ([level coupling](algorithms/level_coupling.md)). At an interface the
   even (stress) and odd (third-order) non-equilibrium parts are rescaled
   separately, with $\sigma_+$ (from $\tau_+$, as above) and
   $\sigma_- = \tau_{-,t}\Delta x_t/(\tau_{-,s}\Delta x_s)$; `to_coarse()` does
   the same. The rebuilt pre-collision populations
-  $f_i = f_i^{eq} + w_i[\tfrac92(\sigma_+ Q_i\!:\!\Pi^{neq} + \sigma_- H^{(3)}_i) - \tfrac32\mathbf c_i\cdot\mathbf F_t]$
+  $f_i = f_i^{eq} + w_i[\tfrac92(Q_i\!:\!\Pi^{neq,t} + \sigma_- H^{(3)}_i) - \tfrac32\mathbf c_i\cdot\mathbf F_t]$
+  ($\Pi^{neq,t}$ as above with $\sigma_+$)
   are then collided by the target level's model (`rebuild_model()`); with
   BGK and $\sigma_+ = \sigma_- = \sigma$ this is exactly `rebuild()`.
   MRT's fixed-rate moments (energy, …) are relaxed at their rates but not
   rescaled between levels.
-- **HRR:** not available on refined grids (`RefinedSolver` rejects it with
-  `std::invalid_argument`). A version was tested and removed: with a level
-  interface along a Poiseuille channel its error was 12× the uniform
-  grid's, for every σ (collision guide §6.8).
+- **HRR:** the stress $a_1$ is rescaled with $\sigma$ like BGK's
+  $\Pi^{neq}$, and the third-order part of the record is dropped, because HRR
+  rebuilds that part from the stress (`rebuild_hrr()`). The strain rate next
+  to an interface takes the neighbour velocity from the halo cell.
 - **Smagorinsky:** the filter width is each level's own cell size, as in
   most refined LBM-LES (e.g. Touil, Ricot & Lévêque 2014, J. Comput. Phys.
   256): the formula of §4.1 is applied in each level's lattice units. In
@@ -1040,8 +1068,8 @@ $\sigma_{f\to c}$.
   level. At an interface τ is local: $\tau_s$ follows from the record's
   $|\Pi^{neq}|$ with the closed form of §4.1, and since the eddy viscosity in
   level units scales like $\Delta t$, $\tau_t = \tau_{0,t} + r(\tau_s - \tau_{0,s})$,
-  $r = \Delta x_t/\Delta x_s$; $\sigma_\pm$ use these local τ. The target's
-  collision recomputes exactly this $\tau_t$ from the rebuilt stress. (The
+  $r = \Delta x_t/\Delta x_s$; $\sigma_\pm$ use these local τ. Without a force
+  the target's collision recomputes exactly this $\tau_t$ from the rebuilt stress. (The
   force term $(\mathbf u\mathbf F + \mathbf F\mathbf u)/2$ of the interior
   estimate of $\Pi$ is left out at the interface.)
 - The default (BGK, $C_s = 0$) runs the unchanged code (`BgkOnly`,
@@ -1072,7 +1100,7 @@ see [algorithms/refinement.md](algorithms/refinement.md). API in
 
 ### 14.7 Immersed bodies on refined grids
 
-IBM bodies (§13, prescribed motion) can be added to a `RefinedSolver` with
+IBM bodies (§13, prescribed or spring-mounted motion) can be added to a `RefinedSolver` with
 `add_geometry()` (2D polygons, 3D meshes). Tutorial with every formula and the
 validation: [refined-ibm-guide.md](refined-ibm-guide.md).
 
@@ -1094,13 +1122,17 @@ validation: [refined-ibm-guide.md](refined-ibm-guide.md).
   $\mathbf F_0 = 2^{-L(d-1)}\mathbf F_L$, torque $\mathbf T_0 = 2^{-Ld}\mathbf T_L$,
   averaged over the $2^L$ substeps of the last level-0 step, including the
   internal-mass term $2^{-L(d-1)}V_{b,L}\Delta\mathbf V$
-  ($V_{b,L} = 2^{dL}V_{b,0}$, exact polygon area or mesh volume).
+  ($V_{b,L}$: number of level-$L$ cells inside the body, as `Solver`).
+- **Spring-mounted bodies** (§13.1): the equation of motion is advanced with
+  the step of level $L$, with $m_L = 2^{dL}m$, $k_L = 2^{(d-2)L}k$ and the same
+  damping ratio. `body_history()` has one record per level-0 step.
 - **Validation.** Without refinement the refined solver reproduces `Solver`
   to round-off; a cylinder at Re 100 and an oscillating cylinder on level 1
   agree with the uniform fine grid (numbers in the guide, §5).
-- **Not supported:** spring-mounted bodies (roadmap B1), bounce-back methods
-  in `add_geometry()` (static walls stay in the `build()` geometry), bodies
-  across an interface, MPI.
+- **Not supported:** the staircase method in `add_geometry()` (put such a
+  body in the `build()` geometry), bodies across an interface, MPI. A body at
+  rest can also be an interpolated bounce-back wall
+  (`WallMethod::Interpolated`, added before `build()`).
 
 **Code:** `include/lattiflow/detail/refined_ibm.hpp` (`RefinedIbm`,
 `BlockLocator`, `BlockIbmMoments`, `IbmAccumulate`), hooks in
@@ -1419,7 +1451,8 @@ $W = (G - G^T)/2$, the dissipation $2\nu S{:}S$, $Q = (|W|^2 - |S|^2)/2$
 
 **Strain rate from the populations.** Chapman–Enskog gives
 $\sum_i c_{i\alpha}c_{i\beta}(f_i - f_i^{eq} + F_i/2) = -2\rho c_s^2\tau S_{\alpha\beta}$
-for the pre-collision populations (BGK, TRT and MRT alike); the solver pulls
+for the pre-collision populations (BGK and TRT; with MRT for the trace-free part,
+since the trace relaxes at the rate of the bulk viscosity); the solver pulls
 the pre-collision populations of the next step to evaluate it, so this
 strain rate belongs to the state one step after `velocity()`. In a steady
 Poiseuille flow it matches the exact value to 1e-10.
@@ -1466,10 +1499,12 @@ the unmodified one.
 **Spectra and PDFs** use NumPy or CuPy FFTs and histograms over the
 periodic axes and fluid cells (Welch 1967 for frequency spectra).
 
-**Not yet on refined grids:** each level needs the operators on its own
-spacing plus ghost values at the level interfaces (one-sided differences
-there would lose accuracy); reductions need the overlap between levels
-excluded.
+**On refined grids** `RefinedSolver` has `derived`, `reduce`, `nusselt` and
+running averages on the uniform grid of one level; finer cells are averaged and
+coarser ones interpolated onto it
+([algorithms/refined_output.md](algorithms/refined_output.md)). Not available
+there: the strain rate with `method="moments"` and averages of derived
+quantities.
 
 ## 20. References
 

@@ -1,6 +1,6 @@
 // Lattiflow library: Kokkos lifetime, string helpers and the solver factory.
-// This translation unit instantiates the uniform-grid solver kernels
-// (the refined solver's are in src/refined_<lattice>.cpp).
+// The solver kernels are compiled in src/uniform_<lattice>.cpp and
+// src/refined_<lattice>.cpp.
 #include "lattiflow/lattiflow.hpp"
 
 #include <algorithm>
@@ -11,7 +11,9 @@
 #include <thread>
 #include <vector>
 
-#include "lattiflow/detail/solver_impl.hpp"
+#include <Kokkos_Core.hpp>
+
+#include "uniform_factory.hpp"
 
 #if defined(KOKKOS_ENABLE_CUDA) || defined(KOKKOS_ENABLE_HIP) || defined(KOKKOS_ENABLE_SYCL)
 #define LATTIFLOW_HAS_GPU 1
@@ -33,32 +35,6 @@ std::string lower(std::string s) {
   std::transform(s.begin(), s.end(), s.begin(),
                  [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
   return s;
-}
-
-using CpuSpace = Kokkos::DefaultHostExecutionSpace;
-#if LATTIFLOW_HAS_GPU
-using GpuSpace = Kokkos::DefaultExecutionSpace;  // CUDA/HIP/SYCL when one is enabled
-#endif
-
-template <class Stencil, class Real>
-std::unique_ptr<Solver> make_for(const Config& cfg, Device device) {
-  if (device == Device::GPU) {
-#if LATTIFLOW_HAS_GPU
-    return std::make_unique<detail::KokkosSolver<Stencil, GpuSpace, Real>>(cfg, Device::GPU);
-#else
-    throw std::runtime_error(
-        "lattiflow: device=GPU was requested, but this build of Lattiflow has no GPU support "
-        "(its Kokkos has no CUDA, HIP or SYCL backend). Use device=CPU or Auto, or build Lattiflow "
-        "with a GPU backend: see \"Installation\" in the readme.");
-#endif
-  }
-  return std::make_unique<detail::KokkosSolver<Stencil, CpuSpace, Real>>(cfg, Device::CPU);
-}
-
-template <class Stencil>
-std::unique_ptr<Solver> make_for(const Config& cfg, Device device) {
-  if (cfg.precision == Precision::Single) return make_for<Stencil, float>(cfg, device);
-  return make_for<Stencil, double>(cfg, device);
 }
 
 }  // namespace
@@ -223,9 +199,9 @@ std::unique_ptr<Solver> make_solver(const Config& cfg) {
   const Device device =
       cfg.device == Device::Auto ? (gpu_available() ? Device::GPU : Device::CPU) : cfg.device;
   switch (cfg.lattice) {
-    case Lattice::D2Q9: return make_for<detail::D2Q9>(cfg, device);
-    case Lattice::D3Q19: return make_for<detail::D3Q19>(cfg, device);
-    case Lattice::D3Q27: return make_for<detail::D3Q27>(cfg, device);
+    case Lattice::D2Q9: return detail::make_uniform_d2q9(cfg, device);
+    case Lattice::D3Q19: return detail::make_uniform_d3q19(cfg, device);
+    case Lattice::D3Q27: return detail::make_uniform_d3q27(cfg, device);
     case Lattice::Auto: break;  // resolved above
   }
   throw std::invalid_argument("lattiflow: unknown lattice");

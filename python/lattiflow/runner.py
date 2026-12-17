@@ -5,15 +5,15 @@ A :class:`Runner` owns the loop of a :class:`~lattiflow.Solver`, a
 to do during the run are attached with a schedule each; the runner advances the
 solver in the largest pieces the schedules allow::
 
-    import lattiflow
+    import lattiflow as lf
     from lattiflow import runner
 
-    sim = lattiflow.Solver((200, 100), tau=0.8)
+    sim = lf.Solver((200, 100), tau=0.8)
     sim.body_force = (1e-6, 0)
 
     run = runner.Runner(sim, stop_step=5000)
     run.add_callback(lambda run: print(run.step, run.sim.mass()), runner.EverySteps(1000))
-    run.add_output(lattiflow.VtkSeries("out/flow"), runner.EverySteps(500))
+    run.add_output(lf.VtkSeries("out/flow"), runner.EverySteps(500))
     run.add_output(runner.NpzSeries("out/line", ["velocity"], index=(100,)), runner.EveryTime(250))
     run.add_checkpointer("out/state", runner.EveryWallTime(600))
     run.run(pickup=True)       # continues from out/state_*.chk if there is one
@@ -38,7 +38,7 @@ import time as _time
 import numpy as np
 
 __all__ = ["Runner", "EverySteps", "EveryTime", "EveryWallTime", "AtSteps", "AtTimes",
-           "NpzSeries", "load_npz"]
+           "NpzSeries", "load_npz", "H5Series", "load_h5"]
 
 
 def _step_of(time: float, dt: float) -> int:
@@ -133,6 +133,37 @@ class EveryWallTime:
 
 # ---- NumPy output ------------------------------------------------------------------
 
+def _field_table(fields) -> dict:
+    """{name: method name or function} from a name, a list of names or a dict."""
+    if isinstance(fields, str):
+        fields = (fields,)
+    return dict(fields) if isinstance(fields, dict) else {str(f): str(f) for f in fields}
+
+
+def _snapshot(sim, fields: dict, index=None):
+    """The step, the fields {name: array} and the cell-centre coordinates of ``sim`` now."""
+    from . import RefinedSolver  # noqa: PLC0415
+    step = int(getattr(sim, "solver", sim).time_step)
+    data = {}
+    for name, f in fields.items():
+        if callable(f):
+            data[name] = np.asarray(f(sim))
+            continue
+        a = getattr(sim, f)()
+        if index is not None:
+            dim = len(sim.shape)
+            a = a[(Ellipsis,) + index + (slice(None),) * (dim - len(index))]
+        data[name] = a
+    if hasattr(sim, "coordinates"):
+        coordinates = sim.coordinates()
+    elif isinstance(sim, RefinedSolver):     # the finest grid; level-0 cell i is centred on i
+        h = 0.5 ** (sim.num_levels - 1)
+        coordinates = [(np.arange(n << (sim.num_levels - 1)) + 0.5) * h - 0.5 for n in sim.shape]
+    else:
+        coordinates = [np.arange(n, dtype=float) for n in sim.shape]
+    return step, data, [np.asarray(c) for c in coordinates]
+
+
 class NpzSeries:
     """Snapshots as NumPy files ``prefix_<step>.npz``, one per snapshot.
 
@@ -148,6 +179,10 @@ class NpzSeries:
     Every file also holds ``step``, ``time`` and the cell-centre coordinates of
     the whole grid, ``x``, ``y`` (and ``z``): 1D arrays, in the units of the
     simulation (``Simulation.coordinates()``; cell numbers for a ``Solver``).
+    A ``RefinedSolver`` gives its fields on the uniform grid of the finest
+    level; the coordinates are those of that grid in level-0 cells, with
+    level-0 cell ``i`` centred on ``i`` as for a ``Solver`` (with one more
+    level: -0.25, 0.25, 0.75, ...).
     :func:`load_npz` reads the series back with the snapshots stacked along a
     first axis; a plot then needs no simulation object. One file per
     snapshot: a run that dies loses nothing that was written, and a run that
@@ -156,32 +191,16 @@ class NpzSeries:
 
     def __init__(self, prefix, fields=("density", "velocity"), index=None):
         self.prefix = str(prefix)
-        if isinstance(fields, str):
-            fields = (fields,)
-        self.fields = dict(fields) if isinstance(fields, dict) else {str(f): str(f) for f in fields}
+        self.fields = _field_table(fields)
         self.index = None if index is None else (index if isinstance(index, tuple) else (index,))
         self.paths = []
 
     def write(self, sim, time: float | None = None) -> str:
         """Write the current state of ``sim``; returns the path. ``time``:
         the time to store (default: the step number)."""
-        step = int(getattr(sim, "solver", sim).time_step)
-        data = {}
-        for name, f in self.fields.items():
-            if callable(f):
-                data[name] = np.asarray(f(sim))
-                continue
-            a = getattr(sim, f)()
-            if self.index is not None:
-                dim = len(sim.shape)
-                a = a[(Ellipsis,) + self.index + (slice(None),) * (dim - len(self.index))]
-            data[name] = a
-        if hasattr(sim, "coordinates"):
-            coordinates = sim.coordinates()
-        else:
-            coordinates = [np.arange(n, dtype=float) for n in sim.shape]
+        step, data, coordinates = _snapshot(sim, self.fields, self.index)
         for name, c in zip("xyz", coordinates):
-            data.setdefault(name, np.asarray(c))     # a field of that name keeps it
+            data.setdefault(name, c)                 # a field of that name keeps it
         path = f"{self.prefix}_{step:08d}.npz"
         if os.path.dirname(path):
             os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -227,6 +246,251 @@ def load_npz(prefix) -> dict:
     fixed = {k for k in "xyz" if k in first and first[k].ndim == 1
              and all(np.array_equal(s[k], first[k]) for s in snapshots)}
     return {k: first[k] if k in fixed else np.stack([s[k] for s in snapshots]) for k in first}
+
+
+# ---- HDF5 output with an XDMF file -------------------------------------------------
+
+def _h5py():
+    """The h5py module, or an ImportError that says how to install it."""
+    try:
+        import h5py  # noqa: PLC0415  (optional: the package itself needs only NumPy)
+    except ImportError as error:
+        raise ImportError('HDF5 output needs the h5py package: pip install "lattiflow[io]"') \
+            from error
+    return h5py
+
+
+_H5_FIXED = ("lattice", "precision", "shape", "spacing", "origin", "dt", "units")
+
+
+class H5Series:
+    """Snapshots in one HDF5 file ``path.h5``, with ``path.xdmf`` for ParaView.
+
+    For a :class:`~lattiflow.Solver`, a :class:`~lattiflow.Simulation` or a
+    :class:`~lattiflow.RefinedSolver` (serial). Needs the ``h5py`` package:
+    ``pip install "lattiflow[io]"``.
+
+    A ``RefinedSolver`` is stored as an :class:`NpzSeries` stores it: every
+    field on the uniform grid of the finest level (finer cells averaged,
+    coarser cells repeated, as ``density()`` returns it), so the file and the
+    XDMF file describe one uniform grid: ``shape`` is that grid, ``spacing``
+    is ``1 / 2**(num_levels - 1)`` and the coordinates are in level-0 cells.
+    The file does not hold the levels or the blocks; add
+    ``{"level": "level_map"}`` to the fields to store which level owns each
+    cell, and use ``write_vtk`` / ``VtkSeries`` for files with every level at
+    its own resolution.
+
+    path: the name of the two files without the extension
+        (a trailing ``.h5`` is dropped).
+    fields: as for :class:`NpzSeries`: names of solver methods without
+        arguments that return an array, or a dict ``{name: f}`` of functions
+        ``f(sim) -> array or number`` (a dict value may also be a method name).
+    compression: ``None`` or ``"gzip"``
+        (lossless: a smaller file, slower writing).
+
+    Layout of the file:
+
+    - attributes of the file: ``lattiflow_version``, ``lattice``,
+      ``precision``, ``shape`` (nx, ny[, nz]), ``spacing`` (dx per axis),
+      ``origin`` (position of the first cell centre), ``dt`` (time per step),
+      ``units`` (``"SI"`` for a ``Simulation``, ``"lattice"`` for a
+      ``Solver``) and ``axis_order`` (``"zyx"``);
+    - ``/x``, ``/y`` (and ``/z``): the cell-centre coordinates, stored once;
+    - one group per snapshot, ``/step_00001200``, with the attributes ``step``
+      and ``time`` and one dataset per field.
+
+    Axis order: a field on the whole grid is stored with z first and x last,
+    the order XDMF and ParaView read. A scalar field has the shape
+    ``(nz, ny, nx)`` and a vector field ``(nz, ny, nx, 3)``, so
+    ``dataset[k, j, i]`` is the cell ``(i, j, k)``. A 2D grid is stored as one
+    layer, ``nz = 1``, and its vectors get a third component of zeros: XDMF
+    vectors have three components, and ParaView puts a grid given with two
+    dimensions in the y-z plane. The attribute ``kind`` of a dataset says which:
+    ``"scalar"``, ``"vector"`` or ``"other"`` (anything else a function
+    returned; stored as it is and not listed in the XDMF file).
+    :func:`load_h5` gives the arrays back in the order of the solver's getters.
+
+    The XDMF file is rewritten after every snapshot and lists every snapshot
+    in the HDF5 file as one time series on a uniform grid with cell data (a
+    2D grid as one layer of cells, one cell thick in z, centred on z = 0). The
+    HDF5 file is opened and closed for every snapshot. A run that is picked up
+    from a checkpoint appends to the file; a snapshot of a step that is
+    already there is written over, so no step appears twice. Writing to a file
+    of another grid, lattice, precision or unit system is an error: delete the
+    file or choose another path.
+    """
+
+    def __init__(self, path, fields=("density", "velocity"), compression=None):
+        _h5py()                              # fail here, not at the first snapshot of a run
+        path = str(path)
+        self.prefix = path[:-3] if path.endswith(".h5") else path
+        self.path, self.xdmf_path = self.prefix + ".h5", self.prefix + ".xdmf"
+        self.fields = _field_table(fields)
+        if compression not in (None, "gzip"):
+            raise ValueError(f"compression must be None or 'gzip', not {compression!r}")
+        self.compression = compression
+        self.steps = []                      # the steps this object has written
+        self._grids = None                   # {step: its part of the XDMF file}, the whole file
+
+    def write(self, sim, time: float | None = None) -> str:
+        """Write the current state of ``sim``; returns the path of the HDF5
+        file. ``time``: the time to store (default: the step number)."""
+        from . import RefinedSolver, __version__  # noqa: PLC0415
+        h5py = _h5py()
+        solver = getattr(sim, "solver", sim)
+        step, data, coordinates = _snapshot(sim, self.fields)
+        shape, physical = tuple(int(n) for n in sim.shape), hasattr(sim, "units")
+        dim = len(shape)
+        dx = float(sim.units.dx) if physical else 1.0
+        if isinstance(solver, RefinedSolver):    # the uniform grid of the finest level
+            shape = tuple(n << (solver.num_levels - 1) for n in shape)
+            dx *= 0.5 ** (solver.num_levels - 1)
+        about = {"lattiflow_version": __version__, "lattice": str(solver.lattice),
+                 "precision": str(solver.precision), "shape": np.array(shape, np.int64),
+                 "spacing": np.full(dim, dx), "origin": np.array([c[0] for c in coordinates]),
+                 "dt": float(sim.units.dt) if physical else 1.0,
+                 "units": "SI" if physical else "lattice", "axis_order": "zyx"}
+        if os.path.dirname(self.path):
+            os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        with h5py.File(self.path, "a") as file:
+            if "shape" not in file.attrs:
+                file.attrs.update(about)
+                for name, c in zip("xyz", coordinates):
+                    file.create_dataset(name, data=c)
+            else:
+                for key in _H5_FIXED:
+                    if not np.array_equal(file.attrs[key], about[key]):
+                        raise ValueError(
+                            f"{self.path} holds another run ({key} = {file.attrs[key]}, this run "
+                            f"has {about[key]}): delete the file or choose another path")
+            name = f"step_{step:08d}"       # the fields stay in the order they were given
+            group = file[name] if name in file else file.create_group(name, track_order=True)
+            group.attrs["step"] = step
+            group.attrs["time"] = float(step if time is None else time)
+            for name in set(group) - set(data):
+                del group[name]
+            for name, a in data.items():
+                a = np.asarray(a)
+                kind = "scalar" if a.shape == shape else \
+                    "vector" if a.shape == (dim,) + shape else "other"
+                if kind != "other":
+                    a = a.T                  # (nz, ny, nx) or (nz, ny, nx, dim): a view, no copy
+                    if a.ndim > dim and dim == 2:     # XDMF vectors have three components
+                        a = np.concatenate([a, np.zeros(a.shape[:-1] + (1,), a.dtype)], axis=-1)
+                    if dim == 2:
+                        a = a[None]          # one layer in z
+                old = group.get(name)
+                if old is not None and (old.shape, old.dtype, old.attrs.get("kind")) \
+                        == (a.shape, a.dtype, kind):
+                    old[...] = a             # the same step again after a pickup: in place
+                    continue
+                if old is not None:
+                    del group[name]
+                dataset = group.create_dataset(
+                    name, data=a, compression=self.compression if a.ndim else None)
+                dataset.attrs["kind"] = kind
+            if self._grids is None:          # the first snapshot of this job: what is there
+                self._grids = {int(g.attrs["step"]): self._xdmf_grid(g, about)
+                               for g in file.values()
+                               if isinstance(g, h5py.Group) and "step" in g.attrs}
+            else:
+                self._grids[step] = self._xdmf_grid(group, about)
+        lines = ['<?xml version="1.0" ?>', '<!DOCTYPE Xdmf SYSTEM "Xdmf.dtd" []>',
+                 '<Xdmf Version="3.0">', '  <Domain>',
+                 '    <Grid Name="lattiflow" GridType="Collection" CollectionType="Temporal">']
+        lines += [self._grids[s] for s in sorted(self._grids)]
+        lines += ['    </Grid>', '  </Domain>', '</Xdmf>', '']
+        with open(self.xdmf_path + ".tmp", "w", encoding="utf-8") as file:
+            file.write("\n".join(lines))
+        os.replace(self.xdmf_path + ".tmp", self.xdmf_path)
+        if step not in self.steps:
+            self.steps.append(step)
+        return self.path
+
+    def _xdmf_grid(self, group, about) -> str:
+        """The XDMF description of one snapshot: a uniform grid with cell data.
+        XDMF lists every dimension, origin and spacing as Z Y X, and the grid
+        by its nodes: one more than the cells per axis, from half a cell before
+        the first cell centre. A 2D grid is a ``3DCoRectMesh`` one cell thick
+        in z: ParaView puts a ``2DCoRectMesh`` in the y-z plane."""
+        from xml.sax.saxutils import escape, quoteattr  # noqa: PLC0415
+        nodes = [int(n) + 1 for n in about["shape"]][::-1]
+        dx = [float(d) for d in about["spacing"]][::-1]
+        corner = [float(o) - 0.5 * d for o, d in zip(about["origin"][::-1], dx)]
+        if len(nodes) == 2:                  # one layer of cells, centred on z = 0
+            nodes, dx, corner = [2] + nodes, dx[:1] + dx, [-0.5 * dx[0]] + corner
+        item = '<DataItem Dimensions="3" NumberType="Float" Precision="8" Format="XML">'
+        lines = [
+            f'      <Grid Name={quoteattr(group.name[1:])} GridType="Uniform">',
+            f'        <Time Value="{float(group.attrs["time"])!r}"/>',
+            f'        <Topology TopologyType="3DCoRectMesh" '
+            f'Dimensions="{" ".join(str(n) for n in nodes)}"/>',
+            '        <Geometry GeometryType="ORIGIN_DXDYDZ">',
+            f'          {item}{" ".join(repr(c) for c in corner)}</DataItem>',
+            f'          {item}{" ".join(repr(d) for d in dx)}</DataItem>',
+            '        </Geometry>']
+        for name, dataset in group.items():
+            kind, dtype = dataset.attrs.get("kind"), dataset.dtype
+            if kind not in ("scalar", "vector") or dtype.kind not in "fiu":
+                continue
+            if dtype.kind == "f":
+                number = "Float"
+            else:
+                number = {"i": "Int", "u": "UInt"}[dtype.kind] if dtype.itemsize > 1 \
+                    else {"i": "Char", "u": "UChar"}[dtype.kind]
+            lines += [
+                f'        <Attribute Name={quoteattr(name)} AttributeType="{kind.capitalize()}" '
+                'Center="Cell">',
+                f'          <DataItem Dimensions="{" ".join(str(n) for n in dataset.shape)}" '
+                f'NumberType="{number}" Precision="{dtype.itemsize}" Format="HDF">'
+                f'{escape(os.path.basename(self.path) + ":" + dataset.name)}</DataItem>',
+                '        </Attribute>']
+        lines.append('      </Grid>')
+        return "\n".join(lines)
+
+    def __len__(self) -> int:
+        return len(self.steps)
+
+    def __repr__(self) -> str:
+        compression = "" if self.compression is None else f", compression='{self.compression}'"
+        return f"H5Series('{self.prefix}', fields={list(self.fields)}{compression})"
+
+
+def load_h5(path) -> dict:
+    """Read the snapshots of an :class:`H5Series` (``path`` with or without
+    ``.h5``): the same dict as :func:`load_npz` gives for an
+    :class:`NpzSeries` of the same fields. ``data["step"]``, ``data["time"]``
+    and the fields have the snapshots along a first axis, in the order of
+    their steps; the fields are in the order of the solver's getters
+    (``(snapshots, nx, ny[, nz])``, a velocity ``(snapshots, dim, nx, ny[, nz])``);
+    the coordinates ``data["x"]``, ``data["y"]`` (and ``data["z"]``) come once."""
+    h5py = _h5py()
+    path = str(path)
+    path = path if path.endswith(".h5") else path + ".h5"
+    if not os.path.exists(path):
+        raise FileNotFoundError(f"no file {path}")
+    with h5py.File(path, "r") as file:
+        dim = len(file.attrs["shape"])
+        groups = sorted((g for g in file.values()
+                         if isinstance(g, h5py.Group) and "step" in g.attrs),
+                        key=lambda g: int(g.attrs["step"]))
+        if not groups:
+            raise FileNotFoundError(f"no snapshots in {path}")
+
+        def read(dataset):
+            a, kind = dataset[()], dataset.attrs["kind"]
+            if kind == "other":
+                return a
+            a = a[..., :dim] if kind == "vector" else a
+            return np.ascontiguousarray((a[0] if dim == 2 else a).T)
+
+        data = {"step": np.array([int(g.attrs["step"]) for g in groups]),
+                "time": np.array([float(g.attrs["time"]) for g in groups])}
+        for name in groups[0]:
+            data[name] = np.stack([read(g[name]) for g in groups])
+        for name in "xyz"[:dim]:
+            data.setdefault(name, file[name][()])     # a field of that name keeps it
+    return data
 
 
 # ---- the runner --------------------------------------------------------------------
@@ -335,10 +599,10 @@ class Runner:
     def add_output(self, writer, schedule, name: str | None = None) -> None:
         """Write a snapshot when ``schedule`` is due: ``writer`` is a
         :class:`~lattiflow.VtkSeries` (it receives the solver, lattice units)
-        or an :class:`NpzSeries` (it receives ``runner.sim``), or any object
-        with ``write(sim)``."""
+        or an :class:`NpzSeries` or :class:`H5Series` (they receive
+        ``runner.sim`` and the time), or any object with ``write(sim)``."""
         from . import VtkSeries  # noqa: PLC0415  (this module needs the compiled code only here)
-        if isinstance(writer, NpzSeries):
+        if isinstance(writer, (NpzSeries, H5Series)):
             self.add_callback(lambda run: writer.write(run.sim, run.time), schedule,
                               name or repr(writer))
         elif isinstance(writer, VtkSeries):

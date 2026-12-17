@@ -48,8 +48,45 @@ $\Delta\mathbf{P}$ and torque. Sums are in double whatever the storage
 precision.
 
 Called by `KokkosSolver::boundary_force(id, centre)` ([solver.md](solver.md)).
-Works for any boundary id: a body, a channel wall, a moving lid. IBM bodies
+Works for any wall or velocity boundary with bounce-back (a body, a channel
+wall, a moving lid), not for free-slip or partial-slip walls. IBM bodies
 use `ibm_force()` instead ([ibm.md](ibm.md)).
+
+## Refined grids: `BlockMomentumExchange` (`detail/refined_force.hpp`)
+
+`RefinedKokkosSolver::boundary_force(id, centre)` uses the same link formula
+on every level. `BlockMomentumExchange` is the functor above on the blocks of
+one level: a `parallel_reduce` over the interior cells of every block, with
+`interpolated_bb()` for the returning population where the cell has link
+fractions ([refined_step.md](refined_step.md#curved-walls)) and `bounce_back()`
+($q = ½$) elsewhere.
+
+- **Each link once.** A link belongs to its fluid cell, and every fluid cell
+  is an interior cell of exactly one block. The wall cell at the other end
+  may lie in the block's halo: the halo holds the ids of the neighbours, of
+  the same level or of another one, so links across block faces and level
+  interfaces are found and none is counted twice.
+- **Units.** A level-$L$ link carries $2^{-dL}$ of the mass of a level-0 link
+  and is crossed $2^{L}$ times per level-0 step, so the link sum of level
+  $L$ is multiplied by $2^{-(d-1)L}$ and the levels are added. The result is
+  in level-0 lattice units (2D: per level-0 cell of depth). The torque arm
+  $\mathbf{r} = \mathbf{x} + q\,\mathbf{c}_k\,2^{-L} - \mathbf{x}_c$ is in
+  level-0 cells and the torque gets the same factor.
+- **Time.** The populations are those at the end of the last level-0 step,
+  when all levels are at the same time: an instantaneous value, as on the
+  regular solver.
+- **Walls at level interfaces.** A wall may lie on several levels. `build()`
+  refuses only a wall whose edge cuts through a coarse cell at an interface
+  (the fine cells under one coarse halo cell must have the same id,
+  [refined_blocks.md](refined_blocks.md)). Every link is summed with the
+  factor of its fluid cell's level, which is the bounce-back that this cell
+  does in the time step.
+
+Checks (`tests/test_refined_force.cpp`): one level equals the regular solver;
+fluid at rest gives $\rho/3$ per unit area and the exact torque on walls of
+level 0, 1 and 2, in 2D and 3D, also where a wall crosses an interface;
+Poiseuille flow with one wall per level gives half the body force on each
+wall.
 
 ## Debugging tips
 

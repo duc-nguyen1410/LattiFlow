@@ -10,6 +10,7 @@ walls, inlets and outlets:
 | `"velocity"` with an array or a function | `set_boundary_profile()` | a velocity inlet with a different velocity in every cell (e.g. a parabola) |
 | `"velocity"`, `amplitude=` (number or `f(t)`) | `Boundary::amplitude` + `update_boundary()` | an inlet whose velocity varies in time |
 | `"zero_gradient"` | `BoundaryType::ZeroGradient` | Neumann outlet, $\partial f/\partial n = 0$, for outflows without a streamwise pressure gradient (§5) |
+| `"pressure_extrapolated"`, `density=` | `BoundaryType::PressureExtrapolated` | a pressure outlet (or inlet) for τ close to ½, where `"pressure"` oscillates; the density holds at the centre of the boundary cell |
 | `"pressure"` on an inflow face | `BoundaryType::Pressure` | a pressure inlet (nothing new: see §5) |
 | `scalar_bc="flux"`, `scalar=q` | `ScalarBC::Flux` | a fixed scalar flux $q$ into the fluid |
 | `scalar_bc="robin"`, `scalar=C_inf`, `scalar_transfer=h` | `ScalarBC::Robin`, `scalar_transfer` | convective (Robin) wall, flux $h\,(C_\infty - C_w)$ |
@@ -174,7 +175,7 @@ row) and keeping the terms linear in $u$ and $u'$ gives
 
 $$
 u_w = \frac{1 - r}{r}\,\Bigl(\tau - \tfrac12\Bigr)\,u'_w \;-\; C,
-\qquad C = \frac{u''}{12}\Bigl(16\,\Lambda - 3\Bigr),\quad
+\qquad C = \frac{u''}{24}\Bigl(16\,\Lambda - 3\Bigr),\quad
 \Lambda = \Bigl(\tau - \tfrac12\Bigr)^2 .
 \tag{5}
 $$
@@ -447,10 +448,10 @@ Python:
 
 ```python
 import numpy as np
-import lattiflow
+import lattiflow as lf
 
-s = lattiflow.Solver((200, 34), tau=0.8)
-top = s.add_boundary("free_slip")                        # or "symmetry"
+s = lf.Solver((200, 34), tau=0.8)
+top = s.add_boundary("free_slip")                        # or "stress_free", "symmetry"
 bottom = s.add_boundary("partial_slip", slip_length=4.0)
 U, H = 0.04, 32
 inlet = s.add_boundary(
@@ -538,7 +539,8 @@ units); call it before or after `build()`.
   number of wall links, not the true area.
 - **Time-varying amplitude in Python** steps one at a time (one
   `update_boundary` per step); that costs little for large grids and
-  noticeably for very small ones. `run_probes` does not apply it.
+  noticeably for very small ones. `run_probes` raises an error
+  with such an amplitude.
 
 ## 10. References
 

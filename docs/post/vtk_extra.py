@@ -71,14 +71,14 @@ def compare(sim, names, tmp, tag):
 
 
 def main():
-    import lattiflow
-    lattiflow.initialize(num_threads=4)
+    import lattiflow as lf
+    lf.initialize(num_threads=4)
     dev = device()
     print(f"device {dev}")
     rng = np.random.default_rng(0)
     with tempfile.TemporaryDirectory() as tmp:
         # 2D: a channel with a random velocity, averages switched on
-        sim = lattiflow.Solver((24, 18), tau=0.7, device=dev)
+        sim = lf.Solver((24, 18), tau=0.7, device=dev)
         ids = np.zeros(sim.shape, np.uint8)
         ids[:, 0] = ids[:, -1] = sim.add_boundary("wall")
         sim.geometry = ids
@@ -88,7 +88,7 @@ def main():
         compare(sim, ["vorticity", "q_criterion", "strain_rate", "rms:velocity", "avg:velocity",
                       "reynolds_stress", "dissipation"], tmp, "flow2d")
         # 3D
-        sim = lattiflow.Solver((10, 8, 6), tau=0.7, device=dev)
+        sim = lf.Solver((10, 8, 6), tau=0.7, device=dev)
         sim.set_fields(np.ones(sim.shape), 0.02 * rng.standard_normal((3,) + sim.shape))
         sim.run(5)
         a = compare(sim, ["vorticity", "lambda2", "liutex", "strain_rate"], tmp, "flow3d")

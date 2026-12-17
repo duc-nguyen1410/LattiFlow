@@ -459,7 +459,8 @@ lattice Boltzmann advection, $\propto (\tau^2 - \tau + \tfrac16)(k\,\Delta x)^2$
 it vanishes at $\tau = \tfrac12 + 1/\sqrt{12} = 0.789$ and falls four times
 when $H$ doubles. The rolls keep −0.145 % at that $\tau$, so the flow's own
 advection error adds to it; we did not separate it further. For a drift
-within 0.05 % use $H \ge 64$ cells (or $\tau$ near 0.85 at $H = 16$).
+within 0.05 % use $H \ge 64$ cells (or, at $H = 16$,
+$\tau$ near 0.82 with BGK and 0.84 with TRT, interpolated from the table).
 
 ## 7. Using it from Python and C++
 
@@ -468,9 +469,9 @@ Python: pick the outflow where you would put a pressure outlet. Its
 
 ```python
 import numpy as np
-import lattiflow
+import lattiflow as lf
 
-s = lattiflow.Solver((400, 122), tau=0.56)
+s = lf.Solver((400, 122), tau=0.56)
 wall = s.add_boundary("wall")
 inlet = s.add_boundary("velocity", velocity=(0.06, 0))
 outlet = s.add_boundary("outflow")              # instead of "pressure"
@@ -479,7 +480,7 @@ ids[:, 0] = ids[:, -1] = wall
 ids[0, 1:-1] = inlet
 ids[-1, 1:-1] = outlet
 s.geometry = ids
-s.add_geometry(lattiflow.circle((90, 61.3), 10))
+s.add_geometry(lf.circle((90, 61.3), 10))
 s.set_uniform(1.0, (0.06, 0))
 s.run(1000)
 ```
@@ -507,10 +508,19 @@ region painted into `geometry`, since the rule is per link. Scalars at an
 outflow default to `ScalarBC::Outflow` (zero gradient), as at a pressure
 outlet.
 
+**A fixed pressure at τ close to ½.** The rule of `"pressure"` starts a
+cell-to-cell oscillation at the outlet when τ is close to ½ (a cylinder wake
+with 8 cells across the cylinder at Re = 100, τ = 0.512, ends in NaN after
+40 D/U). Use this outflow, or `"pressure_extrapolated"` if the pressure must
+be fixed (methods §6); both stay stable there. The second one reflects sound
+almost as `"pressure"` does (0.59 and 0.62 of the amplitude of the test pulse
+in §1.1) and holds the density half a cell outside the face.
+
 **Not supported** (an error is raised): the MPI solver (ghost values are not
 exchanged between ranks), the phase-field solver. The ghost values are not
 part of an ECS `FlowMap` state: an ECS search with an outflow would see a
-map that depends on hidden state. ECS problems are periodic or walled, so
+map that depends on hidden state (on a refined grid `FlowMap` raises
+`NotImplementedError`; use a `"pressure"` or `"zero_gradient"` outlet). ECS problems are periodic or walled, so
 this does not arise in practice.
 
 **Pitfalls**

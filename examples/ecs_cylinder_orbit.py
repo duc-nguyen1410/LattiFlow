@@ -24,7 +24,7 @@ from pathlib import Path
 
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 from progress import run
 from lattiflow import ecs
 
@@ -38,7 +38,7 @@ p.add_argument("--tol", type=float, default=1e-9, help="Newton tolerance, relati
 p.add_argument("--krylov", type=int, default=60)
 p.add_argument("--newton-iter", type=int, default=8)
 p.add_argument("--arnoldi", type=int, default=40, help="maximum Arnoldi steps (0: skip)")
-p.add_argument("--device", default="gpu")
+p.add_argument("--device", default="auto")
 p.add_argument("--state", help="results folder of an earlier run: skip steps 1-2, Floquet only")
 args = p.parse_args()
 
@@ -47,14 +47,14 @@ nu = U * D / args.re
 out = Path(f"cyl_orbit_D{D}")
 out.mkdir(exist_ok=True)
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s",
-                    handlers=[logging.FileHandler(out / "log.txt", "w"), logging.StreamHandler()])
+                    handlers=[logging.FileHandler(out / "log.txt", "a"), logging.StreamHandler()])
 log = logging.getLogger("orbit")
 
 # ---- geometry: nekecs domain, D cells per diameter (as ecs_cylinder.py) -------
 x0, x1, h = -14.5, 44.5, 24.5
 nx, ny = round((x1 - x0) * D), round(2 * h * D)
 cx, cy = -x0 * D, h * D
-sim = lattiflow.Solver((nx, ny), tau=3 * nu + 0.5, device=args.device, precision="double")
+sim = lf.Solver((nx, ny), tau=3 * nu + 0.5, device=args.device, precision="double")
 far = sim.add_boundary("velocity", velocity=(U, 0))
 outlet = sim.add_boundary("pressure", density=1.0)
 ids = np.zeros((nx, ny), np.uint8)
@@ -62,7 +62,7 @@ ids[:, 0] = ids[:, -1] = far
 ids[0, :] = far
 ids[-1, 1:-1] = outlet
 sim.geometry = ids
-sim.add_geometry(lattiflow.circle((cx, cy), D / 2), method="interpolated")
+sim.add_geometry(lf.circle((cx, cy), D / 2), method="interpolated")
 u = np.zeros((2, nx, ny))
 u[0] = U
 xs, ys = np.meshgrid(np.arange(nx) + 0.5, np.arange(ny) + 0.5, indexing="ij")

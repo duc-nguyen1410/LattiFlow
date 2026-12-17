@@ -14,7 +14,7 @@ import time
 
 import numpy as np
 
-import lattiflow
+import lattiflow as lf
 
 p = argparse.ArgumentParser()
 p.add_argument("--D", type=int, default=40, help="diameter, fine cells")
@@ -70,7 +70,7 @@ print(f"level-0 grid {NX} x {NY}, D = {args.D} fine cells, tau_f = {tau_f:.4f}, 
       f"tau_0 = {tau0:.4f}, {args.steps} level-0 steps", flush=True)
 
 if args.only in ("", "uniform"):
-    sim = lattiflow.Solver((2 * NX, 2 * NY), tau=tau_f, device=args.device)
+    sim = lf.Solver((2 * NX, 2 * NY), tau=tau_f, device=args.device)
     wall, inlet = sim.add_boundary("wall"), sim.add_boundary("velocity", velocity=(U, 0))
     outlet = sim.add_boundary("pressure")
     x, y = (np.indices(sim.shape) + 0.5) / 2
@@ -91,7 +91,7 @@ if args.only in ("", "uniform"):
     res["uniform"] = (np.array(T), np.array(CD), np.array(CL), time.time() - t0, sim.num_cells)
 
 if args.only in ("", "refined"):
-    ref = lattiflow.RefinedSolver((NX, NY), tau=tau0, device=args.device)
+    ref = lf.RefinedSolver((NX, NY), tau=tau0, device=args.device)
     wall, inlet = ref.add_boundary("wall"), ref.add_boundary("velocity", velocity=(U, 0))
     outlet = ref.add_boundary("pressure")
     cyl = ref.add_geometry(polygon((CX, CY), D0 / 2), method="ibm")

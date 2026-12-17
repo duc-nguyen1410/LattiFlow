@@ -1,93 +1,148 @@
 """Lee waves: stratified flow past a cylinder, with a scalar source term and sponge layers.
 
-    python examples/lee_waves.py [--device gpu|cpu] [--precision single|double]
+    python examples/lee_waves.py [--device gpu|cpu] [--froude 0.4] [--reynolds 100]
+                                 [--cells 16] [--time 30] [--gif PATH]
 
-The fluid is linearly stratified, T = Gamma y + T'. Only the perturbation T' is
-computed: the background gradient enters its equation as the source term
--Gamma v (set_scalar_source), and the buoyancy force is g alpha T'. The cylinder
-lifts the stratified fluid, which then oscillates at the buoyancy frequency
+A stream of speed U passes a cylinder of diameter D in a fluid whose
+temperature rises linearly with height, T = Gamma y + T'. The cylinder lifts
+the fluid, which then oscillates at the buoyancy frequency
 N = sqrt(g alpha Gamma) while it is carried downstream: a train of lee waves
-of wavelength 2 pi U / N behind and above the cylinder.
+of wavelength 2 pi U / N behind and above the cylinder. The inputs are
 
-Sponge layers (set_sponge) at the top, the bottom and in front of the outlet
-relax the flow to (U, 0) and T' to 0, so that the waves leave without
-reflection; the top and bottom faces themselves are periodic.
+    Re = U D / nu        Reynolds number
+    Fr = U / (N D)       Froude number
+    Pr = nu / kappa      Prandtl number (1 here)
+
+Only the perturbation T' is computed. With lengths in D, velocities in U,
+times in D / U and T' in Gamma D (so T' is the height by which the fluid has
+been lifted, in diameters) the equations are
+
+    du/dt + u.grad u = -grad p + (1 / Re) lap u + (1 / Fr^2) T' e_y
+    dT'/dt + u.grad T' = 1 / (Re Pr) lap T' - v
+
+The last term, minus the vertical velocity, is what the background gradient
+leaves in the equation of T': add_scalar puts it there when it is given the
+gradient, background_gradient=(0, 1) in these units. The wavelength is
+2 pi Fr in these units.
+
+Sponge layers (set_sponge) at the top, at the bottom and in front of the
+outlet pull the flow back to (U, 0) and T' to 0, so that the waves leave
+without reflection; the top and bottom faces themselves are periodic. The
+domain is 24 D long and 12 D high, the cylinder centre is the origin.
+
+With --gif PATH the script also saves an animation of T' over the whole run
+(40 frames; needs Pillow).
 
 Saves lee_waves.png (T' and the vertical velocity) and prints the wavelength
-measured on the line through the cylinder centre.
+of the vertical velocity behind the cylinder, measured along the line
+y = 1 D, next to 2 pi Fr. The wake is not a linear wave, so the two agree
+only roughly: the default prints 2.91 D against 2.51 D. It takes about 20 s
+on 8 CPU threads. A finer run with an animation, for a GPU:
+
+    python examples/lee_waves.py --cells 32 --device gpu --gif lee_waves.gif
 """
 import argparse
 
 import numpy as np
 
-import lattiflow
-from progress import run
+import lattiflow as lf
+from lattiflow import runner
 
 p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 p.add_argument("--device", default="auto")
 p.add_argument("--precision", default="double")
-p.add_argument("--steps", type=int, default=10_000)
-p.add_argument("--diameter", type=int, default=16, help="cylinder diameter in cells")
+p.add_argument("--reynolds", type=float, default=100.0, help="U D / nu")
 p.add_argument("--froude", type=float, default=0.4, help="U / (N D)")
-p.add_argument("--re", type=float, default=100.0)
+p.add_argument("--cells", type=int, default=16, help="cells across the cylinder diameter")
+p.add_argument("--time", type=float, default=30.0, help="length of the run in D / U")
+p.add_argument("--gif", metavar="PATH", help="also save an animation of T'")
 args = p.parse_args()
 
-D, U = args.diameter, 0.05
-nx, ny = 24 * D, 12 * D
-nu = U * D / args.re
-N = U / (args.froude * D)                       # buoyancy frequency
-sim = lattiflow.Solver((nx, ny), tau=3 * nu + 0.5, device=args.device, precision=args.precision)
-print(sim, f"Re={args.re:g}, Fr={args.froude:g}, N={N:.5f}, lee wavelength {2 * np.pi * U / N:.1f} cells")
+Re, Fr, Pr = args.reynolds, args.froude, 1.0
+nu = 1.0 / Re                    # viscosity: the coefficient in front of lap u
+kappa = 1.0 / (Re * Pr)          # diffusivity: the coefficient in front of lap T'
+buoyancy = 1.0 / Fr**2           # the coefficient in front of T' e_y
 
-# Inlet on the left, outlet on the right, periodic in y; the cylinder is a sharp wall.
-inlet = sim.add_boundary("velocity", velocity=(U, 0), scalar=0.0)
-outlet = sim.add_boundary("pressure", density=1.0)
-ids = np.zeros(sim.shape, dtype=np.uint8)
-ids[0, :], ids[-1, :] = inlet, outlet
-sim.geometry = ids
-cx, cy = 6 * D, ny // 2
-sim.add_geometry(lattiflow.circle((cx, cy), D / 2))
-
-# T' with buoyancy g alpha T' (upward) and the background gradient Gamma as a source:
-# N^2 = g alpha Gamma. Here alpha = 1 and g = Gamma = N.
-sim.add_scalar(nu, expansion=1.0)               # Prandtl number 1
-sim.gravity = (0.0, -N)
-sim.set_scalar_source(0, velocity=(0.0, -N))    # Q = -Gamma v
+# ref_length, ref_velocity, density: the reference length (the diameter), the largest speed
+# expected (it fixes the time step) and the density, in the units chosen.
+sim = lf.Simulation(x=(-6, 18), y=(-6, 6), ref_length=1.0, cells=args.cells, ref_velocity=1.0,
+                    viscosity=nu, density=1.0,
+                    periodic=(False, True),                 # periodic in y
+                    device=args.device, precision=args.precision)
+# T' about the background T = y: the gradient (0, 1) gives the term -v
+sim.add_scalar(kappa, buoyancy=(0.0, buoyancy), background_gradient=(0.0, 1.0), name="T")
+sim.set_boundary("x-", "velocity", velocity=(1.0, 0.0), scalar={"T": 0.0})    # inlet
+sim.set_boundary("x+", "pressure", pressure=0.0)                       # outlet
+sim.add_geometry(lf.circle(centre=(0.0, 0.0), radius=0.5))
 
 # Sponges: zero at their inner edge, quadratic rise to the peak rate at the face.
-rate = lattiflow.sponge_ramp(sim.shape, {"x+": 4 * D, "y-": 2 * D, "y+": 2 * D}, rate=0.02)
-sim.set_sponge(rate, velocity=(U, 0), scalars=[0.0])
-sim.set_uniform(1.0, (U, 0))
+rate = sim.sponge_ramp({"x+": 4.0, "y-": 2.0, "y+": 2.0}, rate=6.4)   # thickness in D, rate in U / D
+sim.set_sponge(rate, velocity=(1.0, 0.0), scalars={"T": 0.0})
+sim.set_velocity((1.0, 0.0))
+print(sim)
+print(f"Lee waves, Re = {Re:g}, Fr = {Fr:g}: viscosity {nu:g}, diffusivity {kappa:g}, "
+      f"buoyancy coefficient {buoyancy:g}, wavelength 2 pi Fr = {2 * np.pi * Fr:.3f} D")
 
-seconds = run(sim, args.steps)
-print(f"{args.steps} steps in {seconds:.1f} s ({sim.mlups:.0f} MLUPS)")
+run = runner.Runner(sim, stop_time=args.time)               # prints the progress lines
+frames = []                                                 # fields of T' for --gif
+if args.gif:
+    run.add_callback(lambda run: frames.append(sim["T"]), runner.EveryTime(args.time / 40))
+run.run()
+steps = sim.solver.time_step
+print(f"{steps} steps: {sim.solver.num_fluid_cells * steps / run.solver_seconds / 1e6:.0f} MLUPS "
+      f"in the solver, {run.wall_seconds:.1f} s total")
 
-T, v = sim.scalar(), sim.velocity()[1]
-# wavelength from the zero crossings of v on the centre line behind the cylinder
-line = v[cx + 2 * D:nx - 5 * D, cy]
+x, y = sim.coordinates()
+lifted, v = sim["T"], sim["u"][1]
+# Wavelength from the zero crossings of v along x, from 2 D behind the cylinder to the
+# outlet sponge, on the line y = 1 D (on the centre line itself v is zero, because the
+# flow is symmetric about it).
+j = np.argmin(np.abs(y - 1.0))
+behind = (x > 2.0) & (x < 13.0)
+line, xl = v[behind, j], x[behind]
 cross = np.nonzero(line[:-1] * line[1:] < 0)[0]
 if len(cross) > 2:
-    zeros = cross + line[cross] / (line[cross] - line[cross + 1])
-    print(f"wavelength behind the cylinder: {2 * np.mean(np.diff(zeros)):.1f} cells "
-          f"(2 pi U / N = {2 * np.pi * U / N:.1f})")
+    zeros = xl[cross] + (xl[1] - xl[0]) * line[cross] / (line[cross] - line[cross + 1])
+    wavelength = 2 * np.mean(np.diff(zeros))
+    print(f"wavelength behind the cylinder at y = 1 D: {wavelength:.3f} D  (2 pi Fr = {2 * np.pi * Fr:.3f} D, "
+          f"ratio {wavelength / (2 * np.pi * Fr):.3f})")
+else:
+    print("no wave train found behind the cylinder (run longer?)")
 print(f"largest |v| / U in the last cells before the top and the outlet: "
-      f"{np.abs(v[:, -2:]).max() / U:.1e}, {np.abs(v[-3:-1, :]).max() / U:.1e}")
+      f"{np.abs(v[:, -2:]).max():.1e}, {np.abs(v[-2:, :]).max():.1e}")
 
-import matplotlib  # noqa: E402
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
+try:
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+except ImportError:
+    print("matplotlib not installed; skipping the picture")
+else:
+    fig, axes = plt.subplots(2, 1, figsize=(9, 8.6), sharex=True)
+    ext = (-6, 18, -6, 6)
+    for ax, field, title in ((axes[0], lifted, "T' / (Gamma D)"),
+                             (axes[1], v, "vertical velocity v / U")):
+        im = ax.imshow(field.T, origin="lower", cmap="RdBu_r", vmin=-0.5, vmax=0.5, extent=ext)
+        ax.contour(rate.T, levels=[1e-9], colors="0.4", linewidths=0.8, linestyles="--",
+                   extent=ext)
+        ax.add_patch(plt.Circle((0, 0), 0.5, color="0.3"))
+        ax.set_title(title + "   (dashed: inner edge of the sponge layers)", fontsize=10)
+        ax.set_ylabel("y / D")
+        fig.colorbar(im, ax=ax, shrink=0.8)
+    axes[1].set_xlabel("x / D")
+    fig.tight_layout()
+    fig.savefig("lee_waves.png", dpi=110)
+    print("saved lee_waves.png")
 
-fig, axes = plt.subplots(2, 1, figsize=(9, 8.6), sharex=True)
-ext = (-cx / D, (nx - cx) / D, -cy / D, (ny - cy) / D)
-for ax, field, scale, title in ((axes[0], T / (N * D), 0.5, "T' / (Gamma D)"),
-                                (axes[1], v / U, 0.5, "vertical velocity v / U")):
-    im = ax.imshow(field.T, origin="lower", cmap="RdBu_r", vmin=-scale, vmax=scale, extent=ext)
-    ax.contour(rate.T, levels=[1e-9], colors="0.4", linewidths=0.8, linestyles="--", extent=ext)
-    ax.add_patch(plt.Circle((0, 0), 0.5, color="0.3"))
-    ax.set_title(title + "   (dashed: inner edge of the sponge layers)", fontsize=10)
-    ax.set_ylabel("y / D")
-    fig.colorbar(im, ax=ax, shrink=0.8)
-axes[1].set_xlabel("x / D")
-fig.tight_layout()
-fig.savefig("lee_waves.png", dpi=110)
-print("saved lee_waves.png")
+    if args.gif:                                            # the same colours in every frame
+        from matplotlib import animation
+        fig = plt.figure(figsize=(6.4, 3.2), dpi=100)
+        ax = fig.add_axes([0, 0, 1, 1])
+        ax.set_axis_off()
+        im = ax.imshow(frames[0].T, origin="lower", cmap=plt.get_cmap("RdBu_r", 32),
+                       vmin=-0.5, vmax=0.5, extent=ext)
+        ax.add_patch(plt.Circle((0, 0), 0.5, color="0.3"))
+        movie = animation.FuncAnimation(fig, lambda k: im.set_data(frames[k].T),
+                                        frames=len(frames))
+        movie.save(args.gif, writer=animation.PillowWriter(fps=10))
+        print(f"saved {args.gif} ({len(frames)} frames)")

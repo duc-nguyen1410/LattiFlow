@@ -1,7 +1,8 @@
 # Builds Lattiflow without a GPU (Kokkos with OpenMP) and runs the short tests:
 # the C++ suites without the label "long" (ctest -LE long) and the Python tests.
-# A second job builds with MPI and runs the MPI tests.
-# Not covered: the GPU (the runners have none), the five long C++ suites, the examples.
+# A second job builds with MPI and runs the MPI tests. A third one installs the package with pip and
+# runs the teaching notebooks: it fails if a check cell finds a wrong result.
+# Not covered: the GPU (the runners have none), the six long C++ suites, the examples.
 # The first job uses an installed Kokkos, kept in the cache; the second one builds Kokkos
 # inside the build, so both ways of finding Kokkos are checked.
 # The runner has 4 CPUs. No program may start more OpenMP threads than that:
@@ -32,11 +33,16 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      # Syntax that only newer Pythons know: compile every script with an older one.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - run: python -m compileall -q python examples docs notebooks scripts
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      # scipy, vtk and matplotlib are optional: without them their tests are skipped.
-      - run: pip install numpy scipy nanobind pytest vtk matplotlib
+      # scipy, vtk, matplotlib and h5py are optional: without them their tests are skipped.
+      - run: pip install numpy scipy nanobind pytest vtk matplotlib h5py
       - id: compiler
         run: echo "version=$(g++ -dumpfullversion)" >> "$GITHUB_OUTPUT"
       # Kokkos is built once and kept: installed in ~/kokkos, OpenMP + Serial.
@@ -89,3 +95,21 @@ jobs:
         run: cmake --build build -j 4 --target test_mpi
       - name: MPI tests
         run: ctest --test-dir build -R mpi --output-on-failure
+
+  # The package as a student installs it, then the notebooks in notebooks/ from start to end.
+  # The solutions of the exercises take longer: they run when the workflow is started by hand.
+  notebooks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install the package and Jupyter
+        run: pip install . matplotlib nbconvert ipykernel
+      - name: Notebooks
+        run: python notebooks/run_notebooks.py --threads 4
+      - name: Solutions of the exercises
+        if: github.event_name == 'workflow_dispatch'
+        run: python notebooks/run_notebooks.py --solutions --threads 4

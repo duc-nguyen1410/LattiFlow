@@ -52,11 +52,11 @@ log = logging.getLogger("branches")
 def cylinder(D, re):
     """Solver of the nekecs domain with D cells per diameter at Re = U D / nu;
     returns it and the probe cell 3 D behind the cylinder on the centreline."""
-    import lattiflow
+    import lattiflow as lf
     x0, x1, h = -14.5, 44.5, 24.5
     nx, ny = round((x1 - x0) * D), round(2 * h * D)
     cx, cy = -x0 * D, h * D
-    s = lattiflow.Solver((nx, ny), tau=3 * U * D / re + 0.5, device=rbc_box.device(), precision="double")
+    s = lf.Solver((nx, ny), tau=3 * U * D / re + 0.5, device=rbc_box.device(), precision="double")
     far = s.add_boundary("velocity", velocity=(U, 0))
     outlet = s.add_boundary("pressure", density=1.0)
     ids = np.zeros((nx, ny), np.uint8)
@@ -64,9 +64,14 @@ def cylinder(D, re):
     ids[0, :] = far
     ids[-1, 1:-1] = outlet
     s.geometry = ids
-    s.add_geometry(lattiflow.circle((cx, cy), D / 2), method="interpolated")
+    s.add_geometry(lf.circle((cx, cy), D / 2), method="interpolated")
     s.set_uniform(1.0, (U, 0))
     return s, (int(cx + 3 * D), int(cy))
+
+
+def residuals(st):
+    """The 16 leading Ritz residuals as text."""
+    return np.array2string(st.residual[:16], formatter={"float_kind": "{:.0e}".format})
 
 
 def odd(n):
@@ -164,7 +169,7 @@ def steady(D, res, runs, arnoldi_n, krylov):
         subspace = "full"
         if k is None:   # sound modes in the way: retry among modes antisymmetric in y (as the shedding mode)
             log.info(f"Re {re}: no converged vortical mode in the full space (Ritz residuals "
-                     f"{np.array2string(st.residual[:16], formatter={"float_kind": lambda v: f"{v:.0e}"})}); Arnoldi on R v = -v")
+                     f"{residuals(st)}); Arnoldi on R v = -v")
             st, k, frac = arnoldi(fmap, x, T, mode, arnoldi_n, symmetry=lambda v: -fmap.reflect(v, 1))
             subspace = "antisymmetric"
         row = dict(Re=re, subspace=subspace, arnoldi_steps=int(len(st.growth_rate) + st.odd_even),
@@ -173,7 +178,7 @@ def steady(D, res, runs, arnoldi_n, krylov):
                             for l, r_, fr in zip(st.growth_rate[:16], st.residual[:16], frac)])
         if k is None:
             log.info(f"Re {re}: no converged vortical mode among the 16 leading (density shares "
-                     f"{np.round(frac, 2)}, Ritz residuals {np.array2string(st.residual[:16], formatter={"float_kind": lambda v: f"{v:.0e}"})})")
+                     f"{np.round(frac, 2)}, Ritz residuals {residuals(st)})")
         else:
             lam = st.growth_rate[k] * spu
             row.update(growth=float(lam.real), omega=float(abs(lam.imag)), ritz=float(st.residual[k]),

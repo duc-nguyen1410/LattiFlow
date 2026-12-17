@@ -198,7 +198,16 @@ def test_errors():
         s.set_sponge(np.full(s.shape, 2.0))
     with pytest.raises(ValueError, match="one entry per scalar"):
         s.set_sponge(np.full(s.shape, 0.1), scalars=[0.0, 0.0])
-    s.set_sponge(np.full(s.shape, 0.1))
+    for bad in ((0.1, 0.0, 0.0), (-0.1, 0.0)):
+        with pytest.raises(ValueError, match="one per velocity component"):
+            s.set_drag(bad)
+    with pytest.raises(ValueError, match="below 2"):
+        s.set_drag((2.5, 0.0))
+    s.set_drag((0.1, 0.0))
+    with pytest.raises(NotImplementedError, match="together"):
+        s.set_sponge(np.full(s.shape, 0.1))
+    s.set_drag(None)
+    s.set_sponge(np.full(s.shape, 0.1), scalars=[0.0])
     from lattiflow import ecs
     with pytest.raises(NotImplementedError, match="sponge"):
         ecs.FlowMap(s)
@@ -210,11 +219,157 @@ def test_errors():
     t.set_scalar_source(0, rate=1e-3)
     with pytest.raises(NotImplementedError, match="source"):
         ecs.FlowMap(t)
+    # RefinedSolver takes both calls (python/tests/test_refined_source_sponge.py)
     r = lattiflow.RefinedSolver((32, 32), device="cpu")
-    with pytest.raises(NotImplementedError, match="RefinedSolver"):
-        r.set_sponge(np.zeros((32, 32)))
-    with pytest.raises(NotImplementedError, match="RefinedSolver"):
-        r.set_scalar_source(0, rate=1.0)
+    r.add_scalar(0.05)
+    r.build()
+    r.set_sponge(np.full((32, 32), 0.1), scalars=[0.0])
+    r.set_scalar_source(0, rate=1.0)
+    r.set_scalar(0.5)
+    r.run(2)
+    c = 0.5
+    for _ in range(2):                       # dC/dt = 1 - 0.1 C, trapezoidal per step
+        c = (0.95 * c + 1.0) / 1.05
+    np.testing.assert_allclose(r.scalar(), c, rtol=1e-12)
+
+
+@pytest.mark.parametrize("refine", [None, [], [((0, 0), (32, 32), 1)]])
+@pytest.mark.parametrize("collision", ["bgk", "trt", "hrr"])
+def test_drag_has_one_rate_per_component(refine, collision):
+    # uniform flow in a periodic box: the exact factor of each component per step
+    s = lattiflow.Solver((64, 32), tau=0.6, device="cpu", collision=collision, refine=refine)
+    s.set_drag((0.04, 0.01))
+    s.set_uniform(1.0, (0.03, 0.02))
+    n, factor = 40, lambda r: (1 - r / 2) / (1 + r / 2)
+
+    def check(u, steps, rate, rtol):
+        np.testing.assert_allclose(u[0], 0.03 * factor(rate) ** steps, rtol=rtol)
+        np.testing.assert_allclose(u[1], 0.02 * factor(rate / 4) ** steps, rtol=rtol)
+
+    if not refine:
+        check(s.velocity(), 0, 0.04, 1e-12)                 # the start is the one given
+        s.run(n)
+        check(s.velocity(), n, 0.04, 1e-12)
+    else:
+        # Level 1 takes two steps with half the rate; its factor differs from that of
+        # level 0 by n rate^3 / 16 = 1.6e-4 (relative), so the levels disturb each other by that.
+        s.run(n)
+        check(s.velocity(0)[:, 36:60], n, 0.04, 2e-4)
+        check(s.velocity(1)[:, 8:56], 2 * n, 0.02, 2e-4)
+
+
+@pytest.mark.parametrize("refine", [None, [], [((0, 0), (32, 32), 1)]])
+@pytest.mark.parametrize("collision", ["bgk", "trt", "hrr"])
+def test_rotation_turns_a_uniform_flow(refine, collision):
+    # inertial oscillation: u turns clockwise by 2 atan(f / 2) per step, |u| stays
+    s = lattiflow.Solver((64, 32), tau=0.6, device="cpu", collision=collision, refine=refine)
+    s.set_rotation(0.04)
+    s.set_uniform(1.0, (0.03, 0.02))
+    n = 100
+
+    def check(u, steps, f, tol):
+        exact = (0.03 + 0.02j) * np.exp(-2j * np.arctan(f / 2) * steps)
+        np.testing.assert_allclose(u[0] + 1j * u[1], exact, rtol=0, atol=tol * abs(exact))
+
+    if not refine:
+        check(s.velocity(), 0, 0.04, 1e-12)
+        s.run(n)
+        check(s.velocity(), n, 0.04, 1e-11)
+    else:   # the angle on level 1 differs from that of level 0 by n f^3 / 16 = 4e-4
+        s.run(n)
+        check(s.velocity(0)[:, 36:60], n, 0.04, 5e-4)
+        check(s.velocity(1)[:, 8:56], 2 * n, 0.02, 5e-4)
+
+
+def test_rotation_about_any_axis_with_a_drag_in_3d():
+    # du/dt = -f x u - r u for a uniform flow, Crank-Nicolson steps
+    f, r = np.array([0.02, -0.05, 0.03]), np.array([0.01, 0.0, 0.04])
+    s = lattiflow.Solver((8, 8, 8), tau=0.7, device="cpu")
+    s.set_rotation(f)
+    s.set_drag(r)
+    u = np.array([0.03, 0.01, -0.02])
+    s.set_uniform(1.0, u)
+    s.run(50)
+    M = np.diag(r) + np.array([[0, -f[2], f[1]], [f[2], 0, -f[0]], [-f[1], f[0], 0]])
+    step = np.linalg.solve(np.eye(3) + M / 2, np.eye(3) - M / 2)
+    exact = np.linalg.matrix_power(step, 50) @ u
+    np.testing.assert_allclose(s.velocity().reshape(3, -1).T, np.tile(exact, (512, 1)), atol=1e-13)
+    s.set_rotation(None)                                    # the drag stays
+    s.set_uniform(1.0, u)
+    s.run(10)
+    factor = ((1 - r / 2) / (1 + r / 2)) ** 10
+    np.testing.assert_allclose(s.velocity()[:, 0, 0, 0], u * factor, atol=1e-13)
+
+
+def test_ekman_layer():
+    # no-slip wall below a geostrophic flow U along x, rotation about the vertical z
+    H, depth = 48, 6.0
+    s = lattiflow.Solver((4, 4, H + 2), tau=0.8, device="cpu")
+    ids = np.zeros(s.shape, np.uint8)
+    ids[:, :, 0] = s.add_boundary("wall")
+    ids[:, :, -1] = s.add_boundary("free_slip")
+    s.geometry = ids
+    f, U = 2 * s.viscosity / depth ** 2, 0.02
+    s.set_rotation(f)
+    s.body_force = (0.0, f * U, 0.0)                        # the pressure gradient of the flow U
+    s.set_uniform(1.0, (U, 0.0, 0.0))
+    s.run(int(180 / f))                                     # the oscillation of the start has died out
+    z = (np.arange(H) + 0.5) / depth
+    u, v = s.velocity()[:2, 0, 0, 1:-1]
+    error = np.hypot(u - U * (1 - np.exp(-z) * np.cos(z)), v - U * np.exp(-z) * np.sin(z)).max() / U
+    assert error < 0.004                                    # measured 0.0031; 0.0010 with depth 12
+
+
+def test_rotation_errors():
+    s = lattiflow.Solver((16, 16), device="cpu")
+    for bad in ((0.1, 0.0, 0.0), (0.1, 0.2), float("nan")):
+        with pytest.raises(ValueError, match="Coriolis parameter must be"):
+            s.set_rotation(bad)
+    with pytest.raises(ValueError, match="below 2"):
+        s.set_rotation(-2.5)
+    s.set_rotation(-0.1)
+    with pytest.raises(NotImplementedError, match="set_rotation"):
+        s.set_sponge(np.full(s.shape, 0.1))
+    s.set_rotation(None)
+    s.set_sponge(np.full(s.shape, 0.1))
+    with pytest.raises(NotImplementedError, match="set_sponge"):
+        s.set_rotation(0.1)
+
+
+@pytest.mark.parametrize("make", [lattiflow.Solver, lattiflow.RefinedSolver])
+def test_drag_on_one_component_not_with_porous_zones(make):
+    s = make((32, 32), device="cpu")
+    z = s.add_porous(porosity=0.5, permeability=1.0)
+    ids = np.zeros((32, 32), np.uint8)
+    ids[4:8] = z
+    if make is lattiflow.RefinedSolver:
+        s.build(ids)
+    else:
+        s.geometry = ids
+    s.set_drag((0.1, 0.0))
+    with pytest.raises(RuntimeError, match="porous"):
+        s.run(1)
+    s.set_drag(0.1)                                 # the same rate in every direction works
+    s.run(1)
+
+
+def test_ecs_state_with_a_drag_on_one_component():
+    # a state taken out and put back goes on bit for bit, with a buoyant scalar
+    from lattiflow import ecs
+    s = lattiflow.Solver((16, 12), tau=0.6, device="cpu")
+    s.add_scalar(0.05)
+    s.gravity = (0.0, -1e-4)
+    s.set_buoyancy(0, 1.0, 0.0)
+    s.set_drag((0.1, 0.0))
+    x, y = np.meshgrid(np.arange(16), np.arange(12), indexing="ij")
+    s.set_scalar(0.1 * np.sin(2 * np.pi * x / 16) * np.cos(2 * np.pi * y / 12))
+    s.run(10)
+    fmap = ecs.FlowMap(s)
+    start = fmap.state()
+    s.run(21)
+    direct = fmap.state()
+    np.testing.assert_array_equal(fmap(start, 21), direct)
+    assert np.abs(s.velocity()[1]).max() > 1e-5
 
 
 def test_sponge_with_ibm_body_raises():
@@ -223,3 +378,24 @@ def test_sponge_with_ibm_body_raises():
     s.set_sponge(lattiflow.sponge_ramp(s.shape, {"x+": 8}, rate=0.1))
     with pytest.raises(RuntimeError, match="sponge"):
         s.run(1)
+
+
+@pytest.mark.parametrize("refine", [None, [((0.5, 0.5), (1.5, 1.5), 1)]])
+def test_drag_and_rotation_of_a_simulation_in_seconds(refine):
+    """A uniform flow in a periodic box: u_x decays as exp(-rate t) under a drag, and turns by f t."""
+    def make():
+        return lattiflow.Simulation(x=(0, 4), y=(0, 4), length=1.0, cells=16, velocity=1.0,
+                                    viscosity=0.05, density=1.0, periodic=(True, True),
+                                    device="cpu", **({} if refine is None else {"refine": refine}))
+    s = make()
+    s.set_drag((0.8, 0.0))
+    s.set_velocity((0.5, 0.2))
+    s.run(steps=400)
+    np.testing.assert_allclose(s.velocity().reshape(2, -1).mean(1),
+                               (0.5 * np.exp(-0.8 * s.time), 0.2), rtol=2e-4)
+    s = make()
+    s.set_rotation(1.5)
+    s.set_velocity((0.5, 0.0))
+    s.run(steps=400)
+    np.testing.assert_allclose(s.velocity().reshape(2, -1).mean(1),
+                               (0.5 * np.cos(1.5 * s.time), -0.5 * np.sin(1.5 * s.time)), atol=2e-4)

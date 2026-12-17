@@ -63,7 +63,7 @@ The force used in steps 3–4 comes from `Forcing::at()`
 | [outflow.md](outflow.md) | `detail/boundary.hpp` | convective outflow (ghost values), moving walls with the local density |
 | [moments.md](moments.md) | `detail/moments.hpp` | ρ, j, u |
 | [forcing.md](forcing.md) | `detail/forcing.hpp` | body force, buoyancy, Guo term, porous drag |
-| [collision.md](collision.md) | `detail/collision.hpp` | `collide()` (BGK); `CollisionModel` (TRT, MRT, Smagorinsky LES) |
+| [collision.md](collision.md) | `detail/collision.hpp`, `detail/hrr.hpp` | `collide()` (BGK); `CollisionModel` (TRT, MRT, Smagorinsky LES); HRR |
 | [time_step.md](time_step.md) | `detail/time_step.hpp` | `flow_cell()` and the `StreamCollide` kernel |
 | [scalar.md](scalar.md) | `detail/scalar.hpp` | temperature / concentration |
 
@@ -72,7 +72,8 @@ The force used in steps 3–4 comes from `Forcing::at()`
 | Page | Source file | Content |
 |---|---|---|
 | [fields.md](fields.md) | `detail/fields.hpp` | initial fields, outputs, point probes, zero-copy views, total mass |
-| [momentum_exchange.md](momentum_exchange.md) | `detail/momentum_exchange.hpp` | force and torque on walls |
+| [refined_step.md](refined_step.md#curved-walls) | `detail/refined_links.hpp` | interpolated walls of resting bodies on refined grids |
+| [momentum_exchange.md](momentum_exchange.md) | `detail/momentum_exchange.hpp`, `detail/refined_force.hpp` | force and torque on walls, uniform and refined grids |
 | [solver.md](solver.md) | `detail/solver_impl.hpp` | the `KokkosSolver` class and its time loop |
 | [geometry.md](geometry.md) | `src/geometry.cpp` | STL / polygon rasterisation, link fractions |
 | [ibm.md](ibm.md) | `detail/ibm.hpp`, `detail/ibm_markers.hpp`, `detail/spring.hpp` | immersed boundary method (moving and spring-mounted bodies) |
@@ -82,7 +83,7 @@ The force used in steps 3–4 comes from `Forcing::at()`
 | [refined_blocks.md](refined_blocks.md) | `detail/refined_blocks.hpp`, `detail/refined_layout.hpp` | blocks and halos, block tree, 2:1 balance, tables |
 | [level_coupling.md](level_coupling.md) | `detail/refined_moments.hpp`, `detail/level_coupling.hpp` | moment records, coarse ↔ fine interpolation and restriction, rescaling |
 | [refined_step.md](refined_step.md) | `detail/refined_step.hpp` | one level's stream + collide; where extra physics goes |
-| [refined_output.md](refined_output.md) | `detail/refined_output.hpp` | density / velocity / scalar of a block cell; zero-copy views and probes per level |
+| [refined_output.md](refined_output.md) | `detail/refined_output.hpp`, `detail/refined_post.hpp` | density / velocity / scalar of a block cell; zero-copy views and probes per level |
 | [refined_ibm.md](refined_ibm.md) | `detail/refined_ibm.hpp` | immersed bodies on refined grids (one level per body, block lookup, level-0 units); tutorial: [../refined-ibm-guide.md](../refined-ibm-guide.md) |
 | [vtk.md](vtk.md) | `src/vtk.cpp` | ParaView output |
 | [checkpoint.md](checkpoint.md) | `detail/checkpoint.hpp` | checkpoint and restart: what is saved, the file, the checks on load |

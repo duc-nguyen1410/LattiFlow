@@ -1,6 +1,6 @@
 # Lattiflow
 
-**GPU lattice Boltzmann framework for flow physics, stability analysis and
+**Fast GPU lattice Boltzmann framework for flow physics, stability analysis and
 optimization, driven from Python or C++.**
 
 Lattiflow is a lattice Boltzmann framework for GPUs and CPUs, built on
@@ -55,7 +55,7 @@ three ran in single precision on one RTX 2000 Ada; the commands are in the
 
 ::::{tab-set}
 
-:::{tab-item} From source (works today)
+:::{tab-item} From source
 Linux or WSL2 on Windows, an NVIDIA GPU with its driver, `git`, and
 [Miniforge](https://github.com/conda-forge/miniforge) installed in
 `~/miniforge3`. No `sudo` needed.
@@ -100,26 +100,39 @@ accepted, use pip or build from source.
 
 ## A first simulation
 
-```python
-import numpy as np, lattiflow
+Flow past a cylinder at Reynolds number 100 in a channel 20 diameters long and
+5 diameters high. The diameter, the inflow speed and the density are 1, so the
+results are dimensionless; with values in metres, m/s and kg/m³ the same script
+works in SI units:
 
-sim = lattiflow.Solver((800, 200), tau=0.572, device="gpu", precision="single")
-wall   = sim.add_boundary("wall")
-inlet  = sim.add_boundary("velocity", velocity=(0.06, 0))
-outlet = sim.add_boundary("pressure", density=1.0)
-ids = np.zeros(sim.shape, np.uint8)
-ids[:, [0, -1]] = wall; ids[0, 1:-1] = inlet; ids[-1, 1:-1] = outlet
-x, y = np.indices(sim.shape)
-ids[(x - 200)**2 + (y - 101)**2 <= 20**2] = wall        # cylinder
-sim.geometry = ids
-sim.run(60_000)
-u = sim.velocity()                                     # NumPy, shape (2, 800, 200)
+```python
+import lattiflow as lf
+
+Re = 100.0                      # Reynolds number = U D / viscosity, with U = D = 1 below
+U_ref = 1.0                     # reference velocity: the inflow speed
+
+sim = lf.Simulation(
+    x=(-5, 15), y=(-2.5, 2.5),  # domain: (min, max) along each axis
+    ref_length=1.0, cells=20,   # reference length: the diameter, 20 cells across it
+    ref_velocity=U_ref,
+    viscosity=1.0 / Re,         # kinematic viscosity, from the Reynolds number
+    periodic=(False, False))    # no periodic axis: the y faces are walls
+sim.set_boundary("x-", "velocity", velocity=(U_ref, 0.0))  # inlet
+sim.set_boundary("x+", "pressure", pressure=0.0)           # outlet
+sim.set_velocity((U_ref, 0.05))  # initial velocity; the small cross-flow starts the vortex shedding
+cylinder = sim.add_geometry(lf.circle(centre=(0.0, 0.0), radius=0.5))
+
+sim.run(time=100.0)             # 100 time units, each D / U
 ```
+
+Full script to run this case and plot the results: [`examples/cylinder.py`](../examples/cylinder.py).
 
 ![Vorticity behind a cylinder at Re = 100](cylinder.png)
 
-The [quick start](getting-started/quickstart.md) explains the Python and C++
-interfaces.
+`sim.force(cylinder)`, `sim.velocity()` and `sim.pressure()` return the
+results, the fields as NumPy arrays. `Simulation` chooses the cell size and the
+time step and builds the solver. The [quick start](getting-started/quickstart.md)
+explains it, the lower level in lattice units (`Solver`) and the C++ interface.
 
 ## What is in it
 
@@ -128,6 +141,22 @@ which are experimental, and what is not included.
 
 ::::{grid} 1 2 3 3
 :gutter: 3
+
+:::{grid-item-card} Equations and their terms
+:link: user-guide/equations
+:link-type: doc
+
+Your equations, term by term: forces, buoyancy, rotation, drag, sources,
+backgrounds, sponges and boundary conditions, with the call for each.
+:::
+
+:::{grid-item-card} Students
+:link: students/index
+:link-type: doc
+
+New to the method: the LBM in 30 minutes, seven notebooks with solved
+exercises, pitfalls, glossary.
+:::
 
 :::{grid-item-card} LBM fundamentals
 :link: lbm-guide
@@ -170,7 +199,7 @@ Conservative phase field and its hydrodynamics.
 :link: refined-ibm-guide
 :link-type: doc
 
-Immersed bodies with prescribed motion on the block-refined solver.
+Immersed bodies with prescribed motion or on springs on the block-refined solver.
 :::
 
 :::{grid-item-card} Exact coherent structures
@@ -235,6 +264,7 @@ MIT, see [LICENSE](../LICENSE).
 :maxdepth: 2
 
 getting-started/index
+students/index
 examples/index
 user-guide/index
 workflows/index

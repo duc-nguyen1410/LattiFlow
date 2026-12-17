@@ -8,12 +8,12 @@ is to be done, each with a **schedule**, and call `run()`:
 
 ```python
 import numpy as np
-import lattiflow
+import lattiflow as lf
 from lattiflow import runner
 
 # The set-up, in lattice units: a channel with a cylinder, Re = U D / nu = 60.
 nx, ny, D, U = 320, 82, 16, 0.05
-sim = lattiflow.Solver((nx, ny), tau=3 * (U * D / 60) + 0.5)
+sim = lf.Solver((nx, ny), tau=3 * (U * D / 60) + 0.5)
 wall = sim.add_boundary("wall")
 ids = np.zeros(sim.shape, np.uint8)
 ids[:, 0] = ids[:, -1] = wall
@@ -41,7 +41,7 @@ def watch(run):
 run.add_callback(watch, runner.EverySteps(1000))
 
 # Output: files for ParaView, and the velocity on the line y = 42 as NumPy files.
-run.add_output(lattiflow.VtkSeries("running_out/flow"), runner.EverySteps(1000))
+run.add_output(lf.VtkSeries("running_out/flow"), runner.EverySteps(1000))
 run.add_output(runner.NpzSeries("running_out/line", ["velocity"], index=(slice(None), 42)),
                runner.EveryTime(500))
 
@@ -191,6 +191,9 @@ of the check, not of the cause. `check=None` switches the check off.
 - A `runner.NpzSeries(prefix, fields, index=None)` writes NumPy files
   `prefix_<step>.npz`, one per snapshot, with the arrays in the units of
   `run.sim` (SI for a `Simulation`), plus `step` and `time`.
+- A `runner.H5Series(path, fields)` writes every snapshot into one HDF5 file
+  with an XDMF file for ParaView, in the units of `run.sim`
+  ([below](#hdf5-output-with-an-xdmf-file)).
 
 `fields` is a list of solver methods that return an array (`"density"`,
 `"velocity"`, `"scalar"`, `"vorticity"`, ...) or a dict of functions
@@ -213,8 +216,11 @@ series: `data["density"]` has shape `(snapshots,)`, with the steps in
 `data["step"]`.
 
 Every file also holds the cell-centre coordinates of the grid, `x`, `y` (and
-`z`): in the units of a `Simulation`, cell numbers for a `Solver`. A plot in
-the coordinates of the domain therefore needs only the files, not the
+`z`): in the units of a `Simulation`, cell numbers for a `Solver`. A
+`RefinedSolver` gives its fields on the uniform grid of the finest level, and
+the coordinates are those of that grid in level-0 cells (level-0 cell `i` is
+centred on `i`; with two levels the first values are -0.25, 0.25, 0.75). A
+plot in the coordinates of the domain therefore needs only the files, not the
 simulation:
 
 ```python
@@ -229,8 +235,117 @@ One file per snapshot was chosen over one growing file because a `.npz` file
 cannot be appended to: a run that dies loses nothing that was written, and a
 run that is picked up writes files of the same names again. For a signal that
 is sampled every few steps over a long run, collect it in a callback instead
-(as `signal` above) or use `sim.run_probes`. NetCDF and HDF5 output are not
-part of this version.
+(as `signal` above) or use `sim.run_probes`. NetCDF output is not part of
+this version.
+
+## HDF5 output with an XDMF file
+
+`runner.H5Series(path, fields=("density", "velocity"), compression=None)`
+writes all snapshots of a run into one file `path.h5` and keeps a small text
+file `path.xdmf` next to it that tells ParaView what the HDF5 file holds. It
+works with a `Solver`, a `Simulation` and a `RefinedSolver`, in 2D and 3D, in
+serial. It needs the `h5py` package, which is not installed with Lattiflow:
+
+```bash
+pip install "lattiflow[io]"
+```
+
+```python
+import lattiflow as lf
+from lattiflow import runner
+
+sim = lf.Simulation(size=(0.04, 0.02), ref_length=0.02, cells=32, ref_velocity=0.1,
+                    viscosity=1e-4, density=1000.0, periodic=(True, False))
+sim.set_body_force(acceleration=(0.1, 0.0))
+
+run = runner.Runner(sim, stop_time=1.0)
+run.add_output(runner.H5Series("running_h5/flow", ["density", "velocity", "pressure"]),
+               runner.EveryTime(0.1))
+run.run()
+
+data = runner.load_h5("running_h5/flow")
+print(data["time"])                           # 0.1, 0.2, ..., 1.0 to within one time step
+print(data["velocity"].shape)                 # (10, 2, 64, 32): snapshot, component, x, y
+print(data["velocity"][-1, 0].max(), "m/s")
+```
+
+This writes `running_h5/flow.h5` and `running_h5/flow.xdmf`. `fields` follows
+the same rules as for an `NpzSeries`: names of solver methods, or a dict of
+functions `f(sim)`. There is no `index`: the fields are stored on the whole
+grid. `compression="gzip"` makes the file smaller and the writing slower; the
+data are the same.
+
+`runner.load_h5(path)` returns the same dict as `runner.load_npz` does for an
+`NpzSeries` with the same fields: the snapshots along the first axis, the
+arrays in the order of the solver's getters, and the coordinates `x`, `y`
+(and `z`) once. Code written for one works with the other.
+
+### Opening the result in ParaView
+
+1. File, Open, and choose `flow.xdmf` (not the `.h5` file). The two files
+   must stay in the same folder.
+2. If ParaView asks for a reader, choose "XDMF Reader" or "Xdmf3 Reader S".
+   Both work.
+3. Press Apply. The fields appear as cell data, one value per lattice cell,
+   and the time controls step through the snapshots. With a `Simulation` the
+   axes are in metres and the time in seconds.
+
+A 2D run appears as a plane in x and y that is one cell thick in z, and its
+velocity has a third component of zero.
+
+### What the HDF5 file holds
+
+| Where | What |
+|---|---|
+| attributes of the file | `lattiflow_version`, `lattice`, `precision`, `shape` (nx, ny[, nz]), `spacing` (the cell size per axis), `origin` (the position of the first cell centre), `dt` (time per step), `units` (`"SI"` for a `Simulation`, `"lattice"` for a `Solver`), `axis_order` (`"zyx"`) |
+| `/x`, `/y`, `/z` | the cell-centre coordinates, stored once |
+| `/step_00001200` | one group per snapshot, named by its step, with the attributes `step` and `time` |
+| `/step_00001200/velocity` | one dataset per field, with the attribute `kind` |
+
+The datasets are stored with z as the first axis and x as the last, because
+that is the order in which XDMF and ParaView read a grid: `dataset[k, j, i]`
+is the cell `(i, j, k)`. A scalar field (`kind = "scalar"`) has the shape
+`(nz, ny, nx)` and a vector field (`kind = "vector"`) the shape
+`(nz, ny, nx, 3)`, with the components last. A 2D grid is stored as one
+layer, `nz = 1`, and its vectors get a third component of zeros. The XDMF
+file then describes exactly what is in the file, and nothing is stored
+twice. `load_h5` undoes this, so in Python the arrays look like those of
+`sim.density()` and `sim.velocity()`. To read the file with `h5py` directly:
+
+```python
+import h5py
+
+with h5py.File("running_h5/flow.h5", "r") as f:
+    print(f.attrs["units"], f.attrs["shape"], f.attrs["spacing"])
+    u = f["step_00000320/velocity"][()]       # shape (1, 32, 64, 3): z, y, x, component
+    ux = u[0, :, :, 0].T                      # the x-velocity with the shape (64, 32) of sim.shape
+```
+
+What a function returns in another shape (a number, a line) is stored as it
+is, with `kind = "other"`. `load_h5` returns it, and the XDMF file leaves it
+out.
+
+One file holds the whole run, and the file is opened and closed for every
+snapshot, so between two snapshots the file on disk is complete. A job that
+is killed in the middle of writing a snapshot can leave a damaged file; an
+`NpzSeries` or a `VtkSeries`, with one file per snapshot, does not have this
+risk. A run that is picked up from a checkpoint appends to the file (next
+section). An `H5Series` does not write over a file of another run: if the
+file at `path` has another grid, lattice, precision or unit system, the
+first snapshot raises an error. Delete the old file, or choose another path.
+Snapshots of an earlier run on the same grid stay in the file until it is
+deleted. A run under MPI is not supported.
+
+A `RefinedSolver` is written as an `NpzSeries` writes it: every field on the
+uniform grid of the finest level, as `sim.density()` returns it (finer cells
+averaged, coarser cells repeated). The file and the XDMF file then describe
+one uniform grid: the attribute `shape` is that grid, `spacing` is
+`1 / 2**(num_levels - 1)`, and the coordinates are in level-0 cells, with
+level-0 cell `i` centred on `i` as for a `Solver`. The levels and blocks are
+not in the file. Add `"level": "level_map"` to a dict of fields to store
+which level owns each cell. For files that keep every level at its own
+resolution use `write_vtk` or a `VtkSeries`
+([Output for ParaView](paraview-output.md)).
 
 ## Checkpoints and pickup
 
@@ -249,7 +364,7 @@ job with a time limit of two hours:
 
 ```python
 run = runner.Runner(sim, stop_step=2_000_000, wall_time_limit=110 * 60)
-run.add_output(lattiflow.VtkSeries("out/flow"), runner.EverySteps(20_000))
+run.add_output(lf.VtkSeries("out/flow"), runner.EverySteps(20_000))
 run.add_checkpointer("out/state", runner.EveryWallTime(30 * 60))
 run.run(pickup=True)
 print(run.stop_reason)          # "wall_time_limit": submit the job again; "stop_step": done
@@ -259,7 +374,10 @@ After a pickup the run continues as if it had not been interrupted: the
 solver restarts bit for bit ([checkpoint and restart](checkpoint.md)), and
 the schedules are due at the same steps. What happened between the
 checkpoint and the end of the earlier job is done again, and the output
-files of those steps are written again with the same content.
+files of those steps are written again with the same content. An `H5Series`
+appends to its file: a snapshot of a step that is already in the file is
+written over in place, so no step appears twice, and the XDMF file lists the
+snapshots of all jobs.
 
 Not restored by a pickup:
 
@@ -280,11 +398,11 @@ With a [`Simulation`](../units-guide.md) times are in seconds and the NumPy
 output in SI units:
 
 ```python
-import lattiflow
+import lattiflow as lf
 from lattiflow import runner
 
-sim = lattiflow.Simulation(size=(0.04, 0.02), length=0.02, cells=32, velocity=0.1,
-                           viscosity=1e-4, density=1000.0, periodic=(True, False))
+sim = lf.Simulation(size=(0.04, 0.02), ref_length=0.02, cells=32, ref_velocity=0.1,
+                    viscosity=1e-4, density=1000.0, periodic=(True, False))
 sim.set_body_force(acceleration=(0.1, 0.0))
 
 run = runner.Runner(sim, stop_time=1.0)                              # one second
@@ -300,10 +418,13 @@ print(data["velocity"][-1, 0].max(), "m/s")
 
 Time averages over an output window are not part of the runner. The solver
 has running averages (`start_averaging`, [post-processing](post-processing.md)),
-and their sums are in the checkpoint. A window average in Python would lose
+and their sums are in the checkpoint (uniform solver only; on a refined grid
+they start again). A window average in Python would lose
 its sums at a pickup.
 
 Reference: [`lattiflow.runner`](../api/python.md). Tests:
-`python/tests/test_runner.py`. The example
+`python/tests/test_runner.py`, `python/tests/test_runner_h5.py`. The example
 [examples/cylinder.py](../../examples/cylinder.py) uses the runner for its
-force samples, its progress lines and its ParaView output.
+force samples, its progress lines and its ParaView output;
+[examples/long_run.py](../../examples/long_run.py) has checkpoints, a restart
+and HDF5 output.
