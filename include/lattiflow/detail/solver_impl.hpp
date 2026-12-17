@@ -2367,6 +2367,7 @@ class KokkosSolver final : public Solver {
     }
   }
 
+ public:  // the three steps below: CUDA lambdas need a public enclosing function
   // Step 1: j = rho u into fv_j_ (0 in boundary cells); returns the window m.
   int fv_mass_flux() {
     compute_moments<S, Exec>(f_, flags_, table_, output_forcing(), fv_rho_, fv_u_, viscosity(),
@@ -2456,6 +2457,7 @@ class KokkosSolver final : public Solver {
     std::swap(sc.c, fv_c1_);
   }
 
+ private:
   // Work buffers of the finite-volume scalars (allocated by the first one).
   CView fv_c1_, fv_c2_;
   ScalarView fv_rho_;
