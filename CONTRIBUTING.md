@@ -26,9 +26,12 @@ bash scripts/build.sh cpu             # configures, builds build/cpu and runs it
 
 ```bash
 bash scripts/setup_wsl_env.sh             # one-time: conda env "LattiFlow", CUDA compiler, Kokkos
-bash scripts/build.sh                     # builds build/release and runs all tests (about 20 minutes)
+bash scripts/build.sh                     # builds build/release and runs all tests
 bash scripts/build.sh release --no-test   # build only
 ```
+
+The first GPU build takes long: the refined 3D solver is one file that compiled for more than one and
+a half hours on our workstation. Later builds compile only what changed.
 
 The setup script finds the type of the GPU itself; to build for another one set
 `KOKKOS_ARCH` as the installation page describes. The presets `cpu`, `release`, `debug` and `mpi`
