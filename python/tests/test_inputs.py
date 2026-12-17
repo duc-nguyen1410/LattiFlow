@@ -147,13 +147,21 @@ def test_body_outside_the_refined_domain(method):
 # ---- the time a run takes ----------------------------------------------------------------
 def test_run_seconds_with_a_term_that_depends_on_time():
     sim = lf.Simulation((1.0, 1.0), cells=64, ref_length=1.0, ref_velocity=1.0, viscosity=0.01)
-    sim.set_body_force(acceleration=lambda t: (0.1 * np.sin(t), 0.0))
-    s = sim.solver
+    s, before = sim.solver, {}
+
+    def force(t):  # called before each step: the solver time of the step before
+        before[t] = s._c.last_run_seconds
+        return 0.1 * np.sin(t), 0.0
+
+    sim.set_body_force(acceleration=force)
     s.run(5)
+    before.clear()
     start = time.perf_counter()
     s.run(200)
     wall = time.perf_counter() - start
-    assert 0.2 * wall < s.run_seconds < wall
+    assert len(before) == 200
+    assert s.run_seconds == pytest.approx(sum(list(before.values())[1:]) + s._c.last_run_seconds)
+    assert 0 < s.run_seconds < wall
     assert s.mlups == pytest.approx(200 * s.num_cells / s.run_seconds / 1e6, rel=0.05)
 
 
