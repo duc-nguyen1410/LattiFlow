@@ -21,9 +21,13 @@ bash Miniforge3-$(uname)-$(uname -m).sh -b -p ~/miniforge3
 
 0. **Get the code.**
    ```bash
+   cd ~
    git clone https://github.com/duc-nguyen1410/LattiFlow.git
    cd LattiFlow
    ```
+   On WSL, clone into the Linux home as above, not under `/mnt/c` or `/mnt/d`: builds
+   on the Windows drive are much slower. On our workstation, linking one test program
+   took 62 s on `/mnt/d` and 0.7 s in the Linux file system.
 1. **One-time setup.** Creates the `LattiFlow` conda env
    (GCC 12, CMake, CUDA `nvcc`, Python tools), downloads Kokkos 5.1.0 and
    builds it with CUDA + OpenMP into the env. The script reads the type of the
@@ -41,10 +45,13 @@ bash Miniforge3-$(uname)-$(uname -m).sh -b -p ~/miniforge3
    bash scripts/build.sh release --no-test   # build only
    ```
    The first GPU build takes long. The solver kernels are split into many small files,
-   which compile in parallel on all cores; later builds compile only what changed.
+   which compile in parallel on all cores: on our workstation (16 cores) each file took
+   less than 35 minutes and the whole build about 50 minutes. Later builds compile only
+   what changed.
 
    If you do not need refined grids in 3D, leave them out: the refined solver for D3Q19
-   and D3Q27 is the largest part of the build. `scripts/build.sh` takes no CMake options,
+   and D3Q27 is the largest part of the build (the CPU-only build below took 6 instead of
+   17 minutes on 4 cores without it). `scripts/build.sh` takes no CMake options,
    so set the option once before it; the choice stays in `build/release`:
    ```bash
    conda activate LattiFlow
