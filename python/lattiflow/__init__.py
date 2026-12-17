@@ -895,7 +895,7 @@ class Solver:
 
     # ---- scalars and buoyancy ---------------------------------------------
     def add_scalar(self, diffusivity: float, expansion: float = 0.0,
-                   reference: float = 0.0) -> int:
+                   reference: float = 0.0, scheme: str = "lattice") -> int:
         """Add a scalar (temperature, salinity, concentration, dye) carried by
         the flow: dC/dt + u.grad C = D lap C, on D2Q5 (2D) / D3Q7 (3D).
         Returns its index (0, 1, ...; at most 4 scalars). Starts at 0
@@ -906,8 +906,31 @@ class Solver:
         the flow feels the force ``-gravity * expansion * (C - reference)``:
         expansion > 0 for temperature (warm fluid rises), < 0 for salinity.
         0 (default) keeps the scalar passive.
+
+        scheme: ``"lattice"`` (default) or ``"weno5"``. ``"weno5"`` stores one
+        value C per cell and updates it by finite volumes,
+        ``dC/dt = Q - sum_faces (j_f C_f - D dC/dn)``, with ``j_f`` the mass
+        flux rho u averaged over the two cells of a face and ``C_f`` the
+        fifth-order WENO-Z value from the upwind side; SSP-RK3 advances it once
+        every m flow steps, m = min(16, floor(0.5 / sum of the largest
+        |rho u| per axis)), and the flow feels its buoyancy at the middle of
+        that window. Use it for sharp scalars of very low diffusivity that the
+        grid does not resolve (cell Peclet number >> 1, e.g. salt beside heat):
+        the lattice scalar oscillates there. Where the grid resolves the
+        scalar it is not more accurate than ``"lattice"``. It needs
+        ``diffusivity <= 1 / (4 dim)``, works on periodic axes and on walls
+        that fill whole faces of the grid (zero flux or fixed ``scalar``
+        value), and :meth:`run` raises for inlets, outlets, bodies, porous
+        zones, sponge layers, the adjoint and Flux / Robin / Outflow scalar
+        boundaries. It has no populations and cannot be checkpointed.
+        Guide: docs/scalar-porous-guide.md.
         """
-        i = self._c.add_scalar(float(diffusivity))
+        if scheme not in ("lattice", "weno5"):
+            raise ValueError(f"scheme must be 'lattice' or 'weno5', got {scheme!r}")
+        if scheme == "lattice":
+            i = self._c.add_scalar(float(diffusivity))
+        else:
+            i = self._c.add_scalar(float(diffusivity), scheme)
         if expansion != 0.0:
             if self.dim == 3:
                 _experimental("Buoyant convection in 3D")
@@ -2932,10 +2955,18 @@ class RefinedSolver:
     # ---- scalars and buoyancy (as in Solver) --------------------------------
     @_setup()
     def add_scalar(self, diffusivity: float, expansion: float = 0.0,
-                   reference: float = 0.0) -> int:
+                   reference: float = 0.0, scheme: str = "lattice") -> int:
         """Add a scalar carried by the flow on every level (see
         :meth:`Solver.add_scalar`); diffusivity in level-0 lattice units.
-        Returns its index. Before or after :meth:`build`."""
+        Returns its index. Before or after :meth:`build`. Only
+        ``scheme="lattice"``: ``"weno5"`` is not available on refined grids
+        yet (NotImplementedError)."""
+        if scheme == "weno5":
+            raise NotImplementedError(
+                "scheme='weno5' is not available on RefinedSolver yet; use the regular Solver "
+                "or scheme='lattice'")
+        if scheme != "lattice":
+            raise ValueError(f"scheme must be 'lattice' or 'weno5', got {scheme!r}")
         i = self._c.add_scalar(float(diffusivity))
         if expansion != 0.0:
             if self.dim == 3:

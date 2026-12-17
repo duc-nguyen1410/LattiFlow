@@ -146,6 +146,21 @@ enum class BoundaryType {
 // Most scalars one solver can carry (e.g. temperature + salinity).
 inline constexpr int kMaxScalars = 4;
 
+// How a scalar is advanced (Solver::add_scalar(diffusivity, scheme)).
+enum class ScalarScheme {
+  // D2Q5 / D3Q7 populations updated inside the flow step (the default).
+  Lattice,
+  // Finite volumes: one value per cell, face fluxes with fifth-order WENO-Z
+  // reconstruction from the upwind side, central diffusion, SSP-RK3 once
+  // every m flow steps (m from the largest mass flux, at most 16). For sharp,
+  // under-resolved scalars of very low diffusivity (high cell Peclet number);
+  // not more accurate than Lattice where the grid resolves the scalar.
+  // Regular Solver on one device only; periodic axes and plane walls on whole
+  // domain faces (zero flux or fixed value); run() refuses everything else
+  // (docs/algorithms/weno_scalar.md).
+  Weno5,
+};
+
 // What a boundary does to a scalar (see Solver::add_scalar).
 enum class ScalarBC {
   Auto,      // walls -> ZeroFlux, Velocity (inlet) -> Value, every outlet -> Outflow
@@ -584,6 +599,15 @@ class Solver {
   // the functions below and by Boundary::scalar_bc[s] / scalar_value[s].
   // Initial value 0. Passive unless set_buoyancy() is called.
   virtual int add_scalar(double diffusivity) = 0;
+  // The same with a choice of scheme (ScalarScheme above); Lattice is
+  // add_scalar(diffusivity). Both kinds share one index space and the
+  // functions below. A Weno5 scalar needs diffusivity <= 1 / (4 dim) and has
+  // no populations (populations(s) and checkpoints refuse it).
+  virtual int add_scalar(double diffusivity, ScalarScheme scheme) {
+    if (scheme == ScalarScheme::Lattice) return add_scalar(diffusivity);
+    throw std::logic_error("lattiflow::add_scalar: ScalarScheme::Weno5 needs the regular Solver "
+                           "on one device (not with MPI)");
+  }
   virtual int num_scalars() const = 0;
   virtual double scalar_diffusivity(int s = 0) const = 0;
   virtual void set_scalar_uniform(double value, int s = 0) = 0;
