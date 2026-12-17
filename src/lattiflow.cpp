@@ -1,6 +1,6 @@
 // Lattiflow library: Kokkos lifetime, string helpers and the solver factory.
-// The solver kernels are compiled in src/uniform_<lattice>.cpp and
-// src/refined_<lattice>.cpp.
+// The solver kernels are compiled in units generated from
+// src/uniform_instance.cpp.in and src/refined_instance.cpp.in.
 #include "lattiflow/lattiflow.hpp"
 
 #include <algorithm>
@@ -199,9 +199,9 @@ std::unique_ptr<Solver> make_solver(const Config& cfg) {
   const Device device =
       cfg.device == Device::Auto ? (gpu_available() ? Device::GPU : Device::CPU) : cfg.device;
   switch (cfg.lattice) {
-    case Lattice::D2Q9: return detail::make_uniform_d2q9(cfg, device);
-    case Lattice::D3Q19: return detail::make_uniform_d3q19(cfg, device);
-    case Lattice::D3Q27: return detail::make_uniform_d3q27(cfg, device);
+    case Lattice::D2Q9: return detail::make_uniform<detail::D2Q9>(cfg, device);
+    case Lattice::D3Q19: return detail::make_uniform<detail::D3Q19>(cfg, device);
+    case Lattice::D3Q27: return detail::make_uniform<detail::D3Q27>(cfg, device);
     case Lattice::Auto: break;  // resolved above
   }
   throw std::invalid_argument("lattiflow: unknown lattice");

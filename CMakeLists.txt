@@ -61,12 +61,41 @@ endif()
 
 # --- core library ------------------------------------------------------------
 # Only src/ sees Kokkos; the public headers in include/lattiflow/ are plain C++.
-add_library(lattiflow STATIC src/lattiflow.cpp src/vtk.cpp src/geometry.cpp src/refined.cpp
-            src/uniform_d2q9.cpp src/uniform_d3q19.cpp src/uniform_d3q27.cpp
-            src/refined_d2q9.cpp src/refined_d3q19.cpp src/refined_d3q27.cpp)
+option(LATTIFLOW_REFINED_3D "Build the refined solver for D3Q19 and D3Q27 (OFF: a much faster GPU build; a 3D refined solver then throws)" ON)
+# The solver kernels: one translation unit per lattice and precision (uniform grid)
+# and per lattice, precision and block size (refined), generated from
+# src/*_instance.cpp.in, so that the heavy template instances compile in parallel.
+# The slowest (3D refined) come first, so the build starts them first.
+set(LATTIFLOW_KERNEL_SOURCES)
+foreach(LF_LATTICE D3Q27 D3Q19 D2Q9)
+  string(TOLOWER ${LF_LATTICE} lattice)
+  if(LF_LATTICE STREQUAL "D2Q9" OR LATTIFLOW_REFINED_3D)
+    foreach(LF_BLOCK 64 32 16)
+      foreach(LF_REAL double float)
+        set(unit ${CMAKE_CURRENT_BINARY_DIR}/kernels/refined_${lattice}_${LF_REAL}_${LF_BLOCK}.cpp)
+        configure_file(src/refined_instance.cpp.in ${unit} @ONLY)
+        list(APPEND LATTIFLOW_KERNEL_SOURCES ${unit})
+      endforeach()
+    endforeach()
+  endif()
+endforeach()
+foreach(LF_LATTICE D3Q27 D3Q19 D2Q9)
+  string(TOLOWER ${LF_LATTICE} lattice)
+  foreach(LF_REAL double float)
+    set(unit ${CMAKE_CURRENT_BINARY_DIR}/kernels/uniform_${lattice}_${LF_REAL}.cpp)
+    configure_file(src/uniform_instance.cpp.in ${unit} @ONLY)
+    list(APPEND LATTIFLOW_KERNEL_SOURCES ${unit})
+  endforeach()
+endforeach()
+add_library(lattiflow STATIC ${LATTIFLOW_KERNEL_SOURCES}
+            src/lattiflow.cpp src/vtk.cpp src/geometry.cpp src/refined.cpp)
 add_library(lattiflow::lattiflow ALIAS lattiflow)
 target_include_directories(lattiflow PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
+target_include_directories(lattiflow PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+if(LATTIFLOW_REFINED_3D)
+  target_compile_definitions(lattiflow PRIVATE LATTIFLOW_REFINED_3D)
+endif()
 target_compile_features(lattiflow PUBLIC cxx_std_20)
 if(MSVC)
   # The template instances exceed the default section limit of an object file; M_PI

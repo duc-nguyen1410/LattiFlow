@@ -20,7 +20,8 @@ public C++ API (no Kokkos)      include/lattiflow/lattiflow.hpp           Solver
                                 include/lattiflow/vtk.hpp                 VTK output
    │
 library (compiled once)         src/lattiflow.cpp                         Kokkos start/stop, make_solver()
-                                src/uniform_<lattice>.cpp                 uniform kernels, one file per lattice
+                                src/uniform_instance.cpp.in               uniform kernels, one unit per lattice and precision
+                                src/refined_instance.cpp.in               refined kernels, one unit per lattice, precision, block size
                                 src/refined*.cpp                          make_refined_solver()
                                 src/geometry.cpp                          STL, rasterisation
                                 src/vtk.cpp                               file writers
@@ -244,5 +245,7 @@ feature is used.
   interpolated into the ghost cells before the gradient pass, since
   $\nabla\phi$ and $\nabla^2\phi$ read one neighbour beyond the step stencil.
 - **A new lattice:** add a struct to `stencils.hpp` (the `static_assert`
-  checks it) and an instantiation like `src/uniform_d3q19.cpp`.
+  checks it), add it to the lattice loops in `CMakeLists.txt` (they generate the
+  kernel units from `src/*_instance.cpp.in`) and to the dispatch in
+  `src/lattiflow.cpp` and `src/refined.cpp`.
 - Always add a validation test against an exact solution or a benchmark.
