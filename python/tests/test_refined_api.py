@@ -267,6 +267,5 @@ def test_scalar_flux_and_robin_walls_on_a_refined_grid(bc, layout):
 @pytest.mark.skipif(getattr(lattiflow._core, "refined_3d_available", lambda: True)(),
                     reason="this build has the 3D refined solver")
 def test_refined_3d_off_names_the_option():
-    s = lattiflow.RefinedSolver((32, 32, 32), tau=0.8, device="cpu")
     with pytest.raises(RuntimeError, match="-DLATTIFLOW_REFINED_3D=OFF"):
-        s.build()
+        lattiflow.RefinedSolver((32, 32, 32), tau=0.8, device="cpu").build()
