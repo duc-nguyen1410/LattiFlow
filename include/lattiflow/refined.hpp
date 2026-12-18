@@ -420,4 +420,8 @@ class RefinedSolver {
 std::unique_ptr<RefinedSolver> make_refined_solver(
     const Config& config, int block_size = RefinedSolver::kDefaultBlockSize);
 
+// False if this build was configured with -DLATTIFLOW_REFINED_3D=OFF: then
+// make_refined_solver() throws std::runtime_error for D3Q19 and D3Q27.
+bool refined_3d_available();
+
 }  // namespace lattiflow

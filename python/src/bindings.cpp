@@ -432,6 +432,9 @@ NB_MODULE(_core, m) {
     return mesh_arrays(lattiflow::sphere_mesh(c, r, subdivisions));
   });
   m.def("gpu_available", &lattiflow::gpu_available);
+  m.def("refined_3d_available", &lattiflow::refined_3d_available,
+        "False if this build was configured with -DLATTIFLOW_REFINED_3D=OFF: then a 3D "
+        "RefinedSolver (D3Q19, D3Q27) cannot be created.");
   m.def("sponge_ramp", [](std::array<int, 3> shape, std::array<double, 6> widths, double rate) {
     return to_numpy(lattiflow::sponge_ramp(shape, widths, rate));
   });

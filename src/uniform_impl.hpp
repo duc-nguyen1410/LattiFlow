@@ -1,6 +1,6 @@
-// Internal: factory of the uniform-grid solver for one lattice: picks the
-// precision and the device. Instantiated once per lattice in
-// src/uniform_<lattice>.cpp.
+// Internal: factory of the uniform-grid solver for one lattice and precision:
+// picks the device. Instantiated once per combination in a unit generated from
+// src/uniform_instance.cpp.in; src/uniform_factory.hpp picks the precision.
 #pragma once
 
 #include <stdexcept>
@@ -25,12 +25,6 @@ std::unique_ptr<Solver> make_uniform(const Config& cfg, Device device) {
   }
   return std::make_unique<KokkosSolver<Stencil, Kokkos::DefaultHostExecutionSpace, Real>>(
       cfg, Device::CPU);
-}
-
-template <class Stencil>
-std::unique_ptr<Solver> make_uniform(const Config& cfg, Device device) {
-  if (cfg.precision == Precision::Single) return make_uniform<Stencil, float>(cfg, device);
-  return make_uniform<Stencil, double>(cfg, device);
 }
 
 }  // namespace lattiflow::detail

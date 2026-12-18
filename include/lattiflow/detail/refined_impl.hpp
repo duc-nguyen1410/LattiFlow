@@ -2831,8 +2831,9 @@ class RefinedKokkosSolver final : public RefinedSolver {
   std::map<std::pair<int, int>, ValuesView> out_;  // device_density() etc.: (what, level)
 };
 
-// Factory for one lattice: picks the precision, device and block size.
-// Instantiated once per lattice in src/refined_<lattice>.cpp.
+// Factory for one lattice, precision and block size: picks the device.
+// Instantiated once per combination in a unit generated from
+// src/refined_instance.cpp.in; src/refined_factory.hpp picks the combination.
 template <class Stencil, class Real, int B>
 std::unique_ptr<RefinedSolver> make_refined_for(const Config& cfg, Device device) {
   if (device == Device::GPU) {
@@ -2848,24 +2849,6 @@ std::unique_ptr<RefinedSolver> make_refined_for(const Config& cfg, Device device
   }
   return std::make_unique<RefinedKokkosSolver<Stencil, Kokkos::DefaultHostExecutionSpace, Real, B>>(
       cfg, Device::CPU);
-}
-
-template <class Stencil>
-std::unique_ptr<RefinedSolver> make_refined(const Config& cfg, Device device, int block_size) {
-  const bool single = cfg.precision == Precision::Single;
-  switch (block_size) {
-    case 16:
-      return single ? make_refined_for<Stencil, float, 16>(cfg, device)
-                    : make_refined_for<Stencil, double, 16>(cfg, device);
-    case 32:
-      return single ? make_refined_for<Stencil, float, 32>(cfg, device)
-                    : make_refined_for<Stencil, double, 32>(cfg, device);
-    case 64:
-      return single ? make_refined_for<Stencil, float, 64>(cfg, device)
-                    : make_refined_for<Stencil, double, 64>(cfg, device);
-  }
-  throw std::invalid_argument("lattiflow: block_size must be 16, 32 or 64 (got " +
-                              std::to_string(block_size) + ")");
 }
 
 }  // namespace lattiflow::detail
