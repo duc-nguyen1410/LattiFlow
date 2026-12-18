@@ -147,7 +147,7 @@ if(LATTIFLOW_BUILD_TESTS)
             refined_curved refined_stability refined_hrr weno)
   # The suites that create a 3D refined solver.
   set(LATTIFLOW_TESTS_REFINED_3D refined_3d refined_ibm refined_sources refined_force refined_post
-      refined_state refined_curved refined_hrr)
+      refined_state refined_curved refined_hrr collision)
   if(NOT LATTIFLOW_REFINED_3D)
     list(REMOVE_ITEM LATTIFLOW_TESTS ${LATTIFLOW_TESTS_REFINED_3D})
   endif()
