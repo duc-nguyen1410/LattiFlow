@@ -59,6 +59,8 @@ bash Miniforge3-$(uname)-$(uname -m).sh -b -p ~/miniforge3
    cmake --preset release -DLATTIFLOW_REFINED_3D=OFF
    bash scripts/build.sh release --no-test
    ```
+   For the CPU-only build use `cmake --preset cpu -DLATTIFLOW_REFINED_3D=OFF` and
+   `bash scripts/build.sh cpu --no-test` instead of the last two lines.
    Creating a 3D refined solver in such a build raises an error that names the option;
    configure with `-DLATTIFLOW_REFINED_3D=ON` and build again to add it.
 

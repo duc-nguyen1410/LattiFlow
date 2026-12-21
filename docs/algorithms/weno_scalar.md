@@ -76,13 +76,13 @@ scalar:
    $m = \min\left(16, \max\left(1, \lfloor 0.5 / \textstyle\sum_\text{axes}
    \max|j_\text{axis}| \rfloor\right)\right)$, also at most
    $\lfloor 1/(4\,d\,D) \rfloor$ ($d$ the dimension) and at most the steps
-   left in this `run()`. The CFL number of one window is then at most 0.5.
+   left in this `run()`. The CFL number of one window, measured with $\mathbf{j}$, is then at most 0.5.
 2. `fv_advecting_flux()`: the flux at the middle of the window, extrapolated
    from this window's start and the last one's,
    $\mathbf{u}^* = (1 + r)\,\mathbf{j} - r\,\mathbf{j}_\text{prev}$,
    $r = m / (2 m_\text{prev})$, which is $1.5\,\mathbf{j} - 0.5\,\mathbf{j}_\text{prev}$
    for equal windows. After a new flow state (`set_fields`, `set_uniform`,
-   `set_populations`, a checkpoint) $\mathbf{u}^* = \mathbf{j}$.
+   `set_populations`) $\mathbf{u}^* = \mathbf{j}$.
 3. `fv_rk3()`: SSP-RK3 (Shu & Osher) with the time step $m$, one kernel
    (`WenoStage`) per stage:
    $C^{(1)} = C + m R(C)$,

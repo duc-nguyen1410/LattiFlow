@@ -90,7 +90,8 @@ def check(sim, steps: int | None = None, show: bool = False) -> Report:
       (speed 0.173): a warning; above 0.1 (speed 0.058): a note. Skipped for a
       :class:`RefinedSolver` before ``build()``.
     - ``scalar``: for each scalar, its lattice diffusivity D
-      (``scalar_diffusivity(i)``) through the relaxation time of the scalar,
+      (``scalar_diffusivity(i)``) through the relaxation time of the scalar
+      (not for ``scheme="weno5"``, which has none),
       ``tau_s = 1/2 + D / c_s^2`` with c_s^2 = 1/3 in 2D and 1/4 in 3D.
       ``tau_s`` above 1.2 (D above 0.233 in 2D, 0.175 in 3D): a note, a wave
       of 32 cells diffuses more than 1 % too slowly; above 1.75 (D above
@@ -175,6 +176,8 @@ def check(sim, steps: int | None = None, show: bool = False) -> Report:
     cs2 = 1.0 / 3.0 if sim.dim == 2 else 0.25  # D2Q5, D3Q7 (detail/stencils.hpp)
     finest = max(sim.num_levels - 1, 0) if refined else 0
     for i in range(sim.num_scalars):
+        if i in getattr(sim, "_weno_scalars", ()):  # finite volumes: no relaxation time
+            continue
         d = sim.scalar_diffusivity(i)
         ts, ts_max = 0.5 + d / cs2, 0.5 + 2 ** finest * d / cs2
         on_finest = f" on the finest level ({finest})" if finest else ""

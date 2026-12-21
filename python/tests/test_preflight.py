@@ -211,3 +211,11 @@ def test_scalar_diffusivity_on_a_refined_grid():
     f, = found(lattiflow.check(sim), "scalar")
     assert f.level == "note" and f.value == pytest.approx(0.14)
     assert "tau_s = 1.34 on the finest level (1)" in f.message and "above 0.117" in f.message
+
+
+def test_weno_scalar_has_no_relaxation_time():
+    sim = channel((32, 16), tau=0.6)
+    sim.add_scalar(1e-5, scheme="weno5")
+    assert levels(lattiflow.check(sim), "scalar") == []
+    sim.add_scalar(1e-5)                             # a lattice scalar beside it
+    assert levels(lattiflow.check(sim), "scalar") == ["warning"]

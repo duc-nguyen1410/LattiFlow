@@ -107,7 +107,7 @@ def test_conduction_between_walls_through_simulation():
     straight line through the wall values."""
     H = 1.0e-3
     sim = Simulation(x=(0, H / 4), y=(-H / 2, H / 2), cells=16, periodic=(True, False),
-                     length=H, velocity=0.01, viscosity=1.0e-6, density=1000.0, device="cpu")
+                     ref_length=H, ref_velocity=0.01, viscosity=1.0e-6, density=1000.0, device="cpu")
     i = sim.add_scalar(1.0e-6, initial=300.0, scheme="weno5")
     sim.set_boundary("y-", "wall", scalar=290.0)
     sim.set_boundary("y+", "wall", scalar=310.0)
@@ -150,3 +150,37 @@ def test_salt_fingers_lattice_heat_weno_salt(device):
     # zero (the sources and the buoyancy are linear), so they stay zero, and
     # the finite-volume update adds nothing: the salt total stays at round-off.
     assert abs(s.total_scalar(S)) < 1e-9 * np.abs(salt).sum()
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_buoyancy_of_a_weno_scalar_drives_the_exact_shear_flow(device):
+    """C = A sin(k y) with gravity along x: the flow u_x(y) never advects C, so
+    u_x = g A (exp(-D k^2 t) - exp(-nu k^2 t)) / ((nu - D) k^2) sin(k y)."""
+    n, nu, D, ga, steps = 32, 0.1, 0.01, 1e-5, 200
+    s = lf.Solver((n, n), tau=0.5 + 3 * nu, device=device)
+    s.gravity = (-ga, 0.0)
+    i = s.add_scalar(D, expansion=1.0, scheme="weno5")
+    s.set_fields(np.ones((n, n)), np.zeros((2, n, n)))
+    k = 2 * np.pi / n
+    wave = np.sin(k * (np.arange(n) + 0.5))
+    s.set_scalar(np.tile(wave, (n, 1)), i)
+    s.run(steps)
+    amplitude = ga * (np.exp(-D * k**2 * steps) - np.exp(-nu * k**2 * steps)) / ((nu - D) * k**2)
+    error = np.abs(s.velocity()[0] - amplitude * wave).max() / amplitude
+    print(f"relative error {error:.2e}")
+    assert error < 0.01                                  # measured 4.1e-3
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_sources_of_a_weno_scalar_in_a_uniform_flow(device):
+    """Q = rate + g . (rho u) in a uniform flow: C = (rate + g U) t everywhere."""
+    n, U, steps = 16, 0.05, 100
+    s = lf.Solver((n, n), tau=0.8, device=device)
+    s.set_uniform(1.0, (U, 0.0))
+    i = s.add_scalar(1e-3, scheme="weno5")
+    s.set_scalar_source(i, rate=2e-3, velocity=(0.01, 0.0))
+    s.run(steps)
+    exact = (2e-3 + 0.01 * U) * steps
+    error = np.abs(s.scalar(i) - exact).max() / exact
+    print(f"relative error {error:.2e}")
+    assert error < 1e-6

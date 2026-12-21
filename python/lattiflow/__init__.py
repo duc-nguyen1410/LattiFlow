@@ -912,9 +912,10 @@ class Solver:
         ``dC/dt = Q - sum_faces (j_f C_f - D dC/dn)``, with ``j_f`` the mass
         flux rho u averaged over the two cells of a face and ``C_f`` the
         fifth-order WENO-Z value from the upwind side; SSP-RK3 advances it once
-        every m flow steps, m = min(16, floor(0.5 / sum of the largest
-        |rho u| per axis)), and the flow feels its buoyancy at the middle of
-        that window. Use it for sharp scalars of very low diffusivity that the
+        every m flow steps, m = floor(0.5 / sum of the largest |rho u| per
+        axis), at least 1 and at most 16, 1 / (4 dim diffusivity) and the
+        steps left in :meth:`run`; the flow feels its buoyancy at the middle
+        of that window. Use it for sharp scalars of very low diffusivity that the
         grid does not resolve (cell Peclet number >> 1, e.g. salt beside heat):
         the lattice scalar oscillates there. Where the grid resolves the
         scalar it is not more accurate than ``"lattice"``. It needs
@@ -931,6 +932,7 @@ class Solver:
             i = self._c.add_scalar(float(diffusivity))
         else:
             i = self._c.add_scalar(float(diffusivity), scheme)
+            self._weno_scalars = {*getattr(self, "_weno_scalars", ()), i}  # for lf.check
         if expansion != 0.0:
             if self.dim == 3:
                 _experimental("Buoyant convection in 3D")
