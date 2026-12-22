@@ -120,6 +120,14 @@ void compare(const std::string& name, lattiflow::Config cfg, int steps,
     if (rank == 0) lattiflow::write_vtk(*ref, a);
     lattiflow::write_vtk(*sim, b);  // collective; rank 0 writes
     if (rank == 0) check(slurp(a) == slurp(b) && !slurp(a).empty(), name + ": VTK file identical");
+    // The parent "folder" is a file: rank 0 cannot write, and every rank throws.
+    bool threw = false;
+    try {
+      lattiflow::write_vtk(*sim, b + "/x.vti");
+    } catch (const std::exception&) {
+      threw = true;
+    }
+    check(threw, name + ": a failed write_vtk throws on every rank");
   }
 }
 

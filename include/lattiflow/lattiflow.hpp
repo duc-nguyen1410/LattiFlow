@@ -749,6 +749,8 @@ class Solver {
   // without MPI).
   virtual int mpi_rank() const { return 0; }
   virtual int mpi_size() const { return 1; }
+  // True if `ok` is true on every rank (collective).
+  virtual bool mpi_all_ok(bool ok) const { return ok; }
 
   // ---- post-processing: derivatives (docs/algorithms/derivatives.md) -------
   // Computed on the device. Second-order central differences in the fluid,

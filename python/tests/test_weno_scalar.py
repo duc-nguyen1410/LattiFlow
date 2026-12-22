@@ -211,3 +211,13 @@ def test_sources_of_a_weno_scalar_in_a_uniform_flow(device):
     error = np.abs(s.scalar(i) - exact).max() / exact
     print(f"relative error {error:.2e}")
     assert error < 1e-6
+
+
+def test_memory_of_a_weno5_scalar():
+    """memory_bytes counts its three arrays and, once, the nine shared ones of 2D."""
+    s = lf.Solver((16, 12), device="cpu", precision="double")
+    m0 = s.memory_bytes
+    s.add_scalar(1e-3, scheme="weno5")
+    m1 = s.memory_bytes
+    s.add_scalar(1e-3, scheme="weno5")
+    assert m1 - m0 == 16 * 12 * 8 * (3 + 9) and s.memory_bytes - m1 == 16 * 12 * 8 * 3

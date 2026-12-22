@@ -490,7 +490,8 @@ order, with the same global arrays.
 - **VTK.** `write_vtk()` calls the getters (collective), then rank 0 alone
   writes one `.vti` file of the whole grid; `VtkSeries` keeps the `.pvd` on
   rank 0. There is no parallel VTK (`.pvti`) output. The file has the same
-  bytes as the single-device file (`tests/test_mpi.cpp`).
+  bytes as the single-device file (`tests/test_mpi.cpp`). If rank 0 cannot write the file,
+  every rank raises an error.
 
 ### 5.5 Checkpoints and restart
 

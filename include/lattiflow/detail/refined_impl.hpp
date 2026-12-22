@@ -131,6 +131,12 @@ class RefinedKokkosSolver final : public RefinedSolver {
   double tau(int level) const override {
     return std::ldexp(cfg_.tau - 0.5, level) + 0.5;
   }
+  // The force and the viscosity set now go with the stored populations.
+  void mark_state() {
+    state_force_ = buoyancy();
+    state_tau_ = cfg_.tau;
+  }
+  double state_viscosity(int level) const { return std::ldexp(state_tau_ - 0.5, level) / 3.0; }
   std::vector<BlockInfo> blocks() const override {
     std::vector<BlockInfo> out;
     for (int L = 0; L < num_levels(); ++L)
@@ -365,7 +371,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     }
     if (which < 0) {
       if (any_fv()) update_fv_force(false);
-      state_force_ = buoyancy();  // the outputs read f* with the force set now
+      mark_state();  // the outputs read f* with the force set now
       sync_sponge_state();
       init_moments();
     } else {
@@ -550,7 +556,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
             });
       }
     }
-    state_force_ = buoyancy();
+    mark_state();
     sync_sponge_state();
     init_moments();
     for (int s = 0; s < int(levels_[0].sc.size()); ++s) {  // none yet during build()
@@ -1021,6 +1027,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     if (any_fv()) r.expect("scalar schemes", fv_schemes());
     r.expect("immersed bodies", ibm_.summary());
     time_step_ = r.value<std::int64_t>();
+    mark_state();
     state_force_ = r.value<Buoyancy<Real>>();
     for (std::size_t L = 0; L < levels_.size(); ++L) {
       Level& l = levels_[L];
@@ -2151,7 +2158,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
                              "be combined with immersed (IBM) bodies on a refined grid yet");
     if (steps > 0 && any_fv()) start_fv();
     if (steps > 0) start_changed_force();
-    if (steps > 0) state_force_ = buoyancy();  // the force of the last step, for the outputs
+    if (steps > 0) mark_state();  // the force of the last step, for the outputs
     if (steps > 0) sync_sponge_state();
     const bool general = has_boundaries_ || force_[0] != 0.0 || force_[1] != 0.0 ||
                          force_[2] != 0.0 || ibm_.active() || sources_on();
@@ -2419,7 +2426,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
       const ScalarsT sc = scalars_for(L, true, true);
       const Real fx = sc.buoy.f0[0], fy = sc.buoy.f0[1], fz = sc.buoy.f0[2];
       const int s = what - 2;
-      const double nu = (tau(L) - 0.5) / 3.0, lv = std::ldexp(1.0, -L);
+      const double nu = state_viscosity(L), lv = std::ldexp(1.0, -L);
       const FView h = s >= 0 ? l.sc[s].h : FView();
       const auto ib = ibm_.field(L);
       const SrcT src = sources(L, true);  // the sponge of the last step
@@ -2738,7 +2745,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
       // The force of the last step (state_force_), buoyancy included.
       const ScalarsT sc = scalars_for(L, true, true);
       const Real fx = sc.buoy.f0[0], fy = sc.buoy.f0[1], fz = sc.buoy.f0[2];
-      const double nu = (tau(L) - 0.5) / 3.0, lv = std::ldexp(1.0, -L);
+      const double nu = state_viscosity(L), lv = std::ldexp(1.0, -L);
       const int ns = int(l.sc.size());
       Kokkos::Array<FView, kMaxScalars> hs;
       for (int s = 0; s < ns; ++s) hs[s] = l.sc[s].h;
@@ -2931,7 +2938,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     const ScalarsT sc = scalars_for(L, true, true);  // the force of the stored populations
     const SrcT src = sources(L), out = sources(L, true);
     const Real fx = sc.buoy.f0[0], fy = sc.buoy.f0[1], fz = sc.buoy.f0[2];
-    const double nu = (tau(L) - 0.5) / 3.0, lv = std::ldexp(1.0, -L);
+    const double nu = state_viscosity(L), lv = std::ldexp(1.0, -L);
     const auto ib = ibm_.field(L);
     Kokkos::parallel_for(
         "lattiflow::refined_fill_scalar", Policy(0, Shape::cells * l.nblocks),
@@ -2968,7 +2975,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     const ScalarsT sc = scalars_for(L, true, true);  // the force of the stored populations
     const SrcT src = sources(L), out = sources(L, true);
     const Real fx = sc.buoy.f0[0], fy = sc.buoy.f0[1], fz = sc.buoy.f0[2];
-    const double nu = (tau(L) - 0.5) / 3.0, lv = std::ldexp(1.0, -L);
+    const double nu = state_viscosity(L), lv = std::ldexp(1.0, -L);
     const auto ib = ibm_.field(L);
     Kokkos::parallel_for(
         "lattiflow::refined_scalar_from_populations", Policy(0, Shape::cells * l.nblocks),
@@ -3002,7 +3009,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     const ScalarsT sc = scalars_for(L, true, true);  // the force of the stored populations
     const SrcT out = sources(L, true);
     const Real fx = sc.buoy.f0[0], fy = sc.buoy.f0[1], fz = sc.buoy.f0[2];
-    const double nu = (tau(L) - 0.5) / 3.0, lv = std::ldexp(1.0, -L);
+    const double nu = state_viscosity(L), lv = std::ldexp(1.0, -L);
     const auto ib = ibm_.field(L);
     Kokkos::parallel_for(
         "lattiflow::refined_shift_source", Policy(0, Shape::cells * l.nblocks),
@@ -3039,6 +3046,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
   // the last step, or of set_uniform. The outputs (velocity(), probes) subtract
   // half of it, not of the force set now (it may have changed since).
   Buoyancy<Real> state_force_;
+  double state_tau_ = 0.0;  // tau of level 0 of that step, for the drag of porous cells
   // Uniform target velocity of the sponge (set_sponge), now and with the
   // stored populations (see Level::sponge_state).
   double sponge_u_[3] = {0.0, 0.0, 0.0}, sponge_u_state_[3] = {0.0, 0.0, 0.0};

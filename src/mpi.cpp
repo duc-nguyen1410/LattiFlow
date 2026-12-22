@@ -429,6 +429,11 @@ class MpiSolver final : public Solver {
   double last_run_seconds() const override { return last_seconds_; }
   double last_mlups() const override { return last_mlups_; }
   int mpi_rank() const override { return rank_; }
+  bool mpi_all_ok(bool ok) const override {
+    int all = ok ? 1 : 0;
+    MPI_Allreduce(MPI_IN_PLACE, &all, 1, MPI_INT, MPI_MIN, comm_);
+    return all == 1;
+  }
   int mpi_size() const override { return size_; }
 
  private:

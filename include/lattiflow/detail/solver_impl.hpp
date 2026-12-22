@@ -176,9 +176,9 @@ class KokkosSolver final : public Solver {
   std::string backend() const override { return Exec::name(); }
   double viscosity() const override { return (cfg_.tau - 0.5) / 3.0; }
   std::size_t memory_bytes() const override {
-    std::size_t sb = 0;  // a finite-volume scalar: its value and its buoyancy
-    for (const ScalarField& sc : scalars_)
-      sb += sc.fv ? std::size_t(2) * std::size_t(cells_) * sizeof(Real) : scalar_bytes();
+    std::size_t sb = 0;
+    for (const ScalarField& sc : scalars_) sb += sc.fv ? fv_scalar_bytes() : scalar_bytes();
+    if (any_fv()) sb += fv_work_bytes();
     return std::size_t(2) * std::size_t(cells_) * S::Q * sizeof(Real) + std::size_t(cells_) + sb +
            (phase_on_ ? phase_bytes() : 0);
   }
@@ -195,7 +195,7 @@ class KokkosSolver final : public Solver {
     if (phase_on_) throw std::logic_error("lattiflow::set_uniform: with a phase field use set_phase()");
     if (S::dim == 2) uz = 0.0;
     clear_ibm_field();
-    state_forcing_ = forcing();
+    mark_state();
     fill_uniform<S, Exec>(f_, f_next_, flags_, table_, state_forcing_, brinkman_skip(), viscosity(),
                           rho, ux, uy, uz);
     refill_scalars();
@@ -218,7 +218,7 @@ class KokkosSolver final : public Solver {
     auto d_rho = Kokkos::create_mirror_view_and_copy(Mem(), h_rho);
     auto d_u = Kokkos::create_mirror_view_and_copy(Mem(), h_u);
     clear_ibm_field();
-    state_forcing_ = forcing();
+    mark_state();
     fill_from_fields<S, Exec>(f_, f_next_, flags_, table_, state_forcing_, brinkman_skip(),
                               viscosity(), d_rho, d_u);
     refill_scalars();
@@ -469,6 +469,12 @@ class KokkosSolver final : public Solver {
     if (int(scalars_.size()) >= kMaxScalars)
       throw std::runtime_error("lattiflow::add_scalar: at most " + std::to_string(kMaxScalars) +
                                " scalars are supported");
+    const std::size_t need = fv_scalar_bytes() + (any_fv() ? 0 : fv_work_bytes());
+    const std::size_t avail = free_device_bytes<Exec>();
+    if (need > avail)
+      throw std::runtime_error("lattiflow::add_scalar: needs " + std::to_string(need / 1073741824.0) +
+                               " GiB but only " + std::to_string(avail / 1073741824.0) +
+                               " GiB is free on " + Exec::name());
     ScalarField f;
     f.fv = true;
     f.h = FView("lattiflow::h_fv", cfg_.nx, cfg_.ny, cfg_.nz, 0);
@@ -505,7 +511,7 @@ class KokkosSolver final : public Solver {
       return;
     }
     fill_scalar<S, SS, Exec>(sc.h, sc.h_next, sc.c, f_, flags_, table_, output_forcing(),
-                             viscosity(), ScalarView(), value, sources(), s);
+                             state_viscosity_, ScalarView(), value, sources(), s);
     Kokkos::fence();
   }
 
@@ -525,7 +531,7 @@ class KokkosSolver final : public Solver {
       return;
     }
     fill_scalar<S, SS, Exec>(sc.h, sc.h_next, sc.c, f_, flags_, table_, output_forcing(),
-                             viscosity(), dv, 0.0, sources(), s);
+                             state_viscosity_, dv, 0.0, sources(), s);
     Kokkos::fence();
   }
 
@@ -677,7 +683,7 @@ class KokkosSolver final : public Solver {
     if (phase_on_)
       phase_outputs(ScalarView(), d_rho, ScalarView(), VectorView());
     else
-      compute_moments<S, Exec>(f_, flags_, table_, output_forcing(), d_rho, VectorView(), viscosity());
+      compute_moments<S, Exec>(f_, flags_, table_, output_forcing(), d_rho, VectorView(), state_viscosity_);
     Kokkos::deep_copy(HostScalar(out.data(), cfg_.nx, cfg_.ny, cfg_.nz), d_rho);
     return out;
   }
@@ -688,7 +694,7 @@ class KokkosSolver final : public Solver {
     if (phase_on_)
       phase_outputs(ScalarView(), ScalarView(), ScalarView(), d_u);
     else
-      compute_moments<S, Exec>(f_, flags_, table_, output_forcing(), ScalarView(), d_u, viscosity(),
+      compute_moments<S, Exec>(f_, flags_, table_, output_forcing(), ScalarView(), d_u, state_viscosity_,
                                 bc_u_);
     adj_.fix_velocity(d_u, flags_, cfg_);
     Kokkos::deep_copy(HostVector(out.data(), S::dim, cfg_.nx, cfg_.ny, cfg_.nz), d_u);
@@ -734,10 +740,10 @@ class KokkosSolver final : public Solver {
     HostPops h(const_cast<double*>(values.data()), cfg_.nx, cfg_.ny, cfg_.nz, q);
     auto d = Kokkos::create_mirror_view_and_copy(Mem(), h);
     copy_populations<Exec>(dst, d);
-    if (which < 0) state_forcing_ = forcing();  // the outputs read f* with the force set now
+    if (which < 0) mark_state();  // the outputs read f* with the force set now
     if (which >= 0 && source_on(which)) {  // sum_i h_i = C + Q/2
       scalar_from_populations<S, SS, Exec>(dst, scalars_[which].c, f_, flags_, table_,
-                                           output_forcing(), viscosity(), sources(), which);
+                                           output_forcing(), state_viscosity_, sources(), which);
     } else if (which >= 0) {
       // The buoyancy force reads C from the previous step; C = sum_i h_i of the
       // populations entering this step (collision conserves the sum).
@@ -848,7 +854,7 @@ class KokkosSolver final : public Solver {
     r.expect("IBM markers", static_cast<long long>(ib_pos_.extent(0)));
     time_step_ = r.value<std::int64_t>();
     load_buffers(r, f_, f_next_, bc, "flow populations");
-    state_forcing_ = forcing();
+    mark_state();
     r.array(state_forcing_.f, 3, "force of the last step");
     state_forcing_.n = r.value<int>();
     r.array(&state_forcing_.b[0][0], std::size_t(kMaxScalars) * 3, "buoyancy of the last step");
@@ -911,7 +917,7 @@ class KokkosSolver final : public Solver {
     if (phase_on_)
       phase_outputs(ScalarView(), out_rho_, ScalarView(), VectorView());
     else
-      compute_moments<S, Exec>(f_, flags_, table_, output_forcing(), out_rho_, VectorView(), viscosity());
+      compute_moments<S, Exec>(f_, flags_, table_, output_forcing(), out_rho_, VectorView(), state_viscosity_);
     Kokkos::fence();
     return view_of(out_rho_, 64);
   }
@@ -921,7 +927,7 @@ class KokkosSolver final : public Solver {
     if (phase_on_)
       phase_outputs(ScalarView(), ScalarView(), ScalarView(), out_u_);
     else
-      compute_moments<S, Exec>(f_, flags_, table_, output_forcing(), ScalarView(), out_u_, viscosity(),
+      compute_moments<S, Exec>(f_, flags_, table_, output_forcing(), ScalarView(), out_u_, state_viscosity_,
                                 bc_u_);
     adj_.fix_velocity(out_u_, flags_, cfg_);
     Kokkos::fence();
@@ -1418,7 +1424,7 @@ class KokkosSolver final : public Solver {
       if (phase_on_)
         phase_outputs(ScalarView(), ScalarView(), ScalarView(), b);
       else
-        compute_moments<S, Exec>(f_, flags_, table_, output_forcing(), ScalarView(), b, viscosity(),
+        compute_moments<S, Exec>(f_, flags_, table_, output_forcing(), ScalarView(), b, state_viscosity_,
                                  bc_u_);
       adj_.fix_velocity(b, flags_, cfg_);
       return make_post(b, {d});
@@ -1433,7 +1439,7 @@ class KokkosSolver final : public Solver {
       }
       compute_moments<S, Exec>(f_, flags_, table_, output_forcing(),
                                Kokkos::subview(b, 0, Kokkos::ALL, Kokkos::ALL, Kokkos::ALL),
-                               VectorView(), viscosity());
+                               VectorView(), state_viscosity_);
       if (n == "pressure")
         Kokkos::parallel_for(
             "lattiflow::pressure", Kokkos::RangePolicy<Exec>(0, std::int64_t(b.size())),
@@ -2019,7 +2025,7 @@ class KokkosSolver final : public Solver {
       if (!v.data()) v = ScalarView("lattiflow::scalar_values", cfg_.nx, cfg_.ny, cfg_.nz);
       compute_scalar<SS, Exec>(sc.h, flags_, table_, v, s, stored_value(s));
       fill_scalar<S, SS, Exec>(sc.h, sc.h_next, sc.c, f_, flags_, table_, output_forcing(),
-                               viscosity(), v, 0.0, sources(), s);
+                               state_viscosity_, v, 0.0, sources(), s);
     }
     Kokkos::fence();
   }
@@ -2028,7 +2034,7 @@ class KokkosSolver final : public Solver {
   void shift_source(int s, const ScalarSourcesT& before, const ScalarSourcesT& after) {
     if ((!before.on[s] && !after.on[s]) || scalars_[s].fv) return;
     shift_scalar_source<S, SS, Exec>(scalars_[s].h, scalars_[s].c, f_, flags_, table_,
-                                     output_forcing(), viscosity(), before, after, s);
+                                     output_forcing(), state_viscosity_, before, after, s);
   }
 
   // A host array (nx, ny, nz), C order, as a per-cell view of the kernels.
@@ -2087,6 +2093,11 @@ class KokkosSolver final : public Solver {
   // e.g. in a continuation). The per-cell values (scalars, IBM field) are the
   // current ones, which are those of the last step. The sponge and the given
   // force per cell are those of the last step too.
+  void mark_state() {
+    state_forcing_ = forcing();
+    state_viscosity_ = viscosity();
+    adj_.mark_state();
+  }
   ForcingT output_forcing() const {
     ForcingT F = forcing();
     const ForcingT& h = state_forcing_;
@@ -2155,7 +2166,7 @@ class KokkosSolver final : public Solver {
          sponge_w_[4] != 0.0 || sponge_w_[5] != 0.0))
       throw std::logic_error("lattiflow::run: a rotation, or a drag that differs between the "
                              "components, does not support porous zones (add_porous)");
-    if (steps > 0) state_forcing_ = forcing();  // the force of the last step, for the outputs
+    if (steps > 0) mark_state();  // the force of the last step, for the outputs
     if (shape_.active()) {  // shape markers / links: the shape engine's step
       const auto fl = adjoint_flow(false, true);
       const auto td = shape_.prepare_run(adj_, fl);
@@ -2312,7 +2323,7 @@ class KokkosSolver final : public Solver {
 
   // Step 1: the density into fv_rho_; returns the window m.
   int fv_window() {
-    compute_moments<S, Exec>(f_, flags_, table_, output_forcing(), fv_rho_, fv_u_, viscosity(),
+    compute_moments<S, Exec>(f_, flags_, table_, output_forcing(), fv_rho_, fv_u_, state_viscosity_,
                               bc_u_);
     const auto rho = fv_rho_;
     const auto u = fv_u_;
@@ -2614,7 +2625,7 @@ class KokkosSolver final : public Solver {
       stored[s] = stored_value(s);
     }
     probe_cells<S, SS, Exec>(f_, h, int(scalars_.size()), flags_, table_, output_forcing(),
-                             viscosity(), cells, Kokkos::subview(out, sample, Kokkos::ALL, Kokkos::ALL),
+                             state_viscosity_, cells, Kokkos::subview(out, sample, Kokkos::ALL, Kokkos::ALL),
                              stored, bc_u_);
   }
 
@@ -2631,8 +2642,8 @@ class KokkosSolver final : public Solver {
   // (adj_.fix_velocity); the probes v (samples x cells x values) get the same.
   std::vector<double> brinkman_probes(const std::vector<std::array<int, 3>>& cells,
                                       std::vector<double> v) const {
-    if (!adj_.active() || cells.empty()) return v;
-    const std::vector<double> a = adj_.brinkman(cfg_);
+    if (!adj_.state_active() || cells.empty()) return v;
+    const std::vector<double> a = adj_.state_brinkman(cfg_);
     const std::size_t nv = std::size_t(probe_values());
     for (std::size_t row = 0; row < v.size() / nv; ++row) {
       const auto& c = cells[row % cells.size()];
@@ -2944,6 +2955,12 @@ class KokkosSolver final : public Solver {
     Kokkos::deep_copy(out, h);
   }
 
+  // A finite-volume scalar (its value, the last one and that of the buoyancy), and the
+  // work arrays that all of them share.
+  std::size_t fv_scalar_bytes() const { return std::size_t(cells_) * 3 * sizeof(Real); }
+  std::size_t fv_work_bytes() const {
+    return std::size_t(cells_) * (5 + 2 * S::dim) * sizeof(Real);
+  }
   std::size_t scalar_bytes() const { return std::size_t(cells_) * (2 * SS::Q + 1) * sizeof(Real); }
 
   ScalarField& field(int s, const char* what) {
@@ -2995,6 +3012,7 @@ class KokkosSolver final : public Solver {
   CView force_field_[3];  // set_body_force_field, or empty
   double gravity_[3] = {0.0, 0.0, 0.0};
   ForcingT state_forcing_;  // the force that goes with f_ (output_forcing)
+  double state_viscosity_ = 0.0;  // and the viscosity, for the drag of porous cells
   // Sponge layer (set_sponge): rate per cell (empty: none) and the target
   // velocity, uniform or per cell (sponge_uf_, if allocated).
   CView sponge_sig_;

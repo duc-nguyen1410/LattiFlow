@@ -307,3 +307,45 @@ def test_changed_force_starts_at_the_same_time_on_every_level(kind):
         s.run(1)
         du = (np.array(F) + G) / 2 + (n - 1) * G
         assert np.abs(s.velocity() - u - du.reshape(2, 1, 1)).max() < 1e-14
+
+
+@pytest.mark.parametrize("name, refine", [("Solver", False), ("RefinedSolver", False), ("RefinedSolver", True)])
+def test_velocity_uses_tau_and_brinkman_of_last_step(name, refine):
+    """Issue 10: a new tau (porous cells) or Brinkman field does not change the velocity
+    of the last step, and the run goes on as before."""
+    ids = np.zeros((32, 32), np.uint8)
+
+    def porous():
+        s = getattr(lattiflow, name)((32, 32), device="cpu")
+        ids[8:20, 4:28] = s.add_porous(0.6, 2.0)
+        if name == "Solver":
+            s.geometry = ids
+        else:
+            s.build(geometry=lambda x, y: ids[x.astype(int), y.astype(int)],
+                    refine=[((4, 0), (24, 32), 1)] if refine else [])
+        return s
+
+    def brinkman():
+        s = _periodic(name, refine)
+        s.set_brinkman(np.where(ids > 0, 0.3, 0.0))
+        return s
+
+    def views(s):
+        cells = [(3, 4), (10, 10), (18, 20)]
+        return (_levels(s) if name != "Solver" else [s.velocity()]) + [s.probe(cells)["velocity"]]
+
+    for make, change in ((porous, lambda s: s.set_tau(0.9)),
+                         (brinkman, lambda s: s.set_brinkman(np.where(ids > 0, 0.1, 0.0)))):
+        a, b = make(), make()
+        for s in (a, b):
+            s.body_force = F
+            s.set_uniform(1.0, U0)
+            s.run(5)
+        u = views(a)
+        change(a)
+        change(b)
+        assert all(np.array_equal(x, y) for x, y in zip(views(a), u))
+        a.run(3)
+        b.run(3)
+        assert np.array_equal(a.velocity(), b.velocity())
+        assert not np.array_equal(views(a)[0], u[0])

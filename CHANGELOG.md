@@ -62,6 +62,13 @@ All notable changes to Lattiflow are listed here. The format follows
   already the new ones.)
 - `Runner.write_checkpoint()` without a checkpointer raises a `ValueError` that says to call
   `add_checkpointer()` first (it was an unclear `TypeError`).
+- `velocity()`, `probe()` and the other outputs in porous cells (`add_porous`) and in cells with a
+  Brinkman drag (`set_brinkman`): after `set_tau()` or `set_brinkman()` between two runs they used the
+  new viscosity or drag for the last step. The flow itself was right.
+- MPI: when `write_vtk()` or a `VtkSeries` failed (full disk, missing folder), only rank 0 raised the
+  error, and a program that caught it could wait forever. Every rank raises it now.
+- `memory_bytes` counts all arrays of the `"weno5"` scalars, and adding one that does not fit on the
+  device raises an error that says how much memory is needed and free.
 - The package asks for Python 3.10 or newer. It said 3.9, for which there are no wheels and no tests.
 
 ## 0.3.0 (2026-12-16)
