@@ -6,6 +6,8 @@ All notable changes to Lattiflow are listed here. The format follows
 
 ## Unreleased (towards 0.4.0)
 
+## 0.3.1 (2026-12-22)
+
 ### Added
 
 - Finite-volume scalars with fifth-order WENO-Z: `add_scalar(diffusivity, scheme="weno5")`
