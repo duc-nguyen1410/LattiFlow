@@ -9,7 +9,7 @@ Quick start::
 
     wall = sim.add_boundary("wall")
     inlet = sim.add_boundary("velocity", velocity=(0.05, 0.0))
-    outlet = sim.add_boundary("pressure", density=1.0)
+    outlet = sim.add_boundary("pressure_extrapolated", density=1.0)
 
     ids = np.zeros(sim.shape, dtype=np.uint8)        # 0 = fluid
     ids[:, 0] = ids[:, -1] = wall                     # channel walls
@@ -660,9 +660,10 @@ class Solver:
               "zero_gradient" (Neumann outlet, du/dn = 0; only without a
               streamwise pressure gradient, e.g. free-slip sides: behind
               no-slip walls use "pressure" or "outflow") or
-              "pressure_extrapolated" (as "pressure", for a relaxation time
-              close to 1/2, where "pressure" becomes unstable; ``density``
-              holds half a cell behind the face).
+              "pressure_extrapolated" (as "pressure", but stable for a
+              relaxation time close to 1/2; ``density`` holds half a cell
+              behind the face; the usual choice, not for the adjoint and
+              :meth:`set_brinkman`, which need "pressure").
               Guide: docs/boundaries/boundary-guide.md.
         velocity: one vector, or for an inlet a cell profile: an array of
               shape ``(dim, *shape)`` or a function ``f(x, y[, z])`` of the

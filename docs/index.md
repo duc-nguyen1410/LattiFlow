@@ -118,7 +118,7 @@ sim = lf.Simulation(
     viscosity=1.0 / Re,         # kinematic viscosity, from the Reynolds number
     periodic=(False, False))    # no periodic axis: the y faces are walls
 sim.set_boundary("x-", "velocity", velocity=(U_ref, 0.0))  # inlet
-sim.set_boundary("x+", "pressure", pressure=0.0)           # outlet
+sim.set_boundary("x+", "pressure_extrapolated", pressure=0.0)  # outlet
 sim.set_velocity((U_ref, 0.05))  # initial velocity; the small cross-flow starts the vortex shedding
 cylinder = sim.add_geometry(lf.circle(centre=(0.0, 0.0), radius=0.5))
 

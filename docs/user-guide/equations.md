@@ -97,7 +97,7 @@ says so.
 | wall moving or heated in time | `sim.set_boundary("y-", "wall", velocity=lambda t: (U * np.cos(w * t), 0), scalar={"T": lambda t: np.sin(w * t)})`; the same for inlets ([units guide](../units-guide.md#walls-inlets-and-bodies-that-depend-on-time)) |
 | slip length | `sim.set_boundary("y-", "partial_slip", slip_length=b)` |
 | given velocity (inlet) | `sim.set_boundary("x-", "velocity", velocity=(U, 0))` |
-| given pressure | `sim.set_boundary("x+", "pressure", pressure=0.0)` |
+| given pressure | `sim.set_boundary("x+", "pressure_extrapolated", pressure=0.0)` |
 | open outlet | `sim.set_boundary("x+", "outflow")` |
 | scalar: given value | `scalar=1.0` in the same call |
 | scalar: given flux | `scalar=q, scalar_bc="flux"` |

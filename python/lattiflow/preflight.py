@@ -41,6 +41,8 @@ TAU_S_WARN, TAU_S_NOTE = 0.51, 0.55
 TAU_S_NOTE_LARGE, TAU_S_LARGE = 1.2, 1.75
 #: fluid cells across a non-periodic axis: a note below ``MIN_CELLS``
 MIN_CELLS = 8
+# A "pressure" outlet failed at tau = 0.524 and below (docs/known-issues.md, issue 23), not at 0.55.
+TAU_OUTLET = 0.53
 
 
 class Finding(NamedTuple):
@@ -84,6 +86,8 @@ def check(sim, steps: int | None = None, show: bool = False) -> Report:
       note (BGK walls move with tau); above 2 (the limit of
       :meth:`Units.check`): a warning. A :class:`RefinedSolver` is checked
       with the smallest tau (level 0) and the largest (finest level).
+    - ``outlet``: a ``"pressure"`` boundary with tau (level 0) below 0.53: a
+      warning, a cell-to-cell oscillation can grow there.
     - ``mach``: largest speed of the current velocity field divided by
       ``c_s = 1/sqrt(3)``. Boundary cells hold their boundary velocity once
       the geometry is set, so inlets and moving walls count. Above 0.3
@@ -157,6 +161,14 @@ def check(sim, steps: int | None = None, show: bool = False) -> Report:
             "accuracy falls and BGK bounce-back walls move with tau",
             "lower the lattice velocity or use fewer cells (both lower tau); collision='trt' "
             "keeps the walls in place")
+
+    # ---- pressure outlet ----
+    if tau < TAU_OUTLET and {"pressure", "outlet"} & set(sim._kinds.values()):
+        add("warning", "outlet", tau,
+            f"a \"pressure\" boundary with tau = {tau:.5g}, below {TAU_OUTLET}: a cell-to-cell "
+            "oscillation can grow there until the run fails",
+            "use \"pressure_extrapolated\" or \"outflow\"; the adjoint and set_brinkman() need "
+            "\"pressure\": raise tau (more cells or a higher lattice velocity)")
 
     # ---- Mach number ----
     if built:

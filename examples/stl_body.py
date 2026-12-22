@@ -64,7 +64,7 @@ sim = lf.Simulation(x=(-3, 7), y=(-2, 2), z=(-2, 2), ref_length=1.0, cells=args.
                     ref_velocity=1.0, viscosity=nu, density=1.0, periodic=(False, True, True),
                     device=args.device)
 sim.set_boundary("x-", "velocity", velocity=(1.0, 0.0, 0.0))         # inlet
-sim.set_boundary("x+", "pressure", pressure=0.0)                     # outlet
+sim.set_boundary("x+", "pressure_extrapolated", pressure=0.0)        # outlet
 sim.set_sponge(sim.sponge_ramp({"x+": 3.0}, rate=20.0), velocity=(1.0, 0.0, 0.0))   # absorbs the sound
 sim.set_velocity((1.0, 0.0, 0.0))
 body = sim.add_geometry(path, scale=scale, offset=offset)

@@ -36,6 +36,10 @@ All notable changes to Lattiflow are listed here. The format follows
   error that names the option. The pip packages keep both precisions.
   `lattiflow::single_precision_available()` (`lattiflow._core.single_precision_available()`) tells
   which kind of build is running. The examples now run in double precision by default.
+- The readme, the guides and the examples use the outlet `"pressure_extrapolated"`, which is also stable
+  for a relaxation time close to 1/2, and `lattiflow.check(sim)` warns about a `"pressure"` boundary
+  with τ below 0.53 (known issue 23). `"pressure"` itself is unchanged; the adjoint and `set_brinkman`
+  need it.
 - TRT and MRT on a regular grid use at most Λ = s (1/10 + 20 s) with s = τ − 1/2, as refined grids
   already did. Results at the default `trt_lambda = 3/16` change for τ < 0.6 only: runs that ended in
   NaN stay stable, and bounce-back walls are no longer exactly half-way there. BGK, HRR and two-phase

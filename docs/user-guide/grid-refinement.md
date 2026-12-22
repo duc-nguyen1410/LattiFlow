@@ -42,7 +42,7 @@ sim = lf.Simulation(
     refine=[((-1.5, -1.5), (12.0, 1.5), 1),    # (lower corner, upper corner, level): the wake
             ((-1.0, -1.0), (1.5, 1.0), 2)])    # level 2 around the cylinder
 sim.set_boundary("x-", "velocity", velocity=(1.0, 0.0))    # inlet
-sim.set_boundary("x+", "pressure", pressure=0.0)           # outlet
+sim.set_boundary("x+", "pressure_extrapolated", pressure=0.0)  # outlet
 sim.set_velocity((1.0, 0.05))
 cylinder = sim.add_geometry(lf.circle(centre=(0.0, 0.0), radius=0.5))
 print(sim)                    # one line per level: cell size, time step, relaxation time, region
@@ -184,7 +184,7 @@ sim = lf.Solver((384, 96), tau=0.529,                                   # Re = 1
                         ((64, 32), (112, 64), 2)])           # level 2 around the cylinder
 wall, cyl = sim.add_boundary("wall"), sim.add_boundary("wall")
 inlet = sim.add_boundary("velocity", velocity=(0.06, 0))
-outlet = sim.add_boundary("pressure")
+outlet = sim.add_boundary("pressure_extrapolated")
 
 def geometry(x, y):                       # cell centres, level-0 units, called for every level
     ids = np.zeros(x.shape, np.uint8)
@@ -205,7 +205,7 @@ print(u.shape, u1.shape, force)
 
 ```text
 lattiflow.RefinedSolver(shape=(384, 96), levels=3, blocks=360, device='gpu', precision='double')
-(2, 1536, 384) (2, 768, 192) [ 0.05319391 -0.0010519 ]
+(2, 1536, 384) (2, 768, 192) [ 0.05629784 -0.00106543]
 ```
 
 Without `refine` the call builds the uniform `Solver`, exactly as before.
@@ -275,7 +275,7 @@ boundaries (`refine_near`):
 sim = lf.RefinedSolver((384, 96), tau=0.529, device="gpu")                             # Re = 100
 wall, cyl = sim.add_boundary("wall"), sim.add_boundary("wall")
 inlet = sim.add_boundary("velocity", velocity=(0.06, 0))
-outlet = sim.add_boundary("pressure")
+outlet = sim.add_boundary("pressure_extrapolated")
 
 def geometry(x, y):                       # cell centres, level-0 units, every level
     ids = np.zeros(x.shape, np.uint8)

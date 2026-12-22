@@ -20,7 +20,7 @@ sim = lf.Simulation(
     viscosity=1.0 / Re,         # kinematic viscosity, from the Reynolds number
     periodic=(False, False))    # no periodic axis: the y faces are walls
 sim.set_boundary("x-", "velocity", velocity=(U_ref, 0.0))  # inlet
-sim.set_boundary("x+", "pressure", pressure=0.0)           # outlet
+sim.set_boundary("x+", "pressure_extrapolated", pressure=0.0)  # outlet
 sim.set_velocity((U_ref, 0.05))  # initial velocity; the small cross-flow starts the vortex shedding
 cylinder = sim.add_geometry(lf.circle(centre=(0.0, 0.0), radius=0.5))
 
@@ -68,7 +68,7 @@ sim = lf.Simulation(
     refine=[((-1.5, -1.5), (12.0, 1.5), 1),    # (lower corner, upper corner, level): the wake
             ((-1.0, -1.0), (1.5, 1.0), 2)])    # level 2 around the cylinder
 sim.set_boundary("x-", "velocity", velocity=(1.0, 0.0))    # inlet
-sim.set_boundary("x+", "pressure", pressure=0.0)           # outlet
+sim.set_boundary("x+", "pressure_extrapolated", pressure=0.0)  # outlet
 sim.set_velocity((1.0, 0.05))
 cylinder = sim.add_geometry(lf.circle(centre=(0.0, 0.0), radius=0.5))
 print(sim)                    # one line per level: cell size, time step, relaxation time, region
@@ -112,7 +112,7 @@ import numpy as np, lattiflow as lf
 sim = lf.Solver((800, 200), tau=0.572, device="gpu")
 wall   = sim.add_boundary("wall")
 inlet  = sim.add_boundary("velocity", velocity=(0.06, 0))
-outlet = sim.add_boundary("pressure", density=1.0)
+outlet = sim.add_boundary("pressure_extrapolated", density=1.0)
 ids = np.zeros(sim.shape, np.uint8)
 ids[:, [0, -1]] = wall; ids[0, 1:-1] = inlet; ids[-1, 1:-1] = outlet
 x, y = np.indices(sim.shape)
@@ -146,7 +146,7 @@ sim = lf.Solver((256, 256, 128),                  # 3D -> D3Q19 by default
 sim.set_uniform(rho=1.0, u=(0.02, 0, 0))      # or sim.set_fields(rho, u) with arrays
 wall = sim.add_boundary("wall")               # no-slip; velocity=(...) -> moving wall
 inlet = sim.add_boundary("velocity", velocity=(0.05, 0, 0))
-outlet = sim.add_boundary("pressure", density=1.0)
+outlet = sim.add_boundary("pressure_extrapolated", density=1.0)
 ids = np.zeros(sim.shape, np.uint8)           # one number per cell, 0 = fluid
 ids[0], ids[-1] = inlet, outlet               # planes x = 0 and x = nx - 1
 ids[:, 0] = ids[:, -1] = wall                 # planes y = 0 and y = ny - 1
@@ -266,7 +266,7 @@ int main(int argc, char** argv) {
   // then mark cells. Directions without boundary cells stay periodic.
   auto wall   = sim->add_boundary({lattiflow::BoundaryType::Wall});
   auto inlet  = sim->add_boundary({lattiflow::BoundaryType::Velocity, {0.05, 0, 0}});
-  auto outlet = sim->add_boundary({lattiflow::BoundaryType::Pressure, {}, 1.0});
+  auto outlet = sim->add_boundary({lattiflow::BoundaryType::PressureExtrapolated, {}, 1.0});
   std::vector<lattiflow::CellId> ids(cfg.nx * cfg.ny, lattiflow::kFluid);
   auto at = [&](int x, int y) { return x * cfg.ny + y; };
   for (int x = 0; x < cfg.nx; ++x) ids[at(x, 0)] = ids[at(x, cfg.ny - 1)] = wall;

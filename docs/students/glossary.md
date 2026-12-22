@@ -99,7 +99,8 @@ alone would carry. Notebook N04.
 next, or from one cell to the next. It comes from the lattice, not from the
 fluid. [Pitfalls](pitfalls.md#8-odd-even-patterns).
 
-**Outlet.** The face where the flow leaves. `"pressure"` fixes the pressure,
+**Outlet.** The face where the flow leaves. `"pressure_extrapolated"`
+and `"pressure"` fix the pressure (the first is also stable for $\tau$ close to ½),
 `"outflow"` lets things pass and reflects less sound.
 [Outflow guide](../boundaries/outflow-guide.md).
 

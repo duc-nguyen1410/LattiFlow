@@ -72,7 +72,7 @@ sim = lf.Simulation(x=(-6, 18), y=(-6, 6), ref_length=1.0, cells=args.cells, ref
 # T' about the background T = y: the gradient (0, 1) gives the term -v
 sim.add_scalar(kappa, buoyancy=(0.0, buoyancy), background_gradient=(0.0, 1.0), name="T")
 sim.set_boundary("x-", "velocity", velocity=(1.0, 0.0), scalar={"T": 0.0})    # inlet
-sim.set_boundary("x+", "pressure", pressure=0.0)                       # outlet
+sim.set_boundary("x+", "pressure_extrapolated", pressure=0.0)          # outlet
 sim.add_geometry(lf.circle(centre=(0.0, 0.0), radius=0.5))
 
 # Sponges: zero at their inner edge, quadratic rise to the peak rate at the face.

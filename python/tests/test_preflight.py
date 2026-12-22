@@ -221,3 +221,23 @@ def test_weno_scalar_has_no_relaxation_time():
     assert levels(lattiflow.check(sim), "scalar") == []
     sim.add_scalar(1e-5)                             # a lattice scalar beside it
     assert levels(lattiflow.check(sim), "scalar") == ["warning"]
+
+
+@pytest.mark.parametrize("kind, tau, expected", [
+    ("pressure", 0.512, ["warning"]), ("outlet", 0.512, ["warning"]), ("pressure", 0.55, []),
+    ("pressure_extrapolated", 0.512, []), ("outflow", 0.512, [])])
+def test_pressure_outlet_near_tau_half(kind, tau, expected):
+    """Known issue 23."""
+    def face(sim):
+        inlet, outlet = sim.add_boundary("velocity", (0.05, 0)), sim.add_boundary(kind)
+        ids = np.zeros(sim.shape, np.uint8)
+        ids[0], ids[-1] = inlet, outlet
+        return ids
+
+    sim = lattiflow.Solver((32, 32), tau=tau, device="cpu")
+    sim.geometry = face(sim)
+    assert levels(lattiflow.check(sim), "outlet") == expected
+    fine = lattiflow.RefinedSolver((32, 32), tau=tau, device="cpu")
+    ids = face(fine)
+    fine.build(geometry=lambda x, y: ids[x.astype(int), y.astype(int)])
+    assert levels(lattiflow.check(fine), "outlet") == expected

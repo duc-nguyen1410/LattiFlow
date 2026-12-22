@@ -28,7 +28,7 @@ PATH it also saves an animation of the vorticity during the last 12 D / U
 (48 frames; needs Pillow).
 
 The default (2 levels, 60 D / U) takes about 20 s on 8 CPU threads and prints
-a drag coefficient of 2.057 and St = 0.240; the lift amplitude has not
+a drag coefficient of 2.058 and St = 0.239; the lift amplitude has not
 settled by then. Longer and finer:
 
     python examples/cylinder_refined_si.py --levels 3 --time 150 --device gpu
@@ -65,7 +65,7 @@ sim = lf.Simulation(
     refine=boxes,                   # the refinement: the only input a uniform run does not have
     device=args.device, precision=args.precision)
 sim.set_boundary("x-", "velocity", velocity=(1.0, 0.0))    # inlet
-sim.set_boundary("x+", "pressure", pressure=0.0)           # outlet
+sim.set_boundary("x+", "pressure_extrapolated", pressure=0.0)  # outlet
 sim.set_velocity((1.0, 0.05))   # initial velocity; the small cross-flow starts the vortex shedding
 cylinder = sim.add_geometry(lf.circle(centre=(0.0, 0.0), radius=0.5))
 print(sim)                      # the levels: cell size, time step, relaxation time, region

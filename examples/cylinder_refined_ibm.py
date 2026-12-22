@@ -31,7 +31,7 @@ CX, CY = (60.0 if not args.moving else 40.0), NY / 2 + 0.5
 sim = lf.RefinedSolver((NX, NY), tau=tau0, device=args.device)
 wall = sim.add_boundary("wall")
 inlet = sim.add_boundary("velocity", velocity=(0 if args.moving else U, 0))
-outlet = sim.add_boundary("pressure")
+outlet = sim.add_boundary("pressure_extrapolated")
 cyl = sim.add_geometry(lf.circle((CX, CY), D0 / 2), method="ibm",
                        velocity=(U, 0) if args.moving else None)
 

@@ -108,7 +108,7 @@ sim = lf.Solver((NX * s, NY * s), tau=3 * nu0 * s + 0.5, device=args.device,
                 precision=args.precision)
 wall, cyl = sim.add_boundary("free_slip"), sim.add_boundary("wall")
 inlet = sim.add_boundary("velocity", velocity=(U, 0))
-outlet = sim.add_boundary("pressure")
+outlet = sim.add_boundary("pressure_extrapolated")
 x, y = (np.indices(sim.shape) + 0.5) / s
 sim.geometry = geometry(wall, inlet, outlet, cyl)(x, y)
 sim.set_uniform(1.0, (U, 0))
@@ -130,7 +130,7 @@ results["uniform"] = dict(St=strouhal(np.array(t), np.array(v), 1.0, D0), u=np.m
 ref = lf.RefinedSolver((NX, NY), tau=tau0, device=args.device, precision=args.precision)
 wall, cyl = ref.add_boundary("free_slip"), ref.add_boundary("wall")
 inlet = ref.add_boundary("velocity", velocity=(U, 0))
-outlet = ref.add_boundary("pressure")
+outlet = ref.add_boundary("pressure_extrapolated")
 # level 1 over the cylinder and the whole wake, up to 2 D before the outlet.
 # Every block the box touches is refined, so its edges sit inside block rows
 # around the channel centre line (not CY, which is shifted by half a cell):

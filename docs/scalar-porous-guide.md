@@ -995,7 +995,7 @@ sim = lf.Solver((nx, H + 2), tau=0.8)                           # D2Q9 flow; sca
 dye = sim.add_scalar(diffusivity=0.01)                          # scalar 0
 heat = sim.add_scalar(diffusivity=0.05)                         # scalar 1
 inlet = sim.add_boundary("velocity", velocity=(U, 0), scalar=[1.0, 0.0])   # dye 1, cold
-outlet = sim.add_boundary("pressure")                           # both scalars flow out
+outlet = sim.add_boundary("pressure_extrapolated")              # both scalars flow out
 warm = sim.add_boundary("wall", scalar=[None, 1.0])             # dye: insulated, heat: held at 1
 wall = sim.add_boundary("wall")                                 # insulated for both
 ...

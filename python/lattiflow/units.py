@@ -837,7 +837,8 @@ class Simulation:
             ``velocity`` moves it), "velocity" (inlet), "pressure" (outlet or
             pressure inlet), "outflow" (convective outlet), "free_slip",
             "partial_slip", "zero_gradient", "pressure_extrapolated" (a
-            pressure outlet for a relaxation time close to 1/2).
+            pressure outlet that is also stable for a relaxation time close
+            to 1/2: the usual choice).
         velocity : sequence of float, optional
             Velocity vector (m/s) of an inlet or a moving wall. Default 0;
             for an inlet of a simulation with ``background_velocity``, that

@@ -10,7 +10,7 @@ walls, inlets and outlets:
 | `"velocity"` with an array or a function | `set_boundary_profile()` | a velocity inlet with a different velocity in every cell (e.g. a parabola) |
 | `"velocity"`, `amplitude=` (number or `f(t)`) | `Boundary::amplitude` + `update_boundary()` | an inlet whose velocity varies in time |
 | `"zero_gradient"` | `BoundaryType::ZeroGradient` | Neumann outlet, $\partial f/\partial n = 0$, for outflows without a streamwise pressure gradient (§5) |
-| `"pressure_extrapolated"`, `density=` | `BoundaryType::PressureExtrapolated` | a pressure outlet (or inlet) for τ close to ½, where `"pressure"` oscillates; the density holds at the centre of the boundary cell |
+| `"pressure_extrapolated"`, `density=` | `BoundaryType::PressureExtrapolated` | the usual pressure outlet (or inlet): also stable for τ close to ½, where `"pressure"` oscillates; not for the adjoint and `set_brinkman`, which need `"pressure"`; the density holds at the centre of the boundary cell |
 | `"pressure"` on an inflow face | `BoundaryType::Pressure` | a pressure inlet (nothing new: see §5) |
 | `scalar_bc="flux"`, `scalar=q` | `ScalarBC::Flux` | a fixed scalar flux $q$ into the fluid |
 | `scalar_bc="robin"`, `scalar=C_inf`, `scalar_transfer=h` | `ScalarBC::Robin`, `scalar_transfer` | convective (Robin) wall, flux $h\,(C_\infty - C_w)$ |

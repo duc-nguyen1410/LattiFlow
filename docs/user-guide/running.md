@@ -18,7 +18,7 @@ wall = sim.add_boundary("wall")
 ids = np.zeros(sim.shape, np.uint8)
 ids[:, 0] = ids[:, -1] = wall
 ids[0, 1:-1] = sim.add_boundary("velocity", velocity=(U, 0))
-ids[-1, 1:-1] = sim.add_boundary("pressure", density=1.0)
+ids[-1, 1:-1] = sim.add_boundary("pressure_extrapolated", density=1.0)
 x, y = np.indices(sim.shape)
 ids[(x - 64) ** 2 + (y - 42) ** 2 <= (D / 2) ** 2] = wall
 sim.geometry = ids

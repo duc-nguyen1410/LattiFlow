@@ -45,7 +45,7 @@ sim = lf.Simulation(
     periodic=(False, False),        # no periodic axis: the y faces are walls
     device=args.device, precision=args.precision)
 sim.set_boundary("x-", "velocity", velocity=(1.0, 0.0))    # inlet
-sim.set_boundary("x+", "pressure", pressure=0.0)           # outlet
+sim.set_boundary("x+", "pressure_extrapolated", pressure=0.0)  # outlet
 sim.set_velocity((1.0, 0.05))   # initial velocity; the small cross-flow starts the vortex shedding
 print(sim)
 

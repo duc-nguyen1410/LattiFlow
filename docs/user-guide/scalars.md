@@ -6,7 +6,7 @@ Temperature, salinity, concentration, dye.
 sim.add_scalar(diffusivity=0.02)               # returns its index (0); D2Q5 in 2D, D3Q7 in 3D
 hot   = sim.add_boundary("wall", scalar=1.0)    # wall held at C = 1 (e.g. heated)
 inlet = sim.add_boundary("velocity", velocity=(0.05, 0), scalar=0.5)  # inflow at C = 0.5
-out   = sim.add_boundary("pressure")             # scalar leaves with the flow
+out   = sim.add_boundary("pressure_extrapolated")  # scalar leaves with the flow
 wall  = sim.add_boundary("wall")                 # insulated: no flux
 sim.set_scalar(c0)                               # optional: number or array of shape sim.shape
 sim.run(1000)

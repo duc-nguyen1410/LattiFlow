@@ -23,7 +23,7 @@ Example (flow through a random bed of discs in a channel)::
     sim = lf.Solver((200, 80), tau=0.8)
     wall = sim.add_boundary("wall")
     inlet = sim.add_boundary("velocity", velocity=(0.02, 0.0))
-    outlet = sim.add_boundary("pressure", density=1.0)
+    outlet = sim.add_boundary("pressure_extrapolated", density=1.0)
 
     ids = geometry.channel(sim.shape, wall, inlet, outlet)
     grains = geometry.porous_media(sim.shape, porosity=0.7, radius=5, overlap=False, seed=1)
@@ -210,7 +210,7 @@ def channel(shape, wall: int, inlet: int, outlet: int, axis: int = 0) -> np.ndar
     >>> sim = lf.Solver((60, 20), tau=0.8)
     >>> wall = sim.add_boundary("wall")
     >>> inlet = sim.add_boundary("velocity", velocity=(0.02, 0.0))
-    >>> outlet = sim.add_boundary("pressure", density=1.0)
+    >>> outlet = sim.add_boundary("pressure_extrapolated", density=1.0)
     >>> sim.geometry = geometry.channel(sim.shape, wall, inlet, outlet)
     >>> u = sim.run(200).velocity()
     >>> bool(u[0, 30, 10] > 0.02)   # faster in the middle than at the inlet
