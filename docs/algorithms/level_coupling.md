@@ -60,7 +60,7 @@ parallel to the flow.
 
 **TRT and MRT** rescale the even and the odd part with their own relaxation
 times (`neq_scales()`, `rebuild_model()`). They also need a bound on Λ on
-every level (`level_lambda()`), used when the grid has more than one level:
+every level (`bounded_lambda()`), the same as on a regular grid:
 
 $$\Lambda_L = \min\!\left(\Lambda,\; s\left(\tfrac1{10} + 20 s\right)\right),\qquad
 s = \tau_L - \tfrac12 .$$

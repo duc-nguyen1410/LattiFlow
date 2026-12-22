@@ -13,6 +13,9 @@ source "$HOME/miniforge3/etc/profile.d/conda.sh"
 conda activate LattiFlow
 export OMP_PROC_BIND=spread OMP_PLACES=threads
 
+"$RUN" --lattice D2Q9 --device cpu --size 32 --steps 1 --precision single >/dev/null || {
+  echo "this benchmark needs a build with -DLATTIFLOW_SINGLE_PRECISION=ON" >&2; exit 1; }
+
 mlups() { "$RUN" "$@" 2>/dev/null | grep -oE '[0-9.]+ MLUPS' | cut -d' ' -f1; }
 best() { local b=0 v; for r in 1 2 3; do v=$(mlups "$@"); b=$(echo "$v $b" | awk '{print ($1>$2)?$1:$2}'); done; echo "$b"; }
 steps_for() {  # about `target` lattice updates per run, at least 20 steps

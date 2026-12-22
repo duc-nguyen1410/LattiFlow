@@ -31,6 +31,7 @@
 
 #include "lattiflow/lattiflow.hpp"
 #include "lattiflow/refined.hpp"
+#include "precisions.hpp"
 
 #include "worst.hpp"
 
@@ -625,7 +626,7 @@ int main(int argc, char** argv) {
   if (lattiflow::gpu_available()) devices.push_back(Device::GPU);
 
   for (auto d : devices) {
-    for (auto p : {Precision::Double, Precision::Single}) matches_regular(Lattice::D2Q9, p, d);
+    for (auto p : precisions()) matches_regular(Lattice::D2Q9, p, d);
     matches_regular(Lattice::D2Q9, Precision::Double, d, Collision::TRT);
     matches_regular(Lattice::D2Q9, Precision::Double, d, Collision::MRT);
     matches_regular(Lattice::D3Q19, Precision::Double, d);

@@ -65,7 +65,7 @@ $$
 | Your problem | Use | Why (section) |
 |---|---|---|
 | Smooth flow, periodic or few walls, you want speed | **BGK** (default) | Fastest; bit-identical to Lattiflow without these options (§2, §1 speed table). |
-| Walls with bounce-back (channels, bodies, staircase geometry), or results must not depend on τ | **TRT, Λ = 3/16** | The bounce-back wall sits exactly half-way for every τ; with BGK it moves with τ (§2.4, §3.2, Fig. 1). |
+| Walls with bounce-back (channels, bodies, staircase geometry), or results must not depend on τ | **TRT, Λ = 3/16** | The bounce-back wall sits exactly half-way for every τ ≥ 0.6 (§3.2); with BGK it moves with τ (§2.4, §3.2, Fig. 1). |
 | Large τ (τ > 1): creeping flow, porous media, Darcy/Brinkman zones | **TRT, Λ = 3/16** | BGK's wall error grows like τ² (8 % of $u_{max}$ at τ = 2.5, H = 16); TRT's is zero (§8). |
 | Viscosity sweeps at a fixed grid (Re set through τ) | **TRT, Λ = 3/16** | The discretisation error does not change with τ, so the sweep is clean. |
 | τ close to ½ (high Re on a coarse grid) | **BGK + LES** or **TRT + LES** | BGK + LES was stable at every τ we tried; plain TRT and MRT were *not* more stable than BGK in our tests (§7.1). |
@@ -86,7 +86,8 @@ during every run. For comparison, the plain BGK kernel on a quiet GPU
 ([`performance.csv`](performance.csv)) gives 786 / 2789 MLUPS (D2Q9 1024²,
 double / single) and 389 / 1269 MLUPS (D3Q19 128³), 2–4 times more than below.
 Read the table for the *ratios* between operators, and rerun `speed.py` on a
-quiet GPU for absolute numbers.
+quiet GPU for absolute numbers. It measures both precisions and needs a build with
+`-DLATTIFLOW_SINGLE_PRECISION=ON` (see [Installation](getting-started/installation.md)).
 
 MLUPS, from [`speed.csv`](collision/speed.csv) (best of 3 consecutive runs per
 operator):
@@ -286,6 +287,14 @@ and computes $\omega_-$ from it (`omega_minus()`):
 $$
 \frac{1}{\omega_-} = \frac{\Lambda}{1/\omega_+ - 1/2} + \frac12 .
 $$
+
+**Bound near τ = ½.** With a fixed Λ, $\tau_-$ grows without limit as τ → ½ (16 at
+τ = 0.512), and flows with shear can end in NaN. The solvers therefore use
+$\min(\Lambda,\, s(\tfrac1{10} + 20 s))$ with $s = \tau - ½$ (`bounded_lambda()`; not for
+two-phase flow). The default 3/16 is unchanged for τ ≥ 0.6. Below, Λ is smaller, so the
+steady solutions depend on τ again and the walls are not exactly half-way, as with BGK;
+use a finer grid if you need both a small viscosity and exact walls. The tables
+of sections 7 and 8 were measured without the bound.
 
 Why Λ: the steady solutions of TRT depend on τ only through ν and Λ
 (d'Humières & Ginzburg 2009). Keep Λ fixed and change τ: the steady velocity
@@ -1228,6 +1237,7 @@ python docs/collision/taylor_green_les.py --plot   # redraw from taylor_green_le
 
 A shorter script for the same case, with `Simulation` and an animation, is
 [examples/taylor_green_turbulence.py](../examples/taylor_green_turbulence.py).
+It uses the bound on Λ of §3.2: there MRT runs to the end with 48³ cells, unlike below.
 
 E is the mean kinetic energy, sampled 80 times per run; × marks the last
 sample before a blow-up.
@@ -1388,13 +1398,13 @@ HRR        : error 6.51e-03
   (`CollisionModel`); the first `run()` may take longer.
 - **Results change with τ at a fixed grid.** With BGK and bounce-back walls
   the wall moves with τ (§2.4). Switch to TRT, Λ = 3/16.
-- **TRT is not more stable here.** If BGK blows up near τ = ½, TRT or MRT
-  without LES will too, usually earlier (§7.1). Add LES, lower U, or refine.
+- **TRT is not a cure for blow-up.** If BGK blows up near τ = ½, expect the same of
+  TRT or MRT without LES (§7.1, measured without the bound on Λ of §3.2). Add LES, lower U, or refine.
 - **MRT in 2D shear layers near τ = ½** was the least stable choice in our
   tests (§7.1). Prefer TRT or BGK + LES.
 - **Λ is not ω₋.** `trt_lambda` is the product
-  $(\tau_+ - ½)(\tau_- - ½)$. Small τ − ½ makes $\tau_-$ large:
-  τ = 0.51 with Λ = 3/16 gives $\tau_- = 19.25$.
+  $(\tau_+ - ½)(\tau_- - ½)$. Small τ − ½ would make $\tau_-$ large:
+  τ = 0.51 with Λ = 3/16 gives $\tau_- = 19.25$; with the bound (§3.2) it is 0.8.
 - **Λ = 1/4 at τ = 1 is BGK** ($\tau_- = \tau_+ = 1$).
 - **The LES viscosity is not reported.** `viscosity` is the molecular ν.
   To see ν_t, compute Π from `populations()` and the equilibrium, as in

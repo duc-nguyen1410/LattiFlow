@@ -161,7 +161,7 @@ them. Faces are named `"x-"`, `"x+"`, `"y-"`, `"y+"`, `"z-"`, `"z+"`, and
 
 ```python
 sim.set_boundary("x-", "velocity", velocity=(0.01, 0.0))   # inlet, m/s
-sim.set_boundary("x+", "pressure", pressure=0.0)           # outlet, Pa
+sim.set_boundary("x+", "pressure_extrapolated", pressure=0.0)  # outlet, Pa
 sim.set_boundary("y+", "wall", velocity=(0.01, 0.0))       # moving wall, m/s
 ```
 
@@ -223,7 +223,7 @@ sim = lf.Simulation(x=(-0.05, 0.15), y=(-0.05, 0.05), ref_length=0.01, cells=10,
                     ref_velocity=0.01, viscosity=1e-6, density=1000.0,
                     periodic=(False, True))
 sim.set_boundary("x-", "velocity", velocity=(0.01, 0.0))
-sim.set_boundary("x+", "pressure")
+sim.set_boundary("x+", "pressure_extrapolated")
 cylinder = sim.add_geometry(lf.circle((0.0, 0.0), 0.005), method="ibm",
                             velocity=(0.0, 0.001),               # m/s, at the start
                             spring=dict(mass=0.8, stiffness=1.2,  # kg/m, N/m^2
@@ -336,7 +336,7 @@ The values of a face and the motion of a body can be functions of the time too:
 | `set_boundary(face, "wall", velocity=f)`, also for an inlet | `f(t)` | a vector |
 | `set_boundary(face, "velocity", velocity=f)` (inlet profile) | `f(x, y[, z])` or `f(x, y[, z], t)` | one array or number per component |
 | `set_boundary(face, ..., scalar={"T": f})`, value, flux or surroundings (`scalar_bc`) | `f(t)` | a number |
-| `set_boundary(face, "pressure", pressure=f)` | `f(t)` | a number |
+| `set_boundary(face, "pressure_extrapolated", pressure=f)` | `f(t)` | a number |
 | `add_geometry(shape, velocity=f, angular_velocity=g)`, `set_body_motion(id, ...)` | `f(t)`, `g(t)` | a vector; a number (3D: a vector) |
 
 A value on a wall is uniform along the face. The motion of a body is given as its
@@ -672,7 +672,7 @@ x, y = sim.coordinates()
 heater = 2.0 * np.exp(-((x[:, None] - 0.1) ** 2 + (y[None, :] - 0.05) ** 2) / 0.01 ** 2)
 T = sim.add_scalar(1.0e-4, initial=20.0, source=heater)       # temperature, deg C; deg C per second
 sim.set_boundary("x-", "inlet", velocity=(0.05, 0.0), scalar=20.0)
-sim.set_boundary("x+", "outlet")
+sim.set_boundary("x+", "pressure_extrapolated")
 sim.set_velocity((0.05, 0.0))
 
 rate = sim.sponge_ramp({"x+": 0.1}, 5.0)                      # last 0.1 m, 5 per second at the outlet
@@ -687,8 +687,8 @@ print(f"mean in the outlet plane {temp[-1].mean():.3f} deg C")
 
 ```text
 warmest cell             20.411 deg C
-mean at x = 0.25 m       20.109 deg C
-mean in the outlet plane 20.013 deg C
+mean at x = 0.25 m       20.110 deg C
+mean in the outlet plane 20.008 deg C
 ```
 
 The warm wake of the heater is pulled back to 20 °C in the layer before it

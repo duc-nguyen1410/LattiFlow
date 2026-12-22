@@ -4,10 +4,10 @@ build-backend = "scikit_build_core.build"
 
 [project]
 name = "lattiflow"
-version = "0.3.0"
+version = "0.3.1"
 description = "Lattice Boltzmann framework for GPUs and CPUs (Kokkos): flow simulation, stability analysis and optimization"
 readme = "readme.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 dependencies = ["numpy"]
 license = {text = "MIT"}
 authors = [{name = "Duc Nguyen"}]

@@ -10,9 +10,9 @@
 // step) and relaxation time tau_L = 2^L (tau_0 - 1/2) + 1/2, so the viscosity
 // is the same everywhere in physical units. Velocities and densities are in
 // the same lattice units on every level. Config::collision, trt_lambda,
-// smagorinsky and hrr_sigma work as for Solver, on every level (TRT / MRT: with
-// more than one level, Lambda is at most s (1/10 + 20 s), s = tau_L - 1/2, for
-// stability at tau close to 1/2; LES: the filter width is the level's cell size).
+// smagorinsky and hrr_sigma work as for Solver, on every level (TRT / MRT:
+// Lambda is at most s (1/10 + 20 s), s = tau_L - 1/2, with the tau of the level,
+// for stability at tau close to 1/2; LES: the filter width is the level's cell size).
 //
 // The refinement is static: it is chosen once by build() and never changes.
 //
@@ -241,13 +241,20 @@ class RefinedSolver {
   // the viscosity). Boundaries act through Boundary::scalar_bc / scalar_value.
   // May be called before or after build(); initial value 0.
   virtual int add_scalar(double diffusivity) = 0;
+  // The same with a choice of scheme (ScalarScheme in lattiflow.hpp). A Weno5
+  // scalar is advanced once every 1, 2 or 4 flow steps of a level and keeps a
+  // constant to round-off across the levels; it needs a diffusivity
+  // <= 1 / (4 dim 2^L), L the finest level, and has no populations. run()
+  // refuses it with immersed (IBM) bodies, porous zones, Flux and Robin scalar
+  // boundaries (docs/algorithms/weno_scalar.md, "Refined grids").
+  virtual int add_scalar(double diffusivity, ScalarScheme scheme) = 0;
   virtual int num_scalars() const = 0;
   virtual double scalar_diffusivity(int s = 0) const = 0;
   virtual void set_scalar_uniform(double value, int s = 0) = 0;  // after build()
   virtual void set_scalar(const ScalarFn& values, int s = 0) = 0;  // after build()
   // Scalar s resampled on the uniform grid of `level`, like density().
   virtual std::vector<double> scalar(int level, int s = 0) const = 0;
-  virtual double total_scalar(int s = 0) const = 0;  // level-0 cell volumes
+  virtual double total_scalar(int s = 0) const = 0;  // level-0 cell volumes (Weno5: of rho C)
   // Boussinesq force F = -g sum_s beta_s (C_s - C0_s), as Solver::set_buoyancy.
   virtual void set_gravity(double gx, double gy, double gz = 0.0) = 0;
   virtual void set_buoyancy(int s, double expansion, double reference = 0.0) = 0;
@@ -416,8 +423,16 @@ class RefinedSolver {
 
 // Create a refined solver with blocks of block_size^dim cells (16, 32 or 64)
 // for D2Q9, D3Q19 or D3Q27. nx, ny (and nz in 3D) must be multiples of
-// block_size.
+// block_size. 32 and 64 need a build that has them (refined_block_sizes()).
 std::unique_ptr<RefinedSolver> make_refined_solver(
     const Config& config, int block_size = RefinedSolver::kDefaultBlockSize);
+
+// The block sizes in this build, ascending (CMake option LATTIFLOW_BLOCK_SIZES, default 16):
+// make_refined_solver() throws std::runtime_error for 32 or 64 if it is not one of them.
+std::vector<int> refined_block_sizes();
+
+// False if this build was configured with -DLATTIFLOW_REFINED_3D=OFF: then
+// make_refined_solver() throws std::runtime_error for D3Q19 and D3Q27.
+bool refined_3d_available();
 
 }  // namespace lattiflow

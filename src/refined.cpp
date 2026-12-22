@@ -1,5 +1,5 @@
 // Factory for the block-refined solver: dispatches on the lattice. The Kokkos
-// kernels are instantiated in src/refined_<lattice>.cpp.
+// kernels are instantiated in units generated from src/refined_instance.cpp.in.
 #include "lattiflow/refined.hpp"
 
 #include <algorithm>
@@ -170,12 +170,39 @@ std::unique_ptr<RefinedSolver> make_refined_solver(const Config& cfg, int block_
   const Device device =
       cfg.device == Device::Auto ? (gpu_available() ? Device::GPU : Device::CPU) : cfg.device;
   switch (cfg.lattice) {
-    case Lattice::D2Q9: return detail::make_refined_d2q9(cfg, device, block_size);
-    case Lattice::D3Q19: return detail::make_refined_d3q19(cfg, device, block_size);
-    case Lattice::D3Q27: return detail::make_refined_d3q27(cfg, device, block_size);
+    case Lattice::D2Q9: return detail::make_refined<detail::D2Q9>(cfg, device, block_size);
+#ifdef LATTIFLOW_REFINED_3D
+    case Lattice::D3Q19: return detail::make_refined<detail::D3Q19>(cfg, device, block_size);
+    case Lattice::D3Q27: return detail::make_refined<detail::D3Q27>(cfg, device, block_size);
+#else
+    case Lattice::D3Q19:
+    case Lattice::D3Q27:
+      throw std::runtime_error(
+          "lattiflow: this build of Lattiflow was configured with -DLATTIFLOW_REFINED_3D=OFF; "
+          "rebuild with it ON to use 3D refined grids");
+#endif
     case Lattice::Auto: break;  // resolved above
   }
   throw std::invalid_argument("lattiflow: unknown lattice");
+}
+
+std::vector<int> refined_block_sizes() {
+  std::vector<int> sizes{16};
+#ifdef LATTIFLOW_BLOCK_32
+  sizes.push_back(32);
+#endif
+#ifdef LATTIFLOW_BLOCK_64
+  sizes.push_back(64);
+#endif
+  return sizes;
+}
+
+bool refined_3d_available() {
+#ifdef LATTIFLOW_REFINED_3D
+  return true;
+#else
+  return false;
+#endif
 }
 
 }  // namespace lattiflow

@@ -56,7 +56,7 @@ def setup():
                         viscosity=1.0 / args.reynolds, density=1.0, periodic=(False, True),
                         device=args.device)
     sim.set_boundary("x-", "velocity", velocity=(1.0, 0.0))              # inlet
-    sim.set_boundary("x+", "pressure", pressure=0.0)                     # outlet
+    sim.set_boundary("x+", "pressure_extrapolated", pressure=0.0)        # outlet
     sim.set_sponge(sim.sponge_ramp({"x+": 3.0}, rate=20.0), velocity=(1.0, 0.0))   # absorbs sound
     cylinder = sim.add_geometry(lf.circle((0.0, 0.0), 0.5))
     sim.set_velocity((1.0, 0.05))                        # the small cross-flow starts the shedding

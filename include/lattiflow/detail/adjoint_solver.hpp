@@ -74,9 +74,20 @@ class AdjointEngine {
     for (double a : alpha)
       if (!(a >= 0.0) || !std::isfinite(a))
         throw std::invalid_argument("lattiflow::set_brinkman: alpha must be finite and >= 0");
+    // The outputs still need the field of the last step: do not write into it.
+    if (state_alpha_.data() && alpha_.data() == state_alpha_.data()) alpha_ = AView();
     ensure_alpha(c);
     upload_cells(alpha, alpha_);
     on_ = true;
+  }
+
+  // The field set now is the one that goes with the stored populations.
+  void mark_state() { state_alpha_ = on_ ? alpha_ : AView(); }
+  bool state_active() const { return state_alpha_.data() != nullptr; }
+  std::vector<double> state_brinkman(const Config& c) const {
+    std::vector<double> out(std::size_t(c.nx) * c.ny * c.nz, 0.0);
+    if (state_active()) download_cells(state_alpha_, out);
+    return out;
   }
 
   std::vector<double> brinkman(const Config& c) const {
@@ -97,8 +108,8 @@ class AdjointEngine {
   // velocity() in Brinkman cells: u = (j* - Fb/2) / (rho (1 - alpha/2)).
   template <class UView, class FlagView>
   void fix_velocity(const UView& u, const FlagView& flags, const Config& c) const {
-    if (!on_) return;
-    const AView a = alpha_;
+    if (!state_active()) return;
+    const AView a = state_alpha_;
     Kokkos::parallel_for(
         "lattiflow::brinkman_velocity",
         Kokkos::MDRangePolicy<Exec, Kokkos::Rank<3>>({0, 0, 0}, {c.nx, c.ny, c.nz}),
@@ -280,7 +291,7 @@ class AdjointEngine {
     Rates r;
     r.wp = 1.0 / c.tau;
     r.trt = c.collision == Collision::TRT;
-    r.wm = r.trt ? omega_minus(r.wp, c.trt_lambda) : r.wp;
+    r.wm = r.trt ? omega_minus(r.wp, bounded_lambda(c.trt_lambda, c.tau)) : r.wp;
     return r;
   }
 
@@ -532,6 +543,7 @@ class AdjointEngine {
 
  private:
   mutable AView alpha_;  // allocated on first use (zero: plain fluid)
+  AView state_alpha_;    // that of the last step (or initial state), empty: none
   bool on_ = false;
 };
 

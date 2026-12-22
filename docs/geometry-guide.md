@@ -11,7 +11,7 @@ from lattiflow import geometry
 sim = lf.Solver((200, 80), tau=0.8)
 wall = sim.add_boundary("wall")
 inlet = sim.add_boundary("velocity", velocity=(0.02, 0.0))
-outlet = sim.add_boundary("pressure", density=1.0)
+outlet = sim.add_boundary("pressure_extrapolated", density=1.0)
 
 ids = geometry.channel(sim.shape, wall, inlet, outlet)     # walls, inlet, outlet
 ids[geometry.circle(sim.shape, (50, 40), 10)] = wall       # a cylinder
@@ -138,7 +138,7 @@ Flow through a bed of grains in a channel:
 sim = lf.Solver((240, 80), tau=0.8)
 wall = sim.add_boundary("wall")
 inlet = sim.add_boundary("velocity", velocity=(0.002, 0.0))
-outlet = sim.add_boundary("pressure", density=1.0)
+outlet = sim.add_boundary("pressure_extrapolated", density=1.0)
 
 ids = geometry.channel(sim.shape, wall, inlet, outlet)
 grains = geometry.porous_media(sim.shape, porosity=0.75, radius=5, overlap=False, seed=1)

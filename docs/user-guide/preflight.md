@@ -23,9 +23,11 @@ print(report)
 ```
 
 ```text
-Preflight: 1 warning(s), 3 note(s)
+Preflight: 2 warning(s), 3 note(s)
   warning [tau] relaxation time tau = 0.505 is closer to 0.5 than 0.51: the run can become unstable
           fix: use more cells or a higher lattice velocity (both raise tau), or collision='hrr', or smagorinsky=0.17
+  warning [outlet] a "pressure" boundary with tau = 0.505, below 0.53: a cell-to-cell oscillation can grow there until the run fails
+          fix: use "pressure_extrapolated" or "outflow"; the adjoint and set_brinkman() need "pressure": raise tau (more cells or a higher lattice velocity)
   note    [mach] largest speed 0.08 (Mach 0.14) is above Mach 0.1: the compressibility error grows like the Mach number squared
           fix: lower the lattice velocity (0.05 is a good value): a smaller time step
   note    [memory] the solver holds 5800000 bytes (5.5 MiB) on the cpu (8 threads) (D2Q9, double precision, 0 scalar(s))
@@ -48,7 +50,7 @@ Each finding has five fields:
 | Field | Content |
 |---|---|
 | `level` | `"warning"` (the run is likely to fail or to be wrong) or `"note"` (worth knowing) |
-| `check` | `"tau"`, `"mach"`, `"scalar"`, `"memory"`, `"updates"` or `"grid"` |
+| `check` | `"tau"`, `"outlet"`, `"mach"`, `"scalar"`, `"memory"`, `"updates"` or `"grid"` |
 | `value` | the number that was checked: tau, Mach number, lattice diffusivity, bytes, cell updates, cells |
 | `message` | what was found |
 | `fix` | what to change; empty if there is nothing to change |
@@ -71,6 +73,7 @@ All values are in lattice units.
 | Check | Value read | Warning | Note |
 |---|---|---|---|
 | `tau` | relaxation time `sim.tau` | below 0.51 with plain BGK; above 2 | below 0.51 with another collision model or Smagorinsky LES; from 0.51 to 0.55 with plain BGK; above 1 |
+| `outlet` | relaxation time with a `"pressure"` boundary ([known issue 23](../known-issues.md)) | below 0.53 | – |
 | `mach` | largest speed of `sim.velocity()` divided by $c_s = 1/\sqrt{3}$ | above 0.3 (speed 0.173) | above 0.1 (speed 0.058) |
 | `scalar` | for each scalar, the relaxation time $\tau_s = \tfrac12 + D / c_s^2$ of its lattice diffusivity D = `sim.scalar_diffusivity(i)` | $\tau_s$ below 0.51; above 1.75 | $\tau_s$ below 0.55; above 1.2 |
 | `memory` | `sim.memory_bytes` | | always |

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 
 project(Lattiflow
-        VERSION 0.3.0
+        VERSION 0.3.1
         DESCRIPTION "Lattice Boltzmann framework (Kokkos, CPU + GPU)"
         LANGUAGES CXX)
 
@@ -61,12 +61,103 @@ endif()
 
 # --- core library ------------------------------------------------------------
 # Only src/ sees Kokkos; the public headers in include/lattiflow/ are plain C++.
-add_library(lattiflow STATIC src/lattiflow.cpp src/vtk.cpp src/geometry.cpp src/refined.cpp
-            src/uniform_d2q9.cpp src/uniform_d3q19.cpp src/uniform_d3q27.cpp
-            src/refined_d2q9.cpp src/refined_d3q19.cpp src/refined_d3q27.cpp)
+option(LATTIFLOW_REFINED_3D "Build the refined solver for D3Q19 and D3Q27 (OFF: a much faster GPU build; a 3D refined solver then throws)" ON)
+option(LATTIFLOW_SINGLE_PRECISION "Also build the solvers in single precision (twice as many kernel files)" OFF)
+set(LATTIFLOW_REALS double)
+if(LATTIFLOW_SINGLE_PRECISION)
+  list(APPEND LATTIFLOW_REALS float)
+endif()
+set(LATTIFLOW_BLOCK_SIZES "16" CACHE STRING
+    "Block sizes of the refined solver to build: 16 and, if wanted, 32 and 64 (16;32;64: a longer build)")
+foreach(LF_BLOCK IN LISTS LATTIFLOW_BLOCK_SIZES)
+  if(NOT LF_BLOCK MATCHES "^(16|32|64)$")
+    message(FATAL_ERROR "LATTIFLOW_BLOCK_SIZES: ${LF_BLOCK} is not 16, 32 or 64")
+  endif()
+endforeach()
+if(NOT "16" IN_LIST LATTIFLOW_BLOCK_SIZES)
+  message(FATAL_ERROR "LATTIFLOW_BLOCK_SIZES must contain 16, the default block size (got ${LATTIFLOW_BLOCK_SIZES})")
+endif()
+# The solver kernels: translation units per lattice and precision (uniform grid) and per
+# lattice, precision and block size (refined), generated from src/*_instance.cpp.in, so that
+# the heavy template instances compile in parallel. The kernels of the time step are the
+# largest part: they have their own units (src/*_advance.cpp.in), one per collision model and
+# group of kernels below. The slowest (3D, refined) come first, so the build starts them first.
+set(LATTIFLOW_KERNEL_SOURCES)
+set(LATTIFLOW_MODELS hrr general bgk)
+set(LATTIFLOW_MODEL_hrr "HrrModel<Real>")
+set(LATTIFLOW_MODEL_general "CollisionModel<Real>")
+set(LATTIFLOW_MODEL_bgk "BgkOnly")
+# Kernels per group: LF_STREAM_COLLIDE(exec, general, scalars, sources), the terms compiled in.
+set(LATTIFLOW_STEP_scalars_sources "LF_STREAM_COLLIDE(LF_EXEC, true, true, true)")
+set(LATTIFLOW_STEP_scalars "LF_STREAM_COLLIDE(LF_EXEC, true, true, false)")
+set(LATTIFLOW_STEP_sources "LF_STREAM_COLLIDE(LF_EXEC, true, false, true)")
+set(LATTIFLOW_STEP_general "LF_STREAM_COLLIDE(LF_EXEC, true, false, false)")
+set(LATTIFLOW_STEP_plain "LF_STREAM_COLLIDE(LF_EXEC, false, false, false)")
+set(LATTIFLOW_STEP_halos "LF_HALOS(LF_EXEC, true)\nLF_HALOS(LF_EXEC, false)")
+set(LATTIFLOW_STEP_moments_sources "LF_MOMENTS(LF_EXEC, true)")
+set(LATTIFLOW_STEP_moments "LF_MOMENTS(LF_EXEC, false)")
+set(LATTIFLOW_STEP_fv "LF_FV(LF_EXEC)")  # finite-volume scalars
+set(LATTIFLOW_STEP_phase "LF_PHASE(LF_EXEC)")
+set(LATTIFLOW_STEPS_refined scalars_sources scalars sources general plain halos moments_sources moments fv)
+set(LATTIFLOW_STEPS_uniform scalars_sources scalars sources general plain phase)
+# These solvers get one unit per collision model and group of kernels, the others one unit per
+# model: only the 3D refined kernels are slow enough to pay for the fixed cost of more files.
+set(LATTIFLOW_FINE_SPLIT refined_d3q27 refined_d3q19)
+# lattiflow_kernel_units(<uniform|refined> <lattice> <unit name>): the solver and its time steps
+macro(lattiflow_kernel_units kind lattice name)
+  set(unit ${CMAKE_CURRENT_BINARY_DIR}/kernels/${name}.cpp)
+  configure_file(src/${kind}_instance.cpp.in ${unit} @ONLY)
+  list(APPEND LATTIFLOW_KERNEL_SOURCES ${unit})
+  foreach(model IN LISTS LATTIFLOW_MODELS)
+    set(LF_MODEL ${LATTIFLOW_MODEL_${model}})
+    set(LF_KERNELS)
+    foreach(step IN LISTS LATTIFLOW_STEPS_${kind})
+      # no two-phase flow with HRR; the moments and the finite-volume scalars do not depend on the
+      # collision model
+      if(NOT "${step}_${model}" MATCHES "phase_hrr|(moments.*|fv)_(hrr|general)")
+        if(${kind}_${lattice} IN_LIST LATTIFLOW_FINE_SPLIT)
+          set(LF_KERNELS "${LATTIFLOW_STEP_${step}}")
+          set(unit ${CMAKE_CURRENT_BINARY_DIR}/kernels/${name}_${model}_${step}.cpp)
+          configure_file(src/${kind}_advance.cpp.in ${unit} @ONLY)
+          list(APPEND LATTIFLOW_KERNEL_SOURCES ${unit})
+        else()
+          string(APPEND LF_KERNELS "${LATTIFLOW_STEP_${step}}\n")
+        endif()
+      endif()
+    endforeach()
+    if(NOT ${kind}_${lattice} IN_LIST LATTIFLOW_FINE_SPLIT)
+      set(unit ${CMAKE_CURRENT_BINARY_DIR}/kernels/${name}_${model}.cpp)
+      configure_file(src/${kind}_advance.cpp.in ${unit} @ONLY)
+      list(APPEND LATTIFLOW_KERNEL_SOURCES ${unit})
+    endif()
+  endforeach()
+endmacro()
+foreach(LF_LATTICE D3Q27 D3Q19 D2Q9)
+  string(TOLOWER ${LF_LATTICE} lattice)
+  foreach(LF_REAL IN LISTS LATTIFLOW_REALS)
+    if(LF_LATTICE STREQUAL "D2Q9" OR LATTIFLOW_REFINED_3D)
+      foreach(LF_BLOCK IN LISTS LATTIFLOW_BLOCK_SIZES)
+        lattiflow_kernel_units(refined ${lattice} refined_${lattice}_${LF_REAL}_${LF_BLOCK})
+      endforeach()
+    endif()
+    lattiflow_kernel_units(uniform ${lattice} uniform_${lattice}_${LF_REAL})
+  endforeach()
+endforeach()
+add_library(lattiflow STATIC ${LATTIFLOW_KERNEL_SOURCES}
+            src/lattiflow.cpp src/vtk.cpp src/geometry.cpp src/refined.cpp)
 add_library(lattiflow::lattiflow ALIAS lattiflow)
 target_include_directories(lattiflow PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
+target_include_directories(lattiflow PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+if(LATTIFLOW_REFINED_3D)
+  target_compile_definitions(lattiflow PRIVATE LATTIFLOW_REFINED_3D)
+endif()
+if(LATTIFLOW_SINGLE_PRECISION)
+  target_compile_definitions(lattiflow PRIVATE LATTIFLOW_SINGLE_PRECISION)
+endif()
+foreach(LF_BLOCK IN LISTS LATTIFLOW_BLOCK_SIZES)
+  target_compile_definitions(lattiflow PRIVATE LATTIFLOW_BLOCK_${LF_BLOCK})
+endforeach()
 target_compile_features(lattiflow PUBLIC cxx_std_20)
 if(MSVC)
   # The template instances exceed the default section limit of an object file; M_PI
@@ -112,17 +203,28 @@ if(LATTIFLOW_BUILD_TESTS)
   # more threads than CPUs runs several times slower.
   set(LATTIFLOW_TEST_THREADS 8 CACHE STRING "OpenMP threads of each test")
   set(LATTIFLOW_TEST_ARGS --kokkos-num-threads=${LATTIFLOW_TEST_THREADS})
-  foreach(t taylor_green boundaries scalar convection refined geometry ibm porous refined_3d collision
+  set(LATTIFLOW_TESTS taylor_green boundaries scalar convection refined geometry ibm porous refined_3d collision
             postprocess refined_ibm adjoint unsteady_adjoint scalar_adjoint
             shape_adjoint checkpoint source_sponge refined_sources refined_force refined_post refined_state
-            refined_curved refined_stability refined_hrr)
+            refined_curved refined_stability refined_hrr weno)
+  # The suites that create a 3D refined solver.
+  set(LATTIFLOW_TESTS_REFINED_3D refined_3d refined_ibm refined_sources refined_force refined_post
+      refined_state refined_curved refined_hrr collision)
+  if(NOT LATTIFLOW_REFINED_3D)
+    list(REMOVE_ITEM LATTIFLOW_TESTS ${LATTIFLOW_TESTS_REFINED_3D})
+  endif()
+  foreach(t ${LATTIFLOW_TESTS})
     add_executable(test_${t} tests/test_${t}.cpp)
     target_link_libraries(test_${t} PRIVATE lattiflow::lattiflow)
     add_test(NAME ${t} COMMAND test_${t} ${LATTIFLOW_TEST_ARGS})
   endforeach()
+  target_link_libraries(test_weno PRIVATE Kokkos::kokkos)  # calls a kernel function itself
   # The long suites. A plain ctest still runs them; the short set (continuous
   # integration) is: ctest -LE long
-  set_tests_properties(boundaries refined geometry ibm refined_3d refined_ibm refined_curved PROPERTIES LABELS long)
+  set_tests_properties(boundaries refined geometry ibm PROPERTIES LABELS long)
+  if(LATTIFLOW_REFINED_3D)
+    set_tests_properties(refined_3d refined_ibm refined_curved PROPERTIES LABELS long)
+  endif()
   # With one thread the immersed-boundary cases restart bit for bit too (with
   # more threads the order of their parallel sums changes from run to run).
   add_test(NAME checkpoint_serial COMMAND test_checkpoint --kokkos-num-threads=1)
@@ -156,7 +258,7 @@ endif()
 if(LATTIFLOW_BUILD_PYTHON)
   # Development.SABIModule (Python 3.12 and newer) lets nanobind build against the stable
   # ABI, so that one wheel serves every later Python version.
-  find_package(Python 3.9 COMPONENTS Interpreter Development.Module
+  find_package(Python 3.10 COMPONENTS Interpreter Development.Module
                OPTIONAL_COMPONENTS Development.SABIModule)
   if(Python_FOUND)
     execute_process(

@@ -20,7 +20,9 @@ public C++ API (no Kokkos)      include/lattiflow/lattiflow.hpp           Solver
                                 include/lattiflow/vtk.hpp                 VTK output
    │
 library (compiled once)         src/lattiflow.cpp                         Kokkos start/stop, make_solver()
-                                src/uniform_<lattice>.cpp                 uniform kernels, one file per lattice
+                                src/uniform_instance.cpp.in               uniform solver, one unit per lattice and precision
+                                src/refined_instance.cpp.in               refined solver, one unit per lattice, precision, block size
+                                src/*_advance.cpp.in                      kernels of the time step, in further units
                                 src/refined*.cpp                          make_refined_solver()
                                 src/geometry.cpp                          STL, rasterisation
                                 src/vtk.cpp                               file writers
@@ -34,6 +36,7 @@ Kokkos kernels (internal)       include/lattiflow/detail/stencils.hpp     veloci
                                 include/lattiflow/detail/ibm_markers.hpp  IBM markers, body motion
                                 include/lattiflow/detail/spring.hpp       spring-mounted bodies (dynamics)
                                 include/lattiflow/detail/refined_impl.hpp refined solver class
+                                include/lattiflow/detail/*_advance.hpp    launch of the time-step kernels of both solvers
                                 include/lattiflow/detail/refined_*.hpp,   refined solver steps
                                   level_coupling.hpp                      (see the table in §2)
 ```
@@ -244,5 +247,7 @@ feature is used.
   interpolated into the ghost cells before the gradient pass, since
   $\nabla\phi$ and $\nabla^2\phi$ read one neighbour beyond the step stencil.
 - **A new lattice:** add a struct to `stencils.hpp` (the `static_assert`
-  checks it) and an instantiation like `src/uniform_d3q19.cpp`.
+  checks it), add it to the lattice loops in `CMakeLists.txt` (they generate the
+  kernel units from `src/*_instance.cpp.in` and `src/*_advance.cpp.in`) and to the dispatch in
+  `src/lattiflow.cpp` and `src/refined.cpp`.
 - Always add a validation test against an exact solution or a benchmark.

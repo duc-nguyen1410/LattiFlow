@@ -203,8 +203,8 @@ def test_oscillating_cylinder(tmp_path):
 
 def test_taylor_green_turbulence(tmp_path):
     out = run(tmp_path, "taylor_green_turbulence.py", "--cells", "24", "--time", "10", timeout=400)
-    assert "mrt: stopped" in out and "bgk: stopped" in out
-    for model in ("les", "hrr"):
+    assert "bgk: stopped" in out
+    for model in ("mrt", "les", "hrr"):                    # mrt: stable since its Lambda is bounded
         (energy,) = numbers(rf"{model}: ran to t = 10.0, energy {NUM} of the start", out)
         assert 0.1 < energy < 0.99                         # measured 0.3218 and 0.4684
 

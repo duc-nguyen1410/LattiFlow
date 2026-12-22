@@ -30,7 +30,7 @@ from render3d import render_volume, to_uint8
 p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 p.add_argument("--case", choices=["rbc", "fingers"], required=True)
 p.add_argument("--device", default="auto")
-p.add_argument("--precision", default="single")
+p.add_argument("--precision", default="double")
 p.add_argument("--height", type=int, default=96, help="layer height H (width 2H)")
 p.add_argument("--warmup", type=int, help="steps before the first frame")
 p.add_argument("--frames", type=int, default=60)

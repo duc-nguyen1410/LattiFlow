@@ -541,7 +541,7 @@ NX, NY, U, D0 = 256, 64, 0.06, 10.0          # level-0 grid, inflow, diameter (l
 sim = lf.RefinedSolver((NX, NY), tau=0.518)          # level 0: nu = U D0 / Re = 0.006
 wall = sim.add_boundary("wall")
 inlet = sim.add_boundary("velocity", velocity=(U, 0))
-outlet = sim.add_boundary("pressure")
+outlet = sim.add_boundary("pressure_extrapolated")
 cyl = sim.add_geometry(lf.circle((60, 32.5), D0 / 2), method="ibm")
 
 

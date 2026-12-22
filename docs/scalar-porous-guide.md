@@ -313,6 +313,65 @@ hot = sim.add_boundary("wall", scalar=[1.0, None])   # T held at 1, S insulated
 - `total_scalar(s)` is $\sum C$ over the fluid cells, accumulated in double.
 - `populations(s)` / `set_populations(h, s)` read and write the raw $h_i$.
 
+### 2.8 Sharp scalars: the WENO5 scheme
+
+A scalar of very low diffusivity, such as salt beside heat (diffusivity ratio
+0.01), keeps fronts one or two cells wide. At a cell Peclet number
+$|u|\Delta x / D \gg 1$ the lattice scalar is then close to $\tau_s = 1/2$ and
+oscillates around the fronts. For such a scalar choose the finite-volume
+scheme:
+
+```python
+S = sim.add_scalar(D_S, expansion=-1.0, scheme="weno5")
+```
+
+It stores one value $C$ per cell and updates it conservatively,
+$d(\rho C)/dt = Q - \sum_\text{faces}(J C_f - D\,\partial C/\partial n)$, with
+$J$ the mass that the links of the lattice carry through a face and $C_f$ the fifth-order WENO-Z value from the upwind side.
+SSP-RK3 advances it once every $m$ flow steps ($m \le 16$, chosen from the
+largest mass flux so that the CFL number of the window stays below 0.5), and
+the flow feels its buoyancy at the middle of each window. Sources
+(`set_scalar_source`) and buoyancy work as for a lattice scalar, and the two
+kinds mix: heat on the lattice, salt by WENO5. Details:
+[algorithms/weno_scalar.md](algorithms/weno_scalar.md).
+
+[`example_weno5.py`](scalar_porous/example_weno5.py) carries a blob with an
+edge 0.015 box widths thick around a periodic box until it is back in place ($N = 128$, cell
+Peclet number about 600) with both schemes:
+
+```bash
+python docs/scalar_porous/example_weno5.py       # a few seconds on the CPU
+```
+
+```text
+lattice  min -2.11e-01  max 1.1495  difference from the start 0.128  total 1167.641844
+weno5    min -1.52e-11  max 1.0000  difference from the start 0.040  total 1167.641844
+start    total 1167.641844  (the exact solution is the start, smoothed by diffusion over sqrt(2 kappa t) = 0.97 cells)
+```
+
+When not to use it:
+
+- where the grid resolves the scalar it is not more accurate than the
+  lattice scheme (salt fingers at the resolution the temperature needs gave
+  the same result);
+- it needs `diffusivity <= 1/(4 dim)`, on a refined grid
+  `1/(4 dim 2^L)` with the finest level $L$;
+- `run()` raises for immersed (IBM) bodies, porous zones, Flux and Robin
+  scalar boundaries, the adjoint and `lattiflow.ecs`; MPI does not offer it;
+- it has no populations; `Solver` cannot save it in a checkpoint
+  (`RefinedSolver` can);
+- it has no limiter: values can leave the initial range by about $10^{-6}$
+  and less near a front, and by a few percent in the row of cells at a
+  fixed-value wall when plumes that the grid does not resolve hit it.
+
+It works with walls (zero flux or a fixed value), resting bodies
+(`add_geometry`: no flux through the body), velocity inlets with a fixed
+value, outlets and sponge layers. Where the flow comes back through an outlet
+it carries the value of the last cell. On a refined grid
+(`Simulation(refine=...)`, `RefinedSolver`) the call is the same. A constant
+stays constant to round-off everywhere, also beside a body and across the level
+edges. `total_scalar` returns the sum of $\rho C$, which the scheme keeps.
+
 ---
 
 ## 3. Validation of the scalar solver
@@ -936,7 +995,7 @@ sim = lf.Solver((nx, H + 2), tau=0.8)                           # D2Q9 flow; sca
 dye = sim.add_scalar(diffusivity=0.01)                          # scalar 0
 heat = sim.add_scalar(diffusivity=0.05)                         # scalar 1
 inlet = sim.add_boundary("velocity", velocity=(U, 0), scalar=[1.0, 0.0])   # dye 1, cold
-outlet = sim.add_boundary("pressure")                           # both scalars flow out
+outlet = sim.add_boundary("pressure_extrapolated")              # both scalars flow out
 warm = sim.add_boundary("wall", scalar=[None, 1.0])             # dye: insulated, heat: held at 1
 wall = sim.add_boundary("wall")                                 # insulated for both
 ...

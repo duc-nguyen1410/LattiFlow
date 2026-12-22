@@ -54,7 +54,9 @@ python docs/post/gradients.py                      # stencils, orders, strain ra
 
 The scripts use the GPU if Lattiflow was built with one (set
 `LATTIFLOW_DEVICE=cpu` to force the CPU). Each prints `PASS`/`FAIL` lines
-and exits with status 1 if a check fails.
+and exits with status 1 if a check fails. `reductions.py` also runs in single
+precision and needs a build with single precision (`-DLATTIFLOW_SINGLE_PRECISION=ON`, see
+[Installation](getting-started/installation.md)).
 
 | Script | What it does | Time (GPU) |
 |---|---|---|

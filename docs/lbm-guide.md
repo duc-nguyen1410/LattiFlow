@@ -50,6 +50,8 @@ built elsewhere, point `PYTHONPATH` there. The scripts import the small NumPy
 reference implementation [`lbm_numpy.py`](lbm/lbm_numpy.py) from their own
 folder, so run them from `docs/lbm` (or put that folder on `PYTHONPATH`).
 Each takes a few seconds on a GPU (`poiseuille.py`, the longest, about 30 s); a CPU is slower.
+`memory_precision.py` also runs in single precision and needs a build with
+`-DLATTIFLOW_SINGLE_PRECISION=ON` (see [Installation](getting-started/installation.md)).
 
 **Units.** Unless stated otherwise everything is in lattice units: cell size
 $\Delta x = 1$, time step $\Delta t = 1$, reference density 1. §6 converts to
@@ -968,7 +970,8 @@ single-precision speed; we have not measured one.
 ### 8.2 Precision
 
 `precision="double"` (default) or `"single"` sets the type `Real` of the
-stored populations and of all kernel arithmetic. Lattiflow stores the
+stored populations and of all kernel arithmetic (a build from source has single precision
+only with `-DLATTIFLOW_SINGLE_PRECISION=ON`). Lattiflow stores the
 textbook populations $f_i$, which are close to $w_i$ (0.005–0.44). The flow
 lives in the small difference $f_i - w_i \approx w_i(\delta\rho + 3\,\mathbf c_i\cdot\mathbf u)$,
 of order $10^{-2}$–$10^{-6}$ at low Mach number. A float keeps about 7
@@ -1211,8 +1214,8 @@ rho = sim.density()                                  # (64, 64)
 p = sim.pressure()                                   # rho / 3 (single phase)
 f = sim.populations()                                # (64, 64, 9), post-collision f*
 
-# 3D: D3Q19 by default, or choose the set and the precision
-sim3 = lf.Solver((128, 64, 64), lattice="D3Q27", tau=0.6, precision="single")
+# 3D: D3Q19 by default, or choose the set
+sim3 = lf.Solver((128, 64, 64), lattice="D3Q27", tau=0.6)
 sim3.body_force = (1e-6, 0.0, 0.0)                   # Guo forcing
 print(sim3.memory_bytes / 2**30, "GiB")
 ```

@@ -42,7 +42,7 @@ sim = lf.Simulation(
     refine=[((-1.5, -1.5), (12.0, 1.5), 1),    # (lower corner, upper corner, level): the wake
             ((-1.0, -1.0), (1.5, 1.0), 2)])    # level 2 around the cylinder
 sim.set_boundary("x-", "velocity", velocity=(1.0, 0.0))    # inlet
-sim.set_boundary("x+", "pressure", pressure=0.0)           # outlet
+sim.set_boundary("x+", "pressure_extrapolated", pressure=0.0)  # outlet
 sim.set_velocity((1.0, 0.05))
 cylinder = sim.add_geometry(lf.circle(centre=(0.0, 0.0), radius=0.5))
 print(sim)                    # one line per level: cell size, time step, relaxation time, region
@@ -156,7 +156,7 @@ its name, meaning, unit and default.
 | `set_velocity(vector)`, `set_velocity(array)` | work; the array has shape `(dim, *sim.shape)` (the cells of the coarsest level), and a fine cell takes the value of the coarse cell that holds it. `set_velocity(function)` is evaluated on every level |
 | `add_geometry(shape, scale, offset, method)` | works, every method; the body must lie inside one level (see above) |
 | `add_geometry(..., velocity=, angular_velocity=, spring=)`, `set_body_motion`, `body_position`, `body_history` | work; the level around the body must cover its whole path, otherwise the run stops and names the place. One row of `body_history` per time step of the coarsest level |
-| `add_scalar(diffusivity, initial, expansion, reference, buoyancy)` | works |
+| `add_scalar(diffusivity, initial, expansion, reference, buoyancy)` | works, also with `scheme="weno5"` ([limits](../scalar-porous-guide.md#28-sharp-scalars-the-weno5-scheme)) |
 | `set_drag`, `set_rotation` | work |
 | `add_scalar(..., background_gradient=, source=)`, `set_scalar_source`, `set_sponge` | work; arrays have shape `sim.shape` (the cells of the coarsest level), and finer cells interpolate them; functions are evaluated on every level |
 | `set_scalar(number)`, `set_scalar(array)`, `set_scalar(function)` | work; a function is evaluated on every level; the array has shape `sim.shape` (the cells of the coarsest level), and a fine cell takes the value of the coarse cell that holds it |
@@ -179,12 +179,12 @@ available on a refined grid yet"; none fails later inside the run.
 import numpy as np
 import lattiflow as lf
 
-sim = lf.Solver((384, 96), tau=0.529, precision="single",               # Re = 100
+sim = lf.Solver((384, 96), tau=0.529,                                   # Re = 100
                 refine=[((48, 16), (240, 80), 1),            # boxes: (lower, upper, level)
                         ((64, 32), (112, 64), 2)])           # level 2 around the cylinder
 wall, cyl = sim.add_boundary("wall"), sim.add_boundary("wall")
 inlet = sim.add_boundary("velocity", velocity=(0.06, 0))
-outlet = sim.add_boundary("pressure")
+outlet = sim.add_boundary("pressure_extrapolated")
 
 def geometry(x, y):                       # cell centres, level-0 units, called for every level
     ids = np.zeros(x.shape, np.uint8)
@@ -204,8 +204,8 @@ print(u.shape, u1.shape, force)
 ```
 
 ```text
-lattiflow.RefinedSolver(shape=(384, 96), levels=3, blocks=360, device='cpu', precision='single')
-(2, 1536, 384) (2, 768, 192) [ 0.05320876 -0.00104921]
+lattiflow.RefinedSolver(shape=(384, 96), levels=3, blocks=360, device='gpu', precision='double')
+(2, 1536, 384) (2, 768, 192) [ 0.05629784 -0.00106543]
 ```
 
 Without `refine` the call builds the uniform `Solver`, exactly as before.
@@ -272,10 +272,10 @@ the refinement in one call, `build()`, which also refines around chosen
 boundaries (`refine_near`):
 
 ```python
-sim = lf.RefinedSolver((384, 96), tau=0.529, device="gpu", precision="single")         # Re = 100
+sim = lf.RefinedSolver((384, 96), tau=0.529, device="gpu")                             # Re = 100
 wall, cyl = sim.add_boundary("wall"), sim.add_boundary("wall")
 inlet = sim.add_boundary("velocity", velocity=(0.06, 0))
-outlet = sim.add_boundary("pressure")
+outlet = sim.add_boundary("pressure_extrapolated")
 
 def geometry(x, y):                       # cell centres, level-0 units, every level
     ids = np.zeros(x.shape, np.uint8)
@@ -307,7 +307,8 @@ How it works:
 - The level-0 grid is split into blocks of 16^d cells (`block_size=32` or
   `64` for fewer, larger blocks; in 3D, 32 runs about 25 % faster on the GPU
   because fewer cells sit on block faces, at the price of refining in coarser
-  pieces). A refined block becomes 2^d blocks of half the cell size. Neighbouring blocks differ by at most one level; this 2:1
+  pieces; a build from source needs `-DLATTIFLOW_BLOCK_SIZES="16;32;64"` for
+  them). A refined block becomes 2^d blocks of half the cell size. Neighbouring blocks differ by at most one level; this 2:1
   balance is enforced automatically (also across periodic boundaries).
 - Refinement is **static**: chosen once by `build()` from boxes and
   `refine_near` (blocks containing cells of a given boundary). Any number of

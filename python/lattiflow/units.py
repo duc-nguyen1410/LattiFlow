@@ -837,7 +837,8 @@ class Simulation:
             ``velocity`` moves it), "velocity" (inlet), "pressure" (outlet or
             pressure inlet), "outflow" (convective outlet), "free_slip",
             "partial_slip", "zero_gradient", "pressure_extrapolated" (a
-            pressure outlet for a relaxation time close to 1/2).
+            pressure outlet that is also stable for a relaxation time close
+            to 1/2: the usual choice).
         velocity : sequence of float, optional
             Velocity vector (m/s) of an inlet or a moving wall. Default 0;
             for an inlet of a simulation with ``background_velocity``, that
@@ -1333,7 +1334,7 @@ class Simulation:
     def add_scalar(self, diffusivity: float, initial: float = 0.0,
                    expansion: float = 0.0, reference: float = 0.0,
                    buoyancy=None, background_gradient=None, source=None,
-                   name: str | None = None) -> int:
+                   name: str | None = None, scheme: str = "lattice") -> int:
         """Add a scalar carried by the flow (temperature, concentration,
         dye): dC/dt + u.grad C = diffusivity lap C + source. Give it a
         ``name`` to write ``sim["T"]`` for its field. Returns its index
@@ -1391,6 +1392,14 @@ class Simulation:
             field, and ``{"T": value}`` gives a value for it in
             :meth:`set_boundary`, :meth:`add_noise` and :meth:`set_sponge`.
             Not ``"u"``, ``"p"`` or ``"rho"``, the fields of the flow.
+        scheme : str
+            ``"lattice"`` (default): D2Q5 / D3Q7 populations. ``"weno5"``:
+            finite volumes with fifth-order WENO-Z face values and SSP-RK3
+            every few flow steps, for a sharp scalar of very low diffusivity
+            that the grid does not resolve (cell Peclet number >> 1, e.g.
+            salt beside heat); not more accurate than ``"lattice"`` where the
+            grid resolves the scalar. Regular and refined grids; equations
+            and limits in :meth:`lattiflow.Solver.add_scalar`.
 
         On a refined grid an array for ``source`` has a value per cell of
         the coarsest level (shape ``shape``).
@@ -1413,7 +1422,8 @@ class Simulation:
         if buoyancy is not None:
             expansion = self._expansion_from(buoyancy, expansion)
         i = self.solver.add_scalar(float(self.units.to_lattice(diffusivity, "viscosity")),
-                                   expansion=float(expansion), reference=float(reference))
+                                   expansion=float(expansion), reference=float(reference),
+                                   scheme=scheme)
         self._names.append(name)
         if initial != 0.0:
             self.solver.set_scalar(float(initial), i)

@@ -57,7 +57,9 @@ bash docs/gpu/run_checks.sh bench plot    # or some of: stream bench agreement t
 build) and keeps `OMP_NUM_THREADS` if it is set (else 4); the CPU runs use
 that many OpenMP threads, and every CSV row records the thread count. The
 GPU checks need CuPy (`bandwidth.py`, `transfers.py`); everything else needs
-only NumPy and Matplotlib.
+only NumPy and Matplotlib. The checks `bench`, `agreement`, `transfers`
+and `features` measure single precision: they need a build with
+`-DLATTIFLOW_SINGLE_PRECISION=ON` (see [Installation](getting-started/installation.md)).
 
 | File | What it does | Time |
 |---|---|---|
@@ -271,7 +273,8 @@ its own kernels (§6.6).
 
 ### 2.4 Precision: what is stored in which type
 
-`precision="double"` (default) or `"single"` sets `Real`:
+`precision="double"` (default) or `"single"` sets `Real`. A build from source has
+`"single"` only if configured with `-DLATTIFLOW_SINGLE_PRECISION=ON`:
 
 | Data | Type | Where |
 |---|---|---|
@@ -1007,7 +1010,7 @@ import lattiflow as lf, numpy as np
 
 lf.initialize(num_threads=4)                   # CPU threads (optional); before the first Solver
 sim = lf.Solver((1024, 1024), lattice="D2Q9", tau=0.6,
-                device="gpu", precision="single")
+                device="gpu")
 sim.set_uniform(1.0, u=(0.05, 0.0))
 
 sim.run(10_000)                                # one call, many steps
@@ -1032,7 +1035,6 @@ int main(int argc, char** argv) {
   cfg.nx = 1024; cfg.ny = 1024;
   cfg.lattice = lattiflow::Lattice::D2Q9;
   cfg.device = lattiflow::Device::GPU;
-  cfg.precision = lattiflow::Precision::Single;
   auto sim = lattiflow::make_solver(cfg);
   sim->run(10000);
   std::printf("%s %.0f MLUPS\n", sim->backend().c_str(), sim->last_mlups());

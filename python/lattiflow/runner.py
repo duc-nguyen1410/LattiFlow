@@ -636,7 +636,11 @@ class Runner:
             if self._checkpointer else []
 
     def write_checkpoint(self) -> str:
-        """Write a checkpoint of the current step now; returns its path."""
+        """Write a checkpoint of the current step now; returns its path. The
+        file name comes from :meth:`add_checkpointer`, which must be called first."""
+        if not self._checkpointer:
+            raise ValueError("write_checkpoint() needs a checkpointer: call "
+                             "add_checkpointer(prefix, schedule) first")
         prefix, _, keep = self._checkpointer
         self._check_finite()
         path = f"{prefix}_{self.step:08d}.chk"

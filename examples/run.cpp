@@ -1,7 +1,7 @@
 // lattiflow_run: run a periodic shear-wave simulation and report speed (MLUPS).
 //
 //   lattiflow_run --lattice D2Q9 --device gpu --nx 2048 --ny 2048 --steps 1000
-//   lattiflow_run --dim 3 --device gpu --precision single --size 256   (D3Q19)
+//   lattiflow_run --dim 3 --device gpu --size 256   (D3Q19)
 //   lattiflow_run --lattice D3Q27 --device cpu --size 128 --steps 100
 //
 // Kokkos options (e.g. --kokkos-num-threads=16) are passed through.

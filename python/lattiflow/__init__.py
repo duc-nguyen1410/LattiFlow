@@ -5,11 +5,11 @@ Quick start::
     import numpy as np
     import lattiflow as lf
 
-    sim = lf.Solver((400, 100), tau=0.6, device="gpu", precision="single")
+    sim = lf.Solver((400, 100), tau=0.6, device="gpu")
 
     wall = sim.add_boundary("wall")
     inlet = sim.add_boundary("velocity", velocity=(0.05, 0.0))
-    outlet = sim.add_boundary("pressure", density=1.0)
+    outlet = sim.add_boundary("pressure_extrapolated", density=1.0)
 
     ids = np.zeros(sim.shape, dtype=np.uint8)        # 0 = fluid
     ids[:, 0] = ids[:, -1] = wall                     # channel walls
@@ -48,7 +48,7 @@ from . import _core  # noqa: E402
 __all__ = ["Solver", "RefinedSolver", "VtkSeries", "Mesh", "load_stl", "save_stl", "sphere",
            "circle", "sponge_ramp", "initialize", "finalize", "gpu_available", "FLUID",
            "Units", "Simulation", "check", "ExperimentalWarning", "__version__"]
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 
 FLUID = 0
 _LATTICES_2D = ("D2Q9",)
@@ -134,7 +134,8 @@ def load_stl(path) -> Mesh:
 
 
 def save_stl(mesh: Mesh, path) -> None:
-    """Write a binary STL file."""
+    """Write a binary STL file. Raises ``RuntimeError`` if it cannot be written
+    completely; an earlier file at ``path`` then stays as it was."""
     _core.save_stl(_np.ascontiguousarray(mesh.vertices).ravel(),
                    _np.ascontiguousarray(mesh.triangles).ravel(), str(path))
 
@@ -498,17 +499,22 @@ class Solver:
         Relaxation time (> 0.5). Viscosity is ``(tau - 0.5) / 3``.
     device : "auto", "cpu" or "gpu"
     precision : "double" or "single"
+        A build from source has "single" only if configured with
+        ``-DLATTIFLOW_SINGLE_PRECISION=ON``.
         Single is several times faster on GeForce / workstation GPUs.
     collision : "bgk", "trt", "mrt" or "hrr"
         Collision operator (docs/methods.md section 4.1). "bgk" (default):
         single relaxation time. "trt": two relaxation times; with
         ``trt_lambda=3/16`` bounce-back walls sit exactly half-way for every
-        tau (BGK walls move with tau). "mrt": multiple relaxation times,
+        tau >= 0.6 (BGK walls move with tau). "mrt": multiple relaxation times,
         D2Q9 and D3Q19 only. "hrr": hybrid recursive regularized BGK, stable
         at high Reynolds number (docs/collision-guide.md section 6).
     trt_lambda : float
         TRT magic parameter Lambda (> 0), default 3/16; also sets the odd
-        moments of MRT.
+        moments of MRT. For stability the solver uses at most
+        ``s (1/10 + 20 s)`` with ``s = tau - 1/2``: the default is unchanged
+        for tau >= 0.6; below, the walls are no longer exactly half-way. Not
+        limited for two-phase flow.
     smagorinsky : float
         Smagorinsky constant Cs of the LES model (typically 0.1 - 0.2, filter
         width one cell); the relaxation time becomes local. 0 (default) = off.
@@ -532,7 +538,8 @@ class Solver:
         (docs/user-guide/grid-refinement.md lists them).
     block_size : int, optional
         Only with ``refine``: cells per block edge, 16 (default), 32 or 64;
-        ``shape`` must be a multiple of it.
+        ``shape`` must be a multiple of it. A build from source has 32 and
+        64 only if configured with ``-DLATTIFLOW_BLOCK_SIZES="16;32;64"``.
     """
 
     def __new__(cls, shape=None, lattice=None, tau=0.6, device="auto", precision="double",
@@ -653,9 +660,10 @@ class Solver:
               "zero_gradient" (Neumann outlet, du/dn = 0; only without a
               streamwise pressure gradient, e.g. free-slip sides: behind
               no-slip walls use "pressure" or "outflow") or
-              "pressure_extrapolated" (as "pressure", for a relaxation time
-              close to 1/2, where "pressure" becomes unstable; ``density``
-              holds half a cell behind the face).
+              "pressure_extrapolated" (as "pressure", but stable for a
+              relaxation time close to 1/2; ``density`` holds half a cell
+              behind the face; the usual choice, not for the adjoint and
+              :meth:`set_brinkman`, which need "pressure").
               Guide: docs/boundaries/boundary-guide.md.
         velocity: one vector, or for an inlet a cell profile: an array of
               shape ``(dim, *shape)`` or a function ``f(x, y[, z])`` of the
@@ -895,7 +903,7 @@ class Solver:
 
     # ---- scalars and buoyancy ---------------------------------------------
     def add_scalar(self, diffusivity: float, expansion: float = 0.0,
-                   reference: float = 0.0) -> int:
+                   reference: float = 0.0, scheme: str = "lattice") -> int:
         """Add a scalar (temperature, salinity, concentration, dye) carried by
         the flow: dC/dt + u.grad C = D lap C, on D2Q5 (2D) / D3Q7 (3D).
         Returns its index (0, 1, ...; at most 4 scalars). Starts at 0
@@ -906,8 +914,33 @@ class Solver:
         the flow feels the force ``-gravity * expansion * (C - reference)``:
         expansion > 0 for temperature (warm fluid rises), < 0 for salinity.
         0 (default) keeps the scalar passive.
+
+        scheme: ``"lattice"`` (default) or ``"weno5"``. ``"weno5"`` stores one
+        value C per cell and updates it by finite volumes,
+        ``d(rho C)/dt = Q - sum_faces (J C_f - D dC/dn)``, with ``J`` the mass
+        that the lattice links carry through a face and ``C_f`` the
+        fifth-order WENO-Z value from the upwind side; SSP-RK3 advances it once
+        every m flow steps, m = floor(0.5 / sum of the largest |rho u| per
+        axis), at least 1 and at most 16, 1 / (4 dim diffusivity) and the
+        steps left in :meth:`run`; the flow feels its buoyancy at the middle
+        of that window. A constant stays constant to round-off. Use it for sharp scalars of very low diffusivity that the
+        grid does not resolve (cell Peclet number >> 1, e.g. salt beside heat):
+        the lattice scalar oscillates there. Where the grid resolves the
+        scalar it is not more accurate than ``"lattice"``. It needs
+        ``diffusivity <= 1 / (4 dim)``. Walls, resting bodies, inlets with a
+        fixed ``scalar`` value, outlets and sponge layers work; at an outlet
+        backflow carries the value of the last cell. :meth:`run` raises for
+        immersed (IBM) bodies, porous zones, the adjoint and Flux / Robin
+        scalar boundaries. It has no populations and cannot be checkpointed.
+        Guide: docs/scalar-porous-guide.md.
         """
-        i = self._c.add_scalar(float(diffusivity))
+        if scheme not in ("lattice", "weno5"):
+            raise ValueError(f"scheme must be 'lattice' or 'weno5', got {scheme!r}")
+        if scheme == "lattice":
+            i = self._c.add_scalar(float(diffusivity))
+        else:
+            i = self._c.add_scalar(float(diffusivity), scheme)
+            self._weno_scalars = {*getattr(self, "_weno_scalars", ()), i}  # for lf.check
         if expansion != 0.0:
             if self.dim == 3:
                 _experimental("Buoyant convection in 3D")
@@ -940,7 +973,7 @@ class Solver:
         return self._c.scalar(int(i)).reshape(self.shape)
 
     def total_scalar(self, i: int = 0) -> float:
-        """Sum of scalar ``i`` over the fluid cells."""
+        """Sum of scalar ``i`` over the fluid cells; of rho C with ``scheme="weno5"``."""
         return self._c.total_scalar(int(i))
 
     def set_scalar_diffusivity(self, i: int, diffusivity: float) -> None:
@@ -1207,7 +1240,9 @@ class Solver:
         initial condition: the run continues exactly as it would have (bit for
         bit on the same build and device). Raises ``RuntimeError`` that names
         what differs if the file does not fit the solver (lattice, grid size,
-        precision, ...). The file holds raw numbers in the solver's precision."""
+        precision, ...). The file holds raw numbers in the solver's precision.
+        If it holds no running averages, those of this solver keep their
+        settings and start again from zero samples."""
         _load_checkpoint(self, path)
 
     # ---- adjoint and design sensitivities (docs/algorithms/adjoint.md) ------
@@ -2019,13 +2054,13 @@ class RefinedSolver:
 
     block_size: cells per block edge, 16 (default), 32 or 64. Larger blocks
         have less halo overhead per cell but refine in coarser pieces; the
-        level-0 shape must be a multiple of it.
+        level-0 shape must be a multiple of it. A build from source has 32
+        and 64 only if configured with
+        ``-DLATTIFLOW_BLOCK_SIZES="16;32;64"``.
 
     collision, trt_lambda, smagorinsky, hrr_sigma: as for :class:`Solver`,
-        on every level. With more than one level TRT / MRT use
-        ``min(trt_lambda, s (1/10 + 20 s))`` with ``s = tau_L - 1/2`` on level
-        L. The default 3/16 is unchanged for tau >= 0.6; below, the smaller
-        value keeps flows through a level interface stable. The Smagorinsky
+        on every level. The limit of Lambda uses the relaxation time of the
+        level: ``min(trt_lambda, s (1/10 + 20 s))`` with ``s = tau_L - 1/2``. The Smagorinsky
         filter width is the local cell size (docs/methods.md section 14).
 
     2D: D2Q9; 3D: D3Q19 (default) or D3Q27, with ``geometry(x, y, z)``.
@@ -2932,11 +2967,23 @@ class RefinedSolver:
     # ---- scalars and buoyancy (as in Solver) --------------------------------
     @_setup()
     def add_scalar(self, diffusivity: float, expansion: float = 0.0,
-                   reference: float = 0.0) -> int:
+                   reference: float = 0.0, scheme: str = "lattice") -> int:
         """Add a scalar carried by the flow on every level (see
         :meth:`Solver.add_scalar`); diffusivity in level-0 lattice units.
-        Returns its index. Before or after :meth:`build`."""
-        i = self._c.add_scalar(float(diffusivity))
+        Returns its index. Before or after :meth:`build`.
+
+        ``scheme="weno5"``: finite volumes with one value per cell, for sharp
+        scalars of low diffusivity, advanced once every 1, 2 or 4 flow steps of
+        a level. A constant stays constant to round-off across the level edges.
+        It needs a diffusivity of at most ``1 / (4 dim 2**L)``,
+        L the finest level. Walls, resting bodies, inlets with a fixed value,
+        outlets and sponge layers work; :meth:`run` refuses immersed (IBM)
+        bodies, porous zones and Flux / Robin scalar boundaries."""
+        if scheme not in ("lattice", "weno5"):
+            raise ValueError(f"scheme must be 'lattice' or 'weno5', got {scheme!r}")
+        i = self._c.add_scalar(float(diffusivity), scheme)
+        if scheme == "weno5":
+            self._weno_scalars = {*getattr(self, "_weno_scalars", ()), i}  # for lf.check
         if expansion != 0.0:
             if self.dim == 3:
                 _experimental("Buoyant convection in 3D")
@@ -2999,7 +3046,8 @@ class RefinedSolver:
         return self._c.scalar(level, int(i)).reshape(shape)
 
     def total_scalar(self, i: int = 0) -> float:
-        """Integral of scalar ``i`` over the fluid, in level-0 cell volumes."""
+        """Integral of scalar ``i`` over the fluid, in level-0 cell volumes; of rho C
+        with ``scheme="weno5"``."""
         self._ready()
         return self._c.total_scalar(int(i))
 

@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <locale>
@@ -146,7 +147,12 @@ void write_atomically(const std::string& path, const std::string& header,
       f.write(a.bytes.data(), std::streamsize(a.bytes.size()));
     }
     f << footer;
-    if (!f) throw std::runtime_error("lattiflow::write_vtk: error while writing '" + tmp + "'");
+    f.close();  // the last flush can fail too
+    if (!f) {
+      std::error_code ignored;
+      fs::remove(tmp, ignored);
+      throw std::runtime_error("lattiflow::write_vtk: error while writing '" + path + "' (disk full?)");
+    }
   }
   fs::rename(tmp, path);
 }
@@ -274,6 +280,22 @@ std::vector<Array> collect_level(const RefinedSolver& solver, int L, const Level
   return arrays;
 }
 
+// Rank 0 writes; an error there is an error on every rank, so that none waits for
+// the others at the next exchange.
+template <class Write>
+void on_rank_0(const Solver& solver, const Write& write) {
+  std::exception_ptr error;
+  if (solver.mpi_rank() == 0) try {
+      write();
+    } catch (...) {
+      error = std::current_exception();
+    }
+  const bool ok = solver.mpi_all_ok(!error);
+  if (error) std::rethrow_exception(error);
+  if (!ok)
+    throw std::runtime_error("lattiflow::write_vtk: failed on rank 0 (see its message)");
+}
+
 }  // namespace
 
 std::string write_vtk(const Solver& solver, const std::string& path_in, const VtkOptions& opt,
@@ -283,11 +305,12 @@ std::string write_vtk(const Solver& solver, const std::string& path_in, const Vt
   // With MPI every rank gathers the global fields (collective); rank 0 writes.
   const std::vector<Array> arrays =
       opt.single_precision ? collect<float>(solver, opt) : collect<double>(solver, opt);
-  if (solver.mpi_rank() != 0) return path;
-  ensure_parent(path);
-  const auto [nx, ny, nz] = solver.shape();
-  write_image(path, arrays, {0, nx - 1, 0, ny - 1, 0, nz - 1}, opt.origin, opt.spacing, time,
-              solver.time_step(), false);
+  on_rank_0(solver, [&] {
+    ensure_parent(path);
+    const std::array<int, 3> n = solver.shape();
+    write_image(path, arrays, {0, n[0] - 1, 0, n[1] - 1, 0, n[2] - 1}, opt.origin, opt.spacing,
+                time, solver.time_step(), false);
+  });
   return path;
 }
 
@@ -323,13 +346,7 @@ std::string write_vtk(const RefinedSolver& solver, const std::string& path_in,
       << (stem.filename() / name).generic_string() << "\"/>\n";
   }
   m << "  </vtkMultiBlockDataSet>\n</VTKFile>\n";
-  const std::string tmp = path + ".tmp";
-  {
-    std::ofstream f(tmp, std::ios::trunc);
-    if (!f) throw std::runtime_error("lattiflow::write_vtk: cannot write '" + tmp + "'");
-    f << m.str();
-  }
-  fs::rename(tmp, path);
+  write_atomically(path, m.str(), {}, "");
   return path;
 }
 
@@ -345,7 +362,8 @@ std::string VtkSeries::write(const Solver& solver) {
   std::snprintf(step, sizeof step, "_%06lld", solver.time_step());
   const double t = double(solver.time_step()) * dt_;
   const std::string file = write_vtk(solver, prefix_ + step + ".vti", options_, t);
-  return solver.mpi_rank() == 0 ? add(file, t) : file;  // MPI: rank 0 keeps the .pvd
+  on_rank_0(solver, [&] { add(file, t); });  // MPI: rank 0 keeps the .pvd
+  return file;
 }
 
 std::string VtkSeries::write(const RefinedSolver& solver) {
@@ -371,13 +389,7 @@ std::string VtkSeries::add(const std::string& file, double t) {
     p << "    <DataSet timestep=\"" << time << "\" group=\"\" part=\"0\" file=\"" << entry
       << "\"/>\n";
   p << "  </Collection>\n</VTKFile>\n";
-  const std::string tmp = pvd_path_ + ".tmp";
-  {
-    std::ofstream f(tmp, std::ios::trunc);
-    if (!f) throw std::runtime_error("lattiflow::VtkSeries: cannot write '" + tmp + "'");
-    f << p.str();
-  }
-  fs::rename(tmp, pvd_path_);
+  write_atomically(pvd_path_, p.str(), {}, "");
   return file;
 }
 

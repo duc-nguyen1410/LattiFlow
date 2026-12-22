@@ -66,7 +66,9 @@ enum class Precision { Double, Single };
 //   BGK: single relaxation time (default).
 //   TRT: two relaxation times; the odd rate follows from trt_lambda. With
 //        Lambda = 3/16 bounce-back walls sit exactly half-way for every tau
-//        (Poiseuille), instead of moving with tau as in BGK.
+//        >= 0.6 (Poiseuille), instead of moving with tau as in BGK. For
+//        stability Lambda is at most s (1/10 + 20 s), s = tau - 1/2, which is
+//        below 3/16 for tau < 0.6 (not for two-phase flow).
 //   MRT: multiple relaxation times in moment space, D2Q9 (Lallemand & Luo
 //        2000) and D3Q19 (d'Humieres et al. 2002) only. Odd moments relax
 //        like TRT (trt_lambda), the other non-hydrodynamic moments at fixed
@@ -88,7 +90,7 @@ struct Config {
   int nz = 1;                    // ignored (forced to 1) for 2D lattices
   double tau = 0.6;              // relaxation time (shear viscosity), must be > 0.5
   Collision collision = Collision::BGK;
-  double trt_lambda = 3.0 / 16.0;  // TRT / MRT magic parameter Lambda, > 0
+  double trt_lambda = 3.0 / 16.0;  // TRT / MRT magic parameter Lambda, > 0 (bounded near tau = 1/2, see TRT)
   // Smagorinsky constant Cs of the LES model (typically 0.1 - 0.2; filter
   // width = one cell). The relaxation time becomes local, from the
   // non-equilibrium stress. 0 = off (no LES).
@@ -145,6 +147,20 @@ enum class BoundaryType {
 
 // Most scalars one solver can carry (e.g. temperature + salinity).
 inline constexpr int kMaxScalars = 4;
+
+// How a scalar is advanced (Solver::add_scalar(diffusivity, scheme)).
+enum class ScalarScheme {
+  // D2Q5 / D3Q7 populations updated inside the flow step (the default).
+  Lattice,
+  // Finite volumes: one value per cell, face fluxes with fifth-order WENO-Z
+  // reconstruction from the upwind side, central diffusion, SSP-RK3 once
+  // every m flow steps (m from the largest mass flux, at most 16). For sharp,
+  // under-resolved scalars of very low diffusivity (high cell Peclet number);
+  // not more accurate than Lattice where the grid resolves the scalar.
+  // Not with MPI; run() refuses immersed bodies, porous zones, Flux and Robin
+  // scalar boundaries (docs/algorithms/weno_scalar.md).
+  Weno5,
+};
 
 // What a boundary does to a scalar (see Solver::add_scalar).
 enum class ScalarBC {
@@ -313,6 +329,10 @@ bool is_initialized();
 /// Number of CPU threads the backend runs with (0 before initialize()).
 int num_threads();
 bool gpu_available();  // true if a GPU backend (CUDA/HIP/SYCL) was compiled in
+// True if this build has the solvers in single precision too (CMake option
+// LATTIFLOW_SINGLE_PRECISION, default OFF); without them make_solver() and
+// make_refined_solver() throw std::runtime_error for Precision::Single.
+bool single_precision_available();
 
 // A view of an array in the solver's memory (GPU or host), no copy: what
 // Solver::device_populations() etc. return. Element (i0, i1, ...) is at
@@ -584,12 +604,21 @@ class Solver {
   // the functions below and by Boundary::scalar_bc[s] / scalar_value[s].
   // Initial value 0. Passive unless set_buoyancy() is called.
   virtual int add_scalar(double diffusivity) = 0;
+  // The same with a choice of scheme (ScalarScheme above); Lattice is
+  // add_scalar(diffusivity). Both kinds share one index space and the
+  // functions below. A Weno5 scalar needs diffusivity <= 1 / (4 dim) and has
+  // no populations (populations(s) and checkpoints refuse it).
+  virtual int add_scalar(double diffusivity, ScalarScheme scheme) {
+    if (scheme == ScalarScheme::Lattice) return add_scalar(diffusivity);
+    throw std::logic_error("lattiflow::add_scalar: ScalarScheme::Weno5 needs the regular Solver "
+                           "on one device (not with MPI)");
+  }
   virtual int num_scalars() const = 0;
   virtual double scalar_diffusivity(int s = 0) const = 0;
   virtual void set_scalar_uniform(double value, int s = 0) = 0;
   virtual void set_scalar(const std::vector<double>& values, int s = 0) = 0;  // (nx, ny, nz)
   virtual std::vector<double> scalar(int s = 0) const = 0;                   // (nx, ny, nz)
-  virtual double total_scalar(int s = 0) const = 0;  // sum over fluid cells
+  virtual double total_scalar(int s = 0) const = 0;  // sum over fluid cells (Weno5: of rho C)
   // Source term of scalar s (ScalarSource above); a default ScalarSource
   // removes it. Second order in time: the collision uses C = sum_i h_i + Q/2
   // (docs/algorithms/scalar.md). The value does not jump when the source
@@ -722,6 +751,8 @@ class Solver {
   // without MPI).
   virtual int mpi_rank() const { return 0; }
   virtual int mpi_size() const { return 1; }
+  // True if `ok` is true on every rank (collective).
+  virtual bool mpi_all_ok(bool ok) const { return ok; }
 
   // ---- post-processing: derivatives (docs/algorithms/derivatives.md) -------
   // Computed on the device. Second-order central differences in the fluid,

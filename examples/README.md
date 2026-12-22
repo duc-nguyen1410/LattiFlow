@@ -71,10 +71,10 @@ made for a GPU. "Check" is the number the script prints next to a reference.
 | **Refined grids** | | | | |
 | Static refinement, 2 to 4 levels | [cylinder_refined.py](cylinder_refined.py) | `Solver`, `RefinedSolver` | 50 s | refined against uniform grid: wake velocity, Strouhal number |
 | Immersed body on a refined grid | [cylinder_refined_ibm.py](cylinder_refined_ibm.py) | `RefinedSolver` | 55 s | as above |
-| Refined grid in your own units: `Simulation(..., refine=...)` | [cylinder_refined_si.py](cylinder_refined_si.py) | `Simulation`, dimensionless | 20 s | drag coefficient 2.057 and Strouhal number 0.240 (printed; uniform grids in the [guide](../docs/user-guide/grid-refinement.md)) |
+| Refined grid in your own units: `Simulation(..., refine=...)` | [cylinder_refined_si.py](cylinder_refined_si.py) | `Simulation`, dimensionless | 20 s | drag coefficient 2.058 and Strouhal number 0.239 (printed; uniform grids in the [guide](../docs/user-guide/grid-refinement.md)) |
 | **Turbulence and collision models** | | | | |
 | TRT collision | [channel_physical.py](channel_physical.py), [adjoint_bend.py](adjoint_bend.py) | | | |
-| BGK, MRT, LES and HRR at a high Reynolds number | [taylor_green_turbulence.py](taylor_green_turbulence.py) | `Simulation`, dimensionless | 25 s | BGK and MRT stop at t = 6.3 and 2.4; energy left with LES and HRR 0.196 and 0.301 (stable, not exact) |
+| BGK, MRT, LES and HRR at a high Reynolds number | [taylor_green_turbulence.py](taylor_green_turbulence.py) | `Simulation`, dimensionless | 25 s | BGK stops at t = 6.3; energy left with MRT, LES and HRR 0.221, 0.196 and 0.301 (stable, not exact) |
 | **Post-processing and statistics** | | | | |
 | Time series, energy budget, spectra, PDFs, averages, vortex criteria | [statistics.py](statistics.py) | `Solver` | 5 s | energy budget dE/dt = -ε |
 | Strouhal number, vorticity plots | [cylinder.py](cylinder.py) | `Simulation` | 4 min | |

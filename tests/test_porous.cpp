@@ -22,6 +22,7 @@
 
 #include "lattiflow/lattiflow.hpp"
 #include "lattiflow/refined.hpp"
+#include "precisions.hpp"
 
 #include "worst.hpp"
 
@@ -259,7 +260,7 @@ int main(int argc, char** argv) {
   std::vector<Device> devices{Device::CPU};
   if (lattiflow::gpu_available()) devices.push_back(Device::GPU);
   for (auto l : {Lattice::D2Q9, Lattice::D3Q19, Lattice::D3Q27})
-    for (auto p : {Precision::Double, Precision::Single})
+    for (auto p : precisions())
       for (auto d : devices)
         for (bool f : {false, true}) uniform_medium(l, d, p, f);
   const Device fast = devices.back();

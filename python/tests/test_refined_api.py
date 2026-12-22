@@ -261,3 +261,11 @@ def test_scalar_flux_and_robin_walls_on_a_refined_grid(bc, layout):
     # error / (C(Y0) - C1), measured: flux 3.8e-10 (the slowest mode has decayed to
     # that after 10 H^2 / D steps), Robin 3.4e-14
     assert slab_error(bc, layout) < {"flux": 2e-9, "robin": 3e-13}[bc]
+
+
+# ---- a build without the 3D refined solver (-DLATTIFLOW_REFINED_3D=OFF) ----------------
+@pytest.mark.skipif(getattr(lattiflow._core, "refined_3d_available", lambda: True)(),
+                    reason="this build has the 3D refined solver")
+def test_refined_3d_off_names_the_option():
+    with pytest.raises(RuntimeError, match="-DLATTIFLOW_REFINED_3D=OFF"):
+        lattiflow.RefinedSolver((32, 32, 32), tau=0.8, device="cpu").build()

@@ -99,7 +99,8 @@ alone would carry. Notebook N04.
 next, or from one cell to the next. It comes from the lattice, not from the
 fluid. [Pitfalls](pitfalls.md#8-odd-even-patterns).
 
-**Outlet.** The face where the flow leaves. `"pressure"` fixes the pressure,
+**Outlet.** The face where the flow leaves. `"pressure_extrapolated"`
+and `"pressure"` fix the pressure (the first is also stable for $\tau$ close to ½),
 `"outflow"` lets things pass and reflects less sound.
 [Outflow guide](../boundaries/outflow-guide.md).
 
@@ -143,7 +144,7 @@ neighbouring cell it points to.
 $f D/U$. Notebook N03.
 
 **TRT.** Two-relaxation-time collision. With its default setting a straight
-bounce-back wall stays half-way between the cells for every $\tau$.
+bounce-back wall stays half-way between the cells for every $\tau \ge 0.6$.
 [Collision operators, section 3](../collision-guide.md#3-trt).
 
 **Weakly compressible.** The density varies a little, so that pressure can

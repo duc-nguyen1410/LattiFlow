@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "lattiflow/lattiflow.hpp"
+#include "precisions.hpp"
 
 #include "worst.hpp"
 
@@ -213,10 +214,10 @@ int main(int argc, char** argv) {
   if (lattiflow::gpu_available()) devices.push_back(Device::GPU);
 
   for (auto l : {Lattice::D2Q9, Lattice::D3Q19, Lattice::D3Q27})
-    for (auto p : {Precision::Double, Precision::Single})
+    for (auto p : precisions())
       for (auto d : devices) sine_mode(l, p, d, 0.0);
   for (auto l : {Lattice::D2Q9, Lattice::D3Q19})
-    for (auto p : {Precision::Double, Precision::Single})
+    for (auto p : precisions())
       for (auto d : devices) sine_mode(l, p, d, 0.05);
   for (auto l : {Lattice::D2Q9, Lattice::D3Q19})
     for (auto d : devices) conduction(l, d);

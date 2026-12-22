@@ -93,14 +93,16 @@ def test_memory_and_cell_updates():
     sim.add_scalar(0.1)
     report = lattiflow.check(sim)
     f, = found(report, "memory")
-    assert f.level == "note" and f.value == sim.memory_bytes and "single" in f.fix
+    single = lattiflow._core.single_precision_available()
+    assert f.level == "note" and f.value == sim.memory_bytes and ("single" in f.fix) == single
     assert f"on the cpu ({lattiflow._core.num_threads()} threads)" in f.message
     assert f.value > 2 * 32 * 16 * 9 * 8             # more than the populations: the scalar
     assert found(report, "updates") == []            # only with steps
     f, = found(lattiflow.check(sim, steps=1000), "updates")
     assert f.level == "note" and f.value == 1000 * 32 * 16
-    f, = found(lattiflow.check(channel(precision="single")), "memory")
-    assert f.fix == ""
+    if single:
+        f, = found(lattiflow.check(channel(precision="single")), "memory")
+        assert f.fix == ""
 
 
 def test_grid():
@@ -211,3 +213,31 @@ def test_scalar_diffusivity_on_a_refined_grid():
     f, = found(lattiflow.check(sim), "scalar")
     assert f.level == "note" and f.value == pytest.approx(0.14)
     assert "tau_s = 1.34 on the finest level (1)" in f.message and "above 0.117" in f.message
+
+
+def test_weno_scalar_has_no_relaxation_time():
+    sim = channel((32, 16), tau=0.6)
+    sim.add_scalar(1e-5, scheme="weno5")
+    assert levels(lattiflow.check(sim), "scalar") == []
+    sim.add_scalar(1e-5)                             # a lattice scalar beside it
+    assert levels(lattiflow.check(sim), "scalar") == ["warning"]
+
+
+@pytest.mark.parametrize("kind, tau, expected", [
+    ("pressure", 0.512, ["warning"]), ("outlet", 0.512, ["warning"]), ("pressure", 0.55, []),
+    ("pressure_extrapolated", 0.512, []), ("outflow", 0.512, [])])
+def test_pressure_outlet_near_tau_half(kind, tau, expected):
+    """Known issue 23."""
+    def face(sim):
+        inlet, outlet = sim.add_boundary("velocity", (0.05, 0)), sim.add_boundary(kind)
+        ids = np.zeros(sim.shape, np.uint8)
+        ids[0], ids[-1] = inlet, outlet
+        return ids
+
+    sim = lattiflow.Solver((32, 32), tau=tau, device="cpu")
+    sim.geometry = face(sim)
+    assert levels(lattiflow.check(sim), "outlet") == expected
+    fine = lattiflow.RefinedSolver((32, 32), tau=tau, device="cpu")
+    ids = face(fine)
+    fine.build(geometry=lambda x, y: ids[x.astype(int), y.astype(int)])
+    assert levels(lattiflow.check(fine), "outlet") == expected

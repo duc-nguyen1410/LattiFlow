@@ -184,9 +184,10 @@ struct StoreMoments {
     raw_moments<S, Real>(gp, m);
     Real cm[kMaxScalars], J[kMaxScalars][3];  // m = sum_i h_i and the flux of every scalar
     for (int s = 0; s < sc.n; ++s) {
+      cm[s] = J[s][0] = J[s][1] = J[s][2] = 0;
+      if (sc.h_in[s].data() == nullptr) continue;  // finite volumes (refined_weno.hpp)
       Real kk[SS::Q];
       cm[s] = pull_scalar<SS, B, Real>(sc.h_in[s], flags, table, nbr, s, x, y, z, b, kk);
-      for (int a = 0; a < 3; ++a) J[s][a] = 0;
       for (int i = 0; i < SS::Q; ++i) {
         J[s][0] += kk[i] * Real(SS::cx(i));
         J[s][1] += kk[i] * Real(SS::cy(i));
@@ -208,7 +209,8 @@ struct StoreMoments {
     for (int a = 0; a < 3; ++a) Fb[a] = sc.buoy.f0[a];
     for (int s = 0; s < sc.n; ++s) {
       Real c = cm[s], Q;
-      if (src.scalar.on[s]) src.scalar.solve(s, p, b, 0, ru[0], ru[1], ru[2], cm[s], c, Q);
+      if (src.scalar.on[s] && sc.h_in[s].data() != nullptr)
+        src.scalar.solve(s, p, b, 0, ru[0], ru[1], ru[2], cm[s], c, Q);
       if (s < sc.n_buoyant)
         for (int a = 0; a < 3; ++a) Fb[a] += sc.buoy.b[s][a] * c;
       if (only >= 0 && s != only) continue;
@@ -275,6 +277,7 @@ struct StoreMoments {
     raw_moments<S, Real>(gp, m);
     for (int j = 0; j < K; ++j) out(k, j) = m[j];
     for (int s = 0; s < sc.n; ++s) {
+      if (sc.h_in[s].data() == nullptr) continue;  // finite volumes (refined_weno.hpp)
       Real kk[SS::Q];
       const Real c = pull_scalar<SS, B, Real>(sc.h_in[s], flags, table, nbr, s, x, y, z, b, kk);
       Real J[3] = {0, 0, 0};

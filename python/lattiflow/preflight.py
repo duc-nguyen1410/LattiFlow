@@ -41,6 +41,8 @@ TAU_S_WARN, TAU_S_NOTE = 0.51, 0.55
 TAU_S_NOTE_LARGE, TAU_S_LARGE = 1.2, 1.75
 #: fluid cells across a non-periodic axis: a note below ``MIN_CELLS``
 MIN_CELLS = 8
+# A "pressure" outlet failed at tau = 0.524 and below (docs/known-issues.md, issue 23), not at 0.55.
+TAU_OUTLET = 0.53
 
 
 class Finding(NamedTuple):
@@ -84,13 +86,16 @@ def check(sim, steps: int | None = None, show: bool = False) -> Report:
       note (BGK walls move with tau); above 2 (the limit of
       :meth:`Units.check`): a warning. A :class:`RefinedSolver` is checked
       with the smallest tau (level 0) and the largest (finest level).
+    - ``outlet``: a ``"pressure"`` boundary with tau (level 0) below 0.53: a
+      warning, a cell-to-cell oscillation can grow there.
     - ``mach``: largest speed of the current velocity field divided by
       ``c_s = 1/sqrt(3)``. Boundary cells hold their boundary velocity once
       the geometry is set, so inlets and moving walls count. Above 0.3
       (speed 0.173): a warning; above 0.1 (speed 0.058): a note. Skipped for a
       :class:`RefinedSolver` before ``build()``.
     - ``scalar``: for each scalar, its lattice diffusivity D
-      (``scalar_diffusivity(i)``) through the relaxation time of the scalar,
+      (``scalar_diffusivity(i)``) through the relaxation time of the scalar
+      (not for ``scheme="weno5"``, which has none),
       ``tau_s = 1/2 + D / c_s^2`` with c_s^2 = 1/3 in 2D and 1/4 in 3D.
       ``tau_s`` above 1.2 (D above 0.233 in 2D, 0.175 in 3D): a note, a wave
       of 32 cells diffuses more than 1 % too slowly; above 1.75 (D above
@@ -157,6 +162,14 @@ def check(sim, steps: int | None = None, show: bool = False) -> Report:
             "lower the lattice velocity or use fewer cells (both lower tau); collision='trt' "
             "keeps the walls in place")
 
+    # ---- pressure outlet ----
+    if tau < TAU_OUTLET and {"pressure", "outlet"} & set(sim._kinds.values()):
+        add("warning", "outlet", tau,
+            f"a \"pressure\" boundary with tau = {tau:.5g}, below {TAU_OUTLET}: a cell-to-cell "
+            "oscillation can grow there until the run fails",
+            "use \"pressure_extrapolated\" or \"outflow\"; the adjoint and set_brinkman() need "
+            "\"pressure\": raise tau (more cells or a higher lattice velocity)")
+
     # ---- Mach number ----
     if built:
         u = sim.velocity()
@@ -175,6 +188,8 @@ def check(sim, steps: int | None = None, show: bool = False) -> Report:
     cs2 = 1.0 / 3.0 if sim.dim == 2 else 0.25  # D2Q5, D3Q7 (detail/stencils.hpp)
     finest = max(sim.num_levels - 1, 0) if refined else 0
     for i in range(sim.num_scalars):
+        if i in getattr(sim, "_weno_scalars", ()):  # finite volumes: no relaxation time
+            continue
         d = sim.scalar_diffusivity(i)
         ts, ts_max = 0.5 + d / cs2, 0.5 + 2 ** finest * d / cs2
         on_finest = f" on the finest level ({finest})" if finest else ""
@@ -208,7 +223,8 @@ def check(sim, steps: int | None = None, show: bool = False) -> Report:
         add("note", "memory", b,
             f"the solver holds {b} bytes ({b / 2**20:.1f} MiB) on the {where} "
             f"({sim.lattice}, {sim.precision} precision, {sim.num_scalars} scalar(s))",
-            "precision='single' halves it" if sim.precision == "double" else "")
+            "precision='single' halves it" if sim.precision == "double"
+            and _core.single_precision_available() else "")
 
     # ---- cell updates ----
     if steps is not None and built:

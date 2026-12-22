@@ -34,6 +34,7 @@
 #include <vector>
 
 #include "lattiflow/lattiflow.hpp"
+#include "precisions.hpp"
 
 #include "worst.hpp"
 
@@ -787,7 +788,7 @@ int main(int argc, char** argv) {
   if (lattiflow::gpu_available()) devices.push_back(Device::GPU);
 
   for (auto lattice : {Lattice::D2Q9, Lattice::D3Q19, Lattice::D3Q27})
-    for (auto precision : {Precision::Double, Precision::Single})
+    for (auto precision : precisions())
       for (auto device : devices) poiseuille(lattice, precision, device);
   for (auto device : devices) couette(device);
   for (auto device : devices) couette_stratified(device);
@@ -798,7 +799,7 @@ int main(int argc, char** argv) {
   outflow_pulse();
 
   for (auto lattice : {Lattice::D2Q9, Lattice::D3Q19, Lattice::D3Q27})
-    for (auto precision : {Precision::Double, Precision::Single})
+    for (auto precision : precisions())
       for (auto device : devices) free_slip(lattice, precision, device);
   for (auto lattice : {Lattice::D2Q9, Lattice::D3Q19})
     for (auto collision : {lattiflow::Collision::BGK, lattiflow::Collision::TRT})
@@ -815,7 +816,7 @@ int main(int argc, char** argv) {
     outlet_low_tau(device, BoundaryType::PressureExtrapolated);
   }
   for (auto lattice : {Lattice::D2Q9, Lattice::D3Q19})
-    for (auto precision : {Precision::Double, Precision::Single})
+    for (auto precision : precisions())
       for (auto device : devices) scalar_flux_robin(lattice, precision, device);
 
   std::printf(failures ? "\n%d check(s) FAILED\n" : "\nall checks passed\n", failures);

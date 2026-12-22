@@ -9,8 +9,7 @@ and the precision are chosen at run time:
 import lattiflow as lf
 
 sim = lf.Solver((256, 256, 128), tau=0.6,
-                device="gpu",                 # "cpu", "gpu" or "auto"
-                precision="single")           # or "double" (default)
+                device="gpu")                 # "cpu", "gpu" or "auto"
 print(sim.backend, lf.gpu_available())
 ```
 

@@ -208,8 +208,10 @@ def test_wall_time_limit_stops_and_leaves_a_checkpoint(tmp_path):
 
 
 def unstable():
-    # single precision: the populations overflow some 60 steps after the start
-    s = lattiflow.Solver((32, 32), tau=0.5005, device="cpu", precision="single")
+    # the populations overflow soon after the start, in single precision after some 60 steps,
+    # in double precision after some 470: its largest number is much larger
+    single = lattiflow._core.single_precision_available()
+    s = lattiflow.Solver((32, 32), tau=0.5005, device="cpu", precision="single" if single else "double")
     x, y = np.indices(s.shape) * (2 * np.pi / 32)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")                  # the notice for a fast velocity
@@ -223,9 +225,9 @@ def test_blow_up_is_caught_and_names_the_step(tmp_path):
     while math.isfinite(ref.mass()):
         ref.run(1)
         bad += 1
-        assert bad < 400, "this set-up was meant to blow up"
+        assert bad < 1000, "this set-up was meant to blow up"
     first_check = -(-bad // 10) * 10
-    run = Runner(unstable(), stop_step=400, progress=None, check=EverySteps(10))
+    run = Runner(unstable(), stop_step=1000, progress=None, check=EverySteps(10))
     run.add_checkpointer(tmp_path / "state", EverySteps(10))
     with pytest.raises(FloatingPointError, match=rf"blown up.* at step {first_check} "
                                                  rf"\(it was finite at step {first_check - 10}\)"):
@@ -233,9 +235,9 @@ def test_blow_up_is_caught_and_names_the_step(tmp_path):
     # no checkpoint of the state that blew up
     assert run.checkpoints() and all(f"{first_check:08d}" not in p for p in run.checkpoints())
     # without the scheduled check the run still ends in the error, at the last step
-    with pytest.raises(FloatingPointError, match="at step 400"):
-        Runner(unstable(), stop_step=400, progress=None, check=EverySteps(10**6)).run()
-    assert Runner(unstable(), stop_step=400, progress=None, check=None).run().step == 400
+    with pytest.raises(FloatingPointError, match="at step 1000"):
+        Runner(unstable(), stop_step=1000, progress=None, check=EverySteps(10**6)).run()
+    assert Runner(unstable(), stop_step=1000, progress=None, check=None).run().step == 1000
 
 
 def test_progress_lines(capsys):
@@ -349,6 +351,12 @@ def test_checkpoint_rotation(tmp_path):
     assert names(one) == ["one_00000030.chk"]
     with pytest.raises(ValueError, match="keep"):
         one.add_checkpointer(tmp_path / "one", EverySteps(10), keep=0)
+
+
+def test_write_checkpoint_without_a_checkpointer():
+    run = Runner(channel(), stop_step=10, progress=None)
+    with pytest.raises(ValueError, match="add_checkpointer"):
+        run.write_checkpoint()
 
 
 def test_job_that_dies_while_writing_leaves_the_earlier_files(tmp_path):

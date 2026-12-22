@@ -30,6 +30,7 @@
 
 #include "lattiflow/lattiflow.hpp"
 #include "lattiflow/refined.hpp"
+#include "precisions.hpp"
 
 #include "worst.hpp"
 
@@ -220,12 +221,23 @@ void poiseuille(Device d) {
 }
 
 // ---------------------------------------------------------------------------
-// Block sizes 16, 32, 64: Couette flow in a 64 x 64 box, lower half refined
+// Block sizes of this build (16, 32, 64): Couette flow in a 64 x 64 box, lower half refined
 // ---------------------------------------------------------------------------
 void block_sizes(Device d) {
   constexpr int N = 64;
   constexpr double U = 0.01, tau = 1.0, nu = (tau - 0.5) / 3, h = N - 2.0;
+  const std::vector<int> built = lattiflow::refined_block_sizes();
   for (int bs : {16, 32, 64}) {
+    if (std::find(built.begin(), built.end(), bs) == built.end()) {
+      bool refused = false;
+      try {
+        lattiflow::make_refined_solver(config(d, Precision::Double, N, N, tau), bs);
+      } catch (const std::runtime_error& e) {
+        refused = std::string(e.what()).find("LATTIFLOW_BLOCK_SIZES") != std::string::npos;
+      }
+      check(refused, "block size %d is not in this build: the error names the option", bs);
+      continue;
+    }
     auto sim = lattiflow::make_refined_solver(config(d, Precision::Double, N, N, tau), bs);
     const CellId wall = sim->add_boundary({BoundaryType::Wall});
     const CellId lid = sim->add_boundary({BoundaryType::Wall, {U, 0.0, 0.0}});
@@ -783,7 +795,7 @@ int main(int argc, char** argv) {
   std::vector<Device> devices{Device::CPU};
   if (lattiflow::gpu_available()) devices.push_back(Device::GPU);
   for (auto d : devices)
-    for (auto p : {Precision::Double, Precision::Single}) matches_regular_solver(d, p);
+    for (auto p : precisions()) matches_regular_solver(d, p);
   const Device fast = devices.back();
   couette(fast);
   block_sizes(fast);

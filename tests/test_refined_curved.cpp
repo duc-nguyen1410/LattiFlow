@@ -24,6 +24,7 @@
 #include "lattiflow/geometry.hpp"
 #include "lattiflow/lattiflow.hpp"
 #include "lattiflow/refined.hpp"
+#include "precisions.hpp"
 
 #include "worst.hpp"
 
@@ -388,7 +389,7 @@ int main(int argc, char** argv) {
   const bool full = argc > 1 && std::string(argv[argc - 1]) == "--full";
   lattiflow::ScopeGuard kokkos(argc, argv);
   const Device fast = lattiflow::gpu_available() ? Device::GPU : Device::CPU;
-  for (Precision p : {Precision::Double, Precision::Single}) {
+  for (Precision p : precisions()) {
     matches_regular_2d(fast, p, 14.6, "cylinder in a channel");
     matches_regular_2d(fast, p, 2.7, "cylinder that cuts the bottom wall");
   }

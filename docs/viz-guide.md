@@ -19,7 +19,7 @@ from lattiflow import geometry, viz
 sim = lf.Solver((240, 80), tau=0.8)
 wall = sim.add_boundary("wall")
 inlet = sim.add_boundary("velocity", velocity=(0.01, 0.0))
-outlet = sim.add_boundary("pressure", density=1.0)
+outlet = sim.add_boundary("pressure_extrapolated", density=1.0)
 ids = geometry.channel(sim.shape, wall, inlet, outlet)
 ids[geometry.circle(sim.shape, (60, 40), 12)] = wall
 sim.geometry = ids

@@ -79,14 +79,29 @@ def test_refine_near_keeps_walls_off_interfaces():
 
 def test_block_size():
     assert lattiflow.RefinedSolver((64, 64), device="cpu").block_size == 16
+    with pytest.raises(ValueError, match="multiple of 16"):
+        lattiflow.RefinedSolver((64, 40), device="cpu")  # 40 not a multiple of 16
+    with pytest.raises(ValueError, match="16, 32 or 64"):
+        lattiflow.RefinedSolver((64, 64), device="cpu", block_size=24)  # not 16, 32 or 64
+
+
+BLOCK_SIZES = getattr(lattiflow._core, "refined_block_sizes", lambda: [16, 32, 64])()
+
+
+@pytest.mark.skipif(32 not in BLOCK_SIZES, reason="block size 32 is not in this build")
+def test_block_size_32():
     s = lattiflow.RefinedSolver((64, 64), device="cpu", block_size=32)
     s.build(refine=[((0, 0), (16, 16), 1)])
     assert s.block_size == 32
     assert sorted({size for _, _, size in s.blocks}) == [16.0, 32.0]  # 32 cells at levels 0, 1
     with pytest.raises(ValueError, match="multiple of 32"):
         lattiflow.RefinedSolver((64, 48), device="cpu", block_size=32)  # 48 not a multiple of 32
-    with pytest.raises(ValueError, match="16, 32 or 64"):
-        lattiflow.RefinedSolver((64, 64), device="cpu", block_size=24)  # not 16, 32 or 64
+
+
+@pytest.mark.skipif(32 in BLOCK_SIZES, reason="block size 32 is in this build")
+def test_block_size_not_built():
+    with pytest.raises(RuntimeError, match="LATTIFLOW_BLOCK_SIZES"):
+        lattiflow.RefinedSolver((64, 64), device="cpu", block_size=32)
 
 
 @pytest.mark.parametrize("lattice", ["D3Q19", "D3Q27"])

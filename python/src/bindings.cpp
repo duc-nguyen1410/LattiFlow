@@ -432,6 +432,13 @@ NB_MODULE(_core, m) {
     return mesh_arrays(lattiflow::sphere_mesh(c, r, subdivisions));
   });
   m.def("gpu_available", &lattiflow::gpu_available);
+  m.def("single_precision_available", &lattiflow::single_precision_available,
+        "False if this build has double precision only (CMake option LATTIFLOW_SINGLE_PRECISION).");
+  m.def("refined_block_sizes", &lattiflow::refined_block_sizes,
+        "The block sizes of RefinedSolver in this build (CMake option LATTIFLOW_BLOCK_SIZES).");
+  m.def("refined_3d_available", &lattiflow::refined_3d_available,
+        "False if this build was configured with -DLATTIFLOW_REFINED_3D=OFF: then a 3D "
+        "RefinedSolver (D3Q19, D3Q27) cannot be created.");
   m.def("sponge_ramp", [](std::array<int, 3> shape, std::array<double, 6> widths, double rate) {
     return to_numpy(lattiflow::sponge_ramp(shape, widths, rate));
   });
@@ -564,6 +571,12 @@ NB_MODULE(_core, m) {
            })
       // scalars and buoyancy
       .def("add_scalar", [](PySolver& p, double d) { return p.s().add_scalar(d); })
+      .def("add_scalar",
+           [](PySolver& p, double d, const std::string& scheme) {
+             if (scheme == "lattice") return p.s().add_scalar(d, lattiflow::ScalarScheme::Lattice);
+             if (scheme == "weno5") return p.s().add_scalar(d, lattiflow::ScalarScheme::Weno5);
+             throw std::invalid_argument("scheme must be 'lattice' or 'weno5', got '" + scheme + "'");
+           })
       .def_prop_ro("num_scalars", [](const PySolver& p) { return p.s().num_scalars(); })
       .def("scalar_diffusivity", [](const PySolver& p, int s) { return p.s().scalar_diffusivity(s); })
       .def("set_scalar_uniform",
@@ -1194,6 +1207,12 @@ NB_MODULE(_core, m) {
       .def("total_mass", [](const PyRefined& p) { return p.s().total_mass(); })
       // scalars and buoyancy
       .def("add_scalar", [](PyRefined& p, double d) { return p.s().add_scalar(d); })
+      .def("add_scalar",
+           [](PyRefined& p, double d, const std::string& scheme) {
+             if (scheme == "lattice") return p.s().add_scalar(d, lattiflow::ScalarScheme::Lattice);
+             if (scheme == "weno5") return p.s().add_scalar(d, lattiflow::ScalarScheme::Weno5);
+             throw std::invalid_argument("scheme must be 'lattice' or 'weno5', got '" + scheme + "'");
+           })
       .def_prop_ro("num_scalars", [](const PyRefined& p) { return p.s().num_scalars(); })
       .def("scalar_diffusivity",
            [](const PyRefined& p, int s) { return p.s().scalar_diffusivity(s); })

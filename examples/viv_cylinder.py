@@ -40,7 +40,7 @@ third of the run, and its largest value there) and the frequency ratio
 f / f_n of the motion; --out saves the time history, and --gif PATH an
 animation of the vorticity and the cylinder during the last 15 D / U of the
 run (50 frames; needs matplotlib and Pillow). The default (12 cells per diameter, 60 D / U) takes about 30 s on 8 CPU
-threads and prints A/D = 0.43 and f/f_n = 0.95. The finer and longer case is
+threads and prints A/D = 0.42 and f/f_n = 0.95. The finer and longer case is
 
     python examples/viv_cylinder.py --cells 24 --time 150 --device gpu --gif viv_cylinder.gif
 """
@@ -82,7 +82,7 @@ sim = lf.Simulation(
 for face in ("x-", "y-", "y+"):                             # top and bottom move with the free stream
     sim.set_boundary(face, "velocity", velocity=(1.0, 0.0))
 # the pressure outlet is unstable in the larger cells (docs/known-issues.md, 23)
-sim.set_boundary("x+", "outflow" if args.refine else "pressure")
+sim.set_boundary("x+", "outflow" if args.refine else "pressure_extrapolated")
 sim.set_velocity((1.0, 0.0))
 
 m = args.mstar * np.pi / 4                                  # mass per unit length

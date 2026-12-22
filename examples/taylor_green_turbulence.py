@@ -29,7 +29,7 @@ viscosity:
 
 Nothing drives the flow, so its kinetic energy can only fall. A run whose
 energy rises above the start is wrong; the script stops it and says so. bgk
-and mrt end like that, mrt first. les and hrr run to the end, but that makes
+ends like that. mrt, les and hrr run to the end, but that makes
 them stable, not exact: how fast the energy falls depends on the model and the grid, and a
 true solution at this Reynolds number needs a much finer grid.
 
@@ -39,8 +39,8 @@ animation of the vorticity of all models side by side. With 64 cells,
 
     python examples/taylor_green_turbulence.py --cells 64 --device gpu
 
-the energies at the end are 0.178 (les) and 0.193 (hrr) of the start;
-docs/collision/taylor_green_les.csv has 0.180 and 0.177 for the same case. The
+the energies at the end are 0.254 (mrt), 0.178 (les) and 0.193 (hrr) of the start;
+docs/collision/taylor_green_les.csv has 0.180 (les) and 0.177 (hrr) for the same case. The
 start there lies half a cell further: on so coarse a grid that is enough to
 change the last part of the run. The small waves of the energy at the start
 are sound, because the run starts with a uniform pressure.

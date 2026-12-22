@@ -47,7 +47,9 @@ python docs/ecs/check_jvp.py                       # JVP error against eps (Figu
 ```
 
 `build/release` is the directory that `bash scripts/build.sh` creates. If you
-built elsewhere, point `PYTHONPATH` there. The scripts use the GPU if there is
+built elsewhere, point `PYTHONPATH` there. `check_jvp.py` compares with single
+precision and needs a build with single precision (`-DLATTIFLOW_SINGLE_PRECISION=ON`, see
+[Installation](getting-started/installation.md)). The scripts use the GPU if there is
 one (with [CuPy](https://cupy.dev) installed the Krylov vectors stay on the
 GPU too). Times below are on an RTX 2000 Ada shared with other jobs.
 

@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "lattiflow/lattiflow.hpp"
+#include "precisions.hpp"
 
 #include "worst.hpp"
 
@@ -101,7 +102,7 @@ int main(int argc, char** argv) {
 
   for (auto lattice : {Lattice::D2Q9, Lattice::D3Q19, Lattice::D3Q27}) {
     std::map<std::pair<Precision, Device>, Result> res;
-    for (auto precision : {Precision::Double, Precision::Single}) {
+    for (auto precision : precisions()) {
       const bool sp = precision == Precision::Single;
       for (auto device : devices) {
         std::printf("%s %s on %s\n", lattiflow::to_string(lattice).c_str(),
@@ -119,9 +120,11 @@ int main(int argc, char** argv) {
               sp ? "CPU vs GPU max |du| %.2e (< 1e-7)" : "CPU vs GPU max |du| %.2e (< 1e-10)", d);
       }
     }
-    const double d =
-        max_diff(res[{Precision::Single, Device::CPU}].u, res[{Precision::Double, Device::CPU}].u);
-    check(d / U < 1e-4, "single vs double max |du|/U %.2e (< 1e-4)", d / U);
+    if (lattiflow::single_precision_available()) {
+      const double d = max_diff(res[{Precision::Single, Device::CPU}].u,
+                                res[{Precision::Double, Device::CPU}].u);
+      check(d / U < 1e-4, "single vs double max |du|/U %.2e (< 1e-4)", d / U);
+    }
   }
   {  // the default lattice follows the grid dimension
     lattiflow::Config c;

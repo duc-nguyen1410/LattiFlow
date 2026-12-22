@@ -47,7 +47,7 @@ from lattiflow import runner
 
 p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 p.add_argument("--device", default="auto")
-p.add_argument("--precision", default="single")
+p.add_argument("--precision", default="double")
 p.add_argument("--rayleigh", type=float, default=1e5)
 p.add_argument("--prandtl", type=float, default=0.71)
 p.add_argument("--cells", type=int, default=64, help="cells across the layer height")

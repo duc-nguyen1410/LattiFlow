@@ -42,6 +42,8 @@ environment (any MPI with `mpicxx` / `mpirun` works, e.g.
 
 ```bash
 source ~/miniforge3/etc/profile.d/conda.sh && conda activate LattiFlow
+unset CFLAGS CXXFLAGS CPPFLAGS            # conda's flags would replace the build's own
+cmake --preset mpi -DLATTIFLOW_SINGLE_PRECISION=ON   # the check "equality" has a case in single precision
 bash scripts/build.sh mpi --no-test       # preset "mpi": -DLATTIFLOW_ENABLE_MPI=ON, in build/mpi
 bash docs/mpi/build_cpp.sh                # -> build/mpi/mpi_checks, build/mpi/libdrop_halo.so
 bash docs/mpi/run_checks.sh               # all checks of §7; output in docs/mpi/results/
@@ -488,7 +490,8 @@ order, with the same global arrays.
 - **VTK.** `write_vtk()` calls the getters (collective), then rank 0 alone
   writes one `.vti` file of the whole grid; `VtkSeries` keeps the `.pvd` on
   rank 0. There is no parallel VTK (`.pvti`) output. The file has the same
-  bytes as the single-device file (`tests/test_mpi.cpp`).
+  bytes as the single-device file (`tests/test_mpi.cpp`). If rank 0 cannot write the file,
+  every rank raises an error.
 
 ### 5.5 Checkpoints and restart
 
@@ -505,7 +508,11 @@ With $P > 1$ ranks the checkpoint is $P + 1$ files: the index file
 `state.chk`, written by rank 0, which holds the global grid and the number
 of ranks, and one file `state.chk.rank<r>` per rank, written by that rank's
 local solver (its slab and both ghost planes, so nothing has to be
-exchanged after loading). All ranks must see the same directory. With one
+exchanged after loading). All ranks must see the same directory. The files get
+their names only when every rank has written its own: if a write fails on one
+rank, all ranks throw and the earlier checkpoint stays whole
+([algorithms/checkpoint.md](algorithms/checkpoint.md#errors) also says what a
+failed rename leaves). With one
 rank `make_solver()` returns the single-device solver and the checkpoint is
 the single file `state.chk`.
 

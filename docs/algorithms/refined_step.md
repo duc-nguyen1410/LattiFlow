@@ -109,7 +109,7 @@ interface rescaling are formed from them in every step.
 `RefinedKokkosSolver::step_level(L, w)` ([refinement.md](refinement.md)) is
 four named sub-steps, then two steps of level L + 1:
 
-| Sub-step | Function (refined_impl.hpp) | Kernel |
+| Sub-step | Function (refined_impl.hpp, kernel launch in refined_advance.hpp) | Kernel |
 |---|---|---|
 | halo cells facing another level | `fill_halos(L, w)` | `HaloFill` ([level_coupling.md](level_coupling.md)) |
 | stream + collide | `stream_collide(L)` | `BlockStreamCollide` |

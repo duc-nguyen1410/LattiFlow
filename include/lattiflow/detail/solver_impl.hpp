@@ -67,6 +67,8 @@
 #include "lattiflow/detail/stencils.hpp"
 #include "lattiflow/detail/streaming.hpp"
 #include "lattiflow/detail/time_step.hpp"
+#include "lattiflow/detail/link_flux.hpp"
+#include "lattiflow/detail/weno_scalar.hpp"
 #include "lattiflow/lattiflow.hpp"
 
 #include "lattiflow/detail/ibm.hpp"
@@ -174,8 +176,11 @@ class KokkosSolver final : public Solver {
   std::string backend() const override { return Exec::name(); }
   double viscosity() const override { return (cfg_.tau - 0.5) / 3.0; }
   std::size_t memory_bytes() const override {
-    return std::size_t(2) * std::size_t(cells_) * S::Q * sizeof(Real) + std::size_t(cells_) +
-           scalars_.size() * scalar_bytes() + (phase_on_ ? phase_bytes() : 0);
+    std::size_t sb = 0;
+    for (const ScalarField& sc : scalars_) sb += sc.fv ? fv_scalar_bytes() : scalar_bytes();
+    if (any_fv()) sb += fv_work_bytes();
+    return std::size_t(2) * std::size_t(cells_) * S::Q * sizeof(Real) + std::size_t(cells_) + sb +
+           (phase_on_ ? phase_bytes() : 0);
   }
 
   // The Brinkman field if set (the fills store the momentum with its drag in
@@ -190,7 +195,7 @@ class KokkosSolver final : public Solver {
     if (phase_on_) throw std::logic_error("lattiflow::set_uniform: with a phase field use set_phase()");
     if (S::dim == 2) uz = 0.0;
     clear_ibm_field();
-    state_forcing_ = forcing();
+    mark_state();
     fill_uniform<S, Exec>(f_, f_next_, flags_, table_, state_forcing_, brinkman_skip(), viscosity(),
                           rho, ux, uy, uz);
     refill_scalars();
@@ -213,7 +218,7 @@ class KokkosSolver final : public Solver {
     auto d_rho = Kokkos::create_mirror_view_and_copy(Mem(), h_rho);
     auto d_u = Kokkos::create_mirror_view_and_copy(Mem(), h_u);
     clear_ibm_field();
-    state_forcing_ = forcing();
+    mark_state();
     fill_from_fields<S, Exec>(f_, f_next_, flags_, table_, state_forcing_, brinkman_skip(),
                               viscosity(), d_rho, d_u);
     refill_scalars();
@@ -454,6 +459,43 @@ class KokkosSolver final : public Solver {
     return s;
   }
 
+  // ScalarScheme::Weno5: one value per cell (weno_scalar.hpp), advanced in
+  // windows of flow steps by advance_fv().
+  int add_scalar(double diffusivity, ScalarScheme scheme) override {
+    if (scheme == ScalarScheme::Lattice) return add_scalar(diffusivity);
+    if (!(diffusivity > 0.0))
+      throw std::invalid_argument("lattiflow::add_scalar: diffusivity must be > 0");
+    fv_check_diffusivity(diffusivity, "add_scalar");
+    if (int(scalars_.size()) >= kMaxScalars)
+      throw std::runtime_error("lattiflow::add_scalar: at most " + std::to_string(kMaxScalars) +
+                               " scalars are supported");
+    const std::size_t need = fv_scalar_bytes() + (any_fv() ? 0 : fv_work_bytes());
+    const std::size_t avail = free_device_bytes<Exec>();
+    if (need > avail)
+      throw std::runtime_error("lattiflow::add_scalar: needs " + std::to_string(need / 1073741824.0) +
+                               " GiB but only " + std::to_string(avail / 1073741824.0) +
+                               " GiB is free on " + Exec::name());
+    ScalarField f;
+    f.fv = true;
+    f.h = FView("lattiflow::h_fv", cfg_.nx, cfg_.ny, cfg_.nz, 0);
+    f.h_next = f.h;
+    f.c = CView("lattiflow::c", cfg_.nx, cfg_.ny, cfg_.nz);
+    f.c_mid = CView("lattiflow::c_mid", cfg_.nx, cfg_.ny, cfg_.nz);
+    f.c_prev = CView("lattiflow::c_prev", cfg_.nx, cfg_.ny, cfg_.nz);
+    f.diffusivity = diffusivity;
+    if (!fv_c1_.data()) {  // work buffers shared by the finite-volume scalars
+      fv_c1_ = CView("lattiflow::fv_c1", cfg_.nx, cfg_.ny, cfg_.nz);
+      fv_c2_ = CView("lattiflow::fv_c2", cfg_.nx, cfg_.ny, cfg_.nz);
+      fv_rho_ = ScalarView("lattiflow::fv_rho", cfg_.nx, cfg_.ny, cfg_.nz);
+      fv_rho1_ = ScalarView("lattiflow::fv_rho1", cfg_.nx, cfg_.ny, cfg_.nz);
+      fv_ex_ = CView("lattiflow::fv_exchange", cfg_.nx, cfg_.ny, cfg_.nz);
+      fv_u_ = VectorView("lattiflow::fv_u", S::dim, cfg_.nx, cfg_.ny, cfg_.nz);
+      fv_js_ = FView("lattiflow::fv_links", cfg_.nx, cfg_.ny, cfg_.nz, S::dim);
+    }
+    scalars_.push_back(f);
+    return int(scalars_.size()) - 1;
+  }
+
   int num_scalars() const override { return int(scalars_.size()); }
   double scalar_diffusivity(int s) const override {
     return field(s, "scalar_diffusivity").diffusivity;
@@ -461,8 +503,15 @@ class KokkosSolver final : public Solver {
 
   void set_scalar_uniform(double value, int s) override {
     ScalarField& sc = field(s, "set_scalar_uniform");
+    if (sc.fv) {
+      Kokkos::deep_copy(sc.c, Real(value));
+      Kokkos::deep_copy(sc.c_mid, sc.c);
+      sc.have_prev = false;
+      Kokkos::fence();
+      return;
+    }
     fill_scalar<S, SS, Exec>(sc.h, sc.h_next, sc.c, f_, flags_, table_, output_forcing(),
-                             viscosity(), ScalarView(), value, sources(), s);
+                             state_viscosity_, ScalarView(), value, sources(), s);
     Kokkos::fence();
   }
 
@@ -473,8 +522,16 @@ class KokkosSolver final : public Solver {
                                   " values, expected nx*ny*nz = " + std::to_string(cells_));
     HostScalar hv(const_cast<double*>(values.data()), cfg_.nx, cfg_.ny, cfg_.nz);
     auto dv = Kokkos::create_mirror_view_and_copy(Mem(), hv);
+    if (sc.fv) {
+      Kokkos::deep_copy(sc.c, cells_from<Real, CView, Exec>(dv, cfg_.nx, cfg_.ny, cfg_.nz,
+                                                            "lattiflow::scalar_values"));
+      Kokkos::deep_copy(sc.c_mid, sc.c);
+      sc.have_prev = false;
+      Kokkos::fence();
+      return;
+    }
     fill_scalar<S, SS, Exec>(sc.h, sc.h_next, sc.c, f_, flags_, table_, output_forcing(),
-                             viscosity(), dv, 0.0, sources(), s);
+                             state_viscosity_, dv, 0.0, sources(), s);
     Kokkos::fence();
   }
 
@@ -489,6 +546,7 @@ class KokkosSolver final : public Solver {
 
   double total_scalar(int s) const override {
     const ScalarField& sc = field(s, "total_scalar");
+    if (sc.fv) return fv_total(sc.c);
     if (source_on(s)) return sum_cells<Exec>(sc.c, flags_);  // sum_i h_i = C + Q/2 there
     return sum_populations<SS, Exec>(sc.h, flags_);
   }
@@ -553,6 +611,7 @@ class KokkosSolver final : public Solver {
     for (int s = 0; s < ns; ++s)
       if (!before.on[s]) refresh_value(s);
     sponge_sig_ = any ? to_cells(sp.rate.data(), "lattiflow::sponge_rate") : CView();
+    sponge_max_ = any ? *std::max_element(sp.rate.begin(), sp.rate.end()) : 0.0;
     const bool profile = any && !sp.velocity_field.empty();
     for (int k = 0; k < 3; ++k) {
       sponge_u_[k] = k < S::dim ? sp.velocity[k] : 0.0;
@@ -624,7 +683,7 @@ class KokkosSolver final : public Solver {
     if (phase_on_)
       phase_outputs(ScalarView(), d_rho, ScalarView(), VectorView());
     else
-      compute_moments<S, Exec>(f_, flags_, table_, output_forcing(), d_rho, VectorView(), viscosity());
+      compute_moments<S, Exec>(f_, flags_, table_, output_forcing(), d_rho, VectorView(), state_viscosity_);
     Kokkos::deep_copy(HostScalar(out.data(), cfg_.nx, cfg_.ny, cfg_.nz), d_rho);
     return out;
   }
@@ -635,7 +694,7 @@ class KokkosSolver final : public Solver {
     if (phase_on_)
       phase_outputs(ScalarView(), ScalarView(), ScalarView(), d_u);
     else
-      compute_moments<S, Exec>(f_, flags_, table_, output_forcing(), ScalarView(), d_u, viscosity(),
+      compute_moments<S, Exec>(f_, flags_, table_, output_forcing(), ScalarView(), d_u, state_viscosity_,
                                 bc_u_);
     adj_.fix_velocity(d_u, flags_, cfg_);
     Kokkos::deep_copy(HostVector(out.data(), S::dim, cfg_.nx, cfg_.ny, cfg_.nz), d_u);
@@ -659,6 +718,7 @@ class KokkosSolver final : public Solver {
                                 Kokkos::MemoryTraits<Kokkos::Unmanaged>>;
 
   std::vector<double> populations(int which) const override {
+    if (which >= 0) no_populations(which, "populations");
     const FView& src = which < 0 ? f_ : field(which, "populations").h;
     const int q = int(src.extent(3));
     std::vector<double> out(std::size_t(cells_) * q);
@@ -670,6 +730,7 @@ class KokkosSolver final : public Solver {
   }
 
   void set_populations(const std::vector<double>& values, int which) override {
+    if (which >= 0) no_populations(which, "set_populations");
     FView dst = which < 0 ? f_ : field(which, "set_populations").h;
     const int q = int(dst.extent(3));
     if (values.size() != std::size_t(cells_) * q)
@@ -679,10 +740,10 @@ class KokkosSolver final : public Solver {
     HostPops h(const_cast<double*>(values.data()), cfg_.nx, cfg_.ny, cfg_.nz, q);
     auto d = Kokkos::create_mirror_view_and_copy(Mem(), h);
     copy_populations<Exec>(dst, d);
-    if (which < 0) state_forcing_ = forcing();  // the outputs read f* with the force set now
+    if (which < 0) mark_state();  // the outputs read f* with the force set now
     if (which >= 0 && source_on(which)) {  // sum_i h_i = C + Q/2
       scalar_from_populations<S, SS, Exec>(dst, scalars_[which].c, f_, flags_, table_,
-                                           output_forcing(), viscosity(), sources(), which);
+                                           output_forcing(), state_viscosity_, sources(), which);
     } else if (which >= 0) {
       // The buoyancy force reads C from the previous step; C = sum_i h_i of the
       // populations entering this step (collision conserves the sum).
@@ -711,6 +772,7 @@ class KokkosSolver final : public Solver {
     if (!(diffusivity > 0.0))
       throw std::invalid_argument("lattiflow::set_scalar_diffusivity: diffusivity must be > 0");
     ScalarField& sc = field(s, "set_scalar_diffusivity");
+    if (sc.fv) fv_check_diffusivity(diffusivity, "set_scalar_diffusivity");
     sc.diffusivity = diffusivity;
     sc.omega = Real(1.0 / (diffusivity / SS::cs2 + 0.5));
     sadj_.clear_field(s);
@@ -720,6 +782,7 @@ class KokkosSolver final : public Solver {
   // Everything that changes in time; the setup (boundaries, geometry, bodies,
   // forces) is not in the file.
   void save_checkpoint(const std::string& path) const override {
+    no_fv_scalars("save_checkpoint", "checkpoints");
     Kokkos::fence();
     CheckpointWriter w(path);
     const std::vector<index_t> bc = boundary_cells();
@@ -779,6 +842,7 @@ class KokkosSolver final : public Solver {
   }
 
   void load_checkpoint(const std::string& path) override {
+    no_fv_scalars("load_checkpoint", "checkpoints");
     CheckpointReader r(path);
     const std::vector<index_t> bc = boundary_cells();
     check_header(r, "regular", lattice_name(S::dim, S::Q), cfg_.nx, cfg_.ny, cfg_.nz,
@@ -790,7 +854,7 @@ class KokkosSolver final : public Solver {
     r.expect("IBM markers", static_cast<long long>(ib_pos_.extent(0)));
     time_step_ = r.value<std::int64_t>();
     load_buffers(r, f_, f_next_, bc, "flow populations");
-    state_forcing_ = forcing();
+    mark_state();
     r.array(state_forcing_.f, 3, "force of the last step");
     state_forcing_.n = r.value<int>();
     r.array(&state_forcing_.b[0][0], std::size_t(kMaxScalars) * 3, "buoyancy of the last step");
@@ -835,12 +899,15 @@ class KokkosSolver final : public Solver {
       read_view(r, avg_.shift, "averages (first sample)");
       read_view(r, avg_.sum1, "averages (sums)");
       read_view(r, avg_.sum2, "averages (sums of products)");
+    } else {
+      reset_averaging();  // the samples taken so far are of another history (as RefinedSolver)
     }
     Kokkos::fence();
   }
 
   // ---- zero-copy views ---------------------------------------------------------
   DeviceArray device_populations(int which) override {
+    if (which >= 0) no_populations(which, "device_populations");
     const FView& src = which < 0 ? f_ : field(which, "device_populations").h;
     return view_of(src, int(sizeof(Real) * 8));
   }
@@ -850,7 +917,7 @@ class KokkosSolver final : public Solver {
     if (phase_on_)
       phase_outputs(ScalarView(), out_rho_, ScalarView(), VectorView());
     else
-      compute_moments<S, Exec>(f_, flags_, table_, output_forcing(), out_rho_, VectorView(), viscosity());
+      compute_moments<S, Exec>(f_, flags_, table_, output_forcing(), out_rho_, VectorView(), state_viscosity_);
     Kokkos::fence();
     return view_of(out_rho_, 64);
   }
@@ -860,7 +927,7 @@ class KokkosSolver final : public Solver {
     if (phase_on_)
       phase_outputs(ScalarView(), ScalarView(), ScalarView(), out_u_);
     else
-      compute_moments<S, Exec>(f_, flags_, table_, output_forcing(), ScalarView(), out_u_, viscosity(),
+      compute_moments<S, Exec>(f_, flags_, table_, output_forcing(), ScalarView(), out_u_, state_viscosity_,
                                 bc_u_);
     adj_.fix_velocity(out_u_, flags_, cfg_);
     Kokkos::fence();
@@ -1357,7 +1424,7 @@ class KokkosSolver final : public Solver {
       if (phase_on_)
         phase_outputs(ScalarView(), ScalarView(), ScalarView(), b);
       else
-        compute_moments<S, Exec>(f_, flags_, table_, output_forcing(), ScalarView(), b, viscosity(),
+        compute_moments<S, Exec>(f_, flags_, table_, output_forcing(), ScalarView(), b, state_viscosity_,
                                  bc_u_);
       adj_.fix_velocity(b, flags_, cfg_);
       return make_post(b, {d});
@@ -1372,7 +1439,7 @@ class KokkosSolver final : public Solver {
       }
       compute_moments<S, Exec>(f_, flags_, table_, output_forcing(),
                                Kokkos::subview(b, 0, Kokkos::ALL, Kokkos::ALL, Kokkos::ALL),
-                               VectorView(), viscosity());
+                               VectorView(), state_viscosity_);
       if (n == "pressure")
         Kokkos::parallel_for(
             "lattiflow::pressure", Kokkos::RangePolicy<Exec>(0, std::int64_t(b.size())),
@@ -1768,6 +1835,7 @@ class KokkosSolver final : public Solver {
   // Scalars, buoyancy and the uniform diffusivities for the scalar adjoint
   // (the same force as forcing(), in double).
   ScalarFlow<FView, CView> scalar_flow() const {
+    no_fv_scalars("adjoint", "the adjoint, tangent or ECS steps");
     ScalarFlow<FView, CView> sf;
     sf.n = int(scalars_.size());
     double f[3] = {force_[0], force_[1], force_[2]};
@@ -1887,8 +1955,14 @@ class KokkosSolver final : public Solver {
   }
 
   struct ScalarField {
-    FView h, h_next;
+    FView h, h_next;  // finite-volume scalar: no populations (extent 0 in the last index)
     CView c;  // value per cell, kept up to date for buoyant scalars
+    // ScalarScheme::Weno5 (weno_scalar.hpp): c is the value, c_mid the
+    // buoyancy of the window being run, extrapolated to its middle (fv_midpoint).
+    bool fv = false;
+    CView c_mid;
+    CView c_prev;            // the values one window ago
+    bool have_prev = false;  // since the values were set
     double diffusivity = 0.0;
     double expansion = 0.0, reference = 0.0;
     Real omega = 1;
@@ -1912,8 +1986,11 @@ class KokkosSolver final : public Solver {
       if (source_on(s)) return true;
     return false;
   }
-  // The per-cell value of a scalar with a source term (for the outputs), else empty.
-  CView stored_value(int s) const { return source_on(s) ? scalars_[s].c : CView(); }
+  // The per-cell value of a scalar with a source term or of a finite-volume
+  // scalar (for the outputs), else empty.
+  CView stored_value(int s) const {
+    return scalars_[s].fv || source_on(s) ? scalars_[s].c : CView();
+  }
 
   // The source terms as passed to the kernels.
   ScalarSourcesT sources() const {
@@ -1934,6 +2011,7 @@ class KokkosSolver final : public Solver {
 
   // C = sum_i h_i per cell of a scalar without a source term, into its c.
   void refresh_value(int s) {
+    if (scalars_[s].fv) return;  // c is the value
     compute_scalar<SS, Exec>(scalars_[s].h, flags_, table_, scalars_[s].c, s, CView());
   }
 
@@ -1943,19 +2021,20 @@ class KokkosSolver final : public Solver {
     ScalarView v;
     for (int s = 0; s < int(scalars_.size()); ++s) {
       ScalarField& sc = scalars_[s];
+      if (sc.fv) continue;  // no populations
       if (!v.data()) v = ScalarView("lattiflow::scalar_values", cfg_.nx, cfg_.ny, cfg_.nz);
       compute_scalar<SS, Exec>(sc.h, flags_, table_, v, s, stored_value(s));
       fill_scalar<S, SS, Exec>(sc.h, sc.h_next, sc.c, f_, flags_, table_, output_forcing(),
-                               viscosity(), v, 0.0, sources(), s);
+                               state_viscosity_, v, 0.0, sources(), s);
     }
     Kokkos::fence();
   }
 
   // Keep the value of scalar s when its source changes (fields.hpp).
   void shift_source(int s, const ScalarSourcesT& before, const ScalarSourcesT& after) {
-    if (!before.on[s] && !after.on[s]) return;
+    if ((!before.on[s] && !after.on[s]) || scalars_[s].fv) return;
     shift_scalar_source<S, SS, Exec>(scalars_[s].h, scalars_[s].c, f_, flags_, table_,
-                                     output_forcing(), viscosity(), before, after, s);
+                                     output_forcing(), state_viscosity_, before, after, s);
   }
 
   // A host array (nx, ny, nz), C order, as a per-cell view of the kernels.
@@ -1980,7 +2059,7 @@ class KokkosSolver final : public Solver {
         f[k] -= b * sf.reference;
       }
     }
-    for (int s = 0; s < F.n; ++s) F.c[s] = scalars_[s].c;
+    for (int s = 0; s < F.n; ++s) F.c[s] = buoyant_value(s);
     for (int k = 0; k < 3; ++k) {
       F.f[k] = Real(f[k]);
       F.ff[k] = force_field_[k];
@@ -2014,13 +2093,18 @@ class KokkosSolver final : public Solver {
   // e.g. in a continuation). The per-cell values (scalars, IBM field) are the
   // current ones, which are those of the last step. The sponge and the given
   // force per cell are those of the last step too.
+  void mark_state() {
+    state_forcing_ = forcing();
+    state_viscosity_ = viscosity();
+    adj_.mark_state();
+  }
   ForcingT output_forcing() const {
     ForcingT F = forcing();
     const ForcingT& h = state_forcing_;
     for (int k = 0; k < 3; ++k) F.f[k] = h.f[k];
     F.n = h.n;
     for (int s = 0; s < F.n; ++s) {
-      F.c[s] = scalars_[s].c;
+      F.c[s] = buoyant_value(s);
       for (int k = 0; k < 3; ++k) F.b[s][k] = h.b[s][k];
     }
     F.sponge = h.sponge;
@@ -2054,33 +2138,9 @@ class KokkosSolver final : public Solver {
   }
 
   // Steps 1 - 5 of time_step.hpp on every cell: f_ (time t) -> f_next_ (t + 1).
+  // Defined in solver_advance.hpp, compiled in units of their own.
   template <bool General, bool Scalars, bool Sources, class Model>
-  void stream_collide(const ForcingT& F, const Model& model) {
-    // without sources the kernels get the base parts only (no force per cell, no
-    // sponge, no source members)
-    using FK = std::conditional_t<Sources, ForcingT, ForcingBase<Real, CView>>;
-    using SK = std::conditional_t<Sources, ScalarSetT, ScalarSetBase<SS, Real, FView, CView>>;
-    using Kernel = std::conditional_t<
-        kIsHrr<Model>,
-        HrrStreamCollide<S, Real, FView, FlagView, TableView, FK, SK, LinkIdx, LinkQ, General,
-                         Scalars, Model, Sources>,
-        StreamCollide<S, Real, FView, FlagView, TableView, FK, SK, LinkIdx, LinkQ, General,
-                      Scalars, Model, Sources>>;
-    ScalarSetT set;
-    set.n = int(scalars_.size());
-    if constexpr (Sources) set.src = sources();
-    for (int s = 0; s < set.n; ++s) {
-      set.h_in[s] = scalars_[s].h;
-      set.h_out[s] = scalars_[s].h_next;
-      set.omega[s] = scalars_[s].omega;
-      // only buoyant scalars and scalars with a source term need C stored
-      if (s < F.n || set.src.on[s]) set.c_out[s] = scalars_[s].c;
-    }
-    Kokkos::parallel_for(
-        "lattiflow::stream_collide", Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>>(0, cells_),
-        Kernel{f_, f_next_, flags_, table_, FK(F), SK(set), link_row_, link_q_, omega_, cfg_.nx,
-               cfg_.ny, cfg_.nz, model, bc_u_});
-  }
+  void stream_collide(const ForcingT& F, const Model& model);
 
   void swap_buffers() {
     std::swap(f_, f_next_);
@@ -2088,8 +2148,16 @@ class KokkosSolver final : public Solver {
   }
 
   // run() without the fences and the bookkeeping of finish_run().
-  // The default BGK without LES runs the plain collide() (BgkOnly).
   void advance(int steps) {
+    if (any_fv())
+      advance_fv(steps);
+    else
+      advance_flow(steps);
+  }
+
+  // The flow and the lattice scalars. The default BGK without LES runs the
+  // plain collide() (BgkOnly).
+  void advance_flow(int steps) {
     if (sponge_sig_.data() != nullptr && !ibm_.empty())
       throw std::logic_error("lattiflow::run: sponge layers (set_sponge) cannot be combined with "
                              "immersed (IBM) bodies yet");
@@ -2098,7 +2166,7 @@ class KokkosSolver final : public Solver {
          sponge_w_[4] != 0.0 || sponge_w_[5] != 0.0))
       throw std::logic_error("lattiflow::run: a rotation, or a drag that differs between the "
                              "components, does not support porous zones (add_porous)");
-    if (steps > 0) state_forcing_ = forcing();  // the force of the last step, for the outputs
+    if (steps > 0) mark_state();  // the force of the last step, for the outputs
     if (shape_.active()) {  // shape markers / links: the shape engine's step
       const auto fl = adjoint_flow(false, true);
       const auto td = shape_.prepare_run(adj_, fl);
@@ -2133,11 +2201,14 @@ class KokkosSolver final : public Solver {
       advance(steps, BgkOnly{});
     else if (cfg_.collision == Collision::HRR)
       advance(steps, HrrModel<Real>{Real(cfg_.hrr_sigma)});
-    else
-      advance(steps, CollisionModel<Real>{cfg_.collision, Real(cfg_.trt_lambda),
+    else  // two-phase flow: tau differs from cell to cell, Lambda as given
+      advance(steps, CollisionModel<Real>{cfg_.collision,
+                                          Real(phase_on_ ? cfg_.trt_lambda
+                                                         : bounded_lambda(cfg_.trt_lambda, cfg_.tau)),
                                           Real(cfg_.smagorinsky * cfg_.smagorinsky)});
   }
 
+  // The time steps with one collision model: the kernels for the terms in use.
   template <class Model>
   void advance(int steps, const Model& model) {
     if (phase_on_) {
@@ -2162,6 +2233,272 @@ class KokkosSolver final : public Solver {
     else
       run_steps<false, false, false>(steps, model);
   }
+
+  // ---- finite-volume scalars (ScalarScheme::Weno5, weno_scalar.hpp) -------------
+  // run() with them, in windows of m flow steps (docs/algorithms/weno_scalar.md):
+  //   1. m from the largest components of rho u at the start,
+  //      m = clamp(floor(0.5 / sum_axes max|j_axis|), 1, 16), at most the steps left;
+  //   2. the flow feels their buoyancy at the middle of the window, extrapolated from the
+  //      values now and one window ago (now alone after set_scalar);
+  //   3. the m flow steps (lattice scalars included); after each one the mass that
+  //      its links carried through the faces is added up (link_flux.hpp);
+  //   4. SSP-RK3 over the window of every finite-volume scalar.
+  static constexpr double kFvCfl = 0.5;   // target of m sum_axes max|j_axis|
+  static constexpr int kFvMaxWindow = 16;
+
+  bool any_fv() const {
+    for (const ScalarField& sc : scalars_)
+      if (sc.fv) return true;
+    return false;
+  }
+  // The value the buoyancy force reads.
+  CView buoyant_value(int s) const { return scalars_[s].fv ? scalars_[s].c_mid : scalars_[s].c; }
+
+  void no_populations(int s, const char* what) const {
+    if (field(s, what).fv)
+      throw std::invalid_argument(std::string("lattiflow::") + what + ": scalar " +
+                                  std::to_string(s) +
+                                  " uses ScalarScheme::Weno5 and has no populations (its value "
+                                  "is scalar(s))");
+  }
+  void no_fv_scalars(const char* what, const char* feature) const {
+    if (any_fv())
+      throw std::logic_error(std::string("lattiflow::") + what +
+                             ": finite-volume scalars (ScalarScheme::Weno5) do not support " +
+                             feature + " yet");
+  }
+  // The explicit update needs D m 4 dim <= 1 (RK3 is stable to 2.51 on the
+  // negative real axis), and m >= 1.
+  static void fv_check_diffusivity(double d, const char* what) {
+    if (4.0 * S::dim * d > 1.0)
+      throw std::invalid_argument(
+          std::string("lattiflow::") + what + ": a ScalarScheme::Weno5 scalar needs diffusivity <= " +
+          "1 / (4 dim) = " + std::to_string(0.25 / S::dim) + " (got " + std::to_string(d) +
+          "); use ScalarScheme::Lattice for a diffusive scalar");
+  }
+
+  // What run() cannot do with finite-volume scalars (empty: all is supported).
+  std::string fv_unsupported() {
+    if (phase_on_) return "a phase field";
+    if (!ibm_.empty()) return "immersed bodies (IBM)";
+    if (adj_.active() || sadj_.active() || shape_.active())
+      return "the adjoint (set_brinkman, shape markers)";
+    bool used[256] = {};
+    for (CellId id : ids_host_) used[id] = true;
+    for (int id = 1; id < 256; ++id) {
+      if (!used[id]) continue;
+      if (id >= kFirstPorousId) return "porous zones (add_porous)";
+      for (int s = 0; s < int(scalars_.size()); ++s) {
+        const int st = table_host_(id).scalar_type[s];
+        if (scalars_[s].fv && (st == kScFlux || st == kScRobin))
+          return "Flux or Robin scalar boundaries (only zero flux, fixed values and outflow)";
+      }
+    }
+    return "";
+  }
+
+  void advance_fv(int steps) {
+    const std::string no = fv_unsupported();
+    if (!no.empty())
+      throw std::logic_error("lattiflow::run: finite-volume scalars (ScalarScheme::Weno5) do not "
+                             "support " + no + " yet");
+    for (const ScalarField& sc : scalars_)
+      if (sc.fv && sc.relax) fv_check_sponge<S::dim>(sponge_max_, sc.diffusivity);
+    while (steps > 0) {
+      const int m = std::min(steps, fv_window());
+      for (int s = 0; s < int(scalars_.size()); ++s)
+        if (scalars_[s].fv) fv_midpoint(s, scalars_[s].have_prev ? 0.5 * m / fv_m_prev_ : 0.0);
+      for (int k = 0; k < m; ++k) {
+        advance_flow(1);
+        fv_add_links(k == 0);
+      }
+      fv_exchange();
+      for (int s = 0; s < int(scalars_.size()); ++s)
+        if (scalars_[s].fv) fv_rk3(s, m);
+      fv_m_prev_ = m;
+      steps -= m;
+    }
+  }
+
+ public:  // the steps below: CUDA lambdas need a public enclosing function
+  using FvRange = Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>>;
+
+  // Step 1: the density into fv_rho_; returns the window m.
+  int fv_window() {
+    compute_moments<S, Exec>(f_, flags_, table_, output_forcing(), fv_rho_, fv_u_, state_viscosity_,
+                              bc_u_);
+    const auto rho = fv_rho_;
+    const auto u = fv_u_;
+    const auto flags = flags_;
+    const int nx = cfg_.nx, ny = cfg_.ny, nz = cfg_.nz;
+    double mx[3] = {0.0, 0.0, 0.0};
+    Kokkos::parallel_reduce(
+        "lattiflow::fv_window", FvRange(0, cells_),
+        KOKKOS_LAMBDA(const index_t idx, double& m0, double& m1, double& m2) {
+          int x, y, z;
+          cell_coords<Kokkos::LayoutRight>(idx, nx, ny, nz, x, y, z);
+          if (is_boundary(flags(x, y, z))) return;
+          double a[3] = {0.0, 0.0, 0.0};
+          for (int k = 0; k < S::dim; ++k) a[k] = Kokkos::fabs(rho(x, y, z) * u(k, x, y, z));
+          m0 = Kokkos::fmax(m0, a[0]);
+          m1 = Kokkos::fmax(m1, a[1]);
+          m2 = Kokkos::fmax(m2, a[2]);
+        },
+        Kokkos::Max<double>(mx[0]), Kokkos::Max<double>(mx[1]), Kokkos::Max<double>(mx[2]));
+    const double sum = mx[0] + mx[1] + mx[2];
+    int m = kFvMaxWindow;
+    if (sum > 0.0) m = int(std::clamp(std::floor(kFvCfl / sum), 1.0, double(kFvMaxWindow)));
+    for (const ScalarField& sc : scalars_)  // diffusion: D m 4 dim <= 1 (fv_check_diffusivity)
+      if (sc.fv) m = std::min(m, std::max(1, int(std::floor(0.25 / (S::dim * sc.diffusivity)))));
+    if (sponge_max_ > 0.0) m = std::min(m, std::max(1, int(std::floor(0.25 / sponge_max_))));
+    return m;
+  }
+
+  // Step 2: c_mid = c + r (c - c_prev), the value the buoyancy reads in the window.
+  void fv_midpoint(int s, double r) {
+    const CView c = scalars_[s].c, prev = scalars_[s].c_prev, mid = scalars_[s].c_mid;
+    Kokkos::parallel_for(
+        "lattiflow::fv_midpoint", fv_cells(), KOKKOS_LAMBDA(int x, int y, int z) {
+          mid(x, y, z) = r == 0.0 ? c(x, y, z)
+                                  : Real(c(x, y, z) + r * (double(c(x, y, z)) - prev(x, y, z)));
+        });
+  }
+
+  // Step 3: add the mass that the links carried in the last flow step (f_next_ holds
+  // the populations that were streamed) to fv_js_.
+  void fv_add_links(bool first) {
+    if (has_boundaries_)
+      fv_add_links<true>(first);
+    else
+      fv_add_links<false>(first);
+  }
+  template <bool Walls>
+  void fv_add_links(bool first) {
+    const FView f = f_next_, js = fv_js_;
+    const FlagView flags = flags_;
+    const TableView table = table_;
+    const int nx = cfg_.nx, ny = cfg_.ny, nz = cfg_.nz;
+    const Real nu3 = Real(3.0 * viscosity());
+    Kokkos::parallel_for(
+        "lattiflow::fv_links", FvRange(0, cells_), KOKKOS_LAMBDA(const index_t idx) {
+          int x, y, z;
+          cell_coords<Layout>(idx, nx, ny, nz, x, y, z);
+          const auto id = [&](const int(&o)[3]) {
+            return flags(wrap(x + o[0], nx), wrap(y + o[1], ny), wrap(z + o[2], nz));
+          };
+          const auto pop = [&](const int(&o)[3], int i) {
+            return f(wrap(x + o[0], nx), wrap(y + o[1], ny), wrap(z + o[2], nz), i);
+          };
+          const bool near = Walls && fv_near_boundary<S>(id);  // else the short form
+          for (int a = 0; a < S::dim; ++a) {
+            const Real J = near ? link_flux<S, Real, Walls>(a, id, pop, table, nu3, Real(1))
+                                : link_flux<S, Real, false>(a, id, pop, table, nu3, Real(1));
+            js(x, y, z, a) = first ? J : js(x, y, z, a) + J;
+          }
+        });
+  }
+
+  // After the window: density fv_rho1_ = rho_0 - div J - E, and E, the mass that
+  // left through boundaries (0 away from them, round-off beside walls at rest).
+  void fv_exchange() {
+    const FView f = f_, js = fv_js_;
+    const ScalarView r0 = fv_rho_, r1 = fv_rho1_;
+    const CView ex = fv_ex_;
+    const FlagView flags = flags_;
+    const int nx = cfg_.nx, ny = cfg_.ny, nz = cfg_.nz;
+    const bool walls = has_boundaries_;
+    Kokkos::parallel_for(
+        "lattiflow::fv_exchange", FvRange(0, cells_), KOKKOS_LAMBDA(const index_t idx) {
+          int x, y, z;
+          cell_coords<Layout>(idx, nx, ny, nz, x, y, z);
+          double r = r0(x, y, z);
+          for (int a = 0; a < S::dim; ++a)
+            r -= double(js(a == 0 ? wrap(x + 1, nx) : x, a == 1 ? wrap(y + 1, ny) : y,
+                           a == 2 ? wrap(z + 1, nz) : z, a)) -
+                 double(js(x, y, z, a));
+          double out = 0;
+          if (walls && !is_boundary(flags(x, y, z)) &&
+              fv_near_boundary<S>([&](const int(&o)[3]) {
+                return flags(wrap(x + o[0], nx), wrap(y + o[1], ny), wrap(z + o[2], nz));
+              })) {
+            double now = 0;
+            for (int i = 0; i < S::Q; ++i) now += double(f(x, y, z, i));
+            out = r - now;
+            r = now;
+          }
+          ex(x, y, z) = Real(out);
+          r1(x, y, z) = r;
+        });
+  }
+
+  // Step 4: SSP-RK3 of finite-volume scalar s over m steps.
+  void fv_rk3(int s, int m) {
+    ScalarField& sc = scalars_[s];
+    WenoStage<Real, CView, FView, ScalarView, FlagView, TableView, FView> st;
+    st.js = fv_js_;
+    st.r0 = fv_rho_;
+    st.r1 = fv_rho1_;
+    st.ex = fv_ex_;
+    st.flags = flags_;
+    st.table = table_;
+    st.q = sc.q;
+    st.bc_u = bc_u_;
+    if (sc.relax) st.sig = sponge_sig_;
+    st.tf = sc.target_field;
+    st.target = Real(sc.target);
+    st.n[0] = cfg_.nx;
+    st.n[1] = cfg_.ny;
+    st.n[2] = cfg_.nz;
+    st.dim = S::dim;
+    st.s = s;
+    st.dt = Real(m);
+    st.D = Real(sc.diffusivity);
+    st.rate = Real(sc.rate);
+    for (int k = 0; k < 3; ++k) st.g[k] = Real(sc.g[k]);
+    st.c0 = sc.c;
+    const CView c[4] = {sc.c, fv_c1_, fv_c2_, sc.c_prev};
+    for (int k = 0; k < 3; ++k) {
+      st.c = c[k];
+      st.out = c[k + 1];
+      st.rk = fv_rk<Real>(k);
+      Kokkos::parallel_for("lattiflow::weno_stage", fv_cells(), st);
+    }
+    std::swap(sc.c, sc.c_prev);
+    sc.have_prev = true;
+  }
+
+  // sum rho C over the fluid cells: what the update of a finite-volume scalar keeps.
+  double fv_total(const CView& c) const {
+    const FView f = f_;
+    const FlagView flags = flags_;
+    const int nx = cfg_.nx, ny = cfg_.ny, nz = cfg_.nz;
+    double total = 0;
+    Kokkos::parallel_reduce(
+        "lattiflow::fv_total", FvRange(0, cells_),
+        KOKKOS_LAMBDA(const index_t idx, double& acc) {
+          int x, y, z;
+          cell_coords<Layout>(idx, nx, ny, nz, x, y, z);
+          if (is_boundary(flags(x, y, z))) return;
+          double r = 0;
+          for (int i = 0; i < S::Q; ++i) r += double(f(x, y, z, i));
+          acc += r * double(c(x, y, z));
+        },
+        total);
+    return total;
+  }
+
+ private:
+  Kokkos::MDRangePolicy<Exec, Kokkos::Rank<3>> fv_cells() const {
+    return {{0, 0, 0}, {cfg_.nx, cfg_.ny, cfg_.nz}};
+  }
+  // Work buffers of the finite-volume scalars (allocated by the first one).
+  CView fv_c1_, fv_c2_;
+  ScalarView fv_rho_, fv_rho1_;  // density at the start and at the end of the window
+  CView fv_ex_;                  // mass that left through the boundaries of a cell in it
+  FView fv_js_;                  // mass through the lower faces (x, y, z, axis) in it
+  VectorView fv_u_;
+  double sponge_max_ = 0.0;    // largest rate of the sponge layers
+  int fv_m_prev_ = 1;          // steps of the last window
 
   // ---- two-phase flow ----------------------------------------------------------
   std::size_t phase_bytes() const {
@@ -2234,23 +2571,9 @@ class KokkosSolver final : public Solver {
   //   1. phi = sum_i h_i after streaming                PhaseSum
   //   2. stream g and h, interface forces, collisions   PhaseStreamCollide
   //   3. swap the buffers of g and h
+  // Defined in solver_advance.hpp, compiled in units of their own.
   template <class Model>
-  void run_phase_steps(int steps, const Model& model) {
-    phase_check_support();
-    const PhaseParams<Real> pp = phase_params();
-    const Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>> cells(0, cells_);
-    using Sum = PhaseSum<S, Real, FView, CView, FlagView>;
-    using Step = PhaseStreamCollide<S, Real, FView, CView, FlagView, TableView, Model>;
-    for (int step = 0; step < steps; ++step) {
-      Kokkos::parallel_for("lattiflow::phase_sum", cells,
-                           Sum{ph_h_, flags_, ph_phi_, cfg_.nx, cfg_.ny, cfg_.nz});
-      Kokkos::parallel_for("lattiflow::phase_stream_collide", cells,
-                           Step{f_, ph_h_, f_next_, ph_h_next_, ph_phi_, flags_, table_, pp, ph_p_,
-                                ph_u_[0], ph_u_[1], ph_u_[2], cfg_.nx, cfg_.ny, cfg_.nz, model});
-      std::swap(f_, f_next_);
-      std::swap(ph_h_, ph_h_next_);
-    }
-  }
+  void run_phase_steps(int steps, const Model& model);
 
   void finish_run(int steps, double seconds) {
     last_seconds_ = seconds;
@@ -2306,7 +2629,7 @@ class KokkosSolver final : public Solver {
       stored[s] = stored_value(s);
     }
     probe_cells<S, SS, Exec>(f_, h, int(scalars_.size()), flags_, table_, output_forcing(),
-                             viscosity(), cells, Kokkos::subview(out, sample, Kokkos::ALL, Kokkos::ALL),
+                             state_viscosity_, cells, Kokkos::subview(out, sample, Kokkos::ALL, Kokkos::ALL),
                              stored, bc_u_);
   }
 
@@ -2323,8 +2646,8 @@ class KokkosSolver final : public Solver {
   // (adj_.fix_velocity); the probes v (samples x cells x values) get the same.
   std::vector<double> brinkman_probes(const std::vector<std::array<int, 3>>& cells,
                                       std::vector<double> v) const {
-    if (!adj_.active() || cells.empty()) return v;
-    const std::vector<double> a = adj_.brinkman(cfg_);
+    if (!adj_.state_active() || cells.empty()) return v;
+    const std::vector<double> a = adj_.state_brinkman(cfg_);
     const std::size_t nv = std::size_t(probe_values());
     for (std::size_t row = 0; row < v.size() / nv; ++row) {
       const auto& c = cells[row % cells.size()];
@@ -2636,6 +2959,12 @@ class KokkosSolver final : public Solver {
     Kokkos::deep_copy(out, h);
   }
 
+  // A finite-volume scalar (its value, the last one and that of the buoyancy), and the
+  // work arrays that all of them share.
+  std::size_t fv_scalar_bytes() const { return std::size_t(cells_) * 3 * sizeof(Real); }
+  std::size_t fv_work_bytes() const {
+    return std::size_t(cells_) * (5 + 2 * S::dim) * sizeof(Real);
+  }
   std::size_t scalar_bytes() const { return std::size_t(cells_) * (2 * SS::Q + 1) * sizeof(Real); }
 
   ScalarField& field(int s, const char* what) {
@@ -2687,6 +3016,7 @@ class KokkosSolver final : public Solver {
   CView force_field_[3];  // set_body_force_field, or empty
   double gravity_[3] = {0.0, 0.0, 0.0};
   ForcingT state_forcing_;  // the force that goes with f_ (output_forcing)
+  double state_viscosity_ = 0.0;  // and the viscosity, for the drag of porous cells
   // Sponge layer (set_sponge): rate per cell (empty: none) and the target
   // velocity, uniform or per cell (sponge_uf_, if allocated).
   CView sponge_sig_;
