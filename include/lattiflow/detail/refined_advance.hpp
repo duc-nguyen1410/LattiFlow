@@ -129,7 +129,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::fv_copy(int L, int s, bool to_fv) {
 
 template <class S, class Exec, class Real, int B>
 void RefinedKokkosSolver<S, Exec, Real, B>::fv_force(int L, const typename Level::ForceField& out, const typename Level::ForceField& given,
-              const FvBuoyancy& m, bool mid) {
+              const FvBuoyancy& m, double ahead) {
   const Level& l = levels_[L];
   const FlagView flags = l.flags;
   const double scale = std::ldexp(1.0, -L);
@@ -138,7 +138,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::fv_force(int L, const typename Level
   for (int s = 0; s < int(scalars_.size()); ++s) {
     if (!scalars_[s].fv || !(m.b[s][0] != 0.0 || m.b[s][1] != 0.0 || m.b[s][2] != 0.0)) continue;
     const FView now = fv_.levels[L].sc[s].now, old = fv_.levels[L].sc[s].old;
-    const double r = mid && fv_.levels[L].sc[s].have_last ? 0.5 : 0.0;
+    const double r = fv_.levels[L].sc[s].have_last ? ahead : 0.0;
     const double b0 = m.b[s][0], b1 = m.b[s][1], b2 = m.b[s][2], ref = m.ref[s];
     const bool start = first;
     first = false;
@@ -174,6 +174,8 @@ void RefinedKokkosSolver<S, Exec, Real, B>::fv_links(int L) {
   const NbrView nbr = l.nbr;
   const typename Weno::MeanView r0 = v.r0, r1 = v.r1;
   const CView ex = v.ex;
+  const auto walls = v.walls;
+  const bool first = v.done == 0, last = v.done + 1 == v.m;
   const Real nu3 = Real(tau(L) - 0.5), lev = Real(std::ldexp(1.0, -L));
   constexpr int side = B + 1, faces = D == 2 ? side * side : side * side * side;
   // lower faces of the cells 0 .. B: also the upper faces of the block
@@ -196,11 +198,20 @@ void RefinedKokkosSolver<S, Exec, Real, B>::fv_links(int L) {
           }
           return g(Shape::index(c[0], c[1], c[2]), k, b);
         };
+        const int p = Shape::index(x, y, z);
         for (int a = 0; a < D; ++a) {
           if ((a != 0 && x == B) || (a != 1 && y == B) || (a != 2 && z == B)) continue;
-          js(Shape::index(x, y, z), a, b) = link_flux<S, Real, true>(a, id, pop, table, nu3, lev);
+          const Real J = walls(b) ? link_flux<S, Real, true>(a, id, pop, table, nu3, lev)
+                                  : link_flux<S, Real, false>(a, id, pop, table, nu3, lev);
+          js(p, a, b) = first ? J : js(p, a, b) + J;
+        }
+        if (first && x < B && y < B && z < B) {
+          double r = 0;
+          for (int k = 0; k < S::Q; ++k) r += double(g(p, k, b));
+          r0(p, b) = r;
         }
       });
+  if (!last) return;
   // as fv_exchange() of the regular solver
   Kokkos::parallel_for(
       "lattiflow::fv_exchange", Policy(0, Shape::interior * l.nblocks),
@@ -209,13 +220,11 @@ void RefinedKokkosSolver<S, Exec, Real, B>::fv_links(int L) {
         int x, y, z;
         Shape::coords(idx - b * Shape::interior, x, y, z);
         const int p = Shape::index(x, y, z);
-        double r = 0, out = 0;
-        for (int i = 0; i < S::Q; ++i) r += double(g(p, i, b));
-        r0(p, b) = r;
+        double r = r0(p, b), out = 0;
         for (int a = 0; a < D; ++a)
           r -= double(js(Shape::index(x + (a == 0), y + (a == 1), z + (a == 2)), a, b)) -
                double(js(p, a, b));
-        if (!is_boundary(flags(p, b)) && fv_near_boundary<S>([&](const int(&o)[3]) {
+        if (walls(b) && !is_boundary(flags(p, b)) && fv_near_boundary<S>([&](const int(&o)[3]) {
               return flags(Shape::index(x + o[0], y + o[1], z + o[2]), b);
             })) {
           double now = 0;
@@ -226,6 +235,32 @@ void RefinedKokkosSolver<S, Exec, Real, B>::fv_links(int L) {
         ex(p, b) = Real(out);
         r1(p, b) = r;
       });
+}
+
+template <class S, class Exec, class Real, int B>
+double RefinedKokkosSolver<S, Exec, Real, B>::fv_largest_flux(int L) const {
+  const FView g = levels_[L].cur;
+  const FlagView flags = levels_[L].flags;
+  double most = 0;
+  Kokkos::parallel_reduce(
+      "lattiflow::fv_largest_flux", Policy(0, Shape::interior * levels_[L].nblocks),
+      KOKKOS_LAMBDA(const index_t idx, double& acc) {
+        const int b = idx / Shape::interior;
+        int x, y, z;
+        Shape::coords(idx - b * Shape::interior, x, y, z);
+        const int p = Shape::index(x, y, z);
+        if (is_boundary(flags(p, b))) return;
+        double j[3] = {0, 0, 0};
+        for (int i = 0; i < S::Q; ++i) {
+          const double f = g(p, i, b);
+          j[0] += S::cx(i) * f;
+          j[1] += S::cy(i) * f;
+          j[2] += S::cz(i) * f;
+        }
+        acc = Kokkos::fmax(acc, Kokkos::fabs(j[0]) + Kokkos::fabs(j[1]) + Kokkos::fabs(j[2]));
+      },
+      Kokkos::Max<double>(most));
+  return most;
 }
 
 }  // namespace lattiflow::detail

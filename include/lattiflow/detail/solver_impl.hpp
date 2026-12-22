@@ -2387,8 +2387,10 @@ class KokkosSolver final : public Solver {
           const auto pop = [&](const int(&o)[3], int i) {
             return f(wrap(x + o[0], nx), wrap(y + o[1], ny), wrap(z + o[2], nz), i);
           };
+          const bool near = Walls && fv_near_boundary<S>(id);  // else the short form
           for (int a = 0; a < S::dim; ++a) {
-            const Real J = link_flux<S, Real, Walls>(a, id, pop, table, nu3, Real(1));
+            const Real J = near ? link_flux<S, Real, Walls>(a, id, pop, table, nu3, Real(1))
+                                : link_flux<S, Real, false>(a, id, pop, table, nu3, Real(1));
             js(x, y, z, a) = first ? J : js(x, y, z, a) + J;
           }
         });

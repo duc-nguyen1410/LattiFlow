@@ -1006,7 +1006,12 @@ class RefinedKokkosSolver final : public RefinedSolver {
     if (any_fv()) {
       w.value(fv_force_b_);
       fv_.each_state([&](const auto& v) { write_view(w, v, false); });
-      for (const auto& l : fv_.levels) w.value(l.history());
+      for (const auto& l : fv_.levels) {
+        w.value(l.history());
+        w.value(l.t_now);
+        w.value(l.t_old);
+        w.value(l.t_last);
+      }
       for (const Level& l : levels_)
         for (int a = 0; a < D && fv_force_b_.any; ++a) write_view(w, l.force.f[a], false);
     }
@@ -1051,7 +1056,12 @@ class RefinedKokkosSolver final : public RefinedSolver {
       update_fv_force(false);  // the arrays of the force
       const FvBuoyancy saved = r.value<FvBuoyancy>();
       fv_.each_state([&](const auto& v) { read_view(r, v, "finite-volume scalars", false); });
-      for (auto& l : fv_.levels) l.set_history(r.value<std::int64_t>());
+      for (auto& l : fv_.levels) {
+        l.set_history(r.value<std::int64_t>());
+        l.t_now = r.value<double>();
+        l.t_old = r.value<double>();
+        l.t_last = r.value<double>();
+      }
       std::vector<typename Level::ForceField> last;  // the force of the last step
       for (const Level& l : levels_) {
         last.push_back(l.given);
@@ -1068,7 +1078,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
         if (same)
           levels_[L].force = last[L];
         else if (fv_force_b_.any)
-          fv_force(L, levels_[L].force, levels_[L].given, fv_force_b_, false);
+          fv_force(L, levels_[L].force, levels_[L].given, fv_force_b_, 0.0);
       }
       sync_sponge_state();
       if (!same) {
@@ -1949,7 +1959,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
   // ---- finite-volume scalars (ScalarScheme::Weno5, refined_weno.hpp) --------------
   // Their values live in fv_; Level::Scalar::c is a copy for the outputs, and
   // the populations h stay empty. The flow feels them through the force per cell:
-  // force = given force (set_body_force_field) + buoyancy at the middle of the step, 1.5 C - 0.5 C_old,
+  // force = given force (set_body_force_field) + buoyancy at the middle of the window (fv_force()),
   // so its kernels and the level interfaces need nothing else.
   bool any_fv() const { return !fv_.levels.empty(); }
   void no_populations(int s, const char* what) const {
@@ -2078,13 +2088,13 @@ class RefinedKokkosSolver final : public RefinedSolver {
     for (int L = 0; L < num_levels(); ++L) {
       Level& l = levels_[L];
       const bool aliased = l.force.f[0].data() == l.force_state.f[0].data();
-      if (values && fv_state_b_.any) fv_force(L, l.force_state, l.given_state, fv_state_b_, false);
+      if (values && fv_state_b_.any) fv_force(L, l.force_state, l.given_state, fv_state_b_, 0.0);
       if (same && aliased) continue;
       l.force_given = l.given;
       if (now.any) {
         for (int a = 0; a < D; ++a)
           l.force.f[a] = CView("lattiflow::refined_fv_force", Shape::cells, l.nblocks);
-        fv_force(L, l.force, l.given, now, false);
+        fv_force(L, l.force, l.given, now, 0.0);
       } else {
         l.force = l.given;
       }
@@ -2092,12 +2102,33 @@ class RefinedKokkosSolver final : public RefinedSolver {
     fv_force_b_ = now;
   }
 
-  // One step of the finite-volume scalars of level L, after the flow's step: l.old holds
-  // the populations that it streamed, l.cur what they became.
-  void fv_step(int L, double w) {
-    fv_.levels[L].bc_u = levels_[L].bc_u;
+  // The windows of all levels, at the start of one of level 0 with `left` steps to go in
+  // run(): 1, 2 or 4 flow steps, on a finer level at most twice as many as on the next
+  // coarser one, within the limits
+  //   m sum_a |rho u_a| <= 1/2 in every cell, 4 dim m D_L <= 1, m sigma <= 1/4.
+  void fv_windows(int left) {
+    fv_.new_window();
+    for (int L = 0; L < num_levels(); ++L) {
+      double worst = 2.0 * fv_largest_flux(L);
+      for (const ScalarInfo& s : scalars_) {
+        if (!s.fv) continue;
+        worst = std::max(worst, 4.0 * D * std::ldexp(s.diffusivity, L));
+        if (sponge_on() && s.relax) worst = std::max(worst, 4.0 * sponge_max_[L]);
+      }
+      const int most = L > 0 ? 2 * fv_.levels[L - 1].m : left;
+      int& m = fv_.levels[L].m;
+      m = kFvMaxLevelWindow;
+      while (m > 1 && (m > most || m * worst > 1.0)) m /= 2;
+    }
+  }
+
+  // The finite-volume scalars after a flow step of level L: l.old holds the populations
+  // that it streamed, l.cur what they became. True if it closed the window of the level.
+  bool fv_step(int L) {
     fv_links(L);
-    fv_.face_mass(L, w);
+    if (++fv_.levels[L].done < fv_.levels[L].m) return false;
+    fv_.levels[L].bc_u = levels_[L].bc_u;
+    fv_.face_mass(L);
     const double scale = std::ldexp(1.0, -L);
     for (int s = 0; s < int(scalars_.size()); ++s) {
       const ScalarInfo& sc = scalars_[s];
@@ -2109,8 +2140,10 @@ class RefinedKokkosSolver final : public RefinedSolver {
       src.target = sc.target;
       src.rate = sc.rate * scale;
       for (int a = 0; a < 3; ++a) src.g[a] = sc.g[a] * scale;
-      fv_.step(L, w, s, std::ldexp(sc.diffusivity, L), src, table_);
+      fv_.step(L, s, std::ldexp(sc.diffusivity, L), src, table_);
     }
+    fv_.moved(L);
+    return true;
   }
 
   void start_fv() {
@@ -2129,12 +2162,15 @@ class RefinedKokkosSolver final : public RefinedSolver {
   // Copies the interior cells of scalar s: Level::Scalar::c to fv_ or back.
   void fv_copy(int L, int s, bool to_fv);
   // out = given + 2^-L sum_s b_s (C_s - ref_s) in the cells of the blocks and their
-  // halo; mid: of 1.5 C - 0.5 C_old, else of the present values.
+  // halo, with C_s = C + ahead (C - C_old).
   void fv_force(int L, const typename Level::ForceField& out, const typename Level::ForceField& given,
-                const FvBuoyancy& m, bool mid);
-  // Mass that the links carried through the faces in the last flow step, the density
-  // before and after it, and what left through the boundaries (link_flux.hpp).
+                const FvBuoyancy& m, double ahead);
+  // Adds the mass that the links carried through the faces in the last flow step to that of
+  // the window; at its end the density before and after it, and what left through the
+  // boundaries (link_flux.hpp).
   void fv_links(int L);
+  // Largest sum over the axes of |rho u| in a cell.
+  double fv_largest_flux(int L) const;
 
  private:
 
@@ -2186,6 +2222,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     for (const ScalarInfo& s : scalars_) lattice = lattice || !s.fv;
     for (int s = 0; s < steps; ++s) {
       if (ibm_.active()) ibm_.begin_step();
+      if (any_fv() && fv_.levels[0].done == 0) fv_windows(steps - s);
       if (lattice)
         step_level<true, true>(0, Real(0), model);
       else if (general)
@@ -2205,7 +2242,11 @@ class RefinedKokkosSolver final : public RefinedSolver {
   void step_level(int L, Real w, const Model& model) {
     Level& l = levels_[L];
     const Model here = level_model(L, model);
-    if (fv_force_b_.any) fv_force(L, l.force, l.given, fv_force_b_, true);
+    if (fv_force_b_.any && fv_.levels[L].done == 0) {  // at the middle of the window
+      const auto& v = fv_.levels[L];
+      fv_force(L, l.force, l.given, fv_force_b_,
+               0.5 * v.m * std::ldexp(1.0, -L) / (v.t_now - v.t_old));
+    }
     fill_halos(L, w, here);
     if (ibm_.on(L)) ibm_forcing(L);
     stream_collide<General, Scalars>(L, here);
@@ -2213,12 +2254,12 @@ class RefinedKokkosSolver final : public RefinedSolver {
     for (auto& s : l.sc) std::swap(s.h, s.h_old);
     if (ibm_.on(L)) ibm_.move(L);
     store_moments(L, l.old, scalars_for(L, false));
-    if (any_fv()) fv_step(L, double(w));
+    const bool closed = any_fv() && fv_step(L);
     if (L + 1 < num_levels()) {
       step_level<General, Scalars>(L + 1, Real(0), model);
       step_level<General, Scalars>(L + 1, Real(0.5), model);
     }
-    if (any_fv()) fv_.finish(L, double(w), table_);
+    if (closed) fv_.finish(L, table_);
   }
 
   // Lambda of TRT / MRT on level L: level_lambda() with more than one level,
@@ -3057,6 +3098,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
   mutable std::map<std::pair<int, int>, WallRaster> wall_rasters_;  // (body, level), during build()
   std::array<double, 3> gravity_{0.0, 0.0, 0.0};
   std::vector<ScalarInfo> scalars_;
+  static constexpr int kFvMaxLevelWindow = 4;
   Weno fv_;                 // finite-volume scalars
   FvBuoyancy fv_force_b_, fv_state_b_;  // coefficients in Level::force / force_state
   std::vector<double> sponge_max_;  // largest rate of the sponge layers per level and its step

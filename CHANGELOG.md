@@ -12,7 +12,7 @@ All notable changes to Lattiflow are listed here. The format follows
   on `Solver` and `Simulation` (C++: `add_scalar(diffusivity, ScalarScheme::Weno5)`). One
   value per cell, face fluxes from the mass flux of the flow and the WENO-Z value from the
   upwind side, SSP-RK3 once every few flow steps (chosen from the largest mass flux, at
-  most 16), buoyancy at the middle of each window. For sharp scalars of very low
+  most 16, on refined grids 4), buoyancy at the middle of each window. For sharp scalars of very low
   diffusivity that the grid does not resolve, such as salt beside heat; it mixes with
   lattice scalars. Not more accurate than the lattice scheme where the grid resolves the
   scalar. On regular and refined grids, with walls, resting bodies, inlets with a fixed

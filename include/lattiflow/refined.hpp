@@ -242,7 +242,8 @@ class RefinedSolver {
   // May be called before or after build(); initial value 0.
   virtual int add_scalar(double diffusivity) = 0;
   // The same with a choice of scheme (ScalarScheme in lattiflow.hpp). A Weno5
-  // scalar keeps a constant to round-off across the levels; it needs a diffusivity
+  // scalar is advanced once every 1, 2 or 4 flow steps of a level and keeps a
+  // constant to round-off across the levels; it needs a diffusivity
   // <= 1 / (4 dim 2^L), L the finest level, and has no populations. run()
   // refuses it with immersed (IBM) bodies, porous zones, Flux and Robin scalar
   // boundaries (docs/algorithms/weno_scalar.md, "Refined grids").

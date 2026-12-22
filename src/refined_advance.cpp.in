@@ -27,19 +27,20 @@ using Src = std::conditional_t<Sources, BlockSources<Real, typename SolverT<Exec
   template void SolverT<Exec>::fv_copy(int, int, bool);                                          \
   template void SolverT<Exec>::fv_force(int, const SolverT<Exec>::Level::ForceField&,            \
                                         const SolverT<Exec>::Level::ForceField&,                 \
-                                        const SolverT<Exec>::FvBuoyancy&, bool);                 \
+                                        const SolverT<Exec>::FvBuoyancy&, double);               \
   template void SolverT<Exec>::fv_links(int);                                                    \
+  template double SolverT<Exec>::fv_largest_flux(int) const;                                     \
   template void SolverT<Exec>::Weno::fill(int, const SolverT<Exec>::FView&,                      \
                                           SolverT<Exec>::Weno::Field&,                           \
                                           const SolverT<Exec>::Weno::Field*, double, double, int, \
                                           const SolverT<Exec>::TableView&);                      \
   template void SolverT<Exec>::Weno::means(int, SolverT<Exec>::Weno::Field&,                     \
                                            const SolverT<Exec>::FView&);                         \
-  template void SolverT<Exec>::Weno::face_mass(int, double);                                     \
-  template void SolverT<Exec>::Weno::step(int, double, int, double,                              \
+  template void SolverT<Exec>::Weno::face_mass(int);                                             \
+  template void SolverT<Exec>::Weno::step(int, int, double,                                      \
                                           const SolverT<Exec>::Weno::Source&,                    \
                                           const SolverT<Exec>::TableView&);                      \
-  template void SolverT<Exec>::Weno::finish(int, double, const SolverT<Exec>::TableView&);
+  template void SolverT<Exec>::Weno::finish(int, const SolverT<Exec>::TableView&);
 
 #if defined(KOKKOS_ENABLE_CUDA) || defined(KOKKOS_ENABLE_HIP) || defined(KOKKOS_ENABLE_SYCL)
 #define LF_EXEC Kokkos::DefaultExecutionSpace

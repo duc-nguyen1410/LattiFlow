@@ -8,8 +8,11 @@
 //   RefinedWeno .... the arrays and tables of all levels, and the time step (its
 //                    kernels are in refined_weno_advance.hpp)
 //
-// One step of level L goes from t to t + dt_L, after the flow's step of that level
-// (its links give the mass flux); the finer level then makes two. Every level has the cell size 1 and the time
+// The scalars of level L take one step per window of m flow steps of the level (m = 1, 2
+// or 4), in the last of them, when the mass flux of its links is complete, and before
+// the finer level goes on. A window lasts at most as long as that of the coarser level.
+// Times are in steps of level 0, from the start of its window; all windows are closed
+// when that one is. Every level has the cell size 1 and the time
 // step 1 in its own units, so the diffusivity of level L is 2^L D.
 #pragma once
 
@@ -17,6 +20,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -86,8 +90,12 @@ class RefinedWeno {
     FaceView to_fine, to_coarse;       // faces towards the finer / coarser level
     std::map<int, Field> sc;           // finite-volume scalars
     std::map<int, SumView> out, in;    // their flux sums over to_fine / to_coarse
-    FView js;                          // mass that the links carried in the last step of the
-                                       // flow through the lower faces (cell, axis, block)
+    int m = 1, done = 0;               // flow steps of the window, and those made of it
+    // time of the values `now` and `old`, and of the means `last`
+    double t_now = 0, t_old = -1, t_last = -1;
+    Kokkos::View<bool*, Device> walls;  // whether a block has a boundary cell, halo included
+    FView js;                          // mass that the links carried in the window through
+                                       // the lower faces (cell, axis, block)
     MeanView r0, r1;                   // density at its start and end (cell, block)
     CView ex;                          // mass that left through the boundaries of the cell
     SumView jout, jin;                 // sums of js over to_fine / to_coarse
@@ -159,7 +167,9 @@ class RefinedWeno {
       l.nblocks = int(coords[L].size());
       l.nbr = nbr[L];
       l.flags = FlagView("lattiflow::fv_ids", Shape::cells, l.nblocks);
+      l.walls = Kokkos::View<bool*, Device>("lattiflow::fv_walls", l.nblocks);
       auto hf = Kokkos::create_mirror_view(l.flags);
+      auto hw = Kokkos::create_mirror_view(l.walls);
       std::array<int, 3> n{};
       for (int a = 0; a < 3; ++a) n[a] = a < Dim ? (nb[a] * B) << L : 1;
       std::vector<FvLink> coarse, fine;
@@ -228,7 +238,10 @@ class RefinedWeno {
               }
           }
       }
+      for (int b = 0; b < l.nblocks; ++b)
+        for (int p = 0; p < Shape::cells; ++p) hw(b) = hw(b) || is_boundary(hf(p, b));
       Kokkos::deep_copy(l.flags, hf);
+      Kokkos::deep_copy(l.walls, hw);
       l.coarse = list("lattiflow::fv_coarse", coarse);
       l.fine = list("lattiflow::fv_fine", fine);
     }
@@ -268,6 +281,14 @@ class RefinedWeno {
       }
   }
 
+  // Before a window of level 0: its start becomes time 0.
+  void new_window() {
+    for (Level& l : levels) {
+      l.t_old -= l.t_now;
+      l.t_last -= l.t_now;
+      l.t_now = 0;
+    }
+  }
   void new_values(int s) {
     for (Level& l : levels) l.sc[s].have_last = false;
   }
@@ -275,8 +296,8 @@ class RefinedWeno {
   // The functions with kernels are defined in refined_weno_advance.hpp and compiled
   // in a unit of their own.
 
-  // Halo cells of v on level L at t + theta dt_L; the coarser level lies between
-  // `old` (weight 1 - w) and `now`. s: the scalar.
+  // Halo cells of v on level L. Linear in time: the coarser level is taken as
+  // (1 - w) old + w now, the finer one as mean + theta (mean - last). s: the scalar.
   void fill(int L, const FView& v, Field& f, const Field* coarse, double w, double theta, int s,
             const TableView& table);
   // Halo cells of the present values of scalar s on every level.
@@ -295,20 +316,42 @@ class RefinedWeno {
     double rate = 0, g[3] = {0, 0, 0}, target = 0;
   };
 
-  // SSP-RK3 step of scalar s on level L; the values before it stay in `old`.
-  // w: time of the step within that of the coarser level (0 or 1/2).
-  void step(int L, double w, int s, double D, const Source& src, const TableView& table);
+  // SSP-RK3 step of scalar s on level L over its window; the values before it stay in
+  // `old`. D, src: per flow step of the level.
+  void step(int L, int s, double D, const Source& src, const TableView& table);
+  // After it for all scalars: the times of their values.
+  void moved(int L) {
+    Level& l = levels[L];
+    if (L + 1 < int(levels.size())) l.t_last = levels[L + 1].t_now;
+    l.t_old = l.t_now;
+    l.t_now += l.m * std::ldexp(1.0, -L);
+    l.done = 0;
+  }
 
-  // Sums of the mass through the faces between two levels, once per flow step (js set).
-  // w as below.
-  void face_mass(int L, double w);
+  // Sums of the mass through the faces between two levels, once per window (js set).
+  void face_mass(int L);
 
-  // After the two steps of the finer level: the coarse cells beside it get what the fine
-  // cells gave, mass and scalar, and the halo cells their values at the new time.
-  void finish(int L, double w, const TableView& table);
+  // After the windows of the finer level that make up the one of level L: the coarse cells
+  // beside it get what the fine cells gave, mass and scalar, and the halo cells their
+  // values at the new time.
+  void finish(int L, const TableView& table);
 
  private:
   ListView halo_;
+
+  // Weight w of fill() for time t on level L.
+  double weight(int L, double t) const {
+    if (L == 0) return 0.0;
+    const Level& c = levels[L - 1];
+    return (t - c.t_old) / (c.t_now - c.t_old);
+  }
+  // Whether the window of level L that is closed now is the first one within the window
+  // of the coarser level, which may have made its step already.
+  bool first_window(int L) const {
+    if (L == 0) return true;
+    const Level &l = levels[L], &c = levels[L - 1];
+    return l.t_now == (c.t_now > l.t_now ? c.t_old : c.t_now);
+  }
 
   void faces(const FaceView& f, const SumView& reg, const FView& c, const Level& l, int s, double D,
              double weight, const TableView& table);

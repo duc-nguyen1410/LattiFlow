@@ -149,17 +149,27 @@ Runge-Kutta stage. The window is then at most $1 / (4 \max \sigma)$ steps.
 
 Source: `include/lattiflow/detail/refined_weno.hpp` (arrays and tables) and
 `refined_weno_advance.hpp` (kernels, compiled once per lattice and block size). Every level takes one
-SSP-RK3 step per flow step of that level (no windows):
+SSP-RK3 step per window of $m_L$ of its own flow steps. `fv_windows()` chooses them at the start of each
+window of level 0: $m_L$ is 4, 2 or 1, at most $2\,m_{L-1}$, on level 0 at most the steps left in
+`run()`, and
 
-1. the flow step of the level, with the buoyancy of
-   $1.5\,C - 0.5\,C_\text{old}$ in its force per cell; then $J$, $E$, $\rho_0$
-   and $\rho_1$ from its populations (`fv_links()`);
-2. three stages; before each one the halo of three cells is filled: from
+$$ m_L \max_\text{cells} \sum_a |\rho u_a| \le \tfrac12, \qquad 4\,d\,m_L\,2^L D \le 1,
+   \qquad m_L \max\sigma_L \le \tfrac14 . $$
+
+A window therefore ends with, or inside, one of the coarser level, and all are closed at the end of
+`run()`. As on a regular grid, the result depends slightly on how the steps are split over calls of
+`run()`, but not on reading fields between them. In a window:
+
+1. the flow steps of the level, with the buoyancy at the middle of the window in its force per cell,
+   $C + \frac{m}{2 m_\text{prev}}(C - C_\text{old})$; `fv_links()` adds up $J$ and takes
+   $\rho_0$ in the first, $E$ and $\rho_1$ in the last;
+2. after the last one, before the finer level goes on, three stages; before each one the halo of three cells is filled: from
    neighbours of the same level, from the coarser level (a conservative
-   parabola in space, linear in time between its two values), and from the
-   finer level (mean of the $2^d$ cells, extrapolated in time from its last two
-   values, because the finer level moves after the coarser one);
-3. after the two steps of the finer level the coarse cells beside it are
+   parabola in space, linear in time through its last two values, extrapolated while
+   its own window is still open), and from the finer level (mean of the $2^d$
+   cells, extrapolated in time from its last two values, because the finer level
+   moves after the coarser one);
+3. when the finer level has reached the end of the window, the coarse cells beside it are
    corrected (refluxing): the mass and the scalar that they gave through the shared
    face are replaced by the means of what the fine cells took,
    $C = (\rho_1 C + \sum\Delta F) / (\rho_1 + \sum\Delta J)$.
@@ -211,4 +221,5 @@ the lattice): the growth rate is 0.01 % below linear theory on the regular grid 
   term, an interpolated body wall or a level edge changes it; with zero-flux
   walls on a regular grid and no source it is constant to round-off.
 - Slow: each window costs three stage kernels; with $m = 16$ this is small
-  next to the flow steps, at $m = 1$ (fast flow, large $D$) it is not.
+  next to the flow steps, at $m = 1$ (fast flow, large $D$) it is not. On refined
+  grids $m$ is at most 4.
