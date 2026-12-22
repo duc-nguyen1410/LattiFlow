@@ -207,7 +207,9 @@ def test_solver_interpolated_sphere():
     for s in (u, r):
         s.body_force = (1e-5, 0, 0)
         s.run(40)
-    assert np.array_equal(u.velocity(), r.velocity()) and np.array_equal(u.geometry, r.geometry)
+    # equal to round-off: the compiler may order the operations of the two solvers differently
+    assert np.allclose(u.velocity(), r.velocity(), rtol=0, atol=1e-15)
+    assert np.array_equal(u.geometry, r.geometry)
     assert np.allclose(r.boundary_force(br)[0], u.boundary_force(bu)[0], rtol=0, atol=1e-12)
 
 
