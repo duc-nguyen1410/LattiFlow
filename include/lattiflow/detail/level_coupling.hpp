@@ -417,6 +417,7 @@ struct HaloFill {
     const Real ru[3] = {m[1] + Real(0.5) * fs[0], m[2] + Real(0.5) * fs[1],
                         S::dim == 3 ? m[3] + Real(0.5) * fs[2] : Real(0)};
     for (int s = 0; s < nsc; ++s) {
+      if (hdst[s].data() == nullptr) continue;  // finite volumes (refined_weno.hpp)
       const Real c = m[K + s * KS];
       Real jn[3] = {0, 0, 0};
       for (int a = 0; a < S::dim; ++a) jn[a] = m[K + s * KS + 1 + a] - c * ru[a];

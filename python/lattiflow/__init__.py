@@ -913,21 +913,21 @@ class Solver:
 
         scheme: ``"lattice"`` (default) or ``"weno5"``. ``"weno5"`` stores one
         value C per cell and updates it by finite volumes,
-        ``dC/dt = Q - sum_faces (j_f C_f - D dC/dn)``, with ``j_f`` the mass
-        flux rho u averaged over the two cells of a face and ``C_f`` the
+        ``d(rho C)/dt = Q - sum_faces (J C_f - D dC/dn)``, with ``J`` the mass
+        that the lattice links carry through a face and ``C_f`` the
         fifth-order WENO-Z value from the upwind side; SSP-RK3 advances it once
         every m flow steps, m = floor(0.5 / sum of the largest |rho u| per
         axis), at least 1 and at most 16, 1 / (4 dim diffusivity) and the
         steps left in :meth:`run`; the flow feels its buoyancy at the middle
-        of that window. Use it for sharp scalars of very low diffusivity that the
+        of that window. A constant stays constant to round-off. Use it for sharp scalars of very low diffusivity that the
         grid does not resolve (cell Peclet number >> 1, e.g. salt beside heat):
         the lattice scalar oscillates there. Where the grid resolves the
         scalar it is not more accurate than ``"lattice"``. It needs
-        ``diffusivity <= 1 / (4 dim)``, works on periodic axes and on walls
-        that fill whole faces of the grid (zero flux or fixed ``scalar``
-        value), and :meth:`run` raises for inlets, outlets, bodies, porous
-        zones, sponge layers, the adjoint and Flux / Robin / Outflow scalar
-        boundaries. It has no populations and cannot be checkpointed.
+        ``diffusivity <= 1 / (4 dim)``. Walls, resting bodies, inlets with a
+        fixed ``scalar`` value, outlets and sponge layers work; at an outlet
+        backflow carries the value of the last cell. :meth:`run` raises for
+        immersed (IBM) bodies, porous zones, the adjoint and Flux / Robin
+        scalar boundaries. It has no populations and cannot be checkpointed.
         Guide: docs/scalar-porous-guide.md.
         """
         if scheme not in ("lattice", "weno5"):
@@ -969,7 +969,7 @@ class Solver:
         return self._c.scalar(int(i)).reshape(self.shape)
 
     def total_scalar(self, i: int = 0) -> float:
-        """Sum of scalar ``i`` over the fluid cells."""
+        """Sum of scalar ``i`` over the fluid cells; of rho C with ``scheme="weno5"``."""
         return self._c.total_scalar(int(i))
 
     def set_scalar_diffusivity(self, i: int, diffusivity: float) -> None:
@@ -2968,16 +2968,19 @@ class RefinedSolver:
                    reference: float = 0.0, scheme: str = "lattice") -> int:
         """Add a scalar carried by the flow on every level (see
         :meth:`Solver.add_scalar`); diffusivity in level-0 lattice units.
-        Returns its index. Before or after :meth:`build`. Only
-        ``scheme="lattice"``: ``"weno5"`` is not available on refined grids
-        yet (NotImplementedError)."""
-        if scheme == "weno5":
-            raise NotImplementedError(
-                "scheme='weno5' is not available on RefinedSolver yet; use the regular Solver "
-                "or scheme='lattice'")
-        if scheme != "lattice":
+        Returns its index. Before or after :meth:`build`.
+
+        ``scheme="weno5"``: finite volumes with one value per cell, for sharp
+        scalars of low diffusivity. A constant stays constant to round-off
+        across the level edges. It needs a diffusivity of at most ``1 / (4 dim 2**L)``,
+        L the finest level. Walls, resting bodies, inlets with a fixed value,
+        outlets and sponge layers work; :meth:`run` refuses immersed (IBM)
+        bodies, porous zones and Flux / Robin scalar boundaries."""
+        if scheme not in ("lattice", "weno5"):
             raise ValueError(f"scheme must be 'lattice' or 'weno5', got {scheme!r}")
-        i = self._c.add_scalar(float(diffusivity))
+        i = self._c.add_scalar(float(diffusivity), scheme)
+        if scheme == "weno5":
+            self._weno_scalars = {*getattr(self, "_weno_scalars", ()), i}  # for lf.check
         if expansion != 0.0:
             if self.dim == 3:
                 _experimental("Buoyant convection in 3D")
@@ -3040,7 +3043,8 @@ class RefinedSolver:
         return self._c.scalar(level, int(i)).reshape(shape)
 
     def total_scalar(self, i: int = 0) -> float:
-        """Integral of scalar ``i`` over the fluid, in level-0 cell volumes."""
+        """Integral of scalar ``i`` over the fluid, in level-0 cell volumes; of rho C
+        with ``scheme="weno5"``."""
         self._ready()
         return self._c.total_scalar(int(i))
 

@@ -1207,6 +1207,12 @@ NB_MODULE(_core, m) {
       .def("total_mass", [](const PyRefined& p) { return p.s().total_mass(); })
       // scalars and buoyancy
       .def("add_scalar", [](PyRefined& p, double d) { return p.s().add_scalar(d); })
+      .def("add_scalar",
+           [](PyRefined& p, double d, const std::string& scheme) {
+             if (scheme == "lattice") return p.s().add_scalar(d, lattiflow::ScalarScheme::Lattice);
+             if (scheme == "weno5") return p.s().add_scalar(d, lattiflow::ScalarScheme::Weno5);
+             throw std::invalid_argument("scheme must be 'lattice' or 'weno5', got '" + scheme + "'");
+           })
       .def_prop_ro("num_scalars", [](const PyRefined& p) { return p.s().num_scalars(); })
       .def("scalar_diffusivity",
            [](const PyRefined& p, int s) { return p.s().scalar_diffusivity(s); })

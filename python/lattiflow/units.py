@@ -1397,9 +1397,8 @@ class Simulation:
             every few flow steps, for a sharp scalar of very low diffusivity
             that the grid does not resolve (cell Peclet number >> 1, e.g.
             salt beside heat); not more accurate than ``"lattice"`` where the
-            grid resolves the scalar. Regular grids only, with periodic faces
-            or walls (zero flux or fixed value); equations and limits in
-            :meth:`lattiflow.Solver.add_scalar`.
+            grid resolves the scalar. Regular and refined grids; equations
+            and limits in :meth:`lattiflow.Solver.add_scalar`.
 
         On a refined grid an array for ``source`` has a value per cell of
         the coarsest level (shape ``shape``).

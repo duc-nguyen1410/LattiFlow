@@ -96,8 +96,9 @@ set(LATTIFLOW_STEP_plain "LF_STREAM_COLLIDE(LF_EXEC, false, false, false)")
 set(LATTIFLOW_STEP_halos "LF_HALOS(LF_EXEC, true)\nLF_HALOS(LF_EXEC, false)")
 set(LATTIFLOW_STEP_moments_sources "LF_MOMENTS(LF_EXEC, true)")
 set(LATTIFLOW_STEP_moments "LF_MOMENTS(LF_EXEC, false)")
+set(LATTIFLOW_STEP_fv "LF_FV(LF_EXEC)")  # finite-volume scalars
 set(LATTIFLOW_STEP_phase "LF_PHASE(LF_EXEC)")
-set(LATTIFLOW_STEPS_refined scalars_sources scalars sources general plain halos moments_sources moments)
+set(LATTIFLOW_STEPS_refined scalars_sources scalars sources general plain halos moments_sources moments fv)
 set(LATTIFLOW_STEPS_uniform scalars_sources scalars sources general plain phase)
 # These solvers get one unit per collision model and group of kernels, the others one unit per
 # model: only the 3D refined kernels are slow enough to pay for the fixed cost of more files.
@@ -111,8 +112,9 @@ macro(lattiflow_kernel_units kind lattice name)
     set(LF_MODEL ${LATTIFLOW_MODEL_${model}})
     set(LF_KERNELS)
     foreach(step IN LISTS LATTIFLOW_STEPS_${kind})
-      # no two-phase flow with HRR; the moments do not depend on the collision model
-      if(NOT "${step}_${model}" MATCHES "phase_hrr|moments.*_(hrr|general)")
+      # no two-phase flow with HRR; the moments and the finite-volume scalars do not depend on the
+      # collision model
+      if(NOT "${step}_${model}" MATCHES "phase_hrr|(moments.*|fv)_(hrr|general)")
         if(${kind}_${lattice} IN_LIST LATTIFLOW_FINE_SPLIT)
           set(LF_KERNELS "${LATTIFLOW_STEP_${step}}")
           set(unit ${CMAKE_CURRENT_BINARY_DIR}/kernels/${name}_${model}_${step}.cpp)
@@ -216,6 +218,7 @@ if(LATTIFLOW_BUILD_TESTS)
     target_link_libraries(test_${t} PRIVATE lattiflow::lattiflow)
     add_test(NAME ${t} COMMAND test_${t} ${LATTIFLOW_TEST_ARGS})
   endforeach()
+  target_link_libraries(test_weno PRIVATE Kokkos::kokkos)  # calls a kernel function itself
   # The long suites. A plain ctest still runs them; the short set (continuous
   # integration) is: ctest -LE long
   set_tests_properties(boundaries refined geometry ibm PROPERTIES LABELS long)

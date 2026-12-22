@@ -43,12 +43,12 @@ def test_unknown_scheme_and_limits():
         s.populations(i)
 
 
-def test_refined_solver_refuses_weno5():
+def test_refined_solver_scheme_names():
     r = lf.RefinedSolver((32, 32), device="cpu")
-    with pytest.raises(NotImplementedError, match="RefinedSolver"):
-        r.add_scalar(1e-3, scheme="weno5")
     with pytest.raises(ValueError):
         r.add_scalar(1e-3, scheme="spectral")
+    with pytest.raises(ValueError, match="1 / \\(4 dim"):
+        r.add_scalar(0.2, scheme="weno5")
 
 
 def _with_weno(s):
@@ -56,30 +56,53 @@ def _with_weno(s):
     return s
 
 
+def test_sponge_relaxes_to_target():
+    s = _with_weno(lf.Solver((16, 16), device="cpu", precision="double"))
+    s.set_scalar(1.0, 0)
+    s.set_sponge(np.full((16, 16), 0.1), scalars=[0.25])
+    s.run(10)
+    z = 0.2                                     # five windows of two steps (at most 0.25 / rate)
+    assert np.allclose(s.scalar(0), 0.25 + 0.75 * (1 - z + z**2 / 2 - z**3 / 6)**5, atol=1e-13)
+
+
+def _channel(value, nx=64, ny=32):
+    """Uniform stream with an inlet that brings `value`, an outflow and free-slip sides."""
+    s = lf.Solver((nx, ny), tau=0.6, device="cpu", precision="double")
+    _with_weno(s)
+    ids = np.zeros((nx, ny), dtype=np.uint8)
+    ids[:, 0] = ids[:, -1] = s.add_boundary("free_slip")
+    ids[0, :] = s.add_boundary("velocity", velocity=(0.05, 0.0), scalar=value)
+    ids[-1, :] = s.add_boundary("outflow")
+    s.geometry = ids
+    s.set_uniform(1.0, (0.05, 0.0))
+    return s
+
+
+def test_inlet_front_and_outflow():
+    s = _channel(1.0)
+    s.run(400)                                  # the front has moved 20 cells
+    c = s.scalar(0)[1:-1, 1:-1]
+    assert np.ptp(c, axis=1).max() < 1e-12      # uniform across the stream
+    assert abs(c[:, 0].sum() - 20.0) < 0.1
+    assert c.min() > -1e-3 and c.max() < 1 + 1e-3
+    s.run(1600)                                 # the front has left
+    assert np.abs(s.scalar(0)[1:-1, 1:-1] - 1).max() < 1e-3
+
+
+def test_constant_stays_constant_past_a_body():
+    """The mass flux of the links is the one that moves the density, so a constant
+    stays constant to round-off, also beside an interpolated wall."""
+    s = _channel(1.0)
+    s.add_geometry(lf.circle(centre=(20.0, 16.0), radius=4.0))
+    s.set_uniform(1.0, (0.05, 0.0))
+    s.set_scalar(1.0, 0)
+    s.run(2000)
+    fluid = s.geometry == 0
+    assert np.abs(s.scalar(0)[fluid] - 1).max() < 1e-12
+
+
 def test_unsupported_combinations_raise_at_run(tmp_path):
     n = 16
-    # sponge
-    s = _with_weno(lf.Solver((n, n), device="cpu"))
-    s.set_sponge(np.full((n, n), 0.1))
-    with pytest.raises(RuntimeError, match="sponge"):
-        s.run(1)
-    # inlet and outlet
-    s = lf.Solver((n, n), device="cpu")
-    ids = np.zeros((n, n), dtype=np.uint8)
-    ids[0, :] = s.add_boundary("velocity", velocity=(0.02, 0.0))
-    ids[-1, :] = s.add_boundary("pressure")
-    s.geometry = ids
-    _with_weno(s)
-    with pytest.raises(RuntimeError, match="inlets and outlets"):
-        s.run(1)
-    # a body inside the domain
-    s = lf.Solver((n, n), device="cpu")
-    ids = np.zeros((n, n), dtype=np.uint8)
-    ids[7:9, 7:9] = s.add_boundary("wall")
-    s.geometry = ids
-    _with_weno(s)
-    with pytest.raises(RuntimeError, match="inside the domain"):
-        s.run(1)
     # porous zone
     s = lf.Solver((n, n), device="cpu")
     ids = np.zeros((n, n), dtype=np.uint8)
@@ -122,7 +145,7 @@ def test_salt_fingers_lattice_heat_weno_salt(device):
     """Salt fingers in finger units (Pr 7, R_rho 2, tau 0.01), periodic box of
     14 finger widths, temperature and salt as perturbations of uniform
     gradients (source velocities): T on the lattice, S by WENO5. A short run:
-    the fingers start to grow, nothing blows up, the salt total is kept."""
+    the fingers start to grow, nothing blows up, the salt total changes only by the source."""
     PR, RR, TAU, L, n = 7.0, 2.0, 0.01, 14.0, 64
     dx = L / n
     dt = 0.02 * dx                                       # lattice velocity 0.02 per unit speed
@@ -141,15 +164,19 @@ def test_salt_fingers_lattice_heat_weno_salt(device):
     s.set_scalar(0.1 * b, T)
     s.set_scalar(-0.1 * b, S)
     assert abs(s.total_scalar(S)) < 1e-12 * np.abs(b).sum()   # both start with zero sum
-    s.run(2000)
+    momentum = [0.0]                                     # sum of rho u_y
+    for _ in range(250):
+        s.run(8)
+        momentum.append((s.density() * s.velocity()[1]).sum())
     u = s.velocity()
     salt = s.scalar(S)
     assert np.all(np.isfinite(u)) and np.all(np.isfinite(salt))
     assert np.abs(u).max() > 1e-5                        # the flow has started
-    # The sums of T, S and rho u_y obey a closed linear system that starts at
-    # zero (the sources and the buoyancy are linear), so they stay zero, and
-    # the finite-volume update adds nothing: the salt total stays at round-off.
-    assert abs(s.total_scalar(S)) < 1e-9 * np.abs(salt).sum()
+    # The salt total is the sum of rho S. Only the source of the gradient changes it, by
+    # -dx / RR times the sum of rho u_y per step; the finite-volume update adds nothing.
+    # (The buoyancy is linear in S, not in rho S, so the sum of rho u_y is not exactly 0.)
+    source = -dx / RR * 8 * (sum(momentum) - 0.5 * momentum[-1])
+    assert abs(s.total_scalar(S) - source) < 1e-9 * np.abs(salt).sum()
 
 
 @pytest.mark.parametrize("device", DEVICES)

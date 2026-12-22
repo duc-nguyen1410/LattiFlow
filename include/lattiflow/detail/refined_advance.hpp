@@ -1,11 +1,13 @@
-// The kernels of RefinedKokkosSolver's time step: fill_halos(), stream_collide()
-// and store_moments().
+// The kernels of RefinedKokkosSolver's time step: fill_halos(), stream_collide(),
+// store_moments() and those of the finite-volume scalars.
 // Defined here and not in the class: compiling these kernels is by far the slowest part of
 // the build. Only the units generated from src/refined_advance.cpp.in include this file,
 // each for a part of the kernels (CMakeLists.txt), so they compile in parallel.
 #pragma once
 
 #include "lattiflow/detail/refined_impl.hpp"
+#include "lattiflow/detail/link_flux.hpp"
+#include "lattiflow/detail/refined_weno_advance.hpp"
 
 namespace lattiflow::detail {
 
@@ -101,6 +103,129 @@ void RefinedKokkosSolver<S, Exec, Real, B>::store_moments(int L, const FView& g,
     }
   }
   Kokkos::parallel_for(name, cells, st);
+}
+
+// ---- finite-volume scalars (declared with comments in refined_impl.hpp) -------------
+template <class S, class Exec, class Real, int B>
+void RefinedKokkosSolver<S, Exec, Real, B>::fv_copy(int L, int s, bool to_fv) {
+  const CView c = levels_[L].sc[s].c;
+  const FView v = fv_.levels[L].sc[s].now;
+  const FlagView f = levels_[L].flags;
+  const TableView t = table_;
+  Kokkos::parallel_for(
+      "lattiflow::fv_copy", Policy(0, Shape::interior * levels_[L].nblocks),
+      KOKKOS_LAMBDA(const index_t idx) {
+        const int b = idx / Shape::interior;
+        int x, y, z;
+        Shape::coords(idx - b * Shape::interior, x, y, z);
+        const int p = Shape::index(x, y, z), q = Weno::Shape::index(x, y, z);
+        if (is_boundary(f(p, b))) c(p, b) = t(f(p, b)).scalar_value[s];
+        if (to_fv)
+          v(q, 0, b) = c(p, b);
+        else if (!is_boundary(f(p, b)))
+          c(p, b) = v(q, 0, b);
+      });
+}
+
+template <class S, class Exec, class Real, int B>
+void RefinedKokkosSolver<S, Exec, Real, B>::fv_force(int L, const typename Level::ForceField& out, const typename Level::ForceField& given,
+              const FvBuoyancy& m, bool mid) {
+  const Level& l = levels_[L];
+  const FlagView flags = l.flags;
+  const double scale = std::ldexp(1.0, -L);
+  const Kokkos::Array<CView, 3> f{out.f[0], out.f[1], out.f[2]}, g{given.f[0], given.f[1], given.f[2]};
+  bool first = true;
+  for (int s = 0; s < int(scalars_.size()); ++s) {
+    if (!scalars_[s].fv || !(m.b[s][0] != 0.0 || m.b[s][1] != 0.0 || m.b[s][2] != 0.0)) continue;
+    const FView now = fv_.levels[L].sc[s].now, old = fv_.levels[L].sc[s].old;
+    const double r = mid && fv_.levels[L].sc[s].have_last ? 0.5 : 0.0;
+    const double b0 = m.b[s][0], b1 = m.b[s][1], b2 = m.b[s][2], ref = m.ref[s];
+    const bool start = first;
+    first = false;
+    Kokkos::parallel_for(
+        "lattiflow::fv_force", Policy(0, Shape::cells * l.nblocks),
+        KOKKOS_LAMBDA(const index_t idx) {
+          const int b = idx / Shape::cells, p = idx - b * Shape::cells;
+          const int q = Weno::Shape::index(p % kP - 1, (p / kP) % kP - 1,
+                                           D == 3 ? p / (kP * kP) - 1 : 0);
+          double c = 0.0;
+          if (!is_boundary(flags(p, b))) {
+            c = double(now(q, 0, b));
+            if (r != 0.0) c += r * (c - double(old(q, 0, b)));
+            c = scale * (c - ref);
+          }
+          const double bs[3] = {b0, b1, b2};
+          for (int a = 0; a < D; ++a) {
+            const double before =
+                start ? (g[a].data() != nullptr ? double(g[a](p, b)) : 0.0) : double(f[a](p, b));
+            f[a](p, b) = Real(before + bs[a] * c);
+          }
+        });
+  }
+}
+
+template <class S, class Exec, class Real, int B>
+void RefinedKokkosSolver<S, Exec, Real, B>::fv_links(int L) {
+  const Level& l = levels_[L];
+  const auto& v = fv_.levels[L];
+  const FView g = l.old, g1 = l.cur, js = v.js;
+  const FlagView flags = l.flags;
+  const TableView table = table_;
+  const NbrView nbr = l.nbr;
+  const typename Weno::MeanView r0 = v.r0, r1 = v.r1;
+  const CView ex = v.ex;
+  const Real nu3 = Real(tau(L) - 0.5), lev = Real(std::ldexp(1.0, -L));
+  constexpr int side = B + 1, faces = D == 2 ? side * side : side * side * side;
+  // lower faces of the cells 0 .. B: also the upper faces of the block
+  Kokkos::parallel_for(
+      "lattiflow::fv_links", Policy(0, index_t(faces) * l.nblocks),
+      KOKKOS_LAMBDA(const index_t idx) {
+        const int b = idx / faces, i = idx - index_t(b) * faces;
+        const int x = i % side, y = (i / side) % side, z = D == 3 ? i / (side * side) : 0;
+        const auto id = [&](const int(&o)[3]) {
+          return flags(Shape::index(x + o[0], y + o[1], z + o[2]), b);
+        };
+        // f*_i as the flow reads it: a block of this level in place, else the halo cell
+        const auto pop = [&](const int(&o)[3], int k) {
+          const int c[3] = {x + o[0], y + o[1], z + o[2]};
+          const int d[3] = {c[0] < 0 ? -1 : c[0] >= B, c[1] < 0 ? -1 : c[1] >= B,
+                            D == 3 ? (c[2] < 0 ? -1 : c[2] >= B) : 0};
+          if (d[0] != 0 || d[1] != 0 || d[2] != 0) {
+            const int nb = nbr((d[0] + 1) + 3 * (d[1] + 1) + 9 * (d[2] + 1), b);
+            if (nb >= 0) return g(Shape::index(c[0] - d[0] * B, c[1] - d[1] * B, c[2] - d[2] * B), k, nb);
+          }
+          return g(Shape::index(c[0], c[1], c[2]), k, b);
+        };
+        for (int a = 0; a < D; ++a) {
+          if ((a != 0 && x == B) || (a != 1 && y == B) || (a != 2 && z == B)) continue;
+          js(Shape::index(x, y, z), a, b) = link_flux<S, Real, true>(a, id, pop, table, nu3, lev);
+        }
+      });
+  // as fv_exchange() of the regular solver
+  Kokkos::parallel_for(
+      "lattiflow::fv_exchange", Policy(0, Shape::interior * l.nblocks),
+      KOKKOS_LAMBDA(const index_t idx) {
+        const int b = idx / Shape::interior;
+        int x, y, z;
+        Shape::coords(idx - b * Shape::interior, x, y, z);
+        const int p = Shape::index(x, y, z);
+        double r = 0, out = 0;
+        for (int i = 0; i < S::Q; ++i) r += double(g(p, i, b));
+        r0(p, b) = r;
+        for (int a = 0; a < D; ++a)
+          r -= double(js(Shape::index(x + (a == 0), y + (a == 1), z + (a == 2)), a, b)) -
+               double(js(p, a, b));
+        if (!is_boundary(flags(p, b)) && fv_near_boundary<S>([&](const int(&o)[3]) {
+              return flags(Shape::index(x + o[0], y + o[1], z + o[2]), b);
+            })) {
+          double now = 0;
+          for (int i = 0; i < S::Q; ++i) now += double(g1(p, i, b));
+          out = r - now;
+          r = now;
+        }
+        ex(p, b) = Real(out);
+        r1(p, b) = r;
+      });
 }
 
 }  // namespace lattiflow::detail

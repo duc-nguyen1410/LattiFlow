@@ -12,6 +12,10 @@
 //     0.0150, no value outside [0, 1] beyond 1e-6.
 //  6. A lattice scalar is unchanged by a finite-volume scalar beside it.
 //  7. What is not supported raises.
+//  8. The mass flux of the links (link_flux.hpp): rho(t + 1) - rho(t) = - div J to
+//     round-off in every cell without a boundary through which mass passes, also
+//     beside walls at rest or moving along themselves, free and partial slip walls
+//     and in their corners; at a velocity inlet the rest is the mass that comes in.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -21,6 +25,8 @@
 #include <string>
 #include <vector>
 
+#include "lattiflow/detail/link_flux.hpp"
+#include "lattiflow/geometry.hpp"
 #include "lattiflow/lattiflow.hpp"
 #include "precisions.hpp"
 
@@ -303,31 +309,6 @@ void unsupported(Device d) {
     s->add_scalar(1e-3, ScalarScheme::Weno5);
     check(raises([&] { s->populations(0); }), "populations of a weno5 scalar raise (%g)", 1);
     check(raises([&] { s->save_checkpoint("weno_test.lfc"); }), "checkpoint raises (%g)", 1);
-    std::vector<double> rate(std::size_t(s->num_cells()), 0.1);
-    lattiflow::Sponge sp;
-    sp.rate = rate;
-    s->set_sponge(sp);
-    check(raises([&] { s->run(1); }), "sponge raises at run (%g)", 1);
-  }
-  {
-    auto s = make(Lattice::D2Q9, Precision::Double, d, 16, 16, 1);
-    Boundary in;
-    in.type = BoundaryType::Velocity;
-    in.velocity = {0.02, 0.0, 0.0};
-    Boundary out;
-    out.type = BoundaryType::Pressure;
-    walls(*s, 0, in, out);
-    s->add_scalar(1e-3, ScalarScheme::Weno5);
-    check(raises([&] { s->run(1); }), "inlet and outlet raise at run (%g)", 1);
-  }
-  {
-    auto s = make(Lattice::D2Q9, Precision::Double, d, 16, 16, 1);
-    const CellId w = s->add_boundary(Boundary{});
-    std::vector<CellId> ids(std::size_t(s->num_cells()), lattiflow::kFluid);
-    ids[std::size_t(8) * 16 + 8] = w;  // a body of one cell
-    s->set_geometry(ids);
-    s->add_scalar(1e-3, ScalarScheme::Weno5);
-    check(raises([&] { s->run(1); }), "a body raises at run (%g)", 1);
   }
   {
     auto s = make(Lattice::D2Q9, Precision::Double, d, 16, 16, 1);
@@ -337,6 +318,126 @@ void unsupported(Device d) {
     s->add_scalar(1e-3, ScalarScheme::Weno5);
     check(raises([&] { s->run(1); }), "a flux boundary raises at run (%g)", 1);
   }
+}
+
+// ---- 8. the mass flux of the links --------------------------------------
+enum class Setting { Periodic, Block, FreeSlip, PartialSlip, SlipCorner, SlipWall, Lid, Cavity, Channel, Circle, Forced };
+const char* name(Setting s) {
+  const char* n[] = {"periodic", "blocks with corners", "free slip", "partial slip", "slip duct",
+                     "slip meets wall", "moving walls", "cavity", "inlet and outlet", "interpolated circle", "force and sponge"};
+  return n[int(s)];
+}
+
+template <class S>
+void links(Lattice l, Device d, Setting setting) {
+  constexpr int D = S::dim;
+  const int n[3] = {14, 12, D == 3 ? 10 : 1};
+  const double tau = 0.7;
+  const auto s = make(l, Precision::Double, d, n[0], n[1], n[2], tau);
+  const auto at = [&](int x, int y, int z) {
+    return (std::size_t((x + n[0]) % n[0]) * n[1] + (y + n[1]) % n[1]) * n[2] + (z + n[2]) % n[2];
+  };
+  const std::size_t cells = std::size_t(n[0]) * n[1] * n[2];
+  std::vector<double> rho(cells), u(D * cells);
+  for (int x = 0; x < n[0]; ++x)
+    for (int y = 0; y < n[1]; ++y)
+      for (int z = 0; z < n[2]; ++z) {
+        const double a = 2 * M_PI * x / n[0], b = 2 * M_PI * y / n[1], c = 2 * M_PI * z / n[2];
+        rho[at(x, y, z)] = 1 + 0.01 * std::cos(a + 2 * b + c);
+        u[at(x, y, z)] = 0.05 * std::sin(b + c) + 0.02;
+        u[cells + at(x, y, z)] = 0.04 * std::cos(a - c);
+        if (D == 3) u[2 * cells + at(x, y, z)] = 0.03 * std::sin(a + b);
+      }
+  std::vector<Boundary> given(1);  // by cell id
+  std::vector<CellId> ids(cells, lattiflow::kFluid);
+  const auto add = [&](BoundaryType type, std::array<double, 3> v = {0.0, 0.0, 0.0}) {
+    Boundary b;
+    b.type = type;
+    b.velocity = v;
+    if (type == BoundaryType::PartialSlip) b.slip_length = 0.7;
+    given.push_back(b);
+    return s->add_boundary(b);
+  };
+  const auto plane = [&](int axis, int where, CellId id) {
+    for (int x = 0; x < n[0]; ++x)
+      for (int y = 0; y < n[1]; ++y)
+        for (int z = 0; z < n[2]; ++z)
+          if ((axis == 0 ? x : axis == 1 ? y : z) == where) ids[at(x, y, z)] = id;
+  };
+  const double in = 0.05;
+  if (setting == Setting::Block) {
+    const CellId w = add(BoundaryType::Wall);
+    for (int z = 0; z < n[2]; ++z) {
+      if (D == 3 && (z < 3 || z > 6)) continue;
+      for (int x = 4; x < 8; ++x)
+        for (int y = 3; y < 7; ++y) ids[at(x, y, z)] = w;
+      ids[at(11, 5, z)] = w;
+      ids[at(10, 9, D == 3 && z == 6 ? 7 : z)] = w;
+    }
+  } else if (setting == Setting::FreeSlip || setting == Setting::PartialSlip) {
+    plane(1, 0, add(setting == Setting::FreeSlip ? BoundaryType::FreeSlip : BoundaryType::PartialSlip));
+  } else if (setting == Setting::SlipCorner) {
+    const CellId w = add(BoundaryType::FreeSlip);
+    plane(1, 0, w);
+    plane(D == 3 ? 2 : 0, 0, w);
+  } else if (setting == Setting::SlipWall) {
+    plane(0, 0, add(BoundaryType::Wall));
+    plane(1, 0, add(BoundaryType::FreeSlip));
+  } else if (setting == Setting::Cavity) {
+    plane(1, 0, add(BoundaryType::Wall, {0.05, 0.0, 0.0}));
+    plane(0, 0, add(BoundaryType::Wall));
+  } else if (setting == Setting::Lid) {
+    plane(1, 0, add(BoundaryType::Wall, {0.05, 0.0, D == 3 ? 0.02 : 0.0}));
+  } else if (setting == Setting::Channel) {
+    plane(0, 0, add(BoundaryType::Velocity, {in, 0.0, 0.0}));
+    plane(0, n[0] - 1, add(BoundaryType::Outflow));
+  } else if (setting == Setting::Forced) {
+    s->set_body_force(1e-4, -2e-4, 0.0);
+    lattiflow::Sponge sp;
+    sp.rate.assign(cells, 0.05);
+    s->set_sponge(sp);
+  }
+  s->set_fields(rho, u);
+  if (given.size() > 1) s->set_geometry(ids);
+  if (setting == Setting::Circle) {
+    given.push_back({});
+    s->add_geometry(lattiflow::circle_polygon({6.3, 5.6}, 2.4));
+  }
+  s->run(20);
+  const std::vector<CellId> g = s->geometry();
+  std::vector<lattiflow::detail::BcEntry<double>> entries;
+  for (const Boundary& b : given) entries.push_back(lattiflow::detail::make_bc_entry<double>(b, D));
+  const auto table = [&](CellId id) -> const lattiflow::detail::BcEntry<double>& { return entries[id]; };
+  const std::vector<double> f = s->populations();
+  s->run(1);
+  const std::vector<double> f1 = s->populations();
+  const auto J = [&](int a, int x, int y, int z) {
+    return lattiflow::detail::link_flux<S, double, true>(
+        a, [&](const int(&o)[3]) { return g[at(x + o[0], y + o[1], z + o[2])]; },
+        [&](const int(&o)[3], int i) { return f[at(x + o[0], y + o[1], z + o[2]) * S::Q + i]; }, table,
+        3 * (tau - 0.5) / 3, 1.0);
+  };
+  double inner = 0, open = 0, largest = 0;
+  for (int x = 0; x < n[0]; ++x)
+    for (int y = 0; y < n[1]; ++y)
+      for (int z = 0; z < n[2]; ++z) {
+        if (g[at(x, y, z)] != lattiflow::kFluid) continue;
+        double rest = 0;
+        for (int i = 0; i < S::Q; ++i) rest += f1[at(x, y, z) * S::Q + i] - f[at(x, y, z) * S::Q + i];
+        for (int a = 0; a < D; ++a) {
+          rest += J(a, x + (a == 0), y + (a == 1), z + (a == 2)) - J(a, x, y, z);
+          largest = std::max(largest, std::abs(J(a, x, y, z)));
+        }
+        const bool near = lattiflow::detail::fv_near_boundary<S>(
+            [&](const int(&o)[3]) { return g[at(x + o[0], y + o[1], z + o[2])]; });
+        if (setting == Setting::Channel && x == 1)
+          open = std::max(open, std::abs(rest - in));
+        else if (!near || (setting != Setting::Channel && setting != Setting::Circle))
+          inner = std::max(inner, std::abs(rest));
+      }
+  std::printf("  %s, %s: largest J %.2e\n", lattiflow::to_string(l).c_str(), name(setting), largest);
+  check(inner < 1e-14, "mass change + div J: %.1e", inner);
+  if (setting == Setting::Channel) check(open < 1e-14, "the rest at the inlet - rho_w u_w: %.1e", open);
 }
 
 }  // namespace
@@ -359,6 +460,13 @@ int main(int argc, char** argv) {
     case_a(d);
     lattice_unchanged(d);
     unsupported(d);
+    for (int k = 0; k <= int(Setting::Forced); ++k) {
+      const auto k_ = Setting(k);
+      links<lattiflow::detail::D2Q9>(Lattice::D2Q9, d, k_);
+      if (k_ == Setting::Circle) continue;
+      links<lattiflow::detail::D3Q19>(Lattice::D3Q19, d, k_);
+      links<lattiflow::detail::D3Q27>(Lattice::D3Q27, d, k_);
+    }
   }
   std::printf(failures ? "\n%d check(s) FAILED\n" : "\nall checks passed\n", failures);
   return failures ? 1 : 0;

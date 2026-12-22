@@ -15,8 +15,10 @@ All notable changes to Lattiflow are listed here. The format follows
   most 16), buoyancy at the middle of each window. For sharp scalars of very low
   diffusivity that the grid does not resolve, such as salt beside heat; it mixes with
   lattice scalars. Not more accurate than the lattice scheme where the grid resolves the
-  scalar. Regular grids with periodic faces or walls (zero flux or fixed value) only;
-  `run()` raises for what it does not support. Guide:
+  scalar. On regular and refined grids, with walls, resting bodies, inlets with a fixed
+  value, outlets and sponge layers. It is advected by the mass flux of the lattice links, so
+  a constant stays constant to round-off in any flow, also beside a body and across the
+  level edges; the total that it keeps is the sum of rho C, which `total_scalar` returns. `run()` raises for what it does not support. Guide:
   [scalar-porous-guide §2.8](docs/scalar-porous-guide.md#28-sharp-scalars-the-weno5-scheme),
   algorithm: [docs/algorithms/weno_scalar.md](docs/algorithms/weno_scalar.md).
 - CMake option `LATTIFLOW_REFINED_3D` (default ON). With `-DLATTIFLOW_REFINED_3D=OFF` the refined

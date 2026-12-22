@@ -100,6 +100,7 @@ struct BlockStreamCollide {
           Fy = sc.buoy.f0[1];
           Fz = sc.buoy.f0[2];
           for (int s = 0; s < sc.n_buoyant; ++s) {
+            if (sc.h_in[s].data() == nullptr) continue;  // finite volumes (refined_weno.hpp)
             Real cs = 0;
             for (int i = 0; i < SS::Q; ++i) cs += Real(sc.h_in[s](p, i, b));
             Fx += sc.buoy.b[s][0] * cs;
@@ -189,6 +190,7 @@ struct BlockStreamCollide {
       // Advected with the mass flux rho*u (see ScalarSet in scalar.hpp).
       const Real jx = rho * ux, jy = rho * uy, jz = rho * uz;
       for (int s = 0; s < sc.n; ++s) {
+        if (sc.h_in[s].data() == nullptr) continue;  // finite volumes (refined_weno.hpp)
         Real k[SS::Q];
         const Real c = pull_scalar<SS, B, Real>(sc.h_in[s], flags, table, nbr, s, x, y, z, b, k);
         if constexpr (kSources) {

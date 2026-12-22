@@ -155,9 +155,8 @@ enum class ScalarScheme {
   // every m flow steps (m from the largest mass flux, at most 16). For sharp,
   // under-resolved scalars of very low diffusivity (high cell Peclet number);
   // not more accurate than Lattice where the grid resolves the scalar.
-  // Regular Solver on one device only; periodic axes and plane walls on whole
-  // domain faces (zero flux or fixed value); run() refuses everything else
-  // (docs/algorithms/weno_scalar.md).
+  // Not with MPI; run() refuses immersed bodies, porous zones, Flux and Robin
+  // scalar boundaries (docs/algorithms/weno_scalar.md).
   Weno5,
 };
 
@@ -617,7 +616,7 @@ class Solver {
   virtual void set_scalar_uniform(double value, int s = 0) = 0;
   virtual void set_scalar(const std::vector<double>& values, int s = 0) = 0;  // (nx, ny, nz)
   virtual std::vector<double> scalar(int s = 0) const = 0;                   // (nx, ny, nz)
-  virtual double total_scalar(int s = 0) const = 0;  // sum over fluid cells
+  virtual double total_scalar(int s = 0) const = 0;  // sum over fluid cells (Weno5: of rho C)
   // Source term of scalar s (ScalarSource above); a default ScalarSource
   // removes it. Second order in time: the collision uses C = sum_i h_i + Q/2
   // (docs/algorithms/scalar.md). The value does not jump when the source

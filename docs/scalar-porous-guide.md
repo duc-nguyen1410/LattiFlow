@@ -326,9 +326,8 @@ S = sim.add_scalar(D_S, expansion=-1.0, scheme="weno5")
 ```
 
 It stores one value $C$ per cell and updates it conservatively,
-$dC/dt = Q - \sum_\text{faces}(j_f C_f - D\,\partial C/\partial n)$, with
-$j_f$ the mass flux $\rho\mathbf u$ of the flow averaged over the two cells of
-a face and $C_f$ the fifth-order WENO-Z value from the upwind side.
+$d(\rho C)/dt = Q - \sum_\text{faces}(J C_f - D\,\partial C/\partial n)$, with
+$J$ the mass that the links of the lattice carry through a face and $C_f$ the fifth-order WENO-Z value from the upwind side.
 SSP-RK3 advances it once every $m$ flow steps ($m \le 16$, chosen from the
 largest mass flux so that the CFL number of the window stays below 0.5), and
 the flow feels its buoyancy at the middle of each window. Sources
@@ -355,14 +354,23 @@ When not to use it:
 - where the grid resolves the scalar it is not more accurate than the
   lattice scheme (salt fingers at the resolution the temperature needs gave
   the same result);
-- it needs `diffusivity <= 1/(4 dim)`, periodic faces or walls that fill
-  whole faces of the grid (zero flux or a fixed value); `run()` raises for
-  inlets, outlets, bodies, porous zones, sponge layers, Flux, Robin and
-  Outflow scalar boundaries, the adjoint and `lattiflow.ecs`;
-- it has no populations and cannot be checkpointed; `RefinedSolver` and MPI
-  do not offer it yet;
+- it needs `diffusivity <= 1/(4 dim)`, on a refined grid
+  `1/(4 dim 2^L)` with the finest level $L$;
+- `run()` raises for immersed (IBM) bodies, porous zones, Flux and Robin
+  scalar boundaries, the adjoint and `lattiflow.ecs`; MPI does not offer it;
+- it has no populations; `Solver` cannot save it in a checkpoint
+  (`RefinedSolver` can);
 - it has no limiter: values can leave the initial range by about $10^{-6}$
-  and less near a front.
+  and less near a front, and by a few percent in the row of cells at a
+  fixed-value wall when plumes that the grid does not resolve hit it.
+
+It works with walls (zero flux or a fixed value), resting bodies
+(`add_geometry`: no flux through the body), velocity inlets with a fixed
+value, outlets and sponge layers. Where the flow comes back through an outlet
+it carries the value of the last cell. On a refined grid
+(`Simulation(refine=...)`, `RefinedSolver`) the call is the same. A constant
+stays constant to round-off everywhere, also beside a body and across the level
+edges. `total_scalar` returns the sum of $\rho C$, which the scheme keeps.
 
 ---
 
