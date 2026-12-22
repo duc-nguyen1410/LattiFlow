@@ -671,7 +671,9 @@ Source: [examples/wake2d.py](../../examples/wake2d.py),
 The three cases of the animation
 ([MP4 version](../lattiflow3d.mp4)). Top: vorticity behind a cylinder. Bottom: the temperature (left) and salinity
 (right) fields drawn as volumes, with values near the mean transparent. All
-three ran in single precision on one RTX 2000 Ada:
+three ran in single precision (`--precision single`, which needs a build with
+`-DLATTIFLOW_SINGLE_PRECISION=ON`; the default is double precision and several times
+slower on this GPU) on one RTX 2000 Ada:
 
 | Case | Lattice, grid | Time steps | Solver time | Speed |
 |---|---|---|---|---|

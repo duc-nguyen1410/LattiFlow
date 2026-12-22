@@ -186,6 +186,17 @@ std::unique_ptr<RefinedSolver> make_refined_solver(const Config& cfg, int block_
   throw std::invalid_argument("lattiflow: unknown lattice");
 }
 
+std::vector<int> refined_block_sizes() {
+  std::vector<int> sizes{16};
+#ifdef LATTIFLOW_BLOCK_32
+  sizes.push_back(32);
+#endif
+#ifdef LATTIFLOW_BLOCK_64
+  sizes.push_back(64);
+#endif
+  return sizes;
+}
+
 bool refined_3d_available() {
 #ifdef LATTIFLOW_REFINED_3D
   return true;

@@ -12,15 +12,24 @@ lattiflow.initialize(num_threads=int(os.environ.get("LATTIFLOW_NUM_THREADS", "8"
 # that stops on the error saying so is reported as skipped, with the reason.
 _REFINED_3D = getattr(lattiflow._core, "refined_3d_available", lambda: True)()
 _NO_REFINED_3D = "-DLATTIFLOW_REFINED_3D=OFF"
+# The same for single precision, which a build from source leaves out by default.
+_SINGLE = lattiflow._core.single_precision_available()
+_NO_SINGLE = "-DLATTIFLOW_SINGLE_PRECISION=ON"
 
 
 @pytest.hookimpl(hookwrapper=True)
 def pytest_runtest_makereport(item, call):
     outcome = yield
-    if _REFINED_3D or call.excinfo is None or _NO_REFINED_3D not in str(call.excinfo.value):
+    if call.excinfo is None:
+        return
+    error = str(call.excinfo.value)
+    if not _SINGLE and _NO_SINGLE in error:
+        reason = "single precision (configured without -DLATTIFLOW_SINGLE_PRECISION=ON)"
+    elif not _REFINED_3D and _NO_REFINED_3D in error:
+        reason = "3D refined solver (configured with -DLATTIFLOW_REFINED_3D=OFF)"
+    else:
         return
     rep = outcome.get_result()
     rep.outcome = "skipped"
     rep.longrepr = (str(item.path), item.location[1] or 0,
-                    "Skipped: this build has no 3D refined solver (configured with "
-                    "-DLATTIFLOW_REFINED_3D=OFF)")
+                    f"Skipped: this build has no {reason}")

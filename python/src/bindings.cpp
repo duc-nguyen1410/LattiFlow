@@ -432,6 +432,10 @@ NB_MODULE(_core, m) {
     return mesh_arrays(lattiflow::sphere_mesh(c, r, subdivisions));
   });
   m.def("gpu_available", &lattiflow::gpu_available);
+  m.def("single_precision_available", &lattiflow::single_precision_available,
+        "False if this build has double precision only (CMake option LATTIFLOW_SINGLE_PRECISION).");
+  m.def("refined_block_sizes", &lattiflow::refined_block_sizes,
+        "The block sizes of RefinedSolver in this build (CMake option LATTIFLOW_BLOCK_SIZES).");
   m.def("refined_3d_available", &lattiflow::refined_3d_available,
         "False if this build was configured with -DLATTIFLOW_REFINED_3D=OFF: then a 3D "
         "RefinedSolver (D3Q19, D3Q27) cannot be created.");

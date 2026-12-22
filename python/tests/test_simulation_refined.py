@@ -231,7 +231,8 @@ def test_solver_calls_missing_on_a_refined_grid_say_so():
         lattiflow.Solver((32, 32), device="cpu", refine=[((0, 0), (8, 8), 0)])
     with pytest.raises(TypeError, match="block_size belongs to a refined grid"):
         lattiflow.Solver((32, 32), device="cpu", block_size=32)
-    assert lattiflow.Solver((64, 64), device="cpu", refine=[], block_size=32).block_size == 32
+    if 32 in getattr(lattiflow._core, "refined_block_sizes", lambda: [32])():
+        assert lattiflow.Solver((64, 64), device="cpu", refine=[], block_size=32).block_size == 32
 
 
 def test_refined_solver_keeps_build_and_takes_an_id_array():

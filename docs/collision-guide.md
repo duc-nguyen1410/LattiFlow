@@ -86,7 +86,8 @@ during every run. For comparison, the plain BGK kernel on a quiet GPU
 ([`performance.csv`](performance.csv)) gives 786 / 2789 MLUPS (D2Q9 1024²,
 double / single) and 389 / 1269 MLUPS (D3Q19 128³), 2–4 times more than below.
 Read the table for the *ratios* between operators, and rerun `speed.py` on a
-quiet GPU for absolute numbers.
+quiet GPU for absolute numbers. It measures both precisions and needs a build with
+`-DLATTIFLOW_SINGLE_PRECISION=ON` (see [Installation](getting-started/installation.md)).
 
 MLUPS, from [`speed.csv`](collision/speed.csv) (best of 3 consecutive runs per
 operator):

@@ -155,6 +155,20 @@ int num_threads() {
   return Kokkos::is_initialized() ? Kokkos::DefaultHostExecutionSpace().concurrency() : 0;
 }
 
+bool single_precision_available() {
+#ifdef LATTIFLOW_SINGLE_PRECISION
+  return true;
+#else
+  return false;
+#endif
+}
+
+void detail::throw_no_single_precision() {
+  throw std::runtime_error(
+      "lattiflow: this build of Lattiflow has double precision only; use precision=\"double\", or "
+      "rebuild with -DLATTIFLOW_SINGLE_PRECISION=ON for single precision");
+}
+
 bool gpu_available() { return LATTIFLOW_HAS_GPU != 0; }
 
 std::vector<double> sponge_ramp(std::array<int, 3> shape, std::array<double, 6> widths,

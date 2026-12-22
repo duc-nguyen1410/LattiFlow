@@ -5,7 +5,7 @@ Quick start::
     import numpy as np
     import lattiflow as lf
 
-    sim = lf.Solver((400, 100), tau=0.6, device="gpu", precision="single")
+    sim = lf.Solver((400, 100), tau=0.6, device="gpu")
 
     wall = sim.add_boundary("wall")
     inlet = sim.add_boundary("velocity", velocity=(0.05, 0.0))
@@ -498,6 +498,8 @@ class Solver:
         Relaxation time (> 0.5). Viscosity is ``(tau - 0.5) / 3``.
     device : "auto", "cpu" or "gpu"
     precision : "double" or "single"
+        A build from source has "single" only if configured with
+        ``-DLATTIFLOW_SINGLE_PRECISION=ON``.
         Single is several times faster on GeForce / workstation GPUs.
     collision : "bgk", "trt", "mrt" or "hrr"
         Collision operator (docs/methods.md section 4.1). "bgk" (default):
@@ -532,7 +534,8 @@ class Solver:
         (docs/user-guide/grid-refinement.md lists them).
     block_size : int, optional
         Only with ``refine``: cells per block edge, 16 (default), 32 or 64;
-        ``shape`` must be a multiple of it.
+        ``shape`` must be a multiple of it. A build from source has 32 and
+        64 only if configured with ``-DLATTIFLOW_BLOCK_SIZES="16;32;64"``.
     """
 
     def __new__(cls, shape=None, lattice=None, tau=0.6, device="auto", precision="double",
@@ -2044,7 +2047,9 @@ class RefinedSolver:
 
     block_size: cells per block edge, 16 (default), 32 or 64. Larger blocks
         have less halo overhead per cell but refine in coarser pieces; the
-        level-0 shape must be a multiple of it.
+        level-0 shape must be a multiple of it. A build from source has 32
+        and 64 only if configured with
+        ``-DLATTIFLOW_BLOCK_SIZES="16;32;64"``.
 
     collision, trt_lambda, smagorinsky, hrr_sigma: as for :class:`Solver`,
         on every level. With more than one level TRT / MRT use

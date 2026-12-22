@@ -30,7 +30,7 @@ bash scripts/build.sh                     # builds build/release and runs all te
 bash scripts/build.sh release --no-test   # build only
 ```
 
-The first GPU build takes long: about 50 minutes on our workstation (16 cores), with the kernel files
+The first GPU build takes long: about 10 minutes on our workstation (32 hardware threads), with the kernel files
 compiled in parallel. Later builds compile only what changed.
 
 The setup script finds the type of the GPU itself; to build for another one set

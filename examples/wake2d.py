@@ -21,7 +21,7 @@ from lattiflow import runner, viz
 
 p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 p.add_argument("--device", default="auto")
-p.add_argument("--precision", default="single")
+p.add_argument("--precision", default="double")
 p.add_argument("--re", type=float, default=100.0)
 p.add_argument("--cells", type=int, default=40, help="cells across the diameter")
 p.add_argument("--warmup", type=float, default=60.0, help="time before the first frame (D / U)")

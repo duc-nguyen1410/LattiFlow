@@ -109,7 +109,7 @@ through `Solver`; the same kind of flow set up on it directly:
 ```python
 import numpy as np, lattiflow as lf
 
-sim = lf.Solver((800, 200), tau=0.572, device="gpu", precision="single")
+sim = lf.Solver((800, 200), tau=0.572, device="gpu")
 wall   = sim.add_boundary("wall")
 inlet  = sim.add_boundary("velocity", velocity=(0.06, 0))
 outlet = sim.add_boundary("pressure", density=1.0)
@@ -141,8 +141,7 @@ lf.initialize(num_threads=8)           # optional; starts automatically otherwis
 
 sim = lf.Solver((256, 256, 128),                  # 3D -> D3Q19 by default
                 lattice="D3Q19",                  # or "D3Q27"; 2D shapes use "D2Q9"
-                tau=0.6, device="gpu",            # "cpu", "gpu" or "auto"
-                precision="single")               # or "double"
+                tau=0.6, device="gpu")            # "cpu", "gpu" or "auto"
 
 sim.set_uniform(rho=1.0, u=(0.02, 0, 0))      # or sim.set_fields(rho, u) with arrays
 wall = sim.add_boundary("wall")               # no-slip; velocity=(...) -> moving wall
@@ -257,7 +256,6 @@ int main(int argc, char** argv) {
   lattiflow::Config cfg;
   cfg.lattice = lattiflow::Lattice::D2Q9;
   cfg.device  = lattiflow::Device::GPU;       // CPU, GPU or Auto
-  cfg.precision = lattiflow::Precision::Single;  // optional: faster on most GPUs
   cfg.nx = 402; cfg.ny = 66;
   cfg.tau = 0.8;
   // optional: cfg.collision = lattiflow::Collision::TRT;  (BGK default, TRT, MRT, HRR)

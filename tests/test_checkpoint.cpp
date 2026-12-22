@@ -39,6 +39,7 @@
 #include "lattiflow/geometry.hpp"
 #include "lattiflow/lattiflow.hpp"
 #include "lattiflow/refined.hpp"
+#include "precisions.hpp"
 
 #include "worst.hpp"
 
@@ -462,9 +463,11 @@ void errors() {
   cfg.lattice = Lattice::D3Q27;
   refuses(*lattiflow::make_solver(cfg), file, "lattice is D3Q19 in the file but D3Q27", "other lattice");
   cfg.lattice = Lattice::D3Q19;
-  cfg.precision = Precision::Single;
-  refuses(*lattiflow::make_solver(cfg), file, "precision is double in the file but single",
-          "other precision");
+  if (lattiflow::single_precision_available()) {
+    cfg.precision = Precision::Single;
+    refuses(*lattiflow::make_solver(cfg), file, "precision is double in the file but single",
+            "other precision");
+  }
   cfg.precision = Precision::Double;
   {
     auto other = lattiflow::make_solver(cfg);  // no walls
@@ -506,8 +509,7 @@ void errors() {
 void all(Device d) {
   // IBM: exact with one CPU thread, round-off otherwise (see the top of the file).
   const double ibm_tol = d == Device::CPU && threads == 1 ? 0.0 : 1e-10;
-  body_force(d, Precision::Double);
-  body_force(d, Precision::Single);
+  for (Precision p : precisions()) body_force(d, p);
   hrr(d);
   boundaries(d);
   scalars(d);

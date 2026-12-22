@@ -183,10 +183,11 @@ def test_vtk_extra(tmp_path):
 # ---- device arrays ---------------------------------------------------------
 @pytest.mark.parametrize("device", DEVICES)
 def test_device_results(device):
-    s = _tg(device=device, precision="single")
+    single = lattiflow._core.single_precision_available()
+    s = _tg(device=device, precision="single" if single else "double")
     w = s.vorticity(device=True)
     host = np.from_dlpack(w) if device == "cpu" else pytest.importorskip("cupy").from_dlpack(w).get()
-    assert host.dtype == np.float32 and host.shape == s.shape
+    assert host.dtype == (np.float32 if single else np.float64) and host.shape == s.shape
     np.testing.assert_allclose(host, s.vorticity(), rtol=1e-6, atol=1e-9)
 
 

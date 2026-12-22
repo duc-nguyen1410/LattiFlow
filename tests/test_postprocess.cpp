@@ -34,6 +34,7 @@
 #include <vector>
 
 #include "lattiflow/lattiflow.hpp"
+#include "precisions.hpp"
 
 #include "worst.hpp"
 
@@ -702,7 +703,7 @@ void time_averages() {
 // ---------------------------------------------------------------------------
 void cpu_gpu() {
   const char* names[] = {"vorticity", "q_criterion", "liutex", "lambda2", "strain_rate", "dissipation"};
-  for (Precision p : {Precision::Double, Precision::Single}) {
+  for (Precision p : precisions()) {
     std::printf("CPU vs GPU, D3Q19 Taylor-Green, %s\n", lattiflow::to_string(p).c_str());
     auto c = tg_run(Lattice::D3Q19, Device::CPU, p, 32, 0.02);
     auto g = tg_run(Lattice::D3Q19, Device::GPU, p, 32, 0.02);
@@ -736,8 +737,7 @@ int main(int argc, char** argv) {
   polynomials(Lattice::D2Q9);
   polynomials(Lattice::D3Q19);
   taylor_green_convergence();
-  poiseuille(Device::CPU, Precision::Double);
-  poiseuille(Device::CPU, Precision::Single);
+  for (Precision p : precisions()) poiseuille(Device::CPU, p);
   mrt_strain_trace(Lattice::D2Q9);
   mrt_strain_trace(Lattice::D3Q19);
   taylor_green_run();

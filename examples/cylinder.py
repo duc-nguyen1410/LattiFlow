@@ -25,7 +25,7 @@ from lattiflow import post, runner, viz
 
 p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 p.add_argument("--device", default="auto")
-p.add_argument("--precision", default="single")
+p.add_argument("--precision", default="double")
 p.add_argument("--re", type=float, default=100.0)
 p.add_argument("--time", type=float, default=90.0, help="length of the run in D / U")
 p.add_argument("--cells", type=int, default=40, help="cells across the cylinder diameter")

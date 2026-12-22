@@ -45,9 +45,9 @@ bash Miniforge3-$(uname)-$(uname -m).sh -b -p ~/miniforge3
    bash scripts/build.sh release --no-test   # build only
    ```
    The first GPU build takes long. The solver kernels are split into many small files,
-   which compile in parallel on all cores: on our workstation (16 cores) each file took
-   less than 35 minutes and the whole build about 50 minutes. Later builds compile only
-   what changed.
+   which compile in parallel on all cores: on our workstation (32 hardware threads, 23 compilers at a
+   time) the whole build took 10 minutes and used up to 20 GB of memory, a little under
+   1 GB per compiler. Later builds compile only what changed.
 
    If you do not need refined grids in 3D, leave them out: the refined solver for D3Q19
    and D3Q27 is the largest part of the build (the CPU-only build below took 6 instead of
@@ -64,6 +64,14 @@ bash Miniforge3-$(uname)-$(uname -m).sh -b -p ~/miniforge3
    Creating a 3D refined solver in such a build raises an error that names the option;
    configure with `-DLATTIFLOW_REFINED_3D=ON` and build again to add it.
 
+   The build has double precision only, the choice for research runs. For
+   `precision="single"` configure in the same way with `-DLATTIFLOW_SINGLE_PRECISION=ON`,
+   which doubles the number of kernel files.
+
+   The refined solver is built for blocks of 16 cells, the default. For `block_size=32` or
+   `64` configure in the same way with `-DLATTIFLOW_BLOCK_SIZES="16;32;64"`; the build then
+   takes longer. The pip packages have all three sizes and both precisions.
+
    The script raises the stack limit (`ulimit -s unlimited`): the CUDA
    compilers need more than the default 8 MB for the kernel files and otherwise
    crash with "internal compiler error: Segmentation fault" at random places.
@@ -72,8 +80,8 @@ bash Miniforge3-$(uname)-$(uname -m).sh -b -p ~/miniforge3
    ```bash
    export OMP_PROC_BIND=spread OMP_PLACES=threads
    ./build/release/lattiflow_run --lattice D2Q9 --device gpu --size 2048 --steps 2000
-   ./build/release/lattiflow_run --dim 3 --device gpu --precision single --size 256   # D3Q19
-   ./build/release/lattiflow_run --dim 3 --device gpu --precision single --walls      # with walls
+   ./build/release/lattiflow_run --dim 3 --device gpu --size 256   # D3Q19
+   ./build/release/lattiflow_run --dim 3 --device gpu --walls      # with walls
    ./build/release/lattiflow_cavity --re 100 --n 128 --device gpu                     # vs Ghia
    ```
    `--dim 3` picks D3Q19; use `--lattice D3Q27` for the 27-velocity set.

@@ -1,7 +1,7 @@
 # Bodies: STL files, polygons, moving and spring-mounted bodies
 
 ```python
-sim = lf.Solver((400, 160, 160), device="gpu", precision="single")          # D3Q19
+sim = lf.Solver((400, 160, 160), device="gpu")                              # D3Q19
 car = sim.add_geometry("car.stl", scale=50.0, offset=(80, 30, 0))     # x_lattice = 50 x + offset
 F, T = sim.boundary_force(car, centre=(120, 50, 20))                  # force and torque on it
 

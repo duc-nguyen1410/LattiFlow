@@ -20,21 +20,39 @@ struct D3Q27;
 template <class Stencil, class Real, int B>
 std::unique_ptr<RefinedSolver> make_refined_for(const Config& cfg, Device device);
 
-// Picks the precision and the block size.
+// The error of a build without LATTIFLOW_SINGLE_PRECISION (src/lattiflow.cpp).
+[[noreturn]] void throw_no_single_precision();
+
+// Picks the precision.
+template <class Stencil, int B>
+std::unique_ptr<RefinedSolver> make_refined(const Config& cfg, Device device) {
+  if (cfg.precision == Precision::Single) {
+#ifdef LATTIFLOW_SINGLE_PRECISION
+    return make_refined_for<Stencil, float, B>(cfg, device);
+#else
+    throw_no_single_precision();
+#endif
+  }
+  return make_refined_for<Stencil, double, B>(cfg, device);
+}
+
+// Picks the block size. The build defines LATTIFLOW_BLOCK_<size> for
+// the sizes in the CMake option LATTIFLOW_BLOCK_SIZES; the others have no unit to call.
 template <class Stencil>
 std::unique_ptr<RefinedSolver> make_refined(const Config& cfg, Device device, int block_size) {
-  const bool single = cfg.precision == Precision::Single;
   switch (block_size) {
-    case 16:
-      return single ? make_refined_for<Stencil, float, 16>(cfg, device)
-                    : make_refined_for<Stencil, double, 16>(cfg, device);
-    case 32:
-      return single ? make_refined_for<Stencil, float, 32>(cfg, device)
-                    : make_refined_for<Stencil, double, 32>(cfg, device);
-    case 64:
-      return single ? make_refined_for<Stencil, float, 64>(cfg, device)
-                    : make_refined_for<Stencil, double, 64>(cfg, device);
+    case 16: return make_refined<Stencil, 16>(cfg, device);
+#ifdef LATTIFLOW_BLOCK_32
+    case 32: return make_refined<Stencil, 32>(cfg, device);
+#endif
+#ifdef LATTIFLOW_BLOCK_64
+    case 64: return make_refined<Stencil, 64>(cfg, device);
+#endif
   }
+  if (block_size == 32 || block_size == 64)
+    throw std::runtime_error("lattiflow: this build of Lattiflow has no block_size " +
+                             std::to_string(block_size) +
+                             "; rebuild with -DLATTIFLOW_BLOCK_SIZES=\"16;32;64\" to use it");
   throw std::invalid_argument("lattiflow: block_size must be 16, 32 or 64 (got " +
                               std::to_string(block_size) + ")");
 }

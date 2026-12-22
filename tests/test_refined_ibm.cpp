@@ -27,6 +27,7 @@
 #include "lattiflow/geometry.hpp"
 #include "lattiflow/lattiflow.hpp"
 #include "lattiflow/refined.hpp"
+#include "precisions.hpp"
 
 #include "worst.hpp"
 
@@ -498,7 +499,7 @@ int main(int argc, char** argv) {
   std::vector<Device> devices{Device::CPU};
   if (lattiflow::gpu_available()) devices.push_back(Device::GPU);
   for (auto d : devices)
-    for (auto p : {Precision::Double, Precision::Single}) matches_regular(d, p);
+    for (auto p : precisions()) matches_regular(d, p);
   const Device fast = devices.back();
   accelerating_matches_regular(fast);
   oscillating_cylinder(fast);

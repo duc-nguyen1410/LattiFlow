@@ -1843,28 +1843,10 @@ class RefinedKokkosSolver final : public RefinedSolver {
   }
   // The records into `out`; only >= 0: those of this scalar alone. src: the
   // level's sponge and scalar sources, or NoBlockSources.
+  // Defined in refined_advance.hpp, compiled in units of their own.
   template <class Src>
   void store_moments(int L, const FView& g, const ScalarsT& sc, const MView& out, int only,
-                     const Src& src) {
-    Level& l = levels_[L];
-    StoreMoments<S, Real, FView, FlagView, TableView, MView, CellList, NbrView, ScalarsT, B, Src> st{
-        g, l.flags, table_, l.mom_cells, out, l.nbr, sc};
-    st.omega = l.omega;
-    st.lev = Real(std::ldexp(1.0, -L));
-    st.bc_u = l.bc_u;
-    st.only = only;
-    st.src = src;
-    st.links = l.links;
-    const char* name = only < 0 ? "lattiflow::store_moments" : "lattiflow::store_scalar_moments";
-    const Kokkos::RangePolicy<Exec> cells(0, l.mom_cells.extent(0));
-    if constexpr (std::is_same_v<Src, SrcT>) {
-      if (force_field_on()) {
-        Kokkos::parallel_for(name, cells, StoreMomentsForce<Real, decltype(st)>{st});
-        return;
-      }
-    }
-    Kokkos::parallel_for(name, cells, st);
-  }
+                     const Src& src);
 
   // ---- time stepping -----------------------------------------------------
   // run() without the fences and the bookkeeping of finish_run().
@@ -1906,6 +1888,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     last_mlups_ = (steps > 0 && last_seconds_ > 0) ? updates * steps / last_seconds_ / 1e6 : 0.0;
   }
 
+  // The time steps with one collision model: the kernels for the terms in use.
   template <class Model>
   void advance(int steps, bool general, const Model& model) {
     for (int s = 0; s < steps; ++s) {
@@ -1961,56 +1944,9 @@ class RefinedKokkosSolver final : public RefinedSolver {
       fill_halos(L, w, model, NoBlockSources{});
   }
   // src: the level's sponge and scalar sources, or NoBlockSources.
+  // Defined in refined_advance.hpp, compiled in units of their own.
   template <class Model, class Src>
-  void fill_halos(int L, Real w, const Model& model, const Src& src) {
-    Level& l = levels_[L];
-    const bool coarser = L > 0, finer = L + 1 < num_levels();
-    using Fill = HaloFill<S, Real, FView, MView, HaloView, CellList, Model, Src>;
-    if (l.halo.extent(0) > 0) {
-      Fill fill;
-      fill.src = src;
-      fill.entries = l.halo;
-      fill.dst = l.cur;
-      if (coarser) {
-        fill.coarse_old = levels_[L - 1].mom_old;
-        fill.coarse_new = levels_[L - 1].mom_new;
-        fill.stencil = levels_[L - 1].stencil;
-      }
-      fill.own = l.mom_new;
-      if (finer) fill.fine = levels_[L + 1].mom_new;
-      fill.w = w;
-      fill.omega = l.omega;
-      fill.scale_c = Real(coarser ? tau(L) / (2.0 * tau(L - 1)) : 1.0);
-      fill.scale_f = Real(finer ? 2.0 * tau(L) / tau(L + 1) : 1.0);
-      if constexpr (Fill::kGeneral) {  // TRT / MRT / LES
-        fill.model = model;
-        fill.lam_c = coarser ? odd_lambda(L - 1) : Real(0);
-        fill.lam_f = finer ? odd_lambda(L + 1) : Real(0);
-        fill.tau_l = Real(tau(L));
-        fill.tau_lc = Real(coarser ? tau(L - 1) : 1.0);
-        fill.tau_lf = Real(finer ? tau(L + 1) : 1.0);
-      }
-      fill.lev = Real(std::ldexp(1.0, -L));
-      fill.lev_c = Real(std::ldexp(1.0, -(L - 1)));
-      fill.lev_f = Real(std::ldexp(1.0, -(L + 1)));
-      fill.buoy = buoyancy();
-      fill.nsc = int(l.sc.size());
-      for (int s = 0; s < fill.nsc; ++s) {
-        fill.hdst[s] = l.sc[s].h;
-        fill.omega_s[s] = Real(1.0 / tau_s(s, L));
-        fill.scale_sc[s] = Real(coarser ? tau_s(s, L) / (2.0 * tau_s(s, L - 1)) : 1.0);
-        fill.scale_sf[s] = Real(finer ? 2.0 * tau_s(s, L) / tau_s(s, L + 1) : 1.0);
-      }
-      const Kokkos::RangePolicy<Exec> cells(0, l.halo.extent(0));
-      if constexpr (std::is_same_v<Src, SrcT>) {
-        if (force_field_on()) {
-          Kokkos::parallel_for("lattiflow::halo_fill", cells, HaloFillForce<Real, Fill>{fill});
-          return;
-        }
-      }
-      Kokkos::parallel_for("lattiflow::halo_fill", cells, fill);
-    }
-  }
+  void fill_halos(int L, Real w, const Model& model, const Src& src);
 
   // Stream + collide the interior cells of level L: l.cur -> l.old.
   template <bool General, bool Scalars, class Model>
@@ -2023,22 +1959,9 @@ class RefinedKokkosSolver final : public RefinedSolver {
     }
     stream_collide<General, Scalars>(L, model, NoBlockSources{});
   }
+  // Defined in refined_advance.hpp, compiled in units of their own.
   template <bool General, bool Scalars, class Model, class Src>
-  void stream_collide(int L, const Model& model, const Src& src) {
-    Level& l = levels_[L];
-    const Real scale = Real(std::ldexp(1.0, -L));  // force in level lattice units
-    BlockStreamCollide<S, Real, FView, FlagView, TableView, NbrView, ScalarsT, B, General, Scalars,
-                       Model, Src>
-        kernel{l.cur, l.old, l.flags, table_, l.nbr, scalars_for(L, true), l.omega,
-               Real(force_[0]) * scale, Real(force_[1]) * scale, Real(force_[2]) * scale, scale,
-               model};
-    kernel.ib = ibm_.field(L);
-    kernel.bc_u = l.bc_u;
-    kernel.src = src;
-    kernel.links = l.links;
-    Kokkos::parallel_for("lattiflow::block_stream_collide", Policy(0, Shape::interior * l.nblocks),
-                         kernel);
-  }
+  void stream_collide(int L, const Model& model, const Src& src);
 
   // IBM force field of level L for its next step (refined_ibm.hpp).
   void ibm_forcing(int L) {

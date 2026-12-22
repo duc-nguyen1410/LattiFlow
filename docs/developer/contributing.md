@@ -9,7 +9,7 @@ After the one-time setup of the
 [installation](../getting-started/installation.md), from the repository root:
 
 ```bash
-bash scripts/build.sh                     # build + all tests (the first GPU build takes about 50 minutes on 16 cores)
+bash scripts/build.sh                     # build + all tests (the first GPU build takes about 10 minutes on 32 hardware threads)
 bash scripts/build.sh release --no-test   # build only
 ```
 

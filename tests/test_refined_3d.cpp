@@ -13,6 +13,7 @@
 
 #include "lattiflow/lattiflow.hpp"
 #include "lattiflow/refined.hpp"
+#include "precisions.hpp"
 
 #include "worst.hpp"
 
@@ -225,7 +226,7 @@ int main(int argc, char** argv) {
   if (lattiflow::gpu_available()) devices.push_back(Device::GPU);
   for (auto l : {Lattice::D3Q19, Lattice::D3Q27})
     for (auto d : devices)
-      for (auto p : {Precision::Double, Precision::Single}) matches_regular_solver(l, d, p);
+      for (auto p : precisions()) matches_regular_solver(l, d, p);
   // Full set on D3Q19. D3Q27 shares everything but the third-order transfer,
   // which the forced flow through the interface normal to y exercises.
   couette(Lattice::D3Q19, devices.back());

@@ -416,9 +416,13 @@ class RefinedSolver {
 
 // Create a refined solver with blocks of block_size^dim cells (16, 32 or 64)
 // for D2Q9, D3Q19 or D3Q27. nx, ny (and nz in 3D) must be multiples of
-// block_size.
+// block_size. 32 and 64 need a build that has them (refined_block_sizes()).
 std::unique_ptr<RefinedSolver> make_refined_solver(
     const Config& config, int block_size = RefinedSolver::kDefaultBlockSize);
+
+// The block sizes in this build, ascending (CMake option LATTIFLOW_BLOCK_SIZES, default 16):
+// make_refined_solver() throws std::runtime_error for 32 or 64 if it is not one of them.
+std::vector<int> refined_block_sizes();
 
 // False if this build was configured with -DLATTIFLOW_REFINED_3D=OFF: then
 // make_refined_solver() throws std::runtime_error for D3Q19 and D3Q27.

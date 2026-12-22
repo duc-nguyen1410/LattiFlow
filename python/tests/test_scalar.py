@@ -70,7 +70,8 @@ def test_heated_wall_shorthand_and_vtk(tmp_path):
 def test_run_keeps_the_callers_denormal_numbers():
     # During a run the CPU threads flush numbers below 1.2e-38 to zero (they are
     # slow); afterwards the caller's arithmetic must work as before.
-    s = lattiflow.Solver((32, 16), device="cpu", precision="single")
+    single = lattiflow._core.single_precision_available()
+    s = lattiflow.Solver((32, 16), device="cpu", precision="single" if single else "double")
     s.add_scalar(0.02)
     c = np.zeros(s.shape, np.float32)
     c[:16] = 1.0                                    # a diffusing edge next to exact zeros

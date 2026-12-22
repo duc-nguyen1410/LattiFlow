@@ -63,7 +63,7 @@ from lattiflow import runner
 
 p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 p.add_argument("--device", default="auto")
-p.add_argument("--precision", default="single")
+p.add_argument("--precision", default="double")
 p.add_argument("--rayleigh", type=float, default=1e5, help="Rayleigh number of the temperature")
 p.add_argument("--prandtl", type=float, default=1.0)
 p.add_argument("--lewis", type=float, default=4.0)

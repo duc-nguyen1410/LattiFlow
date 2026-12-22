@@ -296,8 +296,9 @@ def test_file_that_does_not_fit(tmp_path):
         make(shape=(14, 10, 8)).load_checkpoint(path)
     with pytest.raises(RuntimeError, match="lattice is D3Q19 in the file but D3Q27"):
         make(lattice="D3Q27").load_checkpoint(path)
-    with pytest.raises(RuntimeError, match="precision is double in the file but single"):
-        make(precision="single").load_checkpoint(path)
+    if lattiflow._core.single_precision_available():
+        with pytest.raises(RuntimeError, match="precision is double in the file but single"):
+            make(precision="single").load_checkpoint(path)
     with pytest.raises(RuntimeError, match="solver is regular in the file but refined"):
         refined_channel().load_checkpoint(path)
     with pytest.raises(RuntimeError, match="cannot open"):

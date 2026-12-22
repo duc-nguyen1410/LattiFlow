@@ -25,6 +25,7 @@
 
 #include "lattiflow/lattiflow.hpp"
 #include "lattiflow/refined.hpp"
+#include "precisions.hpp"
 
 #include "worst.hpp"
 
@@ -377,7 +378,7 @@ int main(int argc, char** argv) {
   std::vector<Device> devices{Device::CPU};
   if (lattiflow::gpu_available()) devices.push_back(Device::GPU);
   for (auto d : devices)
-    for (auto p : {Precision::Double, Precision::Single}) matches_regular_solver(d, p);
+    for (auto p : precisions()) matches_regular_solver(d, p);
   const Device fast = devices.back();
   pressure_at_rest(fast);
   poiseuille(fast);

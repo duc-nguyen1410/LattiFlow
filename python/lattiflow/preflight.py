@@ -211,7 +211,8 @@ def check(sim, steps: int | None = None, show: bool = False) -> Report:
         add("note", "memory", b,
             f"the solver holds {b} bytes ({b / 2**20:.1f} MiB) on the {where} "
             f"({sim.lattice}, {sim.precision} precision, {sim.num_scalars} scalar(s))",
-            "precision='single' halves it" if sim.precision == "double" else "")
+            "precision='single' halves it" if sim.precision == "double"
+            and _core.single_precision_available() else "")
 
     # ---- cell updates ----
     if steps is not None and built:

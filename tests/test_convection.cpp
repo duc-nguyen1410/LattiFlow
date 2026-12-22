@@ -228,9 +228,10 @@ int main(int argc, char** argv) {
   const Device fast = lattiflow::gpu_available() ? Device::GPU : Device::CPU;
 
   heated_cavity(1e3, 1.118, 32, Device::CPU, Precision::Double);
-  heated_cavity(1e3, 1.118, 32, fast, Precision::Single);
+  const bool single = lattiflow::single_precision_available();
+  if (single) heated_cavity(1e3, 1.118, 32, fast, Precision::Single);
   heated_cavity(1e4, 2.243, 64, fast, Precision::Double);
-  heated_cavity(1e4, 2.243, 64, fast, Precision::Single);
+  if (single) heated_cavity(1e4, 2.243, 64, fast, Precision::Single);
   heated_cavity(1e5, 4.519, 64, fast, Precision::Double);
   rayleigh_benard(fast);
   salt_fingers(fast);

@@ -93,14 +93,16 @@ def test_memory_and_cell_updates():
     sim.add_scalar(0.1)
     report = lattiflow.check(sim)
     f, = found(report, "memory")
-    assert f.level == "note" and f.value == sim.memory_bytes and "single" in f.fix
+    single = lattiflow._core.single_precision_available()
+    assert f.level == "note" and f.value == sim.memory_bytes and ("single" in f.fix) == single
     assert f"on the cpu ({lattiflow._core.num_threads()} threads)" in f.message
     assert f.value > 2 * 32 * 16 * 9 * 8             # more than the populations: the scalar
     assert found(report, "updates") == []            # only with steps
     f, = found(lattiflow.check(sim, steps=1000), "updates")
     assert f.level == "note" and f.value == 1000 * 32 * 16
-    f, = found(lattiflow.check(channel(precision="single")), "memory")
-    assert f.fix == ""
+    if single:
+        f, = found(lattiflow.check(channel(precision="single")), "memory")
+        assert f.fix == ""
 
 
 def test_grid():

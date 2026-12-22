@@ -372,7 +372,7 @@ def from_stl(shape, mesh, scale: float = 1.0, offset=0.0) -> np.ndarray:
     from . import Solver  # noqa: PLC0415  (this module needs the compiled code only here)
 
     shape = _grid(shape, 3)
-    sim = Solver(shape, tau=1.0, device="cpu", precision="single")
+    sim = Solver(shape, tau=1.0, device="cpu")
     sim.geometry = np.zeros(shape, dtype=np.uint8)
     body = sim.add_geometry(mesh, scale=scale, offset=offset, method="staircase")
     return sim.geometry == body

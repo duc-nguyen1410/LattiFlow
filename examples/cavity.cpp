@@ -1,6 +1,6 @@
 // lattiflow_cavity: 2D lid-driven cavity, compared with Ghia, Ghia & Shin (1982).
 //
-//   lattiflow_cavity --re 100 --n 128 --steps 100000 --device gpu --precision single
+//   lattiflow_cavity --re 100 --n 128 --steps 100000 --device gpu
 //
 // Prints the u-velocity on the vertical centre line next to the reference
 // values (available for Re = 100, 400, 1000) and writes it to cavity_u.csv.

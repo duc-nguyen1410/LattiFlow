@@ -328,6 +328,10 @@ bool is_initialized();
 /// Number of CPU threads the backend runs with (0 before initialize()).
 int num_threads();
 bool gpu_available();  // true if a GPU backend (CUDA/HIP/SYCL) was compiled in
+// True if this build has the solvers in single precision too (CMake option
+// LATTIFLOW_SINGLE_PRECISION, default OFF); without them make_solver() and
+// make_refined_solver() throw std::runtime_error for Precision::Single.
+bool single_precision_available();
 
 // A view of an array in the solver's memory (GPU or host), no copy: what
 // Solver::device_populations() etc. return. Element (i0, i1, ...) is at

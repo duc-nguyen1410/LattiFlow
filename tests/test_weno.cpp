@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "lattiflow/lattiflow.hpp"
+#include "precisions.hpp"
 
 namespace {
 
@@ -348,7 +349,7 @@ int main(int argc, char** argv) {
   for (auto d : devices) {
     std::printf("== %s ==\n", lattiflow::to_string(d).c_str());
     order(d);
-    for (auto p : {Precision::Double, Precision::Single})
+    for (auto p : precisions())
       for (bool w : {false, true}) {
         conservation(Lattice::D2Q9, p, d, w);
         conservation(Lattice::D3Q19, p, d, w);

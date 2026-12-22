@@ -10,11 +10,13 @@ Lattiflow/
 ├── include/lattiflow/geometry.hpp    STL meshes, polygons, rasterisation
 ├── include/lattiflow/detail/         Kokkos kernels and velocity sets (internal)
 ├── src/lattiflow.cpp                 library: Kokkos setup, solver factory
-├── src/uniform_instance.cpp.in       uniform-grid kernels: CMake makes one unit per lattice and precision
+├── src/uniform_instance.cpp.in       uniform-grid solver: CMake makes one unit per lattice and precision
+├── src/uniform_advance.cpp.in        its time-step kernels, in further units that compile in parallel
 ├── src/vtk.cpp                       VTK XML ImageData / .pvd writer
 ├── src/mpi.cpp                       MPI domain decomposition of Solver (optional)
 ├── src/refined.cpp                   refined solver factory (dispatch on the lattice)
-├── src/refined_instance.cpp.in       refined kernels: one unit per lattice, precision and block size (16 / 32 / 64)
+├── src/refined_instance.cpp.in       refined solver: one unit per lattice, precision and block size (16 / 32 / 64)
+├── src/refined_advance.cpp.in        its time-step kernels, in further units that compile in parallel
 ├── python/lattiflow/__init__.py      Python API (lattiflow.Solver)
 ├── python/lattiflow/units.py        Simulation: inputs in SI or dimensionless units
 ├── python/lattiflow/preflight.py    lattiflow.check: checks of a setup before the run

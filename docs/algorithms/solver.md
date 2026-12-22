@@ -46,6 +46,9 @@ void swap_buffers();                 // f_ <-> f_next_, h <-> h_next
    `Kokkos::fence()` and a timer;
 3. records the time and MLUPS = fluid cells × steps / seconds / 10⁶.
 
+`stream_collide()` is defined in `solver_advance.hpp`: its kernels are the slowest part of
+the build and compile in units of their own (`src/uniform_advance.cpp.in`).
+
 `run_steps()` is the textbook loop:
 
 ```cpp

@@ -58,7 +58,7 @@ from progress import Progress
 
 p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 p.add_argument("--device", default="auto")
-p.add_argument("--precision", default="single")
+p.add_argument("--precision", default="double")
 p.add_argument("--re", type=float, default=100.0)
 p.add_argument("--steps", type=int, default=4_000, help="level-0 (coarse) time steps")
 p.add_argument("--levels", type=int, default=2, choices=(2, 3, 4))

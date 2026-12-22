@@ -179,7 +179,7 @@ available on a refined grid yet"; none fails later inside the run.
 import numpy as np
 import lattiflow as lf
 
-sim = lf.Solver((384, 96), tau=0.529, precision="single",               # Re = 100
+sim = lf.Solver((384, 96), tau=0.529,                                   # Re = 100
                 refine=[((48, 16), (240, 80), 1),            # boxes: (lower, upper, level)
                         ((64, 32), (112, 64), 2)])           # level 2 around the cylinder
 wall, cyl = sim.add_boundary("wall"), sim.add_boundary("wall")
@@ -204,8 +204,8 @@ print(u.shape, u1.shape, force)
 ```
 
 ```text
-lattiflow.RefinedSolver(shape=(384, 96), levels=3, blocks=360, device='cpu', precision='single')
-(2, 1536, 384) (2, 768, 192) [ 0.05320876 -0.00104921]
+lattiflow.RefinedSolver(shape=(384, 96), levels=3, blocks=360, device='gpu', precision='double')
+(2, 1536, 384) (2, 768, 192) [ 0.05319391 -0.0010519 ]
 ```
 
 Without `refine` the call builds the uniform `Solver`, exactly as before.
@@ -272,7 +272,7 @@ the refinement in one call, `build()`, which also refines around chosen
 boundaries (`refine_near`):
 
 ```python
-sim = lf.RefinedSolver((384, 96), tau=0.529, device="gpu", precision="single")         # Re = 100
+sim = lf.RefinedSolver((384, 96), tau=0.529, device="gpu")                             # Re = 100
 wall, cyl = sim.add_boundary("wall"), sim.add_boundary("wall")
 inlet = sim.add_boundary("velocity", velocity=(0.06, 0))
 outlet = sim.add_boundary("pressure")
@@ -307,7 +307,8 @@ How it works:
 - The level-0 grid is split into blocks of 16^d cells (`block_size=32` or
   `64` for fewer, larger blocks; in 3D, 32 runs about 25 % faster on the GPU
   because fewer cells sit on block faces, at the price of refining in coarser
-  pieces). A refined block becomes 2^d blocks of half the cell size. Neighbouring blocks differ by at most one level; this 2:1
+  pieces; a build from source needs `-DLATTIFLOW_BLOCK_SIZES="16;32;64"` for
+  them). A refined block becomes 2^d blocks of half the cell size. Neighbouring blocks differ by at most one level; this 2:1
   balance is enforced automatically (also across periodic boundaries).
 - Refinement is **static**: chosen once by `build()` from boxes and
   `refine_near` (blocks containing cells of a given boundary). Any number of

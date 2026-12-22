@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "lattiflow/lattiflow.hpp"
+#include "precisions.hpp"
 
 #include "worst.hpp"
 
@@ -635,14 +636,14 @@ int main(int argc, char** argv) {
 
   for (auto d : devices) {
     for (auto l : {Lattice::D2Q9, Lattice::D3Q19, Lattice::D3Q27})
-      for (auto p : {Precision::Double, Precision::Single}) {
+      for (auto p : precisions()) {
         uniform_sources(l, p, d);
         sponge_decay(l, p, d);
         identical(l, p, d);
       }
     for (auto l : {Lattice::D2Q9, Lattice::D3Q19}) {
       parabola(l, Precision::Double, d);
-      for (auto p : {Precision::Double, Precision::Single}) sponge_profiles(l, p, d);
+      for (auto p : precisions()) sponge_profiles(l, p, d);
       bookkeeping(l, d);
     }
     for (auto c : {lattiflow::Collision::TRT, lattiflow::Collision::MRT, lattiflow::Collision::HRR})
@@ -651,7 +652,7 @@ int main(int argc, char** argv) {
     sine_source(d);
     internal_waves(d);
     absorption(Lattice::D2Q9, Precision::Double, d);
-    absorption(Lattice::D3Q19, Precision::Single, d);
+    absorption(Lattice::D3Q19, precisions().back(), d);
   }
   errors();
 

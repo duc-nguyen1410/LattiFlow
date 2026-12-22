@@ -18,10 +18,19 @@ struct D3Q27;
 template <class Stencil, class Real>
 std::unique_ptr<Solver> make_uniform(const Config& cfg, Device device);
 
+// The error of a build without LATTIFLOW_SINGLE_PRECISION (src/lattiflow.cpp).
+[[noreturn]] void throw_no_single_precision();
+
 // Picks the precision.
 template <class Stencil>
 std::unique_ptr<Solver> make_uniform(const Config& cfg, Device device) {
-  if (cfg.precision == Precision::Single) return make_uniform<Stencil, float>(cfg, device);
+  if (cfg.precision == Precision::Single) {
+#ifdef LATTIFLOW_SINGLE_PRECISION
+    return make_uniform<Stencil, float>(cfg, device);
+#else
+    throw_no_single_precision();
+#endif
+  }
   return make_uniform<Stencil, double>(cfg, device);
 }
 

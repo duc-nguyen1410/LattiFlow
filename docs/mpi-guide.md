@@ -42,6 +42,8 @@ environment (any MPI with `mpicxx` / `mpirun` works, e.g.
 
 ```bash
 source ~/miniforge3/etc/profile.d/conda.sh && conda activate LattiFlow
+unset CFLAGS CXXFLAGS CPPFLAGS            # conda's flags would replace the build's own
+cmake --preset mpi -DLATTIFLOW_SINGLE_PRECISION=ON   # the check "equality" has a case in single precision
 bash scripts/build.sh mpi --no-test       # preset "mpi": -DLATTIFLOW_ENABLE_MPI=ON, in build/mpi
 bash docs/mpi/build_cpp.sh                # -> build/mpi/mpi_checks, build/mpi/libdrop_halo.so
 bash docs/mpi/run_checks.sh               # all checks of §7; output in docs/mpi/results/
