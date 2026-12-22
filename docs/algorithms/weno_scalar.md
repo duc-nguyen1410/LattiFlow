@@ -187,7 +187,8 @@ checkpoint; `RefinedSolver` can. MPI refuses `scheme="weno5"`.
 `tests/test_weno.cpp`: the error on a smooth wave carried across the box
 falls by more than $2^4$ per grid doubling; the density changes by
 $-\nabla\cdot J$ to round-off beside walls, slip walls, moving walls and inlets (D2Q9, D3Q19, D3Q27); the total is kept to round-off
-(periodic and zero-flux walls, 2D and 3D, double and single); a uniform value
+(periodic and zero-flux walls, 2D and 3D; in single precision per mass of fluid, because
+rounding changes the mass of the flow by 1e-5 to 2e-5 in these tests and the total follows it); a uniform value
 stays uniform; conduction between fixed-value walls is linear; case A of the
 prototype (blob with a sharp edge in a uniform flow, $\kappa = 1/70000$,
 $N = 128$) gives the prototype's error, with no value outside $[0, 1]$; a

@@ -147,13 +147,23 @@ void conservation(Lattice l, Precision p, Device d, bool with_walls) {
   s->set_fields(rho, u);
   s->add_scalar(1e-4, ScalarScheme::Weno5);
   s->set_scalar(c);
-  const double m0 = s->total_scalar();
+  const auto mass = [&] {
+    const auto r = s->density();
+    const auto id = s->geometry();
+    double sum = 0.0;
+    for (int i = 0; i < n; ++i) sum += id[i] == lattiflow::kFluid ? double(r[i]) : 0.0;
+    return sum;
+  };
+  const double m0 = s->total_scalar(), mass0 = mass();
   s->run(is3d ? 400 : 1500);
-  const double drift = std::abs(s->total_scalar() / m0 - 1.0);
-  const double tol = p == Precision::Double ? 1e-12 : 1e-5;
+  // In single precision the mass of the flow itself drifts by round-off (1e-5 to 2e-5
+  // here) and the total follows it, so the total per mass of fluid is checked.
+  const bool dbl = p == Precision::Double;
+  const double drift = std::abs(s->total_scalar() / m0 / (dbl ? 1.0 : mass() / mass0) - 1.0);
+  const double tol = dbl ? 1e-12 : 1e-5;
   char what[200];
-  std::snprintf(what, sizeof what, "%s %s, %s: total drift %%.2e < %g", lattiflow::to_string(l).c_str(),
-                with_walls ? "zero-flux walls" : "periodic", where(p, d).c_str(), tol);
+  std::snprintf(what, sizeof what, "%s %s, %s: total%s drift %%.2e < %g", lattiflow::to_string(l).c_str(),
+                with_walls ? "zero-flux walls" : "periodic", where(p, d).c_str(), dbl ? "" : " per mass", tol);
   check(drift < tol, what, drift);
 }
 
