@@ -1,4 +1,6 @@
 """Bodies from STL / polygons (interpolated bounce-back) through the Python API."""
+import os
+
 import numpy as np
 import pytest
 
@@ -17,6 +19,17 @@ def test_stl_round_trip(tmp_path):
         "solid t\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\n"
         "endloop\nendfacet\nendsolid t\n")
     assert lattiflow.load_stl(tmp_path / "t.stl").triangles.shape == (1, 3)
+
+
+def test_save_stl_reports_an_incomplete_file(tmp_path, file_size_limit):
+    path = tmp_path / "s.stl"
+    lattiflow.save_stl(lattiflow.sphere(subdivisions=1), path)
+    old = path.read_bytes()
+    with file_size_limit(len(old) - 10):      # only the last bytes do not fit
+        with pytest.raises(RuntimeError, match=r"s\.stl"):
+            lattiflow.save_stl(lattiflow.sphere(radius=2.0, subdivisions=1), path)
+    assert path.read_bytes() == old
+    assert os.listdir(tmp_path) == ["s.stl"]
 
 
 def test_2d_body_and_force():

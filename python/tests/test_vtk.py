@@ -1,5 +1,6 @@
 """VTK output: files are read back with a small NumPy parser and with VTK's
 own XML reader (the one ParaView uses) and compared with the solver arrays."""
+import os
 import re
 import xml.etree.ElementTree as ET
 
@@ -138,3 +139,38 @@ def test_series_writes_pvd(tmp_path):
             r.SetFileName(p)
             r.Update()
             assert r.GetOutput().GetNumberOfPoints() == 64
+
+
+def test_error_in_the_last_flush_of_a_vti(tmp_path, file_size_limit):
+    s = make_state((8, 8))
+    path = tmp_path / "a.vti"
+    s.write_vtk(path)
+    old = path.read_bytes()
+    s.run(1)
+    with file_size_limit(len(old) - 10):      # only the last bytes do not fit
+        with pytest.raises(RuntimeError, match=r"a\.vti"):
+            s.write_vtk(path)
+    assert path.read_bytes() == old
+    assert os.listdir(tmp_path) == ["a.vti"]
+
+
+@pytest.mark.skipif(not os.path.exists("/dev/full"), reason="needs /dev/full (Linux)")
+def test_full_disk_for_pvd_and_vtm(tmp_path):
+    # the temporary file is a link to /dev/full: it opens, and every flush fails
+    s = make_state((8, 8))
+    series = lattiflow.VtkSeries(tmp_path / "run")
+    series.write(s)
+    old = (tmp_path / "run.pvd").read_bytes()
+    s.run(1)
+    (tmp_path / "run.pvd.tmp").symlink_to("/dev/full")
+    with pytest.raises(RuntimeError, match=r"run\.pvd"):
+        series.write(s)
+    assert (tmp_path / "run.pvd").read_bytes() == old
+    assert not os.path.lexists(tmp_path / "run.pvd.tmp")
+
+    r = lattiflow.RefinedSolver((64, 32), tau=0.7, device="cpu")
+    r.build(refine=[((16, 8), (48, 24), 1)])
+    (tmp_path / "r.vtm.tmp").symlink_to("/dev/full")
+    with pytest.raises(RuntimeError, match=r"r\.vtm"):
+        r.write_vtk(tmp_path / "r.vtm")
+    assert not os.path.lexists(tmp_path / "r.vtm") and not os.path.lexists(tmp_path / "r.vtm.tmp")

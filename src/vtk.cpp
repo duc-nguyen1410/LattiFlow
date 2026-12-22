@@ -146,7 +146,12 @@ void write_atomically(const std::string& path, const std::string& header,
       f.write(a.bytes.data(), std::streamsize(a.bytes.size()));
     }
     f << footer;
-    if (!f) throw std::runtime_error("lattiflow::write_vtk: error while writing '" + tmp + "'");
+    f.close();  // the last flush can fail too
+    if (!f) {
+      std::error_code ignored;
+      fs::remove(tmp, ignored);
+      throw std::runtime_error("lattiflow::write_vtk: error while writing '" + path + "' (disk full?)");
+    }
   }
   fs::rename(tmp, path);
 }
@@ -323,13 +328,7 @@ std::string write_vtk(const RefinedSolver& solver, const std::string& path_in,
       << (stem.filename() / name).generic_string() << "\"/>\n";
   }
   m << "  </vtkMultiBlockDataSet>\n</VTKFile>\n";
-  const std::string tmp = path + ".tmp";
-  {
-    std::ofstream f(tmp, std::ios::trunc);
-    if (!f) throw std::runtime_error("lattiflow::write_vtk: cannot write '" + tmp + "'");
-    f << m.str();
-  }
-  fs::rename(tmp, path);
+  write_atomically(path, m.str(), {}, "");
   return path;
 }
 
@@ -371,13 +370,7 @@ std::string VtkSeries::add(const std::string& file, double t) {
     p << "    <DataSet timestep=\"" << time << "\" group=\"\" part=\"0\" file=\"" << entry
       << "\"/>\n";
   p << "  </Collection>\n</VTKFile>\n";
-  const std::string tmp = pvd_path_ + ".tmp";
-  {
-    std::ofstream f(tmp, std::ios::trunc);
-    if (!f) throw std::runtime_error("lattiflow::VtkSeries: cannot write '" + tmp + "'");
-    f << p.str();
-  }
-  fs::rename(tmp, pvd_path_);
+  write_atomically(pvd_path_, p.str(), {}, "");
   return file;
 }
 

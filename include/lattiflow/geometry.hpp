@@ -27,7 +27,9 @@ struct Polygon {
 // STL files, binary or ASCII (detected automatically). Duplicate vertices are
 // merged. Throws std::runtime_error on unreadable files.
 Mesh load_stl(const std::string& path);
-void save_stl(const Mesh& mesh, const std::string& path);  // binary
+// Binary. Throws std::runtime_error if the file cannot be written completely; an
+// earlier file at `path` then stays as it was.
+void save_stl(const Mesh& mesh, const std::string& path);
 
 // Simple shapes.
 Mesh sphere_mesh(std::array<double, 3> centre, double radius, int subdivisions = 4);

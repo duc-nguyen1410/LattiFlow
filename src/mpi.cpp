@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <filesystem>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -323,19 +324,42 @@ class MpiSolver final : public Solver {
 
   // ---- checkpoint: `path` holds the header (global grid, number of ranks), ----
   // path + ".rank<r>" the state of rank r's slab with its ghost planes.
+  // Every rank first writes its complete file as <file>.tmp. Only when all have
+  // succeeded are the files renamed (the index last), so a failed write leaves
+  // the earlier checkpoint whole. A failed rename can leave files of two saves;
+  // the new files not yet renamed then stay as <file>.tmp.
   void save_checkpoint(const std::string& path) const override {
-    std::string error;
-    try {
-      s_->save_checkpoint(rank_file(path));
-      if (rank_ == 0) {
-        CheckpointWriter w(path);
-        checkpoint_header(w, "regular", lattice_name(dim(), q()), nx_, ny_, nz_, precision(), size_);
-        w.close();
+    const std::string mine = rank_file(path);
+    const auto on_all_ranks = [&](const auto& action) {
+      std::string error;
+      try {
+        action();
+      } catch (const std::exception& e) {
+        error = e.what();
       }
-    } catch (const std::exception& e) {
-      error = e.what();
+      agree(error, "save_checkpoint");
+    };
+    try {
+      on_all_ranks([&] {
+        s_->save_checkpoint(mine + ".tmp");
+        if (rank_ == 0) {
+          CheckpointWriter w(path + ".tmp");
+          checkpoint_header(w, "regular", lattice_name(dim(), q()), nx_, ny_, nz_, precision(), size_);
+          w.close();
+        }
+      });
+    } catch (...) {
+      std::error_code ignored;  // the writers' own temporary files end in .tmp.tmp
+      for (const char* end : {".tmp", ".tmp.tmp"}) {
+        std::filesystem::remove(mine + end, ignored);
+        if (rank_ == 0) std::filesystem::remove(path + end, ignored);
+      }
+      throw;
     }
-    agree(error, "save_checkpoint");
+    on_all_ranks([&] { std::filesystem::rename(mine + ".tmp", mine); });
+    on_all_ranks([&] {
+      if (rank_ == 0) std::filesystem::rename(path + ".tmp", path);
+    });
   }
   void load_checkpoint(const std::string& path) override {
     std::string error;

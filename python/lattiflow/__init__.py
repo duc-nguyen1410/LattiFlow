@@ -134,7 +134,8 @@ def load_stl(path) -> Mesh:
 
 
 def save_stl(mesh: Mesh, path) -> None:
-    """Write a binary STL file."""
+    """Write a binary STL file. Raises ``RuntimeError`` if it cannot be written
+    completely; an earlier file at ``path`` then stays as it was."""
     _core.save_stl(_np.ascontiguousarray(mesh.vertices).ravel(),
                    _np.ascontiguousarray(mesh.triangles).ravel(), str(path))
 
@@ -1235,7 +1236,9 @@ class Solver:
         initial condition: the run continues exactly as it would have (bit for
         bit on the same build and device). Raises ``RuntimeError`` that names
         what differs if the file does not fit the solver (lattice, grid size,
-        precision, ...). The file holds raw numbers in the solver's precision."""
+        precision, ...). The file holds raw numbers in the solver's precision.
+        If it holds no running averages, those of this solver keep their
+        settings and start again from zero samples."""
         _load_checkpoint(self, path)
 
     # ---- adjoint and design sensitivities (docs/algorithms/adjoint.md) ------

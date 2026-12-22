@@ -52,7 +52,10 @@ cells only (`save_buffers()` / `load_buffers()`).
 **Running averages.** The file brings the settings back: a solver that
 loads a file with averages continues them without a call to
 `start_averaging()` (calling it with the same arguments is fine: it
-resumes). A file without averages leaves the solver's averaging alone.
+resumes). After loading a file without averages, a solver that averages keeps
+its settings but starts again from zero samples: those it had belong to
+another run. The refined solver never has averages in the file, so it always
+starts them again.
 
 **Time-dependent inlets.** The step counter is in the file, so a Python
 inlet `amplitude(t)` continues from the right step.
@@ -75,7 +78,8 @@ end mark "CHKPTEND"
   which is the same on both devices.
 - The file is written as `path.tmp` and renamed at the end, so an older
   checkpoint at `path` stays whole until the new one is complete. A file
-  without the end mark is refused.
+  without the end mark is refused. With MPI no file is renamed before every
+  rank has written its own ("Errors" below).
 - Size of a regular flow file: the populations, `8 Q` bytes per cell in
   double precision (D3Q19: 152 MB for $100^3$ cells), half of that in
   single, plus the same again for the boundary cells only; each scalar adds
@@ -97,6 +101,16 @@ all ranks throw. An error from the index file (other grid, other number of
 ranks) changes nothing. If only one rank's own file is bad or missing, the
 other ranks have loaded theirs: load a good checkpoint or set the initial
 condition before going on.
+
+Saving with MPI: every rank writes its complete file as `<file>.tmp`, and the
+files are renamed only when all ranks have succeeded, the index last. If a
+write fails (a full disk, say), every rank throws, the temporary files are
+removed and the earlier checkpoint is whole. The renames of several files are
+not one operation: if one of them fails, or the job dies between them, the set
+can hold files of two saves. On a failed rename every rank throws, and the new
+files that were not renamed stay as `<file>.tmp`; renaming them by hand
+completes the new checkpoint. To be safe against this too, save under two
+names in turn.
 
 ## Bit-identical, with one exception
 

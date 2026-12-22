@@ -1,3 +1,4 @@
+import contextlib
 import os
 
 import pytest
@@ -33,3 +34,20 @@ def pytest_runtest_makereport(item, call):
     rep.outcome = "skipped"
     rep.longrepr = (str(item.path), item.location[1] or 0,
                     f"Skipped: this build has no {reason}")
+
+
+@pytest.fixture
+def file_size_limit():
+    """``with file_size_limit(n):`` a write beyond n bytes of a file fails, as on a full disk
+    (Python ignores the signal SIGXFSZ that goes with it)."""
+    resource = pytest.importorskip("resource")   # not on Windows
+
+    @contextlib.contextmanager
+    def limit(n):
+        soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+        resource.setrlimit(resource.RLIMIT_FSIZE, (n, hard))
+        try:
+            yield
+        finally:
+            resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
+    return limit

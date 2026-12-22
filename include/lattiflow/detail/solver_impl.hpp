@@ -888,6 +888,8 @@ class KokkosSolver final : public Solver {
       read_view(r, avg_.shift, "averages (first sample)");
       read_view(r, avg_.sum1, "averages (sums)");
       read_view(r, avg_.sum2, "averages (sums of products)");
+    } else {
+      reset_averaging();  // the samples taken so far are of another history (as RefinedSolver)
     }
     Kokkos::fence();
   }

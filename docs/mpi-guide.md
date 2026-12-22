@@ -507,7 +507,11 @@ With $P > 1$ ranks the checkpoint is $P + 1$ files: the index file
 `state.chk`, written by rank 0, which holds the global grid and the number
 of ranks, and one file `state.chk.rank<r>` per rank, written by that rank's
 local solver (its slab and both ghost planes, so nothing has to be
-exchanged after loading). All ranks must see the same directory. With one
+exchanged after loading). All ranks must see the same directory. The files get
+their names only when every rank has written its own: if a write fails on one
+rank, all ranks throw and the earlier checkpoint stays whole
+([algorithms/checkpoint.md](algorithms/checkpoint.md#errors) also says what a
+failed rename leaves). With one
 rank `make_solver()` returns the single-device solver and the checkpoint is
 the single file `state.chk`.
 

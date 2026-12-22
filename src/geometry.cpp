@@ -4,10 +4,12 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <sstream>
 #include <stdexcept>
+#include <system_error>
 
 namespace lattiflow {
 
@@ -76,8 +78,9 @@ Mesh load_stl(const std::string& path) {
 }
 
 void save_stl(const Mesh& m, const std::string& path) {
-  std::ofstream f(path, std::ios::binary | std::ios::trunc);
-  if (!f) throw std::runtime_error("lattiflow::save_stl: cannot open '" + path + "'");
+  const std::string tmp = path + ".tmp";  // renamed when it is complete, as write_vtk()
+  std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+  if (!f) throw std::runtime_error("lattiflow::save_stl: cannot open '" + tmp + "' for writing");
   char header[80] = "Lattiflow binary STL";
   f.write(header, 80);
   const std::uint32_t count = std::uint32_t(m.triangles.size());
@@ -93,6 +96,13 @@ void save_stl(const Mesh& m, const std::string& path) {
     const std::uint16_t attr = 0;
     f.write(reinterpret_cast<const char*>(&attr), 2);
   }
+  f.close();
+  if (!f) {
+    std::error_code ignored;
+    std::filesystem::remove(tmp, ignored);
+    throw std::runtime_error("lattiflow::save_stl: error while writing '" + path + "' (disk full?)");
+  }
+  std::filesystem::rename(tmp, path);
 }
 
 Mesh sphere_mesh(std::array<double, 3> c, double r, int subdivisions) {

@@ -24,6 +24,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <functional>
 #include <iterator>
@@ -364,6 +365,59 @@ void restart() {
   check(d_load == 0, "restart: the loaded state equals the saved one");
   const double tol = device == lattiflow::Device::CPU ? 0.0 : 1e-12;  // as in compare()
   check(d_run <= tol, "restart: the restarted run equals the uninterrupted one");
+
+  // A save that fails on the last rank only (a directory has the name of its temporary
+  // file): every rank throws and the checkpoint of step 60 stays whole.
+  namespace fs = std::filesystem;
+  bool kept = true, finished = true;
+  if (size > 1) {
+    const auto on_all = [&](bool ok) {
+      int mine = ok, all = 0;
+      MPI_Allreduce(&mine, &all, 1, MPI_INT, MPI_MIN, comm);
+      return all == 1;
+    };
+    const auto save_throws = [&] {
+      try {
+        ref->save_checkpoint(file);
+      } catch (const std::runtime_error&) {
+        return true;
+      }
+      return false;
+    };
+    const std::string mine = file + ".rank" + std::to_string(rank), before = slurp(mine);
+    if (rank == size - 1) fs::create_directory(mine + ".tmp");
+    check(on_all(save_throws()), "failed save: every rank throws");
+    kept = on_all(slurp(mine) == before);
+    check(kept, "failed save: every rank keeps its file of the earlier checkpoint");
+    fs::remove_all(mine + ".tmp");
+    check(on_all(!fs::exists(mine + ".tmp.tmp")), "failed save: no temporary file left");
+    auto again = lattiflow::make_solver(cfg);
+    setup(*again);
+    again->load_checkpoint(file);
+    again->run(40);
+    check(diff(*ref, *again) <= tol, "failed save: the earlier checkpoint still restarts");
+
+    // The last rename fails instead (the final name is a directory): every rank throws, and
+    // the new state is complete under the temporary name.
+    if (rank == size - 1) {
+      fs::remove(mine);
+      fs::create_directory(mine);
+    }
+    check(on_all(save_throws()), "failed rename: every rank throws");
+    if (rank == size - 1) {
+      fs::remove(mine);
+      fs::rename(mine + ".tmp", mine);
+    }
+    MPI_Barrier(comm);
+    again->run(1);
+    again->load_checkpoint(file);
+    finished = on_all(diff(*ref, *again) == 0);
+    check(finished, "failed rename: the new checkpoint can be completed by hand");
+    if (rank == 0) fs::remove(file + ".tmp");
+    if (rank == 0)
+      std::printf("%-34s ranks %d  earlier checkpoint kept: %s  completed after a failed rename: %s\n",
+                  "failed checkpoint", size, kept ? "yes" : "no", finished ? "yes" : "no");
+  }
 
   // A file that does not fit: every rank throws, none is left waiting.
   const auto refuses = [&](Solver& s, const std::string& word) {

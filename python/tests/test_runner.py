@@ -353,6 +353,12 @@ def test_checkpoint_rotation(tmp_path):
         one.add_checkpointer(tmp_path / "one", EverySteps(10), keep=0)
 
 
+def test_write_checkpoint_without_a_checkpointer():
+    run = Runner(channel(), stop_step=10, progress=None)
+    with pytest.raises(ValueError, match="add_checkpointer"):
+        run.write_checkpoint()
+
+
 def test_job_that_dies_while_writing_leaves_the_earlier_files(tmp_path):
     sim = channel()
     run = Runner(sim, stop_step=100, progress=None)

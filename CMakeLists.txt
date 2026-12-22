@@ -255,7 +255,7 @@ endif()
 if(LATTIFLOW_BUILD_PYTHON)
   # Development.SABIModule (Python 3.12 and newer) lets nanobind build against the stable
   # ABI, so that one wheel serves every later Python version.
-  find_package(Python 3.9 COMPONENTS Interpreter Development.Module
+  find_package(Python 3.10 COMPONENTS Interpreter Development.Module
                OPTIONAL_COMPONENTS Development.SABIModule)
   if(Python_FOUND)
     execute_process(

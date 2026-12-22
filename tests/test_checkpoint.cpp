@@ -376,6 +376,38 @@ void refined(Device d) {
   restart("refined, 2 levels, scalar", d, [=](bool) { return wrap(refined_channel(d)); }, 20, 20);
 }
 
+// A file without running averages, loaded by a solver that has collected samples of
+// another run (8 steps, a sample every 3): the settings stay, the samples start again.
+// The reference starts averaging after the load.
+template <class Make, class Mean>
+void averages_not_in_file(const std::string& name, const Make& make, const Mean& mean) {
+  const std::string file = file_name(name);
+  auto saved = make(), ref = make(), sim = make();
+  saved->run(10);
+  saved->save_checkpoint(file);
+  ref->load_checkpoint(file);
+  ref->start_averaging({"velocity"}, 3);
+  sim->start_averaging({"velocity"}, 3);
+  sim->run(8);
+  sim->load_checkpoint(file);
+  const long long after_load = sim->averaging_samples();
+  ref->run(7);
+  sim->run(7);
+  const double diff = max_diff(mean(*ref), mean(*sim));
+  std::printf("%s: %lld samples after the load, then %lld (reference %lld), max|d mean u| %.1e\n",
+              name.c_str(), after_load, sim->averaging_samples(), ref->averaging_samples(), diff);
+  check(after_load == 0, name + ": no sample of the earlier run after the load");
+  check(sim->averaging_samples() == ref->averaging_samples() && diff == 0,
+        name + ": the averages are those of the restarted run");
+  std::remove(file.c_str());
+}
+void averages_not_in_file(Device d) {
+  averages_not_in_file("file without averages", [=] { return channel(Lattice::D2Q9, d, Precision::Double); },
+                       [](Solver& s) { return s.time_average("velocity").values; });
+  averages_not_in_file("file without averages, refined", [=] { return refined_channel(d); },
+                       [](RefinedSolver& s) { return s.derived("time_average", 1, "velocity").values; });
+}
+
 void refined_ibm(Device d, double tol) {
   restart("refined, 2 levels, moving IBM", d, [=](bool) {
     std::shared_ptr<RefinedSolver> s = lattiflow::make_refined_solver(config(Lattice::D2Q9, d, 64, 64, 1, 0.7));
@@ -517,6 +549,7 @@ void all(Device d) {
   ibm_spring(d, ibm_tol);
   averages(d);
   refined(d);
+  averages_not_in_file(d);
   refined_ibm(d, ibm_tol);
   refined_spring(d, ibm_tol);
 }

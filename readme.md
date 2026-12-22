@@ -11,7 +11,7 @@ driven from Python or C++.</b>
 <a href="https://duc-nguyen1410.github.io/LattiFlow/"><img alt="Documentation" src="https://img.shields.io/badge/docs-online-blue.svg"></a>
 <a href="https://github.com/duc-nguyen1410/LattiFlow/blob/main/LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
 <img alt="C++20" src="https://img.shields.io/badge/C%2B%2B-20-informational.svg">
-<img alt="Python 3.9+" src="https://img.shields.io/badge/python-3.9%2B-informational.svg">
+<img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-informational.svg">
 <img alt="Kokkos 5.1: CUDA and OpenMP" src="https://img.shields.io/badge/Kokkos%205.1-CUDA%20%7C%20OpenMP-informational.svg">
 </p>
 

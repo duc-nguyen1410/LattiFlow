@@ -46,6 +46,22 @@ All notable changes to Lattiflow are listed here. The format follows
   so they compile in parallel. They replace `src/uniform_<lattice>.cpp` and
   `src/refined_<lattice>.cpp`.
 
+### Fixed
+
+- MPI: when `save_checkpoint()` failed on one rank, the other ranks had already replaced their files,
+  and the earlier checkpoint was lost. Now the files are replaced only when every rank has written
+  its own.
+- `load_checkpoint()` of a file without running averages kept the samples that the solver had already
+  taken and mixed them with those of the restarted run. The averages now start again from zero, with
+  the same settings, as on a refined grid.
+- A disk that became full at the very end of a `.vti`, `.vtm`, `.pvd` or STL file (`save_stl`) gave an
+  incomplete file and no error. These writers now raise an error that names the file, and an earlier
+  file of that name stays as it was. (For a `.vtm`, the level files written before the error are
+  already the new ones.)
+- `Runner.write_checkpoint()` without a checkpointer raises a `ValueError` that says to call
+  `add_checkpointer()` first (it was an unclear `TypeError`).
+- The package asks for Python 3.10 or newer. It said 3.9, for which there are no wheels and no tests.
+
 ## 0.3.0 (2026-12-16)
 
 ### Added
