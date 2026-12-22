@@ -506,12 +506,15 @@ class Solver:
         Collision operator (docs/methods.md section 4.1). "bgk" (default):
         single relaxation time. "trt": two relaxation times; with
         ``trt_lambda=3/16`` bounce-back walls sit exactly half-way for every
-        tau (BGK walls move with tau). "mrt": multiple relaxation times,
+        tau >= 0.6 (BGK walls move with tau). "mrt": multiple relaxation times,
         D2Q9 and D3Q19 only. "hrr": hybrid recursive regularized BGK, stable
         at high Reynolds number (docs/collision-guide.md section 6).
     trt_lambda : float
         TRT magic parameter Lambda (> 0), default 3/16; also sets the odd
-        moments of MRT.
+        moments of MRT. For stability the solver uses at most
+        ``s (1/10 + 20 s)`` with ``s = tau - 1/2``: the default is unchanged
+        for tau >= 0.6; below, the walls are no longer exactly half-way. Not
+        limited for two-phase flow.
     smagorinsky : float
         Smagorinsky constant Cs of the LES model (typically 0.1 - 0.2, filter
         width one cell); the relaxation time becomes local. 0 (default) = off.
@@ -2055,10 +2058,8 @@ class RefinedSolver:
         ``-DLATTIFLOW_BLOCK_SIZES="16;32;64"``.
 
     collision, trt_lambda, smagorinsky, hrr_sigma: as for :class:`Solver`,
-        on every level. With more than one level TRT / MRT use
-        ``min(trt_lambda, s (1/10 + 20 s))`` with ``s = tau_L - 1/2`` on level
-        L. The default 3/16 is unchanged for tau >= 0.6; below, the smaller
-        value keeps flows through a level interface stable. The Smagorinsky
+        on every level. The limit of Lambda uses the relaxation time of the
+        level: ``min(trt_lambda, s (1/10 + 20 s))`` with ``s = tau_L - 1/2``. The Smagorinsky
         filter width is the local cell size (docs/methods.md section 14).
 
     2D: D2Q9; 3D: D3Q19 (default) or D3Q27, with ``geometry(x, y, z)``.

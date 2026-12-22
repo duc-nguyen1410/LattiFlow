@@ -444,8 +444,8 @@ Source: [examples/cylinder_refined_ibm.py](../../examples/cylinder_refined_ibm.p
 The cylinder at Re = 100 set up like any `Simulation`, with one more
 argument: `refine=`, a list of boxes in the coordinates of the domain. The
 default has 10 cells per diameter on the coarsest level and 20 around the
-cylinder and the wake; it prints the drag coefficient (2.057) and the
-Strouhal number (0.240). The second command made the picture: a second box
+cylinder and the wake; it prints the drag coefficient (2.058) and the
+Strouhal number (0.239). The second command made the picture: a second box
 with 40 cells per diameter on the cylinder. `Simulation`, dimensionless.
 Run time: 20 s.
 
@@ -467,14 +467,14 @@ Source: [examples/cylinder_refined_si.py](../../examples/cylinder_refined_si.py)
 
 ::::{grid-item-card} Turbulence on a coarse grid: four collision models
 :img-top: ../taylor_green_turbulence.gif
-:img-alt: Vorticity of the Taylor-Green vortex with four collision models; two of them stop
+:img-alt: Vorticity of the Taylor-Green vortex with four collision models; one of them stops
 
 The 3D Taylor–Green vortex at Re = 19 200 on a grid far too coarse for its
-smallest vortices. With BGK and with MRT the energy rises above the start, which
-is impossible, and the script stops them (at t = 6.7 and 2.4). BGK with an eddy
+smallest vortices. With BGK the energy rises above the start, which
+is impossible, and the script stops it (at t = 6.7). MRT, BGK with an eddy
 viscosity (LES) and HRR run to the end. That makes them stable, not exact: the
-energy left at t = 20 is 0.178 and 0.193 of the start with 64³ cells, 0.196 and
-0.301 with the default 48³. [Energy in time](../taylor_green_turbulence.png).
+energy left at t = 20 is 0.254, 0.178 and 0.193 of the start with 64³ cells, 0.221,
+0.196 and 0.301 with the default 48³, and MRT keeps noise from cell to cell. [Energy in time](../taylor_green_turbulence.png).
 `Simulation`, dimensionless. Run time: 25 s.
 
 ```bash

@@ -2262,10 +2262,9 @@ class RefinedKokkosSolver final : public RefinedSolver {
     if (closed) fv_.finish(L, table_);
   }
 
-  // Lambda of TRT / MRT on level L: level_lambda() with more than one level,
-  // trt_lambda as it is without refinement (the regular solver's collision).
+  // Lambda of TRT / MRT on level L.
   Real odd_lambda(int L) const {
-    return Real(num_levels() > 1 ? level_lambda(cfg_.trt_lambda, tau(L)) : cfg_.trt_lambda);
+    return Real(bounded_lambda(cfg_.trt_lambda, tau(L)));
   }
   template <class Model>
   Model level_model(int L, Model m) const {

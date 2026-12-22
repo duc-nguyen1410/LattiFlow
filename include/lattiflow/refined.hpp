@@ -10,9 +10,9 @@
 // step) and relaxation time tau_L = 2^L (tau_0 - 1/2) + 1/2, so the viscosity
 // is the same everywhere in physical units. Velocities and densities are in
 // the same lattice units on every level. Config::collision, trt_lambda,
-// smagorinsky and hrr_sigma work as for Solver, on every level (TRT / MRT: with
-// more than one level, Lambda is at most s (1/10 + 20 s), s = tau_L - 1/2, for
-// stability at tau close to 1/2; LES: the filter width is the level's cell size).
+// smagorinsky and hrr_sigma work as for Solver, on every level (TRT / MRT:
+// Lambda is at most s (1/10 + 20 s), s = tau_L - 1/2, with the tau of the level,
+// for stability at tau close to 1/2; LES: the filter width is the level's cell size).
 //
 // The refinement is static: it is chosen once by build() and never changes.
 //

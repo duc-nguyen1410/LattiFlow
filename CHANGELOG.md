@@ -36,6 +36,10 @@ All notable changes to Lattiflow are listed here. The format follows
   error that names the option. The pip packages keep both precisions.
   `lattiflow::single_precision_available()` (`lattiflow._core.single_precision_available()`) tells
   which kind of build is running. The examples now run in double precision by default.
+- TRT and MRT on a regular grid use at most Λ = s (1/10 + 20 s) with s = τ − 1/2, as refined grids
+  already did. Results at the default `trt_lambda = 3/16` change for τ < 0.6 only: runs that ended in
+  NaN stay stable, and bounce-back walls are no longer exactly half-way there. BGK, HRR and two-phase
+  flow are unchanged (known issue 26).
 - A build from source compiles the refined solver for block size 16 (the default) only, which
   halves the number of its kernel files. If your script uses `block_size=32` or `64`, configure with
   `-DLATTIFLOW_BLOCK_SIZES="16;32;64"`; without it the solver raises an error that names the

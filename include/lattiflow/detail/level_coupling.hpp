@@ -160,28 +160,11 @@ KOKKOS_FORCEINLINE_FUNCTION void neq_parts(const Real* m, const Real* fs, Real& 
   }
 }
 
-// Lambda = (tau_+ - 1/2)(tau_- - 1/2) of TRT / MRT on a level of a refined
-// grid: trt_lambda, but at most the value that gives
-//     tau_- - 1/2 = 1/10 + 20 (tau_+ - 1/2),
-// above the default Lambda = 3/16 for tau_+ >= 0.6. The two numbers are fits: a
-// shear layer through an interface was stable wherever BGK was, down to
-// tau_+ = 0.505 at U = 0.05 and 0.1 (tests/test_refined_stability.cpp tests one
-// case). A fixed Lambda lets tau_- grow without bound at tau_+ -> 1/2. The
-// third-order part of f, about -tau_- c_s^2 d_b(rho u_a u_a) dx, then becomes
-// as large as the momentum and differs by a factor 4 between two levels: a flow
-// with shear that crosses the interface gets a spurious cross-flow that grows
-// with tau_- and ends in NaN, whatever factor rescales the halo cells
-// (docs/algorithms/level_coupling.md, known issue 24).
-inline double level_lambda(double lambda, double tau) {
-  const double s = tau - 0.5;
-  return Kokkos::min(lambda, s * (0.1 + 20.0 * s));
-}
-
 // Factors (target / source) of the even (stress) and odd (third-order)
 // non-equilibrium parts of record m: sp = tau+_t dx_t / (tau+_s dx_s), sm the
 // same with tau_-. tau_s, tau_t are the molecular tau of the two levels,
 // r = dx_t / dx_s, lam_s and lam_t their Lambda = (tau_+ - 1/2)(tau_- - 1/2)
-// (level_lambda). With LES (filter width = the level's cell) tau_+ is local:
+// (bounded_lambda). With LES (filter width = the level's cell) tau_+ is local:
 // tau_s from |Pi_neq| by smagorinsky_omega()'s closed form, and the eddy
 // viscosity in level units scales like dt, so tau_t = tau0_t + r (tau_s - tau0_s).
 // (The interior estimate also has the force term (u F + F u) / 2 in Pi; it is

@@ -291,7 +291,7 @@ class AdjointEngine {
     Rates r;
     r.wp = 1.0 / c.tau;
     r.trt = c.collision == Collision::TRT;
-    r.wm = r.trt ? omega_minus(r.wp, c.trt_lambda) : r.wp;
+    r.wm = r.trt ? omega_minus(r.wp, bounded_lambda(c.trt_lambda, c.tau)) : r.wp;
     return r;
   }
 

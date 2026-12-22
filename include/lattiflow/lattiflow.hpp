@@ -66,7 +66,9 @@ enum class Precision { Double, Single };
 //   BGK: single relaxation time (default).
 //   TRT: two relaxation times; the odd rate follows from trt_lambda. With
 //        Lambda = 3/16 bounce-back walls sit exactly half-way for every tau
-//        (Poiseuille), instead of moving with tau as in BGK.
+//        >= 0.6 (Poiseuille), instead of moving with tau as in BGK. For
+//        stability Lambda is at most s (1/10 + 20 s), s = tau - 1/2, which is
+//        below 3/16 for tau < 0.6 (not for two-phase flow).
 //   MRT: multiple relaxation times in moment space, D2Q9 (Lallemand & Luo
 //        2000) and D3Q19 (d'Humieres et al. 2002) only. Odd moments relax
 //        like TRT (trt_lambda), the other non-hydrodynamic moments at fixed
@@ -88,7 +90,7 @@ struct Config {
   int nz = 1;                    // ignored (forced to 1) for 2D lattices
   double tau = 0.6;              // relaxation time (shear viscosity), must be > 0.5
   Collision collision = Collision::BGK;
-  double trt_lambda = 3.0 / 16.0;  // TRT / MRT magic parameter Lambda, > 0
+  double trt_lambda = 3.0 / 16.0;  // TRT / MRT magic parameter Lambda, > 0 (bounded near tau = 1/2, see TRT)
   // Smagorinsky constant Cs of the LES model (typically 0.1 - 0.2; filter
   // width = one cell). The relaxation time becomes local, from the
   // non-equilibrium stress. 0 = off (no LES).

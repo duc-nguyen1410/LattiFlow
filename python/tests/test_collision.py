@@ -151,3 +151,32 @@ def test_hrr_with_buoyant_scalar_repeats_bit_for_bit(shape):
     first = hrr_buoyant_run(shape, 3)
     for _ in range(5):
         assert np.array_equal(hrr_buoyant_run(shape, 3), first)
+
+
+@pytest.mark.parametrize("collision, tau, time", [("trt", 0.5014, 1.2), ("mrt", 0.505, 0.4)])
+def test_shear_layer_near_tau_half(collision, tau, time):
+    """Issue 26: a periodic tanh shear layer ended in NaN with Lambda = 3/16. The solver uses
+    at most s (1/10 + 20 s), s = tau - 1/2; so does a refined solver without refinement."""
+    n, U = 128, 0.04
+    x, y = (np.indices((n, n)) + 0.5) / n
+    ux = U * np.where(y < 0.5, np.tanh(80 * (y - 0.25)), np.tanh(80 * (0.75 - y)))
+    u = np.array([ux, 0.05 * U * np.sin(2 * np.pi * (x + 0.25))])
+    s = tau - 0.5
+
+    def run(steps, cls=lattiflow.Solver, **options):
+        sim = cls((n, n), tau=tau, collision=collision, device="cpu", precision="double", **options)
+        if cls is lattiflow.RefinedSolver:
+            sim.build(geometry=lambda x, y: np.zeros(x.shape, np.uint8))
+            sim.set_populations(first)
+        else:
+            sim.set_fields(np.ones((n, n)), u)
+        sim.run(steps)
+        return sim
+
+    sim = run(int(time * n / U))
+    assert np.abs(sim.velocity()).max() < 2 * U
+    bound = run(50, trt_lambda=s * (0.1 + 20 * s))
+    first = run(0).populations()
+    same = run(50)
+    assert np.array_equal(same.velocity(), bound.velocity())
+    assert np.abs(run(50, lattiflow.RefinedSolver).velocity() - same.velocity()).max() < 1e-13

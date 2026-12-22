@@ -143,7 +143,7 @@ neighbouring cell it points to.
 $f D/U$. Notebook N03.
 
 **TRT.** Two-relaxation-time collision. With its default setting a straight
-bounce-back wall stays half-way between the cells for every $\tau$.
+bounce-back wall stays half-way between the cells for every $\tau \ge 0.6$.
 [Collision operators, section 3](../collision-guide.md#3-trt).
 
 **Weakly compressible.** The density varies a little, so that pressure can

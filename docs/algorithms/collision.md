@@ -142,7 +142,7 @@ for the velocity gradient next to an interface see
 - TRT with $\Lambda = (\tau - 1/2)^2$ gives $\omega_- = \omega_+$, i.e. BGK
   (to round-off): a quick check of the even/odd split (`test_collision`).
 - A Poiseuille channel with bounce-back walls must be exact to round-off with
-  TRT or MRT at Λ = 3/16, for every τ; with BGK the error grows with τ.
+  TRT or MRT at Λ = 3/16, for every τ ≥ 0.6 (below, Λ is bounded); with BGK the error grows with τ.
 
 - NaN after a few hundred steps: τ too close to ½ or velocity too high
   (check $\max|\mathbf{u}| < 0.1$–0.15).

@@ -153,6 +153,20 @@ KOKKOS_FORCEINLINE_FUNCTION Real omega_minus(Real omega_plus, Real lambda) {
   return Real(1) / (lambda / (Real(1) / omega_plus - Real(0.5)) + Real(0.5));
 }
 
+// The Lambda that TRT / MRT use: trt_lambda, but at most the value that gives
+//     tau_- - 1/2 = 1/10 + 20 (tau_+ - 1/2),
+// above the default Lambda = 3/16 for tau_+ >= 0.6. The two numbers are fits: a
+// shear layer through a level interface was stable wherever BGK was, down to
+// tau_+ = 0.505 at U = 0.05 and 0.1 (tests/test_refined_stability.cpp tests one
+// case). A fixed Lambda lets tau_- grow without bound at tau_+ -> 1/2: the odd
+// non-equilibrium part is then hardly damped, and flows with shear end in NaN,
+// on a regular grid (known issue 26) and at a level interface (issue 24,
+// docs/algorithms/level_coupling.md).
+inline double bounded_lambda(double lambda, double tau) {
+  const double s = tau - 0.5;
+  return Kokkos::min(lambda, s * (0.1 + 20.0 * s));
+}
+
 // Smagorinsky: local relaxation rate 1/tau from the non-equilibrium stress
 //   Pi_ab = sum_i c_ia c_ib (f_i - f_i^eq + F_i / 2),   |Pi| = sqrt(Pi_ab Pi_ab),
 //   nu = nu_0 + (Cs dx)^2 |S|,  |S| = sqrt(2 S_ab S_ab),  S = -Pi / (2 rho c_s^2 tau)

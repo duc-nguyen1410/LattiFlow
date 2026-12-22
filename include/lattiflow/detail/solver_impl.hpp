@@ -2201,8 +2201,10 @@ class KokkosSolver final : public Solver {
       advance(steps, BgkOnly{});
     else if (cfg_.collision == Collision::HRR)
       advance(steps, HrrModel<Real>{Real(cfg_.hrr_sigma)});
-    else
-      advance(steps, CollisionModel<Real>{cfg_.collision, Real(cfg_.trt_lambda),
+    else  // two-phase flow: tau differs from cell to cell, Lambda as given
+      advance(steps, CollisionModel<Real>{cfg_.collision,
+                                          Real(phase_on_ ? cfg_.trt_lambda
+                                                         : bounded_lambda(cfg_.trt_lambda, cfg_.tau)),
                                           Real(cfg_.smagorinsky * cfg_.smagorinsky)});
   }
 
