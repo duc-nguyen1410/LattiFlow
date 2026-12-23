@@ -6,6 +6,20 @@ All notable changes to Lattiflow are listed here. The format follows
 
 ## Unreleased (towards 0.4.0)
 
+### Added
+
+- Every example card of the documentation opens a page of its own: the problem as it is solved, the
+  reference, the result with the source of each number, the run time and the options. Sixteen pages
+  are written, the others say that they are being written. The cavity page compares the run time
+  with Oceananigans on the same hardware, the Rayleigh-Benard page adds a spectral solution
+  (`docs/examples/reference/`).
+
+### Changed
+
+- `examples/porous_channel.py`, `rayleigh_taylor.py`, `adjoint_bend.py` and `adjoint_shape.py` build
+  their case with `lattiflow.Simulation` and reach the porous zone, the phase field and the adjoint
+  through `sim.solver`. The printed results are the same as before.
+
 ## 0.3.1 (2026-12-22)
 
 ### Added

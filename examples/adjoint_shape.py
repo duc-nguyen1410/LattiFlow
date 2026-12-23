@@ -37,8 +37,14 @@ the same curve, markers and optimizer) in a small channel instead of a large
 box, so that it runs in about a minute. docs/adjoint-guide.md, section 15, has the
 method and the gradient checks of all objectives.
 
-This example uses lattiflow.Solver in lattice units (lengths in cells, times
-in steps): the adjoint is not wrapped by lattiflow.Simulation yet.
+The channel, the inlet and the outlet are set up with lattiflow.Simulation,
+with D, U and the density as the units, so the viscosity is 1 / Re. --cells
+is the number of cells across H = 3 D; the grid holds the boundary cells of
+the walls, the inlet and the outlet, which therefore lie one cell inside the
+box of 2 H by H. The time step is chosen such that the relaxation time is
+0.8. The adjoint is not wrapped by Simulation yet: lattiflow.shape
+(set_markers, objective, adjoint) is called on sim.solver in lattice units,
+so the outline of the body and its markers are in cells.
 
 Prints the adjoint and the finite-difference value of dC_D / da_2 with their
 relative difference, C_D after every iteration, and one result line: C_D and
@@ -75,26 +81,30 @@ p.add_argument("--modes", type=int, default=6, help="highest mode K of the outli
 p.add_argument("--gif", metavar="PATH", help="also save an animation of the optimization")
 args = p.parse_args()
 
-H, TAU, RE = args.n, 0.8, 5.0
-D = H / 3.0                     # diameter of the cylinder of the same area
-R = D / 2
-NU = (TAU - 0.5) / 3
-U = RE * NU / D
-NA = args.modes - 1             # design variables a_2 .. a_K, in units of R
+N, RE, TAU = args.n, 5.0, 0.8   # cells across H; Reynolds number U D / nu; relaxation time
+D, U, rho = 1.0, 1.0, 1.0       # diameter of the cylinder of the same area, inlet speed, density: the units
+nu = U * D / RE                 # viscosity
+H = 3 * D                       # height of the box
+dx = H / N                      # cell size
+NA = args.modes - 1             # design variables a_2 .. a_K, in units of the radius
 
-sim = lf.Solver((2 * H, H), tau=TAU, collision="trt", device=args.device)
-wall = sim.add_boundary("wall")
-inlet = sim.add_boundary("velocity", velocity=(U, 0, 0))
-outlet = sim.add_boundary("pressure", density=1.0)
-g = np.zeros(sim.shape, np.uint8)
-g[:, 0] = g[:, -1] = wall
-g[0, 1:-1] = inlet
-g[-1, 1:-1] = outlet
-sim.geometry = g
-sim.set_uniform(1.0, (U, 0, 0))
+# x and y: where the fluid lies, one cell inside the box (see the top). ref_length, ref_velocity:
+# the reference length and velocity; lattice_velocity: U in cells per step, which fixes the time
+# step: this value gives the relaxation time TAU for every --cells.
+sim = lf.Simulation(x=(dx, 2 * H - dx), y=(dx, H - dx), ref_length=H, cells=N, ref_velocity=U,
+                    lattice_velocity=(TAU - 0.5) / 3 * U * dx / nu, viscosity=nu, density=rho,
+                    periodic=(False, False),            # resting walls at the bottom and the top
+                    collision="trt", device=args.device)
+sim.set_boundary("x-", "velocity", velocity=(U, 0.0))   # inlet
+sim.set_boundary("x+", "pressure", pressure=0.0)        # outlet (the adjoint takes this kind)
+sim.set_velocity((U, 0.0))
+solver, units = sim.solver, sim.units
 
-body = sh.FourierShape(center=(0.75 * H, H / 2), modes=args.modes, area=np.pi * D**2 / 4)
-CD = 1.0 / (0.5 * U**2 * D)     # force -> drag coefficient
+# The body, in lattice units: lengths in cells, positions in the cells of sim.solver.
+R = units.to_lattice(D, "length") / 2                   # radius of the cylinder
+centre = (np.array([0.75 * H, H / 2]) - sim.lower) / dx + sim.origin
+body = sh.FourierShape(center=centre, modes=args.modes, area=np.pi * R**2)
+CD = units.factor("force_per_length") / (0.5 * rho * U**2 * D)   # lattice force -> drag coefficient
 
 
 def params(a):
@@ -105,11 +115,11 @@ def params(a):
 def flow(a, tol):
     """Steady flow around the body with modes a (starts from the current state)."""
     X, w, _, _ = body.markers(params(a))
-    sh.set_markers(sim, X, w)
-    chunk = 10 * H
+    sh.set_markers(solver, X, w)
+    chunk = 10 * N
     prev = sim.velocity()
     for k in range(1, 4000):
-        sim.run(chunk)
+        sim.run(steps=chunk)
         u = sim.velocity()
         if np.abs(u - prev).max() <= tol * np.abs(u).max():
             return k * chunk
@@ -119,7 +129,7 @@ def flow(a, tol):
 
 def drag(a, tol):
     flow(a, tol)
-    return sh.objective(sim, marker_force=(1, 0)) * CD
+    return sh.objective(solver, marker_force=(1, 0)) * CD
 
 
 def speed():
@@ -129,10 +139,10 @@ def speed():
 
 # ---- 1. sensitivity of the drag to the shape, checked for a_2 -----------------------
 a0 = np.zeros(NA)
-print(f"channel {2 * H} x {H} cells, D = {D:.1f}, Re = {RE:g}, {body.n} markers, "
+print(f"channel {2 * N} x {N} cells, D = {2 * R:.1f}, Re = {RE:g}, {body.n} markers, "
       f"modes 2..{args.modes}")
 n = flow(a0, 1e-11)
-r = sh.adjoint(sim, marker_force=(1, 0), tolerance=1e-10)
+r = sh.adjoint(solver, marker_force=(1, 0), tolerance=1e-10)
 grad0 = body.gradient(params(a0), r)[:NA] * R * CD
 cd_start = r["objective"] * CD
 print(f"cylinder: C_D = {cd_start:.5f}; flow steady in {n} steps, adjoint converged in "
@@ -158,7 +168,7 @@ frames = [(0, body.curve(params(a0)), cd_start)]
 
 def fun(a):
     flow(a, 1e-9)
-    r = sh.adjoint(sim, marker_force=(1, 0), tolerance=1e-8)
+    r = sh.adjoint(solver, marker_force=(1, 0), tolerance=1e-8)
     evals.append((a.copy(), r["objective"] * CD))
     return r["objective"] * CD, body.gradient(params(a), r)[:NA] * R * CD
 
@@ -189,14 +199,15 @@ try:
 except ImportError:
     print("matplotlib not installed; skipping the picture")
 else:
-    cx, cy = body.center
-    box = [-cx / D, (2 * H - cx) / D, -cy / D, (H - cy) / D]
+    cx, cy = body.center                        # in cells, like the outline
+    (ox, oy), (nx, ny), d = sim.origin, sim.shape, 2 * R    # the fluid cells of sim.solver
+    box = [(ox - cx) / d, (ox + nx - cx) / d, (oy - cy) / d, (oy + ny - cy) / d]
     view = dict(xlim=(-1.6, 1.6), ylim=(-1.1, 1.1), aspect="equal")
     first, last = frames[0][1], body.curve(params(res.x))
     vmax = max(u_start.max(), u_end.max())
 
     def outline(c, **kw):
-        return (c[0] - cx) / D, (c[1] - cy) / D, kw
+        return (c[0] - cx) / d, (c[1] - cy) / d, kw
 
     fig, ax = plt.subplots(1, 3, figsize=(10.5, 3.2))
     for a, u in zip(ax[:2], (u_start, u_end)):

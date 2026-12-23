@@ -1,0 +1,10 @@
+/* Cards that open a page (sphinx-design ":link:", used by docs/examples/index.md).
+   Such a card has a transparent link over all of it. The command block and the other
+   links of the card are lifted above that link, so the text of a command can be
+   selected and copied, and the links in the text and in the footer can be clicked. */
+.sd-card-hover div[class*="highlight-"],
+.sd-card-hover .sd-card-body a:not(.sd-stretched-link),
+.sd-card-hover .sd-card-footer a:not(.sd-stretched-link) {
+    position: relative;
+    z-index: 2;
+}

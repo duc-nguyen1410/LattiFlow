@@ -18,6 +18,10 @@ The run times below are for the default settings on 8 CPU threads of a
 workstation that was running other jobs at the same time. The docstring of
 each script states the equations it solves and names a longer or finer run.
 
+Some examples have a page of their own, with the problem as it is solved, the
+reference it is compared with, the result, the run time and the options. Click
+the picture or the title of such a card, or **Details** at its foot.
+
 **How the inputs are given.** Most scripts set the flow up with
 `lattiflow.Simulation` ([units guide](../units-guide.md)): they give lengths,
 speeds, the viscosity and the diffusivities, in SI units or in the units of
@@ -41,9 +45,11 @@ animations on this page were made that way, on a GPU; the command is under
 each one. The still picture of each run is next to its animation in `docs/`
 (`rayleigh_benard.png` next to `rayleigh_benard.gif`).
 
-The scripts for porous media, two-phase flow, the adjoint and exact coherent
-structures use `lattiflow.Solver` or `lattiflow.RefinedSolver` in lattice units
-(cells and time steps), because `Simulation` does not wrap these features yet.
+The scripts for porous media, two-phase flow and the adjoint build their case
+with `Simulation` and reach the feature itself through `sim.solver`, because
+`Simulation` has no method for it yet. The scripts for exact coherent structures
+use `lattiflow.Solver` or `lattiflow.RefinedSolver` in lattice units (cells and
+time steps).
 So do `oscillating_cylinder.py`, `cylinder_refined.py` and `cylinder_refined_ibm.py`.
 
 ## Flow basics and boundaries
@@ -52,6 +58,8 @@ So do `oscillating_cylinder.py`, `cylinder_refined.py` and `cylinder_refined_ibm
 :gutter: 3
 
 ::::{grid-item-card} Lid-driven cavity
+:link: cavity
+:link-type: doc
 :img-top: ../cavity.png
 :img-alt: Speed and streamlines in a lid-driven cavity at Re = 100, and the centre-line velocity against Ghia, Ghia and Shin
 
@@ -64,11 +72,13 @@ Ghia & Shin (1982): the largest deviation is 0.0054 U with 64 × 64 cells.
 python examples/cavity.py
 ```
 :::{card-footer}
-Source: [examples/cavity.py](../../examples/cavity.py)
+[Details](cavity.md) · Source: [examples/cavity.py](../../examples/cavity.py)
 :::
 ::::
 
 ::::{grid-item-card} Water between two plates, in SI units
+:link: channel_physical
+:link-type: doc
 
 Water driven by a pressure gradient between two plates 1 mm apart, given in
 metres, seconds and pascals. Prints the velocity, the flow rate and the wall
@@ -78,7 +88,7 @@ shear stress next to the exact values. `Simulation`, SI units. Run time: 1 s.
 python examples/channel_physical.py
 ```
 :::{card-footer}
-Source: [examples/channel_physical.py](../../examples/channel_physical.py)
+[Details](channel_physical.md) · Source: [examples/channel_physical.py](../../examples/channel_physical.py)
 :::
 ::::
 
@@ -90,6 +100,8 @@ Source: [examples/channel_physical.py](../../examples/channel_physical.py)
 :gutter: 3
 
 ::::{grid-item-card} Flow past a cylinder
+:link: cylinder
+:link-type: doc
 :img-top: ../cylinder.gif
 :img-alt: Vorticity behind a cylinder at Re = 100
 
@@ -104,11 +116,13 @@ python examples/cylinder.py
 python examples/cylinder.py --gif cylinder.gif              # the animation: the last 12 D/U
 ```
 :::{card-footer}
-Source: [examples/cylinder.py](../../examples/cylinder.py)
+[Details](cylinder.md) · Source: [examples/cylinder.py](../../examples/cylinder.py)
 :::
 ::::
 
 ::::{grid-item-card} Vortex-induced vibration
+:link: viv_cylinder
+:link-type: doc
 :img-top: ../viv/viv_cylinder.gif
 :img-alt: Vorticity behind a spring-mounted cylinder that moves across the stream
 
@@ -126,11 +140,13 @@ python examples/viv_cylinder.py --cells 24 --time 150 --device gpu
 python examples/viv_cylinder.py --cells 24 --time 150 --device gpu --refine
 ```
 :::{card-footer}
-Source: [examples/viv_cylinder.py](../../examples/viv_cylinder.py)
+[Details](viv_cylinder.md) · Source: [examples/viv_cylinder.py](../../examples/viv_cylinder.py)
 :::
 ::::
 
 ::::{grid-item-card} Oscillating cylinder
+:link: oscillating_cylinder
+:link-type: doc
 :img-top: ../oscillating_cylinder.gif
 :img-alt: Vorticity around a cylinder that moves back and forth in fluid at rest
 
@@ -148,11 +164,13 @@ python examples/oscillating_cylinder.py --cells 48 --device gpu                #
 python examples/oscillating_cylinder.py --kc 5 --cells 48 --device gpu --gif oscillating_cylinder.gif   # the animation shown
 ```
 :::{card-footer}
-Source: [examples/oscillating_cylinder.py](../../examples/oscillating_cylinder.py)
+[Details](oscillating_cylinder.md) · Source: [examples/oscillating_cylinder.py](../../examples/oscillating_cylinder.py)
 :::
 ::::
 
 ::::{grid-item-card} 3D body from an STL file
+:link: stl_body
+:link-type: doc
 :img-top: ../stl_body.png
 :img-alt: Velocity around an ellipsoid at Re = 100, its triangles, and its drag coefficient in time
 
@@ -167,7 +185,7 @@ python examples/stl_body.py
 python examples/stl_body.py --cells 20 --time 20 --device gpu      # the picture shown (1 min on a GPU)
 ```
 :::{card-footer}
-Source: [examples/stl_body.py](../../examples/stl_body.py)
+[Details](stl_body.md) · Source: [examples/stl_body.py](../../examples/stl_body.py)
 :::
 ::::
 
@@ -179,6 +197,8 @@ Source: [examples/stl_body.py](../../examples/stl_body.py)
 :gutter: 3
 
 ::::{grid-item-card} Rayleigh–Bénard convection
+:link: rayleigh_benard
+:link-type: doc
 :img-top: ../rayleigh_benard.gif
 :img-alt: Temperature in a layer heated from below at Ra = 1e5
 
@@ -193,11 +213,13 @@ python examples/rayleigh_benard.py
 python examples/rayleigh_benard.py --cells 128 --device gpu --gif rayleigh_benard.gif    # the animation shown
 ```
 :::{card-footer}
-Source: [examples/rayleigh_benard.py](../../examples/rayleigh_benard.py)
+[Details](rayleigh_benard.md) · Source: [examples/rayleigh_benard.py](../../examples/rayleigh_benard.py)
 :::
 ::::
 
 ::::{grid-item-card} Salt fingers
+:link: salt_fingers
+:link-type: doc
 :img-top: ../salt_fingers.gif
 :img-alt: Salinity in a layer of warm salty water over cold fresh water
 
@@ -212,11 +234,13 @@ python examples/salt_fingers.py
 python examples/salt_fingers.py --cells 128 --device gpu --gif salt_fingers.gif    # the animation shown
 ```
 :::{card-footer}
-Source: [examples/salt_fingers.py](../../examples/salt_fingers.py)
+[Details](salt_fingers.md) · Source: [examples/salt_fingers.py](../../examples/salt_fingers.py)
 :::
 ::::
 
 ::::{grid-item-card} Salt fingers in uniform gradients
+:link: salt_fingers_gradient
+:link-type: doc
 :img-top: ../salt_fingers_gradient.gif
 :img-alt: Salinity perturbation of salt fingers in a doubly periodic box
 
@@ -232,7 +256,7 @@ python examples/salt_fingers_gradient.py
 python examples/salt_fingers_gradient.py --device gpu --gif salt_fingers_gradient.gif    # the animation shown
 ```
 :::{card-footer}
-Source: [examples/salt_fingers_gradient.py](../../examples/salt_fingers_gradient.py)
+[Details](salt_fingers_gradient.md) · Source: [examples/salt_fingers_gradient.py](../../examples/salt_fingers_gradient.py)
 :::
 ::::
 
@@ -244,6 +268,8 @@ Source: [examples/salt_fingers_gradient.py](../../examples/salt_fingers_gradient
 :gutter: 3
 
 ::::{grid-item-card} Lee waves behind a cylinder
+:link: lee_waves
+:link-type: doc
 :img-top: ../lee_waves.gif
 :img-alt: Lee waves behind a cylinder in a stratified stream
 
@@ -258,11 +284,13 @@ python examples/lee_waves.py
 python examples/lee_waves.py --cells 32 --device gpu --gif lee_waves.gif    # the animation shown
 ```
 :::{card-footer}
-Source: [examples/lee_waves.py](../../examples/lee_waves.py)
+[Details](lee_waves.md) · Source: [examples/lee_waves.py](../../examples/lee_waves.py)
 :::
 ::::
 
 ::::{grid-item-card} Double-diffusive wake on a refined grid
+:link: double_diffusive_wake
+:link-type: doc
 :img-top: ../double_diffusive_wake.gif
 :img-alt: Salinity perturbation in the vortex street behind a cylinder in a double-diffusive background
 
@@ -278,11 +306,13 @@ python examples/double_diffusive_wake.py
 python examples/double_diffusive_wake.py --levels 3 --time 250 --device gpu --gif double_diffusive_wake.gif    # the animation shown
 ```
 :::{card-footer}
-Source: [examples/double_diffusive_wake.py](../../examples/double_diffusive_wake.py)
+[Details](double_diffusive_wake.md) · Source: [examples/double_diffusive_wake.py](../../examples/double_diffusive_wake.py)
 :::
 ::::
 
 ::::{grid-item-card} Magnetoconvection
+:link: magnetoconvection
+:link-type: doc
 :img-top: ../magnetoconvection.gif
 :img-alt: Temperature of narrow convection rolls that grow in a strong vertical magnetic field
 
@@ -301,11 +331,13 @@ python examples/magnetoconvection.py
 python examples/magnetoconvection.py --cells 96 --gif magnetoconvection.gif    # the animation shown
 ```
 :::{card-footer}
-Source: [examples/magnetoconvection.py](../../examples/magnetoconvection.py)
+[Details](magnetoconvection.md) · Source: [examples/magnetoconvection.py](../../examples/magnetoconvection.py)
 :::
 ::::
 
 ::::{grid-item-card} Kelvin-Helmholtz billow in a stratified shear layer
+:link: kelvin_helmholtz
+:link-type: doc
 :img-top: ../kelvin_helmholtz.gif
 :img-alt: Buoyancy and vorticity of a Kelvin-Helmholtz billow that rolls up
 
@@ -321,11 +353,13 @@ python examples/kelvin_helmholtz.py
 python examples/kelvin_helmholtz.py --cells 18 --device gpu --gif kelvin_helmholtz.gif    # the animation shown
 ```
 :::{card-footer}
-Source: [examples/kelvin_helmholtz.py](../../examples/kelvin_helmholtz.py)
+[Details](kelvin_helmholtz.md) · Source: [examples/kelvin_helmholtz.py](../../examples/kelvin_helmholtz.py)
 :::
 ::::
 
 ::::{grid-item-card} Chaotic stratified shear layer
+:link: kelvin_helmholtz_chaotic
+:link-type: doc
 :img-top: ../kelvin_helmholtz_chaotic.gif
 :img-alt: Buoyancy and vorticity of a row of billows that pair and break down into many small vortices
 
@@ -339,7 +373,7 @@ on the GPU of a workstation.
 python examples/kelvin_helmholtz.py --waves 4 --reynolds 4000 --richardson 0.05 --cells 18 --band 6 4 --time 160 --device gpu --gif kelvin_helmholtz_chaotic.gif    # the animation shown
 ```
 :::{card-footer}
-Source: [examples/kelvin_helmholtz.py](../../examples/kelvin_helmholtz.py)
+[Details](kelvin_helmholtz_chaotic.md) · Source: [examples/kelvin_helmholtz.py](../../examples/kelvin_helmholtz.py)
 :::
 ::::
 
@@ -351,6 +385,8 @@ Source: [examples/kelvin_helmholtz.py](../../examples/kelvin_helmholtz.py)
 :gutter: 3
 
 ::::{grid-item-card} Channel with a porous bed
+:link: porous_channel
+:link-type: doc
 :img-top: ../porous_channel.png
 :img-alt: Velocity profiles over and through a porous bed for three Darcy numbers, on the exact solution
 
@@ -364,7 +400,7 @@ Run time: 7 s.
 python examples/porous_channel.py
 ```
 :::{card-footer}
-Source: [examples/porous_channel.py](../../examples/porous_channel.py)
+[Details](porous_channel.md) · Source: [examples/porous_channel.py](../../examples/porous_channel.py)
 :::
 ::::
 
@@ -376,6 +412,8 @@ Source: [examples/porous_channel.py](../../examples/porous_channel.py)
 :gutter: 3
 
 ::::{grid-item-card} Rayleigh–Taylor instability
+:link: rayleigh_taylor
+:link-type: doc
 :img-top: ../rayleigh_taylor.gif
 :img-alt: Phase field of a heavy fluid falling through a light fluid at three times
 
@@ -389,7 +427,7 @@ python examples/rayleigh_taylor.py
 python examples/rayleigh_taylor.py --width 128 --time 4 --device gpu --gif rayleigh_taylor.gif    # the animation shown
 ```
 :::{card-footer}
-Source: [examples/rayleigh_taylor.py](../../examples/rayleigh_taylor.py)
+[Details](rayleigh_taylor.md) · Source: [examples/rayleigh_taylor.py](../../examples/rayleigh_taylor.py)
 :::
 ::::
 
@@ -401,6 +439,8 @@ Source: [examples/rayleigh_taylor.py](../../examples/rayleigh_taylor.py)
 :gutter: 3
 
 ::::{grid-item-card} Cylinder on a refined grid
+:link: cylinder_refined
+:link-type: doc
 :img-top: ../cylinder_refined.gif
 :img-alt: Vorticity on a refined grid
 
@@ -418,11 +458,13 @@ python examples/cylinder_refined.py --steps 16000 --gif cylinder_refined.gif
 python examples/cylinder_refined.py --levels 4 --steps 30000 --device gpu
 ```
 :::{card-footer}
-Source: [examples/cylinder_refined.py](../../examples/cylinder_refined.py)
+[Details](cylinder_refined.md) · Source: [examples/cylinder_refined.py](../../examples/cylinder_refined.py)
 :::
 ::::
 
 ::::{grid-item-card} Immersed cylinder on a refined grid
+:link: cylinder_refined_ibm
+:link-type: doc
 
 The cylinder as an immersed (IBM) body whose markers live on the fine level
 of a refined grid; with `--moving` it is towed through fluid at rest. Prints
@@ -433,11 +475,13 @@ the drag coefficient, the lift amplitude and the Strouhal number.
 python examples/cylinder_refined_ibm.py
 ```
 :::{card-footer}
-Source: [examples/cylinder_refined_ibm.py](../../examples/cylinder_refined_ibm.py)
+[Details](cylinder_refined_ibm.md) · Source: [examples/cylinder_refined_ibm.py](../../examples/cylinder_refined_ibm.py)
 :::
 ::::
 
 ::::{grid-item-card} Refined grid in your own units
+:link: cylinder_refined_si
+:link-type: doc
 :img-top: ../cylinder_refined_si.png
 :img-alt: Vorticity behind a cylinder on three refinement levels with the block outlines
 
@@ -454,7 +498,7 @@ python examples/cylinder_refined_si.py
 python examples/cylinder_refined_si.py --levels 3 --time 150 --device gpu
 ```
 :::{card-footer}
-Source: [examples/cylinder_refined_si.py](../../examples/cylinder_refined_si.py)
+[Details](cylinder_refined_si.md) · Source: [examples/cylinder_refined_si.py](../../examples/cylinder_refined_si.py)
 :::
 ::::
 
@@ -466,6 +510,8 @@ Source: [examples/cylinder_refined_si.py](../../examples/cylinder_refined_si.py)
 :gutter: 3
 
 ::::{grid-item-card} Turbulence on a coarse grid: four collision models
+:link: taylor_green_turbulence
+:link-type: doc
 :img-top: ../taylor_green_turbulence.gif
 :img-alt: Vorticity of the Taylor-Green vortex with four collision models; one of them stops
 
@@ -482,7 +528,7 @@ python examples/taylor_green_turbulence.py
 python examples/taylor_green_turbulence.py --cells 64 --device gpu --gif taylor_green_turbulence.gif   # the animation shown
 ```
 :::{card-footer}
-Source: [examples/taylor_green_turbulence.py](../../examples/taylor_green_turbulence.py)
+[Details](taylor_green_turbulence.md) · Source: [examples/taylor_green_turbulence.py](../../examples/taylor_green_turbulence.py)
 :::
 ::::
 
@@ -494,6 +540,8 @@ Source: [examples/taylor_green_turbulence.py](../../examples/taylor_green_turbul
 :gutter: 3
 
 ::::{grid-item-card} Statistics of decaying turbulence
+:link: statistics
+:link-type: doc
 
 Decaying 2D turbulence in a periodic box: time series of energy, enstrophy
 and dissipation, the energy budget, time averages, vorticity, Q criterion,
@@ -505,7 +553,7 @@ Run time: 5 s.
 python examples/statistics.py
 ```
 :::{card-footer}
-Source: [examples/statistics.py](../../examples/statistics.py)
+[Details](statistics.md) · Source: [examples/statistics.py](../../examples/statistics.py)
 :::
 ::::
 
@@ -517,6 +565,8 @@ Source: [examples/statistics.py](../../examples/statistics.py)
 :gutter: 3
 
 ::::{grid-item-card} A long run in two jobs
+:link: long_run
+:link-type: doc
 :img-top: ../long_run.gif
 :img-alt: Vorticity behind a cylinder, drawn from the HDF5 file that two jobs have written
 
@@ -532,7 +582,7 @@ python examples/long_run.py
 python examples/long_run.py --device gpu --gif long_run.gif      # the animation shown
 ```
 :::{card-footer}
-Source: [examples/long_run.py](../../examples/long_run.py)
+[Details](long_run.md) · Source: [examples/long_run.py](../../examples/long_run.py)
 :::
 ::::
 
@@ -544,6 +594,8 @@ Source: [examples/long_run.py](../../examples/long_run.py)
 :gutter: 3
 
 ::::{grid-item-card} Sensitivities and a pipe bend
+:link: adjoint_bend
+:link-type: doc
 :img-top: ../adjoint_bend.gif
 :img-alt: Sensitivity of the dissipation to a Brinkman field, and the optimized pipe bend
 
@@ -558,11 +610,13 @@ python examples/adjoint_bend.py
 python examples/adjoint_bend.py --device gpu --gif adjoint_bend.gif    # made the animation: one frame per iteration
 ```
 :::{card-footer}
-Source: [examples/adjoint_bend.py](../../examples/adjoint_bend.py)
+[Details](adjoint_bend.md) · Source: [examples/adjoint_bend.py](../../examples/adjoint_bend.py)
 :::
 ::::
 
 ::::{grid-item-card} Shape of least drag
+:link: adjoint_shape
+:link-type: doc
 :img-top: ../adjoint_shape.gif
 :img-alt: A cylinder in a channel changes into a slender body with rounded ends while its drag coefficient falls
 
@@ -582,7 +636,7 @@ python examples/adjoint_shape.py
 python examples/adjoint_shape.py --cells 96 --iterations 40 --modes 10 --device gpu --gif adjoint_shape.gif    # made the animation
 ```
 :::{card-footer}
-Source: [examples/adjoint_shape.py](../../examples/adjoint_shape.py)
+[Details](adjoint_shape.md) · Source: [examples/adjoint_shape.py](../../examples/adjoint_shape.py)
 :::
 ::::
 
@@ -594,6 +648,8 @@ Source: [examples/adjoint_shape.py](../../examples/adjoint_shape.py)
 :gutter: 3
 
 ::::{grid-item-card} Onset of convection by Newton and Arnoldi
+:link: ecs_onset
+:link-type: doc
 
 Newton–Krylov finds the conduction state of a layer heated from below, also
 where it is unstable, and Arnoldi gives its leading growth rate. The rate
@@ -603,11 +659,13 @@ changes sign between Ra = 1500 and Ra = 1900. `Solver`. Run time: 3 s.
 python examples/ecs_onset.py
 ```
 :::{card-footer}
-Source: [examples/ecs_onset.py](../../examples/ecs_onset.py)
+[Details](ecs_onset.md) · Source: [examples/ecs_onset.py](../../examples/ecs_onset.py)
 :::
 ::::
 
 ::::{grid-item-card} Unstable steady wake and its eigenmode
+:link: ecs_cylinder
+:link-type: doc
 :img-top: ../ecs_cylinder_mode.png
 :img-alt: Steady wake at Re = 100 found by Newton and its leading eigenmode
 
@@ -623,7 +681,7 @@ python examples/ecs_cylinder.py --diameter 32 --refine 1 --period 2
 python examples/ecs_cylinder_mode.py --D 20
 ```
 :::{card-footer}
-Source: [examples/ecs_cylinder.py](../../examples/ecs_cylinder.py),
+[Details](ecs_cylinder.md) · Source: [examples/ecs_cylinder.py](../../examples/ecs_cylinder.py),
 [examples/ecs_cylinder_mode.py](../../examples/ecs_cylinder_mode.py)
 :::
 ::::
@@ -645,6 +703,8 @@ More scripts for exact coherent structures, made for a GPU:
 :gutter: 3
 
 ::::{grid-item-card} Wake in 2D, convection and salt fingers in 3D
+:link: gpu_showcase
+:link-type: doc
 :img-top: ../lattiflow3d.gif
 :img-alt: Cylinder wake in 2D, Rayleigh–Bénard convection and salt fingers in 3D
 
@@ -660,7 +720,7 @@ python examples/convection3d.py --case fingers
 python examples/make_3d_animation.py          # docs/lattiflow3d.gif and .mp4
 ```
 :::{card-footer}
-Source: [examples/wake2d.py](../../examples/wake2d.py),
+[Details](gpu_showcase.md) · Source: [examples/wake2d.py](../../examples/wake2d.py),
 [examples/convection3d.py](../../examples/convection3d.py),
 [examples/make_3d_animation.py](../../examples/make_3d_animation.py)
 :::
@@ -718,3 +778,108 @@ of processes: 1.17·10⁻⁴ of the speed with the default 256 × 256 cells (com
 | GPU | every script with `--device gpu`; `wake2d.py`, `convection3d.py` | |
 | Adjoint and optimization | `adjoint_bend.py` (topology), `adjoint_shape.py` (shape) | unsteady adjoint, scalar adjoint (scripts in `docs/adjoint/`) |
 | Exact coherent structures | `ecs_onset.py`, `ecs_rbc_validation.py`, `ecs_cylinder.py`, `ecs_cylinder_orbit.py` | continuation in a parameter (script `docs/ecs/cylinder_branches.py`) |
+
+```{toctree}
+:hidden:
+:caption: Flow basics and boundaries
+
+cavity
+channel_physical
+```
+
+```{toctree}
+:hidden:
+:caption: Bodies and forces
+
+cylinder
+viv_cylinder
+oscillating_cylinder
+stl_body
+```
+
+```{toctree}
+:hidden:
+:caption: Scalars and buoyancy
+
+rayleigh_benard
+salt_fingers
+salt_fingers_gradient
+```
+
+```{toctree}
+:hidden:
+:caption: Source terms and sponge layers
+
+lee_waves
+double_diffusive_wake
+magnetoconvection
+kelvin_helmholtz
+kelvin_helmholtz_chaotic
+```
+
+```{toctree}
+:hidden:
+:caption: Porous media
+
+porous_channel
+```
+
+```{toctree}
+:hidden:
+:caption: Two-phase flow
+
+rayleigh_taylor
+```
+
+```{toctree}
+:hidden:
+:caption: Refined grids
+
+cylinder_refined
+cylinder_refined_ibm
+cylinder_refined_si
+```
+
+```{toctree}
+:hidden:
+:caption: Turbulence and collision models
+
+taylor_green_turbulence
+```
+
+```{toctree}
+:hidden:
+:caption: Post-processing and output
+
+statistics
+```
+
+```{toctree}
+:hidden:
+:caption: Run manager and checkpoints
+
+long_run
+```
+
+```{toctree}
+:hidden:
+:caption: Adjoint and optimization
+
+adjoint_bend
+adjoint_shape
+```
+
+```{toctree}
+:hidden:
+:caption: Exact coherent structures
+
+ecs_onset
+ecs_cylinder
+```
+
+```{toctree}
+:hidden:
+:caption: GPU showcase
+
+gpu_showcase
+```

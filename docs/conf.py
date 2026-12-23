@@ -90,6 +90,8 @@ html_theme_options = {
     "navbar_align": "left",
     "show_toc_level": 2,
 }
+html_static_path = ["_static"]
+html_css_files = ["cards.css"]          # cards that open a page: docs/examples/index.md
 
 
 def link_files_to_github(app, doctree):

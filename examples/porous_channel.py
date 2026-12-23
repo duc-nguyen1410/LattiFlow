@@ -24,9 +24,14 @@ the volume of fluid that crosses a unit area per unit time, also in the bed.
 Deep in the bed u = Da: Darcy's law. Near its top the fluid above drags the
 fluid in the bed along, over a distance of about sqrt(Da / epsilon).
 
-This example uses lattiflow.Solver in lattice units (lengths in cells, times
-in steps): porous zones are not wrapped by lattiflow.Simulation yet. --cells
-is the channel height in cells and --time the length of each run in H^2 / nu,
+The channel, the walls and the pressure gradient are set up with
+lattiflow.Simulation, with H and U = G H^2 / nu as the units of length and
+velocity. The flow is parallel and steady, so u / U does not depend on the
+viscosity: the script takes nu = U H / cells, which puts the relaxation time
+at 0.8 and U at 0.1 cells per step for every --cells. Porous zones are not
+wrapped by Simulation yet: the bed is added with sim.solver.add_geometry in
+lattice units (corners in cells, permeability in cells squared). --cells is
+the number of cells across H and --time the length of each run in H^2 / nu,
 the time in which viscosity acts across the channel.
 
 Saves build/porous_channel.png (the profiles) and prints for every Darcy
@@ -50,10 +55,11 @@ p.add_argument("--porosity", type=float, default=0.6)
 p.add_argument("--layer", type=float, default=0.5, help="thickness of the bed in H")
 args = p.parse_args()
 
-H, eps, a = args.cells, args.porosity, args.layer
-tau = 0.8                                   # relaxation time; it sets the viscosity in lattice units
-nu = (tau - 0.5) / 3
-G = 0.1 * nu / H**2                         # force per unit mass: makes G H^2 / nu = 0.1 cells per step
+eps, a = args.porosity, args.layer          # Da: one run for each value of --darcy
+H, U = 1.0, 1.0                             # channel height and G H^2 / nu: the units of length and velocity
+nu = U * H / args.cells                     # viscosity: u / U does not depend on it (see the top)
+G = nu * U / H**2                           # pressure gradient divided by the density
+length = 4 * H / args.cells                 # simulated length: four cells, nothing changes along x
 
 
 def exact(y, Da):
@@ -67,19 +73,25 @@ def exact(y, Da):
 
 def simulate(Da):
     """Steady velocity profile in G H^2 / nu."""
-    sim = lf.Solver((4, H + 2), tau=tau, collision="trt", device=args.device)
-    ids = np.zeros(sim.shape, np.uint8)
-    ids[:, 0] = ids[:, -1] = sim.add_boundary("wall")      # the fluid lies between y = 1 and H + 1
-    sim.geometry = ids
-    bed = np.array([(-1, 0), (5, 0), (5, 1 + a * H), (-1, 1 + a * H)])   # corners of the bed
-    sim.add_geometry(bed, porosity=eps, permeability=Da * H**2,
-                     forchheimer=0)                        # 0: no drag quadratic in u
-    sim.body_force = (G, 0.0)
-    runner.Runner(sim, stop_step=round(args.time * H**2 / nu)).run()   # prints the progress lines
-    return sim.velocity()[0, 0, 1:-1] / (G * H**2 / nu)
+    # ref_length: the reference length. ref_velocity fixes the time step: it is 0.05 cells per
+    # step, so U is 0.1 (the fluid stays below U / 8, the largest speed without a bed).
+    sim = lf.Simulation(size=(length, H), ref_length=H, cells=args.cells,
+                        ref_velocity=U / 2, viscosity=nu,
+                        periodic=(True, False),            # periodic in x, resting walls at y = 0 and H
+                        collision="trt", device=args.device)
+    # The bed, a porous zone of sim.solver, in lattice units: scale and offset turn the corners
+    # into cells (the solver has one layer of wall cells below y = 0), K = Da H^2 is in cells squared.
+    dx = sim.units.dx                                      # cell size
+    bed = np.array([(0, 0), (length, 0), (length, a * H), (0, a * H)])   # corners of the bed
+    sim.solver.add_geometry(bed, scale=1 / dx, offset=sim.origin, porosity=eps,
+                            permeability=Da * H**2 / dx**2,
+                            forchheimer=0)                 # 0: no drag quadratic in u
+    sim.set_body_force(acceleration=(G, 0.0))
+    runner.Runner(sim, stop_time=args.time * H**2 / nu).run()   # prints the progress lines
+    return sim.velocity()[0, 0] / U
 
 
-y = (np.arange(H) + 0.5) / H                               # height of the cell centres
+y = (np.arange(args.cells) + 0.5) / args.cells             # height of the cell centres in H
 profiles = []
 for Da in args.darcy:
     print(f"Da = {Da:g}")

@@ -27,8 +27,9 @@ The pictures and a short text for each example are on the
   script then computes the coefficient in front of each term from the
   dimensionless numbers (Reynolds, Rayleigh, Prandtl, ...) in its first lines.
 - **`Solver`**, **`RefinedSolver`**: lattice units (lengths in cells, times in
-  steps). Used where `Simulation` does not reach yet: porous zones, two-phase
-  flow, the adjoint and exact coherent structures; also in `oscillating_cylinder.py`. Refined
+  steps). Used for exact coherent structures and in `oscillating_cylinder.py`. The scripts
+  for porous zones, two-phase flow and the adjoint build their case with `Simulation` and
+  reach the feature through `sim.solver`. Refined
   grids are reached by both: `Simulation(..., refine=...)` in
   `cylinder_refined_si.py`, `RefinedSolver` in the two older scripts.
 
@@ -65,9 +66,9 @@ made for a GPU. "Check" is the number the script prints next to a reference.
 | Background velocity (shear layer) on a refined grid, stratification | [kelvin_helmholtz.py](kelvin_helmholtz.py) | `Simulation`, dimensionless | 80 s | growth rate 0.0857 U/d, largest energy 5.56·10⁻³ U² at t = 62 |
 | Two scalars about background gradients, periodic in every direction | [salt_fingers_gradient.py](salt_fingers_gradient.py) | `Simulation`, dimensionless | 45 s | growth rate of the fingers 0.0871 U / H (linear theory: 0.0947 for the fastest), flux ratio 0.82 |
 | **Porous media** | | | | |
-| Porous bed in a channel | [porous_channel.py](porous_channel.py) | `Solver` | 7 s | exact Brinkman solution: largest error 0.04 % to 0.44 % of u_max |
+| Porous bed in a channel | [porous_channel.py](porous_channel.py) | `Simulation`, feature on `sim.solver` | 7 s | exact Brinkman solution: largest error 0.04 % to 0.44 % of u_max |
 | **Two-phase flow** | | | | |
-| Phase field with gravity | [rayleigh_taylor.py](rayleigh_taylor.py) | `Solver` | 5 s | bubble and spike positions (printed) |
+| Phase field with gravity | [rayleigh_taylor.py](rayleigh_taylor.py) | `Simulation`, feature on `sim.solver` | 5 s | bubble and spike positions (printed) |
 | **Refined grids** | | | | |
 | Static refinement, 2 to 4 levels | [cylinder_refined.py](cylinder_refined.py) | `Solver`, `RefinedSolver` | 50 s | refined against uniform grid: wake velocity, Strouhal number |
 | Immersed body on a refined grid | [cylinder_refined_ibm.py](cylinder_refined_ibm.py) | `RefinedSolver` | 55 s | as above |
@@ -91,8 +92,8 @@ made for a GPU. "Check" is the number the script prints next to a reference.
 | **MPI** (C++ only) | [mpi_vortices.cpp](mpi_vortices.cpp) | C++ `Solver` | 8 s | exact solution: largest error 1.17·10⁻⁴, the same on 1, 2 and 4 processes |
 | **GPU** | every script with `--device gpu`; [wake2d.py](wake2d.py), [convection3d.py](convection3d.py), [make_3d_animation.py](make_3d_animation.py) make the animation of the front page | | GPU | |
 | **Adjoint and optimization** | | | | |
-| Steady adjoint, topology optimization | [adjoint_bend.py](adjoint_bend.py) | `Solver` | 20 s | adjoint gradient against a finite difference |
-| Shape adjoint, shape optimization at fixed area | [adjoint_shape.py](adjoint_shape.py) | `Solver` | 1 min | adjoint gradient against a finite difference; drag before and after |
+| Steady adjoint, topology optimization | [adjoint_bend.py](adjoint_bend.py) | `Simulation`, feature on `sim.solver` | 20 s | adjoint gradient against a finite difference |
+| Shape adjoint, shape optimization at fixed area | [adjoint_shape.py](adjoint_shape.py) | `Simulation`, feature on `sim.solver` | 1 min | adjoint gradient against a finite difference; drag before and after |
 | Unsteady adjoint, scalar adjoint | none yet (scripts in [docs/adjoint](../docs/adjoint/)) | | | |
 | **Exact coherent structures** | | | | |
 | Newton and Arnoldi on a steady state | [ecs_onset.py](ecs_onset.py) | `Solver` | 3 s | growth rate changes sign between Ra 1500 and 1900 |
