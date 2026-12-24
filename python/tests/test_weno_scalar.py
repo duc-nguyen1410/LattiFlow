@@ -101,6 +101,54 @@ def test_constant_stays_constant_past_a_body():
     assert np.abs(s.scalar(0)[fluid] - 1).max() < 1e-12
 
 
+@pytest.mark.parametrize("device", DEVICES)
+def test_constant_stays_constant_beside_a_wind_stress(device):
+    # a closed box with the wind along x- and y+: walls below and on the right
+    sim = Simulation((1.0, 1.0), ref_length=1.0, cells=16, ref_velocity=1.0, viscosity=0.02,
+                     periodic=(False, False), device=device)
+    for face, stress in (("x-", -0.02), ("y+", 0.03)):
+        sim.set_boundary(face, "free_slip", stress=stress)
+    sim.add_scalar(0.001, scheme="weno5", name="C")
+    sim.set_scalar(1.0, "C")
+    sim.run(steps=1000)
+    assert np.abs(sim.velocity()).max() > 0.05
+    assert np.abs(sim.scalar("C") - 1.0).max() < 1e-12
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_walls_changed_after_a_run(device):
+    """The cells beside walls are found again when the geometry changes: the run after
+    the change is the run of a solver that had these walls from the start."""
+    rng = np.random.default_rng(1)
+    c0 = rng.random((24, 20))
+
+    def walls(s, inner):
+        ids = np.zeros(s.shape, np.uint8)
+        ids[:, 0] = ids[:, -1] = 1
+        if inner:
+            ids[8:12, 6:11] = 1
+        s.geometry = ids
+
+    def solver():
+        s = lf.Solver((24, 20), tau=0.6, device=device)
+        s.add_boundary("wall")
+        s.add_scalar(1e-3, scheme="weno5")
+        return s
+
+    def result(s):
+        s.set_uniform(1.0, (0.05, 0.02))
+        s.set_scalar(c0, 0)
+        s.run(40)
+        return s.scalar(0)
+
+    once, twice = solver(), solver()
+    walls(once, True)
+    walls(twice, False)
+    result(twice)
+    walls(twice, True)
+    assert np.array_equal(result(twice), result(once))
+
+
 def test_unsupported_combinations_raise_at_run(tmp_path):
     n = 16
     # porous zone

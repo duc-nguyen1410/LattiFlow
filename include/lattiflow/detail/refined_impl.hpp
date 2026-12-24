@@ -181,6 +181,8 @@ class RefinedKokkosSolver final : public RefinedSolver {
                                   " was not returned by add_boundary()");
     for (const auto& w : wall_bodies_)
       if (w.id == id) require_at_rest(b);
+    if (b.stress != std::array<double, 3>{0.0, 0.0, 0.0})
+      throw std::invalid_argument("lattiflow: a stress on a boundary is not available on a refined grid yet");
     const bool profile = table_host_(id).profile;  // set_boundary_profile() stays
     table_host_(id) = make_bc_entry<Real>(b, D);
     table_host_(id).profile = profile && b.type == BoundaryType::Velocity;

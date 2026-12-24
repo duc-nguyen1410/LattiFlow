@@ -25,6 +25,7 @@
 // 12. Scalar fixed flux and Robin walls: exact steady 1D profiles.
 // 13. Wake of a square cylinder at tau = 0.503: the extrapolated pressure
 //     outlet stays stable (the anti-bounce-back one does not, known issue 23).
+// 14. Stress on a free-slip face: the linear shear flow is exact up to the face.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -34,6 +35,7 @@
 #include <vector>
 
 #include "lattiflow/lattiflow.hpp"
+#include "lattiflow/refined.hpp"
 #include "precisions.hpp"
 
 #include "worst.hpp"
@@ -780,6 +782,63 @@ void outlet_low_tau(Device device, BoundaryType type) {
   check(osc < 1e-3, "cell-to-cell oscillation of rho next to the outlet %.1e (< 1e-3)", osc);
 }
 
+// ---------------------------------------------------------------------------
+// 14. Stress on a free-slip face (y+), no-slip wall below: u = s y / nu, exact
+//     in every cell, also the one next to the face, whatever the viscosity.
+// ---------------------------------------------------------------------------
+void surface_stress(Lattice lattice, lattiflow::Collision collision, double nu, Device device) {
+  constexpr int H = 8;
+  std::printf("Stress on a free-slip face, %s, collision %d, nu %.2f\n",
+              names(lattice, Precision::Double, device), int(collision), nu);
+  auto cfg = slab_config(lattice, Precision::Double, device, 4, H + 2, 3 * nu + 0.5);
+  cfg.collision = collision;
+  auto sim = lattiflow::make_solver(cfg);
+  const double sx = 1e-3 * nu, sz = lattice == Lattice::D2Q9 ? 0.0 : -4e-4 * nu;
+  Boundary top{BoundaryType::FreeSlip};
+  top.stress = {sx, 0.0, sz};
+  mark_rows(*sim, sim->add_boundary({BoundaryType::Wall}), sim->add_boundary(top));
+  sim->run(int(16 * H * H / nu));
+  const auto [nx, ny, nz] = sim->shape();
+  const Grid gd{nx, ny, nz};
+  const auto u = sim->velocity();
+  double e = 0;
+  for (int x = 0; x < nx; ++x)
+    for (int y = 1; y <= H; ++y)
+      for (int z = 0; z < nz; ++z) {
+        e = worst(e, std::abs(u[gd.at(x, y, z)] - sx / nu * (y - 0.5)) / (1e-3 * H));
+        if (sz != 0.0)
+          e = worst(e, std::abs(u[2 * gd.size() + gd.at(x, y, z)] - sz / nu * (y - 0.5)) / (1e-3 * H));
+      }
+  // MRT: an error of order u^2 inside the shear flow itself, the same with a moving wall in
+  // place of the stress (D2Q9: 3.7e-7 against 4.0e-7 at nu 0.05, 1.4e-6 against 1.8e-6 at 0.2)
+  if (collision == lattiflow::Collision::MRT)
+    check(e < 2e-6, "max |u - s y / nu| / u_max %.2e (< 2e-6, MRT)", e);
+  else
+    check(e < 1e-10, "max |u - s y / nu| / u_max %.2e (< 1e-10)", e);
+}
+
+template <class Solver>
+bool refuses_stress(Solver& sim, BoundaryType type) {
+  Boundary b{type};
+  b.stress = {1e-4, 0.0, 0.0};
+  try {
+    sim.add_boundary(b);
+  } catch (const std::invalid_argument&) {
+    return true;
+  }
+  return false;
+}
+
+void stress_needs_free_slip() {
+  auto sim = lattiflow::make_solver(slab_config(Lattice::D2Q9, Precision::Double, Device::CPU, 4, 6, 0.8));
+  const bool wall = refuses_stress(*sim, BoundaryType::Wall);
+  check(wall, "a stress on a no-slip wall is refused: %.0f", wall);
+  auto refined = lattiflow::make_refined_solver(
+      slab_config(Lattice::D2Q9, Precision::Double, Device::CPU, 16, 16, 0.8));
+  const bool face = refuses_stress(*refined, BoundaryType::FreeSlip);
+  check(face, "a stress on a refined grid is refused: %.0f", face);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -818,6 +877,15 @@ int main(int argc, char** argv) {
   for (auto lattice : {Lattice::D2Q9, Lattice::D3Q19})
     for (auto precision : precisions())
       for (auto device : devices) scalar_flux_robin(lattice, precision, device);
+
+  for (auto lattice : {Lattice::D2Q9, Lattice::D3Q19, Lattice::D3Q27})
+    for (auto collision : {lattiflow::Collision::BGK, lattiflow::Collision::TRT,
+                           lattiflow::Collision::MRT, lattiflow::Collision::HRR})
+      for (double nu : {0.05, 0.2})
+        for (auto device : devices)
+          if (lattice != Lattice::D3Q27 || collision != lattiflow::Collision::MRT)
+            surface_stress(lattice, collision, nu, device);
+  stress_needs_free_slip();
 
   std::printf(failures ? "\n%d check(s) FAILED\n" : "\nall checks passed\n", failures);
   return failures ? 1 : 0;

@@ -39,9 +39,9 @@ has the commands.*
 
 ## What it does
 
-- **One code for laptop and cluster.** The same source runs on GPUs (CUDA) and
-  CPUs (OpenMP) through Kokkos, and on several ranks with MPI. Device and
-  precision (single or double) are chosen at run time.
+- **One code for CPU and GPU.** The same source runs on GPUs (CUDA) and
+  CPUs (OpenMP) through Kokkos. Device and precision (single or double) are
+  chosen at run time.
 - **Flow solver.** D2Q9, D3Q19 and D3Q27 lattices; BGK, TRT, MRT and HRR
   collisions with Smagorinsky LES; walls, slip, inlets, pressure and
   convective outlets.

@@ -146,6 +146,7 @@ void matches_regular(Lattice l, Device d) {
 
   // reductions: the whole grid, a box, a mask
   largest = 0;
+  double sums = 0;  // integrate and mean
   std::vector<double> mask;
   for (std::size_t k = 0; k < ids.size(); ++k) mask.push_back(k % 3 == 0);
   lattiflow::DeviceArray m;
@@ -172,14 +173,21 @@ void matches_regular(Lattice l, Device d) {
         double scale = 1e-300;  // planes without fluid (NaN) do not count
         for (double v : b)
           if (!std::isnan(v)) scale = std::max(scale, std::abs(v));
+        // integrate and mean are sums that may almost cancel (the vorticity): their
+        // difference is measured against the sum of |f| over the region, limit 1e-14
+        const bool sum = std::string(op) == "integrate" || std::string(op) == "mean";
+        if (sum) scale = reg->reduce("norm1", FieldRef(f), r)[0];
+        if (std::string(op) == "mean") scale /= reg->reduce("volume", FieldRef(f), r)[0];
         for (std::size_t k = 0; k < std::min(a.size(), b.size()); ++k)  // NaN: a plane without fluid
           if (!(std::isnan(a[k]) && std::isnan(b[k])))
             e = worst(e, std::abs(a[k] - b[k]) / scale);
-        if (!(e < 1e-12))
+        if (!(e < (sum ? 1e-14 : 1e-12)))
           check(false, (std::string(op) + "(" + f + "): relative difference %.2e").c_str(), e);
-        largest = worst(largest, e);
+        double& most = sum ? sums : largest;
+        most = worst(most, e);
       }
   check(largest < 1e-12, "reductions: largest relative difference %.2e", largest);
+  check(sums < 1e-14, "integrate and mean: largest difference / sum of |f| %.2e", sums);
 
   const auto na = ref->nusselt(0), nb = reg->nusselt();
   const std::vector<double> va = {na.wall,  na.wall_low, na.wall_high, na.volume,

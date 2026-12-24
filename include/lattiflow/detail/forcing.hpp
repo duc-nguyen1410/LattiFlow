@@ -9,6 +9,7 @@
 
 #include <Kokkos_Core.hpp>
 
+#include "lattiflow/detail/stencils.hpp"
 #include "lattiflow/lattiflow.hpp"
 
 namespace lattiflow::detail {
@@ -108,10 +109,55 @@ struct Forcing : ForcingBase<Real, CView> {
   KOKKOS_FORCEINLINE_FUNCTION T sigma(int x, int y, int z) const {
     return sponge ? T(sig(x, y, z)) : T(0);
   }
+  // The matrix of drag_matrix() at a cell: the same in every cell.
+  template <class T>
+  KOKKOS_FORCEINLINE_FUNCTION void matrix(int, int, int, T* m) const {
+    for (int a = 0; a < 6; ++a) m[a] = T(w[a]);
+  }
   template <class T>
   KOKKOS_FORCEINLINE_FUNCTION void target(int x, int y, int z, T* u) const {
     const bool field = utf[0].data() != nullptr;
     for (int a = 0; a < 3; ++a) u[a] = field ? T(utf[a](x, y, z)) : T(ut[a]);
+  }
+};
+
+// Forcing with a rotation that differs from plane to plane of the z axis
+// (set_rotation_profile; the vortex force of a Stokes drift), with or without
+// a sponge layer of rate s(x) and target velocity ut(x):
+//   F = Fb - s rho (u - ut) - rho Omega(z) x u.
+// rot(z, 0) is the rate r of the plane, the largest |component| of Omega, and
+// rot(z, 1..3) the direction Omega / r (0 where r = 0). The kernels use the
+// same sponge_force() as for a uniform rotation: with ut' the velocity at
+// which the two forces cancel, s ut' + Omega x ut' = s ut, the force is
+//   F = Fb - sig W rho (u - ut'),   sig W = s I + [Omega x],
+// with sig the larger of r and s, and W the matrix of drag_matrix() with the
+// factors s / sig and Omega / sig. target() must return ut' (the solver
+// stores it in ut / utf; 0 where s = 0). Without a sponge, sig = r and
+// W = {0, 0, 0, Omega / r}: the numbers of a uniform rotation of this vector.
+// The kernels of this type are compiled apart from those of Forcing, which
+// stay the same code.
+template <class Real, class CView, class RotView>
+struct ForcingRot : Forcing<Real, CView> {
+  RotView rot;
+
+  ForcingRot() = default;
+  ForcingRot(const Forcing<Real, CView>& F, const RotView& r) : Forcing<Real, CView>(F), rot(r) {}
+
+  template <class T>
+  KOKKOS_FORCEINLINE_FUNCTION T sigma(int x, int y, int z) const {
+    const T s = this->sponge ? T(this->sig(x, y, z)) : T(0), r = T(rot(z, 0));
+    return s > r ? s : r;
+  }
+  template <class T>
+  KOKKOS_FORCEINLINE_FUNCTION void matrix(int x, int y, int z, T* m) const {
+    const T s = this->sponge ? T(this->sig(x, y, z)) : T(0), r = T(rot(z, 0));
+    T a = T(1), b = T(1);  // s / sig and r / sig
+    if (s > r)
+      b = r / s;
+    else if (r > T(0))
+      a = s / r;
+    m[0] = m[1] = m[2] = a;
+    for (int k = 0; k < 3; ++k) m[3 + k] = b * T(rot(z, 1 + k));
   }
 };
 
@@ -121,9 +167,14 @@ struct Forcing : ForcingBase<Real, CView> {
 template <class S, class Real>
 KOKKOS_FORCEINLINE_FUNCTION Real guo_force(int i, Real ux, Real uy, Real uz, Real fx, Real fy,
                                            Real fz, Real inv_eps = Real(1)) {
-  const Real cx = Real(S::cx(i)), cy = Real(S::cy(i)), cz = Real(S::cz(i));
-  const Real cu = cx * ux + cy * uy + cz * uz;
-  const Real cF = cx * fx + cy * fy + cz * fz;
+  Real cu, cF;
+  KOKKOS_IF_ON_HOST((  // as in c_dot(), with the constants shared: the same rounding as on GPUs
+      const Real cx = Real(S::cx(i)), cy = Real(S::cy(i)), cz = Real(S::cz(i));
+      cu = cx * ux + cy * uy + cz * uz;
+      cF = cx * fx + cy * fy + cz * fz;))
+  KOKKOS_IF_ON_DEVICE((
+      cu = c_dot<S>(i, ux, uy, uz);
+      cF = c_dot<S>(i, fx, fy, fz);))
   const Real uF = ux * fx + uy * fy + uz * fz;
   return Real(S::w(i)) * (Real(3) * cF + inv_eps * (Real(9) * cu * cF - Real(3) * uF));
 }

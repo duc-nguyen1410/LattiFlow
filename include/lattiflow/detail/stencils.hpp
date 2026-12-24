@@ -170,4 +170,30 @@ static_assert(stencil_is_valid<D3Q27>(), "D3Q27 velocity set is inconsistent");
 static_assert(stencil_is_valid<D2Q5, 3>(), "D2Q5 velocity set is inconsistent");
 static_assert(stencil_is_valid<D3Q7, 4>(), "D3Q7 velocity set is inconsistent");
 
+// Products with the components of c_i, which are 0 or +-1. Written out as c * v they
+// stay in the machine code (0 * v is not 0 for every v), a third of the arithmetic of a
+// time step; these give the same numbers without them. The components are constants
+// after LATTIFLOW_UNROLL.
+
+// sum += c * v
+template <class Real>
+KOKKOS_FORCEINLINE_FUNCTION void add_c(Real& sum, int c, Real v) {
+  if (c > 0) sum += v;
+  if (c < 0) sum -= v;
+}
+
+// c_i . (x, y, z). The products stay on the CPU: without them the compiler fuses the terms
+// of the equilibrium in another order, and CPU and GPU then differ by round-off (BGK, HRR).
+template <class S, class Real>
+KOKKOS_FORCEINLINE_FUNCTION Real c_dot(int i, Real x, Real y, Real z) {
+  KOKKOS_IF_ON_HOST(
+      (return Real(S::cx(i)) * x + Real(S::cy(i)) * y + Real(S::cz(i)) * z;))
+  KOKKOS_IF_ON_DEVICE((
+      const int a = S::cx(i), b = S::cy(i), c = S::cz(i);
+      Real s = a > 0 ? x : a < 0 ? -x : Real(0);
+      if (b != 0) s = a != 0 ? (b > 0 ? s + y : s - y) : (b > 0 ? y : -y);
+      if (c != 0) s = (a != 0 || b != 0) ? (c > 0 ? s + z : s - z) : (c > 0 ? z : -z);
+      return s;))
+}
+
 }  // namespace lattiflow::detail

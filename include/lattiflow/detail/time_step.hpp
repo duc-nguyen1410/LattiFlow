@@ -168,7 +168,7 @@ struct StreamCollide {
       forcing.at(x, y, z, fx, fy, fz);
       if constexpr (Sources) {
         sponge.sig = forcing.template sigma<Real>(x, y, z);
-        for (int a = 0; a < 6; ++a) sponge.w[a] = forcing.w[a];
+        forcing.matrix(x, y, z, sponge.w);
         forcing.target(x, y, z, sponge.ut);
       }
     }
@@ -284,7 +284,7 @@ struct HrrStreamCollide {
       forcing.at(x, y, z, fx, fy, fz);
       if constexpr (Sources) {
         sponge.sig = forcing.template sigma<Real>(x, y, z);
-        for (int a = 0; a < 6; ++a) sponge.w[a] = forcing.w[a];
+        forcing.matrix(x, y, z, sponge.w);
         forcing.target(x, y, z, sponge.ut);
       }
     }
@@ -316,7 +316,7 @@ struct HrrStreamCollide {
       const int xs = wrap(wrap(x + o[0], nx), nx), ys = wrap(wrap(y + o[1], ny), ny);
       const int zs = S::dim == 3 ? wrap(wrap(z + o[2], nz), nz) : 0;
       Real Fx = 0, Fy = 0, Fz = 0;
-      [[maybe_unused]] Real sg = 0, ug[3] = {0, 0, 0};
+      [[maybe_unused]] Real sg = 0, ug[3] = {0, 0, 0}, wg[6] = {1, 1, 1, 0, 0, 0};
       if constexpr (General) {
         if (is_boundary(flags(xs, ys, zs))) return false;
         // The stored C of the buoyancy force is written in this pass
@@ -329,12 +329,13 @@ struct HrrStreamCollide {
           forcing.at(xs, ys, zs, Fx, Fy, Fz);
         if constexpr (Sources) {
           sg = forcing.template sigma<Real>(xs, ys, zs);
+          forcing.matrix(xs, ys, zs, wg);
           forcing.target(xs, ys, zs, ug);
         }
       }
       if constexpr (Sources)
         post_collision_velocity<S, Real>([&](int i) { return Real(f_in(xs, ys, zs, i)); }, Fx,
-                                         Fy, Fz, u, sg, forcing.w, ug);
+                                         Fy, Fz, u, sg, wg, ug);
       else
         post_collision_velocity<S, Real>([&](int i) { return Real(f_in(xs, ys, zs, i)); }, Fx,
                                          Fy, Fz, u);

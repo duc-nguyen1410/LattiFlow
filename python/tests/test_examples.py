@@ -97,6 +97,13 @@ def test_magnetoconvection(tmp_path):
     assert abs(nusselt - 2.04) < 0.02                      # measured 2.0393, 2.0404 with 48 cells
 
 
+def test_stokes_ekman(tmp_path):
+    out = run(tmp_path, "stokes_ekman.py", "--cells", "16", "--time", "16")
+    wind, drift = numbers(rf"wind alone {NUM}, with the drift {NUM}", out)
+    assert wind < 1.8e-3 and drift < 3.4e-3               # measured 1.67e-3, 3.17e-3
+    picture(tmp_path / "stokes_ekman.png")
+
+
 def test_lee_waves(tmp_path):
     out = run(tmp_path, "lee_waves.py", "--cells", "8", "--time", "20")
     (ratio,) = numbers(rf"ratio {NUM}\)", out)

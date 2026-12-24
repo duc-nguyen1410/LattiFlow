@@ -305,6 +305,26 @@ Source: [examples/magnetoconvection.py](../../examples/magnetoconvection.py)
 :::
 ::::
 
+::::{grid-item-card} Wind-driven layer with the Stokes drift of the waves
+:img-top: ../stokes_ekman.png
+:img-alt: Profiles of the Eulerian mean current of a wind-driven layer without and with the Stokes drift, next to the exact ones
+
+A layer of water on a rotating Earth under a wind stress
+(`set_boundary("z+", "free_slip", stress=...)`), without and with the Stokes
+drift of the surface waves (`set_stokes_drift`, Craik-Leibovich equations) at
+Ekman number 1/18. Compares the Eulerian mean current,
+`velocity() - stokes_drift()`, with the exact profiles: largest error
+4.0·10⁻⁴ of the largest speed without the drift and 7.9·10⁻⁴ with it, 32 cells
+over the depth. `Simulation`, dimensionless. Run time: 20 s on one thread.
+
+```bash
+python examples/stokes_ekman.py
+```
+:::{card-footer}
+Source: [examples/stokes_ekman.py](../../examples/stokes_ekman.py)
+:::
+::::
+
 ::::{grid-item-card} Kelvin-Helmholtz billow in a stratified shear layer
 :img-top: ../kelvin_helmholtz.gif
 :img-alt: Buoyancy and vorticity of a Kelvin-Helmholtz billow that rolls up
@@ -705,7 +725,7 @@ of processes: 1.17·10⁻⁴ of the speed with the default 256 × 256 cells (com
 | Flow basics and boundaries | `cavity.py`, `channel_physical.py`, `cylinder.py`; free slip in `cylinder_refined.py`; convective outflow and an inlet that changes in time in `double_diffusive_wake.py` | inlet profiles, partial slip (scripts in `docs/boundaries/`) |
 | Bodies and forces | `cylinder.py` (interpolated wall, force), `cylinder_refined_ibm.py` (immersed boundary, at rest or towed), `viv_cylinder.py` (spring-mounted), `oscillating_cylinder.py` (prescribed motion), `stl_body.py` (STL file, 3D) | a body that rotates |
 | Scalars and buoyancy | `rayleigh_benard.py`, `salt_fingers.py`, `salt_fingers_gradient.py`, `convection3d.py` | walls with a given flux or a transfer coefficient, a passive dye (snippets in the [units guide](../units-guide.md)) |
-| Source terms and sponge layers | `lee_waves.py`, `salt_fingers_gradient.py`, `double_diffusive_wake.py` (background gradients), `kelvin_helmholtz.py` (background velocity), `magnetoconvection.py` (drag with one rate per component) | a source given as a rate (script in the [units guide](../units-guide.md)) |
+| Source terms and sponge layers | `lee_waves.py`, `salt_fingers_gradient.py`, `double_diffusive_wake.py` (background gradients), `kelvin_helmholtz.py` (background velocity), `magnetoconvection.py` (drag with one rate per component), `stokes_ekman.py` (rotation, wind stress, Stokes drift) | a source given as a rate (script in the [units guide](../units-guide.md)) |
 | Porous media | `porous_channel.py` | the Forchheimer drag, zones on refined grids ([guide](../user-guide/porous-media.md)) |
 | Two-phase flow | `rayleigh_taylor.py` | drops and surface tension (scripts in `docs/multiphase/`) |
 | Refined grids | `cylinder_refined.py`, `cylinder_refined_ibm.py`, `cylinder_refined_si.py` (with `Simulation`), `double_diffusive_wake.py` (scalars, sponges), `kelvin_helmholtz.py` (background velocity) | refinement in 3D |

@@ -11,7 +11,7 @@ Done items are struck through; the next steps of each line follow them.
 3. ~~Python package: `pip install`, NumPy in/out~~ (done) · ~~zero-copy GPU
    arrays for CuPy/PyTorch, point probes (avoid copying whole fields)~~ (done;
    `RefinedSolver`: one level at a time)
-4. ~~VTK output for ParaView~~ (done) · possible later: compressed / parallel (MPI) VTK files
+4. ~~VTK output for ParaView~~ (done) · possible later: compressed VTK files
 5. ~~Scalar transport on D2Q5 / D3Q7, carried by the flow~~ (done) ·
    ~~Boussinesq buoyancy with several scalars (thermal and double-diffusive
    convection)~~ (done) · ~~scalars fused into the flow kernel~~ (done) ·
@@ -21,7 +21,7 @@ Done items are struck through; the next steps of each line follow them.
    (done) · ~~scalars and buoyancy on refined grids~~ (done) · ~~VTK output
    (one ImageData per level, hidden ghost cells)~~ (done) · ~~TRT / MRT /
    Smagorinsky LES, zero-copy arrays and probes~~ (done) · ~~IBM bodies with
-   prescribed motion or on springs~~ (done) · next: multiphase, MPI
+   prescribed motion or on springs~~ (done) · next: multiphase
    on refined grids
 7. Physics extensions: ~~porous media (REV Brinkman–Forchheimer zones)~~ (done) ·
    ~~bodies from STL / polygons with interpolated bounce-back, force and torque~~
@@ -44,7 +44,7 @@ Done items are struck through; the next steps of each line follow them.
 9. Collision and parallelism: ~~TRT, MRT (D2Q9, D3Q19), Smagorinsky LES~~
    (done; also on refined grids) · ~~MPI~~ (done; uniform `Solver` only, slabs
    in x) · ~~HRR collision~~ (done; uniform and refined solvers, not MPI) · next: cumulant
-   collision, MPI for refined grids
+   collision · MPI is paused until a contributor needs it for large runs ([MPI guide](../mpi-guide.md))
 10. Adjoint and optimization: ~~discrete adjoint of the uniform `Solver`
    (BGK / TRT, walls, inlets, outlets, Brinkman design field), steady
    gradients of drag, pressure drop, dissipation, flow rate and profile
@@ -59,5 +59,5 @@ Done items are struck through; the next steps of each line follow them.
    drag minimization at fixed area~~ (done, [§15](../adjoint-guide.md#15-shape-sensitivities))
    · next: a converged heat-sink optimization (`lattiflow.heat` oscillates at
    large conductivity penalties), unsteady adjoint with scalars, unsteady
-   shape adjoint (moving bodies), MPI / refined grids (also for shape
+   shape adjoint (moving bodies), refined grids (also for shape
    sensitivities)

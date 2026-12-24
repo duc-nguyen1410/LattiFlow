@@ -143,6 +143,9 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `sponge_ramp(widths, rate)`, `set_sponge(rate, velocity, scalars)` | m and 1/s; m/s; the scalar's unit | `sponge_ramp`, `set_sponge` |
 | `set_drag((rate_x, rate_y))` | 1/s | `set_drag` |
 | `set_rotation(f)`, 3D also `set_rotation((fx, fy, fz))` | 1/s | `set_rotation` |
+| `set_boundary(face, "free_slip", stress=(tau_x, tau_y))`: wind stress on a free-slip face (2D: one number) | Pa, the force on the fluid per area | `add_boundary("free_slip", stress=...)` |
+| `set_stokes_drift(profile)`: Stokes drift `(u_s, v_s)` as a function of the height z (3D) | m/s at z in m | `set_rotation` with one vector per plane, `set_body_force_field`, `update_boundary` |
+| `stokes_drift()`: the drift at the cell centres, shape of `velocity()` | m/s | none |
 | `set_scalar(values, i)`, `scalar(i)`, `scalar(i, total=True)` | the scalar's unit: a number, an array or a function of position; `total=True` adds the background of `background_gradient` | `set_scalar`, `scalar` |
 | `run(time=...)` or `run(steps=...)` | s | `run` |
 | `time` | s | `time_step` |
@@ -151,7 +154,7 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `force(id)` | N (3D), N/m (2D) | `boundary_force` |
 | `tau(level)`, `cell_size(level)`, `levels`, `blocks`, `level_map()` | no unit, m | the grid: one level and no blocks unless `refine=` is given; `level_map()` is the level that covers each cell of the field arrays |
 
-All of these work on a refined grid (`refine=`) too ([refined grids](#refined-grids)).
+All of these, except `stress=` and the Stokes drift, work on a refined grid (`refine=`) too ([refined grids](#refined-grids)).
 
 **Boundaries.** An axis is periodic unless `periodic` says otherwise. The two
 faces of a non-periodic axis are resting walls until `set_boundary` changes

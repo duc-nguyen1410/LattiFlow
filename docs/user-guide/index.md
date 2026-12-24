@@ -45,7 +45,7 @@ fresh clone.
 | [Post-processing](../post-guide.md) | derivatives, vortex criteria, statistics, spectra, probes, VTK |
 | [Plotting](../viz-guide.md) | Matplotlib helpers: speed, vorticity, streamlines, scalars, convergence, animation |
 | [GPUs and CPUs](../gpu-guide.md) | memory layout, bandwidth limit, transfers, profiling, tuning |
-| [MPI](../mpi-guide.md) | slab decomposition, halo exchange, running on several ranks |
+| [MPI](../mpi-guide.md) (paused) | slab decomposition, halo exchange, running on several ranks |
 
 The guides on exact coherent structures and on the adjoint are under
 [Workflows](../workflows/index.md). Which features are stable and which are
