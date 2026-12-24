@@ -1,7 +1,8 @@
 # Builds the source package and the Linux wheels (CPU build, Kokkos inside) and, when asked,
 # uploads them to PyPI (trusted publishing, no token).
 # Started by hand: Actions > release > Run workflow. Without "publish" it only builds and tests,
-# from any branch; with "publish" it must be started on a tag (for example v0.1.1).
+# from any branch; with "publish" it must be started on a tag (for example v0.1.1), or get in
+# "from_run" the number of a finished run on the tagged commit, whose files it then uploads.
 # Needs once, on pypi.org: a trusted publisher for the project lattiflow with this repository,
 # the workflow release.yml and the environment pypi.
 name: release
@@ -10,15 +11,20 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Upload to PyPI (only from a tag)
+        description: Upload to PyPI (only from a tag, or with from_run)
         type: boolean
         default: false
+      from_run:
+        description: Number of a finished run on the tagged commit; its files are taken, nothing is built
+        type: string
+        default: ""
 
 permissions:
   contents: read
 
 jobs:
   sdist:
+    if: inputs.from_run == ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -34,6 +40,7 @@ jobs:
           path: dist/
 
   wheels:
+    if: inputs.from_run == ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -55,6 +62,7 @@ jobs:
   # newer. A failure here stops the upload: a release without this wheel makes pip compile
   # the code on Windows.
   wheels-windows:
+    if: inputs.from_run == ''
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -84,3 +92,35 @@ jobs:
           pattern: "{sdist,wheels,wheels-windows}"
           merge-multiple: true
       - uses: pypa/gh-action-pypi-publish@release/v1
+
+  # Takes the files that an earlier run has built and tested, and uploads them with "publish". That
+  # run must have passed, and the tag of the version must be on its commit.
+  pypi-from-run:
+    if: inputs.from_run != ''
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ inputs.from_run }}
+          github-token: ${{ github.token }}
+          path: dist/
+          pattern: "{sdist,wheels,wheels-windows}"
+          merge-multiple: true
+      - name: Check the run and the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.from_run }}
+        run: |
+          ls -l dist
+          version=$(basename dist/lattiflow-*.tar.gz .tar.gz); version=${version#lattiflow-}
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq '"\(.path) \(.conclusion) \(.head_sha)"')
+          tag=$(git ls-remote "https://github.com/$GITHUB_REPOSITORY" "refs/tags/v$version^{}" | cut -f1)
+          echo "run $RUN: $run; tag v$version: $tag"
+          test "$run" = ".github/workflows/release.yml success $tag"
+      - if: inputs.publish
+        uses: pypa/gh-action-pypi-publish@release/v1
