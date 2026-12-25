@@ -734,7 +734,7 @@ class Simulation:
             boxes.append((tuple((a - l0) / dx + o for a, l0, o in zip(lo, self.lower, self.origin)),
                           tuple((b - l0) / dx + o for b, l0, o in zip(hi, self.lower, self.origin)),
                           level))
-        self.levels = 1 + max((level for _, _, level in boxes), default=0)
+        self.levels = self._box_levels = 1 + max((level for _, _, level in boxes), default=0)
         self._check_finest_tau(4)
         self.solver = Solver(tuple(s + lo + hi for s, (lo, hi) in zip(self.shape, pads)),
                              tau=self.units.tau, refine=boxes, **solver_options)
@@ -818,7 +818,7 @@ class Simulation:
             raise ValueError(_FLUID_FOLLOW)
         self._following = vorticity, max_level, every
         self._set_follow()
-        self.levels = max(self.levels, 1 + int(max_level))
+        self.levels = max(self._box_levels, 1 + int(max_level))
         self._check_finest_tau(3)
         if self._fluids is not None:  # its defaults count cells of the finest level
             self.add_phase_field(**self._fluids_given)
@@ -1704,6 +1704,8 @@ class Simulation:
         under gravity, the uniform body force and surface tension, zero on average at the
         interface. Refined grid: on the uniform grid of the finest level, in its units (there
         the numbers of p are the same on every level)."""
+        if self._refined and "body force" in self.solver._timed:  # waits for the blocks: its value at t = 0
+            self.solver._timed["body force"][1](0, 0)
         to, f, up = self.units.to_lattice, self._fluids, 2 ** (self.levels - 1)
         light, heavy = to(f["density"], "density")
         rho = light + _np.clip(phi, 0, 1) * (heavy - light)  # clipped as in the solver

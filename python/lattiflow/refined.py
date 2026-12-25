@@ -965,7 +965,11 @@ class RefinedSolver:
     def run(self, steps: int) -> "RefinedSolver":
         """Advance ``steps`` level-0 time steps."""
         self._ready()
-        _run_steps(self, steps)
+        self._noting = False  # a force that depends on time acts on these blocks
+        try:
+            _run_steps(self, steps)
+        finally:
+            self._noting = True
         return self
 
     def save_checkpoint(self, path) -> None:
@@ -1100,6 +1104,8 @@ class RefinedSolver:
         than staircase walls, porous zones, inlets with a profile, pressure,
         outflow and slip boundaries, LES, sponge layers, forces per cell and
         the collision "hrr"."""
+        if self._follow and not self.has_phase_field:  # blocks that follow one fluid
+            self._regrid("add_phase_field()")
         self._c.add_phase_field(float(rho_light), float(rho_heavy), float(nu_light),
                                 float(nu_heavy), float(sigma), float(width), float(mobility))
 

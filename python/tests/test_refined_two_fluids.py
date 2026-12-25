@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 import lattiflow as lf
+from lattiflow import runner
 from lattiflow.units import UnitsWarning
 
 DEVICES = ["cpu"] + (["gpu"] if lf.gpu_available() else [])
@@ -419,12 +420,14 @@ def surface(x, y):
 
 def test_the_order_of_the_calls_does_not_matter():
     """What counts in cells (interface, mobility, start pressure) belongs to the finest level, also if
-    follow() comes last."""
+    follow() comes last, was called before with another level, or the blocks were made before there
+    were two fluids."""
     calls = dict(fluids=lambda s: s.add_phase_field(density=(100, 1000), surface_tension=24.5),
                  gravity=lambda s: s.set_gravity((0, -0.98)), follow=lambda s: s.follow(max_level=2),
-                 phase=lambda s: s.set_phase(distance=surface))
+                 phase=lambda s: s.set_phase(distance=surface), follow3=lambda s: s.follow(max_level=3), look=repr)
     seen = []
-    for order in ("fluids gravity follow phase", "follow fluids phase gravity", "fluids phase gravity follow"):
+    for order in ("fluids gravity follow phase", "follow fluids phase gravity", "fluids phase gravity follow",
+                  "follow3 follow look fluids gravity look phase"):
         sim = lf.Simulation(**BUBBLE, refine=[])
         for name in order.split():
             calls[name](sim)
@@ -433,7 +436,7 @@ def test_the_order_of_the_calls_does_not_matter():
         assert sim._fluids["mobility"] == pytest.approx(0.02 * dx**2 / dt)
         sim.run(steps=5)
         seen.append(np.stack([sim.phase(), sim.pressure(), *sim.velocity()]))
-    assert np.array_equal(seen[0], seen[1]) and np.array_equal(seen[0], seen[2])
+    assert all(np.array_equal(seen[0], other) for other in seen[1:])
     assert sim.phase(level=0).shape == sim.shape and sim["phi"].shape == (128, 256)
 
 
@@ -455,8 +458,31 @@ def test_the_limits_are_those_of_the_finest_level():
         sim(3, 24.5, collision="bgk").run(steps=1)  # viscosity 0.07 on level 3
     with pytest.warns(UnitsWarning, match="capillary limit"):
         sim(3, 500.0).run(steps=1)
+    with pytest.warns(UnitsWarning, match="capillary limit"):
+        runner.Runner(sim(3, 500.0), stop_step=1, progress=None).run()
     with pytest.warns(UnitsWarning, match="'bgk' is unstable"):
         sim(1, 24.5, collision="bgk").run(steps=1)  # 0.02 on level 1
+
+
+@pytest.mark.parametrize("last", ["phase", "force"])
+def test_a_force_in_time_from_the_first_step(last):
+    """A force given as a function of time acts from the first run on, and the start pressure is in balance
+    with its value at t = 0. One that stays the same is the constant force."""
+    seen = []
+    for force in ((300.0, 0.0), lambda t: (300.0, 0.0)):
+        sim = lf.Simulation(**BUBBLE, refine=[])
+        sim.add_phase_field(density=(100, 1000), surface_tension=24.5)
+        sim.follow(max_level=1)
+        if last == "force":
+            sim.set_phase(distance=surface)
+        sim.set_body_force(pressure_gradient=force)
+        if last == "phase":
+            sim.set_phase(distance=surface)
+        start = sim.pressure()
+        sim.run(steps=40)
+        seen.append((start, *sim.velocity()))
+    assert np.abs(seen[0][1]).max() > 1e-3
+    assert all(np.array_equal(a, b) for a, b in zip(*seen))
 
 
 def test_simulation_names_what_does_not_work():
