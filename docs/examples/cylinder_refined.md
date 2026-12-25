@@ -70,6 +70,26 @@ $St = f D / U$ of the shedding, counted from the upward zero crossings of the
 cross-stream velocity. With fewer than three crossings the wake does not shed
 yet and the script prints `nan`.
 
+### Levels that follow the wake
+
+With `--follow` the refined grid gets no boxes. One call puts the finer levels, up
+to `--levels`, where the velocity changes quickly from cell to cell, and the
+blocks move with the vortices
+([guide](../user-guide/grid-refinement.md#levels-that-follow-the-flow)):
+
+```{literalinclude} ../../examples/cylinder_refined.py
+:language: python
+:start-at: "ref = channel(16"
+:end-before: "M = 1"
+```
+
+![Vorticity behind the cylinder, with the outlines of blocks that follow the vortices](../cylinder_refined_follow.gif)
+
+*Vorticity with `--follow` and three levels in the second half of a run of
+60 $D / U$, saved with `--gif` (the last command under [Run it](#run-it)). The
+smallest blocks (64 cells per diameter) are at the cylinder, at the outlet and
+on the young vortices.*
+
 ## Reference
 
 The reference is the uniform grid of the same run: the two grids have the same
@@ -143,6 +163,12 @@ python examples/cylinder_refined.py --steps 16000 --gif cylinder_refined.gif
 python examples/cylinder_refined.py --levels 4 --steps 30000 --device gpu
 ```
 
+Levels that follow the wake, with the second animation:
+
+```bash
+python examples/cylinder_refined.py --follow --levels 3 --steps 16000 --gif cylinder_refined_follow.gif
+```
+
 | Option | Default | Meaning |
 |---|---|---|
 | `--device` | `auto` | `cpu`, `gpu` or `auto` |
@@ -150,6 +176,7 @@ python examples/cylinder_refined.py --levels 4 --steps 30000 --device gpu
 | `--re` | `100` | Reynolds number |
 | `--steps` | `4000` | level-0 time steps |
 | `--levels` | `2` | number of levels: 2, 3 or 4 |
+| `--follow` | off | no boxes: the finer levels follow the wake |
 | `--gif PATH` | off | also save an animation of the vorticity on the refined grid |
 | `--vtk PREFIX` | off | write a ParaView time series of the refined run: `PREFIX.pvd` and one file per level, 30 snapshots |
 
