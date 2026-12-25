@@ -434,7 +434,9 @@ every level for τ ≥ 0.6; below, Λ is at most s(0.1 + 20 s) with s = τ − �
 level, because a larger odd relaxation time makes a shear flow through an
 interface unstable ([level coupling](../algorithms/level_coupling.md)). With LES each level uses its own cell as filter
 width and the interface rescaling uses the local total τ (Touil, Ricot &
-Lévêque 2014). Checked: identical to the regular solver without refinement;
+Lévêque 2014); the shear stress of the model then jumps at a level edge
+([known issue 37](../known-issues.md#1-wrong-results-hangs-silent-errors)), so keep the edges away from strong
+mean shear. Checked: identical to the regular solver without refinement;
 forced Poiseuille flow through a refined band has an error of 8–11·10⁻⁵ of
 u_max with TRT at τ = 0.8, 1.5 and 2.5, where BGK's grows from 2.4·10⁻⁴ to
 1.0·10⁻² (wall slip ∝ τ²); the start-up channel with a refined band differs

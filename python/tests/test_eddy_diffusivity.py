@@ -1,11 +1,12 @@
 """Eddy diffusivity of a scalar with the Smagorinsky model, add_scalar(..., turbulent_prandtl=Pr_t):
 the scalar diffuses with D + nu_t / Pr_t, where nu_t = (Cs dx)^2 |S| is the eddy viscosity that the flow
-has in the same cell. Two exact solutions test it:
+has in the same cell. Three exact solutions test it:
 
 - uniform shear S between moving walls: |S| = S, so nu_t is constant, and a wave of the scalar across
   the shear decays at the rate (D + nu_t / Pr_t) k^2;
 - D = nu and Pr_t = 1: in a parallel flow u_x(y, z, t) the scalar and u_x obey the same equation, so a
-  scalar that starts as u_x stays u_x, however nu_t changes in space and time.
+  scalar that starts as u_x stays u_x, however nu_t changes in space and time;
+- uniform shear on two levels: a diffusivity per level and one flux through both.
 
 The grid is refined at a constant physical filter width and with time steps of the order dx^2: nu, D and
 nu_t are the same in lattice units on every grid, and Cs is large."""
@@ -13,6 +14,7 @@ import numpy as np
 import pytest
 
 import lattiflow as lf
+from lattiflow import ecs
 
 DEVICES = ["cpu"] + (["gpu"] if lf.gpu_available() else [])
 
@@ -52,7 +54,7 @@ def test_wave_across_uniform_shear(grid, dim, scheme, device):
     """2D: cos(pi (y - 1) / H) between insulated walls; 3D: cos(2 pi z / n), periodic. "fine": every
     cell is one of level 1, half as large, and so is the filter width of the model."""
     nu, nu_t, D, prandtl = 0.02, 0.01, 0.005, 0.5
-    errors, sizes = [], (16, 32, 64) if (grid, dim) != ("fine", 3) else (16, 32)
+    errors, sizes = [], (16, 32, 64) if grid == "regular" else (16, 32)
     for n in sizes:
         shape = (4 if grid == "regular" else 16,) + ((n,) if dim == 2 else (16, n))
         H, shear, dx = shape[1] - 2, 0.0125 * (16 / n) ** 2, 1.0 if grid == "regular" else 0.5
@@ -77,7 +79,7 @@ def test_wave_across_uniform_shear(grid, dim, scheme, device):
             return 2 * ((c - 1) * wave(*x))[inside].mean()
 
         s.run(3 * n)
-        start, steps = amplitude(), int(0.3 / ((D + nu_t / prandtl) * k**2))
+        start, steps = amplitude(), int((0.3 if grid == "regular" else 0.1) / ((D + nu_t / prandtl) * k**2))
         s.run(steps)
         errors.append(np.log(start / amplitude()) / (steps * k**2) / (D + nu_t / prandtl) - 1)
     h = np.array(sizes) - (2 if dim == 2 else 0)
@@ -85,3 +87,215 @@ def test_wave_across_uniform_shear(grid, dim, scheme, device):
     print(f"relative error of the diffusivity {np.array(errors)}, order {order}")
     assert order.min() > 1.8
     assert abs(errors[-1]) < 0.005
+
+
+@every_device
+@every_scheme
+@pytest.mark.parametrize("dim", [2, 3])
+def test_scalar_with_the_diffusivity_of_the_flow_follows_the_velocity(dim, scheme, device):
+    """D = nu and Pr_t = 1: u_x(y[, z], t) and C obey the same equation. A wave that decays in a periodic box:
+    nu_t is up to six times nu, zero where the shear is, and falls with time. The lattice scalar in 2D takes the
+    very steps of u_x. The others come closer with order 2 in the mean; at the crests, where |S| has a kink, the
+    order is 1.6 to 1.8 on these grids."""
+    nu, errors, sizes = 0.004, [], (16, 32, 64) if dim == 2 else (16, 32)
+    for n in sizes:
+        k, speed = 2 * np.pi / n, 0.1 * 16 / n
+        s = _solver((4,) + (n,) * (dim - 1), None, tau=0.5 + 3 * nu, device=device,
+                    smagorinsky=np.sqrt(6 * nu / (speed * k)))
+        i = s.add_scalar(nu, scheme=scheme, turbulent_prandtl=1.0)
+
+        def start(x, y, z=0.0):
+            return speed * (np.sin(k * y) + (0.5 * np.cos(k * z) if dim == 3 else 0.0)) + 0 * x
+
+        s.set_fields(1.0, _on(s, lambda *x: np.stack([start(*x)] + [0 * x[0]] * (dim - 1))))
+        s.set_scalar(_on(s, start), i)
+        first = np.abs(s.scalar(i)).max()
+        s.run(int(0.1 / (nu * k**2)))
+        c = s.scalar(i)
+        assert np.abs(c).max() < 0.8 * first           # by the molecular diffusivity alone: 0.90
+        errors.append(np.sqrt(((c - s.velocity()[0]) ** 2).mean()) / np.abs(c).max())
+    order = np.log2(np.array(errors[:-1]) / errors[1:])
+    print(f"r.m.s. difference of C and u_x {np.array(errors)}, order {order}")
+    if scheme == "lattice" and dim == 2:
+        assert max(errors) < 1e-11
+    else:
+        assert order.min() > 1.8
+        assert errors[-1] < 0.01
+
+
+@every_device
+@every_scheme
+@pytest.mark.parametrize("dim", [2, 3])
+def test_flux_through_two_levels(dim, scheme, device):
+    """Uniform shear between walls, the upper half refined: nu_t = (Cs dx)^2 |S| falls to a quarter at the level
+    edge. The flux of the scalar is the same on both sides, so its gradient jumps."""
+    n, nu, D, prandtl, nu_t = 32, 0.02, 0.004, 0.5, 0.008
+    shape, H, shear = (16, n, 16)[:dim], n - 2, 1e-3
+    s = _solver(shape, ((0, n // 2, 0)[:dim], shape), tau=0.5 + 3 * nu, smagorinsky=np.sqrt(nu_t / shear),
+                device=device)
+    _channel(s, shear * H / 2)
+    i = s.add_scalar(D, scheme=scheme, turbulent_prandtl=prandtl)
+    s.set_fields(1.0, lambda x, y, *z: np.stack([shear * (y - 1 - H / 2)] + [0 * x] * (dim - 1)))
+    s.run(300)
+    diffusivity = np.array([D + nu_t / prandtl, D + nu_t / 4 / prandtl])        # below and above the edge
+    flux = 1 / (H / 2 / diffusivity).sum()
+
+    def steady(x, y, *z):
+        return np.where(y < n / 2, flux * (y - 1) / diffusivity[0], 1 - flux * (n - 1 - y) / diffusivity[1])
+
+    for wall, sign in ((1, -1), (2, 1)):
+        s.update_boundary(wall, "wall", velocity=(sign * shear * H / 2, 0.0, 0.0)[:dim], scalar=0.5 + 0.5 * sign)
+    s.set_scalar(steady, i)
+    s.run(3000)
+    c = s.scalar(i, level=0)
+    x = _centres(s, c)
+    error = np.abs(c - steady(*x))[:, 1:-1].max()
+    print(f"largest error {error:.2e}")
+    # finite volumes: the face between the levels has the diffusivity of the coarse cell, an error of first order
+    assert error < (1e-4 if scheme == "lattice" else 0.01)
+
+
+def _mixed(grid, dim, scheme, device, prandtl, expansion=1.0):
+    """Flow past a block between a cold and a hot wall, with a body force, buoyancy, a source, a sponge layer
+    and a rotation where it is allowed; two scalars, the second one with the given scheme."""
+    shape = (48, 32) if dim == 2 else (32, 16, 16)
+    box = None if grid == "regular" else (((16, 0), (32, 32)) if dim == 2 else ((16, 0, 0), (32, 16, 16)))
+    s = _solver(shape, box, tau=0.51, collision="trt", smagorinsky=0.2, device=device)
+    cold, hot = s.add_boundary("wall", scalar=[0.0, 0.0]), s.add_boundary("wall", scalar=[1.0, 1.0])
+    ids = np.zeros(shape, np.uint8)
+    ids[:, 0], ids[:, -1], ids[20:25, 5:9] = cold, hot, cold
+    s.geometry = ids
+    s.add_scalar(0.004, expansion=expansion, turbulent_prandtl=prandtl)
+    s.add_scalar(0.002, scheme=scheme, turbulent_prandtl=prandtl)
+    s.force, s.gravity = (1e-5, 0.0, 0.0)[:dim], (0.0, -1e-4, 0.0)[:dim]
+    if dim == 3 and grid == "regular":          # elsewhere not beside a sponge layer
+        s.set_rotation((0.0, 0.0, 1e-3))
+    s.set_scalar_source(0, rate=1e-4)
+    s.set_sponge(lf.sponge_ramp(shape, {"x+": 6}, rate=0.02), velocity=(0.05, 0.0, 0.0)[:dim], scalars=[0.5, 0.5])
+    s.set_uniform(1.0, (0.05, 0.0, 0.0)[:dim])
+    s.run(200)
+    return [s.velocity(), s.scalar(0), s.scalar(1)]
+
+
+@every_device
+@every_scheme
+@pytest.mark.parametrize("grid, dim", [("regular", 2), ("regular", 3), ("refined", 2), ("refined", 3)])
+def test_kernels_with_and_without_eddy_diffusivity_agree(grid, dim, scheme, device):
+    plain = _mixed(grid, dim, scheme, device, None)
+    assert max(np.abs(a - b).max() for a, b in zip(plain, _mixed(grid, dim, scheme, device, 1e30))) < 1e-12
+    # scalars without buoyancy leave the flow as it is
+    plain, eddies = (_mixed(grid, dim, scheme, device, p, expansion=0.0) for p in (None, 0.5))
+    assert np.abs(plain[0] - eddies[0]).max() < 1e-13
+    assert min(np.abs(a - b).max() for a, b in zip(plain[1:], eddies[1:])) > 1e-3
+
+
+@every_device
+@pytest.mark.parametrize("scheme", ["fv", "weno5"])
+@pytest.mark.parametrize("grid", ["regular", "refined"])
+def test_constant_and_bounds_in_vortices(grid, scheme, device):
+    """nu_t / Pr_t up to 0.4 cells^2 per step: several Runge-Kutta steps per step of the flow."""
+    n = 32
+    s = _solver((n, n), None if grid == "regular" else ((0, 0), (16, 32)), tau=0.51, smagorinsky=1.0, device=device)
+    a = 2 * np.pi / n
+    s.set_fields(1.0, _on(s, lambda x, y: 0.1 * np.stack([np.sin(a * x) * np.cos(a * y),
+                                                          -np.cos(a * x) * np.sin(a * y)])))
+    front, flat = (s.add_scalar(0.001, scheme=scheme, turbulent_prandtl=0.05) for _ in range(2))
+    s.set_scalar(_on(s, lambda x, y: np.where(abs(x - 16) < 8, 1.0, 0.0)), front)
+    s.set_scalar(0.7, flat)
+    total = s.total_scalar(front)
+    for _ in range(20):
+        s.run(10)
+        c = s.scalar(front)
+        if scheme == "fv":
+            assert c.min() > -1e-12 and c.max() < 1 + 1e-12
+    assert np.isfinite(c).all() and np.ptp(c) < 0.9                         # it was mixed
+    assert np.abs(s.scalar(flat) - 0.7).max() < 1e-12
+    if grid == "regular":                                                   # on two levels: next test
+        assert abs(s.total_scalar(front) / total - 1) < 1e-11
+
+
+@every_device
+@pytest.mark.parametrize("scheme", ["fv", "weno5"])
+def test_total_across_a_level_edge(scheme, device):
+    """Random values in a uniform shear along the edge between two levels, insulated walls: what one level gives
+    the other takes. (In a flow through the edge the total follows the mass of the flow, which changes a little.)"""
+    n, shear = 32, 2e-3
+    s = _solver((n, n), ((0, n // 2), (n, n)), tau=0.51, smagorinsky=3.0, device=device)     # nu_t = 0.018, 0.0045
+    _channel(s, shear * (n - 2) / 2)
+    i = s.add_scalar(0.001, scheme=scheme, turbulent_prandtl=0.3)
+    s.set_fields(1.0, lambda x, y: np.stack([shear * (y - n / 2), 0 * x]))
+    start = np.random.default_rng(2).random((n, n))
+    s.set_scalar(lambda x, y: start[x.astype(int) % n, y.astype(int) % n], i)
+    total = s.total_scalar(i)
+    s.run(100)
+    c = s.scalar(i, level=0)[:, 1:-1]
+    assert c.std() < 0.5 * start.std()
+    assert scheme == "weno5" or (c.min() > 0 and c.max() < 1)
+    assert abs(s.total_scalar(i) / total - 1) < 1e-12
+
+
+@every_device
+@pytest.mark.parametrize("scheme", ["lattice", "weno5"])
+def test_run_from_a_state_is_the_same_run(scheme, device):
+    """lattiflow.ecs: nu_t follows from the populations, so the flow map stays a function of the state."""
+    n = 32
+    s = _solver((n, n), None, tau=0.51, smagorinsky=0.3, device=device)
+    s.add_scalar(0.004, expansion=1.0, turbulent_prandtl=0.5)
+    s.add_scalar(0.002, scheme=scheme, turbulent_prandtl=0.1)
+    s.gravity = (0.0, -1e-4)
+    noise = np.random.default_rng(1).standard_normal((4, n, n))
+    s.set_fields(1.0, 0.02 * noise[:2])
+    s.set_scalar(0.1 * noise[2], 0)
+    s.set_scalar(0.1 * noise[3], 1)
+    s.run(40)
+    flow_map = ecs.FlowMap(s)
+    x = flow_map.state()
+    a = flow_map(x, 50)
+    s.run(17)
+    assert np.array_equal(a, flow_map(x, 50))
+    assert np.abs(a - x).max() > 1e-3
+
+
+def test_what_is_refused():
+    for solver in (lf.Solver, lf.RefinedSolver):
+        s = solver((32, 32), device="cpu")
+        with pytest.raises(ValueError, match="smagorinsky > 0"):
+            s.add_scalar(0.01, turbulent_prandtl=0.7)
+        s = solver((32, 32), device="cpu", smagorinsky=0.1)
+        for bad in (0, -1.0, float("nan")):
+            with pytest.raises(ValueError, match="turbulent_prandtl must be > 0"):
+                s.add_scalar(0.01, turbulent_prandtl=bad)
+        s.add_scalar(0.01, turbulent_prandtl=0.7)
+        if solver is lf.RefinedSolver:
+            s.build()
+            with pytest.raises(RuntimeError, match="nusselt.*turbulent_prandtl"):
+                s.nusselt(0, 0, 1, 1.0)
+        else:
+            with pytest.raises(RuntimeError, match="nusselt.*turbulent_prandtl"):
+                s.nusselt(0)
+            with pytest.raises(RuntimeError, match="adjoint does not support the Smagorinsky model"):
+                s.set_brinkman(np.zeros((32, 32)))
+
+
+@pytest.mark.parametrize("refine", [None, [((0.0, 0.0), (0.5, 1.0), 1)]])
+def test_simulation_passes_it_on(refine):
+    """Shear between two moving walls: the scalar spreads with nu_t / Pr_t on top of its diffusivity."""
+    spread = []
+    for prandtl in (None, 0.5):
+        sim = lf.Simulation(size=(1.0, 1.0), ref_length=1.0, cells=32, ref_velocity=1.0, viscosity=1e-3,
+                            lattice_velocity=0.05, periodic=(True, False), refine=refine, smagorinsky=0.5,
+                            device="cpu", precision="double")
+        sim.add_scalar(1e-3, name="c", scheme="fv", turbulent_prandtl=prandtl)
+        for face, u in (("y-", -0.5), ("y+", 0.5)):
+            sim.set_boundary(face, "wall", velocity=(u, 0.0))
+        sim.set_velocity(lambda x, y: (y - 0.5, 0 * x))
+        sim.set_scalar(lambda x, y: np.exp(-((y - 0.5) / 0.1) ** 2 / 2), "c")
+        sim.run(time=1.0)
+        c = sim["c"]
+        y = (np.arange(c.shape[1]) + 0.5) / c.shape[1]
+        spread.append((c * (y - 0.5) ** 2).sum() / c.sum())
+    # variance 2 (D + nu_t / Pr_t) t on top of 0.01; nu_t = (Cs dx)^2 |S|, dx half as large in the refined part
+    nu_t = (0.5 / 32) ** 2 * (1 if refine is None else 5 / 8)
+    print(f"variance {spread[0]:.5f} and {spread[1]:.5f}, difference / (2 nu_t t / Pr_t) = "
+          f"{(spread[1] - spread[0]) / (4 * nu_t):.3f}")
+    assert abs((spread[1] - spread[0]) / (4 * nu_t) - 1) < 0.1

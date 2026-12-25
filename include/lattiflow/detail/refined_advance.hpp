@@ -41,6 +41,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::fill_halos(int L, Real w, const Mode
       fill.tau_lc = Real(coarser ? tau(L - 1) : 1.0);
       fill.tau_lf = Real(finer ? tau(L + 1) : 1.0);
     }
+    if constexpr (kIsEddy<Model>) fill.width = kP;
     fill.lev = Real(std::ldexp(1.0, -L));
     fill.lev_c = Real(std::ldexp(1.0, -(L - 1)));
     fill.lev_f = Real(std::ldexp(1.0, -(L + 1)));
