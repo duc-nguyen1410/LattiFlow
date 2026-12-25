@@ -91,6 +91,16 @@ enum class Collision { BGK, TRT, MRT, HRR };
 //              with MPI, make_refined_solver() refuses it, and so do
 //              add_phase_field() and the adjoint and tangent functions.
 enum class Equilibrium { Standard, Corrected };
+// How a force enters the collision (docs/methods.md §5.1).
+//   Guo:        the force term of Guo, Zheng & Shi (2002), with a part 9 (c.u)(c.F) - 3 u.F
+//               (default). Right where the force speeds the flow up or slows it down.
+//   FirstOrder: the same without that part. Right in steady and slowly changing flow, such
+//               as convection and salt fingers: there the part leaves a false stress that
+//               grows with the square of the time step. Use it with TRT or MRT: BGK has an
+//               error of its own that is larger. Regular Solver on one device; HRR,
+//               make_refined_solver(), add_phase_field(), the adjoint and tangent
+//               functions and MPI refuse it.
+enum class ForceTerm { Guo, FirstOrder };
 
 struct Config {
   Lattice lattice = Lattice::Auto;  // D2Q9 if nz == 1, else D3Q19; config() of a solver holds the one used
@@ -118,6 +128,7 @@ struct Config {
   // arrays on every rank. Only read by make_solver(). nullptr = one device.
   const void* mpi_comm = nullptr;
   Equilibrium equilibrium = Equilibrium::Standard;  // Corrected: D3Q19 only (see Equilibrium)
+  ForceTerm forcing = ForceTerm::Guo;  // the force term of the collision (see ForceTerm)
 };
 
 enum class BoundaryType {
@@ -169,12 +180,13 @@ enum class ScalarScheme {
   // every m flow steps (m from the largest mass flux, at most 16). For sharp,
   // under-resolved scalars of very low diffusivity (high cell Peclet number);
   // not more accurate than Lattice where the grid resolves the scalar.
-  // Not with MPI; run() refuses immersed bodies, porous zones, Flux and Robin
-  // scalar boundaries (docs/algorithms/weno_scalar.md).
+  // Not with MPI; run() refuses immersed bodies and porous zones
+  // (docs/algorithms/weno_scalar.md).
   Weno5,
   // Finite volumes as Weno5, with MUSCL face values (kappa = 1/3, limiter of van
   // Albada) and SSP-RK2: no new maxima or minima, so that a concentration that
-  // starts in [0, 1] stays there. Second order, more diffusive than Weno5.
+  // starts in [0, 1] stays there (a source or a Flux boundary can take it out).
+  // Second order, more diffusive than Weno5.
   Muscl,
   // The same with other values at the face between the upwind cell c and the cell d
   // beyond it; b is the cell behind c.
@@ -341,11 +353,13 @@ Device parse_device(const std::string& name);
 Precision parse_precision(const std::string& name);  // "double"/"fp64", "single"/"float"/"fp32"
 Collision parse_collision(const std::string& name);  // "bgk", "trt", "mrt", "hrr"
 Equilibrium parse_equilibrium(const std::string& name);  // "standard", "corrected"
+ForceTerm parse_force_term(const std::string& name);     // "guo", "first_order"
 std::string to_string(Lattice lattice);
 std::string to_string(Device device);
 std::string to_string(Precision precision);
 std::string to_string(Collision collision);
 std::string to_string(Equilibrium equilibrium);
+std::string to_string(ForceTerm forcing);
 
 // Kokkos lifetime. initialize() is safe to call more than once. Every Solver
 // must be destroyed before finalize(); after finalize() LattiFlow cannot restart

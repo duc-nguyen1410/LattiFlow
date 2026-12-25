@@ -159,7 +159,7 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `follow(vorticity, max_level, every)` | no unit, no unit, s | `follow`, with `refine=`: the finer levels follow the flow ([refined grids](#refined-grids)) |
 | `tau(level)`, `cell_size(level)`, `levels`, `blocks`, `level_map()` | no unit, m | the grid: one level and no blocks unless `refine=` is given; `level_map()` is the level that covers each cell of the field arrays |
 
-All of these, except `stress=` and the Stokes drift, work on a refined grid (`refine=`) too ([refined grids](#refined-grids)).
+All of these, except `stress=`, the Stokes drift and the two fluids (`add_phase_field`, `set_phase`, `phase`), work on a refined grid (`refine=`) too ([refined grids](#refined-grids)).
 
 **Boundaries.** An axis is periodic unless `periodic` says otherwise. The two
 faces of a non-periodic axis are resting walls until `set_boundary` changes
@@ -540,6 +540,8 @@ lower plate to the upper one by q × gap / κ.
   "auto"]` gives scalar 0 a flux and leaves scalar 1 with the default rule.
   `"robin"` without `scalar_transfer` is an error; a coefficient of 0 is an
   insulated face.
+- Both rules work for finite-volume scalars too, with the same values and
+  signs: only `add_scalar(..., scheme="fv")` or `"weno5"` changes in the script.
 
 The method, the boundary rules and their accuracy are in
 [scalars and buoyancy](user-guide/scalars.md).

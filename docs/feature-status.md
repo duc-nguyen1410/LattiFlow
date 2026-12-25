@@ -54,7 +54,7 @@ These calls give the notice:
 | Call | Experimental feature |
 |---|---|
 | `Solver(..., smagorinsky=Cs)` or `RefinedSolver(..., smagorinsky=Cs)` with `Cs > 0` | Smagorinsky LES |
-| Corrected equilibrium of D3Q19 (`equilibrium="corrected"`) | uniform | C++, Python | `test_equilibrium.cpp`, `test_equilibrium.py`: moments of the equilibrium, no rolls from a pure streak | D3Q19 only. Not on a refined grid, not with MPI, two-phase flow or the adjoint. Validated on streaks about plane Couette flow and on its equilibrium EQ1 (BGK, TRT); with MRT a part of the error stays. |
+| `Solver(..., equilibrium="corrected")` | Corrected equilibrium of D3Q19 |
 | `add_geometry(mesh, spring=...)` of a 3D `Solver` or `RefinedSolver` | Spring-mounted body in 3D |
 | `add_scalar(..., expansion=...)` or `set_buoyancy` with a non-zero expansion on a 3D solver | Buoyant convection in 3D |
 | `RefinedSolver.add_geometry(mesh)` on a 3D solver | Immersed body on a refined grid in 3D |
@@ -119,8 +119,8 @@ The C++ interface gives no notice.
 |---|---|---|---|---|
 | Fixed value | uniform, refined, MPI | C++, Python | `test_scalar.cpp` | |
 | Zero flux (adiabatic) | uniform, refined, MPI | C++, Python | `test_scalar.cpp` | |
-| Fixed flux | uniform, refined, MPI | C++, Python | `test_boundaries.cpp`, `test_boundary_types.py`, `test_refined.cpp`, `test_refined_api.py` | The flux is per link: on staircase walls it is not the true area. |
-| Robin (convective wall) | uniform, refined, MPI | C++, Python | `test_boundaries.cpp`, `test_boundary_types.py`, `test_refined_api.py` (refined: a slab with the level interface across and along the walls) | |
+| Fixed flux | uniform, refined, MPI | C++, Python | `test_boundaries.cpp`, `test_boundary_types.py`, `test_refined.cpp`, `test_refined_api.py`, `test_fv_walls.py` | Lattice scalars and finite-volume scalars (these not with MPI). The flux is per link: on staircase walls it is not the true area. |
+| Robin (convective wall) | uniform, refined, MPI | C++, Python | `test_boundaries.cpp`, `test_boundary_types.py`, `test_refined_api.py` (refined: a slab with the level interface across and along the walls), `test_fv_walls.py` | Lattice scalars and finite-volume scalars (these not with MPI). |
 | Scalar outflow | uniform, refined, MPI | C++, Python | `test_scalar.cpp`, `test_outflow.py` | First order. |
 
 ### Bodies and geometry
@@ -139,7 +139,7 @@ The C++ interface gives no notice.
 | Feature | Solver | Interface | Backed by | Limits |
 |---|---|---|---|---|
 | Passive scalars (up to 4) | uniform, refined, MPI | C++, Python | `test_scalar.cpp`, `test_scalar.py` | |
-| Finite-volume scalars (`add_scalar(..., scheme="fv")`: MUSCL with a limiter, keeps the bounds; `scheme="weno5"`: WENO5-Z; `lf.FiniteVolume` for others), for sharp scalars at high cell Peclet number; mixed with lattice scalars | uniform, refined | C++, Python (`Solver`, `RefinedSolver`, `Simulation`) | `test_weno.cpp`, `test_weno_scalar.py`, `test_fv_scalar.py`, `test_scalar_schemes.py`, `test_refined_parity.py` | Walls, resting bodies, inlets with a fixed value, outlets and sponge layers; not with immersed bodies, porous zones, Flux or Robin scalar boundaries, the adjoint or MPI; `lattiflow.ecs` with `"weno5"` on uniform grids only; checkpoints on `RefinedSolver` only. Diffusivity at most 1/(4 dim 2^L), L the finest level. A constant stays constant to round-off; the kept total is the sum of rho C, which at level edges follows the mass error of the flow. `"weno5"` has no limiter. Not more accurate than the lattice scheme where the grid resolves the scalar. |
+| Finite-volume scalars (`add_scalar(..., scheme="fv")`: MUSCL with a limiter, keeps the bounds; `scheme="weno5"`: WENO5-Z; `lf.FiniteVolume` for others), for sharp scalars at high cell Peclet number; mixed with lattice scalars | uniform, refined | C++, Python (`Solver`, `RefinedSolver`, `Simulation`) | `test_weno.cpp`, `test_weno_scalar.py`, `test_fv_scalar.py`, `test_scalar_schemes.py`, `test_refined_parity.py`, `test_fv_walls.py` | Every rule for a scalar at a boundary, resting bodies and sponge layers (a wall with a given flux can take `"fv"` out of its bounds); not with immersed bodies, porous zones, the adjoint or MPI; `lattiflow.ecs` with `"weno5"` on uniform grids only; checkpoints on `RefinedSolver` only. Diffusivity at most 1/(4 dim 2^L), L the finest level. A constant stays constant to round-off; the kept total is the sum of rho C, which at level edges follows the mass error of the flow. `"weno5"` has no limiter. Not more accurate than the lattice scheme where the grid resolves the scalar. |
 | Natural convection (Boussinesq), 2D | uniform, refined, MPI | C++, Python | `test_convection.cpp`, `test_buoyancy.py`, `test_refined.cpp`, `test_mpi.cpp` | |
 | Double-diffusive convection, 2D | uniform | C++, Python | `test_convection.cpp` | |
 | Body force per cell (`set_body_force_field`) | uniform, MPI, refined | C++, Python (`Solver` and `RefinedSolver` in lattice units, `Simulation` in SI units) | `test_body_force_field.py`, `test_refined_sources.cpp`, `test_mpi.cpp` | Steady; in `Simulation` also a function of time (next row). Not with a phase field or the adjoint; on a refined grid not with immersed (IBM) bodies. Not in a checkpoint. |
@@ -160,7 +160,7 @@ The C++ interface gives no notice.
 
 | Feature | Solver | Interface | Backed by | Limits |
 |---|---|---|---|---|
-| Two-phase flow at rest or steady (phase field) | uniform | C++, Python (`Solver` in lattice units, `Simulation` in SI units) | `test_multiphase.py`, `test_units_two_phase.py` | Static drops and layered flow. Contact angle 90 degrees. Not with scalars, porous zones, pressure boundaries, bodies, LES or probes. |
+| Two-phase flow at rest or steady (phase field) | uniform | C++, Python (`Solver` in lattice units, `Simulation` in SI units) | `test_multiphase.py`, `test_units_two_phase.py` | Static drops and layered flow. Contact angle 90 degrees. Not with scalars, porous zones, pressure, outflow or zero-gradient boundaries, slip walls, velocity profiles, bodies (a staircase wall works), LES or probes. A velocity boundary of `Solver` lets in volume without its phase; `Simulation` refuses it. |
 
 ### Refined solver
 
@@ -246,6 +246,8 @@ and by dot-product tests ([decision 18](decisions.md)).
 | Feature | Solver | Interface | Backed by | What is missing |
 |---|---|---|---|---|
 | Smagorinsky LES | uniform, refined, MPI | C++, Python | `test_collision.cpp`, `test_collision.py`: stability and added viscosity only | No comparison with a turbulent reference flow. No wall damping. Not tested with MPI. |
+| Corrected equilibrium of D3Q19 (`equilibrium="corrected"`) | uniform | C++, Python | `test_equilibrium.cpp`, `test_equilibrium.py`: moments of the equilibrium, no rolls from a pure streak | D3Q19 only. Not on a refined grid, not with MPI, two-phase flow or the adjoint. Validated on streaks about plane Couette flow and on its equilibrium EQ1 (BGK, TRT); with MRT a part of the error stays. |
+| Reference state for `lattiflow.ecs` (`set_reference_state`) | uniform | Python (`Simulation`) | `test_reference_state.py`: the state 0 stays 0, results of the total flow unchanged, an error for a state that is not steady | Not on a refined grid, not with a finite-volume scalar. Used for the equilibria of plane Couette flow. |
 | Spring-mounted body, 3D | uniform, refined | C++, Python | `test_refined_ibm.cpp`: a sphere on level 1 against the uniform grid | No 3D validation. |
 | Buoyant convection, 3D | uniform, refined | C++, Python | no test; example `examples/convection3d.py` | No 3D reference value. |
 | Two-phase flow with a moving interface, density ratio 10 | uniform | C++, Python | short runs of the examples in `test_examples.py`; scripts `examples/rayleigh_taylor.py`, `examples/rising_bubble.py` | The benchmark is reproduced by a script, not by a test: rise velocity, circularity and centre of mass to 0.6 % with the default grid ([example page](examples/rising_bubble.md)). |

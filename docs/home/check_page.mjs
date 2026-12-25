@@ -133,13 +133,17 @@ for (const [i, name] of steps.entries()) {
     if (!await until(`${shown}.id === "${name}" && ${clip}.readyState > 1 && ${clip}.videoWidth === 4 * ${clip}.videoHeight`)) broken.push(name);
 }
 check("every step has its clip", broken.length === 0, broken.join(", "));
+const plain = await js(`[...document.querySelectorAll(".lf-chips")].flatMap(row => [...row.children].slice(1)).map(b => document.querySelectorAll(".lf-step")[b.dataset.go])
+    .filter(step => !step.querySelector(".lf-new")).map(step => step.id)`);
+check("every step after the first of its tab marks its new lines", plain.length === 0, plain.join(", "));
 await open(1440, 900, { hash: "#" + steps.at(-1) });
 check("index.html#<step> opens a step", await js(`${shown}.id === "${steps.at(-1)}"`), "#" + steps.at(-1));
 
 // ---- the sliders ----
 const boxes = await js("document.querySelectorAll('.lf-ask').length");
 for (let k = 0; k < boxes; k++) {
-    const box = `document.querySelectorAll('.lf-ask')[${k}]`, film = box + ".querySelector('video')", words = box + ".querySelector('.lf-now').textContent";
+    const box = `document.querySelectorAll('.lf-ask')[${k}]`, film = box + ".querySelector('video')",
+        words = `(b => "state " + b.querySelector("input").value + ": " + b.querySelector(".lf-now").textContent)(${box})`;
     await js(box + ".scrollIntoView({ block: 'center' })");
     check(`slider ${k + 1}: the clip starts when it is seen`, await until(`!${film}.paused && ${film}.currentTime > 0.1`));
     const [x, y, width] = await js(`(() => { const r = ${box}.querySelector("input").getBoundingClientRect(); return [r.left, r.top + r.height / 2, r.width]; })()`);
@@ -168,15 +172,18 @@ await picture("light_sliders");
 for (const width of [1440, 1200, 1110, 1000, 960, 768, 375, 320]) {
     await open(width, 900, { still: true });
     await js(`document.documentElement.style.setProperty("--pst-font-family-monospace", "'Courier New'")`);       // as wide as the code fonts of phones and Macs
-    const cut = [], heights = new Set();
+    const cut = [], hidden = [], heights = new Set();
     for (const [i, name] of steps.entries()) {
         await js(chip(i) + ".click()");
         const [script, equation, height] = await js(`(() => { const p = ${shown}, w = e => e.scrollWidth - e.clientWidth;
             return [Math.max(...[p, ...document.querySelectorAll(".lf-ask")].map(e => w(e.querySelector("pre")))), w(p.querySelector(".lf-eq")), document.querySelector(".lf-win").offsetHeight]; })()`);
         heights.add(height);
         if (script > 0 || equation > 0) cut.push(`${name} ${Math.max(script, equation)} px`);
+        if (!await js(`[...document.querySelectorAll(".lf-tabs [aria-current], .lf-chips.lf-on [aria-current]")].every(b => {
+            const button = b.getBoundingClientRect(), row = b.parentElement.getBoundingClientRect(); return button.left >= row.left - 1 && button.right <= row.right + 1; })`)) hidden.push(name);
     }
     check(`${width} px: the page does not scroll sideways`, await js(sideways) === 0);
+    if (width >= 375) check(`${width} px: the chosen tab and step are seen in full`, hidden.length === 0, hidden.join(", "));
     check(`${width} px: the window has one height for all steps`, heights.size === 1, [...heights].join(", ") + " px");
     if (width >= 768) check(`${width} px: all tabs are seen`, await js("(t => t.scrollWidth <= t.clientWidth)(document.querySelector('.lf-tabs'))"));
     if (width >= 375) check(`${width} px: every equation and script fits`, cut.length === 0, cut.join("; "));

@@ -415,8 +415,10 @@ class Simulation:
     **solver_options
         Passed to :class:`Solver` unchanged: ``device``, ``precision``,
         ``lattice``, ``collision``, ``trt_lambda``, ``smagorinsky``,
-        ``hrr_sigma``, ``equilibrium`` ("corrected": D3Q19 on a regular grid);
-        with ``refine`` also ``block_size``.
+        ``hrr_sigma``, ``equilibrium`` ("corrected": D3Q19 on a regular grid),
+        ``forcing`` ("first_order": a larger time step for steady flow,
+        convection and salt fingers, on a regular grid); with ``refine`` also
+        ``block_size``.
 
     Attributes
     ----------
@@ -1947,7 +1949,8 @@ class Simulation:
             that the grid does not resolve (cell Peclet number >> 1, e.g.
             salt beside heat); not more accurate than ``"lattice"`` where the
             grid resolves the scalar. ``"fv"``: second order with a limiter, a
-            scalar that starts in [0, 1] stays there. ``"weno5"``: fifth-order
+            scalar that starts in [0, 1] stays there (unless a source or a face
+            with a given flux takes it out). ``"weno5"``: fifth-order
             WENO-Z face values, sharper, with small over- and undershoots.
             :class:`lattiflow.FiniteVolume` chooses the face values. Regular and
             refined grids; equations and limits in

@@ -17,12 +17,14 @@
 //
 // With limited face values (fv_limited()) the bounds hold at the level faces too:
 //   - a halo cell inside the coarser level differs little enough from the coarse cell around
-//     it that the fine cells cannot take more than it has (FvBoundCoarse);
+//     it, now and at the start of the coarse window, that the fine cells cannot take more than it
+//     has (FvBoundCoarse);
 //   - no window ends within one of the coarser level, whose values would have to be extrapolated;
 //   - a coarse step makes its first stage with the flux of the fine cells at the start of the
 //     window (FvFirstFlux), and the finer level interpolates between the start and these values.
 //     The second stage is made in finish(), when the finer level has moved and what went through
-//     its faces is known: both stages then take exactly that.
+//     its faces is known: both stages then take exactly that. A window in parts (fv_parts) is made
+//     again there as a whole.
 #pragma once
 
 #include <Kokkos_Core.hpp>
@@ -83,6 +85,8 @@ class RefinedWeno {
   using FaceView = Kokkos::View<FvFace*, Device>;
   using MeanView = Kokkos::View<double**, Kokkos::LayoutLeft, Device>;
   using SumView = Kokkos::View<double*, Device>;
+  using PartView = Kokkos::View<Real*, Device>;
+  using IndexView = Kokkos::View<int*, Device>;
   using Range = Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>>;
 
   struct Source {
@@ -96,9 +100,10 @@ class RefinedWeno {
     FView now, old;       // at the end and at the start of the last step (have_last)
     MeanView mean, last;  // means of the finer level in the halo cells, at the start of the
     bool have_last = false;  // present and of the last step
-    double D = 0;            // diffusivity and sources of the last step
+    double D = 0;            // diffusivity on this level, and sources of the last step
     Source src;
-    bool open = false;  // its second stage is left to finish()
+    int open = 0;  // > 0: left to finish(), in so many parts; 1: only its second stage
+    double near = 0.25, give = kFvSlope;  // limits for the finer level in the last step (FvBoundCoarse)
   };
   struct Level {
     int nblocks = 0;
@@ -117,7 +122,8 @@ class RefinedWeno {
     MeanView r0, r1;                   // density at its start and end (cell, block)
     CView ex;                          // mass that left through the boundaries of the cell
     SumView jout, jin;                 // sums of js over to_fine / to_coarse
-    SumView jfix;                      // per face of to_fine: mass that finish() adds to the cell
+    IndexView first;                   // per face of to_fine: the first one at the same cell, with
+    PartView dc, dj;                   // the scalar and the mass that finish() adds to the cell
     FView c1, c2;                      // RK stages (cell, 0, block)
     FView bc_u;                        // inlet profiles of the flow (one-cell halo), or empty
 
@@ -265,7 +271,12 @@ class RefinedWeno {
       l.fine = list("lattiflow::fv_fine", fine);
     }
     for (int L = 0; L < nlev; ++L) {
+      std::map<std::pair<int, int>, int> cells;
+      std::vector<int> first;
+      for (const FvFace& f : to_fine[L])
+        first.push_back(cells.emplace(std::pair(f.p, f.b), int(first.size())).first->second);
       levels[L].to_fine = list("lattiflow::fv_to_fine", to_fine[L]);
+      levels[L].first = list("lattiflow::fv_first", first);
       levels[L].to_coarse = list("lattiflow::fv_to_coarse", to_coarse[L]);
     }
   }
@@ -280,7 +291,8 @@ class RefinedWeno {
         l.ex = CView("lattiflow::fv_exchange", Block::cells, l.nblocks);
         l.jout = SumView("lattiflow::fv_mass_out", l.to_fine.extent(0));
         l.jin = SumView("lattiflow::fv_mass_in", l.to_coarse.extent(0));
-        l.jfix = SumView("lattiflow::fv_mass_fix", l.to_fine.extent(0));
+        l.dc = PartView("lattiflow::fv_flux_fix", l.to_fine.extent(0));
+        l.dj = PartView("lattiflow::fv_mass_fix", l.to_fine.extent(0));
         l.c1 = values("lattiflow::fv_c1", 1, l.nblocks);
         l.c2 = values("lattiflow::fv_c2", 1, l.nblocks);
       }
@@ -321,10 +333,11 @@ class RefinedWeno {
   // (1 - w) old + w now, the finer one as mean + theta (mean - last). s: the scalar.
   void fill(int L, const FView& v, Field& f, const Field* coarse, double w, double theta, int s,
             const TableView& table);
-  // Halo cells of the present values of scalar s on every level.
-  void refresh(int s, const TableView& table) {
+  // Halo cells of the present values of scalar s on every level. D: diffusivity on level 0.
+  void refresh(int s, double D, const TableView& table) {
     for (int L = 0; L < int(levels.size()); ++L) {
       Field& f = levels[L].sc[s];
+      f.D = std::ldexp(D, L);
       if (L + 1 < int(levels.size())) means(L, f, levels[L + 1].sc[s].now);
       fill(L, f.now, f, L > 0 ? &levels[L - 1].sc[s] : nullptr, 1.0, 0.0, s, table);
     }

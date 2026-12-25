@@ -1064,13 +1064,13 @@ class RefinedSolver:
 
         ``scheme="fv"``, ``"weno5"`` or a :class:`lattiflow.FiniteVolume`: finite
         volumes with one value per cell, for sharp scalars of low diffusivity,
-        advanced once every 1, 2 or 4 flow steps of a level. A constant stays
+        advanced once every few flow steps of a level. A constant stays
         constant to round-off across the level edges, and with ``"fv"`` the
         scalar keeps its bounds there too.
         They need a diffusivity of at most ``1 / (4 dim 2**L)``,
-        L the finest level. Walls, resting bodies, inlets with a fixed value,
-        outlets and sponge layers work; :meth:`run` refuses immersed (IBM)
-        bodies, porous zones and Flux / Robin scalar boundaries."""
+        L the finest level. Every ``scalar_bc`` of :meth:`add_boundary`,
+        resting bodies and sponge layers work; :meth:`run` refuses immersed
+        (IBM) bodies and porous zones."""
         scheme = scheme_name(scheme)
         i = self._c.add_scalar(float(diffusivity), scheme)
         if scheme != "lattice":
