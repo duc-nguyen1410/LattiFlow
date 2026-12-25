@@ -19,6 +19,7 @@ using SolverT = KokkosSolver<@LF_LATTICE@, Exec, Real>;
   template void SolverT<Exec>::stream_collide<true, Scalars, true, Model,        \
                                               SolverT<Exec>::ForcingRotT>(      \
       const SolverT<Exec>::ForcingRotT&, const Model&);
+#define LF_ROTATION_D3Q19C(Exec, Scalars) LF_ROTATION_D3Q19(Exec, Scalars)
 #define LF_ROTATION_D3Q27(Exec, Scalars) LF_ROTATION_D3Q19(Exec, Scalars)
 #define LF_STREAM_COLLIDE_ROTATION(Exec, Scalars) LF_ROTATION_@LF_LATTICE@(Exec, Scalars)
 #define LF_PHASE(Exec) template void SolverT<Exec>::run_phase_steps<Model>(int, const Model&);

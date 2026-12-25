@@ -44,12 +44,97 @@ def test_gmres_hookstep_solves_linear_system(xp):
     assert np.linalg.norm(A @ dx - b) < 1e-6 * np.linalg.norm(b)
 
 
+@pytest.mark.parametrize("xp", ["numpy", "cupy"])
+def test_krylov_reuse_needs_fewer_vectors(xp):
+    """Flexible GMRES with the directions of the earlier solves: the same answer
+    as plain GMRES for a matrix that changes a little, with fewer vectors."""
+    xp = pytest.importorskip(xp)
+    if xp is not np and not xp.cuda.is_available():
+        pytest.skip("CuPy finds no GPU")
+    rng = np.random.default_rng(0)
+    n = 200
+    Qm, _ = np.linalg.qr(rng.standard_normal((n, n)))
+    slow = np.concatenate([np.linspace(0.02, 0.9, 40), np.zeros(n - 40)])  # A ~ -I but for 40 directions
+    A0 = Qm @ np.diag(slow) @ Qm.T - np.eye(n)
+    reuse, counts = ecs.KrylovReuse(60), []
+    for it in range(3):
+        A = A0 + 0.01 * it * rng.standard_normal((n, n)) / np.sqrt(n)
+        b = rng.standard_normal(n)
+        A_, b_ = xp.asarray(A), xp.asarray(b)
+        k_of = {}
+        for name, r in (("plain", None), ("reuse", reuse)):
+            Q, H, k, beta, w, res_sq = ecs.gmres_hookstep(lambda v: A_ @ v, b_, 80, radius=1e9,
+                                                          rel_tol=1e-8, reuse=r)
+            dx = ecs._host(Q[:k].T @ xp.asarray(w))
+            assert np.linalg.norm(A @ dx - b) < 1e-6 * np.linalg.norm(b), (it, name)
+            assert abs(np.linalg.norm(dx) - np.linalg.norm(w)) < 1e-9 * np.linalg.norm(w)  # basis orthonormal
+            k_of[name] = k
+        counts.append(k_of)
+    assert counts[0]["reuse"] == counts[0]["plain"]       # nothing stored yet
+    assert counts[2]["reuse"] <= counts[2]["plain"] // 2, counts
+    print(counts)
+    reuse.nmax = 20
+    reuse.store(reuse.Z[:1], reuse.W[:1])
+    assert len(reuse.Z) == 20                             # only the latest pairs are kept
+
+
+def test_jacobian_step_is_relative_to_the_state():
+    """eps None: the perturbation is 1e-7 ||x|| for a large state, 1e-7 for a small one."""
+    seen = []
+
+    def f(x, steps):
+        seen.append(x.copy())
+        return x ** 2
+
+    v = np.array([3.0, 4.0])
+    for x, size in ((np.array([3e3, 4e3]), 5e-4), (np.array([0.03, 0.04]), 1e-7)):
+        seen.clear()
+        jv = ecs.jacobian_vector(f, x, v, 1)
+        assert np.linalg.norm(seen[1] - x) == pytest.approx(size, rel=1e-6)
+        assert np.allclose(jv, 2 * x * v, rtol=1e-5)
+    seen.clear()
+    ecs.jacobian_vector(f, np.array([3e3, 4e3]), v, 1, eps=1e-7)   # a number is used as it is
+    assert np.linalg.norm(seen[1] - seen[0]) == pytest.approx(1e-7, rel=1e-3)
+
+
 def test_hookstep_respects_radius():
     rng = np.random.default_rng(1)
     A = np.eye(8) + 0.2 * rng.standard_normal((8, 8))
     b = 10 * rng.standard_normal(8)
     Q, H, k, beta, w, res_sq = ecs.gmres_hookstep(lambda v: A @ v, b, 8, radius=0.5)
     assert np.linalg.norm(w) <= 0.5 * (1 + 1e-6)
+
+
+class ToyMap(LinearMap):
+    """F(x) = x - G(x), so newton() solves G(x) = 0."""
+
+    def __init__(self, G):
+        self.G = G
+
+    def __call__(self, x, steps):
+        return x - self.G(x)
+
+
+def test_newton_step_limit_follows_the_size_of_the_state():
+    # G = s B arctan(x / s - y): Newton without a step limit diverges from x / s - y = 3,
+    # and a smallest step of 1e-4 is no limit for a state of size 1e-6
+    rng = np.random.default_rng(5)
+    B, y, s = np.eye(4) + 0.1 * rng.standard_normal((4, 4)), rng.standard_normal(4), 1e-6
+    fmap = ToyMap(lambda x: s * (B @ np.arctan(x / s - y)))
+    r = ecs.newton(fmap, s * (y + 3.0), 1, tol=1e-9 * s, krylov_dim=4, krylov_dim_min=1, eps=1e-6 * s,
+                   gmres_min_error=0.0)
+    assert r.success, r.history
+    assert np.allclose(r.x / s, y, rtol=0, atol=1e-8)
+
+
+def test_newton_never_raises_the_residual_and_stops():
+    # G = x^2 + 1 has no zero, its smallest residual is 1 at x = 0
+    r = ecs.newton(ToyMap(lambda x: x ** 2 + 1.0), np.array([0.7]), 1, krylov_dim=1, krylov_dim_min=1,
+                   trust_radius_min=1e-3, max_iter=200)
+    assert not r.success
+    assert all(b < a for a, b in zip(r.history, r.history[1:])), r.history
+    assert r.residual == r.history[-1] == abs(r.x[0] ** 2 + 1.0)
+    assert r.residual < 1.01 and len(r.history) < 100
 
 
 def test_arnoldi_finds_leading_eigenvalues():
@@ -102,38 +187,6 @@ def test_arnoldi_drops_split_odd_even_pair():
     assert st.odd_even == 2
 
 
-class ToyMap(LinearMap):
-    """F(x) = x - G(x), so newton() solves G(x) = 0."""
-
-    def __init__(self, G):
-        self.G = G
-
-    def __call__(self, x, steps):
-        return x - self.G(x)
-
-
-def test_newton_step_limit_follows_the_size_of_the_state():
-    # G = s B arctan(x / s - y): Newton without a step limit diverges from x / s - y = 3,
-    # and a smallest step of 1e-4 is no limit for a state of size 1e-6
-    rng = np.random.default_rng(5)
-    B, y, s = np.eye(4) + 0.1 * rng.standard_normal((4, 4)), rng.standard_normal(4), 1e-6
-    fmap = ToyMap(lambda x: s * (B @ np.arctan(x / s - y)))
-    r = ecs.newton(fmap, s * (y + 3.0), 1, tol=1e-9 * s, krylov_dim=4, krylov_dim_min=1, eps=1e-6 * s,
-                   gmres_min_error=0.0)
-    assert r.success, r.history
-    assert np.allclose(r.x / s, y, rtol=0, atol=1e-8)
-
-
-def test_newton_never_raises_the_residual_and_stops():
-    # G = x^2 + 1 has no zero, its smallest residual is 1 at x = 0
-    r = ecs.newton(ToyMap(lambda x: x ** 2 + 1.0), np.array([0.7]), 1, krylov_dim=1, krylov_dim_min=1,
-                   trust_radius_min=1e-3, max_iter=200)
-    assert not r.success
-    assert all(b < a for a, b in zip(r.history, r.history[1:])), r.history
-    assert r.residual == r.history[-1] == abs(r.x[0] ** 2 + 1.0)
-    assert r.residual < 1.01 and len(r.history) < 100
-
-
 def _box(device, ra_factor):
     """2D box, hot bottom wall, cold top wall, periodic in x; gravity scaled
     by ra_factor (1 = Rayleigh number 1000, below onset at 1708)."""
@@ -181,6 +234,27 @@ def test_newton_finds_conduction_state(device):
     assert np.max(np.abs(c - c[:1])) < 1e-12              # no convection: uniform in x
     assert np.max(np.abs(np.diff(c[0, 1:-1], 2))) < 1e-9  # linear temperature profile
     assert abs(fmap.mass(r.x) - fmap.mass(x0)) < 1e-10 * fmap.mass(x0)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_newton_with_krylov_reuse(device):
+    """The convection roll of the box: the same state with krylov_reuse and
+    gmres_rel_tol, with fewer flow maps."""
+    counts, states = {}, {}
+    for name, kw in (("plain", {}), ("reuse", dict(krylov_reuse=40, gmres_rel_tol=1e-3))):
+        s = _box(device, 2.0)
+        s.run(4001)
+        fmap = ecs.FlowMap(s)
+        calls = [0]
+        count = lambda x, T, f=fmap: (calls.__setitem__(0, calls[0] + 1), f(x, T))[1]
+        proxy = type("Counted", (), {"__call__": lambda self, x, T: count(x, T),
+                                     "__getattr__": lambda self, a: getattr(fmap, a)})()
+        r = ecs.newton(proxy, fmap.state(), steps=101, tol=1e-9, max_iter=12, krylov_dim=40,
+                       krylov_dim_min=5, **kw)
+        assert r.success, (name, r.history)
+        counts[name], states[name] = calls[0], r.x
+    assert np.linalg.norm(states["reuse"] - states["plain"]) < 1e-6 * np.linalg.norm(states["plain"])
+    assert counts["reuse"] < counts["plain"], counts
 
 
 @pytest.mark.parametrize("device", DEVICES)
@@ -615,6 +689,64 @@ def test_density_fraction_tells_acoustic_from_vortical():
     assert frac[1] < 1e-6
 
 
+def _gradient_box(device, n=32):
+    """Periodic box with the perturbations of temperature (0) and salt (1) about uniform
+    background gradients, warm and salty on top: the fluctuation equations of salt fingers.
+    Returns the solver and (nu, kappa_T, kappa_S, g alpha_T, g alpha_S, G_T, G_S)."""
+    s = lattiflow.Solver((n, n), tau=0.8, device=device, precision="double")
+    nu = s.viscosity
+    kT, kS, g, aT, aS, GT, GS = nu, nu / 8, 1e-3, 1.0, -1.0, 2e-2, 1e-2
+    s.add_scalar(kT, expansion=aT)
+    s.add_scalar(kS, expansion=aS)
+    s.gravity = (0.0, -g)
+    s.set_scalar_source(0, velocity=(0.0, -GT))
+    s.set_scalar_source(1, velocity=(0.0, -GS))
+    return s, (nu, kT, kS, g * aT, g * aS, GT, GS)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_flow_map_with_background_gradients(device):
+    # the scalar value kept per cell and the buoyancy force depend on each other:
+    # the state must come back the same from any earlier state of the solver
+    s, _ = _gradient_box(device)
+    rng = np.random.default_rng(5)
+    s.set_scalar(0.1 * rng.standard_normal(s.shape), 0)
+    s.set_scalar(0.1 * rng.standard_normal(s.shape), 1)
+    s.run(40)
+    fmap = ecs.FlowMap(s)
+    x = fmap.state()
+    s.run(30)
+    direct = fmap.state()
+    a = fmap(x, 30)
+    s.run(17)
+    b = fmap(x, 30)
+    assert np.array_equal(a, b)
+    change = np.abs(direct - x).max()
+    assert change > 1e-3
+    assert np.abs(a - direct).max() < 1e-9 * change   # measured 1e-10
+
+
+def test_stability_of_rest_gives_the_finger_growth_rate():
+    # rest is an equilibrium of the fluctuation equations; its leading mode is a salt finger,
+    # exact for the continuous equations: the largest eigenvalue over the Fourier modes of the box
+    n = 32
+    s, (nu, kT, kS, bT, bS, GT, GS) = _gradient_box("cpu", n)
+    exact = -np.inf
+    for i in range(0, 8):
+        for j in range(0, 8):
+            if i == j == 0:
+                continue
+            kx, ky = 2 * np.pi * i / n, 2 * np.pi * j / n
+            k2 = kx * kx + ky * ky
+            A = np.array([[-nu * k2, bT * kx * kx / k2, bS * kx * kx / k2],
+                          [-GT, -kT * k2, 0.0], [-GS, 0.0, -kS * k2]])
+            exact = max(exact, np.linalg.eigvals(A).real.max())
+    assert exact > 1e-4
+    fmap = ecs.FlowMap(s)
+    stab = ecs.stability(fmap, fmap.state(), 200, n=60, nconv=2)
+    assert abs(stab.growth_rate[0].real - exact) < 0.02 * exact
+
+
 class FoldMap:
     """Stand-in for FlowMap with a saddle-node at mu = 0: one step is
     x0 += 0.2 (mu - (x0 - 3)^2), x1 += 0.2 (x0 - x1), x2 *= 0.5; equilibria x0 = x1 = 3 +- sqrt(mu)."""
@@ -642,3 +774,16 @@ def test_continuation_ends_before_a_fold():
     branch = ecs.continuation(fmap, lambda mu: setattr(fmap, "mu", mu), np.array([4.0, 4.0, 0.0]), 1.0, -0.1, 5,
                               n_points=80, ds_min=0.01, tol=1e-11, max_iter=8, krylov_dim=4, krylov_dim_min=3)
     assert 0 < branch[-1].mu < 0.05 and branch[-1].x[0] > 3 and len(branch) < 80
+
+
+def test_arclength_continuation_goes_around_a_fold():
+    fmap = FoldMap()
+    # guess_error_min 0: the step keeps the size of the first one (the residual of a guess is tiny here)
+    kw = dict(n_points=80, guess_error_min=0.0, tol=1e-11, max_iter=8, krylov_dim=4, krylov_dim_min=3)
+    start = (lambda mu: setattr(fmap, "mu", mu), np.array([4.0, 4.0, 0.0]), 1.0, -0.1, 5)
+    branch = ecs.continuation(fmap, *start, arclength=True, mu_end=1.05, **kw)
+    mus, x0 = np.array([p.mu for p in branch]), np.array([p.x[0] for p in branch])
+    assert np.all(np.diff(x0) < 0) and x0[-1] < 2             # down the upper branch, on along the lower one
+    assert 0 <= mus.min() < 0.01 and mus[-1] >= 1.05          # the fold at mu = 0, then back past mu_end
+    assert np.abs((x0 - 3) ** 2 - mus).max() < 1e-9
+    assert np.abs([p.x[1] - p.x[0] for p in branch]).max() < 1e-9

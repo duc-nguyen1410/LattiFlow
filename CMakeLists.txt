@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(Lattiflow
+project(LattiFlow
         VERSION 0.4.0   # CMake takes numbers only; the Python package says 0.4.0.dev0 until the release
         DESCRIPTION "Lattice Boltzmann framework (Kokkos, CPU + GPU)"
         LANGUAGES CXX)
@@ -146,6 +146,11 @@ foreach(LF_LATTICE D3Q27 D3Q19 D2Q9)
     lattiflow_kernel_units(uniform ${lattice} uniform_${lattice}_${LF_REAL})
   endforeach()
 endforeach()
+# D3Q19 with the corrected equilibrium (Config::equilibrium): the uniform solver only.
+set(LF_LATTICE D3Q19C)
+foreach(LF_REAL IN LISTS LATTIFLOW_REALS)
+  lattiflow_kernel_units(uniform d3q19c uniform_d3q19c_${LF_REAL})
+endforeach()
 add_library(lattiflow STATIC ${LATTIFLOW_KERNEL_SOURCES}
             src/lattiflow.cpp src/vtk.cpp src/geometry.cpp src/refined.cpp)
 add_library(lattiflow::lattiflow ALIAS lattiflow)
@@ -209,7 +214,7 @@ if(LATTIFLOW_BUILD_TESTS)
   set(LATTIFLOW_TESTS taylor_green boundaries scalar convection refined geometry ibm porous refined_3d collision
             postprocess refined_ibm adjoint unsteady_adjoint scalar_adjoint
             shape_adjoint checkpoint source_sponge refined_sources refined_force refined_post refined_state
-            refined_curved refined_stability refined_hrr weno)
+            refined_curved refined_stability refined_hrr weno equilibrium)
   # The suites that create a 3D refined solver.
   set(LATTIFLOW_TESTS_REFINED_3D refined_3d refined_ibm refined_sources refined_force refined_post
       refined_state refined_curved refined_hrr collision)
@@ -271,7 +276,7 @@ if(LATTIFLOW_BUILD_PYTHON)
   endif()
   find_package(nanobind CONFIG QUIET)
   if(NOT Python_FOUND OR NOT nanobind_FOUND)
-    message(WARNING "Lattiflow: Python or nanobind not found; skipping the Python module")
+    message(WARNING "LattiFlow: Python or nanobind not found; skipping the Python module")
   else()
     nanobind_add_module(_core NB_STATIC STABLE_ABI python/src/bindings.cpp)
     target_link_libraries(_core PRIVATE lattiflow::lattiflow)
@@ -295,5 +300,5 @@ if(LATTIFLOW_BUILD_PYTHON)
   endif()
 endif()
 
-message(STATUS "Lattiflow ${PROJECT_VERSION}: build type ${CMAKE_BUILD_TYPE}, "
+message(STATUS "LattiFlow ${PROJECT_VERSION}: build type ${CMAKE_BUILD_TYPE}, "
                "Kokkos ${Kokkos_VERSION} (devices: ${Kokkos_DEVICES})")

@@ -10,11 +10,15 @@ velocity U sin(2 pi f t). The inputs are
                             to end is KC / pi diameters long
     beta = f D^2 / nu       frequency number (20); Re = U D / nu = KC beta
 
-With lengths in D, velocities in U and times in D / U the fluid follows the
-Navier-Stokes equations with the viscosity 1 / Re. The force of the fluid on
-the cylinder has a part against the acceleration of the cylinder (the fluid
-that must be moved along: added mass) and a part against its velocity
-(friction),
+With lengths in D, velocities in U and times in D / U the period is KC and
+the fluid follows
+
+    du/dt + u.grad u = -grad p + 1 / (KC beta) lap u,    div u = 0,
+    u = (sin(2 pi t / KC), 0) on the cylinder, u = 0 on the walls of the box.
+
+The force of the fluid on the cylinder has a part against the acceleration of
+the cylinder (the fluid that must be moved along: added mass) and a part
+against its velocity (friction),
 
     F = - (rho pi D^2 / 4) (C_a dV/dt + C_v 2 pi f V),     V the velocity of the cylinder.
 
@@ -23,12 +27,13 @@ For a small path (KC << 1) the equations are linear and Stokes solved them in
 and K0, K1 the modified Bessel functions. With a longer path vortices form at
 the cylinder and the force differs from it.
 
-This example uses lattiflow.Solver in lattice units (lengths in cells, times
-in steps); Simulation.add_geometry(velocity=...) does the same in physical
-units. The cylinder is an immersed body: points on its surface push the fluid to the
-velocity of the surface, and the body crosses the cells freely. The domain is
-a closed box, 10 D wide. --cells is the diameter in cells and --time the
-length of the run in periods 1 / f.
+The script gives these numbers to lattiflow.Simulation: the viscosity
+1 / (KC beta), and the velocity of the cylinder as a function of time in
+add_geometry(velocity=...). The cylinder is an immersed body: points on its
+surface push the fluid to the velocity of the surface, and the body crosses
+the cells freely. The domain is a closed box, 10 D wide with its walls, which
+are one cell thick. --cells is the diameter in cells and --time the length of
+the run in periods 1 / f.
 
 Saves build/oscillating_cylinder.png (force and velocity in time, vorticity at
 the end) and prints C_a and C_v of the last two periods next to Stokes' values.
@@ -44,7 +49,7 @@ import pathlib
 import numpy as np
 
 import lattiflow as lf
-from lattiflow import runner
+from lattiflow import runner, viz
 
 p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 p.add_argument("--device", default="auto")
@@ -55,59 +60,52 @@ p.add_argument("--time", type=float, default=4.0, help="length of the run in per
 p.add_argument("--gif", metavar="PATH", help="also save an animation of the vorticity")
 args = p.parse_args()
 
-D = args.cells
-U = min(0.05, 0.01 * args.kc)              # largest speed, cells per step: slow against sound
-period = round(args.kc * D / U)            # steps
+KC, beta = args.kc, args.beta
+nu = 1 / (KC * beta)                       # viscosity = 1 / Re, in front of the Laplacian of u
+period = KC                                # 1 / f in D / U
 omega = 2 * np.pi / period
-nu = D**2 / (args.beta * period)           # viscosity
-steps = round(args.time * period)
+# the time step: U is min(0.05, 0.01 KC) cells per step (slow against sound), changed a
+# little where needed so that a period is a whole number of steps
+per_period = round(KC * args.cells / min(0.05, 0.01 * KC))
+steps = round(args.time * per_period)
 
-sim = lf.Solver((10 * D, 10 * D), tau=3 * nu + 0.5, device=args.device)
-ids = np.zeros(sim.shape, np.uint8)
-ids[[0, -1], :] = ids[:, [0, -1]] = sim.add_boundary("wall")
-sim.geometry = ids
-left_end = 5 * D - U / omega               # so that the path is centred in the box
-cylinder = sim.add_geometry(lf.circle((left_end, 5 * D), D / 2), method="ibm")
+h = 1 / args.cells                         # cell size
+sim = lf.Simulation(
+    x=(-5 + h, 5 - h), y=(-5 + h, 5 - h),  # the box without its walls; the centre is the origin
+    ref_length=1.0, cells=args.cells,      # reference length: the diameter
+    ref_velocity=1.0,                      # reference velocity: the largest speed of the cylinder
+    viscosity=nu, density=1.0, lattice_velocity=KC * args.cells / per_period,
+    periodic=(False, False),               # the four faces are walls
+    device=args.device)
+cylinder = sim.add_geometry(
+    lf.circle((-1 / omega, 0.0), 0.5), method="ibm",       # at the left end of its path
+    velocity=lambda t: (np.sin(omega * t), 0.0))           # taken in the middle of every time step
 print(sim)
-print(f"KC = {args.kc:g}, beta = {args.beta:g}, Re = {args.kc * args.beta:g}: {period} steps per period")
-
-
-def velocity(step):
-    """Velocity of the cylinder in the middle of a time step."""
-    return U * np.sin(omega * (step + 0.5))
-
+print(f"KC = {KC:g}, beta = {beta:g}, Re = {KC * beta:g}: {per_period} steps per period")
 
 force = []
-
-
-def move(run):
-    """After every step: read the force of that step, set the velocity for the next."""
-    force.append(sim.boundary_force(cylinder)[0][0])
-    sim.set_body_motion(cylinder, velocity=(velocity(run.step), 0.0))
-
-
 run = runner.Runner(sim, stop_step=steps)                  # prints the progress lines
-sim.set_body_motion(cylinder, velocity=(velocity(0), 0.0))
-run.add_callback(move, runner.EverySteps(1))
-view = (slice(3 * D, 7 * D), slice(7 * D // 2, 13 * D // 2))   # the part of the domain shown
+run.add_callback(lambda run: force.append(sim.force(cylinder)[0]), runner.EverySteps(1))
+x, y = sim.coordinates()
+view = np.ix_(np.abs(x) < 2, np.abs(y) < 1.5)              # the part of the domain shown
 
 
 def picture():
     """Vorticity in U / D around the cylinder and the position of the cylinder in D."""
-    return sim.vorticity()[view] * D / U, sim.body_position(cylinder)[0] / D - 5
+    return viz.vorticity(sim.velocity(), sim.cell_size())[view], sim.body_position(cylinder)[0]
 
 
 frames = []
 if args.gif:                                               # the last period, 40 frames
-    run.add_callback(lambda run: run.step > steps - period and frames.append(picture()),
-                     runner.EverySteps(period // 40))
+    run.add_callback(lambda run: run.step > steps - per_period and frames.append(picture()),
+                     runner.EverySteps(per_period // 40))
 run.run()
 
 # Split the force of the last two periods into the two parts.
-t = np.arange(steps) + 0.5
-last = slice(-2 * period, None)
-mass = np.pi * D**2 / 4                                    # of the fluid displaced, per length
-parts = -mass * omega * U * np.stack([np.cos(omega * t), np.sin(omega * t)], axis=1)
+t = (np.arange(steps) + 0.5) * sim.units.dt                # the middle of each step
+last = slice(-2 * per_period, None)
+mass = np.pi / 4                                           # of the fluid displaced, per length
+parts = -mass * omega * np.stack([np.cos(omega * t), np.sin(omega * t)], axis=1)
 (added_mass, friction), *_ = np.linalg.lstsq(parts[last], np.array(force)[last], rcond=None)
 
 
@@ -118,7 +116,7 @@ def bessel_k(n, s):
     return trapezoid(np.exp(-s * np.cosh(q)) * np.cosh(n * q), q)
 
 
-s = D / 2 * np.sqrt(1j * omega / nu)
+s = 0.5 * np.sqrt(1j * omega / nu)
 stokes = 1 + 4 * bessel_k(1, s) / (s * bessel_k(0, s))
 print(f"added mass C_a = {added_mass:.3f} (Stokes {stokes.real:.3f}), "
       f"friction C_v = {friction:.3f} (Stokes {-stokes.imag:.3f})")
@@ -139,7 +137,7 @@ else:
         return image, ax.add_patch(plt.Circle((x, 0), 0.5, color="0.35"))
 
     fig, (left, right) = plt.subplots(1, 2, figsize=(9, 3.6), layout="constrained")
-    unit = mass * omega * U
+    unit = mass * omega
     left.plot(t / period, np.array(force) / unit, color="#0072B2", label="force, LattiFlow")
     left.plot(t / period, parts @ [stokes.real, -stokes.imag] / unit, "--", color="#D55E00",
               label="force, Stokes (periodic state)")

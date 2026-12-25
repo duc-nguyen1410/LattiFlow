@@ -20,14 +20,11 @@ interface smooth): the Bond number (rho_heavy - rho_light) g L^2 / sigma is
 What is solved: the incompressible Navier-Stokes equations with the density
 rho(phi) and the force rho(phi) g, and the conservative Allen-Cahn equation
 for the phase field phi (0 in the light fluid, 1 in the heavy one), which
-keeps the interface 4 cells wide (Solver.add_phase_field).
+keeps the interface 4 cells wide (Simulation.add_phase_field).
 
-The box, the walls and gravity are set up with lattiflow.Simulation, with L,
-sqrt(g L) and rho_light as the units of length, velocity and density; the
+L, sqrt(g L) and rho_light are the units of length, velocity and density; the
 viscosity, the surface tension and the mobility follow from the numbers
-above, and sqrt(g L) is 0.04 cells per step. Two-phase flow is not wrapped by
-Simulation yet: the script calls add_phase_field, set_phase and phase on
-sim.solver in lattice units, with the values converted by sim.units.
+above, and sqrt(g L) is 0.04 cells per step.
 
 Prints the height of the bubble and of the spike above mid-height at each
 time unit, and saves rayleigh_taylor.png (the phase field at each time unit);
@@ -69,53 +66,41 @@ sim = lf.Simulation(x=(-dx / 2, L - dx / 2), y=(-2 * L, 2 * L), ref_length=L, ce
                     ref_velocity=U, lattice_velocity=0.04, viscosity=nu, density=rho_l,
                     periodic=(True, False),         # walls at the bottom and the top
                     device=args.device, precision="double")
-units, solver = sim.units, sim.solver
-# The two fluids, on sim.solver in lattice units (the interface width is in cells).
-solver.add_phase_field(units.to_lattice(rho_l, "density"), units.to_lattice(rho_h, "density"),
-                       units.to_lattice(nu, "viscosity"), units.to_lattice(nu, "viscosity"),
-                       sigma=units.to_lattice(sigma, "force_per_length"), width=4.0,
-                       mobility=units.to_lattice(mobility, "viscosity"))
-# Positions of all cells of the solver: it has one row of wall cells below and one above the box.
-i, j = np.indices(solver.shape)
-x = sim.lower[0] + (i + 0.5 - sim.origin[0]) * dx
-y = sim.lower[1] + (j + 0.5 - sim.origin[1]) * dx   # height above mid-depth (walls at y = -2L, 2L)
-y0 = 0.1 * L * np.cos(2 * np.pi * x / L)            # interface, heavy fluid above
-phi = 0.5 + 0.5 * np.tanh(2 * (y - y0) / (4.0 * dx))
-rho = rho_l + phi * (rho_h - rho_l)
-# Start from the hydrostatic pressure. In lattice units (cell size 1) it is -g times the density
-# summed over the cells from the bottom.
-g_cells = units.to_lattice(g, "acceleration")
-solver.set_phase(phi, pressure=-g_cells * np.cumsum(units.to_lattice(rho, "density"), axis=1))
-sim.set_gravity((0.0, -g))                          # with a phase field: the force rho(phi) g
+# The two fluids, the light one first. Both have the viscosity of the constructor.
+sim.add_phase_field(density=(rho_l, rho_h), surface_tension=sigma, mobility=mobility)
+sim.set_gravity((0.0, -g))                          # the force rho(phi) g
+# distance to the interface, positive in the heavy fluid, which lies above
+sim.set_phase(distance=lambda x, y: y - 0.1 * L * np.cos(2 * np.pi * x / L))
+y = sim.coordinates()[1]                            # height above mid-depth (walls at y = -2L, 2L)
 print(sim)
 print(f"Rayleigh-Taylor, At = {At:g}, Re = {Re:g}, L = {args.width} cells")
 
-T = units.steps(np.sqrt(L / g))                     # time unit sqrt(L / g) in steps
+T = sim.units.steps(np.sqrt(L / g))                     # time unit sqrt(L / g) in steps
 frames, movie = [], []
 
 
 def tip(c):
     """Height of the first phi = 0.5 crossing from the bottom in column c, in L."""
-    f = solver.phase()[c]
+    f = sim.phase()[c]
     k = np.argmax(f >= 0.5)
-    return (y[c, k - 1] + dx * (0.5 - f[k - 1]) / (f[k] - f[k - 1])) / L
+    return (y[k - 1] + dx * (0.5 - f[k - 1]) / (f[k] - f[k - 1])) / L
 
 
 def report(run):
     # bubble (light fluid rising) at x = 0, spike (heavy fluid falling) at x = L/2
-    print(f"t* = {solver.time_step // T}: bubble {tip(0):+.3f} L, "
+    print(f"t* = {sim.solver.time_step // T}: bubble {tip(0):+.3f} L, "
           f"spike {tip(args.width // 2):+.3f} L")
-    frames.append(solver.phase().T.copy())
+    frames.append(sim.phase().T)
 
 
 run = runner.Runner(sim, stop_step=args.time * T)           # prints the progress lines
 run.add_callback(report, runner.EverySteps(T))
 if args.gif:
-    movie.append(solver.phase().T.copy())                   # the start
-    run.add_callback(lambda run: movie.append(solver.phase().T.copy()), runner.EverySteps(T // 12))
+    movie.append(sim.phase().T)                             # the start
+    run.add_callback(lambda run: movie.append(sim.phase().T), runner.EverySteps(T // 12))
 run.run()
-steps = solver.time_step
-print(f"{steps} steps: {solver.num_fluid_cells * steps / run.solver_seconds / 1e6:.0f} "
+steps = sim.solver.time_step
+print(f"{steps} steps: {sim.solver.num_fluid_cells * steps / run.solver_seconds / 1e6:.0f} "
       f"MLUPS in the solver, {run.wall_seconds:.1f} s total")
 
 try:

@@ -269,3 +269,67 @@ def test_memory_of_a_weno5_scalar():
     m1 = s.memory_bytes
     s.add_scalar(1e-3, scheme="weno5")
     assert m1 - m0 == 16 * 12 * 8 * (3 + 9) and s.memory_bytes - m1 == 16 * 12 * 8 * 3
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_state_and_fixed_window(device):
+    """scalar_scheme, fv_state / set_fv_state / fv_last_window and a fixed fv_window:
+    the state restores a run bit for bit, and a run of whole windows can be split."""
+    n = 24
+    s = lf.Solver((n, n), tau=0.8, device=device, precision="double")
+    ids = np.zeros((n, n), dtype=np.uint8)
+    ids[:, 0] = ids[:, -1] = s.add_boundary("wall", scalar=0.0)
+    s.geometry = ids
+    i = s.add_scalar(0.01, expansion=1.0, scheme="weno5")
+    s.gravity = (0.0, -1e-3)
+    s.set_scalar(np.random.default_rng(2).random((n, n)), i)
+    assert s.scalar_scheme(i) == "weno5"
+    assert s.fv_window == 0 and s.fv_last_window == 1    # the defaults
+    now, before = s.fv_state(i)
+    assert np.array_equal(now, s.scalar(i)) and np.array_equal(before, now)   # no window yet
+    assert s.fv_adaptive_window() == 12                  # at rest: 1 / (4 dim D) = 12.5
+    s.fv_window = 3
+    s.run(8)                                             # windows of 3, 3 and 2 steps
+    assert s.fv_last_window == 2 and s.fv_window == 3
+    f, c = s.populations(), s.fv_state(i)
+    assert np.array_equal(c[0], s.scalar(i)) and np.abs(c[0] - c[1]).max() > 1e-6
+
+    def restore():
+        s.set_populations(f)
+        s.set_fv_state(c, i)
+        s.fv_last_window = 2
+
+    s.run(11)
+    first = s.populations(), s.fv_state(i)
+    s.run(5)                                             # anything in between
+    restore()
+    s.run(11)
+    assert np.array_equal(s.populations(), first[0]) and np.array_equal(s.fv_state(i), first[1])
+    restore()
+    s.run(6)                                             # whole windows, then the rest
+    s.run(5)
+    assert np.array_equal(s.populations(), first[0]) and np.array_equal(s.fv_state(i), first[1])
+    with pytest.raises(ValueError):
+        s.fv_window = -1
+    with pytest.raises(ValueError):
+        s.fv_last_window = 0
+    with pytest.raises(ValueError, match="shape"):
+        s.set_fv_state(np.zeros((n, n)), i)
+    s.fv_window = 13                                     # above 1 / (4 dim D)
+    with pytest.raises(RuntimeError, match="set_fv_window"):
+        s.run(1)
+    s.fv_window = 0
+    s.run(1)
+
+
+def test_state_calls_need_a_weno5_scalar():
+    s = lf.Solver((16, 12), device="cpu")
+    assert s.fv_window == 0
+    with pytest.raises(RuntimeError, match="Weno5"):
+        s.fv_adaptive_window()
+    i = s.add_scalar(0.05)
+    assert s.scalar_scheme(i) == "lattice"
+    with pytest.raises(ValueError, match="Lattice"):
+        s.fv_state(i)
+    with pytest.raises(ValueError, match="Lattice"):
+        s.set_fv_state(np.zeros((2, 16, 12)), i)

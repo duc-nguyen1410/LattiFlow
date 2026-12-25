@@ -581,7 +581,7 @@ void strain_rate_moments(const FView& f, const FlagView& flags, const TableView&
               return Real(f(xs, ys, zs, i));
             },
             [&](int i) { return Real(f(x, y, z, i)); }, fi, links, NoGhost{},
-            make_bc_extra<Real>(
+            make_bc_extra<Real, true>(
                 [&](int k, int j) {
                   int xs, ys, zs;
                   up(k, xs, ys, zs);

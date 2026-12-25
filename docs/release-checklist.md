@@ -93,8 +93,19 @@ git push origin "v$VERSION"
 
 ## 7. Upload to PyPI
 
-Start the workflow on the tag with "Upload to PyPI" on. The `pypi` job runs
-only when `publish` is set and the run was started on a tag that begins with `v`:
+Upload the files that the rehearsal has built and tested. `RUN` is the number of
+that run (`gh run list --workflow release.yml`):
+
+```bash
+gh workflow run release.yml --ref "$(git branch --show-current)" -f publish=true -f from_run=$RUN
+gh run watch
+```
+
+The job `pypi-from-run` first checks that this run passed and that the tag of the
+version is on its commit. Without `publish=true` it only makes these checks.
+
+The older way builds and tests everything a second time before the upload. For it,
+start the workflow on the tag, without `from_run`:
 
 ```bash
 gh workflow run release.yml --ref "v$VERSION" -f publish=true

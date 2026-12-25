@@ -95,14 +95,15 @@ def check(sim, steps: int | None = None, show: bool = False) -> Report:
       :class:`RefinedSolver` before ``build()``.
     - ``scalar``: for each scalar, its lattice diffusivity D
       (``scalar_diffusivity(i)``) through the relaxation time of the scalar
-      (not for ``scheme="weno5"``, which has none),
+      (not for the finite-volume schemes, which have none),
       ``tau_s = 1/2 + D / c_s^2`` with c_s^2 = 1/3 in 2D and 1/4 in 3D.
       ``tau_s`` above 1.2 (D above 0.233 in 2D, 0.175 in 3D): a note, a wave
       of 32 cells diffuses more than 1 % too slowly; above 1.75 (D above
       0.417 in 2D, 0.3125 in 3D): a warning, more than 5 %. ``tau_s`` below
       0.55 (D below 0.0167 in 2D, 0.0125 in 3D): a note; below 0.51 (D below
       0.0033 in 2D, 0.0025 in 3D): a warning: sharp fronts overshoot and
-      grid-scale noise hardly decays. A :class:`RefinedSolver` is checked
+      grid-scale noise hardly decays; ``scheme="fv"`` in ``add_scalar`` is a
+      way out. A :class:`RefinedSolver` is checked
       with the smallest ``tau_s`` (level 0) and the largest (finest level).
     - ``memory``: a note with the solver's ``memory_bytes`` (populations, cell
       ids and scalars; the arrays of immersed bodies are not counted). The
@@ -201,8 +202,10 @@ def check(sim, steps: int | None = None, show: bool = False) -> Report:
                 f"(relaxation time tau_s = {ts:.4g}, below {lim}): sharp fronts over- and "
                 f"undershoot and grid-scale noise "
                 + ("hardly decays" if warn else "decays slowly"),
-                "raise the lattice diffusivity, kappa dt / dx^2: use more cells or a higher "
-                "lattice velocity; smooth a sharp initial field")
+                "add the scalar with scheme=\"fv\" (finite volumes: it keeps the bounds of the "
+                "scalar and needs no relaxation time), or raise the lattice diffusivity, "
+                "kappa dt / dx^2: use more cells or a higher lattice velocity; smooth a sharp "
+                "initial field")
         if ts_max > TAU_S_NOTE_LARGE:
             warn = ts_max > TAU_S_LARGE
             lim = TAU_S_LARGE if warn else TAU_S_NOTE_LARGE

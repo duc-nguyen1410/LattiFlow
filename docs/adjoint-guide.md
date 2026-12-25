@@ -1158,6 +1158,27 @@ print(r["objective"], body.gradient(p, r))                  # J, dJ/dp
 r = sh.adjoint(sim, adj.pressure_drop(sim, 0, 1, 94))       # any objective of §12
 ```
 
+In `FourierShape` the radius is a function of the angle, which suits a round
+body. An optimizer that makes the body slender needs modes of high order for the
+two ends; these modes also bend the long sides, in waves that can be too short
+for the markers to resolve, and the outline gets ripples. `CurveShape` takes any
+smooth closed curve instead, as a function of the design variables `p` and of the
+position `s` along the curve, from 0 to 2π. It has the same methods. An ellipse
+of fixed area, with one design variable:
+
+```python
+def outline(p, s):                    # p[0] = 0 is the circle
+    c = np.sqrt(1 + p[0]**2)
+    return 32.3 + 8 * (c + p[0]) * np.cos(s), 28.1 + 8 * (c - p[0]) * np.sin(s)
+
+body = sh.CurveShape(outline, n_markers=96)   # neighbours less than a cell apart for every shape
+X, w, _, _ = body.markers([0.2])
+sh.set_markers(sim, X, w)
+sim.run(20000)
+r = sh.adjoint(sim, marker_force=(1, 0), tolerance=1e-10)
+print(r["objective"], body.gradient([0.2], r))              # J, dJ/dp[0]
+```
+
 For interpolated bounce-back, `body.links(p, nx, ny)` returns the cells inside
 the curve, the links around it, $q$ and $dq/dp$. Mark the cells as a wall in
 the geometry, call `sh.set_links(sim, cells, dirs, q)`, and pass
@@ -1167,8 +1188,9 @@ and `shape_adjoint_step` (`lattiflow.hpp`).
 [`docs/adjoint/shape_optimize.py`](adjoint/shape_optimize.py) is the
 optimization loop: steady flow, adjoint, chain rule, then L-BFGS-B (scipy),
 with the area held fixed by eliminating $r_0$.
-[`examples/adjoint_shape.py`](../examples/adjoint_shape.py) is a short version
-of it in a channel, with the gradient check and an animation of the shape.
+[`examples/adjoint_shape.py`](../examples/adjoint_shape.py) does the same in a
+channel with a `CurveShape` for slender bodies, with the gradient check and an
+animation of the shape.
 
 **Limits.**
 

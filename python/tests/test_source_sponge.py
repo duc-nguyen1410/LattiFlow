@@ -217,8 +217,7 @@ def test_errors():
     t = lattiflow.Solver((8, 6), device="cpu")
     t.add_scalar(0.05)
     t.set_scalar_source(0, rate=1e-3)
-    with pytest.raises(NotImplementedError, match="source"):
-        ecs.FlowMap(t)
+    ecs.FlowMap(t)  # a source is part of the equations (test_ecs.py, background gradients)
     # RefinedSolver takes both calls (python/tests/test_refined_source_sponge.py)
     r = lattiflow.RefinedSolver((32, 32), device="cpu")
     r.add_scalar(0.05)

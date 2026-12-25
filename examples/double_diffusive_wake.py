@@ -1,8 +1,8 @@
 """Wake of a cylinder in a double-diffusive background, on a refined grid.
 
     python examples/double_diffusive_wake.py [--device gpu|cpu] [--richardson 0.1]
-                                             [--density-ratio 2] [--tau 1] [--cells 8]
-                                             [--levels 1] [--time 60] [--gif PATH]
+                                             [--density-ratio 2] [--tau 1] [--scheme lattice|weno5]
+                                             [--cells 8] [--levels 1] [--time 60] [--gif PATH]
 
 A stream of speed U passes a cylinder of diameter D in water that is cold and
 fresh above, warm and salty below. Salt makes the water stable, heat makes it
@@ -40,11 +40,11 @@ incompressible flow does not have, out of the drag and the lift:
 
 Saves double_diffusive_wake.png (vorticity, T' and S') and prints the mean
 drag coefficient, the rms lift coefficient and the Strouhal number over the
-second half of the run. The default (16 cells across D) prints 1.162, 0.170
-and 0.1489 and takes about 3 minutes on 8 CPU threads. With --gif PATH it
+second half of the run. The default (16 cells across D) prints 1.117, 0.150
+and 0.1502 and takes about 3 minutes on 8 CPU threads. With --gif PATH it
 also saves an animation of S' over the last 28 D / U (needs Pillow). The
-resolved case, 64 cells across D at the cylinder, prints 1.106, 0.180 and
-0.1472; it is made for a GPU:
+resolved case, 64 cells across D at the cylinder, prints 1.063, 0.157 and
+0.1456; it is made for a GPU:
 
     python examples/double_diffusive_wake.py --levels 3 --time 250 --device gpu
 """
@@ -62,6 +62,8 @@ p.add_argument("--precision", default="double")
 p.add_argument("--reynolds", type=float, default=100.0, help="U D / nu")
 p.add_argument("--prandtl", type=float, default=7.0, help="nu / kappa_T")
 p.add_argument("--tau", type=float, default=1.0, help="kappa_S / kappa_T")
+p.add_argument("--scheme", choices=("lattice", "weno5"),
+               help="how the salt is carried; default: weno5 if tau < 0.1, else lattice")
 p.add_argument("--richardson", type=float, default=0.1, help="stratification, see above")
 p.add_argument("--density-ratio", type=float, default=2.0, help="R_rho > 1, see above")
 p.add_argument("--cells", type=int, default=8, help="cells across the diameter on the coarsest level")
@@ -77,6 +79,7 @@ kappa_T = nu / args.prandtl              # diffusivity of heat
 kappa_S = args.tau * kappa_T             # diffusivity of salt
 G_T = args.richardson / (args.density_ratio - 1.0)
 G_S = args.density_ratio * G_T
+scheme = args.scheme or ("weno5" if args.tau < 0.1 else "lattice")     # of the salt, see above
 
 boxes = [((-5.0, -5.0), (30.0, 5.0), 1),     # wake and waves: half the cell size
          ((-3.0, -3.0), (14.0, 3.0), 2),     # a quarter
@@ -85,7 +88,7 @@ sim = lf.Simulation(x=(-20, 40), y=(-20, 20), ref_length=1.0, cells=args.cells, 
                     viscosity=nu, density=1.0, periodic=(False, False),
                     refine=boxes[:args.levels], device=args.device, precision=args.precision)
 sim.add_scalar(kappa_T, buoyancy=(0.0, 1.0), background_gradient=(0.0, -G_T), name="T")
-sim.add_scalar(kappa_S, buoyancy=(0.0, -1.0), background_gradient=(0.0, -G_S), name="S")
+sim.add_scalar(kappa_S, buoyancy=(0.0, -1.0), background_gradient=(0.0, -G_S), name="S", scheme=scheme)
 inlet = sim.set_boundary("x-", "velocity", velocity=(1.0, 0.0), scalar={"T": 0.0, "S": 0.0})
 sim.set_boundary("x+", "outflow")
 sim.set_boundary("y-", "free_slip")
@@ -96,7 +99,7 @@ sim.set_scalar(0.1 * np.exp(-((x[:, None] + 3.0)**2 + (y[None, :] + 0.3)**2) / 0
 print(sim)
 print(f"Double-diffusive wake, Re = {args.reynolds:g}, Pr = {args.prandtl:g}, tau = {args.tau:g}, "
       f"Ri = {args.richardson:g}, R_rho = {args.density_ratio:g}: {args.cells * 2**args.levels} cells "
-      "across the cylinder")
+      f"across the cylinder, salt by scheme {scheme}")
 
 # The smooth start: the stream A(t) U rises from 0 to U, driven by the force dA/dt.
 RAMP = 8.0

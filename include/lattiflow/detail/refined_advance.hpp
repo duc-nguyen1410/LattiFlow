@@ -68,17 +68,25 @@ template <bool General, bool Scalars, class Model, class Src>
 void RefinedKokkosSolver<S, Exec, Real, B>::stream_collide(int L, const Model& model, const Src& src) {
   Level& l = levels_[L];
   const Real scale = Real(std::ldexp(1.0, -L));  // force in level lattice units
-  BlockStreamCollide<S, Real, FView, FlagView, TableView, NbrView, ScalarsT, B, General, Scalars,
-                     Model, Src>
-      kernel{l.cur, l.old, l.flags, table_, l.nbr, scalars_for(L, true), l.omega,
-             Real(force_[0]) * scale, Real(force_[1]) * scale, Real(force_[2]) * scale, scale,
-             model};
-  kernel.ib = ibm_.field(L);
-  kernel.bc_u = l.bc_u;
-  kernel.src = src;
-  kernel.links = l.links;
-  Kokkos::parallel_for("lattiflow::block_stream_collide", Policy(0, Shape::interior * l.nblocks),
-                       kernel);
+  const auto make = [&](auto general, auto, const auto& ids, const auto& own_ids) {
+    using Ids = std::decay_t<decltype(ids)>;
+    using OwnIds = std::decay_t<decltype(own_ids)>;
+    constexpr bool kGeneral = decltype(general)::value;  // of this kernel
+    BlockStreamCollide<S, Real, FView, Ids, TableView, NbrView, ScalarsT, B, kGeneral, Scalars,
+                       Model, Src, OwnIds>
+        kernel{l.cur, l.old, ids, table_, l.nbr, scalars_for(L, true), l.omega,
+               Real(force_[0]) * scale, Real(force_[1]) * scale, Real(force_[2]) * scale, scale,
+               model};
+    kernel.ib = ibm_.field(L);
+    kernel.bc_u = l.bc_u;
+    kernel.src = src;
+    kernel.links = l.links;
+    kernel.own_ids = own_ids;
+    return kernel;
+  };
+  step_cells<Exec, General, !Scalars && std::is_same_v<Src, NoBlockSources>>(
+      "lattiflow::block_stream_collide", Shape::interior * index_t(l.nblocks), make, l.flags,
+      l.inner_ids, l.near_cells, has_boundaries_, any_force());
 }
 
 template <class S, class Exec, class Real, int B>

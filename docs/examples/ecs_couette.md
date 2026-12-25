@@ -1,0 +1,342 @@
+# Equilibria of plane Couette flow
+
+Plane Couette flow has steady solutions other than the laminar one. They were
+found with spectral codes and are stored in the Channelflow database. This
+page reconverges the first of them, the lower-branch equilibrium EQ1, with
+`lattiflow.ecs` on the lattice Boltzmann solver, and compares the solution and
+its leading eigenvalues with the spectral reference.
+
+```{note}
+This page reports work in progress on the development version. The
+reference state and the corrected equilibrium of D3Q19 are experimental. The
+database fields are not part of the repository: download the field of the
+equilibrium from [channelflow.ch](https://www.channelflow.ch) first.
+```
+
+## Problem formulation
+
+Two walls at $y = \pm h$ move with the velocities $\pm U$ along $x$. Lengths
+are in $h$, velocities in $U$ and times in $h / U$. The laminar flow is
+$\mathbf{U} = y\,\hat{\mathbf{x}}$. As in the reference and in Channelflow, the
+problem is written for the fluctuation $\mathbf{u} = (u, v, w)$ about it, with
+the total velocity $\mathbf{u}_{\rm tot} = y\,\hat{\mathbf{x}} + \mathbf{u}$:
+
+$$
+\frac{\partial \mathbf{u}}{\partial t}
++ y \frac{\partial \mathbf{u}}{\partial x} + v\,\hat{\mathbf{x}}
++ \mathbf{u} \cdot \nabla \mathbf{u}
+= -\nabla p + \frac{1}{Re} \nabla^2 \mathbf{u},
+\qquad \nabla \cdot \mathbf{u} = 0,
+\qquad Re = \frac{U h}{\nu},
+$$
+
+with $\mathbf{u} = 0$ at $y = \pm 1$ and periodic boundaries along $x$ and
+$z$. The case is set up in this form:
+
+```python
+sim = lf.Simulation(x=(0, Lx), y=(-1, 1), z=(0, Lz), ref_length=2.0, cells=32,
+                    ref_velocity=1.0, viscosity=1.0 / Re, periodic=(True, False, True),
+                    background_velocity=lambda x, y, z: (y, 0.0 * y, 0.0 * y),  # laminar flow
+                    lattice="D3Q27", collision="hrr", hrr_sigma=0.9)
+sim.set_boundary("y-", "wall", total=False)   # the fluctuation is zero on the wall
+sim.set_boundary("y+", "wall", total=False)
+sim.set_velocity(u, total=False)              # set the fluctuation
+u = sim.velocity(total=False)                 # read it
+```
+
+Inside, the solver steps the populations of the total flow; the fluctuation
+is what is set, read and solved for.
+
+| | Reference | Here |
+|---|---|---|
+| Reynolds number | 400 | 400 |
+| Box $L_x \times 2h \times L_z$ | $2\pi/1.14 \times 2 \times 4\pi/5$ = 5.5116 × 2 × 2.5133 | 5.5 × 2 × 2.5 (whole cells) |
+| Grid | 32 × 35 × 32 Fourier–Chebyshev points | 66 × 24 × 30 and 88 × 32 × 40 cells |
+| Mach number of the walls | 0 (incompressible) | 0.17 |
+
+The quantities compared are those of Gibson, Halcrow & Cvitanović (2008),
+with $V = 2 L_x L_z$ and $A = L_x L_z$:
+
+$$
+\|\mathbf{u}\|^2 = \frac{1}{V}\int \mathbf{u}\cdot\mathbf{u}\, dV, \qquad
+E = \frac{1}{V}\int \tfrac12 |\mathbf{u}_{\rm tot}|^2 dV, \qquad
+D = \frac{1}{V}\int |\nabla \times \mathbf{u}_{\rm tot}|^2 dV, \qquad
+I = 1 + \frac{1}{2A}\int \left(
+\left.\frac{\partial u}{\partial y}\right|_{y=1}
++ \left.\frac{\partial u}{\partial y}\right|_{y=-1} \right) dx\, dz .
+$$
+
+$D$ is the dissipation and $I$ the energy input by the walls; both are 1 for
+laminar flow and they are equal for every equilibrium.
+
+## How it is computed
+
+1. The laminar flow is converged on the lattice and set as the reference
+   state (`sim.set_reference_state()`): from then on the state that
+   `lattiflow.ecs` sees is the difference of the populations from those of
+   laminar flow, the fluctuation, and it is exactly zero for laminar flow.
+2. The fluctuation field of the database is interpolated to the cell centres
+   and used as the first guess.
+3. Newton–Krylov (`ecs.newton`) converges the equilibrium of the flow map over
+   $T = 10\,h/U$, in the subspace of the symmetries $s_1$ and $s_2$ of the
+   box. The flow map is averaged over two periods of the longest sound wave,
+   which removes the weakly damped sound modes from the Krylov space.
+4. Arnoldi (`ecs.stability`) gives the leading eigenvalues in each of the
+   four symmetry classes.
+
+## How to run
+
+`<ref>` is the folder with the database field of the equilibrium (one `*.asc`
+and one `*.geom` file). The run times below are on a GPU.
+
+```bash
+# EQ1 on D3Q27, 24 cells across the gap, Newton only
+python docs/ecs/couette_equilibria.py --eq 1 --reference <ref> --cells 24 --device gpu \
+    --lattice D3Q27 --collision hrr --hrr-sigma 0.9 --tag q27_eq1_N24 --arnoldi 0
+# 32 cells, from the 24-cell state
+python docs/ecs/couette_equilibria.py --eq 1 --reference <ref> --cells 32 --device gpu \
+    --lattice D3Q27 --collision hrr --hrr-sigma 0.9 --start-velocity q27_eq1_N24.npz \
+    --tag q27_eq1_N32 --arnoldi 0
+# its eigenvalues, 8 per symmetry class
+python docs/ecs/couette_equilibria.py --eq 1 --reference <ref> --cells 32 --device gpu \
+    --lattice D3Q27 --collision hrr --hrr-sigma 0.9 --start q27_eq1_N32.npz \
+    --tag q27_eq1_N32_stability --arnoldi 80
+# EQ1 on D3Q19 with the corrected equilibrium
+python docs/ecs/couette_equilibria.py --eq 1 --reference <ref> --cells 24 --device gpu \
+    --collision trt --equilibrium corrected --tag q19c_eq1_N24
+```
+
+For EQ2 use `--eq 2` and its database field. `--laminar-stability 60` gives the
+leading eigenvalues of laminar flow, among them the streak rate of the next
+section.
+
+## The lattice matters
+
+On the default lattice D3Q19 the equilibrium found is balanced but is not the
+one of the database, and it moves away from it on a finer grid. The cause is
+a property of that lattice: with the standard equilibrium one fourth-order
+moment has a term in the square of the velocity that the Maxwell distribution
+and the D3Q27 lattice do not have. In a shear flow this term lets streamwise
+streaks drive rolls, which the Navier–Stokes equations do not allow for
+disturbances without streamwise variation. The decay rate of the slowest
+streak about laminar flow shows it (the viscous value is $-0.02196$):
+
+| Cells across the gap | D3Q19, MRT | D3Q27, HRR with `hrr_sigma=0.9` |
+|---|---|---|
+| 24 | $+0.00597$ | $-0.02282$ (3.9 % off) |
+| 32 | $-0.00506$ | $-0.02233$ (1.7 % off) |
+| 48 | $-0.01139$ | $-0.02207$ (0.5 % off) |
+
+Two ways around it are used below.
+
+- **D3Q27.** The collision is HRR with `hrr_sigma=0.9`, because BGK and TRT on
+  D3Q27 are numerically unstable at the moving walls with fewer than 48 cells
+  across the gap at this Reynolds number.
+- **D3Q19 with a corrected equilibrium** (experimental option
+  `equilibrium="corrected"`). It adds the missing part of the fourth-order
+  moment and leaves mass, momentum and momentum flux unchanged. With BGK or
+  TRT the streak rate is then $-0.02198$, $-0.02197$ and $-0.02197$ at 24, 32
+  and 48 cells (0.1 % off). With MRT an error remains (29 % at 24 cells, 7 %
+  at 48), so TRT is used.
+
+## The solution
+
+```{figure} ../ecs/couette_eq1_fields.png
+:alt: Velocity of EQ1 in the midplane and averaged along the stream, from the database, from LattiFlow and their difference
+:width: 100%
+
+EQ1 at Re = 400. Top: streamwise velocity without the laminar part in the
+midplane $y = 0$. Bottom: its average along $x$ (colours) with the rolls
+(arrows). Left: the spectral field of the database. Middle: LattiFlow on
+D3Q27 with 32 cells across the gap. Right: the difference, on the same colour
+scale.
+```
+
+| Run | $\|\mathbf{u}\|$ | $E$ | $I$ | $D$ | Field difference |
+|---|---|---|---|---|---|
+| Database (spectral) | 0.209125 | 0.136296 | 1.42926 | 1.42926 | |
+| D3Q27 HRR, 24 cells | 0.209744 (+0.3 %) | 0.134999 (−1.0 %) | 1.46461 (+2.5 %) | 1.42474 (−0.3 %) | 0.021 |
+| D3Q27 HRR, 32 cells | 0.209701 (+0.3 %) | 0.135599 (−0.5 %) | 1.44645 (+1.2 %) | 1.42840 (−0.06 %) | 0.011 |
+| D3Q19 corrected, TRT, 24 cells | 0.209605 (+0.2 %) | 0.135685 (−0.4 %) | 1.43575 (+0.5 %) | 1.42660 (−0.2 %) | 0.005 |
+| D3Q19 corrected, TRT, 32 cells | 0.209301 (+0.08 %) | 0.135864 (−0.3 %) | 1.43348 (+0.3 %) | 1.42832 (−0.07 %) | 0.0035 |
+| D3Q19 MRT, 24 cells | 0.231736 (+10.8 %) | 0.134612 (−1.2 %) | 1.54369 (+8.0 %) | 1.53494 (+7.4 %) | 0.196 |
+| D3Q19 MRT, 32 cells | 0.258059 (+23.4 %) | 0.134060 (−1.6 %) | 1.64145 (+14.8 %) | 1.63535 (+14.4 %) | 0.264 |
+
+- The database row is our evaluation of the stored spectral field with the
+  definitions above; Gibson, Halcrow & Cvitanović (2008) give $D = 1.429$.
+- "Field difference" is $\|\mathbf{u} - \mathbf{u}_{\rm db}\| /
+  \|\mathbf{u}_{\rm db}\|$ on the points of the database.
+- Newton converged in every run to a residual below $2 \cdot 10^{-9}$
+  relative to the state.
+- For an exact equilibrium $I$ and $D$ are equal; the difference measures the
+  error of the wall shear on the grid. It is 0.040 and 0.018 on D3Q27 at 24
+  and 32 cells, and 0.009 and 0.005 on the corrected D3Q19.
+- Both routes come closer to the database on the finer grid. The standard
+  D3Q19 moves away from it.
+
+## Leading eigenvalues
+
+Eigenvalues are per $h/U$. The classes are named by the action of
+$(s_1, s_2, s_3)$ on the eigenvector, S for symmetric and A for antisymmetric,
+as in the reference. The reference lists one unstable eigenvalue, real and in
+the class S, S, S.
+
+| Class | Reference | D3Q27 HRR, 32 cells | D3Q19 corrected, TRT, 24 cells | D3Q19 MRT, 24 cells |
+|---|---|---|---|---|
+| S, S, S | $+0.0501205$ | $+0.050577$ | $+0.050252$ | $+0.044585$ |
+| | $-0.0239353$ | $-0.026135$ | $-0.024462$ | $-0.012450 \pm 0.014649i$ |
+| | $-0.0335130$ | $-0.036355$ | $-0.033053$ | $-0.025239$ |
+| S, A, A | $-0.0069308$ | $-0.007240$ | $-0.006779$ | $-0.002971 \pm 0.003116i$ |
+| | $-0.0097953$ | $-0.010172$ | $-0.010181$ | $-0.015307$ |
+| A, S, A | $-0.0020054$ | $-0.002384$ | $-0.002009$ | $+0.018802$ |
+| | $-0.0135925$ | $-0.014945$ | $-0.013894$ | $-0.006857$ |
+| A, A, S | $-0.0065977$ | $-0.004941$ | $-0.005711$ | $+0.024760$ |
+| Unstable directions | 1 | 1 | 1 | 3 |
+
+- Both routes give one unstable direction, real and in the class S, S, S, as
+  in the reference. The unstable eigenvalue is 0.9 % high on D3Q27 and 0.3 %
+  high on the corrected D3Q19.
+- The stable eigenvalues listed agree within 4 % on the corrected D3Q19 and
+  within 19 % on D3Q27, except the one of the class A, A, S, which is 13 % and
+  25 % too small in magnitude.
+- On the standard D3Q19 the equilibrium has three unstable directions instead
+  of one, and the leading eigenvalue is 11 % low: the same lattice error as in
+  the table of streak rates.
+- The two zero eigenvalues of the translations along $x$ and $z$ are left out.
+- The reference values are in
+  [`docs/ecs/couette_eq1_reference_eigenvalues.csv`](../ecs/couette_eq1_reference_eigenvalues.csv);
+  they were read from the arXiv version of the paper and are not yet compared
+  with the journal print.
+
+## The upper branch, EQ2
+
+The same procedure from the database field of EQ2, on D3Q27 with HRR.
+
+```{figure} ../ecs/couette_eq2_fields.png
+:alt: Velocity of EQ2 in the midplane and averaged along the stream, from the database, from LattiFlow and their difference
+:width: 100%
+
+EQ2 at Re = 400, panels as for EQ1; LattiFlow on D3Q27 with 32 cells across
+the gap.
+```
+
+| Run | $\|\mathbf{u}\|$ | $E$ | $I$ | $D$ | Field difference |
+|---|---|---|---|---|---|
+| Database (spectral) | 0.385806 | 0.078037 | 3.04367 | 3.04367 | |
+| D3Q27 HRR, 24 cells | 0.392943 (+1.8 %) | 0.074943 (−4.0 %) | 3.40284 (+11.8 %) | 3.06021 (+0.5 %) | 0.057 |
+| D3Q27 HRR, 32 cells | 0.387219 (+0.4 %) | 0.077011 (−1.3 %) | 3.21415 (+5.6 %) | 3.02054 (−0.8 %) | 0.025 |
+| D3Q19 MRT, 24 cells | 0.457615 (+18.6 %) | 0.062568 (−19.8 %) | 4.60188 (+51 %) | 4.30940 (+42 %) | 0.286 |
+
+Unstable eigenvalues at 32 cells against the reference (Gibson, Halcrow &
+Cvitanović 2008, Table 1):
+
+| Class | Reference | D3Q27 HRR, 32 cells |
+|---|---|---|
+| A, A, S | $+0.0555837$ | $+0.063131$ |
+| S, S, S | $+0.0325292 \pm 0.107043i$ | $+0.038758 \pm 0.125508i$ |
+| S, A, A | $+0.0160591 \pm 0.039238i$ | $+0.009187 \pm 0.049096i$ |
+| S, A, A | $+0.0152926 \pm 0.284177i$ | $+0.008105 \pm 0.221285i$ |
+| A, S, A | $+0.0106036$ | $+0.009560$ |
+| Unstable directions | 8 | 8 |
+
+- The number of unstable directions and their classes agree. The values
+  differ by 10 to 50 %: EQ2 has thinner layers at the walls than EQ1, and the
+  wall shear rate $I$ is still 5.6 % high at 32 cells.
+- Two of the pairs have growth rates below 0.01, so the count of 8 could
+  change with the grid; it was not checked at 24 cells.
+
+## Bifurcation diagram, EQ1 to EQ11
+
+The solutions come in pairs, a lower and an upper one, that meet at a turning point (fold)
+in the Reynolds number. Each branch was followed from its solution at Re = 400 with
+pseudo-arclength continuation (`ecs.continuation(..., arclength=True)`), on D3Q27 with
+HRR, and is compared with the turning points and the dissipation $D$ of Gibson, Halcrow &
+Cvitanović (2009).
+
+![Dissipation against Reynolds number for all branches](../ecs/couette_bifurcation.png)
+
+*Dissipation $D$ (laminar flow: 1) against the Reynolds number. Full lines: LattiFlow with 48
+cells across the gap, the finest grid. Dashed lines: the published branches, drawn from the
+curve data of figure 10 in the arXiv version of Gibson, Halcrow & Cvitanović (2009). Squares:
+the solutions in table 1 of the paper.*
+
+The tables also give the values on 32 cells, to show how much they still change with the grid.
+
+| Turning point | 32 cells | 48 cells | Published | Difference on the finest grid |
+|---|---|---|---|---|
+| EQ1 / EQ2 | 222.3 | 220.4 | 218.5 | +0.9 % |
+| EQ7 / EQ8 | 249.9 | 240.2 | 235 | +2.2 % |
+| EQ9 from EQ4 | 389.7 | 376.6 | 370 | +1.8 % |
+| EQ3 / EQ4 | 381.0 | 370.5 | 364 | +1.8 % |
+| EQ10 / EQ11 | 338.0 | 357.6 | 348 | +2.8 % |
+| EQ5 / EQ6 | another state | 350.3 | 326 | +7.4 % |
+
+| Dissipation $D$ at Re = 400 | 32 cells | 48 cells | Published | Difference on the finest grid |
+|---|---|---|---|---|
+| EQ1 | 1.428 | 1.430 | 1.429 | +0.1 % |
+| EQ2 | 3.021 | 3.039 | 3.044 | −0.2 % |
+| EQ3 | 1.334 | 1.321 | 1.318 | +0.2 % |
+| EQ4 | 1.441 | 1.448 | 1.454 | −0.4 % |
+| EQ5 | another state | 2.088 | 2.020 | +3.4 % |
+| EQ7 | 1.287 | 1.265 | 1.252 | +1.0 % |
+| EQ9 | 1.417 | 1.404 | 1.404 | 0.0 % |
+| EQ10 | 2.149 | 2.442 | 2.373 | +2.9 % |
+| EQ11 | 3.219 | 3.339 | 3.432 | −2.7 % |
+
+On the finer grid the solutions at Re = 400 are as close to the published ones as on the coarser
+grid, or closer. The turning points also move towards the published values and end up at most
+2.8 % away, except EQ5/EQ6. EQ10/EQ11 goes from 2.9 % below the published turning point to
+2.8 % above it, so it is not converged with the grid yet.
+
+Two branches turn more than once. EQ8 turns back at Re 390 and again at Re 319; figure 10 of
+the paper shows the same two turns at Re 364 and 303, with the largest dissipation 5.2 there
+and 5.1 here. EQ6 turns at $D$ = 3.2, Re 355, and again at Re 329, while the published curve
+ends at $D$ = 3.2, Re 336. Whether the rest of our branch remains on a finer grid is open.
+At $D$ = 2.818 our EQ6 is at Re 352 and the published one at Re 330. Newton started from the
+published one at that Re does not converge: the residual stays at 3 × 10⁻³ on 48 cells.
+
+With 32 cells Newton started from EQ5 ends in another state, 28 % away from it. EQ8 is
+not in the table, because the printed one gives it the same digits as EQ2; read from figure 10,
+its $D$ at Re = 402 is 1.77, and here it is 1.81. The eigenvalues of EQ3 to EQ11 were not
+computed.
+
+## Run time
+
+| Run | Hardware | Newton | Time |
+|---|---|---|---|
+| D3Q27 HRR, 66 × 24 × 30 | the workstation GPU, shared, double precision | 5 iterations | 473 s |
+| D3Q27 HRR, 88 × 32 × 40 | the same | 3 iterations | 1227 s |
+| D3Q19 corrected, TRT, 66 × 24 × 30 | the same | 5 iterations | 968 s |
+| EQ2, D3Q27 HRR, 88 × 32 × 40 | the same | 4 iterations | 512 s |
+| D3Q19 MRT, 66 × 24 × 30 | the same | 5 iterations | 149 s |
+| D3Q19 MRT, 88 × 32 × 40 | the same | 6 iterations | 1018 s |
+
+## Limits
+
+- The fields and eigenvalues above are for EQ1 and EQ2. In the bifurcation diagram the branches
+  EQ5/EQ6 and EQ10/EQ11 are not converged with the grid.
+- EQ2 was not computed on the corrected D3Q19, and there are no eigenvalues on the
+  corrected D3Q19 at 32 cells.
+- The corrected equilibrium is experimental: D3Q19 on a uniform grid only, and
+  at 24 cells one decay rate of a mode that varies along the stream (Re 40)
+  is less accurate with it (3.2 % off, against 0.7 % with the standard
+  equilibrium).
+- The Mach number is 0.17. Halving it on D3Q19 changed the norm by 0.7 %.
+- The box is 0.2 % shorter and 0.5 % narrower than the reference cell, because
+  the cells are cubes.
+- HRR with `hrr_sigma=0.9` has an error of its own in the stress, which grows
+  as the relaxation time approaches 1/2.
+
+## References
+
+- J. F. Gibson, J. Halcrow & P. Cvitanović (2008). Visualizing the geometry of
+  state space in plane Couette flow. *Journal of Fluid Mechanics*.
+  [doi:10.1017/S002211200800267X](https://doi.org/10.1017/S002211200800267X),
+  [arXiv:0705.3957](https://arxiv.org/abs/0705.3957).
+- J. F. Gibson, J. Halcrow & P. Cvitanović (2009). Equilibrium and travelling-wave
+  solutions of plane Couette flow. *Journal of Fluid Mechanics* 638.
+  [doi:10.1017/S0022112009990863](https://doi.org/10.1017/S0022112009990863),
+  [arXiv:0808.3375](https://arxiv.org/abs/0808.3375).
+- The Channelflow database of invariant solutions of plane Couette flow,
+  [channelflow.ch](https://www.channelflow.ch), from which the field of EQ1
+  was taken.

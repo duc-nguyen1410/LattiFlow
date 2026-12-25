@@ -107,42 +107,39 @@ t = 20.0: drag coefficient 1.757, lift coefficient -0.339
 The example [`examples/cylinder_refined_si.py`](../../examples/cylinder_refined_si.py)
 runs this flow with a picture of the vorticity and the blocks.
 
-**Against the uniform grid.** The same flow for 150 D/U on a GPU in double
-precision, with the mean drag coefficient, the lift amplitude and the
-Strouhal number from the second half of the run
-([runs](cylinder_refined_si_runs.txt)):
+**Against the uniform grid.** The same flow for 150 D/U in double precision,
+with the mean drag coefficient, the lift amplitude and the Strouhal number
+from the second half of the run ([runs](cylinder_refined_si_runs.txt)). The
+GPU is an NVIDIA RTX 2000 Ada, the CPU an AMD EPYC 9754 (8 cores, the fastest
+of three runs):
 
-| Grid | Cells per diameter at the cylinder | Wall | Cells | Drag coefficient | Lift amplitude | Strouhal number | Solver time |
-|---|---|---|---|---|---|---|---|
-| uniform, `cells=20` | 20 | exact position | 41 004 | 2.0736 | 0.4788 | 0.2391 | 6.2 s |
-| uniform, `cells=20` | 20 | staircase | 41 004 | 2.1306 | 0.5202 | 0.2371 | 6.1 s |
-| refined, `cells=10`, level 1 | 20 | exact position | 27 136 | 2.0752 | 0.4836 | 0.2390 | – |
-| refined, `cells=10`, level 1 | 20 | staircase | 27 136 | 2.1304 | 0.5163 | 0.2367 | 6.1 s |
-| uniform, `cells=40` | 40 | exact position | 162 004 | 2.0691 | 0.4908 | 0.2401 | 45.0 s |
-| uniform, `cells=40` | 40 | staircase | 162 004 | 2.0971 | 0.5066 | 0.2389 | 44.1 s |
-| refined, `cells=10`, levels 1 and 2 | 40 | exact position | 44 032 | 2.0645 | 0.4903 | 0.2395 | – |
-| refined, `cells=10`, levels 1 and 2 | 40 | staircase | 44 032 | 2.0915 | 0.5168 | 0.2382 | 14.6 s |
-
-The two rows without a time ran on a CPU (8 threads), where they took 34 s
-and 88 s, and the uniform grids with the same wall 64 s (`cells=20`) and
-472 s (`cells=40`).
+| Grid | Cells per diameter at the cylinder | Wall | Cells | Drag coefficient | Lift amplitude | Strouhal number | Solver time, GPU | Solver time, 8 CPU cores |
+|---|---|---|---|---|---|---|---|---|
+| uniform, `cells=20` | 20 | exact position | 41 004 | 2.0737 | 0.4766 | 0.2388 | 5.0 s | 20.7 s |
+| uniform, `cells=20` | 20 | staircase | 41 004 | 2.1310 | 0.5219 | 0.2367 | 4.4 s | – |
+| refined, `cells=10`, level 1 | 20 | exact position | 27 136 | 2.0781 | 0.4786 | 0.2386 | 7.5 s | 24.6 s |
+| refined, `cells=10`, level 1 | 20 | staircase | 27 136 | 2.1355 | 0.5282 | 0.2365 | 7.2 s | – |
+| uniform, `cells=40` | 40 | exact position | 162 004 | 2.0688 | 0.4895 | 0.2398 | 26.1 s | 136.9 s |
+| uniform, `cells=40` | 40 | staircase | 162 004 | 2.0971 | 0.5049 | 0.2387 | 25.7 s | – |
+| refined, `cells=10`, levels 1 and 2 | 40 | exact position | 44 032 | 2.0670 | 0.4904 | 0.2389 | 16.1 s | 59.6 s |
+| refined, `cells=10`, levels 1 and 2 | 40 | staircase | 44 032 | 2.0953 | 0.5136 | 0.2378 | 15.6 s | – |
 
 With the same kind of wall the refined grid follows the uniform grid that is
 as fine at the cylinder. With the wall at its exact position, the default,
-the drag differs by 0.08 % with 20 cells per diameter and by 0.2 % with 40,
-the lift amplitude by 1.0 % and 0.1 %, the Strouhal number by less than
-0.1 % and by 0.2 %. With the staircase wall the drag differs by 0.01 % and
-0.3 %, the Strouhal number by 0.2 % and 0.3 %, the
-lift amplitude by 0.8 % and 2.0 %. The staircase wall itself costs more than
-the refinement: against the wall at its exact position the drag is 2.7 %
-higher with 20 cells per diameter and 1.4 % higher with 40. The drag also
-oscillates more on the refined grids (amplitude 0.07 with either number of
-levels, against 0.04 on the uniform grids, with the wall at its exact
-position); the coarse uniform
-grid with 10 cells per diameter shows 0.12. On this small 2D case the
-refined grid with one extra level is not faster than the uniform grid on a
-GPU, although it has two thirds of the cells; with two extra levels it takes
-a third of the time of the uniform grid with 40 cells per diameter.
+the drag differs by 0.2 % with 20 cells per diameter and by 0.1 % with 40, the
+lift amplitude by 0.4 % and 0.2 %, the Strouhal number by 0.1 % and 0.4 %.
+With the staircase wall the drag differs by 0.2 % and 0.1 %, the lift
+amplitude by 1.2 % and 1.7 %. The staircase wall itself costs more than the
+refinement: against the wall at its exact position the drag is 2.8 % higher with
+20 cells per diameter and 1.4 % higher with 40. The drag also oscillates more on
+the refined grids: its amplitude is 0.071 against 0.060 and 0.069 against 0.050
+(wall at its exact position), close to the 0.075 of the uniform grid with 10
+cells per diameter, the size of the cells far from the cylinder.
+
+Refinement saves time only when it saves many cells, because a cell of a
+refined grid costs more: here with two extra levels, which take 62 % of the
+time of the uniform grid on the GPU and 44 % on the CPU. With one extra level
+the uniform grid is faster on both, although it has 1.5 times the cells.
 
 **What `Simulation` does on a refined grid.** Every argument and method keeps
 its name, meaning, unit and default.
@@ -150,13 +147,13 @@ its name, meaning, unit and default.
 | `Simulation` | On a refined grid |
 |---|---|
 | constructor: `x`, `y`, `z` or `size`, `ref_length`, `cells`, `ref_velocity`, `viscosity`, `density`, `lattice_velocity`, `periodic`, `device`, `precision`, `lattice`, `collision`, `trt_lambda`, `smagorinsky`, `hrr_sigma` | as on a uniform grid; `cells` is for the coarsest level. |
-| `set_boundary` (every kind, with the scalar rules) | works, except `stress=` |
+| `set_boundary` (every kind, with the scalar rules) | works, except `stress=`; choose the kind of each face before the first step: later a change that would mark boundary cells anew is an error |
 | `set_body_force`, `set_gravity` | work, also as a function of time. Set a steady force before the initial state (`set_velocity`): after it, the force starts half a level-0 step late |
 | `set_body_force_field` | works: a function of position, or of position and time, is evaluated on every level, an array has shape `(dim, *sim.shape)` (the cells of the coarsest level) and finer cells interpolate it. Not with immersed bodies |
 | `set_velocity(vector)`, `set_velocity(array)` | work; the array has shape `(dim, *sim.shape)` (the cells of the coarsest level), and a fine cell takes the value of the coarse cell that holds it. `set_velocity(function)` is evaluated on every level |
 | `add_geometry(shape, scale, offset, method)` | works, every method; the body must lie inside one level (see above) |
 | `add_geometry(..., velocity=, angular_velocity=, spring=)`, `set_body_motion`, `body_position`, `body_history` | work; the level around the body must cover its whole path, otherwise the run stops and names the place. One row of `body_history` per time step of the coarsest level |
-| `add_scalar(diffusivity, initial, expansion, reference, buoyancy)` | works, also with `scheme="weno5"` ([limits](../scalar-porous-guide.md#28-sharp-scalars-the-weno5-scheme)) |
+| `add_scalar(diffusivity, initial, expansion, reference, buoyancy)` | works, also with the finite-volume schemes `"fv"` and `"weno5"` ([limits](../scalar-porous-guide.md#28-sharp-scalars-the-finite-volume-schemes)) |
 | `set_drag`, `set_rotation` | work |
 | `add_scalar(..., background_gradient=, source=)`, `set_scalar_source`, `set_sponge` | work; arrays have shape `sim.shape` (the cells of the coarsest level), and finer cells interpolate them; functions are evaluated on every level |
 | `set_scalar(number)`, `set_scalar(array)`, `set_scalar(function)` | work; a function is evaluated on every level; the array has shape `sim.shape` (the cells of the coarsest level), and a fine cell takes the value of the coarse cell that holds it |
@@ -387,12 +384,13 @@ every block size; Poiseuille flow through interfaces along and across the
 flow, and with three levels, keeps the error at the uniform grid's level
 (≤ 3.4·10⁻⁴ of u_max vs 1.3·10⁻⁴); the start-up transient matches the series
 solution (≤ 3.1·10⁻⁴). The cylinder example (free-slip channel walls,
-blockage 1/6) with `--levels 2` (level 1 as fine as the uniform grid, over the
-cylinder and the whole wake) gives the same Strouhal number and wake amplitude
-as the uniform grid to the four printed digits (St 0.1918, amplitude 1.365 U),
-with 65 % of the cells; `--levels 4` resolves the cylinder 4 times
-finer (128 cells per diameter) and gives St 0.1931 (+0.7 %) and a 1.2 % smaller
-wake amplitude, with 123 % of the uniform grid's cells
+blockage 1/6) with `--steps 30000` and two levels (level 1 as fine as the
+uniform grid, over the cylinder and the whole wake) gives the Strouhal number
+and the wake amplitude of the uniform grid to 0.1 % (St 0.1919 against 0.1918,
+amplitude 1.367 U against 1.366 U), with 65 % of the cells; `--levels 4`
+resolves the cylinder 4 times finer (128 cells per diameter) and gives
+St 0.1932 (+0.7 %) and a 1.1 % smaller wake amplitude, with 125 % of the
+uniform grid's cells
 ([runs](../boundaries/cylinder_refined_runs.txt)). With the earlier no-slip
 channel walls St was 0.2219: their boundary layers raise the effective
 blockage. In 3D

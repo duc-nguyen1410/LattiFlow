@@ -86,6 +86,47 @@ Things to keep in mind when choosing parameters:
 
 Derivation from kinetic theory, Chapman–Enskog and units: [lbm-guide.md §1, §3, §5, §6](lbm-guide.md#1-from-kinetic-theory-to-the-lattice-boltzmann-equation).
 
+### 1.1 Corrected equilibrium of D3Q19 (`equilibrium="corrected"`)
+
+The Navier–Stokes equations need the moments of $f^{eq}$ up to the momentum flux
+$\sum_i c_{ia} c_{ib} f_i^{eq}$, and every lattice here has them. The fourth moments enter the
+error terms. For two axes $a \ne b$ and the third axis $g$, the equilibrium above gives on D3Q19
+
+$$
+\sum_i c_{ia}^2 c_{ib}^2 f_i^{eq} = \rho\left[\tfrac19 + \tfrac13(u_a^2 + u_b^2) - \tfrac16 u_g^2\right],
+$$
+
+while the Maxwell distribution gives $\rho(\tfrac13 + u_a^2)(\tfrac13 + u_b^2)$, with no term in
+$u_g$; D3Q27 has none either. In a shear flow $U(y)$ along $x$ the term couples a streak
+$u'(y, z)$ to the rolls $(v', w')$, which the Navier–Stokes equations do not do: the decay rate of
+streaks about plane Couette flow is then wrong on a coarse grid and depends on the frame of
+reference.
+
+`equilibrium="corrected"` (`Config::equilibrium = Equilibrium::Corrected`, off by default, D3Q19
+only) adds to $f_i^{eq}$
+
+| Population | Added |
+|---|---|
+| rest | $+\rho\,\mathbf{u}\cdot\mathbf{u}/6$ |
+| along axis $k$ (6) | $-\rho\,(\mathbf{u}\cdot\mathbf{u} - u_k^2)/12$ |
+| diagonal in the plane normal to axis $g$ (12) | $+\rho\,u_g^2/24$ |
+
+which removes the term in $u_g^2$ and changes neither the mass, the momentum, the momentum flux nor
+the third moments, so the equations that are solved stay the same. The same populations are used
+in the collision (BGK, TRT, MRT, HRR), the initial state and the pressure boundaries; in a porous
+zone the correction is divided by the porosity like the other terms in $u^2$.
+
+It is an option of the regular `Solver` on one device. Other lattices, grid refinement, MPI,
+two-phase flow and the adjoint and tangent functions raise an error. The second defect of D3Q19,
+$\sum_i c_{ix} c_{iy} c_{iz}^2 f_i = 0$ for every $f$ (the lattice has no velocity with three
+non-zero components), cannot be corrected through the equilibrium and stays. With MRT a part of the
+coupling of streaks and rolls also stays (2 % of it in the test): it comes from the relaxation
+rates, not from the equilibrium; BGK and TRT have none. Measured effect and
+limits: see the tests (`tests/test_equilibrium.cpp`, `python/tests/test_equilibrium.py`).
+
+**Code:** `feq()` and `feq_correction()` in `include/lattiflow/detail/equilibrium.hpp`; the
+lattice `D3Q19C` in `stencils.hpp`.
+
 ## 2. Velocity sets
 
 A set "DdQq" has q velocities in d dimensions. Each comes with weights $w_i$
@@ -1407,12 +1448,32 @@ makes $p^*$ large there: the discrete pressure terms then cancel less well,
 and a light region moving through a pressure gradient sees
 $\partial_t p^* = -\nabla\cdot\mathbf u \ne 0$. Two rules follow:
 
-- start from the hydrostatic pressure (`set_phase(phi, pressure)`); from
-  $p = 0$ the column sloshes in sound waves that the fluids hardly damp;
-- where one fluid surrounds the other, take its weight out: add the body force
-  $-\rho_{ref}\mathbf g$ (`set_body_force`), so gravity acts as
-  $(\rho - \rho_{ref})\mathbf g$ and $p \approx 0$ in that fluid (required for
-  periodic directions along gravity).
+- start from the pressure of the fluids at rest (`set_phase(phi, pressure)`);
+  from $p = 0$ the column sloshes in sound waves that the fluids hardly damp;
+- keep $p$ small at the interface: a constant added to $p$ changes nothing in
+  the equations, but the errors of the method grow with it. Two layers at rest
+  at a density ratio of 1000 keep a spurious velocity of 1.6·10⁻⁶ with $p = 0$
+  at the interface and of 4.5·10⁻⁵ with $p = 0$ at the bottom.
+
+A direction along gravity that is periodic has no wall to carry the weight:
+take it out with the body force $-\rho_{ref}\mathbf g$ (`set_body_force`), so
+that gravity acts as $(\rho - \rho_{ref})\mathbf g$.
+
+**Start pressure of `Simulation`.** `Simulation.set_phase` solves
+
+$$
+\nabla\cdot\Bigl(\frac{1}{\rho}\nabla p\Bigr) = \nabla\cdot\Bigl(\frac{\rho\mathbf g + \mu_\phi\nabla\phi}{\rho}\Bigr)
+$$
+
+with no flow through walls: with this $p$ the first acceleration of the fluid
+at rest has no divergence and sets off hardly any sound. It is the pressure
+that an incompressible fluid takes at once, with the jump of the surface
+tension in it. The constant is chosen such that $p$ is zero on average at the
+interface (weight $\phi(1-\phi)$). In the rising-bubble benchmark below the
+waves in the rise velocity are 4 to 8 times weaker than from the hydrostatic
+pressure of each column of cells, and at a density ratio of 1000 the first
+peak of that velocity comes out right (0.251, reference 0.250 to 0.252)
+instead of 0.29.
 
 **Validation** (`docs/multiphase/`, `python/tests/test_multiphase.py`):
 
@@ -1425,8 +1486,8 @@ $\partial_t p^* = -\nabla\cdot\mathbf u \ne 0$. Two rules follow:
 | Layered Poiseuille, ratio 1000, $\nu_A/\nu_B = 0.1$ ($\mu_A/\mu_B = 100$), $h = 32$ | as above | diffuse: 9.3 %, sharp: 40 % |
 | Rayleigh–Taylor, At = 0.5, $L = 128$, Re = 3000, $a_0 = 0.01L$ (`rayleigh_taylor.py`) | linear growth $n = \sqrt{\mathrm{At}\,gk + \nu^2k^4} - \nu k^2$ | −3.9 % ($L = 128$), −2.6 % ($L = 256$) |
 | Rayleigh–Taylor, At = 0.5, $L = 128$, $a_0 = 0.1L$, Re = 256 / 3000 | terminal bubble velocity $\sqrt{2\mathrm{At}\,g/((1+\mathrm{At})3k)}$ (Goncharov 2002, as quoted by Bian et al. 2020) | at $t^*$ = 2, 3, 4: 1.03, 0.98, 0.99 / 1.01, 1.00, 1.13 times |
-| Rising bubble, Hysing et al. (2009) case 1 (ratio 10, Re 35, Eo 10), $D$ = 64 / 100 cells (`rising_bubble.py`) | $V_{c,max}$ = 0.2417 at $t$ = 0.921, $y_c(3)$ = 1.0813 | 0.2487 at 0.81, 1.0758 / 0.2430 at 0.87, 1.0787 |
-| Rising bubble, Hysing case 2 (ratio 1000, $\nu_L = 10\nu_H$, Eo 125) | $V_{c,max}$ = 0.250–0.252 at 0.73, $y_c(3)$ = 1.125–1.138 | **not reproduced**: $y_c(3)$ = 0.82 ($D = 64$, $W = 4$), 0.93 ($D = 100$, $W = 5$), converging slowly |
+| Rising bubble, Hysing et al. (2009) case 1 (ratio 10, Re 35, Eo 10), $D$ = 64 / 128 / 256 cells ([`examples/rising_bubble.py`](examples/rising_bubble.md)) | $V_{c,max}$ = 0.2419 ± 0.0002 at $t$ = 0.921–0.932, $y_c(3)$ = 1.081 ± 0.001 | 0.2407 at 0.907, 1.0749 / 0.2410 at 0.914, 1.0786 / 0.2417 at 0.929, 1.0804 |
+| Rising bubble, Hysing case 2 (ratio 1000, $\nu_L = 10\nu_H$, Eo 125), the same grids | first peak of $V_c$ 0.250–0.252 at 0.73, second 0.239–0.244 at 1.98–2.07, $y_c(3)$ = 1.125–1.138 | 0.2516 at 0.707, 0.2252, 1.1067 / 0.2510 at 0.729, 0.2315, 1.1184 / 0.2499 at 0.714, 0.2352, 1.1279 |
 | Rising bubble, ratio 1000, periodic, $D = 100$, Bo 32.2 (case A1 of Begmohammadi et al. 2020; `bubble1000.py`) | stability | stable over 37 750 steps; centroid speed and mean bubble velocity agree to 5 %; bubble area kept to 0.2 % |
 | Rayleigh–Taylor at At = 0.9 / 0.98 / 0.998 (ratio 19 / 99 / 999), $L = 128$, Re = 256, MRT | stability | blow-up at $t^*$ = 2.8 / 2.3 / 2.2 (BGK at ratio 999: $t^*$ = 0.1); with $\sqrt{gL} = 0.04$ the spike approaches free fall, $\approx 0.1$ lattice speed at $t^* \approx 2.5$ |
 

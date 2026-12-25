@@ -50,7 +50,7 @@ std::unique_ptr<RefinedSolver> make_refined(const Config& cfg, Device device, in
 #endif
   }
   if (block_size == 32 || block_size == 64)
-    throw std::runtime_error("lattiflow: this build of Lattiflow has no block_size " +
+    throw std::runtime_error("lattiflow: this build of LattiFlow has no block_size " +
                              std::to_string(block_size) +
                              "; rebuild with -DLATTIFLOW_BLOCK_SIZES=\"16;32;64\" to use it");
   throw std::invalid_argument("lattiflow: block_size must be 16, 32 or 64 (got " +

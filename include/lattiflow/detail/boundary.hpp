@@ -104,18 +104,21 @@ struct NoGhost {
 //   wall_u(i, u) : the profile velocity u[0..2] of the boundary cell x - c_i
 //   nu3          : 3 nu = tau - 1/2 of this level (partial slip)
 //   lev          : 2^-L (the slip length in this level's cells is slip / lev)
+//   Stress       : whether the kernel has the stress of a free-slip face (stress_term). It makes
+//                  the step of every cell longer, so only the kernels with sources have it.
 // NoBcExtra: no such data, for passes that never meet these boundaries (the
 // adjoint rejects them); there slip walls bounce back and profiles are 0.
 struct NoBcExtra {};
-template <class Real, class FAt, class WallU>
+template <class Real, bool Stress, class FAt, class WallU>
 struct BcExtra {
+  static constexpr bool stress = Stress;
   FAt f_at;
   WallU wall_u;
   Real nu3, lev;
 };
-template <class Real, class FAt, class WallU>
-KOKKOS_FORCEINLINE_FUNCTION BcExtra<Real, FAt, WallU> make_bc_extra(FAt f_at, WallU wall_u,
-                                                                    Real nu3, Real lev) {
+template <class Real, bool Stress, class FAt, class WallU>
+KOKKOS_FORCEINLINE_FUNCTION BcExtra<Real, Stress, FAt, WallU> make_bc_extra(FAt f_at, WallU wall_u,
+                                                                            Real nu3, Real lev) {
   return {f_at, wall_u, nu3, lev};
 }
 
@@ -177,6 +180,13 @@ KOKKOS_FORCEINLINE_FUNCTION Real stress_term(int i, const TableView& table, cons
   }
   return Real(18) * Real(S::w(i)) * sum;
 }
+// v plus this stress, if the kernel has it.
+template <class S, class Extra, class Real, class TableView, class NbrId>
+KOKKOS_FORCEINLINE_FUNCTION Real with_stress(Real v, int i, const TableView& table,
+                                             const NbrId& nbr_id) {
+  if constexpr (Extra::stress) return v + stress_term<S, Real>(i, table, nbr_id);
+  else return v;
+}
 template <class S, class Real, class TableView, class NbrId, class OwnF, class Extra>
 KOKKOS_FORCEINLINE_FUNCTION Real slip_link(int i, const BcEntry<Real>& b, const TableView& table,
                                            const NbrId& nbr_id, const OwnF& own_f,
@@ -196,9 +206,9 @@ KOKKOS_FORCEINLINE_FUNCTION Real slip_link(int i, const BcEntry<Real>& b, const 
       const CellId id = nbr_id(kt);
       if (!is_boundary(id)) spec = Real(extra.f_at(kt, j));
       else if (table(id).type == kBcZeroGradient) spec = own_f(j);
-      else return b.slip < Real(0) ? bb + stress_term<S, Real>(i, table, nbr_id) : bb;
+      else return b.slip < Real(0) ? with_stress<S, Extra>(bb, i, table, nbr_id) : bb;
     }
-    if (b.slip < Real(0)) return spec + stress_term<S, Real>(i, table, nbr_id);  // free slip
+    if (b.slip < Real(0)) return with_stress<S, Extra>(spec, i, table, nbr_id);  // free slip
     const Real r = extra.nu3 / (extra.nu3 + b.slip / extra.lev);
     return r * bb + (Real(1) - r) * spec;
   }
@@ -290,7 +300,11 @@ KOKKOS_FORCEINLINE_FUNCTION Real anti_bounce_back(int i, Real f_opp, Real rho_w,
                                                   Real uz) {
   const Real cu = Real(S::cx(i)) * ux + Real(S::cy(i)) * uy + Real(S::cz(i)) * uz;
   const Real usq = ux * ux + uy * uy + uz * uz;
-  return -f_opp + Real(2) * Real(S::w(i)) * rho_w * (Real(1) + Real(4.5) * cu * cu - Real(1.5) * usq);
+  if constexpr (kCorrectedEquilibrium<S>)  // 2 w_i rho_w [...] is f_i^eq + f_opp(i)^eq
+    return -f_opp + Real(2) * Real(S::w(i)) * rho_w * (Real(1) + Real(4.5) * cu * cu - Real(1.5) * usq) +
+           Real(2) * rho_w * feq_correction<S, Real>(i, ux, uy, uz);
+  else
+    return -f_opp + Real(2) * Real(S::w(i)) * rho_w * (Real(1) + Real(4.5) * cu * cu - Real(1.5) * usq);
 }
 
 // Link fractions of one cell for interpolated bounce-back:

@@ -8,6 +8,9 @@ case 2 Vc,max1 = 0.250-0.252 at t = 0.73, yc(3) = 1.125-1.138.
 Bubble = cells with phi < 1/2; yc, Vc = mean height and vertical velocity over them.
 Gravity: "full" = rho g with the full hydrostatic start, "reduced" = (rho - rho1) g
 (body force +rho1 g) with its hydrostatic start.
+This script starts from the hydrostatic pressure of each column of cells, and case 2 comes out
+wrong with it (multiphase guide, section 6.4). examples/rising_bubble.py has the start pressure
+that reproduces both cases.
 Usage: python rising_bubble.py [case] [N] [T steps per unit] [device] [collision] [full|reduced] [rho2] [W] [M]"""
 import sys
 import time

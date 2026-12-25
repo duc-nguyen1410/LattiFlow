@@ -57,7 +57,7 @@ of the method, which the choice of the time step takes care of
 | wind stress on a free-slip face | `sim.set_boundary("z+", "free_slip", stress=(tx, ty))` | force on the fluid per area |
 | drag $-r_x u_x,\ -r_y u_y$ | `sim.set_drag((rx, ry))` | one rate per component |
 | force of a strong magnetic field along $y$ (2D) | `sim.set_drag((Q * nu, 0))` | Chandrasekhar number $Q$ |
-| background flow $\mathbf{U}(\mathbf{x})$, kept against viscosity | `Simulation(..., background_velocity=...)` | a function of position |
+| background flow $\mathbf{U}(\mathbf{x})$, kept against viscosity | `Simulation(..., background_velocity=...)`; walls that move with it: `sim.set_boundary(face, "wall", total=False)` | a function of position |
 | sponge $-\sigma\,(\mathbf{u} - \mathbf{u}_t)$ | `sim.set_sponge(rate, velocity=ut)` | $\sigma(\mathbf{x})$ from `sim.sponge_ramp(...)` |
 
 ## Terms of a scalar equation
@@ -181,8 +181,8 @@ print(f"highest temperature {sim['T'].max():.3f}; without flow q / (8 kappa) = {
 |---|---|---|
 | Flow, scalars and every term on this page, bodies at rest | yes | yes, except the Stokes drift and the wind stress |
 | [Moving and spring-mounted bodies](bodies.md) | yes | yes |
-| [Porous media](porous-media.md) | not yet | yes |
-| [Two-phase flow](two-phase.md) | not yet | not yet |
+| [Porous media](porous-media.md) | yes | yes |
+| [Two-phase flow](two-phase.md) | yes | not yet |
 | [Optimization (adjoint)](../workflows/adjoint-usage.md) | not yet | not yet |
 | [Steady states and stability](../workflows/ecs-usage.md) | not yet | yes |
 

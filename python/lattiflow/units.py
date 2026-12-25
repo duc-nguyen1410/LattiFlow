@@ -17,13 +17,14 @@ This module puts a front end over it::
   checks the lattice velocity and the relaxation time.
 - :class:`Simulation` builds a :class:`Solver` and wraps, in physical
   units: the boundaries on the faces of the box, body forces, the initial
-  velocity, resting, moving and spring-mounted bodies, scalars, ``run`` and
-  the velocity, pressure, density, scalar and force getters.
+  velocity, resting, moving and spring-mounted bodies, porous zones, two
+  fluids that do not mix, scalars, ``run`` and the velocity, pressure,
+  density, scalar, phase and force getters.
 
 A refined grid is the same set-up plus ``refine=[(lower, upper, level), ...]``
 (boxes in metres).
 
-Not covered: two-phase flow, porous zones, the adjoint and exact coherent structures.
+Not covered: the adjoint and exact coherent structures.
 Reach them through ``Simulation.solver``, the ordinary
 :class:`Solver`, in lattice units; ``Simulation.units`` converts the values.
 Guide: docs/units-guide.md; derivation: docs/lbm-guide.md section 6.
@@ -37,7 +38,8 @@ import warnings as _warnings
 
 import numpy as _np
 
-from . import _OPEN_KINDS, _SCALAR_BCS, Solver, _copied, _rotation_vector
+from . import (_OPEN_KINDS, _SCALAR_BCS, Solver, _copied, _drop_timed, _reset_timed, _rotation_vector,
+               _set_timed)
 
 __all__ = ["Units", "Simulation", "UnitsWarning"]
 
@@ -60,6 +62,10 @@ _QUANTITIES = {
 
 # names of the flow fields in Simulation.__getitem__, and the methods that return them
 _FIELDS = {"u": "velocity", "p": "pressure", "rho": "density"}
+
+_USE_GRAVITY = ("with two fluids (add_phase_field) a uniform body force is the same per volume in both: "
+                "for an acceleration, which acts as density * acceleration in each fluid, use "
+                "set_gravity; for a force per volume use set_body_force(pressure_gradient=...)")
 
 
 class UnitsWarning(UserWarning):
@@ -220,7 +226,7 @@ class Units:
         walls move, accuracy falls): :class:`UnitsWarning`.
         """
         if self.velocity is not None:
-            u = abs(self.lattice_velocity)
+            u = abs(self.lattice_velocity) * (1 - 1e-12)  # a limit itself passes, also when rounded up
             if u > self.U_MAX:
                 raise ValueError(
                     f"lattice velocity {u:.3g} is above {self.U_MAX} (Mach {u * 3 ** 0.5:.2f}): "
@@ -276,6 +282,63 @@ def _interpolate(values, pts):
             w = w * (f if c else 1 - f)
         out = out + w * values[tuple(i + c for i, c in zip(low, corner))]
     return out
+
+
+# ---- start pressure of two fluids -----------------------------------------------
+def _open_faces(fluid, periodic):
+    """Per axis: whether fluid can go from each cell to the next one."""
+    faces = []
+    for a, per in enumerate(periodic):
+        f = fluid & _np.roll(fluid, -1, a)
+        if not per:
+            f[(slice(None),) * a + (-1,)] = False
+        faces.append(f)
+    return faces
+
+
+def _net_outflow(flux):
+    """Sum of what leaves each cell; ``flux[a]``: from each cell to the next one along axis a."""
+    return sum(f - _np.roll(f, 1, a) for a, f in enumerate(flux))
+
+
+def _balancing_pressure(rho, force, faces, periodic):
+    """Pressure p that makes ``(force - grad p) / rho``, the first acceleration of a fluid
+    at rest, free of divergence, with no flow through the closed ``faces``. ``force[a]``
+    (per volume) lies on the faces towards the next cell along axis a.
+
+    Conjugate gradients. The preconditioner scales with sqrt(rho) on both sides of the
+    equation for a constant density, which is solved by FFT: 7 to 35 steps at density
+    ratios from 10 to 1000, against hundreds without the scaling."""
+    axes = tuple(range(rho.ndim))
+    mobility = [f * 2 / (rho + _np.roll(rho, -1, a)) for a, f in enumerate(faces)]
+    root = _np.sqrt(rho)
+    # an axis that is not periodic: mirror the field, then nothing flows through its ends
+    size = [n if per else 2 * n for n, per in zip(rho.shape, periodic)]
+    k = sum(_np.meshgrid(*[2 - 2 * _np.cos(2 * _np.pi * _np.arange(n // 2 + 1 if a == axes[-1] else n) / n)
+                           for a, n in enumerate(size)], indexing="ij", sparse=True))
+    k.flat[0] = k.flat[1]  # the mean of p is free
+
+    def precondition(r):
+        r = root * r
+        for a, per in enumerate(periodic):
+            if not per:
+                r = _np.concatenate([r, _np.flip(r, a)], a)
+        r = _np.fft.irfftn(_np.fft.rfftn(r) / k, s=size, axes=axes)
+        return root * r[tuple(map(slice, rho.shape))]
+
+    p, d, rz = _np.zeros_like(rho), 0.0, 1.0
+    r = -_net_outflow([m * f for m, f in zip(mobility, force)])
+    stop = 1e-4 * _np.linalg.norm(r)
+    for _ in range(200):
+        if _np.linalg.norm(r) <= stop:
+            break
+        z = precondition(r)
+        rz, before = (r * z).sum(), rz
+        d = z + rz / before * d
+        q = -_net_outflow([m * (_np.roll(d, -1, a) - d) for a, m in enumerate(mobility)])
+        step = rz / (d * q).sum()
+        p, r = p + step * d, r - step * q
+    return p
 
 
 class Simulation:
@@ -351,7 +414,8 @@ class Simulation:
     **solver_options
         Passed to :class:`Solver` unchanged: ``device``, ``precision``,
         ``lattice``, ``collision``, ``trt_lambda``, ``smagorinsky``,
-        ``hrr_sigma``; with ``refine`` also ``block_size``.
+        ``hrr_sigma``, ``equilibrium`` ("corrected": D3Q19 on a regular grid);
+        with ``refine`` also ``block_size``.
 
     Attributes
     ----------
@@ -442,8 +506,13 @@ class Simulation:
         self._inner = tuple(slice(o, o + s) for s, o in zip(self.shape, self.origin))
         self._faces = {}       # face -> (boundary id, kind) where set_boundary was called
         self._bodies = False
+        self._zones = False    # add_geometry made a porous zone
+        self._acceleration = False    # the uniform body force was given as an acceleration
+        self._fluids = None    # add_phase_field: its arguments in SI units
+        self._phase_rest = False  # the start pressure of set_phase holds the fluids up
         self._profiled = set()  # faces that were an inlet with a profile
         self._stressed = set()  # faces with a wind stress that take the edges from the walls
+        self._slips = set()    # free-slip faces without wind stress: they leave edges to open faces
         self._springs = []     # bodies on a spring
         self._buoyancy = None      # the first buoyancy= vector of add_scalar
         self._background = {}      # scalar index -> background_gradient of add_scalar
@@ -544,7 +613,7 @@ class Simulation:
         if k < 1:
             raise ValueError(f"every must be at least half a time step ({self.units.dt:.6g} s), "
                              f"got {every!r}")
-        self.solver._timed[name] = [k, update, None]
+        _set_timed(self.solver, name, k, update)
 
     def _set_timed_force(self, name, every, update):
         """:meth:`_set_timed` for a force. The stored state holds half the
@@ -553,7 +622,7 @@ class Simulation:
         self._set_timed(name, every, update)
 
         def change(solver):
-            if solver.time_step > 0:
+            if solver.time_step > 0 or self._fluids is not None:  # two fluids start from rest
                 update(solver.time_step, 0)
                 return
             rho, u = solver.density(), solver.velocity()
@@ -572,9 +641,7 @@ class Simulation:
     def _restart_timed(self):
         """Terms that depend on time at t = 0, before the state is set anew."""
         if self.solver.time_step > 0:
-            for term in self.solver._timed.values():
-                term[1](0, 0)
-                term[2] = None
+            _reset_timed(self.solver)
             for id in self._springs:  # the time of body_history() starts again too
                 self.solver.body_history(id, True)
 
@@ -593,6 +660,19 @@ class Simulation:
             for step in (-h, h):
                 lap = lap + self._flow(*(q + step * (a == axis) for a, q in enumerate(pts)))
         return -self.units.viscosity / h**2 * lap
+
+    def _background_on_face(self, face):
+        """The background velocity (m/s) on a face of the box, where it must be uniform."""
+        axis, side = self._face(face)
+        dx = self.units.dx
+        pts = _np.meshgrid(*(_np.array([lo + (n * dx if side else 0.0)]) if a == axis
+                             else lo + (_np.arange(n) + 0.5) * dx
+                             for a, (n, lo) in enumerate(zip(self.shape, self.lower))), indexing="ij")
+        u = _np.asarray(self._flow(*pts)).reshape(self.dim, -1)
+        if _np.ptp(u, axis=1).max() > 1e-9 * self.units.velocity:
+            raise ValueError(f"background_velocity varies along the face {face}: a wall with "
+                             "total=False needs the same velocity all over the face")
+        return u[:, 0]
 
     def _centres(self):
         """Positions (m) of the cells of the solver's (level-0) grid, boundary layers included."""
@@ -729,6 +809,13 @@ class Simulation:
             if line.endswith(":"):
                 continue
             text += line
+        if self._fluids is not None:
+            f, dx = self._fluids, self.units.dx
+            text += "\n  two fluids: " + ", ".join(
+                f"{name} {rho:g} kg/m^3 and {nu:g} m^2/s (tau {self._fluid_tau(nu):.4g})"
+                for name, rho, nu in zip(("light", "heavy"), f["density"], f["viscosity"]))
+            text += (f"; surface tension {f['surface_tension']:g} N/m; interface {f['width']:g} m "
+                     f"wide ({f['width'] / dx:g} cells), mobility {f['mobility']:g} m^2/s")
         return text
 
     def __str__(self) -> str:
@@ -789,11 +876,14 @@ class Simulation:
     def _paint(self):
         """Mark the boundary layers: open faces first, so walls own the edges,
         and faces with a wind stress last: a link from an edge cell of a wall
-        would lack its half of the stress, and the mass would drift."""
+        would lack its half of the stress, and the mass would drift. A
+        free-slip face without wind leaves inlets and outlets their cells: its
+        own link from there would bounce back, as at a wall at rest."""
         if self._refined:
             self._paint_refined()
             return
         ids = _np.zeros(self.solver.shape, dtype=_np.uint8)
+        opened = [id for id, kind in self._faces.values() if kind in _OPEN_KINDS]
         for open_pass in (True, False):
             for face in sorted(_FACES[: 2 * self.dim], key=lambda f: f in self._stressed):
                 if self.periodic["xyz".index(face[0])]:
@@ -801,7 +891,8 @@ class Simulation:
                 id, kind = self._faces.get(face, (self._wall, "wall"))
                 if (kind in _OPEN_KINDS) == open_pass:
                     axis, index = self._face(face)
-                    ids[(slice(None),) * axis + (index,)] = id
+                    layer = ids[(slice(None),) * axis + (index,)]
+                    layer[~_np.isin(layer, opened if face in self._slips else [])] = id
         self.solver.geometry = ids
 
     def _paint_refined(self):
@@ -809,6 +900,7 @@ class Simulation:
         any level (level-0 units): all that lies outside a face of the
         domain belongs to that face."""
         marks = []
+        opened = [id for id, kind in self._faces.values() if kind in _OPEN_KINDS]
         for open_pass in (True, False):
             for face in _FACES[: 2 * self.dim]:
                 axis = "xyz".index(face[0])
@@ -816,14 +908,15 @@ class Simulation:
                     continue
                 id, kind = self._faces.get(face, (self._wall, "wall"))
                 if (kind in _OPEN_KINDS) == open_pass:
-                    marks.append((axis, face[1] == "-", id))
+                    marks.append((axis, face[1] == "-", id, opened if face in self._slips else []))
         lower = self.origin
         upper = tuple(o + n for o, n in zip(self.origin, self.shape))
 
         def ids(*points):
             out = _np.zeros(points[0].shape, dtype=_np.uint8)
-            for axis, below, id in marks:
-                out[points[axis] < lower[axis] if below else points[axis] > upper[axis]] = id
+            for axis, below, id, keep in marks:
+                outside = points[axis] < lower[axis] if below else points[axis] > upper[axis]
+                out[outside & ~_np.isin(out, keep)] = id
             return out
 
         self.solver.geometry = ids
@@ -831,7 +924,7 @@ class Simulation:
     def set_boundary(self, face: str, kind: str = "wall", velocity=None,
                      pressure: float = 0.0, slip_length: float = 0.0,
                      scalar=None, scalar_bc="auto", scalar_transfer=None,
-                     every: float | None = None, stress=None) -> int:
+                     every: float | None = None, stress=None, total: bool = True) -> int:
         """Set what one face of the box does; returns the boundary id.
 
         ``velocity``, ``pressure`` and the values in ``scalar`` can be
@@ -839,11 +932,18 @@ class Simulation:
         ``velocity=lambda t: (U * np.cos(omega * t), 0.0)``, a wall whose
         temperature changes ``scalar={"T": lambda t: 1.0 + 0.1 * np.sin(omega * t)}``.
 
-        Where two faces meet, walls and free-slip faces take the edge cells
-        of inlets and outlets; between these two the later axis has them, or
-        the free-slip face if it has a ``stress``.
+        Where two faces meet, a wall (also with partial slip) has the edge
+        cells that it shares with an inlet or outlet, and an inlet or outlet
+        those that it shares with a free-slip face: a uniform stream between
+        free-slip faces then stays uniform. A free-slip face with a
+        ``stress`` has all its edge cells. Otherwise the later axis has them.
+
         Call before :meth:`add_geometry`. Calling again for the same face sets
-        it anew (arguments left out return to their defaults).
+        it anew (arguments left out return to their defaults), also between
+        two runs. On a refined grid that is an error after the first step if
+        boundary cells would change: an inlet or outlet in place of a wall or
+        a free-slip face, or one of these two in place of the other beside an
+        inlet or outlet.
 
         With :meth:`set_stokes_drift` the faces of the vertical axis must be
         "wall" or "free_slip": the wall then moves with ``velocity`` plus the
@@ -922,6 +1022,10 @@ class Simulation:
             gives the fluid this momentum with the populations that it
             reflects (docs/source-sponge-guide.md section 8). Not on a refined
             grid.
+        total : bool
+            False (only a wall of a simulation with ``background_velocity``):
+            the wall moves with the background velocity (below). Default True:
+            ``velocity`` is the whole velocity of the wall.
 
         Conversion of "flux" and "robin": the solver adds the lattice flux
         ``q_l`` to a cell next to the face in every step, per face of the
@@ -930,6 +1034,14 @@ class Simulation:
         rises by ``q dt / dx``. So ``q_l = q dt / dx``, the conversion of a
         velocity. The scalar itself is not rescaled, so the same holds for
         the transfer coefficient: ``h_l = h dt / dx``.
+
+        ``total=False`` (a wall of a simulation with ``background_velocity``):
+        the wall moves with the background velocity on that face, so the
+        fluctuation ``velocity(total=False)`` is zero on it; a constant
+        ``velocity`` comes on top. This is the wall of the equations written
+        for the fluctuation about a base flow (plane Couette flow: the linear
+        profile as ``background_velocity`` and both walls with
+        ``total=False``). The background must be the same all over the face.
         """
         axis, _ = self._face(face)
         # the values of this call: functions of time and set_stokes_drift give them again
@@ -954,6 +1066,14 @@ class Simulation:
         if self._drift is not None and face[0] == "z" and not slip and kind.lower() != "wall":
             raise ValueError(f"with a Stokes drift (set_stokes_drift) the faces of the vertical "
                              f"axis must be 'wall' or 'free_slip', got '{kind}'")
+        if not total:
+            if self._flow is None:
+                raise ValueError("total=False needs background_velocity in the constructor")
+            if kind.lower() != "wall" or callable(velocity):
+                raise ValueError("total=False is for a wall (kind 'wall') with a constant "
+                                 f"velocity or none, got kind {kind!r}")
+            velocity = self._background_on_face(face) + (0.0 if velocity is None else
+                                                         _np.asarray(velocity, dtype=_np.float64))
         if any(isinstance(a, dict) for a in (scalar, scalar_bc, scalar_transfer)):
             if not isinstance(scalar, (dict, type(None))):
                 raise ValueError("with scalar_bc or scalar_transfer by name, give scalar by name "
@@ -1007,11 +1127,18 @@ class Simulation:
 
         id, old = self._faces.get(face, (None, "wall"))
         edges = stress is not None and axis < self.dim - 1  # the last axis has its edges anyway
+        leaves = slip and stress is None                # its edges to inlets and outlets
         paint = (id is None or (old in _OPEN_KINDS) != (kind.lower() in _OPEN_KINDS)
-                 or edges != (face in self._stressed))
+                 or edges != (face in self._stressed)
+                 or leaves != (face in self._slips) and any(
+                     k in _OPEN_KINDS and f[0] != face[0] for f, (_, k) in self._faces.items()))
         if paint and self._refined and (self.solver._started or self.solver.time_step > 0):
-            raise RuntimeError("on a refined grid a face cannot change between an inlet or outlet "
-                               "and a wall after the run has started")
+            raise RuntimeError("on a refined grid the boundary cells are marked before the first "
+                               f"step, and making face {face} '{kind}' now would mark some of "
+                               "them anew: set the faces before the first step")
+        if paint and (self._zones or not self._refined and (self.solver.geometry >= 128).any()):
+            raise RuntimeError("set the boundaries before adding porous zones (setting the "
+                               "boundary cells removes the zones)")
         args = arguments(self.solver.time_step * u.dt)
         if callable(args["velocity"]):
             self._profiled.add(face)
@@ -1027,6 +1154,7 @@ class Simulation:
         self._faces[face] = (id, kind.lower())
         self._face_args[face] = arguments
         (self._stressed.add if edges else self._stressed.discard)(face)
+        (self._slips.add if leaves else self._slips.discard)(face)
         if paint:  # who owns the edges changed
             self._paint()
         return id
@@ -1116,6 +1244,9 @@ class Simulation:
             raise ValueError("give exactly one of acceleration (m/s^2) or pressure_gradient (Pa/m)")
         value, kind = ((acceleration, "acceleration") if acceleration is not None
                        else (pressure_gradient, "force_density"))
+        if kind == "acceleration" and self._fluids is not None:
+            raise ValueError(_USE_GRAVITY)
+        self._acceleration = kind == "acceleration" and (callable(value) or bool(_np.any(value)))
         if callable(value):
             def update(step, k):
                 self.solver.body_force = self.units.to_lattice(value(self._force_time(step, k)), kind)
@@ -1135,7 +1266,7 @@ class Simulation:
         """The term ``name`` no longer depends on time."""
         if every is not None:
             raise ValueError("every= is for a function of the time t")
-        self.solver._timed.pop(name, None)
+        _drop_timed(self.solver, name)
 
     def set_body_force_field(self, acceleration=None, pressure_gradient=None,
                              every: float | None = None) -> None:
@@ -1228,8 +1359,10 @@ class Simulation:
         return force
 
     def set_gravity(self, gravity) -> None:
-        """Set ``gravity``, the vector (m/s²) for the buoyancy of scalars, e.g.
-        ``(0, -9.81)``. It acts only through ``expansion`` in
+        """Set ``gravity``, a vector (m/s²), e.g. ``(0, -9.81)``. With two
+        fluids (:meth:`add_phase_field`) it is the weight of each fluid, the
+        force ``density * gravity`` with the density of the cell. Otherwise it
+        is for the buoyancy of scalars and acts only through ``expansion`` in
         :meth:`add_scalar`; a uniform force on all the fluid is
         :meth:`set_body_force`."""
         if self._buoyancy is not None:
@@ -1238,6 +1371,211 @@ class Simulation:
                              "either that or set_gravity with expansion=, not both")
         self._gravity_set = True
         self.solver.gravity = self.units.to_lattice(gravity, "acceleration")
+        if self._phase_rest and self.solver.time_step == 0:  # the start pressure of set_phase
+            self._put_phase(self.solver.phase())
+
+    # ---- two fluids --------------------------------------------------------------
+    def add_phase_field(self, density, surface_tension: float, viscosity=None,
+                        width: float | None = None, mobility: float | None = None) -> None:
+        """Two fluids that do not mix, a light and a heavy one, with a surface
+        tension between them, e.g. bubbles, drops or layers. Call it after
+        :meth:`set_boundary`, then :meth:`set_gravity` and :meth:`set_phase`,
+        which puts the fluids in place::
+
+            sim = lf.Simulation((0.02, 0.04), ref_length=5e-3, cells=40, ref_velocity=0.1,
+                                viscosity=1e-5, periodic=(True, False))
+            sim.add_phase_field(density=(900, 1000), viscosity=(5e-5, 1e-5), surface_tension=0.03)
+            sim.set_gravity((0, -9.81))
+            sim.set_phase(distance=lambda x, y: np.hypot(x - 0.01, y - 0.01) - 2.5e-3)  # a drop of oil
+            sim.run(time=0.2)
+            phi, u = sim.phase(), sim.velocity()
+
+        The phase ``phi`` is 0 in the light fluid and 1 in the heavy one and
+        changes smoothly across the interface, over a few cells
+        (docs/multiphase-guide.md). Density and dynamic viscosity follow it.
+
+        Parameters
+        ----------
+        density : sequence of 2 floats
+            Densities (light, heavy) in kg/m³. The ``density`` of the
+            constructor is then only a scale and does not change the results.
+        surface_tension : float
+            Surface tension (N/m).
+        viscosity : float or sequence of 2 floats, optional
+            Kinematic viscosities (light, heavy) in m²/s, or one number for
+            both. Default: the ``viscosity`` of the constructor for both.
+        width : float, optional
+            Width of the interface (m), default 4 cells. Bubbles and drops
+            should be at least 10 times as large.
+        mobility : float, optional
+            Coefficient (m²/s) that keeps the profile of the interface sharp;
+            a numerical parameter. Default: 0.02 cells² per time step.
+
+        Notes
+        -----
+        A time step that is too long for the surface tension, or a viscosity
+        too small for the density ratio, gives a :class:`UnitsWarning`. Walls
+        (resting or moving) meet the interface at 90 degrees. A second call
+        changes the parameters and keeps the state. On a uniform grid only,
+        and not with scalars, porous zones, bodies other than
+        method="staircase", pressure or outflow boundaries, a sponge or a
+        large-eddy model.
+        """
+        if self._refined:
+            raise NotImplementedError("two fluids (add_phase_field) are not available on a "
+                                      "refined grid yet")
+        if self._flow is not None:
+            raise NotImplementedError("two fluids (add_phase_field) start from rest: they cannot "
+                                      "be used with background_velocity yet")
+        if self._acceleration:
+            raise ValueError(_USE_GRAVITY)
+        u, dx = self.units, self.units.dx
+        rho = _np.atleast_1d(_np.asarray(density, dtype=_np.float64))
+        if rho.shape != (2,) or not 0 < rho[0] <= rho[1]:
+            raise ValueError("density must be the densities of the two fluids (kg/m^3), the "
+                             f"light fluid first, got {density!r}")
+        nu = _np.atleast_1d(_np.asarray(u.viscosity if viscosity is None else viscosity,
+                                        dtype=_np.float64))
+        if nu.shape not in ((1,), (2,)) or not (nu > 0).all():
+            raise ValueError("viscosity must be the kinematic viscosities of the two fluids "
+                             f"(m^2/s), the light fluid first, or one number, got {viscosity!r}")
+        nu = _np.broadcast_to(nu, (2,))
+        width = 4 * dx if width is None else float(width)
+        mobility = 0.02 * dx**2 / u.dt if mobility is None else float(mobility)
+        self.solver.add_phase_field(
+            *u.to_lattice(rho, "density"), *u.to_lattice(nu, "viscosity"),
+            sigma=u.to_lattice(surface_tension, "force_per_length"), width=width / dx,
+            mobility=u.to_lattice(mobility, "viscosity"))
+        self._fluids = dict(density=tuple(rho.tolist()), viscosity=tuple(nu.tolist()),
+                            surface_tension=float(surface_tension), width=width, mobility=mobility)
+        self._check_fluids()
+
+    def _check_fluids(self):
+        """Warn about a time step or a viscosity that the two-phase solver does not hold
+        (docs/multiphase-guide.md section 6.6)."""
+        u, f = self.units, self._fluids
+        # a capillary wave of two cells must not travel half a cell in a time step
+        limit = _math.sqrt(sum(f["density"]) * u.dx**3 / (4 * _math.pi * f["surface_tension"])) \
+            if f["surface_tension"] else _math.inf
+        if u.dt > 0.7 * limit:
+            _warnings.warn(
+                f"the time step {u.dt:.3g} s is long for this surface tension: the capillary limit "
+                f"is {limit:.3g} s and the run can blow up near it. Use "
+                f"lattice_velocity={0.5 * u.lattice_velocity * limit / u.dt:.2g} or less.",
+                UnitsWarning, stacklevel=3)
+        nu, ratio = float(u.to_lattice(min(f["viscosity"]), "viscosity")), f["density"][1] / f["density"][0]
+        if self.solver.collision == "bgk" and ratio > 10 and nu < 0.03:
+            _warnings.warn(
+                f"collision='bgk' is unstable at a density ratio of {ratio:.3g} with a viscosity of "
+                f"{nu:.2g} in lattice units (it needs about 0.03): use collision='trt' or 'mrt', or more "
+                f"cells or a higher lattice_velocity.", UnitsWarning, stacklevel=3)
+        for v in set(f["viscosity"]) - {u.viscosity}:
+            Units(u.dx, u.dt, u.rho0, viscosity=v)  # warns about its relaxation time
+
+    def _fluid_tau(self, viscosity):
+        return 0.5 + float(self.units.to_lattice(viscosity, "viscosity")) / _CS2
+
+    def set_phase(self, phi=None, distance=None, pressure=None) -> None:
+        """Put the two fluids of :meth:`add_phase_field` in place, at rest, and
+        set the time to 0. Give ``distance`` or ``phi``, as a function of the
+        position (m), given arrays, or an array of shape ``shape``.
+
+        Parameters
+        ----------
+        phi : function or array, optional
+            The phase: 0 in the light fluid, 1 in the heavy one.
+        distance : function or array, optional
+            Distance to the interface (m), positive in the heavy fluid and
+            negative in the light one, e.g.
+            ``lambda x, y: np.hypot(x - xc, y - yc) - R`` for a bubble of the
+            light fluid, or ``lambda x, y: y - h`` for the heavy fluid above
+            the height h. It sets the smooth profile of the interface,
+            ``phi = 1/2 + 1/2 tanh(2 distance / width)``.
+        pressure : float, function or array, optional
+            Start pressure (Pa). Default: the pressure that the fluids at rest
+            take at once under gravity (:meth:`set_gravity`) and surface
+            tension, zero on average at the interface. From any other pressure
+            the run starts with sound waves, which the fluids hardly damp. The
+            error of the method grows with the size of the pressure at the
+            interface; at a density ratio of 1000 a large one can make a run
+            blow up.
+        """
+        if self._fluids is None:
+            raise RuntimeError("set_phase: call add_phase_field first")
+        if (phi is None) == (distance is None):
+            raise TypeError("set_phase needs one of phi (0 in the light fluid, 1 in the heavy one) "
+                            "and distance (m, positive in the heavy fluid)")
+        if distance is not None:
+            phi = 0.5 + 0.5 * _np.tanh(2 * self._on_fluid_cells(distance, "distance")
+                                       / self._fluids["width"])
+        else:
+            phi = self._on_fluid_cells(phi, "phi")
+            if not (phi.min() > -0.1 and phi.max() < 1.1):
+                raise ValueError(f"phi goes from 0 (light fluid) to 1 (heavy fluid), got values from "
+                                 f"{phi.min():.3g} to {phi.max():.3g}; a distance is distance=")
+        self._restart_timed()
+        self._phase_rest = pressure is None
+        self._put_phase(phi, None if pressure is None else self.units.to_lattice(
+            self._on_fluid_cells(pressure, "pressure"), "pressure"))
+
+    def _on_fluid_cells(self, value, what):
+        """A number, an array on the fluid cells or a function of the position (m)
+        as an array on the solver's grid."""
+        if callable(value):
+            value = value(*_np.meshgrid(*self.coordinates(), indexing="ij"))
+        if _np.ndim(value) == 0:
+            value = _np.full(self.shape, float(value))
+        return self._pad(value, what)
+
+    def _put_phase(self, phi, pressure=None):
+        """Give the solver ``phi`` and the start pressure (lattice units, both on its
+        grid); without one, that of the fluids at rest."""
+        if pressure is None:
+            pressure = self._pad(self._rest_pressure(phi[self._inner]), "pressure")
+        self.solver.set_phase(phi, pressure)
+
+    def _rest_pressure(self, phi):
+        """The pressure (lattice units, fluid cells) that the two fluids at rest take at
+        once under gravity and surface tension, zero on average at the interface."""
+        to, f = self.units.to_lattice, self._fluids
+        light, heavy = to(f["density"], "density")
+        rho = light + phi * (heavy - light)
+        sigma, width = to(f["surface_tension"], "force_per_length"), f["width"] / self.units.dx
+        faces = _open_faces(self.solver.geometry[self._inner] == 0, self.periodic)
+        step = [open_ * (_np.roll(phi, -1, a) - phi) for a, open_ in enumerate(faces)]
+        # surface tension: mu grad(phi), mu the chemical potential (docs/methods.md section 18)
+        mu = (48 * sigma / width * phi * (phi - 1) * (phi - 0.5)
+              - 1.5 * sigma * width * _net_outflow(step))
+        force = [g * (rho + _np.roll(rho, -1, a)) / 2 + (mu + _np.roll(mu, -1, a)) / 2 * step[a]
+                 for a, g in enumerate(self.solver.gravity[: self.dim])]
+        p = _balancing_pressure(rho, force, faces, self.periodic)
+        weight = phi * (1 - phi)
+        return p - (weight * p).sum() / weight.sum() if weight.sum() > 0 else p
+
+    def phase(self) -> _np.ndarray:
+        """The phase of :meth:`add_phase_field`, shape ``shape``: 0 in the light
+        fluid, 1 in the heavy one, 1/2 at the interface. Also ``sim["phi"]``."""
+        return self.solver.phase()[self._inner]
+
+    def set_reference_state(self, remove: bool = False) -> None:
+        """Take the current state (flow and scalars) as the reference state:
+        from now on the state that ``lattiflow.ecs`` works on
+        (``solver.populations()``, ``ecs.FlowMap.state()``) is the difference
+        from it, the fluctuation about a base flow, and the base flow is
+        exactly the state 0 (:meth:`Solver.set_reference` has the details).
+        The current state must be the steady base flow: bring the simulation
+        to it first (plane Couette flow: the moving walls, then a run or
+        ``ecs.newton`` until it no longer changes), call this, then make the
+        ``ecs.FlowMap``. Call it again after a change of the viscosity, a
+        force or a boundary. :meth:`velocity`, :meth:`pressure` and all other
+        results stay those of the total flow. ``remove=True`` removes the
+        reference. Not on a refined grid."""
+        if self._refined:
+            raise NotImplementedError("a reference state is not available on a refined grid yet")
+        self.solver.set_reference(None)
+        if not remove:
+            for field in range(-1, self.solver.num_scalars):
+                self.solver.set_reference(self.solver.populations(field), field)
 
     def set_velocity(self, velocity, total: bool = True) -> None:
         """Initial velocity (m/s) at the reference density: one vector for
@@ -1245,13 +1583,22 @@ class Simulation:
         the level-0 cells, as ``coordinates(level=0)``: finer cells take the
         value of the level-0 cell that holds them), or a function
         ``f(x, y[, z])`` of position (m) that returns the ``dim`` components,
-        evaluated on every level. ``total=False``: ``velocity`` (a vector or
-        a function) comes on top of ``background_velocity``."""
+        evaluated on every level. ``total=False``: ``velocity`` (a vector, a
+        function or, on a uniform grid, an array) comes on top of
+        ``background_velocity``."""
+        if self._fluids is not None:
+            raise NotImplementedError("two fluids (add_phase_field) start from rest: an initial "
+                                      "velocity is not available yet")
         if not total:
             if self._flow is None:
                 raise ValueError("total=False needs background_velocity in the constructor")
+            if (not callable(velocity) and not self._refined
+                    and _np.shape(velocity) == (self.dim, *self.shape)):
+                self.set_velocity(_np.asarray(velocity) + self._background_on_cells())
+                return
             if not callable(velocity) and _np.shape(velocity) != (self.dim,):
-                raise ValueError("with total=False give a vector or a function of position")
+                raise ValueError("with total=False give a vector, a function of position or, on "
+                                 "a uniform grid, an array of shape (dim, *shape)")
             add = self._vector_function(velocity if callable(velocity) else lambda *pts: velocity,
                                         "velocity")
             self.set_velocity(lambda *pts: self._flow(*pts) + add(*pts))
@@ -1272,10 +1619,14 @@ class Simulation:
         self.solver.set_fields(1.0, full)
 
     def add_geometry(self, shape, scale: float = 1.0, offset=0.0, method: str = "auto",
-                     velocity=None, angular_velocity=None, spring=None) -> int:
+                     velocity=None, angular_velocity=None, spring=None,
+                     porosity: float | None = None, permeability: float | None = None,
+                     forchheimer: float | None = None) -> int:
         """Add a solid body and return its id (for :meth:`force`). It rests,
         moves as prescribed (``velocity``, ``angular_velocity``) or hangs on a
-        spring and moves under the force of the fluid (``spring``).
+        spring and moves under the force of the fluid (``spring``). With
+        ``porosity`` the shape is a porous zone instead: fluid flows through
+        it and feels a drag.
 
         Call after :meth:`set_boundary`. The same call was named ``add_body``
         before; that name still works.
@@ -1337,25 +1688,46 @@ class Simulation:
             The motion is returned by :meth:`body_history`. Light bodies
             (mass ratio about 1 and below) can be unstable:
             docs/methods.md section 13.1.
+        porosity : float, optional
+            Fraction eps of the volume that holds fluid, above 0 and at most 1.
+            The cells with their centre in the shape become a porous zone:
+            the fluid in them feels the force per mass
+            ``-eps viscosity / K u - eps F / sqrt(K) |u| u``, with u the
+            velocity averaged over solid and fluid. A zone does not move. Give
+            each zone its own call, before bodies with method "auto",
+            "interpolated" or "ibm"; on a refined grid a zone lies inside one
+            level. The id is for ``solver.update_porous`` (lattice units).
+        permeability : float, optional
+            Permeability K (m²) of the porous zone; needed with ``porosity``.
+        forchheimer : float, optional
+            Coefficient F of the drag that is quadratic in u (no unit), 0 for
+            none. Default: ``1.75 / sqrt(150 eps**3)`` (Ergun, a bed of spheres).
         """
         dx = self.units.dx
         if self._drift is not None:
             raise NotImplementedError("bodies (add_geometry) cannot be used together with a "
                                       "Stokes drift (set_stokes_drift) yet")
+        off = _np.broadcast_to(_np.asarray(offset, dtype=_np.float64), (self.dim,))
+        place = dict(scale=scale / dx, offset=list((off - self.lower) / dx + self.origin),
+                     method=method)
+        if porosity is not None or permeability is not None or forchheimer is not None:
+            id = self.solver.add_geometry(
+                shape, **place, velocity=velocity, angular_velocity=angular_velocity, spring=spring,
+                porosity=porosity, forchheimer=forchheimer,
+                permeability=None if permeability is None else permeability / dx**2)
+            self._zones = True
+            return id
         motion, timed = {}, callable(velocity) or callable(angular_velocity)
         if timed and spring is not None:
             raise ValueError("a body on a spring takes the velocity at the start, not a function")
         if velocity is not None or angular_velocity is not None:
             motion = self._motion(velocity, angular_velocity)
             if method.lower() == "auto":  # also when it starts from rest
-                method = "ibm"
+                place["method"] = "ibm"
         if spring is not None:
             motion["spring"] = self._spring(spring)
-        off = _np.broadcast_to(_np.asarray(offset, dtype=_np.float64), (self.dim,))
         self._bodies = True
-        id = self.solver.add_geometry(shape, scale=scale / dx,
-                                      offset=list((off - self.lower) / dx + self.origin),
-                                      method=method, **motion)
+        id = self.solver.add_geometry(shape, **place, **motion)
         if spring is not None:
             self._springs.append(id)
         if timed:
@@ -1431,7 +1803,7 @@ class Simulation:
     def add_scalar(self, diffusivity: float, initial: float = 0.0,
                    expansion: float = 0.0, reference: float = 0.0,
                    buoyancy=None, background_gradient=None, source=None,
-                   name: str | None = None, scheme: str = "lattice") -> int:
+                   name: str | None = None, scheme="lattice") -> int:
         """Add a scalar carried by the flow (temperature, concentration,
         dye): dC/dt + u.grad C = diffusivity lap C + source. Give it a
         ``name`` to write ``sim["T"]`` for its field. Returns its index
@@ -1489,14 +1861,17 @@ class Simulation:
             field, and ``{"T": value}`` gives a value for it in
             :meth:`set_boundary`, :meth:`add_noise` and :meth:`set_sponge`.
             Not ``"u"``, ``"p"`` or ``"rho"``, the fields of the flow.
-        scheme : str
-            ``"lattice"`` (default): D2Q5 / D3Q7 populations. ``"weno5"``:
-            finite volumes with fifth-order WENO-Z face values and SSP-RK3
-            every few flow steps, for a sharp scalar of very low diffusivity
+        scheme : str or FiniteVolume
+            ``"lattice"`` (default): D2Q5 / D3Q7 populations. The others are
+            finite volumes, for a sharp scalar of very low diffusivity
             that the grid does not resolve (cell Peclet number >> 1, e.g.
             salt beside heat); not more accurate than ``"lattice"`` where the
-            grid resolves the scalar. Regular and refined grids; equations
-            and limits in :meth:`lattiflow.Solver.add_scalar`.
+            grid resolves the scalar. ``"fv"``: second order with a limiter, a
+            scalar that starts in [0, 1] stays there. ``"weno5"``: fifth-order
+            WENO-Z face values, sharper, with small over- and undershoots.
+            :class:`lattiflow.FiniteVolume` chooses the face values. Regular and
+            refined grids; equations and limits in
+            :meth:`lattiflow.Solver.add_scalar`.
 
         On a refined grid an array for ``source`` has a value per cell of
         the coarsest level (shape ``shape``).
@@ -1591,6 +1966,8 @@ class Simulation:
         ``level`` and ``total``."""
         if not isinstance(name, str):
             raise TypeError(f"sim[...] takes the name of a field, got {name!r}")
+        if name == "phi" and self._fluids is not None:
+            return self.phase()
         return getattr(self, _FIELDS[name])() if name in _FIELDS else self.scalar(name)
 
     def set_scalar(self, values, i: int | str = 0) -> None:
@@ -2154,17 +2531,22 @@ class Simulation:
         """Pressure (Pa) relative to the reference pressure p0, shape
         ``shape``: ``p - p0 = c_s² (rho - density)``, with the lattice speed
         of sound c_s = dx / (sqrt(3) dt). Refined grid, and ``level``: as
-        :meth:`velocity`."""
+        :meth:`velocity`. With two fluids (:meth:`add_phase_field`) the
+        pressure is known up to a constant; the start of :meth:`set_phase`
+        fixes it."""
         if self._refined:
             level = self._level(level)
             return self.units.pressure(self._cells(self.solver.density(level), level))
         self._level(level)
+        if self._fluids is not None:
+            return self.units.to_physical(self.solver.pressure()[self._inner], "pressure")
         return self.units.pressure(self.solver.density()[self._inner])
 
     def density(self, level: int | None = None) -> _np.ndarray:
         """Density (kg/m³), shape ``shape``. It varies a little with the
         pressure (the method is weakly compressible). Refined grid, and
-        ``level``: as :meth:`velocity`."""
+        ``level``: as :meth:`velocity`. With two fluids
+        (:meth:`add_phase_field`): the density of the fluid in each cell."""
         if self._refined:
             level = self._level(level)
             return self.units.to_physical(self._cells(self.solver.density(level), level),

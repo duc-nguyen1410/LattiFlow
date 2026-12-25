@@ -1,31 +1,31 @@
 device,lattice,shape,case,key,ms_per_step,ms_min,ms_max,relative,mlups,cells,threads,slot,other_jobs
-cpu,D2Q9,512x512,plain,plain,5.2238,5.1099,6.5134,1.00,50,262144,4,0,0
-cpu,D2Q9,512x512,body force,body_force,9.6725,9.3489,10.4897,1.85,27,262144,4,0,0
-cpu,D2Q9,512x512,walls+force,walls_force,9.7113,9.6557,10.1237,1.86,27,262144,4,0,0
-cpu,D2Q9,512x512,1 scalar,1_scalar,12.4445,12.2280,12.6133,2.38,21,262144,4,0,0
-cpu,D2Q9,512x512,2 scalars,2_scalars,15.8851,15.0900,16.7178,3.04,17,262144,4,0,0
-cpu,D2Q9,512x512,1 buoyant scalar,1_buoyant_scalar,12.8739,11.8174,13.0209,2.46,20,262144,4,0,0
-cpu,D2Q9,512x512,LES (BGK),les_bgk,8.2270,7.7582,8.2883,1.57,32,262144,4,0,0
-cpu,D2Q9,512x512,TRT,trt,16.0502,15.6263,16.9350,3.07,16,262144,4,0,0
-cpu,D2Q9,512x512,MRT,mrt,18.1093,17.8007,18.3463,3.47,14,262144,4,0,0
-cpu,D2Q9,512x512,"body, interpolated",body_interpolated,9.7621,9.6525,9.9323,1.87,27,262144,4,0,0
-cpu,D2Q9,512x512,"body, IBM static",body_ibm_static,10.2581,10.2442,11.5189,1.96,26,262144,4,0,0
-cpu,D2Q9,512x512,"body, IBM moving",body_ibm_moving,10.8376,10.5361,11.0887,2.07,24,262144,4,0,0
-cpu,D2Q9,512x512,"refined, 1 level",refined_1_level,5.1921,4.7788,5.1943,0.99,50,262144,4,0,0
-cpu,D2Q9,512x512,"refined, +level-1 box",refined__level-1_box,8.1155,7.9615,9.2060,1.55,38,311296,4,0,0
-cpu,D2Q9,512x512,phase field,phase_field,63.0310,44.9853,65.4062,12.07,4,262144,4,0,0
-cpu,D3Q19,64x64x64,plain,plain,18.8415,18.5029,20.2419,1.00,14,262144,4,0,0
-cpu,D3Q19,64x64x64,body force,body_force,63.4151,59.8209,63.7256,3.37,4,262144,4,0,0
-cpu,D3Q19,64x64x64,walls+force,walls_force,69.1651,56.9261,71.2374,3.67,4,262144,4,0,0
-cpu,D3Q19,64x64x64,1 scalar,1_scalar,60.6144,59.2776,63.9377,3.22,4,262144,4,0,0
-cpu,D3Q19,64x64x64,2 scalars,2_scalars,63.1412,55.6940,72.0030,3.35,4,262144,4,0,0
-cpu,D3Q19,64x64x64,1 buoyant scalar,1_buoyant_scalar,62.4699,61.3505,62.7470,3.32,4,262144,4,0,0
-cpu,D3Q19,64x64x64,LES (BGK),les_bgk,24.7356,24.3296,25.5456,1.31,11,262144,4,0,0
-cpu,D3Q19,64x64x64,TRT,trt,70.5987,70.3811,74.7393,3.75,4,262144,4,0,0
-cpu,D3Q19,64x64x64,MRT,mrt,93.1168,83.1616,99.1588,4.94,3,262144,4,0,0
-cpu,D3Q19,64x64x64,"body, interpolated",body_interpolated,54.3042,51.7715,55.3932,2.88,5,262144,4,0,0
-cpu,D3Q19,64x64x64,"body, IBM static",body_ibm_static,63.1528,56.4732,64.5665,3.35,4,262144,4,0,0
-cpu,D3Q19,64x64x64,"body, IBM moving",body_ibm_moving,55.2024,54.2674,56.6273,2.93,5,262144,4,0,0
-cpu,D3Q19,64x64x64,"refined, 1 level",refined_1_level,17.4127,17.0421,17.5396,0.92,15,262144,4,0,0
-cpu,D3Q19,64x64x64,"refined, +level-1 box",refined__level-1_box,71.9497,71.2472,73.7725,3.82,7,491520,4,0,0
-cpu,D3Q19,64x64x64,phase field,phase_field,189.4081,160.4401,209.0836,10.05,1,262144,4,0,0
+cpu,D2Q9,512x512,plain,plain,1.2194,1.2194,1.2222,1.00,215,262144,4,,0
+cpu,D2Q9,512x512,body force,body_force,1.7938,1.7896,1.7940,1.47,146,262144,4,,0
+cpu,D2Q9,512x512,walls+force,walls_force,1.8122,1.8119,1.8136,1.49,145,262144,4,,0
+cpu,D2Q9,512x512,1 scalar,1_scalar,2.6329,2.6324,2.6329,2.16,100,262144,4,,0
+cpu,D2Q9,512x512,2 scalars,2_scalars,3.3232,3.3215,3.3390,2.73,79,262144,4,,0
+cpu,D2Q9,512x512,1 buoyant scalar,1_buoyant_scalar,2.7160,2.7144,2.7165,2.23,97,262144,4,,0
+cpu,D2Q9,512x512,LES (BGK),les_bgk,2.9594,2.9574,2.9605,2.43,89,262144,4,,0
+cpu,D2Q9,512x512,TRT,trt,2.4681,2.4676,2.4705,2.02,106,262144,4,,0
+cpu,D2Q9,512x512,MRT,mrt,3.3396,3.3395,3.3397,2.74,78,262144,4,,0
+cpu,D2Q9,512x512,"body, interpolated",body_interpolated,1.2385,1.2382,1.2387,1.02,212,262144,4,,0
+cpu,D2Q9,512x512,"body, IBM static",body_ibm_static,2.0643,2.0640,2.0643,1.69,127,262144,4,,0
+cpu,D2Q9,512x512,"body, IBM moving",body_ibm_moving,2.0640,2.0635,2.0643,1.69,127,262144,4,,0
+cpu,D2Q9,512x512,"refined, 1 level",refined_1_level,1.5685,1.5662,1.5697,1.29,167,262144,4,,0
+cpu,D2Q9,512x512,"refined, +level-1 box",refined__level-1_box,2.4169,2.4168,2.4176,1.98,129,311296,4,,0
+cpu,D2Q9,512x512,phase field,phase_field,9.2514,9.2097,9.2528,7.59,28,262144,4,,0
+cpu,D3Q19,64x64x64,plain,plain,2.1168,2.1087,2.1239,1.00,124,262144,4,,0
+cpu,D3Q19,64x64x64,body force,body_force,3.4697,3.4370,3.4733,1.64,76,262144,4,,0
+cpu,D3Q19,64x64x64,walls+force,walls_force,3.4832,3.4796,3.5188,1.65,75,262144,4,,0
+cpu,D3Q19,64x64x64,1 scalar,1_scalar,4.8240,4.8199,4.8259,2.28,54,262144,4,,0
+cpu,D3Q19,64x64x64,2 scalars,2_scalars,5.9580,5.8731,5.9728,2.81,44,262144,4,,0
+cpu,D3Q19,64x64x64,1 buoyant scalar,1_buoyant_scalar,4.9015,4.8372,4.9183,2.32,53,262144,4,,0
+cpu,D3Q19,64x64x64,LES (BGK),les_bgk,4.6318,4.6123,4.6341,2.19,57,262144,4,,0
+cpu,D3Q19,64x64x64,TRT,trt,4.7540,4.7517,4.7630,2.25,55,262144,4,,0
+cpu,D3Q19,64x64x64,MRT,mrt,6.5133,6.5124,6.5161,3.08,40,262144,4,,0
+cpu,D3Q19,64x64x64,"body, interpolated",body_interpolated,2.1175,2.1173,2.1185,1.00,124,262144,4,,0
+cpu,D3Q19,64x64x64,"body, IBM static",body_ibm_static,4.6531,4.6410,4.6549,2.20,56,262144,4,,0
+cpu,D3Q19,64x64x64,"body, IBM moving",body_ibm_moving,4.6976,4.6445,4.7244,2.22,56,262144,4,,0
+cpu,D3Q19,64x64x64,"refined, 1 level",refined_1_level,4.2764,4.2754,4.2774,2.02,61,262144,4,,0
+cpu,D3Q19,64x64x64,"refined, +level-1 box",refined__level-1_box,22.2690,22.2437,22.2745,10.52,22,491520,4,,0
+cpu,D3Q19,64x64x64,phase field,phase_field,17.8660,17.8614,17.8810,8.44,15,262144,4,,0

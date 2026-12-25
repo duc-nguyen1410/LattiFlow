@@ -11,32 +11,32 @@ The script draws no picture. A plot of the growth rate is under
 ## Problem formulation
 
 A layer of height $H$ lies between a hot bottom plate, $T = 1$, and a cold top
-plate, $T = 0$. It is periodic in $x$ with length $2\,H$. The script uses
-`lf.Solver` in lattice units: lengths in cells, times in steps. The equations
-are those of a Boussinesq fluid,
+plate, $T = 0$. It is periodic in $x$ with length $2\,H$. The two inputs are
+
+$$
+Ra = \frac{g \beta\, \Delta T\, H^3}{\nu \kappa}, \qquad Pr = \frac{\nu}{\kappa} = 1 .
+$$
+
+With lengths in $H$, times in $H^2 / \kappa$, velocities in $\kappa / H$ and
+temperatures in the difference $\Delta T$ between the plates, the equations of
+a Boussinesq fluid are
 
 $$
 \begin{aligned}
 \frac{\partial \mathbf u}{\partial t} + \mathbf u \cdot \nabla \mathbf u
-  &= -\nabla p + \nu \nabla^2 \mathbf u + g \Bigl(T - \tfrac12\Bigr)\, \mathbf e_y,
+  &= -\nabla p + Pr\, \nabla^2 \mathbf u + Ra\, Pr \Bigl(T - \tfrac12\Bigr)\, \mathbf e_y,
   \qquad \nabla \cdot \mathbf u = 0, \\
-\frac{\partial T}{\partial t} + \mathbf u \cdot \nabla T &= \kappa \nabla^2 T ,
+\frac{\partial T}{\partial t} + \mathbf u \cdot \nabla T &= \nabla^2 T .
 \end{aligned}
 $$
 
-with the two dimensionless numbers
-
-$$
-Ra = \frac{g\, \Delta T\, H^3}{\nu \kappa}, \qquad Pr = \frac{\nu}{\kappa} = 1 .
-$$
-
-The temperature difference $\Delta T$ and the expansion coefficient are 1, so
-the script sets the Rayleigh number through gravity: $g = Ra\, \nu^2 / H^3$.
+So the script gives `lf.Simulation` the viscosity $Pr$, the diffusivity 1 and
+the buoyancy coefficient $Ra\, Pr$.
 
 The state of rest with heat conduction, $\mathbf u = 0$ and $T$ linear in $y$,
 solves these equations at every $Ra$. Above the critical Rayleigh number it is
 unstable, and time stepping cannot hold it. The script finds and tests it
-directly:
+directly, with `lattiflow.ecs` on the solver of the simulation, `sim.solver`:
 
 1. **Newton–Krylov** (`ecs.newton`) solves $x = F^T(x)$. The state $x$ holds
    the populations of all fluid cells, and $F^T$ is the flow map: $T$ time
@@ -56,10 +56,10 @@ of $\kappa / H^2$, and the zero of the straight line through the two.
 | Direction $x$ | periodic, length $2\,H$: rolls of wavenumber $k = \pi / H$ fit |
 | Bottom plate | wall at rest, $T = 1$ |
 | Top plate | wall at rest, $T = 0$ |
-| First guess for Newton | fluid at rest, $T$ linear from 1 to 0 over the grid |
-| Rayleigh number | $Ra = g\, \Delta T\, H^3 / (\nu \kappa)$: 1500 and 1900 |
-| Prandtl number | $Pr = 1$: the scalar gets the diffusivity $\kappa = \nu$ |
-| Relaxation time | $\tau = 0.8$, which gives $\nu = (\tau - 1/2) / 3 = 0.1$ |
+| First guess for Newton | fluid at rest, $T$ linear from 1 to 0 between the plates |
+| Rayleigh number | $Ra$ = 1500 and 1900 |
+| Prandtl number | $Pr = 1$: equal viscosity and diffusivity |
+| Time step | $0.1 / 16^2$ in units of $H^2 / \kappa$, so that the viscosity is 0.1 cells² per step (relaxation time 0.8) |
 | Flow-map time | $T = 0.2\, H^2 / \kappa$ (`--time`), made an odd number of steps: 511 |
 | Newton | tolerance $10^{-11}$ of the norm of the first guess, at most 40 Krylov vectors |
 | Arnoldi | at most 40 steps, until the 2 leading modes have a residual below $10^{-8}$ |
@@ -130,6 +130,20 @@ The guide also checks Arnoldi against time stepping from the disturbed state:
 [docs/ecs/onset_rbc.py](../ecs/onset_rbc.py) for the same box: the leading
 growth rate of the state of rest in units of $\kappa / H^2$.*
 
+![Temperature and velocity of the unstable disturbance of the state of rest at Ra = 1900: one pair of convection rolls](../ecs/onset_rbc_mode.png)
+
+*The flow that grows at Ra = 1900 on the grid of this example (32 × 16
+cells): the leading eigenvector of the state of rest, with the growth rate
++1.354 $\kappa / H^2$ that the example prints. Above: its temperature in
+colours (largest value 1) and its velocity as arrows and streamlines, one
+pair of rolls of wavelength $2 H$. Below: the profiles of the temperature and
+of the two velocity components across the layer. It is an eigenvector, not a
+state at one time: a small disturbance of the state of rest takes this shape
+while it grows. Saved as `rbc_onset_H16/mode_Ra1900.png` by
+`python examples/ecs_rbc_mode.py --H 16 --ra 1900` on a CPU (needs
+`matplotlib`). The layer is periodic, so the place of the rolls along $x$ is
+arbitrary and can change from one computer to another.*
+
 ## Run time
 
 Times measured for this case, with the file that states each.
@@ -198,10 +212,11 @@ problem. *The Physics of Fluids* **1**(2), 102–110.
   the order of the calls; the [ECS guide](../ecs-guide.md) for the flow map
   (section 2), Newton–Krylov (section 3), Arnoldi (section 4) and this
   validation (section 4.7); [scalars and buoyancy](../user-guide/scalars.md)
-  for the buoyancy force of `Solver`.
+  for the buoyancy force.
 - API: {py:mod}`lattiflow.ecs`, {py:class}`lattiflow.ecs.FlowMap`,
   {py:func}`lattiflow.ecs.newton`, {py:func}`lattiflow.ecs.stability`,
-  {py:class}`lattiflow.Solver`, {py:meth}`lattiflow.Solver.add_scalar`.
+  {py:class}`lattiflow.Simulation <lattiflow.units.Simulation>`,
+  {py:meth}`add_scalar <lattiflow.units.Simulation.add_scalar>`.
 - Related: [Rayleigh–Bénard convection](rayleigh_benard.md), the same layer
   far above the onset by time stepping; on the [examples page](index.md), the
   unstable steady wake of a cylinder and the other scripts for exact coherent

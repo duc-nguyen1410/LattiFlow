@@ -1,12 +1,12 @@
-# Finite-volume scalars with WENO5-Z
+# Finite-volume scalars
 
 Source: `include/lattiflow/detail/weno_scalar.hpp` (the face fluxes and one
 Runge-Kutta stage), `include/lattiflow/detail/link_flux.hpp` (the mass flux)
 and `include/lattiflow/detail/solver_impl.hpp` (`advance_fv()`, the windows of
 flow steps). Selected with
-`add_scalar(diffusivity, scheme="weno5")` (Python) or
-`add_scalar(diffusivity, ScalarScheme::Weno5)` (C++). How to use it:
-[../scalar-porous-guide.md](../scalar-porous-guide.md#28-sharp-scalars-the-weno5-scheme).
+`add_scalar(diffusivity, scheme="fv")` or `scheme="weno5"` (Python),
+`add_scalar(diffusivity, ScalarScheme::Muscl)` or `ScalarScheme::Weno5` (C++). How to use it:
+[../scalar-porous-guide.md](../scalar-porous-guide.md#28-sharp-scalars-the-finite-volume-schemes).
 
 ## What it solves
 
@@ -64,21 +64,60 @@ $$
 F_{i+1/2} = J_{i+1/2}\,C_f - D\,(C_{i+1} - C_i).
 $$
 
-- $C_f$ is the fifth-order WENO-Z value at the face (Borges et al. 2008) from
-  the upwind side (the sign of $J$): `weno5z_face(a, b, c, d, e)` with the
-  upwind cell `c`, smoothness indicators $\beta_k$, $\tau_5 = |\beta_0 -
-  \beta_2|$, weights $d_k\,(1 + (\tau_5/(\beta_k + 10^{-20}))^2)$ with
-  $d = (0.1, 0.6, 0.3)$. In single precision the ratio is capped at $10^{15}$
-  so that its square cannot overflow beside a flat region.
-- The diffusive flux is central (second order).
+The diffusive flux is central (second order). $C_f$ is the value at the face from the upwind side (the
+sign of $J$), by one of the schemes below, with $c$ the upwind cell, $b$ the cell behind it, $d$ the cell
+on the other side of the face, $p = c - b$ and $q = d - c$.
+
+| `scheme=` | The same as an object | $C_f$ | Stages |
+| --- | --- | --- | --- |
+| `"fv"` | `FiniteVolume()`, that is `FiniteVolume(advection=MUSCL(limiter="van_albada"))` | $c + \frac{s}{4}\left[(1 - \frac{s}{3})\,p + (1 + \frac{s}{3})\,q\right]$, $s = \dfrac{2pq}{p^2 + q^2}$, and 0 if $pq \le 0$ | 2 |
+| `"weno5"` | `FiniteVolume(advection=WENO(order=5))` | fifth-order WENO-Z, from two cells behind $c$ to two in front | 3 |
+| `"fv-minmod"` | `FiniteVolume(advection=MUSCL(limiter="minmod"))` | $c + \frac12 \operatorname{minmod}(p, q)$ | 2 |
+| `"fv-upwind3"` | `FiniteVolume(advection=UpwindBiased(order=3))` | $c + \frac16 p + \frac13 q$ | 2 |
+| `"fv-upwind1"` | `FiniteVolume(advection=UpwindBiased(order=1))` | $c$ | 2 |
+| `"fv-centered2"` | `FiniteVolume(advection=Centered(order=2))` | $\frac12 (c + d)$ | 3 |
+
+`Solver.scalar_scheme(i)` returns the name in the first column.
+
+- **MUSCL** (`muscl_face()`; van Leer 1979, with $\kappa = 1/3$ and the limiter of van Albada,
+  van Leer & Roberts 1982). Where the scalar is smooth $s \to 1$ and the value is that of
+  `"fv-upwind3"`. At a maximum or minimum $s = 0$ and the value is that of the cell. $s$ is
+  computed from the ratio of the two differences, so no small number has to be added to
+  $p^2 + q^2$: the result for $aC + b$ is $a$ times the result for $C$ plus $b$, whatever the
+  unit of the scalar.
+- **WENO5-Z** (`weno5z_face(a, b, c, d, e)`; Borges et al. 2008): smoothness indicators
+  $\beta_k$, $\tau_5 = |\beta_0 - \beta_2|$, weights
+  $d_k\,(1 + (\tau_5/(\beta_k + 10^{-20}))^2)$ with $d = (0.1, 0.6, 0.3)$. In single precision
+  the ratio is capped at $10^{15}$ so that its square cannot overflow beside a flat region.
+- `"weno5"` has a kernel of its own; the others share one, which is chosen by a `switch` in
+  every cell (`MusclFaces`).
 
 Every face flux is computed once for each of its two cells from the same
 values, so what leaves one cell enters the next: the total of $\rho C$ changes only
 by the sources and the fluxes through walls.
 
+### Which scheme
+
+A slotted disc of 1 in 0 (Zalesak's disc) after one turn of a solid rotation, without diffusion:
+$\sum|C - C(0)| / \sum C(0)$, and how far the values left $[0, 1]$ on the way (`python
+docs/scalar_porous/compare_schemes.py`, about a minute on the CPU).
+
+| `scheme=` | Error, 50 × 50 cells | Error, 100 × 100 cells | Outside $[0, 1]$, 100 × 100 cells |
+| --- | --- | --- | --- |
+| `"fv"` | 0.81 | 0.61 | no |
+| `"weno5"` | 0.52 | 0.30 | 0.08 |
+| `"fv-minmod"` | 0.91 | 0.74 | no |
+| `"fv-upwind3"` | 0.63 | 0.41 | 0.2 |
+| `"fv-upwind1"` | 1.42 | 1.25 | no |
+| `"fv-centered2"` | 1.96 | 1.36 | 0.9 |
+
+`"fv"` is the choice where a value outside the bounds does harm (a concentration below 0, a density that
+turns unstable), `"weno5"` where the sharpest fronts matter. The others are there for comparisons with
+other codes: `"fv-centered2"` needs a grid that resolves the scalar.
+
 ## Walls, bodies, inlets and outlets
 
-Along each axis a cell looks up to three cells away. The first boundary cell
+Along each axis a cell looks up to three cells away (`"weno5"`) or two (the others). The first boundary cell
 there closes the fluid at the face before it: a domain wall, or a step of the
 staircase of cells of a body. `fv_wall()`, `fv_divergence()` and `fv_cell_fluxes()`
 hold the rules, for both solvers. $C$ is the value of the cell beside the face.
@@ -109,17 +148,20 @@ constant to round-off; in exchange these cells do not keep the total exactly.
 The same holds for two bodies that touch only at an edge, where the flow passes
 diagonally between them.
 
-## Time: one SSP-RK3 step per window of flow steps
+## Time: one Runge-Kutta step per window of flow steps
 
 `advance_fv(steps)` replaces the flow loop when a solver has a finite-volume
 scalar:
 
-1. `fv_window()`: the density $\rho_0$, and from the largest components of
+1. `fv_start()`: the density $\rho_0$, and from the largest components of
    $\mathbf{j} = \rho\mathbf{u}$ the window
    $m = \min\left(16, \max\left(1, \lfloor 0.5 / \textstyle\sum_\text{axes}
    \max|j_\text{axis}| \rfloor\right)\right)$, also at most
    $\lfloor 1/(4\,d\,D) \rfloor$ ($d$ the dimension) and at most the steps
    left in this `run()`. The CFL number of one window is then about 0.5 at most.
+   For all schemes but `"weno5"` also
+   $m\,(2 \sum_\text{axes} \max|j_\text{axis}| + 4 d D + \max\sigma) \le 1$
+   ([Bounds](#bounds)).
 2. `fv_midpoint()`: the flow feels the buoyancy at the middle of the window
    (`ScalarField::c_mid`), extrapolated from the values now and one window ago,
    $C + \frac{m}{2 m_\text{prev}}(C - C_\text{prev})$; after `set_scalar`, $C$.
@@ -128,21 +170,116 @@ scalar:
    After each one `fv_add_links()` adds the mass that its links carried to $J$.
    It runs two kernels: one with the short form for the cells without a boundary
    cell among their neighbours, one with the rules for walls for a list of the
-   others. `fv_find_near()` makes the list, once after every change of the cell ids.
+   others. `find_near()` makes the list, once after every change of the cell ids; the time
+   step uses it too ([time_step.md](time_step.md)).
 4. `fv_exchange()`: $E$ and the density $\rho_1$ at the end of the window.
-5. `fv_rk3()`: SSP-RK3 (Shu & Osher) over the window, one kernel (`WenoStage`)
+5. `fv_update()`: SSP-RK2 or SSP-RK3 (Shu & Osher) over the window, one kernel (`ScalarStage`)
    per stage. With $R$ the sources and fluxes of the whole window and
-   $\rho_{1/2} = (\rho_0 + \rho_1)/2$:
-   $\rho_1 C^{(1)} = \rho_0 C^n + R(C^n)$,
-   $\rho_{1/2} C^{(2)} = \tfrac34 \rho_0 C^n + \tfrac14 (\rho_1 C^{(1)} + R(C^{(1)}))$,
-   $\rho_1 C^{n+1} = \tfrac13 \rho_0 C^n + \tfrac23 (\rho_{1/2} C^{(2)} + R(C^{(2)}))$.
+   $\rho_{1/2} = (\rho_0 + \rho_1)/2$, three stages are
+
+   $$
+   \begin{aligned}
+   \rho_1 C^{(1)} &= \rho_0 C^n + R(C^n), \\
+   \rho_{1/2} C^{(2)} &= \tfrac34 \rho_0 C^n + \tfrac14 (\rho_1 C^{(1)} + R(C^{(1)})), \\
+   \rho_1 C^{n+1} &= \tfrac13 \rho_0 C^n + \tfrac23 (\rho_{1/2} C^{(2)} + R(C^{(2)})),
+   \end{aligned}
+   $$
+
+   and two stages
+
+   $$
+   \rho_1 C^{(1)} = \rho_0 C^n + R(C^n), \qquad
+   \rho_1 C^{n+1} = \tfrac12 \rho_0 C^n + \tfrac12 (\rho_1 C^{(1)} + R(C^{(1)})).
+   $$
 
 A window never crosses the end of a `run(steps)` call: the last one is
 shortened, so the values after `run(n)` are at step $n$.
 
-The diffusion limit: RK3 is stable on the negative real axis up to about
-2.51, and the central Laplacian reaches $4dD$ per unit time, so
+**Two or three stages.** Without diffusion a wave must not grow. The table gives the largest
+growth of a wave per window at the Courant number $m \sum_a |u_a| = 1/2$ of the window rule, and the
+largest Courant number without growth (von Neumann analysis; WENO5 with its weights for smooth data,
+MUSCL without its limiter is `"fv-upwind3"`). The chosen number of stages is in bold.
+
+| Face value | 2 stages: growth | 2 stages: Courant number | 3 stages: growth | 3 stages: Courant number |
+| --- | --- | --- | --- | --- |
+| `"fv-upwind1"` | **0** | **1.00** | 0 | 1.26 |
+| `"fv-upwind3"`, MUSCL | **0** | **0.87** | 0 | 1.63 |
+| `"fv-centered2"` | $7.8\cdot10^{-3}$ | none | **0** | **1.73** |
+| WENO5 | $1.2\cdot10^{-3}$ | 0.06 | **0** | **1.43** |
+
+Centred values with two stages would grow by a factor of 2300 in 1000 windows.
+
+The diffusion limit: on the negative real axis RK3 is stable up to 2.51 and RK2 up to 2, and the
+central Laplacian reaches $4dD$ per unit time, so
 $m \cdot 4dD \le 1$ keeps a margin. `add_scalar` refuses $D > 1/(4d)$.
+
+### Bounds
+
+`"fv"`, `"fv-minmod"` and `"fv-upwind1"` make no new maximum or minimum: a scalar that starts in
+$[0, 1]$, with walls and inlets in $[0, 1]$ and no source, stays there up to round-off. $C_f$ lies
+between $c$ and $d$, and $|C_f - c| \le 0.663\,|p|$ for the limiter of van Albada (0.5 for minmod). One
+stage is then an average of the values around the cell, with the weight
+
+$$ \rho - 1.663 \, (\text{mass that leaves the cell in the window}) - 2 d D m - \sigma m $$
+
+for the cell itself (at a wall with a fixed value a face counts $2D$ instead of $D$, so at most $4 d D m$).
+The bounds hold as long as this weight is not negative, and so do those of the whole step, because
+SSP-RK2 is a mean of two such stages. Two rules see to it:
+
+- the window: $m\,(2 \sum_\text{axes} \max|j_\text{axis}| + 4 d D + \max\sigma) \le 1$. Separate limits for
+  the flow and for the diffusion are not enough: with both at their limit random data in 3D left
+  $[0, 1]$ by $2\cdot10^{-3}$;
+- the parts: the flow can speed up inside a window (an inlet that starts). `fv_outflow()` finds the
+  largest part of its mass that a cell gave away in the window, and `fv_parts()` splits the window for the
+  scalar into equal parts, 1 in nearly all cases, so that the weight above stays positive.
+
+A window that `fv_window` fixes is split in the same way. `"weno5"`, `"fv-upwind3"` and `"fv-centered2"`
+are not bounded.
+
+### A fixed window, and the state between two runs
+
+The window of step 1 follows the flow, so `run(n)` from the same fields can
+take other windows when the solver did something else before. Two additions
+make a run repeatable (`Solver` only; `lattiflow.ecs` uses them, [ECS guide
+§2.1 and §2.2](../ecs-guide.md)):
+
+- `Solver.fv_window = m` (C++ `set_fv_window(m)`) fixes the window: `run(n)` is
+  $\lfloor n/m \rfloor$ windows of $m$ steps and one shorter window for the
+  steps left. 0, the default, is the rule of step 1, and
+  `Solver.fv_adaptive_window()` returns what that rule gives for the present
+  flow. A fixed $m$ is not adapted to the flow: keep
+  $m \sum_\text{axes} \max|j_\text{axis}|$ at about 0.5 or below. `run()` raises
+  if $m$ is above $\lfloor 1/(4\,d\,D) \rfloor$ or the limit of a sponge layer.
+- `Solver.fv_state(i)` returns what the solver carries of scalar `i` from one
+  `run()` to the next: $C$ and $C_\text{prev}$ of step 2, shape `(2, *shape)`
+  (the same twice after `set_scalar`), and `Solver.fv_last_window` is
+  $m_\text{prev}$, one number for all finite-volume scalars.
+  `Solver.set_fv_state(values, i)` and `Solver.fv_last_window = m` write them
+  back.
+
+```python
+import numpy as np
+import lattiflow as lf
+
+s = lf.Solver((32, 32), tau=0.8, device="cpu", precision="double")
+i = s.add_scalar(0.01, expansion=1.0, scheme="weno5")
+s.gravity = (0.0, -1e-3)
+s.set_scalar(np.random.default_rng(0).random(s.shape), i)
+s.fv_window = 3                      # windows of 3 steps
+s.run(8)                             # 3, 3 and 2 steps
+f, c, last = s.populations(), s.fv_state(i), s.fv_last_window    # last == 2
+s.run(11)
+first = s.scalar(i)
+s.set_populations(f)                 # back to the state after 8 steps
+s.set_fv_state(c, i)
+s.fv_last_window = last
+s.run(11)
+print(np.array_equal(s.scalar(i), first))    # True: the same run, bit for bit
+```
+
+With a fixed window, a run of whole windows can be split: `run(6)` and then
+`run(5)` is `run(11)` for $m = 3$
+(`test_weno_scalar.py::test_state_and_fixed_window`).
 
 ## Sponge layers
 
@@ -154,12 +291,14 @@ Runge-Kutta stage. The window is then at most $1 / (4 \max \sigma)$ steps.
 
 Source: `include/lattiflow/detail/refined_weno.hpp` (arrays and tables) and
 `refined_weno_advance.hpp` (kernels, compiled once per lattice and block size). Every level takes one
-SSP-RK3 step per window of $m_L$ of its own flow steps. `fv_windows()` chooses them at the start of each
+Runge-Kutta step per window of $m_L$ of its own flow steps. `fv_windows()` chooses them at the start of each
 window of level 0: $m_L$ is 4, 2 or 1, at most $2\,m_{L-1}$, on level 0 at most the steps left in
 `run()`, and
 
 $$ m_L \max_\text{cells} \sum_a |\rho u_a| \le \tfrac12, \qquad 4\,d\,m_L\,2^L D \le 1,
-   \qquad m_L \max\sigma_L \le \tfrac14 . $$
+   \qquad m_L \max\sigma_L \le \tfrac14 , $$
+
+for all schemes but `"weno5"` also the rule of [Bounds](#bounds) with $2^L D$.
 
 A window therefore ends with, or inside, one of the coarser level, and all are closed at the end of
 `run()`. As on a regular grid, the result depends slightly on how the steps are split over calls of
@@ -168,7 +307,7 @@ A window therefore ends with, or inside, one of the coarser level, and all are c
 1. the flow steps of the level, with the buoyancy at the middle of the window in its force per cell,
    $C + \frac{m}{2 m_\text{prev}}(C - C_\text{old})$; `fv_links()` adds up $J$ and takes
    $\rho_0$ in the first, $E$ and $\rho_1$ in the last;
-2. after the last one, before the finer level goes on, three stages; before each one the halo of three cells is filled: from
+2. after the last one, before the finer level goes on, two or three stages; before each one the halo of three cells is filled: from
    neighbours of the same level, from the coarser level (a conservative
    parabola in space, linear in time through its last two values, extrapolated while
    its own window is still open), and from the finer level (mean of the $2^d$
@@ -178,6 +317,26 @@ A window therefore ends with, or inside, one of the coarser level, and all are c
    corrected (refluxing): the mass and the scalar that they gave through the shared
    face are replaced by the means of what the fine cells took,
    $C = (\rho_1 C + \sum\Delta F) / (\rho_1 + \sum\Delta J)$.
+
+**Bounds across the levels.** The steps above can give a coarse cell more, or less, than it can give to
+the finer level, by the difference between the flux from the extrapolated means and the one that the
+fine cells then take. With a scheme that keeps the bounds the order is therefore another one:
+
+- a coarser level makes only its first stage in step 2. In the cells beside the finer level it uses the
+  flux of the fine cells at the start of the window (`FvFirstFlux`), and the finer level interpolates
+  between the start and these values;
+- its second stage follows in step 3, when the finer level has reached the end of the window: what went
+  through the shared faces is then known, and both stages are corrected to take exactly that;
+- a fine cell in the halo takes the parabola of the coarser level, but differs from the coarse cell that
+  covers it by at most 0.3 times the distance of that cell to the nearest bound of the $3^d$ cells around
+  it. In a linear field the parabola differs by 1/4 of that distance, so nothing is cut there. The fine
+  cells can then take no more out of the coarse cell than its own scheme:
+  $0.3 + 0.663 \cdot 2 \cdot 0.3 = 0.698$ of that distance in place of 0.663 above
+  (`kFvSlope` $= 0.703$ covers both);
+- no window ends inside a window of the coarser level ($m_L \le \max(1, m_{L+1}/2)$), so that a coarse
+  value is interpolated in time, not extrapolated.
+
+In a window that is split into parts (a flow that speeds up suddenly) the order is that of the other schemes.
 
 A constant stays constant to round-off across the edges. The total $\sum\rho C$
 follows the mass of the flow, which the interpolation between the levels does not
@@ -193,9 +352,14 @@ before.
 ## What it does not support (yet)
 
 `run()` raises for immersed (IBM) bodies, porous zones, Flux and Robin scalar
-boundaries, two-phase flow, the adjoint and ECS steps. A finite-volume scalar
-has no populations (`populations(s)` raises). `Solver` cannot save it in a
-checkpoint; `RefinedSolver` can. MPI refuses `scheme="weno5"`.
+boundaries, two-phase flow, the adjoint and the exact tangent steps
+(`ecs.tangent`, `ecs.vector_jacobian`, `ecs.optimal_perturbation`). A
+finite-volume scalar has no populations (`populations(s)` raises; its state is
+`fv_state(s)`, above). `Solver` cannot save it in a checkpoint; `RefinedSolver`
+can. `lattiflow.ecs` takes `"weno5"` on a uniform grid, with a fixed window; it refuses the other
+finite-volume schemes, and all of them on a refined grid. MPI refuses finite-volume scalars.
+`FiniteVolume(bounds=(lower, upper))`, limits for schemes that do not keep the bounds by themselves,
+raises "not available yet".
 
 ## Validation
 
@@ -207,11 +371,34 @@ rounding changes the mass of the flow by 1e-5 to 2e-5 in these tests and the tot
 stays uniform; conduction between fixed-value walls is linear; case A of the
 prototype (blob with a sharp edge in a uniform flow, $\kappa = 1/70000$,
 $N = 128$) gives the prototype's error, with no value outside $[0, 1]$; a
-lattice scalar beside a finite-volume one is unchanged bit for bit.
+lattice scalar beside a finite-volume one is unchanged bit for bit; the state
+between two runs (`fv_state`, `fv_last_window`) restarts a run bit for bit, and
+a run of whole fixed windows can be split.
 `python/tests/test_weno_scalar.py`: the API, the errors, a constant past a
 cylinder, and a short salt finger run. `python/tests/test_refined_parity.py`: one
 level against `Solver`, the total and a constant across level edges, walls on a
 level edge, and the restart from a checkpoint.
+
+`python/tests/test_fv_scalar.py` checks `"fv"` in 2D and 3D, on a regular grid and on one with
+two or three levels, on the CPU and the GPU. The largest values measured, in steps eps of the precision
+($2^{-52}$ and $2^{-23}$):
+
+- a constant in an unsteady flow with density waves, insulated walls and a block, 1000 steps (3D: 300): changes
+  by 14 eps (double) and 11 eps (single);
+- the total $\sum\rho C$ in 1000 steps: $1.0\cdot10^{-13}$ of its value, and $4\cdot10^{-14}$ across level
+  faces in a uniform stream (double); in single precision $1.3\cdot10^{-8}$ per mass of fluid, whose own mass
+  changes by up to $3\cdot10^{-5}$;
+- $[0, 1]$: a square wave, random squares and cubes, Zalesak's disc, random cells between walls at 0 and 1, an
+  inlet that starts and a stream that meets a body, with $D$ from $10^{-9}$ to its limit: outside by
+  9 eps (double) and 13 eps (single);
+- order: a smooth rise and fall between two values, 2.7 to 2.8 on the regular grid; across level faces 2.6 in the
+  mean, 2.5 in the root mean square and 2.1 in the largest error. A sine wave, whose crests the limiter flattens:
+  2.1 in the mean, but 1.8 in the root mean square and 1.4 in the largest error;
+- $aC + b$ at the start gives $a$ times the result plus $b$, to 9 eps for $a$ from $10^{-9}$ to $-3\cdot10^4$;
+- diffusion between walls at 0 and 1: order 2.0.
+
+`python/tests/test_scalar_schemes.py` compares one stage of every scheme with the formulas above and
+checks the names, the objects and the checkpoints.
 
 Salt fingers in uniform gradients at Le = 100 (64 cells per unit length, temperature on
 the lattice): the growth rate is 0.01 % below linear theory on the regular grid and
@@ -219,14 +406,19 @@ the lattice): the growth rate is 0.01 % below linear theory on the regular grid 
 
 ## What to check when it goes wrong
 
-- Values outside the expected range near a front: WENO-Z is not bounded;
+- Values outside the expected range near a front: WENO-Z is not bounded (`"fv"` is);
   there is no limiter. A jump of 0 to 1 along a grid line overshoots by up to
   6 %, and by 13 to 14 % for a short time where it crosses into a finer level.
+- Narrow maxima get lower and fronts wider with `"fv"`: that is its limiter, which takes the value of
+  the cell at every maximum and minimum. More cells across the front, or `"weno5"`.
 - The total drifts: compare $\sum\rho C$ (`total_scalar`), not $\sum C$. A source
   term, an interpolated body wall or a level edge changes it, and so does a
   moving lid that has the corner cells: it pushes mass in at one corner and out
   at the other. With zero-flux walls at rest on a regular grid and no source it
   is constant to round-off.
-- Slow: each window costs three stage kernels; with $m = 16$ this is small
+- Slow: each window costs two or three stage kernels; with $m = 16$ this is small
   next to the flow steps, at $m = 1$ (fast flow, large $D$) it is not. On refined
-  grids $m$ is at most 4.
+  grids $m$ is at most 4, and with a scheme that keeps the bounds at most 2 on the level above the
+  finest. On a small refined 2D grid on a GPU `"fv"` therefore takes longer than `"weno5"`: 1.6 to 1.7 ms
+  against 1.5 ms per step of level 0 (256 × 128 cells, the lower half refined; RTX 2000 Ada, double
+  precision). In 3D (64 × 32 × 64, the lower half refined) it is faster, 10.1 against 13.6 ms.

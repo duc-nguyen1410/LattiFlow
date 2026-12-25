@@ -1,7 +1,7 @@
 """Adjoint sensitivities and a small topology optimization: a 90-degree bend.
 
     python examples/adjoint_bend.py [--device gpu|cpu] [--cells 32] [--iterations 40]
-                                   [--gif PATH]
+                                   [--gif PATH] [--snapshot PATH]
 
 A square box with an inlet on the left wall and an outlet on the bottom wall,
 both one fifth of the side wide, with parabolic velocity profiles. Part of
@@ -43,7 +43,8 @@ Prints the adjoint and the finite-difference value of the sensitivity, and
 the dissipation and the fluid fraction of the optimized layout. Saves
 adjoint_bend.png (sensitivity field and optimized layout); with --gif PATH
 also an animation of the optimization: the layout after each iteration next
-to the dissipation against the iteration (needs Pillow). The default
+to the dissipation against the iteration (needs Pillow); with --snapshot
+PATH also a picture of the steady flow through the optimized layout. The default
 (32 x 32 cells, 40 iterations) takes about 20 s on 8 CPU threads. The
 finer and longer case is
 
@@ -62,6 +63,7 @@ p.add_argument("--device", default="auto")
 p.add_argument("--cells", "--n", dest="n", type=int, default=32, help="cells per side")
 p.add_argument("--iterations", type=int, default=40, help="steps of the optimization")
 p.add_argument("--gif", metavar="PATH", help="also save an animation of the optimization")
+p.add_argument("--snapshot", metavar="PATH", help="also save a picture of the flow through the optimized layout")
 args = p.parse_args()
 
 N = args.n
@@ -159,6 +161,18 @@ else:
     fig.tight_layout()
     fig.savefig("adjoint_bend.png", dpi=120)
     print("saved adjoint_bend.png")
+
+    if args.snapshot:                           # the steady flow that the optimizer left in the solver
+        u = sim.velocity()                      # (2, N, N), in U
+        centres = (np.arange(N) + 0.5) / N
+        fig, a = plt.subplots(figsize=(4.6, 3.8), layout="constrained")
+        im = a.imshow(np.hypot(*u).T, origin="lower", extent=(0, L, 0, L), cmap="viridis", vmin=0, vmax=1)
+        a.streamplot(centres, centres, u[0].T, u[1].T, color="white", density=0.9, linewidth=0.7, arrowsize=0.8)
+        a.contour(centres, centres, res.x_bar[1:-1, 1:-1].T, levels=[0.5], colors="k", linewidths=0.8)
+        a.set(xlabel="x / L", ylabel="y / L", title=f"Flow through the optimized layout, phi = {res.objective:.3f}")
+        fig.colorbar(im, label="speed / U")
+        fig.savefig(args.snapshot, dpi=120)
+        print("saved", args.snapshot)
 
     if args.gif:                                # the same colours and axes in every frame
         from matplotlib import animation

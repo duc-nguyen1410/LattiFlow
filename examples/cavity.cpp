@@ -150,7 +150,7 @@ int main(int argc, char** argv) {
     auto it = kGhia.find(re);
     if (it != kGhia.end()) {
       double max_err = 0;
-      std::printf("\n     y      Ghia      Lattiflow\n");
+      std::printf("\n     y      Ghia      LattiFlow\n");
       for (const auto& [y, ug] : it->second) {
         const double un = sample(y);
         max_err = std::max(max_err, std::abs(un - ug));

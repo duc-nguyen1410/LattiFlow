@@ -24,6 +24,7 @@ python bubble1000.py              # Begmohammadi et al. 2020, case A1
 |---|---|---|
 | `laplace.py` | Laplace law, static droplet | `laplace_<ratio>_bgk.csv` |
 | `poiseuille.py` | layered Poiseuille flow | `poiseuille_rho*_mu*_h*_W*_*.csv` |
-| `rising_bubble.py` | Hysing rising bubble, cases 1 and 2 | `bubble_case*.csv` |
+| `rising_bubble.py` | Hysing rising bubble, cases 1 and 2, with the hydrostatic start of each column (case 2 is wrong with it, see the guide, section 6.4) | `bubble_case*_N*.csv` |
+| `plot_bubble.py` | Figure 4 of the guide, runs of [`examples/rising_bubble.py`](../../examples/rising_bubble.py) | `bubble_case*_D*.csv` |
 | `rayleigh_taylor.py` | Rayleigh–Taylor instability | `rt_*.csv` |
 | `bubble1000.py` | rising bubble at density ratio 1000 | `bubble1000_A1_bgk.csv` |

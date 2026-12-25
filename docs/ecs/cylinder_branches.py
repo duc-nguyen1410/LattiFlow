@@ -5,6 +5,8 @@ the steady wake and the shedding periodic orbit followed in Re, against nekecs.
     python docs/ecs/cylinder_branches.py --branch eq           # steady branch, D = 20 (GPU)
     python docs/ecs/cylinder_branches.py --branch po           # orbit branch, D = 20 (GPU)
     python docs/ecs/cylinder_branches.py --plot                # redraw the PNG from the CSVs
+    python docs/ecs/cylinder_branches.py --refine 1 --outlet pressure_extrapolated
+                                                               # the same on a refined grid (GPU)
 
 Domain of examples/ecs_cylinder.py (the nekecs domain: x in [-14.5, 44.5] D,
 |y| <= 24.5 D, velocity U on the inlet and the sides, pressure outlet),
@@ -46,19 +48,31 @@ RE_EQ = [36, 40, 44, 46, 48, 50, 54, 58, 62, 66, 70, 75, 80, 85, 90, 95, 100]
 RE_PO = [48, 50, 53, 56, 60, 65, 70, 75, 80, 85, 90, 95, 100]
 QUICK_EQ, QUICK_PO = [40, 44, 48, 52, 56, 60], [52, 56, 60]
 RITZ_MAX = 1e-3                 # report an eigenvalue only below this Ritz residual
+REFINE = 0                      # --refine: levels of refinement; D then counts the cells of level 0
+OUTLET = "pressure"             # --outlet: kind of the outlet
 log = logging.getLogger("branches")
 
 
 def cylinder(D, re):
     """Solver of the nekecs domain with D cells per diameter at Re = U D / nu;
-    returns it and the probe cell 3 D behind the cylinder on the centreline."""
+    returns it and the probe cell 3 D behind the cylinder on the centreline.
+    With REFINE levels, D counts the cells of level 0 and the boxes of
+    examples/ecs_cylinder.py around the cylinder and the wake are refined."""
     import lattiflow as lf
     x0, x1, h = -14.5, 44.5, 24.5
     nx, ny = round((x1 - x0) * D), round(2 * h * D)
-    cx, cy = -x0 * D, h * D
-    s = lf.Solver((nx, ny), tau=3 * U * D / re + 0.5, device=rbc_box.device(), precision="double")
+    refined = {}
+    if REFINE:                                # whole blocks of 16 cells; finer boxes, sizes in D
+        nx, ny = -(-nx // 16) * 16, -(-ny // 16) * 16
+        boxes = [((-3, -3), (20, 3)), ((-1.5, -1.5), (8, 1.5))][:REFINE]
+        refined["refine"] = [(tuple(c + k * D for c, k in zip((-x0 * D, ny / 2), lo)),
+                              tuple(c + k * D for c, k in zip((-x0 * D, ny / 2), hi)), level)
+                             for level, (lo, hi) in enumerate(boxes, 1)]
+    cx, cy = -x0 * D, ny / 2
+    s = lf.Solver((nx, ny), tau=3 * U * D / re + 0.5, device=rbc_box.device(), precision="double",
+                  **refined)
     far = s.add_boundary("velocity", velocity=(U, 0))
-    outlet = s.add_boundary("pressure", density=1.0)
+    outlet = s.add_boundary(OUTLET, density=1.0)
     ids = np.zeros((nx, ny), np.uint8)
     ids[:, 0] = ids[:, -1] = far
     ids[0, :] = far
@@ -66,7 +80,8 @@ def cylinder(D, re):
     s.geometry = ids
     s.add_geometry(lf.circle((cx, cy), D / 2), method="interpolated")
     s.set_uniform(1.0, (U, 0))
-    return s, (int(cx + 3 * D), int(cy))
+    m = 2 ** REFINE                           # velocity() is on the grid of the finest level
+    return s, (int((cx + 3 * D) * m), int(cy * m))
 
 
 def residuals(st):
@@ -261,7 +276,16 @@ def orbit(D, res, runs, krylov, floquet_n):
             s.run(round(60 * spu))
             r = ecs.newton(fmap, fmap.state(), T, tol=1e-10 * np.linalg.norm(fmap.state()),
                            max_iter=8, krylov_dim=krylov, krylov_dim_min=krylov)
-            st, k, _ = arnoldi(fmap, r.x, T, None, 100)
+            g = runs / f"{tag('eq', re)}_mode.npy"   # warm start, if the eq job saved the mode at this Re
+            g = np.load(g) if g.exists() else None
+            st, k, _ = arnoldi(fmap, r.x, T, g, 100)
+            if k is None:   # as in steady(): among the modes antisymmetric in y
+                log.info(f"Re {re}: no converged vortical mode in the full space (Ritz residuals "
+                         f"{residuals(st)}); Arnoldi on R v = -v")
+                st, k, _ = arnoldi(fmap, r.x, T, g, 100, symmetry=lambda v: -fmap.reflect(v, 1))
+            if k is None:
+                raise RuntimeError(f"Re {re}: no converged vortical mode of the steady wake to start the "
+                                   f"orbit from (Ritz residuals {residuals(st)})")
             lam = st.growth_rate[k] * spu
             m = st.modes[:, k].real
             # scale the mode to a peak velocity perturbation of 1e-2 U
@@ -361,7 +385,7 @@ def summarize(runs, D):
             w.writerow([r["Re"], f"{r['period_steps']:.5f}", f"{r['period_DU']:.8f}", f"{r['strouhal']:.7f}",
                         f"{r['newton_rel'][-1]:.1e}", r["newton_iters"], f"{r['closure_2T']:.1e}",
                         f"{r['seconds']:.0f}"])
-    out = dict(D=D, U=U, nekecs=NEKECS,
+    out = dict(D=D * 2 ** REFINE, refine=REFINE, outlet=OUTLET, U=U, nekecs=NEKECS,
                eq_points=len(eq_ok), eq_dropped=[dict(Re=r["Re"], reason="Newton failed" if not r["converged"] else
                                     "Arnoldi pending" if "leading" not in r else "no converged vortical mode in 16 Ritz values"
                                     if "ritz" not in r else f"Ritz residual {r['ritz']:.1e} > {RITZ_MAX:g}")
@@ -448,9 +472,18 @@ if __name__ == "__main__":
     p.add_argument("--krylov", type=int, default=60, help="GMRES Krylov dimension")
     p.add_argument("--arnoldi", type=int, default=100, help="maximum Arnoldi steps")
     p.add_argument("--floquet", type=int, default=100, help="Arnoldi steps for the Floquet multipliers (0: skip)")
+    p.add_argument("--refine", type=int, default=0, choices=(0, 1, 2),
+                   help="levels of refinement around the cylinder and the wake (boxes of "
+                        "examples/ecs_cylinder.py); the diameter stays 20 cells of the finest level")
+    p.add_argument("--outlet", default="pressure", choices=("pressure", "pressure_extrapolated"),
+                   help="kind of the outlet; pressure_extrapolated stays stable when tau is close to 1/2, "
+                        "as on level 0 of a refined grid")
     a = p.parse_args()
-    D = 8 if a.quick else 20
-    runs = a.runs or ROOT / "runs" / "ecs_branches" / ("quick" if a.quick else "D20")
+    REFINE, OUTLET = a.refine, a.outlet
+    D = (8 if a.quick else 20) // 2 ** REFINE     # cells of level 0 per diameter
+    runs = a.runs or ROOT / "runs" / "ecs_branches" / (("quick" if a.quick else "D20")
+                                                       + (f"_refine{REFINE}" if REFINE else "")
+                                                       + ("_extrapolated" if OUTLET != "pressure" else ""))
     if a.plot:   # the committed CSVs (docs/ecs), or the quick run's
         folder = runs if a.quick else HERE
         name = "cylinder_branches.png"

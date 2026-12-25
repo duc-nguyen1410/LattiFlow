@@ -8,12 +8,12 @@ Re = U D / nu = 100. The top and bottom of the channel are free-slip
 (symmetry) planes, so no boundary layers grow along them. The script runs
 the same flow twice and compares the two:
 
-  uniform : lattiflow.Solver on a uniform grid with 32 cells per diameter
-  refined : lattiflow.RefinedSolver on a coarse grid (16 cells per diameter)
-            with a level-1 box (32 cells per diameter) around the cylinder
-            and the whole wake; with --levels 3 or 4 a level-2 box (64 cells
-            per diameter) around the cylinder, and with --levels 4 a level-3
-            box (128 cells per diameter) on the cylinder
+  uniform : a uniform grid with 32 cells per diameter
+  refined : a coarse grid (16 cells per diameter) with a level-1 box (32
+            cells per diameter) around the cylinder and the whole wake; with
+            --levels 3 or 4 a level-2 box (64 cells per diameter) around the
+            cylinder, and with --levels 4 a level-3 box (128 cells per
+            diameter) on the cylinder
 
 --levels is the resolution option: the coarse grid itself is fixed, because
 the refinement boxes are placed on its blocks of 16 x 16 cells.
@@ -22,10 +22,19 @@ Each finer level halves the cell size and the time step. With the default two
 levels the cells at the cylinder have the size of the uniform grid, with about
 two thirds of its cells; more levels resolve the cylinder better.
 
-This example uses lattiflow.Solver and lattiflow.RefinedSolver in lattice
-units (lengths in level-0 cells, times in level-0 steps, inflow 0.06 cells
-per step). The same kind of run with the inputs of lattiflow.Simulation and
-one extra argument, refine=, is examples/cylinder_refined_si.py.
+Both runs are set up with lattiflow.Simulation by the same calls; the refined
+one has one more argument, refine=. Lengths are in D, velocities in the inflow
+speed U and times in D / U, so the equations are
+
+    du/dt + u.grad u = -grad p + 1 / Re lap u,    div u = 0,
+    u = (1, 0) at the inlet, p = 0 at the outlet, free slip at the top and the
+    bottom, u = 0 on the cylinder.
+
+The inflow is 0.06 cells per time step on every level, and --steps counts the
+time steps of the coarse grid (0.00375 D / U each). The cylinder is the set
+of cells whose centre lies inside it (method="staircase"), which is the same
+body on the uniform grid and on level 1; examples/cylinder_refined_si.py has
+the wall at its exact position, and no-slip channel walls.
 
 Both runs sample the velocity at a probe 2 D behind the cylinder during the
 second half of the run. The script prints, for each run, the mean streamwise
@@ -35,7 +44,11 @@ shedding once the wake sheds, the number of cells and the solver time. It
 saves cylinder_refined.png (vorticity with the block outlines).
 
 With --gif PATH the script also saves an animation of the vorticity on the
-refined grid during the second half of the run (needs Pillow).
+refined grid during the second half of the run (needs Pillow). With --vtk
+PREFIX it writes 30 snapshots of the refined run for ParaView with
+lattiflow.VtkSeries, which takes sim.solver: these files are in lattice units
+(lengths in coarse cells, velocities in cells per time step). The numbers of
+cells in the table are read from sim.solver too (num_cells).
 
 The default (2 levels, 4000 coarse steps = 15 D / U) takes about 50 s on 8
 CPU threads; the wake is still symmetric then and has not started to shed.
@@ -49,12 +62,11 @@ has 128 cells per diameter on the cylinder; on a CPU its refined part alone
 takes about 12 minutes.
 """
 import argparse
-import time
 
 import numpy as np
 
 import lattiflow as lf
-from progress import Progress
+from lattiflow import runner, viz
 
 p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 p.add_argument("--device", default="auto")
@@ -68,114 +80,108 @@ p.add_argument("--vtk", metavar="PREFIX",
                     "PREFIX_*.vtm (one ImageData file per level), 30 snapshots")
 args = p.parse_args()
 
-D0, U = 16, 0.06                 # diameter in level-0 cells, inflow velocity
-NX, NY = 24 * D0, 6 * D0         # level-0 channel 384 x 96 (blockage 1/6)
-CX, CY = 5 * D0, NY / 2 + 0.5    # slightly off-centre to trigger shedding
-nu0 = U * D0 / args.re           # level-0 viscosity
-tau0 = 3 * nu0 + 0.5
+h = 1 / 16                       # cell size of the coarse grid: 16 cells per diameter
+y0 = h / 2                       # the cylinder, slightly off the centre line to trigger shedding
 
 
-def geometry(wall, inlet, outlet, cyl):
-    """Cell ids at cell centres (x, y) in level-0 units (`wall`: the free-slip
-    top and bottom)."""
-    def f(x, y):
-        ids = np.zeros(x.shape, np.uint8)
-        ids[(y < 1) | (y > NY - 1)] = wall
-        ids[x < 1] = inlet
-        ids[x > NX - 1] = outlet
-        ids[(x - CX) ** 2 + (y - CY) ** 2 <= (D0 / 2) ** 2] = cyl
-        return ids
-    return f
+def channel(cells, refine=None):
+    """The channel with the cylinder at (0, y0), on a grid with `cells` cells per
+    diameter (with `refine`: on its coarsest level)."""
+    sim = lf.Simulation(
+        x=(-5 + h, 19 - h), y=(-3 + h, 3 - h),   # the channel without its layer of coarse boundary cells
+        ref_length=1.0, cells=cells,    # reference length: the diameter
+        ref_velocity=1.0,               # reference velocity: the inflow speed
+        viscosity=1.0 / args.re, density=1.0, lattice_velocity=0.06,
+        periodic=(False, False), refine=refine,
+        device=args.device, precision=args.precision)
+    sim.set_boundary("x-", "velocity", velocity=(1.0, 0.0))    # inlet
+    sim.set_boundary("x+", "pressure_extrapolated")            # outlet
+    sim.set_boundary("y-", "free_slip")
+    sim.set_boundary("y+", "free_slip")
+    sim.set_velocity((1.0, 0.0))
+    sim.add_geometry(lf.circle((0.0, y0), 0.5), method="staircase")
+    return sim
 
 
-def strouhal(t, v, dt, D):
+def strouhal(t, v):
     """Shedding frequency from upward zero crossings of the probe signal
     (nan while the wake does not shed: fewer than three crossings)."""
     v = v - v.mean()
     up = np.where((v[:-1] < 0) & (v[1:] >= 0))[0]
-    if len(up) < 3 or np.ptp(v) < 1e-3 * U:
+    if len(up) < 3 or np.ptp(v) < 1e-3:
         return np.nan
     tc = t[up] - v[up] * (t[up + 1] - t[up]) / (v[up + 1] - v[up])
-    return D / (np.mean(np.diff(tc)) * dt) / U
+    return 1 / np.mean(np.diff(tc))
 
 
-probe = (CX + 2 * D0, CY)   # level-0 units, two diameters behind the cylinder
+def probe(sim, level=None):
+    """The lists t, u, v and a callback that adds to them, in the second half of
+    the run, the time and the velocity 2 D behind the cylinder on the grid of `level`."""
+    x, y = sim.coordinates(level)
+    i, j = np.searchsorted(x, 2.0), np.searchsorted(y, y0)
+    t, u, v = [], [], []
+
+    def sample(run):
+        if 2 * run.step > run.stop_step:
+            ux, uy = sim.velocity(level)[:, i, j]
+            t.append(sim.time), u.append(ux), v.append(uy)
+
+    return (t, u, v), sample
+
+
+def table_row(sim, run, t, u, v):
+    return dict(St=strouhal(np.array(t), np.array(v)), u=np.mean(u), amp=np.ptp(v),
+                cells=sim.solver.num_cells, seconds=run.solver_seconds)
+
+
+pieces = args.steps // 50        # the probe is read every 50 coarse steps
 results = {}
 
-# ---- uniform fine grid (regular solver) -------------------------------------
-s = 2  # fine / coarse
-sim = lf.Solver((NX * s, NY * s), tau=3 * nu0 * s + 0.5, device=args.device,
-                precision=args.precision)
-wall, cyl = sim.add_boundary("free_slip"), sim.add_boundary("wall")
-inlet = sim.add_boundary("velocity", velocity=(U, 0))
-outlet = sim.add_boundary("pressure_extrapolated")
-x, y = (np.indices(sim.shape) + 0.5) / s
-sim.geometry = geometry(wall, inlet, outlet, cyl)(x, y)
-sim.set_uniform(1.0, (U, 0))
-px, py = int(probe[0] * s), int(probe[1] * s)
-t, u, v, run_time = [], [], [], 0.0
-progress = Progress(args.steps // 50 * 50 * s, "uniform grid: ")
-for k in range(args.steps // 50):
-    sim.run(50 * s)
-    run_time += sim.run_seconds
-    progress.update(sim, 50 * s)
-    if k * 50 >= args.steps // 2:
-        t.append(sim.time_step / s)
-        ux, uy = sim.velocity()[:, px, py]
-        u.append(ux), v.append(uy)
-results["uniform"] = dict(St=strouhal(np.array(t), np.array(v), 1.0, D0), u=np.mean(u) / U,
-                          amp=np.ptp(v) / U, cells=sim.num_cells, seconds=run_time)
+# ---- uniform fine grid --------------------------------------------------------
+print("uniform grid:")
+uniform = channel(32)
+run = runner.Runner(uniform, stop_step=100 * pieces)       # two steps of this grid per coarse step
+signal, sample = probe(uniform)
+run.add_callback(sample, runner.EverySteps(100))
+run.run()                                                  # prints the progress lines
+results["uniform"] = table_row(uniform, run, *signal)
 
 # ---- refined grid ------------------------------------------------------------
-ref = lf.RefinedSolver((NX, NY), tau=tau0, device=args.device, precision=args.precision)
-wall, cyl = ref.add_boundary("free_slip"), ref.add_boundary("wall")
-inlet = ref.add_boundary("velocity", velocity=(U, 0))
-outlet = ref.add_boundary("pressure_extrapolated")
-# level 1 over the cylinder and the whole wake, up to 2 D before the outlet.
-# Every block the box touches is refined, so its edges sit inside block rows
-# around the channel centre line (not CY, which is shifted by half a cell):
-# rows 1-4 of 6, symmetric about the cylinder.
-boxes = [((CX - 2 * D0, NY / 2 - 2 * D0 + 1), (NX - 2 * D0, NY / 2 + 2 * D0 - 1), 1)]
-# Nested boxes around the cylinder (x 72-88, y 40.5-56.5), edges inside block
-# rows so the blocks are symmetric. The finest level covers the cylinder with
+# (lower corner, upper corner, level). Every block of 16 x 16 coarse cells that a box
+# touches is refined, so the edges are put one coarse cell inside the blocks wanted.
+# Level 1 over the cylinder and the whole wake, up to 2 D before the outlet.
+boxes = [((-2 + h, -2 + h), (17 - h, 2 - h), 1)]
+# Nested boxes around the cylinder. The finest level covers the cylinder with
 # half a diameter to spare, so its wall never crosses a level interface.
-if args.levels >= 3:   # level 2: x 56-120, y 24-72 (level-1 blocks are 8 wide)
-    boxes.append(((CX - 1.5 * D0 + 1, NY / 2 - 1.5 * D0 + 1),
-                  (CX + 2.5 * D0 - 1, NY / 2 + 1.5 * D0 - 1), 2))
-if args.levels >= 4:   # level 3: x 64-96, y 32-64
-    boxes.append(((CX - D0 + 1, NY / 2 - D0 + 1), (CX + D0 - 1, NY / 2 + D0 - 1), 3))
-ref.build(geometry=geometry(wall, inlet, outlet, cyl), refine=boxes)
-ref.set_uniform(1.0, (U, 0))
+if args.levels >= 3:   # level 2: x from -1.5 to 2.5, y from -1.5 to 1.5
+    boxes.append(((-1.5 + h, -1.5 + h), (2.5 - h, 1.5 - h), 2))
+if args.levels >= 4:   # level 3: x and y from -1 to 1
+    boxes.append(((-1 + h, -1 + h), (1 - h, 1 - h), 3))
+print("refined grid:")
+ref = channel(16, refine=boxes)
 M = 1  # sample the probe on the level-1 grid
-qx, qy = int(probe[0] * 2), int(probe[1] * 2)
-series = lf.VtkSeries(args.vtk) if args.vtk else None
-t, u, v, run_time = [], [], [], 0.0
+run = runner.Runner(ref, stop_step=50 * pieces)
+signal, sample = probe(ref, M)
+run.add_callback(sample, runner.EverySteps(50))
+if args.vtk:           # 30 snapshots, written by the solver in level-0 lattice units
+    run.add_output(lf.VtkSeries(args.vtk), runner.AtSteps(
+        [50 * (k + 1) for k in range(0, pieces, max(1, pieces // 30))]))
 frames = []                                    # level-1 velocity fields for --gif
-progress = Progress(args.steps // 50 * 50, "refined: ")
-for k in range(args.steps // 50):
-    ref.run(50)
-    run_time += ref.run_seconds
-    progress.update(ref, 50)
-    if series is not None and k % max(1, args.steps // 50 // 30) == 0:
-        series.write(ref)
-    if k * 50 >= args.steps // 2:
-        t.append(ref.time_step)
-        ux, uy = ref.velocity(M)[:, qx, qy]
-        u.append(ux), v.append(uy)
-        if args.gif and k % max(1, args.steps // 50 // 100) == 0:   # about 50 frames
-            frames.append(ref.velocity(M))
-results["refined"] = dict(St=strouhal(np.array(t), np.array(v), 1.0, D0), u=np.mean(u) / U,
-                          amp=np.ptp(v) / U, cells=ref.num_cells, seconds=run_time)
+if args.gif:           # about 50 frames, in the second half of the run
+    run.add_callback(lambda run: 2 * run.step > run.stop_step and frames.append(ref.velocity(M)),
+                     runner.AtSteps([50 * (k + 1) for k in range(0, pieces, max(1, pieces // 100))]))
+run.run()
+results["refined"] = table_row(ref, run, *signal)
 
-print(f"Re = {args.re:g}, {args.steps} level-0 steps, {args.precision} on {sim.device}")
+print(f"Re = {args.re:g}, {args.steps} level-0 steps, {args.precision} on {ref.solver.device}")
 print(f"{'':10s} {'wake u/U':>9s} {'wake v amp/U':>13s} {'St':>7s} {'cells':>9s} {'solver s':>9s}")
 for name, r in results.items():
     print(f"{name:10s} {r['u']:9.4f} {r['amp']:13.4f} {r['St']:7.4f} {r['cells']:9d} "
           f"{r['seconds']:9.2f}")
 if np.isnan(results["refined"]["St"]):
     print("the wake does not shed yet (St nan): run longer, e.g. --steps 30000")
-print(f"refined grid: {ref.num_levels} levels, {len(ref.blocks)} blocks, "
-      f"{ref.num_cells / results['uniform']['cells']:.0%} of the uniform grid's cells")
+print(f"refined grid: {ref.levels} levels, {len(ref.blocks)} blocks, "
+      f"{results['refined']['cells'] / results['uniform']['cells']:.0%} of the uniform grid's cells")
 
 try:
     import matplotlib
@@ -186,26 +192,23 @@ except ImportError:
     print("matplotlib not installed; skipping the picture")
 else:
     def vorticity(u):
-        """Vorticity of a level-M velocity field, in level-M lattice units."""
-        m = 1 << M  # level-M cells per level-0 cell: the free-slip rows and the
-        # outlet column are m cells thick; give them their fluid neighbour's
-        # velocity (du/dn = 0) so the differences show no false edge vorticity
-        u[:, :, :m], u[:, :, -m:] = u[:, :, m:m + 1], u[:, :, -m - 1:-m]
-        u[:, -m:] = u[:, -m - 1:-m]
-        return np.gradient(u[1], axis=0) - np.gradient(u[0], axis=1)
+        """Vorticity of a level-M velocity field, in U / D."""
+        return viz.vorticity(u, ref.cell_size(M))
 
     def draw(ax, w, cmap):
         """The vorticity with the outlines of the blocks (darker: finer level)."""
-        im = ax.imshow(w.T, origin="lower", cmap=cmap, vmin=-0.02, vmax=0.02,
-                       extent=(0, NX, 0, NY))
+        limit = 32 / 3      # U / D: 0.02 per time step of level 1
+        im = ax.imshow(w.T, origin="lower", cmap=cmap, vmin=-limit, vmax=limit,
+                       extent=(-5 + h, 19 - h, -3 + h, 3 - h))
         for lv, lo, size in ref.blocks:
             ax.add_patch(Rectangle(lo, size, size, fill=False, lw=0.4,
                                    ec=("0.6", "0.4", "0.2", "0.0")[lv]))
+        ax.set(xlim=(-5, 19), ylim=(-3, 3))    # with the layer of boundary cells
         return im
 
     fig, ax = plt.subplots(figsize=(12, 3.4))
     draw(ax, vorticity(ref.velocity(M)), "RdBu_r")
-    ax.set_title(f"Re = {args.re:g}: vorticity on the refined grid ({ref.num_levels} levels, "
+    ax.set_title(f"Re = {args.re:g}: vorticity on the refined grid ({ref.levels} levels, "
                  f"16 x 16 blocks)")
     ax.set_xticks([]), ax.set_yticks([])
     fig.tight_layout()
@@ -214,7 +217,7 @@ else:
 
     if args.gif:                                # the same colours in every frame
         from matplotlib import animation
-        fig = plt.figure(figsize=(6.4, 6.4 * NY / NX), dpi=100)
+        fig = plt.figure(figsize=(6.4, 6.4 * 6 / 24), dpi=100)
         ax = fig.add_axes([0, 0, 1, 1])
         ax.set_axis_off()
         im = draw(ax, vorticity(frames[0]), plt.get_cmap("RdBu_r", 32))

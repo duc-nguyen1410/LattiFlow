@@ -17,12 +17,6 @@ void KokkosSolver<S, Exec, Real>::stream_collide(const Force& F, const Model& mo
   // the finite-volume scalars are left out (weno_scalar.hpp, LatticeScalarsOnly)
   using SKBase = std::conditional_t<Sources, ScalarSetT, ScalarSetBase<SS, Real, FView, CView>>;
   using SK = LatticeScalarsOnly<SKBase, Real, CView>;
-  using Kernel = std::conditional_t<
-      kIsHrr<Model>,
-      HrrStreamCollide<S, Real, FView, FlagView, TableView, FK, SK, LinkIdx, LinkQ, General,
-                       Scalars, Model, Sources>,
-      StreamCollide<S, Real, FView, FlagView, TableView, FK, SK, LinkIdx, LinkQ, General,
-                    Scalars, Model, Sources>>;
   ScalarSetT set;
   set.n = int(scalars_.size());
   if constexpr (Sources) set.src = sources();
@@ -39,10 +33,25 @@ void KokkosSolver<S, Exec, Real>::stream_collide(const Force& F, const Model& mo
     if (s < F.n || set.src.on[s]) set.c_out[s] = scalars_[s].c;
   }
   static_cast<SKBase&>(sk) = set;
-  Kokkos::parallel_for(
-      "lattiflow::stream_collide", Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>>(0, cells_),
-      Kernel{f_, f_next_, flags_, table_, FK(F), sk, link_row_, link_q_, omega_, cfg_.nx,
-             cfg_.ny, cfg_.nz, model, bc_u_});
+  if (General && has_boundaries_ && kOnCpu<Exec>) find_near();
+  const auto make = [&](auto general, auto force, const auto& ids, const auto& own_ids) {
+    using Ids = std::decay_t<decltype(ids)>;
+    using OwnIds = std::decay_t<decltype(own_ids)>;
+    constexpr bool kGeneral = decltype(general)::value;  // of this kernel
+    using FKernel = std::conditional_t<decltype(force)::value, FK, NoForcing>;
+    using Kernel = std::conditional_t<
+        kIsHrr<Model>,
+        HrrStreamCollide<S, Real, FView, Ids, TableView, FKernel, SK, LinkIdx, LinkQ, kGeneral,
+                         Scalars, Model, Sources, OwnIds>,
+        StreamCollide<S, Real, FView, Ids, TableView, FKernel, SK, LinkIdx, LinkQ, kGeneral,
+                      Scalars, Model, Sources, OwnIds>>;
+    return Kernel{f_,     f_next_, ids,     table_,  FKernel(F), sk,    link_row_, link_q_,
+                  omega_, cfg_.nx, cfg_.ny, cfg_.nz, model,      bc_u_, own_ids};
+  };
+  // not for D3Q27 on a GPU, where one more kernel compiles for ten minutes
+  constexpr bool kMayBePlain = !Scalars && !Sources && (S::Q < 27 || kOnCpu<Exec>);
+  step_cells<Exec, General, kMayBePlain>("lattiflow::stream_collide", cells_, make, flags_,
+                                         inner_ids_, near_cells_, has_boundaries_, any_force());
 }
 
 template <class S, class Exec, class Real>
@@ -52,13 +61,19 @@ void KokkosSolver<S, Exec, Real>::run_phase_steps(int steps, const Model& model)
   const PhaseParams<Real> pp = phase_params();
   const Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>> cells(0, cells_);
   using Sum = PhaseSum<S, Real, FView, CView, FlagView>;
-  using Step = PhaseStreamCollide<S, Real, FView, CView, FlagView, TableView, Model>;
+  if (has_boundaries_ && kOnCpu<Exec>) find_near();
   for (int step = 0; step < steps; ++step) {
     Kokkos::parallel_for("lattiflow::phase_sum", cells,
                          Sum{ph_h_, flags_, ph_phi_, cfg_.nx, cfg_.ny, cfg_.nz});
-    Kokkos::parallel_for("lattiflow::phase_stream_collide", cells,
-                         Step{f_, ph_h_, f_next_, ph_h_next_, ph_phi_, flags_, table_, pp, ph_p_,
-                              ph_u_[0], ph_u_[1], ph_u_[2], cfg_.nx, cfg_.ny, cfg_.nz, model});
+    const auto make = [&](auto, auto, const auto& ids, const auto& own_ids) {
+      using Ids = std::decay_t<decltype(ids)>;
+      using OwnIds = std::decay_t<decltype(own_ids)>;
+      return PhaseStreamCollide<S, Real, FView, CView, Ids, TableView, Model, OwnIds>{
+          f_,       ph_h_,    f_next_,  ph_h_next_, ph_phi_, ids,     table_, pp,     ph_p_,
+          ph_u_[0], ph_u_[1], ph_u_[2], cfg_.nx,    cfg_.ny, cfg_.nz, model,  own_ids};
+    };
+    step_cells<Exec, true, false>("lattiflow::phase_stream_collide", cells_, make, flags_,
+                                  inner_ids_, near_cells_, has_boundaries_, true);
     std::swap(f_, f_next_);
     std::swap(ph_h_, ph_h_next_);
   }

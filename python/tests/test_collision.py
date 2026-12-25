@@ -180,3 +180,40 @@ def test_shear_layer_near_tau_half(collision, tau, time):
     same = run(50)
     assert np.array_equal(same.velocity(), bound.velocity())
     assert np.abs(run(50, lattiflow.RefinedSolver).velocity() - same.velocity()).max() < 1e-13
+
+
+@pytest.mark.parametrize("refine", [False, True])
+@pytest.mark.parametrize("lattice, collision", [
+    (lattice, collision) for lattice in ("D2Q9", "D3Q19", "D3Q27")
+    for collision in ("bgk", "trt", "mrt", "hrr") if (lattice, collision) != ("D3Q27", "mrt")])
+@pytest.mark.parametrize("device", ["cpu"] + (["gpu"] if lattiflow.gpu_available() else []))
+def test_cells_away_from_walls(device, lattice, collision, refine):
+    """With and without a force, different kernels run (step_cells() in time_step.hpp): without
+    one, a CPU steps the cells that have no boundary cell around them as in a periodic flow, and a
+    GPU leaves out the force term. A force of 1e-30 changes nothing else: both runs agree to
+    round-off, also with new walls."""
+    d = 2 if lattice == "D2Q9" else 3
+    shape, ux = (48, 32, 16)[:d], (0.05, 0.0, 0.0)[:d]
+
+    def run(force):
+        box = {"refine": [((8, 8, 4)[:d], (24, 24, 12)[:d], 1)]} if refine else {}
+        s = lattiflow.Solver(shape, tau=0.56, lattice=lattice, collision=collision, device=device,
+                             precision="double", **box)
+        ids = np.zeros(shape, np.uint8)
+        ids[0], ids[-1] = s.add_boundary("velocity", velocity=ux), s.add_boundary("pressure")
+        ids[:, 0] = ids[:, -1] = wall = s.add_boundary("wall")
+        s.geometry = ids
+        s.add_geometry(lattiflow.circle((15.3, 16.2), 4.0) if d == 2 else
+                       lattiflow.sphere((15.3, 16.2, 8.1), 4.0))
+        s.body_force = (force, 0.0, 0.0)[:d]
+        s.set_uniform(1.0, ux)
+        s.run(40)
+        if not refine:
+            ids[30:34, 8:20] = wall
+            s.geometry = ids
+            s.run(40)
+        return s.populations()
+
+    f = run(0.0)
+    assert np.isfinite(f).all()
+    assert np.abs(run(1e-30) - f).max() < 1e-13

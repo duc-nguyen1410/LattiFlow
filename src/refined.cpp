@@ -152,6 +152,10 @@ std::unique_ptr<RefinedSolver> make_refined_solver(const Config& cfg, int block_
   }
   if (!is_initialized())
     throw std::runtime_error("lattiflow: call lattiflow::initialize() (or use lattiflow::ScopeGuard) first");
+  if (cfg.equilibrium != Equilibrium::Standard)
+    throw std::invalid_argument("lattiflow::make_refined_solver: the refined solver does not support "
+                                "the corrected equilibrium (Config::equilibrium); use the standard "
+                                "equilibrium, or the regular Solver");
   if (cfg.mpi_comm != nullptr) {  // not decomposed yet: refuse rather than run the whole grid per rank
 #ifdef LATTIFLOW_ENABLE_MPI
     int initialized = 0, size = 1;
@@ -163,7 +167,7 @@ std::unique_ptr<RefinedSolver> make_refined_solver(const Config& cfg, int block_
                                   std::to_string(size) + " ranks; leave mpi_comm unset (one "
                                   "device) or pass a one-rank communicator");
 #else
-    throw std::invalid_argument("lattiflow: Config::mpi_comm is set but Lattiflow was built "
+    throw std::invalid_argument("lattiflow: Config::mpi_comm is set but LattiFlow was built "
                                 "without MPI; rebuild with -DLATTIFLOW_ENABLE_MPI=ON");
 #endif
   }
@@ -178,7 +182,7 @@ std::unique_ptr<RefinedSolver> make_refined_solver(const Config& cfg, int block_
     case Lattice::D3Q19:
     case Lattice::D3Q27:
       throw std::runtime_error(
-          "lattiflow: this build of Lattiflow was configured with -DLATTIFLOW_REFINED_3D=OFF; "
+          "lattiflow: this build of LattiFlow was configured with -DLATTIFLOW_REFINED_3D=OFF; "
           "rebuild with it ON to use 3D refined grids");
 #endif
     case Lattice::Auto: break;  // resolved above

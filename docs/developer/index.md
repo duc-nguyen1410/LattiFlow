@@ -10,7 +10,8 @@
   [Algorithms, file by file](../algorithms/README.md) has one page per source
   file with flowcharts and debugging tips.
 - [Project layout](project-layout.md): the files and folders of the repository.
-- [Building this site](../README-site.md).
+- [Building this site](../README-site.md), and [the home page](../home/README.md)
+  with its scripts and clips.
 - Design notes: [compressible flow](../compressible/design.md) (literature,
   model choice and prototype).
 
@@ -23,5 +24,6 @@ Build, test and continuous integration <contributing>
 Release checklist <../release-checklist>
 project-layout
 Building this site <../README-site>
+The home page <../home/README>
 Design notes: compressible flow <../compressible/design>
 ```

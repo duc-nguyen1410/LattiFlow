@@ -39,10 +39,7 @@ python check_formulas.py     # every formula of §2-§4 against the code      (�
 python flat_interface.py     # tanh profile, W and M, Figure 1                (§6.1)
 python laplace_law.py        # Laplace law 2D/3D, spurious currents, Figure 2 (§6.2)
 python oscillation.py        # oscillating drop vs Lamb, Figure 3             (§6.3)
-python rising_bubble.py 1 128 4000           # Hysing et al. case 1, D = 64   (§6.4)
-python rising_bubble.py 1 200 8000           # case 1, D = 100
-python rising_bubble.py 2 200 16000 auto bgk reduced 1 5   # case 2, ratio 1000, W = 5
-python plot_bubble.py        # Figure 4                                       (§6.4)
+python plot_bubble.py        # Figure 4, from stored runs; its first lines have the commands   (§6.4)
 python ratio_limit.py        # largest density ratio                          (§6.6)
 python units.py              # the worked parameter example (no LattiFlow)    (§5)
 cd ../..
@@ -553,16 +550,19 @@ $\mathbf F_b = -\rho_{ref}\mathbf g$ turns gravity into the buoyancy force
 $(\rho - \rho_{ref})\mathbf g$: with $\rho_{ref} = \rho_H$ a light bubble
 feels $-(\rho_H - \rho_L)\mathbf g$ (upward) and the heavy fluid feels
 nothing. This is needed when the direction of gravity is periodic (there is
-no bottom to carry the weight), and it helps when one fluid surrounds the
-other (§8).
+no bottom to carry the weight). Where a wall at the bottom carries the weight, leave it out: the
+pressure inside a light bubble then grows with the weight of the heavy fluid,
+and the rising bubble of §6.4 came out worse with it.
 
 Because the populations carry $p^* = p/(\rho c_s^2)$, a large hydrostatic
 pressure inside the light fluid gives a large $p^*$ there, and the pressure
 correction $-p^* c_s^2\nabla\rho$ becomes a large term that must cancel
-precisely against the discrete $\nabla p$. Two rules follow (methods §18):
-start from the hydrostatic pressure (`set_phase(phi, pressure)`), and take
-the weight of the surrounding fluid out with $\mathbf F_b = -\rho_{ref}\mathbf g$
-where you can. `rising_bubble.py` does both.
+precisely against the discrete $\nabla p$. Two rules follow
+([methods §18](methods.md#18-two-phase-flow-conservative-phase-field)):
+start from the pressure that the two fluids at rest take at once under gravity
+and surface tension, and choose its free constant such that it is zero on
+average at the interface. `Simulation.set_phase` does both; to `Solver` you
+give the pressure, `set_phase(phi, pressure)`. §6.4 shows how much it matters.
 
 ---
 
@@ -1011,58 +1011,67 @@ dotted line is the linear fit to the $R = 32$ runs. The bubble 1/1000
 
 ### 6.4 A rising bubble: the Hysing et al. benchmark
 
-**Test** (`rising_bubble.py`, `plot_bubble.py`). The 2D benchmark of
-Hysing et al. (2009): a bubble of diameter 0.5 starts at rest at
-$(0.5, 0.5)$ in a $1\times2$ box with no-slip top and bottom; the sides
-are periodic here, which equals their free-slip sides for this symmetric
-flow. Case 1: $\rho = 1000/100$, $\mu = 10/1$, $g = 0.98$,
-$\sigma = 24.5$ (Re 35, Eo 10): the bubble deforms mildly. Case 2:
-$\rho = 1000/1$, $\mu = 10/0.1$, $\sigma = 1.96$ (Re 35, Eo 125): it
-develops thin trailing skirts. $N$ cells per unit length ($D = N/2$), $T$
-steps per unit time. Measured: the centroid height $y_c$ and the mean
-rise velocity $V_c$ of the cells with $\phi < \tfrac12$.
+**Test** ([`examples/rising_bubble.py`](../examples/rising_bubble.py),
+`plot_bubble.py`). The 2D benchmark of Hysing et al. (2009): a bubble of
+diameter 0.5 starts at rest at $(0.5, 0.5)$ in a $1\times2$ box with no-slip
+top and bottom; the sides are periodic here, which equals their free-slip
+sides for this symmetric flow. Case 1: $\rho = 1000/100$, $\mu = 10/1$,
+$g = 0.98$, $\sigma = 24.5$ (Re 35, Eo 10): the bubble deforms mildly.
+Case 2: $\rho = 1000/1$, $\mu = 10/0.1$, $\sigma = 1.96$ (Re 35, Eo 125): it
+grows long thin tails. TRT, $W = 4$, $M = 0.02$, $\sqrt{gD} = 0.02$ cells per
+step, and the start pressure of `Simulation.set_phase` (§3.5). Measured: the
+height $y_c$ of the centre of mass inside the line $\phi = \tfrac12$ and the
+mean rise velocity $V_c$ of the cells with $\phi < \tfrac12$. The
+[page of the example](examples/rising_bubble.md) has the definitions, the
+circularity, the effect of $W$, $M$ and the time step, and the run times.
 
-**Expected.** The reference values (Hysing et al. 2009, as quoted in
-`rising_bubble.py`; not rechecked against the paper here): case 1,
-$V_{c,max} = 0.2417$ at $t = 0.921$ and $y_c(3) = 1.0813$; case 2,
-$V_{c,max} = 0.250$–$0.252$ at $t = 0.73$ and $y_c(3) = 1.125$–$1.138$.
+**Expected.** The finest grids of the three codes of the benchmark (its
+authors' report, Tables XII and XVI).
 
 **Result.**
 
-| case | $N$, $T$, $W$ | $V_{c,max}$ (at $t$) | $y_c(3)$ | run time |
+| case | $D$ in cells | $V_{c,max}$ (at $t$) | second peak (at $t$) | $y_c(3)$ |
 |---|---|---|---|---|
-| 1 | 128, 4000, 4 ($D = 64$) | 0.2487 (0.81) | 1.0758 | 11 s |
-| 1 | 200, 8000, 4 ($D = 100$) | 0.2430 (0.87) | 1.0787 | 30 s |
-| 1 | Hysing et al. | 0.2417 (0.921) | 1.0813 | |
-| 2 | 128, 4000, 4 | unstable at $t = 0.28$ (BGK and MRT) | | |
-| 2 | 200, 16000, 4 | 0.122 (1.28) | 0.804 | 58 s |
-| 2 | 200, 16000, 5 | 0.175 (1.15) | 0.928 | 51 s |
-| 2 | Hysing et al. | 0.250–0.252 (0.73) | 1.125–1.138 | |
+| 1 | 32 | 0.2405 (0.893) | | 1.0682 |
+| 1 | 64 | 0.2407 (0.907) | | 1.0749 |
+| 1 | 128 | 0.2410 (0.914) | | 1.0786 |
+| 1 | 256 | 0.2417 (0.929) | | 1.0804 |
+| 1 | Hysing et al. | 0.2417–0.2421 (0.921–0.931) | | 1.080–1.082 |
+| 2 | 32 | 0.2540 (0.743) | 0.2202 (1.643) | 1.0966 |
+| 2 | 64 | 0.2516 (0.707) | 0.2252 (1.850) | 1.1067 |
+| 2 | 128 | 0.2510 (0.729) | 0.2315 (1.964) | 1.1184 |
+| 2 | 256 | 0.2499 (0.714) | 0.2352 (2.014) | 1.1279 |
+| 2 | Hysing et al. | 0.2502–0.2524 (0.728–0.733) | 0.2393–0.2440 (1.98–2.07) | 1.125–1.138 |
 
-Case 1 converges to the benchmark: $y_c(3)$ is within 0.5 % at $D = 64$
-and 0.2 % at $D = 100$, and the peak velocity moves from 2.9 % to 0.5 %
-above the reference. The velocity carries a small oscillation of period
-about 0.05 (Figure 4b): sound waves in the column, launched by the start;
-they average out in $y_c$.
+Case 1 converges to the benchmark. In case 2 the first peak is right from
+$D = 64$ on. Then the tails grow, a few cells thick, and the second peak and
+the final height approach the reference from below as the grid gets finer. At
+$D = 256$ the height is in the range of the three codes and the second peak is
+1.7 % below it.
 
-Case 2 is **not reproduced**. At density ratio 1000 the bubble rises too
-slowly (peak velocity 0.12 at $W = 4$ and 0.175 at $W = 5$, against 0.25),
-and the run at $D = 64$ blows up with BGK and with MRT. The $W = 5$ run
-reproduces the CSV committed with methods §18 (0.1750 and 0.9282 in the
-file; a rerun gives 0.1747 and 0.9275). Methods §18 found the same
-($y_c(3) = 0.82$ at $D = 64$, 0.93 at $D = 100$ with $W = 5$, converging
-slowly) and traced part of it to the shear stress across
-the steep layer of $\ln\rho$, which $W = 4$ does not resolve (the layered
-Poiseuille test there: the heavy layer runs at 0.73–0.76 of the diffuse
-solution at $W = 4$, 0.93 at $W = 8$). The case needs a finer grid and a
-wider interface than a few-minute run allows.
+**The start pressure decides.** Case 2 at $D = 64$ with BGK, on the same grid
+and with the same time step, from four start pressures:
+
+| Start pressure | $V_{c,max}$ (at $t$) | $y_c(3)$ |
+|---|---|---|
+| hydrostatic pressure of each column of cells, zero at the bottom | blows up at $t = 0.14$ | |
+| the same, zero on average at the interface | 0.294 (0.69) | 1.102 |
+| the same, with the weight of the heavy fluid taken out by $\mathbf F_b$ (§3.5) | 0.158 (1.29) | 0.831 |
+| pressure of the two fluids at rest under gravity and surface tension, zero on average at the interface | 0.251 (0.73) | 1.105 |
+
+The hydrostatic pressure of single columns is no equilibrium: next to the
+bubble the columns have different weights. What is left over sets off sound
+waves, and in a light bubble in a heavy fluid they carry the first peak away.
+An older script on `Solver`,
+[`docs/multiphase/rising_bubble.py`](multiphase/rising_bubble.py), has the
+first of these starts and, as `reduced`, one in which the bubble is weightless;
+with both, case 2 blows up on this grid.
 
 ![rising bubble](multiphase/rising_bubble.png)
 
-*Figure 4. Hysing et al. case 1: (a) the centroid height and (b) the rise
-velocity at $D = 64$ and 100 cells, with the benchmark values (circles).
-The dashed line is case 2 at $D = 100$, $W = 5$, and the squares its
-benchmark values: not reproduced (see text).*
+*Figure 4. The benchmark of Hysing et al., case 1 (blue) and case 2 (orange),
+with $D$ = 64 (dashed) and 256 cells (solid): (a) height of the centre of mass
+and (b) rise velocity. Circles and squares: the benchmark values.*
 
 ### 6.5 Mass conservation
 
@@ -1131,11 +1140,10 @@ So: **a static or uniformly moving drop at ratio 1000 runs stably**, with
 BGK down to $\nu = 0.03$, and with MRT down to at least $\nu = 0.01$, up to
 $10^5$. For this flow the limit is set by $\tau$ (the viscosity), not by the
 ratio itself: BGK at $\nu = 0.01$ fails already at ratio 100. These are
-short runs of a simple flow and do not show that dynamic flows at ratio 1000
-work. Two do not: the oscillating light bubble (1/1000) blows up with BGK
-(§6.3), and the Hysing case 2 bubble (§6.4) stays stable but is **not
-reproduced** (it rises too slowly) at the resolutions tried. Dynamic flows
-are validated up to ratio 100.
+short runs of a simple flow. Two flows with a moving, changing interface were
+tried at ratio 1000: the rising bubble of Hysing et al., case 2, follows the
+benchmark with TRT and the right start pressure (§6.4); the oscillating light
+bubble (1/1000) blows up with BGK (§6.3).
 
 ---
 
@@ -1162,7 +1170,10 @@ p, u = sim.pressure(), sim.velocity()                # p = p* rho / 3; u has sha
 dp = p[r < 12].mean() - p[r > 28].mean()             # compare with sigma / R
 ```
 
-With walls and gravity (the pattern of `rising_bubble.py`):
+In your own units, `Simulation.add_phase_field` and `Simulation.set_phase`
+convert the values and compute the start pressure: see
+[two-phase flow](user-guide/two-phase.md). With walls and gravity on `Solver`
+you give that pressure yourself:
 
 ```python
 sim = lf.Solver((N, 2 * N + 2))
@@ -1171,8 +1182,7 @@ ids = np.zeros(sim.shape, np.uint8); ids[:, 0] = ids[:, -1] = wall
 sim.geometry = ids                           # geometry first, then the phase field
 sim.add_phase_field(rho_l, rho_h, nu_l, nu_h, sigma, 4, 0.02)
 sim.gravity = (0, -g)                        # force rho(phi) g
-sim.body_force = (0, rho_h * g)              # optional: buoyancy (rho - rho_h) g
-sim.set_phase(phi0, p0)                      # p0: the matching hydrostatic pressure
+sim.set_phase(phi0, p0)                      # p0: pressure of the fluids at rest, zero at the interface (§3.5)
 ```
 
 Calling `add_phase_field()` again changes the parameters and keeps the
@@ -1254,12 +1264,12 @@ resolve.
 ratios. The limit found in §6.6 is set by the viscosity: at ratio 1000,
 BGK needs $\nu \gtrsim 0.03$ for a drop at rest, and more when the
 interface moves fast (§6.3: the oscillating bubble fails at $\nu = 0.02$);
-MRT (`collision="mrt"`), which damps the non-hydrodynamic modes that BGK
-leaves, holds ratio $10^5$ at $\nu = 0.01$. At large ratios also: start
-from the hydrostatic pressure; use $\mathbf F_b = -\rho_{ref}\mathbf g$;
-and expect the shear across the steep layer of $\ln\rho$ to be
-under-resolved at $W = 4$ (methods §18, layered Poiseuille; §6.4, Hysing
-case 2).
+TRT and MRT (`collision="trt"`, `"mrt"`), which damp the non-hydrodynamic
+modes that BGK leaves, both held a drop at rest at ratio 1000 down to
+$\nu = 0.003$, the smallest value tried, and MRT holds ratio $10^5$ at
+$\nu = 0.01$. At large ratios also: start from the pressure of the fluids at
+rest (§3.5, §6.4), and expect the shear across the steep layer of $\ln\rho$
+to be under-resolved at $W = 4$ (methods §18, layered Poiseuille).
 
 **The capillary pressure is a few percent low.** At $W = 4$ and equal
 densities the Laplace jump is 7 % below $\sigma/R$ at every radius (§6.2),
@@ -1286,7 +1296,8 @@ Rayleigh–Taylor) before the run.
 
 **Starting from p = 0 with gravity.** The column sloshes in sound waves
 that the fluids hardly damp; the rising-bubble velocity then oscillates by
-±30 % (methods §18). Give the hydrostatic pressure to `set_phase()`.
+±30 % (methods §18). Give the pressure of the fluids at rest to `set_phase()`
+(§3.5), or use `Simulation`, which computes it.
 
 **Debugging checklist.**
 
@@ -1299,8 +1310,8 @@ that the fluids hardly damp; the rising-bubble velocity then oscillates by
    $M$ is too small or the velocity is too large for the resolution.
 4. Track $\max|\mathbf u|$ and $p$ inside and outside a drop: a static
    drop must settle to the Laplace jump (§6.2).
-5. Blow-up: NaN in `phase()`. Check $\tau$, the Mach number, the
-   hydrostatic start, then try MRT.
+5. Blow-up: NaN in `phase()`. Check $\tau$, the Mach number and the
+   start pressure, then try TRT or MRT.
 
 ---
 
@@ -1332,9 +1343,9 @@ year and DOI agree) unless marked otherwise.
 - Hysing, S., Turek, S., Kuzmin, D., Parolini, N., Burman, E., Ganesan, S.
   & Tobiska, L. (2009). Quantitative benchmark computations of
   two-dimensional bubble dynamics. *Int. J. Numer. Meth. Fluids* 60,
-  1259–1288. doi:10.1002/fld.1934. (The benchmark values used in §6.4 are
-  those quoted in `rising_bubble.py`; they were not rechecked against the
-  paper's tables for this guide.)
+  1259–1288. doi:10.1002/fld.1934. (The benchmark values used in §6.4 were
+  read in the authors' report of the same title, MOX-Report No. 23/2008,
+  Politecnico di Milano, Tables XII and XVI.)
 - Jacqmin, D. (1999). Calculation of two-phase Navier–Stokes flows using
   phase-field modeling. *J. Comput. Phys.* 155, 96–127.
   doi:10.1006/jcph.1999.6332

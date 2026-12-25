@@ -143,16 +143,19 @@ def test_salt_fingers(device):
         assert abs(b / a - 1) < 0.07, (ra, le, a, b)
 
 
-# ---- finite-volume scalars (scheme="weno5") -------------------------------------------------------
+# ---- finite-volume scalars ------------------------------------------------------------------------
 
-def _heat_and_salt(refined, collision):
-    """Lattice heat and weno5 salt, both buoyant, between a resting and a moving wall."""
+every_scheme = pytest.mark.parametrize("scheme", ["weno5", "fv"])
+
+
+def _heat_and_salt(refined, collision, scheme):
+    """Lattice heat and finite-volume salt, both buoyant, between a resting and a moving wall."""
     nx, ny = 64, 48
     s = (lf.RefinedSolver if refined else lf.Solver)((nx, ny), tau=0.55, collision=collision,
                                                      device="cpu", precision="double")
     s.add_scalar(0.02, expansion=1.0, reference=0.5)
-    s.add_scalar(1e-4, expansion=-0.7, reference=0.5, scheme="weno5")
-    s.add_scalar(0.125, scheme="weno5")          # makes the window of Solver one step long
+    s.add_scalar(1e-4, expansion=-0.7, reference=0.5, scheme=scheme)
+    s.add_scalar(0.125, scheme=scheme)          # makes the window of Solver one step long
     lo = s.add_boundary("wall", scalar=(0.0, 0.0, 0.2))
     hi = s.add_boundary("wall", velocity=(0.03, 0.0), scalar=(1.0, 1.0, 0.7))
     s.gravity = (0.0, -2e-4)
@@ -178,18 +181,19 @@ def _heat_and_salt(refined, collision):
 
 
 @pytest.mark.parametrize("collision", ["bgk", "hrr"])
-def test_weno5_one_level_equals_solver(collision):
-    a, b = _heat_and_salt(False, collision), _heat_and_salt(True, collision)
+@every_scheme
+def test_fv_one_level_equals_solver(collision, scheme):
+    a, b = (_heat_and_salt(refined, collision, scheme) for refined in (False, True))
     assert np.abs(a.velocity() - b.velocity()).max() < 1e-13
     for i in range(3):
         assert np.abs(a.scalar(i) - b.scalar(i)).max() < 1e-13
 
 
-def _box(levels):
+def _box(levels, scheme):
     """A buoyant blob in a closed box with refinement boxes that it crosses."""
     n = 64
     s = lf.RefinedSolver((n, n), tau=0.53, device="cpu", precision="double")
-    s.add_scalar(1e-3, expansion=1.0, scheme="weno5")
+    s.add_scalar(1e-3, expansion=1.0, scheme=scheme)
     s.gravity = (0.0, -2e-5)
     w = s.add_boundary("wall", scalar_bc="zero_flux")
     s.build(geometry=lambda x, y: np.where((x < 1) | (x > n - 1) | (y < 1) | (y > n - 1), w, 0),
@@ -199,10 +203,11 @@ def _box(levels):
 
 
 @pytest.mark.parametrize("levels", [1, 2])
-def test_weno5_total_is_kept_across_level_edges(levels):
+@every_scheme
+def test_fv_total_is_kept_across_level_edges(levels, scheme):
     """The total is the sum of rho C. The levels exchange exact amounts of rho C, but the
     mass of the flow itself changes a little at the edges, and the total with it."""
-    s = _box(levels)
+    s = _box(levels, scheme)
     total = s.total_scalar()
     s.run(1500)
     assert np.abs(s.velocity(0)).max() > 1e-3
@@ -210,12 +215,13 @@ def test_weno5_total_is_kept_across_level_edges(levels):
     assert s.scalar(0, level=0).min() > -1e-3
 
 
-def test_weno5_checkpoint_restart(tmp_path):
-    a = _box(2)
+@every_scheme
+def test_fv_checkpoint_restart(tmp_path, scheme):
+    a = _box(2, scheme)
     a.run(60)
     a.save_checkpoint(str(tmp_path / "s.lfc"))
     a.run(40)
-    b = _box(2)
+    b = _box(2, scheme)
     b.load_checkpoint(str(tmp_path / "s.lfc"))
     b.run(40)
     assert np.array_equal(a.scalar(0), b.scalar(0))
@@ -223,11 +229,12 @@ def test_weno5_checkpoint_restart(tmp_path):
 
 
 @pytest.mark.parametrize("layout", ["wall plane", "square"])
-def test_weno5_total_with_a_wall_on_a_level_edge(layout):
+@every_scheme
+def test_fv_total_with_a_wall_on_a_level_edge(layout, scheme):
     """The fine cells behind the edge are solid: nothing may be exchanged through it."""
     n = 64
     s = lf.RefinedSolver((n, n), tau=0.53, device="cpu", precision="double")
-    s.add_scalar(1e-2, expansion=1.0, scheme="weno5")
+    s.add_scalar(1e-2, expansion=1.0, scheme=scheme)
     s.gravity = (0.0, -2e-5)                        # towards the wall plane from the coarse side
     w = s.add_boundary("wall", scalar_bc="zero_flux")
     if layout == "wall plane":                      # one plane, periodic: coarse fluid at y = 63 meets it
@@ -247,12 +254,13 @@ def test_weno5_total_with_a_wall_on_a_level_edge(layout):
 
 @pytest.mark.parametrize("body", ["square", "circle"])
 @pytest.mark.parametrize("dim", [2, 3])
-def test_weno5_constant_stays_constant(body, dim):
+@every_scheme
+def test_fv_constant_stays_constant(body, dim, scheme):
     """Inlet, outflow, free slip and a body on 3 levels (2 in 3D): C = 1 stays to round-off."""
     n, d = ((64, 48), 2) if dim == 2 else ((32, 32, 32), 1)
     r, c = (6.0, (24.0, 24.0)) if dim == 2 else (4.0, (14.0, 16.0, 16.0))
     s = lf.RefinedSolver(n, tau=0.53, device="cpu", precision="double")
-    s.add_scalar(1e-3, scheme="weno5")
+    s.add_scalar(1e-3, scheme=scheme)
     inlet = s.add_boundary("velocity", velocity=(0.05, 0.0, 0.0)[:dim], scalar=1.0)
     out, slip = s.add_boundary("outflow"), s.add_boundary("free_slip")
     wall = s.add_boundary("wall", scalar_bc="zero_flux")
@@ -278,11 +286,12 @@ def test_weno5_constant_stays_constant(body, dim):
 
 
 @pytest.mark.parametrize("refined", [False, True])
-def test_weno5_fixed_value_on_pressure_boundaries(refined):
+@every_scheme
+def test_fv_fixed_value_on_pressure_boundaries(refined, scheme):
     """Salt 1 comes in through a pressure inlet and leaves through an outlet with the value 0."""
     nx, ny = 64, 32
     s = (lf.RefinedSolver if refined else lf.Solver)((nx, ny), tau=0.8, device="cpu", precision="double")
-    s.add_scalar(1e-4, scheme="weno5")
+    s.add_scalar(1e-4, scheme=scheme)
     a = s.add_boundary("pressure", density=1.01, scalar=1.0, scalar_bc="value")
     b = s.add_boundary("pressure", density=0.99, scalar=0.0, scalar_bc="value")
     f = s.add_boundary("free_slip")
@@ -303,10 +312,11 @@ def test_weno5_fixed_value_on_pressure_boundaries(refined):
     assert c.max() < 1.05
 
 
-def test_weno5_box_over_the_whole_domain():
+@every_scheme
+def test_fv_box_over_the_whole_domain(scheme):
     """Level 0 has no blocks then: buoyancy and sponge must act all the same."""
     s = lf.RefinedSolver((32, 32), tau=0.6, device="cpu", precision="double")
-    s.add_scalar(1e-3, expansion=1.0, scheme="weno5")
+    s.add_scalar(1e-3, expansion=1.0, scheme=scheme)
     s.add_scalar(1e-2)
     s.gravity = (0.0, -1e-4)
     s.build(refine=[((0, 0), (32, 32), 1)])
@@ -318,11 +328,12 @@ def test_weno5_box_over_the_whole_domain():
     assert abs(s.scalar(1).mean() - np.exp(-1)) < 0.01
 
 
-def test_weno5_checkpoint_with_another_buoyancy(tmp_path):
-    a = _box(1)
+@every_scheme
+def test_fv_checkpoint_with_another_buoyancy(tmp_path, scheme):
+    a = _box(1, scheme)
     a.run(50)
     a.save_checkpoint(str(tmp_path / "s.lfc"))
-    b = _box(1)
+    b = _box(1, scheme)
     b.set_buoyancy(0, 3.0)
     b.load_checkpoint(str(tmp_path / "s.lfc"))
     assert np.array_equal(a.velocity(), b.velocity())      # that of the file, with its force
@@ -331,9 +342,10 @@ def test_weno5_checkpoint_with_another_buoyancy(tmp_path):
 
 
 @pytest.mark.parametrize("refined", [False, True])
-def test_weno5_refuses_too_strong_a_sponge(refined):
+@every_scheme
+def test_fv_refuses_too_strong_a_sponge(refined, scheme):
     s = (lf.RefinedSolver if refined else lf.Solver)((32, 32), device="cpu", precision="double")
-    s.add_scalar(0.12, scheme="weno5")
+    s.add_scalar(0.12, scheme=scheme)
     if refined:
         s.build()
     rate = (lambda x, y: np.full(np.shape(x), 1.9)) if refined else np.full((32, 32), 1.9)
@@ -342,8 +354,9 @@ def test_weno5_refuses_too_strong_a_sponge(refined):
         s.run(1)
 
 
-def test_check_gives_no_relaxation_time_advice_for_weno5():
+@every_scheme
+def test_check_gives_no_relaxation_time_advice_for_finite_volumes(scheme):
     s = lf.RefinedSolver((32, 32), device="cpu", precision="double")
-    s.add_scalar(1e-6, scheme="weno5")
+    s.add_scalar(1e-6, scheme=scheme)
     s.build()
     assert "tau_s" not in str(lf.check(s))

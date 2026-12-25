@@ -350,7 +350,8 @@ these.
 | sponge with a phase field | not yet: `run` raises an error |
 | adjoint, tangent and shape functions (`adjoint`, `tangent_step`, `set_brinkman`, …) with a sponge or a source | not yet: they raise an error that names the sponge or the source |
 | `lattiflow.ecs` with a drag, a rotation, or a sponge that relaxes the velocity only | supported on `Solver` and `RefinedSolver` |
-| `lattiflow.ecs` with a source, or with a sponge that relaxes a scalar | not yet: `FlowMap` raises `NotImplementedError` |
+| `lattiflow.ecs` with a steady source (a background gradient) | supported on `Solver` and `RefinedSolver` |
+| `lattiflow.ecs` with a sponge that relaxes a scalar | not yet: `FlowMap` raises `NotImplementedError` |
 
 **Checkpoint and restart.** The source and the sponge are part of the set-up,
 like the body force, gravity and porous zones: they are not in the checkpoint
@@ -883,4 +884,5 @@ The waves raise the variance 2.1 times in LattiFlow and 2.5 times in
 Oceananigans. With waves the mean profile of the five runs differs from the one
 of Oceananigans by 3.6 % of its range (r.m.s.). Without waves it differs by 11 %,
 and all five runs have the peak 4 to 7 m deeper; the cause is not known.
+Set-up, profiles and run times: [Langmuir turbulence](examples/langmuir_turbulence.md).
 Script: [langmuir_turbulence.py](langmuir/langmuir_turbulence.py).

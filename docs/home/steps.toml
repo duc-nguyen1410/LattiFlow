@@ -188,7 +188,7 @@ teal = ["viscosity=1 / Re"]
 amber = ["angular_velocity=1"]
 new = ["amber"]
 say = "Vorticity. The same body turns; it could also move freely on a spring."
-page = ["examples/index#bodies-and-forces"]
+page = ["examples/oscillating_cylinder", "examples/index#bodies-and-forces"]
 clip = { show = "vorticity", range = [-4, 4], colours = "vorticity", frames = 100, start = 35 }
 
 [[tab.step]]
@@ -203,7 +203,7 @@ amber = ["heave = lambda t: (0, 0.8 * np.cos(0.9 * t))", "pitch = lambda t: 0.6 
          "sim.add_geometry(body, |velocity=heave,", "angular_velocity=pitch)"]
 new = ["amber"]
 say = "Vorticity. Two functions of time move the body up and down and tilt it. Write your own."
-page = ["examples/index#bodies-and-forces"]
+page = ["examples/oscillating_cylinder", "examples/index#bodies-and-forces"]
 clip = { show = "vorticity", range = [-4, 4], colours = "vorticity", frames = 100, start = 35 }
 
 [[tab.step]]

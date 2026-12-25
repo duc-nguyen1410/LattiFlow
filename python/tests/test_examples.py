@@ -8,10 +8,10 @@ written are in the comments (8 CPU threads).
 
 Not run here (long, 3D, or made for the GPU): convection3d.py, render3d.py,
 make_3d_animation.py, ecs_cylinder.py, ecs_cylinder_mode.py,
-ecs_cylinder_modes.py, ecs_cylinder_orbit.py, ecs_rbc_validation.py,
-ecs_rbc_mode.py.
+ecs_cylinder_modes.py, ecs_cylinder_orbit.py.
 """
 import importlib.util
+import json
 import pathlib
 import re
 import subprocess
@@ -82,10 +82,21 @@ def test_salt_fingers(tmp_path):
 
 
 def test_salt_fingers_gradient(tmp_path):
-    out = run(tmp_path, "salt_fingers_gradient.py", "--cells", "32", "--time", "110")
+    out = run(tmp_path, "salt_fingers_gradient.py", "--cells", "32", "--time", "110", timeout=400)
     rate, gamma = numbers(rf"growth rate of the fingers {NUM} U / H, flux ratio gamma = {NUM}", out)
     assert 0.05 < rate < 0.13                              # measured 0.0889
     assert 0.5 < gamma < 1.0                               # measured 0.788
+
+
+def test_salt_fingers_unbounded(tmp_path):
+    out = run(tmp_path, "salt_fingers_unbounded.py", "--cells", "32", "--time", "0.09", timeout=400)
+    period, _, _, nusselt, _, sherwood, _ = numbers(
+        rf"period {NUM} \(DECS {NUM}\), distance to the start {NUM}; mean Nu = {NUM} \(DECS {NUM}\), "
+        rf"mean Sh = {NUM} \(DECS {NUM}\)", out)
+    assert abs(period - 0.0738) < 0.002                    # measured 0.07358
+    assert abs(nusselt - 1.2864) < 0.04                    # measured 1.2717
+    assert abs(sherwood - 2304) < 200                      # measured 2226
+    picture(tmp_path / "salt_fingers_unbounded.png")
 
 
 def test_magnetoconvection(tmp_path):
@@ -113,7 +124,7 @@ def test_lee_waves(tmp_path):
 def test_double_diffusive_wake(tmp_path):
     out = run(tmp_path, "double_diffusive_wake.py", "--time", "10", timeout=400)
     (drag,) = numbers(rf"drag coefficient {NUM}", out)
-    assert 1.0 < drag < 1.7                                # measured 1.416
+    assert 1.0 < drag < 1.7                                # measured 1.380
     picture(tmp_path / "double_diffusive_wake.png")
 
 
@@ -127,7 +138,23 @@ def test_kelvin_helmholtz(tmp_path):
 def test_rayleigh_taylor(tmp_path):
     out = run(tmp_path, "rayleigh_taylor.py", "--width", "32", "--time", "2")
     bubble, spike = numbers(rf"t\* = 2: bubble {NUM} L, spike {NUM} L", out)
-    assert bubble > 0.1 and spike < -0.1                   # measured +0.394 and -0.508
+    assert bubble > 0.1 and spike < -0.1                   # measured +0.385 and -0.500
+
+
+def test_rising_bubble(tmp_path):
+    out = run(tmp_path, "rising_bubble.py", "--cells", "16", "--time", "1")
+    speed, _, _, _, height, _, round_start = numbers(
+        rf"result: V_c,max = {NUM} at t = {NUM}, c_min = {NUM} at t = {NUM}, "
+        rf"y_c\(1\) = {NUM}, area change {NUM} %, c\(0\) = {NUM}", out)
+    assert 0.2 < speed < 0.29 and 0.6 < height < 0.7       # measured 0.2377 and 0.6485 (benchmark: 0.2419)
+    assert round_start > 0.99                              # measured 0.9991 (a circle: 1)
+    picture(tmp_path / "build" / "rising_bubble.png")
+
+
+def test_rising_bubble_at_density_ratio_1000(tmp_path):
+    out = run(tmp_path, "rising_bubble.py", "--case", "2", "--cells", "16", "--time", "1")
+    speed, when = numbers(rf"result: V_c,max = {NUM} at t = {NUM}", out)
+    assert 0.24 < speed < 0.28 and 0.6 < when < 0.9        # measured 0.2583 at 0.750 (benchmark: 0.250 to 0.252 at 0.73)
 
 
 def test_adjoint_bend(tmp_path):
@@ -142,9 +169,9 @@ def test_adjoint_shape(tmp_path):
     pytest.importorskip("scipy")
     out = run(tmp_path, "adjoint_shape.py", "--cells", "24", "--iterations", "3")
     adjoint, difference = numbers(rf"adjoint {NUM}, finite difference {NUM}", out)
-    assert adjoint == pytest.approx(difference, rel=1e-4)  # measured -3.171782e+01 and -3.171785e+01
+    assert adjoint == pytest.approx(difference, rel=1e-4)  # measured -8.559727 and -8.559745
     before, after = numbers(rf"C_D {NUM} -> {NUM}", out)
-    assert after <= before                                 # measured 26.0614 and 20.9445
+    assert after <= before                                 # measured 5.2893 and 3.4214
     area_before, area_after = numbers(rf"area {NUM} -> {NUM}", out)
     assert area_after == pytest.approx(area_before, rel=1e-6)
 
@@ -159,17 +186,36 @@ def test_ecs_onset(tmp_path):
     assert 1600 < critical < 1850                          # measured 1751 (1724 with 16 cells)
 
 
+def test_ecs_rbc_mode(tmp_path):
+    pytest.importorskip("scipy")
+    pytest.importorskip("matplotlib")
+    out = run(tmp_path, "ecs_rbc_mode.py", "--H", "8")
+    (rate,) = numbers(rf"growth rate {NUM}", out)
+    assert 0.9 < rate < 1.4                                # measured 1.1399
+    u, v = numbers(rf"T' max 1\): {NUM}, {NUM}", out)      # largest velocities of the mode, in kappa / H
+    assert 20 < u < 25 and 20 < v < 25                     # measured 22.702 and 22.174
+
+
+def test_ecs_rbc_validation(tmp_path):
+    pytest.importorskip("scipy")
+    run(tmp_path, "ecs_rbc_validation.py", "--H", "8")
+    result = json.loads((tmp_path / "rbc_onset_H8" / "results.json").read_text())
+    assert 1600 < result["ra_c"] < 1850                    # measured 1746.6 (1718.7 with 16 cells)
+    roll = result["roll"]
+    assert roll["success"] and abs(roll["nu_newton"] - roll["nu_dns"]) < 1e-3     # measured 1.482494, 1.482364
+
+
 def test_viv_cylinder(tmp_path):
-    out = run(tmp_path, "viv_cylinder.py", "--cells", "8", "--time", "40")
+    out = run(tmp_path, "viv_cylinder.py", "--cells", "8", "--time", "40", timeout=400)
     (amplitude,) = numbers(rf"A/D = {NUM}", out)
     assert 0.05 < amplitude < 0.6                          # measured 0.210
-    out = run(tmp_path, "viv_cylinder.py", "--cells", "8", "--time", "40", "--refine")
+    out = run(tmp_path, "viv_cylinder.py", "--cells", "8", "--time", "40", "--refine", timeout=400)
     (refined,) = numbers(rf"A/D = {NUM}", out)
     assert abs(refined - amplitude) < 0.1 * amplitude      # measured 0.211
 
 
 def test_cylinder_refined(tmp_path):
-    out = run(tmp_path, "cylinder_refined.py", "--steps", "1000", "--levels", "2")
+    out = run(tmp_path, "cylinder_refined.py", "--steps", "1000", "--levels", "2", timeout=400)
     (uniform,) = numbers(rf"uniform\s+{NUM}", out)
     (refined,) = numbers(rf"refined\s+{NUM}", out)
     assert 0.2 < uniform < 0.5 and abs(refined - uniform) < 0.02  # measured 0.3358 and 0.3371
@@ -188,9 +234,11 @@ def test_cylinder_refined_si(tmp_path):
 
 
 def test_porous_channel(tmp_path):
-    out = run(tmp_path, "porous_channel.py", "--cells", "32", "--darcy", "1e-2", "1e-3")
+    out = run(tmp_path, "porous_channel.py", "--cells", "32", "--darcy", "1e-2", "1e-3",
+              "--snapshot", "flow.png")
     coarse = [float(e) for e in re.findall(rf"largest error {NUM} of u_max", out)]
     assert len(coarse) == 2 and max(coarse) < 0.02         # measured 0.0014 and 0.0082
+    picture(tmp_path / "flow.png")
 
 
 def test_stl_body(tmp_path):
@@ -227,7 +275,11 @@ def test_long_run(tmp_path):
 
 
 def test_statistics(tmp_path):
-    run(tmp_path, "statistics.py", "--n", "64", "--steps", "400")
+    out = run(tmp_path, "statistics.py", "--n", "64", "--steps", "400")
+    first, last = numbers(rf"energy {NUM} -> {NUM} over", out)
+    assert 0.04 < last < first < 0.08                      # measured 0.066263 and 0.050618 U^2 L^2
+    (ratio,) = numbers(rf"2 nu enstrophy / eps = {NUM}", out)
+    assert abs(ratio - 1) < 0.01                           # measured 0.999017
 
 
 def test_wake2d(tmp_path):

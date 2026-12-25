@@ -36,7 +36,7 @@ Moments <../algorithms/moments>
 Collision <../algorithms/collision>
 One time step <../algorithms/time_step>
 Scalar transport <../algorithms/scalar>
-Finite-volume scalars (WENO5-Z) <../algorithms/weno_scalar>
+Finite-volume scalars <../algorithms/weno_scalar>
 Initial fields and outputs <../algorithms/fields>
 Force and torque on walls <../algorithms/momentum_exchange>
 Bodies: STL meshes and polygons <../algorithms/geometry>

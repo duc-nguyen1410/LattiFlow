@@ -169,7 +169,7 @@ def test_porous_shape_3d_equals_the_uniform_solver():
     assert zone == same >= 128
     np.testing.assert_array_equal(r._cell_ids(), u.geometry)
     assert abs((u.geometry == zone).sum() / (4 / 3 * np.pi * 5**3) - 1) < 0.02
-    # equal to round-off: CPU-only builds differ by up to 1.5e-16, GPU builds not at all
+    # equal to round-off: CPU-only builds differ by up to 1.4e-16, GPU builds not at all
     np.testing.assert_allclose(r.velocity(0), u.velocity(), rtol=0, atol=1e-14)
     inside = u.geometry == zone                            # the zone slows the flow
     assert u.velocity()[0][inside].mean() < 0.9 * u.velocity()[0][~inside].mean()

@@ -91,7 +91,7 @@ The repository holds these runs in the
 the uniform grid", with the log
 [cylinder_refined_si_runs.txt](../user-guide/cylinder_refined_si_runs.txt):
 150 $D / U$ each in double precision, results from the second half of the
-run.
+run, outlet kind `"pressure_extrapolated"` as in the script.
 
 For the flow itself, the Strouhal number of this channel against that of a
 cylinder without walls, see [flow past a cylinder](cylinder.md).
@@ -101,33 +101,24 @@ cylinder without walls, see [flow past a cylinder](cylinder.md).
 | Quantity, after 150 $D / U$ | Cells per diameter at the cylinder | Refined grid | Uniform grid | Difference | Number from |
 |---|---|---|---|---|---|
 | Number of cells | 20 | 27 136 | 41 004 | 66 % of the cells | [grid refinement guide](../user-guide/grid-refinement.md) |
-| Mean drag coefficient | 20 | 2.0752 | 2.0736 | 0.08 % | the same guide |
-| Lift amplitude | 20 | 0.4836 | 0.4788 | 1.0 % | the same guide |
-| Strouhal number | 20 | 0.2390 | 0.2391 | less than 0.1 % | the same guide |
+| Mean drag coefficient | 20 | 2.0781 | 2.0737 | 0.2 % | the same guide |
+| Lift amplitude | 20 | 0.4786 | 0.4766 | 0.4 % | the same guide |
+| Strouhal number | 20 | 0.2386 | 0.2388 | 0.1 % | the same guide |
 | Number of cells | 40 | 44 032 | 162 004 | 27 % of the cells | the same guide |
-| Mean drag coefficient | 40 | 2.0645 | 2.0691 | 0.2 % | the same guide |
-| Lift amplitude | 40 | 0.4903 | 0.4908 | 0.1 % | the same guide |
-| Strouhal number | 40 | 0.2395 | 0.2401 | 0.2 % | the same guide |
+| Mean drag coefficient | 40 | 2.0670 | 2.0688 | 0.1 % | the same guide |
+| Lift amplitude | 40 | 0.4904 | 0.4895 | 0.2 % | the same guide |
+| Strouhal number | 40 | 0.2389 | 0.2398 | 0.4 % | the same guide |
 
 The guide states the differences of the drag, the lift and the Strouhal
 number; the shares of the cells are computed here from the two columns. All
 rows have the wall of the cylinder at its exact position, the default. The
 guide has the same comparison with a staircase wall, and notes that the drag
-oscillates more on the refined grids: its amplitude is 0.07 against 0.04 on
-the uniform grids.
+oscillates more on the refined grids: its amplitude is 0.071 against 0.060
+with 20 cells per diameter and 0.069 against 0.050 with 40.
 
 The default command runs 60 $D / U$ only. It prints a drag coefficient of
 2.058 and a Strouhal number of 0.239; the lift amplitude has not settled by
 then (docstring of `examples/cylinder_refined_si.py`).
-
-```{note}
-The runs of the table were measured with the outlet kind `"pressure"`. The
-script now uses `"pressure_extrapolated"`, which holds the pressure half a
-cell away from where `"pressure"` holds it. The two numbers of the default
-command are those of the script as it is now: a run on a CPU in double
-precision made for this page printed a drag coefficient of 2.058, a lift
-amplitude of 0.552 and a Strouhal number of 0.239.
-```
 
 The test `test_cylinder_refined_si` runs 10 $D / U$ and passes if the grid has
 27 136 cells on 2 levels and the drag coefficient lies between 1.5 and 2.6
@@ -141,19 +132,20 @@ Times measured for this case, with the file that states each.
 | Code | Hardware | Grid | Time simulated | Wall time | Number from |
 |---|---|---|---|---|---|
 | LattiFlow, `python examples/cylinder_refined_si.py` | 8 CPU threads of a workstation that ran other jobs | 2 levels, 27 136 cells | 60 $D / U$ | about 20 s | docstring of `examples/cylinder_refined_si.py`, card of the [examples page](index.md) |
-| LattiFlow, the same grid, double precision | 8 CPU threads | 2 levels, 27 136 cells | 150 $D / U$ (30 000 steps of level 0) | 34.3 s (33.7 s in the solver) | [cylinder_refined_si_runs.txt](../user-guide/cylinder_refined_si_runs.txt), `refined10_L1_interpolated` |
-| LattiFlow, uniform, 20 cells per diameter | 8 CPU threads | 41 004 cells | 150 $D / U$ (60 000 steps) | 65.7 s (63.9 s in the solver) | the same file, `uniform20_interpolated` |
-| LattiFlow, three levels, double precision | 8 CPU threads | 3 levels, 44 032 cells | 150 $D / U$ (30 000 steps of level 0) | 88.8 s (88.0 s in the solver) | the same file, `refined10_L1L2_interpolated` |
-| LattiFlow, uniform, 40 cells per diameter | 8 CPU threads | 162 004 cells | 150 $D / U$ (120 000 steps) | 475.3 s (472.0 s in the solver) | the same file, `uniform40_interpolated` |
-| LattiFlow, two levels, staircase wall | GPU, RTX 2000 Ada | 2 levels, 27 136 cells | 150 $D / U$ | 8.9 s (6.1 s in the solver) | the same file, `refined10_L1_staircase` |
-| LattiFlow, three levels, staircase wall | GPU, RTX 2000 Ada | 3 levels, 44 032 cells | 150 $D / U$ | 17.0 s (14.6 s in the solver) | the same file, `refined10_L1L2_staircase` |
-| LattiFlow, uniform, 20 and 40 cells per diameter | GPU, RTX 2000 Ada | 41 004 and 162 004 cells | 150 $D / U$ | 6.7 s and 49.4 s (6.2 s and 45.0 s in the solver) | the same file, `uniform20_interpolated` and `uniform40_interpolated` |
+| LattiFlow, two levels | GPU, RTX 2000 Ada | 2 levels, 27 136 cells | 150 $D / U$ | 11.1 s (7.5 s in the solver) | [cylinder_refined_si_runs.txt](../user-guide/cylinder_refined_si_runs.txt), `refined10_L1_interpolated` |
+| LattiFlow, uniform, 20 cells per diameter | GPU, RTX 2000 Ada | 41 004 cells | 150 $D / U$ | 7.0 s (5.0 s in the solver) | the same file, `uniform20_interpolated` |
+| LattiFlow, three levels | GPU, RTX 2000 Ada | 3 levels, 44 032 cells | 150 $D / U$ | 21.0 s (16.1 s in the solver) | the same file, `refined10_L1L2_interpolated` |
+| LattiFlow, uniform, 40 cells per diameter | GPU, RTX 2000 Ada | 162 004 cells | 150 $D / U$ | 28.9 s (26.1 s in the solver) | the same file, `uniform40_interpolated` |
+| LattiFlow, two levels | 8 cores of an AMD EPYC 9754 | 2 levels, 27 136 cells | 150 $D / U$ | 26.2 s (24.6 s in the solver) | the same file, `refined10_L1_interpolated` |
+| LattiFlow, uniform, 20 cells per diameter | 8 cores of an AMD EPYC 9754 | 41 004 cells | 150 $D / U$ | 22.7 s (20.7 s in the solver) | the same file, `uniform20_interpolated` |
+| LattiFlow, three levels | 8 cores of an AMD EPYC 9754 | 3 levels, 44 032 cells | 150 $D / U$ | 61.5 s (59.6 s in the solver) | the same file, `refined10_L1L2_interpolated` |
+| LattiFlow, uniform, 40 cells per diameter | 8 cores of an AMD EPYC 9754 | 162 004 cells | 150 $D / U$ | 141.4 s (136.9 s in the solver) | the same file, `uniform40_interpolated` |
 
-On the CPU the refined grids take about half and about a fifth of the time
-of the uniform grid that is as fine at the cylinder (computed here from the
-rows above). On the GPU the grid with one extra level is not faster than the
-uniform grid on this small case, although it has two thirds of the cells;
-with two extra levels it takes a third of the time
+Double precision throughout. With two extra levels the refined grid takes
+62 % of the solver time of the uniform grid that is as fine at the cylinder on
+the GPU, and 44 % on the CPU (computed here from the rows above). With one extra
+level the uniform grid is faster on this small case, although it has 1.5
+times the cells: a cell of a refined grid costs more
 ([grid refinement guide](../user-guide/grid-refinement.md)).
 
 ## Run it
@@ -231,8 +223,8 @@ the Strouhal number of a cylinder is on the page
   {py:func}`lattiflow.circle`, {py:class}`lattiflow.runner.Runner`,
   {py:func}`lattiflow.post.strouhal`, {py:func}`lattiflow.viz.vorticity`.
 - Related: [flow past a cylinder](cylinder.md), the same flow on a uniform
-  grid; the [cylinder on a refined grid](cylinder_refined.md) with
-  `RefinedSolver` in lattice units; the
+  grid; the [cylinder on a refined grid](cylinder_refined.md), compared with
+  a uniform grid of the same cell size at the cylinder; the
   [immersed cylinder on a refined grid](cylinder_refined_ibm.md); the
   [double-diffusive wake on a refined grid](double_diffusive_wake.md); the
   notebook [N07, refined grids](../../notebooks/N07_refined_grids.ipynb).

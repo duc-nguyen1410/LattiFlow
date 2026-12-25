@@ -120,6 +120,50 @@ def test_inlet_takes_the_background(kind):
     assert np.abs(sim.velocity(total=False)).max() < 0.02
 
 
+def _couette(**kw):
+    return lattiflow.Simulation(x=(0, 1), y=(-1, 1), ref_length=1.0, cells=8, ref_velocity=1.0,
+                                viscosity=0.05, periodic=(True, False), device="cpu",
+                                background_velocity=lambda x, y: (y, 0.0 * y), **kw)
+
+
+def test_wall_of_the_fluctuation():
+    """total=False: the wall carries the background, so the fluctuation is zero on it
+    (plane Couette flow in fluctuation form); a velocity given comes on top."""
+    a, b, c = _couette(), _couette(), _couette()
+    for face, speed in (("y-", -1.0), ("y+", 1.0)):
+        a.set_boundary(face, "wall", total=False)
+        b.set_boundary(face, "wall", velocity=(speed, 0.0))
+        c.set_boundary(face, "wall", velocity=(0.1, 0.0), total=False)
+    for sim in (a, b):
+        sim.run(2.0)
+    assert np.array_equal(a.velocity(), b.velocity())
+    assert np.abs(a.velocity(total=False)).max() < 1e-10
+    c.run(40.0)    # both walls 0.1 faster: the whole fluctuation becomes 0.1
+    assert np.abs(c.velocity(total=False)[0] - 0.1).max() < 1e-3
+
+
+def test_fluctuation_as_an_array():
+    sim = _couette()
+    du = 0.01 * np.random.default_rng(0).standard_normal((2, *sim.shape))
+    sim.set_velocity(du, total=False)
+    assert np.abs(sim.velocity(total=False) - du).max() < 1e-12
+    assert np.abs(sim.velocity()[0] - du[0] - sim.coordinates()[1]).max() < 1e-12
+
+
+def test_wall_of_the_fluctuation_errors():
+    sim = lattiflow.Simulation(x=(0, 4), y=(-1, 1), ref_length=1.0, cells=8, ref_velocity=1.0,
+                               viscosity=0.05, periodic=(False, False), device="cpu",
+                               background_velocity=lambda x, y: (y, 0.0 * y))
+    with pytest.raises(ValueError, match="varies along"):
+        sim.set_boundary("x-", "wall", total=False)
+    with pytest.raises(ValueError, match="wall"):
+        sim.set_boundary("x+", "pressure", total=False)
+    plain = lattiflow.Simulation(x=(0, 1), y=(-1, 1), ref_length=1.0, cells=8, ref_velocity=1.0,
+                                 viscosity=0.05, periodic=(True, False), device="cpu")
+    with pytest.raises(ValueError, match="background_velocity"):
+        plain.set_boundary("y-", "wall", total=False)
+
+
 def test_errors():
     with pytest.raises(ValueError, match="background_velocity"):
         layer(background=(1.0, 0.0, 0.0))

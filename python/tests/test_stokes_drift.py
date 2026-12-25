@@ -29,14 +29,14 @@ def orders(errors):
 
 
 # ---- a. the same vector in every plane is set_rotation ----------------------------------
-def same_vector(collision, device="cpu"):
+def same_vector(collision, device="cpu", **options):
     """Shear flow between walls with a rotation, given as one vector and as the same vector in
     every plane. Returns the largest differences of the populations and of the velocity, at
     the start and after 40 steps, and the largest velocity."""
     f = np.array([0.02, -0.05, 0.03])
     runs = []
     for per_plane in (False, True):
-        s = lf.Solver((10, 8, 12), tau=0.7, device=device, collision=collision)
+        s = lf.Solver((10, 8, 12), tau=0.7, device=device, collision=collision, **options)
         ids = np.zeros(s.shape, np.uint8)
         ids[:, :, 0] = s.add_boundary("wall")
         ids[:, :, -1] = s.add_boundary("wall", velocity=(0.04, 0.01, 0.0))
@@ -56,6 +56,12 @@ def test_same_vector_in_every_plane_is_set_rotation(collision):
     # and additions differently: equal bit for bit or in the last bits
     # (measured: at most 2.8e-16 on CPU builds, 0 on a GPU build).
     differences, velocity = same_vector(collision)
+    assert max(differences) < 2e-15 and velocity > 0.01
+
+
+@pytest.mark.parametrize("collision", ["bgk", "trt", "hrr", "mrt"])
+def test_same_vector_in_every_plane_with_the_corrected_equilibrium(collision):
+    differences, velocity = same_vector(collision, equilibrium="corrected")
     assert max(differences) < 2e-15 and velocity > 0.01
 
 

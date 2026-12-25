@@ -72,6 +72,23 @@ std::size_t free_device_bytes() {
 // Periodic wrap for a shift of at most one cell (cheaper than %).
 KOKKOS_FORCEINLINE_FUNCTION int wrap(int v, int n) { return v < 0 ? v + n : (v >= n ? v - n : v); }
 
+// The upstream neighbours x - c_i of the cell (x, y, z), periodic. The coordinates are wrapped
+// once per cell: as a lambda that wraps them for every i, a CPU compiler calls this in large
+// kernels instead of inlining it, and a step takes up to twice as long.
+template <class S>
+struct Upstream {
+  int xw[3], yw[3], zw[3];  // the coordinates + (-1, 0, 1)
+  KOKKOS_FORCEINLINE_FUNCTION Upstream(int x, int y, int z, int nx, int ny, int nz)
+      : xw{wrap(x - 1, nx), x, wrap(x + 1, nx)},
+        yw{wrap(y - 1, ny), y, wrap(y + 1, ny)},
+        zw{wrap(z - 1, nz), z, wrap(z + 1, nz)} {}
+  KOKKOS_FORCEINLINE_FUNCTION void operator()(int i, int& xs, int& ys, int& zs) const {
+    xs = xw[1 - S::cx(i)];
+    ys = yw[1 - S::cy(i)];
+    zs = zw[1 - S::cz(i)];
+  }
+};
+
 // Map a flat cell index to (x, y, z) so that consecutive indices touch
 // consecutive memory for the view's layout:
 //   LayoutLeft  (GPU): x fastest  -> coalesced loads/stores across a warp

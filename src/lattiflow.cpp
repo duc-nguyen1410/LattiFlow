@@ -1,4 +1,4 @@
-// Lattiflow library: Kokkos lifetime, string helpers and the solver factory.
+// LattiFlow library: Kokkos lifetime, string helpers and the solver factory.
 // The solver kernels are compiled in units generated from
 // src/uniform_instance.cpp.in and src/refined_instance.cpp.in.
 #include "lattiflow/lattiflow.hpp"
@@ -84,6 +84,18 @@ std::string to_string(Collision collision) {
   return "?";
 }
 
+Equilibrium parse_equilibrium(const std::string& name) {
+  const std::string n = lower(name);
+  if (n == "standard") return Equilibrium::Standard;
+  if (n == "corrected") return Equilibrium::Corrected;
+  throw std::invalid_argument("lattiflow: unknown equilibrium '" + name +
+                              "' (use standard or corrected)");
+}
+
+std::string to_string(Equilibrium equilibrium) {
+  return equilibrium == Equilibrium::Corrected ? "corrected" : "standard";
+}
+
 Device parse_device(const std::string& name) {
   const std::string n = lower(name);
   if (n == "auto") return Device::Auto;
@@ -165,7 +177,7 @@ bool single_precision_available() {
 
 void detail::throw_no_single_precision() {
   throw std::runtime_error(
-      "lattiflow: this build of Lattiflow has double precision only; use precision=\"double\", or "
+      "lattiflow: this build of LattiFlow has double precision only; use precision=\"double\", or "
       "rebuild with -DLATTIFLOW_SINGLE_PRECISION=ON for single precision");
 }
 
@@ -202,11 +214,19 @@ std::unique_ptr<Solver> make_solver(const Config& cfg) {
   }
   if (!Kokkos::is_initialized())
     throw std::runtime_error("lattiflow: call lattiflow::initialize() (or use lattiflow::ScopeGuard) first");
+  const bool corrected = cfg.equilibrium == Equilibrium::Corrected;
+  if (corrected && cfg.lattice != Lattice::D3Q19)
+    throw std::invalid_argument("lattiflow: the corrected equilibrium (Config::equilibrium) is for "
+                                "D3Q19 only, not " + to_string(cfg.lattice) +
+                                "; use the standard equilibrium");
+  if (corrected && cfg.mpi_comm != nullptr)
+    throw std::invalid_argument("lattiflow: the corrected equilibrium (Config::equilibrium) is not "
+                                "supported with MPI (Config::mpi_comm); use the standard equilibrium");
   if (cfg.mpi_comm != nullptr) {
 #ifdef LATTIFLOW_ENABLE_MPI
     return detail::make_mpi_solver(cfg);
 #else
-    throw std::invalid_argument("lattiflow: Config::mpi_comm is set but Lattiflow was built "
+    throw std::invalid_argument("lattiflow: Config::mpi_comm is set but LattiFlow was built "
                                 "without MPI; rebuild with -DLATTIFLOW_ENABLE_MPI=ON");
 #endif
   }
@@ -214,7 +234,9 @@ std::unique_ptr<Solver> make_solver(const Config& cfg) {
       cfg.device == Device::Auto ? (gpu_available() ? Device::GPU : Device::CPU) : cfg.device;
   switch (cfg.lattice) {
     case Lattice::D2Q9: return detail::make_uniform<detail::D2Q9>(cfg, device);
-    case Lattice::D3Q19: return detail::make_uniform<detail::D3Q19>(cfg, device);
+    case Lattice::D3Q19:
+      if (corrected) return detail::make_uniform<detail::D3Q19C>(cfg, device);
+      return detail::make_uniform<detail::D3Q19>(cfg, device);
     case Lattice::D3Q27: return detail::make_uniform<detail::D3Q27>(cfg, device);
     case Lattice::Auto: break;  // resolved above
   }

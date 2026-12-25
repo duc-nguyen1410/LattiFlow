@@ -12,8 +12,8 @@ html_theme.sidebar_secondary.remove: true
 # Build your flow. Run it on a GPU.
 
 :::::{div} lf-lead
-LattiFlow simulates fluid flow from Python. Add a term or a body with one line,
-in your own units. It sets up the lattice Boltzmann solver for you.
+LattiFlow simulates fluid flow from Python. Add a term, a second fluid or a body
+with one line, in your own units. It sets up the lattice Boltzmann solver for you.
 
 ::::{div} lf-go
 ```{button-ref} getting-started/quickstart
@@ -105,7 +105,8 @@ At **Re&nbsp;=&nbsp;45.74**. A spectral-element code gives 46.05.
 Newton's method finds the steady and the periodic flow at a given Reynolds
 number, also the unstable ones, which a run in time never shows.
 
-[Steady states and stability](ecs-guide.md)
+[Steady states and stability](ecs-guide.md)\
+[Example](examples/ecs_cylinder.md)
 ::::
 ```python
 from lattiflow import ecs
@@ -127,19 +128,21 @@ ecs.stability(flow, orbit.x, orbit.period)
 **44 % less drag** with the same area, at Re&nbsp;=&nbsp;40 in a channel three
 diameters high.
 
-One extra solve tells how the drag changes for every move of the outline. In the
-same way you can ask where to place material, for less loss or more heat flux.
+The outline is a function that you write, with a few numbers to find. One extra
+solve tells how the drag changes with each of them. In the same way you can ask
+where to place material, for less loss or more heat flux.
 
-[Gradients and optimization](adjoint-guide.md)
+[Gradients and optimization](adjoint-guide.md)\
+[Example](examples/adjoint_shape.md)
 ::::
 ```python
 from lattiflow import shape
 
-body = shape.FourierShape(center, modes=20,
-                          area=A)
+# outline(b, s): a curve of your own
+body = shape.CurveShape(outline, n_markers=384)
 result = shape.adjoint(sim.solver,
                        marker_force=(1, 0))
-slope = body.gradient(outline, result)
+slope = body.gradient(b, result)
 ```
 :::::
 ::::::
@@ -152,8 +155,8 @@ slope = body.gradient(outline, result)
 | Heated cavity, Ra = 10³ to 10⁵ | heat flux | de Vahl Davis (1983) | 0.31 % or less |
 | Fluid layer heated from below | start of convection, Ra = 1711.9 | 1707.8, linear theory | 0.24 % |
 | Wake of a cylinder | start of the oscillation, Re = 45.74 | 46.05, spectral elements | 0.7 % |
-| Lid-driven cavity, Re = 100 | velocity across the middle | Ghia, Ghia & Shin (1982) | 0.5 % of the lid speed |
-| Cylinder on springs, Re = 150 | amplitude at six stream speeds | Qin et al. (2020) | 15 % or less |
+| Taylor–Green vortex, Re = 1600 | largest dissipation | spectral code, 512³ modes | 0.4 % |
+| Turbulent channel, Re = 178 | peak of ⟨uu⟩ | spectral simulation | 6 % too high, cause open |
 :::::
 
 [All comparisons](resources/validation.md), each with its reference.

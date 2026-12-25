@@ -48,8 +48,8 @@ def test_solver_without_boxes_is_the_uniform_solver():
     u.run(300), r.run(300)
     assert r.num_levels == 1 and r.velocity().shape == u.velocity().shape
     assert np.array_equal(r.geometry, u.geometry)
-    assert np.abs(r.velocity() - u.velocity()).max() == 0.0       # measured 0
-    assert np.abs(r.density() - u.density()).max() == 0.0         # measured 0
+    assert np.abs(r.velocity() - u.velocity()).max() < 1e-14      # measured 0; 4.3e-16 with fused multiply-add
+    assert np.abs(r.density() - u.density()).max() < 1e-14        # the same
     # the force is a sum over the wall links, taken block by block: round-off
     print("force: uniform", u.boundary_force(bu)[0], "difference",
           r.boundary_force(br)[0] - u.boundary_force(bu)[0])
@@ -111,7 +111,7 @@ def test_solver_geometry_function_and_staircase_body():
         return s, body
     (u, bu), (r, br), (f, bf) = make(None), make([]), make(BOXES)
     assert np.array_equal(r.geometry, u.geometry) and (r.geometry == br).sum() > 30
-    assert np.abs(r.velocity() - u.velocity()).max() == 0.0       # measured 0
+    assert np.abs(r.velocity() - u.velocity()).max() < 1e-14      # measured 0; 4.3e-16 with fused multiply-add
     assert np.allclose(r.boundary_force(br)[0], u.boundary_force(bu)[0], rtol=1e-12, atol=1e-15)
     # refined: the same flow to the accuracy of the grids (drag within a few per cent)
     drag_u, drag_f = u.boundary_force(bu)[0][0], f.boundary_force(bf)[0][0]
@@ -145,7 +145,7 @@ def test_solver_interpolated_body():
         assert type(r) is lattiflow.RefinedSolver and br == bu
         u.run(400), r.run(400)
         assert np.array_equal(r.geometry, u.geometry) and (r.geometry == br).sum() > 20
-        assert np.abs(r.velocity() - u.velocity()).max() == 0.0
+        assert np.abs(r.velocity() - u.velocity()).max() < 1e-14  # measured 0; 4.3e-16 with fused multiply-add
         assert np.allclose(r.boundary_force(br, centre)[0], u.boundary_force(bu, centre)[0],
                            rtol=1e-12, atol=1e-15)
         assert r.boundary_force(br, centre)[1] == pytest.approx(u.boundary_force(bu, centre)[1],

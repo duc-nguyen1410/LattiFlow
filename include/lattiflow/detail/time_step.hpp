@@ -49,8 +49,9 @@ KOKKOS_FORCEINLINE_FUNCTION void pull_cell(const TableView& table, const NbrId& 
 //   store(i, v): write the new post-collision f*_i
 //   ghost(i, v): write the new ghost value of an outflow link (boundary.hpp)
 //   extra      : slip walls and inlet profiles (BcExtra, boundary.hpp)
-// (fx, fy, fz): force at this cell (General only). own_id: this cell's id
-// (General only); a porous zone id switches to the Guo-Zhao model, whose
+// Force = false: walls, but no force and no porous zone.
+// (fx, fy, fz): force at this cell (Force only). own_id: this cell's id
+// (Force only); a porous zone id switches to the Guo-Zhao model, whose
 // permeability is scaled to the level by lev = 2^-L (K_L = 4^L K_0 in level
 // lattice units). sponge (a SpongeCell) with sig > 0: sponge layer with the
 // target velocity ut (sponge_force in forcing.hpp). Returns rho and u (u includes the half force).
@@ -62,8 +63,8 @@ struct SpongeCell {  // sponge layer at one cell: rate, drag_matrix (forcing.hpp
   Real ut[3] = {0, 0, 0};
 };
 
-template <class S, class Real, bool General, class TableView, class NbrId, class NbrF,
-          class OwnF, class Store, class Links = NoLinks, class Model = BgkOnly,
+template <class S, class Real, bool General, bool Force = General, class TableView, class NbrId,
+          class NbrF, class OwnF, class Store, class Links = NoLinks, class Model = BgkOnly,
           class Ghost = NoGhost, class Extra = NoBcExtra, class Sponge = NoSponge>
 KOKKOS_FORCEINLINE_FUNCTION void flow_cell(const TableView& table, const NbrId& nbr_id,
                                            const NbrF& nbr_f, const OwnF& own_f,
@@ -83,7 +84,7 @@ KOKKOS_FORCEINLINE_FUNCTION void flow_cell(const TableView& table, const NbrId& 
   Real jx, jy, jz;
   density_momentum<S>(f, rho, jx, jy, jz);
   Real inv_eps = 1;  // 1 / porosity
-  if constexpr (General) {
+  if constexpr (Force) {
     if (own_id >= kFirstPorousId) {  // porous zone: Darcy-Forchheimer drag
       const BcEntry<Real> e = table(own_id);
       const Real nu = (Real(1) / omega - Real(0.5)) / Real(3);
@@ -119,10 +120,90 @@ KOKKOS_FORCEINLINE_FUNCTION void flow_cell(const TableView& table, const NbrId& 
   if constexpr (std::is_same_v<Model, BgkOnly>) {
     LATTIFLOW_UNROLL
     for (int i = 0; i < S::Q; ++i)
-      store(i, collide<S, Real, General>(i, f[i], omega, rho, ux, uy, uz, fx, fy, fz, inv_eps));
+      store(i, collide<S, Real, Force>(i, f[i], omega, rho, ux, uy, uz, fx, fy, fz, inv_eps));
   } else {
-    model.template collide<S, General>(f, omega, rho, ux, uy, uz, fx, fy, fz, inv_eps, store);
+    model.template collide<S, Force>(f, omega, rho, ux, uy, uz, fx, fy, fz, inv_eps, store);
   }
+}
+
+// Cell ids where no cell is a boundary cell: with them the compiler leaves out all that belongs
+// to boundaries, which takes most of the time of a step on a CPU.
+struct FluidIds {
+  template <class... Index>
+  KOKKOS_FORCEINLINE_FUNCTION CellId operator()(Index...) const {
+    return kFluid;
+  }
+};
+
+// A kernel on the cells of a list instead of all cells.
+template <class Kernel, class List>
+struct OnCells {
+  Kernel kernel;
+  List cells;
+  KOKKOS_FUNCTION void operator()(const index_t k) const { kernel(cells(k)); }
+};
+
+// Exec runs on a CPU, not on a GPU.
+template <class Exec>
+inline constexpr bool kOnCpu =
+    Kokkos::SpaceAccessibility<Kokkos::HostSpace, typename Exec::memory_space>::accessible;
+
+// One pass of a time-step kernel over all cells. make(general, force, ids, own_ids) gives the
+// kernel; general, force: std::true_type or std::false_type, its switch General and whether it
+// has the force term; ids: those of the neighbours; own_ids: those of the cells themselves.
+// On a CPU with boundary cells in the grid two kernels run: a short one for the cells without a
+// boundary cell around them (inner: the ids with all other cells marked as boundary cells), and
+// the full one for the cells of the list `near`. If MayBePlain, the short one is that of a
+// periodic flow when there is no force. On a GPU the full kernel steps all cells, if MayBePlain
+// without the force term when there is no force: the boundary rules cost little there, and the
+// cells of a list are not next to each other in memory.
+template <class Exec, bool General, bool MayBePlain, class Make, class Ids, class List>
+void step_cells(const std::string& name, index_t cells, const Make& make, const Ids& ids,
+                const Ids& inner, const List& near, bool boundaries, bool force) {
+  using Range = Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>>;
+  const Range all(0, cells);
+  if constexpr (!General) {
+    Kokkos::parallel_for(name, all, make(std::false_type{}, std::false_type{}, FluidIds{}, FluidIds{}));
+  } else if constexpr (!kOnCpu<Exec>) {
+    if constexpr (MayBePlain) {
+      if (!force) {
+        Kokkos::parallel_for(name, all, make(std::true_type{}, std::false_type{}, ids, ids));
+        return;
+      }
+    }
+    Kokkos::parallel_for(name, all, make(std::true_type{}, std::true_type{}, ids, ids));
+  } else if (!boundaries) {
+    Kokkos::parallel_for(name, all, make(std::true_type{}, std::true_type{}, FluidIds{}, ids));
+  } else {
+    bool plain = false;
+    if constexpr (MayBePlain) {
+      plain = !force;
+      if (plain)
+        Kokkos::parallel_for(name, all, make(std::false_type{}, std::false_type{}, FluidIds{}, inner));
+    }
+    if (!plain)
+      Kokkos::parallel_for(name, all, make(std::true_type{}, std::true_type{}, FluidIds{}, inner));
+    const auto kernel = make(std::true_type{}, std::true_type{}, ids, ids);
+    using Near = OnCells<std::decay_t<decltype(kernel)>, List>;
+    Kokkos::parallel_for(name + "_near", Range(0, index_t(near.extent(0))), Near{kernel, near});
+  }
+}
+
+// The cells for which near(idx) is true, as a list for step_cells().
+template <class Exec, class List, class Near>
+List list_cells(const char* name, index_t cells, const Near& near) {
+  const Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>> all(0, cells);
+  index_t count = 0;
+  Kokkos::parallel_reduce(
+      name, all, KOKKOS_LAMBDA(const index_t idx, index_t& n) { n += near(idx) ? 1 : 0; }, count);
+  List list(name, count);
+  Kokkos::parallel_scan(
+      name, all, KOKKOS_LAMBDA(const index_t idx, index_t& n, const bool final) {
+        if (!near(idx)) return;
+        if (final) list(n) = idx;
+        ++n;
+      });
+  return list;
 }
 
 // The time-step kernel of the regular (dense) solver: flow_cell() on every
@@ -130,24 +211,26 @@ KOKKOS_FORCEINLINE_FUNCTION void flow_cell(const TableView& table, const NbrId& 
 //   General = false : fully periodic, no force (fastest path)
 //   General = true  : boundary cells and/or body force / buoyancy
 //   Scalars = true  : also update the scalars (needs General)
-//   Sources = true  : a sponge layer, a force per cell and/or scalar sources (needs General).
+//   Sources = true  : a sponge layer, a force per cell, scalar sources and/or a stress on a
+//                     free-slip face (needs General).
 //                     A separate instantiation, so that the kernels without
 //                     them stay exactly as they were (same results bit for bit).
 template <class S, class Real, class FView, class FlagView, class TableView, class ForcingT,
           class ScalarSetT, class LinkIdx, class LinkQ, bool General, bool Scalars,
-          class Model = BgkOnly, bool Sources = false>
+          class Model = BgkOnly, bool Sources = false, class OwnIds = FlagView>
 struct StreamCollide {
   static_assert(General || !Scalars);
   static_assert(General || !Sources);
+  static constexpr bool kForce = General && !std::is_same_v<ForcingT, NoForcing>;
   using Layout = typename FView::array_layout;
   // Read-only input through the read-only data cache on GPUs.
   using FViewIn = Kokkos::View<const Real****, Layout, typename FView::device_type,
                                Kokkos::MemoryTraits<Kokkos::RandomAccess>>;
   FViewIn f_in;  // f* at time t
   FView f_out;   // f* at time t + 1
-  FlagView flags;
+  FlagView flags;  // the neighbours' ids: a view, or FluidIds
   TableView table;
-  ForcingT forcing;
+  ForcingT forcing;  // NoForcing: no force term
   ScalarSetT scalars;
   LinkIdx link_row;  // (x, y, z) -> row of link_q, or -1 (empty: no interpolated walls)
   LinkQ link_q;      // (row, i): wall fraction of link i, < 0 = plain bounce-back
@@ -155,16 +238,19 @@ struct StreamCollide {
   int nx, ny, nz;
   Model model;  // BgkOnly (default collision) or CollisionModel
   FView bc_u = {};  // (x, y, z, a): inlet profile velocities (set_boundary_profile), or empty
+  OwnIds own_ids = {};  // the cell's own id; cells with a boundary id are left out (FluidIds: none)
 
-  KOKKOS_FUNCTION void operator()(const index_t idx) const {
+  KOKKOS_FORCEINLINE_FUNCTION void operator()(const index_t idx) const {
     int x, y, z;
     cell_coords<Layout>(idx, nx, ny, nz, x, y, z);
     [[maybe_unused]] Real fx = 0, fy = 0, fz = 0;
     std::conditional_t<Sources, SpongeCell<Real>, NoSponge> sponge;
     CellId own = kFluid;
-    if constexpr (General) {
-      own = flags(x, y, z);
+    if constexpr (!std::is_same_v<OwnIds, FluidIds>) {
+      own = own_ids(x, y, z);
       if (is_boundary(own)) return;  // boundary cells are not updated
+    }
+    if constexpr (kForce) {
       forcing.at(x, y, z, fx, fy, fz);
       if constexpr (Sources) {
         sponge.sig = forcing.template sigma<Real>(x, y, z);
@@ -173,13 +259,7 @@ struct StreamCollide {
       }
     }
 
-    // Upstream neighbour x - c_i (periodic wrap).
-    const auto up = [&](int i, int& xs, int& ys, int& zs) {
-      xs = wrap(x - S::cx(i), nx);
-      ys = wrap(y - S::cy(i), ny);
-      zs = 0;
-      if constexpr (S::dim == 3) zs = wrap(z - S::cz(i), nz);
-    };
+    const Upstream<S> up(x, y, z, nx, ny, nz);  // up(i, xs, ys, zs): the cell x - c_i
     const int row = (General && link_row.data() != nullptr) ? link_row(x, y, z) : -1;
     const auto links = make_link_fns(
         [&](int k) { return row >= 0 ? double(link_q(row, k)) : -1.0; },
@@ -193,7 +273,7 @@ struct StreamCollide {
           up(k, xs, ys, zs);
           return !is_boundary(flags(xs, ys, zs));
         });
-    const auto extra = make_bc_extra<Real>(
+    const auto extra = make_bc_extra<Real, Sources>(
         [&](int k, int j) {  // f*_j of x - c_k
           int xs, ys, zs;
           up(k, xs, ys, zs);
@@ -206,7 +286,7 @@ struct StreamCollide {
         },
         Real(1) / omega - Real(0.5), Real(1));
     Real rho, ux, uy, uz;
-    flow_cell<S, Real, General>(
+    flow_cell<S, Real, General, kForce>(
         table,
         [&](int i) {
           int xs, ys, zs;
@@ -251,19 +331,20 @@ struct StreamCollide {
 // collisions, stays exactly as it was.
 template <class S, class Real, class FView, class FlagView, class TableView, class ForcingT,
           class ScalarSetT, class LinkIdx, class LinkQ, bool General, bool Scalars,
-          class Model, bool Sources = false>
+          class Model, bool Sources = false, class OwnIds = FlagView>
 struct HrrStreamCollide {
   static_assert(General || !Scalars);
   static_assert(General || !Sources);
+  static constexpr bool kForce = General && !std::is_same_v<ForcingT, NoForcing>;
   using Layout = typename FView::array_layout;
   // Read-only input through the read-only data cache on GPUs.
   using FViewIn = Kokkos::View<const Real****, Layout, typename FView::device_type,
                                Kokkos::MemoryTraits<Kokkos::RandomAccess>>;
   FViewIn f_in;  // f* at time t
   FView f_out;   // f* at time t + 1
-  FlagView flags;
+  FlagView flags;  // the neighbours' ids: a view, or FluidIds
   TableView table;
-  ForcingT forcing;
+  ForcingT forcing;  // NoForcing: no force term
   ScalarSetT scalars;
   LinkIdx link_row;  // (x, y, z) -> row of link_q, or -1 (empty: no interpolated walls)
   LinkQ link_q;      // (row, i): wall fraction of link i, < 0 = plain bounce-back
@@ -271,16 +352,19 @@ struct HrrStreamCollide {
   int nx, ny, nz;
   Model model;  // HrrModel
   FView bc_u = {};  // inlet profile velocities, as in StreamCollide
+  OwnIds own_ids = {};
 
-  KOKKOS_FUNCTION void operator()(const index_t idx) const {
+  KOKKOS_FORCEINLINE_FUNCTION void operator()(const index_t idx) const {
     int x, y, z;
     cell_coords<Layout>(idx, nx, ny, nz, x, y, z);
     [[maybe_unused]] Real fx = 0, fy = 0, fz = 0;
     std::conditional_t<Sources, SpongeCell<Real>, NoSponge> sponge;
     CellId own = kFluid;
-    if constexpr (General) {
-      own = flags(x, y, z);
+    if constexpr (!std::is_same_v<OwnIds, FluidIds>) {
+      own = own_ids(x, y, z);
       if (is_boundary(own)) return;  // boundary cells are not updated
+    }
+    if constexpr (kForce) {
       forcing.at(x, y, z, fx, fy, fz);
       if constexpr (Sources) {
         sponge.sig = forcing.template sigma<Real>(x, y, z);
@@ -289,13 +373,7 @@ struct HrrStreamCollide {
       }
     }
 
-    // Upstream neighbour x - c_i (periodic wrap).
-    const auto up = [&](int i, int& xs, int& ys, int& zs) {
-      xs = wrap(x - S::cx(i), nx);
-      ys = wrap(y - S::cy(i), ny);
-      zs = 0;
-      if constexpr (S::dim == 3) zs = wrap(z - S::cz(i), nz);
-    };
+    const Upstream<S> up(x, y, z, nx, ny, nz);  // up(i, xs, ys, zs): the cell x - c_i
     const int row = (General && link_row.data() != nullptr) ? link_row(x, y, z) : -1;
     const auto links = make_link_fns(
         [&](int k) { return row >= 0 ? double(link_q(row, k)) : -1.0; },
@@ -325,7 +403,7 @@ struct HrrStreamCollide {
         if constexpr (Scalars)
           forcing.at(xs, ys, zs, Fx, Fy, Fz,
                      [&](int s) { return scalars.value_in(s, xs, ys, zs); });
-        else
+        else if constexpr (kForce)
           forcing.at(xs, ys, zs, Fx, Fy, Fz);
         if constexpr (Sources) {
           sg = forcing.template sigma<Real>(xs, ys, zs);
@@ -343,7 +421,7 @@ struct HrrStreamCollide {
     };
     Real g[3][3];
     velocity_gradient<S::dim, Real>(vel, g);
-    const auto extra = make_bc_extra<Real>(
+    const auto extra = make_bc_extra<Real, Sources>(
         [&](int k, int j) {  // f*_j of x - c_k
           int xs, ys, zs;
           up(k, xs, ys, zs);
@@ -355,7 +433,7 @@ struct HrrStreamCollide {
           for (int a = 0; a < 3; ++a) u[a] = a < S::dim ? Real(bc_u(xs, ys, zs, a)) : Real(0);
         },
         Real(1) / omega - Real(0.5), Real(1));
-    flow_cell<S, Real, General>(
+    flow_cell<S, Real, General, kForce>(
         table,
         [&](int i) {
           int xs, ys, zs;

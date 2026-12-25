@@ -13,7 +13,8 @@ The body enters the step in one of two smooth ways, set on a
 
 :func:`adjoint` returns dJ/dX, dJ/dw and dJ/dq at a steady state; chain them to
 the shape parameters with the Jacobians of :class:`FourierShape`
-(:meth:`FourierShape.gradient`).
+(:meth:`FourierShape.gradient`), or of :class:`CurveShape` for an outline of
+your own.
 
 Example (drag of a body at a steady state)::
 
@@ -31,7 +32,7 @@ import numpy as np
 
 from .adjoint import Objective
 
-__all__ = ["FourierShape", "set_markers", "set_links", "clear", "objective", "adjoint",
+__all__ = ["FourierShape", "CurveShape", "set_markers", "set_links", "clear", "objective", "adjoint",
            "tangent_step", "adjoint_step", "D2Q9_C"]
 
 # D2Q9 velocities in the solver's order (stencils.hpp)
@@ -267,3 +268,52 @@ class FourierShape:
         if links is not None and len(result["fractions"]):
             g += result["fractions"] @ links
         return g
+
+
+# ---- a 2D shape: any closed curve ---------------------------------------------------------
+class CurveShape:
+    """A smooth closed 2D curve of your own as a body with design variables:
+    ``outline(p, s)`` returns x and y in lattice units at the positions ``s`` in
+    [0, 2 pi], once around the body, for the design variables ``p`` (which should
+    be of order one).
+
+    ``n_markers``: enough that neighbours stay less than a cell apart for every
+    shape that can come up; ``retraction`` as in :class:`FourierShape`. The
+    derivative along the curve is taken by FFT, the Jacobians by central
+    differences of ``outline`` with the step ``dp``."""
+
+    def __init__(self, outline, n_markers: int, retraction: float = 0.5, dp: float = 1e-4):
+        self.outline, self.n = outline, int(n_markers)
+        self.retraction, self.dp = float(retraction), float(dp)
+
+    def _markers(self, p):
+        s = 2 * np.pi * (np.arange(self.n) + 0.5) / self.n
+        P = np.stack(self.outline(p, s), 1)
+        k = np.fft.rfftfreq(self.n, 1 / self.n)
+        k[-1] *= self.n % 2                      # an even n: the highest wave has no derivative
+        T = np.fft.irfft(1j * k[:, None] * np.fft.rfft(P, axis=0), self.n, axis=0)
+        length = np.hypot(T[:, 0], T[:, 1])
+        normal = np.stack([T[:, 1], -T[:, 0]], 1) / length[:, None]
+        normal *= np.sign(np.sum(P * normal * length[:, None]))   # outward, whichever way s runs
+        return P - self.retraction * normal, length * 2 * np.pi / self.n
+
+    def markers(self, p):
+        """X (N, 2), w (N), dX/dp (N, 2, P), dw/dp (N, P)."""
+        p = np.asarray(p, dtype=np.float64)
+        steps = self.dp * np.eye(len(p))
+        pairs = [(self._markers(p + h), self._markers(p - h)) for h in steps]
+        dX = np.stack([(a[0] - b[0]) / (2 * self.dp) for a, b in pairs], -1)
+        dw = np.stack([(a[1] - b[1]) / (2 * self.dp) for a, b in pairs], -1)
+        return *self._markers(p), dX, dw
+
+    def curve(self, p, n: int = 400):
+        return self.outline(np.asarray(p, dtype=np.float64), np.linspace(0, 2 * np.pi, n + 1))
+
+    def area_of(self, p, n: int = 4000):
+        x, y = self.curve(p, n)
+        return 0.5 * abs(np.sum(x[:-1] * y[1:] - x[1:] * y[:-1]))
+
+    def gradient(self, p, result) -> np.ndarray:
+        """dJ/dp from an :func:`adjoint` result."""
+        _, _, dX, dw = self.markers(p)
+        return np.einsum("ma,map->p", result["positions"][:, :2], dX) + result["weights"] @ dw

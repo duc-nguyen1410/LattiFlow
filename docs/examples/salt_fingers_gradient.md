@@ -230,7 +230,8 @@ theory written out under [Reference](#reference).
   {py:meth}`add_noise <lattiflow.units.Simulation.add_noise>`,
   {py:class}`lattiflow.runner.Runner`,
   {py:class}`lattiflow.runner.EveryTime`.
-- Related: [salt fingers](salt_fingers.md), the layer between walls with the
+- Related: [unbounded salt fingers at $\tau = 0.01$](salt_fingers_unbounded.md);
+  [salt fingers](salt_fingers.md), the layer between walls with the
   whole fields; the
   [double-diffusive wake on a refined grid](double_diffusive_wake.md), with
   background gradients of heat and salt; [lee waves behind a cylinder](lee_waves.md),

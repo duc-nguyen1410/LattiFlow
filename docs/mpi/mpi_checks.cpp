@@ -275,7 +275,7 @@ Diffs compare(const Solver& ref, const Solver& sim) {
 }
 
 // GPU kernels may contract a*b + c differently from launch to launch only in
-// principle; Lattiflow uses the same kernels, so 0 is expected on both.
+// principle; LattiFlow uses the same kernels, so 0 is expected on both.
 void equality() {
   if (rank == 0)
     std::printf("%-46s %5s %9s %9s %9s %9s %9s %9s %9s %9s %8s\n", "case", "ranks", "d_rho",

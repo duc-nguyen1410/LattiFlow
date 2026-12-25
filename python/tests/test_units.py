@@ -62,6 +62,8 @@ def test_limits():
         warnings.simplefilter("error")                           # inside the limits: silent
         _flow()
         _flow(lattice_velocity=0.099)
+        _flow(length=1.0, cells=20, velocity=1.0, viscosity=0.01, density=1.0,
+              lattice_velocity=0.1)                              # 0.1 itself, also when rounded up
         Units(1e-3, 1e-3, 1000.0)
     with pytest.warns(UnitsWarning, match="lattice velocity 0.11 is above 0.1"):
         _flow(lattice_velocity=0.11)

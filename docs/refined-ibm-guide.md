@@ -568,7 +568,7 @@ runs (level-0 units: $w$ in radians per level-0 step);
 `sim.body_position(cyl)`, `sim.body_displacement(cyl)` and
 `sim.body_velocity(cyl)` report the motion. The refinement must cover the
 whole path (§4.9). [`examples/cylinder_refined_ibm.py`](../examples/cylinder_refined_ibm.py)
-is a complete example.
+is a complete example, set up with `lattiflow.Simulation`.
 
 ### 6.2 C++
 

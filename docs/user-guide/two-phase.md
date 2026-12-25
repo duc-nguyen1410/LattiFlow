@@ -7,18 +7,51 @@
 ```
 
 *The two equations and the calls of `Solver` that set each term. `add_phase_field`
-is one call that takes all its parameters together.*
+is one call that takes all its parameters together. `Simulation` has the same calls
+in your own units.*
 
-Two immiscible fluids, light and heavy, on the regular `Solver`: a
+Two immiscible fluids, light and heavy, on a uniform grid: a
 conservative phase field φ (0 light, 1 heavy) tracks the interface
 (conservative Allen–Cahn equation) and a velocity-based hydrodynamic
-equation runs static drops and steady flows at density ratios up to 1000 (Fakhari et al. 2017;
+equation holds density ratios up to 1000 (Fakhari et al. 2017;
 [docs/methods.md §18](../methods.md#18-two-phase-flow-conservative-phase-field)).
 Tutorial with derivations and runnable checks: [docs/multiphase-guide.md](../multiphase-guide.md).
 Density and viscosity follow φ, surface tension acts through the chemical
-potential, gravity acts as ρ(φ)g (`sim.gravity`); the uniform body force
-`sim.body_force` comes on top, e.g. −ρ_heavy·g to take out the weight of the
-surrounding fluid.
+potential, and gravity acts as ρ(φ)g.
+
+## In your own units
+
+A drop of oil, 5 mm across, that rises in water:
+
+```python
+import numpy as np
+import lattiflow as lf
+
+sim = lf.Simulation(size=(0.02, 0.04), ref_length=5e-3, cells=40, ref_velocity=0.1,   # m, m/s
+                    viscosity=1e-5, periodic=(True, False), collision="trt")
+sim.add_phase_field(density=(900, 1000),                # kg/m^3: the light fluid, the heavy one
+                    viscosity=(5e-5, 1e-5),             # m^2/s
+                    surface_tension=0.03)               # N/m
+sim.set_gravity((0, -9.81))
+sim.set_phase(distance=lambda x, y: np.hypot(x - 0.01, y - 0.01) - 2.5e-3)   # < 0 in the light fluid
+sim.run(time=0.2)
+oil = 1 - sim.phase()
+x, y = np.meshgrid(*sim.coordinates(), indexing="ij")
+print(f"after {sim.time:.2f} s the drop is at a height of {(oil * y).sum() / oil.sum():.4f} m")
+```
+
+It prints 0.0148 m; the drop started at 0.01 m. `set_phase` takes the distance to the
+interface, or `phi=` itself, and starts the fluids at rest with the pressure
+that gravity and surface tension give them. Set the boundaries first, then the
+two fluids, gravity and `set_phase`. `add_phase_field` warns when the time
+step is too long for the surface tension or a viscosity too small for the
+density ratio.
+
+## In lattice units
+
+A heavy drop at rest with `Solver`. The uniform body force `sim.body_force`
+comes on top of gravity (`sim.gravity`), e.g. −ρ_heavy·g to take out the weight
+of the surrounding fluid.
 
 ```python
 import numpy as np
@@ -34,21 +67,33 @@ p = sim.pressure()
 print(p[64, 64] - p[2, 2], "vs sigma / R =", 1e-3 / 20)   # 4.96e-05 vs 5e-05
 ```
 
-`phase()`, `pressure()`, `density()` (ρ(φ)) and `velocity()` return the
-fields. With gravity, pass the hydrostatic pressure to
-`set_phase(phi, pressure=...)` so the run does not start with sound waves.
-[`examples/rayleigh_taylor.py`](../../examples/rayleigh_taylor.py) runs the
-single-mode Rayleigh–Taylor instability (At = 0.5; with `--width 128 --time 4`
-about 20 s on a GPU).
+With gravity, `Solver` needs the hydrostatic pressure in
+`set_phase(phi, pressure=...)`, or the run starts with sound waves.
 
-Parameters: interface width W = 4–5 cells, mobility 0.01–0.05, both kinematic
-viscosities ≥ 0.005 and interface velocities well below 0.1. Walls (also
+## Results, parameters and limits
+
+`phase()`, `pressure()`, `density()` (ρ(φ)) and `velocity()` return the
+fields. Two examples: the
+[Rayleigh–Taylor instability](../examples/rayleigh_taylor.md) and the
+[rising bubble](../examples/rising_bubble.md) of Hysing et al. (2009) at
+density ratios of 10 and 1000.
+
+Parameters, in cells and time steps: interface width W = 4–5, mobility
+0.01–0.05, both kinematic viscosities ≥ 0.005 and interface velocities well
+below 0.1. `Simulation` takes the width in m (default 4 cells) and the
+mobility in m²/s (default 0.02 cells² per step). For density ratios above 10
+use `collision="trt"`: with a drop at rest BGK blew up at kinematic
+viscosities of 0.01 and less at a ratio of 100, and of 0.02 and less at 1000,
+while TRT and MRT ran at both ratios down to 0.003, the smallest tried. Walls (also
 moving) give a 90° contact angle; pressure boundaries, porous zones, scalars,
 IBM or interpolated bodies, LES, probes and the refined solver are not
 supported with a phase field yet (the solver says so). The flow populations
 use `collision=` (BGK, TRT, MRT; not HRR); φ uses BGK.
 
-Accuracy (`docs/multiphase/`, `python/tests/test_multiphase.py`):
+## Accuracy
+
+The scripts are in `docs/multiphase/`, the tests in
+`python/tests/test_multiphase.py`.
 
 - Laplace law, static droplet R = 12–32 (W = 4): pressure jump within
   −7 % at density ratio 1 (the error of the discrete surface-tension force on a
@@ -59,8 +104,9 @@ Accuracy (`docs/multiphase/`, `python/tests/test_multiphase.py`):
   solution, 4–8 % from the sharp-interface one (the interface is W cells thick).
 - Rayleigh–Taylor, At = 0.5: linear growth rate −2.6 % (L = 256), late bubble
   speed within 3 % of Goncharov's potential-flow value at Re = 256.
-- Rising bubble (Hysing et al. 2009 case 1, ratio 10, D = 100): peak rise
-  velocity +0.5 %, centroid height at t = 3 −0.2 %.
-- Ratio 1000: static and steady cases above are accurate and a rising bubble
-  stays stable, but the Hysing case 2 bubble rises too slowly (centroid
-  0.93 against 1.13 at D = 100); dynamic flows are validated up to ratio 100.
+- Rising bubble of Hysing et al. (2009), 256 cells across the bubble
+  ([details](../examples/rising_bubble.md)). Case 1, ratio 10: peak rise
+  velocity 0.2417 against 0.2419, height at t = 3 1.0804 against 1.081.
+  Case 2, ratio 1000: first peak 0.2499 against 0.2502 to 0.2524, second peak
+  0.2352 against 0.2393 to 0.2440, height at t = 3 1.1279 against 1.125 to
+  1.138.

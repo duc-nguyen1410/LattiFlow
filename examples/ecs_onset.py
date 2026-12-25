@@ -19,9 +19,18 @@ in units of kappa / H^2. The rate changes sign between the two: the critical
 Rayleigh number lies there (1708 for rolls of this wavelength; the script
 prints the zero of the straight line through its two rates).
 
-This example uses lattiflow.Solver in lattice units (lengths in cells, times
-in steps): lattiflow.ecs works on a Solver and is not wrapped by
-lattiflow.Simulation yet. It needs SciPy.
+The case is set up with lattiflow.Simulation in units of the diffusion time:
+lengths in H, times in H^2 / kappa, temperatures in the difference dT between
+the plates. With Ra = g beta dT H^3 / (nu kappa) and Pr = nu / kappa = 1 the
+equations are
+
+    du/dt + u.grad u = -grad p + Pr lap u + Ra Pr (T - 1/2) e_y,    div u = 0
+    dT/dt + u.grad T = lap T
+    T = 1 on the bottom plate, T = 0 on the top plate, u = 0 on both
+
+lattiflow.ecs works on the solver of the simulation, sim.solver: the time of
+the flow map and the growth rates are per time step there, and sim.units.dt
+is the time step in the units above. It needs SciPy.
 
 The default (32 x 16 cells) takes about 3 s on 8 CPU threads.
 """
@@ -39,33 +48,34 @@ p.add_argument("--time", type=float, default=0.2,
                help="time of the flow map in diffusion times H^2 / kappa")
 args = p.parse_args()
 
-H = args.cells                             # cells between the plates
-device = args.device
+Pr = 1.0
+nu, kappa = Pr, 1.0                        # viscosity and diffusivity: in front of lap u and lap T
 
 
 def box(ra):
-    """Box 2H x H, hot plate below, cold above, periodic in x, Pr = 1."""
-    s = lf.Solver((2 * H, H + 2), tau=0.8, device=device)
-    hot, cold = s.add_boundary("wall", scalar=1.0), s.add_boundary("wall", scalar=0.0)
-    ids = np.zeros((2 * H, H + 2), np.uint8)
-    ids[:, 0], ids[:, -1] = hot, cold
-    s.geometry = ids
-    s.add_scalar(s.viscosity, expansion=1.0, reference=0.5)   # kappa = nu
-    s.gravity = (0.0, -ra * s.viscosity ** 2 / H ** 3)        # Ra = g dT H^3 / (nu kappa)
-    s.set_scalar(np.tile(np.linspace(1, 0, H + 2), (2 * H, 1)))
-    return s
+    """Layer 2 x 1 between a hot plate below and a cold one above, periodic in x."""
+    # ref_velocity: the unit of the velocity, kappa / H. lattice_velocity, the same in cells per
+    # time step, sets the time step: with 0.1 / cells the viscosity is 0.1 cells^2 per step.
+    sim = lf.Simulation((2.0, 1.0), ref_length=1.0, cells=args.cells, ref_velocity=1.0,
+                        lattice_velocity=0.1 / args.cells, viscosity=nu, density=1.0,
+                        periodic=(True, False), device=args.device)
+    sim.add_scalar(kappa, buoyancy=(0.0, ra * Pr), reference=0.5, name="T")
+    sim.set_boundary("y-", "wall", scalar=1.0)                # hot
+    sim.set_boundary("y+", "wall", scalar=0.0)                # cold
+    sim.set_scalar(lambda x, y: 1.0 - y, "T")
+    return sim
 
 
 rates = {}
 for ra in (1500, 1900):
     sim = box(ra)
-    t_diff = H * H / sim.viscosity         # diffusive time H^2 / kappa in steps
-    steps = int(args.time * t_diff) | 1          # flow-map time: use an odd number of steps
-    fmap = ecs.FlowMap(sim)                # state = populations of the active cells
+    steps = sim.units.steps(args.time)     # flow-map time in time steps ...
+    steps -= 1 - steps % 2                 # ... an odd number
+    fmap = ecs.FlowMap(sim.solver)         # state = populations of the active cells
     x0 = fmap.state()
     eq = ecs.newton(fmap, x0, steps, tol=1e-11 * np.linalg.norm(x0), krylov_dim=40)
     st = ecs.stability(fmap, eq.x, steps, n=40, tol=1e-8, nconv=2, nmodes=1)
-    growth = st.growth_rate[0].real * t_diff
+    growth = st.growth_rate[0].real / sim.units.dt            # per time step -> kappa / H^2
     print(f"Ra {ra}: Newton {'converged' if eq.success else 'FAILED'} "
           f"({len(eq.history) - 1} iterations), leading growth rate {growth:+.3f} kappa/H^2 "
           f"-> {'unstable' if growth > 0 else 'stable'}")

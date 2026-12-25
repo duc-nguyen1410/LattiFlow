@@ -96,6 +96,17 @@ struct D3Q19 {
   KOKKOS_FORCEINLINE_FUNCTION static constexpr int opp(int i) { return D3Q27::opp(i); }
 };
 
+// D3Q19 with the corrected equilibrium (Config::equilibrium = Corrected; feq() in
+// equilibrium.hpp, docs/methods.md §1.1). A lattice of its own, so that the
+// kernels of D3Q19 itself stay exactly as they are.
+struct D3Q19C : D3Q19 {};
+
+// Whether the equilibrium of lattice S has the correction of its fourth moments.
+template <class S>
+inline constexpr bool kCorrectedEquilibrium = false;
+template <>
+inline constexpr bool kCorrectedEquilibrium<D3Q19C> = true;
+
 // ---- Scalar-transport lattices (advection-diffusion, not flow) -------------
 // These only need isotropy up to second order, with their own c_s^2.
 // Used by the scalar transport (temperature, concentration).

@@ -72,6 +72,9 @@ struct HrrBasis<D3Q19> {
 };
 
 template <>
+struct HrrBasis<D3Q19C> : HrrBasis<D3Q19> {};
+
+template <>
 struct HrrBasis<D3Q27> {
   static constexpr int n = 7;
   KOKKOS_FORCEINLINE_FUNCTION static constexpr int axis(int k, int j) {

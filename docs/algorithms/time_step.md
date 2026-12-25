@@ -70,15 +70,16 @@ In a porous cell the force passed to `collide()` is the total force
 
 ## `StreamCollide<...>` — the kernel
 
-A Kokkos functor run once per time step over all cells
-(`parallel_for(nx·ny·nz)`). Members:
+A Kokkos functor that does one time step of one cell; [`step_cells()`](#step_cells-a-short-form-for-most-cells)
+starts it on all cells. Members:
 
 | Member | Meaning |
 |---|---|
 | `f_in` | $f^*(t)$, read-only, through the GPU read-only cache (`RandomAccess`) |
 | `f_out` | $f^*(t+1)$ |
-| `flags`, `table` | cell ids and the boundary table |
-| `forcing` | the `Forcing` struct |
+| `flags`, `table` | ids of the neighbours and the boundary table; `flags` is the view of the cell ids, or `FluidIds`, which says that no neighbour is a boundary cell |
+| `own_ids` | id of the cell itself; cells with a boundary id are left out (`FluidIds`: none) |
+| `forcing` | the `Forcing` struct, or `NoForcing`: the kernel has no force term |
 | `scalars` | the `ScalarSet` |
 | `link_row`, `link_q` | interpolated bounce-back data (empty if no bodies) |
 | `omega`, `nx, ny, nz` | relaxation rate and grid size |
@@ -88,8 +89,8 @@ Template switches, chosen per `run()` call by the solver:
 
 | `General` | `Scalars` | Used when | Cost |
 |---|---|---|---|
-| `false` | `false` | fully periodic, no force | fastest: no cell ids read |
-| `true` | `false` | boundaries, porous zones, a force or IBM bodies | reads ids, table, force |
+| `false` | `false` | no scalar and no force (body force, porous zones, IBM bodies): periodic flows, and on a CPU the cells away from boundaries | fastest: no table, no force |
+| `true` | `false` | a force or boundary cells | reads ids, table, force |
 | `true` | `true` | scalars present | also updates every scalar at the cell |
 
 A third switch, `Sources`, is `true` when a force per cell, a sponge layer or
@@ -100,7 +101,8 @@ reads the force, the sponge rate and target and calls
 gets `ForcingBase`, `ScalarSetBase` and `NoSponge`: the same code and the
 same data as before these features existed, and the same speed.
 
-`operator()(idx)` does: `cell_coords` → skip boundary cells → `Forcing::at`
+The neighbours $\mathbf{x} - \mathbf{c}_i$ come from `Upstream` (`grid.hpp`), which wraps
+the coordinates once per cell. `operator()(idx)` does: `cell_coords` → skip boundary cells → `Forcing::at`
 (and, with `Sources`, `Forcing::sigma` and `target`) → `flow_cell` → (scalars)
 `update` with the mass flux $\rho\mathbf{u}$, which is also the flux of the
 scalar source terms ([scalar.md](scalar.md)).
@@ -109,6 +111,35 @@ scalar source terms ([scalar.md](scalar.md)).
 $\nabla\cdot(\rho\mathbf{u}) = 0$ exactly in the LBM, so a uniform scalar
 stays exactly uniform. Advecting with $\mathbf{u}$ would add a spurious source
 $C\,\nabla\cdot\mathbf{u} = O(Ma^2)$ in this weakly compressible model.
+
+## `step_cells()`: a short form for most cells
+
+The rules for boundaries are the longest part of the kernel, but only the
+cells beside a boundary cell need them. On a CPU all others take a short form:
+
+| Cells | `flags` | `own_ids` | `General` |
+|---|---|---|---|
+| no boundary cell among the $3^d - 1$ neighbours | `FluidIds`: the compiler leaves out all that belongs to boundaries | the ids, with all other cells marked as boundary cells | `false` without a force and scalars, else `true` |
+| the others | the ids | the ids | `true` |
+
+- **On a CPU** most of a step is arithmetic, and the short form saves most of
+  it. Two kernels run: the short form on all cells, where it leaves out the
+  marked ones, then the full form on a list of these.
+- **On a GPU** the full form steps all cells. The rules for boundaries cost
+  little in a cell that has no boundary beside it, while a second kernel
+  start costs about 8 µs and the cells of a list are not next to each other in
+  memory. With neither a force nor a scalar the kernel is compiled without the
+  force term (`NoForcing`), which saves arithmetic and registers. D3Q27 has no
+  such kernel: it would compile for ten minutes.
+
+`find_near()` of the solver makes the list and the marked ids, once after
+every change of the cell ids. Both forms read only populations of the old
+time level and write different cells, so their order does not matter. The
+result is that of the full form alone to round-off: a compiler that fuses
+multiplications and additions does it differently in a shorter kernel.
+Without boundary cells there is one kernel on a CPU too. The refined solver
+(`BlockStreamCollide`, on every level) and two-phase flow
+(`PhaseStreamCollide`) use the same function.
 
 ## Why one kernel and not five
 

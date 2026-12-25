@@ -16,6 +16,8 @@
 //     round-off in every cell without a boundary through which mass passes, also
 //     beside walls at rest or moving along themselves, free and partial slip walls
 //     and in their corners; at a velocity inlet the rest is the mass that comes in.
+//  9. The state between two runs (fv_state, fv_last_window) restarts a run bit for
+//     bit, and with a fixed window (set_fv_window) a run of whole windows can be split.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -330,6 +332,68 @@ void unsupported(Device d) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// 9. The state between two runs (fv_state) and the fixed window (set_fv_window)
+// ---------------------------------------------------------------------------
+void state_and_window(Device d) {
+  const int N = 24;
+  auto s = make(Lattice::D2Q9, Precision::Double, d, N, N, 1);
+  const int n = s->num_cells();
+  const double k = 2.0 * M_PI / N;
+  std::vector<double> rho(n, 1.0), u(2 * std::size_t(n), 0.0), c(n, 0.0);
+  for (int x = 0; x < N; ++x)
+    for (int y = 0; y < N; ++y) {
+      const std::size_t i = std::size_t(x) * N + y;
+      u[i] = 0.02 * std::sin(k * x) * std::cos(k * y);
+      u[n + i] = -0.02 * std::cos(k * x) * std::sin(k * y);
+      c[i] = std::sin(k * x) + 0.5 * std::cos(2 * k * y);
+    }
+  s->set_fields(rho, u);
+  s->add_scalar(0.01, ScalarScheme::Weno5);
+  s->set_buoyancy(0, 1.0);
+  s->set_gravity(0.0, -1e-3);
+  s->set_scalar(c);
+  const bool ok = s->scalar_scheme(0) == ScalarScheme::Weno5 && s->fv_window() == 0 &&
+                  s->fv_last_window() == 1 && s->fv_adaptive_window() == 12;  // 1 / (8 D) = 12.5
+  check(ok, "scheme, no fixed window, and the window that the flow allows (%g)", ok);
+  auto st = s->fv_state(0);
+  const bool twice = std::equal(st.begin(), st.begin() + n, c.begin()) &&
+                     std::equal(st.begin() + n, st.end(), c.begin());
+  check(twice, "fv_state after set_scalar: the values twice (%g)", twice);
+
+  s->set_fv_window(3);
+  s->run(8);  // windows of 3, 3 and 2 steps
+  check(s->fv_last_window() == 2, "run(8) with windows of 3 steps: the last one has %g steps",
+        s->fv_last_window());
+  const auto f = s->populations(-1);
+  st = s->fv_state(0);
+  s->run(11);
+  const auto first = s->scalar(0);
+  s->set_populations(f, -1);
+  s->set_fv_state(st, 0);
+  s->set_fv_last_window(2);
+  s->run(11);
+  check(s->scalar(0) == first, "restart from populations, fv_state and fv_last_window: bit for bit (%g)",
+        s->scalar(0) == first);
+  s->set_populations(f, -1);
+  s->set_fv_state(st, 0);
+  s->set_fv_last_window(2);
+  s->run(6);  // whole windows: the run can be split
+  s->run(5);
+  check(s->scalar(0) == first, "run(6) and run(5) = run(11) with windows of 3 steps (%g)",
+        s->scalar(0) == first);
+
+  s->set_fv_window(13);
+  check(raises([&] { s->run(1); }), "a fixed window above 1 / (4 dim D) raises at run (%g)", 1);
+  check(raises([&] { s->set_fv_window(-1); }), "a negative window raises (%g)", 1);
+  check(raises([&] { s->set_fv_state(c, 0); }), "set_fv_state with one value per cell raises (%g)", 1);
+  auto l = make(Lattice::D2Q9, Precision::Double, d, 8, 8, 1);
+  l->add_scalar(0.01);
+  check(raises([&] { l->fv_state(0); }), "fv_state of a lattice scalar raises (%g)", 1);
+  check(raises([&] { l->fv_adaptive_window(); }), "fv_adaptive_window without a weno5 scalar raises (%g)",
+        1);
+}
+
 // ---- 8. the mass flux of the links --------------------------------------
 enum class Setting { Periodic, Block, FreeSlip, PartialSlip, SlipCorner, SlipWall, Lid, Cavity, Channel, Circle, Forced };
 const char* name(Setting s) {
@@ -470,6 +534,7 @@ int main(int argc, char** argv) {
     case_a(d);
     lattice_unchanged(d);
     unsupported(d);
+    state_and_window(d);
     for (int k = 0; k <= int(Setting::Forced); ++k) {
       const auto k_ = Setting(k);
       links<lattiflow::detail::D2Q9>(Lattice::D2Q9, d, k_);

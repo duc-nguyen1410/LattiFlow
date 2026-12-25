@@ -4,7 +4,14 @@ Water flows between two plates 1 mm apart, driven by a pressure gradient. The
 script gives metres, seconds and pascals, and compares the velocity, the flow
 rate and the shear stress on a plate with the exact solution.
 
-The script draws no picture. Its numbers are under [Result](#result).
+![Velocity along the plates in the simulated piece of the gap after 3 s, in colours and arrows](../channel_physical.png)
+
+*The velocity along $x$ after 3.00 s (19 200 time steps) in the simulated
+piece of the gap, 0.5 mm long and 1 mm high, on 16 × 32 cells: colours in
+cm/s from 0 to the expected 1 cm/s, arrows at every second row of cells. The
+flow is steady and the same at every $x$. Saved by
+`python examples/channel_physical.py --snapshot channel_physical.png` on a
+CPU. The numbers are under [Result](#result).*
 
 ## Problem formulation
 
@@ -123,6 +130,7 @@ The docstring names no longer or finer run of this script.
 |---|---|---|
 | `--device` | `auto` | `cpu`, `gpu` or `auto` |
 | `--cells` | `32` | cells across the gap |
+| `--snapshot PATH` | off | also save a picture of the velocity field at the end (needs `matplotlib`) |
 
 The script prints the set-up that `Simulation` chose, a progress line about
 every two seconds, and the results next to the exact values. This is the

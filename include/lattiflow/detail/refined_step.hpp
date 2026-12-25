@@ -39,7 +39,7 @@ struct BlockScalars {
 // that the kernels without them stay exactly as they were.
 template <class S, class Real, class FView, class FlagView, class TableView, class NbrView,
           class ScalarsT, int B, bool General, bool Scalars, class Model = BgkOnly,
-          class Src = NoBlockSources>
+          class Src = NoBlockSources, class OwnIds = FlagView>
 struct BlockStreamCollide {
   static constexpr bool kSources = !std::is_same_v<Src, NoBlockSources>;
   static_assert(General || !Scalars);
@@ -50,7 +50,7 @@ struct BlockStreamCollide {
                                Kokkos::MemoryTraits<Kokkos::RandomAccess>>;
   FViewIn g_in;
   FView g_out;
-  FlagView flags;  // halo cells hold the neighbours' ids
+  FlagView flags;  // the neighbours' ids: a view whose halo cells hold those of the next block, or FluidIds
   TableView table;
   NbrView nbr;
   ScalarsT sc;
@@ -63,6 +63,7 @@ struct BlockStreamCollide {
   Src src = {};     // this level's sponge and scalar sources (refined_moments.hpp)
   // Wall fractions of interpolated bounce-back (refined_links.hpp), or empty.
   BlockLinks<typename FView::device_type> links = {};
+  OwnIds own_ids = {};  // the cell's own id; cells with a boundary id are left out (FluidIds: none)
 
   // Velocity at time t of the cell at offset o (one axis, up to 2 cells) from
   // cell (x, y, z) of block b, from its post-collision populations, for the
@@ -135,14 +136,14 @@ struct BlockStreamCollide {
     }
   }
 
-  KOKKOS_FUNCTION void operator()(const index_t idx) const {
+  KOKKOS_FORCEINLINE_FUNCTION void operator()(const index_t idx) const {
     const int b = idx / Shape::interior;
     int x, y, z;
     Shape::coords(idx - b * Shape::interior, x, y, z);
     const int p = Shape::index(x, y, z);
     CellId own = kFluid;
-    if constexpr (General) {
-      own = flags(p, b);
+    if constexpr (!std::is_same_v<OwnIds, FluidIds>) {
+      own = own_ids(p, b);
       if (is_boundary(own)) return;
     }
     // The force on this cell: every per-cell force term is added here.
@@ -166,7 +167,7 @@ struct BlockStreamCollide {
       src.sponge.add_field(p, b, 0, Fx, Fy, Fz);  // given force per cell
       sponge = src.cell(p, b);
     }
-    const auto extra = make_bc_extra<Real>(
+    const auto extra = make_bc_extra<Real, false>(
         [&](int k, int j) { return Real(read_at<S, B>(g_in, nbr, x, y, z, b, k, j)); },
         [&](int i, Real* u) {
           const int q = p + Shape::up(S::cx(i), S::cy(i), S::cz(i));

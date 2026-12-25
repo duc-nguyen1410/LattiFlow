@@ -124,6 +124,10 @@ struct MrtBasis<D3Q19> {
   }
 };
 
+template <>
+struct MrtBasis<D3Q19C> : MrtBasis<D3Q19> {};
+
+
 template <class S>
 constexpr bool mrt_basis_orthogonal() {
   for (int k = 0; k < S::Q; ++k)
@@ -239,59 +243,45 @@ struct CollisionModel {
       return;
     }
 
-    // TRT on GPUs: without the correction below, which is zero but costs time. The CPU keeps
-    // it: without it the compiler fuses the other terms in another order, and CPU and GPU
-    // then differ by round-off. "Not MRT" instead of "TRT" tells the compiler that only MRT
-    // is left below, so that it drops the test of kind in each row.
-    KOKKOS_IF_ON_DEVICE((
-        if (kind != Collision::MRT) {
-          const Real wm = omega_minus(wp, lambda);
-          LATTIFLOW_UNROLL
-          for (int i = 0; i < S::Q; ++i) {
-            const int o = S::opp(i);
-            const Real fp = Real(0.5) * (f[i] + f[o]), fm = Real(0.5) * (f[i] - f[o]);
-            const Real ep = Real(0.5) * (eq[i] + eq[o]), em = Real(0.5) * (eq[i] - eq[o]);
-            const Real Fp = Real(0.5) * (F[i] + F[o]), Fm = Real(0.5) * (F[i] - F[o]);
-            store(i, f[i] - wp * (fp - ep) - wm * (fm - em) + (Real(1) - Real(0.5) * wp) * Fp +
-                         (Real(1) - Real(0.5) * wm) * Fm);
-          }
-          return;
-        }))
-
-    // MRT: coefficients of the class-3 rows (zero for TRT)
-    [[maybe_unused]] Real a[S::Q];
-    if constexpr (MrtBasis<S>::defined) {
-      using M = MrtBasis<S>;
-      LATTIFLOW_UNROLL
-      for (int k = 0; k < S::Q; ++k) {
-        a[k] = 0;
-        if (M::kind(k) == 3 && kind == Collision::MRT) {
-          Real d = 0;
-          LATTIFLOW_UNROLL
-          for (int i = 0; i < S::Q; ++i)
-            d += Real(M::m(k, i)) * (f[i] - eq[i] + Real(0.5) * F[i]);
-          a[k] = (Real(M::rate(k)) - wp) * d * Real(1.0 / M::n2(k));
-        }
-      }
-    }
-
     // TRT: f_i^+- = (f_i +- f_opp(i)) / 2, same split for f^eq and F_i
     const Real wm = omega_minus(wp, lambda);
-    LATTIFLOW_UNROLL
-    for (int i = 0; i < S::Q; ++i) {
+    const auto trt = [&](int i) {
       const int o = S::opp(i);
       const Real fp = Real(0.5) * (f[i] + f[o]), fm = Real(0.5) * (f[i] - f[o]);
       const Real ep = Real(0.5) * (eq[i] + eq[o]), em = Real(0.5) * (eq[i] - eq[o]);
       const Real Fp = Real(0.5) * (F[i] + F[o]), Fm = Real(0.5) * (F[i] - F[o]);
-      Real out = f[i] - wp * (fp - ep) - wm * (fm - em) + (Real(1) - Real(0.5) * wp) * Fp +
-                 (Real(1) - Real(0.5) * wm) * Fm;
-      if constexpr (MrtBasis<S>::defined) {
+      return f[i] - wp * (fp - ep) - wm * (fm - em) + (Real(1) - Real(0.5) * wp) * Fp +
+             (Real(1) - Real(0.5) * wm) * Fm;
+    };
+
+    if constexpr (MrtBasis<S>::defined) {
+      if (kind == Collision::MRT) {  // TRT and the correction of the class-3 rows
+        using M = MrtBasis<S>;
+        Real a[S::Q];
         LATTIFLOW_UNROLL
-        for (int k = 0; k < S::Q; ++k)
-          if (MrtBasis<S>::kind(k) == 3) out -= Real(MrtBasis<S>::m(k, i)) * a[k];
+        for (int k = 0; k < S::Q; ++k) {
+          a[k] = 0;
+          if (M::kind(k) == 3) {
+            Real d = 0;
+            LATTIFLOW_UNROLL
+            for (int i = 0; i < S::Q; ++i)
+              d += Real(M::m(k, i)) * (f[i] - eq[i] + Real(0.5) * F[i]);
+            a[k] = (Real(M::rate(k)) - wp) * d * Real(1.0 / M::n2(k));
+          }
+        }
+        LATTIFLOW_UNROLL
+        for (int i = 0; i < S::Q; ++i) {
+          Real out = trt(i);
+          LATTIFLOW_UNROLL
+          for (int k = 0; k < S::Q; ++k)
+            if (M::kind(k) == 3) out -= Real(M::m(k, i)) * a[k];
+          store(i, out);
+        }
+        return;
       }
-      store(i, out);
     }
+    LATTIFLOW_UNROLL
+    for (int i = 0; i < S::Q; ++i) store(i, trt(i));
   }
 };
 

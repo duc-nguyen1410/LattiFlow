@@ -94,7 +94,7 @@ class CheckpointReader {
     char magic[16] = {}, end[8] = {};
     in_.read(magic, 16);
     if (!in_ || std::memcmp(magic, kCheckpointMagic, 16) != 0)
-      fail("not a Lattiflow checkpoint file");
+      fail("not a LattiFlow checkpoint file");
     if (value<std::uint32_t>() != kCheckpointByteOrder)
       fail("byte order of the file differs from this machine's");
     const std::uint32_t version = value<std::uint32_t>();

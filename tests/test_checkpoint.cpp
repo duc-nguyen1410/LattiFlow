@@ -528,7 +528,7 @@ void errors() {
   std::ofstream(bad, std::ios::binary).write(whole.data(), std::streamsize(whole.size()));
   refuses(*same, bad, "format version is 2 in the file but 1", "other format version");
   std::ofstream(bad, std::ios::binary) << "this is not a checkpoint, but it is long enough to be read";
-  refuses(*same, bad, "not a Lattiflow checkpoint", "another kind of file");
+  refuses(*same, bad, "not a LattiFlow checkpoint", "another kind of file");
   refuses(*same, file_name("errors_missing"), "cannot open", "no file");
   check(max_diff(before, same->populations()) == 0 && same->time_step() == 3,
         "a refused file leaves the solver unchanged");

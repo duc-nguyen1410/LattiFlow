@@ -12,6 +12,7 @@ namespace lattiflow::detail {
 
 struct D2Q9;  // lattice velocity sets (detail/stencils.hpp)
 struct D3Q19;
+struct D3Q19C;  // D3Q19 with the corrected equilibrium
 struct D3Q27;
 
 // Defined in src/uniform_impl.hpp; one explicit instance per generated unit.

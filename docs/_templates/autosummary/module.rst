@@ -9,7 +9,7 @@
 .. autosummary::
    :toctree:
    :recursive:
-{% for item in modules %}
+{% for item in modules if item.split('.')[-1] not in ['solver', 'refined', 'schemes'] %}
    {{ item }}
 {%- endfor %}
 {% endif %}

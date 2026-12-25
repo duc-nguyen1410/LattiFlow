@@ -167,7 +167,7 @@ struct StoreMoments {
               return !is_boundary(flags(p + Shape::up(S::cx(k), S::cy(k), S::cz(k)), b));
             }),
         NoGhost{},
-        make_bc_extra<Real>(
+        make_bc_extra<Real, false>(
             [&](int k, int j) { return Real(read_at<S, B>(g, nbr, x, y, z, b, k, j)); },
             [&](int i, Real* u) {
               const int q = p + Shape::up(S::cx(i), S::cy(i), S::cz(i));

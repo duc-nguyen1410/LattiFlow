@@ -313,41 +313,55 @@ hot = sim.add_boundary("wall", scalar=[1.0, None])   # T held at 1, S insulated
 - `total_scalar(s)` is $\sum C$ over the fluid cells, accumulated in double.
 - `populations(s)` / `set_populations(h, s)` read and write the raw $h_i$.
 
-### 2.8 Sharp scalars: the WENO5 scheme
+### 2.8 Sharp scalars: the finite-volume schemes
 
 A scalar of very low diffusivity, such as salt beside heat (diffusivity ratio
 0.01), keeps fronts one or two cells wide. At a cell Peclet number
 $|u|\Delta x / D \gg 1$ the lattice scalar is then close to $\tau_s = 1/2$ and
-oscillates around the fronts. For such a scalar choose the finite-volume
+oscillates around the fronts. For such a scalar choose a finite-volume
 scheme:
 
 ```python
-S = sim.add_scalar(D_S, expansion=-1.0, scheme="weno5")
+S = sim.add_scalar(D_S, expansion=-1.0, scheme="fv")
 ```
 
-It stores one value $C$ per cell and updates it conservatively,
+| `scheme=` | Values at the cell faces | Take it when |
+| --- | --- | --- |
+| `"fv"` | MUSCL with the limiter of van Albada, second order | the scalar must stay between its bounds: one that starts in $[0, 1]$ stays there. It blurs a front more than `"weno5"` and flattens narrow maxima and minima |
+| `"weno5"` | WENO-Z, fifth order | the fronts must stay as sharp as possible, and small over- and undershoots do no harm |
+
+`lf.FiniteVolume` chooses others, for example
+`scheme=lf.FiniteVolume(advection=lf.UpwindBiased(order=3))`;
+[algorithms/weno_scalar.md](algorithms/weno_scalar.md#face-fluxes) lists them.
+
+A finite-volume scalar stores one value $C$ per cell and updates it conservatively,
 $d(\rho C)/dt = Q - \sum_\text{faces}(J C_f - D\,\partial C/\partial n)$, with
-$J$ the mass that the links of the lattice carry through a face and $C_f$ the fifth-order WENO-Z value from the upwind side.
-SSP-RK3 advances it once every $m$ flow steps ($m \le 16$, chosen from the
+$J$ the mass that the links of the lattice carry through a face and $C_f$ the value at the face from the upwind side.
+A Runge-Kutta step advances it once every $m$ flow steps ($m \le 16$, chosen from the
 largest mass flux so that the CFL number of the window stays below 0.5), and
 the flow feels its buoyancy at the middle of each window. Sources
 (`set_scalar_source`) and buoyancy work as for a lattice scalar, and the two
-kinds mix: heat on the lattice, salt by WENO5. Details:
+kinds mix: heat on the lattice, salt by finite volumes. Details:
 [algorithms/weno_scalar.md](algorithms/weno_scalar.md).
 
 [`example_weno5.py`](scalar_porous/example_weno5.py) carries a blob with an
 edge 0.015 box widths thick around a periodic box until it is back in place ($N = 128$, cell
-Peclet number about 600) with both schemes:
+Peclet number about 600) with the three schemes:
 
 ```bash
-python docs/scalar_porous/example_weno5.py       # a few seconds on the CPU
+python docs/scalar_porous/example_weno5.py       # about 10 s on the CPU
 ```
 
 ```text
 lattice  min -2.11e-01  max 1.1495  difference from the start 0.128  total 1167.641844
 weno5    min -1.52e-11  max 1.0000  difference from the start 0.040  total 1167.641844
+fv       min +9.02e-26  max 0.9990  difference from the start 0.136  total 1167.641844
 start    total 1167.641844  (the exact solution is the start, smoothed by diffusion over sqrt(2 kappa t) = 0.97 cells)
 ```
+
+The lattice scalar leaves $[0, 1]$ by 0.21. `"weno5"` keeps the edge best; `"fv"` keeps the bounds,
+but the edge, about four cells wide here, gets wider. A comparison of all schemes with a harder
+shape, a slotted disc: [algorithms/weno_scalar.md](algorithms/weno_scalar.md#which-scheme).
 
 When not to use it:
 
@@ -357,12 +371,15 @@ When not to use it:
 - it needs `diffusivity <= 1/(4 dim)`, on a refined grid
   `1/(4 dim 2^L)` with the finest level $L$;
 - `run()` raises for immersed (IBM) bodies, porous zones, Flux and Robin
-  scalar boundaries, the adjoint and `lattiflow.ecs`; MPI does not offer it;
+  scalar boundaries, the adjoint and the exact tangent steps of
+  `lattiflow.ecs` (`tangent`, `vector_jacobian`, `optimal_perturbation`); the
+  rest of `lattiflow.ecs` takes `"weno5"` on a regular grid
+  ([ECS guide §2.1, §2.2](ecs-guide.md)); MPI does not offer it;
 - it has no populations; `Solver` cannot save it in a checkpoint
   (`RefinedSolver` can);
-- it has no limiter: values can leave the initial range by about $10^{-6}$
+- `"weno5"` has no limiter: values can leave the initial range by about $10^{-6}$
   and less near a front, and by a few percent in the row of cells at a
-  fixed-value wall when plumes that the grid does not resolve hit it.
+  fixed-value wall when plumes that the grid does not resolve hit it. `"fv"` does not.
 
 It works with walls (zero flux or a fixed value), resting bodies
 (`add_geometry`: no flux through the body), velocity inlets with a fixed

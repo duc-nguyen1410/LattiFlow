@@ -16,7 +16,27 @@ State
 x holds the populations entering the next time step at the active cells
 (fluid and porous; wall cells never change): the flow populations f first, then
 those of each scalar. ``FlowMap(solver)(x, steps)`` runs ``steps`` time steps
-from x and returns the new state.
+from x and returns the new state. The equations are those of the solver: a
+steady scalar source (``set_scalar_source``; ``background_gradient`` of
+``Simulation.add_scalar``, the equations of the perturbations about a
+background) is part of them, and rest is then an equilibrium.
+
+Finite-volume scalars
+---------------------
+A scalar added with ``scheme="weno5"`` has no populations. Its part of x is two
+values per active cell: C now, and C one window ago, from which the solver
+extrapolates the buoyancy of the next window. The solver advances such a scalar
+once per window of m flow steps and normally chooses m from the flow at every
+window; a flow map must be the same function of x at every call, so ``FlowMap``
+fixes m when it is made (``Solver.fv_window``: the solver's choice for the state
+at that moment, or the value already set) and keeps it. F^T is then whole windows
+of m steps and one shorter window for the steps left (T need not be a multiple of
+m, so an odd T stays possible); after a shorter last window the second value is
+scaled to a whole window, C - (m / m_last) (C - C_last). The fixed m is not adapted
+to the flow afterwards: if the flow becomes much faster along a branch, make a new
+``FlowMap`` (``Solver.fv_window = 0`` first). For uniform grids;
+``tangent``, ``vector_jacobian`` and ``optimal_perturbation`` do not take such a
+scalar.
 
 Equilibria
 ----------
@@ -123,7 +143,9 @@ class FlowMap:
 
     The state covers the flow and every scalar of the solver, at the active
     cells (geometry id 0 or a porous id >= 128). Wall cells keep the values they
-    had when the FlowMap was made.
+    had when the FlowMap was made. With a scalar of ``scheme="weno5"`` the
+    window of the solver is fixed (``fv_window``, in steps, None without such a
+    scalar; see "Finite-volume scalars" above).
 
     gpu_arrays: keep Newton's and Arnoldi's vectors on the GPU (needs CuPy
     and a GPU that it can use).
@@ -157,7 +179,12 @@ class FlowMap:
             closed = not _np.isin(geometry, open_ids).any()
         self.closed = closed
         self.active = (geometry == 0) | (geometry >= 128)
-        self._full = {f: solver.populations(f) for f in self.fields}
+        if self._weno:  # one window for every call of the flow map
+            self.fv_window = solver.fv_window or solver.fv_adaptive_window()
+            solver.fv_window = self.fv_window
+            logger.info(f"FlowMap: the window of the weno5 scalars is fixed at {self.fv_window} "
+                        "time steps (Solver.fv_window)")
+        self._full = {f: self._read(f) for f in self.fields}
         self._sizes = [int(self.active.sum()) * self._full[f].shape[-1] for f in self.fields]
         self.n_flow = self._sizes[0]
 
@@ -167,33 +194,66 @@ class FlowMap:
         if gpu_arrays and _cp is None:
             raise ImportError("gpu_arrays=True needs CuPy and a GPU that it can use")
         self.xp = _cp if gpu_arrays else _np  # array module of the Krylov vectors
-        if getattr(solver, "_sponge", False) or any(getattr(solver, "_sources", {}).values()):
-            raise NotImplementedError(
-                "lattiflow.ecs does not support a solver with scalar source terms "
-                "(set_scalar_source) or a sponge layer that relaxes a scalar (set_sponge) yet")
+        if getattr(solver, "_sponge", False):
+            raise NotImplementedError("lattiflow.ecs does not support a sponge layer that relaxes a "
+                                      "scalar (set_sponge) yet")
         if getattr(solver, "_timed", None) or getattr(solver, "_amplitudes", None):
             raise NotImplementedError("lattiflow.ecs needs equations that do not change in time: the "
                                       "solver has a force, a source or an inlet that depends on time")
         self.solver = solver
         self.fields = [-1] + list(range(solver.num_scalars))
+        # scalars with scheme "weno5": values per cell, no populations ("Finite-volume scalars")
+        scheme = getattr(solver, "scalar_scheme", None)
+        names = [scheme(f) if scheme is not None else "lattice" for f in self.fields[1:]]
+        for name in names:
+            if name not in ("lattice", "weno5"):
+                raise NotImplementedError(f"lattiflow.ecs does not support a scalar with scheme={name!r} "
+                                          "yet. Use scheme=\"weno5\" or \"lattice\"")
+        self._weno = [f for f in self.fields[1:] if names[f] == "weno5"]
+        self.fv_window = None  # steps of their window, fixed by __init__
+        # A lattice scalar with a source term (set_scalar_source, a background gradient) keeps its
+        # value per cell, which set_populations derives from the velocity, and the velocity holds
+        # half the buoyancy force of that value: three passes of set_state settle the two.
+        sources = getattr(solver, "_sources", {})
+        self._passes = 3 if any(on for f, on in sources.items() if f not in self._weno) else 1
 
     def size(self) -> int:
         return sum(self._sizes)
 
+    def _read(self, f):
+        """Field f of the solver on the full grid, shape (*shape, columns): the
+        populations, or for a weno5 scalar its values now and one window of
+        ``fv_window`` steps ago."""
+        if f not in self._weno:
+            return self.solver.populations(f)
+        v = self.solver.fv_state(f)
+        last = self.solver.fv_last_window
+        if last != self.fv_window:  # a shorter last window, scaled to a whole one
+            v[1] = v[0] - (self.fv_window / last) * (v[0] - v[1])
+        return _np.moveaxis(v, 0, -1)
+
     def state(self) -> _np.ndarray:
         """Current state of the solver."""
-        parts = [self.solver.populations(f)[self.active].ravel() for f in self.fields]
+        parts = [self._read(f)[self.active].ravel() for f in self.fields]
         return _np.concatenate(parts)
 
     def set_state(self, x) -> None:
         """Load state x (numpy or cupy) into the solver."""
         x = _host(x)
-        start = 0
+        full, start = {}, 0
         for f, n in zip(self.fields, self._sizes):
-            full = self._full[f].copy()
-            full[self.active] = x[start:start + n].reshape(-1, full.shape[-1])
-            self.solver.set_populations(full, f)
+            full[f] = self._full[f].copy()
+            full[f][self.active] = x[start:start + n].reshape(-1, full[f].shape[-1])
             start += n
+        # the weno5 scalars first: a lattice scalar with a source reads the velocity, which
+        # holds half of their buoyancy force
+        for f in self._weno:
+            self.solver.set_fv_state(_np.moveaxis(full[f], -1, 0), f)
+            self.solver.fv_window = self.solver.fv_last_window = self.fv_window
+        for _ in range(self._passes):
+            for f in self.fields:
+                if f not in self._weno:
+                    self.solver.set_populations(full[f], f)
 
     def __call__(self, x, steps) -> _np.ndarray:
         """F^steps(x): run ``steps`` time steps from state x; same array type as x.
@@ -250,15 +310,16 @@ class FlowMap:
         return x[:self.n_flow].reshape(-1, self._full[-1].shape[-1])
 
     def _per_field(self, x, fn):
-        """State x with fn applied to the populations of each field on the full
-        grid (shape (*shape, q), zero at inactive cells)."""
+        """State x with fn(p, f) applied to the populations p of each field f on the
+        full grid (shape (*shape, q), zero at inactive cells; a weno5 scalar: its
+        two values per cell)."""
         xp = _xp(x)
         active = xp.asarray(self.active)
         out, start = [], 0
         for f, n in zip(self.fields, self._sizes):
             p = xp.zeros(self._full[f].shape, dtype=x.dtype)
             p[active] = x[start:start + n].reshape(-1, p.shape[-1])
-            out.append(fn(p)[active].ravel())
+            out.append(fn(p, f)[active].ravel())
             start += n
         return xp.concatenate(out)
 
@@ -271,8 +332,8 @@ class FlowMap:
                              "uniform along it (each line along the axis all fluid or one boundary)")
         xp, n = _xp(x), g.shape[axis]
         m = multiplier(xp.fft.rfftfreq(n), n).reshape((-1,) + (1,) * (g.ndim - axis))
-        return self._per_field(x, lambda p: xp.fft.irfft(xp.fft.rfft(p, axis=axis) * m,
-                                                         n=n, axis=axis))
+        return self._per_field(x, lambda p, f: xp.fft.irfft(xp.fft.rfft(p, axis=axis) * m,
+                                                            n=n, axis=axis))
 
     def shift(self, x, a, axis):
         """S(a) x: state x moved by -a cells along `axis` (cell s takes the value
@@ -289,15 +350,22 @@ class FlowMap:
             return m
         return self._fourier(x, axis, multiplier)
 
-    def reflect(self, x, axis):
+    def reflect(self, x, axis, same_boundaries=True):
         """R x: state x mirrored about the centre plane of `axis` (cell i -> n - 1 - i),
-        each population moved to the mirrored direction (c_axis -> -c_axis).
-        R R = I; a symmetry of the flow if geometry, boundaries and forces are."""
-        g = self._geometry
+        each population moved to the mirrored direction (c_axis -> -c_axis; the
+        values of a weno5 scalar have no direction).
+        R R = I; a symmetry of the flow if geometry, boundaries and forces are.
+        same_boundaries: the cell ids must be mirror symmetric (default). False:
+        only the pattern of active cells must be, for two boundaries with
+        different ids that the mirror maps onto each other together with a
+        second mirror (walls moving at +U and -U: mirror y and x)."""
+        g = self._geometry if same_boundaries else self.active
         if not (g == _np.flip(g, axis)).all():
             raise ValueError(f"the geometry is not symmetric about the centre plane of axis {axis}")
-        def mirror(p):
+        def mirror(p, f):
             xp = _xp(p)
+            if f in self._weno:
+                return xp.flip(p, axis)
             return xp.flip(p, axis)[..., xp.asarray(_mirror(p.shape[-1], g.ndim, axis))]
         return self._per_field(x, mirror)
 
@@ -320,6 +388,11 @@ class _RefinedFlowMap(FlowMap):
 
     def __init__(self, solver, gpu_arrays: bool | None = None, closed: bool | None = None):
         self._start(solver, gpu_arrays)
+        if getattr(solver, "_weno_scalars", None):
+            raise NotImplementedError(
+                "lattiflow.ecs does not support a finite-volume scalar (scheme=\"weno5\", \"fv\", ...) on "
+                "a refined grid (RefinedSolver) yet: the values and windows of its levels are not part of the "
+                "state. Use a uniform Solver, or scheme=\"lattice\"")
         finest, dim = solver.num_levels - 1, solver.dim
         ids = self._geometry = solver._cell_ids()  # on the grid of the finest level
         owner = self._owner = solver.level_map()
@@ -394,7 +467,7 @@ class _RefinedFlowMap(FlowMap):
     def set_state(self, x) -> None:
         x = _host(x)
         rows = {p: x[p.slice].reshape(-1, p.columns) / p.scale for p in self._parts}
-        for f in self.fields:
+        for f in self.fields * self._passes:
             full = self._full[f].copy()
             q = full.shape[-1]
             cells = _np.concatenate([rows[p] for p in self._parts if p.field == f])
@@ -543,15 +616,18 @@ def parity(symmetry, modes) -> _np.ndarray:
     return _np.array(out)
 
 
-def jacobian_vector(fmap, x, v, steps, fx=None, eps=1e-7):
+def jacobian_vector(fmap, x, v, steps, fx=None, eps=None):
     """DF^steps(x) v by a forward difference with a perturbation of size eps;
-    fx = F^steps(x) if already known."""
+    fx = F^steps(x) if already known. eps None: 1e-7 max(||x||, 1), relative
+    to the state, so that round-off in F does not dominate the difference."""
     xp = _xp(v)
     norm_v = float(xp.linalg.norm(v))
     if norm_v == 0:
         return xp.zeros_like(v)
     if fx is None:
         fx = fmap(x, steps)
+    if eps is None:
+        eps = 1e-7 * max(float(xp.linalg.norm(x)), 1.0)
     h = eps / norm_v
     return (fmap(x + h * v, steps) - fx) / h
 
@@ -575,6 +651,12 @@ def _needs_uniform_grid(fmap, what):
             "tangent and adjoint of the time step, which only the uniform Solver has. "
             "jacobian_vector (finite differences) works on refined grids, and with it newton, "
             "stability and continuation")
+    if getattr(fmap, "_weno", None):
+        raise NotImplementedError(
+            f"lattiflow.ecs.{what} is not available with a scalar of scheme=\"weno5\": the exact "
+            "tangent and adjoint of the time step do not cover a finite-volume scalar. "
+            "jacobian_vector (finite differences) works with it, and so do newton, stability "
+            "and continuation")
 
 
 def tangent(fmap, x, v, steps):
@@ -675,7 +757,61 @@ def hookstep(H, beta, k, radius):
     return r.x, r.fun
 
 
-def gmres_hookstep(matvec, b, kmax, radius, kmin=1, min_error=0.0, project=None):
+def linear_residual(H, beta, k):
+    """Relative GMRES residual min_y ||H[:k+1, :k] y + beta e1|| / beta of the
+    linear system (no trust region)."""
+    e1 = _np.zeros(k + 1)
+    e1[0] = beta
+    y = _np.linalg.lstsq(H[:k + 1, :k], -e1, rcond=None)[0]
+    return float(_np.linalg.norm(H[:k + 1, :k] @ y + e1)) / beta if beta > 0 else 0.0
+
+
+class KrylovReuse:
+    """Directions Z and their images W = A Z from earlier linear solves, used
+    to precondition the next one (port of DECS ecs_core/krylov.py). The
+    Jacobian A = DF - I changes little between Newton steps, and A ~ -I on
+    what decays over the flow map, so
+
+        M^-1 v = Z W^+ v - (v - W W^+ v)
+
+    is close to A^-1 on span(W). It costs no flow map and only steers the
+    search: with flexible GMRES the residual of the linear system stays the
+    true one. At most nmax pairs are kept, the latest ones (rows of Z and W,
+    in the array module of the vectors, so 2 nmax vectors of memory).
+
+    rcond: directions of W below rcond times its largest singular value are
+    left out."""
+
+    def __init__(self, nmax, rcond=1e-6):
+        self.nmax, self.rcond = int(nmax), rcond
+        self.Z = self.W = None
+
+    def store(self, Z, W):
+        """Add the directions Z (rows) and their images W = A Z (rows)."""
+        xp = _xp(W)
+        norms = xp.linalg.norm(W, axis=1)[:, None]
+        Z, W = Z / norms, W / norms
+        if self.Z is not None:
+            Z, W = xp.concatenate([self.Z, Z]), xp.concatenate([self.W, W])
+        self.Z, self.W = Z[-self.nmax:], W[-self.nmax:]
+
+    def preconditioner(self):
+        """v -> M^-1 v, or None if nothing is stored yet."""
+        if self.Z is None:
+            return None
+        xp, Z, W = _xp(self.W), self.Z, self.W
+        d2, V = _np.linalg.eigh(_host(W @ W.T))    # W = U d V^T by its Gram matrix: no copy of W
+        keep = d2 > self.rcond ** 2 * d2[-1]       # directions repeated in several solves count once
+        V, d = xp.asarray(V[:, keep]), xp.asarray(_np.sqrt(d2[keep]))
+
+        def apply(v):
+            c = V @ ((V.T @ (W @ v)) / d ** 2)     # W^+ v in the stored directions
+            return Z.T @ c - (v - W.T @ c)
+        return apply
+
+
+def gmres_hookstep(matvec, b, kmax, radius, kmin=1, min_error=0.0, project=None,
+                   rel_tol=None, reuse=None):
     """Krylov basis for A dx = b (Q[:, 0] = -b / ||b||, minimising ||H w + beta e1||,
     as in DECS; Newton passes A = DF - I and b = x - F(x)) with the hookstep solved after every step;
     stops after kmax steps, or when k >= kmin and the squared linear-model
@@ -684,14 +820,30 @@ def gmres_hookstep(matvec, b, kmax, radius, kmin=1, min_error=0.0, project=None)
     project: applied to each new basis vector before it is normalised. b and
     matvec's output lie in its range, so in exact arithmetic it changes nothing;
     it removes the round-off that dividing by a small h[k] would otherwise
-    amplify (the mass component in closed domains)."""
+    amplify (the mass component in closed domains).
+    rel_tol: also stop when k >= kmin and the relative residual of the linear
+    system (linear_residual) is below rel_tol.
+    reuse (KrylovReuse): flexible GMRES with its preconditioner, A P = Q H,
+    where P[k-1] is M^-1 Q[k-1] orthonormalised against the earlier rows of P.
+    The step dx = P^T w then has ||dx|| = ||w||, so the trust region applies
+    as usual; P is returned in place of Q. The directions and their images
+    are stored in reuse for the next solve."""
     xp = _xp(b)
     beta = float(xp.linalg.norm(b))
     Q = xp.zeros((kmax + 1, b.size))
     H = _np.zeros((kmax + 1, kmax))
     Q[0] = -b / beta if beta > 0 else -b
+    precondition = reuse.preconditioner() if reuse is not None else None
+    P = xp.zeros((kmax, b.size)) if precondition is not None else None
     for k in range(1, kmax + 1):
-        v, h = _orthogonalize(Q, k, matvec(Q[k - 1]))
+        z = Q[k - 1]
+        if P is not None:
+            z = precondition(z)
+            for _ in range(2):  # twice: M^-1 v is nearly dependent if A has neutral directions
+                z, hz = _orthogonalize(P, k - 1, z)
+                z = z / hz[k - 1]
+            P[k - 1] = z
+        v, h = _orthogonalize(Q, k, matvec(z))
         if project is not None:
             v = project(v)
             h[k] = float(xp.linalg.norm(v))
@@ -702,6 +854,13 @@ def gmres_hookstep(matvec, b, kmax, radius, kmin=1, min_error=0.0, project=None)
         logger.debug(f"GMRES {k}: squared linear residual {abs(res_sq):.3e}")
         if (k >= kmin and abs(res_sq) < min_error) or h[k] == 0:
             break
+        if rel_tol is not None and k >= kmin and linear_residual(H, beta, k) < rel_tol:
+            break
+    if reuse is not None:
+        basis = (Q if P is None else P)[:k]
+        reuse.store(basis, xp.asarray(H[:k + 1, :k].T) @ Q[:k + 1])
+        if P is not None:
+            return basis, H, k, beta, w, res_sq
     return Q[:k + 1], H, k, beta, w, res_sq
 
 
@@ -760,12 +919,13 @@ class NewtonResult:
     history: list = field(default_factory=list)   # residual norm per iteration
     period: float | None = None  # periodic orbit: the period in time steps
     shift: float | None = None   # travelling wave / relative periodic orbit: the shift in cells
+    param: float | None = None   # arclength: the parameter mu found with x
 
 
 def newton(fmap, x0, steps, tol=1e-8, max_iter=20, krylov_dim=50, krylov_dim_min=20,
            gmres_min_error=1e-20, trust_radius=1.0, trust_radius_min=None,
-           trust_radius_max=None, eps=1e-7, search_period=False, search_shift=None,
-           shift=0.0, symmetry=None):
+           trust_radius_max=None, eps=None, search_period=False, search_shift=None,
+           shift=0.0, symmetry=None, arclength=None, gmres_rel_tol=None, krylov_reuse=0):
     """Equilibrium x = F^steps(x) by Newton-GMRES with hookstep, from x0.
     Parameter names and defaults follow DECS's ECSSolver.
 
@@ -783,10 +943,32 @@ def newton(fmap, x0, steps, tol=1e-8, max_iter=20, krylov_dim=50, krylov_dim_min
     ``lambda v: fmap.reflect(v, 0)``: x0, residuals and Krylov vectors are
     projected by v -> (v + R v) / 2, so the search stays in R x = x.
 
+    arclength: (set_param, mu, scale, tx, tmu), used by continuation(arclength=True):
+    the parameter mu, set by set_param(mu), is an unknown too, starting from mu.
+    The unknown is c_mu mu, c_mu = |x0| / scale, and the corrections stay
+    orthogonal to the direction (tx, tmu) of (x, c_mu mu): <tx, dx> + tmu c_mu dmu = 0
+    (pseudo-arclength, Keller 1977). The parameter found is in ``param``, and
+    set_param is left there.
+
     trust_radius_min: the smallest step that is tried; None (default) is
     1e-10 ||x0||, at most 1e-4. Steps for which the linear model promises less
     than 0.1 % are not tried either. A step that raises the residual is never
-    taken: Newton stops if none lowers it."""
+    taken: Newton stops if none lowers it.
+
+    eps: size of the perturbation in the finite-difference Jacobian products;
+    None (default) is 1e-7 max(||x||, 1).
+
+    gmres_rel_tol: stop each linear solve when its relative residual is below
+    this value (and at least krylov_dim_min vectors are built), instead of
+    always building krylov_dim vectors; 1e-3 is a usual choice.
+
+    krylov_reuse: number of Krylov directions kept from the earlier Newton
+    iterations to precondition the next linear solve (flexible GMRES,
+    :class:`KrylovReuse`); 0 is off. It needs no extra flow map, but memory
+    for 2 krylov_reuse + krylov_dim more vectors. A :class:`KrylovReuse`
+    object is used and filled as it is, to keep the directions over several
+    calls (the same grid and nearby states). Use it with gmres_rel_tol:
+    the later solves then stop after fewer vectors."""
     trust_radius_max = trust_radius if trust_radius_max is None else trust_radius_max
     xp = getattr(fmap, "xp", _np)
     sym = (lambda v: v) if symmetry is None else (lambda v: (v + symmetry(v)) / 2)
@@ -798,12 +980,18 @@ def newton(fmap, x0, steps, tol=1e-8, max_iter=20, krylov_dim=50, krylov_dim_min
     c = float(xp.linalg.norm(fmap.time_derivative(x))) if search_period else 1.0
     c_s = float(xp.linalg.norm(fmap.shift_derivative(x, search_shift))) if search_shift is not None else 1.0
     extra = ([c * float(steps)] if search_period else []) + ([c_s * shift] if search_shift is not None else [])
+    if arclength is not None:
+        set_param, mu0, mu_scale, tx, tmu = arclength
+        c_mu = float(xp.linalg.norm(x)) / mu_scale
+        tx = sym(xp.asarray(_host(tx), dtype=float))
+        i_mu = n + len(extra)
+        extra.append(c_mu * mu0)
     z = xp.concatenate([x, xp.asarray(extra, dtype=float)])
 
     def unpack(z):
         """z -> (x, T, a)."""
         T = float(z[n]) / c if search_period else steps
-        a = float(z[-1]) / c_s if search_shift is not None else 0.0
+        a = float(z[n + bool(search_period)]) / c_s if search_shift is not None else 0.0
         return z[:n], T, a
 
     def flow(y, T, a):
@@ -820,12 +1008,15 @@ def newton(fmap, x0, steps, tol=1e-8, max_iter=20, krylov_dim=50, krylov_dim_min
     def evaluate(z):
         """Residual b = x - S F^T(x) (and 0 for the phase conditions), (S F^T(x), dF/dT)."""
         x, T, a = unpack(z)
+        if arclength is not None:
+            set_param(float(z[i_mu]) / c_mu)
         fx, dfdT = flow(x, T, a)
         return xp.concatenate([project(x - fx), xp.zeros(len(extra))]), (fx, dfdT)
 
     b, (fx, dfdT) = evaluate(z)
     norm_b = float(xp.linalg.norm(b))
     history = [norm_b]
+    reuse = KrylovReuse(krylov_reuse) if isinstance(krylov_reuse, int) and krylov_reuse else (krylov_reuse or None)
     logger.info(f"Newton start: residual {norm_b:.5e}")
     for i in range(max_iter):
         if norm_b < tol:
@@ -840,6 +1031,13 @@ def newton(fmap, x0, steps, tol=1e-8, max_iter=20, krylov_dim=50, krylov_dim_min
             t = fmap.shift_derivative(x_base, search_shift)
             columns.append((fmap.shift_derivative(fx_base, search_shift) / c_s, t / xp.linalg.norm(t)))
         g = lambda y, T, a=a_base: flow(y, T, a)[0]
+        if arclength is not None:
+            # dF/dmu by a forward difference; the last trial may have left another mu set
+            mu_base = float(z_base[i_mu]) / c_mu
+            h = 1e-6 * mu_scale
+            set_param(mu_base + h)
+            columns.append(((g(x_base, T_base) - fx_base) / (h * c_mu), tx))
+            set_param(mu_base)
 
         def matvec(v):
             # (D(S F^T) - I) vx + sum_j column_j v_j; phase rows <tangent_j, vx>
@@ -847,10 +1045,14 @@ def newton(fmap, x0, steps, tol=1e-8, max_iter=20, krylov_dim=50, krylov_dim_min
             jv = jacobian_vector(g, x_base, vx, T_base, fx_base, eps) - vx
             for j, (col, _) in enumerate(columns):
                 jv = jv + col * v[n + j]
-            return xp.concatenate([project(jv)] + [(t @ vx)[None] for _, t in columns])
+            rows = [(t @ vx)[None] for _, t in columns]
+            if arclength is not None:
+                rows[-1] = rows[-1] + tmu * v[i_mu]
+            return xp.concatenate([project(jv)] + rows)
         Q, H, k, beta, w, res_sq = gmres_hookstep(
             matvec, b, krylov_dim, trust_radius, krylov_dim_min, gmres_min_error,
-            project=lambda v: xp.concatenate([project(v[:n]), v[n:]]))
+            project=lambda v: xp.concatenate([project(v[:n]), v[n:]]),
+            rel_tol=gmres_rel_tol, reuse=reuse)
 
         def trial(dz):
             b_new, payload = evaluate(z_base + dz)
@@ -869,14 +1071,18 @@ def newton(fmap, x0, steps, tol=1e-8, max_iter=20, krylov_dim=50, krylov_dim_min
         _, T, a = unpack(z)
         info = (f", period {T:.8f}" if search_period else "") + \
                (f", shift {a:.8f}" if search_shift is not None else "")
-        logger.info(f"Newton {i}: residual {norm_b:.5e}, GMRES error {error:.3e}, "
+        logger.info(f"Newton {i}: residual {norm_b:.5e}, {k} GMRES vectors, GMRES error {error:.3e}, "
                     f"trust radius {trust_radius:.3g}{info}")
     x, T, a = unpack(z)
+    param = None
+    if arclength is not None:
+        param = float(z[i_mu]) / c_mu
+        set_param(param)
     fmap.set_state(x)
     x = _host(x)
     _release_gpu_cache()
     return NewtonResult(x, norm_b < tol, norm_b, history, T if search_period else None,
-                        a if search_shift is not None else None)
+                        a if search_shift is not None else None, param)
 
 
 # ----------------------------------------------------------------------
@@ -976,7 +1182,7 @@ def neutral_basis(fmap, x, steps, project=None):
     return basis
 
 
-def stability(fmap, x, steps, n=60, tol=1e-6, nconv=5, nmodes=5, guess=None, eps=1e-7,
+def stability(fmap, x, steps, n=60, tol=1e-6, nconv=5, nmodes=5, guess=None, eps=None,
               seed=0, drop_odd_even=True, shift_axis=None, shift=0.0, symmetry=None,
               project_neutral=False):
     """Leading eigenvalues of DF^steps at state x by Arnoldi (at most n steps;
@@ -1075,7 +1281,7 @@ def continuation(fmap, set_param, x0, mu0, dmu, steps, n_points=20, mu_end=None,
                  ds_min=1e-4, ds_max=0.05, guess_error_min=0.1, guess_error_max=10.0,
                  ndsadjust=5, mu_ref=1.0, search_period=False, search_shift=None, shift=0.0,
                  symmetry=None, compute_stability=False, project_neutral=False,
-                 stability_kw=None, **newton_kw):
+                 stability_kw=None, arclength=False, **newton_kw):
     """Follow a branch of equilibria, travelling waves or (relative) periodic
     orbits in the parameter mu, set by set_param(mu).
 
@@ -1088,6 +1294,12 @@ def continuation(fmap, set_param, x0, mu0, dmu, steps, n_points=20, mu_end=None,
     again before a point converges); the branch ends when it fails at ds_min.
     Stops after n_points or once mu passes mu_end.
 
+    arclength: True corrects mu together with x, orthogonally to the secant
+    (pseudo-arclength continuation, Keller 1977; DECS continuation_type
+    'arclength'), so the branch goes around a fold (saddle-node), where mu turns
+    back; with mu fixed (False, default) the Newton solves fail there and the
+    branch ends. It costs one more flow map per Newton step, for dF/dmu.
+
     search_period, search_shift, shift, symmetry: as in newton(); steps and
     shift are the period and shift guesses at mu0. The searched period and
     shift are predicted along the secant with x and mu, as in DECS.
@@ -1098,10 +1310,12 @@ def continuation(fmap, set_param, x0, mu0, dmu, steps, n_points=20, mu_end=None,
     sym = (lambda v: v) if symmetry is None else (lambda v: (v + symmetry(v)) / 2)
     stability_kw = dict(stability_kw or {})
 
-    def solve(x, mu, T, a):
+    def solve(x, mu, T, a, tangent=None):
         set_param(mu)
         r = newton(fmap, x, T, search_period=search_period, search_shift=search_shift,
-                   shift=a, symmetry=symmetry, **newton_kw)
+                   shift=a, symmetry=symmetry, arclength=tangent and (set_param, mu) + tangent,
+                   **newton_kw)
+        mu = mu if tangent is None else r.param
         T = r.period if search_period else steps
         a = r.shift if search_shift is not None else 0.0
         info = (f", period {T:.6f}" if search_period else "") + \
@@ -1176,7 +1390,13 @@ def continuation(fmap, set_param, x0, mu0, dmu, steps, n_points=20, mu_end=None,
                 ds = min(ds * 1.15, ds_max)
             else:
                 ds = max(ds * (target / err) ** (1 / 3), ds_min)
-        p = solve(x_p, mu_p, T_p, s_p)
+        tangent = None
+        if arclength:  # the secant in the unknowns (x, c_mu mu) of newton, c_mu = |x_p| / scale
+            scale = max(abs(b_.mu), abs(mu_ref))
+            dmu_ = (b_.mu - a_.mu) * float(_np.linalg.norm(x_p)) / scale
+            norm = float(_np.sqrt(_np.linalg.norm(b_.x - a_.x) ** 2 + dmu_ ** 2))
+            tangent = (scale, (b_.x - a_.x) / norm, dmu_ / norm)
+        p = solve(x_p, mu_p, T_p, s_p, tangent)
         failed = p is None
         if p is not None:
             branch.append(p)

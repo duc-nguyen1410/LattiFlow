@@ -256,20 +256,23 @@ The populations live in a local array `Real f[S::Q]` between the steps; all
 loops over $i$ are unrolled (`LATTIFLOW_UNROLL`, `stencils.hpp`). Each
 population is read once and written once per step.
 
-The kernel has five compile-time variants, chosen per call by
+The kernel has six compile-time variants, chosen per call by
 `advance()` in `solver_impl.hpp`:
 
 | `General` | `Scalars` | `Sources` | When | What it skips |
 |---|---|---|---|---|
 | `false` | `false` | `false` | no boundary cells, no scalars, no IBM body, zero body force | cell ids, boundary table, force: reads only f |
-| `true` | `false` | `false` | boundary cells or body force or IBM | |
+| `true` | `false` | `false` | boundary cells, no scalars, no IBM body, zero body force | the force term (`NoForcing`; not for D3Q27) |
+| `true` | `false` | `false` | body force or IBM, with or without boundary cells | |
 | `true` | `true` | `false` | at least one scalar | |
 | `true` | `false` or `true` | `true` | a body force per cell, a sponge layer (also a drag or a rotation) or a scalar source | |
 
 and a collision variant: plain BGK (`BgkOnly`) when `collision="bgk"` and
 `smagorinsky=0`, else `CollisionModel` (TRT, MRT, LES); HRR has its own
-kernel (`HrrStreamCollide`). The phase field has
-its own kernels (§6.6). A Coriolis vector per plane of the $z$ axis
+kernel (`HrrStreamCollide`). A CPU steps the cells beside a boundary cell in
+a second kernel
+([time step](algorithms/time_step.md#step_cells-a-short-form-for-most-cells)).
+The phase field has its own kernels (§6.6). A Coriolis vector per plane of the $z$ axis
 (`set_rotation_profile`: a Stokes drift, a sponge layer together with a
 rotation) uses the variants of the last row built a second time for the
 forcing type `ForcingRot` (3D lattices; [forcing](algorithms/forcing.md)), so
@@ -836,32 +839,37 @@ about 12 µs (64²: 52 against 64 µs) and nothing measurable on larger grids.
 ### 7.4 What each feature costs (`features.py`)
 
 Time per step of each feature against the plain step, single precision,
-GPU D2Q9 1024² and D3Q19 128³ (CPU: 512² and 64³), $\tau = 0.6$.
+GPU D2Q9 1024² and D3Q19 128³ (CPU: 512² and 64³), $\tau = 0.6$. The GPU
+is the RTX 2000 Ada; the CPU columns are from four threads of an AMD EPYC
+7H12 (0.4.0.dev0, 2026-12-24).
 `results/features_gpu.csv`, `results/features_cpu.csv`:
 
 | Case | GPU 2D | GPU 3D | CPU 2D | CPU 3D |
 |---|---|---|---|---|
-| plain (ms per step) | 0.415 ms | 1.76 ms | 5.2 ms | 18.8 ms |
-| body force | 1.01 | 1.00 | 1.85 | 3.37 |
-| walls + force | 1.01 | 0.99 | 1.86 | 3.67 |
-| 1 scalar | 1.56 | 1.37 | 2.38 | 3.22 |
-| 2 scalars | 2.13 | 1.73 | 3.04 | 3.35 |
-| 1 buoyant scalar | 1.67 | 1.42 | 2.46 | 3.32 |
-| LES (BGK + Smagorinsky 0.15) | 1.00 | 0.99 | 1.57 | 1.31 |
-| TRT | 1.00 | 0.99 | 3.07 | 3.75 |
-| MRT | 1.00 | 0.99 | 3.47 | 4.94 |
-| body, interpolated bounce-back | 1.07 | 1.02 | 1.87 | 2.88 |
-| body, IBM static | 2.40 | 1.68 | 1.96 | 3.35 |
-| body, IBM moving | 2.45 | 1.66 | 2.07 | 2.93 |
-| refined, 1 level | 1.60 | 1.91 | 0.99 | 0.92 |
-| refined, + level-1 box | 2.24 | 2.68 | 1.55 | 3.82 |
-| phase field | 2.93 | 2.69 | 12.1 | 10.1 |
+| plain (ms per step) | 0.415 ms | 1.76 ms | 1.22 ms | 2.12 ms |
+| body force | 1.01 | 1.00 | 1.47 | 1.64 |
+| walls + force | 1.01 | 0.99 | 1.49 | 1.65 |
+| 1 scalar | 1.56 | 1.37 | 2.16 | 2.28 |
+| 2 scalars | 2.13 | 1.73 | 2.73 | 2.81 |
+| 1 buoyant scalar | 1.67 | 1.42 | 2.23 | 2.32 |
+| LES (BGK + Smagorinsky 0.15) | 1.00 | 0.99 | 2.43 | 2.19 |
+| TRT | 1.00 | 0.99 | 2.02 | 2.25 |
+| MRT | 1.00 | 0.99 | 2.74 | 3.08 |
+| body, interpolated bounce-back | 1.07 | 1.02 | 1.02 | 1.00 |
+| body, IBM static | 2.40 | 1.68 | 1.69 | 2.20 |
+| body, IBM moving | 2.45 | 1.66 | 1.69 | 2.22 |
+| refined, 1 level | 1.60 | 1.91 | 1.29 | 2.02 |
+| refined, + level-1 box | 2.24 | 2.68 | 1.98 | 10.5 |
+| phase field | 2.93 | 2.69 | 7.59 | 8.44 |
 
 - **On the GPU in single precision, everything that only adds arithmetic is
   free**: force, walls, LES, TRT and MRT cost nothing measurable, because the
   kernel waits for memory anyway. In double, where the GPU is arithmetic
-  bound, they cost more: the [performance page](resources/performance.md) measures 40 % for walls and body force
-  (not repeated here).
+  bound, they cost more. On an NVIDIA A30 (D3Q19, 128³, 2026-12-24), walls cost
+  nothing with BGK, 4 % of the speed with TRT, 9 % with MRT and 31 % with HRR;
+  an eddy viscosity with a rotation and a force field costs 31 % with BGK.
+  With 0.3.2 the walls cost 20 to 52 % and the eddy viscosity 53 %
+  ([`results/boundaries_a30.csv`](gpu/results/boundaries_a30.csv)).
 - **Extra bytes cost in proportion**: a scalar adds $2 Q_s b$ bytes, 40 / 72 =
   0.56 of the D2Q9 traffic and 2 · 7 / 38 = 0.37 of D3Q19's; the measured
   extra time is 0.56 and 0.37.
@@ -871,10 +879,13 @@ GPU D2Q9 1024² and D3Q19 128³ (CPU: 512² and 64³), $\tau = 0.6$.
 - **Refinement with one level costs 1.6–1.9×** on the GPU although it is one
   kernel: the block layout with halos is slower than the regular grid.
 - **The phase field costs 2.7–2.9×**: two kernels and twice the populations.
-- **On the CPU the general kernel path costs 1.9–3.7×**: any boundary cell or
-  force, the scalars and TRT / MRT are several times slower than the plain
-  periodic BGK kernel, and the phase field 10–12×. The CPU is compute bound
-  (§7.1), so every extra operation shows.
+- **On the CPU every extra operation shows**, because it is compute bound
+  (§7.1): a force costs 1.5–1.6×, a scalar 2.2×, LES, TRT and MRT
+  2.0–3.1×, the phase field 8×. Boundary cells cost almost nothing, because only the cells
+  beside them run the rules for boundaries
+  ([time step](algorithms/time_step.md#step_cells-a-short-form-for-most-cells)).
+  In 3D a refinement box costs ten plain steps; by the time of the one-level
+  step, half of this is spent at the level interfaces.
 
 ---
 

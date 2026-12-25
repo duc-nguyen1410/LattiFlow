@@ -241,9 +241,10 @@ class RefinedSolver {
   // the viscosity). Boundaries act through Boundary::scalar_bc / scalar_value.
   // May be called before or after build(); initial value 0.
   virtual int add_scalar(double diffusivity) = 0;
-  // The same with a choice of scheme (ScalarScheme in lattiflow.hpp). A Weno5
+  // The same with a choice of scheme (ScalarScheme in lattiflow.hpp). A finite-volume
   // scalar is advanced once every 1, 2 or 4 flow steps of a level and keeps a
-  // constant to round-off across the levels; it needs a diffusivity
+  // constant to round-off across the levels, the schemes with limited face values the
+  // bounds of the scalar too; it needs a diffusivity
   // <= 1 / (4 dim 2^L), L the finest level, and has no populations. run()
   // refuses it with immersed (IBM) bodies, porous zones, Flux and Robin scalar
   // boundaries (docs/algorithms/weno_scalar.md, "Refined grids").
@@ -254,7 +255,7 @@ class RefinedSolver {
   virtual void set_scalar(const ScalarFn& values, int s = 0) = 0;  // after build()
   // Scalar s resampled on the uniform grid of `level`, like density().
   virtual std::vector<double> scalar(int level, int s = 0) const = 0;
-  virtual double total_scalar(int s = 0) const = 0;  // level-0 cell volumes (Weno5: of rho C)
+  virtual double total_scalar(int s = 0) const = 0;  // level-0 cell volumes (finite volumes: of rho C)
   // Boussinesq force F = -g sum_s beta_s (C_s - C0_s), as Solver::set_buoyancy.
   virtual void set_gravity(double gx, double gy, double gz = 0.0) = 0;
   virtual void set_buoyancy(int s, double expansion, double reference = 0.0) = 0;

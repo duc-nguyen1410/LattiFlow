@@ -1,4 +1,4 @@
-// Lattiflow public API.
+// LattiFlow public API.
 //
 // This header deliberately does not include Kokkos: user code (and the Python
 // wrapper) only sees plain C++ types. All Kokkos / GPU code lives inside
@@ -80,6 +80,17 @@ enum class Precision { Double, Single };
 //        Reynolds number; no LES (smagorinsky must be 0).
 // Solver and RefinedSolver support all four; BGK, TRT and MRT also with LES.
 enum class Collision { BGK, TRT, MRT, HRR };
+// Equilibrium distribution of the flow (docs/methods.md §1, §1.1).
+//   Standard:  the second-order equilibrium (default).
+//   Corrected: D3Q19 only. Removes the term -rho u_g^2 / 6 that the standard
+//              form has in sum_i c_a^2 c_b^2 f_i^eq on D3Q19 (a, b, g the three
+//              axes), which the Maxwell distribution and D3Q27 do not have: in
+//              a shear flow it lets streaks drive rolls. Mass, momentum and the
+//              momentum flux are unchanged. Regular Solver on one device, every
+//              collision model; make_solver() refuses it for other lattices and
+//              with MPI, make_refined_solver() refuses it, and so do
+//              add_phase_field() and the adjoint and tangent functions.
+enum class Equilibrium { Standard, Corrected };
 
 struct Config {
   Lattice lattice = Lattice::Auto;  // D2Q9 if nz == 1, else D3Q19; config() of a solver holds the one used
@@ -106,6 +117,7 @@ struct Config {
   // along x; every function stays collective and takes / returns the global
   // arrays on every rank. Only read by make_solver(). nullptr = one device.
   const void* mpi_comm = nullptr;
+  Equilibrium equilibrium = Equilibrium::Standard;  // Corrected: D3Q19 only (see Equilibrium)
 };
 
 enum class BoundaryType {
@@ -160,6 +172,16 @@ enum class ScalarScheme {
   // Not with MPI; run() refuses immersed bodies, porous zones, Flux and Robin
   // scalar boundaries (docs/algorithms/weno_scalar.md).
   Weno5,
+  // Finite volumes as Weno5, with MUSCL face values (kappa = 1/3, limiter of van
+  // Albada) and SSP-RK2: no new maxima or minima, so that a concentration that
+  // starts in [0, 1] stays there. Second order, more diffusive than Weno5.
+  Muscl,
+  // The same with other values at the face between the upwind cell c and the cell d
+  // beyond it; b is the cell behind c.
+  MusclMinmod,  // c + minmod(c - b, d - c) / 2: keeps the bounds too, more diffusive than Muscl
+  Upwind3,      // (-b + 5 c + 2 d) / 6, no limiter: under- and overshoots at sharp fronts
+  Upwind1,      // c: keeps the bounds, very diffusive (first order)
+  Centered2,    // (c + d) / 2, no limiter, no diffusion of its own; SSP-RK3
 };
 
 // What a boundary does to a scalar (see Solver::add_scalar).
@@ -318,13 +340,15 @@ Lattice parse_lattice(const std::string& name);
 Device parse_device(const std::string& name);
 Precision parse_precision(const std::string& name);  // "double"/"fp64", "single"/"float"/"fp32"
 Collision parse_collision(const std::string& name);  // "bgk", "trt", "mrt", "hrr"
+Equilibrium parse_equilibrium(const std::string& name);  // "standard", "corrected"
 std::string to_string(Lattice lattice);
 std::string to_string(Device device);
 std::string to_string(Precision precision);
 std::string to_string(Collision collision);
+std::string to_string(Equilibrium equilibrium);
 
 // Kokkos lifetime. initialize() is safe to call more than once. Every Solver
-// must be destroyed before finalize(); after finalize() Lattiflow cannot restart
+// must be destroyed before finalize(); after finalize() LattiFlow cannot restart
 // in the same process.
 void initialize(int argc = 0, char** argv = nullptr);
 void finalize();
@@ -609,19 +633,22 @@ class Solver {
   virtual int add_scalar(double diffusivity) = 0;
   // The same with a choice of scheme (ScalarScheme above); Lattice is
   // add_scalar(diffusivity). Both kinds share one index space and the
-  // functions below. A Weno5 scalar needs diffusivity <= 1 / (4 dim) and has
-  // no populations (populations(s) and checkpoints refuse it).
+  // functions below. A finite-volume scalar (every other scheme) needs
+  // diffusivity <= 1 / (4 dim) and has no populations (populations(s) and
+  // checkpoints refuse it).
   virtual int add_scalar(double diffusivity, ScalarScheme scheme) {
     if (scheme == ScalarScheme::Lattice) return add_scalar(diffusivity);
-    throw std::logic_error("lattiflow::add_scalar: ScalarScheme::Weno5 needs the regular Solver "
-                           "on one device (not with MPI)");
+    throw std::logic_error("lattiflow::add_scalar: a finite-volume scalar (every ScalarScheme but "
+                           "Lattice) needs the regular Solver on one device (not with MPI)");
   }
   virtual int num_scalars() const = 0;
+  virtual ScalarScheme scalar_scheme(int /*s*/ = 0) const { return ScalarScheme::Lattice; }
   virtual double scalar_diffusivity(int s = 0) const = 0;
   virtual void set_scalar_uniform(double value, int s = 0) = 0;
   virtual void set_scalar(const std::vector<double>& values, int s = 0) = 0;  // (nx, ny, nz)
   virtual std::vector<double> scalar(int s = 0) const = 0;                   // (nx, ny, nz)
-  virtual double total_scalar(int s = 0) const = 0;  // sum over fluid cells (Weno5: of rho C)
+  // sum over fluid cells (finite-volume scalar: of rho C)
+  virtual double total_scalar(int s = 0) const = 0;
   // Source term of scalar s (ScalarSource above); a default ScalarSource
   // removes it. Second order in time: the collision uses C = sum_i h_i + Q/2
   // (docs/algorithms/scalar.md). The value does not jump when the source
@@ -711,6 +738,39 @@ class Solver {
   // precision to round-off); the time-step counter is not changed.
   virtual std::vector<double> populations(int field = -1) const = 0;
   virtual void set_populations(const std::vector<double>& values, int field = -1) = 0;
+  // The same for a finite-volume scalar, which has no populations. What
+  // it carries from one run() to the next: its values now and its values one
+  // window ago, (2, nx, ny, nz) in C order (the buoyancy of the next window is
+  // extrapolated from the two; the same twice if no window ran since the values
+  // were set), and fv_last_window(), the steps of that window, one number for
+  // all of them. Boundary cells: fv_state() gives their scalar value,
+  // set_fv_state() ignores what it gets there.
+  virtual std::vector<double> fv_state(int /*s*/ = 0) const {
+    no_fv("fv_state");
+    return {};
+  }
+  virtual void set_fv_state(const std::vector<double>& /*values*/, int /*s*/ = 0) {
+    no_fv("set_fv_state");
+  }
+  virtual int fv_last_window() const {
+    no_fv("fv_last_window");
+    return 1;
+  }
+  virtual void set_fv_last_window(int /*steps*/) { no_fv("set_fv_last_window"); }
+  // The window of these scalars. 0 (default): run() chooses its length m at the
+  // start of every window, from the largest mass flux. m > 0 fixes it: run(n)
+  // then makes whole windows of m steps and one shorter window for the steps
+  // left, so that it is the same function of the state at every call (needed by
+  // Newton-Krylov methods, lattiflow.ecs). A fixed window is not adapted to the
+  // flow: keep m sum_axes max|rho u_axis| at about 0.5 or below. run() throws
+  // if m is above 1 / (4 dim D) of a scalar or 1 / (4 rate) of a sponge.
+  // fv_adaptive_window(): the m that the flow of the present state allows.
+  virtual void set_fv_window(int /*steps*/) { no_fv("set_fv_window"); }
+  virtual int fv_window() const { return 0; }
+  virtual int fv_adaptive_window() {
+    no_fv("fv_adaptive_window");
+    return 1;
+  }
   // Change the relaxation time / a scalar's diffusivity between runs.
   virtual void set_tau(double tau) = 0;
   virtual void set_scalar_diffusivity(int s, double diffusivity) = 0;
@@ -998,6 +1058,11 @@ class Solver {
     throw std::logic_error(std::string("lattiflow::") + what +
                            ": the adjoint is not supported by this solver (uniform Solver on one "
                            "device only, not MPI)");
+  }
+  [[noreturn]] static void no_fv(const char* what) {
+    throw std::logic_error(std::string("lattiflow::") + what +
+                           ": ScalarScheme::Weno5 needs the regular Solver on one device (not "
+                           "with MPI)");
   }
 };
 

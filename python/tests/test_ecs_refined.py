@@ -242,3 +242,22 @@ def test_interface_records_shape_is_checked():
     s.run(1)
     with pytest.raises(ValueError, match="set_interface_records"):
         s.set_interface_records(np.zeros(3), 0)
+
+
+@pytest.mark.parametrize("levels", [2, 3])
+def test_state_is_complete_with_a_background_gradient(levels):
+    # a scalar source (the background gradient) keeps a value per cell that depends on the flow
+    s = _closed(levels, scalar=True)
+    s.set_scalar_source(0, velocity=(0.0, -2e-2))
+    s.run(20)
+    fmap = ecs.FlowMap(s)
+    x = fmap.state()
+    s.run(12)
+    direct = fmap.state()
+    a = fmap(x, 12)
+    s.run(7)
+    b = fmap(x, 12)
+    assert np.array_equal(a, b)
+    change = np.abs(direct - x).max()
+    assert change > 1e-4
+    assert np.abs(a - direct).max() < 1e-9 * change

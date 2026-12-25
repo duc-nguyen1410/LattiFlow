@@ -123,7 +123,7 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 
 | Method of `Simulation` | Units | `Solver` call behind it |
 |---|---|---|
-| `set_boundary(face, kind, velocity, pressure, slip_length, scalar, scalar_bc, scalar_transfer)` | m/s, Pa, m, the scalar's unit (a flux: that unit × m/s), m/s | `add_boundary` and `geometry` |
+| `set_boundary(face, kind, velocity, pressure, slip_length, scalar, scalar_bc, scalar_transfer, total)` | m/s, Pa, m, the scalar's unit (a flux: that unit × m/s), m/s | `add_boundary` and `geometry` |
 | `set_body_force(acceleration=...)` or `(pressure_gradient=...)` | m/s² or Pa/m, a vector or a function of time (s) | `body_force` |
 | `set_body_force_field(acceleration=...)` or `(pressure_gradient=...)` | m/s² or Pa/m, a function of position (m), or of position and time (s), or an array `(dim, *shape)` | `set_body_force_field` |
 | `Simulation(background_velocity=f)` | m/s, a function of position (m) or a vector | `set_fields` and `set_body_force_field` |
@@ -132,11 +132,15 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `add_geometry(shape, scale, offset, method)` (earlier name: `add_body`) | m | `add_geometry` |
 | `add_geometry(shape, velocity=, angular_velocity=)`, `set_body_motion(id, velocity, angular_velocity)` | m/s, rad/s | `add_geometry`, `set_body_motion` |
 | `add_geometry(shape, spring=dict(mass=, stiffness=, damping_coefficient=, dof=))` | kg, N/m, kg/s in 3D; kg/m, N/m², kg/(m s) in 2D (per metre of depth) | `add_geometry(spring=...)` |
+| `add_geometry(shape, porosity=, permeability=, forchheimer=)`: a porous zone | no unit, m², no unit | `add_geometry(porosity=...)` |
 | `body_position(id)`, `body_history(id)` | m; s, m, m/s, N (2D: N/m) | `body_position`, `body_history` |
 | `add_scalar(diffusivity, name="T")`, then `sim["T"]`; `sim["u"]`, `sim["p"]`, `sim["rho"]` for velocity, pressure, density | the scalar's unit; m/s, Pa, kg/m³ | `scalar`, `velocity`, `density` |
 | `add_scalar(diffusivity, initial, expansion, reference)` | m²/s, the scalar's unit, 1 over that unit | `add_scalar` |
 | `add_scalar(diffusivity, buoyancy=...)` | m/s² per unit of the scalar: the vector in front of the scalar in the momentum equation | `add_scalar` and `gravity` |
 | `set_gravity(gravity)` | m/s² | `gravity` |
+| `add_phase_field(density, surface_tension, viscosity, width, mobility)`: two fluids that do not mix | kg/m³ and m²/s (light fluid, heavy fluid), N/m, m, m²/s | `add_phase_field` |
+| `set_phase(distance=...)` or `(phi=...)`, both with `pressure=` | m (positive in the heavy fluid), no unit, Pa: functions of position or arrays | `set_phase` |
+| `phase()`, `sim["phi"]` | 0 in the light fluid, 1 in the heavy one | `phase` |
 | `add_scalar(diffusivity, source=...)` | scalar unit per second: a number, an array with a value per cell, or a function of position, or of position and time | `set_scalar_source` |
 | `add_scalar(diffusivity, background_gradient=...)` | scalar unit per metre, one number per axis; the scalar is then the perturbation about the linear background | `set_scalar_source` |
 | `set_scalar_source(i, rate, velocity, field, every)`: changes the source during a run | scalar unit per second; `rate` also as a function of time, `field` as in `source=`; `velocity` in scalar unit per metre | `set_scalar_source` |
@@ -169,8 +173,9 @@ sim.set_boundary("y+", "wall", velocity=(0.01, 0.0))       # moving wall, m/s
 ```
 
 Boundaries lie exactly on the faces of `size`. Where an inlet or outlet meets
-a wall, the wall takes the edge cells. Set the boundaries before adding
-bodies.
+a wall, the wall takes the edge cells; where it meets a free-slip face, the
+inlet or outlet has them ([why](boundaries/boundary-guide.md#9-limits)). Set
+the boundaries before adding bodies.
 
 **Body force.** `acceleration` is a vector in m/s² (gravity, for example).
 `pressure_gradient` is a vector in Pa/m: the pressure drop per metre that the
@@ -603,7 +608,11 @@ a shear layer. The simulation starts from it, and a force equal to
 `-viscosity` times its Laplacian keeps viscosity from smoothing it. The solver
 computes the total velocity; `velocity(total=False)` is the flow without the
 background, and `set_velocity(..., total=False)` starts a disturbance on top
-of it:
+of it. A wall set with `set_boundary(face, "wall", total=False)` moves with
+the background on that face, so the disturbance is zero on it: with
+`background_velocity=lambda x, y, z: (y, 0 * y, 0 * y)` and both walls set
+this way the case is plane Couette flow written for the fluctuation about
+laminar flow ([example](examples/ecs_couette.md)). The first example:
 
 ```python
 import numpy as np
@@ -869,7 +878,6 @@ Reach these through `sim.solver`, the ordinary `Solver`, in lattice units;
 
 - terms that depend on the solution, other than buoyancy, a source
   proportional to the velocity, sponge layers, a drag and a rotation;
-- porous zones, two-phase flow;
 - post-processing, probes, statistics and VTK output (`VtkSeries` takes
   `spacing=sim.units.dx` and `dt=sim.units.dt`; the fields it writes stay in
   lattice units);

@@ -37,8 +37,9 @@ using Src = std::conditional_t<Sources, BlockSources<Real, typename SolverT<Exec
   template void SolverT<Exec>::Weno::means(int, SolverT<Exec>::Weno::Field&,                     \
                                            const SolverT<Exec>::FView&);                         \
   template void SolverT<Exec>::Weno::face_mass(int);                                             \
+  template double SolverT<Exec>::Weno::outflow(int) const;                                       \
   template void SolverT<Exec>::Weno::step(int, int, double,                                      \
-                                          const SolverT<Exec>::Weno::Source&,                    \
+                                          const SolverT<Exec>::Weno::Source&, double,            \
                                           const SolverT<Exec>::TableView&);                      \
   template void SolverT<Exec>::Weno::finish(int, const SolverT<Exec>::TableView&);
 

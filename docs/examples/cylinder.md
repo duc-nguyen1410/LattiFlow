@@ -96,13 +96,13 @@ of the wake at Re = 100 in a domain of 59 $D$ × 49 $D$ (row of
 The differences are computed here from the two columns.
 
 The same set-up run for 150 $D / U$ in double precision gives a mean drag
-coefficient of 2.0691, a lift amplitude of 0.4908 and a Strouhal number of
-0.2401 ([grid refinement guide](../user-guide/grid-refinement.md), row
+coefficient of 2.0688, a lift amplitude of 0.4895 and a Strouhal number of
+0.2398 ([grid refinement guide](../user-guide/grid-refinement.md), row
 "uniform, `cells=40`"; the log is
 [cylinder_refined_si_runs.txt](../user-guide/cylinder_refined_si_runs.txt)).
 
 ```{note}
-The numbers above were measured with the outlet kind `"pressure"`. The script
+The numbers of the table were measured with the outlet kind `"pressure"`. The script
 now uses `"pressure_extrapolated"`, which holds the pressure half a cell away
 from where `"pressure"` holds it. The default command, run again with it on a
 GPU in double precision, printed a drag coefficient of 2.067, a lift amplitude
@@ -122,8 +122,8 @@ Times measured for this case, with the file that states each.
 |---|---|---|---|---|---|
 | LattiFlow, `python examples/cylinder.py` | 8 CPU threads of a workstation that ran other jobs | 800 × 200 | 90 $D / U$ | 4 min | card of the [examples page](index.md) |
 | LattiFlow, `examples/cylinder.py`, single precision | GPU, RTX 2000 Ada | 800 × 200 | 90 $D / U$ (72 000 steps) | 3.4 s, with 1 800 readings of the force | caption in the [quick start](../getting-started/quickstart.md) |
-| LattiFlow, the same set-up, double precision | GPU, RTX 2000 Ada | 800 × 200 | 150 $D / U$ (120 000 steps) | 49.4 s (45.0 s in the solver) | [cylinder_refined_si_runs.txt](../user-guide/cylinder_refined_si_runs.txt), `uniform40_interpolated` |
-| LattiFlow, the same set-up, double precision | 8 CPU threads | 800 × 200 | 150 $D / U$ (120 000 steps) | 475.3 s (472.0 s in the solver) | the same file, second group |
+| LattiFlow, the same set-up, double precision | GPU, RTX 2000 Ada | 800 × 200 | 150 $D / U$ (120 000 steps) | 28.9 s (26.1 s in the solver) | [cylinder_refined_si_runs.txt](../user-guide/cylinder_refined_si_runs.txt), `uniform40_interpolated` |
+| LattiFlow, the same set-up, double precision | 8 cores of an AMD EPYC 9754 | 800 × 200 | 150 $D / U$ (120 000 steps) | 141.4 s (136.9 s in the solver) | the same file, second group |
 
 ## Run it
 

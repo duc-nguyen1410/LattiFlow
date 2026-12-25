@@ -46,7 +46,9 @@ sys.path.insert(0, str(DOCS / "home"))
 # The guides are Markdown; the pages that autosummary generates are reStructuredText.
 source_suffix = {".md": "markdown", ".rst": "restructuredtext"}
 templates_path = ["_templates"]
-exclude_patterns = []
+# solver.py and refined.py hold the code of lattiflow.Solver and lattiflow.RefinedSolver, which the
+# API pages show under the package (the module template leaves the two modules out too)
+exclude_patterns = ["api/generated/lattiflow.solver*.rst", "api/generated/lattiflow.refined*.rst"]
 
 # -- Markdown (MyST) -----------------------------------------------------------
 myst_enable_extensions = ["dollarmath", "amsmath", "colon_fence"]

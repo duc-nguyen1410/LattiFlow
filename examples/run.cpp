@@ -88,7 +88,7 @@ int main(int argc, char** argv) {
   try {
     auto sim = lattiflow::make_solver(cfg);
     const auto [nx, ny, nz] = sim->shape();
-    std::printf("Lattiflow  lattice %s  on %s (%s), %s precision\n",
+    std::printf("LattiFlow  lattice %s  on %s (%s), %s precision\n",
                 lattiflow::to_string(cfg.lattice).c_str(),
                 lattiflow::to_string(sim->config().device).c_str(), sim->backend().c_str(),
                 lattiflow::to_string(sim->config().precision).c_str());

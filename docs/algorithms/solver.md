@@ -63,8 +63,9 @@ for (int step = 0; step < steps; ++step) {
 
 `stream_collide()` packs the scalars into a `ScalarSet` (with `sources()`, the
 `ScalarSources` of [scalar.md](scalar.md), when `Sources`), then launches
-`StreamCollide` ([time_step.md](time_step.md)) as
-`parallel_for(RangePolicy(0, cells))`.
+`StreamCollide` through `step_cells()` ([time_step.md](time_step.md)): one
+`parallel_for(RangePolicy(0, cells))`, and with boundary cells in the grid a second one on
+the list of the cells beside them.
 
 ## `forcing()` — building the force
 

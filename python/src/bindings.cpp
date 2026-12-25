@@ -30,6 +30,15 @@ using namespace nb::literals;
 
 namespace {
 
+// Names of the schemes of a scalar in Python (lattiflow/schemes.py), in the order of ScalarScheme.
+constexpr const char* kSchemes[] = {"lattice",    "weno5",       "fv",          "fv-minmod",
+                                    "fv-upwind3", "fv-upwind1", "fv-centered2"};
+lattiflow::ScalarScheme scheme_named(const std::string& name) {
+  for (int i = 0; i < int(std::size(kSchemes)); ++i)
+    if (name == kSchemes[i]) return lattiflow::ScalarScheme(i);
+  throw std::invalid_argument("unknown scheme '" + name + "' of a scalar");
+}
+
 template <class T>
 using Flat = nb::ndarray<nb::numpy, T, nb::ndim<1>>;
 template <class T>
@@ -341,7 +350,7 @@ bool g_shut_down = false;
 
 void initialize(const std::vector<std::string>& args) {
   if (g_shut_down)
-    throw std::runtime_error("Lattiflow was shut down and cannot be restarted in this process");
+    throw std::runtime_error("LattiFlow was shut down and cannot be restarted in this process");
   if (lattiflow::is_initialized()) return;
   std::vector<std::string> store{"lattiflow"};
   store.insert(store.end(), args.begin(), args.end());
@@ -357,13 +366,14 @@ class PySolver : public Releasable {
   PySolver(const std::string& lattice, std::array<int, 3> shape, double tau,
            const std::string& device, const std::string& precision,
            const std::string& collision, double trt_lambda, double smagorinsky,
-           double hrr_sigma) {
+           double hrr_sigma, const std::string& equilibrium) {
     initialize({});
     lattiflow::Config cfg = make_config(lattice, shape, tau, device, precision);
     cfg.collision = lattiflow::parse_collision(collision);
     cfg.trt_lambda = trt_lambda;
     cfg.smagorinsky = smagorinsky;
     cfg.hrr_sigma = hrr_sigma;
+    cfg.equilibrium = lattiflow::parse_equilibrium(equilibrium);
     sim_ = lattiflow::make_solver(cfg);
     live_solvers().insert(this);
   }
@@ -372,7 +382,7 @@ class PySolver : public Releasable {
   PySolver& operator=(const PySolver&) = delete;
 
   lattiflow::Solver& s() const {
-    if (!sim_) throw std::runtime_error("this solver was released because Lattiflow was shut down");
+    if (!sim_) throw std::runtime_error("this solver was released because LattiFlow was shut down");
     return *sim_;
   }
   void release() override { sim_.reset(); }
@@ -401,7 +411,7 @@ class PyRefined : public Releasable {
   PyRefined& operator=(const PyRefined&) = delete;
 
   lattiflow::RefinedSolver& s() const {
-    if (!sim_) throw std::runtime_error("this solver was released because Lattiflow was shut down");
+    if (!sim_) throw std::runtime_error("this solver was released because LattiFlow was shut down");
     return *sim_;
   }
   void release() override { sim_.reset(); }
@@ -419,7 +429,7 @@ void finalize() {
 }  // namespace
 
 NB_MODULE(_core, m) {
-  m.doc() = "Lattiflow C++ core (use the 'lattiflow' package instead of this module)";
+  m.doc() = "LattiFlow C++ core (use the 'lattiflow' package instead of this module)";
 
   m.def("initialize", &initialize, "args"_a = std::vector<std::string>{},
         "Start Kokkos with optional command-line style arguments.");
@@ -447,9 +457,11 @@ NB_MODULE(_core, m) {
 
   nb::class_<PySolver>(m, "Solver")
       .def(nb::init<const std::string&, std::array<int, 3>, double, const std::string&,
-                    const std::string&, const std::string&, double, double, double>(),
+                    const std::string&, const std::string&, double, double, double,
+                    const std::string&>(),
            "lattice"_a, "shape"_a, "tau"_a, "device"_a, "precision"_a, "collision"_a = "bgk",
-           "trt_lambda"_a = 3.0 / 16.0, "smagorinsky"_a = 0.0, "hrr_sigma"_a = 0.995)
+           "trt_lambda"_a = 3.0 / 16.0, "smagorinsky"_a = 0.0, "hrr_sigma"_a = 0.995,
+           "equilibrium"_a = "standard")
       // description
       .def_prop_ro("lattice", [](const PySolver& p) { return lattiflow::to_string(p.s().config().lattice); })
       .def_prop_ro("device", [](const PySolver& p) { return lattiflow::to_string(p.s().config().device); })
@@ -465,6 +477,8 @@ NB_MODULE(_core, m) {
       .def_prop_ro("trt_lambda", [](const PySolver& p) { return p.s().config().trt_lambda; })
       .def_prop_ro("smagorinsky", [](const PySolver& p) { return p.s().config().smagorinsky; })
       .def_prop_ro("hrr_sigma", [](const PySolver& p) { return p.s().config().hrr_sigma; })
+      .def_prop_ro("equilibrium",
+                   [](const PySolver& p) { return lattiflow::to_string(p.s().config().equilibrium); })
       .def_prop_ro("viscosity", [](const PySolver& p) { return p.s().viscosity(); })
       .def_prop_ro("num_cells", [](const PySolver& p) { return p.s().num_cells(); })
       .def_prop_ro("num_fluid_cells", [](const PySolver& p) { return p.s().num_fluid_cells(); })
@@ -576,9 +590,7 @@ NB_MODULE(_core, m) {
       .def("add_scalar", [](PySolver& p, double d) { return p.s().add_scalar(d); })
       .def("add_scalar",
            [](PySolver& p, double d, const std::string& scheme) {
-             if (scheme == "lattice") return p.s().add_scalar(d, lattiflow::ScalarScheme::Lattice);
-             if (scheme == "weno5") return p.s().add_scalar(d, lattiflow::ScalarScheme::Weno5);
-             throw std::invalid_argument("scheme must be 'lattice' or 'weno5', got '" + scheme + "'");
+             return p.s().add_scalar(d, scheme_named(scheme));
            })
       .def_prop_ro("num_scalars", [](const PySolver& p) { return p.s().num_scalars(); })
       .def("scalar_diffusivity", [](const PySolver& p, int s) { return p.s().scalar_diffusivity(s); })
@@ -662,6 +674,21 @@ NB_MODULE(_core, m) {
            [](PySolver& p, const FlatIn<double>& v, int field) {
              p.s().set_populations(std::vector<double>(v.data(), v.data() + v.size()), field);
            })
+      // finite-volume scalars: scheme, state and window
+      .def("scalar_scheme",
+           [](const PySolver& p, int s) {
+             return kSchemes[int(p.s().scalar_scheme(s))];
+           })
+      .def("fv_state", [](const PySolver& p, int s) { return to_numpy(p.s().fv_state(s)); })
+      .def("set_fv_state", [](PySolver& p, const FlatIn<double>& v,
+                              int s) { p.s().set_fv_state(to_vector(v), s); })
+      .def_prop_rw(
+          "fv_last_window", [](const PySolver& p) { return p.s().fv_last_window(); },
+          [](PySolver& p, int steps) { p.s().set_fv_last_window(steps); })
+      .def_prop_rw(
+          "fv_window", [](const PySolver& p) { return p.s().fv_window(); },
+          [](PySolver& p, int steps) { p.s().set_fv_window(steps); })
+      .def("fv_adaptive_window", [](PySolver& p) { return p.s().fv_adaptive_window(); })
       .def("set_tau", [](PySolver& p, double tau) { p.s().set_tau(tau); })
       .def("save_checkpoint", [](const PySolver& p, const std::string& path) { p.s().save_checkpoint(path); })
       .def("load_checkpoint", [](PySolver& p, const std::string& path) { p.s().load_checkpoint(path); })
@@ -1216,9 +1243,7 @@ NB_MODULE(_core, m) {
       .def("add_scalar", [](PyRefined& p, double d) { return p.s().add_scalar(d); })
       .def("add_scalar",
            [](PyRefined& p, double d, const std::string& scheme) {
-             if (scheme == "lattice") return p.s().add_scalar(d, lattiflow::ScalarScheme::Lattice);
-             if (scheme == "weno5") return p.s().add_scalar(d, lattiflow::ScalarScheme::Weno5);
-             throw std::invalid_argument("scheme must be 'lattice' or 'weno5', got '" + scheme + "'");
+             return p.s().add_scalar(d, scheme_named(scheme));
            })
       .def_prop_ro("num_scalars", [](const PyRefined& p) { return p.s().num_scalars(); })
       .def("scalar_diffusivity",
