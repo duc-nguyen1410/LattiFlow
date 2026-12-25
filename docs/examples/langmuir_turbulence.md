@@ -137,7 +137,7 @@ buoyancy, both codes take about the same time. Single precision saves about a th
 The faster runs give the same picture: the largest $\langle w'w' \rangle / u_*^2$ is 3.11 (double),
 3.43 (single) and 3.55 (`fv`) with waves, 1.61, 1.59 and 1.47 without, inside the range of the
 five runs above. Two other random starts (`--seed`, single precision) gave 3.06 and 3.12 with
-waves, 1.31 and 1.35 without.
+waves, and 1.31 and 1.35 without, a little below that range (Oceananigans: 1.45).
 
 **Why more steps.** The lattice Boltzmann method is explicit and also carries sound waves, so
 the flow may cross only a small part of a cell in one step. The script lets 0.2 m/s cross
