@@ -49,21 +49,21 @@ The number of CPU threads is set with the environment variable
 
 ## Run times
 
-Measured on 16 December 2026 with the CPU build (OpenMP) on a workstation,
-4 threads on 2 cores, double precision, under Linux (WSL2), with
-`python run_notebooks.py --threads 4`. The time is that of the whole notebook,
-start of the Python kernel included. Other jobs ran on the machine at the same
-time, so the times are upper estimates for this machine.
+Measured on 24 December 2026 with LattiFlow 0.3.2 from PyPI (the CPU package)
+on a Linux server (AMD EPYC 7763), each notebook alone on 4 cores, double
+precision, with `python run_notebooks.py --threads 4`. The time is that of the
+whole notebook, start of the Python kernel included. On a computer that runs
+other programs at the same time a notebook can take several times as long.
 
 | Notebook | Run time | Its solutions | Largest grid | Size of the file with output |
 |---|---|---|---|---|
-| `N01_poiseuille_couette.ipynb` | 6 s | 6 s | 4 × 64 cells | 0.12 MB |
-| `N02_lid_driven_cavity.ipynb` | 39 s | 471 s | 128 × 128 cells | 0.21 MB |
-| `N03_cylinder_wake.ipynb` | 33 s | 79 s | 320 × 80 cells | 0.31 MB |
-| `N04_scalars_convection.ipynb` | 15 s | 218 s | 64 × 64 cells | 0.33 MB |
-| `N05_porous_media.ipynb` | 33 s | 38 s | 96 × 96 cells | 0.13 MB |
-| `N06_complex_geometry.ipynb` | 108 s | 140 s | 440 × 82 cells; 24 × 24 × 24 in 3D | 0.32 MB |
-| `N07_refined_grids.ipynb` | 237 s | 552 s | 400 × 100 cells; 44 032 cells on three levels | 0.27 MB |
+| `N01_poiseuille_couette.ipynb` | 5 s | 3 s | 4 × 64 cells | 0.12 MB |
+| `N02_lid_driven_cavity.ipynb` | 27 s | 190 s | 128 × 128 cells | 0.21 MB |
+| `N03_cylinder_wake.ipynb` | 26 s | 93 s | 320 × 80 cells | 0.31 MB |
+| `N04_scalars_convection.ipynb` | 12 s | 16 s | 64 × 64 cells | 0.33 MB |
+| `N05_porous_media.ipynb` | 28 s | 19 s | 96 × 96 cells | 0.13 MB |
+| `N06_complex_geometry.ipynb` | 71 s | 53 s | 440 × 82 cells; 24 × 24 × 24 in 3D | 0.32 MB |
+| `N07_refined_grids.ipynb` | 128 s | 359 s | 400 × 100 cells; 44 032 cells on three levels | 0.27 MB |
 
 The native Windows package is several times slower than the Linux one on the
 same machine (see the installation notes in the readme of the repository);

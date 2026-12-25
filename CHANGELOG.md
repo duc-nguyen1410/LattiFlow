@@ -25,6 +25,13 @@ All notable changes to LattiFlow are listed here. The format follows
   shorter menu bar. The readme is new: one line of Python per term of the equations, and a first
   script that can be copied.
 
+### Fixed
+
+- Notebooks, run again with 0.3.2: the flows past a body (N03, N06, N07) take the outlet
+  `"pressure_extrapolated"`, as the documentation recommends since 0.3.1, and the solution of N02 on the
+  time step sets `trt_lambda=0.05`, so that the collision is the same for all time steps under the limit
+  on Λ that came with 0.3.1. The text and the run times are those of the new output.
+
 ## 0.3.2 (2026-12-24)
 
 ### Added
