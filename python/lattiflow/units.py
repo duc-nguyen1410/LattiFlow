@@ -742,7 +742,7 @@ class Simulation:
                 UnitsWarning, stacklevel=stacklevel)
 
     def follow(self, vorticity: float = 0.1, max_level: int = 2, every: float | None = None) -> None:
-        """Let the refinement follow the flow (2D, with ``refine``): during
+        """Let the refinement follow the flow (with ``refine``): during
         the run the grid becomes finer where the velocity changes quickly from
         cell to cell, and coarser again where it no longer does, e.g. along the
         vortices of a wake::
@@ -771,8 +771,8 @@ class Simulation:
         It works with walls, inlets, outlets, free-slip and periodic sides,
         bodies at rest ("staircase", "interpolated") and the collision model
         "bgk". Everything else stops at the start of the run with an error
-        that names it: 3D, scalars and gravity, body forces, moving bodies,
-        porous zones, sponge layers, time averages, LES.
+        that names it: scalars and gravity, body forces, moving bodies, porous
+        zones, sponge layers, time averages, LES.
 
         Parameters
         ----------

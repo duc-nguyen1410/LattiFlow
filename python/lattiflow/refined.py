@@ -641,18 +641,20 @@ class RefinedSolver:
             lo = [float(v) for v in lo] + [0.0] * (3 - len(lo))
             hi = [float(v) for v in hi] + [0.0] * (3 - len(hi))
             boxes.append((lo[:3], hi[:3], int(level)))
-        if self._follow and fn is not None and self.dim == 2:
+        if self._follow and fn is not None:
             # and so do those with fluid beside an outlet of these kinds: a box for each finest block
             # there (refine_near would also take the other end of the axis and all outlet cells)
             outlets = [i for i, kind in self._kinds.items()
                        if kind in ("pressure_extrapolated", "outflow", "zero_gradient")]
-            x, y = _np.indices(self.shape).reshape(2, -1) + 0.5
-            ids = fn(x, y, 0 * x).reshape(self.shape)
-            beside = sum(_np.roll(_np.isin(ids, outlets), (i, j), (0, 1))
-                         for i in (-1, 0, 1) for j in (-1, 0, 1))
+            points = list(_np.indices(self.shape).reshape(self.dim, -1) + 0.5)
+            ids = fn(*points, *[0 * points[0]] * (3 - self.dim)).reshape(self.shape)
+            beside = _np.isin(ids, outlets)
+            for axis in range(self.dim):
+                beside = beside | _np.roll(beside, 1, axis) | _np.roll(beside, -1, axis)
             edge = max(1, self.block_size >> self._follow[3])
-            for i, j in _np.unique(_np.argwhere((ids == 0) & (beside > 0)) // edge, axis=0) * edge:
-                boxes.append(((i, j, 0.0), (i + edge, j + edge, 0.0), self._follow[3]))
+            for lo in _np.unique(_np.argwhere((ids == 0) & beside) // edge, axis=0) * edge:
+                lo, rest = lo.tolist(), [0.0] * (3 - self.dim)
+                boxes.append((lo + rest, [a + edge for a in lo] + rest, self._follow[3]))
         near = [(int(k), int(v)) for k, v in (refine_near or {}).items()]
         self._c.build(fn, boxes, near)
         walls = list(self._wall_shapes)  # add_geometry with an interpolated wall
@@ -676,7 +678,7 @@ class RefinedSolver:
                 self._replay(state=True)
 
     def follow(self, vorticity: float, velocity: float, max_level: int = 2, every: int = 32) -> None:
-        """Let the refinement follow the flow (2D). Every ``every`` level-0
+        """Let the refinement follow the flow. Every ``every`` level-0
         steps the blocks are made anew: level ``m`` is put where the velocity
         changes by more than ``vorticity * velocity`` across a cell of level
         ``m - 1``, that is where the size of the vorticity times this cell size
@@ -702,9 +704,9 @@ class RefinedSolver:
         Give it before the first step, with ``refine=`` in the constructor
         (``refine=[]`` for no fixed boxes). Velocities, walls, inlets, outlets,
         free-slip and periodic sides and bodies at rest work with it, with the
-        collision "bgk"; everything else (3D, scalars, body forces, moving
-        bodies, porous zones, sponge layers, time averages, LES) is an error
-        at the start of the run."""
+        collision "bgk"; everything else (scalars, body forces, moving bodies,
+        porous zones, sponge layers, time averages, LES) is an error at the
+        start of the run."""
         if self._refine is None:
             raise RuntimeError("follow() needs refine= in the constructor: a list of boxes that "
                                "stay refined, or refine=[]")

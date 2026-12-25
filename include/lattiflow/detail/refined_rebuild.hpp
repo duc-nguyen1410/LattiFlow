@@ -1,4 +1,4 @@
-// New blocks during a run: RefinedKokkosSolver::rebuild(): 2D, flow only, BGK collision; walls,
+// New blocks during a run: RefinedKokkosSolver::rebuild(): flow only, BGK collision; walls,
 // inlets, outlets and bodies at rest (docs/algorithms/refined_follow.md).
 //
 // Between two level-0 steps all levels are at the same time t. The next step reads
@@ -14,7 +14,7 @@
 //   3. MeanOfFine: a new coarser block, by the rule of the fine -> coarse halo cells
 //   4. FromCoarse: a new finer block, by the rule of the coarse -> fine halo cells
 //   5. FillBlocks, FillRecords: cur (copied for a block that stays) and mom_new
-// The four fine cells lie at +-1/4 around the centre of their coarse cell, so 3 and 4 keep the
+// The 2^D fine cells lie at +-1/4 around the centre of their coarse cell, so 3 and 4 keep the
 // density and the momentum of each such group to round-off. For that the boundaries must be the
 // same on both levels (same_ids): a wall on the faces of the coarse cells. Other walls, and all
 // interpolated ones (links_stay), need blocks that do not change. A boundary cell has no moments;
@@ -25,29 +25,31 @@
 
 namespace lattiflow::detail {
 
-// What the new blocks are made from (host, 2D). A block that was there before is copied. For the
+// What the new blocks are made from (host). A block that was there before is copied. For the
 // others every block whose moments are needed has a slot in the moment array of its level: first
 // the old blocks (`from`), then those made from them.
+template <int D>
 struct TransferPlan {
+  static constexpr int kMean = 1 + (1 << D), kRefine = 3 + 2 * D;  // numbers per entry
   struct Level {
     std::vector<int> from;  // slot -> old block
     int slots = 0;
-    std::vector<std::array<int, 5>> mean;  // slot, slots of the 4 finer blocks
-    // slot, slot of the coarser block, quarter of it (bit d: upper half in direction d), slots
-    // of the neighbours -x, +x, -y, +y of the coarser block (-1: on a coarser level)
-    std::vector<std::array<int, 7>> refine;
+    std::vector<std::array<int, kMean>> mean;  // slot, slots of the 2^D finer blocks
+    // slot, slot of the coarser block, part of it (bit d: upper half in direction d), slots
+    // of the neighbours -x, +x, -y, +y (-z, +z) of the coarser block (-1: on a coarser level)
+    std::vector<std::array<int, kRefine>> refine;
     std::vector<std::array<int, 2>> blocks;  // per new block: old block or -1, slot or -1
   };
   std::vector<Level> levels;
 
   // before: the old blocks, on old_levels levels
-  TransferPlan(const BlockTree<2>& before, int old_levels, const std::vector<LevelTables>& after)
+  TransferPlan(const BlockTree<D>& before, int old_levels, const std::vector<LevelTables>& after)
       : levels(std::max(old_levels, int(after.size()))),
         before_(before),
         slot_(before.nodes.size(), kNone) {
     for (int L = 0; L < int(after.size()); ++L)
       for (const auto& c : after[L].coords) {
-        const BlockKey k = {L, c[0], c[1], 0};
+        const BlockKey k = {L, c[0], c[1], c[2]};
         const auto& n = before.nodes[before.find(k)];
         const int old = n.key == k ? n.block : kNone;  // a split one has no index
         levels[L].blocks.push_back({old, old >= 0 ? kNone : need(k)});
@@ -60,9 +62,9 @@ struct TransferPlan {
       Level& l = levels[L];
       l.slots += int(l.from.size());
       for (auto& m : l.mean)
-        for (int j = 0; j < 5; ++j) settle(j == 0 ? L : L + 1, m[j]);
+        for (int j = 0; j < kMean; ++j) settle(j == 0 ? L : L + 1, m[j]);
       for (auto& r : l.refine)
-        for (int j = 0; j < 7; ++j)
+        for (int j = 0; j < kRefine; ++j)
           if (j != 2) settle(j == 0 ? L : L - 1, r[j]);
       for (auto& b : l.blocks) settle(L, b[1]);
     }
@@ -70,7 +72,7 @@ struct TransferPlan {
 
  private:
   static constexpr int kNone = -1;
-  const BlockTree<2>& before_;
+  const BlockTree<D>& before_;
   std::vector<int> slot_;         // node of an old block -> slot or kNone
   std::map<BlockKey, int> made_;  // the slots of the others
 
@@ -89,18 +91,21 @@ struct TransferPlan {
     }
     if (const auto it = made_.find(k); it != made_.end()) return it->second;
     if (node.key == k) {
-      std::array<int, 5> m{};
-      for (int c = 0; c < 4; ++c)
-        m[1 + c] = need({k[0] + 1, 2 * k[1] + (c & 1), 2 * k[2] + (c >> 1), 0});
+      std::array<int, kMean> m{};
+      for (int c = 0; c < (1 << D); ++c)
+        m[1 + c] = need({k[0] + 1, 2 * k[1] + (c & 1), 2 * k[2] + ((c >> 1) & 1), 2 * k[3] + (c >> 2)});
       m[0] = -2 - l.slots++;
       l.mean.push_back(m);
       return made_[k] = m[0];
     }
-    const BlockKey up = {k[0] - 1, k[1] >> 1, k[2] >> 1, 0};
-    std::array<int, 7> r{0, need(up), (k[1] & 1) + 2 * (k[2] & 1), kNone, kNone, kNone, kNone};
-    for (int j = 0; j < 4; ++j) {
-      const int step = j % 2 ? 1 : -1;
-      const BlockKey b = before_.beside(up, j < 2 ? step : 0, j < 2 ? 0 : step, 0);
+    const BlockKey up = {k[0] - 1, k[1] >> 1, k[2] >> 1, k[3] >> 1};
+    std::array<int, kRefine> r;
+    r.fill(kNone);
+    r[1] = need(up);
+    r[2] = (k[1] & 1) + 2 * (k[2] & 1) + 4 * (k[3] & 1);
+    for (int j = 0; j < 2 * D; ++j) {
+      const int step = j % 2 ? 1 : -1, axis = j / 2;
+      const BlockKey b = before_.beside(up, axis == 0 ? step : 0, axis == 1 ? step : 0, axis == 2 ? step : 0);
       // A neighbour on a coarser level gives no slope, as in make_tables(). Over a jump of two
       // levels the block `up` is itself an interpolated one: then its neighbours are made too.
       if (r[1] < kNone || before_.nodes[before_.find(b)].key == b) r[3 + j] = need(b);
@@ -115,10 +120,10 @@ struct TransferPlan {
 template <class DeviceT, int K>
 using Rows = Kokkos::View<int* [K], Kokkos::LayoutRight, DeviceT>;
 
-// Every interior cell of some blocks, as the cell list of StoreMoments: row k * B^2 + r.
-template <int B, class CellList, class Blocks>
+// Every interior cell of some blocks, as the cell list of StoreMoments: row k * B^D + r.
+template <int D, int B, class CellList, class Blocks>
 struct AllCells {
-  using Shape = BlockShape<2, B>;
+  using Shape = BlockShape<D, B>;
   Blocks blocks;
   CellList cells;
   KOKKOS_FUNCTION void operator()(const index_t idx) const {
@@ -156,93 +161,113 @@ struct RecordStencils {
   }
 };
 
-// The moments of a cell (rho, jx, jy, Sxx, Syy, Sxy, Sxyy, Sxxy) in units of another level: the
-// parts beyond the equilibrium times scale = tau_t dx_t / (tau_s dx_s), as in rebuild().
-template <class Real>
+// The moments of a cell (raw_moments()) in units of another level: the parts beyond the
+// equilibrium times scale = tau_t dx_t / (tau_s dx_s), as in rebuild().
+template <int D, class Real>
 KOKKOS_FORCEINLINE_FUNCTION void change_level(Real scale, Real* m) {
   constexpr Real cs2 = Real(1.0 / 3.0);
   const Real k = scale - Real(1), ux = m[1] / m[0], uy = m[2] / m[0];
-  m[3] += k * (m[3] - m[0] * cs2 - m[1] * ux);
-  m[4] += k * (m[4] - m[0] * cs2 - m[2] * uy);
-  m[5] += k * (m[5] - m[1] * uy);
-  m[6] += k * (m[6] - cs2 * m[1]);
-  m[7] += k * (m[7] - cs2 * m[2]);
+  if constexpr (D == 2) {
+    m[3] += k * (m[3] - m[0] * cs2 - m[1] * ux);
+    m[4] += k * (m[4] - m[0] * cs2 - m[2] * uy);
+    m[5] += k * (m[5] - m[1] * uy);
+    m[6] += k * (m[6] - cs2 * m[1]);
+    m[7] += k * (m[7] - cs2 * m[2]);
+  } else {
+    const Real uz = m[3] / m[0];
+    m[4] += k * (m[4] - m[0] * cs2 - m[1] * ux);
+    m[5] += k * (m[5] - m[0] * cs2 - m[2] * uy);
+    m[6] += k * (m[6] - m[0] * cs2 - m[3] * uz);
+    m[7] += k * (m[7] - m[1] * uy);
+    m[8] += k * (m[8] - m[1] * uz);
+    m[9] += k * (m[9] - m[2] * uz);
+    for (int j = 0; j < 6; ++j) m[10 + j] += k * (m[10 + j] - cs2 * m[1 + j / 2]);  // S_abb: with j_a
+    m[16] += k * m[16];
+  }
 }
 
 // No moments in the boundary cells.
-template <class FlagView, class CellList, class MView>
+template <int D, class FlagView, class CellList, class MView>
 struct ClearBoundaries {
   FlagView flags;
   CellList cells;
   MView mom;
   KOKKOS_FUNCTION void operator()(const index_t k) const {
     if (!is_boundary(flags(cells(k, 0), cells(k, 1)))) return;
-    for (int j = 0; j < kMoments<2>; ++j) mom(k, j) = 0;
+    for (int j = 0; j < kMoments<D>; ++j) mom(k, j) = 0;
   }
 };
 
-// The moments of coarser blocks: the mean of 4 fine cells each.
-template <class Real, int B, class MView, class List>
+// The moments of coarser blocks: the mean of 2^D fine cells each.
+template <class Real, int D, int B, class MView, class List>
 struct MeanOfFine {
-  static constexpr int N = B * B, H = B / 2;
+  using Shape = BlockShape<D, B>;
+  static constexpr int N = Shape::interior, H = B / 2;
   List list;  // TransferPlan::Level::mean
   MView fine, out;
   Real scale;
   KOKKOS_FUNCTION void operator()(const index_t idx) const {
-    const int k = idx / N, r = idx - index_t(k) * N, x = r % B, y = r / B;
-    const index_t f = index_t(list(k, 1 + x / H + 2 * (y / H))) * N + 2 * (x % H) + 2 * (y % H) * B;
+    const int k = idx / N, r = idx - index_t(k) * N;
+    int x, y, z;
+    Shape::coords(r, x, y, z);
+    const index_t f = index_t(list(k, 1 + x / H + 2 * (y / H) + 4 * (z / H))) * N +  // the first of them
+                      2 * (x % H + B * (y % H + B * (z % H)));
     const index_t to = index_t(list(k, 0)) * N + r;
-    Real m[kMoments<2>];
-    for (int j = 0; j < kMoments<2>; ++j)
-      m[j] = Real(0.25) * (fine(f, j) + fine(f + 1, j) + fine(f + B, j) + fine(f + B + 1, j));
-    if (m[0] != Real(0)) change_level(scale, m);
-    for (int j = 0; j < kMoments<2>; ++j) out(to, j) = m[j];
+    Real m[kMoments<D>];
+    for (int j = 0; j < kMoments<D>; ++j) {
+      Real sum = 0;
+      for (int c = 0; c < (1 << D); ++c) sum += fine(f + (c & 1) + B * (((c >> 1) & 1) + B * (c >> 2)), j);
+      m[j] = Real(1.0 / (1 << D)) * sum;
+    }
+    if (m[0] != Real(0)) change_level<D>(scale, m);
+    for (int j = 0; j < kMoments<D>; ++j) out(to, j) = m[j];
   }
 };
 
 // The moments of finer blocks: those of the coarse cell plus slope times offset (+-1/4), the
 // slope from its neighbours on both sides, or from one side where the other has none.
-template <class Real, int B, class MView, class List>
+template <class Real, int D, int B, class MView, class List>
 struct FromCoarse {
-  static constexpr int N = B * B;
+  using Shape = BlockShape<D, B>;
+  static constexpr int N = Shape::interior;
   List list;  // TransferPlan::Level::refine
   MView coarse, out;
   Real scale;
   KOKKOS_FUNCTION void operator()(const index_t idx) const {
-    const int k = idx / N, r = idx - index_t(k) * N, x = r % B, y = r / B, part = list(k, 2);
-    const int c[2] = {((part & 1) * B + x) / 2, ((part >> 1) * B + y) / 2}, step[2] = {1, B};
-    const index_t own = index_t(list(k, 1)) * N + c[0] + c[1] * B;
+    const int k = idx / N, r = idx - index_t(k) * N, part = list(k, 2), step[3] = {1, B, B * B};
+    int x[3], c[3];  // the cell in its block, the coarse cell in the coarser block
+    Shape::coords(r, x[0], x[1], x[2]);
+    for (int d = 0; d < 3; ++d) c[d] = (((part >> d) & 1) * B + x[d]) / 2;
+    const index_t in = c[0] + B * (c[1] + B * c[2]), own = index_t(list(k, 1)) * N + in;
     const index_t to = index_t(list(k, 0)) * N + r;
-    index_t side[4];  // rows of the neighbours -x, +x, -y, +y, or -1
-    for (int d = 0; d < 2; ++d) {
+    index_t side[2 * D];  // rows of the neighbours -x, +x, -y, +y (-z, +z), or -1
+    for (int d = 0; d < D; ++d) {
       const int lo = list(k, 3 + 2 * d), hi = list(k, 4 + 2 * d);
       const int across = (B - 1) * step[d];  // from one end of the block to the other
-      const index_t in = c[0] + c[1] * B;
       side[2 * d] = c[d] > 0 ? own - step[d] : lo >= 0 ? index_t(lo) * N + in + across : -1;
       side[2 * d + 1] = c[d] < B - 1 ? own + step[d] : hi >= 0 ? index_t(hi) * N + in - across : -1;
     }
     for (index_t& s : side)
       if (s >= 0 && coarse(s, 0) == Real(0)) s = -1;  // a boundary cell gives no slope
-    const Real off[2] = {x % 2 ? Real(0.25) : Real(-0.25), y % 2 ? Real(0.25) : Real(-0.25)};
-    Real m[kMoments<2>];
-    for (int j = 0; j < kMoments<2>; ++j) {
+    Real m[kMoments<D>];
+    for (int j = 0; j < kMoments<D>; ++j) {
       const Real v = coarse(own, j);
       m[j] = v;
-      for (int d = 0; d < 2; ++d) {
+      for (int d = 0; d < D; ++d) {
         const index_t lo = side[2 * d], hi = side[2 * d + 1];
         const Real slope = lo >= 0 && hi >= 0 ? Real(0.5) * (coarse(hi, j) - coarse(lo, j))
                            : hi >= 0          ? coarse(hi, j) - v
                            : lo >= 0          ? v - coarse(lo, j)
                                               : Real(0);
-        m[j] += off[d] * slope;
+        m[j] += (x[d] % 2 ? Real(0.25) : Real(-0.25)) * slope;
       }
     }
     const bool boundary = coarse(own, 0) == Real(0);
     if (boundary)
       for (Real& v : m) v = 0;
     else
-      change_level(scale, m);
-    for (int j = 0; j < kMoments<2>; ++j) out(to, j) = m[j];
+      change_level<D>(scale, m);
+    for (int j = 0; j < kMoments<D>; ++j) out(to, j) = m[j];
   }
 };
 
@@ -276,17 +301,18 @@ struct FillBlocks {
 };
 
 // The records in the blocks that were not there before.
-template <int B, class CellList, class MView, class List>
+template <int D, int B, class CellList, class MView, class List>
 struct FillRecords {
   static constexpr int kP = B + 2;
   List blocks;
   CellList cells;
   MView mom, out;
   KOKKOS_FUNCTION void operator()(const index_t k) const {
-    const int p = cells(k, 0), x = p % kP - 1, y = p / kP - 1, slot = blocks(cells(k, 1), 1);
+    const int p = cells(k, 0), slot = blocks(cells(k, 1), 1);
     if (slot < 0) return;
-    const index_t row = index_t(slot) * (B * B) + x + y * B;
-    for (int j = 0; j < kMoments<2>; ++j) out(k, j) = mom(row, j);  // never read in boundary cells
+    const int x = p % kP - 1, y = p / kP % kP - 1, z = D == 3 ? p / (kP * kP) - 1 : 0;
+    const index_t row = index_t(slot) * BlockShape<D, B>::interior + x + B * (y + B * z);
+    for (int j = 0; j < kMoments<D>; ++j) out(k, j) = mom(row, j);  // never read in boundary cells
   }
 };
 
@@ -363,39 +389,50 @@ struct SetProfiles {
   }
 };
 
+// A cell of level L as a point in level-0 cells, for messages.
+template <int D>
+std::string level0_point(const std::array<int, 3>& cell, int L) {
+  std::string s = "(";
+  for (int a = 0; a < D; ++a) s += (a ? ", " : "") + std::to_string(cell[a] >> L);
+  return s + ")";
+}
+
 // The boundaries must be the same on the levels of the old blocks and of the new ones there: a cell
 // does not turn from a wall into fluid. ids(key): the ids of the interior cells of a block, or
 // nothing if all are fluid.
-template <int B, class Ids>
-void same_ids(const BlockTree<2>& before, const TransferPlan& plan, const std::vector<LevelTables>& after,
+template <int D, int B, class Ids>
+void same_ids(const BlockTree<D>& before, const TransferPlan<D>& plan, const std::vector<LevelTables>& after,
               const Ids& ids) {
   const auto compare = [&](const auto& self, const BlockKey& k, int n) -> void {
     const BlockKey& o = before.nodes[n].key;
     if (before.nodes[n].child >= 0) {
-      for (int c = 0; c < 4; ++c) self(self, k, before.nodes[n].child + c);
+      for (int c = 0; c < (1 << D); ++c) self(self, k, before.nodes[n].child + c);
       return;
     }
     const std::vector<CellId>&now = ids(k), &was = ids(o);
     if (now.empty() && was.empty()) return;
     const BlockKey& f = k[0] > o[0] ? k : o;  // the cells of the finer one of both
-    const auto id = [&](const std::vector<CellId>& in, const BlockKey& b, int x, int y) {
+    const auto id = [&](const std::vector<CellId>& in, const BlockKey& b, int x, int y, int z) {
       const int s = f[0] - b[0];
-      return in.empty() ? kFluid : in[((x >> s) - b[1] * B) + ((y >> s) - b[2] * B) * B];
+      return in.empty() ? kFluid
+                        : in[((x >> s) - b[1] * B) + (((y >> s) - b[2] * B) + ((z >> s) - b[3] * B) * B) * B];
     };
-    for (int y = f[2] * B; y < (f[2] + 1) * B; ++y)
-      for (int x = f[1] * B; x < (f[1] + 1) * B; ++x)
-        if (id(now, k, x, y) != id(was, o, x, y))
-          throw std::runtime_error(
-              "lattiflow: the blocks near level-0 point (" + std::to_string(x >> f[0]) + ", " +
-              std::to_string(y >> f[0]) + ") cannot change from level " + std::to_string(o[0]) + " to " +
-              std::to_string(k[0]) + ": the boundary there has other cells on that level. Keep the "
-              "blocks at a body or a wall that does not lie on the faces of level-0 cells on one level "
-              "(Refinement::near, refine_near={id: level} in Python)");
+    for (int z = f[3] * B; z < (D == 3 ? (f[3] + 1) * B : 1); ++z)
+      for (int y = f[2] * B; y < (f[2] + 1) * B; ++y)
+        for (int x = f[1] * B; x < (f[1] + 1) * B; ++x)
+          if (id(now, k, x, y, z) != id(was, o, x, y, z))
+            throw std::runtime_error(
+                "lattiflow: the blocks near level-0 point " + level0_point<D>({x, y, z}, f[0]) +
+                " cannot change from level " + std::to_string(o[0]) + " to " + std::to_string(k[0]) +
+                ": the boundary there has other cells on that level. Keep the "
+                "blocks at a body or a wall that does not lie on the faces of level-0 cells on one level "
+                "(Refinement::near, refine_near={id: level} in Python)");
   };
   for (int L = 0; L < int(after.size()); ++L)
     for (int b = 0; b < after[L].nblocks; ++b)
       if (plan.levels[L].blocks[b][0] < 0) {
-        const BlockKey k = {L, after[L].coords[b][0], after[L].coords[b][1], 0};
+        const auto& c = after[L].coords[b];
+        const BlockKey k = {L, c[0], c[1], c[2]};
         compare(compare, k, before.find(k));
       }
 }
@@ -403,9 +440,10 @@ void same_ids(const BlockTree<2>& before, const TransferPlan& plan, const std::v
 // The links of a body with an interpolated wall belong to the blocks that hold them: a fluid cell
 // beside such a body, and the cells around it, stay on their level (refined_links.hpp).
 template <class S, int B>
-void links_stay(const TransferPlan& plan, const std::vector<LevelTables>& after,
+void links_stay(const TransferPlan<S::dim>& plan, const std::vector<LevelTables>& after,
                 const std::vector<WallBody>& bodies) {
-  using Shape = BlockShape<2, B>;
+  constexpr int D = S::dim;
+  using Shape = BlockShape<D, B>;
   for (int L = 0; L < int(after.size()) && !bodies.empty(); ++L)
     for (int b = 0; b < after[L].nblocks; ++b) {
       if (!after[L].ids[b]) continue;
@@ -417,21 +455,24 @@ void links_stay(const TransferPlan& plan, const std::vector<LevelTables>& after,
         const int p = Shape::index(x, y, z);
         if (is_boundary(ids[p])) continue;
         bool same = stays;  // the blocks that hold the cell and those around it are on level L
-        for (int dy = -1; dy <= 1; ++dy)
-          for (int dx = -1; dx <= 1; ++dx) {
-            const int sx = x + dx < 0 ? -1 : x + dx >= B, sy = y + dy < 0 ? -1 : y + dy >= B;
-            same = same && after[L].nbrs[std::size_t(b) * 27 + 13 + sx + 3 * sy] >= 0;
-          }
+        for (int dz = D == 3 ? -1 : 0; dz <= (D == 3 ? 1 : 0); ++dz)
+          for (int dy = -1; dy <= 1; ++dy)
+            for (int dx = -1; dx <= 1; ++dx) {
+              const int sx = x + dx < 0 ? -1 : x + dx >= B, sy = y + dy < 0 ? -1 : y + dy >= B;
+              const int sz = z + dz < 0 ? -1 : z + dz >= B;
+              same = same && after[L].nbrs[std::size_t(b) * 27 + 13 + sx + 3 * sy + 9 * sz] >= 0;
+            }
         if (same) continue;
         for (int i = 1; i < S::Q; ++i)
           for (const WallBody& w : bodies)
-            if (ids[p + Shape::up(S::cx(i), S::cy(i), 0)] == w.id)
+            if (ids[p + Shape::up(S::cx(i), S::cy(i), S::cz(i))] == w.id) {
+              const auto& c = after[L].coords[b];
               throw std::runtime_error(
                   "lattiflow: the blocks at body " + std::to_string(int(w.id)) + " (an interpolated wall) "
-                  "cannot change their level near level-0 point (" +
-                  std::to_string((after[L].coords[b][0] * B + x) >> L) + ", " +
-                  std::to_string((after[L].coords[b][1] * B + y) >> L) + "). Keep them on one level "
+                  "cannot change their level near level-0 point " +
+                  level0_point<D>({c[0] * B + x, c[1] * B + y, c[2] * B + z}, L) + ". Keep them on one level "
                   "(Refinement::near, refine_near={id: level} in Python)");
+            }
       }
     }
 }
@@ -441,8 +482,7 @@ template <class S, class Exec, class Real, int B>
 void RefinedKokkosSolver<S, Exec, Real, B>::can_change(const char* call) const {
   bool forced = false;  // now, or in the last step: the populations hold half of it
   for (int a = 0; a < 3; ++a) forced = forced || force_[a] != 0.0 || state_force_.f0[a] != Real(0);
-  const char* no = D == 3                             ? "a 3D grid"
-                   : cfg_.collision != Collision::BGK ? "a collision model other than BGK"
+  const char* no = cfg_.collision != Collision::BGK ? "a collision model other than BGK"
                    : cfg_.smagorinsky != 0.0          ? "the Smagorinsky model"
                    : ibm_.num_bodies() > 0            ? "immersed bodies (IBM)"
                    : next_porous_ > kFirstPorousId    ? "porous zones (add_porous)"
@@ -469,16 +509,13 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::rebuild(
     if (r.level < 0 || r.level >= kMaxLevels)
       throw std::invalid_argument("lattiflow: refinement level must be 0.." +
                                   std::to_string(kMaxLevels - 1));
-  RebuildReport rep;
-  if constexpr (D == 2) {
-    const SteadyTimer clock;
-    BlockTree<D> tree(nb_);
-    for (const auto& box : refinement.boxes) tree.refine(box, B);
-    tree.balance();
-    const double leaves = clock.seconds();
-    rep = change_blocks(tree, always);
-    rep.leaves += leaves;
-  }
+  const SteadyTimer clock;
+  BlockTree<D> tree(nb_);
+  for (const auto& box : refinement.boxes) tree.refine(box, B);
+  tree.balance();
+  const double leaves = clock.seconds();
+  RebuildReport rep = change_blocks(tree, always);
+  rep.leaves += leaves;
   return rep;
 }
 
@@ -487,38 +524,38 @@ template <class S, class Exec, class Real, int B>
 RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_blocks(BlockTree<D>& tree,
                                                                                 bool always) {
   RebuildReport rep;
-  if constexpr (D == 2) {
-    Kokkos::fence();
-    const SteadyTimer clock;
-    double last = 0.0;
-    const auto lap = [&] {  // seconds since the last call
-      const double now = clock.seconds(), dt = now - last;
-      last = now;
-      return dt;
-    };
-    std::vector<LevelTables> t = tree.lists();
-    const int nlev = int(t.size()), old_levels = num_levels();
-    rep.changed = nlev != old_levels;
-    for (int L = 0; L < nlev && !rep.changed; ++L) rep.changed = t[L].coords != levels_[L].coords;
-    rep.leaves = lap();
-    if (!rep.changed && !always) return rep;
+  Kokkos::fence();
+  const SteadyTimer clock;
+  double last = 0.0;
+  const auto lap = [&] {  // seconds since the last call
+    const double now = clock.seconds(), dt = now - last;
+    last = now;
+    return dt;
+  };
+  std::vector<LevelTables> t = tree.lists();
+  const int nlev = int(t.size()), old_levels = num_levels();
+  rep.changed = nlev != old_levels;
+  for (int L = 0; L < nlev && !rep.changed; ++L) rep.changed = t[L].coords != levels_[L].coords;
+  rep.leaves = lap();
+  if (rep.changed || always) {
     if (time_step_ <= set_at_)  // Level::old does not hold the step before
       throw std::logic_error("lattiflow::RefinedSolver::rebuild: run at least one step after the "
                              "state was set (start, checkpoint, another rebuild)");
 
     const BlockTree<D> before(nb_, levels_);
-    const TransferPlan plan(before, old_levels, t);
+    using Plan = TransferPlan<D>;
+    const Plan plan(before, old_levels, t);
     constexpr index_t N = Shape::interior;
     // The ids of these blocks go to block_ids_, evaluated once.
     const auto learn_ids = [&](int L, const std::vector<std::array<int, 3>>& coords) {
       std::vector<std::array<int, 3>> corners;
       for (const auto& c : coords)
-        if (block_ids_.count({L, c[0], c[1], 0}) == 0) corners.push_back({c[0] * B, c[1] * B, 0});
+        if (block_ids_.count({L, c[0], c[1], c[2]}) == 0) corners.push_back({c[0] * B, c[1] * B, c[2] * B});
       const std::vector<CellId> ids = eval_geometry(L, corners, B);
       for (std::size_t b = 0; b < corners.size(); ++b) {
         const auto own = ids.begin() + std::ptrdiff_t(b * N);
         const bool fluid = std::count(own, own + N, kFluid) == N;
-        block_ids_[{L, corners[b][0] / B, corners[b][1] / B, 0}] =
+        block_ids_[{L, corners[b][0] / B, corners[b][1] / B, corners[b][2] / B}] =
             fluid ? std::vector<CellId>() : std::vector<CellId>(own, own + N);
       }
     };
@@ -531,14 +568,15 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
       if (!geometry) return out;
       learn_ids(L, t[L].coords);
       for (int b = 0; b < t[L].nblocks; ++b)
-        if (const auto& ids = known_ids({L, t[L].coords[b][0], t[L].coords[b][1], 0}); !ids.empty()) {
+        if (const auto& c = t[L].coords[b]; !known_ids({L, c[0], c[1], c[2]}).empty()) {
+          const auto& ids = known_ids({L, c[0], c[1], c[2]});
           out.resize(t[L].nblocks * N, kFluid);
           std::copy(ids.begin(), ids.end(), out.begin() + std::ptrdiff_t(b * N));
         }
       return out;
     });
     if (geometry) {
-      same_ids<B>(before, plan, t, known_ids);
+      same_ids<D, B>(before, plan, t, known_ids);
       links_stay<S, B>(plan, t, wall_bodies_);
     }
     bool ids = false;  // some cell has one
@@ -564,8 +602,8 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
       Velocities speed;
       Rows<DeviceT, 1 + kStencil> stencils;
       Kokkos::View<int*, DeviceT> from;
-      Rows<DeviceT, 5> mean;
-      Rows<DeviceT, 7> refine;
+      Rows<DeviceT, Plan::kMean> mean;
+      Rows<DeviceT, Plan::kRefine> refine;
       CellList cells, before;
       MView mom;  // (slot * N + cell, moment)
     };
@@ -576,10 +614,10 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
     Store<Exec>& tables = kept.tables[kept.turn];
     rep.grown = tables.cut([&](Store<Exec>& s) {
       for (int L = 0; L < int(lists.size()); ++L) {
-        const TransferPlan::Level& p = plan.levels[L];
+        const typename Plan::Level& p = plan.levels[L];
         lists[L].from = s.template send<Kokkos::View<int*, DeviceT>>(p.from, p.from.size());
-        lists[L].mean = s.template send<Rows<DeviceT, 5>>(p.mean, p.mean.size());
-        lists[L].refine = s.template send<Rows<DeviceT, 7>>(p.refine, p.refine.size());
+        lists[L].mean = s.template send<Rows<DeviceT, Plan::kMean>>(p.mean, p.mean.size());
+        lists[L].refine = s.template send<Rows<DeviceT, Plan::kRefine>>(p.refine, p.refine.size());
       }
       for (int L = 0; L < nlev; ++L) {
         next[L].nbr = s.template send<NbrView>(t[L].nbrs, 27, t[L].nblocks);
@@ -659,20 +697,20 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
         levels_[L].mom_cells = own;
       };
       start("lattiflow::rebuild_cells", lists[L].cells.extent(0),
-            AllCells<B, CellList, Kokkos::View<int*, DeviceT>>{lists[L].from, lists[L].cells});
+            AllCells<D, B, CellList, Kokkos::View<int*, DeviceT>>{lists[L].from, lists[L].cells});
       moments(lists[L].cells, lists[L].mom);
       if (has_boundaries_)
         start("lattiflow::rebuild_boundaries", lists[L].cells.extent(0),
-              ClearBoundaries<FlagView, CellList, MView>{levels_[L].flags, lists[L].cells, lists[L].mom});
+              ClearBoundaries<D, FlagView, CellList, MView>{levels_[L].flags, lists[L].cells, lists[L].mom});
       if (L < nlev) moments(lists[L].before, next[L].mom_new);
     }
     for (int L = int(lists.size()) - 2; L >= 0; --L)
       start("lattiflow::rebuild_mean", lists[L].mean.extent(0) * N,
-            MeanOfFine<Real, B, MView, Rows<DeviceT, 5>>{lists[L].mean, lists[L + 1].mom, lists[L].mom,
+            MeanOfFine<Real, D, B, MView, Rows<DeviceT, Plan::kMean>>{lists[L].mean, lists[L + 1].mom, lists[L].mom,
                                                          Real(2.0 * tau_at(L) / tau_at(L + 1))});
     for (int L = 1; L < int(lists.size()); ++L)
       start("lattiflow::rebuild_refine", lists[L].refine.extent(0) * N,
-            FromCoarse<Real, B, MView, Rows<DeviceT, 7>>{lists[L].refine, lists[L - 1].mom, lists[L].mom,
+            FromCoarse<Real, D, B, MView, Rows<DeviceT, Plan::kRefine>>{lists[L].refine, lists[L - 1].mom, lists[L].mom,
                                                          Real(tau_at(L) / (2.0 * tau_at(L - 1)))});
     bool outflow = false;
     for (int id = 1; id < next_id_; ++id) outflow = outflow || table_host_(id).type == kBcOutflow;
@@ -684,7 +722,7 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
             FillBlocks<S, Real, B, FView, MView, Rows<DeviceT, 2>>{
                 lists[L].blocks, old.cur, l.cur, lists[L].mom, Real(1.0 / tau_at(L))});
       start("lattiflow::rebuild_new_records", l.mom_cells.extent(0),
-            FillRecords<B, CellList, MView, Rows<DeviceT, 2>>{lists[L].blocks, l.mom_cells,
+            FillRecords<D, B, CellList, MView, Rows<DeviceT, 2>>{lists[L].blocks, l.mom_cells,
                                                                        lists[L].mom, l.mom_new});
       if (outflow)
         start("lattiflow::rebuild_outflow", t[L].nblocks * N,

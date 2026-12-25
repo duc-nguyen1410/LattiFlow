@@ -3213,7 +3213,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
   struct Follow {
     FollowRule rule;
     std::vector<BlockKey> base;
-    std::array<bool, 2> wraps{false, false};
+    std::array<bool, 3> wraps{false, false, false};
     BoxView box;
     typename BoxView::host_mirror_type host;
     FollowReport report;

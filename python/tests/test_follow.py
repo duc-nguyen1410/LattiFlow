@@ -1,4 +1,5 @@
-"""Refinement that follows the flow: ``RefinedSolver.follow`` and ``Simulation.follow`` (2D)."""
+"""Refinement that follows the flow: ``RefinedSolver.follow`` and ``Simulation.follow`` (2D; 3D:
+test_follow_3d.py)."""
 import numpy as np
 import pytest
 
@@ -352,7 +353,6 @@ def test_ecs_refuses():
 
 
 REFUSED = [
-    ("a 3D grid", dict(shape=(32, 32, 32)), None),
     ("a collision model", dict(collision="trt"), None),
     ("the Smagorinsky model", dict(smagorinsky=0.1), None),
     ("immersed bodies", {}, lambda s: s.add_geometry(lf.circle(centre=(8, 8), radius=3), method="ibm")),
@@ -372,8 +372,7 @@ REFUSED = [
 @pytest.mark.parametrize("name, options, add", REFUSED, ids=[r[0] for r in REFUSED])
 def test_what_is_not_possible_yet(name, options, add, order):
     """The run stops at its start, whichever call came first."""
-    options = dict(options)
-    s = lf.Solver(options.pop("shape", (32, 32)), device="cpu", refine=[], **options)
+    s = lf.Solver((32, 32), device="cpu", refine=[], **options)
     with pytest.raises(RuntimeError, match=f"follow.*not possible with {name}"):
         if order == "before" and add:
             add(s)

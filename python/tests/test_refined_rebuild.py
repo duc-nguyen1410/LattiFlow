@@ -1,6 +1,6 @@
 """New blocks during a run (2D, flow only), here in a periodic box; with walls, inlets,
-outlets and bodies in test_refined_rebuild_walls.py. There is no public call yet: the tests use
-the compiled class, ``solver._c.rebuild(boxes)``."""
+outlets and bodies in test_refined_rebuild_walls.py, 3D in test_refined_rebuild_3d.py. There is no
+public call yet: the tests use the compiled class, ``solver._c.rebuild(boxes)``."""
 import numpy as np
 import pytest
 
@@ -249,13 +249,6 @@ def test_what_is_not_possible_yet(name, options, add):
     s.run(2)
     with pytest.raises(RuntimeError, match=name):
         rebuild(s, boxes)
-
-
-def test_not_in_3d():
-    s = lf.Solver((32, 32, 32), device="cpu", refine=[((16, 16, 16), (32, 32, 32), 1)])
-    s.run(1)
-    with pytest.raises(RuntimeError, match="3D"):
-        s._c.rebuild([])
 
 
 def test_one_step_after_the_state_was_set(tmp_path):
