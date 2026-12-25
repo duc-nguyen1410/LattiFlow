@@ -533,10 +533,11 @@ two or three levels, on the CPU and the GPU. The largest values measured, in ste
 checks the names, the objects and the checkpoints.
 
 `python/tests/test_fv_walls.py` checks walls with a given flux and walls with exchange, in 2D and 3D, on the regular
-grid and with two levels, on the CPU and the GPU, in double precision. The largest values measured:
+grid and with two levels, on the CPU and the GPU (the order on the CPU only). The largest values measured, in
+double precision where nothing else is said:
 
 - a linear field between such walls, in a flow towards them and along them: changes by $5\cdot10^{-15}$ with every
-  scheme; across level faces, with the fluid at rest, by $4\cdot10^{-15}$;
+  scheme ($3\cdot10^{-6}$ in single precision); across level faces, with the fluid at rest, by $4\cdot10^{-15}$;
 - the total $\sum\rho C$ changes by the flux of the walls, to $5\cdot10^{-14}$ of its value in 400 steps;
 - order 1.9 to 2.0: profiles that decay between two such walls (14 to 126 cells, and 30 and 62 with a level face in the
   middle), and a flux that follows a cosine in time. At an inlet and an outlet with a given flux or with exchange it
@@ -544,7 +545,8 @@ grid and with two levels, on the CPU and the GPU, in double precision. The large
 - laminar flow between two plates that give the same flux: the Nusselt number is 8.2287 with 8 cells across the
   channel and 8.2337 with 16, exact $140/17 = 8.2353$;
 - random cells of 0 and 1 beside a sliding wall and a block, with $D = 10^{-6}$ and 0.03: with exchange no value leaves
-  $[0, 1]$ at all, with a flux into the fluid none falls below 0, with one out of it none rises above 1;
+  $[0, 1]$ at all, with a flux into the fluid none falls below 0, with one out of it none rises above 1 (in single
+  precision too);
 - $h = 0$ is an insulated wall bit for bit. $h = 10^{12}$ is a wall with a fixed value to $4\cdot10^{-15}$, but not for
   `"weno5"`, which reads a second value beyond the wall ($9\cdot10^{-3}$ on random cells).
 
