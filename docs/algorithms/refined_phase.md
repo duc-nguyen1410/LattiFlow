@@ -154,7 +154,7 @@ In the rising bubble with 64, 128 and 256 cells across it and `max_level=2` the 
 ([table](../examples/rising_bubble.md#small-cells-only-around-the-interface)).
 
 They start more kernels, which counts on a GPU: 25, 53 and 109 in one step of level 0 with
-`max_level` = 2, 3 and 4. That is 6.3 to 6.8 per step of the finest level, against 3 on the uniform
+`max_level` = 2, 3 and 4. That is 6.3 to 6.8 per step of the finest level, against 2 on the uniform
 grid.
 
 ## Debugging tips
