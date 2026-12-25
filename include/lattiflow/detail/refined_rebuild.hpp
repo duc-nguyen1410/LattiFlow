@@ -502,6 +502,7 @@ void links_stay(const TransferPlan<S::dim>& plan, const std::vector<LevelTables>
 // Refuses new blocks during a run beside what they are not possible with yet.
 template <class S, class Exec, class Real, int B>
 void RefinedKokkosSolver<S, Exec, Real, B>::can_change(const char* call) const {
+  if (two_.on) return;  // check_two_fluids()
   bool forced = false;  // now, or in the last step: the populations hold half of it
   for (int a = 0; a < 3; ++a) forced = forced || force_[a] != 0.0 || state_force_.f0[a] != Real(0);
   const char* no = ibm_.num_bodies() > 0              ? "immersed bodies (IBM)"
@@ -522,6 +523,7 @@ template <class S, class Exec, class Real, int B>
 RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::rebuild(
     const Refinement& refinement, bool always) {
   require_built("rebuild");
+  no_two_fluids("RefinedSolver::rebuild (use follow)");
   can_change("rebuild");
   if (!refinement.near.empty())
     throw std::logic_error("lattiflow::RefinedSolver::rebuild: give boxes, not Refinement::near");
@@ -635,6 +637,10 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
                                       std::int64_t(FView::required_allocation_size(Shape::cells, S::Q, held)));
     }
     if (moments > kept.work.size()) most += moments + moments / 4;
+    const int last = t.back().nblocks, more = last + last / 4 + 1;
+    if (two_.on && last > int(kept.phase.h[0].extent(2)))  // new ones in phase_transfer()
+      most += 2 * (FView::required_allocation_size(Shape::cells, S::Q, more) +
+                   CView::required_allocation_size(Shape::cells, more));
     if (most > 0) require_free(std::size_t(most));
 
     using Velocities = Kokkos::View<Real* [3], Kokkos::LayoutRight, DeviceT>;
@@ -717,6 +723,7 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
     tables.copy();
     rep.arrays = lap();
 
+    const bool two = two_.on && set_at_ >= 0;
     // The state belongs to the last step: its tau, not one set since then for the next steps.
     const auto tau_at = [&](int L) { return std::ldexp(state_tau_ - 0.5, L) + 0.5; };
     const bool general = cfg_.collision != Collision::HRR &&
@@ -743,7 +750,10 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
       start("lattiflow::rebuild_stencils", l.stencils.extent(0) * kStencil,
             RecordStencils<CellList, Rows<DeviceT, 1 + kStencil>>{l.stencils, next[L].stencil});
     }
-    for (int L = 0; L < old_levels; ++L) {
+    std::vector<PhaseMoves> moves;
+    for (const Lists& l : lists) moves.push_back({l.from, l.mean, l.refine, l.blocks, l.cells, l.before, l.mom});
+    if (two) phase_transfer(plan, moves, kept.phase, next);
+    for (int L = 0; L < old_levels && !two; ++L) {
       const auto moments = [&](const CellList& cells, const MView& out) {  // before the collision
         if (levels_[L].nblocks == 0 || cells.extent(0) == 0) return;
         const CellList own = std::exchange(levels_[L].mom_cells, cells);
@@ -758,11 +768,11 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
               ClearBoundaries<D, FlagView, CellList, MView>{levels_[L].flags, lists[L].cells, lists[L].mom});
       if (L < nlev) moments(lists[L].before, next[L].mom_new);
     }
-    for (int L = int(lists.size()) - 2; L >= 0; --L)
+    for (int L = int(lists.size()) - 2; L >= 0 && !two; --L)
       start("lattiflow::rebuild_mean", lists[L].mean.extent(0) * N,
             MeanOfFine<S, Real, B, MView, Rows<DeviceT, Plan::kMean>>{
                 lists[L].mean, lists[L + 1].mom, lists[L].mom, change(L + 1, L)});
-    for (int L = 1; L < int(lists.size()); ++L)
+    for (int L = 1; L < int(lists.size()) && !two; ++L)
       start("lattiflow::rebuild_refine", lists[L].refine.extent(0) * N,
             FromCoarse<S, Real, B, MView, Rows<DeviceT, Plan::kRefine>>{
                 lists[L].refine, lists[L - 1].mom, lists[L].mom, change(L - 1, L)});
@@ -772,10 +782,11 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
     for (int L = 0; L < nlev; ++L) {
       Level none, &l = next[L], &old = L < old_levels ? levels_[L] : none;
       if (room[L] > 0) l.cur = renew(L, 0, old.old, old.cur);
-      start("lattiflow::rebuild_blocks", t[L].nblocks * N,
+      if (two) phase_fill(L, moves[L], old, l);
+      start("lattiflow::rebuild_blocks", two ? 0 : t[L].nblocks * N,
             FillBlocks<S, Real, B, FView, MView, Rows<DeviceT, 2>>{
                 lists[L].blocks, old.cur, l.cur, lists[L].mom, Real(1.0 / tau_at(L)), general, model(L)});
-      start("lattiflow::rebuild_new_records", l.mom_cells.extent(0),
+      start("lattiflow::rebuild_new_records", two ? 0 : l.mom_cells.extent(0),
             FillRecords<D, B, CellList, MView, Rows<DeviceT, 2>>{lists[L].blocks, l.mom_cells,
                                                                        lists[L].mom, l.mom_new});
       if (outflow)

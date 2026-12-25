@@ -47,6 +47,7 @@ Grid refinement <../algorithms/refinement>
 Blocks and halos <../algorithms/refined_blocks>
 Level coupling <../algorithms/level_coupling>
 Levels that follow the flow <../algorithms/refined_follow>
+Two fluids on a refined grid <../algorithms/refined_phase>
 One level's time step <../algorithms/refined_step>
 Refined output <../algorithms/refined_output>
 Immersed bodies on refined grids <../algorithms/refined_ibm>

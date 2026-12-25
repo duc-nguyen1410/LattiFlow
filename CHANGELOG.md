@@ -78,6 +78,15 @@ All notable changes to LattiFlow are listed here. The format follows
   run with anything else (scalars, forces, moving bodies) stops at its start with an error. Example:
   `examples/cylinder_refined.py --follow`; guide:
   [levels that follow the flow](docs/user-guide/grid-refinement.md#levels-that-follow-the-flow).
+- Two fluids on a refined grid in 2D, with the small cells around the interface: `add_phase_field` and `set_phase` work
+  with `refine=` (C++ `RefinedSolver::add_phase_field`, `set_phase`, `phase`), and after `sim.follow(max_level=3)` the
+  finest level moves with the interface. Every block of a coarser level holds one fluid. `width` and `mobility` count
+  in cells and time steps of the finest level, and the amount of each fluid is corrected to round-off every 8 steps of level 0.
+  Case 1 of the rising-bubble benchmark with 64, 128 and 256 cells across the bubble needs 50, 30 and 16 % of the
+  cell updates of the uniform grid, and the height of the bubble at the end is the same to 0.1 %.
+  Works with walls, moving walls, periodic sides, gravity, a uniform body force and `"bgk"`, `"trt"`, `"mrt"`; 3D and
+  everything else stops with an error that names it. Example: `examples/rising_bubble.py --follow`; guide:
+  [small cells around the interface](docs/user-guide/grid-refinement.md#two-fluids-small-cells-around-the-interface).
 - `ecs.newton`: `gmres_rel_tol` stops each linear solve at a relative residual, and
   `krylov_reuse=n` preconditions it with the Krylov directions of the earlier Newton iterations
   (flexible GMRES, `ecs.KrylovReuse`; no extra flow map). Both are off by default and follow DECS.
@@ -258,6 +267,8 @@ All notable changes to LattiFlow are listed here. The format follows
   and 0.98 with 8, on every grid. It now has the value given: the pressure jump of a drop at rest is right to 1.4 % at a radius of
   12 cells and to 0.3 % at 32, at density ratios up to 1000
   ([multiphase guide, section 6.2](docs/multiphase-guide.md#62-a-drop-at-rest-the-laplace-law-and-spurious-currents)).
+- VTK files of a run with two fluids hold the pressure that `pressure()` gives. Before, they held the pressure of the
+  one-fluid model, computed from the density of the mixture, also on a uniform grid.
 - A finite-volume scalar with a diffusivity below about 5e-11 in lattice units was advanced in windows of one flow
   step only, and a fixed `fv_window` was refused: a number had become too large for an integer. Runs were slow, not wrong.
 - Notebooks, run again with 0.3.2: the flows past a body (N03, N06, N07) take the outlet

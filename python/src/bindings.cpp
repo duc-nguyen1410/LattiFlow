@@ -1240,8 +1240,21 @@ NB_MODULE(_core, m) {
              d["tables"] = r.tables;
              d["arrays"] = r.arrays;
              d["transfer"] = r.transfer;
+             d["light"] = r.light;
              return d;
            })
+      // two fluids; phi and pressure: functions of (x, y, z) arrays, pressure or None for p = 0
+      .def("add_phase_field",
+           [](PyRefined& p, double rho_l, double rho_h, double nu_l, double nu_h, double sigma,
+              double width, double mobility) {
+             p.s().add_phase_field({rho_l, rho_h, nu_l, nu_h, sigma, width, mobility});
+           })
+      .def_prop_ro("has_phase_field", [](const PyRefined& p) { return p.s().has_phase_field(); })
+      .def("set_phase", [](PyRefined& p, nb::object phi, nb::object pressure) {
+             p.s().set_phase(refined_field(p.s(), phi), refined_field(p.s(), pressure));
+           }, "phi"_a, "pressure"_a.none())
+      .def("phase", [](const PyRefined& p, int level) { return to_numpy(p.s().phase(level)); })
+      .def("pressure", [](const PyRefined& p, int level) { return to_numpy(p.s().pressure(level)); })
       .def("set_uniform",
            [](PyRefined& p, double rho, double ux, double uy, double uz) {
              p.s().set_uniform(rho, ux, uy, uz);

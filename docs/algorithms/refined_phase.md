@@ -1,0 +1,169 @@
+# Two fluids on a refined grid — `detail/refined_phase.hpp`, `detail/refined_phase_follow.hpp`
+
+[← index](README.md) · the model: [phase_field.md](phase_field.md) · levels: [refinement.md](refinement.md) · how to use it: [two-fluid guide](../user-guide/two-phase.md#small-cells-only-around-the-interface)
+
+Two fluids need small cells at their interface, and mostly nowhere else. So the
+finest level lies around the interface, and every block of a coarser level holds
+**one** fluid. This is 2D only.
+
+| | Phase φ | What a cell stores | Kernel |
+|---|---|---|---|
+| finest level | from 0 (light) to 1 (heavy) | populations $g_i$ (pressure, velocity) and $h_i$ (phase) | `PhaseSumBlocks`, `PhaseInterfaceStep`: the two kernels of [phase_step.md](phase_step.md) |
+| coarser levels | 0 or 1, the same in the whole block (`Level::phase.fluid`) | $g_i$ | `PhaseBulkStep`: one density, one viscosity |
+
+The interface never crosses the edge of a level. What crosses it is the flow of
+one fluid, and for that the coupling of [level_coupling.md](level_coupling.md)
+is enough. With one level only, the solver gives the numbers of the regular one
+to round-off (test `test_one_level_is_the_regular_solver`).
+
+## The units of a level
+
+Level $L$ has the cell size and the time step $2^{-L}$ of level 0. A velocity
+is the same number on every level, and so is $p^* = 3p/\rho$. The
+others change:
+
+| Quantity | On level $L$, from its value on level 0 |
+|---|---|
+| kinematic viscosity, mobility | $2^{L}$ times |
+| surface tension | $2^{L}$ times |
+| gravity, body force | $2^{-L}$ times |
+| interface width $W$ | given in cells of the **finest** level |
+
+`add_phase_field()` of `Solver` takes all values but the width in units of level 0.
+`Simulation` converts them.
+
+**TRT and MRT** limit Λ in every cell as for one fluid (`bounded_lambda()`,
+[level coupling](level_coupling.md)), on the finest level with the relaxation time of
+the cell (`PhaseCollision`). The regular solver with two fluids uses Λ as given, so the two
+differ where τ is below 0.6 (default Λ) on the finest level. Without the limit there, the
+odd relaxation time at τ = 0.52 is 10 in the fine cells and 0.8 in the coarse ones. Then 15
+of 45 random flows with τ from 0.502 to 0.510 on level 0, all of them finite with the finest
+level everywhere, ended in NaN on the blocks. With the limit none did, and each fluid alone
+flows as in the refined solver of one fluid (test
+`test_each_fluid_alone_flows_as_in_the_solver_of_one_fluid`).
+
+## Across the edge of a level
+
+A halo cell gets the moments of $g$ before the collision, as for one fluid:
+$p^*$, $\mathbf j$, and the second and third moments. `phase_change_level()` keeps
+$p^*$ and $\mathbf u$ and multiplies the part beyond equilibrium by
+$\tau_t \Delta x_t / (\tau_s \Delta x_s)$ (third moments: with the relaxation time of
+the odd moments). The force has no second moment in this model, so no part of it
+needs a correction.
+
+**It is $p$ that must be the same on both sides, not $p^*$.** Near the edge of
+the finest level φ is close to 0 or 1, but not equal to it. At a density
+ratio of 1000, φ = 10⁻⁵ in the light fluid changes ρ by 1 %, and $p^*$ with
+it. `PhaseRecords` therefore converts $p^*$ to that of the pure fluid at the
+same $p$.
+
+## The amount of light fluid
+
+On the uniform grid the sum of φ over all cells is kept to round-off. The size
+of the bubble is not. In the bulk
+
+$$
+\partial_t \varphi = -\varphi\, \nabla\cdot\mathbf u ,
+$$
+
+and $\nabla\cdot\mathbf u$ is of the order of the Mach number squared, not zero.
+So φ in the heavy fluid drifts away from 1, by up to 8 · 10⁻⁴ in case 1 and 1.6 · 10⁻³
+in case 2 of the [rising bubble](../examples/rising_bubble.md) (64 cells across it), and the
+bubble holds the opposite amount: its area grows by 0.36 to 0.55 % in case 1 and by 0.35 to
+1.02 % in case 2 (64 to 256 cells).
+
+In the coarser blocks φ is 0 or 1 by definition, so nothing drifts there. The
+price: what flows through the edge of the finest level is not balanced by itself.
+`keep_light()` adds up the light fluid, $\sum (1-\varphi)$ over the finest level
+plus the light blocks, every 8 level-0 steps (`kKeepLight`), and gives the difference
+to the start back at the interface, in proportion to $\varphi(1-\varphi)$. After
+each of these steps the amount of each fluid is that of the start to round-off (test
+`test_the_volume_of_each_fluid_stays`). In between it is off by up to 2.2 · 10⁻⁴ of the light
+fluid (222 random flows; half of them stay below 10⁻⁹).
+
+In the rising bubble this takes 0.50 to 0.64 % of the bubble away over the whole run in case 1
+and 0.94 to 1.30 % in case 2 (64 to 256 cells), a little more than the bubble gains on the
+uniform grid. Its area then changes by at most 0.3 %. The amount grows with the square of the
+lattice velocity: 0.50 %, 2.0 % and 8.2 % of the bubble in case 1 with 64 cells and
+`lattice_velocity` = 0.02, 0.04 and 0.08.
+
+## Blocks that follow the interface
+
+`follow()` works as for one fluid ([refined_follow.md](refined_follow.md)):
+every few steps a kernel gives the regions that must be fine, and the blocks change.
+Two parts are different.
+
+**Where the finest level is wanted.** `FindInterface` takes the cells with
+0.01 < φ < 0.99 and a margin of 12 cells on every side (`kPhaseMargin`), plus the
+way that the flow goes until the next look. The coarser levels follow from the 2:1
+balance. A vorticity limit has no meaning here, and `follow()` refuses it.
+
+The margin was measured with the [rising bubble](../examples/rising_bubble.md), case 1 with
+64 cells across the bubble at the interface and `max_level=2`:
+
+| Margin (cells) | Cell updates, of the uniform grid | Largest rise velocity | Smallest circularity | Height at $t = 3$ |
+|---|---|---|---|---|
+| 6 | 45.3 % | 0.2401 | 0.9024 | 1.0735 |
+| 8 | 46.9 % | 0.2401 | 0.9024 | 1.0734 |
+| **12** | 49.7 % | 0.2401 | 0.9024 | 1.0734 |
+| 16 | 53.0 % | 0.2401 | 0.9023 | 1.0734 |
+| 24 | 57.8 % | 0.2398 | 0.9023 | 1.0733 |
+| 32 | 64.2 % | 0.2396 | 0.9023 | 1.0733 |
+| uniform grid | 100 % | 0.2397 | 0.9022 | 1.0727 |
+
+In case 2 (density ratio 1000) margins of 6 to 32 cells all give a first peak of 0.2521, and
+heights from 1.1039 to 1.1035 (uniform grid: 0.2515 and 1.1026). So the margin is a constant and
+not an argument. How often the solver looks, every 2, 8 or 32 steps of level 0, does not change
+these digits either.
+
+**How the state moves.** A block that is made or removed lies outside the
+interface, so it holds one fluid, and only $g$ is interpolated
+(`phase_transfer()`, with the kernels of `refined_rebuild.hpp`). A block that stays is
+copied, bit for bit. The change is made at the *start* of the next step, so the
+outputs between two calls of `run()` read the blocks of the last one.
+
+**The first blocks.** `phase_blocks()` looks at φ in all cells that the finest level
+would have on the whole grid, one row of blocks after the other. So a drop
+smaller than a cell of level 0 is found, and so is a jump from 0 to 1 between two
+cells.
+
+## The start pressure
+
+`Simulation.set_phase()` computes the pressure of the two fluids at rest
+([methods, section 18](../methods.md#18-two-phase-flow-conservative-phase-field)).
+On a refined grid it solves this system on the **uniform grid of the finest level**,
+as without refinement, and gives each cell of a coarser level the mean over
+its area. The pressure is zero on average at the interface, as on the uniform grid.
+The bubble without gravity and the layers under gravity start as quietly as on the
+uniform grid (test `test_the_start_is_as_quiet_as_on_the_uniform_grid`). The start takes as
+long as on the uniform grid: 0.6 s at a density ratio of 10 and 1.5 s at 1000 for 512 × 1024 cells
+at the finest level (4 CPU threads), nearly all of it for this system.
+
+## Errors that stop a run
+
+| Situation | When |
+|---|---|
+| φ is not 0 or 1 (to 0.01) in a coarser block (blocks behind a wall do not count) | at `set_phase()` |
+| the interface reaches the edge of the finest level (fixed boxes) | looked at every 32 level-0 steps |
+| 3D, `forcing="first_order"`, scalars, bodies, LES, HRR, sponge, drag, rotation, time averages, checkpoints | at the call or at the start of the run; the message names the input |
+
+## What it costs
+
+In the rising bubble with 64, 128 and 256 cells across it and `max_level=2` the blocks need 50, 30 and
+16 % of the cell updates of the uniform grid in case 1, and 57, 34 and 18 % in case 2
+([table](../examples/rising_bubble.md#small-cells-only-around-the-interface)).
+
+They start more kernels, which counts on a GPU: 25, 53 and 109 in one step of level 0 with
+`max_level` = 2, 3 and 4. That is 6.3 to 6.8 per step of the finest level, against 2 on the uniform
+grid.
+
+## Debugging tips
+
+- `solver._c.follow_report()` gives the number of looks and of changes, the seconds
+  in each part, and `light`: the light fluid that was given back so far, in cells of level 0.
+- A level can have no blocks at all, for instance level 0 in a small box. It can get
+  some later, and lose them again (test `test_a_level_gets_its_first_blocks_and_loses_them`).
+- One level first: `refine=[((0, 0), shape, 1)]` puts the whole domain on level 1 and
+  must give the regular solver to round-off (with BGK, or at τ ≥ 0.6, where Λ is not limited).
+- A sound wave at the start means that the pressure does not balance: in lattice units
+  `set_phase(phi, pressure)` takes both as functions of the position.

@@ -100,6 +100,7 @@ CUDA compiler.
    | `level_coupling.hpp` | `rebuild()`, `HaloFill`: coarse ↔ fine | [level_coupling.md](algorithms/level_coupling.md) |
    | `refined_follow.hpp`, `refined_rebuild.hpp`, `refined_store.hpp` | `follow()`: where the flow wants a level; new blocks during a run and what they are made from; kept memory | [refined_follow.md](algorithms/refined_follow.md) |
    | `refined_step.hpp` | `BlockStreamCollide`: `flow_cell()` on every block cell | [refined_step.md](algorithms/refined_step.md) |
+   | `refined_phase.hpp`, `refined_phase_follow.hpp` | two fluids, 2D: the interface on the finest level, one fluid in every coarser block; blocks that follow the interface | [refined_phase.md](algorithms/refined_phase.md) |
    | `refined_output.hpp` | `block_cell_values()`: ρ, u, C of a block cell | [refined_output.md](algorithms/refined_output.md) |
    | `refined_force.hpp` | `BlockMomentumExchange`: force and torque on a bounce-back wall, one level | [momentum_exchange.md](algorithms/momentum_exchange.md) |
    | `refined_ibm.hpp` | `RefinedIbm`: immersed bodies on one level (block lookup, `BlockIbmMoments`, force sums in level-0 units, placement checks) | [refined_ibm.md](algorithms/refined_ibm.md), [refined-ibm-guide.md](refined-ibm-guide.md) |
@@ -225,7 +226,7 @@ feature is used.
 | checkpoint and restart | `tests/test_checkpoint.cpp`, `tests/test_mpi.cpp` | `test_checkpoint.py` | |
 | MPI domain decomposition | `tests/test_mpi.cpp` | | `docs/mpi/`, guide [mpi-guide.md](mpi-guide.md) |
 | GPU / CPU performance | | `test_device_arrays.py` | `docs/gpu/`, guide [gpu-guide.md](gpu-guide.md) |
-| two-phase flow (phase field) | | `test_multiphase.py` | `examples/rayleigh_taylor.py`, `docs/multiphase/` |
+| two-phase flow (phase field) | | `test_multiphase.py`; refined grids: `test_refined_two_fluids.py` | `examples/rayleigh_taylor.py`, `examples/rising_bubble.py --follow`, `docs/multiphase/` |
 | convective outflow, moving walls (local density) | `tests/test_boundaries.cpp` | `test_outflow.py` | `docs/boundaries/` (`cylinder_outflow.py`, `reflection.py`, `moving_plates_drift.py`) |
 | post-processing | `tests/test_postprocess.cpp` | `test_postprocess.py` | `examples/statistics.py`, `examples/wake2d.py` |
 | exact coherent structures | | `test_ecs.py` | `examples/ecs_onset.py`, `examples/ecs_rbc_validation.py`, `examples/ecs_cylinder.py`, `examples/ecs_cylinder_orbit.py` |
@@ -237,18 +238,12 @@ feature is used.
   at a refinement interface).
 - **A new force:** add it to `Forcing::at()` in `forcing.hpp`; `flow_cell()` then applies it with
   the Guo scheme and every output includes it.
-- **Phase field on another grid** (e.g. a refined level): call `phase_cell()`
-  of `phase_field.hpp` with that grid's neighbour access, after a pass that
-  stores $\phi = \sum_i h_i$ (see `phase_step.hpp`). A refined grid also
-  needs: the non-equilibrium parts of $h$ and $g$ rescaled between levels (as
-  for $f$, with the relaxation rate of each level); the lattice mobility
-  scaled like the viscosity, $M_{lat} = M\,\Delta t/\Delta x^2$ (twice the
-  coarse value on the next finer level with $\Delta t \propto \Delta x$), and
-  $W$ either kept in physical units (more cells on fine levels) or in cells
-  (then the interface sharpens across a level interface, which must stay away
-  from it); $\phi$ (and $p^*$)
-  interpolated into the ghost cells before the gradient pass, since
-  $\nabla\phi$ and $\nabla^2\phi$ read one neighbour beyond the step stencil.
+- **Phase field on another grid:** call `phase_cell()` of `phase_field.hpp` with
+  that grid's neighbour access, after a pass that stores $\phi = \sum_i h_i$ (see
+  `phase_step.hpp`). `refined_phase.hpp` does so on the finest level of a refined
+  grid. An interface that crosses the edge of a level is not possible there: it
+  would also need $h$ rescaled between the levels and an interface width that is the
+  same length on both.
 - **A new lattice:** add a struct to `stencils.hpp` (the `static_assert`
   checks it), add it to the lattice loops in `CMakeLists.txt` (they generate the
   kernel units from `src/*_instance.cpp.in` and `src/*_advance.cpp.in`) and to the dispatch in

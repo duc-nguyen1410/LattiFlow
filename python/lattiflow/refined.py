@@ -40,11 +40,13 @@ def _no_stress(stress):
         raise NotImplementedError("stress= is not available on a refined grid yet")
 
 
-def _setup(state: bool = False):
+def _setup(state: bool = False, replaces: bool = False):
     """A RefinedSolver method that sets the run up: see RefinedSolver._call."""
     def wrap(method):
         @_functools.wraps(method)
         def call(self, *args, **kwargs):
+            if replaces:  # of two calls only the last one counts
+                self._log = [e for e in self._log if e[1] is not method]
             return self._call(method, args, kwargs, state)
         return call
     return wrap
@@ -673,15 +675,18 @@ class RefinedSolver:
         self._geometry_fn = fn
         if self._refine is not None:  # for _regrid
             self._refine, self._geometry = refine, geometry
+        if self._follow and self._c.has_phase_field:  # then set_phase() chooses the blocks
+            self._c.follow(*self._follow, keep)
         self._replay(state=True)  # with refine= in the constructor: the initial values given
-        if self._follow:
+        if self._follow and not self._c.has_phase_field:
             self._c.follow(*self._follow, keep)
             for _ in range(self._follow[3]):  # finer blocks where the initial flow needs them
                 if not self._c.follow_start():
                     break
                 self._replay(state=True)
 
-    def follow(self, vorticity: float, velocity: float, max_level: int = 2, every: int = 32) -> None:
+    def follow(self, vorticity: float | None = None, velocity: float | None = None,
+               max_level: int = 2, every: int = 32) -> None:
         """Let the refinement follow the flow. Every ``every`` level-0
         steps the blocks are made anew: level ``m`` is put where the velocity
         changes by more than ``vorticity * velocity`` across a cell of level
@@ -706,6 +711,13 @@ class RefinedSolver:
         the finest level that may be used (each one halves the cell size), and
         ``every`` the number of level-0 steps from one time to the next.
 
+        With two fluids (:meth:`add_phase_field`, 2D) the finest level,
+        ``max_level``, lies around the interface instead: 12 of its cells
+        beyond those with 0.01 < phi < 0.99, and further by the way that the
+        flow goes until the next time. ``vorticity`` and ``velocity`` have no
+        effect then, and giving them is an error at the start of the run:
+        ``s.follow(max_level=3)``. With one fluid both are needed.
+
         Give it before the first step, with ``refine=`` in the constructor
         (``refine=[]`` for no fixed boxes). Velocities, walls, inlets, outlets,
         free-slip and periodic sides and bodies at rest work with it, with
@@ -716,7 +728,7 @@ class RefinedSolver:
             raise RuntimeError("follow() needs refine= in the constructor: a list of boxes that "
                                "stay refined, or refine=[]")
         self._regrid("follow()")
-        self._follow = (float(vorticity), float(velocity), int(every), int(max_level))
+        self._follow = (float(vorticity or 0), float(velocity or 0), int(every), int(max_level))
 
     def _ids_function(self, ids):
         """An id array on the level-0 grid as a function of points."""
@@ -990,10 +1002,12 @@ class RefinedSolver:
         return self._c.velocity(level).reshape((self.dim,) + shape)
 
     def pressure(self, level: int | None = None) -> _np.ndarray:
-        """Pressure ``rho / 3`` on the uniform grid of ``level`` (default: the
-        finest), as :meth:`Solver.pressure` for one phase: :meth:`density`
-        times the squared speed of sound."""
-        return self.density(level) / 3.0
+        """Pressure on the uniform grid of ``level`` (default: the finest), as
+        :meth:`Solver.pressure`: for one phase ``rho / 3``, :meth:`density`
+        times the squared speed of sound; for two fluids the hydrodynamic
+        pressure (0 on boundary cells)."""
+        level, shape = self._grid(level)
+        return self._c.pressure(level).reshape(shape)
 
     def level_map(self, level: int | None = None) -> _np.ndarray:
         """Refinement level covering each cell of the uniform grid of ``level``."""
@@ -1058,6 +1072,58 @@ class RefinedSolver:
         """Fluid mass in level-0 cell volumes."""
         self._ready()
         return self._c.total_mass()
+
+    # ---- two fluids (phase field, as in Solver) ------------------------------
+    @_setup()
+    def add_phase_field(self, rho_light: float, rho_heavy: float, nu_light: float,
+                        nu_heavy: float, sigma: float, width: float = 4.0,
+                        mobility: float = 0.02) -> None:
+        """Two immiscible fluids tracked by a phase field ``phi``, as
+        :meth:`Solver.add_phase_field` (2D). The interface must lie inside the
+        finest level, about 16 of its cells away from the edge of that level;
+        every block of a coarser level holds one fluid.
+
+        rho_light, rho_heavy: densities, the same numbers on every level;
+        width: interface width W in cells of the finest level (3 - 5). The
+        other parameters are in level-0 lattice units, as the viscosity on the
+        whole refined grid: for the fluids of a uniform grid with the cells of
+        level M, divide its ``nu_light``, ``nu_heavy``, ``sigma`` and
+        ``mobility`` by 2^M and multiply its gravity by 2^M.
+
+        Then :meth:`set_phase`. :meth:`density`, :meth:`velocity`,
+        :meth:`pressure`, :attr:`gravity` and :attr:`body_force` as for
+        :class:`Solver`. The volume of each fluid stays the same: every 8
+        level-0 steps the little that went through the edge of the finest
+        level is given back at the interface (docs/algorithms/refined_phase.md).
+        Works with walls (also moving) and periodic sides; :meth:`run` raises
+        an error that names what does not work with it: scalars, bodies other
+        than staircase walls, porous zones, inlets with a profile, pressure,
+        outflow and slip boundaries, LES, sponge layers, forces per cell and
+        the collision "hrr"."""
+        self._c.add_phase_field(float(rho_light), float(rho_heavy), float(nu_light),
+                                float(nu_heavy), float(sigma), float(width), float(mobility))
+
+    has_phase_field = property(lambda self: self._c.has_phase_field,
+                               doc="True after :meth:`add_phase_field`.")
+
+    @_setup(state=True, replaces=True)
+    def set_phase(self, phi, pressure=None) -> None:
+        """Set the order parameter ``phi`` (0 light, 1 heavy) and start at rest
+        with the pressure ``pressure`` (None: 0), as :meth:`Solver.set_phase`.
+        Both are functions ``f(x, y)`` of the cell centres in level-0 units,
+        evaluated on every level (an array on the level-0 grid would be too
+        coarse for the interface). It is an error if the interface reaches a
+        block of a coarser level."""
+        if not callable(phi) or not (pressure is None or callable(pressure)):
+            raise TypeError("on a refined grid phi and pressure are functions f(x, y) of the cell "
+                            "centres (level-0 units), evaluated on every level")
+        self._c.set_phase(self._field(phi, "phi"), self._field(pressure, "the pressure"))
+
+    def phase(self, level: int | None = None) -> _np.ndarray:
+        """Order parameter ``phi`` on the uniform grid of ``level`` (default: the
+        finest; 0 on boundary cells)."""
+        level, shape = self._grid(level)
+        return self._c.phase(level).reshape(shape)
 
     # ---- scalars and buoyancy (as in Solver) --------------------------------
     @_setup()
@@ -1169,6 +1235,8 @@ class RefinedSolver:
             dim = self.dim
 
             def fn(x, y, z):
+                if not x.size:  # a level without blocks
+                    return x
                 v = values(x, y) if dim == 2 else values(x, y, z)
                 v = _np.broadcast_to(_np.asarray(v, dtype=_np.float64), x.shape)
                 return _np.ascontiguousarray(v).ravel()
