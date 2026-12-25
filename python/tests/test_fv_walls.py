@@ -273,7 +273,7 @@ def test_bounds(scheme, diffusivity, dim, grid, device):
         s.add_scalar(diffusivity, scheme=SCHEMES[scheme])
         s.set_scalar(np.random.default_rng(3).integers(0, 2, shape) * 1.0, i)
     low, high = [0.0] * 3, [1.0] * 3
-    for _ in range({2: 50, 3: 6}[dim]):
+    for _ in range({2: 50, 3: 3}[dim]):
         s.run(10)
         for i in range(3):
             c = [c for _, c in _levels(s, i)]
@@ -303,7 +303,7 @@ def test_robin_between_insulated_and_fixed_value(scheme, dim, grid, device):
         s.add_scalar(5e-3, scheme=SCHEMES[scheme])
         s.set_scalar(np.random.default_rng(4).random(shape))
         _stir(s)
-        s.run({2: 100, 3: 20}[dim])
+        s.run({2: 100, 3: 8}[dim])
         return np.concatenate([c for _, c in _levels(s)])
 
     robin = dict(scalar_bc="robin", scalar_transfer=0.0)

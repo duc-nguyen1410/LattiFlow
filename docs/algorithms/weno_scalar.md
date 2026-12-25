@@ -152,7 +152,9 @@ hold the rules, for both solvers. $C$ is the value of the cell beside the face.
   $$ q = h\,\frac{(2D + J^+)\,C_\infty - (2D + J^-)\,C}{h + 2D + J^+}, \qquad
      \text{at a wall } q = K\,(C_\infty - C), \quad \frac1K = \frac1h + \frac1{2D} . $$
 
-  $h = 0$ is an insulated wall, a very large $h$ holds $C_w = C_\infty$.
+  $h = 0$ is an insulated wall, a very large $h$ holds $C_w = C_\infty$. The ghost values follow from this $q$ as
+  for a given flux, but with the schemes that keep the [bounds](#bounds) none lies beyond $C_\infty$
+  (as none lies beyond a fixed value). That changes something only for $h > 2D$.
 - Neither makes the window of flow steps (below) shorter: $q$ does not depend on $C$, and $K < 2D$, the
   coefficient of a face with a fixed value, however large $h$ is.
 
@@ -253,7 +255,8 @@ $m \cdot 4dD \le 1$ keeps a margin. `add_scalar` refuses $D > 1/(4d)$.
 `"fv"`, `"fv-minmod"` and `"fv-upwind1"` make no new maximum or minimum: a scalar that starts in
 $[0, 1]$, with walls and inlets in $[0, 1]$ and no source, stays there up to round-off. $C_f$ lies
 between $c$ and $d$, and $|C_f - c| \le 0.663\,|p|$ for the limiter of van Albada (0.5 for minmod).
-Behind a wall with a fixed value $b = C_w$, so that this holds for the distance of $c$ to $C_w$. (With the
+Behind a wall with a fixed value $b = C_w$, so that this holds for the distance of $c$ to $C_w$; with exchange
+$b$ lies between $c$ and $C_\infty$. (With the
 mirrored value $2C_w - c$ the slope is twice as large, 1.663 below becomes 2.33, and one stage of a cell that
 gives half of its mass away from the wall can leave $[0, 1]$ by 0.06.) One
 stage is then an average of the values around the cell, with the weight
@@ -277,7 +280,9 @@ are not bounded.
 
 A wall with a given flux adds $m q$ to the average, whatever the values are, so that they can leave the
 bounds, but only to one side: $q > 0$ makes no value smaller than the smallest, $q < 0$ none larger than the
-largest.
+largest. New maxima at a wall that heats the fluid are therefore right, not an error. At an inlet or an
+outlet the two rules set all that crosses the face, and the stream does not carry the value of its cell there: with
+a flux $q$ the fluid comes in with the value $q/J_w$, which can lie anywhere.
 
 ### A fixed window, and the state between two runs
 
