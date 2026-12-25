@@ -42,6 +42,19 @@ using Src = std::conditional_t<Sources, BlockSources<Real, typename SolverT<Exec
                                           const SolverT<Exec>::Weno::Source&, double,            \
                                           const SolverT<Exec>::TableView&);                      \
   template void SolverT<Exec>::Weno::finish(int, const SolverT<Exec>::TableView&);
+// two fluids: the collision model is chosen in the kernels
+#define LF_TWO_FLUIDS(Exec)                                                          \
+  template void SolverT<Exec>::add_phase_field(const PhaseField&);                   \
+  template void SolverT<Exec>::set_phase(const ScalarFn&, const ScalarFn&);          \
+  template std::vector<double> SolverT<Exec>::phase(int) const;                      \
+  template std::vector<double> SolverT<Exec>::pressure(int) const;                   \
+  template double SolverT<Exec>::light_fluid() const;                                \
+  template void SolverT<Exec>::advance_two_fluids(int);                              \
+  template void SolverT<Exec>::phase_values(int, int, const SolverT<Exec>::ValuesView&) const; \
+  template void SolverT<Exec>::find_interface(int, int);                             \
+  template void SolverT<Exec>::phase_transfer(const TransferPlan&,                   \
+                                              const std::vector<SolverT<Exec>::PhaseMoves>&, \
+                                              std::vector<SolverT<Exec>::Level>&);
 
 #if defined(KOKKOS_ENABLE_CUDA) || defined(KOKKOS_ENABLE_HIP) || defined(KOKKOS_ENABLE_SYCL)
 #define LF_EXEC Kokkos::DefaultExecutionSpace

@@ -7,6 +7,7 @@
 
 #include "lattiflow/detail/refined_impl.hpp"
 #include "lattiflow/detail/link_flux.hpp"
+#include "lattiflow/detail/refined_phase_follow.hpp"
 #include "lattiflow/detail/refined_weno_advance.hpp"
 
 namespace lattiflow::detail {

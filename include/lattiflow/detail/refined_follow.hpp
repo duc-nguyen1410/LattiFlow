@@ -89,8 +89,10 @@ template <class S, class Exec, class Real, int B>
 void RefinedKokkosSolver<S, Exec, Real, B>::follow(const FollowRule& r) {
   require_built("follow");
   can_change("follow");
-  if (!(r.vorticity > 0.0) || !(r.velocity > 0.0) || r.every < 1)
-    throw std::invalid_argument("lattiflow::RefinedSolver::follow: vorticity, velocity and every must be > 0");
+  if (!two_.on && (!(r.vorticity > 0.0) || !(r.velocity > 0.0)))
+    throw std::invalid_argument("lattiflow::RefinedSolver::follow: vorticity and velocity must be > 0");
+  if (r.every < 1 || !(r.margin > 0.0))
+    throw std::invalid_argument("lattiflow::RefinedSolver::follow: every and margin must be > 0");
   if (r.max_level < 1 || r.max_level >= kMaxLevels)
     throw std::invalid_argument("lattiflow::RefinedSolver::follow: max_level must be 1.." +
                                 std::to_string(kMaxLevels - 1));
@@ -133,6 +135,10 @@ std::vector<RefineBox> RefinedKokkosSolver<S, Exec, Real, B>::find_boxes() {
     for (int L = 0, first = 0; L < num_levels(); first += levels_[L++].nblocks) {
       const Level& l = levels_[L];
       if (l.nblocks == 0) continue;
+      if (two_.on) {  // refined_phase_follow.hpp
+        find_interface(L, first);
+        continue;
+      }
       const double h = std::ldexp(1.0, -L);
       Find find{l.old, l.flags, l.nbr, follow_.box, first, r.max_level, {}, Real(r.every / h), Real(1.0 / h)};
       for (int m = 1; m <= r.max_level; ++m)  // change per cell of level m - 1, as change per cell of level L
@@ -204,16 +210,18 @@ bool RefinedKokkosSolver<S, Exec, Real, B>::follow_start() {
   return changed;
 }
 
-// advance() with new blocks after the steps `every`, 2 `every`, ... of the run.
+// advance() with new blocks after the steps `every`, 2 `every`, ... of the run; with two fluids at
+// the start of the next step (not twice at one time: set_at_).
 template <class S, class Exec, class Real, int B>
 void RefinedKokkosSolver<S, Exec, Real, B>::advance_following(int steps) {
   can_change("follow");
   const int every = follow_.rule.every;
   while (steps > 0) {
+    if (two_.on && time_step_ % every == 0 && time_step_ > set_at_) follow_flow();
     const int k = std::min(steps, every - int(time_step_ % every));
     advance(k);
     steps -= k;
-    if (time_step_ % every == 0) follow_flow();
+    if (!two_.on && time_step_ % every == 0) follow_flow();
   }
 }
 

@@ -99,7 +99,7 @@ set(LATTIFLOW_STEP_rotation
 set(LATTIFLOW_STEP_halos "LF_HALOS(LF_EXEC, true)\nLF_HALOS(LF_EXEC, false)")
 set(LATTIFLOW_STEP_moments_sources "LF_MOMENTS(LF_EXEC, true)")
 set(LATTIFLOW_STEP_moments "LF_MOMENTS(LF_EXEC, false)")
-set(LATTIFLOW_STEP_fv "LF_FV(LF_EXEC)")  # finite-volume scalars
+set(LATTIFLOW_STEP_fv "LF_FV(LF_EXEC)\nLF_TWO_FLUIDS(LF_EXEC)")  # finite-volume scalars; two fluids
 set(LATTIFLOW_STEP_phase "LF_PHASE(LF_EXEC)")
 set(LATTIFLOW_STEPS_refined scalars_sources scalars sources general plain halos moments_sources moments fv)
 set(LATTIFLOW_STEPS_uniform scalars_sources scalars sources general plain phase rotation)

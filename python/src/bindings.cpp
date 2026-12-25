@@ -1211,9 +1211,10 @@ NB_MODULE(_core, m) {
           },
           "boxes"_a, "always"_a = false)
       .def("follow",
-           [](PyRefined& p, double vorticity, double velocity, int every, int max_level) {
-             p.s().follow({vorticity, velocity, every, max_level});
-           })
+           [](PyRefined& p, double vorticity, double velocity, int every, int max_level, double margin) {
+             p.s().follow({vorticity, velocity, every, max_level, margin});
+           },
+           "vorticity"_a, "velocity"_a, "every"_a, "max_level"_a, "margin"_a = 12.0)
       .def("follow_start", [](PyRefined& p) { return p.s().follow_start(); })
       .def("follow_report",
            [](const PyRefined& p) {
@@ -1228,6 +1229,18 @@ NB_MODULE(_core, m) {
              d["transfer"] = r.transfer;
              return d;
            })
+      // two fluids; phi and pressure: functions of (x, y, z) arrays, pressure or None for p = 0
+      .def("add_phase_field",
+           [](PyRefined& p, double rho_l, double rho_h, double nu_l, double nu_h, double sigma,
+              double width, double mobility) {
+             p.s().add_phase_field({rho_l, rho_h, nu_l, nu_h, sigma, width, mobility});
+           })
+      .def_prop_ro("has_phase_field", [](const PyRefined& p) { return p.s().has_phase_field(); })
+      .def("set_phase", [](PyRefined& p, nb::object phi, nb::object pressure) {
+             p.s().set_phase(refined_field(p.s(), phi), refined_field(p.s(), pressure));
+           }, "phi"_a, "pressure"_a.none())
+      .def("phase", [](const PyRefined& p, int level) { return to_numpy(p.s().phase(level)); })
+      .def("pressure", [](const PyRefined& p, int level) { return to_numpy(p.s().pressure(level)); })
       .def("set_uniform",
            [](PyRefined& p, double rho, double ux, double uy, double uz) {
              p.s().set_uniform(rho, ux, uy, uz);

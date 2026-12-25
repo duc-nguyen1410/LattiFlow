@@ -287,6 +287,23 @@ class RefinedSolver {
   void set_brinkman(const std::vector<double>& alpha);
   virtual std::vector<double> brinkman(int level) const = 0;  // zeros if never set
 
+  // ---- two fluids (phase field, docs/algorithms/refined_phase.md), 2D ------
+  // Solver::add_phase_field() with the width W in cells of the finest level (3 to 5) and the other
+  // parameters in level-0 lattice units. The interface must lie inside the finest level, some cells
+  // away from its edge: every block of a coarser level holds one fluid, so phi is 0 or 1 there.
+  // run() keeps the volume of each fluid: every 8 steps it gives what went through the edge of the
+  // finest level back at the interface. A second call sets new parameters and keeps the state.
+  // run() refuses what Solver refuses with two fluids.
+  virtual void add_phase_field(const PhaseField& p) = 0;
+  virtual bool has_phase_field() const = 0;
+  // Start at rest with phi (0 light, 1 heavy) and the pressure given at the cell centres of every
+  // level (an empty function: 0), after build(). std::invalid_argument if a block of a coarser
+  // level holds both fluids (phi more than 0.01 away from 0 or 1).
+  virtual void set_phase(const ScalarFn& phi, const ScalarFn& pressure = {}) = 0;
+  // phi and the pressure (without a phase field rho / 3), resampled like density().
+  virtual std::vector<double> phase(int level) const = 0;
+  virtual std::vector<double> pressure(int level) const = 0;
+
   // ---- zero-copy views, one level at a time (for CuPy / PyTorch) ----------
   // device_populations(level, field): the stored populations of every block
   // of `level`, flow (field -1) or scalar `field`, halo cells included:
@@ -443,10 +460,14 @@ class RefinedSolver {
   // the first call stay or become finer. For what rebuild() can do. Give build() the blocks at
   // the bodies on max_level, and those at an outlet PressureExtrapolated, Outflow or
   // ZeroGradient: a change of the level there sends sound through the whole flow.
+  // With two fluids (add_phase_field) the finest level lies around the interface instead, `margin` of
+  // its cells beyond the cells with 0.01 < phi < 0.99 and the way of the flow until the next look;
+  // set_phase() makes the first blocks. vorticity and velocity are not used then.
   struct FollowRule {
     double vorticity = 0.0, velocity = 0.0;
     int every = 0;
     int max_level = 1;
+    double margin = 12.0;
   };
   virtual void follow(const FollowRule& rule) = 0;
   // Before the first step: blocks for the flow set at the start. True if they changed; then its
