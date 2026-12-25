@@ -108,7 +108,8 @@ round-off (`tests/test_collision_pairs.cpp`). The two second-order parts are one
 because $s^{eq} - \tfrac12 F^s = w_i \left(A + 9\, (\mathbf c_i \cdot \mathbf u)(\mathbf c_i \cdot \mathbf a)\right)$ with
 $A = 2\rho - 3\rho\, \mathbf u^2 + 3\, \mathbf u \cdot \mathbf F$ and $\mathbf a = \rho \mathbf u - \mathbf F$, and only
 $c_{i\alpha} \in \{-1, 0, 1\}$ is left in the scalar products. The stress $\Pi$ of the eddy viscosity
-needs only $s - s^{eq} + \tfrac12 F^s$, because the odd parts cancel in it.
+needs only $s - s^{eq} + \tfrac12 F^s$, because the odd parts cancel in it. With
+`forcing="first_order"` $F^s = 0$.
 
 ## HRR: `HrrModel<Real>` / `HrrCell<Real>` (`hrr.hpp`)
 
