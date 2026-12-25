@@ -1,8 +1,8 @@
 """A small, independent NumPy implementation of the two-phase step of
 docs/multiphase-guide.md (conservative Allen-Cahn + velocity-based flow).
 
-Used by check_formulas.py to compare Lattiflow with the guide. Nothing here
-calls Lattiflow. It follows the order of operations of
+Used by check_formulas.py to compare LattiFlow with the guide. Nothing here
+calls LattiFlow. It follows the order of operations of
 include/lattiflow/detail/phase_step.hpp (PhaseSum, PhaseStreamCollide) and
 phase_field.hpp (phase_cell), BGK collision for both distributions, stationary
 walls only.

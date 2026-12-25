@@ -44,7 +44,8 @@ Done items are struck through; the next steps of each line follow them.
 9. Collision and parallelism: ~~TRT, MRT (D2Q9, D3Q19), Smagorinsky LES~~
    (done; also on refined grids) · ~~MPI~~ (done; uniform `Solver` only, slabs
    in x) · ~~HRR collision~~ (done; uniform and refined solvers, not MPI) · next: cumulant
-   collision · MPI is paused until a contributor needs it for large runs ([MPI guide](../mpi-guide.md))
+   collision · MPI is paused until a contributor needs it for large runs: the work goes into laptops, workstations
+   and single nodes ([MPI guide](../mpi-guide.md))
 10. Adjoint and optimization: ~~discrete adjoint of the uniform `Solver`
    (BGK / TRT, walls, inlets, outlets, Brinkman design field), steady
    gradients of drag, pressure drop, dissipation, flow rate and profile

@@ -1,4 +1,4 @@
-"""Worked unit conversion of docs/lbm-guide.md §6 (no Lattiflow needed).
+"""Worked unit conversion of docs/lbm-guide.md §6 (no LattiFlow needed).
 
     python docs/lbm/units.py
 

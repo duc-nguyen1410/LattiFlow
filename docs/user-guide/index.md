@@ -3,7 +3,7 @@
 Start with [Equations and their terms](equations.md): every term of the equations
 (forces, buoyancy, rotation, drag, sources, backgrounds, sponges), the boundary
 conditions, and the call that adds each. [Features at a glance](features.md) lists
-what Lattiflow does in one page.
+what LattiFlow does in one page.
 
 ## Usage by feature
 

@@ -140,7 +140,7 @@ else:
 
     fig, (left, right) = plt.subplots(1, 2, figsize=(9, 3.6), layout="constrained")
     unit = mass * omega * U
-    left.plot(t / period, np.array(force) / unit, color="#0072B2", label="force, Lattiflow")
+    left.plot(t / period, np.array(force) / unit, color="#0072B2", label="force, LattiFlow")
     left.plot(t / period, parts @ [stokes.real, -stokes.imag] / unit, "--", color="#D55E00",
               label="force, Stokes (periodic state)")
     left.plot(t / period, np.sin(omega * t), color="0.6", lw=1, label="velocity / U")

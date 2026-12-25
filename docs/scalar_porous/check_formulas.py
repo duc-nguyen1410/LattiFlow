@@ -1,10 +1,10 @@
-"""Code against formula: one time step of Lattiflow vs NumPy.
+"""Code against formula: one time step of LattiFlow vs NumPy.
 
     python docs/scalar_porous/check_formulas.py
 
 Every formula of the guide (docs/scalar-porous-guide.md) is coded here again
-in NumPy, independently of Lattiflow, and one time step from random
-populations is compared with Lattiflow's step (CPU, double precision):
+in NumPy, independently of LattiFlow, and one time step from random
+populations is compared with LattiFlow's step (CPU, double precision):
 
   1. scalar  : D2Q5 and D3Q7 streaming, equilibrium h_eq = w C (1 + c.(rho u)/cs2),
                BGK relaxation with tau_s = D / cs2 + 1/2, two scalars at once;
@@ -22,7 +22,7 @@ import lattiflow as lf
 rng = np.random.default_rng(7)
 
 
-# ---- velocity sets, in Lattiflow's order (include/lattiflow/detail/stencils.hpp)
+# ---- velocity sets, in LattiFlow's order (include/lattiflow/detail/stencils.hpp)
 def d2q9():
     c = np.array([[0, 0], [1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, 1], [-1, -1], [1, -1]])
     w = np.array([4 / 9] + [1 / 9] * 4 + [1 / 36] * 4)
@@ -152,7 +152,7 @@ def random_state(shape, c, w, cs, ws, nscalars, amp=0.02):
 
 def check(title, shape, lattice, cs_set, tau, diffs, setup=None, gravity=None, body=None,
           porous=None, layout_walls=False):
-    """Run one step in Lattiflow and in NumPy; print the largest differences."""
+    """Run one step in LattiFlow and in NumPy; print the largest differences."""
     dim = len(shape)
     c, w = d2q9() if dim == 2 else d3q19()
     cs, ws, cs2 = cs_set
@@ -234,7 +234,7 @@ def velocity_post(sim, c, Fb, pz, ids, tau):
 
 if __name__ == "__main__":
     diffs = []
-    print("max |Lattiflow - formula| after one step (fluid and porous cells):")
+    print("max |LattiFlow - formula| after one step (fluid and porous cells):")
     check("D2Q5 scalars, periodic, body force", (12, 10), "D2Q9", d2q5(), 0.8, diffs, body=(1e-4, -2e-4))
     check("D3Q7 scalars, periodic, body force", (6, 5, 4), "D3Q19", d3q7(), 0.7, diffs, body=(1e-4, 0, 2e-4))
     check("D2Q5 walls: value / zero flux / outflow", (12, 10), "D2Q9", d2q5(), 0.9, diffs,

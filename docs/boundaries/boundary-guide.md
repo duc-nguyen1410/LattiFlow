@@ -1,6 +1,6 @@
 # Boundary catalogue: slip walls, inlet profiles, outlets and scalar fluxes
 
-This guide covers the boundary types added to Lattiflow after the basic
+This guide covers the boundary types added to LattiFlow after the basic
 walls, inlets and outlets:
 
 | Python kind | C++ | What it imposes |
@@ -46,7 +46,7 @@ summary: [methods §6](../methods.md#6-boundary-conditions).
 
 ## 1. Where boundary populations come from
 
-Lattiflow streams by *pulling*: a fluid cell $\mathbf{x}$ takes
+LattiFlow streams by *pulling*: a fluid cell $\mathbf{x}$ takes
 $f_i(\mathbf{x}, t+1) = f^*_i(\mathbf{x} - \mathbf{c}_i, t)$ from its
 neighbour, where $f^*$ is the post-collision value. When
 $\mathbf{x} - \mathbf{c}_i$ is a boundary cell (ids 1–127) that population

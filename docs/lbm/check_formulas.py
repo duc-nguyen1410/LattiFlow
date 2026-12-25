@@ -1,4 +1,4 @@
-"""Lattiflow vs the formulas of docs/lbm-guide.md, to round-off.
+"""LattiFlow vs the formulas of docs/lbm-guide.md, to round-off.
 
     python docs/lbm/check_formulas.py
 
@@ -12,7 +12,7 @@ For D2Q9, D3Q19 and D3Q27 (CPU, double precision):
 3. Moments of the Guo term (§7): sum F_i = 0, sum c F_i = F,
    sum c c F_i = u F + F u.
 4. Time step (§4): a random periodic field with a body force, 1 and 20 steps
-   of Lattiflow against stream() + collide() of lbm_numpy.py.
+   of LattiFlow against stream() + collide() of lbm_numpy.py.
 5. Output velocity (§4.4): velocity() = (sum_i c_i f*_i - F/2) / rho of the
    stored post-collision populations.
 6. Uniform force in a periodic box (§7.4): u after n steps = u0 + n F / rho

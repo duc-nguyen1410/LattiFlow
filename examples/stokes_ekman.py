@@ -12,7 +12,7 @@ Lengths are in H, velocities in U = tau / (rho sqrt(nu f)), the speed that
 this wind gives the surface of a deep layer, and times in H / U. The inputs
 are the Reynolds number Re = U H / nu, the Ekman number E = nu / (f H^2), the
 drift at the surface U_s / U and the wavenumber k H. For the velocity u that
-Lattiflow solves, the Lagrangian mean u = u_E + u_s, the equations are
+LattiFlow solves, the Lagrangian mean u = u_E + u_s, the equations are
 
     du/dt + u.grad u = -grad p - f_eff x u + nu lap u - nu d2u_s/dz2,    div u = 0
     f_eff = (0, -du_s/dz, f)
@@ -116,7 +116,7 @@ else:
         line = exact(fine, U0)
         for ax, part in zip(axes, (np.real, np.imag)):
             ax.plot(part(line), fine, color=colour, label=f"exact, {name}")
-            ax.plot(part(W), z, "o", color=colour, mfc="none", ms=4, label=f"Lattiflow, {name}")
+            ax.plot(part(W), z, "o", color=colour, mfc="none", ms=4, label=f"LattiFlow, {name}")
         axes[2].plot(line.real, line.imag, color=colour)
         axes[2].plot(W.real, W.imag, "o", color=colour, mfc="none", ms=4)
     axes[0].plot(drift(fine)[0], fine, "k:", label="Stokes drift $u_s$")

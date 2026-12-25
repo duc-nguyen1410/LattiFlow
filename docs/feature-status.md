@@ -1,10 +1,10 @@
 # Feature status
 
-This page says which features of Lattiflow are stable, which are experimental
+This page says which features of LattiFlow are stable, which are experimental
 and what is not included, in the version of the documentation you are reading.
 
 - **Stable**: a test in the repository checks the feature against a number: an
-  exact solution, a published value, or another configuration of Lattiflow.
+  exact solution, a published value, or another configuration of LattiFlow.
   The test file is named in each row.
 - **Experimental**: the feature runs, but it has no such test, or the test
   covers too little, or an open issue affects it. Results and interface may

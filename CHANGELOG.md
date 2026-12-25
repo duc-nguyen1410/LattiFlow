@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to Lattiflow are listed here. The format follows
+All notable changes to LattiFlow are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [semantic versioning](https://semver.org/). The first release is 0.1.0.
 
@@ -46,7 +46,7 @@ All notable changes to Lattiflow are listed here. The format follows
   The results agree to round-off, on the CPU too.
 - Speed of D3Q19 on the CPU against 0.3.1 (16³ cells, one thread): periodic runs in double precision take 2 to
   12 % less time per step. Runs with walls can take up to 6 % more (known issue 34).
-- MPI is paused: the code stays, but Lattiflow is now built and tested with OpenMP and CUDA only. The last
+- MPI is paused: the code stays, but LattiFlow is now built and tested with OpenMP and CUDA only. The last
   version tested with MPI is 0.3.1. Contributors who need runs on many nodes are welcome to continue it
   ([MPI guide](docs/mpi-guide.md)).
 
@@ -622,7 +622,7 @@ All notable changes to Lattiflow are listed here. The format follows
   it. Guide: [docs/user-guide/running.md](docs/user-guide/running.md).
 - Examples: a progress line about every two seconds while a script runs (step, speed in MLUPS, time
   passed, time left), from the helper `examples/progress.py`.
-- Continuous integration: the workflow `ci.yml` builds Lattiflow without a GPU on every push to
+- Continuous integration: the workflow `ci.yml` builds LattiFlow without a GPU on every push to
   `development` and `main` and on every pull request to them, and runs the short C++ tests, the
   Python tests and, in a second job with MPI, the MPI tests. It has no GPU job.
 - CTest label `long` on the five long C++ suites (`refined`, `refined_3d`, `refined_ibm`, `geometry`,
@@ -664,7 +664,7 @@ All notable changes to Lattiflow are listed here. The format follows
   `adjoint.Objective` with two velocity targets, forces on two boundaries or two boundary fluxes.
 - Examples: `examples/convection.py` is split into `examples/rayleigh_benard.py` and
   `examples/salt_fingers.py`, each with its own picture.
-- Documentation: the readme is now a short overview (what Lattiflow does, installation, a first
+- Documentation: the readme is now a short overview (what LattiFlow does, installation, a first
   simulation, links). Its sections moved to the documentation site without loss: installation, quick
   start, MPI, validation and performance hold their text themselves instead of including the readme;
   new pages "Features at a glance", usage pages per feature (scalars, bodies, porous media, two-phase

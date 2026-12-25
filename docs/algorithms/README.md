@@ -1,4 +1,4 @@
-# Lattiflow algorithms, file by file
+# LattiFlow algorithms, file by file
 
 These pages explain the source code one file at a time: what each function
 computes, the formula, its arguments, and what to check when it goes wrong.

@@ -236,7 +236,7 @@ $e^{-\sigma t}$ in every cell (§4).
 
 The sponge force depends on the velocity, and in the forcing scheme of the
 lattice Boltzmann method the velocity contains half the force,
-$\rho\mathbf{u} = \sum_i \mathbf{c}_i f_i + \mathbf{F}/2$. Lattiflow solves
+$\rho\mathbf{u} = \sum_i \mathbf{c}_i f_i + \mathbf{F}/2$. LattiFlow solves
 the two relations together in every cell instead of using the velocity of
 the previous step:
 
@@ -601,7 +601,7 @@ sim.set_stokes_drift(lambda z: (Us * np.exp(2 * k * (z - Lz)), 0.0))   # (u_s, v
 
 The drift is steady and horizontal,
 $\mathbf{u}_s = (u_s(z), v_s(z), 0)$, with $z$ the last axis (the vertical),
-in a 3D simulation. The velocity that Lattiflow solves, takes in
+in a 3D simulation. The velocity that LattiFlow solves, takes in
 `set_velocity` and returns in `velocity()` is the Lagrangian mean
 $\mathbf{u} = \mathbf{u}_E + \mathbf{u}_s$. With constant viscosity the
 Craik-Leibovich equations for it are
@@ -623,7 +623,7 @@ drift; their equations do not change.
 - **The profile** is a function of the height `z` (a NumPy array, in the
   coordinates of the box) that returns the pair `(u_s, v_s)`, each an array
   like `z` or one number. `None` removes the drift.
-- **Derivatives.** Lattiflow takes them with centred differences on the cell
+- **Derivatives.** LattiFlow takes them with centred differences on the cell
   size $\Delta x$: at a cell centre
   $u_s' = [u_s(z + \Delta x/2) - u_s(z - \Delta x/2)]/\Delta x$ and
   $u_s'' = [u_s(z + \Delta x) - 2u_s(z) + u_s(z - \Delta x)]/\Delta x^2$, and
@@ -697,7 +697,7 @@ without and with the drift and compares both with the exact profiles:
 ![Wind-driven layer without and with the Stokes drift](stokes_ekman.png)
 
 *Eulerian mean current of the wind-driven layer at Ekman number 1/18, 32 cells
-over the depth: lines exact, circles Lattiflow. Largest error
+over the depth: lines exact, circles LattiFlow. Largest error
 4.0·10⁻⁴ of the largest speed without the drift and 7.9·10⁻⁴ with it.*
 
 **Deep water: a sponge layer in place of the bottom.** The same wind and waves
@@ -835,7 +835,7 @@ $u_E = U' z$, $U' = \tau/(\rho\nu)$, and rolls along the wind grow when
 $R = U' S d^4/\nu^2$ is large enough: the linear equations give
 $R_c = 669.01$ for the wavenumber of the box, $l d = 2.094$ (669.07 with the
 fit that the script uses for both). The table shows
-where the growth rate of weak rolls in Lattiflow passes through zero (TRT,
+where the growth rate of weak rolls in LattiFlow passes through zero (TRT,
 double precision), and the growth rate at $R = 1000$.
 
 | Cells over the depth | Lattice velocity of the largest speed | $R_c$ | Difference | Growth rate at $R = 1000$, in $\nu/d^2$ (linear equations: 2.4897) |
@@ -847,16 +847,16 @@ double precision), and the growth rate at $R = 1000$.
 
 At larger $R$ the rolls grow until they are steady. The reference is a
 solution of the same equations with the spectral code Dedalus, which is the same
-to 5 digits in the surface current on two grids. Lattiflow with 32 cells and the
+to 5 digits in the surface current on two grids. LattiFlow with 32 cells and the
 lattice velocity 0.05:
 
-| $R$ | Mean surface current, in $U' d$: Lattiflow, Dedalus | Largest upwelling, in $\nu/d$ | Largest downwelling, in $\nu/d$ |
+| $R$ | Mean surface current, in $U' d$: LattiFlow, Dedalus | Largest upwelling, in $\nu/d$ | Largest downwelling, in $\nu/d$ |
 |---|---|---|---|
 | 800 | 0.9163, 0.9146 (+0.2 %) | 1.473, 1.488 (−1.0 %) | 2.390, 2.418 (−1.2 %) |
 | 1000 | 0.8217, 0.8203 (+0.2 %) | 2.200, 2.215 (−0.7 %) | 4.164, 4.181 (−0.4 %) |
 | 2000 | 0.6005, 0.5997 (+0.1 %) | 4.687, 4.694 (−0.2 %) | 9.235, 9.272 (−0.4 %) |
 
-The velocities of Lattiflow are the largest values at the cell centres, not
+The velocities of LattiFlow are the largest values at the cell centres, not
 interpolated. From the root of the repository:
 
 ```bash
@@ -870,16 +870,16 @@ reference, [langmuir_cells_dedalus.py](langmuir/langmuir_cells_dedalus.py).
 **Langmuir turbulence.** The "Langmuir turbulence" example of the ocean code
 Oceananigans: a box of 128 m × 128 m × 64 m with wind, waves, rotation and weak
 cooling, after 4 hours, on 128 × 128 × 64 cells in both codes. Five runs of
-Lattiflow (two random starts, single and double precision, two time steps)
+LattiFlow (two random starts, single and double precision, two time steps)
 show how much one run differs from the next. $\langle w'w' \rangle$ is the
 variance of the vertical velocity, in units of the wind stress over the density:
 
-| Largest $\langle w'w' \rangle$ | Lattiflow, five runs | Its depth | Oceananigans, one run | Its depth |
+| Largest $\langle w'w' \rangle$ | LattiFlow, five runs | Its depth | Oceananigans, one run | Its depth |
 |---|---|---|---|---|
 | with waves | 3.05 to 3.57, mean 3.23 | 5.5 to 9.5 m | 3.61 | 6.5 m |
 | without waves | 1.41 to 1.78, mean 1.56 | 9.5 to 12.5 m | 1.45 | 5.5 m |
 
-The waves raise the variance 2.1 times in Lattiflow and 2.5 times in
+The waves raise the variance 2.1 times in LattiFlow and 2.5 times in
 Oceananigans. With waves the mean profile of the five runs differs from the one
 of Oceananigans by 3.6 % of its range (r.m.s.). Without waves it differs by 11 %,
 and all five runs have the peak 4 to 7 m deeper; the cause is not known.

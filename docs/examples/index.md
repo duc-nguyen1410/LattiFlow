@@ -1,7 +1,7 @@
 # Examples
 
 The examples are scripts in the repository's [`examples/`](../../examples/)
-folder, one for each feature of Lattiflow. Run them from the repository root
+folder, one for each feature of LattiFlow. Run them from the repository root
 after the [installation](../getting-started/installation.md) (the Python
 examples need the Python package, and `matplotlib` for the pictures). Nothing
 is run when this site is built: the images below are the ones committed in

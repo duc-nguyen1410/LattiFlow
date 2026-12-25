@@ -7,7 +7,7 @@ Tutorial: [lbm-guide.md §4.2](../lbm-guide.md#42-pull-streaming-fused-with-the-
 ## Formula
 
 After the collision, each population moves one cell along its velocity.
-Lattiflow writes this in **pull** form — each cell fetches what arrives:
+LattiFlow writes this in **pull** form — each cell fetches what arrives:
 
 $$
 f_i(\mathbf{x}, t+1) = f_i^*(\mathbf{x} - \mathbf{c}_i, t),

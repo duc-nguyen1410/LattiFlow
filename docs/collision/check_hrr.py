@@ -1,9 +1,9 @@
-"""Check that Lattiflow's HRR collision equals the formulas of docs/collision-guide.md §6.
+"""Check that LattiFlow's HRR collision equals the formulas of docs/collision-guide.md §6.
 
     python docs/collision/check_hrr.py
 
 A small periodic grid gets random populations near a sheared equilibrium
-(the post-collision state at time t) and a body force; Lattiflow runs one step
+(the post-collision state at time t) and a body force; LattiFlow runs one step
 (CPU, double). An independent NumPy implementation does the same step:
 
   stream            f_i(x) = f*_i(x - c_i)
@@ -32,7 +32,7 @@ CS2 = 1 / 3
 
 
 def velocities(name):
-    """Velocities and weights in Lattiflow's order (stencils.hpp)."""
+    """Velocities and weights in LattiFlow's order (stencils.hpp)."""
     if name == "D2Q9":
         c = [(0, 0), (1, 0), (0, 1), (-1, 0), (0, -1), (1, 1), (-1, 1), (-1, -1), (1, -1)]
         c = np.array([(x, y, 0) for x, y in c], float)

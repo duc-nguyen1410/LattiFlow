@@ -1,4 +1,4 @@
-"""Lattiflow vs the formulas of docs/multiphase-guide.md.
+"""LattiFlow vs the formulas of docs/multiphase-guide.md.
 
     python check_formulas.py          (from docs/multiphase; about 10 s on a CPU)
 
@@ -17,7 +17,7 @@ the solver (CPU, double precision) and compare with phase_numpy.py.
    circle.
 4. Moments (§2.4, §3.4): sum / first / second moments of h^eq, R_i, g^eq, F_i.
 5. Initial state: set_phase() stores g_i = w_i p*, h_i = w_i phi.
-6. Time steps: 1 and 10 steps of Lattiflow vs step() of phase_numpy.py on
+6. Time steps: 1 and 10 steps of LattiFlow vs step() of phase_numpy.py on
    D2Q9 (with walls), D3Q19 and D3Q27: populations g, phase, density,
    pressure, velocity; the phase mass sum(phi) is conserved.
 7. Surface tension force (§3.3): from rest with p = 0 the first step gives

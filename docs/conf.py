@@ -1,4 +1,4 @@
-"""Sphinx configuration of the Lattiflow documentation site.
+"""Sphinx configuration of the LattiFlow documentation site.
 
 Build (see docs/README-site.md):
 
@@ -19,7 +19,7 @@ from sphinx import addnodes
 DOCS = Path(__file__).resolve().parent
 ROOT = DOCS.parent
 
-project = "Lattiflow"
+project = "LattiFlow"
 author = "ducnguyen"
 copyright = "2026, ducnguyen"
 release = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
@@ -83,13 +83,19 @@ intersphinx_mapping = {"numpy": ("https://numpy.org/doc/stable/", None)}
 
 # -- HTML ----------------------------------------------------------------------
 html_theme = "pydata_sphinx_theme"
-html_title = "Lattiflow"
+html_title = "LattiFlow"
 html_theme_options = {
     "github_url": github_url,
-    "header_links_before_dropdown": 9,
+    "logo": {"text": 'Latti<span class="lf-flow">Flow</span>'},
+    "header_links_before_dropdown": 6,  # the others are in the menu "More"
     "navbar_align": "left",
     "show_toc_level": 2,
+    "secondary_sidebar_items": ["page-toc"],
+    "footer_start": ["copyright"],
 }
+html_sidebars = {"**": ["sidebar-nav-bs"]}
+html_static_path = ["_static"]
+html_css_files = ["theme.css"]          # the look of every page
 
 
 def link_files_to_github(app, doctree):

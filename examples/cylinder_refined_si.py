@@ -143,7 +143,7 @@ else:
                    extent=(-5, 15, -2.5, 2.5))
     fig.colorbar(im, ax=ax, shrink=0.8, label="vorticity")
     outlines(ax)
-    ax.set_title(f"Lattiflow: vorticity behind a cylinder, Re = {args.re:g}, on {sim.levels} "
+    ax.set_title(f"LattiFlow: vorticity behind a cylinder, Re = {args.re:g}, on {sim.levels} "
                  f"levels ({sim.solver.device}, {sim.solver.precision})")
     ax.set_xlabel("x / D"), ax.set_ylabel("y / D")
     fig.savefig("cylinder_refined_si.png", dpi=110)

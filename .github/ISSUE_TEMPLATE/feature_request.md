@@ -1,6 +1,6 @@
 ---
 name: Feature request
-about: A method, option or output that Lattiflow does not have
+about: A method, option or output that LattiFlow does not have
 labels: enhancement
 ---
 

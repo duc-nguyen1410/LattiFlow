@@ -1,12 +1,18 @@
-# Running Lattiflow on several ranks with MPI: a guide
+# Running LattiFlow on several ranks with MPI: a guide
 
-:::{note}
-MPI is paused. The code stays in the repository, but from version 0.3.2 on Lattiflow is built and tested with
-OpenMP and CUDA only. The last version tested with MPI is 0.3.1 (1, 2 and 4 CPU ranks). If you need runs on
-many nodes and want to continue this part, you are welcome: see [Contributing](developer/contributing.md).
+:::{admonition} MPI is paused: we focus on the computer you have
+:class: note
+
+MPI joins many computers into one large run. That is made for supercomputers, and we realized that most people do
+not have one. So we paused MPI. Our work now goes into runs on your own machine: a laptop, a workstation, or a
+single node with many CPU cores or a GPU.
+
+The MPI code stays in the repository, but from version 0.3.2 on LattiFlow is built and tested with OpenMP and CUDA
+only. The last version tested with MPI is 0.3.1 (1, 2 and 4 CPU ranks). If you need runs on many nodes and want to
+continue this part, you are welcome: see [Contributing](developer/contributing.md).
 :::
 
-This guide explains how Lattiflow splits one grid over several MPI ranks
+This guide explains how LattiFlow splits one grid over several MPI ranks
 (processes), each with its own CPU cores or GPU. It covers:
 
 - how the grid is cut into **slabs along x**, with one ghost plane on each
@@ -80,7 +86,7 @@ support (`ompi_info` reports `mpi_built_with_cuda_support: false`).
 
 One time step of the lattice Boltzmann method updates every cell from its
 own populations and from those of its nearest neighbours
-([lbm-guide §4](lbm-guide.md#4-one-time-step-as-the-code-does-it)). Lattiflow
+([lbm-guide §4](lbm-guide.md#4-one-time-step-as-the-code-does-it)). LattiFlow
 does it in one fused kernel with **pull streaming**: cell $\mathbf x$ reads
 $f^*_i(\mathbf x - \mathbf c_i, t)$, the post-collision populations of its
 upstream neighbours, collides, and writes $f^*_i(\mathbf x, t+1)$ to a
@@ -94,7 +100,7 @@ across the cut. Three questions decide the design:
 1. **How to cut** the grid, so that the pieces are equal and the cuts are
    small (§2).
 2. **What to send** across the cuts, when, and through which memory (§3).
-3. **How much of the single-device code to keep.** Lattiflow keeps all of
+3. **How much of the single-device code to keep.** LattiFlow keeps all of
    it: each rank runs the ordinary single-device solver on its piece plus
    one extra plane on each side, and the MPI layer only copies those extra
    planes. The price is a little extra work; the gain is that every feature
@@ -216,7 +222,7 @@ only those with $c_{ix} < 0$ of the rank above:
 | D2Q5 (scalar) | 5 | 1 | 5 |
 | D3Q7 (scalar) | 7 | 1 | 7 |
 
-**Lattiflow sends all Q populations of every ghost cell**, of the flow and
+**LattiFlow sends all Q populations of every ghost cell**, of the flow and
 of every scalar: 3 to 7 times more than needed. This keeps the packing
 kernel one line long and independent of the lattice; it is the first thing
 to change if the halo ever limits a run (§10).
@@ -447,7 +453,7 @@ catches the error can go on:
 
 `has_phase_field()` returns false and `averaging_samples()` returns 0.
 `make_solver()` itself throws `std::invalid_argument` when
-`Config::mpi_comm` is set but Lattiflow was built without MPI, and
+`Config::mpi_comm` is set but LattiFlow was built without MPI, and
 `std::runtime_error` when MPI has not been initialised.
 `make_refined_solver()` throws `std::invalid_argument` when
 `Config::mpi_comm` has more than one rank: the refined solver is not
@@ -682,7 +688,7 @@ interface. With `LATTIFLOW_DROP_HALO=up` it discards the upward message
 with zeros, as if the message had been lost. `LATTIFLOW_LATE_HALO=up`
 instead delivers the message of the *previous* step, a stale ghost plane
 (the error of an exchange done at the wrong point of the step). `down`
-does the same to tag 1. Lattiflow itself is not changed.
+does the same to tag 1. LattiFlow itself is not changed.
 
 **Results** ([`results/halo.txt`](mpi/results/halo.txt)):
 
@@ -817,7 +823,7 @@ on purpose; it is the only placeholder in this guide. To fill it:
 | 4 | — | *to be measured* | — | — |
 | 8 | — | *to be measured* | — | — |
 
-What to expect: on one A100 Lattiflow reaches 4,375 MLUPS for D3Q19 in double precision at 256³
+What to expect: on one A100 LattiFlow reaches 4,375 MLUPS for D3Q19 in double precision at 256³
 ([performance](resources/performance.md)); with slabs the halo of a 512² cut in
 D3Q19 double is 40 MB per step and direction, which a 25 GB/s link moves in
 about 1.6 ms, against about 31/P ms of compute for a 512³/P slab.
@@ -949,7 +955,7 @@ CPUs, or one rank per GPU. The order matters: the solver must be destroyed
 before Kokkos (`ScopeGuard`) and both before `MPI_Finalize()` (the solver's
 destructor frees its duplicated communicator). `make_solver()` duplicates
 the communicator (`MPI_Comm_dup`), so your own messages on `comm` cannot mix
-with Lattiflow's. To compile a single file without a CMake project, copy
+with LattiFlow's. To compile a single file without a CMake project, copy
 [`build_cpp.sh`](mpi/build_cpp.sh).
 
 ### 8.2 Python
@@ -1003,7 +1009,7 @@ decomposition. For one large grid on several devices, use the C++ API.
    `tests/test_mpi.cpp` do: build one solver with `mpi_comm = nullptr` and
    one with the communicator, give both the same set-up.
 4. If a run hangs, attach a debugger to each rank or run with
-   `mpirun --timeout 60`; the last Lattiflow call on each rank tells which
+   `mpirun --timeout 60`; the last LattiFlow call on each rank tells which
    collective call one rank skipped.
 
 ---

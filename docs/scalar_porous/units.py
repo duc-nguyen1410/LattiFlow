@@ -1,5 +1,5 @@
 """Lattice parameters for a buoyant flow from Ra, Pr, the height H in cells and
-a free-fall velocity U (guide §4.3). No Lattiflow needed.
+a free-fall velocity U (guide §4.3). No LattiFlow needed.
 
     python docs/scalar_porous/units.py                         # the worked example: Ra 1e5, Pr 0.71, H 128
     python docs/scalar_porous/units.py 1e6 7 256 0.05 3        # Ra Pr H U dim

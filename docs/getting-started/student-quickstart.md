@@ -143,7 +143,7 @@ The derivation is in the
 - [Running a simulation](../user-guide/running.md): schedules, output files
   and checkpoints for longer runs.
 - [Plotting](../viz-guide.md): the functions of `lattiflow.viz`.
-- [The lattice Boltzmann method in Lattiflow](../lbm-guide.md): the method
+- [The lattice Boltzmann method in LattiFlow](../lbm-guide.md): the method
   from the Boltzmann equation to the Navier–Stokes equations.
 - [Examples](../examples/index.md): scripts for more flows, with a GPU when
   you have one ([Installation](installation.md)).

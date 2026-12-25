@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# GPU vs CPU speed of the current Lattiflow build (lattiflow_run, periodic
+# GPU vs CPU speed of the current LattiFlow build (lattiflow_run, periodic
 # shear wave; one case with walls + body force for the general kernel).
 # Writes docs/performance.csv. Takes about 20 minutes (17 on an RTX 2000 Ada + i9-14900).
 #

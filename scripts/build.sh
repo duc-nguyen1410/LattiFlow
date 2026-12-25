@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Configure, build and test Lattiflow inside the "LattiFlow" conda env.
+# Configure, build and test LattiFlow inside the "LattiFlow" conda env.
 #
 #   bash scripts/build.sh                 # Release build + tests
 #   bash scripts/build.sh debug           # Debug build + tests

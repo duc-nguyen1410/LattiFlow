@@ -1,5 +1,5 @@
 """
-Exact coherent structures (ECS) with Lattiflow: Newton-Krylov search for
+Exact coherent structures (ECS) with LattiFlow: Newton-Krylov search for
 equilibria, Arnoldi linear stability and parameter continuation, built around
 the GPU/CPU time stepper.
 
@@ -495,7 +495,7 @@ class _RefinedFlowMap(FlowMap):
         return self._per_part(x, mirror)
 
 
-# Lattice velocities in Lattiflow's order (detail/stencils.hpp): D2Q5 is the
+# Lattice velocities in LattiFlow's order (detail/stencils.hpp): D2Q5 is the
 # first 5 of D2Q9; D3Q7 and D3Q19 are the first 7 and 19 of D3Q27.
 _VELOCITIES = {
     2: _np.array([[0, 1, 0, -1, 0, 1, -1, -1, 1],

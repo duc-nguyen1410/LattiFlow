@@ -1,7 +1,7 @@
-# The lattice Boltzmann method in Lattiflow: fundamentals
+# The lattice Boltzmann method in LattiFlow: fundamentals
 
 This guide explains the lattice Boltzmann method (LBM) from the ground up, the
-way Lattiflow implements it. It starts from the kinetic theory of gases,
+way LattiFlow implements it. It starts from the kinetic theory of gases,
 builds the scheme step by step, and derives every formula the solver uses:
 the velocity sets, the equilibrium, the time step, the viscosity
 $\nu = c_s^2(\tau - \tfrac12)$, the Guo force, the units. Each formula names
@@ -29,7 +29,7 @@ operators beyond BGK (TRT, MRT, LES, HRR) have their own guide,
 11. [Pitfalls and debugging](#11-pitfalls-and-debugging)
 12. [References](#12-references)
 
-**Running the scripts.** Build Lattiflow first ([Installation](getting-started/installation.md)), then
+**Running the scripts.** Build LattiFlow first ([Installation](getting-started/installation.md)), then
 run from the repository root inside the conda environment:
 
 ```bash
@@ -42,7 +42,7 @@ python taylor_green.py       # viscosity and convergence, Figure 1              
 python poiseuille.py         # Guo forcing + bounce-back, Figure 2                   (§9.2)
 python sound_speed.py        # sound speed, Figure 3                                 (§9.3)
 python memory_precision.py   # memory formula, single vs double                      (§8)
-python units.py              # the worked unit conversion (no Lattiflow needed)      (§6)
+python units.py              # the worked unit conversion (no LattiFlow needed)      (§6)
 ```
 
 `build/release` is the directory that `bash scripts/build.sh` creates. If you
@@ -106,7 +106,7 @@ $$
 $\tau_c$ is the relaxation (collision) time and $\theta = k_B T/m$ the
 temperature in velocity units. $f^M$ has the same density and velocity as
 $f$, so the collision conserves mass and momentum. That is all the
-Navier–Stokes equations need. Lattiflow is isothermal: θ is a constant, and
+Navier–Stokes equations need. LattiFlow is isothermal: θ is a constant, and
 §1.3 shows that it becomes the square of the sound speed, $\theta = c_s^2$.
 
 ### 1.3 Keep only a few velocities
@@ -182,7 +182,7 @@ R_i = -\frac{1}{\tau}\Big(\bar f_i - f_i^{eq}\Big) + \Big(1 - \frac{1}{2\tau}\Bi
 $$
 
 Drop the bars. The result is the **lattice Boltzmann equation** with the BGK
-collision, exactly what Lattiflow computes:
+collision, exactly what LattiFlow computes:
 
 $$
 \boxed{\;
@@ -209,7 +209,7 @@ three:
 
 The variable change does not alter the equilibrium: $f_i^{eq}$ is computed
 from $\rho$ and $\mathbf u$, which are known from $\bar f_i$ and
-$\mathbf F$. The populations that Lattiflow stores and returns
+$\mathbf F$. The populations that LattiFlow stores and returns
 (`populations()`) are these $\bar f_i$, the "textbook" populations of
 Krüger et al. (2017).
 
@@ -277,7 +277,7 @@ D2Q9 and **D3Q27** are tensor products of the one-dimensional set D1Q3
 of 1D weights, for example $w = (2/3)^3 = 8/27$ for the rest velocity of
 D3Q27 and $(1/6)^3 = 1/216$ for a corner.
 
-| Set | Velocities | Weights (rest, faces, edges, corners) | $c_s^2$ | Use in Lattiflow |
+| Set | Velocities | Weights (rest, faces, edges, corners) | $c_s^2$ | Use in LattiFlow |
 |---|---|---|---|---|
 | D2Q9 | rest, 4 axis, 4 diagonal | 4/9, 1/9, 1/36 | 1/3 | 2D flow |
 | D3Q19 | rest, 6 faces, 12 edges | 1/3, 1/18, 1/36 | 1/3 | 3D flow (default) |
@@ -285,7 +285,7 @@ D3Q27 and $(1/6)^3 = 1/216$ for a corner.
 
 (The scalar sets D2Q5 and D3Q7 are for advection–diffusion; see methods §7.)
 
-### 2.3 Lattiflow's tables
+### 2.3 LattiFlow's tables
 
 `include/lattiflow/detail/stencils.hpp` defines one `struct` per set with
 `static constexpr` functions `w(i)`, `cx(i)`, `cy(i)`, `cz(i)` and `opp(i)`
@@ -306,7 +306,7 @@ compiler folds them into the unrolled loops, so they cost no memory reads.
 ### 2.4 Check: the moment identities
 
 [`check_lattice.py`](lbm/check_lattice.py) evaluates (2.1) component by
-component, and order 6 for comparison. It then reads Lattiflow's own tables
+component, and order 6 for comparison. It then reads LattiFlow's own tables
 back through the Python module: after `set_uniform(1, 0)` every population
 equals $w_i$ (because $f_i^{eq}(1, \mathbf 0) = w_i$), and the equilibria at
 $\mathbf u = \pm\varepsilon\mathbf e_\alpha$ differ by exactly
@@ -322,14 +322,14 @@ D3Q19     0.0e+00    0.0e+00    1.1e-16    0.0e+00    1.1e-16    0.0e+00    2.2e
 D3Q27     1.1e-16    0.0e+00    1.7e-16    0.0e+00    1.7e-16    0.0e+00    2.2e-01
         order 6 fails for: xxxxxx, yyyyyy, zzzzzz
 
-Lattiflow's tables (read back through the Python module, CPU)
+LattiFlow's tables (read back through the Python module, CPU)
 D2Q9   Q =  9   max |w_code - w| = 0.0e+00   max |c_code - c| = 0.0e+00
 D3Q19  Q = 19   max |w_code - w| = 0.0e+00   max |c_code - c| = 0.0e+00
 D3Q27  Q = 27   max |w_code - w| = 0.0e+00   max |c_code - c| = 0.0e+00
 code tables = guide tables, same order
 ```
 
-All three sets satisfy (2.1) to round-off; Lattiflow's tables are the
+All three sets satisfy (2.1) to round-off; LattiFlow's tables are the
 guide's, in the same order. At order six all three fail: $c_x^6 = c_x^2$ on
 any lattice with speeds 0 and ±1, so $\sum w c_x^6 = 1/3 \ne 15 c_s^6 = 5/9$.
 D3Q19 fails one more family than D3Q27: it has no corners, so
@@ -424,7 +424,7 @@ viscous stress (§5.4).
 
 ### 3.3 Moments of the populations
 
-Lattiflow computes, per cell (`density_momentum()` and `velocity()` in
+LattiFlow computes, per cell (`density_momentum()` and `velocity()` in
 `include/lattiflow/detail/moments.hpp`):
 
 $$
@@ -507,7 +507,7 @@ $$
 f_i(\mathbf x, t + 1) = f_i^*(\mathbf x - \mathbf c_i, t) .
 $$
 
-Lattiflow pulls, and does the collision in the same kernel right after.
+LattiFlow pulls, and does the collision in the same kernel right after.
 For one cell, in this order (`flow_cell()` in
 `include/lattiflow/detail/time_step.hpp`):
 
@@ -537,7 +537,7 @@ traffic compared with two separate kernels.
 Why two buffers: cell $\mathbf x$ reads $f^*$ from its neighbours while they
 write their new $f^*$. With one buffer, a cell could read a value its
 neighbour has already overwritten. In-place schemes exist (AA pattern,
-Esoteric Twist) but are more complex; Lattiflow keeps the textbook form and
+Esoteric Twist) but are more complex; LattiFlow keeps the textbook form and
 pays with twice the memory (§8).
 
 ### 4.3 What is stored, and what "time step n" means
@@ -559,7 +559,7 @@ the values the next step pulls. Consequences:
   initial state is exactly the state at $t = 0$.
 
 **Check** (`check_formulas.py`, parts 4 and 5): a random periodic field with
-a body force goes through 1 and 20 Lattiflow steps and through `stream()` +
+a body force goes through 1 and 20 LattiFlow steps and through `stream()` +
 `collide()` of `lbm_numpy.py` (pull streaming written with `np.roll`, then
 (4.1)); the populations agree to round-off. `velocity()` equals
 $(\sum_i\mathbf c_i f_i^* - \mathbf F/2)/\rho$ to round-off.
@@ -731,7 +731,7 @@ the derivation also tells you:
 
 ### 6.1 Three scales
 
-Lattiflow works in lattice units: $\Delta x = \Delta t = 1$ and reference
+LattiFlow works in lattice units: $\Delta x = \Delta t = 1$ and reference
 density 1. To simulate a physical problem, choose three conversion factors:
 the cell size $\Delta x$ (m), the time step $\Delta t$ (s) and the density
 $\rho_0$ (kg/m³). Every other quantity follows from its dimensions:
@@ -898,7 +898,7 @@ independent of τ: each step adds exactly $\mathbf F$.
 
 ### 7.4 Checks
 
-`check_formulas.py` checks the moments (7.2) of Lattiflow's $F_i$ formula
+`check_formulas.py` checks the moments (7.2) of LattiFlow's $F_i$ formula
 (part 3), the time step with a force against NumPy (part 4), and a uniform
 force in a periodic box (part 6). In that box the velocity must grow
 linearly. Starting from `set_uniform(1, u0)`, which stores
@@ -911,7 +911,7 @@ $$
 \mathbf u(n) = \mathbf u_0 + n\,\frac{\mathbf F}{\rho},
 $$
 
-which Lattiflow reproduces to round-off. (Before December 2026 `set_uniform`
+which LattiFlow reproduces to round-off. (Before December 2026 `set_uniform`
 stored $f^{eq}(\mathbf u_0)$, which reads as $\mathbf u_0 - \mathbf F/2\rho$:
 the run was then shifted by half a step, $\mathbf u(n) = \mathbf u_0 +
 (n - \tfrac12)\mathbf F/\rho$.)
@@ -924,7 +924,7 @@ The Poiseuille channel of §9.2 checks the force in a steady flow with walls.
 
 ### 8.1 Memory
 
-Lattiflow keeps two copies of the populations (§4.2) and one byte per cell
+LattiFlow keeps two copies of the populations (§4.2) and one byte per cell
 for the cell type (`memory_bytes()` in `solver_impl.hpp`):
 
 $$
@@ -971,7 +971,7 @@ single-precision speed; we have not measured one.
 
 `precision="double"` (default) or `"single"` sets the type `Real` of the
 stored populations and of all kernel arithmetic (a build from source has single precision
-only with `-DLATTIFLOW_SINGLE_PRECISION=ON`). Lattiflow stores the
+only with `-DLATTIFLOW_SINGLE_PRECISION=ON`). LattiFlow stores the
 textbook populations $f_i$, which are close to $w_i$ (0.005–0.44). The flow
 lives in the small difference $f_i - w_i \approx w_i(\delta\rho + 3\,\mathbf c_i\cdot\mathbf u)$,
 of order $10^{-2}$–$10^{-6}$ at low Mach number. A float keeps about 7
@@ -1006,7 +1006,7 @@ size $w_i U$.
 
 Use double for research; single for fast previews at $u \gtrsim 0.01$. Storing
 $f_i - w_i$ instead ("shifted" populations) would fix single precision, at
-the price of formulas that differ from the textbook; Lattiflow chose
+the price of formulas that differ from the textbook; LattiFlow chose
 readable formulas (methods §3, which also lists measured mass drifts).
 
 ---
@@ -1157,7 +1157,7 @@ the exact one.
 ![Poiseuille](lbm/poiseuille.png)
 
 *Figure 2. Poiseuille channel, BGK with Guo forcing and half-way
-bounce-back. Symbols: Lattiflow; lines: the slip formula. At
+bounce-back. Symbols: LattiFlow; lines: the slip formula. At
 τ = ½ + √3/4 the error is at round-off (plotted at its value, or at 10⁻¹⁶
 if smaller).*
 
@@ -1273,7 +1273,7 @@ tau = 1.0  steps =   311  nu measured = 0.166795  cs^2 (tau - 1/2) = 0.166667  c
   add LES (collision guide §5).
 - **Results change with τ at a fixed grid, near walls.** That is the
   τ-dependent wall position of bounce-back (§9.2). Use TRT with Λ = 3/16.
-- **Velocity with a force.** All velocities Lattiflow reports include
+- **Velocity with a force.** All velocities LattiFlow reports include
   $\mathbf F/2$ (§7). If you compute ρ**u** yourself from `populations()`,
   subtract $\mathbf F/2$ from $\sum_i\mathbf c_i f_i^*$ (the stored
   populations are post-collision, §4.3), or you are off by $\mathbf F/2$.
@@ -1371,7 +1371,7 @@ checked in the paper itself.
 13. Ladd, A. J. C. (1994). Numerical simulations of particulate suspensions
     via a discretized Boltzmann equation. Part 1. Theoretical foundation.
     *J. Fluid Mech.* **271**, 285–309. doi:10.1017/S0022112094001771 — the
-    moving-wall bounce-back used by Lattiflow.
+    moving-wall bounce-back used by LattiFlow.
 14. McNamara, G. R. & Zanetti, G. (1988). Use of the Boltzmann equation to
     simulate lattice-gas automata. *Phys. Rev. Lett.* **61**, 2332–2335.
     doi:10.1103/PhysRevLett.61.2332 — the first lattice Boltzmann model.
@@ -1402,8 +1402,8 @@ checked in the paper itself.
 | File | What it does |
 |---|---|
 | `lbm_numpy.py` | Independent NumPy implementation of the guide's formulas (used by the checks) |
-| `check_lattice.py` | Moment identities of the velocity sets; Lattiflow's tables (§2.4) |
-| `check_formulas.py` | Equilibrium, moments, Guo term, time step, outputs vs Lattiflow (§3.4, §4.3, §7.4) |
+| `check_lattice.py` | Moment identities of the velocity sets; LattiFlow's tables (§2.4) |
+| `check_formulas.py` | Equilibrium, moments, Guo term, time step, outputs vs LattiFlow (§3.4, §4.3, §7.4) |
 | `taylor_green.py`, `taylor_green_nu.csv`, `taylor_green_conv.csv`, `taylor_green.png` | Figure 1 (§9.1) |
 | `poiseuille.py`, `poiseuille.csv`, `poiseuille.png` | Figure 2 (§9.2) |
 | `sound_speed.py`, `sound_speed.csv`, `sound_speed_profiles.csv`, `sound_speed.png` | Figure 3 (§9.3) |

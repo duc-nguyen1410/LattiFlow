@@ -1,6 +1,6 @@
 # Glossary
 
-The words of the lattice Boltzmann method and of Lattiflow, in alphabetical
+The words of the lattice Boltzmann method and of LattiFlow, in alphabetical
 order. The links lead to the full treatment.
 
 **Acoustic scaling.** Refining the grid with the lattice velocity kept, so the

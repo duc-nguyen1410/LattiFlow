@@ -2,7 +2,7 @@
 
 [← index](README.md) · uses: [streaming.md](streaming.md), [solver.md](solver.md)
 
-Only built with `-DLATTIFLOW_ENABLE_MPI=ON`. It splits the regular `Solver`
+MPI is paused; the [MPI guide](../mpi-guide.md) says why. It is only built with `-DLATTIFLOW_ENABLE_MPI=ON`. It splits the regular `Solver`
 over MPI ranks; `RefinedSolver`, IBM bodies and the ECS layer stay on one
 device.
 

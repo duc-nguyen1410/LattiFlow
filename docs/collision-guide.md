@@ -1,6 +1,6 @@
-# Collision operators in Lattiflow: a user guide
+# Collision operators in LattiFlow: a user guide
 
-This guide explains the five collision choices of Lattiflow — **BGK**, **TRT**,
+This guide explains the five collision choices of LattiFlow — **BGK**, **TRT**,
 **MRT**, **HRR** and the **Smagorinsky LES** model, which works with the first three — and
 how to pick one. Every formula, matrix row and rate below is taken from the
 code (`collision.hpp` and `hrr.hpp` in `include/lattiflow/detail/`), and a script checks that the
@@ -24,7 +24,7 @@ and [algorithms/collision.md](algorithms/collision.md).
 10. [Debugging and pitfalls](#10-debugging-and-pitfalls)
 11. [References](#11-references)
 
-**Running the scripts.** Build Lattiflow first ([Installation](getting-started/installation.md)), then run
+**Running the scripts.** Build LattiFlow first ([Installation](getting-started/installation.md)), then run
 from the repository root inside the conda environment:
 
 ```bash
@@ -64,14 +64,14 @@ $$
 
 | Your problem | Use | Why (section) |
 |---|---|---|
-| Smooth flow, periodic or few walls, you want speed | **BGK** (default) | Fastest; bit-identical to Lattiflow without these options (§2, §1 speed table). |
+| Smooth flow, periodic or few walls, you want speed | **BGK** (default) | Fastest; bit-identical to LattiFlow without these options (§2, §1 speed table). |
 | Walls with bounce-back (channels, bodies, staircase geometry), or results must not depend on τ | **TRT, Λ = 3/16** | The bounce-back wall sits exactly half-way for every τ ≥ 0.6 (§3.2); with BGK it moves with τ (§2.4, §3.2, Fig. 1). |
 | Large τ (τ > 1): creeping flow, porous media, Darcy/Brinkman zones | **TRT, Λ = 3/16** | BGK's wall error grows like τ² (8 % of $u_{max}$ at τ = 2.5, H = 16); TRT's is zero (§8). |
 | Viscosity sweeps at a fixed grid (Re set through τ) | **TRT, Λ = 3/16** | The discretisation error does not change with τ, so the sweep is clean. |
 | τ close to ½ (high Re on a coarse grid) | **BGK + LES** or **TRT + LES** | BGK + LES was stable at every τ we tried; plain TRT and MRT were *not* more stable than BGK in our tests (§7.1). |
 | Turbulence (under-resolved, LES) | **TRT + LES** with walls, **BGK + LES** without | Both stable at Re 19 200 on 32³–64³ (§8.2). TRT keeps walls exact. |
 | τ close to ½ without a subgrid model, periodic or few walls | **HRR, σ = 0.995** | Stable at every τ tried, Re 19 200 on 32³–64³ (§6.6, §8.2); 3–5× slower than BGK in double (§1). Wall error as BGK's order of size, not TRT's (§6.6). |
-| You must reproduce published MRT results | **MRT** | Only for D2Q9 / D3Q19. Note that Lattiflow's odd-moment rates differ from those papers (§4.3). |
+| You must reproduce published MRT results | **MRT** | Only for D2Q9 / D3Q19. Note that LattiFlow's odd-moment rates differ from those papers (§4.3). |
 | D3Q27 | BGK or TRT (± LES) | No MRT basis for D3Q27 (§4.6). |
 | Scalars (temperature, concentration) | — | Scalars always use their own BGK collision; these options act on the flow only. |
 
@@ -184,7 +184,7 @@ $$
 The prefactor $(1 - \omega/2)$ in the collision removes the discrete-lattice
 error of the force. The momentum after collision is exactly
 $\sum_i \mathbf c_i f_i^* = \sum_i \mathbf c_i f_i + \mathbf F$. All velocities
-that Lattiflow returns include the half force.
+that LattiFlow returns include the half force.
 
 ### 2.4 Why the bounce-back wall moves with τ
 
@@ -226,7 +226,7 @@ $$
 $$
 
 The error grows like τ² for large τ. We checked the formula against
-Lattiflow: [`poiseuille.py`](collision/poiseuille.py) gives, for BGK with
+LattiFlow: [`poiseuille.py`](collision/poiseuille.py) gives, for BGK with
 H = 16, 3.698·10⁻³ at τ = 0.6, 1.302·10⁻³ at τ = 1 and 7.943·10⁻² at
 τ = 2.5, equal to $|16\Lambda - 3|/(3H^2)$ to all four printed digits
 (Fig. 1). (We took the explicit slip formula from a recent paper that
@@ -267,7 +267,7 @@ $$
 - $\omega_+ = 1/\tau$ sets the viscosity, $\nu = (1/\omega_+ - ½)/3$, as in BGK.
 - $\omega_-$ is free. It does not change ν, but it changes the errors at
   walls and the stability.
-- With $\omega_- = \omega_+$ TRT is BGK (Lattiflow's `test_collision` checks
+- With $\omega_- = \omega_+$ TRT is BGK (LattiFlow's `test_collision` checks
   this to 10⁻¹⁵).
 
 This is exactly the loop in `CollisionModel::collide()`: `fp`, `fm`, `ep`,
@@ -275,7 +275,7 @@ This is exactly the loop in `CollisionModel::collide()`: `fp`, `fm`, `ep`,
 
 ### 3.2 The magic parameter Λ
 
-Lattiflow does not ask for $\omega_-$. It asks for
+LattiFlow does not ask for $\omega_-$. It asks for
 
 $$
 \Lambda = \left(\frac{1}{\omega_+} - \frac12\right)\left(\frac{1}{\omega_-} - \frac12\right)
@@ -306,13 +306,13 @@ Special values:
 
 | Λ | Property | Applies to | Source | Status |
 |---|---|---|---|---|
-| 3/16 | Half-way bounce-back is exact for Poiseuille flow (walls exactly half-way), for every τ | Navier–Stokes, straight walls | Ginzburg, Verhaeghe & d'Humières 2008; d'Humières & Ginzburg 2009 | Formula checked (§2.4, Fig. 1); **Lattiflow default** |
+| 3/16 | Half-way bounce-back is exact for Poiseuille flow (walls exactly half-way), for every τ | Navier–Stokes, straight walls | Ginzburg, Verhaeghe & d'Humières 2008; d'Humières & Ginzburg 2009 | Formula checked (§2.4, Fig. 1); **LattiFlow default** |
 | 1/4 | Optimal stability: widest stable range | Advection–diffusion (TRT AD schemes) | Ginzburg, d'Humières & Kuzmin 2010; Kuzmin, Ginzburg & Mohamad 2011 | Verified for advection–diffusion only. For Navier–Stokes it is a common choice, not a proof; our tests (§7.1) did not find it more stable than 3/16. |
 | 1/12 | Removes the third-order (advection) truncation error | Advection–diffusion | Ginzburg 2012 | **Value not verified** in the full text (the abstract says such a value exists; 1/12 is from a secondary source) |
 | 1/6 | Removes the fourth-order error of pure diffusion | Advection–diffusion | Ginzburg 2012 | **Value not verified** in the full text (same as above) |
 
 Note: 1/12 and 1/6 are results for an advection–diffusion equation solved
-with TRT. Lattiflow's scalars use BGK, so these two values matter for the
+with TRT. LattiFlow's scalars use BGK, so these two values matter for the
 flow only as stability/accuracy settings to try, not as proven optima. With
 τ = 1, Λ = 1/4 gives $\omega_- = \omega_+ = 1$: plain BGK.
 
@@ -354,14 +354,14 @@ in mind for stability (§7).
 ## 4. MRT
 
 MRT (multiple relaxation times) maps the $Q$ populations to $Q$ moments
-$m = M f$ and relaxes each moment at its own rate. Lattiflow uses the
+$m = M f$ and relaxes each moment at its own rate. LattiFlow uses the
 orthogonal bases of Lallemand & Luo (2000) for D2Q9 and d'Humières et al.
 (2002) for D3Q19.
 
 ### 4.1 The matrices
 
 Row $k$ of $M$ is a polynomial $m_k(\mathbf c_i)$ (`MrtBasis<S>::m(k, i)`)
-evaluated on Lattiflow's velocity order (`stencils.hpp`). The rows are
+evaluated on LattiFlow's velocity order (`stencils.hpp`). The rows are
 orthogonal: $\sum_i m_k(\mathbf c_i)\,m_l(\mathbf c_i) = n_k\,\delta_{kl}$,
 with the squared norms $n_k$ = `n2(k)` (a `static_assert` in the code and
 [`mrt_matrix.py`](collision/mrt_matrix.py) both check this).
@@ -380,7 +380,7 @@ with the squared norms $n_k$ = `n2(k)` (a `static_assert` in the code and
 | 7 | $p_{xx}$ (normal stress) | $c_x^2 - c_y^2$ | 4 |
 | 8 | $p_{xy}$ (shear stress) | $c_x c_y$ | 4 |
 
-Evaluated on the velocities (columns $i$ in Lattiflow's order):
+Evaluated on the velocities (columns $i$ in LattiFlow's order):
 
 | k: moment | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
 |---|---|---|---|---|---|---|---|---|---|
@@ -440,11 +440,11 @@ Evaluated on the velocities:
 | 18: $m_z$ | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 | -1 | -1 | -1 | -1 | 1 | 1 |
 
 Rebuild both tables with `python docs/collision/mrt_matrix.py` (plain
-Python, no Lattiflow needed).
+Python, no LattiFlow needed).
 
 ### 4.2 Equilibrium moments
 
-Lattiflow has no separate moment equilibria: $m^{eq} = M f^{eq}$ with the
+LattiFlow has no separate moment equilibria: $m^{eq} = M f^{eq}$ with the
 $f^{eq}$ of §2.1. Worked out exactly (`mrt_matrix.py`), with
 $\mathbf j = \rho\mathbf u$ and $j^2 = |\mathbf j|^2$:
 
@@ -474,7 +474,7 @@ $$
 
 Each row of `MrtBasis` has a class (`kind(k)`) that sets its rate:
 
-| Class | Moments | Lattiflow rate | Lallemand & Luo 2000 (D2Q9) | d'Humières et al. 2002 (D3Q19) |
+| Class | Moments | LattiFlow rate | Lallemand & Luo 2000 (D2Q9) | d'Humières et al. 2002 (D3Q19) |
 |---|---|---|---|---|
 | 0 conserved | ρ, **j** | any (drops out, §4.4) | — | — |
 | 1 shear stress | D2Q9: $p_{xx}, p_{xy}$; D3Q19: $3p_{xx}, p_{ww}, p_{xy}, p_{yz}, p_{xz}$ | $1/\tau$ (local with LES) | $1/\tau$ | $1/\tau$ |
@@ -486,7 +486,7 @@ those papers' tables (not the papers themselves).
 
 **Why the odd rates come from Λ.** The papers fix $s_q$ (and $s_m$). Then
 $\Lambda = (1/s_\nu - ½)(1/s_q - ½)$ changes with τ, and so does the
-bounce-back wall position — the same flaw as BGK. Lattiflow takes $s_q$ (and
+bounce-back wall position — the same flaw as BGK. LattiFlow takes $s_q$ (and
 $s_m$) from Λ instead, so its MRT keeps TRT's τ-independent walls. Fig. 1
 shows it: MRT is exact (≤ 6·10⁻¹⁰) for τ ≥ 0.6. Close to τ = ½ a small
 error appears (2.5·10⁻⁸ at τ = 0.55, 4.4·10⁻⁶ at τ = 0.51; it does not change
@@ -517,7 +517,7 @@ $\sum_{k\ \mathrm{even}} \mathbf m_k\mathbf m_k^T/n_k\; g = g^+$, and the odd
 rows give $g^-$. So **TRT is MRT with $s_k = \omega_+$ on every even row and
 $s_k = \omega_-$ on every odd row.**
 
-Lattiflow's MRT has exactly these rates, except on the class-3 rows (fixed
+LattiFlow's MRT has exactly these rates, except on the class-3 rows (fixed
 $s_k$) and the conserved rows. The conserved rows do not matter:
 
 - ρ row: $d_0 = 0$ (collision conserves mass) and $F_0 = \sum_i F_i = 0$.
@@ -554,7 +554,7 @@ way for each.
 ### 4.6 Why D3Q27 has no MRT here
 
 MRT needs an orthogonal moment basis with relaxation classes and tested
-rates for each lattice. Lattiflow has them for D2Q9 and D3Q19 only
+rates for each lattice. LattiFlow has them for D2Q9 and D3Q19 only
 (`MrtBasis<D3Q27>::defined = false`). Asking for MRT on D3Q27 raises an
 error when the solver is created (C++ `std::invalid_argument`, Python
 `ValueError`). For D3Q27 use TRT (tested: exact Poiseuille, exact
@@ -576,7 +576,7 @@ $$
 
 where $\bar S_{\alpha\beta} = (\partial_\alpha u_\beta + \partial_\beta u_\alpha)/2$
 is the resolved strain rate, $C_s$ the Smagorinsky constant and Δ the filter
-width. In Lattiflow **Δ = 1 lattice cell**. The total viscosity becomes
+width. In LattiFlow **Δ = 1 lattice cell**. The total viscosity becomes
 $\nu_0 + \nu_t$; it enters through a local relaxation time τ per cell and
 per step.
 
@@ -656,7 +656,7 @@ $C_s\Delta$ is a mixing length: with Δ = 1, $C_s = 0.17$ means a length of
 |---|---|
 | ≈ 0.17 | Lilly's (1967) estimate for isotropic turbulence with the filter in the inertial range (Pope 2000, §13.4) |
 | ≈ 0.1 | Shear flows and flows near walls, where 0.17 is too dissipative (commonly attributed to Deardorff 1970; attribution not checked) |
-| 0.1–0.2 | The usual range; Lattiflow's tests use 0.17 |
+| 0.1–0.2 | The usual range; LattiFlow's tests use 0.17 |
 
 The size of the effect: the eddy viscosity is $\nu_t = C_s^2|\bar S|$. Where
 $|\bar S| = 0.01$ (strong shear at the grid scale), $C_s = 0.17$ gives
@@ -669,7 +669,7 @@ out as the grid resolves the flow.
 
 ### 5.4 Limits
 
-- **No wall damping.** Lattiflow has no van Driest (1956) damping:
+- **No wall damping.** LattiFlow has no van Driest (1956) damping:
   $\nu_t$ does not go to zero at a wall. Near walls the mean shear makes
   $|\bar S|$ large, so the model is too dissipative there (the near-wall
   turbulence is damped and the wall shear stress is wrong). Use a small
@@ -797,7 +797,7 @@ lattice cannot hold (§6.3).
 
 A lattice with velocities in $\{-1, 0, 1\}$ cannot represent all ten
 components of $\mathbf H^{(3)}$. On every lattice here $H_{xxx}$ is zero
-($c^3 - 3c_s^2 c = c(c^2 - 1) = 0$). What remains, and what Lattiflow keeps
+($c^3 - 3c_s^2 c = c(c^2 - 1) = 0$). What remains, and what LattiFlow keeps
 (`HrrBasis<S>`):
 
 | Lattice | Polynomials $P_k$ kept | Norm $N_k = \sum_i w_i P_k^2$ |
@@ -841,7 +841,7 @@ collision then gives the viscosity $c_s^2(\tau - ½)$, as for BGK. With
 σ = 1 the scheme is the (projected) recursive regularized BGK; with σ = 0
 the stress comes only from the strain rate.
 
-**Where the velocities come from.** Lattiflow runs one fused pull kernel
+**Where the velocities come from.** LattiFlow runs one fused pull kernel
 per step: a cell streams and collides at once, so the neighbours' new
 velocities do not exist yet. The kernel reads the neighbours' populations
 anyway (they stream into the cell); it takes their velocity at the previous
@@ -916,7 +916,7 @@ step of the solver (CPU, double) on a small periodic grid (6 × 5 for D2Q9,
 body force, against an independent NumPy implementation of §6.1–§6.5 (the
 explicit third-order forms of Coreixas et al. 2017, central differences of
 the post-collision velocities).
-Max $|f^*_{Lattiflow} - f^*_{formula}|$:
+Max $|f^*_{LattiFlow} - f^*_{formula}|$:
 
 | Lattice | σ = 0.995 | σ = 0.5 | σ = 0 |
 |---|---|---|---|
@@ -1022,7 +1022,7 @@ What this shows:
   resolved flow (+0.1 % at σ = 0.995, +40 % at σ = 0 against σ = 1). The
   order stays 2 for every σ.
 - **Every σ was stable** in these runs and in §7.1, including σ = 1. So in
-  Lattiflow's tests the stability comes from the regularization (removing
+  LattiFlow's tests the stability comes from the regularization (removing
   the non-hydrodynamic modes), not from the finite-difference part.
 - **Default: σ = 0.995** (kept). It costs 0.1 % accuracy against σ = 1 and
   is the value used by Jacob et al. (2018) and in the range of later work
@@ -1187,7 +1187,7 @@ $|u - u_{exact}|/u_{max}$):
 source checks that it rejects MRT on D3Q27 instead.)
 
 Code against formula ([`check_operator.py`](collision/check_operator.py)):
-one collision step of Lattiflow and an independent NumPy implementation of
+one collision step of LattiFlow and an independent NumPy implementation of
 the formulas in §2–§5 (MRT as the full matrix product), random populations,
 body force, τ = 0.7:
 
@@ -1196,7 +1196,7 @@ body force, τ = 0.7:
 | D2Q9 | 2.2·10⁻¹⁶ | 1.7·10⁻¹⁶ | 1.7·10⁻¹⁶ | 1.7·10⁻¹⁶ | 1.1·10⁻¹⁶ | 1.1·10⁻¹⁶ |
 | D3Q19 | 5.6·10⁻¹⁷ | 5.6·10⁻¹⁷ | 5.6·10⁻¹⁷ | 5.6·10⁻¹⁷ | 1.1·10⁻¹⁶ | 1.1·10⁻¹⁶ |
 
-(max $|f^*_{Lattiflow} - f^*_{formula}|$; the LES term itself changes $f^*$ by
+(max $|f^*_{LattiFlow} - f^*_{formula}|$; the LES term itself changes $f^*$ by
 2–6·10⁻⁶ here, so it is tested.)
 
 ### 8.2 Figures
@@ -1393,7 +1393,7 @@ HRR        : error 6.51e-03
   equal BGK to round-off. Run a Poiseuille channel with TRT, Λ = 3/16: it
   must be exact for every τ.
 - **The default is untouched.** With `collision="bgk"` and `smagorinsky=0`
-  Lattiflow runs the plain BGK kernel (tag `BgkOnly`): results are
+  LattiFlow runs the plain BGK kernel (tag `BgkOnly`): results are
   bit-identical to older versions. Any other choice compiles a second kernel
   (`CollisionModel`); the first `run()` may take longer.
 - **Results change with τ at a fixed grid.** With BGK and bounce-back walls
@@ -1545,8 +1545,8 @@ Bibliographic data were checked against Crossref / OpenAlex (DOI lookups).
 
 | File | What it does |
 |---|---|
-| `check_operator.py` | One Lattiflow collision vs the formulas of this guide (§8.1) |
-| `mrt_matrix.py` | Prints the MRT matrices and equilibrium moments (§4); no Lattiflow needed |
+| `check_operator.py` | One LattiFlow collision vs the formulas of this guide (§8.1) |
+| `mrt_matrix.py` | Prints the MRT matrices and equilibrium moments (§4); no LattiFlow needed |
 | `check_hrr.py` | One HRR step vs the formulas of §6 (§6.6) |
 | `hrr_sigma.py`, `hrr_sigma.csv` | What σ changes (§6.7) |
 | `poiseuille.py`, `.csv`, `.png` | Figure 1 |

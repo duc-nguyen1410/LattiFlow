@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Compile docs/mpi/mpi_checks.cpp (and the mutation library drop_halo.c)
-# against an existing MPI build of Lattiflow, reusing that build's link line.
+# against an existing MPI build of LattiFlow, reusing that build's link line.
 #
 #   bash scripts/build.sh mpi --no-test      # once: the MPI build in build/mpi
 #   bash docs/mpi/build_cpp.sh               # -> build/mpi/mpi_checks, build/mpi/libdrop_halo.so

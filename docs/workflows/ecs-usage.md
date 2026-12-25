@@ -52,7 +52,7 @@ wake by Newton and its eigenvalues by Arnoldi, on the domain of the
 [nekecs](https://github.com/duc-nguyen1410/nekecs) (Nektar++) reference case
 (59 D × 49 D, D = 20 cells, 1180 × 980 cells; 7 min on a GPU with CuPy):
 
-| | Lattiflow | nekecs | difference |
+| | LattiFlow | nekecs | difference |
 |---|---|---|---|
 | recirculation length | 6.35 D | 6.19 D | +2.6 % |
 | leading eigenvalue λ (U/D) | 0.1242 ± 0.7311i | 0.1270 ± 0.7407i | growth −2.2 %, frequency −1.3 % |

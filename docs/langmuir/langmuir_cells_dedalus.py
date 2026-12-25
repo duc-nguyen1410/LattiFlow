@@ -3,7 +3,7 @@ Dedalus 3 (Fourier in y, Chebyshev in z), by time stepping to the steady state.
 
     python docs/langmuir/langmuir_cells_dedalus.py R Ny Nz
 
-Needs Dedalus 3 (https://dedalus-project.org), which Lattiflow does not install.
+Needs Dedalus 3 (https://dedalus-project.org), which LattiFlow does not install.
 Each run appends one line to langmuir_cells_reference.csv.
 
 Flow independent of x (the wind direction) under a constant stress and a constant

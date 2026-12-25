@@ -1,6 +1,6 @@
 # Contributing
 
-How to build Lattiflow from source, test a change and send it. The commands
+How to build LattiFlow from source, test a change and send it. The commands
 run from the repository root on Linux or on WSL2 under Windows.
 
 ## Get the code and build it

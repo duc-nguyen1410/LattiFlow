@@ -1,6 +1,6 @@
 # Features at a glance
 
-What Lattiflow does, in one page. Each line links to the guide that derives
+What LattiFlow does, in one page. Each line links to the guide that derives
 the method and validates it.
 
 ## Highlights

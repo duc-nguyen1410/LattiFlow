@@ -1,6 +1,6 @@
-# Lattiflow numerical methods
+# LattiFlow numerical methods
 
-This document explains every algorithm in Lattiflow: what equation it solves, the
+This document explains every algorithm in LattiFlow: what equation it solves, the
 formulas, and where the code is. It is written to be read next to the source.
 Each section ends with a **Code** line naming the file and function.
 
@@ -110,7 +110,7 @@ Weights, isotropy conditions and the choice of set, step by step: [lbm-guide.md 
 
 ## 3. Populations and precision
 
-Lattiflow stores the populations $f_i$ themselves, so every formula in this
+LattiFlow stores the populations $f_i$ themselves, so every formula in this
 document and in the code is the textbook one (Krüger et al. 2017):
 $\rho = \sum_i f_i$, $\rho\mathbf{u} = \sum_i \mathbf{c}_i f_i$ (+ $\mathbf{F}/2$).
 
@@ -127,7 +127,7 @@ significant digits of $f_i$ itself:
 
 Storing $f_i - w_i$ instead ("shifted populations", Skordos 1993; Lehmann et
 al. 2022) would make single precision accurate, at the price of formulas that
-differ from the textbook. Lattiflow chose readable formulas; use double
+differ from the textbook. LattiFlow chose readable formulas; use double
 precision for research.
 
 What this costs, measured by the test suite (`tests/`):
@@ -154,7 +154,7 @@ Memory, precision and a single-vs-double test: [lbm-guide.md §8](lbm-guide.md#8
 
 ## 4. One time step: pull streaming + BGK collision
 
-Lattiflow uses the **pull** scheme with two population buffers (`f_` and
+LattiFlow uses the **pull** scheme with two population buffers (`f_` and
 `f_next_`). One kernel does everything for one cell, in this order (each step
 is one function in its own file):
 
@@ -219,7 +219,7 @@ populations are mapped to orthogonal moments $m = Mf$ (density, energy e, ε,
 momentum, energy fluxes q, stresses, and in 3D the ghost moments π and m),
 each relaxed at its own rate:
 $f^* = f - M^{-1}[S(m - m^{eq}) - (I - S/2) M F]$ with $m^{eq} = M f^{eq}$.
-Rates in Lattiflow: shear stresses $1/\tau$; odd non-conserved moments (q,
+Rates in LattiFlow: shear stresses $1/\tau$; odd non-conserved moments (q,
 and m in 3D) $\omega_-$ from Λ as in TRT, so the wall location is the same as
 TRT's; the other even moments at fixed rates — D2Q9 $s_e = 1.64$,
 $s_\varepsilon = 1.54$ (Lallemand & Luo); D3Q19 $s_e = 1.19$,
@@ -274,7 +274,7 @@ their post-collision populations, so no extra field is stored. Not with LES
 or the phase field; not in the MPI solver.
 
 **Default and cost.** With BGK and $C_s = 0$ the kernel is compiled with the
-plain `collide()` (tag `BgkOnly`): results are bit-identical to Lattiflow
+plain `collide()` (tag `BgkOnly`): results are bit-identical to LattiFlow
 without these options. Other choices compile a second kernel
 (`CollisionModel`).
 
@@ -298,7 +298,7 @@ S_i = \left(1 - \frac{\omega}{2}\right) w_i\left[3\,\mathbf{c}_i\cdot\mathbf{F} 
 $$
 
 This is second-order accurate and free of discrete-lattice artefacts. All
-velocities that Lattiflow reports include the half-force correction.
+velocities that LattiFlow reports include the half-force correction.
 
 The force per cell is assembled by `Forcing::at()`:
 
@@ -567,7 +567,7 @@ Choosing τ, τ_s and g from Ra and Pr, and validation: [scalar-porous-guide.md 
 ## 9. Porous media (Brinkman–Forchheimer)
 
 Porous zones (ids 128–255) are fluid cells that feel the drag of an
-unresolved solid matrix. Lattiflow uses the generalised LBM of Guo & Zhao (2002),
+unresolved solid matrix. LattiFlow uses the generalised LBM of Guo & Zhao (2002),
 which solves
 
 $$
@@ -699,7 +699,7 @@ channel walls, a moving lid), not for free-slip or partial-slip walls.
 Bounce-back needs the body to coincide with grid cells, which is awkward when
 it moves. The immersed boundary method (IBM) instead represents the surface by
 **markers** that move freely, and makes the fluid follow the body through a
-force spread near the surface. Lattiflow uses explicit direct forcing with
+force spread near the surface. LattiFlow uses explicit direct forcing with
 several iterations (multi-direct forcing, Wang et al. 2008) and Peskin's
 4-point regularised delta function.
 
@@ -822,7 +822,7 @@ $$
 where the second term is the momentum change of the enclosed fluid,
 assumed to move with the body (Uhlmann's rigid-body approximation; $V_b$ =
 number of cells inside the body). Without it the body would carry the
-enclosed fluid as extra mass. Lattiflow lags the term by one step,
+enclosed fluid as extra mass. LattiFlow lags the term by one step,
 
 $$
 m\,\ddot x^{\,n} + c\,\dot x + k\,x = F^n_h = F^n_{ibm} + m_f\,a^{n-1},
@@ -838,7 +838,7 @@ velocity error is multiplied by about $\mu/(m - m_f)$ each step. In the
 lagged form the same error is multiplied by about $|m_f - \mu|/m$, which
 is far smaller. The coupling is still explicit (weak): $F_{ibm}$ of a step
 comes from the body position and velocity at the start of that step, and
-lighter bodies need sub-iterations or implicit coupling, which Lattiflow
+lighter bodies need sub-iterations or implicit coupling, which LattiFlow
 does not have. Measured limit (cylinder released in fluid at rest in a
 closed box as in test 6 below, $D = 12$ and 24, $\tau = 0.52$ and 0.6):
 $m^* = 0.5$ always diverges, $m^* = 1$ diverges at $\tau = 0.52$, $m^* = 2$
@@ -976,7 +976,7 @@ $w = 1/2$ (second sub-step).
 ### 14.5 What is exchanged: moments, not populations
 
 Populations cannot simply be copied between levels, because their
-non-equilibrium part depends on τ and Δx. Lattiflow therefore exchanges
+non-equilibrium part depends on τ and Δx. LattiFlow therefore exchanges
 **moments** and rebuilds the populations on the receiving level.
 
 A record per cell holds:
@@ -1143,7 +1143,7 @@ validation: [refined-ibm-guide.md](refined-ibm-guide.md).
 
 ## 15. Output: VTK files
 
-Lattiflow writes VTK XML files that ParaView and VisIt open directly.
+LattiFlow writes VTK XML files that ParaView and VisIt open directly.
 
 - **Format:** VTK ImageData (`.vti`), raw binary data appended after the XML
   header (little-endian, 64-bit size headers). This is compact and fast, and
@@ -1310,7 +1310,7 @@ were checked against Begmohammadi et al. (2020, §II A) and the summary of
 "Fakhari2017" in Li et al. (2025, eqs. 18–21). The velocity-based
 idea (pressure instead of density as the zeroth moment) is shared with
 Liang et al. (2018), who use a conservative form of the momentum equation
-and extra time-derivative terms; Lattiflow uses the Fakhari et al. (2017)
+and extra time-derivative terms; LattiFlow uses the Fakhari et al. (2017)
 form. Derivations, parameter choice and runnable checks:
 [multiphase-guide.md](multiphase-guide.md).
 

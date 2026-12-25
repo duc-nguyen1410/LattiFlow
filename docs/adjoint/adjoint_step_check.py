@@ -1,4 +1,4 @@
-"""One adjoint step of Lattiflow against an independent NumPy reference.
+"""One adjoint step of LattiFlow against an independent NumPy reference.
 
 The case is the channel of adjoint_demo.py: D2Q9, 32 x 16 fluid cells between
 two walls (rows y = 0 and y = 17 of an 32 x 18 grid), periodic in x, tau = 0.8,
@@ -6,15 +6,15 @@ a body force 1e-5 along x, a Brinkman block alpha = 0.2 at x = 12..19,
 y = 6..11 (the demo's y = 5..10 shifted by the wall row).
 
 adjoint_demo.py itself uses a simpler model (collide-then-stream, a
-velocity-shift Brinkman force), so its numbers are not Lattiflow's. The
-reference here is written in Lattiflow's conventions instead: pull streaming
+velocity-shift Brinkman force), so its numbers are not LattiFlow's. The
+reference here is written in LattiFlow's conventions instead: pull streaming
 with half-way bounce-back, then the collision with Guo forcing and the
 implicit Brinkman drag (docs/algorithms/adjoint.md). It has only a forward
 step; its transpose J^T w is built column by column with the complex step
-d/dx g(x) = Im g(x + i h) / h, exact to round-off. Nothing of Lattiflow's
+d/dx g(x) = Im g(x + i h) / h, exact to round-off. Nothing of LattiFlow's
 hand-written adjoint is reused.
 
-Checks: (1) 400 forward steps from rest agree with Lattiflow; (2) J^T w of one
+Checks: (1) 400 forward steps from rest agree with LattiFlow; (2) J^T w of one
 step, for the populations and for alpha, agrees with Solver.adjoint_step.
 
     PYTHONPATH=build/release/python python docs/adjoint/adjoint_step_check.py
@@ -39,7 +39,7 @@ FLUID = ~WALL
 
 
 def step(f, alpha):
-    """One Lattiflow step f* -> f*, arrays (..., NX, NY, 9), real or complex."""
+    """One LattiFlow step f* -> f*, arrays (..., NX, NY, 9), real or complex."""
     pre = np.empty_like(f)
     for i in range(9):
         src = np.roll(f[..., i], (C[i, 0], C[i, 1]), axis=(-2, -1))   # f*_i(x - c_i)

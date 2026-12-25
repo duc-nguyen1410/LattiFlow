@@ -2,7 +2,7 @@
 # (gpu_stream, needs Kokkos) and the Kokkos Tools counter (libkp_count.so,
 # plain C++). Built by docs/gpu/build_cpp.sh into build/gpu-checks.
 cmake_minimum_required(VERSION 3.25)
-project(LattiflowGpuChecks LANGUAGES CXX)
+project(LattiFlowGpuChecks LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)

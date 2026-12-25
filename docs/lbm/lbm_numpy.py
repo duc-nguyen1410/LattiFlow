@@ -1,7 +1,7 @@
 """A small, independent NumPy implementation of the formulas of docs/lbm-guide.md.
 
-Used by the check scripts to compare Lattiflow with the guide. Nothing here
-calls Lattiflow; the velocity order follows include/lattiflow/detail/stencils.hpp
+Used by the check scripts to compare LattiFlow with the guide. Nothing here
+calls LattiFlow; the velocity order follows include/lattiflow/detail/stencils.hpp
 (check_lattice.py checks that it is the order the code uses).
 
     c, w = velocity_set("D2Q9")         # c: (Q, D) integers, w: (Q,)
@@ -21,7 +21,7 @@ _CORNERS = [(1, 1, 1), (-1, 1, 1), (1, -1, 1), (-1, -1, 1),
 
 
 def velocity_set(name):
-    """Velocities c (Q, D) and weights w (Q,) in Lattiflow's order."""
+    """Velocities c (Q, D) and weights w (Q,) in LattiFlow's order."""
     if name == "D2Q9":
         c = [(0, 0), (1, 0), (0, 1), (-1, 0), (0, -1), (1, 1), (-1, 1), (-1, -1), (1, -1)]
         w = [4 / 9] + [1 / 9] * 4 + [1 / 36] * 4
@@ -86,5 +86,5 @@ def collide(f, tau, F, c, w):
 
 
 def step(fpost, tau, F, c, w):
-    """One Lattiflow time step on post-collision populations: stream, then collide."""
+    """One LattiFlow time step on post-collision populations: stream, then collide."""
     return collide(stream(fpost, c), tau, F, c, w)

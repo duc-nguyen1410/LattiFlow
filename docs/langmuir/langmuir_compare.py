@@ -20,7 +20,7 @@ for name, path, color in (("waves", sys.argv[1], "#0072B2"), ("nowaves", sys.arg
     label = "waves" if name == "waves" else "no waves"
     for ax, (key, unit, title) in zip(axes, panels):
         ax.plot(ref[key] / unit, ref["z"], color=color, lw=1.5, label=f"Oceananigans, {label}")
-        ax.plot(lat[key] / unit, lat["z"], "o", ms=3, mfc="none", color=color, label=f"Lattiflow, {label}")
+        ax.plot(lat[key] / unit, lat["z"], "o", ms=3, mfc="none", color=color, label=f"LattiFlow, {label}")
         ax.set_xlabel(title)
         on_ref = np.interp(ref["z"], lat["z"], lat[key])
         rms = np.sqrt(np.mean((on_ref - ref[key])**2)) / np.ptp(ref[key])

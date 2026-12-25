@@ -1,7 +1,7 @@
 # Equations and their terms
 
 You write down your equations, then switch on each term with one call. This page
-lists every term that Lattiflow can solve and the call of `Simulation` that adds
+lists every term that LattiFlow can solve and the call of `Simulation` that adds
 it. Each call takes the coefficient in front of the term, in SI units or in
 dimensionless units, whichever your equations use.
 
@@ -23,8 +23,11 @@ $$
 + \underbrace{\sum_i \mathbf{b}_i (C_i - C_{i,0})}_{\text{buoyancy}}
 - \underbrace{\mathbf{f}\times\mathbf{u}}_{\text{Coriolis}}
 - \underbrace{\mathbf{r}\,\mathbf{u}}_{\text{drag}}
-- \underbrace{\sigma\,(\mathbf{u} - \mathbf{u}_t)}_{\text{sponge}},
-\qquad \nabla\cdot\mathbf{u} = 0
+- \underbrace{\sigma\,(\mathbf{u} - \mathbf{u}_t)}_{\text{sponge}}
+$$
+
+$$
+\nabla\cdot\mathbf{u} = 0
 $$
 
 $$

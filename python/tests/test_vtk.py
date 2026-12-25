@@ -32,7 +32,7 @@ def make_state(shape, precision="double"):
 
 
 def read_vti(path, extent=None):
-    """Minimal reader for Lattiflow's .vti files (appended raw, UInt64 headers).
+    """Minimal reader for LattiFlow's .vti files (appended raw, UInt64 headers).
     Point data, or cell data (refined solver); `extent` (list) receives the
     WholeExtent."""
     raw = open(path, "rb").read()

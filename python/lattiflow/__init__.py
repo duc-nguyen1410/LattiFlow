@@ -1,4 +1,4 @@
-"""Lattiflow: a lattice Boltzmann framework for GPUs and CPUs.
+"""LattiFlow: a lattice Boltzmann framework for GPUs and CPUs.
 
 Quick start::
 
@@ -72,7 +72,7 @@ def _experimental(feature: str, stacklevel: int = 3) -> None:
         return
     _experimental_seen.add(feature)
     _warnings.warn(
-        f"{feature} is experimental in Lattiflow: its validation is incomplete, and its results "
+        f"{feature} is experimental in LattiFlow: its validation is incomplete, and its results "
         f"and interface may change. The status of every feature is at {_STATUS_URL} . "
         'To silence this notice: warnings.simplefilter("ignore", lattiflow.ExperimentalWarning).',
         ExperimentalWarning, stacklevel=stacklevel)
@@ -102,7 +102,7 @@ def initialize(num_threads: int | None = None, device_id: int | None = None,
 def finalize() -> None:
     """Release every solver and shut the backend down (also runs at exit).
 
-    Lattiflow cannot be restarted in the same process afterwards.
+    LattiFlow cannot be restarted in the same process afterwards.
     """
     _core.finalize()
 
@@ -111,7 +111,7 @@ _atexit.register(_core.finalize)
 
 
 def gpu_available() -> bool:
-    """True if this build of Lattiflow includes a GPU backend."""
+    """True if this build of LattiFlow includes a GPU backend."""
     return bool(_core.gpu_available())
 
 

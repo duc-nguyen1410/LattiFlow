@@ -372,7 +372,7 @@ As in all the hybrid papers, boundary nodes rebuild f by regularization with
   other variables zero-gradient;
 - **inflow:** ρ, u, T given (subsonic: u and T given, ρ extrapolated).
 
-Lattiflow's bounce-back and interpolated bounce-back keep working for u. The
+LattiFlow's bounce-back and interpolated bounce-back keep working for u. The
 FV side then needs wall values of s.
 
 ---
@@ -382,7 +382,7 @@ FV side then needs wall values of s.
 Code: [prototype/](prototype/). `hybrid.py` is the solver, under 300 lines;
 `riemann.py` is the exact Riemann solver. Each check is a script that writes a
 CSV and a figure in [figures/](figures/). Every script runs from a fresh clone
-with NumPy and Matplotlib only (no Lattiflow build needed):
+with NumPy and Matplotlib only (no LattiFlow build needed):
 
 ```bash
 cd docs/compressible/prototype
@@ -585,7 +585,7 @@ The speed is the adiabatic one, √(γT), not √T: the entropy coupling works.
   outside the agreed Ma ≤ 1.5, standard-lattice scope.
 - *Pressure-based HRR* (Farag 2020, 2021):
   - it reaches higher Ma on D3Q19r, but needs a predictor–corrector for ρ, and
-    Σf = p/c_s² changes what Lattiflow's f means;
+    Σf = p/c_s² changes what LattiFlow's f means;
   - Farag (2021) shows it equals an improved density-based scheme, so we keep
     density-based.
   - Revisit it if Ma 2–3 is approved.
@@ -596,7 +596,7 @@ The speed is the adiabatic one, √(γT), not √T: the entropy coupling works.
 
 ## 6. Implementation plan D2–D6
 
-The plan follows Lattiflow's one-file-per-step layout (code-guide.md §2). The
+The plan follows LattiFlow's one-file-per-step layout (code-guide.md §2). The
 compressible solver runs its own kernels, as the phase field does
 (`phase_step.hpp`). Gradients need neighbour moments, so a moments pass comes
 first. Memory per cell: Q populations ×2, plus ρ, u (D components), T, s and

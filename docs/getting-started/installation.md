@@ -2,7 +2,7 @@
 
 `pip install lattiflow` installs the CPU build without compiling anything on
 Linux and WSL2 (see [Install](../index.md#install) on the front page). This
-page builds Lattiflow from source, which a GPU needs and which is tuned for
+page builds LattiFlow from source, which a GPU needs and which is tuned for
 your machine.
 
 Linux or WSL2 on Windows; no `sudo` needed.

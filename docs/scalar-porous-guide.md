@@ -1,4 +1,4 @@
-# Scalars, buoyancy and porous media in Lattiflow: a guide
+# Scalars, buoyancy and porous media in LattiFlow: a guide
 
 This guide explains three features that change what the flow carries or
 feels:
@@ -14,7 +14,7 @@ Each part starts from the equation we want to solve and builds the lattice
 Boltzmann scheme step by step, with a derivation behind every formula. Every
 formula is the one the code uses: each section names the file and function,
 and [`check_formulas.py`](scalar_porous/check_formulas.py) checks one time
-step of Lattiflow against an independent NumPy implementation of the
+step of LattiFlow against an independent NumPy implementation of the
 formulas of this guide, to round-off. Every number and figure comes from a
 script in [`docs/scalar_porous/`](scalar_porous/) that you can run again.
 
@@ -34,7 +34,7 @@ Short versions of this material: [methods §7–§9](methods.md#7-scalar-transpo
 8. [Where the code differs from the literature](#8-where-the-code-differs-from-the-literature)
 9. [References](#9-references)
 
-**Running the scripts.** Build Lattiflow first ([Installation](getting-started/installation.md)), then
+**Running the scripts.** Build LattiFlow first ([Installation](getting-started/installation.md)), then
 run from the repository root inside the conda environment:
 
 ```bash
@@ -51,7 +51,7 @@ there is one.
 
 | Script | What it does | Time |
 |---|---|---|
-| [`check_formulas.py`](scalar_porous/check_formulas.py) | one step of Lattiflow vs NumPy (scalars, walls, buoyancy, porous) | 2 s |
+| [`check_formulas.py`](scalar_porous/check_formulas.py) | one step of LattiFlow vs NumPy (scalars, walls, buoyancy, porous) | 2 s |
 | [`diffusion_gaussian.py`](scalar_porous/diffusion_gaussian.py) | Gaussian diffusion, convergence order (Fig. 1) | 18 s |
 | [`advection_diffusion.py`](scalar_porous/advection_diffusion.py) | Gaussian in a uniform flow (Fig. 2) | 18 s |
 | [`rayleigh_benard.py`](scalar_porous/rayleigh_benard.py) | convection onset and heated cavity (Fig. 3) | 6 s on a GPU |
@@ -102,7 +102,7 @@ $$
 \partial_t C + \nabla\cdot(C\mathbf u) = \nabla\cdot(D\nabla C). \tag{S1}
 $$
 
-Lattiflow solves (S1) with a second set of populations $h_i$, one set per
+LattiFlow solves (S1) with a second set of populations $h_i$, one set per
 scalar, on its own lattice. A scalar needs only its zeroth moment
 $C = \sum_i h_i$ to be conserved and its first moment (the flux) to be right;
 it does not need the second-order isotropy that the momentum equation needs.
@@ -206,7 +206,7 @@ $$
 along and across a flow of speed $U$. The relative error is $U^2/c_s^2$:
 0.3 % at $U = 0.03$, 3 % at $U = 0.1$ on D2Q5, 4 % on D3Q7. Section 3.2
 measures it. (Chopard, Falcone & Latt 2009 discuss this term and how to
-remove it with a correction; Lattiflow does not correct it.)
+remove it with a correction; LattiFlow does not correct it.)
 
 **Code:** $\omega_s$ = `1 / (diffusivity / SS::cs2 + 0.5)` in `add_scalar()`
 (`solver_impl.hpp`); the relaxation in `ScalarSet::update()` (`scalar.hpp`).
@@ -381,7 +381,7 @@ edges. `total_scalar` returns the sum of $\rho C$, which the scheme keeps.
 [`check_formulas.py`](scalar_porous/check_formulas.py) codes streaming,
 (S3), (S4), (S6), the three boundary rules, the buoyancy force of §4 and the
 porous model of §5 again in NumPy, sets random populations (two scalars with
-different $D$), runs one Lattiflow step on the CPU and compares every
+different $D$), runs one LattiFlow step on the CPU and compares every
 population:
 
 | Case | max \|Δf\| | max \|Δh\| | max \|Δu\| of `velocity()` |
@@ -535,7 +535,7 @@ the density *grows* with $S$, so $\beta_S < 0$ in this sign convention.
 
 ### 4.2 The force in the code
 
-Lattiflow uses $\rho_0 = 1$ (lattice units), so the force per unit volume is
+LattiFlow uses $\rho_0 = 1$ (lattice units), so the force per unit volume is
 
 $$
 \mathbf F(\mathbf x) = \mathbf F_{body} - \mathbf g\sum_s \beta_s\left(C_s(\mathbf x) - C_{0,s}\right). \tag{B2}
@@ -667,7 +667,7 @@ benchmark of de Vahl Davis (1983).
 | H = 24 | −1.110 | −0.417 | +0.257 | +0.911 | 1713.3 | 0.33 % |
 | H = 48 | −1.084 | −0.395 | +0.274 | +0.925 | 1710.5 | 0.16 % |
 
-| Cavity | grid | Nu, Lattiflow | Nu, de Vahl Davis | error | steps |
+| Cavity | grid | Nu, LattiFlow | Nu, de Vahl Davis | error | steps |
 |---|---|---|---|---|---|
 | Ra = 10³ | 32² | 1.1170 | 1.118 | 0.09 % | 6 000 |
 | Ra = 10⁴ | 64² | 2.2428 | 2.243 | 0.01 % | 22 000 |
@@ -734,7 +734,7 @@ $$
 $$
 
 Here $\mathbf G$ is the body force (per unit mass), $F_\varepsilon$ the
-Forchheimer coefficient. Lattiflow uses $\nu_e = \nu$ (the effective
+Forchheimer coefficient. LattiFlow uses $\nu_e = \nu$ (the effective
 viscosity equals the fluid viscosity) and, by default, Ergun's form
 
 $$
@@ -770,7 +770,7 @@ $$
 Its moments are ρ, ρ**u** and $\rho c_s^2\mathbf I + \rho\mathbf u\mathbf u/\varepsilon$.
 So the isotropic part $\rho c_s^2$ plays the role of $\varepsilon p$:
 the pressure in a porous zone is $p = \rho c_s^2/\varepsilon$, and
-Lattiflow's `pressure()` (= ρ/3) reports $\varepsilon p$ there.
+LattiFlow's `pressure()` (= ρ/3) reports $\varepsilon p$ there.
 
 **(ii) The forcing term.** The drag and body force $\mathbf F$ of (P2)
 enter through Guo forcing, with the same $1/\varepsilon$ on the terms that
@@ -824,9 +824,9 @@ collision models (BGK, TRT, MRT) all receive `inv_eps`. The zone data
 `make_porous_entry()` (`boundary_table.hpp`), which also applies (P3) when
 `forchheimer` is not given (or negative in C++).
 
-### 5.3 The velocity that Lattiflow reports
+### 5.3 The velocity that LattiFlow reports
 
-Lattiflow stores post-collision populations $f^*$ between steps. The
+LattiFlow stores post-collision populations $f^*$ between steps. The
 collision adds the full force to the momentum, $\mathbf j^* = \mathbf j + \mathbf F$,
 so $\rho\mathbf u = \mathbf j^* - \mathbf F/2$. In a porous zone,
 with $\mathbf w = (\mathbf j^* - \varepsilon\mathbf F_b/2)/\rho$,
@@ -880,10 +880,10 @@ $$
 - **Each cell is fully in one zone** (ids 128–255; up to 128 zones with
   different ε, K, F_ε). There are no fractional cells: a zone boundary is a
   staircase, and ε jumps at the cell face. Graded media need several zones.
-- Lattiflow does **not** implement the "partial bounce-back" or gray-lattice
+- LattiFlow does **not** implement the "partial bounce-back" or gray-lattice
   family (e.g. Walsh, Burwinkle & Saar 2009), in which a solid fraction per
   cell reflects part of the populations; nor the Brinkman model of Spaid &
-  Phelan (1997). The Guo–Zhao model is the REV model in Lattiflow.
+  Phelan (1997). The Guo–Zhao model is the REV model in LattiFlow.
 - **Effective viscosity:** $\nu_e = \nu$. If your medium needs
   $\nu_e \ne \nu$, it cannot be set per zone.
 - **Refined grids:** $K$ is given in level-0 units and scaled per level; a
@@ -913,7 +913,7 @@ your own $F_\varepsilon$, or nothing for Ergun's (P3).
   $\sigma\partial_tT + \mathbf u\cdot\nabla T = \nabla\cdot(\kappa_e\nabla T)$
   with a heat-capacity ratio σ and an effective conductivity $\kappa_e$ (as
   in the thermal model of Guo & Zhao 2005); for a solute, $\varepsilon\partial_tC + \dots$.
-  Lattiflow's choice corresponds to σ = 1 (or ε = 1 for a solute) and one
+  LattiFlow's choice corresponds to σ = 1 (or ε = 1 for a solute) and one
   diffusivity for clear and porous cells. Steady states with $\kappa_e = \kappa$
   are right; transients in the medium run at the wrong speed if σ ≠ 1.
 
@@ -935,7 +935,7 @@ against the quadratic root of §5.4.
 
 ![Porous media](scalar_porous/porous_channel.png)
 
-*Figure 4. (a) Brinkman channel profiles (symbols: Lattiflow, lines: P9).
+*Figure 4. (a) Brinkman channel profiles (symbols: LattiFlow, lines: P9).
 (b) Mean velocity / Darcy velocity against Da. (c) Departure from Darcy's
 law in a uniform medium.*
 
@@ -958,7 +958,7 @@ Brinkman layer $\sqrt{K/\varepsilon}$ thins: 13, 4.1 and 1.3 cells.
 
 (errors relative; the CSV has the half-decades too.) Over five decades of Da
 the mean velocity moves from the Poiseuille-like regime to Darcy's law
-$u = GK/\nu$, and Lattiflow follows (P9) within 0.7 %. The error grows as
+$u = GK/\nu$, and LattiFlow follows (P9) within 0.7 %. The error grows as
 Da falls, while the Brinkman layer ($\sqrt{K/\varepsilon}$ = 0.13 cells at
 Da = 10⁻⁵) shrinks far below the grid; the code over-predicts
 $\langle u\rangle$, most likely because the half-way wall cannot represent
@@ -1223,7 +1223,7 @@ Brinkman channel Da = 0.01, eps = 0.6: max |u - exact| / (G K / nu) = 4.50e-04
 
 ## 8. Where the code differs from the literature
 
-These are differences between what Lattiflow does and the usual textbook or
+These are differences between what LattiFlow does and the usual textbook or
 paper forms. None is a bug; they are choices to be aware of.
 
 1. **Advection with ρu, not u** (§2.4). Most papers use **u** in the scalar
@@ -1231,7 +1231,7 @@ paper forms. None is a bug; they are choices to be aware of.
    exactly uniform.
 2. **No correction of the $\mathbf j\mathbf j$ diffusion error** (§2.3, S7):
    the diffusivity along the flow is $D(1 - U^2/c_s^2)$. Corrections exist
-   (e.g. Chopard et al. 2009); Lattiflow uses the plain linear equilibrium.
+   (e.g. Chopard et al. 2009); LattiFlow uses the plain linear equilibrium.
 3. **Buoyancy with $\rho_0 = 1$**, not the local LBM density, in
    $\mathbf F = -\rho_0\mathbf g\beta(C - C_0)$ (§4.2): the Boussinesq form.
 4. **One-step lag** between scalars and buoyancy (§4.2).

@@ -1,9 +1,9 @@
-# Lattiflow
+# LattiFlow
 
 **Fast GPU lattice Boltzmann framework for flow physics, stability analysis and
 optimization, driven from Python or C++.**
 
-Lattiflow is a lattice Boltzmann framework for GPUs and CPUs, built on
+LattiFlow is a lattice Boltzmann framework for GPUs and CPUs, built on
 [Kokkos](https://kokkos.org). Besides time stepping, it finds steady states and
 periodic orbits, their stability and how they change with a parameter, and
 computes gradients for optimization, all with the solver running on the
@@ -263,13 +263,13 @@ MIT, see [LICENSE](../LICENSE).
 :hidden:
 :maxdepth: 2
 
-getting-started/index
-students/index
+Get started <getting-started/index>
+For students <students/index>
 examples/index
 user-guide/index
+Methods <methodology/index>
+API <api/index>
 workflows/index
-methodology/index
-api/index
 developer/index
 resources/index
 ```

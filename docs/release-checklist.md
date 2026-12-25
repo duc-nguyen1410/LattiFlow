@@ -87,7 +87,7 @@ must pass: the upload needs the Windows wheel too (decision 28). Without
 The tag is `v` followed by the version, on the commit that passed the rehearsal:
 
 ```bash
-git tag -a "v$VERSION" -m "Lattiflow $VERSION"
+git tag -a "v$VERSION" -m "LattiFlow $VERSION"
 git push origin "v$VERSION"
 ```
 

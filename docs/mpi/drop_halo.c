@@ -1,7 +1,7 @@
 /* Mutation test for the halo check (docs/mpi-guide.md §7.2): break one
- * direction of the halo exchange without touching Lattiflow.
+ * direction of the halo exchange without touching LattiFlow.
  *
- * Lattiflow sends its ghost planes with two MPI_Sendrecv calls per field and
+ * LattiFlow sends its ghost planes with two MPI_Sendrecv calls per field and
  * step (include/lattiflow/detail/halo.hpp): tag 0 carries plane nl up to the
  * next rank's ghost plane 0, tag 1 carries plane 1 down to the previous rank's
  * ghost plane nl + 1. This library, loaded with LD_PRELOAD, wraps MPI_Sendrecv
@@ -29,7 +29,7 @@ static int mode = -2;   /* -2: not read yet, -1: off, 0: drop, 1: late */
 static int which = -1;  /* the tag that is broken */
 
 /* "late": the last message per (communicator, size): per solver and field.
- * Every Lattiflow solver duplicates its communicator, so solvers do not mix. */
+ * Every LattiFlow solver duplicates its communicator, so solvers do not mix. */
 #define SLOTS 32
 static struct { MPI_Comm comm; int count; void* data; } last[SLOTS];
 

@@ -16,7 +16,7 @@ $$
 The half force $\mathbf{F}/2$ belongs to Guo's forcing scheme: the force acts
 over the whole time step, and adding half of it makes the velocity
 second-order accurate (the force is applied "at mid-step"). Every velocity
-Lattiflow reports includes it.
+LattiFlow reports includes it.
 
 ## `density_momentum<S>(f, rho, jx, jy, jz)`
 

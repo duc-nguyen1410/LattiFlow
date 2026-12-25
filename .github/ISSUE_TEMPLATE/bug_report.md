@@ -21,7 +21,7 @@ labels: bug
 
 **Setup**
 
-- Lattiflow version (`python -c "import lattiflow; print(lattiflow.__version__)"`):
+- LattiFlow version (`python -c "import lattiflow; print(lattiflow.__version__)"`):
 - Installed with: pip / from source (commit):
 - Device: cpu / gpu (GPU model):
 - Precision: single / double

@@ -7,7 +7,7 @@ every step). With the immersed boundary method (IBM) the body is a set of
 **markers** on its surface; the fluid is pushed to follow the body by a force
 spread over the cells near the surface. No cell is marked solid.
 
-Lattiflow uses multi-direct forcing (Wang et al. 2008) with Peskin's 4-point
+LattiFlow uses multi-direct forcing (Wang et al. 2008) with Peskin's 4-point
 delta function. Bodies have prescribed rigid motion, or are spring-mounted
 along some axes (fluid–structure interaction, [below](#spring-mounted-bodies-springhpp)).
 

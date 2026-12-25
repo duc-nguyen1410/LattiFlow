@@ -30,7 +30,7 @@ $$
 \frac{\partial \phi}{\partial t} + U_c \frac{\partial \phi}{\partial n} = 0 .
 $$
 
-Lattiflow applies it to each unknown population, with the outflow cell as a
+LattiFlow applies it to each unknown population, with the outflow cell as a
 **ghost node** that stores its own value $g_i = f^*_i(\mathbf{x} - \mathbf{c}_i)$.
 For the fluid cell $\mathbf{x}$ and a link $i$ that comes from an outflow
 cell, `convective_outflow()` takes one implicit upwind step along the link,

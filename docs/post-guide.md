@@ -1,9 +1,9 @@
-# Post-processing in Lattiflow: a guide
+# Post-processing in LattiFlow: a guide
 
 A simulation gives you populations, density and velocity on a grid. What
 you usually want is something else: a wall shear stress, a vortex to look
 at, a dissipation rate, a Nusselt number, a mean profile, a spectrum. This
-guide explains how Lattiflow computes these, and why each formula is the
+guide explains how LattiFlow computes these, and why each formula is the
 one it is:
 
 - **velocity gradients** from finite differences and from the populations
@@ -42,7 +42,7 @@ Short versions of this material: [methods §19](methods.md#19-post-processing),
 11. [Where the code differs from the literature](#11-where-the-code-differs-from-the-literature)
 12. [References](#12-references)
 
-**Running the scripts.** Build Lattiflow first ([Installation](getting-started/installation.md)), then
+**Running the scripts.** Build LattiFlow first ([Installation](getting-started/installation.md)), then
 run from the repository root inside the conda environment:
 
 ```bash
@@ -52,7 +52,7 @@ export OMP_NUM_THREADS=4
 python docs/post/gradients.py                      # stencils, orders, strain rate (Fig. 1)
 ```
 
-The scripts use the GPU if Lattiflow was built with one (set
+The scripts use the GPU if LattiFlow was built with one (set
 `LATTIFLOW_DEVICE=cpu` to force the CPU). Each prints `PASS`/`FAIL` lines
 and exits with status 1 if a check fails. `reductions.py` also runs in single
 precision and needs a build with single precision (`-DLATTIFLOW_SINGLE_PRECISION=ON`, see
@@ -656,7 +656,7 @@ fluctuation (Chan, Golub & LeVeque 1983). The standard cure is Welford's
 
 ### 6.2 Shifted sums
 
-Lattiflow subtracts a shift $K$ (the **first sample** of each cell) before
+LattiFlow subtracts a shift $K$ (the **first sample** of each cell) before
 summing: with $d = x - K$,
 
 $$\Sigma_1 = \sum d,\qquad \Sigma_2 = \sum d^2,\qquad
@@ -842,7 +842,7 @@ with `derived("value", name)`:
 NumPy parser and compares every array with `derived()`: equal bit for bit
 for vorticity, Q, strain rate, `avg:velocity`, `rms:velocity`,
 `reynolds_stress` and dissipation in 2D, and vorticity, λ2, Liutex and
-strain rate in 3D. Use the parser to load Lattiflow output without VTK.
+strain rate in 3D. Use the parser to load LattiFlow output without VTK.
 
 For a time series use `lattiflow.VtkSeries` (a `.pvd` file that lists the
 snapshots). On a refined grid the `extra` fields are written for every level.

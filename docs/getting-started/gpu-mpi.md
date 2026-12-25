@@ -26,7 +26,9 @@ bandwidth limit, transfers between host and device, profiling and tuning.
 
 ## MPI (several CPUs or GPUs)
 
-MPI is paused: new versions are not tested with it, the last one is 0.3.1 ([MPI guide](../mpi-guide.md)).
+MPI is paused. It is made for supercomputers, and most people do not have one, so our work goes into runs on one
+computer: a laptop, a workstation or a single node. New versions are not tested with MPI; the last one is 0.3.1
+([MPI guide](../mpi-guide.md)).
 
 The regular `Solver` can be split over MPI ranks: slabs along x, one ghost
 plane on each side, exchanged after every step

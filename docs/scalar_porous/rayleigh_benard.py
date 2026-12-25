@@ -138,7 +138,7 @@ def plot():
         print(f"cavity Ra = {float(x['Ra']):.0e}: Nu = {float(x['value']):.4f} "
               f"(de Vahl Davis {x['reference']}, error {abs(float(x['value']) / float(x['reference']) - 1):.2%})")
     ax[1].loglog(Ra, ref, "s", color="#000000", ms=9, mfc="none", label="de Vahl Davis (1983)")
-    ax[1].loglog(Ra, nu_num, "o", color="#009E73", label="Lattiflow (32², 64², 64²)")
+    ax[1].loglog(Ra, nu_num, "o", color="#009E73", label="LattiFlow (32², 64², 64²)")
     ax[1].set_xlabel("Ra")
     ax[1].set_ylabel("Nu")
     ax[1].set_title("(b) heated cavity, Pr = 0.71")
