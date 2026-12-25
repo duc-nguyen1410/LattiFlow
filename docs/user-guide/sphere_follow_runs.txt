@@ -1,0 +1,14 @@
+Sphere at Re = 100 on fixed grids and with levels that follow the flow, in 3D: the numbers of the second table of "Levels that
+follow the flow" in the grid refinement guide: the case of sphere_follow.py GRID (double precision, D3Q19, 30 D/U, 6000 steps
+of level 0) on an NVIDIA A30. The runs were made with a longer script with the same set-up, which also saved the drag over
+time; sphere_follow.py itself was run for "boxes" on another GPU and gave the same cells, updates and drag in every digit
+printed here. LattiFlow 0.4.0.dev0, 2026-12-25.
+cells: mean over the run; updates: cell updates of all levels; Cd: mean over the last 6.65 D/U, one period of the sound between
+inlet and outlet; solver_s: seconds in the solver, of one run; for follow() also the number of looks at the flow and of changes of the blocks,
+and the time that both took (part of solver_s).
+
+boxes  time 30 cells   2572288 updates 2.3430e+10 Cd 1.11792 solver_s   30.50 gpu
+wake   time 30 cells  10485760 updates 1.9153e+11 Cd 1.11716 solver_s  184.20 gpu
+0.1    time 30 cells   5603874 updates 8.4556e+10 Cd 1.11760 solver_s   96.00 gpu looks 182 changes 10 in 4.00 s (4.2%)
+0.05   time 30 cells   7733248 updates 1.2945e+11 Cd 1.11763 solver_s  139.10 gpu looks 182 changes 24 in 7.28 s (5.2%)
+0.02   time 30 cells  11453918 updates 2.0970e+11 Cd 1.11725 solver_s  215.70 gpu looks 182 changes 43 in 13.53 s (6.3%)

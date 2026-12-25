@@ -83,14 +83,14 @@ x, y = np.indices(sim.shape) + 0.5 - 64
 sim.set_phase(0.5 - 0.5 * np.tanh(2 * (np.hypot(x, y) - 20) / 4.0))  # heavy droplet, R = 20
 sim.run(5000)
 p = sim.pressure()
-print(p[64, 64] - p[2, 2], "vs sigma / R =", 1e-3 / 20)   # 4.96e-05 vs 5e-05
+print(p[64, 64] - p[2, 2], "vs sigma / R =", 1e-3 / 20)   # 5.02e-05 vs 5e-05
 ```
 
 With gravity, `Solver` needs a start pressure that balances the weight of the
 two fluids, `set_phase(phi, pressure=...)`, or the run starts with sound waves.
 For layers this is the hydrostatic pressure. Beside a bubble or a drop the
 columns of cells have different weights, and the pressure of each column alone
-is no balance: with a light bubble the run can blow up. `Simulation.set_phase`
+is no balance: with a light bubble the rise velocity comes out wrong. `Simulation.set_phase`
 computes a balanced pressure by itself.
 
 ## Results, parameters and limits
@@ -105,8 +105,8 @@ Parameters, in cells and time steps: interface width W = 4–5, mobility
 0.01–0.05, both kinematic viscosities ≥ 0.005 and interface velocities well
 below 0.1. `Simulation` takes the width in m (default 4 cells) and the
 mobility in m²/s (default 0.02 cells² per step). For density ratios above 10
-use `collision="trt"`: with a drop at rest BGK blew up at kinematic
-viscosities of 0.01 and less at a ratio of 100, and of 0.02 and less at 1000,
+use `collision="trt"`: BGK was unstable at ratios of 100 and 1000 with a drop at rest at kinematic
+viscosities of 0.01 and less, and at 1000 with a moving drop at 0.015,
 while TRT and MRT ran at both ratios down to 0.003, the smallest tried. Walls (also
 moving) give a 90° contact angle; pressure boundaries, porous zones, scalars,
 IBM or interpolated bodies, LES and probes are not
@@ -118,18 +118,19 @@ use `collision=` (BGK, TRT, MRT; not HRR); φ uses BGK.
 The scripts are in `docs/multiphase/`, the tests in
 `python/tests/test_multiphase.py`.
 
-- Laplace law, static droplet R = 12–32 (W = 4): pressure jump within
-  −7 % at density ratio 1 (the error of the discrete surface-tension force on a
-  4-cell interface; −0.7 % at W = 8) and within 2.5 % at ratios 100 and 1000;
+- Laplace law, static droplet (W = 4), density ratios 1 to 1000: pressure jump at most
+  1.4 % too high at R = 12 and 0.3 % at R = 32;
   spurious currents 2·10⁻⁶ (ratio 1) to 10⁻⁸ (ratio 1000) for σ = 10⁻³;
   ∫φ conserved to 10⁻¹².
+- Oscillating drop, R = 32, against the exact linear theory with viscosity: period 2.5 to 4 %
+  too long at density ratio 1, 1.4 % at 10 and 0.4 % at 100.
 - Layered Poiseuille, viscosity ratio 10: 0.1 % from the diffuse-interface
   solution, 4–8 % from the sharp-interface one (the interface is W cells thick).
-- Rayleigh–Taylor, At = 0.5: linear growth rate −2.6 % (L = 256), late bubble
-  speed within 3 % of Goncharov's potential-flow value at Re = 256.
+- Rayleigh–Taylor, At = 0.5: growth rate within 0.4 % of linear theory for an interface of
+  4 cells, late bubble speed within 3 % of Goncharov's potential-flow value at Re = 256.
 - Rising bubble of Hysing et al. (2009), 256 cells across the bubble
   ([details](../examples/rising_bubble.md)). Case 1, ratio 10: peak rise
-  velocity 0.2417 against 0.2419, height at t = 3 1.0804 against 1.081.
-  Case 2, ratio 1000: first peak 0.2499 against 0.2502 to 0.2524, second peak
-  0.2352 against 0.2393 to 0.2440, height at t = 3 1.1279 against 1.125 to
+  velocity 0.2405 against 0.2419, height at t = 3 1.0788 against 1.081.
+  Case 2, ratio 1000: first peak 0.2496 against 0.2502 to 0.2524, second peak
+  0.2301 against 0.2393 to 0.2440, height at t = 3 1.1237 against 1.125 to
   1.138.

@@ -518,6 +518,7 @@ In the atmosphere it depends on the stratification and on the filter width (Li 2
   cells.
 - On a refined grid the filter width $\Delta$ is the cell of each level, as for the flow. With the same shear
   $\nu_t$ is then four times smaller on the next finer level. The flux of the scalar is the same on both sides of a level edge.
+- On a GPU a time step takes about 5 % longer with the argument for a lattice scalar, and 10 to 25 % longer for a finite-volume scalar.
 
 **Checks** (`python/tests/test_eddy_diffusivity.py`), each with an exact solution:
 

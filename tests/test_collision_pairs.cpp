@@ -1,7 +1,8 @@
 // The collision with two opposite directions at a time (CollisionModel::collide_pairs in
-// collision.hpp: TRT, and BGK with the Smagorinsky model) gives the populations of the textbook
-// form, feq() and guo_force() of every direction put into relax(), to round-off; also the density,
-// the sum over the directions. Random populations, velocities and forces; every lattice, with and
+// collision.hpp: TRT, BGK with the Smagorinsky model, and MRT on a GPU) gives the populations of
+// the textbook form, feq() and guo_force() of every direction put into relax(), to round-off; also
+// the density, the sum over the directions, and the eddy viscosity that a scalar gets. MRT on a CPU
+// is the textbook form itself. Random populations, velocities and forces; every lattice, with and
 // without the eddy viscosity, a porosity, both precisions, CPU and GPU.
 #include <cmath>
 #include <cstdio>
@@ -28,6 +29,7 @@ void same_populations(const char* lattice, Collision kind, double cs2, double in
   using View = Kokkos::View<Real**, Kokkos::LayoutRight, Exec>;
   const int cells = 4000;
   View f("f", cells, S::Q), state("state", cells, 7), pairs("pairs", cells, S::Q), sums("sums", cells, S::Q);
+  View nu_t("nu_t", cells, 2);  // the eddy viscosity of both, which a scalar uses
   auto hf = Kokkos::create_mirror_view(f);
   auto hs = Kokkos::create_mirror_view(state);
   std::mt19937 gen(11);
@@ -49,17 +51,19 @@ void same_populations(const char* lattice, Collision kind, double cs2, double in
     const Real rho = state(n, 0), ux = state(n, 1), uy = state(n, 2), uz = state(n, 3);
     const Real fx = state(n, 4), fy = state(n, 5), fz = state(n, 6);
     model.template collide<S, Force>(g, omega, rho, ux, uy, uz, fx, fy, fz, k,
-                                     [&](int i, Real v) { pairs(n, i) = v; });
+                                     [&](int i, Real v) { pairs(n, i) = v; }, &nu_t(n, 0));
     for (int i = 0; i < S::Q; ++i) {
       eq[i] = feq<S>(i, rho, ux, uy, uz, k);
       F[i] = Force ? guo_force<S>(i, ux, uy, uz, fx, fy, fz, model.second * k) : Real(0);
     }
-    const Real wp = model.cs2 > 0 ? smagorinsky_omega<S>(g, eq, F, omega, rho, model.cs2) : omega;
+    const Real wp =
+        model.cs2 > 0 ? smagorinsky_omega<S>(g, eq, F, omega, rho, model.cs2, &nu_t(n, 1)) : omega;
     model.template relax<S>(g, eq, F, wp, [&](int i, Real v) { sums(n, i) = v; });
   });
   const auto a = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, pairs);
   const auto b = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, sums);
-  double most = 0, mass = 0;
+  const auto nu = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, nu_t);
+  double most = 0, mass = 0, seen = 0;
   for (int n = 0; n < cells; ++n) {
     double m[2] = {0, 0};
     for (int i = 0; i < S::Q; ++i) {
@@ -67,14 +71,16 @@ void same_populations(const char* lattice, Collision kind, double cs2, double in
       m[0] += double(a(n, i)), m[1] += double(b(n, i));
     }
     mass = std::fmax(mass, std::fabs(m[0] - m[1]));
+    most = std::fmax(most, std::fabs(double(nu(n, 0)) - double(nu(n, 1))));
+    seen = std::fmax(seen, double(nu(n, 1)));
   }
   const double eps = sizeof(Real) == 8 ? 2.3e-16 : 1.2e-7;
   char what[220];
   std::snprintf(what, sizeof what, "%s %s, %s%s, %s force%s, 1/eps = %.1f: largest difference %.1e, of the density %.1e",
-                lattice, sizeof(Real) == 8 ? "double" : "single", kind == Collision::BGK ? "BGK" : "TRT",
+                lattice, sizeof(Real) == 8 ? "double" : "single", kind == Collision::BGK ? "BGK" : (kind == Collision::TRT ? "TRT" : "MRT"),
                 cs2 > 0 ? " with eddy viscosity" : "", Force ? "with" : "without", second == 0 ? " of first order" : "",
                 inv_eps, most, mass);
-  check(most <= 4 * eps && mass <= 8 * eps, what);
+  check(most <= 4 * eps && mass <= 8 * eps && (seen > 0) == (cs2 > 0), what);
 }
 
 template <class S, class Exec>
@@ -87,6 +93,12 @@ void all_models(const char* lattice) {
     same_populations<S, Real, Exec, true>(lattice, Collision::TRT, 0.01, 2.5, 0.0);
     same_populations<S, Real, Exec, true>(lattice, Collision::BGK, 0.0, 1.0, 0.0);
     same_populations<S, Real, Exec, false>(lattice, Collision::TRT, 0.01, 1.0);
+    if constexpr (MrtBasis<S>::defined) {
+      same_populations<S, Real, Exec, true>(lattice, Collision::MRT, 0.0, 1.0);
+      same_populations<S, Real, Exec, true>(lattice, Collision::MRT, 0.01, 2.5);
+      same_populations<S, Real, Exec, true>(lattice, Collision::MRT, 0.01, 1.0, 0.0);
+      same_populations<S, Real, Exec, false>(lattice, Collision::MRT, 0.0, 1.0);
+    }
   };
   both(double{});
   both(float{});

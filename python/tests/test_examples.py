@@ -153,7 +153,7 @@ def test_kelvin_helmholtz(tmp_path):
 def test_rayleigh_taylor(tmp_path):
     out = run(tmp_path, "rayleigh_taylor.py", "--width", "32", "--time", "2")
     bubble, spike = numbers(rf"t\* = 2: bubble {NUM} L, spike {NUM} L", out)
-    assert bubble > 0.1 and spike < -0.1                   # measured +0.385 and -0.500
+    assert bubble > 0.1 and spike < -0.1                   # measured +0.381 and -0.497
 
 
 def test_rising_bubble(tmp_path):
@@ -161,7 +161,7 @@ def test_rising_bubble(tmp_path):
     speed, _, _, _, height, _, round_start = numbers(
         rf"result: V_c,max = {NUM} at t = {NUM}, c_min = {NUM} at t = {NUM}, "
         rf"y_c\(1\) = {NUM}, area change {NUM} %, c\(0\) = {NUM}", out)
-    assert 0.2 < speed < 0.29 and 0.6 < height < 0.7       # measured 0.2377 and 0.6485 (benchmark: 0.2419)
+    assert 0.2 < speed < 0.29 and 0.6 < height < 0.7       # measured 0.2366 and 0.6463 (benchmark: 0.2419)
     assert round_start > 0.99                              # measured 0.9991 (a circle: 1)
     picture(tmp_path / "build" / "rising_bubble.png")
 
@@ -169,7 +169,7 @@ def test_rising_bubble(tmp_path):
 def test_rising_bubble_at_density_ratio_1000(tmp_path):
     out = run(tmp_path, "rising_bubble.py", "--case", "2", "--cells", "16", "--time", "1")
     speed, when = numbers(rf"result: V_c,max = {NUM} at t = {NUM}", out)
-    assert 0.24 < speed < 0.28 and 0.6 < when < 0.9        # measured 0.2583 at 0.750 (benchmark: 0.250 to 0.252 at 0.73)
+    assert 0.24 < speed < 0.28 and 0.6 < when < 0.9        # measured 0.2554 at 0.764 (benchmark: 0.250 to 0.252 at 0.73)
 
 
 def test_rising_bubble_with_blocks_that_follow_it(tmp_path):

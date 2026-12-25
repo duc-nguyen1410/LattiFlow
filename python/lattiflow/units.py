@@ -1624,8 +1624,8 @@ class Simulation:
             at the interface. From any other pressure
             the run starts with sound waves, which the fluids hardly damp. The
             error of the method grows with the size of the pressure at the
-            interface; at a density ratio of 1000 a large one can make a run
-            blow up. On a refined grid it is computed on the uniform grid of
+            interface; at a density ratio of 1000 a large one gives a wrong
+            flow. On a refined grid it is computed on the uniform grid of
             the finest level.
         """
         given = dict(phi=phi, distance=distance, pressure=pressure)

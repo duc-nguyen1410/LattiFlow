@@ -631,8 +631,9 @@ In a box with walls the kernels are:
 Two things decide the time of these kernels on a GPU:
 
 - **Populations read twice.** The mass flux is a sum of the populations that the flow step streams.
-  In a kernel of its own it reads all of them from the memory of the card a second time; inside the
-  flow kernel it needs only the sum itself (one value per axis, read and written).
+  A kernel of its own reads all of them from the memory of the card a second time. Inside the flow
+  kernel, the three faces of a D3Q19 cell need 42 populations: 12 that the cell pulls in any case,
+  and 30 that its neighbours pull in the same kernel, which can come from the cache.
 - **Arrays indexed at run time.** Registers have no address. An array of a thread that is indexed
   with a value known only while the kernel runs is therefore likely to be placed in *local memory*, which is
   a part of the memory of the card, not of the chip
@@ -647,7 +648,7 @@ Two things decide the time of these kernels on a GPU:
 `collision="trt"`, `"mrt"` or `smagorinsky > 0` replace `BgkOnly` by
 `CollisionModel` (`collision.hpp`): more arithmetic per cell (the MRT
 moment transform, the LES strain rate from the non-equilibrium populations),
-no extra memory traffic, no extra kernel. TRT, and BGK with an eddy viscosity, collide the two populations of
+no extra memory traffic, no extra kernel. On a GPU all of them collide the two populations of
 opposite directions together, with far fewer operations than one direction after the
 other ([collision](algorithms/collision.md#two-opposite-directions-at-a-time-collide_pairs)).
 
@@ -894,10 +895,10 @@ is the RTX 2000 Ada; the CPU columns are from four threads of an AMD EPYC
 - **On the GPU in single precision, everything that only adds arithmetic is
   free**: force, walls, LES, TRT and MRT cost nothing measurable, because the
   kernel waits for memory anyway. In double, where the GPU is arithmetic
-  bound, they cost more. On an NVIDIA A30 (D3Q19, 128³, 2026-12-24), walls cost
-  nothing with BGK, 4 % of the speed with TRT, 9 % with MRT and 31 % with HRR;
-  an eddy viscosity with a rotation and a force field costs 31 % with BGK.
-  With 0.3.2 the walls cost 20 to 52 % and the eddy viscosity 53 %
+  bound, they cost more. On an NVIDIA A30 (D3Q19, 128³, 2026-12-25), walls cost
+  at most 1 % of the speed with BGK, TRT and MRT, and 30 % with HRR; an eddy
+  viscosity with a rotation and a force field costs 13 to 15 %. With 0.3.2 the
+  walls cost 20 to 52 % and the eddy viscosity 53 to 58 %
   ([`results/boundaries_a30.csv`](gpu/results/boundaries_a30.csv)).
 - **Extra bytes cost in proportion**: a scalar adds $2 Q_s b$ bytes, 40 / 72 =
   0.56 of the D2Q9 traffic and 2 · 7 / 38 = 0.37 of D3Q19's; the measured
