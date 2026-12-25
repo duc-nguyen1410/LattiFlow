@@ -770,7 +770,9 @@ void RefinedKokkosSolver<S, Exec, Real, B>::phase_step(int L, Real w, double t) 
       if (!finest) fill.fine = levels_[L + 1].mom_new;
       for (int f = 0; f < 2; ++f) {
         fill.here[f] = phase_bulk(L, f, t);
-        if (L > 0) fill.coarser[f] = phase_bulk(L - 1, f, t);
+        // The coarser records are the mean in time of j = u - a / 2, but with a force that changes u
+        // goes with the square of the time: with a at w^2 instead of w this gives u at w.
+        if (L > 0) fill.coarser[f] = phase_bulk(L - 1, f, t - std::ldexp(double(w * (1 - w)), 1 - L));
         if (!finest) fill.finer[f] = phase_bulk(L + 1, f, t);
       }
       Kokkos::parallel_for("lattiflow::phase_halo", Policy(0, l.halo.extent(0)), fill);
