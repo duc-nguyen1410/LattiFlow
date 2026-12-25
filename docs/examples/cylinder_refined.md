@@ -114,6 +114,9 @@ All runs in double precision, with two levels unless the row says otherwise.
 | `--steps 30000 --levels 4`: cells | 145 540 | 181 248 in 708 blocks | 125 % of the uniform grid | own run, GPU |
 | `--steps 30000 --levels 4`: $St$ | 0.1918 | 0.1932 | +0.7 % | the same run |
 | `--steps 30000 --levels 4`: range of $v / U$ | 1.3660 | 1.3510 | −1.1 % | the same run |
+| `--steps 16000 --levels 3 --follow`: cells at the end | 145 540 | 154 368 in 603 blocks | 106 % of the uniform grid | own run, GPU |
+| `--steps 16000 --levels 3 --follow`: $St$ | 0.1841 | 0.1851 | +0.5 % | the same run |
+| `--steps 16000 --levels 3 --follow`: range of $v / U$ | 1.3211 | 1.3143 | −0.5 % | the same run |
 | Short run of the test (`--steps 1000`): mean $u / U$ | 0.3360 | 0.3379 | | own run, CPU |
 
 The differences are computed here from the two columns.
@@ -125,8 +128,11 @@ give different numbers on both grids alike: the mean velocity at the probe is
 yet the same in the two halves that are measured.
 
 With four levels the cylinder has 128 cells across its diameter, four times as
-many as on the uniform grid. These rows compare two resolutions; the rows
-with two levels compare two grids of the same cell size at the cylinder.
+many as on the uniform grid, and with `--follow` and three levels 64, twice as
+many. These rows compare two resolutions; the rows with two levels compare two
+grids of the same cell size at the cylinder. Drag and lift with levels that
+follow the wake, against grids of the same cell size at the cylinder, are in the
+[guide](../user-guide/grid-refinement.md#levels-that-follow-the-flow).
 
 ## Run time
 

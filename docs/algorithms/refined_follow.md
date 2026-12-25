@@ -111,7 +111,14 @@ with the old ones.
 
 ## What it costs
 
-FOLLOW_COST
+One look reads the populations of every cell once and sends at most
+`max_level` boxes per block to the CPU. A change of the blocks makes the tables
+on the CPU and the new values on the device. `solver._c.follow_report()` gives
+the seconds of each part: `find` (looking), `leaves` and `tables` (which blocks,
+their neighbours, on the CPU), `arrays` (memory) and `transfer` (new values).
+`docs/user-guide/cylinder_follow.py` prints their share of the run time. On grids
+with few blocks the share is larger: the steps are short, and the tables still
+take about a millisecond. A larger `every` makes it smaller.
 
 ## Debugging tips
 

@@ -235,9 +235,21 @@ diameter on level 0 and 64 on level 2 ([script](cylinder_follow.py),
 [runs](cylinder_follow_runs.txt)). Drag, lift and Strouhal number are over whole
 periods in the last 60 D/U; the cells are the mean over the run.
 
-FOLLOW_TABLE
+| Grid | Cells | Cell updates | Drag coefficient | Lift amplitude | Strouhal number |
+|---|---|---|---|---|---|
+| uniform, 64 cells per diameter | 578 340 | 9.14 · 10¹⁰ | 1.6510 | 0.4209 | 0.1935 |
+| level 2 in the whole wake | 400 896 | 5.86 · 10¹⁰ | 1.6509 | 0.4208 | 0.1935 |
+| level 1 in the wake, level 2 around the cylinder | 132 096 | 1.32 · 10¹⁰ | 1.6514 | 0.4218 | 0.1935 |
+| `follow(vorticity=0.05)` | 197 116 | 2.48 · 10¹⁰ | 1.6510 | 0.4208 | 0.1935 |
+| `follow(vorticity=0.1)`, the default | 136 303 | 1.44 · 10¹⁰ | 1.6510 | 0.4208 | 0.1935 |
+| `follow(vorticity=0.2)` | 91 284 | 7.92 · 10⁹ | 1.6512 | 0.4221 | 0.1934 |
 
-FOLLOW_TEXT
+With the default limit, drag, lift and Strouhal number are those of the uniform
+grid to 0.03 %, with a sixth of the cell updates. The boxes of the third row need
+about as many updates, and their lift is 0.2 % off. With the limit 0.2
+the run is about as good as with these boxes and needs 40 % fewer updates. The
+boxes were put there by hand, after a look at the wake; `follow()` found these
+regions by itself.
 
 **When it pays.** One block is 16 cells of its level wide, so the domain has to be
 large compared with the regions that need small cells. Boundary layers count too:
