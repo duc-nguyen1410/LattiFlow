@@ -244,6 +244,29 @@ def test_random_squares_stay_in_bounds_across_levels(dim, diffusivity, device):
     assert worst < 20 * EPS["double"]
 
 
+@every_device
+@pytest.mark.parametrize("speed, diffusivity, beside, windows", [
+    (0.03, 1e-9, None, 1),              # one window each: 4, 8 and 16 steps
+    (0.06, 1e-9, None, 2),              # the flux allows 8 steps of the finest level
+    (0.0, 1 / 129, None, 4),            # its diffusivity 4
+    (0.03, 1e-9, "weno5", 4)])          # "weno5" 4 on every level, and "fv" beside it 1, 2 and 4
+def test_windows_are_longer_on_finer_levels(speed, diffusivity, beside, windows, device):
+    """4 steps of level 0 are 8 and 16 of the finer levels. A cell with dye spreads by one cell per stage
+    to each side, and there are two stages per window: this counts the windows of a level."""
+    s = lf.Solver((80, 16), refine=[((32, 0), (80, 16), 1), ((48, 0), (64, 16), 2)], tau=0.8, device=device,
+                  precision="double")
+    dye = {0: 16, 1: 40, 2: 56}          # x of a cell far from the faces of its level
+    scalars = [s.add_scalar(diffusivity, scheme="fv") for _ in dye]
+    if beside:
+        s.add_scalar(diffusivity, scheme=beside)
+    s.set_uniform(1.0, (speed, 0.0))
+    for i, (level, x0) in zip(scalars, dye.items()):
+        s.set_scalar(lambda x, y, x0=x0, h=0.5**level: ((x > x0) & (x < x0 + h) & (y > 8) & (y < 8 + h)) * 1.0, i)
+    s.run(4)
+    cells = [np.count_nonzero(s.scalar(i, level=level).max(axis=1)) for i, level in zip(scalars, dye)]
+    assert cells == [4 * windows + 1] * 3
+
+
 def _rotation(n, speed):
     """Density, velocity and time of one turn of a solid rotation about the middle of the first two
     axes, at rest near the sides. The density balances the centrifugal force, d(rho / 3)/dr = u^2 / r."""
@@ -319,6 +342,33 @@ def test_bounds_beside_walls_with_fixed_values(grid, dim, device, precision):
         worst = max(worst, _outside(s, i))
     print(f"largest excursion {worst / EPS[precision]:.1f} eps")
     assert worst < 20 * EPS[precision]
+
+
+@every_device
+@every_dim
+@every_grid
+def test_bounds_where_a_stream_hits_a_wall(grid, dim, device):
+    """A stream normal to walls at 0 and 1 starts at once: it hits one wall and leaves the other, and the
+    sound waves turn it round. Beside a wall the cells of both levels must not give away more than they have,
+    in the first stage neither: the finer level sees it."""
+    shape, worst = {2: (48, 32), 3: (32, 16, 32)}[dim], 0.0
+    fine = 2 if grid == "refined" else 1
+    for seed in range({2: 40, 3: 6}[dim]):
+        rng = np.random.default_rng(seed)
+        s = _solver(grid, shape, ((16,) + (0,) * (dim - 1), (32,) + shape[1:]), tau=0.6, device=device,
+                    precision="double")
+        ids = np.zeros(shape, np.uint8)
+        ids[..., 0], ids[..., -1] = s.add_boundary("wall", scalar=0.0), s.add_boundary("wall", scalar=1.0)
+        s.geometry = ids
+        i = s.add_scalar(1e-9, scheme="fv")
+        s.set_uniform(1.0, (0.0,) * (dim - 1) + (0.124 * (-1) ** seed,))
+        table = rng.integers(0, 2, [n * fine for n in shape]) * 1.0
+        s.set_scalar(_on(s, lambda *x: table[tuple(np.floor(c * fine).astype(int) for c in x)]), i)
+        for _ in range(3):
+            s.run(4 // fine)
+            worst = max(worst, _outside(s, i))
+    print(f"largest excursion {worst / EPS['double']:.1f} eps")
+    assert worst < 20 * EPS["double"]
 
 
 @every_device

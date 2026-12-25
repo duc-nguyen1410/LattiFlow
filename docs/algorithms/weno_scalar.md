@@ -125,7 +125,7 @@ hold the rules, for both solvers. $C$ is the value of the cell beside the face.
 | Scalar boundary | Mass flux $J_w$ of the face | Flux through the face, along the axis (boundary on the high side) | Ghost values |
 | --- | --- | --- | --- |
 | zero flux | 0 | 0 | $C_\text{mirror}$ |
-| fixed value $C_w$, wall | 0 | $-2D\,(C_w - C)$ | $2C_w - C_\text{mirror}$ |
+| fixed value $C_w$, wall | 0 | $-2D\,(C_w - C)$ | $2C_w - C_\text{mirror}$, or $C_w$ for the schemes that keep the [bounds](#bounds) |
 | fixed value $C_w$, velocity inlet | $\rho_w u_w$, as the flow gets it | $J_w C_w$ (inwards) or $J_w C$ (outwards), $-2D\,(C_w - C)$ | $C_w$ |
 | fixed value $C_w$, pressure boundary or outlet | from $E$ | as for a velocity inlet | $C_w$ |
 | outflow | from $E$ | $J_w C$ | $C_\text{mirror}$ |
@@ -233,7 +233,10 @@ $m \cdot 4dD \le 1$ keeps a margin. `add_scalar` refuses $D > 1/(4d)$.
 
 `"fv"`, `"fv-minmod"` and `"fv-upwind1"` make no new maximum or minimum: a scalar that starts in
 $[0, 1]$, with walls and inlets in $[0, 1]$ and no source, stays there up to round-off. $C_f$ lies
-between $c$ and $d$, and $|C_f - c| \le 0.663\,|p|$ for the limiter of van Albada (0.5 for minmod). One
+between $c$ and $d$, and $|C_f - c| \le 0.663\,|p|$ for the limiter of van Albada (0.5 for minmod).
+Behind a wall with a fixed value $b = C_w$, so that this holds for the distance of $c$ to $C_w$. (With the
+mirrored value $2C_w - c$ the slope is twice as large, 1.663 below becomes 2.33, and in a stream of 0.12
+per step normal to the wall the cells at a level face left $[0, 1]$ by $2\cdot10^{-4}$.) One
 stage is then an average of the values around the cell, with the weight
 
 $$ \rho - 1.663 \, (\text{mass that leaves the cell in the window}) - 2 d D m - \sigma m $$
