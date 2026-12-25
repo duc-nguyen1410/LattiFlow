@@ -180,7 +180,8 @@ pair ±3.47i of TM1 has 29.1.
 
 The residual, relative to the size of the solution, is below $10^{-8}$ on 160 cells except for
 PO3, where it stops at $1.7 \cdot 10^{-8}$. On 80 cells it is $6 \cdot 10^{-7}$ for PO3 and
-$6 \cdot 10^{-8}$ for RPO2. Each solution took between half an hour and two and a half hours on
+$6 \cdot 10^{-8}$ for RPO2; more iterations bring both below $10^{-8}$ and change no digit of the
+table. Each solution took between half an hour and two and a half hours on
 an NVIDIA RTX 2000 Ada that ran two to three of them at a time.
 
 The script is [salt_finger_solutions.py](../ecs/salt_finger_solutions.py). RPO2 starts from the

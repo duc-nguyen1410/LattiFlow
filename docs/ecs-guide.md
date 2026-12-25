@@ -433,8 +433,8 @@ size, not only the number of cells, sets the memory and the cost of a call.
 
 **Use `"weno5"`.** Every scheme of `lf.FiniteVolume` ([list](algorithms/weno_scalar.md#face-fluxes))
 works in `FlowMap`, but some are not smooth, and that matters here. For the growth of the salt fingers
-from rest (§2.2) they are all the same, 0.24 % above the exact value, because the flux of a small
-disturbance does not depend on the scheme there. For a structure of finite size they differ.
+from rest (§2.2) they are all the same, 0.24 % above the exact value, because the scheme acts there only
+on a product of two small disturbances, velocity and scalar. For a structure of finite size they differ.
 [`scalar_schemes.py`](ecs/scalar_schemes.py) finds convection rolls (Ra 3000, 16 cells across the
 layer, $T = 513$) from what 5000 time steps give, with each scheme for the temperature:
 
@@ -480,7 +480,9 @@ Newton started from the solution of DECS for WF and TM1, and from the one with `
 RPO2 (`salt_finger_solutions.py --scheme`). It reached a residual below $10^{-8}$ of the size of the
 solution, except for PO3 with `"fv"` ($2 \cdot 10^{-7}$ after 12 iterations) and `"fv-upwind3"`
 ($10^{-7}$ after 5), and for both orbits with `"fv-minmod"` ($4 \cdot 10^{-6}$ and $6 \cdot 10^{-7}$).
-`"fv-upwind1"` has only first order and is far off: $Sh = 124$ for WF.
+The fastest disturbance of WF grows with 5.28, 5.17, 5.34, 5.10 and 4.99 $\kappa_T/H^2$, in the order
+of the table (DECS 5.39). `"fv-upwind1"` has only first order and is of no use here: $Sh = 124$ for WF,
+which even comes out stable, and PO3 does not converge.
 
 So take `"weno5"`, and `symmetry=` where the flow has one. `"fv"` is for a scalar that has to keep its
 bounds. It converges in most cases, but its salt flux is further from the spectral one on the same grid,
