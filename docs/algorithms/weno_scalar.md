@@ -701,10 +701,10 @@ that is for three time steps:
 
   | Grid | flow alone | with one `"fv"` scalar | with one `"weno5"` scalar |
   | --- | --- | --- | --- |
-  | 2D, two levels | 0.33 | 0.76 | 1.02 |
-  | 2D, three levels | 0.75 | 2.09 | 2.53 |
-  | 3D, two levels | 2.15 | 5.13 | 6.43 |
-  | 3D, three levels | 6.6 | 15.8 | 18.4 |
+  | 2D, two levels | 0.31 | 0.68 | 0.76 |
+  | 2D, three levels | 0.73 | 1.85 | 1.90 |
+  | 3D, two levels | 2.00 | 4.66 | 5.26 |
+  | 3D, three levels | 6.3 | 14.4 | 15.5 |
 
 - Slower with `bounds`: two more passes over the cells per window (on every level of a refined grid), and on a GPU no
   short form of the stages ([above](#time-one-runge-kutta-step-per-window-of-flow-steps)). Time in ms per step in
@@ -714,6 +714,6 @@ that is for three time steps:
   | Grid | `"weno5"` | `"weno5"` with `bounds` | `"fv"` |
   | --- | --- | --- | --- |
   | 2D, regular | 0.20 | 0.42 | 0.18 |
-  | 3D, regular | 1.07 | 1.70 | 0.97 |
-  | 2D, two levels | 1.15 | 1.44 | 0.78 |
-  | 3D, two levels | 7.2 | 8.1 | 5.2 |
+  | 3D, regular | 1.08 | 1.71 | 0.97 |
+  | 2D, two levels | 0.73 | 1.45 | 0.63 |
+  | 3D, two levels | 5.2 | 8.0 | 4.6 |
