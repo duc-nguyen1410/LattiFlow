@@ -168,7 +168,8 @@ def test_every_moment(device, lattice, model):
     tau0 = 0.55
     M = Moments(lattice, tau0, "trt" in model, MODELS[model].get("smagorinsky", 0.0))
     shape = (2 * N,) * 2 if M.D == 2 else (N,) * 3
-    s = lf.Solver(shape, lattice=lattice, tau=tau0, device=device, refine=[], **MODELS[model])
+    options = dict(MODELS[model], hrr_sigma=1.0) if model == "hrr" else MODELS[model]  # no finite differences
+    s = lf.Solver(shape, lattice=lattice, tau=tau0, device=device, refine=[], **options)
     k = 2 * np.pi / N
 
     def flow(x, y, z=0.0):

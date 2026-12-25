@@ -763,13 +763,13 @@ class Simulation:
         Mass and momentum are the same before and after a change of the blocks.
 
         The boxes of ``refine`` stay refined. The blocks at a body stay on
-        ``max_level``, and so do those at a face "pressure_extrapolated",
-        "outflow" or "zero_gradient": a change of the level at such an outlet
-        would send sound through the whole flow (in 3D take "pressure", else
-        a whole plane has the finest cells). :meth:`velocity` and the
-        other fields come on the uniform grid of the finest level, whichever
-        levels are there; :attr:`blocks` and :meth:`level_map` show the grid
-        of the moment.
+        ``max_level``. Those beside a face "pressure_extrapolated", "outflow"
+        or "zero_gradient" keep the level that they have at the start, the
+        coarsest one or that of a box of ``refine``: a change of the level at
+        such an outlet would send sound through the whole flow.
+        :meth:`velocity` and the other fields come on the uniform grid of the
+        finest level, whichever levels are there; :attr:`blocks` and
+        :meth:`level_map` show the grid of the moment.
 
         It works in 2D and 3D, with walls, inlets, outlets, free-slip and
         periodic sides, bodies at rest ("staircase", "interpolated"), every
