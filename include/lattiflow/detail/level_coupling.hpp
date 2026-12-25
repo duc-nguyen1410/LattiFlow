@@ -60,6 +60,7 @@ template <int D, class Real>
 KOKKOS_FORCEINLINE_FUNCTION void rescale_stress(const Real* u, const Real* fs, const Real* ft,
                                                 Real scale, Real* p) {
   constexpr int ia[6] = {0, 1, 2, 0, 0, 1}, ib[6] = {0, 1, 2, 1, 2, 2};
+  LATTIFLOW_UNROLL
   for (int c = 0; c < (D == 2 ? 4 : 6); ++c) {
     if (D == 2 && c == 2) continue;
     const int a = ia[c], b = ib[c];
@@ -140,8 +141,11 @@ KOKKOS_FORCEINLINE_FUNCTION void neq_parts(const Real* m, const Real* fs, Real& 
   constexpr Real cs2 = Real(1.0 / 3.0);
   constexpr int D = S::dim;
   rho = m[0];
+  LATTIFLOW_UNROLL
   for (int a = 0; a < 3; ++a) u[a] = a < D ? (m[1 + a] + Real(0.5) * fs[a]) / rho : Real(0);
+  LATTIFLOW_UNROLL
   for (int c = 0; c < 7; ++c) a3[c] = 0;
+  LATTIFLOW_UNROLL
   for (int c = 0; c < 6; ++c) p[c] = 0;
   const Real* s = m + 1 + D;  // second moments
   if constexpr (D == 2) {     // Sxx, Syy, Sxy, Sxyy, Sxxy
@@ -151,10 +155,12 @@ KOKKOS_FORCEINLINE_FUNCTION void neq_parts(const Real* m, const Real* fs, Real& 
     a3[0] = s[3] - cs2 * m[1];
     a3[1] = s[4] - cs2 * m[2];
   } else {  // Sxx, Syy, Szz, Sxy, Sxz, Syz, Sxyy, Sxzz, Syxx, Syzz, Szxx, Szyy, Sxyz
+    LATTIFLOW_UNROLL
     for (int a = 0; a < 3; ++a) p[a] = s[a] - rho * cs2 - rho * u[a] * u[a];
     p[3] = s[3] - rho * u[0] * u[1];
     p[4] = s[4] - rho * u[0] * u[2];
     p[5] = s[5] - rho * u[1] * u[2];
+    LATTIFLOW_UNROLL
     for (int c = 0; c < 6; ++c) a3[c] = s[6 + c] - cs2 * m[1 + c / 2];
     a3[6] = s[12];
   }
@@ -169,12 +175,20 @@ KOKKOS_FORCEINLINE_FUNCTION void neq_parts(const Real* m, const Real* fs, Real& 
 // viscosity in level units scales like dt, so tau_t = tau0_t + r (tau_s - tau0_s).
 // (The interior estimate also has the force term (u F + F u) / 2 in Pi; it is
 // left out here.)
-template <class S, class Real>
-KOKKOS_FORCEINLINE_FUNCTION void neq_scales(const CollisionModel<Real>& model, const Real* m,
-                                            const Real* fs, Real tau_s, Real tau_t, Real r,
-                                            Real lam_s, Real lam_t, Real& sp, Real& sm) {
+// Model: CollisionModel, or FixedCollision (refined_rows.hpp), which knows kind and LES beforehand.
+template <class Model>
+KOKKOS_FORCEINLINE_FUNCTION bool has_les(const Model& model) {
+  if constexpr (requires { Model::kLes; })
+    return Model::kLes;
+  else
+    return model.cs2 > 0;
+}
+template <class S, class Real, class Model>
+KOKKOS_FORCEINLINE_FUNCTION void neq_scales(const Model& model, const Real* m, const Real* fs,
+                                            Real tau_s, Real tau_t, Real r, Real lam_s, Real lam_t,
+                                            Real& sp, Real& sm) {
   Real ts = tau_s, tt = tau_t;
-  if (model.cs2 > 0) {
+  if (has_les(model)) {
     Real rho, u[3], p[6], a3[7];
     neq_parts<S>(m, fs, rho, u, p, a3);
     const Real pi = Kokkos::sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2] +
@@ -198,10 +212,10 @@ KOKKOS_FORCEINLINE_FUNCTION void neq_scales(const CollisionModel<Real>& model, c
 // are collided by the target level's model, the operator of its interior
 // cells. With BGK and sp = sm = scale this is rebuild(). MRT: the moments
 // with fixed rates (class 3) are relaxed at their rates, not rescaled.
-template <class S, class Real>
-KOKKOS_FORCEINLINE_FUNCTION void rebuild_model(const CollisionModel<Real>& model, const Real* m,
-                                               const Real* fs, Real omega_t, Real sp, Real sm,
-                                               const Real* ft, Real* out) {
+template <class S, class Real, class Model>
+KOKKOS_FORCEINLINE_FUNCTION void rebuild_model(const Model& model, const Real* m, const Real* fs,
+                                               Real omega_t, Real sp, Real sm, const Real* ft,
+                                               Real* out) {
   constexpr Real cs2 = Real(1.0 / 3.0);
   Real rho, u[3], p[6], a3[7], f[S::Q];
   neq_parts<S>(m, fs, rho, u, p, a3);
@@ -304,6 +318,20 @@ struct HaloFill {
   KOKKOS_FORCEINLINE_FUNCTION void coarse_at(int r, Real* m) const {
     for (int j = 0; j < nm(); ++j)
       m[j] = (Real(1) - w) * coarse_old(r, j) + w * coarse_new(r, j);
+  }
+  // Difference of a moment per coarse cell: mc at a coarse record, mm and mp at its two
+  // neighbours, as far as there are any (hm, hp).
+  KOKKOS_FORCEINLINE_FUNCTION static Real slope(bool hm, bool hp, Real mm, Real mc, Real mp) {
+    return hm && hp ? Real(0.5) * (mp - mm) : hp ? mp - mc : hm ? mc - mm : Real(0);
+  }
+  // Average of the fine records of halo cell e.
+  KOKKOS_FORCEINLINE_FUNCTION void mean_of_fine(const HaloEntry& e, Real* m) const {
+    constexpr int n = S::dim == 2 ? 4 : 8;
+    for (int j = 0; j < nm(); ++j) {
+      Real sum = 0;
+      for (int c = 0; c < n; ++c) sum += fine(e.m[c], j);
+      m[j] = sum / Real(n);
+    }
   }
   // Moments of face neighbour n of coarse record r, in coarse-level terms;
   // false if there are none.
@@ -440,13 +468,7 @@ struct HaloFill {
         Real mm[KR], mp[KR];
         const bool hm = neighbour(e.m[0], 2 * d, mm), hp = neighbour(e.m[0], 2 * d + 1, mp);
         const Real off = ((e.sub >> d) & 1) ? Real(0.25) : Real(-0.25);
-        for (int j = 0; j < nm(); ++j) {
-          const Real grad = hm && hp ? Real(0.5) * (mp[j] - mm[j])
-                            : hp     ? mp[j] - mc[j]
-                            : hm     ? mc[j] - mm[j]
-                                     : Real(0);
-          m[j] += off * grad;
-        }
+        for (int j = 0; j < nm(); ++j) m[j] += off * slope(hm, hp, mm[j], mc[j], mp[j]);
       }
       buoy.template from_record<S::dim>(m, lev_c, fs);
       buoy.template from_record<S::dim>(m, lev, ft);
@@ -461,13 +483,8 @@ struct HaloFill {
         rebuild<S, Real>(m, fs, omega, scale_c, ft, out);
       }
       rebuild_scalars(m, fs, scale_sc, e.dst_cell, e.dst_block);
-    } else {  // average of the 2^dim fine cells
-      constexpr int n = S::dim == 2 ? 4 : 8;
-      for (int j = 0; j < nm(); ++j) {
-        Real sum = 0;
-        for (int c = 0; c < n; ++c) sum += fine(e.m[c], j);
-        m[j] = sum / Real(n);
-      }
+    } else {
+      mean_of_fine(e, m);
       buoy.template from_record<S::dim>(m, lev_f, fs);
       buoy.template from_record<S::dim>(m, lev, ft);
       if constexpr (kSources) add_sponge(m, fs, e.dst_cell, e.dst_block, ft);

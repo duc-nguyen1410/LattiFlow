@@ -7,6 +7,7 @@
 //   StepRow ......... the kernel: BlockStreamCollide (refined_step.hpp) on the cells of a row, and
 //                     the records of these cells
 //   step_rows ....... step_cells() (time_step.hpp) with this kernel
+//   FillCells ....... HaloFill (level_coupling.hpp) for a number of halo cells at once
 //
 // A CPU core does the arithmetic of 2 to 8 cells with one vector instruction, if the compiler
 // finds a loop whose passes do the same with numbers that lie side by side. In a block each
@@ -18,6 +19,7 @@
 
 #include <type_traits>
 
+#include "lattiflow/detail/level_coupling.hpp"
 #include "lattiflow/detail/refined_step.hpp"
 
 // LATTIFLOW_INLINE_ALL: a function into which the compiler copies all that it calls. A single call
@@ -27,7 +29,9 @@
 #else
 #define LATTIFLOW_INLINE_ALL
 #endif
-// LATTIFLOW_SIMD: the passes of the next loop do not depend on each other.
+// LATTIFLOW_SIMD: the passes of the next loop do not depend on each other. Arrays of a pass belong
+// into a function that the loop calls: those of the loop itself stay in memory (GCC), and then it
+// uses no vector instructions.
 #if defined(_OPENMP) && !defined(_MSC_VER)
 #define LATTIFLOW_SIMD _Pragma("omp simd")
 #else
@@ -64,6 +68,8 @@ inline void pull_row(const G& g, const NbrView& nbr, int y, int z, int b, Real (
 // the cells of a row would keep the compiler from using vector instructions.
 template <class Real, Collision Kind, bool Les>
 struct FixedCollision {
+  static constexpr Collision kind = Kind;
+  static constexpr bool kLes = Les;
   Real lambda, cs2;
   template <class S, bool Force, class Store>
   KOKKOS_FORCEINLINE_FUNCTION void collide(const Real* f, Real omega, Real rho, Real ux, Real uy,
@@ -79,6 +85,26 @@ struct FixedCollision {
     CollisionModel<Real>{Kind, lambda}.template relax<S>(f, eq, F, omega, store);
   }
 };
+// body(FixedCollision of this model), and body(model) for the models without a choice at run time.
+template <class Model, class Body>
+inline void with_fixed(const Model& model, const Body& body) {
+  body(model);
+}
+template <class Real, class Body>
+inline void with_fixed(const CollisionModel<Real>& m, const Body& body) {
+  const auto of_kind = [&](auto kind) {
+    if (m.cs2 > Real(0))
+      body(FixedCollision<Real, decltype(kind)::value, true>{m.lambda, m.cs2});
+    else
+      body(FixedCollision<Real, decltype(kind)::value, false>{m.lambda, m.cs2});
+  };
+  if (m.kind == Collision::TRT)
+    of_kind(std::integral_constant<Collision, Collision::TRT>{});
+  else if (m.kind == Collision::MRT)
+    of_kind(std::integral_constant<Collision, Collision::MRT>{});
+  else
+    of_kind(std::integral_constant<Collision, Collision::BGK>{});
+}
 
 // The records of a level by rows: those of row r are cells(n, 1), of the cell at x = cells(n, 0),
 // n = first(r) .. first(r + 1) - 1. A record holds sums over the populations that the collision
@@ -140,7 +166,9 @@ struct StepRow<BlockStreamCollide<S, Real, FView, FluidIds, TableView, NbrView, 
     if constexpr (Force) force(p, b, F);
     const bool all = count == B;  // then f* goes to its place at once
     Real* const to = all ? &cell.g_out(p, 0, b) : out[0];
-    collide(f, F, to, all ? Shape::cells : B, j);
+    with_fixed(cell.model, [&](const auto& model) {
+      collide(cell.table, f, F, cell.omega, model, to, all ? Shape::cells : B, j);
+    });
     if (!all)
       for (int i = 0; i < S::Q; ++i) copy(step, out[i], &cell.g_out(p, i, b));
     if constexpr (Scalars)
@@ -150,7 +178,7 @@ struct StepRow<BlockStreamCollide<S, Real, FView, FluidIds, TableView, NbrView, 
 
  private:
   // Record k as StoreMoments writes it.
-  void store(int k) const {
+  LATTIFLOW_INLINE_ALL void store(int k) const {
     if constexpr (kSources)  // with the force per cell, if there is one
       StoreMomentsForce<Real, decltype(rec.store)>{rec.store}(k);
     else
@@ -174,15 +202,16 @@ struct StepRow<BlockStreamCollide<S, Real, FView, FluidIds, TableView, NbrView, 
     }
   }
   LATTIFLOW_INLINE_ALL static void moments(const Real (&f)[S::Q][B], Real (&m)[K][B]) {
-    LATTIFLOW_SIMD
-    for (int x = 0; x < B; ++x) {
+    const auto cell = [&](int x) {
       Real g[S::Q], sum[K];
       LATTIFLOW_UNROLL
       for (int i = 0; i < S::Q; ++i) g[i] = f[i][x];
       raw_moments<S, Real>(g, sum);
       LATTIFLOW_UNROLL
       for (int c = 0; c < K; ++c) m[c][x] = sum[c];
-    }
+    };
+    LATTIFLOW_SIMD
+    for (int x = 0; x < B; ++x) cell(x);
   }
 
   static void copy(const bool* step, const Real* from, Real* to) {
@@ -216,35 +245,10 @@ struct StepRow<BlockStreamCollide<S, Real, FView, FluidIds, TableView, NbrView, 
   }
 
   // Moments and collision of all cells: the new f*_i of cell x to out[x + i * stride], rho u to j.
-  void collide(const Real (&f)[S::Q][B], const Real (&F)[3][B], Real* out, int stride,
-               Real (&j)[3][B]) const {
-    if constexpr (std::is_same_v<Model, CollisionModel<Real>>) {
-      if (cell.model.kind == Collision::TRT)
-        collide<Collision::TRT>(f, F, out, stride, j);
-      else if (cell.model.kind == Collision::MRT)
-        collide<Collision::MRT>(f, F, out, stride, j);
-      else
-        collide<Collision::BGK>(f, F, out, stride, j);
-    } else {
-      collide_cells(cell.table, f, F, cell.omega, cell.model, out, stride, j);
-    }
-  }
-  template <Collision Kind>
-  void collide(const Real (&f)[S::Q][B], const Real (&F)[3][B], Real* out, int stride,
-               Real (&j)[3][B]) const {
-    const Real lambda = cell.model.lambda, cs2 = cell.model.cs2;
-    if (cs2 > Real(0))
-      collide_cells(cell.table, f, F, cell.omega, FixedCollision<Real, Kind, true>{lambda, cs2},
-                    out, stride, j);
-    else
-      collide_cells(cell.table, f, F, cell.omega, FixedCollision<Real, Kind, false>{lambda, cs2},
-                    out, stride, j);
-  }
   template <class M>
-  LATTIFLOW_INLINE_ALL static void collide_cells(const TableView& table, const Real (&f)[S::Q][B],
-                                                 const Real (&F)[3][B], const Real omega,
-                                                 const M model, Real* out, const int stride,
-                                                 Real (&j)[3][B]) {
+  LATTIFLOW_INLINE_ALL static void collide(const TableView& table, const Real (&f)[S::Q][B],
+                                           const Real (&F)[3][B], const Real omega, const M model,
+                                           Real* out, const int stride, Real (&j)[3][B]) {
     const auto fluid = [](int) { return kFluid; };
     LATTIFLOW_SIMD
     for (int x = 0; x < B; ++x) {
@@ -299,6 +303,14 @@ struct StepRow<BlockStreamCollide<S, Real, FView, FluidIds, TableView, NbrView, 
   }
 };
 
+// OnCells (time_step.hpp) in one piece of code.
+template <class Cell, class List>
+struct NearCells {
+  Cell cell;
+  List cells;
+  LATTIFLOW_INLINE_ALL void operator()(const index_t k) const { cell(cells(k)); }
+};
+
 // step_cells() on a CPU with StepRow: the cells away from boundaries by rows of the level's
 // blocks, then those of the list `near` one by one; the records of the level on the way.
 template <class Exec, bool General, bool MayBePlain, class Make, class Ids, class List, class Records>
@@ -324,9 +336,129 @@ void step_rows(const std::string& name, int blocks, const Make& make, const Ids&
     }
     if (!plain) rows(make(yes, yes, FluidIds{}, inner));
     const auto cell = make(yes, yes, ids, ids);
-    using Near = OnCells<std::decay_t<decltype(cell)>, List>;
+    using Near = NearCells<std::decay_t<decltype(cell)>, List>;
     Kokkos::parallel_for(name + "_near", Range(0, index_t(near.extent(0))), Near{cell, near});
   }
 }
+
+// HaloFill for part `part` of `parts` of the list of halo cells: first the moments of W of them, one
+// by one, then their populations with vector instructions. The 2 or 4 halo cells that lie in one
+// coarse cell follow each other closely in the list and share its interpolation.
+template <class S, class Real, class Fill>
+struct FillCells {
+  static constexpr int W = 16, kKept = 32;
+  static constexpr int K = Fill::K, KR = Fill::KR;
+  Fill fill;
+  int parts;
+  bool force_per_cell;  // a force that varies (HaloFillForce)
+
+  // A coarse record: its moments and their differences per cell.
+  struct Coarse {
+    int record = -1;
+    Real m[KR], slope[S::dim][KR];
+  };
+
+  void operator()(const int part) const {
+    const index_t all = fill.entries.extent(0), groups = (all + W - 1) / W;
+    const int end = int(Kokkos::min(all, W * (groups * (part + 1) / parts)));
+    Coarse kept[kKept];
+    Fill here = fill;  // with the force at the halo cell
+    for (int k = int(W * (groups * part / parts)); k < end; k += W)
+      cells(k, Kokkos::min(W, end - k), here, kept);
+  }
+
+ private:
+  void cells(int first, int n, Fill& here, Coarse* kept) const {
+    alignas(64) Real m[K][W], fs[3][W], ft[3][W], out[S::Q][W];
+    bool coarse[W];
+    for (int v = 0; v < n; ++v) {
+      const HaloEntry& e = fill.entries(first + v);
+      if constexpr (Fill::kSources) {
+        if (force_per_cell) {
+          Real f[3] = {0, 0, 0};
+          fill.src.sponge.add_field(e.dst_cell, e.dst_block, 0, f[0], f[1], f[2]);
+          for (int a = 0; a < 3; ++a) here.buoy.f0[a] = fill.buoy.f0[a] + f[a] / fill.lev;
+          for (int r = 0; r < kKept; ++r) kept[r].record = -1;  // they hold the force of another cell
+        }
+      }
+      Real mv[KR], a[3], b[3];
+      coarse[v] = e.kind == kHaloFromCoarse;
+      if (coarse[v]) {
+        const Coarse& r = interpolation(here, e.m[0], kept[e.m[0] % kKept]);
+        for (int j = 0; j < fill.nm(); ++j) mv[j] = r.m[j];
+        for (int d = 0; d < S::dim; ++d) {
+          const Real off = ((e.sub >> d) & 1) ? Real(0.25) : Real(-0.25);
+          for (int j = 0; j < fill.nm(); ++j) mv[j] += off * r.slope[d][j];
+        }
+      } else {
+        fill.mean_of_fine(e, mv);
+      }
+      here.buoy.template from_record<S::dim>(mv, coarse[v] ? fill.lev_c : fill.lev_f, a);
+      here.buoy.template from_record<S::dim>(mv, fill.lev, b);
+      if constexpr (Fill::kSources) fill.add_sponge(mv, a, e.dst_cell, e.dst_block, b);
+      fill.rebuild_scalars(mv, a, coarse[v] ? fill.scale_sc : fill.scale_sf, e.dst_cell, e.dst_block);
+      for (int j = 0; j < K; ++j) m[j][v] = mv[j];
+      for (int d = 0; d < 3; ++d) fs[d][v] = a[d], ft[d][v] = b[d];
+    }
+    for (int v = n; v < W; ++v) {  // the rest repeats the first cell
+      coarse[v] = coarse[0];
+      for (int j = 0; j < K; ++j) m[j][v] = m[j][0];
+      for (int d = 0; d < 3; ++d) fs[d][v] = fs[d][0], ft[d][v] = ft[d][0];
+    }
+    with_fixed(fill.model, [&](const auto& model) { populations(fill, model, m, fs, ft, coarse, out); });
+    for (int i = 0; i < S::Q; ++i)
+      for (int v = 0; v < n; ++v) {
+        const HaloEntry& e = fill.entries(first + v);
+        fill.dst(e.dst_cell, i, e.dst_block) = out[i][v];
+      }
+  }
+
+  static const Coarse& interpolation(const Fill& fill, int record, Coarse& r) {
+    if (r.record == record) return r;
+    r.record = record;
+    fill.coarse_at(record, r.m);
+    for (int d = 0; d < S::dim; ++d) {
+      Real mm[KR], mp[KR];
+      const bool hm = fill.neighbour(record, 2 * d, mm), hp = fill.neighbour(record, 2 * d + 1, mp);
+      for (int j = 0; j < fill.nm(); ++j) r.slope[d][j] = Fill::slope(hm, hp, mm[j], r.m[j], mp[j]);
+    }
+    return r;
+  }
+
+  // The post-collision populations of W cells from their moments, as in HaloFill.
+  template <class M>
+  LATTIFLOW_INLINE_ALL static void populations(const Fill& fill, const M model, const Real (&m)[K][W],
+                                               const Real (&fs)[3][W], const Real (&ft)[3][W],
+                                               const bool* coarse, Real (&out)[S::Q][W]) {
+    const Real omega = fill.omega, tau = fill.tau_l;
+    Real scale[W], tau_s[W], ratio[W], lambda_s[W];
+    for (int v = 0; v < W; ++v) {
+      scale[v] = coarse[v] ? fill.scale_c : fill.scale_f;
+      tau_s[v] = coarse[v] ? fill.tau_lc : fill.tau_lf;
+      ratio[v] = coarse[v] ? Real(0.5) : Real(2);
+      lambda_s[v] = coarse[v] ? fill.lam_c : fill.lam_f;
+    }
+    const auto cell = [&](int v) {
+      Real mv[K], a[3], b[3], f[S::Q];
+      LATTIFLOW_UNROLL
+      for (int j = 0; j < K; ++j) mv[j] = m[j][v];
+      LATTIFLOW_UNROLL
+      for (int d = 0; d < 3; ++d) a[d] = fs[d][v], b[d] = ft[d][v];
+      if constexpr (Fill::kGeneral) {
+        Real sp, sm;
+        neq_scales<S, Real>(model, mv, a, tau_s[v], tau, ratio[v], lambda_s[v], model.lambda, sp, sm);
+        rebuild_model<S, Real>(model, mv, a, omega, sp, sm, b, f);
+      } else if constexpr (kIsHrr<M>) {
+        rebuild_hrr<S, Real>(mv, a, omega, scale[v], b, f);
+      } else {
+        rebuild<S, Real>(mv, a, omega, scale[v], b, f);
+      }
+      LATTIFLOW_UNROLL
+      for (int i = 0; i < S::Q; ++i) out[i][v] = f[i];
+    };
+    LATTIFLOW_SIMD
+    for (int v = 0; v < W; ++v) cell(v);
+  }
+};
 
 }  // namespace lattiflow::detail

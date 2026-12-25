@@ -53,6 +53,12 @@ void RefinedKokkosSolver<S, Exec, Real, B>::fill_halos(int L, Real w, const Mode
       fill.scale_sc[s] = Real(coarser ? tau_s(s, L) / (2.0 * tau_s(s, L - 1)) : 1.0);
       fill.scale_sf[s] = Real(finer ? 2.0 * tau_s(s, L) / tau_s(s, L + 1) : 1.0);
     }
+    if constexpr (kOnCpu<Exec>) {
+      const int parts = Exec().concurrency();
+      Kokkos::parallel_for("lattiflow::halo_fill", Kokkos::RangePolicy<Exec>(0, parts),
+                           FillCells<S, Real, Fill>{fill, parts, force_field_on()});
+      return;
+    }
     const Kokkos::RangePolicy<Exec> cells(0, l.halo.extent(0));
     if constexpr (std::is_same_v<Src, SrcT>) {
       if (force_field_on()) {
