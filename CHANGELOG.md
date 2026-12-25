@@ -73,7 +73,7 @@ All notable changes to LattiFlow are listed here. The format follows
   run the grid becomes finer where the velocity changes quickly from cell to cell, for instance along the vortices
   of a wake, and coarser again behind them. Mass and momentum are the same before and after a change of the blocks.
   In the wake of a cylinder at Re = 100, drag, lift and Strouhal number are those of a grid with the finest level
-  everywhere to 0.03 %, with a sixth of the cell updates.
+  everywhere to 0.2 %, with 13 % of the cell updates.
   It works for velocity and pressure, with walls, inlets, outlets, bodies at rest, every collision model and LES; a
   run with anything else (scalars, forces, moving bodies) stops at its start with an error. Example:
   `examples/cylinder_refined.py --follow`; guide:
