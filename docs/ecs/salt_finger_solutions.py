@@ -40,6 +40,7 @@ p.add_argument("--device", default="auto")
 p.add_argument("--cells", type=int, default=80, help="cells per H, a multiple of 10")
 p.add_argument("--scheme", default="weno5", help="finite-volume scheme of the salt: weno5, fv, fv-minmod, "
                                                  "fv-upwind3, fv-upwind1, fv-centered2")
+p.add_argument("--forcing", default="guo", choices=["guo", "first_order"], help="force term of the flow")
 p.add_argument("--tol", type=float, default=1e-7, help="residual, relative to the size of the solution")
 p.add_argument("--iterations", type=int, default=12, help="largest number of Newton iterations")
 p.add_argument("--stability", type=int, default=0, help="Arnoldi vectors for the growth rates (0: none; 60)")
@@ -58,7 +59,8 @@ n, nx = args.cells, round(L * args.cells)
 dt = 0.5 / (Pr * n ** 2)              # viscosity 1/2 in lattice units
 speed = 16.0                          # largest velocity expected
 sim = lf.Simulation((L, 1.0), ref_length=1.0, cells=n, ref_velocity=speed, lattice_velocity=speed * dt * n,
-                    viscosity=Pr, density=1.0, periodic=(True, True), collision="trt", device=args.device)
+                    viscosity=Pr, density=1.0, periodic=(True, True), collision="trt",
+                    forcing=args.forcing, device=args.device)
 sim.add_scalar(1.0, buoyancy=(0.0, Pr * Ra * T_unit), background_gradient=(0.0, 1 / T_unit), name="T")
 sim.add_scalar(tau, buoyancy=(0.0, -Pr * Ra / ratio * S_unit), background_gradient=(0.0, 1 / S_unit),
                name="S", scheme=args.scheme)

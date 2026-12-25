@@ -79,11 +79,20 @@ KOKKOS_FUNCTION double fv_beyond(const Entry& e, int s, int ax, double C, double
   return w.value ? 2.0 * w.c - C : (w.slope ? C + w.rise(C, d, D, false) : C);
 }
 
+// Diffusivity in cell q of block b, per step: D, and the mean of the eddy diffusivity over the steps
+// that `eddy` covers.
+template <class Eddy>
+KOKKOS_FORCEINLINE_FUNCTION double fv_cell_d(double D, const Eddy& eddy, int q, int b) {
+  if constexpr (Eddy::on) D += double(eddy.share) * double(eddy.sum(q, 0, b));
+  return D;
+}
+
 // Mean of the parabola through the cell and its neighbours over one half of the
 // cell: c +- (c_+ - c_-) / 8 per axis (Taylor: third order), and the mixed
 // second derivative. The 2^dim children sum up to the coarse cell exactly. A
 // neighbour in a wall is the value beyond the wall, as in the stencil.
-template <int Dim, int B, class Real, class FView, class LinkView, class FlagView, class TableView>
+template <int Dim, int B, class Real, class FView, class LinkView, class FlagView, class TableView,
+          class Eddy>
 struct FvFromCoarse {
   using Shape = FvShape<Dim, B>;
   FView v, old, now;  // this level; the coarse one at t_c and t_c + dt_c
@@ -94,23 +103,25 @@ struct FvFromCoarse {
   int s;     // scalar
   int nc;
   double D;  // diffusivity of the coarse level
+  Eddy eddy;
 
   // Beyond the wall on side o of cell q along axis ax, for the value val at the wall.
-  KOKKOS_FUNCTION double mirror(const FView& f, int q, int b, int c, int ax, int o, double val) const {
+  KOKKOS_FUNCTION double mirror(const FView& f, int q, int b, int c, int ax, int o, double val,
+                                double Dq) const {
     const int st = o * Shape::stride(ax);
     const double d = is_boundary(flags(q - st, b)) ? 0.0 : double(f(q, c, b)) - double(f(q - st, c, b));
-    return fv_beyond(table(flags(q + st, b)), s, ax, val, d, D);
+    return fv_beyond(table(flags(q + st, b)), s, ax, val, d, Dq);
   }
-  KOKKOS_FUNCTION double at(const FView& f, int q, int b, int c, int ax, int o) const {
+  KOKKOS_FUNCTION double at(const FView& f, int q, int b, int c, int ax, int o, double Dq) const {
     const int n = q + o * Shape::stride(ax);
-    return is_boundary(flags(n, b)) ? mirror(f, q, b, c, ax, o, double(f(q, c, b))) : double(f(n, c, b));
+    return is_boundary(flags(n, b)) ? mirror(f, q, b, c, ax, o, double(f(q, c, b)), Dq) : double(f(n, c, b));
   }
   KOKKOS_FUNCTION double child(const FView& f, const FvLink& l, int c) const {
-    const double c0 = double(f(l.q, c, l.qb));
+    const double c0 = double(f(l.q, c, l.qb)), Dq = fv_cell_d(D, eddy, l.q, l.qb);
     double sum = c0;
     for (int a = 0; a < Dim; ++a) {
       const double sa = ((l.sub >> a) & 1) ? 1.0 : -1.0;
-      sum += sa * 0.125 * (at(f, l.q, l.qb, c, a, 1) - at(f, l.q, l.qb, c, a, -1));
+      sum += sa * 0.125 * (at(f, l.q, l.qb, c, a, 1, Dq) - at(f, l.q, l.qb, c, a, -1, Dq));
       for (int e = a + 1; e < Dim; ++e) {
         const double se = ((l.sub >> e) & 1) ? 1.0 : -1.0;
         double mixed = 0;
@@ -119,11 +130,11 @@ struct FvFromCoarse {
             const int qa = l.q + oa * Shape::stride(a), qe = l.q + oe * Shape::stride(e);
             double d;
             if (!is_boundary(flags(qa, l.qb)))
-              d = at(f, qa, l.qb, c, e, oe);
+              d = at(f, qa, l.qb, c, e, oe, Dq);
             else if (!is_boundary(flags(qe, l.qb)))
-              d = at(f, qe, l.qb, c, a, oa);
+              d = at(f, qe, l.qb, c, a, oa, Dq);
             else
-              d = mirror(f, l.q, l.qb, c, a, oa, mirror(f, l.q, l.qb, c, e, oe, c0));
+              d = mirror(f, l.q, l.qb, c, a, oa, mirror(f, l.q, l.qb, c, e, oe, c0, Dq), Dq);
             mixed += oa * oe * d;
           }
         sum += sa * se * mixed / 64.0;
@@ -154,10 +165,13 @@ KOKKOS_FORCEINLINE_FUNCTION void fv_coords(int p, int& x, int& y, int& z) {
 // Smallest and largest value of scalar s around cell (q, b), for limited face values: those of
 // the fluid cells from `from` to `to` along every axis, and of the walls there with a fixed
 // value or a Robin condition (C_inf). lo, hi: a value to start with. at(n): value in cell n.
+// beyond = 1: a wall counts with the value beyond it, as far from the start value as a cell is.
 template <int Dim, int B, class FlagView, class TableView, class At>
 KOKKOS_FUNCTION void fv_range(const FlagView& flags, const TableView& table, int s, int q, int b,
-                              int from, int to, const At& at, double& lo, double& hi) {
+                              int from, int to, const At& at, double& lo, double& hi,
+                              double beyond = 0.0) {
   using Shape = FvShape<Dim, B>;
+  const double c = lo;
   for (int z = Dim == 3 ? from : 0; z <= (Dim == 3 ? to : 0); ++z)
     for (int y = from; y <= to; ++y)
       for (int x = from; x <= to; ++x) {
@@ -168,7 +182,8 @@ KOKKOS_FUNCTION void fv_range(const FlagView& flags, const TableView& table, int
           const bool robin = e.scalar_type[s] == kScRobin && e.scalar_transfer[s] > 0;
           if (e.scalar_type[s] != kScValue && !robin) continue;
         }
-        const double v = is_boundary(id) ? double(table(id).scalar_value[s]) : at(n);
+        double v = is_boundary(id) ? double(table(id).scalar_value[s]) : at(n);
+        if (is_boundary(id)) v += beyond * (v - c);
         lo = Kokkos::fmin(lo, v);
         hi = Kokkos::fmax(hi, v);
       }
@@ -210,8 +225,11 @@ struct FvBoundFine {
 // pass (`behind`), the child b behind it such that c + kFvUp (c - b), the largest value at the
 // face, is within give * d of C_0. This cuts nothing in a linear field either, where c moves by up
 // to 1/4 + (outflow of the cell) of d and the value at the face by 0.58.
-// A wall with a fixed flux sets no bound: the value beyond it (fv_beyond) counts as one.
-template <int Dim, int B, class Real, class FView, class LinkView, class FlagView, class TableView>
+// A wall with a fixed flux sets no bound: the value beyond it (fv_beyond) counts as one. The value of
+// a wall that holds it is only half a cell away. For the first two limits it counts twice as far, or a
+// straight line would be bent beside the wall; `give` is measured by the distance itself.
+template <int Dim, int B, class Real, class FView, class LinkView, class FlagView, class TableView,
+          class Eddy>
 struct FvBoundCoarse {
   FView v, old, now;
   LinkView links;
@@ -223,26 +241,27 @@ struct FvBoundCoarse {
   double D;  // diffusivity of the coarser level
   double near, give;  // Field::near, give
   bool behind;
+  Eddy eddy;
   static constexpr double kChild = 0.3;
-  // mid: the coarse cell of link l at (1 - w1) old + w1 now; returns `most` times its distance to the
-  // nearest bound of the cells around it.
-  KOKKOS_FUNCTION double range(const FvLink& l, int c, double w1, double most, double& mid) const {
+  // mid: the coarse cell of link l at (1 - w1) old + w1 now; returns its distance to the nearest
+  // bound of the cells around it. beyond: see fv_range.
+  KOKKOS_FUNCTION double range(const FvLink& l, int c, double w1, double beyond, double& mid) const {
     const auto at = [&](int n) {
       return (1.0 - w1) * double(old(n, c, l.qb)) + w1 * double(now(n, c, l.qb));
     };
     mid = at(l.q);
     double lo = mid, hi = mid;
-    fv_range<Dim, B>(flags, table, s, l.q, l.qb, -1, 1, at, lo, hi);
+    fv_range<Dim, B>(flags, table, s, l.q, l.qb, -1, 1, at, lo, hi, beyond);
     for (int i = 0; i < 2 * Dim; ++i) {
       const int st = (i % 2 ? 1 : -1) * FvShape<Dim, B>::stride(i / 2);
       const CellId id = flags(l.q + st, l.qb);
       if (!is_boundary(id) || table(id).scalar_type[s] != kScFlux) continue;
       const double d = is_boundary(flags(l.q - st, l.qb)) ? 0.0 : mid - at(l.q - st);
-      const double beyond = fv_beyond(table(id), s, i / 2, mid, d, D);
-      lo = Kokkos::fmin(lo, beyond);
-      hi = Kokkos::fmax(hi, beyond);
+      const double v = fv_beyond(table(id), s, i / 2, mid, d, fv_cell_d(D, eddy, l.q, l.qb));
+      lo = Kokkos::fmin(lo, v);
+      hi = Kokkos::fmax(hi, v);
     }
-    return most * Kokkos::fmin(mid - lo, hi - mid);
+    return Kokkos::fmin(mid - lo, hi - mid);
   }
   KOKKOS_FUNCTION void operator()(const int k) const {
     const FvLink l = links(k);
@@ -259,13 +278,13 @@ struct FvBoundCoarse {
       Real& u = v(l.p, c, l.b);
       double mid, start;
       if (!behind) {
-        const double most = range(l, c, w, kChild, mid);
+        const double most = kChild * range(l, c, w, 1.0, mid);
         u = Real(Kokkos::fmin(Kokkos::fmax(double(u), mid - most), mid + most));
         if (layer != 1) continue;
-        const double d = range(l, c, 0.0, near, start);
+        const double d = Kokkos::fmin(near * range(l, c, 0.0, 1.0, start), give * range(l, c, 0.0, 0.0, start));
         u = Real(Kokkos::fmin(Kokkos::fmax(double(u), start - d), start + d));
       } else if (layer == 2) {
-        const double d = range(l, c, 0.0, give, start), next = double(v(l.p + in, c, l.b));
+        const double d = give * range(l, c, 0.0, 0.0, start), next = double(v(l.p + in, c, l.b));
         u = Real(Kokkos::fmin(Kokkos::fmax(double(u), next - (start + d - next) / kFvUp),
                               next + (next - start + d) / kFvUp));
       }
@@ -306,11 +325,24 @@ KOKKOS_FUNCTION FvAxis<Real, R> fv_block_axis(const FView& c, const FView& js, c
   return r;
 }
 
+// D dt for the fluxes of cell (p, b) along axis ax (x), D: that of the scalar times dt.
+template <int Dim, int B, class Real, class Eddy, int R>
+KOKKOS_FORCEINLINE_FUNCTION auto fv_block_d(Real D, const Eddy& eddy, int p, int b, int ax,
+                                            const FvAxis<Real, R>& x) {
+  if constexpr (Eddy::on)
+    return fv_eddy_axis<R>(D, eddy.share, x.lo, x.hi, [&](int k) {
+      return Real(eddy.sum(p + k * FvShape<Dim, B>::stride(ax), 0, b));
+    });
+  else
+    return D;
+}
+
 // One RK stage on the interior cells of a level (ScalarStage of weno_scalar.hpp).
 template <int Dim, int B, class Faces, class Real, class FView, class CView, class RView,
-          class FlagView, class TableView>
+          class FlagView, class TableView, class Eddy>
 struct FvStage {
   using Shape = FvShape<Dim, B>;
+  static constexpr bool kParts = Faces::parts || Eddy::on;
   Faces faces;
   FView c0, c, out, js, bc_u;
   RView r0, r1;
@@ -327,6 +359,17 @@ struct FvStage {
   FvRk<Real> rk;
   FView anti;       // Field::anti, for a step whose values limit() puts in the bounds, or empty
   Real weight = 1;  // of the stage (fv_weight)
+  Eddy eddy;
+  // D dt for the fluxes of cell (p, b): one number, or with an eddy diffusivity FvCellD.
+  KOKKOS_FUNCTION auto diffusivity(int p, int b, const FvAxis<Real, Faces::reach> (&axis)[3]) const {
+    if constexpr (Eddy::on) {
+      FvCellD<Real> d;
+      for (int ax = 0; ax < Dim; ++ax) d.axis[ax] = fv_block_d<Dim, B>(dt * D, eddy, p, b, ax, axis[ax]);
+      return d;
+    } else {
+      return dt * D;
+    }
+  }
   KOKKOS_FUNCTION void operator()(const index_t idx) const {
     using Block = BlockShape<Dim, B>;
     const int blk = idx / Block::interior;
@@ -343,33 +386,35 @@ struct FvStage {
     for (int ax = 0; ax < Dim; ++ax) {
       axis[ax] = fv_block_axis<Dim, B, Faces::reach, Real>(c, js, bc_u, flags, table, s, dt, wall, x,
                                                            y, z, blk, ax);
-      if constexpr (Faces::parts) part.share(axis[ax].jlo, axis[ax].jhi);
+      if constexpr (kParts) part.share(axis[ax].jlo, axis[ax].jhi);
     }
     double rho0 = r0(r, blk), rho1 = r1(r, blk);
     Real E = Real(ex(r, blk));
-    if constexpr (Faces::parts) part.density(rho0, rho1, E);
+    if constexpr (kParts) part.density(rho0, rho1, E);
     Real flux[3] = {0, 0, 0};
-    const Real div = fv_divergence(faces, axis, Dim, E, dt * D, flux);
+    const auto d = diffusivity(p, blk, axis);
+    const Real div = fv_divergence(faces, axis, Dim, E, d, flux);
     Real Q = dt * rate;
     for (int ax = 0; ax < Dim; ++ax) Q += g[ax] * flux[ax];
     if (q.data() != nullptr) Q += dt * q(r, blk);
     if (sig.data() != nullptr)
       Q += dt * sig(r, blk) * ((tf.data() != nullptr ? tf(r, blk) : target) - cc);
     out(p, 0, blk) = rk.advance(Real(rho0), Real(rho1), c0(p, 0, blk), cc, Q - div);
-    if (anti.data() != nullptr) add_anti(x, y, z, blk, axis);
+    if (anti.data() != nullptr) add_anti(x, y, z, blk, axis, d);
   }
   // As ScalarStage::add_anti; a block has its upper faces too.
-  template <int R>
-  KOKKOS_FUNCTION void add_anti(int x, int y, int z, int blk, const FvAxis<Real, R> (&axis)[3]) const {
+  template <int R, class Diffusivity>
+  KOKKOS_FUNCTION void add_anti(int x, int y, int z, int blk, const FvAxis<Real, R> (&axis)[3],
+                                const Diffusivity& d) const {
     using Block = BlockShape<Dim, B>;
     const bool first = rk.a == Real(0);
     const auto add = [&](int p, int k, Real v) { anti(p, k, blk) = first ? v : anti(p, k, blk) + v; };
     const int r = Block::index(x, y, z);
     for (int ax = 0; ax < Dim; ++ax) {
-      add(r, ax, fv_beyond_upwind(axis[ax], 0, dt * D, weight, first));
+      add(r, ax, fv_beyond_upwind(axis[ax], 0, fv_face_d(fv_axis_d(d, ax), 0), weight, first));
       if (axis[ax].hi == 1 || (ax == 0 ? x : (ax == 1 ? y : z)) == B - 1)
         add(Block::index(x + (ax == 0), y + (ax == 1), z + (ax == 2)), ax,
-            fv_beyond_upwind(axis[ax], 1, dt * D, weight, first));
+            fv_beyond_upwind(axis[ax], 1, fv_face_d(fv_axis_d(d, ax), 1), weight, first));
     }
     const Real own = axis[0].rest + (sig.data() != nullptr ? dt * sig(r, blk) : Real(0));
     add(r, Dim, ((first ? Real(1) : Real(0)) - weight) * own * axis[0].v[R]);
@@ -394,7 +439,7 @@ struct FvFaceMass {
 
 // Add weight * F of the listed faces to the sums `reg`.
 template <int Dim, int B, class Faces, class Real, class FView, class FaceView, class FlagView,
-          class TableView, class SumView>
+          class TableView, class SumView, class Eddy>
 struct FvFaceFlux {
   Faces scheme;
   FView c, js, bc_u;
@@ -406,15 +451,16 @@ struct FvFaceFlux {
   Real dt, D;
   FvPart part;
   double weight;
+  Eddy eddy;
   KOKKOS_FUNCTION void operator()(const int k) const {
     const FvFace f = faces(k);
     int x, y, z;
     fv_coords<Dim, B>(f.p, x, y, z);
     FvAxis<Real, Faces::reach> a = fv_block_axis<Dim, B, Faces::reach, Real>(
         c, js, bc_u, flags, table, s, dt, true, x, y, z, f.b, f.ax);
-    if constexpr (Faces::parts) part.share(a.jlo, a.jhi);
+    if constexpr (Faces::parts || Eddy::on) part.share(a.jlo, a.jhi);
     Real flo, fhi;
-    fv_cell_fluxes(scheme, a, dt * D, flo, fhi);
+    fv_cell_fluxes(scheme, a, fv_block_d<Dim, B>(dt * D, eddy, f.p, f.b, f.ax, a), flo, fhi);
     reg(k) += weight * double(f.side < 0 ? flo : fhi);
   }
 };
@@ -424,7 +470,7 @@ struct FvFaceFlux {
 // from their means. A front between the first and the second row of them has not reached the coarse
 // cell yet, and its value must not rise before (the finer level interpolates towards it).
 template <int Dim, int B, class Faces, class Real, class FView, class RView, class FaceView,
-          class FlagView, class TableView, class SumView>
+          class FlagView, class TableView, class SumView, class Eddy>
 struct FvFirstFlux {
   Faces scheme;
   FView c;                   // the values after the stage
@@ -436,8 +482,12 @@ struct FvFirstFlux {
   RView rho;
   int s;
   Real dt, D;  // on the finer level: flow steps of the window, diffusivity
+  Eddy eddy;   // of the coarse level
   KOKKOS_FUNCTION void operator()(const int k) const {
     constexpr int n = 1 << (Dim - 1);
+    const FvFace e = faces(k);
+    Real d = dt * D;  // the finer level has twice the steps, and twice the eddy viscosity in its units
+    if constexpr (Eddy::on) d += Real(4) * eddy.share * Real(eddy.sum(e.p, 0, e.b));
     int x, y, z;
     double sum = 0;
     for (int i = 0; i < n; ++i) {
@@ -447,10 +497,9 @@ struct FvFirstFlux {
           fine, js, bc_u, flags, table, s, dt, true, x, y, z, f.b, f.ax);
       (f.side < 0 ? a.jlo : a.jhi) = Real(2.0 * mass(k));
       Real flo, fhi;
-      fv_cell_fluxes(scheme, a, dt * D, flo, fhi);
+      fv_cell_fluxes(scheme, a, d, flo, fhi);
       sum += double(f.side < 0 ? flo : fhi);
     }
-    const FvFace e = faces(k);
     fv_coords<Dim, B>(e.p, x, y, z);
     const double flux = sum / (2 * n);
     Kokkos::atomic_add(&c(e.p, 0, e.b),
@@ -516,10 +565,12 @@ void RefinedWeno<Dim, B, Real, Exec, FView, CView, NbrView, TableView>::face_flu
     const Stage& st, const FaceView& f, const SumView& reg, double weight) {
   if (f.extent(0) == 0 || weight == 0.0) return;
   using Faces = decltype(st.faces);
+  using Eddy = decltype(st.eddy);
   Kokkos::parallel_for(
       "lattiflow::fv_face_flux", Range(0, f.extent(0)),
-      FvFaceFlux<Dim, B, Faces, Real, FView, FaceView, FlagView, TableView, SumView>{
-          st.faces, st.c, st.js, st.bc_u, f, st.flags, st.table, reg, st.s, st.dt, st.D, st.part, weight});
+      FvFaceFlux<Dim, B, Faces, Real, FView, FaceView, FlagView, TableView, SumView, Eddy>{
+          st.faces, st.c, st.js, st.bc_u, f, st.flags, st.table, reg, st.s, st.dt, st.D, st.part, weight,
+          st.eddy});
 }
 
 template <int Dim, int B, class Real, class Exec, class FView, class CView, class NbrView,
@@ -556,16 +607,19 @@ void RefinedWeno<Dim, B, Real, Exec, FView, CView, NbrView, TableView>::from_coa
   const double D = levels[L - 1].sc[s].D;
   const int nc = int(v.extent(1));
   if (links.extent(0) == 0) return;
-  Kokkos::parallel_for("lattiflow::fv_from_coarse", Range(0, links.extent(0)),
-                       FvFromCoarse<Dim, B, Real, FView, LinkView, FlagView, TableView>{
-                           v, old, now, links, flags, table, w, s, nc, D});
-  if (!fv_limited(levels[L].sc[s].faces)) return;
-  const Field& up = levels[L - 1].sc[s];
-  for (const bool behind : {false, true})
-    Kokkos::parallel_for("lattiflow::fv_bound_coarse", Range(0, links.extent(0)),
-                         FvBoundCoarse<Dim, B, Real, FView, LinkView, FlagView, TableView>{
-                             v, up.have_last ? old : now, now, links, flags, table, w, s, nc, D,
-                             up.near, up.give, behind});
+  with_eddy(L - 1, s, levels[L - 1].eddy_steps(), [&](const auto& eddy) {  // its mean over them
+    using Eddy = std::decay_t<decltype(eddy)>;
+    Kokkos::parallel_for("lattiflow::fv_from_coarse", Range(0, links.extent(0)),
+                         FvFromCoarse<Dim, B, Real, FView, LinkView, FlagView, TableView, Eddy>{
+                             v, old, now, links, flags, table, w, s, nc, D, eddy});
+    if (!fv_limited(levels[L].sc[s].faces)) return;
+    const Field& up = levels[L - 1].sc[s];
+    for (const bool behind : {false, true})
+      Kokkos::parallel_for("lattiflow::fv_bound_coarse", Range(0, links.extent(0)),
+                           FvBoundCoarse<Dim, B, Real, FView, LinkView, FlagView, TableView, Eddy>{
+                               v, up.have_last ? old : now, now, links, flags, table, w, s, nc, D,
+                               up.near, up.give, behind, eddy});
+  });
 }
 
 template <int Dim, int B, class Real, class Exec, class FView, class CView, class NbrView,
@@ -622,6 +676,57 @@ double RefinedWeno<Dim, B, Real, Exec, FView, CView, NbrView, TableView>::outflo
 
 template <int Dim, int B, class Real, class Exec, class FView, class CView, class NbrView,
           class TableView>
+void RefinedWeno<Dim, B, Real, Exec, FView, CView, NbrView, TableView>::close_eddy(int L) {
+  Level& l = levels[L];
+  if (l.nut.data() == nullptr) return;
+  const FView nut = l.nut;
+  const int nh = int(halo_.extent(0));
+  Kokkos::parallel_for("lattiflow::fv_copy_halo", Range(0, index_t(nh) * l.nblocks),
+                       FvCopyHalo<Dim, B, FView, ListView, NbrView>{nut, halo_, l.nbr, nh, 1});
+  const FaceView to_fine = l.to_fine;
+  Kokkos::parallel_for(
+      "lattiflow::fv_eddy_to_fine", Range(0, to_fine.extent(0)), KOKKOS_LAMBDA(const int k) {
+        const FvFace f = to_fine(k);
+        for (int i = 1; i <= kFvHalo; ++i)
+          nut(f.p + i * f.side * Shape::stride(f.ax), 0, f.b) = nut(f.p, 0, f.b);
+      });
+  double most = 0, most_coarse = 0;
+  if (L > 0 && l.to_coarse.extent(0) > 0) {
+    // The mean over the steps that the coarser level has made in its window, in units of this level
+    // (twice as large), for the m steps of this one. The first halo cell gets what makes it the mean
+    // of the two cells of the face.
+    const Level& c = levels[L - 1];
+    const FView coarse = c.nut;
+    const FaceView of_coarse = c.to_fine, own = l.to_coarse;
+    const Real scale = Real(2.0 * l.m / c.eddy_steps());
+    constexpr int n = 1 << (Dim - 1);
+    Kokkos::parallel_reduce(
+        "lattiflow::fv_eddy_to_coarse", Range(0, own.extent(0)),
+        KOKKOS_LAMBDA(const int k, double& acc) {
+          const FvFace e = of_coarse(k / n), f = own(k);
+          const Real v = scale * coarse(e.p, 0, e.b);
+          const int st = f.side * Shape::stride(f.ax);
+          nut(f.p + st, 0, f.b) = Real(2) * v - nut(f.p, 0, f.b);
+          for (int i = 2; i <= kFvHalo; ++i) nut(f.p + i * st, 0, f.b) = v;
+          acc = Kokkos::fmax(acc, double(v));
+        },
+        Kokkos::Max<double>(most_coarse));
+  }
+  Kokkos::parallel_reduce(
+      "lattiflow::fv_largest_eddy", Range(0, index_t(Block::interior) * l.nblocks),
+      KOKKOS_LAMBDA(const index_t idx, double& acc) {
+        const int b = idx / Block::interior;
+        int x, y, z;
+        Block::coords(idx - b * Block::interior, x, y, z);
+        acc = Kokkos::fmax(acc, double(nut(Shape::index(x, y, z), 0, b)));
+      },
+      Kokkos::Max<double>(most));
+  l.nut_max = std::max(most, most_coarse);
+  l.eddy = std::max(l.eddy, l.nut_max / l.m);
+}
+
+template <int Dim, int B, class Real, class Exec, class FView, class CView, class NbrView,
+          class TableView>
 void RefinedWeno<Dim, B, Real, Exec, FView, CView, NbrView, TableView>::step(
     int L, int s, double D, const Source& src, double out, const TableView& table) {
   Level& l = levels[L];
@@ -629,8 +734,10 @@ void RefinedWeno<Dim, B, Real, Exec, FView, CView, NbrView, TableView>::step(
   f.D = D;
   f.src = src;
   const double rate = src.sig.data() ? src.rate_max : 0.0;
-  const bool bounded = f.anti.data() != nullptr;
-  const int parts = fv_limited(f.scheme) || bounded ? fv_parts<Dim>(out, D, rate, l.m) : 1;
+  const bool bounded = f.anti.data() != nullptr, keeps = fv_limited(f.scheme) || bounded;
+  const bool eddies = f.prandtl > 0;
+  if (eddies) D += l.nut_max / (l.m * f.prandtl);  // the largest
+  const int parts = keeps || eddies ? fv_parts<Dim>(keeps ? out : 0.0, D, rate, l.m) : 1;
   // The limiter starts from one upwind step over the window: not if the flow sped up too much for it.
   f.faces = bounded && parts > 1 ? ScalarScheme::Muscl : f.scheme;
   // What the finer level may take (FvBoundCoarse, FvFaceBounds): a cell that gives away `out` of its mass
@@ -642,21 +749,24 @@ void RefinedWeno<Dim, B, Real, Exec, FView, CView, NbrView, TableView>::step(
     if (!bounded) f.give = std::min(f.give, kFvSlope);
   }
   f.near = std::min(f.near, f.give);
-  if (f.faces == ScalarScheme::Weno5)
-    step(WenoFaces{}, L, s, parts, table);
-  else
-    step(MusclFaces{f.faces}, L, s, parts, table);
+  with_eddy(L, s, parts, [&](const auto& eddy) {
+    if (f.faces == ScalarScheme::Weno5)
+      step(WenoFaces{}, eddy, L, s, parts, table);
+    else
+      step(MusclFaces{f.faces}, eddy, L, s, parts, table);
+  });
 }
 
 template <int Dim, int B, class Real, class Exec, class FView, class CView, class NbrView,
           class TableView>
-template <class Faces>
+template <class Faces, class Eddy>
 auto RefinedWeno<Dim, B, Real, Exec, FView, CView, NbrView, TableView>::new_stage(
-    const Faces& faces, int L, int s, int parts, const TableView& table) const {
+    const Faces& faces, const Eddy& eddy, int L, int s, int parts, const TableView& table) const {
   const Level& l = levels[L];
   const Field& f = l.sc.at(s);
-  FvStage<Dim, B, Faces, Real, FView, CView, MeanView, FlagView, TableView> st;
+  FvStage<Dim, B, Faces, Real, FView, CView, MeanView, FlagView, TableView, Eddy> st;
   st.faces = faces;
+  st.eddy = eddy;
   st.js = l.js;
   st.r0 = l.r0;
   st.r1 = l.r1;
@@ -692,32 +802,32 @@ void RefinedWeno<Dim, B, Real, Exec, FView, CView, NbrView, TableView>::run(
 
 template <int Dim, int B, class Real, class Exec, class FView, class CView, class NbrView,
           class TableView>
-template <class Faces>
+template <class Faces, class Eddy>
 void RefinedWeno<Dim, B, Real, Exec, FView, CView, NbrView, TableView>::first_flux(
-    const Faces& faces, int L, int s, const FView& c, const TableView& table) {
+    const Faces& faces, const Eddy& eddy, int L, int s, const FView& c, const TableView& table) {
   Level& l = levels[L];
   Level& up = levels[L + 1];
   const Field& f = l.sc[s];
   from_coarse(L + 1, s, up.sc[s].now, f.now, f.now, 0.0, table);
   Kokkos::parallel_for(
       "lattiflow::fv_first_flux", Range(0, l.to_fine.extent(0)),
-      FvFirstFlux<Dim, B, Faces, Real, FView, MeanView, FaceView, FlagView, TableView, SumView>{
+      FvFirstFlux<Dim, B, Faces, Real, FView, MeanView, FaceView, FlagView, TableView, SumView, Eddy>{
           faces, c, up.sc[s].now, up.js, up.bc_u, l.to_fine, up.to_coarse, up.flags, table, l.jout,
-          l.out[s], l.r1, s, Real(2 * l.m), Real(2.0 * f.D)});
+          l.out[s], l.r1, s, Real(2 * l.m), Real(2.0 * f.D), eddy});
 }
 
 template <int Dim, int B, class Real, class Exec, class FView, class CView, class NbrView,
           class TableView>
-template <class Faces>
+template <class Faces, class Eddy>
 void RefinedWeno<Dim, B, Real, Exec, FView, CView, NbrView, TableView>::step(
-    const Faces& faces, int L, int s, int parts, const TableView& table) {
+    const Faces& faces, const Eddy& eddy, int L, int s, int parts, const TableView& table) {
   Level& l = levels[L];
   Field& f = l.sc[s];
   const bool finer = L + 1 < int(levels.size());
   if (finer) means(L, f, levels[L + 1].sc[s].now);
   Kokkos::deep_copy(l.out[s], 0.0);
   if (first_window(L)) Kokkos::deep_copy(l.in[s], 0.0);  // sums over the coarser level's window
-  auto st = new_stage(faces, L, s, parts, table);
+  auto st = new_stage(faces, eddy, L, s, parts, table);
   const double length = l.m * std::ldexp(1.0, -L);
   const int stages = fv_stages(f.faces);
   if (to_limit(f)) st.anti = f.anti;
@@ -732,12 +842,18 @@ void RefinedWeno<Dim, B, Real, Exec, FView, CView, NbrView, TableView>::step(
   f.open = finer && fv_limited(f.faces) ? parts : 0;
   st.c0 = f.now;
   if (stages == 3) {
-    stage(0, f.now, l.c1, 1.0 / 6.0, 1.0 / 6.0);
-    stage(1, l.c1, l.c2, 1.0 / 6.0, 1.0 / 6.0);
-    stage(2, l.c2, f.old, 2.0 / 3.0, 2.0 / 3.0);
+    for (int i = 0; i < parts; ++i) {  // more than one with an eddy diffusivity only
+      const FView to = (parts - i) % 2 == 1 ? f.old : l.c1;  // the last part ends in f.old
+      const FView from = st.c0;
+      st.part.from = double(i) / parts;
+      stage(0, from, to, 1.0 / 6.0, 1.0 / 6.0);
+      stage(1, to, l.c2, 1.0 / 6.0, 1.0 / 6.0);
+      stage(2, l.c2, to, 2.0 / 3.0, 2.0 / 3.0);
+      st.c0 = to;
+    }
   } else if (f.open == 1) {
     stage(0, f.now, f.old, 1.0, 0.5);
-    if constexpr (Faces::parts) first_flux(faces, L, s, f.old, table);
+    if constexpr (Faces::parts) first_flux(faces, eddy, L, s, f.old, table);
   } else {
     const double give = f.open ? 0.0 : 0.5;  // finish() makes an open step again
     for (int i = 0; i < parts; ++i) {  // f.now keeps the values at the start of the window
@@ -783,27 +899,29 @@ void RefinedWeno<Dim, B, Real, Exec, FView, CView, NbrView, TableView>::finish(
       continue;
     }
     if (f.open > 0) {  // the second stage; or, with parts, the window again
-      auto st = new_stage(MusclFaces{f.faces}, L, s, f.open, table);
-      const auto stage = [&](int k, const FView& c, const FView& out) {
-        st.rk = fv_rk<Real>(k, 2);
-        st.c = r.c1 = c;
-        st.out = r.c = out;
-        r.rk = fv_rk<double>(k, 2);
-        Kokkos::deep_copy(l.out[s], 0.0);
-        run(st, L, l.t_old + (st.part.from + st.part.size * double(st.rk.at)) * (l.t_now - l.t_old), 1.0,
-            0.5);
-        correct();
-      };
-      st.c0 = f.old;
-      for (int i = 0; i < f.open; ++i) {
-        const FView to = (f.open - i) % 2 == 1 ? l.c2 : f.now;  // the last part ends in l.c2
-        st.part.from = double(i) / f.open;
-        r.part = st.part;
-        r.c0 = st.c0;
-        if (f.open > 1) stage(0, st.c0, l.c1);
-        stage(1, f.open > 1 ? l.c1 : f.now, to);
-        st.c0 = to;
-      }
+      with_eddy(L, s, f.open, [&, s = s, &f = f](const auto& eddy) {
+        auto st = new_stage(MusclFaces{f.faces}, eddy, L, s, f.open, table);
+        const auto stage = [&](int k, const FView& c, const FView& out) {
+          st.rk = fv_rk<Real>(k, 2);
+          st.c = r.c1 = c;
+          st.out = r.c = out;
+          r.rk = fv_rk<double>(k, 2);
+          Kokkos::deep_copy(l.out[s], 0.0);
+          run(st, L, l.t_old + (st.part.from + st.part.size * double(st.rk.at)) * (l.t_now - l.t_old), 1.0,
+              0.5);
+          correct();
+        };
+        st.c0 = f.old;
+        for (int i = 0; i < f.open; ++i) {
+          const FView to = (f.open - i) % 2 == 1 ? l.c2 : f.now;  // the last part ends in l.c2
+          st.part.from = double(i) / f.open;
+          r.part = st.part;
+          r.c0 = st.c0;
+          if (f.open > 1) stage(0, st.c0, l.c1);
+          stage(1, f.open > 1 ? l.c1 : f.now, to);
+          st.c0 = to;
+        }
+      });
       std::swap(f.now, l.c2);
       f.open = 0;
     }

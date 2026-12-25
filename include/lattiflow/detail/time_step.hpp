@@ -20,6 +20,7 @@
 #include "lattiflow/detail/boundary.hpp"
 #include "lattiflow/detail/boundary_table.hpp"
 #include "lattiflow/detail/collision.hpp"
+#include "lattiflow/detail/eddy_diffusivity.hpp"
 #include "lattiflow/detail/forcing.hpp"
 #include "lattiflow/detail/grid.hpp"
 #include "lattiflow/detail/hrr.hpp"
@@ -236,7 +237,7 @@ struct StreamCollide {
   LinkQ link_q;      // (row, i): wall fraction of link i, < 0 = plain bounce-back
   Real omega;
   int nx, ny, nz;
-  Model model;  // BgkOnly (default collision) or CollisionModel
+  Model model;  // BgkOnly (default collision), CollisionModel or EddyModel
   FView bc_u = {};  // (x, y, z, a): inlet profile velocities (set_boundary_profile), or empty
   OwnIds own_ids = {};  // the cell's own id; cells with a boundary id are left out (FluidIds: none)
 
@@ -286,6 +287,7 @@ struct StreamCollide {
         },
         Real(1) / omega - Real(0.5), Real(1));
     Real rho, ux, uy, uz;
+    [[maybe_unused]] Real nu_t = 0;  // eddy viscosity, set with EddyModel only
     flow_cell<S, Real, General, kForce>(
         table,
         [&](int i) {
@@ -300,7 +302,7 @@ struct StreamCollide {
         },
         [&](int i) { return Real(f_in(x, y, z, i)); },
         [&](int i, Real v) { f_out(x, y, z, i) = v; }, omega, fx, fy, fz, own, Real(1), rho, ux,
-        uy, uz, links, model,
+        uy, uz, links, cell_collision(model, nu_t),
         [&](int i, Real v) {  // outflow ghost: only this cell writes (i, x - c_i)
           int xs, ys, zs;
           up(i, xs, ys, zs);
@@ -315,11 +317,13 @@ struct StreamCollide {
     // The source terms (ScalarSources) use the same flux.
     if constexpr (Scalars) {
       const Real jux = rho * ux, juy = rho * uy, juz = rho * uz;
+      if constexpr (kIsEddy<Model>) scalars.keep(x, y, z, nu_t);
       for (int s = 0; s < scalars.n; ++s) {
+        const Real om = scalar_rate(model, s, scalars.omega[s], nu_t);
         if constexpr (Sources)
-          scalars.update_source(s, x, y, z, nx, ny, nz, flags, table, jux, juy, juz);
+          scalars.update_source(s, x, y, z, nx, ny, nz, flags, table, jux, juy, juz, om);
         else
-          scalars.update(s, x, y, z, nx, ny, nz, flags, table, jux, juy, juz);
+          scalars.update(s, x, y, z, nx, ny, nz, flags, table, jux, juy, juz, om);
       }
     }
   }
@@ -464,9 +468,9 @@ struct HrrStreamCollide {
       const Real jux = rho * ux, juy = rho * uy, juz = rho * uz;
       for (int s = 0; s < scalars.n; ++s) {
         if constexpr (Sources)
-          scalars.update_source(s, x, y, z, nx, ny, nz, flags, table, jux, juy, juz);
+          scalars.update_source(s, x, y, z, nx, ny, nz, flags, table, jux, juy, juz, scalars.omega[s]);
         else
-          scalars.update(s, x, y, z, nx, ny, nz, flags, table, jux, juy, juz);
+          scalars.update(s, x, y, z, nx, ny, nz, flags, table, jux, juy, juz, scalars.omega[s]);
       }
     }
   }

@@ -83,11 +83,11 @@ struct FixedCollision : CollisionModel<Real> {
       CollisionModel<Real> m = *this;
       m.kind = Kind;
       if constexpr (Force)
-        m.template collide_pairs<S, Les>(f, omega, rho, ux, uy, uz, fx, fy, fz, inv_eps,
-                                         this->second * inv_eps, store);
+        m.template collide_pairs<S, false, Les>(f, omega, rho, ux, uy, uz, fx, fy, fz, inv_eps,
+                                                this->second * inv_eps, store);
       else
-        m.template collide_pairs<S, Les>(f, omega, rho, ux, uy, uz, Real(0), Real(0), Real(0), inv_eps,
-                                         Real(0), store);
+        m.template collide_pairs<S, false, Les>(f, omega, rho, ux, uy, uz, Real(0), Real(0), Real(0),
+                                                inv_eps, Real(0), store);
       return;
     }
     // collide_sums() again: there it is a function call, and a loop with a call has no vector instructions
@@ -445,7 +445,8 @@ struct FillCells {
       here.buoy.template from_record<S::dim>(mv, coarse[v] ? fill.lev_c : fill.lev_f, a);
       here.buoy.template from_record<S::dim>(mv, fill.lev, b);
       if constexpr (Fill::kSources) fill.add_sponge(mv, a, e.dst_cell, e.dst_block, b);
-      fill.rebuild_scalars(mv, a, coarse[v] ? fill.scale_sc : fill.scale_sf, e.dst_cell, e.dst_block);
+      fill.rebuild_scalars(mv, a, coarse[v] ? fill.scale_sc : fill.scale_sf, e.dst_cell, e.dst_block,
+                           Real(0), Real(1));  // no eddy diffusivity (EddyModel) in this kernel
       for (int j = 0; j < K; ++j) m[j][v] = mv[j];
       for (int d = 0; d < 3; ++d) fs[d][v] = a[d], ft[d][v] = b[d];
     }

@@ -115,10 +115,13 @@ docs/scalar_porous/compare_schemes.py`, about a minute on the CPU).
 | `"fv-upwind3"`, `bounds=(0, 1)` | 0.60 | 0.37 | no |
 | `"fv-centered2"`, `bounds=(0, 1)` | 0.76 | 0.51 | no |
 
-`"fv"` is the simple choice where a value outside the bounds does harm (a concentration below 0, a density that
-turns unstable), `"weno5"` where the sharpest fronts matter, and with `bounds` it does both
-([below](#bounds-for-the-other-schemes)). The others are there for comparisons with
-other codes: `"fv-centered2"` without `bounds` needs a grid that resolves the scalar.
+`"weno5"` is the choice for salt beside heat and for dye. Where a value outside the bounds does harm (a concentration
+below 0, a density that turns unstable), give it limits with `bounds` ([below](#bounds-for-the-other-schemes)). `"fv"`
+keeps the bounds by itself, but its limiter also cuts the crests of small waves that the flow carries through the grid,
+and so slows the growth of a disturbance (salt fingers in a stream, under [Validation](#validation)). Numbers for six
+diffusivities, with the lattice scalar: [guide §2.8](../scalar-porous-guide.md#28-sharp-scalars-the-finite-volume-schemes).
+The others are there for comparisons with other codes: `"fv-centered2"` without `bounds` needs a grid that resolves the
+scalar.
 
 ## Walls, bodies, inlets and outlets
 
@@ -237,7 +240,8 @@ cells that no rule for boundaries concerns, and `ScalarStage` on a list of the o
 Both forms hold for all face values, with sources, a sponge layer and a window in parts, and do the same
 sums in the same order: the results are the same to round-off (`tests/test_weno_inner.cpp`).
 `fv_short_form()` decides. It gives the full form for all cells on a CPU, in a box with fewer than 3
-cells along an axis, for a scalar with [`bounds=`](#bounds-for-the-other-schemes), and for a stage
+cells along an axis, for a scalar with [`bounds=`](#bounds-for-the-other-schemes) or with an
+[eddy diffusivity](#eddy-diffusivity), and for a stage
 with an option that `InnerStage` does not know: it counts the members of `ScalarStage`, so a new one
 makes a run slower until `InnerStage` has it, never wrong.
 
@@ -354,6 +358,28 @@ doi:10.1016/j.jcp.2013.06.026; cited from memory):
   that `fv_parts()` splits it, this window is made in parts with the values of `"fv"`.
 - **Memory.** $d + 1$ values per cell, once for all scalars of a solver; on a refined grid once per scalar with `bounds`.
 
+### Eddy diffusivity
+
+With `turbulent_prandtl` ([scalar guide §2.9](../scalar-porous-guide.md#29-eddy-diffusivity-scalars-with-the-smagorinsky-model))
+the diffusivity is $D + \bar\nu_t/Pr_t$, with $\bar\nu_t$ the mean of the eddy viscosity over the $m$ flow
+steps of the window. The flow kernel adds it up for every cell (`fv_nut_`). A face takes the mean of its two
+cells, a face at a wall the value of its cell. The slope $q/D$ beyond a wall with a given flux or with exchange
+([Walls](#walls-bodies-inlets-and-outlets)) takes the diffusivity of the cell at the wall in every face value that
+reads it, so the two cells of a face compute the same flux. The kernels of the stages are compiled apart for this
+case (`FvEddy`; all others have `FvNoEddy`).
+
+$\nu_t$ is known at the end of the window only. So the rule of step 1 takes $D$ alone, and `fv_parts()` then
+splits the window for every scheme, `"weno5"` too, into so many equal parts that
+$4 d m\,(D + \max\bar\nu_t/Pr_t) \le 1$ holds in each. (For a scheme that keeps the bounds the largest
+diffusivity takes the place of $D$ in the whole rule for the parts.) With the small eddy viscosities of a
+large-eddy simulation that is one part.
+
+A scalar with `bounds` should not need parts, because its window is then made with the values of `"fv"`
+([Bounds for the other schemes](#bounds-for-the-other-schemes)). For it the rule of step 1 takes $D + 2\max\bar\nu_t/Pr_t$, with the
+largest value of the window before, and the first window of every `run()` has one step. The window for a flow map,
+`fv_adaptive_window(margin=True)`, follows the same rule with the last window of the run before. The limiter takes the
+diffusivity of the face, $D + \bar\nu_t/Pr_t$, in the upwind flux too.
+
 ### A fixed window, and the state between two runs
 
 The window of step 1 follows the flow, so `run(n)` from the same fields can
@@ -422,6 +448,14 @@ have a scheme that keeps the bounds, $m_L$ can be $4 \cdot 2^L$, four steps of l
 window of theirs ends inside one of the coarser level (below), so that a limit of 4 for the finest of three
 levels would hold the others at 2 and 1.
 
+With an [eddy diffusivity](#eddy-diffusivity) $2^L D$ becomes $2^L D + 2 \max\bar\nu_t/Pr_t$ in these rules, with
+the largest value on level $L$ in the windows before; the factor 2 leaves room for an eddy viscosity that
+grows. When `run()` starts, nothing is known yet, and the first window of every level has one step. The run
+then depends on the state at its start only: continued from a checkpoint it is the same bit for bit. It
+would not be enough to split long windows into parts, as on a regular grid, because the levels exchange values that are
+extrapolated in time over a window. Beside a finer level, with windows of four steps, `"weno5"` was
+unstable for $\nu_t/Pr_t$ above 0.2 cells² per step; with this rule it is stable up to the largest values tried, 2 in 2D and 0.6 in 3D.
+
 A window therefore ends with, or inside, one of the coarser level, and all are closed at the end of
 `run()`. As on a regular grid, the result depends slightly on how the steps are split over calls of
 `run()`, but not on reading fields between them. In a window:
@@ -455,14 +489,17 @@ fine cells then take. With a scheme that keeps the bounds the order is therefore
   cells can then take no more out of the coarse cell than its own scheme:
   $0.3 + 0.663 \cdot 2 \cdot 0.3 = 0.698$ of that distance in place of 0.663 above
   (`kFvSlope` $= 0.703$ covers both). Beside a wall with a given flux the ghost value beyond it
-  counts as one of the values around, or a steep profile at the wall would be cut;
+  counts as one of the values around, or a steep profile at the wall would be cut. The value $C_w$ of a wall that
+  holds it is only half a cell away and counts as $2 C_w - C$, or a straight line between two walls would be bent where
+  a level face meets them, by up to $3\cdot10^{-3}$ of the difference between the walls;
 - the coarse cell must also hold what the finer level takes in all of the coarse window. Its value moves in
   between, with the flux through the shared faces that the coarser level expects, and the finer level can find
   another one there, even of the other sign. So the value that the fine cells take from it is measured by
   $C_0$, its value at the start of the window, too, with the distance $d_0$ of $C_0$ to the nearest bound
   around it and $O$, the largest part of its mass that a cell of the level gave away (`fv_outflow()`): the halo
-  cell at the face is within $(\tfrac14 + O)\,d_0$ of $C_0$, and the largest value at the face within
-  $0.703\,d_0$ (`FvBoundCoarse`). In a linear field the first moves by no more than that and the second
+  cell at the face is within $(\tfrac14 + O)\,d_0$ of $C_0$ (beside a wall twice that, as above), and the largest
+  value at the face within $0.703\,d_0$ (`FvBoundCoarse`). In a linear field the first moves by no more than that and
+  the second
   by $0.58\,d_0$, so nothing is cut there either. Without this limit a stream of 0.124 per step that
   starts against a wall left $[0, 1]$ by $1.7\cdot10^{-4}$, in a coarse cell beside the level face and the wall;
 - no window ends inside a window of the coarser level ($m_L \le \max(1, m_{L+1}/2)$), so that a coarse
@@ -489,6 +526,14 @@ others after step 3.
 - What the limit of the fine cells holds back at such a face is taken out of the sum that the coarse cell gets in its
   step 3, so that both sides agree and the total stays. The limit of the coarser level follows.
 - No window ends inside one of the coarser level, as above; a window is at most 4 steps of its level, as for `"weno5"`.
+
+A face between two levels takes the eddy viscosity of the coarse cell on both sides (`close_eddy()`), so that the
+coarse cell gives no more than its own rule allows, and the largest $D + \bar\nu_t/Pr_t$ of the window takes the
+place of $D$ in the limits above. The price is an error of first order at the edge, because the eddy viscosity of the finer
+level is another one. With the diffusivities $D_c$ and $D_f$ of the two sides, the profile of a steady flux $q$ jumps there by about
+$\tfrac14 q\,\Delta x_c\,(1/D_f - 1/D_c)$; the measured jump is 0.86 of that with `"weno5"` and 0.95 with `"fv"`. In uniform shear
+along the edge, with $D_c = 2.5 D_f$ and 32 cells of the coarser level between two walls, the steady profile is off by
+$5\cdot10^{-3}$ of their difference (`"lattice"`: less than $10^{-5}$).
 
 A constant stays constant to round-off across the edges. The total $\sum\rho C$
 follows the mass of the flow, which the interpolation between the levels does not
@@ -579,14 +624,56 @@ same cases, on the regular grid and on refined ones. Largest values measured, do
 - the total $\sum\rho C$ in 1000 steps: $1.1\cdot10^{-13}$ of its value, and $4\cdot10^{-14}$ across level faces in a
   uniform stream;
 - a sine squared that touches 0 and 1, carried along the diagonal with `"weno5"`: on the regular grid the errors are those without
-  `bounds`, bit for bit, and their order is 3.1 to 3.2. Across the faces of a finer box the mean error is 1 to 2 % larger than
+  `bounds`, on the CPU bit for bit, and their order is 3.1 to 3.2. Across the faces of a finer box the mean error is 1 to 2 % larger than
   without `bounds` and the largest 14 to 27 %; the orders are 2.0 and 1.9. The interpolation between the levels takes the
   free scalar out of $[0, 1]$ there, by about its error, and the limiter takes that back;
-- where no share is below 1, `bounds` change no bit.
+- where no share is below 1, `bounds` change no bit. One exception: on a GPU on the regular grid `"weno5"` without `bounds`
+  runs in the [short form](#time-one-runge-kutta-step-per-window-of-flow-steps), and the two differ by up to 3.5 eps in 40 steps;
+- walls with exchange keep $[0, 1]$; with a given flux into the fluid nothing falls below 0, with one out of it nothing
+  rises above 1, but for at most 7 eps in runs with random walls, inlets, outlets and blocks in 2D and 3D;
+- single precision: outside by up to 30 eps (of $1.2\cdot10^{-7}$) in 480 steps on a refined grid. That is round-off:
+  a constant drifts there by 78 to 128 eps without `bounds`.
 
-Salt fingers in uniform gradients at Le = 100 (64 cells per unit length, temperature on
-the lattice): the growth rate is 0.01 % below linear theory on the regular grid and
-0.06 % below with a refined band.
+`python/tests/test_eddy_diffusivity.py` checks the eddy diffusivity against
+[exact solutions](../scalar-porous-guide.md#29-eddy-diffusivity-scalars-with-the-smagorinsky-model). In flows that start
+at once from random patches of walls, inlets and outlets, with $\nu_t/Pr_t$ up to 0.35 cells² per step and up to three
+levels, `"fv"` stays in $[0, 1]$ to 10 eps.
+
+**Growth of salt fingers** in uniform gradients of temperature and salt (Ra = $10^5$, density ratio 2, no walls,
+temperature on the lattice, BGK), started from the fastest mode, five pairs of fingers in a box of $2H \times 2H$.
+Error of the growth rate against the root of the cubic of linear theory, for three viscosities in lattice units,
+that is for three time steps:
+
+| Pr | Le | Cells per $H$ | $\nu$ = 1/2 | $\nu$ = 1/6 | $\nu$ = 1/18 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 100 | 32 | −9.4 % | −1.1 % | −0.22 % |
+| | | 64 | −0.74 % | −0.07 % | −0.02 % |
+| | | 128 | −0.02 % | −0.002 % | −0.002 % |
+| 1 | 2230 | 32 | −9.3 % | −1.2 % | −0.30 % |
+| | | 64 | −0.72 % | −0.09 % | −0.04 % |
+| | | 128 | −0.01 % | −0.007 % | −0.007 % |
+| 7 | 100 | 32 | +16.6 % | +2.2 % | +0.30 % |
+| | | 64 | +4.6 % | +0.55 % | +0.09 % |
+| | | 128 | +1.2 % | +0.14 % | +0.02 % |
+| 7 | 2230 | 32 | +16.1 % | +2.1 % | +0.21 % |
+| | | 64 | +4.4 % | +0.52 % | +0.06 % |
+| | | 128 | +1.1 % | +0.13 % | +0.02 % |
+
+- `"fv"` and `"weno5"` give the same numbers to 0.006 % of the rate: fingers that do not change with height carry nothing along the
+  gradient, so the values at the faces do not enter. The salt diffusivity, $\nu$ / (Pr Le), was between $3.6\cdot10^{-6}$ and
+  $5\cdot10^{-3}$ in lattice units.
+- The time step makes most of the error, and it comes from the flow on its lattice: at $\nu$ = 1/2 and 64 cells per $H$ (26 per
+  pair) the viscosity acts 4.4 % too weakly at this wavelength. At Pr = 1 the diffusivity of the heat does the same and the two
+  errors cancel in the growth rate; at Pr = 7 it is 7 times smaller and has no such error, and they do not. The growth rate
+  worked out from the update rules of the scheme agrees with every run in the table to 0.0001 % of the rate.
+- On a refined grid, with a refined band across the fingers or a refined column along them and twice the cell size in the
+  other half of the box, the error is that of the uniform grid of the fine cells to 0.1 % of the rate at 64 cells per $H$ and to 0.04 %
+  at 128 (Pr 1 and 7, Le 100 and 2230).
+- In a stream across the fingers the values at the faces do enter. `"weno5"` stays within 0.6 % with 13 cells per pair and more, and
+  `"fv"` needs 51 for 1.1 %: 26 cells give −15 % and 13 give −96 % (lattice velocity 0.025,
+  [table in the guide](../scalar-porous-guide.md#28-sharp-scalars-the-finite-volume-schemes)). The limiter makes this loss: with the same
+  scheme without it (`"fv-upwind3"`) the errors are −1.1 % and −12.7 %, with the stricter limiter (`"fv-minmod"`) −33 % and −133 %: there
+  the fingers decay.
 
 ## What to check when it goes wrong
 
@@ -603,7 +690,26 @@ the lattice): the growth rate is 0.01 % below linear theory on the regular grid 
   is constant to round-off.
 - Slow: each window costs two or three stage kernels; with $m = 16$ this is small
   next to the flow steps, at $m = 1$ (fast flow, large $D$) it is not. On refined
-  grids $m$ is at most 4, and with a scheme that keeps the bounds at most 2 on the level above the
-  finest. On a small refined 2D grid on a GPU `"fv"` therefore takes longer than `"weno5"`: 1.6 to 1.7 ms
-  against 1.5 ms per step of level 0 (256 × 128 cells, the lower half refined; RTX 2000 Ada, double
-  precision). In 3D (64 × 32 × 64, the lower half refined) it is faster, 10.1 against 13.6 ms.
+  grids $m$ is at most 4 steps of the level, and 4 steps of level 0 if all finite-volume scalars have a scheme that
+  keeps the bounds. Time in ms per step of level 0 (NVIDIA A30, double precision, a stream of 0.05 per step,
+  $D = 10^{-4}$; 2D: 512 × 256 cells of level 0, 3D: 96 × 32 × 96, the lower half refined, on three levels a part of it
+  once more):
+
+  | Grid | flow alone | with one `"fv"` scalar | with one `"weno5"` scalar |
+  | --- | --- | --- | --- |
+  | 2D, two levels | 0.33 | 0.76 | 1.02 |
+  | 2D, three levels | 0.75 | 2.09 | 2.53 |
+  | 3D, two levels | 2.15 | 5.13 | 6.43 |
+  | 3D, three levels | 6.6 | 15.8 | 18.4 |
+
+- Slower with `bounds`: two more passes over the cells per window (on every level of a refined grid), and on a GPU no
+  short form of the stages ([above](#time-one-runge-kutta-step-per-window-of-flow-steps)). Time in ms per step in
+  the same stream, with sharp fronts (NVIDIA A30, double precision; regular grids of 1024 × 512 and 128 × 128 × 96 cells,
+  the two levels as in the table above):
+
+  | Grid | `"weno5"` | `"weno5"` with `bounds` | `"fv"` |
+  | --- | --- | --- | --- |
+  | 2D, regular | 0.20 | 0.42 | 0.18 |
+  | 3D, regular | 1.07 | 1.70 | 0.97 |
+  | 2D, two levels | 1.15 | 1.44 | 0.78 |
+  | 3D, two levels | 7.2 | 8.1 | 5.2 |

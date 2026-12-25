@@ -87,8 +87,8 @@ blocks move with the vortices
 
 *Vorticity with `--follow` and three levels in the second half of a run of
 60 $D / U$, saved with `--gif` (the last command under [Run it](#run-it)). The
-smallest blocks (64 cells per diameter) are at the cylinder, at the outlet and
-on the young vortices.*
+smallest blocks (64 cells per diameter) are at the cylinder and on the young
+vortices.*
 
 ## Reference
 
@@ -114,9 +114,9 @@ All runs in double precision, with two levels unless the row says otherwise.
 | `--steps 30000 --levels 4`: cells | 145 540 | 181 248 in 708 blocks | 125 % of the uniform grid | own run, GPU |
 | `--steps 30000 --levels 4`: $St$ | 0.1918 | 0.1932 | +0.7 % | the same run |
 | `--steps 30000 --levels 4`: range of $v / U$ | 1.3660 | 1.3510 | −1.1 % | the same run |
-| `--steps 16000 --levels 3 --follow`: cells at the end | 145 540 | 154 368 in 603 blocks | 106 % of the uniform grid | own run, GPU |
-| `--steps 16000 --levels 3 --follow`: $St$ | 0.1841 | 0.1851 | +0.5 % | the same run |
-| `--steps 16000 --levels 3 --follow`: range of $v / U$ | 1.3211 | 1.3143 | −0.5 % | the same run |
+| `--steps 16000 --levels 3 --follow`: cells at the end | 145 540 | 133 632 in 522 blocks | 92 % of the uniform grid | own run, GPU |
+| `--steps 16000 --levels 3 --follow`: $St$ | 0.1843 | 0.1852 | +0.5 % | the same run |
+| `--steps 16000 --levels 3 --follow`: range of $v / U$ | 1.3234 | 1.3164 | −0.5 % | the same run |
 | Short run of the test (`--steps 1000`): mean $u / U$ | 0.3360 | 0.3379 | | own run, CPU |
 
 The differences are computed here from the two columns.

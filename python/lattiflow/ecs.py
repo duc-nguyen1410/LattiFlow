@@ -282,8 +282,8 @@ class FlowMap:
             fits = min(m // parts, s.fv_adaptive_window(margin=True))
             raise WindowTooLong(
                 f"the window of {m} time steps that this FlowMap keeps for its finite-volume scalars is too long "
-                f"for the flow: to keep the bounds of the scalar, a window took {parts} steps of the scalar "
-                "instead of one. " + (
+                "for the flow: to keep the bounds of the scalar, or for its eddy diffusivity, a window took "
+                f"{parts} steps of the scalar instead of one. " + (
                     f"Set solver.fv_window = {fits} and make a new FlowMap" if fits else
                     "No window is short enough: use a smaller velocity or diffusivity in lattice units (a "
                     "smaller time step), or scheme=\"weno5\" without bounds"))

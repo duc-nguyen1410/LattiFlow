@@ -12,12 +12,34 @@ All notable changes to LattiFlow are listed here. The format follows
   finite-volume scalar that keeps its bounds. One that starts in [0, 1] stays there to round-off, also with
   diffusion and at walls and inlets; its total is kept and a constant stays constant, as with `"weno5"`. MUSCL
   face values with the limiter of van Albada, second order where the scalar is smooth, SSP-RK2.
+  On a refined grid one step of the scalar covers up to four flow steps of level 0 on every level, with the bounds kept
+  across the levels.
   `scheme` also takes an object, `lf.FiniteVolume(advection=...)` with `lf.MUSCL(limiter="van_albada" | "minmod")`,
   `lf.WENO(order=5)`, `lf.UpwindBiased(order=3 | 1)` or `lf.Centered(order=2)`; `"fv"` is `lf.FiniteVolume()` and
   `"weno5"` is `lf.FiniteVolume(advection=lf.WENO())`, with the same results as before. `check()` names
-  `scheme="fv"` where it warns that the relaxation time of a lattice scalar is
+  `"weno5"` and `"fv"` where it warns that the relaxation time of a lattice scalar is
   close to 1/2. Guide: [scalar-porous-guide §2.8](docs/scalar-porous-guide.md#28-sharp-scalars-the-finite-volume-schemes),
   algorithm: [docs/algorithms/weno_scalar.md](docs/algorithms/weno_scalar.md).
+- Eddy diffusivity of scalars with the Smagorinsky model: `add_scalar(D, turbulent_prandtl=Pr_t)` on `Solver`,
+  `RefinedSolver` and `Simulation` (C++ `add_scalar(D, scheme, Pr_t)`). The scalar diffuses with D + ν_t/Pr_t, where ν_t
+  is the eddy viscosity of the flow in the same cell and step; for salt the number is the turbulent Schmidt number. For
+  lattice and finite-volume scalars, on regular and refined grids, with the same flux of the scalar on both sides of a level edge.
+  Without the argument a scalar keeps D alone and its results do not change. Checked against exact solutions; experimental, like the model
+  itself. Not with MPI, the adjoint or `nusselt()`. Guide:
+  [scalar-porous-guide §2.9](docs/scalar-porous-guide.md#29-eddy-diffusivity-scalars-with-the-smagorinsky-model).
+- `--scheme fv` for the salt in `examples/double_diffusive_wake.py` and `examples/salt_fingers_unbounded.py`.
+- Guide §2.8, "Which scheme for which diffusivity": `"lattice"`, `"weno5"` and `"fv"` compared at six diffusivities
+  against an exact solution (`docs/scalar_porous/which_scheme.py`), in the growth of salt fingers, on a periodic orbit of
+  salt fingers and in the double-diffusive wake.
+  `"weno5"` is the choice for salt beside heat, with `bounds` where a value outside the limits does harm. `"fv"` keeps
+  the bounds by itself, but its limiter damps small waves that the flow carries through the grid: a loss below 1 % per
+  wavelength travelled needs about 50 cells per wavelength, with `"weno5"` 13.
+- Validation of the finite-volume scalars at Lewis numbers 100 and 2230: the growth rate of salt fingers in uniform
+  gradients is within 0.6 % of linear theory with 64 cells per unit length and a viscosity of 1/6 in lattice units, and within
+  0.15 % with 128, on uniform and refined grids ([docs/algorithms/weno_scalar.md](docs/algorithms/weno_scalar.md)).
+  In the double-diffusive wake at a diffusivity ratio of 0.01 the refined grid gives the drag, rms lift and Strouhal number of
+  the uniform grid of its fine cells to 0.11 %, and no false salt appears at the faces between the levels
+  ([docs/examples/double_diffusive_wake.md](docs/examples/double_diffusive_wake.md)).
 - Finite-volume scalars (`scheme="fv"`, `"weno5"` or `lf.FiniteVolume(...)`) take walls with a given flux and
   walls that exchange with their surroundings (`scalar_bc="flux"` and `"robin"`), also at inlets and outlets,
   on the regular and on the refined grid; `run()` raised an error before. Values and signs are those of the
@@ -26,6 +48,15 @@ All notable changes to LattiFlow are listed here. The format follows
   coefficient shortens the time step of the scalar. A wall with a given flux can take a scalar with `"fv"` out
   of the range that it started in, on the side of the flux
   ([docs/algorithms/weno_scalar.md](docs/algorithms/weno_scalar.md#walls-bodies-inlets-and-outlets)).
+- `add_scalar(..., bounds=(lower, upper))` on `Solver`, `RefinedSolver` and `Simulation` (C++ `set_scalar_bounds`):
+  limits for a finite-volume scalar of any scheme, for instance `"weno5"` with `(0, 1)` for a dye or `(0, None)` for a
+  concentration. The flow, the diffusion, walls with a fixed value and walls with exchange take no value out of them, on
+  regular and refined grids. The total is kept, and a smooth scalar stays as accurate as without limits. What starts
+  outside, or what a source, a wall with a given flux or an inlet puts there, is moved by the flow and not cut off. The
+  method is flux-corrected transport over the window of flow steps; it needs dim + 1 values per cell and more time per
+  step: two more passes over the cells per window, and on a GPU no short form of the stages.
+  Without `bounds` nothing changes.
+  Guide: [scalar-porous-guide §2.8](docs/scalar-porous-guide.md#28-sharp-scalars-the-finite-volume-schemes).
 - `forcing="first_order"` on `Solver`, `RefinedSolver` and `Simulation` (C++ `Config::forcing`): the force term
   without its second-order part. In a steady or slowly changing flow under a force that differs from place to place
   (buoyancy, `set_body_force_field`) the usual term of Guo et al. leaves a false stress that grows with the square of
@@ -42,7 +73,7 @@ All notable changes to LattiFlow are listed here. The format follows
   run the grid becomes finer where the velocity changes quickly from cell to cell, for instance along the vortices
   of a wake, and coarser again behind them. Mass and momentum are the same before and after a change of the blocks.
   In the wake of a cylinder at Re = 100, drag, lift and Strouhal number are those of a grid with the finest level
-  everywhere to 0.03 %, with a sixth of the cell updates.
+  everywhere to 0.2 %, with 13 % of the cell updates.
   It works for velocity and pressure, with walls, inlets, outlets, bodies at rest, every collision model and LES; a
   run with anything else (scalars, forces, moving bodies) stops at its start with an error. Example:
   `examples/cylinder_refined.py --follow`; guide:
@@ -190,25 +221,29 @@ All notable changes to LattiFlow are listed here. The format follows
   grid, runs with walls, a body, a force or an eddy viscosity are 1.2 to 3.7 times as fast as with
   0.3.2 (16 threads, median 1.8); on a refined grid, runs with a body are 1.1 to 1.8 times as fast.
   The results agree with those of 0.3.2 to round-off, no longer bit for bit.
-- TRT, and BGK with an eddy viscosity (`smagorinsky`), collide the two populations of opposite
-  directions together, with far fewer operations per cell. The results agree with those of 0.3.2 to
-  round-off, no longer bit for bit.
+- TRT, BGK with an eddy viscosity (`smagorinsky`) and, on a GPU, MRT collide the two populations of
+  opposite directions together, with far fewer operations per cell. The results agree with those of
+  0.3.2 to round-off, no longer bit for bit. On 8 cores of an AMD EPYC 7H12, TRT is 1.05 to 1.3 times
+  as fast as before in 3D and 1.3 to 1.6 times in 2D; MRT is 2 to 10 % slower there.
 - Refined grids are faster on a CPU: the 16 cells of a row of a block are computed together, with the
   vector instructions of the processor, and so are the values at the edges between the levels and the
   mass flux for finite-volume scalars. On 8 cores the wake of a cylinder takes 3.6 s with two levels
   and 8.8 s with three, instead of 9.6 s and 24.1 s
   ([table](docs/user-guide/grid-refinement.md#with-simulation-in-your-own-units)). In 3D, where the
-  memory sets the speed, steps are 1.9 times as fast on one core and 1.2 times on 16. Averages (`start_averaging`) cost
-  much less time per step, on regular grids too. The results agree with those of before to round-off.
-  To compile the refined solver from source takes about twice the processor time.
+  memory sets the speed, steps are 1.9 times as fast on one core and 1.2 times on 16. Averages
+  (`start_averaging`) cost much less time per step, on regular grids too. The results agree with those
+  of before to round-off. To compile the refined solver from source takes about twice the processor time.
 - Finite-volume scalars (`"fv"`, `"weno5"`) on a uniform grid are faster on a GPU and need two values per
   cell less memory in 2D, three in 3D: a short form of their step runs in the cells away from
   boundaries, and the kernel of the flow step adds up the mass that crosses the cell faces. The
-  results agree with those of before to round-off.
-- Faster time steps on a GPU; BGK, MRT and HRR give the same results bit for bit. On an NVIDIA A30 in
-  double precision and 3D, runs with walls are 1.2 (BGK, HRR) to 1.9 (TRT, MRT) times as fast as with
-  0.3.2, runs with an eddy viscosity 1.3 to 1.5 times; in 2D, grids up to 256 x 256 cells gain up to
-  21 % ([numbers](docs/gpu/results/boundaries_a30.csv)). Runs without boundaries are as fast as before.
+  results agree with those of before to round-off. The example of
+  [Langmuir turbulence](docs/examples/langmuir_turbulence.md#run-time) takes 37 s on an NVIDIA A30 in
+  double precision and 25 s in single, instead of 78 and 46 s.
+- Faster time steps on a GPU; BGK without an eddy viscosity and HRR give the same results bit for bit.
+  On an NVIDIA A30 in double precision and 3D, runs with walls are 1.2 (BGK, HRR) to 2 (TRT, MRT) times
+  as fast as with 0.3.2, runs with an eddy viscosity 1.8 (BGK) to 2 (TRT, MRT) times; in 2D, grids up to
+  256 x 256 cells gain up to 29 % ([numbers](docs/gpu/results/boundaries_a30.csv)). A periodic box
+  without an eddy viscosity is as fast as before.
 - The name is written LattiFlow in every text. The package, the import and the C++ namespace stay
   `lattiflow`.
 - One look for every page of the documentation, in light and dark (`docs/_static/theme.css`), and a
@@ -220,6 +255,17 @@ All notable changes to LattiFlow are listed here. The format follows
 
 ### Fixed
 
+- Two fluids: an interface passed too little pressure and momentum from one fluid to the other. With an interface
+  4 cells wide the heavy fluid kept 92 % of a uniform pressure at a density ratio of 10, 60 % at 100 and 30 % at 1000,
+  and layers that a force drives across their interfaces were accelerated 3, 18 and 32 % too slowly. Every
+  force is now divided by the mean density of the cell and its neighbours; both cases are exact
+  ([methods, section 18](docs/methods.md#18-two-phase-flow-conservative-phase-field)). **Results of two-phase runs change**,
+  by this and the next item: the rising-bubble benchmark by up to 2 %, layered flows at large density ratios much
+  more (at a ratio of 1000 the heavy layer of a channel flow ran at 0.73 of its speed, now at 0.998).
+- Two fluids: an interface had less surface tension than the value given, 0.93 of it with the default width of 4 cells
+  and 0.98 with 8, on every grid. It now has the value given: the pressure jump of a drop at rest is right to 1.4 % at a radius of
+  12 cells and to 0.3 % at 32, at density ratios up to 1000
+  ([multiphase guide, section 6.2](docs/multiphase-guide.md#62-a-drop-at-rest-the-laplace-law-and-spurious-currents)).
 - A finite-volume scalar with a diffusivity below about 5e-11 in lattice units was advanced in windows of one flow
   step only, and a fixed `fv_window` was refused: a number had become too large for an integer. Runs were slow, not wrong.
 - Notebooks, run again with 0.3.2: the flows past a body (N03, N06, N07) take the outlet

@@ -10,8 +10,9 @@ fluids (BGK; and MRT at nu = 0.01), two tests:
              equilibrium with that velocity through set_populations), so the
              drop crosses the box once in 128 / 0.02 = 6400 steps; after
              exactly one crossing it should be back where it started.
-Reported: stable or not, the Laplace error, max |u - U|, and the L1 change
-of phi after one crossing (shape error). Writes ratio_limit.csv.
+Reported: stable or not (no NaN, and |u - U| below 0.01 everywhere at the
+end), the Laplace error, max |u - U|, and the L1 change of phi after one
+crossing (shape error). Writes ratio_limit.csv.
 """
 import sys
 
@@ -35,7 +36,7 @@ for nu, coll in ((0.1, "bgk"), (0.03, "bgk"), (0.01, "bgk"), (0.01, "mrt")):
         sim.set_phase(phi0)
         sim.run(20000)
         p, u = sim.pressure(), sim.velocity()
-        ok_s = bool(np.isfinite(p).all())
+        ok_s = bool(np.isfinite(p).all() and np.hypot(*u).max() < 0.01)
         err = (p[r < R - 2 * W].mean() - p[r > R + 2 * W].mean()) * R / sigma - 1 if ok_s else np.nan
         us = np.hypot(*u).max() if ok_s else np.nan
         # moving: g_i = w_i [p* + 3 c.U + 4.5 (c.U)^2 - 1.5 U^2], p* = 0
@@ -46,7 +47,7 @@ for nu, coll in ((0.1, "bgk"), (0.03, "bgk"), (0.01, "bgk"), (0.01, "mrt")):
         sim.set_populations(np.ascontiguousarray(g))
         sim.run(int(round(n / U[0])))
         phi, u = sim.phase(), sim.velocity()
-        ok_m = bool(np.isfinite(phi).all())
+        ok_m = bool(np.isfinite(phi).all() and np.hypot(u[0] - U[0], u[1] - U[1]).max() < 0.01)
         shape_err = np.abs(phi - phi0).sum() / phi0.sum() if ok_m else np.nan
         um = np.hypot(u[0] - U[0], u[1] - U[1]).max() if ok_m else np.nan
         rows.append((nu, coll == "mrt", ratio, ok_s, err, us, ok_m, shape_err, um))

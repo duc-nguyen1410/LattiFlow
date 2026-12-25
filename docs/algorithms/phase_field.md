@@ -10,7 +10,7 @@ lattice `S` (D2Q9, D3Q19, D3Q27). Two distributions per cell:
 | Distribution | Moments | Equation |
 |---|---|---|
 | $h_i$ | $\phi = \sum_i h_i$ | conservative Allen–Cahn (interface) |
-| $g_i$ | $p^* = \sum_i g_i$, $\mathbf{u} = \sum_i \mathbf{c}_i g_i + \mathbf{F}/(2\rho)$ | incompressible Navier–Stokes, velocity-based |
+| $g_i$ | $p^* = \sum_i g_i$, $\mathbf{u} = \sum_i \mathbf{c}_i g_i + \mathbf{F}/(2\rho_m)$ | incompressible Navier–Stokes, velocity-based |
 
 Every function here works on **one cell** and receives its neighbours through
 lambdas, as `flow_cell()` does ([time_step.md](time_step.md)). Nothing here
@@ -22,14 +22,15 @@ knows the grid: the uniform solver calls it from
 | Quantity | Formula |
 |---|---|
 | density, viscosity | $\rho = \rho_L + \bar\phi(\rho_H - \rho_L)$, $\mu = \rho\nu = \mu_L + \bar\phi(\mu_H - \mu_L)$, $\nu = \mu/\rho$, $\bar\phi = \min(\max(\phi, 0), 1)$ |
+| mean density | $\rho_m = \rho(\phi + \nabla^2\phi/4)$; along a line $[\rho(x-1) + 2\rho(x) + \rho(x+1)]/4$ |
 | relaxation rates | $\omega = 1/(3\nu + ½)$ (flow), $\omega_\phi = 1/(3M + ½)$ (interface) |
 | gradient | $\nabla\phi = 3\sum_i w_i \mathbf{c}_i\,\phi(\mathbf{x} + \mathbf{c}_i)$ |
 | Laplacian | $\nabla^2\phi = 6\sum_i w_i\,[\phi(\mathbf{x} + \mathbf{c}_i) - \phi(\mathbf{x})]$ |
-| chemical potential | $\mu_\phi = 4\beta\phi(\phi - 1)(\phi - ½) - \kappa\nabla^2\phi$, $\beta = 12\sigma/W$, $\kappa = 3\sigma W/2$ |
-| force | $\mathbf{F} = \mu_\phi\nabla\phi + \rho\mathbf{g} + \mathbf{F}_b - p^* c_s^2\nabla\rho + \mathbf{F}_\mu$ |
+| chemical potential | $\mu_\phi = 4\beta\phi(\phi - 1)(\phi - ½) - \kappa\nabla^2\phi$, $\beta = 12\sigma'/W$, $\kappa = 3\sigma' W/2$, $\sigma' = \sigma/(1 - 4/(3W^2) + 3/W^4)$ |
+| force | $\mathbf{F} = \mu_\phi\nabla\phi + \rho_m\mathbf{g} + \mathbf{F}_b - p^* c_s^2\nabla\rho + \mathbf{F}_\mu$ |
 | viscous force | $\mathbf{F}_\mu = -3\nu\omega\,\Pi\cdot\nabla\rho$, $\Pi = \sum_i \mathbf{c}_i\mathbf{c}_i (g_i - g_i^{eq})$ |
 | flow equilibrium | $g_i^{eq} = w_i[p^* + 3\mathbf{c}_i\cdot\mathbf{u} + 4.5(\mathbf{c}_i\cdot\mathbf{u})^2 - 1.5u^2]$ |
-| flow forcing | $F_i = 3 w_i\,\mathbf{c}_i\cdot\mathbf{F}/\rho$ |
+| flow forcing | $F_i = 3 w_i\,\mathbf{c}_i\cdot\mathbf{F}/\rho_m$ |
 | flow collision | $g_i^* = g_i - \omega(g_i - g_i^{eq}) + (1 - \omega/2)F_i$ (or TRT / MRT) |
 | interface equilibrium | $h_i^{eq} = f_i^{eq}(\phi, \mathbf{u})$ (`feq()` with $\rho \to \phi$) |
 | interface source | $R_i = w_i\,\mathbf{c}_i\cdot\mathbf{n}\;4\phi(1 - \phi)/W$, $\mathbf{n} = \nabla\phi/\vert\nabla\phi\vert$ |
@@ -41,7 +42,10 @@ knows the grid: the uniform solver calls it from
 ### `PhaseParams<Real>`
 Fluid and interface parameters in lattice units of the grid: `rho_l`,
 `rho_h`, `nu_l`, `nu_h`, `beta`, `kappa`, `four_over_w` ($4/W$), `omega_phi`,
-gravity `g[3]` and the uniform body force `f[3]`.
+gravity `g[3]` and the uniform body force `f[3]`. `set_interface(sigma, W)` sets
+`beta`, `kappa` and `four_over_w`. It divides $\sigma$ by the part of it that an
+interface of $W$ cells carries
+([guide §6.2](../multiphase-guide.md#62-a-drop-at-rest-the-laplace-law-and-spurious-currents)).
 
 ### `phase_properties(pp, phi, rho, nu)`
 $\rho(\phi)$ and $\nu = \mu(\phi)/\rho(\phi)$ (linear dynamic viscosity) with
@@ -54,6 +58,11 @@ Isotropic central differences on the flow stencil. `phi_nb(i)` returns
 $\phi(\mathbf{x} + \mathbf{c}_i)$; the caller returns the cell's own $\phi$ for
 a wall neighbour, which gives $\partial_n\phi = 0$ at walls (a 90° contact
 angle).
+
+### `mean_density(pp, phi, lap)`
+$\rho_m$ (table), which divides every force. With $\rho$ of the cell instead, a flat
+interface passes only a part of the pressure and of the momentum on
+([methods §18](../methods.md#18-two-phase-flow-conservative-phase-field)).
 
 ### `chemical_potential(pp, phi, lap)`
 $\mu_\phi$ (table). With $\phi = ½ \pm ½\tanh(2r/W)$, the equilibrium profile,
@@ -81,11 +90,11 @@ $h_i = h^*_{\bar i}$ (no flux of $\phi$ through the wall).
 ### `phase_cell<S>(pp, g, h, phi, phi_nb, store_g, store_h, model)`
 The whole step of one fluid cell, after streaming:
 
-1. gradients, $\mu_\phi$, $\rho$, $\nu$, $\omega$;
+1. gradients, $\mu_\phi$, $\rho$, $\rho_m$, $\nu$, $\omega$;
 2. $p^*$, $\mathbf{j} = \sum_i \mathbf{c}_i g_i$, the force without
-   viscosity and $\mathbf{u} = \mathbf{j} + \mathbf{F}/(2\rho)$;
+   viscosity and $\mathbf{u} = \mathbf{j} + \mathbf{F}/(2\rho_m)$;
 3. $\mathbf{F}_\mu$ from $\Pi$ evaluated with that $\mathbf{u}$, then
-   $\mathbf{u} \mathrel{+}= \mathbf{F}_\mu/(2\rho)$;
+   $\mathbf{u} \mathrel{+}= \mathbf{F}_\mu/(2\rho_m)$;
 4. collision of $g$: BGK, or `CollisionModel::relax()` for TRT / MRT
    ([collision.md](collision.md)) with the local $\omega$;
 5. collision of $h$ (BGK) with the new $\mathbf{u}$.

@@ -99,6 +99,13 @@ def test_salt_fingers_unbounded(tmp_path):
     picture(tmp_path / "salt_fingers_unbounded.png")
 
 
+def test_salt_fingers_unbounded_fv(tmp_path):
+    out = run(tmp_path, "salt_fingers_unbounded.py", "--scheme", "fv", "--cells", "32", "--time", "0.09", timeout=400)
+    period, sherwood = numbers(rf"period {NUM} \(DECS.*mean Sh = {NUM} \(DECS", out)
+    assert abs(period - 0.0738) < 0.006                    # measured 0.07735
+    assert 1700 < sherwood < 2304                          # measured 1951: the limiter blurs the salt on so few cells
+
+
 def test_magnetoconvection(tmp_path):
     out = run(tmp_path, "magnetoconvection.py", "--rayleigh", "5000", "--chandrasekhar", "100",
               "--rolls", "1", "--length", "2", "--cells", "24", "--time", "200")
@@ -128,6 +135,14 @@ def test_double_diffusive_wake(tmp_path):
     picture(tmp_path / "double_diffusive_wake.png")
 
 
+def test_double_diffusive_wake_fv(tmp_path):
+    out = run(tmp_path, "double_diffusive_wake.py", "--tau", "0.01", "--scheme", "fv", "--cells", "4", "--time", "9",
+              timeout=400)
+    assert "salt by scheme fv" in out
+    (drag,) = numbers(rf"drag coefficient {NUM}", out)
+    assert 1.0 < drag < 1.7                                # measured 1.322
+
+
 def test_kelvin_helmholtz(tmp_path):
     out = run(tmp_path, "kelvin_helmholtz.py", "--time", "40", timeout=400)
     (rate,) = numbers(rf"growth rate {NUM}", out)
@@ -138,7 +153,7 @@ def test_kelvin_helmholtz(tmp_path):
 def test_rayleigh_taylor(tmp_path):
     out = run(tmp_path, "rayleigh_taylor.py", "--width", "32", "--time", "2")
     bubble, spike = numbers(rf"t\* = 2: bubble {NUM} L, spike {NUM} L", out)
-    assert bubble > 0.1 and spike < -0.1                   # measured +0.385 and -0.500
+    assert bubble > 0.1 and spike < -0.1                   # measured +0.381 and -0.497
 
 
 def test_rising_bubble(tmp_path):
@@ -146,7 +161,7 @@ def test_rising_bubble(tmp_path):
     speed, _, _, _, height, _, round_start = numbers(
         rf"result: V_c,max = {NUM} at t = {NUM}, c_min = {NUM} at t = {NUM}, "
         rf"y_c\(1\) = {NUM}, area change {NUM} %, c\(0\) = {NUM}", out)
-    assert 0.2 < speed < 0.29 and 0.6 < height < 0.7       # measured 0.2377 and 0.6485 (benchmark: 0.2419)
+    assert 0.2 < speed < 0.29 and 0.6 < height < 0.7       # measured 0.2366 and 0.6463 (benchmark: 0.2419)
     assert round_start > 0.99                              # measured 0.9991 (a circle: 1)
     picture(tmp_path / "build" / "rising_bubble.png")
 
@@ -154,7 +169,7 @@ def test_rising_bubble(tmp_path):
 def test_rising_bubble_at_density_ratio_1000(tmp_path):
     out = run(tmp_path, "rising_bubble.py", "--case", "2", "--cells", "16", "--time", "1")
     speed, when = numbers(rf"result: V_c,max = {NUM} at t = {NUM}", out)
-    assert 0.24 < speed < 0.28 and 0.6 < when < 0.9        # measured 0.2583 at 0.750 (benchmark: 0.250 to 0.252 at 0.73)
+    assert 0.24 < speed < 0.28 and 0.6 < when < 0.9        # measured 0.2554 at 0.764 (benchmark: 0.250 to 0.252 at 0.73)
 
 
 def test_adjoint_bend(tmp_path):

@@ -34,8 +34,9 @@ p.add_argument("--time", type=float, default=4 * 3600.0, help="seconds")
 p.add_argument("--average", type=float, default=1800.0, help="length of the time mean at the end")
 p.add_argument("--smagorinsky", type=float, default=0.1)
 p.add_argument("--viscosity", type=float, default=1e-4, help="m^2/s, below the eddy viscosity")
-p.add_argument("--scheme", default="weno5", help="scheme of the buoyancy: weno5 or lattice")
+p.add_argument("--scheme", default="weno5", help="scheme of the buoyancy: weno5, fv or lattice")
 p.add_argument("--diffusivity", type=float, help="of the buoyancy, m^2/s (default: the viscosity)")
+p.add_argument("--turbulent-prandtl", type=float, help="Pr_t: the buoyancy also diffuses with nu_t / Pr_t (default: not)")
 p.add_argument("--collision", default="trt")
 p.add_argument("--lattice", default="D3Q19")
 p.add_argument("--speed", type=float, default=0.08, help="lattice velocity of 0.2 m/s")
@@ -65,7 +66,8 @@ if Us:
     sim.set_stokes_drift(lambda z: (Us * np.exp(2 * k * (z - H)), 0.0))
 cooling = np.zeros(sim.shape)
 cooling[..., -1] = -J / dx
-b = sim.add_scalar(args.diffusivity or args.viscosity, buoyancy=(0.0, 0.0, 1.0), scheme=args.scheme, source=cooling)
+b = sim.add_scalar(args.diffusivity or args.viscosity, buoyancy=(0.0, 0.0, 1.0), scheme=args.scheme, source=cooling,
+                   turbulent_prandtl=args.turbulent_prandtl)
 
 rng = np.random.default_rng(args.seed)
 x, y, z = sim.coordinates()

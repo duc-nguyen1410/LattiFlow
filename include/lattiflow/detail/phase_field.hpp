@@ -8,11 +8,13 @@
 //   h_i^eq = phi Gamma_i(u),  R_i = w_i c_i.n 4 phi (1 - phi) / W,  M = c_s^2 (1/omega_phi - 1/2)
 // Hydrodynamics, velocity-based ("pressure") form (Fakhari et al. 2017):
 //   g*_i = g_i - omega (g_i - g_i^eq) + (1 - omega / 2) F_i
-//   g_i^eq = p* w_i + Gamma_i(u) - w_i,  F_i = w_i c_i.F / (rho c_s^2)
-//   p* = sum_i g_i,  u = sum_i c_i g_i + F / (2 rho),  p = p* rho c_s^2
-//   F = mu_phi grad phi + rho g + F_body - p* c_s^2 grad rho + nu (grad u + grad u^T) . grad rho
+//   g_i^eq = p* w_i + Gamma_i(u) - w_i,  F_i = w_i c_i.F / (rho_m c_s^2)
+//   p* = sum_i g_i,  u = sum_i c_i g_i + F / (2 rho_m),  p = p* rho c_s^2
+//   F = mu_phi grad phi + rho_m g + F_body - p* c_s^2 grad rho + nu (grad u + grad u^T) . grad rho
 //   mu_phi = 4 beta phi (phi - 1)(phi - 1/2) - kappa lap phi,  beta = 12 sigma / W,  kappa = 3 sigma W / 2
+//   (both divided by the part of sigma that an interface of W cells carries, see set_interface())
 //   rho = rho_L + phi (rho_H - rho_L),  mu = mu_L + phi (mu_H - mu_L) (mu = rho nu), nu = mu / rho,  1/omega = nu / c_s^2 + 1/2
+//   rho_m = rho(phi + lap phi / 4), the mean density of the cell and its neighbours
 // Gamma_i(u) = w_i [1 + 3 c_i.u + 4.5 (c_i.u)^2 - 1.5 u.u] (c_s^2 = 1/3). The
 // viscous force uses the local non-equilibrium stress of g instead of finite
 // differences of u ("improved locality").
@@ -39,11 +41,22 @@ template <class Real>
 struct PhaseParams {
   Real rho_l = 1, rho_h = 1;  // densities of the light (phi = 0) / heavy (phi = 1) fluid
   Real nu_l = 0, nu_h = 0;    // kinematic viscosities
-  Real beta = 0, kappa = 0;   // free-energy coefficients 12 sigma / W, 3 sigma W / 2
+  Real beta = 0, kappa = 0;   // free-energy coefficients, set_interface()
   Real four_over_w = 1;       // 4 / W
   Real omega_phi = 1;         // 1 / (M / c_s^2 + 1/2)
   Real g[3] = {0, 0, 0};      // gravity: the force rho g
   Real f[3] = {0, 0, 0};      // uniform body force per volume
+
+  // An interface of width W with the surface tension sigma. With beta = 12 sigma / W and
+  // kappa = 3 sigma W / 2 an interface of W cells carries only the part
+  // kappa sum_x (d phi/dx)^2 / sigma of it, 0.928 at W = 4 (docs/multiphase-guide.md, section 6.2).
+  // Both are divided by that part; the formula is within 0.2 % of the sum for W >= 3.5.
+  void set_interface(double sigma, double W) {
+    sigma /= 1.0 - 4.0 / (3.0 * W * W) + 3.0 / (W * W * W * W);
+    beta = Real(12.0 * sigma / W);
+    kappa = Real(1.5 * sigma * W);
+    four_over_w = Real(4.0 / W);
+  }
 };
 
 // Fluid properties at phi: density and dynamic viscosity mu = rho nu linear
@@ -77,6 +90,17 @@ KOKKOS_FORCEINLINE_FUNCTION void phase_gradients(const PhiNb& phi_nb, Real phi, 
   }
   for (int a = 0; a < 3; ++a) grad[a] *= Real(3);
   lap *= Real(6);
+}
+
+// Mean density of a cell and its neighbours, rho(phi + lap phi / 4): along a line
+// (rho(x - 1) + 2 rho(x) + rho(x + 1)) / 4. The forces are divided by it, not by rho(phi):
+// then a flat interface passes the whole pressure and momentum on, whatever the density ratio
+// (docs/methods.md, section 18).
+template <class Real>
+KOKKOS_FORCEINLINE_FUNCTION Real mean_density(const PhaseParams<Real>& pp, Real phi, Real lap) {
+  Real rho, nu;
+  phase_properties(pp, phi + Real(0.25) * lap, rho, nu);
+  return rho;
 }
 
 // Chemical potential mu_phi = 4 beta phi (phi - 1)(phi - 1/2) - kappa lap phi.
@@ -161,6 +185,7 @@ KOKKOS_FORCEINLINE_FUNCTION PhaseCellOut<Real> phase_cell(const PhaseParams<Real
   const Real mu = chemical_potential(pp, phi, lap);
   Real rho, nu;
   phase_properties(pp, phi, rho, nu);
+  const Real rho_m = mean_density(pp, phi, lap);
   const Real omega = Real(1) / (Real(3) * nu + Real(0.5));
   const Real drho[3] = {(pp.rho_h - pp.rho_l) * grad[0], (pp.rho_h - pp.rho_l) * grad[1],
                         (pp.rho_h - pp.rho_l) * grad[2]};
@@ -176,15 +201,15 @@ KOKKOS_FORCEINLINE_FUNCTION PhaseCellOut<Real> phase_cell(const PhaseParams<Real
   }
   Real F[3], u[3];
   for (int a = 0; a < 3; ++a) {
-    F[a] = mu * grad[a] + rho * pp.g[a] + pp.f[a] - ps * drho[a] / Real(3);
-    u[a] = j[a] + F[a] / (Real(2) * rho);
+    F[a] = mu * grad[a] + rho_m * pp.g[a] + pp.f[a] - ps * drho[a] / Real(3);
+    u[a] = j[a] + F[a] / (Real(2) * rho_m);
   }
   // viscous force from the local stress, and its half-force velocity correction
   Real Fmu[3];
   viscous_force<S>(g, ps, u, nu, omega, drho, Fmu);
   for (int a = 0; a < 3; ++a) {
     F[a] += Fmu[a];
-    u[a] += Fmu[a] / (Real(2) * rho);
+    u[a] += Fmu[a] / (Real(2) * rho_m);
   }
   if constexpr (S::dim == 2) F[2] = u[2] = Real(0);
 
@@ -194,7 +219,7 @@ KOKKOS_FORCEINLINE_FUNCTION PhaseCellOut<Real> phase_cell(const PhaseParams<Real
   for (int i = 0; i < S::Q; ++i) {
     eq[i] = pressure_eq<S>(i, ps, u[0], u[1], u[2]);
     Fi[i] = Real(3) * Real(S::w(i)) *
-            (Real(S::cx(i)) * F[0] + Real(S::cy(i)) * F[1] + Real(S::cz(i)) * F[2]) / rho;
+            (Real(S::cx(i)) * F[0] + Real(S::cy(i)) * F[1] + Real(S::cz(i)) * F[2]) / rho_m;
   }
   if constexpr (std::is_same_v<Model, BgkOnly>) {
     LATTIFLOW_UNROLL

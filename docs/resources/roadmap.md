@@ -22,7 +22,7 @@ Done items are struck through; the next steps of each line follow them.
    (one ImageData per level, hidden ghost cells)~~ (done) · ~~TRT / MRT /
    Smagorinsky LES, zero-copy arrays and probes~~ (done) · ~~IBM bodies with
    prescribed motion or on springs~~ (done) · ~~levels that follow the
-   flow, in 2D~~ (done) · next: the same in 3D, multiphase on refined grids
+   flow~~ (done) · next: multiphase on refined grids
 7. Physics extensions: ~~porous media (REV Brinkman–Forchheimer zones)~~ (done) ·
    ~~bodies from STL / polygons with interpolated bounce-back, force and torque~~
    (done) · ~~immersed boundary method, bodies with prescribed motion~~ (done) ·
