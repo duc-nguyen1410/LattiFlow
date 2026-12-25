@@ -224,7 +224,7 @@ def test_blocks_follow_a_falling_drop(collision, device):
           np.abs(uniform.phase() - refined.phase()).max(), "blocks", np.bincount([l for l, _, _ in refined.blocks]))
     assert report["changes"] > 5 and (first != refined.level_map()).mean() > 0.3
     assert np.abs(a.mean((1, 2)) - 12000 * np.array(g)).max() < 1e-6
-    assert np.abs(a - b).max() < 1e-4 and np.abs(uniform.phase() - refined.phase()).max() < 0.02
+    assert np.abs(a - b).max() < 3e-6 and np.abs(uniform.phase() - refined.phase()).max() < 0.01
     assert abs(np.sum(1 - refined.phase()) / volume - 1) < 1e-11
 
 
