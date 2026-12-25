@@ -84,6 +84,9 @@ pass per row of $B$ cells instead of one per cell (`StepRow`):
   instructions, as with the packages from PyPI. With fused instructions
   (`LATTIFLOW_NATIVE_CPU`) the compiler joins other pairs in a loop than in a
   single cell, and the two agree to round-off.
+- **Without a finer level** the cells are stepped one after the other by the
+  two kernels of `step_cells()`, as in the regular solver, so that the results
+  are those of the regular solver bit for bit in every build.
 - **A new term in `BlockStreamCollide` needs its place in `StepRow` too**, or
   its cells must be left to the kernel for one cell (`plain` in
   `StepRow::operator()`). Otherwise it is missing on a CPU.

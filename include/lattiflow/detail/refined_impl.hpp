@@ -2424,7 +2424,8 @@ class RefinedKokkosSolver final : public RefinedSolver {
   void fill_halos(int L, Real w, const Model& model, const Src& src);
 
   // Stream + collide the interior cells of level L: l.cur -> l.old. On a CPU by rows of cells
-  // (refined_rows.hpp), with the records of store_moments() on the way, except for HRR.
+  // (refined_rows.hpp), with the records of store_moments() on the way, except for HRR. One level
+  // alone goes cell by cell like the regular solver and gives its numbers, bit for bit.
   template <class Model>
   static constexpr bool kByRows = kOnCpu<Exec> && !kIsHrr<Model>;
   template <bool General, bool Scalars, class Model>

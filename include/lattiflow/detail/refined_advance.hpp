@@ -93,18 +93,20 @@ void RefinedKokkosSolver<S, Exec, Real, B>::stream_collide(int L, const Model& m
     return kernel;
   };
   constexpr bool kMayBePlain = !Scalars && std::is_same_v<Src, NoBlockSources>;
-  if constexpr (kByRows<Model>) {  // with the records, into what becomes mom_new
-    const auto store = moments_kernel(L, l.cur, scalars_for(L, true), l.mom_old, -1, src);
-    const RowRecords<std::decay_t<decltype(store)>, IndexList, CellList> records{store, l.row_first,
-                                                                                 l.row_records};
-    step_rows<Exec, General, kMayBePlain>("lattiflow::block_stream_collide", l.nblocks, make,
-                                          l.flags, l.inner_ids, has_boundaries_, any_force(),
-                                          records);
-  } else {
-    step_cells<Exec, General, kMayBePlain>("lattiflow::block_stream_collide",
-                                           Shape::interior * index_t(l.nblocks), make, l.flags,
-                                           l.inner_ids, l.near_cells, has_boundaries_, any_force());
+  if constexpr (kByRows<Model>) {
+    if (num_levels() > 1) {  // with the records, into what becomes mom_new
+      const auto store = moments_kernel(L, l.cur, scalars_for(L, true), l.mom_old, -1, src);
+      const RowRecords<std::decay_t<decltype(store)>, IndexList, CellList> records{
+          store, l.row_first, l.row_records};
+      step_rows<Exec, General, kMayBePlain>("lattiflow::block_stream_collide", l.nblocks, make,
+                                            l.flags, l.inner_ids, has_boundaries_, any_force(),
+                                            records);
+      return;
+    }
   }
+  step_cells<Exec, General, kMayBePlain>("lattiflow::block_stream_collide",
+                                         Shape::interior * index_t(l.nblocks), make, l.flags,
+                                         l.inner_ids, l.near_cells, has_boundaries_, any_force());
 }
 
 template <class S, class Exec, class Real, int B>
