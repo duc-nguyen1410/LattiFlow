@@ -543,7 +543,8 @@ void RefinedKokkosSolver<S, Exec, Real, B>::add_phase_field(const PhaseField& p)
     throw std::invalid_argument("lattiflow::add_phase_field: sigma must be >= 0");
   const bool first = !two_.on;
   if (first && follow_.rule.every > 0)
-    throw std::logic_error("lattiflow::RefinedSolver::add_phase_field: call it before follow()");
+    throw std::logic_error("lattiflow::RefinedSolver::add_phase_field: call it before "
+                           "set_adaptive_refinement()");
   two_.fluids = p;
   if (first) two_.table = TableView("lattiflow::phase_boundaries", kMaxBoundaryIds);
   two_.on = true;
@@ -656,7 +657,8 @@ void RefinedKokkosSolver<S, Exec, Real, B>::set_phase(const ScalarFn& phi, const
               std::to_string(L) + " at (" + std::to_string(l.coords[b][0] * size) + ", " +
               std::to_string(l.coords[b][1] * size) + ") (level-0 cells). It must lie inside the "
               "finest level, level " + std::to_string(M) +
-              ", with some cells to spare: refine there, or give follow() this max_level");
+              ", with some cells to spare: refine there, or give set_adaptive_refinement() this "
+              "max_level");
         }
       }
       Kokkos::deep_copy(fluid[L], host);

@@ -84,7 +84,8 @@ lattiflow::ScalarFn refined_field(const lattiflow::RefinedSolver& sim, nb::objec
 lattiflow::VectorFn refined_velocity(nb::callable cb, int dim, const char* what) {
   return [cb, dim, what](std::size_t n, const double* x, const double* y, const double* z,
                          double* u) {
-    nb::gil_scoped_acquire locked;  // run() releases it, and may make new blocks (follow())
+    // run() releases it, and may make new blocks (set_adaptive_refinement())
+    nb::gil_scoped_acquire locked;
     nb::object r = cb(to_numpy(std::vector<double>(x, x + n)),
                       to_numpy(std::vector<double>(y, y + n)),
                       to_numpy(std::vector<double>(z, z + n)));
@@ -1221,18 +1222,18 @@ NB_MODULE(_core, m) {
             return d;
           },
           "boxes"_a, "always"_a = false)
-      .def("follow",
+      .def("set_adaptive_refinement",
            [](PyRefined& p, double vorticity, double velocity, int every, int max_level,
               const std::vector<std::tuple<std::array<double, 3>, std::array<double, 3>, int>>& keep) {
-             lattiflow::RefinedSolver::FollowRule r{vorticity, velocity, every, max_level};
+             lattiflow::RefinedSolver::AdaptiveRefinement r{vorticity, velocity, every, max_level};
              for (const auto& [lo, hi, level] : keep) r.keep.push_back({lo, hi, level});
-             p.s().follow(r);
+             p.s().set_adaptive_refinement(r);
            },
            "vorticity"_a, "velocity"_a, "every"_a, "max_level"_a, "keep"_a = nb::list())
-      .def("follow_start", [](PyRefined& p) { return p.s().follow_start(); })
-      .def("follow_report",
+      .def("adaptive_start", [](PyRefined& p) { return p.s().adaptive_start(); })
+      .def("adaptive_report",
            [](const PyRefined& p) {
-             const auto r = p.s().follow_report();
+             const auto r = p.s().adaptive_report();
              nb::dict d;
              d["checks"] = r.checks;
              d["changes"] = r.changes;

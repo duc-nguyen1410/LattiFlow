@@ -1,7 +1,7 @@
 """Two fluids on a refined grid: the interface on the finest level, one fluid in every coarser block
-(``RefinedSolver.add_phase_field`` and ``follow``, ``Simulation``). The reference is the regular solver
-on the uniform grid with the cells of the finest level; where the flow in time is compared, it is the
-finest level everywhere ("whole"). Both give the same numbers from the same start, but the regular
+(``RefinedSolver.add_phase_field`` and ``set_adaptive_refinement``, ``Simulation``). The reference is the
+regular solver on the uniform grid with the cells of the finest level; where the flow in time is compared,
+it is the finest level everywhere ("whole"). Both give the same numbers from the same start, but the regular
 solver starts forces half a time step late, and that is a small sound wave."""
 import warnings
 
@@ -67,7 +67,7 @@ def both(shape, level, refine, fluids, phi, pressure=None, gravity=(0.0, 0.0), w
             s.geometry = ids(x, y) if up == 1 else ids
         two_fluids(s, up, fluids, gravity)
         if s is refined and follow:
-            s.follow(max_level=level, every=8)
+            s.set_adaptive_refinement(max_level=level, every=8)
         if s is uniform and not whole:
             s.set_phase(phi(x, y), None if pressure is None else pressure(x, y))
         else:
@@ -241,7 +241,7 @@ def test_blocks_follow_a_falling_drop(collision, device):
     first, volume = refined.level_map().copy(), np.sum(1 - refined.phase())
     for s, u in ((uniform, 1), (refined, up)):
         s.run(6000 // u)  # 58 and 29 cells
-    report = refined._c.follow_report()
+    report = refined._c.adaptive_report()
     a, b = uniform.velocity(), refined.velocity()
     print(collision, report, "u", a.mean((1, 2)), "error of u", np.abs(a - b).max(), "of phi",
           np.abs(uniform.phase() - refined.phase()).max(), "blocks", np.bincount([l for l, _, _ in refined.blocks]))
@@ -257,7 +257,7 @@ def test_the_first_blocks_see_every_interface():
     def solver(phi, level):
         s = lf.Solver((64, 64), refine=[], device="cpu", collision="trt")
         s.add_phase_field(1.0, 10.0, 0.05 / 2**level, 0.05 / 2**level, 1e-3 / 2**level, W, 0.02 / 2**level)
-        s.follow(max_level=level, every=1)
+        s.set_adaptive_refinement(max_level=level, every=1)
         s.set_phase(phi)
         return s
 
@@ -371,7 +371,7 @@ def simulations(size, level, distance, gravity=(0.0, 0.0), force=(0.0, 0.0), per
         sim.set_gravity(gravity)
         sim.set_body_force(pressure_gradient=force)
         if refine == []:
-            sim.follow(max_level=level)
+            sim.set_adaptive_refinement(max_level=level)
         sim.set_phase(distance=distance)
         out.append(sim)
     return out
@@ -416,7 +416,7 @@ def test_layers_fall_through_the_levels(collision, device):
     first = moving.level_map().copy()
     for sim in (whole, moving):
         sim.run(time=1.0)
-    report = moving.solver._c.follow_report()
+    report = moving.solver._c.adaptive_report()
     v, p = whole.velocity()[1], whole.pressure()
     dv, dp = (np.abs(on_blocks_of(moving, a) - b).max() for a, b in ((v, moving.velocity()[1]), (p, moving.pressure())))
     dphi = np.abs(whole.phase() - moving.phase()).max()
@@ -504,11 +504,13 @@ def surface(x, y):
 
 def test_the_order_of_the_calls_does_not_matter():
     """What counts in cells (interface, mobility, start pressure) belongs to the finest level, also if
-    follow() comes last, was called before with another level, or the blocks were made before there
-    were two fluids."""
+    set_adaptive_refinement() comes last, was called before with another level, or the blocks were made
+    before there were two fluids."""
     calls = dict(fluids=lambda s: s.add_phase_field(density=(100, 1000), surface_tension=24.5),
-                 gravity=lambda s: s.set_gravity((0, -0.98)), follow=lambda s: s.follow(max_level=2),
-                 phase=lambda s: s.set_phase(distance=surface), follow3=lambda s: s.follow(max_level=3), look=repr)
+                 gravity=lambda s: s.set_gravity((0, -0.98)),
+                 follow=lambda s: s.set_adaptive_refinement(max_level=2),
+                 phase=lambda s: s.set_phase(distance=surface),
+                 follow3=lambda s: s.set_adaptive_refinement(max_level=3), look=repr)
     seen = []
     for order in ("fluids gravity follow phase", "follow fluids phase gravity", "fluids phase gravity follow",
                   "follow3 follow look fluids gravity look phase"):
@@ -533,7 +535,7 @@ def test_the_limits_are_those_of_the_finest_level():
             warnings.simplefilter("error")  # nothing before the run
             sim.add_phase_field(density=(100, 2000), surface_tension=sigma)
             sim.set_phase(distance=surface)
-            sim.follow(max_level=level)
+            sim.set_adaptive_refinement(max_level=level)
         return sim
 
     with warnings.catch_warnings():
@@ -556,7 +558,7 @@ def test_a_force_in_time_from_the_first_step(last):
     for force in ((300.0, 0.0), lambda t: (300.0, 0.0)):
         sim = lf.Simulation(**BUBBLE, refine=[])
         sim.add_phase_field(density=(100, 1000), surface_tension=24.5)
-        sim.follow(max_level=1)
+        sim.set_adaptive_refinement(max_level=1)
         if last == "force":
             sim.set_phase(distance=surface)
         sim.set_body_force(pressure_gradient=force)
@@ -586,7 +588,7 @@ def test_simulation_names_what_does_not_work():
         s.add_geometry(square, method="staircase")
 
     def rule(s):
-        s.follow(vorticity=0.1)
+        s.set_adaptive_refinement(vorticity=0.1)
 
     for calls, error, text in (((two, rule), ValueError, "vorticity has no effect"),
                                ((rule, two), ValueError, "vorticity has no effect"),
@@ -597,7 +599,7 @@ def test_simulation_names_what_does_not_work():
     cube = {**BUBBLE, "size": (1.0, 1.0, 1.0), "periodic": (True, True, True)}
     with pytest.raises(ValueError, match="not available in 3D"):
         two(lf.Simulation(**cube, refine=[]))
-    s = sim(two, lambda s: s.follow(max_level=2))
+    s = sim(two, lambda s: s.set_adaptive_refinement(max_level=2))
     with pytest.raises(ValueError, match="cells of the finest level"):
         s.set_phase(phi=np.zeros(s.shape))
     s.set_phase(distance=lambda x, y: y + 5.0)
@@ -679,12 +681,12 @@ def test_what_does_not_work_is_named():
         with pytest.raises(RuntimeError, match=name + ".*cannot be combined with a phase field"):
             s.run(1)
     s = solver([])
-    s.follow(0.1, 0.05)
+    s.set_adaptive_refinement(0.1, 0.05)
     s.set_phase(phi)
     with pytest.raises(ValueError, match="vorticity and velocity have no effect"):
         s.run(1)
     s = lf.Solver((64, 64), refine=[], device="cpu")
-    s.follow(max_level=1)
+    s.set_adaptive_refinement(max_level=1)
     with pytest.raises(ValueError, match="vorticity and velocity must be > 0"):
         s.run(1)
     s = solver([], smagorinsky=0.1)

@@ -46,7 +46,7 @@ Two-phase time step <../algorithms/phase_step>
 Grid refinement <../algorithms/refinement>
 Blocks and halos <../algorithms/refined_blocks>
 Level coupling <../algorithms/level_coupling>
-Levels that follow the flow <../algorithms/refined_follow>
+Adaptive refinement <../algorithms/refined_follow>
 Two fluids on a refined grid <../algorithms/refined_phase>
 One level's time step <../algorithms/refined_step>
 Refined output <../algorithms/refined_output>

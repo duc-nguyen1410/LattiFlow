@@ -253,7 +253,7 @@ instead_of = "body_refined"
 clip = { show = "vorticity", range = [-4, 4], colours = "vorticity", frames = 100, start = 35, blocks = 12 }
 
 [[tab.step]]
-title = "Refinement follows the wake"
+title = "Adaptive refinement"
 script = "body_follow"
 equation = '''
 \partial_t\mathbf u + \mathbf u\cdot\nabla\mathbf u &= -\nabla p + \teal{\nu\nabla^2\mathbf u}, \qquad \mathbf u = \amber{\mathbf 0 \;\text{ on the body}} \\
@@ -261,8 +261,8 @@ equation = '''
 read = "The same equations with a solid body. During the run the cells are halved, up to twice, where the velocity changes from cell to cell by more than a tenth of the speed of the stream."
 teal = ["viscosity=1 / Re"]
 amber = ["sim.add_geometry(body)"]
-blue = ["refine=[]", "sim.follow(vorticity=0.1, max_level=2)"]
+blue = ["refine=[]", "sim.set_adaptive_refinement(vorticity=0.1,", "max_level=2)"]
 new = ["blue"]
-say = "Vorticity. The finer blocks now follow the vortices during the run. For 2D flows and bodies at rest."
+say = "Vorticity. The finer blocks now follow the vortices during the run. For bodies at rest, in 2D and 3D."
 page = ["examples/cylinder_refined", "user-guide/grid-refinement"]
 clip = { show = "vorticity", range = [-4, 4], colours = "vorticity", frames = 90, start = 37.5, blocks = 45 }

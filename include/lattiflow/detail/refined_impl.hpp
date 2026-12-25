@@ -13,7 +13,7 @@
 //   refined_ibm.hpp      immersed (IBM) bodies on their level
 //   refined_links.hpp    resting bodies with an interpolated wall (link fractions)
 //   refined_rebuild.hpp  new blocks during a run (refined_store.hpp: the memory kept for them)
-//   refined_follow.hpp   refinement that follows the flow: where which level is wanted
+//   refined_follow.hpp   adaptive refinement: where which level is wanted
 //   refined_phase_follow.hpp  the same for two fluids: the finest level around the interface
 //   refined_phase.hpp    two fluids (phase field), the interface on the finest level
 //
@@ -303,10 +303,10 @@ class RefinedKokkosSolver final : public RefinedSolver {
   RebuildReport rebuild(const Refinement& refinement, bool always) override;
   RebuildReport change_blocks(BlockTree<D>& tree, bool always);
   void can_change(const char* call) const;
-  // Refinement that follows the flow: refined_follow.hpp
-  void follow(const FollowRule& rule) override;
-  bool follow_start() override;
-  FollowReport follow_report() const override { return follow_.report; }
+  // Adaptive refinement, the levels follow the flow: refined_follow.hpp
+  void set_adaptive_refinement(const AdaptiveRefinement& rule) override;
+  bool adaptive_start() override;
+  AdaptiveReport adaptive_report() const override { return follow_.report; }
   std::vector<RefineBox> find_boxes();
   bool follow_flow();
   void advance_following(int steps);
@@ -3377,17 +3377,17 @@ class RefinedKokkosSolver final : public RefinedSolver {
   Kept kept_;
   // The interior cell ids of the blocks that rebuild() met; none where all are fluid.
   std::map<BlockKey, std::vector<CellId>> block_ids_;
-  // follow(): the rule (every = 0: none), the blocks that stay, the regions that are not split,
-  // which axes the flow crosses from one end to the other, and the memory of find_boxes().
+  // set_adaptive_refinement(): the rule (every = 0: none), the blocks that stay, the regions that are
+  // not split, which axes the flow crosses from one end to the other, and the memory of find_boxes().
   using BoxView = Kokkos::View<float***, Kokkos::LayoutLeft, DeviceT>;
   struct Follow {
-    FollowRule rule;
+    AdaptiveRefinement rule;
     std::vector<BlockKey> base;
     std::set<BlockKey> whole;
     std::array<bool, 3> wraps{false, false, false};
     BoxView box;
     typename BoxView::host_mirror_type host;
-    FollowReport report;
+    AdaptiveReport report;
   };
   Follow follow_;
   // Two fluids: their properties in level-0 units, no step since set_phase(), and the light fluid

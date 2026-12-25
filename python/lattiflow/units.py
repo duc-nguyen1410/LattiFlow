@@ -22,7 +22,7 @@ This module puts a front end over it::
   density, scalar, phase and force getters.
 
 A refined grid is the same set-up plus ``refine=[(lower, upper, level), ...]``
-(boxes in metres).
+(boxes in metres), or ``refine="adaptive"`` for levels that follow the flow.
 
 Not covered: the adjoint and exact coherent structures.
 Reach them through ``Simulation.solver``, the ordinary
@@ -67,8 +67,8 @@ _USE_GRAVITY = ("with two fluids (add_phase_field) a uniform body force is the s
                 "for an acceleration, which acts as density * acceleration in each fluid, use "
                 "set_gravity; for a force per volume use set_body_force(pressure_gradient=...)")
 _FLUID_FACES = "two fluids (add_phase_field) need walls or periodic faces, not '{}' on face {}"
-_FLUID_FOLLOW = ("follow(): with two fluids (add_phase_field) the finest level lies around the interface; "
-                 "vorticity has no effect then, leave it out")
+_FLUID_FOLLOW = ("set_adaptive_refinement(): with two fluids (add_phase_field) the finest level lies "
+                 "around the interface; vorticity has no effect then, leave it out")
 _FLUID_BODIES = ("bodies and porous zones (add_geometry) are not available with two fluids "
                  "(add_phase_field) on a refined grid yet; use a uniform grid")
 
@@ -382,7 +382,7 @@ class Simulation:
         For each axis, whether the flow leaving one side enters at the other.
         Default: every axis periodic. The two faces of a non-periodic axis are
         resting walls until :meth:`set_boundary` changes them.
-    refine : list of (lower, upper, level), optional
+    refine : list of (lower, upper, level) or "adaptive", optional
         Grid refinement, the one extra input of a refined run: boxes with
         their ``lower`` and ``upper`` corners in metres, in the coordinates
         of the domain, and the level wanted inside. Level 1 halves the cell
@@ -392,8 +392,11 @@ class Simulation:
         (level 0) across ``ref_length``. The grid is made of blocks of 16 coarse
         cells per edge and every block that a box touches is refined, so the
         refined region is the box rounded outwards to blocks; ``print(sim)``
-        shows the region of each level. Without ``refine`` (default) the grid
-        is uniform. Everything else is given as on a uniform grid;
+        shows the region of each level. ``refine="adaptive"`` gives no boxes:
+        the finer levels follow the flow during the run, as after ``refine=[]``
+        and :meth:`set_adaptive_refinement` with its defaults. Without
+        ``refine`` (default) the grid is uniform. Everything else is given as
+        on a uniform grid;
         :meth:`velocity` and the other fields come on the uniform grid of the
         finest level. docs/user-guide/grid-refinement.md lists the calls
         that a refined grid does not have yet (they raise an error that says
@@ -501,10 +504,14 @@ class Simulation:
         self.shape = tuple(int(round(v)) for v in n)
         self.size, self.periodic = size, periodic
         self.origin = tuple(0 if p else 1 for p in periodic)
+        adaptive = isinstance(refine, str)  # "adaptive": no boxes, and _adapt() below
+        if adaptive and refine != "adaptive":
+            raise ValueError('refine must be a list of boxes (lower, upper, level) or "adaptive", '
+                             f"got {refine!r}")
         self._refined = refine is not None
         self.levels = 1
         if self._refined:
-            self._build_refined(refine, solver_options)
+            self._build_refined([] if adaptive else refine, solver_options)
         else:
             self.solver = Solver(tuple(s + 2 * o for s, o in zip(self.shape, self.origin)),
                                  tau=self.units.tau, **solver_options)
@@ -516,8 +523,8 @@ class Simulation:
         self._acceleration = False    # the uniform body force was given as an acceleration
         self._fluids = None    # add_phase_field: its arguments in SI units
         self._phase_rest = False  # the start pressure of set_phase holds the fluids up
-        # refined grid: the arguments of follow, add_phase_field and set_phase; what counts in cells
-        # of the finest level is made again when a later call changes that level
+        # refined grid: the arguments of set_adaptive_refinement, add_phase_field and set_phase; what
+        # counts in cells of the finest level is made again when a later call changes that level
         self._following = self._fluids_given = self._phase_given = None
         self._profiled = set()  # faces that were an inlet with a profile
         self._stressed = set()  # faces with a wind stress that take the edges from the walls
@@ -541,6 +548,8 @@ class Simulation:
             self._paint()
         if background_velocity is not None:
             self._set_background(background_velocity)
+        if adaptive:
+            self._adapt()
 
     # ---- background velocity ------------------------------------------------------
     def _set_background(self, velocity):
@@ -749,25 +758,29 @@ class Simulation:
                 f"fewer cells or fewer levels (all lower it), or collision='trt'.",
                 UnitsWarning, stacklevel=stacklevel)
 
-    def follow(self, vorticity: float | None = None, max_level: int = 2,
-               every: float | None = None) -> None:
-        """Let the refinement follow the flow (with ``refine``): during
-        the run the grid becomes finer where the velocity changes quickly from
-        cell to cell, and coarser again where it no longer does, e.g. along the
-        vortices of a wake::
+    def set_adaptive_refinement(self, vorticity: float | None = None, max_level: int = 2,
+                                every: float | None = None) -> None:
+        """Adaptive refinement (with ``refine``): the levels follow the flow.
+        During the run the grid becomes finer where the velocity changes quickly
+        from cell to cell, and coarser again where it no longer does, e.g. along
+        the vortices of a wake::
 
             sim = lf.Simulation(..., refine=[])
             sim.add_geometry(lf.circle(centre=(0, 0), radius=0.05))
-            sim.follow(vorticity=0.1, max_level=2)
+            sim.set_adaptive_refinement(vorticity=0.1, max_level=2)
             sim.run(time=20.0)
 
-        Call it once, before the first run. The blocks are looked at after
-        every ``every`` seconds. Each one gets the coarsest level on which
-        ``|curl u| h`` stays below ``vorticity * ref_velocity``, with the
-        cell size ``h`` of that level; a level that is there stays until this
-        falls below half of the limit. The refined region reaches further by
-        the way that the flow goes until the next time, and by one coarse cell.
-        Mass and momentum are the same before and after a change of the blocks.
+        ``Simulation(..., refine="adaptive")`` is ``refine=[]`` and this call
+        with its defaults. Call it before the first run; a second call replaces
+        the first.
+
+        The blocks are looked at after every ``every`` seconds. Each one gets
+        the coarsest level on which ``|curl u| h`` stays below
+        ``vorticity * ref_velocity``, with the cell size ``h`` of that level; a
+        level that is there stays until this falls below half of the limit. The
+        refined region reaches further by the way that the flow goes until the
+        next time, and by one coarse cell. Mass and momentum are the same before
+        and after a change of the blocks.
 
         The boxes of ``refine`` stay refined. The blocks at a body stay on
         ``max_level``. Those beside a face "pressure_extrapolated", "outflow"
@@ -792,7 +805,7 @@ class Simulation:
 
             sim = lf.Simulation(..., cells=16, refine=[])
             sim.add_phase_field(density=(100, 1000), surface_tension=24.5)
-            sim.follow(max_level=3)  # 8 * 16 cells across ref_length at the interface
+            sim.set_adaptive_refinement(max_level=3)  # interface: 8 * 16 cells across ref_length
 
         Parameters
         ----------
@@ -811,28 +824,34 @@ class Simulation:
             time steps. Default: the time in which ``ref_velocity`` crosses 2 coarse
             cells (two fluids: 2 cells of the finest level).
         """
+        self._adapt(vorticity, max_level, every)
+
+    def _adapt(self, vorticity=None, max_level=2, every=None):
+        """:meth:`set_adaptive_refinement`; also what ``refine="adaptive"`` calls."""
         if not self._refined:
-            raise RuntimeError("follow() needs a refined grid: give refine=[] to Simulation, or "
-                               "a list of boxes that stay refined")
+            raise RuntimeError("set_adaptive_refinement() needs a refined grid: give refine=[] to "
+                               "Simulation, or a list of boxes that stay refined")
         if self._fluids is not None and vorticity is not None:
             raise ValueError(_FLUID_FOLLOW)
         self._following = vorticity, max_level, every
         self._set_follow()
         self.levels = max(self._box_levels, 1 + int(max_level))
-        self._check_finest_tau(3)
+        self._check_finest_tau(4)  # the user's line: two calls above this one
         if self._fluids is not None:  # its defaults count cells of the finest level
             self.add_phase_field(**self._fluids_given)
 
     def _set_follow(self):
-        """Give the solver the rule of :meth:`follow`: the vorticity, or the interface."""
+        """Give the solver the rule of :meth:`set_adaptive_refinement`: the vorticity, or the
+        interface."""
         vorticity, max_level, every = self._following
         u = self.units.lattice_velocity
         cells = 2.0 if self._fluids is None else 2.0 / 2 ** int(max_level)  # from look to look
         steps = max(1, round(cells / u)) if every is None else self.units.steps(every)
         if self._fluids is None:
-            self.solver.follow(0.1 if vorticity is None else vorticity, u, max_level, steps)
+            self.solver.set_adaptive_refinement(0.1 if vorticity is None else vorticity, u,
+                                                max_level, steps)
         else:
-            self.solver.follow(max_level=max_level, every=steps)
+            self.solver.set_adaptive_refinement(max_level=max_level, every=steps)
 
     dim = property(lambda self: len(self.shape), doc="2 or 3.")
     time = property(lambda self: self.solver.time_step * self.units.dt,
@@ -1523,7 +1542,7 @@ class Simulation:
         and periodic ones, a sponge or a large-eddy model.
 
         On a refined grid (2D, no bodies) the interface must lie in the finest
-        level: ``refine=[]`` with :meth:`follow` moves that level with it, and
+        level: ``refine=[]`` with :meth:`set_adaptive_refinement` moves that level with it, and
         a box of ``refine`` that is large enough holds it in one place. The run
         stops with an error if the interface comes to the edge of the level.
         The result is that of a uniform grid with the cells of the finest
@@ -1661,7 +1680,8 @@ class Simulation:
         value = _np.asarray(value, dtype=_np.float64)
         if value.shape != shape:
             raise ValueError(f"{what} must have shape {shape} (the cells of the finest level, as "
-                             f"coordinates(); call follow() before set_phase), got {value.shape}")
+                             f"coordinates(); call set_adaptive_refinement() before set_phase), "
+                             f"got {value.shape}")
         return value
 
     def _on_levels(self, a):

@@ -13,6 +13,8 @@ uniform run of the same case.
   same in lattice units.
 - [`lattiflow.RefinedSolver`](#the-class-behind-it-refinedsolver) is the
   class behind both, with `build()` and a few calls of its own.
+- [Adaptive refinement](#adaptive-refinement), `refine="adaptive"`: no boxes,
+  the finer levels follow the flow during the run.
 
 Level 1 halves the cell size, level 2 halves it again, and so on. Each level
 also halves its time step, so the viscosity and the velocities are the same
@@ -103,7 +105,7 @@ t = 20.0: drag coefficient 1.757, lift coefficient -0.339
   along the faces of the coarse cells.
 - The inputs can come in any order until the first step, as on a uniform
   grid. After the first step the geometry is fixed, and so are the blocks, unless
-  they [follow the flow](#levels-that-follow-the-flow).
+  [adaptive refinement](#adaptive-refinement) lets them follow the flow.
 
 The example [`examples/cylinder_refined_si.py`](../../examples/cylinder_refined_si.py)
 runs this flow with a picture of the vorticity and the blocks.
@@ -167,7 +169,7 @@ its name, meaning, unit and default.
 | `run(time=)`, `run(steps=)`, `time` | work |
 | `velocity()`, `pressure()`, `density()`, `scalar(i)`, `coordinates()` | work: on the uniform grid of the finest level, or of `level=` |
 | `force(id)` | works, for every body and the faces of the domain |
-| `follow(vorticity, max_level, every)` | only on a refined grid: [levels that follow the flow](#levels-that-follow-the-flow) |
+| `set_adaptive_refinement(vorticity, max_level, every)` | only on a refined grid: [adaptive refinement](#adaptive-refinement) |
 | `add_phase_field`, `set_phase`, `phase()` | work in 2D: [two fluids](#two-fluids-small-cells-around-the-interface). Width and mobility count in cells and time steps of the **finest** level; `phi=` and `pressure=` as arrays have the shape of the finest level |
 | `print(sim)`, `tau(level)`, `cell_size(level)`, `blocks`, `levels`, `level_map()` | describe the grid (on a uniform grid: one level, no blocks); `level_map()` gives the level that covers each cell of the field arrays |
 | `lattiflow.check(sim)`, `runner.Runner(sim, ...)` with callbacks, `NpzSeries` and `H5Series` output | work |
@@ -176,11 +178,16 @@ its name, meaning, unit and default.
 A call that is missing raises an error that names it and says "is not
 available on a refined grid yet"; none fails later inside the run.
 
-## Levels that follow the flow
+## Adaptive refinement
 
-With `sim.follow()` the solver puts the finer levels where the flow needs them
-and moves them along during the run, for instance with the vortices of a wake.
-This works for velocity and pressure, in 2D and in 3D, with every collision model:
+With adaptive refinement, also called dynamic refinement, the levels follow the
+flow: the solver puts the finer levels where the flow needs them and moves them
+along during the run, for instance with the vortices of a wake.
+`lf.Simulation(..., refine="adaptive")` turns it on with its defaults. The call
+`sim.set_adaptive_refinement()`, on a grid with `refine=[]` or with boxes that
+stay refined, also sets the limit, the finest level and the time between two
+looks at the flow. It works for velocity and pressure, in 2D and in 3D, with
+every collision model:
 
 ```python
 import lattiflow as lf
@@ -195,7 +202,7 @@ sim.set_boundary("y-", "free_slip")
 sim.set_boundary("y+", "free_slip")
 sim.set_velocity((1.0, 0.05))
 cylinder = sim.add_geometry(lf.circle(centre=(0.0, 0.0), radius=0.5))
-sim.follow(vorticity=0.1, max_level=2)         # once, before the first run
+sim.set_adaptive_refinement(vorticity=0.1, max_level=2)   # the defaults; before the first run
 
 for _ in range(4):
     sim.run(time=10.0)
@@ -249,17 +256,17 @@ that of an NVIDIA A30.
 | uniform, 64 cells per diameter | 578 340 | 9.14 · 10¹⁰ | 19.4 s | 1.6510 | 0.4209 | 0.1935 |
 | level 2 in the whole wake | 400 896 | 5.86 · 10¹⁰ | 30.5 s | 1.6509 | 0.4208 | 0.1935 |
 | level 1 in the wake, level 2 around the cylinder | 132 096 | 1.32 · 10¹⁰ | 13.1 s | 1.6514 | 0.4218 | 0.1935 |
-| `follow(vorticity=0.05)` | 176 167 | 2.21 · 10¹⁰ | 19.6 s | 1.6514 | 0.4217 | 0.1935 |
-| `follow(vorticity=0.1)`, the default | 117 839 | 1.21 · 10¹⁰ | 14.6 s | 1.6514 | 0.4216 | 0.1935 |
-| `follow(vorticity=0.2)` | 72 851 | 5.65 · 10⁹ | 11.1 s | 1.6516 | 0.4227 | 0.1935 |
+| adaptive, `vorticity=0.05` | 176 167 | 2.21 · 10¹⁰ | 19.6 s | 1.6514 | 0.4217 | 0.1935 |
+| adaptive, `vorticity=0.1` (the default) | 117 839 | 1.21 · 10¹⁰ | 14.6 s | 1.6514 | 0.4216 | 0.1935 |
+| adaptive, `vorticity=0.2` | 72 851 | 5.65 · 10⁹ | 11.1 s | 1.6516 | 0.4227 | 0.1935 |
 
 With the default limit, drag, lift and Strouhal number are those of the uniform
 grid to 0.2 %, with 13 % of its cell updates. This rest comes from the outlet, which
 acts half a cell of its level inside the domain: with a box of level 2 there as
 well, `refine=[((18.5, -3), (19, 3), 2)]`, they are 1.6510, 0.4208 and 0.1935
 after 1.44 · 10¹⁰ updates. The boxes of the third row need about as many updates
-as `follow()`, but they were put there by hand, after a look at the wake;
-`follow()` found these regions by itself. The time falls less than the
+as adaptive refinement, but they were put there by hand, after a look at the wake;
+adaptive refinement found these regions by itself. The time falls less than the
 number of updates: on this GPU the uniform solver does 4.7 · 10⁹ updates per
 second, the refined one 0.5 to 1.9 · 10⁹, fewer on a smaller grid. Looking at the
 flow and changing the blocks takes 7 to 12 % of the time here.
@@ -272,11 +279,11 @@ diameter on level 0 and 48 on level 2, for 30 D/U ([script](sphere_follow.py),
 |---|---|---|---|
 | level 2 in the whole near wake | 10 485 760 | 1.92 · 10¹¹ | 1.1172 |
 | level 1 in the near wake, level 2 around the sphere | 2 572 288 | 2.34 · 10¹⁰ | 1.1179 |
-| `follow(vorticity=0.05)` | 7 733 248 | 1.29 · 10¹¹ | 1.1176 |
-| `follow(vorticity=0.1)` | 5 603 874 | 8.46 · 10¹⁰ | 1.1176 |
+| adaptive, `vorticity=0.05` | 7 733 248 | 1.29 · 10¹¹ | 1.1176 |
+| adaptive, `vorticity=0.1` | 5 603 874 | 8.46 · 10¹⁰ | 1.1176 |
 
 The drag is the same to 0.1 %. This flow is steady, and its drag needs the
-smallest cells at the surface only, so the boxes are the cheapest here. `follow()`
+smallest cells at the surface only, so the boxes are the cheapest here. Adaptive refinement
 also puts them into the shear layer around the wake. Looking at the flow and
 changing the blocks takes about 5 % of the time.
 
@@ -285,7 +292,7 @@ For the force on a body in a steady flow boxes around the body are cheaper. One
 block is 16 cells of its level wide, so the domain has to be large compared with
 the regions that need small cells. Boundary layers count too: in the narrow
 channel with no-slip walls at the top of this page (`cells=10`, one block of level 0
-is 1.6 diameters wide) `follow(vorticity=0.1, max_level=2)` refines along both walls
+is 1.6 diameters wide) adaptive refinement with its defaults refines along both walls
 and uses 136 000 to 163 000 cells, as many as the uniform grid (162 004). The two boxes there, 44 032 cells, are the better choice, because you
 know that the walls do not matter for the drag of the cylinder and the solver
 does not.
@@ -302,8 +309,8 @@ How the blocks change is described in
 ## Two fluids: small cells around the interface
 
 Two fluids that do not mix ([two-phase flow](two-phase.md)) need small cells at their
-interface. With `add_phase_field()` the blocks of `sim.follow()` lie around the
-interface and move with it. This is a bubble that rises, case 1 of the
+interface. With `add_phase_field()` the finest level of `sim.set_adaptive_refinement()` lies
+around the interface and moves with it. This is a bubble that rises, case 1 of the
 [rising-bubble benchmark](../examples/rising_bubble.md), in 2D:
 
 ```python
@@ -315,7 +322,7 @@ sim = lf.Simulation(size=(1.0, 2.0), ref_length=0.5, cells=16, ref_velocity=0.7,
                     refine=[])                          # a refined grid without fixed boxes
 sim.add_phase_field(density=(100, 1000), surface_tension=24.5)
 sim.set_gravity((0, -0.98))
-sim.follow(max_level=2)                                 # interface: 4 * 16 cells per diameter
+sim.set_adaptive_refinement(max_level=2)                # interface: 4 * 16 cells per diameter
 sim.set_phase(distance=lambda x, y: np.hypot(x - 0.5, y - 0.5) - 0.25)
 print(sim)
 for _ in range(3):
@@ -345,9 +352,9 @@ twice the cell updates.
   at a wall, add a box with `refine=`; it stays.
 - **Cells and time steps are those of the finest level**: the interface width
   (default 4 cells), the mobility (default 0.02 cells² per step), and the warnings about
-  the time step. The order of `add_phase_field`, `set_gravity`, `follow` and `set_phase`
-  does not matter.
-- **Without `follow()`** the boxes of `refine=` must hold the interface during the whole run, with at
+  the time step. The order of `add_phase_field`, `set_gravity`, `set_adaptive_refinement`
+  and `set_phase` does not matter.
+- **Without `set_adaptive_refinement()`** the boxes of `refine=` must hold the interface during the whole run, with at
   least 10 of the smallest cells between it and the edge of the finest level: with 8 cells the false
   velocity right after the start was about twice that of a grid with small cells everywhere (two fluids
   at rest, density ratio 1000). The run stops with an error when the interface reaches the edge.
@@ -459,7 +466,7 @@ bit (`python/tests/test_simulation_refined.py`).
 | `lattiflow.ecs`: `FlowMap`, `newton`, `stability`, `continuation` | same, one step is a step of level 0 ([what the state holds](../ecs-guide.md#26-refined-grids)). Not yet: `tangent`, `vector_jacobian`, `optimal_perturbation` |
 | `add_phase_field`, `set_phase`, `phase` | same, in 2D ([two fluids](#two-fluids-small-cells-around-the-interface)): the width in cells of the finest level, the other values in units of level 0; `set_phase` takes `phi` and `pressure` as functions `f(x, y)` of the position in level-0 cells |
 | adjoint and tangent calls, MPI | not yet |
-| – | `follow(vorticity, velocity, max_level, every)`, only on a refined grid: [levels that follow the flow](#levels-that-follow-the-flow), with the reference velocity in lattice units and `every` in steps. With two fluids `follow(max_level=..., every=...)` |
+| – | `set_adaptive_refinement(vorticity, velocity, max_level, every)`, only on a refined grid: [adaptive refinement](#adaptive-refinement), with the reference velocity in lattice units and `every` in steps. With two fluids `set_adaptive_refinement(max_level=..., every=...)`. `refine="adaptive"` is an input of `Simulation` only, which knows the reference velocity |
 
 A method of `Solver` that is missing here raises `NotImplementedError` with the text
 "Solver.<name> is not available on a refined grid yet".
@@ -514,8 +521,8 @@ How it works:
   balance is enforced automatically (also across periodic boundaries).
 - The refined blocks are chosen by `build()` from boxes and `refine_near`
   (blocks containing cells of a given boundary), with any number of levels (up
-  to 8). They stay as they are during the run, unless they
-  [follow the flow](#levels-that-follow-the-flow).
+  to 8). They stay as they are during the run, unless
+  [adaptive refinement](#adaptive-refinement) lets them follow the flow.
 - Local time stepping: a level-L cell is updated 2^L times per level-0 step,
   with τ_L = 2^L (τ − ½) + ½ (same viscosity everywhere) and the same lattice
   velocity on every level (acoustic scaling). A body force is scaled per level.
@@ -759,7 +766,7 @@ grid of the finest level, or of `level=...`):
   (`add_geometry`, `body_history`);
 - `boundary_force` on these bodies and on the boundaries of the geometry;
 - BGK, TRT and MRT collision, with or without Smagorinsky LES, and HRR;
-- [levels that follow the flow](#levels-that-follow-the-flow) (`follow`), for
+- [adaptive refinement](#adaptive-refinement) (`set_adaptive_refinement`), for
   velocity and pressure;
 - [two fluids](#two-fluids-small-cells-around-the-interface) (`add_phase_field`), in 2D, on
   fixed boxes or on blocks that follow the interface;

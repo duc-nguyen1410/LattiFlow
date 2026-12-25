@@ -1,5 +1,6 @@
-"""Refinement that follows the flow in 3D: ``RefinedSolver.follow`` and ``Simulation.follow``. What does
-not depend on the dimension (output, refused inputs) is in test_follow.py."""
+"""Adaptive refinement, the levels follow the flow, in 3D: ``RefinedSolver.set_adaptive_refinement`` and
+``Simulation.set_adaptive_refinement``. What does not depend on the dimension (output, refused inputs)
+is in test_follow.py."""
 import numpy as np
 import pytest
 
@@ -42,7 +43,7 @@ def solver(follow=(0.05, 1, 16), boxes=(), device="cpu", velocity=ring, **kw):
     """``follow``: vorticity, max_level, every."""
     s = lf.Solver(SHAPE, tau=0.52, device=device, refine=list(boxes), **kw)
     if follow:
-        s.follow(vorticity=follow[0], velocity=U, max_level=follow[1], every=follow[2])
+        s.set_adaptive_refinement(vorticity=follow[0], velocity=U, max_level=follow[1], every=follow[2])
     s.set_fields(1.0, velocity)
     return s
 
@@ -79,7 +80,7 @@ def test_the_levels_are_where_the_vorticity_is(device, axis):
         if s.time_step % 16 == 0:  # one level-0 cell around it
             assert (level >= spread(wanted, 2)).all()
         assert axis == 0 or level.mean() < 0.8  # along x it touches all four rows of blocks
-    assert s._c.follow_report()["changes"] > 0
+    assert s._c.adaptive_report()["changes"] > 0
 
 
 @pytest.mark.parametrize("device", DEVICES)
@@ -92,7 +93,7 @@ def test_a_vortex_ring(device, lattice):
         level, wanted = s.level_map(2), wanted_level(s, 0.22, 2)
         assert wanted.max() == 2 and (level >= spread(wanted, 4)).all()
         assert (level == 2).mean() < 0.3
-    assert s._c.follow_report()["changes"] > 0
+    assert s._c.adaptive_report()["changes"] > 0
 
 
 @pytest.mark.parametrize("axis", [0, 1, 2])
@@ -104,7 +105,7 @@ def test_the_margin_goes_on_at_the_other_end(axis, wall):
     if wall:
         side = s.add_boundary("wall")
         s.geometry = lambda *x: np.where(x[axis] > SHAPE[axis] - 1, side, 0)
-    s.follow(vorticity=0.05, velocity=U, max_level=1, every=16)
+    s.set_adaptive_refinement(vorticity=0.05, velocity=U, max_level=1, every=16)
     centre = [16.0] * 3
     centre[axis] = 6.2
     s.set_fields(1.0, column((axis + 1) % 3, centre=centre, radius=2.0))
@@ -126,7 +127,7 @@ def test_every_direction_is_treated_alike():
             return tuple(u)
 
         s = lf.Solver((n, n, n), tau=0.52, device="cpu", refine=[])
-        s.follow(vorticity=0.05, velocity=U, max_level=1, every=8)
+        s.set_adaptive_refinement(vorticity=0.05, velocity=U, max_level=1, every=8)
         s.set_fields(1.0, velocity)
         s.run(40)
         order = [axis, (axis + 1) % 3, (axis + 2) % 3]
@@ -189,7 +190,7 @@ def channel(device="cpu", outlet="pressure", body=None, limit=0.1, boxes=()):
     outlet = s.add_boundary(outlet)
     s.geometry = lambda x, y, z: np.where(x < 1, inlet, np.where(x > 63, outlet, np.where(
         (np.minimum(y, z) < 1) | (np.maximum(y, z) > 31), side, 0)))
-    s.follow(vorticity=limit, velocity=U, max_level=1, every=20)
+    s.set_adaptive_refinement(vorticity=limit, velocity=U, max_level=1, every=20)
     if body:  # its blocks end 5 cells behind it
         body = s.add_geometry(lf.sphere(centre=(23, 16, 16), radius=4), method=body)
     s.set_uniform(1.0, (U, 0.0, 0.0))
@@ -229,7 +230,7 @@ def test_a_body_and_its_wake(device, method, tmp_path):
             same = channel(device, body=method, limit=0.05)[0]
             same.load_checkpoint(tmp_path / "flow")
             assert same.blocks == before
-            same._c.follow(0.05, U, 10**6, 1)  # no check in this step
+            same._c.set_adaptive_refinement(0.05, U, 10**6, 1)  # no check in this step
             same.run(1)
             assert same.blocks == before
             assert s.mass() == pytest.approx(same.mass(), rel=1e-13)
@@ -247,10 +248,10 @@ def test_simulation(device):
     sim.set_boundary("x+", "pressure", pressure=0.0)
     sim.set_velocity((2.0, 0.0, 0.0))
     body = sim.add_geometry(lf.sphere(centre=(0.0, 0.0, 0.0), radius=0.25))
-    sim.follow(max_level=1)
+    sim.set_adaptive_refinement(max_level=1)
     u = sim.units.lattice_velocity
     assert sim.levels == 2 and sim.solver._follow == (0.1, u, round(2 / u), 1)
     sim.run(steps=2 * round(2 / u))
-    assert sim.solver._c.follow_report()["checks"] == 3
+    assert sim.solver._c.adaptive_report()["checks"] == 3
     assert sim.velocity().shape == (3, *(2 * n for n in sim.shape))
     assert sim.force(body)[0] > 0 and "2 level(s)" in str(sim)

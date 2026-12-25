@@ -1,5 +1,5 @@
-"""Refinement that follows the flow: ``RefinedSolver.follow`` and ``Simulation.follow`` (2D; 3D:
-test_follow_3d.py)."""
+"""Adaptive refinement, the levels follow the flow: ``RefinedSolver.set_adaptive_refinement`` and
+``Simulation.set_adaptive_refinement`` (2D; 3D: test_follow_3d.py)."""
 import numpy as np
 import pytest
 
@@ -23,7 +23,7 @@ def solver(follow=(0.05, 2, 16), boxes=(), device="cpu", velocity=vortex, **kw):
     """``follow``: vorticity, max_level, every."""
     s = lf.Solver((NX, NY), tau=0.52, device=device, refine=list(boxes), **kw)
     if follow:
-        s.follow(vorticity=follow[0], velocity=U, max_level=follow[1], every=follow[2])
+        s.set_adaptive_refinement(vorticity=follow[0], velocity=U, max_level=follow[1], every=follow[2])
     s.set_fields(1.0, velocity)
     return s
 
@@ -44,7 +44,7 @@ def channel(device="cpu", follow=(0.05, 2, 20), outlet="pressure", end=NX - 1, b
     outlet = s.add_boundary(outlet)
     s.geometry = lambda x, y: np.where(x < 1, inlet, np.where(x > end, outlet,
                                                               np.where((y < 1) | (y > NY - 1), side, 0)))
-    s.follow(vorticity=follow[0], velocity=U, max_level=follow[1], every=follow[2])
+    s.set_adaptive_refinement(vorticity=follow[0], velocity=U, max_level=follow[1], every=follow[2])
     return s, (side, inlet, outlet)
 
 
@@ -72,7 +72,7 @@ def test_the_levels_are_where_the_vorticity_is(device, every, carried):
         x = (np.arange(4 * NX) + 0.5) / 4 - (88 + carried * s.time_step)  # from the vortex
         x -= NX * np.round(x / NX)
         assert (level[np.abs(x) > 36 + carried * every] == 0).all() and (level == 2).mean() < 0.4
-    assert s._c.follow_report()["changes"] > 0
+    assert s._c.adaptive_report()["changes"] > 0
 
 
 @pytest.mark.parametrize("device", DEVICES)
@@ -86,7 +86,7 @@ def test_no_level_without_vorticity(device):
     s = channel(device)[0]
     s.set_uniform(1.0, (U, 0.0))
     s.run(40)
-    assert s.level_map().max() == 0 and s._c.follow_report()["checks"] == 3
+    assert s.level_map().max() == 0 and s._c.adaptive_report()["checks"] == 3
 
 
 @pytest.mark.parametrize("outlet, end", [("pressure_extrapolated", NX - 1), ("outflow", NX - 1),
@@ -125,7 +125,7 @@ def test_a_vortex_that_leaves_at_one_end_comes_in_at_the_other(device):
     closed = lf.Solver((NX, NY), tau=0.52, device=device, refine=[])  # the same between walls
     wall = closed.add_boundary("free_slip")
     closed.geometry = lambda x, y: np.where((x < 1) | (x > NX - 1) | (y < 1) | (y > NY - 1), wall, 0)
-    closed.follow(vorticity=0.05, velocity=U, max_level=2, every=16)
+    closed.set_adaptive_refinement(vorticity=0.05, velocity=U, max_level=2, every=16)
     closed.set_fields(1.0, lambda x, y: vortex(x, y, centre=(90.0, 58.0), carried=0.0))
     closed.run(16)
     level = closed.level_map(2)
@@ -175,7 +175,7 @@ def test_single_precision_and_larger_blocks(device, precision, block_size):
     runs = [solver(device=device, **kw) for kw in ({}, dict(precision=precision, block_size=block_size))]
     for s in runs:
         s.run(400)
-        assert s.num_levels == 3 and s._c.follow_report()["changes"] > 0
+        assert s.num_levels == 3 and s._c.adaptive_report()["changes"] > 0
     difference = np.abs(runs[0].velocity(0) - runs[1].velocity(0)).max() / U
     print(f"largest difference of the velocity over U: {difference:.1e}")
     assert difference < 1e-3
@@ -194,10 +194,10 @@ def test_a_level_stays_below_the_limit(device):
     assert solver((1.1 * top, 1, 8), device=device, velocity=wave).run(8).level_map(1).max() == 0
     s = solver((0.9 * top, 1, 8), device=device, velocity=wave).run(8)
     assert s.level_map(1).max() == 1
-    s._c.follow(1.6 * top, U, 8, 1)
+    s._c.set_adaptive_refinement(1.6 * top, U, 8, 1)
     s.run(8)
     assert s.level_map(1).max() == 1
-    s._c.follow(2.2 * top, U, 8, 1)
+    s._c.set_adaptive_refinement(2.2 * top, U, 8, 1)
     s.run(8)
     assert s.level_map(1).max() == 0
 
@@ -301,7 +301,7 @@ def test_a_body_and_its_wake(device, method, tmp_path):
             same = make()[0]
             same.load_checkpoint(tmp_path / "flow")
             assert same.blocks == before
-            same._c.follow(0.05, U, 10**6, 2)  # no check in this step
+            same._c.set_adaptive_refinement(0.05, U, 10**6, 2)  # no check in this step
             same.run(1)
             assert same.blocks == before
             assert s.mass() == pytest.approx(same.mass(), rel=1e-14)
@@ -333,7 +333,7 @@ def test_an_inlet_profile_beside_new_blocks(device):
     outlet = s.add_boundary("pressure")
     s.geometry = lambda x, y: np.where(x < 1, inlet, np.where(x > NX - 1, outlet,
                                                               np.where((y < 1) | (y > NY - 1), wall, 0)))
-    s.follow(vorticity=0.05, velocity=U, max_level=2, every=20)
+    s.set_adaptive_refinement(vorticity=0.05, velocity=U, max_level=2, every=20)
     assert s.level_map().max() == 0
     s.run(1000)
     level = s.level_map(2)[4]                               # the first fluid cells of level 2
@@ -358,7 +358,7 @@ def test_simulation(device):
 
     sim, body = channel(refine=[((2.9, -1.0), (3.0, 1.0), 2)])  # an outlet as fine as in the other run
     u = sim.units.lattice_velocity
-    sim.follow(vorticity=0.1, max_level=2, every=20 * sim.units.dt)
+    sim.set_adaptive_refinement(vorticity=0.1, max_level=2, every=20 * sim.units.dt)
     assert sim.levels == 3 and sim.solver._follow == (0.1, u, 20, 2)
     sim.run(steps=200)
     stay, stays = channel(refine=[((-1.0, -1.0), (3.0, 1.0), 2)])
@@ -371,16 +371,27 @@ def test_simulation(device):
     assert "3 level(s)" in str(sim)
 
     default = channel(refine=[])[0]
-    default.follow()
+    default.set_adaptive_refinement()
     assert default.solver._follow == (0.1, u, round(2 / u), 2)
     with pytest.raises(RuntimeError, match=r"refine=\[\]"):
-        channel()[0].follow()
+        channel()[0].set_adaptive_refinement()
+
+    short = channel(refine="adaptive")[0]                    # no boxes, and the call with its defaults
+    assert short.levels == 3 and short.solver._follow == default.solver._follow
+    for run in (short, default):
+        run.run(steps=40)
+    np.testing.assert_array_equal(short.velocity(), default.velocity())
+    again = channel(refine="adaptive")[0]
+    again.set_adaptive_refinement(max_level=1)               # a second call replaces the first
+    assert again.levels == 2 and again.solver._follow == (0.1, u, round(2 / u), 1)
+    with pytest.raises(ValueError, match='or "adaptive"'):
+        channel(refine="auto")
 
 
 def test_ecs_refuses():
     from lattiflow import ecs
     s = solver()
-    with pytest.raises(NotImplementedError, match="follow"):
+    with pytest.raises(NotImplementedError, match="adaptive refinement"):
         ecs.FlowMap(s)
 
 
@@ -403,10 +414,10 @@ REFUSED = [
 def test_what_is_not_possible_yet(name, add, order):
     """The run stops at its start, whichever call came first."""
     s = lf.Solver((32, 32), device="cpu", refine=[])
-    with pytest.raises(RuntimeError, match=f"follow.*not possible with {name}"):
+    with pytest.raises(RuntimeError, match=f"set_adaptive_refinement.*not possible with {name}"):
         if order == "before":
             add(s)
-        s.follow(vorticity=0.05, velocity=U)
+        s.set_adaptive_refinement(vorticity=0.05, velocity=U)
         if order == "after":
             add(s)
         s.run(1)
@@ -414,13 +425,15 @@ def test_what_is_not_possible_yet(name, add, order):
 
 def test_wrong_input():
     with pytest.raises(RuntimeError, match="refine="):
-        lf.RefinedSolver((32, 32), device="cpu").follow(vorticity=0.05, velocity=U)
+        lf.RefinedSolver((32, 32), device="cpu").set_adaptive_refinement(vorticity=0.05, velocity=U)
+    with pytest.raises(ValueError, match="input of lattiflow.Simulation"):  # it knows the reference velocity
+        lf.Solver((32, 32), device="cpu", refine="adaptive")
     for bad in (dict(vorticity=0.0), dict(velocity=-1.0), dict(every=0), dict(max_level=0), dict(max_level=8)):
         s = lf.Solver((32, 32), device="cpu", refine=[])
         with pytest.raises(ValueError):
-            s.follow(**{"vorticity": 0.05, "velocity": U, **bad})
+            s.set_adaptive_refinement(**{"vorticity": 0.05, "velocity": U, **bad})
             s.run(1)
     s = solver()
     s.run(1)
     with pytest.raises(RuntimeError, match="after the run has started"):
-        s.follow(vorticity=0.1, velocity=U)
+        s.set_adaptive_refinement(vorticity=0.1, velocity=U)

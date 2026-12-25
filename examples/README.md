@@ -69,9 +69,9 @@ made for a GPU. "Check" is the number the script prints next to a reference.
 | Porous bed in a channel | [porous_channel.py](porous_channel.py) | `Simulation`, dimensionless | 7 s | exact Brinkman solution: largest error 0.04 % to 0.44 % of u_max |
 | **Two-phase flow** | | | | |
 | Two fluids with gravity | [rayleigh_taylor.py](rayleigh_taylor.py) | `Simulation`, dimensionless | 5 s | bubble and spike positions (printed) |
-| Rising bubble with surface tension, density ratios of 10 and 1000 | [rising_bubble.py](rising_bubble.py) | `Simulation` | 22 s | benchmark of Hysing et al. (2009), test cases 1 and 2: rise velocity, centre of mass and circularity (printed next to the reference ranges); `--follow`: small cells only around the interface, on blocks that move with it |
+| Rising bubble with surface tension, density ratios of 10 and 1000 | [rising_bubble.py](rising_bubble.py) | `Simulation` | 22 s | benchmark of Hysing et al. (2009), test cases 1 and 2: rise velocity, centre of mass and circularity (printed next to the reference ranges); `--adaptive`: small cells only around the interface, on blocks that move with it |
 | **Refined grids** | | | | |
-| Refinement, 2 to 4 levels, in fixed boxes or (`--follow`) following the wake | [cylinder_refined.py](cylinder_refined.py) | `Simulation`, dimensionless | 10 s on 8 cores of a server | refined against uniform grid: wake velocity, Strouhal number |
+| Refinement, 2 to 4 levels, in fixed boxes or (`--adaptive`) following the wake | [cylinder_refined.py](cylinder_refined.py) | `Simulation`, dimensionless | 10 s on 8 cores of a server | refined against uniform grid: wake velocity, Strouhal number |
 | Immersed body on a refined grid | [cylinder_refined_ibm.py](cylinder_refined_ibm.py) | `Simulation`, dimensionless | 55 s | as above |
 | Refined grid in your own units: `Simulation(..., refine=...)` | [cylinder_refined_si.py](cylinder_refined_si.py) | `Simulation`, dimensionless | 5 s on 8 cores of a server | drag coefficient 2.058 and Strouhal number 0.239 (printed; uniform grids in the [guide](../docs/user-guide/grid-refinement.md)) |
 | **Turbulence and collision models** | | | | |
@@ -126,7 +126,7 @@ python examples/rayleigh_benard.py --cells 128                  # 512 x 128 cell
 python examples/salt_fingers.py --cells 128                     # 512 x 128 cells
 python examples/rayleigh_taylor.py --width 128 --time 4         # 128 x 512 cells
 python examples/rising_bubble.py --case 2 --cells 128 --device gpu    # density ratio 1000, 256 x 512 cells
-python examples/rising_bubble.py --cells 128 --follow --device gpu    # small cells only around the interface
+python examples/rising_bubble.py --cells 128 --adaptive --device gpu    # small cells only around the interface
 python examples/cylinder_refined.py --levels 4 --steps 30000    # 4 levels, developed vortex shedding
 python examples/double_diffusive_wake.py --levels 3 --time 250 --device gpu   # 64 cells across the cylinder
 python examples/kelvin_helmholtz.py --cells 18 --device gpu     # 36 cells per unit length in the layer

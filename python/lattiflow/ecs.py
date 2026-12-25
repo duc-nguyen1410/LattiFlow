@@ -429,8 +429,8 @@ class _RefinedFlowMap(FlowMap):
                 "state. Use a uniform Solver, or scheme=\"lattice\"")
         if solver._follow:
             raise NotImplementedError(
-                "lattiflow.ecs does not support a refinement that follows the flow (follow()): the "
-                "state would change with the blocks. Keep them: refine=[...] without follow()")
+                "lattiflow.ecs does not support adaptive refinement (set_adaptive_refinement()): the "
+                "state would change with the blocks. Keep them: refine=[...] without that call")
         finest, dim = solver.num_levels - 1, solver.dim
         ids = self._geometry = solver._cell_ids()  # on the grid of the finest level
         owner = self._owner = solver.level_map()

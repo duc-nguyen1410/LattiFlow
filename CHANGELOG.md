@@ -68,19 +68,22 @@ All notable changes to LattiFlow are listed here. The format follows
   [methods §5.1](docs/methods.md#51-steady-flow-and-the-time-step-forcingfirst_order).
 - `examples/salt_fingers_unbounded.py`: unbounded salt fingers at a diffusivity ratio of 0.01, compared
   with a relative periodic orbit of the spectral code DECS. It runs with the option above (`--forcing guo`: without).
-- Levels that follow the flow, in 2D and 3D: `Simulation.follow(vorticity=0.1, max_level=2, every=None)` and
-  `RefinedSolver.follow(vorticity, velocity, max_level, every)` (C++ `RefinedSolver::follow`, `rebuild`). During the
+- Adaptive refinement (dynamic refinement), in 2D and 3D: the levels follow the flow.
+  `Simulation(..., refine="adaptive")` turns it on with its defaults;
+  `Simulation.set_adaptive_refinement(vorticity=0.1, max_level=2, every=None)` and
+  `RefinedSolver.set_adaptive_refinement(vorticity, velocity, max_level, every)` set the limit, the finest level and
+  the time between two looks at the flow (C++ `RefinedSolver::set_adaptive_refinement`, `rebuild`). During the
   run the grid becomes finer where the velocity changes quickly from cell to cell, for instance along the vortices
   of a wake, and coarser again behind them. Mass and momentum are the same before and after a change of the blocks.
   In the wake of a cylinder at Re = 100, drag, lift and Strouhal number are those of a grid with the finest level
   everywhere to 0.2 %, with 13 % of the cell updates.
   It works for velocity and pressure, with walls, inlets, outlets, bodies at rest, every collision model and LES; a
   run with anything else (scalars, forces, moving bodies) stops at its start with an error. Example:
-  `examples/cylinder_refined.py --follow`; guide:
-  [levels that follow the flow](docs/user-guide/grid-refinement.md#levels-that-follow-the-flow).
+  `examples/cylinder_refined.py --adaptive`; guide:
+  [adaptive refinement](docs/user-guide/grid-refinement.md#adaptive-refinement).
 - Two fluids on a refined grid in 2D, with the small cells around the interface: `add_phase_field` and `set_phase` work
-  with `refine=` (C++ `RefinedSolver::add_phase_field`, `set_phase`, `phase`), and after `sim.follow(max_level=3)` the
-  finest level moves with the interface. Every block of a coarser level holds one fluid. The default
+  with `refine=` (C++ `RefinedSolver::add_phase_field`, `set_phase`, `phase`), and after
+  `sim.set_adaptive_refinement(max_level=3)` the finest level moves with the interface. Every block of a coarser level holds one fluid. The default
   `width` and `mobility` of `Simulation` count in cells and time steps of the finest level; `RefinedSolver` takes the width
   in cells of the finest level and the other values in units of level 0. The amount of each fluid is corrected to round-off
   every 8 steps of level 0.
@@ -88,7 +91,7 @@ All notable changes to LattiFlow are listed here. The format follows
   cell updates of the uniform grid, and the height of the bubble at the end is the same to 0.1 %. On an NVIDIA A30 the
   run with 256 cells takes about half the time of the uniform grid; those with 64 and 128 cells take longer.
   Works with walls, moving walls, periodic sides, gravity, a uniform body force and `"bgk"`, `"trt"`, `"mrt"`; 3D and
-  everything else stops with an error that names it. Example: `examples/rising_bubble.py --follow`; guide:
+  everything else stops with an error that names it. Example: `examples/rising_bubble.py --adaptive`; guide:
   [small cells around the interface](docs/user-guide/grid-refinement.md#two-fluids-small-cells-around-the-interface).
 - `ecs.newton`: `gmres_rel_tol` stops each linear solve at a relative residual, and
   `krylov_reuse=n` preconditions it with the Krylov directions of the earlier Newton iterations

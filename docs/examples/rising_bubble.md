@@ -98,8 +98,8 @@ in case 2 at the end of the runs below.
 `lf.Simulation` takes the two fluids with `add_phase_field` and gravity with
 `set_gravity`. `set_phase` puts the fluids in place from the distance to the
 surface of the bubble, negative inside, and computes the start pressure.
-The option `--follow` gives a refined grid instead of a uniform one: `refine=[]`
-starts it without fixed boxes, `follow` puts its finest level around the
+The option `--adaptive` gives a refined grid instead of a uniform one: `refine=[]`
+starts it without fixed boxes, `set_adaptive_refinement` puts its finest level around the
 interface, and `cells` counts the cells of the coarsest level:
 
 ```{literalinclude} ../../examples/rising_bubble.py
@@ -232,7 +232,7 @@ case 2 (comments in `python/tests/test_examples.py`).
 
 ### Small cells only around the interface
 
-With `--follow` only the interface has the small cells, and the blocks of the
+With `--adaptive` only the interface has the small cells, and the blocks of the
 grid move with the bubble
 ([how to use it](../user-guide/grid-refinement.md#two-fluids-small-cells-around-the-interface)).
 The table compares this with the uniform grid that has the same cells everywhere.
@@ -248,7 +248,7 @@ four times as large.
 | 2 | 128 | 34 % | 0.2510 (0.2508) | 0.480 (0.481) | 1.1149 (1.1141) | 0.0008 / 0.0017 |
 | 2 | 256 | 18 % | 0.2498 (0.2496) | 0.482 (0.483) | 1.1245 (1.1237) | 0.0008 / 0.0006 |
 
-*With `--follow`; in brackets the uniform grid. The last column compares the curves over the whole
+*With `--adaptive`; in brackets the uniform grid. The last column compares the curves over the whole
 run, $V_c$ after $t$ = 0.1.*
 
 The difference is small beside the error of the grid itself: with twice the cell size everywhere the
@@ -320,10 +320,10 @@ Times measured for this example.
 The other jobs were there during all of these runs, so the times are upper
 bounds.
 
-With `--follow` the small cells are only around the interface. This is the time in the solver on an
+With `--adaptive` the small cells are only around the interface. This is the time in the solver on an
 NVIDIA A30 that runs nothing else, without the output (two runs each):
 
-| Cells across $D$ | Uniform grid | `--follow`, case 1 | `--follow`, case 2 |
+| Cells across $D$ | Uniform grid | `--adaptive`, case 1 | `--adaptive`, case 2 |
 |---|---|---|---|
 | 64 | 0.4 to 0.5 s | 0.8 to 0.9 s | 0.8 s |
 | 128 | 2.4 to 2.6 s | 2.9 to 3.1 s | 3.0 to 3.1 s |
@@ -358,7 +358,7 @@ python examples/rising_bubble.py --case 2 --cells 128 --device gpu --gif rising_
 | `--case` | `1` | test case of the benchmark, `1` or `2` |
 | `--cells` | `64` | cells across the diameter of the bubble (an even number); the grid is 2 × `cells` by 4 × `cells` |
 | `--time` | `3` | length of the run in time units of the benchmark |
-| `--follow` | off | small cells only around the interface, in blocks that follow it; `--cells` are then the cells across the diameter at the interface, a multiple of 32 |
+| `--adaptive` | off | adaptive refinement: small cells only around the interface, in blocks that follow it; `--cells` are then the cells across the diameter at the interface, a multiple of 32 |
 | `--gif PATH` | off | also save an animation of the phase field next to the curves |
 
 The script prints the set-up that `Simulation` chose, the numbers of the

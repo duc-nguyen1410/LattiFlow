@@ -1,8 +1,9 @@
-# Levels that follow the flow — `detail/refined_follow.hpp`, `detail/refined_rebuild.hpp`, `detail/refined_store.hpp`
+# Adaptive refinement — `detail/refined_follow.hpp`, `detail/refined_rebuild.hpp`, `detail/refined_store.hpp`
 
-[← index](README.md) · overview: [refinement.md](refinement.md) · how to use it: [grid refinement guide](../user-guide/grid-refinement.md#levels-that-follow-the-flow)
+[← index](README.md) · overview: [refinement.md](refinement.md) · how to use it: [grid refinement guide](../user-guide/grid-refinement.md#adaptive-refinement)
 
-With `follow()` the solver looks at the flow every few time steps, decides
+With adaptive refinement (dynamic refinement, `set_adaptive_refinement()`) the levels
+follow the flow: the solver looks at the flow every few time steps, decides
 where it needs small cells, and changes its blocks. Between two changes
 nothing differs from a grid with fixed blocks: the same kernels run on the same
 kinds of tables. Two parts can be read on their own: **where** a level is
@@ -21,7 +22,7 @@ $$
 $$
 
 (in 2D $\left|\partial v/\partial x - \partial u/\partial y\right|$).
-$\varepsilon$ is `vorticity` and $U$ is `velocity` of `follow()`. The left side
+$\varepsilon$ is `vorticity` and $U$ is `velocity` of `set_adaptive_refinement()`. The left side
 is the measure of [Gerris](https://gerris.dalembert.upmc.fr/gfsadaptvorticity.html)
 (vorticity times cell size over the largest speed). The kernel `FindVortices`
 evaluates it in every fluid cell, with differences between the neighbours in the
@@ -33,7 +34,7 @@ Three additions make a useful rule of it:
 |---|---|---|
 | a level stays | where level $m$ is there already, the limit is $\tfrac12 \varepsilon U$ (`kKeepLevel`) | else a vortex near the limit gets and loses its blocks from one time to the next |
 | margin | the region reaches further by the way $\mathbf u\,\Delta t$ that the flow goes until the next time, and by one level-0 cell on every side | the vortex must not leave the fine cells before the solver looks again |
-| fixed blocks | the blocks that are there when `follow()` is called stay on their level or become finer | boxes of the user, bodies, outlets (below) |
+| fixed blocks | the blocks that are there when `set_adaptive_refinement()` is called stay on their level or become finer | boxes of the user, bodies, outlets (below) |
 
 `find_boxes()` returns the regions as boxes, one per block and level, and
 `change_blocks()` makes the blocks from them with the 2:1 balance of
@@ -108,7 +109,7 @@ three cases:
   more, and that sends a sound wave through the flow. In the wake of a cylinder at
   Re = 100 the fast noise in the lift coefficient was 5 to 8 · 10⁻³ (root mean
   square); it is 10⁻⁴ since the blocks beside such an outlet keep the level that
-  they have when `follow()` is called (`FollowRule::keep`). `BlockTree::keep()`
+  they have when `set_adaptive_refinement()` is called (`AdaptiveRefinement::keep`). `BlockTree::keep()`
   also marks the regions whose split would split them too by the 2:1 balance;
   `refine()` leaves those whole. A `pressure` outlet acts at the face itself and
   has no such jump.
@@ -132,7 +133,7 @@ and the solver keeps the old blocks.
 
 One look reads the populations of every cell once and sends at most
 `max_level` boxes per block to the CPU. A change of the blocks makes the tables
-on the CPU and the new values on the device. `solver._c.follow_report()` gives
+on the CPU and the new values on the device. `solver._c.adaptive_report()` gives
 the seconds of each part: `find` (looking), `leaves` and `tables` (which blocks,
 their neighbours, on the CPU), `arrays` (memory) and `transfer` (new values).
 `docs/user-guide/cylinder_follow.py` prints their share of the run time: 7 to 12 %
@@ -143,7 +144,7 @@ larger `every` makes it smaller.
 
 ## Debugging tips
 
-- `solver._c.follow_report()` gives the number of looks and of changes and the
+- `solver._c.adaptive_report()` gives the number of looks and of changes and the
   seconds in each part.
 - `test_refined_rebuild.py` changes the blocks of a uniform flow, of a shear
   layer and of a vortex by hand: start there when a change of the blocks is

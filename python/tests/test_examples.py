@@ -173,7 +173,8 @@ def test_rising_bubble_at_density_ratio_1000(tmp_path):
 
 
 def test_rising_bubble_with_blocks_that_follow_it(tmp_path):
-    out = run(tmp_path, "rising_bubble.py", "--cells", "32", "--time", "0.5", "--follow", "--gif", "bubble.gif")
+    out = run(tmp_path, "rising_bubble.py", "--cells", "32", "--time", "0.5", "--adaptive",
+              "--gif", "bubble.gif")
     speed, _, _, _, height = numbers(rf"result: V_c,max = {NUM} at t = {NUM}, c_min = {NUM} at t = {NUM}, "
                                      rf"y_c\(0.5\) = {NUM}", out)
     assert speed == pytest.approx(0.1856, abs=1e-3)        # the uniform grid; with blocks 0.1857
@@ -249,7 +250,8 @@ def test_cylinder_refined(tmp_path):
 
 
 def test_cylinder_refined_follow(tmp_path):
-    out = run(tmp_path, "cylinder_refined.py", "--steps", "1000", "--follow", "--gif", "wake.gif", timeout=400)
+    out = run(tmp_path, "cylinder_refined.py", "--steps", "1000", "--adaptive", "--gif", "wake.gif",
+              timeout=400)
     (uniform,) = numbers(rf"uniform\s+{NUM}", out)
     (refined,) = numbers(rf"refined\s+{NUM}", out)
     assert 0.2 < uniform < 0.5 and abs(refined - uniform) < 0.02

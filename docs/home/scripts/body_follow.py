@@ -9,6 +9,7 @@ sim.set_boundary("x-", "velocity", velocity=(1, 0))
 sim.set_boundary("x+", "pressure_extrapolated")
 body = lf.circle((0, 0), 0.5) * (0.4, 1)
 sim.add_geometry(body)
-sim.follow(vorticity=0.1, max_level=2)
+sim.set_adaptive_refinement(vorticity=0.1,
+    max_level=2)
 sim.add_noise(velocity=0.02)
 sim.run(time=60)

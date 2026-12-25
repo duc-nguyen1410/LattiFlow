@@ -49,16 +49,16 @@ density ratio.
 
 ## Small cells only around the interface
 
-The interface needs small cells, the fluid away from it mostly does not. In 2D the grid can
-follow the interface: give `refine=[]` to `Simulation` and call `sim.follow()`. For
-the drop above:
+The interface needs small cells, the fluid away from it mostly does not. In 2D adaptive
+refinement lets the grid follow the interface: give `refine=[]` to `Simulation` and call
+`sim.set_adaptive_refinement()`. For the drop above:
 
 ```python
 sim = lf.Simulation(size=(0.02, 0.04), ref_length=5e-3, cells=12, ref_velocity=0.1,
                     viscosity=1e-5, periodic=(True, False), collision="trt", refine=[])
 sim.add_phase_field(density=(900, 1000), viscosity=(5e-5, 1e-5), surface_tension=0.03)
 sim.set_gravity((0, -9.81))
-sim.follow(max_level=2)                                 # interface: 4 * 12 cells per diameter
+sim.set_adaptive_refinement(max_level=2)                # interface: 4 * 12 cells per diameter
 sim.set_phase(distance=lambda x, y: np.hypot(x - 0.01, y - 0.01) - 2.5e-3)
 ```
 

@@ -1,5 +1,5 @@
 """The wake of a cylinder at Re = 100 on uniform and refined grids, and with levels that follow the flow: the table and the
-picture of "Levels that follow the flow" in the grid refinement guide. One line per call: cells (mean over the run), cell
+picture of "Adaptive refinement" in the grid refinement guide. One line per call: cells (mean over the run), cell
 updates, drag coefficient, lift amplitude, Strouhal number (whole periods in the last 60 D / U) and seconds in the solver.
 
     python docs/user-guide/cylinder_follow.py GRID [--device gpu] [--time 150]
@@ -9,7 +9,7 @@ GRID  uniform     a uniform grid with 64 cells per diameter
       everywhere  a refined grid, 16 cells per diameter on level 0, with level 2 (64 cells per diameter) in the whole domain
       wake        level 2 from 2 D in front of the cylinder to the outlet, 4 D high
       boxes       level 1 there, level 2 only around the cylinder
-      0.1 ...     follow(vorticity=0.1, max_level=2)
+      0.1 ...     set_adaptive_refinement(vorticity=0.1, max_level=2)
 The numbers of the guide: cylinder_follow_runs.txt.
 """
 import argparse
@@ -41,7 +41,7 @@ sim.set_boundary("y-", "free_slip")
 sim.set_boundary("y+", "free_slip")
 cylinder = sim.add_geometry(lf.circle((0.0, h / 2), 0.5))
 if follow:
-    sim.follow(vorticity=float(a.grid), max_level=2)
+    sim.set_adaptive_refinement(vorticity=float(a.grid), max_level=2)
 
 RAMP, PIECE, PERIOD = 22.5, 0.075, 5.17             # D / U: start of the inflow, time between two samples, shedding period
 t, drag, lift, cells, updates, seconds, frames = [], [], [], [], 0.0, 0.0, []
@@ -76,7 +76,7 @@ if len(up) > 2:
     row.append(f"periods {len(up) - 1:2d} Cd {cd[whole].mean():.5f} Cl_amp {np.ptp(cl[whole]) / 2:.5f} St {1 / np.diff(up).mean():.5f}")
 row.append(f"solver_s {seconds:7.2f} wall_s {wall:7.2f} {sim.solver.device}")
 if follow:
-    r = sim.solver._c.follow_report()               # the parts of follow(): looking at the flow, new blocks
+    r = sim.solver._c.adaptive_report()               # its parts: looking at the flow, new blocks
     spent = sum(r[k] for k in ("find", "leaves", "tables", "arrays", "transfer"))
     row.append(f"looks {r['checks']} changes {r['changes']} in {spent:.2f} s ({spent / seconds:.1%})")
 print(" ".join(row), flush=True)

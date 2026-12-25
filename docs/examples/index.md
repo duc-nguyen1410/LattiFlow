@@ -481,13 +481,13 @@ python examples/rayleigh_taylor.py --width 128 --time 4 --device gpu --gif rayle
 A bubble rising in a heavier fluid with surface tension: the two test cases
 of the benchmark of Hysing et al. (2009), density ratio 10 and 1000. Prints
 the rise velocity, the height of the centre of mass and the circularity next
-to the reference ranges. With `--follow` the small cells lie only around the
+to the reference ranges. With `--adaptive` the small cells lie only around the
 interface and move with it. `Simulation`. Run time: 22 s.
 
 ```bash
 python examples/rising_bubble.py
 python examples/rising_bubble.py --case 2    # density ratio 1000, thin tails
-python examples/rising_bubble.py --cells 128 --follow --device gpu    # small cells only around the interface
+python examples/rising_bubble.py --cells 128 --adaptive --device gpu    # small cells only around the interface
 python examples/rising_bubble.py --cells 128 --device gpu --gif rising_bubble.gif    # the animation shown
 ```
 :::{card-footer}
@@ -513,14 +513,14 @@ with a uniform fine grid: wake velocity, cell counts and solver time. The
 default is a short run with 2 levels (10 s) in which the wake does not shed
 yet. The second command made the animation (30 s): the wake sheds and both
 grids print the Strouhal number 0.184. The third, with 4 levels (128 cells
-per diameter on the cylinder), is made for a GPU. With `--follow` the finer
-blocks move with the vortices. `Simulation`, dimensionless.
+per diameter on the cylinder), is made for a GPU. With `--adaptive` (adaptive
+refinement) the finer blocks move with the vortices. `Simulation`, dimensionless.
 
 ```bash
 python examples/cylinder_refined.py
 python examples/cylinder_refined.py --steps 16000 --gif cylinder_refined.gif
 python examples/cylinder_refined.py --levels 4 --steps 30000 --device gpu
-python examples/cylinder_refined.py --follow --levels 3 --steps 16000 --device gpu
+python examples/cylinder_refined.py --adaptive --levels 3 --steps 16000 --device gpu
 ```
 :::{card-footer}
 [Details](cylinder_refined.md) · Source: [examples/cylinder_refined.py](../../examples/cylinder_refined.py)
@@ -945,7 +945,7 @@ of processes: 1.17·10⁻⁴ of the speed with the default 256 × 256 cells (com
 | Source terms and sponge layers | `lee_waves.py`, `salt_fingers_gradient.py`, `double_diffusive_wake.py` (background gradients), `kelvin_helmholtz.py` (background velocity), `magnetoconvection.py` (drag with one rate per component), `stokes_ekman.py` (rotation, wind stress, Stokes drift) | a source given as a rate (script in the [units guide](../units-guide.md)) |
 | Porous media | `porous_channel.py` | the Forchheimer drag, zones on refined grids ([guide](../user-guide/porous-media.md)) |
 | Two-phase flow | `rayleigh_taylor.py`, `rising_bubble.py` | drops at rest, layered channel flow (scripts in `docs/multiphase/`) |
-| Refined grids | `cylinder_refined.py`, `cylinder_refined_ibm.py`, `cylinder_refined_si.py`, `double_diffusive_wake.py` (scalars, sponges), `kelvin_helmholtz.py` (background velocity), `rising_bubble.py --follow` (two fluids, the finest level moves with the interface) | refinement in 3D |
+| Refined grids | `cylinder_refined.py`, `cylinder_refined_ibm.py`, `cylinder_refined_si.py`, `double_diffusive_wake.py` (scalars, sponges), `kelvin_helmholtz.py` (background velocity), `rising_bubble.py --adaptive` (two fluids, the finest level moves with the interface) | refinement in 3D |
 | Turbulence and collision models | BGK, MRT, LES and HRR in `taylor_green_turbulence.py`; TRT in `channel_physical.py`, `porous_channel.py` and `adjoint_bend.py` | LES with TRT (script in `docs/collision/`) |
 | Post-processing and statistics | `statistics.py`; Strouhal number in `cylinder.py`, Nusselt number in `rayleigh_benard.py` | probes |
 | Output | VTK: `cylinder.py --vtk`, `cylinder_refined.py --vtk`, `statistics.py`; HDF5: `long_run.py` | NumPy snapshots ([running a simulation](../user-guide/running.md)) |

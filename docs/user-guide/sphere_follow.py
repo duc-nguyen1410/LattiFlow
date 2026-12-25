@@ -1,5 +1,5 @@
-"""The drag of a sphere at Re = 100 on refined grids and with levels that follow the flow, in 3D: the second table of "Levels
-that follow the flow" in the grid refinement guide. One line per call: cells (mean over the run), cell updates, drag coefficient
+"""The drag of a sphere at Re = 100 on refined grids and with levels that follow the flow, in 3D: the second table of "Adaptive
+refinement" in the grid refinement guide. One line per call: cells (mean over the run), cell updates, drag coefficient
 (mean over the last period of the sound between inlet and outlet) and time.
 
     python docs/user-guide/sphere_follow.py GRID [--device gpu] [--time 30]
@@ -7,7 +7,7 @@ that follow the flow" in the grid refinement guide. One line per call: cells (me
 Lengths in diameters D, speeds in U: a box of 16 x 8 x 8 D with 12 cells per diameter on level 0 and 48 on level 2.
 GRID  boxes    level 1 in the near wake, level 2 around the sphere
       wake     level 2 in the whole near wake
-      0.1 ...  follow(vorticity=0.1, max_level=2)
+      0.1 ...  set_adaptive_refinement(vorticity=0.1, max_level=2)
 Made for a GPU: 0.1 needs 5 GB of its memory, 0.02 needs 10 GB.
 """
 import argparse
@@ -37,7 +37,7 @@ for side in ("y-", "y+", "z-", "z+"):
 sphere = sim.add_geometry(lf.sphere(centre=(0.0, 0.0, 0.0), radius=0.5, subdivisions=5))
 sim.set_velocity((1.0, 0.0, 0.0))
 if follow:
-    sim.follow(vorticity=float(a.grid), max_level=2)
+    sim.set_adaptive_refinement(vorticity=float(a.grid), max_level=2)
 
 PIECE, PERIOD = 0.25, 4 * length * speed * math.sqrt(3)  # D / U: time between two samples, period of the sound
 drag, cells, updates, seconds = [], [], 0.0, 0.0
@@ -52,7 +52,7 @@ late = drag[-math.floor(PERIOD / PIECE):]
 row = [f"{a.grid:6s} time {a.time:g} cells {sum(cells) / len(cells):9.0f} updates {updates:.4e} Cd {sum(late) / len(late):.5f} "
        f"solver_s {seconds:7.2f} {sim.solver.device}"]
 if follow:
-    r = sim.solver._c.follow_report()                   # the parts of follow(): looking at the flow, new blocks
+    r = sim.solver._c.adaptive_report()                   # its parts: looking at the flow, new blocks
     spent = sum(r[k] for k in ("find", "leaves", "tables", "arrays", "transfer"))
     row.append(f"looks {r['checks']} changes {r['changes']} in {spent:.2f} s ({spent / seconds:.1%})")
 print(" ".join(row), flush=True)

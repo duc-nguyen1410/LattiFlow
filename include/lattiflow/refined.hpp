@@ -14,7 +14,8 @@
 // Lambda is at most s (1/10 + 20 s), s = tau_L - 1/2, with the tau of the level,
 // for stability at tau close to 1/2; LES: the filter width is the level's cell size).
 //
-// build() chooses the blocks. They stay during a run, unless follow() lets them follow the flow.
+// build() chooses the blocks. They stay during a run, unless set_adaptive_refinement() lets them
+// follow the flow.
 //
 //   auto sim = lattiflow::make_refined_solver(cfg);           // cfg.nx, ny multiples of 16
 //   auto wall = sim->add_boundary({lattiflow::BoundaryType::Wall});
@@ -458,34 +459,35 @@ class RefinedSolver {
   };
   virtual RebuildReport rebuild(const Refinement& refinement, bool always = false) = 0;
 
-  // Refinement that follows the flow: after every `every` level-0 steps of run(), level m is put
-  // where the velocity changes by more than `vorticity` * `velocity` across a cell of level m - 1
-  // (the size of the curl of u times the cell size), up to max_level. The blocks that are there at
-  // the first call stay or become finer; those that overlap a box of `keep` (its level is not
-  // used) stay as they are. For what rebuild() can do. Give build() the blocks at the bodies on
-  // max_level, and `keep` the cells at an outlet PressureExtrapolated, Outflow or ZeroGradient: a
-  // change of the level there sends sound through the whole flow.
-  // With two fluids (add_phase_field, before follow()) the finest level, max_level, lies around the
-  // interface instead: 12 of its cells beyond those with 0.01 < phi < 0.99, and the way of the flow
-  // until the next look. set_phase() makes the first blocks; leave vorticity and velocity at 0.
-  struct FollowRule {
+  // Adaptive refinement, the levels follow the flow: after every `every` level-0 steps of run(),
+  // level m is put where the velocity changes by more than `vorticity` * `velocity` across a cell
+  // of level m - 1 (the size of the curl of u times the cell size), up to max_level. The blocks
+  // that are there at the first call stay or become finer; those that overlap a box of `keep` (its
+  // level is not used) stay as they are. For what rebuild() can do. Give build() the blocks at the
+  // bodies on max_level, and `keep` the cells at an outlet PressureExtrapolated, Outflow or
+  // ZeroGradient: a change of the level there sends sound through the whole flow.
+  // With two fluids (add_phase_field, before set_adaptive_refinement()) the finest level, max_level,
+  // lies around the interface instead: 12 of its cells beyond those with 0.01 < phi < 0.99, and the
+  // way of the flow until the next look. set_phase() makes the first blocks; leave vorticity and
+  // velocity at 0.
+  struct AdaptiveRefinement {
     double vorticity = 0.0, velocity = 0.0;
     int every = 0;
     int max_level = 1;
     std::vector<RefineBox> keep = {};
   };
-  virtual void follow(const FollowRule& rule) = 0;
+  virtual void set_adaptive_refinement(const AdaptiveRefinement& rule) = 0;
   // Before the first step: blocks for the flow set at the start. True if they changed; then its
   // values must be set again (they are at rest now), and the call repeated.
-  virtual bool follow_start() = 0;
+  virtual bool adaptive_start() = 0;
   // How often the blocks were checked and changed, and the seconds for finding the places and, as
   // in RebuildReport, for the change.
-  struct FollowReport {
+  struct AdaptiveReport {
     long long checks = 0, changes = 0;
     double find = 0, leaves = 0, tables = 0, arrays = 0, transfer = 0;
     double light = 0;  // two fluids: light fluid given back at the interface so far (level-0 cells)
   };
-  virtual FollowReport follow_report() const = 0;
+  virtual AdaptiveReport adaptive_report() const = 0;
 };
 
 // Create a refined solver with blocks of block_size^dim cells (16, 32 or 64)

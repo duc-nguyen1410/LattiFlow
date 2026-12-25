@@ -122,14 +122,14 @@ lattice velocity: 0.50 %, 2.0 % and 8.2 % of the bubble in case 1 with 64 cells 
 
 ## Blocks that follow the interface
 
-`follow()` works as for one fluid ([refined_follow.md](refined_follow.md)):
+`set_adaptive_refinement()` works as for one fluid ([refined_follow.md](refined_follow.md)):
 every few steps a kernel gives the regions that must be fine, and the blocks change.
 Two parts are different.
 
 **Where the finest level is wanted.** `FindInterface` takes the cells with
 0.01 < φ < 0.99 and a margin of 12 cells on every side (`kPhaseMargin`), plus the
 way that the flow goes until the next look. The coarser levels follow from the 2:1
-balance. A vorticity limit has no meaning here, and `follow()` refuses it.
+balance. A vorticity limit has no meaning here, and `set_adaptive_refinement()` refuses it.
 
 The margin was measured with the [rising bubble](../examples/rising_bubble.md), case 1 with
 64 cells across the bubble at the interface and `max_level=2`:
@@ -197,7 +197,7 @@ cells across the bubble, 1.2 to 1.3 times with 128, and 0.52 to 0.56 times with 
 
 ## Debugging tips
 
-- `solver._c.follow_report()` gives the number of looks and of changes, the seconds
+- `solver._c.adaptive_report()` gives the number of looks and of changes, the seconds
   in each part, and `light`: the light fluid that was given back so far, in cells of level 0.
 - A level can have no blocks at all, for instance level 0 in a small box. It can get
   some later, and lose them again (test `test_a_level_gets_its_first_blocks_and_loses_them`).

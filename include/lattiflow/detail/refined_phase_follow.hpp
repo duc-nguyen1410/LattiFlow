@@ -1,11 +1,12 @@
 // Two fluids on blocks that follow the interface, 2D (docs/algorithms/refined_phase.md).
 //
-// With follow() the finest level lies around the interface. After every `every` level-0 steps
-// FindInterface gives for each block of the finest level the box around its cells of the interface,
-// larger by kPhaseMargin cells on every side and longer by the way that the flow takes them until the
-// next time. The new blocks and their tables are made as for one fluid (find_boxes(), follow_flow(),
-// change_blocks()); phase_transfer() and phase_fill() move the state to them, by the steps of
-// refined_rebuild.hpp: a block that is made or removed holds one fluid, so only g is interpolated.
+// With set_adaptive_refinement() the finest level lies around the interface. After every `every`
+// level-0 steps FindInterface gives for each block of the finest level the box around its cells of
+// the interface, larger by kPhaseMargin cells on every side and longer by the way that the flow takes
+// them until the next time. The new blocks and their tables are made as for one fluid (find_boxes(),
+// follow_flow(), change_blocks()); phase_transfer() and phase_fill() move the state to them, by the
+// steps of refined_rebuild.hpp: a block that is made or removed holds one fluid, so only g is
+// interpolated.
 // This is done at the start of the next step, so the outputs read the blocks of the last one, and
 // the state is that of the last step: with its force and its walls (TwoFluids::last).
 #pragma once
@@ -152,7 +153,8 @@ void RefinedKokkosSolver<S, Exec, Real, B>::find_interface(int L, int first) {
     const Level& l = levels_[L];
     if (L + 1 < num_levels()) return;
     if (L != follow_.rule.max_level)
-      throw std::logic_error("lattiflow::RefinedSolver::follow: with two fluids call set_phase() after it");
+      throw std::logic_error("lattiflow::RefinedSolver::set_adaptive_refinement: with two fluids call "
+                             "set_phase() after it");
     Kokkos::parallel_for("lattiflow::find_interface", Policy(0, Shape::interior * index_t(l.nblocks)),
                          FindInterface<S, Real, B, RefinedKokkosSolver, BoxView>{
                              {l.old, {}, l.flags, two_.table, l.nbr}, l.phase.phi, follow_.box, first,
@@ -220,8 +222,8 @@ void RefinedKokkosSolver<S, Exec, Real, B>::phase_blocks(const ScalarFn& phi) {
       last.assign(v.end() - nx, v.end());
     }
     if (!any)
-      throw std::invalid_argument("lattiflow::RefinedSolver::set_phase: no interface for follow(), phi is "
-                                  "0 or 1 everywhere");
+      throw std::invalid_argument("lattiflow::RefinedSolver::set_phase: no interface for "
+                                  "set_adaptive_refinement(), phi is 0 or 1 everywhere");
     tree.balance();
     set_at_ = -1;  // what change_blocks() moves is not used
     change_blocks(tree, false);

@@ -1,7 +1,7 @@
 """Rising bubble: the two-dimensional benchmark of Hysing et al. (2009), test cases 1 and 2.
 
     python examples/rising_bubble.py [--device gpu|cpu] [--case 1|2] [--cells 64] [--time 3]
-                                     [--follow] [--gif PATH]
+                                     [--adaptive] [--gif PATH]
 
 A round bubble of light fluid, diameter D = 0.5, starts at rest at (0.5, 0.5)
 in a box of width 1 and height 2 filled with a heavy fluid. Gravity pulls
@@ -35,10 +35,11 @@ field phi (0 in the bubble, 1 in the heavy fluid), which keeps the interface
 its mobility (0.02 in lattice units) are numerical parameters. D and U are the
 units of length and velocity, and U is 0.02 cells per step.
 
-With --follow the grid is refined: blocks with --cells cells across D lie around
-the interface and move with it (Simulation.follow), and the cells away from it
-are up to 4 times larger. The result is that of the uniform grid with --cells
-cells across D, with fewer cell updates.
+With --adaptive the grid is refined: blocks with --cells cells across D lie around
+the interface and move with it (adaptive refinement,
+Simulation.set_adaptive_refinement), and the cells away from it are up to 4
+times larger. The result is that of the uniform grid with --cells cells across
+D, with fewer cell updates.
 
 Measured 140 times per time unit, on the line phi = 1/2 as the surface of
 the bubble (the three quantities of the benchmark):
@@ -77,9 +78,9 @@ p.add_argument("--device", default="auto")
 p.add_argument("--case", type=int, choices=(1, 2), default=1, help="test case of the benchmark")
 p.add_argument("--cells", type=int, default=64, help="cells across the bubble diameter D (even)")
 p.add_argument("--time", type=float, default=3.0, help="length of the run in time units")
-p.add_argument("--follow", action="store_true",
-               help="fine cells only around the interface: blocks that follow it (--cells: a "
-                    "multiple of 32)")
+p.add_argument("--adaptive", action="store_true",
+               help="adaptive refinement: fine cells only around the interface, in blocks that "
+                    "follow it (--cells: a multiple of 32)")
 p.add_argument("--gif", metavar="PATH", help="also save an animation of the phase field")
 args = p.parse_args()
 
@@ -91,21 +92,21 @@ rho_l = rho_h / rho_ratio
 mu_h = rho_h * U * D / Re           # dynamic viscosity of the heavy fluid, 10
 mu_l = mu_h / mu_ratio
 sigma = rho_h * U**2 * D / Eo       # surface tension, 24.5 in case 1, 1.96 in case 2
-dx = D / args.cells                 # cell size (with --follow: at the interface)
-level = 2 if args.follow else 0     # the finest level; each one halves the cell size
+dx = D / args.cells                 # cell size (with --adaptive: at the interface)
+level = 2 if args.adaptive else 0   # the finest level; each one halves the cell size
 
 # ref_length, ref_velocity: the reference length and velocity; lattice_velocity: U in cells per step
 sim = lf.Simulation(x=(0.0, 1.0), y=(0.0, 2.0), ref_length=D, cells=args.cells // 2**level,
                     ref_velocity=U, lattice_velocity=0.02, viscosity=mu_h / rho_h, density=rho_l,
                     periodic=(True, False),             # walls at the bottom and the top
                     collision="trt",                    # stable at a density ratio of 1000
-                    refine=[] if args.follow else None, device=args.device, precision="double")
+                    refine=[] if args.adaptive else None, device=args.device, precision="double")
 # The two fluids, the light one first (interface 4 cells wide, mobility 0.02 cells^2 per step).
 sim.add_phase_field(density=(rho_l, rho_h), viscosity=(mu_l / rho_l, mu_h / rho_h),
                     surface_tension=sigma)
 sim.set_gravity((0.0, -g))                              # the force rho(phi) g
-if args.follow:
-    sim.follow(max_level=level)                         # the finest level lies around the interface
+if args.adaptive:
+    sim.set_adaptive_refinement(max_level=level)        # the finest level lies around the interface
 # distance to the surface of the bubble, negative inside, where the light fluid is
 sim.set_phase(distance=lambda x, y: np.hypot(x - 0.5, y - 0.5) - D / 2)
 print(sim)
@@ -176,7 +177,7 @@ steps = sim.solver.time_step
 updates = np.mean(share) * np.prod(sim.shape) * 8**level * steps
 print(f"{steps} steps: {updates / run.solver_seconds / 1e6:.0f} MLUPS in the solver, "
       f"{run.wall_seconds:.1f} s total")
-if args.follow:
+if args.adaptive:
     print(f"cell updates: {100 * np.mean(share):.0f} % of the uniform grid, {run.solver_seconds:.1f} s in the "
           f"solver, {len(sim.blocks)} blocks at the end")
 

@@ -98,7 +98,7 @@ CUDA compiler.
    | `refined_layout.hpp` | block tree, 2:1 balance, halo / record / neighbour tables (host) | [refined_blocks.md](algorithms/refined_blocks.md) |
    | `refined_moments.hpp` | moment records, `Buoyancy`, `StoreMoments` | [level_coupling.md](algorithms/level_coupling.md) |
    | `level_coupling.hpp` | `rebuild()`, `HaloFill`: coarse ↔ fine | [level_coupling.md](algorithms/level_coupling.md) |
-   | `refined_follow.hpp`, `refined_rebuild.hpp`, `refined_store.hpp` | `follow()`: where the flow wants a level; new blocks during a run and what they are made from; kept memory | [refined_follow.md](algorithms/refined_follow.md) |
+   | `refined_follow.hpp`, `refined_rebuild.hpp`, `refined_store.hpp` | `set_adaptive_refinement()`: where the flow wants a level; new blocks during a run and what they are made from; kept memory | [refined_follow.md](algorithms/refined_follow.md) |
    | `refined_step.hpp` | `BlockStreamCollide`: `flow_cell()` on every block cell | [refined_step.md](algorithms/refined_step.md) |
    | `refined_rows.hpp` | the same on a CPU, a row of cells at a time; halo cells 16 at a time | [refined_step.md](algorithms/refined_step.md#rows-on-a-cpu) |
    | `refined_phase.hpp`, `refined_phase_follow.hpp` | two fluids, 2D: the interface on the finest level, one fluid in every coarser block; blocks that follow the interface | [refined_phase.md](algorithms/refined_phase.md) |
@@ -221,13 +221,13 @@ feature is used.
 | immersed boundary | `tests/test_ibm.cpp` | `test_ibm.py` | |
 | spring-mounted bodies (FSI) | `tests/test_ibm.cpp` (5, 6), `test_refined_ibm.cpp` | `test_ibm.py`, `test_refined_ibm.py` | `examples/viv_cylinder.py` |
 | refinement | `tests/test_refined.cpp`, `test_refined_3d.cpp` | `test_refined.py` | `examples/cylinder_refined.py` |
-| levels that follow the flow | `tests/test_refined_layout.cpp` | `test_follow.py`, `test_refined_rebuild.py`, `test_refined_rebuild_walls.py`, `test_refined_rebuild_models.py`; 3D: `test_follow_3d.py`, `test_refined_rebuild_3d.py` | `examples/cylinder_refined.py --follow` |
+| adaptive refinement (levels that follow the flow) | `tests/test_refined_layout.cpp` | `test_follow.py`, `test_refined_rebuild.py`, `test_refined_rebuild_walls.py`, `test_refined_rebuild_models.py`; 3D: `test_follow_3d.py`, `test_refined_rebuild_3d.py` | `examples/cylinder_refined.py --adaptive` |
 | immersed bodies on refined grids | `tests/test_refined_ibm.cpp` | `test_refined_ibm.py` | `examples/cylinder_refined_ibm.py`, `docs/refined_ibm/` |
 | VTK output | | `test_vtk.py` | |
 | checkpoint and restart | `tests/test_checkpoint.cpp`, `tests/test_mpi.cpp` | `test_checkpoint.py` | |
 | MPI domain decomposition | `tests/test_mpi.cpp` | | `docs/mpi/`, guide [mpi-guide.md](mpi-guide.md) |
 | GPU / CPU performance | | `test_device_arrays.py` | `docs/gpu/`, guide [gpu-guide.md](gpu-guide.md) |
-| two-phase flow (phase field) | | `test_multiphase.py`; refined grids: `test_refined_two_fluids.py` | `examples/rayleigh_taylor.py`, `examples/rising_bubble.py --follow`, `docs/multiphase/` |
+| two-phase flow (phase field) | | `test_multiphase.py`; refined grids: `test_refined_two_fluids.py` | `examples/rayleigh_taylor.py`, `examples/rising_bubble.py --adaptive`, `docs/multiphase/` |
 | convective outflow, moving walls (local density) | `tests/test_boundaries.cpp` | `test_outflow.py` | `docs/boundaries/` (`cylinder_outflow.py`, `reflection.py`, `moving_plates_drift.py`) |
 | post-processing | `tests/test_postprocess.cpp` | `test_postprocess.py` | `examples/statistics.py`, `examples/wake2d.py` |
 | exact coherent structures | | `test_ecs.py` | `examples/ecs_onset.py`, `examples/ecs_rbc_validation.py`, `examples/ecs_cylinder.py`, `examples/ecs_cylinder_orbit.py` |

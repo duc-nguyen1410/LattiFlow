@@ -523,7 +523,7 @@ template <class S, class Exec, class Real, int B>
 RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::rebuild(
     const Refinement& refinement, bool always) {
   require_built("rebuild");
-  no_two_fluids("RefinedSolver::rebuild (use follow)");
+  no_two_fluids("RefinedSolver::rebuild (use set_adaptive_refinement)");
   can_change("rebuild");
   if (!refinement.near.empty())
     throw std::logic_error("lattiflow::RefinedSolver::rebuild: give boxes, not Refinement::near");

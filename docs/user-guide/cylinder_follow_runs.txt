@@ -1,15 +1,15 @@
-Wake of a cylinder at Re = 100 on fixed grids and with levels that follow the flow: the numbers of "Levels that follow the flow"
+Wake of a cylinder at Re = 100 on fixed grids and with levels that follow the flow: the numbers of "Adaptive refinement"
 in the grid refinement guide. One line per run of cylinder_follow.py GRID --device gpu (double precision, 150 D/U, 40000 steps
 of level 0, NVIDIA A30). LattiFlow 0.4.0.dev0, 2026-12-25.
 cells: mean over the run; updates: cell updates of all levels; Cd, Cl_amp (half the range of the lift) and St over the whole
-periods in the last 60 D/U; solver_s: seconds in the solver; for follow() also the number of looks at the flow and of changes of
+periods in the last 60 D/U; solver_s: seconds in the solver; with adaptive refinement also the number of looks at the flow and of changes of
 the blocks, and the time that both took (part of solver_s).
 
 uniform     a uniform grid with 64 cells per diameter
 everywhere  a refined grid, 16 cells per diameter on level 0, with level 2 (64 cells per diameter) in the whole domain
 wake        level 2 from 2 D in front of the cylinder to the outlet, 4 D high
 boxes       level 1 there, level 2 only around the cylinder
-0.05 ...    follow(vorticity=0.05, max_level=2), ...
+0.05 ...    set_adaptive_refinement(vorticity=0.05, max_level=2), ...
 
 uniform    time 150 cells   578340 updates 9.1408e+10 periods 10 Cd 1.65097 Cl_amp 0.42087 St 0.19348 solver_s   19.39 wall_s   20.23 gpu
 uniform    time 150 cells   578340 updates 9.1408e+10 periods 10 Cd 1.65097 Cl_amp 0.42087 St 0.19348 solver_s   19.41 wall_s   20.95 gpu

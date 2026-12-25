@@ -1,7 +1,7 @@
 """Flow past a cylinder at Re = 100 on a refined grid.
 
     python examples/cylinder_refined.py [--device gpu|cpu] [--precision single|double]
-                                        [--levels 2|3|4] [--follow] [--steps 4000] [--gif PATH]
+                                        [--levels 2|3|4] [--adaptive] [--steps 4000] [--gif PATH]
 
 A cylinder of diameter D in a channel 24 D long and 6 D high, Reynolds number
 Re = U D / nu = 100. The top and bottom of the channel are free-slip
@@ -15,9 +15,10 @@ the same flow twice and compares the two:
             cylinder, and with --levels 4 a level-3 box (128 cells per
             diameter) on the cylinder
 
-With --follow the refined grid has no boxes. sim.follow() puts the finer levels,
-up to --levels, where the vorticity is large, and the blocks move with the wake
-during the run; the cylinder is on the finest level all the time.
+With --adaptive the refined grid has no boxes (adaptive refinement):
+sim.set_adaptive_refinement() puts the finer levels, up to --levels, where the
+vorticity is large, and the blocks move with the wake during the run; the
+cylinder is on the finest level all the time.
 
 --levels is the resolution option: the coarse grid itself is fixed, because
 the refinement boxes are placed on its blocks of 16 x 16 cells.
@@ -44,7 +45,7 @@ Both runs sample the velocity at a probe 2 D behind the cylinder during the
 second half of the run. The script prints, for each run, the mean streamwise
 velocity there (negative inside the recirculation zone), the amplitude of
 the cross-stream velocity, the Strouhal number St = f D / U of the vortex
-shedding once the wake sheds, the number of cells (with --follow: at the end)
+shedding once the wake sheds, the number of cells (with --adaptive: at the end)
 and the solver time. It saves cylinder_refined.png (vorticity with the block outlines).
 
 With --gif PATH the script also saves an animation of the vorticity on the
@@ -78,8 +79,9 @@ p.add_argument("--precision", default="double")
 p.add_argument("--re", type=float, default=100.0)
 p.add_argument("--steps", type=int, default=4_000, help="level-0 (coarse) time steps")
 p.add_argument("--levels", type=int, default=2, choices=(2, 3, 4))
-p.add_argument("--follow", action="store_true",
-               help="no boxes: the finer levels follow the wake (Simulation.follow)")
+p.add_argument("--adaptive", action="store_true",
+               help="adaptive refinement: no boxes, the finer levels follow the wake "
+                    "(Simulation.set_adaptive_refinement)")
 p.add_argument("--gif", metavar="PATH", help="also save an animation of the vorticity")
 p.add_argument("--vtk", metavar="PREFIX",
                help="write a ParaView time series of the refined run: PREFIX.pvd + "
@@ -164,9 +166,9 @@ if args.levels >= 3:   # level 2: x from -1.5 to 2.5, y from -1.5 to 1.5
 if args.levels >= 4:   # level 3: x and y from -1 to 1
     boxes.append(((-1 + h, -1 + h), (1 - h, 1 - h), 3))
 print("refined grid:")
-ref = channel(16, refine=[] if args.follow else boxes)
-if args.follow:
-    ref.follow(vorticity=0.1, max_level=args.levels - 1)
+ref = channel(16, refine=[] if args.adaptive else boxes)
+if args.adaptive:
+    ref.set_adaptive_refinement(vorticity=0.1, max_level=args.levels - 1)
 M = 1  # sample the probe on the level-1 grid
 run = runner.Runner(ref, stop_step=50 * pieces)
 signal, sample = probe(ref, M)
@@ -239,7 +241,7 @@ else:
 
         def show(k):
             im.set_data(vorticity(frames[k][0]).T)
-            if args.follow:
+            if args.adaptive:
                 outline(ax, frames[k][1])
 
         movie = animation.FuncAnimation(fig, show, frames=len(frames))

@@ -1,5 +1,5 @@
-// Refinement that follows the flow: RefinedKokkosSolver::follow(), with the limits of
-// refined_rebuild.hpp (docs/algorithms/refined_follow.md).
+// Adaptive refinement, the levels follow the flow: RefinedKokkosSolver::set_adaptive_refinement(),
+// with the limits of refined_rebuild.hpp (docs/algorithms/refined_follow.md).
 //
 // After every `every` level-0 steps the solver looks where the flow needs small cells and changes
 // its blocks (change_blocks()). Level m is wanted where the velocity changes too much across one
@@ -10,9 +10,9 @@
 // Where level m is there already it stays until the left side falls below half of that limit:
 // else blocks would come and go from one time to the next. FindVortices gives for each block and
 // level the box around the cells that want it, longer by the way that the flow takes them until
-// the next time and by one level-0 cell on every side. The blocks that were there when follow()
-// was called stay as they are or become finer. The rule is only in find_boxes(): another one
-// needs nothing but other boxes.
+// the next time and by one level-0 cell on every side. The blocks that were there when
+// set_adaptive_refinement() was called stay as they are or become finer. The rule is only in
+// find_boxes(): another one needs nothing but other boxes.
 #pragma once
 
 #include "lattiflow/detail/refined_rebuild.hpp"
@@ -91,20 +91,22 @@ struct FindVortices {
 };
 
 template <class S, class Exec, class Real, int B>
-void RefinedKokkosSolver<S, Exec, Real, B>::follow(const FollowRule& r) {
-  require_built("follow");
-  can_change("follow");
+void RefinedKokkosSolver<S, Exec, Real, B>::set_adaptive_refinement(const AdaptiveRefinement& r) {
+  require_built("set_adaptive_refinement");
+  can_change("set_adaptive_refinement");
   if (two_.on && (r.vorticity != 0.0 || r.velocity != 0.0))
-    throw std::invalid_argument("lattiflow::RefinedSolver::follow: with two fluids (add_phase_field) the "
-                                "blocks follow the interface; vorticity and velocity have no effect, "
-                                "leave them out");
+    throw std::invalid_argument("lattiflow::RefinedSolver::set_adaptive_refinement: with two fluids "
+                                "(add_phase_field) the blocks follow the interface; vorticity and "
+                                "velocity have no effect, leave them out");
   if (!two_.on && (!(r.vorticity > 0.0) || !(r.velocity > 0.0)))
-    throw std::invalid_argument("lattiflow::RefinedSolver::follow: vorticity and velocity must be > 0 "
-                                "(only two fluids, add_phase_field, go without them)");
-  if (r.every < 1) throw std::invalid_argument("lattiflow::RefinedSolver::follow: every must be > 0");
+    throw std::invalid_argument("lattiflow::RefinedSolver::set_adaptive_refinement: vorticity and "
+                                "velocity must be > 0 (only two fluids, add_phase_field, go without "
+                                "them)");
+  if (r.every < 1)
+    throw std::invalid_argument("lattiflow::RefinedSolver::set_adaptive_refinement: every must be > 0");
   if (r.max_level < 1 || r.max_level >= kMaxLevels)
-    throw std::invalid_argument("lattiflow::RefinedSolver::follow: max_level must be 1.." +
-                                std::to_string(kMaxLevels - 1));
+    throw std::invalid_argument("lattiflow::RefinedSolver::set_adaptive_refinement: max_level must be "
+                                "1.." + std::to_string(kMaxLevels - 1));
   if (follow_.rule.every == 0) {  // the first call: these blocks stay, those in `keep` as they are
     std::vector<BlockKey> keep;
     for (int L = 0; L < num_levels(); ++L)
@@ -152,7 +154,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::follow(const FollowRule& r) {
 template <class S, class Exec, class Real, int B>
 std::vector<RefineBox> RefinedKokkosSolver<S, Exec, Real, B>::find_boxes() {
   std::vector<RefineBox> out;
-  const FollowRule& r = follow_.rule;
+  const AdaptiveRefinement& r = follow_.rule;
   int blocks = 0;
   for (const Level& l : levels_) blocks += l.nblocks;
   if (blocks > int(follow_.box.extent(2)) || r.max_level != int(follow_.box.extent(1))) {
@@ -216,7 +218,7 @@ bool RefinedKokkosSolver<S, Exec, Real, B>::follow_flow() {
   tree.balance();
   const double leaves = clock.seconds() - find;
   const RebuildReport r = change_blocks(tree, false);
-  FollowReport& sum = follow_.report;
+  AdaptiveReport& sum = follow_.report;
   ++sum.checks;
   sum.changes += r.changed;
   sum.find += find;
@@ -230,9 +232,10 @@ bool RefinedKokkosSolver<S, Exec, Real, B>::follow_flow() {
 // The first blocks, from the values set at the start. If it returns true the flow is at rest and
 // these values must be set again, now on the new blocks.
 template <class S, class Exec, class Real, int B>
-bool RefinedKokkosSolver<S, Exec, Real, B>::follow_start() {
+bool RefinedKokkosSolver<S, Exec, Real, B>::adaptive_start() {
   if (follow_.rule.every == 0 || time_step_ != 0)
-    throw std::logic_error("lattiflow::RefinedSolver::follow_start: only after follow(), before the first step");
+    throw std::logic_error("lattiflow::RefinedSolver::adaptive_start: only after "
+                           "set_adaptive_refinement(), before the first step");
   set_at_ = -1;  // what change_blocks() moves is not used
   const bool changed = follow_flow();
   set_at_ = 0;
@@ -244,7 +247,7 @@ bool RefinedKokkosSolver<S, Exec, Real, B>::follow_start() {
 // the start of the next step (not twice at one time: set_at_).
 template <class S, class Exec, class Real, int B>
 void RefinedKokkosSolver<S, Exec, Real, B>::advance_following(int steps) {
-  can_change("follow");
+  can_change("set_adaptive_refinement");
   const int every = follow_.rule.every;
   while (steps > 0) {
     if (two_.on && time_step_ % every == 0 && time_step_ > set_at_) follow_flow();

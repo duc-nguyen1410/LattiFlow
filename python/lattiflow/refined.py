@@ -137,7 +137,7 @@ class RefinedSolver:
         self._geometry_fn = None  # the cell ids at points, as build() got them (for _cell_ids)
         self._geometry = None  # what `geometry = ...` got: used by build() without geometry
         self._refine = refine  # boxes of the constructor: the blocks are created when needed
-        self._follow = None     # follow(): vorticity, velocity, every, max_level
+        self._follow = None     # set_adaptive_refinement(): vorticity, velocity, every, max_level
         self._sources = {}      # scalar index -> it has a source term (set_scalar_source)
         self._sponge = False    # a sponge layer that relaxes a scalar is set (set_sponge)
         self._damping = None    # "sponge" (set_sponge) or "drag" (set_drag, set_rotation)
@@ -151,6 +151,9 @@ class RefinedSolver:
     @staticmethod
     def _boxes(refine, dim):
         """``refine`` as a list of (lower, upper, level), checked."""
+        if isinstance(refine, str):
+            raise ValueError(f'refine={refine!r}: refine="adaptive" is an input of lattiflow.Simulation; '
+                             "here give refine=[] and call set_adaptive_refinement(vorticity, velocity)")
         boxes = []
         for box in refine:
             try:
@@ -278,8 +281,8 @@ class RefinedSolver:
                              "level), without the LES eddy viscosity.")
     num_levels = property(lambda self: self._ready() or max(self._c.num_levels,
                                                             1 + self._follow[3] if self._follow else 0),
-                          doc="Number of levels (after build); with :meth:`follow` those that may "
-                              "come, so that the grid of the fields stays the same.")
+                          doc="Number of levels (after build); with :meth:`set_adaptive_refinement` "
+                              "those that may come, so that the grid of the fields stays the same.")
     num_cells = property(lambda self: self._ready() or self._c.num_cells,
                          doc="Cells of all levels.")
     num_fluid_cells = property(lambda self: self._ready() or self._c.num_fluid_cells)
@@ -587,7 +590,7 @@ class RefinedSolver:
         return r[: self.dim], (r[5] if self.dim == 2 else r[3:])
 
     def build(self, geometry=None, refine=(), refine_near=None) -> None:
-        """Create the blocks (once; with :meth:`follow` they change during the run).
+        """Create the blocks (once; with :meth:`set_adaptive_refinement` they change during the run).
 
         geometry: function ``f(x, y)`` (2D) or ``f(x, y, z)`` of cell-centre
             coordinates in level-0 units (NumPy arrays) returning a cell id
@@ -676,19 +679,19 @@ class RefinedSolver:
         if self._refine is not None:  # for _regrid
             self._refine, self._geometry = refine, geometry
         if self._follow and self._c.has_phase_field:  # then set_phase() chooses the blocks
-            self._c.follow(*self._follow, keep)
+            self._c.set_adaptive_refinement(*self._follow, keep)
         self._replay(state=True)  # with refine= in the constructor: the initial values given
         if self._follow and not self._c.has_phase_field:
-            self._c.follow(*self._follow, keep)
+            self._c.set_adaptive_refinement(*self._follow, keep)
             for _ in range(self._follow[3]):  # finer blocks where the initial flow needs them
-                if not self._c.follow_start():
+                if not self._c.adaptive_start():
                     break
                 self._replay(state=True)
 
-    def follow(self, vorticity: float | None = None, velocity: float | None = None,
-               max_level: int = 2, every: int = 32) -> None:
-        """Let the refinement follow the flow. Every ``every`` level-0
-        steps the blocks are made anew: level ``m`` is put where the velocity
+    def set_adaptive_refinement(self, vorticity: float | None = None, velocity: float | None = None,
+                                max_level: int = 2, every: int = 32) -> None:
+        """Adaptive refinement: the levels follow the flow. Every ``every``
+        level-0 steps the blocks are made anew: level ``m`` is put where the velocity
         changes by more than ``vorticity * velocity`` across a cell of level
         ``m - 1``, that is where the size of the vorticity times this cell size
         is above that limit. A level that is there stays until this falls below
@@ -716,7 +719,7 @@ class RefinedSolver:
         beyond those with 0.01 < phi < 0.99, and further by the way that the
         flow goes until the next time. ``vorticity`` and ``velocity`` have no
         effect then, and giving them is an error at the start of the run:
-        ``s.follow(max_level=3)``. With one fluid both are needed.
+        ``s.set_adaptive_refinement(max_level=3)``. With one fluid both are needed.
 
         Give it before the first step, with ``refine=`` in the constructor
         (``refine=[]`` for no fixed boxes). Velocities, walls, inlets, outlets,
@@ -725,9 +728,9 @@ class RefinedSolver:
         moving bodies, porous zones, sponge layers, time averages) is an error
         at the start of the run."""
         if self._refine is None:
-            raise RuntimeError("follow() needs refine= in the constructor: a list of boxes that "
-                               "stay refined, or refine=[]")
-        self._regrid("follow()")
+            raise RuntimeError("set_adaptive_refinement() needs refine= in the constructor: a list of "
+                               "boxes that stay refined, or refine=[]")
+        self._regrid("set_adaptive_refinement()")
         self._follow = (float(vorticity or 0), float(velocity or 0), int(every), int(max_level))
 
     def _ids_function(self, ids):
