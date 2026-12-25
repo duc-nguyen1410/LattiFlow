@@ -17,6 +17,14 @@ lambdas, as `flow_cell()` does ([time_step.md](time_step.md)). Nothing here
 knows the grid: the uniform solver calls it from
 [phase_step.md](phase_step.md), and a refined level can call the same code.
 
+```{image} ../pictures/phase_interface.png
+:alt: Left, a heavy drop on a grid of cells with a blurred edge. Right, the phase field along a cut through the edge: it rises from 0 in the light fluid to 1 in the heavy fluid, and from 0.12 to 0.88 over the width W of 4 cells
+:width: 100%
+:target: ../_images/phase_interface.png
+```
+
+*The phase field $\phi$ across the interface, which the formulas below start from. Click the picture to enlarge it.*
+
 ## Formulas
 
 | Quantity | Formula |

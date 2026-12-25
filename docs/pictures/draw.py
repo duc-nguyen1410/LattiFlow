@@ -1069,6 +1069,72 @@ def user_guide_map():
     say(xc, 0.44, "The guides derive each method step by step, from LBM fundamentals to GPUs and CPUs.", GREY, 10.5)
 
 
+@picture(5.80)
+def phase_interface():
+    """The interface between two fluids as the phase field holds it: a layer W cells wide (two-phase guide)."""
+    band(0.15, 5.65, "Two fluids on the grid: the interface is a layer a few cells wide, and φ says where you are in it")
+    n, d, R, Wd = 30, 0.132, 8.0, 4.0                  # cells, inches per cell, drop radius and width W in cells
+    x0, y0 = 0.50, 0.92
+    i, j = np.indices((n, n)) + 0.5
+    r = np.hypot(i - n / 2, j - n / 2)
+    phi = 0.5 - 0.5 * np.tanh(2 * (r - R) / Wd)
+    shade = matplotlib.colors.LinearSegmentedColormap.from_list("phase", [tint(BLUE, 0.07), BLUE])
+    ax.imshow(phi.T, extent=(x0, x0 + n * d, y0, y0 + n * d), origin="lower", aspect="auto", cmap=shade,
+              vmin=0, vmax=1, zorder=3)
+    for k in range(n + 1):
+        ax.plot([x0 + k * d, x0 + k * d], [y0, y0 + n * d], color="white", lw=0.5, zorder=4)
+        ax.plot([x0, x0 + n * d], [y0 + k * d, y0 + k * d], color="white", lw=0.5, zorder=4)
+    xm, ym = x0 + n * d / 2, y0 + n * d / 2
+    say(xm, ym + 0.60, "heavy fluid", "white", 11.5, ha="center", weight="bold", zorder=6)
+    say(xm, ym + 0.34, r"$\phi = 1$", "white", 14, ha="center", zorder=6)
+    say(x0 + 0.12, y0 + n * d - 0.20, "light fluid", fs=11.5, weight="bold", zorder=6)
+    say(x0 + 0.12, y0 + n * d - 0.46, r"$\phi = 0$", fs=14, zorder=6)
+    xa, xb = xm - (R + 6) * d, xm - (R - 6) * d        # the cut: 6 cells on each side of the interface
+    yc = ym - 0.5 * d
+    ax.plot([xa, xb], [yc, yc], color=RED, lw=2.0, zorder=6, solid_capstyle="butt")
+    for x in (xa, xb):
+        ax.plot([x, x], [yc - 0.08, yc + 0.08], color=RED, lw=2.0, zorder=6)
+    say(xa, yc + 0.22, "cut", RED, 10.5, zorder=6)
+    say(x0, 0.62, "a heavy drop, 16 cells across, with W = 4", GREY, 10.5)
+
+    px, py, pw, ph = 5.75, 2.55, 5.45, 2.30             # the profile along the cut
+    X = lambda x: px + (x + 6) / 12 * pw
+    Y = lambda f: py + f * ph
+    ax.plot([px, px + pw], [py, py], color=INK, lw=1.0, zorder=4)
+    ax.plot([px, px], [py, py + ph], color=INK, lw=1.0, zorder=4)
+    for x in range(-6, 7, 2):
+        ax.plot([X(x), X(x)], [py - 0.06, py], color=INK, lw=1.0)
+        say(X(x), py - 0.21, str(x).replace("-", "−"), GREY, 10, ha="center")
+    say(px + pw / 2, py - 0.47, "distance along the cut from the middle of the interface, in cells", GREY, 10.5,
+        ha="center")
+    for f in (0, 0.5, 1):
+        ax.plot([px - 0.06, px], [Y(f), Y(f)], color=INK, lw=1.0)
+        say(px - 0.14, Y(f), f"{f:g}", GREY, 10, ha="right")
+    say(px - 0.14, Y(1) + 0.30, r"$\phi$", fs=15, ha="right")
+    for f in (0.12, 0.88):
+        ax.plot([px, px + pw], [Y(f), Y(f)], color=GREY, lw=0.9, ls=(0, (4, 3)), zorder=3)
+    say(px + pw - 0.05, Y(0.12) + 0.14, "0.12", GREY, 10, ha="right")
+    say(px + 0.08, Y(0.88) + 0.14, "0.88", GREY, 10)
+    for x in (-Wd / 2, Wd / 2):
+        ax.plot([X(x), X(x)], [py, py + ph], color=GREY, lw=0.9, ls=(0, (4, 3)), zorder=3)
+    x = np.linspace(-6, 6, 241)
+    ax.plot(X(x), Y(0.5 + 0.5 * np.tanh(2 * x / Wd)), color=BLUE, lw=2.4, zorder=5)
+    xk = np.arange(-5.5, 6.0, 1.0)
+    ax.plot(X(xk), Y(0.5 + 0.5 * np.tanh(2 * xk / Wd)), "o", color=BLUE, mec="white", mew=1.0, ms=7, zorder=6)
+    length(X(-Wd / 2), X(Wd / 2), py + ph + 0.16, "W = 4 cells", INK)
+    say(X(-5.8), Y(0.30), "light fluid", GREY, 10.5)
+    say(X(5.8), Y(0.70), "heavy fluid", GREY, 10.5, ha="right")
+    say(X(5.95), Y(0.36), r"$\phi = \frac{1}{2} + \frac{1}{2}\,\tanh\,(2x\,/\,W)$", fs=12.5, ha="right")
+    xt = px - 0.35
+    t = say(xt, 1.55, "Density and dynamic viscosity follow φ:", fs=11)
+    say(xt + size(t)[0] + 0.14, 1.55,
+        r"$\rho = \rho_L + \phi\,(\rho_H - \rho_L)$,   $\mu = \mu_L + \phi\,(\mu_H - \mu_L)$", fs=13)
+    t = say(xt, 1.19, "Surface tension acts only inside the layer, where φ changes:", fs=11)
+    say(xt + size(t)[0] + 0.14, 1.19, r"$\mathbf{F}_s = \mu_\phi \nabla\phi$", fs=13)
+    t = say(xt, 0.62, "width, mobility", SLATE, 10.5, **MONO)
+    say(xt + size(t)[0] + 0.12, 0.62, "are numerical choices; the other inputs are physics.", GREY, 10.5)
+
+
 def swirl(x, y, r, colour=RED):
     """A vortex."""
     t = np.linspace(1.2, 3.3 * np.pi, 90)
