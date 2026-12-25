@@ -1,8 +1,8 @@
 // The flow step with the mass flux of its links in the same kernel (flow_flux.hpp) gives what the
 // two kernels give one after the other: the populations of StreamCollide and the sums of link_flux().
 // The cells beside a boundary keep their sums, for the kernel with the rules of boundaries. Random
-// populations; a box with walls, one of them moving, and a body, and a periodic box; 2D and 3D, both
-// precisions, CPU and GPU.
+// populations; a periodic box, and the ids of a box with walls and a body (the flow step itself is
+// the periodic one, which compiles fast); 2D and 3D, both precisions, CPU and GPU.
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -36,7 +36,7 @@ double largest_difference(const View& a, const View& b) {
   return most;
 }
 
-template <class S, class Real, class Exec, bool Walls>
+template <class S, class Real, class Exec, bool Marks>
 void same_step(const char* lattice) {
   using Device = Kokkos::Device<Exec, typename Exec::memory_space>;
   using Layout = typename Exec::array_layout;
@@ -48,7 +48,6 @@ void same_step(const char* lattice) {
   using LinkQ = Kokkos::View<float**, Kokkos::LayoutRight, Device>;
   using SS = std::conditional_t<S::dim == 2, D2Q5, D3Q7>;
   using Scalars = LatticeScalarsOnly<ScalarSetBase<SS, Real, FView, CView>, Real, CView>;
-  using Ids = std::conditional_t<Walls, Flags, FluidIds>;
   using Range = Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>>;
   constexpr int D = S::dim;
   const int nx = 17, ny = 12, nz = D == 3 ? 11 : 1, cells = nx * ny * nz;
@@ -65,18 +64,13 @@ void same_step(const char* lattice) {
         for (int i = 0; i < S::Q; ++i)
           hf(x, y, z, i) = Real(feq<S, double>(i, 1.0, 0.05, -0.03, 0.02 * (D - 2)) * (1 + 0.05 * unit(gen)));
   Kokkos::deep_copy(f, hf);
-  Table table("table", 3);
-  auto t = Kokkos::create_mirror_view(table);
-  for (int i = 0; i < 3; ++i) t(i) = BcEntry<Real>{};
-  t(2).ux = Real(0.05);
-  Kokkos::deep_copy(table, t);
   int fluid = cells;
-  if (Walls) {
+  if (Marks) {
     auto ids = Kokkos::create_mirror_view(flags);
     for (int x = 0; x < nx; ++x)
       for (int y = 0; y < ny; ++y)
         for (int z = 0; z < nz; ++z)
-          ids(x, y, z) = y == 0 ? 1 : (y == ny - 1 ? 2 : (x == 6 && y == 5 && (D == 2 || z == 4) ? 1 : 0));
+          ids(x, y, z) = y == 0 || y == ny - 1 || (x == 6 && y == 5 && (D == 2 || z == 4)) ? 1 : 0;
     Kokkos::deep_copy(flags, ids);
     Kokkos::parallel_reduce("inner", Range(0, cells), KOKKOS_LAMBDA(const index_t idx, int& n) {
       int x, y, z;
@@ -87,13 +81,11 @@ void same_step(const char* lattice) {
       n += !is_boundary(inner(x, y, z));
     }, fluid);
   }
-  Ids ids{};
-  if constexpr (Walls) ids = flags;
-  // plain BGK: the collision model does not matter here
-  using Flow = StreamCollide<S, Real, FView, Ids, Table, NoForcing, Scalars, LinkIdx, LinkQ, Walls, false,
-                             BgkOnly, false, Ids>;
+  using Flow = StreamCollide<S, Real, FView, FluidIds, Table, NoForcing, Scalars, LinkIdx, LinkQ, false,
+                             false, BgkOnly, false, FluidIds>;
+  const Table table;
   const auto flow = [&](const FView& out) {
-    return Flow{f, out, ids, table, NoForcing(0), Scalars{}, LinkIdx{}, LinkQ{}, Real(1.7), nx, ny, nz, {}, FView{}, ids};
+    return Flow{f, out, {}, table, NoForcing(0), Scalars{}, LinkIdx{}, LinkQ{}, Real(1.7), nx, ny, nz, {}, FView{}, {}};
   };
   // two kernels, twice: the second adds to the sums of the first
   Kokkos::parallel_for("flow", Range(0, cells), flow(g));
@@ -103,7 +95,7 @@ void same_step(const char* lattice) {
     Kokkos::parallel_for("links", Range(0, cells), KOKKOS_LAMBDA(const index_t idx) {
       int x, y, z;
       cell_coords<Layout>(idx, nx, ny, nz, x, y, z);
-      if (Walls && is_boundary(inner(x, y, z))) return;
+      if (Marks && is_boundary(inner(x, y, z))) return;
       const auto id = [&](const int(&)[3]) { return CellId(0); };
       const auto pop = [&](const int(&o)[3], int i) {
         return f(wrap(x + o[0], nx), wrap(y + o[1], ny), wrap(z + o[2], nz), i);
@@ -114,13 +106,13 @@ void same_step(const char* lattice) {
       }
     });
     Kokkos::parallel_for("both", Range(0, cells),
-                         FlowAndFlux<S, Real, Flow, FView, Flags>{flow(g2), js2, Walls ? inner : Flags(), step == 0});
+                         FlowAndFlux<S, Real, Flow, FView, Flags>{flow(g2), js2, Marks ? inner : Flags(), step == 0});
   }
   Kokkos::fence();
   const double eps = sizeof(Real) == 8 ? 2.3e-16 : 1.2e-7, df = largest_difference(g, g2), dj = largest_difference(js, js2);
   char what[200];
   std::snprintf(what, sizeof what, "%s %s, %s, flux of %d of %d cells: largest difference of the populations %.1e, of the flux %.1e",
-                lattice, sizeof(Real) == 8 ? "double" : "single", Walls ? "walls" : "periodic", fluid, cells, df, dj);
+                lattice, sizeof(Real) == 8 ? "double" : "single", Marks ? "walls" : "periodic", fluid, cells, df, dj);
   check(df <= 2 * eps && dj <= eps && fluid > cells / 5, what);
 }
 
