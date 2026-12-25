@@ -140,6 +140,22 @@ def test_layers_at_rest(ratio, collision, device):
 
 
 @pytest.mark.parametrize("device", DEVICES)
+def test_moving_walls_drag_two_layers(device):
+    """Both walls start to move, in blocks of level 0; the shear reaches the interface on level 1."""
+    shape, level, y0 = (16, 64), 1, 32.0
+    whole, refined = both(shape, level, [((0, 24), (16, 40), level)], (1.0, 10.0, 0.1, 0.02, 1e-3, 0.02),
+                          lambda x, y: 0.5 - 0.5 * np.tanh(2 * (y - y0) * 2**level / W), walls=True,
+                          whole=True, device=device)
+    for s in (whole, refined):
+        s.update_boundary(1, "wall", velocity=(0.02, 0.0))
+        s.run(2000)
+    u = on_blocks_of(refined, whole.velocity()[0])
+    error = np.abs(refined.velocity()[0] - u)[:, 2:-2].max()
+    print("moving walls: slowest", u[:, 2:-2].min(), "largest difference", error)
+    assert u[:, 2:-2].min() < 1e-4 and error < 1e-4
+
+
+@pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("level, inside, collision", [(1, 1.0, "bgk"), (1, 0.0, "mrt"), (2, 0.0, "trt")])
 def test_drop_and_bubble_at_rest(level, inside, collision, device):
     """The jump of the pressure, the shape and the spurious currents are those of the finest level
@@ -399,6 +415,9 @@ def test_simulation_names_what_does_not_work():
                                ((body, two), NotImplementedError, "bodies")):
         with pytest.raises(error, match=text):
             sim(*calls)
+    cube = {**BUBBLE, "size": (1.0, 1.0, 1.0), "periodic": (True, True, True)}
+    with pytest.raises(ValueError, match="not available in 3D"):
+        two(lf.Simulation(**cube, refine=[]))
     s = sim(two, lambda s: s.follow(max_level=2))
     with pytest.raises(ValueError, match="cells of the finest level"):
         s.set_phase(phi=np.zeros(s.shape))

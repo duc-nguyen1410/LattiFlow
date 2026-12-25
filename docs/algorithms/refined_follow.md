@@ -7,7 +7,8 @@ where it needs small cells, and changes its blocks. Between two changes
 nothing differs from a grid with fixed blocks: the same kernels run on the same
 kinds of tables. Two parts can be read on their own: **where** a level is
 wanted (`find_boxes()`), and **how** the blocks change without a change of the
-flow (`change_blocks()`).
+flow (`change_blocks()`). With two fluids the finest level follows their
+interface instead of the vorticity: [refined_phase.md](refined_phase.md).
 
 ## Where a level is wanted: `refined_follow.hpp`
 

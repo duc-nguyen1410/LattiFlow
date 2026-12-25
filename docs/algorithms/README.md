@@ -84,6 +84,7 @@ The force used in steps 3–4 comes from `Forcing::at()`
 | [refined_blocks.md](refined_blocks.md) | `detail/refined_blocks.hpp`, `detail/refined_layout.hpp` | blocks and halos, block tree, 2:1 balance, tables |
 | [level_coupling.md](level_coupling.md) | `detail/refined_moments.hpp`, `detail/level_coupling.hpp` | moment records, coarse ↔ fine interpolation and restriction, rescaling |
 | [refined_follow.md](refined_follow.md) | `detail/refined_follow.hpp`, `detail/refined_rebuild.hpp`, `detail/refined_store.hpp` | levels that follow the flow: where a level is wanted, new blocks during a run |
+| [refined_phase.md](refined_phase.md) | `detail/refined_phase.hpp`, `detail/refined_phase_follow.hpp` | two fluids on a refined grid: the finest level holds the interface and follows it |
 | [refined_step.md](refined_step.md) | `detail/refined_step.hpp` | one level's stream + collide; where extra physics goes |
 | [refined_output.md](refined_output.md) | `detail/refined_output.hpp`, `detail/refined_post.hpp` | density / velocity / scalar of a block cell; zero-copy views and probes per level |
 | [refined_ibm.md](refined_ibm.md) | `detail/refined_ibm.hpp` | immersed bodies on refined grids (one level per body, block lookup, level-0 units); tutorial: [../refined-ibm-guide.md](../refined-ibm-guide.md) |
