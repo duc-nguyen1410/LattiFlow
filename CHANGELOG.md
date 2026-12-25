@@ -18,8 +18,26 @@ All notable changes to LattiFlow are listed here. The format follows
   the new schemes yet. `check()` names `scheme="fv"` where it warns that the relaxation time of a lattice scalar is
   close to 1/2. Guide: [scalar-porous-guide §2.8](docs/scalar-porous-guide.md#28-sharp-scalars-the-finite-volume-schemes),
   algorithm: [docs/algorithms/weno_scalar.md](docs/algorithms/weno_scalar.md).
+- Finite-volume scalars (`scheme="fv"`, `"weno5"` or `lf.FiniteVolume(...)`) take walls with a given flux and
+  walls that exchange with their surroundings (`scalar_bc="flux"` and `"robin"`), also at inlets and outlets,
+  on the regular and on the refined grid; `run()` raised an error before. Values and signs are those of the
+  lattice scalars, so that a script changes only `scheme=`. A linear profile is exact, the error is of second
+  order, the total changes by exactly the flux that is put in, and neither the flux nor the transfer
+  coefficient shortens the time step of the scalar. A wall with a given flux can take a scalar with `"fv"` out
+  of the range that it started in, on the side of the flux
+  ([docs/algorithms/weno_scalar.md](docs/algorithms/weno_scalar.md#walls-bodies-inlets-and-outlets)).
 - `examples/salt_fingers_unbounded.py`: unbounded salt fingers at a diffusivity ratio of 0.01, compared
   with a relative periodic orbit of the spectral code DECS.
+- Levels that follow the flow, in 2D: `Simulation.follow(vorticity=0.1, max_level=2, every=None)` and
+  `RefinedSolver.follow(vorticity, velocity, max_level, every)` (C++ `RefinedSolver::follow`, `rebuild`). During the
+  run the grid becomes finer where the velocity changes quickly from cell to cell, for instance along the vortices
+  of a wake, and coarser again behind them. Mass and momentum are the same before and after a change of the blocks.
+  In the wake of a cylinder at Re = 100, drag, lift and Strouhal number are those of a grid with the finest level
+  everywhere to 0.03 %, with a sixth of the cell updates.
+  It works for velocity and pressure, with walls, inlets, outlets and bodies at rest; a run with anything else
+  (3D, scalars, forces, moving bodies, LES) stops at its start with an error. Example:
+  `examples/cylinder_refined.py --follow`; guide:
+  [levels that follow the flow](docs/user-guide/grid-refinement.md#levels-that-follow-the-flow).
 - `ecs.newton`: `gmres_rel_tol` stops each linear solve at a relative residual, and
   `krylov_reuse=n` preconditions it with the Krylov directions of the earlier Newton iterations
   (flexible GMRES, `ecs.KrylovReuse`; no extra flow map). Both are off by default and follow DECS.
@@ -64,8 +82,10 @@ All notable changes to LattiFlow are listed here. The format follows
   and the circularity next to the reference ranges; its page gives the numbers on four grids and
   their limits.
 - `--snapshot PATH` saves a picture of the flow in `adjoint_bend.py`, `channel_physical.py`,
-  `cylinder_refined_ibm.py`, `porous_channel.py` and two turbulence scripts; the pages show it.
-- Every example card of the documentation opens a page of its own: the problem as it is solved, the
+  `cylinder_refined_ibm.py` and `porous_channel.py`; in `taylor_green_re1600.py` and `channel_re180.py` it
+  saves the velocity field (`.npz`), which `taylor_green_snapshot.py` and `channel_snapshot.py` draw. The
+  pages show the pictures.
+- Almost every example card of the documentation opens a page of its own: the problem as it is solved, the
   reference, the result with the source of each number, the run time and the options. The cavity page compares the run time
   with Oceananigans on the same hardware, the Rayleigh-Benard page adds a spectral solution
   (`docs/examples/reference/`).
@@ -102,6 +122,19 @@ All notable changes to LattiFlow are listed here. The format follows
   of the rolls. Ra_c is 1708.6 against 1707.9 of linear theory (Pr = 1, k = pi, 64 cells across
   the layer) and 1707.9 against 1707.8 (Pr = 0.71, k = 3.117, 126 cells); the Nusselt number of
   the rolls is within 0.05 % of Dedalus on the finest grids, at about second order.
+- Bifurcation diagram of the cylinder wake on a refined grid (`docs/ecs/cylinder_branches.py --refine 1
+  --outlet pressure_extrapolated`, ECS guide section 4.8): the steady wake from Re 40 to 100 and the
+  shedding orbits from Re 48 to 100 on two levels, compared at every point with the uniform grid and
+  with nekecs. From Re 60 on the two grids agree to 0.0002 U/D in the growth rate, 0.03 % in the
+  frequency and 0.08 % in the period. Below, the outlet changes the results: up to 2.3 % in the
+  frequency at Re 40 and 0.4 % in the period at Re 50 with `pressure_extrapolated`.
+- Unstable eigenvalues of the plane Couette solutions EQ1 to EQ11, counted and compared with table 1
+  of Gibson, Halcrow & Cvitanović (2009) on 32 and 48 cells across the gap: the counts agree for EQ1
+  to EQ5, EQ7, EQ9 and EQ10, and for EQ8 and EQ11 within their marginal eigenvalues; EQ6 has 21
+  instead of 19 (`docs/examples/ecs_couette.md`).
+- `docs/ecs/cylinder_branches.py` keeps the eigenvalue that continues the one of the point above (by
+  the overlap of the modes), and no longer a standing sound wave of the box, which decays more slowly
+  than the shedding mode below Re 44. A run on a refined grid has its own result files.
 
 ### Changed
 

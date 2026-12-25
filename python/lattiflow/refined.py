@@ -693,11 +693,11 @@ class RefinedSolver:
         ``max_level`` too (``refine_near`` of :meth:`build`): new blocks there
         are an error.
 
-        vorticity: limit of ``|curl u| h / velocity`` in a cell of size ``h``,
-            without unit, e.g. 0.1. A smaller value refines more.
-        velocity: reference velocity in lattice units.
-        max_level: the finest level (each one halves the cell size).
-        every: level-0 steps from one time to the next.
+        ``vorticity`` is the limit of ``|curl u| h / velocity`` in a cell of size
+        ``h``, without unit, e.g. 0.1: a smaller value refines more.
+        ``velocity`` is the reference velocity in lattice units, ``max_level``
+        the finest level that may be used (each one halves the cell size), and
+        ``every`` the number of level-0 steps from one time to the next.
 
         Give it before the first step, with ``refine=`` in the constructor
         (``refine=[]`` for no fixed boxes). Velocities, walls, inlets, outlets,
@@ -1065,9 +1065,9 @@ class RefinedSolver:
         constant to round-off across the level edges, and with ``"fv"`` the
         scalar keeps its bounds there too.
         They need a diffusivity of at most ``1 / (4 dim 2**L)``,
-        L the finest level. Walls, resting bodies, inlets with a fixed value,
-        outlets and sponge layers work; :meth:`run` refuses immersed (IBM)
-        bodies, porous zones and Flux / Robin scalar boundaries.
+        L the finest level. Every ``scalar_bc`` of :meth:`add_boundary`,
+        resting bodies and sponge layers work; :meth:`run` refuses immersed
+        (IBM) bodies and porous zones.
 
         ``bounds=(lower, upper)``: limits for the values of a finite-volume scalar,
         also across the level edges, as in :meth:`Solver.add_scalar`."""

@@ -25,6 +25,10 @@
 // about the wall face: C_ghost = C_mirror (zero flux) or 2 C_w - C_mirror (value),
 // or C_w where the flow comes in, and with limited face values (the mirrored value would
 // double the slope, and a cell could give away more than it has).
+// With a fixed flux q, or a Robin condition q = h (C_inf - C_w), all that crosses the face
+// is q into the fluid, as for a lattice scalar (scalar.hpp). The ghost values continue the
+// slope at the wall, C_ghost = C_mirror + n q / D, n the distance between the two cells
+// (less where the grid does not resolve that slope: FvWall::rise).
 // Mass through the boundaries of a cell: E = rho_0 - rho_1 - div J of the faces
 // between fluid cells, whatever the rule of the boundary is. fv_divergence() gives
 // it to the faces with a normal velocity or a pressure; it carries C_w in and C out
@@ -202,12 +206,34 @@ struct FvWall {
   // fixed value; fixed value that the flow can carry in; the mass that crosses
   // the face carries C (else nothing, without a fixed value)
   bool value = false, inlet = false, carries = false;
+  // fixed flux or Robin condition; one where no fluid crosses the face, which gives the slope there
+  bool given = false, slope = false;
   int mass = 0;       // 0: none crosses it, 1: that of a given velocity, 2: what the flow lets through
-  Real c = 0, j = 0;  // the value; rho_w u_w along the axis (mass = 1)
+  Real c = 0, j = 0;  // the value (Robin: C_inf); rho_w u_w along the axis (mass = 1)
+  Real q = 0, h = 0;  // fixed flux into the fluid; coefficient of a Robin condition (with the window, as D)
+
+  // The given flux into the fluid beside a cell of value C; J: mass that comes in through the face.
+  // Robin: what goes through the half cell between the two gives the value C_w on the wall,
+  //   h (c - C_w) = 2 D (C_w - C) + J C_w  (J C where the mass goes out).
+  KOKKOS_FORCEINLINE_FUNCTION Real into(Real C, Real D, Real J) const {
+    if (h == Real(0)) return q;
+    const Real in = J > 0 ? J : Real(0), out = in - J;
+    return h * ((2 * D + in) * c - (2 * D + out) * C) / (h + 2 * D + in);
+  }
+  // Rise per cell of the ghost values beyond the wall: the slope q / D. The layer that a fixed flux makes
+  // can be thinner than a cell; the rise is therefore at most twice the difference d between the cell at
+  // the wall (value C) and the next one. Robin: it is at most 2 (C_inf - C); with limited face values the
+  // ghost value stops at C_inf, as at C_w for a fixed value.
+  KOKKOS_FORCEINLINE_FUNCTION Real rise(Real C, Real d, Real D, bool limited) const {
+    const bool robin = h != Real(0);
+    const Real g = into(C, D, Real(0)) / D, m = robin ? c - C : 2 * d;
+    if (robin && !limited) return g;
+    return g * m > 0 ? (g > 0 ? Kokkos::fmin(g, m) : Kokkos::fmax(g, m)) : Real(0);
+  }
 };
-// un: velocity of the boundary along the axis.
+// dt: flow steps of the window; un: velocity of the boundary along the axis, times dt.
 template <class Real, class Entry>
-KOKKOS_FORCEINLINE_FUNCTION FvWall<Real> fv_wall(const Entry& e, int s, Real un) {
+KOKKOS_FORCEINLINE_FUNCTION FvWall<Real> fv_wall(const Entry& e, int s, Real dt, Real un) {
   FvWall<Real> w;
   // the fluid crosses these with a velocity of its own
   const bool through = e.type == kBcPressure || e.type == kBcPressureExtrapolated ||
@@ -215,7 +241,12 @@ KOKKOS_FORCEINLINE_FUNCTION FvWall<Real> fv_wall(const Entry& e, int s, Real un)
   w.value = e.scalar_type[s] == kScValue;
   w.carries = e.scalar_type[s] == kScOutflow;
   w.mass = through ? 2 : (un != Real(0) ? 1 : 0);
-  w.inlet = w.value && (un != Real(0) || e.profile || through);
+  const bool open = un != Real(0) || e.profile || through;
+  w.inlet = w.value && open;
+  w.given = e.scalar_type[s] == kScFlux || e.scalar_type[s] == kScRobin;
+  w.slope = w.given && !open;
+  if (e.scalar_type[s] == kScFlux) w.q = dt * e.scalar_value[s];
+  if (e.scalar_type[s] == kScRobin) w.h = dt * e.scalar_transfer[s];
   w.c = e.scalar_value[s];
   w.j = e.rho * un;
   return w;
@@ -243,23 +274,35 @@ KOKKOS_FORCEINLINE_FUNCTION void fv_cell_fluxes(const Faces& faces, FvAxis<Real,
                                                 Real& flo, Real& fhi) {
   Real(&v)[2 * R + 1] = x.v;
   const FvWall<Real>&wlo = x.wlo, &whi = x.whi;
+  // a: the cell at the wall, b: the next one, where the fluid is wider than one cell
+  const auto rise = [&](const FvWall<Real>& w, int a, int b) {
+    return w.slope ? w.rise(v[a], x.hi + x.lo > 2 ? v[a] - v[b] : Real(0), D, fv_limited(faces.scheme)) : Real(0);
+  };
+  const Real rhi = rise(whi, R + x.hi - 1, R + x.hi - 2);
   for (int k = x.hi; k <= R; ++k) {
     const Real m = v[R + 2 * x.hi - 1 - k];
     v[R + k] = whi.inlet || (whi.value && fv_limited(faces.scheme)) ? whi.c : (whi.value ? 2 * whi.c - m : m);
+    if (whi.slope) v[R + k] += (2 * (k - x.hi) + 1) * rhi;
   }
+  const Real rlo = rise(wlo, R - x.lo + 1, R - x.lo + 2);
   for (int k = x.lo; k <= R; ++k) {
     const Real m = v[R - (2 * x.lo - 1 - k)];
     v[R - k] = wlo.inlet || (wlo.value && fv_limited(faces.scheme)) ? wlo.c : (wlo.value ? 2 * wlo.c - m : m);
+    if (wlo.slope) v[R - k] += (2 * (k - x.lo) + 1) * rlo;
   }
   const auto carried = [&](const FvWall<Real>& w, bool in) {
     return w.value ? (in ? w.c : v[R]) : (w.carries ? v[R] : Real(0));
   };
   if (x.hi > 1)
     fhi = fv_flux(faces, v + 1, x.jhi, D);
+  else if (whi.given)
+    fhi = -whi.into(v[R], D, -x.jhi);
   else
     fhi = x.jhi * carried(whi, x.jhi < 0) - (whi.value ? 2 * D * (whi.c - v[R]) : Real(0));
   if (x.lo > 1)
     flo = fv_flux(faces, v, x.jlo, D);
+  else if (wlo.given)
+    flo = wlo.into(v[R], D, x.jlo);
   else
     flo = x.jlo * carried(wlo, x.jlo > 0) - (wlo.value ? 2 * D * (v[R] - wlo.c) : Real(0));
 }
@@ -416,7 +459,7 @@ struct ScalarStage {
           if (is_boundary(id)) {
             (side < 0 ? a.lo : a.hi) = k;
             (side < 0 ? a.wlo : a.whi) =
-                fv_wall(table(id), s, dt * wall_velocity(id, ax, p0, side * k));
+                fv_wall(table(id), s, dt, dt * wall_velocity(id, ax, p0, side * k));
             break;
           }
           a.v[R + side * k] = c(p[0], p[1], p[2]);

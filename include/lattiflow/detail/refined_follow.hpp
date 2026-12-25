@@ -1,5 +1,5 @@
-// Refinement that follows the flow: RefinedKokkosSolver::follow(). Prototype, 2D, with the
-// limits of refined_rebuild.hpp.
+// Refinement that follows the flow: RefinedKokkosSolver::follow(), 2D, with the limits of
+// refined_rebuild.hpp (docs/algorithms/refined_follow.md).
 //
 // After every `every` level-0 steps the solver looks where the flow needs small cells and changes
 // its blocks (change_blocks()). Level m is wanted where the velocity changes too much across one

@@ -24,20 +24,27 @@ def _add_both(s, scheme, diffusivity):
 @every_dim
 @every_grid
 def test_square_wave(grid, dim, diffusivity, scheme, device, precision):
+    """In single precision round-off moves a constant by up to 128 eps in this stream, on the refined grid and
+    without bounds: a part of the square leaves [0, 1] by no more than that."""
     n = {2: 48, 3: 32}[dim]
     box = {2: ((16, 16), (32, 32)), 3: ((16, 0, 0), (32, 16, 16))}[dim]
     s = _solver(grid, (n,) * dim, box, tau=0.8, device=device, precision=precision)
     largest = 1 / (4 * dim * (2 if grid == "refined" else 1))
-    i, free = _add_both(s, scheme, largest if diffusivity == "largest" else diffusivity)
+    diffusivity = largest if diffusivity == "largest" else diffusivity
+    i, free = _add_both(s, scheme, diffusivity)
+    one = s.add_scalar(diffusivity, scheme=scheme)
     s.set_uniform(1.0, (0.07, 0.05, 0.03)[:dim])
+    s.set_scalar(1.0, one)
     for k in (i, free):
         s.set_scalar(np.all([(x > n / 4) & (x < 3 * n / 4) for x in _cells(s.shape)], axis=0) * 1.0, k)
     worst = without = 0.0
     for _ in range({2: 25, 3: 2}[dim]):
         s.run(20)
         worst, without = max(worst, _outside(s, i)), max(without, _outside(s, free))
-    print(f"largest excursion {worst / EPS[precision]:.1f} eps, without bounds {without:.1e}")
-    assert worst < 20 * EPS[precision]
+    drift = np.abs(_values(s, one) - 1).max() if precision == "single" else 0.0
+    print(f"largest excursion {worst / EPS[precision]:.1f} eps, without bounds {without:.1e}, "
+          f"a constant drifts by {drift / EPS[precision]:.1f} eps")
+    assert worst < 20 * EPS[precision] + drift
     assert without > 1e-2 or scheme == "weno5" or diffusivity != 1e-9     # WENO5: 2e-6 along a grid line
 
 
@@ -96,6 +103,43 @@ def test_walls_and_a_sponge(grid, dim, diffusivity, scheme, device, precision):
     print(f"largest excursion {worst / EPS[precision]:.1f} eps, without bounds {without:.1e}")
     assert worst < 20 * EPS[precision]
     assert without > 1e-4 or diffusivity > 0.01
+
+
+@every_precision
+@every_device
+@every_scheme
+@pytest.mark.parametrize("diffusivity", [1e-6, 0.03])
+@every_dim
+@every_grid
+def test_walls_with_exchange_or_a_given_flux(grid, dim, diffusivity, scheme, device, precision):
+    """The flow of test_fv_walls.py::test_bounds. Walls that exchange with 0 and with 1, weakly or strongly, take
+    no value out of [0, 1]. A given flux is not held back: into the fluid it takes the scalar above 1 but never
+    below 0, out of it below 0 but never above 1."""
+    shape = (48, 32, 16)[:dim]
+    s = _solver(grid, shape, ((16, 0, 0)[:dim], (32, 16, 16)[:dim]), tau=0.6, device=device,
+                precision=precision)
+    rules = dict(scalar_bc=["robin", "flux", "flux", "robin"])
+    ids = np.zeros(shape, np.uint8)
+    ids[:, 0] = s.add_boundary("wall", scalar=[0.0, 2e-3, -2e-3, 0.0], scalar_transfer=10.0, **rules)
+    ids[:, -1] = s.add_boundary("wall", velocity=(0.1, 0.0, 0.0)[:dim], scalar=[1.0, 2e-2, -2e-2, 1.0],
+                                scalar_transfer=0.01, **rules)
+    ids[34:38, 8:12] = s.add_boundary("wall", scalar=[1.0, 1e-4, -1e-4, 1.0], scalar_transfer=1.0, **rules)
+    s.geometry = ids
+    s.set_uniform(1.0, (0.08, 0.03, 0.02)[:dim])
+    for i in range(4):
+        s.add_scalar(diffusivity, scheme=scheme, bounds=(0, 1) if i < 3 else None)
+        s.set_scalar(np.random.default_rng(3).integers(0, 2, shape) * 1.0, i)
+    low, high = np.zeros(4), np.ones(4)
+    for _ in range({2: 50, 3: 6}[dim]):
+        s.run(10)
+        for i in range(4):
+            c = _values(s, i)
+            low[i], high[i] = min(low[i], c.min()), max(high[i], c.max())
+    print(f"robin {low[0]:.1e} and 1 + {high[0] - 1:.1e} (without bounds {low[3]:.1e} and 1 + {high[3] - 1:.1e}), "
+          f"flux in {low[1]:.1e} to {high[1]:.2f}, flux out {low[2]:.2f} to 1 + {high[2] - 1:.1e}")
+    assert max(-low[0], -low[1], high[0] - 1, high[2] - 1) < 20 * EPS[precision]
+    assert high[1] > 1.01 and low[2] < -0.01            # the fluxes have acted
+    assert max(-low[3], high[3] - 1) > 1e-4 or diffusivity > 0.01
 
 
 @every_device

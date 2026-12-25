@@ -415,8 +415,10 @@ class Simulation:
     **solver_options
         Passed to :class:`Solver` unchanged: ``device``, ``precision``,
         ``lattice``, ``collision``, ``trt_lambda``, ``smagorinsky``,
-        ``hrr_sigma``, ``equilibrium`` ("corrected": D3Q19 on a regular grid);
-        with ``refine`` also ``block_size``.
+        ``hrr_sigma``, ``equilibrium`` ("corrected": D3Q19 on a regular grid),
+        ``forcing`` ("first_order": a larger time step for steady flow,
+        convection and salt fingers, on a regular grid); with ``refine`` also
+        ``block_size``.
 
     Attributes
     ----------
@@ -1946,7 +1948,8 @@ class Simulation:
             that the grid does not resolve (cell Peclet number >> 1, e.g.
             salt beside heat); not more accurate than ``"lattice"`` where the
             grid resolves the scalar. ``"fv"``: second order with a limiter, a
-            scalar that starts in [0, 1] stays there. ``"weno5"``: fifth-order
+            scalar that starts in [0, 1] stays there (unless a source or a face
+            with a given flux takes it out). ``"weno5"``: fifth-order
             WENO-Z face values, sharper, with small over- and undershoots.
             :class:`lattiflow.FiniteVolume` chooses the face values. Regular and
             refined grids; equations and limits in
@@ -1956,10 +1959,10 @@ class Simulation:
             the scalar's unit, None on one side for no limit there: ``(0, 1)`` for
             a dye, ``(0, None)`` for a concentration. The flow and the diffusion
             then take no value out of them, also with ``"weno5"``. Nothing is cut
-            off: ``initial`` values outside, or what a wall, an inlet or a
-            ``source`` puts there, stay until the flow mixes them. With
-            ``background_gradient`` they are limits for C', which its source
-            can take outside.
+            off: ``initial`` values outside, or what a ``source``, a wall with
+            a given flux or a value outside at a face brings there, stay until
+            the flow mixes them. With ``background_gradient`` they are limits
+            for C', which its source can take outside.
 
         On a refined grid an array for ``source`` has a value per cell of
         the coarsest level (shape ``shape``).

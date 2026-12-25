@@ -518,6 +518,19 @@ class Solver:
         are (docs/methods.md section 1.1). Works with every collision model
         on a regular grid; other lattices, ``refine``, :meth:`add_phase_field`
         and the adjoint and tangent functions raise an error.
+    forcing : "guo" or "first_order"
+        How a force (body force, buoyancy, drag, immersed bodies) enters the
+        collision. The two differ only for a force that changes from place to
+        place, and the difference grows with the square of the time step: it
+        matters for ``tau`` above about 1. "guo" (default) is right where the
+        force speeds the flow up or slows it down (start-up, fast
+        oscillation). In steady or slowly changing flow, such as convection
+        and salt fingers, it leaves a false stress; "first_order" does not,
+        and allows a larger time step. Use it with ``collision="trt"`` or
+        "mrt": "bgk" has a larger error of its own at a large ``tau``, and
+        "hrr" refuses it. Numbers: docs/methods.md section 5.1. Not on a
+        refined grid, for two-phase flow or for the adjoint and tangent
+        functions (an error says so).
     refine : list of (lower, upper, level), optional
         Grid refinement, the one extra input of a refined run: boxes in cells
         of this grid (``lower`` and ``upper`` corners) and the level wanted
@@ -539,12 +552,15 @@ class Solver:
 
     def __new__(cls, shape=None, lattice=None, tau=0.6, device="auto", precision="double",
                 collision="bgk", trt_lambda=3.0 / 16.0, smagorinsky=0.0, hrr_sigma=0.995,
-                refine=None, block_size=None, equilibrium="standard"):
+                refine=None, block_size=None, equilibrium="standard", forcing="guo"):
         if refine is None:
             return super().__new__(cls)
         if str(equilibrium).lower() != "standard":
             raise ValueError(f"equilibrium={equilibrium!r} is not supported on a refined grid "
                              "(refine=...); use equilibrium='standard' or a regular grid")
+        if str(forcing).lower() != "guo":
+            raise ValueError(f"forcing={forcing!r} is not supported on a refined grid "
+                             "(refine=...) yet; use forcing='guo' or a regular grid")
         # a refined grid: the same inputs, handled by RefinedSolver (not a subclass)
         from .refined import RefinedSolver  # noqa: PLC0415  (that module imports this one)
         return RefinedSolver(shape, lattice=lattice, tau=tau, device=device, precision=precision,
@@ -556,7 +572,7 @@ class Solver:
                  device: str = "auto", precision: str = "double", collision: str = "bgk",
                  trt_lambda: float = 3.0 / 16.0, smagorinsky: float = 0.0,
                  hrr_sigma: float = 0.995, refine=None, block_size: int | None = None,
-                 equilibrium: str = "standard"):
+                 equilibrium: str = "standard", forcing: str = "guo"):
         if block_size is not None:
             raise TypeError("block_size belongs to a refined grid: give refine= too")
         shape = tuple(int(s) for s in shape)
@@ -573,7 +589,7 @@ class Solver:
         nz = shape[2] if len(shape) == 3 else 1
         self._c = _core.Solver(lattice, (shape[0], shape[1], nz), float(tau), device, precision,
                                collision, float(trt_lambda), float(smagorinsky),
-                               float(hrr_sigma), str(equilibrium))
+                               float(hrr_sigma), str(equilibrium), str(forcing))
         if smagorinsky:
             _experimental("The Smagorinsky LES model (smagorinsky > 0)")
         if self._c.equilibrium != "standard":
@@ -615,6 +631,7 @@ class Solver:
                            doc="Smagorinsky constant Cs (0 = no LES).")
     hrr_sigma = property(lambda self: self._c.hrr_sigma, doc="HRR blending parameter sigma.")
     equilibrium = property(lambda self: self._c.equilibrium, doc="'standard' or 'corrected' (D3Q19).")
+    forcing = property(lambda self: self._c.forcing, doc="'guo' or 'first_order'.")
     viscosity = property(lambda self: self._c.viscosity,
                          doc="Kinematic viscosity (lattice units), without the LES eddy viscosity.")
     num_cells = property(lambda self: self._c.num_cells)
@@ -954,9 +971,10 @@ class Solver:
         smooth maxima: where a window would lead outside, a part of its fluxes is
         replaced by those of the first-order upwind scheme (flux-corrected
         transport). The scalar is moved, not made or destroyed, so that nothing
-        is cut off: values that start outside, or that a wall, an inlet or a
-        source (also that of a background gradient) puts there, stay until the
-        flow mixes them. ``"fv"`` keeps the bounds of the start without this.
+        is cut off: values that start outside, or that a source (also that of a
+        background gradient), a wall with a given flux (``scalar_bc="flux"``) or a
+        ``scalar`` value outside the limits brings there, stay until the flow
+        mixes them. ``"fv"`` keeps the bounds of the start without this.
 
         One Runge-Kutta step covers a window of m flow steps (:attr:`fv_window`
         fixes m). With s the largest sum of |rho u| over the axes in one cell,
@@ -964,11 +982,15 @@ class Solver:
         also m (2 s + 4 dim diffusivity + rate of the sponge) <= 1; m is at least 1 and at
         most 16, 1 / (4 dim diffusivity) and the steps left in :meth:`run`.
         The flow feels the buoyancy at the middle of that window. It needs
-        ``diffusivity <= 1 / (4 dim)``. Walls, resting bodies, inlets with a
-        fixed ``scalar`` value, outlets and sponge layers work; at an outlet
-        backflow carries the value of the last cell. :meth:`run` raises for
-        immersed (IBM) bodies, porous zones, the adjoint and Flux / Robin
-        scalar boundaries. It has no populations (its state is
+        ``diffusivity <= 1 / (4 dim)``, whatever the flux or the transfer
+        coefficient of a wall. Every ``scalar_bc`` of :meth:`add_boundary`,
+        resting bodies and sponge layers work; at an outlet backflow carries
+        the value of the last cell. New maxima at a wall that adds scalar
+        (``scalar_bc="flux"``) are right, not an error, and so are new minima
+        at one that takes scalar out; neither moves values out of the bounds
+        on the other side. A wall with "robin" and a ``scalar`` inside the
+        bounds keeps them. :meth:`run` raises for immersed (IBM) bodies,
+        porous zones and the adjoint. It has no populations (its state is
         :meth:`fv_state`) and cannot be checkpointed.
         Guide: docs/scalar-porous-guide.md.
         """

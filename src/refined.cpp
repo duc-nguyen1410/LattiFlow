@@ -156,6 +156,10 @@ std::unique_ptr<RefinedSolver> make_refined_solver(const Config& cfg, int block_
     throw std::invalid_argument("lattiflow::make_refined_solver: the refined solver does not support "
                                 "the corrected equilibrium (Config::equilibrium); use the standard "
                                 "equilibrium, or the regular Solver");
+  if (cfg.forcing != ForceTerm::Guo)
+    throw std::invalid_argument("lattiflow::make_refined_solver: the refined solver does not support "
+                                "the first-order force term (Config::forcing) yet; use the force "
+                                "term guo, or the regular Solver");
   if (cfg.mpi_comm != nullptr) {  // not decomposed yet: refuse rather than run the whole grid per rank
 #ifdef LATTIFLOW_ENABLE_MPI
     int initialized = 0, size = 1;
