@@ -216,9 +216,6 @@ def test_errors_of_two_fluids_say_what_to_change():
     other.set_body_force(acceleration=(0, -G))
     with pytest.raises(ValueError, match="set_gravity"):
         other.add_phase_field(**FLUIDS)
-    refined = box(refine=[((0.2, 0.4), (0.8, 1.6), 1)])
-    with pytest.raises(NotImplementedError, match="refined"):
-        refined.add_phase_field(**FLUIDS)
     with pytest.raises(NotImplementedError, match="walls or periodic"):  # an inlet would bring no phase
         sim.set_boundary("y-", "velocity", velocity=(0, 0.1))
     sim.set_boundary("y+", "wall", velocity=(0.1, 0))

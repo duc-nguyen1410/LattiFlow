@@ -460,14 +460,13 @@ class RefinedSolver {
   // the first call stay or become finer. For what rebuild() can do. Give build() the blocks at
   // the bodies on max_level, and those at an outlet PressureExtrapolated, Outflow or
   // ZeroGradient: a change of the level there sends sound through the whole flow.
-  // With two fluids (add_phase_field) the finest level lies around the interface instead, `margin` of
-  // its cells beyond the cells with 0.01 < phi < 0.99 and the way of the flow until the next look;
-  // set_phase() makes the first blocks. vorticity and velocity are not used then.
+  // With two fluids (add_phase_field, before follow()) the finest level, max_level, lies around the
+  // interface instead: 12 of its cells beyond those with 0.01 < phi < 0.99, and the way of the flow
+  // until the next look. set_phase() makes the first blocks; leave vorticity and velocity at 0.
   struct FollowRule {
     double vorticity = 0.0, velocity = 0.0;
     int every = 0;
     int max_level = 1;
-    double margin = 12.0;
   };
   virtual void follow(const FollowRule& rule) = 0;
   // Before the first step: blocks for the flow set at the start. True if they changed; then its
@@ -478,6 +477,7 @@ class RefinedSolver {
   struct FollowReport {
     long long checks = 0, changes = 0;
     double find = 0, leaves = 0, tables = 0, arrays = 0, transfer = 0;
+    double light = 0;  // two fluids: light fluid given back at the interface so far (level-0 cells)
   };
   virtual FollowReport follow_report() const = 0;
 };

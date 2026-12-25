@@ -2,7 +2,7 @@
 //
 // With follow() the finest level lies around the interface. After every `every` level-0 steps
 // FindInterface gives for each block of the finest level the box around its cells of the interface,
-// larger by `margin` cells on every side and longer by the way that the flow takes them until the
+// larger by kPhaseMargin cells on every side and longer by the way that the flow takes them until the
 // next time. The new blocks and their tables are made as for one fluid (find_boxes(), follow_flow(),
 // change_blocks()); phase_transfer() moves the state to them, by the steps of refined_rebuild.hpp:
 // a block that is made or removed holds one fluid, so only g is interpolated.
@@ -14,37 +14,31 @@
 
 namespace lattiflow::detail {
 
-// The box around the interface in every block of one level, as FindVortices gives it.
+// Cells of the finest level beyond those with 0.01 < phi < 0.99. At W = 4 phi is then 1e-7 from its
+// value in one fluid. The rising bubble gives the same result with 6 and with 32 (refined_phase.md).
+constexpr double kPhaseMargin = 12.0;
+
+// The box around the interface in every block of the finest level, as FindVortices gives it.
 template <class S, class Real, int B, class T, class Boxes>
 struct FindInterface {
   using Shape = BlockShape<S::dim, B>;
-  PhaseCells<S, Real, B, T> in;  // g before the last collision; empty at the start (at rest)
+  PhaseCells<S, Real, B, T> in;  // g before the last collision
   typename T::CView phi;
   Boxes box;
   int first;    // index of the level's first block in `box`
   Real way;     // cells that the flow goes until the next time, over u
-  Real margin;  // cells
   KOKKOS_FUNCTION void operator()(const index_t idx) const {
     const int b = idx / Shape::interior;
     int x, y, z;
     Shape::coords(idx - index_t(b) * Shape::interior, x, y, z);
     const int p = Shape::index(x, y, z);
-    if (is_boundary(in.flags(p, b))) return;
-    // on a coarse grid at the start the interface may lie between two cells
-    const Real here = phi(p, b);
-    bool found = phase_interface(double(here)) > 0.0;
-    for (int i = 1; i < S::Q && !found; ++i)
-      found = Kokkos::abs(in.phi_beside(phi, x, y, b, i) - here) > Real(1.0 - 2.0 * kPhaseEdge);
-    if (!found) return;
-    Real m[kMoments<2>] = {};
-    if (in.g.data() != nullptr) {
-      Real g[S::Q], none[S::Q];
-      in.template pull<false>(x, y, b, g, none);
-      raw_moments<S, Real>(g, m);
-    }
-    const int wanted = int(box.extent(1)) - 1;  // the finest level that may be there
+    if (is_boundary(in.flags(p, b)) || phase_interface(double(phi(p, b))) == 0.0) return;
+    Real g[S::Q], none[S::Q], m[kMoments<2>];
+    in.template pull<false>(x, y, b, g, none);
+    raw_moments<S, Real>(g, m);
+    const int wanted = int(box.extent(1)) - 1;  // the finest level
     for (int a = 0; a < 2; ++a) {
-      const Real at = Real(a == 0 ? x : y), go = way * m[1 + a];
+      const Real at = Real(a == 0 ? x : y), margin = Real(kPhaseMargin), go = way * m[1 + a];
       Kokkos::atomic_min(&box(a, wanted, first + b), float(at - margin + Kokkos::min(Real(0), go)));
       Kokkos::atomic_min(&box(2 + a, wanted, first + b),
                          float(-(at + Real(1) + margin + Kokkos::max(Real(0), go))));
@@ -150,43 +144,85 @@ struct PhaseFillRecords {
 };
 
 // ---- the solver ---------------------------------------------------------------------------------
-// The interface in the blocks of level L, for find_boxes(): in the finest level, or at the start in
-// every level that is there by then.
+// The interface in the blocks of level L, for find_boxes(): it lies in the finest level.
 template <class S, class Exec, class Real, int B>
 void RefinedKokkosSolver<S, Exec, Real, B>::find_interface(int L, int first) {
   if constexpr (D == 2) {
     const Level& l = levels_[L];
-    const bool start = !two_.start.empty();
-    if (!start && L + 1 < num_levels()) return;
-    if (!start && L != follow_.rule.max_level)
+    if (L + 1 < num_levels()) return;
+    if (L != follow_.rule.max_level)
       throw std::logic_error("lattiflow::RefinedSolver::follow: with two fluids call set_phase() after it");
-    const double up = std::ldexp(1.0, L);
-    Kokkos::parallel_for(
-        "lattiflow::find_interface", Policy(0, Shape::interior * index_t(l.nblocks)),
-        FindInterface<S, Real, B, RefinedKokkosSolver, BoxView>{
-            {start ? FView{} : l.old, {}, l.flags, table_, l.nbr}, start ? two_.start[L] : l.phase.phi,
-            follow_.box, first, Real(up * follow_.rule.every),
-            Real(std::ldexp(follow_.rule.margin, L - follow_.rule.max_level))});
+    Kokkos::parallel_for("lattiflow::find_interface", Policy(0, Shape::interior * index_t(l.nblocks)),
+                         FindInterface<S, Real, B, RefinedKokkosSolver, BoxView>{
+                             {l.old, {}, l.flags, table_, l.nbr}, l.phase.phi, follow_.box, first,
+                             Real(std::ldexp(follow_.rule.every, L))});
   }
 }
 
-// The blocks for the start: the finest level around the interface of the function phi. The first
-// look is at the coarse cells; the last one, on the finest ones, finds nothing to change.
+// The blocks for the start: the finest level around the interface of the function phi. phi is looked
+// at in all cells that this level would have on the whole grid, one row of blocks after the other, so
+// no drop is too small to be seen.
 template <class S, class Exec, class Real, int B>
 void RefinedKokkosSolver<S, Exec, Real, B>::phase_blocks(const ScalarFn& phi) {
   if constexpr (D == 2) {
-    for (int pass = 0; pass < 2 * kMaxLevels; ++pass) {
-      const auto f = eval_cells(phi);
-      two_.start.clear();
-      for (int L = 0; L < num_levels(); ++L)
-        two_.start.push_back(to_cells(L, f[L], 1.0, "lattiflow::refined_phase"));
-      set_at_ = -1;  // what change_blocks() moves is not used
-      if (!follow_flow()) break;
+    const int M = follow_.rule.max_level, nx = cfg_.nx << M, ny = cfg_.ny << M;
+    const double h = std::ldexp(1.0, -M);
+    const auto lines = [&](int from, int n) {  // phi in n lines of cells
+      std::vector<double> x(std::size_t(n) * nx), y(x.size()), z(x.size(), 0.5), v(x.size());
+      for (std::size_t c = 0; c < x.size(); ++c) {
+        x[c] = (int(c % nx) + 0.5) * h;
+        y[c] = (from + int(c / nx) + 0.5) * h;
+      }
+      phi(v.size(), x.data(), y.data(), z.data(), v.data());
+      return v;
+    };
+    // a cell of the interface, or the cell behind a jump from one fluid to the other
+    const auto found = [](double here, double left, double below) {
+      return phase_interface(here) > 0.0 ||
+             std::max(std::abs(here - left), std::abs(here - below)) > 1.0 - 2.0 * kPhaseEdge;
+    };
+    BlockTree<D> tree(nb_);
+    for (const BlockKey& k : follow_.base) tree.make(k);
+    bool any = false;
+    std::vector<double> last = lines(follow_.wraps[1] ? ny - 1 : 0, 1);  // the line below the row
+    for (int j = 0; j < ny; j += B) {
+      const std::vector<double> v = lines(j, B);
+      for (int i = 0; i < nx; i += B) {
+        int lo[2] = {B, B}, hi[2] = {-1, -1};
+        for (int r = 0; r < Shape::interior; ++r) {
+          const int c[2] = {r % B, r / B}, line = c[1] * nx, x = i + c[0];
+          const double here = v[line + x];
+          if (!found(here, x > 0 ? v[line + x - 1] : follow_.wraps[0] ? v[line + nx - 1] : here,
+                     c[1] > 0 ? v[line - nx + x] : last[x]))
+            continue;
+          for (int a = 0; a < 2; ++a) {
+            lo[a] = std::min(lo[a], c[a]);
+            hi[a] = std::max(hi[a], c[a]);
+          }
+        }
+        if (hi[0] < 0) continue;
+        any = true;
+        for (int s = 0; s < 9; ++s) {  // also the part beyond one end, which lies at the other end
+          const int go[2] = {s % 3 - 1, s / 3 - 1}, at[2] = {i, j}, n[2] = {cfg_.nx, cfg_.ny};
+          RefineBox box;
+          box.level = M;
+          bool inside = true;
+          for (int a = 0; a < 2; ++a) {
+            box.lo[a] = go[a] * n[a] + (at[a] + lo[a] - kPhaseMargin) * h;
+            box.hi[a] = go[a] * n[a] + (at[a] + hi[a] + 1 + kPhaseMargin) * h;
+            inside = inside && (go[a] == 0 || follow_.wraps[a]) && box.lo[a] < n[a] && box.hi[a] > 0;
+          }
+          if (inside) tree.refine(box, B);
+        }
+      }
+      last.assign(v.end() - nx, v.end());
     }
-    two_.start.clear();
-    if (num_levels() - 1 != follow_.rule.max_level)
+    if (!any)
       throw std::invalid_argument("lattiflow::RefinedSolver::set_phase: no interface for follow(), phi is "
                                   "0 or 1 everywhere");
+    tree.balance();
+    set_at_ = -1;  // what change_blocks() moves is not used
+    change_blocks(tree, false);
   }
 }
 

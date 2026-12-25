@@ -162,6 +162,7 @@ its name, meaning, unit and default.
 | `velocity()`, `pressure()`, `density()`, `scalar(i)`, `coordinates()` | work: on the uniform grid of the finest level, or of `level=` |
 | `force(id)` | works, for every body and the faces of the domain |
 | `follow(vorticity, max_level, every)` | only on a refined grid: [levels that follow the flow](#levels-that-follow-the-flow), in 2D |
+| `add_phase_field`, `set_phase`, `phase()` | work in 2D: [two fluids](#two-fluids-small-cells-around-the-interface). Width and mobility count in cells and time steps of the **finest** level; `phi=` and `pressure=` as arrays have the shape of the finest level |
 | `print(sim)`, `tau(level)`, `cell_size(level)`, `blocks`, `levels`, `level_map()` | describe the grid (on a uniform grid: one level, no blocks); `level_map()` gives the level that covers each cell of the field arrays |
 | `lattiflow.check(sim)`, `runner.Runner(sim, ...)` with callbacks, `NpzSeries` and `H5Series` output | work |
 | `sim.solver` | the `RefinedSolver` below, in lattice units of the coarsest level |
@@ -261,12 +262,64 @@ know that the walls do not matter for the drag of the cylinder and the solver
 does not.
 
 **What does not work with it yet:** 3D, scalars and gravity, body forces, moving
-bodies, two fluids, porous zones, sponge layers, time averages, LES and collision
+bodies, porous zones, sponge layers, time averages, LES and collision
 models other than `"bgk"`. The run stops at its start with an error that names
 the input. Checkpoints, probes, the run manager, VTK, HDF5 and NumPy output work.
+For two fluids other rules hold: see the next section.
 
 How the blocks change is described in
 [docs/algorithms/refined_follow.md](../algorithms/refined_follow.md).
+
+## Two fluids: small cells around the interface
+
+Two fluids that do not mix ([two-phase flow](two-phase.md)) need small cells at their
+interface. With `add_phase_field()` the blocks of `sim.follow()` lie around the
+interface and move with it. This is a bubble that rises, case 1 of the
+[rising-bubble benchmark](../examples/rising_bubble.md), in 2D:
+
+```python
+import numpy as np
+import lattiflow as lf
+
+sim = lf.Simulation(size=(1.0, 2.0), ref_length=0.5, cells=16, ref_velocity=0.7,   # 16 cells per diameter
+                    viscosity=0.01, lattice_velocity=0.02, periodic=(True, False), collision="trt",
+                    refine=[])                          # a refined grid without fixed boxes
+sim.add_phase_field(density=(100, 1000), surface_tension=24.5)
+sim.set_gravity((0, -0.98))
+sim.follow(max_level=2)                                 # 4 * 16 = 64 cells per diameter at the interface
+sim.set_phase(distance=lambda x, y: np.hypot(x - 0.5, y - 0.5) - 0.25)
+print(sim)
+for _ in range(3):
+    sim.run(time=1.0)
+    bubble = sim.phase() < 0.5
+    y = sim.coordinates()[1]
+    print(f"t = {sim.time:.0f}: height {(bubble * y).sum() / bubble.sum():.4f}, rise velocity "
+          f"{sim.velocity()[1][bubble].mean():.4f}, {len(sim.blocks)} blocks")
+```
+
+PRINTED
+
+- **What is where.** The finest level, `max_level`, covers the interface and 12 cells
+  on each side of it. Every block of a coarser level holds one fluid. A look at
+  the flow every few steps (`every`) keeps it so.
+- **No `vorticity` here.** The interface alone decides where the cells are small, and
+  giving `vorticity` is an error. If the flow needs small cells elsewhere, for instance
+  at a wall, add a box with `refine=`; it stays.
+- **Cells and time steps are those of the finest level**: the interface width
+  (default 4 cells), the mobility (default 0.02 cells² per step), and the warnings about
+  the time step. The order of `add_phase_field`, `set_gravity`, `follow` and `set_phase`
+  does not matter.
+- **Without `follow()`** the boxes of `refine=` must hold the interface during the whole run.
+  The run stops with an error when it reaches the edge of the finest level.
+- **The amount of each fluid** is constant to round-off.
+
+FOLLOWNUMBERS
+
+Walls, moving walls, periodic sides, gravity, a uniform body force and the collision
+models `"bgk"`, `"trt"` and `"mrt"` work with it. Not yet: 3D, bodies, scalars, porous zones,
+LES, time averages, checkpoints, and what [two fluids](two-phase.md#results-parameters-and-limits)
+refuse on a uniform grid too. The error names the input. How it works:
+[docs/algorithms/refined_phase.md](../algorithms/refined_phase.md).
 
 ## With Solver, in lattice units
 
@@ -355,8 +408,9 @@ bit (`python/tests/test_simulation_refined.py`).
 | derived fields (`vorticity`, `derived`, ...), reductions, `nusselt`, time averages, spectra | same, on the uniform grid of the finest level or of `level=`. Not yet: `device=True`, `method="moments"`, averages of a derived field |
 | `monitor` | same |
 | `lattiflow.ecs`: `FlowMap`, `newton`, `stability`, `continuation` | same, one step is a step of level 0 ([what the state holds](../ecs-guide.md#26-refined-grids)). Not yet: `tangent`, `vector_jacobian`, `optimal_perturbation` |
-| phase field (`add_phase_field`, ...), adjoint and tangent calls, MPI | not yet |
-| – | `follow(vorticity, velocity, max_level, every)`, only on a refined grid: [levels that follow the flow](#levels-that-follow-the-flow), with the reference velocity in lattice units and `every` in steps |
+| `add_phase_field`, `set_phase`, `phase` | same, in 2D ([two fluids](#two-fluids-small-cells-around-the-interface)): the width in cells of the finest level, the other values in units of level 0; `set_phase` takes `phi` and `pressure` as functions `f(x, y)` of the position in level-0 cells |
+| adjoint and tangent calls, MPI | not yet |
+| – | `follow(vorticity, velocity, max_level, every)`, only on a refined grid: [levels that follow the flow](#levels-that-follow-the-flow), with the reference velocity in lattice units and `every` in steps. With two fluids `follow(max_level=..., every=...)` |
 
 A method of `Solver` that is missing here raises `NotImplementedError` with the text
 "Solver.<name> is not available on a refined grid yet".
@@ -656,12 +710,14 @@ grid of the finest level, or of `level=...`):
 - BGK, TRT and MRT collision, with or without Smagorinsky LES, and HRR;
 - [levels that follow the flow](#levels-that-follow-the-flow) (`follow`), in 2D,
   for velocity and pressure;
+- [two fluids](#two-fluids-small-cells-around-the-interface) (`add_phase_field`), in 2D, on
+  fixed boxes or on blocks that follow the interface;
 - checkpoints, the run manager (`lattiflow.runner`) with `VtkSeries`,
   `NpzSeries` and `H5Series` output, `write_vtk`, and `lattiflow.check`.
 
 Not yet on refined grids:
 
-- MPI, two fluids (`add_phase_field`) and the adjoint solvers;
+- MPI and the adjoint solvers;
 - a wind stress (`stress=`), the Stokes drift (`set_stokes_drift`), a rotation
   that differs from plane to plane, and a sponge layer together with a rotation;
 - the reference state of `lattiflow.ecs` (`set_reference_state`) and

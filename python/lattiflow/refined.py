@@ -40,11 +40,13 @@ def _no_stress(stress):
         raise NotImplementedError("stress= is not available on a refined grid yet")
 
 
-def _setup(state: bool = False):
+def _setup(state: bool = False, replaces: bool = False):
     """A RefinedSolver method that sets the run up: see RefinedSolver._call."""
     def wrap(method):
         @_functools.wraps(method)
         def call(self, *args, **kwargs):
+            if replaces:  # of two calls only the last one counts
+                self._log = [e for e in self._log if e[1] is not method]
             return self._call(method, args, kwargs, state)
         return call
     return wrap
@@ -134,7 +136,6 @@ class RefinedSolver:
         self._geometry = None  # what `geometry = ...` got: used by build() without geometry
         self._refine = refine  # boxes of the constructor: the blocks are created when needed
         self._follow = None     # follow(): vorticity, velocity, every, max_level
-        self._margin = 12.0     # and the margin with two fluids
         self._sources = {}      # scalar index -> it has a source term (set_scalar_source)
         self._sponge = False    # a sponge layer that relaxes a scalar is set (set_sponge)
         self._damping = None    # "sponge" (set_sponge) or "drag" (set_drag, set_rotation)
@@ -669,7 +670,7 @@ class RefinedSolver:
         if self._refine is not None:  # for _regrid
             self._refine, self._geometry = refine, geometry
         if self._follow and self._c.has_phase_field:  # then set_phase() chooses the blocks
-            self._c.follow(*self._follow, self._margin)
+            self._c.follow(*self._follow)
         self._replay(state=True)  # with refine= in the constructor: the initial values given
         if self._follow and not self._c.has_phase_field:
             self._c.follow(*self._follow)
@@ -678,8 +679,8 @@ class RefinedSolver:
                     break
                 self._replay(state=True)
 
-    def follow(self, vorticity: float = 0.0, velocity: float = 0.0, max_level: int = 2,
-               every: int = 32, margin: float = 12.0) -> None:
+    def follow(self, vorticity: float | None = None, velocity: float | None = None,
+               max_level: int = 2, every: int = 32) -> None:
         """Let the refinement follow the flow (2D). Every ``every`` level-0
         steps the blocks are made anew: level ``m`` is put where the velocity
         changes by more than ``vorticity * velocity`` across a cell of level
@@ -703,11 +704,12 @@ class RefinedSolver:
         the finest level that may be used (each one halves the cell size), and
         ``every`` the number of level-0 steps from one time to the next.
 
-        With two fluids (:meth:`add_phase_field`) the finest level lies around
-        the interface instead, ``s.follow(max_level=3)``: ``margin`` cells of
-        this level beyond the cells with 0.01 < phi < 0.99, and further by the
-        way that the flow goes until the next time. :meth:`set_phase` makes the
-        first blocks; ``vorticity`` and ``velocity`` are not used.
+        With two fluids (:meth:`add_phase_field`) the finest level,
+        ``max_level``, lies around the interface instead: 12 of its cells
+        beyond those with 0.01 < phi < 0.99, and further by the way that the
+        flow goes until the next time. ``vorticity`` and ``velocity`` have no
+        effect then, and giving them is an error at the start of the run:
+        ``s.follow(max_level=3)``. With one fluid both are needed.
 
         Give it before the first step, with ``refine=`` in the constructor
         (``refine=[]`` for no fixed boxes). Velocities, walls, inlets, outlets,
@@ -719,8 +721,7 @@ class RefinedSolver:
             raise RuntimeError("follow() needs refine= in the constructor: a list of boxes that "
                                "stay refined, or refine=[]")
         self._regrid("follow()")
-        self._follow = (float(vorticity), float(velocity), int(every), int(max_level))
-        self._margin = float(margin)
+        self._follow = (float(vorticity or 0), float(velocity or 0), int(every), int(max_level))
 
     def _ids_function(self, ids):
         """An id array on the level-0 grid as a function of points."""
@@ -1096,7 +1097,7 @@ class RefinedSolver:
     has_phase_field = property(lambda self: self._c.has_phase_field,
                                doc="True after :meth:`add_phase_field`.")
 
-    @_setup(state=True)
+    @_setup(state=True, replaces=True)
     def set_phase(self, phi, pressure=None) -> None:
         """Set the order parameter ``phi`` (0 light, 1 heavy) and start at rest
         with the pressure ``pressure`` (None: 0), as :meth:`Solver.set_phase`.
@@ -1214,6 +1215,8 @@ class RefinedSolver:
             dim = self.dim
 
             def fn(x, y, z):
+                if not x.size:  # a level without blocks
+                    return x
                 v = values(x, y) if dim == 2 else values(x, y, z)
                 v = _np.broadcast_to(_np.asarray(v, dtype=_np.float64), x.shape)
                 return _np.ascontiguousarray(v).ravel()

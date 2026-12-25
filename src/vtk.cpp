@@ -87,7 +87,10 @@ std::vector<Array> collect(const Solver& solver, const VtkOptions& opt) {
       arrays.push_back({"density", type, 1,
                         to_vtk_order<Real>(rho, 1, nx, ny, nz, n,
                                            [](const auto& v, std::size_t s, int) { return v[s]; })});
-    if (opt.pressure)
+    if (opt.pressure && solver.has_phase_field())  // two fluids: not a matter of rho
+      arrays.push_back(
+          derived_array<Real>("pressure", solver.derived("value", std::string("pressure")), dim));
+    else if (opt.pressure)
       arrays.push_back({"pressure", type, 1,
                         to_vtk_order<Real>(rho, 1, nx, ny, nz, n,
                                            [](const auto& v, std::size_t s, int) {
@@ -243,7 +246,10 @@ std::vector<Array> collect_level(const RefinedSolver& solver, int L, const Level
   if (opt.density || opt.pressure) {
     const std::vector<double> rho = solver.level_values(L, RefinedSolver::kDensity);
     if (opt.density) arrays.push_back({"density", type, 1, scalar_field(rho)});
-    if (opt.pressure)
+    if (opt.pressure && solver.has_phase_field())
+      arrays.push_back(derived_array<Real>(
+          "pressure", cut(solver.derived("value", L, std::string("pressure")), box), dim));
+    else if (opt.pressure)
       arrays.push_back({"pressure", type, 1,
                         to_vtk_order<Real>(rho, 1, nx, ny, nz, n,
                                            [&](const auto& v, std::size_t s, int) {

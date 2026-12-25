@@ -1,0 +1,130 @@
+# Two fluids on a refined grid — `detail/refined_phase.hpp`, `detail/refined_phase_follow.hpp`
+
+[← index](README.md) · the model: [phase_field.md](phase_field.md) · levels: [refinement.md](refinement.md) · how to use it: [two-fluid guide](../user-guide/two-phase.md#small-cells-only-around-the-interface)
+
+Two fluids need small cells at their interface, and mostly nowhere else. So the
+finest level lies around the interface, and every block of a coarser level holds
+**one** fluid. This is 2D only.
+
+| | Phase φ | What a cell stores | Kernel |
+|---|---|---|---|
+| finest level | from 0 (light) to 1 (heavy) | populations $g_i$ (pressure, velocity) and $h_i$ (phase) | `PhaseSumBlocks`, `PhaseInterfaceStep`: the two kernels of [phase_step.md](phase_step.md) |
+| coarser levels | 0 or 1, the same in the whole block (`Level::phase.fluid`) | $g_i$ | `PhaseBulkStep`: one density, one viscosity |
+
+The interface never crosses the edge of a level. What crosses it is the flow of
+one fluid, and for that the coupling of [level_coupling.md](level_coupling.md)
+is enough. With one level only, the solver gives the numbers of the regular one
+to round-off (test `test_one_level_is_the_regular_solver`).
+
+## The units of a level
+
+Level $L$ has the cell size and the time step $2^{-L}$ of level 0. A velocity
+is the same number on every level, and so is $p^* = 3p/\rho$. The
+others change:
+
+| Quantity | On level $L$, from its value on level 0 |
+|---|---|
+| kinematic viscosity, mobility | $2^{L}$ times |
+| surface tension | $2^{L}$ times |
+| gravity, body force | $2^{-L}$ times |
+| interface width $W$ | given in cells of the **finest** level |
+
+`add_phase_field()` of `Solver` takes all values but the width in units of level 0.
+`Simulation` converts them.
+
+## Across the edge of a level
+
+A halo cell gets the moments of $g$ before the collision, as for one fluid:
+$p^*$, $\mathbf j$, and the second and third moments. `phase_change_level()` keeps
+$p^*$ and $\mathbf u$ and multiplies the part beyond equilibrium by
+$\tau_t \Delta x_t / (\tau_s \Delta x_s)$ (third moments: with the relaxation time of
+the odd moments). The force has no second moment in this model, so no part of it
+needs a correction.
+
+**It is $p$ that must be the same on both sides, not $p^*$.** Near the edge of
+the finest level φ is close to 0 or 1, but not equal to it. At a density
+ratio of 1000, φ = 10⁻⁵ in the light fluid changes ρ by 1 %, and $p^*$ with
+it. `PhaseRecords` therefore converts $p^*$ to that of the pure fluid at the
+same $p$.
+
+## The amount of light fluid
+
+On the uniform grid the sum of φ over all cells is kept to round-off. The size
+of the bubble is not. In the bulk
+
+$$
+\partial_t \varphi = -\varphi\, \nabla\cdot\mathbf u ,
+$$
+
+and $\nabla\cdot\mathbf u$ is of the order of the Mach number squared, not zero.
+So φ in the heavy fluid drifts away from 1, by 2 · 10⁻⁴ to 2 · 10⁻³ in the
+rising bubble, and the bubble holds the opposite amount: its area grows by 0.35 %
+in case 1 and by 0.6 to 0.9 % in case 2.
+
+In the coarser blocks φ is 0 or 1 by definition, so nothing drifts there. The
+price: what flows through the edge of the finest level is not balanced by itself.
+`keep_light()` adds up the light fluid, $\sum (1-\varphi)$ over the finest level
+plus the light blocks, every 8 level-0 steps (`kKeepLight`), and gives the difference
+to the start back at the interface, in proportion to $\varphi(1-\varphi)$. The
+amount of each fluid is then constant to round-off (test
+`test_the_volume_of_each_fluid_stays`).
+
+GIVENBACK
+
+## Blocks that follow the interface
+
+`follow()` works as for one fluid ([refined_follow.md](refined_follow.md)):
+every few steps a kernel gives the regions that must be fine, and the blocks change.
+Two parts are different.
+
+**Where the finest level is wanted.** `FindInterface` takes the cells with
+0.01 < φ < 0.99 and a margin of 12 cells on every side (`kPhaseMargin`), plus the
+way that the flow goes until the next look. The coarser levels follow from the 2:1
+balance. A vorticity limit has no meaning here, and `follow()` refuses it.
+
+The margin was measured with the rising bubble (64 cells across the bubble, against
+the uniform grid with the same cells at the interface):
+
+MARGINTABLE
+
+**How the state moves.** A block that is made or removed lies outside the
+interface, so it holds one fluid, and only $g$ is interpolated
+(`phase_transfer()`, with the kernels of `refined_rebuild.hpp`). A block that stays is
+copied, bit for bit. The change is made at the *start* of the next step, so the
+outputs between two calls of `run()` read the blocks of the last one.
+
+**The first blocks.** `phase_blocks()` looks at φ in all cells that the finest level
+would have on the whole grid, one row of blocks after the other. So a drop
+smaller than a cell of level 0 is found, and so is a jump from 0 to 1 between two
+cells.
+
+## The start pressure
+
+`Simulation.set_phase()` computes the pressure of the two fluids at rest
+([methods, section 18](../methods.md#18-two-phase-flow-conservative-phase-field)).
+On a refined grid it solves this system on the **uniform grid of the finest level**,
+as without refinement, and gives each cell of a coarser level the mean over
+its area. The bubble without gravity and the layers under gravity start as
+quietly as on the uniform grid (test
+`test_the_start_is_as_quiet_as_on_the_uniform_grid`). STARTCOST
+
+## Errors that stop a run
+
+| Situation | When |
+|---|---|
+| φ is not 0 or 1 (to 0.01) in a coarser block | at `set_phase()` |
+| the interface reaches the edge of the finest level (fixed boxes) | looked at every 32 level-0 steps |
+| 3D, scalars, bodies, LES, HRR, sponge, drag, rotation, time averages, checkpoints | at the call or at the start of the run; the message names the input |
+
+## What it costs
+
+COST
+
+## Debugging tips
+
+- `solver._c.follow_report()` gives the number of looks and of changes, the seconds
+  in each part, and `light`: the light fluid that was given back so far, in cells of level 0.
+- One level first: `refine=[((0, 0), shape, 1)]` puts the whole domain on level 1 and
+  must give the regular solver to round-off.
+- A sound wave at the start means that the pressure does not balance: in lattice units
+  `set_phase(phi, pressure)` takes both as functions of the position.

@@ -3307,8 +3307,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     PhaseField fluids;
     bool on = false, fresh = true;
     double light = 0.0, coarse = 0.0;
-    std::vector<CView> start;  // phi on every level, while phase_blocks() looks for the first blocks
-    struct Room {              // h, h_old and phi of the finest level, with room for more blocks
+    struct Room {  // h, h_old and phi of the finest level, with room for more blocks
       FView h[2];
       CView phi[2];
     } room;

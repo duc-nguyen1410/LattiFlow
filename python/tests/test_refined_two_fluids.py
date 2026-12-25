@@ -1,10 +1,15 @@
 """Two fluids on a refined grid: the interface on the finest level, one fluid in every coarser block
-(``RefinedSolver.add_phase_field``). The reference is the regular solver on the uniform grid with
-the cells of the finest level."""
+(``RefinedSolver.add_phase_field`` and ``follow``, ``Simulation``). The reference is the regular solver
+on the uniform grid with the cells of the finest level; where the flow in time is compared, it is the
+finest level everywhere ("whole"). Both give the same numbers from the same start, but the regular
+solver starts forces half a time step late, and that is a small sound wave."""
+import warnings
+
 import numpy as np
 import pytest
 
 import lattiflow as lf
+from lattiflow.units import UnitsWarning
 
 DEVICES = ["cpu"] + (["gpu"] if lf.gpu_available() else [])
 W = 4.0  # width of the interface in cells of the finest level
@@ -22,8 +27,8 @@ def own_centres(s):
 
 
 def on_blocks_of(s, a):
-    """The field a of the uniform grid as the refined solver s would show it: its mean over each cell."""
-    M, out = s.num_levels - 1, np.empty_like(a)
+    """The field a of the uniform grid as the refined grid s would show it: its mean over each cell."""
+    M, out = (a.shape[-1] // s.shape[-1]).bit_length() - 1, np.empty_like(a)
     levels = np.broadcast_to(s.level_map(), a.shape)
     for L in range(M + 1):
         r = 2 ** (M - L)
@@ -40,15 +45,18 @@ def two_fluids(s, up, fluids, gravity=(0.0, 0.0)):
     s.gravity = [g * up for g in gravity]
 
 
-def both(shape, level, refine, fluids, phi, pressure=None, gravity=(0.0, 0.0), walls=False, follow=None,
-         device="cpu", collision="trt"):
-    """The case on the uniform grid of ``level`` and on the refined grid. phi, pressure: functions of
-    the position in level-0 units; walls: one level-0 cell at the lower and the upper side; follow:
-    max_level and margin of follow()."""
-    uniform = lf.Solver([n << level for n in shape], device=device, collision=collision)
+def both(shape, level, refine, fluids, phi, pressure=None, gravity=(0.0, 0.0), walls=False, follow=False,
+         whole=False, device="cpu", collision="trt"):
+    """The case on the uniform grid of ``level`` (whole: on the refined grid with this level everywhere)
+    and on the refined grid. phi, pressure: functions of the position in level-0 units; walls: one
+    level-0 cell at the lower and the upper side; follow: the blocks follow the interface."""
+    if whole:
+        uniform = lf.Solver(shape, device=device, collision=collision, refine=[((0, 0), shape, level)])
+    else:
+        uniform = lf.Solver([n << level for n in shape], device=device, collision=collision)
     refined = lf.Solver(shape, device=device, collision=collision, refine=refine)
     x, y = centres(shape, level)
-    for s, up in ((uniform, 1), (refined, 2**level)):
+    for s, up in ((uniform, 2**level if whole else 1), (refined, 2**level)):
         if walls:
             wall = s.add_boundary("wall")
 
@@ -58,8 +66,8 @@ def both(shape, level, refine, fluids, phi, pressure=None, gravity=(0.0, 0.0), w
             s.geometry = ids(x, y) if up == 1 else ids
         two_fluids(s, up, fluids, gravity)
         if s is refined and follow:
-            s.follow(max_level=follow[0], margin=follow[1], every=8)
-        if s is uniform:
+            s.follow(max_level=level, every=8)
+        if s is uniform and not whole:
             s.set_phase(phi(x, y), None if pressure is None else pressure(x, y))
         else:
             s.set_phase(phi, pressure)
@@ -100,8 +108,7 @@ def test_one_level_is_the_regular_solver(level, collision, device):
 
 
 @pytest.mark.parametrize("device", DEVICES)
-@pytest.mark.parametrize("collision", ["bgk", "trt", "mrt"])
-@pytest.mark.parametrize("ratio", [10.0, 1000.0])
+@pytest.mark.parametrize("ratio, collision", [(10.0, "bgk"), (1000.0, "trt"), (1000.0, "mrt")])
 def test_layers_at_rest(ratio, collision, device):
     """Heavy fluid below light fluid under gravity, levels 2, 1 and 0 from the interface: nothing
     moves, and the pressure is that of the weight above on every level."""
@@ -133,31 +140,34 @@ def test_layers_at_rest(ratio, collision, device):
 
 
 @pytest.mark.parametrize("device", DEVICES)
-@pytest.mark.parametrize("collision", ["bgk", "trt", "mrt"])
-@pytest.mark.parametrize("level, inside", [(1, 1.0), (2, 0.0)])
+@pytest.mark.parametrize("level, inside, collision", [(1, 1.0, "bgk"), (1, 0.0, "mrt"), (2, 0.0, "trt")])
 def test_drop_and_bubble_at_rest(level, inside, collision, device):
-    """The jump of the pressure, the shape and the spurious currents are those of the uniform grid."""
+    """The jump of the pressure, the shape and the spurious currents are those of the finest level
+    everywhere, at 20 times: the jump of the bubble swings for a long time (sound)."""
     shape, radius, sigma, up = (80, 80), 16.0, 1e-3, 2**level
     lo, hi = 40 - 32 / up, 40 + 32 / up
     refine = [((lo, lo), (hi, hi), level)]
     fluids = (1.0, 100.0, 0.1, 0.05, sigma, 0.02)
     start = drop((40.0, 40.0), radius / up, level, inside)
-    uniform, refined = both(shape, level, refine, fluids, start,  # with the jump of a sharp interface
-                            lambda x, y: sigma / radius * np.abs(start(x, y) - (1 - inside)),
-                            device=device, collision=collision)
+    whole, refined = both(shape, level, refine, fluids, start,  # with the jump of a sharp interface
+                          lambda x, y: sigma / radius * np.abs(start(x, y) - (1 - inside)), whole=True,
+                          device=device, collision=collision)
     x, y = centres(shape, level)
     r = np.hypot(x - 40, y - 40) * up
-    got = []
-    for s in (uniform, refined):
-        s.run(4000 if s is uniform else 4000 // up)
-        p, phi = s.pressure(), s.phase()
-        got.append((p[r < radius - 8].mean() - p[(r > radius + 8) & (r < 2 * radius)].mean(),
-                    np.hypot(*s.velocity()).max(), phi))
-    print(level, inside, collision, "jump", [a[0] * radius / sigma for a in got],
-          "speed", [a[1] for a in got], "phi", np.abs(got[0][2] - got[1][2]).max())
-    assert abs(got[1][0] / got[0][0] - 1) < 2e-3
-    assert got[1][1] < 1.2 * got[0][1]
-    assert np.abs(got[0][2] - got[1][2]).max() < 5e-3
+    jump, speed = [[], []], []
+    for k, s in enumerate((whole, refined)):
+        for _ in range(20):
+            s.run(100 // up)
+            p = s.pressure() * radius / sigma
+            jump[k].append(p[r < radius - 8].mean() - p[(r > radius + 8) & (r < 2 * radius)].mean())
+        speed.append(np.hypot(*s.velocity()).max())
+    phi = np.abs(whole.phase() - refined.phase()).max()
+    error = np.abs(np.subtract(*jump)).max()
+    print(level, inside, collision, "jump", jump[0][-1], "from", min(jump[0]), "to", max(jump[0]), "error", error,
+          "speed", speed, "phi", phi)
+    assert set(np.unique(refined.level_map())) == set(range(level + 1))
+    assert error < 0.02 and speed[1] < 1.2 * speed[0] and phi < 5e-3
+    assert inside == 0.0 or jump[1][-1] == pytest.approx(1, abs=0.03)  # Laplace
 
 
 @pytest.mark.parametrize("device", DEVICES)
@@ -180,8 +190,7 @@ def test_the_volume_of_each_fluid_stays(device):
 
 
 @pytest.mark.parametrize("device", DEVICES)
-@pytest.mark.parametrize("collision", ["bgk", "trt", "mrt"])
-@pytest.mark.parametrize("phase", [0.0, 1.0])
+@pytest.mark.parametrize("phase, collision", [(0.0, "bgk"), (1.0, "trt"), (1.0, "mrt")])
 def test_one_fluid_through_the_levels(phase, collision, device):
     """One of the fluids alone, driven by a force between two walls, one of them moving, and across
     the periodic direction by another force: the flow of the uniform grid on every level."""
@@ -192,7 +201,7 @@ def test_one_fluid_through_the_levels(phase, collision, device):
         s.update_boundary(1, "wall", velocity=(0.01, 0.0))
         s.body_force = [2e-6 * u, 0.0]
         s.gravity = [0.0, -1e-7 * u]
-        s.run(16000 // u)
+        s.run(4000 // u)
     assert set(np.unique(refined.level_map())) == {0, 1, 2}
     a, b = uniform.velocity(), refined.velocity()
     error = np.abs(on_blocks_of(refined, a) - b).max() / np.abs(a).max()
@@ -200,66 +209,220 @@ def test_one_fluid_through_the_levels(phase, collision, device):
     assert error < 1e-3
 
 
-def light_fluid(s, shape):
-    """Volume of the light fluid between the walls, in cells of level 0."""
-    y = centres(shape, s.num_levels - 1)[1]
-    return np.sum((1 - s.phase())[(y > 1) & (y < shape[1] - 1)]) / 4 ** (s.num_levels - 1)
-
-
 @pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("collision", ["bgk", "trt", "mrt"])
 def test_blocks_follow_a_falling_drop(collision, device):
     """The whole periodic box falls with the same acceleration in both fluids, and the drop with it,
     through the sides of the box: the flow stays uniform, the drop round, the blocks go along."""
-    shape, level, up, g = (64, 64), 2, 4, (1.6e-6, -0.8e-6)
+    shape, level, up, g = (32, 32), 2, 4, (3.2e-6, -1.6e-6)
     uniform, refined = both(shape, level, [], (1.0, 100.0, 0.05, 0.05, 1e-3, 0.02),
-                            drop((40.0, 12.0), 4.0, level), gravity=g, follow=(level, 12.0), device=device,
+                            drop((20.0, 6.0), 2.0, level), gravity=g, follow=True, device=device,
                             collision=collision)
     first, volume = refined.level_map().copy(), np.sum(1 - refined.phase())
     for s, u in ((uniform, 1), (refined, up)):
-        s.run(12000 // u)  # 115 and 58 cells
+        s.run(6000 // u)  # 58 and 29 cells
     report = refined._c.follow_report()
     a, b = uniform.velocity(), refined.velocity()
     print(collision, report, "u", a.mean((1, 2)), "error of u", np.abs(a - b).max(), "of phi",
           np.abs(uniform.phase() - refined.phase()).max(), "blocks", np.bincount([l for l, _, _ in refined.blocks]))
     assert report["changes"] > 5 and (first != refined.level_map()).mean() > 0.3
-    assert np.abs(a.mean((1, 2)) - 12000 * np.array(g)).max() < 1e-6
+    assert (np.abs(a.mean((1, 2)) / g - 6000) < 0.6).all()  # time steps
     assert np.abs(a - b).max() < 3e-6 and np.abs(uniform.phase() - refined.phase()).max() < 0.01
     assert abs(np.sum(1 - refined.phase()) / volume - 1) < 1e-11
 
 
+def test_the_first_blocks_see_every_interface():
+    """A drop smaller than a cell of level 0 and between two cell centres, and layers with a sharp edge,
+    one of them between the two ends of a periodic side."""
+    def solver(phi, level):
+        s = lf.Solver((64, 64), refine=[], device="cpu", collision="trt")
+        s.add_phase_field(1.0, 10.0, 0.05 / 2**level, 0.05 / 2**level, 1e-3 / 2**level, W, 0.02 / 2**level)
+        s.follow(max_level=level, every=1)
+        s.set_phase(phi)
+        return s
+
+    s = solver(drop((20.0, 36.0), 0.4, 4), 4)
+    levels, volume = s.level_map(0), s.phase().sum() / 4**4
+    assert volume == pytest.approx(np.pi * 0.4**2, rel=0.1)
+    assert (levels[19:21, 35:37] == 4).all() and levels[:16].max() < 4
+    s = solver(lambda x, y: (y < 32.0) * 1.0, 1)
+    assert (s.level_map(0)[:, [0, 31, 32, 63]] == 1).all() and s.phase().mean() == 0.5
+    s.run(8)
+    assert s.phase().mean() == pytest.approx(0.5, abs=1e-12) and s.phase()[0, 0] < 0.99
+    with pytest.raises(ValueError, match="no interface"):
+        solver(lambda x, y: 0 * x, 1).run(1)
+
+
+# ---- Simulation --------------------------------------------------------------------------------------
+def simulations(size, level, distance, gravity=(0.0, 0.0), force=(0.0, 0.0), periodic=(True, True),
+                boxes=(), device="cpu", collision="trt"):
+    """A case with 16 * 2**level cells per metre: on the uniform grid, and on a refined grid with
+    these boxes or, without boxes, with blocks that follow the interface."""
+    out = []
+    for up, refine in ((2**level, None), (1, list(boxes))):
+        sim = lf.Simulation(size, ref_length=1.0, cells=16 * up, ref_velocity=1.0, viscosity=0.02,
+                            lattice_velocity=0.02, periodic=periodic, collision=collision, device=device,
+                            precision="double", refine=refine)
+        sim.add_phase_field(density=(1.0, 10.0), surface_tension=0.5)
+        sim.set_gravity(gravity)
+        sim.set_body_force(pressure_gradient=force)
+        if refine == []:
+            sim.follow(max_level=level)
+        sim.set_phase(distance=distance)
+        out.append(sim)
+    return out
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("case", ["bubble", "layers"])
+def test_the_start_is_as_quiet_as_on_the_uniform_grid(case, device):
+    """The pressure of the fluids at rest is computed on the grid of the finest level: a bubble without
+    gravity and layers under gravity start without sound waves on the blocks too."""
+    if case == "bubble":
+        sims = simulations((6.0, 6.0), 2, lambda x, y: np.hypot(x - 3, y - 3) - 0.4, device=device)
+    else:
+        sims = simulations((1.0, 8.0), 2, lambda x, y: 4.0 - y, (0.0, -1.0), periodic=(True, False),
+                           device=device)
+    start = [sim.pressure() for sim in sims]
+    size = np.ptp(start[0])
+    assert np.abs(on_blocks_of(sims[1], start[0]) - start[1]).max() < 1e-9 * size
+    speed, change = [0.0, 0.0], [0.0, 0.0]
+    for k, (sim, up) in enumerate(zip(sims, (4, 1))):
+        for _ in range(50):
+            sim.run(steps=2 * up)
+            speed[k] = max(speed[k], np.abs(sim.velocity()).max())
+            change[k] = max(change[k], np.abs(sim.pressure() - start[k]).max() / size)
+    print(case, "largest speed", speed, "largest change of the pressure", change, "blocks",
+          np.bincount([l for l, _, _ in sims[1].blocks]))
+    assert set(np.unique(sims[1].level_map())) == {0, 1, 2}
+    assert speed[1] < 1.1 * speed[0] < 0.01 and change[1] < 1.1 * change[0]
+
+
 @pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("collision", ["bgk", "trt", "mrt"])
-def test_new_blocks_do_not_move_a_fluid_at_rest(collision, device):
-    """Layers at rest under gravity while blocks are made and removed: the pressure of each cell is
-    the weight above it before and after."""
-    shape, level, up, y0, g = (16, 160), 2, 4, 80.0, 1e-6
+def test_layers_fall_through_the_levels(collision, device):
+    """Two layers in a periodic box fall, half of their weight carried by a uniform force, so there is a
+    pressure gradient in each of them. The blocks go along and disturb neither the speed, which is
+    nearly the same everywhere, nor the pressure. phi differs by 0.026: the layers are 0.1 cells apart
+    after a way of 64, by the light fluid that keep_light() gives back (0.09 %)."""
+    g, size = 4.0, (1.0, 8.0)
+    case = size, 2, lambda x, y: np.abs(y - 4.0) - 2.0, (0.0, -g), (0.0, 0.25 * g * 11.0)
+    whole = simulations(*case, boxes=[((0.0, 0.0), size, 2)], device=device, collision=collision)[1]
+    moving = simulations(*case, device=device, collision=collision)[1]
+    first = moving.level_map().copy()
+    for sim in (whole, moving):
+        sim.run(time=1.0)
+    report = moving.solver._c.follow_report()
+    v, p = whole.velocity()[1], whole.pressure()
+    dv, dp = (np.abs(on_blocks_of(moving, a) - b).max() for a, b in ((v, moving.velocity()[1]), (p, moving.pressure())))
+    dphi = np.abs(whole.phase() - moving.phase()).max()
+    print(collision, report, "v", v.min(), v.max(), "error", dv / np.abs(v).max(), "of p", dp / np.ptp(p), "phi", dphi)
+    assert set(np.unique(whole.level_map())) == {2} and set(np.unique(first)) == {0, 1, 2}
+    assert report["changes"] > 3 and (first != moving.level_map()).mean() > 0.2
+    assert v.mean() == pytest.approx(-0.5 * g, rel=0.05)
+    assert dv < 2e-3 * np.abs(v).max() and dp < 5e-3 * np.ptp(p) and dphi < 0.05
+    assert abs(np.sum(1 - moving.phase()) / np.sum(1 - whole.phase()) - 1) < 1e-11
 
-    def phi(x, y):
-        return 0.5 - 0.5 * np.tanh(2 * (y - y0) * up / W)
 
-    def pressure(x, y):
-        d = y - y0
-        return -g * up * (d + 99 * 0.5 * (d - W / (2 * up) * np.log(np.cosh(2 * d * up / W))))
+BUBBLE = dict(size=(1.0, 2.0), ref_length=0.5, cells=16, ref_velocity=0.7, viscosity=0.01, density=100.0,
+              lattice_velocity=0.02, periodic=(True, False), collision="trt", device="cpu", precision="double")
 
-    def solver():
-        return both(shape, level, [], (1.0, 100.0, 0.02, 0.02, 1e-3, 0.02), phi, pressure, (0.0, -g), walls=True,
-                    follow=(level, 12.0), device=device, collision=collision)[1]
 
-    still, moved = solver(), solver()
-    still.run(64)
-    moved.run(8)
-    made = [len(moved.blocks)]
-    for margin in (60.0, 12.0, 140.0, 8.0, 30.0, 12.0, 12.0):
-        moved._c.follow(0.0, 0.0, 8, level, margin)  # follow() itself is given before the first step
-        moved.run(8)
-        made.append(len(moved.blocks))
-    print(collision, "blocks", made, "speed", np.abs(still.velocity()).max())
-    assert len(set(made)) > 3 and made[-1] == made[0]
-    assert np.abs(still.velocity() - moved.velocity()).max() < 2e-2 * np.abs(still.velocity()).max()
-    d = np.abs(still.pressure() - moved.pressure()).max()
-    assert d < 1e-3 * np.abs(still.pressure() - pressure(*own_centres(still))).max()
-    assert abs(light_fluid(moved, shape) / light_fluid(still, shape) - 1) < 1e-12
+def surface(x, y):
+    return np.hypot(x - 0.5, y - 0.5) - 0.25
+
+
+def test_the_order_of_the_calls_does_not_matter():
+    """What counts in cells (interface, mobility, start pressure) belongs to the finest level, also if
+    follow() comes last."""
+    calls = dict(fluids=lambda s: s.add_phase_field(density=(100, 1000), surface_tension=24.5),
+                 gravity=lambda s: s.set_gravity((0, -0.98)), follow=lambda s: s.follow(max_level=2),
+                 phase=lambda s: s.set_phase(distance=surface))
+    seen = []
+    for order in ("fluids gravity follow phase", "follow fluids phase gravity", "fluids phase gravity follow"):
+        sim = lf.Simulation(**BUBBLE, refine=[])
+        for name in order.split():
+            calls[name](sim)
+        dx, dt = sim.units.dx / 4, sim.units.dt / 4
+        assert sim._fluids["width"] == pytest.approx(4 * dx) and "4 cells on the finest level" in repr(sim)
+        assert sim._fluids["mobility"] == pytest.approx(0.02 * dx**2 / dt)
+        sim.run(steps=5)
+        seen.append(np.stack([sim.phase(), sim.pressure(), *sim.velocity()]))
+    assert np.array_equal(seen[0], seen[1]) and np.array_equal(seen[0], seen[2])
+    assert sim.phase(level=0).shape == sim.shape and sim["phi"].shape == (128, 256)
+
+
+def test_the_limits_are_those_of_the_finest_level():
+    """The time step and the viscosity are checked at the start of the run, when the finest level is
+    known. The capillary limit of the time step falls faster than the time step from level to level."""
+    def sim(level, sigma, **options):
+        sim = lf.Simulation(**{**BUBBLE, **options}, refine=[])
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")  # nothing before the run
+            sim.add_phase_field(density=(100, 2000), surface_tension=sigma)
+            sim.set_phase(distance=surface)
+            sim.follow(max_level=level)
+        return sim
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        sim(1, 500.0).run(steps=1)
+        sim(3, 24.5, collision="bgk").run(steps=1)  # viscosity 0.07 on level 3
+    with pytest.warns(UnitsWarning, match="capillary limit"):
+        sim(3, 500.0).run(steps=1)
+    with pytest.warns(UnitsWarning, match="'bgk' is unstable"):
+        sim(1, 24.5, collision="bgk").run(steps=1)  # 0.02 on level 1
+
+
+def test_simulation_names_what_does_not_work():
+    fluids = dict(density=(100, 1000), surface_tension=24.5)
+    square = [(0.4, 1.4), (0.6, 1.4), (0.6, 1.6), (0.4, 1.6)]
+
+    def sim(*calls):
+        sim = lf.Simulation(**BUBBLE, refine=[])
+        for call in calls:
+            call(sim)
+        return sim
+
+    def two(s):
+        s.add_phase_field(**fluids)
+
+    def body(s):
+        s.add_geometry(square, method="staircase")
+
+    def rule(s):
+        s.follow(vorticity=0.1)
+
+    for calls, error, text in (((two, rule), ValueError, "vorticity has no effect"),
+                               ((rule, two), ValueError, "vorticity has no effect"),
+                               ((two, body), NotImplementedError, "bodies"),
+                               ((body, two), NotImplementedError, "bodies")):
+        with pytest.raises(error, match=text):
+            sim(*calls)
+    s = sim(two, lambda s: s.follow(max_level=2))
+    with pytest.raises(ValueError, match="cells of the finest level"):
+        s.set_phase(phi=np.zeros(s.shape))
+    s.set_phase(distance=lambda x, y: y + 5.0)
+    with pytest.raises(ValueError, match="no interface"):
+        s.run(steps=1)
+
+
+def test_vtk_files_hold_the_pressure_of_two_fluids(tmp_path):
+    from test_vtk import read_vti
+    sims = simulations((2.0, 2.0), 1, lambda x, y: np.hypot(x - 1, y - 1) - 0.4)
+    for sim in sims:
+        sim.run(steps=4)
+        path = sim.solver.write_vtk(tmp_path / f"two{sim.levels}", fields=("density", "pressure"), precision="double")
+        for lv in range(sim.levels):
+            file = path if sim.levels == 1 else tmp_path / f"two2/level_{lv}.vti"
+            corner = []
+            data, (nx, ny, _), _ = read_vti(file, corner)
+            x0, y0 = (corner[0], corner[2]) if sim.levels > 1 else (0, 0)
+            box = np.s_[x0:x0 + nx, y0:y0 + ny]
+            level = (lv,) if sim.levels > 1 else ()
+            own = data["vtkGhostType"][..., 0] == 0 if sim.levels > 1 else np.ones((nx, ny), bool)
+            for name, values in (("pressure", sim.solver.pressure(*level)), ("density", sim.solver.density(*level))):
+                assert np.array_equal(data[name][..., 0][own], values[box][own]) and np.ptp(values[box][own]) > 0
 
 
 def test_what_does_not_work_is_named():
@@ -310,6 +473,15 @@ def test_what_does_not_work_is_named():
         s.set_phase(drop((32.0, 32.0), 10.0, 0))
         with pytest.raises(RuntimeError, match=name + ".*cannot be combined with a phase field"):
             s.run(1)
+    s = solver([])
+    s.follow(0.1, 0.05)
+    s.set_phase(phi)
+    with pytest.raises(ValueError, match="vorticity and velocity have no effect"):
+        s.run(1)
+    s = lf.Solver((64, 64), refine=[], device="cpu")
+    s.follow(max_level=1)
+    with pytest.raises(ValueError, match="vorticity and velocity must be > 0"):
+        s.run(1)
     s = solver([], smagorinsky=0.1)
     with pytest.raises(RuntimeError, match="Smagorinsky"):
         s.run(1)

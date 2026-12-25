@@ -157,6 +157,18 @@ def test_rising_bubble_at_density_ratio_1000(tmp_path):
     assert 0.24 < speed < 0.28 and 0.6 < when < 0.9        # measured 0.2583 at 0.750 (benchmark: 0.250 to 0.252 at 0.73)
 
 
+def test_rising_bubble_with_blocks_that_follow_it(tmp_path):
+    out = run(tmp_path, "rising_bubble.py", "--cells", "32", "--time", "0.5", "--follow", "--gif", "bubble.gif")
+    speed, _, _, _, height = numbers(rf"result: V_c,max = {NUM} at t = {NUM}, c_min = {NUM} at t = {NUM}, "
+                                     rf"y_c\(0.5\) = {NUM}", out)
+    assert speed == pytest.approx(0.1880, abs=1e-3)        # the uniform grid: 0.1880 and 0.5516
+    assert height == pytest.approx(0.5516, abs=1e-3)
+    (part,) = numbers(rf"cell updates: {NUM} % of the uniform grid", out)
+    assert part < 85
+    picture(tmp_path / "build" / "rising_bubble.png")
+    picture(tmp_path / "bubble.gif")
+
+
 def test_adjoint_bend(tmp_path):
     out = run(tmp_path, "adjoint_bend.py", "--cells", "16", "--iterations", "5")
     adjoint, difference = numbers(rf"adjoint {NUM}, finite difference {NUM}", out)

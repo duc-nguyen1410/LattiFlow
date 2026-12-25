@@ -519,6 +519,8 @@ void RefinedKokkosSolver<S, Exec, Real, B>::add_phase_field(const PhaseField& p)
   if (!(p.sigma >= 0.0))
     throw std::invalid_argument("lattiflow::add_phase_field: sigma must be >= 0");
   const bool first = !two_.on;
+  if (first && follow_.rule.every > 0)
+    throw std::logic_error("lattiflow::RefinedSolver::add_phase_field: call it before follow()");
   two_.fluids = p;
   two_.on = true;
   if (first && !levels_.empty()) set_phase({}, {});  // later calls: new parameters, same state
@@ -677,10 +679,12 @@ void RefinedKokkosSolver<S, Exec, Real, B>::keep_light() {
     const Level& l = levels_.back();
     if (l.halo.extent(0) == 0) return;  // one level: nothing is lost
     const auto [light, interface] = phase_sums(l);
-    if (interface > 0.0)
+    const double more = light + two_.coarse - two_.light;
+    if (interface > 0.0) {
       Kokkos::parallel_for("lattiflow::phase_shift", Policy(0, Shape::interior * index_t(l.nblocks)),
-                           PhaseShift<S, Real, B, T>{l.flags, l.phase.h, l.phase.phi,
-                                                     (light + two_.coarse - two_.light) / interface});
+                           PhaseShift<S, Real, B, T>{l.flags, l.phase.h, l.phase.phi, more / interface});
+      follow_.report.light -= std::ldexp(more, -D * (num_levels() - 1));
+    }
     if (time_step_ % (4 * kKeepLight) != 0) return;
     double most = 0;
     Kokkos::parallel_reduce("lattiflow::phase_edge", Policy(0, l.halo.extent(0)),

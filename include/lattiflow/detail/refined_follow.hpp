@@ -89,10 +89,14 @@ template <class S, class Exec, class Real, int B>
 void RefinedKokkosSolver<S, Exec, Real, B>::follow(const FollowRule& r) {
   require_built("follow");
   can_change("follow");
+  if (two_.on && (r.vorticity != 0.0 || r.velocity != 0.0))
+    throw std::invalid_argument("lattiflow::RefinedSolver::follow: with two fluids (add_phase_field) the "
+                                "blocks follow the interface; vorticity and velocity have no effect, "
+                                "leave them out");
   if (!two_.on && (!(r.vorticity > 0.0) || !(r.velocity > 0.0)))
-    throw std::invalid_argument("lattiflow::RefinedSolver::follow: vorticity and velocity must be > 0");
-  if (r.every < 1 || !(r.margin > 0.0))
-    throw std::invalid_argument("lattiflow::RefinedSolver::follow: every and margin must be > 0");
+    throw std::invalid_argument("lattiflow::RefinedSolver::follow: vorticity and velocity must be > 0 "
+                                "(only two fluids, add_phase_field, go without them)");
+  if (r.every < 1) throw std::invalid_argument("lattiflow::RefinedSolver::follow: every must be > 0");
   if (r.max_level < 1 || r.max_level >= kMaxLevels)
     throw std::invalid_argument("lattiflow::RefinedSolver::follow: max_level must be 1.." +
                                 std::to_string(kMaxLevels - 1));

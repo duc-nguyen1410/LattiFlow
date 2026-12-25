@@ -1211,10 +1211,9 @@ NB_MODULE(_core, m) {
           },
           "boxes"_a, "always"_a = false)
       .def("follow",
-           [](PyRefined& p, double vorticity, double velocity, int every, int max_level, double margin) {
-             p.s().follow({vorticity, velocity, every, max_level, margin});
-           },
-           "vorticity"_a, "velocity"_a, "every"_a, "max_level"_a, "margin"_a = 12.0)
+           [](PyRefined& p, double vorticity, double velocity, int every, int max_level) {
+             p.s().follow({vorticity, velocity, every, max_level});
+           })
       .def("follow_start", [](PyRefined& p) { return p.s().follow_start(); })
       .def("follow_report",
            [](const PyRefined& p) {
@@ -1227,6 +1226,7 @@ NB_MODULE(_core, m) {
              d["tables"] = r.tables;
              d["arrays"] = r.arrays;
              d["transfer"] = r.transfer;
+             d["light"] = r.light;
              return d;
            })
       // two fluids; phi and pressure: functions of (x, y, z) arrays, pressure or None for p = 0
