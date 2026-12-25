@@ -8,9 +8,10 @@
 //   RefinedWeno .... the arrays and tables of all levels, and the time step (its
 //                    kernels are in refined_weno_advance.hpp and refined_weno_bounds.hpp)
 //
-// The scalars of level L take one step per window of m flow steps of the level (m = 1, 2
-// or 4), in the last of them, when the mass flux of its links is complete, and before
-// the finer level goes on. A window lasts at most as long as that of the coarser level.
+// The scalars of level L take one step per window of m flow steps of the level (m a power of
+// two: at most 4, or 4 2^L if all of them have limited face values), in the last of them, when
+// the mass flux of its links is complete, and before the finer level goes on. A window lasts at
+// most as long as that of the coarser level.
 // Times are in steps of level 0, from the start of its window; all windows are closed
 // when that one is. Every level has the cell size 1 and the time
 // step 1 in its own units, so the diffusivity of level L is 2^L D.
