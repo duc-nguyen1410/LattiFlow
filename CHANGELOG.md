@@ -18,16 +18,24 @@ All notable changes to LattiFlow are listed here. The format follows
   the new schemes yet. `check()` names `scheme="fv"` where it warns that the relaxation time of a lattice scalar is
   close to 1/2. Guide: [scalar-porous-guide §2.8](docs/scalar-porous-guide.md#28-sharp-scalars-the-finite-volume-schemes),
   algorithm: [docs/algorithms/weno_scalar.md](docs/algorithms/weno_scalar.md).
+- Finite-volume scalars (`scheme="fv"`, `"weno5"` or `lf.FiniteVolume(...)`) take walls with a given flux and
+  walls that exchange with their surroundings (`scalar_bc="flux"` and `"robin"`), also at inlets and outlets,
+  on the regular and on the refined grid; `run()` raised an error before. Values and signs are those of the
+  lattice scalars, so that a script changes only `scheme=`. A linear profile is exact, the error is of second
+  order, the total changes by exactly the flux that is put in, and neither the flux nor the transfer
+  coefficient shortens the time step of the scalar. A wall with a given flux can take a scalar with `"fv"` out
+  of the range that it started in, on the side of the flux
+  ([docs/algorithms/weno_scalar.md](docs/algorithms/weno_scalar.md#walls-bodies-inlets-and-outlets)).
 - `examples/salt_fingers_unbounded.py`: unbounded salt fingers at a diffusivity ratio of 0.01, compared
   with a relative periodic orbit of the spectral code DECS.
-- Levels that follow the flow, in 2D: `Simulation.follow(vorticity=0.1, max_level=2, every=None)` and
+- Levels that follow the flow, in 2D and 3D: `Simulation.follow(vorticity=0.1, max_level=2, every=None)` and
   `RefinedSolver.follow(vorticity, velocity, max_level, every)` (C++ `RefinedSolver::follow`, `rebuild`). During the
   run the grid becomes finer where the velocity changes quickly from cell to cell, for instance along the vortices
   of a wake, and coarser again behind them. Mass and momentum are the same before and after a change of the blocks.
   In the wake of a cylinder at Re = 100, drag, lift and Strouhal number are those of a grid with the finest level
   everywhere to 0.03 %, with a sixth of the cell updates.
-  It works for velocity and pressure, with walls, inlets, outlets and bodies at rest; a run with anything else
-  (3D, scalars, forces, moving bodies, LES) stops at its start with an error. Example:
+  It works for velocity and pressure, with walls, inlets, outlets, bodies at rest, every collision model and LES; a
+  run with anything else (scalars, forces, moving bodies) stops at its start with an error. Example:
   `examples/cylinder_refined.py --follow`; guide:
   [levels that follow the flow](docs/user-guide/grid-refinement.md#levels-that-follow-the-flow).
 - `ecs.newton`: `gmres_rel_tol` stops each linear solve at a relative residual, and

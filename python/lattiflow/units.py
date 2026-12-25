@@ -419,8 +419,10 @@ class Simulation:
     **solver_options
         Passed to :class:`Solver` unchanged: ``device``, ``precision``,
         ``lattice``, ``collision``, ``trt_lambda``, ``smagorinsky``,
-        ``hrr_sigma``, ``equilibrium`` ("corrected": D3Q19 on a regular grid);
-        with ``refine`` also ``block_size``.
+        ``hrr_sigma``, ``equilibrium`` ("corrected": D3Q19 on a regular grid),
+        ``forcing`` ("first_order": a larger time step for steady flow,
+        convection and salt fingers, on a regular grid); with ``refine`` also
+        ``block_size``.
 
     Attributes
     ----------
@@ -750,7 +752,7 @@ class Simulation:
 
     def follow(self, vorticity: float | None = None, max_level: int = 2,
                every: float | None = None) -> None:
-        """Let the refinement follow the flow (2D, with ``refine``): during
+        """Let the refinement follow the flow (with ``refine``): during
         the run the grid becomes finer where the velocity changes quickly from
         cell to cell, and coarser again where it no longer does, e.g. along the
         vortices of a wake::
@@ -771,22 +773,23 @@ class Simulation:
         The boxes of ``refine`` stay refined. The blocks at a body stay on
         ``max_level``, and so do those at a face "pressure_extrapolated",
         "outflow" or "zero_gradient": a change of the level at such an outlet
-        would send sound through the whole flow. :meth:`velocity` and the
+        would send sound through the whole flow (in 3D take "pressure", else
+        a whole plane has the finest cells). :meth:`velocity` and the
         other fields come on the uniform grid of the finest level, whichever
         levels are there; :attr:`blocks` and :meth:`level_map` show the grid
         of the moment.
 
-        It works with walls, inlets, outlets, free-slip and periodic sides,
-        bodies at rest ("staircase", "interpolated") and the collision model
-        "bgk". Everything else stops at the start of the run with an error
-        that names it: 3D, scalars and gravity, body forces, moving bodies,
-        porous zones, sponge layers, time averages, LES.
+        It works in 2D and 3D, with walls, inlets, outlets, free-slip and
+        periodic sides, bodies at rest ("staircase", "interpolated"), every
+        collision model and LES. Everything else stops at the start of the run
+        with an error that names it: scalars and gravity, body forces, moving
+        bodies, porous zones, sponge layers, time averages.
 
-        **Two fluids** (:meth:`add_phase_field`, before or after this call):
-        the finest level, ``max_level``, lies around the interface and moves
-        with it; each coarser block holds one fluid. Walls, periodic sides,
-        gravity, a uniform body force and the collision models "bgk", "trt"
-        and "mrt" work with it::
+        **Two fluids** (:meth:`add_phase_field`, before or after this call), in
+        2D: the finest level, ``max_level``, lies around the interface and
+        moves with it; each coarser block holds one fluid. Walls, periodic
+        sides, gravity, a uniform body force and the collision models "bgk",
+        "trt" and "mrt" work with it::
 
             sim = lf.Simulation(..., cells=16, refine=[])
             sim.add_phase_field(density=(100, 1000), surface_tension=24.5)
@@ -2044,7 +2047,8 @@ class Simulation:
             that the grid does not resolve (cell Peclet number >> 1, e.g.
             salt beside heat); not more accurate than ``"lattice"`` where the
             grid resolves the scalar. ``"fv"``: second order with a limiter, a
-            scalar that starts in [0, 1] stays there. ``"weno5"``: fifth-order
+            scalar that starts in [0, 1] stays there (unless a source or a face
+            with a given flux takes it out). ``"weno5"``: fifth-order
             WENO-Z face values, sharper, with small over- and undershoots.
             :class:`lattiflow.FiniteVolume` chooses the face values. Regular and
             refined grids; equations and limits in

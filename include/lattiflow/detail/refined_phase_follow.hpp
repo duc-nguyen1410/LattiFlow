@@ -4,8 +4,8 @@
 // FindInterface gives for each block of the finest level the box around its cells of the interface,
 // larger by kPhaseMargin cells on every side and longer by the way that the flow takes them until the
 // next time. The new blocks and their tables are made as for one fluid (find_boxes(), follow_flow(),
-// change_blocks()); phase_transfer() moves the state to them, by the steps of refined_rebuild.hpp:
-// a block that is made or removed holds one fluid, so only g is interpolated.
+// change_blocks()); phase_transfer() and phase_fill() move the state to them, by the steps of
+// refined_rebuild.hpp: a block that is made or removed holds one fluid, so only g is interpolated.
 // This is done at the start of the next step, so the outputs read the blocks of the last one.
 #pragma once
 
@@ -40,7 +40,7 @@ struct FindInterface {
     for (int a = 0; a < 2; ++a) {
       const Real at = Real(a == 0 ? x : y), margin = Real(kPhaseMargin), go = way * m[1 + a];
       Kokkos::atomic_min(&box(a, wanted, first + b), float(at - margin + Kokkos::min(Real(0), go)));
-      Kokkos::atomic_min(&box(2 + a, wanted, first + b),
+      Kokkos::atomic_min(&box(S::dim + a, wanted, first + b),
                          float(-(at + Real(1) + margin + Kokkos::max(Real(0), go))));
     }
   }
@@ -182,6 +182,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::phase_blocks(const ScalarFn& phi) {
              std::max(std::abs(here - left), std::abs(here - below)) > 1.0 - 2.0 * kPhaseEdge;
     };
     BlockTree<D> tree(nb_);
+    tree.whole = follow_.whole;
     for (const BlockKey& k : follow_.base) tree.make(k);
     bool any = false;
     std::vector<double> last = lines(follow_.wraps[1] ? ny - 1 : 0, 1);  // the line below the row
@@ -226,11 +227,11 @@ void RefinedKokkosSolver<S, Exec, Real, B>::phase_blocks(const ScalarFn& phi) {
   }
 }
 
-// The state on the new blocks `next`, from the old ones in levels_.
+// The moments for the new blocks `next`, from the old ones in levels_, and the fluid of each block.
 template <class S, class Exec, class Real, int B>
-void RefinedKokkosSolver<S, Exec, Real, B>::phase_transfer(const TransferPlan& plan,
+void RefinedKokkosSolver<S, Exec, Real, B>::phase_transfer(const TransferPlan<D>& plan,
                                                            const std::vector<PhaseMoves>& moves,
-                                                           std::vector<Level>& next) {
+                                                           PhaseRoom& room, std::vector<Level>& next) {
   if constexpr (D == 2) {
     using T = RefinedKokkosSolver;
     constexpr index_t N = Shape::interior;
@@ -257,7 +258,8 @@ void RefinedKokkosSolver<S, Exec, Real, B>::phase_transfer(const TransferPlan& p
               PhaseRecords<S, Real, B, T>{in, cells, out, l.phase.phi, phase_params(L), shift});
       };
       const PhaseMoves& m = moves[L];
-      start("lattiflow::phase_move_cells", m.cells.extent(0), AllCells<B, CellList, BlockInts>{m.from, m.cells});
+      start("lattiflow::phase_move_cells", m.cells.extent(0),
+            AllCells<D, B, CellList, BlockInts>{m.from, m.cells});
       moments(m.cells, m.mom, Real(1));
       if (L < nlev) moments(m.before, next[L].mom_new, Real(0));
       const BlockInts fluid(Kokkos::view_alloc(Kokkos::WithoutInitializing, "lattiflow::phase_fluid"),
@@ -267,8 +269,9 @@ void RefinedKokkosSolver<S, Exec, Real, B>::phase_transfer(const TransferPlan& p
       const auto h = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), fluid);
       std::copy(h.data(), h.data() + h.extent(0), of[L].begin());
     }
-    // The blocks made from them, by the interpolation of one fluid (scale 1: the level stays) and
-    // then the change of the level.
+    // The blocks made from them, by the interpolation of one fluid without a change of the level
+    // (scale 1), and then this change.
+    const LevelChange<S, Real> none{false, {}, 1, 1, 1, 0, 0, Real(1)};
     const auto convert = [&](int L, int s, const auto& list) {
       if (list.extent(0) == 0) return;
       for (int& f : of[L]) f = std::max(f, 0);
@@ -281,55 +284,59 @@ void RefinedKokkosSolver<S, Exec, Real, B>::phase_transfer(const TransferPlan& p
       for (const auto& m : plan.levels[L].mean)
         for (int c = 1; c <= 4; ++c) of[L][m[0]] = std::max(of[L][m[0]], of[L + 1][m[c]]);
       start("lattiflow::phase_move_mean", moves[L].mean.extent(0) * N,
-            MeanOfFine<Real, B, MView, Rows<DeviceT, 5>>{moves[L].mean, moves[L + 1].mom, moves[L].mom, Real(1)});
+            MeanOfFine<S, Real, B, MView, decltype(PhaseMoves::mean)>{moves[L].mean, moves[L + 1].mom,
+                                                                      moves[L].mom, none});
       convert(L, L + 1, moves[L].mean);
     }
     for (int L = 1; L < all; ++L) {
       for (const auto& r : plan.levels[L].refine) of[L][r[0]] = of[L - 1][r[1]];
       start("lattiflow::phase_move_refine", moves[L].refine.extent(0) * N,
-            FromCoarse<Real, B, MView, Rows<DeviceT, 7>>{moves[L].refine, moves[L - 1].mom, moves[L].mom, Real(1)});
+            FromCoarse<S, Real, B, MView, decltype(PhaseMoves::refine)>{moves[L].refine, moves[L - 1].mom,
+                                                                        moves[L].mom, none});
       convert(L, L - 1, moves[L].refine);
     }
-    // h, h_old and phi of the finest level: in arrays with room for more blocks, as Kept::room.
-    const auto present = two_.room;  // stays until all is copied
-    {
-      const int n = int(next.back().cur.extent(2));
-      auto& r = two_.room;
-      if (n > int(r.h[0].extent(2))) {
-        const int room = n + n / 4 + 1;
-        for (int k = 0; k < 2; ++k) {
-          r.h[k] = FView(Kokkos::view_alloc(Kokkos::WithoutInitializing, "lattiflow::refined_phase_h"),
-                         Shape::cells, S::Q, room);
-          r.phi[k] = CView(Kokkos::view_alloc(Kokkos::WithoutInitializing, "lattiflow::refined_phase"),
-                           Shape::cells, room);
-        }
-      } else {
-        const typename Level::Phase& was = levels_.back().phase;
-        if (r.h[0].data() == was.h.data()) std::swap(r.h[0], r.h[1]);
-        if (r.phi[0].data() == was.phi.data()) std::swap(r.phi[0], r.phi[1]);
-      }
-      typename Level::Phase& now = next.back().phase;
-      now.h = FView(r.h[0].data(), Shape::cells, S::Q, n);
-      now.h_old = FView(r.h[1].data(), Shape::cells, S::Q, n);
-      now.phi = CView(r.phi[0].data(), Shape::cells, n);
-    }
-    two_.coarse = 0.0;
     for (int L = 0; L < nlev; ++L) {
       Level& l = next[L];
-      const Level none, &old = L < old_levels ? levels_[L] : none;
       for (const auto& b : plan.levels[L].blocks)
-        l.phase.of.push_back(std::max(0, b[0] >= 0 ? old.phase.of[b[0]] : of[L][b[1]]));
+        l.phase.of.push_back(std::max(0, b[0] >= 0 ? levels_[L].phase.of[b[0]] : of[L][b[1]]));
       l.phase.fluid = send(l.phase.of);
       l.nblocks = int(l.phase.of.size());
-      start("lattiflow::phase_move_blocks", l.nblocks * N,
-            PhaseFill<S, Real, B, T, Rows<DeviceT, 2>>{
-                moves[L].blocks, old.cur, old.phase.h, l.cur, l.phase.h, old.phase.phi, l.phase.phi, moves[L].mom,
-                l.phase.fluid, {phase_bulk(L, 0), phase_bulk(L, 1)}});
-      start("lattiflow::phase_move_new_records", l.mom_cells.extent(0),
-            PhaseFillRecords<Real, B, T, Rows<DeviceT, 2>>{moves[L].blocks, l.mom_cells, moves[L].mom, l.mom_new});
-      if (L + 1 < nlev) two_.coarse += std::ldexp(phase_sums(l)[0], D * (nlev - 1 - L));
     }
-    Kokkos::fence();
+    // h, h_old and phi of the finest level. The present ones stay in kept_ until all is copied.
+    const int n = next.back().nblocks;
+    if (n > int(room.h[0].extent(2)))
+      for (int k = 0; k < 2; ++k) {
+        room.h[k] = FView(Kokkos::view_alloc(Kokkos::WithoutInitializing, "lattiflow::refined_phase_h"),
+                          Shape::cells, S::Q, n + n / 4 + 1);
+        room.phi[k] = CView(Kokkos::view_alloc(Kokkos::WithoutInitializing, "lattiflow::refined_phase"),
+                            Shape::cells, n + n / 4 + 1);
+      }
+    const typename Level::Phase& was = levels_.back().phase;
+    if (room.h[0].data() == was.h.data()) std::swap(room.h[0], room.h[1]);
+    if (room.phi[0].data() == was.phi.data()) std::swap(room.phi[0], room.phi[1]);
+    typename Level::Phase& now = next.back().phase;
+    now.h = FView(room.h[0].data(), Shape::cells, S::Q, n);
+    now.h_old = FView(room.h[1].data(), Shape::cells, S::Q, n);
+    now.phi = CView(room.phi[0].data(), Shape::cells, n);
+    two_.coarse = 0.0;
+  }
+}
+
+// The state on the new blocks of level L, from the old ones and these moments.
+template <class S, class Exec, class Real, int B>
+void RefinedKokkosSolver<S, Exec, Real, B>::phase_fill(int L, const PhaseMoves& moves, const Level& old,
+                                                       Level& next) {
+  if constexpr (D == 2) {
+    using T = RefinedKokkosSolver;
+    using Blocks = decltype(PhaseMoves::blocks);
+    Kokkos::parallel_for("lattiflow::phase_move_blocks", Policy(0, Shape::interior * index_t(next.nblocks)),
+                         PhaseFill<S, Real, B, T, Blocks>{
+                             moves.blocks, old.cur, old.phase.h, next.cur, next.phase.h, old.phase.phi,
+                             next.phase.phi, moves.mom, next.phase.fluid, {phase_bulk(L, 0), phase_bulk(L, 1)}});
+    Kokkos::parallel_for("lattiflow::phase_move_new_records", Policy(0, next.mom_cells.extent(0)),
+                         PhaseFillRecords<Real, B, T, Blocks>{moves.blocks, next.mom_cells, moves.mom, next.mom_new});
+    if (next.phase.h.data() == nullptr)  // a coarser level
+      two_.coarse += std::ldexp(phase_sums(next)[0], D * (follow_.rule.max_level - L));
   }
 }
 

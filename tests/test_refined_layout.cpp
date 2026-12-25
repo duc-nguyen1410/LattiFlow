@@ -3,6 +3,7 @@
 //  1. refine() and balance() give the blocks of make_leaves() for random boxes: 2D and 3D,
 //     levels up to 4, boxes past the edges of the domain, very thin and empty ones.
 //  2. find() gives the block that covers a place, or a node with finer blocks inside.
+//  3. keep(): a region may be split exactly when that, with the balance, splits no kept block.
 #include <cstdio>
 #include <random>
 #include <set>
@@ -69,11 +70,52 @@ void random_boxes(int cases) {
   check(unbalanced == 0, "find() of a coarser region: a node with finer blocks", blocks);
 }
 
+template <int D>
+void kept_blocks(int cases) {
+  std::mt19937 gen(10 + D);
+  int differ = 0, allowed = 0, refused = 0;
+  for (int c = 0; c < cases; ++c) {
+    std::array<int, 3> nb = {1 + int(gen() % 4), 1 + int(gen() % 4), D == 3 ? 1 + int(gen() % 3) : 1};
+    const int max_level = 1 + gen() % (D == 2 ? 4 : 2);
+    BlockTree<D> start(nb);
+    for (int n = gen() % 4; n > 0; --n) {
+      const int L = 1 + gen() % max_level;
+      start.make({L, int(gen() % (nb[0] << L)), int(gen() % (nb[1] << L)), D == 3 ? int(gen() % (nb[2] << L)) : 0});
+    }
+    start.balance();
+    std::vector<BlockKey> kept;
+    std::vector<int> at;
+    for (int n = 0; n < int(start.nodes.size()); ++n)
+      if (start.nodes[n].child < 0 && gen() % 6 == 0) {
+        kept.push_back(start.nodes[n].key);
+        at.push_back(n);
+      }
+    BlockTree<D> tree = start;
+    tree.keep(kept, max_level);
+    for (int L = 0; L < max_level; ++L)
+      for (int z = 0; z < (D == 3 ? nb[2] << L : 1); ++z)
+        for (int y = 0; y < nb[1] << L; ++y)
+          for (int x = 0; x < nb[0] << L; ++x) {
+            BlockTree<D> split = start;
+            split.split(split.make({L, x, y, z}));
+            split.balance();
+            bool whole = true;
+            for (int n : at) whole = whole && split.nodes[n].child < 0;
+            differ += tree.may_split({L, x, y, z}) != whole;
+            (whole ? allowed : refused) += 1;
+          }
+  }
+  check(differ == 0, "keep(): regions that may be split", allowed);
+  check(allowed > 0 && refused > 0, "and that may not", refused);
+}
+
 }  // namespace
 
 int main() {
   random_boxes<2>(400);
   random_boxes<3>(60);
+  kept_blocks<2>(60);
+  kept_blocks<3>(12);
   std::printf(failures ? "%d checks FAILED\n" : "all checks passed\n", failures);
   return failures != 0;
 }

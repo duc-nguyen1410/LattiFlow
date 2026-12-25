@@ -52,9 +52,12 @@ using Src = std::conditional_t<Sources, BlockSources<Real, typename SolverT<Exec
   template void SolverT<Exec>::advance_two_fluids(int);                              \
   template void SolverT<Exec>::phase_values(int, int, const SolverT<Exec>::ValuesView&) const; \
   template void SolverT<Exec>::find_interface(int, int);                             \
-  template void SolverT<Exec>::phase_transfer(const TransferPlan&,                   \
+  template void SolverT<Exec>::phase_transfer(const TransferPlan<@LF_LATTICE@::dim>&, \
                                               const std::vector<SolverT<Exec>::PhaseMoves>&, \
-                                              std::vector<SolverT<Exec>::Level>&);
+                                              SolverT<Exec>::PhaseRoom&,             \
+                                              std::vector<SolverT<Exec>::Level>&);   \
+  template void SolverT<Exec>::phase_fill(int, const SolverT<Exec>::PhaseMoves&,     \
+                                          const SolverT<Exec>::Level&, SolverT<Exec>::Level&);
 
 #if defined(KOKKOS_ENABLE_CUDA) || defined(KOKKOS_ENABLE_HIP) || defined(KOKKOS_ENABLE_SYCL)
 #define LF_EXEC Kokkos::DefaultExecutionSpace

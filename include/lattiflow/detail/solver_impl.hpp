@@ -1096,6 +1096,9 @@ class KokkosSolver final : public Solver {
     if (kCorrectedEquilibrium<S>)
       throw std::invalid_argument("lattiflow::add_phase_field: two-phase flow does not support the "
                                   "corrected equilibrium (Config::equilibrium); use the standard one");
+    if (first_order())
+      throw std::invalid_argument("lattiflow::add_phase_field: two-phase flow does not support the "
+                                  "first-order force term (Config::forcing); use the force term guo");
     const auto positive = [](double v, const char* name) {
       if (!(v > 0.0))
         throw std::invalid_argument(std::string("lattiflow::add_phase_field: ") + name +
@@ -1710,7 +1713,7 @@ class KokkosSolver final : public Solver {
           strain_rate_moments<S, Exec>(f_, flags_, table_, F, link_row_, link_q_,
                                        1.0 / double(omega_), cfg_.smagorinsky * cfg_.smagorinsky, sr,
                                        cfg_.collision == Collision::MRT ? mrt_bulk_tau<S>() : 0.0,
-                                       bc_u_);
+                                       bc_u_, first_order());
         });
         if (q == "strain_rate") return make_post(sr, {d, d});
         const PostView b = buffer(key, 1);
@@ -1991,6 +1994,7 @@ class KokkosSolver final : public Solver {
   AdjointFlow<FView, FlagView, TableView> adjoint_flow(bool with_scalars = false, bool shape = false) const {
     std::string no;
     if (kCorrectedEquilibrium<S>) no = "the corrected equilibrium (Config::equilibrium)";
+    else if (first_order()) no = "the first-order force term (Config::forcing)";
     else if (phase_on_) no = "a phase field";
     else if (sponge_sig_.data() != nullptr) no = "sponge layers (set_sponge)";
     else if (rot_.data() != nullptr)
@@ -2376,6 +2380,8 @@ class KokkosSolver final : public Solver {
       advance_flow(steps);
   }
 
+  bool first_order() const { return cfg_.forcing == ForceTerm::FirstOrder; }
+
   // The flow and the lattice scalars. The default BGK without LES runs the
   // plain collide() (BgkOnly).
   void advance_flow(int steps) {
@@ -2422,7 +2428,7 @@ class KokkosSolver final : public Solver {
       }
       return;
     }
-    if (cfg_.collision == Collision::BGK && cfg_.smagorinsky == 0.0)
+    if (cfg_.collision == Collision::BGK && cfg_.smagorinsky == 0.0 && !first_order())
       advance(steps, BgkOnly{});
     else if (cfg_.collision == Collision::HRR)
       advance(steps, HrrModel<Real>{Real(cfg_.hrr_sigma)});
@@ -2430,7 +2436,8 @@ class KokkosSolver final : public Solver {
       advance(steps, CollisionModel<Real>{cfg_.collision,
                                           Real(phase_on_ ? cfg_.trt_lambda
                                                          : bounded_lambda(cfg_.trt_lambda, cfg_.tau)),
-                                          Real(cfg_.smagorinsky * cfg_.smagorinsky)});
+                                          Real(cfg_.smagorinsky * cfg_.smagorinsky),
+                                          Real(first_order() ? 0 : 1)});
   }
 
   // The time steps with one collision model: the kernels for the terms in use.
@@ -2522,17 +2529,8 @@ class KokkosSolver final : public Solver {
     if (!ibm_.empty()) return "immersed bodies (IBM)";
     if (adj_.active() || sadj_.active() || shape_.active())
       return "the adjoint (set_brinkman, shape markers)";
-    bool used[256] = {};
-    for (CellId id : ids_host_) used[id] = true;
-    for (int id = 1; id < 256; ++id) {
-      if (!used[id]) continue;
+    for (CellId id : ids_host_)
       if (id >= kFirstPorousId) return "porous zones (add_porous)";
-      for (int s = 0; s < int(scalars_.size()); ++s) {
-        const int st = table_host_(id).scalar_type[s];
-        if (scalars_[s].fv && (st == kScFlux || st == kScRobin))
-          return "Flux or Robin scalar boundaries (only zero flux, fixed values and outflow)";
-      }
-    }
     return "";
   }
 
