@@ -1,4 +1,4 @@
-"""The worked parameter example of docs/multiphase-guide.md §5 (no Lattiflow needed).
+"""The worked parameter example of docs/multiphase-guide.md §5 (no LattiFlow needed).
 
     python units.py
 

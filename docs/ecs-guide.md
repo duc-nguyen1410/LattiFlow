@@ -1,6 +1,6 @@
 # Exact coherent structures with the lattice Boltzmann method: a guide
 
-This guide explains how Lattiflow finds **exact coherent structures** (ECS):
+This guide explains how LattiFlow finds **exact coherent structures** (ECS):
 steady states, travelling waves and periodic orbits of a flow, stable or
 unstable, together with their linear stability and how they change with a
 parameter. The tools are Newton–Krylov iterations, Arnoldi eigenvalues and
@@ -37,7 +37,7 @@ follow DECS.
 10. [Where the code differs from the literature, and open items](#10-where-the-code-differs-from-the-literature-and-open-items)
 11. [References](#11-references)
 
-**Running the scripts.** Build Lattiflow first ([Installation](getting-started/installation.md)), then
+**Running the scripts.** Build LattiFlow first ([Installation](getting-started/installation.md)), then
 run from the repository root inside the conda environment:
 
 ```bash
@@ -880,7 +880,7 @@ python examples/ecs_cylinder.py --diameter 32 --refine 1 --period 2 --newton-ite
 [`cylinder_branches.py`](ecs/cylinder_branches.py) follows both solutions of
 the cylinder wake in Re: the steady wake with its leading eigenvalue, and the
 shedding periodic orbit with its period. It redraws the nekecs bifurcation
-diagram with Lattiflow. The grid is $D = 20$ cells, $U = 0.1$, on the nekecs
+diagram with LattiFlow. The grid is $D = 20$ cells, $U = 0.1$, on the nekecs
 domain of `examples/ecs_cylinder.py`.
 
 ![Cylinder wake: leading eigenvalue of the steady wake against Re, and the Strouhal numbers of the linear mode and of the shedding orbit](ecs/cylinder_branches.png)
@@ -917,7 +917,7 @@ against the experimental fit of Williamson (1988). $D = 20$.*
 
 **Against nekecs.**
 
-| | Lattiflow, $D = 20$ | nekecs | difference |
+| | LattiFlow, $D = 20$ | nekecs | difference |
 |---|---|---|---|
 | Re_c | 45.74 | 46.05 | −0.31 (−0.7 %) |
 | St_c | 0.1182 | 0.1191 | −0.8 % |
@@ -1079,7 +1079,7 @@ removed) and $-2\sigma$, $\sigma$ the growth rate of the conduction state
 **Reflection.** `FlowMap.reflect(x, axis)` mirrors a state about the centre
 plane of an axis: cell $i \to n - 1 - i$, and each population moves to the
 direction with that velocity component reversed (`_mirror()` builds the index
-map from the lattice velocities in Lattiflow's order). The mirror applies to
+map from the lattice velocities in LattiFlow's order). The mirror applies to
 the flow and every scalar. $R^2 = I$, and $R$ commutes with the flow map,
 $R F^T = F^T R$, when geometry, boundary conditions and forces are mirror
 symmetric (the code checks that the geometry is).

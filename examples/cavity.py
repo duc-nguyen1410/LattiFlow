@@ -85,10 +85,10 @@ source = (pathlib.Path(__file__).parent / "cavity.cpp").read_text()
 block = re.search(r"\{%d,\s*\{(.*?)\}\}\}" % Re, source, re.S).group(1)
 ghia = np.array(re.findall(r"\{\s*([-\d.]+),\s*([-\d.]+)", block), dtype=float)[::-1]
 
-# Lattiflow at the heights of the table: linear interpolation between the cell centres,
+# LattiFlow at the heights of the table: linear interpolation between the cell centres,
 # with the wall values at y = 0 and y = 1.
 u = np.interp(ghia[:, 0], np.r_[0.0, y, 1.0], np.r_[0.0, centre_line(), 1.0])
-print("     y      Ghia  Lattiflow")
+print("     y      Ghia  LattiFlow")
 for (yy, ug), ul in zip(ghia, u):
     print(f"{yy:6.4f}  {ug:8.5f}  {ul:9.5f}")
 print(f"largest deviation from Ghia, Ghia & Shin (1982) at Re = {Re}: "
@@ -107,7 +107,7 @@ else:
     viz.plot_streamlines(velocity, sim.units.dx, ax=a, x=x, y=y, color="white")
     a.set_title(f"Re = {Re}: speed / U and streamlines")
     a.set_xlabel("x / L"), a.set_ylabel("y / L")
-    b.plot(centre_line(), y, label=f"Lattiflow, {args.cells} x {args.cells} cells")
+    b.plot(centre_line(), y, label=f"LattiFlow, {args.cells} x {args.cells} cells")
     b.plot(ghia[:, 1], ghia[:, 0], "o", mfc="none", label="Ghia, Ghia & Shin (1982)")
     b.set_xlabel("u / U on the line x = L / 2"), b.set_ylabel("y / L")
     b.legend(frameon=False)

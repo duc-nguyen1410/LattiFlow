@@ -124,8 +124,8 @@ Times measured for this case, with the file that states each.
 
 | Code | Hardware | Grid | Time simulated | Wall time | Number from |
 |---|---|---|---|---|---|
-| Lattiflow, `python examples/stl_body.py` | 8 CPU threads of a workstation that ran other jobs | 100 × 40 × 40 | 15 $D / U$ | 75 s | card of the [examples page](index.md), [examples/README.md](../../examples/README.md) |
-| Lattiflow, `--cells 20 --time 20 --device gpu` | a GPU (not named) | 200 × 80 × 80, 1.3 million cells | 20 $D / U$ | 1 min | card of the [examples page](index.md); the number of cells is in [examples/README.md](../../examples/README.md) |
+| LattiFlow, `python examples/stl_body.py` | 8 CPU threads of a workstation that ran other jobs | 100 × 40 × 40 | 15 $D / U$ | 75 s | card of the [examples page](index.md), [examples/README.md](../../examples/README.md) |
+| LattiFlow, `--cells 20 --time 20 --device gpu` | a GPU (not named) | 200 × 80 × 80, 1.3 million cells | 20 $D / U$ | 1 min | card of the [examples page](index.md); the number of cells is in [examples/README.md](../../examples/README.md) |
 
 ## Run it
 

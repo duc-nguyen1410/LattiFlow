@@ -1,4 +1,4 @@
-"""Print the MRT matrices M and the equilibrium moments M f^eq of Lattiflow.
+"""Print the MRT matrices M and the equilibrium moments M f^eq of LattiFlow.
 
     python docs/collision/mrt_matrix.py      # plain Python, no lattiflow needed
 
@@ -11,7 +11,7 @@ Output: Markdown tables, as in docs/collision-guide.md section 4.
 """
 from fractions import Fraction as Fr
 
-# velocity sets in Lattiflow's order (stencils.hpp)
+# velocity sets in LattiFlow's order (stencils.hpp)
 D2Q9 = list(zip([0, 1, 0, -1, 0, 1, -1, -1, 1], [0, 0, 1, 0, -1, 1, 1, -1, -1], [0] * 9))
 _X = [0, 1, -1, 0, 0, 0, 0, 1, -1, 1, -1, 1, -1, 1, -1, 0, 0, 0, 0]
 _Y = [0, 0, 0, 1, -1, 0, 0, 1, 1, -1, -1, 0, 0, 0, 0, 1, -1, 1, -1]

@@ -1,182 +1,160 @@
-<h1 align="center">Lattiflow</h1>
+<p align="center">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/duc-nguyen1410/LattiFlow/main/docs/branding/lattiflow-name-dark.svg">
+<img alt="LattiFlow" src="https://raw.githubusercontent.com/duc-nguyen1410/LattiFlow/main/docs/branding/lattiflow-name-light.svg" width="300">
+</picture>
+</p>
+
+<h3 align="center">Build your flow. Run it on a GPU.</h3>
 
 <p align="center">
-<b>Fast GPU lattice Boltzmann framework for flow physics, stability analysis and optimization,<br>
-driven from Python or C++.</b>
+LattiFlow simulates fluid flow from Python. Add a term or a body with one line, in your own units.<br>
+It sets up the lattice Boltzmann solver for you.
 </p>
 
 <p align="center">
-<a href="https://pypi.org/project/lattiflow/"><img alt="PyPI version" src="https://img.shields.io/pypi/v/lattiflow.svg"></a>
-<a href="https://github.com/duc-nguyen1410/LattiFlow/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/duc-nguyen1410/LattiFlow/actions/workflows/ci.yml/badge.svg?branch=development"></a>
-<a href="https://duc-nguyen1410.github.io/LattiFlow/"><img alt="Documentation" src="https://img.shields.io/badge/docs-online-blue.svg"></a>
-<a href="https://github.com/duc-nguyen1410/LattiFlow/blob/main/LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
-<img alt="C++20" src="https://img.shields.io/badge/C%2B%2B-20-informational.svg">
-<img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-informational.svg">
-<img alt="Kokkos 5.1: CUDA and OpenMP" src="https://img.shields.io/badge/Kokkos%205.1-CUDA%20%7C%20OpenMP-informational.svg">
+<a href="https://pypi.org/project/lattiflow/"><img alt="PyPI version" src="https://img.shields.io/pypi/v/lattiflow.svg?color=0B7A73"></a>
+<a href="https://duc-nguyen1410.github.io/LattiFlow/"><img alt="Documentation" src="https://img.shields.io/badge/docs-online-0B7A73.svg"></a>
+<a href="https://github.com/duc-nguyen1410/LattiFlow/actions/workflows/ci.yml"><img alt="Tests" src="https://github.com/duc-nguyen1410/LattiFlow/actions/workflows/ci.yml/badge.svg?branch=development"></a>
+<a href="https://github.com/duc-nguyen1410/LattiFlow/blob/main/LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-0B7A73.svg"></a>
 </p>
 
 <p align="center">
+<b><a href="https://duc-nguyen1410.github.io/LattiFlow/getting-started/quickstart.html">Get started</a></b> ·
+<b><a href="https://duc-nguyen1410.github.io/LattiFlow/students/index.html">For students</a></b> ·
+<b><a href="https://duc-nguyen1410.github.io/LattiFlow/examples/index.html">Examples</a></b> ·
 <b><a href="https://duc-nguyen1410.github.io/LattiFlow/">Documentation</a></b> ·
-<a href="https://pypi.org/project/lattiflow/">PyPI</a> ·
-<a href="https://github.com/duc-nguyen1410/LattiFlow/blob/main/CHANGELOG.md">Changelog</a>
+<b><a href="https://github.com/duc-nguyen1410/LattiFlow/blob/main/CHANGELOG.md">Changelog</a></b>
 </p>
-
-Lattiflow is a lattice Boltzmann framework for GPUs and CPUs, built on
-[Kokkos](https://kokkos.org). Besides time stepping, it finds steady states and
-periodic orbits, their stability and how they change with a parameter, and
-computes gradients for optimization, all with the solver running on the
-device. It is driven from Python with NumPy arrays or through a small C++ API.
 
 <p align="center">
-<img alt="Cylinder wake in 2D, Rayleigh–Bénard convection and salt fingers in 3D" src="https://raw.githubusercontent.com/duc-nguyen1410/LattiFlow/main/docs/lattiflow3d.gif" width="100%">
+<img alt="A script for a fluid layer on a warm floor. With a line for buoyancy, warm plumes rise. With one more line for wind, the wind bends them." src="https://raw.githubusercontent.com/duc-nguyen1410/LattiFlow/main/docs/readme/window.gif" width="760">
 </p>
-
-*Top: vorticity behind a cylinder. Bottom: temperature in Rayleigh–Bénard
-convection (left) and salinity in salt fingers (right), in 3D. All three ran
-in single precision on one RTX 2000 Ada; the
-[example gallery](https://duc-nguyen1410.github.io/LattiFlow/examples/index.html)
-has the commands.*
-
-## What it does
-
-- **One code for laptop and cluster.** The same source runs on GPUs (CUDA) and
-  CPUs (OpenMP) through Kokkos, and on several ranks with MPI. Device and
-  precision (single or double) are chosen at run time.
-- **Flow solver.** D2Q9, D3Q19 and D3Q27 lattices; BGK, TRT, MRT and HRR
-  collisions with Smagorinsky LES; walls, slip, inlets, pressure and
-  convective outlets.
-- **More physics in the same solver.** Scalars with buoyancy, source terms and
-  sponge layers, porous media, two-phase flow (phase field), bodies by
-  interpolated bounce-back or immersed boundaries (moving, or on springs), and
-  static grid refinement.
-- **Scripts that read like your equations.** One call per term, with the
-  coefficient you have in front of it, and fields by name: `sim["u"]`,
-  `sim["T"]`. [Every term and its call](https://duc-nguyen1410.github.io/LattiFlow/dev/user-guide/equations.html)
-  (development version).
-- **Dynamical-systems tools.** Newton–Krylov for steady states and periodic
-  orbits, Arnoldi stability, continuation in a parameter and symmetries, all
-  running the solver itself on the GPU.
-- **Gradients and optimization.** A discrete adjoint of the solver gives
-  gradients of drag, pressure drop, dissipation or flow rate with respect to a
-  design field or the shape of a body, and drives topology and shape
-  optimization.
-- **Python and C++ on equal terms.** NumPy in and out, GPU fields handed to
-  CuPy or PyTorch without a copy, a front end that takes metres, seconds and
-  pascals, and a check of the setup before a long run.
-- **Analysis and output.** Derivatives, vortex criteria, time averages,
-  spectra and probes are computed on the device; VTK files for ParaView;
-  checkpoints that restart bit for bit.
-- **Documented down to the derivations.** Guides derive each method and every
-  command in them runs from a fresh clone; the numbers come from committed
-  scripts.
-
-The full list is on the page
-[Features at a glance](https://duc-nguyen1410.github.io/LattiFlow/user-guide/features.html).
-
-## Installation
 
 ```bash
 pip install lattiflow
 ```
 
-This is the CPU build. On x86-64 processors pip installs a ready-made wheel: no
-compiler, no conda and no Kokkos are needed.
+This is the CPU version, for Linux and Windows. For an NVIDIA GPU,
+[build from source](https://duc-nguyen1410.github.io/LattiFlow/getting-started/installation.html).
 
-- Linux, and Windows with WSL2: Python 3.10 and newer (OpenMP threads).
-- Windows itself: Python 3.12 and newer (C++ threads). It gives the same
-  results but is several times slower than the Linux wheel on the same
-  machine, so for long runs on Windows use WSL2.
+## One line per term
 
-On other systems pip compiles the code, which needs a C++20 compiler and takes
-several minutes; it downloads Kokkos itself.
+| Your flow has | You write |
+|---|---|
+| heat or salt that drives it | `sim.add_scalar(kappa, buoyancy=(0, 1))` |
+| a wind or a mean pressure gradient | `sim.set_body_force((0.03, 0))` |
+| a force field of your own | `sim.set_body_force_field(my_function)` |
+| rotation | `sim.set_rotation(f)` |
+| surface waves | `sim.set_stokes_drift(my_profile)` |
+| drag, or a strong magnetic field | `sim.set_drag((rx, ry))` |
+| a body | `sim.add_geometry(lf.circle((0, 0), 0.5))` |
+| details that need smaller cells | `refine=[(lower, upper, level)]` |
 
-For a GPU, build from source: one script sets up a conda environment with
-Kokkos (CUDA and OpenMP), a second one builds and tests. The steps are on the
-[installation page](https://duc-nguyen1410.github.io/LattiFlow/getting-started/installation.html).
+Each call takes the coefficient that stands in your equation. All of them are on the page
+[Equations and their terms](https://duc-nguyen1410.github.io/LattiFlow/user-guide/equations.html); what can be combined is on the
+[feature status page](https://duc-nguyen1410.github.io/LattiFlow/feature-status.html).
+
+## Why LattiFlow
+
+- **Custom.** Your equations, your units, your own functions of space and time.
+- **Fast.** The same script runs on all cores of a CPU or on an NVIDIA GPU. One A100 updates 4,375 million cells
+  per second (3D, double precision). [Measured speeds](https://duc-nguyen1410.github.io/LattiFlow/resources/performance.html)
+- **Friendly.** Results are NumPy arrays. `lf.check(sim)` names what could go wrong before a long run, and how to
+  fix it. [The check](https://duc-nguyen1410.github.io/LattiFlow/user-guide/preflight.html)
+- **Validated.** Convection starts at Ra = 1711.9; theory gives 1707.8. Every comparison is listed with its
+  reference and its error. [All comparisons](https://duc-nguyen1410.github.io/LattiFlow/resources/validation.html)
 
 ## A first simulation
 
-Flow past a cylinder at Reynolds number 100 in a channel 20 diameters long and
-5 diameters high. The diameter, the inflow speed and the density are 1, so the
-results are dimensionless; with values in metres, m/s and kg/m³ the same script
-works in SI units:
+A fluid layer between a warm floor and a cold ceiling, the flow above with fewer cells:
 
 ```python
 import lattiflow as lf
+import matplotlib.pyplot as plt
 
-Re = 100.0                      # Reynolds number = U D / viscosity, with U = D = 1 below
-U_ref = 1.0                     # reference velocity: the inflow speed
+Ra, Pr = 1e6, 1.0                          # Rayleigh and Prandtl number
+nu = (Pr / Ra)**0.5                        # viscosity
+kappa = nu / Pr                            # diffusivity of the temperature
 
-sim = lf.Simulation(
-    x=(-5, 15), y=(-2.5, 2.5),  # domain: (min, max) along each axis
-    ref_length=1.0, cells=20,   # reference length: the diameter, 20 cells across it
-    ref_velocity=U_ref,
-    viscosity=1.0 / Re,         # kinematic viscosity, from the Reynolds number
-    periodic=(False, False))    # no periodic axis: the y faces are walls
-sim.set_boundary("x-", "velocity", velocity=(U_ref, 0.0))  # inlet
-sim.set_boundary("x+", "pressure_extrapolated", pressure=0.0)  # outlet
-sim.set_velocity((U_ref, 0.05))  # initial velocity; the small cross-flow starts the vortex shedding
-cylinder = sim.add_geometry(lf.circle(centre=(0.0, 0.0), radius=0.5))
+sim = lf.Simulation((4, 1), ref_length=1,  # a box 4 wide and 1 high
+    ref_velocity=1, cells=80, viscosity=nu,
+    periodic=(True, False))
+sim.add_scalar(kappa, buoyancy=(0, 1), name="T")
+sim.set_boundary("y-", "wall", scalar=1)   # warm floor
+sim.set_boundary("y+", "wall", scalar=0)   # cold ceiling
+sim.add_noise(scalars=1e-3)
+sim.run(time=24)
 
-sim.run(time=100.0)             # 100 time units, each D / U
+plt.imshow(sim["T"].T, origin="lower")     # a NumPy array
+plt.savefig("plumes.png", bbox_inches="tight")
 ```
 
-Full script to run this case and plot the results: [`examples/cylinder.py`](https://github.com/duc-nguyen1410/LattiFlow/blob/main/examples/cylinder.py).
+<img alt="Temperature: two warm plumes rise from the floor" src="https://raw.githubusercontent.com/duc-nguyen1410/LattiFlow/main/docs/readme/plumes.png" width="560">
 
-<p align="center">
-<img alt="Vorticity behind a cylinder at Re = 100" src="https://raw.githubusercontent.com/duc-nguyen1410/LattiFlow/main/docs/cylinder.png" width="80%">
-</p>
+It takes one to two minutes on 8 CPU threads.
+[examples/rayleigh_benard.py](https://github.com/duc-nguyen1410/LattiFlow/blob/main/examples/rayleigh_benard.py) is the full
+script: it also measures the heat transfer and saves an animation. The
+[quick start](https://duc-nguyen1410.github.io/LattiFlow/getting-started/quickstart.html) explains a script line by line, in
+Python and in C++.
 
-*Vorticity at Re = 100, from the full script, which uses 40 cells across the diameter.*
+## What you can simulate
 
-The run is 40 000 time steps on 400 × 100 cells; `sim.run(time=5.0)` is enough
-for a first test. Then `sim.force(cylinder)`, `sim.velocity()` and
-`sim.pressure()` return the results, the fields as NumPy arrays.
+<table>
+<tr>
+<td width="50%"><img alt="Heat and salt" src="https://raw.githubusercontent.com/duc-nguyen1410/LattiFlow/main/docs/readme/salt.jpg" width="100%"><br><b>Heat and salt.</b> Salt fingers below warm, salty water.</td>
+<td width="50%"><img alt="Wind and waves" src="https://raw.githubusercontent.com/duc-nguyen1410/LattiFlow/main/docs/readme/ocean.jpg" width="100%"><br><b>Wind and waves.</b> Langmuir turbulence in the ocean.</td>
+</tr>
+<tr>
+<td width="50%"><img alt="Shear layers" src="https://raw.githubusercontent.com/duc-nguyen1410/LattiFlow/main/docs/readme/shear.jpg" width="100%"><br><b>Shear layers.</b> Light fluid slides over heavy fluid.</td>
+<td width="50%"><img alt="Two fluids" src="https://raw.githubusercontent.com/duc-nguyen1410/LattiFlow/main/docs/readme/fluids.jpg" width="100%"><br><b>Two fluids.</b> A heavy fluid falls through a light one.</td>
+</tr>
+<tr>
+<td width="50%"><img alt="Bodies" src="https://raw.githubusercontent.com/duc-nguyen1410/LattiFlow/main/docs/readme/body.jpg" width="100%"><br><b>Bodies.</b> At rest, moving as you say, or on a spring.</td>
+<td width="50%"><img alt="Optimization" src="https://raw.githubusercontent.com/duc-nguyen1410/LattiFlow/main/docs/readme/shape.jpg" width="100%"><br><b>Optimization.</b> The shape of least drag for a given area.</td>
+</tr>
+</table>
 
-`Simulation` chooses the cell size and the time step and builds the solver.
-Below it, `lattiflow.Solver` works in lattice units and gives access to
-everything in the library; the
-[quick start](https://duc-nguyen1410.github.io/LattiFlow/getting-started/quickstart.html)
-shows both, and the C++ API.
+The scripts are in [examples/](https://github.com/duc-nguyen1410/LattiFlow/tree/main/examples), with their pictures and checks on the
+[examples page](https://duc-nguyen1410.github.io/LattiFlow/examples/index.html).
 
-## Documentation
+## More than simulation
 
-The documentation is at <https://duc-nguyen1410.github.io/LattiFlow/>.
+- **When does a flow change?** Newton's method finds steady states and periodic orbits, stable or not. Their
+  stability tells which disturbances grow. [Steady states, orbits, stability](https://duc-nguyen1410.github.io/LattiFlow/workflows/ecs-usage.html)
+- **Which design is best?** One extra solve gives the gradient for every design variable at once: the outline of a
+  body, or the material in each cell. [Gradients and optimization](https://duc-nguyen1410.github.io/LattiFlow/workflows/adjoint-usage.html)
 
-| | |
-|---|---|
-| [Getting started](https://duc-nguyen1410.github.io/LattiFlow/getting-started/index.html) | installation, quick start in Python and C++, GPUs, CPUs and MPI |
-| [Examples](https://duc-nguyen1410.github.io/LattiFlow/examples/index.html) | complete cases with their commands and figures |
-| [User guide](https://duc-nguyen1410.github.io/LattiFlow/user-guide/index.html) | usage by feature, and guides that derive and validate each method |
-| [Workflows](https://duc-nguyen1410.github.io/LattiFlow/workflows/index.html) | exact coherent structures, adjoint and optimization |
-| [Methods](https://duc-nguyen1410.github.io/LattiFlow/methodology/index.html) | every algorithm with formulas and references; one page per source file |
-| [API reference](https://duc-nguyen1410.github.io/LattiFlow/api/index.html) | Python and C++ |
-| [Validation](https://duc-nguyen1410.github.io/LattiFlow/resources/validation.html) | every validation case with its reference and result |
-| [Performance](https://duc-nguyen1410.github.io/LattiFlow/resources/performance.html) | measured speed on GPUs and CPUs |
+## Install
 
-## Status
+`pip install lattiflow` is ready to run on x86-64 processors: on Linux and WSL2 with Python 3.10 or newer, on
+Windows with Python 3.12 or newer. On Windows itself the runs are several times slower than on WSL2.
 
-Lattiflow is released on [PyPI](https://pypi.org/project/lattiflow/); the
-[changelog](https://github.com/duc-nguyen1410/LattiFlow/blob/main/CHANGELOG.md) lists what each version added. The uniform solver, its boundaries,
-collision operators, scalars and buoyancy are checked against exact solutions
-and published benchmarks in the test suites. The refined solver is a research
-solver, and some features have no reference comparison yet (for example
-spring-mounted bodies and convection in 3D, and two-phase flows that move at
-density ratios above 100). The
-[feature status page](https://duc-nguyen1410.github.io/LattiFlow/feature-status.html)
-lists the stable and the experimental features and what is not included.
+For an NVIDIA GPU, build from source on Linux or WSL2, with `git` and
+[Miniforge](https://github.com/conda-forge/miniforge) in `~/miniforge3`:
 
-- [Changelog](https://github.com/duc-nguyen1410/LattiFlow/blob/main/CHANGELOG.md):
-  the changes that alter results.
-- [Known issues and limits](https://duc-nguyen1410.github.io/LattiFlow/known-issues.html),
-  with the test or guide for each.
-- [Feature catalogue](https://duc-nguyen1410.github.io/LattiFlow/feature-catalogue.html):
-  for each feature, the test or script that validates it.
-- [Roadmap](https://duc-nguyen1410.github.io/LattiFlow/resources/roadmap.html):
-  what is done and what comes next.
-- [Contributing](https://github.com/duc-nguyen1410/LattiFlow/blob/main/CONTRIBUTING.md):
-  how to build, test and send a change.
+```bash
+git clone https://github.com/duc-nguyen1410/LattiFlow.git
+cd LattiFlow
+bash scripts/setup_wsl_env.sh             # one time: conda environment and Kokkos
+bash scripts/build.sh release --no-test
+bash scripts/install_python.sh
+```
 
-## License
+The [installation page](https://duc-nguyen1410.github.io/LattiFlow/getting-started/installation.html) explains each step.
 
-MIT, see [LICENSE](https://github.com/duc-nguyen1410/LattiFlow/blob/main/LICENSE).
+## Learn more
+
+[User guide](https://duc-nguyen1410.github.io/LattiFlow/user-guide/index.html) ·
+[Methods, with every formula](https://duc-nguyen1410.github.io/LattiFlow/methodology/index.html) ·
+[Python and C++ API](https://duc-nguyen1410.github.io/LattiFlow/api/index.html) ·
+[For students](https://duc-nguyen1410.github.io/LattiFlow/students/index.html) ·
+[Known issues](https://duc-nguyen1410.github.io/LattiFlow/known-issues.html) ·
+[Contributing](https://github.com/duc-nguyen1410/LattiFlow/blob/main/CONTRIBUTING.md)
+
+The solver on a regular grid, its boundaries, scalars and buoyancy are checked against exact solutions and published
+benchmarks. Refined grids are newer, and some features have no reference comparison yet; the
+[feature status page](https://duc-nguyen1410.github.io/LattiFlow/feature-status.html) says which.
+
+LattiFlow is free software under the [MIT license](https://github.com/duc-nguyen1410/LattiFlow/blob/main/LICENSE). To cite it, name
+<https://github.com/duc-nguyen1410/LattiFlow> and the version you used.

@@ -1,6 +1,6 @@
-# Two-phase flow in Lattiflow: the conservative phase-field method
+# Two-phase flow in LattiFlow: the conservative phase-field method
 
-This guide explains how Lattiflow simulates two immiscible fluids, such as
+This guide explains how LattiFlow simulates two immiscible fluids, such as
 water and air or oil and water. It starts from the problem, builds the method
 step by step and derives every formula the solver uses: the interface
 equation, its lattice Boltzmann form, the surface-tension force, the
@@ -28,7 +28,7 @@ its units. A short summary of the same material is in
 8. [Pitfalls and debugging](#8-pitfalls-and-debugging)
 9. [References](#9-references)
 
-**Running the scripts.** Build Lattiflow first ([Installation](getting-started/installation.md)), then
+**Running the scripts.** Build LattiFlow first ([Installation](getting-started/installation.md)), then
 run from the repository root inside the conda environment:
 
 ```bash
@@ -44,7 +44,7 @@ python rising_bubble.py 1 200 8000           # case 1, D = 100
 python rising_bubble.py 2 200 16000 auto bgk reduced 1 5   # case 2, ratio 1000, W = 5
 python plot_bubble.py        # Figure 4                                       (§6.4)
 python ratio_limit.py        # largest density ratio                          (§6.6)
-python units.py              # the worked parameter example (no Lattiflow)    (§5)
+python units.py              # the worked parameter example (no LattiFlow)    (§5)
 cd ../..
 bash docs/multiphase/build_cpp.sh && ./build/release/multiphase_droplet   # C++ (§7.2)
 ```
@@ -94,7 +94,7 @@ else is local arithmetic on neighbouring cells, this is awkward.
 
 A **diffuse-interface** (phase-field) method replaces the surface by a thin
 layer of finite width $W$ in which an order parameter $\phi$ changes smoothly
-from one fluid to the other. In Lattiflow
+from one fluid to the other. In LattiFlow
 
 $$
 \phi = 0 \text{ in the light fluid}, \qquad \phi = 1 \text{ in the heavy fluid},
@@ -123,7 +123,7 @@ The **conservative Allen–Cahn equation** (Sun & Beckermann 2007; Chiu & Lin
 2011) keeps the good parts of both: it is second order, it conserves
 $\int\phi\,dV$ exactly, and it has no curvature-driven motion. Its lattice
 Boltzmann form (Geier, Fakhari & Lee 2015) is a small change of the
-standard advection–diffusion scheme. Lattiflow uses it together with the
+standard advection–diffusion scheme. LattiFlow uses it together with the
 velocity-based flow model of Fakhari, Mitchell, Leonardi & Bolster (2017),
 which stays stable at large density ratios. Begmohammadi et al. (2020)
 compare this combination ("model A" there) with other conservative
@@ -204,7 +204,7 @@ $$
 
 is the flow equilibrium for unit density ([LBM guide §3](lbm-guide.md#3-the-equilibrium-and-the-moments)),
 on the same lattice as the flow (D2Q9, D3Q19 or D3Q27). The extra flux
-enters as a source $R_i$. Lattiflow's update, in `phase_cell()` of
+enters as a source $R_i$. LattiFlow's update, in `phase_cell()` of
 [`phase_field.hpp`](../include/lattiflow/detail/phase_field.hpp), is
 
 $$
@@ -281,7 +281,7 @@ $\omega_\phi a = 1 - \omega_\phi/2$ gives $a = \tau_\phi - \tfrac12 = M/c_s^2$.
 ### 2.5 Gradients on the lattice
 
 The normal needs $\nabla\phi$, and the chemical potential (§3.2) needs
-$\nabla^2\phi$. Lattiflow computes both from the neighbours on the flow
+$\nabla^2\phi$. LattiFlow computes both from the neighbours on the flow
 stencil, in `phase_gradients()`:
 
 $$
@@ -529,7 +529,7 @@ $\mathbf F_\mu$ to $\mathbf F$ and $\mathbf F_\mu/(2\rho)$ to $\mathbf u$.
 
 **The force term.** $F_i$ in (3.7) has only a first moment; it lacks the
 second-moment part $\propto \mathbf u\mathbf F + \mathbf F\mathbf u$ that the
-Guo term of single-phase Lattiflow has ([LBM guide §7](lbm-guide.md#7-forces-the-guo-scheme)).
+Guo term of single-phase LattiFlow has ([LBM guide §7](lbm-guide.md#7-forces-the-guo-scheme)).
 The missing part is an error of order $u F$ in the viscous stress. It is
 small at the low Mach numbers used here, and it is the form of the
 published model (Fakhari et al. 2017, as summarised in methods §18).

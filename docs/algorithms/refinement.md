@@ -68,7 +68,7 @@ step runs level 1 twice and level 2 four times.
 ## What crosses a level interface: moments
 
 Populations cannot be copied between levels: their non-equilibrium part scales
-with τΔx. Lattiflow sends **moments** and rebuilds the populations on the other
+with τΔx. LattiFlow sends **moments** and rebuilds the populations on the other
 side: [level_coupling.md](level_coupling.md).
 
 ## Other pieces (refined_impl.hpp)

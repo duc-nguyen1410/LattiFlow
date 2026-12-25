@@ -1,6 +1,6 @@
 # Methods
 
-How Lattiflow computes: the numerical methods with their formulas, the
+How LattiFlow computes: the numerical methods with their formulas, the
 organisation of the source, and one page per source file.
 
 - [Numerical methods](../methods.md) lists every algorithm with formulas,

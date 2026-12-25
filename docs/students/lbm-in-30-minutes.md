@@ -125,7 +125,7 @@ fluid at that place moves towards the wall and away from it in equal amounts, so
 on average it is at rest.
 
 The wall then lies half-way between the last fluid cell and the first wall
-cell, not at a cell centre. For a curved body Lattiflow measures the true
+cell, not at a cell centre. For a curved body LattiFlow measures the true
 distance to the surface and interpolates. A moving wall adds a little momentum
 to what it sends back. Notebooks N01 and N06 show all three.
 

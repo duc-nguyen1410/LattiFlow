@@ -1,4 +1,4 @@
-"""Merge all Lattiflow documentation into one PDF.
+"""Merge all LattiFlow documentation into one PDF.
 
     python scripts/build_docs_pdf.py            # writes docs/Lattiflow_documentation.pdf
 
@@ -108,7 +108,7 @@ def main():
 
 
 TEMPLATE = r"""<!DOCTYPE html>
-<html><head><meta charset="utf-8"><title>Lattiflow documentation</title>
+<html><head><meta charset="utf-8"><title>LattiFlow documentation</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
 <script src="https://cdn.jsdelivr.net/npm/marked@12/marked.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
@@ -139,7 +139,7 @@ TEMPLATE = r"""<!DOCTYPE html>
  .toc { break-before: page; } .toc li { margin: 2px 0; }
  a { color: #0072B2; text-decoration: none; }
 </style></head><body>
-<div class="cover"><h1>Lattiflow</h1><p style="font-size:14pt">Documentation: readme, methods, code guide, topic guides and algorithm pages</p></div>
+<div class="cover"><h1>LattiFlow</h1><p style="font-size:14pt">Documentation: readme, methods, code guide, topic guides and algorithm pages</p></div>
 <div class="toc"><h1>Contents</h1><ol id="toc"></ol></div>
 <div id="content"></div>
 <script>

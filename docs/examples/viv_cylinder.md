@@ -114,7 +114,7 @@ papers again for this page. The papers are listed under
 
 ## Result
 
-| Case | Cells per diameter | Lattiflow | Reference | Difference | Number from |
+| Case | Cells per diameter | LattiFlow | Reference | Difference | Number from |
 |---|---|---|---|---|---|
 | Default: Re = 100, $m^* = 10$, $U^* = 5$, 60 $D / U$; $A / D$ and $f / f_n$ | 12 | 0.42 and 0.95 | none in the repository | | docstring of `examples/viv_cylinder.py`; a run of the default command made for this page printed 0.424 and 0.949 |
 | The same numbers, 100 to 120 $D / U$; $A / D$ and $f / f_n$ | 20 | 0.508 and 0.964 | none in the repository | | `docs/viv/viv_sweep.csv` |
@@ -159,8 +159,8 @@ Times measured for this case, with the file that states each.
 
 | Code | Hardware | Grid | Time simulated | Wall time | Number from |
 |---|---|---|---|---|---|
-| Lattiflow, `python examples/viv_cylinder.py` | 8 CPU threads of a workstation that ran other jobs | 360 × 240 | 60 $D / U$ (14 400 steps) | about 30 s | docstring of `examples/viv_cylinder.py`, card of the [examples page](index.md) |
-| Lattiflow, `--cells 24 --time 150 --gif viv_cylinder.gif` | a GPU (not named) | 720 × 480 | 150 $D / U$ (72 000 steps) | 5 min | card of the [examples page](index.md) |
+| LattiFlow, `python examples/viv_cylinder.py` | 8 CPU threads of a workstation that ran other jobs | 360 × 240 | 60 $D / U$ (14 400 steps) | about 30 s | docstring of `examples/viv_cylinder.py`, card of the [examples page](index.md) |
+| LattiFlow, `--cells 24 --time 150 --gif viv_cylinder.gif` | a GPU (not named) | 720 × 480 | 150 $D / U$ (72 000 steps) | 5 min | card of the [examples page](index.md) |
 
 ## Run it
 

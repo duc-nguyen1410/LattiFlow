@@ -1,6 +1,6 @@
 # Open outlets and moving walls: a tutorial
 
-This guide explains two changes to Lattiflow's flow boundaries:
+This guide explains two changes to LattiFlow's flow boundaries:
 
 - a **convective outflow** (`BoundaryType::Outflow`, Python `"outflow"`), an
   outlet that sends back 3.5 times less sound than the pressure outlet and
@@ -38,7 +38,7 @@ The code is in `include/lattiflow/detail/boundary.hpp` (short reference:
 
 ### 1.1 The pressure outlet reflects
 
-Lattiflow's pressure outlet (`"pressure"`) is the anti-bounce-back rule
+LattiFlow's pressure outlet (`"pressure"`) is the anti-bounce-back rule
 (methods §6): it fixes the density at the outlet to `density` (default 1).
 In a weakly compressible LBM, density is pressure, $p = c_s^2 \rho$ with
 $c_s^2 = 1/3$. A sound wave reaching a boundary where the pressure is held
@@ -88,7 +88,7 @@ carry them (+1.59 %).
 
 ## 2. Where the populations come from
 
-Lattiflow streams by pulling: the new population of fluid cell $\mathbf{x}$
+LattiFlow streams by pulling: the new population of fluid cell $\mathbf{x}$
 in direction $i$ is the post-collision population of the cell upstream,
 
 $$

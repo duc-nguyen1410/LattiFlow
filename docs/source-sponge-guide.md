@@ -236,7 +236,7 @@ $e^{-\sigma t}$ in every cell (§4).
 
 The sponge force depends on the velocity, and in the forcing scheme of the
 lattice Boltzmann method the velocity contains half the force,
-$\rho\mathbf{u} = \sum_i \mathbf{c}_i f_i + \mathbf{F}/2$. Lattiflow solves
+$\rho\mathbf{u} = \sum_i \mathbf{c}_i f_i + \mathbf{F}/2$. LattiFlow solves
 the two relations together in every cell instead of using the velocity of
 the previous step:
 

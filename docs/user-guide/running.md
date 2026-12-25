@@ -244,7 +244,7 @@ this version.
 writes all snapshots of a run into one file `path.h5` and keeps a small text
 file `path.xdmf` next to it that tells ParaView what the HDF5 file holds. It
 works with a `Solver`, a `Simulation` and a `RefinedSolver`, in 2D and 3D, in
-serial. It needs the `h5py` package, which is not installed with Lattiflow:
+serial. It needs the `h5py` package, which is not installed with LattiFlow:
 
 ```bash
 pip install "lattiflow[io]"

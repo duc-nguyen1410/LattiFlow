@@ -120,7 +120,7 @@ else:
             ax.plot(u[::2], y[::2], "o", color=colour, mfc="none", ms=4, label=f"Da = {Da:g}")
         ax.set_xlabel(r"$u\,\nu / (G H^2)$")
     axes[0].set(ylabel="y / H", ylim=(0, 1), xlim=(0, None), title="Velocity (grey: the porous bed)")
-    axes[0].legend(title="symbols: Lattiflow\nlines: exact", frameon=False)
+    axes[0].legend(title="symbols: LattiFlow\nlines: exact", frameon=False)
     axes[1].set(xscale="log", title="The same, logarithmic")
     axes[1].set_xlim(left=min(args.darcy) / 4)
     pathlib.Path("build").mkdir(exist_ok=True)

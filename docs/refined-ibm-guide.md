@@ -1,6 +1,6 @@
 # Immersed bodies on block-refined grids: a tutorial
 
-This guide explains how Lattiflow runs **immersed-boundary (IBM) bodies on the
+This guide explains how LattiFlow runs **immersed-boundary (IBM) bodies on the
 block-refined solver** (`RefinedSolver`): where the markers live, what one
 time step does on every level, how the force is converted between levels,
 and how the body is kept away from level interfaces. Every formula below is
@@ -55,7 +55,7 @@ that raises three questions:
 3. **In which units does the user see position, force and torque?** The
    level-$L$ lattice units differ from level to level.
 
-Lattiflow's answers:
+LattiFlow's answers:
 
 1. A body lives on **one level**: the finest level that covers it. All its
    markers are made at that level's resolution, and every cell within reach

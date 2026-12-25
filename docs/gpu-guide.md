@@ -1,6 +1,6 @@
-# Lattiflow on GPUs and CPUs: a performance guide
+# LattiFlow on GPUs and CPUs: a performance guide
 
-This guide explains how Lattiflow runs on a GPU and on CPU cores, and how
+This guide explains how LattiFlow runs on a GPU and on CPU cores, and how
 fast. It covers:
 
 - where the solver runs and how the populations sit in memory: device
@@ -41,7 +41,7 @@ an A100), [algorithms/time_step.md](algorithms/time_step.md).
 12. [Known issues](#12-known-issues)
 13. [References](#13-references)
 
-**Running the scripts.** Build Lattiflow ([Installation](getting-started/installation.md)), build the
+**Running the scripts.** Build LattiFlow ([Installation](getting-started/installation.md)), build the
 two small compiled checks, then run the checks from the repository root
 inside the conda environment:
 
@@ -101,7 +101,7 @@ and writes $Q$ numbers. Nothing is reused between cells except the
 neighbours' populations, which the caches catch.
 
 So the speed should be set by how fast the hardware moves bytes, not by how
-fast it computes. On the GPU this holds: in single precision Lattiflow runs
+fast it computes. On the GPU this holds: in single precision LattiFlow runs
 at 97–98 % of the measured copy bandwidth (§3.4). A GPU has 5–10 times the
 memory bandwidth of a desktop CPU, which is why it is 5–30 times faster
 ([performance page](resources/performance.md)). Three questions decide the speed:
@@ -223,7 +223,7 @@ kernel writes them with a stride (§5.1, §12).
 
 ### 2.3 Two buffers, pull streaming, one fused kernel
 
-Lattiflow keeps **two full copies** of the populations, `f_` and `f_next_`
+LattiFlow keeps **two full copies** of the populations, `f_` and `f_next_`
 (the "A–B" or two-lattice scheme). One step reads `f_` (post-collision
 populations at time t) and writes `f_next_` (time t + 1); then
 `swap_buffers()` swaps the two view handles with `std::swap` — no data moves.
@@ -289,7 +289,7 @@ its own kernels (§6.6).
 Single precision halves the bytes per cell update and so, where the kernel
 is memory-bound, doubles the speed. On this GPU it gains 3.5–3.7×, because
 double is limited by FP64 arithmetic; on the CPU it gains nothing (§3.4,
-§7.1). Its cost is accuracy: Lattiflow
+§7.1). Its cost is accuracy: LattiFlow
 stores the textbook $f_i \approx w_i$, and a float keeps only 2–5 digits of
 the part $f_i - w_i$ that carries the flow
 ([lbm-guide §8.2](lbm-guide.md#82-precision): 7 % extra error at

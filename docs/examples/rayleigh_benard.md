@@ -111,16 +111,16 @@ no reference.
 
 ## Result
 
-| Case | Grid | Lattiflow | From the spectral solution, 2.65513 | From Clever & Busse, 2.661 | Number from |
+| Case | Grid | LattiFlow | From the spectral solution, 2.65513 | From Clever & Busse, 2.661 | Number from |
 |---|---|---|---|---|---|
 | $Nu$ from the volume average, Ra = 10⁴, Pr = 0.71, length $2\,H$: the third command under [Run it](#run-it) | 64 × 32 | 2.6462 | −0.34 % | −0.56 % | docstring of `examples/rayleigh_benard.py`; the [units guide](../units-guide.md), section 4, prints the same number for this case with its own script |
 | The same case, short run of the test (`--cells 16 --time 40`), volume average and at the walls | 32 × 16 | 2.6000 and 2.6314 | −2.1 % and −0.89 % | −2.3 % and −1.1 % | comment in `python/tests/test_examples.py`, `test_rayleigh_benard` |
 | The same case with [docs/post/nusselt.py](../post/nusselt.py) (`Solver`, lattice units), volume average | 32 × 16, 64 × 32, 128 × 64 | 2.6132, 2.6484, 2.6541 | −1.6 %, −0.25 %, −0.04 % | −1.8 %, −0.47 %, −0.26 % | [post-processing guide](../post-guide.md), section 5.4 |
 | Default: Ra = 10⁵, length $4\,H$, mean of $Nu$ over the second half of the run | 256 × 64 | 5.2 | no reference in the repository | | docstring of `examples/rayleigh_benard.py` |
 
-The differences are computed here from the Lattiflow value and each reference;
+The differences are computed here from the LattiFlow value and each reference;
 the last one of the third row is also in the guide. With finer grids the
-Lattiflow values approach the spectral solution, not the value of Clever &
+LattiFlow values approach the spectral solution, not the value of Clever &
 Busse: the difference falls from 1.6 % to 0.25 % to 0.04 % each time the cell
 size is halved.
 
@@ -141,8 +141,8 @@ Times measured for this case, with the file that states each.
 
 | Code | Hardware | Grid | Time simulated | Wall time | Number from |
 |---|---|---|---|---|---|
-| Lattiflow, `python examples/rayleigh_benard.py` | 8 CPU threads of a workstation that ran other jobs | 256 × 64 | 60 free-fall times | about 30 s | docstring of `examples/rayleigh_benard.py`, card of the [examples page](index.md) |
-| Lattiflow, an earlier version of the script with `--cells 128`, single precision | a GPU (not named) | 512 × 128 | 150 000 steps | 9 to 13 s: one range for this run and the salt-finger run | caption in [scalars and buoyancy](../user-guide/scalars.md) |
+| LattiFlow, `python examples/rayleigh_benard.py` | 8 CPU threads of a workstation that ran other jobs | 256 × 64 | 60 free-fall times | about 30 s | docstring of `examples/rayleigh_benard.py`, card of the [examples page](index.md) |
+| LattiFlow, an earlier version of the script with `--cells 128`, single precision | a GPU (not named) | 512 × 128 | 150 000 steps | 9 to 13 s: one range for this run and the salt-finger run | caption in [scalars and buoyancy](../user-guide/scalars.md) |
 
 ## Run it
 

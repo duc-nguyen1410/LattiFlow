@@ -8,7 +8,7 @@ runnable program, [`docs/adjoint/adjoint_demo.py`](adjoint/adjoint_demo.py),
 implements every formula and checks the result against finite differences
 and the complex-step derivative.
 
-> **Status.** Lattiflow has a discrete adjoint for the uniform `Solver`
+> **Status.** LattiFlow has a discrete adjoint for the uniform `Solver`
 > (roadmap Wave F, steps 1–4): a Brinkman design field, the steady adjoint
 > with gradients for several objectives, a topology optimization driver, and
 > the unsteady adjoint with checkpointing (time-averaged objectives, the
@@ -16,7 +16,7 @@ and the complex-step derivative.
 > scalars with buoyancy (§14) and shape sensitivities (§15). §12 and §13 show how to use them; [algorithms/adjoint.md](algorithms/adjoint.md)
 > explains the kernels. The demo below is a stand-alone NumPy code (D2Q9,
 > about 150 lines) that teaches the method; its model (collide then stream,
-> a velocity-shift drag) differs in detail from Lattiflow's.
+> a velocity-shift drag) differs in detail from LattiFlow's.
 
 ```bash
 python docs/adjoint/adjoint_demo.py      # needs numpy and matplotlib; about 3 s
@@ -35,7 +35,7 @@ python docs/adjoint/adjoint_demo.py      # needs numpy and matplotlib; about 3 s
 9. [Using the gradient: topology optimization](#9-using-the-gradient-topology-optimization)
 10. [Pitfalls](#10-pitfalls)
 11. [Discrete vs continuous adjoint, and automatic differentiation](#11-discrete-vs-continuous-adjoint-and-automatic-differentiation)
-12. [How to use it in Lattiflow](#12-how-to-use-it-in-lattiflow)
+12. [How to use it in LattiFlow](#12-how-to-use-it-in-lattiflow)
 13. [Unsteady adjoint and checkpointing](#13-unsteady-adjoint-and-checkpointing)
 14. [Scalars, buoyancy and heat-transfer optimization](#14-scalars-buoyancy-and-heat-transfer-optimization)
 15. [Shape sensitivities](#15-shape-sensitivities)
@@ -441,7 +441,7 @@ takes hours (Łaniewski-Wołłk & Rokicki 2016, multi-GPU).
   less memory than taping every operation. The small, structured adjoint of
   §4 makes hand-writing practical.
 
-## 12. How to use it in Lattiflow
+## 12. How to use it in LattiFlow
 
 The adjoint works on the uniform `Solver` (one device; not MPI or the refined
 solver) with BGK or TRT, walls, moving walls, velocity inlets, pressure
@@ -512,11 +512,11 @@ no SciPy; a run is in [`examples/adjoint_bend.py`](../examples/adjoint_bend.py).
 **Benchmark: Borrvall–Petersson double pipe** ([double_pipe.py](adjoint/double_pipe.py)).
 Domain $L_x\times1$, two parabolic inlets and outlets of height 1/6,
 $\alpha_{\max} = 2.5\mu/0.01^2$, fluid fraction 1/3, $q$: 0.01 then 0.1,
-objective $\phi = \tfrac12\int(2\mu S:S + \alpha|\mathbf u|^2)$. Lattiflow:
+objective $\phi = \tfrac12\int(2\mu S:S + \alpha|\mathbf u|^2)$. LattiFlow:
 96 cells per unit length, TRT, $\mathrm{Re} = UN/\nu = 1.15$, filter radius
 1.5 cells.
 
-| $L_x$ | Lattiflow $\phi$ | Borrvall & Petersson (2003)* | Alexandersen (2023), FEM |
+| $L_x$ | LattiFlow $\phi$ | Borrvall & Petersson (2003)* | Alexandersen (2023), FEM |
 |---|---|---|---|
 | 1 | 22.27 (two pipes) | 25.67 | 22.0956 |
 | 1.5 | 24.15 (one merged pipe) | 27.64 | 23.5732 |
@@ -547,7 +547,7 @@ recomputed forward states (§7). `Solver.unsteady_adjoint` does this.
 
 ### 13.1 The objective and its adjoint, as the code computes them
 
-Lattiflow's state is the post-collision population $f^*$ (what `populations()`
+LattiFlow's state is the post-collision population $f^*$ (what `populations()`
 returns), and one step is $f^*_{n+1} = \Phi(f^*_n) = C\big(P(f^*_n), \alpha\big)$,
 with $P$ the streaming and boundaries and $C$ the Brinkman collision
 ([algorithms/adjoint.md](algorithms/adjoint.md)). From the current state
@@ -721,7 +721,7 @@ unknown $N$.
 
 ## 14. Scalars, buoyancy and heat-transfer optimization
 
-Lattiflow's adjoint also covers passive or buoyant scalars (D2Q5 / D3Q7,
+LattiFlow's adjoint also covers passive or buoyant scalars (D2Q5 / D3Q7,
 [algorithms/scalar.md](algorithms/scalar.md)) with value, zero-flux and
 outflow boundaries and Boussinesq buoyancy. The scalar diffusivity of every
 cell is a second design field. Together with the Brinkman field $\alpha$ this
@@ -887,7 +887,7 @@ table I and section 6):
 - **Constraint:** at most 50 % solid.
 
 **This is not the paper's problem.** The paper heats the base with a fixed
-flux and minimizes thermal compliance. Lattiflow has no scalar flux boundary,
+flux and minimizes thermal compliance. LattiFlow has no scalar flux boundary,
 so here the base is held at $T = 1$ and the heat rate $Q$ is maximized
 ($J = -Q$). The Grashof number is based on that temperature difference.
 
@@ -973,7 +973,7 @@ between $\bar x = 0$ and $\bar x = 10^{-3}$, so this explanation would fit.
 Topology optimization (§9) moves a porous field; shape optimization moves a
 body's boundary. In a lattice Boltzmann solver a staircase wall cannot move
 smoothly, since a cell is either fluid or solid. Two boundary treatments do
-depend smoothly on where the wall is, and Lattiflow differentiates both:
+depend smoothly on where the wall is, and LattiFlow differentiates both:
 
 * **IBM markers.** The body is a set of Lagrangian markers $\mathbf X_m$ with
   weights $w_m$ (patch length in 2D, area in 3D). They enforce no-slip with a
@@ -1007,7 +1007,7 @@ $$
 
 When $\mathbf x-\mathbf c_k$ is not fluid, plain bounce-back is used instead.
 The IBM force $\mathbf g$ is multi-direct forcing with $K = 4$ iterations, the
-same formulas as Lattiflow's IBM (`ibm.hpp`). At the cells near the markers:
+same formulas as LattiFlow's IBM (`ibm.hpp`). At the cells near the markers:
 
 $$
 \begin{aligned}

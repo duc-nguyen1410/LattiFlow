@@ -112,7 +112,7 @@ last row of the table below.
 
 ## Result
 
-| Case | Grid | Lattiflow | Reference | Difference | Number from |
+| Case | Grid | LattiFlow | Reference | Difference | Number from |
 |---|---|---|---|---|---|
 | Default: wavelength behind the cylinder on the line $y = 1\,D$ | 384 × 192 | 2.91 $D$ | 2.51 $D$, linear estimate | +16 % | docstring of `examples/lee_waves.py`, card of the [examples page](index.md), caption in the [source and sponge guide](../source-sponge-guide.md) |
 | The same with `--cells 32` | 768 × 384 | 2.904 $D$ | 2.51 $D$ | +16 % | `CHANGELOG.md`, entry on `background_gradient` |
@@ -149,7 +149,7 @@ Times measured for this case, with the file that states each.
 
 | Code | Hardware | Grid | Time simulated | Wall time | Number from |
 |---|---|---|---|---|---|
-| Lattiflow, `python examples/lee_waves.py` | 8 CPU threads | 384 × 192 | 30 $D / U$ (9 600 steps) | about 20 s | docstring of `examples/lee_waves.py`, card of the [examples page](index.md); the steps are in the caption of the [source and sponge guide](../source-sponge-guide.md) |
+| LattiFlow, `python examples/lee_waves.py` | 8 CPU threads | 384 × 192 | 30 $D / U$ (9 600 steps) | about 20 s | docstring of `examples/lee_waves.py`, card of the [examples page](index.md); the steps are in the caption of the [source and sponge guide](../source-sponge-guide.md) |
 
 ## Run it
 

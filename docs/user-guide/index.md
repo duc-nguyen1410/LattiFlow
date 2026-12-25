@@ -3,7 +3,7 @@
 Start with [Equations and their terms](equations.md): every term of the equations
 (forces, buoyancy, rotation, drag, sources, backgrounds, sponges), the boundary
 conditions, and the call that adds each. [Features at a glance](features.md) lists
-what Lattiflow does in one page.
+what LattiFlow does in one page.
 
 ## Usage by feature
 
@@ -45,7 +45,7 @@ fresh clone.
 | [Post-processing](../post-guide.md) | derivatives, vortex criteria, statistics, spectra, probes, VTK |
 | [Plotting](../viz-guide.md) | Matplotlib helpers: speed, vorticity, streamlines, scalars, convergence, animation |
 | [GPUs and CPUs](../gpu-guide.md) | memory layout, bandwidth limit, transfers, profiling, tuning |
-| [MPI](../mpi-guide.md) | slab decomposition, halo exchange, running on several ranks |
+| [MPI](../mpi-guide.md) (paused) | slab decomposition, halo exchange, running on several ranks |
 
 The guides on exact coherent structures and on the adjoint are under
 [Workflows](../workflows/index.md). Which features are stable and which are

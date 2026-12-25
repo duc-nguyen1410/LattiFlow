@@ -93,7 +93,7 @@ def plot():
             ax.loglog(H, [float(x["formula"]) for x in r], color=col, lw=1)
     ax.set_xlabel("H (fluid cells across the channel)")
     ax.set_ylabel(r"max $|u - u_{exact}|\,/\,u_{max}$")
-    ax.set_title("Poiseuille, BGK + Guo, half-way bounce-back\nsymbols: Lattiflow; lines: $(16\\Lambda - 3)/(3H^2)$",
+    ax.set_title("Poiseuille, BGK + Guo, half-way bounce-back\nsymbols: LattiFlow; lines: $(16\\Lambda - 3)/(3H^2)$",
                  fontsize=10)
     ax.tick_params(direction="in", which="both", top=True, right=True)
     ax.legend(frameon=False, fontsize=9, loc="center right")

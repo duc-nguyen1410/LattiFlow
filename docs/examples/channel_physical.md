@@ -82,7 +82,7 @@ profile has an error.
 
 ## Result
 
-| Quantity | Grid | Lattiflow | Exact | Difference | Number from |
+| Quantity | Grid | LattiFlow | Exact | Difference | Number from |
 |---|---|---|---|---|---|
 | Velocity profile, largest error | 16 × 32, the default | | parabola at the cell centres | 7.9 · 10⁻¹³ $u_{max}$ | a run of the default command made for this page |
 | Velocity profile, largest error | 8 × 16 (`--cells 16`) | | the same | 5.4 · 10⁻¹³ $u_{max}$ | comment in `python/tests/test_examples.py`, `test_channel_physical` |
@@ -105,7 +105,7 @@ Times measured for this case, with the file that states each.
 
 | Code | Hardware | Grid | Time simulated | Wall time | Number from |
 |---|---|---|---|---|---|
-| Lattiflow, `python examples/channel_physical.py` | 8 CPU threads of a workstation that ran other jobs | 16 × 32 | 3 s (19 200 steps) | 1 s | card of the [examples page](index.md), [examples/README.md](../../examples/README.md) |
+| LattiFlow, `python examples/channel_physical.py` | 8 CPU threads of a workstation that ran other jobs | 16 × 32 | 3 s (19 200 steps) | 1 s | card of the [examples page](index.md), [examples/README.md](../../examples/README.md) |
 
 ## Run it
 

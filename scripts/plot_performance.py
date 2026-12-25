@@ -46,7 +46,7 @@ for ax, lat in zip(axes, ["D2Q9", "D3Q19", "D3Q27"]):
     ax.grid(True, which="both", alpha=0.3)
 axes[0].set_ylabel("MLUPS")
 axes[0].legend(fontsize=9)
-fig.suptitle(f"Lattiflow speed: RTX 2000 Ada GPU vs i9-14900 CPU ({cpu_threads} threads), periodic flow",
+fig.suptitle(f"LattiFlow speed: RTX 2000 Ada GPU vs i9-14900 CPU ({cpu_threads} threads), periodic flow",
              fontsize=11)
 fig.tight_layout()
 fig.savefig(DOCS / "performance.png", dpi=150)

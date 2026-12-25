@@ -1,4 +1,4 @@
-# Reading the Lattiflow code
+# Reading the LattiFlow code
 
 A guide for someone who wants to understand (or change) the source. The
 physics and formulas are in [methods.md](methods.md); this file explains where

@@ -126,7 +126,7 @@ names no paper for this theory.
 
 ## Result
 
-| Case | Grid | Lattiflow | Linear theory | Difference | Number from |
+| Case | Grid | LattiFlow | Linear theory | Difference | Number from |
 |---|---|---|---|---|---|
 | Default: growth rate of the fingers | 128 × 128 | 0.0871 $U / H$ | 0.0947 (four pairs), 0.0942 (three pairs) | −8.0 % and −7.5 % | docstring of `examples/salt_fingers_gradient.py`, card of the [examples page](index.md) |
 | Default: flux ratio while the fingers grow | 128 × 128 | 0.823 | 0.739 (four pairs), 0.877 (three pairs) | between the two | docstring of `examples/salt_fingers_gradient.py` |
@@ -160,7 +160,7 @@ Times measured for this case, with the file that states each.
 
 | Code | Hardware | Grid | Time simulated | Wall time | Number from |
 |---|---|---|---|---|---|
-| Lattiflow, `python examples/salt_fingers_gradient.py` | 8 CPU threads | 128 × 128 | 150 $H / U$ | about 45 s | docstring of `examples/salt_fingers_gradient.py`, card of the [examples page](index.md) |
+| LattiFlow, `python examples/salt_fingers_gradient.py` | 8 CPU threads | 128 × 128 | 150 $H / U$ | about 45 s | docstring of `examples/salt_fingers_gradient.py`, card of the [examples page](index.md) |
 
 ## Run it
 

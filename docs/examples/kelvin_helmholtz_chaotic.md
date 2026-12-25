@@ -95,7 +95,7 @@ Times measured for this case, with the file that states each.
 
 | Code | Hardware | Grid | Time simulated | Wall time | Number from |
 |---|---|---|---|---|---|
-| Lattiflow, the command under [Run it](#run-it) | the GPU of a workstation (not named) | 1.8 million cells on three levels | 160 $d / U$ | 22 min | card of the [examples page](index.md), `examples/README.md` |
+| LattiFlow, the command under [Run it](#run-it) | the GPU of a workstation (not named) | 1.8 million cells on three levels | 160 $d / U$ | 22 min | card of the [examples page](index.md), `examples/README.md` |
 
 ## Run it
 

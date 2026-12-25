@@ -1,0 +1,131 @@
+/* The look of every page of the site: font, colours, menu bar, side bars, code, tables, cards.
+   The home page (home/home.css) uses the same variables --lf-... */
+
+/* ---- colours ---- */
+html[data-theme="light"] {
+    --lf-ink: #0B2545; --lf-mute: #4C5D75; --lf-line: #DCE4EC; --lf-soft: #F5F8FA; --lf-bg: #FFFFFF;
+    --lf-teal: #0B7A73; --lf-amber: #AE5008; --lf-blue: #1D4ED8; --lf-red: #B42318;
+    --lf-teal-bg: #E1F3F1; --lf-amber-bg: #FBEBDD; --lf-blue-bg: #E3EAFD; --lf-red-bg: #FCE8E6;
+    --lf-button: #0B2545; --lf-button-text: #FFFFFF;
+    --lf-shadow: 0 18px 44px -28px rgba(11, 37, 69, .35);
+}
+html[data-theme="dark"] {
+    --lf-ink: #EAF1F8; --lf-mute: #A9B8CA; --lf-line: #27394F; --lf-soft: #101E30; --lf-bg: #0B1626;
+    --lf-teal: #5FD6CC; --lf-amber: #F2A65A; --lf-blue: #93B4FF; --lf-red: #FF9C8F;
+    --lf-teal-bg: #113B3D; --lf-amber-bg: #3D2A17; --lf-blue-bg: #1B2F5C; --lf-red-bg: #45201D;
+    --lf-button: #13A89E; --lf-button-text: #06121F;
+    --lf-shadow: none;
+}
+html[data-theme="light"], html[data-theme="dark"] {
+    --lf-accent: #13A89E;                       /* the teal of the logo: lines and marks, not text */
+    --pst-color-primary: var(--lf-teal);        --pst-color-primary-bg: var(--lf-teal-bg);
+    --pst-color-secondary: var(--lf-ink);       --pst-color-secondary-bg: var(--lf-teal-bg);
+    --pst-color-accent: var(--lf-accent);       --pst-color-accent-bg: var(--lf-teal-bg);
+    --pst-color-info: var(--lf-blue);           --pst-color-info-bg: var(--lf-blue-bg);
+    --pst-color-success: var(--lf-teal);        --pst-color-success-bg: var(--lf-teal-bg);
+    --pst-color-warning: var(--lf-amber);       --pst-color-warning-bg: var(--lf-amber-bg);
+    --pst-color-danger: var(--lf-red);          --pst-color-danger-bg: var(--lf-red-bg);
+    --pst-color-text-base: var(--lf-ink);       --pst-color-text-muted: var(--lf-mute);
+    --pst-color-heading: var(--lf-ink);         --pst-color-inline-code: var(--lf-ink);
+    --pst-color-link: var(--lf-teal);           --pst-color-link-hover: var(--lf-ink);
+    --pst-color-link-higher-contrast: var(--lf-teal);
+    --pst-color-background: var(--lf-bg);       --pst-color-on-background: var(--lf-bg);
+    --pst-color-surface: var(--lf-soft);        --pst-color-on-surface: var(--lf-ink);
+    --pst-color-border: var(--lf-line);         --pst-color-border-muted: var(--lf-line);
+    --pst-color-blockquote-notch: var(--lf-accent);
+    --pst-color-target: var(--lf-amber-bg);
+    --pst-color-table: var(--lf-ink);           --pst-color-table-inner-border: var(--lf-line);
+    --pst-color-table-outer-border: var(--lf-line);
+    --pst-color-table-heading-bg: var(--lf-soft);
+    --pst-color-table-row-zebra-low-bg: var(--lf-bg);
+    --pst-color-table-row-zebra-high-bg: var(--lf-bg);
+    --pst-color-table-row-hover-bg: var(--lf-soft);
+}
+
+/* ---- text ---- */
+html {
+    --pst-font-family-base: Inter, "Segoe UI", Helvetica, Arial, sans-serif;
+    --pst-font-family-heading: var(--pst-font-family-base);
+    --pst-font-family-display: var(--pst-font-family-base);
+    --pst-font-family-monospace: Consolas, Menlo, "DejaVu Sans Mono", monospace;
+    --pst-font-weight-heading: 650;
+    --pst-font-size-h1: 2.35rem; --pst-font-size-h2: 1.6rem; --pst-font-size-h3: 1.25rem;
+    --pst-font-size-h4: 1.08rem; --pst-font-size-h5: 1rem; --pst-font-size-h6: 1rem;
+    --pst-sidebar-font-size: .9rem; --pst-sidebar-font-size-mobile: 1rem; --pst-sidebar-header-font-size: .9rem;
+    --pst-header-height: 58px;
+}
+.bd-article { font-size: 1.03rem; line-height: 1.62; }
+.bd-article h1 { letter-spacing: -.022em; line-height: 1.12; margin: 0 0 1.1rem; }
+.bd-main .bd-content .bd-article-container .bd-article { padding-top: .6rem; }
+.bd-article h2 { letter-spacing: -.016em; margin-top: 2.6rem; }
+.bd-article h3 { letter-spacing: -.01em; margin-top: 2rem; }
+.bd-article a { text-underline-offset: 3px; }
+
+/* ---- menu bar and the line above it ---- */
+.bd-header { box-shadow: none; border-bottom: 1px solid var(--lf-line); }
+.bd-header .bd-header__inner { max-width: none; height: 58px; padding-inline: 36px; }
+.bd-header .navbar-header-items { padding-left: 14px; }
+.navbar-brand .logo__title { font-size: 23px; font-weight: 600; letter-spacing: 0; color: var(--lf-ink); }
+.navbar-brand:hover .logo__title { color: var(--lf-ink); text-decoration: none; }
+.lf-flow { color: var(--lf-accent); }
+.bd-header ul.navbar-nav { gap: 6px; }
+.bd-header ul.navbar-nav li .nav-link, .bd-header ul.navbar-nav .dropdown-toggle { font-size: 15px; color: var(--lf-mute); }
+html .bd-header ul.navbar-nav > li.nav-item .nav-link:hover, html .bd-header ul.navbar-nav > li.nav-item.current > .nav-link { color: var(--lf-ink); }
+.bd-header ul.navbar-nav li.current > .nav-link { font-weight: 600; }
+.bd-header ul.navbar-nav li > .nav-link:before { border-bottom-width: 2px !important; border-color: var(--lf-accent) !important; }
+.bd-header .dropdown-menu { border: 1px solid var(--lf-line); border-radius: 10px; box-shadow: var(--lf-shadow); }
+.bd-header .search-button-field { border: 0; background: none; font-size: 15px; }
+.bd-header .search-button-field:hover { box-shadow: none; color: var(--lf-ink); }
+.search-button__kbd-shortcut { display: none !important; }
+.bd-header-announcement { background: var(--lf-teal-bg); color: var(--lf-ink); font-size: 14px; }
+
+/* ---- side bars ---- */
+.bd-sidebar-primary { --pst-sidebar-primary-width: 18.5rem; border-right: 1px solid var(--lf-line); padding-left: 36px; }
+.bd-container .bd-container__inner.bd-page-width { max-width: 96rem; margin-inline: 0; }
+nav.bd-links p.bd-links__title { display: none; }
+nav.bd-links li > a { padding: .28rem .8rem; line-height: 1.4; }
+nav.bd-links li > a:hover, .toc-entry a.nav-link:hover { color: var(--lf-ink); text-decoration: none; }
+nav.bd-links .current > a { color: var(--lf-ink); box-shadow: inset 2px 0 0 var(--lf-accent); }
+.page-toc .onthispage { font-size: .82rem; color: var(--lf-mute); font-weight: 600; }
+.page-toc .nav-link { font-size: .85rem; line-height: 1.4; }
+.toc-entry a.nav-link.active { color: var(--lf-ink); font-weight: 600; box-shadow: inset 2px 0 0 var(--lf-accent); }
+
+/* ---- code ---- */
+html[data-theme] .highlight { background: none; }
+.bd-article pre { padding: 14px 18px; border-color: var(--lf-line); border-radius: 10px; font-size: .875rem; line-height: 1.5; }
+code.literal { background: var(--lf-soft); border-color: var(--lf-line); border-radius: 5px; font-size: .88em; }
+.bd-article a code.literal { color: var(--lf-teal); font-weight: 400; }
+html[data-theme] .highlight .c, html[data-theme] .highlight .c1, html[data-theme] .highlight .ch, html[data-theme] .highlight .cm, html[data-theme] .highlight .cs, html[data-theme] .highlight .cp, html[data-theme] .highlight .cpf,
+html[data-theme] .highlight .gp, html[data-theme] .highlight .go, html[data-theme] .highlight .linenos { color: var(--lf-mute); font-style: normal; }
+html[data-theme] .highlight .k, html[data-theme] .highlight .kc, html[data-theme] .highlight .kd, html[data-theme] .highlight .kn, html[data-theme] .highlight .kr, html[data-theme] .highlight .kt, html[data-theme] .highlight .ow,
+html[data-theme] .highlight .nd, html[data-theme] .highlight .nt { color: var(--lf-blue); font-weight: 400; }
+html[data-theme] .highlight .s, html[data-theme] .highlight .s1, html[data-theme] .highlight .s2, html[data-theme] .highlight .sa, html[data-theme] .highlight .sb, html[data-theme] .highlight .sc, html[data-theme] .highlight .sd,
+html[data-theme] .highlight .se, html[data-theme] .highlight .sh, html[data-theme] .highlight .si, html[data-theme] .highlight .sr, html[data-theme] .highlight .ss, html[data-theme] .highlight .sx, html[data-theme] .highlight .dl { color: var(--lf-teal); }
+html[data-theme] .highlight .m, html[data-theme] .highlight .mb, html[data-theme] .highlight .mf, html[data-theme] .highlight .mh, html[data-theme] .highlight .mi, html[data-theme] .highlight .mo, html[data-theme] .highlight .il { color: var(--lf-amber); }
+html[data-theme] .highlight, html[data-theme] .highlight .n, html[data-theme] .highlight .na, html[data-theme] .highlight .nb, html[data-theme] .highlight .bp, html[data-theme] .highlight .nc, html[data-theme] .highlight .nf, html[data-theme] .highlight .fm,
+html[data-theme] .highlight .nn, html[data-theme] .highlight .no, html[data-theme] .highlight .nv, html[data-theme] .highlight .vm, html[data-theme] .highlight .o, html[data-theme] .highlight .p, html[data-theme] .highlight .kp { color: var(--lf-ink); font-weight: 400; }
+html[data-theme] .highlight .hll { background: var(--lf-teal-bg); }
+
+/* ---- tables, notes, cards, buttons ---- */
+.bd-article table.table { font-size: .95rem; line-height: 1.5; }
+.bd-article table.table, .bd-article table.table th, .bd-article table.table td { border-left: 0; border-right: 0; }
+.bd-article table.table thead th { font-weight: 600; border-bottom: 1px solid var(--lf-ink); }
+.admonition, div.admonition { background: var(--lf-soft); border: 1px solid var(--lf-line); border-left: 3px solid; border-radius: 10px; box-shadow: none; }
+.admonition > .admonition-title, div.admonition > .admonition-title { background: none; }
+.bd-content .sd-card { border-color: var(--lf-line); border-radius: 14px; box-shadow: var(--lf-shadow) !important; }
+.bd-content .sd-card .sd-card-img-top { height: 210px; padding: 10px; object-fit: contain; background: #FFFFFF; border-bottom: 1px solid var(--lf-line); }
+.bd-content .sd-card .sd-card-title { font-size: 1.12rem; font-weight: 650 !important; letter-spacing: -.01em; }
+.bd-content .sd-card.sd-card-hover:hover { border-color: var(--lf-accent); transform: none; }
+.bd-content .sd-btn { padding: 11px 22px; border-radius: 9px; font-weight: 600; }
+.bd-content .sd-btn-primary { background-color: var(--lf-button) !important; border-color: var(--lf-button) !important; color: var(--lf-button-text) !important; }
+.bd-content .sd-btn-outline-secondary { border-color: var(--lf-button) !important; color: var(--lf-ink) !important; background: none !important; }
+
+/* ---- end of a page ---- */
+.prev-next-area a p.prev-next-title { font-size: 1rem; font-weight: 600; }
+.bd-footer { border-top: 1px solid var(--lf-line); font-size: .85rem; color: var(--lf-mute); }
+.bd-footer .bd-footer__inner { max-width: none; padding-inline: 36px; }
+
+@media (max-width: 960px) {
+    .bd-header .bd-header__inner, .bd-footer .bd-footer__inner { padding-inline: 16px; }
+    .bd-sidebar-primary { padding-left: 1rem; }
+}

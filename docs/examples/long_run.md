@@ -96,7 +96,7 @@ wake see [flow past a cylinder](cylinder.md).
 
 ## Result
 
-| Quantity | Run | Lattiflow | Reference | Number from |
+| Quantity | Run | LattiFlow | Reference | Number from |
 |---|---|---|---|---|
 | Largest difference of the velocity at the end, restarted run against the run without a break | default: 256 × 96 cells, 80 $D / U$, restart at 40 | 0 | 0 | docstring of `examples/long_run.py`, card of the [examples page](index.md); a run of the default command made for this page printed `0.0e+00 U` |
 | The same | short run of the test (`--cells 8 --time 10`), restart at 5 | 0 | 0 | `python/tests/test_examples.py`, `test_long_run`, which asks for exactly 0 |
@@ -119,13 +119,13 @@ Times measured for this case, with the file that states each.
 
 | Code | Hardware | Grid | Time simulated | Wall time | Number from |
 |---|---|---|---|---|---|
-| Lattiflow, `python examples/long_run.py` | 8 CPU threads of a workstation that ran other jobs | 256 × 96 | 80 $D / U$ in two jobs, and 80 $D / U$ once more without a break | 80 s | card of the [examples page](index.md), [examples/README.md](../../examples/README.md) |
+| LattiFlow, `python examples/long_run.py` | 8 CPU threads of a workstation that ran other jobs | 256 × 96 | 80 $D / U$ in two jobs, and 80 $D / U$ once more without a break | 80 s | card of the [examples page](index.md), [examples/README.md](../../examples/README.md) |
 
 ## Run it
 
 From the repository root, after the
 [installation](../getting-started/installation.md). The script needs `h5py`,
-which is not installed with Lattiflow; the picture needs `matplotlib`, the
+which is not installed with LattiFlow; the picture needs `matplotlib`, the
 animation Pillow.
 
 ```bash

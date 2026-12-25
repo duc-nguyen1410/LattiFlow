@@ -1,4 +1,4 @@
-"""Off-screen volume rendering of 3D Lattiflow fields with VTK.
+"""Off-screen volume rendering of 3D LattiFlow fields with VTK.
 
 The whole field is drawn as a semi-transparent volume: values near the middle
 of the range are transparent, values towards either end become coloured and

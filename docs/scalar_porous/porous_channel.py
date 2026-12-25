@@ -121,7 +121,7 @@ def plot():
         r = [x for x in rows if x["case"] == "darcy" and x["collision"] == coll]
         Da = np.array([float(x["param"]) for x in r])
         ax[1].semilogx(Da, [float(x["lattiflow"]) for x in r], mk, color=col, mfc="none",
-                       label=f"Lattiflow {coll.upper()}, τ = {TAU}")
+                       label=f"LattiFlow {coll.upper()}, τ = {TAU}")
     dd = np.logspace(-5, 0, 100)
     R = np.sqrt(EPS / (dd * H**2)) * H / 2
     ax[1].semilogx(dd, 1 - np.tanh(R) / R, "-", color="#000000", label="Brinkman: 1 − tanh R / R")
@@ -138,7 +138,7 @@ def plot():
     gg = np.logspace(-6, np.log10(1.5e-3), 100)
     a, b = fe / np.sqrt(K), NU / K
     ex = (-b + np.sqrt(b * b + 4 * a * gg)) / (2 * a)
-    ax[2].loglog(u * np.sqrt(K) / NU, u / darcy, "o", color="#009E73", mfc="none", label="Lattiflow")
+    ax[2].loglog(u * np.sqrt(K) / NU, u / darcy, "o", color="#009E73", mfc="none", label="LattiFlow")
     ax[2].loglog(ex * np.sqrt(K) / NU, ex / (gg * K / NU), "-", color="#000000", label="Forchheimer (exact)")
     ax[2].axhline(1, color="grey", ls=":", label="Darcy")
     ax[2].set_xlabel("Re_K = u √K / ν")

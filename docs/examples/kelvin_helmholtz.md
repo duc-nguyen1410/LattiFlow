@@ -128,7 +128,7 @@ layer is stable without viscosity; it gives no growth rate.
 
 ## Result
 
-| Quantity | Grid | Lattiflow | Reference | Difference | Number from |
+| Quantity | Grid | LattiFlow | Reference | Difference | Number from |
 |---|---|---|---|---|---|
 | Default: growth rate of the first wave | 9 cells per unit length, 18 in the band | 0.0857 $U / d$ | none in the repository | | docstring of `examples/kelvin_helmholtz.py`, card of the [examples page](index.md) |
 | The same with `--cells 18` | 18 cells per unit length, 36 in the band | 0.0858 $U / d$ | the default grid | +0.1 % | card of the [examples page](index.md) |
@@ -153,7 +153,7 @@ Times measured for this case, with the file that states each.
 
 | Code | Hardware | Grid | Time simulated | Wall time | Number from |
 |---|---|---|---|---|---|
-| Lattiflow, `python examples/kelvin_helmholtz.py` | 8 CPU threads | 9 cells per unit length, 18 in the band | 100 $d / U$ | about 80 s | docstring of `examples/kelvin_helmholtz.py`, card of the [examples page](index.md) |
+| LattiFlow, `python examples/kelvin_helmholtz.py` | 8 CPU threads | 9 cells per unit length, 18 in the band | 100 $d / U$ | about 80 s | docstring of `examples/kelvin_helmholtz.py`, card of the [examples page](index.md) |
 
 ## Run it
 

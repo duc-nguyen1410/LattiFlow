@@ -1,4 +1,4 @@
-"""Lid-driven cavity at Re = 100 with Lattiflow, for the run-time table of
+"""Lid-driven cavity at Re = 100 with LattiFlow, for the run-time table of
 docs/examples/cavity.md: the calls of examples/cavity.py, with the time loop timed.
 
     python cavity_timing_lattiflow.py <cpu|gpu> <N> <csv file>

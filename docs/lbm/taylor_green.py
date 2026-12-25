@@ -135,7 +135,7 @@ def plot():
     for lat, mk, col in (("D2Q9", "o", OI["blue"]), ("D3Q19", "s", OI["vermillion"]), ("D3Q27", "^", OI["green"])):
         r = [x for x in nu if x["lattice"] == lat]
         a.plot([float(x["tau"]) for x in r], [float(x["nu_measured"]) for x in r], mk, mfc="none",
-               color=col, ms=7, mew=1.5, label=f"Lattiflow {lat}")
+               color=col, ms=7, mew=1.5, label=f"LattiFlow {lat}")
     a.set_xlabel(r"$\tau$")
     a.set_ylabel(r"measured $\nu$ (lattice units)")
     a.set_title("(a) viscosity from the decay rate")

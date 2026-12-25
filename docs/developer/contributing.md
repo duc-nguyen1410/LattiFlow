@@ -22,7 +22,7 @@ ctest --test-dir build/mpi -R mpi --output-on-failure
 ```
 
 **Continuous integration.** On every push to `development` and `main` and on every pull request to
-them, the workflow `.github/workflows/ci.yml` builds Lattiflow without a GPU (4 CPUs) and runs the
+them, the workflow `.github/workflows/ci.yml` builds LattiFlow without a GPU (4 CPUs) and runs the
 short C++ suites (`ctest -LE long`), the Python tests and, in a second job, the MPI tests on 1, 2
 and 4 ranks. A third job installs the package and runs the teaching notebooks.
 It takes about 25 minutes. It has no GPU job, because the runners have no GPU: the

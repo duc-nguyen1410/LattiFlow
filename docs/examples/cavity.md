@@ -68,7 +68,7 @@ that file. They were not compared with the paper again for this page.
 The script interpolates its velocity linearly to the 17 heights of the table
 and prints the largest difference.
 
-| Grid | Lattiflow | Reference | Largest difference | Number from |
+| Grid | LattiFlow | Reference | Largest difference | Number from |
 |---|---|---|---|---|
 | 64 × 64, the default | $u / U$ at the 17 heights | table for Re = 100 | 0.0054 $U$ | docstring of `examples/cavity.py`, card of the [examples page](index.md) |
 | 32 × 32 (`--cells 32`) | the same | the same | 0.0098 $U$ | comment in `python/tests/test_examples.py`, `test_cavity` |
@@ -84,7 +84,7 @@ Times measured for this case, with the file that states each.
 
 | Code | Hardware | Grid | Time simulated | Wall time | Number from |
 |---|---|---|---|---|---|
-| Lattiflow, `python examples/cavity.py` | 8 CPU threads of a workstation that ran other jobs | 64 × 64 | until steady | about 5 s | docstring of `examples/cavity.py`, card of the [examples page](index.md) |
+| LattiFlow, `python examples/cavity.py` | 8 CPU threads of a workstation that ran other jobs | 64 × 64 | until steady | about 5 s | docstring of `examples/cavity.py`, card of the [examples page](index.md) |
 
 ### Against Oceananigans on the same hardware
 
@@ -93,13 +93,13 @@ processor. Each run ends when the velocity on the vertical centre line changes b
 time unit, which both codes reach at t = 23. The time is that of the time loop alone, in double precision,
 without the start of the program and without compilation.
 
-| Grid | Lattiflow 0.3.1, GPU | Oceananigans 0.117.2, GPU | Lattiflow, 8 CPU threads | Oceananigans, 8 CPU threads |
+| Grid | LattiFlow 0.3.1, GPU | Oceananigans 0.117.2, GPU | LattiFlow, 8 CPU threads | Oceananigans, 8 CPU threads |
 |---|---|---|---|---|
 | 64 × 64 | 0.34 s | 4.49 s | 3.87 s | 8.88 s |
 | 128 × 128 | 0.74 s | 18.62 s | 25.88 s | 54.51 s |
 | 256 × 256 | 2.25 s | 92.27 s | not run | not run |
 
-The largest deviation from the reference profile is 0.0054, 0.0052 and 0.0050 for Lattiflow and 0.0038,
+The largest deviation from the reference profile is 0.0054, 0.0052 and 0.0050 for LattiFlow and 0.0038,
 0.0049 and 0.0050 for Oceananigans on the three grids. Oceananigans is a finite-volume code with an
 FFT pressure solver, used here with its defaults (second-order centred advection, third-order
 Runge-Kutta) and a time step limited by the viscous term. These grids are small for a GPU: the times
@@ -144,7 +144,7 @@ rows of the table left out:
 ```text
 lattiflow.Simulation(x=(0, 1), y=(0, 1) m, cells=(64, 64), Units(dx=0.015625 m, dt=0.00078125 s, rho0=1 kg/m^3, tau=0.596, lattice velocity=0.05 (Mach 0.0866), Re=100), device='cpu')
 stopped at t = 23.0 L / U (steady): the centre-line velocity changed by 9.2e-07 U in the last time unit
-     y      Ghia  Lattiflow
+     y      Ghia  LattiFlow
 0.0000   0.00000    0.00000
 0.0547  -0.03717   -0.03633
 ...

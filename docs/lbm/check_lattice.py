@@ -14,7 +14,7 @@
 
    are checked component by component for D2Q9, D3Q19 and D3Q27, together with
    the sixth-order identity, which no standard set satisfies.
-2. Lattiflow's own c_i and w_i are read back through the Python module: after
+2. LattiFlow's own c_i and w_i are read back through the Python module: after
    set_uniform(1, 0) every population equals w_i, and the difference of the
    equilibria at u = +e and u = -e is 6 w_i eps c_i exactly. They must equal the
    NumPy tables of lbm_numpy.py, in the same order.
@@ -73,7 +73,7 @@ def check_identities():
 
 def check_code():
     import lattiflow as lf
-    print("\nLattiflow's tables (read back through the Python module, CPU)")
+    print("\nLattiFlow's tables (read back through the Python module, CPU)")
     eps = 0.1
     for name, shape in (("D2Q9", (2, 2)), ("D3Q19", (2, 2, 2)), ("D3Q27", (2, 2, 2))):
         c, w = velocity_set(name)

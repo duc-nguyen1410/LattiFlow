@@ -106,7 +106,7 @@ else:
     fig, ax = plt.subplots(figsize=(12, 3.3), constrained_layout=True)
     w = viz.vorticity(u, units.dx)
     viz.plot_vorticity(u, units.dx, ax=ax, x=x, y=y, limit=np.nanpercentile(np.abs(w), 99))
-    ax.set_title(f"Lattiflow: vorticity behind a cylinder, Re = {args.re:g} "
+    ax.set_title(f"LattiFlow: vorticity behind a cylinder, Re = {args.re:g} "
                  f"({solver.lattice}, {solver.device}, {solver.precision})")
     ax.set_xlabel("x / D"), ax.set_ylabel("y / D")
     fig.savefig("cylinder.png", dpi=110)

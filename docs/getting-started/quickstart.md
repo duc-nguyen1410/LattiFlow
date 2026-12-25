@@ -197,7 +197,7 @@ Which one to use, and why: [docs/collision-guide.md](../collision-guide.md).
 - The package sets `OMP_PROC_BIND=spread` / `OMP_PLACES=threads` unless you set
   them yourself. For small grids on the CPU, use few threads
   (`lattiflow.initialize(num_threads=8)` or `LATTIFLOW_NUM_THREADS=8`).
-- At interpreter exit Lattiflow releases every solver and shuts the backend down
+- At interpreter exit LattiFlow releases every solver and shuts the backend down
   cleanly; it cannot be restarted in the same process afterwards.
 
 ### Probes and zero-copy GPU arrays

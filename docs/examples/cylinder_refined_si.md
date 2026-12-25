@@ -140,14 +140,14 @@ Times measured for this case, with the file that states each.
 
 | Code | Hardware | Grid | Time simulated | Wall time | Number from |
 |---|---|---|---|---|---|
-| Lattiflow, `python examples/cylinder_refined_si.py` | 8 CPU threads of a workstation that ran other jobs | 2 levels, 27 136 cells | 60 $D / U$ | about 20 s | docstring of `examples/cylinder_refined_si.py`, card of the [examples page](index.md) |
-| Lattiflow, the same grid, double precision | 8 CPU threads | 2 levels, 27 136 cells | 150 $D / U$ (30 000 steps of level 0) | 34.3 s (33.7 s in the solver) | [cylinder_refined_si_runs.txt](../user-guide/cylinder_refined_si_runs.txt), `refined10_L1_interpolated` |
-| Lattiflow, uniform, 20 cells per diameter | 8 CPU threads | 41 004 cells | 150 $D / U$ (60 000 steps) | 65.7 s (63.9 s in the solver) | the same file, `uniform20_interpolated` |
-| Lattiflow, three levels, double precision | 8 CPU threads | 3 levels, 44 032 cells | 150 $D / U$ (30 000 steps of level 0) | 88.8 s (88.0 s in the solver) | the same file, `refined10_L1L2_interpolated` |
-| Lattiflow, uniform, 40 cells per diameter | 8 CPU threads | 162 004 cells | 150 $D / U$ (120 000 steps) | 475.3 s (472.0 s in the solver) | the same file, `uniform40_interpolated` |
-| Lattiflow, two levels, staircase wall | GPU, RTX 2000 Ada | 2 levels, 27 136 cells | 150 $D / U$ | 8.9 s (6.1 s in the solver) | the same file, `refined10_L1_staircase` |
-| Lattiflow, three levels, staircase wall | GPU, RTX 2000 Ada | 3 levels, 44 032 cells | 150 $D / U$ | 17.0 s (14.6 s in the solver) | the same file, `refined10_L1L2_staircase` |
-| Lattiflow, uniform, 20 and 40 cells per diameter | GPU, RTX 2000 Ada | 41 004 and 162 004 cells | 150 $D / U$ | 6.7 s and 49.4 s (6.2 s and 45.0 s in the solver) | the same file, `uniform20_interpolated` and `uniform40_interpolated` |
+| LattiFlow, `python examples/cylinder_refined_si.py` | 8 CPU threads of a workstation that ran other jobs | 2 levels, 27 136 cells | 60 $D / U$ | about 20 s | docstring of `examples/cylinder_refined_si.py`, card of the [examples page](index.md) |
+| LattiFlow, the same grid, double precision | 8 CPU threads | 2 levels, 27 136 cells | 150 $D / U$ (30 000 steps of level 0) | 34.3 s (33.7 s in the solver) | [cylinder_refined_si_runs.txt](../user-guide/cylinder_refined_si_runs.txt), `refined10_L1_interpolated` |
+| LattiFlow, uniform, 20 cells per diameter | 8 CPU threads | 41 004 cells | 150 $D / U$ (60 000 steps) | 65.7 s (63.9 s in the solver) | the same file, `uniform20_interpolated` |
+| LattiFlow, three levels, double precision | 8 CPU threads | 3 levels, 44 032 cells | 150 $D / U$ (30 000 steps of level 0) | 88.8 s (88.0 s in the solver) | the same file, `refined10_L1L2_interpolated` |
+| LattiFlow, uniform, 40 cells per diameter | 8 CPU threads | 162 004 cells | 150 $D / U$ (120 000 steps) | 475.3 s (472.0 s in the solver) | the same file, `uniform40_interpolated` |
+| LattiFlow, two levels, staircase wall | GPU, RTX 2000 Ada | 2 levels, 27 136 cells | 150 $D / U$ | 8.9 s (6.1 s in the solver) | the same file, `refined10_L1_staircase` |
+| LattiFlow, three levels, staircase wall | GPU, RTX 2000 Ada | 3 levels, 44 032 cells | 150 $D / U$ | 17.0 s (14.6 s in the solver) | the same file, `refined10_L1L2_staircase` |
+| LattiFlow, uniform, 20 and 40 cells per diameter | GPU, RTX 2000 Ada | 41 004 and 162 004 cells | 150 $D / U$ | 6.7 s and 49.4 s (6.2 s and 45.0 s in the solver) | the same file, `uniform20_interpolated` and `uniform40_interpolated` |
 
 On the CPU the refined grids take about half and about a fifth of the time
 of the uniform grid that is as fine at the cylinder (computed here from the

@@ -102,7 +102,7 @@ and Chandrasekhar (1961) for this value, listed under
 
 ## Result
 
-| Quantity | Grid | Lattiflow | Linear theory | Difference | Number from |
+| Quantity | Grid | LattiFlow | Linear theory | Difference | Number from |
 |---|---|---|---|---|---|
 | growth rate at Ra = 1500, in $\kappa / H^2$ | 32 × 16, the default | −1.715 | −1.6370 | −0.078 | printed output in [ECS in brief](../workflows/ecs-usage.md) |
 | growth rate at Ra = 1900, in $\kappa / H^2$ | 32 × 16 | +1.354 | +1.4353 | −0.081 | the same |
@@ -136,8 +136,8 @@ Times measured for this case, with the file that states each.
 
 | Code | Hardware | Grid | Time simulated | Wall time | Number from |
 |---|---|---|---|---|---|
-| Lattiflow, `python examples/ecs_onset.py` | 8 CPU threads of a workstation that ran other jobs | 32 × 16 | none: Newton and Arnoldi at two Rayleigh numbers, with a flow map of 511 steps | about 3 s | docstring of `examples/ecs_onset.py`, card of the [examples page](index.md) |
-| Lattiflow, `python docs/ecs/onset_rbc.py` | a GPU (not named) | 32 × 16 and 64 × 32 | none: Newton and Arnoldi at five Rayleigh numbers on each grid, and the checks of the guide | about 1 min | docstring of `docs/ecs/onset_rbc.py` |
+| LattiFlow, `python examples/ecs_onset.py` | 8 CPU threads of a workstation that ran other jobs | 32 × 16 | none: Newton and Arnoldi at two Rayleigh numbers, with a flow map of 511 steps | about 3 s | docstring of `examples/ecs_onset.py`, card of the [examples page](index.md) |
+| LattiFlow, `python docs/ecs/onset_rbc.py` | a GPU (not named) | 32 × 16 and 64 × 32 | none: Newton and Arnoldi at five Rayleigh numbers on each grid, and the checks of the guide | about 1 min | docstring of `docs/ecs/onset_rbc.py` |
 
 The script integrates no flow in time: its work is the flow maps that Newton
 and Arnoldi call.

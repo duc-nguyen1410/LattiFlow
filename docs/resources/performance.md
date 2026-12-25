@@ -2,7 +2,7 @@
 
 GPU and performance guide (memory layout, bandwidth limit, transfers, profiling): [docs/gpu-guide.md](../gpu-guide.md).
 
-![Lattiflow speed, GPU vs CPU](../performance.png)
+![LattiFlow speed, GPU vs CPU](../performance.png)
 
 Measured with `lattiflow_run` (periodic shear wave, best of 3 runs) on an
 NVIDIA RTX 2000 Ada (16 GB) and an Intel i9-14900 (32 threads), WSL2. MLUPS =

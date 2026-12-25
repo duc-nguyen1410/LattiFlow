@@ -1,6 +1,6 @@
 # Feature catalogue (SF-0 audit)
 
-This file lists what Lattiflow can do today and what proof of correctness the
+This file lists what LattiFlow can do today and what proof of correctness the
 repository holds for each feature. It was written on 2026-12-14 from the
 `development` branch at commit `9265922`.
 
@@ -35,7 +35,7 @@ Kinds of evidence:
 - **script**: a committed script reproduces a number given in a guide or in the
   readme. No test asserts it.
 - **readme only**: a number is stated, but no test and no script was found.
-- **consistency**: one configuration of Lattiflow compared with another
+- **consistency**: one configuration of LattiFlow compared with another
   (CPU = GPU, MPI = one device, refined = uniform, finite differences,
   dot-product tests). These are listed in their own column. They are not
   counted as validation against an independent reference.
@@ -416,8 +416,8 @@ No test file imports `lattiflow.optimize` or `lattiflow.heat`.
 
 | Statement | Disagrees with |
 |---|---|
-| Resolved on 2026-12-15: `docs/mpi-guide.md` §5.2 said Lattiflow "has BGK, TRT and MRT only"; it now says "`enum class Collision` has BGK, TRT, MRT and HRR" | `enum class Collision { BGK, TRT, MRT, HRR }` (`include/lattiflow/lattiflow.hpp:79`); `src/mpi.cpp:415-416` rejects HRR |
-| `docs/adjoint-guide.md:889`: "Lattiflow has no scalar flux boundary" | `ScalarBC::Flux` and `Robin` exist (`include/lattiflow/lattiflow.hpp:142-149`) |
+| Resolved on 2026-12-15: `docs/mpi-guide.md` §5.2 said LattiFlow "has BGK, TRT and MRT only"; it now says "`enum class Collision` has BGK, TRT, MRT and HRR" | `enum class Collision { BGK, TRT, MRT, HRR }` (`include/lattiflow/lattiflow.hpp:79`); `src/mpi.cpp:415-416` rejects HRR |
+| `docs/adjoint-guide.md:889`: "LattiFlow has no scalar flux boundary" | `ScalarBC::Flux` and `Robin` exist (`include/lattiflow/lattiflow.hpp:142-149`) |
 | `docs/adjoint-guide.md:536-538`: shape sensitivities "still open" | `docs/adjoint-guide.md` §15 describes them |
 
 ### D.5 What this audit did not check

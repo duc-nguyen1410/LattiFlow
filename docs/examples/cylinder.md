@@ -86,7 +86,7 @@ of the wake at Re = 100 in a domain of 59 $D$ × 49 $D$ (row of
 
 ## Result
 
-| Quantity | Run | Lattiflow | Reference | Difference | Number from |
+| Quantity | Run | LattiFlow | Reference | Difference | Number from |
 |---|---|---|---|---|---|
 | Strouhal number, blockage 0.2 (the default) | 800 × 200 cells, 90 $D / U$ | 0.240 | 0.164 to 0.166, no walls | 45 % above 0.166 | caption in the [quick start](../getting-started/quickstart.md), [validation list](../resources/validation.md) |
 | Strouhal number, blockage 0.1 (`--height 10`) | grid not stated | 0.191 | the same | 15 % above | [validation list](../resources/validation.md) |
@@ -120,10 +120,10 @@ Times measured for this case, with the file that states each.
 
 | Code | Hardware | Grid | Time simulated | Wall time | Number from |
 |---|---|---|---|---|---|
-| Lattiflow, `python examples/cylinder.py` | 8 CPU threads of a workstation that ran other jobs | 800 × 200 | 90 $D / U$ | 4 min | card of the [examples page](index.md) |
-| Lattiflow, `examples/cylinder.py`, single precision | GPU, RTX 2000 Ada | 800 × 200 | 90 $D / U$ (72 000 steps) | 3.4 s, with 1 800 readings of the force | caption in the [quick start](../getting-started/quickstart.md) |
-| Lattiflow, the same set-up, double precision | GPU, RTX 2000 Ada | 800 × 200 | 150 $D / U$ (120 000 steps) | 49.4 s (45.0 s in the solver) | [cylinder_refined_si_runs.txt](../user-guide/cylinder_refined_si_runs.txt), `uniform40_interpolated` |
-| Lattiflow, the same set-up, double precision | 8 CPU threads | 800 × 200 | 150 $D / U$ (120 000 steps) | 475.3 s (472.0 s in the solver) | the same file, second group |
+| LattiFlow, `python examples/cylinder.py` | 8 CPU threads of a workstation that ran other jobs | 800 × 200 | 90 $D / U$ | 4 min | card of the [examples page](index.md) |
+| LattiFlow, `examples/cylinder.py`, single precision | GPU, RTX 2000 Ada | 800 × 200 | 90 $D / U$ (72 000 steps) | 3.4 s, with 1 800 readings of the force | caption in the [quick start](../getting-started/quickstart.md) |
+| LattiFlow, the same set-up, double precision | GPU, RTX 2000 Ada | 800 × 200 | 150 $D / U$ (120 000 steps) | 49.4 s (45.0 s in the solver) | [cylinder_refined_si_runs.txt](../user-guide/cylinder_refined_si_runs.txt), `uniform40_interpolated` |
+| LattiFlow, the same set-up, double precision | 8 CPU threads | 800 × 200 | 150 $D / U$ (120 000 steps) | 475.3 s (472.0 s in the solver) | the same file, second group |
 
 ## Run it
 

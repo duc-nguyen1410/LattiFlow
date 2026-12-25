@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Compile docs/lbm/lbm_example.cpp against an existing Lattiflow
+# Compile docs/lbm/lbm_example.cpp against an existing LattiFlow
 # build (made by scripts/build.sh), reusing that build's link line.
 #
 #   bash docs/lbm/build_cpp.sh                  # build dir: build/release

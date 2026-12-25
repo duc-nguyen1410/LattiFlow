@@ -1,4 +1,4 @@
-# Builds Lattiflow without a GPU (Kokkos with OpenMP) and runs the short tests:
+# Builds LattiFlow without a GPU (Kokkos with OpenMP) and runs the short tests:
 # the C++ suites without the label "long" (ctest -LE long) and the Python tests.
 # A second job builds with MPI and runs the MPI tests. A third one installs the package with pip and
 # runs the teaching notebooks: it fails if a check cell finds a wrong result.

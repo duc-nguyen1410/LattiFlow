@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Compile docs/collision/collision_example.cpp against an existing Lattiflow
+# Compile docs/collision/collision_example.cpp against an existing LattiFlow
 # build (made by scripts/build.sh), reusing that build's link line.
 #
 #   bash docs/collision/build_cpp.sh                  # build dir: build/release

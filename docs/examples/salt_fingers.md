@@ -140,7 +140,7 @@ onset, where linear theory gives no value for the fluxes.
 
 ## Result
 
-| Case | Grid | Lattiflow | Reference | Difference | Number from |
+| Case | Grid | LattiFlow | Reference | Difference | Number from |
 |---|---|---|---|---|---|
 | Default: $Nu$, $Sh$ and $\gamma$, means over the second half of the run | 256 × 64 | 1.15, 2.53 and 0.79 | none in the repository; $\gamma < 1$ holds | | docstring of `examples/salt_fingers.py` |
 | The short run of the test (`--cells 32 --length 2 --time 80`): $Nu$, $Sh$ and $\gamma$ | 64 × 32 | 1.001, 1.006 and 0.829 | none; the test asks for $Sh > Nu > 1$ and $0 < \gamma < 1$ | | comment in `python/tests/test_examples.py`, `test_salt_fingers` |
@@ -162,9 +162,9 @@ Times measured for this case, with the file that states each.
 
 | Code | Hardware | Grid | Time simulated | Wall time | Number from |
 |---|---|---|---|---|---|
-| Lattiflow, `python examples/salt_fingers.py` | 8 CPU threads | 256 × 64 | 145 free-fall times | about 40 s | docstring of `examples/salt_fingers.py`, card of the [examples page](index.md) |
-| Lattiflow, `python examples/salt_fingers.py --cells 128` | a CPU (threads not stated) | 512 × 128 | 145 free-fall times | about 6 min | docstring of `examples/salt_fingers.py` |
-| Lattiflow, an earlier version of the script with `--cells 128`, single precision | a GPU (not named) | 512 × 128 | 150 000 steps | 9 to 13 s: one range for this run and the Rayleigh–Bénard run | caption in [scalars and buoyancy](../user-guide/scalars.md) |
+| LattiFlow, `python examples/salt_fingers.py` | 8 CPU threads | 256 × 64 | 145 free-fall times | about 40 s | docstring of `examples/salt_fingers.py`, card of the [examples page](index.md) |
+| LattiFlow, `python examples/salt_fingers.py --cells 128` | a CPU (threads not stated) | 512 × 128 | 145 free-fall times | about 6 min | docstring of `examples/salt_fingers.py` |
+| LattiFlow, an earlier version of the script with `--cells 128`, single precision | a GPU (not named) | 512 × 128 | 150 000 steps | 9 to 13 s: one range for this run and the Rayleigh–Bénard run | caption in [scalars and buoyancy](../user-guide/scalars.md) |
 
 ## Run it
 

@@ -3,7 +3,7 @@
 The files and folders of the repository:
 
 ```
-Lattiflow/
+LattiFlow/
 ├── include/lattiflow/lattiflow.hpp   public API (plain C++, no Kokkos needed)
 ├── include/lattiflow/vtk.hpp         VTK output: write_vtk(), VtkSeries
 ├── include/lattiflow/refined.hpp     block-refined solver API (RefinedSolver)

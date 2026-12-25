@@ -105,7 +105,7 @@ page.
 Energy left at $t = 20$ over the energy at the start, or where the run
 stopped:
 
-| Model | Grid | Lattiflow, this script | The same case in the collision guide | Number from |
+| Model | Grid | LattiFlow, this script | The same case in the collision guide | Number from |
 |---|---|---|---|---|
 | `bgk` | 48³, the default | stopped at $t = 6.3$: the energy rose above the start | | [examples/README.md](../../examples/README.md); a run of the default command made for this page |
 | `mrt` | 48³ | 0.221 | | card of the [examples page](index.md); the run for this page printed 0.2212 |
@@ -151,7 +151,7 @@ Times measured for this case, with the file that states each.
 
 | Code | Hardware | Grid | Time simulated | Wall time | Number from |
 |---|---|---|---|---|---|
-| Lattiflow, `python examples/taylor_green_turbulence.py`, four models | 8 CPU threads of a workstation that ran other jobs | 48³ | 20 $L / (2 \pi U)$ for three models, 6.3 for `bgk` | 25 s | card of the [examples page](index.md), [examples/README.md](../../examples/README.md) |
+| LattiFlow, `python examples/taylor_green_turbulence.py`, four models | 8 CPU threads of a workstation that ran other jobs | 48³ | 20 $L / (2 \pi U)$ for three models, 6.3 for `bgk` | 25 s | card of the [examples page](index.md), [examples/README.md](../../examples/README.md) |
 
 The collision guide gives the time of its seven runs with 64³ cells
 (2037 steps each) only as "minutes on a GPU".
@@ -185,7 +185,7 @@ python examples/taylor_green_turbulence.py --cells 64 --device gpu --gif taylor_
 The script prints the Reynolds number and the grid, then for each model its
 name and a progress line about every two seconds, and at the end how each run
 ended. `Simulation` warns that the relaxation time is closer to 1/2 than 0.51,
-and that the Smagorinsky model is experimental in Lattiflow. These are the
+and that the Smagorinsky model is experimental in LattiFlow. These are the
 lines of the default command in a run on a CPU made for this page, without
 the progress lines and the warnings:
 

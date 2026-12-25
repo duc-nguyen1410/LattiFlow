@@ -21,7 +21,7 @@ fig, ax = plt.subplots(1, 3, figsize=(12, 3.6), constrained_layout=True)
 for re_, label, c, m in CASES:
     r = [x for x in rows if x["re"] == re_]
     u = np.array([float(x["ustar"]) for x in r])
-    ax[0].plot(u, [float(x["A_over_D"]) for x in r], m + "-", color=c, mfc="none", label="Lattiflow, " + label)
+    ax[0].plot(u, [float(x["A_over_D"]) for x in r], m + "-", color=c, mfc="none", label="LattiFlow, " + label)
     lit = [(float(x["ustar"]), float(x["lit_A_over_D"])) for x in r if x["lit_A_over_D"]]
     if lit:
         ax[0].plot(*zip(*lit), m, color=c, ms=7, alpha=0.6, label="literature, " + label)

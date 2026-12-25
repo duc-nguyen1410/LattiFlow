@@ -1,10 +1,10 @@
-"""Check that Lattiflow's collision equals the formulas of docs/collision-guide.md.
+"""Check that LattiFlow's collision equals the formulas of docs/collision-guide.md.
 
     python docs/collision/check_operator.py
 
 A uniform periodic grid (every cell holds the same populations) makes one
 step a pure collision: streaming brings back the same values. Random
-populations near equilibrium and a body force go through one Lattiflow step
+populations near equilibrium and a body force go through one LattiFlow step
 (CPU, double) and through an independent NumPy implementation:
 
   BGK : f* = f - w (f - feq) + (1 - w/2) F

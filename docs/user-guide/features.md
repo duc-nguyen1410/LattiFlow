@@ -1,6 +1,6 @@
 # Features at a glance
 
-What Lattiflow does, in one page. Each line links to the guide that derives
+What LattiFlow does, in one page. Each line links to the guide that derives
 the method and validates it.
 
 ## Highlights
@@ -12,10 +12,10 @@ the method and validates it.
   from a spectral-element code.
 - **As fast as the hardware allows.** Single-precision GPU runs reach 97–98 % of
   the memory-bandwidth limit on large grids ([GPU guide](../gpu-guide.md)).
-- **One code for laptop and cluster.** The same source runs on CPUs (OpenMP)
-  and GPUs (CUDA) through Kokkos, and on several ranks with MPI.
+- **One code for CPU and GPU.** The same source runs on CPUs (OpenMP)
+  and GPUs (CUDA) through Kokkos. MPI is paused ([MPI guide](../mpi-guide.md)).
 - **Reproducible.** CPU and GPU give bit-identical populations on the tested
-  cases; MPI runs match one device bit for bit, and the refined solver matches
+  cases, and the refined solver matches
   the uniform one bit for bit when nothing is refined.
 - **Gradients and optimization.** A discrete adjoint of the solver gives
   gradients of drag, pressure drop, dissipation or flow rate with respect to

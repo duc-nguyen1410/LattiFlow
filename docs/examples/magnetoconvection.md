@@ -145,7 +145,7 @@ table.
 
 ## Result
 
-| Case | Grid | Lattiflow | Reference | Difference | Number from |
+| Case | Grid | LattiFlow | Reference | Difference | Number from |
 |---|---|---|---|---|---|
 | Default: growth rate of the rolls, per free-fall time | 224 × 64 | 0.0720 | 0.0849, exact | −15 % | card of the [examples page](index.md), `examples/README.md` |
 | The same with `--cells 96` | 336 × 96 | 0.0798 | 0.0849, exact | −6.0 % | the same |
@@ -189,7 +189,7 @@ Times measured for this case, with the file that states each.
 
 | Code | Hardware | Grid | Time simulated | Wall time | Number from |
 |---|---|---|---|---|---|
-| Lattiflow, `python examples/magnetoconvection.py` | 8 CPU threads of a workstation that ran other jobs | 224 × 64 | 600 free-fall times | 65 s | card of the [examples page](index.md), `examples/README.md` |
+| LattiFlow, `python examples/magnetoconvection.py` | 8 CPU threads of a workstation that ran other jobs | 224 × 64 | 600 free-fall times | 65 s | card of the [examples page](index.md), `examples/README.md` |
 
 ## Run it
 
