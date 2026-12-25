@@ -143,7 +143,7 @@ All values are in lattice units.
   | steady convection rolls, 128 cells across | 1.47 | 0.0065 | Nu: 0.07 % |
   | the same | 1.15 | 0.0029 | Nu: 0.03 % |
   | salt fingers at a diffusivity ratio of 0.01, 64 cells across | 2 | 0.0050 | Sh: 15 % |
-  | the same, 128 cells across | 2 | 0.0012 | Sh: 4.5 % |
+  | the same, 128 cells across | 2 | 0.0013 | Sh: 4.5 % |
 
   The salt fingers respond so strongly because the flow returns to its cycle
   very slowly.
