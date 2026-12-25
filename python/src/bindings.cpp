@@ -245,7 +245,8 @@ lattiflow::Boundary make_boundary(const std::string& kind, std::array<double, 3>
                                   double density, const std::vector<std::string>& scalar_bc,
                                   const std::vector<double>& scalar, double slip_length = 0.0,
                                   double amplitude = 1.0,
-                                  const std::vector<double>& transfer = {}) {
+                                  const std::vector<double>& transfer = {},
+                                  std::array<double, 3> stress = {}) {
   if (scalar_bc.size() > std::size_t(lattiflow::kMaxScalars))
     throw std::invalid_argument("at most " + std::to_string(lattiflow::kMaxScalars) +
                                 " scalar boundary entries");
@@ -262,6 +263,7 @@ lattiflow::Boundary make_boundary(const std::string& kind, std::array<double, 3>
   }
   b.slip_length = slip_length;
   b.amplitude = amplitude;
+  b.stress = stress;
   return b;
 }
 
@@ -483,9 +485,10 @@ NB_MODULE(_core, m) {
            [](PySolver& p, const std::string& kind, std::array<double, 3> velocity,
               double density, const std::vector<std::string>& scalar_bc,
               const std::vector<double>& scalar, double slip_length, double amplitude,
-              const std::vector<double>& transfer) {
+              const std::vector<double>& transfer, std::array<double, 3> stress) {
              return int(p.s().add_boundary(make_boundary(kind, velocity, density, scalar_bc,
-                                                         scalar, slip_length, amplitude, transfer)));
+                                                         scalar, slip_length, amplitude, transfer,
+                                                         stress)));
            })
       .def("set_boundary_profile",
            [](PySolver& p, int id, const FlatIn<double>& u) {
@@ -563,11 +566,11 @@ NB_MODULE(_core, m) {
            [](PySolver& p, int id, const std::string& kind, std::array<double, 3> velocity,
               double density, const std::vector<std::string>& scalar_bc,
               const std::vector<double>& scalar, double slip_length, double amplitude,
-              const std::vector<double>& transfer) {
+              const std::vector<double>& transfer, std::array<double, 3> stress) {
              if (id < 1 || id > 255) throw std::invalid_argument("boundary id must be 1..255");
              p.s().update_boundary(lattiflow::CellId(id),
                                    make_boundary(kind, velocity, density, scalar_bc, scalar,
-                                                 slip_length, amplitude, transfer));
+                                                 slip_length, amplitude, transfer, stress));
            })
       // scalars and buoyancy
       .def("add_scalar", [](PySolver& p, double d) { return p.s().add_scalar(d); })
@@ -614,6 +617,10 @@ NB_MODULE(_core, m) {
              }
              p.s().set_sponge(sp);
            })
+      .def("set_rotation_profile",  // empty array: none
+           [](PySolver& p, const FlatIn<double>& f) { p.s().set_rotation_profile(to_vector(f)); },
+           "Coriolis parameter per plane of the z axis, 3 nz values (f_x, f_y, f_z of plane 0, of "
+           "plane 1, ...), per time step; an empty array removes it. 3D only.")
       .def("set_gravity",
            [](PySolver& p, double gx, double gy, double gz) { p.s().set_gravity(gx, gy, gz); })
       .def("set_buoyancy", [](PySolver& p, int s, double expansion, double reference) {

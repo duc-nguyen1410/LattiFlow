@@ -9,13 +9,15 @@
 
 #include <Kokkos_Core.hpp>
 
+#include "lattiflow/detail/stencils.hpp"
+
 namespace lattiflow::detail {
 
 // Every constant is cast to Real so single precision never touches FP64 units.
 template <class S, class Real>
 KOKKOS_FORCEINLINE_FUNCTION Real feq(int i, Real rho, Real ux, Real uy, Real uz,
                                      Real inv_eps = Real(1)) {
-  const Real cu = Real(S::cx(i)) * ux + Real(S::cy(i)) * uy + Real(S::cz(i)) * uz;
+  const Real cu = c_dot<S>(i, ux, uy, uz);
   const Real usq = ux * ux + uy * uy + uz * uz;
   return Real(S::w(i)) * rho *
          (Real(1) + Real(3) * cu + inv_eps * (Real(4.5) * cu * cu - Real(1.5) * usq));

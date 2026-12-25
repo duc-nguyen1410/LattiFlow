@@ -108,6 +108,44 @@ def test_profile_array_equals_callable():
     assert np.array_equal(a.velocity(), b.velocity())
 
 
+def test_profile_as_a_function_in_3d():
+    def inlet(x, y, z):
+        return 0.004 * z, 0 * z, 0.001 * y
+
+    u = []
+    for profile in (np.stack(inlet(*(np.indices((12, 8, 10)) + 0.5))), inlet):
+        s = lattiflow.Solver((12, 8, 10), device="cpu")
+        ids = np.full(s.shape, s.add_boundary("wall"), np.uint8)
+        ids[:, 1:-1, 1:-1] = 0
+        ids[0, 1:-1, 1:-1] = s.add_boundary("velocity", velocity=profile)
+        ids[-1, 1:-1, 1:-1] = s.add_boundary("pressure")
+        s.geometry = ids
+        s.run(50)
+        u.append(s.velocity())
+    assert np.abs(u[0]).max() > 0.01
+    np.testing.assert_array_equal(u[0], u[1])
+
+
+def test_two_inlets_from_one_array():
+    # the array is filled again for the second inlet, before the geometry is set
+    u = []
+    for same in (False, True):
+        s = lattiflow.Solver((24, 12), device="cpu")
+        work = np.zeros((2,) + s.shape)
+        work[0] = 0.03
+        first = s.add_boundary("velocity", velocity=work)
+        if not same:
+            work = np.zeros((2,) + s.shape)
+        work[0] = 0.01
+        second = s.add_boundary("velocity", velocity=work)
+        ids = np.zeros(s.shape, np.uint8)
+        ids[0, :6], ids[0, 6:], ids[-1] = first, second, s.add_boundary("pressure")
+        s.geometry = ids
+        s.run(50)
+        u.append(s.velocity())
+    np.testing.assert_array_equal(u[0], u[1])
+
+
 def test_time_varying_amplitude():
     T, H = 1000, 16
     amp = lambda t: 1 + 0.5 * np.sin(2 * np.pi * t / T)  # noqa: E731

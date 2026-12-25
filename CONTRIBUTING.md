@@ -55,7 +55,7 @@ need a GPU are skipped in a CPU-only build, and pytest lists them.
 The C++ suites are the files `tests/test_*.cpp`, listed in `CMakeLists.txt`;
 the Python tests are in `python/tests/`. The suites labelled `long` are
 `refined`, `refined_3d`, `refined_ibm`, `refined_curved`, `geometry` and `ibm`. Continuous
-integration runs the short set, the Python tests and the MPI tests on CPUs; it
+integration runs the short set and the Python tests on CPUs; it
 has no GPU. A change to the C++ kernels must therefore also be tested with the
 GPU build when a GPU is available. If you have none, say so in the pull request.
 The MPI build and what continuous integration covers are described in

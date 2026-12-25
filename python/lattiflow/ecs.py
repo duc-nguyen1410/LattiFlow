@@ -671,7 +671,7 @@ def hookstep(H, beta, k, radius):
     w0 = _np.zeros(k)
     w0[0] = 1e-3
     r = scipy.optimize.minimize(fun, w0, method="SLSQP", jac=jac, constraints=(constraint,),
-                                options={"ftol": 1e-34, "maxiter": 100000000})
+                                options={"ftol": 1e-34, "maxiter": 1000})  # more: no end if F is singular
     return r.x, r.fun
 
 
@@ -710,14 +710,32 @@ def trust_region_step(Q, H, k, beta, w, res_sq, radius, b_norm, evaluate,
     """Take dx = sum_j w_j Q[j] (j < k), halving the radius until the true residual falls,
     then pick the next radius from ratio = actual / predicted reduction:
     double if ratio > 0.75 on the boundary, halve if ratio < 0.25.
-    evaluate(dx) -> (residual norm, payload). Returns (dx, error, radius, payload)."""
+    evaluate(dx) -> (residual norm, payload). Returns (dx, error, radius, payload).
+    If no radius lowers the residual by 1 %, the trial with the smallest residual is
+    taken, and dx = 0 if none lowers it at all. The halving stops when a shorter step is
+    no better than one that lowers it, when the linear model promises less than 0.1 %, or
+    at radius_min. A residual that is not a number (the time stepping failed from the
+    trial state) counts as a failed step."""
     xp = _xp(Q)
-    dx = Q[:k].T @ xp.asarray(w)
-    test, payload = evaluate(dx)
-    while test > 0.99 * b_norm and radius > radius_min:
-        radius *= 0.5
-        w, res_sq = hookstep(H, beta, k, radius)
+
+    def trial(w, res_sq, radius):
         dx = Q[:k].T @ xp.asarray(w)
+        return (*evaluate(dx), dx, w, res_sq, radius)
+    best = new = trial(w, res_sq, radius)
+    while not new[0] <= 0.99 * b_norm and radius > radius_min:
+        radius = 0.5 * min(radius, float(_np.linalg.norm(new[3])))  # shorter than the last step
+        w, res_sq = hookstep(H, beta, k, radius)
+        if _np.sqrt(max(res_sq, 0.0)) > 0.999 * b_norm:  # the linear model promises less than 0.1 %
+            break
+        new = trial(w, res_sq, radius)
+        if best[0] < b_norm and not new[0] < best[0]:
+            break
+        if not best[0] <= new[0]:
+            best = new
+    del new
+    test, payload, dx, w, res_sq, radius = best
+    if not test < b_norm:
+        dx = 0 * dx
         test, payload = evaluate(dx)
     predicted = b_norm - _np.sqrt(max(res_sq, 0.0))
     ratio = (b_norm - test) / predicted if predicted > 0 else 0.0
@@ -745,7 +763,7 @@ class NewtonResult:
 
 
 def newton(fmap, x0, steps, tol=1e-8, max_iter=20, krylov_dim=50, krylov_dim_min=20,
-           gmres_min_error=1e-20, trust_radius=1.0, trust_radius_min=1e-4,
+           gmres_min_error=1e-20, trust_radius=1.0, trust_radius_min=None,
            trust_radius_max=None, eps=1e-7, search_period=False, search_shift=None,
            shift=0.0, symmetry=None):
     """Equilibrium x = F^steps(x) by Newton-GMRES with hookstep, from x0.
@@ -763,13 +781,20 @@ def newton(fmap, x0, steps, tol=1e-8, max_iter=20, krylov_dim=50, krylov_dim_min
 
     symmetry: R (state -> state, R R = I, commuting with the flow map), e.g.
     ``lambda v: fmap.reflect(v, 0)``: x0, residuals and Krylov vectors are
-    projected by v -> (v + R v) / 2, so the search stays in R x = x."""
+    projected by v -> (v + R v) / 2, so the search stays in R x = x.
+
+    trust_radius_min: the smallest step that is tried; None (default) is
+    1e-10 ||x0||, at most 1e-4. Steps for which the linear model promises less
+    than 0.1 % are not tried either. A step that raises the residual is never
+    taken: Newton stops if none lowers it."""
     trust_radius_max = trust_radius if trust_radius_max is None else trust_radius_max
     xp = getattr(fmap, "xp", _np)
     sym = (lambda v: v) if symmetry is None else (lambda v: (v + symmetry(v)) / 2)
     project = lambda v: sym(fmap.project(v))
     x = sym(xp.array(_host(x0), dtype=float))
     n = x.size
+    if trust_radius_min is None:
+        trust_radius_min = min(1e-10 * float(xp.linalg.norm(x)), 1e-4)
     c = float(xp.linalg.norm(fmap.time_derivative(x))) if search_period else 1.0
     c_s = float(xp.linalg.norm(fmap.shift_derivative(x, search_shift))) if search_shift is not None else 1.0
     extra = ([c * float(steps)] if search_period else []) + ([c_s * shift] if search_shift is not None else [])
@@ -834,8 +859,11 @@ def newton(fmap, x0, steps, tol=1e-8, max_iter=20, krylov_dim=50, krylov_dim_min
         dz, error, trust_radius, (b, (fx, dfdT)) = trust_region_step(
             Q, H, k, beta, w, res_sq, trust_radius, norm_b, trial,
             trust_radius_min, trust_radius_max)
-        z = z_base + dz
         del Q  # free this basis before the next one is built
+        if not float(xp.linalg.norm(dz)) > 0:
+            logger.info(f"Newton {i}: no step lowers the residual {norm_b:.5e}, stopped")
+            break
+        z = z_base + dz
         norm_b = float(xp.linalg.norm(b))
         history.append(norm_b)
         _, T, a = unpack(z)
@@ -1056,7 +1084,9 @@ def continuation(fmap, set_param, x0, mu0, dmu, steps, n_points=20, mu_end=None,
     ds^2 = (|dx| / |x|)^2 + (dmu / max(|mu|, mu_ref))^2 (+ the searched period
     and shift, as DECS: (dT / T)^2, (da / max(|a|, 1))^2), ds is adjusted until
     the predicted residual lies in [guess_error_min, guess_error_max], and
-    Newton corrects at fixed mu. Stops after n_points or once mu passes mu_end.
+    Newton corrects at fixed mu. If Newton fails, ds is halved (and not enlarged
+    again before a point converges); the branch ends when it fails at ds_min.
+    Stops after n_points or once mu passes mu_end.
 
     search_period, search_shift, shift, symmetry: as in newton(); steps and
     shift are the period and shift guesses at mu0. The searched period and
@@ -1124,6 +1154,7 @@ def continuation(fmap, set_param, x0, mu0, dmu, steps, n_points=20, mu_end=None,
 
     ds = min(scaled(branch[-2], branch[-1]), ds_max)
     target = _np.sqrt(guess_error_min * guess_error_max)
+    failed = False  # Newton failed at the last step: the halved ds is not enlarged again
     while len(branch) < n_points:
         a_, b_ = branch[-2], branch[-1]
         if mu_end is not None and (b_.mu - mu_end) * (a_.mu - mu_end) <= 0:
@@ -1140,12 +1171,13 @@ def continuation(fmap, set_param, x0, mu0, dmu, steps, n_points=20, mu_end=None,
             if guess_error_min <= err <= guess_error_max:
                 break
             if err < guess_error_min:
-                if _np.isclose(ds, ds_max):
+                if failed or _np.isclose(ds, ds_max):
                     break
                 ds = min(ds * 1.15, ds_max)
             else:
                 ds = max(ds * (target / err) ** (1 / 3), ds_min)
         p = solve(x_p, mu_p, T_p, s_p)
+        failed = p is None
         if p is not None:
             branch.append(p)
         elif ds <= ds_min:

@@ -1,10 +1,11 @@
 # Builds LattiFlow without a GPU (Kokkos with OpenMP) and runs the short tests:
 # the C++ suites without the label "long" (ctest -LE long) and the Python tests.
-# A second job builds with MPI and runs the MPI tests. A third one installs the package with pip and
+# A second job builds with MPI and runs the MPI tests. MPI is paused (docs/mpi-guide.md): this job runs only
+# when the workflow is started by hand. A third one installs the package with pip and
 # runs the teaching notebooks: it fails if a check cell finds a wrong result.
 # Not covered: the GPU (the runners have none), the six long C++ suites, the examples, single
 # precision and block sizes 32 and 64 (the release workflow builds and tests those).
-# The first job uses an installed Kokkos, kept in the cache; the second one builds Kokkos
+# The first job uses an installed Kokkos, kept in the cache; the other two build Kokkos
 # inside the build, so both ways of finding Kokkos are checked.
 # The runner has 4 CPUs. No program may start more OpenMP threads than that:
 # with more threads than CPUs it runs several times slower.
@@ -81,6 +82,7 @@ jobs:
   # Kokkos is downloaded and built inside this build (LATTIFLOW_FETCH_KOKKOS), and only
   # the MPI test program is built. The tests use 1, 2 and 4 ranks with 2 threads each.
   mpi:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

@@ -449,6 +449,7 @@ catches the error can go on:
 | `write_vtk` with `VtkOptions::extra` non-empty | (from `derived`) | the extra fields are `derived()` |
 | `add_boundary`, `update_boundary` with `BoundaryType::Outflow` (convective outflow) | "not available ... yet" | its ghost populations live in the boundary cells and are not exchanged |
 | `make_solver()` with `Collision::HRR` on more than one rank | "not available ... yet" | the HRR strain stencil reaches two cells next to walls; the slabs have one ghost plane |
+| `set_rotation_profile` (a rotation vector per plane of the z axis: Stokes drift, sponge layer together with a rotation) | "needs the regular Solver on one device (not with MPI)" | not ported |
 
 `has_phase_field()` returns false and `averaging_samples()` returns 0.
 `make_solver()` itself throws `std::invalid_argument` when

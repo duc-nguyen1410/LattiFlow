@@ -25,6 +25,68 @@ All notable changes to LattiFlow are listed here. The format follows
   shorter menu bar. The readme is new: one line of Python per term of the equations, and a first
   script that can be copied.
 
+## 0.3.2 (2026-12-24)
+
+### Added
+
+- Stokes drift of surface waves on a flat surface (Craik-Leibovich equations), on the uniform
+  grid in 3D: `Simulation.set_stokes_drift(profile)` takes the steady drift `(u_s, v_s)` as a
+  function of the height z. The velocity that is solved and returned is the Lagrangian mean
+  u = u_E + u_s; `Simulation.stokes_drift()` returns the drift on the grid, so the Eulerian
+  mean is `velocity() - stokes_drift()`. The vortex force is the Coriolis force of the vector
+  (dv_s/dz, -du_s/dz, 0), solved together with the velocity (it does no work), and adds to
+  `set_rotation`; the viscous term -nu d²u_s/dz² keeps the viscosity on the Eulerian mean.
+  A wall of the vertical axis has no slip for u_E, a free-slip face is stress-free for u_E.
+  Guide: [source-sponge-guide §8](docs/source-sponge-guide.md#8-wind-and-waves-on-a-flat-surface),
+  example: [examples/stokes_ekman.py](examples/stokes_ekman.py). Not with refined grids,
+  `set_drag`, bodies, porous zones, a phase field, the adjoint or MPI: these raise an error.
+- A sponge layer together with a rotation, on the uniform grid in 3D: `set_sponge` can be
+  combined with `set_rotation` and with `set_stokes_drift`, in either order of the calls (it
+  raised `NotImplementedError` before). The force is -rate (u - target) - f x u, solved
+  together with the velocity; the target belongs to the sponge alone. With a Stokes drift the
+  sponge relaxes the Eulerian mean, like the walls: the flow is pulled towards
+  `velocity + u_s(z)`. Not with `set_drag`, in 2D or on refined grids.
+- Wind stress on a free-slip face: `Simulation.set_boundary(face, "free_slip", stress=...)`,
+  the force of the wind on the fluid per area (Pa), steady and uniform, in 2D and 3D. The face
+  adds it to the populations that it reflects, so a linear shear flow is exact in every cell,
+  for every viscosity (MRT: a relative error of about 1e-6 at a lattice speed of 0.01). In lattice
+  units `Solver.add_boundary("free_slip", stress=...)`, in C++ `Boundary::stress`. Not on refined grids.
+- `Solver.set_rotation(f)` also takes an array of shape `(nz, 3)` in 3D: one Coriolis vector
+  per plane of the z axis (C++: `Solver::set_rotation_profile`). With the same vector in every
+  plane the result equals that of one vector to round-off. These runs have kernels of their own.
+
+### Changed
+
+- `weno5` scalars on a regular grid with walls are much faster on a GPU: the rules for walls run only
+  for the cells beside a boundary, and the sum of the mass through the other cell faces has a
+  shorter form. A run of Langmuir turbulence on 128 x 128 x 64 cells takes 109 s on an NVIDIA
+  A30, from 935 s, and the results are the same bit for bit (known issue 29).
+- The flow step does less arithmetic on GPUs (products with the zeros of the lattice velocities,
+  and the MRT correction in TRT runs, are left out). On an NVIDIA RTX 2000 Ada in double precision,
+  D3Q19 goes from 134 to 168 million cell updates per second with TRT and from 99 to 122 with MRT.
+  The results agree to round-off, on the CPU too.
+- Speed of D3Q19 on the CPU against 0.3.1 (16³ cells, one thread): periodic runs in double precision take 2 to
+  12 % less time per step. Runs with walls can take up to 6 % more (known issue 34).
+- MPI is paused: the code stays, but LattiFlow is now built and tested with OpenMP and CUDA only. The last
+  version tested with MPI is 0.3.1. Contributors who need runs on many nodes are welcome to continue it
+  ([MPI guide](docs/mpi-guide.md)).
+
+### Fixed
+
+- `ecs.newton` could stall above the tolerance, or end with a larger residual than it had reached.
+  The smallest step, `trust_radius_min`, was 1e-4 whatever the size of the state. A step of that size
+  was taken even if it raised the residual, and a step to a value that is not a number at any size.
+  The default now follows the size of the state (`1e-10 ||x0||`, at most 1e-4), a step is taken only
+  if it lowers the residual, and Newton stops if none does. The solver of the limited step ends after
+  1000 iterations; with a singular Jacobian it did not end.
+- `ecs.continuation` could repeat the same failing step without end. After a failed Newton solve
+  the step was halved, then enlarged again to its old size when the residual of the prediction was
+  below `guess_error_min`. A halved step is now kept until a point converges, so the branch ends at
+  `ds_min`.
+- Inlet profiles on a uniform grid: a velocity profile given as a function raised a `TypeError` in 3D. A
+  profile given as an array was not copied, so an array filled again for a second inlet before the
+  geometry was set changed the first inlet too.
+
 ## 0.3.1 (2026-12-22)
 
 ### Added

@@ -10,8 +10,17 @@ template <class Exec>
 using SolverT = KokkosSolver<@LF_LATTICE@, Exec, Real>;
 
 #define LF_STREAM_COLLIDE(Exec, General, Scalars, Sources)                      \
-  template void SolverT<Exec>::stream_collide<General, Scalars, Sources, Model>( \
+  template void SolverT<Exec>::stream_collide<General, Scalars, Sources, Model, \
+                                              SolverT<Exec>::ForcingT>(         \
       const SolverT<Exec>::ForcingT&, const Model&);
+// The kernels with sources for a rotation per plane of the z axis (ForcingRot): 3D only.
+#define LF_ROTATION_D2Q9(Exec, Scalars)
+#define LF_ROTATION_D3Q19(Exec, Scalars)                                         \
+  template void SolverT<Exec>::stream_collide<true, Scalars, true, Model,        \
+                                              SolverT<Exec>::ForcingRotT>(      \
+      const SolverT<Exec>::ForcingRotT&, const Model&);
+#define LF_ROTATION_D3Q27(Exec, Scalars) LF_ROTATION_D3Q19(Exec, Scalars)
+#define LF_STREAM_COLLIDE_ROTATION(Exec, Scalars) LF_ROTATION_@LF_LATTICE@(Exec, Scalars)
 #define LF_PHASE(Exec) template void SolverT<Exec>::run_phase_steps<Model>(int, const Model&);
 
 #if defined(KOKKOS_ENABLE_CUDA) || defined(KOKKOS_ENABLE_HIP) || defined(KOKKOS_ENABLE_SYCL)

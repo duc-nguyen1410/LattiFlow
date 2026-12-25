@@ -470,7 +470,11 @@ it with SciPy's SLSQP after every GMRES step. Then `trust_region_step()`:
 1. takes $\delta x = Q_k w$ and evaluates the true residual
    $\lVert G(x + \delta x)\rVert$ (one more flow map);
 2. if it has not fallen below $0.99\lVert b\rVert$, halves $r$, solves the
-   hookstep again and retries (down to `trust_radius_min`, default $10^{-4}$);
+   hookstep again and retries, down to `trust_radius_min` (default
+   $10^{-10}\lVert x_0\rVert$, at most $10^{-4}$) or until the linear model
+   promises less than 0.1 %. If no step reaches this reduction, it takes the
+   best one that lowers the residual at all; if there is none, `newton()` stops.
+   A step that raises the residual is never taken;
 3. compares the actual reduction with the one the linear model predicted,
    $\rho = (\lVert b\rVert - \lVert b_{\rm new}\rVert) /
    (\lVert b\rVert - \lVert H_k w + \beta e_1\rVert)$: the next radius is

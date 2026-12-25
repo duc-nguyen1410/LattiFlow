@@ -269,7 +269,11 @@ The kernel has five compile-time variants, chosen per call by
 and a collision variant: plain BGK (`BgkOnly`) when `collision="bgk"` and
 `smagorinsky=0`, else `CollisionModel` (TRT, MRT, LES); HRR has its own
 kernel (`HrrStreamCollide`). The phase field has
-its own kernels (§6.6).
+its own kernels (§6.6). A Coriolis vector per plane of the $z$ axis
+(`set_rotation_profile`: a Stokes drift, a sponge layer together with a
+rotation) uses the variants of the last row built a second time for the
+forcing type `ForcingRot` (3D lattices; [forcing](algorithms/forcing.md)), so
+the variants above are the same code with and without it.
 
 ### 2.4 Precision: what is stored in which type
 

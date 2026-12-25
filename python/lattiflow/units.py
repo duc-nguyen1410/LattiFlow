@@ -37,7 +37,7 @@ import warnings as _warnings
 
 import numpy as _np
 
-from . import _OPEN_KINDS, _SCALAR_BCS, Solver
+from . import _OPEN_KINDS, _SCALAR_BCS, Solver, _copied, _rotation_vector
 
 __all__ = ["Units", "Simulation", "UnitsWarning"]
 
@@ -259,6 +259,7 @@ class Units:
 
 
 _FACES = ("x-", "x+", "y-", "y+", "z-", "z+")
+_FREE_SLIP = ("free_slip", "symmetry", "stress_free")  # the kind and its other names
 
 
 def _interpolate(values, pts):
@@ -341,6 +342,12 @@ class Simulation:
         :meth:`set_boundary`; an inlet and a sponge take U unless they are
         given another velocity. ``velocity(total=False)`` and
         ``set_velocity(..., total=False)`` count from U.
+        With :meth:`set_stokes_drift` the force, the walls and the default
+        target of a sponge take U as the Eulerian mean; the start,
+        ``total=False`` and an inlet without ``velocity`` take it as the
+        velocity that is solved. So start with
+        ``set_velocity(lambda x, y, z: (u_s(z), v_s(z), 0 * z), total=False)``
+        and give an inlet its velocity.
     **solver_options
         Passed to :class:`Solver` unchanged: ``device``, ``precision``,
         ``lattice``, ``collision``, ``trt_lambda``, ``smagorinsky``,
@@ -436,6 +443,7 @@ class Simulation:
         self._faces = {}       # face -> (boundary id, kind) where set_boundary was called
         self._bodies = False
         self._profiled = set()  # faces that were an inlet with a profile
+        self._stressed = set()  # faces with a wind stress that take the edges from the walls
         self._springs = []     # bodies on a spring
         self._buoyancy = None      # the first buoyancy= vector of add_scalar
         self._background = {}      # scalar index -> background_gradient of add_scalar
@@ -445,6 +453,11 @@ class Simulation:
         self._wall = None      # id shared by the faces left as resting walls
         self._flow = None      # background_velocity as a function of position, or None
         self._hold = False     # the background needs a force (_hold_force)
+        self._drift = None     # set_stokes_drift: (u_s, v_s) in lattice units at the solver's z
+        self._coriolis = None  # f of set_rotation (1/s)
+        self._field_force = None   # the force of set_body_force_field, as _put_force_field takes it
+        self._face_args = {}   # face -> the solver's arguments of set_boundary at a time t
+        self._sponge_layer = None  # set_sponge: rate, target velocity, scalars for the solver
         if not all(periodic):
             self._wall = self.solver.add_boundary("wall")
             self._paint()
@@ -774,13 +787,15 @@ class Simulation:
         return axis, (0 if face[1] == "-" else -1)
 
     def _paint(self):
-        """Mark the boundary layers: open faces first, so walls own the edges."""
+        """Mark the boundary layers: open faces first, so walls own the edges,
+        and faces with a wind stress last: a link from an edge cell of a wall
+        would lack its half of the stress, and the mass would drift."""
         if self._refined:
             self._paint_refined()
             return
         ids = _np.zeros(self.solver.shape, dtype=_np.uint8)
         for open_pass in (True, False):
-            for face in _FACES[: 2 * self.dim]:
+            for face in sorted(_FACES[: 2 * self.dim], key=lambda f: f in self._stressed):
                 if self.periodic["xyz".index(face[0])]:
                     continue
                 id, kind = self._faces.get(face, (self._wall, "wall"))
@@ -816,7 +831,7 @@ class Simulation:
     def set_boundary(self, face: str, kind: str = "wall", velocity=None,
                      pressure: float = 0.0, slip_length: float = 0.0,
                      scalar=None, scalar_bc="auto", scalar_transfer=None,
-                     every: float | None = None) -> int:
+                     every: float | None = None, stress=None) -> int:
         """Set what one face of the box does; returns the boundary id.
 
         ``velocity``, ``pressure`` and the values in ``scalar`` can be
@@ -824,9 +839,15 @@ class Simulation:
         ``velocity=lambda t: (U * np.cos(omega * t), 0.0)``, a wall whose
         temperature changes ``scalar={"T": lambda t: 1.0 + 0.1 * np.sin(omega * t)}``.
 
-        Where two faces meet, walls take the edge cells. Call before
-        :meth:`add_geometry`. Calling again for the same face sets it anew
-        (arguments left out return to their defaults).
+        Where two faces meet, walls and free-slip faces take the edge cells
+        of inlets and outlets; between these two the later axis has them, or
+        the free-slip face if it has a ``stress``.
+        Call before :meth:`add_geometry`. Calling again for the same face sets
+        it anew (arguments left out return to their defaults).
+
+        With :meth:`set_stokes_drift` the faces of the vertical axis must be
+        "wall" or "free_slip": the wall then moves with ``velocity`` plus the
+        drift at the face, and the stress acts on the Eulerian mean.
 
         Parameters
         ----------
@@ -891,6 +912,16 @@ class Simulation:
             to whole time steps. Default: every time step, at its middle (a
             profile ``f(x, y[, z], t)`` is slow then: NumPy computes it and it
             is copied to the solver).
+        stress : float or sequence of float, optional
+            Only for "free_slip": the stress of a wind on this face, the force
+            on the fluid per area (Pa), steady and uniform. Its components
+            along the other axes, in their order: on "z+" in 3D
+            ``(tau_x, tau_y)``; in 2D one number. The face then has
+            ``viscosity * density * du_t/dn = stress`` with n pointing out of
+            the fluid, in place of ``du_t/dn = 0``. Default: none. The face
+            gives the fluid this momentum with the populations that it
+            reflects (docs/source-sponge-guide.md section 8). Not on a refined
+            grid.
 
         Conversion of "flux" and "robin": the solver adds the lattice flux
         ``q_l`` to a cell next to the face in every step, per face of the
@@ -900,7 +931,29 @@ class Simulation:
         velocity. The scalar itself is not rescaled, so the same holds for
         the transfer coefficient: ``h_l = h dt / dx``.
         """
-        self._face(face)
+        axis, _ = self._face(face)
+        # the values of this call: functions of time and set_stokes_drift give them again
+        velocity, scalar, scalar_bc, scalar_transfer = _copied(
+            [velocity, scalar, scalar_bc, scalar_transfer])
+        slip = kind.lower() in _FREE_SLIP
+        if stress is not None:
+            if not slip:
+                raise ValueError(f"stress= is the wind stress on a 'free_slip' face, not for "
+                                 f"kind '{kind}'")
+            if self._refined:
+                raise NotImplementedError("stress= is not available on a refined grid yet")
+            if callable(stress):
+                raise TypeError("stress must be a number or numbers (Pa), steady and uniform; a "
+                                "function is not supported yet")
+            stress = _np.atleast_1d(_np.asarray(stress, dtype=_np.float64))
+            if stress.shape != (self.dim - 1,) or not _np.isfinite(stress).all():
+                raise ValueError(
+                    f"stress must be {self.dim - 1} finite number(s) (Pa): the components along "
+                    f"the other ax{'e' if self.dim == 3 else 'i'}s of the face, got {stress!r}")
+            stress = self.units.to_lattice(stress, "pressure")
+        if self._drift is not None and face[0] == "z" and not slip and kind.lower() != "wall":
+            raise ValueError(f"with a Stokes drift (set_stokes_drift) the faces of the vertical "
+                             f"axis must be 'wall' or 'free_slip', got '{kind}'")
         if any(isinstance(a, dict) for a in (scalar, scalar_bc, scalar_transfer)):
             if not isinstance(scalar, (dict, type(None))):
                 raise ValueError("with scalar_bc or scalar_transfer by name, give scalar by name "
@@ -939,15 +992,23 @@ class Simulation:
                 v = u.to_lattice(at(velocity), "velocity")
             else:
                 v = self._in_lattice(self._flow) if inlet and self._flow else [0.0] * self.dim
+            if self._drift is not None and face[0] == "z" and kind.lower() == "wall":
+                # no slip for the Eulerian mean: the wall carries the drift at the face
+                us = self._drift(self.origin[2] + (0 if face[1] == "-" else self.shape[2]))
+                v = _np.asarray(v, dtype=_np.float64) + [us[0], us[1], 0.0]
             if inlet and not callable(v) and face in self._profiled:
                 # the solver keeps an inlet's profile until it gets a new one
                 v = (lambda *pts, c=tuple(v): c)
             args = dict(kind=kind, velocity=v, density=float(u.lattice_density(at(pressure))),
                         slip_length=slip_length / u.dx, scalar=values, scalar_bc=bcs)
+            if slip and not self._refined:
+                args["stress"] = self._face_stress(face, stress)
             return args if transfer is None else dict(args, scalar_transfer=transfer)
 
         id, old = self._faces.get(face, (None, "wall"))
-        paint = id is None or (old in _OPEN_KINDS) != (kind.lower() in _OPEN_KINDS)
+        edges = stress is not None and axis < self.dim - 1  # the last axis has its edges anyway
+        paint = (id is None or (old in _OPEN_KINDS) != (kind.lower() in _OPEN_KINDS)
+                 or edges != (face in self._stressed))
         if paint and self._refined and (self.solver._started or self.solver.time_step > 0):
             raise RuntimeError("on a refined grid a face cannot change between an inlet or outlet "
                                "and a wall after the run has started")
@@ -964,9 +1025,27 @@ class Simulation:
             self._set_timed(("boundary", face), every, lambda step, k: self.solver.update_boundary(
                 id, **arguments((step + k / 2) * u.dt)))
         self._faces[face] = (id, kind.lower())
+        self._face_args[face] = arguments
+        (self._stressed.add if edges else self._stressed.discard)(face)
         if paint:  # who owns the edges changed
             self._paint()
         return id
+
+    def _face_stress(self, face, stress):
+        """Stress of a free-slip face on the fluid (lattice units, one component
+        per axis): the wind ``stress`` (the components along the other axes, or
+        None) and, on the vertical axis with a Stokes drift, nu du_s/dn, so
+        that the wind acts on the Eulerian mean."""
+        axis, _ = self._face(face)
+        total = _np.zeros(self.dim)
+        if stress is not None:
+            total[[a for a in range(self.dim) if a != axis]] = stress
+        if self._drift is not None and axis == 2:
+            sign = -1.0 if face[1] == "-" else 1.0
+            zf = self.origin[2] + (0 if sign < 0 else self.shape[2])
+            nu = (self.solver.tau - 0.5) / 3.0
+            total[:2] += sign * nu * (self._drift(zf + 0.5) - self._drift(zf - 0.5))
+        return total
 
     def _flux_robin(self, scalar, scalar_bc, scalar_transfer):
         """Per-scalar lists for the solver, with the flux of "flux" entries
@@ -1117,7 +1196,9 @@ class Simulation:
 
     def _put_force_field(self, force):
         """Give the solver ``force`` (lattice units: a function of its cell
-        coordinates, an array or None) plus the force that holds the background."""
+        coordinates, an array or None) plus the force that holds the background
+        and the viscous force of the Stokes drift."""
+        self._field_force = force
         if self._hold:
             hold = self._in_lattice(self._hold_force, "acceleration")
             add = force
@@ -1131,7 +1212,20 @@ class Simulation:
                     return hold(*pts) + _np.stack([_interpolate(c, pts) for c in add])
         if callable(force) and not self._refined:
             force = self._on_solver_cells(force)
+        if self._drift is not None:  # uniform grids only
+            force = self._drift_force() + (0.0 if force is None else force)
         self.solver.set_body_force_field(force)
+
+    def _drift_force(self):
+        """The force per cell -nu u_s'' of the Stokes drift (lattice units, on
+        the solver's grid) in every fluid cell; its part at a free-slip face
+        is in :meth:`_face_stress`."""
+        force = _np.zeros((self.dim,) + self.solver.shape)
+        z = self.origin[2] + _np.arange(self.shape[2]) + 0.5  # the fluid planes
+        lap = self._drift(z + 1.0) - 2.0 * self._drift(z) + self._drift(z - 1.0)
+        nu = (self.solver.tau - 0.5) / 3.0
+        force[:2, :, :, self._inner[2]] -= nu * lap[:, None, None, :]
+        return force
 
     def set_gravity(self, gravity) -> None:
         """Set ``gravity``, the vector (m/s²) for the buoyancy of scalars, e.g.
@@ -1245,6 +1339,9 @@ class Simulation:
             docs/methods.md section 13.1.
         """
         dx = self.units.dx
+        if self._drift is not None:
+            raise NotImplementedError("bodies (add_geometry) cannot be used together with a "
+                                      "Stokes drift (set_stokes_drift) yet")
         motion, timed = {}, callable(velocity) or callable(angular_velocity)
         if timed and spring is not None:
             raise ValueError("a body on a spring takes the velocity at the start, not a function")
@@ -1744,8 +1841,17 @@ class Simulation:
         A difference to the target decays as exp(-rate t). Not stored in a
         checkpoint; not with moving bodies. For a drag in the equations
         themselves use :meth:`set_drag`.
+
+        In 3D on a uniform grid it can be used together with
+        :meth:`set_rotation` and :meth:`set_stokes_drift`, in any order of the
+        calls: du/dt = ... - rate (u - target) - f x u, solved together with
+        the velocity. With a Stokes drift the sponge relaxes the Eulerian
+        mean, like the walls: ``velocity`` is the target of
+        ``velocity() - stokes_drift()``, so the flow is pulled towards
+        ``velocity + u_s(z)``. Not together with :meth:`set_drag`.
         """
         if rate is None:
+            self._sponge_layer = None
             self.solver.set_sponge(None)
             return
         r = self._pad(rate, "sponge rate") * self.units.dt
@@ -1767,6 +1873,26 @@ class Simulation:
                 scalars = [scalars]
             scalars = [t if t is None or _np.ndim(t) == 0
                        else self._pad(t, "a scalar target profile") for t in scalars]
+        layer, self._sponge_layer = self._sponge_layer, (r, u, scalars)
+        try:
+            self._put_sponge()
+        except Exception:
+            self._sponge_layer = layer
+            raise
+
+    def _put_sponge(self):
+        """Give the solver the sponge layer of :meth:`set_sponge`. With a Stokes
+        drift the target is the one of the Eulerian mean: the drift at the cell
+        centres is added to it."""
+        if self._sponge_layer is None:
+            return
+        r, u, scalars = self._sponge_layer
+        if self._drift is not None:
+            target = _np.zeros((self.dim,) + self.solver.shape)
+            target += u if _np.ndim(u) > 1 else _np.reshape(u, (self.dim, 1, 1, 1))
+            z = self.origin[2] + _np.arange(self.shape[2]) + 0.5  # the fluid planes
+            target[:2, :, :, self._inner[2]] += self._drift(z)[:, None, None, :]
+            u = target
         self.solver.set_sponge(r, velocity=u, scalars=scalars)
 
     def set_drag(self, rate) -> None:
@@ -1790,6 +1916,9 @@ class Simulation:
         bodies or (with different rates) porous zones; not stored in a
         checkpoint.
         """
+        if rate is not None and _np.any(rate) and self._drift is not None:
+            raise NotImplementedError("a drag (set_drag) cannot be used together with a Stokes "
+                                      "drift (set_stokes_drift) yet")
         self.solver.set_drag(None if rate is None else _np.multiply(rate, self.units.dt))
 
     def set_rotation(self, f) -> None:
@@ -1811,10 +1940,163 @@ class Simulation:
         The centrifugal force is left to the pressure. In 2D an incompressible
         flow between walls or in a periodic box does not feel a constant ``f``:
         the pressure balances the force. Set it before the initial state. Can
-        be used with :meth:`set_drag`; not with :meth:`set_sponge`, moving
-        bodies or porous zones; not stored in a checkpoint.
+        be used with :meth:`set_drag`, and in 3D on a uniform grid with
+        :meth:`set_sponge` (not with both); not with moving bodies or porous
+        zones; not stored in a checkpoint. With :meth:`set_stokes_drift` the
+        two add: the vortex force of the drift is the Coriolis force of
+        ``(dv_s/dz, -du_s/dz, 0)``.
         """
-        self.solver.set_rotation(None if f is None else _np.multiply(f, self.units.dt))
+        old, self._coriolis = self._coriolis, None if f is None else _rotation_vector(f, self.dim)
+        try:
+            self._put_rotation()
+        except Exception:  # refused by the solver: as before the call
+            self._coriolis = old
+            raise
+
+    def _put_rotation(self):
+        """Give the solver the Coriolis parameter: f of :meth:`set_rotation`,
+        with a Stokes drift f + (dv_s/dz, -du_s/dz, 0) in every fluid plane."""
+        f = None if self._coriolis is None else _np.multiply(self._coriolis, self.units.dt)
+        if self._drift is None:
+            self.solver.set_rotation(f)
+            return
+        z = self.origin[2] + _np.arange(self.shape[2]) + 0.5  # the fluid planes
+        shear = self._drift(z + 0.5) - self._drift(z - 0.5)   # per time step
+        planes = _np.zeros((self.solver.shape[2], 3))
+        planes[self._inner[2], 0], planes[self._inner[2], 1] = shear[1], -shear[0]
+        if f is not None:
+            planes[self._inner[2]] += f
+        self.solver.set_rotation(planes)
+
+    def set_stokes_drift(self, profile) -> None:
+        """Stokes drift of surface waves on a flat surface (Craik-Leibovich
+        equations), 3D with z the vertical axis. The drift is steady and
+        horizontal, ``u_s = (u_s(z), v_s(z), 0)``. The velocity that is
+        solved, set and returned is the Lagrangian mean ``u = u_E + u_s``
+        (:meth:`stokes_drift` gives u_s on the grid, so the Eulerian mean is
+        ``velocity() - stokes_drift()``):
+
+            du/dt + u.grad u = -grad p / rho - f_eff x u + nu lap u - nu d²u_s/dz² + ...
+            f_eff = f + (dv_s/dz, -du_s/dz, 0)
+
+        with f the vector of :meth:`set_rotation` (zero without it) and the
+        other terms as without the drift. The scalars are carried by u; their
+        equations do not change.
+
+        Parameters
+        ----------
+        profile : function or None
+            ``profile(z)`` returns the pair ``(u_s, v_s)`` (m/s) at the
+            heights ``z`` (m, in the coordinates of the box), given a NumPy
+            array; each of the two is an array like ``z`` or one number, e.g.
+            ``lambda z: (Us * np.exp(2 * k * (z - Lz)), 0.0)``. ``None``
+            removes the drift.
+
+        Notes
+        -----
+        The derivatives are taken by the solver with centred differences on
+        the cell size D: at a cell centre ``du_s/dz = [u_s(z + D/2) -
+        u_s(z - D/2)] / D`` and ``d²u_s/dz² = [u_s(z + D) - 2 u_s(z) +
+        u_s(z - D)] / D²``, on a face the first formula. So ``profile`` is
+        also called up to half a cell outside the box and must be defined
+        there.
+
+        Faces of the vertical axis, which must not be periodic: a "wall" has
+        no slip for the Eulerian mean, ``u = velocity of the wall + u_s`` at
+        the face; a "free_slip" face has ``nu du/dz = stress / rho +
+        nu du_s/dz`` with the wind stress of :meth:`set_boundary` (zero
+        without one). Other kinds raise an error. A wall of another axis
+        holds u itself, not u_E.
+
+        Call it before :meth:`set_velocity`: the flow starts from the
+        velocity given there (the Lagrangian mean; ``u = u_s`` is the fluid
+        at rest in the Eulerian mean), from zero without it. The vortex
+        force is solved together with the velocity like the Coriolis force,
+        so it does no work. The body forces, gravity and buoyancy add to it.
+        A sponge layer (:meth:`set_sponge`) relaxes the Eulerian mean: its
+        target velocity is the one of ``velocity() - stokes_drift()``.
+        With ``smagorinsky`` the eddy viscosity acts on u, the drift
+        included; only ``viscosity`` acts on u_E alone. After
+        ``sim.solver.set_tau()`` call it again.
+        Not on a refined grid, in 2D, with :meth:`set_drag`, bodies
+        (:meth:`add_geometry`), porous zones, a phase field or the adjoint.
+        Not stored in a checkpoint.
+        """
+        if profile is None:
+            if self._drift is None:
+                return
+        else:
+            if self.dim != 3:
+                raise NotImplementedError("the Stokes drift needs a 3D simulation, with z the "
+                                          "vertical axis")
+            if self._refined:
+                raise NotImplementedError("the Stokes drift is not available on a refined "
+                                          "grid yet")
+            if self.periodic[2]:
+                raise ValueError("the Stokes drift needs faces on the vertical axis z: build "
+                                 "the Simulation with periodic[2] = False")
+            if self._bodies:
+                raise NotImplementedError("a Stokes drift (set_stokes_drift) cannot be used "
+                                          "together with bodies (add_geometry) yet")
+            if self.solver._drag is not None:
+                raise NotImplementedError("a Stokes drift (set_stokes_drift) cannot be used "
+                                          "together with set_drag yet")
+            for face in ("z-", "z+"):
+                kind = self._faces.get(face, (None, "wall"))[1]
+                if kind != "wall" and kind not in _FREE_SLIP:
+                    raise ValueError(f"with a Stokes drift the faces of the vertical axis must "
+                                     f"be 'wall' or 'free_slip'; face {face} is '{kind}'")
+            if not callable(profile):
+                raise TypeError("the Stokes drift is a function of z that returns (u_s, v_s), "
+                                "e.g. lambda z: (Us * np.exp(2 * k * (z - Lz)), 0.0)")
+
+        def drift(z):
+            """(u_s, v_s) in lattice units at the solver's cell coordinate z."""
+            z = _np.asarray(z, dtype=_np.float64)
+            # the profile gets an array of 3 heights or more: a pair is then not mistaken
+            zs = _np.resize(z, max(z.size, 3))
+            v = profile(self.lower[2] + (zs - self.origin[2]) * self.units.dx)
+            if not isinstance(v, (tuple, list, _np.ndarray)) or len(v) != 2:
+                raise ValueError("the Stokes drift profile must return the two horizontal "
+                                 "components (u_s, v_s)")
+            v = _np.stack([_np.broadcast_to(_np.asarray(c, dtype=_np.float64), zs.shape)
+                           for c in v])
+            if not _np.isfinite(v).all():
+                raise ValueError("the Stokes drift profile must be finite, also half a cell "
+                                 "outside the box")
+            return self.units.to_lattice(v[:, :z.size].reshape((2,) + z.shape), "velocity")
+
+        if profile is not None:  # every height that is used, so that the errors come now
+            drift(self.origin[2] - 0.5 + 0.5 * _np.arange(2 * self.shape[2] + 3))
+        old, self._drift = self._drift, None if profile is None else drift
+        try:
+            self._put_drift()
+        except Exception:  # refused by the solver: as before the call
+            self._drift = old
+            self._put_drift()
+            raise
+
+    def _put_drift(self):
+        """Give the solver what depends on the Stokes drift."""
+        self._put_rotation()  # first: the solver may refuse it
+        now = self.solver.time_step * self.units.dt
+        for face in ("z-", "z+"):  # the faces carry the drift or its stress
+            if face in self._faces:
+                self.solver.update_boundary(self._faces[face][0], **self._face_args[face](now))
+            elif self._drift is not None:
+                self.set_boundary(face, "wall")  # its own id: the resting walls share one
+        self._put_force_field(self._field_force)
+        self._put_sponge()
+
+    def stokes_drift(self) -> _np.ndarray:
+        """The Stokes drift of :meth:`set_stokes_drift` at the cell centres
+        (m/s), shape ``(dim, *shape)`` like :meth:`velocity`; zero without a
+        drift. The Eulerian-mean velocity is ``velocity() - stokes_drift()``."""
+        us = _np.zeros((self.dim,) + self.shape)
+        if self._drift is not None:
+            z = self.origin[2] + _np.arange(self.shape[2]) + 0.5
+            us[:2] = self.units.to_physical(self._drift(z), "velocity")[:, None, None, :]
+        return us
 
     def force(self, id: int) -> _np.ndarray:
         """Force of the fluid on boundary or body ``id``, ``dim`` components.
@@ -1822,6 +2104,11 @@ class Simulation:
         3D: newtons (N). 2D: newtons per metre of depth (N/m), because a 2D
         body stands for a cylinder of any length. Torque:
         ``solver.boundary_force`` (lattice units).
+
+        Not for a free-slip or partial-slip face: the value there is not the
+        force on it, nor the wind stress. With a Stokes drift the force on a
+        wall of the vertical axis is the one of u: it includes the viscous
+        stress of u_s.
         """
         f, _ = self.solver.boundary_force(id)
         return self.units.to_physical(f, self._force_unit)

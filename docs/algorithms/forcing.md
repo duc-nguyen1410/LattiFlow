@@ -21,7 +21,7 @@ $$
 | `n`, `b[s][3]`, `c[s]` | buoyant scalars: $\mathbf{b}_s = -\mathbf{g}\beta_s$ and the per-cell value view $C_s$ |
 | `ibm`, `ib[3]` | immersed-boundary force field, if there are IBM bodies ([ibm.md](ibm.md)) |
 | `ff[3]` | given force per cell (`set_body_force_field`), or empty views. Part of `at()`. In `Forcing`, like the sponge members below |
-| `sponge`, `sig`, `w[6]`, `ut[3]`, `utf[3]` | sponge layer: the rate view $\sigma(\mathbf{x})$, its factors per velocity component (`directions`) and the rotation vector (`rotation`), see `drag_matrix`, and the target velocity, uniform (`ut`) or per cell (`utf`, if allocated). `sigma(x, y, z)` and `target(x, y, z, u)` read them. Not part of `at()`: the sponge force depends on the velocity. These members and `ff` are in `Forcing`; the others are in its base `ForcingBase`, which is all that the kernels without a force per cell, a sponge or scalar sources receive |
+| `sponge`, `sig`, `w[6]`, `ut[3]`, `utf[3]` | sponge layer: the rate view $\sigma(\mathbf{x})$, its factors per velocity component (`directions`) and the rotation vector (`rotation`), see `drag_matrix`, and the target velocity, uniform (`ut`) or per cell (`utf`, if allocated). `sigma(x, y, z)`, `matrix(x, y, z, m)` (the six numbers of `drag_matrix`) and `target(x, y, z, u)` read them. Not part of `at()`: the sponge force depends on the velocity. These members and `ff` are in `Forcing`; the others are in its base `ForcingBase`, which is all that the kernels without a force per cell, a sponge or scalar sources receive |
 
 `at(x, y, z, fx, fy, fz)` returns $\mathbf{F}$ at one cell. The struct is built
 on the host by `KokkosSolver::forcing()` ([solver.md](solver.md)) and copied
@@ -31,6 +31,46 @@ into the kernel.
 Folding $C_{0,s}$ into `f` leaves one multiply-add per scalar in the kernel.
 $C_s(\mathbf{x})$ is the value the scalar step stored in the previous time step
 (one-step lag).
+
+## `ForcingRot<Real, CView, RotView>` — a Coriolis vector per plane
+
+`set_rotation_profile` gives a Coriolis vector $\boldsymbol{\Omega}(z)$ per
+plane of the $z$ axis (3D; the vortex force of a Stokes drift), with or without
+a sponge layer of rate $s(\mathbf{x})$ and target $\mathbf{u}_t$. `ForcingRot`
+is a `Forcing` with the table `rot(z, 4)`: the rate $r(z)$, the largest
+component of $\boldsymbol{\Omega}$ in size, and the direction
+$\boldsymbol{\Omega}/r$, as the uniform rotation of a sponge stores them. It
+replaces two members:
+
+- `sigma(x, y, z)` returns $\sigma = \max(s, r)$;
+- `matrix(x, y, z, m)` returns $s/\sigma$ on the diagonal and
+  $(r/\sigma)\,\boldsymbol{\Omega}/r$ as the rotation, so that
+  $\sigma W = s\,I + [\boldsymbol{\Omega}\times]$.
+
+Its target is the velocity $\mathbf{u}_t'$ at which the sponge and the rotation
+cancel, $s\,\mathbf{u}_t' + \boldsymbol{\Omega}\times\mathbf{u}_t' = s\,\mathbf{u}_t$:
+
+$$
+\mathbf{u}_t' = \frac{s^2\,\mathbf{u}_t + (\boldsymbol{\Omega}\cdot\mathbf{u}_t)\,\boldsymbol{\Omega}
+ - s\,\boldsymbol{\Omega}\times\mathbf{u}_t}{s^2 + |\boldsymbol{\Omega}|^2}
+$$
+
+(zero where $s = 0$; `KokkosSolver::update_rotation_target()` stores it per
+cell when $\mathbf{u}_t$ is not zero). With these, `sponge_force` below gives
+
+$$
+\mathbf{F} = \mathbf{F}_b - \sigma\rho\,W(\mathbf{u} - \mathbf{u}_t')
+ = \mathbf{F}_b - s\rho\,(\mathbf{u} - \mathbf{u}_t) - \rho\,\boldsymbol{\Omega}\times\mathbf{u},
+$$
+
+solved together with the velocity: the target belongs to the sponge alone.
+
+The kernels are instantiated for `Forcing` and, for the 3D lattices with source
+terms, a second time for `ForcingRot` (`LF_STREAM_COLLIDE_ROTATION` in
+`src/uniform_advance.cpp.in`). A run without a rotation per plane executes the
+kernels of `Forcing`, so it does not pay for the table. The time loop
+(`KokkosSolver::run_steps`) and, for the initial state and the outputs,
+`KokkosSolver::with_rotation` pick the type.
 
 ## `guo_force<S>(i, ux, uy, uz, fx, fy, fz, inv_eps = 1)` — forcing term
 

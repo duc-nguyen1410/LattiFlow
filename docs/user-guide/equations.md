@@ -53,6 +53,8 @@ of the method, which the choice of the time step takes care of
 | buoyancy $\mathbf{b}\,(C - C_0)$ | `sim.add_scalar(kappa, buoyancy=(bx, by), reference=C0)` | $\mathbf{b}$, e.g. `(0, 1)` in free-fall units |
 | buoyancy from gravity | `sim.set_gravity((0, -g))` and `sim.add_scalar(kappa, expansion=beta, reference=C0)` | $g$ and $\beta$ |
 | Coriolis force $-\mathbf{f}\times\mathbf{u}$ | `sim.set_rotation(f)`, in 3D also `sim.set_rotation((fx, fy, fz))` | Coriolis parameter, twice the rotation rate |
+| vortex force of surface waves $(\nabla\times\mathbf{u}_s)\times\mathbf{u}$ and $-\nu\,d^2\mathbf{u}_s/dz^2$ (3D, [guide](../source-sponge-guide.md#8-wind-and-waves-on-a-flat-surface)) | `sim.set_stokes_drift(lambda z: (us, vs))` | Stokes drift $\mathbf{u}_s(z)$; $\mathbf{u}$ is then the Lagrangian mean |
+| wind stress on a free-slip face | `sim.set_boundary("z+", "free_slip", stress=(tx, ty))` | force on the fluid per area |
 | drag $-r_x u_x,\ -r_y u_y$ | `sim.set_drag((rx, ry))` | one rate per component |
 | force of a strong magnetic field along $y$ (2D) | `sim.set_drag((Q * nu, 0))` | Chandrasekhar number $Q$ |
 | background flow $\mathbf{U}(\mathbf{x})$, kept against viscosity | `Simulation(..., background_velocity=...)` | a function of position |
@@ -165,9 +167,9 @@ print(f"highest temperature {sim['T'].max():.3f}; without flow q / (8 kappa) = {
 - A Coriolis parameter that varies in space (beta plane).
 - The induced magnetic field, and the magnetic force in 3D.
 - Reactions: a source that depends on the scalars themselves.
-- A sponge together with a drag or a rotation; a sponge, a drag or a rotation
-  with moving (IBM) bodies; a rotation, or a drag that differs between the
-  components, with porous zones.
+- A sponge together with a drag; a sponge together with a rotation in 2D or on
+  a refined grid; a sponge, a drag or a rotation with moving (IBM) bodies; a
+  rotation, or a drag that differs between the components, with porous zones.
 
 ## Which models take your own units, and which run on a refined grid
 
@@ -177,7 +179,7 @@ print(f"highest temperature {sim['T'].max():.3f}; without flow q / (8 kappa) = {
 
 | Model | Own units (`Simulation`) | Refined grid |
 |---|---|---|
-| Flow, scalars and every term on this page, bodies at rest | yes | yes |
+| Flow, scalars and every term on this page, bodies at rest | yes | yes, except the Stokes drift and the wind stress |
 | [Moving and spring-mounted bodies](bodies.md) | yes | yes |
 | [Porous media](porous-media.md) | not yet | yes |
 | [Two-phase flow](two-phase.md) | not yet | not yet |

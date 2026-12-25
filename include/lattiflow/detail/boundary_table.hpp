@@ -37,6 +37,8 @@ struct BcEntry {
   // velocity inlet with a per-cell profile: u_w = amp * profile(cell) (boundary.hpp)
   bool profile = false;
   Real amp = 1;
+  // free slip: force on the fluid per area, along the face (slip_link)
+  Real sx = 0, sy = 0, sz = 0;
 };
 constexpr int kMaxBoundaryIds = 256;
 
@@ -68,6 +70,11 @@ BcEntry<Real> make_bc_entry(const Boundary& b, int dim) {
            : b.type == BoundaryType::PressureExtrapolated ? kBcPressureExtrapolated
                                                   : kBcBounceBack;
   if (b.type == BoundaryType::PartialSlip) e.slip = Real(b.slip_length);
+  if (b.type != BoundaryType::FreeSlip && b.stress != std::array<double, 3>{0.0, 0.0, 0.0})
+    throw std::invalid_argument("lattiflow: a stress is for a FreeSlip boundary");
+  e.sx = Real(b.stress[0]);
+  e.sy = Real(b.stress[1]);
+  e.sz = Real(dim == 3 ? b.stress[2] : 0.0);
   // a velocity inlet imposes amplitude * velocity (or * its cell profile, see e.amp)
   const double a = b.type == BoundaryType::Velocity ? b.amplitude : 1.0;
   e.amp = Real(a);
