@@ -193,6 +193,14 @@ All notable changes to LattiFlow are listed here. The format follows
 - TRT, and BGK with an eddy viscosity (`smagorinsky`), collide the two populations of opposite
   directions together, with far fewer operations per cell. The results agree with those of 0.3.2 to
   round-off, no longer bit for bit.
+- Refined grids are faster on a CPU: the 16 cells of a row of a block are computed together, with the
+  vector instructions of the processor, and so are the values at the edges between the levels and the
+  mass flux for finite-volume scalars. On 8 cores the wake of a cylinder takes 3.6 s with two levels
+  and 8.8 s with three, instead of 9.6 s and 24.1 s
+  ([table](docs/user-guide/grid-refinement.md#with-simulation-in-your-own-units)). In 3D, where the
+  memory sets the speed, steps are 1.9 times as fast on one core and 1.2 times on 16. Averages (`start_averaging`) cost
+  much less time per step, on regular grids too. The results agree with those of before to round-off.
+  To compile the refined solver from source takes about twice the processor time.
 - Finite-volume scalars (`"fv"`, `"weno5"`) on a uniform grid are faster on a GPU and need two values per
   cell less memory in 2D, three in 3D: a short form of their step runs in the cells away from
   boundaries, and the kernel of the flow step adds up the mass that crosses the cell faces. The
