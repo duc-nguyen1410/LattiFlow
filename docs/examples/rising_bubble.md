@@ -97,7 +97,10 @@ in case 2 at the end of the runs below.
 
 `lf.Simulation` takes the two fluids with `add_phase_field` and gravity with
 `set_gravity`. `set_phase` puts the fluids in place from the distance to the
-surface of the bubble, negative inside, and computes the start pressure:
+surface of the bubble, negative inside, and computes the start pressure.
+The option `--follow` gives a refined grid instead of a uniform one: `refine=[]`
+starts it without fixed boxes, `follow` puts its finest level around the
+interface, and `cells` counts the cells of the coarsest level:
 
 ```{literalinclude} ../../examples/rising_bubble.py
 :language: python
@@ -222,6 +225,19 @@ runs of the tests (`--cells 16 --time 1`) give $V_{c,max}$ = 0.2377 and
 $y_c(1)$ = 0.6485 in case 1 and a first peak of 0.2583 at $t$ = 0.750 in
 case 2 (comments in `python/tests/test_examples.py`).
 
+### Small cells only around the interface
+
+With `--follow` only the interface has the small cells, and the blocks of the
+grid move with the bubble
+([how to use it](../user-guide/grid-refinement.md#two-fluids-small-cells-around-the-interface)).
+The table compares this with the uniform grid that has the same cells everywhere.
+"Cells across $D$" are those at the interface; far away from it the cells are
+four times as large.
+
+FOLLOWTABLE
+
+FOLLOWTEXT
+
 ### What the numbers say, and their limits
 
 - **Start pressure.** `set_phase` starts from the pressure that the two fluids
@@ -307,6 +323,7 @@ python examples/rising_bubble.py --case 2 --cells 128 --device gpu --gif rising_
 | `--case` | `1` | test case of the benchmark, `1` or `2` |
 | `--cells` | `64` | cells across the diameter of the bubble (an even number); the grid is 2 × `cells` by 4 × `cells` |
 | `--time` | `3` | length of the run in time units of the benchmark |
+| `--follow` | off | small cells only around the interface, in blocks that follow it; `--cells` are then the cells across the diameter at the interface, a multiple of 32 |
 | `--gif PATH` | off | also save an animation of the phase field next to the curves |
 
 The script prints the set-up that `Simulation` chose, the numbers of the

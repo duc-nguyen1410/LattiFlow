@@ -254,7 +254,8 @@ void RefinedKokkosSolver<S, Exec, Real, B>::phase_transfer(const TransferPlan<D>
       const Level& l = levels_[L];
       const PhaseCells<S, Real, B, T> in{l.old, {}, l.flags, table_, l.nbr};
       const auto moments = [&](const CellList& cells, const MView& out, Real shift) {
-        start("lattiflow::phase_move_records", cells.extent(0),
+        // without old blocks there is nothing to read: the records all come from phase_fill()
+        start("lattiflow::phase_move_records", l.nblocks > 0 ? index_t(cells.extent(0)) : 0,
               PhaseRecords<S, Real, B, T>{in, cells, out, l.phase.phi, phase_params(L), shift});
       };
       const PhaseMoves& m = moves[L];

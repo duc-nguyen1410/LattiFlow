@@ -321,7 +321,7 @@ def test_the_start_is_as_quiet_as_on_the_uniform_grid(case, device):
 def test_layers_fall_through_the_levels(collision, device):
     """Two layers in a periodic box fall, half of their weight carried by a uniform force, so there is a
     pressure gradient in each of them. The blocks go along and disturb neither the speed, which is
-    nearly the same everywhere, nor the pressure. phi differs by 0.026: the layers are 0.1 cells apart
+    nearly the same everywhere, nor the pressure. phi differs by 0.027: the layers are 0.1 cells apart
     after a way of 64, by the light fluid that keep_light() gives back (0.09 %)."""
     g, size = 4.0, (1.0, 8.0)
     case = size, 2, lambda x, y: np.abs(y - 4.0) - 2.0, (0.0, -g), (0.0, 0.25 * g * 11.0)
@@ -340,6 +340,26 @@ def test_layers_fall_through_the_levels(collision, device):
     assert v.mean() == pytest.approx(-0.5 * g, rel=0.05)
     assert dv < 2e-3 * np.abs(v).max() and dp < 5e-3 * np.ptp(p) and dphi < 0.05
     assert abs(np.sum(1 - moving.phase()) / np.sum(1 - whole.phase()) - 1) < 1e-11
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_a_level_gets_its_first_blocks_and_loses_them(device):
+    """A thin layer falls in a low box by one block of level 0: at the start and at the end every block
+    of level 0 is split, in between one row of them is not."""
+    size = (1.0, 4.0)
+    case = size, 2, lambda x, y: np.abs(y - 2.0) - 0.5, (0.0, -4.0), (0.0, 0.5 * 4.0 * 7.75)
+    whole = simulations(*case, boxes=[((0.0, 0.0), size, 2)], device=device)[1]
+    moving = simulations(*case, device=device)[1]
+    levels = [set(np.unique(moving.level_map()))]
+    for _ in range(4):
+        moving.run(time=0.25)
+        levels.append(set(np.unique(moving.level_map())))
+    whole.run(time=1.0)
+    v = whole.velocity()[1]
+    error = np.abs(on_blocks_of(moving, v) - moving.velocity()[1]).max() / np.abs(v).max()
+    print("levels", levels, "velocity", v.mean(), "error", error)
+    assert levels[0] == levels[-1] == {1, 2} and {0, 1, 2} in levels
+    assert v.mean() == pytest.approx(-2.0, rel=0.05) and error < 2e-3
 
 
 BUBBLE = dict(size=(1.0, 2.0), ref_length=0.5, cells=16, ref_velocity=0.7, viscosity=0.01, density=100.0,
