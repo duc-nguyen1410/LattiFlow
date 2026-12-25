@@ -556,9 +556,13 @@ grid of the finest level, or of `level=...`):
 
 Not yet on refined grids:
 
-- MPI, two-phase flow and the adjoint solvers.
+- MPI, two fluids (`add_phase_field`) and the adjoint solvers;
+- a wind stress (`stress=`), the Stokes drift (`set_stokes_drift`), a rotation
+  that differs from plane to plane, and a sponge layer together with a rotation;
+- the reference state of `lattiflow.ecs` (`set_reference_state`) and
+  `equilibrium="corrected"`.
 
-The two tables above list the same per input of `Simulation` and of
+The two tables above show input by input what works, for `Simulation` and for
 `Solver`.
 
 HDF5 output (`runner.H5Series`) and NumPy output (`runner.NpzSeries`) store a

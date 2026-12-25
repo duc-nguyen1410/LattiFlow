@@ -64,8 +64,10 @@ All notable changes to LattiFlow are listed here. The format follows
   and the circularity next to the reference ranges; its page gives the numbers on four grids and
   their limits.
 - `--snapshot PATH` saves a picture of the flow in `adjoint_bend.py`, `channel_physical.py`,
-  `cylinder_refined_ibm.py`, `porous_channel.py` and two turbulence scripts; the pages show it.
-- Every example card of the documentation opens a page of its own: the problem as it is solved, the
+  `cylinder_refined_ibm.py` and `porous_channel.py`; in `taylor_green_re1600.py` and `channel_re180.py` it
+  saves the velocity field (`.npz`), which `taylor_green_snapshot.py` and `channel_snapshot.py` draw. The
+  pages show the pictures.
+- Almost every example card of the documentation opens a page of its own: the problem as it is solved, the
   reference, the result with the source of each number, the run time and the options. The cavity page compares the run time
   with Oceananigans on the same hardware, the Rayleigh-Benard page adds a spectral solution
   (`docs/examples/reference/`).
