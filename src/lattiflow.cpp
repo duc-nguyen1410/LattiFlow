@@ -96,6 +96,17 @@ std::string to_string(Equilibrium equilibrium) {
   return equilibrium == Equilibrium::Corrected ? "corrected" : "standard";
 }
 
+ForceTerm parse_force_term(const std::string& name) {
+  const std::string n = lower(name);
+  if (n == "guo") return ForceTerm::Guo;
+  if (n == "first_order") return ForceTerm::FirstOrder;
+  throw std::invalid_argument("lattiflow: unknown forcing '" + name + "' (use guo or first_order)");
+}
+
+std::string to_string(ForceTerm forcing) {
+  return forcing == ForceTerm::FirstOrder ? "first_order" : "guo";
+}
+
 Device parse_device(const std::string& name) {
   const std::string n = lower(name);
   if (n == "auto") return Device::Auto;
@@ -222,6 +233,12 @@ std::unique_ptr<Solver> make_solver(const Config& cfg) {
   if (corrected && cfg.mpi_comm != nullptr)
     throw std::invalid_argument("lattiflow: the corrected equilibrium (Config::equilibrium) is not "
                                 "supported with MPI (Config::mpi_comm); use the standard equilibrium");
+  if (cfg.forcing != ForceTerm::Guo && cfg.mpi_comm != nullptr)
+    throw std::invalid_argument("lattiflow: the first-order force term (Config::forcing) is not "
+                                "supported with MPI (Config::mpi_comm); use the force term guo");
+  if (cfg.forcing != ForceTerm::Guo && cfg.collision == Collision::HRR)
+    throw std::invalid_argument("lattiflow: the first-order force term (Config::forcing) gains nothing "
+                                "with the HRR collision; use the collision TRT or MRT");
   if (cfg.mpi_comm != nullptr) {
 #ifdef LATTIFLOW_ENABLE_MPI
     return detail::make_mpi_solver(cfg);
