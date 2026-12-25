@@ -709,6 +709,12 @@ The refined solver (`RefinedSolver`) runs every operator of this guide:
 [`example_refined.py`](collision/example_refined.py) runs TRT on a refined
 channel.
 
+### 5.6 Scalars
+
+$\nu_t$ acts on the flow. A scalar keeps its diffusivity $D$ unless it is added with
+`turbulent_prandtl=Pr_t`. It then diffuses with $D + \nu_t/Pr_t$, with the $\nu_t$ of the flow in the same
+cell and step, on regular and refined grids: [scalar guide §2.9](scalar-porous-guide.md#29-eddy-diffusivity-scalars-with-the-smagorinsky-model).
+
 ---
 
 ## 6. HRR: hybrid recursive regularized BGK

@@ -143,6 +143,7 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `phase()`, `sim["phi"]` | 0 in the light fluid, 1 in the heavy one | `phase` |
 | `add_scalar(diffusivity, source=...)` | scalar unit per second: a number, an array with a value per cell, or a function of position, or of position and time | `set_scalar_source` |
 | `add_scalar(diffusivity, background_gradient=...)` | scalar unit per metre, one number per axis; the scalar is then the perturbation about the linear background | `set_scalar_source` |
+| `add_scalar(diffusivity, turbulent_prandtl=...)` | a pure number, with `smagorinsky`: the scalar diffuses with `diffusivity` + $\nu_t$ / `turbulent_prandtl` ([guide](scalar-porous-guide.md#29-eddy-diffusivity-scalars-with-the-smagorinsky-model)) | `add_scalar` |
 | `set_scalar_source(i, rate, velocity, field, every)`: changes the source during a run | scalar unit per second; `rate` also as a function of time, `field` as in `source=`; `velocity` in scalar unit per metre | `set_scalar_source` |
 | `sponge_ramp(widths, rate)`, `set_sponge(rate, velocity, scalars)` | m and 1/s; m/s; the scalar's unit | `sponge_ramp`, `set_sponge` |
 | `set_drag((rate_x, rate_y))` | 1/s | `set_drag` |

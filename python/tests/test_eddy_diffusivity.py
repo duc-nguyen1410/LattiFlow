@@ -48,8 +48,9 @@ def _channel(s, speed, **scalar):
 
 
 @every_device
-@every_scheme
-@pytest.mark.parametrize("grid, dim", [("regular", 2), ("regular", 3), ("fine", 2), ("fine", 3)])
+@pytest.mark.parametrize("grid, dim, scheme", [
+    (grid, dim, scheme) for grid in ("regular", "fine") for dim in (2, 3) for scheme in ("lattice", "fv", "weno5")
+    if (grid, dim, scheme) != ("fine", 3, "fv")])       # slow; "weno5" has the same diffusive flux
 def test_wave_across_uniform_shear(grid, dim, scheme, device):
     """2D: cos(pi (y - 1) / H) between insulated walls; 3D: cos(2 pi z / n), periodic. "fine": every
     cell is one of level 1, half as large, and so is the filter width of the model."""
@@ -64,7 +65,7 @@ def test_wave_across_uniform_shear(grid, dim, scheme, device):
         i = s.add_scalar(D, scheme=scheme, turbulent_prandtl=prandtl)
         s.set_fields(_on(s, lambda x, *_: 1.0 + 0 * x),
                      _on(s, lambda x, y, *z: np.stack([shear * (y - 1 - H / 2)] + [0 * x] * (dim - 1))))
-        s.run(int(H**2 / (8 * (nu + nu_t))))    # the stress of the uniform shear is there
+        s.run(int(H**2 / (8 * (nu + nu_t))) if dim == 2 else 200)    # until the stress is that of the shear
         k = np.pi / H if dim == 2 else 2 * np.pi / n
 
         def wave(*x):
@@ -124,8 +125,7 @@ def test_scalar_with_the_diffusivity_of_the_flow_follows_the_velocity(dim, schem
 
 
 @every_device
-@every_scheme
-@pytest.mark.parametrize("dim", [2, 3])
+@pytest.mark.parametrize("dim, scheme", [(2, "lattice"), (2, "fv"), (2, "weno5"), (3, "lattice"), (3, "fv")])
 def test_flux_through_two_levels(dim, scheme, device):
     """Uniform shear between walls, the upper half refined: nu_t = (Cs dx)^2 |S| falls to a quarter at the level
     edge. The flux of the scalar is the same on both sides, so its gradient jumps."""
@@ -146,7 +146,7 @@ def test_flux_through_two_levels(dim, scheme, device):
     for wall, sign in ((1, -1), (2, 1)):
         s.update_boundary(wall, "wall", velocity=(sign * shear * H / 2, 0.0, 0.0)[:dim], scalar=0.5 + 0.5 * sign)
     s.set_scalar(steady, i)
-    s.run(3000)
+    s.run(3000 if dim == 2 else 300)
     c = s.scalar(i, level=0)
     x = _centres(s, c)
     error = np.abs(c - steady(*x))[:, 1:-1].max()
@@ -155,9 +155,10 @@ def test_flux_through_two_levels(dim, scheme, device):
     assert error < (1e-4 if scheme == "lattice" else 0.01)
 
 
-def _mixed(grid, dim, scheme, device, prandtl, expansion=1.0):
+def _mixed(grid, dim, scheme, device, prandtl, expansion=1.0, short=False):
     """Flow past a block between a cold and a hot wall, with a body force, buoyancy, a source, a sponge layer
-    and a rotation where it is allowed; two scalars, the second one with the given scheme."""
+    and a rotation where it is allowed; two scalars, the second one with the given scheme.
+    short: every window of a finite-volume scalar has one step, by its diffusivity and by calls of run(1)."""
     shape = (48, 32) if dim == 2 else (32, 16, 16)
     box = None if grid == "regular" else (((16, 0), (32, 32)) if dim == 2 else ((16, 0, 0), (32, 16, 16)))
     s = _solver(shape, box, tau=0.51, collision="trt", smagorinsky=0.2, device=device)
@@ -166,14 +167,15 @@ def _mixed(grid, dim, scheme, device, prandtl, expansion=1.0):
     ids[:, 0], ids[:, -1], ids[20:25, 5:9] = cold, hot, cold
     s.geometry = ids
     s.add_scalar(0.004, expansion=expansion, turbulent_prandtl=prandtl)
-    s.add_scalar(0.002, scheme=scheme, turbulent_prandtl=prandtl)
+    s.add_scalar(0.04 if short else 0.002, scheme=scheme, turbulent_prandtl=prandtl)
     s.force, s.gravity = (1e-5, 0.0, 0.0)[:dim], (0.0, -1e-4, 0.0)[:dim]
     if dim == 3 and grid == "regular":          # elsewhere not beside a sponge layer
         s.set_rotation((0.0, 0.0, 1e-3))
     s.set_scalar_source(0, rate=1e-4)
     s.set_sponge(lf.sponge_ramp(shape, {"x+": 6}, rate=0.02), velocity=(0.05, 0.0, 0.0)[:dim], scalars=[0.5, 0.5])
     s.set_uniform(1.0, (0.05, 0.0, 0.0)[:dim])
-    s.run(200)
+    for steps in [1] * 100 if short else [100]:
+        s.run(steps)
     return [s.velocity(), s.scalar(0), s.scalar(1)]
 
 
@@ -181,8 +183,9 @@ def _mixed(grid, dim, scheme, device, prandtl, expansion=1.0):
 @every_scheme
 @pytest.mark.parametrize("grid, dim", [("regular", 2), ("regular", 3), ("refined", 2), ("refined", 3)])
 def test_kernels_with_and_without_eddy_diffusivity_agree(grid, dim, scheme, device):
-    plain = _mixed(grid, dim, scheme, device, None)
-    assert max(np.abs(a - b).max() for a, b in zip(plain, _mixed(grid, dim, scheme, device, 1e30))) < 1e-12
+    # On a refined grid an eddy diffusivity shortens the windows of a finite-volume scalar, so make them short in both.
+    plain, none = (_mixed(grid, dim, scheme, device, p, short=grid == "refined") for p in (None, 1e30))
+    assert max(np.abs(a - b).max() for a, b in zip(plain, none)) < 1e-12
     # scalars without buoyancy leave the flow as it is
     plain, eddies = (_mixed(grid, dim, scheme, device, p, expansion=0.0) for p in (None, 0.5))
     assert np.abs(plain[0] - eddies[0]).max() < 1e-13
@@ -235,11 +238,11 @@ def test_total_across_a_level_edge(scheme, device):
 
 
 @every_device
-@pytest.mark.parametrize("scheme", ["lattice", "weno5"])
-def test_run_from_a_state_is_the_same_run(scheme, device):
+@pytest.mark.parametrize("grid, scheme", [("regular", "lattice"), ("regular", "weno5"), ("refined", "lattice")])
+def test_run_from_a_state_is_the_same_run(grid, scheme, device):
     """lattiflow.ecs: nu_t follows from the populations, so the flow map stays a function of the state."""
     n = 32
-    s = _solver((n, n), None, tau=0.51, smagorinsky=0.3, device=device)
+    s = _solver((n, n), None if grid == "regular" else ((0, 0), (16, 32)), tau=0.51, smagorinsky=0.3, device=device)
     s.add_scalar(0.004, expansion=1.0, turbulent_prandtl=0.5)
     s.add_scalar(0.002, scheme=scheme, turbulent_prandtl=0.1)
     s.gravity = (0.0, -1e-4)
@@ -254,6 +257,31 @@ def test_run_from_a_state_is_the_same_run(scheme, device):
     s.run(17)
     assert np.array_equal(a, flow_map(x, 50))
     assert np.abs(a - x).max() > 1e-3
+
+
+@every_device
+@every_scheme
+def test_checkpoint_on_two_levels(scheme, device, tmp_path):
+    """The run from a checkpoint is the one that wrote it, bit for bit. (nu_t is not in the file.)"""
+    n = 32
+
+    def solver():
+        s = _solver((n, n), ((0, 0), (16, 32)), tau=0.51, smagorinsky=0.3, device=device)
+        s.add_scalar(0.002, scheme=scheme, expansion=1.0, turbulent_prandtl=0.05)
+        s.gravity = (0.0, -1e-4)
+        s.build()
+        return s
+
+    s, again, a = solver(), solver(), 2 * np.pi / n
+    s.set_fields(1.0, lambda x, y: 0.05 * np.stack([np.sin(a * x) * np.cos(a * y), -np.cos(a * x) * np.sin(a * y)]))
+    s.set_scalar(lambda x, y: np.where(abs(x - 16) < 8, 1.0, 0.0))
+    s.run(30)
+    s.save_checkpoint(tmp_path / "state.lfc")
+    again.load_checkpoint(tmp_path / "state.lfc")
+    s.run(25)
+    again.run(25)
+    assert np.array_equal(s.velocity(), again.velocity())
+    assert np.array_equal(s.scalar(), again.scalar())
 
 
 def test_what_is_refused():

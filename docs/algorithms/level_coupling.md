@@ -100,6 +100,34 @@ $a_1$ is the stress of the strain rate that σ < 1 blends in).
 Scalars go the same way: `rebuild_scalars()` rebuilds $h_i$ from $C$,
 $\mathbf J$ and the rescaled non-equilibrium flux $\mathbf J - C\mathbf u$.
 
+### Scalars with an eddy diffusivity
+
+The filter width of the Smagorinsky model is the cell of each level, so the diffusivity
+$D + \nu_t/Pr_t$ jumps at the edge between two levels, in physical units by up to a factor of four. The flux of
+the scalar is the same on both sides of such an edge, and its gradient jumps. The rescaling above assumes
+the same gradient on both sides, therefore `add_eddy()` changes it for these scalars. With $e = \nu_t/(c_s^2 Pr_t)$ of
+the source cell, $r = \Delta x_t/\Delta x_s$, and $\tau_{0,t}$, $\tau_{0,s}$ the values of $D$ alone,
+
+$$
+\tau_s = \tau_{0,s} + e,\qquad \tau_t = \tau_{0,t} + r\,e,\qquad
+k = \frac{\tau_s - ½}{\tau_t - ½},\qquad \sigma = \frac{\tau_t}{\tau_s}\,k .
+$$
+
+$k$ is the ratio of the two gradients, each per cell of its own level, for the same flux; without a jump
+$k = r$, which is the formula above. The centre of the halo cell lies half a cell beyond the edge, where the
+gradient is $kG$ and not $rG$, so $C$ there changes by
+
+$$
+\Delta C = \pm\tfrac12\,(k - r)\,G,\qquad G = -\frac{J_n - C j_n}{c_s^2\tau_s},
+$$
+
+with $n$ the axis across the edge, $G$ the gradient per cell of the source level, and + where the halo cell lies above the edge.
+With uniform shear along the edge, a steady flux of the scalar through two levels then has an error of
+$4\cdot10^{-5}$ of the difference between the walls (`test_flux_through_two_levels`).
+
+The flow has no such correction: with LES the shear stress jumps at a level edge
+([known issue 37](../known-issues.md)).
+
 ## A force that changes during a run
 
 The stored populations hold half a step of the force, $\mathbf F_L/2$ with

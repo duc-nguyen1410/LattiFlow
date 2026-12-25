@@ -51,6 +51,19 @@ MPI) and on refined grids; both are set by the script again after `load_checkpoi
 perturbation form for stratified flow, the limit on the rate and validation:
 [source and sponge guide](../source-sponge-guide.md).
 
+## Eddy diffusivity (large-eddy simulation)
+
+```python
+sim = lf.Solver((256, 256, 128), tau=0.501, smagorinsky=0.16)   # the flow has nu + nu_t
+sim.add_scalar(D, turbulent_prandtl=1.0)                        # the scalar has D + nu_t / 1.0
+```
+
+`smagorinsky` adds an eddy viscosity ν_t to the flow. A scalar gets an eddy diffusivity ν_t / Pr_t only with
+the argument `turbulent_prandtl`, the turbulent Prandtl number Pr_t (for salt: the turbulent Schmidt number).
+Without it the scalar keeps D alone. It works for lattice and finite-volume scalars, on regular and refined
+grids, and `Simulation.add_scalar` takes the same argument. Which value to take, checks and limits:
+[guide §2.9](../scalar-porous-guide.md#29-eddy-diffusivity-scalars-with-the-smagorinsky-model).
+
 ## Buoyancy: natural and double-diffusive convection
 
 ```python

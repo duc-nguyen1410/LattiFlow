@@ -68,6 +68,7 @@ scalar takes the name, and `sim["T"]` is the field.
 | Term | Call | Coefficient |
 |---|---|---|
 | diffusion $\kappa\nabla^2 C$ | `sim.add_scalar(kappa)` | $\kappa$ |
+| eddy diffusion $\nabla\cdot(\nu_t/Pr_t\,\nabla C)$ with the eddy viscosity $\nu_t$ of the Smagorinsky model ([guide](../scalar-porous-guide.md#29-eddy-diffusivity-scalars-with-the-smagorinsky-model)) | `Simulation(..., smagorinsky=Cs)` and `sim.add_scalar(kappa, turbulent_prandtl=Pr_t)` | turbulent Prandtl number $Pr_t$, for salt the turbulent Schmidt number |
 | source $q$, uniform or per cell | `sim.add_scalar(kappa, source=q)`; `sim.set_scalar_source("T", ...)` changes it during a run | scalar unit per time |
 | background gradient: $C = \mathbf{G}\cdot\mathbf{x} + C'$, solved for $C'$ | `sim.add_scalar(kappa, background_gradient=(Gx, Gy))` | $\mathbf{G}$ |
 | sponge $-\sigma\,(C - C_t)$ | `sim.set_sponge(rate, scalars={"T": Tt})` | the same $\sigma(\mathbf{x})$ as for the velocity |
@@ -163,7 +164,8 @@ print(f"highest temperature {sim['T'].max():.3f}; without flow q / (8 kappa) = {
 ## What is not available
 
 - A viscosity or diffusivity that varies in space (the Smagorinsky model adds an
-  eddy viscosity, see [collision operators](../collision-guide.md)).
+  eddy viscosity, see [collision operators](../collision-guide.md), and with
+  `turbulent_prandtl` an eddy diffusivity).
 - A Coriolis parameter that varies in space (beta plane).
 - The induced magnetic field, and the magnetic force in 3D.
 - Reactions: a source that depends on the scalars themselves.

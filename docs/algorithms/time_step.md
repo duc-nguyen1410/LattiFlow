@@ -63,7 +63,7 @@ Other arguments:
 | `sponge` | last argument, default `NoSponge` (no code): a `SpongeCell` with the sponge rate `sig` and target velocity `ut` at this cell ([forcing.md](forcing.md)); `sig > 0` replaces the force by the total force with the sponge (`sponge_force`, in a porous cell `sponge_porous`) before the velocity is computed |
 | `rho, ux, uy, uz` | outputs: ρ and **u** of this cell (u includes the half force), used by the scalars |
 | `links` | link fractions for interpolated bounce-back, or `NoLinks` |
-| `model` | `BgkOnly` (default: `collide()`), a `CollisionModel` for TRT / MRT / LES, or the cell model of HRR ([collision.md](collision.md)) |
+| `model` | `BgkOnly` (default: `collide()`), a `CollisionModel` for TRT / MRT / LES, the cell model of HRR ([collision.md](collision.md)), or that of a scalar with an eddy diffusivity ([scalar.md](scalar.md#eddy-diffusivity--eddymodelreal-eddy_diffusivityhpp)) |
 
 In a porous cell the force passed to `collide()` is the total force
 (body force + drag) returned by `porous_flow()`, and `inv_eps = 1/ε`.
