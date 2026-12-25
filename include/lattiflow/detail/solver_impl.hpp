@@ -868,6 +868,7 @@ class KokkosSolver final : public Solver {
     fv_fixed_ = steps;
   }
   int fv_window() const override { return fv_fixed_; }
+  int fv_last_parts() const override { return fv_parts_; }
   int fv_adaptive_window(bool margin) override {
     if (!any_fv())
       throw std::logic_error("lattiflow::fv_adaptive_window: the solver has no finite-volume "
@@ -2543,6 +2544,7 @@ class KokkosSolver final : public Solver {
                              "not support " + no + " yet");
     for (const ScalarField& sc : scalars_)
       if (sc.fv && sc.relax) fv_check_sponge<S::dim>(sc.scheme, sponge_max_, sc.diffusivity);
+    fv_parts_ = 1;
     while (steps > 0) {
       const int m = std::min(steps, fv_start(fv_fixed_ > 0));
       for (int s = 0; s < int(scalars_.size()); ++s)
@@ -2756,6 +2758,7 @@ class KokkosSolver final : public Solver {
     ScalarField& sc = scalars_[s];
     const int n = fv_limited(sc.scheme)
                       ? fv_parts<S::dim>(out, sc.diffusivity, sc.relax ? sponge_max_ : 0.0, m) : 1;
+    fv_parts_ = std::max(fv_parts_, n);
     ScalarStage<Faces, Real, CView, FView, ScalarView, FlagView, TableView, FView> st;
     st.faces = faces;
     st.js = fv_js_;
@@ -2831,6 +2834,7 @@ class KokkosSolver final : public Solver {
   double sponge_max_ = 0.0;    // largest rate of the sponge layers
   int fv_m_prev_ = 1;          // steps of the last window
   int fv_fixed_ = 0;           // set_fv_window: steps of every window, 0: from the flow
+  int fv_parts_ = 1;           // most parts of a window in the last run()
 
   // ---- two-phase flow ----------------------------------------------------------
   std::size_t phase_bytes() const {
