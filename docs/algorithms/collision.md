@@ -82,11 +82,12 @@ full $M^{-1} S M$ product (the rates of the conserved rows drop out), with
 Momentum: all three give $\sum_i \mathbf c_i f_i^* = \mathbf j + \mathbf F$
 (the momentum rate drops out), so `velocity()` and the outputs are unchanged.
 
-`collide()` has two forms. MRT computes $f_i^{eq}$, $F_i$ and the (LES) rate direction by
-direction (`collide_sums()`), then calls `relax<S>(f, eq, F, wp, store)`, which does the
-relaxation for *any* given equilibrium and forcing term. The two-phase hydrodynamics
-([phase_field.md](phase_field.md)) call `relax()` with their own $g^{eq}$ and $F_i$.
-TRT, and BGK with an eddy viscosity, take two opposite directions at a time.
+`collide()` has two forms. TRT, BGK with an eddy viscosity and, on a GPU, MRT take two opposite
+directions at a time (below). MRT on a CPU goes direction by direction (`collide_sums()`), because
+there the pairs took 1.3 to 2 times as long (D3Q19, 8 cores): it computes $f_i^{eq}$, $F_i$ and the
+(LES) rate, then calls `relax<S>(f, eq, F, wp, store)`, which does the relaxation for *any* given
+equilibrium and forcing term. The two-phase hydrodynamics ([phase_field.md](phase_field.md)) call
+`relax()` with their own $g^{eq}$ and $F_i$.
 
 ### Two opposite directions at a time: `collide_pairs()`
 
@@ -111,8 +112,9 @@ round-off (`tests/test_collision_pairs.cpp`). The two second-order parts are one
 because $s^{eq} - \tfrac12 F^s = w_i \left(A + 9\, (\mathbf c_i \cdot \mathbf u)(\mathbf c_i \cdot \mathbf a)\right)$ with
 $A = 2\rho - 3\rho\, \mathbf u^2 + 3\, \mathbf u \cdot \mathbf F$ and $\mathbf a = \rho \mathbf u - \mathbf F$, and only
 $c_{i\alpha} \in \{-1, 0, 1\}$ is left in the scalar products. The stress $\Pi$ of the eddy viscosity
-needs only $s - s^{eq} + \tfrac12 F^s$, because the odd parts cancel in it. With
-`forcing="first_order"` $F^s = 0$.
+needs only $s - s^{eq} + \tfrac12 F^s$, because the odd parts cancel in it. So do the moments
+$\mathbf m_k \cdot (f - f^{eq} + F/2)$ of MRT: its fixed-rate rows are even, and their correction is
+subtracted from $E$. With `forcing="first_order"` $F^s = 0$.
 
 ## HRR: `HrrModel<Real>` / `HrrCell<Real>` (`hrr.hpp`)
 

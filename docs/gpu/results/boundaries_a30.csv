@@ -1,51 +1,51 @@
 lattice,grid,case,collision,mlups_0.3.2,mlups_0.4.0.dev0,ratio
-D3Q19,128x128x128,"periodic",bgk,2591,2584,1.00
-D3Q19,128x128x128,"walls",bgk,2086,2588,1.24
-D3Q19,128x128x128,"periodic; eddy viscosity, rotation, force field",bgk,1222,1787,1.46
-D3Q19,128x128x128,"wall, free-slip face; eddy viscosity, rotation, force field",bgk,1224,1770,1.45
-D3Q19,128x128x128,"periodic",trt,2599,2602,1.00
-D3Q19,128x128x128,"walls",trt,1301,2492,1.92
-D3Q19,128x128x128,"periodic; eddy viscosity, rotation, force field",trt,1090,1616,1.48
-D3Q19,128x128x128,"wall, free-slip face; eddy viscosity, rotation, force field",trt,1094,1603,1.47
-D3Q19,128x128x128,"periodic",mrt,2606,2606,1.00
-D3Q19,128x128x128,"walls",mrt,1246,2377,1.91
-D3Q19,128x128x128,"periodic; eddy viscosity, rotation, force field",mrt,1088,1438,1.32
-D3Q19,128x128x128,"wall, free-slip face; eddy viscosity, rotation, force field",mrt,1089,1430,1.31
-D3Q19,128x128x128,"periodic",hrr,1369,1390,1.02
-D3Q19,128x128x128,"walls",hrr,782.8,966.2,1.23
-D2Q9,128x64,"walls, square obstacle, body force",bgk,1076,1142,1.06
-D2Q9,128x64,"walls, square obstacle, body force",trt,999.5,1030,1.03
-D2Q9,128x64,"walls, square obstacle, body force",hrr,641,668.2,1.04
-D2Q9,512x130,"walls, square obstacle, body force",bgk,4467,4771,1.07
-D2Q9,512x130,"walls, square obstacle, body force",trt,3877,3932,1.01
+D3Q19,128x128x128,"periodic",bgk,2591,2571,0.99
+D3Q19,128x128x128,"walls",bgk,2086,2585,1.24
+D3Q19,128x128x128,"periodic; eddy viscosity, rotation, force field",bgk,1222,2236,1.83
+D3Q19,128x128x128,"wall, free-slip face; eddy viscosity, rotation, force field",bgk,1224,2232,1.82
+D3Q19,128x128x128,"periodic",trt,2599,2588,1.00
+D3Q19,128x128x128,"walls",trt,1301,2578,1.98
+D3Q19,128x128x128,"periodic; eddy viscosity, rotation, force field",trt,1090,2237,2.05
+D3Q19,128x128x128,"wall, free-slip face; eddy viscosity, rotation, force field",trt,1094,2233,2.04
+D3Q19,128x128x128,"periodic",mrt,2606,2596,1.00
+D3Q19,128x128x128,"walls",mrt,1246,2559,2.05
+D3Q19,128x128x128,"periodic; eddy viscosity, rotation, force field",mrt,1088,2214,2.03
+D3Q19,128x128x128,"wall, free-slip face; eddy viscosity, rotation, force field",mrt,1089,2209,2.03
+D3Q19,128x128x128,"periodic",hrr,1369,1355,0.99
+D3Q19,128x128x128,"walls",hrr,782.8,951.2,1.22
+D2Q9,128x64,"walls, square obstacle, body force",bgk,1076,1141,1.06
+D2Q9,128x64,"walls, square obstacle, body force",trt,999.5,1060,1.06
+D2Q9,128x64,"walls, square obstacle, body force",hrr,641,666.8,1.04
+D2Q9,512x130,"walls, square obstacle, body force",bgk,4467,4782,1.07
+D2Q9,512x130,"walls, square obstacle, body force",trt,3877,4514,1.16
 D2Q9,512x130,"walls, square obstacle, body force",hrr,1678,1616,0.96
-D2Q9,2048x512,"walls, square obstacle, body force",bgk,5102,5094,1.00
-D2Q9,2048x512,"walls, square obstacle, body force",trt,4852,4866,1.00
-D2Q9,2048x512,"walls, square obstacle, body force",hrr,2100,2006,0.96
-D2Q9,64x64,"lid-driven cavity",bgk,559.2,640.2,1.14
-D2Q9,64x64,"lid-driven cavity",trt,516.2,591.1,1.15
-D2Q9,64x64,"lid-driven cavity",hrr,339.7,400.7,1.18
-D2Q9,128x128,"lid-driven cavity",bgk,1869,2131,1.14
-D2Q9,128x128,"lid-driven cavity",trt,1683,1968,1.17
-D2Q9,128x128,"lid-driven cavity",hrr,976.5,1031,1.06
-D2Q9,256x256,"lid-driven cavity",bgk,4184,4836,1.16
-D2Q9,256x256,"lid-driven cavity",trt,3566,4298,1.21
-D2Q9,256x256,"lid-driven cavity",hrr,1565,1621,1.04
-D2Q9,512x512,"lid-driven cavity",bgk,4408,4609,1.05
-D2Q9,512x512,"lid-driven cavity",trt,4074,4459,1.09
-D2Q9,512x512,"lid-driven cavity",hrr,1915,1939,1.01
-D2Q9,1024x1024,"lid-driven cavity",bgk,4985,5097,1.02
-D2Q9,1024x1024,"lid-driven cavity",trt,4768,5002,1.05
-D2Q9,1024x1024,"lid-driven cavity",hrr,2122,2087,0.98
+D2Q9,2048x512,"walls, square obstacle, body force",bgk,5102,5073,0.99
+D2Q9,2048x512,"walls, square obstacle, body force",trt,4852,5032,1.04
+D2Q9,2048x512,"walls, square obstacle, body force",hrr,2100,1989,0.95
+D2Q9,64x64,"lid-driven cavity",bgk,559.2,638.6,1.14
+D2Q9,64x64,"lid-driven cavity",trt,516.2,589.9,1.14
+D2Q9,64x64,"lid-driven cavity",hrr,339.7,402.3,1.18
+D2Q9,128x128,"lid-driven cavity",bgk,1869,2115,1.13
+D2Q9,128x128,"lid-driven cavity",trt,1683,2055,1.22
+D2Q9,128x128,"lid-driven cavity",hrr,976.5,1033,1.06
+D2Q9,256x256,"lid-driven cavity",bgk,4184,4822,1.15
+D2Q9,256x256,"lid-driven cavity",trt,3566,4596,1.29
+D2Q9,256x256,"lid-driven cavity",hrr,1565,1620,1.04
+D2Q9,512x512,"lid-driven cavity",bgk,4408,4593,1.04
+D2Q9,512x512,"lid-driven cavity",trt,4074,4503,1.11
+D2Q9,512x512,"lid-driven cavity",hrr,1915,1914,1.00
+D2Q9,1024x1024,"lid-driven cavity",bgk,4985,5077,1.02
+D2Q9,1024x1024,"lid-driven cavity",trt,4768,5029,1.05
+D2Q9,1024x1024,"lid-driven cavity",hrr,2122,2077,0.98
 D3Q19,16x16x16,"lid-driven cavity",bgk,288.2,364,1.26
-D3Q19,16x16x16,"lid-driven cavity",trt,257.6,335.6,1.30
-D3Q19,16x16x16,"lid-driven cavity",hrr,172.1,211.2,1.23
-D3Q19,32x32x32,"lid-driven cavity",bgk,1135,1321,1.16
-D3Q19,32x32x32,"lid-driven cavity",trt,821.5,1256,1.53
-D3Q19,32x32x32,"lid-driven cavity",hrr,470.7,667.8,1.42
-D3Q19,64x64x64,"lid-driven cavity",bgk,1499,2067,1.38
-D3Q19,64x64x64,"lid-driven cavity",trt,1079,1735,1.61
-D3Q19,64x64x64,"lid-driven cavity",hrr,652.1,850.7,1.30
-D3Q19,96x96x96,"lid-driven cavity",bgk,1452,2252,1.55
-D3Q19,96x96x96,"lid-driven cavity",trt,1025,1861,1.82
-D3Q19,96x96x96,"lid-driven cavity",hrr,585.8,823.6,1.41
+D3Q19,16x16x16,"lid-driven cavity",trt,257.6,342.8,1.33
+D3Q19,16x16x16,"lid-driven cavity",hrr,172.1,210.6,1.22
+D3Q19,32x32x32,"lid-driven cavity",bgk,1135,1322,1.16
+D3Q19,32x32x32,"lid-driven cavity",trt,821.5,1235,1.50
+D3Q19,32x32x32,"lid-driven cavity",hrr,470.7,666.2,1.42
+D3Q19,64x64x64,"lid-driven cavity",bgk,1499,2058,1.37
+D3Q19,64x64x64,"lid-driven cavity",trt,1079,1969,1.82
+D3Q19,64x64x64,"lid-driven cavity",hrr,652.1,834.2,1.28
+D3Q19,96x96x96,"lid-driven cavity",bgk,1452,2232,1.54
+D3Q19,96x96x96,"lid-driven cavity",trt,1025,2144,2.09
+D3Q19,96x96x96,"lid-driven cavity",hrr,585.8,802.5,1.37
