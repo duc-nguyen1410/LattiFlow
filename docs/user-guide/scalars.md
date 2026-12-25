@@ -55,7 +55,7 @@ perturbation form for stratified flow, the limit on the rate and validation:
 
 ```python
 sim = lf.Solver((256, 256, 128), tau=0.501, smagorinsky=0.16)   # the flow has nu + nu_t
-sim.add_scalar(D, turbulent_prandtl=1.0)                        # the scalar has D + nu_t / 1.0
+sim.add_scalar(1e-3, turbulent_prandtl=1.0)                     # the scalar has 1e-3 + nu_t / 1.0
 ```
 
 `smagorinsky` adds an eddy viscosity ν_t to the flow. A scalar gets an eddy diffusivity ν_t / Pr_t only with

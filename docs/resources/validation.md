@@ -43,6 +43,8 @@ ParaView uses) and compare it value by value with the solver's arrays.
 | Refined grid: start-up Poiseuille | series solution | ≤ 3.1·10⁻⁴ of u_max (uniform: 2.2·10⁻⁴) |
 | Refined grid: cylinder at Re = 100, free-slip channel walls (`examples/cylinder_refined.py`) | uniform fine grid | `--steps 30000`: St 0.1919 vs 0.1918, wake amplitude 1.3668 vs 1.3660, 65 % of the cells |
 | Refined grid: scalar, no refinement / conduction through an interface | regular solver / exact linear profile | identical / 6·10⁻¹⁰ |
+| Eddy diffusivity of a scalar with the Smagorinsky model (`turbulent_prandtl`): a wave across uniform shear, lattice and finite-volume scalars, 64 cells | decay with D + ν_t/Pr_t | diffusivity off by 2.1·10⁻⁴ (2D) and at most 9.6·10⁻⁴ (3D), order 2 |
+| Eddy diffusivity on two levels: steady flux between two walls, 32 coarse cells | exact profile, with another slope on each level | largest error 4·10⁻⁵ (lattice), 4·10⁻³ (finite volumes) of the difference between the walls |
 | Porous: uniform medium, Darcy and Forchheimer, all lattices × precisions × devices | u = GK/ν; quadratic Forchheimer root | 10⁻⁶ (double), 10⁻⁴ (single) |
 | Porous: Brinkman channel (ε = 0.6, K = 4) | cosh profile | 0.55 % of u_max; low K (r Δx ≈ 0.9) converges at 2nd order |
 | Porous: clear fluid over a porous layer | exact coupled solution | 0.23 % / 0.58 % |
