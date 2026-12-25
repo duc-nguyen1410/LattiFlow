@@ -24,6 +24,13 @@ overwritten at the next step. `interface_cells(level)`,
 `interface_records(level)` and `set_interface_records(values, level)` read and
 set it for the fluid cells; `set_populations` alone derives it anew.
 
+On a CPU the kernel of the time step writes the records on the way, from the
+populations that it has streamed anyway
+([refined_step.md](refined_step.md#rows-on-a-cpu)), and
+the numbers of a record lie side by side in memory, because the interpolation
+reads whole records. On a GPU the same number of all records lies side by side.
+A checkpoint file has the order of the GPU in both cases.
+
 At the start there is no last collision. `fill_flow()` and `fill_scalar()`
 therefore write two states: the current buffer after a collision
 ($\mathbf j^* = \rho\mathbf u + \mathbf F_L/2$) and the old buffer before it
@@ -99,6 +106,20 @@ $a_1$ is the stress of the strain rate that σ < 1 blends in).
 
 Scalars go the same way: `rebuild_scalars()` rebuilds $h_i$ from $C$,
 $\mathbf J$ and the rescaled non-equilibrium flux $\mathbf J - C\mathbf u$.
+
+`HaloFill` fills one halo cell. A GPU runs it for every cell. A CPU runs
+`FillCells` (`refined_rows.hpp`), which takes 16 halo cells at a time:
+
+1. The moments, cell by cell, with the functions of `HaloFill` (`coarse_at()`,
+   `neighbour()`, `slope()`, `mean_of_fine()`). The $2^{d-1}$ or more halo
+   cells in one coarse cell share its record and its gradients, which are
+   computed once.
+2. The populations of the 16 cells in a loop with vector instructions, with
+   `neq_scales()` and `rebuild()`, `rebuild_model()` or `rebuild_hrr()`.
+
+Both call the same functions, so a change of a formula in `level_coupling.hpp`
+holds for both. A new step in `HaloFill::operator()` needs its place in
+`FillCells::cells()` too.
 
 ## A force that changes during a run
 

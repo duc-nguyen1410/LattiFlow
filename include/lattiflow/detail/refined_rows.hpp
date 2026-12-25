@@ -69,24 +69,25 @@ inline void pull_row(const G& g, const NbrView& nbr, int y, int z, int b, Real (
 }
 
 // CollisionModel with its kind, and whether it is an LES, as constants: a branch in the loop over
-// the cells of a row would keep the compiler from using vector instructions.
+// the cells of a row would keep the compiler from using vector instructions. collide() is that of
+// CollisionModel.
 template <class Real, Collision Kind, bool Les>
-struct FixedCollision {
+struct FixedCollision : CollisionModel<Real> {
   static constexpr Collision kind = Kind;
   static constexpr bool kLes = Les;
-  Real lambda, cs2;
   template <class S, bool Force, class Store>
   KOKKOS_FORCEINLINE_FUNCTION void collide(const Real* f, Real omega, Real rho, Real ux, Real uy,
                                            Real uz, Real fx, Real fy, Real fz, Real inv_eps,
                                            const Store& store) const {
     Real eq[S::Q], F[S::Q];
+    const Real part = this->second * inv_eps;
     LATTIFLOW_UNROLL
     for (int i = 0; i < S::Q; ++i) {
       eq[i] = feq<S>(i, rho, ux, uy, uz, inv_eps);
-      F[i] = Force ? guo_force<S>(i, ux, uy, uz, fx, fy, fz, inv_eps) : Real(0);
+      F[i] = Force ? guo_force<S>(i, ux, uy, uz, fx, fy, fz, part) : Real(0);
     }
-    if constexpr (Les) omega = smagorinsky_omega<S>(f, eq, F, omega, rho, cs2);
-    CollisionModel<Real>{Kind, lambda}.template relax<S>(f, eq, F, omega, store);
+    if constexpr (Les) omega = smagorinsky_omega<S>(f, eq, F, omega, rho, this->cs2);
+    CollisionModel<Real>{Kind, this->lambda}.template relax<S>(f, eq, F, omega, store);
   }
 };
 // body(FixedCollision of this model), and body(model) for the models without a choice at run time.
@@ -98,9 +99,9 @@ template <class Real, class Body>
 inline void with_fixed(const CollisionModel<Real>& m, const Body& body) {
   const auto of_kind = [&](auto kind) {
     if (m.cs2 > Real(0))
-      body(FixedCollision<Real, decltype(kind)::value, true>{m.lambda, m.cs2});
+      body(FixedCollision<Real, decltype(kind)::value, true>{m});
     else
-      body(FixedCollision<Real, decltype(kind)::value, false>{m.lambda, m.cs2});
+      body(FixedCollision<Real, decltype(kind)::value, false>{m});
   };
   if (m.kind == Collision::TRT)
     of_kind(std::integral_constant<Collision, Collision::TRT>{});

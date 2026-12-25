@@ -46,14 +46,14 @@ the flag `brinkman_` keeps the two features apart. Unlike a sponge rate,
 $\alpha$ has no upper limit. With one level this is the regular solver's
 Brinkman step to round-off (`test_refined_state`).
 
-## Rows on a CPU: `detail/refined_rows.hpp`
+## Rows on a CPU
 
 A CPU core can do the arithmetic of several cells with one instruction (in
 double precision 2 cells with SSE2, 4 with AVX2, 8 with AVX-512), if the
 compiler finds a loop whose passes all do the same, with numbers that lie side
 by side in memory. In a block, the values of one population lie side by side
-along x. On a CPU `step_rows()` therefore runs one pass per row of $B$ cells
-instead of one per cell (`StepRow`):
+along x. On a CPU `step_rows()` (`detail/refined_rows.hpp`) therefore runs one
+pass per row of $B$ cells instead of one per cell (`StepRow`):
 
 | Step | Function | What it does |
 |---|---|---|

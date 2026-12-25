@@ -97,7 +97,9 @@ CUDA compiler.
    | `refined_layout.hpp` | block tree, 2:1 balance, halo / record / neighbour tables (host) | [refined_blocks.md](algorithms/refined_blocks.md) |
    | `refined_moments.hpp` | moment records, `Buoyancy`, `StoreMoments` | [level_coupling.md](algorithms/level_coupling.md) |
    | `level_coupling.hpp` | `rebuild()`, `HaloFill`: coarse ↔ fine | [level_coupling.md](algorithms/level_coupling.md) |
+   | `refined_follow.hpp`, `refined_rebuild.hpp`, `refined_store.hpp` | `follow()`: where the flow wants a level; new blocks during a run and what they are made from; kept memory | [refined_follow.md](algorithms/refined_follow.md) |
    | `refined_step.hpp` | `BlockStreamCollide`: `flow_cell()` on every block cell | [refined_step.md](algorithms/refined_step.md) |
+   | `refined_rows.hpp` | the same on a CPU, a row of cells at a time; halo cells 16 at a time | [refined_step.md](algorithms/refined_step.md#rows-on-a-cpu) |
    | `refined_output.hpp` | `block_cell_values()`: ρ, u, C of a block cell | [refined_output.md](algorithms/refined_output.md) |
    | `refined_force.hpp` | `BlockMomentumExchange`: force and torque on a bounce-back wall, one level | [momentum_exchange.md](algorithms/momentum_exchange.md) |
    | `refined_ibm.hpp` | `RefinedIbm`: immersed bodies on one level (block lookup, `BlockIbmMoments`, force sums in level-0 units, placement checks) | [refined_ibm.md](algorithms/refined_ibm.md), [refined-ibm-guide.md](refined-ibm-guide.md) |
@@ -217,6 +219,7 @@ feature is used.
 | immersed boundary | `tests/test_ibm.cpp` | `test_ibm.py` | |
 | spring-mounted bodies (FSI) | `tests/test_ibm.cpp` (5, 6), `test_refined_ibm.cpp` | `test_ibm.py`, `test_refined_ibm.py` | `examples/viv_cylinder.py` |
 | refinement | `tests/test_refined.cpp`, `test_refined_3d.cpp` | `test_refined.py` | `examples/cylinder_refined.py` |
+| levels that follow the flow | `tests/test_refined_layout.cpp` | `test_follow.py`, `test_refined_rebuild.py`, `test_refined_rebuild_walls.py` | `examples/cylinder_refined.py --follow` |
 | immersed bodies on refined grids | `tests/test_refined_ibm.cpp` | `test_refined_ibm.py` | `examples/cylinder_refined_ibm.py`, `docs/refined_ibm/` |
 | VTK output | | `test_vtk.py` | |
 | checkpoint and restart | `tests/test_checkpoint.cpp`, `tests/test_mpi.cpp` | `test_checkpoint.py` | |

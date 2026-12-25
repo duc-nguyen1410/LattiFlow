@@ -1016,7 +1016,8 @@ dotted line is the linear fit to the $R = 32$ runs. The bubble 1/1000
 diameter 0.5 starts at rest at $(0.5, 0.5)$ in a $1\times2$ box with no-slip
 top and bottom; the sides are periodic here, which equals their free-slip
 sides for this symmetric flow. Case 1: $\rho = 1000/100$, $\mu = 10/1$,
-$g = 0.98$, $\sigma = 24.5$ (Re 35, Eo 10): the bubble deforms mildly.
+$g = 0.98$, $\sigma = 24.5$ (Re 35, Eo 10, with $\rho_H$ in place of $\Delta\rho$ as the
+benchmark defines it): the bubble deforms mildly.
 Case 2: $\rho = 1000/1$, $\mu = 10/0.1$, $\sigma = 1.96$ (Re 35, Eo 125): it
 grows long thin tails. TRT, $W = 4$, $M = 0.02$, $\sqrt{gD} = 0.02$ cells per
 step, and the start pressure of `Simulation.set_phase` (§3.5). Measured: the
@@ -1223,15 +1224,17 @@ dp = 4.9260e-05  sigma/R = 5.0000e-05  error -1.48 %  max|u| = 7.6e-09  mass dri
 
 ### 7.3 What does not combine with a phase field
 
-`run()` refuses (with a message) scalars, porous zones, pressure and
-outflow boundaries, immersed (IBM) and interpolated bounce-back bodies, sponge
-layers, a drag or a rotation, a body force per cell, the Smagorinsky model and
+`run()` refuses (with a message) scalars, porous zones, pressure boundaries
+(both kinds), outflow and zero-gradient boundaries, free-slip and partial-slip
+walls, velocity profiles, immersed (IBM) and interpolated bounce-back bodies,
+sponge layers, a drag or a rotation, a body force per cell, the Smagorinsky model and
 the HRR collision (`phase_check_support()` in `solver_impl.hpp`). `probe()` and
 `run_probes()` are not available either, nor are `boundary_force()`, `nusselt()`,
 `dissipation`, `wall_shear_stress` and `strain_rate("moments")`, which need one
-viscosity and one density. Walls and
-velocity boundaries work, also moving ones, with a 90° contact angle. The
-refined solver has no phase field.
+viscosity and one density. No-slip walls work, at rest or moving, with a 90°
+contact angle. A velocity boundary of `Solver` lets in volume but no phase, so
+it is no inlet for two fluids; `Simulation` refuses it. The refined solver has
+no phase field.
 
 ---
 

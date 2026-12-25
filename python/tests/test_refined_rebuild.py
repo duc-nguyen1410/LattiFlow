@@ -1,4 +1,4 @@
-"""New blocks during a run (prototype: 2D, flow only), here in a periodic box; with walls, inlets,
+"""New blocks during a run (2D, flow only), here in a periodic box; with walls, inlets,
 outlets and bodies in test_refined_rebuild_walls.py. There is no public call yet: the tests use
 the compiled class, ``solver._c.rebuild(boxes)``."""
 import numpy as np

@@ -137,9 +137,11 @@ every change of the cell ids. Both forms read only populations of the old
 time level and write different cells, so their order does not matter. The
 result is that of the full form alone to round-off: a compiler that fuses
 multiplications and additions does it differently in a shorter kernel.
-Without boundary cells there is one kernel on a CPU too. The refined solver
-(`BlockStreamCollide`, on every level) and two-phase flow
-(`PhaseStreamCollide`) use the same function.
+Without boundary cells there is one kernel on a CPU too. Two-phase flow
+(`PhaseStreamCollide`) uses the same function, and so does the refined solver
+(`BlockStreamCollide`, on every level) on a GPU and with HRR. On a CPU its other
+collisions step a row of cells at a time, with the cells beside a boundary among
+them ([refined_step.md](refined_step.md#rows-on-a-cpu)).
 
 ## Why one kernel and not five
 

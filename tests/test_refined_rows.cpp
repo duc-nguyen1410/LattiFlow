@@ -327,18 +327,21 @@ void halo(const std::string& name, const Model& model) {
 int main(int argc, char** argv) {
   Kokkos::ScopeGuard guard(argc, argv);
   const auto trt = CollisionModel<double>{Collision::TRT, 3.0 / 16, 0}, mrt = CollisionModel<double>{Collision::MRT, 3.0 / 16, 0},
-             les = CollisionModel<double>{Collision::BGK, 3.0 / 16, 0.02};
+             les = CollisionModel<double>{Collision::BGK, 3.0 / 16, 0.02},
+             first_order = CollisionModel<double>{Collision::TRT, 3.0 / 16, 0.02, 0};
   for (bool boundaries : {false, true})
     for (bool force : {false, true}) rows<D2Q9, double, true, false>("D2Q9 BGK", BgkOnly{}, boundaries, force);
   rows<D2Q9, double, true, true>("D2Q9 TRT", trt, true, true);
   rows<D2Q9, double, true, true>("D2Q9 MRT", mrt, true, true);
   rows<D2Q9, double, true, true>("D2Q9 LES", les, true, true);
+  rows<D2Q9, double, true, true>("D2Q9 TRT, LES, force of first order", first_order, true, true);
   rows<D3Q19, double, false, false>("D3Q19 BGK", BgkOnly{}, false, false);
   rows<D3Q27, float, false, false>("D3Q27 BGK, single precision", BgkOnly{}, false, false);
   halo<D2Q9, double>("D2Q9 BGK", BgkOnly{});
   halo<D2Q9, double>("D2Q9 TRT", trt);
   halo<D2Q9, double>("D2Q9 MRT", mrt);
   halo<D2Q9, double>("D2Q9 LES", les);
+  halo<D2Q9, double>("D2Q9 TRT, LES, force of first order", first_order);
   halo<D3Q19, double>("D3Q19 BGK", BgkOnly{});
   halo<D3Q27, float>("D3Q27 BGK, single precision", BgkOnly{});
   for (bool boundaries : {false, true}) {

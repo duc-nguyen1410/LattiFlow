@@ -55,17 +55,18 @@ KOKKOS_FORCEINLINE_FUNCTION Real third_order(const Real* a, Real cx, Real cy, Re
 // Non-equilibrium stress Pi_neq = {xx, yy, zz, xy, xz, yz} of a record with the
 // source level's force fs -> the one of the target level, with its force ft.
 // A force adds -(u F + F u) / 2 to Pi_neq whatever tau is; only the rest (the
-// stress of the velocity gradients) is proportional to tau dx.
+// stress of the velocity gradients) is proportional to tau dx. half: 1/2, or 0
+// with ForceTerm::FirstOrder, whose force adds nothing.
 template <int D, class Real>
 KOKKOS_FORCEINLINE_FUNCTION void rescale_stress(const Real* u, const Real* fs, const Real* ft,
-                                                Real scale, Real* p) {
+                                                Real scale, Real* p, Real half = Real(0.5)) {
   constexpr int ia[6] = {0, 1, 2, 0, 0, 1}, ib[6] = {0, 1, 2, 1, 2, 2};
   LATTIFLOW_UNROLL
   for (int c = 0; c < (D == 2 ? 4 : 6); ++c) {
     if (D == 2 && c == 2) continue;
     const int a = ia[c], b = ib[c];
-    p[c] = scale * (p[c] + Real(0.5) * (u[a] * fs[b] + u[b] * fs[a])) -
-           Real(0.5) * (u[a] * ft[b] + u[b] * ft[a]);
+    p[c] = scale * (p[c] + half * (u[a] * fs[b] + u[b] * fs[a])) -
+           half * (u[a] * ft[b] + u[b] * ft[a]);
   }
 }
 
@@ -219,7 +220,7 @@ KOKKOS_FORCEINLINE_FUNCTION void rebuild_model(const Model& model, const Real* m
   constexpr Real cs2 = Real(1.0 / 3.0);
   Real rho, u[3], p[6], a3[7], f[S::Q];
   neq_parts<S>(m, fs, rho, u, p, a3);
-  rescale_stress<S::dim>(u, fs, ft, sp, p);
+  rescale_stress<S::dim>(u, fs, ft, sp, p, Real(0.5) * model.second);
   LATTIFLOW_UNROLL
   for (int i = 0; i < S::Q; ++i) {
     const Real cx = Real(S::cx(i)), cy = Real(S::cy(i)), cz = Real(S::cz(i));
@@ -363,11 +364,13 @@ struct HaloFill {
     const Real rho = m[0];
     Real k = Real(1) / scale_c - Real(1);  // S += k * Pi_neq, and its force part (rescale_stress)
     Real k3 = k + Real(1);                 // third order: a *= k3
+    Real half = Real(0.5);                 // of the force part: 0 with ForceTerm::FirstOrder
     if constexpr (kGeneral) {  // even and odd parts scale with tau_+ and tau_-
       Real sp, sm;
       neq_scales<S>(model, m, f, tau_l, tau_lc, Real(2), model.lambda, lam_c, sp, sm);
       k = sp - Real(1);
       k3 = sm;
+      half *= model.second;
     }
     const Real ux = (m[1] + Real(0.5) * f[0]) / rho, uy = (m[2] + Real(0.5) * f[1]) / rho;
     Real uz = 0;
@@ -384,7 +387,7 @@ struct HaloFill {
     }
     // force part: k u f / 2 + u (f - fc) / 2, symmetric
     const auto uf = [&](Real ua, int a, Real ub, int b) {
-      const auto g = [&](int d) { return Real(0.5) * ((k + Real(1)) * f[d] - fc[d]); };
+      const auto g = [&](int d) { return half * ((k + Real(1)) * f[d] - fc[d]); };
       return ua * g(b) + ub * g(a);
     };
     if constexpr (S::dim == 2) {  // m = rho, jx, jy, Sxx, Syy, Sxy, Sxyy, Sxxy

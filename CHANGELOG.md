@@ -14,12 +14,30 @@ All notable changes to LattiFlow are listed here. The format follows
   face values with the limiter of van Albada, second order where the scalar is smooth, SSP-RK2.
   `scheme` also takes an object, `lf.FiniteVolume(advection=...)` with `lf.MUSCL(limiter="van_albada" | "minmod")`,
   `lf.WENO(order=5)`, `lf.UpwindBiased(order=3 | 1)` or `lf.Centered(order=2)`; `"fv"` is `lf.FiniteVolume()` and
-  `"weno5"` is `lf.FiniteVolume(advection=lf.WENO())`, with the same results as before. `lattiflow.ecs` does not take
-  the new schemes yet. `check()` names `scheme="fv"` where it warns that the relaxation time of a lattice scalar is
+  `"weno5"` is `lf.FiniteVolume(advection=lf.WENO())`, with the same results as before. `check()` names
+  `scheme="fv"` where it warns that the relaxation time of a lattice scalar is
   close to 1/2. Guide: [scalar-porous-guide §2.8](docs/scalar-porous-guide.md#28-sharp-scalars-the-finite-volume-schemes),
   algorithm: [docs/algorithms/weno_scalar.md](docs/algorithms/weno_scalar.md).
+- Finite-volume scalars (`scheme="fv"`, `"weno5"` or `lf.FiniteVolume(...)`) take walls with a given flux and
+  walls that exchange with their surroundings (`scalar_bc="flux"` and `"robin"`), also at inlets and outlets,
+  on the regular and on the refined grid; `run()` raised an error before. Values and signs are those of the
+  lattice scalars, so that a script changes only `scheme=`. A linear profile is exact, the error is of second
+  order, the total changes by exactly the flux that is put in, and neither the flux nor the transfer
+  coefficient shortens the time step of the scalar. A wall with a given flux can take a scalar with `"fv"` out
+  of the range that it started in, on the side of the flux
+  ([docs/algorithms/weno_scalar.md](docs/algorithms/weno_scalar.md#walls-bodies-inlets-and-outlets)).
 - `examples/salt_fingers_unbounded.py`: unbounded salt fingers at a diffusivity ratio of 0.01, compared
   with a relative periodic orbit of the spectral code DECS.
+- Levels that follow the flow, in 2D: `Simulation.follow(vorticity=0.1, max_level=2, every=None)` and
+  `RefinedSolver.follow(vorticity, velocity, max_level, every)` (C++ `RefinedSolver::follow`, `rebuild`). During the
+  run the grid becomes finer where the velocity changes quickly from cell to cell, for instance along the vortices
+  of a wake, and coarser again behind them. Mass and momentum are the same before and after a change of the blocks.
+  In the wake of a cylinder at Re = 100, drag, lift and Strouhal number are those of a grid with the finest level
+  everywhere to 0.03 %, with a sixth of the cell updates.
+  It works for velocity and pressure, with walls, inlets, outlets and bodies at rest; a run with anything else
+  (3D, scalars, forces, moving bodies, LES) stops at its start with an error. Example:
+  `examples/cylinder_refined.py --follow`; guide:
+  [levels that follow the flow](docs/user-guide/grid-refinement.md#levels-that-follow-the-flow).
 - `ecs.newton`: `gmres_rel_tol` stops each linear solve at a relative residual, and
   `krylov_reuse=n` preconditions it with the Krylov directions of the earlier Newton iterations
   (flexible GMRES, `ecs.KrylovReuse`; no extra flow map). Both are off by default and follow DECS.
@@ -64,8 +82,10 @@ All notable changes to LattiFlow are listed here. The format follows
   and the circularity next to the reference ranges; its page gives the numbers on four grids and
   their limits.
 - `--snapshot PATH` saves a picture of the flow in `adjoint_bend.py`, `channel_physical.py`,
-  `cylinder_refined_ibm.py`, `porous_channel.py` and two turbulence scripts; the pages show it.
-- Every example card of the documentation opens a page of its own: the problem as it is solved, the
+  `cylinder_refined_ibm.py` and `porous_channel.py`; in `taylor_green_re1600.py` and `channel_re180.py` it
+  saves the velocity field (`.npz`), which `taylor_green_snapshot.py` and `channel_snapshot.py` draw. The
+  pages show the pictures.
+- Almost every example card of the documentation opens a page of its own: the problem as it is solved, the
   reference, the result with the source of each number, the run time and the options. The cavity page compares the run time
   with Oceananigans on the same hardware, the Rayleigh-Benard page adds a spectral solution
   (`docs/examples/reference/`).
@@ -79,16 +99,21 @@ All notable changes to LattiFlow are listed here. The format follows
   an error for them. Rest is an equilibrium of these equations, and `ecs.stability` there gives the
   growth rate of salt fingers 0.9 % below the exact value on 32 x 32 cells. A sponge that relaxes
   a scalar and sources that depend on time are still refused.
-- `lattiflow.ecs.FlowMap(solver)` takes scalars added with `scheme="weno5"` on a uniform grid, also
-  beside lattice scalars and with steady scalar sources. The state holds two values per cell of such
-  a scalar (now and one window ago), and `FlowMap` fixes the window of the scalar when it is made
-  (`fmap.fv_window`), so a flow map depends on its state and the number of steps only. Newton,
-  `stability`, shifts and reflections, `continuation` and the period search work on it; refined
-  grids, `tangent`, `vector_jacobian` and `optimal_perturbation` raise `NotImplementedError`. New
-  on `Solver` (C++ and Python): `scalar_scheme(i)`, `fv_state(i)`, `set_fv_state(values, i)`,
-  `fv_last_window`, `fv_window` (a fixed window; 0 keeps the solver's choice) and
-  `fv_adaptive_window()`. Guide: [ECS guide §2.1, §2.2](docs/ecs-guide.md),
+- `lattiflow.ecs.FlowMap(solver)` takes finite-volume scalars (`scheme="weno5"`, `"fv"` and the other schemes of
+  `lf.FiniteVolume`) on a uniform grid, also beside lattice scalars and with steady scalar sources. The
+  state holds two values per cell of such a scalar (now and one window ago), and `FlowMap` fixes the
+  window of the scalar when it is made (`fmap.fv_window`), so a flow map depends on its state and the
+  number of steps only. Newton, `stability`, shifts and reflections, `continuation` and the period
+  search work on it; refined grids, `tangent`, `vector_jacobian` and `optimal_perturbation` raise
+  `NotImplementedError`. New on `Solver` (C++ and Python): `scalar_scheme(i)`, `fv_state(i)`,
+  `set_fv_state(values, i)`, `fv_last_window`, `fv_window` (a fixed window; 0 keeps the solver's choice) and
+  `fv_adaptive_window()`. A flow that is too fast for the fixed window of a scheme with bounds (`"fv"`,
+  `"fv-minmod"`, `"fv-upwind1"`) is an error, `ecs.WindowTooLong`, that names a window which fits.
+  `"weno5"` is the scheme to use here; the guide compares all of them.
+  Guide: [ECS guide §2.1, §2.2, §2.7](docs/ecs-guide.md#27-the-scheme-of-a-finite-volume-scalar),
   [docs/algorithms/weno_scalar.md](docs/algorithms/weno_scalar.md).
+- `ecs.stability` warns if its state is not a fixed point of the flow map, for example a state of another
+  scheme that was not converged again.
 - Validation of developed turbulence against spectral references, with a page each
   (`docs/turbulence/`). Taylor-Green vortex at Re = 1600 (`taylor_green_re1600.py`): the peak of
   the energy loss differs from the pseudo-spectral solution with 512³ modes by -3.7 %, +2.3 % and
@@ -102,6 +127,19 @@ All notable changes to LattiFlow are listed here. The format follows
   of the rolls. Ra_c is 1708.6 against 1707.9 of linear theory (Pr = 1, k = pi, 64 cells across
   the layer) and 1707.9 against 1707.8 (Pr = 0.71, k = 3.117, 126 cells); the Nusselt number of
   the rolls is within 0.05 % of Dedalus on the finest grids, at about second order.
+- Bifurcation diagram of the cylinder wake on a refined grid (`docs/ecs/cylinder_branches.py --refine 1
+  --outlet pressure_extrapolated`, ECS guide section 4.8): the steady wake from Re 40 to 100 and the
+  shedding orbits from Re 48 to 100 on two levels, compared at every point with the uniform grid and
+  with nekecs. From Re 60 on the two grids agree to 0.0002 U/D in the growth rate, 0.03 % in the
+  frequency and 0.08 % in the period. Below, the outlet changes the results: up to 2.3 % in the
+  frequency at Re 40 and 0.4 % in the period at Re 50 with `pressure_extrapolated`.
+- Unstable eigenvalues of the plane Couette solutions EQ1 to EQ11, counted and compared with table 1
+  of Gibson, Halcrow & Cvitanović (2009) on 32 and 48 cells across the gap: the counts agree for EQ1
+  to EQ5, EQ7, EQ9 and EQ10, and for EQ8 and EQ11 within their marginal eigenvalues; EQ6 has 21
+  instead of 19 (`docs/examples/ecs_couette.md`).
+- `docs/ecs/cylinder_branches.py` keeps the eigenvalue that continues the one of the point above (by
+  the overlap of the modes), and no longer a standing sound wave of the box, which decays more slowly
+  than the shedding mode below Re 44. A run on a refined grid has its own result files.
 
 ### Changed
 
@@ -163,6 +201,8 @@ All notable changes to LattiFlow are listed here. The format follows
   `"pressure_extrapolated"`, as the documentation recommends since 0.3.1, and the solution of N02 on the
   time step sets `trt_lambda=0.05`, so that the collision is the same for all time steps under the limit
   on Λ that came with 0.3.1. The text and the run times are those of the new output.
+- `lattiflow.ecs.FlowMap` raises a `ValueError` if a state `x` has another length than the states of its solver. Before,
+  a longer `x`, for example from a run with one more scalar, was cut without a word.
 - `lattiflow.ecs` refuses a solver with two fluids (`add_phase_field`). Before, it took the flow without the
   phase as the state, and Newton worked on something that is not the state of the run.
 - `Simulation.set_boundary` called after a porous zone was set on `sim.solver` removed the zone

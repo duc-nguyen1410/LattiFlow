@@ -23,6 +23,7 @@ solver class (setup, level loop, output on a chosen level).
 | interpolated walls of resting bodies | `refined_links.hpp` | [refined_step.md](refined_step.md#curved-walls) |
 | immersed bodies | `refined_ibm.hpp` | [refined_ibm.md](refined_ibm.md) |
 | derived fields, reductions, averages | `refined_post.hpp` | [refined_output.md](refined_output.md) |
+| levels that follow the flow, new blocks during a run | `refined_follow.hpp`, `refined_rebuild.hpp` | [refined_follow.md](refined_follow.md) |
 
 ## Blocks, levels, halos
 
@@ -63,7 +64,9 @@ flowchart TD
 ```
 
 `run(n)` calls `step_level(0, 0)` n times. With three levels, one level-0
-step runs level 1 twice and level 2 four times.
+step runs level 1 twice and level 2 four times. On a CPU step 2 also writes the
+records of step 3, from the populations that it has streamed
+([refined_step.md](refined_step.md#rows-on-a-cpu)).
 
 ## What crosses a level interface: moments
 

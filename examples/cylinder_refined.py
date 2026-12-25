@@ -1,7 +1,7 @@
-"""Flow past a cylinder at Re = 100 with static grid refinement.
+"""Flow past a cylinder at Re = 100 on a refined grid.
 
     python examples/cylinder_refined.py [--device gpu|cpu] [--precision single|double]
-                                        [--levels 2|3|4] [--steps 4000] [--gif PATH]
+                                        [--levels 2|3|4] [--follow] [--steps 4000] [--gif PATH]
 
 A cylinder of diameter D in a channel 24 D long and 6 D high, Reynolds number
 Re = U D / nu = 100. The top and bottom of the channel are free-slip
@@ -14,6 +14,10 @@ the same flow twice and compares the two:
             --levels 3 or 4 a level-2 box (64 cells per diameter) around the
             cylinder, and with --levels 4 a level-3 box (128 cells per
             diameter) on the cylinder
+
+With --follow the refined grid has no boxes. sim.follow() puts the finer levels,
+up to --levels, where the vorticity is large, and the blocks move with the wake
+during the run; the cylinder is on the finest level all the time.
 
 --levels is the resolution option: the coarse grid itself is fixed, because
 the refinement boxes are placed on its blocks of 16 x 16 cells.
@@ -40,8 +44,8 @@ Both runs sample the velocity at a probe 2 D behind the cylinder during the
 second half of the run. The script prints, for each run, the mean streamwise
 velocity there (negative inside the recirculation zone), the amplitude of
 the cross-stream velocity, the Strouhal number St = f D / U of the vortex
-shedding once the wake sheds, the number of cells and the solver time. It
-saves cylinder_refined.png (vorticity with the block outlines).
+shedding once the wake sheds, the number of cells (with --follow: at the end)
+and the solver time. It saves cylinder_refined.png (vorticity with the block outlines).
 
 With --gif PATH the script also saves an animation of the vorticity on the
 refined grid during the second half of the run (needs Pillow). With --vtk
@@ -74,6 +78,8 @@ p.add_argument("--precision", default="double")
 p.add_argument("--re", type=float, default=100.0)
 p.add_argument("--steps", type=int, default=4_000, help="level-0 (coarse) time steps")
 p.add_argument("--levels", type=int, default=2, choices=(2, 3, 4))
+p.add_argument("--follow", action="store_true",
+               help="no boxes: the finer levels follow the wake (Simulation.follow)")
 p.add_argument("--gif", metavar="PATH", help="also save an animation of the vorticity")
 p.add_argument("--vtk", metavar="PREFIX",
                help="write a ParaView time series of the refined run: PREFIX.pvd + "
@@ -158,7 +164,9 @@ if args.levels >= 3:   # level 2: x from -1.5 to 2.5, y from -1.5 to 1.5
 if args.levels >= 4:   # level 3: x and y from -1 to 1
     boxes.append(((-1 + h, -1 + h), (1 - h, 1 - h), 3))
 print("refined grid:")
-ref = channel(16, refine=boxes)
+ref = channel(16, refine=[] if args.follow else boxes)
+if args.follow:
+    ref.follow(vorticity=0.1, max_level=args.levels - 1)
 M = 1  # sample the probe on the level-1 grid
 run = runner.Runner(ref, stop_step=50 * pieces)
 signal, sample = probe(ref, M)
@@ -166,9 +174,10 @@ run.add_callback(sample, runner.EverySteps(50))
 if args.vtk:           # 30 snapshots, written by the solver in level-0 lattice units
     run.add_output(lf.VtkSeries(args.vtk), runner.AtSteps(
         [50 * (k + 1) for k in range(0, pieces, max(1, pieces // 30))]))
-frames = []                                    # level-1 velocity fields for --gif
+frames = []                                    # level-1 velocity fields and the blocks for --gif
 if args.gif:           # about 50 frames, in the second half of the run
-    run.add_callback(lambda run: 2 * run.step > run.stop_step and frames.append(ref.velocity(M)),
+    run.add_callback(lambda run: 2 * run.step > run.stop_step
+                     and frames.append((ref.velocity(M), ref.blocks)),
                      runner.AtSteps([50 * (k + 1) for k in range(0, pieces, max(1, pieces // 100))]))
 run.run()
 results["refined"] = table_row(ref, run, *signal)
@@ -195,19 +204,25 @@ else:
         """Vorticity of a level-M velocity field, in U / D."""
         return viz.vorticity(u, ref.cell_size(M))
 
-    def draw(ax, w, cmap):
-        """The vorticity with the outlines of the blocks (darker: finer level)."""
+    def outline(ax, blocks):
+        """The outlines of the blocks (darker: finer level)."""
+        for old in list(ax.patches):
+            old.remove()
+        for lv, lo, size in blocks:
+            ax.add_patch(Rectangle(lo, size, size, fill=False, lw=0.4,
+                                   ec=("0.6", "0.4", "0.2", "0.0")[lv]))
+
+    def draw(ax, w, blocks, cmap):
+        """The vorticity with the outlines of the blocks."""
         limit = 32 / 3      # U / D: 0.02 per time step of level 1
         im = ax.imshow(w.T, origin="lower", cmap=cmap, vmin=-limit, vmax=limit,
                        extent=(-5 + h, 19 - h, -3 + h, 3 - h))
-        for lv, lo, size in ref.blocks:
-            ax.add_patch(Rectangle(lo, size, size, fill=False, lw=0.4,
-                                   ec=("0.6", "0.4", "0.2", "0.0")[lv]))
+        outline(ax, blocks)
         ax.set(xlim=(-5, 19), ylim=(-3, 3))    # with the layer of boundary cells
         return im
 
     fig, ax = plt.subplots(figsize=(12, 3.4))
-    draw(ax, vorticity(ref.velocity(M)), "RdBu_r")
+    draw(ax, vorticity(ref.velocity(M)), ref.blocks, "RdBu_r")
     ax.set_title(f"Re = {args.re:g}: vorticity on the refined grid ({ref.levels} levels, "
                  f"16 x 16 blocks)")
     ax.set_xticks([]), ax.set_yticks([])
@@ -220,8 +235,13 @@ else:
         fig = plt.figure(figsize=(6.4, 6.4 * 6 / 24), dpi=100)
         ax = fig.add_axes([0, 0, 1, 1])
         ax.set_axis_off()
-        im = draw(ax, vorticity(frames[0]), plt.get_cmap("RdBu_r", 32))
-        movie = animation.FuncAnimation(fig, lambda k: im.set_data(vorticity(frames[k]).T),
-                                        frames=len(frames))
+        im = draw(ax, vorticity(frames[0][0]), frames[0][1], plt.get_cmap("RdBu_r", 32))
+
+        def show(k):
+            im.set_data(vorticity(frames[k][0]).T)
+            if args.follow:
+                outline(ax, frames[k][1])
+
+        movie = animation.FuncAnimation(fig, show, frames=len(frames))
         movie.save(args.gif, writer=animation.PillowWriter(fps=12))
         print(f"saved {args.gif} ({len(frames)} frames)")

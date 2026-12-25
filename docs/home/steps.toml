@@ -14,7 +14,8 @@
 # instead_of optional: show this step only where the one named here is left out, because this
 #            version of LattiFlow has not all calls of its script (steps.py)
 # clip       for clip.py: what is shown, its range and colours, number of pictures; optional: time of the first
-#            one (start), quality of the video (29; a larger number makes a smaller file)
+#            one (start), quality of the video (29; a larger number makes a smaller file), lines around
+#            the blocks of a refined grid (blocks: how much brighter those of each finer level are)
 
 [[tab]]
 title = "Convection"
@@ -233,7 +234,7 @@ blue = ["refine=[((-1.5, -1.2), (9, 1.2), 1),", "((-0.9, -0.9), (1.5, 0.9), 2)])
 new = ["blue"]
 say = "Cells up to 4 times smaller near the body, in boxes set before the run. Thin lines: blocks of 16 x 16 cells."
 page = ["examples/cylinder_refined_si"]
-clip = { show = "vorticity", range = [-4, 4], colours = "vorticity", frames = 100, start = 65, blocks = true }
+clip = { show = "vorticity", range = [-4, 4], colours = "vorticity", frames = 100, start = 65, blocks = 12 }
 
 [[tab.step]]
 title = "Refine around it"
@@ -249,4 +250,19 @@ new = ["blue"]
 say = "Cells up to 4 times smaller near the body, in boxes set before the run. Thin lines: blocks of 16 x 16 cells."
 page = ["examples/cylinder_refined_si", "examples/index#refined-grids"]
 instead_of = "body_refined"
-clip = { show = "vorticity", range = [-4, 4], colours = "vorticity", frames = 100, start = 35, blocks = true }
+clip = { show = "vorticity", range = [-4, 4], colours = "vorticity", frames = 100, start = 35, blocks = 12 }
+
+[[tab.step]]
+title = "Refinement follows the wake"
+script = "body_follow"
+equation = '''
+\partial_t\mathbf u + \mathbf u\cdot\nabla\mathbf u &= -\nabla p + \teal{\nu\nabla^2\mathbf u}, \qquad \mathbf u = \amber{\mathbf 0 \;\text{ on the body}} \\
+\text{cell size } h &= \blue{\Delta x, \text{ halved up to twice if } |\nabla\times\mathbf u|\,h > 0.1\,U}'''
+read = "The same equations with a solid body. During the run the cells are halved, up to twice, where the velocity changes from cell to cell by more than a tenth of the speed of the stream."
+teal = ["viscosity=1 / Re"]
+amber = ["sim.add_geometry(body)"]
+blue = ["refine=[]", "sim.follow(vorticity=0.1, max_level=2)"]
+new = ["blue"]
+say = "Vorticity. The finer blocks now follow the vortices during the run. For 2D flows and bodies at rest."
+page = ["examples/cylinder_refined", "user-guide/grid-refinement"]
+clip = { show = "vorticity", range = [-4, 4], colours = "vorticity", frames = 90, start = 37.5, blocks = 45 }
