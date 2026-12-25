@@ -2,9 +2,10 @@
 
 Plane Couette flow has steady solutions other than the laminar one. They were
 found with spectral codes and are stored in the Channelflow database. This
-page reconverges the first of them, the lower-branch equilibrium EQ1, with
-`lattiflow.ecs` on the lattice Boltzmann solver, and compares the solution and
-its leading eigenvalues with the spectral reference.
+page reconverges the lower-branch equilibrium EQ1 and the upper-branch
+equilibrium EQ2 with `lattiflow.ecs` on the lattice Boltzmann solver, compares
+the solutions and their leading eigenvalues with the spectral reference, and
+ends with a bifurcation diagram of EQ1 to EQ11.
 
 ```{note}
 This page reports work in progress on the development version. The
@@ -338,5 +339,5 @@ computed.
   [doi:10.1017/S0022112009990863](https://doi.org/10.1017/S0022112009990863),
   [arXiv:0808.3375](https://arxiv.org/abs/0808.3375).
 - The Channelflow database of invariant solutions of plane Couette flow,
-  [channelflow.ch](https://www.channelflow.ch), from which the field of EQ1
-  was taken.
+  [channelflow.ch](https://www.channelflow.ch), from which the fields of the
+  equilibria were taken.

@@ -151,9 +151,9 @@ What the numbers say, and their limits:
   time this close to 1/2.
 - **The relaxation times are close to 1/2**, and LattiFlow prints a warning
   about it for every one of these grids. BGK stayed stable in the three runs.
-  On coarser grids at this Reynolds number it may not; the
+  On coarser grids it may not; the
   [example with four collision models](../examples/taylor_green_turbulence.md)
-  shows that case.
+  shows that at a higher Reynolds number.
 - A run with 512³ cells was not made.
 - Only BGK on the D3Q19 lattice in double precision was run. The other
   collision models, D3Q27 and single precision were not compared with this
@@ -267,5 +267,6 @@ gives the file `spectral_Re1600_512.gdiag`.
   {py:class}`lattiflow.runner.Runner`.
 - Related: [turbulent channel at Re_τ = 180](channel_re180.md);
   [turbulence on a coarse grid: four collision models](../examples/taylor_green_turbulence.md),
-  the same flow at Re = 19 200, where BGK is unstable.
+  the same flow at Re = 19 200 based on the side of the box (3056 in the definition
+  of this page), where BGK is unstable.
 - Source: [docs/turbulence/taylor_green_re1600.py](taylor_green_re1600.py)

@@ -54,7 +54,7 @@ These calls give the notice:
 | Call | Experimental feature |
 |---|---|
 | `Solver(..., smagorinsky=Cs)` or `RefinedSolver(..., smagorinsky=Cs)` with `Cs > 0` | Smagorinsky LES |
-| Corrected equilibrium of D3Q19 (`equilibrium="corrected"`) | uniform | C++, Python | `test_equilibrium.cpp`, `test_equilibrium.py`: moments of the equilibrium, no rolls from a pure streak | D3Q19 only. Not on a refined grid, not with MPI, two-phase flow or the adjoint. Validated on streaks about plane Couette flow and on its equilibrium EQ1 (BGK, TRT); with MRT a part of the error stays. |
+| `Solver(..., equilibrium="corrected")` | Corrected equilibrium of D3Q19 |
 | `add_geometry(mesh, spring=...)` of a 3D `Solver` or `RefinedSolver` | Spring-mounted body in 3D |
 | `add_scalar(..., expansion=...)` or `set_buoyancy` with a non-zero expansion on a 3D solver | Buoyant convection in 3D |
 | `RefinedSolver.add_geometry(mesh)` on a 3D solver | Immersed body on a refined grid in 3D |
@@ -160,7 +160,7 @@ The C++ interface gives no notice.
 
 | Feature | Solver | Interface | Backed by | Limits |
 |---|---|---|---|---|
-| Two-phase flow at rest or steady (phase field) | uniform | C++, Python (`Solver` in lattice units, `Simulation` in SI units) | `test_multiphase.py`, `test_units_two_phase.py` | Static drops and layered flow. Contact angle 90 degrees. Not with scalars, porous zones, pressure boundaries, bodies, LES or probes. |
+| Two-phase flow at rest or steady (phase field) | uniform | C++, Python (`Solver` in lattice units, `Simulation` in SI units) | `test_multiphase.py`, `test_units_two_phase.py` | Static drops and layered flow. Contact angle 90 degrees. Not with scalars, porous zones, pressure, outflow or zero-gradient boundaries, slip walls, velocity profiles, bodies (a staircase wall works), LES or probes. A velocity boundary of `Solver` lets in volume without its phase; `Simulation` refuses it. |
 
 ### Refined solver
 
@@ -245,6 +245,8 @@ and by dot-product tests ([decision 18](decisions.md)).
 | Feature | Solver | Interface | Backed by | What is missing |
 |---|---|---|---|---|
 | Smagorinsky LES | uniform, refined, MPI | C++, Python | `test_collision.cpp`, `test_collision.py`: stability and added viscosity only | No comparison with a turbulent reference flow. No wall damping. Not tested with MPI. |
+| Corrected equilibrium of D3Q19 (`equilibrium="corrected"`) | uniform | C++, Python | `test_equilibrium.cpp`, `test_equilibrium.py`: moments of the equilibrium, no rolls from a pure streak | D3Q19 only. Not on a refined grid, not with MPI, two-phase flow or the adjoint. Validated on streaks about plane Couette flow and on its equilibrium EQ1 (BGK, TRT); with MRT a part of the error stays. |
+| Reference state for `lattiflow.ecs` (`set_reference_state`) | uniform | Python (`Simulation`) | `test_reference_state.py`: the state 0 stays 0, results of the total flow unchanged, an error for a state that is not steady | Not on a refined grid, not with a finite-volume scalar. Used for the equilibria of plane Couette flow. |
 | Spring-mounted body, 3D | uniform, refined | C++, Python | `test_refined_ibm.cpp`: a sphere on level 1 against the uniform grid | No 3D validation. |
 | Buoyant convection, 3D | uniform, refined | C++, Python | no test; example `examples/convection3d.py` | No 3D reference value. |
 | Two-phase flow with a moving interface, density ratio 10 | uniform | C++, Python | short runs of the examples in `test_examples.py`; scripts `examples/rayleigh_taylor.py`, `examples/rising_bubble.py` | The benchmark is reproduced by a script, not by a test: rise velocity, circularity and centre of mass to 0.6 % with the default grid ([example page](examples/rising_bubble.md)). |

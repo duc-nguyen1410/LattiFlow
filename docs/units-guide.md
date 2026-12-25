@@ -158,7 +158,7 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `force(id)` | N (3D), N/m (2D) | `boundary_force` |
 | `tau(level)`, `cell_size(level)`, `levels`, `blocks`, `level_map()` | no unit, m | the grid: one level and no blocks unless `refine=` is given; `level_map()` is the level that covers each cell of the field arrays |
 
-All of these, except `stress=` and the Stokes drift, work on a refined grid (`refine=`) too ([refined grids](#refined-grids)).
+All of these, except `stress=`, the Stokes drift and the two fluids (`add_phase_field`, `set_phase`, `phase`), work on a refined grid (`refine=`) too ([refined grids](#refined-grids)).
 
 **Boundaries.** An axis is periodic unless `periodic` says otherwise. The two
 faces of a non-periodic axis are resting walls until `set_boundary` changes

@@ -156,7 +156,7 @@ slope = body.gradient(b, result)
 | Fluid layer heated from below | start of convection, Ra = 1711.9 | 1707.8, linear theory | 0.24 % |
 | Wake of a cylinder | start of the oscillation, Re = 45.74 | 46.05, spectral elements | 0.7 % |
 | Taylor–Green vortex, Re = 1600 | largest dissipation | spectral code, 512³ modes | 0.4 % |
-| Turbulent channel, Re = 178 | peak of ⟨uu⟩ | spectral simulation | 6 % too high, cause open |
+| Turbulent channel, Re_τ = 178 | peak of ⟨uu⟩ | spectral simulation | 6 % too high, cause open |
 :::::
 
 [All comparisons](resources/validation.md), each with its reference.

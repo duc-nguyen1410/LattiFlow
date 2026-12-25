@@ -124,8 +124,8 @@ averaged from $t = 25$ to $t = 55\ \delta / u_\tau$ (9150 samples).
 | Bulk velocity, mean over the averaging time | | 15.55 | 15.60 |
 | Wall shear stress, mean over the averaging time, lower and upper wall | 1 | 1.007 and 1.005 | 1.007 and 1.005 |
 
-The first four rows of results and the differences in them are printed by the
-script when it draws the figure. The other rows are computed for this page
+The first, second and fourth rows of results and the differences in them are
+printed by the script when it draws the figure. The other rows are computed for this page
 from the CSV files beside it and the two reference files: the largest values
 of each profile, the balance with the formula of the script, and the last two
 rows from the time series `channel_re180_n48_series.csv` and
