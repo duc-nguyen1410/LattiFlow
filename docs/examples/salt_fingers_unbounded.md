@@ -191,6 +191,9 @@ python docs/ecs/salt_finger_solutions.py --device gpu
 python docs/ecs/salt_finger_solutions.py WF --start wf.npz --stability 60 --device gpu
 ```
 
+`--scheme fv` takes another finite-volume scheme for the salt; the
+[ECS guide, section 2.7](../ecs-guide.md#27-the-scheme-of-a-finite-volume-scalar) compares them.
+
 ## Run time
 
 | Code | Hardware | Grid | Time simulated | Wall time |

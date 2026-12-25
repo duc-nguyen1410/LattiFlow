@@ -1,6 +1,6 @@
 """The schemes of a finite-volume scalar with lattiflow.ecs (docs/ecs-guide.md section 2.7).
 
-    python docs/ecs/scalar_schemes.py        # about 5 min on 4 CPU threads, writes scalar_schemes.csv
+    python docs/ecs/scalar_schemes.py        # 7 min on 4 CPU threads, writes scalar_schemes.csv
 
 Convection rolls at Ra = 3000 in the box of the other scripts (rbc_box.py: H = 16 cells, T = 513 steps),
 at Pr = 1 and 4, with the temperature as a lattice scalar and with each finite-volume scheme:
@@ -48,16 +48,16 @@ for prandtl in (1, 4):
         s = box(scheme, prandtl, noise=True)
         fmap = ecs.FlowMap(s)
         x0 = fmap.state()
-        size = float(fmap.xp.linalg.norm(x0))
+        size = np.linalg.norm(x0)
         free = ecs.newton(fmap, x0, T, tol=1e-12 * size, max_iter=9, krylov_dim=40)
         fmap.set_state(free.x)
         v, c = s.velocity()[1][:, 1:-1], s.scalar()[:, 1:-1]
         nusselt = 1 + (v * c).mean() * H / s.scalar_diffusivity(0)
-        v = fmap.project(fmap.xp.asarray(np.random.default_rng(1).standard_normal(x0.size)))
-        h = 1e-6 / float(fmap.xp.linalg.norm(v))
+        v = fmap.project(np.random.default_rng(1).standard_normal(x0.size))
+        h = 1e-6 / np.linalg.norm(v)
         fx = fmap(free.x, T)
         forward, backward = fmap(free.x + h * v, T) - fx, fx - fmap(free.x - h * v, T)
-        kink = float(fmap.xp.linalg.norm(forward - backward) / fmap.xp.linalg.norm(forward + backward))
+        kink = np.linalg.norm(forward - backward) / np.linalg.norm(forward + backward)
         st = ecs.stability(fmap, free.x, T, n=40, tol=1e-8, nconv=1, nmodes=1)
         shift = st.multiplier[np.argmin(np.abs(st.multiplier[:3] - 1))].real
 

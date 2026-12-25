@@ -248,7 +248,8 @@ def test_newton_and_continuation_with_a_window_that_is_too_long(caplog):
     with pytest.raises(ecs.WindowTooLong):
         ecs.newton(fmap, np.array([3.9]), 1, max_iter=100, **kw)
     # a branch x = mu + 2 ends at the limit x = 4 and keeps its points
-    branch = ecs.continuation(fmap, lambda mu: setattr(fmap, "mu", mu), np.array([2.0]), 0.0, 0.1, 1, n_points=100, **kw)
+    branch = ecs.continuation(fmap, lambda mu: setattr(fmap, "mu", mu), np.array([2.0]), 0.0, 0.1, 1,
+                              n_points=100, **kw)
     assert 1.8 < branch[-1].mu <= 2 and len(branch) < 100
     assert "the branch ends at mu" in caplog.messages[-1]
 
@@ -346,7 +347,7 @@ def test_newton_finds_convection_roll(scheme, device):
             assert np.ptp(s.scalar()[:, 9]) > 0.1                      # a roll
         else:
             assert fmap.fv_window is None and s.fv_window == 0         # no window to fix
-    # measured 1.651800 (weno5), 1.648916 (fv) and 1.666565 (lattice), -0.89 % and -1.06 %: 16 cells
+    # measured 1.651800 (weno5), 1.649634 (fv) and 1.666565 (lattice), -0.89 % and -1.02 %: 16 cells
     assert abs(nusselt[scheme] / nusselt["lattice"] - 1) < 0.015
     assert abs(nusselt["lattice"] - 1.6666) < 1e-3
 
@@ -369,7 +370,7 @@ def test_newton_with_windows_of_several_steps(scheme, device):
     assert len(r.history) <= 5                                         # measured: 2 iterations
     assert np.linalg.norm(fmap(r.x, 515) - r.x) < 10 * tol
     assert np.linalg.norm(fmap(r.x, 1) - r.x) < 10 * tol               # steady at every step
-    assert abs(_nusselt(s) - {"weno5": 1.6487, "fv": 1.6458}[scheme]) < 0.001        # lattice scalar: 1.6625
+    assert abs(_nusselt(s) - {"weno5": 1.6487, "fv": 1.6465}[scheme]) < 0.001        # lattice scalar: 1.6625
 
 
 @both
@@ -391,7 +392,7 @@ def test_stability_of_conduction_gives_the_onset_growth_rate(scheme):
                        symmetry=lambda v: fmap.reflect(v, 0))
     growth = st.growth_rate[0].real * H * H / s.viscosity
     assert abs(st.growth_rate[0].imag) < 1e-12
-    assert abs(growth / 1.4353 - 1) < 0.03                             # measured 1.4039, -2.2 % (both)
+    assert abs(growth / 1.4353 - 1) < 0.03              # measured 1.4039 (weno5), 1.4072 (fv): -2.2 and -2.0 %
     assert abs(growth / 1.3538 - 1.037) < 0.005                        # 3.7 % above the lattice scalar
 
 
