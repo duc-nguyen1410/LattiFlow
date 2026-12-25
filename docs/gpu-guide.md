@@ -499,6 +499,14 @@ To follow a signal every step without leaving the loop, use
 
 ## 5. Getting data out: copies, zero-copy views, probes, VTK
 
+```{image} pictures/gpu_transfers.png
+:alt: Bars of the time that eight ways of getting data out of a GPU run take, in time steps: from 0.003 steps for a view of the populations to 150 steps for a VTK file
+:width: 100%
+:target: _images/gpu_transfers.png
+```
+
+*The measured times of §7.3 for the D2Q9 case, as bars. Click the picture to enlarge it.*
+
 ### 5.1 Getters that copy to the host
 
 | Python | C++ | What it does (`solver_impl.hpp`) | Bytes to the host |

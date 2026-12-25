@@ -4,8 +4,10 @@
     python docs/pictures/draw.py refined_blocks   # only this one
 
 The look is that of docs/user-guide/equations_map.py. refined_blocks.txt holds the blocks of
-the example of the grid refinement guide, as sim.blocks() returns them.
+the example of the grid refinement guide, as sim.blocks() returns them. gpu_transfers reads the
+measured times of docs/gpu/results/transfers_gpu.csv.
 """
+import csv
 import sys
 from pathlib import Path
 
@@ -937,6 +939,48 @@ def shape_masks():
     t = say(px, 0.84, "ids[solid] = wall", SLATE, 10.5, **MONO)
     say(px + size(t)[0] + 0.12, 0.84, "paints the mask into the array for sim.geometry.", GREY, 10.5)
     say(px, 0.58, "Masks combine with | (union), & (intersection) and ~ (complement).", GREY, 10.5)
+
+
+@picture(6.30)
+def gpu_transfers():
+    """What each way of getting data out of a GPU run costs, in time steps (GPU guide, sections 5 and 7.3)."""
+    with open(HERE.parent / "gpu" / "results" / "transfers_gpu.csv", newline="") as f:
+        ms = {row["op"]: float(row["ms"]) for row in csv.DictReader(f) if row["shape"] == "2048x2048"}
+    one = ms["one step (from run(n))"]
+    band(0.15, 6.15, "What it costs to get data out of a GPU run, in time steps")
+    say(0.35, 5.52, f"D2Q9, 2048 by 2048 cells, single precision, on an RTX 2000 Ada: one step takes {one:.2f} ms. "
+        "Measured by docs/gpu/transfers.py.", GREY, 10.5)
+    groups = (
+        ("a view: the data stays on the GPU, for CuPy or PyTorch",
+         (("device_array('populations')", 'device_array("populations")'),
+          ("device_array('velocity')", 'device_array("velocity")'))),
+        ("a copy to the host, as a NumPy array",
+         (("probe(1 cell)", "probe(cells), one cell"),
+          ("device_array('velocity') + .get()", 'device_array("velocity") + .get()'),
+          ("density()", "density()"), ("velocity()", "velocity()"), ("populations()", "populations()"))),
+        ("a file",
+         (("write_vtk(density, velocity)", "write_vtk(), density and velocity"),)))
+    xl, xb, scale = 0.55, 4.05, 5.20 / 150.0          # labels, the zero line, inches per step
+    y = 5.08
+    top = y - 0.20
+    for title, rows in groups:
+        say(xl, y, title, GREY, 11, weight="bold")
+        y -= 0.37
+        for op, label in rows:
+            steps = ms[op] / one
+            say(xl, y, label, fs=10.5, **MONO)
+            ax.add_patch(Rectangle((xb, y - 0.10), steps * scale, 0.20, fc=BLUE, ec="none", zorder=4))
+            number = f"{steps:.3f}" if steps < 0.01 else f"{steps:.2f}" if steps < 1 else f"{steps:.1f}" if steps < 10 \
+                else f"{steps:.0f}"
+            time = f"{ms[op]:.3f}" if ms[op] < 0.01 else f"{ms[op]:.2f}" if ms[op] < 1 else f"{ms[op]:.1f}" if ms[op] < 10 \
+                else f"{ms[op]:.0f}"
+            t = say(xb + steps * scale + 0.10, y, f"{number} steps", fs=11, weight="bold")
+            say(xb + steps * scale + 0.10 + size(t)[0] + 0.08, y, f"{time} ms", GREY, 10.5)
+            y -= 0.37
+        y -= 0.04
+    ax.plot([xb, xb], [y + 0.26, top], color=INK, lw=1.0, zorder=5)
+    say(xl, 0.72, "For a signal in time use probes; for your own GPU code take the views.", fs=11)
+    say(xl, 0.46, "Write a file every few hundred or thousand steps, not every step.", fs=11)
 
 
 def swirl(x, y, r, colour=RED):
