@@ -896,7 +896,7 @@ is the RTX 2000 Ada; the CPU columns are from four threads of an AMD EPYC
   free**: force, walls, LES, TRT and MRT cost nothing measurable, because the
   kernel waits for memory anyway. In double, where the GPU is arithmetic
   bound, they cost more. On an NVIDIA A30 (D3Q19, 128³, 2026-12-25), walls cost
-  at most 1 % of the speed with BGK, TRT and MRT, and 30 % with HRR; an eddy
+  less than 2 % of the speed with BGK, TRT and MRT, and 30 % with HRR; an eddy
   viscosity with a rotation and a force field costs 13 to 15 %. With 0.3.2 the
   walls cost 20 to 52 % and the eddy viscosity 53 to 58 %
   ([`results/boundaries_a30.csv`](gpu/results/boundaries_a30.csv)).
