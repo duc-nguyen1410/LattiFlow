@@ -92,8 +92,8 @@ These are properties of the methods as implemented. They are not errors in the c
   could be.
 - IBM: three full-grid arrays are zeroed each step, and there are host-to-device copies per step.
 - VTK output reorders the data in a serial loop on the host.
-- `memory_bytes()` does not count the IBM arrays, nor the work arrays of a WENO5 scalar
-  (`add_scalar(..., scheme="weno5")`, about 120 bytes per cell in 3D double precision). Adding a
-  WENO5 scalar does not check the free GPU memory first, as `add_scalar` does for a lattice scalar.
+- `memory_bytes()` does not count the IBM arrays. `add_scalar` checks the free GPU memory first; on a
+  refined grid the check is made when the grid is built, with the scalars added before, and not for a
+  scalar that is added later.
 - MPI: the halo exchange sends all populations (3 to 7 times the bytes needed); computation and
   communication do not overlap; one reduction per probe value.

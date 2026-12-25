@@ -54,10 +54,11 @@ build/rising_bubble.png (the shape at each time unit and the three curves)
 and build/rising_bubble.csv (the curves); with --gif PATH also an animation
 of the phase field next to the curves (20 frames per time unit; needs
 Pillow). The default (D = 64 cells, 128 x 256 cells) took 38 s on 8 CPU
-threads of a workstation that ran other jobs. The finer case (D = 128
-cells, 256 x 512 cells) is
+threads of a workstation that ran other jobs. The finer runs of the two
+cases (D = 128 cells, 256 x 512 cells) are
 
     python examples/rising_bubble.py --cells 128 --device gpu --gif rising_bubble.gif
+    python examples/rising_bubble.py --case 2 --cells 128 --device gpu --gif rising_bubble_case2.gif
 """
 import argparse
 import pathlib
