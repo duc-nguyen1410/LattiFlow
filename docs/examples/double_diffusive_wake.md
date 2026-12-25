@@ -203,6 +203,9 @@ without `refine=`; the script has no option for it.
   number +0.05 % at most. The rms of $S'$ over $\lvert y \rvert < 3$ is 0.6 % lower for
   $1 < x < 8$, about 1.5 % for $8 < x < 14$ and 4 to 6 % for $14 < x < 30$, where
   the refined grids have cells of $D / 16$.
+- The averages still move a little: from the first to the second half of this time the
+  drag falls by 0.3 % and the rms lift by 0.7 to 1.0 % in every run. The differences between
+  the runs are the same in both halves, to 0.02 % in the drag and 0.3 % in the rms lift.
 - No grid here resolves the salt: at a strain rate of $U / D$ a filament of
   salt becomes $\sqrt{\kappa_S D / U} = 0.004\, D$ thin, and the finest cells are
   $0.016\, D$ wide. The scheme sets the width of the filaments; the forces hardly
@@ -218,10 +221,13 @@ directions). A line of false salt along a box would show here; only the wake
 does. Bottom: the same for the scheme `lattice` at $t = 16$, in a run whose $S'$ then
 reaches 14 instead of 0.2.*
 
-As a number: the second difference of $S'$ across a face, on cells of the
-coarser level on both sides, over that 2 to 5 cells away from the face (rms along
-the face and over the moments of the run). A ratio of 1 means that the face
-cannot be seen.
+The straight edge at $\lvert y \rvert \approx 1.8$ in the top picture is the outer edge of the vortex street in the time mean,
+which is subtracted there. The uniform grid, which has no faces, has the same edge, at the same height to $0.03\, D$.
+
+As a number: the second difference of $S'$ in the first row of cells on each side of a
+face over that in the third to fifth row on each side, on cells of the coarser level on
+both sides (rms along the face and over the moments of the run). A ratio of 1 means
+that the face cannot be seen.
 
 | Salt | Faces ahead of the cylinder | Faces at the sides | Faces behind it, where the wake leaves a box |
 |---|---|---|---|
