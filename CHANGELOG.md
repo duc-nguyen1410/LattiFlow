@@ -233,8 +233,8 @@ All notable changes to LattiFlow are listed here. The format follows
   memory sets the speed, steps are 1.9 times as fast on one core and 1.2 times on 16. Averages
   (`start_averaging`) cost much less time per step, on regular grids too. D3Q27, and runs with
   `collision="hrr"` or an eddy diffusivity, still compute the flow step cell by cell. The results
-  agree with those of before to round-off. To compile the refined solver from source takes about
-  twice the processor time.
+  agree with those of before to round-off. The files of the refined solver take 1.5 times as long to
+  compile.
 - Finite-volume scalars (`"fv"`, `"weno5"`) on a uniform grid are faster on a GPU and need two values per
   cell less memory in 2D, three in 3D: a short form of their step runs in the cells away from
   boundaries, and the kernel of the flow step adds up the mass that crosses the cell faces. The
