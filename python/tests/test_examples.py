@@ -99,6 +99,13 @@ def test_salt_fingers_unbounded(tmp_path):
     picture(tmp_path / "salt_fingers_unbounded.png")
 
 
+def test_salt_fingers_unbounded_fv(tmp_path):
+    out = run(tmp_path, "salt_fingers_unbounded.py", "--scheme", "fv", "--cells", "32", "--time", "0.09", timeout=400)
+    period, sherwood = numbers(rf"period {NUM} \(DECS.*mean Sh = {NUM} \(DECS", out)
+    assert abs(period - 0.0738) < 0.006                    # measured 0.07735
+    assert 1700 < sherwood < 2304                          # measured 1951: the limiter blurs the salt on so few cells
+
+
 def test_magnetoconvection(tmp_path):
     out = run(tmp_path, "magnetoconvection.py", "--rayleigh", "5000", "--chandrasekhar", "100",
               "--rolls", "1", "--length", "2", "--cells", "24", "--time", "200")
@@ -126,6 +133,14 @@ def test_double_diffusive_wake(tmp_path):
     (drag,) = numbers(rf"drag coefficient {NUM}", out)
     assert 1.0 < drag < 1.7                                # measured 1.380
     picture(tmp_path / "double_diffusive_wake.png")
+
+
+def test_double_diffusive_wake_fv(tmp_path):
+    out = run(tmp_path, "double_diffusive_wake.py", "--tau", "0.01", "--scheme", "fv", "--cells", "4", "--time", "9",
+              timeout=400)
+    assert "salt by scheme fv" in out
+    (drag,) = numbers(rf"drag coefficient {NUM}", out)
+    assert 1.0 < drag < 1.7                                # measured 1.322
 
 
 def test_kelvin_helmholtz(tmp_path):

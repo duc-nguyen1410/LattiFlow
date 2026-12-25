@@ -1,7 +1,7 @@
 """Unbounded salt fingers at the diffusivity ratio of heat and salt in water, tau = 0.01.
 
     python examples/salt_fingers_unbounded.py [--device gpu|cpu] [--cells 128] [--time 0.15]
-                                              [--scheme weno5|lattice] [--start PATH] [--gif PATH]
+                                              [--scheme weno5|fv|lattice] [--start PATH] [--gif PATH]
 
 Temperature and salinity both rise linearly with height, and only the
 perturbations T' and S' about these gradients are computed, in a box of
@@ -50,7 +50,7 @@ p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 p.add_argument("--device", default="auto")
 p.add_argument("--cells", type=int, default=128, help="cells across the box, a multiple of 8")
 p.add_argument("--time", type=float, default=0.15, help="length of the run in H^2 / kappa_T")
-p.add_argument("--scheme", choices=("weno5", "lattice"), default="weno5", help="how the salt is carried")
+p.add_argument("--scheme", choices=("weno5", "fv", "lattice"), default="weno5", help="how the salt is carried")
 p.add_argument("--start", default=START, help="file with u, v, T, S on a periodic grid")
 p.add_argument("--csv", metavar="PATH", help="also save t, Nu, Sh")
 p.add_argument("--gif", metavar="PATH", help="also save an animation of S'")
