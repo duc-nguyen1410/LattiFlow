@@ -524,8 +524,10 @@ others after step 3.
 A face between two levels takes the eddy viscosity of the coarse cell on both sides (`close_eddy()`), so that the
 coarse cell gives no more than its own rule allows, and the largest $D + \bar\nu_t/Pr_t$ of the window takes the
 place of $D$ in the limits above. The price is an error of first order at the edge, because the eddy viscosity of the finer
-level is another one: in uniform shear along the edge the steady profile between two walls is off by
-$4\cdot10^{-3}$ of their difference, with 32 cells of the coarser level across (`"lattice"`: $4\cdot10^{-5}$).
+level is another one. With the diffusivities $D_c$ and $D_f$ of the two sides, the profile of a steady flux $q$ jumps there by about
+$\tfrac14 q\,\Delta x_c\,(1/D_f - 1/D_c)$; the measured jump is 0.86 of that with `"weno5"` and 0.95 with `"fv"`. In uniform shear
+along the edge, with $D_c = 2.5 D_f$ and 32 cells of the coarser level between two walls, the steady profile is off by
+$5\cdot10^{-3}$ of their difference (`"lattice"`: less than $10^{-5}$).
 
 A constant stays constant to round-off across the edges. The total $\sum\rho C$
 follows the mass of the flow, which the interpolation between the levels does not

@@ -460,8 +460,12 @@ In the atmosphere it depends on the stratification and on the filter width (Li 2
    that starts as $u_x$ stays $u_x$, however $\nu_t$ changes in space and time. For a sine wave that decays, with
    $\nu_t$ up to $6\nu$, the lattice scalar in 2D does this to round-off ($3\cdot10^{-13}$ with 64 cells); the root mean square difference of the
    others falls with order 1.9 to 2.0.
-3. A steady flux through two levels between two walls: largest error of the profile $4\cdot10^{-5}$ (lattice) and $4\cdot10^{-3}$
-   (finite volumes) of the difference between the walls.
+3. A steady flux between two walls, which hold the scalar at two values, or of which one gives the flux and the other
+   exchanges with its surroundings. Largest error of the profile, relative to the difference between the walls: below $10^{-6}$ on a
+   regular grid; through two levels $10^{-5}$ (lattice) and $5\cdot10^{-3}$ (finite volumes, an
+   [error of first order](algorithms/weno_scalar.md#refined-grids) at the level edge).
+4. Patches of 0 and 1 in decaying vortices, with $\nu_t/Pr_t$ up to 0.4 in lattice units: `"fv"`, and `"weno5"` with `bounds=(0, 1)`,
+   stay between 0 and 1 to round-off on both grids, a constant stays constant, and the total changes only by the flux through the walls.
 
 A turbulent flow with the finite-volume scalar is in the example [Langmuir turbulence](examples/langmuir_turbulence.md).
 There is no comparison yet with a measured or directly simulated turbulent flux of a scalar.

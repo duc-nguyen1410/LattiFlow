@@ -125,8 +125,8 @@ $$
 $$
 
 with $n$ the axis across the edge, $G$ the gradient per cell of the source level, and + where the halo cell lies above the edge.
-With uniform shear along the edge, a steady flux of the scalar through two levels then has an error of
-$4\cdot10^{-5}$ of the difference between the walls (`test_steady_flux`).
+With uniform shear along the edge, the steady profile of the scalar between two walls then has an error below
+$10^{-5}$ of their difference (`test_steady_flux`).
 
 The flow has no such correction: with LES the shear stress jumps at a level edge
 ([known issue 38](../known-issues.md)).

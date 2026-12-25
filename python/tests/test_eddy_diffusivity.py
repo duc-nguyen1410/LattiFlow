@@ -138,10 +138,12 @@ def test_steady_flux(grid, dim, scheme, walls, device):
     is a quarter, the flux is the same on both sides of the level edge, so the gradient of the scalar jumps.
     A lattice scalar starts without the diffusive part of its populations, which leaves a small amount of it beside each
     wall. Walls with a value take that up at once, a wall with a given flux does not: there D + nu_t / Pr_t = 1/6, a
-    relaxation time of 1, for which the part is zero."""
-    n, nu, nu_t, h = 32, 0.02, 0.008, 0.01
-    D, prandtl = (0.004, 0.5) if walls == "value" else (1 / 6 - 0.16, 0.05)
-    steps = 10000 if scheme == "lattice" and walls == "given" else 3000
+    relaxation time of 1, for which the part is zero.
+    In 2D the run reaches the steady state (the error grows by 1 % more afterwards), in 3D it is shorter."""
+    n, nu, nu_t, h = 32, 0.02, 0.008, 0.05
+    D, prandtl, steps = (0.02, 0.1, 5000) if dim == 2 else (0.01, 0.2, 300)
+    if scheme == "lattice" and walls == "given":
+        D, prandtl = 1 / 6 - 0.16, 0.05
     shape, H, shear, upper = (16, n, 16)[:dim], n - 2, 1e-3, 0.25 if grid == "refined" else 1.0
     s = _solver(shape, ((0, n // 2, 0)[:dim], shape) if grid == "refined" else None, tau=0.5 + 3 * nu,
                 smagorinsky=np.sqrt(nu_t / shear), device=device)
@@ -160,15 +162,15 @@ def test_steady_flux(grid, dim, scheme, walls, device):
     for wall, sign, rule in zip((1, 2), (-1, 1), rules):
         s.update_boundary(wall, "wall", velocity=(sign * shear * H / 2, 0.0, 0.0)[:dim], **rule)
     s.set_scalar(_on(s, steady), i)
-    s.run(steps if dim == 2 else 300)
+    s.run(steps)
     c = s.scalar(i, level=0) if grid == "refined" else s.scalar(i)
     x = _centres(s, c)
     error = np.abs(c - steady(*x))[:, 1:-1].max()
     # Finite volumes: the face between the levels has the diffusivity of the coarse cell, also for the half fine cell
-    # behind it, a quarter of a coarse one.
+    # behind it, a quarter of a coarse one. So the profile jumps there, by 6/7 of this with "weno5".
     first_order = flux / 4 * (1 / diffusivity[1] - 1 / diffusivity[0])
     print(f"largest error {error:.2e}, first order at the edge {first_order:.2e}")
-    assert error < (1e-4 if scheme == "lattice" or grid == "regular" else 1.1 * first_order)
+    assert error < (1e-4 if scheme == "lattice" or grid == "regular" else first_order)
 
 
 def _mixed(grid, dim, scheme, device, prandtl, expansion=1.0, short=False, forcing="guo"):
