@@ -7,6 +7,7 @@
 
 #include "lattiflow/detail/refined_impl.hpp"
 #include "lattiflow/detail/link_flux.hpp"
+#include "lattiflow/detail/refined_rows.hpp"
 #include "lattiflow/detail/refined_weno_advance.hpp"
 
 namespace lattiflow::detail {
@@ -84,16 +85,27 @@ void RefinedKokkosSolver<S, Exec, Real, B>::stream_collide(int L, const Model& m
     kernel.own_ids = own_ids;
     return kernel;
   };
-  step_cells<Exec, General, !Scalars && std::is_same_v<Src, NoBlockSources>>(
-      "lattiflow::block_stream_collide", Shape::interior * index_t(l.nblocks), make, l.flags,
-      l.inner_ids, l.near_cells, has_boundaries_, any_force());
+  constexpr bool kMayBePlain = !Scalars && std::is_same_v<Src, NoBlockSources>;
+  if constexpr (kByRows<Model>) {  // with the records, into what becomes mom_new
+    const auto store = moments_kernel(L, l.cur, scalars_for(L, true), l.mom_old, -1, src);
+    const RowRecords<std::decay_t<decltype(store)>, IndexList, CellList> records{store, l.row_first,
+                                                                                 l.row_records};
+    step_rows<Exec, General, kMayBePlain>("lattiflow::block_stream_collide", l.nblocks, make,
+                                          l.flags, l.inner_ids, l.near_cells, has_boundaries_,
+                                          any_force(), records);
+  } else {
+    step_cells<Exec, General, kMayBePlain>("lattiflow::block_stream_collide",
+                                           Shape::interior * index_t(l.nblocks), make, l.flags,
+                                           l.inner_ids, l.near_cells, has_boundaries_, any_force());
+  }
 }
 
 template <class S, class Exec, class Real, int B>
 template <class Src>
-void RefinedKokkosSolver<S, Exec, Real, B>::store_moments(int L, const FView& g, const ScalarsT& sc, const MView& out, int only,
-                   const Src& src) {
-  Level& l = levels_[L];
+auto RefinedKokkosSolver<S, Exec, Real, B>::moments_kernel(int L, const FView& g, const ScalarsT& sc,
+                                                           const MView& out, int only,
+                                                           const Src& src) const {
+  const Level& l = levels_[L];
   StoreMoments<S, Real, FView, FlagView, TableView, MView, CellList, NbrView, ScalarsT, B, Src> st{
       g, l.flags, table_, l.mom_cells, out, l.nbr, sc};
   st.omega = l.omega;
@@ -102,11 +114,19 @@ void RefinedKokkosSolver<S, Exec, Real, B>::store_moments(int L, const FView& g,
   st.only = only;
   st.src = src;
   st.links = l.links;
+  return st;
+}
+
+template <class S, class Exec, class Real, int B>
+template <class Src>
+void RefinedKokkosSolver<S, Exec, Real, B>::store_moments(int L, const FView& g, const ScalarsT& sc, const MView& out, int only,
+                   const Src& src) {
+  const auto st = moments_kernel(L, g, sc, out, only, src);
   const char* name = only < 0 ? "lattiflow::store_moments" : "lattiflow::store_scalar_moments";
-  const Kokkos::RangePolicy<Exec> cells(0, l.mom_cells.extent(0));
+  const Kokkos::RangePolicy<Exec> cells(0, st.cells.extent(0));
   if constexpr (std::is_same_v<Src, SrcT>) {
     if (force_field_on()) {
-      Kokkos::parallel_for(name, cells, StoreMomentsForce<Real, decltype(st)>{st});
+      Kokkos::parallel_for(name, cells, StoreMomentsForce<Real, std::decay_t<decltype(st)>>{st});
       return;
     }
   }

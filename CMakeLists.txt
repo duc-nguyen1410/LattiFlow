@@ -180,6 +180,10 @@ option(LATTIFLOW_NATIVE_CPU "Optimise host code for this machine (-march=native)
 if(LATTIFLOW_NATIVE_CPU AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
   target_compile_options(lattiflow PRIVATE -march=native)
 endif()
+# sqrt() without errno, so that a loop with it can use vector instructions (LES, refined_rows.hpp).
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(lattiflow PRIVATE -fno-math-errno)
+endif()
 
 # MPI: slabs along x, one ghost plane per side (src/mpi.cpp). Only the C API is used.
 if(LATTIFLOW_ENABLE_MPI)

@@ -715,8 +715,10 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
     next.clear();
     kept_ = std::move(kept);
     has_boundaries_ = ids;
-    for (Level& l : levels_)
+    for (Level& l : levels_) {
       if (has_boundaries_ && kOnCpu<Exec>) find_near(l);
+      if constexpr (kOnCpu<Exec>) sort_records(l);
+    }
     ibm_.built(coords, nb_);
     out_.clear();  // the buffers of device_density() etc.
     set_at_ = time_step_;
