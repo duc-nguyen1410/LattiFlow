@@ -24,6 +24,9 @@ All notable changes to LattiFlow are listed here. The format follows
 - One look for every page of the documentation, in light and dark (`docs/_static/theme.css`), and a
   shorter menu bar. The readme is new: one line of Python per term of the equations, and a first
   script that can be copied.
+- A new home page. A window shows five kinds of flow in twelve steps, each with its equation, its
+  script and a clip of the run; two clips with a slider show when a wake starts to swing and how the
+  drag of a body falls. The page is made from plain files in `docs/home`.
 
 ### Fixed
 

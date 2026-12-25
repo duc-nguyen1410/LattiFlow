@@ -39,7 +39,9 @@ extensions = [
     "sphinx_design",
     "sphinx_copybutton",
     "sphinxcontrib.mermaid",
+    "home_page",                       # docs/home/home_page.py: the moving parts of index.md
 ]
+sys.path.insert(0, str(DOCS / "home"))
 
 # The guides are Markdown; the pages that autosummary generates are reStructuredText.
 source_suffix = {".md": "markdown", ".rst": "restructuredtext"}
