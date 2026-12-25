@@ -95,6 +95,7 @@ class KokkosSolver final : public Solver {
   // (x fastest, "structure of arrays") on GPUs, LayoutRight (i fastest) on CPUs.
   using FView = Kokkos::View<Real****, Layout, DeviceT>;
   using CView = Kokkos::View<Real***, Layout, DeviceT>;  // one value per cell
+  using DensityView = Kokkos::View<double***, Layout, DeviceT>;
   using FlagView = Kokkos::View<CellId***, Layout, DeviceT>;
   using TableView = Kokkos::View<BcEntry<Real>*, DeviceT>;
   using ForcingT = Forcing<Real, CView>;
@@ -496,10 +497,9 @@ class KokkosSolver final : public Solver {
     if (!fv_c1_.data()) {  // work buffers shared by the finite-volume scalars
       fv_c1_ = CView("lattiflow::fv_c1", cfg_.nx, cfg_.ny, cfg_.nz);
       fv_c2_ = CView("lattiflow::fv_c2", cfg_.nx, cfg_.ny, cfg_.nz);
-      fv_rho_ = ScalarView("lattiflow::fv_rho", cfg_.nx, cfg_.ny, cfg_.nz);
-      fv_rho1_ = ScalarView("lattiflow::fv_rho1", cfg_.nx, cfg_.ny, cfg_.nz);
+      fv_rho_ = DensityView("lattiflow::fv_rho", cfg_.nx, cfg_.ny, cfg_.nz);
+      fv_rho1_ = DensityView("lattiflow::fv_rho1", cfg_.nx, cfg_.ny, cfg_.nz);
       fv_ex_ = CView("lattiflow::fv_exchange", cfg_.nx, cfg_.ny, cfg_.nz);
-      fv_u_ = VectorView("lattiflow::fv_u", S::dim, cfg_.nx, cfg_.ny, cfg_.nz);
       fv_js_ = FView("lattiflow::fv_links", cfg_.nx, cfg_.ny, cfg_.nz, S::dim);
     }
     scalars_.push_back(f);
@@ -2570,10 +2570,6 @@ class KokkosSolver final : public Solver {
   // (fixed), else the one that the flow allows. margin: a shorter one, to be kept while the flow
   // changes, with the largest |rho u_axis| of each axis wherever it occurs.
   int fv_start(bool fixed, bool margin = false) {
-    with_output_forcing([&](const auto& F) {
-      compute_moments<S, Exec>(f_, flags_, table_, F, fv_rho_, fv_u_, state_viscosity_,
-                                bc_u_);
-    });
     // diffusion: D m 4 dim <= 1 (fv_check_diffusivity); a double, 1 / D can be too large for an int
     double most = fixed ? fv_fixed_ : kFvMaxWindow;
     for (const ScalarField& sc : scalars_)
@@ -2586,28 +2582,16 @@ class KokkosSolver final : public Solver {
                                " steps (set_fv_window) is too long for the diffusivity of a "
                                "finite-volume scalar or for the sponge layer: at most " +
                                std::to_string(int(most)) + " steps (1 / (4 dim D), 1 / (4 rate))");
+      with_output_forcing([&](const auto& F) {
+        compute_moments<S, Exec>(f_, flags_, table_, F, fv_rho_, VectorView(), state_viscosity_,
+                                  bc_u_);
+      });
       return fv_fixed_;
     }
-    const auto rho = fv_rho_;
-    const auto u = fv_u_;
-    const auto flags = flags_;
-    const int nx = cfg_.nx, ny = cfg_.ny, nz = cfg_.nz;
     double cell = 0.0, mx[3] = {0.0, 0.0, 0.0};
-    Kokkos::parallel_reduce(
-        "lattiflow::fv_window", FvRange(0, cells_),
-        KOKKOS_LAMBDA(const index_t idx, double& s, double& m0, double& m1, double& m2) {
-          int x, y, z;
-          cell_coords<Kokkos::LayoutRight>(idx, nx, ny, nz, x, y, z);
-          if (is_boundary(flags(x, y, z))) return;
-          double a[3] = {0.0, 0.0, 0.0};
-          for (int k = 0; k < S::dim; ++k) a[k] = Kokkos::fabs(rho(x, y, z) * u(k, x, y, z));
-          s = Kokkos::fmax(s, a[0] + a[1] + a[2]);
-          m0 = Kokkos::fmax(m0, a[0]);
-          m1 = Kokkos::fmax(m1, a[1]);
-          m2 = Kokkos::fmax(m2, a[2]);
-        },
-        Kokkos::Max<double>(cell), Kokkos::Max<double>(mx[0]), Kokkos::Max<double>(mx[1]),
-        Kokkos::Max<double>(mx[2]));
+    with_output_forcing([&](const auto& F) {
+      density_and_flux<S, Exec>(f_, flags_, table_, F, fv_rho_, state_viscosity_, bc_u_, cell, mx);
+    });
     const double flux = margin ? mx[0] + mx[1] + mx[2] : cell;
     int m = int(most);
     if (flux > 0.0) m = int(std::clamp(std::floor(kFvCfl / flux), 1.0, most));
@@ -2691,7 +2675,7 @@ class KokkosSolver final : public Solver {
   // left through boundaries (0 away from them, round-off beside walls at rest).
   void fv_exchange() {
     const FView f = f_, js = fv_js_;
-    const ScalarView r0 = fv_rho_, r1 = fv_rho1_;
+    const DensityView r0 = fv_rho_, r1 = fv_rho1_;
     const CView ex = fv_ex_;
     const FlagView flags = flags_;
     const int nx = cfg_.nx, ny = cfg_.ny, nz = cfg_.nz;
@@ -2723,7 +2707,7 @@ class KokkosSolver final : public Solver {
   // The largest part of its mass that a cell gave away in the window (fv_parts()).
   double fv_outflow() const {
     const FView js = fv_js_;
-    const ScalarView r0 = fv_rho_, r1 = fv_rho1_;
+    const DensityView r0 = fv_rho_, r1 = fv_rho1_;
     const CView ex = fv_ex_;
     const FlagView flags = flags_;
     const int nx = cfg_.nx, ny = cfg_.ny, nz = cfg_.nz;
@@ -2766,7 +2750,7 @@ class KokkosSolver final : public Solver {
     ScalarField& sc = scalars_[s];
     const int n = fv_limited(sc.scheme)
                       ? fv_parts<S::dim>(out, sc.diffusivity, sc.relax ? sponge_max_ : 0.0, m) : 1;
-    ScalarStage<Faces, Real, CView, FView, ScalarView, FlagView, TableView, FView> st;
+    ScalarStage<Faces, Real, CView, FView, DensityView, FlagView, TableView, FView> st;
     st.faces = faces;
     st.js = fv_js_;
     st.r0 = fv_rho_;
@@ -2840,10 +2824,9 @@ class KokkosSolver final : public Solver {
   }
   // Work buffers of the finite-volume scalars (allocated by the first one).
   CView fv_c1_, fv_c2_;
-  ScalarView fv_rho_, fv_rho1_;  // density at the start and at the end of the window
+  DensityView fv_rho_, fv_rho1_;  // density at the start and at the end of the window
   CView fv_ex_;                  // mass that left through the boundaries of a cell in it
   FView fv_js_;                  // mass through the lower faces (x, y, z, axis) in it
-  VectorView fv_u_;
   double sponge_max_ = 0.0;    // largest rate of the sponge layers
   int fv_m_prev_ = 1;          // steps of the last window
   int fv_fixed_ = 0;           // set_fv_window: steps of every window, 0: from the flow
@@ -3315,7 +3298,7 @@ class KokkosSolver final : public Solver {
   // work arrays that all of them share.
   std::size_t fv_scalar_bytes() const { return std::size_t(cells_) * 3 * sizeof(Real); }
   std::size_t fv_work_bytes() const {
-    return std::size_t(cells_) * (5 + 2 * S::dim) * sizeof(Real);
+    return std::size_t(cells_) * ((3 + S::dim) * sizeof(Real) + 2 * sizeof(double) + sizeof(CellId));
   }
   std::size_t scalar_bytes() const { return std::size_t(cells_) * (2 * SS::Q + 1) * sizeof(Real); }
 

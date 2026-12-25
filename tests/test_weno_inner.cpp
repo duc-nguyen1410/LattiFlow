@@ -1,10 +1,11 @@
-// The two forms of one stage of a finite-volume scalar (weno_inner.hpp) give the same values: the
-// short form with the cells near boundaries on a list, and the full form (ScalarStage) on
-// all cells. Random values, mass fluxes and densities in a box with walls at both ends of
-// one axis, an inlet with a profile and an outlet at the ends of another and a body; every kind of face values, a
-// sponge layer, a source per cell, a source from the flow and a part of a window; 2D and 3D,
-// both precisions, CPU and GPU. The forms may differ by round-off, where the compiler fuses a product and a
-// sum in only one of them. Also: a stage with an option that the short form does not know takes the full form.
+// The two forms of one stage of a finite-volume scalar (weno_inner.hpp) give the same values:
+// the short form with the cells near boundaries on a list, and the full form (ScalarStage) on all
+// cells. Random values, mass fluxes and densities in a box with walls at both ends of one axis, an
+// inlet with a profile and an outlet at the ends of another, and a body; every kind of face
+// values, a sponge layer, a source per cell, one from the flow and a part of a window; 2D and 3D,
+// both precisions, CPU and GPU. The forms may differ by round-off, where the compiler fuses a
+// product and a sum in only one of them. Also: a stage with an option that the short form does
+// not know takes the full form.
 #include <cmath>
 #include <cstdio>
 #include <random>
@@ -81,11 +82,13 @@ void same_values(const Faces& faces, const char* name, bool boundaries) {
   Kokkos::deep_copy(ex, st.ex);
   for (int x = 0; x < nx; ++x)
     for (int y = 0; y < ny; ++y)
-      for (int z = 0; z < nz; ++z)
-        if (!fv_near_boundary<S>([&](const int(&o)[3]) {
-              return ids(wrap(x + o[0], nx), wrap(y + o[1], ny), wrap(z + o[2], nz));
-            }))
-          ex(x, y, z) = 0;
+      for (int z = 0; z < nz; ++z) {
+        bool beside = false;
+        for (int k = 0; k < (D == 3 ? 27 : 9); ++k)
+          beside |= is_boundary(ids(wrap(x + k % 3 - 1, nx), wrap(y + k / 3 % 3 - 1, ny),
+                                    D == 3 ? wrap(z + k / 9 - 1, nz) : 0));
+        if (!beside) ex(x, y, z) = 0;
+      }
   Kokkos::deep_copy(st.ex, ex);
   st.flags = flags, st.table = table;
   st.n[0] = nx, st.n[1] = ny, st.n[2] = nz;
@@ -144,14 +147,13 @@ void all_forms() {
   }
 }
 
-// ScalarStage as the solver uses it, and with one more member.
+// ScalarStage with the views of a solver, and one with a member more.
 template <class Exec>
 using Stage = ScalarStage<WenoFaces, double, Kokkos::View<double***, Exec>, Kokkos::View<double****, Exec>,
                           Kokkos::View<double***, Exec>, Kokkos::View<CellId***, Exec>,
                           Kokkos::View<BcEntry<double>*, Exec>, Kokkos::View<double****, Exec>>;
-struct Few {
-  double a = 0;
-  int n[3] = {};
+struct OneMore {
+  int a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r, s, t, u, v, w, x, y;
 };
 
 }  // namespace
@@ -161,7 +163,7 @@ int main(int argc, char** argv) {
   using Host = Kokkos::DefaultHostExecutionSpace;
   // If this fails, ScalarStage has a new member: see fv_known_members().
   check(fv_known_members<Stage<Host>>(), "the short form knows every option of ScalarStage");
-  check(!fv_known_members<Few>(), "a stage with other members takes the full form");
+  check(!fv_known_members<OneMore>(), "a stage with one more takes the full form");
   all_forms<Host>();
   if constexpr (!std::is_same_v<Kokkos::DefaultExecutionSpace, Host>) all_forms<Kokkos::DefaultExecutionSpace>();
   std::printf("%s\n", failures ? "FAILED" : "all passed");
