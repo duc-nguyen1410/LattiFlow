@@ -76,6 +76,12 @@ from 0 to 1. Each level then gains $(\mathbf F_0 + \mathbf F_1)/2$ (test
 reaches this by a change of the stored state
 ([level coupling](level_coupling.md#a-force-that-changes-during-a-run)).
 
+Within a step of the coarser level the velocity then goes with the square of the time, while the
+halo of the finer level takes the records $\mathbf j = \mathbf u - \mathbf a/2$ linear in time. At the
+fraction $w$ of the step, $\mathbf j$ plus half of the acceleration at $w^2$ (not at $w$) is the velocity
+at $w$, and `phase_step()` uses this one. Two fluids that fall together under
+$\mathbf g \cos \omega t$ then have the velocity of the trapezoidal rule on every level, to round-off.
+
 ## The outputs between two steps
 
 The velocity and the pressure are computed again from the populations before the last step, with

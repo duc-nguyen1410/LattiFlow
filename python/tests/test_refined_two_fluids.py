@@ -278,8 +278,9 @@ def layer(lo, hi, level):
 
 
 @pytest.mark.parametrize("device", DEVICES)
-@pytest.mark.parametrize("what, follow", [("gravity", False), ("gravity", True), ("body_force", False)])
-def test_a_force_that_changes_acts_at_the_same_time_on_every_level(what, follow, device):
+@pytest.mark.parametrize("what, follow, most", [("gravity", False, 1e-9), ("gravity", True, 0.01),
+                                                ("body_force", False, 2e-3)])
+def test_a_force_that_changes_acts_at_the_same_time_on_every_level(what, follow, most, device):
     """A force G cos(w t), set before every step of level 0: in a step each level gains the mean of the
     old and the new value. Two fluids that fall together have the velocity of this sum everywhere, also
     where the blocks follow the interface. A force per volume drives them apart: as on the finest level
@@ -309,7 +310,7 @@ def test_a_force_that_changes_acts_at_the_same_time_on_every_level(what, follow,
         whole = whole * 0 + sum_
     error = [np.abs(refined - on_blocks_of(runs[1], whole))[levels == L].max() / G for L in range(3)]
     print(what, follow, "velocity", sum_, "error on each level over the force", error)
-    assert max(error) < 0.01
+    assert max(error) < most
 
 
 @pytest.mark.parametrize("device", DEVICES)
