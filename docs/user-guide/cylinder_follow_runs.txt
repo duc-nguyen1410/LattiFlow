@@ -1,6 +1,6 @@
 Wake of a cylinder at Re = 100 on fixed grids and with levels that follow the flow: the numbers of "Levels that follow the flow"
 in the grid refinement guide. One line per run of cylinder_follow.py GRID --device gpu (double precision, 150 D/U, 40000 steps
-of level 0, NVIDIA RTX 2000 Ada, shared with other programs: the times are not for a comparison). LattiFlow 0.4.0.dev0, 2026-12-25.
+of level 0, NVIDIA A30). LattiFlow 0.4.0.dev0, 2026-12-25.
 cells: mean over the run; updates: cell updates of all levels; Cd, Cl_amp (half the range of the lift) and St over the whole
 periods in the last 60 D/U; solver_s: seconds in the solver; for follow() also the number of looks at the flow and of changes of
 the blocks, and the time that both took (part of solver_s).
@@ -11,9 +11,21 @@ wake        level 2 from 2 D in front of the cylinder to the outlet, 4 D high
 boxes       level 1 there, level 2 only around the cylinder
 0.05 ...    follow(vorticity=0.05, max_level=2), ...
 
-uniform    time 150 cells   578340 updates 9.1408e+10 periods 10 Cd 1.65097 Cl_amp 0.42087 St 0.19348 solver_s  318.56 wall_s  326.20 gpu
-wake       time 150 cells   400896 updates 5.8579e+10 periods 10 Cd 1.65089 Cl_amp 0.42076 St 0.19346 solver_s  135.75 wall_s  139.55 gpu
-boxes      time 150 cells   132096 updates 1.3249e+10 periods 10 Cd 1.65143 Cl_amp 0.42177 St 0.19353 solver_s  116.08 wall_s  135.72 gpu
-0.05       time 150 cells   197116 updates 2.4792e+10 periods 10 Cd 1.65100 Cl_amp 0.42076 St 0.19348 solver_s  221.68 wall_s  269.21 gpu looks 1213 changes 1056 in 13.64 s (6.2%)
-0.1        time 150 cells   136303 updates 1.4390e+10 periods 10 Cd 1.65096 Cl_amp 0.42076 St 0.19348 solver_s  153.07 wall_s  201.78 gpu looks 1213 changes 1020 in 12.47 s (8.1%)
-0.2        time 150 cells    91284 updates 7.9178e+09 periods 10 Cd 1.65116 Cl_amp 0.42206 St 0.19343 solver_s  101.21 wall_s  142.46 gpu looks 1213 changes 769 in 5.69 s (5.6%)
+uniform    time 150 cells   578340 updates 9.1408e+10 periods 10 Cd 1.65097 Cl_amp 0.42087 St 0.19348 solver_s   19.39 wall_s   20.23 gpu
+uniform    time 150 cells   578340 updates 9.1408e+10 periods 10 Cd 1.65097 Cl_amp 0.42087 St 0.19348 solver_s   19.41 wall_s   20.95 gpu
+everywhere time 150 cells   589824 updates 9.1408e+10 periods 10 Cd 1.65097 Cl_amp 0.42087 St 0.19348 solver_s   27.20 wall_s   29.32 gpu
+everywhere time 150 cells   589824 updates 9.1408e+10 periods 10 Cd 1.65097 Cl_amp 0.42087 St 0.19348 solver_s   27.25 wall_s   28.53 gpu
+wake       time 150 cells   400896 updates 5.8579e+10 periods 10 Cd 1.65089 Cl_amp 0.42076 St 0.19346 solver_s   30.51 wall_s   31.91 gpu
+wake       time 150 cells   400896 updates 5.8579e+10 periods 10 Cd 1.65089 Cl_amp 0.42076 St 0.19346 solver_s   30.50 wall_s   32.56 gpu
+boxes      time 150 cells   132096 updates 1.3249e+10 periods 10 Cd 1.65143 Cl_amp 0.42177 St 0.19353 solver_s   13.09 wall_s   13.69 gpu
+boxes      time 150 cells   132096 updates 1.3249e+10 periods 10 Cd 1.65143 Cl_amp 0.42177 St 0.19353 solver_s   13.10 wall_s   13.87 gpu
+0.05       time 150 cells   176167 updates 2.2053e+10 periods 10 Cd 1.65143 Cl_amp 0.42167 St 0.19354 solver_s   19.62 wall_s   20.83 gpu looks 1213 changes 1055 in 2.18 s (11.1%)
+0.05       time 150 cells   176167 updates 2.2053e+10 periods 10 Cd 1.65143 Cl_amp 0.42167 St 0.19354 solver_s   19.56 wall_s   20.26 gpu looks 1213 changes 1055 in 2.13 s (10.9%)
+0.1        time 150 cells   117839 updates 1.2124e+10 periods 10 Cd 1.65140 Cl_amp 0.42164 St 0.19354 solver_s   14.47 wall_s   15.64 gpu looks 1213 changes 1023 in 1.44 s (10.0%)
+0.1        time 150 cells   117839 updates 1.2124e+10 periods 10 Cd 1.65140 Cl_amp 0.42164 St 0.19354 solver_s   14.73 wall_s   16.42 gpu looks 1213 changes 1023 in 1.70 s (11.6%)
+0.2        time 150 cells    72851 updates 5.6542e+09 periods 10 Cd 1.65155 Cl_amp 0.42270 St 0.19349 solver_s   11.23 wall_s   14.18 gpu looks 1213 changes 780 in 0.85 s (7.6%)
+0.2        time 150 cells    72851 updates 5.6542e+09 periods 10 Cd 1.65155 Cl_amp 0.42270 St 0.19349 solver_s   10.88 wall_s   11.44 gpu looks 1213 changes 780 in 0.74 s (6.8%)
+
+0.1 with a box of level 2 at the outlet, refine=[((18.5, -3), (19, 3), 2)] (on another GPU beside other programs: only the
+flow counts, not the time)
+0.1        time 150 cells   136303 updates 1.4390e+10 periods 10 Cd 1.65096 Cl_amp 0.42076 St 0.19348 solver_s  176.04 wall_s  283.79 gpu looks 1213 changes 1020 in 23.81 s (13.5%)

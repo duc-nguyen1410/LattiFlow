@@ -106,8 +106,11 @@ three cases:
   level. A change of the level there moves the outlet by a quarter of a cell or
   more, and that sends a sound wave through the flow. In the wake of a cylinder at
   Re = 100 the fast noise in the lift coefficient was 5 to 8 · 10⁻³ (root mean
-  square); it is 10⁻⁴ since these blocks stay on `max_level`. A `pressure` outlet
-  acts at the face itself and has no such jump.
+  square); it is 10⁻⁴ since the blocks beside such an outlet keep the level that
+  they have when `follow()` is called (`FollowRule::keep`). `BlockTree::keep()`
+  also marks the regions whose split would split them too by the 2:1 balance;
+  `refine()` leaves those whole. A `pressure` outlet acts at the face itself and
+  has no such jump.
 
 What `rebuild()` cannot do yet is listed in `can_change()`; the run stops with an
 error that names it: scalars, forces, immersed bodies, porous zones, sponge layers,
@@ -131,9 +134,11 @@ One look reads the populations of every cell once and sends at most
 on the CPU and the new values on the device. `solver._c.follow_report()` gives
 the seconds of each part: `find` (looking), `leaves` and `tables` (which blocks,
 their neighbours, on the CPU), `arrays` (memory) and `transfer` (new values).
-`docs/user-guide/cylinder_follow.py` prints their share of the run time. On grids
-with few blocks the share is larger: the steps are short, and the tables still
-take about a millisecond. A larger `every` makes it smaller.
+`docs/user-guide/cylinder_follow.py` prints their share of the run time: 7 to 12 %
+on an NVIDIA A30 for its grids of 70 000 to 180 000 cells, 4 to 5 % for the sphere
+of `sphere_follow.py` with 6 to 8 million. On grids with few blocks the share is
+larger: the steps are short, and the tables still take about a millisecond. A
+larger `every` makes it smaller.
 
 ## Debugging tips
 
