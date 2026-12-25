@@ -793,6 +793,15 @@ $\mathbf{x}_{lattice} = s\,\mathbf{x} + \mathbf{o}$ (scale and offset).
 Cell $(i, j, k)$ spans $[i, i+1)\times[j, j+1)\times[k, k+1)$; its centre is
 at $(i + \tfrac12, j + \tfrac12, k + \tfrac12)$.
 
+```{image} pictures/body_methods.png
+:alt: One circle on a grid three times: as solid cells with a stepped wall, with the wall on the circle itself, and as markers on the circle
+:width: 100%
+:target: _images/body_methods.png
+```
+
+*The three ways a body acts on the fluid: solid cells with plain bounce-back (this section), interpolated
+bounce-back (§11) and the immersed boundary method (§13). Click the picture to enlarge it.*
+
 **STL reading.** Binary STL is recognised by its size
 ($84 + 50 \times$ triangle count bytes; the header text cannot be trusted
 because many binary files also start with "solid"), otherwise the file is read

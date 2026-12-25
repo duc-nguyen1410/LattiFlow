@@ -386,6 +386,150 @@ def refined_blocks():
         ax.plot([x, x + e], [y + e * k / 16] * 2, color=tint(SLATE, 0.5), lw=0.5, zorder=3)
 
 
+@picture(5.95)
+def body_methods():
+    """The three ways add_geometry() puts a body on the grid (bodies page; methods, sections 10 to 13)."""
+    band(0.15, 5.80, "Three ways to put a body on the grid, shown for one circle")
+    c, n, R = 0.33, 9, 3.3                                          # a cell in inches, cells per side, radius in cells
+    o = np.array((n / 2, n / 2))                                    # the centre of the circle, in cells
+    inside = np.array([[np.hypot(i + 0.5 - o[0], j + 0.5 - o[1]) <= R for j in range(n)] for i in range(n)])
+    y0 = 1.72
+    panels = (("staircase", "plain bounce-back", 'add_geometry(shape, method="staircase")',
+               ("cells with their centre inside are solid;", "the wall lies half-way between cells")),
+              ("interpolated", "the default for a body at rest", "add_geometry(shape)",
+               ("each link into the body (blue) knows where it", "crosses the surface: the wall is at its true place")),
+              ("immersed boundary", "for a body that moves", "add_geometry(shape, velocity=(u, v))",
+               ("markers on the surface (blue) push the fluid", "to the velocity of the body; no cell is solid")))
+    for k, (title, use, code, lines) in enumerate(panels):
+        x0 = 0.75 + 3.85 * k
+
+        def at(p):
+            return x0 + c * p[0], y0 + c * p[1]
+
+        xm = x0 + c * n / 2
+        say(xm, y0 + c * n + 0.44, title, fs=12.5, weight="bold", ha="center")
+        say(xm, y0 + c * n + 0.19, use, GREY, ha="center")
+        say(xm, y0 - 0.26, code, (SLATE, RED, BLUE)[k], 10.5, ha="center", **MONO)
+        say(xm, y0 - 0.54, lines[0], ha="center")
+        say(xm, y0 - 0.78, lines[1], ha="center")
+        frame = Rectangle(at((0, 0)), c * n, c * n, fc="white", ec="none", zorder=1)
+        ax.add_patch(frame)
+        if k == 2:                                                 # where the force of the markers acts
+            for radius, colour in ((R + 1.5, tint(AMBER, 0.22)), (R - 2.5, "white")):
+                ax.add_patch(Circle(at(o), c * radius, fc=colour, ec="none", zorder=2)).set_clip_path(frame)
+        for i in range(n):
+            for j in range(n):
+                solid = k < 2 and inside[i, j]
+                ax.add_patch(Rectangle(at((i, j)), c, c, zorder=3, lw=0.6, ec=tint(SLATE, 0.45),
+                                       fc=tint(SLATE, (0.34, 0.14)[k]) if solid else "none"))
+                if k == 0 and solid:                               # the faces between solid and fluid
+                    for (di, dj), (a, b) in (((1, 0), ((i + 1, j), (i + 1, j + 1))), ((-1, 0), ((i, j), (i, j + 1))),
+                                             ((0, 1), ((i, j + 1), (i + 1, j + 1))), ((0, -1), ((i, j), (i + 1, j)))):
+                        if not inside[i + di, j + dj]:
+                            ax.plot(*zip(at(a), at(b)), color=RED, lw=2.4, zorder=6, solid_capstyle="round")
+                if k == 1 and not inside[i, j]:                    # the links from a fluid cell into the body
+                    p = np.array((i + 0.5, j + 0.5))
+                    for di in (-1, 0, 1):
+                        for dj in (-1, 0, 1):
+                            if (di or dj) and 0 <= i + di < n and 0 <= j + dj < n and inside[i + di, j + dj]:
+                                d, f = np.array((di, dj)), p - o
+                                t = (-d @ f - np.sqrt((d @ f) ** 2 - (d @ d) * (f @ f - R * R))) / (d @ d)
+                                ax.plot(*zip(at(p), at(p + t * d)), color=BLUE, lw=0.9, zorder=5)
+                                ax.plot(*at(p + t * d), "o", color=BLUE, ms=3.2, zorder=7)
+        ax.add_patch(Circle(at(o), c * R, fc="none", zorder=6, ec=RED if k == 1 else INK, lw=2.4 if k == 1 else 1.1,
+                            ls="-" if k == 1 else (0, (4, 3))))
+        if k == 2:                                                 # markers, half a cell inside the surface
+            a = np.linspace(0, 2 * np.pi, round(2 * np.pi * (R - 0.5) / 0.7), endpoint=False)
+            ax.plot(*at((o[0] + (R - 0.5) * np.cos(a), o[1] + (R - 0.5) * np.sin(a))), "o", color=BLUE, ms=4, zorder=7)
+            arrow(at(o), at(o + (1.7, 0)), INK, lw=1.5)
+            say(at(o)[0] + 0.05, at(o)[1] + 0.17, "(u, v)", fs=10.5)
+    x = 1.55                                                       # what the lines and colours mean
+    for kind, text in (("solid", "a solid cell"), ("wall", "where the wall acts"), ("shape", "the surface of the shape"),
+                       ("force", "where the force of the markers acts")):
+        if kind == "solid":
+            ax.add_patch(Rectangle((x, 0.34), 0.26, 0.16, fc=tint(SLATE, 0.34), ec=tint(SLATE, 0.45), lw=0.6))
+        elif kind == "force":
+            ax.add_patch(Rectangle((x, 0.34), 0.26, 0.16, fc=tint(AMBER, 0.22), ec="none"))
+        else:
+            ax.plot([x, x + 0.30], [0.42, 0.42], color=RED if kind == "wall" else INK, lw=2.4 if kind == "wall" else 1.1,
+                    ls="-" if kind == "wall" else (0, (4, 3)))
+        t = say(x + 0.40, 0.42, text, fs=11)
+        x += 0.40 + size(t)[0] + 0.42
+
+
+def swirl(x, y, r, colour=RED):
+    """A vortex."""
+    t = np.linspace(1.2, 3.3 * np.pi, 90)
+    xs, ys = x + r * t / t[-1] * np.cos(t), y + r * t / t[-1] * np.sin(t)
+    ax.plot(xs, ys, color=colour, lw=1.5, zorder=6)
+    arrow((xs[-3], ys[-3]), (xs[-1], ys[-1]), colour, lw=1.5, mutation_scale=9)
+
+
+def cells(x, y, e, n, colour, fc="white"):
+    """A block of n x n cells, of edge e, with its lower left corner at (x, y)."""
+    ax.add_patch(Rectangle((x, y), e, e, fc=fc, ec=colour, lw=1.3, zorder=3))
+    for k in range(1, n):
+        ax.plot([x + e * k / n] * 2, [y, y + e], color=tint(colour, 0.45), lw=0.5, zorder=3)
+        ax.plot([x, x + e], [y + e * k / n] * 2, color=tint(colour, 0.45), lw=0.5, zorder=3)
+
+
+@picture(5.55)
+def adaptive_refinement():
+    """What set_adaptive_refinement() does during a run (grid refinement guide; algorithms/refined_follow.md)."""
+    band(0.15, 5.40, "Adaptive refinement: the solver looks at the flow and moves the fine blocks")
+    y, w, h = 4.15, 3.50, 1.30                                     # the three steps of the loop
+    for x, colour, title, lines, code in (
+            (2.10, SLATE, "1  Run", ("the flow advances; the blocks stay", "as they are for the time"), "every"),
+            (6.00, BLUE, "2  Look at the flow", ("a finer level is wanted where", "vorticity × cell size is above"),
+             "vorticity * ref_velocity"),
+            (9.90, RED, "3  Change the blocks", ("finer where that is so, coarser where", "it is not; the finest level is"),
+             "max_level")):
+        ax.add_patch(FancyBboxPatch((x - w / 2, y - h / 2), w, h, zorder=5, fc=tint(colour, 0.08), ec=colour, lw=1.8,
+                                    boxstyle="round,pad=0,rounding_size=0.10"))
+        say(x, y + 0.42, title, fs=12.5, weight="bold", ha="center", zorder=6)
+        say(x, y + 0.14, lines[0], ha="center", zorder=6)
+        say(x, y - 0.10, lines[1], ha="center", zorder=6)
+        say(x, y - 0.38, code, colour, 12, ha="center", zorder=6, **MONO)
+    arrow((3.88, y), (4.22, y), INK)
+    arrow((7.78, y), (8.12, y), INK)
+    ax.plot([9.90, 9.90, 2.10, 2.10], [y - h / 2, 3.22, 3.22, y - h / 2 - 0.06], color=INK, lw=1.4, zorder=4)
+    arrow((2.10, 3.24), (2.10, y - h / 2 - 0.03), INK)
+    say(6.00, 3.04, "again and again during the run", GREY, 11, ha="center")
+
+    e, yb = 1.04, 1.42                                             # a block becomes four, and four become one
+    cells(0.70, yb, e, 4, SLATE, tint(SLATE, 0.10))
+    swirl(0.70 + e / 2, yb + e / 2, 0.36)
+    arrow((0.70 + e + 0.12, yb + 0.66), (0.70 + e + 0.60, yb + 0.66), INK, lw=1.2)
+    arrow((0.70 + e + 0.60, yb + 0.38), (0.70 + e + 0.12, yb + 0.38), INK, lw=1.2)
+    for i in (0, 1):
+        for j in (0, 1):
+            cells(0.70 + e + 0.72 + i * e / 2, yb + j * e / 2, e / 2, 4, BLUE, tint(BLUE, 0.22))
+    swirl(0.70 + e + 0.72 + e / 2, yb + e / 2, 0.36)
+    say(0.40, 1.08, "a block with a vortex becomes four blocks")
+    say(0.40, 0.84, "with cells half as large; without the vortex,")
+    say(0.40, 0.60, "the four become one again")
+
+    x = 4.55                                                       # the fine region reaches downstream
+    ax.add_patch(Rectangle((x, yb - 0.04), 2.75, e + 0.08, fc=tint(BLUE, 0.22), ec=BLUE, lw=1.3, zorder=3))
+    ax.plot([x + 1.25] * 2, [yb - 0.04, yb + e + 0.04], color=BLUE, lw=1.0, ls=(0, (4, 3)), zorder=4)
+    swirl(x + 0.62, yb + e / 2, 0.36)
+    arrow((x + 1.10, yb + e / 2), (x + 2.55, yb + e / 2), INK, lw=1.2)
+    say(x + 1.95, yb + e / 2 + 0.17, "the flow", GREY, 10.5, ha="center", zorder=6)
+    say(x - 0.10, 1.08, "the fine blocks reach further where the")
+    say(x - 0.10, 0.84, "flow goes, so that a vortex does not")
+    say(x - 0.10, 0.60, "leave them before the next look")
+
+    x = 8.35                                                       # what does not change
+    say(x, yb + e - 0.06, "What stays", fs=12, weight="bold")
+    for k, text in enumerate(("the boxes of refine= stay refined", "the blocks at a body stay on max_level",
+                              "the blocks at an open outlet keep", "the level that they have at the start")):
+        if k < 3:
+            ax.plot(x + 0.08, yb + e - 0.40 - 0.27 * k, "s", color=SLATE, ms=5)
+        say(x + 0.26, yb + e - 0.40 - 0.27 * k, text)
+    say(x, 0.60, "Density and momentum are the same")
+    say(x, 0.36, "before and after a change")
+
+
 if __name__ == "__main__":
     for name in sys.argv[1:] or PICTURES:
         height, draw = PICTURES[name]

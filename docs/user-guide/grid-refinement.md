@@ -233,6 +233,14 @@ t = 40.0: drag coefficient 1.624, lift coefficient -0.220, 130816 cells in 511 b
 ([script](cylinder_follow.py)). Each square is a block of 16 × 16 cells. The
 smallest ones (level 2, 64 cells per diameter) move with the vortices.*
 
+```{image} ../pictures/adaptive_refinement.png
+:alt: A loop of three steps, run, look at the flow, change the blocks, and three sketches: a block that becomes four, fine blocks that reach downstream, and the blocks that stay
+:width: 100%
+:target: ../_images/adaptive_refinement.png
+```
+
+*What happens during such a run. The points below explain each part. Click the picture to enlarge it.*
+
 - **Where a level is put.** A cell is too large where the velocity changes too
   much across it: where the vorticity times the cell size is above
   `vorticity * ref_velocity`. There the cell size is halved, up to `max_level`.

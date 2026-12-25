@@ -21,6 +21,16 @@ bounce-back. Call it after setting `geometry` (which replaces bodies).
 On a [refined grid](grid-refinement.md) the call and its defaults are the same;
 the body must lie inside one level.
 
+```{image} ../pictures/body_methods.png
+:alt: One circle on a grid three times: as solid cells with a stepped wall, with the wall on the circle itself, and as markers on the circle
+:width: 100%
+:target: ../_images/body_methods.png
+```
+
+*The three methods of `add_geometry()` for the same circle. The first two are for a body at rest (this
+section), the third is for a body that moves ([below](#moving-bodies-immersed-boundary-method)).
+Click the picture to enlarge it.*
+
 `add_geometry()` can be called several times, once per body. A shape can also
 be porous instead of solid, each with its own porosity:
 `sim.add_geometry(shape, porosity=0.4, permeability=50.0)` fills the shape

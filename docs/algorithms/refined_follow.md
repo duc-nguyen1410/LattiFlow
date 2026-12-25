@@ -11,6 +11,14 @@ wanted (`find_boxes()`), and **how** the blocks change without a change of the
 flow (`change_blocks()`). With two fluids the finest level follows their
 interface instead of the vorticity: [refined_phase.md](refined_phase.md).
 
+```{image} ../pictures/adaptive_refinement.png
+:alt: A loop of three steps, run, look at the flow, change the blocks, and three sketches: a block that becomes four, fine blocks that reach downstream, and the blocks that stay
+:width: 100%
+:target: ../_images/adaptive_refinement.png
+```
+
+*The loop and its rules, in the words of the user guide. Click the picture to enlarge it.*
+
 ## Where a level is wanted: `refined_follow.hpp`
 
 A cell of size $h$ is too large when the velocity changes too much across it.
