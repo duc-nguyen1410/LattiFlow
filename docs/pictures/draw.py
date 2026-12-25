@@ -1275,6 +1275,46 @@ def force_path():
         "F to the momentum of the cell.", GREY, 10.5)
 
 
+@picture(5.70)
+def scalar_coupling():
+    """A scalar has its own small set of populations, carried by the flow and pushing back through buoyancy
+    (algorithms/scalar.md, scalar guide, user guide)."""
+    band(0.15, 5.55, "A scalar on the grid: its own small set of populations, carried by the flow")
+    e, yc = 1.60, 3.42                                   # edge of the two cells, the height of their centres
+    sets = ((2.20, BLUE, "the flow", r"9 populations $f_i$  (D2Q9)",
+             [(a, b) for a in (-1, 0, 1) for b in (-1, 0, 1) if (a, b) != (0, 0)]),
+            (9.80, GREEN, "a scalar", r"5 populations $h_i$  (D2Q5)", [(1, 0), (-1, 0), (0, 1), (0, -1)]))
+    for xc, colour, name, what, links in sets:
+        ax.add_patch(Rectangle((xc - e / 2, yc - e / 2), e, e, fc=tint(colour, 0.10), ec=colour, lw=1.5, zorder=3))
+        for a, b in links:
+            arrow((xc, yc), (xc + 0.60 * a, yc + 0.60 * b), colour, lw=1.8)
+        ax.plot(xc, yc, "o", color=colour, ms=6, zorder=8)
+        say(xc, yc + e / 2 + 0.52, name, fs=12, ha="center", weight="bold")
+        say(xc, yc + e / 2 + 0.24, what, GREY, 10.5, ha="center")
+    say(2.20, yc - e / 2 - 0.30, r"$\rho = \sum_i f_i$,    $\rho\mathbf{u} = \sum_i \mathbf{c}_i f_i + \mathbf{F}/2$",
+        fs=12.5, ha="center")
+    say(9.80, yc - e / 2 - 0.30, r"$C = \sum_i h_i$", fs=12.5, ha="center")
+
+    arrow((3.30, yc + 0.45), (8.70, yc + 0.45), BLUE, lw=2.0)        # the flow carries the scalar
+    say(6.0, yc + 0.98, "the mass flux of the flow carries the scalar", fs=11, ha="center")
+    say(6.0, yc + 0.68, r"$h_i^{\mathrm{eq}} = w_i\,C\,(1 + \mathbf{c}_i\!\cdot\!\rho\mathbf{u}\,/\,c_s^2)$", fs=13,
+        ha="center")
+    arrow((8.70, yc - 0.45), (3.30, yc - 0.45), GREEN, lw=2.0)       # the scalar pushes the flow
+    say(6.0, yc - 0.70, r"$\mathbf{F} = -\,\mathbf{g}\,\beta\,(C - C_0)$", fs=13, ha="center")
+    say(6.0, yc - 1.00, "buoyancy pushes the flow, with C of the step before", fs=11, ha="center")
+
+    ax.plot([0.45, W - 0.45], [1.86, 1.86], color=tint(GREY, 0.4), lw=0.8, zorder=3)
+    facts = ((0.45, "diffusion", r"$D = c_s^2\,(\tau_s - \frac{1}{2})$", "one relaxation time for each scalar"),
+             (4.45, "in 3D", "7 populations (D3Q7)", r"$c_s^2$ = 1/4 there, 1/3 in 2D"),
+             (8.05, "several scalars", "up to four, each with its own set", "temperature, salinity, dye"))
+    for x, name, fact, more in facts:
+        say(x, 1.56, name, fs=11, weight="bold")
+        say(x, 1.24, fact, fs=12.5 if fact.startswith("$") else 11)
+        say(x, 0.94, more, GREY, 10)
+    t = say(0.45, 0.48, 'sim.add_scalar(kappa, buoyancy=(0, 1), name="T")', GREEN, 10.5, **MONO)
+    say(0.45 + size(t)[0] + 0.14, 0.48, "adds one scalar with its buoyancy term", GREY, 10.5)
+
+
 def swirl(x, y, r, colour=RED):
     """A vortex."""
     t = np.linspace(1.2, 3.3 * np.pi, 90)

@@ -280,7 +280,8 @@ All notable changes to LattiFlow are listed here. The format follows
   script and the page of the user guide for each (user guide, quick start), the interface between
   two fluids as the phase field holds it (two-phase flow), the two buffers of a time step and the
   order of their bytes (GPUs and CPUs), how the forces on a cell add up and where they enter the
-  time step (forces, LBM fundamentals), what `Simulation`
+  time step (forces, LBM fundamentals), the populations of a scalar and its two links to the flow
+  (scalars), what `Simulation`
   chooses from your inputs (physical units), what is due at which time step of a run (running a
   simulation), the blocks of a refined grid drawn from `sim.blocks` and what adaptive refinement
   does during a run (grid refinement), the three ways to put a body on the grid (bodies), the limits
