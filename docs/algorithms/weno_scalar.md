@@ -245,6 +245,10 @@ cells along an axis, for a scalar with [`bounds=`](#bounds-for-the-other-schemes
 with an option that `InnerStage` does not know: it counts the members of `ScalarStage`, so a new one
 makes a run slower until `InnerStage` has it, never wrong.
 
+On a refined grid one kernel holds both forms: `FvStage` (`refined_weno_advance.hpp`) takes the short one
+in the blocks without a boundary cell, and the full one in the other blocks, on a CPU, with `bounds=` and with an eddy
+diffusivity. A list of blocks for each form was not faster.
+
 **Two or three stages.** Without diffusion a wave must not grow. The table gives the largest
 growth of a wave per window at the Courant number $m \sum_a |u_a| = 1/2$ of the window rule, and the
 largest Courant number without growth, also with the largest diffusivity that the window allows
@@ -627,8 +631,8 @@ same cases, on the regular grid and on refined ones. Largest values measured, do
   `bounds`, on the CPU bit for bit, and their order is 3.1 to 3.2. Across the faces of a finer box the mean error is 1 to 2 % larger than
   without `bounds` and the largest 14 to 27 %; the orders are 2.0 and 1.9. The interpolation between the levels takes the
   free scalar out of $[0, 1]$ there, by about its error, and the limiter takes that back;
-- where no share is below 1, `bounds` change no bit. One exception: on a GPU on the regular grid `"weno5"` without `bounds`
-  runs in the [short form](#time-one-runge-kutta-step-per-window-of-flow-steps), and the two differ by up to 3.5 eps in 40 steps;
+- where no share is below 1, `bounds` change no bit. One exception: on a GPU `"weno5"` without `bounds`
+  runs in the [short form](#time-one-runge-kutta-step-per-window-of-flow-steps), and the two differ by up to 4.5 eps in 40 steps;
 - walls with exchange keep $[0, 1]$; with a given flux into the fluid nothing falls below 0, with one out of it nothing
   rises above 1, but for at most 7 eps in runs with random walls, inlets, outlets and blocks in 2D and 3D;
 - single precision: outside by up to 30 eps (of $1.2\cdot10^{-7}$) in 480 steps on a refined grid. That is round-off:
