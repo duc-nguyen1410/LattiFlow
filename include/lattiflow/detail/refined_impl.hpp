@@ -170,15 +170,16 @@ class RefinedKokkosSolver final : public RefinedSolver {
     return n;
   }
   std::size_t memory_bytes() const override {
-    std::size_t blocks = 0, fv = 0;
+    std::size_t blocks = 0, fv = 0, bounded = 0;
     for (const auto& l : levels_) blocks += std::size_t(l.nblocks);
     for (const auto& s : scalars_) fv += s.fv;
+    for (const auto& s : scalars_) bounded += s.bounded();
     const std::size_t lattice = (scalars_.size() - fv) * (2 * SS::Q + 1) + fv;  // values per cell
     const std::size_t ids = has_boundaries_ ? 2 : 1;
     const std::size_t two = two_.on && !levels_.empty() ? levels_.back().nblocks : 0;  // two fluids
     return two * Shape::cells * (2 * S::Q + 1) * sizeof(Real) +
            blocks * (Shape::cells * (2 * S::Q * sizeof(Real) + ids + lattice * sizeof(Real)) +
-                     (fv > 0 ? Weno::bytes_per_block(int(fv)) : 0));
+                     (fv > 0 ? Weno::bytes_per_block(int(fv), int(bounded)) : 0));
   }
 
   // ---- setup ---------------------------------------------------------------
@@ -781,6 +782,16 @@ class RefinedKokkosSolver final : public RefinedSolver {
       set_scalar_uniform(0.0, s);
     }
     return s;
+  }
+
+  void set_scalar_bounds(int s, double lower, double upper) override {
+    if (!info(s, "set_scalar_bounds").fv)
+      throw std::invalid_argument("lattiflow::set_scalar_bounds: scalar " + std::to_string(s) +
+                                  " needs a finite-volume scheme (ScalarScheme::Weno5, Muscl, ...)");
+    fv_check_bounds(lower, upper);
+    scalars_[s].lo = lower;
+    scalars_[s].hi = upper;
+    if (!levels_.empty()) fv_.set_bounds(s, lower, upper);
   }
 
   int num_scalars() const override { return int(scalars_.size()); }
@@ -1433,6 +1444,8 @@ class RefinedKokkosSolver final : public RefinedSolver {
     double target = 0.0;  // towards this value (or the level's profile tf)
     bool fv = false;      // a finite-volume scheme (refined_weno.hpp)
     ScalarScheme scheme = ScalarScheme::Lattice;
+    double lo = -std::numeric_limits<double>::infinity(), hi = -lo;  // set_scalar_bounds()
+    bool bounded() const { return fv_bounded(scheme, lo, hi); }
   };
 
   // ---- scalar source terms and sponge layers (helpers) -------------------------
@@ -2136,6 +2149,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
       for (Level& l : levels_) l.given_state = l.force_state;
     }
     fv_.add(s, scalars_[s].scheme);
+    fv_.set_bounds(s, scalars_[s].lo, scalars_[s].hi);
     for (Level& l : levels_)
       l.sc.push_back({FView(), FView(), CView("lattiflow::refined_c", Shape::cells, l.nblocks)});
   }
@@ -2233,14 +2247,14 @@ class RefinedKokkosSolver final : public RefinedSolver {
   // run(): a power of two of flow steps, on a finer level at most twice as many as on the next
   // coarser one, within the limits
   //   m sum_a |rho u_a| <= 1/2 in every cell, 4 dim m D_L <= 1, m sigma <= 1/4,
-  // and m fv_loss() <= 1 for the schemes other than Weno5. With limited face values, no window
-  // ends within one of the next coarser level (refined_weno.hpp): the finest level would hold the
-  // others at 2, 1, 1, .. steps. If all scalars are of this kind, level L can take 4 2^L steps.
+  // and m fv_loss() <= 1 for the schemes other than Weno5 and with bounds. With limited face values or
+  // bounds, no window ends within one of the next coarser level (refined_weno.hpp): the finest level would
+  // hold the others at 2, 1, 1, .. steps. If all scalars have limited face values, level L can take 4 2^L steps.
   void fv_windows(int left) {
     fv_.new_window();
     bool limited = false, all = true;
     for (const ScalarInfo& s : scalars_) {
-      limited |= fv_limited(s.scheme);
+      limited |= fv_limited(s.scheme) || s.bounded();
       all &= !s.fv || fv_limited(s.scheme);
     }
     for (int L = 0; L < num_levels(); ++L) {
@@ -2250,7 +2264,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
         if (!s.fv) continue;
         worst = std::max(worst, 4.0 * D * std::ldexp(s.diffusivity, L));
         if (sponge_on() && s.relax) worst = std::max(worst, 4.0 * sponge_max_[L]);
-        if (s.scheme != ScalarScheme::Weno5)
+        if (s.scheme != ScalarScheme::Weno5 || s.bounded())
           worst = std::max(worst, fv_loss<D>(flux, std::ldexp(s.diffusivity, L),
                                              sponge_on() && s.relax ? sponge_max_[L] : 0.0));
       }
@@ -2271,7 +2285,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     fv_.levels[L].bc_u = levels_[L].bc_u;
     fv_.face_mass(L);
     bool limited = false;
-    for (const ScalarInfo& sc : scalars_) limited |= fv_limited(sc.scheme);
+    for (const ScalarInfo& sc : scalars_) limited |= fv_limited(sc.scheme) || sc.bounded();
     const double out = limited ? fv_.outflow(L) : 0.0;
     const double scale = std::ldexp(1.0, -L);
     for (int s = 0; s < int(scalars_.size()); ++s) {
@@ -2339,6 +2353,8 @@ class RefinedKokkosSolver final : public RefinedSolver {
  private:
 
   // ---- time stepping -----------------------------------------------------
+  bool first_order() const { return cfg_.forcing == ForceTerm::FirstOrder; }
+
   // run() without the fences and the bookkeeping of finish_run().
   // The default BGK without LES runs the plain collide() (BgkOnly).
   void advance(int steps) {
@@ -2363,14 +2379,15 @@ class RefinedKokkosSolver final : public RefinedSolver {
     if (steps > 0) mark_state();  // the force of the last step, for the outputs
     if (steps > 0) sync_sponge_state();
     const bool general = has_boundaries_ || any_force() || sources_on();
-    if (cfg_.collision == Collision::BGK && cfg_.smagorinsky == 0.0)
+    if (cfg_.collision == Collision::BGK && cfg_.smagorinsky == 0.0 && !first_order())
       advance(steps, general, BgkOnly{});
     else if (cfg_.collision == Collision::HRR)
       advance(steps, general, HrrModel<Real>{Real(cfg_.hrr_sigma)});
     else
       advance(steps, general,
               CollisionModel<Real>{cfg_.collision, Real(cfg_.trt_lambda),
-                                   Real(cfg_.smagorinsky * cfg_.smagorinsky)});
+                                   Real(cfg_.smagorinsky * cfg_.smagorinsky),
+                                   Real(first_order() ? 0 : 1)});
   }
 
   void finish_run(int steps, double seconds) {

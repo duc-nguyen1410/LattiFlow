@@ -264,7 +264,7 @@ The kernel has six compile-time variants, chosen per call by
 | `false` | `false` | `false` | no boundary cells, no scalars, no IBM body, zero body force | cell ids, boundary table, force: reads only f |
 | `true` | `false` | `false` | boundary cells, no scalars, no IBM body, zero body force | the force term (`NoForcing`; not for D3Q27) |
 | `true` | `false` | `false` | body force or IBM, with or without boundary cells | |
-| `true` | `true` | `false` | at least one scalar | |
+| `true` | `true` | `false` | at least one lattice scalar | |
 | `true` | `false` or `true` | `true` | a body force per cell, a sponge layer (also a drag or a rotation) or a scalar source | |
 
 and a collision variant: plain BGK (`BgkOnly`) when `collision="bgk"` and
@@ -272,7 +272,8 @@ and a collision variant: plain BGK (`BgkOnly`) when `collision="bgk"` and
 kernel (`HrrStreamCollide`). A CPU steps the cells beside a boundary cell in
 a second kernel
 ([time step](algorithms/time_step.md#step_cells-a-short-form-for-most-cells)).
-The phase field has its own kernels (§6.6). A Coriolis vector per plane of the $z$ axis
+Finite-volume scalars have kernels of their own; the flow kernel then also adds up the mass
+that they need (§6.2). The phase field has its own kernels (§6.6). A Coriolis vector per plane of the $z$ axis
 (`set_rotation_profile`: a Stokes drift, a sponge layer together with a
 rotation) uses the variants of the last row built a second time for the
 forcing type `ForcingRot` (3D lattices; [forcing](algorithms/forcing.md)), so
@@ -608,19 +609,47 @@ per step. Boundary cells return at once and do no work.
 
 ### 6.2 Scalars and buoyancy
 
-Each scalar (at most 4, `kMaxScalars`) is updated **inside the flow kernel**
+Each lattice scalar (at most 4 scalars, `kMaxScalars`) is updated **inside the flow kernel**
 (`ScalarSet::update()`, `scalar.hpp`), right after the flow of the same cell,
 with the mass flux $\rho\mathbf u$ still in registers. It has its own two
 buffers of $Q_s$ populations (D2Q5 / D3Q7), swapped with the flow's. A
 buoyant scalar also stores its value $C$ per cell (`c_out`), which the next
 step's force reads. No extra kernel launch.
 
+A **finite-volume scalar** (`scheme="fv"`, `"weno5"`) moves once per window of $m \le 16$ flow
+steps ([algorithm](algorithms/weno_scalar.md#time-one-runge-kutta-step-per-window-of-flow-steps)).
+In a box with walls the kernels are:
+
+| Kernel | Runs | Does |
+|---|---|---|
+| `stream_collide_flux` | every flow step | the flow step, and the mass through the faces of each cell, added to the sum of the window |
+| `fv_links_near` | every flow step | the same sum in the cells beside a boundary cell, from a list |
+| `fv_start`, `fv_midpoint`, `fv_exchange` | once per window | density and length of the window; buoyancy at its middle; density at its end |
+| `weno_stage` or `muscl_stage` | per stage (3 or 2) | the short form of the stage |
+| `weno_stage_near`, `muscl_stage_near` | per stage | the full form in the cells beside boundaries, from a list |
+
+Two things decide the time of these kernels on a GPU:
+
+- **Populations read twice.** The mass flux is a sum of the populations that the flow step streams.
+  In a kernel of its own it reads all of them from the memory of the card a second time; inside the
+  flow kernel it needs only the sum itself (one value per axis, read and written).
+- **Arrays indexed at run time.** Registers have no address. An array of a thread that is indexed
+  with a value known only while the kernel runs is therefore likely to be placed in *local memory*, which is
+  a part of the memory of the card, not of the chip
+  ([CUDA C++ Programming Guide, "Local Memory"](https://docs.nvidia.com/cuda/archive/12.8.0/cuda-c-programming-guide/)).
+  The full form of a stage finds neighbours, walls and ghost values in loops over axis, side and
+  distance. Compiled for an A30 it keeps 464 bytes per thread there, with 227 load and 125
+  store instructions in the code; the short form, with a constant in place of every index, keeps
+  none. `cuobjdump -res-usage` prints this number for each kernel of an object file, as `STACK`.
+
 ### 6.3 Collision models: TRT, MRT, LES
 
 `collision="trt"`, `"mrt"` or `smagorinsky > 0` replace `BgkOnly` by
 `CollisionModel` (`collision.hpp`): more arithmetic per cell (the MRT
 moment transform, the LES strain rate from the non-equilibrium populations),
-no extra memory traffic, no extra kernel.
+no extra memory traffic, no extra kernel. TRT, and BGK with an eddy viscosity, collide the two populations of
+opposite directions together, with far fewer operations than one direction after the
+other ([collision](algorithms/collision.md#two-opposite-directions-at-a-time-collide_pairs)).
 
 ### 6.4 Immersed boundary (IBM) bodies
 

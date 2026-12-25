@@ -224,6 +224,36 @@ void compute_moments(const FView& f, const FlagView& flags, const TableView& tab
       });
 }
 
+// The density in double and the largest mass fluxes of the fluid cells, in one pass, for the start
+// of a window of the finite-volume scalars: cell, the largest sum over the axes of
+// |rho u_a| in one cell; axis[a], the largest |rho u_a| wherever it occurs.
+template <class S, class Exec, class FView, class FlagView, class TableView, class ForcingT,
+          class RhoView>
+void density_and_flux(const FView& f, const FlagView& flags, const TableView& table,
+                      const ForcingT& forcing, const RhoView& rho, double nu, const FView& bc_u,
+                      double& cell, double (&axis)[3]) {
+  using Layout = typename FView::array_layout;
+  const int nx = f.extent(0), ny = f.extent(1), nz = f.extent(2);
+  Kokkos::parallel_reduce(
+      "lattiflow::fv_start", Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>>(0, nx * ny * nz),
+      KOKKOS_LAMBDA(const index_t idx, double& s, double& m0, double& m1, double& m2) {
+        int x, y, z;
+        cell_coords<Layout>(idx, nx, ny, nz, x, y, z);
+        double r, vx, vy, vz;
+        cell_moments<S>(f, flags, table, forcing, nu, x, y, z, r, vx, vy, vz, bc_u);
+        rho(x, y, z) = r;
+        if (is_boundary(flags(x, y, z))) return;
+        const double jx = Kokkos::fabs(r * vx), jy = Kokkos::fabs(r * vy);
+        const double jz = S::dim == 3 ? Kokkos::fabs(r * vz) : 0.0;
+        s = Kokkos::fmax(s, jx + jy + jz);
+        m0 = Kokkos::fmax(m0, jx);
+        m1 = Kokkos::fmax(m1, jy);
+        m2 = Kokkos::fmax(m2, jz);
+      },
+      Kokkos::Max<double>(cell), Kokkos::Max<double>(axis[0]), Kokkos::Max<double>(axis[1]),
+      Kokkos::Max<double>(axis[2]));
+}
+
 // Point probes: rho, u and the scalars at listed cells, by the per-cell code
 // of compute_moments / compute_scalar, so they equal density(), velocity()
 // and scalar() there exactly. cells(p, :) = (x, y, z); writes out(p, :) =

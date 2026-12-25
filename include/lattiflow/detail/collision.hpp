@@ -176,6 +176,16 @@ inline double bounded_lambda(double lambda, double tau) {
 //   Pi_ab = sum_i c_ia c_ib (f_i - f_i^eq + F_i / 2),   |Pi| = sqrt(Pi_ab Pi_ab),
 //   nu = nu_0 + (Cs dx)^2 |S|,  |S| = sqrt(2 S_ab S_ab),  S = -Pi / (2 rho c_s^2 tau)
 //   =>  tau = (tau_0 + sqrt(tau_0^2 + 18 sqrt(2) Cs^2 |Pi| / rho)) / 2.
+// p: Pi_ab in the order xx, yy, zz, xy, xz, yz.
+template <class Real>
+KOKKOS_FORCEINLINE_FUNCTION Real smagorinsky_rate(const Real* p, Real omega, Real rho, Real cs2) {
+  const Real pi = Kokkos::sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2] +
+                               Real(2) * (p[3] * p[3] + p[4] * p[4] + p[5] * p[5]));
+  const Real tau0 = Real(1) / omega;
+  const Real tau =
+      Real(0.5) * (tau0 + Kokkos::sqrt(tau0 * tau0 + Real(18 * 1.4142135623730951) * cs2 * pi / rho));
+  return Real(1) / tau;
+}
 template <class S, class Real>
 KOKKOS_FORCEINLINE_FUNCTION Real smagorinsky_omega(const Real* f, const Real* eq, const Real* F,
                                                    Real omega, Real rho, Real cs2) {
@@ -191,12 +201,7 @@ KOKKOS_FORCEINLINE_FUNCTION Real smagorinsky_omega(const Real* f, const Real* eq
     add_c(p[4], cx * cz, d);
     add_c(p[5], cy * cz, d);
   }
-  const Real pi = Kokkos::sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2] +
-                               Real(2) * (p[3] * p[3] + p[4] * p[4] + p[5] * p[5]));
-  const Real tau0 = Real(1) / omega;
-  const Real tau =
-      Real(0.5) * (tau0 + Kokkos::sqrt(tau0 * tau0 + Real(18 * 1.4142135623730951) * cs2 * pi / rho));
-  return Real(1) / tau;
+  return smagorinsky_rate(p, omega, rho, cs2);
 }
 
 // TRT or MRT (or BGK with LES) collision of one cell (collide(), the
@@ -222,6 +227,26 @@ struct CollisionModel {
   KOKKOS_FORCEINLINE_FUNCTION void collide(const Real* f, Real omega, Real rho, Real ux, Real uy,
                                            Real uz, Real fx, Real fy, Real fz, Real inv_eps,
                                            const Store& store) const {
+    if (kind == Collision::MRT)
+      collide_sums<S, Force>(f, omega, rho, ux, uy, uz, fx, fy, fz, inv_eps, store);
+    else if constexpr (Force)
+      collide_pairs<S>(f, omega, rho, ux, uy, uz, fx, fy, fz, inv_eps, second * inv_eps, store);
+    else
+      collide_pairs<S>(f, omega, rho, ux, uy, uz, Real(0), Real(0), Real(0), inv_eps, Real(0), store);
+  }
+
+  // Direction by direction (MRT). On a CPU a function call: inlined next to collide_pairs(), it
+  // makes the kernel so long that the compiler vectorizes neither.
+  template <class S, bool Force, class Store>
+#if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
+  KOKKOS_FORCEINLINE_FUNCTION
+#elif defined(_MSC_VER)
+  __declspec(noinline) KOKKOS_FUNCTION
+#else
+  __attribute__((noinline)) KOKKOS_FUNCTION
+#endif
+  void collide_sums(const Real* f, Real omega, Real rho, Real ux, Real uy, Real uz, Real fx, Real fy,
+                    Real fz, Real inv_eps, const Store& store) const {
     Real eq[S::Q], F[S::Q];
     // a factor, not a branch: GCC then vectorises the kernels as without the option (same bits)
     const Real part = second * inv_eps;
@@ -232,6 +257,73 @@ struct CollisionModel {
     }
     const Real wp = cs2 > 0 ? smagorinsky_omega<S>(f, eq, F, omega, rho, cs2) : omega;
     relax<S>(f, eq, F, wp, store);
+  }
+
+  // TRT, or BGK with LES, for two opposite directions i and o at a time. Their equilibria and
+  // forcing terms are the same up to the sign of the odd part, so each part is computed once:
+  //   s = f_i + f_o,   eq_s = 2 w rho (1 + k (4.5 (c.u)^2 - 1.5 u.u)),   F_s = 2 w kF (9 (c.u)(c.F) - 3 u.F),
+  //   d = f_i - f_o,   eq_d = 6 w rho c.u,                               F_d = 6 w c.F,
+  //   f*_i, f*_o = E +- O,   E = [s + F_s - omega_+ (s - eq_s + F_s / 2)] / 2,
+  //                          O = [d + F_d - omega_- (d - eq_d + F_d / 2)] / 2,
+  // the sums of relax() in another order: the same to round-off, with far fewer operations.
+  // k, kF: factors of the terms of second order in the equilibrium and in the force (1, or 1 / eps
+  // in a porous zone; kF = 0 with ForceTerm::FirstOrder). Only the even part has them.
+  template <class S, class Store>
+  KOKKOS_FORCEINLINE_FUNCTION void collide_pairs(const Real* f, Real omega, Real rho, Real ux,
+                                                 Real uy, Real uz, Real fx, Real fy, Real fz, Real k,
+                                                 Real kF, const Store& store) const {
+    const Real krho = k * rho, uu = ux * ux + uy * uy + uz * uz;
+    const Real uF = kF * (ux * fx + uy * fy + uz * fz);
+    // eq_s - F_s / 2 = w (A + 9 (c.u)(c.a))
+    const Real A = Real(2) * rho - Real(3) * krho * uu + Real(3) * uF;
+    const Real ax = krho * ux - kF * fx, ay = krho * uy - kF * fy, az = krho * uz - kF * fz;
+    Real wp = omega;
+    if (cs2 > 0) {  // the stress of smagorinsky_omega(): the odd parts cancel in it
+      Real p[6] = {0, 0, 0, 0, 0, 0};
+      LATTIFLOW_UNROLL
+      for (int i = 1; i < S::Q; ++i) {
+        if (i > S::opp(i)) continue;
+        const Real w = Real(S::w(i));
+        Real g = f[i] + f[S::opp(i)] - w * A -
+                 Real(9) * w * c_dot<S>(i, ux, uy, uz) * c_dot<S>(i, ax, ay, az);
+        if constexpr (kCorrectedEquilibrium<S>)
+          g -= Real(2) * krho * feq_correction<S, Real>(i, ux, uy, uz);
+        const int cx = S::cx(i), cy = S::cy(i), cz = S::cz(i);
+        add_c(p[0], cx * cx, g);
+        add_c(p[1], cy * cy, g);
+        add_c(p[2], cz * cz, g);
+        add_c(p[3], cx * cy, g);
+        add_c(p[4], cx * cz, g);
+        add_c(p[5], cy * cz, g);
+      }
+      wp = smagorinsky_rate(p, omega, rho, cs2);
+    }
+    const Real wm = kind == Collision::BGK ? wp : omega_minus(wp, lambda);
+    const Real hp = Real(0.5) * wp, hm = Real(0.5) * wm;
+    {
+      const Real w = Real(S::w(0));
+      Real eq = w * (rho - Real(1.5) * krho * uu);
+      if constexpr (kCorrectedEquilibrium<S>) eq += krho * feq_correction<S, Real>(0, ux, uy, uz);
+      store(0, f[0] - wp * (f[0] - eq) - (Real(1) - hp) * Real(3) * w * uF);
+    }
+    // E = (1/2 - hp) s + w (B + 9 (c.u)(c.e)),   O = (1/2 - hm) d + w c.o
+    const Real B = hp * A - Real(3) * uF;
+    const Real ex = hp * ax + kF * fx, ey = hp * ay + kF * fy, ez = hp * az + kF * fz;
+    const Real rm = Real(3) * wm * rho, fm = Real(3) - Real(3) * hm;
+    const Real ox = rm * ux + fm * fx, oy = rm * uy + fm * fy, oz = rm * uz + fm * fz;
+    LATTIFLOW_UNROLL
+    for (int i = 1; i < S::Q; ++i) {
+      const int o = S::opp(i);
+      if (i > o) continue;
+      const Real w = Real(S::w(i));
+      Real E = (Real(0.5) - hp) * (f[i] + f[o]) + w * B +
+               Real(9) * w * c_dot<S>(i, ux, uy, uz) * c_dot<S>(i, ex, ey, ez);
+      if constexpr (kCorrectedEquilibrium<S>)
+        E += wp * krho * feq_correction<S, Real>(i, ux, uy, uz);
+      const Real O = (Real(0.5) - hm) * (f[i] - f[o]) + w * c_dot<S>(i, ox, oy, oz);
+      store(i, E + O);
+      store(o, E - O);
+    }
   }
 
   // The relaxation itself, for any equilibrium eq[] and forcing term F[]

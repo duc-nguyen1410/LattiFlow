@@ -11,6 +11,7 @@ import pytest
 
 import lattiflow
 
+DEVICES = ["cpu"] + (["gpu"] if lattiflow.gpu_available() else [])
 CX = np.array([0, 1, 0, -1, 0, 1, -1, -1, 1])
 CY = np.array([0, 0, 1, 0, -1, 1, 1, -1, -1])
 OPP = np.array([0, 3, 4, 1, 2, 7, 8, 5, 6])
@@ -50,13 +51,14 @@ def crossed_waves(a, nu):
     return u, friction, inertia
 
 
+@pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("collision", ["bgk", "trt"])
 @pytest.mark.parametrize("forcing, second", [("guo", 1), ("first_order", 0)])
-def test_same_as_a_d2q9_written_out(collision, forcing, second):
+def test_same_as_a_d2q9_written_out(collision, forcing, second, device):
     tau = 1.7
     u, friction, inertia = crossed_waves(0.05, (tau - 0.5) / 3)
     force = 1.5 * friction + inertia                          # not in balance: the flow changes
-    s = lattiflow.Solver((N, N), tau=tau, device="cpu", collision=collision, forcing=forcing)
+    s = lattiflow.Solver((N, N), tau=tau, device=device, collision=collision, forcing=forcing)
     s.set_body_force_field(force)
     s.set_fields(1.0, u)
     start = s.populations()
@@ -91,6 +93,72 @@ def test_steady_flow_does_not_depend_on_the_time_step(porous):
     assert change["guo"] > 5 * change["first_order"]
 
 
+def waves_on(solver, a, viscosity, cells):
+    """The force that keeps the crossed waves of amplitude ``a`` on a square of ``cells`` level-0 cells."""
+    k = 2 * np.pi / cells
+    solver.set_body_force_field(lambda x, y: (
+        4 * viscosity * k**2 * a * np.cos(2 * k * y) - 2 * a * a * k * np.cos(k * x) * np.sin(2 * k * y),
+        viscosity * k**2 * a * np.cos(k * x) - a * a * k * np.sin(k * x) * np.cos(2 * k * y)))
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("collision", ["bgk", "trt", "mrt"])
+@pytest.mark.parametrize("forcing", ["guo", "first_order"])
+def test_refined_solver_without_finer_blocks_is_the_regular_one(collision, forcing, device):
+    options = dict(tau=1.7, device=device, collision=collision, forcing=forcing)
+    refined = lattiflow.Solver((N, N), refine=[], block_size=16, **options)
+    assert refined.forcing == forcing
+    waves_on(refined, 0.03, 0.4, N)
+    refined.run(300)
+    s = lattiflow.Solver((N, N), **options)
+    _, friction, inertia = crossed_waves(0.03, 0.4)
+    s.set_body_force_field(friction + inertia)
+    s.run(300)
+    assert np.abs(s.velocity()).max() > 0.02
+    assert np.abs(refined.velocity(level=0) - s.velocity()).max() < 1e-14
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("collision, limit", [("trt", 0.004), ("mrt", 0.1)])
+def test_option_does_the_same_on_a_refined_grid(collision, limit, device):
+    """What the option changes in a steady flow, with a finer box in the middle and without it. With
+    TRT the coupling of the levels leaves 0.8 % of it if one conversion there forgets the option, 0.2 %
+    if none does. MRT: 6 %, with Guo's term too, from its moments with fixed rates."""
+    cells, nu, change = 64, 1 / 4, []                         # nu = 1/2 in the finer cells
+    for boxes in ([], [((16, 16), (48, 48), 1)]):
+        flow = []
+        for forcing in ("guo", "first_order"):
+            s = lattiflow.Solver((cells, cells), tau=3 * nu + 0.5, device=device, collision=collision,
+                                 forcing=forcing, refine=boxes)
+            waves_on(s, 4 * nu / cells, nu, cells)
+            s.run(round(6 / (nu * (2 * np.pi / cells)**2)))
+            flow.append(s.velocity(level=0) / (4 * nu / cells))
+        change.append(flow[1] - flow[0])
+    size = [np.sqrt((c**2).sum(axis=0).mean()) for c in (change[0], change[1] - change[0])]
+    print(size)
+    assert size[0] > 8e-4
+    assert size[1] < limit * size[0]
+
+
+@pytest.mark.parametrize("forcing", ["guo", "first_order"])
+def test_drift_of_the_mean_flow_on_a_refined_grid(forcing):
+    """Known issue 37: the coupling of the levels does not conserve momentum to round-off. The force has
+    no mean, and yet the mean flow grows by 0.055 % of the waves in the time 3 / (nu k^2)."""
+    cells, nu = 64, 1 / 4
+    k, a = 2 * np.pi / cells, 4 * nu / cells
+    mean = []
+    for boxes in ([], [((0, 16), (64, 48), 1)]):
+        s = lattiflow.Solver((cells, cells), tau=3 * nu + 0.5, device="cpu", collision="trt", forcing=forcing,
+                             refine=boxes, block_size=16)
+        waves_on(s, a, nu, cells)
+        s.set_fields(1.0, lambda x, y: (a * np.cos(2 * k * y), a * np.cos(k * x)))
+        s.run(round(3 / (nu * k**2)))
+        mean.append(np.abs(s.velocity(level=0).mean(axis=(1, 2))).max() / a)
+    print(mean)
+    assert mean[0] < 1e-9
+    assert mean[1] < 6e-4
+
+
 def spectral_strain_rate(u):
     """Strain rate of a periodic velocity field, exact for the waves that the grid holds."""
     k = 2 * np.pi * np.fft.fftfreq(N)
@@ -99,12 +167,13 @@ def spectral_strain_rate(u):
     return (grad + grad.transpose(1, 0, 2, 3)) / 2
 
 
-def test_strain_rate_of_the_populations():
+@pytest.mark.parametrize("device", DEVICES)
+def test_strain_rate_of_the_populations(device):
     """What each option gets right: Guo a force that speeds the flow up, first order one that is balanced."""
     tau, nu = 1.7, 0.4
     error = {}
     for forcing in ("guo", "first_order"):
-        s = lattiflow.Solver((8, 8), tau=tau, device="cpu", collision="trt", forcing=forcing)
+        s = lattiflow.Solver((8, 8), tau=tau, device=device, collision="trt", forcing=forcing)
         force = np.array([2e-4, -1e-4])                       # a uniform flow that is speeded up: no strain
         s.body_force = force
         s.set_uniform(1.0, (0.05, 0.03))
@@ -113,7 +182,7 @@ def test_strain_rate_of_the_populations():
         false_part = 1.5 * np.abs(np.outer(u, force) + np.outer(force, u)).max()
         speeded = np.abs(s.strain_rate("moments")).max() / false_part
         _, friction, inertia = crossed_waves(0.03, nu)        # the steady waves
-        s = lattiflow.Solver((N, N), tau=tau, device="cpu", collision="trt", forcing=forcing)
+        s = lattiflow.Solver((N, N), tau=tau, device=device, collision="trt", forcing=forcing)
         s.set_body_force_field(friction + inertia)
         s.run(round(15 / (nu * K**2)))
         exact = spectral_strain_rate(s.velocity())
@@ -136,8 +205,8 @@ def test_not_supported_raises():
         lattiflow.Solver((4, 4), device="cpu", forcing="second_order")
     with pytest.raises(ValueError, match="forcing.*HRR"):
         lattiflow.Solver((8, 8), device="cpu", forcing="first_order", collision="hrr")
-    with pytest.raises(ValueError, match="forcing.*refine"):
-        lattiflow.Solver((16, 16), device="cpu", forcing="first_order", refine=[])
+    with pytest.raises(ValueError, match="forcing.*HRR"):
+        lattiflow.Solver((16, 16), device="cpu", forcing="first_order", collision="hrr", refine=[])
     s = lattiflow.Solver((8, 8), device="cpu", forcing="first_order")
     with pytest.raises(ValueError, match="forcing"):
         s.add_phase_field(rho_light=1.0, rho_heavy=2.0, nu_light=0.1, nu_heavy=0.1, sigma=1e-3)
@@ -154,5 +223,4 @@ def test_simulation_passes_the_option():
     options = dict(length=1.0, cells=16, size=(1.0, 1.0), velocity=1.0, viscosity=0.1, device="cpu",
                    forcing="first_order")
     assert lattiflow.Simulation(**options).solver.forcing == "first_order"
-    with pytest.raises(ValueError, match="forcing"):
-        lattiflow.Simulation(**options, refine=[])
+    assert lattiflow.Simulation(**options, refine=[]).solver.forcing == "first_order"

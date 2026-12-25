@@ -9,6 +9,7 @@
 #include "lattiflow/detail/link_flux.hpp"
 #include "lattiflow/detail/refined_phase_follow.hpp"
 #include "lattiflow/detail/refined_weno_advance.hpp"
+#include "lattiflow/detail/refined_weno_bounds.hpp"
 
 namespace lattiflow::detail {
 

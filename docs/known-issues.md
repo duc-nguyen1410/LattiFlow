@@ -44,6 +44,7 @@ listed in the [changelog](../CHANGELOG.md).
 | 34 | On the CPU, D3Q19 runs with walls can take up to about 6 % more time per step with 0.3.2 than with 0.3.1 (16³ cells, one thread): in double precision BGK 6 %, the other collision models at most 1 %; in single precision TRT 6 %, MRT 3 %, HRR 2 %, BGK 0 %. The code for the wind stress is part of every boundary link, also when no stress is set. With free-slip faces the loss is 6 to 13 %, also at 16³ cells, where 2 of the 14 layers of fluid cells touch a face. | fixed: the code for the stress runs only if a stress is set, and runs with walls or a force are now 1.2 to 3.7 times as fast as with 0.3.2 (16 threads). In 0.3.2 the results are not affected, and periodic runs are 2 to 12 % faster than with 0.3.1. | none (speed) |
 | 35 | A porous zone set on `sim.solver` of a `Simulation` vanished without a message when `Simulation.set_boundary` was called after it: that call paints the geometry again. | fixed: `set_boundary` raises an error that says to set the boundaries first | `test_units_two_phase.py::test_boundaries_come_before_a_porous_shape` |
 | 36 | `Simulation` with an inlet or an outlet beside a free-slip face without a wind stress: a uniform stream did not stay uniform. The free-slip face had the corner cells (3D: the cells of the edge), and a link from there bounces back as at a wall at rest. In an empty channel of 64 × 32 cells the velocity at the corners of the outlet was wrong by 0.3 to 0.5 of the inflow speed, in the middle of the channel by 1.0 to 1.4 %. | fixed on regular and refined grids: the inlet or outlet has these cells, and the stream is exact to round-off. Results of such cases change (`double_diffusive_wake.py`: drag coefficient 1.117 instead of 1.129, and 1.063 instead of 1.099 in its long run with 64 cells across the cylinder). `Solver` and `RefinedSolver` take the geometry as you paint it: [boundary guide §9](boundaries/boundary-guide.md#9-limits). | `test_units_corners.py::test_uniform_stream_between_free_slip_sides`, `::test_edges_in_3d` |
+| 37 | On a refined grid the mean flow in a box that is periodic in all directions drifts slowly, although the force has no mean: the coupling of the levels does not conserve momentum to round-off. Two crossed shear waves, held by a steady force (64 × 64 cells, a strip of 32 cells refined once, TRT, ν = 1/4 in lattice units, UL/ν = 4), gain a mean velocity of 0.05 % of the waves in the time 3/(νk²) and of 0.2 % in 12/(νk²), with both force terms. With twice the cells it is eight times less. Not measured with walls, where friction acts against such a drift. | open | `test_force_term.py::test_drift_of_the_mean_flow_on_a_refined_grid` (holds the size of today), [grid refinement](user-guide/grid-refinement.md) |
 
 ## 2. Documentation and comments
 
@@ -62,6 +63,13 @@ These are properties of the methods as implemented. They are not errors in the c
 - **Single precision** stores the full populations. At low velocity the round-off error is larger
   than with shifted (deviation) storage.
 - **Initial state**: populations are set to equilibrium; the non-equilibrium part is not set.
+- **Force term**: the default `forcing="guo"` leaves a small false stress in a steady or slowly
+  changing flow whose force differs from place to place. It grows with the square of the time step.
+  In steady convection rolls it changes the Nusselt number by less than 0.1 %, but a flow close to
+  its onset can respond strongly: with the viscosity 1/2 in lattice units the salt flux of salt
+  fingers is 21 % too low on 64 cells and 6 % on 128, with TRT and `forcing="first_order"` 6 % and
+  1.5 %. `lattiflow.check` gives a note where it can matter. See
+  [methods §5.1](methods.md#51-steady-flow-and-the-time-step-forcingfirst_order).
 - **Scalars**: the advection-diffusion scheme has a diffusion error of order $(\tau_s - 1/2)U^2$
   that is not corrected; the buoyancy force lags the scalar by one step; scalar transport in porous
   cells has no porosity or heat-capacity factor.

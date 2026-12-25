@@ -137,6 +137,7 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `add_scalar(diffusivity, name="T")`, then `sim["T"]`; `sim["u"]`, `sim["p"]`, `sim["rho"]` for velocity, pressure, density | the scalar's unit; m/s, Pa, kg/m³ | `scalar`, `velocity`, `density` |
 | `add_scalar(diffusivity, initial, expansion, reference)` | m²/s, the scalar's unit, 1 over that unit | `add_scalar` |
 | `add_scalar(diffusivity, buoyancy=...)` | m/s² per unit of the scalar: the vector in front of the scalar in the momentum equation | `add_scalar` and `gravity` |
+| `add_scalar(diffusivity, scheme="weno5", bounds=(lower, upper))`: limits for the values | the scalar's unit | `add_scalar` |
 | `set_gravity(gravity)` | m/s² | `gravity` |
 | `add_phase_field(density, surface_tension, viscosity, width, mobility)`: two fluids that do not mix | kg/m³ and m²/s (light fluid, heavy fluid), N/m, m, m²/s | `add_phase_field` |
 | `set_phase(distance=...)` or `(phi=...)`, both with `pressure=` | m (positive in the heavy fluid), no unit, Pa: functions of position or arrays | `set_phase` |
@@ -667,6 +668,13 @@ print(f"largest speed {np.abs(sim.velocity()).max():.4f} m/s")
 largest speed 0.0978 m/s
 ```
 
+With such a force, or with buoyancy, a steady or slowly changing flow depends a
+little on the time step when τ is above about 1. Two options of `Simulation`
+remove this: `collision="trt", forcing="first_order"`
+([methods, section 5.1](methods.md#51-steady-flow-and-the-time-step-forcingfirst_order)).
+Leave `forcing` as it is where the force speeds the flow up and slows it down
+quickly.
+
 `set_sponge(rate, velocity, scalars)` pulls the flow and the chosen scalars
 towards targets where `rate` (1/s, an array of shape `sim.shape`) is positive; a difference to the target decays as
 `exp(-rate t)`. This is not the `rate` of a source, which adds a fixed amount
@@ -877,6 +885,7 @@ The front end checks its choice when it is built, and `Units` does the same:
 | lattice velocity above 0.1 | warning (`UnitsWarning`) | lower `lattice_velocity`; the compressibility error grows like its square |
 | τ below 0.51 | warning | more `cells` or a higher `lattice_velocity`; or `collision="trt"`, `"hrr"`, or `smagorinsky=0.17` ([collision guide](collision-guide.md)) |
 | τ above 2 | warning | lower `lattice_velocity` or fewer `cells` |
+| τ above 1 in a steady or slow flow with buoyancy or a force per cell | note of [`lattiflow.check`](user-guide/preflight.md), if it matters in the current flow | `collision="trt", forcing="first_order"`, or a lower `lattice_velocity` |
 | refined grid: τ above 2 on the finest level | warning that names the finest and the coarsest value | lower `lattice_velocity`, fewer `cells` or fewer levels; or `collision="trt"` |
 
 On a refined grid the checks above apply to the coarsest level, which has

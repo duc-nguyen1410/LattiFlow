@@ -80,9 +80,17 @@ F_i = w_i \left[ 3\,\mathbf{c}_i\cdot\mathbf{F} + \frac{1}{\varepsilon}\Big( 9\,
 $$
 
 The collision adds $(1 - \omega/2)\,F_i$ ([collision.md](collision.md)).
-Together with the half force in the velocity ([moments.md](moments.md)) this
-gives the Navier–Stokes force term without discrete-lattice errors. Its
-moments: $\sum_i F_i = 0$ (no mass source), $\sum_i \mathbf{c}_i F_i = \mathbf{F}$.
+The velocity holds the other half of the force ([moments.md](moments.md)).
+The moments of the term: $\sum_i F_i = 0$ (no mass source),
+$\sum_i \mathbf{c}_i F_i = \mathbf{F}$ and
+$\sum_i \mathbf{c}_i\mathbf{c}_i F_i = (\mathbf{u}\mathbf{F} + \mathbf{F}\mathbf{u})/\varepsilon$.
+
+The last one is right where the force speeds the flow up. In a steady flow it is
+a false stress, and `forcing="first_order"` (C++ `ForceTerm::FirstOrder`) drops
+it: `CollisionModel` passes `second * inv_eps` in place of `inv_eps`, with
+`second` = 0. It is a factor and not a branch, so the kernels of old runs keep
+their results to the last bit. Derivation, sizes and which one to take:
+[methods §5.1](../methods.md#51-steady-flow-and-the-time-step-forcingfirst_order).
 
 ## `porous_flow(rho, j, Fb, eps, nuk, fe, u, F)` — porous zone
 
