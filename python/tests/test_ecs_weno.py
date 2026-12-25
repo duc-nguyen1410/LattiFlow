@@ -13,6 +13,7 @@ ONE = "gpu" if lattiflow.gpu_available() else "cpu"
 SCHEMES = ["weno5", "fv", "fv-minmod", "fv-upwind3", "fv-upwind1", "fv-centered2"]
 every_scheme = pytest.mark.parametrize("scheme", SCHEMES)
 both = pytest.mark.parametrize("scheme", ["weno5", "fv"])
+BOUNDED = lattiflow.FiniteVolume(lattiflow.WENO(), bounds=(-1, 1))      # as scheme="weno5", bounds=(-1, 1)
 
 
 def _plates(device, ra, scheme="weno5", prandtl=1.0, U=0.0, noise=True):
@@ -174,11 +175,13 @@ def test_state_holds_two_values_per_cell(scheme, device):
 
 @pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("scheme, chosen, kept", [("weno5", int(0.5 / 0.07), int(0.5 / 0.14)),
-                                                  ("fv", int(1 / (2 * 0.07 + 0.1)), int(1 / (2 * 0.14 + 0.1)))])
+                                                  ("fv", int(1 / (2 * 0.07 + 0.1)), int(1 / (2 * 0.14 + 0.1))),
+                                                  (BOUNDED, int(1 / (2 * 0.07 + 0.1)), int(1 / (2 * 0.14 + 0.1)))],
+                         ids=["weno5", "fv", "weno5 with bounds"])
 def test_fixed_window_has_a_margin(device, scheme, chosen, kept):
     """run() takes the window from the fastest cell. A flow map keeps one window for every state, so it adds
     the largest components of rho u, which lie in different cells here, as version 0.3 did.
-    "fv" adds the diffusion, 4 dim D = 0.1, to keep the bounds."""
+    "fv" and `bounds` add the diffusion, 4 dim D = 0.1, to keep the bounds."""
     s, _ = _fingers(device, scheme)
     a, b = 2 * np.pi * (np.indices(s.shape) + 0.5) / 32
     s.set_fields(1.0, 0.07 * np.stack([np.sin(a) * np.cos(b), -np.cos(a) * np.sin(b)]))
@@ -187,7 +190,8 @@ def test_fixed_window_has_a_margin(device, scheme, chosen, kept):
 
 
 @pytest.mark.parametrize("device", DEVICES)
-@pytest.mark.parametrize("scheme", ["fv", "fv-minmod", "fv-upwind1"])
+@pytest.mark.parametrize("scheme", ["fv", "fv-minmod", "fv-upwind1", BOUNDED],
+                         ids=["fv", "fv-minmod", "fv-upwind1", "weno5 with bounds"])
 def test_window_too_long_for_the_bounds_is_an_error(device, scheme):
     """The schemes with bounds split a window that is too long for the flow. The number of parts jumps with
     the state, so a flow map refuses it and names a window that fits."""

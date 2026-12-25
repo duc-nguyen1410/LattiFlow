@@ -97,9 +97,8 @@ enum class Equilibrium { Standard, Corrected };
 //   FirstOrder: the same without that part. Right in steady and slowly changing flow, such
 //               as convection and salt fingers: there the part leaves a false stress that
 //               grows with the square of the time step. Use it with TRT or MRT: BGK has an
-//               error of its own that is larger. Regular Solver on one device; HRR,
-//               make_refined_solver(), add_phase_field(), the adjoint and tangent
-//               functions and MPI refuse it.
+//               error of its own that is larger. HRR, add_phase_field(), the adjoint and
+//               tangent functions and MPI refuse it.
 enum class ForceTerm { Guo, FirstOrder };
 
 struct Config {
@@ -655,6 +654,12 @@ class Solver {
     throw std::logic_error("lattiflow::add_scalar: a finite-volume scalar (every ScalarScheme but "
                            "Lattice) needs the regular Solver on one device (not with MPI)");
   }
+  // Limits for the values of a finite-volume scalar, -infinity or infinity for none. The schemes with
+  // limited face values (Muscl, MusclMinmod, Upwind1) keep the bounds of the start and of the boundaries by
+  // themselves; the others get flux-corrected transport (docs/algorithms/weno_scalar.md). It moves the
+  // scalar and makes or destroys none: values that start outside the bounds, or that a source, a
+  // boundary with a given flux (ScalarBC::Flux) or a value outside at a boundary brings there, are not cut off.
+  virtual void set_scalar_bounds(int /*s*/, double /*lower*/, double /*upper*/) { no_fv("set_scalar_bounds"); }
   virtual int num_scalars() const = 0;
   virtual ScalarScheme scalar_scheme(int /*s*/ = 0) const { return ScalarScheme::Lattice; }
   virtual double scalar_diffusivity(int s = 0) const = 0;

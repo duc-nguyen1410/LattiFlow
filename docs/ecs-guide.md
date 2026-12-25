@@ -272,8 +272,8 @@ print(st.growth_rate[0].real)                       # 6.376e-04 per step (exact 
 
 The fixed window does not follow the flow: if the flow becomes much faster along a
 branch, set `Solver.fv_window = 0` and make a new `FlowMap`. The schemes that keep the
-bounds of the scalar (`"fv"`, `"fv-minmod"`, `"fv-upwind1"`) need more than one step of the
-scalar for a window that is too long for the flow. `Solver.run` takes them, but their number
+bounds of the scalar (`"fv"`, `"fv-minmod"`, `"fv-upwind1"`, and the others with `bounds`) need
+more than one step of the scalar for a window that is too long for the flow. `Solver.run` takes them, but their number
 jumps with the state, and $F^T$ would jump with it. `FlowMap` raises `ecs.WindowTooLong`
 instead, and the message names a window that fits. In `newton` a step to such a flow counts
 as a failed step, and `continuation` ends the branch before it with a warning.

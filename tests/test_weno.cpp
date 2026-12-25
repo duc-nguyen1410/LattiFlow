@@ -22,6 +22,8 @@
 // 10. Limited face values: one stage of a cell beside a wall with a fixed value or a Robin condition,
 //     in a stream that leaves the wall, stays within the bounds of the values around it; beside
 //     one with a given flux it can leave them to the side of the flux only.
+// 11. Bounds of a scheme that does not keep them (set_scalar_bounds): a square of 1 in 0, carried along
+//     the diagonal, stays in [0, 1], and its total is kept.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -404,6 +406,47 @@ void state_and_window(Device d) {
         1);
 }
 
+// ---------------------------------------------------------------------------
+// 11. Bounds of schemes that do not keep them (set_scalar_bounds)
+// ---------------------------------------------------------------------------
+void bounds(Lattice l, Precision p, Device d) {
+  const int N = l == Lattice::D2Q9 ? 32 : 16, nz = l == Lattice::D2Q9 ? 1 : N;
+  auto s = make(l, p, d, N, N, nz);
+  s->set_uniform(1.0, 0.1, 0.1, nz > 1 ? 0.1 : 0.0);
+  std::vector<double> c;
+  const auto in = [&](int x) { return x >= N / 4 && x < N / 2; };
+  for (int x = 0; x < N; ++x)
+    for (int y = 0; y < N; ++y)
+      for (int z = 0; z < nz; ++z) c.push_back(in(x) && in(y) && (nz == 1 || in(z)));
+  const ScalarScheme schemes[3] = {ScalarScheme::Weno5, ScalarScheme::Centered2, ScalarScheme::Centered2};
+  for (int i = 0; i < 3; ++i) {
+    s->add_scalar(1e-6, schemes[i]);
+    s->set_scalar(c, i);
+  }
+  s->set_scalar_bounds(0, 0.0, 1.0);
+  s->set_scalar_bounds(1, 0.0, 1.0);
+  const double total = s->total_scalar(0);
+  s->run(200);
+  const double eps = p == Precision::Double ? 0x1p-52 : 0x1p-23;
+  const std::string at = lattiflow::to_string(l) + ", " + where(p, d);
+  for (int i = 0; i < 3; ++i) {
+    const auto v = s->scalar(i);
+    const auto [lo, hi] = std::minmax_element(v.begin(), v.end());
+    const double out = std::max(-double(*lo), double(*hi) - 1.0);
+    const std::string name = at + ": " + lattiflow::detail::fv_name(schemes[i]);
+    if (i == 2) {
+      check(out > 0.01, (name + " without bounds leaves [0, 1] by %.2f").c_str(), out);
+      continue;
+    }
+    check(out < 20 * eps, (name + " with bounds: outside [0, 1] by %.1f eps < 20").c_str(), out / eps);
+    const double drift = std::abs(s->total_scalar(i) / total - 1.0);
+    check(drift < 1000 * eps, (name + " with bounds: total drift %.1e").c_str(), drift);
+  }
+  check(raises([&] { s->set_scalar_bounds(0, 1.0, 1.0); }), "equal bounds raise (%g)", 1);
+  const int lattice = s->add_scalar(1e-3);
+  check(raises([&] { s->set_scalar_bounds(lattice, 0.0, 1.0); }), "bounds of a lattice scalar raise (%g)", 1);
+}
+
 // ---- 8. the mass flux of the links --------------------------------------
 enum class Setting { Periodic, Block, FreeSlip, PartialSlip, SlipCorner, SlipWall, Lid, Cavity, Channel, Circle, Forced };
 const char* name(Setting s) {
@@ -583,6 +626,8 @@ int main(int argc, char** argv) {
     lattice_unchanged(d);
     unsupported(d);
     state_and_window(d);
+    for (auto p : precisions())
+      for (auto l : {Lattice::D2Q9, Lattice::D3Q19}) bounds(l, p, d);
     for (int k = 0; k <= int(Setting::Forced); ++k) {
       const auto k_ = Setting(k);
       links<lattiflow::detail::D2Q9>(Lattice::D2Q9, d, k_);
