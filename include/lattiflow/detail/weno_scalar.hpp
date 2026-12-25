@@ -23,7 +23,8 @@
 // (zero flux) or that to the wall value C_w over half a cell, -2 D (C_w - C) (sign
 // along the axis). The faces near a wall read ghost values beyond it, mirrored
 // about the wall face: C_ghost = C_mirror (zero flux) or 2 C_w - C_mirror (value),
-// or C_w where the flow comes in.
+// or C_w where the flow comes in, and with limited face values (the mirrored value would
+// double the slope, and a cell could give away more than it has).
 // With a fixed flux q, or a Robin condition q = h (C_inf - C_w), all that crosses the face
 // is q into the fluid, as for a lattice scalar (scalar.hpp). The ghost values continue the
 // slope at the wall, C_ghost = C_mirror + n q / D, n the distance between the two cells
@@ -102,13 +103,22 @@ KOKKOS_FORCEINLINE_FUNCTION Real muscl_face(Real b, Real c, Real d) {
   return c + Real(0.25) * s * ((1 - t) * p + (1 + t) * q);
 }
 
+// Whether the face values of a scheme make no new maxima or minima, as long as a cell keeps
+// enough (fv_loss).
+KOKKOS_INLINE_FUNCTION bool fv_limited(ScalarScheme scheme) {
+  return scheme == ScalarScheme::Muscl || scheme == ScalarScheme::MusclMinmod ||
+         scheme == ScalarScheme::Upwind1;
+}
+
 // The value at the face between v[reach - 1] and v[reach], of 2 reach values along
 // the axis (ghost values beyond walls); forward: the flow goes towards v[reach].
 // parts: the kernels can cover a part of a window (fv_parts).
+// limited: they keep the bounds (fv_limited).
 struct WenoFaces {
   static constexpr int reach = 3;
   static constexpr bool parts = false;
   static constexpr const char* label = "lattiflow::weno_stage";
+  KOKKOS_FORCEINLINE_FUNCTION constexpr bool limited() const { return false; }
   template <class Real>
   KOKKOS_FORCEINLINE_FUNCTION Real operator()(const Real* v, bool forward) const {
     return forward ? weno5z_face(v[0], v[1], v[2], v[3], v[4])
@@ -121,6 +131,7 @@ struct MusclFaces {
   static constexpr bool parts = true;
   static constexpr const char* label = "lattiflow::muscl_stage";
   ScalarScheme scheme = ScalarScheme::Muscl;
+  KOKKOS_FORCEINLINE_FUNCTION bool limited() const { return fv_limited(scheme); }
   template <class Real>
   KOKKOS_FORCEINLINE_FUNCTION Real operator()(const Real* v, bool forward) const {
     const Real b = forward ? v[0] : v[3], c = forward ? v[1] : v[2], d = forward ? v[2] : v[1];
@@ -149,20 +160,15 @@ KOKKOS_FORCEINLINE_FUNCTION Real fv_flux(const Faces& faces, const Real* v, Real
 inline int fv_stages(ScalarScheme scheme) {
   return scheme == ScalarScheme::Weno5 || scheme == ScalarScheme::Centered2 ? 3 : 2;
 }
-// Its face values make no new maxima or minima as long as a cell keeps enough (fv_loss).
-inline bool fv_limited(ScalarScheme scheme) {
-  return scheme == ScalarScheme::Muscl || scheme == ScalarScheme::MusclMinmod ||
-         scheme == ScalarScheme::Upwind1;
-}
 inline std::string fv_name(ScalarScheme scheme) {  // for messages
   constexpr const char* names[] = {"Lattice", "Weno5",   "Muscl",    "MusclMinmod",
                                    "Upwind3", "Upwind1", "Centered2"};
   return std::string("ScalarScheme::") + names[int(scheme)];
 }
 
-// Largest (C_f - c) / (c - b) of muscl_face: 0.663; at the face of a finer level with the
+// Largest (C_f - c) / (c - b) of muscl_face; at the face of a finer level with the
 // distance of c to the nearest value around it instead: 0.3 + 0.663 * 0.6 = 0.698 (FvBoundCoarse).
-constexpr double kFvSlope = 0.703;
+constexpr double kFvUp = 0.663, kFvSlope = 0.703;
 // Bounds of a scheme with limited face values. Each stage is an average of the values around a
 // cell, so that it makes no new maximum or minimum, as long as the weight of the cell itself,
 //   rho - (1 + kFvSlope) (mass that leaves the cell) - 2 dim D m - rate m,
@@ -218,10 +224,12 @@ struct FvWall {
   }
   // Rise per cell of the ghost values beyond the wall: the slope q / D. The layer that a fixed flux makes
   // can be thinner than a cell; the rise is therefore at most twice the difference d between the cell at
-  // the wall (value C) and the next one.
-  KOKKOS_FORCEINLINE_FUNCTION Real rise(Real C, Real d, Real D) const {
-    const Real g = into(C, D, Real(0)) / D, m = 2 * d;
-    if (h != Real(0)) return g;  // 2 (C_inf - C) at most
+  // the wall (value C) and the next one. Robin: it is at most 2 (C_inf - C); with limited face values the
+  // ghost value stops at C_inf, as at C_w for a fixed value.
+  KOKKOS_FORCEINLINE_FUNCTION Real rise(Real C, Real d, Real D, bool limited) const {
+    const bool robin = h != Real(0);
+    const Real g = into(C, D, Real(0)) / D, m = robin ? c - C : 2 * d;
+    if (robin && !limited) return g;
     return g * m > 0 ? (g > 0 ? Kokkos::fmin(g, m) : Kokkos::fmax(g, m)) : Real(0);
   }
 };
@@ -267,18 +275,18 @@ KOKKOS_FORCEINLINE_FUNCTION void fv_cell_fluxes(const Faces& faces, FvAxis<Real,
   const FvWall<Real>&wlo = x.wlo, &whi = x.whi;
   // a: the cell at the wall, b: the next one, where the fluid is wider than one cell
   const auto rise = [&](const FvWall<Real>& w, int a, int b) {
-    return w.slope ? w.rise(v[a], x.hi + x.lo > 2 ? v[a] - v[b] : Real(0), D) : Real(0);
+    return w.slope ? w.rise(v[a], x.hi + x.lo > 2 ? v[a] - v[b] : Real(0), D, faces.limited()) : Real(0);
   };
   const Real rhi = rise(whi, R + x.hi - 1, R + x.hi - 2);
   for (int k = x.hi; k <= R; ++k) {
     const Real m = v[R + 2 * x.hi - 1 - k];
-    v[R + k] = whi.inlet ? whi.c : (whi.value ? 2 * whi.c - m : m);
+    v[R + k] = whi.inlet || (whi.value && faces.limited()) ? whi.c : (whi.value ? 2 * whi.c - m : m);
     if (whi.slope) v[R + k] += (2 * (k - x.hi) + 1) * rhi;
   }
   const Real rlo = rise(wlo, R - x.lo + 1, R - x.lo + 2);
   for (int k = x.lo; k <= R; ++k) {
     const Real m = v[R - (2 * x.lo - 1 - k)];
-    v[R - k] = wlo.inlet ? wlo.c : (wlo.value ? 2 * wlo.c - m : m);
+    v[R - k] = wlo.inlet || (wlo.value && faces.limited()) ? wlo.c : (wlo.value ? 2 * wlo.c - m : m);
     if (wlo.slope) v[R - k] += (2 * (k - x.lo) + 1) * rlo;
   }
   const auto carried = [&](const FvWall<Real>& w, bool in) {

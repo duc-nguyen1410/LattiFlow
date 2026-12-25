@@ -68,8 +68,9 @@ def _stir(s, speed=0.08):
 def test_linear_field_stays_in_any_flow(scheme, rule, dim, device):
     """C = 0.3 + b . x in a box, with the source b . (rho u) and with walls that let the flux -D b
     through: nothing changes, however the flow moves, if the faces beside the walls and in the corners
-    get the values of the linear field, that is, if the ghost values continue it."""
-    shape, D, h = (20, 18, 16)[:dim], 0.02, 0.05
+    get the values of the linear field, that is, if the ghost values continue it. (For h > 2 D the schemes that
+    keep the bounds do not follow the slope beyond C_inf.)"""
+    shape, D, h = (20, 18, 16)[:dim], 0.02, 0.03
     b = {"flux": (0.02, 0.04, -0.03), "robin": (0.0, 0.04, 0.0)}[rule][:dim]
     s = lf.Solver(shape, tau=0.55, device=device, precision="double")
 

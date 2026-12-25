@@ -19,16 +19,21 @@
 //     and in their corners; at a velocity inlet the rest is the mass that comes in.
 //  9. The state between two runs (fv_state, fv_last_window) restarts a run bit for
 //     bit, and with a fixed window (set_fv_window) a run of whole windows can be split.
+// 10. Limited face values: one stage of a cell beside a wall with a fixed value or a Robin condition,
+//     in a stream that leaves the wall, stays within the bounds of the values around it; beside
+//     one with a given flux it can leave them to the side of the flux only.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <functional>
 #include <memory>
+#include <random>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
 #include "lattiflow/detail/link_flux.hpp"
+#include "lattiflow/detail/weno_scalar.hpp"
 #include "lattiflow/geometry.hpp"
 #include "lattiflow/lattiflow.hpp"
 #include "precisions.hpp"
@@ -519,6 +524,42 @@ void links(Lattice l, Device d, Setting setting) {
   if (setting == Setting::Channel) check(open < 1e-14, "the rest at the inlet - rho_w u_w: %.1e", open);
 }
 
+// ---- 10. one stage beside a wall -------------------------------------------
+// Random values in [0, 1]; the cell loses as much as the window rules allow at most:
+// (1 + kFvSlope) (mass that leaves it) + 4 D = 1.
+void stage_at_a_wall(ScalarBC rule, bool in = true) {
+  using namespace lattiflow::detail;
+  const bool flux = rule == ScalarBC::Flux;
+  std::printf("one stage of limited face values beside a wall with a %s\n",
+              flux ? (in ? "flux into the fluid" : "flux out of the fluid")
+                   : (rule == ScalarBC::Robin ? "Robin condition" : "fixed value"));
+  std::mt19937 gen(1);
+  std::uniform_real_distribution<double> random(0.0, 1.0);
+  for (auto scheme : {ScalarScheme::Muscl, ScalarScheme::MusclMinmod, ScalarScheme::Upwind1}) {
+    double worst = 0;
+    for (int k = 0; k < 200000; ++k) {
+      FvAxis<double, MusclFaces::reach> x;
+      for (double& v : x.v) v = k % 3 ? random(gen) : std::round(random(gen));
+      const double part = random(gen), out = part / (1.0 + kFvSlope), D = (1.0 - part) / 4.0;
+      const bool below = k % 2;  // the side of the wall
+      (below ? x.lo : x.hi) = 1;
+      FvWall<double>& w = below ? x.wlo : x.whi;
+      w.value = rule == ScalarBC::Value;
+      w.given = w.slope = !w.value;
+      w.c = std::round(random(gen));
+      if (rule == ScalarBC::Robin) w.h = std::pow(10.0, 8.0 * random(gen) - 4.0);
+      if (flux) w.q = in ? random(gen) : -random(gen);
+      (below ? x.jhi : x.jlo) = below ? out : -out;
+      const double c = x.v[MusclFaces::reach];
+      double lower, upper;
+      fv_cell_fluxes(MusclFaces{scheme}, x, D, lower, upper);
+      const double next = (c - (upper - lower)) / (1.0 - out);
+      worst = std::max({worst, flux && !in ? 0.0 : -next, flux && in ? 0.0 : next - 1.0});
+    }
+    check(worst < 1e-12, (fv_name(scheme) + ": outside [0, 1] by %.1e").c_str(), worst);
+  }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -526,6 +567,8 @@ int main(int argc, char** argv) {
   std::vector<Device> devices{Device::CPU};
   if (lattiflow::gpu_available()) devices.push_back(Device::GPU);
 
+  for (ScalarBC rule : {ScalarBC::Value, ScalarBC::Robin, ScalarBC::Flux}) stage_at_a_wall(rule);
+  stage_at_a_wall(ScalarBC::Flux, false);
   for (auto d : devices) {
     std::printf("== %s ==\n", lattiflow::to_string(d).c_str());
     order(d);

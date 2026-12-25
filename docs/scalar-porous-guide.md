@@ -695,7 +695,9 @@ benchmark of de Vahl Davis (1983).
 
 The onset is found within 0.33 % at H = 24 and 0.16 % at H = 48, and the
 growth rates at the two resolutions agree to 0.03 κ/H²: the threshold is
-resolved. The cavity Nusselt numbers agree with the benchmark to 0.3 % or
+resolved. (The C++ test `test_convection` gives 1711.9 for H = 48: it
+draws a straight line through two Rayleigh numbers, 1550 and 1850, and the
+table fits all four.) The cavity Nusselt numbers agree with the benchmark to 0.3 % or
 better on 32² and 64² grids. (A first version of the script ran the same
 number of steps at both H; at H = 24, Ra = 1850 the mode then saturated
 inside the fit window, the rate came out at +0.18 and Ra_c at 1760. Fitting
@@ -1086,7 +1088,7 @@ quarter. The dye total is conserved to the printed digits.
 
 | Call | Meaning |
 |---|---|
-| `add_scalar(D, expansion=0, reference=0)` [`add_scalar(D)`, `set_buoyancy(s, β, C0)`] | new scalar, returns its index |
+| `add_scalar(D, expansion=0, reference=0, scheme="lattice")` [`add_scalar(D)`, `set_buoyancy(s, β, C0)`] | new scalar, returns its index |
 | `set_scalar(c, s)` [`set_scalar_uniform`, `set_scalar`] | set C (a number or an array) at equilibrium with the flow |
 | `scalar(s)`, `total_scalar(s)` | C per cell; ΣC over fluid cells |
 | `set_scalar_diffusivity(s, D)` | change D between runs |
@@ -1147,8 +1149,9 @@ Brinkman channel Da = 0.01, eps = 0.6: max |u - exact| / (G K / nu) = 4.50e-04
   means τ_s → ½ and a large grid Péclet number $Pe_\Delta = U\Delta x/D$.
   With sharp fronts the linear-equilibrium scheme then over- and
   undershoots ([notes](user-guide/scalars.md): −0.02…1.03 for a dye at Péclet 120 in the cylinder
-  example). Fixes: refine (raise D in lattice units), or smooth the initial
-  front. There is no TRT or limiter for scalars.
+  example). Fixes: refine (raise D in lattice units), smooth the initial
+  front, or take a finite-volume scalar, `scheme="fv"`, whose limiter keeps the
+  bounds (§2.8). The lattice scheme itself has no TRT and no limiter.
 - **The diffusivity along the flow is too small by $U^2/c_s^2$** (§2.3, §3.3).
   At U = 0.1 that is 3 % (D2Q5) or 4 % (D3Q7). Keep U small where diffusion
   along the flow matters (dispersion, Taylor–Aris studies).

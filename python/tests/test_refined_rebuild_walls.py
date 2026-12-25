@@ -1,4 +1,4 @@
-"""New blocks during a run beside walls, inlets, outlets and bodies at rest (prototype, 2D), with
+"""New blocks during a run beside walls, inlets, outlets and bodies at rest (2D), with
 the compiled class, ``solver._c.rebuild(boxes)``, as in test_refined_rebuild.py."""
 import numpy as np
 import pytest

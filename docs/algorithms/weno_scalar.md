@@ -125,7 +125,7 @@ hold the rules, for both solvers. $C$ is the value of the cell beside the face.
 | Scalar boundary | Mass flux $J_w$ of the face | Flux through the face, along the axis (boundary on the high side) | Ghost values |
 | --- | --- | --- | --- |
 | zero flux | 0 | 0 | $C_\text{mirror}$ |
-| fixed value $C_w$, wall | 0 | $-2D\,(C_w - C)$ | $2C_w - C_\text{mirror}$ |
+| fixed value $C_w$, wall | 0 | $-2D\,(C_w - C)$ | $2C_w - C_\text{mirror}$, or $C_w$ for the schemes that keep the [bounds](#bounds) |
 | fixed value $C_w$, velocity inlet | $\rho_w u_w$, as the flow gets it | $J_w C_w$ (inwards) or $J_w C$ (outwards), $-2D\,(C_w - C)$ | $C_w$ |
 | fixed value $C_w$, pressure boundary or outlet | from $E$ | as for a velocity inlet | $C_w$ |
 | outflow | from $E$ | $J_w C$ | $C_\text{mirror}$ |
@@ -252,7 +252,10 @@ $m \cdot 4dD \le 1$ keeps a margin. `add_scalar` refuses $D > 1/(4d)$.
 
 `"fv"`, `"fv-minmod"` and `"fv-upwind1"` make no new maximum or minimum: a scalar that starts in
 $[0, 1]$, with walls and inlets in $[0, 1]$ and no source, stays there up to round-off. $C_f$ lies
-between $c$ and $d$, and $|C_f - c| \le 0.663\,|p|$ for the limiter of van Albada (0.5 for minmod). One
+between $c$ and $d$, and $|C_f - c| \le 0.663\,|p|$ for the limiter of van Albada (0.5 for minmod).
+Behind a wall with a fixed value $b = C_w$, so that this holds for the distance of $c$ to $C_w$. (With the
+mirrored value $2C_w - c$ the slope is twice as large, 1.663 below becomes 2.33, and one stage of a cell that
+gives half of its mass away from the wall can leave $[0, 1]$ by 0.06.) One
 stage is then an average of the values around the cell, with the weight
 
 $$ \rho - 1.663 \, (\text{mass that leaves the cell in the window}) - 2 d D m - \sigma m $$
@@ -333,13 +336,16 @@ Runge-Kutta stage. The window is then at most $1 / (4 \max \sigma)$ steps.
 Source: `include/lattiflow/detail/refined_weno.hpp` (arrays and tables) and
 `refined_weno_advance.hpp` (kernels, compiled once per lattice and block size). Every level takes one
 Runge-Kutta step per window of $m_L$ of its own flow steps. `fv_windows()` chooses them at the start of each
-window of level 0: $m_L$ is 4, 2 or 1, at most $2\,m_{L-1}$, on level 0 at most the steps left in
-`run()`, and
+window of level 0: $m_L$ is a power of two, at most 4 and at most $2\,m_{L-1}$, on level 0 at most the steps
+left in `run()`, and
 
 $$ m_L \max_\text{cells} \sum_a |\rho u_a| \le \tfrac12, \qquad 4\,d\,m_L\,2^L D \le 1,
    \qquad m_L \max\sigma_L \le \tfrac14 , $$
 
-for all schemes but `"weno5"` also the rule of [Bounds](#bounds) with $2^L D$.
+for all schemes but `"weno5"` also the rule of [Bounds](#bounds) with $2^L D$. If all finite-volume scalars
+have a scheme that keeps the bounds, $m_L$ can be $4 \cdot 2^L$, four steps of level 0 on every level: no
+window of theirs ends inside one of the coarser level (below), so that a limit of 4 for the finest of three
+levels would hold the others at 2 and 1.
 
 A window therefore ends with, or inside, one of the coarser level, and all are closed at the end of
 `run()`. As on a regular grid, the result depends slightly on how the steps are split over calls of
@@ -374,11 +380,21 @@ fine cells then take. With a scheme that keeps the bounds the order is therefore
   cells can then take no more out of the coarse cell than its own scheme:
   $0.3 + 0.663 \cdot 2 \cdot 0.3 = 0.698$ of that distance in place of 0.663 above
   (`kFvSlope` $= 0.703$ covers both). Beside a wall with a given flux the ghost value beyond it
-  counts as one of these values, or a steep profile at the wall would be cut;
+  counts as one of the values around, or a steep profile at the wall would be cut;
+- the coarse cell must also hold what the finer level takes in all of the coarse window. Its value moves in
+  between, with the flux through the shared faces that the coarser level expects, and the finer level can find
+  another one there, even of the other sign. So the value that the fine cells take from it is measured by
+  $C_0$, its value at the start of the window, too, with the distance $d_0$ of $C_0$ to the nearest bound
+  around it and $O$, the largest part of its mass that a cell of the level gave away (`fv_outflow()`): the halo
+  cell at the face is within $(\tfrac14 + O)\,d_0$ of $C_0$, and the largest value at the face within
+  $0.703\,d_0$ (`FvBoundCoarse`). In a linear field the first moves by no more than that and the second
+  by $0.58\,d_0$, so nothing is cut there either. (Without this limit a stream of 0.124 per step that
+  starts against a wall left $[0, 1]$ by $1.7\cdot10^{-4}$, in a coarse cell beside the level face and the wall.);
 - no window ends inside a window of the coarser level ($m_L \le \max(1, m_{L+1}/2)$), so that a coarse
-  value is interpolated in time, not extrapolated.
-
-In a window that is split into parts (a flow that speeds up suddenly) the order is that of the other schemes.
+  value is interpolated in time, not extrapolated;
+- a coarse window that has to be split into parts (a flow that speeds up suddenly) is made twice: at once, for
+  the interpolation, and again in step 3 with the flux of the fine cells, shared out evenly over the parts. In
+  the third point 0.703 is then replaced by what a cell can give away in the whole window, about $1/O - 1$.
 
 A constant stays constant to round-off across the edges. The total $\sum\rho C$
 follows the mass of the flow, which the interpolation between the levels does not
