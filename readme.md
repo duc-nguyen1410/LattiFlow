@@ -95,7 +95,7 @@ plt.savefig("plumes.png", bbox_inches="tight")
 It takes one to two minutes on 8 CPU threads.
 [examples/rayleigh_benard.py](https://github.com/duc-nguyen1410/LattiFlow/blob/main/examples/rayleigh_benard.py) is the full
 script: it also measures the heat transfer and saves an animation. The
-[quick start](https://duc-nguyen1410.github.io/LattiFlow/getting-started/quickstart.html) explains a script line by line, in
+[quick start](https://duc-nguyen1410.github.io/LattiFlow/getting-started/quickstart.html) explains a script step by step, in
 Python and in C++.
 
 ## What you can simulate

@@ -415,8 +415,10 @@ class Simulation:
     **solver_options
         Passed to :class:`Solver` unchanged: ``device``, ``precision``,
         ``lattice``, ``collision``, ``trt_lambda``, ``smagorinsky``,
-        ``hrr_sigma``, ``equilibrium`` ("corrected": D3Q19 on a regular grid);
-        with ``refine`` also ``block_size``.
+        ``hrr_sigma``, ``equilibrium`` ("corrected": D3Q19 on a regular grid),
+        ``forcing`` ("first_order": a larger time step for steady flow,
+        convection and salt fingers, on a regular grid); with ``refine`` also
+        ``block_size``.
 
     Attributes
     ----------

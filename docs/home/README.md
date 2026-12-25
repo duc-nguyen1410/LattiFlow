@@ -65,7 +65,7 @@ python docs/home/clip.py body --draw        # draw one again, without a new run
 The two clips with a slider come from longer calculations:
 
 ```bash
-python docs/home/sliders.py shape           # runs examples/adjoint_shape.py
+python docs/home/sliders.py shape           # runs examples/adjoint_shape.py, about half an hour
 python docs/ecs/cylinder_branches.py        # steady and periodic wakes, hours on a GPU
 python docs/home/sliders.py wake            # draws them
 ```
