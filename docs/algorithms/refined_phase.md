@@ -67,9 +67,10 @@ $$
 $$
 
 and $\nabla\cdot\mathbf u$ is of the order of the Mach number squared, not zero.
-So φ in the heavy fluid drifts away from 1, by 2 · 10⁻⁴ to 2 · 10⁻³ in the
-rising bubble, and the bubble holds the opposite amount: its area grows by 0.4 to
-0.6 % in case 1 and by 0.3 to 1.0 % in case 2 (64 to 256 cells across the bubble).
+So φ in the heavy fluid drifts away from 1, by up to 8 · 10⁻⁴ in case 1 and 1.6 · 10⁻³
+in case 2 of the [rising bubble](../examples/rising_bubble.md) (64 cells across it), and the
+bubble holds the opposite amount: its area grows by 0.36 to 0.55 % in case 1 and by 0.35 to
+1.02 % in case 2 (64 to 256 cells).
 
 In the coarser blocks φ is 0 or 1 by definition, so nothing drifts there. The
 price: what flows through the edge of the finest level is not balanced by itself.
@@ -77,9 +78,14 @@ price: what flows through the edge of the finest level is not balanced by itself
 plus the light blocks, every 8 level-0 steps (`kKeepLight`), and gives the difference
 to the start back at the interface, in proportion to $\varphi(1-\varphi)$. After
 each of these steps the amount of each fluid is that of the start to round-off (test
-`test_the_volume_of_each_fluid_stays`); BETWEEN
+`test_the_volume_of_each_fluid_stays`). In between it is off by up to 2.2 · 10⁻⁴ of the light
+fluid (222 random flows; half of them stay below 10⁻⁹).
 
-GIVENBACK
+In the rising bubble this takes 0.50 to 0.64 % of the bubble away over the whole run in case 1
+and 0.94 to 1.30 % in case 2 (64 to 256 cells): what the bubble gains on the uniform grid. Its area
+then changes by at most 0.3 %. Like the drift, the amount grows with the square of the lattice
+velocity: 0.50 %, 2.0 % and 8.2 % of the bubble in case 1 with 64 cells and `lattice_velocity` = 0.02, 0.04
+and 0.08.
 
 ## Blocks that follow the interface
 
@@ -97,16 +103,17 @@ The margin was measured with the [rising bubble](../examples/rising_bubble.md), 
 
 | Margin (cells) | Cell updates, of the uniform grid | Largest rise velocity | Smallest circularity | Height at $t = 3$ |
 |---|---|---|---|---|
-| 6 | 45.3 % | 0.2406 | 0.8964 | 1.0757 |
-| 8 | 46.8 % | 0.2406 | 0.8964 | 1.0757 |
-| **12** | 49.7 % | 0.2406 | 0.8964 | 1.0756 |
-| 16 | 53.0 % | 0.2406 | 0.8963 | 1.0756 |
-| 24 | 58.0 % | 0.2406 | 0.8963 | 1.0755 |
-| uniform grid | 100 % | 0.2407 | 0.8962 | 1.0749 |
+| 6 | 45.3 % | 0.2401 | 0.9024 | 1.0735 |
+| 8 | 46.9 % | 0.2401 | 0.9024 | 1.0734 |
+| **12** | 49.7 % | 0.2401 | 0.9024 | 1.0734 |
+| 16 | 53.0 % | 0.2401 | 0.9023 | 1.0734 |
+| 24 | 57.8 % | 0.2398 | 0.9023 | 1.0733 |
+| 32 | 64.2 % | 0.2396 | 0.9023 | 1.0733 |
+| uniform grid | 100 % | 0.2397 | 0.9022 | 1.0727 |
 
-In case 2 (density ratio 1000) margins of 12 and 24 cells give a first peak of 0.2523 and
-0.2521 and a height of 1.1077 and 1.1074. So the margin is a constant and not an
-argument. How often the solver looks, every 2, 8 or 32 steps of level 0, does not change
+In case 2 (density ratio 1000) margins of 6 to 32 cells all give a first peak of 0.2521, and
+heights from 1.1039 to 1.1035 (uniform grid: 0.2515 and 1.1026). So the margin is a constant and
+not an argument. How often the solver looks, every 2, 8 or 32 steps of level 0, does not change
 these digits either.
 
 **How the state moves.** A block that is made or removed lies outside the
@@ -128,7 +135,9 @@ On a refined grid it solves this system on the **uniform grid of the finest leve
 as without refinement, and gives each cell of a coarser level the mean over
 its area. The pressure is zero on average at the interface, as on the uniform grid.
 The bubble without gravity and the layers under gravity start as quietly as on the
-uniform grid (test `test_the_start_is_as_quiet_as_on_the_uniform_grid`). STARTCOST
+uniform grid (test `test_the_start_is_as_quiet_as_on_the_uniform_grid`). The start takes as
+long as on the uniform grid: 0.6 s at a density ratio of 10 and 1.5 s at 1000 for 512 × 1024 cells
+at the finest level (4 CPU threads), nearly all of it for this system.
 
 ## Errors that stop a run
 

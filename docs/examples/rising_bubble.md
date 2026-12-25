@@ -238,9 +238,23 @@ The table compares this with the uniform grid that has the same cells everywhere
 "Cells across $D$" are those at the interface; far away from it the cells are
 four times as large.
 
-FOLLOWTABLE
+| Case | Cells across $D$ | Cell updates, of the uniform grid | Largest $V_c$ (case 2: first peak) | Smallest $c$ (case 2: at $t = 3$) | $y_c(3)$ | Largest difference of $y_c(t)$ / $V_c(t)$ |
+|---|---|---|---|---|---|---|
+| 1 | 64 | 50 % | 0.2401 (0.2397) | 0.9024 (0.9022) | 1.0734 (1.0727) | 0.0007 / 0.0011 |
+| 1 | 128 | 30 % | 0.2403 (0.2402) | 0.9014 (0.9012) | 1.0774 (1.0767) | 0.0007 / 0.0007 |
+| 1 | 256 | 16 % | 0.2405 (0.2405) | 0.9016 (0.9015) | 1.0795 (1.0788) | 0.0007 / 0.0005 |
+| 2 | 64 | 57 % | 0.2521 (0.2515) | 0.484 (0.485) | 1.1038 (1.1026) | 0.0012 / 0.0025 |
+| 2 | 128 | 34 % | 0.2510 (0.2508) | 0.480 (0.481) | 1.1149 (1.1141) | 0.0008 / 0.0017 |
+| 2 | 256 | 19 % | 0.2498 (0.2496) | 0.482 (0.483) | 1.1245 (1.1237) | 0.0008 / 0.0007 |
 
-FOLLOWTEXT
+*With `--follow`; in brackets the uniform grid. The last column compares the curves over the whole
+run, $V_c$ after $t$ = 0.1.*
+
+The difference is small beside the error of the grid itself: with twice the cell size everywhere the
+curve $y_c(t)$ of the uniform grid moves by 0.002 to 0.013. The area of the bubble changes by at most
+0.3 % (uniform: up to 1.0 %), because the light fluid that the
+finest level loses at its edge is given back at the interface
+([how](../algorithms/refined_phase.md#the-amount-of-light-fluid)).
 
 ### What the numbers say, and their limits
 
