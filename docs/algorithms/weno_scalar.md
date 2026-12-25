@@ -293,8 +293,8 @@ doi:10.1016/j.jcp.2013.06.026; cited from memory):
 - **Nothing is cut off.** The limiter only moves the scalar; it makes or destroys none. A value outside the bounds
   at the start, or one that a source, a buoyancy gradient, a wall or an inlet brings there, stays until it mixes with
   the cells around it. Such a cell passes on the first-order flux alone, in the direction that would take it further out.
-- **Windows.** One upwind step needs $m\,(s + 2 d D + \max\sigma) \le 1$, or $4 d D$ beside walls. The window follows
-  the rule of `"fv"` above, which is a little shorter with a large diffusivity. When the flow speeds up in a window so much
+- **Windows.** One upwind step needs $m\,(s + 2 d D + \max\sigma) \le 1$, with up to $4 d D$ between walls. The window
+  follows the rule of `"fv"` above, which is a little shorter with a large diffusivity. When the flow speeds up in a window so much
   that `fv_parts()` splits it, this window is made in parts with the values of `"fv"`.
 - **Memory.** $d + 1$ values per cell, once for all scalars of a solver; on a refined grid once per scalar with `bounds`.
 
@@ -425,9 +425,10 @@ others after step 3.
 
   $$ G - C_\text{lo} J \le \left[(1 + g)\,J^+ + (1 + n)\,D m\right] (C_0 - C_\text{lo}) , $$
 
-  and the same with the distance to $C_\text{hi}$ for what it can take. $J$ is the mass that crosses the face, $J^+$ the same
-  if it goes to the fine cell and 0 if not, $n = \min(\frac14 + O, 0.703)$ and
-  $g = (1 - m\,(\max\sigma + d D\,(3 + 2 n)))/O - 1$, with $O$, $m$ and $D$ of the coarser level in $g$.
+  and the same with the distance to $C_\text{hi}$ for what it can take. $J$ is the mass that crosses the face to the fine
+  cell, $J^+$ the same and 0 if it goes the other way, $D m$ the one of the fine cell. $n$ and $g$ are for the whole
+  coarse window, with $O$, $m$ and $D$ of the coarser level:
+  $n = \min(\frac14 + O, 0.703)$ and $g = (1 - m\,(\max\sigma + d D\,(3 + 2 n)))/O - 1$, at least 0; then $n$ at most $g$.
 - What the limit of the fine cells holds back at such a face is taken out of the sum that the coarse cell gets in its
   step 3, so that both sides agree and the total stays. The limit of the coarser level follows.
 - No window ends inside one of the coarser level, as above; a window is at most 4 steps of its level, as for `"weno5"`.
