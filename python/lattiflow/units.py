@@ -1941,13 +1941,14 @@ class Simulation:
             :meth:`set_boundary`, :meth:`add_noise` and :meth:`set_sponge`.
             Not ``"u"``, ``"p"`` or ``"rho"``, the fields of the flow.
         scheme : str or FiniteVolume
-            ``"lattice"`` (default): D2Q5 / D3Q7 populations. The others are
-            finite volumes, for a sharp scalar of very low diffusivity
-            that the grid does not resolve (cell Peclet number >> 1, e.g.
-            salt beside heat); not more accurate than ``"lattice"`` where the
-            grid resolves the scalar. ``"fv"``: second order with a limiter, a
-            scalar that starts in [0, 1] stays there. ``"weno5"``: fifth-order
-            WENO-Z face values, sharper, with small over- and undershoots.
+            ``"lattice"`` (default): D2Q5 / D3Q7 populations, the cheapest,
+            for a cell Peclet number ``|u| dx / D`` up to about 20. The others
+            are finite volumes, for a sharp scalar of lower diffusivity, e.g.
+            salt beside heat. ``"weno5"``: fifth-order WENO-Z face values,
+            the most accurate, with small over- and undershoots. ``"fv"``:
+            second order with a limiter; a scalar that starts in [0, 1] stays
+            there, but small waves that the flow carries through the grid are
+            damped (it needs about 50 cells per wavelength, ``"weno5"`` 13).
             :class:`lattiflow.FiniteVolume` chooses the face values. Regular and
             refined grids; equations and limits in
             :meth:`lattiflow.Solver.add_scalar`.
