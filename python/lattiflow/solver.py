@@ -593,6 +593,7 @@ class Solver:
             _experimental("The corrected equilibrium of D3Q19 (equilibrium='corrected')")
         self._shape = shape
         self._force = (0.0,) * len(shape)
+        self._force_field = False  # a force per cell is set
         self._gravity = (0.0,) * len(shape)
         self._open_ids = set()  # boundary ids of inlets and outlets (mass flows through)
         self._kinds = {}        # boundary id -> kind
@@ -1746,6 +1747,7 @@ class Solver:
         :meth:`load_checkpoint`. Not with a phase field or the adjoint
         (:meth:`run` raises an error).
         """
+        self._force_field = field is not None
         if field is None:
             self._c.set_body_force_field(_np.zeros(0))
             return

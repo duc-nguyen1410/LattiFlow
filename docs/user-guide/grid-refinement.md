@@ -678,3 +678,6 @@ interface is not exactly mass conservative: with flow through a refined region
 the total mass drifts by O(Ma²), about −2·10⁻⁹ per level-0 step at u = 0.05.
 Pressure boundaries hold the mass fixed; for long runs in closed domains keep
 this in mind.
+Momentum is not conserved to round-off either: in a box that is periodic in all
+directions the mean flow can drift slowly
+([known issue 37](../known-issues.md)).

@@ -26,6 +26,15 @@ All notable changes to LattiFlow are listed here. The format follows
   coefficient shortens the time step of the scalar. A wall with a given flux can take a scalar with `"fv"` out
   of the range that it started in, on the side of the flux
   ([docs/algorithms/weno_scalar.md](docs/algorithms/weno_scalar.md#walls-bodies-inlets-and-outlets)).
+- `forcing="first_order"` on `Solver`, `RefinedSolver` and `Simulation` (C++ `Config::forcing`): the force term
+  without its second-order part. In a steady or slowly changing flow under a force that differs from place to place
+  (buoyancy, `set_body_force_field`) the usual term of Guo et al. leaves a false stress that grows with the square of
+  the time step. With the new option and `collision="trt"` or `"mrt"` this stress is gone.
+  Salt fingers at a diffusivity ratio of 0.01: the error of the mean salt flux falls from 21 % to 6 % on 64 cells and
+  from 6 % to 1.5 % on 128, with the same number of steps. The default stays `"guo"`, which is right where the force
+  speeds the flow up quickly, and old scripts give the same results. Not with HRR, two fluids, the adjoint or MPI.
+  `lattiflow.check` gives a note where the option can matter. Derivation, measurements and which one to take:
+  [methods §5.1](docs/methods.md#51-steady-flow-and-the-time-step-forcingfirst_order).
 - `examples/salt_fingers_unbounded.py`: unbounded salt fingers at a diffusivity ratio of 0.01, compared
   with a relative periodic orbit of the spectral code DECS.
 - Levels that follow the flow, in 2D: `Simulation.follow(vorticity=0.1, max_level=2, every=None)` and
