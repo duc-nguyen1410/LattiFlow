@@ -1315,6 +1315,58 @@ def scalar_coupling():
     say(0.45 + size(t)[0] + 0.14, 0.48, "adds one scalar with its buoyancy term", GREY, 10.5)
 
 
+@picture(7.72)
+def code_layers():
+    """The layers of the code from a script down to Kokkos, with the main files of each (code guide)."""
+    band(0.15, 7.57, "The layers of the code, from your script down to the GPU or the CPU")
+    x0, x1, xc = 0.45, W - 0.45, 3.05                    # the layers; the left end of the cards
+
+    def layer(y, h, colour, name, path, cards=(), note="", more=""):
+        """One layer with its lower edge at y: name and path at the left, a card for each file, a note after
+        them and a line below them."""
+        ax.add_patch(FancyBboxPatch((x0, y), x1 - x0, h, fc=tint(colour, 0.10), ec="none", zorder=2,
+                                    boxstyle="round,pad=0,rounding_size=0.08"))
+        ym = y + h / 2
+        say(x0 + 0.15, ym + (0.13 if path else 0), name, fs=11.5, weight="bold", zorder=6)
+        say(x0 + 0.15, ym - 0.14, path, colour, 9, zorder=6, **MONO)
+        x, yk = xc, ym + (0.15 if more else 0)
+        for file, what in cards:
+            a = say(x + 0.10, yk + 0.13, file, colour, 9.5, zorder=6, **MONO)
+            b = say(x + 0.10, yk - 0.13, what, GREY, 9.5, zorder=6)
+            w = max(size(a)[0], size(b)[0]) + 0.20
+            ax.add_patch(FancyBboxPatch((x, yk - 0.27), w, 0.54, fc="white", ec=colour, lw=1.2, zorder=5,
+                                        boxstyle="round,pad=0,rounding_size=0.06"))
+            x += w + 0.14
+        say(x + (0.06 if cards else 0), yk, note, fs=10, zorder=6)
+        say(xc, y + 0.17, more, GREY, 9.5, zorder=6)
+        if y > 1.0:                                      # it calls the layer below
+            arrow((x0 + 0.55, y), (x0 + 0.55, y - 0.22), INK, lw=1.5, mutation_scale=9)
+
+    layer(6.42, 0.50, GREY, "your script", "")
+    say(xc, 6.67, "import lattiflow as lf      sim = lf.Simulation(...)      sim.run(time=...)", SLATE, 10,
+        zorder=6, **MONO)
+    layer(5.20, 1.00, BLUE, "Python package", "python/lattiflow/",
+          (("units.py", "Simulation: your units"), ("solver.py", "Solver: a regular grid"),
+           ("refined.py", "RefinedSolver: a refined grid"), ("runner.py", "Runner: schedules, output")),
+          more="also preflight.py, post.py, viz.py, ecs.py, adjoint.py, optimize.py, shape.py, heat.py, geometry.py, "
+               "schemes.py")
+    layer(4.46, 0.52, SLATE, "bindings", "python/src/bindings.cpp",
+          note="nanobind: a thin layer without logic; it makes the compiled module lattiflow._core")
+    layer(3.54, 0.70, GREEN, "public C++ API", "include/lattiflow/",
+          (("lattiflow.hpp", "Solver, Config, Boundary"), ("refined.hpp", "RefinedSolver"),
+           ("geometry.hpp", "Mesh, Polygon, STL"), ("vtk.hpp", "VTK output")), note="no Kokkos here")
+    layer(2.62, 0.70, AMBER, "library, compiled once", "src/",
+          (("lattiflow.cpp", "make_solver()"), ("*_instance.cpp.in", "one unit per lattice and precision"),
+           ("*_advance.cpp.in", "kernels of the time step"), ("geometry.cpp, vtk.cpp", "STL, file writers")))
+    layer(1.70, 0.70, RED, "kernels", "include/lattiflow/detail/",
+          (("<step>.hpp", "one file per algorithm step"), ("time_step.hpp", "flow_cell(): one cell, one step"),
+           ("solver_impl.hpp", "the regular solver"), ("refined_impl.hpp", "the refined solver")))
+    layer(0.78, 0.70, INK, "Kokkos", "", (("Kokkos::Cuda", "a GPU"), ("Kokkos::OpenMP", "the cores of a CPU")),
+          note="the same kernel source runs on both")
+    say(x0, 0.46, "Only src/ and include/lattiflow/detail/ see Kokkos: a C++ program includes lattiflow.hpp, links the "
+        "library and needs no CUDA compiler.", GREY, 10.5)
+
+
 def swirl(x, y, r, colour=RED):
     """A vortex."""
     t = np.linspace(1.2, 3.3 * np.pi, 90)
