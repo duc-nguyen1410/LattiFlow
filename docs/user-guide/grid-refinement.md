@@ -102,7 +102,8 @@ t = 20.0: drag coefficient 1.757, lift coefficient -0.339
   that names the place. A staircase wall may cross the edge of a level only
   along the faces of the coarse cells.
 - The inputs can come in any order until the first step, as on a uniform
-  grid. After the first step the geometry is fixed: the refinement is static.
+  grid. After the first step the geometry is fixed, and so are the blocks, unless
+  they [follow the flow](#levels-that-follow-the-flow).
 
 The example [`examples/cylinder_refined_si.py`](../../examples/cylinder_refined_si.py)
 runs this flow with a picture of the vorticity and the blocks.
@@ -160,12 +161,112 @@ its name, meaning, unit and default.
 | `run(time=)`, `run(steps=)`, `time` | work |
 | `velocity()`, `pressure()`, `density()`, `scalar(i)`, `coordinates()` | work: on the uniform grid of the finest level, or of `level=` |
 | `force(id)` | works, for every body and the faces of the domain |
+| `follow(vorticity, max_level, every)` | only on a refined grid: [levels that follow the flow](#levels-that-follow-the-flow), in 2D |
 | `print(sim)`, `tau(level)`, `cell_size(level)`, `blocks`, `levels`, `level_map()` | describe the grid (on a uniform grid: one level, no blocks); `level_map()` gives the level that covers each cell of the field arrays |
 | `lattiflow.check(sim)`, `runner.Runner(sim, ...)` with callbacks, `NpzSeries` and `H5Series` output | work |
 | `sim.solver` | the `RefinedSolver` below, in lattice units of the coarsest level |
 
 A call that is missing raises an error that names it and says "is not
 available on a refined grid yet"; none fails later inside the run.
+
+## Levels that follow the flow
+
+With `sim.follow()` the solver puts the finer levels where the flow needs them
+and moves them along during the run, for instance with the vortices of a wake.
+This works in 2D, for velocity and pressure:
+
+```python
+import lattiflow as lf
+
+sim = lf.Simulation(
+    x=(-5, 19), y=(-3, 3), ref_length=1.0, cells=16, ref_velocity=1.0,
+    viscosity=1.0 / 100.0, density=1.0, periodic=(False, False),
+    refine=[])                                 # a refined grid without fixed boxes
+sim.set_boundary("x-", "velocity", velocity=(1.0, 0.0))
+sim.set_boundary("x+", "pressure_extrapolated")
+sim.set_boundary("y-", "free_slip")
+sim.set_boundary("y+", "free_slip")
+sim.set_velocity((1.0, 0.05))
+cylinder = sim.add_geometry(lf.circle(centre=(0.0, 0.0), radius=0.5))
+sim.follow(vorticity=0.1, max_level=2)         # once, before the first run
+
+for _ in range(4):
+    sim.run(time=10.0)
+    drag, lift = sim.force(cylinder)
+    print(f"t = {sim.time:4.1f}: drag coefficient {2 * drag:.3f}, lift coefficient {2 * lift:+.3f}, "
+          f"{sim.solver.num_cells} cells in {len(sim.blocks)} blocks")
+```
+
+```text
+t = 10.0: drag coefficient 3.078, lift coefficient +0.096, 140800 cells in 550 blocks
+t = 20.0: drag coefficient 1.636, lift coefficient +0.861, 161536 cells in 631 blocks
+t = 30.0: drag coefficient 1.507, lift coefficient -0.111, 174592 cells in 682 blocks
+t = 40.0: drag coefficient 1.747, lift coefficient -0.235, 166144 cells in 649 blocks
+```
+
+![Vorticity behind the cylinder at three times of one period, with the outlines of the blocks](../cylinder_follow.png)
+
+*The wake of a cylinder at Re = 100 at three times of one shedding period
+([script](cylinder_follow.py)). Each square is a block of 16 × 16 cells. The
+smallest ones (level 2, 64 cells per diameter) move with the vortices.*
+
+- **Where a level is put.** A cell is too large where the velocity changes too
+  much across it: where the vorticity times the cell size is above
+  `vorticity * ref_velocity`. There the cell size is halved, up to `max_level`.
+  A smaller `vorticity` refines more; 0.1 is the default.
+- **When.** The solver looks at the flow every `every` seconds. The default is
+  the time in which `ref_velocity` crosses two cells of the coarsest level. The
+  fine region reaches further by the way that the flow goes until the next time,
+  so the vortices do not leave it.
+- **What stays.** The boxes of `refine` stay refined, so a region that you know to
+  need small cells can be given as before. The blocks at a body stay on
+  `max_level`, and so do those at an outlet of the kind
+  `"pressure_extrapolated"`, `"outflow"` or `"zero_gradient"`: a change of the
+  level there would send sound through the whole flow.
+- **The flow does not notice the change.** Mass and momentum are the same before
+  and after, to round-off. Finer cells start from an interpolation of the coarse
+  ones, coarser cells from their mean.
+- `sim.velocity()` and the other fields come on the grid of the finest level, as
+  with fixed boxes. `sim.blocks` and `sim.level_map()` show the grid of the
+  moment.
+
+**Against fixed grids.** The case of the picture for 150 D/U, with 16 cells per
+diameter on level 0 and 64 on level 2 ([script](cylinder_follow.py),
+[runs](cylinder_follow_runs.txt)). Drag, lift and Strouhal number are over whole
+periods in the last 60 D/U; the cells are the mean over the run.
+
+| Grid | Cells | Cell updates | Drag coefficient | Lift amplitude | Strouhal number |
+|---|---|---|---|---|---|
+| uniform, 64 cells per diameter | 578 340 | 9.14 · 10¹⁰ | 1.6510 | 0.4209 | 0.1935 |
+| level 2 in the whole wake | 400 896 | 5.86 · 10¹⁰ | 1.6509 | 0.4208 | 0.1935 |
+| level 1 in the wake, level 2 around the cylinder | 132 096 | 1.32 · 10¹⁰ | 1.6514 | 0.4218 | 0.1935 |
+| `follow(vorticity=0.05)` | 197 116 | 2.48 · 10¹⁰ | 1.6510 | 0.4208 | 0.1935 |
+| `follow(vorticity=0.1)`, the default | 136 303 | 1.44 · 10¹⁰ | 1.6510 | 0.4208 | 0.1935 |
+| `follow(vorticity=0.2)` | 91 284 | 7.92 · 10⁹ | 1.6512 | 0.4221 | 0.1934 |
+
+With the default limit, drag, lift and Strouhal number are those of the uniform
+grid to 0.03 %, with a sixth of the cell updates. The boxes of the third row need
+about as many updates, and their lift is 0.2 % off. With the limit 0.2
+the run is about as good as with these boxes and needs 40 % fewer updates. The
+boxes were put there by hand, after a look at the wake; `follow()` found these
+regions by itself.
+
+**When it pays.** One block is 16 cells of its level wide, so the domain has to be
+large compared with the regions that need small cells. Boundary layers count too:
+in the narrow channel with no-slip walls at the top of this page (`cells=10`, one
+block of level 0 is 1.6 diameters wide) `follow(vorticity=0.1, max_level=2)` refines
+along both walls and uses 155 000 to 183 000 cells, more than the uniform grid
+(162 004). The two boxes there, 44 032 cells, are the better choice, because you
+know that the walls do not matter for the drag of the cylinder and the solver
+does not.
+
+**What does not work with it yet:** 3D, scalars and gravity, body forces, moving
+bodies, two fluids, porous zones, sponge layers, time averages, LES and collision
+models other than `"bgk"`. The run stops at its start with an error that names
+the input. Checkpoints, probes, the run manager, VTK, HDF5 and NumPy output work.
+
+How the blocks change is described in
+[docs/algorithms/refined_follow.md](../algorithms/refined_follow.md).
 
 ## With Solver, in lattice units
 
@@ -255,6 +356,7 @@ bit (`python/tests/test_simulation_refined.py`).
 | `monitor` | same |
 | `lattiflow.ecs`: `FlowMap`, `newton`, `stability`, `continuation` | same, one step is a step of level 0 ([what the state holds](../ecs-guide.md#26-refined-grids)). Not yet: `tangent`, `vector_jacobian`, `optimal_perturbation` |
 | phase field (`add_phase_field`, ...), adjoint and tangent calls, MPI | not yet |
+| – | `follow(vorticity, velocity, max_level, every)`, only on a refined grid: [levels that follow the flow](#levels-that-follow-the-flow), with the reference velocity in lattice units and `every` in steps |
 
 A method of `Solver` that is missing here raises `NotImplementedError` with the text
 "Solver.<name> is not available on a refined grid yet".
@@ -307,9 +409,10 @@ How it works:
   pieces; a build from source needs `-DLATTIFLOW_BLOCK_SIZES="16;32;64"` for
   them). A refined block becomes 2^d blocks of half the cell size. Neighbouring blocks differ by at most one level; this 2:1
   balance is enforced automatically (also across periodic boundaries).
-- Refinement is **static**: chosen once by `build()` from boxes and
-  `refine_near` (blocks containing cells of a given boundary). Any number of
-  levels (up to 8).
+- The refined blocks are chosen by `build()` from boxes and `refine_near`
+  (blocks containing cells of a given boundary), with any number of levels (up
+  to 8). They stay as they are during the run, unless they
+  [follow the flow](#levels-that-follow-the-flow).
 - Local time stepping: a level-L cell is updated 2^L times per level-0 step,
   with τ_L = 2^L (τ − ½) + ½ (same viscosity everywhere) and the same lattice
   velocity on every level (acoustic scaling). A body force is scaled per level.
@@ -553,14 +656,20 @@ grid of the finest level, or of `level=...`):
   (`add_geometry`, `body_history`);
 - `boundary_force` on these bodies and on the boundaries of the geometry;
 - BGK, TRT and MRT collision, with or without Smagorinsky LES, and HRR;
+- [levels that follow the flow](#levels-that-follow-the-flow) (`follow`), in 2D,
+  for velocity and pressure;
 - checkpoints, the run manager (`lattiflow.runner`) with `VtkSeries`,
   `NpzSeries` and `H5Series` output, `write_vtk`, and `lattiflow.check`.
 
 Not yet on refined grids:
 
-- MPI, two-phase flow and the adjoint solvers.
+- MPI, two fluids (`add_phase_field`) and the adjoint solvers;
+- a wind stress (`stress=`), the Stokes drift (`set_stokes_drift`), a rotation
+  that differs from plane to plane, and a sponge layer together with a rotation;
+- the reference state of `lattiflow.ecs` (`set_reference_state`) and
+  `equilibrium="corrected"`.
 
-The two tables above list the same per input of `Simulation` and of
+The two tables above show input by input what works, for `Simulation` and for
 `Solver`.
 
 HDF5 output (`runner.H5Series`) and NumPy output (`runner.NpzSeries`) store a

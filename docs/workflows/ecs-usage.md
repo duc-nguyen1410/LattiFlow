@@ -108,6 +108,8 @@ Points to know:
   have Floquet multipliers |μ| ≈ 0.87–0.9, at both U = 0.1 and 0.05, above the
   physical ones, and Arnoldi finds them first. `ecs.density_fraction(fmap, x,
   st.modes)` tells them apart: about 0.5 for sound, near 0 for vortical modes.
+  A standing sound wave that shakes the wake can have a small value too; its
+  frequency gives it away ([ECS guide](../ecs-guide.md), section 4.6).
   Physical Floquet multipliers below the sound modes are not yet available.
 - **Travelling waves and symmetries.** Along a periodic axis with a uniform
   geometry, `ecs.newton(fmap, x0, T, search_shift=0, shift=a0)` solves

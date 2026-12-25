@@ -2164,15 +2164,19 @@ class RefinedKokkosSolver final : public RefinedSolver {
   }
 
   // The windows of all levels, at the start of one of level 0 with `left` steps to go in
-  // run(): 1, 2 or 4 flow steps, on a finer level at most twice as many as on the next
+  // run(): a power of two of flow steps, on a finer level at most twice as many as on the next
   // coarser one, within the limits
   //   m sum_a |rho u_a| <= 1/2 in every cell, 4 dim m D_L <= 1, m sigma <= 1/4,
   // and m fv_loss() <= 1 for the schemes other than Weno5. With limited face values, no window
-  // ends within one of the next coarser level (refined_weno.hpp).
+  // ends within one of the next coarser level (refined_weno.hpp): the finest level would hold the
+  // others at 2, 1, 1, .. steps. If all scalars are of this kind, level L can take 4 2^L steps.
   void fv_windows(int left) {
     fv_.new_window();
-    bool limited = false;
-    for (const ScalarInfo& s : scalars_) limited |= fv_limited(s.scheme);
+    bool limited = false, all = true;
+    for (const ScalarInfo& s : scalars_) {
+      limited |= fv_limited(s.scheme);
+      all &= !s.fv || fv_limited(s.scheme);
+    }
     for (int L = 0; L < num_levels(); ++L) {
       const double flux = fv_largest_flux(L);
       double worst = 2.0 * flux;
@@ -2186,7 +2190,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
       }
       const int most = L > 0 ? 2 * fv_.levels[L - 1].m : left;
       int& m = fv_.levels[L].m;
-      m = kFvMaxLevelWindow;
+      m = all ? kFvMaxLevelWindow << L : kFvMaxLevelWindow;
       while (m > 1 && (m > most || m * worst > 1.0)) m /= 2;
     }
     for (int L = num_levels() - 2; limited && L >= 0; --L)

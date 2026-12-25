@@ -54,7 +54,7 @@ These calls give the notice:
 | Call | Experimental feature |
 |---|---|
 | `Solver(..., smagorinsky=Cs)` or `RefinedSolver(..., smagorinsky=Cs)` with `Cs > 0` | Smagorinsky LES |
-| Corrected equilibrium of D3Q19 (`equilibrium="corrected"`) | uniform | C++, Python | `test_equilibrium.cpp`, `test_equilibrium.py`: moments of the equilibrium, no rolls from a pure streak | D3Q19 only. Not on a refined grid, not with MPI, two-phase flow or the adjoint. Validated on streaks about plane Couette flow and on its equilibrium EQ1 (BGK, TRT); with MRT a part of the error stays. |
+| `Solver(..., equilibrium="corrected")` | Corrected equilibrium of D3Q19 |
 | `add_geometry(mesh, spring=...)` of a 3D `Solver` or `RefinedSolver` | Spring-mounted body in 3D |
 | `add_scalar(..., expansion=...)` or `set_buoyancy` with a non-zero expansion on a 3D solver | Buoyant convection in 3D |
 | `RefinedSolver.add_geometry(mesh)` on a 3D solver | Immersed body on a refined grid in 3D |
@@ -160,15 +160,16 @@ The C++ interface gives no notice.
 
 | Feature | Solver | Interface | Backed by | Limits |
 |---|---|---|---|---|
-| Two-phase flow at rest or steady (phase field) | uniform | C++, Python (`Solver` in lattice units, `Simulation` in SI units) | `test_multiphase.py`, `test_units_two_phase.py` | Static drops and layered flow. Contact angle 90 degrees. Not with scalars, porous zones, pressure boundaries, bodies, LES or probes. |
+| Two-phase flow at rest or steady (phase field) | uniform | C++, Python (`Solver` in lattice units, `Simulation` in SI units) | `test_multiphase.py`, `test_units_two_phase.py` | Static drops and layered flow. Contact angle 90 degrees. Not with scalars, porous zones, pressure, outflow or zero-gradient boundaries, slip walls, velocity profiles, bodies (a staircase wall works), LES or probes. A velocity boundary of `Solver` lets in volume without its phase; `Simulation` refuses it. |
 
 ### Refined solver
 
 | Feature | Solver | Interface | Backed by | Limits |
 |---|---|---|---|---|
-| Block refinement, 2D flow | refined | C++, Python | `test_refined.cpp`, `test_refined.py`, `test_refined_api.py` | Static refinement. The refined solver has no phase field, adjoint or MPI; the [grid refinement guide](user-guide/grid-refinement.md) lists what is not yet on refined grids. |
+| Block refinement, 2D flow | refined | C++, Python | `test_refined.cpp`, `test_refined.py`, `test_refined_api.py` | The refined solver has no phase field, adjoint or MPI; the [grid refinement guide](user-guide/grid-refinement.md) lists what is not yet on refined grids. |
 | Block refinement, 3D flow | refined | C++, Python | `test_refined_3d.cpp`, `test_refined.py` | As in 2D. |
-| A refined grid from the inputs of a uniform one: `Simulation(..., refine=...)` in your own units, `Solver(..., refine=...)` in lattice units | refined | Python | `test_simulation_refined.py`: without boxes the uniform run (bit for bit), with boxes the same case on `RefinedSolver` with `build()` (bit for bit) | Resting bodies have interpolated walls; the surface must lie inside one level. Not yet: the calls that the [grid refinement guide](user-guide/grid-refinement.md) lists; they raise an error that says so. Static refinement, fixed after the first step. |
+| A refined grid from the inputs of a uniform one: `Simulation(..., refine=...)` in your own units, `Solver(..., refine=...)` in lattice units | refined | Python | `test_simulation_refined.py`: without boxes the uniform run (bit for bit), with boxes the same case on `RefinedSolver` with `build()` (bit for bit) | Resting bodies have interpolated walls; the surface must lie inside one level. Not yet: the calls that the [grid refinement guide](user-guide/grid-refinement.md) lists; they raise an error that says so. The blocks are fixed after the first step, unless they follow the flow (next row). |
+| Levels that follow the flow: `Simulation.follow`, `RefinedSolver.follow` | refined | C++, Python | `test_follow.py` (error against the finest level everywhere, body and wake, restart), `test_refined_rebuild.py`, `test_refined_rebuild_walls.py` (mass, momentum and force the same before and after a change of the blocks), `test_refined_layout.cpp` | 2D, velocity and pressure, BGK. Not with scalars, forces, moving bodies, porous zones, sponge layers, time averages or LES: an error says so. The blocks at a body and at an outlet other than `"pressure"` stay on the finest level. |
 | Scalars and buoyancy on refined grids | refined | C++, Python | `test_refined.cpp`, `test_refined_3d.cpp`, `test_refined.py` | Buoyancy is validated in 2D only. |
 | Immersed boundary on refined grids, 2D | refined | C++, Python | `test_refined_ibm.cpp`, `test_refined_ibm.py` | Checked against the uniform solver. Prescribed motion or a spring mount. One level per body. |
 
@@ -245,6 +246,8 @@ and by dot-product tests ([decision 18](decisions.md)).
 | Feature | Solver | Interface | Backed by | What is missing |
 |---|---|---|---|---|
 | Smagorinsky LES | uniform, refined, MPI | C++, Python | `test_collision.cpp`, `test_collision.py`: stability and added viscosity only | No comparison with a turbulent reference flow. No wall damping. Not tested with MPI. |
+| Corrected equilibrium of D3Q19 (`equilibrium="corrected"`) | uniform | C++, Python | `test_equilibrium.cpp`, `test_equilibrium.py`: moments of the equilibrium, no rolls from a pure streak | D3Q19 only. Not on a refined grid, not with MPI, two-phase flow or the adjoint. Validated on streaks about plane Couette flow and on its equilibrium EQ1 (BGK, TRT); with MRT a part of the error stays. |
+| Reference state for `lattiflow.ecs` (`set_reference_state`) | uniform | Python (`Simulation`) | `test_reference_state.py`: the state 0 stays 0, results of the total flow unchanged, an error for a state that is not steady | Not on a refined grid, not with a finite-volume scalar. Used for the equilibria of plane Couette flow. |
 | Spring-mounted body, 3D | uniform, refined | C++, Python | `test_refined_ibm.cpp`: a sphere on level 1 against the uniform grid | No 3D validation. |
 | Buoyant convection, 3D | uniform, refined | C++, Python | no test; example `examples/convection3d.py` | No 3D reference value. |
 | Two-phase flow with a moving interface, density ratio 10 | uniform | C++, Python | short runs of the examples in `test_examples.py`; scripts `examples/rayleigh_taylor.py`, `examples/rising_bubble.py` | The benchmark is reproduced by a script, not by a test: rise velocity, circularity and centre of mass to 0.6 % with the default grid ([example page](examples/rising_bubble.md)). |
@@ -265,7 +268,7 @@ and by dot-product tests ([decision 18](decisions.md)).
 | Under MPI: bodies, phase field, HRR, convective outflow, derived fields, reductions, time averages, device arrays | One device, or the features of the MPI guide, section 5.1. |
 | HRR collision together with LES | BGK, TRT or MRT. |
 | MRT collision on D3Q27 | D3Q19, or TRT. |
-| Refinement that changes during a run | Static refinement, set in `build`. |
+| Refinement that follows the flow in 3D, or with scalars, forces or moving bodies | Boxes that stay during the run (`refine=`). In 2D, for velocity and pressure: `follow`. |
 | Free rotation of a body | Prescribed rotation. |
 | Phase field on the refined solver; contact angles other than 90 degrees | The uniform solver. |
 | On the refined solver: `device=True`, `method="moments"`, averages of a derived field | The default method, NumPy results. |

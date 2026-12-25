@@ -60,7 +60,7 @@ GPU too). Times below are on an RTX 2000 Ada shared with other jobs.
 | [`onset_rbc.py`](ecs/onset_rbc.py) | Rayleigh–Bénard onset: Arnoldi against linear theory and against time stepping; choice of T; odd–even modes (Fig. 3) | 20 s |
 | [`rbc_theory.py`](ecs/rbc_theory.py) | linear theory of the onset (Chebyshev), the reference of `onset_rbc.py` | 17 s |
 | [`hopf_cylinder.py`](ecs/hopf_cylinder.py) | cylinder wake: continuation in Re with stability, the Hopf bifurcation, aliasing, time stepping (Fig. 4) | 13 min |
-| [`cylinder_branches.py`](ecs/cylinder_branches.py) | cylinder wake: steady branch with Arnoldi and shedding-orbit branch in Re, Hopf point, against nekecs (Fig. 5) | `--quick` 10 min; $D = 20$ on a data-centre GPU: 28 min (steady) + 59 min (orbits) |
+| [`cylinder_branches.py`](ecs/cylinder_branches.py) | cylinder wake: steady branch with Arnoldi and shedding-orbit branch in Re, Hopf point, against nekecs (Fig. 5), also on a refined grid | `--quick` 10 min; $D = 20$ on a data-centre GPU: 28 min (steady) + 59 min (orbits) |
 | [`continuation_rbc.py`](ecs/continuation_rbc.py) | the roll branch followed down to the onset with the mirror symmetry imposed (Fig. 6) | 50 s |
 | [`symmetry_rbc.py`](ecs/symmetry_rbc.py) | reflections and shifts: commutation, symmetric subspaces, the neutral shift mode | 30 s |
 | [`rbc_box.py`](ecs/rbc_box.py) | the Rayleigh–Bénard box shared by the scripts | – |
@@ -865,6 +865,23 @@ kinetic energy), $O(\mathrm{Ma}^2)$ for a vortical one. For the cylinder
 shedding orbit the sound modes have multipliers $|\mu| \approx 0.87$–0.9,
 above the physical ones ([points to know](workflows/ecs-usage.md)).
 
+A small density share does not prove that a mode is vortical: a standing sound
+wave of the box that shakes the wake has most of its norm in the wake. The
+frequency gives it away. A box of length $L_x$ and height $L_y$ with a stream
+$U$ along $x$, closed for sound where the velocity is given (inlet and sides)
+and open where the pressure is given (outlet), has the standing waves
+
+$$
+\omega_{jn} = c_s \sqrt{\Bigl((1 - M^2)\,\frac{(2n+1)\,\pi}{2 L_x}\Bigr)^2
++ (1 - M^2)\Bigl(\frac{j \pi}{L_y}\Bigr)^2}, \qquad M = U / c_s ,
+$$
+
+antisymmetric in $y$ for odd $j$. For the cylinder wake of §4.8 on the
+uniform grid ($L_x = 59\,D$, $L_y = 49\,D$, $M = 0.17$) this gives 0.394, 0.577
+and 0.830 U/D for $j = 1$. Arnoldi finds 0.396, 0.577 and 0.827 at Re 40, with
+decay rates of 0.017 to 0.021 U/D and density shares of only 0.02, 0.01 and
+0.10.
+
 ### 4.7 Validation
 
 **Onset of Rayleigh–Bénard convection.**
@@ -1014,10 +1031,13 @@ against the experimental fit of Williamson (1988). $D = 20$.*
   secant through the last two.
 - *Eigenvalues.* Arnoldi (`n=100`, `nconv=4`, 16 modes, odd–even modes
   dropped) at every point, from Re 100 down. Each point is warm-started from
-  the mode of the point above. The script keeps the leading mode with
-  density share below 0.1 (§4.6) and Ritz residual below $10^{-3}$. Where
-  there is none, it runs Arnoldi again on the modes antisymmetric in $y$
-  (`symmetry=-R`, §6), as the shedding mode is.
+  the mode of the point above. Of the modes with density share below 0.1
+  (§4.6) and Ritz residual below $10^{-3}$ the script keeps the one that
+  continues the mode of the point above: the one with the largest overlap,
+  which must be above 0.8. Neighbouring points have 0.97 or more; the sound
+  waves of §4.6, which decay more slowly than the shedding mode below Re 44,
+  have 0.1 to 0.5. Where there is no such mode, it runs Arnoldi again on the
+  modes antisymmetric in $y$ (`symmetry=-R`, §6), as the shedding mode is.
 - *Hopf point.* Re_c and St_c come from a linear interpolation of the zero
   of Re λ, as in nekecs.
 - *Shedding orbit.* At Re 48 the script time-steps the steady wake plus its
@@ -1048,8 +1068,8 @@ against the experimental fit of Williamson (1988). $D = 20$.*
   (Re 40 to 100), with Ritz residuals from $4\cdot10^{-6}$ (Re 40) down to
   below $10^{-10}$ (Re ≥ 62).
 - *Re 40.* Here the full-space Arnoldi found no converged vortical mode.
-  The antisymmetric subspace gave $-0.02651 \pm 0.73058i$, with 14 sound
-  modes ranked above it.
+  The antisymmetric subspace gave $-0.02651 \pm 0.73058i$, with 14 modes
+  ranked above it, the standing sound waves of §4.6.
 - *Re 36: dropped.* No converged vortical mode was found in either space
   within 100 Arnoldi steps.
 - *Hopf point.* Re λ changes sign between Re 44 ($-0.00770$) and Re 46
@@ -1073,6 +1093,101 @@ against the experimental fit of Williamson (1988). $D = 20$.*
   (1.000003). The other Ritz values were sound modes (density share about
   0.47), with Ritz residuals of 0.1 to 0.2.
 
+**On a refined grid.** With `--refine 1 --outlet pressure_extrapolated` the
+script follows both branches on two levels: 20 cells across the diameter in
+the box of §4.7 around the cylinder and the wake, 10 cells elsewhere. The
+state has 3.17 million values instead of 10.40 million. The outlet is another
+one, because `pressure` can become unstable at a relaxation time close to
+1/2, and level 0 comes closer to it than the uniform grid. The domain is
+rounded up to whole blocks: 59.2 × 49.6 D instead of 59 × 49 D.
+
+![Cylinder wake on the uniform grid and on two levels: growth rate and Strouhal numbers, and their differences from nekecs](ecs/cylinder_branches_refined.png)
+
+*Figure 5b. Top: growth rate and Strouhal numbers of nekecs (lines), of the
+uniform grid (filled symbols) and of two levels (open symbols). Bottom: the
+differences from nekecs. Its own points along both branches are joined by a
+cubic spline.*
+
+| | Uniform | Two levels | nekecs |
+|---|---|---|---|
+| Re_c | 45.74 (−0.31) | 45.87 (−0.18) | 46.05 |
+| St_c | 0.1182 (−0.8 %) | 0.1186 (−0.4 %) | 0.1191 |
+| Growth rate at Re 100 (U/D) | 0.12425 (−2.2 %) | 0.12426 (−2.2 %) | 0.127049 |
+| Frequency at Re 100 (U/D) | 0.73111 (−1.3 %) | 0.73111 (−1.3 %) | 0.740684 |
+| Period at Re 100 (D/U) | 5.9995 (+0.26 %), `examples/ecs_cylinder_orbit.py` | 5.9992 (+0.25 %) | 5.98417 |
+
+At every point, with the difference from nekecs in brackets (growth rate and
+frequency in U/D, period in D/U):
+
+| Re | Growth rate, nekecs | uniform | two levels | Frequency, nekecs | uniform | two levels |
+|---|---|---|---|---|---|---|
+| 40 | −0.0281 | −0.0265 (+0.0016) | −0.0324 (−0.0042) | 0.7367 | 0.7306 (−0.8 %) | 0.7471 (+1.4 %) |
+| 44 | −0.0090 | −0.0077 (+0.0013) | −0.0095 (−0.0005) | 0.7449 | 0.7396 (−0.7 %) | 0.7441 (−0.1 %) |
+| 46 | −0.0002 | 0.0012 (+0.0014) | 0.0006 (+0.0009) | 0.7482 | 0.7430 (−0.7 %) | 0.7456 (−0.4 %) |
+| 48 | 0.0081 | 0.0095 (+0.0014) | 0.0095 (+0.0014) | 0.7511 | 0.7457 (−0.7 %) | 0.7473 (−0.5 %) |
+| 50 | 0.0161 | 0.0174 (+0.0013) | 0.0176 (+0.0015) | 0.7536 | 0.7479 (−0.8 %) | 0.7489 (−0.6 %) |
+| 54 | 0.0308 | 0.0318 (+0.0010) | 0.0320 (+0.0013) | 0.7574 | 0.7512 (−0.8 %) | 0.7516 (−0.8 %) |
+| 58 | 0.0440 | 0.0447 (+0.0006) | 0.0448 (+0.0008) | 0.7600 | 0.7533 (−0.9 %) | 0.7535 (−0.9 %) |
+| 62 | 0.0560 | 0.0562 (+0.0003) | 0.0564 (+0.0004) | 0.7614 | 0.7543 (−0.9 %) | 0.7544 (−0.9 %) |
+| 66 | 0.0668 | 0.0667 (−0.0001) | 0.0668 (−0.0001) | 0.7619 | 0.7545 (−1.0 %) | 0.7545 (−1.0 %) |
+| 70 | 0.0766 | 0.0761 (−0.0005) | 0.0762 (−0.0005) | 0.7616 | 0.7538 (−1.0 %) | 0.7538 (−1.0 %) |
+| 75 | 0.0877 | 0.0867 (−0.0010) | 0.0867 (−0.0009) | 0.7602 | 0.7520 (−1.1 %) | 0.7520 (−1.1 %) |
+| 80 | 0.0975 | 0.0960 (−0.0014) | 0.0961 (−0.0014) | 0.7578 | 0.7492 (−1.1 %) | 0.7492 (−1.1 %) |
+| 85 | 0.1062 | 0.1044 (−0.0018) | 0.1044 (−0.0018) | 0.7545 | 0.7457 (−1.2 %) | 0.7457 (−1.2 %) |
+| 90 | 0.1139 | 0.1117 (−0.0022) | 0.1118 (−0.0022) | 0.7505 | 0.7414 (−1.2 %) | 0.7414 (−1.2 %) |
+| 95 | 0.1209 | 0.1183 (−0.0025) | 0.1184 (−0.0025) | 0.7459 | 0.7365 (−1.3 %) | 0.7365 (−1.3 %) |
+| 100 | 0.1271 | 0.1242 (−0.0028) | 0.1243 (−0.0028) | 0.7407 | 0.7311 (−1.3 %) | 0.7311 (−1.3 %) |
+
+| Re | Period, nekecs | uniform | two levels | Two levels against uniform |
+|---|---|---|---|---|
+| 48 | 8.148 | 8.1461 (−0.03 %) | 8.1267 (−0.26 %) | −0.24 % |
+| 50 | 7.938 | 7.9398 (+0.02 %) | 7.9095 (−0.36 %) | −0.38 % |
+| 53 | 7.680 | 7.6845 (+0.05 %) | 7.6969 (+0.21 %) | +0.16 % |
+| 56 | 7.471 | 7.4852 (+0.20 %) | 7.4912 (+0.28 %) | +0.08 % |
+| 60 | 7.232 | 7.2444 (+0.17 %) | 7.2388 (+0.10 %) | −0.08 % |
+| 65 | 6.982 | 6.9964 (+0.20 %) | 6.9971 (+0.21 %) | +0.01 % |
+| 70 | 6.773 | 6.7870 (+0.21 %) | 6.7861 (+0.19 %) | −0.01 % |
+| 75 | 6.595 | 6.6090 (+0.22 %) | 6.6082 (+0.20 %) | −0.01 % |
+| 80 | 6.440 | 6.4547 (+0.22 %) | 6.4536 (+0.21 %) | −0.02 % |
+| 85 | 6.305 | 6.3197 (+0.23 %) | 6.3169 (+0.18 %) | −0.04 % |
+| 90 | 6.186 | 6.2001 (+0.23 %) | 6.1974 (+0.19 %) | −0.04 % |
+| 95 | 6.080 | 6.0945 (+0.24 %) | 6.0948 (+0.25 %) | +0.00 % |
+| 100 | 5.984 | – | 5.9992 (+0.25 %) | – |
+
+- *From Re 58 on* the two grids agree to 0.0002 in the growth rate and 0.03 %
+  in the frequency, and from Re 60 on to 0.08 % in the period. They have the
+  same difference from nekecs, so it does not come from the refinement.
+- *Below, they differ because of the outlet,* not because of the grid. On the
+  same two levels with the outlet `pressure` of the uniform run the
+  eigenvalues differ from the uniform grid by less than 0.0001 $U/D$, the
+  periods by less than 0.01 %, and Re_c is 45.73:
+
+  | Re | Eigenvalue, uniform | two levels, same outlet | Re | Period, uniform | two levels, same outlet |
+  |---|---|---|---|---|---|
+  | 40 | $-0.02651 \pm 0.73057i$ | $-0.02646 \pm 0.73065i$ | 48 | 8.1461 | 8.1458 |
+  | 44 | $-0.00770 \pm 0.73965i$ | $-0.00767 \pm 0.73968i$ | 50 | 7.9398 | 7.9392 |
+  | 46 | $+0.00115 \pm 0.74296i$ | $+0.00118 \pm 0.74298i$ | 53 | 7.6845 | 7.6844 |
+  | 48 | $+0.00950 \pm 0.74567i$ | $+0.00953 \pm 0.74569i$ | 56 | 7.4852 | 7.4846 |
+
+  So the value 45.87, closer to nekecs, is not a gain in accuracy.
+- *The likely reason is sound.* The wake drives the standing sound waves of
+  the box. Between Re 50 and 56 the shedding frequency $2\pi/T$ passes the one
+  at 0.82 to 0.83 $U/D$ (§4.6). The sound, measured as the pressure at the
+  corner of the inlet relative to the velocity in the wake, is strongest at
+  Re 53 with both outlets, and from Re 48 to 56 it is 3 to 6 times as strong
+  with `pressure_extrapolated` as with `pressure`. With the first one the
+  difference from nekecs also changes its sign there. This is not a proof: runs
+  with an absorbing layer or at a lower $U$ were not made.
+- *Convergence.* All 13 orbits took 2 Newton iterations, and
+  $\lVert F^{2T}(x) - x\rVert/\lVert x\rVert \le 1.5\cdot10^{-9}$. At Re 36
+  no shedding mode converged, as on the uniform grid. With $T = 3\,D/U$ the
+  eigenvalue at Re 100 is the same to 6 digits.
+- *Floquet multipliers at Re 100* (`examples/ecs_cylinder_orbit.py --refine 1
+  --outlet pressure_extrapolated`, 100 Arnoldi steps): 0.99999 for the shift
+  along the orbit, then pairs of sound modes with $|\mu|$ = 0.955 and 0.952
+  (Ritz residuals 0.003 and 0.0008). The ones below are not converged, and the
+  physical ones were not reached (§10).
+
 **Run.**
 
 ```bash
@@ -1080,10 +1195,13 @@ python docs/ecs/cylinder_branches.py --quick          # D = 8, 6 + 3 points, 10 
 python docs/ecs/cylinder_branches.py --branch eq      # steady branch, D = 20 (GPU, CuPy)
 python docs/ecs/cylinder_branches.py --branch po      # orbit branch, D = 20 (GPU, CuPy)
 python docs/ecs/cylinder_branches.py --plot           # redraw Figure 5 from the CSVs
+python docs/ecs/cylinder_branches.py --refine 1 --outlet pressure_extrapolated    # both branches on two levels
+python docs/ecs/cylinder_branches.py --plot --refine 1                            # redraw Figure 5b from the CSVs
 ```
 
-The saved points go to `runs/ecs_branches/D20` (`--runs` changes it). The
-CSVs and the JSON summary are copied next to the script.
+The saved points go to `runs/ecs_branches/D20`, on two levels to
+`runs/ecs_branches/D20_refine1_extrapolated` (`--runs` changes it). The CSVs
+and the JSON summary of these two runs are copied next to the script.
 
 **Cost.** The runs used CuPy, so the Krylov vectors stayed on the GPU.
 
@@ -1092,6 +1210,16 @@ CSVs and the JSON summary are copied next to the script.
   takes about 45 s of Newton and 35 s of Arnoldi.
 - *Orbit branch:* 59 min for 12 orbits on an NVIDIA L40. About 5 min per
   orbit; 6.6 min for the first, including the saturation.
+- *Two levels, orbits:* 3 to 9 min per orbit on the workstation GPU, shared
+  with other jobs, after 21 min of time stepping from the steady wake to
+  saturated shedding at Re 48. These runs used two settings that the script
+  does not have: at each Re the shedding was stepped until it was periodic (36
+  to 206 $D/U$ instead of 3 periods), and the linear solves stopped at a
+  relative residual of $10^{-3}$ (`gmres_rel_tol`, §3.3). Each orbit then took
+  2 Newton iterations with up to 46 Krylov vectors. The converged orbit does
+  not depend on them. The script's own settings give the same period at Re 50
+  to $3\cdot10^{-10}$, with 4 iterations of 60 vectors in 14 min, and at
+  Re 100 `examples/ecs_cylinder_orbit.py` gives the same 9 digits.
 
 ---
 
@@ -1442,6 +1570,8 @@ its mass also drifted, by −0.47.)
 | Shedding orbit Re 100 vs nekecs | `examples/ecs_cylinder_orbit.py --diameter 20` | period 5.9995 vs 5.9842 D/U |
 | Hopf point, cylinder ($D = 20$) | `cylinder_branches.py` | Re_c = 45.74, St_c = 0.1182 vs nekecs 46.05, 0.1191 (−0.7 %, −0.8 %) |
 | Shedding-orbit branch Re 48–95 | `cylinder_branches.py` | 12 orbits, St 1.4–1.7 % above Williamson's fit |
+| Both branches on two levels vs uniform (§4.8) | `cylinder_branches.py --refine 1` | with the same outlet: λ at Re 40 to 48 equal to 0.0001 U/D, periods at Re 48 to 56 to 0.01 % |
+| Both branches on two levels vs nekecs, outlet `pressure_extrapolated` | same | Re_c = 45.87 vs 46.05; periods at Re 48 to 100 within 0.36 % |
 | Floquet multipliers of that orbit | same | **open**: not yet matching nekecs (§10) |
 
 The unit tests in `python/tests/test_ecs.py` cover GMRES and the hookstep on
