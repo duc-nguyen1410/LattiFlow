@@ -1,23 +1,18 @@
 <svg width="300" height="158" viewBox="0 0 300 158" role="img" aria-label="Drag of the body against the step of the optimization: from 100 to 56 percent of the drag of a circle of the same area.">
 <path class="lf-dash" d="M9.0 30.0L291.0 30.0"/>
-<path class="lf-curve" d="M9.0 30.0L25.6 81.7L42.2 85.7L58.8 98.3L75.4 101.4L91.9 104.9L108.5 106.2L125.1 107.0L141.7 107.6L158.3 107.7L174.9 107.9L191.5 108.1L208.1 108.2L224.6 108.2L241.2 108.3L257.8 108.3L274.4 108.4L291.0 108.4"/>
+<path class="lf-curve" d="M9.0 30.0L32.5 99.0L56.0 103.4L79.5 107.6L103.0 108.2L126.5 108.3L150.0 108.4L173.5 108.4L197.0 108.4L220.5 108.4L244.0 108.4L267.5 108.4L291.0 108.4"/>
 <circle class="lf-point" r="2.4" cx="9.0" cy="30.0"/>
-<circle class="lf-point" r="2.4" cx="25.6" cy="81.7"/>
-<circle class="lf-point" r="2.4" cx="42.2" cy="85.7"/>
-<circle class="lf-point" r="2.4" cx="58.8" cy="98.3"/>
-<circle class="lf-point" r="2.4" cx="75.4" cy="101.4"/>
-<circle class="lf-point" r="2.4" cx="91.9" cy="104.9"/>
-<circle class="lf-point" r="2.4" cx="108.5" cy="106.2"/>
-<circle class="lf-point" r="2.4" cx="125.1" cy="107.0"/>
-<circle class="lf-point" r="2.4" cx="141.7" cy="107.6"/>
-<circle class="lf-point" r="2.4" cx="158.3" cy="107.7"/>
-<circle class="lf-point" r="2.4" cx="174.9" cy="107.9"/>
-<circle class="lf-point" r="2.4" cx="191.5" cy="108.1"/>
-<circle class="lf-point" r="2.4" cx="208.1" cy="108.2"/>
-<circle class="lf-point" r="2.4" cx="224.6" cy="108.2"/>
-<circle class="lf-point" r="2.4" cx="241.2" cy="108.3"/>
-<circle class="lf-point" r="2.4" cx="257.8" cy="108.3"/>
-<circle class="lf-point" r="2.4" cx="274.4" cy="108.4"/>
+<circle class="lf-point" r="2.4" cx="32.5" cy="99.0"/>
+<circle class="lf-point" r="2.4" cx="56.0" cy="103.4"/>
+<circle class="lf-point" r="2.4" cx="79.5" cy="107.6"/>
+<circle class="lf-point" r="2.4" cx="103.0" cy="108.2"/>
+<circle class="lf-point" r="2.4" cx="126.5" cy="108.3"/>
+<circle class="lf-point" r="2.4" cx="150.0" cy="108.4"/>
+<circle class="lf-point" r="2.4" cx="173.5" cy="108.4"/>
+<circle class="lf-point" r="2.4" cx="197.0" cy="108.4"/>
+<circle class="lf-point" r="2.4" cx="220.5" cy="108.4"/>
+<circle class="lf-point" r="2.4" cx="244.0" cy="108.4"/>
+<circle class="lf-point" r="2.4" cx="267.5" cy="108.4"/>
 <circle class="lf-point" r="2.4" cx="291.0" cy="108.4"/>
 <text x="291" y="45" text-anchor="end">circle of the same area</text>
 <text x="291" y="14" text-anchor="end">drag</text>

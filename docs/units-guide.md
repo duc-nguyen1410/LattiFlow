@@ -137,6 +137,7 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `add_scalar(diffusivity, name="T")`, then `sim["T"]`; `sim["u"]`, `sim["p"]`, `sim["rho"]` for velocity, pressure, density | the scalar's unit; m/s, Pa, kg/m³ | `scalar`, `velocity`, `density` |
 | `add_scalar(diffusivity, initial, expansion, reference)` | m²/s, the scalar's unit, 1 over that unit | `add_scalar` |
 | `add_scalar(diffusivity, buoyancy=...)` | m/s² per unit of the scalar: the vector in front of the scalar in the momentum equation | `add_scalar` and `gravity` |
+| `add_scalar(diffusivity, scheme="weno5", bounds=(lower, upper))`: limits for the values | the scalar's unit | `add_scalar` |
 | `set_gravity(gravity)` | m/s² | `gravity` |
 | `add_phase_field(density, surface_tension, viscosity, width, mobility)`: two fluids that do not mix | kg/m³ and m²/s (light fluid, heavy fluid), N/m, m, m²/s | `add_phase_field` |
 | `set_phase(distance=...)` or `(phi=...)`, both with `pressure=` | m (positive in the heavy fluid), no unit, Pa: functions of position or arrays | `set_phase` |
@@ -156,9 +157,10 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `coordinates()` | m | |
 | `velocity()`, `pressure()`, `density()` | m/s, Pa, kg/m³ | `velocity`, `density` |
 | `force(id)` | N (3D), N/m (2D) | `boundary_force` |
+| `follow(vorticity, max_level, every)` | no unit, no unit, s | `follow`, with `refine=` in 2D: the finer levels follow the flow ([refined grids](#refined-grids)) |
 | `tau(level)`, `cell_size(level)`, `levels`, `blocks`, `level_map()` | no unit, m | the grid: one level and no blocks unless `refine=` is given; `level_map()` is the level that covers each cell of the field arrays |
 
-All of these, except `stress=` and the Stokes drift, work on a refined grid (`refine=`) too ([refined grids](#refined-grids)).
+All of these, except `stress=`, the Stokes drift and the two fluids (`add_phase_field`, `set_phase`, `phase`), work on a refined grid (`refine=`) too ([refined grids](#refined-grids)).
 
 **Boundaries.** An axis is periodic unless `periodic` says otherwise. The two
 faces of a non-periodic axis are resting walls until `set_boundary` changes
@@ -539,6 +541,8 @@ lower plate to the upper one by q × gap / κ.
   "auto"]` gives scalar 0 a flux and leaves scalar 1 with the default rule.
   `"robin"` without `scalar_transfer` is an error; a coefficient of 0 is an
   insulated face.
+- Both rules work for finite-volume scalars too, with the same values and
+  signs: only `add_scalar(..., scheme="fv")` or `"weno5"` changes in the script.
 
 The method, the boundary rules and their accuracy are in
 [scalars and buoyancy](user-guide/scalars.md).
@@ -664,6 +668,13 @@ print(f"largest speed {np.abs(sim.velocity()).max():.4f} m/s")
 largest speed 0.0978 m/s
 ```
 
+With such a force, or with buoyancy, a steady or slowly changing flow depends a
+little on the time step when τ is above about 1. Two options of `Simulation`
+remove this: `collision="trt", forcing="first_order"`
+([methods, section 5.1](methods.md#51-steady-flow-and-the-time-step-forcingfirst_order)).
+Leave `forcing` as it is where the force speeds the flow up and slows it down
+quickly.
+
 `set_sponge(rate, velocity, scalars)` pulls the flow and the chosen scalars
 towards targets where `rate` (1/s, an array of shape `sim.shape`) is positive; a difference to the target decays as
 `exp(-rate t)`. This is not the `rate` of a source, which adds a fixed amount
@@ -773,6 +784,22 @@ on a uniform grid; the body must lie inside one level. The complete script, what
 shows, and the table of what works are in the
 [grid refinement guide](user-guide/grid-refinement.md).
 
+In 2D the finer levels can also follow the flow. Give `refine=[]`, or the boxes
+that shall stay refined, and call `follow` once before the first run:
+
+```python
+sim.follow(vorticity=0.1, max_level=2)    # finer where the velocity changes by more than 0.1 ref_velocity across a cell
+```
+
+| Argument of `follow` | Unit | Meaning |
+|---|---|---|
+| `vorticity` | none | the largest change of the velocity across one cell, as a part of `ref_velocity`; a smaller value refines more |
+| `max_level` | none | the finest level that may be used |
+| `every` | s | time from one look at the flow to the next; default: the time in which `ref_velocity` crosses two cells of the coarsest level |
+
+When it saves time, and what it does not work with yet, is in
+[levels that follow the flow](user-guide/grid-refinement.md#levels-that-follow-the-flow).
+
 ### Equations in your own units
 
 The numbers do not have to be in SI units. They only have to belong to one
@@ -858,6 +885,7 @@ The front end checks its choice when it is built, and `Units` does the same:
 | lattice velocity above 0.1 | warning (`UnitsWarning`) | lower `lattice_velocity`; the compressibility error grows like its square |
 | τ below 0.51 | warning | more `cells` or a higher `lattice_velocity`; or `collision="trt"`, `"hrr"`, or `smagorinsky=0.17` ([collision guide](collision-guide.md)) |
 | τ above 2 | warning | lower `lattice_velocity` or fewer `cells` |
+| τ above 1 in a steady or slow flow with buoyancy or a force per cell | note of [`lattiflow.check`](user-guide/preflight.md), if it matters in the current flow | `collision="trt", forcing="first_order"`, or a lower `lattice_velocity` |
 | refined grid: τ above 2 on the finest level | warning that names the finest and the coarsest value | lower `lattice_velocity`, fewer `cells` or fewer levels; or `collision="trt"` |
 
 On a refined grid the checks above apply to the coarsest level, which has

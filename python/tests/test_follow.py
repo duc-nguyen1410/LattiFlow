@@ -3,6 +3,7 @@ import numpy as np
 import pytest
 
 import lattiflow as lf
+from lattiflow import runner
 
 DEVICES = ["cpu"] + (["gpu"] if lf.gpu_available() else [])
 NX, NY = 96, 64
@@ -227,6 +228,39 @@ def test_restart_from_a_file(tmp_path):
     assert np.array_equal(a.populations(), b.populations())
     with pytest.raises(RuntimeError, match="follow the flow"):
         solver(follow=None).load_checkpoint(tmp_path / "flow")
+
+
+def test_output_during_a_run(tmp_path):
+    """Snapshots of the run manager while the blocks change: arrays on one grid, a VTK file per level."""
+    s, blocks = solver(), []
+    run = runner.Runner(s, stop_step=480)
+    run.add_callback(lambda r: blocks.append(s.blocks), runner.EverySteps(160))
+    run.add_output(runner.NpzSeries(tmp_path / "flow"), runner.EverySteps(160))
+    run.add_output(lf.VtkSeries(tmp_path / "flow"), runner.EverySteps(160))
+    run.run()
+    assert blocks[0] != blocks[1] != blocks[2]
+    data = runner.load_npz(tmp_path / "flow")
+    assert data["velocity"].shape == (3, 2, 4 * NX, 4 * NY) and data["x"].shape == (4 * NX,)
+    assert np.array_equal(data["velocity"][-1], s.velocity())
+    for step, now in zip((160, 320, 480), blocks):
+        assert len(list(tmp_path.glob(f"flow_*{step}/*.vti"))) == len({level for level, _, _ in now})
+
+
+def test_hdf5_while_the_levels_come_and_go(tmp_path):
+    """The snapshots of one file lie on one grid, also those without blocks on the finest level."""
+    pytest.importorskip("h5py")
+    s = solver()
+    series = runner.H5Series(tmp_path / "flow")
+    present = []
+    for steps, velocity in ((40, vortex), (60, lambda x, y: (U + 0 * x, 0 * x)), (80, vortex)):
+        s.set_fields(1.0, velocity)  # from step 0 again
+        s.run(steps)
+        series.write(s)
+        present.append(s.level_map().max())
+    assert present == [2, 0, 2]
+    data = runner.load_h5(series.path)
+    assert data["velocity"].shape == (3, 2, 4 * NX, 4 * NY)
+    assert np.array_equal(data["velocity"][-1], s.velocity())
 
 
 @pytest.mark.parametrize("device", DEVICES)

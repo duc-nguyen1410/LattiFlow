@@ -58,7 +58,7 @@ there is one.
 | [`porous_channel.py`](scalar_porous/porous_channel.py) | Brinkman channel, Darcy and Forchheimer (Fig. 4) | 18 s |
 | [`checkerboard.py`](scalar_porous/checkerboard.py) | decay of a grid-scale pattern against τ_s (§7) | 1 s |
 | [`units.py`](scalar_porous/units.py) | lattice parameters from Ra, Pr and H (§4.3) | instant |
-| [`which_scheme.py`](scalar_porous/which_scheme.py) | the three schemes at six diffusivities against an exact solution (§2.8) | about a minute |
+| [`which_scheme.py`](scalar_porous/which_scheme.py) | the schemes at six diffusivities against an exact solution (§2.8) | 45 s |
 | `example_*.py`, [`scalar_porous_example.cpp`](scalar_porous/scalar_porous_example.cpp) | the usage examples of §6 | seconds |
 
 Each validation script writes a CSV file and a PNG next to itself;
@@ -329,7 +329,23 @@ S = sim.add_scalar(D_S, expansion=-1.0, scheme="weno5")   # or "fv"
 | `scheme=` | Values at the cell faces | What it does |
 | --- | --- | --- |
 | `"weno5"` | WENO-Z, fifth order | keeps fronts and small waves best, with small over- and undershoots |
-| `"fv"` | MUSCL with the limiter of van Albada, second order | keeps the bounds: a scalar that starts in $[0, 1]$ stays there. It blurs a front more than `"weno5"` and flattens narrow maxima and minima |
+| `"weno5"` with `bounds=(0, 1)` | WENO-Z, held between the limits that you give | the same, and no value outside the limits |
+| `"fv"` | MUSCL with the limiter of van Albada, second order | keeps the bounds by itself: a scalar that starts in $[0, 1]$ stays there. It blurs a front more than `"weno5"` and flattens narrow maxima and minima |
+
+**Limits for the values.** `bounds=(lower, upper)` holds a finite-volume scalar between two limits, in the unit of
+the scalar; `None` on one side means no limit there:
+
+```python
+S = sim.add_scalar(D_S, expansion=-1.0, scheme="weno5", bounds=(0, 1))
+C = sim.add_scalar(D_C, scheme="weno5", bounds=(0, None))        # a concentration: never below 0
+```
+
+The flow and the diffusion then take no value out of the limits, on regular and refined grids. The total is kept, and
+where the scalar is smooth it is as accurate as without limits, also at a maximum that touches one. The scalar is
+moved and never cut off: values that start outside, or that a wall, an inlet, a source or a background gradient puts
+there, stay until the flow mixes them. So choose limits that hold for the initial values, the walls and the inlets,
+and none for a scalar that a source must take out of them. How it works:
+[algorithms/weno_scalar.md](algorithms/weno_scalar.md#bounds-for-the-other-schemes).
 
 `lf.FiniteVolume` chooses others, for example
 `scheme=lf.FiniteVolume(advection=lf.UpwindBiased(order=3))`;
@@ -371,24 +387,26 @@ $|\mathbf u|\Delta x / D$ of the fastest flow, and how many cells the thinnest f
 | --- | --- | --- |
 | `"lattice"`, the default | the cell Peclet number stays below about 20 and fronts are at least 5 cells wide | error 0.3 to 1.3 %, undershoot up to 0.0005 of the jump; costs least |
 | `"weno5"` | the cell Peclet number is larger: salt beside heat, dye | the smallest error at every diffusivity, 0.03 to 1.4 %; a wave of 13 cells or more loses less than 1 % per wavelength travelled |
-| `"fv"` | the same, and a value outside the bounds does harm, such as a negative concentration | no value outside; errors as large as those of `"lattice"`; the same loss of a wave only from about 50 cells on |
+| `"weno5"` with `bounds=(lower, upper)` | the same, and a value outside the limits does harm, such as a negative concentration | the errors and losses of `"weno5"` to every printed digit, and no value outside beyond round-off |
+| `"fv"` | bounds without giving limits, and accuracy matters less | no value outside; errors as large as those of `"lattice"`; the same loss of a wave only from about 50 cells on |
 
 [`which_scheme.py`](scalar_porous/which_scheme.py) carries the same blob twice around the box with
 six diffusivities and compares it with the exact solution, which stays between 0 and 1. The error is the root mean
-square of the difference over that of the exact solution; `lowest` is the smallest value:
+square of the difference over that of the exact solution; `lowest` is the smallest value, and `bounds` is `"weno5"` with
+`bounds=(0, 1)`:
 
 ```bash
-python docs/scalar_porous/which_scheme.py        # about a minute on the CPU
+python docs/scalar_porous/which_scheme.py        # about 45 s on 8 CPU threads
 ```
 
 ```text
-cell Peclet        D | lattice: error  lowest |   weno5: error  lowest |      fv: error  lowest
-        1.9    3e-02 |         0.31 % +0.0000 |         0.03 % +0.0000 |         0.22 % +0.0000
-        5.6    1e-02 |         0.45 % +0.0000 |         0.03 % +0.0000 |         0.83 % +0.0000
-       18.6    3e-03 |         1.33 % -0.0005 |         0.04 % +0.0000 |         2.26 % +0.0000
-       55.9    1e-03 |         3.80 % -0.0497 |         0.16 % -0.0000 |         5.22 % +0.0000
-      186.3    3e-04 |         8.17 % -0.1525 |         0.71 % -0.0000 |         9.01 % +0.0000
-      559.0    1e-04 |        11.28 % -0.2078 |         1.39 % -0.0000 |        11.31 % +0.0000
+cell Peclet        D | lattice: error  lowest |   weno5: error  lowest |  bounds: error  lowest |      fv: error  lowest
+        1.9    3e-02 |         0.31 % +0.0000 |         0.03 % +0.0000 |         0.03 % +0.0000 |         0.22 % +0.0000
+        5.6    1e-02 |         0.45 % +0.0000 |         0.03 % +0.0000 |         0.03 % +0.0000 |         0.83 % +0.0000
+       18.6    3e-03 |         1.33 % -0.0005 |         0.04 % +0.0000 |         0.04 % +0.0000 |         2.26 % +0.0000
+       55.9    1e-03 |         3.80 % -0.0497 |         0.16 % -0.0000 |         0.16 % -0.0000 |         5.22 % +0.0000
+      186.3    3e-04 |         8.17 % -0.1525 |         0.71 % -0.0000 |         0.71 % -0.0000 |         9.01 % +0.0000
+      559.0    1e-04 |        11.28 % -0.2078 |         1.39 % -0.0000 |         1.39 % -0.0000 |        11.31 % +0.0000
 ```
 
 The limiter of `"fv"` cuts the crest of every wave that the flow carries through the grid, also of a smooth one. The
@@ -402,6 +420,8 @@ in uniform gradients while a stream carries them slowly sideways, against linear
 | 26 | 0.05 % | 0.04 % | 6.3 % | −0.3 % | +0.6 % | −15 % |
 | 51 | 0.02 % | 0.00 % | 0.7 % | +0.2 % | +0.4 % | −1.1 % |
 | 102 | 0.01 % | 0.00 % | 0.08 % | +0.3 % | +0.4 % | +0.2 % |
+
+With `bounds=(-1, 1)`, which the crests of the sine touch, `"weno5"` loses the same as without.
 
 At Le = 2230 `"fv"` gives −94 % with 13 cells, and the other numbers change by at most 0.2 % of the rate. The 0.2 to
 0.4 % that remain with 102 cells belong to the flow and the heat on their lattices; they grow with the square of
@@ -430,20 +450,23 @@ When not to use a finite-volume scheme:
 - where the grid resolves the scalar (first row of the table) the lattice scheme is accurate enough and costs less;
 - it needs `diffusivity <= 1/(4 dim)`, on a refined grid
   `1/(4 dim 2^L)` with the finest level $L$;
-- `run()` raises for immersed (IBM) bodies, porous zones, Flux and Robin
-  scalar boundaries, the adjoint and the exact tangent steps of
+- `run()` raises for immersed (IBM) bodies, porous zones, the adjoint and the exact tangent steps of
   `lattiflow.ecs` (`tangent`, `vector_jacobian`, `optimal_perturbation`); the
-  rest of `lattiflow.ecs` takes `"weno5"` on a regular grid
-  ([ECS guide §2.1, §2.2](ecs-guide.md)); MPI does not offer it;
+  rest of `lattiflow.ecs` takes finite-volume scalars on a regular grid, best with `"weno5"`
+  ([ECS guide §2.7](ecs-guide.md#27-the-scheme-of-a-finite-volume-scalar)); MPI does not offer it;
 - it has no populations; `Solver` cannot save it in a checkpoint
   (`RefinedSolver` can);
-- `"weno5"` has no limiter: values can leave the initial range by about $10^{-6}$
+- `"weno5"` without `bounds` can leave the initial range, by about $10^{-6}$
   and less near a front, and by a few percent in the row of cells at a
-  fixed-value wall when plumes that the grid does not resolve hit it. `"fv"` does not.
+  fixed-value wall when plumes that the grid does not resolve hit it. `bounds=(0, 1)` or `"fv"` prevents it.
 
-It works with walls (zero flux or a fixed value), resting bodies
-(`add_geometry`: no flux through the body), velocity inlets with a fixed
-value, outlets and sponge layers. Where the flow comes back through an outlet
+It works with every rule for a scalar at a boundary (`scalar_bc`), resting bodies
+(`add_geometry`: no flux through the body), velocity inlets, outlets and sponge layers. The flux of
+`scalar_bc="flux"` and the coefficient of `"robin"` mean the same as for a lattice scalar (the sign
+too), so that only `scheme=` changes in a script. A wall with a given flux takes a scalar with
+`"fv"` out of the range that it started in, which is right, not an error: above the largest value if it
+adds scalar, below the smallest if it takes scalar out, never out on the other side. A wall with
+`"robin"` does not, if its `scalar` lies in that range. Where the flow comes back through an outlet
 it carries the value of the last cell. On a refined grid
 (`Simulation(refine=...)`, `RefinedSolver`) the call is the same. A constant
 stays constant to round-off everywhere, also beside a body and across the level
@@ -752,7 +775,9 @@ benchmark of de Vahl Davis (1983).
 
 The onset is found within 0.33 % at H = 24 and 0.16 % at H = 48, and the
 growth rates at the two resolutions agree to 0.03 κ/H²: the threshold is
-resolved. The cavity Nusselt numbers agree with the benchmark to 0.3 % or
+resolved. (The C++ test `test_convection` gives 1711.9 for H = 48: it
+draws a straight line through two Rayleigh numbers, 1550 and 1850, and the
+table fits all four.) The cavity Nusselt numbers agree with the benchmark to 0.3 % or
 better on 32² and 64² grids. (A first version of the script ran the same
 number of steps at both H; at H = 24, Ra = 1850 the mode then saturated
 inside the fit window, the rate came out at +0.18 and Ra_c at 1760. Fitting
@@ -1143,7 +1168,7 @@ quarter. The dye total is conserved to the printed digits.
 
 | Call | Meaning |
 |---|---|
-| `add_scalar(D, expansion=0, reference=0)` [`add_scalar(D)`, `set_buoyancy(s, β, C0)`] | new scalar, returns its index |
+| `add_scalar(D, expansion=0, reference=0, scheme="lattice")` [`add_scalar(D)`, `set_buoyancy(s, β, C0)`] | new scalar, returns its index |
 | `set_scalar(c, s)` [`set_scalar_uniform`, `set_scalar`] | set C (a number or an array) at equilibrium with the flow |
 | `scalar(s)`, `total_scalar(s)` | C per cell; ΣC over fluid cells |
 | `set_scalar_diffusivity(s, D)` | change D between runs |
@@ -1204,8 +1229,9 @@ Brinkman channel Da = 0.01, eps = 0.6: max |u - exact| / (G K / nu) = 4.50e-04
   means τ_s → ½ and a large grid Péclet number $Pe_\Delta = U\Delta x/D$.
   With sharp fronts the linear-equilibrium scheme then over- and
   undershoots ([notes](user-guide/scalars.md): −0.02…1.03 for a dye at Péclet 120 in the cylinder
-  example). Fixes: refine (raise D in lattice units), or smooth the initial
-  front. There is no TRT or limiter for scalars.
+  example). Fixes: refine (raise D in lattice units), smooth the initial
+  front, or take a finite-volume scalar, `scheme="fv"`, whose limiter keeps the
+  bounds (§2.8). The lattice scheme itself has no TRT and no limiter.
 - **The diffusivity along the flow is too small by $U^2/c_s^2$** (§2.3, §3.3).
   At U = 0.1 that is 3 % (D2Q5) or 4 % (D3Q7). Keep U small where diffusion
   along the flow matters (dispersion, Taylor–Aris studies).

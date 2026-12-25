@@ -8,7 +8,7 @@ import os as _os
 import numpy as _np
 
 from . import _core
-from .schemes import scheme_name
+from .schemes import scalar_bounds, scheme_name
 from .solver import (Mesh, Solver, _VTK_DEFAULT, _check_porous_shape, _damping_parts,
                      _drag_rates, _experimental, _inside_mesh, _level0_cell, _load_checkpoint,
                      _mesh_volume, _polygon_area, _profile_values, _rotation_vector, _run_steps,
@@ -76,7 +76,7 @@ class RefinedSolver:
         and 64 only if configured with
         ``-DLATTIFLOW_BLOCK_SIZES="16;32;64"``.
 
-    collision, trt_lambda, smagorinsky, hrr_sigma: as for :class:`Solver`,
+    collision, trt_lambda, smagorinsky, hrr_sigma, forcing: as for :class:`Solver`,
         on every level. The limit of Lambda uses the relaxation time of the
         level: ``min(trt_lambda, s (1/10 + 20 s))`` with ``s = tau_L - 1/2``. The Smagorinsky
         filter width is the local cell size (docs/methods.md section 14).
@@ -100,7 +100,8 @@ class RefinedSolver:
     def __init__(self, shape, lattice: str | None = None, tau: float = 0.6,
                  device: str = "auto", precision: str = "double", block_size: int = 16,
                  collision: str = "bgk", trt_lambda: float = 3.0 / 16.0,
-                 smagorinsky: float = 0.0, refine=None, hrr_sigma: float = 0.995):
+                 smagorinsky: float = 0.0, refine=None, hrr_sigma: float = 0.995,
+                 forcing: str = "guo"):
         shape = tuple(int(s) for s in shape)
         if len(shape) not in (2, 3):
             raise ValueError("shape must be (nx, ny) or (nx, ny, nz)")
@@ -117,12 +118,13 @@ class RefinedSolver:
         nz = shape[2] if len(shape) == 3 else 1
         self._core_args = (lattice.upper(), (shape[0], shape[1], nz), float(tau),
                            device, precision, int(block_size), collision,
-                           float(trt_lambda), float(smagorinsky), float(hrr_sigma))
+                           float(trt_lambda), float(smagorinsky), float(hrr_sigma), str(forcing))
         self._c = _core.RefinedSolver(*self._core_args)
         if smagorinsky:
             _experimental("The Smagorinsky LES model (smagorinsky > 0)")
         self._shape = shape
         self._force = (0.0,) * len(shape)
+        self._force_field = False  # a force per cell is set
         self._gravity = (0.0,) * len(shape)
         self._amplitudes = {}  # id -> (amplitude(t), arguments): time-dependent inlets
         self._timed = {}  # name -> [every, update(step, every), step of the last update] (Simulation)
@@ -268,6 +270,7 @@ class RefinedSolver:
     smagorinsky = property(lambda self: self._c.smagorinsky,
                            doc="Smagorinsky constant Cs (0 = no LES).")
     hrr_sigma = property(lambda self: self._c.hrr_sigma, doc="HRR blending parameter sigma.")
+    forcing = property(lambda self: self._c.forcing, doc="'guo' or 'first_order'.")
     viscosity = property(lambda self: (self._c.tau(0) - 0.5) / 3.0,
                          doc="Kinematic viscosity (level-0 lattice units; the same on every "
                              "level), without the LES eddy viscosity.")
@@ -693,11 +696,11 @@ class RefinedSolver:
         ``max_level`` too (``refine_near`` of :meth:`build`): new blocks there
         are an error.
 
-        vorticity: limit of ``|curl u| h / velocity`` in a cell of size ``h``,
-            without unit, e.g. 0.1. A smaller value refines more.
-        velocity: reference velocity in lattice units.
-        max_level: the finest level (each one halves the cell size).
-        every: level-0 steps from one time to the next.
+        ``vorticity`` is the limit of ``|curl u| h / velocity`` in a cell of size
+        ``h``, without unit, e.g. 0.1: a smaller value refines more.
+        ``velocity`` is the reference velocity in lattice units, ``max_level``
+        the finest level that may be used (each one halves the cell size), and
+        ``every`` the number of level-0 steps from one time to the next.
 
         Give it before the first step, with ``refine=`` in the constructor
         (``refine=[]`` for no fixed boxes). Velocities, walls, inlets, outlets,
@@ -932,6 +935,7 @@ class RefinedSolver:
         checkpoint. Not with immersed (IBM) bodies yet (:meth:`run` raises an
         error).
         """
+        self._force_field = field is not None
         if callable(field):
             field = self._vector_fn(field)
         elif field is not None:
@@ -1054,22 +1058,27 @@ class RefinedSolver:
     # ---- scalars and buoyancy (as in Solver) --------------------------------
     @_setup()
     def add_scalar(self, diffusivity: float, expansion: float = 0.0,
-                   reference: float = 0.0, scheme="lattice") -> int:
+                   reference: float = 0.0, scheme="lattice", bounds=None) -> int:
         """Add a scalar carried by the flow on every level (see
         :meth:`Solver.add_scalar`); diffusivity in level-0 lattice units.
         Returns its index. Before or after :meth:`build`.
 
         ``scheme="fv"``, ``"weno5"`` or a :class:`lattiflow.FiniteVolume`: finite
         volumes with one value per cell, for sharp scalars of low diffusivity,
-        advanced once every 1, 2 or 4 flow steps of a level. A constant stays
+        advanced once every few flow steps of a level. A constant stays
         constant to round-off across the level edges, and with ``"fv"`` the
         scalar keeps its bounds there too.
         They need a diffusivity of at most ``1 / (4 dim 2**L)``,
-        L the finest level. Walls, resting bodies, inlets with a fixed value,
-        outlets and sponge layers work; :meth:`run` refuses immersed (IBM)
-        bodies, porous zones and Flux / Robin scalar boundaries."""
-        scheme = scheme_name(scheme)
+        L the finest level. Every ``scalar_bc`` of :meth:`add_boundary`,
+        resting bodies and sponge layers work; :meth:`run` refuses immersed
+        (IBM) bodies and porous zones.
+
+        ``bounds=(lower, upper)``: limits for the values of a finite-volume scalar,
+        also across the level edges, as in :meth:`Solver.add_scalar`."""
+        scheme, bounds = scheme_name(scheme), scalar_bounds(scheme, bounds)
         i = self._c.add_scalar(float(diffusivity), scheme)
+        if bounds:
+            self._c.set_scalar_bounds(i, *bounds)
         if scheme != "lattice":
             self._weno_scalars = {*getattr(self, "_weno_scalars", ()), i}  # for lf.check
         if expansion != 0.0:

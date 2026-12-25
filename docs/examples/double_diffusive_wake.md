@@ -236,11 +236,12 @@ level. It is at most $1.1 \cdot 10^{-4}\, U^2 / D$, 0.2 % of the rms of $S'$ the
 ## Run time
 
 Times of the whole command, with the source of each. The workstation ran other
-jobs at the same time. The steps are those of the coarsest level.
+jobs at the same time; the times on it are upper bounds. The steps are those of the coarsest level.
 
 | Command | Hardware | Cells | Time simulated | Wall time | Number from |
 |---|---|---|---|---|---|
 | default | the workstation GPU, double precision | 235 776 | 60 $D / U$ (9600 steps) | 82 s | own run |
+| default | 8 threads of an AMD EPYC 7763, alone on the machine | 235 776 | 60 $D / U$ (9600 steps) | 130 s | own run |
 | default | 8 CPU threads, all processors busy with other jobs | 235 776 | 60 $D / U$ (9600 steps) | 512 s | own run |
 | `--tau 0.01` (scheme `weno5`) | the workstation GPU, double precision | 235 776 | 60 $D / U$ (9600 steps) | 209 s | own run |
 | `--levels 3 --time 250 --gif` | A30, double precision | 430 848 | 250 $D / U$ (40 000 steps) | 96 s | own run |

@@ -11,7 +11,7 @@ import warnings as _warnings
 import numpy as _np
 
 from . import _core
-from .schemes import scheme_name
+from .schemes import scalar_bounds, scheme_name
 
 FLUID = 0
 _LATTICES_2D = ("D2Q9",)
@@ -518,6 +518,18 @@ class Solver:
         are (docs/methods.md section 1.1). Works with every collision model
         on a regular grid; other lattices, ``refine``, :meth:`add_phase_field`
         and the adjoint and tangent functions raise an error.
+    forcing : "guo" or "first_order"
+        How a force (body force, buoyancy, drag, immersed bodies) enters the
+        collision. The two differ only for a force that changes from place to
+        place, and the difference grows with the square of the time step: it
+        matters for ``tau`` above about 1. "guo" (default) is right where the
+        force speeds the flow up or slows it down (start-up, fast
+        oscillation). In steady or slowly changing flow, such as convection
+        and salt fingers, it leaves a false stress; "first_order" does not,
+        and allows a larger time step. Use it with ``collision="trt"`` or
+        "mrt": "bgk" has a larger error of its own at a large ``tau``, and
+        "hrr" refuses it. Numbers: docs/methods.md section 5.1. Not for
+        two-phase flow or the adjoint and tangent functions (an error says so).
     refine : list of (lower, upper, level), optional
         Grid refinement, the one extra input of a refined run: boxes in cells
         of this grid (``lower`` and ``upper`` corners) and the level wanted
@@ -539,7 +551,7 @@ class Solver:
 
     def __new__(cls, shape=None, lattice=None, tau=0.6, device="auto", precision="double",
                 collision="bgk", trt_lambda=3.0 / 16.0, smagorinsky=0.0, hrr_sigma=0.995,
-                refine=None, block_size=None, equilibrium="standard"):
+                refine=None, block_size=None, equilibrium="standard", forcing="guo"):
         if refine is None:
             return super().__new__(cls)
         if str(equilibrium).lower() != "standard":
@@ -550,13 +562,14 @@ class Solver:
         return RefinedSolver(shape, lattice=lattice, tau=tau, device=device, precision=precision,
                              block_size=16 if block_size is None else block_size,
                              collision=collision, trt_lambda=trt_lambda,
-                             smagorinsky=smagorinsky, refine=refine, hrr_sigma=hrr_sigma)
+                             smagorinsky=smagorinsky, refine=refine, hrr_sigma=hrr_sigma,
+                             forcing=forcing)
 
     def __init__(self, shape, lattice: str | None = None, tau: float = 0.6,
                  device: str = "auto", precision: str = "double", collision: str = "bgk",
                  trt_lambda: float = 3.0 / 16.0, smagorinsky: float = 0.0,
                  hrr_sigma: float = 0.995, refine=None, block_size: int | None = None,
-                 equilibrium: str = "standard"):
+                 equilibrium: str = "standard", forcing: str = "guo"):
         if block_size is not None:
             raise TypeError("block_size belongs to a refined grid: give refine= too")
         shape = tuple(int(s) for s in shape)
@@ -573,13 +586,14 @@ class Solver:
         nz = shape[2] if len(shape) == 3 else 1
         self._c = _core.Solver(lattice, (shape[0], shape[1], nz), float(tau), device, precision,
                                collision, float(trt_lambda), float(smagorinsky),
-                               float(hrr_sigma), str(equilibrium))
+                               float(hrr_sigma), str(equilibrium), str(forcing))
         if smagorinsky:
             _experimental("The Smagorinsky LES model (smagorinsky > 0)")
         if self._c.equilibrium != "standard":
             _experimental("The corrected equilibrium of D3Q19 (equilibrium='corrected')")
         self._shape = shape
         self._force = (0.0,) * len(shape)
+        self._force_field = False  # a force per cell is set
         self._gravity = (0.0,) * len(shape)
         self._open_ids = set()  # boundary ids of inlets and outlets (mass flows through)
         self._kinds = {}        # boundary id -> kind
@@ -615,6 +629,7 @@ class Solver:
                            doc="Smagorinsky constant Cs (0 = no LES).")
     hrr_sigma = property(lambda self: self._c.hrr_sigma, doc="HRR blending parameter sigma.")
     equilibrium = property(lambda self: self._c.equilibrium, doc="'standard' or 'corrected' (D3Q19).")
+    forcing = property(lambda self: self._c.forcing, doc="'guo' or 'first_order'.")
     viscosity = property(lambda self: self._c.viscosity,
                          doc="Kinematic viscosity (lattice units), without the LES eddy viscosity.")
     num_cells = property(lambda self: self._c.num_cells)
@@ -919,7 +934,7 @@ class Solver:
 
     # ---- scalars and buoyancy ---------------------------------------------
     def add_scalar(self, diffusivity: float, expansion: float = 0.0,
-                   reference: float = 0.0, scheme="lattice") -> int:
+                   reference: float = 0.0, scheme="lattice", bounds=None) -> int:
         """Add a scalar (temperature, salinity, concentration, dye) carried by
         the flow: dC/dt + u.grad C = D lap C, on D2Q5 (2D) / D3Q7 (3D).
         Returns its index (0, 1, ...; at most 4 scalars). Starts at 0
@@ -948,28 +963,46 @@ class Solver:
         cells per wavelength, ``"weno5"`` 13).
         ``"weno5"`` (``FiniteVolume(advection=WENO())``: fifth-order
         WENO-Z values, SSP-RK3) is less diffusive, with small over- and
-        undershoots.
+        undershoots unless ``bounds`` are given.
+
+        bounds: limits ``(lower, upper)`` for the values, None on one side for
+        no limit there, e.g. ``(0, 1)`` for a dye or ``(0, None)`` for a
+        concentration. The flow and the diffusion then take no value out of
+        them (to round-off), also with ``"weno5"``, which stays as accurate at
+        smooth maxima: where a window would lead outside, a part of its fluxes is
+        replaced by those of the first-order upwind scheme (flux-corrected
+        transport). The scalar is moved, not made or destroyed, so that nothing
+        is cut off: values that start outside, or that a source (also that of a
+        background gradient), a wall with a given flux (``scalar_bc="flux"``) or a
+        ``scalar`` value outside the limits brings there, stay until the flow
+        mixes them. ``"fv"`` keeps the bounds of the start without this.
 
         One Runge-Kutta step covers a window of m flow steps (:attr:`fv_window`
         fixes m). With s the largest sum of |rho u| over the axes in one cell,
-        m s <= 0.5, and for the schemes other than ``"weno5"`` also m (2 s +
-        4 dim diffusivity + rate of the sponge) <= 1; m is at least 1 and at
+        m s <= 0.5, and for the schemes other than ``"weno5"``, and with ``bounds``,
+        also m (2 s + 4 dim diffusivity + rate of the sponge) <= 1; m is at least 1 and at
         most 16, 1 / (4 dim diffusivity) and the steps left in :meth:`run`.
         The flow feels the buoyancy at the middle of that window. It needs
-        ``diffusivity <= 1 / (4 dim)``. Walls, resting bodies, inlets with a
-        fixed ``scalar`` value, outlets and sponge layers work; at an outlet
-        backflow carries the value of the last cell. :meth:`run` raises for
-        immersed (IBM) bodies, porous zones, the adjoint and Flux / Robin
-        scalar boundaries. It has no populations (its state is
+        ``diffusivity <= 1 / (4 dim)``, whatever the flux or the transfer
+        coefficient of a wall. Every ``scalar_bc`` of :meth:`add_boundary`,
+        resting bodies and sponge layers work; at an outlet backflow carries
+        the value of the last cell. New maxima at a wall that adds scalar
+        (``scalar_bc="flux"``) are right, not an error, and so are new minima
+        at one that takes scalar out; neither moves values out of the bounds
+        on the other side. A wall with "robin" and a ``scalar`` inside the
+        bounds keeps them. :meth:`run` raises for immersed (IBM) bodies,
+        porous zones and the adjoint. It has no populations (its state is
         :meth:`fv_state`) and cannot be checkpointed.
         Guide: docs/scalar-porous-guide.md.
         """
-        scheme = scheme_name(scheme)
+        scheme, bounds = scheme_name(scheme), scalar_bounds(scheme, bounds)
         if scheme == "lattice":
             i = self._c.add_scalar(float(diffusivity))
         else:
             i = self._c.add_scalar(float(diffusivity), scheme)
             self._weno_scalars = {*getattr(self, "_weno_scalars", ()), i}  # for lf.check
+        if bounds:
+            self._c.set_scalar_bounds(i, *bounds)
         if expansion != 0.0:
             if self.dim == 3:
                 _experimental("Buoyant convection in 3D")
@@ -1438,6 +1471,8 @@ class Solver:
         :class:`lattiflow.ecs.FlowMap` sets it. A fixed window is not adapted
         to the flow: keep m times the sum over the axes of the largest
         ``|rho u|`` at about 0.5 or below (``fv_adaptive_window(margin=True)``).
+        A scheme that keeps the bounds (``"fv"``) takes a window that is too long
+        for the flow in several steps; ``FlowMap`` raises an error then.
         :meth:`run` raises if m is above ``1 / (4 dim diffusivity)`` of a
         finite-volume scalar."""
         return self._c.fv_window
@@ -1715,6 +1750,7 @@ class Solver:
         :meth:`load_checkpoint`. Not with a phase field or the adjoint
         (:meth:`run` raises an error).
         """
+        self._force_field = field is not None
         if field is None:
             self._c.set_body_force_field(_np.zeros(0))
             return

@@ -67,8 +67,12 @@ p = sim.pressure()
 print(p[64, 64] - p[2, 2], "vs sigma / R =", 1e-3 / 20)   # 4.96e-05 vs 5e-05
 ```
 
-With gravity, `Solver` needs the hydrostatic pressure in
-`set_phase(phi, pressure=...)`, or the run starts with sound waves.
+With gravity, `Solver` needs a start pressure that balances the weight of the
+two fluids, `set_phase(phi, pressure=...)`, or the run starts with sound waves.
+For layers this is the hydrostatic pressure. Beside a bubble or a drop the
+columns of cells have different weights, and the pressure of each column alone
+is no balance: with a light bubble the run can blow up. `Simulation.set_phase`
+computes a balanced pressure by itself.
 
 ## Results, parameters and limits
 

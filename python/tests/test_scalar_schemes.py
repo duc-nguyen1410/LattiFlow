@@ -56,8 +56,6 @@ def test_defaults_and_mistakes():
         lf.Centered(order=4)
     with pytest.raises(TypeError, match="advection must be"):
         lf.FiniteVolume(advection="weno5")
-    with pytest.raises(NotImplementedError, match="not available yet"):
-        lf.FiniteVolume(lf.WENO(), bounds=(0, 1))
 
 
 # ---- the formulas, written a second time ------------------------------------------------------------
@@ -234,8 +232,8 @@ def test_simulation(refine):
     assert np.abs(dye - sharp).max() < 0.5
 
 
-def test_exact_coherent_structures_refuse_it():
+def test_exact_coherent_structures_take_it_on_a_uniform_grid():  # test_ecs_weno.py
     from lattiflow import ecs
-    for refine, name in ((None, "fv"), ([BOX], "fv"), (None, lf.FiniteVolume(lf.Centered()))):
-        with pytest.raises(NotImplementedError, match="fv"):
-            ecs.FlowMap(_stream(name, refine))
+    assert ecs.FlowMap(_stream(lf.FiniteVolume(lf.Centered()), None)).fv_window > 0
+    with pytest.raises(NotImplementedError, match="fv"):
+        ecs.FlowMap(_stream("fv", [BOX]))
