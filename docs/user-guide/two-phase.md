@@ -62,8 +62,8 @@ sim.follow(max_level=2)                                 # 4 * 12 = 48 cells per 
 sim.set_phase(distance=lambda x, y: np.hypot(x - 0.01, y - 0.01) - 2.5e-3)
 ```
 
-The results are those of a uniform grid with 48 cells per diameter. How much time it saves,
-what works with it and the rules are in the
+The results are those of a uniform grid with 48 cells per diameter. How many cell updates it
+saves, what works with it and the rules are in the
 [grid refinement guide](grid-refinement.md#two-fluids-small-cells-around-the-interface).
 
 ## In lattice units

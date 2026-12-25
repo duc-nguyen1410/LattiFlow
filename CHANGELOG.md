@@ -82,8 +82,8 @@ All notable changes to LattiFlow are listed here. The format follows
   with `refine=` (C++ `RefinedSolver::add_phase_field`, `set_phase`, `phase`), and after `sim.follow(max_level=3)` the
   finest level moves with the interface. Every block of a coarser level holds one fluid. `width` and `mobility` count
   in cells and time steps of the finest level, and the amount of each fluid is corrected to round-off every 8 steps of level 0.
-  The rising-bubble benchmark with 64, 128 and 256 cells across the bubble needs 50, 30 and 16 % of the cell updates of the
-  uniform grid, and the height of the bubble is the same to 0.1 %.
+  Case 1 of the rising-bubble benchmark with 64, 128 and 256 cells across the bubble needs 50, 30 and 16 % of the
+  cell updates of the uniform grid, and the height of the bubble at the end is the same to 0.1 %.
   Works with walls, moving walls, periodic sides, gravity, a uniform body force and `"bgk"`, `"trt"`, `"mrt"`; 3D and
   everything else stops with an error that names it. Example: `examples/rising_bubble.py --follow`; guide:
   [small cells around the interface](docs/user-guide/grid-refinement.md#two-fluids-small-cells-around-the-interface).

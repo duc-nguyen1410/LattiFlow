@@ -344,13 +344,14 @@ twice the cell updates.
 - **Without `follow()`** the boxes of `refine=` must hold the interface during the whole run.
   The run stops with an error when it reaches the edge of the finest level.
 - **The amount of each fluid** stays that of the start: every 8 steps of level 0 it is
-  corrected to round-off. In between it may be off by up to 2.2 · 10⁻⁴ of it.
+  corrected to round-off. In between the largest error in 222 random flows was 2.2 · 10⁻⁴ of it.
 - **Lattice velocity.** Take 0.02, as in the example. The error of the model in the amount of fluid,
   which this correction hides, grows with the square of the lattice velocity.
 
-In the benchmark with 64, 128 and 256 cells per diameter the blocks need 50, 30 and 16 % of the cell
-updates of the uniform grid, and the height of the bubble differs from it by at most 0.1 %
-([table](../examples/rising_bubble.md#small-cells-only-around-the-interface)).
+In case 1 of the benchmark, with 64, 128 and 256 cells per diameter, the blocks need 50, 30 and 16 %
+of the cell updates of the uniform grid, and the height of the bubble at the end differs from
+it by less than 0.1 %
+([table with both cases](../examples/rising_bubble.md#small-cells-only-around-the-interface)).
 
 Walls, moving walls, periodic sides, gravity, a uniform body force and the collision
 models `"bgk"`, `"trt"` and `"mrt"` work with it. Not yet: 3D, bodies, scalars, porous zones,
