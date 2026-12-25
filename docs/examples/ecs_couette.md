@@ -332,7 +332,7 @@ the solution.
 | EQ8 | 400 | 15 | 13 (+4 marginal) | 15 | 2 | 2 | 2 |
 | EQ9 | 400 | 5 | 5 | 5 | 3 | 3 | 3 |
 | EQ10 | 400 | 8 | 10 | 10 | 6 | 7 | 7 |
-| EQ11 | 400 | 11 | 8 (+7 marginal) | – | 7 | 4 (+6 marginal) | – |
+| EQ11 | 400 | 11 | 8 (+7 marginal) | 13 | 7 | 4 (+6 marginal) | 10 |
 
 - *Marginal* is an eigenvalue on 48 cells that is closer to zero than the error of its growth rate,
   estimated from the difference of the two grids at second order. It is neither stable nor
@@ -344,13 +344,20 @@ the solution.
   The solution is the one at Re = 400 behind the two turns of the branch, which is nearest to the
   published row: the norm is 0.176 there and 0.184 here. The field in the database is another
   point of the branch, at Re = 270.
-- *EQ6* has 21 instead of 19, and 7 instead of 6 in the symmetric subspace. It is the solution
-  that is furthest from the published one: its turning point is at Re = 350 instead of 326, and it
-  is taken here at Re = 352, where its dissipation is that of the published solution at Re = 330
-  (see above). The cause of the difference is open.
+- *EQ6* has 21 instead of 19. Its turning point is at Re = 350 instead of 326, so it is taken here
+  at Re = 352, where its dissipation is that of the published solution at Re = 330 (see above).
+  Two of the 21 are a weak pair with all symmetries, $+0.0067 \pm 0.190i$. The paper reports such
+  a pair at Re = 335, nearly marginal but still stable, and suspects a Hopf bifurcation just
+  beyond. Without the pair the count is 19 here too, but 5 of them are symmetric and 6 in the
+  paper. EQ5 and EQ6 meet at one turning point, where one real eigenvalue changes sign. Complex
+  ones change sign in pairs. From the 4 of EQ5 this leads to 5 or 7, not to 6. The cause of this
+  difference is open.
 - *EQ10* needs 48 cells. On 32 cells its dissipation is 12 % lower, and two of the ten unstable
-  directions are missing. *EQ11*, on the same branch, still changes between the grids, and seven
-  of its eigenvalues are marginal. The paper gives no count for it.
+  directions are missing.
+- *EQ11*, on the same branch, still changes between the grids: its dissipation is 6 % below the
+  published one on 32 cells and 3 % on 48. Seven of its eigenvalues are marginal, so the counts
+  lie between 8 and 15 and, in the symmetric subspace, between 4 and 10. The published 13 and 10
+  are inside. Without the full symmetry there are 4 or 5 here and 3 in the paper.
 - As for EQ2, frequencies above 0.287 come out folded. This changes the frequency given here and,
   slightly, the growth rate, not the solution. EQ2 is counted in the run with `--time 7`.
 - The smallest unstable and the largest stable growth rate of each solution are in

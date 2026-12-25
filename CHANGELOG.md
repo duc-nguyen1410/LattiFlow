@@ -112,8 +112,8 @@ All notable changes to LattiFlow are listed here. The format follows
   frequency at Re 40 and 0.4 % in the period at Re 50 with `pressure_extrapolated`.
 - Unstable eigenvalues of the plane Couette solutions EQ1 to EQ11, counted and compared with table 1
   of Gibson, Halcrow & Cvitanović (2009) on 32 and 48 cells across the gap: the counts agree for EQ1
-  to EQ5, EQ7, EQ9 and EQ10, and for EQ8 within its marginal eigenvalues; EQ6 has 21 instead of 19
-  (`docs/examples/ecs_couette.md`).
+  to EQ5, EQ7, EQ9 and EQ10, and for EQ8 and EQ11 within their marginal eigenvalues; EQ6 has 21
+  instead of 19 (`docs/examples/ecs_couette.md`).
 - `docs/ecs/cylinder_branches.py` keeps the eigenvalue that continues the one of the point above (by
   the overlap of the modes), and no longer a standing sound wave of the box, which decays more slowly
   than the shedding mode below Re 44. A run on a refined grid has its own result files.
