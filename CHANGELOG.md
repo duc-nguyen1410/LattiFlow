@@ -20,6 +20,16 @@ All notable changes to LattiFlow are listed here. The format follows
   algorithm: [docs/algorithms/weno_scalar.md](docs/algorithms/weno_scalar.md).
 - `examples/salt_fingers_unbounded.py`: unbounded salt fingers at a diffusivity ratio of 0.01, compared
   with a relative periodic orbit of the spectral code DECS.
+- Levels that follow the flow, in 2D: `Simulation.follow(vorticity=0.1, max_level=2, every=None)` and
+  `RefinedSolver.follow(vorticity, velocity, max_level, every)` (C++ `RefinedSolver::follow`, `rebuild`). During the
+  run the grid becomes finer where the velocity changes quickly from cell to cell, for instance along the vortices
+  of a wake, and coarser again behind them. Mass and momentum are the same before and after a change of the blocks.
+  In the wake of a cylinder at Re = 100, drag, lift and Strouhal number are those of a grid with the finest level
+  everywhere to 0.03 %, with a sixth of the cell updates.
+  It works for velocity and pressure, with walls, inlets, outlets and bodies at rest; a run with anything else
+  (3D, scalars, forces, moving bodies, LES) stops at its start with an error. Example:
+  `examples/cylinder_refined.py --follow`; guide:
+  [levels that follow the flow](docs/user-guide/grid-refinement.md#levels-that-follow-the-flow).
 - `ecs.newton`: `gmres_rel_tol` stops each linear solve at a relative residual, and
   `krylov_reuse=n` preconditions it with the Krylov directions of the earlier Newton iterations
   (flexible GMRES, `ecs.KrylovReuse`; no extra flow map). Both are off by default and follow DECS.

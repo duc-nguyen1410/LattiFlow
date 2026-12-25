@@ -221,6 +221,14 @@ def test_cylinder_refined(tmp_path):
     assert 0.2 < uniform < 0.5 and abs(refined - uniform) < 0.02  # measured 0.3358 and 0.3371
 
 
+def test_cylinder_refined_follow(tmp_path):
+    out = run(tmp_path, "cylinder_refined.py", "--steps", "1000", "--follow", "--gif", "wake.gif", timeout=400)
+    (uniform,) = numbers(rf"uniform\s+{NUM}", out)
+    (refined,) = numbers(rf"refined\s+{NUM}", out)
+    assert 0.2 < uniform < 0.5 and abs(refined - uniform) < 0.02
+    picture(tmp_path / "wake.gif")
+
+
 def test_cylinder_refined_ibm(tmp_path):
     run(tmp_path, "cylinder_refined_ibm.py", "--steps", "1000")
 
