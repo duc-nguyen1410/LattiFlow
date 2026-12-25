@@ -41,6 +41,8 @@
 #else
 #define LATTIFLOW_SIMD
 #endif
+// No GPU runs these kernels. But the functions that hand a lambda to code shared with the GPU have
+// KOKKOS_FUNCTION too, or nvcc warns of every call of it.
 
 namespace lattiflow::detail {
 
@@ -224,7 +226,8 @@ struct StepRow<Force,
 
  private:
   // The populations of a cell beside a boundary: those from boundary cells by their rules.
-  LATTIFLOW_APART LATTIFLOW_INLINE_ALL void boundaries(int x, int y, int z, int b, Real (&f)[S::Q][B]) const {
+  KOKKOS_FUNCTION LATTIFLOW_APART LATTIFLOW_INLINE_ALL void boundaries(int x, int y, int z, int b,
+                                                                       Real (&f)[S::Q][B]) const {
     Real g[S::Q];
     rec.store.pull(
         Shape::index(x, y, z), b, x, y, z, [&](int i) { return f[i][x]; }, g,
@@ -295,9 +298,11 @@ struct StepRow<Force,
 
   // Moments and collision of all cells: the new f*_i of cell x to out[x + i * stride], rho u to j.
   template <class M>
-  LATTIFLOW_INLINE_ALL static void collide(const TableView& table, const Real (&f)[S::Q][B],
-                                           const Real (&F)[3][B], const Real omega, const M model,
-                                           Real* out, const int stride, Real (&j)[3][B]) {
+  KOKKOS_FUNCTION LATTIFLOW_INLINE_ALL static void collide(const TableView& table,
+                                                           const Real (&f)[S::Q][B],
+                                                           const Real (&F)[3][B], const Real omega,
+                                                           const M model, Real* out,
+                                                           const int stride, Real (&j)[3][B]) {
     const auto fluid = [](int) { return kFluid; };
     LATTIFLOW_SIMD
     for (int x = 0; x < B; ++x) {
@@ -515,7 +520,8 @@ struct FillCells {
 // level in which they lie, else from the halo of block b. x0, y, z >= -1; at most one end of the
 // cells lies beyond the block's faces in x.
 template <class S, int B, class Real, class G, class NbrView>
-inline void read_row(const G& g, const NbrView& nbr, int i, int x0, int y, int z, int b, int n, Real* f) {
+KOKKOS_INLINE_FUNCTION void read_row(const G& g, const NbrView& nbr, int i, int x0, int y, int z, int b,
+                                     int n, Real* f) {
   using Shape = BlockShape<S::dim, B>;
   const int dy = y < 0 ? -1 : (y >= B ? 1 : 0), dz = S::dim < 3 || (z >= 0 && z < B) ? 0 : (z < 0 ? -1 : 1);
   const auto at = [&](int x, int dx) {
@@ -576,7 +582,7 @@ struct LinkFluxRow {
   }
   // Between fluid cells: first all populations that the links use, then the sums.
   template <int A, int n>
-  LATTIFLOW_INLINE_ALL void fluid(int y, int z, int b, Real (&J)[B + 1]) const {
+  KOKKOS_FUNCTION LATTIFLOW_INLINE_ALL void fluid(int y, int z, int b, Real (&J)[B + 1]) const {
     alignas(64) Real f[4 * S::Q][(B + 8) / 8 * 8];
     const auto row = [&](const int(&o)[3], int i) -> Real* {  // of f_i at the cells R + o
       return f[4 * i + 2 * (o[(A + 1) % D] != 0) + (D == 3 && o[(A + 2) % 3] != 0)];
@@ -590,7 +596,7 @@ struct LinkFluxRow {
       J[x] = fluid_link_flux<S, Real, A>([&](const int(&o)[3], int i) { return row(o, i)[x]; });
   }
   template <int A>
-  LATTIFLOW_APART Real near(int x, int y, int z, int b) const {
+  KOKKOS_FUNCTION LATTIFLOW_APART Real near(int x, int y, int z, int b) const {
     return wall_link_flux<S, Real, A>(
         [&](const int(&o)[3]) { return flags(Shape::index(x + o[0], y + o[1], z + o[2]), b); },
         [&](const int(&o)[3], int i) {
