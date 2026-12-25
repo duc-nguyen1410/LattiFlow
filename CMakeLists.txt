@@ -183,6 +183,10 @@ option(LATTIFLOW_NATIVE_CPU "Optimise host code for this machine (-march=native)
 if(LATTIFLOW_NATIVE_CPU AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
   target_compile_options(lattiflow PRIVATE -march=native)
 endif()
+# sqrt() without errno, so that a loop with it can use vector instructions (LES, refined_rows.hpp).
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(lattiflow PRIVATE -fno-math-errno)
+endif()
 
 # MPI: slabs along x, one ghost plane per side (src/mpi.cpp). Only the C API is used.
 if(LATTIFLOW_ENABLE_MPI)
@@ -217,7 +221,7 @@ if(LATTIFLOW_BUILD_TESTS)
   set(LATTIFLOW_TESTS taylor_green boundaries scalar convection refined geometry ibm porous refined_3d collision
             postprocess refined_ibm adjoint unsteady_adjoint scalar_adjoint
             shape_adjoint checkpoint source_sponge refined_sources refined_force refined_post refined_state
-            refined_curved refined_stability refined_hrr refined_layout weno weno_inner equilibrium
+            refined_curved refined_stability refined_hrr refined_layout refined_rows weno weno_inner equilibrium
             force_term collision_pairs flow_flux)
   # The suites that create a 3D refined solver.
   set(LATTIFLOW_TESTS_REFINED_3D refined_3d refined_ibm refined_sources refined_force refined_post
@@ -236,6 +240,7 @@ if(LATTIFLOW_BUILD_TESTS)
   target_link_libraries(test_collision_pairs PRIVATE Kokkos::kokkos)  # the header alone
   target_link_libraries(test_flow_flux PRIVATE Kokkos::kokkos)        # the header alone
   target_link_libraries(test_refined_layout PRIVATE Kokkos::kokkos)  # the header alone
+  target_link_libraries(test_refined_rows PRIVATE Kokkos::kokkos)  # the header alone
   # The long suites. A plain ctest still runs them; the short set (continuous
   # integration) is: ctest -LE long
   set_tests_properties(boundaries refined geometry ibm PROPERTIES LABELS long)

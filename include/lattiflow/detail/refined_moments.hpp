@@ -35,31 +35,31 @@ KOKKOS_FORCEINLINE_FUNCTION void raw_moments(const Real* g, Real* m) {
   for (int k = 0; k < kMoments<S::dim>; ++k) m[k] = 0;
   LATTIFLOW_UNROLL
   for (int i = 0; i < S::Q; ++i) {
-    const Real cx = Real(S::cx(i)), cy = Real(S::cy(i)), cz = Real(S::cz(i));
+    const int cx = S::cx(i), cy = S::cy(i), cz = S::cz(i);
     m[0] += g[i];
-    m[1] += g[i] * cx;
-    m[2] += g[i] * cy;
+    add_c(m[1], cx, g[i]);
+    add_c(m[2], cy, g[i]);
     if constexpr (S::dim == 2) {
-      m[3] += g[i] * cx * cx;
-      m[4] += g[i] * cy * cy;
-      m[5] += g[i] * cx * cy;
-      m[6] += g[i] * cx * cy * cy;
-      m[7] += g[i] * cx * cx * cy;
+      add_c(m[3], cx * cx, g[i]);
+      add_c(m[4], cy * cy, g[i]);
+      add_c(m[5], cx * cy, g[i]);
+      add_c(m[6], cx * cy * cy, g[i]);
+      add_c(m[7], cx * cx * cy, g[i]);
     } else {
-      m[3] += g[i] * cz;
-      m[4] += g[i] * cx * cx;
-      m[5] += g[i] * cy * cy;
-      m[6] += g[i] * cz * cz;
-      m[7] += g[i] * cx * cy;
-      m[8] += g[i] * cx * cz;
-      m[9] += g[i] * cy * cz;
-      m[10] += g[i] * cx * cy * cy;
-      m[11] += g[i] * cx * cz * cz;
-      m[12] += g[i] * cy * cx * cx;
-      m[13] += g[i] * cy * cz * cz;
-      m[14] += g[i] * cz * cx * cx;
-      m[15] += g[i] * cz * cy * cy;
-      m[16] += g[i] * cx * cy * cz;
+      add_c(m[3], cz, g[i]);
+      add_c(m[4], cx * cx, g[i]);
+      add_c(m[5], cy * cy, g[i]);
+      add_c(m[6], cz * cz, g[i]);
+      add_c(m[7], cx * cy, g[i]);
+      add_c(m[8], cx * cz, g[i]);
+      add_c(m[9], cy * cz, g[i]);
+      add_c(m[10], cx * cy * cy, g[i]);
+      add_c(m[11], cx * cz * cz, g[i]);
+      add_c(m[12], cy * cx * cx, g[i]);
+      add_c(m[13], cy * cz * cz, g[i]);
+      add_c(m[14], cz * cx * cx, g[i]);
+      add_c(m[15], cz * cy * cy, g[i]);
+      add_c(m[16], cx * cy * cz, g[i]);
     }
   }
 }
@@ -155,10 +155,16 @@ struct StoreMoments {
 
   // Pre-collision populations of the flow at fluid cell p of block b.
   KOKKOS_FORCEINLINE_FUNCTION void pull(int p, int b, int x, int y, int z, Real* gp) const {
+    pull(p, b, x, y, z, [&](int i) { return Real(read_up<S, B>(g, nbr, x, y, z, b, i)); }, gp,
+         NoGhost{});
+  }
+  // up(i): f*_i of the upstream neighbour; ghost(i, v): writes the new value of an outflow link.
+  template <class Up, class Ghost>
+  KOKKOS_FORCEINLINE_FUNCTION void pull(int p, int b, int x, int y, int z, const Up& up, Real* gp,
+                                        const Ghost& ghost) const {
     const int row = links.at(p, b);
     pull_cell<S, Real, true>(
-        table, [&](int i) { return flags(p + Shape::up(S::cx(i), S::cy(i), S::cz(i)), b); },
-        [&](int i) { return Real(read_up<S, B>(g, nbr, x, y, z, b, i)); },
+        table, [&](int i) { return flags(p + Shape::up(S::cx(i), S::cy(i), S::cz(i)), b); }, up,
         [&](int i) { return Real(g(p, i, b)); }, gp,
         make_link_fns(
             [&](int k) { return links.frac(row, k); },
@@ -166,7 +172,7 @@ struct StoreMoments {
             [&](int k) {
               return !is_boundary(flags(p + Shape::up(S::cx(k), S::cy(k), S::cz(k)), b));
             }),
-        NoGhost{},
+        ghost,
         make_bc_extra<Real, false>(
             [&](int k, int j) { return Real(read_at<S, B>(g, nbr, x, y, z, b, k, j)); },
             [&](int i, Real* u) {

@@ -31,7 +31,9 @@ host.
 
 `read_up` is the `nbr_f` accessor the shared `flow_cell()` gets
 ([time_step.md](time_step.md)); it is the only place where the refined
-solver differs from the regular one inside a level.
+solver differs from the regular one inside a level. On a CPU `pull_row()` reads
+the same populations for the $B$ cells of a row at once
+([refined_step.md](refined_step.md#rows-on-a-cpu)).
 
 ## Halo entries
 

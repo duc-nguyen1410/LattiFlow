@@ -91,7 +91,10 @@ class RefinedKokkosSolver final : public RefinedSolver {
   using FlagView = Kokkos::View<CellId**, Kokkos::LayoutLeft, DeviceT>;
   using TableView = Kokkos::View<BcEntry<Real>*, DeviceT>;
   using HaloView = Kokkos::View<HaloEntry*, DeviceT>;
-  using MView = Kokkos::View<Real**, Kokkos::LayoutLeft, DeviceT>;      // (record, moment)
+  // (record, moment). A CPU reads whole records: there the moments of a record lie side by side.
+  using MView = Kokkos::View<Real**, std::conditional_t<kOnCpu<Exec>, Kokkos::LayoutRight, Kokkos::LayoutLeft>,
+                             DeviceT>;
+  using FileRecords = Kokkos::View<Real**, Kokkos::LayoutLeft, Kokkos::HostSpace>;  // in a checkpoint
   using CellList = Kokkos::View<int**, Kokkos::LayoutLeft, DeviceT>;    // (record, cell/block)
   using IndexList = Kokkos::View<index_t*, DeviceT>;
   using NbrView = Kokkos::View<int**, Kokkos::LayoutLeft, DeviceT>;     // (direction, block)
@@ -1102,8 +1105,12 @@ class RefinedKokkosSolver final : public RefinedSolver {
       w.array(l.coords.data(), l.coords.size());
       write_view(w, l.cur, false);
       write_view(w, l.old, false);
-      write_view(w, l.mom_old, false);
-      write_view(w, l.mom_new, false);
+      const MView records[2] = {l.mom_old, l.mom_new};
+      for (const MView& m : records) {
+        const FileRecords h("lattiflow::checkpoint", m.extent(0), m.extent(1));
+        Kokkos::deep_copy(h, m);
+        write_view(w, h, false);
+      }
       for (const auto& sc : l.sc) {
         write_view(w, sc.h, false);
         write_view(w, sc.h_old, false);
@@ -1156,8 +1163,12 @@ class RefinedKokkosSolver final : public RefinedSolver {
                "with the same refinement as the run that wrote the file, then load it");
       read_view(r, l.cur, "populations", false);
       read_view(r, l.old, "populations", false);
-      read_view(r, l.mom_old, "level coupling", false);
-      read_view(r, l.mom_new, "level coupling", false);
+      const MView records[2] = {l.mom_old, l.mom_new};
+      for (const MView& m : records) {
+        const FileRecords h("lattiflow::checkpoint", m.extent(0), m.extent(1));
+        read_view(r, h, "level coupling", false);
+        Kokkos::deep_copy(m, h);
+      }
       for (auto& sc : l.sc) {
         read_view(r, sc.h, "scalar populations", false);
         read_view(r, sc.h_old, "scalar populations", false);
@@ -1400,6 +1411,8 @@ class RefinedKokkosSolver final : public RefinedSolver {
     // at the previous and the current time of this level.
     CellList mom_cells;
     MView mom_old, mom_new;
+    IndexList row_first;   // on a CPU: the records by rows of cells (RowRecords in refined_rows.hpp)
+    CellList row_records;
     CellList stencil;  // (record, kStencil): interpolation neighbours, see HaloFill
     long long fluid = 0;  // fluid interior cells
     Real omega = 1;
@@ -2037,6 +2050,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
         hc(k, 1) = tl.mom_cells[2 * k + 1];
       }
       Kokkos::deep_copy(l.mom_cells, hc);
+      if constexpr (kOnCpu<Exec>) sort_records(l);
       l.stencil = CellList("lattiflow::stencils", nm, kStencil);  // zero = no neighbour data
       auto hs = Kokkos::create_mirror_view(l.stencil);
       for (const auto& s : tl.stencils)
@@ -2112,6 +2126,29 @@ class RefinedKokkosSolver final : public RefinedSolver {
   template <class Src>
   void store_moments(int L, const FView& g, const ScalarsT& sc, const MView& out, int only,
                      const Src& src);
+  template <class Src>  // its kernel
+  auto moments_kernel(int L, const FView& g, const ScalarsT& sc, const MView& out, int only,
+                      const Src& src) const;
+  // The records of a level by rows of cells, for the kernels of a CPU (RowRecords).
+  void sort_records(Level& l) {
+    constexpr int rows = Shape::interior / B;  // of a block
+    const int n = int(l.mom_cells.extent(0));
+    l.row_first = IndexList("lattiflow::row_first", index_t(rows) * l.nblocks + 1);
+    l.row_records = CellList("lattiflow::row_records", n, 2);
+    const auto row = [&](int k) {
+      const int p = l.mom_cells(k, 0);
+      return index_t(l.mom_cells(k, 1)) * rows + (p / kP) % kP - 1 + (D == 3 ? p / (kP * kP) - 1 : 0) * B;
+    };
+    std::vector<index_t> next(l.row_first.extent(0) + 1, 0);
+    for (int k = 0; k < n; ++k) ++next[row(k) + 2];
+    for (std::size_t r = 1; r < next.size(); ++r) next[r] += next[r - 1];
+    for (int k = 0; k < n; ++k) {
+      const index_t to = next[row(k) + 1]++;
+      l.row_records(to, 0) = l.mom_cells(k, 0) % kP - 1;
+      l.row_records(to, 1) = k;
+    }
+    for (std::size_t r = 0; r < l.row_first.extent(0); ++r) l.row_first(r) = next[r];
+  }
 
   // ---- finite-volume scalars (refined_weno.hpp) -------------------------------------
   // Their values live in fv_; Level::Scalar::c is a copy for the outputs, and
@@ -2452,7 +2489,10 @@ class RefinedKokkosSolver final : public RefinedSolver {
     std::swap(l.cur, l.old);
     for (auto& s : l.sc) std::swap(s.h, s.h_old);
     if (ibm_.on(L)) ibm_.move(L);
-    store_moments(L, l.old, scalars_for(L, false));
+    if constexpr (kByRows<Model>)  // stream_collide() has written them
+      std::swap(l.mom_old, l.mom_new);
+    else
+      store_moments(L, l.old, scalars_for(L, false));
     const bool closed = any_fv() && fv_step(L);
     if (L + 1 < num_levels()) {
       step_level<General, Scalars>(L + 1, Real(0), model);
@@ -2485,7 +2525,13 @@ class RefinedKokkosSolver final : public RefinedSolver {
   template <class Model, class Src>
   void fill_halos(int L, Real w, const Model& model, const Src& src);
 
-  // Stream + collide the interior cells of level L: l.cur -> l.old.
+  // Stream + collide the interior cells of level L: l.cur -> l.old. On a CPU by rows of cells
+  // (refined_rows.hpp), with the records of store_moments() on the way, except for HRR, with
+  // an eddy diffusivity and with D3Q27. One level alone goes cell by cell like the regular solver
+  // and gives its numbers, bit for bit.
+  template <class Model>
+  static constexpr bool kByRows =  // not D3Q27: its rows take too long to compile
+      kOnCpu<Exec> && !kIsHrr<Model> && !kIsEddy<Model> && S::Q != 27;
   template <bool General, bool Scalars, class Model>
   void stream_collide(int L, const Model& model) {
     if constexpr (General) {  // a force per cell, a sponge or scalar sources: their own kernels

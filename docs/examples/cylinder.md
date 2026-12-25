@@ -123,7 +123,7 @@ Times measured for this case, with the file that states each.
 | LattiFlow, `python examples/cylinder.py` | 8 CPU threads of a workstation that ran other jobs | 800 × 200 | 90 $D / U$ | 4 min | card of the [examples page](index.md) |
 | LattiFlow, `examples/cylinder.py`, single precision | GPU, RTX 2000 Ada | 800 × 200 | 90 $D / U$ (72 000 steps) | 3.4 s, with 1 800 readings of the force | caption in the [quick start](../getting-started/quickstart.md) |
 | LattiFlow, the same set-up, double precision | GPU, RTX 2000 Ada | 800 × 200 | 150 $D / U$ (120 000 steps) | 28.9 s (26.1 s in the solver) | [cylinder_refined_si_runs.txt](../user-guide/cylinder_refined_si_runs.txt), `uniform40_interpolated` |
-| LattiFlow, the same set-up, double precision | 8 cores of an AMD EPYC 9754 | 800 × 200 | 150 $D / U$ (120 000 steps) | 141.4 s (136.9 s in the solver) | the same file, second group |
+| LattiFlow, the same set-up, double precision | 8 cores of an AMD EPYC 7763 | 800 × 200 | 150 $D / U$ (120 000 steps) | 76.9 s (74.1 s in the solver) | the same file, second group |
 
 ## Run it
 

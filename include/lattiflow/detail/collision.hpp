@@ -284,7 +284,8 @@ struct CollisionModel {
   // k, kF: factors of the terms of second order in the equilibrium and in the force (1, or 1 / eps
   // in a porous zone; kF = 0 with ForceTerm::FirstOrder). Only the even part has them.
   // Mrt: with the correction of the class-3 rows, which are even: E - sum_k m_k(i) a_k.
-  template <class S, bool Mrt, class Store, class NuT = std::nullptr_t>
+  // kLes: is this an LES (1) or not (0), for a caller that knows it when compiling; -1: cs2 says it.
+  template <class S, bool Mrt, int kLes = -1, class Store, class NuT = std::nullptr_t>
   KOKKOS_FORCEINLINE_FUNCTION void collide_pairs(const Real* f, Real omega, Real rho, Real ux,
                                                  Real uy, Real uz, Real fx, Real fy, Real fz, Real k,
                                                  Real kF, const Store& store, NuT nu_t = nullptr) const {
@@ -295,7 +296,8 @@ struct CollisionModel {
     const Real ax = krho * ux - kF * fx, ay = krho * uy - kF * fy, az = krho * uz - kF * fz;
     using M = MrtBasis<S>;
     Real wp = omega, a[S::Q] = {};
-    if (Mrt || cs2 > 0) {  // the stress of smagorinsky_omega(): the odd parts cancel in it
+    const bool les = kLes < 0 ? cs2 > 0 : kLes > 0;
+    if (Mrt || les) {  // the stress of smagorinsky_omega(): the odd parts cancel in it
       Real p[6] = {0, 0, 0, 0, 0, 0};
       if constexpr (Mrt) {
         Real g = f[0] - Real(0.5 * S::w(0)) * A;
@@ -325,7 +327,7 @@ struct CollisionModel {
             if (M::kind(r) == 3) a[r] += Real(M::m(r, i)) * g;
         }
       }
-      if (cs2 > 0) wp = smagorinsky_rate(p, omega, rho, cs2, nu_t);
+      if (les) wp = smagorinsky_rate(p, omega, rho, cs2, nu_t);
       if constexpr (Mrt) {
         LATTIFLOW_UNROLL
         for (int r = 0; r < S::Q; ++r)

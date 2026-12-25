@@ -64,7 +64,9 @@ flowchart TD
 ```
 
 `run(n)` calls `step_level(0, 0)` n times. With three levels, one level-0
-step runs level 1 twice and level 2 four times.
+step runs level 1 twice and level 2 four times. On a CPU step 2 also writes the
+records of step 3, from the populations that it has streamed
+([refined_step.md](refined_step.md#rows-on-a-cpu)).
 
 ## What crosses a level interface: moments
 

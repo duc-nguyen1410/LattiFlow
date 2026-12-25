@@ -86,6 +86,7 @@ The force used in steps 3–4 comes from `Forcing::at()`
 | [refined_follow.md](refined_follow.md) | `detail/refined_follow.hpp`, `detail/refined_rebuild.hpp`, `detail/refined_store.hpp` | levels that follow the flow: where a level is wanted, new blocks during a run |
 | [refined_phase.md](refined_phase.md) | `detail/refined_phase.hpp`, `detail/refined_phase_follow.hpp` | two fluids on a refined grid: the finest level holds the interface and follows it |
 | [refined_step.md](refined_step.md) | `detail/refined_step.hpp` | one level's stream + collide; where extra physics goes |
+| [refined_step.md](refined_step.md#rows-on-a-cpu) | `detail/refined_rows.hpp` | the same on a CPU, a row of cells at a time |
 | [refined_output.md](refined_output.md) | `detail/refined_output.hpp`, `detail/refined_post.hpp` | density / velocity / scalar of a block cell; zero-copy views and probes per level |
 | [refined_ibm.md](refined_ibm.md) | `detail/refined_ibm.hpp` | immersed bodies on refined grids (one level per body, block lookup, level-0 units); tutorial: [../refined-ibm-guide.md](../refined-ibm-guide.md) |
 | [vtk.md](vtk.md) | `src/vtk.cpp` | ParaView output |
