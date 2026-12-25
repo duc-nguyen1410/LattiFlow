@@ -1470,6 +1470,8 @@ class Solver:
         :class:`lattiflow.ecs.FlowMap` sets it. A fixed window is not adapted
         to the flow: keep m times the sum over the axes of the largest
         ``|rho u|`` at about 0.5 or below (``fv_adaptive_window(margin=True)``).
+        A scheme that keeps the bounds (``"fv"``) takes a window that is too long
+        for the flow in several steps; ``FlowMap`` raises an error then.
         :meth:`run` raises if m is above ``1 / (4 dim diffusivity)`` of a
         finite-volume scalar."""
         return self._c.fv_window

@@ -281,7 +281,8 @@ SSP-RK2 is a mean of two such stages. Two rules see to it:
   largest part of its mass that a cell gave away in the window, and `fv_parts()` splits the window for the
   scalar into equal parts, 1 in nearly all cases, so that the weight above stays positive.
 
-A window that `fv_window` fixes is split in the same way.
+A window that `fv_window` fixes is split in the same way, except in `lattiflow.ecs`, which raises an error
+([ECS guide §2.2](../ecs-guide.md#22-the-flow-map)).
 
 A wall with a given flux adds $m q$ to the average, whatever the values are, so that they can leave the
 bounds, but only to one side: $q > 0$ makes no value smaller than the smallest, $q < 0$ none larger than the
@@ -487,8 +488,8 @@ before.
 (`ecs.tangent`, `ecs.vector_jacobian`, `ecs.optimal_perturbation`). A
 finite-volume scalar has no populations (`populations(s)` raises; its state is
 `fv_state(s)`, above). `Solver` cannot save it in a checkpoint; `RefinedSolver`
-can. `lattiflow.ecs` takes `"weno5"` on a uniform grid, with a fixed window; it refuses the other
-finite-volume schemes, and all of them on a refined grid. MPI refuses finite-volume scalars.
+can. `lattiflow.ecs` takes them on a uniform grid, with a fixed window, and refuses them on a refined
+grid. MPI refuses finite-volume scalars.
 
 ## Validation
 
