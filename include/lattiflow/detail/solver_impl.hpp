@@ -2444,14 +2444,19 @@ class KokkosSolver final : public Solver {
         run_phase_steps(steps, model);
       return;
     }
-    const bool general = has_boundaries_ || !scalars_.empty() || any_force();
+    // The kernels step the lattice scalars. Of a finite-volume scalar they read only the buoyancy,
+    // which is part of the force: alone it takes the kernels without scalars.
+    bool scalars = false, source = false;
+    for (int s = 0; s < int(scalars_.size()); ++s)
+      if (!scalars_[s].fv) scalars = true, source = source || source_on(s);
+    const bool general = has_boundaries_ || scalars || any_force() || forcing().n > 0;
     const bool sources = force_field_[0].data() != nullptr || sponge_sig_.data() != nullptr ||
-                         rot_.data() != nullptr || any_source() || any_stress();
-    if (sources && !scalars_.empty())
+                         rot_.data() != nullptr || source || any_stress();
+    if (sources && scalars)
       run_steps<true, true, true>(steps, model);
     else if (sources)
       run_steps<true, false, true>(steps, model);
-    else if (!scalars_.empty())
+    else if (scalars)
       run_steps<true, true, false>(steps, model);
     else if (general)
       run_steps<true, false, false>(steps, model);

@@ -51,7 +51,8 @@ void KokkosSolver<S, Exec, Real>::stream_collide(const Force& F, const Model& mo
   // not for D3Q27 on a GPU, where one more kernel compiles for ten minutes
   constexpr bool kMayBePlain = !Scalars && !Sources && (S::Q < 27 || kOnCpu<Exec>);
   step_cells<Exec, General, kMayBePlain>("lattiflow::stream_collide", cells_, make, flags_,
-                                         inner_ids_, near_cells_, has_boundaries_, any_force());
+                                         inner_ids_, near_cells_, has_boundaries_,
+                                         any_force() || F.n > 0);
 }
 
 template <class S, class Exec, class Real>
