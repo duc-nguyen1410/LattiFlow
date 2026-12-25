@@ -528,9 +528,8 @@ class Solver:
         and salt fingers, it leaves a false stress; "first_order" does not,
         and allows a larger time step. Use it with ``collision="trt"`` or
         "mrt": "bgk" has a larger error of its own at a large ``tau``, and
-        "hrr" refuses it. Numbers: docs/methods.md section 5.1. Not on a
-        refined grid, for two-phase flow or for the adjoint and tangent
-        functions (an error says so).
+        "hrr" refuses it. Numbers: docs/methods.md section 5.1. Not for
+        two-phase flow or the adjoint and tangent functions (an error says so).
     refine : list of (lower, upper, level), optional
         Grid refinement, the one extra input of a refined run: boxes in cells
         of this grid (``lower`` and ``upper`` corners) and the level wanted
@@ -558,15 +557,13 @@ class Solver:
         if str(equilibrium).lower() != "standard":
             raise ValueError(f"equilibrium={equilibrium!r} is not supported on a refined grid "
                              "(refine=...); use equilibrium='standard' or a regular grid")
-        if str(forcing).lower() != "guo":
-            raise ValueError(f"forcing={forcing!r} is not supported on a refined grid "
-                             "(refine=...) yet; use forcing='guo' or a regular grid")
         # a refined grid: the same inputs, handled by RefinedSolver (not a subclass)
         from .refined import RefinedSolver  # noqa: PLC0415  (that module imports this one)
         return RefinedSolver(shape, lattice=lattice, tau=tau, device=device, precision=precision,
                              block_size=16 if block_size is None else block_size,
                              collision=collision, trt_lambda=trt_lambda,
-                             smagorinsky=smagorinsky, refine=refine, hrr_sigma=hrr_sigma)
+                             smagorinsky=smagorinsky, refine=refine, hrr_sigma=hrr_sigma,
+                             forcing=forcing)
 
     def __init__(self, shape, lattice: str | None = None, tau: float = 0.6,
                  device: str = "auto", precision: str = "double", collision: str = "bgk",
