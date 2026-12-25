@@ -539,7 +539,7 @@ void stage_at_a_wall() {
       (below ? x.jhi : x.jlo) = below ? out : -out;
       const double c = x.v[MusclFaces::reach];
       double lower, upper;
-      fv_cell_fluxes(MusclFaces{scheme}, x, D, lower, upper);
+      fv_cell_fluxes(MusclFaces{scheme}, x, D, D, lower, upper);
       const double next = (c - (upper - lower)) / (1.0 - out);
       worst = std::max({worst, -next, next - 1.0});
     }
