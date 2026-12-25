@@ -597,6 +597,8 @@ NB_MODULE(_core, m) {
            [](PySolver& p, double d, const std::string& scheme) {
              return p.s().add_scalar(d, scheme_named(scheme));
            })
+      .def("set_scalar_bounds",
+           [](PySolver& p, int s, double lower, double upper) { p.s().set_scalar_bounds(s, lower, upper); })
       .def_prop_ro("num_scalars", [](const PySolver& p) { return p.s().num_scalars(); })
       .def("scalar_diffusivity", [](const PySolver& p, int s) { return p.s().scalar_diffusivity(s); })
       .def("set_scalar_uniform",
@@ -1295,6 +1297,8 @@ NB_MODULE(_core, m) {
            [](PyRefined& p, double d, const std::string& scheme) {
              return p.s().add_scalar(d, scheme_named(scheme));
            })
+      .def("set_scalar_bounds",
+           [](PyRefined& p, int s, double lower, double upper) { p.s().set_scalar_bounds(s, lower, upper); })
       .def_prop_ro("num_scalars", [](const PyRefined& p) { return p.s().num_scalars(); })
       .def("scalar_diffusivity",
            [](const PyRefined& p, int s) { return p.s().scalar_diffusivity(s); })
