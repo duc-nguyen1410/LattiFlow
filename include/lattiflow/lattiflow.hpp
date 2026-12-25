@@ -177,8 +177,8 @@ enum class ScalarScheme {
   // Finite volumes: one value per cell, face fluxes with fifth-order WENO-Z
   // reconstruction from the upwind side, central diffusion, SSP-RK3 once
   // every m flow steps (m from the largest mass flux, at most 16). For sharp,
-  // under-resolved scalars of very low diffusivity (high cell Peclet number);
-  // not more accurate than Lattice where the grid resolves the scalar.
+  // under-resolved scalars of very low diffusivity (cell Peclet number |u| / D
+  // above about 20); below that Lattice is accurate enough and costs less.
   // Not with MPI; run() refuses immersed bodies and porous zones
   // (docs/algorithms/weno_scalar.md).
   Weno5,
