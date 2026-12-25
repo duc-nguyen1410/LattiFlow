@@ -64,6 +64,7 @@
 #include "lattiflow/detail/reductions.hpp"
 #include "lattiflow/detail/scalar.hpp"
 #include "lattiflow/detail/scalar_adjoint_solver.hpp"
+#include "lattiflow/detail/scalar_bounds.hpp"
 #include "lattiflow/detail/stencils.hpp"
 #include "lattiflow/detail/streaming.hpp"
 #include "lattiflow/detail/time_step.hpp"
@@ -185,6 +186,7 @@ class KokkosSolver final : public Solver {
     std::size_t sb = 0;
     for (const ScalarField& sc : scalars_) sb += sc.fv ? fv_scalar_bytes() : scalar_bytes();
     if (any_fv()) sb += fv_work_bytes();
+    if (fv_anti_.data()) sb += fv_anti_bytes();
     return std::size_t(2) * std::size_t(cells_) * S::Q * sizeof(Real) +
            std::size_t(cells_) * (has_boundaries_ ? 2 : 1) + sb + (phase_on_ ? phase_bytes() : 0);
   }
@@ -504,6 +506,21 @@ class KokkosSolver final : public Solver {
     }
     scalars_.push_back(f);
     return int(scalars_.size()) - 1;
+  }
+
+  void set_scalar_bounds(int s, double lower, double upper) override {
+    ScalarField& sc = fv_field(s, "set_scalar_bounds");
+    fv_check_bounds(lower, upper);
+    if (fv_bounded(sc.scheme, lower, upper) && !fv_anti_.data()) {
+      const std::size_t avail = free_device_bytes<Exec>();
+      if (fv_anti_bytes() > avail)
+        throw std::runtime_error("lattiflow::set_scalar_bounds: needs " +
+                                 std::to_string(fv_anti_bytes() / 1073741824.0) + " GiB but only " +
+                                 std::to_string(avail / 1073741824.0) + " GiB is free on " + Exec::name());
+      fv_anti_ = FView("lattiflow::fv_anti", cfg_.nx, cfg_.ny, cfg_.nz, S::dim + 1);
+    }
+    sc.lo = lower;
+    sc.hi = upper;
   }
 
   int num_scalars() const override { return int(scalars_.size()); }
@@ -2102,6 +2119,8 @@ class KokkosSolver final : public Solver {
     CView c_mid;
     CView c_prev;            // the values one window ago
     bool have_prev = false;  // since the values were set
+    double lo = -std::numeric_limits<double>::infinity(), hi = -lo;  // set_scalar_bounds
+    bool bounded() const { return fv && fv_bounded(scheme, lo, hi); }
     double diffusivity = 0.0;
     double expansion = 0.0, reference = 0.0;
     Real omega = 1;
@@ -2561,7 +2580,7 @@ class KokkosSolver final : public Solver {
       }
       fv_exchange();
       bool limited = false;
-      for (const ScalarField& sc : scalars_) limited |= fv_limited(sc.scheme);
+      for (const ScalarField& sc : scalars_) limited |= fv_limited(sc.scheme) || sc.bounded();
       const double out = limited ? fv_outflow() : 0.0;
       for (int s = 0; s < int(scalars_.size()); ++s)
         if (scalars_[s].fv) fv_update(s, m, out);
@@ -2603,7 +2622,7 @@ class KokkosSolver final : public Solver {
     int m = int(most);
     if (flux > 0.0) m = int(std::clamp(std::floor(kFvCfl / flux), 1.0, most));
     for (const ScalarField& sc : scalars_)
-      if (sc.fv && sc.scheme != ScalarScheme::Weno5) {
+      if (sc.fv && (sc.scheme != ScalarScheme::Weno5 || sc.bounded())) {
         const double loss = fv_loss<S::dim>(flux, sc.diffusivity, sc.relax ? sponge_max_ : 0.0);
         while (m > 1 && m * loss > 1.0) --m;
       }
@@ -2747,17 +2766,20 @@ class KokkosSolver final : public Solver {
 
   // Step 4: finite-volume scalar s over the window of m flow steps; out: fv_outflow().
   void fv_update(int s, int m, double out) {
-    if (scalars_[s].scheme == ScalarScheme::Weno5)
-      fv_update(WenoFaces{}, s, m, out);
-    else
-      fv_update(MusclFaces{scalars_[s].scheme}, s, m, out);
-  }
-  template <class Faces>
-  void fv_update(const Faces& faces, int s, int m, double out) {
-    ScalarField& sc = scalars_[s];
-    const int n = fv_limited(sc.scheme)
+    const ScalarField& sc = scalars_[s];
+    const int n = fv_limited(sc.scheme) || sc.bounded()
                       ? fv_parts<S::dim>(out, sc.diffusivity, sc.relax ? sponge_max_ : 0.0, m) : 1;
     fv_parts_ = std::max(fv_parts_, n);
+    if (sc.bounded() && n > 1)  // the flow sped up too much for one upwind step (scalar_bounds.hpp)
+      fv_update(MusclFaces{ScalarScheme::Muscl}, s, m, n);
+    else if (sc.scheme == ScalarScheme::Weno5)
+      fv_update(WenoFaces{}, s, m, n);
+    else
+      fv_update(MusclFaces{sc.scheme}, s, m, n);
+  }
+  template <class Faces>
+  void fv_update(const Faces& faces, int s, int m, int n) {  // n: parts of the window
+    ScalarField& sc = scalars_[s];
     ScalarStage<Faces, Real, CView, FView, DensityView, FlagView, TableView, FView> st;
     st.faces = faces;
     st.js = fv_js_;
@@ -2781,9 +2803,11 @@ class KokkosSolver final : public Solver {
     st.rate = Real(sc.rate);
     for (int k = 0; k < 3; ++k) st.g[k] = Real(sc.g[k]);
     st.part.size = 1.0 / n;
+    const bool bounded = sc.bounded() && !fv_limited(faces.scheme);
+    if (bounded) st.anti = fv_anti_;
     const bool brief = fv_short_form<Exec>(st);  // weno_inner.hpp
     if (brief && has_boundaries_) find_rule_cells();
-    const int stages = fv_stages(sc.scheme);
+    const int stages = fv_stages(faces.scheme);
     const CView work[2] = {fv_c1_, fv_c2_};
     CView from = sc.c;  // the values at the start of the window stay there: the next c_prev
     for (int i = 0; i < n; ++i) {
@@ -2794,6 +2818,7 @@ class KokkosSolver final : public Solver {
         st.c = k == 0 ? from : work[k - 1];
         st.out = k == stages - 1 ? to : work[k];
         st.rk = fv_rk<Real>(k, stages);
+        st.weight = Real(fv_weight(k, stages));
         if (brief)
           run_short_form<S::dim, Exec>(Faces::label, st, has_boundaries_ ? fv_marks_ : FlagView(),
                                        has_boundaries_ ? fv_rule_list_ : IndexList());
@@ -2802,6 +2827,11 @@ class KokkosSolver final : public Solver {
       }
       from = to;
     }
+    for (int step = 0; bounded && step < 2; ++step)  // from: the new values, c_prev; the stages are free
+      Kokkos::parallel_for("lattiflow::fv_bounds", fv_cells(),
+                           FvBounds<Real, CView, FView, decltype(fv_rho1_), FlagView>{
+                               from, fv_anti_, fv_rho1_, flags_, fv_c1_, fv_c2_, sc.lo, sc.hi,
+                               {cfg_.nx, cfg_.ny, cfg_.nz}, S::dim, step == 1});
     std::swap(sc.c, sc.c_prev);
     sc.have_prev = true;
   }
@@ -2835,7 +2865,8 @@ class KokkosSolver final : public Solver {
   DensityView fv_rho_, fv_rho1_;  // density at the start and at the end of the window
   CView fv_ex_;                  // mass that left through the boundaries of a cell in it
   FView fv_js_;                  // mass through the lower faces (x, y, z, axis) in it
-  // What the next flow step is to do with it: nothing, or start or go on with the sum of a window,
+  FView fv_anti_;                // scalars with bounds: A of scalar_bounds.hpp (x, y, z, axis or dim)
+  // What the next flow step is to do with fv_js_: nothing, or start or go on with the sum of a window,
   // where the kernel can (FlowAndFlux, on a GPU); it then sets Off. Else fv_add_links() does it.
   enum class FluxSum { Off, Start, Add } flux_sum_ = FluxSum::Off;
   double sponge_max_ = 0.0;    // largest rate of the sponge layers
@@ -3313,6 +3344,7 @@ class KokkosSolver final : public Solver {
     return std::size_t(cells_) * ((3 + S::dim) * sizeof(Real) + 2 * sizeof(double) +
                                   (kOnCpu<Exec> ? 0 : sizeof(CellId)));
   }
+  std::size_t fv_anti_bytes() const { return std::size_t(cells_) * (S::dim + 1) * sizeof(Real); }
   std::size_t scalar_bytes() const { return std::size_t(cells_) * (2 * SS::Q + 1) * sizeof(Real); }
 
   ScalarField& field(int s, const char* what) {

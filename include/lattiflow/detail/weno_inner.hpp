@@ -28,10 +28,12 @@ namespace lattiflow::detail {
 template <class Stage>
 constexpr bool fv_known_members() {
   constexpr bool all = requires {
-    Stage{{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}};
+    Stage{{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+          {}, {}, {}, {}, {}, {}};
   };
   constexpr bool more = requires {
-    Stage{{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}};
+    Stage{{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+          {}, {}, {}, {}, {}, {}, {}};
   };
   return all && !more;
 }
@@ -43,6 +45,7 @@ template <class Exec, class Stage>
 bool fv_short_form(const Stage& st) {
   static_assert(decltype(st.faces)::reach <= kFvReach);
   if (kOnCpu<Exec> || !fv_known_members<Stage>()) return false;
+  if (st.anti.data() != nullptr) return false;  // a scalar with bounds (scalar_bounds.hpp)
   for (int a = 0; a < st.dim; ++a)
     if (st.n[a] < kFvReach) return false;  // wrap() goes round once
   return true;

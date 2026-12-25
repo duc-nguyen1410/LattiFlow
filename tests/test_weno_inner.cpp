@@ -142,9 +142,11 @@ void takes_short_form(const char* name) {
   check(fv_short_form<Exec>(st) == !kOnCpu<Exec>, std::string(kOnCpu<Exec> ? "a CPU does not take" : "a GPU takes") + " it");
   st.n[0] = 2;
   check(!fv_short_form<Exec>(st), "not with fewer than 3 cells along an axis");
+  st.n[0] = 3, st.anti = decltype(st.anti)("anti", 3, 8, 1, 3);
+  check(!fv_short_form<Exec>(st), "not for a scalar with bounds");
 }
 struct OneMore {  // than the short form knows
-  int a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r, s, t, u, v, w, x, y;
+  int a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r, s, t, u, v, w, x, y, z, aa;
 };
 
 template <class Exec>
