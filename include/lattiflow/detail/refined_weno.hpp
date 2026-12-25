@@ -132,6 +132,8 @@ class RefinedWeno {
     FView nut;                         // eddy viscosity (units of the level) added up over the steps
                                        // of the window, (cell, 0, block); or empty
     double nut_max = 0;                // largest value of nut at a face
+    double eddy = 0;                   // largest eddy viscosity of a face, mean over a window, since
+                                       // the windows were chosen; infinity: not known
     FView bc_u;                        // inlet profiles of the flow (one-cell halo), or empty
 
     std::int64_t history() const {  // for a checkpoint

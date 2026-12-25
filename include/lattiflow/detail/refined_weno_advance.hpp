@@ -652,6 +652,7 @@ void RefinedWeno<Dim, B, Real, Exec, FView, CView, NbrView, TableView>::close_ed
       },
       Kokkos::Max<double>(most));
   l.nut_max = std::max(most, most_coarse);
+  l.eddy = std::max(l.eddy, l.nut_max / l.m);
 }
 
 template <int Dim, int B, class Real, class Exec, class FView, class CView, class NbrView,

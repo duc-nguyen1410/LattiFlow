@@ -40,6 +40,7 @@
 #include <array>
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 #include <map>
 #include <memory>
 #include <set>
@@ -2170,6 +2171,8 @@ class RefinedKokkosSolver final : public RefinedSolver {
   // and m fv_loss() <= 1 for the schemes other than Weno5. With limited face values, no window
   // ends within one of the next coarser level (refined_weno.hpp): the finest level would hold the
   // others at 2, 1, 1, .. steps. If all scalars are of this kind, level L can take 4 2^L steps.
+  // With an eddy diffusivity, D_L is the diffusivity plus twice the largest eddy diffusivity of the
+  // windows before (it can grow); the first windows of run(), where it is not known, have one step.
   void fv_windows(int left) {
     fv_.new_window();
     bool limited = false, all = true;
@@ -2182,12 +2185,14 @@ class RefinedKokkosSolver final : public RefinedSolver {
       double worst = 2.0 * flux;
       for (const ScalarInfo& s : scalars_) {
         if (!s.fv) continue;
-        worst = std::max(worst, 4.0 * D * std::ldexp(s.diffusivity, L));
+        const double d = std::ldexp(s.diffusivity, L) +
+                         (s.prandtl > 0.0 ? 2.0 * fv_.levels[L].eddy / s.prandtl : 0.0);
+        worst = std::max(worst, 4.0 * D * d);
         if (sponge_on() && s.relax) worst = std::max(worst, 4.0 * sponge_max_[L]);
         if (s.scheme != ScalarScheme::Weno5)
-          worst = std::max(worst, fv_loss<D>(flux, std::ldexp(s.diffusivity, L),
-                                             sponge_on() && s.relax ? sponge_max_[L] : 0.0));
+          worst = std::max(worst, fv_loss<D>(flux, d, sponge_on() && s.relax ? sponge_max_[L] : 0.0));
       }
+      fv_.levels[L].eddy = 0.0;
       const int most = L > 0 ? 2 * fv_.levels[L - 1].m : left;
       int& m = fv_.levels[L].m;
       m = all ? kFvMaxLevelWindow << L : kFvMaxLevelWindow;
@@ -2236,6 +2241,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     for (const ScalarInfo& s : scalars_)
       for (int L = 0; s.fv && s.relax && sponge_on() && L < num_levels(); ++L)
         fv_check_sponge<D>(s.scheme, sponge_max_[L], std::ldexp(s.diffusivity, L));
+    for (auto& l : fv_.levels) l.eddy = std::numeric_limits<double>::infinity();
     update_fv_force(false);
   }
 
