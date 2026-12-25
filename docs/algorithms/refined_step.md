@@ -75,7 +75,8 @@ pass per row of $B$ cells instead of one per cell (`StepRow`):
   with a cell in a porous zone or in a sponge layer, and all rows if a scalar
   has a source. HRR reads the velocities of the neighbours; it keeps the two
   kernels of `step_cells()` ([time_step.md](time_step.md)) and `StoreMoments`, and
-  so does a run with an eddy diffusivity (`EddyModel`).
+  so does a run with an eddy diffusivity (`EddyModel`). D3Q27 keeps them because
+  its rows take too long to compile (`kByRows` in `refined_impl.hpp`).
 - **Halo cells** that face another level are filled 16 at a time
   (`FillCells`), and the mass flux of the links for the finite-volume scalars
   is computed for the faces of a row (`LinkFluxRow`).
@@ -163,7 +164,7 @@ four named sub-steps, then two steps of level L + 1:
 | halo cells facing another level | `fill_halos(L, w)` | `HaloFill` ([level_coupling.md](level_coupling.md)) |
 | stream + collide | `stream_collide(L)` | `BlockStreamCollide` |
 | swap `cur` / `old` (flow and scalars) | in `step_level` | — |
-| interface moments | `store_moments(L, …)`; on a CPU written by `stream_collide(L)`, except with HRR and with an eddy diffusivity | `StoreMoments` |
+| interface moments | `store_moments(L, …)`; on a CPU written by `stream_collide(L)`, except with HRR, an eddy diffusivity and D3Q27 | `StoreMoments` |
 
 ## Where extra physics goes
 

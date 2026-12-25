@@ -2443,11 +2443,12 @@ class RefinedKokkosSolver final : public RefinedSolver {
   void fill_halos(int L, Real w, const Model& model, const Src& src);
 
   // Stream + collide the interior cells of level L: l.cur -> l.old. On a CPU by rows of cells
-  // (refined_rows.hpp), with the records of store_moments() on the way, except for HRR and
-  // with an eddy diffusivity. One level alone goes cell by cell like the regular solver and gives
-  // its numbers, bit for bit.
+  // (refined_rows.hpp), with the records of store_moments() on the way, except for HRR, with
+  // an eddy diffusivity and with D3Q27. One level alone goes cell by cell like the regular solver
+  // and gives its numbers, bit for bit.
   template <class Model>
-  static constexpr bool kByRows = kOnCpu<Exec> && !kIsHrr<Model> && !kIsEddy<Model>;
+  static constexpr bool kByRows =  // not D3Q27: its rows take too long to compile
+      kOnCpu<Exec> && !kIsHrr<Model> && !kIsEddy<Model> && S::Q != 27;
   template <bool General, bool Scalars, class Model>
   void stream_collide(int L, const Model& model) {
     if constexpr (General) {  // a force per cell, a sponge or scalar sources: their own kernels
