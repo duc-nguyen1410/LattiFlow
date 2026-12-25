@@ -332,6 +332,11 @@ $C_\infty$. $q$ and $h$ have the units of a velocity (flux per unit area per
 unit concentration), and both are the same number on every refined level
 because one level-$L$ step and cell shrink together.
 
+Finite-volume scalars (`add_scalar(..., scheme="fv")` or `"weno5"`) have no
+populations; the two rules mean the same there, with the same $q$, $h$ and
+signs. How the flux enters a cell:
+[algorithms/weno_scalar.md](../algorithms/weno_scalar.md#walls-bodies-inlets-and-outlets).
+
 Exact steady 1D solutions for the checks (fluid between a wall at
 $y_0 = 1/2$ with flux/Robin and a value wall $C_1$ at $y_1 = H + 1/2$,
 diffusivity $D$):
