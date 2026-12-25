@@ -23,7 +23,8 @@ background) is part of them, and rest is then an equilibrium.
 
 Finite-volume scalars
 ---------------------
-A scalar added with ``scheme="weno5"`` has no populations. Its part of x is two
+A scalar added with a finite-volume scheme (``"weno5"``, ``"fv"``, any
+:class:`lattiflow.FiniteVolume`) has no populations. Its part of x is two
 values per active cell: C now, and C one window ago, from which the solver
 extrapolates the buoyancy of the next window. The solver advances such a scalar
 once per window of m flow steps and normally chooses m from the flow at every
@@ -34,7 +35,10 @@ of m steps and one shorter window for the steps left (T need not be a multiple o
 m, so an odd T stays possible); after a shorter last window the second value is
 scaled to a whole window, C - (m / m_last) (C - C_last). The fixed m is not adapted
 to the flow afterwards: if the flow becomes much faster along a branch, make a new
-``FlowMap`` (``Solver.fv_window = 0`` first). For uniform grids;
+``FlowMap`` (``Solver.fv_window = 0`` first). The schemes that keep the bounds of the
+scalar (``"fv"``, ``"fv-minmod"``, ``"fv-upwind1"``) need more than one step for a window
+that is too long for the flow. Their number jumps with the state and so would F^T, so
+``FlowMap`` raises :class:`WindowTooLong` then. For uniform grids;
 ``tangent``, ``vector_jacobian`` and ``optimal_perturbation`` do not take such a
 scalar.
 
@@ -138,14 +142,19 @@ def _release_gpu_cache():
 # ----------------------------------------------------------------------
 # Flow map
 # ----------------------------------------------------------------------
+class WindowTooLong(RuntimeError):
+    """The fixed window of a :class:`FlowMap` is too long for the flow: see "Finite-volume
+    scalars" above. The message names a window that fits."""
+
+
 class FlowMap:
     """State vector and flow map of a :class:`lattiflow.Solver`.
 
     The state covers the flow and every scalar of the solver, at the active
     cells (geometry id 0 or a porous id >= 128). Wall cells keep the values they
-    had when the FlowMap was made. With a scalar of ``scheme="weno5"`` the
-    window of the solver is fixed (``fv_window``, in steps, None without such a
-    scalar; see "Finite-volume scalars" above).
+    had when the FlowMap was made. With a finite-volume scalar (``scheme="weno5"``,
+    ``"fv"``, ...) the window of the solver is fixed (``fv_window``, in steps, None
+    without such a scalar; see "Finite-volume scalars" above).
 
     gpu_arrays: keep Newton's and Arnoldi's vectors on the GPU (needs CuPy
     and a GPU that it can use).
@@ -179,10 +188,10 @@ class FlowMap:
             closed = not _np.isin(geometry, open_ids).any()
         self.closed = closed
         self.active = (geometry == 0) | (geometry >= 128)
-        if self._weno:  # one window for every call of the flow map
+        if self._fv:  # one window for every call of the flow map
             self.fv_window = solver.fv_window or solver.fv_adaptive_window(margin=True)
             solver.fv_window = self.fv_window
-            logger.info(f"FlowMap: the window of the weno5 scalars is fixed at {self.fv_window} "
+            logger.info(f"FlowMap: the window of the finite-volume scalars is fixed at {self.fv_window} "
                         "time steps (Solver.fv_window)")
         self._full = {f: self._read(f) for f in self.fields}
         self._sizes = [int(self.active.sum()) * self._full[f].shape[-1] for f in self.fields]
@@ -205,29 +214,25 @@ class FlowMap:
                                       "the phase is not part of its state")
         self.solver = solver
         self.fields = [-1] + list(range(solver.num_scalars))
-        # scalars with scheme "weno5": values per cell, no populations ("Finite-volume scalars")
+        # finite-volume scalars and their schemes: values per cell, no populations ("Finite-volume scalars")
         scheme = getattr(solver, "scalar_scheme", None)
-        names = [scheme(f) if scheme is not None else "lattice" for f in self.fields[1:]]
-        for name in names:
-            if name not in ("lattice", "weno5"):
-                raise NotImplementedError(f"lattiflow.ecs does not support a scalar with scheme={name!r} "
-                                          "yet. Use scheme=\"weno5\" or \"lattice\"")
-        self._weno = [f for f in self.fields[1:] if names[f] == "weno5"]
+        names = {f: scheme(f) if scheme is not None else "lattice" for f in self.fields[1:]}
+        self._fv = {f: name for f, name in names.items() if name != "lattice"}
         self.fv_window = None  # steps of their window, fixed by __init__
         # A lattice scalar with a source term (set_scalar_source, a background gradient) keeps its
         # value per cell, which set_populations derives from the velocity, and the velocity holds
         # half the buoyancy force of that value: three passes of set_state settle the two.
         sources = getattr(solver, "_sources", {})
-        self._passes = 3 if any(on for f, on in sources.items() if f not in self._weno) else 1
+        self._passes = 3 if any(on for f, on in sources.items() if f not in self._fv) else 1
 
     def size(self) -> int:
         return sum(self._sizes)
 
     def _read(self, f):
         """Field f of the solver on the full grid, shape (*shape, columns): the
-        populations, or for a weno5 scalar its values now and one window of
+        populations, or for a finite-volume scalar its values now and one window of
         ``fv_window`` steps ago."""
-        if f not in self._weno:
+        if f not in self._fv:
             return self.solver.populations(f)
         v = self.solver.fv_state(f)
         last = self.solver.fv_last_window
@@ -242,21 +247,46 @@ class FlowMap:
 
     def set_state(self, x) -> None:
         """Load state x (numpy or cupy) into the solver."""
-        x = _host(x)
+        x = self._checked(x)
         full, start = {}, 0
         for f, n in zip(self.fields, self._sizes):
             full[f] = self._full[f].copy()
             full[f][self.active] = x[start:start + n].reshape(-1, full[f].shape[-1])
             start += n
-        # the weno5 scalars first: a lattice scalar with a source reads the velocity, which
+        # the finite-volume scalars first: a lattice scalar with a source reads the velocity, which
         # holds half of their buoyancy force
-        for f in self._weno:
+        for f in self._fv:
             self.solver.set_fv_state(_np.moveaxis(full[f], -1, 0), f)
             self.solver.fv_window = self.solver.fv_last_window = self.fv_window
         for _ in range(self._passes):
             for f in self.fields:
-                if f not in self._weno:
+                if f not in self._fv:
                     self.solver.set_populations(full[f], f)
+
+    def _checked(self, x):
+        """State x as a numpy array, if its size is that of this flow map."""
+        x = _host(x)
+        if x.shape != (self.size(),):
+            raise ValueError(
+                f"a state of this FlowMap is a vector of {self.size()} numbers, and x has the shape {x.shape}: "
+                "it belongs to another grid or lattice, or to other scalars (a scalar has 5 or 7 numbers "
+                "per cell with scheme=\"lattice\" and 2 with a finite-volume scheme)")
+        return x
+
+    def _run(self, steps):
+        """Run the solver ``steps`` time steps with whole windows (see :class:`WindowTooLong`)."""
+        self.solver.run(steps)
+        parts = self.solver._c._fv_last_parts if self._fv else 1  # a number that run() has left
+        if parts > 1:
+            m, s = self.fv_window, self.solver
+            fits = min(m // parts, s.fv_adaptive_window(margin=True))
+            raise WindowTooLong(
+                f"the window of {m} time steps that this FlowMap keeps for its finite-volume scalars is too long "
+                f"for the flow: to keep the bounds of the scalar, a window took {parts} steps of the scalar "
+                "instead of one. " + (
+                    f"Set solver.fv_window = {fits} and make a new FlowMap" if fits else
+                    "No window is short enough: use a smaller velocity or diffusivity in lattice units (a "
+                    "smaller time step), or scheme=\"weno5\""))
 
     def __call__(self, x, steps) -> _np.ndarray:
         """F^steps(x): run ``steps`` time steps from state x; same array type as x.
@@ -264,7 +294,7 @@ class FlowMap:
         if steps != int(steps):
             return self.fractional(x, steps)
         self.set_state(x)
-        self.solver.run(int(steps))
+        self._run(int(steps))
         return _xp(x).asarray(self.state())
 
     def fractional(self, x, T, derivative=False):
@@ -276,11 +306,11 @@ class FlowMap:
         n0 -= 1 - n0 % 2  # odd
         s = (T - n0) / 2  # in [1, 2): between the middle nodes
         self.set_state(x)
-        self.solver.run(n0)
+        self._run(n0)
         xp = _xp(x)
         ys = [xp.asarray(self.state())]
         for _ in range(3):
-            self.solver.run(2)
+            self._run(2)
             ys.append(xp.asarray(self.state()))
         w = [-(s - 1) * (s - 2) * (s - 3) / 6, s * (s - 2) * (s - 3) / 2,
              -s * (s - 1) * (s - 3) / 2, s * (s - 1) * (s - 2) / 6]
@@ -314,8 +344,8 @@ class FlowMap:
 
     def _per_field(self, x, fn):
         """State x with fn(p, f) applied to the populations p of each field f on the
-        full grid (shape (*shape, q), zero at inactive cells; a weno5 scalar: its
-        two values per cell)."""
+        full grid (shape (*shape, q), zero at inactive cells; a finite-volume scalar:
+        its two values per cell)."""
         xp = _xp(x)
         active = xp.asarray(self.active)
         out, start = [], 0
@@ -356,7 +386,7 @@ class FlowMap:
     def reflect(self, x, axis, same_boundaries=True):
         """R x: state x mirrored about the centre plane of `axis` (cell i -> n - 1 - i),
         each population moved to the mirrored direction (c_axis -> -c_axis; the
-        values of a weno5 scalar have no direction).
+        values of a finite-volume scalar have no direction).
         R R = I; a symmetry of the flow if geometry, boundaries and forces are.
         same_boundaries: the cell ids must be mirror symmetric (default). False:
         only the pattern of active cells must be, for two boundaries with
@@ -367,7 +397,7 @@ class FlowMap:
             raise ValueError(f"the geometry is not symmetric about the centre plane of axis {axis}")
         def mirror(p, f):
             xp = _xp(p)
-            if f in self._weno:
+            if f in self._fv:
                 return xp.flip(p, axis)
             return xp.flip(p, axis)[..., xp.asarray(_mirror(p.shape[-1], g.ndim, axis))]
         return self._per_field(x, mirror)
@@ -472,7 +502,7 @@ class _RefinedFlowMap(FlowMap):
             for part in self._parts])
 
     def set_state(self, x) -> None:
-        x = _host(x)
+        x = self._checked(x)
         rows = {p: x[p.slice].reshape(-1, p.columns) / p.scale for p in self._parts}
         for f in self.fields * self._passes:
             full = self._full[f].copy()
@@ -659,10 +689,10 @@ def _needs_uniform_grid(fmap, what):
             "tangent and adjoint of the time step, which only the uniform Solver has. "
             "jacobian_vector (finite differences) works on refined grids, and with it newton, "
             "stability and continuation")
-    if getattr(fmap, "_weno", None):
+    if getattr(fmap, "_fv", None):
         raise NotImplementedError(
-            f"lattiflow.ecs.{what} is not available with a scalar of scheme=\"weno5\": the exact "
-            "tangent and adjoint of the time step do not cover a finite-volume scalar. "
+            f"lattiflow.ecs.{what} is not available with a scalar of scheme={next(iter(fmap._fv.values()))!r}: "
+            "the exact tangent and adjoint of the time step do not cover a finite-volume scalar. "
             "jacobian_vector (finite differences) works with it, and so do newton, stability "
             "and continuation")
 
@@ -963,7 +993,9 @@ def newton(fmap, x0, steps, tol=1e-8, max_iter=20, krylov_dim=50, krylov_dim_min
     trust_radius_min: the smallest step that is tried; None (default) is
     1e-10 ||x0||, at most 1e-4. Steps for which the linear model promises less
     than 0.1 % are not tried either. A step that raises the residual is never
-    taken: Newton stops if none lowers it.
+    taken: Newton stops if none lowers it. A step to a flow that is too fast for the
+    window of a finite-volume scalar (:class:`WindowTooLong`) counts as such a step; the
+    error is raised if x0 needs it, or if the last step tried does.
 
     eps: size of the perturbation in the finite-difference Jacobian products;
     None (default) is 1e-7 max(||x||, 1).
@@ -1064,8 +1096,17 @@ def newton(fmap, x0, steps, tol=1e-8, max_iter=20, krylov_dim=50, krylov_dim_min
             project=lambda v: xp.concatenate([project(v[:n]), v[n:]]),
             rel_tol=gmres_rel_tol, reuse=reuse)
 
+        too_long = None  # the error of the last step tried, if its flow was too fast for the window
+
         def trial(dz):
-            b_new, payload = evaluate(z_base + dz)
+            nonlocal too_long
+            try:
+                b_new, payload = evaluate(z_base + dz)
+            except WindowTooLong as e:
+                too_long = e
+                return _np.nan, (None, None)
+            if float(xp.linalg.norm(dz)) > 0:
+                too_long = None
             return float(xp.linalg.norm(b_new)), (b_new, payload)
 
         dz, error, trust_radius, (b, (fx, dfdT)) = trust_region_step(
@@ -1073,6 +1114,8 @@ def newton(fmap, x0, steps, tol=1e-8, max_iter=20, krylov_dim=50, krylov_dim_min
             trust_radius_min, trust_radius_max)
         del Q  # free this basis before the next one is built
         if not float(xp.linalg.norm(dz)) > 0:
+            if too_long:
+                raise too_long
             logger.info(f"Newton {i}: no step lowers the residual {norm_b:.5e}, stopped")
             break
         z = z_base + dz
@@ -1206,6 +1249,8 @@ def stability(fmap, x, steps, n=60, tol=1e-6, nconv=5, nmodes=5, guess=None, eps
     i.e. a non-integer steps). Removes the multiplier-1 modes (orbit phase,
     translations) and leaves the other eigenvalues unchanged, as DECS's
     projectNeutralDrift.
+    x should be a fixed point of the flow map: a warning gives |x - F^steps(x)| if it
+    is above 1e-6 max(|x|, 1).
 
     drop_odd_even: leave out Ritz values with a negative real multiplier
     (Im lambda = pi / steps). These are lattice odd-even modes that flip sign
@@ -1231,6 +1276,10 @@ def stability(fmap, x, steps, n=60, tol=1e-6, nconv=5, nmodes=5, guess=None, eps
                 v = v - b * xp.vdot(b, v)
             return v
     fx = flow(x, steps)
+    residual = float(xp.linalg.norm(fmap.project(fx - x)))
+    if residual > 1e-6 * max(float(xp.linalg.norm(x)), 1.0):
+        logger.warning(f"stability: x is not a fixed point of the flow map, |x - F^T(x)| = {residual:.2e}. The "
+                       "growth rates are those of a flow that changes: converge x first (newton)")
     apply = lambda v: project(jacobian_vector(flow, x, v, steps, fx, eps))
     rng = _np.random.default_rng(seed)
     r = rng.random(fmap.size())
@@ -1301,8 +1350,9 @@ def continuation(fmap, set_param, x0, mu0, dmu, steps, n_points=20, mu_end=None,
     and shift, as DECS: (dT / T)^2, (da / max(|a|, 1))^2), ds is adjusted until
     the predicted residual lies in [guess_error_min, guess_error_max], and
     Newton corrects at fixed mu. If Newton fails, ds is halved (and not enlarged
-    again before a point converges); the branch ends when it fails at ds_min.
-    Stops after n_points or once mu passes mu_end.
+    again before a point converges); the branch ends when it fails at ds_min, and with a
+    warning where the flow gets too fast for the window of a finite-volume scalar
+    (:class:`WindowTooLong`). Stops after n_points or once mu passes mu_end.
 
     arclength: True corrects mu together with x, orthogonally to the secant
     (pseudo-arclength continuation, Keller 1977; DECS continuation_type
@@ -1390,7 +1440,10 @@ def continuation(fmap, set_param, x0, mu0, dmu, steps, n_points=20, mu_end=None,
             x_p = b_.x + f * (b_.x - a_.x)
             T_p = b_.period + f * (b_.period - a_.period) if search_period else steps
             s_p = b_.shift + f * (b_.shift - a_.shift) if search_shift is not None else 0.0
-            err = residual(x_p, mu_p, T_p, s_p)
+            try:
+                err = residual(x_p, mu_p, T_p, s_p)
+            except WindowTooLong:  # solve() starts from the same state
+                break
             logger.info(f"continuation: ds {ds:.3g}, predicted mu {mu_p:.6g}, residual {err:.3e}")
             if guess_error_min <= err <= guess_error_max:
                 break
@@ -1408,7 +1461,11 @@ def continuation(fmap, set_param, x0, mu0, dmu, steps, n_points=20, mu_end=None,
             dmu_ = (b_.mu - a_.mu) * float(_np.linalg.norm(x_p)) / scale
             norm = float(_np.sqrt(_np.linalg.norm(b_.x - a_.x) ** 2 + dmu_ ** 2))
             tangent = (scale, (b_.x - a_.x) / norm, dmu_ / norm)
-        p = solve(x_p, mu_p, T_p, s_p, tangent)
+        try:
+            p = solve(x_p, mu_p, T_p, s_p, tangent)
+        except WindowTooLong as e:
+            logger.warning(f"continuation: the branch ends at mu = {branch[-1].mu:.6g}, before {mu_p:.6g}: {e}")
+            break
         failed = p is None
         if p is not None:
             branch.append(p)

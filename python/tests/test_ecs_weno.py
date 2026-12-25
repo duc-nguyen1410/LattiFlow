@@ -1,5 +1,5 @@
-"""lattiflow.ecs with a finite-volume scalar (add_scalar(..., scheme="weno5")): the
-state and the fixed window, restart, symmetries, then Newton, Arnoldi and
+"""lattiflow.ecs with a finite-volume scalar (add_scalar(..., scheme="weno5"), "fv" and the
+others): the state and the fixed window, restart, symmetries, then Newton, Arnoldi and
 continuation against the same flows with a lattice scalar (test_ecs.py). The
 numbers in the comments were measured with these tests (CPU, double precision)."""
 import numpy as np
@@ -10,6 +10,9 @@ from lattiflow import ecs
 
 DEVICES = ["cpu"] + (["gpu"] if lattiflow.gpu_available() else [])
 ONE = "gpu" if lattiflow.gpu_available() else "cpu"
+SCHEMES = ["weno5", "fv", "fv-minmod", "fv-upwind3", "fv-upwind1", "fv-centered2"]
+every_scheme = pytest.mark.parametrize("scheme", SCHEMES)
+both = pytest.mark.parametrize("scheme", ["weno5", "fv"])
 
 
 def _plates(device, ra, scheme="weno5", prandtl=1.0, U=0.0, noise=True):
@@ -43,22 +46,22 @@ def _nusselt(s):
     return 1 + (v * c).mean() * c.shape[1] / s.scalar_diffusivity(0)
 
 
-def _fingers(device, n=32):
+def _fingers(device, scheme="weno5", n=32):
     """_gradient_box of test_ecs.py (perturbations of temperature and salt about uniform
-    gradients, periodic) with the salt as a weno5 scalar."""
+    gradients, periodic) with the salt as a finite-volume scalar."""
     s = lattiflow.Solver((n, n), tau=0.8, device=device, precision="double")
     nu = s.viscosity
     kT, kS, g, aT, aS, GT, GS = nu, nu / 8, 1e-3, 1.0, -1.0, 2e-2, 1e-2
     s.add_scalar(kT, expansion=aT)
-    s.add_scalar(kS, expansion=aS, scheme="weno5")
+    s.add_scalar(kS, expansion=aS, scheme=scheme)
     s.gravity = (0.0, -g)
     s.set_scalar_source(0, velocity=(0.0, -GT))
     s.set_scalar_source(1, velocity=(0.0, -GS))
     return s, (nu, kT, kS, g * aT, g * aS, GT, GS)
 
 
-def _two_scalars(device):
-    """A lattice temperature and a weno5 salt between plates (_double_diffusive_box of
+def _two_scalars(device, scheme="weno5"):
+    """A lattice temperature and a finite-volume salt between plates (_double_diffusive_box of
     test_ecs.py), no sources."""
     H = 16
     s = lattiflow.Solver((2 * H, H + 2), tau=0.8, device=device, precision="double")
@@ -68,7 +71,7 @@ def _two_scalars(device):
     ids[:, 0], ids[:, -1] = hot, cold
     s.geometry = ids
     s.add_scalar(s.viscosity, expansion=1.0, reference=0.5)
-    s.add_scalar(0.125 * s.viscosity, expansion=-0.5, reference=0.5, scheme="weno5")
+    s.add_scalar(0.125 * s.viscosity, expansion=-0.5, reference=0.5, scheme=scheme)
     s.gravity = (0.0, -10500 * s.viscosity ** 2 / H ** 3)
     x, y = np.meshgrid(np.arange(2 * H) + 0.5, np.arange(H + 2), indexing="ij")
     roll = np.cos(np.pi * x / H) * np.sin(np.pi * y / (H + 1))
@@ -77,24 +80,24 @@ def _two_scalars(device):
     return s
 
 
-def _one_scalar(device):
-    """One weno5 scalar of low diffusivity (Pr 5), so that a window has several steps."""
-    return _plates(device, 20000.0, prandtl=5.0, noise=False)
+def _one_scalar(device, scheme="weno5"):
+    """One finite-volume scalar of low diffusivity (Pr 5), so that a window has several steps."""
+    return _plates(device, 20000.0, scheme, prandtl=5.0, noise=False)
 
 
-def _sources(device):
-    """Sources (background gradients) on a lattice and on a weno5 scalar, random start."""
-    s, _ = _fingers(device)
+def _sources(device, scheme="weno5"):
+    """Sources (background gradients) on a lattice and on a finite-volume scalar, random start."""
+    s, _ = _fingers(device, scheme)
     rng = np.random.default_rng(5)
     s.set_scalar(0.1 * rng.standard_normal(s.shape), 0)
     s.set_scalar(0.1 * rng.standard_normal(s.shape), 1)
     return s
 
 
-def _source_weno(device):
-    """One weno5 scalar with a source (a background gradient) and buoyancy, random start."""
+def _source_fv(device, scheme="weno5"):
+    """One finite-volume scalar with a source (a background gradient) and buoyancy, random start."""
     s = lattiflow.Solver((32, 32), tau=0.8, device=device, precision="double")
-    s.add_scalar(s.viscosity / 8, expansion=-1.0, scheme="weno5")
+    s.add_scalar(s.viscosity / 8, expansion=-1.0, scheme=scheme)
     s.gravity = (0.0, -1e-3)
     s.set_scalar_source(0, velocity=(0.0, -1e-2))
     s.set_scalar(0.1 * np.random.default_rng(5).standard_normal(s.shape), 0)
@@ -102,18 +105,19 @@ def _source_weno(device):
 
 
 # relative distance to the uninterrupted run that each case must keep (measured: see below)
-RESTART = [(_one_scalar, 1e-12), (_two_scalars, 1e-12), (_source_weno, 1e-12), (_sources, 1e-9)]
+RESTART = [(_one_scalar, 1e-12), (_two_scalars, 1e-12), (_source_fv, 1e-12), (_sources, 1e-9)]
 
 
 @pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("make, tol", RESTART, ids=[m.__name__ for m, _ in RESTART])
-def test_restart_is_the_same_run(device, make, tol):
+@every_scheme
+def test_restart_is_the_same_run(scheme, device, make, tol):
     # after set_state(x) the run depends on x and the number of steps only: twice the same
     # arrays, whatever the solver did in between, and the run that was not interrupted.
     # Measured |restart - direct| / |change|: 0 with weno5 scalars only,
     # up to 2.3e-14 beside a lattice scalar, 3.8e-11 beside a lattice scalar with a source (its
     # value per cell is settled from the velocity: test_flow_map_with_background_gradients)
-    s = make(device)
+    s = make(device, scheme)
     s.run(40)                              # windows chosen by the solver
     fmap = ecs.FlowMap(s)
     m = fmap.fv_window
@@ -288,7 +292,7 @@ def test_stability_of_rest_gives_the_finger_growth_rate():
     # test_ecs.py with the salt as a weno5 scalar (windows of 9 steps at rest): the largest
     # eigenvalue of the continuous equations over the Fourier modes of the box
     n = 32
-    s, (nu, kT, kS, bT, bS, GT, GS) = _fingers("cpu", n)
+    s, (nu, kT, kS, bT, bS, GT, GS) = _fingers("cpu", n=n)
     exact = -np.inf
     for i in range(0, 8):
         for j in range(0, 8):
