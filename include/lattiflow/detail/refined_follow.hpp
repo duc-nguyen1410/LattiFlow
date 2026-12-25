@@ -182,6 +182,7 @@ bool RefinedKokkosSolver<S, Exec, Real, B>::follow_flow() {
   for (const BlockKey& k : follow_.base) tree.make(k);
   const std::vector<RefineBox> boxes = find_boxes();
   const double find = clock.seconds();
+  if (two_.on && boxes.empty()) return false;  // one fluid is gone: the blocks stay
   for (const RefineBox& box : boxes) tree.refine(box, B);
   tree.balance();
   const double leaves = clock.seconds() - find;

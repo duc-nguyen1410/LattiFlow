@@ -184,6 +184,9 @@ void RefinedKokkosSolver<S, Exec, Real, B>::phase_blocks(const ScalarFn& phi) {
       if (!follow_flow()) break;
     }
     two_.start.clear();
+    if (num_levels() - 1 != follow_.rule.max_level)
+      throw std::invalid_argument("lattiflow::RefinedSolver::set_phase: no interface for follow(), phi is "
+                                  "0 or 1 everywhere");
   }
 }
 
@@ -252,6 +255,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::phase_transfer(const TransferPlan& p
       convert(L, L - 1, moves[L].refine);
     }
     // h, h_old and phi of the finest level: in arrays with room for more blocks, as Kept::room.
+    const auto present = two_.room;  // stays until all is copied
     {
       const int n = int(next.back().cur.extent(2));
       auto& r = two_.room;
@@ -289,6 +293,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::phase_transfer(const TransferPlan& p
             PhaseFillRecords<Real, B, T, Rows<DeviceT, 2>>{moves[L].blocks, l.mom_cells, moves[L].mom, l.mom_new});
       if (L + 1 < nlev) two_.coarse += std::ldexp(phase_sums(l)[0], D * (nlev - 1 - L));
     }
+    Kokkos::fence();
   }
 }
 

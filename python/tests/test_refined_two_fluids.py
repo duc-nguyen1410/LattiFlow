@@ -248,8 +248,9 @@ def test_new_blocks_do_not_move_a_fluid_at_rest(collision, device):
 
     still, moved = solver(), solver()
     still.run(64)
-    made = []
-    for margin in (12.0, 60.0, 12.0, 140.0, 8.0, 30.0, 12.0, 12.0):
+    moved.run(8)
+    made = [len(moved.blocks)]
+    for margin in (60.0, 12.0, 140.0, 8.0, 30.0, 12.0, 12.0):
         moved._c.follow(0.0, 0.0, 8, level, margin)  # follow() itself is given before the first step
         moved.run(8)
         made.append(len(moved.blocks))

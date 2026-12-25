@@ -639,11 +639,6 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
     rep.arrays = lap();
 
     const bool two = two_.on && set_at_ >= 0;
-    if (two) {
-      std::vector<PhaseMoves> moves;
-      for (const Lists& l : lists) moves.push_back({l.from, l.mean, l.refine, l.blocks, l.cells, l.before, l.mom});
-      phase_transfer(plan, moves, next);
-    }
     // The state belongs to the last step: its tau, not one set since then for the next steps.
     const auto tau_at = [&](int L) { return std::ldexp(state_tau_ - 0.5, L) + 0.5; };
     const auto start = [](const char* name, index_t n, const auto& kernel) {
@@ -658,6 +653,11 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
                                                                      next[L].mom_cells, l.before});
       start("lattiflow::rebuild_stencils", l.stencils.extent(0) * kStencil,
             RecordStencils<CellList, Rows<DeviceT, 1 + kStencil>>{l.stencils, next[L].stencil});
+    }
+    if (two) {
+      std::vector<PhaseMoves> moves;
+      for (const Lists& l : lists) moves.push_back({l.from, l.mean, l.refine, l.blocks, l.cells, l.before, l.mom});
+      phase_transfer(plan, moves, next);
     }
     for (int L = 0; L < old_levels && !two; ++L) {
       const auto moments = [&](const CellList& cells, const MView& out) {  // before the collision
