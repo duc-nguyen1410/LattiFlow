@@ -801,7 +801,7 @@ class Simulation:
             as a fraction of ``ref_velocity`` (no unit). A smaller value
             refines more. With 0.1, the default, a cylinder at Re = 100 has the
             drag, the lift and the frequency of a grid with the finest level
-            everywhere, to 0.03 %, with a sixth of the cell updates. Not with
+            everywhere, to 0.2 %, with 13 % of the cell updates. Not with
             two fluids: giving it is an error there.
         max_level : int
             The finest level that may be used, 1 or more. Each level halves the cell

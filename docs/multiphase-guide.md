@@ -1308,7 +1308,8 @@ contact angle. A velocity boundary of `Solver` lets in volume but no phase, so
 it is no inlet for two fluids; `Simulation` refuses it. On a refined grid two
 fluids work in 2D, with small cells around the interface
 ([guide](user-guide/grid-refinement.md#two-fluids-small-cells-around-the-interface));
-there the list is longer by bodies with a staircase wall and checkpoints.
+there the list is longer by time averages and checkpoints, and in `Simulation` by
+bodies with a staircase wall.
 
 ---
 

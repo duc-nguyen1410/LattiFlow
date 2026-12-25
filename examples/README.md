@@ -27,9 +27,9 @@ The pictures and a short text for each example are on the
   script then computes the coefficient in front of each term from the
   dimensionless numbers (Reynolds, Rayleigh, Prandtl, ...) in its first lines.
 - **`Simulation`** and **`sim.solver`**: the scripts for exact coherent
-  structures, porous zones, two-phase flow and the adjoint build their case
-  with `Simulation` and reach the feature through its solver, `sim.solver`,
-  which works in lattice units (lengths in cells, times in steps).
+  structures and the adjoint build their case with `Simulation` and reach the
+  feature through its solver, `sim.solver`, which works in lattice units
+  (lengths in cells, times in steps).
 
 ## The collection
 

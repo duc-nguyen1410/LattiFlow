@@ -37,7 +37,8 @@ scaled to a whole window, C - (m / m_last) (C - C_last). The fixed m is not adap
 to the flow afterwards: if the flow becomes much faster along a branch, make a new
 ``FlowMap`` (``Solver.fv_window = 0`` first). The schemes that keep the bounds of the
 scalar (``"fv"``, ``"fv-minmod"``, ``"fv-upwind1"``, and the others with ``bounds``)
-need more than one step for a window that is too long for the flow. Their number
+and every scheme with ``turbulent_prandtl`` need more than one step for a window that
+is too long for the flow. Their number
 jumps with the state and so would F^T, so ``FlowMap`` raises :class:`WindowTooLong`
 then. For uniform grids; ``tangent``, ``vector_jacobian`` and
 ``optimal_perturbation`` do not take such a scalar.

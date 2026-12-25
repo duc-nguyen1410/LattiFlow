@@ -80,8 +80,10 @@ All notable changes to LattiFlow are listed here. The format follows
   [levels that follow the flow](docs/user-guide/grid-refinement.md#levels-that-follow-the-flow).
 - Two fluids on a refined grid in 2D, with the small cells around the interface: `add_phase_field` and `set_phase` work
   with `refine=` (C++ `RefinedSolver::add_phase_field`, `set_phase`, `phase`), and after `sim.follow(max_level=3)` the
-  finest level moves with the interface. Every block of a coarser level holds one fluid. `width` and `mobility` count
-  in cells and time steps of the finest level, and the amount of each fluid is corrected to round-off every 8 steps of level 0.
+  finest level moves with the interface. Every block of a coarser level holds one fluid. The default
+  `width` and `mobility` of `Simulation` count in cells and time steps of the finest level; `RefinedSolver` takes the width
+  in cells of the finest level and the other values in units of level 0. The amount of each fluid is corrected to round-off
+  every 8 steps of level 0.
   Case 1 of the rising-bubble benchmark with 64, 128 and 256 cells across the bubble needs 50, 30 and 16 % of the
   cell updates of the uniform grid, and the height of the bubble at the end is the same to 0.1 %.
   Works with walls, moving walls, periodic sides, gravity, a uniform body force and `"bgk"`, `"trt"`, `"mrt"`; 3D and
@@ -157,7 +159,8 @@ All notable changes to LattiFlow are listed here. The format follows
   `NotImplementedError`. New on `Solver` (C++ and Python): `scalar_scheme(i)`, `fv_state(i)`,
   `set_fv_state(values, i)`, `fv_last_window`, `fv_window` (a fixed window; 0 keeps the solver's choice) and
   `fv_adaptive_window()`. A flow that is too fast for the fixed window of a scheme with bounds (`"fv"`,
-  `"fv-minmod"`, `"fv-upwind1"`) is an error, `ecs.WindowTooLong`, that names a window which fits.
+  `"fv-minmod"`, `"fv-upwind1"`, every scheme with `bounds`) or with `turbulent_prandtl` is an error,
+  `ecs.WindowTooLong`, that names a window which fits.
   `"weno5"` is the scheme to use here; the guide compares all of them.
   Guide: [ECS guide §2.1, §2.2, §2.7](docs/ecs-guide.md#27-the-scheme-of-a-finite-volume-scalar),
   [docs/algorithms/weno_scalar.md](docs/algorithms/weno_scalar.md).
@@ -209,8 +212,8 @@ All notable changes to LattiFlow are listed here. The format follows
   is to be fixed.
 - `examples/porous_channel.py`, `rayleigh_taylor.py` and `adjoint_bend.py` build their case with
   `lattiflow.Simulation`; the adjoint is reached through `sim.solver`. The printed results are the
-  same as before, except for `rayleigh_taylor.py`: with the new start pressure its bubble and spike
-  heights are up to 0.006 of the width smaller.
+  same as before, except for `rayleigh_taylor.py`: with the new start pressure and the two corrections of
+  two fluids under Fixed its bubble and spike heights are up to 0.013 of the width smaller.
 - `examples/adjoint_shape.py` builds its case with `lattiflow.Simulation` and optimizes the body at a
   Reynolds number of 40 (`--reynolds`, 5 before) with an outline that suits slender bodies (`CurveShape`).
   The final body is smooth, about five times as long as thick and pointed at both ends: C_D falls from

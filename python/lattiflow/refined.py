@@ -53,7 +53,7 @@ def _setup(state: bool = False, replaces: bool = False):
 
 
 class RefinedSolver:
-    """Lattice Boltzmann on a block-structured, statically refined grid.
+    """Lattice Boltzmann on a block-structured refined grid.
 
     The level-0 grid (``shape``, multiples of ``block_size``) is split into
     square (2D) / cubic (3D) blocks of ``block_size`` cells per edge;
@@ -587,7 +587,7 @@ class RefinedSolver:
         return r[: self.dim], (r[5] if self.dim == 2 else r[3:])
 
     def build(self, geometry=None, refine=(), refine_near=None) -> None:
-        """Create the blocks (once; the refinement is static).
+        """Create the blocks (once; with :meth:`follow` they change during the run).
 
         geometry: function ``f(x, y)`` (2D) or ``f(x, y, z)`` of cell-centre
             coordinates in level-0 units (NumPy arrays) returning a cell id

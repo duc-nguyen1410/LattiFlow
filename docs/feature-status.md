@@ -90,7 +90,7 @@ The C++ interface gives no notice.
 | Feature | Solver | Interface | Backed by | Limits |
 |---|---|---|---|---|
 | BGK collision | uniform, refined, MPI | C++, Python | `test_taylor_green.cpp`, `test_boundaries.cpp`; scripts `docs/turbulence/taylor_green_re1600.py`, `docs/turbulence/channel_re180.py` | The wall position of bounce-back depends on the relaxation time. Turbulent channel at Re_τ = 180 ([page](turbulence/channel_re180.md)): the peak of the streamwise intensity is 6 % above the spectral reference and does not converge with the grid; cause open. |
-| TRT collision | uniform, refined, MPI | C++, Python | `test_collision.cpp`, `test_collision_pairs.cpp`, `test_collision.py`, `test_refined_stability.cpp` | On more than one level Λ has an upper bound for a relaxation time below 0.6. |
+| TRT collision | uniform, refined, MPI | C++, Python | `test_collision.cpp`, `test_collision_pairs.cpp`, `test_collision.py`, `test_refined_stability.cpp` | Λ has an upper bound for a relaxation time below 0.6 (not for two fluids on a uniform grid). |
 | MRT collision | uniform, refined, MPI | C++, Python | `test_collision.cpp` | D2Q9 and D3Q19 only. Not tested with MPI. |
 | HRR collision | uniform, refined | C++, Python | `test_collision.cpp`, `test_collision.py`, `test_refined_hrr.cpp` | Not with MPI, not with LES. Not validated in porous zones. |
 
@@ -104,10 +104,10 @@ The C++ interface gives no notice.
 | Moving wall | uniform, refined, MPI | C++, Python | `test_boundaries.cpp`, `test_outflow.py` | |
 | Velocity inlet, uniform | uniform, refined, MPI | C++, Python | `test_boundaries.cpp` | |
 | Inlet velocity profile (array or function) | uniform, refined, MPI | C++, Python | `test_boundaries.cpp`, `test_boundary_types.py`, `test_refined.cpp` | |
-| Inlet amplitude that varies in time | uniform | C++, Python | `test_boundaries.cpp`, `test_boundary_types.py` | `run_probes` refuses it with an error. |
+| Inlet amplitude that varies in time | uniform, refined | C++, Python | `test_boundaries.cpp`, `test_boundary_types.py`, `test_refined_parity.py` | `run_probes` refuses it with an error. |
 | Pressure outlet | uniform, refined, MPI | C++, Python | `test_boundaries.cpp` | Reflects sound. |
-| Pressure outlet or inlet by extrapolation (`pressure_extrapolated`) | uniform, refined | C++, Python | `test_boundaries.cpp` | For a relaxation time close to 1/2. Reflects sound. The density holds at the centre of the boundary cell. The refined solver has no test of it. |
-| Pressure inlet | uniform | C++, Python | `test_boundaries.cpp`, `test_boundary_types.py` | |
+| Pressure outlet or inlet by extrapolation (`pressure_extrapolated`) | uniform, refined | C++, Python | `test_boundaries.cpp`, `test_refined_parity.py` | For a relaxation time close to 1/2. Reflects sound. The density holds at the centre of the boundary cell. |
+| Pressure inlet | uniform, refined | C++, Python | `test_boundaries.cpp`, `test_boundary_types.py`, `test_refined_parity.py` | |
 | Convective outflow | uniform, refined | C++, Python | `test_boundaries.cpp`, `test_outflow.py`; script `docs/boundaries/cylinder_outflow.py` | Needs a velocity inlet. In a sheared flow the profile is distorted in the last half channel height before the outlet (issue 6). |
 | Zero-gradient outlet | uniform, refined, MPI | C++, Python | `test_boundaries.cpp`, `test_refined.cpp` | First order. For outflows without a pressure gradient along the flow. |
 | Free slip (symmetry) | uniform, refined, MPI | C++, Python | `test_boundaries.cpp`, `test_boundary_types.py` | Flat walls on grid lines. |
@@ -229,7 +229,7 @@ The C++ interface gives no notice.
 | Periodic orbits, 2D | uniform | Python | `test_ecs.py`; script `examples/ecs_cylinder_orbit.py` | |
 | Travelling waves and symmetries (shift, reflection), 2D | uniform, refined | Python | `test_ecs.py`, `test_ecs_refined.py` | Refined grids: only where the refinement has the symmetry; the operators are tested, no travelling wave was computed. |
 | Continuation in a parameter, 2D | uniform, refined | Python | `test_ecs.py`, `test_ecs_refined.py`; scripts `docs/ecs/cylinder_branches.py`, `docs/ecs/rbc_bifurcation.py` | A branch stops at a fold, with `arclength=True` it goes around it. Bifurcations are not detected. |
-| Finite-volume scalars (`scheme="weno5"`, `"fv"` and the other schemes of `lf.FiniteVolume`) in the state of `FlowMap`, 2D: steady states, stability, travelling waves, continuation, period search | uniform | Python | `test_ecs_weno.py`, `test_weno_scalar.py` | `"weno5"` is the recommended scheme: the limiters of `"fv"` and `"fv-minmod"` are not smooth, so a multiplier can be wrong by 10⁻³ and Newton stops at a larger residual for some orbits ([ECS guide §2.7](ecs-guide.md#27-the-scheme-of-a-finite-volume-scalar)). The window of the scalar is fixed when the `FlowMap` is made and does not follow the flow afterwards; a flow too fast for the bounds of `"fv"`, `"fv-minmod"` and `"fv-upwind1"` is an error. Not on refined grids, not for `tangent`, `vector_jacobian` and `optimal_perturbation`. A shift by a part of a cell is not an exact symmetry: use `symmetry=` to fix the position of a steady structure. Period search: only a travelling wave seen from the box as a periodic orbit. |
+| Finite-volume scalars (`scheme="weno5"`, `"fv"` and the other schemes of `lf.FiniteVolume`) in the state of `FlowMap`, 2D: steady states, stability, travelling waves, continuation, period search | uniform | Python | `test_ecs_weno.py`, `test_weno_scalar.py` | `"weno5"` is the recommended scheme: the limiters of `"fv"` and `"fv-minmod"` are not smooth, so a multiplier can be wrong by 10⁻³ and Newton stops at a larger residual for some orbits ([ECS guide §2.7](ecs-guide.md#27-the-scheme-of-a-finite-volume-scalar)). The window of the scalar is fixed when the `FlowMap` is made and does not follow the flow afterwards; a flow too fast for the bounds of `"fv"`, `"fv-minmod"` and `"fv-upwind1"`, or of any scheme with `bounds` or `turbulent_prandtl`, is an error. Not on refined grids, not for `tangent`, `vector_jacobian` and `optimal_perturbation`. A shift by a part of a cell is not an exact symmetry: use `symmetry=` to fix the position of a steady structure. Period search: only a travelling wave seen from the box as a periodic orbit. |
 
 ### Adjoint
 
@@ -247,7 +247,7 @@ and by dot-product tests ([decision 18](decisions.md)).
 
 | Feature | Solver | Interface | Backed by | What is missing |
 |---|---|---|---|---|
-| Smagorinsky LES | uniform, refined, MPI | C++, Python | `test_collision_pairs.cpp`; `test_collision.cpp`, `test_collision.py`: stability and added viscosity only | No comparison with a turbulent reference flow. No wall damping. Not tested with MPI. |
+| Smagorinsky LES | uniform, refined, MPI | C++, Python | `test_collision_pairs.cpp`; `test_collision.cpp`, `test_collision.py`: stability and added viscosity only | Langmuir turbulence is compared with another LES code, Oceananigans ([page](examples/langmuir_turbulence.md)); no comparison with a direct simulation. No wall damping. Not tested with MPI. |
 | Eddy diffusivity of scalars with the Smagorinsky model (`add_scalar(..., turbulent_prandtl=)`), for lattice and finite-volume scalars | uniform, refined | C++, Python (`Solver`, `RefinedSolver`, `Simulation`) | `test_eddy_diffusivity.py`, `test_scalar.cpp`: exact solutions (a wave across uniform shear, a scalar that follows the velocity, a steady flux between two walls), bounds and total, a run from a checkpoint | Checked against exact solutions, and in one turbulent flow with the `weno5` scalar ([Langmuir turbulence](examples/langmuir_turbulence.md)); there is no turbulent reference for the flux of the scalar itself. It does not make a lattice scalar stable where the flow is at rest. No wall damping, and the stratification does not enter. Not with MPI, the adjoint or `nusselt()`. |
 | Corrected equilibrium of D3Q19 (`equilibrium="corrected"`) | uniform | C++, Python | `test_equilibrium.cpp`, `test_equilibrium.py`: moments of the equilibrium, no rolls from a pure streak | D3Q19 only. Not on a refined grid, not with MPI, two-phase flow or the adjoint. Validated on streaks about plane Couette flow and on its equilibrium EQ1 (BGK, TRT); with MRT a part of the error stays. |
 | Reference state for `lattiflow.ecs` (`set_reference_state`) | uniform | Python (`Simulation`) | `test_reference_state.py`: the state 0 stays 0, results of the total flow unchanged, an error for a state that is not steady | Not on a refined grid, not with a finite-volume scalar. Used for the equilibria of plane Couette flow. |
@@ -257,7 +257,7 @@ and by dot-product tests ([decision 18](decisions.md)).
 | Two-phase flow with a moving interface, density ratio 1000 | uniform, refined (2D) | C++, Python | a short run of `examples/rising_bubble.py --case 2` in `test_examples.py` | The first peak of the rise velocity is right from 64 cells across the bubble on; the thin tails that grow later need a finer grid ([example page](examples/rising_bubble.md)). |
 | Immersed boundary on refined grids, 3D | refined | C++, Python | `test_refined_ibm.cpp`: one sphere, the whole grid on one level | No case with a body near a level interface. |
 | Floquet multipliers of a periodic orbit | uniform | Python | `test_ecs.py`: a model equation only | The multipliers of a flow do not yet match the reference code. |
-| Exact coherent structures in 3D | uniform | Python | `test_ecs.py`: reflection symmetry only | No 3D result. |
+| Exact coherent structures in 3D | uniform | Python | `test_ecs.py`: reflection symmetry only | The equilibria EQ1 to EQ11 of plane Couette flow are compared with spectral references by scripts, not by a test ([page](examples/ecs_couette.md)). |
 | Topology optimization (`lattiflow.optimize`) | uniform | Python | no test; script `docs/adjoint/double_pipe.py` | The benchmark is reproduced by a script, not by a test. |
 | Shape optimization | uniform | Python | `test_examples.py` (short run of `examples/adjoint_shape.py`); script `docs/adjoint/shape_optimize.py` | The benchmark shape is not reproduced. |
 | Heat-sink optimization (`lattiflow.heat`) | uniform | Python | no test; script `docs/adjoint/heat_sink.py` | The optimization does not converge. |
@@ -273,7 +273,8 @@ and by dot-product tests ([decision 18](decisions.md)).
 | MRT collision on D3Q27 | D3Q19, or TRT. |
 | Refinement that follows the flow with scalars, forces or moving bodies | Boxes that stay during the run (`refine=`). For velocity and pressure: `follow`. |
 | Free rotation of a body | Prescribed rotation. |
-| Phase field on the refined solver in 3D; contact angles other than 90 degrees | The uniform solver. |
+| Phase field on the refined solver in 3D | The uniform solver. |
+| Phase field with contact angles other than 90 degrees | Not available. |
 | On the refined solver: `device=True`, `method="moments"`, averages of a derived field | The default method, NumPy results. |
 | Adjoint with MRT, HRR, LES, a phase field or convective outflow; unsteady adjoint with scalars | BGK or TRT; the steady adjoint for scalars. |
 | Detection of bifurcations and branch switching in `lattiflow.ecs` | Continuation of a known branch, around folds with `arclength=True`; bifurcations are read from the stability of the points. |

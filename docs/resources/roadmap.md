@@ -16,21 +16,22 @@ Done items are struck through; the next steps of each line follow them.
    ~~Boussinesq buoyancy with several scalars (thermal and double-diffusive
    convection)~~ (done) · ~~scalars fused into the flow kernel~~ (done) ·
    possible next: a second-order outflow condition
-6. Static grid refinement (`RefinedSolver`): ~~2D, blocks + halo, several levels,
+6. Grid refinement (`RefinedSolver`): ~~2D, blocks + halo, several levels,
    boxes + refine-near-boundaries, validated~~ (done) · ~~3D (D3Q19 / D3Q27)~~
    (done) · ~~scalars and buoyancy on refined grids~~ (done) · ~~VTK output
    (one ImageData per level, hidden ghost cells)~~ (done) · ~~TRT / MRT /
    Smagorinsky LES, zero-copy arrays and probes~~ (done) · ~~IBM bodies with
    prescribed motion or on springs~~ (done) · ~~levels that follow the
-   flow~~ (done) · next: multiphase on refined grids
+   flow~~ (done) · ~~two fluids in 2D, the finest level follows the
+   interface~~ (done) · next: two fluids in 3D
 7. Physics extensions: ~~porous media (REV Brinkman–Forchheimer zones)~~ (done) ·
    ~~bodies from STL / polygons with interpolated bounce-back, force and torque~~
    (done) · ~~immersed boundary method, bodies with prescribed motion~~ (done) ·
-   ~~multiphase flow (phase field)~~ (done; regular `Solver`, dynamic flows
-   validated to density ratio 100) · ~~spring-mounted bodies (FSI), validated
+   ~~multiphase flow (phase field)~~ (done; uniform grids, and refined grids in
+   2D; moving interfaces compared with references up to density ratio 1000) · ~~spring-mounted bodies (FSI), validated
    in 2D (VIV of a cylinder)~~ (done) · ~~IBM on refined grids (prescribed
    motion, spring-mounted bodies)~~ (done) · next: free rigid bodies (6 DOF),
-   phase field on refined grids, contact angles
+   contact angles
 8. Exact coherent structures (`lattiflow.ecs`): ~~Newton–Krylov search for
    equilibria, Arnoldi stability, parameter continuation, GPU Krylov vectors~~
    (done) · ~~periodic orbits (period search, Floquet multipliers)~~ (done;
@@ -40,7 +41,7 @@ Done items are struck through; the next steps of each line follow them.
    convection in a test) · ~~continuation of travelling waves and orbits,
    with stability along the branch~~ (done) · next: Floquet multipliers of
    the cylinder orbit (acoustic LB modes hide the physical ones), moving walls
-   with the local density, 3D validation
+   with the local density
 9. Collision and parallelism: ~~TRT, MRT (D2Q9, D3Q19), Smagorinsky LES~~
    (done; also on refined grids) · ~~MPI~~ (done; uniform `Solver` only, slabs
    in x) · ~~HRR collision~~ (done; uniform and refined solvers, not MPI) · next: cumulant

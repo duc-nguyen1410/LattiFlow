@@ -29,8 +29,7 @@ the method and validates it.
 - **Broad physics in one solver.** BGK, TRT, MRT and HRR collisions with LES,
   convective outflow, scalars with buoyancy, porous media, two-phase flow
   (phase field), bodies by interpolated bounce-back or immersed boundaries
-  (moving, or on springs), and refined grids whose levels can follow the flow
-  (in 2D).
+  (moving, or on springs), and refined grids whose levels can follow the flow.
 - **Documented down to the derivations.** Guides derive each method and every
   command in them runs from a fresh clone; the numbers come from committed
   scripts.
@@ -74,4 +73,4 @@ textbook populations f_i (double precision by default), Guo forcing, half-way
 bounce-back walls, anti-bounce-back pressure outlets, interpolated
 bounce-back for curved bodies, the immersed boundary method for moving
 bodies, Guo–Zhao porous zones, and block-structured refinement with
-moment-based level coupling, fixed or following the flow (2D).
+moment-based level coupling, fixed or following the flow.
