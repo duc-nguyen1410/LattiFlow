@@ -67,7 +67,7 @@ $$
 | Smooth flow, periodic or few walls, you want speed | **BGK** (default) | Fastest; bit-identical to LattiFlow without these options (§2, §1 speed table). |
 | Walls with bounce-back (channels, bodies, staircase geometry), or results must not depend on τ | **TRT, Λ = 3/16** | The bounce-back wall sits exactly half-way for every τ ≥ 0.6 (§3.2); with BGK it moves with τ (§2.4, §3.2, Fig. 1). |
 | Large τ (τ > 1): creeping flow, porous media, Darcy/Brinkman zones | **TRT, Λ = 3/16** | BGK's wall error grows like τ² (8 % of $u_{max}$ at τ = 2.5, H = 16); TRT's is zero (§8). |
-| Viscosity sweeps at a fixed grid (Re set through τ) | **TRT, Λ = 3/16** | The discretisation error does not change with τ, so the sweep is clean. |
+| Viscosity sweeps at a fixed grid (Re set through τ) | **TRT, Λ = 3/16** | The discretisation error does not change with τ, so the sweep is clean. With a force that differs from place to place (buoyancy) this needs `forcing="first_order"` (§2.3). |
 | τ close to ½ (high Re on a coarse grid) | **BGK + LES** or **TRT + LES** | BGK + LES was stable at every τ we tried; plain TRT and MRT were *not* more stable than BGK in our tests (§7.1). |
 | Turbulence (under-resolved, LES) | **TRT + LES** with walls, **BGK + LES** without | Both stable at Re 19 200 on 32³–64³ (§8.2). TRT keeps walls exact. |
 | τ close to ½ without a subgrid model, periodic or few walls | **HRR, σ = 0.995** | Stable at every τ tried, Re 19 200 on 32³–64³ (§6.6, §8.2); 3–5× slower than BGK in double (§1). Wall error as BGK's order of size, not TRT's (§6.6). |
@@ -185,6 +185,12 @@ The prefactor $(1 - \omega/2)$ in the collision removes the discrete-lattice
 error of the force. The momentum after collision is exactly
 $\sum_i \mathbf c_i f_i^* = \sum_i \mathbf c_i f_i + \mathbf F$. All velocities
 that LattiFlow returns include the half force.
+
+The last two terms of $F_i$ leave a false stress in a steady or slowly changing
+flow, which grows with $(\tau - \frac12)^2$ on a given grid. `forcing="first_order"`
+drops them. It helps with TRT and MRT, whose steady flow then does not change with
+τ; the errors of BGK and HRR at a large τ are larger than this one
+([methods §5.1](methods.md#51-steady-flow-and-the-time-step-forcingfirst_order)).
 
 ### 2.4 Why the bounce-back wall moves with τ
 

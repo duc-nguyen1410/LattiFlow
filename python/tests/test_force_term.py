@@ -136,6 +136,25 @@ def test_option_does_the_same_on_a_refined_grid(collision, limit):
     assert size[1] < limit * size[0]
 
 
+@pytest.mark.parametrize("forcing", ["guo", "first_order"])
+def test_drift_of_the_mean_flow_on_a_refined_grid(forcing):
+    """Known issue 37: the coupling of the levels does not conserve momentum to round-off. The force has
+    no mean, and yet the mean flow grows by 0.055 % of the waves in the time 3 / (nu k^2)."""
+    cells, nu = 64, 1 / 4
+    k, a = 2 * np.pi / cells, 4 * nu / cells
+    mean = []
+    for boxes in ([], [((0, 16), (64, 48), 1)]):
+        s = lattiflow.Solver((cells, cells), tau=3 * nu + 0.5, device="cpu", collision="trt", forcing=forcing,
+                             refine=boxes, block_size=16)
+        waves_on(s, a, nu, cells)
+        s.set_fields(1.0, lambda x, y: (a * np.cos(2 * k * y), a * np.cos(k * x)))
+        s.run(round(3 / (nu * k**2)))
+        mean.append(np.abs(s.velocity(level=0).mean(axis=(1, 2))).max() / a)
+    print(mean)
+    assert mean[0] < 1e-9
+    assert mean[1] < 6e-4
+
+
 def spectral_strain_rate(u):
     """Strain rate of a periodic velocity field, exact for the waves that the grid holds."""
     k = 2 * np.pi * np.fft.fftfreq(N)

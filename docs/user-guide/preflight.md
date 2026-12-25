@@ -50,8 +50,8 @@ Each finding has five fields:
 | Field | Content |
 |---|---|
 | `level` | `"warning"` (the run is likely to fail or to be wrong) or `"note"` (worth knowing) |
-| `check` | `"tau"`, `"outlet"`, `"mach"`, `"scalar"`, `"memory"`, `"updates"` or `"grid"` |
-| `value` | the number that was checked: tau, Mach number, lattice diffusivity, bytes, cell updates, cells |
+| `check` | `"tau"`, `"outlet"`, `"mach"`, `"scalar"`, `"force"`, `"memory"`, `"updates"` or `"grid"` |
+| `value` | the number that was checked: tau, Mach number, lattice diffusivity, false stress over friction, bytes, cell updates, cells |
 | `message` | what was found |
 | `fix` | what to change; empty if there is nothing to change |
 
@@ -76,6 +76,7 @@ All values are in lattice units.
 | `outlet` | relaxation time with a `"pressure"` boundary ([known issue 23](../known-issues.md)) | below 0.53 | – |
 | `mach` | largest speed of `sim.velocity()` divided by $c_s = 1/\sqrt{3}$ | above 0.3 (speed 0.173) | above 0.1 (speed 0.058) |
 | `scalar` | for each scalar, the relaxation time $\tau_s = \tfrac12 + D / c_s^2$ of its lattice diffusivity D = `sim.scalar_diffusivity(i)` | $\tau_s$ below 0.51; above 1.75 | $\tau_s$ below 0.55; above 1.2 |
+| `force` | with buoyancy or a force per cell, `forcing="guo"` and tau above 1: the false stress over the friction, $3\nu U k$ | | above 0.001 |
 | `memory` | `sim.memory_bytes` | | always |
 | `updates` | `steps * sim.num_cells` | | when `steps` is given |
 | `grid` | number of planes with fluid cells across each non-periodic axis | | fewer than 8 |
@@ -127,6 +128,28 @@ All values are in lattice units.
   cells lower it. On a refined grid D doubles with each level: level 0 is
   checked against the lower limits and the finest level against the upper
   ones.
+- **Force term.** In a steady or slowly changing flow the force term `"guo"`
+  leaves a false stress where the force differs from place to place
+  ([methods, section 5.1](../methods.md#51-steady-flow-and-the-time-step-forcingfirst_order)).
+  Its size over the friction is estimated as $3\nu U k$, with $U$ the largest
+  speed, $k^2 = \mathrm{rms}(\nabla^2\mathbf u)/\mathrm{rms}(\mathbf u)$ and
+  $\nu = (\tau - ½)/3$, and as zero where the velocity does not change along
+  the flow (a channel). It grows with the square of the time step, and
+  `forcing="first_order"` with `collision="trt"` removes it. How much a result
+  changes depends on the flow. Measured, with TRT:
+
+  | Flow | tau | value | change of the result by the false stress |
+  |---|---|---|---|
+  | steady convection rolls, 128 cells across | 1.47 | 0.0065 | Nu: 0.07 % |
+  | the same | 1.15 | 0.0029 | Nu: 0.03 % |
+  | salt fingers at a diffusivity ratio of 0.01, 64 cells across | 2 | 0.0050 | Sh: 15 % |
+  | the same, 128 cells across | 2 | 0.0012 | Sh: 4.5 % |
+
+  The salt fingers respond so strongly because the flow returns to its cycle
+  very slowly.
+
+  Ignore the note if the force changes faster than friction acts (waves,
+  a start from rest): `"guo"` is the better term there.
 - **Memory.** The solver's own count: populations, cell ids and scalars. The
   arrays of immersed bodies are not counted. The free memory of a GPU cannot
   be read from Python, so the number is reported without a comparison.

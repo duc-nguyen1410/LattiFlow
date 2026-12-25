@@ -124,6 +124,7 @@ class RefinedSolver:
             _experimental("The Smagorinsky LES model (smagorinsky > 0)")
         self._shape = shape
         self._force = (0.0,) * len(shape)
+        self._force_field = False  # a force per cell is set
         self._gravity = (0.0,) * len(shape)
         self._amplitudes = {}  # id -> (amplitude(t), arguments): time-dependent inlets
         self._timed = {}  # name -> [every, update(step, every), step of the last update] (Simulation)
@@ -934,6 +935,7 @@ class RefinedSolver:
         checkpoint. Not with immersed (IBM) bodies yet (:meth:`run` raises an
         error).
         """
+        self._force_field = field is not None
         if callable(field):
             field = self._vector_fn(field)
         elif field is not None:
