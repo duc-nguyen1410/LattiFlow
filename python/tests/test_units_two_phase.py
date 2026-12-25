@@ -83,11 +83,15 @@ def test_pressure_in_a_drop_at_rest_is_sigma_over_r():
     sim.add_phase_field(density=(900.0, 1000.0), viscosity=(2e-5, 1e-5), surface_tension=sigma)
     sim.set_phase(distance=lambda x, y: np.hypot(x, y) - R)
     r = np.hypot(*np.meshgrid(*sim.coordinates(), indexing="ij"))
+    jump = []
     for steps in (0, 4000):                                             # from the start on: no sound waves
         sim.run(steps=steps)
         p = sim.pressure()
-        assert p[r < 0.4 * R].mean() - p[r > 1.6 * R].mean() == pytest.approx(sigma / R, rel=0.1)
+        jump.append(p[r < 0.4 * R].mean() - p[r > 1.6 * R].mean())
         assert np.abs(sim.velocity()).max() < 3e-3 * (sigma / (1000 * R)) ** 0.5   # almost at rest
+    print("jump R / sigma at the start and after 4000 steps", np.array(jump) * R / sigma)
+    assert jump[1] == pytest.approx(sigma / R, rel=0.03)     # 0.93 without the factor of set_interface()
+    assert 0 < jump[0] / jump[1] - 1 < 0.05                  # 3.4 %; -4 % without it in the start pressure
 
 
 def test_a_bubble_starts_without_sound_waves():

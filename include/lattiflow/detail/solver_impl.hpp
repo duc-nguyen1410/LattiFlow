@@ -2891,9 +2891,7 @@ class KokkosSolver final : public Solver {
     pp.rho_h = Real(p.rho_heavy);
     pp.nu_l = Real(p.nu_light);
     pp.nu_h = Real(p.nu_heavy);
-    pp.beta = Real(12.0 * p.sigma / p.width);
-    pp.kappa = Real(1.5 * p.sigma * p.width);
-    pp.four_over_w = Real(4.0 / p.width);
+    pp.set_interface(p.sigma, p.width);
     pp.omega_phi = Real(1.0 / (3.0 * p.mobility + 0.5));
     for (int k = 0; k < 3; ++k) {
       pp.g[k] = Real(gravity_[k]);

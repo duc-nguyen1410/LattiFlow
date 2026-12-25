@@ -1708,6 +1708,7 @@ class Simulation:
         light, heavy = to(f["density"], "density")
         rho = light + _np.clip(phi, 0, 1) * (heavy - light)  # clipped as in the solver
         sigma, width = up * to(f["surface_tension"], "force_per_length"), f["width"] / self.cell_size()
+        sigma /= 1 - 4 / (3 * width**2) + 3 / width**4  # as set_interface() in phase_field.hpp
         fluid = _np.ones(phi.shape, bool) if self._refined else self.solver.geometry[self._inner] == 0
         faces = _open_faces(fluid, self.periodic)
         step = [open_ * (_np.roll(phi, -1, a) - phi) for a, open_ in enumerate(faces)]

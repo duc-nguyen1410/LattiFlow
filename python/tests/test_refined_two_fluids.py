@@ -160,7 +160,7 @@ def test_moving_walls_drag_two_layers(device):
 def test_drop_and_bubble_at_rest(level, inside, collision, device):
     """The jump of the pressure, the shape and the spurious currents are those of the finest level
     everywhere, at 20 times: the jump of the bubble swings for a long time (sound). At the end the jump
-    is that of the regular solver on the fine cells, about 0.93 sigma / R with W = 4."""
+    is that of the regular solver on the fine cells."""
     shape, radius, sigma, up = (80, 80), 16.0, 1e-3, 2**level
     lo, hi = 40 - 32 / up, 40 + 32 / up
     refine = [((lo, lo), (hi, hi), level)]
@@ -186,6 +186,7 @@ def test_drop_and_bubble_at_rest(level, inside, collision, device):
     assert set(np.unique(refined.level_map())) == set(range(level + 1))
     assert error < 0.02 and speed[1] < 1.2 * speed[0] and phi < 5e-3
     assert jump[1][-1] == pytest.approx(jump[2][-1], abs=0.03)
+    assert inside == 0.0 or jump[1][-1] == pytest.approx(1, abs=0.03)  # Laplace
 
 
 @pytest.mark.parametrize("device", DEVICES)

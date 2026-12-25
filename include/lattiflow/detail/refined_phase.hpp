@@ -532,16 +532,14 @@ void RefinedKokkosSolver<S, Exec, Real, B>::add_phase_field(const PhaseField& p)
 template <class S, class Exec, class Real, int B>
 PhaseParams<Real> RefinedKokkosSolver<S, Exec, Real, B>::phase_params(int L) const {
   const PhaseField& p = two_.fluids;
-  const double up = std::ldexp(1.0, L), sigma = up * p.sigma;
-  const double width = std::ldexp(p.width, L + 1 - num_levels());  // given in cells of the finest level
+  const double up = std::ldexp(1.0, L);
   PhaseParams<Real> pp;
   pp.rho_l = Real(p.rho_light);
   pp.rho_h = Real(p.rho_heavy);
   pp.nu_l = Real(up * p.nu_light);
   pp.nu_h = Real(up * p.nu_heavy);
-  pp.beta = Real(12.0 * sigma / width);
-  pp.kappa = Real(1.5 * sigma * width);
-  pp.four_over_w = Real(4.0 / width);
+  // the width is given in cells of the finest level, the only one with an interface
+  pp.set_interface(up * p.sigma, std::ldexp(p.width, L + 1 - num_levels()));
   pp.omega_phi = Real(1.0 / (3.0 * (up * p.mobility) + 0.5));
   for (int a = 0; a < 3; ++a) {
     pp.g[a] = Real(gravity_[a] / up);

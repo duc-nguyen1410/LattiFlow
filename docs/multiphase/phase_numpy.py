@@ -25,6 +25,7 @@ CS2 = 1.0 / 3.0
 
 def params(rho_l, rho_h, nu_l, nu_h, sigma, W, M, g=None, f=None):
     """PhaseParams of phase_field.hpp, as solver_impl.hpp phase_params() sets them."""
+    sigma = sigma / (1 - 4 / (3 * W ** 2) + 3 / W ** 4)  # the part that an interface of W cells carries, guide 6.2
     return dict(rho_l=rho_l, rho_h=rho_h, nu_l=nu_l, nu_h=nu_h,
                 beta=12 * sigma / W, kappa=1.5 * sigma * W, four_over_w=4 / W,
                 omega_phi=1 / (3 * M + 0.5),
