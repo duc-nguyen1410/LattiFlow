@@ -253,7 +253,9 @@ All notable changes to LattiFlow are listed here. The format follows
   boundaries, and the kernel of the flow step adds up the mass that crosses the cell faces. The
   results agree with those of before to round-off. The example of
   [Langmuir turbulence](docs/examples/langmuir_turbulence.md#run-time) takes 37 s on an NVIDIA A30 in
-  double precision and 25 s in single, instead of 78 and 46 s.
+  double precision and 25 s in single, instead of 78 and 46 s. On a refined grid the short form runs in the
+  blocks without boundary cells: a step in 2D on two levels with one `"weno5"` scalar takes 0.75 instead of
+  1.0 ms ([table](docs/algorithms/weno_scalar.md#what-to-check-when-it-goes-wrong)).
 - Faster time steps on a GPU; BGK without an eddy viscosity and HRR give the same results bit for bit.
   On an NVIDIA A30 in double precision and 3D, runs with walls are 1.2 (BGK, HRR) to 2 (TRT, MRT) times
   as fast as with 0.3.2, runs with an eddy viscosity 1.8 (BGK) to 2 (TRT, MRT) times; in 2D, grids up to

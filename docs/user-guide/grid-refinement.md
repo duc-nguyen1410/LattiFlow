@@ -347,8 +347,10 @@ twice the cell updates.
   (default 4 cells), the mobility (default 0.02 cells² per step), and the warnings about
   the time step. The order of `add_phase_field`, `set_gravity`, `follow` and `set_phase`
   does not matter.
-- **Without `follow()`** the boxes of `refine=` must hold the interface during the whole run.
-  The run stops with an error when it reaches the edge of the finest level.
+- **Without `follow()`** the boxes of `refine=` must hold the interface during the whole run, with at
+  least 10 of the smallest cells between it and the edge of the finest level: with 8 cells the false
+  velocity right after the start was about twice that of a grid with small cells everywhere (two fluids
+  at rest, density ratio 1000). The run stops with an error when the interface reaches the edge.
 - **The amount of each fluid** stays that of the start: every 8 steps of level 0 it is
   corrected to round-off. In between the largest error in 222 random flows was 2.2 · 10⁻⁴ of it.
 - **Lattice velocity.** Take 0.02, as in the example. The error of the model in the amount of fluid,
