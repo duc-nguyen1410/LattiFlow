@@ -370,8 +370,7 @@ When not to use it:
   the same result);
 - it needs `diffusivity <= 1/(4 dim)`, on a refined grid
   `1/(4 dim 2^L)` with the finest level $L$;
-- `run()` raises for immersed (IBM) bodies, porous zones, Flux and Robin
-  scalar boundaries, the adjoint and the exact tangent steps of
+- `run()` raises for immersed (IBM) bodies, porous zones, the adjoint and the exact tangent steps of
   `lattiflow.ecs` (`tangent`, `vector_jacobian`, `optimal_perturbation`); the
   rest of `lattiflow.ecs` takes `"weno5"` on a regular grid
   ([ECS guide §2.1, §2.2](ecs-guide.md)); MPI does not offer it;
@@ -381,9 +380,13 @@ When not to use it:
   and less near a front, and by a few percent in the row of cells at a
   fixed-value wall when plumes that the grid does not resolve hit it. `"fv"` does not.
 
-It works with walls (zero flux or a fixed value), resting bodies
-(`add_geometry`: no flux through the body), velocity inlets with a fixed
-value, outlets and sponge layers. Where the flow comes back through an outlet
+It works with every rule for a scalar at a boundary (`scalar_bc`), resting bodies
+(`add_geometry`: no flux through the body), velocity inlets, outlets and sponge layers. The flux of
+`scalar_bc="flux"` and the coefficient of `"robin"` mean the same as for a lattice scalar (the sign
+too), so that only `scheme=` changes in a script. A wall with a given flux can take a scalar with
+`"fv"` out of the range that it started in: above the largest value if it adds scalar, below the
+smallest if it takes scalar out. A wall with `"robin"` cannot, if its `scalar` lies in that range.
+Where the flow comes back through an outlet
 it carries the value of the last cell. On a refined grid
 (`Simulation(refine=...)`, `RefinedSolver`) the call is the same. A constant
 stays constant to round-off everywhere, also beside a body and across the level

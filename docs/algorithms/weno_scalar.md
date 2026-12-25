@@ -129,6 +129,9 @@ hold the rules, for both solvers. $C$ is the value of the cell beside the face.
 | fixed value $C_w$, velocity inlet | $\rho_w u_w$, as the flow gets it | $J_w C_w$ (inwards) or $J_w C$ (outwards), $-2D\,(C_w - C)$ | $C_w$ |
 | fixed value $C_w$, pressure boundary or outlet | from $E$ | as for a velocity inlet | $C_w$ |
 | outflow | from $E$ | $J_w C$ | $C_\text{mirror}$ |
+| flux $q$ into the fluid, wall | 0 | $-q$ | $C_\text{mirror} + n\,q/D$, $n = 1, 3, 5$ |
+| flux $q$ into the fluid, inlet or outlet | $\rho_w u_w$ or from $E$ | $-q$ | $C_\text{mirror}$ |
+| exchange with $C_\infty$ (`"robin"`) | as for a flux | $-q$, with $q = h\,(C_\infty - C_w)$ (below) | as for a flux |
 
 - Ghost values are mirrored about the face; only the faces near a boundary
   read them. Every value that a flux needs is set also where the fluid is one
@@ -136,6 +139,20 @@ hold the rules, for both solvers. $C$ is the value of the cell beside the face.
 - Backflow at an outflow carries the value $C$ of the last cell, as for the
   lattice scalars: it brings no new value into the domain.
 - A velocity inlet with zero flux of the scalar lets nothing through.
+- **Flux** (`scalar_bc="flux"`): $q$ is all that crosses the face, per area and step, at an inlet also what the
+  stream carries, as for a lattice scalar. At a wall the ghost values continue the slope $-q/D$ that belongs
+  to it; $n$ is the distance in cells between a ghost cell and its mirror image. A linear profile
+  is therefore exact for every scheme.
+- **Exchange** (`scalar_bc="robin"`): $C_w$ is the value on the face. What crosses the face also crosses the
+  half cell behind it, $q = 2D\,(C_w - C) + J^+ C_w - J^- C$, with $J^+$ the mass that comes in through the face
+  and $J^-$ the mass that leaves. This gives $C_w$, and
+
+  $$ q = h\,\frac{(2D + J^+)\,C_\infty - (2D + J^-)\,C}{h + 2D + J^+}, \qquad
+     \text{at a wall } q = K\,(C_\infty - C), \quad \frac1K = \frac1h + \frac1{2D} . $$
+
+  $h = 0$ is an insulated wall, a very large $h$ holds $C_w = C_\infty$.
+- Neither makes the window of flow steps (below) shorter: $q$ does not depend on $C$, and $K < 2D$, the
+  coefficient of a face with a fixed value, however large $h$ is.
 
 `fv_divergence()` gives the mass $E$ to the wall faces of the cell: velocity
 boundaries take $\rho_w u_w$, pressure boundaries and outlets share the rest.
@@ -238,7 +255,8 @@ stage is then an average of the values around the cell, with the weight
 
 $$ \rho - 1.663 \, (\text{mass that leaves the cell in the window}) - 2 d D m - \sigma m $$
 
-for the cell itself (at a wall with a fixed value a face counts $2D$ instead of $D$, so at most $4 d D m$).
+for the cell itself (at a wall with a fixed value a face counts $2D$ instead of $D$, so at most $4 d D m$;
+at a wall with exchange it counts $K < 2D$, and $C_\infty$ is one of the values of the average).
 The bounds hold as long as this weight is not negative, and so do those of the whole step, because
 SSP-RK2 is a mean of two such stages. Two rules see to it:
 
@@ -251,6 +269,10 @@ SSP-RK2 is a mean of two such stages. Two rules see to it:
 
 A window that `fv_window` fixes is split in the same way. `"weno5"`, `"fv-upwind3"` and `"fv-centered2"`
 are not bounded.
+
+A wall with a given flux adds $m q$ to the average, whatever the values are, so that they can leave the
+bounds, but only to one side: $q > 0$ makes no value smaller than the smallest, $q < 0$ none larger than the
+largest.
 
 ### A fixed window, and the state between two runs
 
@@ -349,7 +371,8 @@ fine cells then take. With a scheme that keeps the bounds the order is therefore
   it. In a linear field the parabola differs by 1/4 of that distance, so nothing is cut there. The fine
   cells can then take no more out of the coarse cell than its own scheme:
   $0.3 + 0.663 \cdot 2 \cdot 0.3 = 0.698$ of that distance in place of 0.663 above
-  (`kFvSlope` $= 0.703$ covers both);
+  (`kFvSlope` $= 0.703$ covers both). Beside a wall with a given flux the ghost value beyond it
+  counts as one of these values, or a steep profile at the wall would be cut;
 - no window ends inside a window of the coarser level ($m_L \le \max(1, m_{L+1}/2)$), so that a coarse
   value is interpolated in time, not extrapolated.
 
@@ -362,14 +385,14 @@ changed by $2\cdot10^{-6}$ to $5\cdot10^{-5}$ of its value. In a uniform flow, w
 no such error, it is kept to round-off.
 
 The diffusivity of level $L$ is $2^L D$ in its own units, so the limit is
-$D \le 1/(4\,d\,2^L)$ with the finest level $L$. The populations of the flow
+$D \le 1/(4\,d\,2^L)$ with the finest level $L$. The flux $q$ and the coefficient $h$ of a wall are the same
+numbers on every level, because a finer level halves the cell and the step. The populations of the flow
 keep their layout; a grid without a finite-volume scalar does the same work as
 before.
 
 ## What it does not support (yet)
 
-`run()` raises for immersed (IBM) bodies, porous zones, Flux and Robin scalar
-boundaries, two-phase flow, the adjoint and the exact tangent steps
+`run()` raises for immersed (IBM) bodies, porous zones, two-phase flow, the adjoint and the exact tangent steps
 (`ecs.tangent`, `ecs.vector_jacobian`, `ecs.optimal_perturbation`). A
 finite-volume scalar has no populations (`populations(s)` raises; its state is
 `fv_state(s)`, above). `Solver` cannot save it in a checkpoint; `RefinedSolver`

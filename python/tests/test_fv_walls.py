@@ -30,8 +30,9 @@ def _solver(grid, shape, box, **options):
     return lf.Solver(shape, refine=[(*box, 1)] if grid == "refined" else None, **options)
 
 
-def _set(s, f, i=0):
-    s.set_scalar(f if isinstance(s, lf.RefinedSolver) else f(*_cells(s.shape)), i)
+def _on(s, f):
+    """The function f(x, y[, z]) in the form that the solver takes for a field."""
+    return f if isinstance(s, lf.RefinedSolver) else f(*_cells(s.shape))
 
 
 def _levels(s, i=0):
@@ -53,9 +54,10 @@ def _error(s, f, i=0):
 
 def _stir(s, speed=0.08):
     """An unsteady start: density waves, and a flow towards the walls and along them."""
-    dim = len(s.shape)
-    x = np.indices(s.shape) * 2 * np.pi / np.reshape(s.shape, (dim,) + (1,) * dim)
-    s.set_fields(1 + 0.03 * np.cos(x[0] + x[1]), speed * np.sin(np.roll(x, 1, axis=0) + x[0]))
+    k = [2 * np.pi / n for n in s.shape]
+    s.set_fields(_on(s, lambda *x: 1 + 0.03 * np.cos(k[0] * x[0] + k[1] * x[1])),
+                 _on(s, lambda *x: np.stack([speed * np.sin(k[a - 1] * x[a - 1] + k[0] * x[0])
+                                             for a in range(len(x))])))
 
 
 @every_device
@@ -85,7 +87,7 @@ def test_linear_field_stays_in_any_flow(scheme, rule, dim, device):
     s.geometry = ids
     s.add_scalar(D, scheme=SCHEMES[scheme])
     s.set_scalar_source(0, velocity=b)
-    _set(s, field)
+    s.set_scalar(_on(s, field))
     _stir(s)
     s.run({2: 200, 3: 60}[dim])
     error, speed = _error(s, field), np.abs(s.velocity()).max()
@@ -121,7 +123,7 @@ def test_linear_field_stays_across_level_faces(scheme, levels, dim, device):
     s.geometry = np.select([y < 9, y > 23], walls, 0).astype(np.uint8)
     for i in range(4):
         s.add_scalar(D, scheme=scheme)
-        _set(s, line, i)
+        s.set_scalar(line, i)
     s.run({2: 60, 3: 20}[dim])
     errors = [_error(s, line, i) for i in range(4)]
     print("largest change", errors)
@@ -155,8 +157,8 @@ def test_order_of_a_decaying_wave(scheme, rule, grid, device):
             y, decay = (y - 1) / H, np.exp(-D * (k / H) ** 2 * t)
             return np.cos(k * y) * decay - 0.7 * y if rule == "flux" else 0.5 + np.cos(1 - y) * decay
 
-        _set(s, exact)
-        steps = round({"flux": 0.05, "robin": 0.5}[rule] * H**2 / D)
+        s.set_scalar(_on(s, exact))
+        steps = round(0.05 * H**2 / D)
         s.run(steps)
         errors.append(_error(s, lambda x, y: exact(x, y, steps)))
     order = np.log(np.array(errors[:-1]) / errors[1:]) / np.log(np.array(heights[1:]) / heights[:-1])
@@ -195,3 +197,228 @@ def test_total_changes_by_the_given_flux(scheme, dim, device):
         print(f"{grid}: change {change:.6f}, given {given:.6f}, difference {(change - given) / before:.1e} of the total")
         assert abs(given) > 0.01 * before
         assert abs(change - given) < 1e-12 * before
+
+
+@every_device
+@two_schemes
+def test_one_cell_between_two_walls(scheme, device):
+    """A fluid that is one cell wide: the flux raises C by 2 q per step. Between Robin walls C - C_inf
+    falls per window of m steps by the polynomial of the Runge-Kutta scheme in z = -2 m K, with
+    K = 2 D h / (2 D + h) (half a cell and the coefficient in a row), however large h is."""
+    D, steps = 0.01, 24                                 # two windows of 12 steps, 1 / (4 dim D) = 12.5
+    for q, h in ((0.3, None), (None, 1e-3), (None, 0.05), (None, 1e9)):
+        s = lf.Solver((4, 3), tau=0.8, device=device, precision="double")
+        ids = np.zeros(s.shape, np.uint8)
+        ids[:, ::2] = (s.add_boundary("wall", scalar=q, scalar_bc="flux") if h is None else
+                       s.add_boundary("wall", scalar=0.4, scalar_bc="robin", scalar_transfer=h))
+        s.geometry = ids
+        s.add_scalar(D, scheme=scheme)
+        s.set_scalar(1.0)
+        assert s.fv_adaptive_window() == 12             # as with insulated walls
+        s.run(steps)
+        if h is None:
+            exact = 1 + 2 * q * steps
+        else:
+            z = -2 * 12 * 2 * D * h / (2 * D + h)
+            exact = 0.4 + 0.6 * (1 + z + z**2 / 2 + (z**3 / 6 if scheme == "weno5" else 0)) ** 2
+        assert np.abs(s.scalar()[:, 1] / exact - 1).max() < 1e-13
+
+
+@every_device
+@every_grid
+@every_dim
+@pytest.mark.parametrize("diffusivity", [1e-6, 0.03])
+@pytest.mark.parametrize("scheme", ["fv", "minmod"])
+def test_bounds(scheme, diffusivity, dim, grid, device):
+    """Random cells of 0 and 1 in a sheared flow between walls that exchange with 0 and with 1, one of
+    them weakly: as beside walls with fixed values, no value leaves [0, 1]. A flux can take values out of
+    the bounds, but only to its side: into the fluid never below 0, out of it never above 1."""
+    shape = (48, 32, 16)[:dim]
+    s = _solver(grid, shape, ((16, 0, 0), (32, 16, 16)), tau=0.6, device=device, precision="double")
+    rules = dict(scalar_bc=["robin", "flux", "flux"])
+    ids = np.zeros(shape, np.uint8)
+    ids[:, 0] = s.add_boundary("wall", scalar=[0.0, 2e-3, -2e-3], scalar_transfer=10.0, **rules)
+    ids[:, -1] = s.add_boundary("wall", velocity=(0.1, 0.0, 0.0)[:dim], scalar=[1.0, 2e-2, -2e-2],
+                                scalar_transfer=0.01, **rules)
+    ids[34:38, 8:12] = s.add_boundary("wall", scalar=[1.0, 1e-4, -1e-4], scalar_transfer=1.0, **rules)
+    s.geometry = ids
+    s.set_uniform(1.0, (0.08, 0.03, 0.02)[:dim])
+    for i in range(3):
+        s.add_scalar(diffusivity, scheme=SCHEMES[scheme])
+        s.set_scalar(np.random.default_rng(3).integers(0, 2, shape) * 1.0, i)
+    low, high = [0.0] * 3, [1.0] * 3
+    for _ in range({2: 50, 3: 6}[dim]):
+        s.run(10)
+        for i in range(3):
+            c = [c for _, c in _levels(s, i)]
+            low[i], high[i] = min(low[i], *map(np.min, c)), max(high[i], *map(np.max, c))
+    print(f"robin {low[0]:.1e} and 1 + {high[0] - 1:.1e}, flux in {low[1]:.1e} to {high[1]:.2f}, "
+          f"flux out {low[2]:.2f} to 1 + {high[2] - 1:.1e}")
+    assert min(low[:2]) > -5e-15 and max(high[0], high[2]) < 1 + 5e-15
+    assert high[1] > 1.01 and low[2] < -0.01            # the fluxes have acted
+
+
+@every_device
+@every_grid
+@every_dim
+@pytest.mark.parametrize("scheme", list(SCHEMES))
+def test_robin_between_insulated_and_fixed_value(scheme, dim, grid, device):
+    """No exchange (h = 0) is an insulated wall, bit for bit; a very large h holds the wall at C_inf. "weno5"
+    reads two values beyond a wall, and the two rules continue the field to the second in different ways
+    (a difference of second order): the last test does not hold for it."""
+    shape = (32, 32, 16)[:dim]
+
+    def result(value, **rule):
+        s = _solver(grid, shape, LEVELS["across"], tau=0.6, device=device, precision="double")
+        ids = np.zeros(shape, np.uint8)
+        ids[:, 0] = s.add_boundary("wall", scalar=value, **rule)
+        ids[:, -1] = s.add_boundary("wall", scalar=1 - value, **rule)
+        s.geometry = ids
+        s.add_scalar(5e-3, scheme=SCHEMES[scheme])
+        s.set_scalar(np.random.default_rng(4).random(shape))
+        _stir(s)
+        s.run({2: 100, 3: 20}[dim])
+        return np.concatenate([c for _, c in _levels(s)])
+
+    robin = dict(scalar_bc="robin", scalar_transfer=0.0)
+    assert np.array_equal(result(0.2, **robin), result(0.2, scalar_bc="zero_flux"))
+    fixed, near = result(0.2, scalar_bc="value"), result(0.2, scalar_bc="robin", scalar_transfer=1e12)
+    print(f"largest difference to a fixed value {np.abs(near - fixed).max():.1e}")
+    assert scheme == "weno5" or np.abs(near - fixed).max() < 1e-11
+
+
+@every_device
+@pytest.mark.parametrize("end", ["inlet", "outlet"])
+@both_rules
+@two_schemes
+def test_order_at_an_opening(scheme, rule, end, device):
+    """A uniform stream U through a boundary with a given flux or exchange, a fixed value at the other end. The
+    whole flux, that of the stream and that of diffusion, is the given one: C = C* + B exp(U x / D),
+    U C* the flux; q = U C_in is the inlet condition of Danckwerts. Second order."""
+    U, peclet, h, inf, other, errors = 0.005, 3.0, 0.004, 1.5, 0.2, []
+    grow = np.exp(peclet)
+    if rule == "flux":
+        star, value = 1.0, U if end == "inlet" else -U
+    elif end == "inlet":
+        star, value = h * (inf - other / grow) / (U + h * (1 - 1 / grow)), inf
+    else:
+        star, value = h * (other * grow - inf) / (h * (grow - 1) + U), inf
+    for n in (16, 32):
+        D = U * n / peclet
+        s = lf.Solver((n + 2, 4), tau=0.8, device=device, precision="double")
+        ends = [s.add_boundary("velocity", velocity=(U, 0.0), scalar=value, scalar_bc=rule, scalar_transfer=h),
+                s.add_boundary("velocity", velocity=(U, 0.0), scalar=other)]
+        ids = np.zeros(s.shape, np.uint8)
+        ids[0], ids[-1] = ends if end == "inlet" else ends[::-1]
+        s.geometry = ids
+        s.set_uniform(1.0, (U, 0.0))
+        s.add_scalar(D, scheme=scheme)
+
+        def exact(x, y):
+            x = (x - 1) / n - (1 if end == "inlet" else 0)
+            return star + (other - star) * np.exp(peclet * x)
+
+        s.set_scalar(_on(s, exact))
+        s.run(round(0.5 * n**2 / D))                    # less than exp(-5) of the start is left
+        errors.append(_error(s, exact))
+    order = np.log2(errors[0] / errors[1])
+    print(f"errors {errors}, order {order:.2f}")
+    assert order > 1.75
+
+
+@every_device
+def test_state_between_two_runs(device):
+    """The walls add nothing to the state: populations, fv_state and fv_last_window restart a run bit for bit."""
+    s = lf.Solver((24, 24), tau=0.8, device=device, precision="double")
+    ids = np.zeros(s.shape, np.uint8)
+    ids[:, 0] = s.add_boundary("wall", scalar=2e-3, scalar_bc="flux")
+    ids[:, -1] = s.add_boundary("wall", scalar=0.1, scalar_bc="robin", scalar_transfer=0.02)
+    s.geometry = ids
+    s.add_scalar(0.01, expansion=1.0, scheme="weno5")
+    s.gravity = (0.0, -1e-3)
+    s.set_scalar(np.random.default_rng(2).random(s.shape))
+    s.run(20)
+    f, c, last = s.populations(), s.fv_state(), s.fv_last_window
+    results = []
+    for _ in range(2):
+        s.set_populations(f)
+        s.set_fv_state(c)
+        s.fv_last_window = last
+        s.run(30)
+        results.append((s.populations(), s.fv_state()))
+        s.run(7)                                        # anything in between
+    assert np.array_equal(results[0][0], results[1][0]) and np.array_equal(results[0][1], results[1][1])
+
+
+@every_device
+@two_schemes
+def test_checkpoint_of_a_refined_grid(scheme, device, tmp_path):
+    def solver():
+        s = _solver("refined", (32, 32), LEVELS["across"], tau=0.6, device=device, precision="double")
+        ids = np.zeros(s.shape, np.uint8)
+        ids[:, 0] = s.add_boundary("wall", scalar=2e-3, scalar_bc="flux")
+        ids[:, -1] = s.add_boundary("wall", scalar=0.1, scalar_bc="robin", scalar_transfer=0.02)
+        s.geometry = ids
+        s.add_scalar(0.01, expansion=1.0, scheme=scheme)
+        s.gravity = (0.0, -1e-3)
+        return s
+
+    a, b = solver(), solver()
+    _stir(a)
+    a.set_scalar(0.5)
+    a.run(20)
+    a.save_checkpoint(str(tmp_path / "s.lfc"))
+    a.run(20)
+    b.load_checkpoint(str(tmp_path / "s.lfc"))
+    b.run(20)
+    for (_, one), (_, two) in zip(_levels(a), _levels(b)):
+        assert np.array_equal(one, two)
+
+
+@every_device
+@pytest.mark.parametrize("refined", [False, True], ids=["regular", "refined"])
+@pytest.mark.parametrize("scheme", ["lattice", "weno5", "fv"])
+def test_simulation_in_si_units(scheme, refined, device):
+    """One script, only scheme= changes: 0.04 K m/s into a slab whose other side loses heat to surroundings at
+    280 K. The profile is linear from the start and stays. (The populations of the lattice scalar start
+    without their flux, which moves it a little; test_units_scalar.py has its steady profile.)"""
+    H, kappa, q, h = 1e-3, 4e-6, 0.04, 8e-3
+    sim = lf.Simulation(x=(0, H), y=(0, H), cells=32, periodic=(True, False), ref_length=H, ref_velocity=0.4,
+                        viscosity=4e-6, device=device, precision="double",
+                        refine=[((0, 0), (H / 2, H / 2), 1)] if refined else None)
+    i = sim.add_scalar(kappa, scheme=scheme)
+    sim.set_boundary("y-", "wall", scalar=q, scalar_bc="flux")
+    sim.set_boundary("y+", "wall", scalar=280.0, scalar_bc="robin", scalar_transfer=h)
+    sim.set_scalar(lambda x, y: 280 + q / h + q / kappa * (H - y), i)
+    before = sim.scalar(i)
+    sim.run(steps=200)                                  # the flux alone would change a cell by 1 K
+    assert np.ptp(before) > 9                           # q H / kappa = 10 K
+    assert np.abs(sim.scalar(i) - before).max() < (0.02 if scheme == "lattice" else 1e-9)
+
+
+@every_device
+@two_schemes
+def test_flux_that_depends_on_time(scheme, device):
+    """A flux q cos(w t) at one wall, the other insulated, periodic in time:
+    C = Re[q exp(i w t) cosh(a (H - y)) / (D a sinh(a H))], a^2 = i w / D. Second order, with the flux set anew
+    every 4 steps; the sum of C has changed by the fluxes that were set."""
+    D, q, w, errors = 0.05, 0.1, 1.0, []
+    a = np.sqrt(1j * w / D)
+    for n in (16, 32):
+        sim = lf.Simulation((4 / n, 1.0), cells=n, ref_length=1.0, ref_velocity=2.0, viscosity=0.05,
+                            periodic=(True, False), device=device, precision="double")
+
+        def exact(x, y, t=0.0):
+            return (q * np.exp(1j * w * t) * np.cosh(a * (1 - y)) / (D * a * np.sinh(a))).real
+
+        i, dt, steps = sim.add_scalar(D, scheme=scheme), sim.units.dt, 4 * round(np.pi / 4 / sim.units.dt)
+        sim.set_boundary("y-", "wall", scalar=lambda t: q * np.cos(w * t), scalar_bc="flux", every=4 * dt)
+        sim.set_boundary("y+", "wall")
+        sim.set_scalar(exact, i)
+        before = sim.scalar(i).sum()
+        sim.run(steps=steps)
+        errors.append(np.abs(sim.scalar(i) - exact(*np.meshgrid(*sim.coordinates(), indexing="ij"), steps * dt)).max())
+        given = 4 * q * n * 4 * dt * np.cos(w * (np.arange(steps // 4) * 4 + 2) * dt).sum()
+        assert abs(sim.scalar(i).sum() - before - given) < 1e-10
+    print(f"errors {errors}, order {np.log2(errors[0] / errors[1]):.2f}")
+    assert np.log2(errors[0] / errors[1]) > 1.9

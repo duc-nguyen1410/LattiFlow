@@ -18,6 +18,14 @@ All notable changes to LattiFlow are listed here. The format follows
   the new schemes yet. `check()` names `scheme="fv"` where it warns that the relaxation time of a lattice scalar is
   close to 1/2. Guide: [scalar-porous-guide §2.8](docs/scalar-porous-guide.md#28-sharp-scalars-the-finite-volume-schemes),
   algorithm: [docs/algorithms/weno_scalar.md](docs/algorithms/weno_scalar.md).
+- Finite-volume scalars (`scheme="fv"`, `"weno5"` or `lf.FiniteVolume(...)`) take walls with a given flux and
+  walls that exchange with their surroundings (`scalar_bc="flux"` and `"robin"`), also at inlets and outlets,
+  on the regular and on the refined grid; `run()` raised an error before. Values and signs are those of the
+  lattice scalars, so that a script changes only `scheme=`. A linear profile is exact, the error is of second
+  order, the total changes by exactly the flux that is put in, and neither the flux nor the transfer
+  coefficient shortens the time step of the scalar. A wall with a given flux can take a scalar with `"fv"` out
+  of the range that it started in, on the side of the flux
+  ([docs/algorithms/weno_scalar.md](docs/algorithms/weno_scalar.md#walls-bodies-inlets-and-outlets)).
 - `examples/salt_fingers_unbounded.py`: unbounded salt fingers at a diffusivity ratio of 0.01, compared
   with a relative periodic orbit of the spectral code DECS.
 - `ecs.newton`: `gmres_rel_tol` stops each linear solve at a relative residual, and
