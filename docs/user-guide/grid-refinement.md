@@ -221,10 +221,10 @@ smallest ones (level 2, 64 cells per diameter) move with the vortices.*
   so the vortices do not leave it.
 - **What stays.** The boxes of `refine` stay refined, so a region that you know to
   need small cells can be given as before. The blocks at a body stay on
-  `max_level`, and so do those at an outlet of the kind
-  `"pressure_extrapolated"`, `"outflow"` or `"zero_gradient"`: a change of the
-  level there would send sound through the whole flow. In 3D that is a whole plane
-  of small cells, so take the outlet `"pressure"` where you can.
+  `max_level`. Those beside an outlet of the kind `"pressure_extrapolated"`,
+  `"outflow"` or `"zero_gradient"` keep the level that they have at the start,
+  the coarsest one if no box of `refine` is there: a change of the level at such
+  an outlet would send sound through the whole flow.
 - **The flow does not notice the change.** Mass and momentum are the same before
   and after, to round-off. Finer cells start from an interpolation of the coarse
   ones, coarser cells from their mean.

@@ -99,10 +99,10 @@ def test_an_outlet_keeps_its_level(outlet, end, fine):
     level that can be beside them. The last case has several cells of the outlet, as Simulation,
     and the fluid ends at the face of a block."""
     s = channel(outlet=outlet, end=end, boxes=[((end - 4, 0), (end, NY), 2)] if fine else [])[0]
-    s.set_fields(1.0, lambda x, y: vortex(x, y, centre=(end - 20.0, 32.0)))
+    s.set_fields(1.0, lambda x, y: vortex(x, y, centre=(75.0, 32.0)))
     for _ in range(3):
         level = s.level_map(2)
-        assert (level[4 * end - 4:4 * end] == fine).all() and level[4 * end - 80, 128] == (2 if fine else 1)
+        assert (level[4 * end - 4:4 * end] == fine).all() and level[4 * 75, 4 * 32] == (2 if fine else 1)
         s.run(20)
 
 
@@ -334,7 +334,7 @@ def test_simulation(device):
         sim.set_velocity((2.0, 0.1))
         return sim, sim.add_geometry(lf.circle(centre=(0.0, 0.0), radius=0.25))
 
-    sim, body = channel(refine=[])
+    sim, body = channel(refine=[((2.9, -1.0), (3.0, 1.0), 2)])  # an outlet as fine as in the other run
     u = sim.units.lattice_velocity
     sim.follow(vorticity=0.1, max_level=2, every=20 * sim.units.dt)
     assert sim.levels == 3 and sim.solver._follow == (0.1, u, 20, 2)

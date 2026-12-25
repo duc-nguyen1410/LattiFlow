@@ -693,13 +693,14 @@ class RefinedSolver:
         the flow goes until the next time, and by one level-0 cell.
 
         The blocks of ``refine`` stay, and those at a body of
-        :meth:`add_geometry` are on ``max_level`` all the time. So are those at
-        an outlet of the kind "pressure_extrapolated", "outflow" or
-        "zero_gradient": it is not at the same place on every level, and a
-        change of its level would send sound through the whole flow. A wall
-        that does not lie on the faces of level-0 cells must be on
-        ``max_level`` too (``refine_near`` of :meth:`build`): new blocks there
-        are an error.
+        :meth:`add_geometry` are on ``max_level`` all the time. Those beside an
+        outlet of the kind "pressure_extrapolated", "outflow" or
+        "zero_gradient" keep the level that they have at the start, level 0 or
+        that of a box of ``refine``: such an outlet is not at the same place on
+        every level, and a change of its level would send sound through the
+        whole flow. A wall that does not lie on the faces of level-0 cells must
+        be on ``max_level`` too (``refine_near`` of :meth:`build`): new blocks
+        there are an error.
 
         ``vorticity`` is the limit of ``|curl u| h / velocity`` in a cell of size
         ``h``, without unit, e.g. 0.1: a smaller value refines more.

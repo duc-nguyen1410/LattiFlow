@@ -95,6 +95,24 @@ def test_a_vortex_ring(device, lattice):
     assert s._c.follow_report()["changes"] > 0
 
 
+@pytest.mark.parametrize("axis", [0, 1, 2])
+@pytest.mark.parametrize("wall", [False, True])
+def test_the_margin_goes_on_at_the_other_end(axis, wall):
+    """A vortex beside one end of the box: the cells around it that get its level too are beyond
+    that end, so at the other one, but not with a wall between them."""
+    s = lf.Solver(SHAPE, tau=0.52, device="cpu", refine=[])
+    if wall:
+        side = s.add_boundary("wall")
+        s.geometry = lambda *x: np.where(x[axis] > SHAPE[axis] - 1, side, 0)
+    s.follow(vorticity=0.05, velocity=U, max_level=1, every=16)
+    centre = [16.0] * 3
+    centre[axis] = 6.2
+    s.set_fields(1.0, column((axis + 1) % 3, centre=centre, radius=2.0))
+    level, wanted = (np.moveaxis(a, axis, 0) for a in (s.level_map(1), wanted_level(s, 0.05, 1)))
+    assert level[0].max() == 1 and wanted[2 * 14:-4].max() == 0
+    assert level[-1].max() == (0 if wall else 1)
+
+
 def test_every_direction_is_treated_alike():
     """Vortices along x, y and z in a cube: the same blocks and velocities with the axes in another order."""
     n, fields, levels = 32, [], []
