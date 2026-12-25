@@ -483,7 +483,8 @@ across $H$, against the spectral code
 Newton started from the solution of DECS for WF and TM1, and from the one with `"weno5"` for PO3 and
 RPO2 (`salt_finger_solutions.py --scheme --forcing`). It reached a residual below $10^{-8}$ of the size of the
 solution, except for PO3 with `"fv"` ($2 \cdot 10^{-7}$ after 12 iterations), `"fv-upwind3"`
-($10^{-7}$ after 5) and `forcing="first_order"` ($10^{-7}$ after 14), and for both orbits with `"fv-minmod"` ($4 \cdot 10^{-6}$ and $6 \cdot 10^{-7}$).
+($10^{-7}$ after 5) and `forcing="first_order"` ($10^{-7}$ after 14), and for both orbits with
+`"fv-minmod"` ($4 \cdot 10^{-6}$ and $6 \cdot 10^{-7}$).
 The fastest disturbance of WF grows with 5.28, 5.52, 5.17, 5.34, 5.10 and 4.99 $\kappa_T/H^2$, in the
 order of the table (DECS 5.39). `"fv-upwind1"` has only first order and is of no use here: $Sh = 124$ for WF,
 which even comes out stable, and PO3 does not converge.
@@ -494,9 +495,9 @@ The force term of the flow matters as much as the scheme (`collision="trt"` in e
 WF come about four times nearer to DECS. TM1 stays as it is, and the period of PO3 is now 2.6 % too short
 instead of 1 % too long.
 
-So take `"weno5"`, and `symmetry=` where the flow has one. `"fv"` is for a scalar that has to keep its
-bounds. It converges in most cases, but its salt flux is further from the spectral one on the same grid,
-and next to a kink its multipliers can be wrong by $10^{-3}$.
+So take `"weno5"`, with `bounds` for a scalar that has to keep them, and `symmetry=` where the flow has one.
+`"fv"` keeps the bounds too and converges in most cases, but its salt flux is further from the spectral one
+on the same grid, and next to a kink its multipliers can be wrong by $10^{-3}$.
 
 ---
 
