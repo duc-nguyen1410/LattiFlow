@@ -4,8 +4,8 @@
 // inlet with a profile and an outlet at the ends of another, and a body; every kind of face
 // values, a sponge layer, a source per cell, one from the flow and a part of a window; 2D and 3D,
 // both precisions, CPU and GPU. The forms may differ by round-off, where the compiler fuses a
-// product and a sum in only one of them. Also: a stage with an option that the short form does
-// not know takes the full form.
+// product and a sum in only one of them. Also: the stages of the uniform solver do take the short
+// form on a GPU, and a stage with an option that the short form does not know does not.
 #include <cmath>
 #include <cstdio>
 #include <random>
@@ -129,10 +129,30 @@ void same_values(const Faces& faces, const char* name, bool boundaries) {
     check(int(list.extent(0)) > 0 && int(list.extent(0)) < nx * ny * nz / 1.05, "the list holds a part of the cells");
 }
 
+// ScalarStage with the views of the uniform solver: known to the short form, which a GPU then takes
+// for every box of 3 cells or more along each axis. If this fails, ScalarStage has a new member: the
+// results stay right, but the steps on a GPU take two to three times as long; see fv_known_members().
+template <class Faces, class Exec>
+void takes_short_form(const char* name) {
+  ScalarStage<Faces, double, Kokkos::View<double***, Exec>, Kokkos::View<double****, Exec>,
+              Kokkos::View<double***, Exec>, Kokkos::View<CellId***, Exec>,
+              Kokkos::View<BcEntry<double>*, Exec>, Kokkos::View<double****, Exec>> st;
+  check(fv_known_members<decltype(st)>(), std::string("the short form knows every option of the stage, ") + name);
+  st.n[0] = 3, st.n[1] = 8, st.n[2] = 1, st.dim = 2;
+  check(fv_short_form<Exec>(st) == !kOnCpu<Exec>, std::string(kOnCpu<Exec> ? "a CPU does not take" : "a GPU takes") + " it");
+  st.n[0] = 2;
+  check(!fv_short_form<Exec>(st), "not with fewer than 3 cells along an axis");
+}
+struct OneMore {  // than the short form knows
+  int a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r, s, t, u, v, w, x, y;
+};
+
 template <class Exec>
 void all_forms() {
   using lattiflow::ScalarScheme;
   std::printf("== %s ==\n", Exec::name());
+  takes_short_form<WenoFaces, Exec>("Weno5");
+  takes_short_form<MusclFaces, Exec>("Muscl");
   for (bool boundaries : {false, true}) {
     same_values<D2Q9, double, Exec>(WenoFaces{}, "Weno5", boundaries);
     same_values<D3Q19, double, Exec>(WenoFaces{}, "Weno5", boundaries);
@@ -147,22 +167,11 @@ void all_forms() {
   }
 }
 
-// ScalarStage with the views of a solver, and one with a member more.
-template <class Exec>
-using Stage = ScalarStage<WenoFaces, double, Kokkos::View<double***, Exec>, Kokkos::View<double****, Exec>,
-                          Kokkos::View<double***, Exec>, Kokkos::View<CellId***, Exec>,
-                          Kokkos::View<BcEntry<double>*, Exec>, Kokkos::View<double****, Exec>>;
-struct OneMore {
-  int a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r, s, t, u, v, w, x, y;
-};
-
 }  // namespace
 
 int main(int argc, char** argv) {
   Kokkos::ScopeGuard kokkos(argc, argv);
   using Host = Kokkos::DefaultHostExecutionSpace;
-  // If this fails, ScalarStage has a new member: see fv_known_members().
-  check(fv_known_members<Stage<Host>>(), "the short form knows every option of ScalarStage");
   check(!fv_known_members<OneMore>(), "a stage with one more takes the full form");
   all_forms<Host>();
   if constexpr (!std::is_same_v<Kokkos::DefaultExecutionSpace, Host>) all_forms<Kokkos::DefaultExecutionSpace>();
