@@ -330,7 +330,7 @@ struct PhaseHalo {
 
 // The state at the start: at rest with phi and p. g after the collision holds half a step of the
 // force, g before it lacks it; the force is that of the first step. (A state in balance then stays
-// at rest; the regular solver starts from w_i p*, a velocity of -F / (2 rho).)
+// at rest; the regular solver starts from w_i p*, a velocity of -F / (2 rho_m).)
 template <class S, class Real, int B, class T>
 struct PhaseStart {
   using Shape = BlockShape<S::dim, B>;
@@ -342,7 +342,7 @@ struct PhaseStart {
   PhaseBulk<Real> bulk[2];
   bool finest;
 
-  // p* and force / rho of an interior cell.
+  // p* and force / rho_m of an interior cell, as in phase_cell().
   KOKKOS_FORCEINLINE_FUNCTION Real state(int x, int y, int b, Real* a) const {
     const int p = Shape::index(x, y, 0);
     const Real here = phi(p, b);
@@ -357,9 +357,9 @@ struct PhaseStart {
                                                      : Real(phi(p - Shape::up(S::cx(i), S::cy(i), 0), b));
         },
         here, grad, lap);
-    const Real mu = chemical_potential(pp, here, lap);
+    const Real mu = chemical_potential(pp, here, lap), rho_m = mean_density(pp, here, lap);
     for (int d = 0; d < 2; ++d)
-      a[d] = (mu * grad[d] + rho * pp.g[d] + pp.f[d] - ps * (pp.rho_h - pp.rho_l) * grad[d] / Real(3)) / rho;
+      a[d] = (mu * grad[d] + rho_m * pp.g[d] + pp.f[d] - ps * (pp.rho_h - pp.rho_l) * grad[d] / Real(3)) / rho_m;
     return ps;
   }
   KOKKOS_FUNCTION void operator()(const index_t idx) const {
@@ -620,7 +620,8 @@ void RefinedKokkosSolver<S, Exec, Real, B>::set_phase(const ScalarFn& phi, const
               "lattiflow::set_phase: the interface between the two fluids reaches the block of level " +
               std::to_string(L) + " at (" + std::to_string(l.coords[b][0] * size) + ", " +
               std::to_string(l.coords[b][1] * size) + ") (level-0 cells). It must lie inside the "
-              "finest level, level " + std::to_string(M) + ", with some cells to spare: refine there");
+              "finest level, level " + std::to_string(M) +
+              ", with some cells to spare: refine there, or give follow() this max_level");
         }
       }
       Kokkos::deep_copy(fluid[L], host);
