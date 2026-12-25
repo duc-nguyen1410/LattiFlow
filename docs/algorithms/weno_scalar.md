@@ -237,7 +237,8 @@ cells that no rule for boundaries concerns, and `ScalarStage` on a list of the o
 Both forms hold for all face values, with sources, a sponge layer and a window in parts, and do the same
 sums in the same order: the results are the same to round-off (`tests/test_weno_inner.cpp`).
 `fv_short_form()` decides. It gives the full form for all cells on a CPU, in a box with fewer than 3
-cells along an axis, for a scalar with [`bounds=`](#bounds-for-the-other-schemes), and for a stage
+cells along an axis, for a scalar with [`bounds=`](#bounds-for-the-other-schemes) or with an
+[eddy diffusivity](#eddy-diffusivity), and for a stage
 with an option that `InnerStage` does not know: it counts the members of `ScalarStage`, so a new one
 makes a run slower until `InnerStage` has it, never wrong.
 
@@ -369,6 +370,12 @@ splits the window for every scheme, `"weno5"` too, into so many equal parts that
 $4 d m\,(D + \max\bar\nu_t/Pr_t) \le 1$ holds in each. (For a scheme that keeps the bounds the largest
 diffusivity takes the place of $D$ in the whole rule for the parts.) With the small eddy viscosities of a
 large-eddy simulation that is one part.
+
+A scalar with `bounds` should not need parts, because its window is then made with the values of `"fv"`
+([Bounds for the other schemes](#bounds-for-the-other-schemes)). For it the rule of step 1 takes $D + 2\max\bar\nu_t/Pr_t$, with the
+largest value of the window before, and the first window of every `run()` has one step. The window for a flow map,
+`fv_adaptive_window(margin=True)`, follows the same rule with the last window of the run before. The limiter takes the
+diffusivity of the face, $D + \bar\nu_t/Pr_t$, in the upwind flux too.
 
 ### A fixed window, and the state between two runs
 
