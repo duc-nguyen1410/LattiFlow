@@ -68,7 +68,9 @@ pass per row of $B$ cells instead of one per cell (`StepRow`):
   collision (BGK, TRT, MRT, with or without LES) is therefore a constant of the
   loop (`FixedCollision`), everything that it calls is inlined
   (`LATTIFLOW_INLINE_ALL`), and the arrays of a cell live in a function that
-  the loop calls.
+  the loop calls. TRT, and BGK with LES, go through `collide_pairs()` of
+  [collision.md](collision.md). For MRT the sums stand here a second time,
+  because `collide_sums()` is a function call on a CPU.
 - **Some rows are stepped cell by cell** by `BlockStreamCollide` itself: those
   with a cell in a porous zone or in a sponge layer, and all rows if a scalar
   has a source. HRR reads the velocities of the neighbours; it keeps the two
