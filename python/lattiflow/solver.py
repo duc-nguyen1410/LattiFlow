@@ -454,8 +454,9 @@ class VtkSeries:
             sim.run(500)
             out.write(sim)
 
-    fields: any of "density", "velocity", "pressure" (= (rho - 1) / 3), "cell_id",
-        "scalar" (written only when the solver has a scalar).
+    fields: any of "density", "velocity", "pressure" (= (rho - 1) / 3; with two
+        fluids the values of :meth:`Solver.pressure`), "cell_id", "scalar" (written
+        only when the solver has a scalar).
 
     extra: derived fields by name (:meth:`Solver.write_vtk`).
     precision: "single" (Float32, default) or "double".
