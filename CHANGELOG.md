@@ -14,8 +14,8 @@ All notable changes to LattiFlow are listed here. The format follows
   face values with the limiter of van Albada, second order where the scalar is smooth, SSP-RK2.
   `scheme` also takes an object, `lf.FiniteVolume(advection=...)` with `lf.MUSCL(limiter="van_albada" | "minmod")`,
   `lf.WENO(order=5)`, `lf.UpwindBiased(order=3 | 1)` or `lf.Centered(order=2)`; `"fv"` is `lf.FiniteVolume()` and
-  `"weno5"` is `lf.FiniteVolume(advection=lf.WENO())`, with the same results as before. `lattiflow.ecs` does not take
-  the new schemes yet. `check()` names `scheme="fv"` where it warns that the relaxation time of a lattice scalar is
+  `"weno5"` is `lf.FiniteVolume(advection=lf.WENO())`, with the same results as before. `check()` names
+  `scheme="fv"` where it warns that the relaxation time of a lattice scalar is
   close to 1/2. Guide: [scalar-porous-guide §2.8](docs/scalar-porous-guide.md#28-sharp-scalars-the-finite-volume-schemes),
   algorithm: [docs/algorithms/weno_scalar.md](docs/algorithms/weno_scalar.md).
 - Finite-volume scalars (`scheme="fv"`, `"weno5"` or `lf.FiniteVolume(...)`) take walls with a given flux and
@@ -99,16 +99,21 @@ All notable changes to LattiFlow are listed here. The format follows
   an error for them. Rest is an equilibrium of these equations, and `ecs.stability` there gives the
   growth rate of salt fingers 0.9 % below the exact value on 32 x 32 cells. A sponge that relaxes
   a scalar and sources that depend on time are still refused.
-- `lattiflow.ecs.FlowMap(solver)` takes scalars added with `scheme="weno5"` on a uniform grid, also
-  beside lattice scalars and with steady scalar sources. The state holds two values per cell of such
-  a scalar (now and one window ago), and `FlowMap` fixes the window of the scalar when it is made
-  (`fmap.fv_window`), so a flow map depends on its state and the number of steps only. Newton,
-  `stability`, shifts and reflections, `continuation` and the period search work on it; refined
-  grids, `tangent`, `vector_jacobian` and `optimal_perturbation` raise `NotImplementedError`. New
-  on `Solver` (C++ and Python): `scalar_scheme(i)`, `fv_state(i)`, `set_fv_state(values, i)`,
-  `fv_last_window`, `fv_window` (a fixed window; 0 keeps the solver's choice) and
-  `fv_adaptive_window()`. Guide: [ECS guide §2.1, §2.2](docs/ecs-guide.md),
+- `lattiflow.ecs.FlowMap(solver)` takes finite-volume scalars (`scheme="weno5"`, `"fv"` and the other schemes of
+  `lf.FiniteVolume`) on a uniform grid, also beside lattice scalars and with steady scalar sources. The
+  state holds two values per cell of such a scalar (now and one window ago), and `FlowMap` fixes the
+  window of the scalar when it is made (`fmap.fv_window`), so a flow map depends on its state and the
+  number of steps only. Newton, `stability`, shifts and reflections, `continuation` and the period
+  search work on it; refined grids, `tangent`, `vector_jacobian` and `optimal_perturbation` raise
+  `NotImplementedError`. New on `Solver` (C++ and Python): `scalar_scheme(i)`, `fv_state(i)`,
+  `set_fv_state(values, i)`, `fv_last_window`, `fv_window` (a fixed window; 0 keeps the solver's choice) and
+  `fv_adaptive_window()`. A flow that is too fast for the fixed window of a scheme with bounds (`"fv"`,
+  `"fv-minmod"`, `"fv-upwind1"`) is an error, `ecs.WindowTooLong`, that names a window which fits.
+  `"weno5"` is the scheme to use here; the guide compares all of them.
+  Guide: [ECS guide §2.1, §2.2, §2.7](docs/ecs-guide.md#27-the-scheme-of-a-finite-volume-scalar),
   [docs/algorithms/weno_scalar.md](docs/algorithms/weno_scalar.md).
+- `ecs.stability` warns if its state is not a fixed point of the flow map, for example a state of another
+  scheme that was not converged again.
 - Validation of developed turbulence against spectral references, with a page each
   (`docs/turbulence/`). Taylor-Green vortex at Re = 1600 (`taylor_green_re1600.py`): the peak of
   the energy loss differs from the pseudo-spectral solution with 512³ modes by -3.7 %, +2.3 % and
@@ -175,10 +180,17 @@ All notable changes to LattiFlow are listed here. The format follows
   grid, runs with walls, a body, a force or an eddy viscosity are 1.2 to 3.7 times as fast as with
   0.3.2 (16 threads, median 1.8); on a refined grid, runs with a body are 1.1 to 1.8 times as fast.
   The results agree with those of 0.3.2 to round-off, no longer bit for bit.
-- Faster time steps on a GPU, with the same results bit for bit. On an NVIDIA A30 in double precision
-  and 3D, runs with walls are 1.2 (BGK, HRR) to 1.9 (TRT, MRT) times as fast as with 0.3.2, runs with an
-  eddy viscosity 1.3 to 1.5 times; in 2D, grids up to 256 x 256 cells gain up to 21 %
-  ([numbers](docs/gpu/results/boundaries_a30.csv)). Runs without boundaries are as fast as before.
+- TRT, and BGK with an eddy viscosity (`smagorinsky`), collide the two populations of opposite
+  directions together, with far fewer operations per cell. The results agree with those of 0.3.2 to
+  round-off, no longer bit for bit.
+- Finite-volume scalars (`"fv"`, `"weno5"`) on a uniform grid are faster on a GPU and need two values per
+  cell less memory in 2D, three in 3D: a short form of their step runs in the cells away from
+  boundaries, and the kernel of the flow step adds up the mass that crosses the cell faces. The
+  results agree with those of before to round-off.
+- Faster time steps on a GPU; BGK, MRT and HRR give the same results bit for bit. On an NVIDIA A30 in
+  double precision and 3D, runs with walls are 1.2 (BGK, HRR) to 1.9 (TRT, MRT) times as fast as with
+  0.3.2, runs with an eddy viscosity 1.3 to 1.5 times; in 2D, grids up to 256 x 256 cells gain up to
+  21 % ([numbers](docs/gpu/results/boundaries_a30.csv)). Runs without boundaries are as fast as before.
 - The name is written LattiFlow in every text. The package, the import and the C++ namespace stay
   `lattiflow`.
 - One look for every page of the documentation, in light and dark (`docs/_static/theme.css`), and a
@@ -196,6 +208,8 @@ All notable changes to LattiFlow are listed here. The format follows
   `"pressure_extrapolated"`, as the documentation recommends since 0.3.1, and the solution of N02 on the
   time step sets `trt_lambda=0.05`, so that the collision is the same for all time steps under the limit
   on Λ that came with 0.3.1. The text and the run times are those of the new output.
+- `lattiflow.ecs.FlowMap` raises a `ValueError` if a state `x` has another length than the states of its solver. Before,
+  a longer `x`, for example from a run with one more scalar, was cut without a word.
 - `lattiflow.ecs` refuses a solver with two fluids (`add_phase_field`). Before, it took the flow without the
   phase as the state, and Newton worked on something that is not the state of the run.
 - `Simulation.set_boundary` called after a porous zone was set on `sim.solver` removed the zone

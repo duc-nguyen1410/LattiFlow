@@ -9,6 +9,7 @@ flow comes from, b the cell behind it and d the cell beyond the face.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import inf
 
 
 def _check(what, value, allowed):
@@ -41,7 +42,8 @@ class MUSCL:
 @dataclass(frozen=True)
 class WENO:
     """Fifth-order WENO-Z face values, the least diffusive for sharp fronts; the values can leave
-    the bounds of the start by a small amount. Three stages in time (SSP-RK3). ``order``: 5."""
+    the bounds of the start by a small amount, unless ``bounds`` are given. Three stages in time
+    (SSP-RK3). ``order``: 5."""
     order: int = 5
 
     def __post_init__(self):
@@ -89,19 +91,19 @@ class FiniteVolume:
     ----------
     advection : MUSCL, WENO, UpwindBiased or Centered
         The values at the faces. Default ``MUSCL()``, which keeps the bounds of the scalar.
-    bounds : None
-        Not available yet: limits for the values of a scheme that does not keep them itself.
+    bounds : (float, float), optional
+        Limits for the values, ``(lower, upper)``, None on one side for no limit there: the same as
+        ``add_scalar(..., bounds=...)``.
     """
     advection: MUSCL | WENO | UpwindBiased | Centered = MUSCL()
-    bounds: None = None
+    bounds: tuple[float | None, float | None] | None = None
 
     def __post_init__(self):
         if not isinstance(self.advection, (MUSCL, WENO, UpwindBiased, Centered)):
             raise TypeError("FiniteVolume: advection must be lf.MUSCL(), lf.WENO(), "
                             f"lf.UpwindBiased() or lf.Centered(), got {self.advection!r}")
         if self.bounds is not None:
-            raise NotImplementedError("FiniteVolume: bounds is not available yet; "
-                                      "advection=lf.MUSCL() keeps the bounds of the scalar")
+            _limits(self.bounds)
 
 
 def scheme_name(scheme) -> str:
@@ -113,3 +115,30 @@ def scheme_name(scheme) -> str:
         raise ValueError(f"scheme must be 'lattice', 'weno5', 'fv' or a lf.FiniteVolume(...), "
                          f"got {scheme!r}")
     return scheme
+
+
+def _limits(bounds) -> tuple[float, float]:
+    """(lower, upper) as two numbers, infinite for None."""
+    try:
+        lower, upper = bounds
+        lower, upper = -inf if lower is None else float(lower), inf if upper is None else float(upper)
+    except (TypeError, ValueError):
+        raise ValueError("bounds must be two numbers (lower, upper), or None on one side for no limit "
+                         f"there, got {bounds!r}") from None
+    if not lower < upper:
+        raise ValueError(f"bounds: the lower one must be below the upper one, got {bounds!r}")
+    return lower, upper
+
+
+def scalar_bounds(scheme, bounds) -> tuple[float, float] | None:
+    """The limits that ``add_scalar(..., scheme=scheme, bounds=bounds)`` asks for."""
+    own = scheme.bounds if isinstance(scheme, FiniteVolume) else None
+    if own is not None and bounds is not None:
+        raise ValueError("bounds: give them once, to add_scalar() or to FiniteVolume()")
+    bounds = own if bounds is None else bounds
+    if bounds is None:
+        return None
+    if scheme_name(scheme) == "lattice":
+        raise ValueError('bounds needs a finite-volume scheme, add_scalar(..., scheme="weno5") or "fv"; the '
+                         'values of the "lattice" scheme cannot be limited')
+    return _limits(bounds)

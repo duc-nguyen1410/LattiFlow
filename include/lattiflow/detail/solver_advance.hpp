@@ -4,6 +4,7 @@
 // each for a part of the kernels (CMakeLists.txt), so they compile in parallel.
 #pragma once
 
+#include "lattiflow/detail/flow_flux.hpp"
 #include "lattiflow/detail/solver_impl.hpp"
 
 namespace lattiflow::detail {
@@ -50,8 +51,24 @@ void KokkosSolver<S, Exec, Real>::stream_collide(const Force& F, const Model& mo
   };
   // not for D3Q27 on a GPU, where one more kernel compiles for ten minutes
   constexpr bool kMayBePlain = !Scalars && !Sources && (S::Q < 27 || kOnCpu<Exec>);
+  // Finite-volume scalars alone, on a GPU: the mass flux of the links in the same kernel.
+  if constexpr (!kOnCpu<Exec> && !Scalars && !kIsHrr<Model> && S::Q < 27) {
+    if (flux_sum_ != FluxSum::Off) {
+      const auto both = [&](auto general, auto force, const auto& ids, const auto& own_ids) {
+        const auto flow = make(general, force, ids, own_ids);
+        return FlowAndFlux<S, Real, std::decay_t<decltype(flow)>, FView, FlagView>{
+            flow, fv_js_, has_boundaries_ ? inner_ids_ : FlagView(), flux_sum_ == FluxSum::Start};
+      };
+      step_cells<Exec, General, kMayBePlain>("lattiflow::stream_collide_flux", cells_, both, flags_,
+                                             inner_ids_, near_cells_, has_boundaries_,
+                                             any_force() || F.n > 0);
+      flux_sum_ = FluxSum::Off;  // done
+      return;
+    }
+  }
   step_cells<Exec, General, kMayBePlain>("lattiflow::stream_collide", cells_, make, flags_,
-                                         inner_ids_, near_cells_, has_boundaries_, any_force());
+                                         inner_ids_, near_cells_, has_boundaries_,
+                                         any_force() || F.n > 0);
 }
 
 template <class S, class Exec, class Real>

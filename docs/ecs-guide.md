@@ -63,6 +63,7 @@ GPU too). Times below are on an RTX 2000 Ada shared with other jobs.
 | [`cylinder_branches.py`](ecs/cylinder_branches.py) | cylinder wake: steady branch with Arnoldi and shedding-orbit branch in Re, Hopf point, against nekecs (Fig. 5), also on a refined grid | `--quick` 10 min; $D = 20$ on a data-centre GPU: 28 min (steady) + 59 min (orbits) |
 | [`continuation_rbc.py`](ecs/continuation_rbc.py) | the roll branch followed down to the onset with the mirror symmetry imposed (Fig. 6) | 50 s |
 | [`symmetry_rbc.py`](ecs/symmetry_rbc.py) | reflections and shifts: commutation, symmetric subspaces, the neutral shift mode | 30 s |
+| [`scalar_schemes.py`](ecs/scalar_schemes.py) | convection rolls with each finite-volume scheme of the temperature: Newton, smoothness of the flow map, the shift mode (§2.7) | 7 min on 4 CPU threads |
 | [`rbc_box.py`](ecs/rbc_box.py) | the Rayleigh–Bénard box shared by the scripts | – |
 
 Each script that draws a figure writes a CSV (and a JSON of scalar results)
@@ -153,16 +154,20 @@ not in $x$; they keep the values they had when the `FlowMap` was made.
 \sum_i h_i$ that the buoyancy force of the next step reads, so the state $x$
 is complete: nothing else carries over from one step to the next.
 
-A scalar added with `scheme="weno5"`
-([finite-volume scalar](algorithms/weno_scalar.md)) has no populations. Its
+A [finite-volume scalar](algorithms/weno_scalar.md) (`scheme="weno5"`, `"fv"` or
+another scheme of `lf.FiniteVolume`) has no populations. Its
 part of $x$ is two values per active cell: $C$ now and $C$ one window ago,
 read with `Solver.fv_state(i)` and written with `Solver.set_fv_state(values,
 i)`. The solver advances such a scalar once per window of $m$ flow steps, and
 the flow feels its buoyancy at the middle of the window, extrapolated from
-these two values; that is all it carries from one window to the next. A state
-with a D2Q9 flow, one lattice scalar and one weno5 scalar has $9 + 5 + 2$
-numbers per active cell. `FlowMap` finds the scheme of each scalar itself
+these two values; that is all it carries from one window to the next, with every
+scheme. A state with a D2Q9 flow, one lattice scalar and one finite-volume scalar
+has $9 + 5 + 2$ numbers per active cell. `FlowMap` finds the scheme of each scalar itself
 (`Solver.scalar_scheme(i)`); the call stays `ecs.FlowMap(solver)`.
+
+A state does not say which scheme it belongs to. A state of another finite-volume scheme on
+the same grid is a good first guess, but not a solution: converge it again with `newton`
+before `stability` or `continuation`. `stability` warns if its state is not a fixed point.
 
 The populations are stored as the textbook $f_i$, not shifted by the weights
 ([methods §3](methods.md)). So $x$ contains the macroscopic fields *and* the
@@ -231,7 +236,7 @@ velocity=-G)` on `Solver`) need nothing more: rest is an equilibrium, and
 the exact value for salt fingers in a periodic box of 32 x 32 cells
 (`test_ecs.py::test_stability_of_rest_gives_the_finger_growth_rate`).
 
-**The window of a weno5 scalar.** The solver normally chooses the window $m$
+**The window of a finite-volume scalar.** The solver normally chooses the window $m$
 of a finite-volume scalar at the start of every window, from the fastest
 cell. A flow map must be the same function of $x$ at every call, so `FlowMap`
 fixes $m$ when it is made: `Solver.fv_window` is set to
@@ -245,8 +250,8 @@ whole window, $C - (m/m_\text{last})(C - C_\text{last})$, and `set_state`
 tells the solver that the last window had $m$ steps: the extrapolated buoyancy
 is the same, and $x$ alone fixes the run that follows. Measured on 32 x 16
 cells (`test_ecs_weno.py`): a flow map from a stored state equals the run that
-was not interrupted exactly with one weno5 scalar, and to
-$2\cdot10^{-14}$ of the change of the state beside a lattice scalar.
+was not interrupted to $3\cdot10^{-14}$ of the change of the state, with every
+scheme, alone or beside a lattice scalar.
 
 ```python
 import numpy as np
@@ -265,18 +270,20 @@ st = ecs.stability(fmap, fmap.state(), 200, n=60, nconv=2)
 print(st.growth_rate[0].real)                       # 6.376e-04 per step (exact 6.361e-04)
 ```
 
-Three things to know. The fixed window does not follow the flow: if the flow
-becomes much faster along a branch, set `Solver.fv_window = 0` and make a new
-`FlowMap`. On a grid a shift by a part of a cell is not an exact symmetry, and
-the WENO reconstruction feels it more than the lattice scheme: the shift mode
-of the convection roll of §3.6 has the multiplier $1 + 6\cdot10^{-6}$ with a
-weno5 temperature and $1 - 3\cdot10^{-8}$ with a lattice one ($T = 513$).
-Newton then has to move the roll to a position that the grid selects, and
-needs 4 iterations there instead of 2; `symmetry=` (§6) fixes the position. And the checks against the lattice scalar on the same grid, 16 cells
-across the layer: the Nusselt number of that roll (Ra 3000) is 1.6518 against
+The fixed window does not follow the flow: if the flow becomes much faster along a
+branch, set `Solver.fv_window = 0` and make a new `FlowMap`. The schemes that keep the
+bounds of the scalar (`"fv"`, `"fv-minmod"`, `"fv-upwind1"`, and the others with `bounds`) need
+more than one step of the scalar for a window that is too long for the flow. `Solver.run` takes them, but their number
+jumps with the state, and $F^T$ would jump with it. `FlowMap` raises `ecs.WindowTooLong`
+instead, and the message names a window that fits. In `newton` a step to such a flow counts
+as a failed step, and `continuation` ends the branch before it with a warning.
+
+Checks of `"weno5"` against the lattice scalar on the same grid, 16 cells
+across the layer: the Nusselt number of the convection rolls at Ra 3000 is 1.6518 against
 1.6666, the growth rate of the conduction state at Ra 1900 is 1.4039
 $\kappa/H^2$ against 1.3538 (linear theory 1.4353, §4.7), and the growth rate of
-the salt fingers above is 0.24 % above the exact value against 0.86 % below.
+the salt fingers above is 0.24 % above the exact value against 0.86 % below. §2.7
+compares the other schemes.
 Not on refined grids, and not for `tangent`, `vector_jacobian` and
 `optimal_perturbation`.
 
@@ -421,6 +428,65 @@ What differs inside, each point backed by `python/tests/test_ecs_refined.py`:
 
 The populations pass through an array on the grid of the finest level, so its
 size, not only the number of cells, sets the memory and the cost of a call.
+
+### 2.7 The scheme of a finite-volume scalar
+
+**Use `"weno5"`.** Every scheme of `lf.FiniteVolume` ([list](algorithms/weno_scalar.md#face-fluxes))
+works in `FlowMap`, but some are not smooth, and that matters here. For the growth of the salt fingers
+from rest (§2.2) they are all the same, 0.24 % above the exact value, because the scheme acts there only
+on a product of two small disturbances, velocity and scalar. For a structure of finite size they differ.
+[`scalar_schemes.py`](ecs/scalar_schemes.py) finds convection rolls (Ra 3000, 16 cells across the
+layer, $T = 513$) from what 5000 time steps give, with each scheme for the temperature:
+
+| Temperature | $Nu$ (Pr 1) | Newton iterations to $10^{-12}$, Pr 1 and 4 | Kink (Pr 1) | Multiplier of a shift (Pr 1) |
+|---|---|---|---|---|
+| lattice | 1.6666 | 2; 3 | $1.1 \cdot 10^{-7}$ | $1 + 1.4 \cdot 10^{-8}$ |
+| `"weno5"` | 1.6518 | 4; at $3.2 \cdot 10^{-10}$ after 9 | $7.4 \cdot 10^{-8}$ | $1 + 5.6 \cdot 10^{-6}$ |
+| `"fv"` | 1.6496 | 4; 6 | $1.3 \cdot 10^{-3}$ | $1 - 1.8 \cdot 10^{-3}$ |
+| `"fv-minmod"` | 1.6390 | 5; at $6 \cdot 10^{-8}$ after 9 | $1.2 \cdot 10^{-3}$ | $1 - 1.7 \cdot 10^{-3}$ |
+| `"fv-upwind3"` | 1.6531 | 5; at $2.4 \cdot 10^{-9}$ after 9 | $6 \cdot 10^{-8}$ | $1 + 9.6 \cdot 10^{-5}$ |
+| `"fv-upwind1"` | 1.5328 | 5; 8 | $7.2 \cdot 10^{-8}$ | $1 - 7.6 \cdot 10^{-3}$ |
+| `"fv-centered2"` | 1.6596 | 2; 3 | $4.5 \cdot 10^{-8}$ | $1 + 2.5 \cdot 10^{-8}$ |
+
+- **Kink.** The limiters of `"fv"` and `"fv-minmod"` compare the differences between a cell and its two
+  neighbours, and are not differentiable where two cells side by side have the same value, as at a
+  maximum that lies between two cells. The column gives the difference between the forward and the
+  backward derivative of $F^T$ at the solution, for a disturbance of norm $10^{-6}$. It is
+  proportional to this norm for a smooth scheme. With these two it stays at $10^{-3}$ for every norm, and
+  the Jacobian (§3.2) and the multipliers have an error of this order.
+- **The grid holds the structure.** A shift by a part of a cell is not a symmetry of a grid. The multiplier
+  of a shift is 1 if the rolls can lie anywhere, as with the lattice scalar and with `"fv-centered2"`.
+  The other schemes pull them to a place that the grid selects. Newton has to find this place, and most of
+  its iterations go there. With `"fv"` the place is the one where the maximum lies between two cells, just at
+  the kink, and the pull is 300 times that of `"weno5"`: the shift mode decays with $0.0090\,\kappa/H^2$
+  instead of standing still.
+- **`symmetry=` helps against both.** With the mirror symmetry imposed (§6) the rolls keep their place,
+  the two cells beside the maximum stay equal, and every scheme converges in two iterations, at Pr 1 and 4.
+
+The accuracy differs more. Four solutions for salt fingers at a diffusivity ratio of 0.01, on 80 cells
+across $H$, against the spectral code
+([what they are](examples/salt_fingers_unbounded.md#the-four-solutions-with-lattiflow-ecs)):
+
+| Salt | WF: $Sh$ | TM1: speed | PO3: period | RPO2: period | RPO2: mean $Sh$ |
+|---|---|---|---|---|---|
+| DECS (spectral) | 330.4 | −1.2232 | 0.2152 | 0.0738 | 2304 |
+| `"weno5"` | 306.5 (−7.2 %) | −1.2865 (+5.2 %) | 0.2174 (+1.0 %) | 0.0835 (+13 %) | 1821 (−21 %) |
+| `"fv-upwind3"` | 304.1 (−8.0 %) | −1.2671 (+3.6 %) | 0.2171 (+0.9 %) | 0.0835 (+13 %) | 1823 (−21 %) |
+| `"fv-centered2"` | 305.7 (−7.5 %) | −1.3024 (+6.5 %) | 0.2039 (−5.3 %) | 0.0935 (+27 %) | 1502 (−35 %) |
+| `"fv"` | 279.1 (−16 %) | −1.1879 (−2.9 %) | 0.2188 (+1.7 %) | 0.0975 (+32 %) | 1427 (−38 %) |
+| `"fv-minmod"` | 248.8 (−25 %) | −1.0621 (−13 %) | 0.2170 (+0.8 %) | 0.1058 (+43 %) | 1274 (−45 %) |
+
+Newton started from the solution of DECS for WF and TM1, and from the one with `"weno5"` for PO3 and
+RPO2 (`salt_finger_solutions.py --scheme`). It reached a residual below $10^{-8}$ of the size of the
+solution, except for PO3 with `"fv"` ($2 \cdot 10^{-7}$ after 12 iterations) and `"fv-upwind3"`
+($10^{-7}$ after 5), and for both orbits with `"fv-minmod"` ($4 \cdot 10^{-6}$ and $6 \cdot 10^{-7}$).
+The fastest disturbance of WF grows with 5.28, 5.17, 5.34, 5.10 and 4.99 $\kappa_T/H^2$, in the order
+of the table (DECS 5.39). `"fv-upwind1"` has only first order and is of no use here: $Sh = 124$ for WF,
+which even comes out stable, and PO3 does not converge.
+
+So take `"weno5"`, and `symmetry=` where the flow has one. `"fv"` is for a scalar that has to keep its
+bounds. It converges in most cases, but its salt flux is further from the spectral one on the same grid,
+and next to a kink its multipliers can be wrong by $10^{-3}$.
 
 ---
 

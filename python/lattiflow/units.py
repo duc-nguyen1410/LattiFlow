@@ -417,8 +417,7 @@ class Simulation:
         ``lattice``, ``collision``, ``trt_lambda``, ``smagorinsky``,
         ``hrr_sigma``, ``equilibrium`` ("corrected": D3Q19 on a regular grid),
         ``forcing`` ("first_order": a larger time step for steady flow,
-        convection and salt fingers, on a regular grid); with ``refine`` also
-        ``block_size``.
+        convection and salt fingers); with ``refine`` also ``block_size``.
 
     Attributes
     ----------
@@ -1885,7 +1884,7 @@ class Simulation:
     def add_scalar(self, diffusivity: float, initial: float = 0.0,
                    expansion: float = 0.0, reference: float = 0.0,
                    buoyancy=None, background_gradient=None, source=None,
-                   name: str | None = None, scheme="lattice") -> int:
+                   name: str | None = None, scheme="lattice", bounds=None) -> int:
         """Add a scalar carried by the flow (temperature, concentration,
         dye): dC/dt + u.grad C = diffusivity lap C + source. Give it a
         ``name`` to write ``sim["T"]`` for its field. Returns its index
@@ -1955,6 +1954,15 @@ class Simulation:
             :class:`lattiflow.FiniteVolume` chooses the face values. Regular and
             refined grids; equations and limits in
             :meth:`lattiflow.Solver.add_scalar`.
+        bounds : (float, float), optional
+            Limits ``(lower, upper)`` for the values of a finite-volume scalar, in
+            the scalar's unit, None on one side for no limit there: ``(0, 1)`` for
+            a dye, ``(0, None)`` for a concentration. The flow and the diffusion
+            then take no value out of them, also with ``"weno5"``. Nothing is cut
+            off: ``initial`` values outside, or what a ``source``, a wall with
+            a given flux or a value outside at a face brings there, stay until
+            the flow mixes them. With ``background_gradient`` they are limits
+            for C', which its source can take outside.
 
         On a refined grid an array for ``source`` has a value per cell of
         the coarsest level (shape ``shape``).
@@ -1978,7 +1986,7 @@ class Simulation:
             expansion = self._expansion_from(buoyancy, expansion)
         i = self.solver.add_scalar(float(self.units.to_lattice(diffusivity, "viscosity")),
                                    expansion=float(expansion), reference=float(reference),
-                                   scheme=scheme)
+                                   scheme=scheme, bounds=bounds)
         self._names.append(name)
         if initial != 0.0:
             self.solver.set_scalar(float(initial), i)

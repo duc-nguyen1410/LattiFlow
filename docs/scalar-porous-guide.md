@@ -329,6 +329,22 @@ S = sim.add_scalar(D_S, expansion=-1.0, scheme="fv")
 | --- | --- | --- |
 | `"fv"` | MUSCL with the limiter of van Albada, second order | the scalar must stay between its bounds: one that starts in $[0, 1]$ stays there. It blurs a front more than `"weno5"` and flattens narrow maxima and minima |
 | `"weno5"` | WENO-Z, fifth order | the fronts must stay as sharp as possible, and small over- and undershoots do no harm |
+| `"weno5"` with `bounds=(0, 1)` | WENO-Z, held between the limits that you give | the fronts must stay sharp and no value may lie outside the limits |
+
+**Limits for the values.** `bounds=(lower, upper)` holds a finite-volume scalar between two limits, in the unit of
+the scalar; `None` on one side means no limit there:
+
+```python
+S = sim.add_scalar(D_S, expansion=-1.0, scheme="weno5", bounds=(0, 1))
+C = sim.add_scalar(D_C, scheme="weno5", bounds=(0, None))        # a concentration: never below 0
+```
+
+The flow and the diffusion then take no value out of the limits, on regular and refined grids. The total is kept, and
+where the scalar is smooth it is as accurate as without limits, also at a maximum that touches one. The scalar is
+moved and never cut off: values that start outside, or that a wall, an inlet, a source or a background gradient puts
+there, stay until the flow mixes them. So choose limits that hold for the initial values, the walls and the inlets,
+and none for a scalar that a source must take out of them. How it works:
+[algorithms/weno_scalar.md](algorithms/weno_scalar.md#bounds-for-the-other-schemes).
 
 `lf.FiniteVolume` chooses others, for example
 `scheme=lf.FiniteVolume(advection=lf.UpwindBiased(order=3))`;
@@ -372,13 +388,13 @@ When not to use it:
   `1/(4 dim 2^L)` with the finest level $L$;
 - `run()` raises for immersed (IBM) bodies, porous zones, the adjoint and the exact tangent steps of
   `lattiflow.ecs` (`tangent`, `vector_jacobian`, `optimal_perturbation`); the
-  rest of `lattiflow.ecs` takes `"weno5"` on a regular grid
-  ([ECS guide §2.1, §2.2](ecs-guide.md)); MPI does not offer it;
+  rest of `lattiflow.ecs` takes finite-volume scalars on a regular grid, best with `"weno5"`
+  ([ECS guide §2.7](ecs-guide.md#27-the-scheme-of-a-finite-volume-scalar)); MPI does not offer it;
 - it has no populations; `Solver` cannot save it in a checkpoint
   (`RefinedSolver` can);
-- `"weno5"` has no limiter: values can leave the initial range by about $10^{-6}$
+- `"weno5"` without `bounds` can leave the initial range, by about $10^{-6}$
   and less near a front, and by a few percent in the row of cells at a
-  fixed-value wall when plumes that the grid does not resolve hit it. `"fv"` does not.
+  fixed-value wall when plumes that the grid does not resolve hit it. `bounds=(0, 1)` or `"fv"` prevents it.
 
 It works with every rule for a scalar at a boundary (`scalar_bc`), resting bodies
 (`add_geometry`: no flux through the body), velocity inlets, outlets and sponge layers. The flux of

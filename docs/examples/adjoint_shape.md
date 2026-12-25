@@ -174,6 +174,7 @@ Times measured for this case, with the file that states each.
 | Code | Hardware | Grid | Wall time | Number from |
 |---|---|---|---|---|
 | LattiFlow, `python examples/adjoint_shape.py` | 8 cores of a server (AMD EPYC 9534) | 144 × 48, 8 iterations | 272 s | the run of the default command made for this page |
+| LattiFlow, the command with 96 cells and the animation (see [Run it](#run-it)) | NVIDIA A30 GPU | 288 × 96, 12 iterations | 488 s | a run of that command alone on the GPU, made for this page |
 
 ## Run it
 

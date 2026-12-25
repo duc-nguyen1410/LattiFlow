@@ -25,6 +25,14 @@
 {%- endfor %}
 {% endif %}
 
+{% if exceptions %}
+.. rubric:: Exceptions
+
+{% for item in exceptions %}
+.. autoexception:: {{ item }}
+{% endfor %}
+{% endif %}
+
 {% if functions %}
 .. rubric:: Functions
 
