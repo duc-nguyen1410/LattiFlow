@@ -250,3 +250,73 @@ def test_pressure_outlet_near_tau_half(kind, tau, expected):
     ids = face(fine)
     fine.build(geometry=lambda x, y: ids[x.astype(int), y.astype(int)])
     assert levels(lattiflow.check(fine), "outlet") == expected
+
+
+def waves(sim, cells, a):
+    """Two crossed shear waves of amplitude ``a`` in a periodic square of ``cells`` level-0 cells."""
+    k = 2 * np.pi / cells
+    u = lambda x, y: (a * np.cos(2 * k * y), a * np.cos(k * x))
+    sim.set_fields(1.0, u if isinstance(sim, lattiflow.RefinedSolver) else np.array(u(*(np.indices(sim.shape) + 0.5))))
+    return sim
+
+
+def stirred(nu, a=None, **options):
+    """The waves of amplitude ``a`` (default: Reynolds number 2), with a force that differs from cell to cell."""
+    sim = lattiflow.Solver((32, 32), tau=3 * nu + 0.5, device="cpu", **options)
+    sim.set_body_force_field(np.ones((2, 32, 32)))
+    return waves(sim, 32, nu / 16 if a is None else a)
+
+
+@pytest.mark.parametrize("nu, options, expected", [
+    (1 / 2, dict(collision="trt"), ["note"]), (1 / 2, dict(), ["note"]), (1 / 2, dict(collision="hrr"), ["note"]),
+    (1 / 2, dict(collision="trt", forcing="first_order"), []),
+    (1 / 6.1, dict(collision="trt"), [])])           # tau below 1: the grid counts for more
+def test_false_stress_of_the_force_term(nu, options, expected):
+    report = lattiflow.check(stirred(nu, **options))
+    assert levels(report, "force") == expected
+    if expected:
+        (f,) = found(report, "force")
+        # 3 nu U k: U = sqrt(2) a, and k^2 = rms(lap u) / rms(u) = sqrt(17 / 2) K^2 for waves of 2 K and K
+        a, k = nu / 16, (17 / 2)**0.25 * 2 * np.pi / 32
+        assert f.value == pytest.approx(3 * nu * 2**0.5 * a * k, rel=0.03)
+        assert "forcing='first_order'" in f.fix and "collision='trt'" in f.fix
+
+
+@pytest.mark.parametrize("size, expected", [(0.8e-3, []), (1.2e-3, ["note"])])
+def test_false_stress_below_the_limit_is_not_reported(size, expected):
+    a = size / (3 / 2 * 2**0.5 * (17 / 2)**0.25 * 2 * np.pi / 32)
+    assert levels(lattiflow.check(stirred(1 / 2, a, collision="trt")), "force") == expected
+
+
+def test_false_stress_needs_a_force_that_differs_from_place_to_place():
+    sim = waves(lattiflow.Solver((32, 32), tau=2.0, device="cpu", collision="trt"), 32, 0.03)
+    assert levels(lattiflow.check(sim), "force") == []       # no force
+    sim.body_force = (1e-4, 0.0)                             # the same everywhere
+    assert levels(lattiflow.check(sim), "force") == []
+    sim.set_body_force_field(np.ones((2, 32, 32)))
+    assert levels(lattiflow.check(sim), "force") == ["note"]
+    sim.set_body_force_field(None)
+    assert levels(lattiflow.check(sim), "force") == []
+    sim.gravity = (0.0, -1e-4)                               # buoyancy
+    sim.add_scalar(0.1, expansion=1.0)
+    assert levels(lattiflow.check(sim), "force") == ["note"]
+    sim.set_uniform(1.0, (0.0, 0.0))                         # at rest
+    assert levels(lattiflow.check(sim), "force") == []
+
+
+def test_parallel_flow_has_no_false_stress():
+    sim = channel((16, 34), tau=2.0, collision="trt")        # the gradient is across the flow
+    sim.set_body_force_field(np.ones((2, 16, 34)))
+    sim.set_fields(1.0, 0.1 * np.array([np.sin(np.pi * (np.indices(sim.shape)[1] - 0.5) / 32), np.zeros(sim.shape)]))
+    assert levels(lattiflow.check(sim), "force") == []
+
+
+def test_false_stress_is_the_same_on_a_refined_grid():
+    values = []
+    for boxes in ([], [((16, 16), (48, 48), 1)]):
+        sim = lattiflow.RefinedSolver((64, 64), tau=2.0, device="cpu", collision="trt")
+        sim.build(refine=boxes)
+        sim.set_body_force_field(np.ones((2, 64, 64)))
+        (f,) = found(lattiflow.check(waves(sim, 64, 0.03)), "force")
+        values.append(f.value)
+    assert values[1] == pytest.approx(values[0], rel=0.01)

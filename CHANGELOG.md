@@ -37,16 +37,25 @@ All notable changes to LattiFlow are listed here. The format follows
   step: two more passes over the cells per window, and on a GPU no short form of the stages.
   Without `bounds` nothing changes.
   Guide: [scalar-porous-guide §2.8](docs/scalar-porous-guide.md#28-sharp-scalars-the-finite-volume-schemes).
+- `forcing="first_order"` on `Solver`, `RefinedSolver` and `Simulation` (C++ `Config::forcing`): the force term
+  without its second-order part. In a steady or slowly changing flow under a force that differs from place to place
+  (buoyancy, `set_body_force_field`) the usual term of Guo et al. leaves a false stress that grows with the square of
+  the time step. With the new option and `collision="trt"` or `"mrt"` this stress is gone.
+  Salt fingers at a diffusivity ratio of 0.01: the error of the mean salt flux falls from 21 % to 6 % on 64 cells and
+  from 6 % to 1.5 % on 128, with the same number of steps. The default stays `"guo"`, which is right where the force
+  speeds the flow up quickly, and old scripts give the same results. Not with HRR, two fluids, the adjoint or MPI.
+  `lattiflow.check` gives a note where the option can matter. Derivation, measurements and which one to take:
+  [methods §5.1](docs/methods.md#51-steady-flow-and-the-time-step-forcingfirst_order).
 - `examples/salt_fingers_unbounded.py`: unbounded salt fingers at a diffusivity ratio of 0.01, compared
   with a relative periodic orbit of the spectral code DECS.
-- Levels that follow the flow, in 2D: `Simulation.follow(vorticity=0.1, max_level=2, every=None)` and
+- Levels that follow the flow, in 2D and 3D: `Simulation.follow(vorticity=0.1, max_level=2, every=None)` and
   `RefinedSolver.follow(vorticity, velocity, max_level, every)` (C++ `RefinedSolver::follow`, `rebuild`). During the
   run the grid becomes finer where the velocity changes quickly from cell to cell, for instance along the vortices
   of a wake, and coarser again behind them. Mass and momentum are the same before and after a change of the blocks.
   In the wake of a cylinder at Re = 100, drag, lift and Strouhal number are those of a grid with the finest level
   everywhere to 0.03 %, with a sixth of the cell updates.
-  It works for velocity and pressure, with walls, inlets, outlets and bodies at rest; a run with anything else
-  (3D, scalars, forces, moving bodies, LES) stops at its start with an error. Example:
+  It works for velocity and pressure, with walls, inlets, outlets, bodies at rest, every collision model and LES; a
+  run with anything else (scalars, forces, moving bodies) stops at its start with an error. Example:
   `examples/cylinder_refined.py --follow`; guide:
   [levels that follow the flow](docs/user-guide/grid-refinement.md#levels-that-follow-the-flow).
 - `ecs.newton`: `gmres_rel_tol` stops each linear solve at a relative residual, and
@@ -145,9 +154,10 @@ All notable changes to LattiFlow are listed here. The format follows
   frequency and 0.08 % in the period. Below, the outlet changes the results: up to 2.3 % in the
   frequency at Re 40 and 0.4 % in the period at Re 50 with `pressure_extrapolated`.
 - Unstable eigenvalues of the plane Couette solutions EQ1 to EQ11, counted and compared with table 1
-  of Gibson, Halcrow & Cvitanović (2009) on 32 and 48 cells across the gap: the counts agree for EQ1
-  to EQ5, EQ7, EQ9 and EQ10, and for EQ8 and EQ11 within their marginal eigenvalues; EQ6 has 21
-  instead of 19 (`docs/examples/ecs_couette.md`).
+  of Gibson, Halcrow & Cvitanović (2009) on 32 and 48 cells across the gap, EQ8 and EQ11 also on 64:
+  the counts agree for EQ1 to EQ5, EQ7, EQ9 and EQ10, for EQ8 within one marginal pair and for EQ11
+  in the total; EQ6 goes from 18 to 27 along its branch, the paper has 19
+  (`docs/examples/ecs_couette.md`).
 - `docs/ecs/cylinder_branches.py` keeps the eigenvalue that continues the one of the point above (by
   the overlap of the modes), and no longer a standing sound wave of the box, which decays more slowly
   than the shedding mode below Re 44. A run on a refined grid has its own result files.
