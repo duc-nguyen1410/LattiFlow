@@ -26,16 +26,25 @@ All notable changes to LattiFlow are listed here. The format follows
   coefficient shortens the time step of the scalar. A wall with a given flux can take a scalar with `"fv"` out
   of the range that it started in, on the side of the flux
   ([docs/algorithms/weno_scalar.md](docs/algorithms/weno_scalar.md#walls-bodies-inlets-and-outlets)).
+- `forcing="first_order"` on `Solver`, `RefinedSolver` and `Simulation` (C++ `Config::forcing`): the force term
+  without its second-order part. In a steady or slowly changing flow under a force that differs from place to place
+  (buoyancy, `set_body_force_field`) the usual term of Guo et al. leaves a false stress that grows with the square of
+  the time step. With the new option and `collision="trt"` or `"mrt"` this stress is gone.
+  Salt fingers at a diffusivity ratio of 0.01: the error of the mean salt flux falls from 21 % to 6 % on 64 cells and
+  from 6 % to 1.5 % on 128, with the same number of steps. The default stays `"guo"`, which is right where the force
+  speeds the flow up quickly, and old scripts give the same results. Not with HRR, two fluids, the adjoint or MPI.
+  `lattiflow.check` gives a note where the option can matter. Derivation, measurements and which one to take:
+  [methods §5.1](docs/methods.md#51-steady-flow-and-the-time-step-forcingfirst_order).
 - `examples/salt_fingers_unbounded.py`: unbounded salt fingers at a diffusivity ratio of 0.01, compared
   with a relative periodic orbit of the spectral code DECS.
-- Levels that follow the flow, in 2D: `Simulation.follow(vorticity=0.1, max_level=2, every=None)` and
+- Levels that follow the flow, in 2D and 3D: `Simulation.follow(vorticity=0.1, max_level=2, every=None)` and
   `RefinedSolver.follow(vorticity, velocity, max_level, every)` (C++ `RefinedSolver::follow`, `rebuild`). During the
   run the grid becomes finer where the velocity changes quickly from cell to cell, for instance along the vortices
   of a wake, and coarser again behind them. Mass and momentum are the same before and after a change of the blocks.
   In the wake of a cylinder at Re = 100, drag, lift and Strouhal number are those of a grid with the finest level
   everywhere to 0.03 %, with a sixth of the cell updates.
-  It works for velocity and pressure, with walls, inlets, outlets and bodies at rest; a run with anything else
-  (3D, scalars, forces, moving bodies, LES) stops at its start with an error. Example:
+  It works for velocity and pressure, with walls, inlets, outlets, bodies at rest, every collision model and LES; a
+  run with anything else (scalars, forces, moving bodies) stops at its start with an error. Example:
   `examples/cylinder_refined.py --follow`; guide:
   [levels that follow the flow](docs/user-guide/grid-refinement.md#levels-that-follow-the-flow).
 - `ecs.newton`: `gmres_rel_tol` stops each linear solve at a relative residual, and
@@ -134,9 +143,10 @@ All notable changes to LattiFlow are listed here. The format follows
   frequency and 0.08 % in the period. Below, the outlet changes the results: up to 2.3 % in the
   frequency at Re 40 and 0.4 % in the period at Re 50 with `pressure_extrapolated`.
 - Unstable eigenvalues of the plane Couette solutions EQ1 to EQ11, counted and compared with table 1
-  of Gibson, Halcrow & Cvitanović (2009) on 32 and 48 cells across the gap: the counts agree for EQ1
-  to EQ5, EQ7, EQ9 and EQ10, and for EQ8 and EQ11 within their marginal eigenvalues; EQ6 has 21
-  instead of 19 (`docs/examples/ecs_couette.md`).
+  of Gibson, Halcrow & Cvitanović (2009) on 32 and 48 cells across the gap, EQ8 and EQ11 also on 64:
+  the counts agree for EQ1 to EQ5, EQ7, EQ9 and EQ10, for EQ8 within one marginal pair and for EQ11
+  in the total; EQ6 goes from 18 to 27 along its branch, the paper has 19
+  (`docs/examples/ecs_couette.md`).
 - `docs/ecs/cylinder_branches.py` keeps the eigenvalue that continues the one of the point above (by
   the overlap of the modes), and no longer a standing sound wave of the box, which decays more slowly
   than the shedding mode below Re 44. A run on a refined grid has its own result files.
@@ -180,10 +190,17 @@ All notable changes to LattiFlow are listed here. The format follows
   grid, runs with walls, a body, a force or an eddy viscosity are 1.2 to 3.7 times as fast as with
   0.3.2 (16 threads, median 1.8); on a refined grid, runs with a body are 1.1 to 1.8 times as fast.
   The results agree with those of 0.3.2 to round-off, no longer bit for bit.
-- Faster time steps on a GPU, with the same results bit for bit. On an NVIDIA A30 in double precision
-  and 3D, runs with walls are 1.2 (BGK, HRR) to 1.9 (TRT, MRT) times as fast as with 0.3.2, runs with an
-  eddy viscosity 1.3 to 1.5 times; in 2D, grids up to 256 x 256 cells gain up to 21 %
-  ([numbers](docs/gpu/results/boundaries_a30.csv)). Runs without boundaries are as fast as before.
+- TRT, and BGK with an eddy viscosity (`smagorinsky`), collide the two populations of opposite
+  directions together, with far fewer operations per cell. The results agree with those of 0.3.2 to
+  round-off, no longer bit for bit.
+- Finite-volume scalars (`"fv"`, `"weno5"`) on a uniform grid are faster on a GPU and need two values per
+  cell less memory in 2D, three in 3D: a short form of their step runs in the cells away from
+  boundaries, and the kernel of the flow step adds up the mass that crosses the cell faces. The
+  results agree with those of before to round-off.
+- Faster time steps on a GPU; BGK, MRT and HRR give the same results bit for bit. On an NVIDIA A30 in
+  double precision and 3D, runs with walls are 1.2 (BGK, HRR) to 1.9 (TRT, MRT) times as fast as with
+  0.3.2, runs with an eddy viscosity 1.3 to 1.5 times; in 2D, grids up to 256 x 256 cells gain up to
+  21 % ([numbers](docs/gpu/results/boundaries_a30.csv)). Runs without boundaries are as fast as before.
 - The name is written LattiFlow in every text. The package, the import and the C++ namespace stay
   `lattiflow`.
 - One look for every page of the documentation, in light and dark (`docs/_static/theme.css`), and a

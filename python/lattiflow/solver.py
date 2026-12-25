@@ -11,7 +11,7 @@ import warnings as _warnings
 import numpy as _np
 
 from . import _core
-from .schemes import scheme_name
+from .schemes import scalar_bounds, scheme_name
 
 FLUID = 0
 _LATTICES_2D = ("D2Q9",)
@@ -593,6 +593,7 @@ class Solver:
             _experimental("The corrected equilibrium of D3Q19 (equilibrium='corrected')")
         self._shape = shape
         self._force = (0.0,) * len(shape)
+        self._force_field = False  # a force per cell is set
         self._gravity = (0.0,) * len(shape)
         self._open_ids = set()  # boundary ids of inlets and outlets (mass flows through)
         self._kinds = {}        # boundary id -> kind
@@ -933,7 +934,7 @@ class Solver:
 
     # ---- scalars and buoyancy ---------------------------------------------
     def add_scalar(self, diffusivity: float, expansion: float = 0.0,
-                   reference: float = 0.0, scheme="lattice") -> int:
+                   reference: float = 0.0, scheme="lattice", bounds=None) -> int:
         """Add a scalar (temperature, salinity, concentration, dye) carried by
         the flow: dC/dt + u.grad C = D lap C, on D2Q5 (2D) / D3Q7 (3D).
         Returns its index (0, 1, ...; at most 4 scalars). Starts at 0
@@ -959,12 +960,24 @@ class Solver:
         SSP-RK2) keeps the bounds too: a scalar that starts in [0, 1] stays
         there. ``"weno5"`` (``FiniteVolume(advection=WENO())``: fifth-order
         WENO-Z values, SSP-RK3) is less diffusive, with small over- and
-        undershoots.
+        undershoots unless ``bounds`` are given.
+
+        bounds: limits ``(lower, upper)`` for the values, None on one side for
+        no limit there, e.g. ``(0, 1)`` for a dye or ``(0, None)`` for a
+        concentration. The flow and the diffusion then take no value out of
+        them (to round-off), also with ``"weno5"``, which stays as accurate at
+        smooth maxima: where a window would lead outside, a part of its fluxes is
+        replaced by those of the first-order upwind scheme (flux-corrected
+        transport). The scalar is moved, not made or destroyed, so that nothing
+        is cut off: values that start outside, or that a source (also that of a
+        background gradient), a wall with a given flux (``scalar_bc="flux"``) or a
+        ``scalar`` value outside the limits brings there, stay until the flow
+        mixes them. ``"fv"`` keeps the bounds of the start without this.
 
         One Runge-Kutta step covers a window of m flow steps (:attr:`fv_window`
         fixes m). With s the largest sum of |rho u| over the axes in one cell,
-        m s <= 0.5, and for the schemes other than ``"weno5"`` also m (2 s +
-        4 dim diffusivity + rate of the sponge) <= 1; m is at least 1 and at
+        m s <= 0.5, and for the schemes other than ``"weno5"``, and with ``bounds``,
+        also m (2 s + 4 dim diffusivity + rate of the sponge) <= 1; m is at least 1 and at
         most 16, 1 / (4 dim diffusivity) and the steps left in :meth:`run`.
         The flow feels the buoyancy at the middle of that window. It needs
         ``diffusivity <= 1 / (4 dim)``, whatever the flux or the transfer
@@ -979,12 +992,14 @@ class Solver:
         :meth:`fv_state`) and cannot be checkpointed.
         Guide: docs/scalar-porous-guide.md.
         """
-        scheme = scheme_name(scheme)
+        scheme, bounds = scheme_name(scheme), scalar_bounds(scheme, bounds)
         if scheme == "lattice":
             i = self._c.add_scalar(float(diffusivity))
         else:
             i = self._c.add_scalar(float(diffusivity), scheme)
             self._weno_scalars = {*getattr(self, "_weno_scalars", ()), i}  # for lf.check
+        if bounds:
+            self._c.set_scalar_bounds(i, *bounds)
         if expansion != 0.0:
             if self.dim == 3:
                 _experimental("Buoyant convection in 3D")
@@ -1732,6 +1747,7 @@ class Solver:
         :meth:`load_checkpoint`. Not with a phase field or the adjoint
         (:meth:`run` raises an error).
         """
+        self._force_field = field is not None
         if field is None:
             self._c.set_body_force_field(_np.zeros(0))
             return

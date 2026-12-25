@@ -91,7 +91,11 @@ Template switches, chosen per `run()` call by the solver:
 |---|---|---|---|
 | `false` | `false` | no scalar and no force (body force, porous zones, IBM bodies): periodic flows, and on a CPU the cells away from boundaries | fastest: no table, no force |
 | `true` | `false` | a force or boundary cells | reads ids, table, force |
-| `true` | `true` | scalars present | also updates every scalar at the cell |
+| `true` | `true` | lattice scalars present | also updates every scalar at the cell |
+
+A finite-volume scalar has kernels of its own ([weno_scalar.md](weno_scalar.md)): when all scalars
+are of this kind, the flow takes the kernels with `Scalars = false`, which read the buoyancy as a
+part of the force.
 
 A third switch, `Sources`, is `true` when a force per cell, a sponge layer or
 a scalar source term is set (`set_body_force_field`, `set_sponge`,
@@ -142,6 +146,18 @@ Without boundary cells there is one kernel on a CPU too. Two-phase flow
 (`BlockStreamCollide`, on every level) on a GPU and with HRR. On a CPU its other
 collisions step a row of cells at a time, with the cells beside a boundary among
 them ([refined_step.md](refined_step.md#rows-on-a-cpu)).
+
+## `FlowAndFlux`: the mass flux in the same kernel (GPU)
+
+A finite-volume scalar needs the mass $J$ that the links carry through the faces
+([weno_scalar.md](weno_scalar.md#mass-flux)), after every flow step. $J$ is a sum of the populations
+that this step streams, so a kernel of its own would read all of them a second time. On a GPU
+`FlowAndFlux` (`flow_flux.hpp`) does both in one kernel, `lattiflow::stream_collide_flux`: it computes
+$J$ of the cell with `fluid_link_flux()`, calls the flow step, and adds $J$ to the sum of the window.
+The compiler loads a population that both parts read only once. The cells beside a boundary cell are
+left out of the sum; the kernel with the rules for walls does them from the list of `find_near()`.
+$J$ is the same bit for bit as with two kernels (`tests/test_flow_flux.cpp`). HRR and D3Q27, and a
+CPU, keep the two kernels.
 
 ## Why one kernel and not five
 

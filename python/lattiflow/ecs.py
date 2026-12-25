@@ -36,11 +36,11 @@ m, so an odd T stays possible); after a shorter last window the second value is
 scaled to a whole window, C - (m / m_last) (C - C_last). The fixed m is not adapted
 to the flow afterwards: if the flow becomes much faster along a branch, make a new
 ``FlowMap`` (``Solver.fv_window = 0`` first). The schemes that keep the bounds of the
-scalar (``"fv"``, ``"fv-minmod"``, ``"fv-upwind1"``) need more than one step for a window
-that is too long for the flow. Their number jumps with the state and so would F^T, so
-``FlowMap`` raises :class:`WindowTooLong` then. For uniform grids;
-``tangent``, ``vector_jacobian`` and ``optimal_perturbation`` do not take such a
-scalar.
+scalar (``"fv"``, ``"fv-minmod"``, ``"fv-upwind1"``, and the others with ``bounds``)
+need more than one step for a window that is too long for the flow. Their number
+jumps with the state and so would F^T, so ``FlowMap`` raises :class:`WindowTooLong`
+then. For uniform grids; ``tangent``, ``vector_jacobian`` and
+``optimal_perturbation`` do not take such a scalar.
 
 Equilibria
 ----------
@@ -286,7 +286,7 @@ class FlowMap:
                 "instead of one. " + (
                     f"Set solver.fv_window = {fits} and make a new FlowMap" if fits else
                     "No window is short enough: use a smaller velocity or diffusivity in lattice units (a "
-                    "smaller time step), or scheme=\"weno5\""))
+                    "smaller time step), or scheme=\"weno5\" without bounds"))
 
     def __call__(self, x, steps) -> _np.ndarray:
         """F^steps(x): run ``steps`` time steps from state x; same array type as x.

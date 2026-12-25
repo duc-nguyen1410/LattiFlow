@@ -113,12 +113,11 @@ KOKKOS_INLINE_FUNCTION bool fv_limited(ScalarScheme scheme) {
 // The value at the face between v[reach - 1] and v[reach], of 2 reach values along
 // the axis (ghost values beyond walls); forward: the flow goes towards v[reach].
 // parts: the kernels can cover a part of a window (fv_parts).
-// limited: they keep the bounds (fv_limited).
 struct WenoFaces {
   static constexpr int reach = 3;
   static constexpr bool parts = false;
   static constexpr const char* label = "lattiflow::weno_stage";
-  KOKKOS_FORCEINLINE_FUNCTION constexpr bool limited() const { return false; }
+  static constexpr ScalarScheme scheme = ScalarScheme::Weno5;
   template <class Real>
   KOKKOS_FORCEINLINE_FUNCTION Real operator()(const Real* v, bool forward) const {
     return forward ? weno5z_face(v[0], v[1], v[2], v[3], v[4])
@@ -131,7 +130,6 @@ struct MusclFaces {
   static constexpr bool parts = true;
   static constexpr const char* label = "lattiflow::muscl_stage";
   ScalarScheme scheme = ScalarScheme::Muscl;
-  KOKKOS_FORCEINLINE_FUNCTION bool limited() const { return fv_limited(scheme); }
   template <class Real>
   KOKKOS_FORCEINLINE_FUNCTION Real operator()(const Real* v, bool forward) const {
     const Real b = forward ? v[0] : v[3], c = forward ? v[1] : v[2], d = forward ? v[2] : v[1];
@@ -264,6 +262,9 @@ struct FvAxis {
   Real jlo = 0, jhi = 0;
   int lo = R + 1, hi = R + 1;
   FvWall<Real> wlo, whi;
+  // from fv_divergence(): the fluxes through both faces; on the first axis what leaves with the value
+  // of the cell, for its flux
+  Real flo = 0, fhi = 0, rest = 0;
 };
 
 // Fluxes through both faces of the cell along an axis. Every value that a flux
@@ -275,18 +276,18 @@ KOKKOS_FORCEINLINE_FUNCTION void fv_cell_fluxes(const Faces& faces, FvAxis<Real,
   const FvWall<Real>&wlo = x.wlo, &whi = x.whi;
   // a: the cell at the wall, b: the next one, where the fluid is wider than one cell
   const auto rise = [&](const FvWall<Real>& w, int a, int b) {
-    return w.slope ? w.rise(v[a], x.hi + x.lo > 2 ? v[a] - v[b] : Real(0), D, faces.limited()) : Real(0);
+    return w.slope ? w.rise(v[a], x.hi + x.lo > 2 ? v[a] - v[b] : Real(0), D, fv_limited(faces.scheme)) : Real(0);
   };
   const Real rhi = rise(whi, R + x.hi - 1, R + x.hi - 2);
   for (int k = x.hi; k <= R; ++k) {
     const Real m = v[R + 2 * x.hi - 1 - k];
-    v[R + k] = whi.inlet || (whi.value && faces.limited()) ? whi.c : (whi.value ? 2 * whi.c - m : m);
+    v[R + k] = whi.inlet || (whi.value && fv_limited(faces.scheme)) ? whi.c : (whi.value ? 2 * whi.c - m : m);
     if (whi.slope) v[R + k] += (2 * (k - x.hi) + 1) * rhi;
   }
   const Real rlo = rise(wlo, R - x.lo + 1, R - x.lo + 2);
   for (int k = x.lo; k <= R; ++k) {
     const Real m = v[R - (2 * x.lo - 1 - k)];
-    v[R - k] = wlo.inlet || (wlo.value && faces.limited()) ? wlo.c : (wlo.value ? 2 * wlo.c - m : m);
+    v[R - k] = wlo.inlet || (wlo.value && fv_limited(faces.scheme)) ? wlo.c : (wlo.value ? 2 * wlo.c - m : m);
     if (wlo.slope) v[R - k] += (2 * (k - x.lo) + 1) * rlo;
   }
   const auto carried = [&](const FvWall<Real>& w, bool in) {
@@ -342,9 +343,27 @@ KOKKOS_FORCEINLINE_FUNCTION Real fv_divergence(const Faces& faces, FvAxis<Real, 
     Real flo, fhi;
     fv_cell_fluxes(faces, x[a], D, flo, fhi);
     div += fhi - flo;
+    x[a].flo = flo;
+    x[a].fhi = fhi;
     flux[a] = Real(0.5) * (x[a].jlo + x[a].jhi);
   }
+  x[0].rest = rest;
   return div;
+}
+
+// Scalars with bounds (scalar_bounds.hpp): what a stage of weight w (fv_weight) adds, after
+// fv_divergence(), to the sum of what goes through a face beyond the first-order upwind flux of the
+// values at the start of the window. side: 0 the lower face of the axis; `first`: the stage of these
+// values, which takes the upwind flux off; D: diffusivity at the face, times the window. At a wall the
+// flux is the same for all schemes.
+template <class Real, int R>
+KOKKOS_FORCEINLINE_FUNCTION Real fv_beyond_upwind(const FvAxis<Real, R>& x, int side, Real D, Real w,
+                                                  bool first) {
+  const Real f = side ? x.fhi : x.flo;
+  if (!first) return w * f;
+  if ((side ? x.hi : x.lo) == 1) return (w - 1) * f;
+  const Real j = side ? x.jhi : x.jlo, b = x.v[R - 1 + side], c = x.v[R + side];
+  return w * f - (j * (j > 0 ? b : c) - D * (c - b));
 }
 
 // Weights and times of one stage of SSP-RK3 or SSP-RK2 (Shu & Osher 1988):
@@ -364,6 +383,10 @@ inline FvRk<Real> fv_rk(int stage, int stages) {
   if (stages == 2) return {Real(0.5), Real(0.5), Real(1), Real(1)};
   if (stage == 1) return {Real(0.75), Real(0.25), Real(1), Real(0.5)};
   return {Real(1.0 / 3.0), Real(2.0 / 3.0), Real(0.5), Real(1)};
+}
+// Weight of the fluxes of a stage in the whole step.
+inline double fv_weight(int stage, int stages) {
+  return stages == 2 ? 0.5 : (stage < 2 ? 1.0 / 6.0 : 2.0 / 3.0);
 }
 
 // Part of a window: from time `from` on, `size` long (both in windows). The mass fluxes are shared
@@ -406,6 +429,8 @@ struct ScalarStage {
   Real dt = 1, D = 0, rate = 0, target = 0, g[3] = {0, 0, 0};
   FvPart part;  // of the window that the stage covers; dt: its flow steps
   FvRk<Real> rk;
+  UView anti;       // a scalar with bounds: the sums of fv_beyond_upwind() (scalar_bounds.hpp), or empty
+  Real weight = 1;  // of the stage (fv_weight)
 
   KOKKOS_FUNCTION Real wall_velocity(CellId id, int ax, const int* p0, int o) const {
     const auto& e = table(id);
@@ -457,6 +482,24 @@ struct ScalarStage {
     Q *= dt;
     for (int ax = 0; ax < dim; ++ax) Q += g[ax] * flux[ax];
     out(x, y, z) = rk.advance(Real(rho0), Real(rho1), c0(x, y, z), cc, Q - div);
+    if (anti.data() != nullptr) add_anti(x, y, z, axis);
+  }
+  template <int R>
+  KOKKOS_FUNCTION void add_anti(int x, int y, int z, const FvAxis<Real, R> (&axis)[3]) const {
+    const bool first = rk.a == Real(0);
+    const auto add = [&](int px, int py, int pz, int k, Real v) {
+      anti(px, py, pz, k) = first ? v : anti(px, py, pz, k) + v;
+    };
+    for (int ax = 0; ax < dim; ++ax) {
+      add(x, y, z, ax, fv_beyond_upwind(axis[ax], 0, dt * D, weight, first));
+      if (axis[ax].hi > 1) continue;  // the cell above adds that face
+      int up[3] = {x, y, z};
+      up[ax] = fv_wrap(up[ax] + 1, n[ax]);
+      add(up[0], up[1], up[2], ax, fv_beyond_upwind(axis[ax], 1, dt * D, weight, first));
+    }
+    // what the cell loses in proportion to its value
+    const Real own = axis[0].rest + (sig.data() != nullptr ? dt * sig(x, y, z) : Real(0));
+    add(x, y, z, dim, ((first ? Real(1) : Real(0)) - weight) * own * axis[0].v[R]);
   }
 };
 

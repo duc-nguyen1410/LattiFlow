@@ -59,7 +59,10 @@ $$\Pi^{neq,t} = \sigma\left[\Pi^{neq} + \tfrac12(\mathbf u\mathbf F_s + \mathbf 
 because a force adds $-\tfrac12(\mathbf u\mathbf F + \mathbf F\mathbf u)$ to
 $\Pi^{neq}$ whatever τ is; only the stress of the velocity gradients is
 proportional to $\tau\Delta x$. Rescaling all of it with σ left an error at the
-level edge proportional to $\mathbf u\mathbf F$.
+level edge proportional to $\mathbf u\mathbf F$. With `forcing="first_order"` a
+force adds nothing to $\Pi^{neq}$: the argument `half` of `rescale_stress()` is
+0 instead of ½, and so is the same factor in `HaloFill::to_coarse()`, which
+converts the fine neighbours of a coarse cell for the gradients.
 `third_order()` gives the third-order Hermite part (on D3Q19, which has no
 corner velocities, the orthogonal combinations $H_{abb}\pm H_{acc}$ are used).
 It matters with a body force: it carries momentum across an interface

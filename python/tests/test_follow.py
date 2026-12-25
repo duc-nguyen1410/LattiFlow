@@ -1,4 +1,5 @@
-"""Refinement that follows the flow: ``RefinedSolver.follow`` and ``Simulation.follow`` (2D)."""
+"""Refinement that follows the flow: ``RefinedSolver.follow`` and ``Simulation.follow`` (2D; 3D:
+test_follow_3d.py)."""
 import numpy as np
 import pytest
 
@@ -36,9 +37,9 @@ def wanted_level(s, limit, max_level):
     return sum((size * 2.0 ** -m > limit).astype(int) for m in range(max_level))
 
 
-def channel(device="cpu", follow=(0.05, 2, 20), outlet="pressure", end=NX - 1):
+def channel(device="cpu", follow=(0.05, 2, 20), outlet="pressure", end=NX - 1, boxes=()):
     """Inlet, outlet (from x = ``end`` on) and free-slip sides; the solver and their ids."""
-    s = lf.Solver((NX, NY), tau=0.52, device=device, refine=[])
+    s = lf.Solver((NX, NY), tau=0.52, device=device, refine=list(boxes))
     side, inlet = s.add_boundary("free_slip"), s.add_boundary("velocity", velocity=(U, 0.0))
     outlet = s.add_boundary(outlet)
     s.geometry = lambda x, y: np.where(x < 1, inlet, np.where(x > end, outlet,
@@ -90,15 +91,19 @@ def test_no_level_without_vorticity(device):
 
 @pytest.mark.parametrize("outlet, end", [("pressure_extrapolated", NX - 1), ("outflow", NX - 1),
                                          ("zero_gradient", NX - 1), ("pressure_extrapolated", NX - 8)])
-def test_the_finest_level_stays_at_an_outlet(outlet, end):
+@pytest.mark.parametrize("fine", [0, 2])
+def test_an_outlet_keeps_its_level(outlet, end, fine):
     """These outlets are not at the same place on every level (or keep values of their own): a
-    change of the level there would be heard in the whole flow. The last case has several cells of
-    them, as Simulation, and the fluid ends at the face of a block."""
-    s = channel(outlet=outlet, end=end)[0]
-    s.set_uniform(1.0, (U, 0.0))
-    s.run(40)
-    level = s.level_map(2)
-    assert (level[4 * end - 4:4 * end] == 2).all() and level[64:-128].max() == 0
+    change of the level there would be heard in the whole flow. So beside them the blocks are those
+    of the start, on level 0 or as fine as a box of the user, while a vortex comes; it gets the
+    level that can be beside them. The last case has several cells of the outlet, as Simulation,
+    and the fluid ends at the face of a block."""
+    s = channel(outlet=outlet, end=end, boxes=[((end - 4, 0), (end, NY), 2)] if fine else [])[0]
+    s.set_fields(1.0, lambda x, y: vortex(x, y, centre=(75.0, 32.0)))
+    for _ in range(3):
+        level = s.level_map(2)
+        assert (level[4 * end - 4:4 * end] == fine).all() and level[4 * 75, 4 * 32] == (2 if fine else 1)
+        s.run(20)
 
 
 @pytest.mark.parametrize("device", DEVICES)
@@ -127,8 +132,14 @@ def test_a_vortex_that_leaves_at_one_end_comes_in_at_the_other(device):
     assert level[-1, -1] == 2 and max(level[0, 0], level[-1, 0], level[0, -1]) < 2
 
 
+MODELS = {"bgk": {}, "trt": dict(collision="trt"), "mrt": dict(collision="mrt"), "hrr": dict(collision="hrr"),
+          "les": dict(smagorinsky=0.1)}
+
+
+@pytest.mark.filterwarnings("ignore::lattiflow.ExperimentalWarning")
 @pytest.mark.parametrize("device", DEVICES)
-def test_a_smaller_limit_gives_a_smaller_error(device):
+@pytest.mark.parametrize("model", MODELS)
+def test_a_smaller_limit_gives_a_smaller_error(device, model):
     """The vortex goes through an eighth of the box: the error against the uniform fine grid. The
     density of the start balances the vortex, else the error would be that of its sound on level 0."""
     def density(x, y):
@@ -136,14 +147,14 @@ def test_a_smaller_limit_gives_a_smaller_error(device):
         return 1 - 1.5 * U**2 * np.exp(1 - (dx**2 + dy**2) / 9.0)
 
     steps = int(NX / 8 / U)
-    fine = lf.Solver((4 * NX, 4 * NY), tau=0.58, device=device)
+    fine = lf.Solver((4 * NX, 4 * NY), tau=0.58, device=device, **MODELS[model])
     x, y = np.meshgrid((np.arange(4 * NX) + 0.5) / 4, (np.arange(4 * NY) + 0.5) / 4, indexing="ij")
     fine.set_fields(density(x, y), np.array(vortex(x, y)))
     fine.run(4 * steps)
     reference = fine.velocity().reshape(2, NX, 4, NY, 4).mean((2, 4))
     errors = []
     for limit in (None, 0.2, 0.05):
-        s = solver(limit and (limit, 2, 16), device=device)
+        s = solver(limit and (limit, 2, 16), device=device, **MODELS[model])
         s.set_fields(density, vortex)
         s.run(steps)
         errors.append(np.abs(s.velocity(0) - reference).max() / U)
@@ -323,7 +334,7 @@ def test_simulation(device):
         sim.set_velocity((2.0, 0.1))
         return sim, sim.add_geometry(lf.circle(centre=(0.0, 0.0), radius=0.25))
 
-    sim, body = channel(refine=[])
+    sim, body = channel(refine=[((2.9, -1.0), (3.0, 1.0), 2)])  # an outlet as fine as in the other run
     u = sim.units.lattice_velocity
     sim.follow(vorticity=0.1, max_level=2, every=20 * sim.units.dt)
     assert sim.levels == 3 and sim.solver._follow == (0.1, u, 20, 2)
@@ -352,33 +363,29 @@ def test_ecs_refuses():
 
 
 REFUSED = [
-    ("a 3D grid", dict(shape=(32, 32, 32)), None),
-    ("a collision model", dict(collision="trt"), None),
-    ("the Smagorinsky model", dict(smagorinsky=0.1), None),
-    ("immersed bodies", {}, lambda s: s.add_geometry(lf.circle(centre=(8, 8), radius=3), method="ibm")),
-    ("porous zones", {}, lambda s: s.add_porous(0.5, 10.0)),
-    ("scalars", {}, lambda s: s.add_scalar(0.01)),
-    ("a sponge", {}, lambda s: s.set_sponge(np.full((32, 32), 0.01))),
-    ("a sponge.*set_drag", {}, lambda s: s.set_drag(0.01)),
-    ("a sponge.*set_rotation", {}, lambda s: s.set_rotation(0.01)),
-    ("a force per cell", {}, lambda s: s.set_body_force_field(np.full((2, 32, 32), 1e-6))),
-    ("a body force", {}, lambda s: setattr(s, "body_force", (1e-6, 0.0))),
-    ("time averages", {}, lambda s: s.start_averaging()),
+    ("immersed bodies", lambda s: s.add_geometry(lf.circle(centre=(8, 8), radius=3), method="ibm")),
+    ("porous zones", lambda s: s.add_porous(0.5, 10.0)),
+    ("scalars", lambda s: s.add_scalar(0.01)),
+    ("a sponge", lambda s: s.set_sponge(np.full((32, 32), 0.01))),
+    ("a sponge.*set_drag", lambda s: s.set_drag(0.01)),
+    ("a sponge.*set_rotation", lambda s: s.set_rotation(0.01)),
+    ("a force per cell", lambda s: s.set_body_force_field(np.full((2, 32, 32), 1e-6))),
+    ("a body force", lambda s: setattr(s, "body_force", (1e-6, 0.0))),
+    ("time averages", lambda s: s.start_averaging()),
 ]
 
 
 @pytest.mark.filterwarnings("ignore::lattiflow.ExperimentalWarning")
 @pytest.mark.parametrize("order", ["before", "after"])
-@pytest.mark.parametrize("name, options, add", REFUSED, ids=[r[0] for r in REFUSED])
-def test_what_is_not_possible_yet(name, options, add, order):
+@pytest.mark.parametrize("name, add", REFUSED, ids=[r[0] for r in REFUSED])
+def test_what_is_not_possible_yet(name, add, order):
     """The run stops at its start, whichever call came first."""
-    options = dict(options)
-    s = lf.Solver(options.pop("shape", (32, 32)), device="cpu", refine=[], **options)
+    s = lf.Solver((32, 32), device="cpu", refine=[])
     with pytest.raises(RuntimeError, match=f"follow.*not possible with {name}"):
-        if order == "before" and add:
+        if order == "before":
             add(s)
         s.follow(vorticity=0.05, velocity=U)
-        if order == "after" and add:
+        if order == "after":
             add(s)
         s.run(1)
 

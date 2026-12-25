@@ -70,7 +70,7 @@ inline void pull_row(const G& g, const NbrView& nbr, int y, int z, int b, Real (
 
 // CollisionModel with its kind, and whether it is an LES, as constants: a branch in the loop over
 // the cells of a row would keep the compiler from using vector instructions. collide() is that of
-// CollisionModel.
+// CollisionModel, term by term.
 template <class Real, Collision Kind, bool Les>
 struct FixedCollision : CollisionModel<Real> {
   static constexpr Collision kind = Kind;
@@ -79,6 +79,18 @@ struct FixedCollision : CollisionModel<Real> {
   KOKKOS_FORCEINLINE_FUNCTION void collide(const Real* f, Real omega, Real rho, Real ux, Real uy,
                                            Real uz, Real fx, Real fy, Real fz, Real inv_eps,
                                            const Store& store) const {
+    if constexpr (Kind != Collision::MRT) {
+      CollisionModel<Real> m = *this;
+      m.kind = Kind;
+      if constexpr (Force)
+        m.template collide_pairs<S, Les>(f, omega, rho, ux, uy, uz, fx, fy, fz, inv_eps,
+                                         this->second * inv_eps, store);
+      else
+        m.template collide_pairs<S, Les>(f, omega, rho, ux, uy, uz, Real(0), Real(0), Real(0), inv_eps,
+                                         Real(0), store);
+      return;
+    }
+    // collide_sums() again: there it is a function call, and a loop with a call has no vector instructions
     Real eq[S::Q], F[S::Q];
     const Real part = this->second * inv_eps;
     LATTIFLOW_UNROLL
