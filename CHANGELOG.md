@@ -287,8 +287,9 @@ All notable changes to LattiFlow are listed here. The format follows
   rate rises towards the face (source terms and sponge layers), what each of the four open
   outlets holds at the edge of the domain and what it suits (open outlets, boundary catalogue,
   convective outflow), the files a run can write and what opens each (running a simulation,
-  ParaView output, checkpoint and restart), and the velocity sets, one time step at one cell and
-  the order of the levels in time (numerical methods, LBM fundamentals).
+  ParaView output, checkpoint and restart), how a shape becomes a mask of cells (shapes on the
+  grid), and the velocity sets, one time step at one cell and the order of the levels in time
+  (numerical methods, LBM fundamentals).
   `docs/pictures/draw.py` draws them.
 
 ### Fixed

@@ -68,6 +68,15 @@ The number of cells of a shape differs from its exact area by a fraction of
 the cells on its outline. For a circle of radius 12 cells this is below 1 %;
 the tests in `python/tests/test_geometry_module.py` check it for each shape.
 
+```{image} pictures/shape_masks.png
+:alt: A small disc drawn over a grid with the cells whose centre is inside filled, and the masks of a slotted disc, a wing and a wedge on a grid of 120 by 80 cells
+:width: 100%
+:target: _images/shape_masks.png
+```
+
+*Left: the rule of §1 for one small disc. Right: the masks of the example above, combined into `solid`.
+Click the picture to enlarge it.*
+
 `lattiflow.circle` and `lattiflow.sphere` (without `.geometry`) are something
 else: a polygon and a triangle mesh in continuous coordinates, for
 `sim.add_geometry`. Use `add_geometry` when the wall should sit at its exact

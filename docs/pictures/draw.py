@@ -888,6 +888,57 @@ def output_files():
         GREY, 11)
 
 
+@picture(5.90)
+def shape_masks():
+    """How a shape becomes a mask of cells, and how masks combine (shapes on the grid, sections 1 and 2)."""
+    band(0.15, 5.75, "Shapes on the grid: a cell belongs to a shape if its centre is inside")
+    # left: one small disc, cell by cell
+    x0, y0, c, n = 0.75, 1.36, 0.36, 9
+    say(x0, 5.06, "geometry.circle(shape, (4.5, 4.5), 3.3)", SLATE, 10.5, **MONO)
+    I, J = np.meshgrid(np.arange(n) + 0.5, np.arange(n) + 0.5, indexing="ij")
+    inside = (I - 4.5) ** 2 + (J - 4.5) ** 2 < 3.3 ** 2
+    for i in range(n):
+        for j in range(n):
+            ax.add_patch(Rectangle((x0 + c * i, y0 + c * j), c, c, fc=tint(SLATE, 0.32) if inside[i, j] else "white",
+                                   ec=tint(SLATE, 0.45), lw=0.8, zorder=3))
+            ax.plot(x0 + c * (i + 0.5), y0 + c * (j + 0.5), "o", color=INK if inside[i, j] else GREY, ms=2.6, zorder=5)
+    ax.add_patch(Circle((x0 + 4.5 * c, y0 + 4.5 * c), 3.3 * c, fc="none", ec=RED, lw=1.8, zorder=6))
+    for (i, j), dy, lines in (((7, 5), 0.62, ("centre inside:", "in the mask")),
+                              ((7, 6), 1.72, ("centre outside:", "not in the mask"))):
+        xt, yt = x0 + n * c + 0.22, y0 + c * 4.5 + dy
+        ax.plot([x0 + c * (i + 0.5), xt - 0.06], [y0 + c * (j + 0.5), yt - 0.13], color=INK, lw=0.9, zorder=7)
+        say(xt, yt, lines[0], fs=10.5)
+        say(xt, yt - 0.25, lines[1], fs=10.5)
+    say(x0, 0.84, "The dots are the cell centres, the red line is the shape.", GREY, 10.5)
+    say(x0, 0.58, "The mask is True in the filled cells.", GREY, 10.5)
+    # right: the example of section 2, 120 by 80 cells
+    X, Y = np.meshgrid(np.arange(120) + 0.5, np.arange(80) + 0.5, indexing="ij")
+    disc = (X - 40) ** 2 + (Y - 40) ** 2 < 15 ** 2
+    slot = (X >= 25) & (X < 55) & (Y >= 37) & (Y < 43)
+    a = np.radians(-10)
+    u, v = np.cos(a) * (X - 90) + np.sin(a) * (Y - 40), -np.sin(a) * (X - 90) + np.cos(a) * (Y - 40)
+    wing = (u / 20) ** 2 + (v / 5) ** 2 < 1
+    wedge = (X > 60) & (Y > 10) & ((X - 60) / 20 + (Y - 10) / 15 < 1)
+    assert disc.sum() == 716                          # the number printed on the page
+    solid = (disc & ~slot) | wing | wedge
+    px, py, d = 6.05, 1.30, 0.044
+    shade = np.ones(solid.T.shape + (3,))
+    shade[solid.T] = matplotlib.colors.to_rgb(SLATE)
+    ax.imshow(shade, extent=(px, px + 120 * d, py, py + 80 * d), origin="lower", aspect="auto", zorder=3,
+              interpolation="nearest")
+    ax.add_patch(Rectangle((px, py), 120 * d, 80 * d, fc="none", ec=INK, lw=1.2, zorder=6))
+    say(px + 120 * d - 0.08, py + 0.15, "120 by 80 cells", GREY, 9.5, ha="right", zorder=8)
+    say(px, 5.06, "solid = (disc & ~slot) | wing | wedge", SLATE, 10.5, **MONO)
+    for (xc, yc), (xl, yl), text in (((40, 52), (40, 66), "disc"), ((27, 40), (11, 40), "~slot"),
+                                     ((90, 44), (90, 58), "wing"), ((70, 14), (88, 14), "wedge")):
+        say(px + xl * d, py + yl * d, text, fs=10.5, ha="center", zorder=8, **MONO)
+        ex, ey = px + xl * d + (0.26 if xl < xc else -0.30 if xl > xc else 0), py + yl * d - (0.12 if yl > yc else 0)
+        ax.plot([ex, px + xc * d], [ey, py + yc * d], color=INK, lw=0.9, zorder=7)
+    t = say(px, 0.84, "ids[solid] = wall", SLATE, 10.5, **MONO)
+    say(px + size(t)[0] + 0.12, 0.84, "paints the mask into the array for sim.geometry.", GREY, 10.5)
+    say(px, 0.58, "Masks combine with | (union), & (intersection) and ~ (complement).", GREY, 10.5)
+
+
 def swirl(x, y, r, colour=RED):
     """A vortex."""
     t = np.linspace(1.2, 3.3 * np.pi, 90)
