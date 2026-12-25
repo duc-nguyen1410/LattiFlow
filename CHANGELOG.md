@@ -261,6 +261,10 @@ All notable changes to LattiFlow are listed here. The format follows
   as fast as with 0.3.2, runs with an eddy viscosity 1.8 (BGK) to 2 (TRT, MRT) times; in 2D, grids up to
   256 x 256 cells gain up to 29 % ([numbers](docs/gpu/results/boundaries_a30.csv)). A periodic box
   without an eddy viscosity is as fast as before.
+- A shorter GPU build from source: the time steps of the uniform 3D solvers are compiled in three files per
+  collision model (the flow, the scalars, two fluids), the slowest files first. With 32 compilers on 32 cores
+  of an AMD EPYC 7H12 the library takes 13 minutes instead of 23
+  ([installation](docs/getting-started/installation.md)). A build for a CPU has the same files as before.
 - The name is written LattiFlow in every text. The package, the import and the C++ namespace stay
   `lattiflow`.
 - One look for every page of the documentation, in light and dark (`docs/_static/theme.css`), and a

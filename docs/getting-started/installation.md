@@ -45,13 +45,14 @@ bash Miniforge3-$(uname)-$(uname -m).sh -b -p ~/miniforge3
    bash scripts/build.sh release --no-test   # build only
    ```
    The first GPU build takes long. The solver kernels are split into many small files,
-   which compile in parallel on all cores: on our workstation (32 hardware threads, 23 compilers at a
-   time) the whole build took 10 minutes and used up to 20 GB of memory, a little under
-   1 GB per compiler. Later builds compile only what changed.
+   which compile in parallel on all cores: with 32 compilers on 32 cores of a server (AMD EPYC
+   7H12) the library took 13 minutes and used up to 22 GB of memory, 0.7 GB per compiler.
+   Later builds compile only what changed.
 
    If you do not need refined grids in 3D, leave them out: the refined solver for D3Q19
-   and D3Q27 is the largest part of the build (the CPU-only build below took 6 instead of
-   17 minutes on 4 cores without it). `scripts/build.sh` takes no CMake options,
+   and D3Q27 is a quarter of a GPU build and 40 % of a CPU-only one (the library of the
+   CPU-only build below took 10 instead of 17 minutes on 4 cores without it).
+   `scripts/build.sh` takes no CMake options,
    so set the option once before it; the choice stays in `build/release`:
    ```bash
    conda activate LattiFlow
