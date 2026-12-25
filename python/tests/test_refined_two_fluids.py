@@ -344,23 +344,27 @@ def test_layers_fall_through_the_levels(collision, device):
 
 
 @pytest.mark.parametrize("device", DEVICES)
-def test_a_level_gets_its_first_blocks_and_loses_them(device):
+@pytest.mark.parametrize("level", [1, 2])
+def test_a_level_gets_its_first_blocks_and_loses_them(level, device):
     """A thin layer falls in a low box by one block of level 0: at the start and at the end every block
-    of level 0 is split, in between one row of them is not."""
+    of level 0 is split, in between one row of them is not. With one level more than level 0 the finest
+    level covers everything then, and the amount of each fluid is still that of the start."""
     size = (1.0, 4.0)
-    case = size, 2, lambda x, y: np.abs(y - 2.0) - 0.5, (0.0, -4.0), (0.0, 0.5 * 4.0 * 7.75)
-    whole = simulations(*case, boxes=[((0.0, 0.0), size, 2)], device=device)[1]
+    case = size, level, lambda x, y: np.abs(y - 2.0) - 0.5, (0.0, -4.0), (0.0, 0.5 * 4.0 * 7.75)
+    whole = simulations(*case, boxes=[((0.0, 0.0), size, level)], device=device)[1]
     moving = simulations(*case, device=device)[1]
-    levels = [set(np.unique(moving.level_map()))]
+    levels, light = [set(np.unique(moving.level_map()))], [np.sum(1 - moving.phase())]
     for _ in range(4):
-        moving.run(time=0.25)
+        moving.run(time=0.25)  # 200 steps: the amounts are corrected every 8 steps
         levels.append(set(np.unique(moving.level_map())))
+        light.append(np.sum(1 - moving.phase()))
     whole.run(time=1.0)
     v = whole.velocity()[1]
     error = np.abs(on_blocks_of(moving, v) - moving.velocity()[1]).max() / np.abs(v).max()
-    print("levels", levels, "velocity", v.mean(), "error", error)
-    assert levels[0] == levels[-1] == {1, 2} and {0, 1, 2} in levels
+    print("levels", levels, "velocity", v.mean(), "error", error, "light fluid", np.array(light) / light[0] - 1)
+    assert levels[0] == levels[-1] == set(range(1, level + 1)) and set(range(level + 1)) in levels
     assert v.mean() == pytest.approx(-2.0, rel=0.05) and error < 2e-3
+    assert np.abs(np.array(light) / light[0] - 1).max() < 1e-11
 
 
 @pytest.mark.parametrize("device", DEVICES)

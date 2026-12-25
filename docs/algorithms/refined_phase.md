@@ -118,9 +118,9 @@ cells.
 ([methods, section 18](../methods.md#18-two-phase-flow-conservative-phase-field)).
 On a refined grid it solves this system on the **uniform grid of the finest level**,
 as without refinement, and gives each cell of a coarser level the mean over
-its area. The pressure is zero on average at the interface, as on the uniform grid. The bubble without gravity and the layers under gravity start as
-quietly as on the uniform grid (test
-`test_the_start_is_as_quiet_as_on_the_uniform_grid`). STARTCOST
+its area. The pressure is zero on average at the interface, as on the uniform grid.
+The bubble without gravity and the layers under gravity start as quietly as on the
+uniform grid (test `test_the_start_is_as_quiet_as_on_the_uniform_grid`). STARTCOST
 
 ## Errors that stop a run
 

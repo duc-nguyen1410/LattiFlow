@@ -683,7 +683,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::keep_light() {
   if constexpr (D == 2) {
     using T = RefinedKokkosSolver;
     const Level& l = levels_.back();
-    if (l.halo.extent(0) == 0) return;  // one level: nothing is lost
+    if (l.halo.extent(0) == 0 && follow_.rule.every == 0) return;  // one level: nothing is lost
     const auto [light, interface] = phase_sums(l);
     const double more = light + two_.coarse - two_.light;
     if (interface > 0.0) {

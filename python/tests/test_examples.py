@@ -176,8 +176,8 @@ def test_rising_bubble_with_blocks_that_follow_it(tmp_path):
     out = run(tmp_path, "rising_bubble.py", "--cells", "32", "--time", "0.5", "--follow", "--gif", "bubble.gif")
     speed, _, _, _, height = numbers(rf"result: V_c,max = {NUM} at t = {NUM}, c_min = {NUM} at t = {NUM}, "
                                      rf"y_c\(0.5\) = {NUM}", out)
-    assert speed == pytest.approx(0.1880, abs=1e-3)        # the uniform grid: 0.1880 and 0.5516
-    assert height == pytest.approx(0.5516, abs=1e-3)
+    assert speed == pytest.approx(0.1856, abs=1e-3)        # the uniform grid; with blocks 0.1857
+    assert height == pytest.approx(0.5509, abs=1e-3)       # both
     (part,) = numbers(rf"cell updates: {NUM} % of the uniform grid", out)
     assert part < 85
     picture(tmp_path / "build" / "rising_bubble.png")
