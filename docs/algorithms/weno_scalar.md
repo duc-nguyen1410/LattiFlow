@@ -659,4 +659,13 @@ that is for three time steps:
   | 3D, three levels | 6.6 | 15.8 | 18.4 |
 
 - Slower with `bounds`: two more passes over the cells per window (on every level of a refined grid), and on a GPU no
-  short form of the stages ([above](#time-one-runge-kutta-step-per-window-of-flow-steps)).
+  short form of the stages ([above](#time-one-runge-kutta-step-per-window-of-flow-steps)). Time in ms per step in
+  the same stream, with sharp fronts (NVIDIA A30, double precision; regular grids of 1024 × 512 and 128 × 128 × 96 cells,
+  the two levels as in the table above):
+
+  | Grid | `"weno5"` | `"weno5"` with `bounds` | `"fv"` |
+  | --- | --- | --- | --- |
+  | 2D, regular | 0.20 | 0.42 | 0.18 |
+  | 3D, regular | 1.07 | 1.70 | 0.97 |
+  | 2D, two levels | 1.15 | 1.44 | 0.78 |
+  | 3D, two levels | 7.2 | 8.1 | 5.2 |
