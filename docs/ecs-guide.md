@@ -454,6 +454,9 @@ layer, $T = 513$) from what 5000 time steps give, with each scheme for the tempe
   backward derivative of $F^T$ at the solution, for a disturbance of norm $10^{-6}$. It is
   proportional to this norm for a smooth scheme. With these two it stays at $10^{-3}$ for every norm, and
   the Jacobian (§3.2) and the multipliers have an error of this order.
+- **`bounds`.** `"weno5"` stays smooth with `bounds`. Bounds that the scalar never reaches change no bit of
+  the rolls above. Bounds that cut off the range of a passive scalar in the rolls (0.1 to 0.9, diffusivity
+  $\kappa/100$) leave the kink column as it is without bounds, and Newton converges as fast.
 - **The grid holds the structure.** A shift by a part of a cell is not a symmetry of a grid. The multiplier
   of a shift is 1 if the rolls can lie anywhere, as with the lattice scalar and with `"fv-centered2"`.
   The other schemes pull them to a place that the grid selects. Newton has to find this place, and most of
@@ -471,22 +474,30 @@ across $H$, against the spectral code
 |---|---|---|---|---|---|
 | DECS (spectral) | 330.4 | −1.2232 | 0.2152 | 0.0738 | 2304 |
 | `"weno5"` | 306.5 (−7.2 %) | −1.2865 (+5.2 %) | 0.2174 (+1.0 %) | 0.0835 (+13 %) | 1821 (−21 %) |
+| `"weno5"`, `forcing="first_order"` | 336.0 (+1.7 %) | −1.2845 (+5.0 %) | 0.2097 (−2.6 %) | 0.0761 (+3.1 %) | 2172 (−5.7 %) |
 | `"fv-upwind3"` | 304.1 (−8.0 %) | −1.2671 (+3.6 %) | 0.2171 (+0.9 %) | 0.0835 (+13 %) | 1823 (−21 %) |
 | `"fv-centered2"` | 305.7 (−7.5 %) | −1.3024 (+6.5 %) | 0.2039 (−5.3 %) | 0.0935 (+27 %) | 1502 (−35 %) |
 | `"fv"` | 279.1 (−16 %) | −1.1879 (−2.9 %) | 0.2188 (+1.7 %) | 0.0975 (+32 %) | 1427 (−38 %) |
 | `"fv-minmod"` | 248.8 (−25 %) | −1.0621 (−13 %) | 0.2170 (+0.8 %) | 0.1058 (+43 %) | 1274 (−45 %) |
 
 Newton started from the solution of DECS for WF and TM1, and from the one with `"weno5"` for PO3 and
-RPO2 (`salt_finger_solutions.py --scheme`). It reached a residual below $10^{-8}$ of the size of the
-solution, except for PO3 with `"fv"` ($2 \cdot 10^{-7}$ after 12 iterations) and `"fv-upwind3"`
-($10^{-7}$ after 5), and for both orbits with `"fv-minmod"` ($4 \cdot 10^{-6}$ and $6 \cdot 10^{-7}$).
-The fastest disturbance of WF grows with 5.28, 5.17, 5.34, 5.10 and 4.99 $\kappa_T/H^2$, in the order
-of the table (DECS 5.39). `"fv-upwind1"` has only first order and is of no use here: $Sh = 124$ for WF,
+RPO2 (`salt_finger_solutions.py --scheme --forcing`). It reached a residual below $10^{-8}$ of the size of the
+solution, except for PO3 with `"fv"` ($2 \cdot 10^{-7}$ after 12 iterations), `"fv-upwind3"`
+($10^{-7}$ after 5) and `forcing="first_order"` ($10^{-7}$ after 14), and for both orbits with
+`"fv-minmod"` ($4 \cdot 10^{-6}$ and $6 \cdot 10^{-7}$).
+The fastest disturbance of WF grows with 5.28, 5.52, 5.17, 5.34, 5.10 and 4.99 $\kappa_T/H^2$, in the
+order of the table (DECS 5.39). `"fv-upwind1"` has only first order and is of no use here: $Sh = 124$ for WF,
 which even comes out stable, and PO3 does not converge.
 
-So take `"weno5"`, and `symmetry=` where the flow has one. `"fv"` is for a scalar that has to keep its
-bounds. It converges in most cases, but its salt flux is further from the spectral one on the same grid,
-and next to a kink its multipliers can be wrong by $10^{-3}$.
+The force term of the flow matters as much as the scheme (`collision="trt"` in every row).
+`forcing="first_order"` leaves no false stress in steady or slowly changing flow
+([methods §5.1](methods.md#51-steady-flow-and-the-time-step-forcingfirst_order)): RPO2 and the salt flux of
+WF come about four times nearer to DECS. TM1 stays as it is, and the period of PO3 is now 2.6 % too short
+instead of 1 % too long.
+
+So take `"weno5"`, with `bounds` for a scalar that has to keep them, and `symmetry=` where the flow has one.
+`"fv"` keeps the bounds too and converges in most cases, but its salt flux is further from the spectral one
+on the same grid, and next to a kink its multipliers can be wrong by $10^{-3}$.
 
 ---
 
