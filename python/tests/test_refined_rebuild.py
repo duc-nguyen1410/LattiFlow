@@ -232,7 +232,6 @@ REFUSED = [
     ("Brinkman", lambda s: s.set_brinkman(np.full((32, 32), 0.01))),
     ("sponge", lambda s: s.set_sponge(np.full((32, 32), 0.01))),
     ("force per cell", lambda s: s.set_body_force_field(np.full((2, 32, 32), 1e-6))),
-    ("a body force", lambda s: setattr(s, "body_force", (1e-6, 0.0))),
     ("time averages", lambda s: s.start_averaging()),
 ]
 

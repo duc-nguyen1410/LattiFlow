@@ -1,5 +1,6 @@
 // New blocks during a run: RefinedKokkosSolver::rebuild(): the flow without scalars, with every
-// collision model; walls, inlets, outlets and bodies at rest (docs/algorithms/refined_follow.md).
+// collision model and a uniform body force; walls, inlets, outlets and bodies at rest
+// (docs/algorithms/refined_follow.md).
 //
 // Between two level-0 steps all levels are at the same time t. The next step reads
 //   cur ...... the populations after the collision at time t, interior cells (the halo cells
@@ -19,6 +20,22 @@
 // same on both levels (same_ids): a wall on the faces of the coarse cells. Other walls, and all
 // interpolated ones (links_stay), need blocks that do not change. A boundary cell has no moments;
 // in steps 2 to 5 its density is 0.
+//
+// With a force F on the fluid (per volume and level-0 step; F_L = 2^-L F per step of level L) the
+// first moment of the populations is not the momentum rho u, and it depends on the level:
+//   before the collision  sum_i c_i f_i  = rho u - F_L / 2
+//   after it              sum_i c_i f*_i = rho u + F_L / 2
+// So the moments of step 2 are first brought into the form that a cell without force has
+// (MomentumShown): the momentum is the rho u that velocity() shows, and with d = rho u - j
+//   j' = j + d,   S'_ab = S_ab + u_a d_b + u_b d_a,   S'_abb = S_abb + c_s^2 d_a.
+// The second moments have that part with ForceTerm::Guo only; the third ones keep
+// a_abb = S_abb - c_s^2 j_a. Steps 3 and 4 are those of a flow without force and keep the sums of
+// density() and of density() * velocity() to round-off. Step 5 makes the populations with the
+// force of the new cell (rebuild() with F_L of the new level) and writes the records in the form
+// of that level again, j = rho u - F_L / 2 (LevelForce). A fluid at rest under a force that its
+// pressure balances (c_s^2 grad rho = F, rho linear) has j' = 0 and S' = c_s^2 rho, which the
+// mean and the slopes keep, and gets f*_i = w_i (rho + 3/2 c_i . F_L): the state at rest of the
+// new level, so it stays at rest. Without a force nothing of this runs.
 #pragma once
 
 #include "lattiflow/detail/refined_impl.hpp"
@@ -200,6 +217,75 @@ struct LevelChange {
   }
 };
 
+// The moments m with the first moment moved by d at the same momentum ru = rho u, as half a force
+// moves it (see the head of this file).
+template <int D, class Real>
+KOKKOS_FORCEINLINE_FUNCTION void move_first_moment(const Real* ru, const Real* d, Real second, Real* m) {
+  constexpr Real cs2 = Real(1.0 / 3.0);
+  for (int a = 0, c = 1 + 2 * D; a < D; ++a) {
+    m[1 + D + a] += second * (Real(2) * ru[a] * d[a] / m[0]);                                   // S_aa
+    for (int e = a + 1; e < D; ++e) m[c++] += second * ((ru[a] * d[e] + ru[e] * d[a]) / m[0]);  // S_ae
+  }
+  for (int a = 0; a < D; ++a) {
+    m[1 + a] += d[a];
+    if constexpr (D == 2) {
+      m[6 + a] += cs2 * d[a];  // Sxyy with jx, Sxxy with jy
+    } else {
+      m[10 + 2 * a] += cs2 * d[a];  // Sxyy, Sxzz with jx; Syxx, Syzz with jy; Szxx, Szyy with jz
+      m[11 + 2 * a] += cs2 * d[a];
+    }
+  }
+}
+
+// The moments of the cells that new blocks are made from, in the form of a cell without force:
+// with the momentum that velocity() shows, from the populations after the collision.
+template <class S, class Real, class FView, class FlagView, class TableView, class CellList, class MView,
+          class ScalarsT, class Src>
+struct MomentumShown {
+  static constexpr int D = S::dim;
+  FView g;  // after the last collision
+  FlagView flags;
+  TableView table;
+  CellList cells;  // of the rows of mom
+  MView mom;
+  ScalarsT sc;  // the force of that collision, as the outputs take it
+  Src src;
+  double nu, lev;  // viscosity and 2^-L of the level
+  Real second;     // 0 with ForceTerm::FirstOrder
+  KOKKOS_FUNCTION void operator()(const index_t k) const {
+    const int p = cells(k, 0), b = cells(k, 1);
+    if (is_boundary(flags(p, b))) return;
+    double rho = 0, u[3] = {0, 0, 0};
+    for (int i = 0; i < S::Q; ++i) rho += double(g(p, i, b));
+    block_cell_values<S, ScalarLattice<S>>(g, g, flags, table, sc, sc.buoy.f0[0], sc.buoy.f0[1],
+                                           sc.buoy.f0[2], nu, lev, 1, p, b, u, NoIbmField{}, src);
+    Real m[kMoments<D>], ru[3] = {0, 0, 0}, d[3] = {0, 0, 0};
+    for (int j = 0; j < kMoments<D>; ++j) m[j] = mom(k, j);
+    for (int a = 0; a < D; ++a) {
+      ru[a] = Real(rho * u[a]);
+      d[a] = ru[a] - m[1 + a];
+    }
+    move_first_moment<D>(ru, d, second, m);
+    for (int a = 0; a < D; ++a) m[1 + a] = ru[a];
+    for (int j = 1; j < kMoments<D>; ++j) mom(k, j) = m[j];
+  }
+};
+
+// The force of the last step on the cells of one level, in its units: what FillBlocks and
+// FillRecords give the cells of new blocks. NoLevelForce: none, the kernels of a flow without it.
+struct NoLevelForce {
+  static constexpr bool kOn = false;
+};
+template <class Real>
+struct LevelForce {
+  static constexpr bool kOn = true;
+  Real f0[3] = {0, 0, 0};  // the same in every cell
+  Real second = 1;         // 0 with ForceTerm::FirstOrder
+  KOKKOS_FORCEINLINE_FUNCTION void operator()(Real* f) const {
+    for (int a = 0; a < 3; ++a) f[a] = f0[a];
+  }
+};
+
 // No moments in the boundary cells.
 template <int D, class FlagView, class CellList, class MView>
 struct ClearBoundaries {
@@ -288,7 +374,7 @@ struct FromCoarse {
 };
 
 // The populations of the new blocks: copied from the old block, or from the moments.
-template <class S, class Real, int B, class FView, class MView, class List>
+template <class S, class Real, int B, class FView, class MView, class List, class Force = NoLevelForce>
 struct FillBlocks {
   using Shape = BlockShape<S::dim, B>;
   List blocks;  // TransferPlan::Level::blocks
@@ -297,6 +383,7 @@ struct FillBlocks {
   Real omega;
   bool general;  // TRT, MRT, LES
   CollisionModel<Real> model;
+  Force force = {};
   KOKKOS_FUNCTION void operator()(const index_t idx) const {
     const int b = idx / Shape::interior, r = idx - index_t(b) * Shape::interior, old = blocks(b, 0);
     int x, y, z;
@@ -310,31 +397,59 @@ struct FillBlocks {
     const Real none[3] = {0, 0, 0};  // no force
     Real m[kMoments<S::dim>], f[S::Q];
     for (int j = 0; j < kMoments<S::dim>; ++j) m[j] = mom(row, j);
-    if (m[0] == Real(0))  // a boundary cell: at rest, as in a new grid
-      for (int i = 0; i < S::Q; ++i) f[i] = Real(S::w(i));
-    else if (general)
-      rebuild_model<S>(model, m, none, omega, Real(1), Real(1), none, f);
-    else if (model.kind == Collision::HRR)
-      rebuild_hrr<S, Real>(m, none, omega, Real(1), none, f);
-    else
-      rebuild<S, Real>(m, none, omega, Real(1), none, f);
+    if constexpr (Force::kOn) {  // the moments are those of a cell without force, the cell has one
+      Real ft[3];
+      force(ft);
+      if (m[0] == Real(0))
+        for (int i = 0; i < S::Q; ++i) f[i] = Real(S::w(i));
+      else if (general)
+        rebuild_model<S>(model, m, none, omega, Real(1), Real(1), ft, f);
+      else if (model.kind == Collision::HRR)
+        rebuild_hrr<S, Real>(m, none, omega, Real(1), ft, f);
+      else
+        rebuild<S, Real>(m, none, omega, Real(1), ft, f);
+    } else {
+      if (m[0] == Real(0))  // a boundary cell: at rest, as in a new grid
+        for (int i = 0; i < S::Q; ++i) f[i] = Real(S::w(i));
+      else if (general)
+        rebuild_model<S>(model, m, none, omega, Real(1), Real(1), none, f);
+      else if (model.kind == Collision::HRR)
+        rebuild_hrr<S, Real>(m, none, omega, Real(1), none, f);
+      else
+        rebuild<S, Real>(m, none, omega, Real(1), none, f);
+    }
     for (int i = 0; i < S::Q; ++i) to(p, i, b) = f[i];
   }
 };
 
-// The records in the blocks that were not there before.
-template <int D, int B, class CellList, class MView, class List>
+// The records in the blocks that were not there before. With a force: in the form of the level,
+// j = rho u - F_L / 2.
+template <int D, int B, class CellList, class MView, class List, class Force = NoLevelForce>
 struct FillRecords {
   static constexpr int kP = B + 2;
   List blocks;
   CellList cells;
   MView mom, out;
+  Force force = {};
   KOKKOS_FUNCTION void operator()(const index_t k) const {
     const int p = cells(k, 0), slot = blocks(cells(k, 1), 1);
     if (slot < 0) return;
     const int x = p % kP - 1, y = p / kP % kP - 1, z = D == 3 ? p / (kP * kP) - 1 : 0;
     const index_t row = index_t(slot) * BlockShape<D, B>::interior + x + B * (y + B * z);
-    for (int j = 0; j < kMoments<D>; ++j) out(k, j) = mom(row, j);  // never read in boundary cells
+    if constexpr (Force::kOn) {
+      using Real = typename MView::non_const_value_type;
+      Real m[kMoments<D>], f[3];
+      for (int j = 0; j < kMoments<D>; ++j) m[j] = mom(row, j);
+      if (m[0] != Real(0)) {
+        force(f);
+        const Real ru[3] = {m[1], m[2], D == 3 ? m[3] : Real(0)};
+        const Real d[3] = {Real(-0.5) * f[0], Real(-0.5) * f[1], Real(-0.5) * f[2]};
+        move_first_moment<D>(ru, d, force.second, m);
+      }
+      for (int j = 0; j < kMoments<D>; ++j) out(k, j) = m[j];
+    } else {
+      for (int j = 0; j < kMoments<D>; ++j) out(k, j) = mom(row, j);  // never read in boundary cells
+    }
   }
 };
 
@@ -503,15 +618,12 @@ void links_stay(const TransferPlan<S::dim>& plan, const std::vector<LevelTables>
 template <class S, class Exec, class Real, int B>
 void RefinedKokkosSolver<S, Exec, Real, B>::can_change(const char* call) const {
   if (two_.on) return;  // check_two_fluids()
-  bool forced = false;  // now, or in the last step: the populations hold half of it
-  for (int a = 0; a < 3; ++a) forced = forced || force_[a] != 0.0 || state_force_.f0[a] != Real(0);
   const char* no = ibm_.num_bodies() > 0              ? "immersed bodies (IBM)"
                    : next_porous_ > kFirstPorousId    ? "porous zones (add_porous)"
                    : !scalars_.empty()                ? "scalars (add_scalar)"
                    : brinkman_                        ? "a Brinkman field (set_brinkman)"
                    : sponge_on() ? "a sponge layer, a drag or a rotation (set_sponge, set_drag, set_rotation)"
                    : force_field_on()                 ? "a force per cell (set_body_force_field)"
-                   : forced                           ? "a body force (set_body_force)"
                    : !avg_.levels.empty()             ? "time averages (start_averaging)"
                                                       : nullptr;
   if (no != nullptr)
@@ -726,11 +838,21 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
     const bool two = two_.on && set_at_ >= 0;
     // The state belongs to the last step: its tau, not one set since then for the next steps.
     const auto tau_at = [&](int L) { return std::ldexp(state_tau_ - 0.5, L) + 0.5; };
+    // And its force: half of it is in the populations (see the head of this file).
+    bool forced = false;
+    for (int a = 0; a < 3 && !two_.on; ++a) forced = forced || state_force_.f0[a] != Real(0);
+    const Real second = Real(forced && first_order() ? 0 : 1);
+    const auto force = [&](int L) {  // as scalars_for(L, true, true), also for a level that is new
+      LevelForce<Real> f;
+      for (int a = 0; a < 3; ++a) f.f0[a] = state_force_.f0[a] * Real(std::ldexp(1.0, -L));
+      f.second = second;
+      return f;
+    };
     const bool general = cfg_.collision != Collision::HRR &&
-                         (cfg_.collision != Collision::BGK || cfg_.smagorinsky != 0.0);
+                         (cfg_.collision != Collision::BGK || cfg_.smagorinsky != 0.0 || second == Real(0));
     const auto model = [&](int L) {
       return CollisionModel<Real>{cfg_.collision, Real(bounded_lambda(cfg_.trt_lambda, tau_at(L))),
-                                  Real(cfg_.smagorinsky * cfg_.smagorinsky)};
+                                  Real(cfg_.smagorinsky * cfg_.smagorinsky), second};
     };
     const auto change = [&](int s, int t) {
       const double r = std::ldexp(1.0, s - t);
@@ -763,6 +885,12 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
       start("lattiflow::rebuild_cells", lists[L].cells.extent(0),
             AllCells<D, B, CellList, Kokkos::View<int*, DeviceT>>{lists[L].from, lists[L].cells});
       moments(lists[L].cells, lists[L].mom);
+      if (forced)
+        start("lattiflow::rebuild_momentum", lists[L].cells.extent(0),
+              MomentumShown<S, Real, FView, FlagView, TableView, CellList, MView, ScalarsT, SrcT>{
+                  levels_[L].cur, levels_[L].flags, table_, lists[L].cells, lists[L].mom,
+                  scalars_for(L, true, true), sources(L, true), state_viscosity(L), std::ldexp(1.0, -L),
+                  second});
       if (has_boundaries_)
         start("lattiflow::rebuild_boundaries", lists[L].cells.extent(0),
               ClearBoundaries<D, FlagView, CellList, MView>{levels_[L].flags, lists[L].cells, lists[L].mom});
@@ -783,12 +911,19 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
       Level none, &l = next[L], &old = L < old_levels ? levels_[L] : none;
       if (room[L] > 0) l.cur = renew(L, 0, old.old, old.cur);
       if (two) phase_fill(L, moves[L], old, l);
-      start("lattiflow::rebuild_blocks", two ? 0 : t[L].nblocks * N,
-            FillBlocks<S, Real, B, FView, MView, Rows<DeviceT, 2>>{
-                lists[L].blocks, old.cur, l.cur, lists[L].mom, Real(1.0 / tau_at(L)), general, model(L)});
-      start("lattiflow::rebuild_new_records", two ? 0 : l.mom_cells.extent(0),
-            FillRecords<D, B, CellList, MView, Rows<DeviceT, 2>>{lists[L].blocks, l.mom_cells,
-                                                                       lists[L].mom, l.mom_new});
+      const auto fill = [&](const auto& f) {  // f: the force on the cells of new blocks
+        using Force = std::decay_t<decltype(f)>;
+        start("lattiflow::rebuild_blocks", two ? 0 : t[L].nblocks * N,
+              FillBlocks<S, Real, B, FView, MView, Rows<DeviceT, 2>, Force>{
+                  lists[L].blocks, old.cur, l.cur, lists[L].mom, Real(1.0 / tau_at(L)), general, model(L), f});
+        start("lattiflow::rebuild_new_records", two ? 0 : l.mom_cells.extent(0),
+              FillRecords<D, B, CellList, MView, Rows<DeviceT, 2>, Force>{lists[L].blocks, l.mom_cells,
+                                                                               lists[L].mom, l.mom_new, f});
+      };
+      if (forced)
+        fill(force(L));
+      else
+        fill(NoLevelForce{});
       if (outflow)
         start("lattiflow::rebuild_outflow", t[L].nblocks * N,
               FillOutflow<S, Real, B, FView, FlagView, TableView, NbrView, Rows<DeviceT, 2>>{

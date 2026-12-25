@@ -403,7 +403,6 @@ REFUSED = [
     ("a sponge.*set_drag", lambda s: s.set_drag(0.01)),
     ("a sponge.*set_rotation", lambda s: s.set_rotation(0.01)),
     ("a force per cell", lambda s: s.set_body_force_field(np.full((2, 32, 32), 1e-6))),
-    ("a body force", lambda s: setattr(s, "body_force", (1e-6, 0.0))),
     ("time averages", lambda s: s.start_averaging()),
 ]
 

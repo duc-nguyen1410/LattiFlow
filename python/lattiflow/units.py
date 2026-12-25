@@ -793,9 +793,11 @@ class Simulation:
 
         It works in 2D and 3D, with walls, inlets, outlets, free-slip and
         periodic sides, bodies at rest ("staircase", "interpolated"), every
-        collision model and LES. Everything else stops at the start of the run
-        with an error that names it: scalars and gravity, body forces, moving
-        bodies, porous zones, sponge layers, time averages.
+        collision model and LES, and with a uniform body force
+        (:meth:`set_body_force`, also a function of time). Everything else
+        stops at the start of the run with an error that names it: scalars and
+        gravity, a force per cell, moving bodies, porous zones, sponge layers,
+        time averages.
 
         **Two fluids** (:meth:`add_phase_field`, before or after this call), in
         2D: the finest level, ``max_level``, lies around the interface and
