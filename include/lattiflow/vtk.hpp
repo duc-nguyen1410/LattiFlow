@@ -12,7 +12,8 @@
 // Open the .pvd in ParaView to get the whole series with its time axis.
 // Lattice nodes are VTK points (point data), so ParaView interpolates
 // smoothly between them. Fields: density, velocity (always 3 components, z = 0
-// in 2D), pressure (optional, c_s^2 (rho - 1)), cell_id (geometry ids),
+// in 2D), pressure (optional, c_s^2 (rho - 1); with two fluids the values of
+// Solver::pressure()), cell_id (geometry ids),
 // scalars added with Solver::add_scalar ("scalar" if there is one, else
 // "scalar0", "scalar1", ...).
 //
@@ -37,7 +38,7 @@ namespace lattiflow {
 struct VtkOptions {
   bool density = true;
   bool velocity = true;
-  bool pressure = false;  // c_s^2 (rho - 1) = (rho - 1) / 3, lattice units
+  bool pressure = false;  // c_s^2 (rho - 1) = (rho - 1) / 3, two fluids: pressure(); lattice units
   bool cell_id = true;    // geometry ids (0 = fluid)
   bool scalar = true;     // every scalar the solver carries (none: nothing written)
   bool single_precision = true;  // Float32 output (half the size of Float64)
