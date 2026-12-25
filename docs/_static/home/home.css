@@ -1,0 +1,168 @@
+/* The home page only (home_page.py adds this file to index.html). Colours and fonts: the variables of theme.css. */
+
+/* ---- the whole width, no breadcrumbs, no link to the next page ---- */
+.bd-container .bd-container__inner.bd-page-width { max-width: none; }
+.bd-main .bd-content .bd-article-container { max-width: none; overflow: visible; padding: 0; }
+.bd-main .bd-content .bd-article-container .bd-article { padding: 0 clamp(1rem, 2.6vw, 36px); }
+.bd-header-article, .prev-next-footer { display: none; }
+@media (min-width: 960px) { .bd-sidebar-primary { display: none; } }
+.bd-article section { width: 100%; max-width: 1288px; margin-inline: auto; }
+.bd-article > section > section { padding-top: 3.4rem; }
+.bd-article section > h2 { font-size: 2rem; letter-spacing: -.018em; margin: 0 0 .4rem; }
+.lf-sub { color: var(--lf-mute); font-size: 1.12rem; margin-bottom: 1.6rem; }
+.lf-sub p, .lf-lead > p, .lf-words p, .lf-text p, .lf-next p, .lf-table p { margin: 0; }
+
+/* ---- first screen: headline and buttons on the left, the window on the right ---- */
+.bd-article > section { display: grid; grid-template-columns: minmax(0, 4.6fr) minmax(0, 7.4fr); grid-template-rows: 1fr auto auto 1fr;
+    column-gap: 48px; padding: 30px 0 4rem; }
+.bd-article > section > * { grid-column: 1 / -1; min-width: 0; }
+.bd-article > section > h1 { grid-column: 1; grid-row: 2; font-size: 2.95rem; line-height: 1.08; margin: 0 0 1.2rem; max-width: 10em; text-wrap: balance; }
+.bd-article > section > .lf-lead { grid-column: 1; grid-row: 3; }
+.bd-article > section > .lf-win { grid-column: 2; grid-row: 1 / 5; }
+.lf-lead > p { color: var(--lf-mute); font-size: .92rem; }
+.lf-lead > p:first-child { font-size: 1.19rem; line-height: 1.5; max-width: 32em; text-wrap: pretty; }
+.lf-go { display: flex; flex-wrap: wrap; gap: .75rem; margin: 1.7rem 0 1.1rem; }
+.lf-go p { margin: 0; }
+.lf-lead div[class*="highlight-"] { margin: 0 0 .7rem; max-width: 20rem; }
+
+/* ---- the window: tabs, steps, equation, script, clip. All steps lie in one cell of the grid, so its height never changes. ---- */
+.lf-win { border: 1px solid var(--lf-line); border-radius: 14px; overflow: hidden; background: var(--lf-bg); box-shadow: var(--lf-shadow); }
+.lf-win button { background: none; border: 0; color: var(--lf-mute); font: inherit; cursor: pointer; }
+.lf-win button:hover, .lf-win button[aria-current] { color: var(--lf-ink); }
+.lf-win button[aria-current] { font-weight: 600; }
+.lf-win:not(.lf-live) :is(.lf-tabs, .lf-bar) > * { visibility: hidden; }        /* without script they do nothing */
+.lf-tabs, .lf-chips { overflow-x: auto; scrollbar-width: none; }
+.lf-tabs { display: flex; background: var(--lf-soft); box-shadow: inset 0 -1px var(--lf-line); font-size: .9rem; }
+.lf-tabs button { flex: 1 0 auto; padding: 9px 14px; border-bottom: 2px solid transparent; }
+.lf-tabs button[aria-current] { background: var(--lf-bg); border-color: var(--lf-accent); }
+.lf-bar { display: flex; align-items: center; gap: 10px; padding: 9px 14px 0; min-height: 44px; font-size: .84rem; }
+.lf-chips { display: none; gap: 7px; }
+.lf-chips.lf-on { display: flex; }
+.lf-chips button { flex: none; position: relative; overflow: hidden; white-space: nowrap; padding: 4px 12px; border: 1px solid var(--lf-line); border-radius: 99px; }
+.lf-chips button[aria-current] { border-color: var(--lf-accent); }
+.lf-chips i { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--lf-accent); opacity: .2; }
+.lf-ctl { margin-left: auto; display: flex; gap: 2px; }
+.lf-ctl button { padding: 2px 9px; border-radius: 6px; min-height: 28px; }
+.lf-ctl button:hover { background: var(--lf-soft); }
+.lf-ctl [data-do=play] { min-width: 58px; }
+.lf-ctl :is([data-do=back], [data-do=next]) { font-size: 1.25rem; line-height: 1; }
+.lf-stack { display: grid; }
+.lf-step { grid-area: 1 / 1; min-width: 0; display: flex; flex-direction: column; visibility: hidden; scroll-margin-top: 200px; }   /* index.html#<step> shows the tabs too */
+.lf-step.lf-on { visibility: visible; }
+.lf-eq { font-size: 1.09rem; min-height: 92px; padding: 12px 20px 10px; display: flex; align-items: center; overflow-x: auto; }
+.lf-eq svg { flex: none; height: auto; overflow: visible; fill: var(--lf-ink); }
+.lf-eq .lf-teal { fill: var(--lf-teal); } .lf-eq .lf-amber { fill: var(--lf-amber); } .lf-eq .lf-blue { fill: var(--lf-blue); }
+.lf-eq .lf-teal-bg { fill: var(--lf-teal-bg); } .lf-eq .lf-amber-bg { fill: var(--lf-amber-bg); } .lf-eq .lf-blue-bg { fill: var(--lf-blue-bg); }
+html[data-theme] .lf-step > .highlight { flex: 1; display: flex; margin: 0; background: var(--lf-soft); border-block: 1px solid var(--lf-line); }
+.lf-step > .highlight pre { flex: 1; min-width: 0; margin: 0; padding: 9px 0; border: 0; border-radius: 0; background: none; font-size: .8375rem; line-height: 1.5; overflow-x: auto; }
+.lf-ln { display: block; width: max-content; min-width: 100%; padding: 0 18px; border-left: 4px solid transparent; }
+.lf-new.lf-amber { border-color: var(--lf-amber); } .lf-new.lf-blue { border-color: var(--lf-blue); }
+.lf-ln mark { border-radius: 4px; padding: 1px 3px; margin: 0 -3px; }
+mark.lf-teal { color: var(--lf-teal); background: var(--lf-teal-bg); }
+mark.lf-amber { color: var(--lf-amber); background: var(--lf-amber-bg); }
+mark.lf-blue { color: var(--lf-blue); background: var(--lf-blue-bg); }
+.lf-step video { display: block; width: 100%; aspect-ratio: 4 / 1; object-fit: cover; background: #0B2545; }
+.lf-step > p { margin: 0; padding: 8px 20px 10px; font-size: .84rem; line-height: 1.4; color: var(--lf-mute); }
+
+/* ---- four words ---- */
+.lf-words { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 34px; margin-top: 2.6rem; }
+.lf-words > div { border-top: 3px solid var(--lf-ink); padding-top: .85rem; }
+.lf-words .rubric { font-size: 1.55rem; letter-spacing: -.01em; margin: 0 0 .35rem; }
+.lf-words p { color: var(--lf-mute); font-size: 1rem; line-height: 1.5; }
+.lf-words p + p { margin-top: .35rem; font-size: .94rem; }
+.lf-words a, .lf-text a, .lf-next a { font-weight: 600; }
+
+/* ---- a band over the full width of the browser window, without sideways scrolling ---- */
+#more-than-simulation { background: var(--lf-soft); margin-top: 3.5rem; padding: 2.9rem 0 3.6rem; box-shadow: 0 0 0 100vmax var(--lf-soft); clip-path: inset(0 -100vmax); }
+.lf-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 34px; }
+.lf-ask { display: grid; grid-template-columns: 300px minmax(0, 1fr); grid-template-rows: auto auto 1fr auto; column-gap: 26px; min-width: 0; padding: 0 22px;
+    background: var(--lf-bg); border: 1px solid var(--lf-line); border-radius: 14px; overflow: hidden; box-shadow: var(--lf-shadow); }
+.lf-ask > * { grid-column: 1 / -1; min-width: 0; }
+.lf-ask > .rubric { font-size: 1.32rem; letter-spacing: -.01em; margin: 1rem 0 .9rem; }
+.lf-clip { position: relative; margin: 0 -22px; }
+.lf-clip video { display: block; width: 100%; aspect-ratio: 2 / 1; object-fit: cover; background: #0B2545; cursor: pointer; }
+.lf-play { position: absolute; right: 12px; bottom: 12px; min-width: 62px; padding: 3px 12px; border: 0; border-radius: 99px; font-size: .84rem; color: #fff; background: rgba(11, 37, 69, .82); box-shadow: 0 0 0 1px rgba(255, 255, 255, .35); }
+.lf-ask > .lf-chart { grid-column: 1; margin: 1rem 0 .9rem; width: 300px; }
+.lf-ask > .lf-text { grid-column: 2; margin: 1rem 0 .9rem; font-size: .97rem; line-height: 1.5; color: var(--lf-mute); }
+.lf-text p + p { margin-top: .55rem; }
+.lf-text strong { color: var(--lf-ink); }
+.lf-ask > div[class*="highlight-"] { margin: 0 -22px; }
+.lf-ask > div[class*="highlight-"] pre { margin: 0; border-width: 1px 0 0; border-radius: 0; padding: 10px 22px; font-size: .8375rem; }
+.lf-chart svg { display: block; overflow: visible; font-family: var(--pst-font-family-base); }
+.lf-chart text { fill: var(--lf-mute); font-size: 12.5px; }
+.lf-chart .lf-now { fill: var(--lf-ink); font-size: 16px; font-weight: 650; }
+.lf-curve { fill: none; stroke: var(--lf-accent); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.lf-dash { fill: none; stroke: var(--lf-mute); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.lf-point { fill: var(--lf-accent); }
+.lf-dot { fill: #D9731A; stroke: var(--lf-bg); stroke-width: 2.5; }
+.lf-chart input { display: block; width: 300px; height: 26px; margin: -4px 0 0; appearance: none; background: none; cursor: pointer; }
+.lf-chart input::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: var(--lf-line); }
+.lf-chart input::-moz-range-track { height: 4px; border-radius: 2px; background: var(--lf-line); }
+.lf-chart input::-webkit-slider-thumb { appearance: none; box-sizing: border-box; width: 18px; height: 18px; margin-top: -7px; border-radius: 50%; background: #D9731A; border: 3px solid var(--lf-bg); box-shadow: 0 0 0 1px #D9731A; }
+.lf-chart input::-moz-range-thumb { box-sizing: border-box; width: 18px; height: 18px; border-radius: 50%; background: #D9731A; border: 3px solid var(--lf-bg); box-shadow: 0 0 0 1px #D9731A; }
+.lf-ends { display: flex; justify-content: space-between; font-size: 12.5px; line-height: 1.2; color: var(--lf-mute); }
+
+/* ---- results, installation, where to go next ---- */
+.lf-table table.table { width: 100%; margin: .5rem 0 .8rem; font-size: 1rem; }
+.lf-table :is(table, thead, tbody, tr, th, td) { border-width: 0 !important; background: none !important; }
+.lf-table .table :is(th, td) { padding: .55rem 1rem .55rem 0; border-bottom: 1px solid var(--lf-line) !important; vertical-align: top; }
+.lf-table .table th { color: var(--lf-mute); font-size: .92rem; }
+.lf-table .table :is(th, td):last-child { padding-right: 0; white-space: nowrap; }
+.lf-first { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 0 48px; margin: .8rem 0 1.4rem; }
+.lf-steps .rubric { font-size: 1.12rem; margin: 1rem 0 .3rem; }
+.lf-steps .rubric:first-child { margin-top: 0; }
+.lf-steps p { margin: 0 0 .3rem; color: var(--lf-mute); }
+.lf-steps div[class*="highlight-"], .lf-first > div[class*="highlight-"] { margin: .2rem 0 0; }
+.lf-steps img { width: 100%; background: none !important; }
+.lf-next { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 34px; margin: .6rem 0 1.6rem; }
+.lf-next p { color: var(--lf-mute); font-size: 1rem; line-height: 1.5; }
+
+.bd-article :is(a, button, input, pre):focus-visible { outline: 3px solid var(--lf-accent); outline-offset: 2px; }
+
+/* ---- smaller windows ---- */
+@media (max-width: 1240px) {
+    .lf-tabs { font-size: .84rem; }
+    .lf-tabs button { padding: 9px 9px; }
+    .lf-ask { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto 1fr auto; }
+    .lf-ask > .lf-text { grid-column: 1; margin-top: 0; }
+}
+@media (max-width: 1100px), (max-height: 840px) {       /* the clip first, the script below it */
+    .lf-step video { order: -3; }
+    .lf-step > p { order: -2; border-bottom: 1px solid var(--lf-line); }
+    .lf-eq { order: -1; }
+    .lf-bar { padding-bottom: 9px; }
+}
+@media (max-width: 1100px) {
+    .bd-article > section { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+    .bd-article > section > :is(h1, .lf-lead, .lf-win) { grid-column: 1; grid-row: auto; }
+    .bd-article > section > h1 { max-width: none; }
+    .bd-article > section > .lf-win { margin-top: 28px; }
+    .lf-words, .lf-next { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .lf-two, .lf-first { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+}
+@media (max-width: 700px) {
+    .bd-article > section { padding-top: 20px; }
+    .bd-article > section > h1 { font-size: 2.25rem; }
+    .lf-words, .lf-next { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+    .lf-tabs { font-size: .84rem; }
+    .lf-tabs button { padding: 11px; }
+    .lf-bar { flex-wrap: wrap; font-size: .79rem; }
+    .lf-chips { flex: 1 1 100%; }
+    .lf-chips button { padding: 5px 10px; }
+    .lf-eq { font-size: .725rem; min-height: 70px; padding: 10px 12px; }
+    .lf-step > .highlight pre, .lf-ask > div[class*="highlight-"] pre { font-size: clamp(10px, 2.75vw, 11.2px); }   /* 51 letters fit into 375 px */
+    .lf-ln { padding: 0 10px; }
+    .lf-step > p { padding: 8px 12px 10px; }
+    .lf-ask { padding: 0 16px; }
+    .lf-clip, .lf-ask > div[class*="highlight-"] { margin-inline: -16px; }
+    .lf-ask > div[class*="highlight-"] pre { padding-inline: 16px; }
+    .lf-ask > .rubric { font-size: 1.19rem; }
+    #install pre { font-size: 11.2px; }
+    .lf-table thead { display: none; }                  /* one block per row */
+    .lf-table .table tr { display: block; padding: .6rem 0; border-bottom: 1px solid var(--lf-line) !important; }
+    .lf-table .table td { display: inline; padding: 0; border: 0 !important; color: var(--lf-mute); }
+    .lf-table .table td:is(:first-child, :last-child) { display: block; color: var(--lf-ink); white-space: normal; }
+    .lf-table .table td:first-child { font-weight: 600; }
+    .lf-table .table td:nth-child(3)::before { content: "against "; }
+    .lf-table td p { display: inline; }
+}

@@ -74,6 +74,12 @@ an NVIDIA A100-PCIE-40GB and a two-socket AMD EPYC 7763 node (126 OpenMP threads
   double: 462 / 900 / 1,713 / 1,343 / 3,050 MLUPS with 16 / 32 / 64 / 96 / 126
   threads), so the CPU numbers are one sample of a shared node.
 
+**A whole script** (NVIDIA A30, double precision, version 0.3.2).
+[convection_wind.py](../home/scripts/convection_wind.py), the step "Add wind" on the
+[home page](../index.md), has 640 × 160 cells, a buoyant scalar and a body force. Its
+76,800 time steps take 3.4 s from the start of Python to the end (3.33 to 3.42 s in
+three runs).
+
 **With scalars** (GPU, single precision, walls, best of 3 runs). The scalars are
 updated inside the flow kernel: the advecting velocity stays in registers and
 there is one kernel launch per step instead of one per field. That gave

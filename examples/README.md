@@ -90,7 +90,7 @@ made for a GPU. "Check" is the number the script prints next to a reference.
 | Wall-clock limit | none yet ([guide](../docs/user-guide/running.md)) | | | |
 | **Setup check** (`lattiflow.check`) | none yet | | | |
 | **MPI** (C++ only) | [mpi_vortices.cpp](mpi_vortices.cpp) | C++ `Solver` | 8 s | exact solution: largest error 1.17·10⁻⁴, the same on 1, 2 and 4 processes |
-| **GPU** | every script with `--device gpu`; [wake2d.py](wake2d.py), [convection3d.py](convection3d.py), [make_3d_animation.py](make_3d_animation.py) make the animation of the front page | | GPU | |
+| **GPU** | every script with `--device gpu`; [wake2d.py](wake2d.py), [convection3d.py](convection3d.py), [make_3d_animation.py](make_3d_animation.py) make one animation of three flows | | GPU | |
 | **Adjoint and optimization** | | | | |
 | Steady adjoint, topology optimization | [adjoint_bend.py](adjoint_bend.py) | `Solver` | 20 s | adjoint gradient against a finite difference |
 | Shape adjoint, shape optimization at fixed area | [adjoint_shape.py](adjoint_shape.py) | `Solver` | 1 min | adjoint gradient against a finite difference; drag before and after |

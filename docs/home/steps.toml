@@ -1,0 +1,252 @@
+# The window of the home page: its tabs and their steps, in the order of the page.
+# How to add a step: README.md in this folder (branch development).
+#
+# title      name of the tab, or of the step
+# script     scripts/<script>.py is printed as it is. Its equation, clip and still picture
+#            have the same name: equations/<script>.svg, ../_static/home/<script>.mp4, .webp
+# equation   LaTeX source of the equation picture (equations.py); \teal, \amber and \blue mark a term
+# read       the equation in words, for screen readers
+# teal, amber, blue   parts of the script in the colour of their term; "a|b" looks for ab and colours b
+# new        colours that this step adds: their lines get a bar on the left
+# say        the sentence below the clip
+# page       the page behind the link "Example" after that sentence; of several the first one that
+#            the site has (the site of 0.3.2 has no pages for single examples)
+# instead_of optional: show this step only where the one named here is left out, because this
+#            version of LattiFlow has not all calls of its script (steps.py)
+# clip       for clip.py: what is shown, its range and colours, number of pictures; optional: time of the first
+#            one (start), quality of the video (29; a larger number makes a smaller file)
+
+[[tab]]
+title = "Convection"
+
+[[tab.step]]
+title = "Warm floor"
+script = "convection_floor"
+equation = '''
+\partial_t\mathbf u + \mathbf u\cdot\nabla\mathbf u &= -\nabla p + \teal{\nu\nabla^2\mathbf u} \\
+\partial_t T + \mathbf u\cdot\nabla T &= \teal{\kappa\nabla^2 T}'''
+read = "The velocity changes by pressure and viscosity, the temperature by conduction."
+teal = ["viscosity=nu", "sim.add_scalar(|kappa"]
+new = []
+say = "Temperature. The heat of the floor spreads by diffusion alone."
+page = ["examples/rayleigh_benard", "examples/index#scalars-and-buoyancy"]
+clip = { show = "scalar 0", range = [0, 0.75], colours = "heat", frames = 45 }
+
+[[tab.step]]
+title = "Add buoyancy"
+script = "convection_buoyancy"
+equation = '''
+\partial_t\mathbf u + \mathbf u\cdot\nabla\mathbf u &= -\nabla p + \teal{\nu\nabla^2\mathbf u} + \amber{T\,\mathbf e_y} \\
+\partial_t T + \mathbf u\cdot\nabla T &= \teal{\kappa\nabla^2 T}'''
+read = "The same equations with buoyancy: the temperature pushes the fluid upwards."
+teal = ["viscosity=nu", "sim.add_scalar(|kappa"]
+amber = ["buoyancy=(0, 1)"]
+new = ["amber"]
+say = "Temperature. Warm fluid rises in plumes."
+page = ["examples/rayleigh_benard", "examples/index#scalars-and-buoyancy"]
+clip = { show = "scalar 0", range = [0, 0.75], colours = "heat", frames = 100 }
+
+[[tab.step]]
+title = "Add wind"
+script = "convection_wind"
+equation = '''
+\partial_t\mathbf u + \mathbf u\cdot\nabla\mathbf u &= -\nabla p + \teal{\nu\nabla^2\mathbf u} + \amber{T\,\mathbf e_y} + \blue{\mathbf a} \\
+\partial_t T + \mathbf u\cdot\nabla T &= \teal{\kappa\nabla^2 T}'''
+read = "The same equations with one more term, a constant acceleration."
+teal = ["viscosity=nu", "sim.add_scalar(|kappa"]
+amber = ["buoyancy=(0, 1)"]
+blue = ["sim.set_body_force((0.03, 0))"]
+new = ["blue"]
+say = "Temperature. A force along the floor bends the plumes."
+page = ["examples/rayleigh_benard", "examples/index#scalars-and-buoyancy"]
+clip = { show = "scalar 0", range = [0, 0.75], colours = "heat", frames = 100 }
+
+[[tab]]
+title = "Heat and salt"
+
+[[tab.step]]
+title = "Warm salty water above cold fresh water"
+script = "salt_fingers"
+equation = '''
+\partial_t\mathbf u + \mathbf u\cdot\nabla\mathbf u &= -\nabla p + \teal{\nu\nabla^2\mathbf u} + \amber{T\,\mathbf e_y} \blue{{}- \tfrac1R\,S\,\mathbf e_y} \\
+\partial_t T + \mathbf u\cdot\nabla T &= \teal{\kappa\nabla^2 T} \\
+\partial_t S + \mathbf u\cdot\nabla S &= \blue{\tau\kappa\nabla^2 S}'''
+read = "Warm water is pushed upwards, salty water downwards. Heat and salt diffuse, salt much slower."
+teal = ["viscosity=nu", "sim.add_scalar(|kappa"]
+amber = ["buoyancy=(0, 1)"]
+blue = ["tau * kappa", "buoyancy=(0, -1 / R)"]
+new = ["blue"]
+say = "Salt. It diffuses 100 times slower than heat, so fingers form."
+page = ["examples/salt_fingers", "examples/index#scalars-and-buoyancy"]
+clip = { show = "scalar 1", range = [0, 1], colours = "salt", frames = 100 }
+
+[[tab]]
+title = "Shear layer"
+
+[[tab.step]]
+title = "Two streams"
+script = "shear_layer"
+equation = '''
+\partial_t\mathbf u + \mathbf u\cdot\nabla\mathbf u &= -\nabla p + \teal{\nu\nabla^2\mathbf u} \\
+\partial_t C + \mathbf u\cdot\nabla C &= \teal{\kappa\nabla^2 C}'''
+read = "The velocity changes by pressure and viscosity, the dye by diffusion."
+teal = ["viscosity=1 / Re", "sim.add_scalar(|1 / Re"]
+new = []
+say = "A dye. Two streams of opposite direction roll up into vortices, which merge in pairs."
+page = ["examples/kelvin_helmholtz", "examples/index#source-terms-and-sponge-layers"]
+clip = { show = "scalar 0", range = [-1, 1], colours = "heat", frames = 110 }
+
+[[tab.step]]
+title = "Light fluid on top"
+script = "shear_layer_light_top"
+equation = '''
+\partial_t\mathbf u + \mathbf u\cdot\nabla\mathbf u &= -\nabla p + \teal{\nu\nabla^2\mathbf u} + \amber{Ri\,C\,\mathbf e_y} \\
+\partial_t C + \mathbf u\cdot\nabla C &= \teal{\kappa\nabla^2 C}'''
+read = "The same equations with buoyancy of the dye."
+teal = ["viscosity=1 / Re", "sim.add_scalar(|1 / Re"]
+amber = ["buoyancy=(0, Ri))"]
+new = ["amber"]
+say = "A dye. The bright fluid is now the lighter one: gravity works against the vortices."
+page = ["examples/kelvin_helmholtz", "examples/index#source-terms-and-sponge-layers"]
+clip = { show = "scalar 0", range = [-1, 1], colours = "heat", frames = 110 }
+
+[[tab]]
+title = "Ocean surface"
+
+[[tab.step]]
+title = "Wind"
+script = "ocean_wind"
+equation = '''
+\partial_t\mathbf u + \mathbf u\cdot\nabla\mathbf u + \mathbf f\times\mathbf u &= -\nabla p + \nabla\cdot\teal{(\nu_t\nabla\mathbf u)} \\
+\text{stress at the surface} &= \amber{0.037\ \mathrm{Pa}\ \text{ from the wind}}'''
+read = "The velocity changes by rotation, pressure and eddy viscosity. The wind pulls at the surface."
+teal = ["viscosity=1e-4", "smagorinsky=0.1"]
+amber = ["stress=(0.037, 0))"]
+new = ["amber"]
+say = "Vertical velocity 3.5 m below the surface of an area of 256 m x 64 m. The eddy model is experimental."
+page = ["examples/langmuir_turbulence", "examples/index#source-terms-and-sponge-layers"]
+clip = { show = "vertical velocity 28.5", range = [-0.025, 0.025], colours = "sea", frames = 100, quality = 33 }
+
+[[tab.step]]
+title = "Add waves"
+script = "ocean_waves"
+equation = '''
+\partial_t\mathbf u + \mathbf u\cdot\nabla\mathbf u + \mathbf f\times\mathbf u &= -\nabla p + \nabla\cdot\teal{(\nu_t\nabla\mathbf u)} + \blue{(\nabla\times\mathbf u_s)\times\mathbf u} \\
+\text{stress at the surface} &= \amber{0.037\ \mathrm{Pa}\ \text{ from the wind}}'''
+read = "The same equations with the force of the waves, which depends on their drift."
+teal = ["viscosity=1e-4", "smagorinsky=0.1"]
+amber = ["stress=(0.037, 0))"]
+blue = ["def drift(z):", "return 0.068 * np.exp(0.21 * (z - 32)), 0", "sim.set_stokes_drift(drift)"]
+new = ["blue"]
+say = "Vertical velocity. The drift of the waves makes long rolls, roughly along the wind: Langmuir turbulence."
+page = ["examples/langmuir_turbulence", "examples/index#source-terms-and-sponge-layers"]
+clip = { show = "vertical velocity 28.5", range = [-0.025, 0.025], colours = "sea", frames = 100, quality = 33 }
+
+[[tab]]
+title = "Two fluids"
+
+[[tab.step]]
+title = "Heavy fluid above a light one"
+script = "two_fluids"
+equation = '''
+\rho\,(\partial_t\mathbf u + \mathbf u\cdot\nabla\mathbf u) &= -\nabla p + \nabla\cdot\teal{\mu(\nabla\mathbf u + \nabla\mathbf u^{\mathsf T})} + \amber{\rho\,\mathbf g} + \blue{\mathbf F_s} \\
+\partial_t\phi + \nabla\cdot(\phi\mathbf u) &= \blue{\nabla\cdot\Bigl[M\Bigl(\nabla\phi - \tfrac{4\phi(1-\phi)}{W}\,\mathbf n\Bigr)\Bigr]}'''
+read = "Density times acceleration equals pressure, viscosity, gravity and surface tension. A second equation keeps the interface sharp."
+teal = ["viscosity=1e-3"]
+amber = ["sim.set_gravity((0, -1))"]
+blue = ["sim.add_phase_field(density=(1, 3),", "surface_tension=2e-3)"]
+new = ["amber", "blue"]
+say = "The heavy fluid (teal) falls through the light one. Density ratio 3."
+page = ["examples/rayleigh_taylor"]
+clip = { show = "phase", range = [0, 1], colours = "fluids", frames = 120 }
+
+[[tab]]
+title = "Body in a stream"
+
+[[tab.step]]
+title = "Add a body"
+script = "body"
+equation = '''
+\partial_t\mathbf u + \mathbf u\cdot\nabla\mathbf u &= -\nabla p + \teal{\nu\nabla^2\mathbf u} \\
+\mathbf u &= \amber{\mathbf 0 \quad\text{on the body}}'''
+read = "The velocity changes by pressure and viscosity. It is zero on the body."
+teal = ["viscosity=1 / Re"]
+amber = ["sim.add_geometry(body)"]
+new = ["amber"]
+say = "Vorticity behind a solid body, Re = 150."
+page = ["examples/cylinder", "examples/index#bodies-and-forces"]
+clip = { show = "vorticity", range = [-4, 4], colours = "vorticity", frames = 100, start = 35 }
+
+[[tab.step]]
+title = "Turn it"
+script = "body_turning"
+equation = '''
+\partial_t\mathbf u + \mathbf u\cdot\nabla\mathbf u &= -\nabla p + \teal{\nu\nabla^2\mathbf u} \\
+\mathbf u &= \amber{\boldsymbol\Omega\times\mathbf r \quad\text{on the body}}'''
+read = "On the body the velocity is the one of its rotation."
+teal = ["viscosity=1 / Re"]
+amber = ["angular_velocity=1"]
+new = ["amber"]
+say = "Vorticity. The same body turns; it could also move freely on a spring."
+page = ["examples/oscillating_cylinder", "examples/index#bodies-and-forces"]
+clip = { show = "vorticity", range = [-4, 4], colours = "vorticity", frames = 100, start = 35 }
+
+[[tab.step]]
+title = "Your own motion"
+script = "body_moving"
+equation = '''
+\partial_t\mathbf u + \mathbf u\cdot\nabla\mathbf u &= -\nabla p + \teal{\nu\nabla^2\mathbf u} \\
+\mathbf u &= \amber{\mathbf V(t) + \boldsymbol\Omega(t)\times\mathbf r \quad\text{on the body}}'''
+read = "On the body the velocity is the one of its own motion, a function of time."
+teal = ["viscosity=1 / Re"]
+amber = ["heave = lambda t: (0, 0.8 * np.cos(0.9 * t))", "pitch = lambda t: 0.6 * np.cos(0.9 * t)",
+         "sim.add_geometry(body, |velocity=heave,", "angular_velocity=pitch)"]
+new = ["amber"]
+say = "Vorticity. Two functions of time move the body up and down and tilt it. Write your own."
+page = ["examples/oscillating_cylinder", "examples/index#bodies-and-forces"]
+clip = { show = "vorticity", range = [-4, 4], colours = "vorticity", frames = 100, start = 35 }
+
+[[tab.step]]
+title = "Make it porous"
+script = "body_porous"
+equation = '''
+\partial_t\mathbf u + \mathbf u\cdot\nabla\tfrac{\mathbf u}{\varepsilon} &= -\nabla(\varepsilon p) + \teal{\nu\nabla^2\mathbf u} \amber{{}- \tfrac{\varepsilon\nu}{K}\,\mathbf u - \tfrac{\varepsilon F}{\sqrt K}\,|\mathbf u|\,\mathbf u} \\
+\varepsilon &= \amber{0.7 \;\text{ in the body, } 1 \text{ outside}}'''
+read = "Inside the body a drag slows the fluid down. The porosity is 0.7 in the body and 1 outside."
+teal = ["viscosity=1 / Re"]
+amber = ["porosity=0.7", "permeability=3e-4"]
+new = ["amber"]
+say = "Vorticity. Some fluid now passes through the body, and the vortices form further behind it."
+page = ["examples/porous_channel"]
+clip = { show = "vorticity", range = [-4, 4], colours = "vorticity", frames = 100, start = 65 }
+
+[[tab.step]]
+title = "Refine around it"
+script = "body_refined"
+equation = '''
+\partial_t\mathbf u + \mathbf u\cdot\nabla\tfrac{\mathbf u}{\varepsilon} &= -\nabla(\varepsilon p) + \teal{\nu\nabla^2\mathbf u} \amber{{}- \tfrac{\varepsilon\nu}{K}\,\mathbf u - \tfrac{\varepsilon F}{\sqrt K}\,|\mathbf u|\,\mathbf u} \\
+\text{cell size} &= \blue{\Delta x,\;\; \tfrac12\Delta x,\;\; \tfrac14\Delta x \;\text{ near the body}}'''
+read = "The same equations. The cells are two and four times smaller near the body."
+teal = ["viscosity=1 / Re"]
+amber = ["porosity=0.7", "permeability=3e-4"]
+blue = ["refine=[((-1.5, -1.2), (9, 1.2), 1),", "((-0.9, -0.9), (1.5, 0.9), 2)])"]
+new = ["blue"]
+say = "Cells up to 4 times smaller near the body, in boxes set before the run. Thin lines: blocks of 16 x 16 cells."
+page = ["examples/cylinder_refined_si"]
+clip = { show = "vorticity", range = [-4, 4], colours = "vorticity", frames = 100, start = 65, blocks = true }
+
+[[tab.step]]
+title = "Refine around it"
+script = "body_refined_solid"
+equation = '''
+\partial_t\mathbf u + \mathbf u\cdot\nabla\mathbf u &= -\nabla p + \teal{\nu\nabla^2\mathbf u}, \qquad \mathbf u = \amber{\mathbf 0 \;\text{ on the body}} \\
+\text{cell size} &= \blue{\Delta x,\;\; \tfrac12\Delta x,\;\; \tfrac14\Delta x \;\text{ near the body}}'''
+read = "The same equations. The cells are two and four times smaller near the body."
+teal = ["viscosity=1 / Re"]
+amber = ["sim.add_geometry(body)"]
+blue = ["refine=[((-1.5, -1.2), (9, 1.2), 1),", "((-0.9, -0.9), (1.5, 0.9), 2)])"]
+new = ["blue"]
+say = "Cells up to 4 times smaller near the body, in boxes set before the run. Thin lines: blocks of 16 x 16 cells."
+page = ["examples/cylinder_refined_si", "examples/index#refined-grids"]
+instead_of = "body_refined"
+clip = { show = "vorticity", range = [-4, 4], colours = "vorticity", frames = 100, start = 35, blocks = true }

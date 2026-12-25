@@ -19,7 +19,7 @@ print(lf.check(sim))           # what the preflight check finds
 
 The numbers marked "measured for this page" are from short runs on a CPU with a
 cylinder in a channel 5 diameters high and 20 long, the set-up of the first
-simulation on the [home page](../index.md#a-first-simulation). $D$ is the
+simulation in the [quick start](../getting-started/quickstart.md#a-first-simulation-in-python). $D$ is the
 diameter, $U$ the inflow speed.
 
 ## 1. Relaxation time close to one half

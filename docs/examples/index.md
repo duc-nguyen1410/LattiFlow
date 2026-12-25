@@ -668,7 +668,7 @@ More scripts for exact coherent structures, made for a GPU:
 :img-top: ../lattiflow3d.gif
 :img-alt: Cylinder wake in 2D, Rayleigh–Bénard convection and salt fingers in 3D
 
-The animation of the front page. After `bash scripts/build.sh release`; the
+Three flows in one animation. After `bash scripts/build.sh release`; the
 3D panels are rendered with VTK, the animation needs ffmpeg
 (`conda install -c conda-forge ffmpeg`).
 
