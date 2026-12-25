@@ -41,10 +41,11 @@ struct EddyCell {
                                            Real uz, Real fx, Real fy, Real fz, Real inv_eps,
                                            const Store& store) const {
     Real eq[S::Q], F[S::Q];
+    const Real part = model.second * inv_eps;  // as CollisionModel::collide()
     LATTIFLOW_UNROLL
     for (int i = 0; i < S::Q; ++i) {
       eq[i] = feq<S>(i, rho, ux, uy, uz, inv_eps);
-      F[i] = Force ? guo_force<S>(i, ux, uy, uz, fx, fy, fz, inv_eps) : Real(0);
+      F[i] = Force ? guo_force<S>(i, ux, uy, uz, fx, fy, fz, part) : Real(0);
     }
     const Real x = smagorinsky_stress<S>(f, eq, F, rho, model.cs2), tau0 = Real(1) / omega;
     const Real sum = tau0 + Kokkos::sqrt(tau0 * tau0 + x);  // 2 tau
@@ -57,6 +58,7 @@ struct EddyCell {
 template <class Real>
 struct EddyModel : CollisionModel<Real> {
   Real per_nu[kMaxScalars] = {};  // 1 / (c_s^2 Pr_t) of scalar s, 0: no eddy diffusivity
+  int width = 0;                  // refined grids: cells of a block along an axis, with its halo
 };
 
 template <class M>
@@ -108,19 +110,53 @@ struct EddyScalars : Set {
 };
 
 // ---- finite-volume scalars (weno_scalar.hpp) --------------------------------------------------
-// Diffusivity times the time of a stage at the lower (side 0) and the upper (side 1) face of a cell
-// along axis a: the same at every face, or FvFaceD.
+// Diffusivity times the time of a stage, for the fluxes of a cell: one number, or with an eddy
+// diffusivity an FvCellD. Along an axis: at the lower (side 0) and the upper (side 1) face of the cell,
+// and in the last cell before the wall on that side, which has the slope of a given flux.
 template <class Real>
-struct FvFaceD {
-  Real v[3][2] = {};
+struct FvAxisD {
+  Real face[2] = {}, wall[2] = {};
 };
 template <class Real>
-KOKKOS_FORCEINLINE_FUNCTION Real fv_face_d(Real D, int /*a*/, int /*side*/) {
+struct FvCellD {
+  FvAxisD<Real> axis[3];
+};
+template <class Real>
+KOKKOS_FORCEINLINE_FUNCTION Real fv_axis_d(Real D, int /*a*/) {
   return D;
 }
 template <class Real>
-KOKKOS_FORCEINLINE_FUNCTION Real fv_face_d(const FvFaceD<Real>& D, int a, int side) {
-  return D.v[a][side];
+KOKKOS_FORCEINLINE_FUNCTION const FvAxisD<Real>& fv_axis_d(const FvCellD<Real>& D, int a) {
+  return D.axis[a];
+}
+template <class Real>
+KOKKOS_FORCEINLINE_FUNCTION Real fv_face_d(Real D, int /*side*/) {
+  return D;
+}
+template <class Real>
+KOKKOS_FORCEINLINE_FUNCTION Real fv_face_d(const FvAxisD<Real>& D, int side) {
+  return D.face[side];
+}
+template <class Real>
+KOKKOS_FORCEINLINE_FUNCTION Real fv_wall_d(Real D, int /*side*/) {
+  return D;
+}
+template <class Real>
+KOKKOS_FORCEINLINE_FUNCTION Real fv_wall_d(const FvAxisD<Real>& D, int side) {
+  return D.wall[side];
+}
+// The same from D dt of the scalar and the share of the eddy viscosities: nu(k) in the cell k cells
+// away along the axis. lo, hi: cells to the walls (FvAxis), R: reach of the face values. A face takes the
+// mean of its two cells, a face at a wall the value of the cell.
+template <int R, class Real, class Nu>
+KOKKOS_FORCEINLINE_FUNCTION FvAxisD<Real> fv_eddy_axis(Real D, Real share, int lo, int hi, const Nu& nu) {
+  FvAxisD<Real> d;
+  for (int side = 0; side < 2; ++side) {
+    const int o = 2 * side - 1, to_wall = side ? hi : lo;
+    d.face[side] = D + share * Real(0.5) * (nu(0) + nu(to_wall == 1 ? 0 : o));
+    if (to_wall <= R) d.wall[side] = D + share * nu(o * (to_wall - 1));
+  }
+  return d;
 }
 
 // The eddy diffusivity of a stage, without and with one.

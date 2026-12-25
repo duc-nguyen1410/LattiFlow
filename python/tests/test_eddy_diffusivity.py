@@ -125,43 +125,51 @@ def test_scalar_with_the_diffusivity_of_the_flow_follows_the_velocity(dim, schem
 
 
 @every_device
-@pytest.mark.parametrize("dim, scheme", [(2, "lattice"), (2, "fv"), (2, "weno5"), (3, "lattice"), (3, "fv")])
-def test_flux_through_two_levels(dim, scheme, device):
-    """Uniform shear between walls, the upper half refined: nu_t = (Cs dx)^2 |S| falls to a quarter at the level
-    edge. The flux of the scalar is the same on both sides, so its gradient jumps."""
-    n, nu, D, prandtl, nu_t = 32, 0.02, 0.004, 0.5, 0.008
-    shape, H, shear = (16, n, 16)[:dim], n - 2, 1e-3
-    s = _solver(shape, ((0, n // 2, 0)[:dim], shape), tau=0.5 + 3 * nu, smagorinsky=np.sqrt(nu_t / shear),
-                device=device)
+@pytest.mark.parametrize("grid, dim, scheme, walls", [
+    ("refined", 2, "lattice", "value"), ("refined", 2, "fv", "value"), ("refined", 2, "weno5", "value"),
+    ("refined", 3, "lattice", "value"), ("refined", 3, "fv", "value"),
+    ("refined", 2, "lattice", "given"), ("refined", 2, "fv", "given"), ("refined", 2, "weno5", "given"),
+    ("regular", 2, "lattice", "given"), ("regular", 2, "fv", "given"), ("regular", 2, "weno5", "given"),
+    ("regular", 3, "fv", "given")])
+def test_steady_flux(grid, dim, scheme, walls, device):
+    """A flux through uniform shear between two walls. value: they hold the scalar at 0 and 1; given: the flux itself at
+    the lower one and exchange with the surroundings at the upper one. refined: in the upper half nu_t = (Cs dx)^2 |S|
+    is a quarter, the flux is the same on both sides of the level edge, so the gradient of the scalar jumps."""
+    n, nu, D, prandtl, nu_t, h = 32, 0.02, 0.004, 0.5, 0.008, 0.01
+    shape, H, shear, upper = (16, n, 16)[:dim], n - 2, 1e-3, 0.25 if grid == "refined" else 1.0
+    s = _solver(shape, ((0, n // 2, 0)[:dim], shape) if grid == "refined" else None, tau=0.5 + 3 * nu,
+                smagorinsky=np.sqrt(nu_t / shear), device=device)
     _channel(s, shear * H / 2)
     i = s.add_scalar(D, scheme=scheme, turbulent_prandtl=prandtl)
-    s.set_fields(1.0, lambda x, y, *z: np.stack([shear * (y - 1 - H / 2)] + [0 * x] * (dim - 1)))
+    s.set_fields(1.0, _on(s, lambda x, y, *z: np.stack([shear * (y - 1 - H / 2)] + [0 * x] * (dim - 1))))
     s.run(300)
-    diffusivity = np.array([D + nu_t / prandtl, D + nu_t / 4 / prandtl])        # below and above the edge
+    diffusivity = np.array([D + nu_t / prandtl, D + upper * nu_t / prandtl])        # of the two halves
     flux = 1 / (H / 2 / diffusivity).sum()
 
     def steady(x, y, *z):
         return np.where(y < n / 2, flux * (y - 1) / diffusivity[0], 1 - flux * (n - 1 - y) / diffusivity[1])
 
-    for wall, sign in ((1, -1), (2, 1)):
-        s.update_boundary(wall, "wall", velocity=(sign * shear * H / 2, 0.0, 0.0)[:dim], scalar=0.5 + 0.5 * sign)
-    s.set_scalar(steady, i)
+    rules = [dict(scalar=0.0), dict(scalar=1.0)] if walls == "value" else [
+        dict(scalar=-flux, scalar_bc="flux"), dict(scalar=1 + flux / h, scalar_bc="robin", scalar_transfer=h)]
+    for wall, sign, rule in zip((1, 2), (-1, 1), rules):
+        s.update_boundary(wall, "wall", velocity=(sign * shear * H / 2, 0.0, 0.0)[:dim], **rule)
+    s.set_scalar(_on(s, steady), i)
     s.run(3000 if dim == 2 else 300)
-    c = s.scalar(i, level=0)
+    c = s.scalar(i, level=0) if grid == "refined" else s.scalar(i)
     x = _centres(s, c)
     error = np.abs(c - steady(*x))[:, 1:-1].max()
     print(f"largest error {error:.2e}")
     # finite volumes: the face between the levels has the diffusivity of the coarse cell, an error of first order
-    assert error < (1e-4 if scheme == "lattice" else 0.01)
+    assert error < (1e-4 if scheme == "lattice" or grid == "regular" else 0.01)
 
 
-def _mixed(grid, dim, scheme, device, prandtl, expansion=1.0, short=False):
+def _mixed(grid, dim, scheme, device, prandtl, expansion=1.0, short=False, forcing="guo"):
     """Flow past a block between a cold and a hot wall, with a body force, buoyancy, a source, a sponge layer
     and a rotation where it is allowed; two scalars, the second one with the given scheme.
     short: every window of a finite-volume scalar has one step, by its diffusivity and by calls of run(1)."""
     shape = (48, 32) if dim == 2 else (32, 16, 16)
     box = None if grid == "regular" else (((16, 0), (32, 32)) if dim == 2 else ((16, 0, 0), (32, 16, 16)))
-    s = _solver(shape, box, tau=0.51, collision="trt", smagorinsky=0.2, device=device)
+    s = _solver(shape, box, tau=0.51, collision="trt", smagorinsky=0.2, forcing=forcing, device=device)
     cold, hot = s.add_boundary("wall", scalar=[0.0, 0.0]), s.add_boundary("wall", scalar=[1.0, 1.0])
     ids = np.zeros(shape, np.uint8)
     ids[:, 0], ids[:, -1], ids[20:25, 5:9] = cold, hot, cold
@@ -181,13 +189,14 @@ def _mixed(grid, dim, scheme, device, prandtl, expansion=1.0, short=False):
 
 @every_device
 @every_scheme
-@pytest.mark.parametrize("grid, dim", [("regular", 2), ("regular", 3), ("refined", 2), ("refined", 3)])
-def test_kernels_with_and_without_eddy_diffusivity_agree(grid, dim, scheme, device):
+@pytest.mark.parametrize("grid, dim, forcing", [("regular", 2, "guo"), ("regular", 2, "first_order"), ("regular", 3, "guo"),
+                                                ("refined", 2, "guo"), ("refined", 3, "guo")])
+def test_kernels_with_and_without_eddy_diffusivity_agree(grid, dim, forcing, scheme, device):
     # On a refined grid an eddy diffusivity shortens the windows of a finite-volume scalar, so make them short in both.
-    plain, none = (_mixed(grid, dim, scheme, device, p, short=grid == "refined") for p in (None, 1e30))
+    plain, none = (_mixed(grid, dim, scheme, device, p, short=grid == "refined", forcing=forcing) for p in (None, 1e30))
     assert max(np.abs(a - b).max() for a, b in zip(plain, none)) < 1e-12
     # scalars without buoyancy leave the flow as it is
-    plain, eddies = (_mixed(grid, dim, scheme, device, p, expansion=0.0) for p in (None, 0.5))
+    plain, eddies = (_mixed(grid, dim, scheme, device, p, expansion=0.0, forcing=forcing) for p in (None, 0.5))
     assert np.abs(plain[0] - eddies[0]).max() < 1e-13
     assert min(np.abs(a - b).max() for a, b in zip(plain[1:], eddies[1:])) > 1e-3
 
@@ -215,6 +224,31 @@ def test_constant_and_bounds_in_vortices(grid, scheme, device):
     assert np.abs(s.scalar(flat) - 0.7).max() < 1e-12
     if grid == "regular":                                                   # on two levels: next test
         assert abs(s.total_scalar(front) / total - 1) < 1e-11
+
+
+@every_device
+@pytest.mark.parametrize("dim, scheme", [(2, "fv"), (2, "weno5"), (3, "weno5")])
+def test_total_changes_by_the_flux_of_the_walls(dim, scheme, device):
+    """An unsteady flow in a box with a block, a flux at every wall: the values at the faces near a wall follow the slope
+    q / (D + nu_t / Pr_t) there, and it is the same for the two cells of a face."""
+    shape, fluxes = (24, 20, 12)[:dim], (4e-3, -2e-3, 3e-3)
+    s = _solver(shape, None, tau=0.51, smagorinsky=1.0, device=device)
+    ids = np.zeros(shape, np.uint8)
+    walls = [s.add_boundary("wall", scalar=q, scalar_bc="flux") for q in fluxes]
+    ids[0], ids[-1], ids[:, 0], ids[:, -1], ids[12:16, 6:12] = walls[0], walls[0], walls[1], walls[1], walls[2]
+    s.geometry = ids
+    i = s.add_scalar(1e-3, scheme=scheme, turbulent_prandtl=0.1)
+    noise = np.random.default_rng(4).random((dim + 1, *shape))
+    s.set_fields(1.0, 0.1 * (noise[1:] - 0.5))
+    s.set_scalar(noise[0], i)
+    before, steps, given = s.total_scalar(i), 100, 0
+    for a in range(dim):                                     # faces between the fluid and each wall
+        for o in (-1, 1):
+            beyond = np.roll(ids, -o, a)
+            given += steps * sum(q * ((ids == 0) & (beyond == w)).sum() for q, w in zip(fluxes, walls))
+    s.run(steps)
+    assert abs(given) > 0.01 * before
+    assert abs(s.total_scalar(i) - before - given) < 1e-12 * before
 
 
 @every_device
@@ -262,11 +296,13 @@ def test_run_from_a_state_is_the_same_run(grid, scheme, device):
 @every_device
 @every_scheme
 def test_checkpoint_on_two_levels(scheme, device, tmp_path):
-    """The run from a checkpoint is the one that wrote it, bit for bit. (nu_t is not in the file.)"""
+    """The run from a checkpoint is the one that wrote it, bit for bit. (nu_t is not in the file; the slope at a
+    wall with a given flux depends on it.)"""
     n = 32
 
     def solver():
         s = _solver((n, n), ((0, 0), (16, 32)), tau=0.51, smagorinsky=0.3, device=device)
+        _channel(s, 0.02, scalar=1e-3, scalar_bc="flux")
         s.add_scalar(0.002, scheme=scheme, expansion=1.0, turbulent_prandtl=0.05)
         s.gravity = (0.0, -1e-4)
         s.build()

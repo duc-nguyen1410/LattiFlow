@@ -289,7 +289,6 @@ struct HaloFill {
   Real tau_l = 1, tau_lc = 1, tau_lf = 1;  // molecular tau of this, the coarser, the finer level
   Real lam_c = 0, lam_f = 0;  // Lambda of the coarser, the finer level (this level: model.lambda)
   Src src = {};                            // this level's sponge and scalar sources
-  int width = 0;  // cells of a block along an axis, with its halo (set with EddyModel)
 
   KOKKOS_FORCEINLINE_FUNCTION int nm() const { return K + nsc * KS; }
 
@@ -440,9 +439,9 @@ struct HaloFill {
       for (int a = 0; a < S::dim; ++a) jn[a] = m[K + s * KS + 1 + a] - c * ru[a];
       Real om = omega_s[s], sc = scale[s];
       if constexpr (kIsEddy<Model>) {
-        int at[3] = {dst_cell % width, (dst_cell / width) % width, dst_cell / (width * width)};
+        const int n = model.width, at[3] = {dst_cell % n, (dst_cell / n) % n, dst_cell / (n * n)};
         for (int a = 0; a < S::dim; ++a)
-          if (at[a] == 0 || at[a] == width - 1) {
+          if (at[a] == 0 || at[a] == n - 1) {
             c += add_eddy(s, nu, r, jn[a], Real(at[a] == 0 ? -1 : 1), om, sc);
             break;
           }

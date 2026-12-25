@@ -6,7 +6,8 @@
 //  2. Conservation: total of C to round-off, periodic and with zero-flux walls
 //     (2D and 3D, double and single precision).
 //  3. A uniform C stays uniform (uniform flow; channel flow between walls).
-//  4. Fixed-value walls: steady conduction, linear profile.
+//  4. Steady conduction from a wall with a fixed value, a fixed flux or a Robin
+//     condition to one with a fixed value: linear profile.
 //  5. Case A of runs/weno (blob with a sharp edge, uniform flow (1, 0.5),
 //     kappa = 1/70000, t = 2, N = 128): L2 error within 10% of the prototype's
 //     0.0150, no value outside [0, 1] beyond 1e-6.
@@ -18,8 +19,9 @@
 //     and in their corners; at a velocity inlet the rest is the mass that comes in.
 //  9. The state between two runs (fv_state, fv_last_window) restarts a run bit for
 //     bit, and with a fixed window (set_fv_window) a run of whole windows can be split.
-// 10. Limited face values: one stage of a cell beside a wall with a fixed value, in a stream that
-//     leaves the wall, stays within the bounds of the values around it.
+// 10. Limited face values: one stage of a cell beside a wall with a fixed value or a Robin condition,
+//     in a stream that leaves the wall, stays within the bounds of the values around it; beside
+//     one with a given flux it can leave them to the side of the flux only.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -205,25 +207,37 @@ void stays_uniform(Device d) {
 }
 
 // ---------------------------------------------------------------------------
-// 4. Steady conduction between walls at C = 1 (y = 0) and C = 0 (top)
+// 4. Steady conduction from C = 1 (y = 0) to C = 0 (top): the flux is q = D / H, and a
+//    Robin wall with the coefficient h needs C_inf = 1 + q / h
 // ---------------------------------------------------------------------------
 void conduction(Device d) {
   constexpr int H = 16;
-  auto s = make(Lattice::D2Q9, Precision::Double, d, 4, H + 2, 1);
-  Boundary hot, cold;
-  hot.scalar_bc[0] = cold.scalar_bc[0] = ScalarBC::Value;
-  hot.scalar_value[0] = 1.0;
-  cold.scalar_value[0] = 0.0;
-  walls(*s, 1, hot, cold);
-  s->add_scalar(0.05, ScalarScheme::Weno5);
-  s->run(40000);
-  const std::vector<double> c = s->scalar();
-  double err = 0;
-  for (int x = 0; x < 4; ++x)
-    for (int y = 1; y <= H; ++y)
-      err = std::max(err, std::abs(c[std::size_t(x) * (H + 2) + y] - (1.0 - (y - 0.5) / H)));
-  check(err < 1e-10, "conduction between value walls: max error of the linear profile %.2e < 1e-10",
-        err);
+  constexpr double D = 0.05, q = D / H, h = 0.1;
+  struct Hot {
+    ScalarBC rule;
+    double value;
+    const char* name;
+  };
+  for (const Hot& w : {Hot{ScalarBC::Value, 1.0, "a fixed value"}, Hot{ScalarBC::Flux, q, "a fixed flux"},
+                       Hot{ScalarBC::Robin, 1.0 + q / h, "a Robin condition"}}) {
+    auto s = make(Lattice::D2Q9, Precision::Double, d, 4, H + 2, 1);
+    Boundary hot, cold;
+    hot.scalar_bc[0] = w.rule;
+    hot.scalar_value[0] = w.value;
+    hot.scalar_transfer[0] = h;
+    cold.scalar_bc[0] = ScalarBC::Value;
+    walls(*s, 1, hot, cold);
+    s->add_scalar(D, ScalarScheme::Weno5);
+    s->run(60000);
+    const std::vector<double> c = s->scalar();
+    double err = 0;
+    for (int x = 0; x < 4; ++x)
+      for (int y = 1; y <= H; ++y)
+        err = std::max(err, std::abs(c[std::size_t(x) * (H + 2) + y] - (1.0 - (y - 0.5) / H)));
+    char what[160];
+    std::snprintf(what, sizeof what, "conduction from %s: max error of the linear profile %%.2e < 1e-10", w.name);
+    check(err < 1e-10, what, err);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -325,14 +339,6 @@ void unsupported(Device d) {
     s->add_scalar(1e-3, ScalarScheme::Weno5);
     check(raises([&] { s->populations(0); }), "populations of a weno5 scalar raise (%g)", 1);
     check(raises([&] { s->save_checkpoint("weno_test.lfc"); }), "checkpoint raises (%g)", 1);
-  }
-  {
-    auto s = make(Lattice::D2Q9, Precision::Double, d, 16, 16, 1);
-    Boundary f;
-    f.scalar_bc[0] = ScalarBC::Flux;
-    walls(*s, 1, f, Boundary{});
-    s->add_scalar(1e-3, ScalarScheme::Weno5);
-    check(raises([&] { s->run(1); }), "a flux boundary raises at run (%g)", 1);
   }
 }
 
@@ -518,12 +524,15 @@ void links(Lattice l, Device d, Setting setting) {
   if (setting == Setting::Channel) check(open < 1e-14, "the rest at the inlet - rho_w u_w: %.1e", open);
 }
 
-// ---- 10. one stage beside a wall with a fixed value -----------------------
+// ---- 10. one stage beside a wall -------------------------------------------
 // Random values in [0, 1]; the cell loses as much as the window rules allow at most:
 // (1 + kFvSlope) (mass that leaves it) + 4 D = 1.
-void stage_at_a_wall() {
+void stage_at_a_wall(ScalarBC rule, bool in = true) {
   using namespace lattiflow::detail;
-  std::printf("one stage of limited face values beside a wall with a fixed value\n");
+  const bool flux = rule == ScalarBC::Flux;
+  std::printf("one stage of limited face values beside a wall with a %s\n",
+              flux ? (in ? "flux into the fluid" : "flux out of the fluid")
+                   : (rule == ScalarBC::Robin ? "Robin condition" : "fixed value"));
   std::mt19937 gen(1);
   std::uniform_real_distribution<double> random(0.0, 1.0);
   for (auto scheme : {ScalarScheme::Muscl, ScalarScheme::MusclMinmod, ScalarScheme::Upwind1}) {
@@ -534,14 +543,18 @@ void stage_at_a_wall() {
       const double part = random(gen), out = part / (1.0 + kFvSlope), D = (1.0 - part) / 4.0;
       const bool below = k % 2;  // the side of the wall
       (below ? x.lo : x.hi) = 1;
-      (below ? x.wlo : x.whi).value = true;
-      (below ? x.wlo : x.whi).c = std::round(random(gen));
+      FvWall<double>& w = below ? x.wlo : x.whi;
+      w.value = rule == ScalarBC::Value;
+      w.given = w.slope = !w.value;
+      w.c = std::round(random(gen));
+      if (rule == ScalarBC::Robin) w.h = std::pow(10.0, 8.0 * random(gen) - 4.0);
+      if (flux) w.q = in ? random(gen) : -random(gen);
       (below ? x.jhi : x.jlo) = below ? out : -out;
       const double c = x.v[MusclFaces::reach];
       double lower, upper;
-      fv_cell_fluxes(MusclFaces{scheme}, x, D, D, lower, upper);
+      fv_cell_fluxes(MusclFaces{scheme}, x, D, lower, upper);
       const double next = (c - (upper - lower)) / (1.0 - out);
-      worst = std::max({worst, -next, next - 1.0});
+      worst = std::max({worst, flux && !in ? 0.0 : -next, flux && in ? 0.0 : next - 1.0});
     }
     check(worst < 1e-12, (fv_name(scheme) + ": outside [0, 1] by %.1e").c_str(), worst);
   }
@@ -554,7 +567,8 @@ int main(int argc, char** argv) {
   std::vector<Device> devices{Device::CPU};
   if (lattiflow::gpu_available()) devices.push_back(Device::GPU);
 
-  stage_at_a_wall();
+  for (ScalarBC rule : {ScalarBC::Value, ScalarBC::Robin, ScalarBC::Flux}) stage_at_a_wall(rule);
+  stage_at_a_wall(ScalarBC::Flux, false);
   for (auto d : devices) {
     std::printf("== %s ==\n", lattiflow::to_string(d).c_str());
     order(d);

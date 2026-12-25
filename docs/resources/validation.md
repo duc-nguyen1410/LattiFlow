@@ -34,6 +34,8 @@ ParaView uses) and compare it value by value with the solver's arrays.
 | Scalar: conduction between a hot and a cold wall | exact linear profile | 3·10⁻⁹ |
 | Scalar: channel filled from the inlet | C = 1 everywhere | 1.4·10⁻³ (1.4·10⁻² in the outlet layer) |
 | Scalar: insulated walls + shear flow | conservation | drift 5·10⁻¹³, no negative values |
+| Finite-volume scalars: walls with a given flux or a Robin condition, uniform and refined grid (`python/tests/test_fv_walls.py`) | linear profiles in any flow; decaying profiles; total against the flux | 5·10⁻¹⁵; second order; 5·10⁻¹⁴ |
+| Finite-volume scalars: laminar channel, the same flux at both walls, 8 / 16 cells (same file) | Nu = 140/17 = 8.2353 | 8.2287 / 8.2337 |
 | Heated square cavity, Pr = 0.71, Ra = 10³ / 10⁴ / 10⁵ (32² / 64² / 64²) | Nu = 1.118 / 2.243 / 4.519 (de Vahl Davis 1983) | −0.09 % / −0.01 % / −0.31 % (−0.05 % at 128²); single precision the same |
 | Rayleigh–Bénard onset, rigid walls, H = 48 | Ra_c = 1707.76 (linear theory) | 1711.9 (+0.24 %) |
 | Salt-finger onset: T + S, Lewis number 4, density ratio 2, H = 32 | Ra_S − Ra_T = 1707.76 → Ra_S,c = 3415.5 | 3436.3 (+0.6 %); stable with equal diffusivities |

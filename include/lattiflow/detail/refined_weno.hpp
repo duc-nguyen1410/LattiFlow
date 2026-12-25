@@ -104,7 +104,7 @@ class RefinedWeno {
     FView now, old;       // at the end and at the start of the last step (have_last)
     MeanView mean, last;  // means of the finer level in the halo cells, at the start of the
     bool have_last = false;  // present and of the last step
-    double D = 0;            // diffusivity and sources of the last step
+    double D = 0;            // diffusivity on this level, and sources of the last step
     Source src;
     int open = 0;  // > 0: left to finish(), in so many parts; 1: only its second stage
     double near = 0.25, give = kFvSlope;  // limits for the finer level in the last step (FvBoundCoarse)
@@ -131,6 +131,7 @@ class RefinedWeno {
     FView c1, c2;                      // RK stages (cell, 0, block)
     FView nut;                         // eddy viscosity (units of the level) added up over the steps
                                        // of the window, (cell, 0, block); or empty
+    int eddy_steps() const { return done > 0 ? done : m; }  // that are in nut
     double nut_max = 0;                // largest value of nut at a face
     double eddy = 0;                   // largest eddy viscosity of a face, mean over a window, since
                                        // the windows were chosen; infinity: not known
@@ -345,10 +346,13 @@ class RefinedWeno {
   // (1 - w) old + w now, the finer one as mean + theta (mean - last). s: the scalar.
   void fill(int L, const FView& v, Field& f, const Field* coarse, double w, double theta, int s,
             const TableView& table);
-  // Halo cells of the present values of scalar s on every level.
-  void refresh(int s, const TableView& table) {
+  // Halo cells of the present values of scalar s on every level. D: diffusivity on level 0. nu_t of an
+  // earlier run is not taken: it is no part of the state.
+  void refresh(int s, double D, const TableView& table) {
     for (int L = 0; L < int(levels.size()); ++L) {
+      start_eddy(L);
       Field& f = levels[L].sc[s];
+      f.D = std::ldexp(D, L);
       if (L + 1 < int(levels.size())) means(L, f, levels[L + 1].sc[s].now);
       fill(L, f.now, f, L > 0 ? &levels[L - 1].sc[s] : nullptr, 1.0, 0.0, s, table);
     }

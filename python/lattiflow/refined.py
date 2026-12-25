@@ -1066,9 +1066,9 @@ class RefinedSolver:
         constant to round-off across the level edges, and with ``"fv"`` the
         scalar keeps its bounds there too.
         They need a diffusivity of at most ``1 / (4 dim 2**L)``,
-        L the finest level. Walls, resting bodies, inlets with a fixed value,
-        outlets and sponge layers work; :meth:`run` refuses immersed (IBM)
-        bodies, porous zones and Flux / Robin scalar boundaries.
+        L the finest level. Every ``scalar_bc`` of :meth:`add_boundary`,
+        resting bodies and sponge layers work; :meth:`run` refuses immersed
+        (IBM) bodies and porous zones.
 
         ``turbulent_prandtl``: an eddy diffusivity ``nu_t / turbulent_prandtl``
         on top of ``diffusivity``, with ``smagorinsky`` > 0 (see
