@@ -12,6 +12,7 @@
 //   p* = sum_i g_i,  u = sum_i c_i g_i + F / (2 rho_m),  p = p* rho c_s^2
 //   F = mu_phi grad phi + rho_m g + F_body - p* c_s^2 grad rho + nu (grad u + grad u^T) . grad rho
 //   mu_phi = 4 beta phi (phi - 1)(phi - 1/2) - kappa lap phi,  beta = 12 sigma / W,  kappa = 3 sigma W / 2
+//   (both divided by the part of sigma that an interface of W cells carries, see set_interface())
 //   rho = rho_L + phi (rho_H - rho_L),  mu = mu_L + phi (mu_H - mu_L) (mu = rho nu), nu = mu / rho,  1/omega = nu / c_s^2 + 1/2
 //   rho_m = rho(phi + lap phi / 4), the mean density of the cell and its neighbours
 // Gamma_i(u) = w_i [1 + 3 c_i.u + 4.5 (c_i.u)^2 - 1.5 u.u] (c_s^2 = 1/3). The
@@ -40,11 +41,22 @@ template <class Real>
 struct PhaseParams {
   Real rho_l = 1, rho_h = 1;  // densities of the light (phi = 0) / heavy (phi = 1) fluid
   Real nu_l = 0, nu_h = 0;    // kinematic viscosities
-  Real beta = 0, kappa = 0;   // free-energy coefficients 12 sigma / W, 3 sigma W / 2
+  Real beta = 0, kappa = 0;   // free-energy coefficients, set_interface()
   Real four_over_w = 1;       // 4 / W
   Real omega_phi = 1;         // 1 / (M / c_s^2 + 1/2)
   Real g[3] = {0, 0, 0};      // gravity: the force rho g
   Real f[3] = {0, 0, 0};      // uniform body force per volume
+
+  // An interface of width W with the surface tension sigma. With beta = 12 sigma / W and
+  // kappa = 3 sigma W / 2 an interface of W cells carries only the part
+  // kappa sum_x (d phi/dx)^2 / sigma of it, 0.928 at W = 4 (docs/multiphase-guide.md, section 6.2).
+  // Both are divided by that part; the formula is within 0.2 % of the sum for W >= 3.5.
+  void set_interface(double sigma, double W) {
+    sigma /= 1.0 - 4.0 / (3.0 * W * W) + 3.0 / (W * W * W * W);
+    beta = Real(12.0 * sigma / W);
+    kappa = Real(1.5 * sigma * W);
+    four_over_w = Real(4.0 / W);
+  }
 };
 
 // Fluid properties at phi: density and dynamic viscosity mu = rho nu linear

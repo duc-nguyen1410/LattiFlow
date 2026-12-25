@@ -23,7 +23,7 @@ def test_laplace_and_mass(ratio):
     assert abs(phi.sum() / phi0.sum() - 1) < 1e-10
     r = np.hypot(*(np.indices((n, n)) + 0.5 - n / 2))
     dp = p[r < R - 8].mean() - p[r > R + 8].mean()
-    assert abs(dp * R / sigma - 1) < 0.1
+    assert abs(dp * R / sigma - 1) < 0.02  # -7 and -6 % with beta = 12 sigma / W as it is
     u = np.hypot(*s.velocity())
     assert u.max() < 1e-4  # spurious currents
 
