@@ -311,6 +311,7 @@ Times measured for this example.
 | Command | Hardware | Grid | Steps | Wall time |
 |---|---|---|---|---|
 | `python examples/rising_bubble.py` | 8 CPU threads of a workstation that ran other jobs | 128 × 256 | 13 440 | 22 s |
+| the same | 8 cores of an AMD EPYC 7H12, alone on the machine | 128 × 256 | 13 440 | 16 s |
 | `--cells 32 --device gpu` | the workstation GPU, shared with other jobs | 64 × 128 | 6720 | 3 s |
 | `--cells 64 --device gpu` | the same | 128 × 256 | 13 440 | 11 s (case 1), 8 s (case 2) |
 | `--cells 128 --device gpu` | the same | 256 × 512 | 26 880 | 65 s (case 1), 69 s (case 2) |

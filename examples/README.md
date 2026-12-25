@@ -69,7 +69,7 @@ made for a GPU. "Check" is the number the script prints next to a reference.
 | Porous bed in a channel | [porous_channel.py](porous_channel.py) | `Simulation`, dimensionless | 7 s | exact Brinkman solution: largest error 0.04 % to 0.44 % of u_max |
 | **Two-phase flow** | | | | |
 | Two fluids with gravity | [rayleigh_taylor.py](rayleigh_taylor.py) | `Simulation`, dimensionless | 5 s | bubble and spike positions (printed) |
-| Rising bubble with surface tension, density ratios of 10 and 1000 | [rising_bubble.py](rising_bubble.py) | `Simulation` | 40 s | benchmark of Hysing et al. (2009), test cases 1 and 2: rise velocity, centre of mass and circularity (printed next to the reference ranges); `--follow`: small cells only around the interface, on blocks that move with it |
+| Rising bubble with surface tension, density ratios of 10 and 1000 | [rising_bubble.py](rising_bubble.py) | `Simulation` | 22 s | benchmark of Hysing et al. (2009), test cases 1 and 2: rise velocity, centre of mass and circularity (printed next to the reference ranges); `--follow`: small cells only around the interface, on blocks that move with it |
 | **Refined grids** | | | | |
 | Refinement, 2 to 4 levels, in fixed boxes or (`--follow`) following the wake | [cylinder_refined.py](cylinder_refined.py) | `Simulation`, dimensionless | 50 s | refined against uniform grid: wake velocity, Strouhal number |
 | Immersed body on a refined grid | [cylinder_refined_ibm.py](cylinder_refined_ibm.py) | `Simulation`, dimensionless | 55 s | as above |
@@ -94,7 +94,7 @@ made for a GPU. "Check" is the number the script prints next to a reference.
 | **GPU** | every script with `--device gpu`; [wake2d.py](wake2d.py), [convection3d.py](convection3d.py), [make_3d_animation.py](make_3d_animation.py) make one animation of three flows | | GPU | |
 | **Adjoint and optimization** | | | | |
 | Steady adjoint, topology optimization | [adjoint_bend.py](adjoint_bend.py) | `Simulation`, feature on `sim.solver` | 20 s | adjoint gradient against a finite difference |
-| Shape adjoint, shape optimization at fixed area | [adjoint_shape.py](adjoint_shape.py) | `Simulation`, feature on `sim.solver` | 4.5 min on 8 cores of a server | adjoint gradient against a finite difference; drag before and after |
+| Shape adjoint, shape optimization at fixed area | [adjoint_shape.py](adjoint_shape.py) | `Simulation`, feature on `sim.solver` | 3 min on 8 cores of a server | adjoint gradient against a finite difference; drag before and after |
 | Unsteady adjoint, scalar adjoint | none yet (scripts in [docs/adjoint](../docs/adjoint/)) | | | |
 | **Exact coherent structures** | | | | |
 | Newton and Arnoldi on a steady state | [ecs_onset.py](ecs_onset.py) | `Simulation`, feature on `sim.solver` | 3 s | growth rate changes sign between Ra 1500 and 1900 |
