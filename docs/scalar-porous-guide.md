@@ -343,7 +343,17 @@ The flow and the diffusion then take no value out of the limits, on regular and 
 where the scalar is smooth it is as accurate as without limits, also at a maximum that touches one. The scalar is
 moved and never cut off: values that start outside, or that a wall, an inlet, a source or a background gradient puts
 there, stay until the flow mixes them. So choose limits that hold for the initial values, the walls and the inlets,
-and none for a scalar that a source must take out of them. How it works:
+and none for a scalar that a source or a wall with a given flux must take out of them. For example salt fingers
+between two layers at a diffusivity ratio of 0.01 (Rayleigh number $10^7$ of the width, Prandtl number 7, density ratio
+1.2, 128 × 256 cells, 40 free-fall times, double precision), where the exact salinity stays between 0 and 1:
+
+| `add_scalar(...)` of the salt | smallest value | largest value |
+| --- | --- | --- |
+| `scheme="weno5"` | −0.092 | 1.104 |
+| `scheme="weno5", bounds=(0, 1)` | $-4\cdot10^{-19}$ | $1 + 4\cdot10^{-15}$ |
+| `scheme="fv"` | 0 | $1 + 4\cdot10^{-14}$ |
+
+How it works:
 [algorithms/weno_scalar.md](algorithms/weno_scalar.md#bounds-for-the-other-schemes).
 
 `lf.FiniteVolume` chooses others, for example

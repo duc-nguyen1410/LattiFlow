@@ -455,14 +455,17 @@ fine cells then take. With a scheme that keeps the bounds the order is therefore
   cells can then take no more out of the coarse cell than its own scheme:
   $0.3 + 0.663 \cdot 2 \cdot 0.3 = 0.698$ of that distance in place of 0.663 above
   (`kFvSlope` $= 0.703$ covers both). Beside a wall with a given flux the ghost value beyond it
-  counts as one of the values around, or a steep profile at the wall would be cut;
+  counts as one of the values around, or a steep profile at the wall would be cut. The value $C_w$ of a wall that
+  holds it is only half a cell away and counts as $2 C_w - C$, or a straight line between two walls would be bent where
+  a level face meets them, by up to $3\cdot10^{-3}$ of the difference between the walls;
 - the coarse cell must also hold what the finer level takes in all of the coarse window. Its value moves in
   between, with the flux through the shared faces that the coarser level expects, and the finer level can find
   another one there, even of the other sign. So the value that the fine cells take from it is measured by
   $C_0$, its value at the start of the window, too, with the distance $d_0$ of $C_0$ to the nearest bound
   around it and $O$, the largest part of its mass that a cell of the level gave away (`fv_outflow()`): the halo
-  cell at the face is within $(\tfrac14 + O)\,d_0$ of $C_0$, and the largest value at the face within
-  $0.703\,d_0$ (`FvBoundCoarse`). In a linear field the first moves by no more than that and the second
+  cell at the face is within $(\tfrac14 + O)\,d_0$ of $C_0$ (beside a wall twice that, as above), and the largest
+  value at the face within $0.703\,d_0$ (`FvBoundCoarse`). In a linear field the first moves by no more than that and
+  the second
   by $0.58\,d_0$, so nothing is cut there either. Without this limit a stream of 0.124 per step that
   starts against a wall left $[0, 1]$ by $1.7\cdot10^{-4}$, in a coarse cell beside the level face and the wall;
 - no window ends inside a window of the coarser level ($m_L \le \max(1, m_{L+1}/2)$), so that a coarse
@@ -582,7 +585,11 @@ same cases, on the regular grid and on refined ones. Largest values measured, do
   `bounds`, bit for bit, and their order is 3.1 to 3.2. Across the faces of a finer box the mean error is 1 to 2 % larger than
   without `bounds` and the largest 14 to 27 %; the orders are 2.0 and 1.9. The interpolation between the levels takes the
   free scalar out of $[0, 1]$ there, by about its error, and the limiter takes that back;
-- where no share is below 1, `bounds` change no bit.
+- where no share is below 1, `bounds` change no bit;
+- walls with exchange keep $[0, 1]$; with a given flux into the fluid nothing falls below 0, with one out of it nothing
+  rises above 1, but for at most 7 eps in runs with random walls, inlets, outlets and blocks in 2D and 3D;
+- single precision: outside by up to 30 eps (of $1.2\cdot10^{-7}$) in 480 steps on a refined grid. That is round-off:
+  a constant drifts there by 78 to 128 eps without `bounds`.
 
 Salt fingers in uniform gradients at Le = 100 (64 cells per unit length, temperature on
 the lattice): the growth rate is 0.01 % below linear theory on the regular grid and
@@ -603,7 +610,17 @@ the lattice): the growth rate is 0.01 % below linear theory on the regular grid 
   is constant to round-off.
 - Slow: each window costs two or three stage kernels; with $m = 16$ this is small
   next to the flow steps, at $m = 1$ (fast flow, large $D$) it is not. On refined
-  grids $m$ is at most 4, and with a scheme that keeps the bounds at most 2 on the level above the
-  finest. On a small refined 2D grid on a GPU `"fv"` therefore takes longer than `"weno5"`: 1.6 to 1.7 ms
-  against 1.5 ms per step of level 0 (256 × 128 cells, the lower half refined; RTX 2000 Ada, double
-  precision). In 3D (64 × 32 × 64, the lower half refined) it is faster, 10.1 against 13.6 ms.
+  grids $m$ is at most 4 steps of the level, and 4 steps of level 0 if all finite-volume scalars have a scheme that
+  keeps the bounds. Time in ms per step of level 0 (NVIDIA A30, double precision, a stream of 0.05 per step,
+  $D = 10^{-4}$; 2D: 512 × 256 cells of level 0, 3D: 96 × 32 × 96, the lower half refined, on three levels a part of it
+  once more):
+
+  | Grid | flow alone | with one `"fv"` scalar | with one `"weno5"` scalar |
+  | --- | --- | --- | --- |
+  | 2D, two levels | 0.33 | 0.76 | 1.02 |
+  | 2D, three levels | 0.75 | 2.09 | 2.53 |
+  | 3D, two levels | 2.15 | 5.13 | 6.43 |
+  | 3D, three levels | 6.6 | 15.8 | 18.4 |
+
+- Slower with `bounds`: two more passes over the cells per window (on every level of a refined grid), and on a GPU no
+  short form of the stages ([above](#time-one-runge-kutta-step-per-window-of-flow-steps)).

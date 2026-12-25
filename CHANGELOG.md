@@ -12,6 +12,8 @@ All notable changes to LattiFlow are listed here. The format follows
   finite-volume scalar that keeps its bounds. One that starts in [0, 1] stays there to round-off, also with
   diffusion and at walls and inlets; its total is kept and a constant stays constant, as with `"weno5"`. MUSCL
   face values with the limiter of van Albada, second order where the scalar is smooth, SSP-RK2.
+  On a refined grid one step of the scalar covers up to four flow steps of level 0 on every level, with the bounds kept
+  across the levels.
   `scheme` also takes an object, `lf.FiniteVolume(advection=...)` with `lf.MUSCL(limiter="van_albada" | "minmod")`,
   `lf.WENO(order=5)`, `lf.UpwindBiased(order=3 | 1)` or `lf.Centered(order=2)`; `"fv"` is `lf.FiniteVolume()` and
   `"weno5"` is `lf.FiniteVolume(advection=lf.WENO())`, with the same results as before. `check()` names
@@ -26,6 +28,15 @@ All notable changes to LattiFlow are listed here. The format follows
   coefficient shortens the time step of the scalar. A wall with a given flux can take a scalar with `"fv"` out
   of the range that it started in, on the side of the flux
   ([docs/algorithms/weno_scalar.md](docs/algorithms/weno_scalar.md#walls-bodies-inlets-and-outlets)).
+- `add_scalar(..., bounds=(lower, upper))` on `Solver`, `RefinedSolver` and `Simulation` (C++ `set_scalar_bounds`):
+  limits for a finite-volume scalar of any scheme, for instance `"weno5"` with `(0, 1)` for a dye or `(0, None)` for a
+  concentration. The flow, the diffusion, walls with a fixed value and walls with exchange take no value out of them, on
+  regular and refined grids. The total is kept, and a smooth scalar stays as accurate as without limits. What starts
+  outside, or what a source, a wall with a given flux or an inlet puts there, is moved by the flow and not cut off. The
+  method is flux-corrected transport over the window of flow steps; it needs dim + 1 values per cell and more time per
+  step: two more passes over the cells per window, and on a GPU no short form of the stages.
+  Without `bounds` nothing changes.
+  Guide: [scalar-porous-guide §2.8](docs/scalar-porous-guide.md#28-sharp-scalars-the-finite-volume-schemes).
 - `examples/salt_fingers_unbounded.py`: unbounded salt fingers at a diffusivity ratio of 0.01, compared
   with a relative periodic orbit of the spectral code DECS.
 - Levels that follow the flow, in 2D: `Simulation.follow(vorticity=0.1, max_level=2, every=None)` and
