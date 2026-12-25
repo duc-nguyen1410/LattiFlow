@@ -231,13 +231,19 @@ struct CollisionModel {
     const Real kF = Force ? second * inv_eps : Real(0);  // a factor, not a branch: GCC vectorises it
     if constexpr (MrtBasis<S>::defined)
       if (kind == Collision::MRT)
-        return collide_mrt<S>(f, omega, rho, ux, uy, uz, fx, fy, fz, inv_eps, kF, store);
+#if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
+        return collide_pairs<S, true>(f, omega, rho, ux, uy, uz, fx, fy, fz, inv_eps, kF, store);
+#else
+        return collide_sums<S, Force>(f, omega, rho, ux, uy, uz, fx, fy, fz, inv_eps, store);
+#endif
     collide_pairs<S, false>(f, omega, rho, ux, uy, uz, fx, fy, fz, inv_eps, kF, store);
   }
 
-  // MRT. On a CPU a function call: inlined next to the code for TRT, it makes the kernel so long
-  // that the compiler vectorizes neither.
-  template <class S, class Store>
+  // MRT on a CPU, direction by direction, in loops that the compiler can vectorize. A second form
+  // next to collide_pairs() because MRT in pairs took 1.3 to 2 times as long there (D3Q19, 8 cores,
+  // GCC 13); a GPU gains from the pairs. A function call: inlined next to collide_pairs(), it makes
+  // the kernel so long that the compiler vectorizes neither.
+  template <class S, bool Force, class Store>
 #if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
   KOKKOS_FORCEINLINE_FUNCTION
 #elif defined(_MSC_VER)
@@ -245,13 +251,22 @@ struct CollisionModel {
 #else
   __attribute__((noinline)) KOKKOS_FUNCTION
 #endif
-  void collide_mrt(const Real* f, Real omega, Real rho, Real ux, Real uy, Real uz, Real fx, Real fy,
-                   Real fz, Real k, Real kF, const Store& store) const {
-    collide_pairs<S, true>(f, omega, rho, ux, uy, uz, fx, fy, fz, k, kF, store);
+  void collide_sums(const Real* f, Real omega, Real rho, Real ux, Real uy, Real uz, Real fx, Real fy,
+                    Real fz, Real inv_eps, const Store& store) const {
+    Real eq[S::Q], F[S::Q];
+    // a factor, not a branch: GCC then vectorises the kernels as without the option (same bits)
+    const Real part = second * inv_eps;
+    LATTIFLOW_UNROLL
+    for (int i = 0; i < S::Q; ++i) {
+      eq[i] = feq<S>(i, rho, ux, uy, uz, inv_eps);
+      F[i] = Force ? guo_force<S>(i, ux, uy, uz, fx, fy, fz, part) : Real(0);
+    }
+    const Real wp = cs2 > 0 ? smagorinsky_omega<S>(f, eq, F, omega, rho, cs2) : omega;
+    relax<S>(f, eq, F, wp, store);
   }
 
-  // TRT, MRT, or BGK with LES, for two opposite directions i and o at a time. Their equilibria and
-  // forcing terms are the same up to the sign of the odd part, so each part is computed once:
+  // TRT, BGK with LES, or MRT on a GPU: two opposite directions i and o at a time. Their equilibria
+  // and forcing terms are the same up to the sign of the odd part, so each part is computed once:
   //   s = f_i + f_o,   eq_s = 2 w rho (1 + k (4.5 (c.u)^2 - 1.5 u.u)),   F_s = 2 w kF (9 (c.u)(c.F) - 3 u.F),
   //   d = f_i - f_o,   eq_d = 6 w rho c.u,                               F_d = 6 w c.F,
   //   f*_i, f*_o = E +- O,   E = [s + F_s - omega_+ (s - eq_s + F_s / 2)] / 2,

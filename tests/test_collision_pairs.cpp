@@ -1,5 +1,5 @@
 // The collision with two opposite directions at a time (CollisionModel::collide_pairs in
-// collision.hpp: TRT, MRT, and BGK with the Smagorinsky model) gives the populations of the textbook
+// collision.hpp: TRT, BGK with the Smagorinsky model, and MRT on a GPU) gives the populations of the textbook
 // form, feq() and guo_force() of every direction put into relax(), to round-off; also the density,
 // the sum over the directions. Random populations, velocities and forces; every lattice, with and
 // without the eddy viscosity, a porosity, both precisions, CPU and GPU.
