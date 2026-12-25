@@ -19,6 +19,14 @@ fluid). **Non-fluid cells get 0.**
 Along axis $a$, at a fluid cell 0 with neighbours ±1, ±2, +3 (only fluid
 neighbours are used; "+" stands for whichever side is fluid):
 
+```{image} ../pictures/derivative_stencils.png
+:alt: Three rows of cells with the cell of the derivative and the cells it reads: fluid on both sides, a wall on one side, one fluid neighbour only, each with the formula of the first and second derivative and its order
+:width: 100%
+:target: ../_images/derivative_stencils.png
+```
+
+*Three of the five cases of the table below. Click the picture to enlarge it.*
+
 | fluid neighbours | $\partial f$ | $\partial^2 f$ | order |
 |---|---|---|---|
 | both ±1 | $(f_1 - f_{-1})/2$ | $f_1 - 2f_0 + f_{-1}$ | 2 |

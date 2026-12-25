@@ -155,6 +155,15 @@ The rules, in `d1` and `d2` of
 4. an axis with fewer than 3 cells gives 0 (2D grids have $n_z = 1$);
 5. non-fluid cells get 0.
 
+```{image} pictures/derivative_stencils.png
+:alt: Three rows of cells with the cell of the derivative and the cells it reads: fluid on both sides, a wall on one side, one fluid neighbour only, each with the formula of the first and second derivative and its order
+:width: 100%
+:target: _images/derivative_stencils.png
+```
+
+*The central formulas of §2.2, the one-sided formulas of this section and the fall-back in a gap two
+cells wide. Click the picture to enlarge it.*
+
 A note on where the wall is. With bounce-back, the wall sits half way
 between the last fluid cell and the first solid cell. The one-sided
 stencils above give the derivative **at the cell centre** of the first

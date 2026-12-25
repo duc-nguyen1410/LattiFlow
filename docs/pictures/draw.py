@@ -983,6 +983,44 @@ def gpu_transfers():
     say(xl, 0.46, "Write a file every few hundred or thousand steps, not every step.", fs=11)
 
 
+@picture(5.70)
+def derivative_stencils():
+    """Which cells a derivative uses in the fluid and next to a wall (derivatives, post-processing in brief)."""
+    band(0.15, 5.55, "Derivatives on the grid: the cells that a derivative uses, in the fluid and next to a wall")
+    x0, c, xa, xb, xo = 0.60, 0.50, 4.65, 8.05, 11.05
+    for x, text in ((xa, "first derivative"), (xb, "second derivative")):
+        say(x, 4.98, text, GREY, 11.5, weight="bold")
+    say(xo, 4.98, "order", GREY, 11.5, weight="bold", ha="center")
+    rows = (
+        ("fluid on both sides", (), 3, (-1, 0, 1),
+         r"$\partial f = (f_{1} - f_{-1})\,/\,2$", r"$\partial^2 f = f_{1} - 2 f_{0} + f_{-1}$", "2"),
+        ("a wall on one side", (0, 1), 2, (0, 1, 2, 3),
+         r"$\partial f = (-3 f_{0} + 4 f_{1} - f_{2})\,/\,2$", r"$\partial^2 f = 2 f_{0} - 5 f_{1} + 4 f_{2} - f_{3}$", "2"),
+        ("one fluid neighbour only", (0, 1, 2, 5, 6), 3, (0, 1),
+         r"$\partial f = f_{1} - f_{0}$", r"$\partial^2 f = 0$", "1"))
+    for k, (title, walls, zero, used, first, second, order) in enumerate(rows):
+        y = 4.02 - 1.22 * k
+        say(x0, y + 0.50, title, fs=11.5, weight="bold")
+        for i in range(7):
+            wall, hit = i in walls, i - zero in used
+            ax.add_patch(Rectangle((x0 + c * i, y - c / 2), c, c, zorder=3, lw=1.0, ec=INK if not wall else SLATE,
+                                   fc=SLATE if wall else tint(BLUE, 0.28) if hit else "white"))
+            if hit:
+                say(x0 + c * (i + 0.5), y - 0.41, str(i - zero).replace("-", "−"), BLUE, 10.5, ha="center")
+        ax.plot(x0 + c * (zero + 0.5), y, "o", color=RED, ms=7, zorder=6)
+        say(xa, y, first, fs=14)
+        say(xb, y, second, fs=14)
+        say(xo, y, order, fs=13, ha="center", weight="bold")
+    ax.add_patch(Rectangle((x0, 0.73), 0.22, 0.22, fc=SLATE, ec=SLATE, zorder=3))
+    say(x0 + 0.32, 0.84, "wall or body", GREY, 10.5)
+    ax.plot(x0 + 1.75, 0.84, "o", color=RED, ms=7, zorder=6)
+    say(x0 + 1.92, 0.84, "the cell of the derivative", GREY, 10.5)
+    ax.add_patch(Rectangle((x0 + 4.05, 0.73), 0.22, 0.22, fc=tint(BLUE, 0.28), ec=INK, lw=1.0, zorder=3))
+    say(x0 + 4.37, 0.84, "the cells the two formulas read, numbered from that cell", GREY, 10.5)
+    say(x0, 0.45, "Divide by dx (the second derivative by dx²). Where the domain is periodic the neighbours wrap around. "
+        "Cells that are not fluid get 0.", GREY, 10.5)
+
+
 def swirl(x, y, r, colour=RED):
     """A vortex."""
     t = np.linspace(1.2, 3.3 * np.pi, 90)
