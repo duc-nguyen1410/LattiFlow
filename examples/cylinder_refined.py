@@ -54,16 +54,16 @@ lattiflow.VtkSeries, which takes sim.solver: these files are in lattice units
 (lengths in coarse cells, velocities in cells per time step). The numbers of
 cells in the table are read from sim.solver too (num_cells).
 
-The default (2 levels, 4000 coarse steps = 15 D / U) takes about 50 s on 8
-CPU threads; the wake is still symmetric then and has not started to shed.
+The default (2 levels, 4000 coarse steps = 15 D / U) takes about 10 s on 8
+CPU cores; the wake is still symmetric then and has not started to shed.
 Longer runs:
 
-    python examples/cylinder_refined.py --steps 16000                # 60 D / U, about 3 min on a CPU
+    python examples/cylinder_refined.py --steps 16000                # 60 D / U, about 30 s on 8 CPU cores
     python examples/cylinder_refined.py --levels 4 --steps 30000 --device gpu    # 112 D / U
 
 The first one sheds vortices and prints St = 0.184 for both grids. The second
-has 128 cells per diameter on the cylinder; on a CPU its refined part alone
-takes about 12 minutes.
+has 128 cells per diameter on the cylinder; on 8 CPU cores it takes about
+2 minutes.
 """
 import argparse
 

@@ -243,7 +243,7 @@ All notable changes to LattiFlow are listed here. The format follows
   edges between the levels and the mass flux for finite-volume scalars. On 8 cores the wake of a
   cylinder takes 3.6 s with two levels and 8.8 s with three, instead of 9.6 s and 24.1 s
   ([table](docs/user-guide/grid-refinement.md#with-simulation-in-your-own-units)). In 3D, where the
-  memory sets the speed, steps are 1.9 times as fast on one core and 1.2 times on 16. Averages
+  memory sets the speed, steps are about 2 times as fast on one core and 1.2 times on 16. Averages
   (`start_averaging`) cost much less time per step, on regular grids too. D3Q27, and runs with
   `collision="hrr"` or an eddy diffusivity, still compute the flow step cell by cell. The results
   agree with those of before to round-off. The files of the refined solver take 1.5 times as long to

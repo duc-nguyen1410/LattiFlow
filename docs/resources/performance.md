@@ -113,8 +113,7 @@ state under WSL), so compare numbers from the same session.
 walls; MLUPS count every cell update, a level-L cell 2^L times per step). Per
 cell update the GPU runs at about 65–85 % of the regular solver's speed (same
 session: 930–1,180 vs 1,160–1,830 MLUPS), whether or not refinement is
-present and with 2 or 3 levels; on the CPU it matches the regular solver
-(135–155 MLUPS on 512 × 256). Reading same-level neighbour blocks in place,
+present and with 2 or 3 levels. Reading same-level neighbour blocks in place,
 instead of copying them into halo cells, was what brought the GPU from 35 % to
 this level. Block sizes 16, 32 and 64 give the same results; 32 was not
 clearly faster than 16 within this GPU's run-to-run noise, so 16 (finer control
@@ -123,6 +122,20 @@ extra kernel launches per step dominate: the 384 × 96 cylinder takes about
 1.5× the time of the uniform fine grid (3.9 s vs 2.6 s in one session),
 despite 56 % of the cells. The gain grows with the problem size and the
 fraction of the domain left coarse.
+
+On a CPU the refined solver computes the 16 cells of a row of a block together
+([rows on a CPU](../algorithms/refined_step.md#rows-on-a-cpu)). MLUPS on 8 cores
+of an AMD EPYC 7H12, double precision, TRT, a cylinder or a sphere between
+walls; the regular solver has about as many cells as the grid with two levels:
+
+| Lattice, level-0 grid | Build | regular | refined, one level | two levels | three levels |
+|---|---|---|---|---|---|
+| D2Q9, 256 × 128 | from source, AVX2 | 145 | 120 | 282 | 245 |
+| D2Q9, 256 × 128 | SSE2, as in the packages from PyPI | 146 | 122 | 213 | 194 |
+| D3Q19, 128 × 64 × 64 | from source, AVX2 | 66 | 46 | 39 | 37 |
+| D3Q19, 128 × 64 × 64 | SSE2, as in the packages from PyPI | 64 | 46 | 37 | 35 |
+
+One level alone is stepped cell by cell. In 3D the memory sets the speed.
 
 In 3D (192³ level-0 grid, single precision, walls, same session):
 

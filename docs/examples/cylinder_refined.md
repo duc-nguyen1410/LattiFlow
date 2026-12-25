@@ -140,16 +140,18 @@ Times measured for this case, with the source of each.
 
 | Run | Hardware | Wall time | Number from |
 |---|---|---|---|
-| Default, both grids | 8 CPU threads | about 50 s | docstring of `examples/cylinder_refined.py`, card of the [examples page](index.md) |
-| `--steps 16000`, both grids | a CPU | about 3 min | the same |
-| `--levels 4 --steps 30000`, the refined grid alone | a CPU | about 12 min | docstring of `examples/cylinder_refined.py` |
-| Default: solver time of the uniform and of the refined grid | 8 CPU threads, double precision, while other jobs ran | 51.5 s and 21.6 s | own run |
+| Default, both grids | 8 cores of an AMD EPYC 7H12, double precision, built from source | 8.5 s | own run |
+| `--steps 16000`, both grids | the same | 31 s | own run |
+| `--levels 4 --steps 30000`, both grids | the same | 122 s | own run |
+| `--steps 16000`: solver time of the uniform and of the refined grid | the same | 20.8 s and 8.0 s | own run |
 | Default: the same two times | the workstation GPU, double precision, while other jobs ran | 4.6 s and 7.1 s | own run |
 | `--steps 16000`: the same two times | the same | 30.5 s and 45.9 s | own run |
 
-On the CPU the refined grid is faster, because it has fewer cells. On the GPU
-these grids are too small for that: the extra kernel launches of the refined
-solver take most of the time ([performance](../resources/performance.md)).
+On the CPU the refined grid is faster: it has 65 % of the cells, and the refined
+solver computes the 16 cells of a row together ([rows on a
+CPU](../algorithms/refined_step.md#rows-on-a-cpu)). On the GPU these grids are
+too small for that: the extra kernel launches of the refined solver take most of
+the time ([performance](../resources/performance.md)).
 
 ## Run it
 
