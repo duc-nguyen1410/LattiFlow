@@ -1,5 +1,5 @@
 """Refinement that follows the flow in 3D: ``RefinedSolver.follow`` and ``Simulation.follow``. What does
-not depend on the dimension (pieces of a run_probes, output, refused inputs) is in test_follow.py."""
+not depend on the dimension (output, refused inputs) is in test_follow.py."""
 import numpy as np
 import pytest
 
@@ -164,9 +164,9 @@ def test_pieces_of_a_run(device, tmp_path):
         assert np.array_equal(at_once.populations(), s.populations())
 
 
-def channel(device="cpu", outlet="pressure", body=None, limit=0.1):
+def channel(device="cpu", outlet="pressure", body=None, limit=0.1, boxes=()):
     """Inlet, outlet and free-slip sides, with a sphere."""
-    s = lf.Solver((64, 32, 32), tau=0.53, device=device, refine=[])
+    s = lf.Solver((64, 32, 32), tau=0.53, device=device, refine=list(boxes))
     side, inlet = s.add_boundary("free_slip"), s.add_boundary("velocity", velocity=(U, 0.0, 0.0))
     outlet = s.add_boundary(outlet)
     s.geometry = lambda x, y, z: np.where(x < 1, inlet, np.where(x > 63, outlet, np.where(
@@ -179,11 +179,16 @@ def channel(device="cpu", outlet="pressure", body=None, limit=0.1):
 
 
 @pytest.mark.parametrize("outlet", ["pressure_extrapolated", "outflow", "zero_gradient"])
-def test_the_finest_level_stays_at_an_outlet(outlet):
-    s = channel(outlet=outlet)[0]
-    s.run(40)
-    level = s.level_map(1)
-    assert (level[2 * 63 - 2:2 * 63] == 1).all() and level[16:-32].max() == 0
+@pytest.mark.parametrize("fine", [0, 1])
+def test_an_outlet_keeps_its_level(outlet, fine):
+    """The blocks there are those of the start, on level 0 or as fine as a box of the user, while a
+    vortex is on both sides of their face."""
+    s = channel(outlet=outlet, boxes=[((60, 0, 0), (63, 32, 32), 1)] if fine else [])[0]
+    s.set_fields(1.0, column(2, centre=(47.0, 16.0, 16.0)))
+    for _ in range(3):
+        level = s.level_map(1)
+        assert (level[2 * 48:] == fine).all() and (level[2 * 32:2 * 48, 32] == 1).all()
+        s.run(20)
 
 
 @pytest.mark.parametrize("device", DEVICES)

@@ -120,6 +120,16 @@ class Moments:
         tau = self.eddies(level, rho, p)
         return SimpleNamespace(rho=rho, j=j, second=(1 - 1 / tau) * p, third=(1 - 1 / self.odd(level, tau)) * q)
 
+    def recursive(self, m):
+        """The third moments that HRR makes from the others after the collision (Malaspinas 2015)."""
+        u, stress = m.j / m.rho, dict(zip(self.second, m.second))
+
+        def third(a, b, d):
+            p = [stress[tuple(sorted(pair))] for pair in ((b, d), (a, d), (a, b))]
+            return m.rho * u[a] * u[b] * u[d] + u[a] * p[0] + u[b] * p[1] + u[d] * p[2]
+        # D3Q19 has no velocity along x, y and z at once
+        return np.array([third(a, b, d) * np.any(self.c[a] * self.c[b] * self.c[d]) for a, b, d in self.third])
+
     def change(self, m, s, t):
         """In units of level t: a part beyond the equilibrium is as tau dx times the velocity
         gradient, and an eddy viscosity as the size of the cell."""
@@ -151,7 +161,7 @@ def coarser(a):
 
 @pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("lattice", LATTICES)
-@pytest.mark.parametrize("model", ["bgk", "trt", "les", "trt-les"])
+@pytest.mark.parametrize("model", ["bgk", "trt", "hrr", "les", "trt-les"])
 def test_every_moment(device, lattice, model):
     """The moments of new blocks, one by one: with the slopes of the coarser cells, then as the mean
     of the finer ones, each part times its factor."""
@@ -173,6 +183,8 @@ def test_every_moment(device, lattice, model):
         before = M.read(s, old)
         rebuild(s, new)
         expected = M.collided(M.change(np.array([resample(a) for a in before]), old, new), new)
+        if model == "hrr":
+            expected.third = M.recursive(expected)
         got = M.collided(M.read(s, new), new)
         for part in ("rho", "j", "second", "third"):
             a, b = getattr(got, part), getattr(expected, part)

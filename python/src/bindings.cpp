@@ -1211,9 +1211,13 @@ NB_MODULE(_core, m) {
           },
           "boxes"_a, "always"_a = false)
       .def("follow",
-           [](PyRefined& p, double vorticity, double velocity, int every, int max_level) {
-             p.s().follow({vorticity, velocity, every, max_level});
-           })
+           [](PyRefined& p, double vorticity, double velocity, int every, int max_level,
+              const std::vector<std::tuple<std::array<double, 3>, std::array<double, 3>, int>>& keep) {
+             lattiflow::RefinedSolver::FollowRule r{vorticity, velocity, every, max_level};
+             for (const auto& [lo, hi, level] : keep) r.keep.push_back({lo, hi, level});
+             p.s().follow(r);
+           },
+           "vorticity"_a, "velocity"_a, "every"_a, "max_level"_a, "keep"_a = nb::list())
       .def("follow_start", [](PyRefined& p) { return p.s().follow_start(); })
       .def("follow_report",
            [](const PyRefined& p) {

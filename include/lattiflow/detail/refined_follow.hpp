@@ -99,9 +99,23 @@ void RefinedKokkosSolver<S, Exec, Real, B>::follow(const FollowRule& r) {
   if (r.max_level < 1 || r.max_level >= kMaxLevels)
     throw std::invalid_argument("lattiflow::RefinedSolver::follow: max_level must be 1.." +
                                 std::to_string(kMaxLevels - 1));
-  if (follow_.rule.every == 0)  // the first call: these blocks stay
-    for (int L = 1; L < num_levels(); ++L)
-      for (const auto& c : levels_[L].coords) follow_.base.push_back({L, c[0], c[1], c[2]});
+  if (follow_.rule.every == 0) {  // the first call: these blocks stay, those in `keep` as they are
+    std::vector<BlockKey> keep;
+    for (int L = 0; L < num_levels(); ++L)
+      for (const auto& c : levels_[L].coords) {
+        const BlockKey k = {L, c[0], c[1], c[2]};
+        if (L > 0) follow_.base.push_back(k);
+        const double size = std::ldexp(double(B), -L);
+        for (const RefineBox& box : r.keep) {
+          bool over = true;
+          for (int a = 0; a < D; ++a) over = over && box.lo[a] < (c[a] + 1) * size && box.hi[a] > c[a] * size;
+          if (over) keep.push_back(k);
+        }
+      }
+    BlockTree<D> tree(nb_);
+    tree.keep(keep, r.max_level);
+    follow_.whole = tree.whole;
+  }
   follow_.rule = r;
   // Whether the flow goes on from one end of an axis to the other: some cells at both are fluid.
   std::vector<std::array<int, 3>> corners;
@@ -183,6 +197,7 @@ bool RefinedKokkosSolver<S, Exec, Real, B>::follow_flow() {
   Kokkos::fence();  // the steps before it do not count in the report
   const SteadyTimer clock;
   BlockTree<D> tree(nb_);
+  tree.whole = follow_.whole;
   for (const BlockKey& k : follow_.base) tree.make(k);
   const std::vector<RefineBox> boxes = find_boxes();
   const double find = clock.seconds();

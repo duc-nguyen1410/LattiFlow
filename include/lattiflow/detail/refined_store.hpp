@@ -42,6 +42,7 @@ class Store {
     pass(false);
     return grow;
   }
+  std::size_t size() const { return memory_.extent(0); }  // bytes
   // An array with these extents.
   template <class View, class... N>
   View next(N... n) {

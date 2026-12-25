@@ -37,9 +37,9 @@ def wanted_level(s, limit, max_level):
     return sum((size * 2.0 ** -m > limit).astype(int) for m in range(max_level))
 
 
-def channel(device="cpu", follow=(0.05, 2, 20), outlet="pressure", end=NX - 1):
+def channel(device="cpu", follow=(0.05, 2, 20), outlet="pressure", end=NX - 1, boxes=()):
     """Inlet, outlet (from x = ``end`` on) and free-slip sides; the solver and their ids."""
-    s = lf.Solver((NX, NY), tau=0.52, device=device, refine=[])
+    s = lf.Solver((NX, NY), tau=0.52, device=device, refine=list(boxes))
     side, inlet = s.add_boundary("free_slip"), s.add_boundary("velocity", velocity=(U, 0.0))
     outlet = s.add_boundary(outlet)
     s.geometry = lambda x, y: np.where(x < 1, inlet, np.where(x > end, outlet,
@@ -91,15 +91,19 @@ def test_no_level_without_vorticity(device):
 
 @pytest.mark.parametrize("outlet, end", [("pressure_extrapolated", NX - 1), ("outflow", NX - 1),
                                          ("zero_gradient", NX - 1), ("pressure_extrapolated", NX - 8)])
-def test_the_finest_level_stays_at_an_outlet(outlet, end):
+@pytest.mark.parametrize("fine", [0, 2])
+def test_an_outlet_keeps_its_level(outlet, end, fine):
     """These outlets are not at the same place on every level (or keep values of their own): a
-    change of the level there would be heard in the whole flow. The last case has several cells of
-    them, as Simulation, and the fluid ends at the face of a block."""
-    s = channel(outlet=outlet, end=end)[0]
-    s.set_uniform(1.0, (U, 0.0))
-    s.run(40)
-    level = s.level_map(2)
-    assert (level[4 * end - 4:4 * end] == 2).all() and level[64:-128].max() == 0
+    change of the level there would be heard in the whole flow. So beside them the blocks are those
+    of the start, on level 0 or as fine as a box of the user, while a vortex comes; it gets the
+    level that can be beside them. The last case has several cells of the outlet, as Simulation,
+    and the fluid ends at the face of a block."""
+    s = channel(outlet=outlet, end=end, boxes=[((end - 4, 0), (end, NY), 2)] if fine else [])[0]
+    s.set_fields(1.0, lambda x, y: vortex(x, y, centre=(end - 20.0, 32.0)))
+    for _ in range(3):
+        level = s.level_map(2)
+        assert (level[4 * end - 4:4 * end] == fine).all() and level[4 * end - 80, 128] == (2 if fine else 1)
+        s.run(20)
 
 
 @pytest.mark.parametrize("device", DEVICES)

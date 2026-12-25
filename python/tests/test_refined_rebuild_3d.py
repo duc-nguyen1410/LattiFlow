@@ -345,6 +345,19 @@ def test_a_uniform_flow_stays_uniform_at_boundaries(device, faces):
     assert worst < 1e-13
 
 
+@pytest.mark.parametrize("beside", [(1, 17, 17), (33, 17, 17), (17, 1, 17), (17, 33, 17), (17, 17, 1), (17, 17, 33)])
+def test_the_blocks_beside_an_interpolated_body_stay(beside):
+    """A sphere inside one block, which stays: its last fluid cells before the next block have links
+    to the sphere, and their neighbours in that block would change their level."""
+    s = lf.RefinedSolver((48,) * 3, lattice="D3Q19", tau=0.53, device="cpu")
+    s.add_geometry(lf.sphere(centre=(24.0,) * 3, radius=7.2), method="interpolated")
+    s.build()
+    s.set_uniform(1.0, (U, 0.0, 0.0))
+    s.run(1)
+    with pytest.raises(RuntimeError, match="interpolated wall"):
+        rebuild(s, [(beside, tuple(a + 14 for a in beside), 1)])
+
+
 @pytest.mark.parametrize("body", ["staircase", "interpolated"])
 def test_the_blocks_at_a_body_stay(body):
     """Other levels at the sphere are refused, and the run goes on as if nothing was asked."""

@@ -641,9 +641,10 @@ class RefinedSolver:
             lo = [float(v) for v in lo] + [0.0] * (3 - len(lo))
             hi = [float(v) for v in hi] + [0.0] * (3 - len(hi))
             boxes.append((lo[:3], hi[:3], int(level)))
+        keep = []
         if self._follow and fn is not None:
-            # and so do those with fluid beside an outlet of these kinds: a box for each finest block
-            # there (refine_near would also take the other end of the axis and all outlet cells)
+            # those with fluid beside an outlet of these kinds keep the level that they have now: a
+            # box for each finest block there
             outlets = [i for i, kind in self._kinds.items()
                        if kind in ("pressure_extrapolated", "outflow", "zero_gradient")]
             points = list(_np.indices(self.shape).reshape(self.dim, -1) + 0.5)
@@ -654,7 +655,7 @@ class RefinedSolver:
             edge = max(1, self.block_size >> self._follow[3])
             for lo in _np.unique(_np.argwhere((ids == 0) & beside) // edge, axis=0) * edge:
                 lo, rest = lo.tolist(), [0.0] * (3 - self.dim)
-                boxes.append((lo + rest, [a + edge for a in lo] + rest, self._follow[3]))
+                keep.append((lo + rest, [a + edge for a in lo] + rest, 0))
         near = [(int(k), int(v)) for k, v in (refine_near or {}).items()]
         self._c.build(fn, boxes, near)
         walls = list(self._wall_shapes)  # add_geometry with an interpolated wall
@@ -671,7 +672,7 @@ class RefinedSolver:
             self._refine, self._geometry = refine, geometry
         self._replay(state=True)  # with refine= in the constructor: the initial values given
         if self._follow:
-            self._c.follow(*self._follow)
+            self._c.follow(*self._follow, keep)
             for _ in range(self._follow[3]):  # finer blocks where the initial flow needs them
                 if not self._c.follow_start():
                     break

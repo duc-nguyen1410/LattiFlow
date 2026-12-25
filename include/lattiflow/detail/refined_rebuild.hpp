@@ -1,5 +1,5 @@
-// New blocks during a run: RefinedKokkosSolver::rebuild(): flow only, BGK collision; walls,
-// inlets, outlets and bodies at rest (docs/algorithms/refined_follow.md).
+// New blocks during a run: RefinedKokkosSolver::rebuild(): the flow without scalars, with every
+// collision model; walls, inlets, outlets and bodies at rest (docs/algorithms/refined_follow.md).
 //
 // Between two level-0 steps all levels are at the same time t. The next step reads
 //   cur ...... the populations after the collision at time t, interior cells (the halo cells
@@ -613,8 +613,30 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
           });
     rep.tables = lap();
 
-    // The arrays. The present ones stay as they are until all memory is there: without enough of
-    // it the run goes on with the old blocks.
+    // The arrays. First whether the memory is there: without enough of it an error comes before
+    // anything has changed, and the run can go on with the old blocks. A level that outgrows its
+    // two arrays gets new ones (`room` blocks), each at the end where the present one is not read
+    // any more, so there are never more than two.
+    Kept kept = kept_;
+    kept.turn = 1 - kept_.turn;
+    kept.room.resize(std::max(kept.room.size(), t.size()));
+    std::vector<int> room(nlev, 0);
+    std::size_t moments = 0;
+    std::int64_t used = 0, most = 0;  // bytes, against the memory in use now
+    for (const typename Plan::Level& p : plan.levels)
+      moments += MView::required_allocation_size(p.slots * N, kMoments<D>);
+    for (int L = 0; L < nlev; ++L) {
+      const int n = t[L].nblocks, there = kept.room[L][0].extent(2);
+      if (n <= there) continue;
+      room[L] = n + n / 4 + 1;
+      const int held = std::max(there, L < old_levels ? levels_[L].nblocks : 0);
+      for (int array = 0; array < 2; ++array)
+        most = std::max(most, used += std::int64_t(FView::required_allocation_size(Shape::cells, S::Q, room[L])) -
+                                      std::int64_t(FView::required_allocation_size(Shape::cells, S::Q, held)));
+    }
+    if (moments > kept.work.size()) most += moments + moments / 4;
+    if (most > 0) require_free(std::size_t(most));
+
     using Velocities = Kokkos::View<Real* [3], Kokkos::LayoutRight, DeviceT>;
     using RowView = decltype(Level{}.links.row);
     struct Lists {
@@ -629,8 +651,6 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
     };
     std::vector<Lists> lists(plan.levels.size());
     std::vector<Level> next(nlev);
-    Kept kept = kept_;
-    kept.turn = 1 - kept_.turn;
     Store<Exec>& tables = kept.tables[kept.turn];
     rep.grown = tables.cut([&](Store<Exec>& s) {
       for (int L = 0; L < int(lists.size()); ++L) {
@@ -674,28 +694,15 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
         lists[L].before = s.template next<CellList>(L < nlev ? t[L].mom_cells.size() / 2 : 0, 2);
       }
     });
-    // A level that outgrows its two arrays gets new ones below, where the present ones are not read
-    // any more: so there are never more than two. Here only whether the memory is there.
-    kept.room.resize(std::max(kept.room.size(), t.size()));
-    std::vector<int> room(nlev, 0);
-    std::int64_t used = 0, most = 0;  // bytes, against the memory in use now
     for (int L = 0; L < nlev; ++L) {
+      rep.grown |= room[L] > 0;
+      if (room[L] > 0) continue;
       auto& [free, other] = kept.room[L];
-      const int n = t[L].nblocks;
-      if (n > int(free.extent(2))) {
-        room[L] = n + n / 4 + 1;
-        const int held = std::max(int(free.extent(2)), L < old_levels ? levels_[L].nblocks : 0);
-        for (int array = 0; array < 2; ++array)
-          most = std::max(most, used += std::int64_t(FView::required_allocation_size(Shape::cells, S::Q, room[L])) -
-                                        std::int64_t(FView::required_allocation_size(Shape::cells, S::Q, held)));
-        rep.grown = true;
-        continue;
-      }
       if (L < old_levels && free.data() == levels_[L].cur.data()) std::swap(free, other);
-      next[L].cur = FView(free.data(), Shape::cells, S::Q, n);
-      next[L].old = FView(other.data(), Shape::cells, S::Q, n);
+      next[L].cur = FView(free.data(), Shape::cells, S::Q, t[L].nblocks);
+      next[L].old = FView(other.data(), Shape::cells, S::Q, t[L].nblocks);
     }
-    if (most > 0) require_free(std::size_t(most));
+    // A new array for a level, after the memory of all others but `keep` was given back.
     const auto renew = [&](int L, int array, FView& present, const FView& keep) {
       Kokkos::fence();
       present = FView();

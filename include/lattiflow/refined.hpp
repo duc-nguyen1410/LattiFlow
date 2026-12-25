@@ -440,13 +440,15 @@ class RefinedSolver {
   // Refinement that follows the flow: after every `every` level-0 steps of run(), level m is put
   // where the velocity changes by more than `vorticity` * `velocity` across a cell of level m - 1
   // (the size of the curl of u times the cell size), up to max_level. The blocks that are there at
-  // the first call stay or become finer. For what rebuild() can do. Give build() the blocks at
-  // the bodies on max_level, and those at an outlet PressureExtrapolated, Outflow or
-  // ZeroGradient: a change of the level there sends sound through the whole flow.
+  // the first call stay or become finer; those that overlap a box of `keep` (its level is not
+  // used) stay as they are. For what rebuild() can do. Give build() the blocks at the bodies on
+  // max_level, and `keep` the cells at an outlet PressureExtrapolated, Outflow or ZeroGradient: a
+  // change of the level there sends sound through the whole flow.
   struct FollowRule {
     double vorticity = 0.0, velocity = 0.0;
     int every = 0;
     int max_level = 1;
+    std::vector<RefineBox> keep = {};
   };
   virtual void follow(const FollowRule& rule) = 0;
   // Before the first step: blocks for the flow set at the start. True if they changed; then its
