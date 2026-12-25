@@ -399,3 +399,53 @@ def test_drag_and_rotation_of_a_simulation_in_seconds(refine):
     s.run(steps=400)
     np.testing.assert_allclose(s.velocity().reshape(2, -1).mean(1),
                                (0.5 * np.cos(1.5 * s.time), -0.5 * np.sin(1.5 * s.time)), atol=2e-4)
+
+
+# the arguments are taken as they are at the call, and a zero counts as none
+@pytest.mark.parametrize("call, first", [("set_rotation", (0.0, 0.0, 0.01)), ("set_drag", (0.01, 0.0, 0.0))])
+def test_the_same_array_with_new_values_is_applied(call, first):
+    u = []
+    for same in (False, True):
+        s = lattiflow.Solver((4, 4, 4), device="cpu")
+        s.set_uniform(1.0, (0.05, 0.0, 0.0))
+        f = np.array(first)
+        getattr(s, call)(f)
+        s.run(10)
+        f *= 5
+        getattr(s, call)(f if same else f.copy())
+        s.run(10)
+        u.append(s.velocity())
+    np.testing.assert_array_equal(u[0], u[1])
+
+
+def test_a_sponge_keeps_the_values_of_its_call():
+    # set_rotation gives the solver the sponge again
+    u = []
+    for change in (False, True):
+        s = lattiflow.Solver((4, 4, 4), device="cpu")
+        s.set_uniform(1.0, (0.05, 0.0, 0.0))
+        rate, target = np.full(s.shape, 0.02), np.zeros((3,) + s.shape)
+        s.set_sponge(rate, velocity=target)
+        if change:
+            rate[...], target[...] = 0.0, 0.05
+        s.set_rotation(0.01)
+        s.run(20)
+        u.append(s.velocity())
+    np.testing.assert_array_equal(u[0], u[1])
+
+
+@pytest.mark.parametrize("shape, call", [((8, 8), "set_drag"), ((8, 8), "set_rotation"),
+                                         ((4, 4, 4), "set_drag"), ((4, 4, 4), "set_rotation")])
+def test_a_drag_or_rotation_of_zero_is_none(shape, call):
+    # the zero of a parameter sweep: a sponge can follow
+    u = []
+    for zero in (False, True):
+        s = lattiflow.Solver(shape, device="cpu")
+        s.set_uniform(1.0, (0.05,) + (0.0,) * (len(shape) - 1))
+        if zero:
+            getattr(s, call)(0.1)
+            getattr(s, call)(0.0)
+        s.set_sponge(np.full(shape, 0.02))
+        s.run(20)
+        u.append(s.velocity())
+    np.testing.assert_array_equal(u[0], u[1])

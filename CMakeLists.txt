@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 
 project(Lattiflow
-        VERSION 0.3.1
+        VERSION 0.3.2
         DESCRIPTION "Lattice Boltzmann framework (Kokkos, CPU + GPU)"
         LANGUAGES CXX)
 
@@ -93,13 +93,16 @@ set(LATTIFLOW_STEP_scalars "LF_STREAM_COLLIDE(LF_EXEC, true, true, false)")
 set(LATTIFLOW_STEP_sources "LF_STREAM_COLLIDE(LF_EXEC, true, false, true)")
 set(LATTIFLOW_STEP_general "LF_STREAM_COLLIDE(LF_EXEC, true, false, false)")
 set(LATTIFLOW_STEP_plain "LF_STREAM_COLLIDE(LF_EXEC, false, false, false)")
+# with sources and a rotation per plane (set_rotation_profile), without and with scalars
+set(LATTIFLOW_STEP_rotation
+    "LF_STREAM_COLLIDE_ROTATION(LF_EXEC, false)\nLF_STREAM_COLLIDE_ROTATION(LF_EXEC, true)")
 set(LATTIFLOW_STEP_halos "LF_HALOS(LF_EXEC, true)\nLF_HALOS(LF_EXEC, false)")
 set(LATTIFLOW_STEP_moments_sources "LF_MOMENTS(LF_EXEC, true)")
 set(LATTIFLOW_STEP_moments "LF_MOMENTS(LF_EXEC, false)")
 set(LATTIFLOW_STEP_fv "LF_FV(LF_EXEC)")  # finite-volume scalars
 set(LATTIFLOW_STEP_phase "LF_PHASE(LF_EXEC)")
 set(LATTIFLOW_STEPS_refined scalars_sources scalars sources general plain halos moments_sources moments fv)
-set(LATTIFLOW_STEPS_uniform scalars_sources scalars sources general plain phase)
+set(LATTIFLOW_STEPS_uniform scalars_sources scalars sources general plain phase rotation)
 # These solvers get one unit per collision model and group of kernels, the others one unit per
 # model: only the 3D refined kernels are slow enough to pay for the fixed cost of more files.
 set(LATTIFLOW_FINE_SPLIT refined_d3q27 refined_d3q19)

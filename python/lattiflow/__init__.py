@@ -48,7 +48,7 @@ from . import _core  # noqa: E402
 __all__ = ["Solver", "RefinedSolver", "VtkSeries", "Mesh", "load_stl", "save_stl", "sphere",
            "circle", "sponge_ramp", "initialize", "finalize", "gpu_available", "FLUID",
            "Units", "Simulation", "check", "ExperimentalWarning", "__version__"]
-__version__ = "0.3.1"
+__version__ = "0.3.2"
 
 FLUID = 0
 _LATTICES_2D = ("D2Q9",)
@@ -188,7 +188,7 @@ def _damping_parts(drag, rotation, dim: int):
 
 def _drag_rates(rate, dim: int):
     """The argument of set_drag as one rate per velocity component."""
-    r = _np.asarray(rate, dtype=_np.float64)
+    r = _np.array(rate, dtype=_np.float64)  # a copy: the solver keeps it
     if r.ndim == 0:
         r = _np.full(dim, float(r))
     if r.shape != (dim,) or not (r >= 0).all():
@@ -199,7 +199,7 @@ def _drag_rates(rate, dim: int):
 
 def _rotation_vector(f, dim: int):
     """The argument of set_rotation as a vector (2D: about z)."""
-    v = _np.asarray(f, dtype=_np.float64)
+    v = _np.array(f, dtype=_np.float64)  # a copy: the solver keeps it
     if v.ndim == 0:
         v = _np.array([0.0, 0.0, float(v)])
     if v.shape != (3,) or not _np.isfinite(v).all() or (dim == 2 and v[:2].any()):
@@ -308,8 +308,9 @@ def _scalar_args(kind, scalar, scalar_bc):
 
 
 def _set_boundary(sim, id, kind, velocity, density, scalar, scalar_bc, slip_length, amplitude,
-                  scalar_transfer):
+                  scalar_transfer, stress=None):
     """add_boundary (id None) and update_boundary of both solvers; returns the id.
+    stress: of Solver only.
 
     A velocity field (Solver: shape (dim, *shape)) or a callable of the cell
     centres becomes the inlet's cell profile; a callable amplitude(t) is
@@ -326,6 +327,10 @@ def _set_boundary(sim, id, kind, velocity, density, scalar, scalar_bc, slip_leng
     a0 = amplitude(sim.time_step) if callable(amplitude) else amplitude
     args = [kind.lower(), _vec3(velocity, sim.dim), float(density), sbc, sval,
             float(slip_length), float(a0), transfer]
+    if stress is not None:
+        if not _np.isfinite(stress).all():
+            raise ValueError(f"the stress must be finite, got {stress!r}")
+        args.append(_vec3(stress, sim.dim))
     if id is None:
         id = sim._c.add_boundary(*args)
     else:
@@ -588,8 +593,9 @@ class Solver:
         self._geometry_set = False
         self._sources = {}      # scalar index -> it has a source term (set_scalar_source)
         self._sponge = False    # a sponge layer that relaxes a scalar is set (set_sponge)
-        self._damping = None    # "sponge" (set_sponge) or "drag" (set_drag, set_rotation)
+        self._sponge_args = None    # the sponge layer as passed to the C++ solver (set_sponge)
         self._drag = self._rotation = None
+        self._planes = False    # the rotation is set per plane in the C++ solver
         self._sharp_bodies = False  # interpolated or IBM bodies exist (not kept in the cell ids)
 
     # ---- description ------------------------------------------------------
@@ -646,7 +652,8 @@ class Solver:
     # ---- geometry, boundaries, forcing ------------------------------------
     def add_boundary(self, kind: str = "wall", velocity=(0.0, 0.0, 0.0),
                      density: float = 1.0, scalar=None, scalar_bc="auto",
-                     slip_length: float = 0.0, amplitude=1.0, scalar_transfer=0.0) -> int:
+                     slip_length: float = 0.0, amplitude=1.0, scalar_transfer=0.0,
+                     stress=(0.0, 0.0, 0.0)) -> int:
         """Register a boundary behaviour and return its cell id (1..127).
 
         kind: "wall" (no-slip; give ``velocity`` for a moving wall),
@@ -682,21 +689,31 @@ class Solver:
               One value applies to scalar 0; with several scalars give one
               entry per scalar, e.g. ``scalar=[1.0, None]`` holds scalar 0 at
               1 and leaves scalar 1 insulated.
+        stress: only for "free_slip": force on the fluid per area of the
+              face, along the face (a wind stress); the face then has
+              ``rho nu du_t/dn = stress`` with n pointing out of the fluid.
+              Give the face the cells of its edges in ``geometry``: beside an
+              edge cell of a wall the fluid lacks half of the component that
+              points at the wall, and the total mass can drift
+              (docs/source-sponge-guide.md section 8.1).
         """
         self._check_velocity(velocity)
         id = _set_boundary(self, None, kind, velocity, density, scalar, scalar_bc, slip_length,
-                           amplitude, scalar_transfer)
+                           amplitude, scalar_transfer, stress)
         self._note_kind(id, kind)
         return id
 
     def update_boundary(self, id: int, kind: str = "wall", velocity=(0.0, 0.0, 0.0),
                         density: float = 1.0, scalar=None, scalar_bc="auto",
-                        slip_length: float = 0.0, amplitude=1.0, scalar_transfer=0.0) -> None:
-        """Change a registered boundary (e.g. ramp an inlet) between runs. An
-        inlet profile stays until a new one is given."""
+                        slip_length: float = 0.0, amplitude=1.0, scalar_transfer=0.0,
+                        stress=(0.0, 0.0, 0.0)) -> None:
+        """Change a registered boundary (e.g. ramp an inlet) between runs. The
+        arguments are those of :meth:`add_boundary`; what is not given goes back
+        to its default, also ``stress``. An inlet profile stays until a new one
+        is given."""
         self._check_velocity(velocity)
         _set_boundary(self, id, kind, velocity, density, scalar, scalar_bc, slip_length,
-                      amplitude, scalar_transfer)
+                      amplitude, scalar_transfer, stress)
         self._note_kind(id, kind)
 
     def _check_velocity(self, velocity):
@@ -707,10 +724,10 @@ class Solver:
         if callable(profile):
             x = _np.indices(self.shape, dtype=_np.float64) + 0.5
             profile = _profile_values(profile, self.dim, *(c.ravel() for c in x),
-                                      _np.zeros(x[0].size))
+                                      *[None] * (3 - self.dim))
         u = _np.asarray(profile, dtype=_np.float64).reshape((self.dim,) + self.shape)
         _warn_fast(u, "the boundary velocity profile")
-        self._profiles[int(id)] = _np.ascontiguousarray(u).ravel()
+        self._profiles[int(id)] = u.flatten()
         if self._geometry_set:
             self._c.set_boundary_profile(int(id), self._profiles[int(id)])
 
@@ -1029,16 +1046,18 @@ class Solver:
         buoyancy and porous drag. Not stored in a checkpoint. Not with moving
         (IBM) bodies, a phase field or the adjoint; ``lattiflow.ecs`` takes a
         sponge that relaxes no scalar.
+
+        In 3D it can be used together with :meth:`set_rotation` (one vector
+        or one per plane): the two forces are solved together with the
+        velocity, ``F = -rate rho (u - velocity) - rho f x u``, and the
+        target belongs to the sponge alone. Not with :meth:`set_drag`, and in
+        2D not with :meth:`set_rotation`.
         """
-        if self._damping == "drag":
-            if rate is None:
-                return
-            raise NotImplementedError("a sponge layer (set_sponge) cannot be used together "
-                                      "with set_drag or set_rotation yet")
         empty = _np.zeros(0)
         if rate is None:
-            self._c.set_sponge(empty, [0.0] * 3, empty, [], [], empty, [1.0] * 3, [0.0] * 3)
-            self._sponge, self._damping = False, None
+            if self._sponge_args is not None:
+                self._apply_damping(None, self._drag, self._rotation)
+            self._sponge = False
             return
         r = _np.asarray(rate, dtype=_np.float64)
         if r.shape != self.shape:
@@ -1048,7 +1067,7 @@ class Solver:
             if u.shape != (self.dim,) + self.shape:
                 raise ValueError(f"a target velocity profile must have shape "
                                  f"{(self.dim,) + self.shape}, got {u.shape}")
-            u, uf = (0.0,) * self.dim, _np.ascontiguousarray(u).ravel()
+            u, uf = (0.0,) * self.dim, u.flatten()
         if scalars is None:
             scalars = []
         elif _np.isscalar(scalars):
@@ -1068,11 +1087,10 @@ class Solver:
             values.append(float("nan"))
             with_field.append(i)
             fields.append(t.ravel())
-        self._c.set_sponge(_np.ascontiguousarray(r).ravel(), _vec3(u, self.dim), uf, values,
-                           with_field, _np.concatenate(fields) if fields else empty,
-                           [1.0] * 3, [0.0] * 3)
+        self._apply_damping((r.flatten(), _vec3(u, self.dim), uf, values, with_field,
+                             _np.concatenate(fields) if fields else empty),
+                            self._drag, self._rotation)
         self._sponge = bool(r.any()) and any(t is not None for t in scalars)
-        self._damping = "sponge"
 
     def set_drag(self, rate) -> None:
         """Drag on the velocity in every cell, one rate per component:
@@ -1090,7 +1108,8 @@ class Solver:
         a checkpoint. Not with moving (IBM) bodies, a phase field or the adjoint;
         with porous zones only with the same rate for every component.
         """
-        self._set_damping(None if rate is None else _drag_rates(rate, self.dim), self._rotation)
+        self._apply_damping(self._sponge_args,
+                            None if rate is None else _drag_rates(rate, self.dim), self._rotation)
 
     def set_rotation(self, f) -> None:
         """Coriolis force in every cell of a frame that rotates:
@@ -1103,34 +1122,82 @@ class Solver:
         size, may be negative; ``None`` removes it. The centrifugal force is
         left to the pressure.
 
+        In 3D also an array of shape ``(shape[2], 3)``: one vector per plane
+        of the z axis, for a rotation that changes with z in size and
+        direction. The vortex force of a Stokes drift u_s(z) is the one of
+        ``f = (dv_s/dz, -du_s/dz, 0)``
+        (:meth:`Simulation.set_stokes_drift` sets it). With the same vector
+        in every plane the result is the same as with one vector to
+        round-off. Not with :meth:`set_drag`.
+
         The force is solved together with the velocity, so it does no work and
         is stable: it turns u by the angle 2 atan(f / 2) per step and keeps
         its size. In 2D an incompressible flow between walls or in a periodic
         box does not feel a constant f (the pressure balances it). Can be used
-        with :meth:`set_drag`, not with :meth:`set_sponge`. Set it before the
-        initial state. Not stored in a checkpoint. Not with moving (IBM)
-        bodies, porous zones, a phase field or the adjoint.
+        with :meth:`set_drag` (one vector only), and in 3D with
+        :meth:`set_sponge`; not with both. Set it before the initial state.
+        Not stored in a checkpoint. Not with moving (IBM) bodies, porous
+        zones, a phase field or the adjoint.
         """
-        self._set_damping(self._drag, None if f is None else _rotation_vector(f, self.dim))
+        if f is not None and _np.ndim(f) == 2:
+            v = _np.array(f, dtype=_np.float64)
+            if self.dim != 3:
+                raise NotImplementedError("a rotation per plane of the z axis needs a 3D solver")
+            if v.shape != (self.shape[2], 3) or not _np.isfinite(v).all():
+                raise ValueError(f"a rotation per plane must be finite and have shape "
+                                 f"{(self.shape[2], 3)}, one vector per plane of the z axis, "
+                                 f"got shape {v.shape}")
+            self._apply_damping(self._sponge_args, self._drag, v)
+            return
+        self._apply_damping(self._sponge_args, self._drag,
+                            None if f is None else _rotation_vector(f, self.dim))
 
-    def _set_damping(self, drag, rotation) -> None:
-        if self._damping == "sponge":
-            if drag is None and rotation is None:
-                return
-            raise NotImplementedError("a sponge layer (set_sponge) cannot be used together "
-                                      "with set_drag or set_rotation yet")
+    def _apply_damping(self, sponge, drag, rotation) -> None:
+        """Passes the sponge layer (the arguments of the C++ set_sponge up to the scalar
+        fields, or None), the drag and the rotation to the solver. A rotation per plane, and a
+        sponge together with any rotation (3D), go through the rotation per plane of the C++
+        solver; the rest through its sponge, as before. Raises before anything is changed."""
+        if drag is not None and not drag.any():
+            drag = None
+        if _np.ndim(rotation) == 1 and not rotation.any():
+            rotation = None
+        if sponge is self._sponge_args and drag is self._drag and rotation is self._rotation:
+            return
         empty = _np.zeros(0)
-        rate, directions, rotation_part = _damping_parts(drag, rotation, self.dim)
-        if rate == 0.0:
-            self._c.set_sponge(empty, [0.0] * 3, empty, [], [], empty, [1.0] * 3, [0.0] * 3)
+        planes = rotation if _np.ndim(rotation) == 2 else None
+        if sponge is not None and (drag is not None or rotation is not None):
+            if drag is not None or self.dim != 3:
+                raise NotImplementedError(
+                    "a sponge layer (set_sponge) cannot be used together with set_drag"
+                    + ("" if self.dim == 3 else " or, in 2D, set_rotation") + " yet")
+            if planes is None:
+                planes = _np.tile(rotation, (self.shape[2], 1))
+        if planes is not None:
+            if drag is not None:
+                raise NotImplementedError("a drag (set_drag) cannot be used together with a "
+                                          "rotation that changes with z (a Stokes drift) yet")
+            if _np.abs(planes).max() >= 2.0:
+                raise ValueError(f"a Coriolis parameter must be below 2 per time step, got "
+                                 f"{_np.abs(planes).max():g}; use a smaller time step")
+            self._c.set_sponge(*(sponge or (empty, [0.0] * 3, empty, [], [], empty)),
+                               [1.0] * 3, [0.0] * 3)
+            self._c.set_rotation_profile(_np.ascontiguousarray(planes).ravel())
         else:
+            rate, directions, rotation_part = _damping_parts(drag, rotation, self.dim)
             if rate >= 2.0:
                 raise ValueError(f"a drag rate or Coriolis parameter must be below 2 per "
                                  f"time step, got {rate:g}; use a smaller time step")
-            self._c.set_sponge(_np.full(int(_np.prod(self.shape)), rate), [0.0] * 3, empty, [], [],
-                               empty, directions, rotation_part)
-        self._drag, self._rotation = drag, rotation
-        self._damping = "drag" if rate > 0.0 else None
+            if self._planes:
+                self._c.set_rotation_profile(empty)
+            if sponge is not None:
+                self._c.set_sponge(*sponge, [1.0] * 3, [0.0] * 3)
+            elif rate == 0.0:
+                self._c.set_sponge(empty, [0.0] * 3, empty, [], [], empty, [1.0] * 3, [0.0] * 3)
+            else:
+                self._c.set_sponge(_np.full(int(_np.prod(self.shape)), rate), [0.0] * 3, empty,
+                                   [], [], empty, directions, rotation_part)
+        self._sponge_args, self._drag, self._rotation = sponge, drag, rotation
+        self._planes = planes is not None
 
     # ---- two-phase flow (phase field) ---------------------------------------
     def add_phase_field(self, rho_light: float, rho_heavy: float, nu_light: float,
@@ -2022,6 +2089,11 @@ def _copied(a):
     return a
 
 
+def _no_stress(stress):
+    if stress is not None and _np.any(stress):
+        raise NotImplementedError("stress= is not available on a refined grid yet")
+
+
 def _setup(state: bool = False):
     """A RefinedSolver method that sets the run up: see RefinedSolver._call."""
     def wrap(method):
@@ -2284,14 +2356,17 @@ class RefinedSolver:
     @_setup()
     def add_boundary(self, kind: str = "wall", velocity=(0.0, 0.0, 0.0),
                      density: float = 1.0, scalar=None, scalar_bc="auto",
-                     slip_length: float = 0.0, amplitude=1.0, scalar_transfer=0.0) -> int:
+                     slip_length: float = 0.0, amplitude=1.0, scalar_transfer=0.0,
+                     stress=None) -> int:
         """Register a boundary behaviour (see :meth:`Solver.add_boundary`).
         ``slip_length`` is in level-0 cells; an inlet profile is a function
         ``f(x, y[, z])`` of the cell centres in level-0 units, evaluated on
         every level, or an array of shape ``(dim, *shape)`` on the level-0
         grid: every cell of every level then takes the value of the level-0
         cell that holds its centre (no interpolation, so values of cells
-        that are not inlet cells never mix in)."""
+        that are not inlet cells never mix in). ``stress`` is not available
+        on a refined grid yet."""
+        _no_stress(stress)
         id = _set_boundary(self, None, kind, velocity, density, scalar, scalar_bc,
                            slip_length, amplitude, scalar_transfer)
         self._kinds[id] = kind.lower()
@@ -2300,7 +2375,9 @@ class RefinedSolver:
     @_setup()
     def update_boundary(self, id: int, kind: str = "wall", velocity=(0.0, 0.0, 0.0),
                         density: float = 1.0, scalar=None, scalar_bc="auto",
-                        slip_length: float = 0.0, amplitude=1.0, scalar_transfer=0.0) -> None:
+                        slip_length: float = 0.0, amplitude=1.0, scalar_transfer=0.0,
+                        stress=None) -> None:
+        _no_stress(stress)
         _set_boundary(self, id, kind, velocity, density, scalar, scalar_bc, slip_length,
                       amplitude, scalar_transfer)
         self._kinds[int(id)] = kind.lower()
@@ -3213,6 +3290,9 @@ class RefinedSolver:
         initial state. Not stored in a checkpoint. Not with moving (IBM)
         bodies, porous zones, a phase field or the adjoint.
         """
+        if _np.ndim(f) == 2:
+            raise NotImplementedError("a rotation per plane of the z axis is not available on a "
+                                      "refined grid yet")
         self._set_damping(self._drag, None if f is None else _rotation_vector(f, self.dim))
 
     def _set_damping(self, drag, rotation) -> None:

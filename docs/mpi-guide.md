@@ -1,5 +1,11 @@
 # Running Lattiflow on several ranks with MPI: a guide
 
+:::{note}
+MPI is paused. The code stays in the repository, but from version 0.3.2 on Lattiflow is built and tested with
+OpenMP and CUDA only. The last version tested with MPI is 0.3.1 (1, 2 and 4 CPU ranks). If you need runs on
+many nodes and want to continue this part, you are welcome: see [Contributing](developer/contributing.md).
+:::
+
 This guide explains how Lattiflow splits one grid over several MPI ranks
 (processes), each with its own CPU cores or GPU. It covers:
 
@@ -437,6 +443,7 @@ catches the error can go on:
 | `write_vtk` with `VtkOptions::extra` non-empty | (from `derived`) | the extra fields are `derived()` |
 | `add_boundary`, `update_boundary` with `BoundaryType::Outflow` (convective outflow) | "not available ... yet" | its ghost populations live in the boundary cells and are not exchanged |
 | `make_solver()` with `Collision::HRR` on more than one rank | "not available ... yet" | the HRR strain stencil reaches two cells next to walls; the slabs have one ghost plane |
+| `set_rotation_profile` (a rotation vector per plane of the z axis: Stokes drift, sponge layer together with a rotation) | "needs the regular Solver on one device (not with MPI)" | not ported |
 
 `has_phase_field()` returns false and `averaging_samples()` returns 0.
 `make_solver()` itself throws `std::invalid_argument` when

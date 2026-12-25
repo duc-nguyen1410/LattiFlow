@@ -236,7 +236,7 @@ Memory layout, bandwidth limit, transfers, profiling, tuning.
 :link: mpi-guide
 :link-type: doc
 
-Slab decomposition, halo exchange, running on several ranks.
+Paused, not tested with new versions: slab decomposition, halo exchange, running on several ranks.
 :::
 
 :::{grid-item-card} Methods and code

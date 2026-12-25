@@ -19,9 +19,9 @@ KOKKOS_FORCEINLINE_FUNCTION void density_momentum(const Real* f, Real& rho, Real
   LATTIFLOW_UNROLL
   for (int i = 0; i < S::Q; ++i) {
     rho += f[i];
-    jx += f[i] * Real(S::cx(i));
-    jy += f[i] * Real(S::cy(i));
-    if constexpr (S::dim == 3) jz += f[i] * Real(S::cz(i));
+    add_c(jx, S::cx(i), f[i]);
+    add_c(jy, S::cy(i), f[i]);
+    add_c(jz, S::cz(i), f[i]);
   }
 }
 

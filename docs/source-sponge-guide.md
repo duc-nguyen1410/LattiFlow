@@ -1,7 +1,7 @@
 # Scalar source terms and sponge layers
 
 Two additions to the uniform `Solver` (2D and 3D, every lattice and collision
-operator, CPU and GPU, also with MPI) and to `RefinedSolver` (§7):
+operator, CPU and GPU) and to `RefinedSolver` (§7):
 
 - a **source term** in the equation of a scalar, for heating, a reaction at a
   given rate, or a background gradient that has been taken out of the scalar
@@ -316,6 +316,18 @@ in the exact equations. $|f|\,\Delta t$ must stay below 2.
 It can be combined with `set_drag`. In C++ it is the member `rotation` of
 `Sponge`.
 
+On a uniform 3D grid it can also be combined with a sponge layer (`set_sponge`;
+not with a drag and a sponge at once). The two forces are then solved together
+with the velocity,
+$\mathbf{F} = -\sigma\rho\,(\mathbf{u} - \mathbf{u}_t) - \rho\,\mathbf{f}\times\mathbf{u}$:
+the target belongs to the sponge alone. In a uniform flow the difference to the
+velocity at which the two forces cancel,
+$W_\infty = \sigma W_t / (\sigma + i f)$ for $W = u + i v$ and a rotation about
+$z$, is multiplied per step by
+$\big(1 - (\sigma + i f)\Delta t/2\big) / \big(1 + (\sigma + i f)\Delta t/2\big)$.
+In lattice units `Solver.set_rotation` also takes one vector per plane of the
+$z$ axis, an array of shape `(nz, 3)` (§8.4).
+
 **In 2D a constant $f$ usually changes nothing.** In an incompressible flow in
 the plane, between walls or in a periodic box, the pressure balances the Coriolis
 force and the velocity stays the same. Rotation matters with all three velocity
@@ -331,6 +343,8 @@ these.
 | MPI (`Config::mpi_comm`) | supported; the results equal the one-device run bit for bit |
 | probes, VTK output, post-processing (`derived`, reductions, averages) | supported; they read the velocity and the scalars with the sponge and the source taken into account |
 | `RefinedSolver` | supported, see §7 |
+| sponge with a rotation (`set_rotation`), uniform 3D grid | supported, also with a Stokes drift (§8) |
+| sponge with a drag (`set_drag`); sponge with a rotation in 2D or on a refined grid | not yet: the second of the two calls raises `NotImplementedError` (with `Simulation` on a refined grid: the first `run`) |
 | sponge with moving (IBM) bodies | not yet: `run` raises an error |
 | porous zones with a rotation, or with a drag that differs between the components | not available: `run` raises an error |
 | sponge with a phase field | not yet: `run` raises an error |
@@ -534,3 +548,339 @@ What the numbers say:
   level coupling are taken one step ahead, as with a body force that starts
   with the run; the larger velocity difference at t = 40 would then be a
   sound wave, whose velocity a sponge damps at half its rate.
+
+## 8. Wind and waves on a flat surface
+
+Two inputs of `Simulation` for a layer of water under a flat surface, on a
+uniform grid: the stress of the wind on a free-slip face, and the Stokes drift
+of the surface waves (Craik-Leibovich equations). The surface itself stays
+flat; the waves are present only through their drift.
+
+### 8.1 Wind stress: `stress=` of `set_boundary`
+
+```python
+sim.set_boundary("z+", "free_slip", stress=(tau_x, tau_y))   # Pa: force of the wind on the fluid per area
+```
+
+A free-slip face then has, in place of $\partial u_t/\partial n = 0$,
+
+$$\rho\,\nu\,\frac{\partial \mathbf{u}_t}{\partial n} = \boldsymbol{\tau},$$
+
+with $n$ pointing out of the fluid. `stress` holds the components of
+$\boldsymbol{\tau}$ along the other axes of the face, in their order: two
+numbers in 3D, one in 2D. The unit is Pa; in a script that works in its own
+units it is the unit of `pressure` (density × velocity²). It works on any face
+of the box, in 2D and 3D, and needs no Stokes drift.
+
+**How it is computed.** A free-slip face reflects the populations that hit it.
+With a stress it adds to each population $i$ that comes in through the face
+
+$$18\,w_i\,\mathbf{c}_i\cdot\boldsymbol{\tau}_l,$$
+
+with $w_i$ and $\mathbf{c}_i$ the weight and the velocity of the lattice and
+$\boldsymbol{\tau}_l$ the stress in lattice units. Over the populations that
+come in through a flat face $\sum_i w_i\,c_{it}^2 = 1/18$ on D2Q9, D3Q19 and
+D3Q27, so the cell next to the face gains the momentum
+$\boldsymbol{\tau}_l$ per unit area and step, and nothing else: density and
+normal momentum do not change. A linear shear flow under a stress is exact in
+every cell, for every viscosity (§8.5; MRT has an error, also between walls,
+that grows with the square of the speed: about 10⁻⁶ at a lattice speed of 0.01).
+In `Solver` it is `add_boundary("free_slip", stress=...)`, in lattice units.
+Where the face meets a wall, `Simulation` gives the cells of the edge to the
+face with the stress: every fluid cell next to the face then gets the whole
+stress. With `Solver` do the same in `geometry`. Beside an edge cell of a wall
+the fluid gets only half of the component that points at the wall, and the total
+mass changes in every step by half of this component per cell of the edge,
+unless a wall has the opposite edge too. Not on a refined grid.
+
+### 8.2 Stokes drift: `set_stokes_drift`
+
+```python
+sim.set_stokes_drift(lambda z: (Us * np.exp(2 * k * (z - Lz)), 0.0))   # (u_s, v_s) in m/s at the height z in m
+```
+
+The drift is steady and horizontal,
+$\mathbf{u}_s = (u_s(z), v_s(z), 0)$, with $z$ the last axis (the vertical),
+in a 3D simulation. The velocity that Lattiflow solves, takes in
+`set_velocity` and returns in `velocity()` is the Lagrangian mean
+$\mathbf{u} = \mathbf{u}_E + \mathbf{u}_s$. With constant viscosity the
+Craik-Leibovich equations for it are
+
+$$\frac{\partial \mathbf{u}}{\partial t} + \mathbf{u}\cdot\nabla\mathbf{u}
+ = -\frac{\nabla p}{\rho} - \mathbf{f}_{\mathrm{eff}}\times\mathbf{u}
+ + \nu\nabla^2\mathbf{u} - \nu\,\frac{d^2\mathbf{u}_s}{dz^2} + \dots,
+ \qquad
+ \mathbf{f}_{\mathrm{eff}} = \mathbf{f} + \Big(\frac{dv_s}{dz},\, -\frac{du_s}{dz},\, 0\Big),$$
+
+where $\mathbf{f}$ is the vector of `set_rotation` (zero without it) and the
+dots stand for the terms that are there without the drift (body forces,
+buoyancy). The vortex force $(\nabla\times\mathbf{u}_s)\times\mathbf{u}$ is the
+Coriolis force of the vector $(dv_s/dz, -du_s/dz, 0)$, which changes with
+height. The viscous term keeps the viscosity acting on the Eulerian mean
+$\mathbf{u}_E$. The scalars are carried by $\mathbf{u}$, which holds the
+drift; their equations do not change.
+
+- **The profile** is a function of the height `z` (a NumPy array, in the
+  coordinates of the box) that returns the pair `(u_s, v_s)`, each an array
+  like `z` or one number. `None` removes the drift.
+- **Derivatives.** Lattiflow takes them with centred differences on the cell
+  size $\Delta x$: at a cell centre
+  $u_s' = [u_s(z + \Delta x/2) - u_s(z - \Delta x/2)]/\Delta x$ and
+  $u_s'' = [u_s(z + \Delta x) - 2u_s(z) + u_s(z - \Delta x)]/\Delta x^2$, and
+  on a face the first formula. So the profile is also called up to half a
+  cell outside the box and must be defined there.
+- **Faces of the vertical axis.** The axis must not be periodic, and its faces
+  must be `"wall"` or `"free_slip"`. A wall has no slip for the Eulerian mean:
+  $\mathbf{u} = \mathbf{U}_{\mathrm{wall}} + \mathbf{u}_s$ at the face. A
+  free-slip face has
+  $\nu\,\partial\mathbf{u}/\partial z = \boldsymbol{\tau}/\rho + \nu\,d\mathbf{u}_s/dz$
+  with the wind stress of §8.1 (zero without one): the stress acts on the
+  Eulerian mean. A plain `"free_slip"` face is therefore stress-free for
+  $\mathbf{u}_E$, not for $\mathbf{u}$.
+- **Output.** `sim.stokes_drift()` returns the drift at the cell centres in
+  the shape and unit of `sim.velocity()`; the Eulerian mean is
+  `sim.velocity() - sim.stokes_drift()`.
+- **Start.** Call `set_stokes_drift` before `set_velocity`. The fluid at rest
+  in the Eulerian mean is $\mathbf{u} = \mathbf{u}_s$, not zero:
+  `sim.set_velocity(lambda x, y, z: (u_s(z), v_s(z), 0 * z))`.
+- **Sponge layers** (`set_sponge`, §2) relax the Eulerian mean, like the walls:
+  `velocity=` is the target of $\mathbf{u} - \mathbf{u}_s$, so the flow is
+  pulled towards $\mathbf{u}_t + \mathbf{u}_s(z)$. The scalars are relaxed as
+  without the drift. `set_sponge` and `set_stokes_drift` can be called in
+  either order. A layer at the bottom stands for water that goes on below
+  the box (second block of §8.3).
+
+A model in which the viscous term and the surface stress act on $\mathbf{u}$
+itself differs from this one by the term $-\nu\,d^2\mathbf{u}_s/dz^2$ and in
+the surface condition.
+
+### 8.3 Example: the Ekman layer with waves
+
+A layer of depth $H$ under a wind along $x$, on a frame that rotates about the
+vertical, with a wall at the bottom. Lengths are in $H$, velocities in
+$U = \tau/(\rho\sqrt{\nu f})$, the surface speed of a deep layer under this
+wind. The flow depends on the height alone, so the box is 4 cells wide.
+
+```python
+import numpy as np
+import lattiflow as lf
+
+Re, E = 4.0, 1.0 / 18.0             # U H / nu and nu / (f H^2): the layer is 3 Ekman depths deep
+nu, f = 1.0 / Re, 1.0 / (E * Re)    # viscosity and Coriolis parameter
+stress = (nu * f) ** 0.5            # wind stress over density
+Us, k = 1.0, 2.0                    # drift at the surface and wavenumber of the waves
+
+
+def drift(z):                       # (u_s, v_s) at the height z
+    return Us * np.exp(2 * k * (z - 1.0)), 0.0
+
+
+n = 32
+# ref_length, ref_velocity: the depth and the largest speed expected (fixes the time step);
+# lattice_velocity: here from a lattice viscosity of 0.2
+sim = lf.Simulation((4 / n, 4 / n, 1.0), ref_length=1.0, cells=n, ref_velocity=1.0,
+                    viscosity=nu, periodic=(True, True, False), lattice_velocity=0.2 * Re / n)
+sim.set_boundary("z+", "free_slip", stress=(stress, 0.0))    # the wind; the bottom stays a wall
+sim.set_rotation((0.0, 0.0, f))
+sim.set_stokes_drift(drift)
+sim.set_velocity(lambda x, y, z: (drift(z)[0], 0 * z, 0 * z))
+sim.run(time=32.0)                                           # 8 viscous times H^2 / nu
+u_E = sim.velocity() - sim.stokes_drift()                    # Eulerian mean
+print("Eulerian mean current at the surface:", u_E[:2, 0, 0, -1].round(4))
+```
+
+It prints `Eulerian mean current at the surface: [ 0.1195 -0.9049]`; the exact steady
+profile gives (0.1189, −0.9051) at that height.
+[`examples/stokes_ekman.py`](../examples/stokes_ekman.py) runs the layer
+without and with the drift and compares both with the exact profiles:
+
+![Wind-driven layer without and with the Stokes drift](stokes_ekman.png)
+
+*Eulerian mean current of the wind-driven layer at Ekman number 1/18, 32 cells
+over the depth: lines exact, circles Lattiflow. Largest error
+4.0·10⁻⁴ of the largest speed without the drift and 7.9·10⁻⁴ with it.*
+
+**Deep water: a sponge layer in place of the bottom.** The same wind and waves
+over water that goes on below the box. The box is 2 $H$ deep, its bottom is a
+free-slip face, and a sponge layer in the lowest 0.75 $H$ pulls the Eulerian
+mean $\mathbf{u} - \mathbf{u}_s$ to rest (rate 2 $U/H$ at the bottom, zero at
+its upper edge):
+
+```python
+import numpy as np
+import lattiflow as lf
+
+Re, E = 4.0, 1.0 / 18.0
+nu, f = 1.0 / Re, 1.0 / (E * Re)
+stress = (nu * f) ** 0.5
+Us, k = 1.0, 2.0
+depth = 2.0                         # depth of the box
+
+
+def drift(z):
+    return Us * np.exp(2 * k * (z - depth)), 0.0
+
+
+n = 32                              # cells per unit of length
+sim = lf.Simulation((4 / n, 4 / n, depth), ref_length=1.0, cells=n, ref_velocity=1.0,
+                    viscosity=nu, periodic=(True, True, False), lattice_velocity=0.2 * Re / n)
+sim.set_boundary("z+", "free_slip", stress=(stress, 0.0))
+sim.set_boundary("z-", "free_slip")
+sim.set_rotation((0.0, 0.0, f))
+sim.set_stokes_drift(drift)
+sim.set_sponge(sim.sponge_ramp({"z-": 0.75}, rate=2.0))      # target: u - u_s = 0
+sim.set_velocity(lambda x, y, z: (drift(z)[0], 0 * z, 0 * z))
+sim.run(time=32.0)
+u_E = sim.velocity() - sim.stokes_drift()
+print("Eulerian mean current at the surface:", u_E[:2, 0, 0, -1].round(4))
+```
+
+It prints `Eulerian mean current at the surface: [ 0.1275 -0.9059]`; the exact steady
+profile of an infinitely deep layer gives (0.1256, −0.9115) at that height.
+
+### 8.4 How it is computed, and what it works with
+
+The vortex force is computed like the Coriolis force (§2.6): the 3 × 3 system
+of the force and the velocity is solved in each cell, so the force does no
+work. The rotation vector is read from a table with one entry per plane of the
+vertical axis. In lattice units this is `Solver.set_rotation(f)` with an array
+of shape `(nz, 3)`, one vector per plane (C++:
+`Solver::set_rotation_profile`); with the same vector in every plane the
+populations equal those of `set_rotation(vector)` to round-off (§8.5). These
+runs use kernels of their own. The viscous term is a body force per cell, which
+`Simulation` adds to the field of `set_body_force_field`; the surface term
+$\nu\,d\mathbf{u}_s/dz$ of a free-slip face is applied like the wind stress
+(§8.1).
+
+With a sponge layer of rate $\sigma(\mathbf{x})$ the force is
+$-\sigma\rho\,(\mathbf{u} - \mathbf{u}_t) - \rho\,\mathbf{f}_{\mathrm{eff}}(z)\times\mathbf{u}$,
+again solved together with the velocity: the same 3 × 3 system, written about
+the velocity $\mathbf{u}_t'$ at which the two forces cancel,
+$\sigma\mathbf{u}_t' + \mathbf{f}_{\mathrm{eff}}\times\mathbf{u}_t' = \sigma\mathbf{u}_t$,
+which the solver stores per cell when the target is not zero.
+
+| Combination | Status |
+|---|---|
+| uniform grid, 3D, D3Q19 / D3Q27, BGK, TRT, MRT, HRR, CPU and GPU | supported |
+| `set_rotation`, `set_body_force`, `set_body_force_field`, gravity and buoyancy, scalars | supported: the forces add |
+| sponge layers (`set_sponge`) | supported: they relax the Eulerian mean |
+| wind stress alone (`stress=`), 2D and 3D, any face; also with `set_drag` and bodies | supported |
+| LES (`smagorinsky=`) | runs; the eddy viscosity acts on $\mathbf{u}$, the drift included |
+| refined grids; 2D (Stokes drift) | not yet: `set_stokes_drift` and `stress=` raise `NotImplementedError` |
+| `set_drag`, bodies (`add_geometry`) | not yet: the second of the two calls raises `NotImplementedError` |
+| porous zones, a phase field, the adjoint (through `sim.solver`) | not available: `run` raises an error that names the Stokes drift (`set_brinkman` too, if it is called after the drift) |
+| MPI | not available: `Solver::set_rotation_profile` raises an error |
+
+Like the rotation and the sponge, the drift and the stress are part of the
+set-up and are not stored in a checkpoint.
+
+### 8.5 Validation
+
+The numbers are from `python/tests/test_stokes_drift.py`, in double precision
+with the BGK collision on the CPU. The flows depend on the height alone; $n$
+is the number of cells over the depth, and the lattice viscosity is
+$\nu_l = 0.2$ on every grid unless noted (the time step goes with the square
+of the cell size). Errors are relative to the largest speed of the reference.
+
+| Test | Reference | Result |
+|---|---|---|
+| The same rotation vector in every plane of the $z$ axis, shear flow between walls, 40 steps | `set_rotation(vector)` | populations equal bit for bit with BGK, TRT, MRT and HRR, on the CPU and on the GPU (the two runs use kernels of their own, so another build can differ in the last bits) |
+| Work of the vortex force, rotation vector that turns with the height | $\mathbf{F}\cdot\mathbf{u} = 0$ | largest $\lvert\mathbf{F}\cdot\mathbf{u}\rvert$: 6·10⁻¹⁴ of $\lvert\mathbf{F}\rvert\lvert\mathbf{u}\rvert$ |
+| Wind stress alone on the top of a layer over a wall, 2D and 3D, $\nu_l = 0.1$ and 0.2 | $u = \tau z/(\rho\nu)$ | largest error, in all cells: 6·10⁻¹² of the surface speed (round-off) |
+| Fluid at rest in the Eulerian mean, $\mathbf{u} = \mathbf{u}_s$ with a drift that turns with the height, wall below, free slip above, $n$ = 8, 16, 32 | stays at rest | largest $\lvert\mathbf{u} - \mathbf{u}_s\rvert$: 1.1·10⁻³, 5.4·10⁻⁴, 1.7·10⁻⁴ of the largest drift |
+| Ekman layer under a wind stress, 3 Ekman depths deep, $n$ = 8, 16, 32 | exact profile | largest error 7.2·10⁻³, 1.7·10⁻³, 4.0·10⁻⁴ (orders 2.12, 2.06); root mean square 5.5·10⁻³, 1.2·10⁻³, 3.0·10⁻⁴ |
+| The same layer with the Stokes drift $u_s = U e^{2k(z-H)}$, $kH = 2$ | exact profile (checked by substitution and against `scipy.integrate.solve_bvp`: 1·10⁻¹³) | largest error 1.3·10⁻², 3.2·10⁻³, 7.9·10⁻⁴ (orders 2.04, 2.02); root mean square 9.8·10⁻³, 2.4·10⁻³, 5.9·10⁻⁴ |
+| The same layer set in SI units (m, s, kg) and in units of its depth, drift speed and density | the same run | populations within 10⁻¹³, velocities within 10⁻¹² of the drift speed (the bounds of the test) |
+| Sponge in every cell with a rotation about $z$, uniform flow in a periodic box, 4041 steps | factor $\frac{1 - (\sigma + if)\Delta t/2}{1 + (\sigma + if)\Delta t/2}$ per step for $W - W_\infty$, $W_\infty = \sigma W_t/(\sigma + if)$ | largest error 3.6·10⁻¹⁵ of $\lvert W_0 - W_\infty\rvert$; $\lvert W - W_\infty\rvert$ at the end 8·10⁻¹⁵ of $\lvert W_\infty\rvert$; the two orders of the calls, one vector or one per plane: the same populations bit for bit |
+| The same with a Stokes drift without shear and free-slip faces | the same factor for the Eulerian mean, fixed point $\sigma(W_t + W_s)/(\sigma + if) - W_s$ | 2.8·10⁻¹⁵; at the end 6·10⁻¹⁵; largest vertical velocity 7·10⁻¹⁷ $U$ |
+| Sheared drift, sponge in every cell, started from $\mathbf{u} = \mathbf{u}_s + \mathbf{u}_t$, $n$ = 8, 16, 24 | stays there | largest change 2.0·10⁻³, 5.4·10⁻⁴, 2.1·10⁻⁴ of the largest drift (cells next to the surface) |
+| Ekman layer and Stokes-Ekman layer in a box 2 $H$ deep with a sponge layer in the lowest 0.75 $H$, 16 cells per $H$ | exact profile over a wall at the bottom of the box, in the uppermost $H$ | largest error 1.7·10⁻³ without the drift and 3.5·10⁻³ with it; over a wall with the same cell size 1.7·10⁻³ and 3.2·10⁻³ |
+
+On the GPU the same runs give the same errors to the digits shown, apart from
+those at round-off, and the same vector in every plane gives the populations of
+`set_rotation` bit for bit with all four collision models. One grid further
+($n$ = 16, 32, 64):
+
+| Case | Largest error | Order | r.m.s. | Order |
+|---|---|---|---|---|
+| Ekman layer under a wind stress | 1.66·10⁻³, 3.99·10⁻⁴, 9.9·10⁻⁵ | 2.06, 2.02 | 1.25·10⁻³, 2.99·10⁻⁴, 7.4·10⁻⁵ | 2.06, 2.02 |
+| Stokes-Ekman layer | 3.19·10⁻³, 7.85·10⁻⁴, 1.95·10⁻⁴ | 2.02, 2.01 | 2.39·10⁻³, 5.90·10⁻⁴, 1.47·10⁻⁴ | 2.02, 2.01 |
+| At rest in the Eulerian mean | 5.4·10⁻⁴, 1.7·10⁻⁴, 4.8·10⁻⁵ | 1.64, 1.84 | | |
+
+In the box 2 $H$ deep with the sponge layer the largest error in the uppermost
+$H$ is 1.7·10⁻³, 8.0·10⁻⁴, 9.1·10⁻⁴ without the drift and 3.5·10⁻³, 1.3·10⁻³,
+1.5·10⁻³ with it: from $n$ = 32 on it no longer falls with the cell size. The
+reference is a layer over a wall and the box ends in a sponge layer, which is a
+likely cause; it has not been examined further.
+
+**Why not a body force in the cells next to the surface?** That was the first
+version. For a steady flow that depends on the height alone, the BGK scheme
+with a force $F_j$ in the cells of plane $j$ obeys, in lattice units,
+
+$$\nu_l\,\delta^2 u_j + F_j - \beta\,\delta^2 F_j = 0, \qquad \beta = 6\nu_l^2 - \tfrac14,$$
+
+where $\delta^2$ is the second difference over the planes. A force in one layer
+of cells leaves the velocity of that layer off by $\beta$ cells of the velocity
+gradient, an error of first order in the cell size that depends on the
+viscosity. The rule of §8.1 has no such error.
+
+### 8.6 Langmuir cells and Langmuir turbulence
+
+The tests of §8.5 are one-dimensional flows. Two cases check the vortex force
+in a flow with cells and in a turbulent one.
+
+**Langmuir cells.** A layer of depth $d$ on a wall, with a constant wind stress
+along $x$ and the drift $u_s = S z$. The wind drives the current
+$u_E = U' z$, $U' = \tau/(\rho\nu)$, and rolls along the wind grow when
+$R = U' S d^4/\nu^2$ is large enough: the linear equations give
+$R_c = 669.01$ for the wavenumber of the box, $l d = 2.094$ (669.07 with the
+fit that the script uses for both). The table shows
+where the growth rate of weak rolls in Lattiflow passes through zero (TRT,
+double precision), and the growth rate at $R = 1000$.
+
+| Cells over the depth | Lattice velocity of the largest speed | $R_c$ | Difference | Growth rate at $R = 1000$, in $\nu/d^2$ (linear equations: 2.4897) |
+|---|---|---|---|---|
+| 12 | 0.05 | 677.30 | +1.2 % | 2.4153 |
+| 16 | 0.025 | 673.10 | +0.6 % | 2.4526 |
+| 32 | 0.05 | 671.81 | +0.4 % | 2.4681 |
+| 32 | 0.025 | 670.30 | +0.2 % | 2.4794 |
+
+At larger $R$ the rolls grow until they are steady. The reference is a
+solution of the same equations with the spectral code Dedalus, which is the same
+to 5 digits in the surface current on two grids. Lattiflow with 32 cells and the
+lattice velocity 0.05:
+
+| $R$ | Mean surface current, in $U' d$: Lattiflow, Dedalus | Largest upwelling, in $\nu/d$ | Largest downwelling, in $\nu/d$ |
+|---|---|---|---|
+| 800 | 0.9163, 0.9146 (+0.2 %) | 1.473, 1.488 (−1.0 %) | 2.390, 2.418 (−1.2 %) |
+| 1000 | 0.8217, 0.8203 (+0.2 %) | 2.200, 2.215 (−0.7 %) | 4.164, 4.181 (−0.4 %) |
+| 2000 | 0.6005, 0.5997 (+0.1 %) | 4.687, 4.694 (−0.2 %) | 9.235, 9.272 (−0.4 %) |
+
+The velocities of Lattiflow are the largest values at the cell centres, not
+interpolated. From the root of the repository:
+
+```bash
+python docs/langmuir/langmuir_cells.py growth --device gpu
+python docs/langmuir/langmuir_cells.py steady --device gpu
+```
+
+Scripts: [langmuir_cells.py](langmuir/langmuir_cells.py) and, for the
+reference, [langmuir_cells_dedalus.py](langmuir/langmuir_cells_dedalus.py).
+
+**Langmuir turbulence.** The "Langmuir turbulence" example of the ocean code
+Oceananigans: a box of 128 m × 128 m × 64 m with wind, waves, rotation and weak
+cooling, after 4 hours, on 128 × 128 × 64 cells in both codes. Five runs of
+Lattiflow (two random starts, single and double precision, two time steps)
+show how much one run differs from the next. $\langle w'w' \rangle$ is the
+variance of the vertical velocity, in units of the wind stress over the density:
+
+| Largest $\langle w'w' \rangle$ | Lattiflow, five runs | Its depth | Oceananigans, one run | Its depth |
+|---|---|---|---|---|
+| with waves | 3.05 to 3.57, mean 3.23 | 5.5 to 9.5 m | 3.61 | 6.5 m |
+| without waves | 1.41 to 1.78, mean 1.56 | 9.5 to 12.5 m | 1.45 | 5.5 m |
+
+The waves raise the variance 2.1 times in Lattiflow and 2.5 times in
+Oceananigans. With waves the mean profile of the five runs differs from the one
+of Oceananigans by 3.6 % of its range (r.m.s.). Without waves it differs by 11 %,
+and all five runs have the peak 4 to 7 m deeper; the cause is not known.
+Script: [langmuir_turbulence.py](langmuir/langmuir_turbulence.py).

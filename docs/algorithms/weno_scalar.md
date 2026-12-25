@@ -46,7 +46,9 @@ their neighbours, so no boundary rule of the flow is repeated. It is zero at
 walls at rest. Two boundaries move mass along the wall, through a face between
 two fluid cells, and are added to $J$: the mirrored populations of a free-slip or
 partial-slip wall, and the exchange $6 w_i \rho_w\,\mathbf{c}_i\cdot\mathbf{u}_w$ of a
-wall that moves along itself.
+wall that moves along itself. The stress $\mathbf{s}$ (lattice units) of a
+free-slip face is not: in the row next to the face the scalar moves with
+$\mathbf{u} - \mathbf{s}/2$, an error of first order in the cell size.
 
 With $\mathbf{j} = \rho\mathbf{u}$ of the cells in place of $J$, a constant $C$ would
 not stay constant where the flow is not divergence-free cell by cell, above all
@@ -124,6 +126,9 @@ scalar:
 3. The $m$ flow steps run, with the lattice scalars as usual
    (`LatticeScalarsOnly` leaves the finite-volume scalars out of the kernel).
    After each one `fv_add_links()` adds the mass that its links carried to $J$.
+   It runs two kernels: one with the short form for the cells without a boundary
+   cell among their neighbours, one with the rules for walls for a list of the
+   others. `fv_find_near()` makes the list, once after every change of the cell ids.
 4. `fv_exchange()`: $E$ and the density $\rho_1$ at the end of the window.
 5. `fv_rk3()`: SSP-RK3 (Shu & Osher) over the window, one kernel (`WenoStage`)
    per stage. With $R$ the sources and fluxes of the whole window and
@@ -218,8 +223,10 @@ the lattice): the growth rate is 0.01 % below linear theory on the regular grid 
   there is no limiter. A jump of 0 to 1 along a grid line overshoots by up to
   6 %, and by 13 to 14 % for a short time where it crosses into a finer level.
 - The total drifts: compare $\sum\rho C$ (`total_scalar`), not $\sum C$. A source
-  term, an interpolated body wall or a level edge changes it; with zero-flux
-  walls on a regular grid and no source it is constant to round-off.
+  term, an interpolated body wall or a level edge changes it, and so does a
+  moving lid that has the corner cells: it pushes mass in at one corner and out
+  at the other. With zero-flux walls at rest on a regular grid and no source it
+  is constant to round-off.
 - Slow: each window costs three stage kernels; with $m = 16$ this is small
   next to the flow steps, at $m = 1$ (fast flow, large $D$) it is not. On refined
   grids $m$ is at most 4.

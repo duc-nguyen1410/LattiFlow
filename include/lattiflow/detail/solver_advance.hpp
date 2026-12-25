@@ -9,11 +9,11 @@
 namespace lattiflow::detail {
 
 template <class S, class Exec, class Real>
-template <bool General, bool Scalars, bool Sources, class Model>
-void KokkosSolver<S, Exec, Real>::stream_collide(const ForcingT& F, const Model& model) {
+template <bool General, bool Scalars, bool Sources, class Model, class Force>
+void KokkosSolver<S, Exec, Real>::stream_collide(const Force& F, const Model& model) {
   // without sources the kernels get the base parts only (no force per cell, no
   // sponge, no source members)
-  using FK = std::conditional_t<Sources, ForcingT, ForcingBase<Real, CView>>;
+  using FK = std::conditional_t<Sources, Force, ForcingBase<Real, CView>>;
   // the finite-volume scalars are left out (weno_scalar.hpp, LatticeScalarsOnly)
   using SKBase = std::conditional_t<Sources, ScalarSetT, ScalarSetBase<SS, Real, FView, CView>>;
   using SK = LatticeScalarsOnly<SKBase, Real, CView>;

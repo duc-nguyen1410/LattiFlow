@@ -185,6 +185,9 @@ struct Boundary {
   // set_boundary_profile(). Change it with update_boundary() between steps
   // for an inlet that varies in time.
   double amplitude = 1.0;
+  // FreeSlip on a flat face of the regular grid: force on the fluid per area of the face
+  // (lattice units), along the face, e.g. a wind stress (docs/source-sponge-guide.md section 8).
+  std::array<double, 3> stress{0.0, 0.0, 0.0};
 };
 
 // How a body added with add_geometry() acts on the flow.
@@ -635,6 +638,24 @@ class Solver {
   // replaces it, a Sponge without rate removes it. Not part of a checkpoint.
   // Not with immersed (IBM) bodies, a phase field or the adjoint.
   virtual void set_sponge(const Sponge& sponge) = 0;
+  // The Coriolis force F = -rho f x u with a Coriolis parameter f that differs
+  // from plane to plane of the z axis (the vortex force of a Stokes drift
+  // u_s(z) is the one of f = (dv_s/dz, -du_s/dz, 0)): 3 nz values, (f_x, f_y,
+  // f_z) of the plane z = 0, then of z = 1, ...; each component below 2 in
+  // size, per time step. Solved together with the velocity like the rotation
+  // of Sponge, with the same result to round-off when all planes are equal
+  // (kernels of its own). 3D only. An
+  // empty vector removes it. Together with set_sponge() (the same rate in
+  // every direction, no rotation of its own) the force is
+  //   F = -rate rho (u - velocity) - rho f x u,
+  // solved together with the velocity too: the target belongs to the sponge
+  // alone. Not with immersed (IBM) bodies, porous zones, a phase field or the
+  // adjoint; not with MPI. Not part of a checkpoint.
+  virtual void set_rotation_profile(const std::vector<double>& f) {
+    if (!f.empty())
+      throw std::logic_error("lattiflow::set_rotation_profile: needs the regular Solver on one "
+                             "device (not with MPI)");
+  }
 
   // ---- buoyancy (Boussinesq) ----------------------------------------------
   // Scalars act on the flow through the body force

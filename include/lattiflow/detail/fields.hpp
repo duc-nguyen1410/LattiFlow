@@ -64,7 +64,7 @@ KOKKOS_INLINE_FUNCTION void add_half_force(const FlagView& flags, const TableVie
       double ut[3];
       forcing.target(x, y, z, ut);
       double w[6], wq[3];
-      for (int a = 0; a < 6; ++a) w[a] = forcing.w[a];
+      forcing.matrix(x, y, z, w);
       const double q[3] = {rho * (ux - ut[0]), rho * (uy - ut[1]), rho * (uz - ut[2])};
       drag_matrix(w, q, wq);
       fx -= sig * wq[0];
@@ -182,7 +182,7 @@ KOKKOS_INLINE_FUNCTION void cell_moments(const FView& f, const FlagView& flags,
     if (sig > 0.0) {  // sponge layer: its force is part of F (forcing.hpp)
       double ut[3];
       double w[6];
-      for (int a = 0; a < 6; ++a) w[a] = forcing.w[a];
+      forcing.matrix(x, y, z, w);
       forcing.target(x, y, z, ut);
       if (porous)
         sponge_porous(sig, ut, r, eps, Fb, nuk);

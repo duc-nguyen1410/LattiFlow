@@ -102,6 +102,38 @@ def test_arnoldi_drops_split_odd_even_pair():
     assert st.odd_even == 2
 
 
+class ToyMap(LinearMap):
+    """F(x) = x - G(x), so newton() solves G(x) = 0."""
+
+    def __init__(self, G):
+        self.G = G
+
+    def __call__(self, x, steps):
+        return x - self.G(x)
+
+
+def test_newton_step_limit_follows_the_size_of_the_state():
+    # G = s B arctan(x / s - y): Newton without a step limit diverges from x / s - y = 3,
+    # and a smallest step of 1e-4 is no limit for a state of size 1e-6
+    rng = np.random.default_rng(5)
+    B, y, s = np.eye(4) + 0.1 * rng.standard_normal((4, 4)), rng.standard_normal(4), 1e-6
+    fmap = ToyMap(lambda x: s * (B @ np.arctan(x / s - y)))
+    r = ecs.newton(fmap, s * (y + 3.0), 1, tol=1e-9 * s, krylov_dim=4, krylov_dim_min=1, eps=1e-6 * s,
+                   gmres_min_error=0.0)
+    assert r.success, r.history
+    assert np.allclose(r.x / s, y, rtol=0, atol=1e-8)
+
+
+def test_newton_never_raises_the_residual_and_stops():
+    # G = x^2 + 1 has no zero, its smallest residual is 1 at x = 0
+    r = ecs.newton(ToyMap(lambda x: x ** 2 + 1.0), np.array([0.7]), 1, krylov_dim=1, krylov_dim_min=1,
+                   trust_radius_min=1e-3, max_iter=200)
+    assert not r.success
+    assert all(b < a for a, b in zip(r.history, r.history[1:])), r.history
+    assert r.residual == r.history[-1] == abs(r.x[0] ** 2 + 1.0)
+    assert r.residual < 1.01 and len(r.history) < 100
+
+
 def _box(device, ra_factor):
     """2D box, hot bottom wall, cold top wall, periodic in x; gravity scaled
     by ra_factor (1 = Rayleigh number 1000, below onset at 1708)."""
@@ -581,3 +613,32 @@ def test_density_fraction_tells_acoustic_from_vortical():
     frac = ecs.density_fraction(ecs.FlowMap(s), x0, np.stack([sound, shear], axis=1))
     assert abs(frac[0] - 0.5) < 1e-3
     assert frac[1] < 1e-6
+
+
+class FoldMap:
+    """Stand-in for FlowMap with a saddle-node at mu = 0: one step is
+    x0 += 0.2 (mu - (x0 - 3)^2), x1 += 0.2 (x0 - x1), x2 *= 0.5; equilibria x0 = x1 = 3 +- sqrt(mu)."""
+    mu = 1.0
+
+    def size(self):
+        return 3
+
+    def __call__(self, x, steps):
+        x = np.array(x, dtype=float)
+        for _ in range(int(steps)):
+            x = np.array([x[0] + 0.2 * (self.mu - (x[0] - 3) ** 2), x[1] + 0.2 * (x[0] - x[1]), 0.5 * x[2]])
+        return x
+
+    def project(self, v):
+        return np.array(v, dtype=float)
+
+    def set_state(self, x):
+        pass
+
+
+def test_continuation_ends_before_a_fold():
+    # the step is enlarged after every guess here; after a failed Newton solve it must stay halved
+    fmap = FoldMap()
+    branch = ecs.continuation(fmap, lambda mu: setattr(fmap, "mu", mu), np.array([4.0, 4.0, 0.0]), 1.0, -0.1, 5,
+                              n_points=80, ds_min=0.01, tol=1e-11, max_iter=8, krylov_dim=4, krylov_dim_min=3)
+    assert 0 < branch[-1].mu < 0.05 and branch[-1].x[0] > 3 and len(branch) < 80

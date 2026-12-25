@@ -23,8 +23,8 @@ VERSION=X.Y.Z   # the version to release
 
 ## 2. Tests on CPU and GPU
 
-Continuous integration (`ci.yml`) runs only the short C++ suites, the Python
-tests and the MPI tests, on CPUs. Before a release run the full set, with the
+Continuous integration (`ci.yml`) runs only the short C++ suites and the Python
+tests, on CPUs. Before a release run the full set, with the
 six long suites, on a developer's machine, for both builds
 (setup: [Contributing](contributing.md)):
 
@@ -33,13 +33,7 @@ bash scripts/build.sh cpu   # CPU-only build in build/cpu, then every test
 bash scripts/build.sh       # GPU build in build/release, then every test
 ```
 
-The MPI tests, as in [Build, test and continuous integration](developer/contributing.md):
-
-```bash
-bash scripts/build.sh mpi --no-test
-conda activate LattiFlow
-ctest --test-dir build/mpi -R mpi --output-on-failure
-```
+MPI is paused ([MPI guide](mpi-guide.md)): a release needs no MPI tests.
 
 Check that the `ci` and `docs` workflows are green on the commit to release.
 

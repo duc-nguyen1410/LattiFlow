@@ -178,13 +178,13 @@ KOKKOS_FORCEINLINE_FUNCTION Real smagorinsky_omega(const Real* f, const Real* eq
   LATTIFLOW_UNROLL
   for (int i = 0; i < S::Q; ++i) {
     const Real d = f[i] - eq[i] + Real(0.5) * F[i];
-    const Real cx = Real(S::cx(i)), cy = Real(S::cy(i)), cz = Real(S::cz(i));
-    p[0] += cx * cx * d;
-    p[1] += cy * cy * d;
-    p[2] += cz * cz * d;
-    p[3] += cx * cy * d;
-    p[4] += cx * cz * d;
-    p[5] += cy * cz * d;
+    const int cx = S::cx(i), cy = S::cy(i), cz = S::cz(i);
+    add_c(p[0], cx * cx, d);
+    add_c(p[1], cy * cy, d);
+    add_c(p[2], cz * cz, d);
+    add_c(p[3], cx * cy, d);
+    add_c(p[4], cx * cz, d);
+    add_c(p[5], cy * cz, d);
   }
   const Real pi = Kokkos::sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2] +
                                Real(2) * (p[3] * p[3] + p[4] * p[4] + p[5] * p[5]));
@@ -238,6 +238,25 @@ struct CollisionModel {
         store(i, f[i] - wp * (f[i] - eq[i]) + (Real(1) - Real(0.5) * wp) * F[i]);
       return;
     }
+
+    // TRT on GPUs: without the correction below, which is zero but costs time. The CPU keeps
+    // it: without it the compiler fuses the other terms in another order, and CPU and GPU
+    // then differ by round-off. "Not MRT" instead of "TRT" tells the compiler that only MRT
+    // is left below, so that it drops the test of kind in each row.
+    KOKKOS_IF_ON_DEVICE((
+        if (kind != Collision::MRT) {
+          const Real wm = omega_minus(wp, lambda);
+          LATTIFLOW_UNROLL
+          for (int i = 0; i < S::Q; ++i) {
+            const int o = S::opp(i);
+            const Real fp = Real(0.5) * (f[i] + f[o]), fm = Real(0.5) * (f[i] - f[o]);
+            const Real ep = Real(0.5) * (eq[i] + eq[o]), em = Real(0.5) * (eq[i] - eq[o]);
+            const Real Fp = Real(0.5) * (F[i] + F[o]), Fm = Real(0.5) * (F[i] - F[o]);
+            store(i, f[i] - wp * (fp - ep) - wm * (fm - em) + (Real(1) - Real(0.5) * wp) * Fp +
+                         (Real(1) - Real(0.5) * wm) * Fm);
+          }
+          return;
+        }))
 
     // MRT: coefficients of the class-3 rows (zero for TRT)
     [[maybe_unused]] Real a[S::Q];

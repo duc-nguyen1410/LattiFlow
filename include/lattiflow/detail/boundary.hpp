@@ -159,7 +159,24 @@ KOKKOS_FORCEINLINE_FUNCTION bool normal_components(int i, const TableView& table
 // neighbour x (the outlet corner of a slip channel); any other boundary
 // there: bounce-back. Bounce-back fraction r = 3 nu / (3 nu + l_s) gives the
 // Navier slip length l_s (docs/boundaries/boundary-guide.md, section 3); free
-// slip (b.slip < 0) is r = 0.
+// slip (b.slip < 0) is r = 0. A stress s along a free-slip face adds
+// 18 w_i c_i . s: over the links that come in through a face, sum w_i c_t c_t is
+// 1/18 on every lattice, so the cell gains the momentum s per step and the
+// linear shear flow is exact up to the face.
+template <class S, class Real, class TableView, class NbrId>
+KOKKOS_FORCEINLINE_FUNCTION Real stress_term(int i, const TableView& table, const NbrId& nbr_id) {
+  const int c[3] = {S::cx(i), S::cy(i), S::cz(i)};
+  Real sum = 0;
+  for (int a = 0; a < S::dim; ++a) {  // the faces that the link crosses
+    if (c[a] == 0) continue;
+    const CellId id = nbr_id(direction<S>(a == 0 ? c[0] : 0, a == 1 ? c[1] : 0, a == 2 ? c[2] : 0));
+    if (!is_boundary(id) || table(id).type != kBcSlip) continue;
+    if (a != 0) sum += Real(c[0]) * table(id).sx;
+    if (a != 1) sum += Real(c[1]) * table(id).sy;
+    if (a != 2) sum += Real(c[2]) * table(id).sz;
+  }
+  return Real(18) * Real(S::w(i)) * sum;
+}
 template <class S, class Real, class TableView, class NbrId, class OwnF, class Extra>
 KOKKOS_FORCEINLINE_FUNCTION Real slip_link(int i, const BcEntry<Real>& b, const TableView& table,
                                            const NbrId& nbr_id, const OwnF& own_f,
@@ -179,9 +196,9 @@ KOKKOS_FORCEINLINE_FUNCTION Real slip_link(int i, const BcEntry<Real>& b, const 
       const CellId id = nbr_id(kt);
       if (!is_boundary(id)) spec = Real(extra.f_at(kt, j));
       else if (table(id).type == kBcZeroGradient) spec = own_f(j);
-      else return bb;
+      else return b.slip < Real(0) ? bb + stress_term<S, Real>(i, table, nbr_id) : bb;
     }
-    if (b.slip < Real(0)) return spec;  // free slip
+    if (b.slip < Real(0)) return spec + stress_term<S, Real>(i, table, nbr_id);  // free slip
     const Real r = extra.nu3 / (extra.nu3 + b.slip / extra.lev);
     return r * bb + (Real(1) - r) * spec;
   }
