@@ -1367,6 +1367,65 @@ def code_layers():
         "library and needs no CUDA compiler.", GREY, 10.5)
 
 
+@picture(5.95)
+def ibm_on_level():
+    """An immersed body on a refined grid: one level, its markers and the margin it needs (refined IBM guide)."""
+    band(0.15, 5.80, "An immersed body on a refined grid lives on one level")
+    gx, gy, dc = 0.50, 0.78, 0.36                        # corner of the drawing, a cell of level 0
+    df, fx, fy = dc / 2, gx + dc, gy + dc                # a cell of level 1, corner of the fine region
+    for k in range(14):
+        ax.plot([gx + k * dc] * 2, [gy, gy + 12 * dc], color=tint(GREY, 0.5), lw=0.7, zorder=2)
+    for k in range(13):
+        ax.plot([gx, gx + 13 * dc], [gy + k * dc] * 2, color=tint(GREY, 0.5), lw=0.7, zorder=2)
+    ax.add_patch(Rectangle((fx, fy), 22 * df, 20 * df, fc="white", ec="none", zorder=2.2))
+    for k in range(23):
+        ax.plot([fx + k * df] * 2, [fy, fy + 20 * df], color=tint(BLUE, 0.35), lw=0.45, zorder=2.4)
+    for k in range(21):
+        ax.plot([fx, fx + 22 * df], [fy + k * df] * 2, color=tint(BLUE, 0.35), lw=0.45, zorder=2.4)
+    ax.add_patch(Rectangle((fx, fy), 22 * df, 20 * df, fc="none", ec=BLUE, lw=1.8, zorder=4))
+    say(gx + 0.05, gy + 0.18, "level 0", GREY, 9.5, zorder=5)
+    say(fx + 0.07, fy + 0.18, "level 1", BLUE, 9.5, zorder=5)
+
+    c, R = np.array([11.0, 10.0]), 4.7                   # the body, in cells of level 1
+    at = lambda q: (fx + q[0] * df, fy + q[1] * df)
+    ax.add_patch(Circle(at(c), R * df, fc=tint(SLATE, 0.22), ec=SLATE, lw=1.5, zorder=3))
+    lo, hi = np.floor(c - R) - 3, np.ceil(c + R) + 3     # the cells that must be on the body's level
+    ax.add_patch(Rectangle(at(lo), (hi[0] + 1 - lo[0]) * df, (hi[1] + 1 - lo[1]) * df, fc="none", ec=PINK, lw=1.6,
+                           ls=(0, (5, 3)), zorder=5))
+    angles = 2 * np.pi * np.arange(38) / 38              # markers 0.7 cells apart, 0.5 cells inside
+    marks = c + (R - 0.5) * np.stack([np.cos(angles), np.sin(angles)], axis=1)
+    one = marks[4]                                       # the marker whose cells are shown
+    i0 = np.ceil(one - 2.5)
+    ax.add_patch(Rectangle(at(i0), 4 * df, 4 * df, fc=tint(AMBER, 0.35), ec=AMBER, lw=1.4, zorder=3.5))
+    ax.plot(*zip(*[at(q) for q in marks]), "o", color=RED, ms=3.2, zorder=6)
+    ax.plot(*at(one), "o", color=RED, mec=INK, mew=0.9, ms=5, zorder=7)
+
+    def note(y, colour, head, lines, to):
+        """A white box at height y with a bold head and lines of text, and a line to a point of the drawing."""
+        h = 0.44 + 0.24 * len(lines)
+        ax.add_patch(FancyBboxPatch((5.75, y - h / 2), 5.80, h, fc="white", ec=colour, lw=1.5, zorder=8,
+                                    boxstyle="round,pad=0,rounding_size=0.08"))
+        say(5.90, y + h / 2 - 0.22, head, fs=10.5, weight="bold", zorder=9)
+        for k, line in enumerate(lines):
+            say(5.90, y + h / 2 - 0.47 - 0.24 * k, line, GREY, 10, zorder=9)
+        ax.plot([5.75, to[0]], [y, to[1]], color=colour, lw=1.4, zorder=7, solid_capstyle="round")
+        ax.plot(*to, "o", color=colour, ms=5, zorder=9)
+
+    note(4.80, BLUE, "one body, one level",
+         ("the level of the block that holds its centre; on level L the body is",
+          r"forced and moved $2^L$ times in one step of level 0"), (fx + 22 * df, fy + 17.5 * df))
+    note(3.70, AMBER, "one marker reaches 4 × 4 cells",
+         ("it reads the velocity there and spreads its force there",), at(i0 + np.array([4, 2.6])))
+    note(2.74, RED, "markers on the surface",
+         ("0.7 cells apart and 0.5 cells inside, in cells of the body's level",), at(marks[36]))
+    note(1.64, PINK, "the body plus 3 cells must be on that level",
+         ("checked when the body is placed and before every step: a moving",
+          "body needs fine blocks along its whole path"), (fx + (hi[0] + 1) * df, fy + 4.5 * df))
+    t = say(5.75, 0.80, "refine_near={body: 1}", SLATE, 10.5, **MONO)
+    say(5.75 + size(t)[0] + 0.12, 0.80, "refines the grid around a body.", GREY, 10.5)
+    say(5.75, 0.50, "Positions, forces and torques are in the units of level 0.", GREY, 10.5)
+
+
 def swirl(x, y, r, colour=RED):
     """A vortex."""
     t = np.linspace(1.2, 3.3 * np.pi, 90)

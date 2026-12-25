@@ -15,6 +15,14 @@ level-$L$ units, at every level-$L$ step. Only the access to the Eulerian
 fields changes: a level is a list of blocks, so cell $(x, y, z)$ is found
 through a block lookup. The user sees level-0 units.
 
+```{image} ../pictures/ibm_on_level.png
+:alt: A circular body with markers on its surface inside the fine cells of level 1, which coarse cells of level 0 surround. One marker reaches four by four cells. A dashed box, the body plus three cells, lies inside level 1
+:width: 100%
+:target: ../_images/ibm_on_level.png
+```
+
+*A body, its markers and the cells that must belong to its level. Click the picture to enlarge it.*
+
 ## Pieces
 
 | Name | What it does |

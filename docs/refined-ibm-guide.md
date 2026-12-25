@@ -66,6 +66,14 @@ LattiFlow's answers:
    with exactly the same kernels as the regular solver (§4.7).
 3. The API uses **level-0 lattice units** everywhere (§4.8).
 
+```{image} pictures/ibm_on_level.png
+:alt: A circular body with markers on its surface inside the fine cells of level 1, which coarse cells of level 0 surround. One marker reaches four by four cells. A dashed box, the body plus three cells, lies inside level 1
+:width: 100%
+:target: _images/ibm_on_level.png
+```
+
+*The three answers, and the margin that the check of §4.9 asks for. Click the picture to enlarge it.*
+
 Why the finest level? The IBM error is set by the marker spacing and the
 width of the delta function, both about one cell: an IBM body is only as
 well resolved as the grid it sits on. Putting the markers on a coarser level
