@@ -6,7 +6,7 @@
 //   RowRecords ...... the records of StoreMoments (refined_moments.hpp) sorted by rows
 //   StepRow ......... the kernel: BlockStreamCollide (refined_step.hpp) on the cells of a row, and
 //                     the records of these cells
-//   step_rows ....... step_cells() (time_step.hpp) with this kernel
+//   step_rows ....... runs it on all rows of a level
 //   FillCells ....... HaloFill (level_coupling.hpp) for a number of halo cells at once
 //
 // A CPU core does the arithmetic of 2 to 8 cells with one vector instruction, if the compiler
@@ -23,11 +23,13 @@
 #include "lattiflow/detail/refined_step.hpp"
 
 // LATTIFLOW_INLINE_ALL: a function into which the compiler copies all that it calls. A single call
-// left in a loop keeps it from using vector instructions.
+// left in a loop keeps it from using vector instructions. LATTIFLOW_APART: one that stays a function.
 #if defined(__GNUC__) || defined(__clang__)
 #define LATTIFLOW_INLINE_ALL __attribute__((flatten))
+#define LATTIFLOW_APART __attribute__((noinline))
 #else
 #define LATTIFLOW_INLINE_ALL
+#define LATTIFLOW_APART
 #endif
 // LATTIFLOW_SIMD: the passes of the next loop do not depend on each other. Arrays of a pass belong
 // into a function that the loop calls: those of the loop itself stay in memory (GCC), and then it
@@ -108,8 +110,8 @@ inline void with_fixed(const CollisionModel<Real>& m, const Body& body) {
 
 // The records of a level by rows: those of row r are cells(n, 1), of the cell at x = cells(n, 0),
 // n = first(r) .. first(r + 1) - 1. A record holds sums over the populations that the collision
-// starts from, so a kernel that has pulled them writes it at little cost. `store`: StoreMoments,
-// for the cells that this kernel does not step.
+// starts from, so a kernel that has pulled them writes it at little cost. store: StoreMoments, for
+// the other cells.
 template <class Store, class IndexList, class CellList>
 struct RowRecords {
   Store store;
@@ -117,37 +119,45 @@ struct RowRecords {
   CellList cells;
 };
 
-// The cells of a row of a block, x = 0 .. B - 1, stepped as the kernel `cell` does: a
-// BlockStreamCollide without boundary rules (its ids of the neighbours are FluidIds), which leaves
-// out the cells with a boundary id, among them those marked in Level::inner_ids. The records of
-// all cells of the row are written.
-template <class Cell, class Records>
+// The cells of a row of a block, x = 0 .. B - 1, stepped as BlockStreamCollide (refined_step.hpp)
+// steps them, and the records of the row. `cell`, this kernel, does it itself, one cell after the
+// other, if a cell of the row lies in a porous zone or in a sponge or has a scalar source.
+// Force: whether there is any force. marks: the ids of the cells, with a boundary id in those beside
+// a boundary cell too (Level::inner_ids), or FluidIds: no boundaries.
+template <bool Force, class Cell, class Marks, class Records>
 struct StepRow;
-template <class S, class Real, class FView, class TableView, class NbrView, class ScalarsT, int B,
-          bool Force, bool Scalars, class Model, class Src, class OwnIds, class Records>
-struct StepRow<BlockStreamCollide<S, Real, FView, FluidIds, TableView, NbrView, ScalarsT, B, Force,
+template <bool Force, class S, class Real, class FView, class Ids, class TableView, class NbrView,
+          class ScalarsT, int B, bool General, bool Scalars, class Model, class Src, class OwnIds,
+          class Marks, class Records>
+struct StepRow<Force,
+               BlockStreamCollide<S, Real, FView, Ids, TableView, NbrView, ScalarsT, B, General,
                                   Scalars, Model, Src, OwnIds>,
-               Records> {
-  using Cell = BlockStreamCollide<S, Real, FView, FluidIds, TableView, NbrView, ScalarsT, B, Force,
+               Marks, Records> {
+  using Cell = BlockStreamCollide<S, Real, FView, Ids, TableView, NbrView, ScalarsT, B, General,
                                   Scalars, Model, Src, OwnIds>;
   using Shape = BlockShape<S::dim, B>;
   using SS = ScalarLattice<S>;
   static constexpr int kRows = Shape::interior / B;  // of a block
+  static constexpr bool kBoundaries = !std::is_same_v<Marks, FluidIds>;
   static constexpr bool kSources = !std::is_same_v<Src, NoBlockSources>;
   static constexpr int K = kMoments<S::dim>, KS = kScalarMoments<S::dim>;
   Cell cell;
+  Marks marks;
   Records rec;
 
   void operator()(const index_t r) const {
     const int b = r / kRows, y = (r - b * kRows) % B, z = (r - b * kRows) / B;
     const int p = Shape::index(0, y, z);
-    bool step[B];  // the cells of this row to step
-    int count = 0;
-    bool plain = true;  // no cell lies in a porous zone or in a sponge or has a scalar source
+    const index_t rec0 = rec.first(r), rec1 = rec.first(r + 1);
+    bool step[B], beside[B];  // the cells of this row to step, and those beside a boundary cell
+    int fluid = 0, near = 0;
+    bool plain = true;
     for (int x = 0; x < B; ++x) {
       const CellId own = cell.own_ids(p + x, b);
       step[x] = !is_boundary(own);
-      count += step[x];
+      beside[x] = step[x] && is_boundary(marks(p + x, b));
+      fluid += step[x];
+      near += beside[x];
       plain = plain && own < kFirstPorousId;
     }
     if constexpr (kSources) {
@@ -155,16 +165,21 @@ struct StepRow<BlockStreamCollide<S, Real, FView, FluidIds, TableView, NbrView, 
       for (int x = 0; x < B; ++x)
         plain = plain && !(cell.src.sponge.template sigma<Real>(p + x, b, 0) > Real(0));
     }
-    if (count == 0 || !plain) {
-      for (index_t n = rec.first(r); n < rec.first(r + 1); ++n) store(rec.cells(n, 1));
-      for (int x = 0; x < (count > 0 ? B : 0); ++x) cell(r * B + x);
-      return;
+    if constexpr (kBoundaries || kSources) {
+      if (fluid == 0 || !plain) {
+        for (index_t n = rec0; n < rec1; ++n) store(rec.cells(n, 1));
+        if (fluid > 0) one_by_one(r);
+        return;
+      }
     }
     alignas(64) Real f[S::Q][B], F[3][B], j[3][B], out[S::Q][B];
     pull_row<S, B>(cell.g_in, cell.nbr, y, z, b, f);
-    if (rec.first(r) < rec.first(r + 1)) records(r, step, f);
+    if constexpr (kBoundaries)
+      for (int x = 0; x < (near > 0 ? B : 0); ++x)
+        if (beside[x]) boundaries(x, y, z, b, f);
+    if (rec0 < rec1) records(r, step, f);
     if constexpr (Force) force(p, b, F);
-    const bool all = count == B;  // then f* goes to its place at once
+    const bool all = fluid == B;  // then f* goes to its place at once
     Real* const to = all ? &cell.g_out(p, 0, b) : out[0];
     with_fixed(cell.model, [&](const auto& model) {
       collide(cell.table, f, F, cell.omega, model, to, all ? Shape::cells : B, j);
@@ -173,12 +188,31 @@ struct StepRow<BlockStreamCollide<S, Real, FView, FluidIds, TableView, NbrView, 
       for (int i = 0; i < S::Q; ++i) copy(step, out[i], &cell.g_out(p, i, b));
     if constexpr (Scalars)
       for (int s = 0; s < cell.sc.n; ++s)
-        if (cell.sc.h_in[s].data() != nullptr) scalar(s, r, p, y, z, b, step, j);  // else finite volumes
+        if (cell.sc.h_in[s].data() != nullptr)  // else finite volumes
+          scalar(s, r, y, z, b, step, beside, near, j);
   }
 
  private:
+  static void copy(const bool* step, const Real* from, Real* to) {
+    for (int x = 0; x < B; ++x)
+      if (step[x]) to[x] = from[x];
+  }
+
+  LATTIFLOW_APART void one_by_one(index_t r) const {
+    for (int x = 0; x < B; ++x) cell(r * B + x);
+  }
+
+  // The populations of a cell beside a boundary: those from boundary cells by their rules.
+  LATTIFLOW_APART LATTIFLOW_INLINE_ALL void boundaries(int x, int y, int z, int b, Real (&f)[S::Q][B]) const {
+    Real g[S::Q];
+    rec.store.pull(
+        Shape::index(x, y, z), b, x, y, z, [&](int i) { return f[i][x]; }, g,
+        [&](int i, Real v) { write_up<S, B>(cell.g_out, cell.nbr, x, y, z, b, i, v); });
+    for (int i = 0; i < S::Q; ++i) f[i][x] = g[i];
+  }
+
   // Record k as StoreMoments writes it.
-  LATTIFLOW_INLINE_ALL void store(int k) const {
+  LATTIFLOW_APART void store(int k) const {
     if constexpr (kSources)  // with the force per cell, if there is one
       StoreMomentsForce<Real, decltype(rec.store)>{rec.store}(k);
     else
@@ -191,9 +225,11 @@ struct StepRow<BlockStreamCollide<S, Real, FView, FluidIds, TableView, NbrView, 
     moments(f, m);
     for (index_t n = rec.first(r); n < rec.first(r + 1); ++n) {
       const int x = rec.cells(n, 0), k = rec.cells(n, 1);
-      if (!step[x]) {
-        store(k);
-        continue;
+      if constexpr (kBoundaries) {
+        if (!step[x]) {
+          store(k);
+          continue;
+        }
       }
       for (int c = 0; c < K; ++c) rec.store.out(k, c) = m[c][x];
       for (int s = 0; s < (kSources ? cell.sc.n : 0); ++s)
@@ -212,11 +248,6 @@ struct StepRow<BlockStreamCollide<S, Real, FView, FluidIds, TableView, NbrView, 
     };
     LATTIFLOW_SIMD
     for (int x = 0; x < B; ++x) cell(x);
-  }
-
-  static void copy(const bool* step, const Real* from, Real* to) {
-    for (int x = 0; x < B; ++x)
-      if (step[x]) to[x] = from[x];
   }
 
   // The force on each cell, as in BlockStreamCollide.
@@ -267,10 +298,17 @@ struct StepRow<BlockStreamCollide<S, Real, FView, FluidIds, TableView, NbrView, 
   }
 
   // Scalar s of all cells: streaming, C = sum_i h_i and the collision with the flux rho u.
-  void scalar(int s, index_t r, int p, int y, int z, int b, const bool* step,
-              const Real (&j)[3][B]) const {
+  void scalar(int s, index_t r, int y, int z, int b, const bool* step, const bool* beside,
+              int near, const Real (&j)[3][B]) const {
+    const int p = Shape::index(0, y, z);
     alignas(64) Real h[SS::Q][B], c[B];
     pull_row<SS, B>(cell.sc.h_in[s], cell.nbr, y, z, b, h);
+    for (int x = 0; x < (near > 0 ? B : 0); ++x) {
+      if (!beside[x]) continue;
+      Real k[SS::Q];
+      pull_scalar<SS, B, Real>(cell.sc.h_in[s], cell.flags, cell.table, cell.nbr, s, x, y, z, b, k);
+      for (int i = 0; i < SS::Q; ++i) h[i][x] = k[i];
+    }
     for (index_t n = rec.first(r); n < rec.first(r + 1); ++n) {  // C and J = sum_i c_i h_i
       const int x = rec.cells(n, 0), k = rec.cells(n, 1);
       if (!step[x]) continue;
@@ -303,41 +341,34 @@ struct StepRow<BlockStreamCollide<S, Real, FView, FluidIds, TableView, NbrView, 
   }
 };
 
-// OnCells (time_step.hpp) in one piece of code.
-template <class Cell, class List>
-struct NearCells {
-  Cell cell;
-  List cells;
-  LATTIFLOW_INLINE_ALL void operator()(const index_t k) const { cell(cells(k)); }
-};
-
-// step_cells() on a CPU with StepRow: the cells away from boundaries by rows of the level's
-// blocks, then those of the list `near` one by one; the records of the level on the way.
-template <class Exec, bool General, bool MayBePlain, class Make, class Ids, class List, class Records>
+// The rows of all blocks of a level, on a CPU. make(general, near, ids of the neighbours, own ids):
+// BlockStreamCollide, as in step_cells() (time_step.hpp). MayBePlain: without a force the cells do
+// not need the terms of one.
+template <class Exec, bool General, bool MayBePlain, class Make, class Ids, class Records>
 void step_rows(const std::string& name, int blocks, const Make& make, const Ids& ids,
-               const Ids& inner, const List& near, bool boundaries, bool force,
-               const Records& records) {
-  using Range = Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>>;
+               const Ids& marks, bool boundaries, bool force, const Records& records) {
   constexpr std::true_type yes;
   constexpr std::false_type no;
-  const auto rows = [&](const auto& cell) {
-    using Row = StepRow<std::decay_t<decltype(cell)>, Records>;
-    Kokkos::parallel_for(name, Range(0, index_t(Row::kRows) * blocks), Row{cell, records});
+  const auto run = [&](auto with_force, const auto& cell, const auto& marked) {
+    using Row = StepRow<decltype(with_force)::value, std::decay_t<decltype(cell)>,
+                        std::decay_t<decltype(marked)>, Records>;
+    Kokkos::parallel_for(name,
+                         Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>>(
+                             0, index_t(Row::kRows) * blocks),
+                         Row{cell, marked, records});
   };
   if constexpr (!General) {
-    rows(make(no, no, FluidIds{}, FluidIds{}));
+    run(no, make(no, no, FluidIds{}, FluidIds{}), FluidIds{});
   } else if (!boundaries) {
-    rows(make(yes, yes, FluidIds{}, ids));
+    run(yes, make(yes, yes, FluidIds{}, ids), FluidIds{});
   } else {
-    bool plain = false;
     if constexpr (MayBePlain) {
-      plain = !force;
-      if (plain) rows(make(no, no, FluidIds{}, inner));
+      if (!force) {
+        run(no, make(yes, yes, ids, ids), marks);
+        return;
+      }
     }
-    if (!plain) rows(make(yes, yes, FluidIds{}, inner));
-    const auto cell = make(yes, yes, ids, ids);
-    using Near = NearCells<std::decay_t<decltype(cell)>, List>;
-    Kokkos::parallel_for(name + "_near", Range(0, index_t(near.extent(0))), Near{cell, near});
+    run(yes, make(yes, yes, ids, ids), marks);
   }
 }
 

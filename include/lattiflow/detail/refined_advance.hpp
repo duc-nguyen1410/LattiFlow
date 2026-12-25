@@ -97,8 +97,8 @@ void RefinedKokkosSolver<S, Exec, Real, B>::stream_collide(int L, const Model& m
     const RowRecords<std::decay_t<decltype(store)>, IndexList, CellList> records{store, l.row_first,
                                                                                  l.row_records};
     step_rows<Exec, General, kMayBePlain>("lattiflow::block_stream_collide", l.nblocks, make,
-                                          l.flags, l.inner_ids, l.near_cells, has_boundaries_,
-                                          any_force(), records);
+                                          l.flags, l.inner_ids, has_boundaries_, any_force(),
+                                          records);
   } else {
     step_cells<Exec, General, kMayBePlain>("lattiflow::block_stream_collide",
                                            Shape::interior * index_t(l.nblocks), make, l.flags,

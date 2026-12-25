@@ -155,10 +155,16 @@ struct StoreMoments {
 
   // Pre-collision populations of the flow at fluid cell p of block b.
   KOKKOS_FORCEINLINE_FUNCTION void pull(int p, int b, int x, int y, int z, Real* gp) const {
+    pull(p, b, x, y, z, [&](int i) { return Real(read_up<S, B>(g, nbr, x, y, z, b, i)); }, gp,
+         NoGhost{});
+  }
+  // up(i): f*_i of the upstream neighbour; ghost(i, v): writes the new value of an outflow link.
+  template <class Up, class Ghost>
+  KOKKOS_FORCEINLINE_FUNCTION void pull(int p, int b, int x, int y, int z, const Up& up, Real* gp,
+                                        const Ghost& ghost) const {
     const int row = links.at(p, b);
     pull_cell<S, Real, true>(
-        table, [&](int i) { return flags(p + Shape::up(S::cx(i), S::cy(i), S::cz(i)), b); },
-        [&](int i) { return Real(read_up<S, B>(g, nbr, x, y, z, b, i)); },
+        table, [&](int i) { return flags(p + Shape::up(S::cx(i), S::cy(i), S::cz(i)), b); }, up,
         [&](int i) { return Real(g(p, i, b)); }, gp,
         make_link_fns(
             [&](int k) { return links.frac(row, k); },
@@ -166,7 +172,7 @@ struct StoreMoments {
             [&](int k) {
               return !is_boundary(flags(p + Shape::up(S::cx(k), S::cy(k), S::cz(k)), b));
             }),
-        NoGhost{},
+        ghost,
         make_bc_extra<Real, false>(
             [&](int k, int j) { return Real(read_at<S, B>(g, nbr, x, y, z, b, k, j)); },
             [&](int i, Real* u) {
