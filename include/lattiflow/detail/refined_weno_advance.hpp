@@ -5,7 +5,8 @@
 //   FvFromCoarse ... halo cells inside a coarser region: conservative
 //                    quadratic interpolation in space, linear in time
 //   FvBoundFine, FvBoundCoarse .. limits on both for limited face values
-//   FvStage ........ one Runge-Kutta stage on the interior cells
+//   FvStage ........ one Runge-Kutta stage on the interior cells; on a GPU in a short form in the
+//                    blocks without boundary cells
 //   FvFirstFlux .... correction of the first stage beside a finer level (limited face values)
 //   FvFaceMass, FvFaceFlux, FvReflux .. mass and fluxes through the faces between
 //                    two levels, and the correction of the coarse cells there: both
@@ -370,6 +371,33 @@ struct FvStage {
       return dt * D;
     }
   }
+  // The new value of cell p from the sum of its fluxes; r: its index with the one-cell halo.
+  KOKKOS_FORCEINLINE_FUNCTION void advance(int p, int r, int blk, Real cc, double rho0, double rho1,
+                                           Real div, const Real (&flux)[3]) const {
+    Real Q = dt * rate;
+    for (int ax = 0; ax < Dim; ++ax) Q += g[ax] * flux[ax];
+    if (q.data() != nullptr) Q += dt * q(r, blk);
+    if (sig.data() != nullptr)
+      Q += dt * sig(r, blk) * ((tf.data() != nullptr ? tf(r, blk) : target) - cc);
+    out(p, 0, blk) = rk.advance(Real(rho0), Real(rho1), c0(p, 0, blk), cc, Q - div);
+  }
+  // fv_cell_fluxes() along axis A in a block without boundary cells: every offset is known to the
+  // compiler (why: weno_inner.hpp).
+  template <int A>
+  KOKKOS_FORCEINLINE_FUNCTION void open_fluxes(int p, int r, int blk, Real cc, Real& div,
+                                               Real (&flux)[3]) const {
+    using Block = BlockShape<Dim, B>;
+    constexpr int R = Faces::reach, st = Shape::stride(A);
+    constexpr int up = Block::index(A == 0, A == 1, A == 2) - Block::index(0, 0, 0);
+    Real v[2 * R + 1];
+    LATTIFLOW_UNROLL
+    for (int k = -R; k <= R; ++k) v[R + k] = k == 0 ? cc : c(p + k * st, 0, blk);
+    Real jlo = js(r, A, blk), jhi = js(r + up, A, blk);
+    if constexpr (kParts) part.share(jlo, jhi);
+    const Real fhi = fv_flux(faces, v + 1, jhi, dt * D), flo = fv_flux(faces, v, jlo, dt * D);
+    div += fhi - flo;
+    flux[A] = Real(0.5) * (jlo + jhi);
+  }
   KOKKOS_FUNCTION void operator()(const index_t idx) const {
     using Block = BlockShape<Dim, B>;
     const int blk = idx / Block::interior;
@@ -378,6 +406,17 @@ struct FvStage {
     const int p = Shape::index(x, y, z), r = Block::index(x, y, z);
     const Real cc = c(p, 0, blk);
     const bool wall = walls(blk);
+    if constexpr (!Eddy::on && !kOnCpu<typename FView::execution_space>)
+      if (!wall && anti.data() == nullptr) {
+        double rho0 = r0(r, blk), rho1 = r1(r, blk);
+        Real div = 0, flux[3] = {0, 0, 0}, none = 0;
+        if constexpr (kParts) part.density(rho0, rho1, none);
+        open_fluxes<0>(p, r, blk, cc, div, flux);
+        open_fluxes<1>(p, r, blk, cc, div, flux);
+        if constexpr (Dim == 3) open_fluxes<2>(p, r, blk, cc, div, flux);
+        advance(p, r, blk, cc, rho0, rho1, div, flux);
+        return;
+      }
     if (wall && is_boundary(flags(p, blk))) {
       out(p, 0, blk) = cc;
       return;
@@ -394,12 +433,7 @@ struct FvStage {
     Real flux[3] = {0, 0, 0};
     const auto d = diffusivity(p, blk, axis);
     const Real div = fv_divergence(faces, axis, Dim, E, d, flux);
-    Real Q = dt * rate;
-    for (int ax = 0; ax < Dim; ++ax) Q += g[ax] * flux[ax];
-    if (q.data() != nullptr) Q += dt * q(r, blk);
-    if (sig.data() != nullptr)
-      Q += dt * sig(r, blk) * ((tf.data() != nullptr ? tf(r, blk) : target) - cc);
-    out(p, 0, blk) = rk.advance(Real(rho0), Real(rho1), c0(p, 0, blk), cc, Q - div);
+    advance(p, r, blk, cc, rho0, rho1, div, flux);
     if (anti.data() != nullptr) add_anti(x, y, z, blk, axis, d);
   }
   // As ScalarStage::add_anti; a block has its upper faces too.

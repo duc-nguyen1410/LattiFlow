@@ -309,7 +309,7 @@ def test_total_is_kept_across_level_faces(dim, scheme, device):
 @every_grid
 def test_the_same_bits_where_nothing_is_limited(grid, dim, scheme, device, precision):
     """In one solver, so that both have the same time steps. On a GPU, "weno5" without bounds runs in the short
-    form of weno_inner.hpp on the regular grid, whose results are the same to round-off only."""
+    form of the stage (weno_inner.hpp; FvStage), whose results are the same to round-off only."""
     s = _mixing_flow(grid, dim, device, precision, True)
     both = _add_both(s, scheme, 1e-3)
     for i in both:
@@ -317,7 +317,7 @@ def test_the_same_bits_where_nothing_is_limited(grid, dim, scheme, device, preci
     s.run(40)
     difference = np.abs(s.scalar(both[0]) - s.scalar(both[1])).max()
     print(f"largest difference {difference / EPS[precision]:.1f} eps")
-    short = device == "gpu" and grid == "regular" and scheme == "weno5"
+    short = device == "gpu" and scheme == "weno5"
     assert difference == 0 or (short and difference < 20 * EPS[precision])
 
 
