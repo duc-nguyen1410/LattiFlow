@@ -144,7 +144,8 @@ hold the rules, for both solvers. $C$ is the value of the cell beside the face.
   to it; $n$ is the distance in cells between a ghost cell and its mirror image. A linear profile
   is therefore exact for every scheme. At a very low $D$ the layer that the flux makes is thinner than a cell and
   $q/D$ may be a thousand times the values of the scalar. The rise per cell is therefore at most twice
-  the difference between the two cells at the wall (`FvWall::rise()`); what crosses the face stays $q$.
+  the difference between the two cells at the wall (`FvWall::rise()`); what crosses the face stays $q$. A layer
+  $e^{-y/\delta}$ is not changed by this if $\delta$ is above 1.4 cells.
 - **Exchange** (`scalar_bc="robin"`): $C_w$ is the value on the face. What crosses the face also crosses the
   half cell behind it, $q = 2D\,(C_w - C) + J^+ C_w - J^- C$, with $J^+$ the mass that comes in through the face
   and $J^-$ the mass that leaves. This gives $C_w$, and

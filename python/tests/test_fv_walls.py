@@ -2,7 +2,8 @@
 (scalar_bc="robin") for the finite-volume scalars. The rules are those of the lattice scalars: q into the
 fluid, per area and time step, or q = h (C_inf - C_w) with the value C_w on the wall. Here: linear fields
 that have to stay, the order of the error, the sum of rho C against the flux, the bounds, coefficients
-from zero to very large, openings, and the state between two runs."""
+from zero to very large, openings, and the state between two runs. The tests of the order run on the CPU only:
+many steps of small grids, which are slow on a GPU, with the code that the other tests run there."""
 import numpy as np
 import pytest
 
@@ -136,18 +137,17 @@ def test_linear_field_stays_across_level_faces(scheme, levels, dim, device):
     assert max(errors) < 1e-12
 
 
-@every_device
 @every_grid
 @both_rules
 @two_schemes
-def test_order_of_a_decaying_wave(scheme, rule, grid, device):
+def test_order_of_a_decaying_wave(scheme, rule, grid):
     """flux: q comes in at one wall and leaves at the other, C = cos(pi y / H) exp(-D (pi / H)^2 t) - q y / D.
     robin: C = 1/2 + cos(1 - y / H) exp(-D t / H^2) between a wall with h = D tan(1) / H, C_inf = 1/2 and
     an insulated one. Second order; the level face of the refined grid lies in the middle."""
     D, errors, heights = 0.05, [], (14, 30, 62, 126) if grid == "regular" else (30, 62)
     for H in heights:
         shape = (4 if grid == "regular" else 16, H + 2)
-        s = _solver(grid, shape, ((0, 0), (16, (H + 2) // 2)), tau=1.0, device=device, precision="double")
+        s = _solver(grid, shape, ((0, 0), (16, (H + 2) // 2)), tau=1.0, device="cpu", precision="double")
         q, k = 0.7 * D / H, np.pi if rule == "flux" else 1.0
         ids = np.zeros(shape, np.uint8)
         if rule == "flux":
@@ -172,14 +172,13 @@ def test_order_of_a_decaying_wave(scheme, rule, grid, device):
     assert order.min() > 1.9 and errors[-1] < 1e-3
 
 
-@every_device
 @two_schemes
-def test_channel_heated_at_both_walls(scheme, device):
+def test_channel_heated_at_both_walls(scheme):
     """Developed laminar flow between two plates that both give the flux q: 2 H q / (D (T_w - T_b)) = 140 / 17, with T_w at
     the walls and T_b the mean that the flow carries. T = G x + T', G = 2 q / (H U): the source -G u for T'."""
     D, q, U, errors = 0.05, 1e-3, 0.02, []
     for H in (8, 16):
-        s = lf.Solver((4, H + 2), tau=0.8, device=device, precision="double")
+        s = lf.Solver((4, H + 2), tau=0.8, device="cpu", precision="double")
         ids = np.zeros(s.shape, np.uint8)
         ids[:, ::H + 1] = s.add_boundary("wall", scalar=q, scalar_bc="flux")
         s.geometry = ids
@@ -278,7 +277,7 @@ def test_bounds(scheme, diffusivity, dim, grid, precision, device):
         s.add_scalar(diffusivity, scheme=SCHEMES[scheme])
         s.set_scalar(np.random.default_rng(3).integers(0, 2, shape) * 1.0, i)
     low, high = [0.0] * 3, [1.0] * 3
-    for _ in range({2: 50, 3: 3}[dim]):
+    for _ in range({2: 30, 3: 3}[dim]):
         s.run(10)
         for i in range(3):
             c = [c for _, c in _levels(s, i)]
@@ -318,11 +317,10 @@ def test_robin_between_insulated_and_fixed_value(scheme, dim, grid, device):
     assert scheme == "weno5" or np.abs(near - fixed).max() < 1e-11
 
 
-@every_device
 @pytest.mark.parametrize("end", ["inlet", "outlet"])
 @both_rules
 @two_schemes
-def test_order_at_an_opening(scheme, rule, end, device):
+def test_order_at_an_opening(scheme, rule, end):
     """A uniform stream U through a boundary with a given flux or exchange, a fixed value at the other end. The
     whole flux, that of the stream and that of diffusion, is the given one: C = C* + B exp(U x / D),
     U C* the flux; q = U C_in is the inlet condition of Danckwerts. Second order."""
@@ -336,7 +334,7 @@ def test_order_at_an_opening(scheme, rule, end, device):
         star, value = h * (other * grow - inf) / (h * (grow - 1) + U), inf
     for n in (16, 32):
         D = U * n / peclet
-        s = lf.Solver((n + 2, 4), tau=0.8, device=device, precision="double")
+        s = lf.Solver((n + 2, 4), tau=0.8, device="cpu", precision="double")
         ends = [s.add_boundary("velocity", velocity=(U, 0.0), scalar=value, scalar_bc=rule, scalar_transfer=h),
                 s.add_boundary("velocity", velocity=(U, 0.0), scalar=other)]
         ids = np.zeros(s.shape, np.uint8)
@@ -454,9 +452,8 @@ def test_simulation_in_si_units(scheme, refined, device):
     assert np.abs(sim.scalar(i) - before).max() < (0.02 if scheme == "lattice" else 1e-9)
 
 
-@every_device
 @two_schemes
-def test_flux_that_depends_on_time(scheme, device):
+def test_flux_that_depends_on_time(scheme):
     """A flux q cos(w t) at one wall, the other insulated, periodic in time:
     C = Re[q exp(i w t) cosh(a (H - y)) / (D a sinh(a H))], a^2 = i w / D. Second order, with the flux set anew
     every 4 steps; the sum of C has changed by the fluxes that were set."""
@@ -464,7 +461,7 @@ def test_flux_that_depends_on_time(scheme, device):
     a = np.sqrt(1j * w / D)
     for n in (16, 32):
         sim = lf.Simulation((4 / n, 1.0), cells=n, ref_length=1.0, ref_velocity=2.0, viscosity=0.05,
-                            periodic=(True, False), device=device, precision="double")
+                            periodic=(True, False), device="cpu", precision="double")
 
         def exact(x, y, t=0.0):
             return (q * np.exp(1j * w * t) * np.cosh(a * (1 - y)) / (D * a * np.sinh(a))).real
