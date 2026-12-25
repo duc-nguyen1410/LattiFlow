@@ -70,6 +70,16 @@ From `ref_length`, `cells`, `ref_velocity` and `lattice_velocity` (default 0.05)
 | Mach number of the lattice | `lattice_velocity · √3` | 0.087 |
 | Reynolds number | `ref_velocity · ref_length / viscosity` | 10 |
 
+```{image} pictures/units_steps.png
+:alt: Three steps: the cell size from ref_length and cells, the time step from the cell size, ref_velocity and lattice_velocity, the relaxation time from the viscosity, each with the numbers of the example
+:width: 100%
+:target: _images/units_steps.png
+```
+
+*The first rows of the table as a chain: your inputs fix the cell size, the cell size and the two velocities
+fix the time step, and the viscosity then fixes the relaxation time, which must stay away from ½.
+Click the picture to enlarge it.*
+
 `ref_velocity` does not drive the flow. It tells the front end how fast the flow
 will be, so that the fastest fluid moves about `lattice_velocity` cells per
 time step. If the flow turns out much faster than `ref_velocity`, the run

@@ -140,6 +140,15 @@ and the index of the opposite velocity `opp(i)` (used by bounce-back).
 | D2Q5 | 2D scalars | rest, 4 axis | 1/3, 1/6 | 1/3 |
 | D3Q7 | 3D scalars | rest, 6 faces | 1/4, 1/8 | 1/4 |
 
+```{image} pictures/velocity_sets.png
+:alt: The five velocity sets drawn as arrows from a cell to its neighbours, with their weights
+:width: 100%
+:target: _images/velocity_sets.png
+```
+
+*The five sets. An arrow is one velocity: in one time step its population moves to that neighbour.
+Click the picture to enlarge it.*
+
 The 3D sets share one ordering (rest, faces, edges, corners), so D3Q7 and
 D3Q19 are prefixes of D3Q27. A `static_assert` checks at compile time that
 each set's weights sum to 1, its first moments vanish, its second moments are
@@ -215,6 +224,15 @@ Then the buffers are swapped. Every population is read once and written once
 per step, which is the minimum memory traffic for a two-buffer scheme. The
 domain is periodic in every direction unless boundary cells close it
 (`wrap()` handles the periodic index).
+
+```{image} pictures/time_step.png
+:alt: One cell gathers its populations from its neighbours, computes density and velocity, collides, and writes the result to the second buffer
+:width: 100%
+:target: _images/time_step.png
+```
+
+*The five steps at one cell. In the sketch on the left the lower row are boundary cells.
+Click the picture to enlarge it.*
 
 There are three compiled variants of the kernel, chosen per `run()` call:
 
@@ -474,6 +492,10 @@ where $\bar i$ = `opp(i)`, $\mathbf{u}_w$ the wall (or inlet) velocity and
 $\rho_w$ the density: the boundary's density (1 by default) for a velocity
 inlet, the local fluid density for a moving wall (§6.2). A resting wall is
 $\mathbf{u}_w = 0$.
+
+![Half-way bounce-back at a boundary cell, and interpolated bounce-back at a curved wall](algorithms/figures/bounce_back.svg)
+
+*(a) The rule above. (b) The interpolated rule for the curved wall of a body, §11.*
 
 **Pressure outlet** — anti-bounce-back with the local fluid velocity
 $\mathbf{u}$ (computed from the cell's own $f^*$):
@@ -1069,6 +1091,8 @@ $(B+2)^d$ cells. Two population arrays per level, indexed
 - Halo cells that face a **coarser or finer** level are filled before every
   step (§14.4–14.5).
 
+![Blocks of two levels and the halo of a block](algorithms/figures/refinement_blocks.svg)
+
 ### 14.2 Building the tree
 
 `build()` takes the geometry (a function returning cell ids at given points),
@@ -1125,6 +1149,14 @@ So while the fine level runs, the coarse records `mom_old` / `mom_new` hold
 the coarse state at the start and at the end of the coarse step, and the fine
 level interpolates between them with weight $w = 0$ (first sub-step) and
 $w = 1/2$ (second sub-step).
+
+```{image} pictures/level_steps.png
+:alt: Three levels over one time step of level 0: one step of level 0, two of level 1 and four of level 2, numbered in the order in which they are done
+:width: 100%
+:target: _images/level_steps.png
+```
+
+*The calls of `step_level` for three levels, in their order. Click the picture to enlarge it.*
 
 ### 14.5 What is exchanged: moments, not populations
 

@@ -72,6 +72,15 @@ The folder `running_out/` then holds `flow.pvd` with four `.vti` files, eight
 and has nothing left to do. Change `stop_step` to 6000 and it runs the 2000
 steps that are missing.
 
+```{image} ../pictures/run_schedule.png
+:alt: A time line from step 0 to step 4000 with one row for each thing attached to the runner and a mark at every step where it is due
+:width: 100%
+:target: ../_images/run_schedule.png
+```
+
+*The run of the script above: one row for each thing that was attached, with a mark at every time step
+where it is due. Click the picture to enlarge it.*
+
 ## Schedules
 
 A schedule says when something is due. Steps are the solver's `time_step`,

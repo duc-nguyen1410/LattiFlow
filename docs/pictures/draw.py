@@ -1,0 +1,398 @@
+"""Pictures that explain a page of the user guide or of the methods at a glance.
+
+    python docs/pictures/draw.py                  # writes all pictures, next to this file
+    python docs/pictures/draw.py refined_blocks   # only this one
+
+The look is that of docs/user-guide/equations_map.py. refined_blocks.txt holds the blocks of
+the example of the grid refinement guide, as sim.blocks() returns them.
+"""
+import sys
+from pathlib import Path
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+from matplotlib.patches import Circle, FancyBboxPatch, Rectangle
+
+plt.rcParams.update({"mathtext.fontset": "stix", "font.family": "DejaVu Sans"})
+HERE = Path(__file__).parent
+W = 12.0                                             # width in inches; data units are inches
+INK, GREY, PANEL = "#1f2933", "#5f6b76", "#f6f8fa"
+BLUE, AMBER, RED, GREEN, SLATE, PINK = "#3b6ea5", "#b7791f", "#c2410c", "#2f7d32", "#475569", "#be185d"
+MONO = dict(family="DejaVu Sans Mono", weight="bold")
+PICTURES = {}
+
+
+def picture(height):
+    """The function below draws one picture of this height in inches."""
+    def register(draw):
+        PICTURES[draw.__name__] = (height, draw)
+        return draw
+    return register
+
+
+def tint(colour, a=0.13):
+    c = np.array(matplotlib.colors.to_rgb(colour))
+    return tuple(1 - a * (1 - c))
+
+
+def size(t):
+    b = t.get_window_extent(fig.canvas.get_renderer())
+    return b.width / fig.dpi, b.height / fig.dpi
+
+
+def band(y0, y1, title):
+    ax.add_patch(FancyBboxPatch((0.15, y0), W - 0.30, y1 - y0, zorder=0, fc=PANEL, ec="none",
+                                boxstyle="round,pad=0,rounding_size=0.15"))
+    ax.text(0.35, y1 - 0.25, title, fontsize=14, color=INK, weight="bold", va="center")
+
+
+def arrow(start, end, colour, lw=1.4, style="-|>", **more):
+    ax.annotate("", end, start, zorder=7, arrowprops=dict(arrowstyle=style, color=colour, lw=lw,
+                                                          shrinkA=0, shrinkB=0, **more))
+
+
+def say(x, y, text, colour=INK, fs=11.5, **more):
+    """Plain text, centred on y."""
+    return ax.text(x, y, text, fontsize=fs, color=colour, va="center", **more)
+
+
+def code_after(x, y, text, code, colour, **more):
+    """Text in bold with a piece of code after it; x is the left end."""
+    t = ax.text(x, y, text, fontsize=12, color=INK, weight="bold", va="center", **more)
+    ax.text(x + size(t)[0] + 0.12, y, code, fontsize=11, color=colour, va="center", **MONO, **more)
+
+
+def box(x, y, colour, title, *calls, to=None):
+    """A box centred at (x, y): a title (lines of it after a line break) and lines of code;
+    `to` = the point its line ends at."""
+    t = [ax.text(x, 0, s, fontsize=12, color=GREY, ha="center", va="center", zorder=9)
+         for s in title.split("\n")]
+    c = [ax.text(x, 0, s, fontsize=12, color=colour, ha="center", va="center", zorder=9, **MONO)
+         for s in calls]
+    w = max(size(s)[0] for s in [*t, *c]) + 0.24
+    h = 0.25 * len([*t, *c]) + 0.14
+    for k, s in enumerate([*t, *c]):
+        s.set_y(y + h / 2 - 0.20 - 0.25 * k)
+    ax.add_patch(FancyBboxPatch((x - w / 2, y - h / 2), w, h, zorder=8, fc="white", ec=colour, lw=1.5,
+                                boxstyle="round,pad=0,rounding_size=0.08"))
+    if to is not None:
+        tx, ty = to
+        sx = np.clip(tx, x - w / 2 + 0.15, x + w / 2 - 0.15)
+        sy = np.clip(ty, y - h / 2, y + h / 2)
+        if y - h / 2 < ty < y + h / 2:
+            sx = x + np.sign(tx - x) * w / 2
+        ax.plot([sx, tx], [sy, ty], color=colour, lw=1.5, zorder=6, solid_capstyle="round")
+        ax.plot(tx, ty, "o", color=colour, ms=5, zorder=9)
+
+
+def step(x, y, w, colour, title, formula, value, *inputs):
+    """One step of a chain: a box of width w with a title, a formula, its value, and the
+    inputs as pairs (symbol, argument)."""
+    h = 1.92
+    ax.add_patch(FancyBboxPatch((x - w / 2, y - h / 2), w, h, zorder=5, fc=tint(colour, 0.08), ec=colour,
+                                lw=1.8, boxstyle="round,pad=0,rounding_size=0.10"))
+    ax.text(x, y + h / 2 - 0.24, title, fontsize=12.5, color=INK, weight="bold", ha="center", va="center", zorder=6)
+    ax.text(x, y + h / 2 - 0.66, formula, fontsize=19, color=INK, ha="center", va="center", zorder=6,
+            family="STIXGeneral")
+    ax.text(x, y + h / 2 - 1.08, value, fontsize=11, color=INK, ha="center", va="center", zorder=6)
+    for k, (symbol, argument) in enumerate(inputs):
+        yk = y - h / 2 + 0.345 + 0.125 * (len(inputs) - 1) - 0.25 * k
+        a = ax.text(0, yk, symbol, fontsize=15 if symbol.startswith("$") else 12, color=GREY, va="center", zorder=6)
+        b = ax.text(0, yk, argument, fontsize=12, color=colour, va="center", zorder=6, **MONO)
+        x0 = x - (size(a)[0] + 0.10 + size(b)[0]) / 2
+        a.set_x(x0)
+        b.set_x(x0 + size(a)[0] + 0.10)
+
+
+def length(x0, x1, y, text, colour=INK):
+    """A length from x0 to x1 with its name above."""
+    arrow((x0, y), (x1, y), colour, lw=1.1, style="<|-|>")
+    say((x0 + x1) / 2, y + 0.18, text, colour, ha="center")
+
+
+@picture(5.20)
+def units_steps():
+    """What Simulation computes from ref_length, cells, ref_velocity and viscosity (units guide, section 2)."""
+    band(0.15, 5.05, "What Simulation chooses from your inputs, with the numbers of this example")
+    x = 0.50                                                       # 1: the reference length in cells
+    for k in range(32):
+        ax.add_patch(Rectangle((x + 0.1 * k, 3.38), 0.1, 0.24, fc=BLUE if k == 12 else "white", ec=BLUE, lw=0.8))
+    length(x, x + 3.2, 3.86, "the reference length L = 1 mm")
+    say(x + 1.25, 3.18, "Δx", BLUE, ha="center")
+    say(x + 1.6, 2.90, "N = 32 cells across it", ha="center")
+
+    x = 4.60                                                       # 2: how far the fluid gets in a time step
+    ax.add_patch(Rectangle((x, 3.28), 2.8, 0.44, fc=tint(BLUE, 0.12), ec=BLUE, lw=1.2))
+    for k in range(1, 20):
+        ax.plot([x + 0.14 * k] * 2, [3.28, 3.37], color=BLUE, lw=0.7)
+    length(x, x + 2.8, 3.96, "one cell, Δx")
+    ax.plot(x + 0.10, 3.55, "o", color=RED, ms=5, zorder=8)
+    arrow((x + 0.10, 3.55), (x + 2.72, 3.55), RED, lw=1.6)
+    say(x + 1.4, 3.04, "the fastest fluid, of speed U, crosses a cell in", ha="center")
+    say(x + 1.4, 2.80, "20 time steps: the lattice velocity is 0.05", ha="center")
+
+    x, per = 8.45, 1.475                                           # 3: the scale of tau, from 1/2 to 2.5
+
+    def at(tau):
+        return x + (tau - 0.5) * per
+
+    ax.plot([at(0.51), at(2.0)], [3.50, 3.50], color=GREEN, lw=5, solid_capstyle="butt", zorder=4)
+    ax.plot([at(2.0), at(2.5)], [3.50, 3.50], color=AMBER, lw=5, solid_capstyle="butt", zorder=4)
+    ax.plot([at(0.5)] * 2, [3.36, 3.64], color=RED, lw=3, zorder=5)
+    for tau, name in ((0.5, "½"), (1.0, "1"), (1.5, "1.5"), (2.0, "2")):
+        say(at(tau), 3.24, name, GREY, 11, ha="center")
+    ax.plot(at(0.98), 3.50, "o", color=INK, ms=8, zorder=6)
+    say(at(0.98), 4.06, "this example: τ = 0.98", ha="center")
+    arrow((at(0.98), 3.94), (at(0.98), 3.61), INK, lw=1.0)
+    for y, colour, text in ((2.96, RED, "below 0.51: the run can become unstable"),
+                            (2.72, AMBER, "above 2: the result loses accuracy")):
+        ax.add_patch(Rectangle((x - 0.06, y - 0.06), 0.12, 0.12, fc=colour, ec="none"))
+        say(x + 0.14, y, text, fs=11)
+
+    y, w = 1.25, 3.55
+    step(2.10, y, w, BLUE, "1. Cell size", r"$\Delta x = L\,/\,N$", "= 1 mm / 32 = 31.25 µm",
+         ("L:", "ref_length=1e-3"), ("N:", "cells=32"))
+    step(6.00, y, w, RED, "2. Time step", r"$\Delta t = u_{lat}\,\Delta x\,/\,U$",
+         "= 0.05 × 31.25 µm / (0.01 m/s) = 156.25 µs",
+         ("U:", "ref_velocity=0.01"), (r"$u_{lat}$:", "lattice_velocity=0.05"))
+    step(9.90, y, w, GREEN, "3. Relaxation time", r"$\tau = \frac{1}{2} + 3\,\nu\,\Delta t\,/\,\Delta x^2$",
+         "= ½ + 3 × 0.16 = 0.98", ("ν:", "viscosity=1e-6"))
+    arrow((3.90, y), (4.20, y), INK)
+    arrow((7.80, y), (8.10, y), INK)
+
+
+@picture(5.00)
+def run_schedule():
+    """When each thing attached to the Runner is due, for the example of running.md."""
+    band(0.15, 4.85, "What is due at which time step, in the run of this example")
+    xa, per = 4.45, 1.45e-3                                        # step 0, inches per step
+    rows = (("a callback: the probe", "runner.EverySteps(10)", AMBER, range(10, 4001, 10), "400 samples"),
+            ("a callback: watch, which may stop the run", "runner.EverySteps(1000)", AMBER,
+             range(1000, 4001, 1000), "4 calls"),
+            ("output: files for ParaView", "runner.EverySteps(1000)", BLUE, range(1000, 4001, 1000), "4 files"),
+            ("output: the velocity on a line", "runner.EveryTime(500)", BLUE, range(500, 4001, 500), "8 files"),
+            ("checkpoints", "runner.EverySteps(2000)", PINK, range(2000, 4001, 2000), "2 files"))
+    for k, (name, code, colour, steps, count) in enumerate(rows):
+        y = 3.80 - 0.60 * k
+        say(0.40, y + 0.13, name)
+        say(0.40, y - 0.13, code, colour, 11, **MONO)
+        ax.plot([xa, xa + 4000 * per], [y, y], color=tint(SLATE, 0.35), lw=1.0, zorder=2)
+        if len(steps) > 50:
+            ax.vlines([xa + n * per for n in steps], y - 0.11, y + 0.11, color=colour, lw=0.5, zorder=3)
+        else:
+            ax.plot([xa + n * per for n in steps], [y] * len(steps), "o", color=colour, ms=9, zorder=3)
+        say(xa + 4000 * per + 0.20, y, count, GREY)
+    y = 0.96
+    ax.plot([xa, xa + 4000 * per], [y, y], color=INK, lw=1.2)
+    for n in range(0, 4001, 1000):
+        ax.plot([xa + n * per] * 2, [y - 0.07, y + 0.07], color=INK, lw=1.2)
+        say(xa + n * per, y - 0.26, f"{n}", ha="center")
+    say(xa - 0.35, y - 0.26, "time step", GREY, ha="right")
+    for n, text, ha in ((0, "the start: nothing is due here", "left"), (4000, "the end: stop_step=4000", "right")):
+        ax.plot([xa + n * per] * 2, [y, 4.10], color=GREY, lw=1.0, ls=(0, (3, 3)), zorder=1)
+        say(xa + n * per, 4.24, text, GREY, 11, ha=ha)
+    say(0.40, 0.40, "After run(pickup=True) a later job continues from the newest checkpoint, and everything is due "
+        "at the same steps.")
+
+
+@picture(5.60)
+def time_step():
+    """What happens at one cell in one time step (methods, section 4)."""
+    band(0.15, 5.45, "One time step at one cell: read from one buffer, write to the other")
+    c, y0 = 0.60, 2.56                                             # a cell of the two sketches; their lower edge
+    xa, xb = 0.75, 9.45                                            # their left edges
+
+    def cells(x, title, note, boundary=False):
+        for i in range(3):
+            for j in range(3):
+                wall = boundary and j == 0
+                ax.add_patch(Rectangle((x + c * i, y0 + c * j), c, c, zorder=2, lw=0.9, ec=tint(SLATE, 0.6),
+                                       fc=tint(SLATE, 0.16) if wall else "white", hatch="////" if wall else None))
+        say(x + 1.5 * c, y0 + 3 * c + 0.44, title, fs=12.5, weight="bold", ha="center")
+        say(x + 1.5 * c, y0 + 3 * c + 0.19, note, GREY, ha="center")
+
+    cells(xa, "read", "the populations of time t", boundary=True)
+    cells(xb, "write", "those of time t + Δt")
+    xc, yc = xa + 1.5 * c, y0 + 1.5 * c
+    for i in (-1, 0, 1):                                           # what the cell in the middle gathers
+        for j in (-1, 0, 1):
+            if i or j:
+                arrow((xc + c * i, yc + c * j), (xc + 0.24 * c * i, yc + 0.24 * c * j), AMBER if j < 0 else BLUE,
+                      lw=1.7, ls=(0, (2, 1.5)) if j < 0 else "-", mutation_scale=11)
+    ax.plot(xc, yc, "o", color=INK, ms=5, zorder=8)
+    ax.add_patch(Rectangle((xb + c, y0 + c), c, c, zorder=3, lw=1.5, ec=BLUE, fc=tint(BLUE, 0.30)))
+    say(xb + 1.5 * c, yc, r"$f_i^{*}$", fs=15, ha="center", zorder=4, family="STIXGeneral")
+
+    y = y0 - 0.32                                                  # steps 1 and 2, below the left sketch
+    code_after(0.40, y, "1  Stream", "stream()", BLUE)
+    say(0.40, y - 0.26, "each population comes from the")
+    say(0.40, y - 0.50, r"neighbour it left, $\mathbf{x} - \mathbf{c}_i$")
+    code_after(0.40, y - 0.90, "2  Boundaries", "apply_boundaries()", AMBER)
+    say(0.40, y - 1.16, "a boundary cell (hatched) gives")
+    say(0.40, y - 1.40, "its rule instead of a population")
+
+    x0, x1, yt, yb = 3.65, 8.45, 4.98, 0.50                        # steps 3 to 5, in the cell
+    ax.add_patch(FancyBboxPatch((x0, yb), x1 - x0, yt - yb, zorder=2, fc="white", ec=SLATE, lw=1.5,
+                                boxstyle="round,pad=0,rounding_size=0.10"))
+    xm = (x0 + x1) / 2
+    code_after(x0 + 0.25, yt - 0.34, "3  Moments", "density_momentum(), velocity()", GREEN, zorder=4)
+    say(xm, yt - 0.86, r"$\rho = \sum_i f_i \qquad \rho\,\mathbf{u} = \sum_i \mathbf{c}_i f_i + \mathbf{F}/2$", fs=17,
+        ha="center", zorder=4, family="STIXGeneral")
+    say(x0 + 0.25, yt - 1.30, "density and velocity of the cell; F is the force", GREY, zorder=4)
+    code_after(x0 + 0.25, yt - 1.86, "4  Collide", "collide()", GREEN, zorder=4)
+    say(xm, yt - 2.38, r"$f_i^{*} = f_i - \omega\,(f_i - f_i^{eq}) + (1 - \omega/2)\,F_i$", fs=17, ha="center", zorder=4,
+        family="STIXGeneral")
+    say(x0 + 0.25, yt - 2.82, "relaxation towards the equilibrium, with ω = 1/τ", GREY, zorder=4)
+    code_after(x0 + 0.25, yt - 3.38, "5  Scalars", "ScalarSet::update()", GREEN, zorder=4)
+    say(x0 + 0.25, yt - 3.70, "each scalar (temperature, salt) streams and relaxes", GREY, zorder=4)
+    say(x0 + 0.25, yt - 3.94, "its own populations at the same cell", GREY, zorder=4)
+
+    arrow((xa + 3 * c + 0.15, yc), (x0 - 0.12, yc), INK)
+    arrow((x1 + 0.12, yc), (xb - 0.15, yc), INK)
+    say(xb + 1.5 * c, y0 - 0.32, "the result goes to the", ha="center")
+    say(xb + 1.5 * c, y0 - 0.56, "second buffer; after all", ha="center")
+    say(xb + 1.5 * c, y0 - 0.80, "cells the two buffers", ha="center")
+    say(xb + 1.5 * c, y0 - 1.04, "are swapped", ha="center")
+
+
+@picture(4.75)
+def level_steps():
+    """The order in which three levels advance during one step of level 0 (methods, section 14.4)."""
+    band(0.15, 4.60, "One time step of level 0 on a grid with three levels: the order of the work")
+    say(0.35, 3.98, "1 to 7: the order of the steps. A coarser level goes first; the next finer level then makes "
+        "two steps of half the length.", GREY)
+    say(0.35, 3.74, "Arrows: before each of its steps a finer level fills its halo from the coarser one, at the "
+        "fraction w of the coarser step.", GREY)
+    xa, xb, h = 2.70, 11.40, 0.50
+    colour = (SLATE, BLUE, RED)
+    order = ((1,), (2, 5), (3, 4, 6, 7))
+    for level in range(3):
+        y, n = 3.05 - 0.86 * level, 2 ** level
+        say(0.40, y + 0.12, f"level {level}", fs=12.5, weight="bold")
+        say(0.40, y - 0.14, ("time step Δt", "time step Δt / 2", "time step Δt / 4")[level], GREY)
+        for k in range(n):
+            x0, x1 = xa + (xb - xa) * k / n + 0.03, xa + (xb - xa) * (k + 1) / n - 0.03
+            ax.add_patch(FancyBboxPatch((x0, y - h / 2), x1 - x0, h, zorder=3, lw=1.5, ec=colour[level],
+                                        fc=tint(colour[level], 0.22), boxstyle="round,pad=0,rounding_size=0.07"))
+            say((x0 + x1) / 2, y, f"{order[level][k]}", fs=14, weight="bold", ha="center", zorder=4)
+            if level:
+                arrow((x0 + 0.30, y + 0.86 - h / 2), (x0 + 0.30, y + h / 2), colour[level], lw=1.3)
+                say(x0 + 0.40, y + 0.43, "w = ½" if k % 2 else "w = 0", colour[level], 10.5, zorder=4)
+    y = 0.82
+    ax.plot([xa, xb], [y, y], color=INK, lw=1.2)
+    for k, name in enumerate(("t", "", "t + Δt / 2", "", "t + Δt")):
+        x = xa + (xb - xa) * k / 4
+        ax.plot([x, x], [y - 0.07, y + 0.07], color=INK, lw=1.2)
+        say(x, y - 0.27, name, ha="center")
+    say(xa - 0.35, y - 0.27, "time", GREY, ha="right")
+
+
+@picture(5.25)
+def velocity_sets():
+    """The five velocity sets with the weights of methods.md, section 2."""
+    band(0.15, 5.10, "The velocity sets: where the populations of a cell go in one time step")
+    sets = (("D2Q9", "2D flow", 2, 2, ("rest 4/9, axis 1/9,", "diagonal 1/36")),
+            ("D3Q19", "3D flow (default)", 3, 2, ("rest 1/3, faces 1/18,", "edges 1/36")),
+            ("D3Q27", "3D flow, better isotropy", 3, 3, ("rest 8/27, faces 2/27,", "edges 1/54, corners 1/216")),
+            ("D2Q5", "2D scalars", 2, 1, ("rest 1/3, axis 1/6",)),
+            ("D3Q7", "3D scalars", 3, 1, ("rest 1/4, faces 1/8",)))
+    colour = {1: BLUE, 2: RED, 3: GREEN}                           # by the number of axes a velocity moves along
+    r = 0.66                                                       # one cell, in inches
+    for k, (name, use, dim, most, weights) in enumerate(sets):
+        xc, yc = 1.35 + 2.33 * k, 2.95
+
+        def at(c):                                                 # z points into the page
+            return xc + r * (c[0] + 0.50 * c[2]), yc + r * (c[1] + 0.32 * c[2])
+
+        say(xc, 4.48, name, fs=13, weight="bold", ha="center")
+        say(xc, 4.23, use, GREY, 11, ha="center")
+        for a in (-1, 1):                                          # the square of the neighbours, or their cube
+            for z in ((-1, 1) if dim == 3 else (0,)):
+                ax.plot(*zip(at((-1, a, z)), at((1, a, z))), color=tint(SLATE, 0.35), lw=0.8, zorder=1)
+                ax.plot(*zip(at((a, -1, z)), at((a, 1, z))), color=tint(SLATE, 0.35), lw=0.8, zorder=1)
+            for b in ((-1, 1) if dim == 3 else ()):
+                ax.plot(*zip(at((a, b, -1)), at((a, b, 1))), color=tint(SLATE, 0.35), lw=0.8, zorder=1)
+        cs = [(i, j, l) for i in (-1, 0, 1) for j in (-1, 0, 1) for l in ((-1, 0, 1) if dim == 3 else (0,))
+              if 0 < abs(i) + abs(j) + abs(l) <= most]
+        for c in sorted(cs, key=lambda c: -c[2]):                  # those at the back first, and paler
+            n = abs(c[0]) + abs(c[1]) + abs(c[2])
+            ax.annotate("", at(c), at((0, 0, 0)), zorder=3 - c[2], arrowprops=dict(
+                arrowstyle="-|>", color=tint(colour[n], 0.5) if c[2] > 0 else colour[n], lw=1.4, shrinkA=0,
+                shrinkB=0, mutation_scale=9))
+        ax.plot(*at((0, 0, 0)), "o", color=INK, ms=6, zorder=8)
+        for j, line in enumerate(weights):
+            say(xc, 1.40 - 0.24 * j, line, fs=11, ha="center")
+    items = ((0, "rest"), (1, "along one axis (axis, faces)"), (2, "along two axes (diagonal, edges)"),
+             (3, "along three axes (corners)"))
+    texts = [say(0, 0.55, text) for _, text in items]
+    x = (W - sum(size(t)[0] for t in texts) - 0.54 * len(items) - 0.40 * (len(items) - 1)) / 2
+    for (n, _), t in zip(items, texts):
+        if n:
+            arrow((x, 0.55), (x + 0.42, 0.55), colour[n], lw=1.5)
+        else:
+            ax.plot(x + 0.30, 0.55, "o", color=INK, ms=6)
+        t.set_x(x + 0.54)
+        x += 0.54 + size(t)[0] + 0.40
+
+
+@picture(6.05)
+def refined_blocks():
+    """The blocks of the refined cylinder of the grid refinement guide, to scale."""
+    band(0.15, 5.90, "The blocks of this example: 172 blocks of 16 × 16 cells on three levels")
+    blocks = np.loadtxt(HERE / "refined_blocks.txt")              # level, x, y, edge
+    s, x0, y0 = 0.5, 0.80, 1.55                                    # inches per unit of length, lower left
+
+    def at(x, y):
+        return x0 + s * (x + 5.4), y0 + s * (y + 3.2)
+
+    fill = [tint(SLATE, 0.10), tint(BLUE, 0.28), tint(RED, 0.38)]
+    edge = [tint(SLATE, 0.55), BLUE, RED]
+    for level, x, y, e in blocks:
+        k = int(level)
+        ax.add_patch(Rectangle(at(x, y), s * e, s * e, fc=fill[k], ec=edge[k], lw=0.7, zorder=1 + k))
+    for (xa, ya), w, h in (((-5.4, -3.2), 0.4, 6.4), ((15.0, -3.2), 0.4, 6.4),    # outside the domain
+                           ((-5.0, -3.2), 20.0, 0.7), ((-5.0, 2.5), 20.0, 0.7)):
+        ax.add_patch(Rectangle(at(xa, ya), s * w, s * h, fc="white", ec=tint(SLATE, 0.6), lw=0, alpha=0.72,
+                               hatch="////", zorder=4))
+    ax.add_patch(Rectangle(at(-5, -2.5), s * 20, s * 5, fc="none", ec=INK, lw=2.2, zorder=5))
+    ax.add_patch(Rectangle(at(-1.5, -1.5), s * 13.5, s * 3, fc="none", ec=BLUE, lw=1.8, ls=(0, (5, 3)), zorder=6))
+    ax.add_patch(Rectangle(at(-1, -1), s * 2.5, s * 2, fc="none", ec=RED, lw=1.8, ls=(0, (5, 3)), zorder=6))
+    ax.add_patch(Circle(at(0, 0), s * 0.5, fc=SLATE, ec=INK, lw=1.0, zorder=7))
+
+    box(2.90, 5.20, RED, "box of level 2", "((-1.0, -1.0), (1.5, 1.0), 2)", to=at(0.9, 1.0))
+    box(6.70, 5.20, BLUE, "box of level 1", "((-1.5, -1.5), (12.0, 1.5), 1)", to=at(6.2, 1.5))
+    box(10.30, 5.20, BLUE, "whole blocks: the box,\nrounded outwards", to=at(12.1, 0.6))
+    box(2.05, 0.72, BLUE, "added by the program: neighbours\ndiffer by one level at most", to=at(-1.8, -2.0))
+
+    x = 4.35                                                       # the three levels
+    for k, text in enumerate(("level 0: cell size 0.1, 28 blocks", "level 1: cell size 0.05, 80 blocks",
+                              "level 2: cell size 0.025, 64 blocks")):
+        y = 0.98 - 0.26 * k
+        ax.add_patch(Rectangle((x, y - 0.08), 0.26, 0.16, fc=fill[k], ec=edge[k], lw=1.0, zorder=3))
+        say(x + 0.38, y, text, fs=12)
+    x = 7.75                                                       # the domain and one block
+    ax.add_patch(Rectangle((x, 0.90), 0.26, 0.16, fc="white", ec=INK, lw=2.0, zorder=3))
+    say(x + 0.38, 0.98, "the domain", fs=12)
+    ax.add_patch(Rectangle((x, 0.64), 0.26, 0.16, fc="white", ec=tint(SLATE, 0.6), lw=0, hatch="////", zorder=3))
+    say(x + 0.38, 0.72, "outside it: no fluid", fs=12)
+    say(x + 0.38, 0.46, "one block: 16 × 16 cells", fs=12)
+    x, y, e = 10.80, 0.34, 0.76
+    arrow((x - 0.40, 0.46), (x - 0.06, 0.46), INK, lw=1.0)
+    ax.add_patch(Rectangle((x, y), e, e, fc="white", ec=INK, lw=1.2, zorder=3))
+    for k in range(1, 16):
+        ax.plot([x + e * k / 16] * 2, [y, y + e], color=tint(SLATE, 0.5), lw=0.5, zorder=3)
+        ax.plot([x, x + e], [y + e * k / 16] * 2, color=tint(SLATE, 0.5), lw=0.5, zorder=3)
+
+
+if __name__ == "__main__":
+    for name in sys.argv[1:] or PICTURES:
+        height, draw = PICTURES[name]
+        fig = plt.figure(figsize=(W, height), facecolor="white")
+        ax = fig.add_axes((0, 0, 1, 1), xlim=(0, W), ylim=(0, height))
+        ax.axis("off")
+        draw()
+        fig.savefig(HERE / f"{name}.png", dpi=160)
+        plt.close(fig)
+        print(f"saved {HERE / (name + '.png')}")

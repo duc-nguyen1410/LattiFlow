@@ -69,6 +69,15 @@ t = 20.0: drag coefficient 1.757, lift coefficient -0.339
 (2, 800, 200) (800,) (200,) (2, 200, 50) 0.025
 ```
 
+```{image} ../pictures/refined_blocks.png
+:alt: The domain with the cylinder, the two boxes of refine= as dashed lines, and the blocks of the three levels that the program makes from them
+:width: 100%
+:target: ../_images/refined_blocks.png
+```
+
+*The grid of this script, drawn from `sim.blocks`: the two boxes of `refine=` (dashed) and the blocks that
+the program makes from them. Each square is one block of 16 × 16 cells. Click the picture to enlarge it.*
+
 - `cells` counts the cells of the coarsest level across `ref_length`. The checks
   of the relaxation time name both ends: the coarsest level has the smallest
   relaxation time (stability), the finest the largest (accuracy);

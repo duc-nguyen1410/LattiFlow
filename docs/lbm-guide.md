@@ -217,6 +217,15 @@ Krüger et al. (2017).
 
 ## 2. Velocity sets: D2Q9, D3Q19, D3Q27
 
+```{image} pictures/velocity_sets.png
+:alt: The five velocity sets drawn as arrows from a cell to its neighbours, with their weights
+:width: 100%
+:target: _images/velocity_sets.png
+```
+
+*The sets of LattiFlow. An arrow is one velocity: in one time step its population moves to that neighbour.
+Click the picture to enlarge it.*
+
 ### 2.1 What a velocity set must satisfy
 
 A set "D*d*Q*q*" has $q$ velocities in $d$ dimensions. For the Navier–Stokes
@@ -476,6 +485,15 @@ $\rho|\mathbf u|^3$, as the Hermite truncation predicts.
 ---
 
 ## 4. One time step as the code does it
+
+```{image} pictures/time_step.png
+:alt: One cell gathers its populations from its neighbours, computes density and velocity, collides, and writes the result to the second buffer
+:width: 100%
+:target: _images/time_step.png
+```
+
+*What this section explains, at one cell. In the sketch on the left the lower row are boundary cells.
+Click the picture to enlarge it.*
 
 ### 4.1 Collide and stream
 
