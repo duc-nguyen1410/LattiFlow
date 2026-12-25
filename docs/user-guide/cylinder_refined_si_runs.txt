@@ -21,12 +21,12 @@ refined10_L1_staircase       cells    27136 levels 2 steps   30000 Cd 2.1355 Cd_
 uniform40_staircase          cells   162004 levels 1 steps  120000 Cd 2.0971 Cd_amp 0.0541 Cl_amp 0.5049 Cl_rms 0.3550 St 0.2387 solver_s 25.7 wall_s 27.9 gpu T 150
 refined10_L1L2_staircase     cells    44032 levels 3 steps   30000 Cd 2.0953 Cd_amp 0.0771 Cl_amp 0.5136 Cl_rms 0.3617 St 0.2378 solver_s 15.6 wall_s 19.4 gpu T 150
 
-CPU (AMD EPYC 9754, 8 neighbouring cores, nothing else on the node; the fastest of three runs, which differ by at most 4 %):
-uniform10_interpolated       cells    10504 levels 1 steps   30000 Cd 2.1116 Cd_amp 0.0749 Cl_amp 0.3979 Cl_rms 0.2748 St 0.2362 solver_s 4.1 wall_s 6.0 cpu T 150
-uniform20_interpolated       cells    41004 levels 1 steps   60000 Cd 2.0737 Cd_amp 0.0597 Cl_amp 0.4766 Cl_rms 0.3362 St 0.2388 solver_s 20.7 wall_s 22.7 cpu T 150
-refined10_L1_interpolated    cells    27136 levels 2 steps   30000 Cd 2.0781 Cd_amp 0.0712 Cl_amp 0.4786 Cl_rms 0.3404 St 0.2386 solver_s 24.6 wall_s 26.2 cpu T 150
-uniform40_interpolated       cells   162004 levels 1 steps  120000 Cd 2.0688 Cd_amp 0.0499 Cl_amp 0.4895 Cl_rms 0.3448 St 0.2398 solver_s 136.9 wall_s 141.4 cpu T 150
-refined10_L1L2_interpolated  cells    44032 levels 3 steps   30000 Cd 2.0670 Cd_amp 0.0694 Cl_amp 0.4904 Cl_rms 0.3490 St 0.2389 solver_s 59.6 wall_s 61.5 cpu T 150
+CPU (AMD EPYC 7763, 8 neighbouring cores, nothing else on the node; the fastest of three runs, which differ by at most 7 %):
+uniform10_interpolated       cells    10504 levels 1 steps   30000 Cd 2.1116 Cd_amp 0.0749 Cl_amp 0.3979 Cl_rms 0.2748 St 0.2362 solver_s   1.5 wall_s   2.6 cpu T 150
+uniform20_interpolated       cells    41004 levels 1 steps   60000 Cd 2.0737 Cd_amp 0.0597 Cl_amp 0.4766 Cl_rms 0.3362 St 0.2388 solver_s  10.0 wall_s  11.5 cpu T 150
+refined10_L1_interpolated    cells    27136 levels 2 steps   30000 Cd 2.0781 Cd_amp 0.0712 Cl_amp 0.4786 Cl_rms 0.3404 St 0.2386 solver_s   3.6 wall_s   4.8 cpu T 150
+uniform40_interpolated       cells   162004 levels 1 steps  120000 Cd 2.0688 Cd_amp 0.0499 Cl_amp 0.4895 Cl_rms 0.3448 St 0.2398 solver_s  74.1 wall_s  76.9 cpu T 150
+refined10_L1L2_interpolated  cells    44032 levels 3 steps   30000 Cd 2.0670 Cd_amp 0.0694 Cl_amp 0.4904 Cl_rms 0.3490 St 0.2389 solver_s   8.8 wall_s  10.1 cpu T 150
 
 The run to which notebooks/N07_refined_grids.ipynb compares, with the outlet "pressure" (LattiFlow 0.3.0):
 uniform40_staircase      cells   162004 fluid   158736 levels 1 steps 120000 Cd 2.0971 Cd_amp 0.0403 Cl_amp 0.5066 Cl_rms 0.3542 St 0.2389 solver_s 44.1 wall_s 47.2 gpu T 150

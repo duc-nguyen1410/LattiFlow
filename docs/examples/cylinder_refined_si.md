@@ -136,17 +136,17 @@ Times measured for this case, with the file that states each.
 | LattiFlow, uniform, 20 cells per diameter | GPU, RTX 2000 Ada | 41 004 cells | 150 $D / U$ | 7.0 s (5.0 s in the solver) | the same file, `uniform20_interpolated` |
 | LattiFlow, three levels | GPU, RTX 2000 Ada | 3 levels, 44 032 cells | 150 $D / U$ | 21.0 s (16.1 s in the solver) | the same file, `refined10_L1L2_interpolated` |
 | LattiFlow, uniform, 40 cells per diameter | GPU, RTX 2000 Ada | 162 004 cells | 150 $D / U$ | 28.9 s (26.1 s in the solver) | the same file, `uniform40_interpolated` |
-| LattiFlow, two levels | 8 cores of an AMD EPYC 9754 | 2 levels, 27 136 cells | 150 $D / U$ | 26.2 s (24.6 s in the solver) | the same file, `refined10_L1_interpolated` |
-| LattiFlow, uniform, 20 cells per diameter | 8 cores of an AMD EPYC 9754 | 41 004 cells | 150 $D / U$ | 22.7 s (20.7 s in the solver) | the same file, `uniform20_interpolated` |
-| LattiFlow, three levels | 8 cores of an AMD EPYC 9754 | 3 levels, 44 032 cells | 150 $D / U$ | 61.5 s (59.6 s in the solver) | the same file, `refined10_L1L2_interpolated` |
-| LattiFlow, uniform, 40 cells per diameter | 8 cores of an AMD EPYC 9754 | 162 004 cells | 150 $D / U$ | 141.4 s (136.9 s in the solver) | the same file, `uniform40_interpolated` |
+| LattiFlow, two levels | 8 cores of an AMD EPYC 7763 | 2 levels, 27 136 cells | 150 $D / U$ | 4.8 s (3.6 s in the solver) | the same file, `refined10_L1_interpolated` |
+| LattiFlow, uniform, 20 cells per diameter | 8 cores of an AMD EPYC 7763 | 41 004 cells | 150 $D / U$ | 11.5 s (10.0 s in the solver) | the same file, `uniform20_interpolated` |
+| LattiFlow, three levels | 8 cores of an AMD EPYC 7763 | 3 levels, 44 032 cells | 150 $D / U$ | 10.1 s (8.8 s in the solver) | the same file, `refined10_L1L2_interpolated` |
+| LattiFlow, uniform, 40 cells per diameter | 8 cores of an AMD EPYC 7763 | 162 004 cells | 150 $D / U$ | 76.9 s (74.1 s in the solver) | the same file, `uniform40_interpolated` |
 
 Double precision throughout. With two extra levels the refined grid takes
 62 % of the solver time of the uniform grid that is as fine at the cylinder on
-the GPU, and 44 % on the CPU (computed here from the rows above). With one extra
-level the uniform grid is faster on this small case, although it has 1.5
-times the cells: a cell of a refined grid costs more
-([grid refinement guide](../user-guide/grid-refinement.md)).
+the GPU, and 12 % on the CPU (computed here from the rows above). With one extra
+level it takes 36 % on the CPU. On the GPU the uniform grid is then faster on
+this small case, although it has 1.5 times the cells: there a cell of a
+refined grid costs more ([grid refinement guide](../user-guide/grid-refinement.md)).
 
 ## Run it
 

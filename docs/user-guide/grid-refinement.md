@@ -111,18 +111,18 @@ runs this flow with a picture of the vorticity and the blocks.
 **Against the uniform grid.** The same flow for 150 D/U in double precision,
 with the mean drag coefficient, the lift amplitude and the Strouhal number
 from the second half of the run ([runs](cylinder_refined_si_runs.txt)). The
-GPU is an NVIDIA RTX 2000 Ada, the CPU an AMD EPYC 9754 (8 cores, the fastest
+GPU is an NVIDIA RTX 2000 Ada, the CPU an AMD EPYC 7763 (8 cores, the fastest
 of three runs):
 
 | Grid | Cells per diameter at the cylinder | Wall | Cells | Drag coefficient | Lift amplitude | Strouhal number | Solver time, GPU | Solver time, 8 CPU cores |
 |---|---|---|---|---|---|---|---|---|
-| uniform, `cells=20` | 20 | exact position | 41 004 | 2.0737 | 0.4766 | 0.2388 | 5.0 s | 20.7 s |
+| uniform, `cells=20` | 20 | exact position | 41 004 | 2.0737 | 0.4766 | 0.2388 | 5.0 s | 10.0 s |
 | uniform, `cells=20` | 20 | staircase | 41 004 | 2.1310 | 0.5219 | 0.2367 | 4.4 s | – |
-| refined, `cells=10`, level 1 | 20 | exact position | 27 136 | 2.0781 | 0.4786 | 0.2386 | 7.5 s | 24.6 s |
+| refined, `cells=10`, level 1 | 20 | exact position | 27 136 | 2.0781 | 0.4786 | 0.2386 | 7.5 s | 3.6 s |
 | refined, `cells=10`, level 1 | 20 | staircase | 27 136 | 2.1355 | 0.5282 | 0.2365 | 7.2 s | – |
-| uniform, `cells=40` | 40 | exact position | 162 004 | 2.0688 | 0.4895 | 0.2398 | 26.1 s | 136.9 s |
+| uniform, `cells=40` | 40 | exact position | 162 004 | 2.0688 | 0.4895 | 0.2398 | 26.1 s | 74.1 s |
 | uniform, `cells=40` | 40 | staircase | 162 004 | 2.0971 | 0.5049 | 0.2387 | 25.7 s | – |
-| refined, `cells=10`, levels 1 and 2 | 40 | exact position | 44 032 | 2.0670 | 0.4904 | 0.2389 | 16.1 s | 59.6 s |
+| refined, `cells=10`, levels 1 and 2 | 40 | exact position | 44 032 | 2.0670 | 0.4904 | 0.2389 | 16.1 s | 8.8 s |
 | refined, `cells=10`, levels 1 and 2 | 40 | staircase | 44 032 | 2.0953 | 0.5136 | 0.2378 | 15.6 s | – |
 
 With the same kind of wall the refined grid follows the uniform grid that is
@@ -137,10 +137,15 @@ the refined grids: its amplitude is 0.071 against 0.060 and 0.069 against 0.050
 (wall at its exact position), close to the 0.075 of the uniform grid with 10
 cells per diameter, the size of the cells far from the cylinder.
 
-Refinement saves time only when it saves many cells, because a cell of a
-refined grid costs more: here with two extra levels, which take 62 % of the
-time of the uniform grid on the GPU and 44 % on the CPU. With one extra level
-the uniform grid is faster on both, although it has 1.5 times the cells.
+On a GPU a cell of a refined grid costs more than a cell of a uniform one, so
+refinement saves time only when it saves many cells: two extra levels take
+62 % of the time of the uniform grid, but with one extra level the uniform
+grid is faster, although it has 1.5 times the cells. On a CPU the refined grid
+is faster in both cases: it takes 36 % of the time of the uniform grid with
+one extra level and 12 % with two. There the refined solver computes the 16
+cells of a row together
+([how](../algorithms/refined_step.md#rows-on-a-cpu)), the uniform solver one
+cell after the other.
 
 **What `Simulation` does on a refined grid.** Every argument and method keeps
 its name, meaning, unit and default.
