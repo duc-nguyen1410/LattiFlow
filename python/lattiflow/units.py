@@ -417,8 +417,7 @@ class Simulation:
         ``lattice``, ``collision``, ``trt_lambda``, ``smagorinsky``,
         ``hrr_sigma``, ``equilibrium`` ("corrected": D3Q19 on a regular grid),
         ``forcing`` ("first_order": a larger time step for steady flow,
-        convection and salt fingers, on a regular grid); with ``refine`` also
-        ``block_size``.
+        convection and salt fingers); with ``refine`` also ``block_size``.
 
     Attributes
     ----------

@@ -398,13 +398,14 @@ class PyRefined : public Releasable {
   PyRefined(const std::string& lattice, std::array<int, 3> shape, double tau,
             const std::string& device, const std::string& precision, int block_size,
             const std::string& collision, double trt_lambda, double smagorinsky,
-            double hrr_sigma) {
+            double hrr_sigma, const std::string& forcing) {
     initialize({});
     lattiflow::Config cfg = make_config(lattice, shape, tau, device, precision);
     cfg.collision = lattiflow::parse_collision(collision);
     cfg.trt_lambda = trt_lambda;
     cfg.smagorinsky = smagorinsky;
     cfg.hrr_sigma = hrr_sigma;
+    cfg.forcing = lattiflow::parse_force_term(forcing);
     sim_ = lattiflow::make_refined_solver(cfg, block_size);
     live_solvers().insert(this);
   }
@@ -944,10 +945,13 @@ NB_MODULE(_core, m) {
 
   nb::class_<PyRefined>(m, "RefinedSolver")
       .def(nb::init<const std::string&, std::array<int, 3>, double, const std::string&,
-                    const std::string&, int, const std::string&, double, double, double>(),
+                    const std::string&, int, const std::string&, double, double, double,
+                    const std::string&>(),
            "lattice"_a, "shape"_a, "tau"_a, "device"_a, "precision"_a, "block_size"_a,
            "collision"_a = "bgk", "trt_lambda"_a = 3.0 / 16.0, "smagorinsky"_a = 0.0,
-           "hrr_sigma"_a = 0.995)
+           "hrr_sigma"_a = 0.995, "forcing"_a = "guo")
+      .def_prop_ro("forcing",
+                   [](const PyRefined& p) { return lattiflow::to_string(p.s().config().forcing); })
       .def_prop_ro("block_size", [](const PyRefined& p) { return p.s().block_size(); })
       .def_prop_ro("lattice", [](const PyRefined& p) { return lattiflow::to_string(p.s().config().lattice); })
       .def_prop_ro("device", [](const PyRefined& p) { return lattiflow::to_string(p.s().config().device); })
