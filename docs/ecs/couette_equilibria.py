@@ -359,8 +359,8 @@ def main(args):
         x0 = state_of(u0)
     size = nrm(x0)                                          # size of the difference from laminar flow
 
-    # 3. symmetries of the first guess: shift-reflections s1, s2 of Gibson et al.,
-    # the half-box shift in x and z, the point reflection
+    # 3. symmetries of the first guess: shift-reflections s1, s2 of Gibson et al., the half-box
+    # shift in x and z, s3 = s1 s2 (EQ9 to EQ11 have only this one), the point reflection
     # FlowMap.shift takes an FFT of every population, also for a shift by whole cells:
     # the half-box shifts are done by hand, on the state as an array (x, y, z, direction)
     grid = (nx, args.cells, nz, x0.size // (nx * args.cells * nz))
@@ -378,13 +378,14 @@ def main(args):
     candidates = {"s1": lambda v: half_x(flip_z(v)),
                   "s2": lambda v: half_x(half_z(flip_x(flip_y(v)))),
                   "tau_xz": lambda v: half_x(half_z(v)),
+                  "s3": lambda v: half_z(flip_x(flip_y(flip_z(v)))),
                   "sigma_xz": lambda v: flip_x(flip_y(flip_z(v)))}
     gens = {}
     xg = fmap.xp.asarray(x0)
     for name, g in candidates.items():
         miss = float(nrm(ecs_host(g(xg)) - x0)) / size
         print(f"symmetry {name}: |g x - x| / |x - laminar| = {miss:.2e}")
-        if miss < 1e-6:
+        if miss < 1e-6 and not (name == "s3" and {"s1", "s2"} <= set(gens)):   # s3 = s1 s2 is not independent
             gens[name] = g
     print("symmetries imposed: " + (", ".join(gens) or "none"), flush=True)
 
