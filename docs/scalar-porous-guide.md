@@ -58,6 +58,7 @@ there is one.
 | [`porous_channel.py`](scalar_porous/porous_channel.py) | Brinkman channel, Darcy and Forchheimer (Fig. 4) | 18 s |
 | [`checkerboard.py`](scalar_porous/checkerboard.py) | decay of a grid-scale pattern against τ_s (§7) | 1 s |
 | [`units.py`](scalar_porous/units.py) | lattice parameters from Ra, Pr and H (§4.3) | instant |
+| [`which_scheme.py`](scalar_porous/which_scheme.py) | the schemes at six diffusivities against an exact solution (§2.8) | 45 s |
 | `example_*.py`, [`scalar_porous_example.cpp`](scalar_porous/scalar_porous_example.cpp) | the usage examples of §6 | seconds |
 
 Each validation script writes a CSV file and a PNG next to itself;
@@ -322,14 +323,14 @@ oscillates around the fronts. For such a scalar choose a finite-volume
 scheme:
 
 ```python
-S = sim.add_scalar(D_S, expansion=-1.0, scheme="fv")
+S = sim.add_scalar(D_S, expansion=-1.0, scheme="weno5")   # or "fv"
 ```
 
-| `scheme=` | Values at the cell faces | Take it when |
+| `scheme=` | Values at the cell faces | What it does |
 | --- | --- | --- |
-| `"fv"` | MUSCL with the limiter of van Albada, second order | the scalar must stay between its bounds: one that starts in $[0, 1]$ stays there. It blurs a front more than `"weno5"` and flattens narrow maxima and minima |
-| `"weno5"` | WENO-Z, fifth order | the fronts must stay as sharp as possible, and small over- and undershoots do no harm |
-| `"weno5"` with `bounds=(0, 1)` | WENO-Z, held between the limits that you give | the fronts must stay sharp and no value may lie outside the limits |
+| `"weno5"` | WENO-Z, fifth order | keeps fronts and small waves best, with small over- and undershoots |
+| `"weno5"` with `bounds=(0, 1)` | WENO-Z, held between the limits that you give | the same, and no value outside the limits |
+| `"fv"` | MUSCL with the limiter of van Albada, second order | keeps the bounds by itself: a scalar that starts in $[0, 1]$ stays there. It blurs a front more than `"weno5"` and flattens narrow maxima and minima |
 
 **Limits for the values.** `bounds=(lower, upper)` holds a finite-volume scalar between two limits, in the unit of
 the scalar; `None` on one side means no limit there:
@@ -389,11 +390,76 @@ The lattice scalar leaves $[0, 1]$ by 0.21. `"weno5"` keeps the edge best; `"fv"
 but the edge, about four cells wide here, gets wider. A comparison of all schemes with a harder
 shape, a slotted disc: [algorithms/weno_scalar.md](algorithms/weno_scalar.md#which-scheme).
 
-When not to use it:
+**Which scheme for which diffusivity.** Two numbers decide: the cell Peclet number
+$|\mathbf u|\Delta x / D$ of the fastest flow, and how many cells the thinnest front or the shortest wave has.
 
-- where the grid resolves the scalar it is not more accurate than the
-  lattice scheme (salt fingers at the resolution the temperature needs gave
-  the same result);
+| Take | when | what the runs below gave |
+| --- | --- | --- |
+| `"lattice"`, the default | the cell Peclet number stays below about 20 and fronts are at least 5 cells wide | error 0.3 to 1.3 %, undershoot up to 0.0005 of the jump; costs least |
+| `"weno5"` | the cell Peclet number is larger: salt beside heat, dye | the smallest error at every diffusivity, 0.03 to 1.4 %; a wave of 13 cells or more loses less than 1 % per wavelength travelled |
+| `"weno5"` with `bounds=(lower, upper)` | the same, and a value outside the limits does harm, such as a negative concentration | the errors and losses of `"weno5"` to every printed digit, and no value outside beyond round-off |
+| `"fv"` | bounds without giving limits, and accuracy matters less | no value outside; errors as large as those of `"lattice"`; the same loss of a wave only from about 50 cells on |
+
+[`which_scheme.py`](scalar_porous/which_scheme.py) carries the same blob twice around the box with
+six diffusivities and compares it with the exact solution, which stays between 0 and 1. The error is the root mean
+square of the difference over that of the exact solution; `lowest` is the smallest value, and `bounds` is `"weno5"` with
+`bounds=(0, 1)`:
+
+```bash
+python docs/scalar_porous/which_scheme.py        # about 45 s on 8 CPU threads
+```
+
+```text
+cell Peclet        D | lattice: error  lowest |   weno5: error  lowest |  bounds: error  lowest |      fv: error  lowest
+        1.9    3e-02 |         0.31 % +0.0000 |         0.03 % +0.0000 |         0.03 % +0.0000 |         0.22 % +0.0000
+        5.6    1e-02 |         0.45 % +0.0000 |         0.03 % +0.0000 |         0.03 % +0.0000 |         0.83 % +0.0000
+       18.6    3e-03 |         1.33 % -0.0005 |         0.04 % +0.0000 |         0.04 % +0.0000 |         2.26 % +0.0000
+       55.9    1e-03 |         3.80 % -0.0497 |         0.16 % -0.0000 |         0.16 % -0.0000 |         5.22 % +0.0000
+      186.3    3e-04 |         8.17 % -0.1525 |         0.71 % -0.0000 |         0.71 % -0.0000 |         9.01 % +0.0000
+      559.0    1e-04 |        11.28 % -0.2078 |         1.39 % -0.0000 |         1.39 % -0.0000 |        11.31 % +0.0000
+```
+
+The limiter of `"fv"` cuts the crest of every wave that the flow carries through the grid, also of a smooth one. The
+table gives the part of its amplitude that a sine wave loses for each wavelength travelled in a uniform stream (mean of
+the first five), and the error of a growth rate that follows from it: salt fingers (Ra = $10^5$, Pr = 7, Le = 100, density ratio 2) that grow
+in uniform gradients while a stream carries them slowly sideways, against linear theory.
+
+| Cells per wave | Loss, `"lattice"` | `"weno5"` | `"fv"` | Growth rate, `"lattice"` | `"weno5"` | `"fv"` |
+| --- | --- | --- | --- | --- | --- | --- |
+| 13 | 0.1 % | 0.6 % | 30 % | −2.1 % | +0.2 % | −96 % |
+| 26 | 0.05 % | 0.04 % | 6.3 % | −0.3 % | +0.6 % | −15 % |
+| 51 | 0.02 % | 0.00 % | 0.7 % | +0.2 % | +0.4 % | −1.1 % |
+| 102 | 0.01 % | 0.00 % | 0.08 % | +0.3 % | +0.4 % | +0.2 % |
+
+With `bounds=(-1, 1)`, which the crests of the sine touch, `"weno5"` loses the same as without.
+
+At Le = 2230 `"fv"` gives −94 % with 13 cells, and the other numbers change by at most 0.2 % of the rate. The 0.2 to
+0.4 % that remain with 102 cells belong to the flow and the heat on their lattices; they grow with the square of
+the lattice velocity, 0.025 here (0.05 for the losses). Without the stream nothing is carried across the grid, and
+`"fv"` and `"weno5"` agree to 0.006 % ([algorithms/weno_scalar.md](algorithms/weno_scalar.md#validation)).
+
+In two flows with salt that diffuses 100 times more slowly than heat:
+
+| | Reference | `"weno5"` | `"fv"` | `"lattice"` |
+| --- | --- | --- | --- | --- |
+| [Unbounded salt fingers](examples/salt_fingers_unbounded.md), Sherwood number after 40 periods, 64 cells across the box | 2304 (spectral code) | 1819 | 1432 | 2677 |
+| the same with a time step 3 times smaller | | 2147 | 1623 | 3257 |
+| the same, 128 cells and the first time step | | 2164 | 2072 | 2424 |
+| the same, 128 cells and the smaller time step | | 2261 | 2161 | not run |
+| [Double-diffusive wake](examples/double_diffusive_wake.md), 64 cells across the cylinder: drag coefficient | none | 1.074 | 1.071 | |
+| the same: rms lift coefficient | none | 0.172 | 0.169 | |
+| the same: largest $\lvert S' \rvert$ after 16 $D/U$ | none | 0.21 | 0.19 | 14 |
+
+At the first time step most of the difference that `"weno5"` leaves comes from the force term of the flow, not from the
+salt ([methods §5.1](methods.md#51-steady-flow-and-the-time-step-forcingfirst_order)).
+`"fv"` stays further away from the spectral code on both grids, because it flattens the thin maxima and minima of
+the salinity. The forces on the cylinder hardly feel the scheme; the fluctuations of the salinity are 0.6 % weaker
+with `"fv"` in the near wake and 4 to 6 % weaker 14 to 30 diameters behind the cylinder. The lattice scalar cannot
+carry this salt: with 16 cells across the cylinder its run ends with values that are not finite.
+
+When not to use a finite-volume scheme:
+
+- where the grid resolves the scalar (first row of the table) the lattice scheme is accurate enough and costs less;
 - it needs `diffusivity <= 1/(4 dim)`, on a refined grid
   `1/(4 dim 2^L)` with the finest level $L$;
 - `run()` raises for immersed (IBM) bodies, porous zones, the adjoint and the exact tangent steps of

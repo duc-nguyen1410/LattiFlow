@@ -17,9 +17,22 @@ All notable changes to LattiFlow are listed here. The format follows
   `scheme` also takes an object, `lf.FiniteVolume(advection=...)` with `lf.MUSCL(limiter="van_albada" | "minmod")`,
   `lf.WENO(order=5)`, `lf.UpwindBiased(order=3 | 1)` or `lf.Centered(order=2)`; `"fv"` is `lf.FiniteVolume()` and
   `"weno5"` is `lf.FiniteVolume(advection=lf.WENO())`, with the same results as before. `check()` names
-  `scheme="fv"` where it warns that the relaxation time of a lattice scalar is
+  `"weno5"` and `"fv"` where it warns that the relaxation time of a lattice scalar is
   close to 1/2. Guide: [scalar-porous-guide §2.8](docs/scalar-porous-guide.md#28-sharp-scalars-the-finite-volume-schemes),
   algorithm: [docs/algorithms/weno_scalar.md](docs/algorithms/weno_scalar.md).
+- `--scheme fv` for the salt in `examples/double_diffusive_wake.py` and `examples/salt_fingers_unbounded.py`.
+- Guide §2.8, "Which scheme for which diffusivity": `"lattice"`, `"weno5"` and `"fv"` compared at six diffusivities
+  against an exact solution (`docs/scalar_porous/which_scheme.py`), in the growth of salt fingers, on a periodic orbit of
+  salt fingers and in the double-diffusive wake.
+  `"weno5"` is the choice for salt beside heat, with `bounds` where a value outside the limits does harm. `"fv"` keeps
+  the bounds by itself, but its limiter damps small waves that the flow carries through the grid: a loss below 1 % per
+  wavelength travelled needs about 50 cells per wavelength, with `"weno5"` 13.
+- Validation of the finite-volume scalars at Lewis numbers 100 and 2230: the growth rate of salt fingers in uniform
+  gradients is within 0.6 % of linear theory with 64 cells per unit length and a viscosity of 1/6 in lattice units, and within
+  0.15 % with 128, on uniform and refined grids ([docs/algorithms/weno_scalar.md](docs/algorithms/weno_scalar.md)).
+  In the double-diffusive wake at a diffusivity ratio of 0.01 the refined grid gives the drag, rms lift and Strouhal number of
+  the uniform grid of its fine cells to 0.11 %, and no false salt appears at the faces between the levels
+  ([docs/examples/double_diffusive_wake.md](docs/examples/double_diffusive_wake.md)).
 - Finite-volume scalars (`scheme="fv"`, `"weno5"` or `lf.FiniteVolume(...)`) take walls with a given flux and
   walls that exchange with their surroundings (`scalar_bc="flux"` and `"robin"`), also at inlets and outlets,
   on the regular and on the refined grid; `run()` raised an error before. Values and signs are those of the
