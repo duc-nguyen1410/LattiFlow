@@ -20,6 +20,16 @@ The code is in `include/lattiflow/detail/boundary.hpp` (short reference:
 [algorithms/outflow.md](../algorithms/outflow.md)); the physics summary is
 [methods §6.1–6.2](../methods.md#61-convective-outflow-boundarytypeoutflow).
 
+```{image} ../pictures/open_outlets.png
+:alt: Four rows, one per kind of open outlet: a sketch of the last fluid cell and the outlet cell, the name of the kind, what it holds at the edge and what it suits
+:width: 100%
+:target: ../_images/open_outlets.png
+```
+
+*The four kinds of open outlet at a glance. This guide is about the third one, the convective
+outflow; the others are in the [boundary catalogue](boundary-guide.md#5-zero-gradient-outlet-and-pressure-inlet)
+and in [methods §6](../methods.md#6-boundary-conditions). Click the picture to enlarge it.*
+
 **Contents**
 
 1. [The problem](#1-the-problem)

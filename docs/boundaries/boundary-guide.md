@@ -291,6 +291,14 @@ property of the condition, not a defect of the code. **For channels, pipes and d
 with walls use `"pressure"` (fixed density, zero-gradient velocity) or
 `"outflow"` (convective, for unsteady wakes).**
 
+```{image} ../pictures/open_outlets.png
+:alt: Four rows, one per kind of open outlet: a sketch of the last fluid cell and the outlet cell, the name of the kind, what it holds at the edge and what it suits
+:width: 100%
+:target: ../_images/open_outlets.png
+```
+
+*The zero-gradient outlet beside the three other open outlets. Click the picture to enlarge it.*
+
 **Pressure inlet.** The pressure boundary (anti-bounce-back,
 [algorithms/boundary.md](../algorithms/boundary.md)) imposes a density on
 the wall and lets the velocity adjust, whichever way the flow goes. So

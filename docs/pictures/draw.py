@@ -789,6 +789,60 @@ def sponge_layers():
     say(px - 0.35, 0.36, "and the layer at least one wavelength thick.", fs=10.5)
 
 
+@picture(5.75)
+def open_outlets():
+    """The four kinds of open outlet: what each holds at the edge and what it suits (boundary catalogue, outflow guide)."""
+    band(0.15, 5.60, "Four open outlets: what each holds at the edge of the domain, and what it suits")
+    xs, xk, xw, xu = 0.60, 2.30, 5.10, 8.15
+    say(xs + 0.30, 5.00, "fluid", GREY, 10, ha="center")
+    say(xs + 0.90, 5.00, "outlet", GREY, 10, ha="center")
+    for x, text in ((xk, "kind"), (xw, "what it holds at the edge"), (xu, "use it for")):
+        say(x, 5.00, text, GREY, 11.5, weight="bold")
+    rows = (
+        (SLATE, "pressure outlet", '"pressure"',
+         ("the density, at the face between", "the two cells; the velocity adjusts"),
+         ("channels, pipes and ducts with walls;", "a given pressure drop"),
+         "sends back 62 % of a sound pulse"),
+        (BLUE, "pressure by extrapolation", '"pressure_extrapolated"',
+         ("the density, at the centre of the", "outlet cell; the velocity adjusts"),
+         ("the usual choice: as above, also for", "τ close to ½, where \"pressure\" oscillates"),
+         "not with the adjoint or set_brinkman()"),
+        (RED, "convective outflow", '"outflow"',
+         ("what arrives is carried out with", "the flow; a weak pull holds the", "mean density"),
+         ("unsteady wakes; sound and", "start-up waves"),
+         "sends back 18 % of a sound pulse"),
+        (GREEN, "zero-gradient outlet", '"zero_gradient"',
+         ("nothing: the outlet cell copies", "its fluid neighbour"),
+         ("no pressure gradient along the flow:", "free-slip channels, far-field faces"),
+         "not between no-slip walls: mass piles up"))
+    for k, (colour, name, code, holds, use, note) in enumerate(rows):
+        y = 4.30 - 1.02 * k
+        ax.plot([0.45, W - 0.45], [y + 0.51] * 2, color=tint(SLATE, 0.30), lw=0.9, zorder=2)
+        ax.add_patch(Rectangle((xs, y - 0.30), 0.60, 0.60, fc="white", ec=INK, lw=1.1, zorder=4))
+        ax.add_patch(Rectangle((xs + 0.60, y - 0.30), 0.60, 0.60, fc=tint(colour, 0.22), ec=colour, lw=1.4, zorder=5))
+        if k == 0:                                   # the density holds at the face
+            ax.plot(xs + 0.60, y, "o", color=colour, ms=8, zorder=8)
+            say(xs + 0.76, y, r"$\rho$", fs=15, zorder=8)
+        elif k == 1:                                 # ... at the centre of the outlet cell
+            ax.plot(xs + 0.84, y, "o", color=colour, ms=8, zorder=8)
+            say(xs + 0.95, y + 0.01, r"$\rho$", fs=15, zorder=8)
+        elif k == 2:                                 # carried out with the flow
+            arrow((xs + 0.22, y), (xs + 1.52, y), colour, lw=2.0)
+        else:                                        # a copy of the fluid neighbour
+            say(xs + 0.30, y, r"$f$", fs=15, ha="center", zorder=8)
+            say(xs + 0.90, y, r"$f$", fs=15, ha="center", zorder=8)
+            arrow((xs + 0.42, y), (xs + 0.78, y), colour, lw=1.6)
+        say(xk, y + 0.14, name, fs=12.5, weight="bold")
+        say(xk, y - 0.14, code, colour, 11, **MONO)
+        for i, line in enumerate(holds):
+            say(xw, y + 0.13 * (len(holds) - 1) - 0.26 * i, line, fs=11)
+        for i, line in enumerate(use):
+            say(xu, y + 0.26 - 0.26 * i, line, fs=11)
+        say(xu, y - 0.26, note, GREY, 11)
+    t = say(xs, 0.44, 'sim.set_boundary("x+", "outflow")', RED, 11, **MONO)
+    say(xs + size(t)[0] + 0.15, 0.44, "puts the chosen kind on a face of the domain, here on the face x+.", GREY, 11)
+
+
 def swirl(x, y, r, colour=RED):
     """A vortex."""
     t = np.linspace(1.2, 3.3 * np.pi, 90)
