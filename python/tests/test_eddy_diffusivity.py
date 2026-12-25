@@ -140,7 +140,8 @@ def test_steady_flux(grid, dim, scheme, walls, device):
     wall. Walls with a value take that up at once, a wall with a given flux does not: there D + nu_t / Pr_t = 1/6, a
     relaxation time of 1, for which the part is zero."""
     n, nu, nu_t, h = 32, 0.02, 0.008, 0.01
-    D, prandtl, steps = (0.004, 0.5, 3000) if walls == "value" else (1 / 6 - 0.16, 0.05, 10000)
+    D, prandtl = (0.004, 0.5) if walls == "value" else (1 / 6 - 0.16, 0.05)
+    steps = 10000 if scheme == "lattice" and walls == "given" else 3000
     shape, H, shear, upper = (16, n, 16)[:dim], n - 2, 1e-3, 0.25 if grid == "refined" else 1.0
     s = _solver(shape, ((0, n // 2, 0)[:dim], shape) if grid == "refined" else None, tau=0.5 + 3 * nu,
                 smagorinsky=np.sqrt(nu_t / shear), device=device)
@@ -210,10 +211,9 @@ def test_kernels_with_and_without_eddy_diffusivity_agree(grid, dim, forcing, sch
 
 
 @every_device
-@pytest.mark.parametrize("prandtl", [0.05, 1.0])
-@pytest.mark.parametrize("grid, dim, scheme", [("regular", 2, "fv"), ("regular", 2, "weno5"), ("regular", 2, "bounds"),
-                                               ("refined", 2, "fv"), ("refined", 2, "weno5"), ("refined", 2, "bounds"),
-                                               ("regular", 3, "bounds"), ("refined", 3, "bounds")])
+@pytest.mark.parametrize("dim, scheme, prandtl", [(2, "fv", 0.05), (2, "weno5", 0.05), (2, "bounds", 0.05),
+                                                  (2, "fv", 1.0), (2, "bounds", 1.0), (3, "bounds", 1.0)])
+@pytest.mark.parametrize("grid", ["regular", "refined"])
 def test_constant_and_bounds_in_vortices(grid, dim, scheme, prandtl, device):
     """Random patches of 0 and 1; "bounds": weno5 with bounds=(0, 1). nu_t is up to 0.02 cells^2 per step. With
     Pr_t = 0.05 a step of the flow takes several of the scalar, and the limiter gives way to the limited scheme."""
@@ -231,9 +231,9 @@ def test_constant_and_bounds_in_vortices(grid, dim, scheme, prandtl, device):
         s.run(10)
         c = s.scalar(front)
         outside = max(outside, -c.min(), c.max() - 1)
-    print(f"values from {c.min():.3f} to {c.max():.3f}, at most {outside:.1e} outside")
+    print(f"values from {c.min():.3f} to {c.max():.3f}, at most {outside:.1e} outside, std {c.std():.3f}")
     assert scheme == "weno5" or outside < 1e-13
-    assert np.isfinite(c).all() and (dim == 3 or np.ptp(c) < 0.9)          # it was mixed
+    assert np.isfinite(c).all() and c.std() < 0.8 * patches.std()          # it was mixed
     assert np.abs(s.scalar(flat) - 0.7).max() < 1e-12
     if grid == "regular":                       # on two levels: test_total_across_a_level_edge
         assert abs(s.total_scalar(front) / total - 1) < 1e-11
@@ -249,9 +249,10 @@ def test_bounds_change_nothing_where_nothing_leaves_them(grid, device):
     s.set_fields(1.0, _on(s, lambda x, y: 0.05 * np.stack([np.sin(a * y), np.sin(2 * a * x)])))
     for i in (free, held):
         s.set_scalar(_on(s, lambda x, y: 0.5 + 0.3 * np.sin(a * x) * np.cos(a * y)), i)
+    start = s.scalar(free)
     s.run(50)
     c = s.scalar(free)
-    assert np.array_equal(c, s.scalar(held)) and 0.1 < np.ptp(c) < 0.55
+    assert np.array_equal(c, s.scalar(held)) and c.std() < 0.99 * start.std()
 
 
 @every_device

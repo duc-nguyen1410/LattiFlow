@@ -184,7 +184,7 @@ KOKKOS_FORCEINLINE_FUNCTION Real neq_scales(const CollisionModel<Real>& model, c
     const Real x = Real(18 * 1.4142135623730951) * model.cs2 * pi / rho;
     ts = Real(0.5) * (tau_s + Kokkos::sqrt(tau_s * tau_s + x));
     tt = tau_t + r * (ts - tau_s);
-    nu = x / (Real(12) * ts);  // as in EddyCell
+    nu = x / (Real(12) * ts);  // as smagorinsky_rate()
   }
   sp = tt * r / ts;
   sm = sp;

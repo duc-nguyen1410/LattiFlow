@@ -52,7 +52,10 @@ $$\Pi^{neq,t} = \sigma\left[\Pi^{neq} + \tfrac12(\mathbf u\mathbf F_s + \mathbf 
 because a force adds $-\tfrac12(\mathbf u\mathbf F + \mathbf F\mathbf u)$ to
 $\Pi^{neq}$ whatever τ is; only the stress of the velocity gradients is
 proportional to $\tau\Delta x$. Rescaling all of it with σ left an error at the
-level edge proportional to $\mathbf u\mathbf F$.
+level edge proportional to $\mathbf u\mathbf F$. With `forcing="first_order"` a
+force adds nothing to $\Pi^{neq}$: the argument `half` of `rescale_stress()` is
+0 instead of ½, and so is the same factor in `HaloFill::to_coarse()`, which
+converts the fine neighbours of a coarse cell for the gradients.
 `third_order()` gives the third-order Hermite part (on D3Q19, which has no
 corner velocities, the orthogonal combinations $H_{abb}\pm H_{acc}$ are used).
 It matters with a body force: it carries momentum across an interface
@@ -123,10 +126,10 @@ $$
 
 with $n$ the axis across the edge, $G$ the gradient per cell of the source level, and + where the halo cell lies above the edge.
 With uniform shear along the edge, a steady flux of the scalar through two levels then has an error of
-$4\cdot10^{-5}$ of the difference between the walls (`test_flux_through_two_levels`).
+$4\cdot10^{-5}$ of the difference between the walls (`test_steady_flux`).
 
 The flow has no such correction: with LES the shear stress jumps at a level edge
-([known issue 37](../known-issues.md)).
+([known issue 38](../known-issues.md)).
 
 ## A force that changes during a run
 

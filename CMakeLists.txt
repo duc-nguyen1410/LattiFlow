@@ -217,7 +217,8 @@ if(LATTIFLOW_BUILD_TESTS)
   set(LATTIFLOW_TESTS taylor_green boundaries scalar convection refined geometry ibm porous refined_3d collision
             postprocess refined_ibm adjoint unsteady_adjoint scalar_adjoint
             shape_adjoint checkpoint source_sponge refined_sources refined_force refined_post refined_state
-            refined_curved refined_stability refined_hrr refined_layout weno equilibrium force_term)
+            refined_curved refined_stability refined_hrr refined_layout weno weno_inner equilibrium
+            force_term collision_pairs flow_flux)
   # The suites that create a 3D refined solver.
   set(LATTIFLOW_TESTS_REFINED_3D refined_3d refined_ibm refined_sources refined_force refined_post
       refined_state refined_curved refined_hrr collision)
@@ -231,6 +232,9 @@ if(LATTIFLOW_BUILD_TESTS)
   endforeach()
   target_link_libraries(test_weno PRIVATE Kokkos::kokkos)  # calls a kernel function itself
   target_link_libraries(test_force_term PRIVATE Kokkos::kokkos)  # the velocity sets
+  target_link_libraries(test_weno_inner PRIVATE Kokkos::kokkos)      # the header alone
+  target_link_libraries(test_collision_pairs PRIVATE Kokkos::kokkos)  # the header alone
+  target_link_libraries(test_flow_flux PRIVATE Kokkos::kokkos)        # the header alone
   target_link_libraries(test_refined_layout PRIVATE Kokkos::kokkos)  # the header alone
   # The long suites. A plain ctest still runs them; the short set (continuous
   # integration) is: ctest -LE long

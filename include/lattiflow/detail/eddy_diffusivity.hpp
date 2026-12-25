@@ -40,17 +40,7 @@ struct EddyCell {
   KOKKOS_FORCEINLINE_FUNCTION void collide(const Real* f, Real omega, Real rho, Real ux, Real uy,
                                            Real uz, Real fx, Real fy, Real fz, Real inv_eps,
                                            const Store& store) const {
-    Real eq[S::Q], F[S::Q];
-    const Real part = model.second * inv_eps;  // as CollisionModel::collide()
-    LATTIFLOW_UNROLL
-    for (int i = 0; i < S::Q; ++i) {
-      eq[i] = feq<S>(i, rho, ux, uy, uz, inv_eps);
-      F[i] = Force ? guo_force<S>(i, ux, uy, uz, fx, fy, fz, part) : Real(0);
-    }
-    const Real x = smagorinsky_stress<S>(f, eq, F, rho, model.cs2), tau0 = Real(1) / omega;
-    const Real sum = tau0 + Kokkos::sqrt(tau0 * tau0 + x);  // 2 tau
-    nu_t = x / (Real(6) * sum);
-    model.template relax<S>(f, eq, F, Real(2) / sum, store);
+    model.template collide<S, Force>(f, omega, rho, ux, uy, uz, fx, fy, fz, inv_eps, store, &nu_t);
   }
 };
 

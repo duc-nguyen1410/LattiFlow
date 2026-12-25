@@ -249,7 +249,8 @@ with $\omega_+ = 1/\tau$ and $\omega_-$ from the "magic" parameter
 $\Lambda = (1/\omega_+ - \tfrac12)(1/\omega_- - \tfrac12)$ (`trt_lambda`,
 default 3/16). The Guo term is split the same way, so the momentum is still
 $\mathbf j + \mathbf F$ and the velocity output (§5) is unchanged. Steady
-solutions of TRT depend on τ only through ν and Λ; with Λ = 3/16 half-way
+solutions of TRT depend on τ only through ν and Λ (with a force that varies in
+space: with `forcing="first_order"`, §5.1); with Λ = 3/16 half-way
 bounce-back puts the wall of a Poiseuille flow exactly half-way between cells
 for every τ, while with BGK (Λ = (τ − ½)², i.e. ω₋ = ω₊) the wall moves with τ.
 For stability Λ is at most $s(\tfrac1{10} + 20 s)$ with $s = \tau - ½$, which is below
@@ -339,8 +340,10 @@ $$
 S_i = \left(1 - \frac{\omega}{2}\right) w_i\left[3\,\mathbf{c}_i\cdot\mathbf{F} + 9(\mathbf{c}_i\cdot\mathbf{u})(\mathbf{c}_i\cdot\mathbf{F}) - 3\,\mathbf{u}\cdot\mathbf{F}\right].
 $$
 
-This is second-order accurate and free of discrete-lattice artefacts. All
-velocities that LattiFlow reports include the half-force correction.
+All velocities that LattiFlow reports include the half-force correction. The
+last two terms are right where the force speeds the flow up; in a steady or
+slowly changing flow they leave a small false stress, and
+`forcing="first_order"` drops them (§5.1).
 
 The force per cell is assembled by `Forcing::at()`:
 
@@ -353,6 +356,101 @@ $$
 **Code:** `Forcing` and `guo_force()` in `forcing.hpp`; `collide()` in `collision.hpp`.
 
 Why the half force is needed, with a derivation: [lbm-guide.md §7](lbm-guide.md#7-forces-the-guo-scheme).
+
+### 5.1 Steady flow and the time step: `forcing="first_order"`
+
+A steady flow should not depend on the time step. With Guo's term and TRT it
+does, a little, where the force differs from place to place. The cause is the
+second moment of the term, $M = \sum_i \mathbf c_i\mathbf c_i F_i =
+\mathbf u\mathbf F + \mathbf F\mathbf u$. With $\mathbf j = \rho\mathbf u$ and
+$S_i = (1 - \omega/2)F_i$, the second-order Chapman–Enskog expansion gives the
+second moment of the non-equilibrium part,
+
+$$
+\Pi^{neq} = -\tau\left[c_s^2(\nabla\mathbf j + \nabla\mathbf j^T)
+ + \partial_t(\rho\mathbf u\mathbf u) - \Big(1 - \frac{1}{2\tau}\Big)M\right],
+$$
+
+and the viscous stress in the momentum equation is
+$-(1 - \frac{1}{2\tau})(\Pi^{neq} + \frac12 M)$, that is
+
+$$
+\sigma = \left(\tau - \tfrac12\right)\left[c_s^2(\nabla\mathbf j + \nabla\mathbf j^T)
+ + \partial_t(\rho\mathbf u\mathbf u) - M\right].
+$$
+
+The first part is the friction. The other two must cancel. To the order of the
+expansion $\partial_t(\rho\mathbf u\mathbf u) = \mathbf u\,\partial_t\mathbf j +
+\partial_t\mathbf j\,\mathbf u$, so
+
+- **the force speeds the flow up**, $\partial_t\mathbf j = \mathbf F$: Guo's
+  $M = \mathbf u\mathbf F + \mathbf F\mathbf u$ is right;
+- **the flow is steady**, $\partial_t\mathbf j = 0$, whether friction, inertia or
+  a pressure gradient balances the force: $M = 0$ is right, and Guo's term
+  leaves the false stress
+  $-(\tau - \frac12)(\mathbf u\mathbf F + \mathbf F\mathbf u)$.
+
+Silva & Semiao (2012) come to the same rule by the same expansion: the force
+term to first order in the velocity for steady incompressible flow; for flow
+that depends on time they recommend to keep the second order. With $M = 0$ the
+source is
+
+$$
+S_i = \left(1 - \frac{\omega}{2}\right) 3\, w_i\,\mathbf{c}_i\cdot\mathbf{F},
+$$
+
+which is what `forcing="first_order"` sets (`Solver`, `RefinedSolver`,
+`Simulation`; C++ `Config::forcing`). The velocity still includes half the
+force. The default is `"guo"`.
+
+**Size.** Where friction balances the force, $F \approx \rho\nu k^2U$, the false
+stress is about $3\nu Uk$ of the friction (lattice units, U the largest speed,
+k the wavenumber of the flow). On a given grid it grows with $\nu^2$, that is with
+the square of the time step; on a finer grid with the same U it stays as it is.
+A flow without a gradient along itself (a channel driven by a uniform force)
+does not feel it, and neither does the linear growth of a disturbance.
+
+**What it changes**, measured with TRT:
+
+| Flow | Grid | ν (lattice) | `"guo"` | `"first_order"` |
+|---|---|---|---|---|
+| two crossed shear waves held by a steady force, UL/ν = 5: velocity, rms error | 32 cells per wave | 1/2 | 1.85 % | 0.47 % |
+| | | 1/6 | 0.38 % | 0.47 % |
+| the same, the force oscillates at the rate νk² of the longer wave | 64 cells per wave | 1/2 | 0.67 % | 0.56 % |
+| the same, at 10 νk² | | 1/2 | 1.84 % | 1.82 % |
+| steady convection rolls, Ra = 10⁴, Pr = 0.71: Nu | 128 cells across | 0.32 | +0.115 % | +0.047 % |
+| | | 0.22 | +0.063 % | +0.033 % |
+| salt fingers at a diffusivity ratio of 0.01 (a slow oscillation): mean Sh | 64 cells across | 1/2 | −21.0 % | −5.7 % |
+| | | 1/6 | −6.8 % | −5.0 % |
+| | 128 cells across | 1/2 | −6.1 % | −1.5 % |
+
+In the steady crossed waves what is left with `"first_order"` is the error of
+the grid, the same for every time step; in the rolls a part that grows with the
+lattice velocity remains. The salt fingers show how much a small false stress
+can do: it is 0.1 to 0.5 % of the friction there, but the flow returns to
+its cycle so slowly that a small constant error adds up.
+
+**Which one.** Take `"first_order"` with TRT or MRT where the flow is steady
+or changes slowly, the force differs from place to place, and τ is above
+about 1; the run then needs fewer time steps for the same accuracy
+([`lattiflow.check`](user-guide/preflight.md) gives a note in this case). Keep
+`"guo"` in the other cases:
+
+- A force that speeds the flow up and slows it down faster than friction acts:
+  now the first-order term leaves the false stress. At the high frequencies of
+  the waves above the two differ little, because another error is larger with
+  both: the friction lags behind the flow by $\tau - \frac12$ time steps.
+- τ below 1: the false stress is small, and it can cancel a part of the grid
+  error, as in the crossed waves at ν = 1/6.
+- BGK and HRR: their own error at a large τ is larger. From ν = 1/18 to 1/2 the
+  crossed waves (UL/ν = 2) change by 1.07 % with TRT and `"guo"`, by less than
+  0.001 % with TRT and `"first_order"` (MRT: 0.002 %), by 23 % with BGK and by
+  7 % with HRR, with either term. HRR refuses the option, and so do two fluids,
+  the adjoint and MPI.
+
+**Code:** `CollisionModel::second` in `collision.hpp` (1 or 0, the factor of the
+second-order part of `guo_force()`), `rescale_stress()` and
+`HaloFill::to_coarse()` in `level_coupling.hpp`.
 
 ## 6. Boundary conditions
 
@@ -1687,6 +1785,9 @@ quantities.
   Comput.* 7, 856.
 - Schäfer M., Turek S. (1996) Benchmark computations of laminar flow around a
   cylinder. *Notes Numer. Fluid Mech.* 52, 547.
+- Silva G., Semiao V. (2012) First- and second-order forcing expansions in a
+  lattice Boltzmann method reproducing isothermal hydrodynamics in artificial
+  compressibility form. *J. Fluid Mech.* 698, 282–303. (Abstract read.)
 - Skordos P. A. (1993) Initial and boundary conditions for the lattice
   Boltzmann method. *Phys. Rev. E* 48, 4823.
 - Smagorinsky J. (1963) General circulation experiments with the primitive

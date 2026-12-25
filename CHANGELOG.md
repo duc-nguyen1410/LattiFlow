@@ -33,6 +33,15 @@ All notable changes to LattiFlow are listed here. The format follows
   coefficient shortens the time step of the scalar. A wall with a given flux can take a scalar with `"fv"` out
   of the range that it started in, on the side of the flux
   ([docs/algorithms/weno_scalar.md](docs/algorithms/weno_scalar.md#walls-bodies-inlets-and-outlets)).
+- `forcing="first_order"` on `Solver`, `RefinedSolver` and `Simulation` (C++ `Config::forcing`): the force term
+  without its second-order part. In a steady or slowly changing flow under a force that differs from place to place
+  (buoyancy, `set_body_force_field`) the usual term of Guo et al. leaves a false stress that grows with the square of
+  the time step. With the new option and `collision="trt"` or `"mrt"` this stress is gone.
+  Salt fingers at a diffusivity ratio of 0.01: the error of the mean salt flux falls from 21 % to 6 % on 64 cells and
+  from 6 % to 1.5 % on 128, with the same number of steps. The default stays `"guo"`, which is right where the force
+  speeds the flow up quickly, and old scripts give the same results. Not with HRR, two fluids, the adjoint or MPI.
+  `lattiflow.check` gives a note where the option can matter. Derivation, measurements and which one to take:
+  [methods §5.1](docs/methods.md#51-steady-flow-and-the-time-step-forcingfirst_order).
 - `examples/salt_fingers_unbounded.py`: unbounded salt fingers at a diffusivity ratio of 0.01, compared
   with a relative periodic orbit of the spectral code DECS.
 - Levels that follow the flow, in 2D: `Simulation.follow(vorticity=0.1, max_level=2, every=None)` and
@@ -187,10 +196,17 @@ All notable changes to LattiFlow are listed here. The format follows
   grid, runs with walls, a body, a force or an eddy viscosity are 1.2 to 3.7 times as fast as with
   0.3.2 (16 threads, median 1.8); on a refined grid, runs with a body are 1.1 to 1.8 times as fast.
   The results agree with those of 0.3.2 to round-off, no longer bit for bit.
-- Faster time steps on a GPU, with the same results bit for bit. On an NVIDIA A30 in double precision
-  and 3D, runs with walls are 1.2 (BGK, HRR) to 1.9 (TRT, MRT) times as fast as with 0.3.2, runs with an
-  eddy viscosity 1.3 to 1.5 times; in 2D, grids up to 256 x 256 cells gain up to 21 %
-  ([numbers](docs/gpu/results/boundaries_a30.csv)). Runs without boundaries are as fast as before.
+- TRT, and BGK with an eddy viscosity (`smagorinsky`), collide the two populations of opposite
+  directions together, with far fewer operations per cell. The results agree with those of 0.3.2 to
+  round-off, no longer bit for bit.
+- Finite-volume scalars (`"fv"`, `"weno5"`) on a uniform grid are faster on a GPU and need two values per
+  cell less memory in 2D, three in 3D: a short form of their step runs in the cells away from
+  boundaries, and the kernel of the flow step adds up the mass that crosses the cell faces. The
+  results agree with those of before to round-off.
+- Faster time steps on a GPU; BGK, MRT and HRR give the same results bit for bit. On an NVIDIA A30 in
+  double precision and 3D, runs with walls are 1.2 (BGK, HRR) to 1.9 (TRT, MRT) times as fast as with
+  0.3.2, runs with an eddy viscosity 1.3 to 1.5 times; in 2D, grids up to 256 x 256 cells gain up to
+  21 % ([numbers](docs/gpu/results/boundaries_a30.csv)). Runs without boundaries are as fast as before.
 - The name is written LattiFlow in every text. The package, the import and the C++ namespace stay
   `lattiflow`.
 - One look for every page of the documentation, in light and dark (`docs/_static/theme.css`), and a
