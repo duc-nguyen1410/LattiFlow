@@ -420,6 +420,45 @@ class RefinedSolver {
   virtual double last_run_seconds() const = 0;
   // Million cell updates per second; a level-L cell counts 2^L updates per step.
   virtual double last_mlups() const = 0;
+
+  // ---- prototype, not part of the interface yet ------------------------------------------
+  // New blocks between two run() calls: those that build() would create for `refinement`,
+  // with the state of the flow moved to them. Only for a 2D flow with BGK collision, walls,
+  // inlets, outlets and bodies at rest (std::logic_error names what else is in the way), at
+  // least one step after the start and after the last rebuild. The blocks at a body stay, and
+  // those at a wall that does not lie on the faces of level-0 cells (std::runtime_error).
+  // Nothing happens if the blocks are the same, unless `always` is set (tests, timings).
+  struct RebuildReport {
+    bool changed = false;    // the blocks are others than before
+    bool grown = false;      // more memory was needed
+    int kept = 0, made = 0;  // blocks that were there before, blocks made from others
+    // Seconds on the host for the new blocks, their tables, the arrays; then for all on the device.
+    double leaves = 0, tables = 0, arrays = 0, transfer = 0;
+  };
+  virtual RebuildReport rebuild(const Refinement& refinement, bool always = false) = 0;
+
+  // Refinement that follows the flow: after every `every` level-0 steps of run(), level m is put
+  // where the velocity changes by more than `vorticity` * `velocity` across a cell of level m - 1
+  // (the size of the curl of u times the cell size), up to max_level. The blocks that are there at
+  // the first call stay or become finer. For what rebuild() can do. Give build() the blocks at
+  // the bodies on max_level, and those at an outlet PressureExtrapolated, Outflow or
+  // ZeroGradient: a change of the level there sends sound through the whole flow.
+  struct FollowRule {
+    double vorticity = 0.0, velocity = 0.0;
+    int every = 0;
+    int max_level = 1;
+  };
+  virtual void follow(const FollowRule& rule) = 0;
+  // Before the first step: blocks for the flow set at the start. True if they changed; then its
+  // values must be set again (they are at rest now), and the call repeated.
+  virtual bool follow_start() = 0;
+  // How often the blocks were checked and changed, and the seconds for finding the places and, as
+  // in RebuildReport, for the change.
+  struct FollowReport {
+    long long checks = 0, changes = 0;
+    double find = 0, leaves = 0, tables = 0, arrays = 0, transfer = 0;
+  };
+  virtual FollowReport follow_report() const = 0;
 };
 
 // Create a refined solver with blocks of block_size^dim cells (16, 32 or 64)

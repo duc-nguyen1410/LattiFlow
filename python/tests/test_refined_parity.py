@@ -354,6 +354,19 @@ def test_fv_refuses_too_strong_a_sponge(refined, scheme):
         s.run(1)
 
 
+def test_speed_after_a_refused_run():
+    """The steps of a run that stops with an error do not count for the next one."""
+    s = lf.RefinedSolver((32, 32), device="cpu", precision="double")
+    s.add_scalar(0.12, scheme="weno5")
+    s.build()
+    s.set_sponge(lambda x, y: np.full(np.shape(x), 1.9), scalars=[0.0])
+    with pytest.raises(RuntimeError, match="too strong"):
+        s.run(100)
+    s.set_sponge(lambda x, y: np.full(np.shape(x), 0.1), scalars=[0.0])
+    s.run(10)
+    assert s.mlups * 1e6 * s.run_seconds == pytest.approx(10 * 32 * 32)
+
+
 @every_scheme
 def test_check_gives_no_relaxation_time_advice_for_finite_volumes(scheme):
     s = lf.RefinedSolver((32, 32), device="cpu", precision="double")

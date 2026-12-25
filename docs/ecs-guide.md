@@ -232,11 +232,12 @@ the exact value for salt fingers in a periodic box of 32 x 32 cells
 (`test_ecs.py::test_stability_of_rest_gives_the_finger_growth_rate`).
 
 **The window of a weno5 scalar.** The solver normally chooses the window $m$
-of a finite-volume scalar at the start of every window, from the largest mass
-flux. A flow map must be the same function of $x$ at every call, so `FlowMap`
-fixes $m$ when it is made: `Solver.fv_window` is set to the solver's choice for
-the state at that moment (or kept, if it is already set), logged, and stored
-in `fmap.fv_window`. $F^T$ is then $\lfloor T/m \rfloor$ windows of $m$ steps
+of a finite-volume scalar at the start of every window, from the fastest
+cell. A flow map must be the same function of $x$ at every call, so `FlowMap`
+fixes $m$ when it is made: `Solver.fv_window` is set to
+`Solver.fv_adaptive_window(margin=True)`, the solver's choice for the state at
+that moment with a margin for faster states (or kept, if it is already set),
+logged, and stored in `fmap.fv_window`. $F^T$ is then $\lfloor T/m \rfloor$ windows of $m$ steps
 and one shorter window for the steps left, the rule of `Solver.run` itself, so
 $T$ need not be a multiple of $m$ and can stay odd (§2.4). After a shorter last
 window of $m_\text{last}$ steps the state holds the second value scaled to a

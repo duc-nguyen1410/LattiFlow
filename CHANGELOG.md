@@ -112,6 +112,13 @@ All notable changes to LattiFlow are listed here. The format follows
   shapes, `python/lattiflow/refined.py` holds `RefinedSolver`; `__init__.py` only brings the names
   together. Every name is used as before (`lattiflow.Solver`, `lf.RefinedSolver`, ...); no call
   changes.
+- The window of flow steps that one step of a finite-volume scalar (`"weno5"`) covers on the uniform grid follows
+  from the fastest cell: the largest sum of `|rho u|` over the axes in one cell, instead of the sum of the largest
+  components wherever they occur. The limit 0.5 stays. Where the components are largest in different places
+  the scalar needs fewer steps: in Langmuir turbulence 0.10 to 0.11 instead of 0.14 to 0.16 per flow step. Results
+  change within the error of the time step of the scalar. A fixed `fv_window`, refined grids and
+  `lattiflow.ecs` are as before; `Solver.fv_adaptive_window(margin=True)` gives the earlier rule, for a window that
+  is to be fixed.
 - `examples/porous_channel.py`, `rayleigh_taylor.py` and `adjoint_bend.py` build their case with
   `lattiflow.Simulation`; the adjoint is reached through `sim.solver`. The printed results are the
   same as before, except for `rayleigh_taylor.py`: with the new start pressure its bubble and spike
@@ -150,6 +157,8 @@ All notable changes to LattiFlow are listed here. The format follows
 
 ### Fixed
 
+- A finite-volume scalar with a diffusivity below about 5e-11 in lattice units was advanced in windows of one flow
+  step only, and a fixed `fv_window` was refused: a number had become too large for an integer. Runs were slow, not wrong.
 - Notebooks, run again with 0.3.2: the flows past a body (N03, N06, N07) take the outlet
   `"pressure_extrapolated"`, as the documentation recommends since 0.3.1, and the solution of N02 on the
   time step sets `trt_lambda=0.05`, so that the collision is the same for all time steps under the limit

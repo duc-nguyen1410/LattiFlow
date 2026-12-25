@@ -153,15 +153,14 @@ diagonally between them.
 `advance_fv(steps)` replaces the flow loop when a solver has a finite-volume
 scalar:
 
-1. `fv_start()`: the density $\rho_0$, and from the largest components of
-   $\mathbf{j} = \rho\mathbf{u}$ the window
-   $m = \min\left(16, \max\left(1, \lfloor 0.5 / \textstyle\sum_\text{axes}
-   \max|j_\text{axis}| \rfloor\right)\right)$, also at most
+1. `fv_start()`: the density $\rho_0$, and from the fastest cell,
+   $s = \max_\text{cells} \sum_a |j_a|$ with $\mathbf{j} = \rho\mathbf{u}$, the window
+   $m = \min\left(16, \max\left(1, \lfloor 0.5 / s \rfloor\right)\right)$, also at most
    $\lfloor 1/(4\,d\,D) \rfloor$ ($d$ the dimension) and at most the steps
-   left in this `run()`. The CFL number of one window is then about 0.5 at most.
+   left in this `run()`. The mass that crosses a cell in a window is then at most half of what it
+   holds (a Courant number of 0.5).
    For all schemes but `"weno5"` also
-   $m\,(2 \sum_\text{axes} \max|j_\text{axis}| + 4 d D + \max\sigma) \le 1$
-   ([Bounds](#bounds)).
+   $m\,(2 s + 4 d D + \max\sigma) \le 1$ ([Bounds](#bounds)).
 2. `fv_midpoint()`: the flow feels the buoyancy at the middle of the window
    (`ScalarField::c_mid`), extrapolated from the values now and one window ago,
    $C + \frac{m}{2 m_\text{prev}}(C - C_\text{prev})$; after `set_scalar`, $C$.
@@ -197,17 +196,34 @@ shortened, so the values after `run(n)` are at step $n$.
 
 **Two or three stages.** Without diffusion a wave must not grow. The table gives the largest
 growth of a wave per window at the Courant number $m \sum_a |u_a| = 1/2$ of the window rule, and the
-largest Courant number without growth (von Neumann analysis; WENO5 with its weights for smooth data,
+largest Courant number without growth, also with the largest diffusivity that the window allows
+($4 d D m = 1$) (von Neumann analysis; WENO5 with its weights for smooth data,
 MUSCL without its limiter is `"fv-upwind3"`). The chosen number of stages is in bold.
 
-| Face value | 2 stages: growth | 2 stages: Courant number | 3 stages: growth | 3 stages: Courant number |
+| Face value | 2 stages: growth | 2 stages: Courant number (with diffusion) | 3 stages: growth | 3 stages: Courant number (with diffusion) |
 | --- | --- | --- | --- | --- |
-| `"fv-upwind1"` | **0** | **1.00** | 0 | 1.26 |
-| `"fv-upwind3"`, MUSCL | **0** | **0.87** | 0 | 1.63 |
-| `"fv-centered2"` | $7.8\cdot10^{-3}$ | none | **0** | **1.73** |
-| WENO5 | $1.2\cdot10^{-3}$ | 0.06 | **0** | **1.43** |
+| `"fv-upwind1"` | **0** | **1.00 (0.50)** | 0 | 1.26 (0.76) |
+| `"fv-upwind3"`, MUSCL | **0** | **0.87 (0.75)** | 0 | 1.63 (1.08) |
+| `"fv-centered2"` | $7.8\cdot10^{-3}$ | none | **0** | **1.73 (2.08)** |
+| WENO5 | $1.2\cdot10^{-3}$ | 0.06 | **0** | **1.43 (1.15)** |
 
 Centred values with two stages would grow by a factor of 2300 in 1000 windows.
+
+**Why the window of `"weno5"` is not longer.** The table is for single waves and fixed weights. The
+weights of WENO5 follow the data, and a front that moves with the stream then amplifies small
+differences long before a wave grows. Two runs that start with differences of $10^{-15}$ and carry a
+blob or a square through a periodic box, over 640 cells along an axis or a diagonal in 2D and over 400
+along the space diagonal in 3D, differ at the worst moment by
+
+| $m s$ | 0.5 | 0.6 | 0.7 | 0.8 | 1.0 |
+| --- | --- | --- | --- | --- | --- |
+| largest difference | $6\cdot10^{-14}$ | $8\cdot10^{-14}$ | $3\cdot10^{-6}$ | $3\cdot10^{-3}$ | $0.3$ |
+
+Fronts get wider too: after 100 cells along a diagonal the error of a square is 0.26 at 0.5, 0.27 at
+0.8 and 0.34 at 1.0. In a turbulent flow few cells come near the limit, and only for a short time:
+in Langmuir turbulence the mean profiles with $m s \le 1$ differed from those of version 0.3 by about
+twice as much as two starts do, at most. Who has checked a flow in this way can fix a longer window
+(`fv_window`, below).
 
 The diffusion limit: on the negative real axis RK3 is stable up to 2.51 and RK2 up to 2, and the
 central Laplacian reaches $4dD$ per unit time, so
@@ -226,7 +242,7 @@ for the cell itself (at a wall with a fixed value a face counts $2D$ instead of 
 The bounds hold as long as this weight is not negative, and so do those of the whole step, because
 SSP-RK2 is a mean of two such stages. Two rules see to it:
 
-- the window: $m\,(2 \sum_\text{axes} \max|j_\text{axis}| + 4 d D + \max\sigma) \le 1$. Separate limits for
+- the window: $m\,(2 s + 4 d D + \max\sigma) \le 1$, with $s$ of step 1. Separate limits for
   the flow and for the diffusion are not enough: with both at their limit random data in 3D left
   $[0, 1]$ by $2\cdot10^{-3}$;
 - the parts: the flow can speed up inside a window (an inlet that starts). `fv_outflow()` finds the
@@ -247,8 +263,9 @@ make a run repeatable (`Solver` only; `lattiflow.ecs` uses them, [ECS guide
   $\lfloor n/m \rfloor$ windows of $m$ steps and one shorter window for the
   steps left. 0, the default, is the rule of step 1, and
   `Solver.fv_adaptive_window()` returns what that rule gives for the present
-  flow. A fixed $m$ is not adapted to the flow: keep
-  $m \sum_\text{axes} \max|j_\text{axis}|$ at about 0.5 or below. `run()` raises
+  flow. A fixed $m$ is not adapted to the flow: `Solver.fv_adaptive_window(margin=True)`
+  gives a shorter one for this purpose, with $\sum_a \max_\text{cells} |j_a|$ in place of
+  $s$ (the largest component of each axis, wherever it occurs); `lattiflow.ecs` takes it. `run()` raises
   if $m$ is above $\lfloor 1/(4\,d\,D) \rfloor$ or the limit of a sponge layer.
 - `Solver.fv_state(i)` returns what the solver carries of scalar `i` from one
   `run()` to the next: $C$ and $C_\text{prev}$ of step 2, shape `(2, *shape)`
@@ -383,16 +400,18 @@ level edge, and the restart from a checkpoint.
 two or three levels, on the CPU and the GPU. The largest values measured, in steps eps of the precision
 ($2^{-52}$ and $2^{-23}$):
 
-- a constant in an unsteady flow with density waves, insulated walls and a block, 1000 steps (3D: 300): changes
+- a constant in an unsteady flow with density waves, insulated walls and a block, 500 steps (3D: 80): changes
   by 14 eps (double) and 11 eps (single);
-- the total $\sum\rho C$ in 1000 steps: $1.0\cdot10^{-13}$ of its value, and $4\cdot10^{-14}$ across level
+- the total $\sum\rho C$ in 1000 steps (3D: 200 and 60): $1.0\cdot10^{-13}$ of its value, and $1\cdot10^{-14}$ across level
   faces in a uniform stream (double); in single precision $1.3\cdot10^{-8}$ per mass of fluid, whose own mass
   changes by up to $3\cdot10^{-5}$;
 - $[0, 1]$: a square wave, random squares and cubes, Zalesak's disc, random cells between walls at 0 and 1, an
   inlet that starts and a stream that meets a body, with $D$ from $10^{-9}$ to its limit: outside by
   9 eps (double) and 13 eps (single);
-- order: a smooth rise and fall between two values, 2.7 to 2.8 on the regular grid; across level faces 2.6 in the
-  mean, 2.5 in the root mean square and 2.1 in the largest error. A sine wave, whose crests the limiter flattens:
+- order: a smooth rise and fall between two values, carried once through the box in the windows of `run()`: 2.0 to 2.2
+  on the regular grid in 2D and 2.1 to 2.5 in 3D, 2.1 to 2.6 across level faces (largest error to mean error). The time
+  step makes most of this error: in windows of one step the largest error is a quarter of that and the order 2.7 to
+  2.8. A sine wave, whose crests the limiter flattens:
   2.1 in the mean, but 1.8 in the root mean square and 1.4 in the largest error;
 - $aC + b$ at the start gives $a$ times the result plus $b$, to 9 eps for $a$ from $10^{-9}$ to $-3\cdot10^4$;
 - diffusion between walls at 0 and 1: order 2.0.

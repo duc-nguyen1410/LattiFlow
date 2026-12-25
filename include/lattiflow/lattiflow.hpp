@@ -758,16 +758,17 @@ class Solver {
   }
   virtual void set_fv_last_window(int /*steps*/) { no_fv("set_fv_last_window"); }
   // The window of these scalars. 0 (default): run() chooses its length m at the
-  // start of every window, from the largest mass flux. m > 0 fixes it: run(n)
+  // start of every window, from the largest sum_axes |rho u_axis| in a cell. m > 0 fixes it: run(n)
   // then makes whole windows of m steps and one shorter window for the steps
   // left, so that it is the same function of the state at every call (needed by
   // Newton-Krylov methods, lattiflow.ecs). A fixed window is not adapted to the
   // flow: keep m sum_axes max|rho u_axis| at about 0.5 or below. run() throws
   // if m is above 1 / (4 dim D) of a scalar or 1 / (4 rate) of a sponge.
-  // fv_adaptive_window(): the m that the flow of the present state allows.
+  // fv_adaptive_window(): the m that run() would choose for the present state; margin: a
+  // shorter one for a window that will be fixed, from the sum above.
   virtual void set_fv_window(int /*steps*/) { no_fv("set_fv_window"); }
   virtual int fv_window() const { return 0; }
-  virtual int fv_adaptive_window() {
+  virtual int fv_adaptive_window(bool /*margin*/ = false) {
     no_fv("fv_adaptive_window");
     return 1;
   }

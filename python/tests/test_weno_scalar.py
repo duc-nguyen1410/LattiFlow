@@ -322,6 +322,54 @@ def test_state_and_fixed_window(device):
     s.run(1)
 
 
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("dim", [2, 3])
+def test_window_follows_the_fastest_cell(dim, device):
+    """The mass that crosses a cell in a window is at most half of what it holds. In vortices the largest
+    components of rho u lie in different cells: only a window that will be fixed (margin=True) takes
+    their sum."""
+    shape = (4, 32, 32)[-dim:]
+    a, b = 2 * np.pi * (np.indices(shape)[-2:] + 0.5) / 32
+    rho, u = 1 + 0.05 * np.cos(a), np.zeros((dim, *shape))
+    u[-2], u[-1] = 0.07 * np.sin(a) * np.cos(b), -0.07 * np.cos(a) * np.sin(b)
+    j = np.abs(rho * u)
+    fastest, apart = j.sum(0).max(), sum(v.max() for v in j)
+    assert apart > 1.9 * fastest
+    for scheme in ("weno5", "fv"):
+        s = lf.Solver(shape, tau=0.8, device=device, precision="double")
+        s.set_fields(rho, u)
+        i = s.add_scalar(1e-12, scheme=scheme)            # 1 / (4 dim D) is too large for a 32 bit integer
+        s.set_scalar(np.random.default_rng(1).random(shape), i)
+        assert s.fv_adaptive_window() == int(0.5 / fastest) == 6
+        assert s.fv_adaptive_window(margin=True) == int(0.5 / apart) == 3
+        s.run(6)
+        assert s.fv_last_window == 6                      # one window
+        s.fv_window = 20
+        s.run(20)
+        assert s.fv_last_window == 20
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("scheme", ["weno5", "fv"])
+def test_round_off_does_not_grow(scheme, device):
+    """A blob that goes round five times in the longest windows of run(), twice, with starts that differ by
+    1e-15: the results stay together. (With "weno5" in windows 1.6 times as long they differ by 1e-3, and
+    by 0.1 in windows twice as long, although no single wave grows there.)"""
+    x = np.arange(48)[:, None] + 0.5
+    blob = np.exp(-(((x - 24) / 5) ** 2)) * np.ones((1, 4))
+    noise, runs = np.random.default_rng(1).random(blob.shape), []
+    for k in range(2):
+        s = lf.Solver(blob.shape, tau=1.0, device=device, precision="double")
+        i = s.add_scalar(1e-9, scheme=scheme)
+        s.set_uniform(1.0, (0.0624, 0.0))
+        s.set_scalar(blob + k * 1e-15 * noise, i)
+        assert s.fv_adaptive_window() == 8
+        s.run(480 * 8)
+        runs.append(s.scalar(i))
+    assert np.ptp(runs[0]) > 0.3
+    assert np.abs(runs[0] - runs[1]).max() < 1e-12
+
+
 def test_state_calls_need_a_weno5_scalar():
     s = lf.Solver((16, 12), device="cpu")
     assert s.fv_window == 0

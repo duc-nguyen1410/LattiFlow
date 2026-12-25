@@ -1,0 +1,363 @@
+"""Refinement that follows the flow: ``RefinedSolver.follow`` and ``Simulation.follow`` (2D)."""
+import numpy as np
+import pytest
+
+import lattiflow as lf
+
+DEVICES = ["cpu"] + (["gpu"] if lf.gpu_available() else [])
+NX, NY = 96, 64
+U = 0.05
+
+
+def vortex(x, y, centre=(24.0, 32.0), radius=3.0, carried=U):
+    """A vortex of the radius ``radius`` (level-0 cells), carried along x, in a periodic box."""
+    dx, dy = x - centre[0], y - centre[1]
+    dx, dy = (dx - NX * np.round(dx / NX)) / radius, (dy - NY * np.round(dy / NY)) / radius
+    speed = U * np.exp((1 - dx**2 - dy**2) / 2)
+    return carried - dy * speed, dx * speed
+
+
+def solver(follow=(0.05, 2, 16), boxes=(), device="cpu", velocity=vortex, **kw):
+    """``follow``: vorticity, max_level, every."""
+    s = lf.Solver((NX, NY), tau=0.52, device=device, refine=list(boxes), **kw)
+    if follow:
+        s.follow(vorticity=follow[0], velocity=U, max_level=follow[1], every=follow[2])
+    s.set_fields(1.0, velocity)
+    return s
+
+
+def wanted_level(s, limit, max_level):
+    """The level that the rule wants in every cell of the finest grid, from the velocity there."""
+    h = 0.5 ** max_level
+    u = s.velocity(max_level)
+    d = [(np.roll(u[1 - a], -1, a) - np.roll(u[1 - a], 1, a)) / (2 * h) for a in (0, 1)]
+    size = np.abs(d[0] - d[1]) / U
+    return sum((size * 2.0 ** -m > limit).astype(int) for m in range(max_level))
+
+
+def channel(device="cpu", follow=(0.05, 2, 20), outlet="pressure", end=NX - 1):
+    """Inlet, outlet (from x = ``end`` on) and free-slip sides; the solver and their ids."""
+    s = lf.Solver((NX, NY), tau=0.52, device=device, refine=[])
+    side, inlet = s.add_boundary("free_slip"), s.add_boundary("velocity", velocity=(U, 0.0))
+    outlet = s.add_boundary(outlet)
+    s.geometry = lambda x, y: np.where(x < 1, inlet, np.where(x > end, outlet,
+                                                              np.where((y < 1) | (y > NY - 1), side, 0)))
+    s.follow(vorticity=follow[0], velocity=U, max_level=follow[1], every=follow[2])
+    return s, (side, inlet, outlet)
+
+
+def spread(level, n):
+    """The largest level up to ``n`` cells away along both axes."""
+    for axis in (0, 1):
+        level = np.max([np.roll(level, k, axis) for k in range(-n, n + 1)], axis=0)
+    return level
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("every, carried", [(16, U), (160, 2 * U)])
+def test_the_levels_are_where_the_vorticity_is(device, every, carried):
+    """The vortex leaves the periodic box in a corner and comes in at the others; with the second
+    pair it goes 16 cells between two checks."""
+    s = solver((0.05, 2, every), device=device,
+               velocity=lambda x, y: vortex(x, y, centre=(88.0, 61.0), carried=carried))
+    for steps in (0, every, every - 1, 1, every - 1):  # after a check and just before the next
+        s.run(steps)
+        level, wanted = s.level_map(2), wanted_level(s, 0.055, 2)  # a little above the limit
+        assert wanted.max() == 2
+        assert (level >= wanted).all()
+        if s.time_step % every == 0:  # one level-0 cell around it
+            assert (level >= spread(wanted, 4)).all()
+        x = (np.arange(4 * NX) + 0.5) / 4 - (88 + carried * s.time_step)  # from the vortex
+        x -= NX * np.round(x / NX)
+        assert (level[np.abs(x) > 36 + carried * every] == 0).all() and (level == 2).mean() < 0.4
+    assert s._c.follow_report()["changes"] > 0
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_no_level_without_vorticity(device):
+    """A velocity with a large gradient but no curl, and a uniform flow through a channel with
+    boundary cells at rest around it."""
+    k = 2 * np.pi / 16
+    s = solver(device=device, velocity=lambda x, y: (U * np.sin(k * x) * np.cos(k * y),
+                                                     U * np.cos(k * x) * np.sin(k * y)))
+    assert s.level_map().max() == 0
+    s = channel(device)[0]
+    s.set_uniform(1.0, (U, 0.0))
+    s.run(40)
+    assert s.level_map().max() == 0 and s._c.follow_report()["checks"] == 3
+
+
+@pytest.mark.parametrize("outlet, end", [("pressure_extrapolated", NX - 1), ("outflow", NX - 1),
+                                         ("zero_gradient", NX - 1), ("pressure_extrapolated", NX - 8)])
+def test_the_finest_level_stays_at_an_outlet(outlet, end):
+    """These outlets are not at the same place on every level (or keep values of their own): a
+    change of the level there would be heard in the whole flow. The last case has several cells of
+    them, as Simulation, and the fluid ends at the face of a block."""
+    s = channel(outlet=outlet, end=end)[0]
+    s.set_uniform(1.0, (U, 0.0))
+    s.run(40)
+    level = s.level_map(2)
+    assert (level[4 * end - 4:4 * end] == 2).all() and level[64:-128].max() == 0
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_the_vorticity_beside_a_side(device):
+    """A flow only in the first row of fluid cells: its velocity changes by U to the next row, the
+    only neighbour in the fluid. In that row the change over both neighbours is half of it."""
+    for limit, level in ((0.7, 1), (1.1, 0)):
+        s = channel(device, (limit, 1, 20))[0]
+        s.set_fields(1.0, lambda x, y: (np.where(y < 2, U, 0.0), 0 * x))
+        assert s.level_map().max() == level
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_a_vortex_that_leaves_at_one_end_comes_in_at_the_other(device):
+    s = solver(device=device, velocity=lambda x, y: vortex(x, y, centre=(94.0, 62.0)))
+    s.run(16)
+    level = s.level_map(2)
+    assert all(level[x, y] == 2 for x in (0, -1) for y in (0, -1))
+    closed = lf.Solver((NX, NY), tau=0.52, device=device, refine=[])  # the same between walls
+    wall = closed.add_boundary("free_slip")
+    closed.geometry = lambda x, y: np.where((x < 1) | (x > NX - 1) | (y < 1) | (y > NY - 1), wall, 0)
+    closed.follow(vorticity=0.05, velocity=U, max_level=2, every=16)
+    closed.set_fields(1.0, lambda x, y: vortex(x, y, centre=(90.0, 58.0), carried=0.0))
+    closed.run(16)
+    level = closed.level_map(2)
+    assert level[-1, -1] == 2 and max(level[0, 0], level[-1, 0], level[0, -1]) < 2
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_a_smaller_limit_gives_a_smaller_error(device):
+    """The vortex goes through an eighth of the box: the error against the uniform fine grid. The
+    density of the start balances the vortex, else the error would be that of its sound on level 0."""
+    def density(x, y):
+        dx, dy = x - 24.0, y - 32.0
+        return 1 - 1.5 * U**2 * np.exp(1 - (dx**2 + dy**2) / 9.0)
+
+    steps = int(NX / 8 / U)
+    fine = lf.Solver((4 * NX, 4 * NY), tau=0.58, device=device)
+    x, y = np.meshgrid((np.arange(4 * NX) + 0.5) / 4, (np.arange(4 * NY) + 0.5) / 4, indexing="ij")
+    fine.set_fields(density(x, y), np.array(vortex(x, y)))
+    fine.run(4 * steps)
+    reference = fine.velocity().reshape(2, NX, 4, NY, 4).mean((2, 4))
+    errors = []
+    for limit in (None, 0.2, 0.05):
+        s = solver(limit and (limit, 2, 16), device=device)
+        s.set_fields(density, vortex)
+        s.run(steps)
+        errors.append(np.abs(s.velocity(0) - reference).max() / U)
+        updates = s.mlups * 1e6 * s.run_seconds / steps
+        print(f"limit {limit}: error {errors[-1]:.1e}, cell updates per step {updates:.0f}")
+        assert updates < 0.3 * 16 * NX * NY * 4
+    assert errors[2] < 0.1 * errors[1] < 0.01 * errors[0]  # measured 2.2e-2, 1.0e-3, 5.4e-5
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("precision, block_size", [("single", 16), ("double", 32)])
+def test_single_precision_and_larger_blocks(device, precision, block_size):
+    """The flow is that of double precision with blocks of 16 cells."""
+    if precision == "single" and not lf._core.single_precision_available():
+        pytest.skip("single precision (configured without -DLATTIFLOW_SINGLE_PRECISION=ON)")
+    if block_size not in lf._core.refined_block_sizes():
+        pytest.skip(f"blocks of {block_size} cells (configured without them)")
+    runs = [solver(device=device, **kw) for kw in ({}, dict(precision=precision, block_size=block_size))]
+    for s in runs:
+        s.run(400)
+        assert s.num_levels == 3 and s._c.follow_report()["changes"] > 0
+    difference = np.abs(runs[0].velocity(0) - runs[1].velocity(0)).max() / U
+    print(f"largest difference of the velocity over U: {difference:.1e}")
+    assert difference < 1e-3
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_a_level_stays_below_the_limit(device):
+    """A shear wave with the vorticity between half of the limit and the limit: level 1 is not
+    made, but stays where it is."""
+    k = 2 * np.pi / NY
+
+    def wave(x, y):
+        return U * np.sin(k * y), 0 * x
+
+    top = k  # the largest |curl u| h / U on level 0
+    assert solver((1.1 * top, 1, 8), device=device, velocity=wave).run(8).level_map(1).max() == 0
+    s = solver((0.9 * top, 1, 8), device=device, velocity=wave).run(8)
+    assert s.level_map(1).max() == 1
+    s._c.follow(1.6 * top, U, 8, 1)
+    s.run(8)
+    assert s.level_map(1).max() == 1
+    s._c.follow(2.2 * top, U, 8, 1)
+    s.run(8)
+    assert s.level_map(1).max() == 0
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_pieces_of_a_run(device):
+    """run() in pieces, run_probes and a restart from a file give the same numbers bit for bit."""
+    at_once = solver(device=device)
+    at_once.run(100)
+    pieces = solver(device=device)
+    for n in (10, 6, 1, 15, 40, 28):
+        pieces.run(n)
+    assert at_once.blocks == pieces.blocks
+    assert np.array_equal(at_once.populations(), pieces.populations())
+    points = [(120, 130), (200, 100)]  # cells of level 2
+    probes = solver(device=device).run_probes(100, points, level=2, every=5)
+    one, updates, done = solver(device=device), 0, 0.0
+    for k in range(100):
+        updates += sum(one.block_size**2 * 2**level for level, _, _ in one.blocks)
+        one.run(1)
+        done += one.mlups * 1e6 * one.run_seconds
+        if k % 5 == 4:
+            for name, value in one.probe(points, level=2).items():
+                assert np.array_equal(probes[name][k // 5], value), name
+    assert done == pytest.approx(updates, rel=1e-9)
+    assert at_once.mlups * 1e6 * at_once.run_seconds == pytest.approx(updates, rel=1e-9)
+
+
+def test_restart_from_a_file(tmp_path):
+    a = solver()
+    a.run(50)
+    a.save_checkpoint(tmp_path / "flow")
+    a.run(100)
+    b = solver()
+    b.load_checkpoint(tmp_path / "flow")
+    assert b.time_step == 50
+    b.run(100)
+    assert a.blocks == b.blocks
+    assert np.array_equal(a.populations(), b.populations())
+    with pytest.raises(RuntimeError, match="follow the flow"):
+        solver(follow=None).load_checkpoint(tmp_path / "flow")
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("method", ["staircase", "interpolated"])
+def test_a_body_and_its_wake(device, method, tmp_path):
+    """A cylinder in a channel: the finest level is around it all the time and follows its wake. New
+    blocks change neither the mass nor the force on the body: the same step with and without them."""
+    def make():
+        s, _ = channel(device)
+        body = s.add_geometry(lf.circle(centre=(24, 32), radius=4), method=method)
+        s.set_uniform(1.0, (U, 0.0))
+        return s, body
+
+    s, body = make()
+    at_body = (slice(4 * 18, 4 * 30), slice(4 * 26, 4 * 38))
+    assert (s.level_map(2)[at_body] == 2).all()
+    cells, changed = [s.num_cells], 0
+    for _ in range(5):
+        s.run(79)
+        s.save_checkpoint(tmp_path / "flow")
+        before = s.blocks
+        s.run(1)  # the last one before a check
+        assert (s.level_map(2)[at_body] == 2).all()
+        cells.append(s.num_cells)
+        if s.blocks != before:
+            changed += 1
+            same = make()[0]
+            same.load_checkpoint(tmp_path / "flow")
+            assert same.blocks == before
+            same._c.follow(0.05, U, 10**6, 2)  # no check in this step
+            same.run(1)
+            assert same.blocks == before
+            assert s.mass() == pytest.approx(same.mass(), rel=1e-14)
+            assert np.allclose(s.boundary_force(body)[0], same.boundary_force(body)[0], rtol=0, atol=1e-14)
+    assert changed > 0 and cells[-1] > cells[0]  # the wake
+    assert np.isfinite(s.velocity()).all()
+
+
+def test_initial_values_after_the_blocks_were_read():
+    """The blocks of the start are those of the last initial values."""
+    a, b = solver(), solver(velocity=lambda x, y: vortex(x, y, centre=(70.0, 20.0)))
+    assert a.level_map().max() == 2 and a.blocks != b.blocks
+    a.set_fields(1.0, lambda x, y: vortex(x, y, centre=(70.0, 20.0)))
+    assert a.blocks == b.blocks and np.array_equal(a.populations(), b.populations())
+    a.set_uniform(1.0, (U, 0.0))
+    assert a.level_map().max() == 0
+    assert a.num_levels == 3 and a.velocity().shape == (2, 4 * NX, 4 * NY)  # the grid stays
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_simulation(device):
+    """The call in SI units is that of the solver in lattice units."""
+    def channel(**options):
+        sim = lf.Simulation(x=(-1.0, 3.0), y=(-1.0, 1.0), ref_length=0.5, cells=8, ref_velocity=2.0,
+                            viscosity=0.01, density=1.0, periodic=(False, False), device=device, **options)
+        sim.set_boundary("x-", "velocity", velocity=(2.0, 0.0))
+        sim.set_boundary("x+", "pressure_extrapolated", pressure=0.0)
+        for side in ("y-", "y+"):
+            sim.set_boundary(side, "free_slip")
+        sim.set_velocity((2.0, 0.1))
+        return sim, sim.add_geometry(lf.circle(centre=(0.0, 0.0), radius=0.25))
+
+    sim, body = channel(refine=[])
+    u = sim.units.lattice_velocity
+    sim.follow(vorticity=0.1, max_level=2, every=20 * sim.units.dt)
+    assert sim.levels == 3 and sim.solver._follow == (0.1, u, 20, 2)
+    sim.run(steps=200)
+    stay, stays = channel(refine=[((-1.0, -1.0), (3.0, 1.0), 2)])
+    stay.run(steps=200)
+    assert sim.velocity().shape == stay.velocity().shape
+    assert sim.solver.num_cells < stay.solver.num_cells
+    force, reference = np.array(sim.force(body)), np.array(stay.force(stays))
+    print("drag and lift", force, "with level 2 everywhere", reference)
+    assert np.abs(force - reference).max() < 0.05 * reference[0]  # measured 2.5 %, 1.25 D / U after the start
+    assert "3 level(s)" in str(sim)
+
+    default = channel(refine=[])[0]
+    default.follow()
+    assert default.solver._follow == (0.1, u, round(2 / u), 2)
+    with pytest.raises(RuntimeError, match=r"refine=\[\]"):
+        channel()[0].follow()
+
+
+def test_ecs_refuses():
+    from lattiflow import ecs
+    s = solver()
+    with pytest.raises(NotImplementedError, match="follow"):
+        ecs.FlowMap(s)
+
+
+REFUSED = [
+    ("a 3D grid", dict(shape=(32, 32, 32)), None),
+    ("a collision model", dict(collision="trt"), None),
+    ("the Smagorinsky model", dict(smagorinsky=0.1), None),
+    ("immersed bodies", {}, lambda s: s.add_geometry(lf.circle(centre=(8, 8), radius=3), method="ibm")),
+    ("porous zones", {}, lambda s: s.add_porous(0.5, 10.0)),
+    ("scalars", {}, lambda s: s.add_scalar(0.01)),
+    ("a sponge", {}, lambda s: s.set_sponge(np.full((32, 32), 0.01))),
+    ("a sponge.*set_drag", {}, lambda s: s.set_drag(0.01)),
+    ("a sponge.*set_rotation", {}, lambda s: s.set_rotation(0.01)),
+    ("a force per cell", {}, lambda s: s.set_body_force_field(np.full((2, 32, 32), 1e-6))),
+    ("a body force", {}, lambda s: setattr(s, "body_force", (1e-6, 0.0))),
+    ("time averages", {}, lambda s: s.start_averaging()),
+]
+
+
+@pytest.mark.filterwarnings("ignore::lattiflow.ExperimentalWarning")
+@pytest.mark.parametrize("order", ["before", "after"])
+@pytest.mark.parametrize("name, options, add", REFUSED, ids=[r[0] for r in REFUSED])
+def test_what_is_not_possible_yet(name, options, add, order):
+    """The run stops at its start, whichever call came first."""
+    options = dict(options)
+    s = lf.Solver(options.pop("shape", (32, 32)), device="cpu", refine=[], **options)
+    with pytest.raises(RuntimeError, match=f"follow.*not possible with {name}"):
+        if order == "before" and add:
+            add(s)
+        s.follow(vorticity=0.05, velocity=U)
+        if order == "after" and add:
+            add(s)
+        s.run(1)
+
+
+def test_wrong_input():
+    with pytest.raises(RuntimeError, match="refine="):
+        lf.RefinedSolver((32, 32), device="cpu").follow(vorticity=0.05, velocity=U)
+    for bad in (dict(vorticity=0.0), dict(velocity=-1.0), dict(every=0), dict(max_level=0), dict(max_level=8)):
+        s = lf.Solver((32, 32), device="cpu", refine=[])
+        with pytest.raises(ValueError):
+            s.follow(**{"vorticity": 0.05, "velocity": U, **bad})
+            s.run(1)
+    s = solver()
+    s.run(1)
+    with pytest.raises(RuntimeError, match="after the run has started"):
+        s.follow(vorticity=0.1, velocity=U)

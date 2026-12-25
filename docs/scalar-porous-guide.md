@@ -337,8 +337,8 @@ S = sim.add_scalar(D_S, expansion=-1.0, scheme="fv")
 A finite-volume scalar stores one value $C$ per cell and updates it conservatively,
 $d(\rho C)/dt = Q - \sum_\text{faces}(J C_f - D\,\partial C/\partial n)$, with
 $J$ the mass that the links of the lattice carry through a face and $C_f$ the value at the face from the upwind side.
-A Runge-Kutta step advances it once every $m$ flow steps ($m \le 16$, chosen from the
-largest mass flux so that the CFL number of the window stays below 0.5), and
+A Runge-Kutta step advances it once every $m$ flow steps ($m \le 16$, chosen so that in
+the fastest cell at most half of the mass is exchanged in the meantime), and
 the flow feels its buoyancy at the middle of each window. Sources
 (`set_scalar_source`) and buoyancy work as for a lattice scalar, and the two
 kinds mix: heat on the lattice, salt by finite volumes. Details:

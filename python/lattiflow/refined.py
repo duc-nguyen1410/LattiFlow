@@ -133,6 +133,7 @@ class RefinedSolver:
         self._geometry_fn = None  # the cell ids at points, as build() got them (for _cell_ids)
         self._geometry = None  # what `geometry = ...` got: used by build() without geometry
         self._refine = refine  # boxes of the constructor: the blocks are created when needed
+        self._follow = None     # follow(): vorticity, velocity, every, max_level
         self._sources = {}      # scalar index -> it has a source term (set_scalar_source)
         self._sponge = False    # a sponge layer that relaxes a scalar is set (set_sponge)
         self._damping = None    # "sponge" (set_sponge) or "drag" (set_drag, set_rotation)
@@ -194,6 +195,8 @@ class RefinedSolver:
         else:
             entry = (state, method, _copied(args), _copied(kwargs))
             self._log.append(entry)
+            if state and self._follow:  # the blocks depend on the initial flow
+                self._regrid("an initial value")
             if state and not self._c.num_levels:
                 return None
         self._noting = False  # calls made inside are part of this one
@@ -268,8 +271,10 @@ class RefinedSolver:
     viscosity = property(lambda self: (self._c.tau(0) - 0.5) / 3.0,
                          doc="Kinematic viscosity (level-0 lattice units; the same on every "
                              "level), without the LES eddy viscosity.")
-    num_levels = property(lambda self: self._ready() or self._c.num_levels,
-                          doc="Number of levels (after build).")
+    num_levels = property(lambda self: self._ready() or max(self._c.num_levels,
+                                                            1 + self._follow[3] if self._follow else 0),
+                          doc="Number of levels (after build); with :meth:`follow` those that may "
+                              "come, so that the grid of the fields stays the same.")
     num_cells = property(lambda self: self._ready() or self._c.num_cells,
                          doc="Cells of all levels.")
     num_fluid_cells = property(lambda self: self._ready() or self._c.num_fluid_cells)
@@ -610,6 +615,9 @@ class RefinedSolver:
         if self._refine is not None:
             refine = list(self._refine) + list(refine)
             self._near = refine_near = self._near if refine_near is None else refine_near
+        if self._follow:  # the blocks at a body stay on the finest level
+            bodies = {id: self._follow[3] for id, _ in self._solid_shapes + self._wall_shapes}
+            refine_near = {**bodies, **(refine_near or {})}
         fn = None
         shapes = self._porous_shapes  # of add_geometry(porosity=...)
         solids = self._solid_shapes  # of add_geometry(method="staircase")
@@ -633,6 +641,18 @@ class RefinedSolver:
             lo = [float(v) for v in lo] + [0.0] * (3 - len(lo))
             hi = [float(v) for v in hi] + [0.0] * (3 - len(hi))
             boxes.append((lo[:3], hi[:3], int(level)))
+        if self._follow and fn is not None and self.dim == 2:
+            # and so do those with fluid beside an outlet of these kinds: a box for each finest block
+            # there (refine_near would also take the other end of the axis and all outlet cells)
+            outlets = [i for i, kind in self._kinds.items()
+                       if kind in ("pressure_extrapolated", "outflow", "zero_gradient")]
+            x, y = _np.indices(self.shape).reshape(2, -1) + 0.5
+            ids = fn(x, y, 0 * x).reshape(self.shape)
+            beside = sum(_np.roll(_np.isin(ids, outlets), (i, j), (0, 1))
+                         for i in (-1, 0, 1) for j in (-1, 0, 1))
+            edge = max(1, self.block_size >> self._follow[3])
+            for i, j in _np.unique(_np.argwhere((ids == 0) & (beside > 0)) // edge, axis=0) * edge:
+                boxes.append(((i, j, 0.0), (i + edge, j + edge, 0.0), self._follow[3]))
         near = [(int(k), int(v)) for k, v in (refine_near or {}).items()]
         self._c.build(fn, boxes, near)
         walls = list(self._wall_shapes)  # add_geometry with an interpolated wall
@@ -648,6 +668,48 @@ class RefinedSolver:
         if self._refine is not None:  # for _regrid
             self._refine, self._geometry = refine, geometry
         self._replay(state=True)  # with refine= in the constructor: the initial values given
+        if self._follow:
+            self._c.follow(*self._follow)
+            for _ in range(self._follow[3]):  # finer blocks where the initial flow needs them
+                if not self._c.follow_start():
+                    break
+                self._replay(state=True)
+
+    def follow(self, vorticity: float, velocity: float, max_level: int = 2, every: int = 32) -> None:
+        """Let the refinement follow the flow (2D). Every ``every`` level-0
+        steps the blocks are made anew: level ``m`` is put where the velocity
+        changes by more than ``vorticity * velocity`` across a cell of level
+        ``m - 1``, that is where the size of the vorticity times this cell size
+        is above that limit. A level that is there stays until this falls below
+        half of the limit. The refined region reaches further by the way that
+        the flow goes until the next time, and by one level-0 cell.
+
+        The blocks of ``refine`` stay, and those at a body of
+        :meth:`add_geometry` are on ``max_level`` all the time. So are those at
+        an outlet of the kind "pressure_extrapolated", "outflow" or
+        "zero_gradient": it is not at the same place on every level, and a
+        change of its level would send sound through the whole flow. A wall
+        that does not lie on the faces of level-0 cells must be on
+        ``max_level`` too (``refine_near`` of :meth:`build`): new blocks there
+        are an error.
+
+        vorticity: limit of ``|curl u| h / velocity`` in a cell of size ``h``,
+            without unit, e.g. 0.1. A smaller value refines more.
+        velocity: reference velocity in lattice units.
+        max_level: the finest level (each one halves the cell size).
+        every: level-0 steps from one time to the next.
+
+        Give it before the first step, with ``refine=`` in the constructor
+        (``refine=[]`` for no fixed boxes). Velocities, walls, inlets, outlets,
+        free-slip and periodic sides and bodies at rest work with it, with the
+        collision "bgk"; everything else (3D, scalars, body forces, moving
+        bodies, porous zones, sponge layers, time averages, LES) is an error
+        at the start of the run."""
+        if self._refine is None:
+            raise RuntimeError("follow() needs refine= in the constructor: a list of boxes that "
+                               "stay refined, or refine=[]")
+        self._regrid("follow()")
+        self._follow = (float(vorticity), float(velocity), int(every), int(max_level))
 
     def _ids_function(self, ids):
         """An id array on the level-0 grid as a function of points."""
@@ -763,7 +825,8 @@ class RefinedSolver:
         those of the cell that owns it, as stored (not rescaled between
         levels). A copy, in double precision; the shape of
         :meth:`Solver.populations` without refinement."""
-        _, shape = self._grid(None)
+        self._ready()
+        _, shape = self._grid(self._c.num_levels - 1)
         return self._c.populations(int(field)).reshape(*shape, -1)
 
     @_setup(state=True)
@@ -778,7 +841,8 @@ class RefinedSolver:
         bit. Use :meth:`save_checkpoint` for an exact restart, or set the
         :meth:`interface_records` too."""
         v = _np.ascontiguousarray(values, dtype=_np.float64)
-        shape = self._grid(None)[1]
+        self._ready()
+        shape = self._grid(self._c.num_levels - 1)[1]
         if v.shape[:-1] != shape:
             raise ValueError(f"the populations must have shape {shape + ('q',)}, got {v.shape}")
         self._c.set_populations(v.ravel(), int(field))

@@ -947,13 +947,12 @@ class Solver:
         WENO-Z values, SSP-RK3) is less diffusive, with small over- and
         undershoots.
 
-        One Runge-Kutta step covers a window of m flow steps, m =
-        floor(0.5 / sum of the largest |rho u| per axis), at least 1 and at
-        most 16, 1 / (4 dim diffusivity) and the steps left in :meth:`run`
-        (:attr:`fv_window` fixes m instead); for the schemes other than
-        ``"weno5"`` also m (2 sum of the largest |rho u| + 4 dim diffusivity +
-        rate of the sponge) <= 1. The flow feels the buoyancy at the middle of
-        that window. It needs
+        One Runge-Kutta step covers a window of m flow steps (:attr:`fv_window`
+        fixes m). With s the largest sum of |rho u| over the axes in one cell,
+        m s <= 0.5, and for the schemes other than ``"weno5"`` also m (2 s +
+        4 dim diffusivity + rate of the sponge) <= 1; m is at least 1 and at
+        most 16, 1 / (4 dim diffusivity) and the steps left in :meth:`run`.
+        The flow feels the buoyancy at the middle of that window. It needs
         ``diffusivity <= 1 / (4 dim)``. Walls, resting bodies, inlets with a
         fixed ``scalar`` value, outlets and sponge layers work; at an outlet
         backflow carries the value of the last cell. :meth:`run` raises for
@@ -1430,12 +1429,12 @@ class Solver:
     def fv_window(self) -> int:
         """Steps m of a window of the finite-volume scalars, which :meth:`run` advances
         once per window. 0 (default): chosen at the start of every window from
-        the largest mass flux (:meth:`add_scalar`). m > 0 fixes it:
+        the fastest cell (:meth:`add_scalar`). m > 0 fixes it:
         ``run(n)`` makes whole windows of m steps and one shorter window for
         the steps left, so it is the same function of the state at every call;
         :class:`lattiflow.ecs.FlowMap` sets it. A fixed window is not adapted
         to the flow: keep m times the sum over the axes of the largest
-        ``|rho u|`` at about 0.5 or below (:meth:`fv_adaptive_window`).
+        ``|rho u|`` at about 0.5 or below (``fv_adaptive_window(margin=True)``).
         :meth:`run` raises if m is above ``1 / (4 dim diffusivity)`` of a
         finite-volume scalar."""
         return self._c.fv_window
@@ -1444,11 +1443,14 @@ class Solver:
     def fv_window(self, steps: int) -> None:
         self._c.fv_window = int(steps)
 
-    def fv_adaptive_window(self) -> int:
+    def fv_adaptive_window(self, margin: bool = False) -> int:
         """The window (steps) that :meth:`run` would choose now for the finite-volume
-        scalars with ``fv_window = 0``: from the largest mass flux of the
-        present flow, the diffusivities and the sponge layer."""
-        return self._c.fv_adaptive_window()
+        scalars with ``fv_window = 0``: from the fastest cell of the present
+        flow, the diffusivities and the sponge layer (:meth:`add_scalar`).
+        ``margin=True``: a shorter one, to be kept while the flow changes
+        (``s.fv_window = s.fv_adaptive_window(margin=True)``), with the
+        largest ``|rho u|`` of each axis wherever it occurs."""
+        return self._c.fv_adaptive_window(bool(margin))
 
     def set_tau(self, tau: float) -> None:
         """Change the relaxation time (viscosity) between runs."""

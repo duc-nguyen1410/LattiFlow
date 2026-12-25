@@ -28,8 +28,8 @@ values per active cell: C now, and C one window ago, from which the solver
 extrapolates the buoyancy of the next window. The solver advances such a scalar
 once per window of m flow steps and normally chooses m from the flow at every
 window; a flow map must be the same function of x at every call, so ``FlowMap``
-fixes m when it is made (``Solver.fv_window``: the solver's choice for the state
-at that moment, or the value already set) and keeps it. F^T is then whole windows
+fixes m when it is made (``Solver.fv_window``: ``fv_adaptive_window(margin=True)`` for the
+state at that moment, or the value already set) and keeps it. F^T is then whole windows
 of m steps and one shorter window for the steps left (T need not be a multiple of
 m, so an odd T stays possible); after a shorter last window the second value is
 scaled to a whole window, C - (m / m_last) (C - C_last). The fixed m is not adapted
@@ -180,7 +180,7 @@ class FlowMap:
         self.closed = closed
         self.active = (geometry == 0) | (geometry >= 128)
         if self._weno:  # one window for every call of the flow map
-            self.fv_window = solver.fv_window or solver.fv_adaptive_window()
+            self.fv_window = solver.fv_window or solver.fv_adaptive_window(margin=True)
             solver.fv_window = self.fv_window
             logger.info(f"FlowMap: the window of the weno5 scalars is fixed at {self.fv_window} "
                         "time steps (Solver.fv_window)")
@@ -396,6 +396,10 @@ class _RefinedFlowMap(FlowMap):
                 "lattiflow.ecs does not support a finite-volume scalar (scheme=\"weno5\", \"fv\", ...) on "
                 "a refined grid (RefinedSolver) yet: the values and windows of its levels are not part of the "
                 "state. Use a uniform Solver, or scheme=\"lattice\"")
+        if solver._follow:
+            raise NotImplementedError(
+                "lattiflow.ecs does not support a refinement that follows the flow (follow()): the "
+                "state would change with the blocks. Keep them: refine=[...] without follow()")
         finest, dim = solver.num_levels - 1, solver.dim
         ids = self._geometry = solver._cell_ids()  # on the grid of the finest level
         owner = self._owner = solver.level_map()

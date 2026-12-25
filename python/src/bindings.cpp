@@ -84,6 +84,7 @@ lattiflow::ScalarFn refined_field(const lattiflow::RefinedSolver& sim, nb::objec
 lattiflow::VectorFn refined_velocity(nb::callable cb, int dim, const char* what) {
   return [cb, dim, what](std::size_t n, const double* x, const double* y, const double* z,
                          double* u) {
+    nb::gil_scoped_acquire locked;  // run() releases it, and may make new blocks (follow())
     nb::object r = cb(to_numpy(std::vector<double>(x, x + n)),
                       to_numpy(std::vector<double>(y, y + n)),
                       to_numpy(std::vector<double>(z, z + n)));
@@ -688,7 +689,8 @@ NB_MODULE(_core, m) {
       .def_prop_rw(
           "fv_window", [](const PySolver& p) { return p.s().fv_window(); },
           [](PySolver& p, int steps) { p.s().set_fv_window(steps); })
-      .def("fv_adaptive_window", [](PySolver& p) { return p.s().fv_adaptive_window(); })
+      .def("fv_adaptive_window", [](PySolver& p, bool margin) { return p.s().fv_adaptive_window(margin); },
+           "margin"_a = false)
       .def("set_tau", [](PySolver& p, double tau) { p.s().set_tau(tau); })
       .def("save_checkpoint", [](const PySolver& p, const std::string& path) { p.s().save_checkpoint(path); })
       .def("load_checkpoint", [](PySolver& p, const std::string& path) { p.s().load_checkpoint(path); })
@@ -1167,6 +1169,7 @@ NB_MODULE(_core, m) {
               // The callback receives (x, y, z) arrays and returns one id per point.
               fn = [cb](std::size_t n, const double* x, const double* y, const double* z,
                         lattiflow::CellId* ids) {
+                nb::gil_scoped_acquire locked;  // as in refined_velocity()
                 nb::object r = cb(to_numpy(std::vector<double>(x, x + n)),
                                   to_numpy(std::vector<double>(y, y + n)),
                                   to_numpy(std::vector<double>(z, z + n)));
@@ -1186,6 +1189,45 @@ NB_MODULE(_core, m) {
             p.s().build(fn, r);
           },
           "geometry"_a.none(), "boxes"_a, "near"_a)
+      // prototype, for tests and measurements: new blocks during a run
+      .def(
+          "rebuild",
+          [](PyRefined& p,
+             const std::vector<std::tuple<std::array<double, 3>, std::array<double, 3>, int>>& boxes,
+             bool always) {
+            lattiflow::Refinement r;
+            for (const auto& [lo, hi, level] : boxes) r.boxes.push_back({lo, hi, level});
+            const auto t = p.s().rebuild(r, always);
+            nb::dict d;
+            d["changed"] = t.changed;
+            d["grown"] = t.grown;
+            d["kept"] = t.kept;
+            d["made"] = t.made;
+            d["leaves"] = t.leaves;
+            d["tables"] = t.tables;
+            d["arrays"] = t.arrays;
+            d["transfer"] = t.transfer;
+            return d;
+          },
+          "boxes"_a, "always"_a = false)
+      .def("follow",
+           [](PyRefined& p, double vorticity, double velocity, int every, int max_level) {
+             p.s().follow({vorticity, velocity, every, max_level});
+           })
+      .def("follow_start", [](PyRefined& p) { return p.s().follow_start(); })
+      .def("follow_report",
+           [](const PyRefined& p) {
+             const auto r = p.s().follow_report();
+             nb::dict d;
+             d["checks"] = r.checks;
+             d["changes"] = r.changes;
+             d["find"] = r.find;
+             d["leaves"] = r.leaves;
+             d["tables"] = r.tables;
+             d["arrays"] = r.arrays;
+             d["transfer"] = r.transfer;
+             return d;
+           })
       .def("set_uniform",
            [](PyRefined& p, double rho, double ux, double uy, double uz) {
              p.s().set_uniform(rho, ux, uy, uz);

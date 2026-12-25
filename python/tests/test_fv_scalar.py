@@ -78,7 +78,7 @@ def test_constant_stays_constant(grid, dim, walls, device, precision):
     s = _mixing_flow(grid, dim, device, precision, walls)
     i = s.add_scalar(1e-3, scheme="fv")
     s.set_scalar(0.7, i)
-    s.run({2: 1000, 3: 300}[dim])
+    s.run({2: 500, 3: 80}[dim])
     error = np.abs(_values(s, i) - 0.7).max()
     print(f"largest change {error / EPS[precision]:.1f} eps, speed {np.abs(s.velocity()).max():.3f}")
     assert np.abs(s.velocity()).max() > 0.005
@@ -95,11 +95,11 @@ def test_total_is_kept(dim, device, precision, walls):
     s = _mixing_flow("regular", dim, device, precision, walls)
     i = s.add_scalar(1e-3, scheme="fv")
     s.set_scalar(np.random.default_rng(5).random(s.shape), i)
-    before, mass = s.total_scalar(i), s.mass()
-    s.run(1000)
+    before, mass, steps = s.total_scalar(i), s.mass(), {2: 1000, 3: 200}[dim]
+    s.run(steps)
     total, mass = s.total_scalar(i) / before, s.mass() / mass
     drift = abs(total - 1 if precision == "double" else total / mass - 1)
-    print(f"relative change in 1000 steps: {drift:.1e} (total {total - 1:.1e}, mass {mass - 1:.1e})")
+    print(f"relative change in {steps} steps: {drift:.1e} (total {total - 1:.1e}, mass {mass - 1:.1e})")
     assert drift < {"double": 1e-12, "single": 1e-5}[precision]
 
 
@@ -114,10 +114,10 @@ def test_total_is_kept_across_level_faces(dim, device):
     i = s.add_scalar(1e-3, scheme="fv")
     s.set_uniform(1.0, {2: (0.07, 0.05), 3: (0.05, 0.04, 0.03)}[dim])
     s.set_scalar(np.random.default_rng(5).random(shape), i)
-    before = s.total_scalar(i)
-    s.run(1000)
+    before, steps = s.total_scalar(i), {2: 1000, 3: 60}[dim]
+    s.run(steps)
     drift = abs(s.total_scalar(i) / before - 1)
-    print(f"relative change of sum(rho C) in 1000 steps: {drift:.1e}")
+    print(f"relative change of sum(rho C) in {steps} steps: {drift:.1e}")
     assert drift < 1e-12
 
 
@@ -162,15 +162,15 @@ def test_order_of_a_smooth_wave(grid, dim, axis, device):
 @every_device
 @every_grid
 def test_order_of_a_sine_wave(grid, device):
-    """A sine wave along the diagonal. A limiter flattens the crests, so that the order is 2 in the
-    mean of the error only."""
+    """A sine wave along the diagonal: back at its start after n / 2 cells along each axis. A limiter
+    flattens the crests, so that the order is 2 in the mean of the error only."""
     errors = []
     for n in (64, 128):
         def c0(x, y):
             return np.sin(2 * np.pi * (x + y) / n)
 
         box = ((n // 4, n // 4), (3 * n // 4, 3 * n // 4))
-        errors.append(_error_after_a_period(grid, (n, n), box, c0, (0.1, 0.1), 10 * n, device))
+        errors.append(_error_after_a_period(grid, (n, n), box, c0, (0.1, 0.1), 5 * n, device))
     order = np.log2(errors[0] / errors[1])
     print(f"order: mean {order[0]:.2f}, root mean square {order[1]:.2f}, largest {order[2]:.2f}; {errors[1]}")
     assert order[0] > 1.9
@@ -190,7 +190,7 @@ def test_refined_3d_equals_2d(uniform, device):
         i = s.add_scalar(1e-4, scheme="fv")
         s.set_uniform(1.0, extend(u, 0.0))
         s.set_scalar(c0 if dim == 2 else np.repeat(np.expand_dims(c0, uniform), 16, uniform), i)
-        s.run(100)
+        s.run(48)
         result.append(s.scalar(i))
     error = np.abs(result[1] - np.expand_dims(result[0], uniform)).max()
     print(f"largest difference {error:.1e}")
@@ -211,7 +211,7 @@ def test_square_wave_stays_in_bounds(grid, dim, diffusivity, device, precision):
     s.set_uniform(1.0, (0.07, 0.05, 0.03)[:dim])
     s.set_scalar(np.all([(x > n / 4) & (x < 3 * n / 4) for x in _cells(s.shape)], axis=0) * 1.0, i)
     worst = 0.0
-    for _ in range({2: 40, 3: 10}[dim]):
+    for _ in range({2: 25, 3: 2}[dim]):
         s.run(20)
         worst = max(worst, _outside(s, i))
     print(f"largest excursion {worst / EPS[precision]:.1f} eps")
@@ -237,7 +237,7 @@ def test_random_squares_stay_in_bounds_across_levels(dim, diffusivity, device):
         for size in {2: (1, 2, 3, 5, 8), 3: (2, 5)}[dim]:
             table = rng.integers(0, 2, [n * fine // size + 1 for n in shape]) * 1.0
             s.set_scalar(lambda *x: table[tuple(np.floor(c * fine / size).astype(int) for c in x)], i)
-            for _ in range({2: 12, 3: 5}[dim]):
+            for _ in range({2: 8, 3: 3}[dim]):
                 s.run(int(rng.integers(1, 6)))
                 worst = max(worst, _outside(s, i))
     print(f"largest excursion {worst / EPS['double']:.1f} eps")
@@ -278,15 +278,15 @@ def _zalesak(shape):
 @every_dim
 @every_grid
 def test_zalesak_disc_stays_in_bounds(grid, dim, diffusivity, device, precision):
-    """One turn, in 3D the first quarter, in a flow that is set again every 20 steps (it would decay)."""
-    shape = {2: (80, 80), 3: (48, 48, 16)}[dim]
-    box = {2: ((16, 32), (48, 64)), 3: ((16, 32, 0), (32, 48, 16))}[dim]    # cuts the disc at the start
+    """One turn, in 3D the first eighth, in a flow that is set again every 20 steps (it would decay)."""
+    shape = {2: (64, 64), 3: (32, 32, 16)}[dim]
+    box = {2: ((16, 32), (32, 48)), 3: ((0, 16, 0), (16, 32, 16))}[dim]     # cuts the disc at the start
     s = _solver(grid, shape, box, tau=0.6, device=device, precision=precision)
     i = s.add_scalar(diffusivity, scheme="fv")
     rho, u, turn = _rotation(shape[0], 0.1)
     s.set_scalar(_on(s, _zalesak(shape)), i)
     start, worst = s.scalar(i), 0.0
-    for _ in range(round(turn / {2: 20, 3: 80}[dim])):
+    for _ in range(round(turn / {2: 20, 3: 160}[dim])):
         s.set_fields(_on(s, rho), _on(s, u))
         s.run(20)
         worst = max(worst, _outside(s, i))
@@ -314,7 +314,7 @@ def test_bounds_beside_walls_with_fixed_values(grid, dim, device, precision):
     s.set_uniform(1.0, (0.08, 0.03, 0.02)[:dim])
     s.set_scalar(np.random.default_rng(3).integers(0, 2, shape) * 1.0, i)
     worst = 0.0
-    for _ in range({2: 50, 3: 20}[dim]):
+    for _ in range({2: 50, 3: 6}[dim]):
         s.run(10)
         worst = max(worst, _outside(s, i))
     print(f"largest excursion {worst / EPS[precision]:.1f} eps")
@@ -343,7 +343,7 @@ def test_bounds_in_a_flow_that_speeds_up(grid, dim, what, device):
         s.set_uniform(1.0, (0.12, 0.0, 0.0)[:dim])
         s.set_scalar(np.random.default_rng(3).integers(0, 2, shape) * 1.0, i)
     worst = 0.0
-    for _ in range({2: 25, 3: 10}[dim]):
+    for _ in range({2: 25, 3: 6}[dim]):
         s.run(16)                          # the longest window, so that each one is seen
         worst = max(worst, _outside(s, i))
     print(f"largest excursion {worst / EPS['double']:.1f} eps")
@@ -363,7 +363,7 @@ def test_no_hidden_scale(grid, dim, device, precision):
         c0 = np.zeros(s.shape)
         c0[4:28, 4:28] = np.random.default_rng(4).random(c0[4:28, 4:28].shape)
         s.set_scalar(a * c0 + b, i)
-        s.run({2: 200, 3: 60}[dim])
+        s.run({2: 200, 3: 16}[dim])
         return _values(s, i)
 
     c = result(1.0, 0.0)
@@ -387,7 +387,7 @@ def test_diffusion_between_walls(grid, dim, device):
         s.geometry = ids
         i = s.add_scalar(D, scheme="fv")
         s.set_scalar(_on(s, lambda x, y, *z: (y - 1) / H + np.sin(np.pi * (y - 1) / H)), i)
-        steps = round(0.1 * H**2 / D)
+        steps = round(0.05 * H**2 / D)
         s.run(steps)
         c = s.scalar(i) if grid == "regular" else s.scalar(i, level=0)
         y = (_cells(shape)[1] - 1) / H

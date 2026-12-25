@@ -727,6 +727,11 @@ class Simulation:
                           tuple((b - l0) / dx + o for b, l0, o in zip(hi, self.lower, self.origin)),
                           level))
         self.levels = 1 + max((level for _, _, level in boxes), default=0)
+        self._check_finest_tau(4)
+        self.solver = Solver(tuple(s + lo + hi for s, (lo, hi) in zip(self.shape, pads)),
+                             tau=self.units.tau, refine=boxes, **solver_options)
+
+    def _check_finest_tau(self, stacklevel):
         tau = self.tau(self.levels - 1)
         if tau > Units.TAU_LARGE:
             _warnings.warn(
@@ -734,9 +739,65 @@ class Simulation:
                 f"{self.units.tau:.4g} on the coarsest) is above {Units.TAU_LARGE:g}: the "
                 f"result loses accuracy and BGK walls move there. Lower lattice_velocity, use "
                 f"fewer cells or fewer levels (all lower it), or collision='trt'.",
-                UnitsWarning, stacklevel=3)
-        self.solver = Solver(tuple(s + lo + hi for s, (lo, hi) in zip(self.shape, pads)),
-                             tau=self.units.tau, refine=boxes, **solver_options)
+                UnitsWarning, stacklevel=stacklevel)
+
+    def follow(self, vorticity: float = 0.1, max_level: int = 2, every: float | None = None) -> None:
+        """Let the refinement follow the flow (2D, with ``refine``): during
+        the run the grid becomes finer where the velocity changes quickly from
+        cell to cell, and coarser again where it no longer does, e.g. along the
+        vortices of a wake::
+
+            sim = lf.Simulation(..., refine=[])
+            sim.add_geometry(lf.circle(centre=(0, 0), radius=0.05))
+            sim.follow(vorticity=0.1, max_level=2)
+            sim.run(time=20.0)
+
+        Call it once, before the first run. The blocks are looked at after
+        every ``every`` seconds. Each one gets the coarsest level on which
+        ``|curl u| h`` stays below ``vorticity * ref_velocity``, with the
+        cell size ``h`` of that level; a level that is there stays until this
+        falls below half of the limit. The refined region reaches further by
+        the way that the flow goes until the next time, and by one coarse cell.
+        Mass and momentum are the same before and after a change of the blocks.
+
+        The boxes of ``refine`` stay refined. The blocks at a body stay on
+        ``max_level``, and so do those at a face "pressure_extrapolated",
+        "outflow" or "zero_gradient": a change of the level at such an outlet
+        would send sound through the whole flow. :meth:`velocity` and the
+        other fields come on the uniform grid of the finest level, whichever
+        levels are there; :attr:`blocks` and :meth:`level_map` show the grid
+        of the moment.
+
+        It works with walls, inlets, outlets, free-slip and periodic sides,
+        bodies at rest ("staircase", "interpolated") and the collision model
+        "bgk". Everything else stops at the start of the run with an error
+        that names it: 3D, scalars and gravity, body forces, moving bodies,
+        porous zones, sponge layers, time averages, LES.
+
+        Parameters
+        ----------
+        vorticity : float
+            Largest change of the velocity across one cell, ``|curl u| h``,
+            as a fraction of ``ref_velocity`` (no unit). A smaller value
+            refines more. With 0.1 a cylinder at Re = 100 has the drag, the
+            lift and the frequency of a grid with the finest level
+            everywhere, to 0.03 %, with a sixth of the cell updates.
+        max_level : int
+            The finest level that may be used, 1 or more. Each level halves the cell
+            size and the time step.
+        every : float, optional
+            Time (s) from one look at the flow to the next, rounded to whole
+            time steps. Default: the time in which ``ref_velocity`` crosses 2 coarse
+            cells.
+        """
+        if not self._refined:
+            raise RuntimeError("follow() needs a refined grid: give refine=[] to Simulation, or "
+                               "a list of boxes that stay refined")
+        u = self.units.lattice_velocity
+        steps = max(1, round(2 / u)) if every is None else self.units.steps(every)
+        self.solver.follow(vorticity, u, max_level, steps)
+        self.levels = max(self.levels, 1 + int(max_level))
+        self._check_finest_tau(3)
 
     dim = property(lambda self: len(self.shape), doc="2 or 3.")
     time = property(lambda self: self.solver.time_step * self.units.dt,

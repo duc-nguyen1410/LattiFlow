@@ -168,6 +168,17 @@ def test_state_holds_two_values_per_cell(device):
 
 
 @pytest.mark.parametrize("device", DEVICES)
+def test_fixed_window_has_a_margin(device):
+    """run() takes the window from the fastest cell. A flow map keeps one window for every state, so it adds
+    the largest components of rho u, which lie in different cells here, as version 0.3 did."""
+    s, _ = _fingers(device)
+    a, b = 2 * np.pi * (np.indices(s.shape) + 0.5) / 32
+    s.set_fields(1.0, 0.07 * np.stack([np.sin(a) * np.cos(b), -np.cos(a) * np.sin(b)]))
+    assert s.fv_adaptive_window() == int(0.5 / 0.07)
+    assert ecs.FlowMap(s).fv_window == s.fv_window == int(0.5 / 0.14)
+
+
+@pytest.mark.parametrize("device", DEVICES)
 def test_shift_and_reflection_commute_with_flow_map(device):
     # walls across y, periodic in x: S(a) and R along x map the box onto itself
     shape = (8, 6)

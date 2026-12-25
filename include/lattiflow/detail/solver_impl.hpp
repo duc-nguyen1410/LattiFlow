@@ -868,11 +868,11 @@ class KokkosSolver final : public Solver {
     fv_fixed_ = steps;
   }
   int fv_window() const override { return fv_fixed_; }
-  int fv_adaptive_window() override {
+  int fv_adaptive_window(bool margin) override {
     if (!any_fv())
       throw std::logic_error("lattiflow::fv_adaptive_window: the solver has no finite-volume "
                              "scalar (add_scalar with ScalarScheme::Weno5, Muscl, ...)");
-    return fv_start(false);
+    return fv_start(false, margin);
   }
 
   void set_tau(double tau) override {
@@ -2460,17 +2460,18 @@ class KokkosSolver final : public Solver {
 
   // ---- finite-volume scalars (weno_scalar.hpp) -----------------------------------
   // run() with them, in windows of m flow steps (docs/algorithms/weno_scalar.md):
-  //   1. m from the largest components of rho u at the start,
-  //      m = clamp(floor(0.5 / sum_axes max|j_axis|), 1, 16), at most the steps left
-  //      (or the fixed m of set_fv_window, at most the steps left); for the schemes other
-  //      than Weno5 also m fv_loss() <= 1;
+  //   1. m from the flow at the start, with s the largest sum_axes |rho u_axis| in a cell:
+  //      m s <= kFvCfl for Weno5, m fv_loss(s) <= 1 for the other schemes; at most 16 and
+  //      the steps left (or the fixed m of set_fv_window, at most the steps left);
   //   2. the flow feels their buoyancy at the middle of the window, extrapolated from the
   //      values now and one window ago (now alone after set_scalar);
   //   3. the m flow steps (lattice scalars included); after each one the mass that
   //      its links carried through the faces is added up (link_flux.hpp);
   //   4. one Runge-Kutta step over the window of every finite-volume scalar, or several
   //      shorter ones where the bounds of a limited scheme need them (fv_parts()).
-  static constexpr double kFvCfl = 0.5;   // target of m sum_axes max|j_axis|
+  // Not longer: from 0.65 on, round-off grows at a front that moves with the stream (Weno5, three
+  // stages; at 0.8 to 1e-3 and at 1 to 0.1 of a step), far below the 1.43 of a single wave.
+  static constexpr double kFvCfl = 0.5;
   static constexpr int kFvMaxWindow = 16;
 
   bool any_fv() const {
@@ -2565,53 +2566,53 @@ class KokkosSolver final : public Solver {
   using FvRange = Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>>;
 
   // Step 1: the density into fv_rho_; returns the window m: the one of set_fv_window
-  // (fixed), else the one that the flow allows.
-  int fv_start(bool fixed) {
+  // (fixed), else the one that the flow allows. margin: a shorter one, to be kept while the flow
+  // changes, with the largest |rho u_axis| of each axis wherever it occurs.
+  int fv_start(bool fixed, bool margin = false) {
     with_output_forcing([&](const auto& F) {
       compute_moments<S, Exec>(f_, flags_, table_, F, fv_rho_, fv_u_, state_viscosity_,
                                 bc_u_);
     });
+    // diffusion: D m 4 dim <= 1 (fv_check_diffusivity); a double, 1 / D can be too large for an int
+    double most = fixed ? fv_fixed_ : kFvMaxWindow;
+    for (const ScalarField& sc : scalars_)
+      if (sc.fv) most = std::min(most, 0.25 / (S::dim * sc.diffusivity));
+    if (sponge_max_ > 0.0) most = std::min(most, 0.25 / sponge_max_);
+    most = std::max(1.0, std::floor(most));
     if (fixed) {
-      int most = fv_fixed_;  // diffusion and sponge, as below
-      for (const ScalarField& sc : scalars_)
-        if (sc.fv)
-          most = std::min(most, std::max(1, int(std::floor(0.25 / (S::dim * sc.diffusivity)))));
-      if (sponge_max_ > 0.0)
-        most = std::min(most, std::max(1, int(std::floor(0.25 / sponge_max_))));
       if (most < fv_fixed_)
         throw std::logic_error("lattiflow::run: the fixed window of " + std::to_string(fv_fixed_) +
                                " steps (set_fv_window) is too long for the diffusivity of a "
                                "finite-volume scalar or for the sponge layer: at most " +
-                               std::to_string(most) + " steps (1 / (4 dim D), 1 / (4 rate))");
+                               std::to_string(int(most)) + " steps (1 / (4 dim D), 1 / (4 rate))");
       return fv_fixed_;
     }
     const auto rho = fv_rho_;
     const auto u = fv_u_;
     const auto flags = flags_;
     const int nx = cfg_.nx, ny = cfg_.ny, nz = cfg_.nz;
-    double mx[3] = {0.0, 0.0, 0.0};
+    double cell = 0.0, mx[3] = {0.0, 0.0, 0.0};
     Kokkos::parallel_reduce(
         "lattiflow::fv_window", FvRange(0, cells_),
-        KOKKOS_LAMBDA(const index_t idx, double& m0, double& m1, double& m2) {
+        KOKKOS_LAMBDA(const index_t idx, double& s, double& m0, double& m1, double& m2) {
           int x, y, z;
           cell_coords<Kokkos::LayoutRight>(idx, nx, ny, nz, x, y, z);
           if (is_boundary(flags(x, y, z))) return;
           double a[3] = {0.0, 0.0, 0.0};
           for (int k = 0; k < S::dim; ++k) a[k] = Kokkos::fabs(rho(x, y, z) * u(k, x, y, z));
+          s = Kokkos::fmax(s, a[0] + a[1] + a[2]);
           m0 = Kokkos::fmax(m0, a[0]);
           m1 = Kokkos::fmax(m1, a[1]);
           m2 = Kokkos::fmax(m2, a[2]);
         },
-        Kokkos::Max<double>(mx[0]), Kokkos::Max<double>(mx[1]), Kokkos::Max<double>(mx[2]));
-    const double sum = mx[0] + mx[1] + mx[2];
-    int m = kFvMaxWindow;
-    if (sum > 0.0) m = int(std::clamp(std::floor(kFvCfl / sum), 1.0, double(kFvMaxWindow)));
-    for (const ScalarField& sc : scalars_)  // diffusion: D m 4 dim <= 1 (fv_check_diffusivity)
-      if (sc.fv) m = std::min(m, std::max(1, int(std::floor(0.25 / (S::dim * sc.diffusivity)))));
-    if (sponge_max_ > 0.0) m = std::min(m, std::max(1, int(std::floor(0.25 / sponge_max_))));
+        Kokkos::Max<double>(cell), Kokkos::Max<double>(mx[0]), Kokkos::Max<double>(mx[1]),
+        Kokkos::Max<double>(mx[2]));
+    const double flux = margin ? mx[0] + mx[1] + mx[2] : cell;
+    int m = int(most);
+    if (flux > 0.0) m = int(std::clamp(std::floor(kFvCfl / flux), 1.0, most));
     for (const ScalarField& sc : scalars_)
       if (sc.fv && sc.scheme != ScalarScheme::Weno5) {
-        const double loss = fv_loss<S::dim>(sum, sc.diffusivity, sc.relax ? sponge_max_ : 0.0);
+        const double loss = fv_loss<S::dim>(flux, sc.diffusivity, sc.relax ? sponge_max_ : 0.0);
         while (m > 1 && m * loss > 1.0) --m;
       }
     return m;

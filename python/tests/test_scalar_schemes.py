@@ -143,6 +143,29 @@ def test_stable_without_diffusion(name):
     assert np.all(np.diff(size) < 1e-12)
 
 
+@pytest.mark.parametrize("dim", [2, 3])
+@pytest.mark.parametrize("diffusivity", ["none", "largest"])
+@pytest.mark.parametrize("name", ["weno5", "fv"])
+@every_device
+def test_random_data_at_the_longest_window(device, name, diffusivity, dim):
+    """Random cells of 0 and 1 in a stream where every cell moves at the largest speed: in the longest
+    windows of run() they only get smoother, without diffusion and with the largest one."""
+    m, courant = 4, 0.25 if name == "fv" and diffusivity == "largest" else 0.5
+    D = 1e-9 if diffusivity == "none" else {"weno5": 1, "fv": 0.5}[name] / (4 * dim * m) * (1 - 1e-6)
+    s = _stream(name, shape=(32, 32, 16)[:dim], diffusivity=D, device=device,
+                velocity=(courant / (m * dim) * (1 - 1e-6),) * dim)
+    assert s.fv_adaptive_window() == m
+    s.set_scalar(np.random.default_rng(3).integers(0, 2, s.shape) * 1.0)
+    size, outside = [s.scalar(0).std()], []
+    for _ in range(5):
+        s.run(40 * m)
+        c = s.scalar(0)
+        size.append(c.std())
+        outside.append(max(c.max() - 1, -c.min()))
+    print(f"standard deviation {size}, outside [0, 1] {outside}")
+    assert np.all(np.diff(size) < 0) and max(outside) < (0.05 if name == "weno5" else 1e-14)
+
+
 @every_scheme
 @pytest.mark.parametrize("refine", [None, [BOX]], ids=["regular", "refined"])
 @every_device
