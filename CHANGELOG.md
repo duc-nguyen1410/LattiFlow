@@ -29,7 +29,7 @@ All notable changes to LattiFlow are listed here. The format follows
 - `forcing="first_order"` on `Solver`, `RefinedSolver` and `Simulation` (C++ `Config::forcing`): the force term
   without its second-order part. In a steady or slowly changing flow under a force that differs from place to place
   (buoyancy, `set_body_force_field`) the usual term of Guo et al. leaves a false stress that grows with the square of
-  the time step. With the new option and `collision="trt"` or `"mrt"` such a flow no longer depends on the time step.
+  the time step. With the new option and `collision="trt"` or `"mrt"` this stress is gone.
   Salt fingers at a diffusivity ratio of 0.01: the error of the mean salt flux falls from 21 % to 6 % on 64 cells and
   from 6 % to 1.5 % on 128, with the same number of steps. The default stays `"guo"`, which is right where the force
   speeds the flow up quickly, and old scripts give the same results. Not with HRR, two fluids, the adjoint or MPI.

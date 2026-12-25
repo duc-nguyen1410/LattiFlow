@@ -188,7 +188,7 @@ that LattiFlow returns include the half force.
 
 The last two terms of $F_i$ leave a false stress in a steady or slowly changing
 flow, which grows with $(\tau - \frac12)^2$ on a given grid. `forcing="first_order"`
-drops them. It helps with TRT and MRT, whose steady flow then does not change with
+drops them. It helps with TRT and MRT, whose steady flow then hardly changes with
 τ; the errors of BGK and HRR at a large τ are larger than this one
 ([methods §5.1](methods.md#51-steady-flow-and-the-time-step-forcingfirst_order)).
 
