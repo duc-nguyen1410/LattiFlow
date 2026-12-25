@@ -18,7 +18,6 @@ import time
 import numpy as np
 
 import lattiflow as lf
-from lattiflow import viz
 
 p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
 p.add_argument("grid", metavar="GRID")
@@ -89,7 +88,8 @@ if a.picture:
     from matplotlib.patches import Circle, Rectangle
     fig, axes = plt.subplots(3, 1, figsize=(9, 7.2), layout="constrained")
     for ax, (time_, u, blocks) in zip(axes, frames):
-        w = viz.vorticity(u, sim.cell_size())
+        w = (np.roll(u[1], -2, 0) - np.roll(u[1], 2, 0) - np.roll(u[0], -2, 1) + np.roll(u[0], 2, 1)) * 16  # over 1/16 D
+        w[[0, 1, -2, -1]] = w[:, [0, 1, -2, -1]] = 0
         ax.imshow(w.T, origin="lower", cmap="RdBu_r", vmin=-6, vmax=6, extent=(-5 + h, 19 - h, -3 + h, 3 - h))
         for level, corner, size in blocks:
             ax.add_patch(Rectangle(corner, size, size, fill=False, lw=0.5, ec=("0.6", "0.4", "0.15")[level]))
