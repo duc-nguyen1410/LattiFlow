@@ -246,7 +246,7 @@ four times as large.
 | 1 | 256 | 16 % | 0.2405 (0.2405) | 0.9016 (0.9015) | 1.0795 (1.0788) | 0.0007 / 0.0005 |
 | 2 | 64 | 57 % | 0.2521 (0.2515) | 0.484 (0.485) | 1.1038 (1.1026) | 0.0012 / 0.0025 |
 | 2 | 128 | 34 % | 0.2510 (0.2508) | 0.480 (0.481) | 1.1149 (1.1141) | 0.0008 / 0.0017 |
-| 2 | 256 | 18 % | 0.2498 (0.2496) | 0.482 (0.483) | 1.1245 (1.1237) | 0.0008 / 0.0007 |
+| 2 | 256 | 18 % | 0.2498 (0.2496) | 0.482 (0.483) | 1.1245 (1.1237) | 0.0008 / 0.0006 |
 
 *With `--follow`; in brackets the uniform grid. The last column compares the curves over the whole
 run, $V_c$ after $t$ = 0.1.*
@@ -319,6 +319,19 @@ Times measured for this example.
 
 The other jobs were there during all of these runs, so the times are upper
 bounds.
+
+With `--follow` the small cells are only around the interface. This is the time in the solver on an
+NVIDIA A30 that runs nothing else, without the output (two runs each):
+
+| Cells across $D$ | Uniform grid | `--follow`, case 1 | `--follow`, case 2 |
+|---|---|---|---|
+| 64 | 0.4 to 0.5 s | 0.8 to 0.9 s | 0.8 s |
+| 128 | 2.4 to 2.6 s | 2.9 to 3.1 s | 3.0 to 3.1 s |
+| 256 | 17.5 to 17.6 s | 8.9 to 9.4 s | 9.6 to 10.0 s |
+
+The blocks start more kernels, and each start takes time on a GPU. So they save time with 256 cells
+across the bubble, where the uniform grid has 512 × 1024 cells, and cost time with 64 and 128. The
+results of these runs are in the [table above](#small-cells-only-around-the-interface).
 
 ## Run it
 

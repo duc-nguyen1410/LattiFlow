@@ -85,7 +85,8 @@ All notable changes to LattiFlow are listed here. The format follows
   in cells of the finest level and the other values in units of level 0. The amount of each fluid is corrected to round-off
   every 8 steps of level 0.
   Case 1 of the rising-bubble benchmark with 64, 128 and 256 cells across the bubble needs 50, 30 and 16 % of the
-  cell updates of the uniform grid, and the height of the bubble at the end is the same to 0.1 %.
+  cell updates of the uniform grid, and the height of the bubble at the end is the same to 0.1 %. On an NVIDIA A30 the
+  run with 256 cells takes about half the time of the uniform grid; those with 64 and 128 cells take longer.
   Works with walls, moving walls, periodic sides, gravity, a uniform body force and `"bgk"`, `"trt"`, `"mrt"`; 3D and
   everything else stops with an error that names it. Example: `examples/rising_bubble.py --follow`; guide:
   [small cells around the interface](docs/user-guide/grid-refinement.md#two-fluids-small-cells-around-the-interface).

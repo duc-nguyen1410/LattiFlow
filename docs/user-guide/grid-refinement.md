@@ -358,6 +358,9 @@ In case 1 of the benchmark, with 64, 128 and 256 cells per diameter, the blocks 
 of the cell updates of the uniform grid, and the height of the bubble at the end differs from
 it by less than 0.1 %
 ([table with both cases](../examples/rising_bubble.md#small-cells-only-around-the-interface)).
+On a GPU they save time on large grids only: on an NVIDIA A30 the run with 256 cells takes about half
+the time of the uniform grid, with 128 cells 1.2 to 1.3 times its time, and with 64 cells 1.6 to 1.9
+times ([run times](../examples/rising_bubble.md#run-time)).
 
 Walls, moving walls, periodic sides, gravity, a uniform body force and the collision
 models `"bgk"`, `"trt"` and `"mrt"` work with it. Not yet: 3D, bodies, scalars, porous zones,

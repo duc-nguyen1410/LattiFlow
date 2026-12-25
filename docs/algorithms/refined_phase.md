@@ -189,7 +189,11 @@ In the rising bubble with 64, 128 and 256 cells across it and `max_level=2` the 
 
 They start more kernels, which counts on a GPU: 25, 53 and 109 in one step of level 0 with
 `max_level` = 2, 3 and 4. That is 6.3 to 6.8 per step of the finest level, against 2 on the uniform
-grid.
+grid. On an NVIDIA A30 the blocks therefore take 1.6 to 1.9 times the time of the uniform grid with 64
+cells across the bubble, 1.2 to 1.3 times with 128, and 0.52 to 0.56 times with 256
+([times](../examples/rising_bubble.md#run-time)). So they pay from somewhere between 130 000 and
+520 000 cells of the uniform grid on. More levels change little: with 256 cells in case 1,
+`max_level` = 2, 3 and 4 need 16.3, 15.7 and 15.6 % of the cell updates and 9.3, 9.6 and 9.8 s.
 
 ## Debugging tips
 
