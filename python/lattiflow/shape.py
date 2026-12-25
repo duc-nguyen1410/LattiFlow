@@ -298,7 +298,8 @@ class CurveShape:
         return P - self.retraction * normal, length * 2 * np.pi / self.n
 
     def markers(self, p):
-        """X (N, 2), w (N), dX/dp (N, 2, P), dw/dp (N, P)."""
+        """The markers for the design variables ``p``: X (N, 2), w (N) and their
+        derivatives dX/dp (N, 2, P), dw/dp (N, P)."""
         p = np.asarray(p, dtype=np.float64)
         steps = self.dp * np.eye(len(p))
         pairs = [(self._markers(p + h), self._markers(p - h)) for h in steps]
@@ -307,13 +308,16 @@ class CurveShape:
         return *self._markers(p), dX, dw
 
     def curve(self, p, n: int = 400):
+        """x and y of the closed outline for the design variables ``p`` at ``n`` + 1
+        points (the last one is the first again), in lattice units."""
         return self.outline(np.asarray(p, dtype=np.float64), np.linspace(0, 2 * np.pi, n + 1))
 
     def area_of(self, p, n: int = 4000):
+        """Area inside the outline for the design variables ``p``, from ``n`` points."""
         x, y = self.curve(p, n)
         return 0.5 * abs(np.sum(x[:-1] * y[1:] - x[1:] * y[:-1]))
 
     def gradient(self, p, result) -> np.ndarray:
-        """dJ/dp from an :func:`adjoint` result."""
+        """dJ/dp at the design variables ``p`` from the ``result`` of :func:`adjoint`."""
         _, _, dX, dw = self.markers(p)
         return np.einsum("ma,map->p", result["positions"][:, :2], dX) + result["weights"] @ dw
