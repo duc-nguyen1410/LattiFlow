@@ -871,26 +871,26 @@ about 12 µs (64²: 52 against 64 µs) and nothing measurable on larger grids.
 Time per step of each feature against the plain step, single precision,
 GPU D2Q9 1024² and D3Q19 128³ (CPU: 512² and 64³), $\tau = 0.6$. The GPU
 is the RTX 2000 Ada; the CPU columns are from four threads of an AMD EPYC
-7H12 (0.4.0.dev0, 2026-12-24).
+7H12 (0.4.0.dev0, 2026-12-25).
 `results/features_gpu.csv`, `results/features_cpu.csv`:
 
 | Case | GPU 2D | GPU 3D | CPU 2D | CPU 3D |
 |---|---|---|---|---|
-| plain (ms per step) | 0.415 ms | 1.76 ms | 1.22 ms | 2.12 ms |
-| body force | 1.01 | 1.00 | 1.47 | 1.64 |
-| walls + force | 1.01 | 0.99 | 1.49 | 1.65 |
-| 1 scalar | 1.56 | 1.37 | 2.16 | 2.28 |
-| 2 scalars | 2.13 | 1.73 | 2.73 | 2.81 |
-| 1 buoyant scalar | 1.67 | 1.42 | 2.23 | 2.32 |
-| LES (BGK + Smagorinsky 0.15) | 1.00 | 0.99 | 2.43 | 2.19 |
-| TRT | 1.00 | 0.99 | 2.02 | 2.25 |
-| MRT | 1.00 | 0.99 | 2.74 | 3.08 |
-| body, interpolated bounce-back | 1.07 | 1.02 | 1.02 | 1.00 |
-| body, IBM static | 2.40 | 1.68 | 1.69 | 2.20 |
-| body, IBM moving | 2.45 | 1.66 | 1.69 | 2.22 |
-| refined, 1 level | 1.60 | 1.91 | 1.29 | 2.02 |
-| refined, + level-1 box | 2.24 | 2.68 | 1.98 | 10.5 |
-| phase field | 2.93 | 2.69 | 7.59 | 8.44 |
+| plain (ms per step) | 0.415 ms | 1.76 ms | 1.96 ms | 3.43 ms |
+| body force | 1.01 | 1.00 | 1.27 | 1.49 |
+| walls + force | 1.01 | 0.99 | 1.29 | 1.52 |
+| 1 scalar | 1.56 | 1.37 | 2.04 | 1.97 |
+| 2 scalars | 2.13 | 1.73 | 2.54 | 2.50 |
+| 1 buoyant scalar | 1.67 | 1.42 | 2.17 | 1.99 |
+| LES (BGK + Smagorinsky 0.15) | 1.00 | 0.99 | 2.69 | 2.31 |
+| TRT | 1.00 | 0.99 | 1.47 | 1.65 |
+| MRT | 1.00 | 0.99 | 2.36 | 2.91 |
+| body, interpolated bounce-back | 1.07 | 1.02 | 1.05 | 0.99 |
+| body, IBM static | 2.40 | 1.68 | 1.51 | 2.02 |
+| body, IBM moving | 2.45 | 1.66 | 1.51 | 2.02 |
+| refined, 1 level | 1.60 | 1.91 | 1.45 | 1.73 |
+| refined, + level-1 box | 2.24 | 2.68 | 0.84 | 4.42 |
+| phase field | 2.93 | 2.69 | 5.87 | 7.44 |
 
 - **On the GPU in single precision, everything that only adds arithmetic is
   free**: force, walls, LES, TRT and MRT cost nothing measurable, because the
@@ -910,12 +910,15 @@ is the RTX 2000 Ada; the CPU columns are from four threads of an AMD EPYC
   kernel: the block layout with halos is slower than the regular grid.
 - **The phase field costs 2.7–2.9×**: two kernels and twice the populations.
 - **On the CPU every extra operation shows**, because it is compute bound
-  (§7.1): a force costs 1.5–1.6×, a scalar 2.2×, LES, TRT and MRT
-  2.0–3.1×, the phase field 8×. Boundary cells cost almost nothing, because only the cells
+  (§7.1): a force costs 1.3–1.5×, a scalar 2.0×, TRT 1.5–1.7×, LES and MRT
+  2.3–2.9×, the phase field 6–7×. Boundary cells cost almost nothing, because only the cells
   beside them run the rules for boundaries
   ([time step](algorithms/time_step.md#step_cells-a-short-form-for-most-cells)).
-  In 3D a refinement box costs ten plain steps; by the time of the one-level
-  step, half of this is spent at the level interfaces.
+- **On the CPU a grid with a refinement box is computed by rows of 16 cells**
+  ([refined step](algorithms/refined_step.md#rows-on-a-cpu)). In 2D it takes
+  0.84 of the time of the plain step, for 1.4 times as many cell updates. In
+  3D, where the memory sets the speed, it takes 4.4 times as long, for 2.9
+  times as many updates.
 
 ---
 

@@ -131,7 +131,7 @@ Times measured for this case, with the file that states each.
 
 | Code | Hardware | Grid | Time simulated | Wall time | Number from |
 |---|---|---|---|---|---|
-| LattiFlow, `python examples/cylinder_refined_si.py` | 8 CPU threads of a workstation that ran other jobs | 2 levels, 27 136 cells | 60 $D / U$ | about 20 s | docstring of `examples/cylinder_refined_si.py`, card of the [examples page](index.md) |
+| LattiFlow, `python examples/cylinder_refined_si.py` | 8 cores of an AMD EPYC 7H12, built from source | 2 levels, 27 136 cells | 60 $D / U$ | 4.3 s | own run |
 | LattiFlow, two levels | GPU, RTX 2000 Ada | 2 levels, 27 136 cells | 150 $D / U$ | 11.1 s (7.5 s in the solver) | [cylinder_refined_si_runs.txt](../user-guide/cylinder_refined_si_runs.txt), `refined10_L1_interpolated` |
 | LattiFlow, uniform, 20 cells per diameter | GPU, RTX 2000 Ada | 41 004 cells | 150 $D / U$ | 7.0 s (5.0 s in the solver) | the same file, `uniform20_interpolated` |
 | LattiFlow, three levels | GPU, RTX 2000 Ada | 3 levels, 44 032 cells | 150 $D / U$ | 21.0 s (16.1 s in the solver) | the same file, `refined10_L1L2_interpolated` |
