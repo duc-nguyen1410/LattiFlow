@@ -14,7 +14,7 @@
 
 namespace lattiflow::detail {
 
-template <int Dim, int B, class Real, class FView, class RView, class FaceView, class SumView>
+template <int Dim, int B, class Real, class FView, class RView, class FaceView, class SumView, class Eddy>
 struct FvFaceBounds {
   using Shape = FvShape<Dim, B>;
   using Block = BlockShape<Dim, B>;
@@ -31,6 +31,7 @@ struct FvFaceBounds {
   double D;        // diffusivity times window
   double lo, hi, near, give;  // bounds; Field::near and give of the coarser level
   int axis;                   // kToCoarse: only the faces along it, for a cell in a corner has one along each
+  Eddy eddy;
 
   KOKKOS_FUNCTION void operator()(const int k) const {
     const FvFace f = faces(k);
@@ -53,9 +54,12 @@ struct FvFaceBounds {
     const FvFace e = above(k >> (Dim - 1));
     const double c0 = start(e.p, 0, e.b), fine = old(f.p, 0, f.b), u = old(other, 0, f.b);
     const double mass = -f.side * double(js(q, f.ax, f.b));
-    const auto upwind = [&](double v) { return mass * (mass > 0 ? v : fine) + D * (v - fine); };
+    double d = D;  // of the face
+    if constexpr (Eddy::on)
+      d += double(eddy.share) * 0.5 * (double(eddy.sum(f.p, 0, f.b)) + double(eddy.sum(other, 0, f.b)));
+    const auto upwind = [&](double v) { return mass * (mass > 0 ? v : fine) + d * (v - fine); };
     double held = u, flux = -f.side * double(a) + upwind(u);
-    const double before = flux, most = (1 + give) * Kokkos::fmax(mass, 0.0) + (1 + near) * D;
+    const double before = flux, most = (1 + give) * Kokkos::fmax(mass, 0.0) + (1 + near) * d;
     if (Kokkos::isfinite(lo)) {
       const double room = Kokkos::fmax(c0 - lo, 0.0);
       held = Kokkos::fmin(held, c0 + near * room);
@@ -121,11 +125,20 @@ struct FvMassFix {
 template <int Dim, int B, class Real, class Exec, class FView, class CView, class NbrView,
           class TableView>
 void RefinedWeno<Dim, B, Real, Exec, FView, CView, NbrView, TableView>::limit(int L, int s) {
+  with_eddy(L, s, 1, [&](const auto& eddy) { limit(eddy, L, s); });
+}
+
+template <int Dim, int B, class Real, class Exec, class FView, class CView, class NbrView,
+          class TableView>
+template <class Eddy>
+void RefinedWeno<Dim, B, Real, Exec, FView, CView, NbrView, TableView>::limit(const Eddy& eddy, int L,
+                                                                             int s) {
   Level& l = levels[L];
   const Field& f = l.sc[s];
-  using Faces = FvFaceBounds<Dim, B, Real, FView, MeanView, FaceView, SumView>;
+  using Faces = FvFaceBounds<Dim, B, Real, FView, MeanView, FaceView, SumView, Eddy>;
   Faces face{Faces::kToFine, l.to_fine, f.anti, l.js,        f.now,    f.old, l.c1, l.c2, l.r1,
-             l.in[s],        l.to_fine, f.old,  l.m * f.D,   f.lo,     f.hi,  0,    0,    0};
+             l.in[s],        l.to_fine, f.old,  l.m * f.D,   f.lo,     f.hi,  0,    0,    0,
+             eddy};
   const auto each_face = [&](typename Faces::What what, const FaceView& faces) {
     face.what = what;
     face.faces = faces;

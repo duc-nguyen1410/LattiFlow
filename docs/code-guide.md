@@ -66,6 +66,7 @@ CUDA compiler.
    | `collision.hpp` | `collide()`: BGK + Guo source; `CollisionModel`: TRT, MRT, Smagorinsky LES | §4, §4.1, §5 |
    | `hrr.hpp` | HRR collision: `HrrBasis` (third-order Hermite terms per lattice), `velocity_gradient()`, `HrrModel`, `HrrCell` | §4.1, [collision-guide §6](collision-guide.md#6-hrr-hybrid-recursive-regularized-bgk) |
    | `scalar.hpp` | scalar equilibrium, boundaries, `ScalarSet::update()` | §7 |
+   | `eddy_diffusivity.hpp` | eddy diffusivity of scalars with the Smagorinsky model: `EddyModel`, `scalar_rate()`, `FvEddy` | §7 |
    | `time_step.hpp` | `flow_cell()` (steps 1–4 for one cell) and the `StreamCollide` kernel | §4 |
    | `fields.hpp` | initial fields and outputs (ρ, u, point probes, total mass) | §3 |
    | `momentum_exchange.hpp` | force and torque on walls | §12 |

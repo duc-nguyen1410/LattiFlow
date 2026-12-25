@@ -83,8 +83,9 @@ endif()
 # largest part: they have their own units (src/*_advance.cpp.in), one per collision model and
 # group of kernels below. The slowest (3D, refined) come first, so the build starts them first.
 set(LATTIFLOW_KERNEL_SOURCES)
-set(LATTIFLOW_MODELS hrr general bgk)
+set(LATTIFLOW_MODELS hrr eddy general bgk)
 set(LATTIFLOW_MODEL_hrr "HrrModel<Real>")
+set(LATTIFLOW_MODEL_eddy "EddyModel<Real>")  # eddy diffusivity of the scalars (Smagorinsky model)
 set(LATTIFLOW_MODEL_general "CollisionModel<Real>")
 set(LATTIFLOW_MODEL_bgk "BgkOnly")
 # Kernels per group: LF_STREAM_COLLIDE(exec, general, scalars, sources), the terms compiled in.
@@ -94,15 +95,17 @@ set(LATTIFLOW_STEP_sources "LF_STREAM_COLLIDE(LF_EXEC, true, false, true)")
 set(LATTIFLOW_STEP_general "LF_STREAM_COLLIDE(LF_EXEC, true, false, false)")
 set(LATTIFLOW_STEP_plain "LF_STREAM_COLLIDE(LF_EXEC, false, false, false)")
 # with sources and a rotation per plane (set_rotation_profile), without and with scalars
-set(LATTIFLOW_STEP_rotation
-    "LF_STREAM_COLLIDE_ROTATION(LF_EXEC, false)\nLF_STREAM_COLLIDE_ROTATION(LF_EXEC, true)")
+set(LATTIFLOW_STEP_rotation "LF_STREAM_COLLIDE_ROTATION(LF_EXEC, false)")
+set(LATTIFLOW_STEP_rotation_scalars "LF_STREAM_COLLIDE_ROTATION(LF_EXEC, true)")
 set(LATTIFLOW_STEP_halos "LF_HALOS(LF_EXEC, true)\nLF_HALOS(LF_EXEC, false)")
 set(LATTIFLOW_STEP_moments_sources "LF_MOMENTS(LF_EXEC, true)")
 set(LATTIFLOW_STEP_moments "LF_MOMENTS(LF_EXEC, false)")
 set(LATTIFLOW_STEP_fv "LF_FV(LF_EXEC)\nLF_TWO_FLUIDS(LF_EXEC)")  # finite-volume scalars; two fluids
 set(LATTIFLOW_STEP_phase "LF_PHASE(LF_EXEC)")
 set(LATTIFLOW_STEPS_refined scalars_sources scalars sources general plain halos moments_sources moments fv)
-set(LATTIFLOW_STEPS_uniform scalars_sources scalars sources general plain phase rotation)
+set(LATTIFLOW_STEPS_uniform scalars_sources scalars sources general plain phase rotation rotation_scalars)
+# The model eddy has the kernels with scalars and sources only, which do for all its runs.
+set(LATTIFLOW_NOT_EDDY "scalars|sources|general|plain|phase|rotation|moments.*|fv")
 # These solvers get one unit per collision model and group of kernels, the others one unit per
 # model: only the 3D refined kernels are slow enough to pay for the fixed cost of more files.
 set(LATTIFLOW_FINE_SPLIT refined_d3q27 refined_d3q19)
@@ -117,7 +120,7 @@ macro(lattiflow_kernel_units kind lattice name)
     foreach(step IN LISTS LATTIFLOW_STEPS_${kind})
       # no two-phase flow with HRR; the moments and the finite-volume scalars do not depend on the
       # collision model
-      if(NOT "${step}_${model}" MATCHES "phase_hrr|(moments.*|fv)_(hrr|general)")
+      if(NOT "${step}_${model}" MATCHES "phase_hrr|(moments.*|fv)_(hrr|general)|^(${LATTIFLOW_NOT_EDDY})_eddy$")
         if(${kind}_${lattice} IN_LIST LATTIFLOW_FINE_SPLIT)
           set(LF_KERNELS "${LATTIFLOW_STEP_${step}}")
           set(unit ${CMAKE_CURRENT_BINARY_DIR}/kernels/${name}_${model}_${step}.cpp)

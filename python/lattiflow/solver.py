@@ -249,6 +249,16 @@ _OPEN_KINDS = ("velocity", "inlet", "pressure", "outlet", "outflow", "zero_gradi
                "pressure_extrapolated")
 
 
+def _prandtl(turbulent_prandtl) -> float:
+    """The argument of add_scalar for _core, where 0 is no eddy diffusivity."""
+    if turbulent_prandtl is None:
+        return 0.0
+    if not turbulent_prandtl > 0:
+        raise ValueError("add_scalar: turbulent_prandtl must be > 0, or None for no eddy "
+                         f"diffusivity, got {turbulent_prandtl!r}")
+    return float(turbulent_prandtl)
+
+
 def _scalar_args(kind, scalar, scalar_bc):
     """Per-scalar lists (index 0, 1, ...) from one value or a sequence."""
     def seq(a):
@@ -934,7 +944,8 @@ class Solver:
 
     # ---- scalars and buoyancy ---------------------------------------------
     def add_scalar(self, diffusivity: float, expansion: float = 0.0,
-                   reference: float = 0.0, scheme="lattice", bounds=None) -> int:
+                   reference: float = 0.0, scheme="lattice", bounds=None,
+                   turbulent_prandtl: float | None = None) -> int:
         """Add a scalar (temperature, salinity, concentration, dye) carried by
         the flow: dC/dt + u.grad C = D lap C, on D2Q5 (2D) / D3Q7 (3D).
         Returns its index (0, 1, ...; at most 4 scalars). Starts at 0
@@ -953,12 +964,15 @@ class Solver:
         that the lattice links carry through a face and ``C_f`` the value at the
         face from the upwind side. A constant stays constant to round-off and
         sum(rho C) is kept. Use them for sharp scalars of very low diffusivity
-        that the grid does not resolve (cell Peclet number >> 1, e.g. salt
-        beside heat): the lattice scalar oscillates there. Where the grid
-        resolves the scalar they are not more accurate than ``"lattice"``.
+        that the grid does not resolve (cell Peclet number |u| / D above about
+        20, e.g. salt beside heat): the lattice scalar oscillates there. Below
+        that ``"lattice"`` is accurate enough and costs less.
         ``"fv"`` (``FiniteVolume()``: MUSCL with a limiter, second order,
         SSP-RK2) keeps the bounds too: a scalar that starts in [0, 1] stays
-        there. ``"weno5"`` (``FiniteVolume(advection=WENO())``: fifth-order
+        there; its limiter damps small waves that the flow carries through the
+        grid (to lose less than 1 % per wavelength travelled it needs about 50
+        cells per wavelength, ``"weno5"`` 13).
+        ``"weno5"`` (``FiniteVolume(advection=WENO())``: fifth-order
         WENO-Z values, SSP-RK3) is less diffusive, with small over- and
         undershoots unless ``bounds`` are given.
 
@@ -990,13 +1004,22 @@ class Solver:
         bounds keeps them. :meth:`run` raises for immersed (IBM) bodies,
         porous zones and the adjoint. It has no populations (its state is
         :meth:`fv_state`) and cannot be checkpointed.
+
+        turbulent_prandtl: turbulent Prandtl number Pr_t of a scalar in a
+        large-eddy simulation (``smagorinsky`` > 0 in :class:`Solver`); for
+        salt or a dye it is the turbulent Schmidt number. The scalar then
+        diffuses with ``diffusivity + nu_t / Pr_t``, ``nu_t`` the eddy viscosity
+        of the Smagorinsky model in the same cell and step (the mean over the
+        window, and at a face the mean of its two cells, for the schemes
+        other than ``"lattice"``). Values of 0.4 to 1 are common. None
+        (default): the scalar keeps its ``diffusivity`` alone, also with
+        ``smagorinsky``. Not with the adjoint, :meth:`nusselt` and
+        :meth:`add_phase_field`.
         Guide: docs/scalar-porous-guide.md.
         """
         scheme, bounds = scheme_name(scheme), scalar_bounds(scheme, bounds)
-        if scheme == "lattice":
-            i = self._c.add_scalar(float(diffusivity))
-        else:
-            i = self._c.add_scalar(float(diffusivity), scheme)
+        i = self._c.add_scalar(float(diffusivity), scheme, _prandtl(turbulent_prandtl))
+        if scheme != "lattice":
             self._weno_scalars = {*getattr(self, "_weno_scalars", ()), i}  # for lf.check
         if bounds:
             self._c.set_scalar_bounds(i, *bounds)

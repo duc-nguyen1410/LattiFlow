@@ -58,6 +58,7 @@ there is one.
 | [`porous_channel.py`](scalar_porous/porous_channel.py) | Brinkman channel, Darcy and Forchheimer (Fig. 4) | 18 s |
 | [`checkerboard.py`](scalar_porous/checkerboard.py) | decay of a grid-scale pattern against τ_s (§7) | 1 s |
 | [`units.py`](scalar_porous/units.py) | lattice parameters from Ra, Pr and H (§4.3) | instant |
+| [`which_scheme.py`](scalar_porous/which_scheme.py) | the schemes at six diffusivities against an exact solution (§2.8) | 45 s |
 | `example_*.py`, [`scalar_porous_example.cpp`](scalar_porous/scalar_porous_example.cpp) | the usage examples of §6 | seconds |
 
 Each validation script writes a CSV file and a PNG next to itself;
@@ -322,14 +323,14 @@ oscillates around the fronts. For such a scalar choose a finite-volume
 scheme:
 
 ```python
-S = sim.add_scalar(D_S, expansion=-1.0, scheme="fv")
+S = sim.add_scalar(D_S, expansion=-1.0, scheme="weno5")   # or "fv"
 ```
 
-| `scheme=` | Values at the cell faces | Take it when |
+| `scheme=` | Values at the cell faces | What it does |
 | --- | --- | --- |
-| `"fv"` | MUSCL with the limiter of van Albada, second order | the scalar must stay between its bounds: one that starts in $[0, 1]$ stays there. It blurs a front more than `"weno5"` and flattens narrow maxima and minima |
-| `"weno5"` | WENO-Z, fifth order | the fronts must stay as sharp as possible, and small over- and undershoots do no harm |
-| `"weno5"` with `bounds=(0, 1)` | WENO-Z, held between the limits that you give | the fronts must stay sharp and no value may lie outside the limits |
+| `"weno5"` | WENO-Z, fifth order | keeps fronts and small waves best, with small over- and undershoots |
+| `"weno5"` with `bounds=(0, 1)` | WENO-Z, held between the limits that you give | the same, and no value outside the limits |
+| `"fv"` | MUSCL with the limiter of van Albada, second order | keeps the bounds by itself: a scalar that starts in $[0, 1]$ stays there. It blurs a front more than `"weno5"` and flattens narrow maxima and minima |
 
 **Limits for the values.** `bounds=(lower, upper)` holds a finite-volume scalar between two limits, in the unit of
 the scalar; `None` on one side means no limit there:
@@ -343,7 +344,17 @@ The flow and the diffusion then take no value out of the limits, on regular and 
 where the scalar is smooth it is as accurate as without limits, also at a maximum that touches one. The scalar is
 moved and never cut off: values that start outside, or that a wall, an inlet, a source or a background gradient puts
 there, stay until the flow mixes them. So choose limits that hold for the initial values, the walls and the inlets,
-and none for a scalar that a source must take out of them. How it works:
+and none for a scalar that a source or a wall with a given flux must take out of them. For example salt fingers
+between two layers at a diffusivity ratio of 0.01 (Rayleigh number $10^7$ of the width, Prandtl number 7, density ratio
+1.2, 128 × 256 cells, 40 free-fall times, double precision), where the exact salinity stays between 0 and 1:
+
+| `add_scalar(...)` of the salt | smallest value | largest value |
+| --- | --- | --- |
+| `scheme="weno5"` | −0.092 | 1.104 |
+| `scheme="weno5", bounds=(0, 1)` | $-4\cdot10^{-19}$ | $1 + 4\cdot10^{-15}$ |
+| `scheme="fv"` | 0 | $1 + 4\cdot10^{-14}$ |
+
+How it works:
 [algorithms/weno_scalar.md](algorithms/weno_scalar.md#bounds-for-the-other-schemes).
 
 `lf.FiniteVolume` chooses others, for example
@@ -379,11 +390,76 @@ The lattice scalar leaves $[0, 1]$ by 0.21. `"weno5"` keeps the edge best; `"fv"
 but the edge, about four cells wide here, gets wider. A comparison of all schemes with a harder
 shape, a slotted disc: [algorithms/weno_scalar.md](algorithms/weno_scalar.md#which-scheme).
 
-When not to use it:
+**Which scheme for which diffusivity.** Two numbers decide: the cell Peclet number
+$|\mathbf u|\Delta x / D$ of the fastest flow, and how many cells the thinnest front or the shortest wave has.
 
-- where the grid resolves the scalar it is not more accurate than the
-  lattice scheme (salt fingers at the resolution the temperature needs gave
-  the same result);
+| Take | when | what the runs below gave |
+| --- | --- | --- |
+| `"lattice"`, the default | the cell Peclet number stays below about 20 and fronts are at least 5 cells wide | error 0.3 to 1.3 %, undershoot up to 0.0005 of the jump; costs least |
+| `"weno5"` | the cell Peclet number is larger: salt beside heat, dye | the smallest error at every diffusivity, 0.03 to 1.4 %; a wave of 13 cells or more loses less than 1 % per wavelength travelled |
+| `"weno5"` with `bounds=(lower, upper)` | the same, and a value outside the limits does harm, such as a negative concentration | the errors and losses of `"weno5"` to every printed digit, and no value outside beyond round-off |
+| `"fv"` | bounds without giving limits, and accuracy matters less | no value outside; errors as large as those of `"lattice"`; the same loss of a wave only from about 50 cells on |
+
+[`which_scheme.py`](scalar_porous/which_scheme.py) carries the same blob twice around the box with
+six diffusivities and compares it with the exact solution, which stays between 0 and 1. The error is the root mean
+square of the difference over that of the exact solution; `lowest` is the smallest value, and `bounds` is `"weno5"` with
+`bounds=(0, 1)`:
+
+```bash
+python docs/scalar_porous/which_scheme.py        # about 45 s on 8 CPU threads
+```
+
+```text
+cell Peclet        D | lattice: error  lowest |   weno5: error  lowest |  bounds: error  lowest |      fv: error  lowest
+        1.9    3e-02 |         0.31 % +0.0000 |         0.03 % +0.0000 |         0.03 % +0.0000 |         0.22 % +0.0000
+        5.6    1e-02 |         0.45 % +0.0000 |         0.03 % +0.0000 |         0.03 % +0.0000 |         0.83 % +0.0000
+       18.6    3e-03 |         1.33 % -0.0005 |         0.04 % +0.0000 |         0.04 % +0.0000 |         2.26 % +0.0000
+       55.9    1e-03 |         3.80 % -0.0497 |         0.16 % -0.0000 |         0.16 % -0.0000 |         5.22 % +0.0000
+      186.3    3e-04 |         8.17 % -0.1525 |         0.71 % -0.0000 |         0.71 % -0.0000 |         9.01 % +0.0000
+      559.0    1e-04 |        11.28 % -0.2078 |         1.39 % -0.0000 |         1.39 % -0.0000 |        11.31 % +0.0000
+```
+
+The limiter of `"fv"` cuts the crest of every wave that the flow carries through the grid, also of a smooth one. The
+table gives the part of its amplitude that a sine wave loses for each wavelength travelled in a uniform stream (mean of
+the first five), and the error of a growth rate that follows from it: salt fingers (Ra = $10^5$, Pr = 7, Le = 100, density ratio 2) that grow
+in uniform gradients while a stream carries them slowly sideways, against linear theory.
+
+| Cells per wave | Loss, `"lattice"` | `"weno5"` | `"fv"` | Growth rate, `"lattice"` | `"weno5"` | `"fv"` |
+| --- | --- | --- | --- | --- | --- | --- |
+| 13 | 0.1 % | 0.6 % | 30 % | −2.1 % | +0.2 % | −96 % |
+| 26 | 0.05 % | 0.04 % | 6.3 % | −0.3 % | +0.6 % | −15 % |
+| 51 | 0.02 % | 0.00 % | 0.7 % | +0.2 % | +0.4 % | −1.1 % |
+| 102 | 0.01 % | 0.00 % | 0.08 % | +0.3 % | +0.4 % | +0.2 % |
+
+With `bounds=(-1, 1)`, which the crests of the sine touch, `"weno5"` loses the same as without.
+
+At Le = 2230 `"fv"` gives −94 % with 13 cells, and the other numbers change by at most 0.2 % of the rate. The 0.2 to
+0.4 % that remain with 102 cells belong to the flow and the heat on their lattices; they grow with the square of
+the lattice velocity, 0.025 here (0.05 for the losses). Without the stream nothing is carried across the grid, and
+`"fv"` and `"weno5"` agree to 0.006 % ([algorithms/weno_scalar.md](algorithms/weno_scalar.md#validation)).
+
+In two flows with salt that diffuses 100 times more slowly than heat:
+
+| | Reference | `"weno5"` | `"fv"` | `"lattice"` |
+| --- | --- | --- | --- | --- |
+| [Unbounded salt fingers](examples/salt_fingers_unbounded.md), Sherwood number after 40 periods, 64 cells across the box | 2304 (spectral code) | 1819 | 1432 | 2677 |
+| the same with a time step 3 times smaller | | 2147 | 1623 | 3257 |
+| the same, 128 cells and the first time step | | 2164 | 2072 | 2424 |
+| the same, 128 cells and the smaller time step | | 2261 | 2161 | not run |
+| [Double-diffusive wake](examples/double_diffusive_wake.md), 64 cells across the cylinder: drag coefficient | none | 1.074 | 1.071 | |
+| the same: rms lift coefficient | none | 0.172 | 0.169 | |
+| the same: largest $\lvert S' \rvert$ after 16 $D/U$ | none | 0.21 | 0.19 | 14 |
+
+At the first time step most of the difference that `"weno5"` leaves comes from the force term of the flow, not from the
+salt ([methods §5.1](methods.md#51-steady-flow-and-the-time-step-forcingfirst_order)).
+`"fv"` stays further away from the spectral code on both grids, because it flattens the thin maxima and minima of
+the salinity. The forces on the cylinder hardly feel the scheme; the fluctuations of the salinity are 0.6 % weaker
+with `"fv"` in the near wake and 4 to 6 % weaker 14 to 30 diameters behind the cylinder. The lattice scalar cannot
+carry this salt: with 16 cells across the cylinder its run ends with values that are not finite.
+
+When not to use a finite-volume scheme:
+
+- where the grid resolves the scalar (first row of the table) the lattice scheme is accurate enough and costs less;
 - it needs `diffusivity <= 1/(4 dim)`, on a refined grid
   `1/(4 dim 2^L)` with the finest level $L$;
 - `run()` raises for immersed (IBM) bodies, porous zones, the adjoint and the exact tangent steps of
@@ -407,6 +483,78 @@ it carries the value of the last cell. On a refined grid
 (`Simulation(refine=...)`, `RefinedSolver`) the call is the same. A constant
 stays constant to round-off everywhere, also beside a body and across the level
 edges. `total_scalar` returns the sum of $\rho C$, which the scheme keeps.
+
+### 2.9 Eddy diffusivity: scalars with the Smagorinsky model
+
+In a large-eddy simulation the grid does not resolve the smallest eddies. The Smagorinsky model
+(`smagorinsky=`, [collision guide §5](collision-guide.md#5-smagorinsky-les)) replaces their stress by an eddy viscosity
+$\nu_t = (C_s\Delta)^2|\bar S|$ on top of $\nu$. The same eddies mix a scalar, and the usual model for that is an eddy
+diffusivity $\nu_t/Pr_t$:
+
+$$
+\partial_t C + \nabla\cdot(C\mathbf{u}) = \nabla\cdot\left[\left(D + \frac{\nu_t}{Pr_t}\right)\nabla C\right].
+$$
+
+$Pr_t$ is the turbulent Prandtl number of a temperature; for salt or a dye it is called the turbulent Schmidt
+number. It is an argument of `add_scalar`, one number for each scalar:
+
+```python
+sim = lf.Simulation((2.0, 1.0), ref_length=1.0, cells=128, ref_velocity=1.0, viscosity=1e-5,
+                    periodic=(True, False), smagorinsky=0.16)
+sim.add_scalar(1e-5, name="T", turbulent_prandtl=1.0)     # diffuses with 1e-5 + nu_t / 1.0
+```
+
+Without the argument a scalar diffuses with $D$ alone, also when the flow has an eddy viscosity.
+
+**Which value?** It is a part of your model, and LattiFlow does not choose one. For comparison: the Smagorinsky model of
+[Oceananigans](https://clima.github.io/OceananigansDocumentation/stable/models/turbulence_closures) takes 1 by default.
+In the atmosphere it depends on the stratification and on the filter width (Li 2016). Here it is a constant.
+
+**How it is computed.**
+
+- A lattice scalar has the relaxation time $\tau_s = \tfrac12 + (D + \nu_t/Pr_t)/c_s^2$ in each cell and step, with the
+  $\nu_t$ that the flow has there in the same step.
+- A finite-volume scalar (§2.8) takes the mean of $\nu_t$ over its window of flow steps, and at a face the mean of the two
+  cells.
+- On a refined grid the filter width $\Delta$ is the cell of each level, as for the flow. With the same shear
+  $\nu_t$ is then four times smaller on the next finer level. The flux of the scalar is the same on both sides of a level edge.
+
+**Checks** (`python/tests/test_eddy_diffusivity.py`), each with an exact solution:
+
+1. Uniform shear between moving walls. $|\bar S|$ and so $\nu_t$ are constant, and a wave of the scalar across the
+   shear decays with $D + \nu_t/Pr_t$. Relative error of this diffusivity ($\nu_t/Pr_t = 4D$, double precision):
+
+   | | 16 cells | 32 | 64 | order |
+   |---|---|---|---|---|
+   | `"lattice"`, 2D | $4.1\cdot10^{-3}$ | $9.0\cdot10^{-4}$ | $2.1\cdot10^{-4}$ | 2.00 |
+   | `"fv"` and `"weno5"`, 2D | $-4.2\cdot10^{-3}$ | $-9.1\cdot10^{-4}$ | $-2.1\cdot10^{-4}$ | 2.00 |
+   | `"lattice"`, 3D | $1.5\cdot10^{-2}$ | $3.8\cdot10^{-3}$ | $9.6\cdot10^{-4}$ | 2.00 |
+   | `"fv"` and `"weno5"`, 3D | $-1.3\cdot10^{-2}$ | $-3.2\cdot10^{-3}$ | $-8.0\cdot10^{-4}$ | 2.00 |
+
+   On a grid where every cell is one of level 1, and with the filter width of that level, the order is the same.
+2. $D = \nu$ and $Pr_t = 1$. In a parallel flow $u_x(y, z, t)$ the scalar and $u_x$ obey the same equation, so a scalar
+   that starts as $u_x$ stays $u_x$, however $\nu_t$ changes in space and time. For a sine wave that decays, with
+   $\nu_t$ up to $6\nu$, the lattice scalar in 2D does this to round-off ($3\cdot10^{-13}$ with 64 cells); the root mean square difference of the
+   others falls with order 1.9 to 2.0.
+3. A steady flux between two walls, which hold the scalar at two values, or of which one gives the flux and the other
+   exchanges with its surroundings. Largest error of the profile, relative to the difference between the walls: below $10^{-6}$ on a
+   regular grid; through two levels $10^{-5}$ (lattice) and $5\cdot10^{-3}$ (finite volumes, an
+   [error of first order](algorithms/weno_scalar.md#refined-grids) at the level edge).
+4. Patches of 0 and 1 in decaying vortices, with $\nu_t/Pr_t$ up to 0.4 in lattice units: `"fv"`, and `"weno5"` with `bounds=(0, 1)`,
+   stay between 0 and 1 to round-off on both grids, a constant stays constant, and the total changes only by the flux through the walls.
+
+A turbulent flow with the finite-volume scalar is in the example [Langmuir turbulence](examples/langmuir_turbulence.md).
+There is no comparison yet with a measured or directly simulated turbulent flux of a scalar.
+
+**Limits.**
+
+- $\nu_t = 0$ where the fluid is at rest or turns like a solid body. $D$ alone must be enough there: with sharp fronts and a
+  small $D$ take `"fv"` or `"weno5"` (§2.8), not a small $Pr_t$.
+- Near walls the model has too much viscosity, and so too much diffusivity
+  ([collision guide §5.4](collision-guide.md#54-limits)).
+- The stratification does not enter $\nu_t$, so a stable layer is mixed too strongly where there is shear.
+- `nusselt()` raises for such a scalar, because its formulas need a constant diffusivity, and `thermal_dissipation()` counts
+  $D|\nabla C|^2$ only. The adjoint and MPI do not take the argument.
 
 ---
 
@@ -1332,19 +1480,23 @@ were not checked at all.
     Viggen, E. M. (2017). *The Lattice Boltzmann Method: Principles and
     Practice.* Springer. doi:10.1007/978-3-319-44649-3 — Chapman–Enskog
     analysis and advection–diffusion LBM (ch. 8, from memory, unverified).
-12. Nithiarasu, P., Seetharamu, K. N. & Sundararajan, T. (1997). Natural
+12. Li, D. (2016). Revisiting the subgrid-scale Prandtl number for large-eddy
+    simulation. *J. Fluid Mech.* doi:10.1017/jfm.2016.472 — content, from the
+    abstract: the number depends on the stability of the stratification and on
+    the filter scale.
+13. Nithiarasu, P., Seetharamu, K. N. & Sundararajan, T. (1997). Natural
     convective heat transfer in a fluid saturated variable porosity medium.
     *Int. J. Heat Mass Transfer* **40**, 3955–3967.
     doi:10.1016/S0017-9310(97)00008-2 — the generalized equation (P2).
-13. Reid, W. H. & Harris, D. L. (1958). Some further results on the Bénard
+14. Reid, W. H. & Harris, D. L. (1958). Some further results on the Bénard
     problem. *Phys. Fluids* **1**, 102–110. doi:10.1063/1.1705871
-14. Shan, X. (1997). Simulation of Rayleigh–Bénard convection using a
+15. Shan, X. (1997). Simulation of Rayleigh–Bénard convection using a
     lattice Boltzmann method. *Phys. Rev. E* **55**, 2780–2788.
     doi:10.1103/PhysRevE.55.2780 — an early LBM onset test of the kind in §4.4.
-15. Spaid, M. A. A. & Phelan, F. R. (1997). Lattice Boltzmann methods for
+16. Spaid, M. A. A. & Phelan, F. R. (1997). Lattice Boltzmann methods for
     modeling microscale flow in fibrous porous media. *Phys. Fluids* **9**,
     2468–2474. doi:10.1063/1.869392
-16. Walsh, S. D. C., Burwinkle, H. & Saar, M. O. (2009). A new
+17. Walsh, S. D. C., Burwinkle, H. & Saar, M. O. (2009). A new
     partial-bounceback lattice-Boltzmann method for fluid flow through
     heterogeneous media. *Comput. Geosci.* **35**, 1186–1193.
     doi:10.1016/j.cageo.2008.05.004

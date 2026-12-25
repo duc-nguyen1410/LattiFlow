@@ -1,7 +1,7 @@
 """Wake of a cylinder in a double-diffusive background, on a refined grid.
 
     python examples/double_diffusive_wake.py [--device gpu|cpu] [--richardson 0.1]
-                                             [--density-ratio 2] [--tau 1] [--scheme lattice|weno5]
+                                             [--density-ratio 2] [--tau 1] [--scheme lattice|weno5|fv]
                                              [--cells 8] [--levels 1] [--time 60] [--gif PATH]
 
 A stream of speed U passes a cylinder of diameter D in water that is cold and
@@ -62,7 +62,7 @@ p.add_argument("--precision", default="double")
 p.add_argument("--reynolds", type=float, default=100.0, help="U D / nu")
 p.add_argument("--prandtl", type=float, default=7.0, help="nu / kappa_T")
 p.add_argument("--tau", type=float, default=1.0, help="kappa_S / kappa_T")
-p.add_argument("--scheme", choices=("lattice", "weno5"),
+p.add_argument("--scheme", choices=("lattice", "weno5", "fv"),
                help="how the salt is carried; default: weno5 if tau < 0.1, else lattice")
 p.add_argument("--richardson", type=float, default=0.1, help="stratification, see above")
 p.add_argument("--density-ratio", type=float, default=2.0, help="R_rho > 1, see above")

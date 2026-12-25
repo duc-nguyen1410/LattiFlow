@@ -142,17 +142,22 @@ flux ratio lies between the values of the two. The growth rate is below both
 values of the theory, on the coarse grid of the test as on the default grid.
 A sum of waves that grow at different rates grows, in its root mean square,
 at a weighted mean of these rates, so a rate below the fastest is to be
-expected from such a start. But the repository has no run of this script that
-starts from one pair of fingers only: it does not show how much of the 8 % is
-the mixture at the start, how much the window of the fit and how much the
-grid.
+expected from such a start.
 
-The repository has one closer comparison for salt fingers in uniform
-gradients, at another Lewis number: the page on
-[finite-volume scalars](../algorithms/weno_scalar.md) states that at
-$Le = 100$, with the salt computed by `scheme="weno5"` and 64 cells per unit
-length, the growth rate is 0.01 % below linear theory. That page does not name
-the script of this run.
+The grid makes little of the 8 %. Runs of the same equations that start from
+one wave only, with the grids and the time steps of the two rows above, give
+
+| Start | 32 cells per $H$ | 64 cells per $H$ (the default) |
+|---|---|---|
+| four pairs | −2.6 % | −0.66 % |
+| three pairs | −0.25 % | −0.07 % |
+
+against the growth rate of linear theory for that number of pairs. The rest of
+the 8 % is the mixture at the start and the window of the fit.
+
+Salt that diffuses 100 and 2230 times more slowly than heat, on uniform and
+refined grids and with three time steps, is compared with linear theory on the page of the
+[finite-volume scalars](../algorithms/weno_scalar.md#validation).
 
 ## Run time
 

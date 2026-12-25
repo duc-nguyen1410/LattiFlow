@@ -154,7 +154,7 @@ its name, meaning, unit and default.
 | `set_velocity(vector)`, `set_velocity(array)` | work; the array has shape `(dim, *sim.shape)` (the cells of the coarsest level), and a fine cell takes the value of the coarse cell that holds it. `set_velocity(function)` is evaluated on every level |
 | `add_geometry(shape, scale, offset, method)` | works, every method; the body must lie inside one level (see above) |
 | `add_geometry(..., velocity=, angular_velocity=, spring=)`, `set_body_motion`, `body_position`, `body_history` | work; the level around the body must cover its whole path, otherwise the run stops and names the place. One row of `body_history` per time step of the coarsest level |
-| `add_scalar(diffusivity, initial, expansion, reference, buoyancy)` | works, also with the finite-volume schemes `"fv"` and `"weno5"` and with `bounds` ([limits](../scalar-porous-guide.md#28-sharp-scalars-the-finite-volume-schemes)) |
+| `add_scalar(diffusivity, initial, expansion, reference, buoyancy)` | works, also with the finite-volume schemes `"fv"` and `"weno5"`, with `bounds` ([limits](../scalar-porous-guide.md#28-sharp-scalars-the-finite-volume-schemes)) and with `turbulent_prandtl` ([eddy diffusivity](../scalar-porous-guide.md#29-eddy-diffusivity-scalars-with-the-smagorinsky-model)) |
 | `set_drag`, `set_rotation` | work |
 | `add_scalar(..., background_gradient=, source=)`, `set_scalar_source`, `set_sponge` | work; arrays have shape `sim.shape` (the cells of the coarsest level), and finer cells interpolate them; functions are evaluated on every level |
 | `set_scalar(number)`, `set_scalar(array)`, `set_scalar(function)` | work; a function is evaluated on every level; the array has shape `sim.shape` (the cells of the coarsest level), and a fine cell takes the value of the coarse cell that holds it |
@@ -602,7 +602,9 @@ every level for τ ≥ 0.6; below, Λ is at most s(0.1 + 20 s) with s = τ − �
 level, because a larger odd relaxation time makes a shear flow through an
 interface unstable ([level coupling](../algorithms/level_coupling.md)). With LES each level uses its own cell as filter
 width and the interface rescaling uses the local total τ (Touil, Ricot &
-Lévêque 2014). Checked: identical to the regular solver without refinement;
+Lévêque 2014); the shear stress of the model then jumps at a level edge
+([known issue 38](../known-issues.md#1-wrong-results-hangs-silent-errors)), so keep the edges away from strong
+mean shear. Checked: identical to the regular solver without refinement;
 forced Poiseuille flow through a refined band has an error of 8–11·10⁻⁵ of
 u_max with TRT at τ = 0.8, 1.5 and 2.5, where BGK's grows from 2.4·10⁻⁴ to
 1.0·10⁻² (wall slip ∝ τ²); the start-up channel with a refined band differs

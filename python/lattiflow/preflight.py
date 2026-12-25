@@ -129,8 +129,8 @@ def check(sim, steps: int | None = None, show: bool = False) -> Report:
       0.417 in 2D, 0.3125 in 3D): a warning, more than 5 %. ``tau_s`` below
       0.55 (D below 0.0167 in 2D, 0.0125 in 3D): a note; below 0.51 (D below
       0.0033 in 2D, 0.0025 in 3D): a warning: sharp fronts overshoot and
-      grid-scale noise hardly decays; ``scheme="fv"`` in ``add_scalar`` is a
-      way out. A :class:`RefinedSolver` is checked
+      grid-scale noise hardly decays; ``scheme="weno5"`` or ``"fv"`` in
+      ``add_scalar`` is a way out. A :class:`RefinedSolver` is checked
       with the smallest ``tau_s`` (level 0) and the largest (finest level).
     - ``force``: with buoyancy or a force per cell, and tau above 1: the false
       stress that ``forcing="guo"`` leaves in a steady or slowly changing flow,
@@ -236,8 +236,9 @@ def check(sim, steps: int | None = None, show: bool = False) -> Report:
                 f"(relaxation time tau_s = {ts:.4g}, below {lim}): sharp fronts over- and "
                 f"undershoot and grid-scale noise "
                 + ("hardly decays" if warn else "decays slowly"),
-                "add the scalar with scheme=\"fv\" (finite volumes: it keeps the bounds of the "
-                "scalar and needs no relaxation time), or raise the lattice diffusivity, "
+                "add the scalar with scheme=\"weno5\" (finite volumes, no relaxation time; with "
+                "bounds=(lower, upper) it stays within limits) or scheme=\"fv\" (keeps the bounds by "
+                "itself, smooths small waves more), or raise the lattice diffusivity, "
                 "kappa dt / dx^2: use more cells or a higher lattice velocity; smooth a sharp "
                 "initial field")
         if ts_max > TAU_S_NOTE_LARGE:

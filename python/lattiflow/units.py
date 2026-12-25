@@ -1983,7 +1983,8 @@ class Simulation:
     def add_scalar(self, diffusivity: float, initial: float = 0.0,
                    expansion: float = 0.0, reference: float = 0.0,
                    buoyancy=None, background_gradient=None, source=None,
-                   name: str | None = None, scheme="lattice", bounds=None) -> int:
+                   name: str | None = None, scheme="lattice", bounds=None,
+                   turbulent_prandtl: float | None = None) -> int:
         """Add a scalar carried by the flow (temperature, concentration,
         dye): dC/dt + u.grad C = diffusivity lap C + source. Give it a
         ``name`` to write ``sim["T"]`` for its field. Returns its index
@@ -2042,14 +2043,17 @@ class Simulation:
             :meth:`set_boundary`, :meth:`add_noise` and :meth:`set_sponge`.
             Not ``"u"``, ``"p"`` or ``"rho"``, the fields of the flow.
         scheme : str or FiniteVolume
-            ``"lattice"`` (default): D2Q5 / D3Q7 populations. The others are
-            finite volumes, for a sharp scalar of very low diffusivity
-            that the grid does not resolve (cell Peclet number >> 1, e.g.
-            salt beside heat); not more accurate than ``"lattice"`` where the
-            grid resolves the scalar. ``"fv"``: second order with a limiter, a
-            scalar that starts in [0, 1] stays there (unless a source or a face
-            with a given flux takes it out). ``"weno5"``: fifth-order
-            WENO-Z face values, sharper, with small over- and undershoots.
+            ``"lattice"`` (default): D2Q5 / D3Q7 populations, the cheapest,
+            for a cell Peclet number ``|u| dx / D`` up to about 20. The others
+            are finite volumes, for a sharp scalar of lower diffusivity, e.g.
+            salt beside heat. ``"weno5"``: fifth-order WENO-Z face values,
+            the most accurate, with small over- and undershoots unless
+            ``bounds`` are given. ``"fv"``: second order with a limiter; a
+            scalar that starts in [0, 1] stays there (unless a source or a
+            face with a given flux takes it out), but small waves that the
+            flow carries through the grid are damped: to lose less than 1 %
+            per wavelength travelled it needs about 50 cells per wavelength,
+            ``"weno5"`` 13.
             :class:`lattiflow.FiniteVolume` chooses the face values. Regular and
             refined grids; equations and limits in
             :meth:`lattiflow.Solver.add_scalar`.
@@ -2062,6 +2066,14 @@ class Simulation:
             a given flux or a value outside at a face brings there, stay until
             the flow mixes them. With ``background_gradient`` they are limits
             for C', which its source can take outside.
+        turbulent_prandtl : float, optional
+            Turbulent Prandtl number Pr_t of a scalar in a large-eddy
+            simulation (``smagorinsky`` > 0); for salt or a dye it is the
+            turbulent Schmidt number. The scalar then diffuses with
+            ``diffusivity + nu_t / Pr_t``, where nu_t = (Cs dx)² |S| is the
+            eddy viscosity of the Smagorinsky model in the same cell. No
+            unit; 0.4 to 1 are common. None (default): the scalar keeps its
+            ``diffusivity`` alone, also with ``smagorinsky``.
 
         On a refined grid an array for ``source`` has a value per cell of
         the coarsest level (shape ``shape``).
@@ -2085,7 +2097,7 @@ class Simulation:
             expansion = self._expansion_from(buoyancy, expansion)
         i = self.solver.add_scalar(float(self.units.to_lattice(diffusivity, "viscosity")),
                                    expansion=float(expansion), reference=float(reference),
-                                   scheme=scheme, bounds=bounds)
+                                   scheme=scheme, bounds=bounds, turbulent_prandtl=turbulent_prandtl)
         self._names.append(name)
         if initial != 0.0:
             self.solver.set_scalar(float(initial), i)
