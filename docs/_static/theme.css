@@ -129,3 +129,18 @@ html[data-theme] .highlight .hll { background: var(--lf-teal-bg); }
     .bd-header .bd-header__inner, .bd-footer .bd-footer__inner { padding-inline: 16px; }
     .bd-sidebar-primary { padding-left: 1rem; }
 }
+
+/* With the version menu the bar needs 1180 px. Below that: smaller gaps, and the search as an icon. */
+@media (min-width: 960px) and (max-width: 1199.98px) {
+    .bd-header .bd-header__inner { padding-inline: 16px; }
+    .bd-header .navbar-header-items, .bd-header .navbar-header-items__end { column-gap: .4rem; padding-left: 0; }
+    .bd-header ul.navbar-nav { gap: 0; }
+    .bd-header ul.navbar-nav li .nav-link, .bd-header ul.navbar-nav .dropdown-toggle, .bd-header .version-switcher__button { font-size: 13.8px; }
+    .bd-header .search-button__default-text { display: none; }
+}
+@media (min-width: 960px) and (max-width: 1045px) {     /* pages with a side bar have one more button */
+    .bd-header ul.navbar-nav > li.nav-item > .nav-link { margin-inline: 3px; }
+    .bd-header .navbar-icon-links { display: none; }
+}
+/* The menu on a phone: the version menu, the light and dark switch and the link to GitHub fit in one row. */
+.bd-sidebar-primary .version-switcher__button { font-size: 14px; }
