@@ -286,8 +286,9 @@ All notable changes to LattiFlow are listed here. The format follows
   collision model fits which flow (collision operators), where a sponge layer acts and how its
   rate rises towards the face (source terms and sponge layers), what each of the four open
   outlets holds at the edge of the domain and what it suits (open outlets, boundary catalogue,
-  convective outflow), and the velocity sets, one time step at one cell and the order of the
-  levels in time (numerical methods, LBM fundamentals).
+  convective outflow), the files a run can write and what opens each (running a simulation,
+  ParaView output, checkpoint and restart), and the velocity sets, one time step at one cell and
+  the order of the levels in time (numerical methods, LBM fundamentals).
   `docs/pictures/draw.py` draws them.
 
 ### Fixed

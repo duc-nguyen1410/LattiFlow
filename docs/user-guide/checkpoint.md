@@ -81,6 +81,14 @@ was not interrupted. A wall-clock limit (`wall_time_limit`) ends a batch job
 in time with a last checkpoint. See
 [Running a simulation](running.md#checkpoints-and-pickup).
 
+```{image} ../pictures/output_files.png
+:alt: Four rows: the call in the script, the files it writes, and the program or call that opens them, for a VTK series, an HDF5 series, a NumPy series and checkpoints
+:width: 100%
+:target: ../_images/output_files.png
+```
+
+*The checkpoints (last row) beside the output files of a run. Click the picture to enlarge it.*
+
 Example: [examples/long_run.py](../../examples/long_run.py) runs a wake in two
 jobs and compares it with a run without a break.
 

@@ -204,6 +204,15 @@ of the check, not of the cause. `check=None` switches the check off.
   with an XDMF file for ParaView, in the units of `run.sim`
   ([below](#hdf5-output-with-an-xdmf-file)).
 
+```{image} ../pictures/output_files.png
+:alt: Four rows: the call in the script, the files it writes, and the program or call that opens them, for a VTK series, an HDF5 series, a NumPy series and checkpoints
+:width: 100%
+:target: ../_images/output_files.png
+```
+
+*The three writers and the checkpoints of [Checkpoints and pickup](#checkpoints-and-pickup): what each
+writes and what opens it. Click the picture to enlarge it.*
+
 `fields` is a list of solver methods that return an array (`"density"`,
 `"velocity"`, `"scalar"`, `"vorticity"`, ...) or a dict of functions
 `f(sim)`:

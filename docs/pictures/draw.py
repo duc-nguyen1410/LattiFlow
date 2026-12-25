@@ -843,6 +843,51 @@ def open_outlets():
     say(xs + size(t)[0] + 0.15, 0.44, "puts the chosen kind on a face of the domain, here on the face x+.", GREY, 11)
 
 
+@picture(6.00)
+def output_files():
+    """The files a run can write and what opens each (running a simulation, ParaView output, checkpoints)."""
+    band(0.15, 5.85, "Four kinds of file a run can write, and what opens each")
+    xc, xf, xr = 0.50, 5.10, 7.30
+    for x, text in ((xc, "in the script"), (xf, "on disk"), (xr, "open it with")):
+        say(x, 5.16, text, GREY, 11.5, weight="bold")
+    t = say(xc, 4.76, "a writer for", fs=11)
+    say(xc + size(t)[0] + 0.10, 4.76, "run.add_output(writer, schedule)", SLATE, 10.5, **MONO)
+    say(xc, 1.92, "checkpoints", fs=11)
+    rows = (
+        (4.25, BLUE, 'lf.VtkSeries("out/run")', ("run.pvd", "run_<step>.vti"),
+         (("ParaView: open run.pvd", INK, None),), "the whole grid, in lattice units"),
+        (3.36, GREEN, 'runner.H5Series("out/flow", fields)', ("flow.h5", "flow.xdmf"),
+         (("ParaView: open flow.xdmf", INK, None), ('runner.load_h5("out/flow")', GREEN, MONO)),
+         "in the units of the simulation; needs h5py"),
+        (2.47, AMBER, 'runner.NpzSeries("out/line", fields, index=…)', ("line_<step>.npz",),
+         (('runner.load_npz("out/line")', AMBER, MONO),), "whole fields, a plane, a line, one cell, or numbers"),
+        (1.44, RED, 'run.add_checkpointer("state", schedule)', ("state_<step>.chk",),
+         (("run.run(pickup=True)", RED, MONO), ("the script goes on from the newest file", INK, None)),
+         "the newest two files are kept"))
+    for y, colour, code, files, readers, note in rows:
+        ax.add_patch(FancyBboxPatch((xc, y - 0.24), 4.15, 0.48, fc="white", ec=colour, lw=1.5, zorder=5,
+                                    boxstyle="round,pad=0,rounding_size=0.08"))
+        say(xc + 0.14, y, code, colour, 10.5, zorder=6, **MONO)
+        arrow((xc + 4.23, y), (xf - 0.08, y), colour, lw=1.6)
+        h = 0.26 * len(files) + 0.18
+        ax.add_patch(FancyBboxPatch((xf, y - h / 2), 1.75, h, fc=tint(colour, 0.12), ec=colour, lw=1.2, zorder=5,
+                                    boxstyle="round,pad=0,rounding_size=0.08"))
+        for i, name in enumerate(files):
+            say(xf + 0.14, y + 0.13 * (len(files) - 1) - 0.26 * i, name, fs=10.5, zorder=6, **MONO)
+        arrow((xf + 1.83, y), (xr - 0.08, y), colour, lw=1.6)
+        lines = [*readers, (note, GREY, None)]
+        for i, (text, ink, font) in enumerate(lines):
+            say(xr, y + 0.13 * (len(lines) - 1) - 0.26 * i, text, ink, 10.5 if font else 11, **(font or {}))
+    t = say(xc, 0.66, "schedule", SLATE, 10.5, **MONO)
+    t2 = say(xc + size(t)[0] + 0.10, 0.66, "says when it is due, for example", GREY, 11)
+    x = xc + size(t)[0] + 0.10 + size(t2)[0] + 0.10
+    t3 = say(x, 0.66, "runner.EverySteps(500)", SLATE, 10.5, **MONO)
+    t4 = say(x + size(t3)[0] + 0.10, 0.66, "or", GREY, 11)
+    say(x + size(t3)[0] + 0.10 + size(t4)[0] + 0.10, 0.66, "runner.EveryTime(0.1)", SLATE, 10.5, **MONO)
+    say(xc, 0.40, "A single file without a runner, from a Solver: write_vtk(\"state.vti\"), save_checkpoint(\"state.chk\").",
+        GREY, 11)
+
+
 def swirl(x, y, r, colour=RED):
     """A vortex."""
     t = np.linspace(1.2, 3.3 * np.pi, 90)
