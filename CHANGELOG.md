@@ -67,7 +67,7 @@ All notable changes to LattiFlow are listed here. The format follows
   `lattiflow.check` gives a note where the option can matter. Derivation, measurements and which one to take:
   [methods §5.1](docs/methods.md#51-steady-flow-and-the-time-step-forcingfirst_order).
 - `examples/salt_fingers_unbounded.py`: unbounded salt fingers at a diffusivity ratio of 0.01, compared
-  with a relative periodic orbit of the spectral code DECS.
+  with a relative periodic orbit of the spectral code DECS. It runs with the option above (`--forcing guo`: without).
 - Levels that follow the flow, in 2D and 3D: `Simulation.follow(vorticity=0.1, max_level=2, every=None)` and
   `RefinedSolver.follow(vorticity, velocity, max_level, every)` (C++ `RefinedSolver::follow`, `rebuild`). During the
   run the grid becomes finer where the velocity changes quickly from cell to cell, for instance along the vortices

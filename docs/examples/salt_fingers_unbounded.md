@@ -48,6 +48,7 @@ $$
 | Diffusivity ratio | $\tau = 0.01$ |
 | Density ratio | $R = 40$ (fingers grow for $1 < R < 1 / \tau = 100$) |
 | Salt | `scheme="weno5"`, finite volumes (`--scheme`) |
+| Force term | `forcing="first_order"` (`--forcing`), for the reason see [below](#the-force-term) |
 | Backgrounds | `background_gradient=(0, 1)` for both scalars, which gives the terms $-v$ |
 | Initial state | the orbit of DECS, moved to the cell centres by Fourier interpolation |
 | Length of the run | 0.15 $H^2 / \kappa_T$ (`--time`), two periods |
@@ -90,15 +91,15 @@ The default run, two periods, on 128 × 160 cells:
 
 | | LattiFlow | DECS | Difference |
 |---|---|---|---|
-| Period, $H^2 / \kappa_T$ | 0.07381 | 0.07380 | below 0.02 % |
-| Mean $Nu$ | 1.2847 | 1.2864 | −0.13 % |
-| Mean $Sh$ | 2294 | 2304 | −0.4 % |
+| Period, $H^2 / \kappa_T$ | 0.07378 | 0.07380 | −0.03 % |
+| Mean $Nu$ | 1.2861 | 1.2864 | −0.02 % |
+| Mean $Sh$ | 2303 | 2304 | −0.06 % |
 
-After one period and the shift by half the box, $S'$ differs from the start by 0.8 %
+After one period and the shift by half the box, $S'$ differs from the start by 0.6 %
 (root mean square).
 
-With `--scheme fv` the same command gives a period of 0.07392 (+0.16 %), a mean $Nu$ of 1.2827
-(−0.3 %) and a mean $Sh$ of 2276 (−1.2 %).
+With `--scheme fv` the same command gives a period of 0.07390 (+0.13 %), a mean $Nu$ of 1.2841
+(−0.2 %) and a mean $Sh$ of 2285 (−0.8 %).
 
 **Longer runs drift.** Two periods show that the start is close to an orbit of the
 simulation; they do not show where the simulation settles. The mean $Sh$ of each period,
@@ -106,11 +107,11 @@ with `--time 0.6` (256 cells: `--time 0.3`), against 2304 of DECS:
 
 | Cells across | Period 1 | Period 2 | Period 4 | Period 8 |
 |---|---|---|---|---|
-| 64 | 2297 | 2264 | 2152 | 1939 |
-| 128 | 2302 | 2295 | 2266 | 2207 |
-| 256 | 2304 | 2302 | 2295 | not run |
+| 64 | 2304 | 2298 | 2284 | 2244 |
+| 128 | 2304 | 2303 | 2298 | 2286 |
+| 256 | 2304 | 2304 | 2303 | not run |
 
-In the fourth period the difference from DECS is 6.6 %, 1.7 % and 0.4 %: about four times
+In the fourth period the difference from DECS is 0.9 %, 0.2 % and 0.06 %: three to four times
 smaller with every doubling of the cells. The time step is four times smaller too, so both
 errors are in these numbers. The drift goes on until the disturbance has decayed; the
 slowest one that DECS finds decays by a factor $e$ in 0.76 $H^2 / \kappa_T$, about ten
@@ -123,32 +124,49 @@ the last 0.5 $H^2 / \kappa_T$; DECS has $Nu = 1.2864$ and $Sh = 2304$:
 
 | Salt | Cells across | Time step | Mean $Nu$ | Mean $Sh$ | Difference of $Sh$ |
 |---|---|---|---|---|---|
-| `weno5` | 64 | as in the script | 1.2268 | 1819 | −21 % |
-| `weno5` | 64 | 1/3 of it | 1.2674 | 2147 | −7 % |
-| `weno5` | 128 | as in the script | 1.2694 | 2164 | −6 % |
-| `weno5` | 128 | 1/3 of it | 1.2811 | 2261 | −1.9 % |
-| `fv` | 64 | as in the script | 1.1829 | 1432 | −38 % |
-| `fv` | 64 | 1/3 of it | 1.2069 | 1623 | −30 % |
-| `fv` | 128 | as in the script | 1.2588 | 2072 | −10 % |
-| `fv` | 128 | 1/3 of it | 1.2698 | 2161 | −6 % |
-| `lattice` | 64 | as in the script | 1.3276 | 2677 | +16 % |
-| `lattice` | 64 | 1/3 of it | 1.3989 | 3257 | +41 % |
-| `lattice` | 128 | as in the script | 1.3001 | 2424 | +5 % |
+| `weno5` | 64 | as in the script | 1.2706 | 2172 | −5.7 % |
+| `weno5` | 64 | 1/3 of it | 1.2724 | 2190 | −5.0 % |
+| `weno5` | 128 | as in the script | 1.2821 | 2268 | −1.5 % |
+| `weno5` | 128 | 1/3 of it | 1.2827 | 2273 | −1.3 % |
+| `fv` | 64 | as in the script | 1.2090 | 1639 | −29 % |
+| `fv` | 64 | 1/3 of it | 1.2100 | 1649 | −28 % |
+| `fv` | 128 | as in the script | 1.2708 | 2168 | −5.9 % |
+| `fv` | 128 | 1/3 of it | 1.2712 | 2172 | −5.7 % |
+| `lattice` | 64 | as in the script | 1.4029 | 3297 | +43 % |
+| `lattice` | 64 | 1/3 of it | 1.4086 | 3337 | +45 % |
+| `lattice` | 128 | as in the script | 1.3156 | 2548 | +11 % |
 
-With `weno5` and `fv` a finer grid and a smaller time step both bring the run closer to DECS.
-`fv` stays further away in every case: its limiter flattens the thin maxima and minima of the
-salinity (largest $\lvert S' \rvert$ with 64 cells: 4.1, against 4.7 with `weno5`), and the flux of salt falls with them. With
-the `lattice` scheme a smaller time step moves the run away, because the diffusivity of the salt
-in lattice units, 0.0007 and 0.0002, becomes too small for that scheme on this grid. In the
-first periods the `lattice` scheme looks as good as `weno5`; only the long run shows the
+`weno5` comes within 1.5 % of the salt flux of DECS on 128 cells, and what is left belongs to the grid: a smaller
+time step changes little. `fv` stays further away in every case: its limiter flattens the thin maxima and minima of the
+salinity (largest $\lvert S' \rvert$ with 64 cells: 4.2, against 5.0 with `weno5`), and the flux of salt falls with them. With
+the `lattice` scheme the flux is too large, by 43 % on 64 cells, and a smaller time step does not help, because the
+diffusivity of the salt in lattice units, 0.0007 and 0.0002, is too small for that scheme on this grid. In the
+first two periods the `lattice` scheme looks as good as `weno5`; only the long run shows the
 difference.
+
+(the-force-term)=
+**The force term.** The script sets `forcing="first_order"`. With the usual force term, `--forcing guo` (the default of
+`Simulation`), the runs with `weno5` settle further from DECS:
+
+| Cells across | Force term | Mean $Nu$ | Mean $Sh$ | Period |
+|---|---|---|---|---|
+| 64 | `guo` | 1.2268 | 1819 (−21 %) | +13 % |
+| 64 | `first_order` | 1.2706 | 2172 (−5.7 %) | +3.3 % |
+| 128 | `guo` | 1.2694 | 2164 (−6.1 %) | +3.3 % |
+| 128 | `first_order` | 1.2821 | 2268 (−1.5 %) | +0.9 % |
+
+In a flow that changes slowly under a force that differs from place to place, the usual term leaves a small false
+stress, which grows with the square of the time step
+([methods, section 5.1](../methods.md#51-steady-flow-and-the-time-step-forcingfirst_order)). It is 0.1 to 0.5 % of the friction
+here, but the flow returns to its cycle so slowly that the error adds up. With a third of the time step `guo` gives
+2147 (−6.8 %) and 2261 (−1.9 %), about what `first_order` gives with the large one.
 
 (the-four-solutions-with-lattiflow-ecs)=
 ## The four solutions with `lattiflow.ecs`
 
 The Newton-Krylov solver of [lattiflow.ecs](../ecs-guide.md) was started from each of the
-four DECS solutions, on 80 and on 160 cells per $H$, with `weno5` for the salt and the
-viscosity 1/2 in lattice units. The time step is then four times smaller on the finer grid.
+four DECS solutions, on 80 and on 160 cells per $H$, with `weno5` for the salt, the
+force term `guo` and the viscosity 1/2 in lattice units. The time step is then four times smaller on the finer grid.
 
 ![The four solutions of DECS and LattiFlow](../salt_fingers_solutions.png)
 
@@ -170,7 +188,7 @@ The percentages are differences from DECS. "Extrapolated" uses both grids and as
 error that falls four times when the cells are halved; the errors in the table fall 3.5 to
 4.2 times. For PO3 only the period is compared, because DECS stores $Nu$ and $Sh$ at one
 instant of the orbit and not their means. The means of RPO2 are those that the long
-simulations above settle to: 1819 and 2164 for $Sh$.
+simulations with `--forcing guo` settle to: 1819 and 2164 for $Sh$.
 
 The leading growth rates, on 160 cells:
 
@@ -208,8 +226,7 @@ term; the [ECS guide, section 2.7](../ecs-guide.md#27-the-scheme-of-a-finite-vol
 
 | Code | Hardware | Grid | Time simulated | Wall time |
 |---|---|---|---|---|
-| LattiFlow, default command | NVIDIA RTX 2000 Ada, shared with other jobs | 128 × 160 | 0.15 $H^2 / \kappa_T$, 53760 steps | 29 s |
-| The same | 8 CPU threads, machine shared with other jobs | 128 × 160 | the same | 1218 s |
+| LattiFlow, default command | NVIDIA RTX 2000 Ada | 128 × 160 | 0.15 $H^2 / \kappa_T$, 53760 steps | 5 s |
 
 No run time of DECS for this simulation is stored, so there is no comparison.
 
@@ -230,6 +247,7 @@ python examples/salt_fingers_unbounded.py --device gpu --gif salt_fingers_unboun
 | `--cells` | `128` | cells across the box, a multiple of 8 |
 | `--time` | `0.15` | length of the run in $H^2 / \kappa_T$ |
 | `--scheme` | `weno5` | how the salt is carried: `weno5`, `fv` or `lattice` |
+| `--forcing` | `first_order` | force term of the flow: `first_order` or `guo` |
 | `--start PATH` | the stored orbit | `.npz` file with `u`, `v`, `T`, `S` on a periodic grid and the reference values `period`, `Nu`, `Sh` |
 | `--csv PATH` | off | also save $t$, $Nu$, $Sh$ |
 | `--gif PATH` | off | also save an animation of $S'$ |
@@ -237,8 +255,8 @@ python examples/salt_fingers_unbounded.py --device gpu --gif salt_fingers_unboun
 The last lines of the default command:
 
 ```text
-53760 steps: 41 MLUPS in the solver, 28.8 s total
-period 0.07381 (DECS 0.07380), distance to the start 0.008; mean Nu = 1.2847 (DECS 1.2864), mean Sh = 2294 (DECS 2304)
+53760 steps: 220 MLUPS in the solver, 5.2 s total
+period 0.07378 (DECS 0.07380), distance to the start 0.006; mean Nu = 1.2861 (DECS 1.2864), mean Sh = 2303 (DECS 2304)
 saved salt_fingers_unbounded.png
 ```
 
