@@ -67,9 +67,9 @@ In the coarser blocks φ is 0 or 1 by definition, so nothing drifts there. The
 price: what flows through the edge of the finest level is not balanced by itself.
 `keep_light()` adds up the light fluid, $\sum (1-\varphi)$ over the finest level
 plus the light blocks, every 8 level-0 steps (`kKeepLight`), and gives the difference
-to the start back at the interface, in proportion to $\varphi(1-\varphi)$. The
-amount of each fluid is then constant to round-off (test
-`test_the_volume_of_each_fluid_stays`).
+to the start back at the interface, in proportion to $\varphi(1-\varphi)$. After
+each of these steps the amount of each fluid is that of the start to round-off (test
+`test_the_volume_of_each_fluid_stays`); BETWEEN
 
 GIVENBACK
 
@@ -118,7 +118,7 @@ cells.
 ([methods, section 18](../methods.md#18-two-phase-flow-conservative-phase-field)).
 On a refined grid it solves this system on the **uniform grid of the finest level**,
 as without refinement, and gives each cell of a coarser level the mean over
-its area. The bubble without gravity and the layers under gravity start as
+its area. The pressure is zero on average at the interface, as on the uniform grid. The bubble without gravity and the layers under gravity start as
 quietly as on the uniform grid (test
 `test_the_start_is_as_quiet_as_on_the_uniform_grid`). STARTCOST
 
@@ -126,9 +126,9 @@ quietly as on the uniform grid (test
 
 | Situation | When |
 |---|---|
-| φ is not 0 or 1 (to 0.01) in a coarser block | at `set_phase()` |
+| φ is not 0 or 1 (to 0.01) in a coarser block (blocks behind a wall do not count) | at `set_phase()` |
 | the interface reaches the edge of the finest level (fixed boxes) | looked at every 32 level-0 steps |
-| 3D, scalars, bodies, LES, HRR, sponge, drag, rotation, time averages, checkpoints | at the call or at the start of the run; the message names the input |
+| 3D, `forcing="first_order"`, scalars, bodies, LES, HRR, sponge, drag, rotation, time averages, checkpoints | at the call or at the start of the run; the message names the input |
 
 ## What it costs
 
@@ -138,6 +138,8 @@ COST
 
 - `solver._c.follow_report()` gives the number of looks and of changes, the seconds
   in each part, and `light`: the light fluid that was given back so far, in cells of level 0.
+- A level can have no blocks at all, for instance level 0 in a small box. It can get
+  some later, and lose them again (test `test_a_level_gets_its_first_blocks_and_loses_them`).
 - One level first: `refine=[((0, 0), shape, 1)]` puts the whole domain on level 1 and
   must give the regular solver to round-off.
 - A sound wave at the start means that the pressure does not balance: in lattice units

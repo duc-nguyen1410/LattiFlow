@@ -363,6 +363,21 @@ def test_a_level_gets_its_first_blocks_and_loses_them(device):
     assert v.mean() == pytest.approx(-2.0, rel=0.05) and error < 2e-3
 
 
+@pytest.mark.parametrize("device", DEVICES)
+def test_a_box_may_end_at_the_walls(device):
+    """An upright layer of light fluid between two walls rises. The fixed box ends at the walls, so the
+    solid cells behind them lie in coarser blocks, and the interface touches those."""
+    uniform, refined = simulations((4.0, 1.0), 2, lambda x, y: np.abs(x - 2.0) - 0.5, (0.0, -0.5),
+                                   periodic=(True, False), boxes=[((1.0, 0.0), (3.0, 1.0), 2)], device=device)
+    for sim in (uniform, refined):
+        sim.run(time=0.4)
+    u = on_blocks_of(refined, uniform.velocity())
+    error = np.abs(u - refined.velocity()).max() / np.abs(u).max()
+    print("walls: largest speed", np.abs(u).max(), "error", error, "blocks", len(refined.blocks))
+    assert set(np.unique(refined.level_map())) == {1, 2}
+    assert np.abs(u).max() > 0.05 and error < 0.02
+
+
 BUBBLE = dict(size=(1.0, 2.0), ref_length=0.5, cells=16, ref_velocity=0.7, viscosity=0.01, density=100.0,
               lattice_velocity=0.02, periodic=(True, False), collision="trt", device="cpu", precision="double")
 

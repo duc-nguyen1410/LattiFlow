@@ -608,11 +608,15 @@ void RefinedKokkosSolver<S, Exec, Real, B>::set_phase(const ScalarFn& phi, const
       const auto host = Kokkos::create_mirror_view(fluid[L]);
       for (int b = 0; b < l.nblocks; ++b) {
         double lo = 1.0, hi = 0.0;
+        bool solid = true;  // no fluid cell inside: a block behind a wall, whatever its halo holds
         for (int c = 0; c < Shape::cells; ++c) {  // with the halo: the neighbours hold the same fluid
           if (is_boundary(ids(c, b))) continue;
           lo = std::min(lo, f[L][std::size_t(b) * Shape::cells + c]);
           hi = std::max(hi, f[L][std::size_t(b) * Shape::cells + c]);
+          const int x = c % (B + 2), y = c / (B + 2);
+          solid = solid && (std::min(x, y) < 1 || std::max(x, y) > B);
         }
+        if (solid) lo = hi = 0.0;
         host(b) = lo + hi > 1.0;
         of[L].push_back(host(b));
         if (L < M && std::max(hi - host(b), host(b) - lo) > kPhaseEdge) {

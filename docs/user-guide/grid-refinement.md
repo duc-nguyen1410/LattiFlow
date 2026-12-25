@@ -321,7 +321,8 @@ twice the cell updates.
   does not matter.
 - **Without `follow()`** the boxes of `refine=` must hold the interface during the whole run.
   The run stops with an error when it reaches the edge of the finest level.
-- **The amount of each fluid** is constant to round-off.
+- **The amount of each fluid** stays that of the start: every 8 steps of level 0 it is
+  corrected to round-off. GUIDEBETWEEN
 
 FOLLOWNUMBERS
 
