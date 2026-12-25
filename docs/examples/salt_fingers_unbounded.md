@@ -130,6 +130,7 @@ the last 0.5 $H^2 / \kappa_T$; DECS has $Nu = 1.2864$ and $Sh = 2304$:
 | `fv` | 64 | as in the script | 1.1829 | 1432 | −38 % |
 | `fv` | 64 | 1/3 of it | 1.2069 | 1623 | −30 % |
 | `fv` | 128 | as in the script | 1.2588 | 2072 | −10 % |
+| `fv` | 128 | 1/3 of it | 1.2698 | 2161 | −6 % |
 | `lattice` | 64 | as in the script | 1.3276 | 2677 | +16 % |
 | `lattice` | 64 | 1/3 of it | 1.3989 | 3257 | +41 % |
 | `lattice` | 128 | as in the script | 1.3001 | 2424 | +5 % |
