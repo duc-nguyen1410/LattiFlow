@@ -216,20 +216,19 @@ struct CollisionModel {
   Collision kind = Collision::BGK;
   Real lambda = Real(3.0 / 16.0);  // TRT magic parameter
   Real cs2 = 0;                    // Smagorinsky Cs^2, 0 = off
-  bool first_order = false;        // ForceTerm::FirstOrder
+  Real second = 1;  // factor of the second-order part of F_i: 0 with ForceTerm::FirstOrder
 
   template <class S, bool Force, class Store>
   KOKKOS_FORCEINLINE_FUNCTION void collide(const Real* f, Real omega, Real rho, Real ux, Real uy,
                                            Real uz, Real fx, Real fy, Real fz, Real inv_eps,
                                            const Store& store) const {
     Real eq[S::Q], F[S::Q];
-    // ForceTerm::FirstOrder: F_i at u = 0, that is without its second moment u F + F u
-    const Real vx = first_order ? Real(0) : ux, vy = first_order ? Real(0) : uy,
-               vz = first_order ? Real(0) : uz;
+    // a factor, not a branch: GCC then vectorises the kernels as without the option (same bits)
+    const Real part = second * inv_eps;
     LATTIFLOW_UNROLL
     for (int i = 0; i < S::Q; ++i) {
       eq[i] = feq<S>(i, rho, ux, uy, uz, inv_eps);
-      F[i] = Force ? guo_force<S>(i, vx, vy, vz, fx, fy, fz, inv_eps) : Real(0);
+      F[i] = Force ? guo_force<S>(i, ux, uy, uz, fx, fy, fz, part) : Real(0);
     }
     const Real wp = cs2 > 0 ? smagorinsky_omega<S>(f, eq, F, omega, rho, cs2) : omega;
     relax<S>(f, eq, F, wp, store);

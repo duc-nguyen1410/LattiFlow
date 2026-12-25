@@ -2436,7 +2436,8 @@ class KokkosSolver final : public Solver {
       advance(steps, CollisionModel<Real>{cfg_.collision,
                                           Real(phase_on_ ? cfg_.trt_lambda
                                                          : bounded_lambda(cfg_.trt_lambda, cfg_.tau)),
-                                          Real(cfg_.smagorinsky * cfg_.smagorinsky), first_order()});
+                                          Real(cfg_.smagorinsky * cfg_.smagorinsky),
+                                          Real(first_order() ? 0 : 1)});
   }
 
   // The time steps with one collision model: the kernels for the terms in use.

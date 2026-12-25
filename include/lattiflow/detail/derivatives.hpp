@@ -617,12 +617,11 @@ void strain_rate_moments(const FView& f, const FlagView& flags, const TableView&
           velocity(rho, jx, jy, jz, fx, fy, fz, ux, uy, uz);
         }
         Real eq[S::Q], F[S::Q];
-        const Real vx = first_order ? Real(0) : ux, vy = first_order ? Real(0) : uy,
-                   vz = first_order ? Real(0) : uz;  // as in the collision (CollisionModel)
+        const Real part = Real(first_order ? 0 : 1) * inv_eps;  // as in CollisionModel
         double P[3][3] = {};
         for (int i = 0; i < S::Q; ++i) {
           eq[i] = feq<S>(i, rho, ux, uy, uz, inv_eps);
-          F[i] = guo_force<S>(i, vx, vy, vz, fx, fy, fz, inv_eps);
+          F[i] = guo_force<S>(i, ux, uy, uz, fx, fy, fz, part);
           const double d = double(fi[i]) - double(eq[i]) + 0.5 * double(F[i]);
           const double c[3] = {double(S::cx(i)), double(S::cy(i)), double(S::cz(i))};
           for (int a = 0; a < D; ++a)
