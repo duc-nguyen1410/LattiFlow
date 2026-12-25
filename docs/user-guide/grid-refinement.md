@@ -152,13 +152,14 @@ its name, meaning, unit and default.
 
 | `Simulation` | On a refined grid |
 |---|---|
-| constructor: `x`, `y`, `z` or `size`, `ref_length`, `cells`, `ref_velocity`, `viscosity`, `density`, `lattice_velocity`, `periodic`, `device`, `precision`, `lattice`, `collision`, `trt_lambda`, `smagorinsky`, `hrr_sigma` | as on a uniform grid; `cells` is for the coarsest level. |
+| constructor: `x`, `y`, `z` or `size`, `ref_length`, `cells`, `ref_velocity`, `viscosity`, `density`, `lattice_velocity`, `periodic`, `device`, `precision`, `lattice`, `collision`, `trt_lambda`, `smagorinsky`, `hrr_sigma`, `forcing` | as on a uniform grid; `cells` is for the coarsest level. |
 | `set_boundary` (every kind, with the scalar rules) | works, except `stress=`; choose the kind of each face before the first step: later a change that would mark boundary cells anew is an error |
 | `set_body_force`, `set_gravity` | work, also as a function of time. Set a steady force before the initial state (`set_velocity`): after it, the force starts half a level-0 step late |
 | `set_body_force_field` | works: a function of position, or of position and time, is evaluated on every level, an array has shape `(dim, *sim.shape)` (the cells of the coarsest level) and finer cells interpolate it. Not with immersed bodies |
 | `set_velocity(vector)`, `set_velocity(array)` | work; the array has shape `(dim, *sim.shape)` (the cells of the coarsest level), and a fine cell takes the value of the coarse cell that holds it. `set_velocity(function)` is evaluated on every level |
 | `add_geometry(shape, scale, offset, method)` | works, every method; the body must lie inside one level (see above) |
 | `add_geometry(..., velocity=, angular_velocity=, spring=)`, `set_body_motion`, `body_position`, `body_history` | work; the level around the body must cover its whole path, otherwise the run stops and names the place. One row of `body_history` per time step of the coarsest level |
+| `add_geometry(shape, porosity=, permeability=, forchheimer=)` | works; the zone must lie inside one level |
 | `add_scalar(diffusivity, initial, expansion, reference, buoyancy)` | works, also with the finite-volume schemes `"fv"` and `"weno5"`, with `bounds` ([limits](../scalar-porous-guide.md#28-sharp-scalars-the-finite-volume-schemes)) and with `turbulent_prandtl` ([eddy diffusivity](../scalar-porous-guide.md#29-eddy-diffusivity-scalars-with-the-smagorinsky-model)) |
 | `set_drag`, `set_rotation` | work |
 | `add_scalar(..., background_gradient=, source=)`, `set_scalar_source`, `set_sponge` | work; arrays have shape `sim.shape` (the cells of the coarsest level), and finer cells interpolate them; functions are evaluated on every level |
@@ -309,12 +310,12 @@ interface and move with it. This is a bubble that rises, case 1 of the
 import numpy as np
 import lattiflow as lf
 
-sim = lf.Simulation(size=(1.0, 2.0), ref_length=0.5, cells=16, ref_velocity=0.7,   # 16 cells per diameter
+sim = lf.Simulation(size=(1.0, 2.0), ref_length=0.5, cells=16, ref_velocity=0.7,
                     viscosity=0.01, lattice_velocity=0.02, periodic=(True, False), collision="trt",
                     refine=[])                          # a refined grid without fixed boxes
 sim.add_phase_field(density=(100, 1000), surface_tension=24.5)
 sim.set_gravity((0, -0.98))
-sim.follow(max_level=2)                                 # 4 * 16 = 64 cells per diameter at the interface
+sim.follow(max_level=2)                                 # interface: 4 * 16 cells per diameter
 sim.set_phase(distance=lambda x, y: np.hypot(x - 0.5, y - 0.5) - 0.25)
 print(sim)
 for _ in range(3):

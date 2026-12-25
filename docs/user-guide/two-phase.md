@@ -58,7 +58,7 @@ sim = lf.Simulation(size=(0.02, 0.04), ref_length=5e-3, cells=12, ref_velocity=0
                     viscosity=1e-5, periodic=(True, False), collision="trt", refine=[])
 sim.add_phase_field(density=(900, 1000), viscosity=(5e-5, 1e-5), surface_tension=0.03)
 sim.set_gravity((0, -9.81))
-sim.follow(max_level=2)                                 # 4 * 12 = 48 cells per diameter at the interface
+sim.follow(max_level=2)                                 # interface: 4 * 12 cells per diameter
 sim.set_phase(distance=lambda x, y: np.hypot(x - 0.01, y - 0.01) - 2.5e-3)
 ```
 
