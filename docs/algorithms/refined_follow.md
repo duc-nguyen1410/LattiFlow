@@ -135,8 +135,8 @@ on the CPU and the new values on the device. `solver._c.follow_report()` gives
 the seconds of each part: `find` (looking), `leaves` and `tables` (which blocks,
 their neighbours, on the CPU), `arrays` (memory) and `transfer` (new values).
 `docs/user-guide/cylinder_follow.py` prints their share of the run time: 7 to 12 %
-on an NVIDIA A30 for its grids of 70 000 to 180 000 cells, 4 to 5 % for the sphere
-of `sphere_follow.py` with 6 to 8 million. On grids with few blocks the share is
+on an NVIDIA A30 for its grids of 70 000 to 180 000 cells, about 5 % for the sphere
+of `sphere_follow.py` with 6 to 11 million. On grids with few blocks the share is
 larger: the steps are short, and the tables still take about a millisecond. A
 larger `every` makes it smaller.
 

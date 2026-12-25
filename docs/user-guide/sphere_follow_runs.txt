@@ -2,7 +2,7 @@ Sphere at Re = 100 on fixed grids and with levels that follow the flow, in 3D: t
 follow the flow" in the grid refinement guide. One line per run of sphere_follow.py GRID --device gpu (double precision, D3Q19,
 30 D/U, 6000 steps of level 0, NVIDIA A30). LattiFlow 0.4.0.dev0, 2026-12-25.
 cells: mean over the run; updates: cell updates of all levels; Cd: mean over the last 6.65 D/U, one period of the sound between
-inlet and outlet; solver_s: seconds in the solver; for follow() also the number of looks at the flow and of changes of the blocks,
+inlet and outlet; solver_s: seconds in the solver, of one run; for follow() also the number of looks at the flow and of changes of the blocks,
 and the time that both took (part of solver_s).
 
 boxes  time 30 cells   2572288 updates 2.3430e+10 Cd 1.11792 solver_s   30.50 gpu

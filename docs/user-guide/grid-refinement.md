@@ -258,29 +258,28 @@ second, the refined one 0.5 to 1.9 · 10⁹, fewer on a smaller grid. Looking at
 flow and changing the blocks takes 7 to 12 % of the time here.
 
 **In 3D.** A sphere at Re = 100 in a box of 16 × 8 × 8 diameters, with 12 cells per
-diameter on level 0 and 48 on level 2, for 30 D/U on the same GPU
-([script](sphere_follow.py), [runs](sphere_follow_runs.txt)):
+diameter on level 0 and 48 on level 2, for 30 D/U ([script](sphere_follow.py),
+[runs](sphere_follow_runs.txt)):
 
-| Grid | Cells | Cell updates | Time | Drag coefficient |
-|---|---|---|---|---|
-| level 2 in the whole near wake | 10 485 760 | 1.92 · 10¹¹ | 184 s | 1.1172 |
-| level 1 in the near wake, level 2 around the sphere | 2 572 288 | 2.34 · 10¹⁰ | 31 s | 1.1179 |
-| `follow(vorticity=0.05)` | 7 733 248 | 1.29 · 10¹¹ | 139 s | 1.1176 |
-| `follow(vorticity=0.1)` | 5 603 874 | 8.46 · 10¹⁰ | 96 s | 1.1176 |
+| Grid | Cells | Cell updates | Drag coefficient |
+|---|---|---|---|
+| level 2 in the whole near wake | 10 485 760 | 1.92 · 10¹¹ | 1.1172 |
+| level 1 in the near wake, level 2 around the sphere | 2 572 288 | 2.34 · 10¹⁰ | 1.1179 |
+| `follow(vorticity=0.05)` | 7 733 248 | 1.29 · 10¹¹ | 1.1176 |
+| `follow(vorticity=0.1)` | 5 603 874 | 8.46 · 10¹⁰ | 1.1176 |
 
 The drag is the same to 0.1 %. This flow is steady, and its drag needs the
 smallest cells at the surface only, so the boxes are the cheapest here. `follow()`
 also puts them into the shear layer around the wake. Looking at the flow and
-changing the blocks takes 4 to 5 % of the time.
+changing the blocks takes about 5 % of the time.
 
 **When it pays.** When the small scales move through the domain, as vortices do.
 For the force on a body in a steady flow boxes around the body are cheaper. One
 block is 16 cells of its level wide, so the domain has to be large compared with
-the regions that need small cells. Boundary layers count too:
-in the narrow channel with no-slip walls at the top of this page (`cells=10`, one
-block of level 0 is 1.6 diameters wide) `follow(vorticity=0.1, max_level=2)` refines
-along both walls and uses 136 000 to 163 000 cells, as many as the uniform grid
-(162 004). The two boxes there, 44 032 cells, are the better choice, because you
+the regions that need small cells. Boundary layers count too: in the narrow
+channel with no-slip walls at the top of this page (`cells=10`, one block of level 0
+is 1.6 diameters wide) `follow(vorticity=0.1, max_level=2)` refines along both walls
+and uses 136 000 to 163 000 cells, as many as the uniform grid (162 004). The two boxes there, 44 032 cells, are the better choice, because you
 know that the walls do not matter for the drag of the cylinder and the solver
 does not.
 
