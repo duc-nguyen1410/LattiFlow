@@ -1948,7 +1948,8 @@ class Simulation:
             the most accurate, with small over- and undershoots. ``"fv"``:
             second order with a limiter; a scalar that starts in [0, 1] stays
             there, but small waves that the flow carries through the grid are
-            damped (it needs about 50 cells per wavelength, ``"weno5"`` 13).
+            damped: to lose less than 1 % per wavelength travelled it needs
+            about 50 cells per wavelength, ``"weno5"`` 13.
             :class:`lattiflow.FiniteVolume` chooses the face values. Regular and
             refined grids; equations and limits in
             :meth:`lattiflow.Solver.add_scalar`.

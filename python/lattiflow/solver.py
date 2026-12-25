@@ -944,7 +944,8 @@ class Solver:
         ``"fv"`` (``FiniteVolume()``: MUSCL with a limiter, second order,
         SSP-RK2) keeps the bounds too: a scalar that starts in [0, 1] stays
         there; its limiter damps small waves that the flow carries through the
-        grid (it needs about 50 cells per wavelength, ``"weno5"`` 13).
+        grid (to lose less than 1 % per wavelength travelled it needs about 50
+        cells per wavelength, ``"weno5"`` 13).
         ``"weno5"`` (``FiniteVolume(advection=WENO())``: fifth-order
         WENO-Z values, SSP-RK3) is less diffusive, with small over- and
         undershoots.

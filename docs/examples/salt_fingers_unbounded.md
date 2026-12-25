@@ -97,6 +97,9 @@ The default run, two periods, on 128 × 160 cells:
 After one period and the shift by half the box, $S'$ differs from the start by 0.8 %
 (root mean square).
 
+With `--scheme fv` the same command gives a period of 0.07392 (+0.16 %), a mean $Nu$ of 1.2827
+(−0.3 %) and a mean $Sh$ of 2276 (−1.2 %).
+
 **Longer runs drift.** Two periods show that the start is close to an orbit of the
 simulation; they do not show where the simulation settles. The mean $Sh$ of each period,
 with `--time 0.6` (256 cells: `--time 0.3`), against 2304 of DECS:
@@ -114,7 +117,7 @@ slowest one that DECS finds decays by a factor $e$ in 0.76 $H^2 / \kappa_T$, abo
 periods.
 
 **Where it settles, and why `weno5`.** The run was continued to 3 $H^2 / \kappa_T$,
-40 periods, with both ways to carry the salt and two time steps (a viscosity of 1/2 in
+40 periods, with three ways to carry the salt and two time steps (a viscosity of 1/2 in
 lattice units, as in the script, and 1/6, a three times smaller step). The means are over
 the last 0.5 $H^2 / \kappa_T$; DECS has $Nu = 1.2864$ and $Sh = 2304$:
 
@@ -124,12 +127,17 @@ the last 0.5 $H^2 / \kappa_T$; DECS has $Nu = 1.2864$ and $Sh = 2304$:
 | `weno5` | 64 | 1/3 of it | 1.2674 | 2147 | −7 % |
 | `weno5` | 128 | as in the script | 1.2694 | 2164 | −6 % |
 | `weno5` | 128 | 1/3 of it | 1.2811 | 2261 | −1.9 % |
+| `fv` | 64 | as in the script | 1.1829 | 1432 | −38 % |
+| `fv` | 64 | 1/3 of it | 1.2069 | 1623 | −30 % |
+| `fv` | 128 | as in the script | 1.2588 | 2072 | −10 % |
 | `lattice` | 64 | as in the script | 1.3276 | 2677 | +16 % |
 | `lattice` | 64 | 1/3 of it | 1.3989 | 3257 | +41 % |
 | `lattice` | 128 | as in the script | 1.3001 | 2424 | +5 % |
 
-With `weno5` a finer grid and a smaller time step both bring the run closer to DECS. With
-the `lattice` scheme a smaller time step moves it away, because the diffusivity of the salt
+With `weno5` and `fv` a finer grid and a smaller time step both bring the run closer to DECS.
+`fv` stays further away in every case: its limiter flattens the thin maxima and minima of the
+salinity (largest $\lvert S' \rvert$ with 64 cells: 4.1, against 4.7 with `weno5`), and the flux of salt falls with them. With
+the `lattice` scheme a smaller time step moves the run away, because the diffusivity of the salt
 in lattice units, 0.0007 and 0.0002, becomes too small for that scheme on this grid. In the
 first periods the `lattice` scheme looks as good as `weno5`; only the long run shows the
 difference.
@@ -216,7 +224,7 @@ python examples/salt_fingers_unbounded.py --device gpu --gif salt_fingers_unboun
 | `--device` | `auto` | `cpu`, `gpu` or `auto` |
 | `--cells` | `128` | cells across the box, a multiple of 8 |
 | `--time` | `0.15` | length of the run in $H^2 / \kappa_T$ |
-| `--scheme` | `weno5` | how the salt is carried: `weno5` or `lattice` |
+| `--scheme` | `weno5` | how the salt is carried: `weno5`, `fv` or `lattice` |
 | `--start PATH` | the stored orbit | `.npz` file with `u`, `v`, `T`, `S` on a periodic grid and the reference values `period`, `Nu`, `Sh` |
 | `--csv PATH` | off | also save $t$, $Nu$, $Sh$ |
 | `--gif PATH` | off | also save an animation of $S'$ |

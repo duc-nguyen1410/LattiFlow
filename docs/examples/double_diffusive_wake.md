@@ -84,7 +84,7 @@ the vertical velocity. `add_scalar` adds it when it is given
 | Diffusivities | $\kappa_T = \nu / Pr$, $\kappa_S = \tau\, \kappa_T$ |
 | Background gradients | $G_T = 0.1$, $G_S = 0.2$: `background_gradient=(0, -G_T)` and `(0, -G_S)` |
 | Buoyancy | `buoyancy=(0, 1)` for $T'$ and `(0, -1)` for $S'$: the term $(T' - S')\, \mathbf e_y$ |
-| Scheme of the salt | `"lattice"`, or `"weno5"` when $\tau < 0.1$ (`--scheme` sets it by hand) |
+| Scheme of the salt | `"lattice"`, or `"weno5"` when $\tau < 0.1$; `--scheme` sets it by hand and also takes `"fv"` |
 | `ref_length`, `ref_velocity`, density | 1, 1, 1: the diameter $D$, the stream $U$ and the density |
 | Length of the run | 60 $D / U$ (`--time`): 9600 time steps of the coarsest level |
 
@@ -135,14 +135,16 @@ for sharp scalars at a high cell Péclet number
 ([algorithm](../algorithms/weno_scalar.md),
 [feature status](../feature-status.md)). The script chooses it for the
 salt when $\tau < 0.1$; the heat stays on the lattice scheme. Nothing else
-changes.
+changes. `--scheme fv` takes the other finite-volume scheme, which keeps the
+bounds of a scalar and smooths its fronts more
+([which one to choose](../scalar-porous-guide.md#28-sharp-scalars-the-finite-volume-schemes)).
 
 ## Reference
 
 The repository holds no reference value for this flow: no published drag, lift
 or Strouhal number for a cylinder in a double-diffusive background is quoted
-in its files. What can be compared is one case at two resolutions, and the
-two cases with each other.
+in its files. What can be compared is one case at two resolutions, the
+two cases with each other, and the refined with a uniform grid.
 
 ## Result
 
@@ -154,8 +156,10 @@ A30.
 |---|---|---|---|---|---|---|
 | Default: $\tau = 1$, scheme `lattice`, `--time 60` | 16 | $t$ = 30 to 60 | 1.117 | 0.150 | 0.1502 | own run |
 | `--tau 0.01`, scheme `weno5`, `--time 60` | 16 | $t$ = 30 to 60 | 1.125 | 0.164 | 0.1504 | own run |
+| `--tau 0.01 --scheme fv`, `--time 60` | 16 | $t$ = 30 to 60 | 1.121 | 0.162 | 0.1502 | own run |
 | `--levels 3 --time 250`, scheme `lattice` (the animation) | 64 | $t$ = 125 to 250 | 1.063 | 0.157 | 0.1456 | own run |
 | `--tau 0.01 --levels 3 --time 400`, scheme `weno5` | 64 | $t$ = 200 to 400 | 1.074 | 0.172 | 0.1461 | own run |
+| `--tau 0.01 --levels 3 --time 400 --scheme fv` | 64 | $t$ = 200 to 400 | 1.071 | 0.169 | 0.1462 | own run |
 | `--tau 0.01 --scheme lattice`, `--time 60` | 16 | | not finite | | | own run |
 | Short run of the test, `--time 10` | 16 | $t$ = 5 to 10 | 1.380 | 0.026 | none yet | own run |
 
@@ -174,6 +178,60 @@ A30.
 The refined grid of the default has 235 776 cells in 921 blocks of 16 × 16;
 a uniform grid with the cell size of the box would have 666 624. With three
 boxes it has 430 848 cells in 1683 blocks against 10 665 984.
+
+### Refined against uniform grid, `weno5` against `fv`
+
+The case $\tau = 0.01$ over $t$ = 200 to 400, with boxes and on a uniform
+grid with the cell size of the second box. The uniform run is the same case
+without `refine=`; the script has no option for it.
+
+| Salt | Grid | Cells across the cylinder | Drag coefficient | rms lift coefficient | Strouhal number |
+|---|---|---|---|---|---|
+| `weno5` | uniform | 32 | 1.0725 | 0.1683 | 0.1459 |
+| `weno5` | `--levels 2` | 32 | 1.0724 | 0.1685 | 0.1459 |
+| `weno5` | `--levels 3` | 64 | 1.0743 | 0.1723 | 0.1461 |
+| `fv` | uniform | 32 | 1.0700 | 0.1667 | 0.1460 |
+| `fv` | `--levels 2` | 32 | 1.0698 | 0.1669 | 0.1460 |
+| `fv` | `--levels 3` | 64 | 1.0714 | 0.1693 | 0.1462 |
+
+- With two boxes the forces are those of the uniform grid: to 0.02 % in the
+  drag, 0.11 % in the rms lift and 0.01 % in the Strouhal number, with
+  314 112 cells instead of 2 457 600.
+- From 32 to 64 cells across the cylinder the drag and the Strouhal number
+  change by 0.2 %, the rms lift by 2.2 % (`weno5`) and 1.5 % (`fv`).
+- `fv` against `weno5`: drag −0.2 to −0.3 %, rms lift −1 to −2 %, Strouhal
+  number +0.05 % at most. The rms of $S'$ over $\lvert y \rvert < 3$ is 0.6 % lower for
+  $1 < x < 8$, about 1.5 % for $8 < x < 14$ and 4 to 6 % for $14 < x < 30$, where
+  the refined grids have cells of $D / 16$.
+- No grid here resolves the salt: at a strain rate of $U / D$ a filament of
+  salt becomes $\sqrt{\kappa_S D / U} = 0.004\, D$ thin, and the finest cells are
+  $0.016\, D$ wide. The scheme sets the width of the filaments; the forces hardly
+  depend on it.
+
+### No false salt at the faces between the levels
+
+![Fluctuation of the salinity with the refinement boxes, and its second differences for two schemes](../double_diffusive_wake_faces.png)
+
+*Top: $S'$ minus its time mean at $t = 400$, scheme `fv`, three boxes (dashed). Middle: the
+second difference of $S'$ from cell to cell at the same moment (sum over the two
+directions). A line of false salt along a box would show here; only the wake
+does. Bottom: the same for the scheme `lattice` at $t = 16$, in a run whose $S'$ then
+reaches 14 instead of 0.2.*
+
+As a number: the second difference of $S'$ across a face, on cells of the
+coarser level on both sides, over that 2 to 5 cells away from the face (rms along
+the face and over the moments of the run). A ratio of 1 means that the face
+cannot be seen.
+
+| Salt | Faces ahead of the cylinder | Faces at the sides | Faces behind it, where the wake leaves a box |
+|---|---|---|---|
+| `weno5`, $t$ = 200 to 400 | 0.96 to 1.00 | 0.66 to 0.97 | 1.05 and 1.08 |
+| `fv`, $t$ = 200 to 400 | 0.96 to 1.00 | 0.68 to 1.15 | 1.10 and 1.14 |
+| `lattice`, $t = 9$ | 14 to 31 | 0.8 to 1.4 | the wake is not there yet |
+
+In the time mean of $S'$, in which the vortices cancel, the two faces behind the cylinder can
+be seen: 2 to 3 (`weno5`) and 3 to 8 times (`fv`) the second difference inside a
+level. It is at most $1.1 \cdot 10^{-4}\, U^2 / D$, 0.2 % of the rms of $S'$ there.
 
 ## Run time
 
@@ -219,7 +277,7 @@ python examples/double_diffusive_wake.py --levels 3 --time 250 --device gpu --gi
 | `--reynolds` | `100` | Reynolds number $U D / \nu$ |
 | `--prandtl` | `7` | Prandtl number $\nu / \kappa_T$ |
 | `--tau` | `1` | diffusivity ratio $\kappa_S / \kappa_T$ |
-| `--scheme` | by $\tau$ | how the salt is carried: `lattice` or `weno5`; without the option `weno5` if $\tau < 0.1$, else `lattice` |
+| `--scheme` | by $\tau$ | how the salt is carried: `lattice`, `weno5` or `fv`; without the option `weno5` if $\tau < 0.1$, else `lattice` |
 | `--richardson` | `0.1` | Richardson number |
 | `--density-ratio` | `2` | density ratio $R_\rho > 1$ |
 | `--cells` | `8` | cells across the diameter on the coarsest level |
