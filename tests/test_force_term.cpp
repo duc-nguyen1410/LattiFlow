@@ -261,8 +261,8 @@ int main(int argc, char** argv) {
   refused("First-order force term with the HRR collision", [&] {
     lattiflow::make_solver(config(Lattice::D2Q9, cpu, 8, 8, 1, 0.8, Collision::HRR, first));
   });
-  refused("First-order force term with the refined solver", [&] {
-    lattiflow::make_refined_solver(config(Lattice::D2Q9, cpu, 16, 16, 1, 0.8, Collision::TRT, first));
+  refused("First-order force term with the HRR collision, refined solver", [&] {
+    lattiflow::make_refined_solver(config(Lattice::D2Q9, cpu, 16, 16, 1, 0.8, Collision::HRR, first));
   });
   refused("First-order force term with MPI (Config::mpi_comm)", [&] {
     int comm = 0;  // never read: the option is refused first

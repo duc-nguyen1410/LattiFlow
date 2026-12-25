@@ -97,9 +97,8 @@ enum class Equilibrium { Standard, Corrected };
 //   FirstOrder: the same without that part. Right in steady and slowly changing flow, such
 //               as convection and salt fingers: there the part leaves a false stress that
 //               grows with the square of the time step. Use it with TRT or MRT: BGK has an
-//               error of its own that is larger. Regular Solver on one device; HRR,
-//               make_refined_solver(), add_phase_field(), the adjoint and tangent
-//               functions and MPI refuse it.
+//               error of its own that is larger. HRR, add_phase_field(), the adjoint and
+//               tangent functions and MPI refuse it.
 enum class ForceTerm { Guo, FirstOrder };
 
 struct Config {
