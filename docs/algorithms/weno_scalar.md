@@ -115,10 +115,13 @@ docs/scalar_porous/compare_schemes.py`, about a minute on the CPU).
 | `"fv-upwind3"`, `bounds=(0, 1)` | 0.60 | 0.37 | no |
 | `"fv-centered2"`, `bounds=(0, 1)` | 0.76 | 0.51 | no |
 
-`"fv"` is the simple choice where a value outside the bounds does harm (a concentration below 0, a density that
-turns unstable), `"weno5"` where the sharpest fronts matter, and with `bounds` it does both
-([below](#bounds-for-the-other-schemes)). The others are there for comparisons with
-other codes: `"fv-centered2"` without `bounds` needs a grid that resolves the scalar.
+`"weno5"` is the choice for salt beside heat and for dye. Where a value outside the bounds does harm (a concentration
+below 0, a density that turns unstable), give it limits with `bounds` ([below](#bounds-for-the-other-schemes)). `"fv"`
+keeps the bounds by itself, but its limiter also cuts the crests of small waves that the flow carries through the grid,
+and so slows the growth of a disturbance (salt fingers in a stream, under [Validation](#validation)). Numbers for six
+diffusivities, with the lattice scalar: [guide §2.8](../scalar-porous-guide.md#28-sharp-scalars-the-finite-volume-schemes).
+The others are there for comparisons with other codes: `"fv-centered2"` without `bounds` needs a grid that resolves the
+scalar.
 
 ## Walls, bodies, inlets and outlets
 
@@ -584,9 +587,41 @@ same cases, on the regular grid and on refined ones. Largest values measured, do
   free scalar out of $[0, 1]$ there, by about its error, and the limiter takes that back;
 - where no share is below 1, `bounds` change no bit.
 
-Salt fingers in uniform gradients at Le = 100 (64 cells per unit length, temperature on
-the lattice): the growth rate is 0.01 % below linear theory on the regular grid and
-0.06 % below with a refined band.
+**Growth of salt fingers** in uniform gradients of temperature and salt (Ra = $10^5$, density ratio 2, no walls,
+temperature on the lattice, BGK), started from the fastest mode, five pairs of fingers in a box of $2H \times 2H$.
+Error of the growth rate against the root of the cubic of linear theory, for three viscosities in lattice units,
+that is for three time steps:
+
+| Pr | Le | Cells per $H$ | $\nu$ = 1/2 | $\nu$ = 1/6 | $\nu$ = 1/18 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 100 | 32 | −9.4 % | −1.1 % | −0.22 % |
+| | | 64 | −0.74 % | −0.07 % | −0.02 % |
+| | | 128 | −0.02 % | −0.002 % | −0.002 % |
+| 1 | 2230 | 32 | −9.3 % | −1.2 % | −0.30 % |
+| | | 64 | −0.72 % | −0.09 % | −0.04 % |
+| | | 128 | −0.01 % | −0.007 % | −0.007 % |
+| 7 | 100 | 32 | +16.6 % | +2.2 % | +0.30 % |
+| | | 64 | +4.6 % | +0.55 % | +0.09 % |
+| | | 128 | +1.2 % | +0.14 % | +0.02 % |
+| 7 | 2230 | 32 | +16.1 % | +2.1 % | +0.21 % |
+| | | 64 | +4.4 % | +0.52 % | +0.06 % |
+| | | 128 | +1.1 % | +0.13 % | +0.02 % |
+
+- `"fv"` and `"weno5"` give the same numbers to 0.006 % of the rate: fingers that do not change with height carry nothing along the
+  gradient, so the values at the faces do not enter. The salt diffusivity, $\nu$ / (Pr Le), was between $3.6\cdot10^{-6}$ and
+  $5\cdot10^{-3}$ in lattice units.
+- The time step makes most of the error, and it comes from the flow on its lattice: at $\nu$ = 1/2 and 64 cells per $H$ (26 per
+  pair) the viscosity acts 4.4 % too weakly at this wavelength. At Pr = 1 the diffusivity of the heat does the same and the two
+  errors cancel in the growth rate; at Pr = 7 it is 7 times smaller and has no such error, and they do not. The growth rate
+  worked out from the update rules of the scheme agrees with every run in the table to 0.0001 % of the rate.
+- On a refined grid, with a refined band across the fingers or a refined column along them and twice the cell size in the
+  other half of the box, the error is that of the uniform grid of the fine cells to 0.1 % of the rate at 64 cells per $H$ and to 0.04 %
+  at 128 (Pr 1 and 7, Le 100 and 2230).
+- In a stream across the fingers the values at the faces do enter. `"weno5"` stays within 0.6 % with 13 cells per pair and more, and
+  `"fv"` needs 51 for 1.1 %: 26 cells give −15 % and 13 give −96 % (lattice velocity 0.025,
+  [table in the guide](../scalar-porous-guide.md#28-sharp-scalars-the-finite-volume-schemes)). The limiter makes this loss: with the same
+  scheme without it (`"fv-upwind3"`) the errors are −1.1 % and −12.7 %, with the stricter limiter (`"fv-minmod"`) −33 % and −133 %: there
+  the fingers decay.
 
 ## What to check when it goes wrong
 

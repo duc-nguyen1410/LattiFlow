@@ -953,12 +953,15 @@ class Solver:
         that the lattice links carry through a face and ``C_f`` the value at the
         face from the upwind side. A constant stays constant to round-off and
         sum(rho C) is kept. Use them for sharp scalars of very low diffusivity
-        that the grid does not resolve (cell Peclet number >> 1, e.g. salt
-        beside heat): the lattice scalar oscillates there. Where the grid
-        resolves the scalar they are not more accurate than ``"lattice"``.
+        that the grid does not resolve (cell Peclet number |u| / D above about
+        20, e.g. salt beside heat): the lattice scalar oscillates there. Below
+        that ``"lattice"`` is accurate enough and costs less.
         ``"fv"`` (``FiniteVolume()``: MUSCL with a limiter, second order,
         SSP-RK2) keeps the bounds too: a scalar that starts in [0, 1] stays
-        there. ``"weno5"`` (``FiniteVolume(advection=WENO())``: fifth-order
+        there; its limiter damps small waves that the flow carries through the
+        grid (to lose less than 1 % per wavelength travelled it needs about 50
+        cells per wavelength, ``"weno5"`` 13).
+        ``"weno5"`` (``FiniteVolume(advection=WENO())``: fifth-order
         WENO-Z values, SSP-RK3) is less diffusive, with small over- and
         undershoots unless ``bounds`` are given.
 
