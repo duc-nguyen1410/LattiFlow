@@ -509,6 +509,9 @@ void RefinedKokkosSolver<S, Exec, Real, B>::add_phase_field(const PhaseField& p)
   if (D == 3)
     throw std::invalid_argument("lattiflow::RefinedSolver::add_phase_field: two fluids on a refined "
                                 "grid are not available in 3D yet; use a uniform grid");
+  if (first_order())  // as KokkosSolver::add_phase_field()
+    throw std::invalid_argument("lattiflow::add_phase_field: two-phase flow does not support the "
+                                "first-order force term (Config::forcing); use the force term guo");
   const std::pair<double, const char*> positive[] = {
       {p.rho_light, "rho_light"}, {p.rho_heavy, "rho_heavy"}, {p.nu_light, "nu_light"},
       {p.nu_heavy, "nu_heavy"},   {p.width, "width"},         {p.mobility, "mobility"}};

@@ -506,6 +506,8 @@ def test_what_does_not_work_is_named():
     s = solver([], smagorinsky=0.1)
     with pytest.raises(RuntimeError, match="Smagorinsky"):
         s.run(1)
+    with pytest.raises(ValueError, match="first-order force term.*use the force term guo"):
+        solver([], forcing="first_order")
     with pytest.raises(ValueError, match="3D"):
         lf.Solver((16, 16, 16), refine=[], device="cpu").add_phase_field(1.0, 10.0, 0.02, 0.02, 1e-3)
 

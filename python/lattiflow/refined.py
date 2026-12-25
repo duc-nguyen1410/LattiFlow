@@ -1083,6 +1083,7 @@ class RefinedSolver:
         finest level, about 16 of its cells away from the edge of that level;
         every block of a coarser level holds one fluid.
 
+        rho_light, rho_heavy: densities, the same numbers on every level;
         width: interface width W in cells of the finest level (3 - 5). The
         other parameters are in level-0 lattice units, as the viscosity on the
         whole refined grid: for the fluids of a uniform grid with the cells of
