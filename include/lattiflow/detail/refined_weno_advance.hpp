@@ -70,12 +70,13 @@ struct FvFromFine {
 };
 
 // Value beyond the wall e of a cell of value C at it, along axis ax: a ghost value of the
-// stencil (fv_cell_fluxes). D: diffusivity of the level of the cell.
+// stencil (fv_cell_fluxes). d: difference to the next cell away from the wall, D: diffusivity
+// of the level (FvWall::rise).
 template <class Entry>
-KOKKOS_FUNCTION double fv_beyond(const Entry& e, int s, int ax, double C, double D) {
+KOKKOS_FUNCTION double fv_beyond(const Entry& e, int s, int ax, double C, double d, double D) {
   const double un = ax == 0 ? e.ux : (ax == 1 ? e.uy : e.uz);
   const FvWall<double> w = fv_wall<double>(e, s, 1.0, un);
-  return w.value ? 2.0 * w.c - C : (w.slope ? C + w.into(C, D, 0.0) / D : C);
+  return w.value ? 2.0 * w.c - C : (w.slope ? C + w.rise(C, d, D) : C);
 }
 
 // Mean of the parabola through the cell and its neighbours over one half of the
@@ -94,12 +95,15 @@ struct FvFromCoarse {
   int nc;
   double D;  // diffusivity of the coarse level
 
-  KOKKOS_FUNCTION double mirror(int wall, int b, int ax, double val) const {
-    return fv_beyond(table(flags(wall, b)), s, ax, val, D);
+  // Beyond the wall on side o of cell q along axis ax, for the value val at the wall.
+  KOKKOS_FUNCTION double mirror(const FView& f, int q, int b, int c, int ax, int o, double val) const {
+    const int st = o * Shape::stride(ax);
+    const double d = is_boundary(flags(q - st, b)) ? 0.0 : double(f(q, c, b)) - double(f(q - st, c, b));
+    return fv_beyond(table(flags(q + st, b)), s, ax, val, d, D);
   }
   KOKKOS_FUNCTION double at(const FView& f, int q, int b, int c, int ax, int o) const {
     const int n = q + o * Shape::stride(ax);
-    return is_boundary(flags(n, b)) ? mirror(n, b, ax, double(f(q, c, b))) : double(f(n, c, b));
+    return is_boundary(flags(n, b)) ? mirror(f, q, b, c, ax, o, double(f(q, c, b))) : double(f(n, c, b));
   }
   KOKKOS_FUNCTION double child(const FView& f, const FvLink& l, int c) const {
     const double c0 = double(f(l.q, c, l.qb));
@@ -119,7 +123,7 @@ struct FvFromCoarse {
             else if (!is_boundary(flags(qe, l.qb)))
               d = at(f, qe, l.qb, c, a, oa);
             else
-              d = mirror(qa, l.qb, a, mirror(qe, l.qb, e, c0));
+              d = mirror(f, l.q, l.qb, c, a, oa, mirror(f, l.q, l.qb, c, e, oe, c0));
             mixed += oa * oe * d;
           }
         sum += sa * se * mixed / 64.0;
@@ -213,9 +217,11 @@ struct FvBoundCoarse {
       double lo = mid, hi = mid;
       fv_range<Dim, B>(flags, table, s, l.q, l.qb, -1, 1, at, lo, hi);
       for (int i = 0; i < 2 * Dim; ++i) {
-        const CellId id = flags(l.q + (i % 2 ? 1 : -1) * FvShape<Dim, B>::stride(i / 2), l.qb);
+        const int st = (i % 2 ? 1 : -1) * FvShape<Dim, B>::stride(i / 2);
+        const CellId id = flags(l.q + st, l.qb);
         if (!is_boundary(id) || table(id).scalar_type[s] != kScFlux) continue;
-        const double beyond = fv_beyond(table(id), s, i / 2, mid, D);
+        const double d = is_boundary(flags(l.q - st, l.qb)) ? 0.0 : mid - at(l.q - st);
+        const double beyond = fv_beyond(table(id), s, i / 2, mid, d, D);
         lo = Kokkos::fmin(lo, beyond);
         hi = Kokkos::fmax(hi, beyond);
       }

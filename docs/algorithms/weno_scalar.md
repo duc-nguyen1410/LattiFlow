@@ -142,7 +142,9 @@ hold the rules, for both solvers. $C$ is the value of the cell beside the face.
 - **Flux** (`scalar_bc="flux"`): $q$ is all that crosses the face, per area and step, at an inlet also what the
   stream carries, as for a lattice scalar. At a wall the ghost values continue the slope $-q/D$ that belongs
   to it; $n$ is the distance in cells between a ghost cell and its mirror image. A linear profile
-  is therefore exact for every scheme.
+  is therefore exact for every scheme. At a very low $D$ the layer that the flux makes is thinner than a cell and
+  $q/D$ may be a thousand times the values of the scalar. The rise per cell is therefore at most twice
+  the difference between the two cells at the wall (`FvWall::rise()`); what crosses the face stays $q$.
 - **Exchange** (`scalar_bc="robin"`): $C_w$ is the value on the face. What crosses the face also crosses the
   half cell behind it, $q = 2D\,(C_w - C) + J^+ C_w - J^- C$, with $J^+$ the mass that comes in through the face
   and $J^-$ the mass that leaves. This gives $C_w$, and

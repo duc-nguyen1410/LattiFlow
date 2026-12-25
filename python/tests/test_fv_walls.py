@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 import lattiflow as lf
+from lattiflow import ecs
 
 DEVICES = ["cpu"] + (["gpu"] if lf.gpu_available() else [])
 SCHEMES = {"weno5": "weno5", "fv": "fv", "minmod": lf.FiniteVolume(lf.MUSCL("minmod")),
@@ -164,6 +165,30 @@ def test_order_of_a_decaying_wave(scheme, rule, grid, device):
     order = np.log(np.array(errors[:-1]) / errors[1:]) / np.log(np.array(heights[1:]) / heights[:-1])
     print(f"errors {errors}, order {order}")
     assert order.min() > 1.9 and errors[-1] < 1e-3
+
+
+@every_device
+@two_schemes
+def test_channel_heated_at_both_walls(scheme, device):
+    """Developed laminar flow between two plates that both give the flux q: 2 H q / (D (T_w - T_b)) = 140 / 17, with T_w at
+    the walls and T_b the mean that the flow carries. T = G x + T', G = 2 q / (H U): the source -G u for T'."""
+    D, q, U, errors = 0.05, 1e-3, 0.02, []
+    for H in (8, 16):
+        s = lf.Solver((4, H + 2), tau=0.8, device=device, precision="double")
+        ids = np.zeros(s.shape, np.uint8)
+        ids[:, ::H + 1] = s.add_boundary("wall", scalar=q, scalar_bc="flux")
+        s.geometry = ids
+        y = np.arange(H + 2) - 0.5
+        s.set_fields(1.0, np.stack([np.tile(6 * U * y * (H - y) / H**2, (4, 1)), np.zeros(s.shape)]))
+        s.body_force = (12 * s.viscosity * U / H**2, 0.0)
+        s.add_scalar(D, scheme=scheme)
+        s.set_scalar_source(0, velocity=(-2 * q / (H * U), 0.0))
+        s.run(round(1.5 * H**2 / D))
+        T, u = s.scalar()[0, 1:-1], s.velocity()[0][0, 1:-1]
+        wall = (T[0] + T[-1]) / 2 + q / (2 * D)
+        errors.append(abs(2 * H * q / (D * (wall - (u * T).sum() / u.sum())) / (140 / 17) - 1))
+    print(f"errors {errors}")
+    assert errors[0] < 1e-3 and errors[0] / errors[1] > 3.7
 
 
 def _faces(ids, wall):
@@ -327,8 +352,30 @@ def test_order_at_an_opening(scheme, rule, end, device):
 
 
 @every_device
+@every_grid
+@pytest.mark.parametrize("scheme", list(SCHEMES))
+def test_layer_thinner_than_a_cell(scheme, grid, device):
+    """D so small that the slope q / D of the flux would be 1000 per cell, while the cells at the walls rise to about 1:
+    the values beyond the wall must not follow that slope, or the scheme and the interpolation between the
+    levels put values of 100 and more into the fluid."""
+    s = _solver(grid, (48, 32), ((16, 0), (40, 16)), tau=0.6, device=device, precision="double")
+    ids = np.zeros(s.shape, np.uint8)
+    ids[:, 0] = s.add_boundary("wall", scalar=1e-3, scalar_bc="flux")
+    ids[:, -1] = s.add_boundary("wall", velocity=(0.1, 0.0), scalar=1e-3, scalar_bc="flux")
+    ids[24:30, 8:14] = s.add_boundary("wall", scalar=1e-3, scalar_bc="flux")
+    s.geometry = ids
+    s.set_uniform(1.0, (0.08, 0.03))
+    s.add_scalar(1e-6, scheme=SCHEMES[scheme])
+    s.run(400)
+    c = np.concatenate([c for _, c in _levels(s)])
+    print(f"{c.min():.3f} to {c.max():.3f}")
+    assert c.min() > -0.5 and 0.3 < c.max() < 1.5
+
+
+@every_device
 def test_state_between_two_runs(device):
-    """The walls add nothing to the state: populations, fv_state and fv_last_window restart a run bit for bit."""
+    """The walls add nothing to the state: populations, fv_state and fv_last_window restart a run bit for bit,
+    and the flow map of lattiflow.ecs depends on its state only."""
     s = lf.Solver((24, 24), tau=0.8, device=device, precision="double")
     ids = np.zeros(s.shape, np.uint8)
     ids[:, 0] = s.add_boundary("wall", scalar=2e-3, scalar_bc="flux")
@@ -348,6 +395,11 @@ def test_state_between_two_runs(device):
         results.append((s.populations(), s.fv_state()))
         s.run(7)                                        # anything in between
     assert np.array_equal(results[0][0], results[1][0]) and np.array_equal(results[0][1], results[1][1])
+    flow = ecs.FlowMap(s)
+    x = flow.state()
+    once = flow(x, 30)
+    s.run(7)
+    assert np.array_equal(flow(x, 30), once)
 
 
 @every_device

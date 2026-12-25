@@ -26,7 +26,8 @@
 // or C_w where the flow comes in.
 // With a fixed flux q, or a Robin condition q = h (C_inf - C_w), all that crosses the face
 // is q into the fluid, as for a lattice scalar (scalar.hpp). The ghost values continue the
-// slope at the wall, C_ghost = C_mirror + n q / D, n the distance between the two cells.
+// slope at the wall, C_ghost = C_mirror + n q / D, n the distance between the two cells
+// (less where the grid does not resolve that slope: FvWall::rise).
 // Mass through the boundaries of a cell: E = rho_0 - rho_1 - div J of the faces
 // between fluid cells, whatever the rule of the boundary is. fv_divergence() gives
 // it to the faces with a normal velocity or a pressure; it carries C_w in and C out
@@ -215,6 +216,14 @@ struct FvWall {
     const Real in = J > 0 ? J : Real(0), out = in - J;
     return h * ((2 * D + in) * c - (2 * D + out) * C) / (h + 2 * D + in);
   }
+  // Rise per cell of the ghost values beyond the wall: the slope q / D. The layer that a fixed flux makes
+  // can be thinner than a cell; the rise is therefore at most twice the difference d between the cell at
+  // the wall (value C) and the next one.
+  KOKKOS_FORCEINLINE_FUNCTION Real rise(Real C, Real d, Real D) const {
+    const Real g = into(C, D, Real(0)) / D, m = 2 * d;
+    if (h != Real(0)) return g;  // 2 (C_inf - C) at most
+    return g * m > 0 ? (g > 0 ? Kokkos::fmin(g, m) : Kokkos::fmax(g, m)) : Real(0);
+  }
 };
 // dt: flow steps of the window; un: velocity of the boundary along the axis, times dt.
 template <class Real, class Entry>
@@ -256,15 +265,21 @@ KOKKOS_FORCEINLINE_FUNCTION void fv_cell_fluxes(const Faces& faces, FvAxis<Real,
                                                 Real& flo, Real& fhi) {
   Real(&v)[2 * R + 1] = x.v;
   const FvWall<Real>&wlo = x.wlo, &whi = x.whi;
+  // a: the cell at the wall, b: the next one, where the fluid is wider than one cell
+  const auto rise = [&](const FvWall<Real>& w, int a, int b) {
+    return w.slope ? w.rise(v[a], x.hi + x.lo > 2 ? v[a] - v[b] : Real(0), D) : Real(0);
+  };
+  const Real rhi = rise(whi, R + x.hi - 1, R + x.hi - 2);
   for (int k = x.hi; k <= R; ++k) {
     const Real m = v[R + 2 * x.hi - 1 - k];
     v[R + k] = whi.inlet ? whi.c : (whi.value ? 2 * whi.c - m : m);
-    if (whi.slope) v[R + k] += (2 * (k - x.hi) + 1) * whi.into(v[R + x.hi - 1], D, Real(0)) / D;
+    if (whi.slope) v[R + k] += (2 * (k - x.hi) + 1) * rhi;
   }
+  const Real rlo = rise(wlo, R - x.lo + 1, R - x.lo + 2);
   for (int k = x.lo; k <= R; ++k) {
     const Real m = v[R - (2 * x.lo - 1 - k)];
     v[R - k] = wlo.inlet ? wlo.c : (wlo.value ? 2 * wlo.c - m : m);
-    if (wlo.slope) v[R - k] += (2 * (k - x.lo) + 1) * wlo.into(v[R - x.lo + 1], D, Real(0)) / D;
+    if (wlo.slope) v[R - k] += (2 * (k - x.lo) + 1) * rlo;
   }
   const auto carried = [&](const FvWall<Real>& w, bool in) {
     return w.value ? (in ? w.c : v[R]) : (w.carries ? v[R] : Real(0));
