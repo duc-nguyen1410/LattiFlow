@@ -151,14 +151,14 @@ def measure():
 every = sim.units.steps(1.0) // 140                         # steps between two measurements
 light = (1 - sim.phase()).sum()                         # amount of light fluid at the start
 rows, shapes, movie = [measure()], [surface(sim.phase())[:2]], []
-updates = []                                            # millions of cells updated
+share = []                                              # cell updates, over those of the uniform grid
 if args.gif:
     movie.append((sim.phase().T, sim.blocks))               # the start
 
 
 def sample(run):
     rows.append(measure())
-    updates.append(sim.solver.mlups * sim.solver.run_seconds)
+    share.append(np.mean(8.0 ** (sim.level_map() - level)))  # next coarser level: 1/4 of the cells, 1/2 of the steps
     n = len(rows) - 1
     if n % 70 == 0:
         t, y_c, v_c, c, area = rows[-1]
@@ -173,11 +173,11 @@ run = runner.Runner(sim, stop_step=int(round(args.time * 140)) * every)  # print
 run.add_callback(sample, runner.EverySteps(every))
 run.run()
 steps = sim.solver.time_step
-print(f"{steps} steps: {sum(updates) / run.solver_seconds:.0f} MLUPS in the solver, "
+updates = np.mean(share) * np.prod(sim.shape) * 8**level * steps
+print(f"{steps} steps: {updates / run.solver_seconds / 1e6:.0f} MLUPS in the solver, "
       f"{run.wall_seconds:.1f} s total")
-if args.follow:                                         # a finer level: 4 times the cells, 2 steps for 1
-    part = sum(updates) * 1e6 / (np.prod(sim.shape) * 8**level * steps)
-    print(f"cell updates: {100 * part:.0f} % of the uniform grid, {run.solver_seconds:.1f} s in the "
+if args.follow:
+    print(f"cell updates: {100 * np.mean(share):.0f} % of the uniform grid, {run.solver_seconds:.1f} s in the "
           f"solver, {len(sim.blocks)} blocks at the end")
 
 t, y_c, v_c, c, area = np.array(rows).T

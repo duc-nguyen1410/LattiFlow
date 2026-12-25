@@ -33,13 +33,13 @@ others change:
 `Simulation` converts them.
 
 **TRT and MRT** limit Λ in every cell as for one fluid (`bounded_lambda()`,
-[level coupling](level_coupling.md)), on the finest level with the relaxation time of the cell
-(`PhaseCollision`). The regular solver with two fluids uses Λ as given, so the two
-differ where τ is below 0.6 (default Λ) on the finest level. Without the limit there, the odd
-relaxation time at τ = 0.52 is 10 in the fine cells and 0.8 in the coarse ones. Then 15
-of 66 random flows with viscosities of 0.002 to 0.01 (τ on level 0 from 0.502 to 0.510), all of them finite
-with the finest level everywhere, ended in NaN on the blocks. With the limit none did, and
-each fluid alone flows as in the refined solver of one fluid (test
+[level coupling](level_coupling.md)), on the finest level with the relaxation time of
+the cell (`PhaseCollision`). The regular solver with two fluids uses Λ as given, so the two
+differ where τ is below 0.6 (default Λ) on the finest level. Without the limit there, the
+odd relaxation time at τ = 0.52 is 10 in the fine cells and 0.8 in the coarse ones. Then 15
+of 45 random flows with τ from 0.502 to 0.510 on level 0, all of them finite with the finest
+level everywhere, ended in NaN on the blocks. With the limit none did, and each fluid alone
+flows as in the refined solver of one fluid (test
 `test_each_fluid_alone_flows_as_in_the_solver_of_one_fluid`).
 
 ## Across the edge of a level
@@ -82,10 +82,10 @@ each of these steps the amount of each fluid is that of the start to round-off (
 fluid (222 random flows; half of them stay below 10⁻⁹).
 
 In the rising bubble this takes 0.50 to 0.64 % of the bubble away over the whole run in case 1
-and 0.94 to 1.30 % in case 2 (64 to 256 cells): what the bubble gains on the uniform grid. Its area
-then changes by at most 0.3 %. Like the drift, the amount grows with the square of the lattice
-velocity: 0.50 %, 2.0 % and 8.2 % of the bubble in case 1 with 64 cells and `lattice_velocity` = 0.02, 0.04
-and 0.08.
+and 0.94 to 1.30 % in case 2 (64 to 256 cells), a little more than the bubble gains on the
+uniform grid. Its area then changes by at most 0.3 %. The amount grows with the square of the
+lattice velocity: 0.50 %, 2.0 % and 8.2 % of the bubble in case 1 with 64 cells and
+`lattice_velocity` = 0.02, 0.04 and 0.08.
 
 ## Blocks that follow the interface
 
@@ -149,7 +149,13 @@ at the finest level (4 CPU threads), nearly all of it for this system.
 
 ## What it costs
 
-COST
+In the rising bubble with 64, 128 and 256 cells across it and `max_level=2` the blocks need 50, 30 and
+16 % of the cell updates of the uniform grid in case 1, and 57, 34 and 18 % in case 2
+([table](../examples/rising_bubble.md#small-cells-only-around-the-interface)).
+
+They start more kernels, which counts on a GPU: 25, 53 and 109 in one step of level 0 with
+`max_level` = 2, 3 and 4. That is 6.3 to 6.8 per step of the finest level, against 3 on the uniform
+grid.
 
 ## Debugging tips
 
