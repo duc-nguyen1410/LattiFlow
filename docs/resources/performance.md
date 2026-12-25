@@ -80,6 +80,19 @@ an NVIDIA A100-PCIE-40GB and a two-socket AMD EPYC 7763 node (126 OpenMP threads
 76,800 time steps take 3.4 s from the start of Python to the end (3.33 to 3.42 s in
 three runs).
 
+**A 3D flow with a scalar** (NVIDIA A30, development version of 0.4.0 of 25 December 2026, mean of two
+runs). The [Langmuir turbulence](../examples/langmuir_turbulence.md#run-time) of the examples: 128 × 128 × 64
+cells, D3Q19, TRT with an eddy viscosity, wind stress, rotation, a body force and a buoyant scalar, 36,000
+time steps. ms per step:
+
+| `scheme` of the buoyancy | Double, waves | Double, no waves | Single, waves | Single, no waves |
+|---|---|---|---|---|
+| `"weno5"` | 1.00 | 0.99 | 0.65 | 0.59 |
+| `"fv"` | 0.94 | 0.89 | 0.64 | 0.56 |
+| `"lattice"`, diffusivity $10^{-2}$ m²/s | 0.72 | 0.70 | 0.45 | 0.44 |
+
+1 ms per step is 1,050 MLUPS. A `"lattice"` scalar is not stable at the diffusivity of the example.
+
 **With scalars** (GPU, single precision, walls, best of 3 runs). The scalars are
 updated inside the flow kernel: the advecting velocity stays in registers and
 there is one kernel launch per step instead of one per field. That gave

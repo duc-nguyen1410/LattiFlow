@@ -652,7 +652,7 @@ The upper ocean under wind, waves and weak cooling, against the ocean code
 Oceananigans on the same grid. The Stokes drift of the waves raises the largest
 vertical velocity variance 2.1 times (Oceananigans: 2.5 times), to 3.2 u*²
 (3.6), as the mean of five runs. Without waves the peak lies 4 to 7 m deeper;
-the cause is open. `Simulation`, SI units. Run time: 78 s on an
+the cause is open. `Simulation`, SI units. Run time: 37 s on an
 NVIDIA A30.
 
 ```bash

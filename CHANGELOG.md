@@ -221,17 +221,21 @@ All notable changes to LattiFlow are listed here. The format follows
   grid, runs with walls, a body, a force or an eddy viscosity are 1.2 to 3.7 times as fast as with
   0.3.2 (16 threads, median 1.8); on a refined grid, runs with a body are 1.1 to 1.8 times as fast.
   The results agree with those of 0.3.2 to round-off, no longer bit for bit.
-- TRT, and BGK with an eddy viscosity (`smagorinsky`), collide the two populations of opposite
-  directions together, with far fewer operations per cell. The results agree with those of 0.3.2 to
-  round-off, no longer bit for bit.
+- TRT, BGK with an eddy viscosity (`smagorinsky`) and, on a GPU, MRT collide the two populations of
+  opposite directions together, with far fewer operations per cell. The results agree with those of
+  0.3.2 to round-off, no longer bit for bit. On 8 cores of an AMD EPYC 7H12, TRT is 1.05 to 1.3 times
+  as fast as before in 3D and 1.3 to 1.6 times in 2D; MRT is 2 to 10 % slower there.
 - Finite-volume scalars (`"fv"`, `"weno5"`) on a uniform grid are faster on a GPU and need two values per
   cell less memory in 2D, three in 3D: a short form of their step runs in the cells away from
   boundaries, and the kernel of the flow step adds up the mass that crosses the cell faces. The
-  results agree with those of before to round-off.
-- Faster time steps on a GPU; BGK, MRT and HRR give the same results bit for bit. On an NVIDIA A30 in
-  double precision and 3D, runs with walls are 1.2 (BGK, HRR) to 1.9 (TRT, MRT) times as fast as with
-  0.3.2, runs with an eddy viscosity 1.3 to 1.5 times; in 2D, grids up to 256 x 256 cells gain up to
-  21 % ([numbers](docs/gpu/results/boundaries_a30.csv)). Runs without boundaries are as fast as before.
+  results agree with those of before to round-off. The example of
+  [Langmuir turbulence](docs/examples/langmuir_turbulence.md#run-time) takes 37 s on an NVIDIA A30 in
+  double precision and 25 s in single, instead of 78 and 46 s.
+- Faster time steps on a GPU; BGK without an eddy viscosity and HRR give the same results bit for bit.
+  On an NVIDIA A30 in double precision and 3D, runs with walls are 1.2 (BGK, HRR) to 2 (TRT, MRT) times
+  as fast as with 0.3.2, runs with an eddy viscosity 1.8 (BGK) to 2 (TRT, MRT) times; in 2D, grids up to
+  256 x 256 cells gain up to 29 % ([numbers](docs/gpu/results/boundaries_a30.csv)). A periodic box
+  without an eddy viscosity is as fast as before.
 - The name is written LattiFlow in every text. The package, the import and the C++ namespace stay
   `lattiflow`.
 - One look for every page of the documentation, in light and dark (`docs/_static/theme.css`), and a

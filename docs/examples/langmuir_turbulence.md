@@ -112,39 +112,57 @@ run. More runs are needed to separate the effect of the constant from the scatte
 
 ## Run time
 
-Four hours on 128 × 128 × 64 cells, every run on one NVIDIA A30:
+Four hours on 128 × 128 × 64 cells, every run on one NVIDIA A30. The times are those of the time loop,
+without the start of the program:
 
 | Code | Steps | With waves | Without waves |
 |---|---|---|---|
-| LattiFlow | 36000 of 0.4 s | 78 s | 74 s |
-| LattiFlow, `--precision single` | 36000 of 0.4 s | 46 s | 44 s |
-| LattiFlow, `--speed 0.2` | 14400 of 1 s | 51 s | 50 s |
-| LattiFlow, `--speed 0.2 --precision single` | 14400 of 1 s | 32 s | 32 s |
+| LattiFlow | 36000 of 0.4 s | 37 s | 37 s |
+| LattiFlow, `--precision single` | 36000 of 0.4 s | 25 s | 23 s |
+| LattiFlow, `--scheme fv` | 36000 of 0.4 s | 35 s | 33 s |
+| LattiFlow, `--speed 0.2` | 14400 of 1 s | 21 s | 20 s |
+| LattiFlow, `--speed 0.2 --precision single` | 14400 of 1 s | 14 s | 14 s |
+| LattiFlow 0.3.2 | 36000 of 0.4 s | 78 s | 74 s |
+| LattiFlow 0.3.2, `--precision single` | 36000 of 0.4 s | 46 s | 44 s |
 | Oceananigans | 2155 and 2445 | 34 s | 37 s |
 
-Oceananigans runs in double precision. In double precision LattiFlow needs about twice as long
-with the default step, and about 1.4 times as long with the larger step. In single precision with
-the larger step it is about as fast.
+The rows without a version are from the development version of 0.4.0 of 25 December 2026. Each of
+these runs was made twice, and the two times differ by at most 5 %. The rows of 0.3.2 and of
+Oceananigans are earlier runs on the same type of GPU, one run each.
+
+Oceananigans runs in double precision. In double precision and with the default scheme LattiFlow takes
+3 s longer with waves and about as long without them; with `fv`, a cheaper scheme for the
+buoyancy, both codes take about the same time. Single precision saves about a third of the time.
+
+The faster runs give the same picture: the largest $\langle w'w' \rangle / u_*^2$ is 3.11 (double),
+3.43 (single) and 3.55 (`fv`) with waves, 1.61, 1.59 and 1.47 without, inside the range of the
+five runs above. Two other random starts (`--seed`, single precision) gave 3.06 and 3.12 with
+waves, 1.31 and 1.35 without.
 
 **Why more steps.** The lattice Boltzmann method is explicit and also carries sound waves, so
 the flow may cross only a small part of a cell in one step. The script lets 0.2 m/s cross
 0.08 of a cell, which gives a step of 0.4 s. Oceananigans solves for the pressure, has no sound
 waves, and may let the flow cross a whole cell: steps of about 6 s. One LattiFlow step is
-cheaper, about 2 ms against about 15 ms, but there are 15 to 17 times as many.
+cheaper, about 1 ms against about 15 ms, but there are 15 to 17 times as many.
 
 **Where the time goes.** Time per step on the A30, double precision:
 
 | Part of the step | `weno5` buoyancy | `lattice` buoyancy |
 |---|---|---|
-| Flow (with a `lattice` scalar inside) | 1.08 ms | 1.27 ms |
-| Mass through the cell faces, for `weno5` | 0.27 ms | |
-| The same for the cells beside the top and the bottom | 0.03 ms | |
-| The `weno5` scheme itself | 0.33 ms | |
-| All | 1.8 ms | 1.3 ms |
+| Flow, with the `lattice` scalar or, for `weno5`, the mass through the cell faces inside | 0.77 ms | 0.71 ms |
+| That mass for the cells beside the top and the bottom | 0.03 ms | |
+| The `weno5` scheme itself, away from the top and the bottom | 0.10 ms | |
+| The same in the three layers of cells at the top and at the bottom | 0.07 ms | |
+| Densities and copies for the scheme | 0.06 ms | |
+| All | 1.0 ms | 0.7 ms |
 
-**The larger step.** With waves, the runs with `--speed 0.2` are as close to Oceananigans as those
-with the default step. Without waves they are further away: $\langle w'w' \rangle$ differs by
-13 and 16 % of its range, against 6 to 11 % with the default step. So the default stays at 0.08.
+The scheme works in windows of about 9 flow steps, so its parts are small per step.
+
+**The larger step.** With `--speed 0.2` a run takes about 40 % less time. With waves its profiles are as
+close to Oceananigans as those with the default step. Without waves $\langle w'w' \rangle$ differs from
+Oceananigans by 10 to 16 % of its range in four runs, against 6 to 15 % in six runs with the default
+step. These are too few runs to tell whether the larger step costs accuracy, so the default stays at
+0.08.
 
 ## Why the buoyancy uses `weno5`
 
@@ -214,7 +232,7 @@ A first look on a coarser grid is `--cells 64`.
 | `--time` | `14400` | length of the run in seconds |
 | `--average` | `1800` | length of the time mean at the end |
 | `--no-waves` | off | leave out the Stokes drift |
-| `--scheme` | `weno5` | scheme of the buoyancy, `weno5` or `lattice` |
+| `--scheme` | `weno5` | scheme of the buoyancy: `weno5`, `fv` or `lattice` |
 | `--diffusivity` | the viscosity | diffusivity of the buoyancy, m²/s |
 | `--speed` | `0.08` | lattice velocity of 0.2 m/s; sets the time step |
 | `--smagorinsky` | `0.1` | constant of the eddy viscosity |
