@@ -14,7 +14,8 @@ All notable changes to LattiFlow are listed here. The format follows
   face values with the limiter of van Albada, second order where the scalar is smooth, SSP-RK2.
   `scheme` also takes an object, `lf.FiniteVolume(advection=...)` with `lf.MUSCL(limiter="van_albada" | "minmod")`,
   `lf.WENO(order=5)`, `lf.UpwindBiased(order=3 | 1)` or `lf.Centered(order=2)`; `"fv"` is `lf.FiniteVolume()` and
-  `"weno5"` is `lf.FiniteVolume(advection=lf.WENO())`, with the same results as before. `check()` names `scheme="fv"` where it warns that the relaxation time of a lattice scalar is
+  `"weno5"` is `lf.FiniteVolume(advection=lf.WENO())`, with the same results as before. `check()` names
+  `scheme="fv"` where it warns that the relaxation time of a lattice scalar is
   close to 1/2. Guide: [scalar-porous-guide §2.8](docs/scalar-porous-guide.md#28-sharp-scalars-the-finite-volume-schemes),
   algorithm: [docs/algorithms/weno_scalar.md](docs/algorithms/weno_scalar.md).
 - `examples/salt_fingers_unbounded.py`: unbounded salt fingers at a diffusivity ratio of 0.01, compared
@@ -91,13 +92,13 @@ All notable changes to LattiFlow are listed here. The format follows
   growth rate of salt fingers 0.9 % below the exact value on 32 x 32 cells. A sponge that relaxes
   a scalar and sources that depend on time are still refused.
 - `lattiflow.ecs.FlowMap(solver)` takes finite-volume scalars (`scheme="weno5"`, `"fv"` and the other schemes of
-  `lf.FiniteVolume`) on a uniform grid, also beside lattice scalars and with steady scalar sources. The state holds two values per cell of such
-  a scalar (now and one window ago), and `FlowMap` fixes the window of the scalar when it is made
-  (`fmap.fv_window`), so a flow map depends on its state and the number of steps only. Newton,
-  `stability`, shifts and reflections, `continuation` and the period search work on it; refined
-  grids, `tangent`, `vector_jacobian` and `optimal_perturbation` raise `NotImplementedError`. New
-  on `Solver` (C++ and Python): `scalar_scheme(i)`, `fv_state(i)`, `set_fv_state(values, i)`,
-  `fv_last_window`, `fv_window` (a fixed window; 0 keeps the solver's choice) and
+  `lf.FiniteVolume`) on a uniform grid, also beside lattice scalars and with steady scalar sources. The
+  state holds two values per cell of such a scalar (now and one window ago), and `FlowMap` fixes the
+  window of the scalar when it is made (`fmap.fv_window`), so a flow map depends on its state and the
+  number of steps only. Newton, `stability`, shifts and reflections, `continuation` and the period
+  search work on it; refined grids, `tangent`, `vector_jacobian` and `optimal_perturbation` raise
+  `NotImplementedError`. New on `Solver` (C++ and Python): `scalar_scheme(i)`, `fv_state(i)`,
+  `set_fv_state(values, i)`, `fv_last_window`, `fv_window` (a fixed window; 0 keeps the solver's choice) and
   `fv_adaptive_window()`. A flow that is too fast for the fixed window of a scheme with bounds (`"fv"`,
   `"fv-minmod"`, `"fv-upwind1"`) is an error, `ecs.WindowTooLong`, that names a window which fits.
   `"weno5"` is the scheme to use here; the guide compares all of them.
