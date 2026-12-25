@@ -3309,8 +3309,9 @@ class KokkosSolver final : public Solver {
   // A finite-volume scalar (its value, the last one and that of the buoyancy), and the
   // work arrays that all of them share.
   std::size_t fv_scalar_bytes() const { return std::size_t(cells_) * 3 * sizeof(Real); }
-  std::size_t fv_work_bytes() const {
-    return std::size_t(cells_) * ((3 + S::dim) * sizeof(Real) + 2 * sizeof(double) + sizeof(CellId));
+  std::size_t fv_work_bytes() const {  // fv_marks_: on a GPU only (fv_short_form())
+    return std::size_t(cells_) * ((3 + S::dim) * sizeof(Real) + 2 * sizeof(double) +
+                                  (kOnCpu<Exec> ? 0 : sizeof(CellId)));
   }
   std::size_t scalar_bytes() const { return std::size_t(cells_) * (2 * SS::Q + 1) * sizeof(Real); }
 
