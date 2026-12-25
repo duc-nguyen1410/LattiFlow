@@ -457,6 +457,111 @@ def body_methods():
         x += 0.40 + size(t)[0] + 0.42
 
 
+@picture(4.95)
+def check_ranges():
+    """The limits of lattiflow.check() for the three numbers that decide most runs (pre-flight page)."""
+    band(0.15, 4.80, "The limits of lf.check(sim): three numbers, in lattice units (the bars are not to scale)")
+    kinds = {"warning": tint(RED, 0.34), "note": tint(AMBER, 0.34), "fine": tint(GREEN, 0.28)}
+    x0 = 4.35
+    rows = (("relaxation time τ", "of the flow, with plain BGK",
+             (("warning", 0.9), ("note", 1.1), ("fine", 2.6), ("note", 1.4), ("warning", 1.0)),
+             ("0.5", "0.51", "0.55", "1", "2", "")),
+            ("Mach number", "largest speed × √3",
+             (("fine", 3.6), ("note", 2.0), ("warning", 1.4)),
+             ("0", "0.1 (speed 0.058)", "0.3 (speed 0.173)", "")),
+            ("relaxation time of a scalar", "τₛ = ½ + D / cₛ², for each scalar",
+             (("warning", 0.9), ("note", 1.1), ("fine", 2.6), ("note", 1.4), ("warning", 1.0)),
+             ("0.5", "0.51", "0.55", "1.2", "1.75", "")))
+    for k, (name, what, zones, marks) in enumerate(rows):
+        y, x = 3.78 - 1.03 * k, x0
+        say(0.40, y + 0.12, name, fs=12.5, weight="bold")
+        say(0.40, y - 0.14, what, GREY)
+        for (kind, w), mark in zip(zones, marks):
+            ax.add_patch(Rectangle((x, y - 0.17), w, 0.34, fc=kinds[kind], ec="white", lw=1.5, zorder=3))
+            say(x + w / 2, y, kind, fs=11, ha="center", zorder=4)
+            ax.plot([x, x], [y - 0.17, y - 0.27], color=INK, lw=1.0, zorder=4)
+            say(x, y - 0.42, mark, fs=11, ha="center")
+            x += w
+        arrow((x, y), (x + 0.30, y), GREY, lw=1.0)
+    say(0.40, 0.90, "warning: the run is likely to fail or to be wrong.   note: worth knowing.   fine: no message.", fs=11)
+    say(0.40, 0.64, "With another collision model or the Smagorinsky model, a relaxation time of the flow below 0.51 is "
+        "a note.", GREY, 11)
+    say(0.40, 0.40, 'With a "pressure" outlet, a relaxation time of the flow below 0.53 is a warning.', GREY, 11)
+
+
+@picture(5.48)
+def wall_rules():
+    """What a wall sends back into the fluid: bounce-back, specular reflection and their mix (boundary catalogue)."""
+    band(0.15, 5.33, "Three walls: which population comes back from the wall, and the flow that this gives")
+    c, yw = 0.90, 3.05                                             # a fluid cell; the height of the wall
+    e = np.array((0.07, 0.0))                                      # the arrows of one link lie side by side
+    panels = (("no slip", "bounce-back", '"wall"', r"$\mathbf{u} = \mathbf{u}_w$ at the wall",
+               ("the population that left towards", "the wall comes back reversed")),
+              ("free slip", "specular reflection", '"free_slip"', r"$u_n = 0,\quad \partial u_t/\partial n = 0$",
+               ("it comes back as from a mirror, from", "the neighbour one cell along the wall")),
+              ("partial slip", "a mix of the two", '"partial_slip", slip_length=', r"$u_t = l_s\,\partial u_t/\partial n$",
+               ("the part r comes back reversed,", "the rest as from a mirror")))
+    for k, (title, how, code, law, lines) in enumerate(panels):
+        x0 = 0.60 + 3.80 * k
+        xm = x0 + 1.65
+        say(xm, 4.68, title, fs=12.5, weight="bold", ha="center")
+        say(xm, 4.43, how, GREY, ha="center")
+        for i in range(2):                                         # two fluid cells and the boundary cells below
+            ax.add_patch(Rectangle((x0 + c * i, yw - 0.40), c, 0.40, fc=tint(SLATE, 0.16), ec=tint(SLATE, 0.6), lw=0.9,
+                                   hatch="////", zorder=2))
+            ax.add_patch(Rectangle((x0 + c * i, yw), c, c, fc="white", ec=tint(SLATE, 0.6), lw=0.9, zorder=2))
+        ax.plot([x0, x0 + 2 * c], [yw, yw], color=INK, lw=2.4, zorder=5)
+        here, left, wall = np.array((x0 + 1.5 * c, yw + 0.5 * c)), np.array((x0 + 0.5 * c, yw + 0.5 * c)), np.array(
+            (x0 + c, yw))
+        ax.plot(*here, "o", color=INK, ms=5, zorder=8)
+        if k:
+            ax.plot(*left, "o", color=GREY, ms=4, zorder=8)
+        if k == 0:                                                 # reversed: out along the link, and back
+            arrow(here + e, wall + e, GREY, lw=1.4, mutation_scale=10)
+            arrow(wall - e, here - e, RED, lw=1.8, mutation_scale=11)
+        elif k == 1:                                               # as from a mirror
+            arrow(left, wall, GREY, lw=1.4, mutation_scale=10)
+            arrow(wall, here, BLUE, lw=1.8, mutation_scale=11)
+        else:                                                      # the part r reversed, the rest as from a mirror
+            arrow(here + 3 * e, wall + 3 * e, GREY, lw=1.4, mutation_scale=10)
+            arrow(wall + e, here + e, RED, lw=1.8, mutation_scale=11)
+            arrow(left - e, wall - e, GREY, lw=1.4, mutation_scale=10)
+            arrow(wall - e, here - e, BLUE, lw=1.8, mutation_scale=11)
+            say(here[0] + 0.15, here[1] + 0.22, "r", RED, 10.5, zorder=8)
+            say(here[0] - 0.05, here[1] + 0.22, "1 − r", BLUE, 10.5, ha="right", zorder=8)
+
+        xp, h = x0 + 2 * c + 0.50, 1.00                            # the velocity along the wall, above it
+        us = (0.0, 0.74, 0.30)[k]                                  # its value at the wall
+        ax.add_patch(Rectangle((xp - 0.06, yw - 0.40), 1.12, 0.40, fc=tint(SLATE, 0.16), ec="none", zorder=2))
+        ax.plot([xp - 0.06, xp + 1.06], [yw, yw], color=INK, lw=2.4, zorder=5)
+
+        def u(y):
+            return us + 0.20 * (y / h) ** 2 if k == 1 else us + (0.96 - us) * (1.0 - (1.0 - y / h) ** 2)
+
+        ys = np.linspace(0.0, h, 60)
+        ax.plot(xp + u(ys), yw + ys, color=INK, lw=1.4, zorder=6)
+        ls = us * h / (2.0 * (0.96 - us)) if k == 2 else 0.0       # the slip length: u = ls du/dy at the wall
+        ax.plot([xp, xp], [yw - ls, yw + h], color=GREY, lw=0.9, zorder=4)
+        if k == 2:                                                 # the tangent at the wall reaches zero at the depth ls
+            ax.plot([xp + us, xp], [yw, yw - ls], color=INK, lw=1.2, ls=(0, (3, 2)), zorder=6)
+            arrow((xp - 0.16, yw - ls), (xp - 0.16, yw), INK, lw=0.9, style="<|-|>", mutation_scale=6)
+            say(xp - 0.24, yw - ls / 2, r"$l_s$", fs=14, ha="right")
+        for y in (0.0, 0.2, 0.4, 0.6, 0.8, 1.0):
+            if u(y) > 0.08:
+                arrow((xp, yw + y), (xp + u(y), yw + y), GREEN, lw=1.2, mutation_scale=8)
+        say(xm, 2.30, code, (SLATE, BLUE, RED)[k], 11, ha="center", **MONO)
+        say(xm, 1.98, law, fs=15, ha="center", family="STIXGeneral")
+        say(xm, 1.64, lines[0], ha="center")
+        say(xm, 1.40, lines[1], ha="center")
+    x = 1.05                                                       # what the lines and colours mean
+    for colour, text in ((GREY, "leaves the fluid"), (RED, "comes back reversed"), (BLUE, "comes back as from a mirror"),
+                         (GREEN, "the velocity along the wall")):
+        arrow((x, 0.66), (x + 0.40, 0.66), colour, lw=1.6, mutation_scale=10)
+        t = say(x + 0.52, 0.66, text, fs=11)
+        x += 0.52 + size(t)[0] + 0.45
+    say(0.40, 0.38, "The wall lies half-way between a fluid cell and a boundary cell (hatched).", GREY, 11)
+
+
 def swirl(x, y, r, colour=RED):
     """A vortex."""
     t = np.linspace(1.2, 3.3 * np.pi, 90)

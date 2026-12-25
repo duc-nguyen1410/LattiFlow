@@ -63,6 +63,15 @@ which imposes $\mathbf{u} = \mathbf{u}_w$ at the wall. Every new flow
 condition below is a different answer to the same question: *which value
 should come back along link $i$?*
 
+```{image} ../pictures/wall_rules.png
+:alt: Three walls side by side: bounce-back with no slip, specular reflection with free slip, and their mix with a slip length; each with the velocity profile at the wall
+:width: 100%
+:target: ../_images/wall_rules.png
+```
+
+*The first three answers: plain bounce-back (this section), specular reflection (§2) and their mix (§3),
+each with the velocity along the wall that it gives. Click the picture to enlarge it.*
+
 ## 2. Free slip (specular reflection)
 
 **Condition.** On a symmetry plane (or a flat shear-free surface) the normal

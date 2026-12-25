@@ -544,6 +544,15 @@ for TRT with $\Lambda = 3/16$ (BGK adds the numerical slip of plain
 bounce-back). On refined level $L$, $l_s$ and $\nu$ are taken in that
 level's units.
 
+```{image} pictures/wall_rules.png
+:alt: Three walls side by side: bounce-back with no slip, specular reflection with free slip, and their mix with a slip length; each with the velocity profile at the wall
+:width: 100%
+:target: _images/wall_rules.png
+```
+
+*What comes back from a no-slip wall, a free-slip wall and a wall with partial slip, and the velocity along
+the wall that each gives. Click the picture to enlarge it.*
+
 **Inlet profile and amplitude** — a velocity inlet may read a different
 $\mathbf{u}_w$ at every boundary cell (`set_boundary_profile`), and its
 velocity is multiplied by `amplitude`, which `update_boundary()` can change

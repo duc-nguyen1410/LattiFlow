@@ -81,6 +81,14 @@ All values are in lattice units.
 | `updates` | `steps * sim.num_cells` | | when `steps` is given |
 | `grid` | number of planes with fluid cells across each non-periodic axis | | fewer than 8 |
 
+```{image} ../pictures/check_ranges.png
+:alt: Three bars with the ranges fine, note and warning: the relaxation time of the flow, the Mach number and the relaxation time of a scalar
+:width: 100%
+:target: ../_images/check_ranges.png
+```
+
+*The limits of the rows `tau`, `mach` and `scalar` as bars. Click the picture to enlarge it.*
+
 - **Relaxation time.** Close to 0.5 the viscosity is small for the grid and
   BGK becomes unstable unless the flow is well resolved. The limits 0.51 and
   2 are those of the physical-units front end

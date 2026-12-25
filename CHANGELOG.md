@@ -279,9 +279,11 @@ All notable changes to LattiFlow are listed here. The format follows
 - Pictures on pages of the user guide and of the methods that had little but text: what `Simulation`
   chooses from your inputs (physical units), what is due at which time step of a run (running a
   simulation), the blocks of a refined grid drawn from `sim.blocks` and what adaptive refinement
-  does during a run (grid refinement), the three ways to put a body on the grid (bodies), and the
-  velocity sets, one time step at one cell and the order of the levels in time (numerical methods,
-  LBM fundamentals). `docs/pictures/draw.py` draws them.
+  does during a run (grid refinement), the three ways to put a body on the grid (bodies), the limits
+  of `lf.check()` as bars (preflight checks), what a no-slip, a free-slip and a partial-slip wall
+  send back into the fluid (boundary catalogue), and the velocity sets, one time step at one cell
+  and the order of the levels in time (numerical methods, LBM fundamentals).
+  `docs/pictures/draw.py` draws them.
 
 ### Fixed
 
