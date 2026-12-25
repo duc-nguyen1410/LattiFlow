@@ -276,7 +276,8 @@ All notable changes to LattiFlow are listed here. The format follows
 - A new home page. A window shows six kinds of flow in fourteen steps, each with its equation, its
   script and a clip of the run; two clips with a slider show when a wake starts to swing and how the
   drag of a body falls. The page is made from plain files in [docs/home](docs/home/README.md).
-- Pictures on pages of the user guide and of the methods that had little but text: what `Simulation`
+- Pictures on pages of the user guide and of the methods that had little but text: the parts of a
+  script and the page of the user guide for each (user guide, quick start), what `Simulation`
   chooses from your inputs (physical units), what is due at which time step of a run (running a
   simulation), the blocks of a refined grid drawn from `sim.blocks` and what adaptive refinement
   does during a run (grid refinement), the three ways to put a body on the grid (bodies), the limits

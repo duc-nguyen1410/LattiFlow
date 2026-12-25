@@ -1021,6 +1021,54 @@ def derivative_stencils():
         "Cells that are not fluid get 0.", GREY, 10.5)
 
 
+@picture(7.45)
+def user_guide_map():
+    """A script from top to bottom, and the page of the user guide for each part of it (user guide)."""
+    band(0.15, 7.30, "A script from top to bottom, and the page of the user guide for each part")
+    xc, wc, xp = 0.45, 5.55, 6.45
+    say(xc, 6.65, "in your script", GREY, 11.5, weight="bold")
+    say(xp, 6.65, "the page for it", GREY, 11.5, weight="bold")
+    parts = (
+        (BLUE, ("sim = lf.Simulation(x=(-5, 15), y=(-2.5, 2.5), ref_length=1.0,",
+                "                    cells=20, ref_velocity=1.0, viscosity=0.01,"),
+         "Physical units", "your units, the grid and the time step", ""),
+        (PINK, ("                    refine=[((-1.5, -1.5), (12.0, 1.5), 1)])",),
+         "Grid refinement", "finer cells where they are needed", ""),
+        (GREEN, ('sim.add_scalar(kappa, buoyancy=(0, 1), name="T")', "sim.set_body_force((ax, ay))"),
+         "Equations and their terms", "one call for each term",
+         "Scalars and buoyancy · Porous media · Two-phase flow"),
+        (AMBER, ('sim.set_boundary("x-", "velocity", velocity=(1.0, 0.0))',
+                 'sim.set_boundary("x+", "pressure_extrapolated", pressure=0.0)'),
+         "Boundary catalogue", "walls, inlets, outlets, fluxes of a scalar", "Open outlets and moving walls"),
+        (RED, ("sim.add_geometry(lf.circle(centre=(0.0, 0.0), radius=0.5))",),
+         "Bodies", "shapes, STL files, moving and spring-mounted bodies", "Shapes on the grid"),
+        (SLATE, ("print(lf.check(sim))",),
+         "Preflight checks", "is the setup inside the limits of the method?", ""),
+        (SLATE, ("run = runner.Runner(sim, stop_time=100.0)",
+                 'run.add_output(runner.H5Series("out/flow", ["velocity"]),',
+                 "               runner.EveryTime(1.0))", "run.run()"),
+         "Running a simulation", "schedules, output files, checkpoints", "ParaView output · Checkpoint and restart"),
+        (SLATE, ("u = sim.velocity()",),
+         "Post-processing", "derivatives, vortex criteria, statistics", "Plotting"))
+    y = 6.40
+    for colour, code, page, what, more in parts:
+        h = max(0.235 * len(code) + 0.17, 0.50 if more else 0.0)
+        ax.add_patch(FancyBboxPatch((xc, y - h), wc, h, fc="white", ec=colour, lw=1.5, zorder=5,
+                                    boxstyle="round,pad=0,rounding_size=0.07"))
+        ym = y - h / 2
+        for k, line in enumerate(code):
+            say(xc + 0.14, ym + 0.235 * ((len(code) - 1) / 2 - k), line, colour, 10, zorder=6, **MONO)
+        arrow((xc + wc + 0.08, ym), (xp - 0.10, ym), colour, lw=1.6)
+        y1 = ym + (0.13 if more else 0.0)
+        t = say(xp, y1, page, fs=11.5, weight="bold")
+        say(xp + size(t)[0] + 0.12, y1, what, GREY, 10.5)
+        if more:
+            t = say(xp, ym - 0.13, "also:", GREY, 10.5)
+            say(xp + size(t)[0] + 0.08, ym - 0.13, more, fs=10.5)
+        y -= h + 0.12
+    say(xc, 0.44, "The guides derive each method step by step, from LBM fundamentals to GPUs and CPUs.", GREY, 10.5)
+
+
 def swirl(x, y, r, colour=RED):
     """A vortex."""
     t = np.linspace(1.2, 3.3 * np.pi, 90)
