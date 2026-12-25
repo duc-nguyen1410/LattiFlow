@@ -283,8 +283,9 @@ All notable changes to LattiFlow are listed here. The format follows
   of `lf.check()` as bars (preflight checks), what a no-slip, a free-slip and a partial-slip wall
   send back into the fluid (boundary catalogue), how a finite-volume scalar is moved (scalar guide,
   finite-volume scalars), what crosses the edge between two levels (level coupling), which
-  collision model fits which flow (collision operators), and the velocity sets, one time step at
-  one cell and the order of the levels in time (numerical methods, LBM fundamentals).
+  collision model fits which flow (collision operators), where a sponge layer acts and how its
+  rate rises towards the face (source terms and sponge layers), and the velocity sets, one time
+  step at one cell and the order of the levels in time (numerical methods, LBM fundamentals).
   `docs/pictures/draw.py` draws them.
 
 ### Fixed

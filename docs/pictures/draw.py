@@ -723,6 +723,72 @@ def collision_models():
         GREY, 11)
 
 
+@picture(5.60)
+def sponge_layers():
+    """Where a sponge layer acts and how its rate rises towards the face (source and sponge guide, section 2)."""
+    band(0.15, 5.45, "A sponge layer pulls the flow towards a target, so that waves fade instead of coming back")
+    # left: the domain of the lee-wave example, 24 by 12 diameters, to scale
+    x0, y0, s = 0.60, 1.50, 0.255                    # lower left corner, inches per diameter
+    wd, ht = 24 * s, 12 * s
+    X, Y = np.meshgrid((np.arange(480) + 0.5) / 20, (np.arange(240) + 0.5) / 20)   # in diameters from the corner
+    rate = np.maximum.reduce([np.clip(1 - (24 - X) / 4, 0, 1), np.clip(1 - Y / 2, 0, 1),
+                              np.clip(1 - (12 - Y) / 2, 0, 1)]) ** 2             # the larger value where layers overlap
+    shade = np.empty(rate.shape + (4,))
+    shade[..., :3] = matplotlib.colors.to_rgb(AMBER)
+    shade[..., 3] = 0.62 * rate
+    ax.imshow(shade, extent=(x0, x0 + wd, y0, y0 + ht), origin="lower", aspect="auto", zorder=2)
+    ax.add_patch(Rectangle((x0, y0), wd, ht, fc="none", ec=INK, lw=1.4, zorder=6))
+    for y in (y0 + ht - 2 * s, y0 + 2 * s):                                      # the inner edges
+        ax.plot([x0, x0 + wd - 4 * s], [y, y], color=AMBER, lw=1.1, ls=(0, (4, 3)), zorder=5)
+    ax.plot([x0 + wd - 4 * s] * 2, [y0 + 2 * s, y0 + ht - 2 * s], color=AMBER, lw=1.1, ls=(0, (4, 3)), zorder=5)
+    cx, cy = x0 + 6 * s, y0 + 6 * s
+    ax.add_patch(Circle((cx, cy), 0.5 * s, fc=SLATE, ec=INK, lw=1.0, zorder=7))
+    for dy in (-0.55, 0.0, 0.55):                    # the stream that comes in
+        arrow((x0 - 0.42, cy + dy), (x0 - 0.04, cy + dy), BLUE, lw=1.3)
+    t = np.linspace(0.0, 1.0, 241)                   # waves behind the body that fade inside the layers
+    for k, slope in enumerate((0.34, 0.20, -0.20, -0.34)):
+        xw = cx + 0.25 + t * (wd - 6 * s - 0.27)
+        yw = cy + slope * (xw - cx)
+        left = np.minimum.reduce([np.clip((y0 + ht - yw) / (2 * s), 0, 1), np.clip((yw - y0) / (2 * s), 0, 1),
+                                  np.clip((x0 + wd - xw) / (4 * s), 0, 1)])      # 1 outside the layers, 0 at a face
+        yy = yw + 0.10 * left ** 1.5 * np.sin(2 * np.pi * (xw - cx) / 0.62 + k)
+        for j in range(0, 240, 4):
+            ax.plot(xw[j:j + 5], yy[j:j + 5], color=BLUE, lw=1.3, alpha=float(left[j + 2]) ** 1.5, zorder=4,
+                    solid_capstyle="round")
+    say(x0 + 0.10, y0 + ht - 1.3 * s, '"y+": 2.0', AMBER, 10.5, **MONO)
+    say(x0 + 0.10, y0 + 1.3 * s, '"y-": 2.0', AMBER, 10.5, **MONO)
+    say(x0 + wd - 4 * s + 0.20, cy, '"x+": 4.0', AMBER, 10.5, ha="center", rotation=90, **MONO)
+    say(x0 + 0.10, cy + 0.74, "outside the layers", GREY, 10.5)
+    say(x0 + 0.10, cy + 0.50, "nothing changes", GREY, 10.5)
+    say(x0, 1.14, 'rate = sim.sponge_ramp({"x+": 4.0, "y-": 2.0, "y+": 2.0}, rate=6.4)', AMBER, 10.5, **MONO)
+    say(x0, 0.88, 'sim.set_sponge(rate, velocity=(1.0, 0.0), scalars={"T": 0.0})', AMBER, 10.5, **MONO)
+    say(x0, 0.62, "In a layer: du/dt = … − rate (u − target), and the same for each scalar named.", fs=10.5)
+    say(x0, 0.36, "To scale: the lee-wave example, 24 by 12 cylinder diameters.", GREY, 10.5)
+    # right: the rate across one layer
+    px, py, pw, ph = 7.45, 2.42, 3.30, 1.90
+    say(px - 0.35, 4.86, "the rate across one layer", fs=12.5, weight="bold")
+    d = np.linspace(0.0, 1.0, 120)
+    ax.fill_between(px + pw * d, py, py + ph * d ** 2, color=tint(AMBER, 0.30), zorder=3, lw=0)
+    ax.plot(px + pw * d, py + ph * d ** 2, color=AMBER, lw=2.2, zorder=5)
+    ax.plot([px - 0.35, px + pw], [py, py], color=INK, lw=1.2, zorder=6)
+    ax.plot([px + pw] * 2, [py, py + ph + 0.20], color=INK, lw=2.4, zorder=6)
+    ax.plot([px, px], [py - 0.07, py + 0.07], color=INK, lw=1.2, zorder=6)
+    ax.plot(px + pw, py + ph, "o", color=AMBER, ms=6, zorder=8)
+    say(px + pw + 0.10, py + ph + 0.02, "rate", AMBER, 10.5, **MONO)
+    say(px + pw + 0.10, py + 0.62, "the face", fs=10.5)
+    say(px + pw + 0.10, py + 0.38, "of the", fs=10.5)
+    say(px + pw + 0.10, py + 0.14, "domain", fs=10.5)
+    say(px, py - 0.26, "inner edge", fs=10.5, ha="center")
+    say(px + 0.18, py + 1.40, r"$\sigma = \sigma_{max}\,(1 - d/w)^2$", fs=15)
+    say(px + 0.18, py + 1.02, "d: distance from the face", GREY, 10.5)
+    length(px, px + pw, py - 0.62, "thickness w")
+    say(px - 0.35, 1.14, "Zero at the inner edge: a wave enters without a jump.", fs=10.5)
+    say(px - 0.35, 0.88, r"A wave that crosses at speed c is damped by", fs=10.5)
+    t = say(px - 0.35, 0.61, r"$\exp(-\sigma_{max}\,w\,/\,(3c))$", fs=13)
+    say(px - 0.35 + size(t)[0], 0.61, ": the exponent should be 3 or more,", fs=10.5)
+    say(px - 0.35, 0.36, "and the layer at least one wavelength thick.", fs=10.5)
+
+
 def swirl(x, y, r, colour=RED):
     """A vortex."""
     t = np.linspace(1.2, 3.3 * np.pi, 90)

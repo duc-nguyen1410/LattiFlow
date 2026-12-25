@@ -216,6 +216,15 @@ $\exp(-\sigma_{max} w / (3c))$ one way. The exponent should be 3 or more, and
 the layer at least one wavelength thick. A layer that is too strong and too
 thin reflects at its inner edge.
 
+```{image} pictures/sponge_layers.png
+:alt: A domain with a cylinder and three shaded layers in which waves fade, and the rate of one layer rising from zero at its inner edge to the peak at the face
+:width: 100%
+:target: _images/sponge_layers.png
+```
+
+*Left: the three layers of the lee-wave example of §4, drawn to scale, with the thickness in cylinder
+diameters and the rate in U/D. Right: the rate across one layer. Click the picture to enlarge it.*
+
 ### 2.3 Target profiles: holding a shear
 
 A target may vary in space. To hold a background shear $U(y) = S\,y$ against
