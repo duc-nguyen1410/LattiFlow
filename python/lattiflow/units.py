@@ -1568,8 +1568,8 @@ class Simulation:
             at the interface. From any other pressure
             the run starts with sound waves, which the fluids hardly damp. The
             error of the method grows with the size of the pressure at the
-            interface; at a density ratio of 1000 a large one can make a run
-            blow up.
+            interface; at a density ratio of 1000 a large one gives a wrong
+            flow.
         """
         if self._fluids is None:
             raise RuntimeError("set_phase: call add_phase_field first")

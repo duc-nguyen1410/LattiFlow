@@ -1486,11 +1486,11 @@ $p^* = p/(\rho c_s^2)$ instead of the density:
 $$
 g_i^* = g_i - \omega(g_i - g_i^{eq}) + \left(1 - \tfrac{\omega}{2}\right)F_i,\qquad
 g_i^{eq} = p^* w_i + \Gamma_i(\mathbf u) - w_i,\qquad
-F_i = w_i\frac{\mathbf c_i\cdot\mathbf F}{\rho c_s^2},
+F_i = w_i\frac{\mathbf c_i\cdot\mathbf F}{\rho_m c_s^2},
 $$
 
 $$
-p^* = \sum_i g_i,\qquad \mathbf u = \sum_i \mathbf c_i g_i + \frac{\mathbf F}{2\rho},\qquad p = p^*\rho c_s^2 .
+p^* = \sum_i g_i,\qquad \mathbf u = \sum_i \mathbf c_i g_i + \frac{\mathbf F}{2\rho_m},\qquad p = p^*\rho c_s^2 .
 $$
 
 Because the density never enters the populations, the populations stay
@@ -1498,13 +1498,18 @@ $O(1)$ in both fluids, which is what keeps the scheme stable at large
 density ratios. The total force is
 
 $$
-\mathbf F = \underbrace{\mu_\phi\nabla\phi}_{\text{surface tension}} + \underbrace{\rho\mathbf g + \mathbf F_b}_{\text{gravity, body force}}
+\mathbf F = \underbrace{\mu_\phi\nabla\phi}_{\text{surface tension}} + \underbrace{\rho_m\mathbf g + \mathbf F_b}_{\text{gravity, body force}}
 \underbrace{- p^* c_s^2\nabla\rho}_{\text{pressure}} + \underbrace{\nu(\nabla\mathbf u + \nabla\mathbf u^T)\cdot\nabla\rho}_{\text{viscous}},
 $$
 
 $$
-\mu_\phi = 4\beta\phi(\phi-1)(\phi-½) - \kappa\nabla^2\phi,\qquad \beta = \frac{12\sigma}{W},\quad \kappa = \frac{3\sigma W}{2}.
+\mu_\phi = 4\beta\phi(\phi-1)(\phi-½) - \kappa\nabla^2\phi,\qquad \beta = \frac{12\sigma'}{W},\quad \kappa = \frac{3\sigma' W}{2},\quad
+\sigma' = \frac{\sigma}{1 - 4/(3W^2) + 3/W^4}.
 $$
+
+In the continuous equations $\sigma' = \sigma$. On the grid an interface of $W$ cells carries only the
+part in the denominator (0.928 at $W = 4$), so the code divides $\sigma$ by it
+([multiphase guide §6.2](multiphase-guide.md#62-a-drop-at-rest-the-laplace-law-and-spurious-currents)).
 
 The pressure and viscous terms convert the velocity-based equation (whose
 pressure and stress terms come out divided by $\rho$) into the momentum
@@ -1513,7 +1518,23 @@ instead of finite differences of $\mathbf u$ ("improved locality"):
 $\nu(\nabla\mathbf u + \nabla\mathbf u^T) = -3\nu\omega\,\Pi$,
 $\Pi = \sum_i\mathbf c_i\mathbf c_i(g_i - g_i^{eq})$. Since $\mathbf F$ depends on
 $\mathbf u$ through $\Pi$, the code first forms $\mathbf u$ without the viscous
-force, evaluates $\Pi$ with it and then adds $\mathbf F_\mu/(2\rho)$.
+force, evaluates $\Pi$ with it and then adds $\mathbf F_\mu/(2\rho_m)$.
+
+**The density that divides the force.** $\rho_m = \rho(\phi + \nabla^2\phi/4)$, with
+the discrete $\nabla^2$ below, is the mean density of the cell and its neighbours:
+$[\rho(x-1) + 2\rho(x) + \rho(x+1)]/4$ along a line, and $\rho$ away from the interface.
+With it the discrete pressure terms balance across a flat interface. At rest,
+two neighbouring cells are in balance if, for every relaxation rate,
+
+$$
+p^*(x+1)\,\frac{\rho(x+1) + \rho(x+2)}{\rho_m(x+1)} = p^*(x)\,\frac{\rho(x-1) + \rho(x)}{\rho_m(x)} .
+$$
+
+Multiplied over the interface, this gives the same $p = p^*\rho c_s^2$ on both
+sides. With the density $\rho$ of the cell in place of $\rho_m$, as in versions 0.2.0
+to 0.3.2, a uniform pressure changed across the interface: with $W = 4$ the heavy
+fluid kept 92 % of the pressure of the light one at a density ratio of 10, 60 % at
+100 and 30 % at 1000, and the light fluid pushed the heavy one too weakly.
 
 **Properties.** Density and dynamic viscosity are linear in $\phi$ clipped
 to $\bar\phi \in [0, 1]$: $\rho = \rho_L + \bar\phi(\rho_H - \rho_L)$,
@@ -1540,18 +1561,18 @@ $h_i = h^*_{\bar i}$ (no flux of $\phi$).
 Péclet number $UL/M$), $\nu \ge 0.005$ in both fluids, velocities well below
 $0.1$.
 
-**Gravity and the pressure level.** Since $p^* = p/(\rho c_s^2)$, a large
-pressure inside the light fluid (e.g. the weight of a heavy column above it)
-makes $p^*$ large there: the discrete pressure terms then cancel less well,
-and a light region moving through a pressure gradient sees
+**Gravity and the pressure level.** A constant added to $p$ changes nothing in
+the equations, and nothing across a flat interface either: two layers at rest
+under gravity keep the pressure of their weight to 2·10⁻⁴ at density ratios of 10,
+100 and 1000, with $p = 0$ at the interface or at the bottom. At a curved
+interface a small part of the constant is left: at a density ratio of 1000 the pressure
+jump of a bubble changes by 8 % of it and that of a drop by 4 %, at 10 both by 1 %
+($R = 16$, $W = 4$). A light region that moves through a pressure gradient also sees
 $\partial_t p^* = -\nabla\cdot\mathbf u \ne 0$. Two rules follow:
 
 - start from the pressure of the fluids at rest (`set_phase(phi, pressure)`);
   from $p = 0$ the column sloshes in sound waves that the fluids hardly damp;
-- keep $p$ small at the interface: a constant added to $p$ changes nothing in
-  the equations, but the errors of the method grow with it. Two layers at rest
-  at a density ratio of 1000 keep a spurious velocity of 1.6·10⁻⁶ with $p = 0$
-  at the interface and of 4.5·10⁻⁵ with $p = 0$ at the bottom.
+- keep $p$ small at the interface.
 
 A direction along gravity that is periodic has no wall to carry the weight:
 take it out with the body force $-\rho_{ref}\mathbf g$ (`set_body_force`), so
@@ -1567,9 +1588,9 @@ with no flow through walls: with this $p$ the first acceleration of the fluid
 at rest has no divergence and sets off hardly any sound. It is the pressure
 that an incompressible fluid takes at once, with the jump of the surface
 tension in it. The constant is chosen such that $p$ is zero on average at the
-interface (weight $\phi(1-\phi)$). In the rising-bubble benchmark below the
-waves in the rise velocity are 4 to 8 times weaker than from the hydrostatic
-pressure of each column of cells, and at a density ratio of 1000 the first
+interface (weight $\phi(1-\phi)$). In case 2 of the rising-bubble benchmark below
+(density ratio 1000, 64 cells) the waves in the rise velocity are 8 times weaker than
+from the hydrostatic pressure of each column of cells, and the first
 peak of that velocity comes out right (0.251, reference 0.250 to 0.252)
 instead of 0.29.
 
@@ -1577,17 +1598,18 @@ instead of 0.29.
 
 | Case | Reference | Result |
 |---|---|---|
-| Static droplet, 128², $R$ = 12–32, $W = 4$, $\sigma = 10^{-3}$, $\nu = 0.1$ (`laplace.py`) | $\Delta p = \sigma/R$ | ratio 1: −6.1 … −7.2 %; ratio 10: −1.2 … −3.5 %; ratio 100: −2.7 … +0.6 %; ratio 1000: −2.5 … +0.9 %. The error is that of the discrete interface: −7 % at $W = 4$, −1.8 % at $W = 8$ (ratio 1, multiphase guide §6.2); at ratio 1 the measured jump equals its integral to 0.02 % |
-| same, spurious currents | 0 | $\max\vert\mathbf u\vert$ = 1.7–1.9·10⁻⁶ (ratio 1), 6–9·10⁻⁹ (ratio 1000); $\int\phi$ conserved to 2·10⁻¹² |
+| Static droplet, 128², $R$ = 12–32, $W = 4$, $\sigma = 10^{-3}$, $\nu = 0.1$ (`laplace.py`) | $\Delta p = \sigma/R$ | ratio 1: +1.1 … 0.0 %; ratios 10, 100 and 1000: +1.4 … +0.2 %, about $0.1\,(W/R)^2$ ([multiphase guide §6.2](multiphase-guide.md#62-a-drop-at-rest-the-laplace-law-and-spurious-currents)) |
+| same, spurious currents | 0 | $\max\vert\mathbf u\vert$ = 1.8–2.1·10⁻⁶ (ratio 1), 5–9·10⁻⁹ (ratio 1000); $\int\phi$ conserved to 2·10⁻¹² |
+| Drop that oscillates, $R$ = 32 / 48 / 64, $W = 4$, ratio 1, $\nu = 0.01$; ratios 10 and 100, $R = 32$, $\nu = 0.02$ (`oscillation.py`) | exact linear theory of two viscous fluids ([multiphase guide §6.3](multiphase-guide.md#63-an-oscillating-drop-the-capillary-frequency)) | period +3.5 / +1.7 / +1.1 %; +1.4 % and +0.4 % |
 | Layered Poiseuille, ratio 1, $\mu_A/\mu_B = 10$, $h$ = 32 / 64 (`poiseuille.py`) | sharp interface; diffuse-interface solution $\mu(y)u' = C - Gy$ | sharp: 7.6 % / 4.2 % (first order in $W/h$); diffuse: 0.10 % (TRT 0.08 %) |
-| Layered Poiseuille, ratio 1000, $\mu_A/\mu_B = 1000$, $h$ = 32 / 64 | as above | diffuse: 0.85 % / 0.43 %; the heavy layer runs at 0.73–0.76 of the diffuse solution at $W = 4$, 0.93 at $W = 8$ (shear stress across the steep $\ln\rho$ is under-resolved) |
-| Layered Poiseuille, ratio 1000, $\nu_A/\nu_B = 0.1$ ($\mu_A/\mu_B = 100$), $h = 32$ | as above | diffuse: 9.3 %, sharp: 40 % |
-| Rayleigh–Taylor, At = 0.5, $L = 128$, Re = 3000, $a_0 = 0.01L$ (`rayleigh_taylor.py`) | linear growth $n = \sqrt{\mathrm{At}\,gk + \nu^2k^4} - \nu k^2$ | −3.9 % ($L = 128$), −2.6 % ($L = 256$) |
-| Rayleigh–Taylor, At = 0.5, $L = 128$, $a_0 = 0.1L$, Re = 256 / 3000 | terminal bubble velocity $\sqrt{2\mathrm{At}\,g/((1+\mathrm{At})3k)}$ (Goncharov 2002, as quoted by Bian et al. 2020) | at $t^*$ = 2, 3, 4: 1.03, 0.98, 0.99 / 1.01, 1.00, 1.13 times |
-| Rising bubble, Hysing et al. (2009) case 1 (ratio 10, Re 35, Eo 10), $D$ = 64 / 128 / 256 cells ([`examples/rising_bubble.py`](examples/rising_bubble.md)) | $V_{c,max}$ = 0.2419 ± 0.0002 at $t$ = 0.921–0.932, $y_c(3)$ = 1.081 ± 0.001 | 0.2407 at 0.907, 1.0749 / 0.2410 at 0.914, 1.0786 / 0.2417 at 0.929, 1.0804 |
-| Rising bubble, Hysing case 2 (ratio 1000, $\nu_L = 10\nu_H$, Eo 125), the same grids | first peak of $V_c$ 0.250–0.252 at 0.73, second 0.239–0.244 at 1.98–2.07, $y_c(3)$ = 1.125–1.138 | 0.2516 at 0.707, 0.2252, 1.1067 / 0.2510 at 0.729, 0.2315, 1.1184 / 0.2499 at 0.714, 0.2352, 1.1279 |
-| Rising bubble, ratio 1000, periodic, $D = 100$, Bo 32.2 (case A1 of Begmohammadi et al. 2020; `bubble1000.py`) | stability | stable over 37 750 steps; centroid speed and mean bubble velocity agree to 5 %; bubble area kept to 0.2 % |
-| Rayleigh–Taylor at At = 0.9 / 0.98 / 0.998 (ratio 19 / 99 / 999), $L = 128$, Re = 256, MRT | stability | blow-up at $t^*$ = 2.8 / 2.3 / 2.2 (BGK at ratio 999: $t^*$ = 0.1); with $\sqrt{gL} = 0.04$ the spike approaches free fall, $\approx 0.1$ lattice speed at $t^* \approx 2.5$ |
+| Layered Poiseuille, ratio 1000, $\mu_A/\mu_B = 1000$, $h$ = 32 / 64 | as above | sharp: 51 % / 29 %; diffuse: 2.1 % / 1.1 % (0.5 % at $W = 8$, $h = 64$); the heavy layer runs at 0.998 of the diffuse solution (0.73–0.76 in versions up to 0.3.2, which lost shear stress in the interface) |
+| Layered Poiseuille, ratio 1000, $\nu_A/\nu_B = 0.1$ ($\mu_A/\mu_B = 100$), $h = 32$ | as above | sharp: 34 %; diffuse: 0.57 % |
+| Rayleigh–Taylor, At = 0.5, Re = 3000, $a_0 = 0.01L$ (`rayleigh_taylor.py`) | linear theory for an interface of 4 cells (`rt_linear.py`); it is 5.1 % ($L = 128$) and 3.8 % ($L = 256$) below $n = \sqrt{\mathrm{At}\,gk + \nu^2k^4} - \nu k^2$ | growth rate 0.0 % ($L = 128$), +0.4 % ($L = 256$) |
+| Rayleigh–Taylor, At = 0.5, $L = 128$, $a_0 = 0.1L$, Re = 256 / 3000 | terminal bubble velocity $\sqrt{2\mathrm{At}\,g/((1+\mathrm{At})3k)}$ (Goncharov 2002, as quoted by Bian et al. 2020) | at $t^*$ = 2, 3, 4: 1.02, 0.97, 0.99 / 1.00, 0.99, 1.08 times |
+| Rising bubble, Hysing et al. (2009) case 1 (ratio 10, Re 35, Eo 10), $D$ = 64 / 128 / 256 cells ([`examples/rising_bubble.py`](examples/rising_bubble.md)) | $V_{c,max}$ = 0.2419 ± 0.0002 at $t$ = 0.921–0.932, $y_c(3)$ = 1.081 ± 0.001 | 0.2397 at 0.907, 1.0727 / 0.2402 at 0.907, 1.0767 / 0.2405 at 0.921, 1.0788 |
+| Rising bubble, Hysing case 2 (ratio 1000, $\nu_L = 10\nu_H$, Eo 125), the same grids | first peak of $V_c$ 0.250–0.252 at 0.73, second 0.239–0.244 at 1.98–2.07, $y_c(3)$ = 1.125–1.138 | 0.2515 at 0.707, 0.2203, 1.1026 / 0.2508 at 0.721, 0.2264, 1.1141 / 0.2496 at 0.743, 0.2301, 1.1237 |
+| Rising bubble, ratio 1000, periodic, $D = 100$, Bo 32.2 (case A1 of Begmohammadi et al. 2020; `bubble1000.py`) | stability | stable over 37 750 steps; centroid speed and mean bubble velocity agree to 5 %; bubble area kept to 0.5 % |
+| Rayleigh–Taylor at At = 0.9 / 0.98 / 0.998 (ratio 19 / 99 / 999), $L = 128$, Re = 256, to $t^* = 5$ | stability | BGK and MRT run to the end at ratio 19 and 99, on after the spike has reached the bottom at $t^*$ = 2.95 / 2.45; at 999 MRT runs to $t^* = 4.95$ and BGK blows up at 2.3, when the spike comes to the bottom at 0.07 cells per step |
 
 **Code:** `include/lattiflow/detail/phase_field.hpp` (one cell),
 `phase_step.hpp` (kernels of the regular solver).

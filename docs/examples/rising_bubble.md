@@ -185,15 +185,19 @@ The black points are the reference ranges.*
 
 | Cells across $D$ | Grid | $V_{c,max}$ (time) | $c_{min}$ (time) | $y_c(3)$ |
 |---|---|---|---|---|
-| 32 | 64 × 128 | 0.2405 (0.893), −0.6 % | 0.8988 (2.021), −0.3 % | 1.0682, −1.2 % |
-| 64 (default) | 128 × 256 | 0.2407 (0.907), −0.5 % | 0.8962 (1.950), −0.6 % | 1.0749, −0.6 % |
-| 128 | 256 × 512 | 0.2410 (0.914), −0.4 % | 0.8960 (1.921), −0.6 % | 1.0786, −0.2 % |
-| 256 | 512 × 1024 | 0.2417 (0.929), −0.1 % | 0.8966 (1.914), −0.5 % | 1.0804, −0.1 % |
+| 32 | 64 × 128 | 0.2394 (0.900), −1.0 % | 0.9068 (1.986), +0.6 % | 1.0653, −1.5 % |
+| 64 (default) | 128 × 256 | 0.2397 (0.907), −0.9 % | 0.9022 (1.943), +0.1 % | 1.0727, −0.8 % |
+| 128 | 256 × 512 | 0.2402 (0.907), −0.7 % | 0.9012 (1.943), 0.0 % | 1.0767, −0.4 % |
+| 256 | 512 × 1024 | 0.2405 (0.921), −0.6 % | 0.9015 (1.929), 0.0 % | 1.0788, −0.2 % |
 | Reference | | 0.2419 ± 0.0002 (0.921 to 0.932) | 0.9012 ± 0.0001 (about 1.9) | 1.081 ± 0.001 |
 
-With 256 cells the largest rise velocity, its time and the height at the end
-lie in the reference ranges. The smallest circularity stays about 0.5 % below
-the reference on the three finer grids.
+From 128 cells on the smallest circularity is right. With 256 cells the largest rise
+velocity comes at the right time and is 0.6 % low, and the height at the end is 0.2 % low.
+From grid to grid the height gains 0.0074, 0.0040 and 0.0021, about half as much each time;
+continued, that leads to the reference value. The rise velocity settles near 0.241, about
+0.4 % low. $V_c$ is the mean velocity in the bubble. From $t = 1$ on it is on average 0.35 %
+lower than the speed of the centre of mass on the finest grid: the fluids of the model are slightly
+compressible, and the bubble grows by 0.55 % on its way up.
 
 ### Case 2
 
@@ -204,22 +208,22 @@ two reference points, one for each peak.*
 
 | Cells across $D$ | Grid | First peak of $V_c$ (time) | Second peak (time) | $c$ at $t = 3$ | $y_c(3)$ |
 |---|---|---|---|---|---|
-| 32 | 64 × 128 | 0.2540 (0.743) | 0.2202 (1.643) | 0.491 | 1.0966 |
-| 64 | 128 × 256 | 0.2516 (0.707) | 0.2252 (1.850) | 0.480 | 1.1067 |
-| 128 | 256 × 512 | 0.2510 (0.729) | 0.2315 (1.964) | 0.477 | 1.1184 |
-| 256 | 512 × 1024 | 0.2499 (0.714) | 0.2352 (2.014) | 0.478 | 1.1279 |
+| 32 | 64 × 128 | 0.2526 (0.771) | 0.2166 (1.643) | 0.496 | 1.0900 |
+| 64 | 128 × 256 | 0.2515 (0.707) | 0.2203 (1.636) | 0.485 | 1.1026 |
+| 128 | 256 × 512 | 0.2508 (0.721) | 0.2264 (1.836) | 0.481 | 1.1141 |
+| 256 | 512 × 1024 | 0.2496 (0.743) | 0.2301 (1.979) | 0.483 | 1.1237 |
 | Reference | | 0.2502 to 0.2524 (0.728 to 0.733) | 0.2393 to 0.2440 (1.98 to 2.07) | none | 1.125 to 1.138 |
 
 From 64 cells on the first peak is in the reference range or at its lower
 edge. After it the tails grow, and they are thin: the second peak and the
-height at the end rise with every grid. With 256 cells the height is in the
-reference range and the second peak is 1.7 % below it. The tails do not break
+height at the end rise with every grid and have not settled yet. With 256 cells the height is
+0.1 % below the reference range and the second peak 3.8 % below it. The tails do not break
 here, as in one of the three reference codes.
 
 The default command on 8 CPU threads printed the same result line as the
 GPU run with 64 cells, but for the last digit of the area change. The short
-runs of the tests (`--cells 16 --time 1`) give $V_{c,max}$ = 0.2377 and
-$y_c(1)$ = 0.6485 in case 1 and a first peak of 0.2583 at $t$ = 0.750 in
+runs of the tests (`--cells 16 --time 1`) give $V_{c,max}$ = 0.2366 and
+$y_c(1)$ = 0.6463 in case 1 and a first peak of 0.2554 at $t$ = 0.764 in
 case 2 (comments in `python/tests/test_examples.py`).
 
 ### What the numbers say, and their limits
@@ -228,17 +232,16 @@ case 2 (comments in `python/tests/test_examples.py`).
   at rest take at once under gravity and surface tension. From the hydrostatic
   pressure of each column of cells, as an earlier version of this script did,
   the start sets off sound waves: the fluid of the model is slightly
-  compressible, and the fluids hardly damp the waves. In case 1 they were 4 to
-  8 times stronger in $V_c$ (rms 0.0030 to 0.0034 on the four grids, now
-  0.0004 to 0.0009), and in case 2 the first peak came out 17 % too high
-  (0.294 with 64 cells). The [multiphase guide](../multiphase-guide.md),
+  compressible, and the fluids hardly damp the waves. In case 2 with 64 cells they are 8 times
+  stronger in $V_c$ from that start (rms 0.0078 against 0.0010), and the first peak comes out 15 % too high
+  (0.289). The [multiphase guide](../multiphase-guide.md),
   section 6.4, has the comparison.
 - **Interface.** The interface is 4 cells thick on every grid, which is 1/8,
   1/16, 1/32 and 1/64 of the diameter, and the surface tension of the model
   acts across that thickness.
 - **Area of the bubble.** The area inside the line $\phi = 1/2$ changes over
-  the run by +0.07 %, +0.38 %, +0.49 % and +0.58 % on the four grids in case 1,
-  and by −1.60 %, +0.26 %, +0.79 % and +1.01 % in case 2 (printed as "area
+  the run by +0.10 %, +0.36 %, +0.47 % and +0.55 % on the four grids in case 1,
+  and by −1.43 %, +0.35 %, +0.82 % and +1.02 % in case 2 (printed as "area
   change"). The amount of light fluid, the sum of $1 - \phi$ over the cells,
   changes by at most 5·10⁻⁹ %: the phase-field equation conserves it, and it
   is the shape of the profile across the interface that changes a little.
@@ -247,18 +250,21 @@ case 2 (comments in `python/tests/test_examples.py`).
 
   | | Case 1: $V_{c,max}$, $c_{min}$, $y_c(3)$ | Case 2: first peak, second peak, $y_c(3)$ |
   |---|---|---|
-  | as in the script | 0.2407, 0.8962, 1.0749 | 0.2516, 0.2252, 1.1067 |
-  | `lattice_velocity=0.01`, twice the steps | 0.2421, 0.8944, 1.0771 | 0.2516, 0.2263, 1.1077 |
-  | mobility 0.01 instead of 0.02 | 0.2374, 0.9004, 1.0710 | 0.2515, 0.2241, 1.1057 |
-  | mobility 0.05 | 0.2421, 0.8942, 1.0773 | 0.2515, 0.2261, 1.1091 |
-  | interface 5 cells wide | 0.2387, 0.9001, 1.0715 | 0.2519, 0.2203, 1.1018 |
+  | as in the script | 0.2397, 0.9022, 1.0727 | 0.2515, 0.2203, 1.1026 |
+  | `lattice_velocity=0.01`, twice the steps, with the same mobility in m²/s | 0.2399, 0.9022, 1.0730 | 0.2513, 0.2208, 1.1024 |
+  | mobility 0.01 instead of 0.02 cells² per step | 0.2378, 0.9059, 1.0686 | 0.2513, 0.2200, 1.1019 |
+  | mobility 0.05 | 0.2415, 0.9002, 1.0752 | 0.2514, 0.2206, 1.1041 |
+  | mobility 0.1 | 0.2415, 0.8998, 1.0759 | 0.2515, 0.2208, 1.1053 |
+  | interface 5 cells wide | 0.2389, 0.9041, 1.0701 | 0.2514, 0.2180, 1.0985 |
 
-  The largest changes are 2.2 % in a velocity (the second peak of case 2 with
-  the wider interface) and 0.4 % in the height at the end.
+  The time step hardly matters. The largest changes are 1 % in a velocity (the second peak of
+  case 2 with the wider interface) and 0.4 % in the height at the end. A larger mobility brings
+  case 1 closer to the benchmark: with 0.05 the rise velocity is 0.2 % low instead of 0.9 %, and with
+  128 cells and 0.1 it is 0.3 % low, the circularity is right and the height is 0.2 % low.
 - **Mach number.** $U$ is 0.02 cells per step, a Mach number of 0.035; the
   largest rise velocity is about a third of $U$.
 - **Symmetry.** The phase fields of the left and the right half differ by at
-  most 2.6·10⁻³ (case 1) and 5.5·10⁻³ (case 2) at the end of the runs. The set-up
+  most 1.7·10⁻³ (case 1) and 3.8·10⁻³ (case 2) at the end of the runs. The set-up
   is symmetric, so this is an error of the computation, and it is what makes
   the periodic sides stand for the free-slip walls only approximately.
 - **Relaxation time.** In case 2 with 128 cells and more, the relaxation time
@@ -273,7 +279,7 @@ Times measured for this example.
 
 | Command | Hardware | Grid | Steps | Wall time |
 |---|---|---|---|---|
-| `python examples/rising_bubble.py` | 8 CPU threads of a workstation that ran other jobs | 128 × 256 | 13 440 | 38 s |
+| `python examples/rising_bubble.py` | 8 CPU threads of a workstation that ran other jobs | 128 × 256 | 13 440 | 22 s |
 | `--cells 32 --device gpu` | the workstation GPU, shared with other jobs | 64 × 128 | 6720 | 3 s |
 | `--cells 64 --device gpu` | the same | 128 × 256 | 13 440 | 11 s (case 1), 8 s (case 2) |
 | `--cells 128 --device gpu` | the same | 256 × 512 | 26 880 | 65 s (case 1), 69 s (case 2) |
@@ -319,15 +325,15 @@ the progress lines:
 lattiflow.Simulation(x=(0, 1), y=(0, 2) m, cells=(128, 256), Units(dx=0.0078125 m, dt=0.000223214 s, rho0=100 kg/m^3, tau=0.609714, lattice velocity=0.02 (Mach 0.0346), Re=35), device='cpu')
   two fluids: light 100 kg/m^3 and 0.01 m^2/s (tau 0.6097), heavy 1000 kg/m^3 and 0.01 m^2/s (tau 0.6097); surface tension 24.5 N/m; interface 0.03125 m wide (4 cells), mobility 0.00546875 m^2/s
 rising bubble, case 1: Re = 35, Eo = 10, density ratio 10, viscosity ratio 10, D = 64 cells
-t = 0.5: y_c = 0.5537, V_c = 0.1934, circularity 0.9992
-t = 1.0: y_c = 0.6669, V_c = 0.2388, circularity 0.9721
-t = 1.5: y_c = 0.7813, V_c = 0.2178, circularity 0.9157
-t = 2.0: y_c = 0.8841, V_c = 0.1962, circularity 0.8964
-t = 2.5: y_c = 0.9799, V_c = 0.1889, circularity 0.9111
-t = 3.0: y_c = 1.0749, V_c = 0.1919, circularity 0.9213
-13440 steps: 13 MLUPS in the solver, 37.6 s total
-result: V_c,max = 0.2407 at t = 0.907, c_min = 0.8962 at t = 1.950, y_c(3) = 1.0749, area change +0.377 %, c(0) = 0.9997
-sum of 1 - phi (the light fluid) changed by +1.2e-09 %; left and right halves: phi differs by at most 1.8e-04
+t = 0.5: y_c = 0.5530, V_c = 0.1917, circularity 0.9993
+t = 1.0: y_c = 0.6655, V_c = 0.2389, circularity 0.9740
+t = 1.5: y_c = 0.7800, V_c = 0.2178, circularity 0.9207
+t = 2.0: y_c = 0.8827, V_c = 0.1964, circularity 0.9024
+t = 2.5: y_c = 0.9781, V_c = 0.1878, circularity 0.9153
+t = 3.0: y_c = 1.0727, V_c = 0.1912, circularity 0.9243
+13440 steps: 21 MLUPS in the solver, 22.4 s total
+result: V_c,max = 0.2397 at t = 0.907, c_min = 0.9022 at t = 1.943, y_c(3) = 1.0727, area change +0.359 %, c(0) = 0.9997
+sum of 1 - phi (the light fluid) changed by +1.2e-09 %; left and right halves: phi differs by at most 1.9e-04
 reference (Hysing et al. 2009): V_c,max = 0.2419 +- 0.0002 at t = 0.921 to 0.932, c_min = 0.9012 +- 0.0001 at t = 1.9, y_c(3) = 1.081 +- 0.001
 saved build/rising_bubble.csv
 saved build/rising_bubble.png

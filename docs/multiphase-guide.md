@@ -38,7 +38,7 @@ cd docs/multiphase
 python check_formulas.py     # every formula of §2-§4 against the code      (§2-§4)
 python flat_interface.py     # tanh profile, W and M, Figure 1                (§6.1)
 python laplace_law.py        # Laplace law 2D/3D, spurious currents, Figure 2 (§6.2)
-python oscillation.py        # oscillating drop vs Lamb, Figure 3             (§6.3)
+python oscillation.py        # oscillating drop vs linear theory, Figure 3    (§6.3)
 python plot_bubble.py        # Figure 4, from stored runs; its first lines have the commands   (§6.4)
 python ratio_limit.py        # largest density ratio                          (§6.6)
 python units.py              # the worked parameter example (no LattiFlow)    (§5)
@@ -389,9 +389,10 @@ $$
 \beta = \frac{12\sigma}{W},\qquad \kappa = \frac{3\sigma W}{2}, \tag{3.3}
 $$
 
-as `phase_params()` sets them (`pp.beta = 12 sigma / W`,
-`pp.kappa = 1.5 sigma W`). So the user gives $\sigma$ and $W$, and the code
-derives the energy coefficients. Note that the same $W$ appears in the
+as `PhaseParams::set_interface()` sets them, with $\sigma/a(W)$ in place of
+$\sigma$: on the grid an interface of $W$ cells carries only the part $a(W)$ of the
+surface tension, 0.928 at $W = 4$ (§6.2). So the user gives $\sigma$ and $W$, and
+the code derives the energy coefficients. Note that the same $W$ appears in the
 Allen–Cahn counter term and in the free energy: the interface equation
 keeps the profile that the free energy wants. `check_formulas.py` part 1
 checks (3.3), $\sigma = \kappa\int\phi'^2$ and $\mu_\phi(\tanh) = 0$.
@@ -419,8 +420,8 @@ $$
 
 that is $\Delta p = \sigma/R$ in 2D and $2\sigma/R$ in 3D, the Laplace law.
 The approximation is $1/r \approx 1/R$ inside the layer, an error of order
-$(W/R)^2$; the discrete operators (2.5) add errors of order $1/W^2$
-(§6.2).
+$(W/R)^2$. The discrete operators (2.5) add one of order $1/W^2$, which the
+factor $a(W)$ takes out (§6.2).
 
 Other forms exist: $-\phi\nabla\mu_\phi$ differs from (3.4) by the
 gradient $\nabla(\phi\mu_\phi)$, which only changes the pressure, and the
@@ -449,7 +450,7 @@ the populations $g_i$ have the moments
 
 $$
 p^* = \sum_i g_i = \frac{p}{\rho c_s^2},\qquad
-\mathbf u = \sum_i\mathbf c_i g_i + \frac{\mathbf F}{2\rho}, \tag{3.6}
+\mathbf u = \sum_i\mathbf c_i g_i + \frac{\mathbf F}{2\rho_m}, \tag{3.6}
 $$
 
 and the update (`phase_cell()`, `pressure_eq()`) is
@@ -457,16 +458,19 @@ and the update (`phase_cell()`, `pressure_eq()`) is
 $$
 g_i^* = g_i - \omega\left(g_i - g_i^{eq}\right) + \left(1 - \frac{\omega}{2}\right)F_i,\qquad
 g_i^{eq} = p^* w_i + \Gamma_i(\mathbf u) - w_i,\qquad
-F_i = w_i\frac{\mathbf c_i\cdot\mathbf F}{\rho\,c_s^2}. \tag{3.7}
+F_i = w_i\frac{\mathbf c_i\cdot\mathbf F}{\rho_m\,c_s^2}. \tag{3.7}
 $$
 
-The moments of the equilibrium and the force term are (`check_formulas.py`
+Here $\rho_m = \rho(\phi + \nabla^2\phi/4)$ is the mean density of the cell and its
+neighbours (`mean_density()`). It differs from $\rho$ only inside the interface,
+by a term of second order in the grid spacing; the end of this section shows why it
+is needed. The moments of the equilibrium and the force term are (`check_formulas.py`
 part 4)
 
 $$
 \sum_i g_i^{eq} = p^*,\quad \sum_i\mathbf c_i g_i^{eq} = \mathbf u,\quad
 \sum_i\mathbf c_i\mathbf c_i g_i^{eq} = p^* c_s^2\mathbf I + \mathbf u\mathbf u;\qquad
-\sum_i F_i = 0,\quad \sum_i\mathbf c_i F_i = \frac{\mathbf F}{\rho},\quad \sum_i\mathbf c_i\mathbf c_i F_i = 0 .
+\sum_i F_i = 0,\quad \sum_i\mathbf c_i F_i = \frac{\mathbf F}{\rho_m},\quad \sum_i\mathbf c_i\mathbf c_i F_i = 0 .
 $$
 
 These are the moments of the single-phase equilibrium for unit density with
@@ -501,8 +505,8 @@ $$
 \;+\;\underbrace{\nu\,\mathsf S\cdot\nabla\rho}_{\text{viscous correction}}, \tag{3.9}
 $$
 
-which is line 179 of `phase_field.hpp`
-(`F = mu grad + rho g + f - ps drho / 3`) plus `viscous_force()`. Both
+which `phase_cell()` in `phase_field.hpp` computes as
+`F = mu grad + rho_m g + f - ps drho / 3` plus `viscous_force()`. Both
 corrections live only in the interface layer, where $\nabla\rho \ne 0$.
 
 **The viscous correction without finite differences.** $\mathsf S$ could be
@@ -522,7 +526,36 @@ quantity of a cell comes from the cell itself. Because $\Pi$ needs
 $g_i^{eq}$ and hence $\mathbf u$, and $\mathbf u$ needs $\mathbf F$, the code
 breaks the loop in two passes: it forms $\mathbf u$ with all forces except
 the viscous one, evaluates $\Pi$ with that $\mathbf u$, then adds
-$\mathbf F_\mu$ to $\mathbf F$ and $\mathbf F_\mu/(2\rho)$ to $\mathbf u$.
+$\mathbf F_\mu$ to $\mathbf F$ and $\mathbf F_\mu/(2\rho_m)$ to $\mathbf u$.
+
+**Why the force is divided by $\rho_m$.** Take a flat interface at rest, normal to $x$,
+under a pressure $p$ that is the same everywhere. The only force is the pressure
+correction, $F = -p^* c_s^2\,\nabla\rho$. In a steady state at rest the populations
+before the collision are $g_i = w_i\,(p^* - \tfrac32 c_i a)$ with $a = F/\rho_m$, those
+after it $w_i\,(p^* + \tfrac32 c_i a)$, for every $\omega$, and streaming joins two
+neighbouring cells:
+
+$$
+p^*(x+1) - p^*(x) = \tfrac32\left[a(x) + a(x+1)\right],\qquad
+a(x) = -\frac{p^*(x)}{3}\,\frac{\rho(x+1) - \rho(x-1)}{2\,\rho_m(x)} .
+$$
+
+With $\rho_m(x) = [\rho(x-1) + 2\rho(x) + \rho(x+1)]/4$ this is
+
+$$
+p^*(x+1)\,\frac{\rho(x+1) + \rho(x+2)}{2\rho_m(x+1)} = p^*(x)\,\frac{\rho(x-1) + \rho(x)}{2\rho_m(x)} .
+$$
+
+Multiply these equations over all cells of the interface: the sums of neighbouring
+densities cancel in pairs, and $p^*\rho$, that is $p$, is the same on both sides. If the
+force is divided by the density $\rho(x)$ of the cell instead, nothing cancels, and a
+part of the pressure is lost in the interface: 8 % at a density ratio of 10, 40 % at
+100 and 70 % at 1000 for $W = 4$, still 23 % at 1000 for $W = 8$. A finer grid does not help
+while $W$ stays the same number of cells. The versions 0.2.0 to 0.3.2 did this. A drop or bubble
+at rest hides it if $p$ is close to zero at the interface, but a light fluid that pushes a
+heavy one passes on too little momentum. Two tests of `test_multiphase.py` check both: a uniform
+pressure stays uniform, and layers that a uniform force drives across their interfaces
+move with force over mass.
 
 **The force term.** $F_i$ in (3.7) has only a first moment; it lacks the
 second-moment part $\propto \mathbf u\mathbf F + \mathbf F\mathbf u$ that the
@@ -550,14 +583,14 @@ $\mathbf F_b = -\rho_{ref}\mathbf g$ turns gravity into the buoyancy force
 $(\rho - \rho_{ref})\mathbf g$: with $\rho_{ref} = \rho_H$ a light bubble
 feels $-(\rho_H - \rho_L)\mathbf g$ (upward) and the heavy fluid feels
 nothing. This is needed when the direction of gravity is periodic (there is
-no bottom to carry the weight). Where a wall at the bottom carries the weight, leave it out: the
-pressure inside a light bubble then grows with the weight of the heavy fluid,
-and the rising bubble of §6.4 came out worse with it.
+no bottom to carry the weight). Where a wall at the bottom carries the weight it is not needed
+(§6.4 has a run with it).
 
 Because the populations carry $p^* = p/(\rho c_s^2)$, a large hydrostatic
 pressure inside the light fluid gives a large $p^*$ there, and the pressure
 correction $-p^* c_s^2\nabla\rho$ becomes a large term that must cancel
-precisely against the discrete $\nabla p$. Two rules follow
+against the discrete $\nabla p$. Across a flat interface it does, thanks to $\rho_m$
+(§3.4); at a curved one up to some per cent of the pressure are left. Two rules follow
 ([methods §18](methods.md#18-two-phase-flow-conservative-phase-field)):
 start from the pressure that the two fluids at rest take at once under gravity
 and surface tension, and choose its free constant such that it is zero on
@@ -585,7 +618,7 @@ post-collision values.
       $h_i = h^*_{\bar i}$ (no flux of $\phi$ through a wall;
       `phase_boundaries()`);
    2. `phase_cell()`: $\nabla\phi$, $\nabla^2\phi$ (2.5); $\mu_\phi$ (3.2);
-      $\rho$, $\nu$, $\omega$ (3.1); $p^*$ and $\sum\mathbf c_i g_i$;
+      $\rho$, $\nu$, $\omega$ (3.1) and $\rho_m$; $p^*$ and $\sum\mathbf c_i g_i$;
       $\mathbf F$ without the viscous part and a first $\mathbf u$;
       $\mathbf F_\mu$ (3.10) and the corrected $\mathbf u$; the collision of
       $g$ (3.7); the collision of $h$ (2.3);
@@ -806,10 +839,10 @@ Discrete equilibrium after 20 000 steps from the tanh start:
 
 | W | $W_{fit}$ | $\max\vert\phi-\tanh\vert$ | $\vert\mathbf u\vert_{max}$, ratio 1 | $\vert\mathbf u\vert_{max}$, ratio 1000 |
 |---|---|---|---|---|
-| 3 | 3.07 | 9.4e-3 | 3.2e-7 | 8.3e-10 |
-| 4 | 4.06 | 5.3e-3 | 5.3e-8 | 1.6e-10 |
-| 5 | 5.04 | 3.9e-3 | 8.0e-9 | 3.3e-11 |
-| 8 | 8.03 | 1.5e-3 | 1.8e-11 | 1.2e-12 |
+| 3 | 3.07 | 9.4e-3 | 3.5e-7 | 7.9e-10 |
+| 4 | 4.06 | 5.3e-3 | 5.7e-8 | 1.3e-10 |
+| 5 | 5.04 | 3.9e-3 | 8.3e-9 | 2.1e-11 |
+| 8 | 8.03 | 1.5e-3 | 1.8e-11 | 1.3e-12 |
 
 The equilibrium is 1–2 % wider than the requested $W$ and within
 $5\times10^{-3}$ of tanh at $W = 4$; the error falls like $W^{-2}$ between
@@ -849,53 +882,76 @@ $k = 2\pi/n$, i.e. over $(n/2\pi)^2/\nu \approx 4000$ steps for $n = 128$
 and 16 000 steps for $n = 256$. A first version of the script started
 from $p = 0$; after 20 000 steps the $W = 8$ jump was still off by up to
 17 % and moving. The script prints how much $\Delta p$ changed over the
-last quarter of the run; it is $\le 7\times10^{-4}$ (relative) in every case
+last quarter of the run; it is at most $2\times10^{-3}$ (relative) in every case
 below.
 
-**Expected.** The Laplace law holds for a sharp interface. A diffuse
-interface has two errors (§3.3): the curvature varies across the layer, an
-error of relative size $(W/R)^2$ (the radius itself is defined only to
-within the layer; $R_{eff}$ removes part of that), and the discretisation
-error of the profile, of relative size $1/W^2$ (§2.5, §6.1), which does not
-fall as $R$ grows.
+**Expected.** The Laplace law holds for a sharp interface. In a diffuse
+interface the curvature varies across the layer, an error of relative size
+$(W/R)^2$ (§3.3). The radius itself is defined only to within the layer, so the table
+gives the error with $R$ and with $R_{eff}$.
+
+**The surface tension of a discrete interface.** On the grid there would be a second
+error, which does not fall as $R$ grows: an interface of $W$ cells does not carry
+all of $\sigma$. With sums in place of the integrals of §3.3 the jump is
+
+$$
+\Delta p = \frac{(d-1)\,a\,\sigma}{R},\qquad
+a(W) = \frac{\kappa}{\sigma}\sum_x\left[\frac{\phi(x+1) - \phi(x-1)}{2}\right]^2,
+$$
+
+with (3.3) for $\kappa$, the lattice gradient (2.5), and the sum over the profile that the phase
+equation settles to on the grid. That profile follows from (2.3): at rest no $\phi$
+crosses a face between two cells, and for every mobility this gives
+
+$$
+\phi(x+1) - \phi(x) = \tfrac12\left[S(x) + S(x+1)\right],\qquad S = \frac{4\phi(1-\phi)}{W},
+$$
+
+the trapezoidal rule for the equation $\phi' = S$ of the tanh. Its solution is a little
+wider than the tanh, as §6.1 finds. Expanded in $1/W$, the lattice gradient takes
+$16/(15W^2)$ away from $\sigma$ and the wider profile another $4/(15W^2)$. The code uses
+
+$$
+a(W) = 1 - \frac{4}{3W^2} + \frac{3}{W^4},
+$$
+
+where the last term is fitted to the sum, and `set_interface()` divides $\sigma$ by it.
+`flat_interface.py` prints both:
+
+| $W$ | sum over the settled profile | $1 - 4/(3W^2) + 3/W^4$ |
+|---|---|---|
+| 3 | 0.8842 | 0.8889 |
+| 4 | 0.9282 | 0.9284 |
+| 5 | 0.9517 | 0.9515 |
+| 8 | 0.9800 | 0.9799 |
+
+The versions up to 0.3.2 did not have this factor. Their pressure jump was 7 % too low at $W = 4$,
+whatever the radius, and a capillary wave 3.8 % too slow.
 
 **Result.** Relative error of $\Delta p$ against $(d-1)\sigma/R$ (in brackets:
 against $(d-1)\sigma/R_{eff}$), and the largest velocity:
 
 | case | R | error | $\vert\mathbf u\vert_{max}$ |
 |---|---|---|---|
-| 2D, W 4, ratio 1 | 12 / 16 / 20 / 24 / 32 | −6.1 / −6.6 / −6.8 / −6.9 / −7.0 % (−5.0 / −6.0 / −6.4 / −6.6 / −6.9 %) | 1.9e-6 – 1.6e-6 |
-| 2D, W 4, ratio 1000 | 12 / 16 / 20 / 24 / 32 | −2.6 / −2.1 / −1.5 / −0.8 / +0.8 % (−1.4 / −1.5 / −1.1 / −0.5 / +1.0 %) | 9.2e-9 – 6.0e-9 |
-| 2D, W 8, ratio 1 | 32 / 48 / 64 | −1.5 / −1.8 / −1.9 % (−0.9 / −1.5 / −1.8 %) | 9.5e-8 – 7.2e-8 |
-| 3D, W 4, ratio 1 | 10 / 14 / 18 | −5.5 / −6.4 / −6.7 % (−2.5 / −4.8 / −5.7 %) | 1.9e-6 – 1.5e-6 |
-| 3D, W 4, ratio 1000 | 10 / 14 / 18 | −3.6 / −3.9 / −3.7 % (−0.6 / −2.3 / −2.8 %) | 8.0e-9 – 7.7e-9 |
+| 2D, W 4, ratio 1 | 12 / 16 / 20 / 24 / 32 | +1.2 / +0.6 / +0.4 / +0.3 / +0.2 % (+2.3 / +1.3 / +0.8 / +0.6 / +0.3 %) | 2.1e-6 – 1.8e-6 |
+| 2D, W 4, ratio 1000 | 12 / 16 / 20 / 24 / 32 | +1.4 / +0.8 / +0.5 / +0.4 / +0.3 % (+2.5 / +1.5 / +1.0 / +0.7 / +0.4 %) | 8.6e-9 – 5.5e-9 |
+| 2D, W 8, ratio 1 | 32 / 48 / 64 | +0.5 / +0.2 / +0.1 % (+1.2 / +0.5 / +0.2 %) | 9.8e-8 – 7.6e-8 |
+| 3D, W 4, ratio 1 | 10 / 14 / 18 | +1.8 / +0.9 / +0.5 % (+5.0 / +2.5 / +1.5 %) | 2.0e-6 – 1.6e-6 |
+| 3D, W 4, ratio 1000 | 10 / 14 / 18 | +2.2 / +1.2 / +0.8 % (+5.5 / +2.9 / +1.8 %) | 7.9e-9 – 7.2e-9 |
 
-The pressure jump follows $1/R$ (2D) and $2/R$ (3D), but at $W = 4$ and
-density ratio 1 it is about 7 % low, **whatever the radius**: the error
-does not fall from $R = 12$ to 32. It falls with $W$: from −7 % at
-$W = 4$ to −1.8 % at $W = 8$ ($R = 48$–64), a factor of about 4 for a
-doubled $W$. So it is the $1/W^2$ discretisation error of the interface —
-in effect the discrete interface carries a surface tension about
-$7\,\%\cdot(4/W)^2$ below the requested $\sigma$ — not a $W/R$ (Cahn number)
-error. The $R_{eff}$ correction matters only for the smallest drops.
-
-At density ratio 1000 the error is smaller (between −2.6 and +0.8 % in 2D,
-−3.7 % in 3D); in 2D it drifts with $R$ and reaches +0.8 % at $R = 32$,
-where the drop fills half the box. We have not traced why the density ratio changes
-the discrete error: the pressure correction $-p^* c_s^2\nabla\rho$ (§3.4)
-and the density weighting of every force enter the balance only when
-$\rho$ varies, so the two cases are different discrete problems. For a
-rough guide: at $W = 4$ expect the capillary pressure within 7 %; use
-$W = 8$ (and twice the grid) for 2 %.
+The pressure jump follows $1/R$ (2D) and $2/R$ (3D). What is left is about
+$0.1\,(W/R)^2$, in 2D and 3D, with interfaces of 4 and of 8 cells: the error of a diffuse
+interface, as expected. The density ratio changes it by no more than 0.5 %. The error is
+smaller with $R$, the radius of the line $\phi = \tfrac12$ at the start, than with $R_{eff}$.
 
 **Spurious currents.** The velocity of a drop at rest should be zero; it
 is not, because the discrete force $\mu_\phi\nabla\phi$ is not exactly a
 gradient (§3.3). The currents are small, $|\mathbf u|_{max} \approx
 2\times10^{-6}$ at $W = 4$ and ratio 1, i.e. a capillary number
 $\rho\nu|\mathbf u|/\sigma = 2\times10^{-4}$, and they fall by a factor 20 at
-$W = 8$. At ratio 1000 they are 200 times smaller: the drop is 1000 times
+$W = 8$. At ratio 1000 they are 220 to 330 times smaller: the drop is 1000 times
 heavier and its dynamic viscosity 1000 times larger, and the currents
-scale with $\sigma/\mu$ (§6.6 shows the same for $\nu = 0.01$: about 7 times
+scale with $\sigma/\mu$ (§6.6 shows the same for $\nu = 0.01$: about 8 times
 the currents at $\nu = 0.1$). They are steady (they do not grow), and the
 phase field stays in $[-1.6\times10^{-6}, 1]$.
 
@@ -909,7 +965,7 @@ spurious velocity, $\sigma = 10^{-3}$, $\nu = 0.1$.*
 
 A static drop tests the pressure; a moving interface tests the dynamics. A
 drop deformed into an ellipse oscillates under surface tension, and for
-small amplitude the frequency is known in closed form.
+small amplitude the motion is known exactly, with viscosity too.
 
 **Theory (2D, inviscid, linear).** Take a circular drop of radius $R$,
 density $\rho_{in}$, in a fluid of density $\rho_{out}$, and perturb its
@@ -948,66 +1004,68 @@ here. This is the 2D (cylinder) counterpart of Lamb's result for a sphere
 (Lamb 1932, §275, from memory, unverified; the derivation above does not
 depend on it).
 
-**Viscous correction.** Viscosity damps the oscillation and lowers its
-frequency. For small $\nu$ both effects come from a boundary layer of
-thickness $\sqrt{\nu/\omega}$ at the interface, so both are of relative
-size $\sqrt{\nu/(\omega R^2)}$ (and, for the damping, a bulk part
-proportional to $\nu n^2/R^2$). The test therefore runs several $\nu$ and
-extrapolates the period to $\nu \to 0$.
+**Theory with viscosity.** Viscosity damps the oscillation and lowers its
+frequency. The linear problem still has an exact solution (Miller & Scriven 1968 treat the
+sphere). Write the velocity with a
+stream function $\psi(r, t)\,e^{in\theta}$, $u_r = in\psi/r$ and
+$u_\theta = -\partial_r\psi$, and take the Laplace transform in time (variable $s$) of a flow
+that starts at rest. The linearised momentum equation leaves in each fluid a part without vorticity and a part
+with it, with the modified Bessel functions $I_n$, $K_n$ and $q = \sqrt{s/\nu}$:
+$$
+\hat\psi_{in} = A r^n + B I_n(qr),\qquad \hat\psi_{out} = C r^{-n} + D K_n(qr).
+$$
+At $r = R$ both velocities and the tangential stress
+$\mu\,(\partial_\theta u_r/r + \partial_r u_\theta - u_\theta/r)$ are the same on the two sides. These
+three equations give the four coefficients per unit of $\hat u_r(R)$, and with them the
+jump of the normal stress that this motion needs, $[p - 2\mu\,\partial_r u_r] = -Z(s)\,\hat u_r$. The surface
+tension supplies $K\hat a$ with $K = (n^2 - 1)\sigma/R^2$, and the interface moves with the
+fluid, $s\hat a - a(0) = \hat u_r$. So
+$$
+\frac{\hat a(s)}{a(0)} = \frac{1}{s + K/Z(s)} .
+$$
+The function `theory` of the script transforms this back to $a(t)$ with Talbot's method
+(Abate & Valkó 2004). Without viscosity
+$Z = (\rho_{in} + \rho_{out})Rs/n$, and $a(t) = a(0)\cos\omega_n t$ comes back. With the same
+$\nu$ in both fluids the curve depends, in units of $1/\omega_n$, on the two densities and on
+$x = \sqrt{\nu/(\omega_n R^2)}$ only, the thickness of the boundary layer at the interface over the radius.
 
 **Test** (`oscillation.py`). $R = 32$ (also 48 and 64), $W = 4$, $M = 0.02$,
 $\sigma = 0.04$, $\varepsilon = a(0)/R = 0.05$, mode 2, periodic box
 $6R \times 6R$; the drop starts at rest. The deformation
 $a(t) = (r_x - r_y)/2$ is read from the $\phi = \tfrac12$ crossing along the
-two axes; the period from its zero crossings and the decay rate from its
-extrema, over 2.6 theoretical periods.
+two axes, over 2.6 periods $2\pi/\omega_n$. The period is taken from the zero crossings and the
+decay rate $\gamma$ from the extrema, for the run and for the theory in the same way.
 
-**Result.** Density 1/1, the measured period against the inviscid theory,
-with $x = \sqrt{\nu/(\omega R^2)}$:
+**Result.**
 
-| R | $\nu$ | $x$ | period (steps) | theory | error | $\gamma/\omega$ |
-|---|---|---|---|---|---|---|
-| 32 | 0.04 | 0.143 | 3909 | 3283 | +19.1 % | 0.120 |
-| 32 | 0.02 | 0.101 | 3785 | 3283 | +15.3 % | 0.077 |
-| 32 | 0.01 | 0.071 | 3716 | 3283 | +13.2 % | 0.048 |
-| 32 | 0.005 | 0.051 | 3682 | 3283 | +12.1 % | 0.029 |
-| 48 | 0.01 | 0.065 | 6680 | 6032 | +10.8 % | 0.044 |
-| 64 | 0.01 | 0.060 | 10185 | 9287 | +9.7 % | 0.042 |
+| $\rho_{in}/\rho_{out}$ | R | $\nu$ | $x$ | period (steps) | theory | error | $\gamma/\omega_n$ | theory |
+|---|---|---|---|---|---|---|---|---|
+| 1/1 | 32 | 0.04 | 0.143 | 3749 | 3657 | +2.5 % | 0.125 | 0.120 |
+| 1/1 | 32 | 0.02 | 0.101 | 3639 | 3539 | +2.8 % | 0.078 | 0.080 |
+| 1/1 | 32 | 0.01 | 0.071 | 3580 | 3460 | +3.5 % | 0.049 | 0.054 |
+| 1/1 | 32 | 0.005 | 0.051 | 3547 | 3407 | +4.1 % | 0.029 | 0.037 |
+| 1/1 | 48 | 0.01 | 0.065 | 6434 | 6324 | +1.7 % | 0.044 | 0.049 |
+| 1/1 | 64 | 0.01 | 0.060 | 9807 | 9704 | +1.1 % | 0.042 | 0.045 |
+| 10/1 | 32 | 0.02 | 0.155 | 8187 | 8074 | +1.4 % | 0.089 | 0.096 |
+| 100/1 | 32 | 0.02 | 0.269 | 24873 | 24782 | +0.4 % | 0.220 | 0.221 |
 
-At $R = 32$ the error is linear in $x$, as the boundary-layer argument
-predicts: $0.759\,x + 0.080$. Removing that viscous part leaves the
-inviscid error, $+8.0$, $+5.9$ and $+5.1$ % at $R = 32$, 48 and 64: it
-falls as the drop grows, but not to zero. §6.2 explains most of what is
-left. At $W = 4$ and density ratio 1 the Laplace jump is 7 % low at every
-radius, so the drop behaves as if $\sigma$ were 7 % smaller; since
-$T \propto \sigma^{-1/2}$ the period is $1/\sqrt{0.93} - 1 = 3.7$ % long
-from that alone. The rest, $4.3$, $2.2$ and $1.4$ %, falls by a factor 3
-from $R = 32$ to 64 (between $1/R$ and $1/R^2$), as the interface
-corrections should ($W/R = 1/8$ to $1/16$; the nonlinear
-correction of the amplitude is of order $\varepsilon^2 = 0.25$ %). So the code's capillary dynamics
-agrees with Lamb's frequency, once the surface-tension deficit of the
-$W = 4$ interface is accounted for. A wider interface would remove it
-(§6.2, −1.8 % at $W = 8$).
+The period is a little too long, and the more so the smaller the drop is in cells: by 3.5, 1.7 and
+1.1 % at $R = 32$, 48 and 64. A part of it is the neighbouring drops of the periodic box,
+which the theory does not have: in a box of $10R$ the 3.5 % become 3.0 %. The error also grows
+when $\nu$ falls. At $\nu = 0.005$ the boundary layer, $xR$, is 1.6 cells thick, less than the
+interface, and the damping is a fifth too weak. The formula without viscosity would be 6 to
+14 % off.
 
-Unequal densities, $\nu = 0.02$, $R = 32$: drop/fluid 10/1, period
-+9.5 % ($x = 0.155$); 100/1, +9.7 % ($x = 0.27$). The viscous correction
-for unequal densities was not separated here. The bubble 1/1000 (light
-inside) is the hard case. With BGK it blows up after 734 steps, although a
-static drop at this ratio and $\nu = 0.03$ is stable (§6.6). The
-oscillation drives a velocity of $10^{-3}$ across the interface, while the
-static drop has $10^{-8}$. With MRT it runs, but it is no test of the
-theory: $\rho_{in} + \rho_{out} \approx 1000$ makes $\omega$ so small that
-$x = 0.48$, and the motion is close to overdamped (Figure 3a). The theory
-needs $x \ll 1$; $x = 0.05$ would need $\nu \approx 2\times10^{-4}$ here,
-out of reach.
+A light bubble (1/1000, $\nu = 0.02$, $R = 32$) has $x = 0.48$ and hardly oscillates. It passes the
+circle once, by 6 % of the first deformation (theory 10 %), and creeps back. The run stays within
+$0.042\,a(0)$ of the theory, 0.07 cells, with BGK and with MRT.
 
 ![oscillating drop](multiphase/oscillation.png)
 
-*Figure 3. (a) Deformation of the drop against time, scaled by the
-theoretical period, for several densities and viscosities. (b) Period
-error against the boundary-layer parameter $\sqrt{\nu/(\omega R^2)}$; the
-dotted line is the linear fit to the $R = 32$ runs. The bubble 1/1000
-(+192 %, $x = 0.48$) is off the scale.*
+*Figure 3. (a) Deformation of the drop against time, in units of the
+period without viscosity, for several densities and viscosities: runs (markers) and linear
+theory (lines). (b) How much longer than without viscosity the period is, against
+$x = \sqrt{\nu/(\omega_n R^2)}$, for the runs and the theory.*
 
 ### 6.4 A rising bubble: the Hysing et al. benchmark
 
@@ -1033,40 +1091,44 @@ authors' report, Tables XII and XVI).
 
 | case | $D$ in cells | $V_{c,max}$ (at $t$) | second peak (at $t$) | $y_c(3)$ |
 |---|---|---|---|---|
-| 1 | 32 | 0.2405 (0.893) | | 1.0682 |
-| 1 | 64 | 0.2407 (0.907) | | 1.0749 |
-| 1 | 128 | 0.2410 (0.914) | | 1.0786 |
-| 1 | 256 | 0.2417 (0.929) | | 1.0804 |
+| 1 | 32 | 0.2394 (0.900) | | 1.0653 |
+| 1 | 64 | 0.2397 (0.907) | | 1.0727 |
+| 1 | 128 | 0.2402 (0.907) | | 1.0767 |
+| 1 | 256 | 0.2405 (0.921) | | 1.0788 |
 | 1 | Hysing et al. | 0.2417–0.2421 (0.921–0.931) | | 1.080–1.082 |
-| 2 | 32 | 0.2540 (0.743) | 0.2202 (1.643) | 1.0966 |
-| 2 | 64 | 0.2516 (0.707) | 0.2252 (1.850) | 1.1067 |
-| 2 | 128 | 0.2510 (0.729) | 0.2315 (1.964) | 1.1184 |
-| 2 | 256 | 0.2499 (0.714) | 0.2352 (2.014) | 1.1279 |
+| 2 | 32 | 0.2526 (0.771) | 0.2166 (1.643) | 1.0900 |
+| 2 | 64 | 0.2515 (0.707) | 0.2203 (1.636) | 1.1026 |
+| 2 | 128 | 0.2508 (0.721) | 0.2264 (1.836) | 1.1141 |
+| 2 | 256 | 0.2496 (0.743) | 0.2301 (1.979) | 1.1237 |
 | 2 | Hysing et al. | 0.2502–0.2524 (0.728–0.733) | 0.2393–0.2440 (1.98–2.07) | 1.125–1.138 |
 
-Case 1 converges to the benchmark. In case 2 the first peak is right from
+In case 1 the height at the end gains half as much with every finer grid, and that
+leads to the benchmark value; at $D = 256$ it is 0.2 % low. The rise velocity settles about 0.4 % below the benchmark,
+in runs with 1, 2.5 and 5 times this mobility alike. A part of that is the artificial
+compressibility of (3.8): the bubble grows by 0.55 % while it rises, and from $t = 1$ on the mean velocity in it
+is on average 0.35 % lower than the speed of its centre of mass. In case 2 the first peak is right from
 $D = 64$ on. Then the tails grow, a few cells thick, and the second peak and
 the final height approach the reference from below as the grid gets finer. At
-$D = 256$ the height is in the range of the three codes and the second peak is
-1.7 % below it.
+$D = 256$ the height is 0.1 % below the range of the three codes and the second peak
+3.8 % below it.
 
 **The start pressure decides.** Case 2 at $D = 64$ with BGK, on the same grid
 and with the same time step, from four start pressures:
 
 | Start pressure | $V_{c,max}$ (at $t$) | $y_c(3)$ |
 |---|---|---|
-| hydrostatic pressure of each column of cells, zero at the bottom | blows up at $t = 0.14$ | |
-| the same, zero on average at the interface | 0.294 (0.69) | 1.102 |
-| the same, with the weight of the heavy fluid taken out by $\mathbf F_b$ (§3.5) | 0.158 (1.29) | 0.831 |
-| pressure of the two fluids at rest under gravity and surface tension, zero on average at the interface | 0.251 (0.73) | 1.105 |
+| hydrostatic pressure of each column of cells, zero at the bottom | 0.153 (0.62) | 1.117 |
+| the same, zero on average at the interface | 0.289 (0.80) | 1.099 |
+| the same, with the weight of the heavy fluid taken out by $\mathbf F_b$ (§3.5) | 0.289 (0.81) | 1.107 |
+| pressure of the two fluids at rest under gravity and surface tension, zero on average at the interface | 0.251 (0.71) | 1.102 |
 
-The hydrostatic pressure of single columns is no equilibrium: next to the
-bubble the columns have different weights. What is left over sets off sound
-waves, and in a light bubble in a heavy fluid they carry the first peak away.
-An older script on `Solver`,
+Only the last one gives the first peak of the benchmark. The hydrostatic pressure of single
+columns is no equilibrium: next to the bubble the columns have different weights. What is left over sets off sound
+waves, and in a light bubble in a heavy fluid they carry the first peak away. With the
+pressure zero at the bottom the bubble also starts at a high pressure, of which its curved interface
+leaves a small part as a false force (§3.5). An older script on `Solver`,
 [`docs/multiphase/rising_bubble.py`](multiphase/rising_bubble.py), has the
-first of these starts and, as `reduced`, one in which the bubble is weightless;
-with both, case 2 blows up on this grid.
+first of these starts and, as `reduced`, one in which the bubble is weightless.
 
 ![rising bubble](multiphase/rising_bubble.png)
 
@@ -1090,7 +1152,7 @@ $\sum\phi$:
 | flat interface, $4\times128$, ratio 1000 | 1 / 10 / 100 / 1000 / 10 000 | 0 / −8.9e-16 / −9.5e-15 / −9.9e-14 / −9.9e-13 |
 | flat interface, all cases | 20 000 | −2.0e-12 |
 | Laplace, 2D / 3D | 20 000 / 10 000 | −2e-12 / −1e-12 |
-| oscillating drop, all cases | up to 60 000 | ≤ 5e-12 |
+| oscillating drop, all cases | up to 190 000 | ≤ 2e-11 |
 
 Mass is conserved to round-off. The drift grows linearly, about
 $10^{-16}$ per step: a systematic bias of one unit in the last digit per
@@ -1120,31 +1182,35 @@ moving drop sees the same physics). Reported: stable or not, the Laplace
 error, the largest spurious velocity $|\mathbf u - \mathbf U|$ and the
 $L^1$ change of $\phi$ after the crossing.
 
-**Result** (stable = no NaN; the last column gives the static Laplace
-error and the moving-drop shape change; "–" = blew up):
+**Result** (ok = both runs finite, and at the end $|\mathbf u - \mathbf U| < 0.01$
+in every cell; "–" = at least one of them not):
 
 | collision, $\nu$ ($\tau$) | 1 | 10 | 100 | 1000 | $10^4$ | $10^5$ |
 |---|---|---|---|---|---|---|
 | BGK, 0.1 (0.8) | ok | ok | ok | ok | ok | ok |
-| BGK, 0.03 (0.59) | ok | ok | ok | ok | – | – |
+| BGK, 0.03 (0.59) | ok | ok | ok | ok | ok | – |
 | BGK, 0.01 (0.53) | ok | ok | – | – | – | – |
 | MRT, 0.01 (0.53) | ok | ok | ok | ok | ok | ok |
 
 Where stable, the results hardly depend on the ratio: at ratio 1000 the
-Laplace error is −1.5 % (BGK, $\nu = 0.1$ and 0.03) and −1.6 % (MRT), the
-largest spurious velocity is $7.6\times10^{-9}$, $2.3\times10^{-8}$,
-$5.8\times10^{-8}$, and the drop returns after one crossing with an $L^1$
-shape change of 0.003 at every ratio from 10 up (0.004–0.006 at ratio 1),
-with $|\mathbf u - \mathbf U| \le 1.6\times10^{-7}$ at ratio 1000.
+Laplace error is +0.5 % (BGK, $\nu = 0.1$), +0.1 % (BGK, 0.03) and −0.3 % (MRT), the
+largest spurious velocity is $6.9\times10^{-9}$, $2.1\times10^{-8}$,
+$5.3\times10^{-8}$, and the drop returns after one crossing with an $L^1$
+shape change of 0.0032 to 0.0036 at every ratio from 10 up (0.0043 to 0.0058 at ratio 1),
+with $|\mathbf u - \mathbf U| \le 1.5\times10^{-7}$ at ratio 1000. The script starts from $p = 0$.
+BGK at $\nu = 0.01$ has not damped the sound of that start after 20 000 steps (§6.2), so its
+Laplace error is still +7 and −10 % at ratio 1 and 10.
 
 So: **a static or uniformly moving drop at ratio 1000 runs stably**, with
 BGK down to $\nu = 0.03$, and with MRT down to at least $\nu = 0.01$, up to
 $10^5$. For this flow the limit is set by $\tau$ (the viscosity), not by the
-ratio itself: BGK at $\nu = 0.01$ fails already at ratio 100. These are
+ratio itself: BGK at $\nu = 0.01$ fails already at ratio 100. The same two runs with
+other viscosities, at ratio 100 and 1000: BGK still holds at $\nu = 0.02$, TRT and MRT hold
+down to 0.003, the smallest value tried. These are
 short runs of a simple flow. Two flows with a moving, changing interface were
 tried at ratio 1000: the rising bubble of Hysing et al., case 2, follows the
-benchmark with TRT and the right start pressure (§6.4); the oscillating light
-bubble (1/1000) blows up with BGK (§6.3).
+benchmark with TRT and the right start pressure (§6.4); the deformed light
+bubble (1/1000) of §6.3 runs with BGK and with MRT.
 
 ---
 
@@ -1219,7 +1285,7 @@ bash docs/multiphase/build_cpp.sh build/release
 which prints
 
 ```
-dp = 4.9260e-05  sigma/R = 5.0000e-05  error -1.48 %  max|u| = 7.6e-09  mass drift = -2.0e-12
+dp = 5.0272e-05  sigma/R = 5.0000e-05  error +0.54 %  max|u| = 6.9e-09  mass drift = -2.0e-12
 ```
 
 ### 7.3 What does not combine with a phase field
@@ -1265,20 +1331,19 @@ resolve.
 
 **High density ratio.** The velocity-based model is what allows large
 ratios. The limit found in §6.6 is set by the viscosity: at ratio 1000,
-BGK needs $\nu \gtrsim 0.03$ for a drop at rest, and more when the
-interface moves fast (§6.3: the oscillating bubble fails at $\nu = 0.02$);
+BGK needs $\nu \approx 0.02$ for a drop at rest or in uniform motion, and more when the
+interface moves fast (a Rayleigh–Taylor spike at ratio 999 and $\nu = 0.02$, which reached 0.07 cells per
+step, blew up);
 TRT and MRT (`collision="trt"`, `"mrt"`), which damp the non-hydrodynamic
-modes that BGK leaves, both held a drop at rest at ratio 1000 down to
+modes that BGK leaves, both held such a drop at ratio 1000 down to
 $\nu = 0.003$, the smallest value tried, and MRT holds ratio $10^5$ at
-$\nu = 0.01$. At large ratios also: start from the pressure of the fluids at
-rest (§3.5, §6.4), and expect the shear across the steep layer of $\ln\rho$
-to be under-resolved at $W = 4$ (methods §18, layered Poiseuille).
+$\nu = 0.01$. At large ratios also start from the pressure of the fluids at
+rest (§3.5, §6.4).
 
-**The capillary pressure is a few percent low.** At $W = 4$ and equal
-densities the Laplace jump is 7 % below $\sigma/R$ at every radius (§6.2),
-and a capillary oscillation is correspondingly slow (§6.3). The error
-falls like $1/W^2$ (−1.8 % at $W = 8$). If surface tension must be right to
-better than a few percent, widen the interface and refine the grid with it.
+**Small drops.** The diffuse interface makes the Laplace jump about $0.1\,(W/R)^2$ too high: 1.2 %
+for a drop of radius 12 cells at $W = 4$, 0.2 % for 32 cells (§6.2). An oscillation feels
+it more: with equal densities its period is 2.5 to 4 % too long at $R = 32$ (§6.3). If this matters, give the drop more cells
+at the same $W$.
 
 **Static tests need a pressure start.** A drop started from $p = 0$ sends
 sound waves through a periodic box, which only viscosity damps, over about
@@ -1362,6 +1427,9 @@ year and DOI agree) unless marked otherwise.
   Phase-field-based lattice Boltzmann modeling of large-density-ratio
   two-phase flows. *Phys. Rev. E* 97, 033309.
   doi:10.1103/PhysRevE.97.033309
+- Miller, C. A. & Scriven, L. E. (1968). The oscillations of a fluid
+  droplet immersed in another fluid. *J. Fluid Mech.*
+  doi:10.1017/S0022112068000832
 - Mitchell, T., Leonardi, C. & Fakhari, A. (2018). Development of a
   three-dimensional phase-field lattice Boltzmann method for the study of
   immiscible fluids at high density ratios. *Int. J. Multiphase Flow* 107,

@@ -1296,7 +1296,7 @@ class Solver:
         ``rho = rho_light + phi * (rho_heavy - rho_light)`` is close enough.
         Subtract its value at the interface: the errors of the method grow
         with the size of p there, and at a density ratio of 1000 a large one
-        can make a run blow up. :meth:`Simulation.set_phase
+        gives a wrong flow. :meth:`Simulation.set_phase
         <lattiflow.units.Simulation.set_phase>` computes a better start
         pressure by itself, with surface tension."""
         v = _np.asarray(phi, dtype=_np.float64)
