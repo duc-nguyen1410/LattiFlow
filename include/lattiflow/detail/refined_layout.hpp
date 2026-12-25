@@ -173,6 +173,7 @@ struct BlockTree {
   };
   std::array<int, 3> nb;  // level-0 blocks per direction
   std::vector<Node> nodes;
+  std::set<BlockKey> whole;  // regions that refine() does not split: keep()
 
   explicit BlockTree(const std::array<int, 3>& level0) : nb(level0) {
     for (int bz = 0; bz < nb[2]; ++bz)
@@ -253,8 +254,29 @@ struct BlockTree {
       }
       for (int z = lo[2]; z <= hi[2]; ++z)
         for (int y = lo[1]; y <= hi[1]; ++y)
-          for (int x = lo[0]; x <= hi[0]; ++x) split(make({L, x, y, z}));
+          for (int x = lo[0]; x <= hi[0]; ++x)
+            if (may_split({L, x, y, z})) split(make({L, x, y, z}));
     }
+  }
+  // refine() leaves these blocks on their level: `whole` has them, and on every finer level below
+  // max_level the regions beside them, whose split would split them too (2:1 balance).
+  void keep(const std::vector<BlockKey>& blocks, int max_level) {
+    whole.insert(blocks.begin(), blocks.end());
+    for (int L = 0; L + 1 < max_level; ++L)
+      for (const BlockKey& k : std::set<BlockKey>(whole))
+        for (int c = 0; c < (1 << D) && k[0] == L; ++c)
+          for (int dz = (D == 3 ? -1 : 0); dz <= (D == 3 ? 1 : 0); ++dz)
+            for (int dy = -1; dy <= 1; ++dy)
+              for (int dx = -1; dx <= 1; ++dx) {
+                const BlockKey n = beside({L + 1, 2 * k[1] + (c & 1), 2 * k[2] + ((c >> 1) & 1), 2 * k[3] + (c >> 2)},
+                                          dx, dy, dz);
+                if (whole.count({L, n[1] >> 1, n[2] >> 1, n[3] >> 1}) == 0) whole.insert(n);
+              }
+  }
+  bool may_split(BlockKey k) const {
+    for (; whole.count(k) == 0; k = {k[0] - 1, k[1] >> 1, k[2] >> 1, k[3] >> 1})
+      if (k[0] == 0) return true;
+    return false;
   }
   // 2:1 balance as in make_leaves(): around a split region there are regions of its level.
   void balance() {

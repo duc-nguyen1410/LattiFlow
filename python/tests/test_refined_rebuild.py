@@ -1,6 +1,6 @@
 """New blocks during a run (2D, flow only), here in a periodic box; with walls, inlets,
-outlets and bodies in test_refined_rebuild_walls.py. There is no public call yet: the tests use
-the compiled class, ``solver._c.rebuild(boxes)``."""
+outlets and bodies in test_refined_rebuild_walls.py, 3D in test_refined_rebuild_3d.py. There is no
+public call yet: the tests use the compiled class, ``solver._c.rebuild(boxes)``."""
 import numpy as np
 import pytest
 
@@ -226,36 +226,26 @@ def test_values_of_new_blocks(device, jump):
 
 CIRCLE = lf.circle(centre=(8, 8), radius=3)
 REFUSED = [
-    ("collision model", dict(collision="trt"), None),
-    ("Smagorinsky", dict(smagorinsky=0.1), None),
-    ("immersed bodies", {}, lambda s: s.add_geometry(CIRCLE, method="ibm")),
-    ("porous zones", {}, lambda s: s.add_porous(0.5, 10.0)),
-    ("scalars", {}, lambda s: s.add_scalar(0.01)),
-    ("Brinkman", {}, lambda s: s.set_brinkman(np.full((32, 32), 0.01))),
-    ("sponge", {}, lambda s: s.set_sponge(np.full((32, 32), 0.01))),
-    ("force per cell", {}, lambda s: s.set_body_force_field(np.full((2, 32, 32), 1e-6))),
-    ("a body force", {}, lambda s: setattr(s, "body_force", (1e-6, 0.0))),
-    ("time averages", {}, lambda s: s.start_averaging()),
+    ("immersed bodies", lambda s: s.add_geometry(CIRCLE, method="ibm")),
+    ("porous zones", lambda s: s.add_porous(0.5, 10.0)),
+    ("scalars", lambda s: s.add_scalar(0.01)),
+    ("Brinkman", lambda s: s.set_brinkman(np.full((32, 32), 0.01))),
+    ("sponge", lambda s: s.set_sponge(np.full((32, 32), 0.01))),
+    ("force per cell", lambda s: s.set_body_force_field(np.full((2, 32, 32), 1e-6))),
+    ("a body force", lambda s: setattr(s, "body_force", (1e-6, 0.0))),
+    ("time averages", lambda s: s.start_averaging()),
 ]
 
 
 @pytest.mark.filterwarnings("ignore::lattiflow.ExperimentalWarning")
-@pytest.mark.parametrize("name, options, add", REFUSED, ids=[r[0] for r in REFUSED])
-def test_what_is_not_possible_yet(name, options, add):
+@pytest.mark.parametrize("name, add", REFUSED, ids=[r[0] for r in REFUSED])
+def test_what_is_not_possible_yet(name, add):
     boxes = [((16, 16), (32, 32), 1)]
-    s = lf.Solver((32, 32), device="cpu", refine=boxes, **options)
-    if add:
-        add(s)
+    s = lf.Solver((32, 32), device="cpu", refine=boxes)
+    add(s)
     s.run(2)
     with pytest.raises(RuntimeError, match=name):
         rebuild(s, boxes)
-
-
-def test_not_in_3d():
-    s = lf.Solver((32, 32, 32), device="cpu", refine=[((16, 16, 16), (32, 32, 32), 1)])
-    s.run(1)
-    with pytest.raises(RuntimeError, match="3D"):
-        s._c.rebuild([])
 
 
 def test_one_step_after_the_state_was_set(tmp_path):

@@ -743,7 +743,7 @@ class Simulation:
                 UnitsWarning, stacklevel=stacklevel)
 
     def follow(self, vorticity: float = 0.1, max_level: int = 2, every: float | None = None) -> None:
-        """Let the refinement follow the flow (2D, with ``refine``): during
+        """Let the refinement follow the flow (with ``refine``): during
         the run the grid becomes finer where the velocity changes quickly from
         cell to cell, and coarser again where it no longer does, e.g. along the
         vortices of a wake::
@@ -762,18 +762,19 @@ class Simulation:
         Mass and momentum are the same before and after a change of the blocks.
 
         The boxes of ``refine`` stay refined. The blocks at a body stay on
-        ``max_level``, and so do those at a face "pressure_extrapolated",
-        "outflow" or "zero_gradient": a change of the level at such an outlet
-        would send sound through the whole flow. :meth:`velocity` and the
-        other fields come on the uniform grid of the finest level, whichever
-        levels are there; :attr:`blocks` and :meth:`level_map` show the grid
-        of the moment.
+        ``max_level``. Those beside a face "pressure_extrapolated", "outflow"
+        or "zero_gradient" keep the level that they have at the start, the
+        coarsest one or that of a box of ``refine``: a change of the level at
+        such an outlet would send sound through the whole flow.
+        :meth:`velocity` and the other fields come on the uniform grid of the
+        finest level, whichever levels are there; :attr:`blocks` and
+        :meth:`level_map` show the grid of the moment.
 
-        It works with walls, inlets, outlets, free-slip and periodic sides,
-        bodies at rest ("staircase", "interpolated") and the collision model
-        "bgk". Everything else stops at the start of the run with an error
-        that names it: 3D, scalars and gravity, body forces, moving bodies,
-        porous zones, sponge layers, time averages, LES.
+        It works in 2D and 3D, with walls, inlets, outlets, free-slip and
+        periodic sides, bodies at rest ("staircase", "interpolated"), every
+        collision model and LES. Everything else stops at the start of the run
+        with an error that names it: scalars and gravity, body forces, moving
+        bodies, porous zones, sponge layers, time averages.
 
         Parameters
         ----------
