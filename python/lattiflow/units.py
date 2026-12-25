@@ -1568,8 +1568,8 @@ class Simulation:
             at the interface. From any other pressure
             the run starts with sound waves, which the fluids hardly damp. The
             error of the method grows with the size of the pressure at the
-            interface; at a density ratio of 1000 a large one can make a run
-            blow up.
+            interface; at a density ratio of 1000 a large one gives a wrong
+            flow.
         """
         if self._fluids is None:
             raise RuntimeError("set_phase: call add_phase_field first")
@@ -1618,6 +1618,7 @@ class Simulation:
         light, heavy = to(f["density"], "density")
         rho = light + _np.clip(phi, 0, 1) * (heavy - light)  # clipped as in the solver
         sigma, width = to(f["surface_tension"], "force_per_length"), f["width"] / self.units.dx
+        sigma /= 1 - 4 / (3 * width**2) + 3 / width**4  # as set_interface() in phase_field.hpp
         faces = _open_faces(self.solver.geometry[self._inner] == 0, self.periodic)
         step = [open_ * (_np.roll(phi, -1, a) - phi) for a, open_ in enumerate(faces)]
         # surface tension: mu grad(phi), mu the chemical potential (docs/methods.md section 18)

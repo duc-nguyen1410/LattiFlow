@@ -118,9 +118,11 @@ validation table of [methods](../methods.md), section 18:
   $\sqrt{2\, At\, g / \bigl( (1 + At)\, 3 k \bigr)}$ with $k = 2 \pi / L$:
   the formula of Goncharov (2002) as quoted by Bian et al. (2020). For
   $At = 0.5$ it is 0.188 $\sqrt{g L}$ (computed here from the formula).
-- The growth rate of a small disturbance,
-  $n = \sqrt{At\, g k + \nu^2 k^4} - \nu k^2$, for Re = 3000 and an interface
-  that starts with the amplitude $0.01\,L$. The example always starts with
+- The growth rate of a small disturbance for Re = 3000 and an interface
+  that starts with the amplitude $0.01\,L$. The formula
+  $n = \sqrt{At\, g k + \nu^2 k^4} - \nu k^2$ is an approximation for a density that jumps at a
+  surface. [docs/multiphase/rt_linear.py](../multiphase/rt_linear.py) solves the linear
+  equations for the interface of 4 cells that the solver has. The example always starts with
   $0.1\,L$, so it does not measure this rate.
 
 The repository holds no curve of He, Chen & Zhang (1999) to compare with.
@@ -129,24 +131,24 @@ The repository holds no curve of He, Chen & Zhang (1999) to compare with.
 
 | Case | Cells across $L$ | LattiFlow | Reference | Number from |
 |---|---|---|---|---|
-| Default; bubble and spike at $t^*$ = 1, 2, 3, in $L$ | 64 | +0.200 and −0.216, +0.394 and −0.528, +0.581 and −0.897 | none in the repository | a run of the default command on a CPU made for this page |
-| `--width 128 --time 4`; bubble and spike at $t^*$ = 1, 2, 3, 4 | 128 | +0.203 and −0.221, +0.397 and −0.540, +0.583 and −0.906, +0.767 and −1.255 | none in the repository | the run on a GPU that made the animation |
-| The same case with `docs/multiphase/rayleigh_taylor.py`, which starts from the hydrostatic pressure of each column of cells; bubble and spike at $t^*$ = 1, 2, 3, 4 | 128 | +0.203 and −0.223, +0.399 and −0.542, +0.585 and −0.909, +0.770 and −1.261 | | `docs/multiphase/rt_L128_Re256_At0.5_a0.1_bgk.csv` (heights there are from the bottom wall; 2 is subtracted here) |
-| The same case; speed of the bubble at $t^*$ = 2, 3, 4 over the formula above | 128 | 1.03, 0.98, 0.99 | 1 | [methods](../methods.md), section 18 |
-| Re = 3000, start amplitude $0.01\,L$ with `docs/multiphase/rayleigh_taylor.py`; growth rate of the disturbance | 128 and 256 | −3.9 % and −2.6 % from the formula | | [methods](../methods.md), section 18; [validation list](../resources/validation.md) |
-| Short run of the test (`--width 32 --time 2`); bubble and spike at $t^* = 2$ | 32 | +0.385 and −0.500 | | comment in `python/tests/test_examples.py`, `test_rayleigh_taylor` |
+| Default; bubble and spike at $t^*$ = 1, 2, 3, in $L$ | 64 | +0.199 and −0.216, +0.391 and −0.524, +0.577 and −0.889 | none in the repository | a run of the default command on a CPU made for this page |
+| `--width 128 --time 4`; bubble and spike at $t^*$ = 1, 2, 3, 4 | 128 | +0.202 and −0.220, +0.395 and −0.536, +0.580 and −0.898, +0.764 and −1.244 | none in the repository | the run on a GPU that made the animation |
+| The same case with `docs/multiphase/rayleigh_taylor.py`, which starts from the hydrostatic pressure of each column of cells; bubble and spike at $t^*$ = 1, 2, 3, 4 | 128 | +0.201 and −0.219, +0.394 and −0.534, +0.579 and −0.899, +0.762 and −1.247 | | `docs/multiphase/rt_L128_Re256_At0.5_a0.1_bgk.csv` (heights there are from the bottom wall; 2 is subtracted here) |
+| The same case; speed of the bubble at $t^*$ = 2, 3, 4 over the formula above | 128 | 1.02, 0.97, 0.99 | 1 | [methods](../methods.md), section 18 |
+| Re = 3000, start amplitude $0.01\,L$ with `docs/multiphase/rayleigh_taylor.py`; growth rate of the disturbance | 128 and 256 | 0.0 % and +0.4 % from linear theory for an interface of 4 cells (−5.1 % and −3.4 % from the formula) | | [methods](../methods.md), section 18; [validation list](../resources/validation.md) |
+| Short run of the test (`--width 32 --time 2`); bubble and spike at $t^* = 2$ | 32 | +0.381 and −0.497 | | comment in `python/tests/test_examples.py`, `test_rayleigh_taylor` |
 
-The bubble of the default run is within 0.003 $L$ of the run with 128 cells
+The bubble of the default run is within 0.004 $L$ of the run with 128 cells
 at the three times; the spike, which is thinner, differs by up to 0.012 $L$.
 
-From the printed heights, the bubble rises by 0.186 $L$ from $t^* = 2$ to 3
-and by 0.184 $L$ from 3 to 4 with 128 cells, and by 0.187 $L$ from 2 to 3
+From the printed heights, the bubble rises by 0.185 $L$ from $t^* = 2$ to 3
+and by 0.184 $L$ from 3 to 4 with 128 cells, and by 0.186 $L$ from 2 to 3
 with 64 cells (differences computed here). The formula gives 0.188.
 
-The start pressure matters a little. From the hydrostatic pressure of each
+The start pressure hardly matters here. From the hydrostatic pressure of each
 column of cells, which leaves out the pressure differences between the
-columns, the two heights of the default case come out up to 0.006 $L$
-larger.
+columns, the two heights with 128 cells differ by at most 0.003 $L$ (second and
+third line of the table).
 
 ## Run time
 
@@ -155,7 +157,7 @@ Times measured for this case, with the file that states each.
 | Code | Hardware | Grid | Time simulated | Wall time | Number from |
 |---|---|---|---|---|---|
 | LattiFlow, `python examples/rayleigh_taylor.py` | 8 CPU threads | 64 × 256 | 3 time units (4800 steps) | about 5 s | docstring of `examples/rayleigh_taylor.py`, card of the [examples page](index.md) |
-| The same command | 8 CPU threads of a workstation that ran other jobs | 64 × 256 | the same | 6.0 s | the run made for this page |
+| The same command | 8 CPU threads of a workstation that ran other jobs | 64 × 256 | the same | 6.6 s | the run made for this page |
 | LattiFlow, `--width 128 --time 4 --device gpu --gif rayleigh_taylor.gif` | the workstation GPU, shared with other jobs | 128 × 512 | 4 time units (12 800 steps) | 23.6 s | the run that made the animation |
 
 ## Run it
@@ -193,10 +195,10 @@ without the progress lines:
 lattiflow.Simulation(x=(-0.0078125, 0.992188), y=(-2, 2) m, cells=(64, 256), Units(dx=0.015625 m, dt=0.000625 s, rho0=1 kg/m^3, tau=0.53, lattice velocity=0.04 (Mach 0.0693), Re=256), device='cpu')
   two fluids: light 1 kg/m^3 and 0.00390625 m^2/s (tau 0.53), heavy 3 kg/m^3 and 0.00390625 m^2/s (tau 0.53); surface tension 0.00012207 N/m; interface 0.0625 m wide (4 cells), mobility 0.001 m^2/s
 Rayleigh-Taylor, At = 0.5, Re = 256, L = 64 cells
-t* = 1: bubble +0.200 L, spike -0.216 L
-t* = 2: bubble +0.394 L, spike -0.528 L
-t* = 3: bubble +0.581 L, spike -0.897 L
-4800 steps: 13 MLUPS in the solver, 6.0 s total
+t* = 1: bubble +0.199 L, spike -0.216 L
+t* = 2: bubble +0.391 L, spike -0.524 L
+t* = 3: bubble +0.577 L, spike -0.889 L
+4800 steps: 12 MLUPS in the solver, 6.6 s total
 saved rayleigh_taylor.png
 ```
 

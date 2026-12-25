@@ -243,6 +243,17 @@ All notable changes to LattiFlow are listed here. The format follows
 
 ### Fixed
 
+- Two fluids: an interface passed too little pressure and momentum from one fluid to the other. With an interface
+  4 cells wide the heavy fluid kept 92 % of a uniform pressure at a density ratio of 10, 60 % at 100 and 30 % at 1000,
+  and layers that a force drives across their interfaces were accelerated 3, 18 and 32 % too slowly. Every
+  force is now divided by the mean density of the cell and its neighbours; both cases are exact
+  ([methods, section 18](docs/methods.md#18-two-phase-flow-conservative-phase-field)). **Results of two-phase runs change**,
+  by this and the next item: the rising-bubble benchmark by up to 2 %, layered flows at large density ratios much
+  more (at a ratio of 1000 the heavy layer of a channel flow ran at 0.73 of its speed, now at 0.998).
+- Two fluids: an interface had less surface tension than the value given, 0.93 of it with the default width of 4 cells
+  and 0.98 with 8, on every grid. It now has the value given: the pressure jump of a drop at rest is right to 1.4 % at a radius of
+  12 cells and to 0.3 % at 32, at density ratios up to 1000
+  ([multiphase guide, section 6.2](docs/multiphase-guide.md#62-a-drop-at-rest-the-laplace-law-and-spurious-currents)).
 - A finite-volume scalar with a diffusivity below about 5e-11 in lattice units was advanced in windows of one flow
   step only, and a fixed `fv_window` was refused: a number had become too large for an integer. Runs were slow, not wrong.
 - Notebooks, run again with 0.3.2: the flows past a body (N03, N06, N07) take the outlet
