@@ -281,9 +281,10 @@ All notable changes to LattiFlow are listed here. The format follows
   simulation), the blocks of a refined grid drawn from `sim.blocks` and what adaptive refinement
   does during a run (grid refinement), the three ways to put a body on the grid (bodies), the limits
   of `lf.check()` as bars (preflight checks), what a no-slip, a free-slip and a partial-slip wall
-  send back into the fluid (boundary catalogue), and the velocity sets, one time step at one cell
-  and the order of the levels in time (numerical methods, LBM fundamentals).
-  `docs/pictures/draw.py` draws them.
+  send back into the fluid (boundary catalogue), how a finite-volume scalar is moved (scalar guide,
+  finite-volume scalars), what crosses the edge between two levels (level coupling), and the
+  velocity sets, one time step at one cell and the order of the levels in time (numerical methods,
+  LBM fundamentals). `docs/pictures/draw.py` draws them.
 
 ### Fixed
 

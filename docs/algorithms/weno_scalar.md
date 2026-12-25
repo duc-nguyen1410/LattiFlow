@@ -26,6 +26,15 @@ with the mass flux $\mathbf{j}$ of the flow and the source of
 $\rho C$: the total that the scheme keeps, and that `total_scalar` returns for
 such a scalar, is $\sum \rho C$.
 
+```{image} ../pictures/fv_scalar.png
+:alt: A row of cells with one value each, the flux through one face with the value at the face, the cells that two schemes use, and a window of flow steps followed by one scalar step
+:width: 100%
+:target: ../_images/fv_scalar.png
+```
+
+*The parts of the method, in the order of this page: the mass flux $J$, the value $C_f$ at a face, and the
+window of flow steps between two updates. Click the picture to enlarge it.*
+
 ## Mass flux
 
 The density of a lattice Boltzmann flow is moved by the populations. In one step

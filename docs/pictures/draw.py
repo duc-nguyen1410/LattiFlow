@@ -562,6 +562,129 @@ def wall_rules():
     say(0.40, 0.38, "The wall lies half-way between a fluid cell and a boundary cell (hatched).", GREY, 11)
 
 
+@picture(5.70)
+def fv_scalar():
+    """A finite-volume scalar: the flux through a face, the cells that give the value at the face, the window in time."""
+    band(0.15, 5.55, "A finite-volume scalar: one value per cell, moved by the fluxes through the faces")
+    say(0.60, 4.86, "In space: the value at a face comes from the upwind side", fs=12.5, weight="bold")
+    say(7.15, 4.86, "In time: one update per window of flow steps", fs=12.5, weight="bold")
+    cw, x0, y0, hh = 0.85, 0.60, 2.62, 1.40
+    C = np.array((0.97, 0.95, 0.90, 0.72, 0.30, 0.10, 0.04))       # a front that the flow carries to the right
+
+    def level(v):
+        return y0 + 0.12 + 1.15 * v
+
+    for i, (v, name) in enumerate(zip(C, ("", "", "b", "c", "d", "", ""))):
+        x = x0 + cw * i
+        ax.add_patch(Rectangle((x, y0), cw, level(v) - y0, fc=tint(BLUE, 0.16), ec="none", zorder=2))
+        ax.add_patch(Rectangle((x, y0), cw, hh, fc="none", ec=tint(SLATE, 0.6), lw=0.9, zorder=3))
+        ax.plot([x, x + cw], [level(v)] * 2, color=BLUE, lw=2.0, zorder=4)
+        say(x + cw / 2, y0 - 0.19, f"${name}$" if name else "", fs=15, ha="center", family="STIXGeneral")
+    xf = x0 + 4 * cw                                               # the face between the cells c and d
+    b, c, d = C[2:5]
+    p, q = c - b, d - c
+    s = 2 * p * q / (p * p + q * q)
+    cf = c + s / 4 * ((1 - s / 3) * p + (1 + s / 3) * q)           # the value of scheme="fv" at the face
+    ax.plot([xf, xf], [y0, y0 + hh], color=INK, lw=2.4, zorder=5)
+    ax.plot([xf - cw / 2, xf], [level(c), level(cf)], color=RED, lw=1.3, ls=(0, (3, 2)), zorder=6)
+    ax.plot(xf, level(cf), "o", color=RED, ms=6, zorder=8)
+    say(xf + 0.13, level(cf) + 0.04, "$C_f$", RED, 15, family="STIXGeneral")
+    arrow((x0 + 0.15, 4.34), (x0 + 1.35, 4.34), GREY, lw=1.6, mutation_scale=11)
+    say(x0 + 1.47, 4.34, "the flow", GREY, 11)
+    arrow((xf - 0.45, 4.34), (xf + 0.45, 4.34), RED, lw=2.2, mutation_scale=13)
+    say(xf + 0.60, 4.34, r"$F = J\,C_f - D\,(d - c)$", fs=15, family="STIXGeneral")
+    for y, i0, i1, colour, code, text in ((2.04, 2, 4, AMBER, 'scheme="fv"', "3 cells, second order: keeps the bounds, blurs more"),
+                                          (1.46, 1, 5, GREEN, 'scheme="weno5"',
+                                           "5 cells, fifth order: keeps fronts best, small overshoots")):
+        xa, xb = x0 + cw * i0 + 0.05, x0 + cw * (i1 + 1) - 0.05
+        ax.plot([xa, xa, xb, xb], [y + 0.10, y, y, y + 0.10], color=colour, lw=1.8, zorder=4)
+        t = say(x0 + 0.05, y - 0.20, code, colour, 11, **MONO)
+        say(x0 + 0.05 + size(t)[0] + 0.12, y - 0.20, text, fs=11)
+    for y, symbol, text in ((0.80, "$J$", "the mass that the flow carries through the face, from the populations"),
+                            (0.52, "$C_f$", "the value at the face (the dot), from the cells of the scheme")):
+        say(0.60, y, symbol, fs=15, family="STIXGeneral")
+        say(1.05, y, text, fs=11)
+
+    w, yt = 0.50, 3.62                                             # a window: flow steps, then one scalar step
+    for i in range(4):
+        ax.add_patch(FancyBboxPatch((7.15 + (w + 0.06) * i, yt - 0.25), w, 0.50, fc=tint(SLATE, 0.16), ec=SLATE, lw=1.3,
+                                    boxstyle="round,pad=0,rounding_size=0.05", zorder=3))
+    xe = 7.15 + (w + 0.06) * 3 + w
+    length(7.15, xe, yt + 0.42, "m flow steps")
+    arrow((xe + 0.05, yt), (xe + 0.37, yt), INK, lw=1.3)
+    ax.add_patch(FancyBboxPatch((xe + 0.42, yt - 0.25), 1.55, 0.50, fc=tint(BLUE, 0.16), ec=BLUE, lw=1.5,
+                                boxstyle="round,pad=0,rounding_size=0.05", zorder=3))
+    say(xe + 0.42 + 0.775, yt, "1 scalar step", fs=11, ha="center", zorder=4)
+    say((7.15 + xe) / 2, yt - 0.50, "each adds the mass through", GREY, 11, ha="center")
+    say((7.15 + xe) / 2, yt - 0.74, "every face to J", GREY, 11, ha="center")
+    say(xe + 0.42 + 0.775, yt - 0.50, "Runge-Kutta, 2 stages", GREY, 11, ha="center")
+    say(xe + 0.42 + 0.775, yt - 0.74, '("weno5": 3 stages)', GREY, 11, ha="center")
+    for y, text in ((2.14, "The solver chooses m: at most 16, and so small"), (1.90, "that at most half of the mass of a cell is"),
+                    (1.66, "exchanged in a window."), (1.22, "The flow feels the buoyancy of the scalar"),
+                    (0.98, "at the middle of the window.")):
+        say(7.15, y, text, fs=11)
+
+
+@picture(6.00)
+def level_edge():
+    """What crosses the edge between two levels, in both directions (algorithms/level_coupling.md; methods 14.5)."""
+    band(0.15, 5.85, "At the edge between two levels: the moments go across, the populations are built again")
+    say(0.55, 5.14, "Populations cannot be copied across the edge: their non-equilibrium part is proportional to τ Δx, "
+        "which differs")
+    say(0.55, 4.90, "between the two levels. So the moments of the cells go across, and the populations are built from them "
+        "on the other side.")
+    a, xs, w, h = 0.90, 0.55, 2.80, 1.30                           # a coarse cell; the sketches; a card
+
+    def sketch(yb, fine_halo):
+        for j in range(2):
+            ax.add_patch(Rectangle((xs, yb + a * j), a, a, fc="white", ec=SLATE, lw=1.2, zorder=2))
+            ax.plot(xs + a / 2, yb + a * (j + 0.5), "o", color=SLATE, ms=5, zorder=8)
+        for i in range(2):
+            for j in range(4):
+                ax.add_patch(Rectangle((xs + a + a / 2 * i, yb + a / 2 * j), a / 2, a / 2, fc=tint(BLUE, 0.14),
+                                       ec=tint(BLUE, 0.75), lw=0.9, zorder=2))
+                ax.plot(xs + a + a / 2 * (i + 0.5), yb + a / 2 * (j + 0.5), "o", color=BLUE, ms=3, zorder=8)
+        ax.plot([xs + a] * 2, [yb, yb + 2 * a], color=INK, lw=2.4, zorder=6)
+        for j in range(4 if fine_halo else 2):                     # the halo cells, and where their values come from
+            if fine_halo:
+                x, y, e, colour = xs + a / 2, yb + a / 2 * j, a / 2, AMBER
+                arrow((xs + a / 2, yb + a * (j // 2 + 0.5)), (x + e / 2, y + e / 2), colour, lw=1.1, mutation_scale=7)
+            else:
+                x, y, e, colour = xs + a, yb + a * j, a, GREEN
+                for i in range(4):
+                    arrow((x + e / 4 * (1 + 2 * (i % 2)), y + e / 4 * (1 + 2 * (i // 2))), (x + e / 2, y + e / 2), colour,
+                          lw=1.1, mutation_scale=7)
+            ax.add_patch(Rectangle((x + 0.03, y + 0.03), e - 0.06, e - 0.06, fc=tint(colour, 0.22) if fine_halo else "none",
+                                   ec=colour, lw=1.5, ls=(0, (3, 2)), zorder=5))
+            ax.plot(x + e / 2, y + e / 2, "o", color=colour, ms=4.5, zorder=9)
+
+    def card(x, y, colour, title, *lines):
+        ax.add_patch(FancyBboxPatch((x - w / 2, y - h / 2), w, h, zorder=5, fc=tint(colour, 0.08), ec=colour, lw=1.8,
+                                    boxstyle="round,pad=0,rounding_size=0.10"))
+        say(x, y + h / 2 - 0.23, title, fs=12.5, weight="bold", ha="center", zorder=6)
+        for k, line in enumerate(lines):
+            more = dict(fs=15, family="STIXGeneral") if line.startswith("$") else {}
+            say(x, y - 0.14 + 0.125 * (len(lines) - 1) - 0.25 * k, line, ha="center", zorder=6, **more)
+
+    rows = ((2.65, True, "coarse → fine", "the halo cells of a fine block (dashed) lie in coarse cells",
+             ((SLATE, "1  Moments", "density, momentum, stress, …", "of the coarse cells, kept at", "the last two time steps"),
+              (AMBER, "2  Interpolate", "in time to the fine step,", "in space to the centre", "of each halo cell"),
+              (BLUE, "3  Build populations", "the equilibrium, and the", "non-equilibrium part times",
+               r"$\sigma = \tau_f\,/\,2\tau_c$"))),
+            (0.55, False, "fine → coarse", "a halo cell of a coarse block (dashed) covers 2 × 2 fine cells",
+             ((BLUE, "1  Moments", "of the fine cells that", "the halo cell covers"),
+              (GREEN, "2  Average", "the mean of the 2 × 2 records", "(2 × 2 × 2 in 3D)"),
+              (SLATE, "3  Build populations", "in the same way, with", r"$\sigma = 2\tau_c\,/\,\tau_f$"))))
+    for yb, fine_halo, name, what, cards in rows:
+        sketch(yb, fine_halo)
+        t = say(2.72, yb + 1.74, name, fs=12.5, weight="bold")
+        say(2.72 + size(t)[0] + 0.15, yb + 1.74, what, GREY, 11)
+        for k, (colour, title, *lines) in enumerate(cards):
+            card(4.12 + 3.05 * k, yb + 0.82, colour, title, *lines)
+            if k:
+                arrow((4.12 + 3.05 * k - w / 2 - 0.22, yb + 0.82), (4.12 + 3.05 * k - w / 2 - 0.03, yb + 0.82), INK)
+
+
 def swirl(x, y, r, colour=RED):
     """A vortex."""
     t = np.linspace(1.2, 3.3 * np.pi, 90)

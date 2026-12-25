@@ -371,6 +371,15 @@ the flow feels its buoyancy at the middle of each window. Sources
 kinds mix: heat on the lattice, salt by finite volumes. Details:
 [algorithms/weno_scalar.md](algorithms/weno_scalar.md).
 
+```{image} pictures/fv_scalar.png
+:alt: A row of cells with one value each, the flux through one face with the value at the face, the cells that two schemes use, and a window of flow steps followed by one scalar step
+:width: 100%
+:target: _images/fv_scalar.png
+```
+
+*A finite-volume scalar in one picture: the flux through a face, the cells that each scheme reads for the
+value at the face, and the window of flow steps. Click the picture to enlarge it.*
+
 [`example_weno5.py`](scalar_porous/example_weno5.py) carries a blob with an
 edge 0.015 box widths thick around a periodic box until it is back in place ($N = 128$, cell
 Peclet number about 600) with the three schemes:

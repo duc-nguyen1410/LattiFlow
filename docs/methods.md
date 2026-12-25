@@ -1182,6 +1182,15 @@ Populations cannot simply be copied between levels, because their
 non-equilibrium part depends on τ and Δx. LattiFlow therefore exchanges
 **moments** and rebuilds the populations on the receiving level.
 
+```{image} pictures/level_edge.png
+:alt: Two rows of three steps: from coarse to fine cells (moments, interpolate, build populations) and from fine to coarse cells (moments, average, build populations), each with a sketch of the halo cells
+:width: 100%
+:target: _images/level_edge.png
+```
+
+*The two directions at a glance, for BGK without a force; with a force the stress is converted as under
+**Rescaling** below. Click the picture to enlarge it.*
+
 A record per cell holds:
 
 - 2D (8 values): $\rho$, $j_x$, $j_y$, $S_{xx}$, $S_{yy}$, $S_{xy}$, $S_{xyy}$, $S_{xxy}$

@@ -7,6 +7,15 @@ scales with τΔx, which differs by a factor of about 2 between levels. The
 refined solver sends **moments** across an interface and rebuilds the
 populations on the other side.
 
+```{image} ../pictures/level_edge.png
+:alt: Two rows of three steps: from coarse to fine cells (moments, interpolate, build populations) and from fine to coarse cells (moments, average, build populations), each with a sketch of the halo cells
+:width: 100%
+:target: ../_images/level_edge.png
+```
+
+*The two directions at a glance, for BGK without a force. The sections below give the rule with a force and
+for the other collision models. Click the picture to enlarge it.*
+
 ## Moment records: `refined_moments.hpp`
 
 | Name | What it does |
