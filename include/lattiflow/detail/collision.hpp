@@ -170,9 +170,10 @@ KOKKOS_FORCEINLINE_FUNCTION Real omega_minus(Real omega_plus, Real lambda) {
 // non-equilibrium part is then hardly damped, and flows with shear end in NaN,
 // on a regular grid (known issue 26) and at a level interface (issue 24,
 // docs/algorithms/level_coupling.md).
-inline double bounded_lambda(double lambda, double tau) {
-  const double s = tau - 0.5;
-  return Kokkos::min(lambda, s * (0.1 + 20.0 * s));
+template <class Real>
+KOKKOS_FORCEINLINE_FUNCTION Real bounded_lambda(Real lambda, Real tau) {
+  const Real s = tau - Real(0.5);
+  return Kokkos::min(lambda, s * (Real(0.1) + Real(20.0) * s));
 }
 
 // Smagorinsky: local relaxation rate 1/tau from the non-equilibrium stress

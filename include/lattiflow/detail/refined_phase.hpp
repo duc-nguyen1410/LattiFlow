@@ -32,6 +32,20 @@ constexpr double kPhaseEdge = 0.01;
 // Level-0 steps from one keep_light() to the next.
 constexpr int kKeepLight = 8;
 
+// The collision of g on the finest level: Lambda has the bound of bounded_lambda() with tau of the
+// cell, as in the coarser blocks. With Lambda as given tau_- of the fine cells is 10 times that of
+// the coarse ones at tau = 0.52, and a flow through the edge grows without limit.
+template <class Real>
+struct PhaseCollision {
+  CollisionModel<Real> model;
+  template <class S, class Store>
+  KOKKOS_FORCEINLINE_FUNCTION void relax(const Real* g, const Real* eq, const Real* F, Real omega,
+                                         const Store& store) const {
+    CollisionModel<Real>{model.kind, bounded_lambda(model.lambda, Real(1) / omega)}
+        .template relax<S>(g, eq, F, omega, store);
+  }
+};
+
 // One fluid in the units of one level.
 template <class Real>
 struct PhaseBulk {
@@ -135,7 +149,7 @@ struct PhaseCells {
   // A cell of the finest level, as PhaseStreamCollide.
   template <class CView, class StoreG, class StoreH>
   KOKKOS_FORCEINLINE_FUNCTION PhaseCellOut<Real> interface_cell(
-      const PhaseParams<Real>& pp, const CollisionModel<Real>& model, const CView& phi, int x, int y,
+      const PhaseParams<Real>& pp, const PhaseCollision<Real>& model, const CView& phi, int x, int y,
       int b, const StoreG& store_g, const StoreH& store_h) const {
     const int p = Shape::index(x, y, 0);
     Real gi[S::Q], hi[S::Q];
@@ -201,7 +215,7 @@ struct PhaseInterfaceStep {
   typename T::FView g, h;  // after the collision
   typename T::CView phi;
   PhaseParams<Real> pp;
-  CollisionModel<Real> model;
+  PhaseCollision<Real> model;
   KOKKOS_FUNCTION void operator()(const index_t idx) const {
     const int b = idx / Shape::interior;
     int x, y, z;
@@ -412,7 +426,7 @@ struct PhaseValues {
   typename T::BlockInts fluid;
   PhaseParams<Real> pp;
   PhaseBulk<Real> bulk[2];
-  CollisionModel<Real> model;
+  PhaseCollision<Real> model;
   bool finest, fresh;
   int what;
   typename T::ValuesView out;
@@ -548,8 +562,7 @@ PhaseParams<Real> RefinedKokkosSolver<S, Exec, Real, B>::phase_params(int L) con
   return pp;
 }
 
-// Fluid f (0 light, 1 heavy) on level L. Lambda: as given on the finest level, as on the regular
-// grid; bounded on the others, where tau is closer to 1/2.
+// Fluid f (0 light, 1 heavy) on level L.
 template <class S, class Exec, class Real, int B>
 PhaseBulk<Real> RefinedKokkosSolver<S, Exec, Real, B>::phase_bulk(int L, int f) const {
   const PhaseParams<Real> pp = phase_params(L);
@@ -557,7 +570,7 @@ PhaseBulk<Real> RefinedKokkosSolver<S, Exec, Real, B>::phase_bulk(int L, int f) 
   PhaseBulk<Real> q;
   q.rho = f ? pp.rho_h : pp.rho_l;
   q.omega = Real(1.0 / tau);
-  q.lambda = Real(L + 1 < num_levels() ? bounded_lambda(cfg_.trt_lambda, tau) : cfg_.trt_lambda);
+  q.lambda = Real(bounded_lambda(cfg_.trt_lambda, tau));
   for (int a = 0; a < 2; ++a) q.a[a] = pp.g[a] + pp.f[a] / q.rho;
   q.kind = cfg_.collision;
   return q;
@@ -698,7 +711,8 @@ void RefinedKokkosSolver<S, Exec, Real, B>::keep_light() {
     if (!(most <= kPhaseEdge))
       throw std::runtime_error(
           "lattiflow::run: the interface between the two fluids is at the edge of the finest level "
-          "(time step " + std::to_string(time_step_) + "): refine a larger region around it");
+          "(time step " + std::to_string(time_step_) + "): refine a larger region around it. If it is "
+          "far away or the blocks follow it, the flow is too fast there: take a smaller time step");
   }
 }
 
@@ -747,7 +761,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::phase_step(int L, Real w) {
                            PhaseSumBlocks<S, Real, B, T>{in, l.phase.phi});
       Kokkos::parallel_for("lattiflow::phase_interface_step", cells,
                            PhaseInterfaceStep<S, Real, B, T>{in, l.old, l.phase.h_old, l.phase.phi,
-                                                             phase_params(L), phase_model()});
+                                                             phase_params(L), {phase_model()}});
       std::swap(l.phase.h, l.phase.h_old);
     } else {
       Kokkos::parallel_for("lattiflow::phase_bulk_step", cells,
@@ -786,7 +800,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::phase_values(int L, int what, const 
         PhaseValues<S, Real, B, RefinedKokkosSolver>{
             {fresh ? l.cur : l.old, fresh ? l.phase.h : l.phase.h_old, l.flags, table_, l.nbr},
             l.phase.phi, l.phase.fluid, phase_params(L), {phase_bulk(L, 0), phase_bulk(L, 1)},
-            phase_model(), L + 1 == num_levels(), fresh, what, d});
+            {phase_model()}, L + 1 == num_levels(), fresh, what, d});
   }
 }
 

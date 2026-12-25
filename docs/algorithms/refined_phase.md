@@ -30,9 +30,17 @@ others change:
 | interface width $W$ | given in cells of the **finest** level |
 
 `add_phase_field()` of `Solver` takes all values but the width in units of level 0.
-`Simulation` converts them. With TRT and MRT the finest level uses Λ as given, like the
-regular solver with two fluids; the others use the bounded value of one fluid
-(`bounded_lambda()`), because their relaxation times are closer to 1/2.
+`Simulation` converts them.
+
+**TRT and MRT** limit Λ in every cell as for one fluid (`bounded_lambda()`,
+[level coupling](level_coupling.md)), on the finest level with the relaxation time of the cell
+(`PhaseCollision`). The regular solver with two fluids uses Λ as given, so the two
+differ where τ is below 0.6 (default Λ) on the finest level. Without the limit there, the odd
+relaxation time at τ = 0.52 is 10 in the fine cells and 0.8 in the coarse ones. Then 15
+of 66 random flows with viscosities of 0.002 to 0.01 (τ on level 0 from 0.502 to 0.510), all of them finite
+with the finest level everywhere, ended in NaN on the blocks. With the limit none did, and
+each fluid alone flows as in the refined solver of one fluid (test
+`test_each_fluid_alone_flows_as_in_the_solver_of_one_fluid`).
 
 ## Across the edge of a level
 
@@ -141,6 +149,6 @@ COST
 - A level can have no blocks at all, for instance level 0 in a small box. It can get
   some later, and lose them again (test `test_a_level_gets_its_first_blocks_and_loses_them`).
 - One level first: `refine=[((0, 0), shape, 1)]` puts the whole domain on level 1 and
-  must give the regular solver to round-off.
+  must give the regular solver to round-off (with BGK, or at τ ≥ 0.6, where Λ is not limited).
 - A sound wave at the start means that the pressure does not balance: in lattice units
   `set_phase(phi, pressure)` takes both as functions of the position.

@@ -254,8 +254,7 @@ space: with `forcing="first_order"`, §5.1); with Λ = 3/16 half-way
 bounce-back puts the wall of a Poiseuille flow exactly half-way between cells
 for every τ, while with BGK (Λ = (τ − ½)², i.e. ω₋ = ω₊) the wall moves with τ.
 For stability Λ is at most $s(\tfrac1{10} + 20 s)$ with $s = \tau - ½$, which is below
-the default 3/16 for τ < 0.6 (`bounded_lambda()`; two-phase flow uses Λ as given, on a refined grid in
-the cells of the finest level).
+the default 3/16 for τ < 0.6 (`bounded_lambda()`; two-phase flow on a uniform grid uses Λ as given).
 
 **MRT** (D2Q9: Lallemand & Luo 2000; D3Q19: d'Humières et al. 2002). The
 populations are mapped to orthogonal moments $m = Mf$ (density, energy e, ε,

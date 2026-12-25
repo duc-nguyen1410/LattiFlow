@@ -368,14 +368,41 @@ def test_a_level_gets_its_first_blocks_and_loses_them(level, device):
 
 
 @pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("phase", [0, 1])
+@pytest.mark.parametrize("collision", ["trt", "mrt"])
+def test_each_fluid_alone_flows_as_in_the_solver_of_one_fluid(collision, phase, device):
+    """Two walls start to move, at tau = 0.510 and 0.519. A single coarse block lies between finer ones, so
+    the shear layer at one wall crosses the edges of a level. With Lambda as given on the finest level
+    the flow became NaN."""
+    boxes = [((0.0, 0.0), (3.0, 2.0), 1), ((0.0, 2.0), (1.0, 3.0), 1), ((2.0, 2.0), (3.0, 3.0), 1)]
+    flows = []
+    for two in (False, True):
+        sim = lf.Simulation(size=(3.0, 3.0), ref_length=1.0, cells=16, ref_velocity=1.0, viscosity=0.01,
+                            lattice_velocity=0.02, periodic=(True, False), collision=collision, device=device,
+                            refine=boxes)
+        sim.set_boundary("y-", "wall", velocity=(-1.0, 0.0))
+        sim.set_boundary("y+", "wall", velocity=(1.0, 0.0))
+        if two:
+            sim.add_phase_field(density=(1.0, 10.0), surface_tension=0.5)
+            sim.set_phase(distance=lambda x, y: 0 * x + 100.0 * (2 * phase - 1))
+        sim.run(time=0.5)
+        flows.append(np.array(sim.velocity()))
+    one, two = flows
+    print("one fluid: largest", np.abs(one).max((1, 2)), "difference", np.abs(two - one).max())
+    assert np.abs(two - one).max() < 0.01
+
+
+@pytest.mark.parametrize("device", DEVICES)
 def test_a_box_may_end_at_the_walls(device):
     """An upright layer of light fluid between two walls rises. The fixed box ends at the walls, so the
     solid cells behind them lie in coarser blocks, and the interface touches those."""
-    uniform, refined = simulations((4.0, 1.0), 2, lambda x, y: np.abs(x - 2.0) - 0.5, (0.0, -0.5),
-                                   periodic=(True, False), boxes=[((1.0, 0.0), (3.0, 1.0), 2)], device=device)
-    for sim in (uniform, refined):
+    size = (4.0, 1.0)
+    whole, refined = [simulations(size, 2, lambda x, y: np.abs(x - 2.0) - 0.5, (0.0, -0.5), periodic=(True, False),
+                                  boxes=[box], device=device)[1]
+                      for box in (((0.0, 0.0), size, 2), ((1.0, 0.0), (3.0, 1.0), 2))]
+    for sim in (whole, refined):
         sim.run(time=0.4)
-    u = on_blocks_of(refined, uniform.velocity())
+    u = on_blocks_of(refined, whole.velocity())
     error = np.abs(u - refined.velocity()).max() / np.abs(u).max()
     print("walls: largest speed", np.abs(u).max(), "error", error, "blocks", len(refined.blocks))
     assert set(np.unique(refined.level_map())) == {1, 2}

@@ -297,7 +297,7 @@ $$
 **Bound near τ = ½.** With a fixed Λ, $\tau_-$ grows without limit as τ → ½ (16 at
 τ = 0.512), and flows with shear can end in NaN. The solvers therefore use
 $\min(\Lambda,\, s(\tfrac1{10} + 20 s))$ with $s = \tau - ½$ (`bounded_lambda()`; not for
-two-phase flow). The default 3/16 is unchanged for τ ≥ 0.6. Below, Λ is smaller, so the
+two-phase flow on a uniform grid). The default 3/16 is unchanged for τ ≥ 0.6. Below, Λ is smaller, so the
 steady solutions depend on τ again and the walls are not exactly half-way, as with BGK;
 use a finer grid if you need both a small viscosity and exact walls. The tables
 of sections 7 and 8 were measured without the bound.
