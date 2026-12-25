@@ -99,6 +99,22 @@ populations is $C + Q/2$, not $C$. Three places keep this consistent:
 | `sig` | $\sigma(\mathbf{x})$, shared with the flow ([forcing.md](forcing.md)) |
 | `terms`, `solve`, `source`, `value_post` | $a$ and $\sigma$ at a cell; $C$, $Q$ from $m$; $Q$ for a given $C$; $C$ from $m^*$ |
 
+## Eddy diffusivity — `EddyModel<Real>` (`eddy_diffusivity.hpp`)
+
+With the Smagorinsky model and `turbulent_prandtl` a scalar diffuses with $D + \nu_t/Pr_t$
+([scalar guide §2.9](../scalar-porous-guide.md#29-eddy-diffusivity-scalars-with-the-smagorinsky-model)).
+`EddyModel` is a `CollisionModel` with one more number per scalar, `per_nu[s]` $= 1/(c_s^2 Pr_t)$, or 0 for a
+scalar without an eddy diffusivity. In each cell of the flow step
+
+| Step | Function | |
+|---|---|---|
+| 1 | `cell_collision(model, nu_t)` | the model of this cell; its `collide()` also gives $\nu_t = X / \big(6(\tau_0 + \sqrt{\tau_0^2 + X})\big)$, $X = 18\sqrt2\,C_s^2\lVert\Pi\rVert/\rho$ |
+| 2 | `scalar_rate(model, s, omega[s], nu_t)` | $\omega_s / (1 + \omega_s\,\nu_t/(c_s^2 Pr_t))$, the rate `om` of `update` |
+| 3 | `EddyScalars::keep()` | adds $\nu_t$ to the sum over the window, for the finite-volume scalars ([weno_scalar.md](weno_scalar.md#eddy-diffusivity)) |
+
+The solver takes `EddyModel` only if a scalar asks for it. With every other model the three functions do
+nothing, so these kernels and their results are the same as without this feature.
+
 ## Boundary rules (pull, wall half-way)
 
 | Condition | Rule | Physical meaning |
@@ -130,9 +146,10 @@ All scalars of the solver, as one struct copied into the flow kernel:
 | `omega[s]` | $\omega_s$ |
 | `src` | the `ScalarSources`. Only in `ScalarSet`; the members above and `update` are in its base `ScalarSetBase`, which is all that the kernels without sources receive |
 
-`update(s, x, y, z, nx, ny, nz, flags, table, jx, jy, jz)` streams scalar `s`
+`update(s, x, y, z, nx, ny, nz, flags, table, jx, jy, jz, om)` streams scalar `s`
 into cell (x, y, z) (boundary rules where needed), sums $C$, stores it in
-`c_out` if buoyancy needs it, and collides.
+`c_out` if buoyancy needs it, and collides with the rate `om`: `omega[s]`, or the
+one of the eddy diffusivity.
 
 `update_source(...)`, same arguments, is what the kernels compiled with
 `Sources = true` call ([time_step.md](time_step.md)): for a scalar with a

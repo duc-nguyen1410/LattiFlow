@@ -649,8 +649,15 @@ class Solver {
   // functions below. A finite-volume scalar (every other scheme) needs
   // diffusivity <= 1 / (4 dim) and has no populations (populations(s) and
   // checkpoints refuse it).
-  virtual int add_scalar(double diffusivity, ScalarScheme scheme) {
-    if (scheme == ScalarScheme::Lattice) return add_scalar(diffusivity);
+  // turbulent_prandtl: an eddy diffusivity with the Smagorinsky model (Config::smagorinsky). The
+  // scalar diffuses with diffusivity + nu_t / turbulent_prandtl, nu_t the eddy viscosity of the flow
+  // in the same cell and step (for salt it is the turbulent Schmidt number). 0: none, the scalar
+  // keeps its diffusivity.
+  virtual int add_scalar(double diffusivity, ScalarScheme scheme, double turbulent_prandtl = 0.0) {
+    if (scheme == ScalarScheme::Lattice && turbulent_prandtl == 0.0) return add_scalar(diffusivity);
+    if (scheme == ScalarScheme::Lattice)
+      throw std::logic_error("lattiflow::add_scalar: an eddy diffusivity (turbulent_prandtl) needs "
+                             "the regular Solver on one device (not with MPI)");
     throw std::logic_error("lattiflow::add_scalar: a finite-volume scalar (every ScalarScheme but "
                            "Lattice) needs the regular Solver on one device (not with MPI)");
   }

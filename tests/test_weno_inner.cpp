@@ -144,9 +144,15 @@ void takes_short_form(const char* name) {
   check(!fv_short_form<Exec>(st), "not with fewer than 3 cells along an axis");
   st.n[0] = 3, st.anti = decltype(st.anti)("anti", 3, 8, 1, 3);
   check(!fv_short_form<Exec>(st), "not for a scalar with bounds");
+  ScalarStage<Faces, double, Kokkos::View<double***, Exec>, Kokkos::View<double****, Exec>,
+              Kokkos::View<double***, Exec>, Kokkos::View<CellId***, Exec>,
+              Kokkos::View<BcEntry<double>*, Exec>, Kokkos::View<double****, Exec>,
+              FvEddy<double, Kokkos::View<double***, Exec>>> eddy;
+  eddy.n[0] = 3, eddy.n[1] = 8, eddy.n[2] = 1, eddy.dim = 2;
+  check(!fv_short_form<Exec>(eddy), "not with an eddy diffusivity");
 }
 struct OneMore {  // than the short form knows
-  int a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r, s, t, u, v, w, x, y, z, aa;
+  int a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r, s, t, u, v, w, x, y, z, aa, bb;
 };
 
 template <class Exec>

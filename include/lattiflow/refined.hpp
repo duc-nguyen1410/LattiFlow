@@ -248,7 +248,9 @@ class RefinedSolver {
   // <= 1 / (4 dim 2^L), L the finest level, and has no populations. run()
   // refuses it with immersed (IBM) bodies and porous zones
   // (docs/algorithms/weno_scalar.md, "Refined grids").
-  virtual int add_scalar(double diffusivity, ScalarScheme scheme) = 0;
+  // turbulent_prandtl: eddy diffusivity, as Solver::add_scalar; the filter width of the eddy
+  // viscosity is the cell size of each level.
+  virtual int add_scalar(double diffusivity, ScalarScheme scheme, double turbulent_prandtl = 0.0) = 0;
   // Limits for its values, as Solver::set_scalar_bounds.
   virtual void set_scalar_bounds(int s, double lower, double upper) = 0;
   virtual int num_scalars() const = 0;

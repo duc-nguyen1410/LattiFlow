@@ -249,6 +249,16 @@ _OPEN_KINDS = ("velocity", "inlet", "pressure", "outlet", "outflow", "zero_gradi
                "pressure_extrapolated")
 
 
+def _prandtl(turbulent_prandtl) -> float:
+    """The argument of add_scalar for _core, where 0 is no eddy diffusivity."""
+    if turbulent_prandtl is None:
+        return 0.0
+    if not turbulent_prandtl > 0:
+        raise ValueError("add_scalar: turbulent_prandtl must be > 0, or None for no eddy "
+                         f"diffusivity, got {turbulent_prandtl!r}")
+    return float(turbulent_prandtl)
+
+
 def _scalar_args(kind, scalar, scalar_bc):
     """Per-scalar lists (index 0, 1, ...) from one value or a sequence."""
     def seq(a):
@@ -934,7 +944,8 @@ class Solver:
 
     # ---- scalars and buoyancy ---------------------------------------------
     def add_scalar(self, diffusivity: float, expansion: float = 0.0,
-                   reference: float = 0.0, scheme="lattice", bounds=None) -> int:
+                   reference: float = 0.0, scheme="lattice", bounds=None,
+                   turbulent_prandtl: float | None = None) -> int:
         """Add a scalar (temperature, salinity, concentration, dye) carried by
         the flow: dC/dt + u.grad C = D lap C, on D2Q5 (2D) / D3Q7 (3D).
         Returns its index (0, 1, ...; at most 4 scalars). Starts at 0
@@ -993,13 +1004,22 @@ class Solver:
         bounds keeps them. :meth:`run` raises for immersed (IBM) bodies,
         porous zones and the adjoint. It has no populations (its state is
         :meth:`fv_state`) and cannot be checkpointed.
+
+        turbulent_prandtl: turbulent Prandtl number Pr_t of a scalar in a
+        large-eddy simulation (``smagorinsky`` > 0 in :class:`Solver`); for
+        salt or a dye it is the turbulent Schmidt number. The scalar then
+        diffuses with ``diffusivity + nu_t / Pr_t``, ``nu_t`` the eddy viscosity
+        of the Smagorinsky model in the same cell and step (the mean over the
+        window, and at a face the mean of its two cells, for the schemes
+        other than ``"lattice"``). Values of 0.4 to 1 are common. None
+        (default): the scalar keeps its ``diffusivity`` alone, also with
+        ``smagorinsky``. Not with the adjoint, :meth:`nusselt` and
+        :meth:`add_phase_field`.
         Guide: docs/scalar-porous-guide.md.
         """
         scheme, bounds = scheme_name(scheme), scalar_bounds(scheme, bounds)
-        if scheme == "lattice":
-            i = self._c.add_scalar(float(diffusivity))
-        else:
-            i = self._c.add_scalar(float(diffusivity), scheme)
+        i = self._c.add_scalar(float(diffusivity), scheme, _prandtl(turbulent_prandtl))
+        if scheme != "lattice":
             self._weno_scalars = {*getattr(self, "_weno_scalars", ()), i}  # for lf.check
         if bounds:
             self._c.set_scalar_bounds(i, *bounds)

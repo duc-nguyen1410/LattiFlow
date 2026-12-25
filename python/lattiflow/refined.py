@@ -11,9 +11,9 @@ from . import _core
 from .schemes import scalar_bounds, scheme_name
 from .solver import (Mesh, Solver, _VTK_DEFAULT, _check_porous_shape, _damping_parts,
                      _drag_rates, _experimental, _inside_mesh, _level0_cell, _load_checkpoint,
-                     _mesh_volume, _polygon_area, _profile_values, _rotation_vector, _run_steps,
-                     _set_boundary, _spring_args, _vec3, _vtk_args, _warn_fast, initialize,
-                     load_stl)
+                     _mesh_volume, _polygon_area, _prandtl, _profile_values, _rotation_vector,
+                     _run_steps, _set_boundary, _spring_args, _vec3, _vtk_args, _warn_fast,
+                     initialize, load_stl)
 
 
 class _NotOnRefinedGrid(AttributeError, NotImplementedError):
@@ -1062,7 +1062,8 @@ class RefinedSolver:
     # ---- scalars and buoyancy (as in Solver) --------------------------------
     @_setup()
     def add_scalar(self, diffusivity: float, expansion: float = 0.0,
-                   reference: float = 0.0, scheme="lattice", bounds=None) -> int:
+                   reference: float = 0.0, scheme="lattice", bounds=None,
+                   turbulent_prandtl: float | None = None) -> int:
         """Add a scalar carried by the flow on every level (see
         :meth:`Solver.add_scalar`); diffusivity in level-0 lattice units.
         Returns its index. Before or after :meth:`build`.
@@ -1078,9 +1079,14 @@ class RefinedSolver:
         (IBM) bodies and porous zones.
 
         ``bounds=(lower, upper)``: limits for the values of a finite-volume scalar,
-        also across the level edges, as in :meth:`Solver.add_scalar`."""
+        also across the level edges, as in :meth:`Solver.add_scalar`.
+
+        ``turbulent_prandtl``: an eddy diffusivity ``nu_t / turbulent_prandtl``
+        on top of ``diffusivity``, with ``smagorinsky`` > 0 (see
+        :meth:`Solver.add_scalar`); the filter width of ``nu_t`` is the cell
+        size of each level."""
         scheme, bounds = scheme_name(scheme), scalar_bounds(scheme, bounds)
-        i = self._c.add_scalar(float(diffusivity), scheme)
+        i = self._c.add_scalar(float(diffusivity), scheme, _prandtl(turbulent_prandtl))
         if bounds:
             self._c.set_scalar_bounds(i, *bounds)
         if scheme != "lattice":

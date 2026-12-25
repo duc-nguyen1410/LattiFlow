@@ -8,6 +8,9 @@
 
 #include <Kokkos_Core.hpp>
 
+#include <cstddef>
+#include <type_traits>
+
 #include "lattiflow/detail/equilibrium.hpp"
 #include "lattiflow/detail/forcing.hpp"
 #include "lattiflow/detail/stencils.hpp"
@@ -176,19 +179,23 @@ inline double bounded_lambda(double lambda, double tau) {
 //   Pi_ab = sum_i c_ia c_ib (f_i - f_i^eq + F_i / 2),   |Pi| = sqrt(Pi_ab Pi_ab),
 //   nu = nu_0 + (Cs dx)^2 |S|,  |S| = sqrt(2 S_ab S_ab),  S = -Pi / (2 rho c_s^2 tau)
 //   =>  tau = (tau_0 + sqrt(tau_0^2 + 18 sqrt(2) Cs^2 |Pi| / rho)) / 2.
-// p: Pi_ab in the order xx, yy, zz, xy, xz, yz.
-template <class Real>
-KOKKOS_FORCEINLINE_FUNCTION Real smagorinsky_rate(const Real* p, Real omega, Real rho, Real cs2) {
+// p: Pi_ab in the order xx, yy, zz, xy, xz, yz. nu_t: where to put the eddy viscosity
+// (tau - tau_0) / 3 (without the round-off of the difference), or nullptr (eddy_diffusivity.hpp).
+template <class Real, class NuT = std::nullptr_t>
+KOKKOS_FORCEINLINE_FUNCTION Real smagorinsky_rate(const Real* p, Real omega, Real rho, Real cs2,
+                                                  NuT nu_t = nullptr) {
   const Real pi = Kokkos::sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2] +
                                Real(2) * (p[3] * p[3] + p[4] * p[4] + p[5] * p[5]));
   const Real tau0 = Real(1) / omega;
   const Real tau =
       Real(0.5) * (tau0 + Kokkos::sqrt(tau0 * tau0 + Real(18 * 1.4142135623730951) * cs2 * pi / rho));
+  if constexpr (!std::is_null_pointer_v<NuT>)
+    *nu_t = Real(18 * 1.4142135623730951) * cs2 * pi / (Real(12) * rho * tau);
   return Real(1) / tau;
 }
-template <class S, class Real>
+template <class S, class Real, class NuT = std::nullptr_t>
 KOKKOS_FORCEINLINE_FUNCTION Real smagorinsky_omega(const Real* f, const Real* eq, const Real* F,
-                                                   Real omega, Real rho, Real cs2) {
+                                                   Real omega, Real rho, Real cs2, NuT nu_t = nullptr) {
   Real p[6] = {0, 0, 0, 0, 0, 0};  // xx, yy, zz, xy, xz, yz
   LATTIFLOW_UNROLL
   for (int i = 0; i < S::Q; ++i) {
@@ -201,7 +208,7 @@ KOKKOS_FORCEINLINE_FUNCTION Real smagorinsky_omega(const Real* f, const Real* eq
     add_c(p[4], cx * cz, d);
     add_c(p[5], cy * cz, d);
   }
-  return smagorinsky_rate(p, omega, rho, cs2);
+  return smagorinsky_rate(p, omega, rho, cs2, nu_t);
 }
 
 // TRT or MRT (or BGK with LES) collision of one cell (collide(), the
@@ -223,21 +230,22 @@ struct CollisionModel {
   Real cs2 = 0;                    // Smagorinsky Cs^2, 0 = off
   Real second = 1;  // factor of the second-order part of F_i: 0 with ForceTerm::FirstOrder
 
-  template <class S, bool Force, class Store>
+  template <class S, bool Force, class Store, class NuT = std::nullptr_t>
   KOKKOS_FORCEINLINE_FUNCTION void collide(const Real* f, Real omega, Real rho, Real ux, Real uy,
                                            Real uz, Real fx, Real fy, Real fz, Real inv_eps,
-                                           const Store& store) const {
+                                           const Store& store, NuT nu_t = nullptr) const {
     if (kind == Collision::MRT)
-      collide_sums<S, Force>(f, omega, rho, ux, uy, uz, fx, fy, fz, inv_eps, store);
+      collide_sums<S, Force>(f, omega, rho, ux, uy, uz, fx, fy, fz, inv_eps, store, nu_t);
     else if constexpr (Force)
-      collide_pairs<S>(f, omega, rho, ux, uy, uz, fx, fy, fz, inv_eps, second * inv_eps, store);
+      collide_pairs<S>(f, omega, rho, ux, uy, uz, fx, fy, fz, inv_eps, second * inv_eps, store, nu_t);
     else
-      collide_pairs<S>(f, omega, rho, ux, uy, uz, Real(0), Real(0), Real(0), inv_eps, Real(0), store);
+      collide_pairs<S>(f, omega, rho, ux, uy, uz, Real(0), Real(0), Real(0), inv_eps, Real(0), store,
+                       nu_t);
   }
 
   // Direction by direction (MRT). On a CPU a function call: inlined next to collide_pairs(), it
   // makes the kernel so long that the compiler vectorizes neither.
-  template <class S, bool Force, class Store>
+  template <class S, bool Force, class Store, class NuT = std::nullptr_t>
 #if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
   KOKKOS_FORCEINLINE_FUNCTION
 #elif defined(_MSC_VER)
@@ -246,7 +254,7 @@ struct CollisionModel {
   __attribute__((noinline)) KOKKOS_FUNCTION
 #endif
   void collide_sums(const Real* f, Real omega, Real rho, Real ux, Real uy, Real uz, Real fx, Real fy,
-                    Real fz, Real inv_eps, const Store& store) const {
+                    Real fz, Real inv_eps, const Store& store, NuT nu_t = nullptr) const {
     Real eq[S::Q], F[S::Q];
     // a factor, not a branch: GCC then vectorises the kernels as without the option (same bits)
     const Real part = second * inv_eps;
@@ -255,7 +263,7 @@ struct CollisionModel {
       eq[i] = feq<S>(i, rho, ux, uy, uz, inv_eps);
       F[i] = Force ? guo_force<S>(i, ux, uy, uz, fx, fy, fz, part) : Real(0);
     }
-    const Real wp = cs2 > 0 ? smagorinsky_omega<S>(f, eq, F, omega, rho, cs2) : omega;
+    const Real wp = cs2 > 0 ? smagorinsky_omega<S>(f, eq, F, omega, rho, cs2, nu_t) : omega;
     relax<S>(f, eq, F, wp, store);
   }
 
@@ -268,10 +276,10 @@ struct CollisionModel {
   // the sums of relax() in another order: the same to round-off, with far fewer operations.
   // k, kF: factors of the terms of second order in the equilibrium and in the force (1, or 1 / eps
   // in a porous zone; kF = 0 with ForceTerm::FirstOrder). Only the even part has them.
-  template <class S, class Store>
+  template <class S, class Store, class NuT = std::nullptr_t>
   KOKKOS_FORCEINLINE_FUNCTION void collide_pairs(const Real* f, Real omega, Real rho, Real ux,
                                                  Real uy, Real uz, Real fx, Real fy, Real fz, Real k,
-                                                 Real kF, const Store& store) const {
+                                                 Real kF, const Store& store, NuT nu_t = nullptr) const {
     const Real krho = k * rho, uu = ux * ux + uy * uy + uz * uz;
     const Real uF = kF * (ux * fx + uy * fy + uz * fz);
     // eq_s - F_s / 2 = w (A + 9 (c.u)(c.a))
@@ -296,7 +304,7 @@ struct CollisionModel {
         add_c(p[4], cx * cz, g);
         add_c(p[5], cy * cz, g);
       }
-      wp = smagorinsky_rate(p, omega, rho, cs2);
+      wp = smagorinsky_rate(p, omega, rho, cs2, nu_t);
     }
     const Real wm = kind == Collision::BGK ? wp : omega_minus(wp, lambda);
     const Real hp = Real(0.5) * wp, hm = Real(0.5) * wm;

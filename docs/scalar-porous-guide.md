@@ -484,6 +484,78 @@ it carries the value of the last cell. On a refined grid
 stays constant to round-off everywhere, also beside a body and across the level
 edges. `total_scalar` returns the sum of $\rho C$, which the scheme keeps.
 
+### 2.9 Eddy diffusivity: scalars with the Smagorinsky model
+
+In a large-eddy simulation the grid does not resolve the smallest eddies. The Smagorinsky model
+(`smagorinsky=`, [collision guide §5](collision-guide.md#5-smagorinsky-les)) replaces their stress by an eddy viscosity
+$\nu_t = (C_s\Delta)^2|\bar S|$ on top of $\nu$. The same eddies mix a scalar, and the usual model for that is an eddy
+diffusivity $\nu_t/Pr_t$:
+
+$$
+\partial_t C + \nabla\cdot(C\mathbf{u}) = \nabla\cdot\left[\left(D + \frac{\nu_t}{Pr_t}\right)\nabla C\right].
+$$
+
+$Pr_t$ is the turbulent Prandtl number of a temperature; for salt or a dye it is called the turbulent Schmidt
+number. It is an argument of `add_scalar`, one number for each scalar:
+
+```python
+sim = lf.Simulation((2.0, 1.0), ref_length=1.0, cells=128, ref_velocity=1.0, viscosity=1e-5,
+                    periodic=(True, False), smagorinsky=0.16)
+sim.add_scalar(1e-5, name="T", turbulent_prandtl=1.0)     # diffuses with 1e-5 + nu_t / 1.0
+```
+
+Without the argument a scalar diffuses with $D$ alone, also when the flow has an eddy viscosity.
+
+**Which value?** It is a part of your model, and LattiFlow does not choose one. For comparison: the Smagorinsky model of
+[Oceananigans](https://clima.github.io/OceananigansDocumentation/stable/models/turbulence_closures) takes 1 by default.
+In the atmosphere it depends on the stratification and on the filter width (Li 2016). Here it is a constant.
+
+**How it is computed.**
+
+- A lattice scalar has the relaxation time $\tau_s = \tfrac12 + (D + \nu_t/Pr_t)/c_s^2$ in each cell and step, with the
+  $\nu_t$ that the flow has there in the same step.
+- A finite-volume scalar (§2.8) takes the mean of $\nu_t$ over its window of flow steps, and at a face the mean of the two
+  cells.
+- On a refined grid the filter width $\Delta$ is the cell of each level, as for the flow. With the same shear
+  $\nu_t$ is then four times smaller on the next finer level. The flux of the scalar is the same on both sides of a level edge.
+
+**Checks** (`python/tests/test_eddy_diffusivity.py`), each with an exact solution:
+
+1. Uniform shear between moving walls. $|\bar S|$ and so $\nu_t$ are constant, and a wave of the scalar across the
+   shear decays with $D + \nu_t/Pr_t$. Relative error of this diffusivity ($\nu_t/Pr_t = 4D$, double precision):
+
+   | | 16 cells | 32 | 64 | order |
+   |---|---|---|---|---|
+   | `"lattice"`, 2D | $4.1\cdot10^{-3}$ | $9.0\cdot10^{-4}$ | $2.1\cdot10^{-4}$ | 2.00 |
+   | `"fv"` and `"weno5"`, 2D | $-4.2\cdot10^{-3}$ | $-9.1\cdot10^{-4}$ | $-2.1\cdot10^{-4}$ | 2.00 |
+   | `"lattice"`, 3D | $1.5\cdot10^{-2}$ | $3.8\cdot10^{-3}$ | $9.6\cdot10^{-4}$ | 2.00 |
+   | `"fv"` and `"weno5"`, 3D | $-1.3\cdot10^{-2}$ | $-3.2\cdot10^{-3}$ | $-8.0\cdot10^{-4}$ | 2.00 |
+
+   On a grid where every cell is one of level 1, and with the filter width of that level, the order is the same.
+2. $D = \nu$ and $Pr_t = 1$. In a parallel flow $u_x(y, z, t)$ the scalar and $u_x$ obey the same equation, so a scalar
+   that starts as $u_x$ stays $u_x$, however $\nu_t$ changes in space and time. For a sine wave that decays, with
+   $\nu_t$ up to $6\nu$, the lattice scalar in 2D does this to round-off ($3\cdot10^{-13}$ with 64 cells); the root mean square difference of the
+   others falls with order 1.9 to 2.0.
+3. A steady flux between two walls, which hold the scalar at two values, or of which one gives the flux and the other
+   exchanges with its surroundings. Largest error of the profile, relative to the difference between the walls: below $10^{-6}$ on a
+   regular grid; through two levels $10^{-5}$ (lattice) and $5\cdot10^{-3}$ (finite volumes, an
+   [error of first order](algorithms/weno_scalar.md#refined-grids) at the level edge).
+4. Patches of 0 and 1 in decaying vortices, with $\nu_t/Pr_t$ up to 0.4 in lattice units: `"fv"`, and `"weno5"` with `bounds=(0, 1)`,
+   stay between 0 and 1 to round-off on both grids, a constant stays constant, and the total changes only by the flux through the walls.
+
+A turbulent flow with the finite-volume scalar is in the example [Langmuir turbulence](examples/langmuir_turbulence.md).
+There is no comparison yet with a measured or directly simulated turbulent flux of a scalar.
+
+**Limits.**
+
+- $\nu_t = 0$ where the fluid is at rest or turns like a solid body. $D$ alone must be enough there: with sharp fronts and a
+  small $D$ take `"fv"` or `"weno5"` (§2.8), not a small $Pr_t$.
+- Near walls the model has too much viscosity, and so too much diffusivity
+  ([collision guide §5.4](collision-guide.md#54-limits)).
+- The stratification does not enter $\nu_t$, so a stable layer is mixed too strongly where there is shear.
+- `nusselt()` raises for such a scalar, because its formulas need a constant diffusivity, and `thermal_dissipation()` counts
+  $D|\nabla C|^2$ only. The adjoint and MPI do not take the argument.
+
 ---
 
 ## 3. Validation of the scalar solver
@@ -1408,19 +1480,23 @@ were not checked at all.
     Viggen, E. M. (2017). *The Lattice Boltzmann Method: Principles and
     Practice.* Springer. doi:10.1007/978-3-319-44649-3 — Chapman–Enskog
     analysis and advection–diffusion LBM (ch. 8, from memory, unverified).
-12. Nithiarasu, P., Seetharamu, K. N. & Sundararajan, T. (1997). Natural
+12. Li, D. (2016). Revisiting the subgrid-scale Prandtl number for large-eddy
+    simulation. *J. Fluid Mech.* doi:10.1017/jfm.2016.472 — content, from the
+    abstract: the number depends on the stability of the stratification and on
+    the filter scale.
+13. Nithiarasu, P., Seetharamu, K. N. & Sundararajan, T. (1997). Natural
     convective heat transfer in a fluid saturated variable porosity medium.
     *Int. J. Heat Mass Transfer* **40**, 3955–3967.
     doi:10.1016/S0017-9310(97)00008-2 — the generalized equation (P2).
-13. Reid, W. H. & Harris, D. L. (1958). Some further results on the Bénard
+14. Reid, W. H. & Harris, D. L. (1958). Some further results on the Bénard
     problem. *Phys. Fluids* **1**, 102–110. doi:10.1063/1.1705871
-14. Shan, X. (1997). Simulation of Rayleigh–Bénard convection using a
+15. Shan, X. (1997). Simulation of Rayleigh–Bénard convection using a
     lattice Boltzmann method. *Phys. Rev. E* **55**, 2780–2788.
     doi:10.1103/PhysRevE.55.2780 — an early LBM onset test of the kind in §4.4.
-15. Spaid, M. A. A. & Phelan, F. R. (1997). Lattice Boltzmann methods for
+16. Spaid, M. A. A. & Phelan, F. R. (1997). Lattice Boltzmann methods for
     modeling microscale flow in fibrous porous media. *Phys. Fluids* **9**,
     2468–2474. doi:10.1063/1.869392
-16. Walsh, S. D. C., Burwinkle, H. & Saar, M. O. (2009). A new
+17. Walsh, S. D. C., Burwinkle, H. & Saar, M. O. (2009). A new
     partial-bounceback lattice-Boltzmann method for fluid flow through
     heterogeneous media. *Comput. Geosci.* **35**, 1186–1193.
     doi:10.1016/j.cageo.2008.05.004

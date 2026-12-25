@@ -65,7 +65,7 @@ The force used in steps 3–4 comes from `Forcing::at()`
 | [forcing.md](forcing.md) | `detail/forcing.hpp` | body force, buoyancy, Guo term, porous drag |
 | [collision.md](collision.md) | `detail/collision.hpp`, `detail/hrr.hpp` | `collide()` (BGK); `CollisionModel` (TRT, MRT, Smagorinsky LES); HRR |
 | [time_step.md](time_step.md) | `detail/time_step.hpp` | `flow_cell()` and the `StreamCollide` kernel |
-| [scalar.md](scalar.md) | `detail/scalar.hpp` | temperature / concentration |
+| [scalar.md](scalar.md) | `detail/scalar.hpp`, `detail/eddy_diffusivity.hpp` | temperature / concentration; eddy diffusivity with the Smagorinsky model |
 | [weno_scalar.md](weno_scalar.md) | `detail/weno_scalar.hpp`, `link_flux.hpp`, `scalar_bounds.hpp`, `refined_weno.hpp`, `refined_weno_advance.hpp`, `refined_weno_bounds.hpp` | finite-volume scalars (MUSCL with a limiter, WENO5-Z and others; a Runge-Kutta step every few flow steps) |
 
 **Around the time step**

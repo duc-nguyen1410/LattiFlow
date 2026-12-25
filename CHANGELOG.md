@@ -20,6 +20,13 @@ All notable changes to LattiFlow are listed here. The format follows
   `"weno5"` and `"fv"` where it warns that the relaxation time of a lattice scalar is
   close to 1/2. Guide: [scalar-porous-guide §2.8](docs/scalar-porous-guide.md#28-sharp-scalars-the-finite-volume-schemes),
   algorithm: [docs/algorithms/weno_scalar.md](docs/algorithms/weno_scalar.md).
+- Eddy diffusivity of scalars with the Smagorinsky model: `add_scalar(D, turbulent_prandtl=Pr_t)` on `Solver`,
+  `RefinedSolver` and `Simulation` (C++ `add_scalar(D, scheme, Pr_t)`). The scalar diffuses with D + ν_t/Pr_t, where ν_t
+  is the eddy viscosity of the flow in the same cell and step; for salt the number is the turbulent Schmidt number. For
+  lattice and finite-volume scalars, on regular and refined grids, with the same flux of the scalar on both sides of a level edge.
+  Without the argument a scalar keeps D alone and its results do not change. Checked against exact solutions; experimental, like the model
+  itself. Not with MPI, the adjoint or `nusselt()`. Guide:
+  [scalar-porous-guide §2.9](docs/scalar-porous-guide.md#29-eddy-diffusivity-scalars-with-the-smagorinsky-model).
 - `--scheme fv` for the salt in `examples/double_diffusive_wake.py` and `examples/salt_fingers_unbounded.py`.
 - Guide §2.8, "Which scheme for which diffusivity": `"lattice"`, `"weno5"` and `"fv"` compared at six diffusivities
   against an exact solution (`docs/scalar_porous/which_scheme.py`), in the growth of salt fingers, on a periodic orbit of

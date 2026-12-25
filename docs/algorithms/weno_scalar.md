@@ -240,7 +240,8 @@ cells that no rule for boundaries concerns, and `ScalarStage` on a list of the o
 Both forms hold for all face values, with sources, a sponge layer and a window in parts, and do the same
 sums in the same order: the results are the same to round-off (`tests/test_weno_inner.cpp`).
 `fv_short_form()` decides. It gives the full form for all cells on a CPU, in a box with fewer than 3
-cells along an axis, for a scalar with [`bounds=`](#bounds-for-the-other-schemes), and for a stage
+cells along an axis, for a scalar with [`bounds=`](#bounds-for-the-other-schemes) or with an
+[eddy diffusivity](#eddy-diffusivity), and for a stage
 with an option that `InnerStage` does not know: it counts the members of `ScalarStage`, so a new one
 makes a run slower until `InnerStage` has it, never wrong.
 
@@ -357,6 +358,28 @@ doi:10.1016/j.jcp.2013.06.026; cited from memory):
   that `fv_parts()` splits it, this window is made in parts with the values of `"fv"`.
 - **Memory.** $d + 1$ values per cell, once for all scalars of a solver; on a refined grid once per scalar with `bounds`.
 
+### Eddy diffusivity
+
+With `turbulent_prandtl` ([scalar guide §2.9](../scalar-porous-guide.md#29-eddy-diffusivity-scalars-with-the-smagorinsky-model))
+the diffusivity is $D + \bar\nu_t/Pr_t$, with $\bar\nu_t$ the mean of the eddy viscosity over the $m$ flow
+steps of the window. The flow kernel adds it up for every cell (`fv_nut_`). A face takes the mean of its two
+cells, a face at a wall the value of its cell. The slope $q/D$ beyond a wall with a given flux or with exchange
+([Walls](#walls-bodies-inlets-and-outlets)) takes the diffusivity of the cell at the wall in every face value that
+reads it, so the two cells of a face compute the same flux. The kernels of the stages are compiled apart for this
+case (`FvEddy`; all others have `FvNoEddy`).
+
+$\nu_t$ is known at the end of the window only. So the rule of step 1 takes $D$ alone, and `fv_parts()` then
+splits the window for every scheme, `"weno5"` too, into so many equal parts that
+$4 d m\,(D + \max\bar\nu_t/Pr_t) \le 1$ holds in each. (For a scheme that keeps the bounds the largest
+diffusivity takes the place of $D$ in the whole rule for the parts.) With the small eddy viscosities of a
+large-eddy simulation that is one part.
+
+A scalar with `bounds` should not need parts, because its window is then made with the values of `"fv"`
+([Bounds for the other schemes](#bounds-for-the-other-schemes)). For it the rule of step 1 takes $D + 2\max\bar\nu_t/Pr_t$, with the
+largest value of the window before, and the first window of every `run()` has one step. The window for a flow map,
+`fv_adaptive_window(margin=True)`, follows the same rule with the last window of the run before. The limiter takes the
+diffusivity of the face, $D + \bar\nu_t/Pr_t$, in the upwind flux too.
+
 ### A fixed window, and the state between two runs
 
 The window of step 1 follows the flow, so `run(n)` from the same fields can
@@ -424,6 +447,14 @@ for all schemes but `"weno5"`, and with `bounds`, also the rule of [Bounds](#bou
 have a scheme that keeps the bounds, $m_L$ can be $4 \cdot 2^L$, four steps of level 0 on every level: no
 window of theirs ends inside one of the coarser level (below), so that a limit of 4 for the finest of three
 levels would hold the others at 2 and 1.
+
+With an [eddy diffusivity](#eddy-diffusivity) $2^L D$ becomes $2^L D + 2 \max\bar\nu_t/Pr_t$ in these rules, with
+the largest value on level $L$ in the windows before; the factor 2 leaves room for an eddy viscosity that
+grows. When `run()` starts, nothing is known yet, and the first window of every level has one step. The run
+then depends on the state at its start only: continued from a checkpoint it is the same bit for bit. It
+would not be enough to split long windows into parts, as on a regular grid, because the levels exchange values that are
+extrapolated in time over a window. Beside a finer level, with windows of four steps, `"weno5"` was
+unstable for $\nu_t/Pr_t$ above 0.2 cells² per step; with this rule it is stable up to the largest values tried, 2 in 2D and 0.6 in 3D.
 
 A window therefore ends with, or inside, one of the coarser level, and all are closed at the end of
 `run()`. As on a regular grid, the result depends slightly on how the steps are split over calls of
@@ -495,6 +526,14 @@ others after step 3.
 - What the limit of the fine cells holds back at such a face is taken out of the sum that the coarse cell gets in its
   step 3, so that both sides agree and the total stays. The limit of the coarser level follows.
 - No window ends inside one of the coarser level, as above; a window is at most 4 steps of its level, as for `"weno5"`.
+
+A face between two levels takes the eddy viscosity of the coarse cell on both sides (`close_eddy()`), so that the
+coarse cell gives no more than its own rule allows, and the largest $D + \bar\nu_t/Pr_t$ of the window takes the
+place of $D$ in the limits above. The price is an error of first order at the edge, because the eddy viscosity of the finer
+level is another one. With the diffusivities $D_c$ and $D_f$ of the two sides, the profile of a steady flux $q$ jumps there by about
+$\tfrac14 q\,\Delta x_c\,(1/D_f - 1/D_c)$; the measured jump is 0.86 of that with `"weno5"` and 0.95 with `"fv"`. In uniform shear
+along the edge, with $D_c = 2.5 D_f$ and 32 cells of the coarser level between two walls, the steady profile is off by
+$5\cdot10^{-3}$ of their difference (`"lattice"`: less than $10^{-5}$).
 
 A constant stays constant to round-off across the edges. The total $\sum\rho C$
 follows the mass of the flow, which the interpolation between the levels does not
@@ -594,6 +633,11 @@ same cases, on the regular grid and on refined ones. Largest values measured, do
   rises above 1, but for at most 7 eps in runs with random walls, inlets, outlets and blocks in 2D and 3D;
 - single precision: outside by up to 30 eps (of $1.2\cdot10^{-7}$) in 480 steps on a refined grid. That is round-off:
   a constant drifts there by 78 to 128 eps without `bounds`.
+
+`python/tests/test_eddy_diffusivity.py` checks the eddy diffusivity against
+[exact solutions](../scalar-porous-guide.md#29-eddy-diffusivity-scalars-with-the-smagorinsky-model). In flows that start
+at once from random patches of walls, inlets and outlets, with $\nu_t/Pr_t$ up to 0.35 cells² per step and up to three
+levels, `"fv"` stays in $[0, 1]$ to 10 eps.
 
 **Growth of salt fingers** in uniform gradients of temperature and salt (Ra = $10^5$, density ratio 2, no walls,
 temperature on the lattice, BGK), started from the fastest mode, five pairs of fingers in a box of $2H \times 2H$.
