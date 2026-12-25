@@ -8,6 +8,7 @@
 //                     the records of these cells
 //   step_rows ....... runs it on all rows of a level
 //   FillCells ....... HaloFill (level_coupling.hpp) for a number of halo cells at once
+//   LinkFluxRow ..... the mass flux of the links (link_flux.hpp) for the finite-volume scalars
 //
 // A CPU core does the arithmetic of 2 to 8 cells with one vector instruction, if the compiler
 // finds a loop whose passes do the same with numbers that lie side by side. In a block each
@@ -20,6 +21,7 @@
 #include <type_traits>
 
 #include "lattiflow/detail/level_coupling.hpp"
+#include "lattiflow/detail/link_flux.hpp"
 #include "lattiflow/detail/refined_step.hpp"
 
 // LATTIFLOW_INLINE_ALL: a function into which the compiler copies all that it calls. A single call
@@ -119,6 +121,21 @@ struct RowRecords {
   CellList cells;
 };
 
+// The rare parts of a row: functions of their own, compiled once for all kinds of rows.
+// The cells first .. first + B - 1, one after the other.
+template <int B, class Cell>
+LATTIFLOW_APART void one_by_one(const Cell& cell, index_t first) {
+  for (int x = 0; x < B; ++x) cell(first + x);
+}
+// Record k as StoreMoments writes it, with the force per cell, if there is one.
+template <class Real, class Store>
+LATTIFLOW_APART void store_record(const Store& store, int k) {
+  if constexpr (Store::kSources)
+    StoreMomentsForce<Real, Store>{store}(k);
+  else
+    store(k);
+}
+
 // The cells of a row of a block, x = 0 .. B - 1, stepped as BlockStreamCollide (refined_step.hpp)
 // steps them, and the records of the row. `cell`, this kernel, does it itself, one cell after the
 // other, if a cell of the row lies in a porous zone or in a sponge or has a scalar source.
@@ -167,8 +184,8 @@ struct StepRow<Force,
     }
     if constexpr (kBoundaries || kSources) {
       if (fluid == 0 || !plain) {
-        for (index_t n = rec0; n < rec1; ++n) store(rec.cells(n, 1));
-        if (fluid > 0) one_by_one(r);
+        for (index_t n = rec0; n < rec1; ++n) store_record<Real>(rec.store, rec.cells(n, 1));
+        if (fluid > 0) one_by_one<B>(cell, r * B);
         return;
       }
     }
@@ -193,15 +210,6 @@ struct StepRow<Force,
   }
 
  private:
-  static void copy(const bool* step, const Real* from, Real* to) {
-    for (int x = 0; x < B; ++x)
-      if (step[x]) to[x] = from[x];
-  }
-
-  LATTIFLOW_APART void one_by_one(index_t r) const {
-    for (int x = 0; x < B; ++x) cell(r * B + x);
-  }
-
   // The populations of a cell beside a boundary: those from boundary cells by their rules.
   LATTIFLOW_APART LATTIFLOW_INLINE_ALL void boundaries(int x, int y, int z, int b, Real (&f)[S::Q][B]) const {
     Real g[S::Q];
@@ -211,12 +219,9 @@ struct StepRow<Force,
     for (int i = 0; i < S::Q; ++i) f[i][x] = g[i];
   }
 
-  // Record k as StoreMoments writes it.
-  LATTIFLOW_APART void store(int k) const {
-    if constexpr (kSources)  // with the force per cell, if there is one
-      StoreMomentsForce<Real, decltype(rec.store)>{rec.store}(k);
-    else
-      rec.store(k);
+  static void copy(const bool* step, const Real* from, Real* to) {
+    for (int x = 0; x < B; ++x)
+      if (step[x]) to[x] = from[x];
   }
 
   // The records of row r from its populations f; the part of the scalars is written in scalar().
@@ -227,7 +232,7 @@ struct StepRow<Force,
       const int x = rec.cells(n, 0), k = rec.cells(n, 1);
       if constexpr (kBoundaries) {
         if (!step[x]) {
-          store(k);
+          store_record<Real>(rec.store, k);
           continue;
         }
       }
@@ -489,6 +494,97 @@ struct FillCells {
     };
     LATTIFLOW_SIMD
     for (int v = 0; v < W; ++v) cell(v);
+  }
+};
+
+// f[x] = f*_i of the n cells from (x0, y, z) on along x, as the flow reads them: from the block of this
+// level in which they lie, else from the halo of block b. x0, y, z >= -1; at most one end of the
+// cells lies beyond the block's faces in x.
+template <class S, int B, class Real, class G, class NbrView>
+inline void read_row(const G& g, const NbrView& nbr, int i, int x0, int y, int z, int b, int n, Real* f) {
+  using Shape = BlockShape<S::dim, B>;
+  const int dy = y < 0 ? -1 : (y >= B ? 1 : 0), dz = S::dim < 3 || (z >= 0 && z < B) ? 0 : (z < 0 ? -1 : 1);
+  const auto at = [&](int x, int dx) {
+    const int nb = dx == 0 && dy == 0 && dz == 0 ? b : nbr((dx + 1) + 3 * (dy + 1) + 9 * (dz + 1), b);
+    return nb < 0 ? &g(Shape::index(x, y, z), i, b)
+                  : &g(Shape::index(x - dx * B, y - dy * B, z - dz * B), i, nb);
+  };
+  const Real* row = at(0, 0) + x0;
+  for (int x = 0; x < n; ++x) f[x] = row[x];
+  if (x0 < 0) f[0] = *at(-1, -1);
+  if (x0 + n > B) f[n - 1] = *at(B, 1);
+}
+
+// Kernel over the rows (y, z) = 0 .. B of all blocks: js = or += the mass flux through the lower faces
+// of their cells x = 0 .. B, which are also the upper faces of the block (fv_links() in
+// refined_advance.hpp). All faces of a row as between fluid cells, then those beside a boundary again.
+template <class S, class Real, int B, class FView, class FlagView, class TableView, class NbrView,
+          class RhoView, class BoolView>
+struct LinkFluxRow {
+  using Shape = BlockShape<S::dim, B>;
+  static constexpr int D = S::dim, side = B + 1, kRows = D == 2 ? side : side * side;
+  FView g, js;
+  FlagView flags, marks;  // marks: Level::inner_ids
+  TableView table;
+  NbrView nbr;
+  RhoView r0;      // the density of the cells, set with the first flow step of a window
+  BoolView walls;  // of a block: it has boundary cells
+  bool first;
+  Real nu3, lev;
+
+  void operator()(const index_t r) const {
+    const int b = r / kRows, k = r - index_t(b) * kRows, y = k % side, z = k / side;
+    if (y < B && (D == 2 || z < B)) axis<0>(y, z, b);
+    if (D == 2 || z < B) axis<1>(y, z, b);
+    if (D == 3 && y < B) axis<D - 1>(y, z, b);
+    if (!first || y == B || (D == 3 && z == B)) return;
+    const int p = Shape::index(0, y, z);
+    double sum[B] = {};
+    for (int i = 0; i < S::Q; ++i) {
+      const Real* f = &g(p, i, b);
+      for (int x = 0; x < B; ++x) sum[x] += double(f[x]);
+    }
+    for (int x = 0; x < B; ++x) r0(p + x, b) = sum[x];
+  }
+
+ private:
+  template <int A>
+  void axis(int y, int z, int b) const {
+    constexpr int n = A == 0 ? B + 1 : B;
+    alignas(64) Real J[B + 1];
+    fluid<A, n>(y, z, b, J);
+    for (int x = 0; x < (walls(b) ? n : 0); ++x) {  // marks: of the cell of this block beside the face
+      const int p = Shape::index(x - (x == B), y - (y == B), z - (D == 3 && z == B));
+      if (is_boundary(marks(p, b))) J[x] = near<A>(x, y, z, b);
+    }
+    Real* to = &js(Shape::index(0, y, z), A, b);
+    for (int x = 0; x < n; ++x) to[x] = first ? J[x] : to[x] + J[x];
+  }
+  // Between fluid cells: first all populations that the links use, then the sums.
+  template <int A, int n>
+  LATTIFLOW_INLINE_ALL void fluid(int y, int z, int b, Real (&J)[B + 1]) const {
+    alignas(64) Real f[4 * S::Q][(B + 8) / 8 * 8];
+    const auto row = [&](const int(&o)[3], int i) -> Real* {  // of f_i at the cells R + o
+      return f[4 * i + 2 * (o[(A + 1) % D] != 0) + (D == 3 && o[(A + 2) % 3] != 0)];
+    };
+    fluid_link_flux<S, Real, A>([&](const int(&o)[3], int i) {
+      read_row<S, B>(g, nbr, i, o[0], y + o[1], z + o[2], b, n, row(o, i));
+      return Real(0);
+    });
+    LATTIFLOW_SIMD
+    for (int x = 0; x < n; ++x)
+      J[x] = fluid_link_flux<S, Real, A>([&](const int(&o)[3], int i) { return row(o, i)[x]; });
+  }
+  template <int A>
+  LATTIFLOW_APART Real near(int x, int y, int z, int b) const {
+    return wall_link_flux<S, Real, A>(
+        [&](const int(&o)[3]) { return flags(Shape::index(x + o[0], y + o[1], z + o[2]), b); },
+        [&](const int(&o)[3], int i) {
+          Real f;
+          read_row<S, B>(g, nbr, i, x + o[0], y + o[1], z + o[2], b, 1, &f);
+          return f;
+        },
+        table, nu3, lev);
   }
 };
 

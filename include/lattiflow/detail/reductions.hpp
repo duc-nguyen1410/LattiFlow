@@ -7,10 +7,12 @@
 
 #include <Kokkos_Core.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
 #include "lattiflow/detail/boundary_table.hpp"
+#include "lattiflow/detail/time_step.hpp"
 
 namespace lattiflow::detail {
 
@@ -121,6 +123,32 @@ template <class Exec, class Field>
 void accumulate_samples(const Field& v, const Field& shift, const Field& sum1, const Field& sum2,
                         bool products) {
   const int nk = v.extent(0), nx = v.extent(1), ny = v.extent(2), nz = v.extent(3);
+  if constexpr (kOnCpu<Exec>) {  // W cells at a time, whose values of a component lie side by side
+    constexpr index_t W = 128;
+    const index_t cells = index_t(nx) * ny * nz;
+    const auto at = [=](const Field& f, int k, index_t cell) { return &f(k, 0, 0, 0) + cell; };
+    Kokkos::parallel_for(
+        "lattiflow::accumulate_samples",
+        Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>>(0, (cells + W - 1) / W),
+        [=](const index_t group) {
+          const index_t first = group * W, n = std::min(W, cells - first);
+          double a[W];
+          for (int i = 0; i < nk; ++i) {
+            const double *vi = at(v, i, first), *si = at(shift, i, first);
+            double* s1 = at(sum1, i, first);
+            for (index_t c = 0; c < n; ++c) {
+              a[c] = vi[c] - si[c];
+              s1[c] += a[c];
+            }
+            for (int j = i; products && j < nk; ++j) {
+              const double *vj = at(v, j, first), *sj = at(shift, j, first);
+              double* s2 = at(sum2, pair_index(i, j, nk), first);
+              for (index_t c = 0; c < n; ++c) s2[c] += a[c] * (vj[c] - sj[c]);
+            }
+          }
+        });
+    return;
+  }
   Kokkos::parallel_for(
       "lattiflow::accumulate_samples",
       Kokkos::MDRangePolicy<Exec, Kokkos::Rank<3>>({0, 0, 0}, {nx, ny, nz}),

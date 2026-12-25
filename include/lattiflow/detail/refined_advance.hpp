@@ -213,6 +213,12 @@ void RefinedKokkosSolver<S, Exec, Real, B>::fv_links(int L) {
   const Real nu3 = Real(tau(L) - 0.5), lev = Real(std::ldexp(1.0, -L));
   constexpr int side = B + 1, faces = D == 2 ? side * side : side * side * side;
   // lower faces of the cells 0 .. B: also the upper faces of the block
+  if constexpr (kOnCpu<Exec>) {
+    using Row = LinkFluxRow<S, Real, B, FView, FlagView, TableView, NbrView, typename Weno::MeanView,
+                            std::decay_t<decltype(walls)>>;
+    Kokkos::parallel_for("lattiflow::fv_links", Policy(0, index_t(Row::kRows) * l.nblocks),
+                         Row{g, js, flags, l.inner_ids, table, nbr, r0, walls, first, nu3, lev});
+  } else
   Kokkos::parallel_for(
       "lattiflow::fv_links", Policy(0, index_t(faces) * l.nblocks),
       KOKKOS_LAMBDA(const index_t idx) {
