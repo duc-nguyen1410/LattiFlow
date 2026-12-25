@@ -322,6 +322,28 @@ def test_initial_values_after_the_blocks_were_read():
 
 
 @pytest.mark.parametrize("device", DEVICES)
+def test_an_inlet_profile_beside_new_blocks(device):
+    """A channel that starts from rest: the blocks beside the inlet become finer during the run, and their
+    boundary cells get the velocity from the function."""
+    def profile(x, y):
+        return 4 * U * (y - 1) * (NY - 1 - y) / (NY - 2)**2, 0 * y
+
+    s = lf.Solver((NX, NY), tau=0.52, device=device, refine=[])
+    wall, inlet = s.add_boundary("wall"), s.add_boundary("velocity", velocity=profile)
+    outlet = s.add_boundary("pressure")
+    s.geometry = lambda x, y: np.where(x < 1, inlet, np.where(x > NX - 1, outlet,
+                                                              np.where((y < 1) | (y > NY - 1), wall, 0)))
+    s.follow(vorticity=0.05, velocity=U, max_level=2, every=20)
+    assert s.level_map().max() == 0
+    s.run(1000)
+    level = s.level_map(2)[4]                               # the first fluid cells of level 2
+    y = (np.arange(4 * NY) + 0.5) / 4
+    error = np.abs(s.velocity(2)[0, 4] - profile(0, y)[0])[4:-4].max() / U
+    print("levels beside the inlet", np.bincount(level), "largest difference from the profile", error)
+    assert level.max() == 2 and error < 0.05
+
+
+@pytest.mark.parametrize("device", DEVICES)
 def test_simulation(device):
     """The call in SI units is that of the solver in lattice units."""
     def channel(**options):

@@ -9,6 +9,7 @@ import base64
 import importlib.util
 import json
 import os
+import re
 import sys
 import tomllib
 from pathlib import Path
@@ -139,6 +140,15 @@ def link_files_to_github(app, doctree):
         node.replace_self(nodes.reference("", "", *node.children, refuri=uri))
 
 
+def keep_numbers_together(app, doctree):
+    """No line break inside a number (41 004) or between a number and its unit (12 %, 3.4 s)."""
+    space = re.compile(r"(?<=\d) (?=(\d{3}|%|s|ms|min|h|kB|MB|GB)(?!\w))")
+    code = (nodes.literal, nodes.literal_block, nodes.math, nodes.math_block, nodes.raw)
+    for text in list(doctree.findall(nodes.Text)):
+        if not isinstance(text.parent, code):
+            text.parent.replace(text, nodes.Text(space.sub("\u00a0", text)))
+
+
 def write_notebook_pages(app):
     """Write docs/notebooks/<name>.md for every notebook and solution: text, code and saved results.
 
@@ -186,4 +196,5 @@ def setup(app):
     app.connect("builder-inited", write_notebook_pages)
     # Before Sphinx collects the download links (priority 500).
     app.connect("doctree-read", link_files_to_github, priority=400)
+    app.connect("doctree-read", keep_numbers_together)
     app.connect("autodoc-process-docstring", docstring_marks)

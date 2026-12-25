@@ -206,6 +206,7 @@ C,\qquad \mathbf J' = \mathbf J + \tfrac{Q}{2}\,\rho\mathbf u .$$
 $\mathbf F_b$: body force and buoyancy, the force `Buoyancy::from_record`
 gives.) The record then holds the velocity and the scalar value themselves,
 which are the same on every level, and it does not depend on the rates.
+With `forcing="first_order"` a force adds nothing to the second moments, so $S'_{ab} = S_{ab}$.
 `HaloFill` adds what belongs to the target cell: `add_sponge()` adds
 $-\sigma_t\rho(\mathbf u - \mathbf u_t)$ with the rate and target at the halo
 cell to the target force of `rebuild()`, and `rebuild_scalars()` builds the

@@ -320,7 +320,7 @@ heat and salt (Ri = 0.1, density ratio 2), in perturbation form on a refined
 grid. The flow starts smoothly from rest, which keeps sound waves out of the
 forces. Prints the mean drag coefficient, the rms lift coefficient and the
 Strouhal number (1.117, 0.150 and 0.1502; 1.063, 0.157 and 0.1456 with the
-second command). `Simulation`, dimensionless. Run time: 3 min.
+second command). `Simulation`, dimensionless. Run time: 2 min.
 
 ```bash
 python examples/double_diffusive_wake.py
@@ -482,7 +482,7 @@ A bubble rising in a heavier fluid with surface tension: the two test cases
 of the benchmark of Hysing et al. (2009), density ratio 10 and 1000. Prints
 the rise velocity, the height of the centre of mass and the circularity next
 to the reference ranges. With `--follow` the small cells lie only around the
-interface and move with it. `Simulation`. Run time: 40 s.
+interface and move with it. `Simulation`. Run time: 22 s.
 
 ```bash
 python examples/rising_bubble.py
@@ -766,7 +766,7 @@ respect to each of them; the script checks one against a finite difference.
 L-BFGS-B then changes the outline: the cylinder becomes a slender body with
 two pointed ends, and the drag coefficient falls by 44 % at the same area.
 The animation shows the shape after each of 12 iterations. `Simulation`, the
-adjoint on `sim.solver`. Run time: 4.5 min (the first command).
+adjoint on `sim.solver`. Run time: 3 min (the first command).
 
 ```bash
 python examples/adjoint_shape.py

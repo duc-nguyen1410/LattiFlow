@@ -50,7 +50,7 @@ adjoint_shape.png (speed of the flow around the cylinder, with the
 sensitivity of C_D on its outline, and around the optimized body; C_D against
 the iteration); with --gif PATH also an animation of the
 optimization, one frame per iteration (needs Pillow). The default
-(H = 48 cells) takes 4.5 minutes on 8 cores of a server and lowers C_D from
+(H = 48 cells) takes 3 minutes on 8 cores of a server and lowers C_D from
 4.71 to 2.72, by 42 %. The case on the page of this example is
 
     python examples/adjoint_shape.py --cells 96 --iterations 12 --device gpu

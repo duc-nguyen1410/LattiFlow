@@ -114,11 +114,12 @@ $\Omega_2$ that the light fluid fills:
 $$
 y_c = \frac{\int_{\Omega_2} y \, dA}{\int_{\Omega_2} dA}, \qquad
 V_c = \frac{\int_{\Omega_2} v \, dA}{\int_{\Omega_2} dA}, \qquad
-c = \frac{\text{perimeter of the circle with the area of the bubble}}{\text{perimeter of the bubble}} ,
+c = \frac{2 \sqrt{\pi A}}{P} ,
 $$
 
 the height of the centre of mass, the rise velocity ($v$ is the vertical
-velocity) and the circularity, which is 1 for a circle and smaller for any
+velocity) and the circularity: the perimeter of the circle with the area $A$ of
+the bubble over its perimeter $P$, which is 1 for a circle and smaller for any
 other shape. The script takes the line $\phi = 1/2$ as the surface of the
 bubble. It cuts the grid of cell centres into triangles and joins the points
 where $\phi = 1/2$ on their edges: the straight pieces give the area, the
@@ -310,6 +311,7 @@ Times measured for this example.
 | Command | Hardware | Grid | Steps | Wall time |
 |---|---|---|---|---|
 | `python examples/rising_bubble.py` | 8 CPU threads of a workstation that ran other jobs | 128 × 256 | 13 440 | 22 s |
+| the same | 8 cores of an AMD EPYC 7H12, alone on the machine | 128 × 256 | 13 440 | 16 s |
 | `--cells 32 --device gpu` | the workstation GPU, shared with other jobs | 64 × 128 | 6720 | 3 s |
 | `--cells 64 --device gpu` | the same | 128 × 256 | 13 440 | 11 s (case 1), 8 s (case 2) |
 | `--cells 128 --device gpu` | the same | 256 × 512 | 26 880 | 65 s (case 1), 69 s (case 2) |

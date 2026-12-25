@@ -232,11 +232,14 @@ def test_errors():
     np.testing.assert_allclose(r.scalar(), c, rtol=1e-12)
 
 
+MODELS = [("bgk", "guo"), ("trt", "guo"), ("trt", "first_order"), ("hrr", "guo")]
+
+
 @pytest.mark.parametrize("refine", [None, [], [((0, 0), (32, 32), 1)]])
-@pytest.mark.parametrize("collision", ["bgk", "trt", "hrr"])
-def test_drag_has_one_rate_per_component(refine, collision):
+@pytest.mark.parametrize("collision, forcing", MODELS)
+def test_drag_has_one_rate_per_component(refine, collision, forcing):
     # uniform flow in a periodic box: the exact factor of each component per step
-    s = lattiflow.Solver((64, 32), tau=0.6, device="cpu", collision=collision, refine=refine)
+    s = lattiflow.Solver((64, 32), tau=0.6, device="cpu", collision=collision, forcing=forcing, refine=refine)
     s.set_drag((0.04, 0.01))
     s.set_uniform(1.0, (0.03, 0.02))
     n, factor = 40, lambda r: (1 - r / 2) / (1 + r / 2)
@@ -258,10 +261,10 @@ def test_drag_has_one_rate_per_component(refine, collision):
 
 
 @pytest.mark.parametrize("refine", [None, [], [((0, 0), (32, 32), 1)]])
-@pytest.mark.parametrize("collision", ["bgk", "trt", "hrr"])
-def test_rotation_turns_a_uniform_flow(refine, collision):
+@pytest.mark.parametrize("collision, forcing", MODELS)
+def test_rotation_turns_a_uniform_flow(refine, collision, forcing):
     # inertial oscillation: u turns clockwise by 2 atan(f / 2) per step, |u| stays
-    s = lattiflow.Solver((64, 32), tau=0.6, device="cpu", collision=collision, refine=refine)
+    s = lattiflow.Solver((64, 32), tau=0.6, device="cpu", collision=collision, forcing=forcing, refine=refine)
     s.set_rotation(0.04)
     s.set_uniform(1.0, (0.03, 0.02))
     n = 100

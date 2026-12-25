@@ -227,6 +227,7 @@ term; the [ECS guide, section 2.7](../ecs-guide.md#27-the-scheme-of-a-finite-vol
 | Code | Hardware | Grid | Time simulated | Wall time |
 |---|---|---|---|---|
 | LattiFlow, default command | NVIDIA RTX 2000 Ada | 128 × 160 | 0.15 $H^2 / \kappa_T$, 53760 steps | 5 s |
+| the same with `--device cpu` | 8 cores of an AMD EPYC 7H12 | 128 × 160 | the same | 52 s |
 
 No run time of DECS for this simulation is stored, so there is no comparison.
 

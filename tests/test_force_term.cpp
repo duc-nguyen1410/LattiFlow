@@ -12,7 +12,7 @@
 //     it changes much less (what is left is the compressibility).
 //  3. Poiseuille flow between bounce-back walls, uniform force, TRT: exact with both.
 //  4. ForceTerm::Guo is the default, bit for bit.
-//  5. What the option does not support is refused: the refined solver, MPI, a phase field, the
+//  5. What the option does not support is refused: the HRR collision, MPI, a phase field, the
 //     adjoint and tangent steps.
 #include <algorithm>
 #include <cmath>

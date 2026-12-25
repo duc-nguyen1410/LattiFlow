@@ -129,6 +129,7 @@ auto RefinedKokkosSolver<S, Exec, Real, B>::moments_kernel(int L, const FView& g
   st.bc_u = l.bc_u;
   st.only = only;
   st.src = src;
+  st.second = Real(first_order() ? 0 : 1);
   st.links = l.links;
   return st;
 }

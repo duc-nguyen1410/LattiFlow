@@ -128,7 +128,8 @@ void rows(const std::string& name, const Model& model, bool boundaries, bool for
   using ScalarsT = BlockScalars<Real, FView, CView>;
   using Store = StoreMoments<S, Real, FView, FlagView, TableView, CView, NbrView, NbrView, ScalarsT, B>;
   const Grid grid(boundaries);
-  const auto &nbr = grid.nbr, &flags = grid.flags, &marks = grid.marks;
+  const auto& nbr = grid.nbr;
+  const auto &flags = grid.flags, &marks = grid.marks;
   const auto& table = grid.table;
 
   // Records of a third of the cells, boundary cells among them, by rows.
