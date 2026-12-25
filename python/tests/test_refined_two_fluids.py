@@ -272,6 +272,89 @@ def test_the_first_blocks_see_every_interface():
         solver(lambda x, y: 0 * x, 1).run(1)
 
 
+def layer(lo, hi, level):
+    """phi of a layer of heavy fluid at lo < y < hi; lengths in level-0 units."""
+    return lambda x, y: 0.5 + 0.5 * np.tanh(2 * np.minimum(y - lo, hi - y) * 2**level / W)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("what, follow", [("gravity", False), ("gravity", True), ("body_force", False)])
+def test_a_force_that_changes_acts_at_the_same_time_on_every_level(what, follow, device):
+    """A force G cos(w t), set before every step of level 0: in a step each level gains the mean of the
+    old and the new value. Two fluids that fall together have the velocity of this sum everywhere, also
+    where the blocks follow the interface. A force per volume drives them apart: as on the finest level
+    everywhere."""
+    shape, level, G = (16, 96), 2, 1e-3 if follow else 1e-5
+    fluids, phi = (1.0, 10.0, 0.05, 0.05, 0.0, 0.02), layer(40.0, 56.0, level)
+    runs = both(shape, level, [] if follow else [((0, 36), (16, 60), level)], fluids, phi, follow=follow,
+                whole=True, device=device)
+    down, sum_ = int(follow), 0.0
+
+    def force(n):
+        return [G * np.cos(2 * np.pi * n / 400) * (a == down) for a in range(2)]
+
+    for s in runs:
+        setattr(s, what, force(0))
+        s.set_phase(phi)
+    for n in range(1, 201):
+        for s in runs:
+            setattr(s, what, force(n))
+            s.run(1)
+        sum_ += (force(n - 1)[down] + force(n)[down]) / 2
+    whole, refined = [s.velocity()[down] for s in runs]
+    levels = runs[1].level_map()
+    assert set(np.unique(levels)) == {0, 1, 2}
+    if what == "gravity":
+        assert np.abs(whole - sum_).max() < 0.01 * G
+        whole = whole * 0 + sum_
+    error = [np.abs(refined - on_blocks_of(runs[1], whole))[levels == L].max() / G for L in range(3)]
+    print(what, follow, "velocity", sum_, "error on each level over the force", error)
+    assert max(error) < 0.01
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_the_outputs_are_those_of_the_last_step(device):
+    """A call between two steps changes no output, as on the uniform grid: only the velocity in the cells
+    of a wall and the density of new fluids are those of the call."""
+    shape, level = (32, 64), 1
+    fluids, new = (1.0, 10.0, 0.05, 0.05, 1e-3, 0.02), (2.0, 5.0, 0.02, 0.1, 2e-3, 0.02)
+    runs = both(shape, level, [((8, 20), (24, 44), level)], fluids, drop((16.0, 32.0), 5.0, level),
+                gravity=(0.0, -1e-5), walls=True, device=device)
+    assert set(np.unique(runs[1].level_map())) == {0, 1}
+    for s, up in zip(runs, (1, 2**level)):
+        y = centres(shape, level)[1] if up == 1 else own_centres(s)[1]
+        inside = (y > 1) & (y < shape[1] - 1)
+        s.body_force = (1e-6 * up, 0.0)
+        s.run(40 // up)
+        before = {name: getattr(s, name)() for name in ("velocity", "pressure", "phase", "density")}
+        for call in (lambda: setattr(s, "gravity", (1e-4, 1e-4)), lambda: setattr(s, "body_force", (1e-4, 0.0)),
+                     lambda: s.update_boundary(1, "wall", velocity=(0.02, 0.0)),
+                     lambda: two_fluids(s, up, new, (2e-4, 0.0))):
+            call()
+            for name in ("velocity", "pressure", "phase"):
+                assert np.array_equal(getattr(s, name)()[..., inside], before[name][..., inside]), name
+        assert np.all(s.velocity()[0][~inside] == 0.02)
+        assert np.abs(s.density() - (2.0 + 3.0 * np.clip(s.phase(), 0, 1))).max() < 1e-14
+        s.run(1)
+        assert not np.array_equal(s.velocity()[..., inside], before["velocity"][..., inside])
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_a_constant_pressure_at_the_start(device):
+    """The finest level ends 8 of its cells from the interface, where phi is 3e-4: a third of the density
+    of the light fluid. A coarser block holds this fluid alone, with the given pressure, and so do the
+    records of the finest level: in the first step nothing moves on level 0."""
+    shape, level, p = (16, 64), 1, 0.01
+    s = both(shape, level, [((0, 16), (16, 48), level)], (1.0, 1000.0, 0.1, 0.1, 0.0, 0.02),
+             layer(20.0, 44.0, level), lambda x, y: 0 * x + p, device=device)[1]
+    levels = s.level_map()
+    assert set(np.unique(levels)) == {0, 1} and np.abs(s.pressure() / p - 1).max() < 1e-12
+    s.run(1)
+    v = np.abs(s.velocity()[1])
+    print("largest velocity on level 0 and 1", [v[levels == L].max() for L in (0, 1)])
+    assert v[levels == 0].max() < 1e-15
+
+
 # ---- Simulation --------------------------------------------------------------------------------------
 def simulations(size, level, distance, gravity=(0.0, 0.0), force=(0.0, 0.0), periodic=(True, True),
                 boxes=(), device="cpu", collision="trt"):
@@ -544,6 +627,13 @@ def test_what_does_not_work_is_named():
 
     def scalar(s):
         s.add_scalar(0.01)
+
+    s = solver()
+    scalar(s)
+    for call in (lambda: s.scalar(0), lambda: s.device_array("scalar", level=0),
+                 lambda: s.write_vtk("none", fields=("scalar",)), lambda: s.derived("gradient", field="scalar")):
+        with pytest.raises(RuntimeError, match="phase field"):
+            call()
 
     def body(s):
         s.add_geometry([(2, 2), (6, 2), (6, 6), (2, 6)], method="ibm")

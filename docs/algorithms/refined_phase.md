@@ -14,7 +14,8 @@ finest level lies around the interface, and every block of a coarser level holds
 The interface never crosses the edge of a level. What crosses it is the flow of
 one fluid, and for that the coupling of [level_coupling.md](level_coupling.md)
 is enough. With one level only, the solver gives the numbers of the regular one
-to round-off (test `test_one_level_is_the_regular_solver`).
+to round-off from the same start (test `test_one_level_is_the_regular_solver`). With a
+force the starts differ: the regular solver begins half a step of it late.
 
 ## The units of a level
 
@@ -56,6 +57,32 @@ the finest level φ is close to 0 or 1, but not equal to it. At a density
 ratio of 1000, φ = 10⁻⁵ in the light fluid changes ρ by 1 %, and $p^*$ with
 it. `PhaseRecords` therefore converts $p^*$ to that of the pure fluid at the
 same $p$.
+
+## A force that changes
+
+The stored populations hold half a step of the force. So a step of level 0 with the new force
+$\mathbf F_1$ after one with $\mathbf F_0$ adds $(\mathbf F_0 + \mathbf F_1)/2$ there. With
+$\mathbf F_1$ in all its $2^L$ steps, level $L$ would gain more by
+
+$$
+\tfrac12\,(1 - 2^{-L})\,(\mathbf F_1 - \mathbf F_0) ,
+$$
+
+and with a force that changes in every step these differences add up: an error of first order in
+the time step. So on the finer levels the force goes linearly from $\mathbf F_0$ to $\mathbf F_1$
+during the step of level 0. `phase_params(L, t)` and `phase_bulk(L, f, t)` give it at the time $t$
+from 0 to 1. Each level then gains $(\mathbf F_0 + \mathbf F_1)/2$ (test
+`test_a_force_that_changes_acts_at_the_same_time_on_every_level`). The refined solver of one fluid
+reaches this by a change of the stored state
+([level coupling](level_coupling.md#a-force-that-changes-during-a-run)).
+
+## The outputs between two steps
+
+The velocity and the pressure are computed again from the populations before the last step, with
+the force, the fluids and the walls of this step (`TwoFluids::last`, the inputs at $t = 0$). A new
+force, a new velocity of a wall or new fluids do not change them before the next step (test
+`test_the_outputs_are_those_of_the_last_step`). As on the uniform grid, the density is that of the
+fluids set now, and a cell of a wall shows the velocity of the wall set now.
 
 ## The amount of light fluid
 
@@ -135,7 +162,8 @@ On a refined grid it solves this system on the **uniform grid of the finest leve
 as without refinement, and gives each cell of a coarser level the mean over
 its area. The pressure is zero on average at the interface, as on the uniform grid.
 The bubble without gravity and the layers under gravity start as quietly as on the
-uniform grid (test `test_the_start_is_as_quiet_as_on_the_uniform_grid`). The start takes as
+uniform grid (test `test_the_start_is_as_quiet_as_on_the_uniform_grid`). A coarser block starts
+with the density of its one fluid, also where the given φ is not exactly 0 or 1. The start takes as
 long as on the uniform grid: 0.6 s at a density ratio of 10 and 1.5 s at 1000 for 512 × 1024 cells
 at the finest level (4 CPU threads), nearly all of it for this system.
 

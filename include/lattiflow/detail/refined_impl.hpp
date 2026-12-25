@@ -210,6 +210,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     table_host_(id) = make_bc_entry<Real>(b, D);
     table_host_(id).profile = profile && b.type == BoundaryType::Velocity;
     Kokkos::deep_copy(table_, table_host_);
+    two_.new_table = true;
   }
 
   void set_boundary_profile(CellId id, const VectorFn& u) override {
@@ -321,12 +322,15 @@ class RefinedKokkosSolver final : public RefinedSolver {
   std::vector<double> pressure(int level) const override;
   double light_fluid() const;
   void check_two_fluids() const;
-  PhaseParams<Real> phase_params(int L) const;
-  PhaseBulk<Real> phase_bulk(int L, int f) const;
+  // The inputs at the time t of a step of level 0: 0 those of the last step (TwoFluids::last), later
+  // those set now; a force that changed goes linearly from one to the other.
+  PhaseParams<Real> phase_params(int L, double t) const;
+  PhaseBulk<Real> phase_bulk(int L, int f, double t) const;
+  void keep_phase_inputs();
   CollisionModel<Real> phase_model() const { return {cfg_.collision, Real(cfg_.trt_lambda)}; }
   std::array<double, 2> phase_sums(const Level& l) const;
   void keep_light();
-  void phase_step(int L, Real w);
+  void phase_step(int L, Real w, double t);
   void advance_two_fluids(int steps);
   void phase_values(int L, int what, const ValuesView& d) const;
   // Their blocks follow the interface: refined_phase_follow.hpp. PhaseMoves: the lists of
@@ -862,6 +866,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
   }
 
   std::vector<double> scalar(int M, int s) const override {
+    no_two_fluids("scalar");
     info(s, "scalar");
     return sample(M, 2 + s);
   }
@@ -1237,6 +1242,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     return device_values(level, 1, "device_velocity");
   }
   DeviceArray device_scalar(int level, int s) override {
+    no_two_fluids("device_scalar");
     info(s, "device_scalar");
     return device_values(level, 2 + s, "device_scalar");
   }
@@ -2670,7 +2676,10 @@ class RefinedKokkosSolver final : public RefinedSolver {
   }
 
   std::vector<double> level_values(int L, int field) const override {
-    if (field >= kScalar) info(field - kScalar, "level_values");
+    if (field >= kScalar) {
+      no_two_fluids("scalar");
+      info(field - kScalar, "level_values");
+    }
     const LevelBox box = level_box(L);
     const std::size_t N = box.owned.size();
     const int nc = field == kVelocity ? D : 1;
@@ -2744,6 +2753,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     const long s = std::strtol(digits.c_str(), &end, 10);
     if (digits.empty() || *end != '\0')
       throw std::invalid_argument("lattiflow: bad scalar name '" + name + "' (use scalar:<index>)");
+    no_two_fluids("scalar");
     info(int(s), name.c_str());
     return 2 + int(s);
   }
@@ -3382,10 +3392,19 @@ class RefinedKokkosSolver final : public RefinedSolver {
   Follow follow_;
   // Two fluids: their properties in level-0 units, no step since set_phase(), and the light fluid
   // (sum of 1 - phi, in cells of the finest level): all at the start, the part in the coarser blocks.
+  // last, table: what the last step (or set_phase()) used. The outputs are computed again from the
+  // populations before this step, so a call between two steps must not change them.
+  struct PhaseInputs {
+    PhaseField fluids;
+    std::array<double, 3> gravity{0.0, 0.0, 0.0}, force{0.0, 0.0, 0.0};
+  };
   struct TwoFluids {
     PhaseField fluids;
     bool on = false, fresh = true;
     double light = 0.0, coarse = 0.0;
+    PhaseInputs last;
+    TableView table;        // the boundary conditions
+    bool new_table = true;  // update_boundary() since
   } two_;
   double updates_ = 0.0;  // cell updates of this run(), for last_mlups()
   double last_seconds_ = 0.0, last_mlups_ = 0.0;
