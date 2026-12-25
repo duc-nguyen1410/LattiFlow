@@ -1,4 +1,4 @@
-// Block-structured, statically refined lattice Boltzmann solver.
+// Block-structured refined lattice Boltzmann solver.
 //
 // The domain is a level-0 grid of nx x ny (x nz) cells, split into cubic
 // blocks of B^dim cells (B = 16 by default, or 32 / 64: larger blocks have
@@ -14,7 +14,7 @@
 // Lambda is at most s (1/10 + 20 s), s = tau_L - 1/2, with the tau of the level,
 // for stability at tau close to 1/2; LES: the filter width is the level's cell size).
 //
-// The refinement is static: it is chosen once by build() and never changes.
+// build() chooses the blocks. They stay during a run, unless follow() lets them follow the flow (2D).
 //
 //   auto sim = lattiflow::make_refined_solver(cfg);           // cfg.nx, ny multiples of 16
 //   auto wall = sim->add_boundary({lattiflow::BoundaryType::Wall});
@@ -421,7 +421,7 @@ class RefinedSolver {
   // Million cell updates per second; a level-L cell counts 2^L updates per step.
   virtual double last_mlups() const = 0;
 
-  // ---- prototype, not part of the interface yet ------------------------------------------
+  // ---- blocks that change during a run, 2D (docs/algorithms/refined_follow.md) -------------
   // New blocks between two run() calls: those that build() would create for `refinement`,
   // with the state of the flow moved to them. Only for a 2D flow with BGK collision, walls,
   // inlets, outlets and bodies at rest (std::logic_error names what else is in the way), at
