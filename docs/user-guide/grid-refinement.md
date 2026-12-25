@@ -298,7 +298,16 @@ for _ in range(3):
           f"{sim.velocity()[1][bubble].mean():.4f}, {len(sim.blocks)} blocks")
 ```
 
-PRINTED
+After the grid that `Simulation` chose, it prints
+
+```text
+t = 1: height 0.6678, rise velocity 0.2390, 76 blocks
+t = 2: height 0.8843, rise velocity 0.1968, 64 blocks
+t = 3: height 1.0751, rise velocity 0.1923, 64 blocks
+```
+
+The uniform grid with 64 cells per diameter gives 1.0744 and 0.1919 in the last line, with
+twice the cell updates.
 
 - **What is where.** The finest level, `max_level`, covers the interface and 12 cells
   on each side of it. Every block of a coarser level holds one fluid. A look at

@@ -253,7 +253,8 @@ solutions of TRT depend on τ only through ν and Λ; with Λ = 3/16 half-way
 bounce-back puts the wall of a Poiseuille flow exactly half-way between cells
 for every τ, while with BGK (Λ = (τ − ½)², i.e. ω₋ = ω₊) the wall moves with τ.
 For stability Λ is at most $s(\tfrac1{10} + 20 s)$ with $s = \tau - ½$, which is below
-the default 3/16 for τ < 0.6 (`bounded_lambda()`; two-phase flow uses Λ as given).
+the default 3/16 for τ < 0.6 (`bounded_lambda()`; two-phase flow uses Λ as given, on a refined grid in
+the cells of the finest level).
 
 **MRT** (D2Q9: Lallemand & Luo 2000; D3Q19: d'Humières et al. 2002). The
 populations are mapped to orthogonal moments $m = Mf$ (density, energy e, ε,
@@ -1474,6 +1475,11 @@ waves in the rise velocity are 4 to 8 times weaker than from the hydrostatic
 pressure of each column of cells, and at a density ratio of 1000 the first
 peak of that velocity comes out right (0.251, reference 0.250 to 0.252)
 instead of 0.29.
+
+**On a refined grid** (2D) the finest level holds the interface and can follow it.
+Every block of a coarser level holds one fluid: it has no $h_i$, and $\rho$ and
+$\nu$ are constant there. $W$ and $M$ count in cells and time steps of the finest
+level ([algorithms/refined_phase.md](algorithms/refined_phase.md)).
 
 **Validation** (`docs/multiphase/`, `python/tests/test_multiphase.py`):
 

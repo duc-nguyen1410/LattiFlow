@@ -30,7 +30,9 @@ others change:
 | interface width $W$ | given in cells of the **finest** level |
 
 `add_phase_field()` of `Solver` takes all values but the width in units of level 0.
-`Simulation` converts them.
+`Simulation` converts them. With TRT and MRT the finest level uses Λ as given, like the
+regular solver with two fluids; the others use the bounded value of one fluid
+(`bounded_lambda()`), because their relaxation times are closer to 1/2.
 
 ## Across the edge of a level
 
@@ -58,8 +60,8 @@ $$
 
 and $\nabla\cdot\mathbf u$ is of the order of the Mach number squared, not zero.
 So φ in the heavy fluid drifts away from 1, by 2 · 10⁻⁴ to 2 · 10⁻³ in the
-rising bubble, and the bubble holds the opposite amount: its area grows by 0.35 %
-in case 1 and by 0.6 to 0.9 % in case 2.
+rising bubble, and the bubble holds the opposite amount: its area grows by 0.4 to
+0.6 % in case 1 and by 0.3 to 1.0 % in case 2 (64 to 256 cells across the bubble).
 
 In the coarser blocks φ is 0 or 1 by definition, so nothing drifts there. The
 price: what flows through the edge of the finest level is not balanced by itself.
@@ -82,10 +84,22 @@ Two parts are different.
 way that the flow goes until the next look. The coarser levels follow from the 2:1
 balance. A vorticity limit has no meaning here, and `follow()` refuses it.
 
-The margin was measured with the rising bubble (64 cells across the bubble, against
-the uniform grid with the same cells at the interface):
+The margin was measured with the [rising bubble](../examples/rising_bubble.md), case 1 with
+64 cells across the bubble at the interface and `max_level=2`:
 
-MARGINTABLE
+| Margin (cells) | Cell updates, of the uniform grid | Largest rise velocity | Smallest circularity | Height at $t = 3$ |
+|---|---|---|---|---|
+| 6 | 45.3 % | 0.2406 | 0.8964 | 1.0757 |
+| 8 | 46.8 % | 0.2406 | 0.8964 | 1.0757 |
+| **12** | 49.7 % | 0.2406 | 0.8964 | 1.0756 |
+| 16 | 53.0 % | 0.2406 | 0.8963 | 1.0756 |
+| 24 | 58.0 % | 0.2406 | 0.8963 | 1.0755 |
+| uniform grid | 100 % | 0.2407 | 0.8962 | 1.0749 |
+
+In case 2 (density ratio 1000) margins of 12 and 24 cells give a first peak of 0.2523 and
+0.2521 and a height of 1.1077 and 1.1074. So the margin is a constant and not an
+argument. How often the solver looks, every 2, 8 or 32 steps of level 0, does not change
+these digits either.
 
 **How the state moves.** A block that is made or removed lies outside the
 interface, so it holds one fluid, and only $g$ is interpolated
