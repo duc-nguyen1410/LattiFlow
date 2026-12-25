@@ -153,7 +153,7 @@ diagonally between them.
 `advance_fv(steps)` replaces the flow loop when a solver has a finite-volume
 scalar:
 
-1. `fv_start()`: the density $\rho_0$, and from the fastest cell,
+1. `fv_start()`: one pass over the cells (`density_and_flux()`) gives the density $\rho_0$, and from the fastest cell,
    $s = \max_\text{cells} \sum_a |j_a|$ with $\mathbf{j} = \rho\mathbf{u}$, the window
    $m = \min\left(16, \max\left(1, \lfloor 0.5 / s \rfloor\right)\right)$, also at most
    $\lfloor 1/(4\,d\,D) \rfloor$ ($d$ the dimension) and at most the steps
@@ -166,11 +166,12 @@ scalar:
    $C + \frac{m}{2 m_\text{prev}}(C - C_\text{prev})$; after `set_scalar`, $C$.
 3. The $m$ flow steps run, with the lattice scalars as usual
    (`LatticeScalarsOnly` leaves the finite-volume scalars out of the kernel).
-   After each one `fv_add_links()` adds the mass that its links carried to $J$.
-   It runs two kernels: one with the short form for the cells without a boundary
-   cell among their neighbours, one with the rules for walls for a list of the
-   others. `find_near()` makes the list, once after every change of the cell ids; the time
-   step uses it too ([time_step.md](time_step.md)).
+   The mass that the links of each step carried is added to $J$, in two parts:
+   the cells without a boundary cell among their neighbours take a short form, a list of the
+   others the rules for walls (`fv_add_links()`). `find_near()` makes the list, once after every
+   change of the cell ids; the time step uses it too ([time_step.md](time_step.md)). On a GPU the
+   first part is done by the kernel of the flow step
+   ([`FlowAndFlux`](time_step.md#flowandflux-the-mass-flux-in-the-same-kernel-gpu)).
 4. `fv_exchange()`: $E$ and the density $\rho_1$ at the end of the window.
 5. `fv_update()`: SSP-RK2 or SSP-RK3 (Shu & Osher) over the window, one kernel (`ScalarStage`)
    per stage. With $R$ the sources and fluxes of the whole window and
@@ -193,6 +194,24 @@ scalar:
 
 A window never crosses the end of a `run(steps)` call: the last one is
 shortened, so the values after `run(n)` are at step $n$.
+
+**A short form for most cells (GPU).** `ScalarStage` finds neighbours, walls and ghost values with
+indices that are known only while it runs (axis, side, distance). A thread of a GPU keeps such
+arrays in its local memory, which lies in the memory of the card
+([gpu-guide §6.2](../gpu-guide.md#62-scalars-and-buoyancy)). On the uniform grid a stage therefore runs
+as two kernels (`weno_inner.hpp`): `InnerStage`, where every index is a constant, on the fluid
+cells that no rule for boundaries concerns, and `ScalarStage` on a list of the others.
+
+| Fluid cell | Kernel |
+| --- | --- |
+| no boundary cell within 3 cells along an axis, and none among its $3^d - 1$ neighbours | `InnerStage` |
+| the others | `ScalarStage`, from the list of `fv_rule_cells()` |
+
+Both forms hold for all face values, with sources, a sponge layer and a window in parts, and do the same
+sums in the same order: the results are the same to round-off (`tests/test_weno_inner.cpp`). `fv_short_form()` decides. It
+gives the full form for all cells on a CPU, in a box with fewer than 3 cells along an axis, and for a
+stage with an option that `InnerStage` does not know: it counts the members of `ScalarStage`, so a
+new one makes a run slower until `InnerStage` has it, never wrong.
 
 **Two or three stages.** Without diffusion a wave must not grow. The table gives the largest
 growth of a wave per window at the Courant number $m \sum_a |u_a| = 1/2$ of the window rule, and the
