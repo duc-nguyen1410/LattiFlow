@@ -694,6 +694,7 @@ NB_MODULE(_core, m) {
           [](PySolver& p, int steps) { p.s().set_fv_window(steps); })
       .def("fv_adaptive_window", [](PySolver& p, bool margin) { return p.s().fv_adaptive_window(margin); },
            "margin"_a = false)
+      .def_prop_ro("_fv_last_parts", [](const PySolver& p) { return p.s().fv_last_parts(); })
       .def("set_tau", [](PySolver& p, double tau) { p.s().set_tau(tau); })
       .def("save_checkpoint", [](const PySolver& p, const std::string& path) { p.s().save_checkpoint(path); })
       .def("load_checkpoint", [](PySolver& p, const std::string& path) { p.s().load_checkpoint(path); })

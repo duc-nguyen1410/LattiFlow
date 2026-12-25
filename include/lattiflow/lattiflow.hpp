@@ -786,6 +786,7 @@ class Solver {
     no_fv("fv_adaptive_window");
     return 1;
   }
+  virtual int fv_last_parts() const { return 1; }  // most parts of a window in the last run(), for lattiflow.ecs
   // Change the relaxation time / a scalar's diffusivity between runs.
   virtual void set_tau(double tau) = 0;
   virtual void set_scalar_diffusivity(int s, double diffusivity) = 0;

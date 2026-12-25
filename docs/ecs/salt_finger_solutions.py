@@ -38,6 +38,8 @@ p.add_argument("case", nargs="?", choices=CASES, default="RPO2")
 p.add_argument("--start", help="npz file of the solution (default for RPO2: the stored orbit)")
 p.add_argument("--device", default="auto")
 p.add_argument("--cells", type=int, default=80, help="cells per H, a multiple of 10")
+p.add_argument("--scheme", default="weno5", help="finite-volume scheme of the salt: weno5, fv, fv-minmod, "
+                                                 "fv-upwind3, fv-upwind1, fv-centered2")
 p.add_argument("--tol", type=float, default=1e-7, help="residual, relative to the size of the solution")
 p.add_argument("--iterations", type=int, default=12, help="largest number of Newton iterations")
 p.add_argument("--stability", type=int, default=0, help="Arnoldi vectors for the growth rates (0: none; 60)")
@@ -59,7 +61,7 @@ sim = lf.Simulation((L, 1.0), ref_length=1.0, cells=n, ref_velocity=speed, latti
                     viscosity=Pr, density=1.0, periodic=(True, True), collision="trt", device=args.device)
 sim.add_scalar(1.0, buoyancy=(0.0, Pr * Ra * T_unit), background_gradient=(0.0, 1 / T_unit), name="T")
 sim.add_scalar(tau, buoyancy=(0.0, -Pr * Ra / ratio * S_unit), background_gradient=(0.0, 1 / S_unit),
-               name="S", scheme="weno5")
+               name="S", scheme=args.scheme)
 rest = np.concatenate([sim.solver.populations(-1).ravel(), sim.solver.populations(0).ravel(),
                        np.zeros(2 * nx * n)])
 
@@ -124,7 +126,7 @@ print(sim)
 r = ecs.newton(fmap, x0, steps, tol=args.tol * size, max_iter=args.iterations, krylov_dim=60, krylov_dim_min=10,
                gmres_rel_tol=1e-3, trust_radius=0.2 * size, trust_radius_max=size, eps=1e-6 * size, **search)
 steps = r.period or steps
-print(f"{args.case}, {n} cells per H: residual {r.residual / size:.1e} of the size of the solution, "
+print(f"{args.case}, {n} cells per H, {args.scheme}: residual {r.residual / size:.1e} of the size of the solution, "
       f"{'converged' if r.success else 'NOT converged'} after {len(r.history) - 1} iterations")
 fmap.set_state(r.x)
 if args.out:
