@@ -14,7 +14,7 @@
 // Lambda is at most s (1/10 + 20 s), s = tau_L - 1/2, with the tau of the level,
 // for stability at tau close to 1/2; LES: the filter width is the level's cell size).
 //
-// build() chooses the blocks. They stay during a run, unless follow() lets them follow the flow (2D).
+// build() chooses the blocks. They stay during a run, unless follow() lets them follow the flow.
 //
 //   auto sim = lattiflow::make_refined_solver(cfg);           // cfg.nx, ny multiples of 16
 //   auto wall = sim->add_boundary({lattiflow::BoundaryType::Wall});
@@ -425,9 +425,9 @@ class RefinedSolver {
   // Million cell updates per second; a level-L cell counts 2^L updates per step.
   virtual double last_mlups() const = 0;
 
-  // ---- blocks that change during a run, 2D (docs/algorithms/refined_follow.md) -------------
+  // ---- blocks that change during a run (docs/algorithms/refined_follow.md) -----------------
   // New blocks between two run() calls: those that build() would create for `refinement`,
-  // with the state of the flow moved to them. Only for a 2D flow with BGK collision, walls,
+  // with the state of the flow moved to them. Only for velocity and pressure, with walls,
   // inlets, outlets and bodies at rest (std::logic_error names what else is in the way), at
   // least one step after the start and after the last rebuild. The blocks at a body stay, and
   // those at a wall that does not lie on the faces of level-0 cells (std::runtime_error).
@@ -444,13 +444,15 @@ class RefinedSolver {
   // Refinement that follows the flow: after every `every` level-0 steps of run(), level m is put
   // where the velocity changes by more than `vorticity` * `velocity` across a cell of level m - 1
   // (the size of the curl of u times the cell size), up to max_level. The blocks that are there at
-  // the first call stay or become finer. For what rebuild() can do. Give build() the blocks at
-  // the bodies on max_level, and those at an outlet PressureExtrapolated, Outflow or
-  // ZeroGradient: a change of the level there sends sound through the whole flow.
+  // the first call stay or become finer; those that overlap a box of `keep` (its level is not
+  // used) stay as they are. For what rebuild() can do. Give build() the blocks at the bodies on
+  // max_level, and `keep` the cells at an outlet PressureExtrapolated, Outflow or ZeroGradient: a
+  // change of the level there sends sound through the whole flow.
   struct FollowRule {
     double vorticity = 0.0, velocity = 0.0;
     int every = 0;
     int max_level = 1;
+    std::vector<RefineBox> keep = {};
   };
   virtual void follow(const FollowRule& rule) = 0;
   // Before the first step: blocks for the flow set at the start. True if they changed; then its
