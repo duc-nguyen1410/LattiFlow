@@ -2159,7 +2159,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
   }
 
   // The windows of all levels, at the start of one of level 0 with `left` steps to go in
-  // run(): 1, 2 or 4 flow steps, on a finer level at most twice as many as on the next
+  // run(): a power of two of flow steps, on a finer level at most twice as many as on the next
   // coarser one, within the limits
   //   m sum_a |rho u_a| <= 1/2 in every cell, 4 dim m D_L <= 1, m sigma <= 1/4,
   // and m fv_loss() <= 1 for the schemes other than Weno5. With limited face values, no window

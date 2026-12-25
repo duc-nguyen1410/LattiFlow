@@ -1061,7 +1061,7 @@ class RefinedSolver:
 
         ``scheme="fv"``, ``"weno5"`` or a :class:`lattiflow.FiniteVolume`: finite
         volumes with one value per cell, for sharp scalars of low diffusivity,
-        advanced once every 1, 2 or 4 flow steps of a level. A constant stays
+        advanced once every few flow steps of a level. A constant stays
         constant to round-off across the level edges, and with ``"fv"`` the
         scalar keeps its bounds there too.
         They need a diffusivity of at most ``1 / (4 dim 2**L)``,

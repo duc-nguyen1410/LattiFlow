@@ -349,8 +349,9 @@ def test_bounds_beside_walls_with_fixed_values(grid, dim, device, precision):
 @every_grid
 def test_bounds_where_a_stream_hits_a_wall(grid, dim, device):
     """A stream normal to walls at 0 and 1 starts at once: it hits one wall and leaves the other, and the
-    sound waves turn it round. Beside a wall the cells of both levels must not give away more than they have,
-    in the first stage neither: the finer level sees it."""
+    sound waves turn it round. Beside a level face the coarse cells move in their window with other fluxes than
+    the finer level then finds, even of the other sign: what the fine cells take from a coarse cell must stay
+    within what that cell had at the start."""
     shape, worst = {2: (48, 32), 3: (32, 16, 32)}[dim], 0.0
     fine = 2 if grid == "refined" else 1
     for seed in range({2: 40, 3: 6}[dim]):

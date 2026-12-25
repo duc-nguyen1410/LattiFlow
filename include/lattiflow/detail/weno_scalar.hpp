@@ -162,9 +162,9 @@ inline std::string fv_name(ScalarScheme scheme) {  // for messages
   return std::string("ScalarScheme::") + names[int(scheme)];
 }
 
-// Largest (C_f - c) / (c - b) of muscl_face: 0.663; at the face of a finer level with the
+// Largest (C_f - c) / (c - b) of muscl_face; at the face of a finer level with the
 // distance of c to the nearest value around it instead: 0.3 + 0.663 * 0.6 = 0.698 (FvBoundCoarse).
-constexpr double kFvSlope = 0.703;
+constexpr double kFvUp = 0.663, kFvSlope = 0.703;
 // Bounds of a scheme with limited face values. Each stage is an average of the values around a
 // cell, so that it makes no new maximum or minimum, as long as the weight of the cell itself,
 //   rho - (1 + kFvSlope) (mass that leaves the cell) - 2 dim D m - rate m,
