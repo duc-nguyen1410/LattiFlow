@@ -3,6 +3,7 @@ import numpy as np
 import pytest
 
 import lattiflow as lf
+from lattiflow import ecs
 from lattiflow.units import UnitsWarning
 
 D, G = 0.5, 0.98                                    # the bubble of examples/rising_bubble.py (m, m/s^2)
@@ -128,6 +129,48 @@ def test_heavy_fluid_below_light_fluid_stays_at_rest():
     assert np.abs(sim.velocity()).max() > 5 * speed[0]
 
 
+def test_start_pressure_holds_the_uniform_force_too():
+    # a force of 1000 G per volume carries the heavy fluid; the light one above it presses on the lid
+    speed = []
+    for force_last in (False, True):
+        sim = box()
+        sim.set_gravity((0, -G))
+        sim.add_phase_field(**FLUIDS)
+        if not force_last:
+            sim.set_body_force(pressure_gradient=(0, 1000 * G))
+        sim.set_phase(distance=lambda x, y: 1.0 - y)
+        if force_last:
+            sim.set_body_force(pressure_gradient=(0, 1000 * G))
+        p = sim.pressure()
+        assert p[0, -1] - p[0, 0] == pytest.approx(G * 900, rel=0.05)              # of the light layer, Pa
+        sim.run(steps=500)
+        speed.append(np.abs(sim.velocity()).max())
+    assert speed[0] == pytest.approx(speed[1], rel=1e-6)
+    assert speed[0] < 0.01 * G * sim.time                          # of the free fall: weak sound waves
+
+
+def test_start_pressure_follows_new_fluids():
+    sim = box()
+    sim.set_gravity((0, -G))
+    sim.add_phase_field(**FLUIDS)
+    sim.set_phase(distance=lambda x, y: 1.0 - y)
+    sim.add_phase_field(density=(100, 500), viscosity=0.01, surface_tension=24.5)
+    p = sim.pressure()
+    assert p[0, 0] - p[0, -1] == pytest.approx(G * (500 + 100), rel=0.03)
+
+
+def test_a_phase_slightly_below_zero_starts():
+    # as the phase of an earlier run: the density is cut off at that of the light fluid
+    sim = box()
+    sim.set_gravity((0, -G))
+    sim.add_phase_field(density=(1, 1000), viscosity=0.01, surface_tension=1.96)
+    phi = 0.5 + 0.5 * np.tanh(2 * distance(*np.meshgrid(*sim.coordinates(), indexing="ij")) / (4 * sim.units.dx))
+    sim.set_phase(np.where(phi < 1e-3, -2e-3, phi))
+    assert np.isfinite(sim.pressure()).all()
+    sim.run(steps=20)
+    assert np.isfinite(sim.velocity()).all()
+
+
 def test_phase_as_array_or_function_and_the_defaults():
     a, b, c = box(), box(), box()
     dx = a.units.dx
@@ -176,6 +219,15 @@ def test_errors_of_two_fluids_say_what_to_change():
     refined = box(refine=[((0.2, 0.4), (0.8, 1.6), 1)])
     with pytest.raises(NotImplementedError, match="refined"):
         refined.add_phase_field(**FLUIDS)
+    with pytest.raises(NotImplementedError, match="walls or periodic"):  # an inlet would bring no phase
+        sim.set_boundary("y-", "velocity", velocity=(0, 0.1))
+    sim.set_boundary("y+", "wall", velocity=(0.1, 0))
+    opened = box()
+    opened.set_boundary("y+", "pressure")
+    with pytest.raises(NotImplementedError, match="walls or periodic"):
+        opened.add_phase_field(**FLUIDS)
+    with pytest.raises(NotImplementedError, match="two fluids"):         # the phase is not in its state
+        ecs.FlowMap(sim.solver)
 
 
 def test_a_time_step_above_the_capillary_limit_is_reported():
@@ -227,7 +279,7 @@ def test_boundaries_come_before_a_porous_shape():
 
 def test_errors_of_a_porous_shape():
     sim = channel()
-    with pytest.raises(ValueError, match="permeability"):
+    with pytest.raises(ValueError, match=r"permeability \(m\^2\)"):
         sim.add_geometry(BED, porosity=0.4)
     with pytest.raises(ValueError, match="porosity"):
         sim.add_geometry(BED, permeability=1e-3)

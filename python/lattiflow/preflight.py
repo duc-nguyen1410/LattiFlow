@@ -142,6 +142,8 @@ def check(sim, steps: int | None = None, show: bool = False) -> Report:
     # ---- relaxation time ----
     tau = sim.tau(0) if refined else sim.tau
     tau_max = sim.tau(max(sim.num_levels - 1, 0)) if refined else tau
+    if getattr(sim, "has_phase_field", False):  # each fluid has its own; add_phase_field checks them
+        tau = tau_max = 1.0
     plain = sim.collision == "bgk" and not sim.smagorinsky
     fix = ("use more cells or a higher lattice velocity (both raise tau)"
            + (", or collision='hrr', or smagorinsky=0.17" if plain else ""))

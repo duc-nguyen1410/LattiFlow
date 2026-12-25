@@ -713,6 +713,7 @@ class Solver:
         _set_boundary(self, id, kind, velocity, density, scalar, scalar_bc, slip_length,
                       amplitude, scalar_transfer, stress)
         self._note_kind(id, kind)
+        self._reference_runs = {}
 
     def _check_velocity(self, velocity):
         if not callable(velocity) and _np.ndim(velocity) == 1:
@@ -1452,6 +1453,7 @@ class Solver:
     def set_tau(self, tau: float) -> None:
         """Change the relaxation time (viscosity) between runs."""
         self._c.set_tau(float(tau))
+        self._reference_runs = {}  # the steps of the reference again, with the new equations
 
     # ---- checkpoint and restart (docs/algorithms/checkpoint.md) -------------
     def save_checkpoint(self, path) -> None:
@@ -1660,6 +1662,7 @@ class Solver:
         g = _vec3(g, self.dim)
         self._c.set_gravity(*g)
         self._gravity = tuple(g[: self.dim])
+        self._reference_runs = {}
 
     @property
     def geometry(self) -> _np.ndarray:
@@ -1692,6 +1695,7 @@ class Solver:
         f = _vec3(f, self.dim)
         self._c.set_body_force(*f)
         self._force = tuple(f[: self.dim])
+        self._reference_runs = {}
 
     def set_body_force_field(self, field) -> None:
         """Steady body force per unit volume that varies in space, added to

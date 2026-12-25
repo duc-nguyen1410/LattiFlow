@@ -34,6 +34,13 @@ def test_clean_setup_gives_only_the_memory_note(capsys):
     assert sim.time_step == 0                        # and runs nothing
 
 
+def test_two_fluids_have_their_own_viscosities():
+    sim = channel(tau=0.5001)
+    assert found(lattiflow.check(sim), "tau")
+    sim.add_phase_field(rho_light=1.0, rho_heavy=10.0, nu_light=0.1, nu_heavy=0.1, sigma=1e-3)
+    assert not found(lattiflow.check(sim), "tau")
+
+
 def test_show_and_print(capsys):
     sim = channel(tau=0.505)
     report = lattiflow.check(sim, show=True)

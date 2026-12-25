@@ -76,6 +76,30 @@ def test_without_reference_nothing_changes():
         s.set_reference(f[..., :-1])
 
 
+@pytest.mark.parametrize("change", [lambda sim: setattr(sim.solver, "body_force", (1e-4, 0.0)),
+                                    lambda sim: sim.solver.set_tau(0.9),
+                                    lambda sim: sim.set_boundary("y-", "wall", velocity=(0.0, 0.0))])
+def test_a_reference_of_other_equations_is_reported(change):
+    sim = couette("trt")
+    settle(sim)
+    sim.set_reference_state()
+    fmap = ecs.FlowMap(sim.solver)
+    x = fmap.state()
+    assert not fmap(x, 11).any()
+    change(sim)
+    with pytest.raises(RuntimeError, match="not steady"):
+        fmap(x, 11)
+
+
+def test_no_reference_is_left_after_an_error():
+    sim = couette("trt")
+    sim.add_scalar(0.01, scheme="weno5")         # has no populations
+    with pytest.raises(ValueError, match="no populations"):
+        sim.set_reference_state()
+    sim.run(steps=3)
+    assert sim.solver.populations().any()
+
+
 def test_newton_is_the_same_with_and_without_reference():
     # plane Couette flow from rest, with the state as it is and as the difference from laminar flow
     def history(reference):

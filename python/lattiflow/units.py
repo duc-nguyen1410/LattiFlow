@@ -66,6 +66,7 @@ _FIELDS = {"u": "velocity", "p": "pressure", "rho": "density"}
 _USE_GRAVITY = ("with two fluids (add_phase_field) a uniform body force is the same per volume in both: "
                 "for an acceleration, which acts as density * acceleration in each fluid, use "
                 "set_gravity; for a force per volume use set_body_force(pressure_gradient=...)")
+_FLUID_FACES = "two fluids (add_phase_field) need walls or periodic faces, not '{}' on face {}"
 
 
 class UnitsWarning(UserWarning):
@@ -1044,6 +1045,8 @@ class Simulation:
         ``total=False``). The background must be the same all over the face.
         """
         axis, _ = self._face(face)
+        if self._fluids is not None and kind.lower() != "wall":
+            raise NotImplementedError(_FLUID_FACES.format(kind, face))
         # the values of this call: functions of time and set_stokes_drift give them again
         velocity, scalar, scalar_bc, scalar_transfer = _copied(
             [velocity, scalar, scalar_bc, scalar_transfer])
@@ -1252,9 +1255,10 @@ class Simulation:
                 self.solver.body_force = self.units.to_lattice(value(self._force_time(step, k)), kind)
 
             self._set_timed_force("body force", every, update)
-            return
-        self._steady("body force", every)
-        self.solver.body_force = self.units.to_lattice(value, kind)
+        else:
+            self._steady("body force", every)
+            self.solver.body_force = self.units.to_lattice(value, kind)
+        self._renew_rest_pressure()
 
     def _force_time(self, step, k):
         """Time (s) of the force for the steps ``step`` to ``step + k``: their
@@ -1371,8 +1375,7 @@ class Simulation:
                              "either that or set_gravity with expansion=, not both")
         self._gravity_set = True
         self.solver.gravity = self.units.to_lattice(gravity, "acceleration")
-        if self._phase_rest and self.solver.time_step == 0:  # the start pressure of set_phase
-            self._put_phase(self.solver.phase())
+        self._renew_rest_pressure()
 
     # ---- two fluids --------------------------------------------------------------
     def add_phase_field(self, density, surface_tension: float, viscosity=None,
@@ -1418,8 +1421,8 @@ class Simulation:
         (resting or moving) meet the interface at 90 degrees. A second call
         changes the parameters and keeps the state. On a uniform grid only,
         and not with scalars, porous zones, bodies other than
-        method="staircase", pressure or outflow boundaries, a sponge or a
-        large-eddy model.
+        method="staircase", faces other than walls and periodic ones, a
+        sponge or a large-eddy model.
         """
         if self._refined:
             raise NotImplementedError("two fluids (add_phase_field) are not available on a "
@@ -1429,6 +1432,9 @@ class Simulation:
                                       "be used with background_velocity yet")
         if self._acceleration:
             raise ValueError(_USE_GRAVITY)
+        for face, (_, kind) in self._faces.items():
+            if kind != "wall":
+                raise NotImplementedError(_FLUID_FACES.format(kind, face))
         u, dx = self.units, self.units.dx
         rho = _np.atleast_1d(_np.asarray(density, dtype=_np.float64))
         if rho.shape != (2,) or not 0 < rho[0] <= rho[1]:
@@ -1449,6 +1455,7 @@ class Simulation:
         self._fluids = dict(density=tuple(rho.tolist()), viscosity=tuple(nu.tolist()),
                             surface_tension=float(surface_tension), width=width, mobility=mobility)
         self._check_fluids()
+        self._renew_rest_pressure()
 
     def _check_fluids(self):
         """Warn about a time step or a viscosity that the two-phase solver does not hold
@@ -1493,8 +1500,9 @@ class Simulation:
             ``phi = 1/2 + 1/2 tanh(2 distance / width)``.
         pressure : float, function or array, optional
             Start pressure (Pa). Default: the pressure that the fluids at rest
-            take at once under gravity (:meth:`set_gravity`) and surface
-            tension, zero on average at the interface. From any other pressure
+            take at once under gravity (:meth:`set_gravity`), the uniform body
+            force (:meth:`set_body_force`) and surface tension, zero on average
+            at the interface. From any other pressure
             the run starts with sound waves, which the fluids hardly damp. The
             error of the method grows with the size of the pressure at the
             interface; at a density ratio of 1000 a large one can make a run
@@ -1534,20 +1542,26 @@ class Simulation:
             pressure = self._pad(self._rest_pressure(phi[self._inner]), "pressure")
         self.solver.set_phase(phi, pressure)
 
+    def _renew_rest_pressure(self):
+        """The start pressure of set_phase again, after a change of the fluids or the forces."""
+        if self._phase_rest and self.solver.time_step == 0:
+            self._put_phase(self.solver.phase())
+
     def _rest_pressure(self, phi):
-        """The pressure (lattice units, fluid cells) that the two fluids at rest take at
-        once under gravity and surface tension, zero on average at the interface."""
+        """The pressure (lattice units, fluid cells) that the two fluids at rest take at once
+        under gravity, the uniform body force and surface tension, zero on average at the
+        interface."""
         to, f = self.units.to_lattice, self._fluids
         light, heavy = to(f["density"], "density")
-        rho = light + phi * (heavy - light)
+        rho = light + _np.clip(phi, 0, 1) * (heavy - light)  # clipped as in the solver
         sigma, width = to(f["surface_tension"], "force_per_length"), f["width"] / self.units.dx
         faces = _open_faces(self.solver.geometry[self._inner] == 0, self.periodic)
         step = [open_ * (_np.roll(phi, -1, a) - phi) for a, open_ in enumerate(faces)]
         # surface tension: mu grad(phi), mu the chemical potential (docs/methods.md section 18)
         mu = (48 * sigma / width * phi * (phi - 1) * (phi - 0.5)
               - 1.5 * sigma * width * _net_outflow(step))
-        force = [g * (rho + _np.roll(rho, -1, a)) / 2 + (mu + _np.roll(mu, -1, a)) / 2 * step[a]
-                 for a, g in enumerate(self.solver.gravity[: self.dim])]
+        force = [g * (rho + _np.roll(rho, -1, a)) / 2 + b + (mu + _np.roll(mu, -1, a)) / 2 * step[a]
+                 for a, (g, b) in enumerate(zip(self.solver.gravity, self.solver.body_force))]
         p = _balancing_pressure(rho, force, faces, self.periodic)
         weight = phi * (1 - phi)
         return p - (weight * p).sum() / weight.sum() if weight.sum() > 0 else p
@@ -1569,13 +1583,14 @@ class Simulation:
         ``ecs.FlowMap``. Call it again after a change of the viscosity, a
         force or a boundary. :meth:`velocity`, :meth:`pressure` and all other
         results stay those of the total flow. ``remove=True`` removes the
-        reference. Not on a refined grid."""
+        reference. Not on a refined grid, and not with a finite-volume scalar."""
         if self._refined:
             raise NotImplementedError("a reference state is not available on a refined grid yet")
         self.solver.set_reference(None)
         if not remove:
-            for field in range(-1, self.solver.num_scalars):
-                self.solver.set_reference(self.solver.populations(field), field)
+            fields = range(-1, self.solver.num_scalars)
+            for field, f in [(i, self.solver.populations(i)) for i in fields]:  # all read, then set
+                self.solver.set_reference(f, field)
 
     def set_velocity(self, velocity, total: bool = True) -> None:
         """Initial velocity (m/s) at the reference density: one vector for
@@ -1711,6 +1726,9 @@ class Simulation:
         place = dict(scale=scale / dx, offset=list((off - self.lower) / dx + self.origin),
                      method=method)
         if porosity is not None or permeability is not None or forchheimer is not None:
+            if porosity is not None and permeability is None:
+                raise ValueError("add_geometry: a porous zone needs permeability (m^2) together with "
+                                 "porosity")
             id = self.solver.add_geometry(
                 shape, **place, velocity=velocity, angular_velocity=angular_velocity, spring=spring,
                 porosity=porosity, forchheimer=forchheimer,

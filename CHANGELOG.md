@@ -154,6 +154,8 @@ All notable changes to LattiFlow are listed here. The format follows
   `"pressure_extrapolated"`, as the documentation recommends since 0.3.1, and the solution of N02 on the
   time step sets `trt_lambda=0.05`, so that the collision is the same for all time steps under the limit
   on Λ that came with 0.3.1. The text and the run times are those of the new output.
+- `lattiflow.ecs` refuses a solver with two fluids (`add_phase_field`). Before, it took the flow without the
+  phase as the state, and Newton worked on something that is not the state of the run.
 - `Simulation.set_boundary` called after a porous zone was set on `sim.solver` removed the zone
   without a message; it is now an error that says to set the boundaries first.
 - `Simulation` with `lattice_velocity=0.1` warned that "lattice velocity 0.1 is above 0.1" for some cell

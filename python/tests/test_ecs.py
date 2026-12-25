@@ -776,6 +776,27 @@ def test_continuation_ends_before_a_fold():
     assert 0 < branch[-1].mu < 0.05 and branch[-1].x[0] > 3 and len(branch) < 80
 
 
+def test_arclength_continuation_with_a_krylov_reuse_object():
+    # the first two points are solved without the parameter among the unknowns, the others with it
+    fmap = FoldMap()
+    branch = ecs.continuation(fmap, lambda mu: setattr(fmap, "mu", mu), np.array([4.0, 4.0, 0.0]), 1.0, -0.1, 5,
+                              n_points=6, arclength=True, krylov_reuse=ecs.KrylovReuse(10), guess_error_min=0.0,
+                              tol=1e-11, max_iter=8, krylov_dim=4, krylov_dim_min=3)
+    assert len(branch) == 6
+
+
+def test_arclength_continuation_along_the_state_0():
+    # the base flow, when it is the reference state
+    class Decay(FoldMap):
+        def __call__(self, x, steps):
+            return 0.5 ** steps * np.asarray(x, dtype=float)
+
+    branch = ecs.continuation(Decay(), lambda mu: None, np.zeros(3), 1.0, 0.1, 5, n_points=5, arclength=True,
+                              tol=1e-11, max_iter=8, krylov_dim=3)
+    assert len(branch) == 5
+    assert np.all(np.diff([p.mu for p in branch]) > 0) and not np.any([p.x for p in branch])
+
+
 def test_arclength_continuation_goes_around_a_fold():
     fmap = FoldMap()
     # guess_error_min 0: the step keeps the size of the first one (the residual of a guess is tiny here)

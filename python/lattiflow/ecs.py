@@ -200,6 +200,9 @@ class FlowMap:
         if getattr(solver, "_timed", None) or getattr(solver, "_amplitudes", None):
             raise NotImplementedError("lattiflow.ecs needs equations that do not change in time: the "
                                       "solver has a force, a source or an inlet that depends on time")
+        if getattr(solver, "has_phase_field", False):
+            raise NotImplementedError("lattiflow.ecs does not support two fluids (add_phase_field) yet: "
+                                      "the phase is not part of its state")
         self.solver = solver
         self.fields = [-1] + list(range(solver.num_scalars))
         # scalars with scheme "weno5": values per cell, no populations ("Finite-volume scalars")
@@ -553,8 +556,9 @@ class _RefinedFlowMap(FlowMap):
             return xp.fft.irfft(xp.fft.rfft(p, axis=axis) * m, n=n, axis=axis)
         return self._per_part(x, apply)
 
-    def reflect(self, x, axis):
-        for a, what in ((self._geometry, "geometry"), (self._owner, "layout of the refined blocks")):
+    def reflect(self, x, axis, same_boundaries=True):
+        ids = self._geometry if same_boundaries else self.active
+        for a, what in ((ids, "geometry"), (self._owner, "layout of the refined blocks")):
             if not (a == _np.flip(a, axis)).all():
                 raise ValueError(f"the {what} is not symmetric about the centre plane of axis {axis}")
         dim = self.solver.dim
@@ -833,6 +837,8 @@ def gmres_hookstep(matvec, b, kmax, radius, kmin=1, min_error=0.0, project=None,
     Q = xp.zeros((kmax + 1, b.size))
     H = _np.zeros((kmax + 1, kmax))
     Q[0] = -b / beta if beta > 0 else -b
+    if reuse is not None and reuse.W is not None and reuse.W.shape[1] != b.size:
+        reuse.Z = reuse.W = None  # of a system with other unknowns (continuation: with and without mu)
     precondition = reuse.preconditioner() if reuse is not None else None
     P = xp.zeros((kmax, b.size)) if precondition is not None else None
     for k in range(1, kmax + 1):
@@ -1391,7 +1397,9 @@ def continuation(fmap, set_param, x0, mu0, dmu, steps, n_points=20, mu_end=None,
             else:
                 ds = max(ds * (target / err) ** (1 / 3), ds_min)
         tangent = None
-        if arclength:  # the secant in the unknowns (x, c_mu mu) of newton, c_mu = |x_p| / scale
+        # the secant in the unknowns (x, c_mu mu) of newton, c_mu = |x_p| / scale; along the state 0
+        # (a base flow that is the reference state) there is none: mu is fixed, as without arclength
+        if arclength and _np.linalg.norm(x_p) > 0:
             scale = max(abs(b_.mu), abs(mu_ref))
             dmu_ = (b_.mu - a_.mu) * float(_np.linalg.norm(x_p)) / scale
             norm = float(_np.sqrt(_np.linalg.norm(b_.x - a_.x) ** 2 + dmu_ ** 2))
