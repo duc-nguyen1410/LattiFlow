@@ -1073,6 +1073,7 @@ NB_MODULE(_core, m) {
              p.s().set_boundary_profile(
                  lattiflow::CellId(id), [cb, dim](std::size_t n, const double* x, const double* y,
                                                   const double* z, double* u) {
+                   nb::gil_scoped_acquire locked;  // as in refined_velocity()
                    nb::object r = cb(to_numpy(std::vector<double>(x, x + n)),
                                      to_numpy(std::vector<double>(y, y + n)),
                                      to_numpy(std::vector<double>(z, z + n)));
