@@ -184,7 +184,7 @@ print(f"highest temperature {sim['T'].max():.3f}; without flow q / (8 kappa) = {
 | Flow, scalars and every term on this page, bodies at rest | yes | yes, except the Stokes drift and the wind stress |
 | [Moving and spring-mounted bodies](bodies.md) | yes | yes |
 | [Porous media](porous-media.md) | yes | yes |
-| [Two-phase flow](two-phase.md) | yes | not yet |
+| [Two-phase flow](two-phase.md) | yes | in 2D, with [small cells around the interface](grid-refinement.md#two-fluids-small-cells-around-the-interface) |
 | [Optimization (adjoint)](../workflows/adjoint-usage.md) | not yet | not yet |
 | [Steady states and stability](../workflows/ecs-usage.md) | not yet | yes |
 
