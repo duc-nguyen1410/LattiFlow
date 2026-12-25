@@ -11,7 +11,7 @@ import warnings as _warnings
 import numpy as _np
 
 from . import _core
-from .schemes import scheme_name
+from .schemes import scalar_bounds, scheme_name
 
 FLUID = 0
 _LATTICES_2D = ("D2Q9",)
@@ -943,7 +943,7 @@ class Solver:
 
     # ---- scalars and buoyancy ---------------------------------------------
     def add_scalar(self, diffusivity: float, expansion: float = 0.0,
-                   reference: float = 0.0, scheme="lattice",
+                   reference: float = 0.0, scheme="lattice", bounds=None,
                    turbulent_prandtl: float | None = None) -> int:
         """Add a scalar (temperature, salinity, concentration, dye) carried by
         the flow: dC/dt + u.grad C = D lap C, on D2Q5 (2D) / D3Q7 (3D).
@@ -970,12 +970,24 @@ class Solver:
         SSP-RK2) keeps the bounds too: a scalar that starts in [0, 1] stays
         there. ``"weno5"`` (``FiniteVolume(advection=WENO())``: fifth-order
         WENO-Z values, SSP-RK3) is less diffusive, with small over- and
-        undershoots.
+        undershoots unless ``bounds`` are given.
+
+        bounds: limits ``(lower, upper)`` for the values, None on one side for
+        no limit there, e.g. ``(0, 1)`` for a dye or ``(0, None)`` for a
+        concentration. The flow and the diffusion then take no value out of
+        them (to round-off), also with ``"weno5"``, which stays as accurate at
+        smooth maxima: where a window would lead outside, a part of its fluxes is
+        replaced by those of the first-order upwind scheme (flux-corrected
+        transport). The scalar is moved, not made or destroyed, so that nothing
+        is cut off: values that start outside, or that a source (also that of a
+        background gradient), a wall with a given flux (``scalar_bc="flux"``) or a
+        ``scalar`` value outside the limits brings there, stay until the flow
+        mixes them. ``"fv"`` keeps the bounds of the start without this.
 
         One Runge-Kutta step covers a window of m flow steps (:attr:`fv_window`
         fixes m). With s the largest sum of |rho u| over the axes in one cell,
-        m s <= 0.5, and for the schemes other than ``"weno5"`` also m (2 s +
-        4 dim diffusivity + rate of the sponge) <= 1; m is at least 1 and at
+        m s <= 0.5, and for the schemes other than ``"weno5"``, and with ``bounds``,
+        also m (2 s + 4 dim diffusivity + rate of the sponge) <= 1; m is at least 1 and at
         most 16, 1 / (4 dim diffusivity) and the steps left in :meth:`run`.
         The flow feels the buoyancy at the middle of that window. It needs
         ``diffusivity <= 1 / (4 dim)``, whatever the flux or the transfer
@@ -1001,10 +1013,12 @@ class Solver:
         :meth:`add_phase_field`.
         Guide: docs/scalar-porous-guide.md.
         """
-        scheme = scheme_name(scheme)
+        scheme, bounds = scheme_name(scheme), scalar_bounds(scheme, bounds)
         i = self._c.add_scalar(float(diffusivity), scheme, _prandtl(turbulent_prandtl))
         if scheme != "lattice":
             self._weno_scalars = {*getattr(self, "_weno_scalars", ()), i}  # for lf.check
+        if bounds:
+            self._c.set_scalar_bounds(i, *bounds)
         if expansion != 0.0:
             if self.dim == 3:
                 _experimental("Buoyant convection in 3D")

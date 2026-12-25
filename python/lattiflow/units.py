@@ -1883,7 +1883,7 @@ class Simulation:
     def add_scalar(self, diffusivity: float, initial: float = 0.0,
                    expansion: float = 0.0, reference: float = 0.0,
                    buoyancy=None, background_gradient=None, source=None,
-                   name: str | None = None, scheme="lattice",
+                   name: str | None = None, scheme="lattice", bounds=None,
                    turbulent_prandtl: float | None = None) -> int:
         """Add a scalar carried by the flow (temperature, concentration,
         dye): dC/dt + u.grad C = diffusivity lap C + source. Give it a
@@ -1954,6 +1954,15 @@ class Simulation:
             :class:`lattiflow.FiniteVolume` chooses the face values. Regular and
             refined grids; equations and limits in
             :meth:`lattiflow.Solver.add_scalar`.
+        bounds : (float, float), optional
+            Limits ``(lower, upper)`` for the values of a finite-volume scalar, in
+            the scalar's unit, None on one side for no limit there: ``(0, 1)`` for
+            a dye, ``(0, None)`` for a concentration. The flow and the diffusion
+            then take no value out of them, also with ``"weno5"``. Nothing is cut
+            off: ``initial`` values outside, or what a ``source``, a wall with
+            a given flux or a value outside at a face brings there, stay until
+            the flow mixes them. With ``background_gradient`` they are limits
+            for C', which its source can take outside.
         turbulent_prandtl : float, optional
             Turbulent Prandtl number Pr_t of a scalar in a large-eddy
             simulation (``smagorinsky`` > 0); for salt or a dye it is the
@@ -1985,7 +1994,7 @@ class Simulation:
             expansion = self._expansion_from(buoyancy, expansion)
         i = self.solver.add_scalar(float(self.units.to_lattice(diffusivity, "viscosity")),
                                    expansion=float(expansion), reference=float(reference),
-                                   scheme=scheme, turbulent_prandtl=turbulent_prandtl)
+                                   scheme=scheme, bounds=bounds, turbulent_prandtl=turbulent_prandtl)
         self._names.append(name)
         if initial != 0.0:
             self.solver.set_scalar(float(initial), i)

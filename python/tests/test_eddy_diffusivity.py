@@ -20,6 +20,7 @@ DEVICES = ["cpu"] + (["gpu"] if lf.gpu_available() else [])
 
 every_device = pytest.mark.parametrize("device", DEVICES)
 every_scheme = pytest.mark.parametrize("scheme", ["lattice", "fv", "weno5"])
+BOUNDED = {"fv": dict(scheme="fv"), "weno5": dict(scheme="weno5"), "bounds": dict(scheme="weno5", bounds=(0, 1))}
 
 
 def _solver(shape, box, **options):
@@ -134,8 +135,12 @@ def test_scalar_with_the_diffusivity_of_the_flow_follows_the_velocity(dim, schem
 def test_steady_flux(grid, dim, scheme, walls, device):
     """A flux through uniform shear between two walls. value: they hold the scalar at 0 and 1; given: the flux itself at
     the lower one and exchange with the surroundings at the upper one. refined: in the upper half nu_t = (Cs dx)^2 |S|
-    is a quarter, the flux is the same on both sides of the level edge, so the gradient of the scalar jumps."""
-    n, nu, D, prandtl, nu_t, h = 32, 0.02, 0.004, 0.5, 0.008, 0.01
+    is a quarter, the flux is the same on both sides of the level edge, so the gradient of the scalar jumps.
+    A lattice scalar starts without the diffusive part of its populations, which leaves a small amount of it beside each
+    wall. Walls with a value take that up at once, a wall with a given flux does not: there D + nu_t / Pr_t = 1/6, a
+    relaxation time of 1, for which the part is zero."""
+    n, nu, nu_t, h = 32, 0.02, 0.008, 0.01
+    D, prandtl, steps = (0.004, 0.5, 3000) if walls == "value" else (1 / 6 - 0.16, 0.05, 10000)
     shape, H, shear, upper = (16, n, 16)[:dim], n - 2, 1e-3, 0.25 if grid == "refined" else 1.0
     s = _solver(shape, ((0, n // 2, 0)[:dim], shape) if grid == "refined" else None, tau=0.5 + 3 * nu,
                 smagorinsky=np.sqrt(nu_t / shear), device=device)
@@ -154,13 +159,15 @@ def test_steady_flux(grid, dim, scheme, walls, device):
     for wall, sign, rule in zip((1, 2), (-1, 1), rules):
         s.update_boundary(wall, "wall", velocity=(sign * shear * H / 2, 0.0, 0.0)[:dim], **rule)
     s.set_scalar(_on(s, steady), i)
-    s.run(3000 if dim == 2 else 300)
+    s.run(steps if dim == 2 else 300)
     c = s.scalar(i, level=0) if grid == "refined" else s.scalar(i)
     x = _centres(s, c)
     error = np.abs(c - steady(*x))[:, 1:-1].max()
-    print(f"largest error {error:.2e}")
-    # finite volumes: the face between the levels has the diffusivity of the coarse cell, an error of first order
-    assert error < (1e-4 if scheme == "lattice" or grid == "regular" else 0.01)
+    # Finite volumes: the face between the levels has the diffusivity of the coarse cell, also for the half fine cell
+    # behind it, a quarter of a coarse one.
+    first_order = flux / 4 * (1 / diffusivity[1] - 1 / diffusivity[0])
+    print(f"largest error {error:.2e}, first order at the edge {first_order:.2e}")
+    assert error < (1e-4 if scheme == "lattice" or grid == "regular" else 1.1 * first_order)
 
 
 def _mixed(grid, dim, scheme, device, prandtl, expansion=1.0, short=False, forcing="guo"):
@@ -203,28 +210,48 @@ def test_kernels_with_and_without_eddy_diffusivity_agree(grid, dim, forcing, sch
 
 
 @every_device
-@pytest.mark.parametrize("scheme", ["fv", "weno5"])
-@pytest.mark.parametrize("grid", ["regular", "refined"])
-def test_constant_and_bounds_in_vortices(grid, scheme, device):
-    """nu_t / Pr_t up to 0.4 cells^2 per step: several Runge-Kutta steps per step of the flow."""
-    n = 32
-    s = _solver((n, n), None if grid == "regular" else ((0, 0), (16, 32)), tau=0.51, smagorinsky=1.0, device=device)
-    a = 2 * np.pi / n
-    s.set_fields(1.0, _on(s, lambda x, y: 0.1 * np.stack([np.sin(a * x) * np.cos(a * y),
-                                                          -np.cos(a * x) * np.sin(a * y)])))
-    front, flat = (s.add_scalar(0.001, scheme=scheme, turbulent_prandtl=0.05) for _ in range(2))
-    s.set_scalar(_on(s, lambda x, y: np.where(abs(x - 16) < 8, 1.0, 0.0)), front)
+@pytest.mark.parametrize("prandtl", [0.05, 1.0])
+@pytest.mark.parametrize("grid, dim, scheme", [("regular", 2, "fv"), ("regular", 2, "weno5"), ("regular", 2, "bounds"),
+                                               ("refined", 2, "fv"), ("refined", 2, "weno5"), ("refined", 2, "bounds"),
+                                               ("regular", 3, "bounds"), ("refined", 3, "bounds")])
+def test_constant_and_bounds_in_vortices(grid, dim, scheme, prandtl, device):
+    """Random patches of 0 and 1; "bounds": weno5 with bounds=(0, 1). nu_t is up to 0.02 cells^2 per step. With
+    Pr_t = 0.05 a step of the flow takes several of the scalar, and the limiter gives way to the limited scheme."""
+    shape = (32, 32, 16)[:dim]
+    s = _solver(shape, None if grid == "regular" else ((0,) * dim, (16, 32, 16)[:dim]), tau=0.51, smagorinsky=1.0,
+                device=device)
+    a, patches = 2 * np.pi / 32, np.random.default_rng(3).integers(0, 2, (8, 8, 4)[:dim]) * 1.0
+    s.set_fields(1.0, _on(s, lambda x, y, *z: 0.1 * np.stack([np.sin(a * x) * np.cos(a * y),
+                                                              -np.cos(a * x) * np.sin(a * y), 0 * x][:dim])))
+    front, flat = (s.add_scalar(0.001, turbulent_prandtl=prandtl, **BOUNDED[scheme]) for _ in range(2))
+    s.set_scalar(_on(s, lambda *x: patches[tuple((c / 4).astype(int) for c in x)]), front)
     s.set_scalar(0.7, flat)
-    total = s.total_scalar(front)
-    for _ in range(20):
+    total, outside = s.total_scalar(front), 0.0
+    for _ in range(20 if dim == 2 else 5):
         s.run(10)
         c = s.scalar(front)
-        if scheme == "fv":
-            assert c.min() > -1e-12 and c.max() < 1 + 1e-12
-    assert np.isfinite(c).all() and np.ptp(c) < 0.9                         # it was mixed
+        outside = max(outside, -c.min(), c.max() - 1)
+    print(f"values from {c.min():.3f} to {c.max():.3f}, at most {outside:.1e} outside")
+    assert scheme == "weno5" or outside < 1e-13
+    assert np.isfinite(c).all() and (dim == 3 or np.ptp(c) < 0.9)          # it was mixed
     assert np.abs(s.scalar(flat) - 0.7).max() < 1e-12
-    if grid == "regular":                                                   # on two levels: next test
+    if grid == "regular":                       # on two levels: test_total_across_a_level_edge
         assert abs(s.total_scalar(front) / total - 1) < 1e-11
+
+
+@every_device
+@pytest.mark.parametrize("grid", ["regular", "refined"])
+def test_bounds_change_nothing_where_nothing_leaves_them(grid, device):
+    """A smooth scalar with and without bounds, in the same windows: the same bits."""
+    s = _solver((32, 32), None if grid == "regular" else ((0, 0), (16, 32)), tau=0.51, smagorinsky=0.5, device=device)
+    free, held = (s.add_scalar(0.001, scheme="weno5", bounds=b, turbulent_prandtl=0.5) for b in (None, (0, 1)))
+    a = 2 * np.pi / 32
+    s.set_fields(1.0, _on(s, lambda x, y: 0.05 * np.stack([np.sin(a * y), np.sin(2 * a * x)])))
+    for i in (free, held):
+        s.set_scalar(_on(s, lambda x, y: 0.5 + 0.3 * np.sin(a * x) * np.cos(a * y)), i)
+    s.run(50)
+    c = s.scalar(free)
+    assert np.array_equal(c, s.scalar(held)) and 0.1 < np.ptp(c) < 0.55
 
 
 @every_device
@@ -253,14 +280,14 @@ def test_total_changes_by_the_flux_of_the_walls(dim, scheme, device):
 
 
 @every_device
-@pytest.mark.parametrize("scheme", ["fv", "weno5"])
+@pytest.mark.parametrize("scheme", ["fv", "weno5", "bounds"])
 def test_total_across_a_level_edge(scheme, device):
     """Random values in a uniform shear along the edge between two levels, insulated walls: what one level gives
     the other takes. (In a flow through the edge the total follows the mass of the flow, which changes a little.)"""
     n, shear = 32, 2e-3
     s = _solver((n, n), ((0, n // 2), (n, n)), tau=0.51, smagorinsky=3.0, device=device)     # nu_t = 0.018, 0.0045
     _channel(s, shear * (n - 2) / 2)
-    i = s.add_scalar(0.001, scheme=scheme, turbulent_prandtl=0.3)
+    i = s.add_scalar(0.001, turbulent_prandtl=0.3, **BOUNDED[scheme])
     s.set_fields(1.0, lambda x, y: np.stack([shear * (y - n / 2), 0 * x]))
     start = np.random.default_rng(2).random((n, n))
     s.set_scalar(lambda x, y: start[x.astype(int) % n, y.astype(int) % n], i)

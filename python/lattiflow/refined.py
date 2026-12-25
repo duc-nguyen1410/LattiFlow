@@ -8,7 +8,7 @@ import os as _os
 import numpy as _np
 
 from . import _core
-from .schemes import scheme_name
+from .schemes import scalar_bounds, scheme_name
 from .solver import (Mesh, Solver, _VTK_DEFAULT, _check_porous_shape, _damping_parts,
                      _drag_rates, _experimental, _inside_mesh, _level0_cell, _load_checkpoint,
                      _mesh_volume, _polygon_area, _prandtl, _profile_values, _rotation_vector,
@@ -1056,7 +1056,7 @@ class RefinedSolver:
     # ---- scalars and buoyancy (as in Solver) --------------------------------
     @_setup()
     def add_scalar(self, diffusivity: float, expansion: float = 0.0,
-                   reference: float = 0.0, scheme="lattice",
+                   reference: float = 0.0, scheme="lattice", bounds=None,
                    turbulent_prandtl: float | None = None) -> int:
         """Add a scalar carried by the flow on every level (see
         :meth:`Solver.add_scalar`); diffusivity in level-0 lattice units.
@@ -1072,12 +1072,17 @@ class RefinedSolver:
         resting bodies and sponge layers work; :meth:`run` refuses immersed
         (IBM) bodies and porous zones.
 
+        ``bounds=(lower, upper)``: limits for the values of a finite-volume scalar,
+        also across the level edges, as in :meth:`Solver.add_scalar`.
+
         ``turbulent_prandtl``: an eddy diffusivity ``nu_t / turbulent_prandtl``
         on top of ``diffusivity``, with ``smagorinsky`` > 0 (see
         :meth:`Solver.add_scalar`); the filter width of ``nu_t`` is the cell
         size of each level."""
-        scheme = scheme_name(scheme)
+        scheme, bounds = scheme_name(scheme), scalar_bounds(scheme, bounds)
         i = self._c.add_scalar(float(diffusivity), scheme, _prandtl(turbulent_prandtl))
+        if bounds:
+            self._c.set_scalar_bounds(i, *bounds)
         if scheme != "lattice":
             self._weno_scalars = {*getattr(self, "_weno_scalars", ()), i}  # for lf.check
         if expansion != 0.0:
