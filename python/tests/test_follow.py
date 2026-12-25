@@ -128,8 +128,14 @@ def test_a_vortex_that_leaves_at_one_end_comes_in_at_the_other(device):
     assert level[-1, -1] == 2 and max(level[0, 0], level[-1, 0], level[0, -1]) < 2
 
 
+MODELS = {"bgk": {}, "trt": dict(collision="trt"), "mrt": dict(collision="mrt"), "hrr": dict(collision="hrr"),
+          "les": dict(smagorinsky=0.1)}
+
+
+@pytest.mark.filterwarnings("ignore::lattiflow.ExperimentalWarning")
 @pytest.mark.parametrize("device", DEVICES)
-def test_a_smaller_limit_gives_a_smaller_error(device):
+@pytest.mark.parametrize("model", MODELS)
+def test_a_smaller_limit_gives_a_smaller_error(device, model):
     """The vortex goes through an eighth of the box: the error against the uniform fine grid. The
     density of the start balances the vortex, else the error would be that of its sound on level 0."""
     def density(x, y):
@@ -137,14 +143,14 @@ def test_a_smaller_limit_gives_a_smaller_error(device):
         return 1 - 1.5 * U**2 * np.exp(1 - (dx**2 + dy**2) / 9.0)
 
     steps = int(NX / 8 / U)
-    fine = lf.Solver((4 * NX, 4 * NY), tau=0.58, device=device)
+    fine = lf.Solver((4 * NX, 4 * NY), tau=0.58, device=device, **MODELS[model])
     x, y = np.meshgrid((np.arange(4 * NX) + 0.5) / 4, (np.arange(4 * NY) + 0.5) / 4, indexing="ij")
     fine.set_fields(density(x, y), np.array(vortex(x, y)))
     fine.run(4 * steps)
     reference = fine.velocity().reshape(2, NX, 4, NY, 4).mean((2, 4))
     errors = []
     for limit in (None, 0.2, 0.05):
-        s = solver(limit and (limit, 2, 16), device=device)
+        s = solver(limit and (limit, 2, 16), device=device, **MODELS[model])
         s.set_fields(density, vortex)
         s.run(steps)
         errors.append(np.abs(s.velocity(0) - reference).max() / U)
@@ -353,31 +359,29 @@ def test_ecs_refuses():
 
 
 REFUSED = [
-    ("a collision model", dict(collision="trt"), None),
-    ("the Smagorinsky model", dict(smagorinsky=0.1), None),
-    ("immersed bodies", {}, lambda s: s.add_geometry(lf.circle(centre=(8, 8), radius=3), method="ibm")),
-    ("porous zones", {}, lambda s: s.add_porous(0.5, 10.0)),
-    ("scalars", {}, lambda s: s.add_scalar(0.01)),
-    ("a sponge", {}, lambda s: s.set_sponge(np.full((32, 32), 0.01))),
-    ("a sponge.*set_drag", {}, lambda s: s.set_drag(0.01)),
-    ("a sponge.*set_rotation", {}, lambda s: s.set_rotation(0.01)),
-    ("a force per cell", {}, lambda s: s.set_body_force_field(np.full((2, 32, 32), 1e-6))),
-    ("a body force", {}, lambda s: setattr(s, "body_force", (1e-6, 0.0))),
-    ("time averages", {}, lambda s: s.start_averaging()),
+    ("immersed bodies", lambda s: s.add_geometry(lf.circle(centre=(8, 8), radius=3), method="ibm")),
+    ("porous zones", lambda s: s.add_porous(0.5, 10.0)),
+    ("scalars", lambda s: s.add_scalar(0.01)),
+    ("a sponge", lambda s: s.set_sponge(np.full((32, 32), 0.01))),
+    ("a sponge.*set_drag", lambda s: s.set_drag(0.01)),
+    ("a sponge.*set_rotation", lambda s: s.set_rotation(0.01)),
+    ("a force per cell", lambda s: s.set_body_force_field(np.full((2, 32, 32), 1e-6))),
+    ("a body force", lambda s: setattr(s, "body_force", (1e-6, 0.0))),
+    ("time averages", lambda s: s.start_averaging()),
 ]
 
 
 @pytest.mark.filterwarnings("ignore::lattiflow.ExperimentalWarning")
 @pytest.mark.parametrize("order", ["before", "after"])
-@pytest.mark.parametrize("name, options, add", REFUSED, ids=[r[0] for r in REFUSED])
-def test_what_is_not_possible_yet(name, options, add, order):
+@pytest.mark.parametrize("name, add", REFUSED, ids=[r[0] for r in REFUSED])
+def test_what_is_not_possible_yet(name, add, order):
     """The run stops at its start, whichever call came first."""
-    s = lf.Solver((32, 32), device="cpu", refine=[], **options)
+    s = lf.Solver((32, 32), device="cpu", refine=[])
     with pytest.raises(RuntimeError, match=f"follow.*not possible with {name}"):
-        if order == "before" and add:
+        if order == "before":
             add(s)
         s.follow(vorticity=0.05, velocity=U)
-        if order == "after" and add:
+        if order == "after":
             add(s)
         s.run(1)
 
