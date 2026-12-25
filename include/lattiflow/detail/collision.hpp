@@ -16,7 +16,8 @@
 namespace lattiflow::detail {
 
 // Post-collision population i. With Force = false the forcing term is skipped
-// (no force anywhere: the fastest path).
+// (no force anywhere: the fastest path). The force term of first order
+// (Config::forcing) goes through CollisionModel below, for BGK too.
 template <class S, class Real, bool Force>
 KOKKOS_FORCEINLINE_FUNCTION Real collide(int i, Real fi, Real omega, Real rho, Real ux, Real uy,
                                          Real uz, Real fx, Real fy, Real fz,
@@ -220,6 +221,7 @@ struct CollisionModel {
   Collision kind = Collision::BGK;
   Real lambda = Real(3.0 / 16.0);  // TRT magic parameter
   Real cs2 = 0;                    // Smagorinsky Cs^2, 0 = off
+  Real second = 1;  // factor of the second-order part of F_i: 0 with ForceTerm::FirstOrder
 
   template <class S, bool Force, class Store>
   KOKKOS_FORCEINLINE_FUNCTION void collide(const Real* f, Real omega, Real rho, Real ux, Real uy,
@@ -228,7 +230,7 @@ struct CollisionModel {
     if (kind == Collision::MRT)
       collide_sums<S, Force>(f, omega, rho, ux, uy, uz, fx, fy, fz, inv_eps, store);
     else if constexpr (Force)
-      collide_pairs<S>(f, omega, rho, ux, uy, uz, fx, fy, fz, inv_eps, inv_eps, store);
+      collide_pairs<S>(f, omega, rho, ux, uy, uz, fx, fy, fz, inv_eps, second * inv_eps, store);
     else
       collide_pairs<S>(f, omega, rho, ux, uy, uz, Real(0), Real(0), Real(0), inv_eps, Real(0), store);
   }
@@ -246,10 +248,12 @@ struct CollisionModel {
   void collide_sums(const Real* f, Real omega, Real rho, Real ux, Real uy, Real uz, Real fx, Real fy,
                     Real fz, Real inv_eps, const Store& store) const {
     Real eq[S::Q], F[S::Q];
+    // a factor, not a branch: GCC then vectorises the kernels as without the option (same bits)
+    const Real part = second * inv_eps;
     LATTIFLOW_UNROLL
     for (int i = 0; i < S::Q; ++i) {
       eq[i] = feq<S>(i, rho, ux, uy, uz, inv_eps);
-      F[i] = Force ? guo_force<S>(i, ux, uy, uz, fx, fy, fz, inv_eps) : Real(0);
+      F[i] = Force ? guo_force<S>(i, ux, uy, uz, fx, fy, fz, part) : Real(0);
     }
     const Real wp = cs2 > 0 ? smagorinsky_omega<S>(f, eq, F, omega, rho, cs2) : omega;
     relax<S>(f, eq, F, wp, store);
@@ -263,7 +267,7 @@ struct CollisionModel {
   //                          O = [d + F_d - omega_- (d - eq_d + F_d / 2)] / 2,
   // the sums of relax() in another order: the same to round-off, with far fewer operations.
   // k, kF: factors of the terms of second order in the equilibrium and in the force (1, or 1 / eps
-  // in a porous zone).
+  // in a porous zone; kF = 0 with ForceTerm::FirstOrder). Only the even part has them.
   template <class S, class Store>
   KOKKOS_FORCEINLINE_FUNCTION void collide_pairs(const Real* f, Real omega, Real rho, Real ux,
                                                  Real uy, Real uz, Real fx, Real fy, Real fz, Real k,

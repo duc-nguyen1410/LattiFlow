@@ -215,7 +215,7 @@ if(LATTIFLOW_BUILD_TESTS)
             postprocess refined_ibm adjoint unsteady_adjoint scalar_adjoint
             shape_adjoint checkpoint source_sponge refined_sources refined_force refined_post refined_state
             refined_curved refined_stability refined_hrr refined_layout weno weno_inner equilibrium
-            collision_pairs flow_flux)
+            force_term collision_pairs flow_flux)
   # The suites that create a 3D refined solver.
   set(LATTIFLOW_TESTS_REFINED_3D refined_3d refined_ibm refined_sources refined_force refined_post
       refined_state refined_curved refined_hrr collision)
@@ -228,6 +228,7 @@ if(LATTIFLOW_BUILD_TESTS)
     add_test(NAME ${t} COMMAND test_${t} ${LATTIFLOW_TEST_ARGS})
   endforeach()
   target_link_libraries(test_weno PRIVATE Kokkos::kokkos)  # calls a kernel function itself
+  target_link_libraries(test_force_term PRIVATE Kokkos::kokkos)  # the velocity sets
   target_link_libraries(test_weno_inner PRIVATE Kokkos::kokkos)      # the header alone
   target_link_libraries(test_collision_pairs PRIVATE Kokkos::kokkos)  # the header alone
   target_link_libraries(test_flow_flux PRIVATE Kokkos::kokkos)        # the header alone

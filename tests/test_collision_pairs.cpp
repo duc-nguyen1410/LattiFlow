@@ -24,7 +24,7 @@ void check(bool ok, const std::string& what) {
 }
 
 template <class S, class Real, class Exec, bool Force>
-void same_populations(const char* lattice, Collision kind, double cs2, double inv_eps) {
+void same_populations(const char* lattice, Collision kind, double cs2, double inv_eps, double second = 1) {
   using View = Kokkos::View<Real**, Kokkos::LayoutRight, Exec>;
   const int cells = 4000;
   View f("f", cells, S::Q), state("state", cells, 7), pairs("pairs", cells, S::Q), sums("sums", cells, S::Q);
@@ -41,7 +41,7 @@ void same_populations(const char* lattice, Collision kind, double cs2, double in
   }
   Kokkos::deep_copy(f, hf);
   Kokkos::deep_copy(state, hs);
-  const CollisionModel<Real> model{kind, Real(3.0 / 16.0), Real(cs2)};
+  const CollisionModel<Real> model{kind, Real(3.0 / 16.0), Real(cs2), Real(second)};
   const Real omega = Real(1.0 / 0.52), k = Real(inv_eps);
   Kokkos::parallel_for("collide", Kokkos::RangePolicy<Exec>(0, cells), KOKKOS_LAMBDA(const int n) {
     Real g[S::Q], eq[S::Q], F[S::Q];
@@ -52,7 +52,7 @@ void same_populations(const char* lattice, Collision kind, double cs2, double in
                                      [&](int i, Real v) { pairs(n, i) = v; });
     for (int i = 0; i < S::Q; ++i) {
       eq[i] = feq<S>(i, rho, ux, uy, uz, k);
-      F[i] = Force ? guo_force<S>(i, ux, uy, uz, fx, fy, fz, k) : Real(0);
+      F[i] = Force ? guo_force<S>(i, ux, uy, uz, fx, fy, fz, model.second * k) : Real(0);
     }
     const Real wp = model.cs2 > 0 ? smagorinsky_omega<S>(g, eq, F, omega, rho, model.cs2) : omega;
     model.template relax<S>(g, eq, F, wp, [&](int i, Real v) { sums(n, i) = v; });
@@ -69,10 +69,11 @@ void same_populations(const char* lattice, Collision kind, double cs2, double in
     mass = std::fmax(mass, std::fabs(m[0] - m[1]));
   }
   const double eps = sizeof(Real) == 8 ? 2.3e-16 : 1.2e-7;
-  char what[200];
-  std::snprintf(what, sizeof what, "%s %s, %s%s, %s force, 1/eps = %.1f: largest difference %.1e, of the density %.1e",
+  char what[220];
+  std::snprintf(what, sizeof what, "%s %s, %s%s, %s force%s, 1/eps = %.1f: largest difference %.1e, of the density %.1e",
                 lattice, sizeof(Real) == 8 ? "double" : "single", kind == Collision::BGK ? "BGK" : "TRT",
-                cs2 > 0 ? " with eddy viscosity" : "", Force ? "with" : "without", inv_eps, most, mass);
+                cs2 > 0 ? " with eddy viscosity" : "", Force ? "with" : "without", second == 0 ? " of first order" : "",
+                inv_eps, most, mass);
   check(most <= 4 * eps && mass <= 8 * eps, what);
 }
 
@@ -83,6 +84,8 @@ void all_models(const char* lattice) {
     same_populations<S, Real, Exec, true>(lattice, Collision::TRT, 0.01, 1.0);
     same_populations<S, Real, Exec, true>(lattice, Collision::BGK, 0.01, 1.0);
     same_populations<S, Real, Exec, true>(lattice, Collision::TRT, 0.01, 2.5);
+    same_populations<S, Real, Exec, true>(lattice, Collision::TRT, 0.01, 2.5, 0.0);
+    same_populations<S, Real, Exec, true>(lattice, Collision::BGK, 0.0, 1.0, 0.0);
     same_populations<S, Real, Exec, false>(lattice, Collision::TRT, 0.01, 1.0);
   };
   both(double{});

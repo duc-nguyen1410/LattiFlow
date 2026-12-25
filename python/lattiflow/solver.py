@@ -518,6 +518,19 @@ class Solver:
         are (docs/methods.md section 1.1). Works with every collision model
         on a regular grid; other lattices, ``refine``, :meth:`add_phase_field`
         and the adjoint and tangent functions raise an error.
+    forcing : "guo" or "first_order"
+        How a force (body force, buoyancy, drag, immersed bodies) enters the
+        collision. The two differ only for a force that changes from place to
+        place, and the difference grows with the square of the time step: it
+        matters for ``tau`` above about 1. "guo" (default) is right where the
+        force speeds the flow up or slows it down (start-up, fast
+        oscillation). In steady or slowly changing flow, such as convection
+        and salt fingers, it leaves a false stress; "first_order" does not,
+        and allows a larger time step. Use it with ``collision="trt"`` or
+        "mrt": "bgk" has a larger error of its own at a large ``tau``, and
+        "hrr" refuses it. Numbers: docs/methods.md section 5.1. Not on a
+        refined grid, for two-phase flow or for the adjoint and tangent
+        functions (an error says so).
     refine : list of (lower, upper, level), optional
         Grid refinement, the one extra input of a refined run: boxes in cells
         of this grid (``lower`` and ``upper`` corners) and the level wanted
@@ -539,12 +552,15 @@ class Solver:
 
     def __new__(cls, shape=None, lattice=None, tau=0.6, device="auto", precision="double",
                 collision="bgk", trt_lambda=3.0 / 16.0, smagorinsky=0.0, hrr_sigma=0.995,
-                refine=None, block_size=None, equilibrium="standard"):
+                refine=None, block_size=None, equilibrium="standard", forcing="guo"):
         if refine is None:
             return super().__new__(cls)
         if str(equilibrium).lower() != "standard":
             raise ValueError(f"equilibrium={equilibrium!r} is not supported on a refined grid "
                              "(refine=...); use equilibrium='standard' or a regular grid")
+        if str(forcing).lower() != "guo":
+            raise ValueError(f"forcing={forcing!r} is not supported on a refined grid "
+                             "(refine=...) yet; use forcing='guo' or a regular grid")
         # a refined grid: the same inputs, handled by RefinedSolver (not a subclass)
         from .refined import RefinedSolver  # noqa: PLC0415  (that module imports this one)
         return RefinedSolver(shape, lattice=lattice, tau=tau, device=device, precision=precision,
@@ -556,7 +572,7 @@ class Solver:
                  device: str = "auto", precision: str = "double", collision: str = "bgk",
                  trt_lambda: float = 3.0 / 16.0, smagorinsky: float = 0.0,
                  hrr_sigma: float = 0.995, refine=None, block_size: int | None = None,
-                 equilibrium: str = "standard"):
+                 equilibrium: str = "standard", forcing: str = "guo"):
         if block_size is not None:
             raise TypeError("block_size belongs to a refined grid: give refine= too")
         shape = tuple(int(s) for s in shape)
@@ -573,7 +589,7 @@ class Solver:
         nz = shape[2] if len(shape) == 3 else 1
         self._c = _core.Solver(lattice, (shape[0], shape[1], nz), float(tau), device, precision,
                                collision, float(trt_lambda), float(smagorinsky),
-                               float(hrr_sigma), str(equilibrium))
+                               float(hrr_sigma), str(equilibrium), str(forcing))
         if smagorinsky:
             _experimental("The Smagorinsky LES model (smagorinsky > 0)")
         if self._c.equilibrium != "standard":
@@ -615,6 +631,7 @@ class Solver:
                            doc="Smagorinsky constant Cs (0 = no LES).")
     hrr_sigma = property(lambda self: self._c.hrr_sigma, doc="HRR blending parameter sigma.")
     equilibrium = property(lambda self: self._c.equilibrium, doc="'standard' or 'corrected' (D3Q19).")
+    forcing = property(lambda self: self._c.forcing, doc="'guo' or 'first_order'.")
     viscosity = property(lambda self: self._c.viscosity,
                          doc="Kinematic viscosity (lattice units), without the LES eddy viscosity.")
     num_cells = property(lambda self: self._c.num_cells)
