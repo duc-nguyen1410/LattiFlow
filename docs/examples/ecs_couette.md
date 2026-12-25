@@ -233,30 +233,35 @@ the gap.
 | Database (spectral) | 0.385806 | 0.078037 | 3.04367 | 3.04367 | |
 | D3Q27 HRR, 24 cells | 0.392943 (+1.8 %) | 0.074943 (−4.0 %) | 3.40284 (+11.8 %) | 3.06021 (+0.5 %) | 0.057 |
 | D3Q27 HRR, 32 cells | 0.387219 (+0.4 %) | 0.077011 (−1.3 %) | 3.21415 (+5.6 %) | 3.02054 (−0.8 %) | 0.025 |
+| D3Q27 HRR, 48 cells | 0.385743 (−0.02 %) | 0.077784 (−0.3 %) | 3.09788 (+1.8 %) | 3.02481 (−0.6 %) | 0.0095 |
 | D3Q19 MRT, 24 cells | 0.457615 (+18.6 %) | 0.062568 (−19.8 %) | 4.60188 (+51 %) | 4.30940 (+42 %) | 0.286 |
 
-Unstable eigenvalues at 32 cells against the reference (Gibson, Halcrow &
-Cvitanović 2008, Table 1):
+Unstable eigenvalues against the reference (Gibson, Halcrow & Cvitanović 2008,
+table 2):
 
-| Class | Reference | D3Q27 HRR, 32 cells |
-|---|---|---|
-| A, A, S | $+0.0555837$ | $+0.063131$ |
-| S, S, S | $+0.0325292 \pm 0.107043i$ | $+0.038758 \pm 0.125508i$ |
-| S, A, A | $+0.0160591 \pm 0.039238i$ | $+0.009187 \pm 0.049096i$ |
-| S, A, A | $+0.0152926 \pm 0.284177i$ | $+0.008524 \pm 0.355267i$ |
-| A, S, A | $+0.0106036$ | $+0.009560$ |
-| Unstable directions | 8 | 8 |
+| Class | Reference | D3Q27 HRR, 32 cells | 48 cells |
+|---|---|---|---|
+| A, A, S | $+0.0555837$ | $+0.063131$ | $+0.059094$ |
+| S, S, S | $+0.0325292 \pm 0.107043i$ | $+0.038758 \pm 0.125508i$ | $+0.035302 \pm 0.114822i$ |
+| S, A, A | $+0.0160591 \pm 0.039238i$ | $+0.009187 \pm 0.049096i$ | $+0.013925 \pm 0.042836i$ |
+| S, A, A | $+0.0152926 \pm 0.284177i$ | $+0.008524 \pm 0.355267i$ | $+0.015456 \pm 0.348824i$ |
+| A, S, A | $+0.0106036$ | $+0.009560$ | $+0.010295$ |
+| Unstable directions | 8 | 8 | 8 |
 
-- The number of unstable directions and their classes agree. The values
-  differ by 10 to 50 %: EQ2 has thinner layers at the walls than EQ1, and the
-  wall shear rate $I$ is still 5.6 % high at 32 cells.
-- Two of the pairs have growth rates below 0.01, so the count of 8 could
-  change with the grid; it was not checked at 24 cells.
-- The pair with the frequency 0.355 is from a run with `--time 7`. A flow map
-  over $T$ gives a frequency only up to a multiple of $2\pi/T$. With the
-  default, 10 $h/U$ and the window of the average, frequencies above 0.287
-  come out folded: this pair as 0.221. The other eigenvalues in the table are
-  the same with both.
+- The number of unstable directions and their classes agree on both grids. The
+  values differ by 10 to 45 % on 32 cells and by 1 to 13 % on 48, except the
+  frequency of the fourth line: EQ2 has thinner layers at the walls than EQ1,
+  and the wall shear rate $I$ is still 5.6 % high at 32 cells.
+- The frequency of the fourth line does not go towards the printed 0.284: the
+  two grids extrapolate to 0.344. A flow map over $T$ gives a frequency only up
+  to its sign and a multiple of $2\pi/T$. With $T = 10$, a frequency of 0.344
+  comes out as $2\pi/10 - 0.344 = 0.284$, so the printed value is probably
+  folded. The paper does not give the $T$ of its flow map.
+- The same happens here: with the default, 10 $h/U$ and the window of the
+  average, frequencies above 0.287 are folded, and this pair comes out as 0.221
+  and 0.227. Its value on 32 cells is from a run with `--time 7`. On 48 cells it
+  was unfolded with the formula of the averaged flow map, which gives the same
+  as `--time 7` on 32 cells. The other eigenvalues do not depend on `--time`.
 
 ## Bifurcation diagram, EQ1 to EQ11
 
@@ -317,50 +322,60 @@ its $D$ at Re = 402 is 1.77, and here it is 1.81.
 For each solution Arnoldi gave the leading eigenvalues in every symmetry class. The table counts
 the unstable ones and compares the counts with table 1 of Gibson, Halcrow & Cvitanović (2009),
 read from the arXiv version. A complex pair counts as two, and the two zero eigenvalues of the
-translations are left out. "Symmetric" counts only the disturbances that have all symmetries of
-the solution.
+translations are left out. Each entry gives all unstable eigenvalues / those with all symmetries
+of the solution, and in brackets how many more are marginal.
 
-| Solution | Re | Unstable, 32 cells | 48 cells | Published | Symmetric, 32 cells | 48 cells | Published |
-|---|---|---|---|---|---|---|---|
-| EQ1 | 400 | 1 | – | 1 | 1 | – | 1 |
-| EQ2 | 400 | 8 | – | 8 | 2 | – | 2 |
-| EQ3 | 400 | 4 | 4 | 4 | 2 | 2 | 2 |
-| EQ4 | 400 | 6 | 6 | 6 | 3 | 3 | 3 |
-| EQ5 | 400 | – | 11 | 11 | – | 4 | 4 |
-| EQ6 | 352 | – | 21 | 19 | – | 7 | 6 |
-| EQ7 | 400 | 3 | – | 3 | 1 | – | 1 |
-| EQ8 | 400 | 15 | 13 (+4 marginal) | 15 | 2 | 2 | 2 |
-| EQ9 | 400 | 5 | 5 | 5 | 3 | 3 | 3 |
-| EQ10 | 400 | 8 | 10 | 10 | 6 | 7 | 7 |
-| EQ11 | 400 | 11 | 8 (+7 marginal) | 13 | 7 | 4 (+6 marginal) | 10 |
+| Solution | Re | 32 cells | 48 cells | 64 cells | Published |
+|---|---|---|---|---|---|
+| EQ1 | 400 | 1 / 1 | – | – | 1 / 1 |
+| EQ2 | 400 | 8 / 2 | 8 / 2 | – | 8 / 2 |
+| EQ3 | 400 | 4 / 2 | 4 / 2 | – | 4 / 2 |
+| EQ4 | 400 | 6 / 3 | 6 / 3 | – | 6 / 3 |
+| EQ5 | 400 | – | 11 / 4 | – | 11 / 4 |
+| EQ6 | 350.8 | – | 18 / 5 | – | – |
+| EQ6 | 352 | – | 21 / 7 | – | 19 / 6 |
+| EQ6 | 354.3 | – | 27 / 7 | – | – |
+| EQ7 | 400 | 3 / 1 | 3 / 1 | – | 3 / 1 |
+| EQ8 | 400 | 15 / 2 | 13 / 2 (+4 / 0) | 13 / 2 (+2 / 0) | 15 / 2 |
+| EQ8 | 270 | 16 / 0 | 14 / 0 (+7 / 2) | – | – |
+| EQ9 | 400 | 5 / 3 | 5 / 3 | – | 5 / 3 |
+| EQ10 | 400 | 8 / 6 | 10 / 7 | – | 10 / 7 |
+| EQ11 | 400 | 11 / 7 | 8 / 4 (+7 / 6) | 13 / 8 | 13 / 10 |
 
-- *Marginal* is an eigenvalue on 48 cells that is closer to zero than the error of its growth rate,
-  estimated from the difference of the two grids at second order. It is neither stable nor
-  unstable here.
+- *Marginal* is an eigenvalue that is closer to zero than the error of its growth rate, estimated
+  from the next coarser grid at second order. It is neither stable nor unstable here.
 - The counts are the published ones for EQ1 to EQ5, EQ7, EQ9 and EQ10, each on the finest grid
-  used for it.
-- *EQ8* has 13 unstable eigenvalues and two marginal pairs, $-0.0011 \pm 0.005i$ (error 0.002) and
-  $-0.0027 \pm 0.101i$ (error 0.005), so between 13 and 17. The published 15 lies in this range.
-  The solution is the one at Re = 400 behind the two turns of the branch, which is nearest to the
-  published row: the norm is 0.176 there and 0.184 here. The field in the database is another
-  point of the branch, at Re = 270.
-- *EQ6* has 21 instead of 19. Its turning point is at Re = 350 instead of 326, so it is taken here
-  at Re = 352, where its dissipation is that of the published solution at Re = 330 (see above).
-  Two of the 21 are a weak pair with all symmetries, $+0.0067 \pm 0.190i$. The paper reports such
-  a pair at Re = 335, nearly marginal but still stable, and suspects a Hopf bifurcation just
-  beyond. Without the pair the count is 19 here too, but 5 of them are symmetric and 6 in the
-  paper. EQ5 and EQ6 meet at one turning point, where one real eigenvalue changes sign. Complex
-  ones change sign in pairs. From the 4 of EQ5 this leads to 5 or 7, not to 6. The cause of this
+  used for it. *EQ10* needs 48 cells: on 32 its dissipation is 12 % lower, and two of the ten
+  unstable directions are missing.
+- *EQ8* has two marginal pairs on 48 cells. On 64 cells one of them is stable,
+  $-0.0017 \pm 0.005i$ (error 0.0008). The growth rate of the other one, with the frequency 0.10,
+  rises with the grid, from $-0.0086$ to $-0.0027$ and $-0.0008$, at second order towards
+  $+0.002$. With this pair the count is the published 15. The 15 on 32 cells is not the same: there
+  the first pair is unstable.
+- Table 1 prints no Reynolds number for EQ8, so by its caption it is 400. This fits: at Re = 400,
+  behind the two turns of the branch, the norm here is 0.199, 0.184 and 0.180 on the three grids,
+  at second order towards 0.174, and the printed one is 0.176. The field in the database is another
+  point of the branch, at Re = 270, with other counts.
+- *EQ6* was counted at three points, because the count changes fast along its branch: 18, 21 and
+  27 at $D$ = 2.69, 2.83 and 3.07. The published 19 is at $D$ = 2.82 and Re = 330. The turning
+  point is at Re = 350 here instead of 326, so equal dissipation is compared, not equal Re.
+  EQ6 was computed on 48 cells only, so these counts have no error; three of the pairs at $D$ = 3.07
+  have growth rates below 0.004.
+  Between the first two points a pair with all symmetries becomes unstable, from
+  $-0.0019 \pm 0.194i$ to $+0.0067 \pm 0.190i$. The paper reports such a pair at Re = 335, still
+  stable but nearly marginal, and suspects a Hopf bifurcation just beyond.
+- In the symmetric subspace EQ6 has 5 before this change and 7 after it, and 6 in the paper. EQ5
+  and EQ6 meet at one turning point, where one real eigenvalue changes sign. Complex ones change
+  sign in pairs. So the 4 of EQ5 become 5 or 7, and 6 needs a second real one. The cause of this
   difference is open.
-- *EQ10* needs 48 cells. On 32 cells its dissipation is 12 % lower, and two of the ten unstable
-  directions are missing.
-- *EQ11*, on the same branch, still changes between the grids: its dissipation is 6 % below the
-  published one on 32 cells and 3 % on 48. Seven of its eigenvalues are marginal, so the counts
-  lie between 8 and 15 and, in the symmetric subspace, between 4 and 10. The published 13 and 10
-  are inside. Without the full symmetry there are 4 or 5 here and 3 in the paper.
+- *EQ11* has the published total of 13 on 64 cells, but 8 of them are symmetric instead of 10. A
+  further symmetric pair lies almost at zero, $-0.0009 \pm 0.090i$. With it the counts would be 15
+  and 10. The cause of this difference is open too. The dissipation is 6 %, 3 % and 1.4 % below
+  the published one on the three grids.
 - As for EQ2, frequencies above 0.287 come out folded. This changes the frequency given here and,
-  slightly, the growth rate, not the solution. EQ2 is counted in the run with `--time 7`.
-- The smallest unstable and the largest stable growth rate of each solution are in
+  slightly, the growth rate, not the solution. EQ2 is counted on 32 cells in the run with
+  `--time 7`.
+- The dissipation and the smallest unstable and largest stable growth rate of each solution are in
   [`docs/ecs/couette_unstable.csv`](../ecs/couette_unstable.csv).
 
 ## Run time
@@ -377,7 +392,7 @@ the solution.
 ## Limits
 
 - The fields above are for EQ1 and EQ2. The unstable eigenvalues were counted on 32 cells only
-  for EQ1, EQ2 and EQ7, and on 48 cells only for EQ5 and EQ6, so without an error.
+  for EQ1 and on 48 cells only for EQ5 and EQ6, so without an error.
 - In the bifurcation diagram the branches EQ5/EQ6 and EQ10/EQ11 are not converged with the grid.
 - EQ2 was not computed on the corrected D3Q19, and there are no eigenvalues on the
   corrected D3Q19 at 32 cells.

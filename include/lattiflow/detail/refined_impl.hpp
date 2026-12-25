@@ -3216,13 +3216,14 @@ class RefinedKokkosSolver final : public RefinedSolver {
   Kept kept_;
   // The interior cell ids of the blocks that rebuild() met; none where all are fluid.
   std::map<BlockKey, std::vector<CellId>> block_ids_;
-  // follow(): the rule (every = 0: none), the blocks that stay, which axes the flow crosses from
-  // one end to the other, and the memory of find_boxes().
+  // follow(): the rule (every = 0: none), the blocks that stay, the regions that are not split,
+  // which axes the flow crosses from one end to the other, and the memory of find_boxes().
   using BoxView = Kokkos::View<float***, Kokkos::LayoutLeft, DeviceT>;
   struct Follow {
     FollowRule rule;
     std::vector<BlockKey> base;
-    std::array<bool, 2> wraps{false, false};
+    std::set<BlockKey> whole;
+    std::array<bool, 3> wraps{false, false, false};
     BoxView box;
     typename BoxView::host_mirror_type host;
     FollowReport report;
