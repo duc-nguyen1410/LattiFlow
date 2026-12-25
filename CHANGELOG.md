@@ -278,7 +278,8 @@ All notable changes to LattiFlow are listed here. The format follows
   drag of a body falls. The page is made from plain files in [docs/home](docs/home/README.md).
 - Pictures on pages of the user guide and of the methods that had little but text: the parts of a
   script and the page of the user guide for each (user guide, quick start), the interface between
-  two fluids as the phase field holds it (two-phase flow), what `Simulation`
+  two fluids as the phase field holds it (two-phase flow), the two buffers of a time step and the
+  order of their bytes (GPUs and CPUs), what `Simulation`
   chooses from your inputs (physical units), what is due at which time step of a run (running a
   simulation), the blocks of a refined grid drawn from `sim.blocks` and what adaptive refinement
   does during a run (grid refinement), the three ways to put a body on the grid (bodies), the limits

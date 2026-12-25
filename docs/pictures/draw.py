@@ -1135,6 +1135,82 @@ def phase_interface():
     say(xt + size(t)[0] + 0.12, 0.62, "are numerical choices; the other inputs are physics.", GREY, 10.5)
 
 
+@picture(6.30)
+def gpu_buffers():
+    """One time step in memory: read one buffer, write the other, swap; the order of the bytes (GPU guide)."""
+    band(0.15, 6.15, "One time step in memory: read one buffer, write the other, swap")
+    d, y0, xl, xr = 0.50, 2.80, 0.60, 8.90              # one cell; lower edge and left edges of the two patches
+    near = [(a, b) for a in (-1, 0, 1) for b in (-1, 0, 1) if (a, b) != (0, 0)]
+    yc = y0 + 2.5 * d
+    for x0, colour, name, when in ((xl, BLUE, "f_", "the populations at time t"),
+                                   (xr, AMBER, "f_next_", "at time t + 1")):
+        xc = x0 + 2.5 * d
+        ax.add_patch(Rectangle((x0, y0), 5 * d, 5 * d, fc="white", ec="none", zorder=2))
+        for a, b in (near if colour == BLUE else [(0, 0)]):
+            ax.add_patch(Rectangle((xc + (a - 0.5) * d, yc + (b - 0.5) * d), d, d, fc=tint(colour, 0.22), ec="none",
+                                   zorder=2.5))
+        for k in range(6):
+            ax.plot([x0 + k * d] * 2, [y0, y0 + 5 * d], color=tint(GREY, 0.5), lw=0.7, zorder=3)
+            ax.plot([x0, x0 + 5 * d], [y0 + k * d] * 2, color=tint(GREY, 0.5), lw=0.7, zorder=3)
+        ax.add_patch(Rectangle((xc - d / 2, yc - d / 2), d, d, fc="none", ec=INK, lw=1.8, zorder=6))
+        for a, b in near:
+            if colour == BLUE:                           # pull: what moves towards the cell
+                arrow((xc + a * d, yc + b * d), (xc + 0.40 * a * d, yc + 0.40 * b * d), colour, lw=1.6)
+            else:                                        # the cell's own populations after the collision
+                arrow((xc, yc), (xc + 0.42 * a * d, yc + 0.42 * b * d), colour, lw=1.4, mutation_scale=7)
+        ax.plot(xc, yc, "o", color=colour, ms=5, zorder=8)
+        t = say(x0, y0 + 5 * d + 0.26, name, colour, 12, **MONO)
+        say(x0 + size(t)[0] + 0.12, y0 + 5 * d + 0.26, when, GREY, 10.5)
+    say(xl + 2.5 * d, y0 - 0.26, "read: one population from each neighbour", fs=10.5, ha="center")
+    say(xr + 2.5 * d, y0 - 0.26, "write: the 9 populations of the cell", fs=10.5, ha="center")
+
+    bx, bw = 3.85, 4.30                                  # the kernel
+    ax.add_patch(FancyBboxPatch((bx, y0), bw, 5 * d, fc="white", ec=SLATE, lw=1.5, zorder=5,
+                                boxstyle="round,pad=0,rounding_size=0.08"))
+    t = say(bx + 0.22, y0 + 2.22, "stream_collide", SLATE, 12, zorder=6, **MONO)
+    say(bx + 0.22 + size(t)[0] + 0.12, y0 + 2.22, "one kernel for the whole step", GREY, 10.5, zorder=6)
+    for k, text in enumerate(("streaming: pull from the neighbours", "boundary links: walls, open boundaries",
+                              "moments: density and velocity", "collision, with the force",
+                              "the scalars of the cell")):
+        say(bx + 0.30, y0 + 1.84 - 0.32 * k, str(k + 1), SLATE, 11, weight="bold", zorder=6)
+        say(bx + 0.56, y0 + 1.84 - 0.32 * k, text, fs=11, zorder=6)
+    say(bx + 0.22, y0 + 0.24, "each population is read once and written once", GREY, 10, zorder=6)
+    arrow((xl + 5 * d + 0.07, yc), (bx - 0.05, yc), BLUE, lw=2.0)
+    arrow((bx + bw + 0.05, yc), (xr - 0.07, yc), AMBER, lw=2.0)
+
+    ys = 2.04                                            # the swap
+    arrow((xl + 2.5 * d, ys), (xr + 2.5 * d, ys), GREY, lw=1.2, style="<|-|>")
+    a = say(0, ys, "swap_buffers()", SLATE, 10.5, zorder=9, **MONO)
+    b = say(0, ys, "the buffer just written is read in the next step; no data moves", fs=10.5, zorder=9)
+    wa, wb = size(a)[0], size(b)[0]
+    x = W / 2 - (wa + 0.12 + wb) / 2
+    a.set_x(x)
+    b.set_x(x + wa + 0.12)
+    ax.add_patch(Rectangle((x - 0.12, ys - 0.14), wa + wb + 0.36, 0.28, fc=PANEL, ec="none", zorder=8))
+
+    say(xl, 1.60, "The order of the bytes in a buffer", fs=11.5, weight="bold")
+    say(W - xl, 1.60, "memory: 2 buffers × Q populations × 8 or 4 bytes for each cell", GREY, 10.5, ha="right")
+    e, shade = 0.19, lambda i: tint(BLUE, 0.30 + 0.70 * i / 8)       # one square; light f_0 to dark f_8
+    rows = ((1.14, "GPU", "LayoutLeft", [([shade(i)] * 7, f"$f_{i}$ of every cell") for i in (0, 1, 8)],
+             "one array per population, the cells in a row"),
+            (0.58, "CPU", "LayoutRight", [([shade(i) for i in range(9)], text)
+                                          for text in ("cell 0: $f_0$ to $f_8$", "cell 1", "last cell")],
+             "the populations of a cell side by side"))
+    for y, name, layout, groups, note in rows:
+        say(xl, y + 0.03, name, fs=11, weight="bold")
+        say(xl, y - 0.20, layout, GREY, 9)
+        x = xl + 0.95
+        for k, (colours, label) in enumerate(groups):
+            if k == 2:
+                say(x, y, "…", GREY, 12)
+                x += 0.38
+            for i, c in enumerate(colours):
+                ax.add_patch(Rectangle((x + i * e, y - 0.085), e - 0.02, 0.17, fc=c, ec="none", zorder=4))
+            say(x + len(colours) * e / 2, y - 0.22, label, GREY, 9.5, ha="center")
+            x += len(colours) * e + 0.20
+        say(7.75, y, note, fs=10.5)
+
+
 def swirl(x, y, r, colour=RED):
     """A vortex."""
     t = np.linspace(1.2, 3.3 * np.pi, 90)

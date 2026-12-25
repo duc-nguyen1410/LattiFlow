@@ -24,6 +24,15 @@ and runs the time loop; all physics is in the step files it includes.
 Memory: `2 × cells × Q × sizeof(Real) + cells` bytes for the flow, plus
 `2 × cells × Q_s × sizeof(Real)` per scalar.
 
+```{image} ../pictures/gpu_buffers.png
+:alt: A cell reads one population from each neighbour in the buffer f_, the kernel stream_collide does the five parts of the step, and the cell writes its nine populations into the buffer f_next_; then the buffers swap. Below, the order of the bytes: one array per population on a GPU, the populations of a cell side by side on a CPU
+:width: 100%
+:target: ../_images/gpu_buffers.png
+```
+
+*The two buffers `f_` and `f_next_` in one step, and the order of their bytes on a GPU and on a CPU. Click
+the picture to enlarge it.*
+
 ## The time loop
 
 ```cpp
