@@ -159,31 +159,33 @@ def test_moving_walls_drag_two_layers(device):
 @pytest.mark.parametrize("level, inside, collision", [(1, 1.0, "bgk"), (1, 0.0, "mrt"), (2, 0.0, "trt")])
 def test_drop_and_bubble_at_rest(level, inside, collision, device):
     """The jump of the pressure, the shape and the spurious currents are those of the finest level
-    everywhere, at 20 times: the jump of the bubble swings for a long time (sound)."""
+    everywhere, at 20 times: the jump of the bubble swings for a long time (sound). At the end the jump
+    is that of the regular solver on the fine cells, about 0.93 sigma / R with W = 4."""
     shape, radius, sigma, up = (80, 80), 16.0, 1e-3, 2**level
     lo, hi = 40 - 32 / up, 40 + 32 / up
     refine = [((lo, lo), (hi, hi), level)]
     fluids = (1.0, 100.0, 0.1, 0.05, sigma, 0.02)
     start = drop((40.0, 40.0), radius / up, level, inside)
-    whole, refined = both(shape, level, refine, fluids, start,  # with the jump of a sharp interface
-                          lambda x, y: sigma / radius * np.abs(start(x, y) - (1 - inside)), whole=True,
-                          device=device, collision=collision)
+    case = (shape, level, refine, fluids, start,  # with the jump of a sharp interface
+            lambda x, y: sigma / radius * np.abs(start(x, y) - (1 - inside)))
+    whole, refined = both(*case, whole=True, device=device, collision=collision)
+    regular = both(*case, device=device, collision=collision)[0]
     x, y = centres(shape, level)
     r = np.hypot(x - 40, y - 40) * up
-    jump, speed = [[], []], []
-    for k, s in enumerate((whole, refined)):
+    jump, speed = [[], [], []], []
+    for k, s in enumerate((whole, refined, regular)):
         for _ in range(20):
-            s.run(100 // up)
+            s.run(100 if s is regular else 100 // up)
             p = s.pressure() * radius / sigma
             jump[k].append(p[r < radius - 8].mean() - p[(r > radius + 8) & (r < 2 * radius)].mean())
         speed.append(np.hypot(*s.velocity()).max())
     phi = np.abs(whole.phase() - refined.phase()).max()
-    error = np.abs(np.subtract(*jump)).max()
+    error = np.abs(np.subtract(*jump[:2])).max()
     print(level, inside, collision, "jump", jump[0][-1], "from", min(jump[0]), "to", max(jump[0]), "error", error,
-          "speed", speed, "phi", phi)
+          "speed", speed, "phi", phi, "regular solver", jump[2][-4:])
     assert set(np.unique(refined.level_map())) == set(range(level + 1))
     assert error < 0.02 and speed[1] < 1.2 * speed[0] and phi < 5e-3
-    assert inside == 0.0 or jump[1][-1] == pytest.approx(1, abs=0.03)  # Laplace
+    assert jump[1][-1] == pytest.approx(jump[2][-1], abs=0.03)
 
 
 @pytest.mark.parametrize("device", DEVICES)
