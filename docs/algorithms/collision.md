@@ -43,6 +43,7 @@ $\sum_i \mathbf{c}_i f_i^* = \sum_i \mathbf{c}_i f_i + \mathbf{F}$.
 | 0.51–0.55 | 0.003–0.017 | high Re on a coarse grid; BGK may become unstable |
 | 0.6–0.8 | 0.033–0.1 | accurate walls and forces (recommended) |
 | 1 | 1/6 | the equilibrium is reached in one step; walls shift slightly with BGK |
+| above 1 | above 1/6 | few time steps; take TRT, and `forcing="first_order"` for a steady or slow flow under a force that differs from place to place ([methods §5.1](../methods.md#51-steady-flow-and-the-time-step-forcingfirst_order)) |
 
 ## TRT, MRT and LES: `CollisionModel<Real>` (both solvers)
 
@@ -50,7 +51,9 @@ Chosen with `Config::collision` (`BGK`, `TRT`, `MRT`), `Config::trt_lambda`
 (Λ, default 3/16) and `Config::smagorinsky` ($C_s$, default 0 = off). With the
 defaults the kernel never touches `CollisionModel`: `flow_cell()` gets the
 empty tag `BgkOnly` and runs `collide()` above, so results are bit-identical
-to the plain BGK solver. Physics and references: [methods §4.1](../methods.md#41-trt-mrt-hrr-and-the-smagorinsky-les-model).
+to the plain BGK solver. (`Config::forcing = FirstOrder` goes through
+`CollisionModel` with BGK too: its member `second` is the factor of the
+second-order part of $F_i$.) Physics and references: [methods §4.1](../methods.md#41-trt-mrt-hrr-and-the-smagorinsky-les-model).
 User guide with worked examples and measurements: [collision-guide.md](../collision-guide.md).
 
 | Step | Formula | Function |
