@@ -1,7 +1,8 @@
 """Unbounded salt fingers at the diffusivity ratio of heat and salt in water, tau = 0.01.
 
     python examples/salt_fingers_unbounded.py [--device gpu|cpu] [--cells 128] [--time 0.15]
-                                              [--scheme weno5|fv|lattice] [--start PATH] [--gif PATH]
+                                              [--scheme weno5|fv|lattice] [--forcing first_order|guo]
+                                              [--start PATH] [--gif PATH]
 
 Temperature and salinity both rise linearly with height, and only the
 perturbations T' and S' about these gradients are computed, in a box of
@@ -20,7 +21,8 @@ Gamma_T H and S' in Gamma_S H the equations are
     dS'/dt + u.grad S' = tau lap S' - v
 
 The salt diffuses 700 times more slowly than momentum, so it is carried by
-the finite-volume scheme weno5.
+the finite-volume scheme weno5. The force term first_order suits a flow that
+changes slowly over many large time steps, as here.
 
 The run starts from a solution of DECS (a Newton-Krylov solver on Dedalus,
 https://github.com/duc-nguyen1410/decs, examples/Lx0.8_RPO2), stored in
@@ -51,6 +53,7 @@ p.add_argument("--device", default="auto")
 p.add_argument("--cells", type=int, default=128, help="cells across the box, a multiple of 8")
 p.add_argument("--time", type=float, default=0.15, help="length of the run in H^2 / kappa_T")
 p.add_argument("--scheme", choices=("weno5", "fv", "lattice"), default="weno5", help="how the salt is carried")
+p.add_argument("--forcing", choices=("first_order", "guo"), default="first_order", help="force term of the flow")
 p.add_argument("--start", default=START, help="file with u, v, T, S on a periodic grid")
 p.add_argument("--csv", metavar="PATH", help="also save t, Nu, Sh")
 p.add_argument("--gif", metavar="PATH", help="also save an animation of S'")
@@ -66,7 +69,7 @@ speed = 16.0
 dt = 0.5 / (Pr * cells**2)
 sim = lf.Simulation((width, 1.0), ref_length=1.0, cells=ny, ref_velocity=speed,
                     lattice_velocity=speed * dt * cells, viscosity=Pr, density=1.0,
-                    periodic=(True, True), collision="trt", device=args.device)
+                    periodic=(True, True), collision="trt", forcing=args.forcing, device=args.device)
 sim.add_scalar(1.0, buoyancy=(0.0, Pr * Ra), background_gradient=(0.0, 1.0), name="T")
 sim.add_scalar(tau, buoyancy=(0.0, -Pr * Ra / R), background_gradient=(0.0, 1.0), name="S",
                scheme=args.scheme)

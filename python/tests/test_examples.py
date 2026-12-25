@@ -93,17 +93,17 @@ def test_salt_fingers_unbounded(tmp_path):
     period, _, _, nusselt, _, sherwood, _ = numbers(
         rf"period {NUM} \(DECS {NUM}\), distance to the start {NUM}; mean Nu = {NUM} \(DECS {NUM}\), "
         rf"mean Sh = {NUM} \(DECS {NUM}\)", out)
-    assert abs(period - 0.0738) < 0.002                    # measured 0.07358
-    assert abs(nusselt - 1.2864) < 0.04                    # measured 1.2717
-    assert abs(sherwood - 2304) < 200                      # measured 2226
+    assert abs(period - 0.0738) < 0.002                    # measured 0.07318
+    assert abs(nusselt - 1.2864) < 0.04                    # measured 1.2796
+    assert abs(sherwood - 2304) < 200                      # measured 2272
     picture(tmp_path / "salt_fingers_unbounded.png")
 
 
 def test_salt_fingers_unbounded_fv(tmp_path):
     out = run(tmp_path, "salt_fingers_unbounded.py", "--scheme", "fv", "--cells", "32", "--time", "0.09", timeout=400)
     period, sherwood = numbers(rf"period {NUM} \(DECS.*mean Sh = {NUM} \(DECS", out)
-    assert abs(period - 0.0738) < 0.006                    # measured 0.07735
-    assert 1700 < sherwood < 2304                          # measured 1951: the limiter blurs the salt on so few cells
+    assert abs(period - 0.0738) < 0.006                    # measured 0.07713
+    assert 1700 < sherwood < 2304                          # measured 1986: the limiter blurs the salt on so few cells
 
 
 def test_magnetoconvection(tmp_path):

@@ -442,16 +442,16 @@ In two flows with salt that diffuses 100 times more slowly than heat:
 
 | | Reference | `"weno5"` | `"fv"` | `"lattice"` |
 | --- | --- | --- | --- | --- |
-| [Unbounded salt fingers](examples/salt_fingers_unbounded.md), Sherwood number after 40 periods, 64 cells across the box | 2304 (spectral code) | 1819 | 1432 | 2677 |
-| the same with a time step 3 times smaller | | 2147 | 1623 | 3257 |
-| the same, 128 cells and the first time step | | 2164 | 2072 | 2424 |
-| the same, 128 cells and the smaller time step | | 2261 | 2161 | not run |
+| [Unbounded salt fingers](examples/salt_fingers_unbounded.md), Sherwood number after 40 periods, 64 cells across the box | 2304 (spectral code) | 2172 | 1639 | 3297 |
+| the same with a time step 3 times smaller | | 2190 | 1649 | 3337 |
+| the same, 128 cells and the first time step | | 2268 | 2168 | 2548 |
+| the same, 128 cells and the smaller time step | | 2273 | 2172 | not run |
 | [Double-diffusive wake](examples/double_diffusive_wake.md), 64 cells across the cylinder: drag coefficient | none | 1.074 | 1.071 | |
 | the same: rms lift coefficient | none | 0.172 | 0.169 | |
 | the same: largest $\lvert S' \rvert$ after 16 $D/U$ | none | 0.21 | 0.19 | 14 |
 
-At the first time step most of the difference that `"weno5"` leaves comes from the force term of the flow, not from the
-salt ([methods §5.1](methods.md#51-steady-flow-and-the-time-step-forcingfirst_order)).
+The salt fingers run with `forcing="first_order"`; with the usual force term of the flow the salt flux depends more on the
+time step ([methods §5.1](methods.md#51-steady-flow-and-the-time-step-forcingfirst_order)).
 `"fv"` stays further away from the spectral code on both grids, because it flattens the thin maxima and minima of
 the salinity. The forces on the cylinder hardly feel the scheme; the fluctuations of the salinity are 0.6 % weaker
 with `"fv"` in the near wake and 4 to 6 % weaker 14 to 30 diameters behind the cylinder. The lattice scalar cannot
