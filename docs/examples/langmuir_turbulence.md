@@ -170,6 +170,22 @@ The differences are r.m.s. values against Oceananigans, relative to the range of
 Where the `lattice` scalar is stable, its diffusivity is 50 to 200 times larger and smooths the
 stratification under the mixed layer away.
 
+**An eddy diffusivity** (`--turbulent-prandtl`, [scalar guide §2.9](../scalar-porous-guide.md#29-eddy-diffusivity-scalars-with-the-smagorinsky-model))
+does not change that choice. On 64 × 64 × 32 cells, with $10^{-4}$ m²/s and a turbulent Prandtl number of 1, 0.5 or 0.33, the
+`lattice` scalar still becomes unstable after 970 to 1010 s, in the lowest layer of cells. The water is almost at rest there:
+$\nu_t/Pr_t$ is at most $4 \times 10^{-4}$ m²/s, and this scalar needs $10^{-2}$ m²/s.
+
+The `weno5` scalar does not need it, and $Pr_t = 1$ changes little. The mean of $\nu_t$ is $2 \times 10^{-4}$ m²/s in the upper 4 m of
+the water and $7 \times 10^{-5}$ m²/s in the mixed layer below, about as large as the diffusivity itself:
+
+| Runs with `weno5` | Difference of $b$, without | with $Pr_t = 1$ | Difference of $\langle w'w' \rangle$, without | with $Pr_t = 1$ |
+|---|---|---|---|---|
+| 64 cells, waves | 0.6 % | 0.7 % | 7.4 and 7.7 % (two random starts) | 7.2 % |
+| 128 cells, waves | 0.5 % | 0.5 % | 4.0 to 7.4 % (the five runs above) | 2.4 % |
+| 128 cells, no waves | 0.4 to 0.5 % | 0.4 % | 6 to 16 % (the five runs above) | 6.4 % |
+
+Each number with $Pr_t = 1$ is from one run, which is too little to call it an improvement.
+
 ## Run it
 
 From the repository root, after the
@@ -202,6 +218,7 @@ A first look on a coarser grid is `--cells 64`.
 | `--diffusivity` | the viscosity | diffusivity of the buoyancy, m²/s |
 | `--speed` | `0.08` | lattice velocity of 0.2 m/s; sets the time step |
 | `--smagorinsky` | `0.1` | constant of the eddy viscosity |
+| `--turbulent-prandtl` | none | turbulent Prandtl number: the buoyancy also diffuses with the eddy viscosity divided by it |
 | `--viscosity` | `1e-4` | viscosity below the eddy viscosity, m²/s |
 | `--precision` | `double` | `double` or `single`; a build from source has `single` only with `-DLATTIFLOW_SINGLE_PRECISION=ON` |
 | `--seed` | `1` | random start |

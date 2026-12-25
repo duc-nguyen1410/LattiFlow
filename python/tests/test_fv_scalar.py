@@ -447,3 +447,32 @@ def test_diffusion_between_walls(grid, dim, device):
     order = np.log(np.array(errors[:-1]) / errors[1:]) / np.log(np.array(heights[1:]) / heights[:-1])
     print(f"errors {errors}, order {order}")
     assert order.min() > 1.9 and errors[-1] < 1e-3
+
+
+@every_device
+@every_dim
+@pytest.mark.parametrize("speed", [0.0, 0.06], ids=["rest", "stream"])
+def test_straight_line_stays_where_a_level_face_crosses_the_walls(speed, dim, device):
+    """C = (y - 9) / 14 between walls that hold 0 and 1, or exchange with their surroundings, in a stream with the
+    walls. The limits for the finer level must not cut the line beside a wall, whose value is half a cell away."""
+    shape, D, h, slope = (32, 32, 16)[:dim], 0.04, 4.0, 1 / 14
+    s = _solver("refined", shape, ((16, 0, 0)[:dim], (32, 32, 16)[:dim]), tau=0.8, device=device, precision="double")
+    walls = [s.add_boundary("wall", velocity=(speed, 0.0, 0.0)[:dim], scalar=[v, v, v, v + side * D * slope / h],
+                            scalar_bc=["value", "value", "value", "robin"], scalar_transfer=h)
+             for v, side in ((0.0, -1), (1.0, 1))]
+    y = _cells(shape)[1]
+    s.geometry = np.select([y < 9, y > 23], walls, 0).astype(np.uint8)
+    schemes = [dict(scheme="fv"), dict(scheme="fv-minmod"), dict(scheme="weno5", bounds=(0, 1)), dict(scheme="fv")]
+    s.set_uniform(1.0, (speed, 0.0, 0.0)[:dim])
+    for i, options in enumerate(schemes):
+        s.add_scalar(D, **options)
+        s.set_scalar(lambda x, y, *z: (y - 9) * slope, i)
+    s.run({2: 200, 3: 40}[dim])
+    fluid = (s.geometry == 0).repeat(2, 1)[0] if dim == 2 else (s.geometry == 0).repeat(2, 1)[0, :, 0]
+    line = ((np.arange(64) + 0.5) / 2 - 9) * slope
+    errors = []
+    for i in range(4):                     # the finer cells: the largest difference to the line
+        c = np.moveaxis(s.scalar(i, level=1), 1, -1)[np.moveaxis(s.level_map(1), 1, -1)[..., 32] == 1]
+        errors.append(np.abs(c - line)[:, fluid].max())
+    print("largest difference", errors)
+    assert max(errors) < 1e-12

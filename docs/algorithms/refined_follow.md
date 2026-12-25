@@ -16,9 +16,10 @@ For a flow of speed $U$ level $m$ is wanted where a cell of level $m-1$, of size
 $h_{m-1} = 2^{1-m}$ level-0 cells, would have
 
 $$
-\left|\frac{\partial v}{\partial x} - \frac{\partial u}{\partial y}\right| h_{m-1} \;>\; \varepsilon\, U .
+\left|\nabla \times \mathbf u\right| h_{m-1} \;>\; \varepsilon\, U
 $$
 
+(in 2D $\left|\partial v/\partial x - \partial u/\partial y\right|$).
 $\varepsilon$ is `vorticity` and $U$ is `velocity` of `follow()`. The left side
 is the measure of [Gerris](https://gerris.dalembert.upmc.fr/gfsadaptvorticity.html)
 (vorticity times cell size over the largest speed). The kernel `FindVortices`
@@ -54,24 +55,36 @@ that collision, so these moments are what a new block receives.
 | 5 | device | `FromCoarse`: a block that becomes finer |
 | 6 | device | `FillBlocks`, `FillRecords`: populations and records; a block that stays is copied, bit for bit |
 
-**Coarser.** Each moment is the mean of the four fine cells of a coarse cell.
+**Coarser.** Each moment is the mean of the fine cells of a coarse cell, four in 2D
+and eight in 3D.
 
-**Finer.** The four fine cells lie at $\pm\tfrac14$ around the centre of their
-coarse cell, so each moment $m$ is interpolated linearly,
+**Finer.** The fine cells lie at $\pm\tfrac14$ in every direction around the centre
+of their coarse cell, so each moment $m$ is interpolated linearly,
 
 $$
-m_{\text{fine}} = m + \tfrac14\left(\pm \delta_x m \pm \delta_y m\right),
+m_{\text{fine}} = m + \tfrac14\left(\pm \delta_x m \pm \delta_y m \,(\pm \delta_z m)\right),
 \qquad \delta_x m = \tfrac12\left(m_{i+1} - m_{i-1}\right),
 $$
 
-with a one-sided difference beside a wall or a coarser level. The four values
+with a one-sided difference beside a wall or a coarser level. The fine values
 have the mean $m$ again. Density and momentum are therefore the same before and
 after a change of the blocks, to round-off.
 
 **Other level, other relaxation time.** The part of the moments beyond
-equilibrium is multiplied by $\sigma = \tau_t \Delta x_t / (\tau_s \Delta x_s)$
-(`change_level()`), as in the coupling between levels; `rebuild()` then makes the
-populations.
+equilibrium is multiplied by a factor, from the level $s$ it was on to its new
+level $t$, as in the [coupling between levels](level_coupling.md)
+(`LevelChange`):
+
+$$
+\sigma^{\pm} = \frac{\tau^{\pm}_t \,\Delta x_t}{\tau^{\pm}_s \,\Delta x_s},
+$$
+
+$\sigma^+$ for the second moments (the stress) and $\sigma^-$ for the third ones.
+With BGK and HRR both are the same. TRT and MRT have a relaxation time $\tau^-$ of
+their own, and with LES $\tau^+$ has the eddy viscosity of the cell
+(`neq_scales()`). `rebuild()`, `rebuild_model()` or `rebuild_hrr()` then makes the
+populations after the collision. `test_refined_rebuild_models.py` compares every
+moment of new blocks with these formulas.
 
 **The order of the blocks** is the one that `build()` gives. A run that changed
 its blocks goes on exactly as one that was set up with these blocks and the same
@@ -97,8 +110,8 @@ three cases:
   acts at the face itself and has no such jump.
 
 What `rebuild()` cannot do yet is listed in `can_change()`; the run stops with an
-error that names it: 3D, collision models other than BGK, LES, scalars, forces,
-immersed bodies, porous zones, sponge layers, a Brinkman field, time averages.
+error that names it: scalars, forces, immersed bodies, porous zones, sponge layers,
+a Brinkman field, time averages.
 
 ## Memory
 
@@ -106,8 +119,10 @@ immersed bodies, porous zones, sponge layers, a Brinkman field, time averages.
 moments, and grows it by a quarter more than needed, so that a change of the
 blocks seldom asks for new memory. The new populations go into the array of the
 last step, which is free once the moments are read from it: there is no third
-array. If the device has not enough memory for the new blocks, the run goes on
-with the old ones.
+array. A level that outgrows its two arrays gives them back one after the other,
+each as soon as nothing reads it any more, before the larger one is made. Whether
+the memory is there is checked before that: if not, the run stops with an error
+and the solver keeps the old blocks.
 
 ## What it costs
 

@@ -154,14 +154,14 @@ its name, meaning, unit and default.
 | `set_velocity(vector)`, `set_velocity(array)` | work; the array has shape `(dim, *sim.shape)` (the cells of the coarsest level), and a fine cell takes the value of the coarse cell that holds it. `set_velocity(function)` is evaluated on every level |
 | `add_geometry(shape, scale, offset, method)` | works, every method; the body must lie inside one level (see above) |
 | `add_geometry(..., velocity=, angular_velocity=, spring=)`, `set_body_motion`, `body_position`, `body_history` | work; the level around the body must cover its whole path, otherwise the run stops and names the place. One row of `body_history` per time step of the coarsest level |
-| `add_scalar(diffusivity, initial, expansion, reference, buoyancy)` | works, also with the finite-volume schemes `"fv"` and `"weno5"` and with `bounds` ([limits](../scalar-porous-guide.md#28-sharp-scalars-the-finite-volume-schemes)) |
+| `add_scalar(diffusivity, initial, expansion, reference, buoyancy)` | works, also with the finite-volume schemes `"fv"` and `"weno5"`, with `bounds` ([limits](../scalar-porous-guide.md#28-sharp-scalars-the-finite-volume-schemes)) and with `turbulent_prandtl` ([eddy diffusivity](../scalar-porous-guide.md#29-eddy-diffusivity-scalars-with-the-smagorinsky-model)) |
 | `set_drag`, `set_rotation` | work |
 | `add_scalar(..., background_gradient=, source=)`, `set_scalar_source`, `set_sponge` | work; arrays have shape `sim.shape` (the cells of the coarsest level), and finer cells interpolate them; functions are evaluated on every level |
 | `set_scalar(number)`, `set_scalar(array)`, `set_scalar(function)` | work; a function is evaluated on every level; the array has shape `sim.shape` (the cells of the coarsest level), and a fine cell takes the value of the coarse cell that holds it |
 | `run(time=)`, `run(steps=)`, `time` | work |
 | `velocity()`, `pressure()`, `density()`, `scalar(i)`, `coordinates()` | work: on the uniform grid of the finest level, or of `level=` |
 | `force(id)` | works, for every body and the faces of the domain |
-| `follow(vorticity, max_level, every)` | only on a refined grid: [levels that follow the flow](#levels-that-follow-the-flow), in 2D |
+| `follow(vorticity, max_level, every)` | only on a refined grid: [levels that follow the flow](#levels-that-follow-the-flow) |
 | `print(sim)`, `tau(level)`, `cell_size(level)`, `blocks`, `levels`, `level_map()` | describe the grid (on a uniform grid: one level, no blocks); `level_map()` gives the level that covers each cell of the field arrays |
 | `lattiflow.check(sim)`, `runner.Runner(sim, ...)` with callbacks, `NpzSeries` and `H5Series` output | work |
 | `sim.solver` | the `RefinedSolver` below, in lattice units of the coarsest level |
@@ -173,7 +173,7 @@ available on a refined grid yet"; none fails later inside the run.
 
 With `sim.follow()` the solver puts the finer levels where the flow needs them
 and moves them along during the run, for instance with the vortices of a wake.
-This works in 2D, for velocity and pressure:
+This works for velocity and pressure, in 2D and in 3D, with every collision model:
 
 ```python
 import lattiflow as lf
@@ -220,9 +220,10 @@ smallest ones (level 2, 64 cells per diameter) move with the vortices.*
   so the vortices do not leave it.
 - **What stays.** The boxes of `refine` stay refined, so a region that you know to
   need small cells can be given as before. The blocks at a body stay on
-  `max_level`, and so do those at an outlet of the kind
-  `"pressure_extrapolated"`, `"outflow"` or `"zero_gradient"`: a change of the
-  level there would send sound through the whole flow.
+  `max_level`. Those beside an outlet of the kind `"pressure_extrapolated"`,
+  `"outflow"` or `"zero_gradient"` keep the level that they have at the start,
+  the coarsest one if no box of `refine` is there: a change of the level at such
+  an outlet would send sound through the whole flow.
 - **The flow does not notice the change.** Mass and momentum are the same before
   and after, to round-off. Finer cells start from an interpolation of the coarse
   ones, coarser cells from their mean.
@@ -260,10 +261,10 @@ along both walls and uses 155 000 to 183 000 cells, more than the uniform grid
 know that the walls do not matter for the drag of the cylinder and the solver
 does not.
 
-**What does not work with it yet:** 3D, scalars and gravity, body forces, moving
-bodies, two fluids, porous zones, sponge layers, time averages, LES and collision
-models other than `"bgk"`. The run stops at its start with an error that names
-the input. Checkpoints, probes, the run manager, VTK, HDF5 and NumPy output work.
+**What does not work with it yet:** scalars and gravity, body forces, moving
+bodies, two fluids, porous zones, sponge layers and time averages. The run stops
+at its start with an error that names the input. Checkpoints, probes, the run
+manager, VTK, HDF5 and NumPy output work.
 
 How the blocks change is described in
 [docs/algorithms/refined_follow.md](../algorithms/refined_follow.md).
@@ -537,7 +538,9 @@ every level for τ ≥ 0.6; below, Λ is at most s(0.1 + 20 s) with s = τ − �
 level, because a larger odd relaxation time makes a shear flow through an
 interface unstable ([level coupling](../algorithms/level_coupling.md)). With LES each level uses its own cell as filter
 width and the interface rescaling uses the local total τ (Touil, Ricot &
-Lévêque 2014). Checked: identical to the regular solver without refinement;
+Lévêque 2014); the shear stress of the model then jumps at a level edge
+([known issue 38](../known-issues.md#1-wrong-results-hangs-silent-errors)), so keep the edges away from strong
+mean shear. Checked: identical to the regular solver without refinement;
 forced Poiseuille flow through a refined band has an error of 8–11·10⁻⁵ of
 u_max with TRT at τ = 0.8, 1.5 and 2.5, where BGK's grows from 2.4·10⁻⁴ to
 1.0·10⁻² (wall slip ∝ τ²); the start-up channel with a refined band differs
@@ -654,8 +657,8 @@ grid of the finest level, or of `level=...`):
   (`add_geometry`, `body_history`);
 - `boundary_force` on these bodies and on the boundaries of the geometry;
 - BGK, TRT and MRT collision, with or without Smagorinsky LES, and HRR;
-- [levels that follow the flow](#levels-that-follow-the-flow) (`follow`), in 2D,
-  for velocity and pressure;
+- [levels that follow the flow](#levels-that-follow-the-flow) (`follow`), for
+  velocity and pressure;
 - checkpoints, the run manager (`lattiflow.runner`) with `VtkSeries`,
   `NpzSeries` and `H5Series` output, `write_vtk`, and `lattiflow.check`.
 

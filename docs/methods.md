@@ -287,7 +287,8 @@ $$
 
 It replaces $\omega_+$ in BGK, TRT (ω₋ follows from Λ cell by cell) and MRT.
 The porous drag (§9) keeps the molecular ν. `viscosity()` reports the
-molecular ν.
+molecular ν. A scalar keeps its diffusivity unless it asks for an eddy diffusivity
+$\nu_t/Pr_t$ (§7).
 
 **HRR** (hybrid recursive regularized BGK; Jacob, Malaspinas & Sagaut
 2018, after the regularization of Latt & Chopard 2006 and the recursive
@@ -675,7 +676,20 @@ Fixed flux and Robin: [boundaries/boundary-guide.md §6](boundaries/boundary-gui
 the flow at the same cell, so the advecting flux never leaves registers and
 the cell ids are read once.
 
-**Code:** `scalar_feq()`, `scalar_boundary()`, `ScalarSet::update()`, `compute_scalar()` in `scalar.hpp`, `fill_scalar()` in `fields.hpp`.
+**Eddy diffusivity** (`turbulent_prandtl` = $Pr_t$, with the Smagorinsky model of §4.1). The scalar
+diffuses with $D + \nu_t/Pr_t$, where $\nu_t$ is the eddy viscosity of the flow in the same cell and step.
+With $X = 18\sqrt2\,C_s^2\lVert\Pi\rVert/\rho$ it is
+
+$$
+\nu_t = \frac{\tau - \tau_0}{3} = \frac{X}{6\left(\tau_0 + \sqrt{\tau_0^2 + X}\right)},
+\qquad
+\omega_s = \frac{1}{\tau_s + \nu_t/(c_s^2 Pr_t)}
+$$
+
+(the last form of $\nu_t$ is not a difference of two nearly equal numbers; $c_s^2$ is that of the scalar
+lattice). A finite-volume scalar takes the mean of $\nu_t$ over its window of flow steps.
+
+**Code:** `scalar_feq()`, `scalar_boundary()`, `ScalarSet::update()`, `compute_scalar()` in `scalar.hpp`, `fill_scalar()` in `fields.hpp`; `EddyModel` in `eddy_diffusivity.hpp`.
 
 Derivation, validation and pitfalls: [scalar-porous-guide.md §2–§3](scalar-porous-guide.md#2-passive-scalars).
 
@@ -1212,7 +1226,9 @@ $\sigma_{f\to c}$.
   $r = \Delta x_t/\Delta x_s$; $\sigma_\pm$ use these local τ. Without a force
   the target's collision recomputes exactly this $\tau_t$ from the rebuilt stress. (The
   force term $(\mathbf u\mathbf F + \mathbf F\mathbf u)/2$ of the interior
-  estimate of $\Pi$ is left out at the interface.)
+  estimate of $\Pi$ is left out at the interface.) A scalar with an eddy diffusivity (§7) has a local $\tau_s$ on
+  each side too; its diffusivity jumps at the interface, and the flux is made the same on both sides
+  ([level coupling](algorithms/level_coupling.md#scalars-with-an-eddy-diffusivity)).
 - The default (BGK, $C_s = 0$) runs the unchanged code (`BgkOnly`,
   `rebuild()`): bit-identical to before.
 

@@ -62,7 +62,7 @@ User guide with worked examples and measurements: [collision-guide.md](../collis
 | odd rate | $\dfrac{1}{\omega_-} = \dfrac{\Lambda}{1/\omega_+ - 1/2} + \dfrac12$ | `omega_minus()` |
 | TRT | $f_i^* = f_i - \omega_+(f_i^+ - f_i^{eq+}) - \omega_-(f_i^- - f_i^{eq-}) + (1-\tfrac{\omega_+}{2})F_i^+ + (1-\tfrac{\omega_-}{2})F_i^-$, with $g_i^\pm = (g_i \pm g_{\bar i})/2$ | `CollisionModel::collide()` |
 | MRT | $f^* = f - M^{-1}\left[S\,M(f - f^{eq}) - (I - S/2)\,M F\right]$, computed as TRT + $\sum_{k \in \text{fixed}} \mathbf m_k\,(s_k - \omega_+)\,\mathbf m_k\cdot(f - f^{eq} + F/2)/\lVert \mathbf m_k\rVert^2$ subtracted | `CollisionModel::collide()`, `MrtBasis<S>` |
-| LES | $\Pi_{\alpha\beta} = \sum_i c_{i\alpha}c_{i\beta}(f_i - f_i^{eq} + F_i/2)$, $\tau = \tfrac12\left(\tau_0 + \sqrt{\tau_0^2 + 18\sqrt2\,C_s^2\lVert\Pi\rVert/\rho}\right)$ | `smagorinsky_omega()`, `smagorinsky_rate()` |
+| LES | $\Pi_{\alpha\beta} = \sum_i c_{i\alpha}c_{i\beta}(f_i - f_i^{eq} + F_i/2)$, $\tau = \tfrac12\left(\tau_0 + \sqrt{\tau_0^2 + 18\sqrt2\,C_s^2\lVert\Pi\rVert/\rho}\right)$ | `smagorinsky_omega()`, `smagorinsky_rate()`, which also gives $\nu_t$ for an [eddy diffusivity](scalar.md#eddy-diffusivity--eddymodelreal-eddy_diffusivityhpp) |
 
 `MrtBasis<S>` holds, per moment row $k$, the polynomial $m_k(\mathbf c_i)$,
 its squared norm, and its relaxation class: conserved (ρ, **j**), shear

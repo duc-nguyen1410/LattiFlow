@@ -12,12 +12,34 @@ All notable changes to LattiFlow are listed here. The format follows
   finite-volume scalar that keeps its bounds. One that starts in [0, 1] stays there to round-off, also with
   diffusion and at walls and inlets; its total is kept and a constant stays constant, as with `"weno5"`. MUSCL
   face values with the limiter of van Albada, second order where the scalar is smooth, SSP-RK2.
+  On a refined grid one step of the scalar covers up to four flow steps of level 0 on every level, with the bounds kept
+  across the levels.
   `scheme` also takes an object, `lf.FiniteVolume(advection=...)` with `lf.MUSCL(limiter="van_albada" | "minmod")`,
   `lf.WENO(order=5)`, `lf.UpwindBiased(order=3 | 1)` or `lf.Centered(order=2)`; `"fv"` is `lf.FiniteVolume()` and
   `"weno5"` is `lf.FiniteVolume(advection=lf.WENO())`, with the same results as before. `check()` names
-  `scheme="fv"` where it warns that the relaxation time of a lattice scalar is
+  `"weno5"` and `"fv"` where it warns that the relaxation time of a lattice scalar is
   close to 1/2. Guide: [scalar-porous-guide §2.8](docs/scalar-porous-guide.md#28-sharp-scalars-the-finite-volume-schemes),
   algorithm: [docs/algorithms/weno_scalar.md](docs/algorithms/weno_scalar.md).
+- Eddy diffusivity of scalars with the Smagorinsky model: `add_scalar(D, turbulent_prandtl=Pr_t)` on `Solver`,
+  `RefinedSolver` and `Simulation` (C++ `add_scalar(D, scheme, Pr_t)`). The scalar diffuses with D + ν_t/Pr_t, where ν_t
+  is the eddy viscosity of the flow in the same cell and step; for salt the number is the turbulent Schmidt number. For
+  lattice and finite-volume scalars, on regular and refined grids, with the same flux of the scalar on both sides of a level edge.
+  Without the argument a scalar keeps D alone and its results do not change. Checked against exact solutions; experimental, like the model
+  itself. Not with MPI, the adjoint or `nusselt()`. Guide:
+  [scalar-porous-guide §2.9](docs/scalar-porous-guide.md#29-eddy-diffusivity-scalars-with-the-smagorinsky-model).
+- `--scheme fv` for the salt in `examples/double_diffusive_wake.py` and `examples/salt_fingers_unbounded.py`.
+- Guide §2.8, "Which scheme for which diffusivity": `"lattice"`, `"weno5"` and `"fv"` compared at six diffusivities
+  against an exact solution (`docs/scalar_porous/which_scheme.py`), in the growth of salt fingers, on a periodic orbit of
+  salt fingers and in the double-diffusive wake.
+  `"weno5"` is the choice for salt beside heat, with `bounds` where a value outside the limits does harm. `"fv"` keeps
+  the bounds by itself, but its limiter damps small waves that the flow carries through the grid: a loss below 1 % per
+  wavelength travelled needs about 50 cells per wavelength, with `"weno5"` 13.
+- Validation of the finite-volume scalars at Lewis numbers 100 and 2230: the growth rate of salt fingers in uniform
+  gradients is within 0.6 % of linear theory with 64 cells per unit length and a viscosity of 1/6 in lattice units, and within
+  0.15 % with 128, on uniform and refined grids ([docs/algorithms/weno_scalar.md](docs/algorithms/weno_scalar.md)).
+  In the double-diffusive wake at a diffusivity ratio of 0.01 the refined grid gives the drag, rms lift and Strouhal number of
+  the uniform grid of its fine cells to 0.11 %, and no false salt appears at the faces between the levels
+  ([docs/examples/double_diffusive_wake.md](docs/examples/double_diffusive_wake.md)).
 - Finite-volume scalars (`scheme="fv"`, `"weno5"` or `lf.FiniteVolume(...)`) take walls with a given flux and
   walls that exchange with their surroundings (`scalar_bc="flux"` and `"robin"`), also at inlets and outlets,
   on the regular and on the refined grid; `run()` raised an error before. Values and signs are those of the
@@ -26,6 +48,15 @@ All notable changes to LattiFlow are listed here. The format follows
   coefficient shortens the time step of the scalar. A wall with a given flux can take a scalar with `"fv"` out
   of the range that it started in, on the side of the flux
   ([docs/algorithms/weno_scalar.md](docs/algorithms/weno_scalar.md#walls-bodies-inlets-and-outlets)).
+- `add_scalar(..., bounds=(lower, upper))` on `Solver`, `RefinedSolver` and `Simulation` (C++ `set_scalar_bounds`):
+  limits for a finite-volume scalar of any scheme, for instance `"weno5"` with `(0, 1)` for a dye or `(0, None)` for a
+  concentration. The flow, the diffusion, walls with a fixed value and walls with exchange take no value out of them, on
+  regular and refined grids. The total is kept, and a smooth scalar stays as accurate as without limits. What starts
+  outside, or what a source, a wall with a given flux or an inlet puts there, is moved by the flow and not cut off. The
+  method is flux-corrected transport over the window of flow steps; it needs dim + 1 values per cell and more time per
+  step: two more passes over the cells per window, and on a GPU no short form of the stages.
+  Without `bounds` nothing changes.
+  Guide: [scalar-porous-guide §2.8](docs/scalar-porous-guide.md#28-sharp-scalars-the-finite-volume-schemes).
 - `forcing="first_order"` on `Solver`, `RefinedSolver` and `Simulation` (C++ `Config::forcing`): the force term
   without its second-order part. In a steady or slowly changing flow under a force that differs from place to place
   (buoyancy, `set_body_force_field`) the usual term of Guo et al. leaves a false stress that grows with the square of
@@ -37,14 +68,14 @@ All notable changes to LattiFlow are listed here. The format follows
   [methods §5.1](docs/methods.md#51-steady-flow-and-the-time-step-forcingfirst_order).
 - `examples/salt_fingers_unbounded.py`: unbounded salt fingers at a diffusivity ratio of 0.01, compared
   with a relative periodic orbit of the spectral code DECS.
-- Levels that follow the flow, in 2D: `Simulation.follow(vorticity=0.1, max_level=2, every=None)` and
+- Levels that follow the flow, in 2D and 3D: `Simulation.follow(vorticity=0.1, max_level=2, every=None)` and
   `RefinedSolver.follow(vorticity, velocity, max_level, every)` (C++ `RefinedSolver::follow`, `rebuild`). During the
   run the grid becomes finer where the velocity changes quickly from cell to cell, for instance along the vortices
   of a wake, and coarser again behind them. Mass and momentum are the same before and after a change of the blocks.
   In the wake of a cylinder at Re = 100, drag, lift and Strouhal number are those of a grid with the finest level
   everywhere to 0.03 %, with a sixth of the cell updates.
-  It works for velocity and pressure, with walls, inlets, outlets and bodies at rest; a run with anything else
-  (3D, scalars, forces, moving bodies, LES) stops at its start with an error. Example:
+  It works for velocity and pressure, with walls, inlets, outlets, bodies at rest, every collision model and LES; a
+  run with anything else (scalars, forces, moving bodies) stops at its start with an error. Example:
   `examples/cylinder_refined.py --follow`; guide:
   [levels that follow the flow](docs/user-guide/grid-refinement.md#levels-that-follow-the-flow).
 - `ecs.newton`: `gmres_rel_tol` stops each linear solve at a relative residual, and
@@ -143,9 +174,10 @@ All notable changes to LattiFlow are listed here. The format follows
   frequency and 0.08 % in the period. Below, the outlet changes the results: up to 2.3 % in the
   frequency at Re 40 and 0.4 % in the period at Re 50 with `pressure_extrapolated`.
 - Unstable eigenvalues of the plane Couette solutions EQ1 to EQ11, counted and compared with table 1
-  of Gibson, Halcrow & Cvitanović (2009) on 32 and 48 cells across the gap: the counts agree for EQ1
-  to EQ5, EQ7, EQ9 and EQ10, and for EQ8 and EQ11 within their marginal eigenvalues; EQ6 has 21
-  instead of 19 (`docs/examples/ecs_couette.md`).
+  of Gibson, Halcrow & Cvitanović (2009) on 32 and 48 cells across the gap, EQ8 and EQ11 also on 64:
+  the counts agree for EQ1 to EQ5, EQ7, EQ9 and EQ10, for EQ8 within one marginal pair and for EQ11
+  in the total; EQ6 goes from 18 to 27 along its branch, the paper has 19
+  (`docs/examples/ecs_couette.md`).
 - `docs/ecs/cylinder_branches.py` keeps the eigenvalue that continues the one of the point above (by
   the overlap of the modes), and no longer a standing sound wave of the box, which decays more slowly
   than the shedding mode below Re 44. A run on a refined grid has its own result files.

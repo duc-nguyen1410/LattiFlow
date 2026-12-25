@@ -144,6 +144,7 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `phase()`, `sim["phi"]` | 0 in the light fluid, 1 in the heavy one | `phase` |
 | `add_scalar(diffusivity, source=...)` | scalar unit per second: a number, an array with a value per cell, or a function of position, or of position and time | `set_scalar_source` |
 | `add_scalar(diffusivity, background_gradient=...)` | scalar unit per metre, one number per axis; the scalar is then the perturbation about the linear background | `set_scalar_source` |
+| `add_scalar(diffusivity, turbulent_prandtl=...)` | a pure number, with `smagorinsky`: the scalar diffuses with `diffusivity` + $\nu_t$ / `turbulent_prandtl` ([guide](scalar-porous-guide.md#29-eddy-diffusivity-scalars-with-the-smagorinsky-model)) | `add_scalar` |
 | `set_scalar_source(i, rate, velocity, field, every)`: changes the source during a run | scalar unit per second; `rate` also as a function of time, `field` as in `source=`; `velocity` in scalar unit per metre | `set_scalar_source` |
 | `sponge_ramp(widths, rate)`, `set_sponge(rate, velocity, scalars)` | m and 1/s; m/s; the scalar's unit | `sponge_ramp`, `set_sponge` |
 | `set_drag((rate_x, rate_y))` | 1/s | `set_drag` |
@@ -157,7 +158,7 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `coordinates()` | m | |
 | `velocity()`, `pressure()`, `density()` | m/s, Pa, kg/m³ | `velocity`, `density` |
 | `force(id)` | N (3D), N/m (2D) | `boundary_force` |
-| `follow(vorticity, max_level, every)` | no unit, no unit, s | `follow`, with `refine=` in 2D: the finer levels follow the flow ([refined grids](#refined-grids)) |
+| `follow(vorticity, max_level, every)` | no unit, no unit, s | `follow`, with `refine=`: the finer levels follow the flow ([refined grids](#refined-grids)) |
 | `tau(level)`, `cell_size(level)`, `levels`, `blocks`, `level_map()` | no unit, m | the grid: one level and no blocks unless `refine=` is given; `level_map()` is the level that covers each cell of the field arrays |
 
 All of these, except `stress=`, the Stokes drift and the two fluids (`add_phase_field`, `set_phase`, `phase`), work on a refined grid (`refine=`) too ([refined grids](#refined-grids)).
@@ -784,7 +785,7 @@ on a uniform grid; the body must lie inside one level. The complete script, what
 shows, and the table of what works are in the
 [grid refinement guide](user-guide/grid-refinement.md).
 
-In 2D the finer levels can also follow the flow. Give `refine=[]`, or the boxes
+The finer levels can also follow the flow. Give `refine=[]`, or the boxes
 that shall stay refined, and call `follow` once before the first run:
 
 ```python

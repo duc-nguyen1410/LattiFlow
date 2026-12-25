@@ -66,6 +66,7 @@ CUDA compiler.
    | `collision.hpp` | `collide()`: BGK + Guo source; `CollisionModel`: TRT, MRT, Smagorinsky LES | §4, §4.1, §5 |
    | `hrr.hpp` | HRR collision: `HrrBasis` (third-order Hermite terms per lattice), `velocity_gradient()`, `HrrModel`, `HrrCell` | §4.1, [collision-guide §6](collision-guide.md#6-hrr-hybrid-recursive-regularized-bgk) |
    | `scalar.hpp` | scalar equilibrium, boundaries, `ScalarSet::update()` | §7 |
+   | `eddy_diffusivity.hpp` | eddy diffusivity of scalars with the Smagorinsky model: `EddyModel`, `scalar_rate()`, `FvEddy` | §7 |
    | `time_step.hpp` | `flow_cell()` (steps 1–4 for one cell) and the `StreamCollide` kernel | §4 |
    | `fields.hpp` | initial fields and outputs (ρ, u, point probes, total mass) | §3 |
    | `momentum_exchange.hpp` | force and torque on walls | §12 |
@@ -218,7 +219,7 @@ feature is used.
 | immersed boundary | `tests/test_ibm.cpp` | `test_ibm.py` | |
 | spring-mounted bodies (FSI) | `tests/test_ibm.cpp` (5, 6), `test_refined_ibm.cpp` | `test_ibm.py`, `test_refined_ibm.py` | `examples/viv_cylinder.py` |
 | refinement | `tests/test_refined.cpp`, `test_refined_3d.cpp` | `test_refined.py` | `examples/cylinder_refined.py` |
-| levels that follow the flow | `tests/test_refined_layout.cpp` | `test_follow.py`, `test_refined_rebuild.py`, `test_refined_rebuild_walls.py` | `examples/cylinder_refined.py --follow` |
+| levels that follow the flow | `tests/test_refined_layout.cpp` | `test_follow.py`, `test_refined_rebuild.py`, `test_refined_rebuild_walls.py`, `test_refined_rebuild_models.py`; 3D: `test_follow_3d.py`, `test_refined_rebuild_3d.py` | `examples/cylinder_refined.py --follow` |
 | immersed bodies on refined grids | `tests/test_refined_ibm.cpp` | `test_refined_ibm.py` | `examples/cylinder_refined_ibm.py`, `docs/refined_ibm/` |
 | VTK output | | `test_vtk.py` | |
 | checkpoint and restart | `tests/test_checkpoint.cpp`, `tests/test_mpi.cpp` | `test_checkpoint.py` | |

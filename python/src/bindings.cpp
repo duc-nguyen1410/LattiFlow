@@ -594,9 +594,9 @@ NB_MODULE(_core, m) {
       // scalars and buoyancy
       .def("add_scalar", [](PySolver& p, double d) { return p.s().add_scalar(d); })
       .def("add_scalar",
-           [](PySolver& p, double d, const std::string& scheme) {
-             return p.s().add_scalar(d, scheme_named(scheme));
-           })
+           [](PySolver& p, double d, const std::string& scheme, double turbulent_prandtl) {
+             return p.s().add_scalar(d, scheme_named(scheme), turbulent_prandtl);
+           }, "diffusivity"_a, "scheme"_a, "turbulent_prandtl"_a = 0.0)
       .def("set_scalar_bounds",
            [](PySolver& p, int s, double lower, double upper) { p.s().set_scalar_bounds(s, lower, upper); })
       .def_prop_ro("num_scalars", [](const PySolver& p) { return p.s().num_scalars(); })
@@ -1221,9 +1221,13 @@ NB_MODULE(_core, m) {
           },
           "boxes"_a, "always"_a = false)
       .def("follow",
-           [](PyRefined& p, double vorticity, double velocity, int every, int max_level) {
-             p.s().follow({vorticity, velocity, every, max_level});
-           })
+           [](PyRefined& p, double vorticity, double velocity, int every, int max_level,
+              const std::vector<std::tuple<std::array<double, 3>, std::array<double, 3>, int>>& keep) {
+             lattiflow::RefinedSolver::FollowRule r{vorticity, velocity, every, max_level};
+             for (const auto& [lo, hi, level] : keep) r.keep.push_back({lo, hi, level});
+             p.s().follow(r);
+           },
+           "vorticity"_a, "velocity"_a, "every"_a, "max_level"_a, "keep"_a = nb::list())
       .def("follow_start", [](PyRefined& p) { return p.s().follow_start(); })
       .def("follow_report",
            [](const PyRefined& p) {
@@ -1294,9 +1298,9 @@ NB_MODULE(_core, m) {
       // scalars and buoyancy
       .def("add_scalar", [](PyRefined& p, double d) { return p.s().add_scalar(d); })
       .def("add_scalar",
-           [](PyRefined& p, double d, const std::string& scheme) {
-             return p.s().add_scalar(d, scheme_named(scheme));
-           })
+           [](PyRefined& p, double d, const std::string& scheme, double turbulent_prandtl) {
+             return p.s().add_scalar(d, scheme_named(scheme), turbulent_prandtl);
+           }, "diffusivity"_a, "scheme"_a, "turbulent_prandtl"_a = 0.0)
       .def("set_scalar_bounds",
            [](PyRefined& p, int s, double lower, double upper) { p.s().set_scalar_bounds(s, lower, upper); })
       .def_prop_ro("num_scalars", [](const PyRefined& p) { return p.s().num_scalars(); })
