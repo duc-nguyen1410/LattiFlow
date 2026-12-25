@@ -373,6 +373,8 @@ class LevelPost {
     }
     const std::string& n = fr.name;
     if (n == "pressure") {
+      const Post p = from_solver(n);  // two fluids
+      if (p.v.data()) return p;
       const Post rho = from_solver("density");
       const PostView b = buffer(n, 1);
       const PostView r = rho.v;

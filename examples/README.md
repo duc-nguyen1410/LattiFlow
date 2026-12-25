@@ -64,7 +64,7 @@ made for a GPU. "Check" is the number the script prints next to a reference.
 | Rotation, wind stress on a free-slip surface, Stokes drift of surface waves | [stokes_ekman.py](stokes_ekman.py) | `Simulation`, dimensionless | 20 s on one thread | largest error of the Eulerian mean current against the exact profiles: 4.0·10⁻⁴ of the largest speed without the drift, 7.9·10⁻⁴ with it |
 | Background velocity (shear layer) on a refined grid, stratification | [kelvin_helmholtz.py](kelvin_helmholtz.py) | `Simulation`, dimensionless | 80 s | growth rate 0.0857 U/d, largest energy 5.56·10⁻³ U² at t = 62 |
 | Two scalars about background gradients, periodic in every direction | [salt_fingers_gradient.py](salt_fingers_gradient.py) | `Simulation`, dimensionless | 45 s | growth rate of the fingers 0.0871 U / H (linear theory: 0.0947 for the fastest), flux ratio 0.82 |
-| Salt of low diffusivity (`weno5`), start from a given solution | [salt_fingers_unbounded.py](salt_fingers_unbounded.py) | `Simulation`, dimensionless | 29 s on a GPU | period 0.07381 (DECS: 0.07380), Nu 1.2847 (1.2864), Sh 2294 (2304) |
+| Salt of low diffusivity (`weno5`), start from a given solution | [salt_fingers_unbounded.py](salt_fingers_unbounded.py) | `Simulation`, dimensionless | 5 s on a GPU | period 0.07378 (DECS: 0.07380), Nu 1.2861 (1.2864), Sh 2303 (2304) |
 | **Porous media** | | | | |
 | Porous bed in a channel | [porous_channel.py](porous_channel.py) | `Simulation`, dimensionless | 7 s | exact Brinkman solution: largest error 0.04 % to 0.44 % of u_max |
 | **Two-phase flow** | | | | |

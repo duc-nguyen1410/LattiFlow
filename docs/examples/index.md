@@ -268,9 +268,9 @@ python examples/salt_fingers_gradient.py --device gpu --gif salt_fingers_gradien
 
 Salt fingers in uniform gradients at the diffusivity ratio of heat and salt
 in water, compared with a relative periodic orbit computed by the spectral
-code DECS. The salt is carried by `weno5`. Prints the period (0.07381; DECS
-0.07380) and the averages Nu = 1.2847 (1.2864) and Sh = 2294 (2304).
-`Simulation`, dimensionless. Run time: 29 s on a GPU.
+code DECS. The salt is carried by `weno5`. Prints the period (0.07378; DECS
+0.07380) and the averages Nu = 1.2861 (1.2864) and Sh = 2303 (2304).
+`Simulation`, dimensionless. Run time: 5 s on a GPU.
 
 ```bash
 python examples/salt_fingers_unbounded.py --device gpu

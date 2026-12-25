@@ -1,7 +1,7 @@
 """Rising bubble: the two-dimensional benchmark of Hysing et al. (2009), test cases 1 and 2.
 
     python examples/rising_bubble.py [--device gpu|cpu] [--case 1|2] [--cells 64] [--time 3]
-                                     [--gif PATH]
+                                     [--follow] [--gif PATH]
 
 A round bubble of light fluid, diameter D = 0.5, starts at rest at (0.5, 0.5)
 in a box of width 1 and height 2 filled with a heavy fluid. Gravity pulls
@@ -34,6 +34,11 @@ field phi (0 in the bubble, 1 in the heavy fluid), which keeps the interface
 4 cells wide (Simulation.add_phase_field). The interface width (4 cells) and
 its mobility (0.02 in lattice units) are numerical parameters. D and U are the
 units of length and velocity, and U is 0.02 cells per step.
+
+With --follow the grid is refined: blocks with --cells cells across D lie around
+the interface and move with it (Simulation.follow), and the cells away from it
+are up to 4 times larger. The result is that of the uniform grid with --cells
+cells across D, with fewer cell updates.
 
 Measured 140 times per time unit, on the line phi = 1/2 as the surface of
 the bubble (the three quantities of the benchmark):
@@ -72,6 +77,9 @@ p.add_argument("--device", default="auto")
 p.add_argument("--case", type=int, choices=(1, 2), default=1, help="test case of the benchmark")
 p.add_argument("--cells", type=int, default=64, help="cells across the bubble diameter D (even)")
 p.add_argument("--time", type=float, default=3.0, help="length of the run in time units")
+p.add_argument("--follow", action="store_true",
+               help="fine cells only around the interface: blocks that follow it (--cells: a "
+                    "multiple of 32)")
 p.add_argument("--gif", metavar="PATH", help="also save an animation of the phase field")
 args = p.parse_args()
 
@@ -83,18 +91,21 @@ rho_l = rho_h / rho_ratio
 mu_h = rho_h * U * D / Re           # dynamic viscosity of the heavy fluid, 10
 mu_l = mu_h / mu_ratio
 sigma = rho_h * U**2 * D / Eo       # surface tension, 24.5 in case 1, 1.96 in case 2
-dx = D / args.cells                 # cell size
+dx = D / args.cells                 # cell size (with --follow: at the interface)
+level = 2 if args.follow else 0     # the finest level; each one halves the cell size
 
 # ref_length, ref_velocity: the reference length and velocity; lattice_velocity: U in cells per step
-sim = lf.Simulation(x=(0.0, 1.0), y=(0.0, 2.0), ref_length=D, cells=args.cells,
+sim = lf.Simulation(x=(0.0, 1.0), y=(0.0, 2.0), ref_length=D, cells=args.cells // 2**level,
                     ref_velocity=U, lattice_velocity=0.02, viscosity=mu_h / rho_h, density=rho_l,
                     periodic=(True, False),             # walls at the bottom and the top
                     collision="trt",                    # stable at a density ratio of 1000
-                    device=args.device, precision="double")
+                    refine=[] if args.follow else None, device=args.device, precision="double")
 # The two fluids, the light one first (interface 4 cells wide, mobility 0.02 cells^2 per step).
 sim.add_phase_field(density=(rho_l, rho_h), viscosity=(mu_l / rho_l, mu_h / rho_h),
                     surface_tension=sigma)
 sim.set_gravity((0.0, -g))                              # the force rho(phi) g
+if args.follow:
+    sim.follow(max_level=level)                         # the finest level lies around the interface
 # distance to the surface of the bubble, negative inside, where the light fluid is
 sim.set_phase(distance=lambda x, y: np.hypot(x - 0.5, y - 0.5) - D / 2)
 print(sim)
@@ -140,12 +151,14 @@ def measure():
 every = sim.units.steps(1.0) // 140                         # steps between two measurements
 light = (1 - sim.phase()).sum()                         # amount of light fluid at the start
 rows, shapes, movie = [measure()], [surface(sim.phase())[:2]], []
+share = []                                              # cell updates, over those of the uniform grid
 if args.gif:
-    movie.append(sim.phase().T)                             # the start
+    movie.append((sim.phase().T, sim.blocks))               # the start
 
 
 def sample(run):
     rows.append(measure())
+    share.append(np.mean(8.0 ** (sim.level_map() - level)))  # next coarser level: 1/4 of the cells, 1/2 of the steps
     n = len(rows) - 1
     if n % 70 == 0:
         t, y_c, v_c, c, area = rows[-1]
@@ -153,15 +166,19 @@ def sample(run):
     if n % 140 == 0:
         shapes.append(surface(sim.phase())[:2])
     if args.gif and n % 7 == 0:
-        movie.append(sim.phase().T)
+        movie.append((sim.phase().T, sim.blocks))
 
 
 run = runner.Runner(sim, stop_step=int(round(args.time * 140)) * every)  # prints progress lines
 run.add_callback(sample, runner.EverySteps(every))
 run.run()
 steps = sim.solver.time_step
-print(f"{steps} steps: {sim.solver.num_fluid_cells * steps / run.solver_seconds / 1e6:.0f} "
-      f"MLUPS in the solver, {run.wall_seconds:.1f} s total")
+updates = np.mean(share) * np.prod(sim.shape) * 8**level * steps
+print(f"{steps} steps: {updates / run.solver_seconds / 1e6:.0f} MLUPS in the solver, "
+      f"{run.wall_seconds:.1f} s total")
+if args.follow:
+    print(f"cell updates: {100 * np.mean(share):.0f} % of the uniform grid, {run.solver_seconds:.1f} s in the "
+          f"solver, {len(sim.blocks)} blocks at the end")
 
 t, y_c, v_c, c, area = np.array(rows).T
 k, m = np.argmax(v_c), np.argmin(c)
@@ -189,6 +206,7 @@ try:
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     from matplotlib.collections import LineCollection
+    from matplotlib.patches import Rectangle
 except ImportError:
     print("matplotlib not installed; skipping the picture")
 else:
@@ -220,7 +238,15 @@ else:
         fig.axes[1].legend(frameon=False, fontsize=8)
         return fig, left, lines
 
+    def outline(ax, blocks):
+        """The blocks of 16 x 16 cells (darker: finer level); none on a uniform grid."""
+        for old in list(ax.patches):
+            old.remove()
+        for lv, corner, size in blocks:
+            ax.add_patch(Rectangle(corner, size, size, fill=False, lw=0.5, ec=("0.8", "0.6", "0.4")[lv]))
+
     fig, left, _ = draw((10, 5.6))
+    outline(left, sim.blocks)
     for n, (a, b) in enumerate(shapes):
         left.add_collection(LineCollection(np.stack([a, b], axis=1), colors=colours[n % 6]))
         left.plot([], [], color=colours[n % 6], label=f"t = {n}")
@@ -232,11 +258,12 @@ else:
     if args.gif:                                            # the same colours in every frame
         from matplotlib import animation
         fig, left, lines = draw((6.4, 4.8))                 # 640 x 480 pixels
-        im = left.imshow(movie[0], origin="lower", extent=(0, 1, 0, 2),
+        im = left.imshow(movie[0][0], origin="lower", extent=(0, 1, 0, 2),
                          cmap=plt.get_cmap("RdBu_r", 16), vmin=0, vmax=1)
 
         def frame(k):
-            im.set_data(movie[k])
+            im.set_data(movie[k][0])
+            outline(left, movie[k][1])
             left.set_title(f"t = {t[7 * k]:.2f}", fontsize=10)
             for line, (curve, _, _) in zip(lines, panels):
                 line.set_data(t[:7 * k + 1], curve[:7 * k + 1])

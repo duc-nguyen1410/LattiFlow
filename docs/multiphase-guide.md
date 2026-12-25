@@ -597,6 +597,12 @@ and surface tension, and choose its free constant such that it is zero on
 average at the interface. `Simulation.set_phase` does both; to `Solver` you
 give the pressure, `set_phase(phi, pressure)`. §6.4 shows how much it matters.
 
+Without gravity, a pressure that is zero in the light fluid starts more quietly still. For a heavy
+drop of radius $R$ in the light fluid that is `sim.set_phase(phi, pressure=sigma / R * phi)`, for a light
+bubble in the heavy fluid `pressure=-sigma / R * phi`, in 3D with `2 * sigma / R`. At a density ratio of 1000
+and $R$ = 16 cells the pressure jump of a drop then swings between 0.96 and 1.03 of $\sigma/R$ in the first 2000
+steps, instead of 0.86 to 1.29 with the start pressure of `Simulation.set_phase`; both settle to the same value.
+
 ---
 
 ## 4. One time step as the code does it
@@ -1299,8 +1305,10 @@ the HRR collision (`phase_check_support()` in `solver_impl.hpp`). `probe()` and
 `dissipation`, `wall_shear_stress` and `strain_rate("moments")`, which need one
 viscosity and one density. No-slip walls work, at rest or moving, with a 90°
 contact angle. A velocity boundary of `Solver` lets in volume but no phase, so
-it is no inlet for two fluids; `Simulation` refuses it. The refined solver has
-no phase field.
+it is no inlet for two fluids; `Simulation` refuses it. On a refined grid two
+fluids work in 2D, with small cells around the interface
+([guide](user-guide/grid-refinement.md#two-fluids-small-cells-around-the-interface));
+there the list is longer by bodies with a staircase wall and checkpoints.
 
 ---
 
@@ -1388,6 +1396,8 @@ that the fluids hardly damp; the rising-bubble velocity then oscillates by
 Checked with a reference-lookup tool (Crossref/OpenAlex; title, authors,
 year and DOI agree) unless marked otherwise.
 
+- Abate, J. & Valkó, P. P. (2004). Multi-precision Laplace transform
+  inversion. *Int. J. Numer. Meth. Engng.* doi:10.1002/nme.995
 - Allen, S. M. & Cahn, J. W. (1979). A microscopic theory for antiphase
   boundary motion and its application to antiphase domain coarsening.
   *Acta Metall.* 27, 1085–1095. doi:10.1016/0001-6160(79)90196-2

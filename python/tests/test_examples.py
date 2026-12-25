@@ -93,17 +93,17 @@ def test_salt_fingers_unbounded(tmp_path):
     period, _, _, nusselt, _, sherwood, _ = numbers(
         rf"period {NUM} \(DECS {NUM}\), distance to the start {NUM}; mean Nu = {NUM} \(DECS {NUM}\), "
         rf"mean Sh = {NUM} \(DECS {NUM}\)", out)
-    assert abs(period - 0.0738) < 0.002                    # measured 0.07358
-    assert abs(nusselt - 1.2864) < 0.04                    # measured 1.2717
-    assert abs(sherwood - 2304) < 200                      # measured 2226
+    assert abs(period - 0.0738) < 0.002                    # measured 0.07318
+    assert abs(nusselt - 1.2864) < 0.04                    # measured 1.2796
+    assert abs(sherwood - 2304) < 200                      # measured 2272
     picture(tmp_path / "salt_fingers_unbounded.png")
 
 
 def test_salt_fingers_unbounded_fv(tmp_path):
     out = run(tmp_path, "salt_fingers_unbounded.py", "--scheme", "fv", "--cells", "32", "--time", "0.09", timeout=400)
     period, sherwood = numbers(rf"period {NUM} \(DECS.*mean Sh = {NUM} \(DECS", out)
-    assert abs(period - 0.0738) < 0.006                    # measured 0.07735
-    assert 1700 < sherwood < 2304                          # measured 1951: the limiter blurs the salt on so few cells
+    assert abs(period - 0.0738) < 0.006                    # measured 0.07713
+    assert 1700 < sherwood < 2304                          # measured 1986: the limiter blurs the salt on so few cells
 
 
 def test_magnetoconvection(tmp_path):
@@ -170,6 +170,18 @@ def test_rising_bubble_at_density_ratio_1000(tmp_path):
     out = run(tmp_path, "rising_bubble.py", "--case", "2", "--cells", "16", "--time", "1")
     speed, when = numbers(rf"result: V_c,max = {NUM} at t = {NUM}", out)
     assert 0.24 < speed < 0.28 and 0.6 < when < 0.9        # measured 0.2554 at 0.764 (benchmark: 0.250 to 0.252 at 0.73)
+
+
+def test_rising_bubble_with_blocks_that_follow_it(tmp_path):
+    out = run(tmp_path, "rising_bubble.py", "--cells", "32", "--time", "0.5", "--follow", "--gif", "bubble.gif")
+    speed, _, _, _, height = numbers(rf"result: V_c,max = {NUM} at t = {NUM}, c_min = {NUM} at t = {NUM}, "
+                                     rf"y_c\(0.5\) = {NUM}", out)
+    assert speed == pytest.approx(0.1856, abs=1e-3)        # the uniform grid; with blocks 0.1857
+    assert height == pytest.approx(0.5509, abs=1e-3)       # both
+    (part,) = numbers(rf"cell updates: {NUM} % of the uniform grid", out)
+    assert part < 85
+    picture(tmp_path / "build" / "rising_bubble.png")
+    picture(tmp_path / "bubble.gif")
 
 
 def test_adjoint_bend(tmp_path):

@@ -97,7 +97,10 @@ in case 2 at the end of the runs below.
 
 `lf.Simulation` takes the two fluids with `add_phase_field` and gravity with
 `set_gravity`. `set_phase` puts the fluids in place from the distance to the
-surface of the bubble, negative inside, and computes the start pressure:
+surface of the bubble, negative inside, and computes the start pressure.
+The option `--follow` gives a refined grid instead of a uniform one: `refine=[]`
+starts it without fixed boxes, `follow` puts its finest level around the
+interface, and `cells` counts the cells of the coarsest level:
 
 ```{literalinclude} ../../examples/rising_bubble.py
 :language: python
@@ -226,6 +229,33 @@ runs of the tests (`--cells 16 --time 1`) give $V_{c,max}$ = 0.2366 and
 $y_c(1)$ = 0.6463 in case 1 and a first peak of 0.2554 at $t$ = 0.764 in
 case 2 (comments in `python/tests/test_examples.py`).
 
+### Small cells only around the interface
+
+With `--follow` only the interface has the small cells, and the blocks of the
+grid move with the bubble
+([how to use it](../user-guide/grid-refinement.md#two-fluids-small-cells-around-the-interface)).
+The table compares this with the uniform grid that has the same cells everywhere.
+"Cells across $D$" are those at the interface; far away from it the cells are
+four times as large.
+
+| Case | Cells across $D$ | Cell updates, of the uniform grid | Largest $V_c$ (case 2: first peak) | Smallest $c$ (case 2: at $t = 3$) | $y_c(3)$ | Largest difference of $y_c(t)$ / $V_c(t)$ |
+|---|---|---|---|---|---|---|
+| 1 | 64 | 50 % | 0.2401 (0.2397) | 0.9024 (0.9022) | 1.0734 (1.0727) | 0.0007 / 0.0011 |
+| 1 | 128 | 30 % | 0.2403 (0.2402) | 0.9014 (0.9012) | 1.0774 (1.0767) | 0.0007 / 0.0007 |
+| 1 | 256 | 16 % | 0.2405 (0.2405) | 0.9016 (0.9015) | 1.0795 (1.0788) | 0.0007 / 0.0005 |
+| 2 | 64 | 57 % | 0.2521 (0.2515) | 0.484 (0.485) | 1.1038 (1.1026) | 0.0012 / 0.0025 |
+| 2 | 128 | 34 % | 0.2510 (0.2508) | 0.480 (0.481) | 1.1149 (1.1141) | 0.0008 / 0.0017 |
+| 2 | 256 | 18 % | 0.2498 (0.2496) | 0.482 (0.483) | 1.1245 (1.1237) | 0.0008 / 0.0007 |
+
+*With `--follow`; in brackets the uniform grid. The last column compares the curves over the whole
+run, $V_c$ after $t$ = 0.1.*
+
+The difference is small beside the error of the grid itself: with twice the cell size everywhere the
+curve $y_c(t)$ of the uniform grid moves by 0.002 to 0.013. The area of the bubble changes by at most
+0.3 % (uniform: up to 1.0 %), because the light fluid that the
+finest level loses at its edge is given back at the interface
+([how](../algorithms/refined_phase.md#the-amount-of-light-fluid)).
+
 ### What the numbers say, and their limits
 
 - **Start pressure.** `set_phase` starts from the pressure that the two fluids
@@ -313,6 +343,7 @@ python examples/rising_bubble.py --case 2 --cells 128 --device gpu --gif rising_
 | `--case` | `1` | test case of the benchmark, `1` or `2` |
 | `--cells` | `64` | cells across the diameter of the bubble (an even number); the grid is 2 × `cells` by 4 × `cells` |
 | `--time` | `3` | length of the run in time units of the benchmark |
+| `--follow` | off | small cells only around the interface, in blocks that follow it; `--cells` are then the cells across the diameter at the interface, a multiple of 32 |
 | `--gif PATH` | off | also save an animation of the phase field next to the curves |
 
 The script prints the set-up that `Simulation` chose, the numbers of the

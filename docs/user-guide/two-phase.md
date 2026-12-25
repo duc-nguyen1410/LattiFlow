@@ -10,7 +10,7 @@
 is one call that takes all its parameters together. `Simulation` has the same calls
 in your own units.*
 
-Two immiscible fluids, light and heavy, on a uniform grid: a
+Two immiscible fluids, light and heavy: a
 conservative phase field φ (0 light, 1 heavy) tracks the interface
 (conservative Allen–Cahn equation) and a velocity-based hydrodynamic
 equation holds density ratios up to 1000 (Fakhari et al. 2017;
@@ -46,6 +46,25 @@ that gravity and surface tension give them. Set the boundaries first, then the
 two fluids, gravity and `set_phase`. `add_phase_field` warns when the time
 step is too long for the surface tension or a viscosity too small for the
 density ratio.
+
+## Small cells only around the interface
+
+The interface needs small cells, the fluid away from it mostly does not. In 2D the grid can
+follow the interface: give `refine=[]` to `Simulation` and call `sim.follow()`. For
+the drop above:
+
+```python
+sim = lf.Simulation(size=(0.02, 0.04), ref_length=5e-3, cells=12, ref_velocity=0.1,
+                    viscosity=1e-5, periodic=(True, False), collision="trt", refine=[])
+sim.add_phase_field(density=(900, 1000), viscosity=(5e-5, 1e-5), surface_tension=0.03)
+sim.set_gravity((0, -9.81))
+sim.follow(max_level=2)                                 # 4 * 12 = 48 cells per diameter at the interface
+sim.set_phase(distance=lambda x, y: np.hypot(x - 0.01, y - 0.01) - 2.5e-3)
+```
+
+The results are those of a uniform grid with 48 cells per diameter. How many cell updates it
+saves, what works with it and the rules are in the
+[grid refinement guide](grid-refinement.md#two-fluids-small-cells-around-the-interface).
 
 ## In lattice units
 
@@ -90,7 +109,7 @@ use `collision="trt"`: BGK was unstable at ratios of 100 and 1000 with a drop at
 viscosities of 0.01 and less, and at 1000 with a moving drop at 0.015,
 while TRT and MRT ran at both ratios down to 0.003, the smallest tried. Walls (also
 moving) give a 90° contact angle; pressure boundaries, porous zones, scalars,
-IBM or interpolated bodies, LES, probes and the refined solver are not
+IBM or interpolated bodies, LES and probes are not
 supported with a phase field yet (the solver says so). The flow populations
 use `collision=` (BGK, TRT, MRT; not HRR); φ uses BGK.
 
