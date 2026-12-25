@@ -10,10 +10,13 @@ import lattiflow as lf
 from lattiflow import ecs
 
 DEVICES = ["cpu"] + (["gpu"] if lf.gpu_available() else [])
+PRECISIONS = ["double"] + (["single"] if lf._core.single_precision_available() else [])
+EPS = {"double": 2.0**-52, "single": 2.0**-23}      # spacing of the numbers beside 1
 SCHEMES = {"weno5": "weno5", "fv": "fv", "minmod": lf.FiniteVolume(lf.MUSCL("minmod")),
            "upwind3": lf.FiniteVolume(lf.UpwindBiased()), "centered2": lf.FiniteVolume(lf.Centered())}
 
 every_device = pytest.mark.parametrize("device", DEVICES)
+every_precision = pytest.mark.parametrize("precision", PRECISIONS)
 every_dim = pytest.mark.parametrize("dim", [2, 3])
 every_grid = pytest.mark.parametrize("grid", ["regular", "refined"])
 both_rules = pytest.mark.parametrize("rule", ["flux", "robin"])
@@ -62,17 +65,18 @@ def _stir(s, speed=0.08):
 
 
 @every_device
+@every_precision
 @every_dim
 @both_rules
 @pytest.mark.parametrize("scheme", list(SCHEMES))
-def test_linear_field_stays_in_any_flow(scheme, rule, dim, device):
+def test_linear_field_stays_in_any_flow(scheme, rule, dim, precision, device):
     """C = 0.3 + b . x in a box, with the source b . (rho u) and with walls that let the flux -D b
     through: nothing changes, however the flow moves, if the faces beside the walls and in the corners
     get the values of the linear field, that is, if the ghost values continue it. (For h > 2 D the schemes that
     keep the bounds do not follow the slope beyond C_inf.)"""
     shape, D, h = (20, 18, 16)[:dim], 0.02, 0.03
     b = {"flux": (0.02, 0.04, -0.03), "robin": (0.0, 0.04, 0.0)}[rule][:dim]
-    s = lf.Solver(shape, tau=0.55, device=device, precision="double")
+    s = lf.Solver(shape, tau=0.55, device=device, precision=precision)
 
     def field(*x):
         return 0.3 + sum(slope * (c - 1) for slope, c in zip(b, x))
@@ -93,9 +97,9 @@ def test_linear_field_stays_in_any_flow(scheme, rule, dim, device):
     _stir(s)
     s.run({2: 200, 3: 60}[dim])
     error, speed = _error(s, field), np.abs(s.velocity()).max()
-    print(f"largest change {error:.1e}, speed {speed:.3f}")
+    print(f"largest change {error:.1e} = {error / EPS[precision]:.0f} eps, speed {speed:.3f}")
     assert speed > 0.005
-    assert error < 1e-12
+    assert error < 200 * EPS[precision]
 
 
 LEVELS = {"across": ((16, 0, 0), (32, 32, 16)),     # a level face that crosses both walls
@@ -251,16 +255,17 @@ def test_one_cell_between_two_walls(scheme, device):
 
 
 @every_device
+@every_precision
 @every_grid
 @every_dim
 @pytest.mark.parametrize("diffusivity", [1e-6, 0.03])
 @pytest.mark.parametrize("scheme", ["fv", "minmod"])
-def test_bounds(scheme, diffusivity, dim, grid, device):
+def test_bounds(scheme, diffusivity, dim, grid, precision, device):
     """Random cells of 0 and 1 in a sheared flow between walls that exchange with 0 and with 1, one of
     them weakly: as beside walls with fixed values, no value leaves [0, 1]. A flux can take values out of
     the bounds, but only to its side: into the fluid never below 0, out of it never above 1."""
     shape = (48, 32, 16)[:dim]
-    s = _solver(grid, shape, ((16, 0, 0), (32, 16, 16)), tau=0.6, device=device, precision="double")
+    s = _solver(grid, shape, ((16, 0, 0), (32, 16, 16)), tau=0.6, device=device, precision=precision)
     rules = dict(scalar_bc=["robin", "flux", "flux"])
     ids = np.zeros(shape, np.uint8)
     ids[:, 0] = s.add_boundary("wall", scalar=[0.0, 2e-3, -2e-3], scalar_transfer=10.0, **rules)
@@ -280,7 +285,7 @@ def test_bounds(scheme, diffusivity, dim, grid, device):
             low[i], high[i] = min(low[i], *map(np.min, c)), max(high[i], *map(np.max, c))
     print(f"robin {low[0]:.1e} and 1 + {high[0] - 1:.1e}, flux in {low[1]:.1e} to {high[1]:.2f}, "
           f"flux out {low[2]:.2f} to 1 + {high[2] - 1:.1e}")
-    assert min(low[:2]) > -5e-15 and max(high[0], high[2]) < 1 + 5e-15
+    assert max(-low[0], -low[1], high[0] - 1, high[2] - 1) < 20 * EPS[precision]
     assert high[1] > 1.01 and low[2] < -0.01            # the fluxes have acted
 
 

@@ -20,9 +20,9 @@ def _check(what, value, allowed):
 class MUSCL:
     """Face values from limited slopes: a scalar that starts between two values stays between
     them (to round-off, without sources), also with diffusion and at walls. Only a wall with a given
-    flux can take it out: above the larger value if it adds scalar, below the smaller if it removes
-    scalar. Second order where the scalar is smooth; the limiter flattens maxima and minima. Two
-    stages in time (SSP-RK2).
+    flux takes it out, which is right, not an error: above the larger value if it adds scalar, below
+    the smaller if it takes scalar out. Second order where the scalar is smooth; the limiter flattens
+    maxima and minima. Two stages in time (SSP-RK2).
 
     Parameters
     ----------

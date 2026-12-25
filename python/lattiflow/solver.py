@@ -956,10 +956,11 @@ class Solver:
         ``diffusivity <= 1 / (4 dim)``, whatever the flux or the transfer
         coefficient of a wall. Every ``scalar_bc`` of :meth:`add_boundary`,
         resting bodies and sponge layers work; at an outlet backflow carries
-        the value of the last cell. A wall with ``scalar_bc="flux"`` can move
-        values out of the bounds (above the largest if it adds scalar, below
-        the smallest if it takes scalar out); "robin" with a ``scalar`` inside
-        the bounds cannot. :meth:`run` raises for immersed (IBM) bodies,
+        the value of the last cell. New maxima at a wall that adds scalar
+        (``scalar_bc="flux"``) are right, not an error, and so are new minima
+        at one that takes scalar out; neither moves values out of the bounds
+        on the other side. A wall with "robin" and a ``scalar`` inside the
+        bounds keeps them. :meth:`run` raises for immersed (IBM) bodies,
         porous zones and the adjoint. It has no populations (its state is
         :meth:`fv_state`) and cannot be checkpointed.
         Guide: docs/scalar-porous-guide.md.

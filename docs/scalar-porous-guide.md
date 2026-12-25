@@ -383,10 +383,10 @@ When not to use it:
 It works with every rule for a scalar at a boundary (`scalar_bc`), resting bodies
 (`add_geometry`: no flux through the body), velocity inlets, outlets and sponge layers. The flux of
 `scalar_bc="flux"` and the coefficient of `"robin"` mean the same as for a lattice scalar (the sign
-too), so that only `scheme=` changes in a script. A wall with a given flux can take a scalar with
-`"fv"` out of the range that it started in: above the largest value if it adds scalar, below the
-smallest if it takes scalar out. A wall with `"robin"` cannot, if its `scalar` lies in that range.
-Where the flow comes back through an outlet
+too), so that only `scheme=` changes in a script. A wall with a given flux takes a scalar with
+`"fv"` out of the range that it started in, which is right, not an error: above the largest value if it
+adds scalar, below the smallest if it takes scalar out, never out on the other side. A wall with
+`"robin"` does not, if its `scalar` lies in that range. Where the flow comes back through an outlet
 it carries the value of the last cell. On a refined grid
 (`Simulation(refine=...)`, `RefinedSolver`) the call is the same. A constant
 stays constant to round-off everywhere, also beside a body and across the level
