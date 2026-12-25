@@ -114,8 +114,8 @@ RESTART = [(_one_scalar, 1e-12), (_two_scalars, 1e-12), (_source_fv, 1e-12), (_s
 def test_restart_is_the_same_run(scheme, device, make, tol):
     # after set_state(x) the run depends on x and the number of steps only: twice the same
     # arrays, whatever the solver did in between, and the run that was not interrupted.
-    # Measured |restart - direct| / |change|: 0 with weno5 scalars only,
-    # up to 2.3e-14 beside a lattice scalar, 3.8e-11 beside a lattice scalar with a source (its
+    # Measured |restart - direct| / |change| over the schemes: up to 2.8e-14 with one finite-volume
+    # scalar (mostly 0), 2.3e-14 beside a lattice scalar, 4.0e-11 beside a lattice scalar with a source (its
     # value per cell is settled from the velocity: test_flow_map_with_background_gradients)
     s = make(device, scheme)
     s.run(40)                              # windows chosen by the solver

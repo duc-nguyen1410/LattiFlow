@@ -249,8 +249,8 @@ SSP-RK2 is a mean of two such stages. Two rules see to it:
   largest part of its mass that a cell gave away in the window, and `fv_parts()` splits the window for the
   scalar into equal parts, 1 in nearly all cases, so that the weight above stays positive.
 
-A window that `fv_window` fixes is split in the same way. `"weno5"`, `"fv-upwind3"` and `"fv-centered2"`
-are not bounded.
+A window that `fv_window` fixes is split in the same way, except in `lattiflow.ecs`, which raises an error
+([ECS guide §2.2](../ecs-guide.md#22-the-flow-map)). `"weno5"`, `"fv-upwind3"` and `"fv-centered2"` are not bounded.
 
 ### A fixed window, and the state between two runs
 
@@ -373,8 +373,8 @@ boundaries, two-phase flow, the adjoint and the exact tangent steps
 (`ecs.tangent`, `ecs.vector_jacobian`, `ecs.optimal_perturbation`). A
 finite-volume scalar has no populations (`populations(s)` raises; its state is
 `fv_state(s)`, above). `Solver` cannot save it in a checkpoint; `RefinedSolver`
-can. `lattiflow.ecs` takes `"weno5"` on a uniform grid, with a fixed window; it refuses the other
-finite-volume schemes, and all of them on a refined grid. MPI refuses finite-volume scalars.
+can. `lattiflow.ecs` takes them on a uniform grid, with a fixed window, and refuses them on a refined
+grid. MPI refuses finite-volume scalars.
 `FiniteVolume(bounds=(lower, upper))`, limits for schemes that do not keep the bounds by themselves,
 raises "not available yet".
 
