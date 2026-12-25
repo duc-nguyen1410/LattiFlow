@@ -1,5 +1,5 @@
 // The collision with two opposite directions at a time (CollisionModel::collide_pairs in
-// collision.hpp: TRT, and BGK with the Smagorinsky model) gives the populations of the textbook
+// collision.hpp: TRT, MRT, and BGK with the Smagorinsky model) gives the populations of the textbook
 // form, feq() and guo_force() of every direction put into relax(), to round-off; also the density,
 // the sum over the directions. Random populations, velocities and forces; every lattice, with and
 // without the eddy viscosity, a porosity, both precisions, CPU and GPU.
@@ -71,7 +71,7 @@ void same_populations(const char* lattice, Collision kind, double cs2, double in
   const double eps = sizeof(Real) == 8 ? 2.3e-16 : 1.2e-7;
   char what[220];
   std::snprintf(what, sizeof what, "%s %s, %s%s, %s force%s, 1/eps = %.1f: largest difference %.1e, of the density %.1e",
-                lattice, sizeof(Real) == 8 ? "double" : "single", kind == Collision::BGK ? "BGK" : "TRT",
+                lattice, sizeof(Real) == 8 ? "double" : "single", kind == Collision::BGK ? "BGK" : (kind == Collision::TRT ? "TRT" : "MRT"),
                 cs2 > 0 ? " with eddy viscosity" : "", Force ? "with" : "without", second == 0 ? " of first order" : "",
                 inv_eps, most, mass);
   check(most <= 4 * eps && mass <= 8 * eps, what);
@@ -87,6 +87,12 @@ void all_models(const char* lattice) {
     same_populations<S, Real, Exec, true>(lattice, Collision::TRT, 0.01, 2.5, 0.0);
     same_populations<S, Real, Exec, true>(lattice, Collision::BGK, 0.0, 1.0, 0.0);
     same_populations<S, Real, Exec, false>(lattice, Collision::TRT, 0.01, 1.0);
+    if constexpr (MrtBasis<S>::defined) {
+      same_populations<S, Real, Exec, true>(lattice, Collision::MRT, 0.0, 1.0);
+      same_populations<S, Real, Exec, true>(lattice, Collision::MRT, 0.01, 2.5);
+      same_populations<S, Real, Exec, true>(lattice, Collision::MRT, 0.01, 1.0, 0.0);
+      same_populations<S, Real, Exec, false>(lattice, Collision::MRT, 0.0, 1.0);
+    }
   };
   both(double{});
   both(float{});
