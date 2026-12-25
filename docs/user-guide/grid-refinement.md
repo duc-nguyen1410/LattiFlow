@@ -198,10 +198,10 @@ for _ in range(4):
 ```
 
 ```text
-t = 10.0: drag coefficient 3.078, lift coefficient +0.096, 140800 cells in 550 blocks
-t = 20.0: drag coefficient 1.636, lift coefficient +0.861, 161536 cells in 631 blocks
-t = 30.0: drag coefficient 1.507, lift coefficient -0.111, 174592 cells in 682 blocks
-t = 40.0: drag coefficient 1.747, lift coefficient -0.235, 166144 cells in 649 blocks
+t = 10.0: drag coefficient 3.034, lift coefficient +0.116, 105472 cells in 412 blocks
+t = 20.0: drag coefficient 1.644, lift coefficient +0.879, 126208 cells in 493 blocks
+t = 30.0: drag coefficient 1.420, lift coefficient -0.094, 136960 cells in 535 blocks
+t = 40.0: drag coefficient 1.624, lift coefficient -0.220, 130816 cells in 511 blocks
 ```
 
 ![Vorticity behind the cylinder at three times of one period, with the outlines of the blocks](../cylinder_follow.png)
@@ -234,30 +234,52 @@ smallest ones (level 2, 64 cells per diameter) move with the vortices.*
 **Against fixed grids.** The case of the picture for 150 D/U, with 16 cells per
 diameter on level 0 and 64 on level 2 ([script](cylinder_follow.py),
 [runs](cylinder_follow_runs.txt)). Drag, lift and Strouhal number are over whole
-periods in the last 60 D/U; the cells are the mean over the run.
+periods in the last 60 D/U; the cells are the mean over the run, and the time is
+that of an NVIDIA A30.
 
-| Grid | Cells | Cell updates | Drag coefficient | Lift amplitude | Strouhal number |
-|---|---|---|---|---|---|
-| uniform, 64 cells per diameter | 578 340 | 9.14 · 10¹⁰ | 1.6510 | 0.4209 | 0.1935 |
-| level 2 in the whole wake | 400 896 | 5.86 · 10¹⁰ | 1.6509 | 0.4208 | 0.1935 |
-| level 1 in the wake, level 2 around the cylinder | 132 096 | 1.32 · 10¹⁰ | 1.6514 | 0.4218 | 0.1935 |
-| `follow(vorticity=0.05)` | 197 116 | 2.48 · 10¹⁰ | 1.6510 | 0.4208 | 0.1935 |
-| `follow(vorticity=0.1)`, the default | 136 303 | 1.44 · 10¹⁰ | 1.6510 | 0.4208 | 0.1935 |
-| `follow(vorticity=0.2)` | 91 284 | 7.92 · 10⁹ | 1.6512 | 0.4221 | 0.1934 |
+| Grid | Cells | Cell updates | Time | Drag coefficient | Lift amplitude | Strouhal number |
+|---|---|---|---|---|---|---|
+| uniform, 64 cells per diameter | 578 340 | 9.14 · 10¹⁰ | 19.4 s | 1.6510 | 0.4209 | 0.1935 |
+| level 2 in the whole wake | 400 896 | 5.86 · 10¹⁰ | 30.5 s | 1.6509 | 0.4208 | 0.1935 |
+| level 1 in the wake, level 2 around the cylinder | 132 096 | 1.32 · 10¹⁰ | 13.1 s | 1.6514 | 0.4218 | 0.1935 |
+| `follow(vorticity=0.05)` | 176 167 | 2.21 · 10¹⁰ | 19.6 s | 1.6514 | 0.4217 | 0.1935 |
+| `follow(vorticity=0.1)`, the default | 117 839 | 1.21 · 10¹⁰ | 14.6 s | 1.6514 | 0.4216 | 0.1935 |
+| `follow(vorticity=0.2)` | 72 851 | 5.65 · 10⁹ | 11.1 s | 1.6516 | 0.4227 | 0.1935 |
 
 With the default limit, drag, lift and Strouhal number are those of the uniform
-grid to 0.03 %, with a sixth of the cell updates. The boxes of the third row need
-about as many updates, and their lift is 0.2 % off. With the limit 0.2
-the run is about as good as with these boxes and needs 40 % fewer updates. The
-boxes were put there by hand, after a look at the wake; `follow()` found these
-regions by itself.
+grid to 0.2 %, with 13 % of its cell updates. This rest comes from the outlet, which
+acts half a cell of its level inside the domain: with a box of level 2 there as
+well, `refine=[((18.5, -3), (19, 3), 2)]`, they are 1.6510, 0.4208 and 0.1935
+after 1.44 · 10¹⁰ updates. The boxes of the third row need about as many updates
+as `follow()`, but they were put there by hand, after a look at the wake;
+`follow()` found these regions by itself. The time falls less than the
+number of updates: on this GPU the uniform solver does 4.7 · 10⁹ updates per
+second, the refined one 0.5 to 1.9 · 10⁹, fewer on a smaller grid. Looking at the
+flow and changing the blocks takes 7 to 12 % of the time here.
 
-**When it pays.** One block is 16 cells of its level wide, so the domain has to be
-large compared with the regions that need small cells. Boundary layers count too:
-in the narrow channel with no-slip walls at the top of this page (`cells=10`, one
-block of level 0 is 1.6 diameters wide) `follow(vorticity=0.1, max_level=2)` refines
-along both walls and uses 155 000 to 183 000 cells, more than the uniform grid
-(162 004). The two boxes there, 44 032 cells, are the better choice, because you
+**In 3D.** A sphere at Re = 100 in a box of 16 × 8 × 8 diameters, with 12 cells per
+diameter on level 0 and 48 on level 2, for 30 D/U ([script](sphere_follow.py),
+[runs](sphere_follow_runs.txt)):
+
+| Grid | Cells | Cell updates | Drag coefficient |
+|---|---|---|---|
+| level 2 in the whole near wake | 10 485 760 | 1.92 · 10¹¹ | 1.1172 |
+| level 1 in the near wake, level 2 around the sphere | 2 572 288 | 2.34 · 10¹⁰ | 1.1179 |
+| `follow(vorticity=0.05)` | 7 733 248 | 1.29 · 10¹¹ | 1.1176 |
+| `follow(vorticity=0.1)` | 5 603 874 | 8.46 · 10¹⁰ | 1.1176 |
+
+The drag is the same to 0.1 %. This flow is steady, and its drag needs the
+smallest cells at the surface only, so the boxes are the cheapest here. `follow()`
+also puts them into the shear layer around the wake. Looking at the flow and
+changing the blocks takes about 5 % of the time.
+
+**When it pays.** When the small scales move through the domain, as vortices do.
+For the force on a body in a steady flow boxes around the body are cheaper. One
+block is 16 cells of its level wide, so the domain has to be large compared with
+the regions that need small cells. Boundary layers count too: in the narrow
+channel with no-slip walls at the top of this page (`cells=10`, one block of level 0
+is 1.6 diameters wide) `follow(vorticity=0.1, max_level=2)` refines along both walls
+and uses 136 000 to 163 000 cells, as many as the uniform grid (162 004). The two boxes there, 44 032 cells, are the better choice, because you
 know that the walls do not matter for the drag of the cylinder and the solver
 does not.
 
