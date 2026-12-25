@@ -30,11 +30,11 @@ struct FvFaceBounds {
   FView start;     // its values at the start of its window
   double D;        // diffusivity times window
   double lo, hi, near, give;  // bounds; Field::near and give of the coarser level
-  int axis;                   // only the faces along it: a cell in a corner has one along each
+  int axis;                   // kToCoarse: only the faces along it, for a cell in a corner has one along each
 
   KOKKOS_FUNCTION void operator()(const int k) const {
     const FvFace f = faces(k);
-    if (f.ax != axis) return;
+    if (what == kToCoarse && f.ax != axis) return;
     const int upper = f.side > 0;
     int x, y, z;
     fv_coords<Dim, B>(f.p, x, y, z);
@@ -129,7 +129,7 @@ void RefinedWeno<Dim, B, Real, Exec, FView, CView, NbrView, TableView>::limit(in
   const auto each_face = [&](typename Faces::What what, const FaceView& faces) {
     face.what = what;
     face.faces = faces;
-    for (face.axis = 0; face.axis < Dim; ++face.axis)
+    for (face.axis = 0; face.axis < (what == Faces::kToCoarse ? Dim : 1); ++face.axis)
       Kokkos::parallel_for("lattiflow::fv_face_bounds", Range(0, faces.extent(0)), face);
   };
   each_face(Faces::kToFine, l.to_fine);
@@ -148,7 +148,8 @@ void RefinedWeno<Dim, B, Real, Exec, FView, CView, NbrView, TableView>::limit(in
   Kokkos::deep_copy(l.c2, Real(1));
   Kokkos::parallel_for("lattiflow::fv_bounds", cells, k);
   const int nh = int(halo_.extent(0));
-  for (const FView& v : {l.c1, l.c2})
+  const FView shares[2] = {l.c1, l.c2};  // (nvcc 12.4 does not take the braces in the loop)
+  for (const FView& v : shares)
     Kokkos::parallel_for("lattiflow::fv_copy_halo", Range(0, index_t(nh) * l.nblocks),
                          FvCopyHalo<Dim, B, FView, ListView, NbrView>{v, halo_, l.nbr, nh, 1});
   k.mix = true;

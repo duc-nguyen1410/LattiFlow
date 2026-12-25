@@ -110,7 +110,7 @@ docs/scalar_porous/compare_schemes.py`, about a minute on the CPU).
 | `"fv-minmod"` | 0.91 | 0.74 | no |
 | `"fv-upwind3"` | 0.63 | 0.41 | 0.2 |
 | `"fv-upwind1"` | 1.42 | 1.25 | no |
-| `"fv-centered2"` | 1.96 | 1.36 | 0.9 |
+| `"fv-centered2"` | 1.95 | 1.36 | 0.9 |
 | `"weno5"`, `bounds=(0, 1)` | 0.53 | 0.30 | no |
 | `"fv-upwind3"`, `bounds=(0, 1)` | 0.60 | 0.37 | no |
 | `"fv-centered2"`, `bounds=(0, 1)` | 0.76 | 0.51 | no |
@@ -406,8 +406,8 @@ fine cells then take. With a scheme that keeps the bounds the order is therefore
   around it and $O$, the largest part of its mass that a cell of the level gave away (`fv_outflow()`): the halo
   cell at the face is within $(\tfrac14 + O)\,d_0$ of $C_0$, and the largest value at the face within
   $0.703\,d_0$ (`FvBoundCoarse`). In a linear field the first moves by no more than that and the second
-  by $0.58\,d_0$, so nothing is cut there either. (Without this limit a stream of 0.124 per step that
-  starts against a wall left $[0, 1]$ by $1.7\cdot10^{-4}$, in a coarse cell beside the level face and the wall.);
+  by $0.58\,d_0$, so nothing is cut there either. Without this limit a stream of 0.124 per step that
+  starts against a wall left $[0, 1]$ by $1.7\cdot10^{-4}$, in a coarse cell beside the level face and the wall;
 - no window ends inside a window of the coarser level ($m_L \le \max(1, m_{L+1}/2)$), so that a coarse
   value is interpolated in time, not extrapolated;
 - a coarse window that has to be split into parts (a flow that speeds up suddenly) is made twice: at once, for
@@ -498,9 +498,11 @@ checks the names, the objects and the checkpoints.
 `python/tests/test_scalar_bounds.py` checks `bounds=(0, 1)` with `"weno5"`, `"fv-upwind3"` and `"fv-centered2"` in the
 same cases, on the regular grid and on refined ones. Largest values measured, double precision:
 
-- $[0, 1]$: a square, random squares and cubes, walls, a sponge, an inlet that starts, a stream that hits a wall or a body:
-  outside by 11 eps. Only a constant 1 that fills a channel drifts further, by 110 eps in 3200 steps, and by more without `bounds`;
-- the total $\sum\rho C$: $4\cdot10^{-14}$ of its value in 1000 steps, also across level faces in a uniform stream;
+- $[0, 1]$: a square, random squares and cubes, walls, a sponge, a stream that starts against a wall or a body: outside by
+  9 eps, and by 16 eps in runs with random patches, streams and vortices. A channel that fills with the value 1 through its
+  inlet: by 30 eps, because round-off moves a constant there (by up to 109 eps in 3200 steps; without `bounds` by up to 735);
+- the total $\sum\rho C$ in 1000 steps: $1.1\cdot10^{-13}$ of its value, and $4\cdot10^{-14}$ across level faces in a
+  uniform stream;
 - a sine squared that touches 0 and 1, carried along the diagonal with `"weno5"`: on the regular grid the errors are those without
   `bounds`, bit for bit, and their order is 3.1 to 3.2. Across the faces of a finer box the mean error is 1 to 2 % larger than
   without `bounds` and the largest 14 to 27 %; the orders are 2.0 and 1.9. The interpolation between the levels takes the
