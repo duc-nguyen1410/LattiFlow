@@ -103,11 +103,11 @@ struct FixedCollision : CollisionModel<Real> {
   }
 };
 // body(FixedCollision of this model), and body(model) for the models without a choice at run time.
-template <class Model, class Body>
+template <class S, class Model, class Body>
 inline void with_fixed(const Model& model, const Body& body) {
   body(model);
 }
-template <class Real, class Body>
+template <class S, class Real, class Body>
 inline void with_fixed(const CollisionModel<Real>& m, const Body& body) {
   const auto of_kind = [&](auto kind) {
     if (m.cs2 > Real(0))
@@ -117,10 +117,10 @@ inline void with_fixed(const CollisionModel<Real>& m, const Body& body) {
   };
   if (m.kind == Collision::TRT)
     of_kind(std::integral_constant<Collision, Collision::TRT>{});
-  else if (m.kind == Collision::MRT)
-    of_kind(std::integral_constant<Collision, Collision::MRT>{});
-  else
+  else if (m.kind == Collision::BGK)
     of_kind(std::integral_constant<Collision, Collision::BGK>{});
+  else if constexpr (MrtBasis<S>::defined)
+    of_kind(std::integral_constant<Collision, Collision::MRT>{});
 }
 
 // The records of a level by rows: those of row r are cells(n, 1), of the cell at x = cells(n, 0),
@@ -211,7 +211,7 @@ struct StepRow<Force,
     if constexpr (Force) force(p, b, F);
     const bool all = fluid == B;  // then f* goes to its place at once
     Real* const to = all ? &cell.g_out(p, 0, b) : out[0];
-    with_fixed(cell.model, [&](const auto& model) {
+    with_fixed<S>(cell.model, [&](const auto& model) {
       collide(cell.table, f, F, cell.omega, model, to, all ? Shape::cells : B, j);
     });
     if (!all)
@@ -454,7 +454,7 @@ struct FillCells {
       for (int j = 0; j < K; ++j) m[j][v] = m[j][0];
       for (int d = 0; d < 3; ++d) fs[d][v] = fs[d][0], ft[d][v] = ft[d][0];
     }
-    with_fixed(fill.model, [&](const auto& model) { populations(fill, model, m, fs, ft, coarse, out); });
+    with_fixed<S>(fill.model, [&](const auto& model) { populations(fill, model, m, fs, ft, coarse, out); });
     for (int i = 0; i < S::Q; ++i)
       for (int v = 0; v < n; ++v) {
         const HaloEntry& e = fill.entries(first + v);
