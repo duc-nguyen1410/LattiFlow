@@ -91,10 +91,10 @@ three cases:
 - an outlet of the kind `pressure_extrapolated`, `outflow` or `zero_gradient`:
   its condition acts at the first fluid cell, which has another place on every
   level. A change of the level there moves the outlet by a quarter of a cell or
-  more, and that sends a sound wave through the flow: the lift of a cylinder in a
-  channel jumped by 5 to 8 · 10⁻³ (root mean square) each time, and by
-  10⁻⁴ since these blocks stay on `max_level`. A `pressure` outlet acts at the
-  face itself and has no such jump.
+  more, and that sends a sound wave through the flow. In the wake of a cylinder at
+  Re = 100 the fast noise in the lift coefficient was 5 to 8 · 10⁻³ (root mean
+  square); it is 10⁻⁴ since these blocks stay on `max_level`. A `pressure` outlet
+  acts at the face itself and has no such jump.
 
 What `rebuild()` cannot do yet is listed in `can_change()`; the run stops with an
 error that names it: 3D, collision models other than BGK, LES, scalars, forces,
