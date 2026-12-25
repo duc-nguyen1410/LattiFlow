@@ -20,10 +20,11 @@
 
 namespace lattiflow::detail {
 
-// Whether InnerStage knows every member of the stage. It knows the 24 that ScalarStage had when it
-// was written. With one more, an option was added: all cells then take the full form, until
-// the option is also in InnerStage (or fv_short_form() leaves the stages out that use it) and the
-// numbers here are raised.
+// Whether InnerStage knows every member of the stage: ScalarStage has as many as the first list
+// below. With one more, all cells take the full form: slower, never wrong. A new member of
+// ScalarStage therefore needs two changes here:
+//   1. InnerStage does what it stands for, or fv_short_form() returns false while it is in use;
+//   2. both lists get one {} more (tests/test_weno_inner.cpp fails until then).
 template <class Stage>
 constexpr bool fv_known_members() {
   constexpr bool all = requires {
