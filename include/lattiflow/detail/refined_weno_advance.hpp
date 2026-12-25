@@ -69,10 +69,19 @@ struct FvFromFine {
   }
 };
 
+// Value beyond the wall e of a cell of value C at it, along axis ax: a ghost value of the
+// stencil (fv_cell_fluxes). D: diffusivity of the level of the cell.
+template <class Entry>
+KOKKOS_FUNCTION double fv_beyond(const Entry& e, int s, int ax, double C, double D) {
+  const double un = ax == 0 ? e.ux : (ax == 1 ? e.uy : e.uz);
+  const FvWall<double> w = fv_wall<double>(e, s, 1.0, un);
+  return w.value ? 2.0 * w.c - C : (w.slope ? C + w.into(C, D, 0.0) / D : C);
+}
+
 // Mean of the parabola through the cell and its neighbours over one half of the
 // cell: c +- (c_+ - c_-) / 8 per axis (Taylor: third order), and the mixed
 // second derivative. The 2^dim children sum up to the coarse cell exactly. A
-// neighbour in a wall is the value mirrored about the wall, as in the stencil.
+// neighbour in a wall is the value beyond the wall, as in the stencil.
 template <int Dim, int B, class Real, class FView, class LinkView, class FlagView, class TableView>
 struct FvFromCoarse {
   using Shape = FvShape<Dim, B>;
@@ -83,14 +92,14 @@ struct FvFromCoarse {
   double w;  // weight of `now`
   int s;     // scalar
   int nc;
+  double D;  // diffusivity of the coarse level
 
-  KOKKOS_FUNCTION double mirror(int wall, int b, double val) const {
-    const auto& e = table(flags(wall, b));
-    return e.scalar_type[s] == kScValue ? 2.0 * double(e.scalar_value[s]) - val : val;
+  KOKKOS_FUNCTION double mirror(int wall, int b, int ax, double val) const {
+    return fv_beyond(table(flags(wall, b)), s, ax, val, D);
   }
   KOKKOS_FUNCTION double at(const FView& f, int q, int b, int c, int ax, int o) const {
     const int n = q + o * Shape::stride(ax);
-    return is_boundary(flags(n, b)) ? mirror(n, b, double(f(q, c, b))) : double(f(n, c, b));
+    return is_boundary(flags(n, b)) ? mirror(n, b, ax, double(f(q, c, b))) : double(f(n, c, b));
   }
   KOKKOS_FUNCTION double child(const FView& f, const FvLink& l, int c) const {
     const double c0 = double(f(l.q, c, l.qb));
@@ -110,7 +119,7 @@ struct FvFromCoarse {
             else if (!is_boundary(flags(qe, l.qb)))
               d = at(f, qe, l.qb, c, a, oa);
             else
-              d = mirror(qa, l.qb, mirror(qe, l.qb, c0));
+              d = mirror(qa, l.qb, a, mirror(qe, l.qb, e, c0));
             mixed += oa * oe * d;
           }
         sum += sa * se * mixed / 64.0;
@@ -131,7 +140,7 @@ struct FvFromCoarse {
 
 // Smallest and largest value of scalar s around cell (q, b), for limited face values: those of
 // the fluid cells from `from` to `to` along every axis, and of the walls there with a fixed
-// value. lo, hi: a value to start with. at(n): value in cell n.
+// value or a Robin condition (C_inf). lo, hi: a value to start with. at(n): value in cell n.
 template <int Dim, int B, class FlagView, class TableView, class At>
 KOKKOS_FUNCTION void fv_range(const FlagView& flags, const TableView& table, int s, int q, int b,
                               int from, int to, const At& at, double& lo, double& hi) {
@@ -141,7 +150,11 @@ KOKKOS_FUNCTION void fv_range(const FlagView& flags, const TableView& table, int
       for (int x = from; x <= to; ++x) {
         const int n = q + x + y * Shape::stride(1) + z * Shape::stride(2);
         const CellId id = flags(n, b);
-        if (is_boundary(id) && table(id).scalar_type[s] != kScValue) continue;
+        if (is_boundary(id)) {
+          const auto& e = table(id);
+          const bool robin = e.scalar_type[s] == kScRobin && e.scalar_transfer[s] > 0;
+          if (e.scalar_type[s] != kScValue && !robin) continue;
+        }
         const double v = is_boundary(id) ? double(table(id).scalar_value[s]) : at(n);
         lo = Kokkos::fmin(lo, v);
         hi = Kokkos::fmax(hi, v);
@@ -177,6 +190,7 @@ struct FvBoundFine {
 // The fine cells beside the cell can then take no more out of it than its own scheme
 // (kFvSlope), and it keeps the bounds. In a linear field a child differs by 1/4 of that
 // distance, so that nothing is cut where the scalar is smooth, but at a maximum or minimum.
+// (A wall with a fixed flux sets no bound: the value beyond it counts as one.)
 template <int Dim, int B, class Real, class FView, class LinkView, class FlagView, class TableView>
 struct FvBoundCoarse {
   FView v, old, now;
@@ -186,6 +200,7 @@ struct FvBoundCoarse {
   double w;  // weight of `now`
   int s;     // scalar
   int nc;
+  double D;  // diffusivity of the coarser level
   static constexpr double kChild = 0.3;
   KOKKOS_FUNCTION void operator()(const int k) const {
     const FvLink l = links(k);
@@ -197,6 +212,13 @@ struct FvBoundCoarse {
       const double mid = at(l.q);
       double lo = mid, hi = mid;
       fv_range<Dim, B>(flags, table, s, l.q, l.qb, -1, 1, at, lo, hi);
+      for (int i = 0; i < 2 * Dim; ++i) {
+        const CellId id = flags(l.q + (i % 2 ? 1 : -1) * FvShape<Dim, B>::stride(i / 2), l.qb);
+        if (!is_boundary(id) || table(id).scalar_type[s] != kScFlux) continue;
+        const double beyond = fv_beyond(table(id), s, i / 2, mid, D);
+        lo = Kokkos::fmin(lo, beyond);
+        hi = Kokkos::fmax(hi, beyond);
+      }
       const double most = kChild * Kokkos::fmin(mid - lo, hi - mid);
       v(l.p, c, l.b) = Real(Kokkos::fmin(Kokkos::fmax(double(v(l.p, c, l.b)), mid - most), mid + most));
     }
@@ -228,7 +250,7 @@ KOKKOS_FUNCTION FvAxis<Real, R> fv_block_axis(const FView& c, const FView& js, c
           un = e.amp * bc_u(Block::index(x + (ax == 0) * side, y + (ax == 1) * side,
                                          z + (ax == 2) * side), ax, b);
         (side < 0 ? r.lo : r.hi) = k;
-        (side < 0 ? r.wlo : r.whi) = fv_wall(e, s, dt * un);
+        (side < 0 ? r.wlo : r.whi) = fv_wall(e, s, dt, dt * un);
         break;
       }
       r.v[R + side * k] = c(q, 0, b);
@@ -470,15 +492,16 @@ void RefinedWeno<Dim, B, Real, Exec, FView, CView, NbrView, TableView>::from_coa
     int L, int s, const FView& v, const FView& old, const FView& now, double w, const TableView& table) {
   const LinkView links = levels[L].coarse;
   const FlagView flags = levels[L - 1].flags;
+  const double D = levels[L - 1].sc[s].D;
   const int nc = int(v.extent(1));
   if (links.extent(0) == 0) return;
   Kokkos::parallel_for("lattiflow::fv_from_coarse", Range(0, links.extent(0)),
                        FvFromCoarse<Dim, B, Real, FView, LinkView, FlagView, TableView>{
-                           v, old, now, links, flags, table, w, s, nc});
+                           v, old, now, links, flags, table, w, s, nc, D});
   if (fv_limited(levels[L].sc[s].scheme))
     Kokkos::parallel_for("lattiflow::fv_bound_coarse", Range(0, links.extent(0)),
                          FvBoundCoarse<Dim, B, Real, FView, LinkView, FlagView, TableView>{
-                             v, old, now, links, flags, table, w, s, nc});
+                             v, old, now, links, flags, table, w, s, nc, D});
 }
 
 template <int Dim, int B, class Real, class Exec, class FView, class CView, class NbrView,

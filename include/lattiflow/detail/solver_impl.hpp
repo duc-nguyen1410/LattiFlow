@@ -2522,17 +2522,8 @@ class KokkosSolver final : public Solver {
     if (!ibm_.empty()) return "immersed bodies (IBM)";
     if (adj_.active() || sadj_.active() || shape_.active())
       return "the adjoint (set_brinkman, shape markers)";
-    bool used[256] = {};
-    for (CellId id : ids_host_) used[id] = true;
-    for (int id = 1; id < 256; ++id) {
-      if (!used[id]) continue;
+    for (CellId id : ids_host_)
       if (id >= kFirstPorousId) return "porous zones (add_porous)";
-      for (int s = 0; s < int(scalars_.size()); ++s) {
-        const int st = table_host_(id).scalar_type[s];
-        if (scalars_[s].fv && (st == kScFlux || st == kScRobin))
-          return "Flux or Robin scalar boundaries (only zero flux, fixed values and outflow)";
-      }
-    }
     return "";
   }
 

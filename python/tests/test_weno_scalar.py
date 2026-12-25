@@ -159,14 +159,6 @@ def test_unsupported_combinations_raise_at_run(tmp_path):
     _with_weno(s)
     with pytest.raises(RuntimeError, match="porous"):
         s.run(1)
-    # a Flux scalar boundary
-    s = lf.Solver((n, n), device="cpu")
-    ids = np.zeros((n, n), dtype=np.uint8)
-    ids[:, 0] = s.add_boundary("wall", scalar=1e-4, scalar_bc="flux")
-    s.geometry = ids
-    _with_weno(s)
-    with pytest.raises(RuntimeError, match="Flux"):
-        s.run(1)
     # checkpoint
     s = _with_weno(lf.Solver((n, n), device="cpu"))
     with pytest.raises(RuntimeError, match="checkpoint"):

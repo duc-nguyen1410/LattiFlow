@@ -1105,7 +1105,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
       const bool same = saved == fv_force_b_;
       if (!same)  // another buoyancy is set now: its force from the values of the file
         for (int s = 0; s < int(scalars_.size()); ++s)
-          if (scalars_[s].fv) fv_.refresh(s, table_);
+          if (scalars_[s].fv) fv_.refresh(s, scalars_[s].diffusivity, table_);
       for (int L = 0; L < num_levels(); ++L) {
         if (same)
           levels_[L].force = last[L];
@@ -2058,18 +2058,14 @@ class RefinedKokkosSolver final : public RefinedSolver {
       l.sc.push_back({FView(), FView(), CView("lattiflow::refined_c", Shape::cells, l.nblocks)});
   }
 
-  // The boundary ids next to the fluid or in it, and porous zones.
+  // Whether there are porous zones.
   template <class Ids>
   void fv_geometry(const std::vector<Ids>& ids) {
     fv_porous_ = false;
-    fv_used_.fill(false);
     for (int L = 0; L < num_levels(); ++L)
       for (int b = 0; b < levels_[L].nblocks; ++b)
-        for (int p = 0; p < Shape::cells; ++p) {
-          const CellId id = ids[L](p, b);
-          if (id >= kFirstPorousId) fv_porous_ = true;
-          fv_used_[id] = true;
-        }
+        for (int p = 0; p < Shape::cells; ++p)
+          if (ids[L](p, b) >= kFirstPorousId) fv_porous_ = true;
   }
 
   // What run() cannot do with finite-volume scalars (empty: all is supported).
@@ -2077,13 +2073,6 @@ class RefinedKokkosSolver final : public RefinedSolver {
     if (ibm_.num_bodies() > 0) return "immersed bodies (IBM)";
     if (brinkman_) return "a Brinkman field (set_brinkman)";
     if (fv_porous_) return "porous zones (add_porous)";
-    for (int id = 1; id < next_id_; ++id) {
-      if (!fv_used_[id]) continue;
-      const auto& e = table_host_(id);
-      for (int s = 0; s < int(scalars_.size()); ++s)
-        if (scalars_[s].fv && (e.scalar_type[s] == kScFlux || e.scalar_type[s] == kScRobin))
-          return "Flux or Robin scalar boundaries (only zero flux, fixed values and outflow)";
-    }
     return "";
   }
 
@@ -2098,7 +2087,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
   void set_fv_values(int s) {
     for (int L = 0; L < num_levels(); ++L) fv_copy(L, s, true);
     fv_.new_values(s);
-    fv_.refresh(s, table_);
+    fv_.refresh(s, scalars_[s].diffusivity, table_);
     update_fv_force(true);
     Kokkos::fence();
   }
@@ -3193,7 +3182,6 @@ class RefinedKokkosSolver final : public RefinedSolver {
   FvBuoyancy fv_force_b_, fv_state_b_;  // coefficients in Level::force / force_state
   std::vector<double> sponge_max_;  // largest rate of the sponge layers per level and its step
   bool fv_porous_ = false;   // porous zones, which they do not support
-  std::array<bool, 256> fv_used_{};  // boundary ids present
   long long time_step_ = 0;
   long long set_at_ = 0;  // time step of the last mark_state(), for rebuild()
   // The memory of the blocks that rebuild() made (none after build() alone): the tables of the

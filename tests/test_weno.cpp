@@ -6,7 +6,8 @@
 //  2. Conservation: total of C to round-off, periodic and with zero-flux walls
 //     (2D and 3D, double and single precision).
 //  3. A uniform C stays uniform (uniform flow; channel flow between walls).
-//  4. Fixed-value walls: steady conduction, linear profile.
+//  4. Steady conduction from a wall with a fixed value, a fixed flux or a Robin
+//     condition to one with a fixed value: linear profile.
 //  5. Case A of runs/weno (blob with a sharp edge, uniform flow (1, 0.5),
 //     kappa = 1/70000, t = 2, N = 128): L2 error within 10% of the prototype's
 //     0.0150, no value outside [0, 1] beyond 1e-6.
@@ -201,25 +202,37 @@ void stays_uniform(Device d) {
 }
 
 // ---------------------------------------------------------------------------
-// 4. Steady conduction between walls at C = 1 (y = 0) and C = 0 (top)
+// 4. Steady conduction from C = 1 (y = 0) to C = 0 (top): the flux is q = D / H, and a
+//    Robin wall with the coefficient h needs C_inf = 1 + q / h
 // ---------------------------------------------------------------------------
 void conduction(Device d) {
   constexpr int H = 16;
-  auto s = make(Lattice::D2Q9, Precision::Double, d, 4, H + 2, 1);
-  Boundary hot, cold;
-  hot.scalar_bc[0] = cold.scalar_bc[0] = ScalarBC::Value;
-  hot.scalar_value[0] = 1.0;
-  cold.scalar_value[0] = 0.0;
-  walls(*s, 1, hot, cold);
-  s->add_scalar(0.05, ScalarScheme::Weno5);
-  s->run(40000);
-  const std::vector<double> c = s->scalar();
-  double err = 0;
-  for (int x = 0; x < 4; ++x)
-    for (int y = 1; y <= H; ++y)
-      err = std::max(err, std::abs(c[std::size_t(x) * (H + 2) + y] - (1.0 - (y - 0.5) / H)));
-  check(err < 1e-10, "conduction between value walls: max error of the linear profile %.2e < 1e-10",
-        err);
+  constexpr double D = 0.05, q = D / H, h = 0.1;
+  struct Hot {
+    ScalarBC rule;
+    double value;
+    const char* name;
+  };
+  for (const Hot& w : {Hot{ScalarBC::Value, 1.0, "a fixed value"}, Hot{ScalarBC::Flux, q, "a fixed flux"},
+                       Hot{ScalarBC::Robin, 1.0 + q / h, "a Robin condition"}}) {
+    auto s = make(Lattice::D2Q9, Precision::Double, d, 4, H + 2, 1);
+    Boundary hot, cold;
+    hot.scalar_bc[0] = w.rule;
+    hot.scalar_value[0] = w.value;
+    hot.scalar_transfer[0] = h;
+    cold.scalar_bc[0] = ScalarBC::Value;
+    walls(*s, 1, hot, cold);
+    s->add_scalar(D, ScalarScheme::Weno5);
+    s->run(60000);
+    const std::vector<double> c = s->scalar();
+    double err = 0;
+    for (int x = 0; x < 4; ++x)
+      for (int y = 1; y <= H; ++y)
+        err = std::max(err, std::abs(c[std::size_t(x) * (H + 2) + y] - (1.0 - (y - 0.5) / H)));
+    char what[160];
+    std::snprintf(what, sizeof what, "conduction from %s: max error of the linear profile %%.2e < 1e-10", w.name);
+    check(err < 1e-10, what, err);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -321,14 +334,6 @@ void unsupported(Device d) {
     s->add_scalar(1e-3, ScalarScheme::Weno5);
     check(raises([&] { s->populations(0); }), "populations of a weno5 scalar raise (%g)", 1);
     check(raises([&] { s->save_checkpoint("weno_test.lfc"); }), "checkpoint raises (%g)", 1);
-  }
-  {
-    auto s = make(Lattice::D2Q9, Precision::Double, d, 16, 16, 1);
-    Boundary f;
-    f.scalar_bc[0] = ScalarBC::Flux;
-    walls(*s, 1, f, Boundary{});
-    s->add_scalar(1e-3, ScalarScheme::Weno5);
-    check(raises([&] { s->run(1); }), "a flux boundary raises at run (%g)", 1);
   }
 }
 
