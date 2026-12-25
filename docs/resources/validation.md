@@ -2,8 +2,7 @@
 
 Every validation case with its reference and result.
 
-`ctest` runs the 25 C++ suites and the Python tests (about 20 minutes, mostly
-the refined-grid suites, whose small grids are dominated by kernel launches). The VTK
+`ctest` runs the C++ suites and the Python tests. The suites of the refined grid take most of the time. The VTK
 tests read every file back with VTK's own `vtkXMLImageDataReader` (the reader
 ParaView uses) and compare it value by value with the solver's arrays.
 
