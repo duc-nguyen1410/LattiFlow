@@ -16,6 +16,7 @@
 
 #include <Kokkos_Core.hpp>
 
+#include "lattiflow/detail/eddy_diffusivity.hpp"
 #include "lattiflow/detail/equilibrium.hpp"
 #include "lattiflow/detail/hrr.hpp"
 #include "lattiflow/detail/refined_moments.hpp"
@@ -168,20 +169,21 @@ KOKKOS_FORCEINLINE_FUNCTION void neq_parts(const Real* m, const Real* fs, Real& 
 // tau_s from |Pi_neq| by smagorinsky_omega()'s closed form, and the eddy
 // viscosity in level units scales like dt, so tau_t = tau0_t + r (tau_s - tau0_s).
 // (The interior estimate also has the force term (u F + F u) / 2 in Pi; it is
-// left out here.)
+// left out here.) Returns the eddy viscosity of the record, (tau_s - tau0_s) / 3.
 template <class S, class Real>
-KOKKOS_FORCEINLINE_FUNCTION void neq_scales(const CollisionModel<Real>& model, const Real* m,
+KOKKOS_FORCEINLINE_FUNCTION Real neq_scales(const CollisionModel<Real>& model, const Real* m,
                                             const Real* fs, Real tau_s, Real tau_t, Real r,
                                             Real lam_s, Real lam_t, Real& sp, Real& sm) {
-  Real ts = tau_s, tt = tau_t;
+  Real ts = tau_s, tt = tau_t, nu = 0;
   if (model.cs2 > 0) {
     Real rho, u[3], p[6], a3[7];
     neq_parts<S>(m, fs, rho, u, p, a3);
     const Real pi = Kokkos::sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2] +
                                  Real(2) * (p[3] * p[3] + p[4] * p[4] + p[5] * p[5]));
-    ts = Real(0.5) *
-         (tau_s + Kokkos::sqrt(tau_s * tau_s + Real(18 * 1.4142135623730951) * model.cs2 * pi / rho));
+    const Real x = Real(18 * 1.4142135623730951) * model.cs2 * pi / rho;
+    ts = Real(0.5) * (tau_s + Kokkos::sqrt(tau_s * tau_s + x));
     tt = tau_t + r * (ts - tau_s);
+    nu = x / (Real(12) * ts);  // as in EddyCell
   }
   sp = tt * r / ts;
   sm = sp;
@@ -190,6 +192,7 @@ KOKKOS_FORCEINLINE_FUNCTION void neq_scales(const CollisionModel<Real>& model, c
     const Real mt = Real(0.5) + lam_t / (tt - Real(0.5));
     sm = mt * r / ms;
   }
+  return nu;
 }
 
 // rebuild() for TRT / MRT / LES: the pre-collision populations
@@ -326,6 +329,17 @@ struct HaloFill {
     return kind != 0;
   }
 
+  // Scalar s with an eddy diffusivity: its relaxation times are local, as those of the flow in
+  // neq_scales(). nu: eddy viscosity of the source level, r nu on the target level, r = dx_t / dx_s.
+  // om, scale: omega_t and tau_t dx_t / (tau_s dx_s), in: with D alone, out: with D + nu / Pr_t.
+  KOKKOS_FORCEINLINE_FUNCTION void add_eddy(int s, Real nu, Real r, Real& om, Real& scale) const {
+    if constexpr (kIsEddy<Model>) {
+      const Real e = model.per_nu[s] * nu, tt = Real(1) / om + r * e, ts = r / (om * scale) + e;
+      om = Real(1) / tt;
+      scale = tt * r / ts;
+    }
+  }
+
   // Convert raw moments of this level to the coarser level (see neighbour()).
   KOKKOS_FORCEINLINE_FUNCTION void to_coarse(Real* m) const {
     const Real cs2 = Real(1.0 / 3.0);
@@ -335,9 +349,10 @@ struct HaloFill {
     const Real rho = m[0];
     Real k = Real(1) / scale_c - Real(1);  // S += k * Pi_neq, and its force part (rescale_stress)
     Real k3 = k + Real(1);                 // third order: a *= k3
+    [[maybe_unused]] Real nu = 0;          // eddy viscosity of this level
     if constexpr (kGeneral) {  // even and odd parts scale with tau_+ and tau_-
       Real sp, sm;
-      neq_scales<S>(model, m, f, tau_l, tau_lc, Real(2), model.lambda, lam_c, sp, sm);
+      nu = neq_scales<S>(model, m, f, tau_l, tau_lc, Real(2), model.lambda, lam_c, sp, sm);
       k = sp - Real(1);
       k3 = sm;
     }
@@ -348,7 +363,8 @@ struct HaloFill {
                         S::dim == 3 ? m[3] + Real(0.5) * f[2] : Real(0)};
     for (int s = 0; s < nsc; ++s) {
       const Real c = m[K + s * KS];
-      const Real ks = Real(1) / scale_sc[s];
+      Real ks = Real(1) / scale_sc[s], omc = Real(2) * scale_sc[s] * omega_s[s];
+      add_eddy(s, nu, Real(2), omc, ks);
       for (int a = 0; a < S::dim; ++a) {
         Real& J = m[K + s * KS + 1 + a];
         J = c * ru[a] + ks * (J - c * ru[a]);
@@ -393,9 +409,10 @@ struct HaloFill {
   // a source level (force fs there), the scalar analogue of rebuild():
   //   h*_i = w_i [ C + C c_i . (rho u) / c_s^2 ]
   //        + (1 - omega_t) scale w_i c_i . (J - C rho u) / c_s^2
+  // nu, r: as add_eddy().
   KOKKOS_FORCEINLINE_FUNCTION void rebuild_scalars(const Real* m, const Real* fs,
                                                    const Real* scale, int dst_cell,
-                                                   int dst_block) const {
+                                                   int dst_block, Real nu, Real r) const {
     constexpr Real inv_cs2 = Real(1.0 / SS::cs2);
     const Real ru[3] = {m[1] + Real(0.5) * fs[0], m[2] + Real(0.5) * fs[1],
                         S::dim == 3 ? m[3] + Real(0.5) * fs[2] : Real(0)};
@@ -404,7 +421,9 @@ struct HaloFill {
       const Real c = m[K + s * KS];
       Real jn[3] = {0, 0, 0};
       for (int a = 0; a < S::dim; ++a) jn[a] = m[K + s * KS + 1 + a] - c * ru[a];
-      const Real kn = (Real(1) - omega_s[s]) * scale[s];
+      Real om = omega_s[s], sc = scale[s];
+      add_eddy(s, nu, r, om, sc);
+      const Real kn = (Real(1) - om) * sc;
       if constexpr (kSources) {
         if (src.scalar.on[s]) {  // the equilibrium part holds C + Q/2
           const Real ce = c + Real(0.5) * src.scalar.source(s, dst_cell, dst_block, 0, ru[0],
@@ -431,7 +450,7 @@ struct HaloFill {
 
   KOKKOS_FUNCTION void operator()(const int k) const {
     const HaloEntry& e = entries(k);
-    Real m[KR], out[S::Q], fs[3], ft[3];
+    Real m[KR], out[S::Q], fs[3], ft[3], nu = 0;
     if (e.kind == kHaloFromCoarse) {
       Real mc[KR];
       coarse_at(e.m[0], mc);
@@ -453,14 +472,14 @@ struct HaloFill {
       if constexpr (kSources) add_sponge(m, fs, e.dst_cell, e.dst_block, ft);
       if constexpr (kGeneral) {
         Real sp, sm;
-        neq_scales<S>(model, m, fs, tau_lc, tau_l, Real(0.5), lam_c, model.lambda, sp, sm);
+        nu = neq_scales<S>(model, m, fs, tau_lc, tau_l, Real(0.5), lam_c, model.lambda, sp, sm);
         rebuild_model<S>(model, m, fs, omega, sp, sm, ft, out);
       } else if constexpr (kIsHrr<Model>) {
         rebuild_hrr<S, Real>(m, fs, omega, scale_c, ft, out);
       } else {
         rebuild<S, Real>(m, fs, omega, scale_c, ft, out);
       }
-      rebuild_scalars(m, fs, scale_sc, e.dst_cell, e.dst_block);
+      rebuild_scalars(m, fs, scale_sc, e.dst_cell, e.dst_block, nu, Real(0.5));
     } else {  // average of the 2^dim fine cells
       constexpr int n = S::dim == 2 ? 4 : 8;
       for (int j = 0; j < nm(); ++j) {
@@ -473,14 +492,14 @@ struct HaloFill {
       if constexpr (kSources) add_sponge(m, fs, e.dst_cell, e.dst_block, ft);
       if constexpr (kGeneral) {
         Real sp, sm;
-        neq_scales<S>(model, m, fs, tau_lf, tau_l, Real(2), lam_f, model.lambda, sp, sm);
+        nu = neq_scales<S>(model, m, fs, tau_lf, tau_l, Real(2), lam_f, model.lambda, sp, sm);
         rebuild_model<S>(model, m, fs, omega, sp, sm, ft, out);
       } else if constexpr (kIsHrr<Model>) {
         rebuild_hrr<S, Real>(m, fs, omega, scale_f, ft, out);
       } else {
         rebuild<S, Real>(m, fs, omega, scale_f, ft, out);
       }
-      rebuild_scalars(m, fs, scale_sf, e.dst_cell, e.dst_block);
+      rebuild_scalars(m, fs, scale_sf, e.dst_cell, e.dst_block, nu, Real(2));
     }
     for (int i = 0; i < S::Q; ++i) dst(e.dst_cell, i, e.dst_block) = out[i];
   }

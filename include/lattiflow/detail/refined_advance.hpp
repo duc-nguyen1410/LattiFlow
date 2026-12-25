@@ -68,13 +68,18 @@ template <bool General, bool Scalars, class Model, class Src>
 void RefinedKokkosSolver<S, Exec, Real, B>::stream_collide(int L, const Model& model, const Src& src) {
   Level& l = levels_[L];
   const Real scale = Real(std::ldexp(1.0, -L));  // force in level lattice units
+  using SC = std::conditional_t<kIsEddy<Model>, EddyScalars<ScalarsT, FView>, ScalarsT>;
+  SC sc;
+  static_cast<ScalarsT&>(sc) = scalars_for(L, true);
+  if constexpr (kIsEddy<Model>)
+    if (any_fv()) sc.sum = fv_.levels[L].nut;
   const auto make = [&](auto general, auto, const auto& ids, const auto& own_ids) {
     using Ids = std::decay_t<decltype(ids)>;
     using OwnIds = std::decay_t<decltype(own_ids)>;
     constexpr bool kGeneral = decltype(general)::value;  // of this kernel
-    BlockStreamCollide<S, Real, FView, Ids, TableView, NbrView, ScalarsT, B, kGeneral, Scalars,
+    BlockStreamCollide<S, Real, FView, Ids, TableView, NbrView, SC, B, kGeneral, Scalars,
                        Model, Src, OwnIds>
-        kernel{l.cur, l.old, ids, table_, l.nbr, scalars_for(L, true), l.omega,
+        kernel{l.cur, l.old, ids, table_, l.nbr, sc, l.omega,
                Real(force_[0]) * scale, Real(force_[1]) * scale, Real(force_[2]) * scale, scale,
                model};
     kernel.ib = ibm_.field(L);

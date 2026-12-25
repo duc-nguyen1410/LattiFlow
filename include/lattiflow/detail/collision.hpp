@@ -175,9 +175,10 @@ inline double bounded_lambda(double lambda, double tau) {
 //   Pi_ab = sum_i c_ia c_ib (f_i - f_i^eq + F_i / 2),   |Pi| = sqrt(Pi_ab Pi_ab),
 //   nu = nu_0 + (Cs dx)^2 |S|,  |S| = sqrt(2 S_ab S_ab),  S = -Pi / (2 rho c_s^2 tau)
 //   =>  tau = (tau_0 + sqrt(tau_0^2 + 18 sqrt(2) Cs^2 |Pi| / rho)) / 2.
+// smagorinsky_stress: 18 sqrt(2) Cs^2 |Pi| / rho.
 template <class S, class Real>
-KOKKOS_FORCEINLINE_FUNCTION Real smagorinsky_omega(const Real* f, const Real* eq, const Real* F,
-                                                   Real omega, Real rho, Real cs2) {
+KOKKOS_FORCEINLINE_FUNCTION Real smagorinsky_stress(const Real* f, const Real* eq, const Real* F,
+                                                    Real rho, Real cs2) {
   Real p[6] = {0, 0, 0, 0, 0, 0};  // xx, yy, zz, xy, xz, yz
   LATTIFLOW_UNROLL
   for (int i = 0; i < S::Q; ++i) {
@@ -192,9 +193,14 @@ KOKKOS_FORCEINLINE_FUNCTION Real smagorinsky_omega(const Real* f, const Real* eq
   }
   const Real pi = Kokkos::sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2] +
                                Real(2) * (p[3] * p[3] + p[4] * p[4] + p[5] * p[5]));
+  return Real(18 * 1.4142135623730951) * cs2 * pi / rho;
+}
+template <class S, class Real>
+KOKKOS_FORCEINLINE_FUNCTION Real smagorinsky_omega(const Real* f, const Real* eq, const Real* F,
+                                                   Real omega, Real rho, Real cs2) {
   const Real tau0 = Real(1) / omega;
   const Real tau =
-      Real(0.5) * (tau0 + Kokkos::sqrt(tau0 * tau0 + Real(18 * 1.4142135623730951) * cs2 * pi / rho));
+      Real(0.5) * (tau0 + Kokkos::sqrt(tau0 * tau0 + smagorinsky_stress<S>(f, eq, F, rho, cs2)));
   return Real(1) / tau;
 }
 

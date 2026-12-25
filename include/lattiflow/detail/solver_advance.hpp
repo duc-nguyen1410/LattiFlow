@@ -16,7 +16,8 @@ void KokkosSolver<S, Exec, Real>::stream_collide(const Force& F, const Model& mo
   using FK = std::conditional_t<Sources, Force, ForcingBase<Real, CView>>;
   // the finite-volume scalars are left out (weno_scalar.hpp, LatticeScalarsOnly)
   using SKBase = std::conditional_t<Sources, ScalarSetT, ScalarSetBase<SS, Real, FView, CView>>;
-  using SK = LatticeScalarsOnly<SKBase, Real, CView>;
+  using SKLattice = LatticeScalarsOnly<SKBase, Real, CView>;
+  using SK = std::conditional_t<kIsEddy<Model>, EddyScalars<SKLattice, CView>, SKLattice>;
   ScalarSetT set;
   set.n = int(scalars_.size());
   if constexpr (Sources) set.src = sources();
@@ -33,6 +34,7 @@ void KokkosSolver<S, Exec, Real>::stream_collide(const Force& F, const Model& mo
     if (s < F.n || set.src.on[s]) set.c_out[s] = scalars_[s].c;
   }
   static_cast<SKBase&>(sk) = set;
+  if constexpr (kIsEddy<Model>) sk.sum = fv_nut_;
   if (General && has_boundaries_ && kOnCpu<Exec>) find_near();
   const auto make = [&](auto general, auto force, const auto& ids, const auto& own_ids) {
     using Ids = std::decay_t<decltype(ids)>;

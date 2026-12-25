@@ -163,12 +163,14 @@ class RefinedKokkosSolver final : public RefinedSolver {
   }
   std::size_t memory_bytes() const override {
     std::size_t blocks = 0, fv = 0;
+    bool eddy = false;  // eddy diffusivity of a finite-volume scalar
     for (const auto& l : levels_) blocks += std::size_t(l.nblocks);
     for (const auto& s : scalars_) fv += s.fv;
+    for (const auto& s : scalars_) eddy = eddy || (s.fv && s.prandtl > 0.0);
     const std::size_t lattice = (scalars_.size() - fv) * (2 * SS::Q + 1) + fv;  // values per cell
     const std::size_t ids = has_boundaries_ ? 2 : 1;
     return blocks * (Shape::cells * (2 * S::Q * sizeof(Real) + ids + lattice * sizeof(Real)) +
-                     (fv > 0 ? Weno::bytes_per_block(int(fv)) : 0));
+                     (fv > 0 ? Weno::bytes_per_block(int(fv), eddy) : 0));
   }
 
   // ---- setup ---------------------------------------------------------------
@@ -700,9 +702,10 @@ class RefinedKokkosSolver final : public RefinedSolver {
 
   // ---- scalars and buoyancy ----------------------------------------------------
   int add_scalar(double diffusivity) override {
-    return add_scalar(diffusivity, ScalarScheme::Lattice);
+    return add_scalar(diffusivity, ScalarScheme::Lattice, 0.0);
   }
-  int add_scalar(double diffusivity, ScalarScheme scheme) override {
+  int add_scalar(double diffusivity, ScalarScheme scheme, double turbulent_prandtl) override {
+    check_turbulent_prandtl(turbulent_prandtl, cfg_.smagorinsky);
     if (!(diffusivity > 0.0))
       throw std::invalid_argument("lattiflow::add_scalar: diffusivity must be > 0");
     if (int(scalars_.size()) >= kMaxScalars)
@@ -714,6 +717,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     const int s = int(scalars_.size()) - 1;
     scalars_[s].fv = fv;
     scalars_[s].scheme = scheme;
+    scalars_[s].prandtl = turbulent_prandtl;
     if (!levels_.empty()) {
       alloc_scalar(s);
       set_scalar_uniform(0.0, s);
@@ -1230,7 +1234,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     return level_post(M, "reduce").reduce(op, field, o);
   }
   Nusselt nusselt(int M, int s, int axis, double delta, double height) const override {
-    info(s, "nusselt");
+    check_nusselt(info(s, "nusselt").prandtl);
     return level_post(M, "nusselt").nusselt(s, axis, delta, height);
   }
   std::array<double, 3> gravity() const override { return gravity_; }
@@ -1344,6 +1348,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
  private:
   struct ScalarInfo {
     double diffusivity = 0.0;
+    double prandtl = 0.0;  // turbulent Prandtl number, 0: no eddy diffusivity (eddy_diffusivity.hpp)
     double expansion = 0.0, reference = 0.0;
     // Source term (set_scalar_source) and sponge target (set_sponge), level-0 values.
     double rate = 0.0, g[3] = {0.0, 0.0, 0.0};
@@ -2053,7 +2058,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
       for (Level& l : levels_) l.given = l.force;
       for (Level& l : levels_) l.given_state = l.force_state;
     }
-    fv_.add(s, scalars_[s].scheme);
+    fv_.add(s, scalars_[s].scheme, scalars_[s].prandtl);
     for (Level& l : levels_)
       l.sc.push_back({FView(), FView(), CView("lattiflow::refined_c", Shape::cells, l.nblocks)});
   }
@@ -2194,6 +2199,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     fv_links(L);
     if (++fv_.levels[L].done < fv_.levels[L].m) return false;
     fv_.levels[L].bc_u = levels_[L].bc_u;
+    fv_.close_eddy(L);
     fv_.face_mass(L);
     bool limited = false;
     for (const ScalarInfo& sc : scalars_) limited |= fv_limited(sc.scheme);
@@ -2291,10 +2297,14 @@ class RefinedKokkosSolver final : public RefinedSolver {
       advance(steps, general, BgkOnly{});
     else if (cfg_.collision == Collision::HRR)
       advance(steps, general, HrrModel<Real>{Real(cfg_.hrr_sigma)});
-    else
-      advance(steps, general,
-              CollisionModel<Real>{cfg_.collision, Real(cfg_.trt_lambda),
-                                   Real(cfg_.smagorinsky * cfg_.smagorinsky)});
+    else {
+      const CollisionModel<Real> model{cfg_.collision, Real(cfg_.trt_lambda),
+                                       Real(cfg_.smagorinsky * cfg_.smagorinsky)};
+      if (any_eddy(scalars_))
+        advance(steps, general, eddy_model<SS>(model, scalars_));
+      else
+        advance(steps, general, model);
+    }
   }
 
   void finish_run(int steps, double seconds) {
@@ -2310,7 +2320,9 @@ class RefinedKokkosSolver final : public RefinedSolver {
     for (int s = 0; s < steps; ++s) {
       if (ibm_.active()) ibm_.begin_step();
       if (any_fv() && fv_.levels[0].done == 0) fv_windows(steps - s);
-      if (lattice)
+      if constexpr (kIsEddy<Model>)  // one kernel for all cases
+        step_level<true, true>(0, Real(0), model);
+      else if (lattice)
         step_level<true, true>(0, Real(0), model);
       else if (general)
         step_level<true, false>(0, Real(0), model);
@@ -2335,6 +2347,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
                0.5 * v.m * std::ldexp(1.0, -L) / (v.t_now - v.t_old));
     }
     fill_halos(L, w, here);
+    if (any_fv() && fv_.levels[L].done == 0) fv_.start_eddy(L);
     if (ibm_.on(L)) ibm_forcing(L);
     stream_collide<General, Scalars>(L, here);
     std::swap(l.cur, l.old);
@@ -2355,7 +2368,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
   }
   template <class Model>
   Model level_model(int L, Model m) const {
-    if constexpr (std::is_same_v<Model, CollisionModel<Real>>) m.lambda = odd_lambda(L);
+    if constexpr (std::is_base_of_v<CollisionModel<Real>, Model>) m.lambda = odd_lambda(L);
     return m;
   }
 
@@ -2377,12 +2390,12 @@ class RefinedKokkosSolver final : public RefinedSolver {
   template <bool General, bool Scalars, class Model>
   void stream_collide(int L, const Model& model) {
     if constexpr (General) {  // a force per cell, a sponge or scalar sources: their own kernels
-      if (sources_on()) {
+      if (kIsEddy<Model> || sources_on()) {
         stream_collide<General, Scalars>(L, model, sources(L));
         return;
       }
     }
-    stream_collide<General, Scalars>(L, model, NoBlockSources{});
+    if constexpr (!kIsEddy<Model>) stream_collide<General, Scalars>(L, model, NoBlockSources{});
   }
   // Defined in refined_advance.hpp, compiled in units of their own.
   template <bool General, bool Scalars, class Model, class Src>

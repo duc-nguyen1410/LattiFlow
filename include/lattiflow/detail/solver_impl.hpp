@@ -183,6 +183,7 @@ class KokkosSolver final : public Solver {
     std::size_t sb = 0;
     for (const ScalarField& sc : scalars_) sb += sc.fv ? fv_scalar_bytes() : scalar_bytes();
     if (any_fv()) sb += fv_work_bytes();
+    if (fv_nut_.data() != nullptr) sb += std::size_t(cells_) * sizeof(Real);
     return std::size_t(2) * std::size_t(cells_) * S::Q * sizeof(Real) +
            std::size_t(cells_) * (has_boundaries_ ? 2 : 1) + sb + (phase_on_ ? phase_bytes() : 0);
   }
@@ -469,8 +470,13 @@ class KokkosSolver final : public Solver {
 
   // The finite-volume schemes: one value per cell (weno_scalar.hpp), advanced in
   // windows of flow steps by advance_fv().
-  int add_scalar(double diffusivity, ScalarScheme scheme) override {
-    if (scheme == ScalarScheme::Lattice) return add_scalar(diffusivity);
+  int add_scalar(double diffusivity, ScalarScheme scheme, double turbulent_prandtl) override {
+    check_turbulent_prandtl(turbulent_prandtl, cfg_.smagorinsky);
+    if (scheme == ScalarScheme::Lattice) {
+      const int s = add_scalar(diffusivity);
+      scalars_[s].prandtl = turbulent_prandtl;
+      return s;
+    }
     if (!(diffusivity > 0.0))
       throw std::invalid_argument("lattiflow::add_scalar: diffusivity must be > 0");
     fv_check_diffusivity(diffusivity, "add_scalar");
@@ -492,6 +498,9 @@ class KokkosSolver final : public Solver {
     f.c_mid = CView("lattiflow::c_mid", cfg_.nx, cfg_.ny, cfg_.nz);
     f.c_prev = CView("lattiflow::c_prev", cfg_.nx, cfg_.ny, cfg_.nz);
     f.diffusivity = diffusivity;
+    f.prandtl = turbulent_prandtl;
+    if (turbulent_prandtl > 0.0 && !fv_nut_.data())
+      fv_nut_ = CView("lattiflow::fv_eddy_viscosity", cfg_.nx, cfg_.ny, cfg_.nz);
     if (!fv_c1_.data()) {  // work buffers shared by the finite-volume scalars
       fv_c1_ = CView("lattiflow::fv_c1", cfg_.nx, cfg_.ny, cfg_.nz);
       fv_c2_ = CView("lattiflow::fv_c2", cfg_.nx, cfg_.ny, cfg_.nz);
@@ -1276,6 +1285,7 @@ class KokkosSolver final : public Solver {
     const ScalarField& sc = field(s, "nusselt");
     no_phase("nusselt");
     no_diffusivity_field(s, "nusselt");
+    check_nusselt(sc.prandtl);
     if (axis < 0) axis = S::dim - 1;
     if (axis >= S::dim) throw std::invalid_argument("lattiflow::nusselt: axis out of range");
     const int n[3] = {cfg_.nx, cfg_.ny, cfg_.nz};
@@ -2097,6 +2107,7 @@ class KokkosSolver final : public Solver {
     CView c_prev;            // the values one window ago
     bool have_prev = false;  // since the values were set
     double diffusivity = 0.0;
+    double prandtl = 0.0;  // turbulent Prandtl number, 0: no eddy diffusivity (eddy_diffusivity.hpp)
     double expansion = 0.0, reference = 0.0;
     Real omega = 1;
     // Source term (set_scalar_source) and sponge target (set_sponge).
@@ -2377,7 +2388,8 @@ class KokkosSolver final : public Solver {
   }
 
   // The flow and the lattice scalars. The default BGK without LES runs the
-  // plain collide() (BgkOnly).
+  // plain collide() (BgkOnly). With an eddy diffusivity the kernels are those with source terms
+  // for every case (EddyModel).
   void advance_flow(int steps) {
     if (sponge_sig_.data() != nullptr && !ibm_.empty())
       throw std::logic_error("lattiflow::run: sponge layers (set_sponge) cannot be combined with "
@@ -2426,11 +2438,16 @@ class KokkosSolver final : public Solver {
       advance(steps, BgkOnly{});
     else if (cfg_.collision == Collision::HRR)
       advance(steps, HrrModel<Real>{Real(cfg_.hrr_sigma)});
-    else  // two-phase flow: tau differs from cell to cell, Lambda as given
-      advance(steps, CollisionModel<Real>{cfg_.collision,
-                                          Real(phase_on_ ? cfg_.trt_lambda
-                                                         : bounded_lambda(cfg_.trt_lambda, cfg_.tau)),
-                                          Real(cfg_.smagorinsky * cfg_.smagorinsky)});
+    else {  // two-phase flow: tau differs from cell to cell, Lambda as given
+      const CollisionModel<Real> model{cfg_.collision,
+                                       Real(phase_on_ ? cfg_.trt_lambda
+                                                      : bounded_lambda(cfg_.trt_lambda, cfg_.tau)),
+                                       Real(cfg_.smagorinsky * cfg_.smagorinsky)};
+      if (any_eddy(scalars_) && !phase_on_)
+        run_steps<true, true, true>(steps, eddy_model<SS>(model, scalars_));
+      else
+        advance(steps, model);
+    }
   }
 
   // The time steps with one collision model: the kernels for the terms in use.
@@ -2468,7 +2485,8 @@ class KokkosSolver final : public Solver {
   //   3. the m flow steps (lattice scalars included); after each one the mass that
   //      its links carried through the faces is added up (link_flux.hpp);
   //   4. one Runge-Kutta step over the window of every finite-volume scalar, or several
-  //      shorter ones where the bounds of a limited scheme need them (fv_parts()).
+  //      shorter ones where the bounds of a limited scheme or an eddy diffusivity need them
+  //      (fv_parts()).
   // Not longer: from 0.65 on, round-off grows at a front that moves with the stream (Weno5, three
   // stages; at 0.8 to 1e-3 and at 1 to 0.1 of a step), far below the 1.43 of a single wave.
   static constexpr double kFvCfl = 0.5;
@@ -2547,6 +2565,7 @@ class KokkosSolver final : public Solver {
       const int m = std::min(steps, fv_start(fv_fixed_ > 0));
       for (int s = 0; s < int(scalars_.size()); ++s)
         if (scalars_[s].fv) fv_midpoint(s, scalars_[s].have_prev ? 0.5 * m / fv_m_prev_ : 0.0);
+      if (fv_nut_.data() != nullptr) Kokkos::deep_copy(fv_nut_, Real(0));
       for (int k = 0; k < m; ++k) {
         advance_flow(1);
         fv_add_links(k == 0);
@@ -2744,20 +2763,47 @@ class KokkosSolver final : public Solver {
     return most;
   }
 
+  // The largest eddy viscosity of a cell, added up over the window.
+  double fv_largest_eddy() const {
+    const CView nut = fv_nut_;
+    const int nx = cfg_.nx, ny = cfg_.ny, nz = cfg_.nz;
+    double most = 0;
+    Kokkos::parallel_reduce(
+        "lattiflow::fv_largest_eddy", FvRange(0, cells_),
+        KOKKOS_LAMBDA(const index_t idx, double& acc) {
+          int x, y, z;
+          cell_coords<Layout>(idx, nx, ny, nz, x, y, z);
+          acc = Kokkos::fmax(acc, double(nut(x, y, z)));
+        },
+        Kokkos::Max<double>(most));
+    return most;
+  }
+
   // Step 4: finite-volume scalar s over the window of m flow steps; out: fv_outflow().
   void fv_update(int s, int m, double out) {
-    if (scalars_[s].scheme == ScalarScheme::Weno5)
-      fv_update(WenoFaces{}, s, m, out);
+    const auto update = [&](const auto& eddy) {
+      if (scalars_[s].scheme == ScalarScheme::Weno5)
+        fv_update(WenoFaces{}, eddy, s, m, out);
+      else
+        fv_update(MusclFaces{scalars_[s].scheme}, eddy, s, m, out);
+    };
+    if (scalars_[s].prandtl > 0.0)
+      update(FvEddy<Real, CView>{fv_nut_});
     else
-      fv_update(MusclFaces{scalars_[s].scheme}, s, m, out);
+      update(FvNoEddy{});
   }
-  template <class Faces>
-  void fv_update(const Faces& faces, int s, int m, double out) {
+  template <class Faces, class Eddy>
+  void fv_update(const Faces& faces, const Eddy& eddy, int s, int m, double out) {
     ScalarField& sc = scalars_[s];
-    const int n = fv_limited(sc.scheme)
-                      ? fv_parts<S::dim>(out, sc.diffusivity, sc.relax ? sponge_max_ : 0.0, m) : 1;
-    ScalarStage<Faces, Real, CView, FView, ScalarView, FlagView, TableView, FView> st;
+    const bool limited = fv_limited(sc.scheme);
+    double D = sc.diffusivity;  // the largest
+    if constexpr (Eddy::on) D += fv_largest_eddy() / (m * sc.prandtl);
+    const int n = Eddy::on || limited ? fv_parts<S::dim>(limited ? out : 0.0, D,
+                                                         sc.relax ? sponge_max_ : 0.0, m) : 1;
+    ScalarStage<Faces, Real, CView, FView, ScalarView, FlagView, TableView, FView, Eddy> st;
     st.faces = faces;
+    st.eddy = eddy;
+    if constexpr (Eddy::on) st.eddy.share = Real(1.0 / (n * sc.prandtl));
     st.js = fv_js_;
     st.r0 = fv_rho_;
     st.r1 = fv_rho1_;
@@ -2780,15 +2826,14 @@ class KokkosSolver final : public Solver {
     for (int k = 0; k < 3; ++k) st.g[k] = Real(sc.g[k]);
     st.part.size = 1.0 / n;
     const int stages = fv_stages(sc.scheme);
-    const CView work[2] = {fv_c1_, fv_c2_};
     CView from = sc.c;  // the values at the start of the window stay there: the next c_prev
     for (int i = 0; i < n; ++i) {
-      const CView to = (n - i) % 2 == 1 ? sc.c_prev : fv_c2_;  // the last part ends in c_prev
+      const CView to = (n - i) % 2 == 1 ? sc.c_prev : fv_c1_;  // the last part ends in c_prev
       st.part.from = double(i) / n;
       st.c0 = from;
-      for (int k = 0; k < stages; ++k) {
-        st.c = k == 0 ? from : work[k - 1];
-        st.out = k == stages - 1 ? to : work[k];
+      for (int k = 0; k < stages; ++k) {  // the last but one into c2, the others into `to`
+        st.c = k == 0 ? from : st.out;
+        st.out = k == stages - 2 ? fv_c2_ : to;
         st.rk = fv_rk<Real>(k, stages);
         Kokkos::parallel_for(Faces::label, fv_cells(), st);
       }
@@ -2827,6 +2872,7 @@ class KokkosSolver final : public Solver {
   ScalarView fv_rho_, fv_rho1_;  // density at the start and at the end of the window
   CView fv_ex_;                  // mass that left through the boundaries of a cell in it
   FView fv_js_;                  // mass through the lower faces (x, y, z, axis) in it
+  CView fv_nut_;                 // eddy viscosity added up over it (allocated with an eddy diffusivity)
   VectorView fv_u_;
   double sponge_max_ = 0.0;    // largest rate of the sponge layers
   int fv_m_prev_ = 1;          // steps of the last window

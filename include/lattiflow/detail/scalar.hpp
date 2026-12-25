@@ -137,11 +137,11 @@ struct ScalarSetBase {
   }
 
   // Stream + collide scalar s at fluid cell (x, y, z), advected by the mass
-  // flux (jx, jy, jz) = rho*u of this step's flow update.
+  // flux (jx, jy, jz) = rho*u of this step's flow update; om: its relaxation rate there.
   template <class FlagView, class TableView>
   KOKKOS_FORCEINLINE_FUNCTION void update(int s, int x, int y, int z, int nx, int ny, int nz,
                                           const FlagView& flags, const TableView& table, Real jx,
-                                          Real jy, Real jz) const {
+                                          Real jy, Real jz, Real om) const {
     const FViewIn& hi = h_in[s];
     const auto h_own = [&](int k) { return Real(hi(x, y, z, k)); };
     // streaming + boundaries
@@ -159,7 +159,6 @@ struct ScalarSetBase {
     }
     if (c_out[s].data() != nullptr) c_out[s](x, y, z) = c;
     // collision
-    const Real om = omega[s];
     LATTIFLOW_UNROLL
     for (int i = 0; i < SS::Q; ++i)
       h_out[s](x, y, z, i) = h[i] - om * (h[i] - scalar_feq<SS>(i, c, jx, jy, jz));
@@ -187,9 +186,9 @@ struct ScalarSet : ScalarSetBase<SS, Real, FView, CView> {
   KOKKOS_FORCEINLINE_FUNCTION void update_source(int s, int x, int y, int z, int nx, int ny,
                                                  int nz, const FlagView& flags,
                                                  const TableView& table, Real jx, Real jy,
-                                                 Real jz) const {
+                                                 Real jz, Real om) const {
     if (!src.on[s]) {
-      update(s, x, y, z, nx, ny, nz, flags, table, jx, jy, jz);
+      update(s, x, y, z, nx, ny, nz, flags, table, jx, jy, jz, om);
       return;
     }
     const FViewIn& hi = h_in[s];
@@ -211,7 +210,7 @@ struct ScalarSet : ScalarSetBase<SS, Real, FView, CView> {
     src.solve(s, x, y, z, jx, jy, jz, m, c, Q);
     c_out[s](x, y, z) = c;
     // collision
-    const Real om = omega[s], half = Real(1) - Real(0.5) * om;
+    const Real half = Real(1) - Real(0.5) * om;
     LATTIFLOW_UNROLL
     for (int i = 0; i < SS::Q; ++i)
       h_out[s](x, y, z, i) = h[i] - om * (h[i] - scalar_feq<SS>(i, c, jx, jy, jz)) +

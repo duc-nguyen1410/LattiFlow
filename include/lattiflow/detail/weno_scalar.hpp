@@ -39,6 +39,7 @@
 #include <string>
 
 #include "lattiflow/detail/boundary_table.hpp"
+#include "lattiflow/detail/eddy_diffusivity.hpp"
 #include "lattiflow/detail/grid.hpp"
 
 namespace lattiflow::detail {
@@ -229,11 +230,11 @@ struct FvAxis {
   FvWall<Real> wlo, whi;
 };
 
-// Fluxes through both faces of the cell along an axis. Every value that a flux
-// reads is set also where the fluid is only one cell wide.
+// Fluxes through both faces of the cell along an axis, with the diffusivities Dlo and Dhi there.
+// Every value that a flux reads is set also where the fluid is only one cell wide.
 template <class Faces, class Real, int R>
-KOKKOS_FORCEINLINE_FUNCTION void fv_cell_fluxes(const Faces& faces, FvAxis<Real, R>& x, Real D,
-                                                Real& flo, Real& fhi) {
+KOKKOS_FORCEINLINE_FUNCTION void fv_cell_fluxes(const Faces& faces, FvAxis<Real, R>& x, Real Dlo,
+                                                Real Dhi, Real& flo, Real& fhi) {
   Real(&v)[2 * R + 1] = x.v;
   const FvWall<Real>&wlo = x.wlo, &whi = x.whi;
   for (int k = x.hi; k <= R; ++k) {
@@ -248,20 +249,20 @@ KOKKOS_FORCEINLINE_FUNCTION void fv_cell_fluxes(const Faces& faces, FvAxis<Real,
     return w.value ? (in ? w.c : v[R]) : (w.carries ? v[R] : Real(0));
   };
   if (x.hi > 1)
-    fhi = fv_flux(faces, v + 1, x.jhi, D);
+    fhi = fv_flux(faces, v + 1, x.jhi, Dhi);
   else
-    fhi = x.jhi * carried(whi, x.jhi < 0) - (whi.value ? 2 * D * (whi.c - v[R]) : Real(0));
+    fhi = x.jhi * carried(whi, x.jhi < 0) - (whi.value ? 2 * Dhi * (whi.c - v[R]) : Real(0));
   if (x.lo > 1)
-    flo = fv_flux(faces, v, x.jlo, D);
+    flo = fv_flux(faces, v, x.jlo, Dlo);
   else
-    flo = x.jlo * carried(wlo, x.jlo > 0) - (wlo.value ? 2 * D * (v[R] - wlo.c) : Real(0));
+    flo = x.jlo * carried(wlo, x.jlo > 0) - (wlo.value ? 2 * Dlo * (v[R] - wlo.c) : Real(0));
 }
 
-// Sum of the fluxes out of a cell. E: mass that left it through its boundaries;
-// flux[a]: mean mass flux of the cell along axis a, for the sources g . j.
-template <class Faces, class Real, int R>
+// Sum of the fluxes out of a cell. E: mass that left it through its boundaries; D: a number or
+// FvFaceD; flux[a]: mean mass flux of the cell along axis a, for the sources g . j.
+template <class Faces, class Real, int R, class Diffusivity>
 KOKKOS_FORCEINLINE_FUNCTION Real fv_divergence(const Faces& faces, FvAxis<Real, R> (&x)[3], int dim,
-                                               Real E, Real D, Real (&flux)[3]) {
+                                               Real E, const Diffusivity& D, Real (&flux)[3]) {
   Real rest = E;  // what no face takes: with the value of the cell
   if (E != Real(0)) {
     int given = 0, free = 0;
@@ -291,7 +292,7 @@ KOKKOS_FORCEINLINE_FUNCTION Real fv_divergence(const Faces& faces, FvAxis<Real, 
   Real div = rest * x[0].v[R];
   for (int a = 0; a < dim; ++a) {
     Real flo, fhi;
-    fv_cell_fluxes(faces, x[a], D, flo, fhi);
+    fv_cell_fluxes(faces, x[a], fv_face_d(D, a, 0), fv_face_d(D, a, 1), flo, fhi);
     div += fhi - flo;
     flux[a] = Real(0.5) * (x[a].jlo + x[a].jhi);
   }
@@ -337,10 +338,11 @@ struct FvPart {
 
 // One stage of finite-volume scalar s on every fluid cell, over a window of dt flow
 // steps. Q = rate + g . j + q(x) (set_scalar_source; j: mean flux of the cell).
-// Boundary cells copy c.
+// Boundary cells copy c. Eddy: FvNoEddy or FvEddy.
 template <class Faces, class Real, class CView, class UView, class RView, class FlagView,
-          class TableView, class BcView>
+          class TableView, class BcView, class Eddy = FvNoEddy>
 struct ScalarStage {
+  static constexpr bool kParts = Faces::parts || Eddy::on;
   Faces faces;
   CView c0, c, out;
   UView js;       // (x, y, z, axis): mass through the lower faces in the window
@@ -357,7 +359,28 @@ struct ScalarStage {
   Real dt = 1, D = 0, rate = 0, target = 0, g[3] = {0, 0, 0};
   FvPart part;  // of the window that the stage covers; dt: its flow steps
   FvRk<Real> rk;
+  Eddy eddy;
 
+  // D times dt at the faces of cell (x, y, z). With an eddy diffusivity: the mean of the two cells,
+  // at a wall that of the cell.
+  template <int R>
+  KOKKOS_FUNCTION auto diffusivity(int x, int y, int z, const FvAxis<Real, R> (&axis)[3]) const {
+    if constexpr (Eddy::on) {
+      const Real here = eddy.sum(x, y, z);
+      FvFaceD<Real> d;
+      for (int ax = 0; ax < dim; ++ax)
+        for (int side = 0; side < 2; ++side) {
+          int p[3] = {x, y, z};
+          p[ax] = fv_wrap(p[ax] + 2 * side - 1, n[ax]);
+          const bool wall = (side ? axis[ax].hi : axis[ax].lo) == 1;
+          const Real there = wall ? here : Real(eddy.sum(p[0], p[1], p[2]));
+          d.v[ax][side] = dt * D + eddy.share * Real(0.5) * (here + there);
+        }
+      return d;
+    } else {
+      return dt * D;
+    }
+  }
   KOKKOS_FUNCTION Real wall_velocity(CellId id, int ax, const int* p0, int o) const {
     const auto& e = table(id);
     if (!e.profile || bc_u.data() == nullptr) return ax == 0 ? e.ux : (ax == 1 ? e.uy : e.uz);
@@ -394,13 +417,13 @@ struct ScalarStage {
       up[ax] = fv_wrap(p0[ax] + 1, n[ax]);
       a.jlo = Real(js(x, y, z, ax));
       a.jhi = Real(js(up[0], up[1], up[2], ax));
-      if constexpr (Faces::parts) part.share(a.jlo, a.jhi);
+      if constexpr (kParts) part.share(a.jlo, a.jhi);
     }
     double rho0 = r0(x, y, z), rho1 = r1(x, y, z);
     Real E = Real(ex(x, y, z));
-    if constexpr (Faces::parts) part.density(rho0, rho1, E);
+    if constexpr (kParts) part.density(rho0, rho1, E);
     Real flux[3] = {0, 0, 0};
-    const Real div = fv_divergence(faces, axis, dim, E, dt * D, flux);
+    const Real div = fv_divergence(faces, axis, dim, E, diffusivity(x, y, z, axis), flux);
     Real Q = rate;
     if (q.data() != nullptr) Q += q(x, y, z);
     if (sig.data() != nullptr)
@@ -422,15 +445,15 @@ struct LatticeScalarsOnly : Set {
   template <class FlagView, class TableView>
   KOKKOS_FORCEINLINE_FUNCTION void update(int s, int x, int y, int z, int nx, int ny, int nz,
                                           const FlagView& flags, const TableView& table, Real jx,
-                                          Real jy, Real jz) const {
-    if (fv[s].data() == nullptr) Set::update(s, x, y, z, nx, ny, nz, flags, table, jx, jy, jz);
+                                          Real jy, Real jz, Real om) const {
+    if (fv[s].data() == nullptr) Set::update(s, x, y, z, nx, ny, nz, flags, table, jx, jy, jz, om);
   }
   template <class FlagView, class TableView>
   KOKKOS_FORCEINLINE_FUNCTION void update_source(int s, int x, int y, int z, int nx, int ny, int nz,
                                                  const FlagView& flags, const TableView& table,
-                                                 Real jx, Real jy, Real jz) const {
+                                                 Real jx, Real jy, Real jz, Real om) const {
     if (fv[s].data() == nullptr)
-      Set::update_source(s, x, y, z, nx, ny, nz, flags, table, jx, jy, jz);
+      Set::update_source(s, x, y, z, nx, ny, nz, flags, table, jx, jy, jz, om);
   }
   KOKKOS_FORCEINLINE_FUNCTION Real value_in(int s, int x, int y, int z) const {
     return fv[s].data() != nullptr ? Real(fv[s](x, y, z)) : Set::value_in(s, x, y, z);

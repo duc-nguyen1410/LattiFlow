@@ -23,6 +23,9 @@
 //     window (FvFirstFlux), and the finer level interpolates between the start and these values.
 //     The second stage is made in finish(), when the finer level has moved and what went through
 //     its faces is known: both stages then take exactly that.
+//
+// Eddy diffusivity (eddy_diffusivity.hpp): a face between two levels takes the eddy viscosity of
+// the coarse cell on both sides, so that the coarse cell gives no more than its own steps allow.
 #pragma once
 
 #include <Kokkos_Core.hpp>
@@ -93,6 +96,7 @@ class RefinedWeno {
   // Values with what the interpolation between the levels needs.
   struct Field {
     ScalarScheme scheme = ScalarScheme::Weno5;
+    double prandtl = 0;   // turbulent Prandtl number, 0: no eddy diffusivity
     FView now, old;       // at the end and at the start of the last step (have_last)
     MeanView mean, last;  // means of the finer level in the halo cells, at the start of the
     bool have_last = false;  // present and of the last step
@@ -119,6 +123,9 @@ class RefinedWeno {
     SumView jout, jin;                 // sums of js over to_fine / to_coarse
     SumView jfix;                      // per face of to_fine: mass that finish() adds to the cell
     FView c1, c2;                      // RK stages (cell, 0, block)
+    FView nut;                         // eddy viscosity (units of the level) added up over the steps
+                                       // of the window, (cell, 0, block); or empty
+    double nut_max = 0;                // largest value of nut at a face
     FView bc_u;                        // inlet profiles of the flow (one-cell halo), or empty
 
     std::int64_t history() const {  // for a checkpoint
@@ -135,8 +142,8 @@ class RefinedWeno {
   FView values(const char* label, int nc, int nblocks) const {
     return FView(std::string(label), Shape::cells, nc, nblocks);
   }
-  static std::size_t bytes_per_block(int scalars) {
-    return std::size_t(Shape::cells) * ((2 * scalars + 2) * sizeof(Real) + sizeof(CellId)) +
+  static std::size_t bytes_per_block(int scalars, bool eddy) {
+    return std::size_t(Shape::cells) * ((2 * scalars + 2 + eddy) * sizeof(Real) + sizeof(CellId)) +
            std::size_t(Block::cells) * ((Dim + 1) * sizeof(Real) + 2 * sizeof(double));
   }
 
@@ -271,8 +278,10 @@ class RefinedWeno {
   }
 
   // Arrays of scalar s (and, for the first one, those that all of them share).
-  void add(int s, ScalarScheme scheme) {
+  void add(int s, ScalarScheme scheme, double prandtl) {
     for (Level& l : levels) {
+      if (prandtl > 0 && !l.nut.data())
+        l.nut = values("lattiflow::fv_eddy_viscosity", 1, l.nblocks);
       if (!l.js.data()) {
         l.js = FView("lattiflow::fv_links", Block::cells, Dim, l.nblocks);
         l.r0 = MeanView("lattiflow::fv_rho0", Block::cells, l.nblocks);
@@ -286,6 +295,7 @@ class RefinedWeno {
       }
       l.sc[s] = field("lattiflow::fv_c", 1, l);
       l.sc[s].scheme = scheme;
+      l.sc[s].prandtl = prandtl;
       l.out[s] = SumView("lattiflow::fv_flux_out", l.to_fine.extent(0));
       l.in[s] = SumView("lattiflow::fv_flux_in", l.to_coarse.extent(0));
     }
@@ -331,6 +341,12 @@ class RefinedWeno {
   }
   // Means of the finer level at the present time, before a step of level L.
   void means(int L, Field& f, const FView& fine);
+
+  // Before the first and after the last flow step of a window: nut = 0, and its halo and nut_max.
+  void start_eddy(int L) {
+    if (levels[L].nut.data() != nullptr) Kokkos::deep_copy(levels[L].nut, Real(0));
+  }
+  void close_eddy(int L);
 
   // The largest part of its mass that a cell of level L gave away in the window (fv_parts()).
   double outflow(int L) const;
@@ -382,14 +398,25 @@ class RefinedWeno {
     fill(L, v, l.sc[s], L > 0 ? &levels[L - 1].sc[s] : nullptr, weight(L, t),
          (t - t_mean) / (t_mean - l.t_last), s, table);
   }
-  template <class Faces>
-  void step(const Faces& faces, int L, int s, int parts, const TableView& table);
+  // fn(eddy) with FvEddy or FvNoEddy for scalar s on level L, over 1 / parts of the window.
+  template <class Fn>
+  void with_eddy(int L, int s, int parts, const Fn& fn) const {
+    const double prandtl = levels[L].sc.at(s).prandtl;
+    if (prandtl > 0)
+      fn(FvEddy<Real, FView>{levels[L].nut, Real(1.0 / (parts * prandtl))});
+    else
+      fn(FvNoEddy{});
+  }
+  template <class Faces, class Eddy>
+  void step(const Faces& faces, const Eddy& eddy, int L, int s, int parts, const TableView& table);
   // The first stage of an open step (values c) beside the finer level (FvFirstFlux).
-  template <class Faces>
-  void first_flux(const Faces& faces, int L, int s, const FView& c, const TableView& table);
+  template <class Faces, class Eddy>
+  void first_flux(const Faces& faces, const Eddy& eddy, int L, int s, const FView& c,
+                  const TableView& table);
   // The kernel of a stage (FvStage) over 1 / parts of the window; without its values and its rk.
-  template <class Faces>
-  auto new_stage(const Faces& faces, int L, int s, int parts, const TableView& table) const;
+  template <class Faces, class Eddy>
+  auto new_stage(const Faces& faces, const Eddy& eddy, int L, int s, int parts,
+                 const TableView& table) const;
   // The stage st of level L at time t: the halo of its values, its fluxes to the finer and to the
   // coarser level (added to `out` and `in` with these weights), and its kernel.
   template <class Stage>

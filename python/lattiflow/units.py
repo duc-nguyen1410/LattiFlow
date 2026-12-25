@@ -1882,7 +1882,8 @@ class Simulation:
     def add_scalar(self, diffusivity: float, initial: float = 0.0,
                    expansion: float = 0.0, reference: float = 0.0,
                    buoyancy=None, background_gradient=None, source=None,
-                   name: str | None = None, scheme="lattice") -> int:
+                   name: str | None = None, scheme="lattice",
+                   turbulent_prandtl: float | None = None) -> int:
         """Add a scalar carried by the flow (temperature, concentration,
         dye): dC/dt + u.grad C = diffusivity lap C + source. Give it a
         ``name`` to write ``sim["T"]`` for its field. Returns its index
@@ -1951,6 +1952,14 @@ class Simulation:
             :class:`lattiflow.FiniteVolume` chooses the face values. Regular and
             refined grids; equations and limits in
             :meth:`lattiflow.Solver.add_scalar`.
+        turbulent_prandtl : float, optional
+            Turbulent Prandtl number Pr_t of a scalar in a large-eddy
+            simulation (``smagorinsky`` > 0); for salt or a dye it is the
+            turbulent Schmidt number. The scalar then diffuses with
+            ``diffusivity + nu_t / Pr_t``, where nu_t = (Cs dx)² |S| is the
+            eddy viscosity of the Smagorinsky model in the same cell. No
+            unit; 0.4 to 1 are common. None (default): the scalar keeps its
+            ``diffusivity`` alone, also with ``smagorinsky``.
 
         On a refined grid an array for ``source`` has a value per cell of
         the coarsest level (shape ``shape``).
@@ -1974,7 +1983,7 @@ class Simulation:
             expansion = self._expansion_from(buoyancy, expansion)
         i = self.solver.add_scalar(float(self.units.to_lattice(diffusivity, "viscosity")),
                                    expansion=float(expansion), reference=float(reference),
-                                   scheme=scheme)
+                                   scheme=scheme, turbulent_prandtl=turbulent_prandtl)
         self._names.append(name)
         if initial != 0.0:
             self.solver.set_scalar(float(initial), i)

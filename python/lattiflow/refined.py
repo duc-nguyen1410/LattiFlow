@@ -11,9 +11,9 @@ from . import _core
 from .schemes import scheme_name
 from .solver import (Mesh, Solver, _VTK_DEFAULT, _check_porous_shape, _damping_parts,
                      _drag_rates, _experimental, _inside_mesh, _level0_cell, _load_checkpoint,
-                     _mesh_volume, _polygon_area, _profile_values, _rotation_vector, _run_steps,
-                     _set_boundary, _spring_args, _vec3, _vtk_args, _warn_fast, initialize,
-                     load_stl)
+                     _mesh_volume, _polygon_area, _prandtl, _profile_values, _rotation_vector,
+                     _run_steps, _set_boundary, _spring_args, _vec3, _vtk_args, _warn_fast,
+                     initialize, load_stl)
 
 
 class _NotOnRefinedGrid(AttributeError, NotImplementedError):
@@ -1054,7 +1054,8 @@ class RefinedSolver:
     # ---- scalars and buoyancy (as in Solver) --------------------------------
     @_setup()
     def add_scalar(self, diffusivity: float, expansion: float = 0.0,
-                   reference: float = 0.0, scheme="lattice") -> int:
+                   reference: float = 0.0, scheme="lattice",
+                   turbulent_prandtl: float | None = None) -> int:
         """Add a scalar carried by the flow on every level (see
         :meth:`Solver.add_scalar`); diffusivity in level-0 lattice units.
         Returns its index. Before or after :meth:`build`.
@@ -1067,9 +1068,14 @@ class RefinedSolver:
         They need a diffusivity of at most ``1 / (4 dim 2**L)``,
         L the finest level. Walls, resting bodies, inlets with a fixed value,
         outlets and sponge layers work; :meth:`run` refuses immersed (IBM)
-        bodies, porous zones and Flux / Robin scalar boundaries."""
+        bodies, porous zones and Flux / Robin scalar boundaries.
+
+        ``turbulent_prandtl``: an eddy diffusivity ``nu_t / turbulent_prandtl``
+        on top of ``diffusivity``, with ``smagorinsky`` > 0 (see
+        :meth:`Solver.add_scalar`); the filter width of ``nu_t`` is the cell
+        size of each level."""
         scheme = scheme_name(scheme)
-        i = self._c.add_scalar(float(diffusivity), scheme)
+        i = self._c.add_scalar(float(diffusivity), scheme, _prandtl(turbulent_prandtl))
         if scheme != "lattice":
             self._weno_scalars = {*getattr(self, "_weno_scalars", ()), i}  # for lf.check
         if expansion != 0.0:

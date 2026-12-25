@@ -590,9 +590,9 @@ NB_MODULE(_core, m) {
       // scalars and buoyancy
       .def("add_scalar", [](PySolver& p, double d) { return p.s().add_scalar(d); })
       .def("add_scalar",
-           [](PySolver& p, double d, const std::string& scheme) {
-             return p.s().add_scalar(d, scheme_named(scheme));
-           })
+           [](PySolver& p, double d, const std::string& scheme, double turbulent_prandtl) {
+             return p.s().add_scalar(d, scheme_named(scheme), turbulent_prandtl);
+           }, "diffusivity"_a, "scheme"_a, "turbulent_prandtl"_a = 0.0)
       .def_prop_ro("num_scalars", [](const PySolver& p) { return p.s().num_scalars(); })
       .def("scalar_diffusivity", [](const PySolver& p, int s) { return p.s().scalar_diffusivity(s); })
       .def("set_scalar_uniform",
@@ -1284,9 +1284,9 @@ NB_MODULE(_core, m) {
       // scalars and buoyancy
       .def("add_scalar", [](PyRefined& p, double d) { return p.s().add_scalar(d); })
       .def("add_scalar",
-           [](PyRefined& p, double d, const std::string& scheme) {
-             return p.s().add_scalar(d, scheme_named(scheme));
-           })
+           [](PyRefined& p, double d, const std::string& scheme, double turbulent_prandtl) {
+             return p.s().add_scalar(d, scheme_named(scheme), turbulent_prandtl);
+           }, "diffusivity"_a, "scheme"_a, "turbulent_prandtl"_a = 0.0)
       .def_prop_ro("num_scalars", [](const PyRefined& p) { return p.s().num_scalars(); })
       .def("scalar_diffusivity",
            [](const PyRefined& p, int s) { return p.s().scalar_diffusivity(s); })
