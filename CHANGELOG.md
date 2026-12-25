@@ -290,7 +290,9 @@ All notable changes to LattiFlow are listed here. The format follows
   ParaView output, checkpoint and restart), how a shape becomes a mask of cells (shapes on the
   grid), what each way of getting data out of a GPU run costs (GPU guide), and the velocity
   sets, one time step at one cell and the order of the levels in time (numerical methods, LBM
-  fundamentals). `docs/pictures/draw.py` draws them.
+  fundamentals). `docs/pictures/draw.py` draws them. The pictures of the collision models and of
+  the open outlets are also in the numerical methods, and the map of an optimization is also on
+  the page of the discrete adjoint.
 
 ### Fixed
 

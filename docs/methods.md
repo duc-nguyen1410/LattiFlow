@@ -254,6 +254,14 @@ them and so does `RefinedSolver` (refined grids: §14.5, "Other collisions").
 A detailed user guide (choice, matrices, LES derivation, stability, figures)
 is [collision-guide.md](collision-guide.md) (HRR: its §6).
 
+```{image} pictures/collision_models.png
+:alt: Five rows: the kind of flow, the collision model to use for it with its call, and what the model relaxes at which rate
+:width: 100%
+:target: _images/collision_models.png
+```
+
+*Which collision for which flow, and what each relaxes at which rate. Click the picture to enlarge it.*
+
 **TRT** (Ginzburg, Verhaeghe & d'Humières 2008). Split every quantity into
 even and odd parts over opposite directions,
 $g_i^\pm = (g_i \pm g_{\bar\imath})/2$, and relax them at two rates:
@@ -608,6 +616,14 @@ solver or with a phase field. The populations next to the outflow are not
 part of an ECS `FlowMap` state (on a refined grid `FlowMap` raises an error). Code and data layout:
 [algorithms/outflow.md](algorithms/outflow.md); a step-by-step
 derivation with a runnable check: [the outflow guide](boundaries/outflow-guide.md).
+
+```{image} pictures/open_outlets.png
+:alt: Four rows, one per kind of open outlet: a sketch of the last fluid cell and the outlet cell, the name of the kind, what it holds at the edge and what it suits
+:width: 100%
+:target: _images/open_outlets.png
+```
+
+*The convective outflow beside the three other open outlets. Click the picture to enlarge it.*
 
 Validation (`docs/boundaries/`, scripts and CSV files there):
 

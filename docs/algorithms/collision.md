@@ -56,6 +56,14 @@ to the plain BGK solver. (`Config::forcing = FirstOrder` goes through
 second-order part of $F_i$.) Physics and references: [methods §4.1](../methods.md#41-trt-mrt-hrr-and-the-smagorinsky-les-model).
 User guide with worked examples and measurements: [collision-guide.md](../collision-guide.md).
 
+```{image} ../pictures/collision_models.png
+:alt: Five rows: the kind of flow, the collision model to use for it with its call, and what the model relaxes at which rate
+:width: 100%
+:target: ../_images/collision_models.png
+```
+
+*Which collision for which flow, and what each relaxes at which rate. Click the picture to enlarge it.*
+
 | Step | Formula | Function |
 |---|---|---|
 | shear rate | $\omega_+ = 1/\tau$, or the LES value below | `CollisionModel::collide()` |
