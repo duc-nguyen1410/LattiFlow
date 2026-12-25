@@ -112,7 +112,8 @@ def test_solver_geometry_function_and_staircase_body():
     (u, bu), (r, br), (f, bf) = make(None), make([]), make(BOXES)
     assert np.array_equal(r.geometry, u.geometry) and (r.geometry == br).sum() > 30
     assert np.abs(r.velocity() - u.velocity()).max() < 1e-14      # measured 0; 4.3e-16 with fused multiply-add
-    assert np.allclose(r.boundary_force(br)[0], u.boundary_force(bu)[0], rtol=1e-12, atol=1e-15)
+    # round-off: the lift differs by 1.3e-15 on an AMD EPYC with 1, 2 or 4 threads (8.0e-16 with 8)
+    assert np.allclose(r.boundary_force(br)[0], u.boundary_force(bu)[0], rtol=1e-12, atol=1e-14)
     # refined: the same flow to the accuracy of the grids (drag within a few per cent)
     drag_u, drag_f = u.boundary_force(bu)[0][0], f.boundary_force(bf)[0][0]
     assert drag_f == pytest.approx(drag_u, rel=0.1)               # measured 3.5 % lower
