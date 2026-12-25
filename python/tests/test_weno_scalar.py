@@ -351,6 +351,21 @@ def test_window_follows_the_fastest_cell(dim, device):
 
 @pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("scheme", ["weno5", "fv"])
+def test_tiny_rates_do_not_shorten_the_window(scheme, device):
+    """1 / (4 dim D) and 1 / (4 rate of a sponge layer) can be too large for an integer."""
+    s = lf.Solver((16, 16), tau=0.8, device=device, precision="double")
+    i = s.add_scalar(1e-12, scheme=scheme)
+    s.set_sponge(np.full((16, 16), 1e-12), scalars=[0.0])
+    s.set_uniform(1.0, (0.1, 0.02))
+    s.set_scalar(0.5, i)
+    assert s.fv_adaptive_window() == 4
+    s.fv_window = 4
+    s.run(4)
+    assert s.fv_last_window == 4
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("scheme", ["weno5", "fv"])
 def test_round_off_does_not_grow(scheme, device):
     """A blob that goes round five times in the longest windows of run(), twice, with starts that differ by
     1e-15: the results stay together. (With "weno5" in windows 1.6 times as long they differ by 1e-3, and

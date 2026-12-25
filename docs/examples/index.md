@@ -506,17 +506,19 @@ python examples/rising_bubble.py --cells 128 --device gpu --gif rising_bubble.gi
 :img-top: ../cylinder_refined.gif
 :img-alt: Vorticity on a refined grid
 
-The cylinder at Re = 100 with static block-structured refinement, compared
+The cylinder at Re = 100 with block-structured refinement, compared
 with a uniform fine grid: wake velocity, cell counts and solver time. The
 default is a short run with 2 levels (50 s) in which the wake does not shed
 yet. The second command made the animation (3 min): the wake sheds and both
 grids print the Strouhal number 0.184. The third, with 4 levels (128 cells
-per diameter on the cylinder), is made for a GPU. `Simulation`, dimensionless.
+per diameter on the cylinder), is made for a GPU. With `--follow` the finer
+blocks move with the vortices. `Simulation`, dimensionless.
 
 ```bash
 python examples/cylinder_refined.py
 python examples/cylinder_refined.py --steps 16000 --gif cylinder_refined.gif
 python examples/cylinder_refined.py --levels 4 --steps 30000 --device gpu
+python examples/cylinder_refined.py --follow --levels 3 --steps 16000 --device gpu
 ```
 :::{card-footer}
 [Details](cylinder_refined.md) · Source: [examples/cylinder_refined.py](../../examples/cylinder_refined.py)

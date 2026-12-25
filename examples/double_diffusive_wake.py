@@ -41,7 +41,7 @@ incompressible flow does not have, out of the drag and the lift:
 Saves double_diffusive_wake.png (vorticity, T' and S') and prints the mean
 drag coefficient, the rms lift coefficient and the Strouhal number over the
 second half of the run. The default (16 cells across D) prints 1.117, 0.150
-and 0.1502 and takes about 3 minutes on 8 CPU threads. With --gif PATH it
+and 0.1502 and takes about 2 minutes on 8 CPU threads. With --gif PATH it
 also saves an animation of S' over the last 28 D / U (needs Pillow). The
 resolved case, 64 cells across D at the cylinder, prints 1.063, 0.157 and
 0.1456; it is made for a GPU:

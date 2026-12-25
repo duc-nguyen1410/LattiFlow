@@ -1189,7 +1189,7 @@ NB_MODULE(_core, m) {
             p.s().build(fn, r);
           },
           "geometry"_a.none(), "boxes"_a, "near"_a)
-      // prototype, for tests and measurements: new blocks during a run
+      // for tests and measurements: new blocks during a run
       .def(
           "rebuild",
           [](PyRefined& p,

@@ -697,11 +697,11 @@ class RefinedSolver:
         ``max_level`` too (``refine_near`` of :meth:`build`): new blocks there
         are an error.
 
-        vorticity: limit of ``|curl u| h / velocity`` in a cell of size ``h``,
-            without unit, e.g. 0.1. A smaller value refines more.
-        velocity: reference velocity in lattice units.
-        max_level: the finest level (each one halves the cell size).
-        every: level-0 steps from one time to the next.
+        ``vorticity`` is the limit of ``|curl u| h / velocity`` in a cell of size
+        ``h``, without unit, e.g. 0.1: a smaller value refines more.
+        ``velocity`` is the reference velocity in lattice units, ``max_level``
+        the finest level that may be used (each one halves the cell size), and
+        ``every`` the number of level-0 steps from one time to the next.
 
         With two fluids (:meth:`add_phase_field`) the finest level lies around
         the interface instead, ``s.follow(max_level=3)``: ``margin`` cells of
@@ -1125,7 +1125,7 @@ class RefinedSolver:
 
         ``scheme="fv"``, ``"weno5"`` or a :class:`lattiflow.FiniteVolume`: finite
         volumes with one value per cell, for sharp scalars of low diffusivity,
-        advanced once every 1, 2 or 4 flow steps of a level. A constant stays
+        advanced once every few flow steps of a level. A constant stays
         constant to round-off across the level edges, and with ``"fv"`` the
         scalar keeps its bounds there too.
         They need a diffusivity of at most ``1 / (4 dim 2**L)``,

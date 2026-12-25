@@ -70,6 +70,26 @@ $St = f D / U$ of the shedding, counted from the upward zero crossings of the
 cross-stream velocity. With fewer than three crossings the wake does not shed
 yet and the script prints `nan`.
 
+### Levels that follow the wake
+
+With `--follow` the refined grid gets no boxes. One call puts the finer levels, up
+to `--levels`, where the velocity changes quickly from cell to cell, and the
+blocks move with the vortices
+([guide](../user-guide/grid-refinement.md#levels-that-follow-the-flow)):
+
+```{literalinclude} ../../examples/cylinder_refined.py
+:language: python
+:start-at: "ref = channel(16"
+:end-before: "M = 1"
+```
+
+![Vorticity behind the cylinder, with the outlines of blocks that follow the vortices](../cylinder_refined_follow.gif)
+
+*Vorticity with `--follow` and three levels in the second half of a run of
+60 $D / U$, saved with `--gif` (the last command under [Run it](#run-it)). The
+smallest blocks (64 cells per diameter) are at the cylinder, at the outlet and
+on the young vortices.*
+
 ## Reference
 
 The reference is the uniform grid of the same run: the two grids have the same
@@ -94,6 +114,9 @@ All runs in double precision, with two levels unless the row says otherwise.
 | `--steps 30000 --levels 4`: cells | 145 540 | 181 248 in 708 blocks | 125 % of the uniform grid | own run, GPU |
 | `--steps 30000 --levels 4`: $St$ | 0.1918 | 0.1932 | +0.7 % | the same run |
 | `--steps 30000 --levels 4`: range of $v / U$ | 1.3660 | 1.3510 | −1.1 % | the same run |
+| `--steps 16000 --levels 3 --follow`: cells at the end | 145 540 | 154 368 in 603 blocks | 106 % of the uniform grid | own run, GPU |
+| `--steps 16000 --levels 3 --follow`: $St$ | 0.1841 | 0.1851 | +0.5 % | the same run |
+| `--steps 16000 --levels 3 --follow`: range of $v / U$ | 1.3211 | 1.3143 | −0.5 % | the same run |
 | Short run of the test (`--steps 1000`): mean $u / U$ | 0.3360 | 0.3379 | | own run, CPU |
 
 The differences are computed here from the two columns.
@@ -105,8 +128,11 @@ give different numbers on both grids alike: the mean velocity at the probe is
 yet the same in the two halves that are measured.
 
 With four levels the cylinder has 128 cells across its diameter, four times as
-many as on the uniform grid. These rows compare two resolutions; the rows
-with two levels compare two grids of the same cell size at the cylinder.
+many as on the uniform grid, and with `--follow` and three levels 64, twice as
+many. These rows compare two resolutions; the rows with two levels compare two
+grids of the same cell size at the cylinder. Drag and lift with levels that
+follow the wake, against grids of the same cell size at the cylinder, are in the
+[guide](../user-guide/grid-refinement.md#levels-that-follow-the-flow).
 
 ## Run time
 
@@ -143,6 +169,12 @@ python examples/cylinder_refined.py --steps 16000 --gif cylinder_refined.gif
 python examples/cylinder_refined.py --levels 4 --steps 30000 --device gpu
 ```
 
+Levels that follow the wake, with the second animation:
+
+```bash
+python examples/cylinder_refined.py --follow --levels 3 --steps 16000 --gif cylinder_refined_follow.gif
+```
+
 | Option | Default | Meaning |
 |---|---|---|
 | `--device` | `auto` | `cpu`, `gpu` or `auto` |
@@ -150,6 +182,7 @@ python examples/cylinder_refined.py --levels 4 --steps 30000 --device gpu
 | `--re` | `100` | Reynolds number |
 | `--steps` | `4000` | level-0 time steps |
 | `--levels` | `2` | number of levels: 2, 3 or 4 |
+| `--follow` | off | no boxes: the finer levels follow the wake |
 | `--gif PATH` | off | also save an animation of the vorticity on the refined grid |
 | `--vtk PREFIX` | off | write a ParaView time series of the refined run: `PREFIX.pvd` and one file per level, 30 snapshots |
 

@@ -115,11 +115,12 @@ def record(name, step, file):
     """Run a printed script and store the frames of its last line."""
     (sim, end, bodies), clip = prepare(name), step["clip"]
     times = np.linspace(clip.get("start", 0.0), end, clip["frames"])
-    began, frames = time.time(), []
+    began, frames, blocks = time.time(), [], []
     for t in times:
         if t > sim.time:
             sim.run(time=t - sim.time)
         frames.append(np.asarray(field(sim, clip["show"]), dtype=np.float32))
+        blocks.append([(level, *corner, size) for level, corner, size in sim.blocks])
     frames = np.array(frames)
     x, y = sim.coordinates()[:2]
     h = x[1] - x[0], y[1] - y[0]
@@ -128,8 +129,8 @@ def record(name, step, file):
         shape, options = bodies[0]
         extra.update(body=shape, porous="porosity" in options, shift=path(options.get("velocity"), times, (0.0, 0.0)),
                      angle=path(options.get("angular_velocity"), times, 0.0))
-    if clip.get("blocks"):
-        extra["blocks"] = [(level, *corner, size) for level, corner, size in sim.blocks]
+    if clip.get("blocks"):                       # those of all frames in one list, and where each frame starts in it
+        extra.update(blocks=np.concatenate(blocks), first=np.cumsum([0] + [len(b) for b in blocks]))
     file.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(file, frames=frames.astype(np.float16), **extra)
     print(f"{name}: {sim}\n{name}: {sim.solver.time_step} steps, {time.time() - began:.0f} s with the pictures, "
@@ -170,18 +171,17 @@ def pictures(step, file):
     def to_pixels(p):
         return (p[0] - left) / (right - left) * WIDTH, (top - p[1]) / (top - bottom) * HEIGHT
 
-    grid = None
-    if "blocks" in z:                            # thin lines around the blocks of the refined grid
-        grid = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
-        for level, x, y, size in z["blocks"]:
-            (a, b), (c, d) = to_pixels((x, y + size)), to_pixels((x + size, y))
-            ImageDraw.Draw(grid).rectangle([a, b, c, d], outline=(255, 255, 255, 34 + 12 * int(level)))
+    blocks, first = (z["blocks"], z["first"]) if "blocks" in z else ([], np.zeros(len(z["frames"]) + 1, int))
     for k, frame in enumerate(z["frames"].astype(np.float32)):
         values = np.clip((np.nan_to_num(frame.T[::-1], nan=low) - low) / (high - low), 0, 1)
         values = np.asarray(Image.fromarray(values.astype(np.float32)).resize((WIDTH, HEIGHT), Image.BICUBIC))
         image = Image.fromarray((colours(np.clip(values, 0, 1))[..., :3] * 255).astype(np.uint8))
-        if grid:
-            image.paste(grid, (0, 0), grid)
+        grid = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
+        pen = ImageDraw.Draw(grid)
+        for level, x, y, size in blocks[first[k]:first[k + 1]]:              # thin lines around the blocks of a refined grid
+            (a, b), (c, d) = to_pixels((x, y + size)), to_pixels((x + size, y))
+            pen.rectangle([a, b, c, d], outline=(255, 255, 255, 34 + clip["blocks"] * int(level)))
+        image.paste(grid, (0, 0), grid)
         if "body" in z:
             c, s = np.cos(z["angle"][k]), np.sin(z["angle"][k])
             draw_body(image, z["body"] @ np.array([[c, s], [-s, c]]) + z["shift"][k], bool(z["porous"]), to_pixels)
