@@ -104,6 +104,19 @@ All notable changes to LattiFlow are listed here. The format follows
   of the rolls. Ra_c is 1708.6 against 1707.9 of linear theory (Pr = 1, k = pi, 64 cells across
   the layer) and 1707.9 against 1707.8 (Pr = 0.71, k = 3.117, 126 cells); the Nusselt number of
   the rolls is within 0.05 % of Dedalus on the finest grids, at about second order.
+- Bifurcation diagram of the cylinder wake on a refined grid (`docs/ecs/cylinder_branches.py --refine 1
+  --outlet pressure_extrapolated`, ECS guide section 4.8): the steady wake from Re 40 to 100 and the
+  shedding orbits from Re 48 to 100 on two levels, compared at every point with the uniform grid and
+  with nekecs. From Re 60 on the two grids agree to 0.0002 U/D in the growth rate, 0.03 % in the
+  frequency and 0.08 % in the period. Below, the outlet changes the results: up to 2.3 % in the
+  frequency at Re 40 and 0.4 % in the period at Re 50 with `pressure_extrapolated`.
+- Unstable eigenvalues of the plane Couette solutions EQ1 to EQ11, counted and compared with table 1
+  of Gibson, Halcrow & Cvitanović (2009) on 32 and 48 cells across the gap: the counts agree for EQ1
+  to EQ5, EQ7, EQ9 and EQ10, and for EQ8 within its marginal eigenvalues; EQ6 has 21 instead of 19
+  (`docs/examples/ecs_couette.md`).
+- `docs/ecs/cylinder_branches.py` keeps the eigenvalue that continues the one of the point above (by
+  the overlap of the modes), and no longer a standing sound wave of the box, which decays more slowly
+  than the shedding mode below Re 44. A run on a refined grid has its own result files.
 
 ### Changed
 

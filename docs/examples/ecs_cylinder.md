@@ -193,6 +193,23 @@ across the diameter. Left: growth rate of the leading eigenvalue of the
 steady wake; the dashed line is the Hopf point. Right: frequency of that
 eigenvalue (circles) and of the shedding orbit (squares).*
 
+The same two branches on a refined grid, with 20 cells across the diameter
+around the cylinder and in the wake and 10 elsewhere (`--refine 1 --outlet
+pressure_extrapolated`), from Re 40 to 100:
+
+![Cylinder wake on the uniform grid and on two levels: growth rate and Strouhal numbers, and their differences from nekecs](../ecs/cylinder_branches_refined.png)
+
+*Top: growth rate and Strouhal numbers of nekecs (lines), of the uniform grid
+(filled symbols) and of two levels (open symbols). Bottom: the differences
+from nekecs.*
+
+From Re 60 on the two grids agree to 0.0002 $U/D$ in the growth rate, 0.03 %
+in the frequency and 0.08 % in the period, with 30 % of the values in the
+state. At lower Re they differ, and $Re_c$ is 45.87 on two levels, because the
+outlet is another one: with the outlet of the uniform run the refined grid
+gives $Re_c = 45.73$ and the same eigenvalues and periods as the uniform grid.
+The numbers at each Re are in section 4.8 of the guide.
+
 ## Run time
 
 Times measured for these scripts on a GPU, with the source of each.
