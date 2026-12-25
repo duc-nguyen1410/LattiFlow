@@ -1,0 +1,169 @@
+// The two forms of one stage of a finite-volume scalar (weno_inner.hpp) give the same values: the
+// short form with the cells near boundaries on a list, and the full form (ScalarStage) on
+// all cells. Random values, mass fluxes and densities in a box with walls at both ends of
+// one axis, an inlet with a profile and an outlet at the ends of another and a body; every kind of face values, a
+// sponge layer, a source per cell, a source from the flow and a part of a window; 2D and 3D,
+// both precisions, CPU and GPU. The forms may differ by round-off, where the compiler fuses a product and a
+// sum in only one of them. Also: a stage with an option that the short form does not know takes the full form.
+#include <cmath>
+#include <cstdio>
+#include <random>
+#include <string>
+
+#include <Kokkos_Core.hpp>
+
+#include "lattiflow/detail/weno_inner.hpp"
+
+namespace {
+
+using namespace lattiflow::detail;
+using lattiflow::CellId;
+
+int failures = 0;
+void check(bool ok, const std::string& what) {
+  std::printf("  [%s] %s\n", ok ? " ok " : "FAIL", what.c_str());
+  if (!ok) ++failures;
+}
+
+template <class S, class Real, class Exec, class Faces>
+void same_values(const Faces& faces, const char* name, bool boundaries) {
+  using Device = Kokkos::Device<Exec, typename Exec::memory_space>;
+  using Layout = typename Exec::array_layout;
+  using CView = Kokkos::View<Real***, Layout, Device>;
+  using FView = Kokkos::View<Real****, Layout, Device>;
+  using RView = Kokkos::View<double***, Kokkos::LayoutRight, Device>;
+  using Flags = Kokkos::View<CellId***, Layout, Device>;
+  using Table = Kokkos::View<BcEntry<Real>*, Device>;
+  using List = Kokkos::View<index_t*, Device>;
+  constexpr int D = S::dim;
+  const int nx = 19, ny = 14, nz = D == 3 ? 13 : 1;
+
+  std::mt19937 gen(7);
+  std::uniform_real_distribution<double> unit(0.0, 1.0);
+  const auto field = [&](const auto& view, double lo, double hi) {
+    auto h = Kokkos::create_mirror_view(view);
+    for (std::size_t i = 0; i < h.span(); ++i) h.data()[i] = lo + (hi - lo) * unit(gen);
+    Kokkos::deep_copy(view, h);
+  };
+  Flags flags("flags", nx, ny, nz), marks;
+  auto ids = Kokkos::create_mirror_view(flags);
+  if (boundaries)
+    for (int x = 0; x < nx; ++x)
+      for (int y = 0; y < ny; ++y)
+        for (int z = 0; z < nz; ++z) {
+          const bool body = std::abs(x - 9) <= 1 && std::abs(y - 6) <= 1 && (D == 2 || std::abs(z - 6) <= 1);
+          ids(x, y, z) = y == 0 ? 1 : (y == ny - 1 ? 2 : (body ? 3 : (x == 0 ? 4 : (x == nx - 1 ? 5 : 0))));
+        }
+  Kokkos::deep_copy(flags, ids);
+
+  // a wall with zero flux, one with a value that moves, a body with a value, an inlet with a profile, an outlet
+  Table table("table", 6);
+  auto t = Kokkos::create_mirror_view(table);
+  for (int i = 0; i < 6; ++i) t(i) = BcEntry<Real>{};
+  t(2).ux = Real(0.05), t(2).uy = Real(0.01), t(2).scalar_type[1] = kScValue, t(2).scalar_value[1] = Real(0.7);
+  t(3).scalar_type[1] = kScValue, t(3).scalar_value[1] = Real(0.2);
+  t(4).ux = Real(0.1), t(4).profile = true, t(4).amp = Real(0.8), t(4).scalar_type[1] = kScValue, t(4).scalar_value[1] = 1;
+  t(5).type = kBcPressure, t(5).scalar_type[1] = kScOutflow;
+  Kokkos::deep_copy(table, t);
+
+  ScalarStage<Faces, Real, CView, FView, RView, Flags, Table, FView> st;
+  st.faces = faces;
+  st.c0 = CView("c0", nx, ny, nz), st.c = CView("c", nx, ny, nz);
+  st.js = FView("js", nx, ny, nz, D), st.bc_u = FView("bc_u", nx, ny, nz, 3);
+  st.r0 = RView("r0", nx, ny, nz), st.r1 = RView("r1", nx, ny, nz);
+  st.ex = CView("ex", nx, ny, nz), st.q = CView("q", nx, ny, nz);
+  st.sig = CView("sig", nx, ny, nz), st.tf = CView("tf", nx, ny, nz);
+  field(st.c0, 0, 1), field(st.c, 0, 1), field(st.js, -0.2, 0.2), field(st.bc_u, 0, 0.1);
+  field(st.r0, 0.95, 1.05), field(st.r1, 0.95, 1.05), field(st.q, -0.01, 0.01), field(st.sig, 0, 0.1), field(st.tf, 0, 1);
+  // as fv_exchange() leaves it: mass through boundaries only beside one
+  field(st.ex, -0.01, 0.01);
+  auto ex = Kokkos::create_mirror_view(st.ex);
+  Kokkos::deep_copy(ex, st.ex);
+  for (int x = 0; x < nx; ++x)
+    for (int y = 0; y < ny; ++y)
+      for (int z = 0; z < nz; ++z)
+        if (!fv_near_boundary<S>([&](const int(&o)[3]) {
+              return ids(wrap(x + o[0], nx), wrap(y + o[1], ny), wrap(z + o[2], nz));
+            }))
+          ex(x, y, z) = 0;
+  Kokkos::deep_copy(st.ex, ex);
+  st.flags = flags, st.table = table;
+  st.n[0] = nx, st.n[1] = ny, st.n[2] = nz;
+  st.dim = D, st.s = 1;
+  st.dt = Real(2.5), st.D = Real(0.004), st.rate = Real(0.001);
+  st.g[0] = Real(0.01), st.g[1] = Real(-0.02), st.g[2] = Real(D == 3 ? 0.03 : 0);
+  st.part.from = 0.25, st.part.size = 0.5;
+  st.rk = fv_rk<Real>(1, 3);
+
+  const CView full("full", nx, ny, nz), brief("brief", nx, ny, nz);
+  st.out = full;
+  Kokkos::parallel_for("full", Kokkos::MDRangePolicy<Exec, Kokkos::Rank<3>>({0, 0, 0}, {nx, ny, nz}), st);
+  List list;
+  if (boundaries) {
+    marks = Flags("marks", nx, ny, nz);
+    list = fv_rule_cells<S, Exec, List>(flags, marks);
+  }
+  Kokkos::deep_copy(brief, Real(-1));
+  st.out = brief;
+  run_short_form<D, Exec>("brief", st, marks, list);
+  Kokkos::fence();
+
+  const auto a = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, full);
+  const auto b = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, brief);
+  double most = 0;
+  int differ = 0;
+  for (std::size_t i = 0; i < a.span(); ++i) {
+    most = std::fmax(most, std::fabs(double(a.data()[i]) - double(b.data()[i])));
+    differ += a.data()[i] != b.data()[i];
+  }
+  const double eps = sizeof(Real) == 8 ? 2.3e-16 : 1.2e-7;
+  char what[200];
+  std::snprintf(what, sizeof what, "%dD %s, %s, %s, %d of %d cells on the list: largest difference %.1e, in %d cells", D,
+                sizeof(Real) == 8 ? "double" : "single", name, boundaries ? "boundaries" : "periodic",
+                int(list.extent(0)), nx * ny * nz, most, differ);
+  check(most <= 8 * eps, what);
+  if (boundaries)
+    check(int(list.extent(0)) > 0 && int(list.extent(0)) < nx * ny * nz / 1.05, "the list holds a part of the cells");
+}
+
+template <class Exec>
+void all_forms() {
+  using lattiflow::ScalarScheme;
+  std::printf("== %s ==\n", Exec::name());
+  for (bool boundaries : {false, true}) {
+    same_values<D2Q9, double, Exec>(WenoFaces{}, "Weno5", boundaries);
+    same_values<D3Q19, double, Exec>(WenoFaces{}, "Weno5", boundaries);
+    same_values<D2Q9, float, Exec>(WenoFaces{}, "Weno5", boundaries);
+    same_values<D3Q19, float, Exec>(WenoFaces{}, "Weno5", boundaries);
+    for (auto s : {ScalarScheme::Muscl, ScalarScheme::MusclMinmod, ScalarScheme::Upwind3, ScalarScheme::Upwind1,
+                   ScalarScheme::Centered2}) {
+      same_values<D2Q9, double, Exec>(MusclFaces{s}, fv_name(s).c_str() + 14, boundaries);
+      same_values<D3Q19, double, Exec>(MusclFaces{s}, fv_name(s).c_str() + 14, boundaries);
+      same_values<D3Q19, float, Exec>(MusclFaces{s}, fv_name(s).c_str() + 14, boundaries);
+    }
+  }
+}
+
+// ScalarStage as the solver uses it, and with one more member.
+template <class Exec>
+using Stage = ScalarStage<WenoFaces, double, Kokkos::View<double***, Exec>, Kokkos::View<double****, Exec>,
+                          Kokkos::View<double***, Exec>, Kokkos::View<CellId***, Exec>,
+                          Kokkos::View<BcEntry<double>*, Exec>, Kokkos::View<double****, Exec>>;
+struct Few {
+  double a = 0;
+  int n[3] = {};
+};
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  Kokkos::ScopeGuard kokkos(argc, argv);
+  using Host = Kokkos::DefaultHostExecutionSpace;
+  // If this fails, ScalarStage has a new member: see fv_known_members().
+  check(fv_known_members<Stage<Host>>(), "the short form knows every option of ScalarStage");
+  check(!fv_known_members<Few>(), "a stage with other members takes the full form");
+  all_forms<Host>();
+  if constexpr (!std::is_same_v<Kokkos::DefaultExecutionSpace, Host>) all_forms<Kokkos::DefaultExecutionSpace>();
+  std::printf("%s\n", failures ? "FAILED" : "all passed");
+  return failures ? 1 : 0;
+}

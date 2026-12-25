@@ -68,6 +68,7 @@
 #include "lattiflow/detail/streaming.hpp"
 #include "lattiflow/detail/time_step.hpp"
 #include "lattiflow/detail/link_flux.hpp"
+#include "lattiflow/detail/weno_inner.hpp"
 #include "lattiflow/detail/weno_scalar.hpp"
 #include "lattiflow/lattiflow.hpp"
 
@@ -2064,7 +2065,7 @@ class KokkosSolver final : public Solver {
     HostCells h(ids_host_.data(), cfg_.nx, cfg_.ny, cfg_.nz);
     auto d = Kokkos::create_mirror_view_and_copy(Mem(), h);  // C order on the device
     copy_cells<Exec>(flags_, d);                             // -> device layout
-    near_known_ = false;
+    near_known_ = fv_rules_known_ = false;
     Kokkos::fence();
   }
 
@@ -2744,6 +2745,15 @@ class KokkosSolver final : public Solver {
     return most;
   }
 
+  // The cells whose step needs the rules for boundaries (weno_inner.hpp).
+  void find_rule_cells() {
+    if (fv_rules_known_) return;
+    if (!fv_marks_.data())
+      fv_marks_ = FlagView("lattiflow::fv_marks", cfg_.nx, cfg_.ny, cfg_.nz);
+    fv_rule_list_ = fv_rule_cells<S, Exec, IndexList>(flags_, fv_marks_);
+    fv_rules_known_ = true;
+  }
+
   // Step 4: finite-volume scalar s over the window of m flow steps; out: fv_outflow().
   void fv_update(int s, int m, double out) {
     if (scalars_[s].scheme == ScalarScheme::Weno5)
@@ -2779,6 +2789,8 @@ class KokkosSolver final : public Solver {
     st.rate = Real(sc.rate);
     for (int k = 0; k < 3; ++k) st.g[k] = Real(sc.g[k]);
     st.part.size = 1.0 / n;
+    const bool brief = fv_short_form<Exec>(st);  // weno_inner.hpp
+    if (brief && has_boundaries_) find_rule_cells();
     const int stages = fv_stages(sc.scheme);
     const CView work[2] = {fv_c1_, fv_c2_};
     CView from = sc.c;  // the values at the start of the window stay there: the next c_prev
@@ -2790,7 +2802,11 @@ class KokkosSolver final : public Solver {
         st.c = k == 0 ? from : work[k - 1];
         st.out = k == stages - 1 ? to : work[k];
         st.rk = fv_rk<Real>(k, stages);
-        Kokkos::parallel_for(Faces::label, fv_cells(), st);
+        if (brief)
+          run_short_form<S::dim, Exec>(Faces::label, st, has_boundaries_ ? fv_marks_ : FlagView(),
+                                       has_boundaries_ ? fv_rule_list_ : IndexList());
+        else
+          Kokkos::parallel_for(Faces::label, fv_cells(), st);
       }
       from = to;
     }
@@ -3327,6 +3343,9 @@ class KokkosSolver final : public Solver {
   using IndexList = Kokkos::View<index_t*, DeviceT>;
   IndexList near_cells_;     // the list of these cells
   bool near_known_ = false;  // false after a change of the cell ids
+  FlagView fv_marks_;        // find_rule_cells(): 1 in the boundary cells and those of the list
+  IndexList fv_rule_list_;   // the fluid cells where a scalar needs the rules for boundaries
+  bool fv_rules_known_ = false;
   TableView table_;
   typename TableView::host_mirror_type table_host_;
   int next_id_ = 1;
