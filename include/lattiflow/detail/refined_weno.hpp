@@ -6,7 +6,7 @@
 //
 //   FvShape ........ index arithmetic of a block with the three-cell halo
 //   RefinedWeno .... the arrays and tables of all levels, and the time step (its
-//                    kernels are in refined_weno_advance.hpp)
+//                    kernels are in refined_weno_advance.hpp and refined_weno_bounds.hpp)
 //
 // The scalars of level L take one step per window of m flow steps of the level (m = 1, 2
 // or 4), in the last of them, when the mass flux of its links is complete, and before
@@ -25,6 +25,8 @@
 //     The second stage is made in finish(), when the finer level has moved and what went through
 //     its faces is known: both stages then take exactly that. A window in parts (fv_parts) is made
 //     again there as a whole.
+// The other schemes with set_bounds() take the limiter of scalar_bounds.hpp, level by level after the
+// window, from the finest one on (limit()); a window in parts they take with the limited face values.
 #pragma once
 
 #include <Kokkos_Core.hpp>
@@ -33,12 +35,14 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <map>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "lattiflow/detail/refined_blocks.hpp"
+#include "lattiflow/detail/scalar_bounds.hpp"
 #include "lattiflow/detail/weno_scalar.hpp"
 
 namespace lattiflow::detail {
@@ -97,6 +101,9 @@ class RefinedWeno {
   // Values with what the interpolation between the levels needs.
   struct Field {
     ScalarScheme scheme = ScalarScheme::Weno5;
+    ScalarScheme faces = scheme;  // face values in the last step: `scheme`, or Muscl (step())
+    double lo = -std::numeric_limits<double>::infinity(), hi = -lo;  // set_bounds()
+    FView anti;  // the A of scalar_bounds.hpp (cell, axis or Dim, block), as js; empty: no limiter
     FView now, old;       // at the end and at the start of the last step (have_last)
     MeanView mean, last;  // means of the finer level in the halo cells, at the start of the
     bool have_last = false;  // present and of the last step
@@ -141,9 +148,10 @@ class RefinedWeno {
   FView values(const char* label, int nc, int nblocks) const {
     return FView(std::string(label), Shape::cells, nc, nblocks);
   }
-  static std::size_t bytes_per_block(int scalars) {
+  // bounded: scalars with the limiter of scalar_bounds.hpp
+  static std::size_t bytes_per_block(int scalars, int bounded) {
     return std::size_t(Shape::cells) * ((2 * scalars + 2) * sizeof(Real) + sizeof(CellId)) +
-           std::size_t(Block::cells) * ((Dim + 1) * sizeof(Real) + 2 * sizeof(double));
+           std::size_t(Block::cells) * ((Dim + 1) * (1 + bounded) * sizeof(Real) + 2 * sizeof(double));
   }
 
   // Tables of every level. flag_at(L, b, x, y, z): id of an interior cell.
@@ -297,9 +305,22 @@ class RefinedWeno {
         l.c2 = values("lattiflow::fv_c2", 1, l.nblocks);
       }
       l.sc[s] = field("lattiflow::fv_c", 1, l);
-      l.sc[s].scheme = scheme;
+      l.sc[s].scheme = l.sc[s].faces = scheme;
       l.out[s] = SumView("lattiflow::fv_flux_out", l.to_fine.extent(0));
       l.in[s] = SumView("lattiflow::fv_flux_in", l.to_coarse.extent(0));
+    }
+  }
+
+  // Limits for the values of scalar s, infinite for none (Solver::set_scalar_bounds).
+  void set_bounds(int s, double lo, double hi) {
+    for (Level& l : levels) {
+      Field& f = l.sc[s];
+      f.lo = lo;
+      f.hi = hi;
+      if (!fv_bounded(f.scheme, lo, hi))
+        f.anti = FView();
+      else if (!f.anti.data())
+        f.anti = FView("lattiflow::fv_anti", Block::cells, Dim + 1, l.nblocks);
     }
   }
 
@@ -348,7 +369,7 @@ class RefinedWeno {
   double outflow(int L) const;
   // Runge-Kutta step of scalar s on level L over its window, or over the parts of it that its
   // bounds need; the values before it stay in `old`. D, src: per flow step of the level;
-  // out: outflow(L), for limited face values.
+  // out: outflow(L), for limited face values or bounds.
   void step(int L, int s, double D, const Source& src, double out, const TableView& table);
   // After it for all scalars: the times of their values.
   void moved(int L) {
@@ -396,6 +417,11 @@ class RefinedWeno {
   }
   template <class Faces>
   void step(const Faces& faces, int L, int s, int parts, const TableView& table);
+  // Whether the last step of the scalar left its values to limit(), which puts them in the bounds: at the
+  // end of the step on the finest level, and on the others in finish(), after the steps of the other scalars.
+  static bool to_limit(const Field& f) { return f.anti.data() && !fv_limited(f.faces); }
+  void limit(int L, int s);
+  void finish_limit(int L, const TableView& table);
   // The first stage of an open step (values c) beside the finer level (FvFirstFlux).
   template <class Faces>
   void first_flux(const Faces& faces, int L, int s, const FView& c, const TableView& table);

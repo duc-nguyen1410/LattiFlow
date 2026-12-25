@@ -641,6 +641,12 @@ class Solver {
     throw std::logic_error("lattiflow::add_scalar: a finite-volume scalar (every ScalarScheme but "
                            "Lattice) needs the regular Solver on one device (not with MPI)");
   }
+  // Limits for the values of a finite-volume scalar, -infinity or infinity for none. The schemes with
+  // limited face values (Muscl, MusclMinmod, Upwind1) keep the bounds of the start and of the boundaries by
+  // themselves; the others get flux-corrected transport (docs/algorithms/weno_scalar.md). It moves the
+  // scalar and makes or destroys none: values that start outside the bounds, or that a boundary or a
+  // source puts there, are not cut off.
+  virtual void set_scalar_bounds(int /*s*/, double /*lower*/, double /*upper*/) { no_fv("set_scalar_bounds"); }
   virtual int num_scalars() const = 0;
   virtual ScalarScheme scalar_scheme(int /*s*/ = 0) const { return ScalarScheme::Lattice; }
   virtual double scalar_diffusivity(int s = 0) const = 0;

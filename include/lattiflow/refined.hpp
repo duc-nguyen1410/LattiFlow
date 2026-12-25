@@ -249,6 +249,8 @@ class RefinedSolver {
   // refuses it with immersed (IBM) bodies, porous zones, Flux and Robin scalar
   // boundaries (docs/algorithms/weno_scalar.md, "Refined grids").
   virtual int add_scalar(double diffusivity, ScalarScheme scheme) = 0;
+  // Limits for its values, as Solver::set_scalar_bounds.
+  virtual void set_scalar_bounds(int s, double lower, double upper) = 0;
   virtual int num_scalars() const = 0;
   virtual double scalar_diffusivity(int s = 0) const = 0;
   virtual void set_scalar_uniform(double value, int s = 0) = 0;  // after build()

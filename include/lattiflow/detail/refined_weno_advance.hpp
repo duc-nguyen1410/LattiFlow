@@ -297,6 +297,8 @@ struct FvStage {
   Real dt = 1, D = 0, rate = 0, g[3] = {0, 0, 0};
   FvPart part;  // of the window that the stage covers; dt: its flow steps
   FvRk<Real> rk;
+  FView anti;       // Field::anti, for a step whose values limit() puts in the bounds, or empty
+  Real weight = 1;  // of the stage (fv_weight)
   KOKKOS_FUNCTION void operator()(const index_t idx) const {
     using Block = BlockShape<Dim, B>;
     const int blk = idx / Block::interior;
@@ -326,6 +328,23 @@ struct FvStage {
     if (sig.data() != nullptr)
       Q += dt * sig(r, blk) * ((tf.data() != nullptr ? tf(r, blk) : target) - cc);
     out(p, 0, blk) = rk.advance(Real(rho0), Real(rho1), c0(p, 0, blk), cc, Q - div);
+    if (anti.data() != nullptr) add_anti(x, y, z, blk, axis);
+  }
+  // As ScalarStage::add_anti; a block has its upper faces too.
+  template <int R>
+  KOKKOS_FUNCTION void add_anti(int x, int y, int z, int blk, const FvAxis<Real, R> (&axis)[3]) const {
+    using Block = BlockShape<Dim, B>;
+    const bool first = rk.a == Real(0);
+    const auto add = [&](int p, int k, Real v) { anti(p, k, blk) = first ? v : anti(p, k, blk) + v; };
+    const int r = Block::index(x, y, z);
+    for (int ax = 0; ax < Dim; ++ax) {
+      add(r, ax, fv_beyond_upwind(axis[ax], 0, dt * D, weight, first));
+      if (axis[ax].hi == 1 || (ax == 0 ? x : (ax == 1 ? y : z)) == B - 1)
+        add(Block::index(x + (ax == 0), y + (ax == 1), z + (ax == 2)), ax,
+            fv_beyond_upwind(axis[ax], 1, dt * D, weight, first));
+    }
+    const Real own = axis[0].rest + (sig.data() != nullptr ? dt * sig(r, blk) : Real(0));
+    add(r, Dim, ((first ? Real(1) : Real(0)) - weight) * own * axis[0].v[R]);
   }
 };
 
@@ -489,7 +508,7 @@ void RefinedWeno<Dim, B, Real, Exec, FView, CView, NbrView, TableView>::fill(
         "lattiflow::fv_from_fine", Range(0, l.fine.extent(0)),
         FvFromFine<Real, FView, LinkView, MeanView>{v, l.fine, f.mean, f.have_last ? f.last : f.mean,
                                                     theta, nc});
-  if (l.fine.extent(0) > 0 && theta > 0.0 && fv_limited(f.scheme)) {
+  if (l.fine.extent(0) > 0 && theta > 0.0 && fv_limited(f.faces)) {
     const Level& up = levels[L + 1];
     Kokkos::parallel_for(
         "lattiflow::fv_bound_fine", Range(0, l.fine.extent(0)),
@@ -511,7 +530,7 @@ void RefinedWeno<Dim, B, Real, Exec, FView, CView, NbrView, TableView>::from_coa
   Kokkos::parallel_for("lattiflow::fv_from_coarse", Range(0, links.extent(0)),
                        FvFromCoarse<Dim, B, Real, FView, LinkView, FlagView, TableView>{
                            v, old, now, links, flags, table, w, s, nc});
-  if (!fv_limited(levels[L].sc[s].scheme)) return;
+  if (!fv_limited(levels[L].sc[s].faces)) return;
   const Field& up = levels[L - 1].sc[s];
   for (const bool behind : {false, true})
     Kokkos::parallel_for("lattiflow::fv_bound_coarse", Range(0, links.extent(0)),
@@ -581,18 +600,23 @@ void RefinedWeno<Dim, B, Real, Exec, FView, CView, NbrView, TableView>::step(
   f.D = D;
   f.src = src;
   const double rate = src.sig.data() ? src.rate_max : 0.0;
-  const int parts = fv_limited(f.scheme) ? fv_parts<Dim>(out, D, rate, l.m) : 1;
-  // What the finer level may take (FvBoundCoarse): a cell that gives away `out` of its mass can lose
-  // (1 + give) out, and by diffusion 2 (1 + near) D m at a level face and D m at the opposite one.
+  const bool bounded = f.anti.data() != nullptr;
+  const int parts = fv_limited(f.scheme) || bounded ? fv_parts<Dim>(out, D, rate, l.m) : 1;
+  // The limiter starts from one upwind step over the window: not if the flow sped up too much for it.
+  f.faces = bounded && parts > 1 ? ScalarScheme::Muscl : f.scheme;
+  // What the finer level may take (FvBoundCoarse, FvFaceBounds): a cell that gives away `out` of its mass
+  // can lose (1 + give) out, and by diffusion 2 (1 + near) D m at a level face and D m at the opposite one.
   f.near = std::min(0.25 + out, kFvSlope);
-  f.give = kFvSlope;
-  if (out > 0.0)
-    f.give = std::clamp((1.0 - l.m * (rate + Dim * D * (3.0 + 2.0 * f.near))) / out - 1.0, 0.0, kFvSlope);
+  f.give = kFvSlope;  // limited face values take no more
+  if (out > 0.0) {
+    f.give = std::max(0.0, (1.0 - l.m * (rate + Dim * D * (3.0 + 2.0 * f.near))) / out - 1.0);
+    if (!bounded) f.give = std::min(f.give, kFvSlope);
+  }
   f.near = std::min(f.near, f.give);
-  if (f.scheme == ScalarScheme::Weno5)
+  if (f.faces == ScalarScheme::Weno5)
     step(WenoFaces{}, L, s, parts, table);
   else
-    step(MusclFaces{f.scheme}, L, s, parts, table);
+    step(MusclFaces{f.faces}, L, s, parts, table);
 }
 
 template <int Dim, int B, class Real, class Exec, class FView, class CView, class NbrView,
@@ -666,15 +690,17 @@ void RefinedWeno<Dim, B, Real, Exec, FView, CView, NbrView, TableView>::step(
   if (first_window(L)) Kokkos::deep_copy(l.in[s], 0.0);  // sums over the coarser level's window
   auto st = new_stage(faces, L, s, parts, table);
   const double length = l.m * std::ldexp(1.0, -L);
-  const int stages = fv_stages(f.scheme);
+  const int stages = fv_stages(f.faces);
+  if (to_limit(f)) st.anti = f.anti;
   const auto stage = [&](int k, const FView& c, const FView& out, double to_fine, double to_coarse) {
     st.rk = fv_rk<Real>(k, stages);
+    st.weight = Real(fv_weight(k, stages));
     st.c = c;
     st.out = out;
     const double at = st.part.from + st.part.size * double(st.rk.at);  // within the window, 0 to 1
     run(st, L, l.t_now + at * length, to_fine, to_coarse);
   };
-  f.open = finer && fv_limited(f.scheme) ? parts : 0;
+  f.open = finer && fv_limited(f.faces) ? parts : 0;
   st.c0 = f.now;
   if (stages == 3) {
     stage(0, f.now, l.c1, 1.0 / 6.0, 1.0 / 6.0);
@@ -695,6 +721,7 @@ void RefinedWeno<Dim, B, Real, Exec, FView, CView, NbrView, TableView>::step(
     }
   }
   std::swap(f.now, f.old);
+  if (to_limit(f) && !finer) limit(L, s);
   // The finer level interpolates between old and now, and the force in the
   // halo cells of the flow reads them.
   if (levels.size() > 1) halo(L, s, f.now, l.t_now + 1.0 * length, table);
@@ -709,6 +736,7 @@ void RefinedWeno<Dim, B, Real, Exec, FView, CView, NbrView, TableView>::finish(
   if (L + 1 == int(levels.size())) return;
   Level& l = levels[L];
   Level& up = levels[L + 1];
+  bool any = false;  // for finish_limit()
   for (auto& [s, f] : l.sc) {
     // f.now: a closed step, or the first stage of two
     FvReflux<Dim, B, Real, FView, MeanView, FaceView, SumView, IndexView, PartView> r{
@@ -721,8 +749,12 @@ void RefinedWeno<Dim, B, Real, Exec, FView, CView, NbrView, TableView>::finish(
     };
     correct();
     means(L, f, up.sc[s].now);
+    if (to_limit(f)) {
+      any = true;
+      continue;
+    }
     if (f.open > 0) {  // the second stage; or, with parts, the window again
-      auto st = new_stage(MusclFaces{f.scheme}, L, s, f.open, table);
+      auto st = new_stage(MusclFaces{f.faces}, L, s, f.open, table);
       const auto stage = [&](int k, const FView& c, const FView& out) {
         st.rk = fv_rk<Real>(k, 2);
         st.c = r.c1 = c;
@@ -748,6 +780,7 @@ void RefinedWeno<Dim, B, Real, Exec, FView, CView, NbrView, TableView>::finish(
     }
     halo(L, s, f.now, l.t_now, table);
   }
+  if (any) finish_limit(L, table);
 }
 
 }  // namespace lattiflow::detail

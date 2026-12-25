@@ -56,8 +56,6 @@ def test_defaults_and_mistakes():
         lf.Centered(order=4)
     with pytest.raises(TypeError, match="advection must be"):
         lf.FiniteVolume(advection="weno5")
-    with pytest.raises(NotImplementedError, match="not available yet"):
-        lf.FiniteVolume(lf.WENO(), bounds=(0, 1))
 
 
 # ---- the formulas, written a second time ------------------------------------------------------------

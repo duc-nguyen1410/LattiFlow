@@ -1,7 +1,8 @@
 # Finite-volume scalars
 
 Source: `include/lattiflow/detail/weno_scalar.hpp` (the face fluxes and one
-Runge-Kutta stage), `include/lattiflow/detail/link_flux.hpp` (the mass flux)
+Runge-Kutta stage), `include/lattiflow/detail/link_flux.hpp` (the mass flux),
+`include/lattiflow/detail/scalar_bounds.hpp` (the limiter of `bounds`)
 and `include/lattiflow/detail/solver_impl.hpp` (`advance_fv()`, the windows of
 flow steps). Selected with
 `add_scalar(diffusivity, scheme="fv")` or `scheme="weno5"` (Python),
@@ -110,10 +111,14 @@ docs/scalar_porous/compare_schemes.py`, about a minute on the CPU).
 | `"fv-upwind3"` | 0.63 | 0.41 | 0.2 |
 | `"fv-upwind1"` | 1.42 | 1.25 | no |
 | `"fv-centered2"` | 1.96 | 1.36 | 0.9 |
+| `"weno5"`, `bounds=(0, 1)` | 0.53 | 0.30 | no |
+| `"fv-upwind3"`, `bounds=(0, 1)` | 0.60 | 0.37 | no |
+| `"fv-centered2"`, `bounds=(0, 1)` | 0.76 | 0.51 | no |
 
-`"fv"` is the choice where a value outside the bounds does harm (a concentration below 0, a density that
-turns unstable), `"weno5"` where the sharpest fronts matter. The others are there for comparisons with
-other codes: `"fv-centered2"` needs a grid that resolves the scalar.
+`"fv"` is the simple choice where a value outside the bounds does harm (a concentration below 0, a density that
+turns unstable), `"weno5"` where the sharpest fronts matter, and with `bounds` it does both
+([below](#bounds-for-the-other-schemes)). The others are there for comparisons with
+other codes: `"fv-centered2"` without `bounds` needs a grid that resolves the scalar.
 
 ## Walls, bodies, inlets and outlets
 
@@ -159,7 +164,7 @@ scalar:
    $\lfloor 1/(4\,d\,D) \rfloor$ ($d$ the dimension) and at most the steps
    left in this `run()`. The mass that crosses a cell in a window is then at most half of what it
    holds (a Courant number of 0.5).
-   For all schemes but `"weno5"` also
+   For all schemes but `"weno5"`, and for every scalar with `bounds`, also
    $m\,(2 s + 4 d D + \max\sigma) \le 1$ ([Bounds](#bounds)).
 2. `fv_midpoint()`: the flow feels the buoyancy at the middle of the window
    (`ScalarField::c_mid`), extrapolated from the values now and one window ago,
@@ -252,8 +257,46 @@ SSP-RK2 is a mean of two such stages. Two rules see to it:
   largest part of its mass that a cell gave away in the window, and `fv_parts()` splits the window for the
   scalar into equal parts, 1 in nearly all cases, so that the weight above stays positive.
 
-A window that `fv_window` fixes is split in the same way. `"weno5"`, `"fv-upwind3"` and `"fv-centered2"`
-are not bounded.
+A window that `fv_window` fixes is split in the same way.
+
+### Bounds for the other schemes
+
+`"weno5"`, `"fv-upwind3"` and `"fv-centered2"` leave the bounds beside a front that the grid does not resolve.
+`add_scalar(D, scheme="weno5", bounds=(0, 1))` holds them there; `None` on one side means no bound on that side,
+and without `bounds` nothing changes. The method, in `scalar_bounds.hpp`, is flux-corrected transport over the
+whole window of flow steps (the idea of Boris & Book 1973, doi:10.1016/0021-9991(73)90147-2, and Zalesak 1979,
+doi:10.1016/0021-9991(79)90051-2; for Runge-Kutta steps of WENO schemes Xiong, Qiu & Xu 2013,
+doi:10.1016/j.jcp.2013.06.026; cited from memory):
+
+1. The stages run as they do without bounds and give $H$. On the way they add up, for every face,
+
+   $$ A = \sum_k w_k\, F(C^{(k)}) - F_\text{up}(C^n) , $$
+
+   what the scheme carries through the face in the window beyond the flux of the first-order upwind values
+   at the start. $w_k$ is the weight of stage $k$ in the whole step: $\frac16, \frac16, \frac23$ with three
+   stages, $\frac12, \frac12$ with two.
+2. Without the $A$ the window would be one upwind step, which ends at
+   $\rho_1 C_\text{up} = \rho_1 H + \sum_\text{axes} (A_{i+1/2} - A_{i-1/2})$. That is an average of the values around
+   the cell at the start, within the bounds. The $A$ take $A^-$ out of the cell and bring $A^+$ to it. There is
+   room for these shares of them (first pass of `FvBounds`):
+
+   $$ r^- = \min\left(1, \frac{\rho_1\,(C_\text{up} - C_\text{lo})}{A^-}\right), \qquad
+      r^+ = \min\left(1, \frac{\rho_1\,(C_\text{hi} - C_\text{up})}{A^+}\right) . $$
+
+3. Of every $A$ goes through the smaller one of two shares, $r^-$ of the cell that it leaves and $r^+$ of the cell that
+   it enters (second pass). Both cells use the same number, so the total stays. Where both shares are 1, $C$ is
+   $H$, bit for bit.
+
+- **Order.** A limit on the values at the faces in every stage would be simpler, but it costs order where a smooth
+  wave touches a bound: 2.6 in the mean and 1.7 in the largest error, against 3.0 for both without a limit (one
+  dimension, Courant number 0.5). Limited over the window, the wave has the errors that it has without bounds.
+- **Nothing is cut off.** The limiter only moves the scalar; it makes or destroys none. A value outside the bounds
+  at the start, or one that a source, a buoyancy gradient, a wall or an inlet brings there, stays until it mixes with
+  the cells around it. Such a cell passes on the first-order flux alone, in the direction that would take it further out.
+- **Windows.** One upwind step needs $m\,(s + 2 d D + \max\sigma) \le 1$, or $4 d D$ beside walls. The window follows
+  the rule of `"fv"` above, which is a little shorter with a large diffusivity. When the flow speeds up in a window so much
+  that `fv_parts()` splits it, this window is made in parts with the values of `"fv"`.
+- **Memory.** $d + 1$ values per cell, once for all scalars of a solver; on a refined grid once per scalar with `bounds`.
 
 ### A fixed window, and the state between two runs
 
@@ -318,7 +361,7 @@ left in `run()`, and
 $$ m_L \max_\text{cells} \sum_a |\rho u_a| \le \tfrac12, \qquad 4\,d\,m_L\,2^L D \le 1,
    \qquad m_L \max\sigma_L \le \tfrac14 , $$
 
-for all schemes but `"weno5"` also the rule of [Bounds](#bounds) with $2^L D$. If all finite-volume scalars
+for all schemes but `"weno5"`, and with `bounds`, also the rule of [Bounds](#bounds) with $2^L D$. If all finite-volume scalars
 have a scheme that keeps the bounds, $m_L$ can be $4 \cdot 2^L$, four steps of level 0 on every level: no
 window of theirs ends inside one of the coarser level (below), so that a limit of 4 for the finest of three
 levels would hold the others at 2 and 1.
@@ -371,6 +414,24 @@ fine cells then take. With a scheme that keeps the bounds the order is therefore
   the interpolation, and again in step 3 with the flux of the fine cells, shared out evenly over the parts. In
   the third point 0.703 is then replaced by what a cell can give away in the whole window, about $1/O - 1$.
 
+**`bounds` on a refined grid** (`refined_weno_bounds.hpp`). A scalar of another scheme with `bounds` moves in steps 1
+to 3 as without them. Its limit comes last, level by level: on the finest level at the end of its window, on the
+others after step 3.
+
+- Through a face to the finer level has gone what the fine cells took: $A = 0$ there.
+- At a face to the coarser level the coarse cell cannot say yet what it has room for. So the scalar $G$ that the
+  window carries from it to the fine cell is held in what it can give for certain, with its value $C_0$ at the start
+  of its window:
+
+  $$ G - C_\text{lo} J \le \left[(1 + g)\,J^+ + (1 + n)\,D m\right] (C_0 - C_\text{lo}) , $$
+
+  and the same with the distance to $C_\text{hi}$ for what it can take. $J$ is the mass that crosses the face, $J^+$ the same
+  if it goes to the fine cell and 0 if not, $n = \min(\frac14 + O, 0.703)$ and
+  $g = (1 - m\,(\max\sigma + d D\,(3 + 2 n)))/O - 1$, with $O$, $m$ and $D$ of the coarser level in $g$.
+- What the limit of the fine cells holds back at such a face is taken out of the sum that the coarse cell gets in its
+  step 3, so that both sides agree and the total stays. The limit of the coarser level follows.
+- No window ends inside one of the coarser level, as above; a window is at most 4 steps of its level, as for `"weno5"`.
+
 A constant stays constant to round-off across the edges. The total $\sum\rho C$
 follows the mass of the flow, which the interpolation between the levels does not
 keep exactly: in closed boxes with a buoyant blob and two or three levels the total
@@ -391,8 +452,6 @@ finite-volume scalar has no populations (`populations(s)` raises; its state is
 `fv_state(s)`, above). `Solver` cannot save it in a checkpoint; `RefinedSolver`
 can. `lattiflow.ecs` takes `"weno5"` on a uniform grid, with a fixed window; it refuses the other
 finite-volume schemes, and all of them on a refined grid. MPI refuses finite-volume scalars.
-`FiniteVolume(bounds=(lower, upper))`, limits for schemes that do not keep the bounds by themselves,
-raises "not available yet".
 
 ## Validation
 
@@ -435,15 +494,28 @@ two or three levels, on the CPU and the GPU. The largest values measured, in ste
 `python/tests/test_scalar_schemes.py` compares one stage of every scheme with the formulas above and
 checks the names, the objects and the checkpoints.
 
+`python/tests/test_scalar_bounds.py` checks `bounds=(0, 1)` with `"weno5"`, `"fv-upwind3"` and `"fv-centered2"` in the
+same cases, on the regular grid and on refined ones. Largest values measured, double precision:
+
+- $[0, 1]$: a square, random squares and cubes, walls, a sponge, an inlet that starts, a stream that hits a wall or a body:
+  outside by 11 eps. Only a constant 1 that fills a channel drifts further, by 110 eps in 3200 steps, and by more without `bounds`;
+- the total $\sum\rho C$: $4\cdot10^{-14}$ of its value in 1000 steps, also across level faces in a uniform stream;
+- a sine squared that touches 0 and 1, carried along the diagonal with `"weno5"`: on the regular grid the errors are those without
+  `bounds`, bit for bit, and their order is 3.1 to 3.2. Across the faces of a finer box the mean error is 1 to 2 % larger than
+  without `bounds` and the largest 14 to 27 %; the orders are 2.0 and 1.9. The interpolation between the levels takes the
+  free scalar out of $[0, 1]$ there, by about its error, and the limiter takes that back;
+- where no share is below 1, `bounds` change no bit.
+
 Salt fingers in uniform gradients at Le = 100 (64 cells per unit length, temperature on
 the lattice): the growth rate is 0.01 % below linear theory on the regular grid and
 0.06 % below with a refined band.
 
 ## What to check when it goes wrong
 
-- Values outside the expected range near a front: WENO-Z is not bounded (`"fv"` is);
-  there is no limiter. A jump of 0 to 1 along a grid line overshoots by up to
-  6 %, and by 13 to 14 % for a short time where it crosses into a finer level.
+- Values outside the expected range near a front: WENO-Z alone is not bounded. A jump of 0 to 1 along a grid
+  line overshoots by up to 6 %, and by 13 to 14 % for a short time where it crosses into a finer level.
+  `bounds=(0, 1)` prevents it, or `scheme="fv"`.
+- Values outside `bounds`: they were there at the start, or a source, a wall or an inlet brought them.
 - Narrow maxima get lower and fronts wider with `"fv"`: that is its limiter, which takes the value of
   the cell at every maximum and minimum. More cells across the front, or `"weno5"`.
 - The total drifts: compare $\sum\rho C$ (`total_scalar`), not $\sum C$. A source
