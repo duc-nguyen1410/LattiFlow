@@ -1103,6 +1103,8 @@ def newton(fmap, x0, steps, tol=1e-8, max_iter=20, krylov_dim=50, krylov_dim_min
             try:
                 b_new, payload = evaluate(z_base + dz)
             except WindowTooLong as e:
+                if too_long is None:
+                    logger.warning(f"Newton {i}: a step is refused: {e}")
                 too_long = e
                 return _np.nan, (None, None)
             if float(xp.linalg.norm(dz)) > 0:
