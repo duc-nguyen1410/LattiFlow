@@ -540,6 +540,8 @@ lower plate to the upper one by q × gap / κ.
   "auto"]` gives scalar 0 a flux and leaves scalar 1 with the default rule.
   `"robin"` without `scalar_transfer` is an error; a coefficient of 0 is an
   insulated face.
+- Both rules work for finite-volume scalars too, with the same values and
+  signs: only `add_scalar(..., scheme="fv")` or `"weno5"` changes in the script.
 
 The method, the boundary rules and their accuracy are in
 [scalars and buoyancy](user-guide/scalars.md).

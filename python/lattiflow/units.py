@@ -1948,7 +1948,8 @@ class Simulation:
             that the grid does not resolve (cell Peclet number >> 1, e.g.
             salt beside heat); not more accurate than ``"lattice"`` where the
             grid resolves the scalar. ``"fv"``: second order with a limiter, a
-            scalar that starts in [0, 1] stays there. ``"weno5"``: fifth-order
+            scalar that starts in [0, 1] stays there (unless a source or a face
+            with a given flux takes it out). ``"weno5"``: fifth-order
             WENO-Z face values, sharper, with small over- and undershoots.
             :class:`lattiflow.FiniteVolume` chooses the face values. Regular and
             refined grids; equations and limits in

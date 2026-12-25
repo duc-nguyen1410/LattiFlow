@@ -180,12 +180,13 @@ enum class ScalarScheme {
   // every m flow steps (m from the largest mass flux, at most 16). For sharp,
   // under-resolved scalars of very low diffusivity (high cell Peclet number);
   // not more accurate than Lattice where the grid resolves the scalar.
-  // Not with MPI; run() refuses immersed bodies, porous zones, Flux and Robin
-  // scalar boundaries (docs/algorithms/weno_scalar.md).
+  // Not with MPI; run() refuses immersed bodies and porous zones
+  // (docs/algorithms/weno_scalar.md).
   Weno5,
   // Finite volumes as Weno5, with MUSCL face values (kappa = 1/3, limiter of van
   // Albada) and SSP-RK2: no new maxima or minima, so that a concentration that
-  // starts in [0, 1] stays there. Second order, more diffusive than Weno5.
+  // starts in [0, 1] stays there (a source or a Flux boundary can take it out).
+  // Second order, more diffusive than Weno5.
   Muscl,
   // The same with other values at the face between the upwind cell c and the cell d
   // beyond it; b is the cell behind c.

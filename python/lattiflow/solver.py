@@ -970,11 +970,15 @@ class Solver:
         4 dim diffusivity + rate of the sponge) <= 1; m is at least 1 and at
         most 16, 1 / (4 dim diffusivity) and the steps left in :meth:`run`.
         The flow feels the buoyancy at the middle of that window. It needs
-        ``diffusivity <= 1 / (4 dim)``. Walls, resting bodies, inlets with a
-        fixed ``scalar`` value, outlets and sponge layers work; at an outlet
-        backflow carries the value of the last cell. :meth:`run` raises for
-        immersed (IBM) bodies, porous zones, the adjoint and Flux / Robin
-        scalar boundaries. It has no populations (its state is
+        ``diffusivity <= 1 / (4 dim)``, whatever the flux or the transfer
+        coefficient of a wall. Every ``scalar_bc`` of :meth:`add_boundary`,
+        resting bodies and sponge layers work; at an outlet backflow carries
+        the value of the last cell. New maxima at a wall that adds scalar
+        (``scalar_bc="flux"``) are right, not an error, and so are new minima
+        at one that takes scalar out; neither moves values out of the bounds
+        on the other side. A wall with "robin" and a ``scalar`` inside the
+        bounds keeps them. :meth:`run` raises for immersed (IBM) bodies,
+        porous zones and the adjoint. It has no populations (its state is
         :meth:`fv_state`) and cannot be checkpointed.
         Guide: docs/scalar-porous-guide.md.
         """
