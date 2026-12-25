@@ -265,6 +265,15 @@ def test_state_of_another_size_is_an_error(make):
             one(np.append(one.state(), 0.0), 1)
 
 
+def test_state_of_another_size_on_a_refined_grid_is_an_error():
+    s = lattiflow.Solver((32, 32), tau=0.8, device="cpu", refine=[((8, 8), (24, 24), 1)])
+    fmap = ecs.FlowMap(s)
+    x = fmap.state()
+    for other in (x[:-1], np.append(x, 0.0)):
+        with pytest.raises(ValueError, match=f"{x.size} numbers"):
+            fmap(other, 1)
+
+
 def test_stability_warns_if_the_state_is_not_a_fixed_point(caplog):
     s, _ = _fingers("cpu", "fv")
     fmap = ecs.FlowMap(s)
