@@ -2553,7 +2553,9 @@ class KokkosSolver final : public Solver {
       const int m = std::min(steps, fv_start(fv_fixed_ > 0));
       for (int s = 0; s < int(scalars_.size()); ++s)
         if (scalars_[s].fv) fv_midpoint(s, scalars_[s].have_prev ? 0.5 * m / fv_m_prev_ : 0.0);
+      if (has_boundaries_) find_near();
       for (int k = 0; k < m; ++k) {
+        flux_sum_ = k == 0 ? FluxSum::Start : FluxSum::Add;
         advance_flow(1);
         fv_add_links(k == 0);
       }
@@ -2643,9 +2645,9 @@ class KokkosSolver final : public Solver {
   // Step 3: add the mass that the links carried in the last flow step (f_next_ holds
   // the populations that were streamed) to fv_js_.
   void fv_add_links(bool first) {
-    if (has_boundaries_) find_near();
-    fv_add_links<false>(first);                      // the cells away from boundaries
-    if (has_boundaries_) fv_add_links<true>(first);  // the cells beside them
+    if (flux_sum_ != FluxSum::Off) fv_add_links<false>(first);  // the cells away from boundaries
+    if (has_boundaries_) fv_add_links<true>(first);            // the cells beside them
+    flux_sum_ = FluxSum::Off;
   }
   template <bool Near>
   void fv_add_links(bool first) {
@@ -2832,6 +2834,9 @@ class KokkosSolver final : public Solver {
   DensityView fv_rho_, fv_rho1_;  // density at the start and at the end of the window
   CView fv_ex_;                  // mass that left through the boundaries of a cell in it
   FView fv_js_;                  // mass through the lower faces (x, y, z, axis) in it
+  // What the next flow step is to do with it: nothing, or start or go on with the sum of a window,
+  // where the kernel can (FlowAndFlux, on a GPU); it then sets Off. Else fv_add_links() does it.
+  enum class FluxSum { Off, Start, Add } flux_sum_ = FluxSum::Off;
   double sponge_max_ = 0.0;    // largest rate of the sponge layers
   int fv_m_prev_ = 1;          // steps of the last window
   int fv_fixed_ = 0;           // set_fv_window: steps of every window, 0: from the flow

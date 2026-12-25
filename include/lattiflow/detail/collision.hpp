@@ -225,13 +225,26 @@ struct CollisionModel {
   KOKKOS_FORCEINLINE_FUNCTION void collide(const Real* f, Real omega, Real rho, Real ux, Real uy,
                                            Real uz, Real fx, Real fy, Real fz, Real inv_eps,
                                            const Store& store) const {
-    if (kind != Collision::MRT) {
-      if constexpr (Force)
-        collide_pairs<S>(f, omega, rho, ux, uy, uz, fx, fy, fz, inv_eps, inv_eps, store);
-      else
-        collide_pairs<S>(f, omega, rho, ux, uy, uz, Real(0), Real(0), Real(0), inv_eps, Real(0), store);
-      return;
-    }
+    if (kind == Collision::MRT)
+      collide_sums<S, Force>(f, omega, rho, ux, uy, uz, fx, fy, fz, inv_eps, store);
+    else if constexpr (Force)
+      collide_pairs<S>(f, omega, rho, ux, uy, uz, fx, fy, fz, inv_eps, inv_eps, store);
+    else
+      collide_pairs<S>(f, omega, rho, ux, uy, uz, Real(0), Real(0), Real(0), inv_eps, Real(0), store);
+  }
+
+  // Direction by direction (MRT). On a CPU a function call: inlined next to collide_pairs(), it
+  // makes the kernel so long that the compiler vectorizes neither.
+  template <class S, bool Force, class Store>
+#if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
+  KOKKOS_FORCEINLINE_FUNCTION
+#elif defined(_MSC_VER)
+  __declspec(noinline) KOKKOS_FUNCTION
+#else
+  __attribute__((noinline)) KOKKOS_FUNCTION
+#endif
+  void collide_sums(const Real* f, Real omega, Real rho, Real ux, Real uy, Real uz, Real fx, Real fy,
+                    Real fz, Real inv_eps, const Store& store) const {
     Real eq[S::Q], F[S::Q];
     LATTIFLOW_UNROLL
     for (int i = 0; i < S::Q; ++i) {
