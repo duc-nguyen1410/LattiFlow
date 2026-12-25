@@ -1211,6 +1211,70 @@ def gpu_buffers():
         say(7.75, y, note, fs=10.5)
 
 
+@picture(6.50)
+def force_path():
+    """The force on a cell: what adds up, and where it enters the time step (algorithms/forcing.md, LBM guide)."""
+    band(0.15, 6.35, "The force on a cell: what adds up, and where it enters the time step")
+
+    def card(x0, x1, y0, y1, colour, title, code=""):
+        ax.add_patch(FancyBboxPatch((x0, y0), x1 - x0, y1 - y0, fc="white", ec=colour, lw=1.5, zorder=5,
+                                    boxstyle="round,pad=0,rounding_size=0.08"))
+        say(x0 + 0.14, y1 - 0.22, title, fs=10.5, weight="bold", zorder=6)
+        say(x1 - 0.14, y1 - 0.22, code, colour, 9.5, ha="right", zorder=6, **MONO)
+
+    card(0.45, 11.53, 3.92, 4.67, INK, "")                # the sum
+    say(0.60, 4.42, r"$\mathbf{F}_b(\mathbf{x})\ =$", fs=14, zorder=6)
+    t = say(0.60, 4.12, "Forcing::at()", SLATE, 9.5, zorder=6, **MONO)
+    say(0.60 + size(t)[0] + 0.10, 4.12, "adds them up for one cell", GREY, 9.5, zorder=6)
+    parts = ((SLATE, "a uniform body force", "set_body_force", r"$\mathbf{f}$"),
+             (GREEN, "buoyancy of each scalar", "add_scalar(…, buoyancy=)", r"$+\ \sum_s \mathbf{b}_s\,C_s(\mathbf{x})$"),
+             (BLUE, "a force for each cell", "set_body_force_field", r"$+\ \mathbf{f}_{\mathrm{field}}(\mathbf{x})$"),
+             (RED, "immersed bodies", 'add_geometry(…, method="ibm")', r"$+\ \mathbf{f}_{\mathrm{IBM}}(\mathbf{x})$"))
+    for k, (colour, title, code, term) in enumerate(parts):
+        x0 = 0.45 + 2.82 * k
+        card(x0, x0 + 2.62, 4.99, 5.74, colour, title)
+        say(x0 + 0.14, 5.17, code, colour, 9.5, zorder=6, **MONO)
+        arrow((x0 + 1.31, 4.99), (x0 + 1.31, 4.67), colour, lw=1.6)
+        say(x0 + 1.31, 4.42, term, fs=14, ha="center", zorder=6)
+
+    kinds = ((0.45, 2.95, SLATE, "a plain fluid cell", "", r"$\mathbf{F} = \mathbf{F}_b$", ""),
+             (3.15, 6.95, AMBER, "in a sponge layer", "sponge_force",
+              r"$\mathbf{F} = \mathbf{F}_b - \sigma\rho\,(\mathbf{u} - \mathbf{u}_t)$",
+              "F depends on u, and u on half of F: solved together"),
+             (7.15, 11.53, PINK, "in a porous zone", "porous_flow",
+              r"$\mathbf{F} = \varepsilon\,\mathbf{F}_b - \rho\,\varepsilon\,(\nu/K + F_\varepsilon\,|\mathbf{u}|/\sqrt{K}\,)\,\mathbf{u}$",
+              "the velocity is the root of a quadratic"))
+    for x0, x1, colour, title, code, formula, note in kinds:
+        xm = (x0 + x1) / 2
+        card(x0, x1, 2.50, 3.60, colour, title, code)
+        say(xm, 3.02 if note else 2.95, formula, fs=13, ha="center", zorder=6)
+        say(xm, 2.68, note, GREY, 9.5, ha="center", zorder=6)
+        arrow((xm, 3.92), (xm, 3.60), colour, lw=1.6)
+        ax.plot([xm, xm], [2.50, 2.20], color=colour, lw=1.6, zorder=4)
+    ax.plot([1.70, 9.34], [2.20, 2.20], color=INK, lw=1.6, zorder=4, solid_capstyle="round")
+    say(7.00, 2.20, r"the force $\mathbf{F}$ of the cell", fs=10.5, ha="center", zorder=6,
+        bbox=dict(fc=PANEL, ec="none", pad=3))
+
+    steps = ((0.45, 5.85, "step 3 of the time step: moments", "velocity()",
+              r"$\mathbf{j} = \sum_i \mathbf{c}_i f_i$,      $\mathbf{u} = (\,\mathbf{j} + \mathbf{F}/2\,)\,/\,\rho$",
+              "half of the force is in the velocity"),
+             (6.13, 11.53, "step 4: collision", "guo_force()",
+              r"$f_i^{*} = f_i - \omega\,(f_i - f_i^{\mathrm{eq}}) + (1 - \omega/2)\,F_i$",
+              r"$F_i = w_i\,[\,3\,\mathbf{c}_i\!\cdot\!\mathbf{F} + 9\,(\mathbf{c}_i\!\cdot\!\mathbf{u})"
+              r"(\mathbf{c}_i\!\cdot\!\mathbf{F}) - 3\,\mathbf{u}\!\cdot\!\mathbf{F}\,]$"))
+    for x0, x1, title, code, formula, more in steps:
+        xm = (x0 + x1) / 2
+        card(x0, x1, 0.85, 1.95, BLUE, title, code)
+        say(xm, 1.40, formula, fs=13, ha="center", zorder=6)
+        if more.startswith("$"):
+            say(xm, 1.05, more, fs=11.5, ha="center", zorder=6)
+        else:
+            say(xm, 1.05, more, GREY, 9.5, ha="center", zorder=6)
+        arrow((xm, 2.20), (xm, 1.95), INK, lw=1.6)
+    say(0.45, 0.50, "Half of the force is in the velocity, the rest enters with the collision: each step adds exactly "
+        "F to the momentum of the cell.", GREY, 10.5)
+
+
 def swirl(x, y, r, colour=RED):
     """A vortex."""
     t = np.linspace(1.2, 3.3 * np.pi, 90)

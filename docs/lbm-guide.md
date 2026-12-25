@@ -905,6 +905,15 @@ result is second order in time and free of the spurious terms.
   uniform `body_force`, the Boussinesq buoyancy of the scalars, the force per cell and the
   IBM force. The sponge force depends on $\mathbf u$ and is added separately.
 
+```{image} pictures/force_path.png
+:alt: Four boxes, a uniform body force, the buoyancy of each scalar, a force for each cell and immersed bodies, add up to the body force of a cell. A plain cell uses it as it is, a sponge layer and a porous zone add a drag that depends on the velocity. Half of the force goes into the velocity, the other half into the collision
+:width: 100%
+:target: _images/force_path.png
+```
+
+*The same as a picture: what adds up to the force of a cell, and where it enters the step. Click the picture
+to enlarge it.*
+
 The momentum balance of one collision, from (7.2) and (3.3):
 
 $$
