@@ -161,7 +161,7 @@ its name, meaning, unit and default.
 | `run(time=)`, `run(steps=)`, `time` | work |
 | `velocity()`, `pressure()`, `density()`, `scalar(i)`, `coordinates()` | work: on the uniform grid of the finest level, or of `level=` |
 | `force(id)` | works, for every body and the faces of the domain |
-| `follow(vorticity, max_level, every)` | only on a refined grid: [levels that follow the flow](#levels-that-follow-the-flow), in 2D |
+| `follow(vorticity, max_level, every)` | only on a refined grid: [levels that follow the flow](#levels-that-follow-the-flow) |
 | `print(sim)`, `tau(level)`, `cell_size(level)`, `blocks`, `levels`, `level_map()` | describe the grid (on a uniform grid: one level, no blocks); `level_map()` gives the level that covers each cell of the field arrays |
 | `lattiflow.check(sim)`, `runner.Runner(sim, ...)` with callbacks, `NpzSeries` and `H5Series` output | work |
 | `sim.solver` | the `RefinedSolver` below, in lattice units of the coarsest level |
@@ -173,7 +173,7 @@ available on a refined grid yet"; none fails later inside the run.
 
 With `sim.follow()` the solver puts the finer levels where the flow needs them
 and moves them along during the run, for instance with the vortices of a wake.
-This works in 2D, for velocity and pressure:
+This works for velocity and pressure, in 2D and in 3D, with every collision model:
 
 ```python
 import lattiflow as lf
@@ -222,7 +222,8 @@ smallest ones (level 2, 64 cells per diameter) move with the vortices.*
   need small cells can be given as before. The blocks at a body stay on
   `max_level`, and so do those at an outlet of the kind
   `"pressure_extrapolated"`, `"outflow"` or `"zero_gradient"`: a change of the
-  level there would send sound through the whole flow.
+  level there would send sound through the whole flow. In 3D that is a whole plane
+  of small cells, so take the outlet `"pressure"` where you can.
 - **The flow does not notice the change.** Mass and momentum are the same before
   and after, to round-off. Finer cells start from an interpolation of the coarse
   ones, coarser cells from their mean.
@@ -260,10 +261,10 @@ along both walls and uses 155 000 to 183 000 cells, more than the uniform grid
 know that the walls do not matter for the drag of the cylinder and the solver
 does not.
 
-**What does not work with it yet:** 3D, scalars and gravity, body forces, moving
-bodies, two fluids, porous zones, sponge layers, time averages, LES and collision
-models other than `"bgk"`. The run stops at its start with an error that names
-the input. Checkpoints, probes, the run manager, VTK, HDF5 and NumPy output work.
+**What does not work with it yet:** scalars and gravity, body forces, moving
+bodies, two fluids, porous zones, sponge layers and time averages. The run stops
+at its start with an error that names the input. Checkpoints, probes, the run
+manager, VTK, HDF5 and NumPy output work.
 
 How the blocks change is described in
 [docs/algorithms/refined_follow.md](../algorithms/refined_follow.md).
@@ -654,8 +655,8 @@ grid of the finest level, or of `level=...`):
   (`add_geometry`, `body_history`);
 - `boundary_force` on these bodies and on the boundaries of the geometry;
 - BGK, TRT and MRT collision, with or without Smagorinsky LES, and HRR;
-- [levels that follow the flow](#levels-that-follow-the-flow) (`follow`), in 2D,
-  for velocity and pressure;
+- [levels that follow the flow](#levels-that-follow-the-flow) (`follow`), for
+  velocity and pressure;
 - checkpoints, the run manager (`lattiflow.runner`) with `VtkSeries`,
   `NpzSeries` and `H5Series` output, `write_vtk`, and `lattiflow.check`.
 

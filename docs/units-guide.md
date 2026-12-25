@@ -156,7 +156,7 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `coordinates()` | m | |
 | `velocity()`, `pressure()`, `density()` | m/s, Pa, kg/m³ | `velocity`, `density` |
 | `force(id)` | N (3D), N/m (2D) | `boundary_force` |
-| `follow(vorticity, max_level, every)` | no unit, no unit, s | `follow`, with `refine=` in 2D: the finer levels follow the flow ([refined grids](#refined-grids)) |
+| `follow(vorticity, max_level, every)` | no unit, no unit, s | `follow`, with `refine=`: the finer levels follow the flow ([refined grids](#refined-grids)) |
 | `tau(level)`, `cell_size(level)`, `levels`, `blocks`, `level_map()` | no unit, m | the grid: one level and no blocks unless `refine=` is given; `level_map()` is the level that covers each cell of the field arrays |
 
 All of these, except `stress=` and the Stokes drift, work on a refined grid (`refine=`) too ([refined grids](#refined-grids)).
@@ -774,7 +774,7 @@ on a uniform grid; the body must lie inside one level. The complete script, what
 shows, and the table of what works are in the
 [grid refinement guide](user-guide/grid-refinement.md).
 
-In 2D the finer levels can also follow the flow. Give `refine=[]`, or the boxes
+The finer levels can also follow the flow. Give `refine=[]`, or the boxes
 that shall stay refined, and call `follow` once before the first run:
 
 ```python

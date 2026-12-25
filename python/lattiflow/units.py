@@ -763,16 +763,17 @@ class Simulation:
         The boxes of ``refine`` stay refined. The blocks at a body stay on
         ``max_level``, and so do those at a face "pressure_extrapolated",
         "outflow" or "zero_gradient": a change of the level at such an outlet
-        would send sound through the whole flow. :meth:`velocity` and the
+        would send sound through the whole flow (in 3D take "pressure", else
+        a whole plane has the finest cells). :meth:`velocity` and the
         other fields come on the uniform grid of the finest level, whichever
         levels are there; :attr:`blocks` and :meth:`level_map` show the grid
         of the moment.
 
-        It works with walls, inlets, outlets, free-slip and periodic sides,
-        bodies at rest ("staircase", "interpolated") and the collision model
-        "bgk". Everything else stops at the start of the run with an error
-        that names it: scalars and gravity, body forces, moving bodies, porous
-        zones, sponge layers, time averages, LES.
+        It works in 2D and 3D, with walls, inlets, outlets, free-slip and
+        periodic sides, bodies at rest ("staircase", "interpolated"), every
+        collision model and LES. Everything else stops at the start of the run
+        with an error that names it: scalars and gravity, body forces, moving
+        bodies, porous zones, sponge layers, time averages.
 
         Parameters
         ----------

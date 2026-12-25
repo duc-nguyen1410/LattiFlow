@@ -55,23 +55,33 @@ class Store {
     sent_.push_back({v.data(), used_, v.size() * sizeof(T)});
     return next<View>(n...);
   }
-  // The values of all arrays of send(), in one copy that is in line with the kernels.
+  // The values of all arrays of send(), in one copy that is in line with the kernels, or in pieces
+  // of kPiece bytes: a computer may have little of the host memory that the device reads (WSL).
   void copy() {
     if (sent_.empty()) return;
+    const std::size_t end = sent_.back().at + sent_.back().bytes;
+    std::size_t piece = end;
     char* to = memory_.data();
     if constexpr (!kOnCpu<Exec>) {
-      if (host_.extent(0) < memory_.extent(0)) host_ = Memory<HostSpace>(kRaw, memory_.extent(0));
+      piece = std::min(memory_.extent(0), kPiece);
+      if (host_.extent(0) < piece) host_ = Memory<HostSpace>(kRaw, piece);
       to = host_.data();
     }
-    for (const Sent& s : sent_)
-      if (s.bytes > 0) std::memcpy(to + s.at, s.from, s.bytes);
-    if constexpr (!kOnCpu<Exec>) {
-      const std::pair<std::size_t, std::size_t> all(0, sent_.back().at + sent_.back().bytes);
-      Kokkos::deep_copy(Exec(), Kokkos::subview(memory_, all), Kokkos::subview(host_, all));
+    for (std::size_t at = 0; at < end; at += piece) {
+      if (at > 0) Exec().fence();  // the piece before is on the device
+      const std::size_t stop = std::min(end, at + piece);
+      for (const Sent& s : sent_) {
+        const std::size_t a = std::max(at, s.at), b = std::min(stop, s.at + s.bytes);
+        if (a < b) std::memcpy(to + (a - at), static_cast<const char*>(s.from) + (a - s.at), b - a);
+      }
+      if constexpr (!kOnCpu<Exec>)
+        Kokkos::deep_copy(Exec(), Kokkos::subview(memory_, std::pair(at, stop)),
+                          Kokkos::subview(host_, std::pair(std::size_t(0), stop - at)));
     }
   }
 
  private:
+  static constexpr std::size_t kPiece = std::size_t(1) << 24;
   template <class Space>
   using Memory = Kokkos::View<char*, Space>;
   struct Sent {

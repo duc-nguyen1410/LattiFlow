@@ -14,7 +14,7 @@
 // Lambda is at most s (1/10 + 20 s), s = tau_L - 1/2, with the tau of the level,
 // for stability at tau close to 1/2; LES: the filter width is the level's cell size).
 //
-// build() chooses the blocks. They stay during a run, unless follow() lets them follow the flow (2D).
+// build() chooses the blocks. They stay during a run, unless follow() lets them follow the flow.
 //
 //   auto sim = lattiflow::make_refined_solver(cfg);           // cfg.nx, ny multiples of 16
 //   auto wall = sim->add_boundary({lattiflow::BoundaryType::Wall});
@@ -421,9 +421,9 @@ class RefinedSolver {
   // Million cell updates per second; a level-L cell counts 2^L updates per step.
   virtual double last_mlups() const = 0;
 
-  // ---- blocks that change during a run, 2D (docs/algorithms/refined_follow.md) -------------
+  // ---- blocks that change during a run (docs/algorithms/refined_follow.md) -----------------
   // New blocks between two run() calls: those that build() would create for `refinement`,
-  // with the state of the flow moved to them. Only for a 2D flow with BGK collision, walls,
+  // with the state of the flow moved to them. Only for velocity and pressure, with walls,
   // inlets, outlets and bodies at rest (std::logic_error names what else is in the way), at
   // least one step after the start and after the last rebuild. The blocks at a body stay, and
   // those at a wall that does not lie on the faces of level-0 cells (std::runtime_error).

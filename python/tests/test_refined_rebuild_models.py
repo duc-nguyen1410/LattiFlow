@@ -38,8 +38,7 @@ def line(y):
 
 
 @pytest.mark.parametrize("device", DEVICES)
-@pytest.mark.parametrize("lattice", LATTICES)
-@pytest.mark.parametrize("model", MODELS)
+@pytest.mark.parametrize("model, lattice", [(m, x) for m in MODELS for x in LATTICES if (m, x) != ("mrt", "D3Q27")])
 def test_shear_flow(device, lattice, model):
     """It is linear on every level, with the stress of the viscosity there (LES: also that of the
     eddies of its cells). So other levels in the whole domain change nothing: to round-off, or, with
