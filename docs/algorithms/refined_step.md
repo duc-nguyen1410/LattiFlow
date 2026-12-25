@@ -163,7 +163,7 @@ four named sub-steps, then two steps of level L + 1:
 | halo cells facing another level | `fill_halos(L, w)` | `HaloFill` ([level_coupling.md](level_coupling.md)) |
 | stream + collide | `stream_collide(L)` | `BlockStreamCollide` |
 | swap `cur` / `old` (flow and scalars) | in `step_level` | — |
-| interface moments | `store_moments(L, …)`; on a CPU written by `stream_collide(L)`, except with HRR | `StoreMoments` |
+| interface moments | `store_moments(L, …)`; on a CPU written by `stream_collide(L)`, except with HRR and with an eddy diffusivity | `StoreMoments` |
 
 ## Where extra physics goes
 
