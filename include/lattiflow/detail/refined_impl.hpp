@@ -2269,6 +2269,8 @@ class RefinedKokkosSolver final : public RefinedSolver {
  private:
 
   // ---- time stepping -----------------------------------------------------
+  bool first_order() const { return cfg_.forcing == ForceTerm::FirstOrder; }
+
   // run() without the fences and the bookkeeping of finish_run().
   // The default BGK without LES runs the plain collide() (BgkOnly).
   void advance(int steps) {
@@ -2292,13 +2294,14 @@ class RefinedKokkosSolver final : public RefinedSolver {
     if (steps > 0) mark_state();  // the force of the last step, for the outputs
     if (steps > 0) sync_sponge_state();
     const bool general = has_boundaries_ || any_force() || sources_on();
-    if (cfg_.collision == Collision::BGK && cfg_.smagorinsky == 0.0)
+    if (cfg_.collision == Collision::BGK && cfg_.smagorinsky == 0.0 && !first_order())
       advance(steps, general, BgkOnly{});
     else if (cfg_.collision == Collision::HRR)
       advance(steps, general, HrrModel<Real>{Real(cfg_.hrr_sigma)});
     else {
       const CollisionModel<Real> model{cfg_.collision, Real(cfg_.trt_lambda),
-                                       Real(cfg_.smagorinsky * cfg_.smagorinsky)};
+                                       Real(cfg_.smagorinsky * cfg_.smagorinsky),
+                                       Real(first_order() ? 0 : 1)};
       if (any_eddy(scalars_))
         advance(steps, general, eddy_model<SS>(model, scalars_));
       else

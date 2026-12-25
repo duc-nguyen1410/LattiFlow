@@ -290,8 +290,10 @@ a flux $q$ the fluid comes in with the value $q/J_w$, which can lie anywhere.
 With `turbulent_prandtl` ([scalar guide §2.9](../scalar-porous-guide.md#29-eddy-diffusivity-scalars-with-the-smagorinsky-model))
 the diffusivity is $D + \bar\nu_t/Pr_t$, with $\bar\nu_t$ the mean of the eddy viscosity over the $m$ flow
 steps of the window. The flow kernel adds it up for every cell (`fv_nut_`). A face takes the mean of its two
-cells, a face at a wall the value of its cell. The kernels of the stages are compiled apart for this case
-(`FvEddy`; all others have `FvNoEddy`).
+cells, a face at a wall the value of its cell. The slope $q/D$ beyond a wall with a given flux or with exchange
+([Walls](#walls-bodies-inlets-and-outlets)) takes the diffusivity of the cell at the wall in every face value that
+reads it, so the two cells of a face compute the same flux. The kernels of the stages are compiled apart for this
+case (`FvEddy`; all others have `FvNoEddy`).
 
 $\nu_t$ is known at the end of the window only. So the rule of step 1 takes $D$ alone, and `fv_parts()` then
 splits the window for every scheme, `"weno5"` too, into so many equal parts that
@@ -495,10 +497,11 @@ two or three levels, on the CPU and the GPU. The largest values measured, in ste
 checks the names, the objects and the checkpoints.
 
 `python/tests/test_fv_walls.py` checks walls with a given flux and walls with exchange, in 2D and 3D, on the regular
-grid and with two levels, on the CPU and the GPU, in double precision. The largest values measured:
+grid and with two levels, on the CPU and the GPU (the order on the CPU only). The largest values measured, in
+double precision where nothing else is said:
 
 - a linear field between such walls, in a flow towards them and along them: changes by $5\cdot10^{-15}$ with every
-  scheme; across level faces, with the fluid at rest, by $4\cdot10^{-15}$;
+  scheme ($3\cdot10^{-6}$ in single precision); across level faces, with the fluid at rest, by $4\cdot10^{-15}$;
 - the total $\sum\rho C$ changes by the flux of the walls, to $5\cdot10^{-14}$ of its value in 400 steps;
 - order 1.9 to 2.0: profiles that decay between two such walls (14 to 126 cells, and 30 and 62 with a level face in the
   middle), and a flux that follows a cosine in time. At an inlet and an outlet with a given flux or with exchange it
@@ -506,7 +509,8 @@ grid and with two levels, on the CPU and the GPU, in double precision. The large
 - laminar flow between two plates that give the same flux: the Nusselt number is 8.2287 with 8 cells across the
   channel and 8.2337 with 16, exact $140/17 = 8.2353$;
 - random cells of 0 and 1 beside a sliding wall and a block, with $D = 10^{-6}$ and 0.03: with exchange no value leaves
-  $[0, 1]$ at all, with a flux into the fluid none falls below 0, with one out of it none rises above 1;
+  $[0, 1]$ at all, with a flux into the fluid none falls below 0, with one out of it none rises above 1 (in single
+  precision too);
 - $h = 0$ is an insulated wall bit for bit. $h = 10^{12}$ is a wall with a fixed value to $4\cdot10^{-15}$, but not for
   `"weno5"`, which reads a second value beyond the wall ($9\cdot10^{-3}$ on random cells).
 

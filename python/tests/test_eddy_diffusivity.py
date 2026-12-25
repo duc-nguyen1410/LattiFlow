@@ -189,8 +189,9 @@ def _mixed(grid, dim, scheme, device, prandtl, expansion=1.0, short=False, forci
 
 @every_device
 @every_scheme
-@pytest.mark.parametrize("grid, dim, forcing", [("regular", 2, "guo"), ("regular", 2, "first_order"), ("regular", 3, "guo"),
-                                                ("refined", 2, "guo"), ("refined", 3, "guo")])
+@pytest.mark.parametrize("grid, dim, forcing", [
+    ("regular", 2, "guo"), ("regular", 2, "first_order"), ("regular", 3, "guo"),
+    ("refined", 2, "guo"), ("refined", 2, "first_order"), ("refined", 3, "guo")])
 def test_kernels_with_and_without_eddy_diffusivity_agree(grid, dim, forcing, scheme, device):
     # On a refined grid an eddy diffusivity shortens the windows of a finite-volume scalar, so make them short in both.
     plain, none = (_mixed(grid, dim, scheme, device, p, short=grid == "refined", forcing=forcing) for p in (None, 1e30))
@@ -229,8 +230,8 @@ def test_constant_and_bounds_in_vortices(grid, scheme, device):
 @every_device
 @pytest.mark.parametrize("dim, scheme", [(2, "fv"), (2, "weno5"), (3, "weno5")])
 def test_total_changes_by_the_flux_of_the_walls(dim, scheme, device):
-    """An unsteady flow in a box with a block, a flux at every wall: the values at the faces near a wall follow the slope
-    q / (D + nu_t / Pr_t) there, and it is the same for the two cells of a face."""
+    """An unsteady flow in a box with a block, a flux at every wall: the values at the faces near a wall follow the
+    slope q / (D + nu_t / Pr_t) there, and it is the same for the two cells of a face."""
     shape, fluxes = (24, 20, 12)[:dim], (4e-3, -2e-3, 3e-3)
     s = _solver(shape, None, tau=0.51, smagorinsky=1.0, device=device)
     ids = np.zeros(shape, np.uint8)
