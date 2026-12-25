@@ -215,7 +215,7 @@ def test_solver_interpolated_sphere():
 
 def test_solver_calls_missing_on_a_refined_grid_say_so():
     s = lattiflow.Solver((32, 32), tau=0.8, device="cpu", refine=[((8, 8), (24, 24), 1)])
-    for call in ("add_phase_field", "adjoint_step"):
+    for call in ("tangent_step", "adjoint_step"):
         with pytest.raises(NotImplementedError,
                            match=f"Solver.{call} is not available on a refined grid yet"):
             getattr(s, call)
@@ -463,8 +463,8 @@ def test_simulation_calls_missing_on_a_refined_grid_say_so():
     missing = "is not available on a refined grid yet"
     sim.set_sponge(np.zeros(sim.shape))   # sources and sponge layers exist on a refined grid
     sim.set_scalar_source(t, rate=1.0)
-    with pytest.raises(NotImplementedError, match=f"Solver.add_phase_field {missing}"):
-        sim.solver.add_phase_field
+    with pytest.raises(NotImplementedError, match=f"Solver.adjoint_step {missing}"):
+        sim.solver.adjoint_step
     with pytest.raises(ValueError, match="level must be an integer from 0 to 2"):
         sim.velocity(level=3)
     with pytest.raises(ValueError, match="level must be an integer from 0 to 0"):
