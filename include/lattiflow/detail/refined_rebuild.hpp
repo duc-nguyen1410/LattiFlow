@@ -1,5 +1,5 @@
-// New blocks during a run: RefinedKokkosSolver::rebuild(). Prototype: 2D, flow only, BGK
-// collision; walls, inlets, outlets and bodies at rest.
+// New blocks during a run: RefinedKokkosSolver::rebuild(): 2D, flow only, BGK collision; walls,
+// inlets, outlets and bodies at rest (docs/algorithms/refined_follow.md).
 //
 // Between two level-0 steps all levels are at the same time t. The next step reads
 //   cur ...... the populations after the collision at time t, interior cells (the halo cells

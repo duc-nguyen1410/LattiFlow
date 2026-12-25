@@ -156,9 +156,10 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `coordinates()` | m | |
 | `velocity()`, `pressure()`, `density()` | m/s, Pa, kg/m³ | `velocity`, `density` |
 | `force(id)` | N (3D), N/m (2D) | `boundary_force` |
+| `follow(vorticity, max_level, every)` | no unit, no unit, s | `follow`, with `refine=` in 2D: the finer levels follow the flow ([refined grids](#refined-grids)) |
 | `tau(level)`, `cell_size(level)`, `levels`, `blocks`, `level_map()` | no unit, m | the grid: one level and no blocks unless `refine=` is given; `level_map()` is the level that covers each cell of the field arrays |
 
-All of these, except `stress=` and the Stokes drift, work on a refined grid (`refine=`) too ([refined grids](#refined-grids)).
+All of these, except `stress=`, the Stokes drift and the two fluids (`add_phase_field`, `set_phase`, `phase`), work on a refined grid (`refine=`) too ([refined grids](#refined-grids)).
 
 **Boundaries.** An axis is periodic unless `periodic` says otherwise. The two
 faces of a non-periodic axis are resting walls until `set_boundary` changes
@@ -772,6 +773,22 @@ level. A resting body of `add_geometry` has its wall at its exact position, as
 on a uniform grid; the body must lie inside one level. The complete script, what `print(sim)`
 shows, and the table of what works are in the
 [grid refinement guide](user-guide/grid-refinement.md).
+
+In 2D the finer levels can also follow the flow. Give `refine=[]`, or the boxes
+that shall stay refined, and call `follow` once before the first run:
+
+```python
+sim.follow(vorticity=0.1, max_level=2)    # finer where the velocity changes by more than 0.1 ref_velocity across a cell
+```
+
+| Argument of `follow` | Unit | Meaning |
+|---|---|---|
+| `vorticity` | none | the largest change of the velocity across one cell, as a part of `ref_velocity`; a smaller value refines more |
+| `max_level` | none | the finest level that may be used |
+| `every` | s | time from one look at the flow to the next; default: the time in which `ref_velocity` crosses two cells of the coarsest level |
+
+When it saves time, and what it does not work with yet, is in
+[levels that follow the flow](user-guide/grid-refinement.md#levels-that-follow-the-flow).
 
 ### Equations in your own units
 

@@ -44,7 +44,7 @@ made for a GPU. "Check" is the number the script prints next to a reference.
 | SI units, body force, periodic sides | [channel_physical.py](channel_physical.py) | `Simulation`, SI | 1 s | exact parabola, flow rate and wall shear stress |
 | Inlet, pressure outlet | [cylinder.py](cylinder.py) | `Simulation`, dimensionless | 4 min | drag coefficient and Strouhal number (printed, no reference in the script) |
 | Free-slip walls | [cylinder_refined.py](cylinder_refined.py) | `Simulation`, dimensionless | see below | |
-| Convective outflow, inlet that changes in time | [double_diffusive_wake.py](double_diffusive_wake.py) | `Simulation`, dimensionless | 3 min | see below |
+| Convective outflow, inlet that changes in time | [double_diffusive_wake.py](double_diffusive_wake.py) | `Simulation`, dimensionless | 2 min | see below |
 | Inlet profiles, partial slip | none yet | | | |
 | **Bodies and forces** | | | | |
 | Body with an interpolated wall, force on it | [cylinder.py](cylinder.py) | `Simulation`, dimensionless | 4 min | as above |
@@ -59,7 +59,7 @@ made for a GPU. "Check" is the number the script prints next to a reference.
 | Walls with a given heat flux or a transfer coefficient; a passive dye | none yet (snippets in the [units guide](../docs/units-guide.md)) | | | |
 | **Source terms and sponge layers** | | | | |
 | Scalar about a background gradient, sponge layers | [lee_waves.py](lee_waves.py) | `Simulation`, dimensionless | 20 s | wavelength 2.91 D next to the linear estimate 2.51 D |
-| Two scalars about background gradients on a refined grid, sponge layers, smooth start | [double_diffusive_wake.py](double_diffusive_wake.py) | `Simulation`, dimensionless | 3 min | drag coefficient 1.117, rms lift coefficient 0.150, Strouhal number 0.1502 (printed; 1.063, 0.157 and 0.1456 with `--levels 3 --time 250`) |
+| Two scalars about background gradients on a refined grid, sponge layers, smooth start | [double_diffusive_wake.py](double_diffusive_wake.py) | `Simulation`, dimensionless | 2 min | drag coefficient 1.117, rms lift coefficient 0.150, Strouhal number 0.1502 (printed; 1.063, 0.157 and 0.1456 with `--levels 3 --time 250`) |
 | Drag with one rate per component (strong magnetic field), scalar about a background gradient | [magnetoconvection.py](magnetoconvection.py) | `Simulation`, dimensionless | 65 s | growth rate of the rolls 0.0720 (exact 0.0849; 0.0798 with `--cells 96`), Nusselt number 1.64 (1.71 with `--cells 96`, 1.78 in Bader & Zhu 2023) |
 | Rotation, wind stress on a free-slip surface, Stokes drift of surface waves | [stokes_ekman.py](stokes_ekman.py) | `Simulation`, dimensionless | 20 s on one thread | largest error of the Eulerian mean current against the exact profiles: 4.0·10⁻⁴ of the largest speed without the drift, 7.9·10⁻⁴ with it |
 | Background velocity (shear layer) on a refined grid, stratification | [kelvin_helmholtz.py](kelvin_helmholtz.py) | `Simulation`, dimensionless | 80 s | growth rate 0.0857 U/d, largest energy 5.56·10⁻³ U² at t = 62 |
@@ -71,7 +71,7 @@ made for a GPU. "Check" is the number the script prints next to a reference.
 | Two fluids with gravity | [rayleigh_taylor.py](rayleigh_taylor.py) | `Simulation`, dimensionless | 5 s | bubble and spike positions (printed) |
 | Rising bubble with surface tension, density ratios of 10 and 1000 | [rising_bubble.py](rising_bubble.py) | `Simulation` | 40 s | benchmark of Hysing et al. (2009), test cases 1 and 2: rise velocity, centre of mass and circularity (printed next to the reference ranges) |
 | **Refined grids** | | | | |
-| Static refinement, 2 to 4 levels | [cylinder_refined.py](cylinder_refined.py) | `Simulation`, dimensionless | 50 s | refined against uniform grid: wake velocity, Strouhal number |
+| Refinement, 2 to 4 levels, in fixed boxes or (`--follow`) following the wake | [cylinder_refined.py](cylinder_refined.py) | `Simulation`, dimensionless | 50 s | refined against uniform grid: wake velocity, Strouhal number |
 | Immersed body on a refined grid | [cylinder_refined_ibm.py](cylinder_refined_ibm.py) | `Simulation`, dimensionless | 55 s | as above |
 | Refined grid in your own units: `Simulation(..., refine=...)` | [cylinder_refined_si.py](cylinder_refined_si.py) | `Simulation`, dimensionless | 20 s | drag coefficient 2.058 and Strouhal number 0.239 (printed; uniform grids in the [guide](../docs/user-guide/grid-refinement.md)) |
 | **Turbulence and collision models** | | | | |
