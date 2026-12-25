@@ -154,10 +154,13 @@ KOKKOS_FORCEINLINE_FUNCTION void fv_coords(int p, int& x, int& y, int& z) {
 // Smallest and largest value of scalar s around cell (q, b), for limited face values: those of
 // the fluid cells from `from` to `to` along every axis, and of the walls there with a fixed
 // value or a Robin condition (C_inf). lo, hi: a value to start with. at(n): value in cell n.
+// beyond = 1: a wall counts with the value beyond it, as far from the start value as a cell is.
 template <int Dim, int B, class FlagView, class TableView, class At>
 KOKKOS_FUNCTION void fv_range(const FlagView& flags, const TableView& table, int s, int q, int b,
-                              int from, int to, const At& at, double& lo, double& hi) {
+                              int from, int to, const At& at, double& lo, double& hi,
+                              double beyond = 0.0) {
   using Shape = FvShape<Dim, B>;
+  const double c = lo;
   for (int z = Dim == 3 ? from : 0; z <= (Dim == 3 ? to : 0); ++z)
     for (int y = from; y <= to; ++y)
       for (int x = from; x <= to; ++x) {
@@ -168,7 +171,8 @@ KOKKOS_FUNCTION void fv_range(const FlagView& flags, const TableView& table, int
           const bool robin = e.scalar_type[s] == kScRobin && e.scalar_transfer[s] > 0;
           if (e.scalar_type[s] != kScValue && !robin) continue;
         }
-        const double v = is_boundary(id) ? double(table(id).scalar_value[s]) : at(n);
+        double v = is_boundary(id) ? double(table(id).scalar_value[s]) : at(n);
+        if (is_boundary(id)) v += beyond * (v - c);
         lo = Kokkos::fmin(lo, v);
         hi = Kokkos::fmax(hi, v);
       }
@@ -210,7 +214,9 @@ struct FvBoundFine {
 // pass (`behind`), the child b behind it such that c + kFvUp (c - b), the largest value at the
 // face, is within give * d of C_0. This cuts nothing in a linear field either, where c moves by up
 // to 1/4 + (outflow of the cell) of d and the value at the face by 0.58.
-// A wall with a fixed flux sets no bound: the value beyond it (fv_beyond) counts as one.
+// A wall with a fixed flux sets no bound: the value beyond it (fv_beyond) counts as one. The value of
+// a wall that holds it is only half a cell away. For the first two limits it counts twice as far, or a
+// straight line would be bent beside the wall; `give` is measured by the distance itself.
 template <int Dim, int B, class Real, class FView, class LinkView, class FlagView, class TableView>
 struct FvBoundCoarse {
   FView v, old, now;
@@ -224,25 +230,25 @@ struct FvBoundCoarse {
   double near, give;  // Field::near, give
   bool behind;
   static constexpr double kChild = 0.3;
-  // mid: the coarse cell of link l at (1 - w1) old + w1 now; returns `most` times its distance to the
-  // nearest bound of the cells around it.
-  KOKKOS_FUNCTION double range(const FvLink& l, int c, double w1, double most, double& mid) const {
+  // mid: the coarse cell of link l at (1 - w1) old + w1 now; returns its distance to the nearest
+  // bound of the cells around it. beyond: see fv_range.
+  KOKKOS_FUNCTION double range(const FvLink& l, int c, double w1, double beyond, double& mid) const {
     const auto at = [&](int n) {
       return (1.0 - w1) * double(old(n, c, l.qb)) + w1 * double(now(n, c, l.qb));
     };
     mid = at(l.q);
     double lo = mid, hi = mid;
-    fv_range<Dim, B>(flags, table, s, l.q, l.qb, -1, 1, at, lo, hi);
+    fv_range<Dim, B>(flags, table, s, l.q, l.qb, -1, 1, at, lo, hi, beyond);
     for (int i = 0; i < 2 * Dim; ++i) {
       const int st = (i % 2 ? 1 : -1) * FvShape<Dim, B>::stride(i / 2);
       const CellId id = flags(l.q + st, l.qb);
       if (!is_boundary(id) || table(id).scalar_type[s] != kScFlux) continue;
       const double d = is_boundary(flags(l.q - st, l.qb)) ? 0.0 : mid - at(l.q - st);
-      const double beyond = fv_beyond(table(id), s, i / 2, mid, d, D);
-      lo = Kokkos::fmin(lo, beyond);
-      hi = Kokkos::fmax(hi, beyond);
+      const double v = fv_beyond(table(id), s, i / 2, mid, d, D);
+      lo = Kokkos::fmin(lo, v);
+      hi = Kokkos::fmax(hi, v);
     }
-    return most * Kokkos::fmin(mid - lo, hi - mid);
+    return Kokkos::fmin(mid - lo, hi - mid);
   }
   KOKKOS_FUNCTION void operator()(const int k) const {
     const FvLink l = links(k);
@@ -259,13 +265,13 @@ struct FvBoundCoarse {
       Real& u = v(l.p, c, l.b);
       double mid, start;
       if (!behind) {
-        const double most = range(l, c, w, kChild, mid);
+        const double most = kChild * range(l, c, w, 1.0, mid);
         u = Real(Kokkos::fmin(Kokkos::fmax(double(u), mid - most), mid + most));
         if (layer != 1) continue;
-        const double d = range(l, c, 0.0, near, start);
+        const double d = Kokkos::fmin(near * range(l, c, 0.0, 1.0, start), give * range(l, c, 0.0, 0.0, start));
         u = Real(Kokkos::fmin(Kokkos::fmax(double(u), start - d), start + d));
       } else if (layer == 2) {
-        const double d = range(l, c, 0.0, give, start), next = double(v(l.p + in, c, l.b));
+        const double d = give * range(l, c, 0.0, 0.0, start), next = double(v(l.p + in, c, l.b));
         u = Real(Kokkos::fmin(Kokkos::fmax(double(u), next - (start + d - next) / kFvUp),
                               next + (next - start + d) / kFvUp));
       }
