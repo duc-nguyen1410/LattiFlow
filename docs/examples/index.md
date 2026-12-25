@@ -510,8 +510,8 @@ python examples/rising_bubble.py --cells 128 --device gpu --gif rising_bubble.gi
 
 The cylinder at Re = 100 with block-structured refinement, compared
 with a uniform fine grid: wake velocity, cell counts and solver time. The
-default is a short run with 2 levels (50 s) in which the wake does not shed
-yet. The second command made the animation (3 min): the wake sheds and both
+default is a short run with 2 levels (10 s) in which the wake does not shed
+yet. The second command made the animation (30 s): the wake sheds and both
 grids print the Strouhal number 0.184. The third, with 4 levels (128 cells
 per diameter on the cylinder), is made for a GPU. With `--follow` the finer
 blocks move with the vortices. `Simulation`, dimensionless.
@@ -558,7 +558,7 @@ default has 10 cells per diameter on the coarsest level and 20 around the
 cylinder and the wake; it prints the drag coefficient (2.058) and the
 Strouhal number (0.239). The second command made the picture: a second box
 with 40 cells per diameter on the cylinder. `Simulation`, dimensionless.
-Run time: 20 s.
+Run time: 5 s.
 
 ```bash
 python examples/cylinder_refined_si.py
