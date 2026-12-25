@@ -52,6 +52,15 @@ $$
 \nu = c_s^2\left(\tau - \tfrac12\right) = \frac{\tau - 1/2}{3}.
 $$
 
+```{image} pictures/collision_models.png
+:alt: Five rows: the kind of flow, the collision model to use for it with its call, and what the model relaxes at which rate
+:width: 100%
+:target: _images/collision_models.png
+```
+
+*The two tables below at a glance: which model for which flow, and what it relaxes at which rate.
+Click the picture to enlarge it.*
+
 | Operator | Parameters | Rates | Lattices |
 |---|---|---|---|
 | BGK | τ | one rate $1/\tau$ for everything | D2Q9, D3Q19, D3Q27 |

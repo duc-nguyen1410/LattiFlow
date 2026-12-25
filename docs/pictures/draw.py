@@ -685,6 +685,44 @@ def level_edge():
                 arrow((4.12 + 3.05 * k - w / 2 - 0.22, yb + 0.82), (4.12 + 3.05 * k - w / 2 - 0.03, yb + 0.82), INK)
 
 
+@picture(6.30)
+def collision_models():
+    """Which collision model for which flow, and what each relaxes at which rate (collision guide, section 1)."""
+    band(0.15, 6.15, "Which collision model? They differ in how fast each part of the populations relaxes")
+    xs = (0.55, 4.45, 8.05)
+    for x, text in zip(xs, ("your flow", "use", "what relaxes, and at which rate")):
+        say(x, 5.52, text, GREY, 11.5, weight="bold")
+    rows = (
+        (SLATE, ("a smooth flow, periodic or with few walls;", "speed matters most"),
+         "BGK, the default", 'collision="bgk"', "the fastest", ("everything: 1/τ",)),
+        (BLUE, ("walls by bounce-back, a large τ, or a sweep", "of the viscosity on one grid"),
+         "TRT", 'collision="trt"', "the wall stays half-way between cells", ("even part: 1/τ", "odd part: from Λ")),
+        (AMBER, ("τ close to ½ (a high Reynolds number on a", "coarse grid), turbulence"),
+         "a subgrid model (Smagorinsky)", "smagorinsky=0.17", "with BGK, TRT or MRT", ("τ rises where the strain is large",)),
+        (RED, ("τ close to ½ without a subgrid model,", "periodic or with few walls"),
+         "HRR", 'collision="hrr", hrr_sigma=0.995', "3 to 5 times slower than BGK in double",
+         ("a rebuilt non-equilibrium part: 1/τ",)),
+        (GREEN, ("you must reproduce published MRT results",),
+         "MRT", 'collision="mrt"', "D2Q9 and D3Q19 only", ("shear: 1/τ", "odd: from Λ", "others: fixed")))
+    for k, (colour, flow, name, code, why, chips) in enumerate(rows):
+        y = 4.86 - 0.93 * k
+        ax.plot([0.45, W - 0.45], [y + 0.465] * 2, color=tint(SLATE, 0.30), lw=0.9, zorder=2)
+        for i, line in enumerate(flow):
+            say(xs[0], y + 0.13 * (len(flow) - 1) - 0.26 * i, line, fs=11)
+        say(xs[1], y + 0.27, name, fs=12.5, weight="bold")
+        say(xs[1], y, code, colour, 11, **MONO)
+        say(xs[1], y - 0.26, why, GREY, 11)
+        x = xs[2]
+        for chip in chips:
+            t = say(x + 0.12, y, chip, fs=11, zorder=6)
+            w = size(t)[0] + 0.24
+            ax.add_patch(FancyBboxPatch((x, y - 0.19), w, 0.38, fc=tint(colour, 0.14), ec=colour, lw=1.3, zorder=5,
+                                        boxstyle="round,pad=0,rounding_size=0.08"))
+            x += w + 0.10
+    say(0.55, 0.42, "In all of them the relaxation time τ sets the viscosity, ν = (τ − ½) / 3. Scalars keep their own collision.",
+        GREY, 11)
+
+
 def swirl(x, y, r, colour=RED):
     """A vortex."""
     t = np.linspace(1.2, 3.3 * np.pi, 90)
