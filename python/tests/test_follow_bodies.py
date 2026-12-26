@@ -73,6 +73,24 @@ def test_the_blocks_go_with_a_body(device, x):
 
 
 @pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("direction", [1.0, -1.0], ids=["forward", "backward"])
+def test_a_body_may_go_round_a_periodic_axis_many_times(device, direction):
+    """The centre of a body counts on beyond the ends of a periodic axis; its blocks are at its place in the
+    box after three rounds too. The vorticity limit is so high that only the body asks for fine blocks."""
+    s = lf.Solver((64, 32), tau=0.6, device=device, refine=[])
+    s.set_adaptive_refinement(vorticity=50.0, velocity=0.1, max_level=1, every=32)
+    start = (20.0, 16.0)
+    body = s.add_geometry(lf.circle(start, 3.0), method="ibm", velocity=(0.1 * direction, 0.0))
+    s.run(1)
+    cells = s.num_cells
+    for _ in range(8):
+        s.run(250)
+        assert levels_at(s, s.body_position(body), 4.0) == [1]
+        assert s.num_cells <= 1.5 * cells
+    assert s.body_position(body)[0] == pytest.approx(start[0] + direction * 200.1, abs=1e-6)
+
+
+@pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("velocity", [None, (0.0, 0.02)], ids=["at rest", "moving"])
 def test_new_blocks_change_neither_the_mass_nor_the_force(device, velocity, tmp_path):
     """A cylinder (IBM) in a channel, with the wake that the rule follows: the same step with and without
@@ -400,9 +418,8 @@ def test_a_porous_shape_is_refined_like_a_body():
     s = box()
     zone = s.add_geometry(square, porosity=0.5, permeability=10.0, max_level=1)
     assert s._levels[zone][0] == 1 and s._levels[zone][3]
-    # new blocks with porous zones are another task: this line goes when they work
-    with pytest.raises(RuntimeError, match="set_adaptive_refinement.*not possible with porous zones"):
-        s.run(1)
+    s.run(1)  # the zone is on its level, test_refined_rebuild_porous.py has the flow through it
+    assert np.isfinite(s.velocity()).all()
 
 
 def test_wrong_input(tmp_path):

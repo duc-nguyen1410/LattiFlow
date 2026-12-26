@@ -352,12 +352,18 @@ bool RefinedKokkosSolver<S, Exec, Real, B>::follow_flow() {
   tree.whole = follow_.whole;
   for (const BlockKey& k : follow_.base) tree.make(k);
   // The shapes that move: their boxes on their levels first, and no finer blocks there. A box
-  // reaches around the ends of the axes as the cells of RefinedIbm::check_region() do.
+  // reaches around the ends of the axes as the cells of RefinedIbm::check_region() do; the centre
+  // of a body is not taken back at an end, so whole lengths of the domain go first.
   const std::vector<std::pair<CellId, RefineBox>> shapes = shape_boxes();
   std::vector<std::pair<int, BlockKey>> at;  // shape, a region of its level under its box
   for (int i = 0; i < int(shapes.size()); ++i) {
     std::vector<RefineBox> parts{shapes[i].second};
     const double n[3] = {double(cfg_.nx), double(cfg_.ny), double(cfg_.nz)};
+    for (int a = 0; a < D; ++a) {
+      const double gone = std::floor(0.5 * (parts[0].lo[a] + parts[0].hi[a]) / n[a]) * n[a];
+      parts[0].lo[a] -= gone;
+      parts[0].hi[a] -= gone;
+    }
     for (int a = 0; a < D; ++a)
       for (std::size_t k = 0, end = parts.size(); k < end; ++k)
         for (const double s : {parts[k].lo[a] < 0 ? n[a] : 0.0, parts[k].hi[a] > n[a] ? -n[a] : 0.0})
@@ -465,6 +471,9 @@ void RefinedKokkosSolver<S, Exec, Real, B>::advance_following(int steps) {
   can_change("set_adaptive_refinement");
   const int every = follow_.rule.every;
   const bool bodies = ibm_.active();
+  // A force per cell or a layer together with immersed bodies: advance() says that this is not
+  // possible yet, before the look at the blocks below meets inputs that no step has used.
+  if (ibm_.num_bodies() > 0 && (sponge_on() || force_field_on())) advance(0);
   for (int k = 0; k < int(ibm_.num_bodies()); ++k)
     if (ibm_.level_of(k) != ibm_.wanted(k))
       throw std::logic_error("lattiflow::RefinedSolver::run: " + not_on_its_level(k));

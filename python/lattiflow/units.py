@@ -799,9 +799,16 @@ class Simulation:
         It works in 2D and 3D, with walls, inlets, outlets, free-slip and
         periodic sides, bodies at rest ("staircase", "interpolated") and moving
         bodies ("ibm": a velocity, a function of time, on springs), every
-        collision model and LES. Everything else stops at the start of the run
-        with an error that names it: scalars and gravity, body forces, porous
-        zones, sponge layers, time averages. A moving body must stay away from
+        collision model and LES, with a body force (:meth:`set_body_force`,
+        also a function of time; :meth:`set_body_force_field`, one per cell),
+        sponge layers, a drag and a rotation (:meth:`set_sponge`,
+        :meth:`set_drag`, :meth:`set_rotation`), with scalars of every scheme
+        (:meth:`add_scalar`: gravity, sources, bounds, eddy diffusivity,
+        every boundary rule of a scalar) and with porous zones. Time averages
+        stop the run at its start with an error. A porous shape
+        (``add_geometry(shape, porosity=...)``) is treated like a body at rest:
+        its blocks are on its level from the start and stay there. A moving
+        body must stay away from
         blocks of another level that do not change (beside the outlets named
         above, at a shape with another ``max_level``): the run stops there
         and names the place.
