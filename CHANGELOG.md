@@ -77,8 +77,15 @@ All notable changes to LattiFlow are listed here. The format follows
   of a wake, and coarser again behind them. Mass and momentum are the same before and after a change of the blocks.
   In the wake of a cylinder at Re = 100, drag, lift and Strouhal number are those of a grid with the finest level
   everywhere to 0.2 %, with 13 % of the cell updates.
-  It works for velocity and pressure, with walls, inlets, outlets, bodies at rest, every collision model and LES; a
-  run with anything else (scalars, forces) stops at its start with an error. Example:
+  It works with walls, inlets, outlets, bodies at rest, every collision model and LES, and with the inputs of a fixed
+  refined grid: a uniform body force (`set_body_force`, also one that changes during the run) and a force per cell
+  (`set_body_force_field`), scalars of the lattice and of the finite-volume schemes (`add_scalar`: buoyancy, sources,
+  bounds, eddy diffusivity, every boundary rule of a scalar), sponge layers, drag and rotation (`set_sponge`,
+  `set_drag`, `set_rotation`), Brinkman fields (`set_brinkman`) and porous zones (`add_porous`,
+  `add_geometry(shape, porosity=...)`). A change of blocks keeps the mass, the momentum and the total of each scalar
+  to round-off; a fluid at rest under a force that the pressure balances stays at rest. A porous zone stays on one
+  level: a porous shape is held like a body at rest, a zone of the geometry function keeps the level of the start.
+  Time averages are still an error at the start of the run. Example:
   `examples/cylinder_refined.py --adaptive`; guide:
   [adaptive refinement](docs/user-guide/grid-refinement.md#adaptive-refinement).
 - Adaptive refinement with moving bodies, in 2D and 3D: an immersed body (`method="ibm"`: a velocity, a function of

@@ -65,6 +65,8 @@ lattiflow::ScalarFn refined_field(const lattiflow::RefinedSolver& sim, nb::objec
   if (nb::isinstance<nb::callable>(field)) {
     nb::callable cb = nb::cast<nb::callable>(field);
     return [cb](std::size_t n, const double* x, const double* y, const double* z, double* values) {
+      // run() releases it, and may make new blocks (set_adaptive_refinement())
+      nb::gil_scoped_acquire locked;
       nb::object r = cb(to_numpy(std::vector<double>(x, x + n)),
                         to_numpy(std::vector<double>(y, y + n)),
                         to_numpy(std::vector<double>(z, z + n)));

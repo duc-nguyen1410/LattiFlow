@@ -418,9 +418,8 @@ def test_a_porous_shape_is_refined_like_a_body():
     s = box()
     zone = s.add_geometry(square, porosity=0.5, permeability=10.0, max_level=1)
     assert s._levels[zone][0] == 1 and s._levels[zone][3]
-    # new blocks with porous zones are another task: this line goes when they work
-    with pytest.raises(RuntimeError, match="set_adaptive_refinement.*not possible with porous zones"):
-        s.run(1)
+    s.run(1)  # the zone is on its level, test_refined_rebuild_porous.py has the flow through it
+    assert np.isfinite(s.velocity()).all()
 
 
 def test_wrong_input(tmp_path):

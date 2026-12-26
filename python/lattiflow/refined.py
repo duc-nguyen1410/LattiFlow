@@ -736,10 +736,14 @@ class RefinedSolver:
             points = list(_np.indices(self.shape).reshape(self.dim, -1) + 0.5)
             ids = fn(*points, *[0 * points[0]] * (3 - self.dim)).reshape(self.shape)
             beside = _np.isin(ids, outlets)
+            # a porous zone of the geometry function stays on the level of the start, its blocks and those
+            # beside them too (a porous shape of add_geometry has its level like every shape: _levels)
+            zone = (ids >= 128) & ~_np.isin(ids, list(self._levels))
             for axis in range(self.dim):
                 beside = beside | _np.roll(beside, 1, axis) | _np.roll(beside, -1, axis)
+                zone = zone | _np.roll(zone, 1, axis) | _np.roll(zone, -1, axis)
             edge = max(1, self.block_size >> self._follow[3])
-            for lo in _np.unique(_np.argwhere((ids == 0) & beside) // edge, axis=0) * edge:
+            for lo in _np.unique(_np.argwhere(((ids == 0) & beside) | zone) // edge, axis=0) * edge:
                 lo, rest = lo.tolist(), [0.0] * (3 - self.dim)
                 keep.append((lo + rest, [a + edge for a in lo] + rest, 0))
         near = [(int(k), int(v)) for k, v in (refine_near or {}).items()]
@@ -809,11 +813,29 @@ class RefinedSolver:
         (``refine=[]`` for no fixed boxes). Velocities, walls, inlets, outlets,
         free-slip and periodic sides and bodies, at rest or moving (prescribed
         motion or on springs, ``method="ibm"``), work with it, with every
-        collision model and LES; everything else (scalars, body forces, porous
-        zones, sponge layers, time averages) is an error at the start of the
-        run. A body that comes too close to blocks of another level that must
+        collision model and LES, with a uniform body force
+        (:attr:`body_force`, also one that changes during the run), a force
+        per cell (:meth:`set_body_force_field`), a sponge layer, a drag or a
+        rotation (:meth:`set_sponge`, :meth:`set_drag`, :meth:`set_rotation`),
+        a Brinkman field (:meth:`set_brinkman`), with scalars of every
+        scheme (:meth:`add_scalar`: buoyancy, source terms, bounds, eddy
+        diffusivity, every boundary rule of a scalar) and with porous zones;
+        time averages are an error at the start of the run. What was given
+        per cell as a function is evaluated again at the cells of new blocks,
+        an array is interpolated there. A scalar of a finite-volume scheme
+        starts its time step anew on new blocks, as after :meth:`set_scalar`.
+        A body that comes too close to blocks of another level that must
         stay (beside an outlet, or at a shape with another ``max_level``)
-        stops the run with the place."""
+        stops the run with the place.
+
+        A porous zone stays on one level, as on a fixed refined grid. A porous
+        shape (``add_geometry(shape, porosity=...)``) is treated like a body
+        at rest: the blocks at the shape are on its level from the start
+        (``max_level`` of the shape, else the one of this call) and stay
+        there, and the rule above decides about the rest. The blocks of a
+        zone that the geometry function marks (:meth:`add_porous`) keep the
+        level that they have at the start: level 0, or the one of a box of
+        ``refine=`` or of ``refine_near={zone: level}`` in :meth:`build`."""
         if self._refine is None:
             raise RuntimeError("set_adaptive_refinement() needs refine= in the constructor: a list of "
                                "boxes that stay refined, or refine=[]")
