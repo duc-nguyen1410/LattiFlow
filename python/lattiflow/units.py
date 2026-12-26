@@ -1437,8 +1437,8 @@ class Simulation:
         -----
         Replaces the field set before. The force that holds a curved
         ``background_velocity`` is separate and stays. Not stored in a
-        checkpoint. Not with immersed (IBM) bodies on a refined grid, a phase
-        field or the adjoint: the run raises an error.
+        checkpoint. Not with a phase field or the adjoint: the run raises an
+        error.
         """
         if acceleration is not None and pressure_gradient is not None:
             raise ValueError("give one of acceleration (m/s^2) or pressure_gradient (Pa/m)")

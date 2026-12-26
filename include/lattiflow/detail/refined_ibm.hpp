@@ -118,9 +118,9 @@ struct BlockCellMoments {
 // on level L, from the post-streaming populations (the refined twin of
 // IbmMoments: plain bounce-back at boundary cells, which get rho = 0). Also
 // clears the IBM force field there for this step. F_other: the level's
-// uniform force and buoyancy, as in BlockStreamCollide.
+// uniform force, buoyancy and force per cell (src), as in BlockStreamCollide.
 template <class S, int B, class FView, class FlagView, class NbrView, class ScalarsT, class Loc,
-          class MomV, class CV, class Real>
+          class MomV, class CV, class Real, class Src>
 struct BlockIbmMoments {
   using Shape = BlockShape<S::dim, B>;
   FView g;  // post-collision populations at t (level's cur, halos filled)
@@ -133,6 +133,7 @@ struct BlockIbmMoments {
   CV f0, f1, f2;
   int x0, y0, z0, bx, by;  // box origin (may be negative) and size in x, y
   int nx, ny, nz;          // level grid
+  Src src;                 // the force per cell that was given (refined_moments.hpp)
 
   KOKKOS_FUNCTION void operator()(const int idx) const {
     const int gx = wrap_far(x0 + idx % bx, nx), gy = wrap_far(y0 + (idx / bx) % by, ny);
@@ -167,6 +168,7 @@ struct BlockIbmMoments {
         Fz += sc.buoy.b[s][2] * c;
       }
     }
+    src.sponge.add_field(p, b, 0, Fx, Fy, Fz);
     velocity(rho, jx, jy, jz, Fx, Fy, Fz, ux, uy, uz);
     mom(p, 0, b) = Real(rho);
     mom(p, 1, b) = Real(ux);
@@ -544,9 +546,9 @@ class RefinedIbm {
 
   // IBM force field of level L for the step about to run (before
   // stream-collide): g = the level's populations at t, halos filled.
-  template <class FlagView, class NbrView, class ScalarsT>
+  template <class FlagView, class NbrView, class ScalarsT, class Src>
   void forcing(int L, const FView& g, const FlagView& flags, const NbrView& nbr,
-               const ScalarsT& sc, const Real (&fl)[3], std::array<int, 3> n) {
+               const ScalarsT& sc, const Real (&fl)[3], std::array<int, 3> n, const Src& src) {
     LevelData& l = lev_[L];
     const double fs = std::ldexp(1.0, -L * (D - 1));
     for (int k : l.bodies) {
@@ -563,7 +565,8 @@ class RefinedIbm {
     Kokkos::deep_copy(l.state, l.state_host);
     Kokkos::deep_copy(l.force, 0.0);
     const Loc loc = locator(L);
-    using Moments = BlockIbmMoments<S, B, FView, FlagView, NbrView, ScalarsT, Loc, FView, CView, Real>;
+    using Moments =
+        BlockIbmMoments<S, B, FView, FlagView, NbrView, ScalarsT, Loc, FView, CView, Real, Src>;
     for (int k : l.bodies) {
       const Body& b = bodies_[k];
       int lo[3] = {0, 0, 0}, size[3] = {1, 1, 1};
@@ -575,7 +578,7 @@ class RefinedIbm {
                            Kokkos::RangePolicy<Exec>(0, size[0] * size[1] * size[2]),
                            Moments{g, flags, nbr, sc, fl[0], fl[1], fl[2], loc, l.mom, l.field[0],
                                    l.field[1], l.field[2], lo[0], lo[1], lo[2], size[0], size[1],
-                                   n[0], n[1], n[2]});
+                                   n[0], n[1], n[2], src});
     }
     using CF = BlockCellField<Loc, CView>;
     using MF = BlockCellMoments<Loc, FView>;
