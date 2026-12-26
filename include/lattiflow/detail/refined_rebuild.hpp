@@ -1008,25 +1008,34 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
                              "state was set (start, checkpoint, another rebuild)");
 
     // A force per cell or a sponge layer that was set after the last step: the populations still
-    // hold the ones before, and only one set of them moves with the blocks. Inside run() this
-    // does not occur: its start takes the new ones over, and the look at the blocks that comes
-    // before the first step of a run (advance_following()) is made for immersed bodies only,
-    // which cannot be combined with these inputs yet. Who allows that combination must move
-    // the blocks with the inputs of the last step there and put the new ones on after it.
-    bool reset = on_any_level([](const Level& l) {
+    // hold the ones before, and only one set of them moves with the blocks. Inside run() the start
+    // takes the new ones over, but with immersed bodies there is a look at the blocks before the
+    // first step (advance_following()). A new force per cell is therefore put aside: the blocks
+    // move with the one of the state, and it is given again on the new blocks at the end. A layer
+    // is not combined with immersed bodies, so only rebuild() by hand can meet a new one.
+    bool layer = on_any_level([](const Level& l) {
       bool differ = l.sponge.sig.data() != l.sponge_state.sig.data();
-      for (int a = 0; a < 3; ++a)
-        differ = differ || l.force.f[a].data() != l.force_state.f[a].data() ||
-                 l.given.f[a].data() != l.force_given.f[a].data() ||
-                 l.sponge.utf[a].data() != l.sponge_state.utf[a].data();
+      for (int a = 0; a < 3; ++a) differ = differ || l.sponge.utf[a].data() != l.sponge_state.utf[a].data();
       return differ;
     });
-    for (int a = 0; a < 6; ++a) reset = reset || sponge_w_[a] != sponge_w_state_[a];
-    for (int a = 0; a < 3; ++a) reset = reset || sponge_u_[a] != sponge_u_state_[a];
-    if (reset && set_at_ >= 0 && !two_.on)
-      throw std::logic_error("lattiflow::RefinedSolver::rebuild: a force per cell, a sponge layer, a drag, a "
-                             "rotation or a Brinkman field was set after the last step; run at least one "
-                             "step with it before the blocks change");
+    for (int a = 0; a < 6; ++a) layer = layer || sponge_w_[a] != sponge_w_state_[a];
+    for (int a = 0; a < 3; ++a) layer = layer || sponge_u_[a] != sponge_u_state_[a];
+    if (layer && set_at_ >= 0 && !two_.on)
+      throw std::logic_error("lattiflow::RefinedSolver::rebuild: a sponge layer, a drag, a rotation or a "
+                             "Brinkman field was set after the last step; run at least one step with "
+                             "it before the blocks change");
+    const bool later = set_at_ >= 0 && !two_.on && on_any_level([](const Level& l) {
+      bool differ = false;
+      for (int a = 0; a < 3; ++a)
+        differ = differ || l.force.f[a].data() != l.force_state.f[a].data() ||
+                 l.given.f[a].data() != l.force_given.f[a].data();
+      return differ;
+    });
+    const VectorFn force_later = force_fn_;
+    if (later) {
+      force_fn_ = force_fn_state_;
+      for (Level& l : levels_) (any_fv() ? l.given : l.force) = any_fv() ? l.force_given : l.force_state;
+    }
 
     const BlockTree<D> before(nb_, levels_);
     using Plan = TransferPlan<D>;
@@ -1633,6 +1642,7 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
     if (lattice) fill_flow({}, 1.0, 0.0, 0.0, 0.0);
     for (int s = 0; s < nsc && unused; ++s)
       if (!scalars_[s].fv) set_scalar_uniform(0.0, s);
+    if (later) set_body_force_field(force_later);  // for the steps to come, now on the new blocks
     rep.arrays += lap();
   }
   return rep;

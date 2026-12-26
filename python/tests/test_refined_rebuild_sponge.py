@@ -187,32 +187,111 @@ def test_a_uniform_flow_in_a_sponge_layer_stays(device, dim):
 
 
 def test_what_was_set_after_the_last_step():
-    """The populations hold half of the force and of the layer of the last step. Others, given for
-    the steps to come, cannot move with the blocks before a step has used them: rebuild() says so
-    and changes nothing; after one step it works. (Inside run() this does not occur.)"""
-    for what in ("force", "sponge"):
+    """The populations hold half of the force and of the layer of the last step. A force per cell given
+    since then is put aside while the blocks move and given again on the new blocks: the same state as
+    with the force given after the change. A new layer cannot move with the blocks before a step has
+    used it: rebuild() says so and changes nothing; after one step it works."""
+    def start():
         s = solver(2, boxes_at(START[2], 3))
         give(s, "force and sponge")
         s.run(3)
-        if what == "force":
-            s.set_body_force_field(lambda x, y: tuple(-2 * f for f in push(x, y)))
-        else:
-            s.set_sponge(lambda x, y: 0.5 * layer(y, x), velocity=(0.01, 0.02), scalars=[1.1])
-        before = s.blocks
-        with pytest.raises(RuntimeError, match="was set after the last step"):
-            rebuild(s, boxes_at((40, 24), 3))
-        assert s.blocks == before
-        s.run(1)
-        mass = sums(s)[0]
-        assert rebuild(s, boxes_at((40, 24), 3))["changed"]
-        assert abs(sums(s)[0] - mass) / mass < 1e-14
-        s.run(3)
-        assert all(np.isfinite(a).all() for a in state(s))
+        return s
+
+    other = lambda x, y: tuple(-2 * f for f in push(x, y))
+    a, b = start(), start()
+    a.set_body_force_field(other)
+    assert rebuild(a, boxes_at((40, 24), 3))["changed"] and rebuild(b, boxes_at((40, 24), 3))["changed"]
+    b.set_body_force_field(other)
+    assert all(np.array_equal(x, y) for x, y in zip(state(a), state(b)))
+    a.run(3), b.run(3)
+    assert all(np.array_equal(x, y) for x, y in zip(state(a), state(b)))
+
+    s = start()
+    s.set_sponge(lambda x, y: 0.5 * layer(y, x), velocity=(0.01, 0.02), scalars=[1.1])
+    before = s.blocks
+    with pytest.raises(RuntimeError, match="was set after the last step"):
+        rebuild(s, boxes_at((40, 24), 3))
+    assert s.blocks == before
+    s.run(1)
+    mass = sums(s)[0]
+    assert rebuild(s, boxes_at((40, 24), 3))["changed"]
+    assert abs(sums(s)[0] - mass) / mass < 1e-14
+    s.run(3)
+    assert all(np.isfinite(x).all() for x in state(s))
+
+
+def moving_body(device, grid, field, scalar=None, steps=200):
+    """A cylinder that moves through fluid at rest under a force per cell (``field``: the same force as a
+    uniform one), with a scalar with buoyancy if a scheme is named. ``grid``: "regular", "fine" (level 1
+    everywhere), "box" (level 1 around the path) or "adaptive"."""
+    refine = {"regular": None, "fine": [((0, 0), (96, 64), 1)], "box": [((16, 16), (64, 48), 1)], "adaptive": []}[grid]
+    s = lf.Solver((96, 64), tau=0.6, device=device, **({} if refine is None else {"refine": refine}))
+    if scalar:
+        s.add_scalar(0.02, expansion=0.5, reference=1.0, scheme=scalar)
+        s.gravity = (0.0, -2e-5)
+    if grid == "adaptive":
+        s.set_adaptive_refinement(vorticity=0.01, velocity=0.05, max_level=1, every=16)
+    body = s.add_geometry(lf.circle((28, 32), 4), method="ibm", velocity=(0.05, 0.0))
+    force = lambda x, y: (2e-6 * (1 + 0.5 * np.sin(2 * np.pi * y / 64)), 1e-6 * np.cos(2 * np.pi * x / 96))
+    if field:
+        s.set_body_force_field(force)
+    else:
+        s.body_force = (2e-6, 0.0)
+    if scalar:
+        s.set_scalar(lambda x, y: 1.0 + 0.1 * np.exp(-((x - 48) ** 2 + (y - 32) ** 2) / 60.0))
+    drag = []
+    for _ in range(steps // 20):
+        if field and grid == "adaptive":  # given again before each run, with the look that comes first
+            s.set_body_force_field(force)
+        s.run(20)
+        drag.append(np.ravel(s.boundary_force(body)[0])[0])
+    return s, np.array(drag)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("scalar", [None, "lattice", "weno5"])
+def test_a_force_per_cell_with_a_moving_body(device, scalar):
+    """A force per cell, and the buoyancy of a finite-volume scalar, which is one, with an immersed body on a
+    refined grid: one level is the regular grid; a box and the levels that follow are the run with the finer
+    level everywhere."""
+    regular, f0 = moving_body(device, "regular", True, scalar)
+    fine, ff = moving_body(device, "fine", True, scalar)
+    out = []
+    for grid in ("box", "adaptive"):
+        s, f = moving_body(device, grid, True, scalar)
+        assert np.isfinite(s.velocity()).all()
+        out.append((np.abs(s.velocity(1) - fine.velocity(1)).max() / 0.05, np.abs(f - ff).max() / np.abs(ff).max(),
+                    s._c.adaptive_report()["changes"] if grid == "adaptive" else 0))
+    coarse = (np.abs(regular.velocity(1) - fine.velocity(1)).max() / 0.05, np.abs(f0 - ff).max() / np.abs(ff).max())
+    print(f"scalar {scalar}: difference from level 1 everywhere, velocity over the speed of the body and force on "
+          f"the body over its largest value: regular grid {coarse[0]:.2e} {coarse[1]:.2e}, box {out[0][0]:.2e} "
+          f"{out[0][1]:.2e}, adaptive {out[1][0]:.2e} {out[1][1]:.2e} ({out[1][2]} changes)")
+    assert out[1][2] > 0
+    assert out[0][0] < coarse[0] and out[1][0] < coarse[0]
+
+
+@pytest.mark.parametrize("scalar", [None, "weno5"])
+def test_a_force_per_cell_with_a_body_on_one_level(scalar):
+    """refine=[] is the regular solver, also with a force per cell, a body and the buoyancy of a
+    finite-volume scalar."""
+    regular, f0 = moving_body("cpu", "regular", True, scalar, steps=100)
+    s = lf.Solver((96, 64), tau=0.6, device="cpu", refine=[])
+    if scalar:
+        s.add_scalar(0.02, expansion=0.5, reference=1.0, scheme=scalar)
+        s.gravity = (0.0, -2e-5)
+    body = s.add_geometry(lf.circle((28, 32), 4), method="ibm", velocity=(0.05, 0.0))
+    s.set_body_force_field(lambda x, y: (2e-6 * (1 + 0.5 * np.sin(2 * np.pi * y / 64)), 1e-6 * np.cos(2 * np.pi * x / 96)))
+    if scalar:
+        s.set_scalar(lambda x, y: 1.0 + 0.1 * np.exp(-((x - 48) ** 2 + (y - 32) ** 2) / 60.0))
+    s.run(100)
+    difference = np.abs(s.velocity() - regular.velocity()).max()
+    print(f"scalar {scalar}: largest difference of the velocity between refine=[] and the regular solver {difference:.1e}")
+    assert difference < 1e-12
 
 
 def test_new_inputs_before_a_run_with_a_moving_body():
     """With an immersed body whose motion was changed, run() looks at the blocks before its first step. A
-    uniform force and a gravity that change before each run go with it; a rotation or a force per cell with
+    uniform force, a force per cell and a gravity that change before each run go with it; a rotation with
     immersed bodies gets the message that says so, not the one of rebuild()."""
     def start():
         s = lf.Solver((96, 64), tau=0.52, refine=[])
@@ -228,6 +307,7 @@ def test_new_inputs_before_a_run_with_a_moving_body():
     for k in range(60):  # 12.8 cells from one look to the next were not foreseen: looks before a run
         s.set_body_motion(body, velocity=(0.1, 0.01 * np.sin(0.3 * k)))
         s.body_force = (1e-6 * np.cos(0.2 * k), 0.0)
+        s.set_body_force_field(lambda x, y, k=k: (1e-6 * np.sin(0.2 * k) + 0 * x, 1e-6 * np.cos(2 * np.pi * x / 96)))
         s.gravity = (0.0, -1e-5 * (1 + 0.5 * np.sin(0.1 * k)))
         s.run(2)
     report = s._c.adaptive_report()
@@ -235,14 +315,13 @@ def test_new_inputs_before_a_run_with_a_moving_body():
     assert report["checks"] > 2 and report["changes"] > 1
     assert np.isfinite(s.velocity()).all() and np.isfinite(s.scalar()).all()
 
-    for give_ in (lambda s: s.set_rotation(1e-4), lambda s: s.set_body_force_field(lambda x, y: (1e-6 + 0 * x, 0 * x))):
-        s, body = start()
-        s.set_body_motion(body, velocity=(0.1, 0.0))
+    s, body = start()
+    s.set_body_motion(body, velocity=(0.1, 0.0))
+    s.run(100)
+    s.set_body_motion(body, velocity=(0.0, 0.1))
+    s.set_rotation(1e-4)
+    with pytest.raises(RuntimeError, match="immersed"):
         s.run(100)
-        s.set_body_motion(body, velocity=(0.0, 0.1))
-        give_(s)
-        with pytest.raises(RuntimeError, match="immersed"):
-            s.run(100)
 
 
 def channel(dim, device, ny, tau, force, plug, mode, max_level, top=0.05):

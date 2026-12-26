@@ -1562,6 +1562,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
       l.given_state = l.force_given;
     }
     fv_state_b_ = fv_force_b_;
+    force_fn_state_ = force_fn_;
     for (int a = 0; a < 3; ++a) sponge_u_state_[a] = sponge_u_[a];
     for (int a = 0; a < 6; ++a) sponge_w_state_[a] = sponge_w_[a];
   }
@@ -2435,9 +2436,6 @@ class RefinedKokkosSolver final : public RefinedSolver {
     if (sponge_on() && ibm_.num_bodies() > 0)
       throw std::logic_error("lattiflow::run: sponge layers (set_sponge) and Brinkman fields "
                              "(set_brinkman) cannot be combined with immersed (IBM) bodies yet");
-    if (force_field_on() && ibm_.num_bodies() > 0)
-      throw std::logic_error("lattiflow::run: a body force per cell (set_body_force_field) cannot "
-                             "be combined with immersed (IBM) bodies on a refined grid yet");
     for (const Level& l : levels_) updates_ += std::ldexp(double(l.fluid), int(&l - &levels_[0])) * steps;
     if (two_.on) return advance_two_fluids(steps);
     if (steps > 0 && any_fv()) start_fv();
@@ -2568,7 +2566,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     const Level& l = levels_[L];
     const Real scale = Real(std::ldexp(1.0, -L));
     const Real f[3] = {Real(force_[0]) * scale, Real(force_[1]) * scale, Real(force_[2]) * scale};
-    ibm_.forcing(L, l.cur, l.flags, l.nbr, scalars_for(L, true), f, grid(L));
+    ibm_.forcing(L, l.cur, l.flags, l.nbr, scalars_for(L, true), f, grid(L), sources(L));
   }
 
   // Cells of a level whose centre is inside an immersed body: the volume of
@@ -3364,7 +3362,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
   double sponge_u_[3] = {0.0, 0.0, 0.0}, sponge_u_state_[3] = {0.0, 0.0, 0.0};
   // The force per cell and the sponge layer (or the Brinkman field, as its rate) as they were given,
   // for the cells of new blocks (refined_rebuild.hpp); empty functions: none.
-  VectorFn force_fn_;
+  VectorFn force_fn_, force_fn_state_;  // given for the steps to come; the one of the state
   RefinedSponge sponge_fn_;
   double sponge_w_[6] = {1.0, 1.0, 1.0, 0.0, 0.0, 0.0}, sponge_w_state_[6] = {1.0, 1.0, 1.0, 0.0, 0.0, 0.0};
   bool brinkman_ = false;  // Level::sponge holds a Brinkman field (set_brinkman)
