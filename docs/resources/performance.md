@@ -123,6 +123,22 @@ extra kernel launches per step dominate: the 384 × 96 cylinder takes about
 despite 56 % of the cells. The gain grows with the problem size and the
 fraction of the domain left coarse.
 
+The same on a data-centre GPU (NVIDIA A30, development version of 0.4.0 of 26 December 2026, one job, BGK,
+blocks of 16 cells, walls on two sides). In 2D the level-0 grid has 2048 × 1024 cells, with a box of
+1024 × 512 of them on level 1 and, for three levels, 512 × 256 on level 2; in 3D it has 160³ cells, with a box
+of 64³ on level 1. MLUPS, and the share of the speed of the uniform grid per cell update:
+
+| Grid | 2D, double | 2D, single | 3D, double | 3D, single |
+|---|---|---|---|---|
+| uniform | 5,344 | 9,543 | 2,631 | 4,972 |
+| refined, one level | 3,799 (71 %) | 6,540 (69 %) | 1,627 (62 %) | 2,748 (55 %) |
+| refined, two levels | 3,606 (67 %) | 5,954 (62 %) | 1,222 (46 %) | 2,026 (41 %) |
+| refined, three levels | 3,556 (67 %) | 5,945 (62 %) | | |
+
+A body force changes the time of the 2D step with two levels by less than 2 %. One immersed body, 24 level-0
+cells across, makes that step 1.3 times as long (2.10 against 1.60 ms, double precision), and one `"weno5"`
+scalar 2.8 times (4.41 ms).
+
 On a CPU the refined solver computes the 16 cells of a row of a block together
 ([rows on a CPU](../algorithms/refined_step.md#rows-on-a-cpu)). MLUPS on 8 cores
 of an AMD EPYC 7H12, double precision, TRT, a cylinder or a sphere between

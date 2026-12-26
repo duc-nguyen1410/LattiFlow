@@ -1328,8 +1328,10 @@ $\sigma_{f\to c}$.
   centre, so on the finest level it equals `density()` etc.
 - MLUPS counts $2^L$ updates per level-$L$ cell per level-0 step.
 
-Measured cost: on the GPU a refined run reaches 65–85 % of the regular
-solver's speed per cell update (more kernel launches and the interface work).
+Measured cost: on a GPU a refined run reaches 62–71 % of the regular solver's
+speed per cell update in 2D and 41–62 % in 3D (NVIDIA A30,
+[performance](resources/performance.md)): more kernel launches and the interface
+work.
 
 **Code:** `include/lattiflow/detail/`: `refined_layout.hpp` (`make_leaves`,
 `make_tables`), `refined_step.hpp` (`BlockStreamCollide`),
