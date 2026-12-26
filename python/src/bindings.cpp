@@ -1090,9 +1090,10 @@ NB_MODULE(_core, m) {
            [](PyRefined& p, const std::string& kind, std::array<double, 3> velocity,
               double density, const std::vector<std::string>& scalar_bc,
               const std::vector<double>& scalar, double slip_length, double amplitude,
-              const std::vector<double>& transfer) {
+              const std::vector<double>& transfer, std::array<double, 3> stress) {
              return int(p.s().add_boundary(make_boundary(kind, velocity, density, scalar_bc,
-                                                         scalar, slip_length, amplitude, transfer)));
+                                                         scalar, slip_length, amplitude, transfer,
+                                                         stress)));
            })
       .def("set_boundary_profile",
            [](PyRefined& p, int id, nb::callable cb) {
@@ -1204,11 +1205,11 @@ NB_MODULE(_core, m) {
            [](PyRefined& p, int id, const std::string& kind, std::array<double, 3> velocity,
               double density, const std::vector<std::string>& scalar_bc,
               const std::vector<double>& scalar, double slip_length, double amplitude,
-              const std::vector<double>& transfer) {
+              const std::vector<double>& transfer, std::array<double, 3> stress) {
              if (id < 1 || id > 255) throw std::invalid_argument("boundary id must be 1..255");
              p.s().update_boundary(lattiflow::CellId(id),
                                    make_boundary(kind, velocity, density, scalar_bc, scalar,
-                                                 slip_length, amplitude, transfer));
+                                                 slip_length, amplitude, transfer, stress));
            })
       .def(
           "build",
@@ -1337,6 +1338,15 @@ NB_MODULE(_core, m) {
       .def("set_body_force",
            [](PyRefined& p, double fx, double fy, double fz) { p.s().set_body_force(fx, fy, fz); })
       // None, a function returning dim * n values, or a flat (dim, nx, ny, nz) array
+      .def("set_rotation_profile",
+           [](PyRefined& p, nb::object f) {
+             p.s().set_rotation_profile(f.is_none() ? lattiflow::VectorFn()
+                                                    : refined_velocity(nb::cast<nb::callable>(f),
+                                                                       3, "the rotation"));
+           },
+           "f"_a.none(),
+           "Coriolis parameter per level-0 time step as a function of the cell centres (x, y, z) "
+           "that returns the three components; None removes it. 3D only.")
       .def("set_body_force_field",
            [](PyRefined& p, nb::object field) {
              if (nb::isinstance<nb::callable>(field))

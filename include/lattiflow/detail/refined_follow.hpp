@@ -473,7 +473,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::advance_following(int steps) {
   const bool bodies = ibm_.active();
   // A layer together with immersed bodies: advance() says that this is not possible yet, before
   // the look at the blocks below meets a layer that no step has used.
-  if (ibm_.num_bodies() > 0 && sponge_on()) advance(0);
+  if (ibm_.num_bodies() > 0 && (sponge_on() || rotation_on())) advance(0);
   for (int k = 0; k < int(ibm_.num_bodies()); ++k)
     if (ibm_.level_of(k) != ibm_.wanted(k))
       throw std::logic_error("lattiflow::RefinedSolver::run: " + not_on_its_level(k));

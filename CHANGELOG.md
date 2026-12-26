@@ -30,6 +30,22 @@ All notable changes to LattiFlow are listed here. The format follows
   immersed body: the blocks of the level cover its path, or go with it with adaptive refinement
   (`set_adaptive_refinement`, `max_level=`). Not yet: checkpoints, sponge layers, finite-volume scalars, two
   fluids and the adjoint together with a moving porous shape (each gives an error).
+- Four inputs of the uniform grid now work on a refined grid (`refine=[...]`, and with adaptive
+  refinement), with the same calls: the wind stress on a free-slip face (`stress=` of `add_boundary`, `update_boundary` and
+  `Simulation.set_boundary`), a rotation that differs from plane to plane of z (`set_rotation` with an
+  array `(nz, 3)`), the Stokes drift (`Simulation.set_stokes_drift`) and a sponge layer together with a
+  rotation (3D). Every level takes the values at the centres of its own cells; the stress is the same
+  number on every level, the Coriolis parameter and the sponge rate of a level-L step are 2^-L of the
+  level-0 values. Without boxes (`refine=[]`) the results are those of the uniform solver to round-off
+  (below 1e-15 in the velocity), and a box that is refined as a whole gives the uniform grid of its
+  cells (2e-15). When the blocks change during a run (adaptive refinement) a steady flow under
+  a stress stays as it is (8e-12 of the velocity), and so does the fixed point of a sponge with a
+  rotation per plane (2e-14). C++:
+  `RefinedSolver::set_rotation_profile`.
+- `set_rotation` of `Solver` and `RefinedSolver` also takes a function `f(z)` of the height of the cell
+  centres that returns an array `(len(z), 3)`; `Simulation.stokes_drift(level=None)` gives the drift on
+  the uniform grid of a level of a refined grid, like `velocity()`.
+
 - `add_scalar(D, scheme="fv")` on `Solver`, `RefinedSolver` and `Simulation` (C++ `ScalarScheme::Muscl`): a
   finite-volume scalar that keeps its bounds. One that starts in [0, 1] stays there to round-off, also with
   diffusion and at walls and inlets; its total is kept and a constant stays constant, as with `"weno5"`. MUSCL

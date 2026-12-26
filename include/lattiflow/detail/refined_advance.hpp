@@ -63,7 +63,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::fill_halos(int L, Real w, const Mode
       return;
     }
     const Kokkos::RangePolicy<Exec> cells(0, l.halo.extent(0));
-    if constexpr (std::is_same_v<Src, SrcT>) {
+    if constexpr (!std::is_same_v<Src, NoBlockSources>) {
       if (force_field_on()) {
         Kokkos::parallel_for("lattiflow::halo_fill", cells, HaloFillForce<Real, Fill>{fill});
         return;
@@ -141,7 +141,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::store_moments(int L, const FView& g,
   const auto st = moments_kernel(L, g, sc, out, only, src);
   const char* name = only < 0 ? "lattiflow::store_moments" : "lattiflow::store_scalar_moments";
   const Kokkos::RangePolicy<Exec> cells(0, st.cells.extent(0));
-  if constexpr (std::is_same_v<Src, SrcT>) {
+  if constexpr (!std::is_same_v<Src, NoBlockSources>) {
     if (force_field_on()) {
       Kokkos::parallel_for(name, cells, StoreMomentsForce<Real, std::decay_t<decltype(st)>>{st});
       return;

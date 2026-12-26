@@ -414,12 +414,12 @@ struct LevelForce {
   template <int D, class MView>
   KOKKOS_FORCEINLINE_FUNCTION void all(const MView& mom, index_t row, int p, int b, Real* f) const {
     at<D>(mom, row, p, b, f);
-    const Real sig = src.sponge.template sigma<Real>(p, b, 0);
+    const SpongeCell<Real> sp = src.cell_all(p, b);  // with the rotation per plane, if there is one
+    const Real sig = sp.sig;
     if (!(sig > Real(0))) return;
-    Real ut[3], q[3], wq[3];
-    src.sponge.target(p, b, 0, ut);
-    for (int a = 0; a < 3; ++a) q[a] = (a < D ? mom(row, 1 + a) : Real(0)) - mom(row, 0) * ut[a];
-    drag_matrix(src.sponge.w, q, wq);
+    Real q[3], wq[3];
+    for (int a = 0; a < 3; ++a) q[a] = (a < D ? mom(row, 1 + a) : Real(0)) - mom(row, 0) * sp.ut[a];
+    drag_matrix(sp.w, q, wq);
     for (int a = 0; a < 3; ++a) f[a] -= sig * wq[a];
   }
 };
@@ -1014,7 +1014,8 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
     // move with the one of the state, and it is given again on the new blocks at the end. A layer
     // is not combined with immersed bodies, so only rebuild() by hand can meet a new one.
     bool layer = on_any_level([](const Level& l) {
-      bool differ = l.sponge.sig.data() != l.sponge_state.sig.data();
+      bool differ = l.sponge.sig.data() != l.sponge_state.sig.data() ||
+                    l.sponge.rot[0].data() != l.sponge_state.rot[0].data();
       for (int a = 0; a < 3; ++a) differ = differ || l.sponge.utf[a].data() != l.sponge_state.utf[a].data();
       return differ;
     });
@@ -1159,10 +1160,12 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
       std::array<std::vector<Real>, 3> force, velocity;
       std::vector<Real> rate;
       std::array<std::vector<Real>, kMaxScalars> target;
+      std::array<std::vector<Real>, 4> rot;  // the rotation per plane: rate and direction
     };
     std::vector<Given> given(nlev);
     const bool with_force = bool(force_fn_), with_rate = bool(sponge_fn_.rate);
     const bool with_velocity = with_rate && bool(sponge_fn_.velocity_field);
+    const bool with_rotation = bool(rotation_fn_);
     const auto with_target = [&](int s) {
       return with_rate && s < int(sponge_fn_.scalar_fields.size()) && bool(sponge_fn_.scalar_fields[s]);
     };
@@ -1170,6 +1173,19 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
       const double lev = std::ldexp(1.0, -L);
       if (with_force) given[L].force = vector_at_new_blocks(L, force_fn_, lev);
       if (with_rate) given[L].rate = at_new_blocks(L, sponge_fn_.rate, lev);
+      if (with_rotation && fresh[L] > 0) {  // as set_rotation_profile()
+        std::vector<double> x, y, z;
+        const std::size_t total = new_cells(L, x, y, z);
+        std::vector<double> v(3 * total, 0.0);
+        rotation_fn_(total, x.data(), y.data(), z.data(), v.data());
+        for (auto& r : given[L].rot) r.resize(total);
+        for (std::size_t k = 0; k < total; ++k) {
+          double q[4];
+          rotation_parts(v.data() + 3 * k, q);
+          given[L].rot[0][k] = Real(q[0] * lev);
+          for (int a = 1; a < 4; ++a) given[L].rot[a][k] = Real(q[a]);
+        }
+      }
       if (with_velocity) given[L].velocity = vector_at_new_blocks(L, sponge_fn_.velocity_field, 1.0);
       for (int s = 0; s < nsc; ++s)
         if (with_target(s)) given[L].target[s] = at_new_blocks(L, sponge_fn_.scalar_fields[s], 1.0);
@@ -1246,7 +1262,7 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
       MView mom;  // (slot * N + cell, moment)
       Kokkos::View<int*, DeviceT> place;
       CView source[kMaxScalars];  // (cell, new block): the source of a scalar per cell
-      CView force[3], rate, velocity[3], target[kMaxScalars];  // the same of struct Given
+      CView force[3], rate, velocity[3], target[kMaxScalars], rot[4];  // the same of struct Given
     };
     std::vector<Lists> lists(plan.levels.size());
     std::vector<Level> next(nlev);
@@ -1270,12 +1286,13 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
         const auto values = [&](const std::vector<Real>& v) {
           return s.template send<CView>(v, Shape::cells, v.size() / Shape::cells);
         };
-        if (nsc > 0 || with_force || with_rate)
+        if (nsc > 0 || with_force || with_rate || with_rotation)
           lists[L].place = s.template send<Kokkos::View<int*, DeviceT>>(place[L], place[L].size());
         for (int k = 0; k < nsc; ++k) lists[L].source[k] = values(source[L][k]);
         for (int a = 0; a < 3 && with_force; ++a) lists[L].force[a] = values(given[L].force[a]);
         for (int a = 0; a < 3 && with_velocity; ++a) lists[L].velocity[a] = values(given[L].velocity[a]);
         if (with_rate) lists[L].rate = values(given[L].rate);
+        for (int a = 0; a < 4 && with_rotation; ++a) lists[L].rot[a] = values(given[L].rot[a]);
         for (int k = 0; k < nsc; ++k)
           if (with_target(k)) lists[L].target[k] = values(given[L].target[k]);
         if (ids) next[L].flags = s.template send<FlagView>(t[L].flags, Shape::cells, t[L].nblocks);
@@ -1365,7 +1382,7 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
     // And its force: half of it is in the populations (see the head of this file).
     bool forced = (state_force_.n > 0 || fv_state_b_.any) && !two_.on;  // buoyancy
     for (int a = 0; a < 3 && !two_.on; ++a) forced = forced || state_force_.f0[a] != Real(0);
-    forced = forced || ((force_field_on() || sponge_on()) && !two_.on);
+    forced = forced || ((force_field_on() || sponge_on() || rotation_on()) && !two_.on);
     const Real second = Real(forced && first_order() ? 0 : 1);
     const auto force = [&](int L) {  // as scalars_for(L, true, true), also for a level that is new
       LevelForce<Real, SrcT> f{state_force_, Real(std::ldexp(1.0, -L)), second};
@@ -1382,6 +1399,13 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
         f.src.sponge.ut[a] = Real(sponge_u_[a]);
         f.src.sponge.utf[a] = {l.sponge.utf[a]};
         f.src.sponge.ff[a] = {(finite ? l.given : l.force).f[a]};
+      }
+      if (l.sponge.rot[0].data() != nullptr) {  // as sources(L)
+        for (int k = 0; k < 4; ++k) f.src.rot[k] = l.sponge.rot[k];
+        for (int a = 0; a < 3; ++a) {
+          f.src.sponge.ut[a] = Real(0);
+          f.src.sponge.utf[a] = {l.sponge.rut[a]};
+        }
       }
       return f;
     };
@@ -1434,8 +1458,12 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
       const auto moments = [&](const CellList& cells, const MView& out, bool record) {
         if (levels_[L].nblocks == 0 || cells.extent(0) == 0) return;
         const CellList own = std::exchange(levels_[L].mom_cells, cells);
-        if (record && sources_on())
+        if (record && planes_on())  // a stress on a free-slip face, a rotation per plane
+          store_moments(L, levels_[L].old, scalars_for(L, false, true), out, -1, plane_sources(L, true));
+        else if (record && sources_on())
           store_moments(L, levels_[L].old, scalars_for(L, false, true), out, -1, sources(L, true));
+        else if (any_stress())  // the stress enters with the streaming: no sources, the same moments
+          store_moments(L, levels_[L].old, scalars_for(L, false, true), out, -1, SrcPlanesT{});
         else
           store_moments(L, levels_[L].old, scalars_for(L, false, true), out, -1, NoBlockSources{});
         levels_[L].mom_cells = own;
@@ -1494,6 +1522,12 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
         keep(old.sponge.utf[a], lists[L].velocity[a], l.sponge.utf[a]);
       }
       keep(old.sponge.sig, lists[L].rate, l.sponge.sig);
+      for (int a = 0; a < 4 && with_rotation; ++a) {  // not from the store: made new at each change
+        l.sponge.rot[a] = CView(Kokkos::view_alloc(Kokkos::WithoutInitializing, "lattiflow::refined_rotation"),
+                                Shape::cells, t[L].nblocks);
+        keep(old.sponge.rot[a], lists[L].rot[a], l.sponge.rot[a]);
+      }
+      rotation_target(l);
       l.sponge_state = l.sponge;
       l.force_state = l.force;
       l.force_given = l.given_state = l.given;

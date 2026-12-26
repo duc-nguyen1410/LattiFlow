@@ -195,7 +195,7 @@ struct StepRow<Force,
     if constexpr (kSources) {
       for (int s = 0; s < cell.sc.n; ++s) plain = plain && !cell.src.scalar.on[s];
       for (int x = 0; x < B; ++x)
-        plain = plain && !(cell.src.sponge.template sigma<Real>(p + x, b, 0) > Real(0));
+        plain = plain && !(cell.src.cell_all(p + x, b).sig > Real(0));
     }
     if constexpr (kBoundaries || kSources) {
       if (fluid == 0 || !plain) {

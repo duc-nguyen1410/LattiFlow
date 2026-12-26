@@ -22,6 +22,19 @@ using Src = std::conditional_t<Sources, BlockSources<Real, typename SolverT<Exec
   template void SolverT<Exec>::store_moments<Src<Exec, Sources>>(                    \
       int, const SolverT<Exec>::FView&, const SolverT<Exec>::ScalarsT&,              \
       const SolverT<Exec>::MView&, int, const Src<Exec, Sources>&);
+// the same with the kernels of an ocean surface layer (BlockSources with Planes)
+template <class Exec>
+using Planes = BlockSources<Real, typename SolverT<Exec>::CView, true>;
+#define LF_STREAM_COLLIDE_PLANES(Exec, Scalars)                                \
+  template void SolverT<Exec>::stream_collide<true, Scalars, Model, Planes<Exec>>( \
+      int, const Model&, const Planes<Exec>&);
+#define LF_HALOS_PLANES(Exec)                                   \
+  template void SolverT<Exec>::fill_halos<Model, Planes<Exec>>( \
+      int, Real, const Model&, const Planes<Exec>&);
+#define LF_MOMENTS_PLANES(Exec)                                         \
+  template void SolverT<Exec>::store_moments<Planes<Exec>>(             \
+      int, const SolverT<Exec>::FView&, const SolverT<Exec>::ScalarsT&, \
+      const SolverT<Exec>::MView&, int, const Planes<Exec>&);
 // finite-volume scalars: no dependence on the collision model
 #define LF_FV(Exec)                                                                              \
   template void SolverT<Exec>::fv_copy(int, int, bool);                                          \

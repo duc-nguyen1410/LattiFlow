@@ -80,10 +80,9 @@ def test_rotation_per_plane_errors():
         s.set_drag(0.01)
     with pytest.raises(NotImplementedError, match="3D"):
         lf.Solver((8, 8), device="cpu").set_rotation(np.zeros((8, 3)))
-    s = lf.Solver((16, 16, 16), device="cpu", refine=[])
-    s.set_rotation(np.zeros((16, 3)))
-    with pytest.raises(NotImplementedError, match="refined"):
-        s.run(1)                                     # the blocks are made here
+    s = lf.Solver((16, 16, 16), device="cpu", refine=[])   # a refined grid takes it too:
+    s.set_rotation(np.zeros((16, 3)))                      # test_refined_ocean.py
+    s.run(1)
 
 
 # ---- b. the force does no work -----------------------------------------------------------
@@ -198,12 +197,9 @@ def test_wind_stress_errors_and_other_forces_add():
         sim.set_boundary("y+", "free_slip", stress=(0.1, 0.2))
     with pytest.raises(ValueError, match="2 finite number"):
         box(8, 1.0, 0.1, 0.025).set_boundary("z+", "free_slip", stress=0.1)
-    with pytest.raises(NotImplementedError, match="refined"):
-        lf.Simulation((2.0, 1.0), ref_length=1.0, cells=16, ref_velocity=0.1, viscosity=0.025,
-                      periodic=(True, False), refine=[], device="cpu").set_boundary(
-                          "y+", "free_slip", stress=0.1)
-    with pytest.raises(NotImplementedError, match="refined"):
-        lf.Solver((16, 16), device="cpu", refine=[]).add_boundary("free_slip", stress=(1e-4, 0.0))
+    # a refined grid takes the stress too: test_refined_ocean.py
+    assert lf.Solver((16, 16), device="cpu", refine=[]).add_boundary(
+        "free_slip", stress=(1e-4, 0.0)) == 1
     with pytest.raises(TypeError, match="steady"):
         sim.set_boundary("y+", "free_slip", stress=lambda t: 0.1)
     with pytest.raises(ValueError, match="finite"):
@@ -557,9 +553,9 @@ def test_stokes_drift_errors():
     with pytest.raises(ValueError, match=r"periodic\[2\] = False"):
         lf.Simulation((1.0, 1.0, 1.0), ref_length=1.0, cells=8, ref_velocity=0.1, viscosity=0.025,
                       device="cpu").set_stokes_drift(us)
-    with pytest.raises(NotImplementedError, match="refined"):
-        lf.Simulation((2.0, 2.0, 2.0), ref_length=2.0, cells=16, ref_velocity=0.1, viscosity=0.025,
-                      periodic=(True, True, False), refine=[], device="cpu").set_stokes_drift(us)
+    # a refined grid takes the drift too: test_refined_ocean.py
+    lf.Simulation((2.0, 2.0, 1.75), ref_length=1.75, cells=14, ref_velocity=0.1, viscosity=0.025,
+                  periodic=(True, True, False), refine=[], device="cpu").set_stokes_drift(us)
     sim = box(8, 1.0, 0.1, 0.025)
     with pytest.raises(TypeError, match="function of z"):
         sim.set_stokes_drift((0.1, 0.0))
