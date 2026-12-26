@@ -414,6 +414,8 @@ All notable changes to LattiFlow are listed here. The format follows
 - `Simulation.set_boundary` on a refined grid after the first step: a change between a wall and a
   free-slip face beside an inlet or outlet is an error that says to set the faces before the first
   step, because the boundary cells of a refined grid are marked only once.
+- Site: a long file or API name in a heading goes on the next line; it ran over the edge of the text on
+  narrow windows and phones.
 
 ## 0.3.2 (2026-12-24)
 

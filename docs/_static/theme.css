@@ -56,6 +56,10 @@ html {
 }
 .bd-article { font-size: 1.03rem; line-height: 1.62; }
 .bd-article h1 { letter-spacing: -.022em; line-height: 1.12; margin: 0 0 1.1rem; }
+.bd-article h1 code.literal { font-size: .7em; }
+/* a file or API name longer than the line goes on the next one (Sphinx forbids it inside code) */
+.bd-article :is(h1, h2, h3), .bd-article :is(h1, h2, h3) code { overflow-wrap: anywhere; }
+.bd-article :is(h1, h2, h3) .pre { white-space: normal; }
 .bd-main .bd-content .bd-article-container .bd-article { padding-top: .6rem; }
 .bd-article h2 { letter-spacing: -.016em; margin-top: 2.6rem; }
 .bd-article h3 { letter-spacing: -.01em; margin-top: 2rem; }
