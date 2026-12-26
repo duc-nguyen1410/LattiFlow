@@ -9,6 +9,14 @@ Four pieces: which force acts on a cell (`Forcing`), how a force enters the
 collision (`guo_force`), the drag of a porous zone (`porous_flow`), and the
 relaxation of a sponge layer (`sponge_force`).
 
+```{image} ../pictures/force_path.png
+:alt: Four boxes, a uniform body force, the buoyancy of each scalar, a force for each cell and immersed bodies, add up to the body force of a cell. A plain cell uses it as it is, a sponge layer and a porous zone add a drag that depends on the velocity. Half of the force goes into the velocity, the other half into the collision
+:width: 100%
+:target: ../_images/force_path.png
+```
+
+*The four pieces in the order a cell uses them. Click the picture to enlarge it.*
+
 ## `Forcing<Real, CView>` — the force at a cell
 
 $$

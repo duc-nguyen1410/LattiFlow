@@ -304,3 +304,12 @@ Several CPUs or GPUs with MPI: [GPUs, CPUs and MPI](gpu-mpi.md#mpi-several-cpus-
 - The [user guide](../user-guide/index.md) derives each method and ends in
   checks that run from a fresh clone.
 - The [Python API](../api/python.md) lists every class and function.
+
+```{image} ../pictures/user_guide_map.png
+:alt: The lines of a script in eight groups, each with an arrow to the page of the user guide that explains it: physical units, grid refinement, equations and their terms, boundary catalogue, bodies, preflight checks, running a simulation, post-processing
+:width: 100%
+:target: ../_images/user_guide_map.png
+```
+
+*A longer script than the first one above, and the page of the [user guide](../user-guide/index.md) for
+each part of it. Click the picture to enlarge it.*

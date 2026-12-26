@@ -250,7 +250,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
       if (r.level < 0 || r.level >= kMaxLevels)
         throw std::invalid_argument("lattiflow: refinement level must be 0.." +
                                     std::to_string(kMaxLevels - 1));
-      if (r.id == kFluid || r.id >= next_id_)
+      if (r.id == kFluid || (r.id >= next_id_ && !(r.id >= kFirstPorousId && r.id < next_porous_)))
         throw std::invalid_argument("lattiflow: Refinement::near uses an unregistered boundary id");
     }
     geometry_ = geometry;
@@ -283,6 +283,8 @@ class RefinedKokkosSolver final : public RefinedSolver {
       fill_profiles();
       std::vector<std::vector<std::array<int, 3>>> coords;
       for (const auto& l : levels_) coords.push_back(l.coords);
+      using Change = typename RefinedIbm<S, Exec, Real, B>::Change;
+      if (refinement.adaptive) ibm_.at_next_change(Change::Later);
       ibm_.built(coords, nb_);
       fill_flow({}, 1.0, 0.0, 0.0, 0.0);
       if (two_.on) set_phase({}, {});
@@ -306,6 +308,9 @@ class RefinedKokkosSolver final : public RefinedSolver {
   bool adaptive_start() override;
   AdaptiveReport adaptive_report() const override { return follow_.report; }
   std::vector<RefineBox> find_boxes();
+  void shapes_at_rest(const AdaptiveRefinement& r, std::vector<BlockKey>& keep) const;
+  std::vector<std::pair<CellId, RefineBox>> shape_boxes() const;
+  std::string not_on_its_level(int k) const;
   bool follow_flow();
   void advance_following(int steps);
   void save_blocks(CheckpointWriter& w) const;
@@ -676,6 +681,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
           throw std::invalid_argument("lattiflow::set_body_force_field: the force must be finite");
     }
     const bool any = any_nonzero(f);
+    force_fn_ = any ? fn : VectorFn();
     for (int L = 0; L < num_levels(); ++L)  // new views: the state keeps the old ones
       for (int a = 0; a < D; ++a)
         (any_fv() ? levels_[L].given : levels_[L].force).f[a] =
@@ -931,6 +937,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     std::vector<SrcT> before;
     for (int L = 0; L < num_levels(); ++L) before.push_back(sources(L));
     scalars_[s].rate = src.rate;
+    scalars_[s].field = any ? src.field : ScalarFn();
     for (int a = 0; a < 3; ++a) scalars_[s].g[a] = a < D ? src.velocity[a] : 0.0;
     for (int L = 0; L < num_levels(); ++L)
       levels_[L].sc[s].q =
@@ -953,6 +960,8 @@ class RefinedKokkosSolver final : public RefinedSolver {
         if (!(v >= 0.0) || !std::isfinite(v))
           throw std::invalid_argument("lattiflow::set_brinkman: alpha must be finite and >= 0");
     brinkman_ = any_nonzero(a);
+    sponge_fn_ = {};
+    if (brinkman_) sponge_fn_.rate = alpha;
     for (int L = 0; L < num_levels(); ++L) {
       levels_[L].sponge = {};
       if (brinkman_)
@@ -1014,6 +1023,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
       throw std::logic_error("lattiflow::set_sponge: with a rotation that differs from plane to "
                              "plane (set_rotation_profile) the sponge needs the same rate in "
                              "every direction and no rotation of its own");
+    sponge_fn_ = any ? sp : RefinedSponge();
     std::vector<std::vector<double>> ut;  // the target velocity profile: 3 values per cell
     if (any && sp.velocity_field) {
       ut.resize(num_levels());
@@ -1079,6 +1089,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
   void set_rotation_profile(const VectorFn& f) override {
     require_built("set_rotation_profile");
     if (!f) {
+      rotation_fn_ = VectorFn();
       for (Level& l : levels_)
         for (auto& v : l.sponge.rot) v = CView();
       update_rotation_target();
@@ -1108,11 +1119,10 @@ class RefinedKokkosSolver final : public RefinedSolver {
             throw std::invalid_argument(
                 "lattiflow::set_rotation_profile: each component of the Coriolis parameter must "
                 "be below 2 in size, per level-0 time step (got " + std::to_string(c[k]) + ")");
-        const double rate = std::max({std::abs(c[0]), std::abs(c[1]), std::abs(c[2])});
-        q[L][4 * i] = rate;
-        for (int k = 0; k < 3; ++k) q[L][4 * i + 1 + k] = rate > 0.0 ? c[k] / rate : 0.0;
+        rotation_parts(c, q[L].data() + 4 * i);
       }
     }
+    rotation_fn_ = f;  // for the blocks that adaptive refinement makes (refined_rebuild.hpp)
     // New views: the state of the outputs keeps the old ones until the next step.
     for (int L = 0; L < num_levels(); ++L)
       for (int k = 0; k < 4; ++k)
@@ -1128,13 +1138,22 @@ class RefinedKokkosSolver final : public RefinedSolver {
   //   ut' = (s^2 ut + (Omega . ut) Omega - s Omega x ut) / (s^2 + |Omega|^2)
   // where s > 0, and 0 elsewhere (Solver::update_rotation_target). New views; left empty when
   // the target is zero everywhere.
+  // The rate of a vector (c[0..2]), its largest component, and its direction: q[0], q[1..3].
+  static void rotation_parts(const double* c, double* q) {
+    q[0] = std::max({std::abs(c[0]), std::abs(c[1]), std::abs(c[2])});
+    for (int k = 0; k < 3; ++k) q[1 + k] = q[0] > 0.0 ? c[k] / q[0] : 0.0;
+  }
   void update_rotation_target() {
-    for (Level& l : levels_) {
+    for (Level& l : levels_) rotation_target(l);
+  }
+  void rotation_target(Level& l) {
+    {
       for (auto& v : l.sponge.rut) v = CView();
-      if (l.sponge.rot[0].data() == nullptr || l.sponge.sig.data() == nullptr) continue;
+      if (l.sponge.rot[0].data() == nullptr || l.sponge.sig.data() == nullptr) return;
       const bool field = l.sponge.utf[0].data() != nullptr;
-      if (!field && sponge_u_[0] == 0.0 && sponge_u_[1] == 0.0 && sponge_u_[2] == 0.0) continue;
-      for (auto& v : l.sponge.rut) v = CView("lattiflow::refined_sponge_u", Shape::cells, l.nblocks);
+      if (!field && sponge_u_[0] == 0.0 && sponge_u_[1] == 0.0 && sponge_u_[2] == 0.0) return;
+      const int nb = int(l.sponge.sig.extent(1));  // also of a level that is being made (rebuild)
+      for (auto& v : l.sponge.rut) v = CView("lattiflow::refined_sponge_u", Shape::cells, nb);
       const CView sig = l.sponge.sig, u0 = l.sponge.utf[0], u1 = l.sponge.utf[1],
                   u2 = l.sponge.utf[2];
       const CView o0 = l.sponge.rut[0], o1 = l.sponge.rut[1], o2 = l.sponge.rut[2];
@@ -1142,7 +1161,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
                   r3 = l.sponge.rot[3];
       const double c0 = sponge_u_[0], c1 = sponge_u_[1], c2 = sponge_u_[2];
       Kokkos::parallel_for(
-          "lattiflow::refined_rotation_target", Policy(0, Shape::cells * l.nblocks),
+          "lattiflow::refined_rotation_target", Policy(0, index_t(Shape::cells) * nb),
           KOKKOS_LAMBDA(const index_t idx) {
             const int b = idx / Shape::cells, p = idx - b * Shape::cells;
             const double s = double(sig(p, b));
@@ -1560,6 +1579,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     double expansion = 0.0, reference = 0.0;
     // Source term (set_scalar_source) and sponge target (set_sponge), level-0 values.
     double rate = 0.0, g[3] = {0.0, 0.0, 0.0};
+    ScalarFn field;       // its part per cell as given, for the cells of new blocks (refined_rebuild.hpp)
     bool relax = false;   // relaxed by the sponge
     double target = 0.0;  // towards this value (or the level's profile tf)
     bool fv = false;      // a finite-volume scheme (refined_weno.hpp)
@@ -1620,8 +1640,8 @@ class RefinedKokkosSolver final : public RefinedSolver {
   // sources, with the stress of a free-slip face and the rotation per plane.
   using SrcPlanesT = BlockSources<Real, CView, true>;
   bool planes_on() const { return any_stress() || rotation_on(); }
-  SrcPlanesT plane_sources(int L) const {
-    const SrcT s = sources(L);
+  SrcPlanesT plane_sources(int L, bool output = false) const {
+    const SrcT s = sources(L, output);
     SrcPlanesT t;
     t.sponge = s.sponge;
     t.scalar = s.scalar;
@@ -2561,18 +2581,9 @@ class RefinedKokkosSolver final : public RefinedSolver {
       throw std::logic_error("lattiflow::run: a rotation that differs from plane to plane "
                              "(set_rotation_profile, a Stokes drift) cannot be combined with "
                              "immersed (IBM) bodies, porous zones or two fluids");
-    if (follow_.rule.every > 0 && rotation_on())
-      throw std::logic_error("lattiflow::run: a rotation that differs from plane to plane "
-                             "(set_rotation_profile, a Stokes drift) cannot be combined with "
-                             "adaptive refinement (set_adaptive_refinement) yet: use fixed boxes "
-                             "(refine=[...])");
     if (two_.on && any_stress())
       throw std::logic_error("lattiflow::run: a stress on a free-slip boundary is not available "
                              "with two fluids (add_phase_field), where every boundary is a wall");
-    if (follow_.rule.every > 0 && any_stress())
-      throw std::logic_error("lattiflow::run: a stress on a free-slip boundary cannot be combined "
-                             "with adaptive refinement (set_adaptive_refinement) yet: use fixed "
-                             "boxes (refine=[...])");
     for (const Level& l : levels_) updates_ += std::ldexp(double(l.fluid), int(&l - &levels_[0])) * steps;
     if (two_.on) return advance_two_fluids(steps);
     if (steps > 0 && any_fv()) start_fv();
@@ -3503,6 +3514,11 @@ class RefinedKokkosSolver final : public RefinedSolver {
   // Uniform target velocity of the sponge (set_sponge), now and with the
   // stored populations (see Level::sponge_state).
   double sponge_u_[3] = {0.0, 0.0, 0.0}, sponge_u_state_[3] = {0.0, 0.0, 0.0};
+  // The force per cell and the sponge layer (or the Brinkman field, as its rate) as they were given,
+  // for the cells of new blocks (refined_rebuild.hpp); empty functions: none.
+  VectorFn force_fn_;
+  RefinedSponge sponge_fn_;
+  VectorFn rotation_fn_;  // set_rotation_profile()
   double sponge_w_[6] = {1.0, 1.0, 1.0, 0.0, 0.0, 0.0}, sponge_w_state_[6] = {1.0, 1.0, 1.0, 0.0, 0.0, 0.0};
   bool brinkman_ = false;  // Level::sponge holds a Brinkman field (set_brinkman)
   RefinedIbm<S, Exec, Real, B> ibm_;  // immersed bodies (refined_ibm.hpp)
@@ -3524,6 +3540,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     Store<Exec> tables[2], records, work;
     int turn = 0;
     std::vector<std::array<FView, 2>> room;
+    std::vector<std::array<FView, 2>> scalars;  // the same for lattice scalar s of level L, at L * kMaxScalars + s
     PhaseRoom phase;  // two fluids
   };
   Kept kept_;

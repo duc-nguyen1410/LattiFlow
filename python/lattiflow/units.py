@@ -510,6 +510,7 @@ class Simulation:
                              f"got {refine!r}")
         self._refined = refine is not None
         self.levels = 1
+        self._shape_level = 0  # the largest max_level of add_geometry
         if self._refined:
             self._build_refined([] if adaptive else refine, solver_options)
         else:
@@ -782,8 +783,12 @@ class Simulation:
         next time, and by one coarse cell. Mass and momentum are the same before
         and after a change of the blocks.
 
-        The boxes of ``refine`` stay refined. The blocks at a body stay on
-        ``max_level``. Those beside a face "pressure_extrapolated", "outflow"
+        The boxes of ``refine`` stay refined. The blocks around a shape of
+        :meth:`add_geometry` are on ``max_level`` from the first step on, with
+        nothing else to give, or on the level given for that shape:
+        ``sim.add_geometry(shape, max_level=3)``. Around a body that moves they
+        go with it and become coarse again behind it. Those beside a face
+        "pressure_extrapolated", "outflow"
         or "zero_gradient" keep the level that they have at the start, the
         coarsest one or that of a box of ``refine``: a change of the level at
         such an outlet would send sound through the whole flow.
@@ -792,10 +797,21 @@ class Simulation:
         :meth:`level_map` show the grid of the moment.
 
         It works in 2D and 3D, with walls, inlets, outlets, free-slip and
-        periodic sides, bodies at rest ("staircase", "interpolated"), every
-        collision model and LES. Everything else stops at the start of the run
-        with an error that names it: scalars and gravity, body forces, moving
-        bodies, porous zones, sponge layers, time averages.
+        periodic sides, bodies at rest ("staircase", "interpolated") and moving
+        bodies ("ibm": a velocity, a function of time, on springs), every
+        collision model and LES, with a body force (:meth:`set_body_force`,
+        also a function of time; :meth:`set_body_force_field`, one per cell),
+        sponge layers, a drag and a rotation (:meth:`set_sponge`,
+        :meth:`set_drag`, :meth:`set_rotation`), with scalars of every scheme
+        (:meth:`add_scalar`: gravity, sources, bounds, eddy diffusivity,
+        every boundary rule of a scalar) and with porous zones. Time averages
+        stop the run at its start with an error. A porous shape
+        (``add_geometry(shape, porosity=...)``) is treated like a body at rest:
+        its blocks are on its level from the start and stay there. A moving
+        body must stay away from
+        blocks of another level that do not change (beside the outlets named
+        above, at a shape with another ``max_level``): the run stops there
+        and names the place.
 
         **Two fluids** (:meth:`add_phase_field`, before or after this call), in
         2D: the finest level, ``max_level``, lies around the interface and
@@ -835,7 +851,7 @@ class Simulation:
             raise ValueError(_FLUID_FOLLOW)
         self._following = vorticity, max_level, every
         self._set_follow()
-        self.levels = max(self._box_levels, 1 + int(max_level))
+        self.levels = max(self._box_levels, 1 + int(max_level), 1 + self._shape_level)
         self._check_finest_tau(4)  # the user's line: two calls above this one
         if self._fluids is not None:  # its defaults count cells of the finest level
             self.add_phase_field(**self._fluids_given)
@@ -1855,7 +1871,7 @@ class Simulation:
     def add_geometry(self, shape, scale: float = 1.0, offset=0.0, method: str = "auto",
                      velocity=None, angular_velocity=None, spring=None,
                      porosity: float | None = None, permeability: float | None = None,
-                     forchheimer: float | None = None) -> int:
+                     forchheimer: float | None = None, max_level: int | None = None) -> int:
         """Add a solid body and return its id (for :meth:`force`). It rests,
         moves as prescribed (``velocity``, ``angular_velocity``) or hangs on a
         spring and moves under the force of the fluid (``spring``). With
@@ -1874,7 +1890,10 @@ class Simulation:
         which may cross a level edge along the cell faces. On a refined grid
         add the bodies before the first run. The level around a moving body
         must cover its whole path (the run stops otherwise and names the
-        place in level-0 cells of ``solver``).
+        place in level-0 cells of ``solver``). With adaptive refinement
+        (``refine="adaptive"``, :meth:`set_adaptive_refinement`) there is
+        nothing to give: the blocks around every shape are on its level from
+        the first step on, and those around a moving body go with it.
 
         Parameters
         ----------
@@ -1936,9 +1955,29 @@ class Simulation:
         forchheimer : float, optional
             Coefficient F of the drag that is quadratic in u (no unit), 0 for
             none. Default: ``1.75 / sqrt(150 eps**3)`` (Ergun, a bed of spheres).
+        max_level : int, optional
+            With adaptive refinement: the level of the blocks around this
+            shape, 0 (the grid of ``cells``) or more; each level halves the
+            cell size. The blocks around the shape are on exactly this level
+            all the time, whatever the shape is (a body at rest or moving, a
+            porous zone)::
+
+                sim = lf.Simulation(..., refine="adaptive")
+                wing = sim.add_geometry(shape, max_level=3)   # 8 times the cells across it
+                post = sim.add_geometry(other, max_level=1)
+
+            Default: the ``max_level`` of :meth:`set_adaptive_refinement`, or
+            the level of a finer box of ``refine`` that the shape lies in. A
+            box that is finer than a ``max_level`` given here is an error at
+            the start of the run, and so is ``max_level`` without adaptive
+            refinement.
         """
         if self._refined and self._fluids is not None:
             raise NotImplementedError(_FLUID_BODIES)
+        if max_level is not None and not self._refined:
+            raise ValueError("add_geometry: max_level is the level of the blocks around a shape with "
+                             'adaptive refinement: give refine="adaptive" to Simulation (or refine=[] '
+                             "and call set_adaptive_refinement())")
         dx = self.units.dx
         if self._drift is not None:
             raise NotImplementedError("bodies (add_geometry) cannot be used together with a "
@@ -1946,6 +1985,8 @@ class Simulation:
         off = _np.broadcast_to(_np.asarray(offset, dtype=_np.float64), (self.dim,))
         place = dict(scale=scale / dx, offset=list((off - self.lower) / dx + self.origin),
                      method=method)
+        if max_level is not None:
+            place["max_level"] = max_level
         if porosity is not None or permeability is not None or forchheimer is not None:
             if porosity is not None and permeability is None:
                 raise ValueError("add_geometry: a porous zone needs permeability (m^2) together with "
@@ -1955,6 +1996,7 @@ class Simulation:
                 porosity=porosity, forchheimer=forchheimer,
                 permeability=None if permeability is None else permeability / dx**2)
             self._zones = True
+            self._shape_levels(max_level)
             return id
         motion, timed = {}, callable(velocity) or callable(angular_velocity)
         if timed and spring is not None:
@@ -1967,11 +2009,20 @@ class Simulation:
             motion["spring"] = self._spring(spring)
         self._bodies = True
         id = self.solver.add_geometry(shape, **place, **motion)
+        self._shape_levels(max_level)
         if spring is not None:
             self._springs.append(id)
         if timed:
             self.set_body_motion(id, velocity, angular_velocity)
         return id
+
+    def _shape_levels(self, max_level):
+        """A shape with ``max_level`` was added: the levels that the fields are given on."""
+        if max_level is not None and max_level > self._shape_level:
+            self._shape_level = int(max_level)
+            if self.solver._follow:
+                self.levels = max(self.levels, 1 + self._shape_level)
+                self._check_finest_tau(4)  # the user's line: two calls above this one
 
     add_body = add_geometry  # the earlier name of the same call
 
@@ -2680,9 +2731,9 @@ class Simulation:
         With ``smagorinsky`` the eddy viscosity acts on u, the drift
         included; only ``viscosity`` acts on u_E alone. After
         ``sim.solver.set_tau()`` call it again.
-        On a refined grid (fixed boxes) every level takes the differences on
-        its own cell size and the faces on the smallest one; not with
-        adaptive refinement.
+        On a refined grid every level takes the differences on its own cell
+        size and the faces on the smallest one of the grid at the time of the
+        call.
         Not in 2D, with :meth:`set_drag`, bodies
         (:meth:`add_geometry`), porous zones, a phase field or the adjoint.
         Not stored in a checkpoint.

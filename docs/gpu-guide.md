@@ -223,6 +223,14 @@ kernel writes them with a stride (§5.1, §12).
 
 ### 2.3 Two buffers, pull streaming, one fused kernel
 
+```{image} pictures/gpu_buffers.png
+:alt: A cell reads one population from each neighbour in the buffer f_, the kernel stream_collide does the five parts of the step, and the cell writes its nine populations into the buffer f_next_; then the buffers swap. Below, the order of the bytes: one array per population on a GPU, the populations of a cell side by side on a CPU
+:width: 100%
+:target: _images/gpu_buffers.png
+```
+
+*One step of one cell on a D2Q9 grid, and the order of the bytes of §2.2. Click the picture to enlarge it.*
+
 LattiFlow keeps **two full copies** of the populations, `f_` and `f_next_`
 (the "A–B" or two-lattice scheme). One step reads `f_` (post-collision
 populations at time t) and writes `f_next_` (time t + 1); then

@@ -1,5 +1,5 @@
 # Reference for langmuir_turbulence.py: the Oceananigans example "Langmuir turbulence"
-# (https://clima.github.io/OceananigansDocumentation/stable/literated/langmuir_turbulence/),
+# (https://clima.github.io/OceananigansDocumentation/stable/literated/langmuir_turbulence),
 # with the profiles averaged over the last 30 minutes and written as CSV.
 #
 #   julia langmuir_turbulence_oceananigans.jl [waves|nowaves] [output.csv]

@@ -1021,6 +1021,411 @@ def derivative_stencils():
         "Cells that are not fluid get 0.", GREY, 10.5)
 
 
+@picture(7.45)
+def user_guide_map():
+    """A script from top to bottom, and the page of the user guide for each part of it (user guide)."""
+    band(0.15, 7.30, "A script from top to bottom, and the page of the user guide for each part")
+    xc, wc, xp = 0.45, 5.55, 6.45
+    say(xc, 6.65, "in your script", GREY, 11.5, weight="bold")
+    say(xp, 6.65, "the page for it", GREY, 11.5, weight="bold")
+    parts = (
+        (BLUE, ("sim = lf.Simulation(x=(-5, 15), y=(-2.5, 2.5), ref_length=1.0,",
+                "                    cells=20, ref_velocity=1.0, viscosity=0.01,"),
+         "Physical units", "your units, the grid and the time step", ""),
+        (PINK, ("                    refine=[((-1.5, -1.5), (12.0, 1.5), 1)])",),
+         "Grid refinement", "finer cells where they are needed", ""),
+        (GREEN, ('sim.add_scalar(kappa, buoyancy=(0, 1), name="T")', "sim.set_body_force((ax, ay))"),
+         "Equations and their terms", "one call for each term",
+         "Scalars and buoyancy · Porous media · Two-phase flow"),
+        (AMBER, ('sim.set_boundary("x-", "velocity", velocity=(1.0, 0.0))',
+                 'sim.set_boundary("x+", "pressure_extrapolated", pressure=0.0)'),
+         "Boundary catalogue", "walls, inlets, outlets, fluxes of a scalar", "Open outlets and moving walls"),
+        (RED, ("sim.add_geometry(lf.circle(centre=(0.0, 0.0), radius=0.5))",),
+         "Bodies", "shapes, STL files, moving and spring-mounted bodies", "Shapes on the grid"),
+        (SLATE, ("print(lf.check(sim))",),
+         "Preflight checks", "is the setup inside the limits of the method?", ""),
+        (SLATE, ("run = runner.Runner(sim, stop_time=100.0)",
+                 'run.add_output(runner.H5Series("out/flow", ["velocity"]),',
+                 "               runner.EveryTime(1.0))", "run.run()"),
+         "Running a simulation", "schedules, output files, checkpoints", "ParaView output · Checkpoint and restart"),
+        (SLATE, ("u = sim.velocity()",),
+         "Post-processing", "derivatives, vortex criteria, statistics", "Plotting"))
+    y = 6.40
+    for colour, code, page, what, more in parts:
+        h = max(0.235 * len(code) + 0.17, 0.50 if more else 0.0)
+        ax.add_patch(FancyBboxPatch((xc, y - h), wc, h, fc="white", ec=colour, lw=1.5, zorder=5,
+                                    boxstyle="round,pad=0,rounding_size=0.07"))
+        ym = y - h / 2
+        for k, line in enumerate(code):
+            say(xc + 0.14, ym + 0.235 * ((len(code) - 1) / 2 - k), line, colour, 10, zorder=6, **MONO)
+        arrow((xc + wc + 0.08, ym), (xp - 0.10, ym), colour, lw=1.6)
+        y1 = ym + (0.13 if more else 0.0)
+        t = say(xp, y1, page, fs=11.5, weight="bold")
+        say(xp + size(t)[0] + 0.12, y1, what, GREY, 10.5)
+        if more:
+            t = say(xp, ym - 0.13, "also:", GREY, 10.5)
+            say(xp + size(t)[0] + 0.08, ym - 0.13, more, fs=10.5)
+        y -= h + 0.12
+    say(xc, 0.44, "The guides derive each method step by step, from LBM fundamentals to GPUs and CPUs.", GREY, 10.5)
+
+
+@picture(5.80)
+def phase_interface():
+    """The interface between two fluids as the phase field holds it: a layer W cells wide (two-phase guide)."""
+    band(0.15, 5.65, "Two fluids on the grid: the interface is a layer a few cells wide, and φ says where you are in it")
+    n, d, R, Wd = 30, 0.132, 8.0, 4.0                  # cells, inches per cell, drop radius and width W in cells
+    x0, y0 = 0.50, 0.92
+    i, j = np.indices((n, n)) + 0.5
+    r = np.hypot(i - n / 2, j - n / 2)
+    phi = 0.5 - 0.5 * np.tanh(2 * (r - R) / Wd)
+    shade = matplotlib.colors.LinearSegmentedColormap.from_list("phase", [tint(BLUE, 0.07), BLUE])
+    ax.imshow(phi.T, extent=(x0, x0 + n * d, y0, y0 + n * d), origin="lower", aspect="auto", cmap=shade,
+              vmin=0, vmax=1, zorder=3)
+    for k in range(n + 1):
+        ax.plot([x0 + k * d, x0 + k * d], [y0, y0 + n * d], color="white", lw=0.5, zorder=4)
+        ax.plot([x0, x0 + n * d], [y0 + k * d, y0 + k * d], color="white", lw=0.5, zorder=4)
+    xm, ym = x0 + n * d / 2, y0 + n * d / 2
+    say(xm, ym + 0.60, "heavy fluid", "white", 11.5, ha="center", weight="bold", zorder=6)
+    say(xm, ym + 0.34, r"$\phi = 1$", "white", 14, ha="center", zorder=6)
+    say(x0 + 0.12, y0 + n * d - 0.20, "light fluid", fs=11.5, weight="bold", zorder=6)
+    say(x0 + 0.12, y0 + n * d - 0.46, r"$\phi = 0$", fs=14, zorder=6)
+    xa, xb = xm - (R + 6) * d, xm - (R - 6) * d        # the cut: 6 cells on each side of the interface
+    yc = ym - 0.5 * d
+    ax.plot([xa, xb], [yc, yc], color=RED, lw=2.0, zorder=6, solid_capstyle="butt")
+    for x in (xa, xb):
+        ax.plot([x, x], [yc - 0.08, yc + 0.08], color=RED, lw=2.0, zorder=6)
+    say(xa, yc + 0.22, "cut", RED, 10.5, zorder=6)
+    say(x0, 0.62, "a heavy drop, 16 cells across, with W = 4", GREY, 10.5)
+
+    px, py, pw, ph = 5.75, 2.55, 5.45, 2.30             # the profile along the cut
+    X = lambda x: px + (x + 6) / 12 * pw
+    Y = lambda f: py + f * ph
+    ax.plot([px, px + pw], [py, py], color=INK, lw=1.0, zorder=4)
+    ax.plot([px, px], [py, py + ph], color=INK, lw=1.0, zorder=4)
+    for x in range(-6, 7, 2):
+        ax.plot([X(x), X(x)], [py - 0.06, py], color=INK, lw=1.0)
+        say(X(x), py - 0.21, str(x).replace("-", "−"), GREY, 10, ha="center")
+    say(px + pw / 2, py - 0.47, "distance along the cut from the middle of the interface, in cells", GREY, 10.5,
+        ha="center")
+    for f in (0, 0.5, 1):
+        ax.plot([px - 0.06, px], [Y(f), Y(f)], color=INK, lw=1.0)
+        say(px - 0.14, Y(f), f"{f:g}", GREY, 10, ha="right")
+    say(px - 0.14, Y(1) + 0.30, r"$\phi$", fs=15, ha="right")
+    for f in (0.12, 0.88):
+        ax.plot([px, px + pw], [Y(f), Y(f)], color=GREY, lw=0.9, ls=(0, (4, 3)), zorder=3)
+    say(px + pw - 0.05, Y(0.12) + 0.14, "0.12", GREY, 10, ha="right")
+    say(px + 0.08, Y(0.88) + 0.14, "0.88", GREY, 10)
+    for x in (-Wd / 2, Wd / 2):
+        ax.plot([X(x), X(x)], [py, py + ph], color=GREY, lw=0.9, ls=(0, (4, 3)), zorder=3)
+    x = np.linspace(-6, 6, 241)
+    ax.plot(X(x), Y(0.5 + 0.5 * np.tanh(2 * x / Wd)), color=BLUE, lw=2.4, zorder=5)
+    xk = np.arange(-5.5, 6.0, 1.0)
+    ax.plot(X(xk), Y(0.5 + 0.5 * np.tanh(2 * xk / Wd)), "o", color=BLUE, mec="white", mew=1.0, ms=7, zorder=6)
+    length(X(-Wd / 2), X(Wd / 2), py + ph + 0.16, "W = 4 cells", INK)
+    say(X(-5.8), Y(0.30), "light fluid", GREY, 10.5)
+    say(X(5.8), Y(0.70), "heavy fluid", GREY, 10.5, ha="right")
+    say(X(5.95), Y(0.36), r"$\phi = \frac{1}{2} + \frac{1}{2}\,\tanh\,(2x\,/\,W)$", fs=12.5, ha="right")
+    xt = px - 0.35
+    t = say(xt, 1.55, "Density and dynamic viscosity follow φ:", fs=11)
+    say(xt + size(t)[0] + 0.14, 1.55,
+        r"$\rho = \rho_L + \phi\,(\rho_H - \rho_L)$,   $\mu = \mu_L + \phi\,(\mu_H - \mu_L)$", fs=13)
+    t = say(xt, 1.19, "Surface tension acts only inside the layer, where φ changes:", fs=11)
+    say(xt + size(t)[0] + 0.14, 1.19, r"$\mathbf{F}_s = \mu_\phi \nabla\phi$", fs=13)
+    t = say(xt, 0.62, "width, mobility", SLATE, 10.5, **MONO)
+    say(xt + size(t)[0] + 0.12, 0.62, "are numerical choices; the other inputs are physics.", GREY, 10.5)
+
+
+@picture(6.30)
+def gpu_buffers():
+    """One time step in memory: read one buffer, write the other, swap; the order of the bytes (GPU guide)."""
+    band(0.15, 6.15, "One time step in memory: read one buffer, write the other, swap")
+    d, y0, xl, xr = 0.50, 2.80, 0.60, 8.90              # one cell; lower edge and left edges of the two patches
+    near = [(a, b) for a in (-1, 0, 1) for b in (-1, 0, 1) if (a, b) != (0, 0)]
+    yc = y0 + 2.5 * d
+    for x0, colour, name, when in ((xl, BLUE, "f_", "the populations at time t"),
+                                   (xr, AMBER, "f_next_", "at time t + 1")):
+        xc = x0 + 2.5 * d
+        ax.add_patch(Rectangle((x0, y0), 5 * d, 5 * d, fc="white", ec="none", zorder=2))
+        for a, b in (near if colour == BLUE else [(0, 0)]):
+            ax.add_patch(Rectangle((xc + (a - 0.5) * d, yc + (b - 0.5) * d), d, d, fc=tint(colour, 0.22), ec="none",
+                                   zorder=2.5))
+        for k in range(6):
+            ax.plot([x0 + k * d] * 2, [y0, y0 + 5 * d], color=tint(GREY, 0.5), lw=0.7, zorder=3)
+            ax.plot([x0, x0 + 5 * d], [y0 + k * d] * 2, color=tint(GREY, 0.5), lw=0.7, zorder=3)
+        ax.add_patch(Rectangle((xc - d / 2, yc - d / 2), d, d, fc="none", ec=INK, lw=1.8, zorder=6))
+        for a, b in near:
+            if colour == BLUE:                           # pull: what moves towards the cell
+                arrow((xc + a * d, yc + b * d), (xc + 0.40 * a * d, yc + 0.40 * b * d), colour, lw=1.6)
+            else:                                        # the cell's own populations after the collision
+                arrow((xc, yc), (xc + 0.42 * a * d, yc + 0.42 * b * d), colour, lw=1.4, mutation_scale=7)
+        ax.plot(xc, yc, "o", color=colour, ms=5, zorder=8)
+        t = say(x0, y0 + 5 * d + 0.26, name, colour, 12, **MONO)
+        say(x0 + size(t)[0] + 0.12, y0 + 5 * d + 0.26, when, GREY, 10.5)
+    say(xl + 2.5 * d, y0 - 0.26, "read: one population from each neighbour", fs=10.5, ha="center")
+    say(xr + 2.5 * d, y0 - 0.26, "write: the 9 populations of the cell", fs=10.5, ha="center")
+
+    bx, bw = 3.85, 4.30                                  # the kernel
+    ax.add_patch(FancyBboxPatch((bx, y0), bw, 5 * d, fc="white", ec=SLATE, lw=1.5, zorder=5,
+                                boxstyle="round,pad=0,rounding_size=0.08"))
+    t = say(bx + 0.22, y0 + 2.22, "stream_collide", SLATE, 12, zorder=6, **MONO)
+    say(bx + 0.22 + size(t)[0] + 0.12, y0 + 2.22, "one kernel for the whole step", GREY, 10.5, zorder=6)
+    for k, text in enumerate(("streaming: pull from the neighbours", "boundary links: walls, open boundaries",
+                              "moments: density and velocity", "collision, with the force",
+                              "the scalars of the cell")):
+        say(bx + 0.30, y0 + 1.84 - 0.32 * k, str(k + 1), SLATE, 11, weight="bold", zorder=6)
+        say(bx + 0.56, y0 + 1.84 - 0.32 * k, text, fs=11, zorder=6)
+    say(bx + 0.22, y0 + 0.24, "each population is read once and written once", GREY, 10, zorder=6)
+    arrow((xl + 5 * d + 0.07, yc), (bx - 0.05, yc), BLUE, lw=2.0)
+    arrow((bx + bw + 0.05, yc), (xr - 0.07, yc), AMBER, lw=2.0)
+
+    ys = 2.04                                            # the swap
+    arrow((xl + 2.5 * d, ys), (xr + 2.5 * d, ys), GREY, lw=1.2, style="<|-|>")
+    a = say(0, ys, "swap_buffers()", SLATE, 10.5, zorder=9, **MONO)
+    b = say(0, ys, "the buffer just written is read in the next step; no data moves", fs=10.5, zorder=9)
+    wa, wb = size(a)[0], size(b)[0]
+    x = W / 2 - (wa + 0.12 + wb) / 2
+    a.set_x(x)
+    b.set_x(x + wa + 0.12)
+    ax.add_patch(Rectangle((x - 0.12, ys - 0.14), wa + wb + 0.36, 0.28, fc=PANEL, ec="none", zorder=8))
+
+    say(xl, 1.60, "The order of the bytes in a buffer", fs=11.5, weight="bold")
+    say(W - xl, 1.60, "memory: 2 buffers × Q populations × 8 or 4 bytes for each cell", GREY, 10.5, ha="right")
+    e, shade = 0.19, lambda i: tint(BLUE, 0.30 + 0.70 * i / 8)       # one square; light f_0 to dark f_8
+    rows = ((1.14, "GPU", "LayoutLeft", [([shade(i)] * 7, f"$f_{i}$ of every cell") for i in (0, 1, 8)],
+             "one array per population, the cells in a row"),
+            (0.58, "CPU", "LayoutRight", [([shade(i) for i in range(9)], text)
+                                          for text in ("cell 0: $f_0$ to $f_8$", "cell 1", "last cell")],
+             "the populations of a cell side by side"))
+    for y, name, layout, groups, note in rows:
+        say(xl, y + 0.03, name, fs=11, weight="bold")
+        say(xl, y - 0.20, layout, GREY, 9)
+        x = xl + 0.95
+        for k, (colours, label) in enumerate(groups):
+            if k == 2:
+                say(x, y, "…", GREY, 12)
+                x += 0.38
+            for i, c in enumerate(colours):
+                ax.add_patch(Rectangle((x + i * e, y - 0.085), e - 0.02, 0.17, fc=c, ec="none", zorder=4))
+            say(x + len(colours) * e / 2, y - 0.22, label, GREY, 9.5, ha="center")
+            x += len(colours) * e + 0.20
+        say(7.75, y, note, fs=10.5)
+
+
+@picture(6.50)
+def force_path():
+    """The force on a cell: what adds up, and where it enters the time step (algorithms/forcing.md, LBM guide)."""
+    band(0.15, 6.35, "The force on a cell: what adds up, and where it enters the time step")
+
+    def card(x0, x1, y0, y1, colour, title, code=""):
+        ax.add_patch(FancyBboxPatch((x0, y0), x1 - x0, y1 - y0, fc="white", ec=colour, lw=1.5, zorder=5,
+                                    boxstyle="round,pad=0,rounding_size=0.08"))
+        say(x0 + 0.14, y1 - 0.22, title, fs=10.5, weight="bold", zorder=6)
+        say(x1 - 0.14, y1 - 0.22, code, colour, 9.5, ha="right", zorder=6, **MONO)
+
+    card(0.45, 11.53, 3.92, 4.67, INK, "")                # the sum
+    say(0.60, 4.42, r"$\mathbf{F}_b(\mathbf{x})\ =$", fs=14, zorder=6)
+    t = say(0.60, 4.12, "Forcing::at()", SLATE, 9.5, zorder=6, **MONO)
+    say(0.60 + size(t)[0] + 0.10, 4.12, "adds them up for one cell", GREY, 9.5, zorder=6)
+    parts = ((SLATE, "a uniform body force", "set_body_force", r"$\mathbf{f}$"),
+             (GREEN, "buoyancy of each scalar", "add_scalar(…, buoyancy=)", r"$+\ \sum_s \mathbf{b}_s\,C_s(\mathbf{x})$"),
+             (BLUE, "a force for each cell", "set_body_force_field", r"$+\ \mathbf{f}_{\mathrm{field}}(\mathbf{x})$"),
+             (RED, "immersed bodies", 'add_geometry(…, method="ibm")', r"$+\ \mathbf{f}_{\mathrm{IBM}}(\mathbf{x})$"))
+    for k, (colour, title, code, term) in enumerate(parts):
+        x0 = 0.45 + 2.82 * k
+        card(x0, x0 + 2.62, 4.99, 5.74, colour, title)
+        say(x0 + 0.14, 5.17, code, colour, 9.5, zorder=6, **MONO)
+        arrow((x0 + 1.31, 4.99), (x0 + 1.31, 4.67), colour, lw=1.6)
+        say(x0 + 1.31, 4.42, term, fs=14, ha="center", zorder=6)
+
+    kinds = ((0.45, 2.95, SLATE, "a plain fluid cell", "", r"$\mathbf{F} = \mathbf{F}_b$", ""),
+             (3.15, 6.95, AMBER, "in a sponge layer", "sponge_force",
+              r"$\mathbf{F} = \mathbf{F}_b - \sigma\rho\,(\mathbf{u} - \mathbf{u}_t)$",
+              "F depends on u, and u on half of F: solved together"),
+             (7.15, 11.53, PINK, "in a porous zone", "porous_flow",
+              r"$\mathbf{F} = \varepsilon\,\mathbf{F}_b - \rho\,\varepsilon\,(\nu/K + F_\varepsilon\,|\mathbf{u}|/\sqrt{K}\,)\,\mathbf{u}$",
+              "the velocity is the root of a quadratic"))
+    for x0, x1, colour, title, code, formula, note in kinds:
+        xm = (x0 + x1) / 2
+        card(x0, x1, 2.50, 3.60, colour, title, code)
+        say(xm, 3.02 if note else 2.95, formula, fs=13, ha="center", zorder=6)
+        say(xm, 2.68, note, GREY, 9.5, ha="center", zorder=6)
+        arrow((xm, 3.92), (xm, 3.60), colour, lw=1.6)
+        ax.plot([xm, xm], [2.50, 2.20], color=colour, lw=1.6, zorder=4)
+    ax.plot([1.70, 9.34], [2.20, 2.20], color=INK, lw=1.6, zorder=4, solid_capstyle="round")
+    say(7.00, 2.20, r"the force $\mathbf{F}$ of the cell", fs=10.5, ha="center", zorder=6,
+        bbox=dict(fc=PANEL, ec="none", pad=3))
+
+    steps = ((0.45, 5.85, "step 3 of the time step: moments", "velocity()",
+              r"$\mathbf{j} = \sum_i \mathbf{c}_i f_i$,      $\mathbf{u} = (\,\mathbf{j} + \mathbf{F}/2\,)\,/\,\rho$",
+              "half of the force is in the velocity"),
+             (6.13, 11.53, "step 4: collision", "guo_force()",
+              r"$f_i^{*} = f_i - \omega\,(f_i - f_i^{\mathrm{eq}}) + (1 - \omega/2)\,F_i$",
+              r"$F_i = w_i\,[\,3\,\mathbf{c}_i\!\cdot\!\mathbf{F} + 9\,(\mathbf{c}_i\!\cdot\!\mathbf{u})"
+              r"(\mathbf{c}_i\!\cdot\!\mathbf{F}) - 3\,\mathbf{u}\!\cdot\!\mathbf{F}\,]$"))
+    for x0, x1, title, code, formula, more in steps:
+        xm = (x0 + x1) / 2
+        card(x0, x1, 0.85, 1.95, BLUE, title, code)
+        say(xm, 1.40, formula, fs=13, ha="center", zorder=6)
+        if more.startswith("$"):
+            say(xm, 1.05, more, fs=11.5, ha="center", zorder=6)
+        else:
+            say(xm, 1.05, more, GREY, 9.5, ha="center", zorder=6)
+        arrow((xm, 2.20), (xm, 1.95), INK, lw=1.6)
+    say(0.45, 0.50, "Half of the force is in the velocity, the rest enters with the collision: each step adds exactly "
+        "F to the momentum of the cell.", GREY, 10.5)
+
+
+@picture(5.70)
+def scalar_coupling():
+    """A scalar has its own small set of populations, carried by the flow and pushing back through buoyancy
+    (algorithms/scalar.md, scalar guide, user guide)."""
+    band(0.15, 5.55, "A scalar on the grid: its own small set of populations, carried by the flow")
+    e, yc = 1.60, 3.42                                   # edge of the two cells, the height of their centres
+    sets = ((2.20, BLUE, "the flow", r"9 populations $f_i$  (D2Q9)",
+             [(a, b) for a in (-1, 0, 1) for b in (-1, 0, 1) if (a, b) != (0, 0)]),
+            (9.80, GREEN, "a scalar", r"5 populations $h_i$  (D2Q5)", [(1, 0), (-1, 0), (0, 1), (0, -1)]))
+    for xc, colour, name, what, links in sets:
+        ax.add_patch(Rectangle((xc - e / 2, yc - e / 2), e, e, fc=tint(colour, 0.10), ec=colour, lw=1.5, zorder=3))
+        for a, b in links:
+            arrow((xc, yc), (xc + 0.60 * a, yc + 0.60 * b), colour, lw=1.8)
+        ax.plot(xc, yc, "o", color=colour, ms=6, zorder=8)
+        say(xc, yc + e / 2 + 0.52, name, fs=12, ha="center", weight="bold")
+        say(xc, yc + e / 2 + 0.24, what, GREY, 10.5, ha="center")
+    say(2.20, yc - e / 2 - 0.30, r"$\rho = \sum_i f_i$,    $\rho\mathbf{u} = \sum_i \mathbf{c}_i f_i + \mathbf{F}/2$",
+        fs=12.5, ha="center")
+    say(9.80, yc - e / 2 - 0.30, r"$C = \sum_i h_i$", fs=12.5, ha="center")
+
+    arrow((3.30, yc + 0.45), (8.70, yc + 0.45), BLUE, lw=2.0)        # the flow carries the scalar
+    say(6.0, yc + 0.98, "the mass flux of the flow carries the scalar", fs=11, ha="center")
+    say(6.0, yc + 0.68, r"$h_i^{\mathrm{eq}} = w_i\,C\,(1 + \mathbf{c}_i\!\cdot\!\rho\mathbf{u}\,/\,c_s^2)$", fs=13,
+        ha="center")
+    arrow((8.70, yc - 0.45), (3.30, yc - 0.45), GREEN, lw=2.0)       # the scalar pushes the flow
+    say(6.0, yc - 0.70, r"$\mathbf{F} = -\,\mathbf{g}\,\beta\,(C - C_0)$", fs=13, ha="center")
+    say(6.0, yc - 1.00, "buoyancy pushes the flow, with C of the step before", fs=11, ha="center")
+
+    ax.plot([0.45, W - 0.45], [1.86, 1.86], color=tint(GREY, 0.4), lw=0.8, zorder=3)
+    facts = ((0.45, "diffusion", r"$D = c_s^2\,(\tau_s - \frac{1}{2})$", "one relaxation time for each scalar"),
+             (4.45, "in 3D", "7 populations (D3Q7)", r"$c_s^2$ = 1/4 there, 1/3 in 2D"),
+             (8.05, "several scalars", "up to four, each with its own set", "temperature, salinity, dye"))
+    for x, name, fact, more in facts:
+        say(x, 1.56, name, fs=11, weight="bold")
+        say(x, 1.24, fact, fs=12.5 if fact.startswith("$") else 11)
+        say(x, 0.94, more, GREY, 10)
+    t = say(0.45, 0.48, 'sim.add_scalar(kappa, buoyancy=(0, 1), name="T")', GREEN, 10.5, **MONO)
+    say(0.45 + size(t)[0] + 0.14, 0.48, "adds one scalar with its buoyancy term", GREY, 10.5)
+
+
+@picture(7.72)
+def code_layers():
+    """The layers of the code from a script down to Kokkos, with the main files of each (code guide)."""
+    band(0.15, 7.57, "The layers of the code, from your script down to the GPU or the CPU")
+    x0, x1, xc = 0.45, W - 0.45, 3.05                    # the layers; the left end of the cards
+
+    def layer(y, h, colour, name, path, cards=(), note="", more=""):
+        """One layer with its lower edge at y: name and path at the left, a card for each file, a note after
+        them and a line below them."""
+        ax.add_patch(FancyBboxPatch((x0, y), x1 - x0, h, fc=tint(colour, 0.10), ec="none", zorder=2,
+                                    boxstyle="round,pad=0,rounding_size=0.08"))
+        ym = y + h / 2
+        say(x0 + 0.15, ym + (0.13 if path else 0), name, fs=11.5, weight="bold", zorder=6)
+        say(x0 + 0.15, ym - 0.14, path, colour, 9, zorder=6, **MONO)
+        x, yk = xc, ym + (0.15 if more else 0)
+        for file, what in cards:
+            a = say(x + 0.10, yk + 0.13, file, colour, 9.5, zorder=6, **MONO)
+            b = say(x + 0.10, yk - 0.13, what, GREY, 9.5, zorder=6)
+            w = max(size(a)[0], size(b)[0]) + 0.20
+            ax.add_patch(FancyBboxPatch((x, yk - 0.27), w, 0.54, fc="white", ec=colour, lw=1.2, zorder=5,
+                                        boxstyle="round,pad=0,rounding_size=0.06"))
+            x += w + 0.14
+        say(x + (0.06 if cards else 0), yk, note, fs=10, zorder=6)
+        say(xc, y + 0.17, more, GREY, 9.5, zorder=6)
+        if y > 1.0:                                      # it calls the layer below
+            arrow((x0 + 0.55, y), (x0 + 0.55, y - 0.22), INK, lw=1.5, mutation_scale=9)
+
+    layer(6.42, 0.50, GREY, "your script", "")
+    say(xc, 6.67, "import lattiflow as lf      sim = lf.Simulation(...)      sim.run(time=...)", SLATE, 10,
+        zorder=6, **MONO)
+    layer(5.20, 1.00, BLUE, "Python package", "python/lattiflow/",
+          (("units.py", "Simulation: your units"), ("solver.py", "Solver: a regular grid"),
+           ("refined.py", "RefinedSolver: a refined grid"), ("runner.py", "Runner: schedules, output")),
+          more="also preflight.py, post.py, viz.py, ecs.py, adjoint.py, optimize.py, shape.py, heat.py, geometry.py, "
+               "schemes.py")
+    layer(4.46, 0.52, SLATE, "bindings", "python/src/bindings.cpp",
+          note="nanobind: a thin layer without logic; it makes the compiled module lattiflow._core")
+    layer(3.54, 0.70, GREEN, "public C++ API", "include/lattiflow/",
+          (("lattiflow.hpp", "Solver, Config, Boundary"), ("refined.hpp", "RefinedSolver"),
+           ("geometry.hpp", "Mesh, Polygon, STL"), ("vtk.hpp", "VTK output")), note="no Kokkos here")
+    layer(2.62, 0.70, AMBER, "library, compiled once", "src/",
+          (("lattiflow.cpp", "make_solver()"), ("*_instance.cpp.in", "one unit per lattice and precision"),
+           ("*_advance.cpp.in", "kernels of the time step"), ("geometry.cpp, vtk.cpp", "STL, file writers")))
+    layer(1.70, 0.70, RED, "kernels", "include/lattiflow/detail/",
+          (("<step>.hpp", "one file per algorithm step"), ("time_step.hpp", "flow_cell(): one cell, one step"),
+           ("solver_impl.hpp", "the regular solver"), ("refined_impl.hpp", "the refined solver")))
+    layer(0.78, 0.70, INK, "Kokkos", "", (("Kokkos::Cuda", "a GPU"), ("Kokkos::OpenMP", "the cores of a CPU")),
+          note="the same kernel source runs on both")
+    say(x0, 0.46, "Only src/ and include/lattiflow/detail/ see Kokkos: a C++ program includes lattiflow.hpp, links the "
+        "library and needs no CUDA compiler.", GREY, 10.5)
+
+
+@picture(5.95)
+def ibm_on_level():
+    """An immersed body on a refined grid: one level, its markers and the margin it needs (refined IBM guide)."""
+    band(0.15, 5.80, "An immersed body on a refined grid lives on one level")
+    gx, gy, dc = 0.50, 0.78, 0.36                        # corner of the drawing, a cell of level 0
+    df, fx, fy = dc / 2, gx + dc, gy + dc                # a cell of level 1, corner of the fine region
+    for k in range(14):
+        ax.plot([gx + k * dc] * 2, [gy, gy + 12 * dc], color=tint(GREY, 0.5), lw=0.7, zorder=2)
+    for k in range(13):
+        ax.plot([gx, gx + 13 * dc], [gy + k * dc] * 2, color=tint(GREY, 0.5), lw=0.7, zorder=2)
+    ax.add_patch(Rectangle((fx, fy), 22 * df, 20 * df, fc="white", ec="none", zorder=2.2))
+    for k in range(23):
+        ax.plot([fx + k * df] * 2, [fy, fy + 20 * df], color=tint(BLUE, 0.35), lw=0.45, zorder=2.4)
+    for k in range(21):
+        ax.plot([fx, fx + 22 * df], [fy + k * df] * 2, color=tint(BLUE, 0.35), lw=0.45, zorder=2.4)
+    ax.add_patch(Rectangle((fx, fy), 22 * df, 20 * df, fc="none", ec=BLUE, lw=1.8, zorder=4))
+    say(gx + 0.05, gy + 0.18, "level 0", GREY, 9.5, zorder=5)
+    say(fx + 0.07, fy + 0.18, "level 1", BLUE, 9.5, zorder=5)
+
+    c, R = np.array([11.0, 10.0]), 4.7                   # the body, in cells of level 1
+    at = lambda q: (fx + q[0] * df, fy + q[1] * df)
+    ax.add_patch(Circle(at(c), R * df, fc=tint(SLATE, 0.22), ec=SLATE, lw=1.5, zorder=3))
+    lo, hi = np.floor(c - R) - 3, np.ceil(c + R) + 3     # the cells that must be on the body's level
+    ax.add_patch(Rectangle(at(lo), (hi[0] + 1 - lo[0]) * df, (hi[1] + 1 - lo[1]) * df, fc="none", ec=PINK, lw=1.6,
+                           ls=(0, (5, 3)), zorder=5))
+    angles = 2 * np.pi * np.arange(38) / 38              # markers 0.7 cells apart, 0.5 cells inside
+    marks = c + (R - 0.5) * np.stack([np.cos(angles), np.sin(angles)], axis=1)
+    one = marks[4]                                       # the marker whose cells are shown
+    i0 = np.ceil(one - 2.5)
+    ax.add_patch(Rectangle(at(i0), 4 * df, 4 * df, fc=tint(AMBER, 0.35), ec=AMBER, lw=1.4, zorder=3.5))
+    ax.plot(*zip(*[at(q) for q in marks]), "o", color=RED, ms=3.2, zorder=6)
+    ax.plot(*at(one), "o", color=RED, mec=INK, mew=0.9, ms=5, zorder=7)
+
+    def note(y, colour, head, lines, to):
+        """A white box at height y with a bold head and lines of text, and a line to a point of the drawing."""
+        h = 0.44 + 0.24 * len(lines)
+        ax.add_patch(FancyBboxPatch((5.75, y - h / 2), 5.80, h, fc="white", ec=colour, lw=1.5, zorder=8,
+                                    boxstyle="round,pad=0,rounding_size=0.08"))
+        say(5.90, y + h / 2 - 0.22, head, fs=10.5, weight="bold", zorder=9)
+        for k, line in enumerate(lines):
+            say(5.90, y + h / 2 - 0.47 - 0.24 * k, line, GREY, 10, zorder=9)
+        ax.plot([5.75, to[0]], [y, to[1]], color=colour, lw=1.4, zorder=7, solid_capstyle="round")
+        ax.plot(*to, "o", color=colour, ms=5, zorder=9)
+
+    note(4.80, BLUE, "one body, one level",
+         ("the level of the block that holds its centre; on level L the body is",
+          r"forced and moved $2^L$ times in one step of level 0"), (fx + 22 * df, fy + 17.5 * df))
+    note(3.70, AMBER, "one marker reaches 4 × 4 cells",
+         ("it reads the velocity there and spreads its force there",), at(i0 + np.array([4, 2.6])))
+    note(2.74, RED, "markers on the surface",
+         ("0.7 cells apart and 0.5 cells inside, in cells of the body's level",), at(marks[36]))
+    note(1.64, PINK, "the body plus 3 cells must be on that level",
+         ("checked when the body is placed and before every step: a moving",
+          "body needs fine blocks along its whole path"), (fx + (hi[0] + 1) * df, fy + 4.5 * df))
+    t = say(5.75, 0.80, "refine_near={body: 1}", SLATE, 10.5, **MONO)
+    say(5.75 + size(t)[0] + 0.12, 0.80, "refines the grid around a body.", GREY, 10.5)
+    say(5.75, 0.50, "Positions, forces and torques are in the units of level 0.", GREY, 10.5)
+
+
 def swirl(x, y, r, colour=RED):
     """A vortex."""
     t = np.linspace(1.2, 3.3 * np.pi, 90)
