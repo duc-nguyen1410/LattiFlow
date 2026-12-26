@@ -208,3 +208,36 @@ def test_three_times_round_a_periodic_axis(sign):
             assert abs(s.body_displacement(z)[0]) > 3.2 * 64
     assert abs(runs[1]).min() > 1e-5
     assert abs(runs[0] / runs[1] - 1).max() < 0.01  # 0.3 % measured
+
+
+@pytest.mark.parametrize("kind", ["velocity", "spring"])
+def test_simulation_in_si_units_equals_the_solver(kind):
+    # the same case on Simulation (metres, seconds, kilograms) and by hand on Solver
+    from lattiflow.units import Simulation
+    D, rho, nu, U, K = 0.01, 1000.0, 1.0e-5, 0.05, 2.0e-6
+    sim = Simulation(x=(-2 * D, 2 * D), y=(-2 * D, 2 * D), cells=8, length=D, velocity=U, viscosity=nu,
+                     density=rho, device="cpu")
+    dx, dt = sim.units.dx, sim.units.dt
+    m, k = 2.0 * rho * np.pi * D**2 / 4, 1.0
+    si = dict(velocity=(0.0, 0.1 * U), angular_velocity=3.0) if kind == "velocity" else dict(
+        spring=dict(mass=m, stiffness=k, dof="xy"))
+    by_hand = dict(velocity=(0.0, 0.005), angular_velocity=3.0 * dt) if kind == "velocity" else dict(
+        spring=dict(mass=m / (rho * dx**2), stiffness=k * dt**2 / (rho * dx**2), dof="xy"))
+    id = sim.add_geometry(lattiflow.circle((0.0, 0.0), D / 2), porosity=0.6, permeability=K, **si)
+    sim.set_velocity((U, 0.0))
+    solver = lattiflow.Solver((32, 32), tau=0.5 + 3 * nu * dt / dx**2, device="cpu")
+    body = solver.add_geometry(lattiflow.circle((16.0, 16.0), 4.0), porosity=0.6, permeability=K / dx**2,
+                               **by_hand)
+    solver.set_uniform(1.0, (0.05, 0.0))
+    sim.run(steps=40)
+    solver.run(40)
+    newton = rho * dx**3 / dt**2  # per metre of depth
+    f = solver.boundary_force(body)[0] * newton
+    assert abs(f[0]) > 0 and np.allclose(sim.force(id), f, rtol=0, atol=1e-9 * abs(f).max())
+    assert abs(sim.velocity() - solver.velocity() * dx / dt).max() < 1e-11 * U
+    assert np.allclose(sim.body_position(id), (solver.body_position(body) - 16.0) * dx, rtol=0, atol=1e-9 * D)
+    if kind == "spring":
+        a, b = sim.body_history(id), solver.body_history(body)
+        for key, factor in (("displacement", dx), ("velocity", dx / dt), ("force", newton)):
+            assert abs(b[key]).max() > 0
+            assert abs(a[key] - b[key] * factor).max() < 1e-9 * abs(b[key]).max() * factor
