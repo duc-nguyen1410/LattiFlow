@@ -264,6 +264,9 @@ class RefinedKokkosSolver final : public RefinedSolver {
     table_host_(id) = BcEntry<Real>{};
     Kokkos::deep_copy(table_, table_host_);
   }
+  void set_porous_coverage(CellId id, const PorousCoverage& cover) override {
+    ibm_.set_coverage(id, PorousCoverageGrid{cover.n, cover.spacing, cover.origin, cover.centre, cover.values});
+  }
 
   void build(const GeometryFn& geometry, const Refinement& refinement) override {
     if (!levels_.empty())

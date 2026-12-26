@@ -28,7 +28,8 @@ All notable changes to LattiFlow are listed here. The format follows
   pores. With a small permeability the shape on springs follows an IBM body of the mass of matrix plus
   fluid inside within 2.5 to 5 %. On a refined grid the shape lies on one level under the rules of an
   immersed body: the blocks of the level cover its path, or go with it with adaptive refinement
-  (`set_adaptive_refinement`, `max_level=`). Not yet: checkpoints, sponge layers, finite-volume scalars, two
+  (`set_adaptive_refinement`, `max_level=`); its edge is one cell of that level wide, whether it is added
+  before or after the blocks are made. Not yet: checkpoints, sponge layers, finite-volume scalars, two
   fluids and the adjoint together with a moving porous shape (each gives an error).
 - Four inputs of the uniform grid now work on a refined grid (`refine=[...]`, and with adaptive
   refinement), with the same calls: the wind stress on a free-slip face (`stress=` of `add_boundary`, `update_boundary` and

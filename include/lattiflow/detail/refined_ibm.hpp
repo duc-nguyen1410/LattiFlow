@@ -292,27 +292,15 @@ class RefinedIbm {
   // porosity, 1 / K and F_eps / sqrt(K) in level-0 units; g: its coverage grid (level-0 cells).
   void add_porous(CellId id, const BcEntry<double>& zone, const PorousCoverageGrid& g,
                   const GeometryOptions& o) {
-    if (g.values.size() != std::size_t(g.n[0]) * g.n[1] * g.n[2] || g.values.empty() || !(g.spacing > 0))
-      throw std::invalid_argument("lattiflow: the coverage grid of a porous shape has the wrong size");
     if (o.spring.mass > 0 && (o.spring.stiffness < 0 || o.spring.damping < 0))
       throw std::invalid_argument(
           "lattiflow::RefinedSolver::add_geometry: spring stiffness and damping must be >= 0");
     Body b;
     b.id = id;
     b.porous = true;
-    b.grid = g;
     b.zone = zone;
     b.volume_at = [](int) { return 0.0; };
-    b.c_level0 = g.centre;
-    for (int a = 0; a < D; ++a) {
-      const double far = std::max(std::abs(g.origin[a]), std::abs(g.origin[a] + g.spacing * (g.n[a] - 1)));
-      b.radius0 += far * far;
-    }
-    b.radius0 = std::sqrt(b.radius0);
-    b.cov = CovView("lattiflow::porous_coverage", g.values.size());
-    Kokkos::deep_copy(b.cov, Kokkos::View<const double*, Kokkos::HostSpace,
-                                          Kokkos::MemoryTraits<Kokkos::Unmanaged>>(g.values.data(),
-                                                                                   g.values.size()));
+    cover(b, g);
     b.V = o.velocity;
     b.W = o.angular_velocity;
     if (D == 2) b.V[2] = b.W[0] = b.W[1] = 0.0;
@@ -331,6 +319,17 @@ class RefinedIbm {
         throw;
       }
     }
+  }
+  // The coverage grid of a porous shape again, for the level that it lies on, before its first step.
+  void set_coverage(CellId id, const PorousCoverageGrid& g) {
+    Body& b = body(id, "set_porous_coverage");
+    if (!b.porous)
+      throw std::invalid_argument("lattiflow::RefinedSolver::set_porous_coverage: not a porous shape");
+    cover(b, g);
+    if (b.level < 0) return;
+    const double f = std::ldexp(1.0, b.level);
+    for (int a = 0; a < D; ++a) b.s.c[a] = b.c_start[a] = b.c_forced[a] = g.centre[a] * f;
+    b.radius = b.radius0 * f;
   }
   bool is_porous(CellId id) const {
     for (const Body& b : bodies_)
@@ -801,6 +800,23 @@ class RefinedIbm {
       l.state_host(b.local) = b.s;
     }
     if (any) Kokkos::deep_copy(l.state, l.state_host);
+  }
+
+  static void cover(Body& b, const PorousCoverageGrid& g) {
+    if (g.values.size() != std::size_t(g.n[0]) * g.n[1] * g.n[2] || g.values.empty() || !(g.spacing > 0))
+      throw std::invalid_argument("lattiflow: the coverage grid of a porous shape has the wrong size");
+    b.grid = g;
+    b.c_level0 = g.centre;
+    b.radius0 = 0;
+    for (int a = 0; a < D; ++a) {
+      const double far = std::max(std::abs(g.origin[a]), std::abs(g.origin[a] + g.spacing * (g.n[a] - 1)));
+      b.radius0 += far * far;
+    }
+    b.radius0 = std::sqrt(b.radius0);
+    b.cov = CovView("lattiflow::porous_coverage", g.values.size());
+    Kokkos::deep_copy(b.cov, Kokkos::View<const double*, Kokkos::HostSpace,
+                                          Kokkos::MemoryTraits<Kokkos::Unmanaged>>(g.values.data(),
+                                                                                   g.values.size()));
   }
 
   // The drag of the porous shape b of level L for the step about to run, into the force field

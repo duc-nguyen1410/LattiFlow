@@ -87,6 +87,57 @@ def test_level_one_against_level_zero():
     np.testing.assert_allclose(out[1][0], out[0][0], rtol=0.05)
 
 
+@pytest.mark.parametrize("far", [[], [((64, 16), (80, 48), 2)]])
+def test_the_edge_belongs_to_the_level_of_the_shape(far):
+    # added before or after the blocks are made, also with a finer level somewhere else
+    out = []
+    for first in (True, False):
+        s = lattiflow.RefinedSolver((96, 64), tau=0.8, device="cpu")
+        if not first:
+            s.build(refine=BOX + far)
+        z = s.add_geometry(DISC, offset=(36.3, 32.4), porosity=0.6, permeability=5.0, velocity=(0.02, 0.0))
+        if first:
+            s.build(refine=BOX + far)
+        s.set_uniform(1.0, (0.0, 0.0))
+        s.run(100)
+        assert s.body_level(z) == 1 and s._moving_zones[z][3] == 1
+        out.append(s.boundary_force(z)[0])
+    assert abs(out[0][0]) > 1e-3
+    np.testing.assert_allclose(out[0], out[1], rtol=0, atol=1e-13)
+
+
+SPHERE = lattiflow.sphere((0.0, 0.0, 0.0), 4.0)
+
+
+def moving_sphere(refine, motion, u=0.0, steps=150):
+    s = lattiflow.Solver((48, 32, 32), tau=0.8, device="cpu", **({} if refine is None else {"refine": refine}))
+    z = s.add_geometry(SPHERE, offset=(28.3, 16.2, 15.9), porosity=0.6, permeability=5.0, **motion)
+    s.set_uniform(1.0, (u, 0.0, 0.0))
+    s.run(steps)
+    return s, z, np.asarray(s.boundary_force(z)[0])
+
+
+@pytest.mark.filterwarnings("ignore::lattiflow.ExperimentalWarning")
+def test_3d_one_level_equals_the_regular_grid():
+    (s0, z0, f0), (s1, z1, f1) = (moving_sphere(refine, dict(velocity=(-0.03, 0.01, 0.0), angular_velocity=(
+        0.0, 0.0, 1e-3)), steps=40) for refine in (None, []))
+    assert f0[0] > 1e-3
+    np.testing.assert_allclose(f1, f0, rtol=1e-9, atol=1e-12)
+    np.testing.assert_allclose(s1.velocity(), s0.velocity(), rtol=0, atol=1e-12)
+    np.testing.assert_allclose(s1.body_position(z1), s0.body_position(z0), rtol=0, atol=1e-12)
+
+
+@pytest.mark.filterwarnings("ignore::lattiflow.ExperimentalWarning")
+def test_3d_on_level_one_the_two_frames_and_the_zone_at_rest():
+    U, boxes = 0.04, [((8, 8, 8), (40, 24, 24), 1)]
+    rest, zero, moving = (moving_sphere(boxes, motion, u) for motion, u in (
+        ({}, U), (dict(velocity=(0.0, 0.0, 0.0)), U), (dict(velocity=(-U, 0.0, 0.0)), 0.0)))
+    assert moving[0].body_level(moving[1]) == 1 and rest[2][0] > 1e-3
+    # measured 1.3e-3 and 4e-4; with an edge as wide as a cell of level 0 the first is 1.0e-2
+    np.testing.assert_allclose(zero[2][0], rest[2][0], rtol=0.005)
+    np.testing.assert_allclose(moving[2][0], zero[2][0], rtol=0.005)
+
+
 def test_on_springs_on_level_one():
     out = []
     for refine in ([], BOX):

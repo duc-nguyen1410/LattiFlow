@@ -166,6 +166,12 @@ class RefinedSolver {
     (void)id, (void)cover, (void)options;
     throw std::logic_error("lattiflow::RefinedSolver::move_porous: not available on this solver");
   }
+  // Another coverage grid for a shape of move_porous() before its first step: the width of its
+  // edge is one cell of the level that it lies on (body_level()), which build() decides.
+  virtual void set_porous_coverage(CellId id, const PorousCoverage& cover) {
+    (void)id, (void)cover;
+    throw std::logic_error("lattiflow::RefinedSolver::set_porous_coverage: not available on this solver");
+  }
   // Create the blocks, evaluate the geometry and start at rest (rho = 1).
   // geometry may be empty (all fluid).
   virtual void build(const GeometryFn& geometry, const Refinement& refinement) = 0;

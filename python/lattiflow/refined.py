@@ -138,6 +138,8 @@ class RefinedSolver:
         # every shape of add_geometry, whatever fills it: id -> [max_level or None, lower and upper
         # corner (level-0 cells), its cells are marked (a wall or a porous zone; else an immersed body)]
         self._levels = {}
+        # porous shapes that move: id -> [shape, scale, offset, level of its coverage grid]
+        self._moving_zones = {}
         self._geometry_fn = None  # the cell ids at points, as build() got them (for _cell_ids)
         self._geometry = None  # what `geometry = ...` got: used by build() without geometry
         self._refine = refine  # boxes of the constructor: the blocks are created when needed
@@ -253,7 +255,7 @@ class RefinedSolver:
                                "given before the first step")
         self._c = _core.RefinedSolver(*self._core_args)
         self._amplitudes, self._porous_shapes, self._solid_shapes = {}, [], []
-        self._wall_shapes, self._levels = [], {}
+        self._wall_shapes, self._levels, self._moving_zones = [], {}, {}
         self._sources, self._sponge = {}, False
         self._sponge_args, self._planes = None, False
         self._drag = self._rotation = None
@@ -542,6 +544,9 @@ class RefinedSolver:
                 zone = self.add_porous(porosity, permeability, forchheimer)
                 self._c.move_porous(zone, *cover, *Solver._motion(self, velocity, angular_velocity),
                                     sp, dof)
+                self._moving_zones[zone] = [shape, scale, off, int(level)]
+                if self._c.num_levels:
+                    self._cover_zones(self._c.body_level)
                 return zone
             if self._c.num_levels:
                 raise RuntimeError("RefinedSolver.add_geometry: add porous shapes before build() "
@@ -575,6 +580,16 @@ class RefinedSolver:
         if walls:
             self._wall_shapes[-1][0] = id
         return id
+
+    def _cover_zones(self, level_of):
+        """The edge of a porous shape that moves is one cell of its level wide: its coverage grid
+        again where ``level_of(id)`` is another level than the one that it was made for."""
+        for zone, moving in self._moving_zones.items():
+            level = level_of(zone)
+            if level not in (-1, moving[3]):  # -1: not placed yet
+                *cover, _ = _porous_coverage(self.dim, *moving[:3], cells=2**level)
+                self._c.set_porous_coverage(zone, *cover)
+                moving[3] = level
 
     def _add_body(self, shape, scale, off, method, v, w, spring, ibm):
         if isinstance(shape, (str, _os.PathLike)):
@@ -758,6 +773,9 @@ class RefinedSolver:
                 lo, rest = lo.tolist(), [0.0] * (3 - self.dim)
                 keep.append((lo + rest, [a + edge for a in lo] + rest, 0))
         near = [(int(k), int(v)) for k, v in (refine_near or {}).items()]
+        given = {id: level for id, level in levels if level >= 0}
+        finest = self._follow[3] if self._follow else max([b[2] for b in boxes] + [v for _, v in near], default=0)
+        self._cover_zones(lambda zone: given.get(zone, finest))  # not wider than on its level
         # with adaptive refinement the blocks around immersed bodies are made below (adaptive_start)
         self._c.build(fn, boxes, near, bool(self._follow))
         walls = list(self._wall_shapes)  # add_geometry with an interpolated wall
@@ -781,6 +799,7 @@ class RefinedSolver:
                 if not self._c.adaptive_start():
                     break
                 self._replay(state=True)
+        self._cover_zones(self._c.body_level)
 
     def set_adaptive_refinement(self, vorticity: float | None = None, velocity: float | None = None,
                                 max_level: int = 2, every: int = 32) -> None:
