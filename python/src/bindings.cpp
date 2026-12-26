@@ -57,17 +57,27 @@ std::vector<T> to_vector(const FlatIn<T>& a) {
   return std::vector<T>(a.data(), a.data() + a.shape(0));
 }
 
+// A Python function that a RefinedSolver keeps. The solver copies and drops what it keeps also
+// inside run(), which releases the GIL: copies of this holder do not touch Python, and the last
+// one frees the function with the GIL.
+std::shared_ptr<nb::callable> kept(nb::callable cb) {
+  return std::shared_ptr<nb::callable>(new nb::callable(std::move(cb)), [](nb::callable* p) {
+    nb::gil_scoped_acquire locked;
+    delete p;
+  });
+}
+
 // A per-cell field of RefinedSolver.set_scalar_source / set_sponge: None
 // (empty), a function of (x, y, z) arrays that returns one value per point,
 // or a flat array on the level-0 grid (interpolated: lattiflow::level0_field).
 lattiflow::ScalarFn refined_field(const lattiflow::RefinedSolver& sim, nb::object field) {
   if (field.is_none()) return {};
   if (nb::isinstance<nb::callable>(field)) {
-    nb::callable cb = nb::cast<nb::callable>(field);
+    const auto cb = kept(nb::cast<nb::callable>(field));
     return [cb](std::size_t n, const double* x, const double* y, const double* z, double* values) {
       // run() releases it, and may make new blocks (set_adaptive_refinement())
       nb::gil_scoped_acquire locked;
-      nb::object r = cb(to_numpy(std::vector<double>(x, x + n)),
+      nb::object r = (*cb)(to_numpy(std::vector<double>(x, x + n)),
                         to_numpy(std::vector<double>(y, y + n)),
                         to_numpy(std::vector<double>(z, z + n)));
       auto a = nb::cast<FlatIn<double>>(r);
@@ -83,12 +93,13 @@ lattiflow::ScalarFn refined_field(const lattiflow::RefinedSolver& sim, nb::objec
 
 // A velocity function of RefinedSolver: called with (x, y, z) arrays, returns
 // dim * n values (component by component).
-lattiflow::VectorFn refined_velocity(nb::callable cb, int dim, const char* what) {
+lattiflow::VectorFn refined_velocity(nb::callable function, int dim, const char* what) {
+  const auto cb = kept(std::move(function));
   return [cb, dim, what](std::size_t n, const double* x, const double* y, const double* z,
                          double* u) {
     // run() releases it, and may make new blocks (set_adaptive_refinement())
     nb::gil_scoped_acquire locked;
-    nb::object r = cb(to_numpy(std::vector<double>(x, x + n)),
+    nb::object r = (*cb)(to_numpy(std::vector<double>(x, x + n)),
                       to_numpy(std::vector<double>(y, y + n)),
                       to_numpy(std::vector<double>(z, z + n)));
     auto a = nb::cast<FlatIn<double>>(r);
