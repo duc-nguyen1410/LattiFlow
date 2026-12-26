@@ -367,6 +367,15 @@ must not depend on the orientation of the grid; otherwise D3Q19.
 
 ## 3. The equilibrium and the moments
 
+```{image} pictures/cell_moments.png
+:alt: Four steps at one cell: nine numbers, one for each direction; their two sums, density and velocity; the equilibrium for this density and velocity; and the collision, which moves every number towards its equilibrium
+:width: 100%
+:target: _images/cell_moments.png
+```
+
+*An example in 2D (D2Q9) without a force: ρ = 1, u = (0.1, 0). The area of a disc is its number.
+In 3D a cell has 19 or 27 numbers. Click the picture to enlarge it.*
+
 ### 3.1 The equilibrium as a truncated Hermite series
 
 The Maxwellian can be written as the Gaussian weight times a series of

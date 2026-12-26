@@ -57,9 +57,27 @@ force of one step is added to the sum; `sim.velocity()` does that for you.)
 In 3D the usual set is D3Q19, with 19 velocities. More:
 [LBM guide, section 2](../lbm-guide.md#2-velocity-sets-d2q9-d3q19-d3q27).
 
+```{image} ../pictures/velocity_sets.png
+:alt: The velocity sets in 2D and 3D: the neighbours to which the populations of a cell go in one time step
+:width: 100%
+:target: ../_images/velocity_sets.png
+```
+
+*The sets of LattiFlow: where the numbers of a cell go in one time step. Click the picture
+to enlarge it.*
+
 ## 3. One time step: stream, then collide
 
 A step has two parts.
+
+```{image} ../pictures/stream_collide.png
+:alt: Three drawings of nine cells: the numbers of the middle cell now, after they have moved one cell in their direction, and after the collision
+:width: 100%
+:target: ../_images/stream_collide.png
+```
+
+*An arrow is as long as its number, compared with a fluid at rest. The pale bars are the
+numbers before the collision. Click the picture to enlarge it.*
 
 **Streaming.** Each population moves to the neighbour it points to. This is
 exact: no interpolation, no truncation error.
@@ -84,6 +102,15 @@ with fixed weights $w_i$ (4/9 for staying, 1/9 for the four near neighbours,
 populations are $w_i\rho$, and a velocity makes those that point along it larger
 and the others smaller. The sums (1) of $f_i^{eq}$ give back $\rho$ and
 $\rho\mathbf u$, so a collision changes neither mass nor momentum.
+
+```{image} ../pictures/cell_moments.png
+:alt: Four steps at one cell: nine numbers; their two sums, density and velocity; the equilibrium for this density and velocity; and the collision, which moves every number towards its equilibrium
+:width: 100%
+:target: ../_images/cell_moments.png
+```
+
+*The middle cell after streaming, with its numbers: the sums (1), the equilibrium (3) and
+the collision (2). The area of a disc is its number. Click the picture to enlarge it.*
 
 That is the whole method. This collision, with one relaxation time, is called
 **BGK**. More: [LBM guide, section 4](../lbm-guide.md#4-one-time-step-as-the-code-does-it).
@@ -129,6 +156,15 @@ cell, not at a cell centre. For a curved body LattiFlow measures the true
 distance to the surface and interpolates. A moving wall adds a little momentum
 to what it sends back. Notebooks N01 and N06 show all three.
 
+```{image} ../pictures/wall_rules.png
+:alt: Three walls with the population that comes back from each, and the velocity near the wall: no slip, free slip and partial slip
+:width: 100%
+:target: ../_images/wall_rules.png
+```
+
+*The wall of this section is the one on the left. The other two let the fluid slip along
+the surface. Click the picture to enlarge it.*
+
 ## 6. From metres to cells
 
 The formulas above have no metres in them: the cell is 1, the step is 1. You
@@ -141,6 +177,15 @@ choices to make.
 2. **How many cells may the fluid cross in one step?** This is the lattice
    velocity $u_{lat}$, and it fixes $\Delta t = u_{lat}\,\Delta x/U$. It must be
    small, because $\mathrm{Ma} = \sqrt3\,u_{lat}$. The default is 0.05.
+
+```{image} ../pictures/units_steps.png
+:alt: Three steps: the cell size from the reference length and the number of cells, the time step from the lattice velocity, the relaxation time from the viscosity
+:width: 100%
+:target: ../_images/units_steps.png
+```
+
+*The two choices and what follows from them, with the numbers of water between two plates
+1 mm apart, the first example of Physical units. Click the picture to enlarge it.*
 
 The relaxation time is then no longer free. From (4), with the Reynolds number
 $\mathrm{Re} = UL/\nu$,
@@ -184,6 +229,15 @@ It takes about a second and prints:
 ```{literalinclude} first_vortex.txt
 :language: text
 ```
+
+```{image} ../pictures/first_vortex.png
+:alt: Left, the vortices at the start with low pressure in each. Right, the largest speed in time: the five printed values lie on the exact solution
+:width: 100%
+:target: ../_images/first_vortex.png
+```
+
+*Left: the start, with the pressure that belongs to it. Right: the output above, on the
+exact solution. Click the picture to enlarge it.*
 
 Go through the output with the sections above.
 

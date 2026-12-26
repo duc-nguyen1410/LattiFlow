@@ -5,6 +5,15 @@
 Tutorial: [lbm-guide.md §3](../lbm-guide.md#3-the-equilibrium-and-the-moments), the equilibrium as a truncated Hermite series, and a check against NumPy.
 The porous form (1/ε on the quadratic terms) is derived in [scalar-porous-guide.md §5.2](../scalar-porous-guide.md#52-the-lattice-boltzmann-model-of-guo--zhao-2002).
 
+```{image} ../pictures/cell_moments.png
+:alt: Four steps at one cell: nine numbers, one for each direction; their two sums, density and velocity; the equilibrium for this density and velocity; and the collision, which moves every number towards its equilibrium
+:width: 100%
+:target: ../_images/cell_moments.png
+```
+
+*An example in 2D (D2Q9) without a force: ρ = 1, u = (0.1, 0). The area of a disc is its number.
+In 3D a cell has 19 or 27 numbers. Click the picture to enlarge it.*
+
 ## Formula
 
 The equilibrium is the state the collision relaxes towards. Second-order

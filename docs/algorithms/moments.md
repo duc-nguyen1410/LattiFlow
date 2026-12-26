@@ -4,6 +4,15 @@
 
 Tutorial: [lbm-guide.md §3.3](../lbm-guide.md#33-moments-of-the-populations), the moments and the half force, derived.
 
+```{image} ../pictures/cell_moments.png
+:alt: Four steps at one cell: nine numbers, one for each direction; their two sums, density and velocity; the equilibrium for this density and velocity; and the collision, which moves every number towards its equilibrium
+:width: 100%
+:target: ../_images/cell_moments.png
+```
+
+*An example in 2D (D2Q9) without a force: ρ = 1, u = (0.1, 0). The area of a disc is its number.
+In 3D a cell has 19 or 27 numbers. Click the picture to enlarge it.*
+
 ## Formulas
 
 The fluid quantities are sums ("moments") of the populations:

@@ -58,6 +58,15 @@ $$
 f_i^{eq} = w_i \rho\left[1 + 3\,\mathbf{c}_i\cdot\mathbf{u} + \tfrac{9}{2}(\mathbf{c}_i\cdot\mathbf{u})^2 - \tfrac{3}{2}\mathbf{u}\cdot\mathbf{u}\right].
 $$
 
+```{image} pictures/cell_moments.png
+:alt: Four steps at one cell: nine numbers, one for each direction; their two sums, density and velocity; the equilibrium for this density and velocity; and the collision, which moves every number towards its equilibrium
+:width: 100%
+:target: _images/cell_moments.png
+```
+
+*An example in 2D (D2Q9) without a force: ρ = 1, u = (0.1, 0). The area of a disc is its number.
+In 3D a cell has 19 or 27 numbers. Click the picture to enlarge it.*
+
 A Chapman–Enskog expansion shows that this recovers the weakly compressible
 Navier–Stokes equations
 

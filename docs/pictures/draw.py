@@ -8,6 +8,7 @@ the example of the grid refinement guide, as sim.blocks() returns them. gpu_tran
 measured times of docs/gpu/results/transfers_gpu.csv.
 """
 import csv
+import re
 import sys
 from pathlib import Path
 
@@ -1680,6 +1681,183 @@ def post_map():
     say(0.40, 0.72, 'A field is a name ("velocity", "vorticity", "scalar:1") or an array of your own. Wall and obstacle cells are left out.',
         fs=10.8)
     say(0.40, 0.44, "With lf.Simulation the calls are on sim.solver, for example sim.solver.vorticity(), in lattice units.", GREY, 10.8)
+
+
+def nine_numbers():
+    """The cell of two pictures: directions and weights of D2Q9, its populations, and their equilibrium."""
+    c = np.array([(0, 0), (1, 0), (0, 1), (-1, 0), (0, -1), (1, 1), (-1, 1), (-1, -1), (1, -1)])
+    rest = np.array([4 / 9] + [1 / 9] * 4 + [1 / 36] * 4)
+    cu = c @ (0.1, 0.0)                                  # density 1, velocity (0.1, 0): the example of equilibrium.md
+    feq = rest * (1 + 3 * cu + 4.5 * cu ** 2 - 1.5 * 0.1 ** 2)
+    return c, rest, feq + 0.22 * rest * (c[:, 0] ** 2 - c[:, 1] ** 2 + c[:, 0] * c[:, 1]), feq      # changes neither sum
+
+
+@picture(7.15)
+def cell_moments():
+    """The populations of a cell, their sums, the equilibrium and the collision (equilibrium; moments; LBM guide)."""
+    band(0.15, 7.00, "One cell: nine numbers, their two sums, and the equilibrium")
+    c, rest, f, feq = nine_numbers()
+    rho, (jx, jy) = f.sum(), f @ c
+
+    def rose(x, y, f, colour):
+        """The populations as discs that leave the cell, with their direction; the area of a disc is its number."""
+        for k in range(4):                               # the cell and its neighbours
+            ax.plot([x - 0.66 + 0.44 * k] * 2, [y - 0.66, y + 0.66], color=tint(GREY, 0.35), lw=0.8, zorder=5.2)
+            ax.plot([x - 0.66, x + 0.66], [y - 0.66 + 0.44 * k] * 2, color=tint(GREY, 0.35), lw=0.8, zorder=5.2)
+        for i in range(9):
+            q, r = np.array([x, y]) + 0.36 * c[i], 0.27 * np.sqrt(f[i])
+            ax.add_patch(Circle(q, r, fc=tint(colour, 0.45), ec=colour, lw=1.2, zorder=6))
+            if i:
+                along = c[i] / np.hypot(*c[i])
+                arrow(q + r * along, np.array([x, y]) + 0.70 * c[i], colour, lw=1.3, mutation_scale=9)
+                say(*(np.array([x, y]) + 0.80 * c[i]), str(i), GREY, 9.5, ha="center", zorder=6)
+            else:
+                say(x, y, "0", GREY, 9.5, ha="center", zorder=7)
+
+    y0, y1, w = 3.38, 6.45, 3.50
+    for x, colour, title in ((2.10, BLUE, "1  Nine numbers"), (6.00, SLATE, "2  Two sums"), (9.90, RED, "3  The equilibrium")):
+        ax.add_patch(FancyBboxPatch((x - w / 2, y0), w, y1 - y0, zorder=5, fc=tint(colour, 0.08), ec=colour, lw=1.8,
+                                    boxstyle="round,pad=0,rounding_size=0.10"))
+        say(x, y1 - 0.23, title, fs=12.5, weight="bold", ha="center", zorder=6)
+    rose(2.10, 5.20, f, BLUE)
+    say(2.10, 4.15, "how much fluid goes in each direction", fs=10.8, ha="center", zorder=6)
+    say(2.10, 3.93, "in one time step; number 0 stays", fs=10.8, ha="center", zorder=6)
+    say(2.10, 3.62, r"$f_0,\;f_1,\;\ldots,\;f_8$", fs=15, ha="center", zorder=6)
+    say(6.00, 5.86, "density: add all nine", fs=10.8, ha="center", zorder=6)
+    say(6.00, 5.45, rf"$\rho=\sum_i\,f_i={rho:.3f}$", fs=16, ha="center", zorder=6)
+    say(6.00, 4.96, "velocity: add them again, each", fs=10.8, ha="center", zorder=6)
+    say(6.00, 4.74, "with its direction", fs=10.8, ha="center", zorder=6)
+    say(6.00, 4.33, rf"$\rho\mathbf{{u}}=\sum_i\,\mathbf{{c}}_i\,f_i=({jx:.3f},\;{abs(jy):.3f})$", fs=16, ha="center", zorder=6)
+    say(6.00, 3.87, "density_momentum()", SLATE, 10.5, ha="center", zorder=6, **MONO)
+    say(6.00, 3.64, "velocity()", SLATE, 10.5, ha="center", zorder=6, **MONO)
+    rose(9.90, 5.20, feq, RED)
+    say(9.90, 4.15, "where many collisions would lead, at", fs=10.8, ha="center", zorder=6)
+    say(9.90, 3.93, "this density and this velocity", fs=10.8, ha="center", zorder=6)
+    t = say(9.10, 3.62, r"$f_i^{\,eq}(\rho,\mathbf{u})$", fs=15, zorder=6)
+    say(9.10 + size(t)[0] + 0.18, 3.62, "feq()", RED, 10.5, zorder=6, **MONO)
+    arrow((3.88, 4.90), (4.22, 4.90), INK)
+    arrow((7.78, 4.90), (8.12, 4.90), INK)
+    arrow((9.90, y0), (9.90, 2.98), INK)
+
+    say(0.40, 3.03, "4  The collision: every number moves towards its equilibrium", fs=12.5, weight="bold")
+    base, high = 0.92, 1.05                              # the chart: each number divided by its value at rest
+    new = f - (f - feq) / 1.6
+    ax.plot([0.55, 6.15], [base, base], color=INK, lw=1.0, zorder=6)
+    ax.plot([0.55, 6.15], [base + high] * 2, color=GREY, lw=1.2, ls=(0, (1, 2)), zorder=6.5)
+    for i in range(9):
+        x = 0.90 + 0.61 * i
+        top, goal, after = (base + high * v[i] / rest[i] for v in (f, feq, new))
+        ax.add_patch(Rectangle((x - 0.19, base), 0.38, top - base, fc=tint(BLUE, 0.32), ec=BLUE, lw=1.2, zorder=5))
+        ax.plot([x - 0.25, x + 0.25], [goal, goal], color=RED, lw=2.4, zorder=7)
+        if abs(top - after) > 0.02:
+            arrow((x, top), (x, after), INK, lw=1.5, mutation_scale=9)
+        say(x - 0.03, 0.70, str(i), GREY, 10.5, ha="right")
+        if i:
+            d = 0.085 * c[i] / np.hypot(*c[i])
+            arrow((x + 0.13 - d[0], 0.70 - d[1]), (x + 0.13 + d[0], 0.70 + d[1]), GREY, lw=1.1, mutation_scale=7)
+        else:
+            ax.plot(x + 0.11, 0.70, "o", color=GREY, ms=4)
+    say(0.55, 0.42, "each bar: the number divided by its value in a fluid at rest", GREY, 10)
+    x = 6.75                                             # what the marks mean
+    ax.add_patch(Rectangle((x, 2.49), 0.34, 0.17, fc=tint(BLUE, 0.32), ec=BLUE, lw=1.2, zorder=5))
+    ax.plot([x, x + 0.34], [2.31, 2.31], color=RED, lw=2.4)
+    arrow((x + 0.17, 2.14), (x + 0.17, 1.94), INK, lw=1.5, mutation_scale=9)
+    ax.plot([x, x + 0.34], [1.77, 1.77], color=GREY, lw=1.2, ls=(0, (1, 2)))
+    for y, text in ((2.575, "the nine numbers of step 1"), (2.31, "their equilibrium, step 3"),
+                    (2.04, "the change in one collision"), (1.77, "a fluid at rest")):
+        say(x + 0.50, y, text, fs=10.8)
+    say(9.70, 2.31, r"$f_i\;\leftarrow\;f_i-\dfrac{f_i-f_i^{\,eq}}{\tau}$", fs=16)
+    say(x, 1.36, "The two sums stay as they are: mass and momentum are kept.", fs=10.8)
+    say(x, 0.98, r"$\tau$ comes from the viscosity, $\nu=(\tau-1/2)/3$ in lattice units.", GREY, 10.8)
+    say(x, 0.74, r"Drawn for $\tau=1.6$; below $\tau=1$ a collision goes past the equilibrium.", GREY, 10.8)
+
+
+@picture(5.35)
+def stream_collide():
+    """One time step for a newcomer: the populations move to the next cell, then they relax (the method in 30 minutes)."""
+    band(0.15, 5.20, "One time step: every number moves to the next cell, then each cell mixes its own")
+    c, rest, f, feq = nine_numbers()                     # what arrives in the middle cell
+    leave = rest * (1 + 3 * c @ (0.06, 0.05))            # what the middle cell holds before
+    mixed = f - (f - feq) / 1.6
+    e, y = 0.92, 3.00
+
+    def number(cell, i, value, colour, lw=1.7, head=True):
+        """Population i of a cell: an arrow as long as the number, compared with its value at rest."""
+        tip = np.array(cell) + 0.26 * c[i] * value[i] / rest[i]
+        if head:
+            arrow(cell, tip, colour, lw=lw, mutation_scale=10)
+        else:
+            ax.plot(*zip(cell, tip), color=colour, lw=lw, solid_capstyle="butt", zorder=6)
+
+    for k, (x, title, lines) in enumerate((
+            (2.10, "now", ("blue: the numbers of the middle cell", "amber: numbers on their way to it")),
+            (6.00, "1  stream", ("every number moves one cell in its", "direction; number 0, the dot, stays")),
+            (9.90, "2  collide", ("in every cell the numbers move towards", "the equilibrium; their sums stay")))):
+        middle = np.array([x, y])
+        ax.add_patch(Rectangle(middle - 1.5 * e, 3 * e, 3 * e, fc="white", ec="none", zorder=2))
+        for j in range(4):
+            ax.plot([x + (j - 1.5) * e] * 2, [y - 1.5 * e, y + 1.5 * e], color=tint(GREY, 0.5), lw=0.9, zorder=3)
+            ax.plot([x - 1.5 * e, x + 1.5 * e], [y + (j - 1.5) * e] * 2, color=tint(GREY, 0.5), lw=0.9, zorder=3)
+        ax.add_patch(Rectangle(middle - e / 2, e, e, fc=tint(GREEN if k == 2 else SLATE, 0.10), ec=INK, lw=1.6, zorder=4))
+        for i in range(1, 9):
+            if k == 0:
+                number(middle, i, leave, BLUE)
+                number(middle - e * c[i], i, f, AMBER)
+            elif k == 1:
+                number(middle, i, f, AMBER)
+                number(middle + e * c[i], i, leave, BLUE)
+            else:
+                number(middle, i, f, tint(AMBER, 0.40), lw=5, head=False)
+                number(middle, i, mixed, GREEN)
+                number(middle + e * c[i], i, leave, tint(BLUE, 0.35))
+        ax.plot(*middle, "o", color=GREEN if k == 2 else BLUE, ms=8, zorder=8)
+        say(x, y + 1.5 * e + 0.25, title, fs=12.5, weight="bold", ha="center")
+        say(x, 1.36, lines[0], fs=10.8, ha="center")
+        say(x, 1.13, lines[1], fs=10.8, ha="center")
+    arrow((3.62, y), (4.48, y), INK)
+    arrow((7.52, y), (8.38, y), INK)
+    ax.plot([9.90, 9.90, 2.10], [0.93, 0.72, 0.72], color=INK, lw=1.4, zorder=4)
+    arrow((2.10, 0.72), (2.10, 0.95), INK)
+    say(6.00, 0.52, "the next time step begins", GREY, 11, ha="center")
+
+
+@picture(5.05)
+def first_vortex():
+    """The first simulation of the method in 30 minutes: its start, and the speeds that it prints (first_vortex.txt)."""
+    band(0.15, 4.90, "The first simulation: vortices that viscosity slows down")
+    k, nu = 2 * np.pi, 0.01                              # as in first_vortex.py
+    start = lambda X, Y: np.stack([-np.cos(k * X) * np.sin(k * Y), np.sin(k * X) * np.cos(k * Y)])
+    x0, y0, e = 0.60, 0.92, 3.10                         # left: the box at the start
+    X, Y = np.meshgrid(*[(np.arange(64) + 0.5) / 64] * 2, indexing="ij")
+    ax.imshow(-(np.cos(2 * k * X) + np.cos(2 * k * Y)).T, extent=(x0, x0 + e, y0, y0 + e), origin="lower", aspect="auto",
+              zorder=3, interpolation="bicubic",
+              cmap=matplotlib.colors.LinearSegmentedColormap.from_list("pressure", [tint(BLUE, 0.80), "white"]))
+    ax.add_patch(Rectangle((x0, y0), e, e, fc="none", ec=SLATE, lw=1.2, zorder=5))
+    for q in (np.arange(14) + 0.5) / 14:
+        for r in (np.arange(14) + 0.5) / 14:
+            u = 0.20 * start(q, r)
+            if np.hypot(*u) > 0.05:
+                at = np.array([x0 + q * e, y0 + r * e])
+                arrow(at - u / 2, at + u / 2, INK, lw=1.0, mutation_scale=7)
+    say(x0 + e / 2, y0 + e + 0.20, "the start: arrows for the velocity", fs=11, ha="center")
+    say(x0 + e / 2, y0 - 0.21, "blue: low pressure, in the middle of every vortex", fs=11, ha="center")
+
+    px, py, w, h = 5.55, 1.05, 5.75, 2.85                # right: the largest speed in time
+    at = lambda t, v: (px + w * np.asarray(t) / 1.3, py + h * np.asarray(v) / 1.05)
+    ax.add_patch(Rectangle((px, py), w, h, fc="white", ec=tint(GREY, 0.6), lw=0.9, zorder=2))
+    for v in (0, 0.5, 1):
+        ax.plot(*at([0, 1.3], [v, v]), color=tint(GREY, 0.3), lw=0.8, zorder=3)
+        say(px - 0.10, at(0, v)[1], f"{v:g}", GREY, 10.5, ha="right")
+    for t in (0, 0.25, 0.5, 0.75, 1, 1.25):
+        say(at(t, 0)[0], py - 0.17, f"{t:g}", GREY, 10.5, ha="center")
+    t = np.linspace(0, 1.3, 100)
+    ax.plot(*at(t, np.abs(start(X, Y)).max() * np.exp(-2 * nu * k ** 2 * t)), color=BLUE, lw=2.2, zorder=5)
+    printed = re.findall(r"t = ([\d.]+): largest speed ([\d.]+)", (HERE.parent / "students" / "first_vortex.txt").read_text())
+    ax.plot(*at(*np.array(printed, dtype=float).T), "o", color=RED, mec="white", mew=1.0, ms=9, zorder=6)
+    say(px + w / 2, py + h + 0.20, "the largest speed, in units of U", fs=11, ha="center")
+    say(px + w / 2, py - 0.43, "time, in units of L / U", fs=11, ha="center")
+    say(*at(0.40, 0.93), r"the exact solution, $e^{-2\nu k^2 t}$", BLUE, 12, zorder=6)
+    say(*at(0.10, 0.45), "the five speeds that the run prints", RED, 12, zorder=6)
 
 
 def swirl(x, y, r, colour=RED):
