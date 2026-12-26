@@ -8,6 +8,14 @@ Every time step, populations cross the wall along the links between fluid
 cells and wall cells. Each crossing carries momentum. Summing it gives the
 force of the fluid on the wall (Ladd 1994; Mei et al. 2002 for curved walls).
 
+```{image} ../pictures/wall_force.png
+:alt: A circle on a grid with short lines from the fluid cells next to it into the body, each ending in a dot on the surface. One link is enlarged: one population goes into the wall, one comes back, and the wall receives the momentum of both
+:width: 100%
+:target: ../_images/wall_force.png
+```
+
+*The links of a body and what one of them carries. Click the picture to enlarge it.*
+
 For a link from fluid cell $\mathbf{x}$ along $\mathbf{c}_k$ into a wall cell,
 $f^*_k(\mathbf{x})$ goes into the wall and $f_i(\mathbf{x})$ ($i = \bar k$)
 comes back, so the wall receives

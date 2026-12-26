@@ -901,6 +901,14 @@ $\mathbf{x}_w = \mathbf{x} + q\,\mathbf{c}_k$ relative to the chosen centre
 $\mathbf{x}_c$. This works for any wall or velocity boundary with bounce-back (bodies,
 channel walls, a moving lid), not for free-slip or partial-slip walls.
 
+```{image} pictures/wall_force.png
+:alt: A circle on a grid with short lines from the fluid cells next to it into the body, each ending in a dot on the surface. One link is enlarged: one population goes into the wall, one comes back, and the wall receives the momentum of both
+:width: 100%
+:target: _images/wall_force.png
+```
+
+*Every link of a wall carries momentum across it; the sum over the links is the force. Click the picture to enlarge it.*
+
 **Code:** `MomentumExchange` in `momentum_exchange.hpp`; `KokkosSolver::boundary_force()` in `solver_impl.hpp`.
 
 ## 13. Immersed boundary method (moving bodies)

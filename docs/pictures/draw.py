@@ -1426,6 +1426,79 @@ def ibm_on_level():
     say(5.75, 0.50, "Positions, forces and torques are in the units of level 0.", GREY, 10.5)
 
 
+@picture(6.20)
+def wall_force():
+    """The force on a wall by momentum exchange: the links of a body and what one link carries (momentum exchange)."""
+    band(0.15, 6.05, "The force on a wall is the momentum that crosses its links")
+    gx, gy, e, nx, ny = 0.55, 1.80, 0.36, 12, 10         # the grid at the left
+    c, R = np.array([5.85, 5.0]), 3.3                    # the body, in cells
+    at = lambda q: (gx + q[0] * e, gy + q[1] * e)
+    solid = lambda i, j: (i + 0.5 - c[0]) ** 2 + (j + 0.5 - c[1]) ** 2 < R * R
+    for i in range(nx):
+        for j in range(ny):
+            if solid(i, j):
+                ax.add_patch(Rectangle(at((i, j)), e, e, fc=tint(SLATE, 0.30), ec="none", zorder=2))
+    for k in range(nx + 1):
+        ax.plot([gx + k * e] * 2, [gy, gy + ny * e], color=tint(GREY, 0.5), lw=0.6, zorder=2.5)
+    for k in range(ny + 1):
+        ax.plot([gx, gx + nx * e], [gy + k * e] * 2, color=tint(GREY, 0.5), lw=0.6, zorder=2.5)
+    ax.add_patch(Circle(at(c), R * e, fc="none", ec=SLATE, lw=1.6, zorder=4))
+    for i in range(nx):                                  # every link from a fluid cell into the body
+        for j in range(ny):
+            for d in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)):
+                if solid(i, j) or not (0 <= i + d[0] < nx and 0 <= j + d[1] < ny and solid(i + d[0], j + d[1])):
+                    continue
+                x0, d = np.array([i + 0.5, j + 0.5]), np.array(d, float)
+                b, cc = d @ (x0 - c), (x0 - c) @ (x0 - c) - R * R
+                q = (-b - np.sqrt(b * b - d @ d * cc)) / (d @ d)      # where the link meets the wall
+                ax.plot(*zip(at(x0), at(x0 + q * d)), color=RED, lw=1.0, zorder=5, solid_capstyle="round")
+                ax.plot(*at(x0 + q * d), "o", color=RED, ms=2.6, zorder=6)
+                ax.plot(*at(x0), "o", color=GREY, ms=2.2, zorder=5.5)
+    t = say(gx, gy - 0.24, "a link: from a fluid cell into the body;", GREY, 9.5)
+    say(gx + size(t)[0] + 0.07, gy - 0.24, "the dot is where it meets the wall", RED, 9.5)
+
+    s, zx, zy = 1.55, 5.85, 3.72                         # the link of cells (9, 5) and (8, 5), enlarged
+    ym, xw = zy + s / 2, zx + 1.5 * s - 0.388 * s        # its height; its wall point
+    ax.add_patch(Rectangle(at((8, 5)), 2 * e, e, fc="none", ec=INK, lw=1.3, zorder=7))
+    for y0, y1 in ((gy + 6 * e, zy + s), (gy + 5 * e, zy)):
+        ax.plot([gx + 10 * e, zx], [y0, y1], color=GREY, lw=0.8, zorder=3)
+    y = np.linspace(zy, zy + s, 40)
+    arc = xw - np.sqrt((R * s) ** 2 - (0.5 * s) ** 2) + np.sqrt((R * s) ** 2 - (y - ym + 0.5 * s) ** 2)
+    ax.fill(np.r_[zx, arc, zx], np.r_[zy, y, zy + s], fc=tint(SLATE, 0.30), ec="none", zorder=2)
+    ax.plot(arc, y, color=SLATE, lw=1.6, zorder=4)
+    ax.plot([zx + s] * 2, [zy, zy + s], color=tint(GREY, 0.5), lw=0.8, zorder=3)
+    ax.add_patch(Rectangle((zx, zy), 2 * s, s, fc="none", ec=INK, lw=1.3, zorder=7))
+    xf, xb = zx + 1.5 * s, zx + 0.5 * s                  # the centres of the fluid cell and of the wall cell
+    ax.plot([xb, xw], [ym, ym], color=GREY, lw=1.0, ls=(0, (2, 2)), zorder=5)
+    ax.plot([xw, xf], [ym, ym], color=RED, lw=1.6, zorder=5)
+    ax.plot([xb, xf], [ym, ym], "o", color=INK, ms=4.5, zorder=8)
+    ax.plot(xw, ym, "o", color=RED, ms=6, zorder=8)
+    say(xb, zy + 0.18, "wall cell", SLATE, 9.5, ha="center", zorder=8)
+    say(xf, zy + 0.18, r"fluid cell $\mathbf{x}$", GREY, 9.5, ha="center", zorder=8)
+    say(xw - 0.20, ym + 0.16, r"$\mathbf{x}_w$", RED, 11, ha="center", zorder=8)
+    arrow((zx + 2 * s + 0.22, ym + 0.32), (xw + 0.06, ym + 0.32), BLUE, lw=2.0, mutation_scale=13)
+    arrow((xw + 0.06, ym - 0.32), (zx + 2 * s + 0.22, ym - 0.32), AMBER, lw=2.0, mutation_scale=13)
+    say(zx + 2 * s + 0.32, ym + 0.32, r"$f_k^*$ goes into the wall", BLUE, 11)
+    say(zx + 2 * s + 0.32, ym - 0.32, r"$f_{\bar{k}}$ comes back", AMBER, 11)
+    length(xw, xf, zy - 0.42, "q", RED)
+
+    t = say(zx, 2.86, "one link gives the wall, in one time step,", GREY, 10.5)
+    say(zx + size(t)[0] + 0.15, 2.86, r"$\Delta\mathbf{P} = \mathbf{c}_k\,(f_k^* + f_{\bar{k}})$", fs=14)
+    t = say(zx, 2.38, "all links of the wall together:", GREY, 10.5)
+    say(zx + size(t)[0] + 0.15, 2.38, r"$\mathbf{F} = \sum \Delta\mathbf{P}$,     "
+        r"$\mathbf{T} = \sum\, (\mathbf{x}_w - \mathbf{x}_c) \times \Delta\mathbf{P}$", fs=14)
+    say(zx, 1.96, r"$\mathbf{c}_k$: the direction of the link;  $\mathbf{x}_c$: the centre that you choose for the torque",
+        GREY, 10.5)
+
+    say(gx, 1.12, "What comes back is computed by the same wall rule as in the time step, so the force fits the wall that "
+        "the fluid feels.", GREY, 10.5)
+    say(gx, 0.82, "For walls and bodies with bounce-back; a body of markers (IBM) answers the same call from the forces of "
+        "its markers.", GREY, 10.5)
+    t = say(gx, 0.50, "sim.force(body)", SLATE, 10.5, **MONO)
+    say(gx + size(t)[0] + 0.12, 0.50, "gives it in newtons (2D: per metre of depth), at one instant: average it over a period "
+        "of an unsteady flow.", GREY, 10.5)
+
+
 def swirl(x, y, r, colour=RED):
     """A vortex."""
     t = np.linspace(1.2, 3.3 * np.pi, 90)

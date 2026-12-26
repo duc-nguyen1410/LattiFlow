@@ -40,6 +40,14 @@ solid bodies ([Porous media](porous-media.md)).
 `boundary_force(id, centre)` returns the hydrodynamic force and torque on any
 wall id (bodies, channel walls, a cavity lid) by momentum exchange.
 
+```{image} ../pictures/wall_force.png
+:alt: A circle on a grid with short lines from the fluid cells next to it into the body, each ending in a dot on the surface. One link is enlarged: one population goes into the wall, one comes back, and the wall receives the momentum of both
+:width: 100%
+:target: ../_images/wall_force.png
+```
+
+*How the force on a body is found: from the populations that cross its links. Click the picture to enlarge it.*
+
 Example: [examples/stl_body.py](../../examples/stl_body.py), the drag of a body
 read from an STL file.
 
