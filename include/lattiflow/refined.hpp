@@ -446,7 +446,8 @@ class RefinedSolver {
   // ---- blocks that change during a run (docs/algorithms/refined_follow.md) -----------------
   // New blocks between two run() calls: those that build() would create for `refinement`,
   // with the state of the flow moved to them. For velocity and pressure, also under a uniform
-  // body force (set_body_force), with walls,
+  // body force (set_body_force), and for scalars of the lattice schemes (add_scalar) with
+  // buoyancy and source terms; with walls,
   // inlets, outlets and bodies at rest (std::logic_error names what else is in the way), at
   // least one step after the start and after the last rebuild. The blocks at a body stay, and
   // those at a wall that does not lie on the faces of level-0 cells (std::runtime_error).

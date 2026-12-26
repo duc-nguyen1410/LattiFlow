@@ -135,7 +135,7 @@ def test_single_precision(device):
         pytest.skip("single precision (configured without -DLATTIFLOW_SINGLE_PRECISION=ON)")
     s = solver(2, boxes_at((16, 24), 3), device, precision="single")
     worst, moment = largest_changes(s, 3, 30)
-    assert worst.max() < 1e-6 and moment.max() < 1e-6
+    assert worst.max() < 1e-7 and moment.max() < 1e-7  # measured on a CPU: 3.9e-9
 
 
 def finer(a):

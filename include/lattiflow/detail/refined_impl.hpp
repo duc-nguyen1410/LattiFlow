@@ -933,6 +933,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     std::vector<SrcT> before;
     for (int L = 0; L < num_levels(); ++L) before.push_back(sources(L));
     scalars_[s].rate = src.rate;
+    scalars_[s].field = any ? src.field : ScalarFn();
     for (int a = 0; a < 3; ++a) scalars_[s].g[a] = a < D ? src.velocity[a] : 0.0;
     for (int L = 0; L < num_levels(); ++L)
       levels_[L].sc[s].q =
@@ -1465,6 +1466,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     double expansion = 0.0, reference = 0.0;
     // Source term (set_scalar_source) and sponge target (set_sponge), level-0 values.
     double rate = 0.0, g[3] = {0.0, 0.0, 0.0};
+    ScalarFn field;       // its part per cell as given, for the cells of new blocks (refined_rebuild.hpp)
     bool relax = false;   // relaxed by the sponge
     double target = 0.0;  // towards this value (or the level's profile tf)
     bool fv = false;      // a finite-volume scheme (refined_weno.hpp)
@@ -3372,6 +3374,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     Store<Exec> tables[2], records, work;
     int turn = 0;
     std::vector<std::array<FView, 2>> room;
+    std::vector<std::array<FView, 2>> scalars;  // the same for lattice scalar s of level L, at L * kMaxScalars + s
     PhaseRoom phase;  // two fluids
   };
   Kept kept_;

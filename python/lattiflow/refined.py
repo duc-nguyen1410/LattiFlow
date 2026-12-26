@@ -724,10 +724,12 @@ class RefinedSolver:
         Give it before the first step, with ``refine=`` in the constructor
         (``refine=[]`` for no fixed boxes). Velocities, walls, inlets, outlets,
         free-slip and periodic sides and bodies at rest work with it, with
-        every collision model and LES, and with a uniform body force
-        (:attr:`body_force`, also one that changes during the run); everything
-        else (scalars, a force per cell, moving bodies, porous zones, sponge
-        layers, time averages) is an error at the start of the run."""
+        every collision model and LES, with a uniform body force
+        (:attr:`body_force`, also one that changes during the run) and with
+        scalars of the lattice schemes (:meth:`add_scalar`: buoyancy, source
+        terms, every boundary rule of a scalar); everything else (finite-volume
+        scalars, a force per cell, moving bodies, porous zones, sponge layers,
+        time averages) is an error at the start of the run."""
         if self._refine is None:
             raise RuntimeError("set_adaptive_refinement() needs refine= in the constructor: a list of "
                                "boxes that stay refined, or refine=[]")

@@ -228,7 +228,7 @@ CIRCLE = lf.circle(centre=(8, 8), radius=3)
 REFUSED = [
     ("immersed bodies", lambda s: s.add_geometry(CIRCLE, method="ibm")),
     ("porous zones", lambda s: s.add_porous(0.5, 10.0)),
-    ("scalars", lambda s: s.add_scalar(0.01)),
+    ("scalars of a finite-volume scheme", lambda s: s.add_scalar(0.01, scheme="fv")),
     ("Brinkman", lambda s: s.set_brinkman(np.full((32, 32), 0.01))),
     ("sponge", lambda s: s.set_sponge(np.full((32, 32), 0.01))),
     ("force per cell", lambda s: s.set_body_force_field(np.full((2, 32, 32), 1e-6))),

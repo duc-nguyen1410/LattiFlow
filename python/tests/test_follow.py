@@ -398,7 +398,7 @@ def test_ecs_refuses():
 REFUSED = [
     ("immersed bodies", lambda s: s.add_geometry(lf.circle(centre=(8, 8), radius=3), method="ibm")),
     ("porous zones", lambda s: s.add_porous(0.5, 10.0)),
-    ("scalars", lambda s: s.add_scalar(0.01)),
+    ("scalars of a finite-volume scheme", lambda s: s.add_scalar(0.01, scheme="fv")),
     ("a sponge", lambda s: s.set_sponge(np.full((32, 32), 0.01))),
     ("a sponge.*set_drag", lambda s: s.set_drag(0.01)),
     ("a sponge.*set_rotation", lambda s: s.set_rotation(0.01)),
