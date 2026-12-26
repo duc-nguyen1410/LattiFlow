@@ -623,8 +623,9 @@ class RefinedSolver:
         if self._refine is not None:
             refine = list(self._refine) + list(refine)
             self._near = refine_near = self._near if refine_near is None else refine_near
-        if self._follow:  # the blocks at a body stay on the finest level
-            bodies = {id: self._follow[3] for id, _ in self._solid_shapes + self._wall_shapes}
+        if self._follow:  # the blocks at a body stay on the finest level, a porous shape is one
+            bodies = {id: self._follow[3]
+                      for id, _ in self._solid_shapes + self._wall_shapes + self._porous_shapes}
             refine_near = {**bodies, **(refine_near or {})}
         fn = None
         shapes = self._porous_shapes  # of add_geometry(porosity=...)
@@ -658,10 +659,12 @@ class RefinedSolver:
             points = list(_np.indices(self.shape).reshape(self.dim, -1) + 0.5)
             ids = fn(*points, *[0 * points[0]] * (3 - self.dim)).reshape(self.shape)
             beside = _np.isin(ids, outlets)
+            zone = ids >= 128  # a porous zone stays on one level: its blocks and those beside them too
             for axis in range(self.dim):
                 beside = beside | _np.roll(beside, 1, axis) | _np.roll(beside, -1, axis)
+                zone = zone | _np.roll(zone, 1, axis) | _np.roll(zone, -1, axis)
             edge = max(1, self.block_size >> self._follow[3])
-            for lo in _np.unique(_np.argwhere((ids == 0) & beside) // edge, axis=0) * edge:
+            for lo in _np.unique(_np.argwhere(((ids == 0) & beside) | zone) // edge, axis=0) * edge:
                 lo, rest = lo.tolist(), [0.0] * (3 - self.dim)
                 keep.append((lo + rest, [a + edge for a in lo] + rest, 0))
         near = [(int(k), int(v)) for k, v in (refine_near or {}).items()]
@@ -730,12 +733,21 @@ class RefinedSolver:
         rotation (:meth:`set_sponge`, :meth:`set_drag`, :meth:`set_rotation`),
         a Brinkman field (:meth:`set_brinkman`) and with scalars of every
         scheme (:meth:`add_scalar`: buoyancy, source terms, bounds, eddy
-        diffusivity, every boundary rule of a scalar); everything else (moving
-        bodies, porous zones, time averages) is an error at the start of the
-        run. What was given per cell as a function is evaluated again at the
-        cells of new blocks, an array is interpolated there. A scalar of a
-        finite-volume scheme starts its time step anew on new blocks, as after
-        :meth:`set_scalar`."""
+        diffusivity, every boundary rule of a scalar) and with porous zones;
+        everything else (moving bodies, time averages) is an error at the
+        start of the run. What was given per cell as a function is evaluated
+        again at the cells of new blocks, an array is interpolated there. A
+        scalar of a finite-volume scheme starts its time step anew on new
+        blocks, as after :meth:`set_scalar`.
+
+        A porous zone stays on one level, as on a fixed refined grid. A porous
+        shape (``add_geometry(shape, porosity=...)``) is treated like a body
+        at rest: the blocks at the shape are on the finest level from the
+        start and stay there, and the rule above decides about the rest. The
+        blocks of a zone that the geometry function marks
+        (:meth:`add_porous`) keep the level that they have at the start:
+        level 0, or the one of a box of ``refine=`` or of
+        ``refine_near={zone: level}`` in :meth:`build`."""
         if self._refine is None:
             raise RuntimeError("set_adaptive_refinement() needs refine= in the constructor: a list of "
                                "boxes that stay refined, or refine=[]")

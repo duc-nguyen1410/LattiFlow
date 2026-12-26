@@ -227,7 +227,6 @@ def test_values_of_new_blocks(device, jump):
 CIRCLE = lf.circle(centre=(8, 8), radius=3)
 REFUSED = [
     ("immersed bodies", lambda s: s.add_geometry(CIRCLE, method="ibm")),
-    ("porous zones", lambda s: s.add_porous(0.5, 10.0)),
     ("time averages", lambda s: s.start_averaging()),
 ]
 

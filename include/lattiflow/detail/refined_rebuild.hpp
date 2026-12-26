@@ -954,7 +954,6 @@ template <class S, class Exec, class Real, int B>
 void RefinedKokkosSolver<S, Exec, Real, B>::can_change(const char* call) const {
   if (two_.on) return;  // check_two_fluids()
   const char* no = ibm_.num_bodies() > 0              ? "immersed bodies (IBM)"
-                   : next_porous_ > kFirstPorousId    ? "porous zones (add_porous)"
                    : !avg_.levels.empty()             ? "time averages (start_averaging)"
                                                       : nullptr;
   if (no != nullptr)
@@ -1066,6 +1065,22 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
     }
     bool ids = false;  // some cell has one
     for (const LevelTables& l : t) ids = ids || std::count(l.ids.begin(), l.ids.end(), 1) > 0;
+    // A porous zone stays on the level it has, like a body: its cells are not made anew from
+    // those of another level (their equilibrium has the porosity in it, and a zone must not touch
+    // a face between two levels, refined_layout.hpp). The blocks at a porous shape are held by
+    // the rule of the bodies (refined.py); other zones need Refinement::near or a box.
+    for (int L = 0; L < nlev && next_porous_ > kFirstPorousId && set_at_ >= 0; ++L)
+      for (int b = 0; b < t[L].nblocks; ++b) {
+        if (!t[L].ids[b] || plan.levels[L].blocks[b][0] >= 0) continue;
+        const CellId* f = &t[L].flags[std::size_t(b) * Shape::cells];
+        for (int p = 0; p < Shape::cells; ++p)
+          if (f[p] >= kFirstPorousId)
+            throw std::runtime_error(
+                "lattiflow::RefinedSolver: the blocks of porous zone " + std::to_string(int(f[p])) +
+                " would change their level during the run. A porous zone stays on the level that it "
+                "has at the start: hold its blocks there with refine_near={zone: level} (Refinement::near) "
+                "or with a refinement box around the zone");
+      }
     std::vector<std::vector<std::array<int, 2>>> inlet(nlev);  // cell, block: cells of new blocks
     std::vector<std::vector<std::array<Real, 3>>> speed(nlev);  // with an inlet profile, its velocity
     for (int L = 0; L < nlev && !profiles_.empty(); ++L)

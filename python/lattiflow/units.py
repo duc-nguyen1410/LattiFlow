@@ -798,9 +798,11 @@ class Simulation:
         sponge layers, a drag and a rotation (:meth:`set_sponge`,
         :meth:`set_drag`, :meth:`set_rotation`) and with scalars of every scheme
         (:meth:`add_scalar`: gravity, sources, bounds, eddy diffusivity,
-        every boundary rule of a scalar). Everything else stops at the start
-        of the run with an error that names it: moving bodies, porous zones,
-        time averages.
+        every boundary rule of a scalar) and with porous zones. Everything
+        else stops at the start of the run with an error that names it: moving
+        bodies, time averages. A porous shape
+        (``add_geometry(shape, porosity=...)``) is treated like a body at rest:
+        its blocks are on the finest level from the start and stay there.
 
         **Two fluids** (:meth:`add_phase_field`, before or after this call), in
         2D: the finest level, ``max_level``, lies around the interface and

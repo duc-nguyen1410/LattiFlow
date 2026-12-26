@@ -448,7 +448,8 @@ class RefinedSolver {
   // with the state of the flow moved to them. For velocity and pressure, also under a uniform
   // body force (set_body_force) or one per cell (set_body_force_field), with a sponge layer
   // (set_sponge) or a Brinkman field (set_brinkman), and for scalars of every scheme (add_scalar)
-  // with buoyancy and source terms; with walls,
+  // with buoyancy and source terms, and with porous zones, whose blocks must stay (hold them with
+  // Refinement::near or a box; std::runtime_error names a zone whose blocks would change); with walls,
   // inlets, outlets and bodies at rest (std::logic_error names what else is in the way), at
   // least one step after the start and after the last rebuild. The blocks at a body stay, and
   // those at a wall that does not lie on the faces of level-0 cells (std::runtime_error).

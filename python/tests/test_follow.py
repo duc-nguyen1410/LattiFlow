@@ -397,7 +397,6 @@ def test_ecs_refuses():
 
 REFUSED = [
     ("immersed bodies", lambda s: s.add_geometry(lf.circle(centre=(8, 8), radius=3), method="ibm")),
-    ("porous zones", lambda s: s.add_porous(0.5, 10.0)),
     ("time averages", lambda s: s.start_averaging()),
 ]
 
