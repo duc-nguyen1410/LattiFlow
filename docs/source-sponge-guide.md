@@ -352,8 +352,8 @@ these.
 | MPI (`Config::mpi_comm`) | supported; the results equal the one-device run bit for bit |
 | probes, VTK output, post-processing (`derived`, reductions, averages) | supported; they read the velocity and the scalars with the sponge and the source taken into account |
 | `RefinedSolver` | supported, see §7 |
-| sponge with a rotation (`set_rotation`), uniform 3D grid | supported, also with a Stokes drift (§8) |
-| sponge with a drag (`set_drag`); sponge with a rotation in 2D or on a refined grid | not yet: the second of the two calls raises `NotImplementedError` (with `Simulation` on a refined grid: the first `run`) |
+| sponge with a rotation (`set_rotation`), 3D, uniform and refined grids | supported, also with a Stokes drift (§8) |
+| sponge with a drag (`set_drag`); sponge with a rotation in 2D | not yet: the second of the two calls raises `NotImplementedError` (with `Simulation` on a refined grid: the first `run`) |
 | sponge with moving (IBM) bodies | not yet: `run` raises an error |
 | porous zones with a rotation, or with a drag that differs between the components | not available: `run` raises an error |
 | sponge with a phase field | not yet: `run` raises an error |
@@ -562,7 +562,7 @@ What the numbers say:
 ## 8. Wind and waves on a flat surface
 
 Two inputs of `Simulation` for a layer of water under a flat surface, on a
-uniform grid: the stress of the wind on a free-slip face, and the Stokes drift
+uniform or a refined grid (§8.7): the stress of the wind on a free-slip face, and the Stokes drift
 of the surface waves (Craik-Leibovich equations). The surface itself stays
 flat; the waves are present only through their drift.
 
@@ -601,7 +601,8 @@ face with the stress: every fluid cell next to the face then gets the whole
 stress. With `Solver` do the same in `geometry`. Beside an edge cell of a wall
 the fluid gets only half of the component that points at the wall, and the total
 mass changes in every step by half of this component per cell of the edge,
-unless a wall has the opposite edge too. Not on a refined grid.
+unless a wall has the opposite edge too. On a refined grid the stress acts in
+the cells of every level next to the face (§8.7).
 
 ### 8.2 Stokes drift: `set_stokes_drift`
 
@@ -649,7 +650,8 @@ drift; their equations do not change.
   $\mathbf{u}_E$, not for $\mathbf{u}$.
 - **Output.** `sim.stokes_drift()` returns the drift at the cell centres in
   the shape and unit of `sim.velocity()`; the Eulerian mean is
-  `sim.velocity() - sim.stokes_drift()`.
+  `sim.velocity() - sim.stokes_drift()`. On a refined grid it comes on the
+  uniform grid of the finest level, or of `level=`, like `sim.velocity()`.
 - **Start.** Call `set_stokes_drift` before `set_velocity`. The fluid at rest
   in the Eulerian mean is $\mathbf{u} = \mathbf{u}_s$, not zero:
   `sim.set_velocity(lambda x, y, z: (u_s(z), v_s(z), 0 * z))`.
@@ -771,12 +773,13 @@ which the solver stores per cell when the target is not zero.
 
 | Combination | Status |
 |---|---|
-| uniform grid, 3D, D3Q19 / D3Q27, BGK, TRT, MRT, HRR, CPU and GPU | supported |
+| uniform and refined grids (fixed boxes or adaptive refinement, §8.7), 3D, D3Q19 / D3Q27, BGK, TRT, MRT, HRR, CPU and GPU | supported |
 | `set_rotation`, `set_body_force`, `set_body_force_field`, gravity and buoyancy, scalars | supported: the forces add |
 | sponge layers (`set_sponge`) | supported: they relax the Eulerian mean |
 | wind stress alone (`stress=`), 2D and 3D, any face; also with `set_drag` and bodies | supported |
 | LES (`smagorinsky=`) | runs; the eddy viscosity acts on $\mathbf{u}$, the drift included |
-| refined grids; 2D (Stokes drift) | not yet: `set_stokes_drift` and `stress=` raise `NotImplementedError` |
+| 2D (Stokes drift) | not yet: `set_stokes_drift` raises `NotImplementedError` |
+| a wind stress with two fluids on a refined grid | not available (every boundary is a wall there): an error |
 | `set_drag`, bodies (`add_geometry`) | not yet: the second of the two calls raises `NotImplementedError` |
 | porous zones, a phase field, the adjoint (through `sim.solver`) | not available: `run` raises an error that names the Stokes drift (`set_brinkman` too, if it is called after the drift) |
 | MPI | not available: `Solver::set_rotation_profile` raises an error |
@@ -895,3 +898,72 @@ of Oceananigans by 3.6 % of its range (r.m.s.). Without waves it differs by 11 %
 and all five runs have the peak 4 to 7 m deeper; the cause is not known.
 Set-up, profiles and run times: [Langmuir turbulence](examples/langmuir_turbulence.md).
 Script: [langmuir_turbulence.py](langmuir/langmuir_turbulence.py).
+
+### 8.7 On a refined grid
+
+The stress, the Stokes drift, a rotation that differs from plane to plane and a
+sponge layer together with a rotation work on a refined grid with the same
+calls, with fixed boxes (`refine=[...]`) and with adaptive refinement
+([grid refinement](user-guide/grid-refinement.md)). Every level takes the values
+at the centres of its own cells. Level $L$ has cells of $2^{-L}$ level-0 cells
+and steps of $2^{-L}$ level-0 steps; velocity and density are the same numbers
+on every level, and the lattice viscosity of level $L$ is $\nu_L = 2^L\nu_0$.
+
+- **Stress.** The term of §8.1 that a free-slip face adds to the reflected
+  populations belongs to a shear $\partial u_t/\partial n = \gamma$ with
+  $\tau_l = \nu\gamma$ in the units of the level. There
+  $\gamma_L = 2^{-L}\gamma_0$ and $\nu_L = 2^L\nu_0$, so $\tau_l$ is the same
+  number on every level: no level factor. In one level-0 step a cell of level
+  $L$ takes the stress $2^L$ times, on $2^{-(d-1)L}$ of the area and in
+  $2^{-dL}$ of the volume: the momentum per volume and step is the same.
+- **Forces that depend on the velocity** (the Coriolis parameter, the rate of a
+  sponge, a drag): a step of level $L$ uses $2^{-L}$ of the level-0 value, like
+  the body force. The velocity $\mathbf{u}_t'$ of §8.4, at which the sponge and
+  the rotation cancel, does not depend on the level.
+- **Rotation per plane.** Every level takes $\mathbf{f}$ at the centres of its
+  own cells. A function `f(z)` is evaluated there. An array `(nz, 3)`, one vector
+  per level-0 plane, is interpolated linearly between the centres of the level-0
+  planes, with the value of the nearest plane in the outer half of the first and
+  of the last one.
+- **Stokes drift.** On level $L$ with the cell size $h = 2^{-L}$ the vortex force
+  uses $du_s/dz = [u_s(z + h/2) - u_s(z - h/2)]/h$ and the viscous force
+  $-\nu\,[u_s(z + h) - 2u_s(z) + u_s(z - h)]/h^2$. The stress of the drift at a
+  free-slip face is one number per face,
+  $\nu\,[u_s(z_f + h/2) - u_s(z_f - h/2)]/h$ with $h$ the smallest cell of the
+  grid when `set_stokes_drift` is called. A wall holds $\mathbf{u}_s(z_f)$, and a sponge relaxes to its target plus
+  $\mathbf{u}_s(z)$ at the cell centres of the level.
+
+Without boxes (`refine=[]`) each of these inputs gives the uniform solver to
+round-off (within 10⁻¹⁵ in the velocity), and a box that is refined as a whole
+gives the uniform grid of its cells (2 × 10⁻¹⁵). With level edges inside the
+flow (`python/tests/test_refined_ocean.py`; double precision):
+
+| Case | Result |
+|---|---|
+| wind stress, steady linear profile, level edge parallel to the stressed face | exact: 5.6 × 10⁻¹² of the velocity $U$ of the profile |
+| the same, level edge that crosses the face | 1.5 × 10⁻⁴ of $U$ (a moving wall in place of the stress: 3.8 × 10⁻⁵) |
+| rotation per plane, an array against the same profile as a function | 4 to 5 × 10⁻⁵ of a velocity of 4 × 10⁻² |
+| sponge with a rotation, the fixed point | within 6 × 10⁻¹⁴ |
+| Stokes drift, fluid at rest in the Eulerian mean, and the Stokes-Ekman layer of §8.3; 30 cells, a part of the box on level 1 | error 1.6 to 1.8 × 10⁻³, and 3.7 to 4.6 × 10⁻³ |
+| the same two cases on uniform grids: 30 cells; 60 cells with the lattice viscosity of level 1 | 1.9 × 10⁻⁴ and 8.9 × 10⁻⁴; 1.6 × 10⁻³ and 3.8 × 10⁻³ |
+| blocks that change during the run: steady shear flow under a stress; fixed point of a sponge with a rotation per plane | stay within 7.7 × 10⁻¹² of $U$ and 2 × 10⁻¹⁴ |
+
+Two things follow for a set-up:
+
+- With a stress, let a refinement box reach along the whole face, or keep its
+  edge parallel to the face. Where a level edge crosses the face, the coupling
+  of the levels leaves a small error in the shear flow
+  ([known issue 44](known-issues.md)).
+- The error of the Stokes drift on the finer level is that of its doubled
+  lattice viscosity (the last rows on the drift): refine with a small lattice
+  viscosity on level 0.
+
+Langmuir cells at $R = 1000$ (§8.6), in a short run to $t = 2\,d^2/\nu$: the
+growth rate is 2.2881 on a uniform grid of 30 cells, 2.3013 with 60 cells, and
+2.2764 with 30 cells and the top half on level 1; linear theory gives 2.3094. In
+this run the refined grid was not closer to the theory than the coarse uniform
+one.
+
+Still an error on a refined grid: a wind stress with two fluids, and a rotation
+per plane or a Stokes drift together with immersed bodies, porous zones or two
+fluids.

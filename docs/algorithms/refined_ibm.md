@@ -13,7 +13,11 @@ A body lives on one level $L$ (the level of the leaf block containing its
 centre) and runs the regular solver's multi-direct forcing on that level, in
 level-$L$ units, at every level-$L$ step. Only the access to the Eulerian
 fields changes: a level is a list of blocks, so cell $(x, y, z)$ is found
-through a block lookup. The user sees level-0 units.
+through a block lookup. The user sees level-0 units. With adaptive refinement
+$L$ is the level of the body (`max_level` of `add_geometry`, default that of
+`set_adaptive_refinement`), and the blocks of level $L$ are made around it at
+every look at the flow
+([refined_follow.md](refined_follow.md#shapes-and-bodies-that-move)).
 
 ```{image} ../pictures/ibm_on_level.png
 :alt: A circular body with markers on its surface inside the fine cells of level 1, which coarse cells of level 0 surround. One marker reaches four by four cells. A dashed box, the body plus three cells, lies inside level 1
@@ -30,12 +34,15 @@ through a block lookup. The user sees level-0 units.
 | `RefinedIbmField` | the IBM force field of one level as `BlockStreamCollide` sees it: `add(p, b, Fx, Fy, Fz)` adds `f[a](p, b)`; off (`on = false`) on levels without bodies |
 | `BlockLocator` | level cell $(x,y,z)$ → (block, padded cell index): dense table over the bounding box of the level's blocks, in block units; missing blocks map to the void block `nblocks` |
 | `BlockCellField`, `BlockCellMoments` | adapters with the `(x, y, z)` / `(x, y, z, c)` call of a dense view, so `IbmInterpolate` and `IbmSpread` of `ibm.hpp` run unchanged |
-| `BlockIbmMoments` | step 1: in a box around a body, clears the force field and computes ρ and $\mathbf u_0 = (\mathbf j + \mathbf F_L/2)/\rho$ from the pulled populations (bounce-back at walls; ρ = 0 at boundary cells) |
+| `BlockIbmMoments` | step 1: in a box around a body, clears the force field and computes ρ and $\mathbf u_0 = (\mathbf j + \mathbf F_L/2)/\rho$ from the pulled populations (bounce-back at walls; ρ = 0 at boundary cells); $\mathbf F_L$ is every other force of the cell: the uniform force, the buoyancy of the lattice scalars and the force per cell |
 | `IbmAccumulate` | after the iterations: per marker, $-2^{-L(d-1)}\mathbf F_m w_m$ and $2^{-L}\mathbf X_m\times(\cdot)$, summed over the substeps (level-0 units) |
 | `RefinedIbm::add` | registers a body; refuses `Staircase` (interpolated walls of resting bodies go to `add_wall_body()`, [refined_step.md](refined_step.md#curved-walls)); keeps the spring mount; centre and radius from level-0 markers |
 | `RefinedIbm::mark_near` | `Refinement::near {body id, L}`: marks the samples within $R_0 + 4\cdot2^{-L} + \tfrac12$ of the centre so `make_leaves()` refines there |
 | `RefinedIbm::built` / `place` | after `build()`: block lookups, then for every body the level, markers at scale $2^L$, enclosed volume (cells of level $L$ inside, as `Solver`), spring constants in level-$L$ units, region check |
 | `RefinedIbm::check_region` | every block touching $[\lfloor c - R\rfloor - 3, \lceil c + R\rceil + 3]$ must be of level $L$; throws `invalid_argument` at placement, `runtime_error` during the run |
+| `RefinedIbm::box` | adaptive refinement: the box that the blocks of the body's level must cover until the next look at the flow |
+| `RefinedIbm::steps_inside` | for how many steps every body stays inside the cells that `check_region()` asks for |
+| `RefinedIbm::keep` | new blocks during a run: the bodies stay as they are, the force field goes with the blocks that stay |
 | `RefinedIbm::forcing` | per level-$L$ step: check, internal-mass sum, `BlockIbmMoments`, 4 × (`IbmInterpolate`, `IbmSpread`), `IbmAccumulate` |
 | `RefinedIbm::move` | `spring_step()`, `IbmMove`, centres $\mathbf c \mathrel{+}= \mathbf V$ |
 | `RefinedIbm::spring_step` | spring-mounted bodies: `IbmBodyForce`, `SpringBody::step()` over one level-$L$ step, the record of `body_history()` |

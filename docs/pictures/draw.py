@@ -1419,8 +1419,8 @@ def ibm_on_level():
     note(2.74, RED, "markers on the surface",
          ("0.7 cells apart and 0.5 cells inside, in cells of the body's level",), at(marks[36]))
     note(1.64, PINK, "the body plus 3 cells must be on that level",
-         ("checked when the body is placed and before every step: a moving",
-          "body needs fine blocks along its whole path"), (fx + (hi[0] + 1) * df, fy + 4.5 * df))
+         ("checked at placement and before every step: fixed boxes must cover",
+          "its whole path; with adaptive refinement the blocks go with the body"), (fx + (hi[0] + 1) * df, fy + 4.5 * df))
     t = say(5.75, 0.80, "refine_near={body: 1}", SLATE, 10.5, **MONO)
     say(5.75 + size(t)[0] + 0.12, 0.80, "refines the grid around a body.", GREY, 10.5)
     say(5.75, 0.50, "Positions, forces and torques are in the units of level 0.", GREY, 10.5)
@@ -1563,7 +1563,7 @@ def adaptive_refinement():
 
     x = 8.35                                                       # what does not change
     say(x, yb + e - 0.06, "What stays", fs=12, weight="bold")
-    for k, text in enumerate(("the boxes of refine= stay refined", "the blocks at a body stay on max_level",
+    for k, text in enumerate(("the boxes of refine= stay refined", "the blocks at a shape keep its level",
                               "the blocks at an open outlet keep", "the level that they have at the start")):
         if k < 3:
             ax.plot(x + 0.08, yb + e - 0.40 - 0.27 * k, "s", color=SLATE, ms=5)

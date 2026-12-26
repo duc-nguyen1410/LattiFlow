@@ -204,8 +204,8 @@ $\lfloor \mathbf c_L - R_L\rfloor - 4$ to $\lceil \mathbf c_L + R_L\rceil + 4$
 - pull-stream the populations of time $t$ (`l.cur`, halos filled) with
   bounce-back at walls, as the stream-collide kernel does;
 - $\rho = \sum_i f_i$, $\mathbf u_0 = (\sum_i \mathbf c_i f_i + \mathbf F_L/2)/\rho$
-  with the level's uniform force $\mathbf F_L = 2^{-L}\mathbf F_0$ and its
-  buoyancy;
+  with the level's uniform force $\mathbf F_L = 2^{-L}\mathbf F_0$, its
+  buoyancy and its force per cell;
 - boundary cells get $\rho = 0$ and are skipped by the interpolation.
 
 This is `IbmMoments` of the regular solver with the block lookup; it is the
@@ -380,8 +380,11 @@ $$
 around the body's centre is refined to that level (and the 2:1 balance adds
 the intermediate levels around it). The extra 4 level-$L$ cells cover the
 3-cell margin of the check; the half level-0 cell covers the sampling of the
-block test. This box is fixed at `build()`: refinement is static, so a body
-that moves needs a `RefineBox` over its whole path.
+block test. This box is fixed at `build()`. With fixed blocks a body that moves
+therefore needs a `RefineBox` over its whole path. With adaptive refinement
+(`set_adaptive_refinement()`) the solver makes the blocks of the body's level
+around it at every look at the flow, and they go with the body
+([how](algorithms/refined_follow.md#shapes-and-bodies-that-move)).
 
 **Static bodies** are not affected by any of this: `add_geometry()` with the
 default `method="auto"` gives a resting body an interpolated wall, as on
@@ -413,7 +416,8 @@ become
 `body_history(id)` has one row per level-0 step: displacement and velocity at
 its end, and the force averaged over its $2^L$ substeps (what
 `boundary_force()` returns after that step). The check of §4.9 runs before
-every substep, so the refined box must cover the whole swing of the body.
+every substep, so with fixed blocks the refined box must cover the whole swing
+of the body.
 
 Measured on the CPU, double precision, BGK, two levels against the uniform
 grid with the fine cell size:
@@ -574,8 +578,10 @@ A moving body: give `velocity=` / `angular_velocity=` to `add_geometry()` or
 call `sim.set_body_motion(cyl, velocity=(vx, vy), angular_velocity=w)` between
 runs (level-0 units: $w$ in radians per level-0 step);
 `sim.body_position(cyl)`, `sim.body_displacement(cyl)` and
-`sim.body_velocity(cyl)` report the motion. The refinement must cover the
-whole path (§4.9). [`examples/cylinder_refined_ibm.py`](../examples/cylinder_refined_ibm.py)
+`sim.body_velocity(cyl)` report the motion. With fixed blocks the refinement
+must cover the whole path (§4.9); with adaptive refinement the blocks go with
+the body ([grid refinement](user-guide/grid-refinement.md#adaptive-refinement)).
+[`examples/cylinder_refined_ibm.py`](../examples/cylinder_refined_ibm.py)
 is a complete example, set up with `lattiflow.Simulation`.
 
 ### 6.2 C++
@@ -607,16 +613,17 @@ const auto f = sim->boundary_force(cyl, sim->body_position(cyl));  // Fx, Fy, Fz
 - **One level per body.** A body cannot straddle an interface; a large body
   needs a refined region larger than itself plus 3 cells (plus the 2:1 balance
   layer of blocks around it).
-- **Static refinement.** The grid does not follow the body; cover its whole
-  path with a `RefineBox`.
+- **Fixed blocks do not follow the body**: cover its whole path with a
+  `RefineBox`, or turn on adaptive refinement (`set_adaptive_refinement()`),
+  which makes the blocks of the body's level around it and moves them with it.
 - **No free rotation.** A spring mount moves the body along its free axes;
   its rotation stays prescribed, as on the uniform grid.
 - **Two bodies closer than about four cells** of their level interact
   through overlapping delta functions, as on the uniform grid.
 - **No MPI** for the refined solver.
-- **Not together with** a sponge layer, a drag or a rotation, a Brinkman field
-  (`set_brinkman`) or a body force per cell (`set_body_force_field`): `run()`
-  throws.
+- **Not together with** a sponge layer, a drag or a rotation or a Brinkman
+  field (`set_brinkman`): `run()` throws. A body force per cell
+  (`set_body_force_field`) works with immersed bodies.
 - The internal-mass correction covers translation only (no rotational
   inertia of the enclosed fluid), as on the uniform grid.
 

@@ -84,7 +84,7 @@ side: [level_coupling.md](level_coupling.md).
 | `level_values()`, `level_box()` | raw data per level for VTK ([vtk.md](vtk.md)) |
 | `device_*(level)`, `probe(cells, level)`, `run_probes()` | zero-copy views of one level and point probes ([refined_output.md](refined_output.md)) |
 | `total_mass()` | $\sum_L 2^{-dL}\sum_{\text{fluid}}\sum_i f_i$ |
-| `boundary_force()` | IBM body: `RefinedIbm::force()`; wall id: $\sum_L 2^{-(d-1)L}$ × the link sum of level $L$ ([momentum_exchange.md](momentum_exchange.md)) |
+| `boundary_force()` | IBM body: `RefinedIbm::force()`; wall id: $\sum_L 2^{-(d-1)L}$ × the link sum of level $L$ ([momentum_exchange.md](momentum_exchange.md)); porous shape or zone: the drag of its cells, every level with its volume |
 
 ## Debugging tips
 

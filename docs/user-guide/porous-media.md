@@ -82,22 +82,50 @@ Rules:
 - Only fluid cells are taken. Boundary cells and the cells of bodies (ids
   1–127) stay as they are, so a shape may reach into a wall.
 - Where two porous shapes overlap, the later call takes the cells.
-- A zone does not move and has no sharp wall: `velocity`, `angular_velocity`,
-  `spring` and `method="ibm"` or `"interpolated"` together with `porosity`
-  raise a `ValueError`.
-- Order: `geometry` first, then the porous shapes, then the solid bodies
-  (setting `geometry` replaces bodies and zones). A porous shape added after
-  a body with an interpolated wall (the default for a static body) or an IBM
-  body raises a `RuntimeError`, because marking the cells would remove that
-  body; bodies added with `method="staircase"` may come first.
+- A porous shape has no sharp wall: `method="ibm"` or `"interpolated"`
+  together with `porosity` raises a `ValueError`.
+- Order: `geometry` first (setting it replaces bodies and zones), then porous
+  shapes and solid bodies in any order.
 - `RefinedSolver.add_geometry(shape, porosity=..., permeability=...)` does
   the same, for a polygon in 2D and a mesh or STL file in 3D: call it before
   `build()`, which marks the cells on every level where its `geometry` gives
-  fluid.
+  fluid. A shape that moves can be added after `build()` too.
 
 Example with an exact solution:
 [examples/porous_channel.py](../../examples/porous_channel.py), flow over and
 through a porous bed.
+
+## A porous shape that moves
+
+With `velocity`, `angular_velocity` or `spring` the same call gives a porous
+shape that moves like a body, on `Simulation`, `Solver` and `RefinedSolver`, for
+example `sim.add_geometry(shape, porosity=0.7, permeability=K, velocity=(U, 0.0))`.
+`set_body_motion(id, ...)` changes the motion later. The shape has the calls of
+an immersed body: `body_position`, `body_displacement`, `body_velocity`,
+`body_history` and `force(id)`.
+
+- The medium fills the part of each cell that the shape covers, so the force is
+  smooth while the shape crosses cells. The drag acts on the velocity of the
+  fluid relative to the body.
+- `force(id)` is the drag of the fluid on the solid matrix, summed over the
+  shape; it works for a shape or a zone at rest too. For a shape that
+  accelerates it holds the reaction to the inertia of the fluid in the pores, so
+  the `mass` of `spring=` is the mass of the matrix alone.
+- On a refined grid the shape lies on one level, under the rules of an immersed
+  body: the blocks of that level cover its path, or go with it with
+  [adaptive refinement](grid-refinement.md#adaptive-refinement).
+- A moving shape must not reach the cells of a porous zone at rest, where two
+  drags would act on the fluid: the run stops there.
+- Not yet together with a moving porous shape: checkpoints, sponge layers,
+  finite-volume scalars, two fluids and the adjoint. Each gives an error.
+- A porosity below about 0.3 can make the model unstable at ordinary speeds, for
+  zones at rest too ([known issue 43](../known-issues.md)).
+
+Measured on a cylinder of 32 cells (Re 20 and 100, Darcy numbers 10⁻¹ to 10⁻⁴,
+porosities 1, 0.7 and 0.4): a shape with velocity 0 has the drag of the same shape
+marked on the cells within 0.3 to 1.6 %, and a shape that moves through fluid at
+rest has the drag of the shape at rest in a stream within 0.2 %. Equations and
+more numbers: [guide §5.9](../scalar-porous-guide.md#59-a-porous-shape-that-moves).
 
 ## Zone ids in the geometry array
 

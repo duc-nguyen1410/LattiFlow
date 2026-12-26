@@ -142,7 +142,8 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `add_geometry(shape, scale, offset, method)` (earlier name: `add_body`) | m | `add_geometry` |
 | `add_geometry(shape, velocity=, angular_velocity=)`, `set_body_motion(id, velocity, angular_velocity)` | m/s, rad/s | `add_geometry`, `set_body_motion` |
 | `add_geometry(shape, spring=dict(mass=, stiffness=, damping_coefficient=, dof=))` | kg, N/m, kg/s in 3D; kg/m, N/m², kg/(m s) in 2D (per metre of depth) | `add_geometry(spring=...)` |
-| `add_geometry(shape, porosity=, permeability=, forchheimer=)`: a porous zone | no unit, m², no unit | `add_geometry(porosity=...)` |
+| `add_geometry(shape, porosity=, permeability=, forchheimer=)`: a porous zone; with `velocity=`, `angular_velocity=` or `spring=` a porous shape that moves like a body | no unit, m², no unit | `add_geometry(porosity=...)` |
+| `add_geometry(shape, max_level=)`: with adaptive refinement, the level of the blocks around this shape | no unit | `add_geometry(max_level=...)` |
 | `body_position(id)`, `body_history(id)` | m; s, m, m/s, N (2D: N/m) | `body_position`, `body_history` |
 | `add_scalar(diffusivity, name="T")`, then `sim["T"]`; `sim["u"]`, `sim["p"]`, `sim["rho"]` for velocity, pressure, density | the scalar's unit; m/s, Pa, kg/m³ | `scalar`, `velocity`, `density` |
 | `add_scalar(diffusivity, initial, expansion, reference)` | m²/s, the scalar's unit, 1 over that unit | `add_scalar` |
@@ -161,7 +162,7 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `set_rotation(f)`, 3D also `set_rotation((fx, fy, fz))` | 1/s | `set_rotation` |
 | `set_boundary(face, "free_slip", stress=(tau_x, tau_y))`: wind stress on a free-slip face (2D: one number) | Pa, the force on the fluid per area | `add_boundary("free_slip", stress=...)` |
 | `set_stokes_drift(profile)`: Stokes drift `(u_s, v_s)` as a function of the height z (3D) | m/s at z in m | `set_rotation` with one vector per plane, `set_body_force_field`, `update_boundary` |
-| `stokes_drift()`: the drift at the cell centres, shape of `velocity()` | m/s | none |
+| `stokes_drift(level=None)`: the drift at the cell centres, shape of `velocity()`; on a refined grid on the grid of the finest level, or of `level` | m/s | none |
 | `set_scalar(values, i)`, `scalar(i)`, `scalar(i, total=True)` | the scalar's unit: a number, an array or a function of position; `total=True` adds the background of `background_gradient` | `set_scalar`, `scalar` |
 | `run(time=...)` or `run(steps=...)` | s | `run` |
 | `time` | s | `time_step` |
@@ -265,8 +266,9 @@ With lengths in D, velocities in U and a density of 1 the same arguments take
 the coefficients of the equations without units:
 [examples/viv_cylinder.py](../examples/viv_cylinder.py). A moving body uses the
 immersed boundary method, and a light one (m about the displaced mass or less)
-can be unstable ([bodies](user-guide/bodies.md)). On a refined grid the level
-around the body must cover its whole path.
+can be unstable ([bodies](user-guide/bodies.md)). On a refined grid with
+fixed boxes the level around the body must cover its whole path; with adaptive
+refinement the blocks go with the body.
 
 ### Forces and sources that depend on time
 
