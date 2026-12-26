@@ -192,6 +192,10 @@ struct PorousBodyMoments {
     }
     double rho, j[3], F[3], wxr[3], wwr[3], v[3];
     density_momentum<S>(fs, rho, j[0], j[1], j[2]);
+    if (!(rho == rho)) {  // not a number: the caller stops the run
+      acc[3] += rho;
+      return;
+    }
     forcing.at(x, y, z, F[0], F[1], F[2]);
     cross3(b.W, r, wxr);
     cross3(b.W, wxr, wwr);
@@ -453,6 +457,12 @@ class PorousMotion {
           PorousBodyMoments<S, FView, FlagView, ForcingT, BufView, CovView>{
               4, f, flags, F, b.buf, b.cov, d, boxes[k]},
           lin);
+      if (!std::isfinite(lin[3]))
+        throw std::runtime_error(
+            "lattiflow::run: the flow in the moving porous shape with id " + std::to_string(int(b.id)) +
+            " is not finite any more. With a porosity below about 0.3 the porous model (momentum flux "
+            "u u / porosity) becomes unstable at ordinary speeds, for a zone at rest as well: lower the "
+            "velocity in lattice units (a finer grid or a smaller time step) or raise the porosity");
       if (b.spring) {
         // The step of spring.hpp (trapezoidal rule for spring and damper) with the drag
         // lin[0..2] - lin[3] v' at the new velocity v': m (v' - v) = F_drag(v') - c (v + v') / 2

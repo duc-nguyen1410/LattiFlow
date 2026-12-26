@@ -241,3 +241,14 @@ def test_simulation_in_si_units_equals_the_solver(kind):
         for key, factor in (("displacement", dx), ("velocity", dx / dt), ("force", newton)):
             assert abs(b[key]).max() > 0
             assert abs(a[key] - b[key] * factor).max() < 1e-9 * abs(b[key]).max() * factor
+
+
+def test_a_flow_that_is_not_finite_stops_with_a_message():
+    s = box()
+    z = s.add_geometry(DISC, offset=(30.3, 32.4), porosity=0.5, permeability=4.0, velocity=(0.01, 0.0))
+    s.run(2)
+    rho = np.ones(s.shape)
+    rho[28:33, 30:35] = np.nan
+    s.set_fields(rho, np.zeros((2,) + s.shape))
+    with pytest.raises(RuntimeError, match="is not finite any more"):
+        s.run(2)
