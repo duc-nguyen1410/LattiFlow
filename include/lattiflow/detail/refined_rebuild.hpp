@@ -505,7 +505,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::can_change(const char* call) const {
   if (two_.on) return;  // check_two_fluids()
   bool forced = false;  // now, or in the last step: the populations hold half of it
   for (int a = 0; a < 3; ++a) forced = forced || force_[a] != 0.0 || state_force_.f0[a] != Real(0);
-  const char* no = ibm_.num_bodies() > 0              ? "immersed bodies (IBM)"
+  const char* no = ibm_.num_bodies() > 0 && call == std::string("rebuild") ? "immersed bodies (IBM)"
                    : next_porous_ > kFirstPorousId    ? "porous zones (add_porous)"
                    : !scalars_.empty()                ? "scalars (add_scalar)"
                    : brinkman_                        ? "a Brinkman field (set_brinkman)"

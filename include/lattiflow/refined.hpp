@@ -52,7 +52,8 @@ struct RefineBox {
 };
 // Refine every block that contains cells with boundary id `id` to `level`
 // (an immersed body's id: every block within 4 cells of that level, plus half
-// a level-0 cell, of the box around the body).
+// a level-0 cell, of the box around the body). `id` may also be that of a
+// porous zone (add_porous): a zone is refined like a body.
 struct RefineNear {
   CellId id = 1;
   int level = 1;
@@ -60,6 +61,9 @@ struct RefineNear {
 struct Refinement {
   std::vector<RefineBox> boxes;
   std::vector<RefineNear> near;
+  // set_adaptive_refinement() and adaptive_start() come next: they make the blocks around the
+  // immersed bodies, so build() does not ask yet that a body lies on one level.
+  bool adaptive = false;
 };
 
 // Geometry: write the cell id (kFluid or a registered boundary id) of the n
@@ -357,7 +361,10 @@ class RefinedSolver {
   // level. Every cell within 3 cells (of that level) of the body's box must
   // be on that level: add the body before build() and refine around it with
   // Refinement::near {id, level} (or a RefineBox covering the path of a
-  // moving body); otherwise add_geometry() / run() throw. No cell is marked
+  // moving body); otherwise add_geometry() / run() throw. With
+  // set_adaptive_refinement() neither is needed: build() with
+  // Refinement::adaptive, and adaptive_start() makes the blocks of the body's
+  // level around it, which then go with the body. No cell is marked
   // with its id. options.spring mounts an IBM body on springs, as on Solver:
   // mass, stiffness and initial velocity in level-0 units; the equation of
   // motion is advanced with the step of the body's level.
@@ -466,9 +473,17 @@ class RefinedSolver {
   // level m is put where the velocity changes by more than `vorticity` * `velocity` across a cell
   // of level m - 1 (the size of the curl of u times the cell size), up to max_level. The blocks
   // that are there at the first call stay or become finer; those that overlap a box of `keep` (its
-  // level is not used) stay as they are. For what rebuild() can do. Give build() the blocks at the
-  // bodies on max_level, and `keep` the cells at an outlet PressureExtrapolated, Outflow or
+  // level is not used) stay as they are. For what rebuild() can do, and with immersed bodies, also
+  // moving ones. Give `keep` the cells at an outlet PressureExtrapolated, Outflow or
   // ZeroGradient: a change of the level there sends sound through the whole flow.
+  // `near` holds the shapes, each with its level {id, level}: the blocks around a shape are on
+  // exactly that level all the time and no finer ones come there (level -1: max_level, or the
+  // finer level that the blocks at the shape have at the first call).
+  //   a shape at rest, cells with the id of a wall or of a porous zone: give build() the same
+  //   Refinement::near, so that its blocks are there; a wrong level is a std::invalid_argument.
+  //   an immersed body (without an entry: as with level -1): adaptive_start() makes the blocks
+  //   around it and puts it on its level; later they go with the body and become coarse again
+  //   behind it. If the body would leave them before the next look, the look comes earlier.
   // With two fluids (add_phase_field, before set_adaptive_refinement()) the finest level, max_level,
   // lies around the interface instead: 12 of its cells beyond those with 0.01 < phi < 0.99, and the
   // way of the flow until the next look. set_phase() makes the first blocks; leave vorticity and
@@ -478,10 +493,12 @@ class RefinedSolver {
     int every = 0;
     int max_level = 1;
     std::vector<RefineBox> keep = {};
+    std::vector<RefineNear> near = {};
   };
   virtual void set_adaptive_refinement(const AdaptiveRefinement& rule) = 0;
-  // Before the first step: blocks for the flow set at the start. True if they changed; then its
-  // values must be set again (they are at rest now), and the call repeated.
+  // Before the first step: blocks for the flow set at the start and around the immersed bodies,
+  // which are put on their levels. True if they changed; then the values of the flow must be set
+  // again (they are at rest now), and the call repeated.
   virtual bool adaptive_start() = 0;
   // How often the blocks were checked and changed, and the seconds for finding the places and, as
   // in RebuildReport, for the change.

@@ -52,6 +52,12 @@ def _setup(state: bool = False, replaces: bool = False):
     return wrap
 
 
+_NEEDS_ADAPTIVE = ("add_geometry: max_level is the level of the blocks around a shape with adaptive "
+                   "refinement: call set_adaptive_refinement() with refine=[] in the constructor "
+                   '(lattiflow.Simulation: refine="adaptive"). With fixed blocks give refine boxes '
+                   "or refine_near={id: level}")
+
+
 class RefinedSolver:
     """Lattice Boltzmann on a block-structured refined grid.
 
@@ -134,6 +140,9 @@ class RefinedSolver:
         self._porous_shapes = []  # (zone id, inside(x, y, z)), marked in build()
         self._solid_shapes = []  # (wall id, inside(x, y, z)) of staircase bodies, marked in build()
         self._wall_shapes = []  # the same for bodies with an interpolated wall (the solver marks them)
+        # every shape of add_geometry, whatever fills it: id -> [max_level or None, lower and upper
+        # corner (level-0 cells), its cells are marked (a wall or a porous zone; else an immersed body)]
+        self._levels = {}
         self._geometry_fn = None  # the cell ids at points, as build() got them (for _cell_ids)
         self._geometry = None  # what `geometry = ...` got: used by build() without geometry
         self._refine = refine  # boxes of the constructor: the blocks are created when needed
@@ -249,7 +258,7 @@ class RefinedSolver:
                                "given before the first step")
         self._c = _core.RefinedSolver(*self._core_args)
         self._amplitudes, self._porous_shapes, self._solid_shapes = {}, [], []
-        self._wall_shapes = []
+        self._wall_shapes, self._levels = [], {}
         self._sources, self._sponge, self._damping = {}, False, None
         self._drag = self._rotation = None
         self._geometry_fn = None
@@ -380,9 +389,23 @@ class RefinedSolver:
     def add_geometry(self, shape, scale: float = 1.0, offset=0.0, method: str = "auto",
                      velocity=None, angular_velocity=None,
                      porosity: float | None = None, permeability: float | None = None,
-                     forchheimer: float | None = None, spring=None) -> int:
+                     forchheimer: float | None = None, spring=None,
+                     max_level: int | None = None) -> int:
         """Add a solid body and return its id; with ``porosity``, fill the
         shape with a porous zone instead and return the zone id.
+
+        max_level: with :meth:`set_adaptive_refinement`, the level of the
+        blocks around this shape, e.g. ``s.add_geometry(shape, max_level=3)``.
+        They are on exactly that level from the first step on, whatever the
+        shape is (a body at rest or moving, a porous zone), and no finer
+        blocks come there. Around a moving body they go with it and become
+        coarse again behind it. None: the ``max_level`` of
+        :meth:`set_adaptive_refinement`, or the level of a finer box of
+        ``refine`` that the shape lies in. A box of ``refine`` that is
+        coarser is refined around the shape; one that is finer than a
+        ``max_level`` given here is an error at the start of the run. Without
+        :meth:`set_adaptive_refinement` it is an error too: there the blocks
+        are those of ``refine`` and ``refine_near``.
 
         As :meth:`Solver.add_geometry`, with the same ``method``: "auto"
         (a body at rest: "interpolated"; a moving body: "ibm"),
@@ -407,12 +430,16 @@ class RefinedSolver:
         cells (of that level) of the body must be on that level: add the body
         *before* :meth:`build` and refine around it with
         ``refine_near={id: level}`` (a moving body also needs a ``refine``
-        box over its path). velocity, angular_velocity: prescribed motion in
+        box over its path, or :meth:`set_adaptive_refinement`: then the
+        blocks of ``max_level`` are made around the body and go with it,
+        with nothing else to give; add the body before the first step).
+        velocity, angular_velocity: prescribed motion in
         level-0 lattice units (angular velocity per level-0 step).
         spring: a spring-mounted body, as :meth:`Solver.add_geometry`, with
         mass, stiffness, U and D in level-0 lattice units. Its motion is
         advanced with the time step of its level; the level must cover the
-        whole path (the run stops with the place otherwise). See
+        whole path (the run stops with the place otherwise), which
+        :meth:`set_adaptive_refinement` sees to by itself. See
         :meth:`body_history`.
         porosity, permeability, forchheimer: as in :meth:`Solver.add_geometry`:
         :meth:`build` marks the cells of every level whose centre is inside
@@ -432,12 +459,21 @@ class RefinedSolver:
         for :meth:`boundary_force`. Call before :meth:`build`.
         """
         kind = self._wall_method(method, velocity, angular_velocity, porosity, spring)
+        if max_level is not None:
+            if isinstance(max_level, bool) or not isinstance(max_level, (int, _np.integer)) \
+                    or not 0 <= max_level <= 7:
+                raise ValueError("add_geometry: max_level is the level of the blocks around the shape, "
+                                 f"an integer from 0 to 7, got {max_level!r}")
+            if self._refine is None:
+                raise ValueError(_NEEDS_ADAPTIVE)
         if kind == "staircase" or (self._refine is not None
                                    and (kind == "interpolated" or porosity is not None)):
             self._regrid("add_geometry with a shape marked on the cells")
+        elif self._follow:  # the blocks around the body are made at the start
+            self._regrid("add_geometry with adaptive refinement")
         return self._call(RefinedSolver._add_geometry,
                           (shape, scale, offset, method, velocity, angular_velocity, porosity,
-                           permeability, forchheimer, spring), {})
+                           permeability, forchheimer, spring, max_level), {})
 
     def _wall_method(self, method, velocity, angular_velocity, porosity=None, spring=None):
         """``method`` of :meth:`add_geometry` in lower case, with "auto" as on
@@ -480,10 +516,23 @@ class RefinedSolver:
                              "domain (check its placement and scale)")
 
     def _add_geometry(self, shape, scale, offset, method, velocity, angular_velocity,
-                      porosity, permeability, forchheimer, spring):
-        method = str(method).lower()
+                      porosity, permeability, forchheimer, spring, max_level=None):
         off = [float(offset)] * 3 if _np.isscalar(offset) else [float(o) for o in offset]
         off = (off + [0.0] * 3)[:3]
+        if self.dim == 3 and isinstance(shape, (str, _os.PathLike)):
+            shape = load_stl(shape)
+        id = self._add_shape(shape, scale, off, str(method).lower(), velocity, angular_velocity,
+                             porosity, permeability, forchheimer, spring)
+        points = shape[0] if isinstance(shape, tuple) and len(shape) == 2 else shape
+        points = _np.asarray(points.vertices if isinstance(points, Mesh) else points, dtype=_np.float64)
+        points = float(scale) * points[:, :self.dim] + off[:self.dim]
+        cells = porosity is not None or any(id == i for i, _ in self._solid_shapes + self._wall_shapes)
+        self._levels[id] = [None if max_level is None else int(max_level),
+                            points.min(axis=0), points.max(axis=0), cells]
+        return id
+
+    def _add_shape(self, shape, scale, off, method, velocity, angular_velocity,
+                   porosity, permeability, forchheimer, spring):
         if porosity is not None:
             _check_porous_shape("auto", velocity, angular_velocity, spring, permeability)
             if self._c.num_levels:
@@ -571,7 +620,10 @@ class RefinedSolver:
         return Solver.body_history(self, id, clear)
 
     def body_level(self, id: int) -> int:
-        """Level an IBM body runs on (-1 before :meth:`build`)."""
+        """Level an IBM body runs on (-1 before :meth:`build`; with ``refine=``
+        in the constructor the blocks are created for it). With
+        :meth:`set_adaptive_refinement`: the ``max_level`` of the body."""
+        self._ready()
         return self._c.body_level(int(id))
 
     def boundary_force(self, id: int, centre=(0.0, 0.0, 0.0)):
@@ -605,7 +657,9 @@ class RefinedSolver:
             overlapping a box are refined to that level.
         refine_near: ``{boundary_id: level}``: refine every block containing
             cells of that boundary to the level; with the id of an IBM body
-            (:meth:`add_geometry`), every block near the body.
+            (:meth:`add_geometry`), every block near the body. The id of a
+            porous zone (:meth:`add_porous`, :meth:`add_geometry` with
+            ``porosity``) refines around the zone like around a body.
 
         Neighbouring blocks differ by at most one level (added automatically).
 
@@ -626,9 +680,33 @@ class RefinedSolver:
         if self._refine is not None:
             refine = list(self._refine) + list(refine)
             self._near = refine_near = self._near if refine_near is None else refine_near
-        if self._follow:  # the blocks at a body stay on the finest level
-            bodies = {id: self._follow[3] for id, _ in self._solid_shapes + self._wall_shapes}
-            refine_near = {**bodies, **(refine_near or {})}
+        if not self._follow and any(level is not None for level, *_ in self._levels.values()):
+            raise ValueError(_NEEDS_ADAPTIVE)
+        levels = []  # set_adaptive_refinement(): (id, level) of every shape, -1: none was given
+        if self._follow:  # the blocks at a shape are on its level
+            near = dict(refine_near or {})
+            for id, (level, lo, hi, cells) in self._levels.items():
+                # a box of refine that the shape lies in, with the cells that it needs around it
+                reach = 4.0 * 0.5 ** (self._follow[3] if level is None else level) + 1.0
+                boxes = [b[2] for b in refine
+                         if all(l - reach < q and h + reach > p for l, h, p, q in zip(lo, hi, b[0], b[1]))]
+                finest = max(boxes, default=0)
+                if level is not None and finest > level:
+                    raise ValueError(
+                        f"add_geometry: the shape with id {id} has max_level={level}, but it lies in a box "
+                        f"of refine with level {finest}: give the shape max_level={finest} or the box "
+                        f"level {level}")
+                if id in near:  # refine_near of build(): given, like max_level
+                    if level not in (None, int(near[id])):
+                        raise ValueError(f"add_geometry: the shape with id {id} has max_level={level}, but "
+                                         f"refine_near gives it the level {near[id]}: give one of them")
+                    level = int(near[id])
+                elif cells:
+                    near[id] = max(self._follow[3], finest) if level is None else level
+                elif level is None and finest > self._follow[3]:  # an immersed body in a finer box
+                    level = finest
+                levels.append((int(id), -1 if level is None else level))
+            refine_near = near
         fn = None
         shapes = self._porous_shapes  # of add_geometry(porosity=...)
         solids = self._solid_shapes  # of add_geometry(method="staircase")
@@ -668,7 +746,8 @@ class RefinedSolver:
                 lo, rest = lo.tolist(), [0.0] * (3 - self.dim)
                 keep.append((lo + rest, [a + edge for a in lo] + rest, 0))
         near = [(int(k), int(v)) for k, v in (refine_near or {}).items()]
-        self._c.build(fn, boxes, near)
+        # with adaptive refinement the blocks around immersed bodies are made below (adaptive_start)
+        self._c.build(fn, boxes, near, bool(self._follow))
         walls = list(self._wall_shapes)  # add_geometry with an interpolated wall
         if walls:
             def report(x, y, z, fn=fn):
@@ -682,10 +761,10 @@ class RefinedSolver:
         if self._refine is not None:  # for _regrid
             self._refine, self._geometry = refine, geometry
         if self._follow and self._c.has_phase_field:  # then set_phase() chooses the blocks
-            self._c.set_adaptive_refinement(*self._follow, keep)
+            self._c.set_adaptive_refinement(*self._follow, keep, levels)
         self._replay(state=True)  # with refine= in the constructor: the initial values given
         if self._follow and not self._c.has_phase_field:
-            self._c.set_adaptive_refinement(*self._follow, keep)
+            self._c.set_adaptive_refinement(*self._follow, keep, levels)
             for _ in range(self._follow[3]):  # finer blocks where the initial flow needs them
                 if not self._c.adaptive_start():
                     break
@@ -701,8 +780,13 @@ class RefinedSolver:
         half of the limit. The refined region reaches further by the way that
         the flow goes until the next time, and by one level-0 cell.
 
-        The blocks of ``refine`` stay, and those at a body of
-        :meth:`add_geometry` are on ``max_level`` all the time. Those beside an
+        The blocks of ``refine`` stay. Those around a shape of
+        :meth:`add_geometry` are on ``max_level`` all the time, or on the level
+        given there for the shape: ``s.add_geometry(shape, max_level=3)``. No
+        ``refine`` box and no ``refine_near`` is needed for them. Around an
+        immersed body that moves they go with it and become coarse again
+        behind it; if the body would leave them before the next time, they
+        are made anew earlier. Those beside an
         outlet of the kind "pressure_extrapolated", "outflow" or
         "zero_gradient" keep the level that they have at the start, level 0 or
         that of a box of ``refine``: such an outlet is not at the same place on
@@ -726,10 +810,13 @@ class RefinedSolver:
 
         Give it before the first step, with ``refine=`` in the constructor
         (``refine=[]`` for no fixed boxes). Velocities, walls, inlets, outlets,
-        free-slip and periodic sides and bodies at rest work with it, with
-        every collision model and LES; everything else (scalars, body forces,
-        moving bodies, porous zones, sponge layers, time averages) is an error
-        at the start of the run."""
+        free-slip and periodic sides and bodies, at rest or moving (prescribed
+        motion or on springs, ``method="ibm"``), work with it, with every
+        collision model and LES; everything else (scalars, body forces, porous
+        zones, sponge layers, time averages) is an error at the start of the
+        run. A body that comes too close to blocks of another level that must
+        stay (beside an outlet, or at a shape with another ``max_level``)
+        stops the run with the place."""
         if self._refine is None:
             raise RuntimeError("set_adaptive_refinement() needs refine= in the constructor: a list of "
                                "boxes that stay refined, or refine=[]")
@@ -971,6 +1058,8 @@ class RefinedSolver:
     def run(self, steps: int) -> "RefinedSolver":
         """Advance ``steps`` level-0 time steps."""
         self._ready()
+        if not self._follow and any(level is not None for level, *_ in self._levels.values()):
+            raise ValueError(_NEEDS_ADAPTIVE)
         self._noting = False  # a force that depends on time acts on these blocks
         try:
             _run_steps(self, steps)

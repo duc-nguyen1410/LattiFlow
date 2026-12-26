@@ -19,6 +19,14 @@ own units and the scalars have names: `add_scalar(kappa, name="T")`, then `sim["
 
 Guide with derivations, validations and pitfalls: [docs/scalar-porous-guide.md](../scalar-porous-guide.md).
 
+```{image} ../pictures/scalar_coupling.png
+:alt: A cell of the flow with nine populations and a cell of a scalar with five. An arrow from the flow to the scalar: the mass flux of the flow carries the scalar. An arrow back: buoyancy pushes the flow. Below, the diffusivity from the relaxation time, seven populations in 3D, and up to four scalars
+:width: 100%
+:target: ../_images/scalar_coupling.png
+```
+
+*What `add_scalar` adds to every cell. Click the picture to enlarge it.*
+
 Each scalar solves ∂C/∂t + ∇·(C u) = D ∇²C, carried by the flow. Per
 boundary, `scalar_bc` selects `"value"` (Dirichlet, anti-bounce-back),
 `"zero_flux"` (bounce-back) or `"outflow"` (zero gradient); `"auto"` (default)

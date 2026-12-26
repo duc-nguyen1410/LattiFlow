@@ -7,8 +7,19 @@ with every function explained, in [algorithms/](algorithms/README.md).
 
 ## 1. The big picture
 
+```{image} pictures/code_layers.png
+:alt: Seven layers from top to bottom: your script, the Python package with units.py, solver.py, refined.py and runner.py, the nanobind bindings, the public C++ headers, the library in src, the kernels in include/lattiflow/detail, and Kokkos with Cuda and OpenMP
+:width: 100%
+:target: _images/code_layers.png
 ```
-Python (lattiflow package)      python/lattiflow/__init__.py              NumPy / DLPack in / out, docstrings
+
+*The layers at a glance. The list below names more of the files. Click the picture to enlarge it.*
+
+```
+Python (lattiflow package)      python/lattiflow/units.py                 Simulation: inputs and results in your units
+                                python/lattiflow/solver.py                Solver: NumPy / DLPack in / out, docstrings
+                                python/lattiflow/refined.py               RefinedSolver
+                                python/lattiflow/runner.py                Runner: schedules, output, checkpoints
                                 python/lattiflow/ecs.py                   Newton, Arnoldi, continuation
                                 python/lattiflow/post.py                  spectra, PDFs, time series
    │

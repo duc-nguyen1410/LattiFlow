@@ -52,7 +52,7 @@ The calls that set this up:
 ## Reference
 
 The reference is a run of the
-[Oceananigans example](https://clima.github.io/OceananigansDocumentation/stable/literated/langmuir_turbulence/)
+[Oceananigans example](https://clima.github.io/OceananigansDocumentation/stable/literated/langmuir_turbulence)
 with Oceananigans 0.117.2, on the same grid, with the profiles averaged over the last
 30 minutes. The script, `docs/langmuir/langmuir_turbulence_oceananigans.jl`, and its
 profiles are in the repository.
@@ -246,7 +246,7 @@ A first look on a coarser grid is `--cells 64`.
 ## References
 
 - Oceananigans, example "Langmuir turbulence",
-  <https://clima.github.io/OceananigansDocumentation/stable/literated/langmuir_turbulence/>.
+  <https://clima.github.io/OceananigansDocumentation/stable/literated/langmuir_turbulence>.
 
 ## See also
 

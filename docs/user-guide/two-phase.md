@@ -113,6 +113,14 @@ IBM or interpolated bodies, LES and probes are not
 supported with a phase field yet (the solver says so). The flow populations
 use `collision=` (BGK, TRT, MRT; not HRR); φ uses BGK.
 
+```{image} ../pictures/phase_interface.png
+:alt: Left, a heavy drop on a grid of cells with a blurred edge. Right, the phase field along a cut through the edge: it rises from 0 in the light fluid to 1 in the heavy fluid, and from 0.12 to 0.88 over the width W of 4 cells
+:width: 100%
+:target: ../_images/phase_interface.png
+```
+
+*What the interface width W means: φ goes from 0.12 to 0.88 over W cells. Click the picture to enlarge it.*
+
 ## Accuracy
 
 The scripts are in `docs/multiphase/`, the tests in
