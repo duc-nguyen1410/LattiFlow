@@ -478,8 +478,16 @@ def drift_at_rest(n, refine, device="cpu", times=4.0, steps=None, nu_l=0.2, wide
     return sim.run(steps=steps) if steps else sim.run(time=times * H**2 / nu)
 
 
+def own_cells(sim, level):
+    """The cells of the uniform grid of ``level`` that are cells of the grid (not the repeated
+    values of a coarser level)."""
+    return np.asarray(sim.level_map(level=level)) >= level if sim.levels > 1 else np.s_[:]
+
+
 def eulerian_mean_error(sim, U=0.1):
-    return np.abs(sim.velocity() - sim.stokes_drift()).max() / U
+    """Largest |u - u_s| / U, every level in its own cells."""
+    return max(np.abs((sim.velocity(level=level) - sim.stokes_drift(level=level))[:, own_cells(sim, level)]
+                      ).max() for level in range(sim.levels)) / U
 
 
 def ekman_layer(n, refine, device="cpu", times=5.0, steps=None, nu_l=0.2, wide=(16, 16)):
@@ -495,11 +503,17 @@ def ekman_layer(n, refine, device="cpu", times=5.0, steps=None, nu_l=0.2, wide=(
 
 
 def ekman_error(sim):
+    """Largest error of the Eulerian mean against the exact layer, relative to its largest
+    speed, every level in its own cells."""
     from test_stokes_drift import EKMAN, ekman_exact
-    mean = (sim.velocity() - sim.stokes_drift()).mean((1, 2))
-    W = ekman_exact(sim.coordinates()[2], EKMAN["H"], EKMAN["nu"], EKMAN["f"], EKMAN["tau_rho"],
-                    EKMAN["U"], EKMAN["k"])[0]
-    return (np.abs(mean[0] + 1j * mean[1] - W) / np.abs(W).max()).max()
+    out = []
+    for level in range(sim.levels):
+        mean = sim.velocity(level=level) - sim.stokes_drift(level=level)
+        W = ekman_exact(sim.coordinates(level)[2], EKMAN["H"], EKMAN["nu"], EKMAN["f"],
+                        EKMAN["tau_rho"], EKMAN["U"], EKMAN["k"])[0]
+        e = np.abs(mean[0] + 1j * mean[1] - W) / np.abs(W).max()
+        out.append(e[own_cells(sim, level)].max())
+    return max(out)
 
 
 @pytest.mark.parametrize("device", DEVICES)
