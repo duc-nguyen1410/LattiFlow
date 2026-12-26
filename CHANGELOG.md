@@ -15,10 +15,10 @@ All notable changes to LattiFlow are listed here. The format follows
   step; on a refined grid the cells of every level with their volume. Porous shapes and bodies with an
   interpolated wall or IBM bodies can be added in any order on `Solver` (C++ `Solver::mark_porous`); the
   order was an error before.
-- Porous shapes that move, on the regular grid: `add_geometry(shape, porosity=..., velocity=...,
-  angular_velocity=..., spring=...)` on `Solver` and `Simulation`, and `set_body_motion`, `body_position`,
+- Porous shapes that move, on the regular grid and on refined grids: `add_geometry(shape, porosity=...,
+  velocity=..., angular_velocity=..., spring=...)` on `Solver`, `RefinedSolver` and `Simulation`, and `set_body_motion`, `body_position`,
   `body_displacement`, `body_velocity`, `body_history` and `boundary_force` / `force` with the id of the
-  shape, as for an immersed body (C++ `Solver::move_porous`, `PorousCoverage`). The medium fills the part of
+  shape, as for an immersed body (C++ `Solver::move_porous`, `RefinedSolver::move_porous`, `PorousCoverage`). The medium fills the part of
   each cell that the shape covers, so the force is smooth while the shape crosses cells; the drag acts on the
   velocity of the fluid relative to the body, and the momentum flux `u u / porosity` of the pores is taken
   in the frame of the body. A shape with velocity 0 gives the force of the same shape at rest within 0.3 to
@@ -26,8 +26,10 @@ All notable changes to LattiFlow are listed here. The format follows
   (cylinder, Re 20 and 100, Darcy number 1e-2 to 1e-4, porosity 1, 0.7, 0.4). The force is the drag of the
   fluid on the solid matrix, so the `mass` of `spring=` is the mass of the matrix without the fluid in the
   pores. With a small permeability the shape on springs follows an IBM body of the mass of matrix plus
-  fluid inside within 2.5 to 5 %. Not yet: refined grids, checkpoints, sponge layers, finite-volume
-  scalars, two fluids and the adjoint together with a moving porous shape (each gives an error).
+  fluid inside within 2.5 to 5 %. On a refined grid the shape lies on one level under the rules of an
+  immersed body: the blocks of the level cover its path, or go with it with adaptive refinement
+  (`set_adaptive_refinement`, `max_level=`). Not yet: checkpoints, sponge layers, finite-volume scalars, two
+  fluids and the adjoint together with a moving porous shape (each gives an error).
 - `add_scalar(D, scheme="fv")` on `Solver`, `RefinedSolver` and `Simulation` (C++ `ScalarScheme::Muscl`): a
   finite-volume scalar that keeps its bounds. One that starts in [0, 1] stays there to round-off, also with
   diffusion and at walls and inlets; its total is kept and a constant stays constant, as with `"weno5"`. MUSCL

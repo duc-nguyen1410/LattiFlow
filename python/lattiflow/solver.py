@@ -191,8 +191,8 @@ def _warn_fast(u, what, stacklevel=3):
             "converts physical values.", stacklevel=stacklevel)
 
 
-def _check_porous_shape(method, velocity, angular_velocity, spring, permeability, motion=False):
-    """Arguments of ``add_geometry(..., porosity=...)``; ``motion``: the solver moves porous shapes."""
+def _check_porous_shape(method, permeability):
+    """Arguments of ``add_geometry(..., porosity=...)``."""
     if permeability is None:
         raise ValueError("add_geometry: a porous shape needs permeability (lattice units, "
                          "cells squared) together with porosity")
@@ -200,9 +200,6 @@ def _check_porous_shape(method, velocity, angular_velocity, spring, permeability
         raise ValueError(f"add_geometry: method={method!r} cannot be used with porosity: a "
                          "porous zone has no sharp wall (its cells are those whose centre is "
                          "inside the shape)")
-    if not motion and (velocity is not None or angular_velocity is not None or spring is not None):
-        raise ValueError("add_geometry: velocity, angular_velocity and spring cannot be used "
-                         "with porosity: a porous zone does not move")
 
 
 def _polygon_area(pts):
@@ -862,14 +859,17 @@ class Solver:
             the shape covers, which changes smoothly while it moves, and the
             drag acts on the velocity of the fluid relative to the body,
             ``u - (V + Omega x (x - centre))``. The body force acts on the
-            fluid in the pores (``eps`` of it), as in a zone at rest; the
-            factor ``1 / eps`` of the advection term of a zone at rest is not
-            applied. ``spring``: ``mass`` is the mass of the solid matrix
+            fluid in the pores (``eps`` of it) and the momentum flux of the
+            pores is ``u u / eps`` in the frame of the body, as in a zone at
+            rest. ``spring``: ``mass`` is the mass of the solid matrix
             alone and ``mass_ratio`` its ratio to the fluid that the shape
             displaces; the fluid in the pores is carried by the drag. The
             centre is the centroid of the shape. Not together with a sponge
-            layer, finite-volume scalars, a phase field or the adjoint, and
-            not where a porous zone at rest lies.
+            layer, finite-volume scalars, a phase field, a checkpoint or the
+            adjoint, and not where a porous zone at rest lies. On a refined
+            grid the shape lies on one level under the rules of an IBM body:
+            the blocks of that level cover its path, or go with it with
+            adaptive refinement.
 
         max_level: the level of the blocks around the shape with adaptive
             refinement (``refine=`` and ``set_adaptive_refinement()``, see
@@ -886,7 +886,7 @@ class Solver:
         off = [float(offset)] * 3 if _np.isscalar(offset) else [float(o) for o in offset]
         off = (off + [0.0] * 3)[:3]
         if porosity is not None:
-            _check_porous_shape(method, velocity, angular_velocity, spring, permeability, motion=True)
+            _check_porous_shape(method, permeability)
             from . import geometry as _geometry  # noqa: PLC0415  (it imports this module)
 
             if self.dim == 2:

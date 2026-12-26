@@ -536,7 +536,7 @@ class RefinedSolver:
     def _add_shape(self, shape, scale, off, method, velocity, angular_velocity,
                    porosity, permeability, forchheimer, spring, max_level=None):
         if porosity is not None:
-            _check_porous_shape(method, velocity, angular_velocity, spring, permeability, motion=True)
+            _check_porous_shape(method, permeability)
             if velocity is not None or angular_velocity is not None or spring is not None:
                 # a porous shape that moves: a body without cells of its own, on one level
                 self._inside(shape, scale, off)  # the check that it lies in the domain

@@ -1912,11 +1912,14 @@ class Simulation:
             velocity averaged over solid and fluid. Give
             each zone its own call, before or after the bodies. With
             ``velocity``, ``angular_velocity`` or ``spring`` the porous shape
-            moves like a body (regular grid): the medium then fills the
-            covered part of every cell, the drag acts on the velocity relative
-            to the body, and the mass of ``spring`` is that of the solid
-            matrix (the fluid in the pores is carried by the drag). On a refined grid a zone lies inside one
-            level. The id is for ``solver.update_porous`` (lattice units).
+            moves like a body: the medium then fills the covered part of
+            every cell, the drag acts on the velocity relative to the body,
+            and the mass of ``spring`` is that of the solid matrix (the fluid
+            in the pores is carried by the drag). On a refined grid a zone
+            lies inside one level, and a shape that moves follows the rules
+            of a moving body (its level covers its path, or the blocks go
+            with it with ``refine="adaptive"``). The id is for
+            ``solver.update_porous`` (lattice units).
         permeability : float, optional
             Permeability K (m²) of the porous zone; needed with ``porosity``.
         forchheimer : float, optional
