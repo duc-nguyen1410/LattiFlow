@@ -105,7 +105,9 @@ def test_single_precision(device):
         pytest.skip("single precision (configured without -DLATTIFLOW_SINGLE_PRECISION=ON)")
     s = solver(2, boxes_at(START[2], 3), device, scalars=2, scheme="weno5", diffusivity=0.004, precision="single")
     sums_, total, beyond = largest_changes(s, 3, 12)
-    assert sums_ < 1e-6 and total < 1e-6 and beyond == 0.0
+    # one bit of single precision at a value between 1 and 2 (measured: 0 on a CPU, 1.2e-7 = 2^-23 on a GPU;
+    # in double precision no bit on both)
+    assert sums_ < 1e-6 and total < 1e-6 and beyond <= 2.0 ** -23
 
 
 def step(*x, edge=0.3):

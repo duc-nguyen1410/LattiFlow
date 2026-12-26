@@ -736,7 +736,9 @@ class RefinedSolver:
             points = list(_np.indices(self.shape).reshape(self.dim, -1) + 0.5)
             ids = fn(*points, *[0 * points[0]] * (3 - self.dim)).reshape(self.shape)
             beside = _np.isin(ids, outlets)
-            zone = ids >= 128  # a porous zone stays on one level: its blocks and those beside them too
+            # a porous zone of the geometry function stays on the level of the start, its blocks and those
+            # beside them too (a porous shape of add_geometry has its level like every shape: _levels)
+            zone = (ids >= 128) & ~_np.isin(ids, list(self._levels))
             for axis in range(self.dim):
                 beside = beside | _np.roll(beside, 1, axis) | _np.roll(beside, -1, axis)
                 zone = zone | _np.roll(zone, 1, axis) | _np.roll(zone, -1, axis)

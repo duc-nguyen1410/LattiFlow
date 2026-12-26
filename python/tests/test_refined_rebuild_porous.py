@@ -85,6 +85,54 @@ def test_flow_through_a_porous_shape(device):
     assert errors[1] < 0.2 * errors[0]  # measured on a CPU: 1.1e-3 U against 6.0e-2 U of level 0
 
 
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("own", [1, 2, 3])
+def test_a_porous_shape_with_its_own_level(device, own):
+    """``max_level`` of the shape below, equal to and above the one of the rule (2): the shape lies on its
+    level all the time, and the flow in it is that of a box of this level around it that stays."""
+    circle, n = lf.circle(centre=(24, 32), radius=4), 2 ** max(own, 2)
+    at = (slice(n * 21, n * 27), slice(n * 29, n * 35))  # inside the shape (blocks of level 3 are 2 cells wide)
+    s, _ = channel(device)
+    zone = s.add_geometry(circle, max_level=own, **PLUG)
+    fixed, _ = channel(device, follow=(0.05, 2, 10**6), boxes=[((16, 24), (32, 40), own)])
+    fixed.add_geometry(circle, max_level=own, **PLUG)
+    for run in (s, fixed):
+        run.set_uniform(1.0, (U, 0.0))
+    inside = s._cell_ids() == zone
+    for _ in range(15):
+        s.run(20)
+        assert (s.level_map(max(own, 2))[at] == own).all()
+    fixed.run(300)
+    report = s._c.adaptive_report()
+    difference = np.abs(s.velocity() - fixed.velocity())[:, inside].max() / U
+    print(f"level of the shape {own}: levels {np.bincount(s.level_map(3).ravel(), minlength=4)}, changes "
+          f"{report['changes']}; largest difference of the velocity in the zone from a box of this level that stays: "
+          f"{difference:.2e} U")
+    assert report["changes"] > 0 and np.isfinite(s.velocity()).all()
+    assert difference < 1e-3  # measured on a CPU: 8.4e-5, 3.0e-5 and 4.4e-5 U for the levels 1, 2 and 3
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_a_porous_shape_beside_a_wall_with_another_level(device):
+    """A porous cylinder of level 1 and a solid one of level 2 in the same stream: each keeps its level
+    while the blocks behind them follow the flow."""
+    s, _ = channel(device)
+    zone = s.add_geometry(lf.circle(centre=(24, 16), radius=3), max_level=1, **PLUG)
+    s.add_geometry(lf.circle(centre=(24, 48), radius=3), method="staircase", max_level=2)
+    s.set_uniform(1.0, (U, 0.0))
+    porous, wall = (slice(4 * 20, 4 * 28), slice(4 * 12, 4 * 20)), (slice(4 * 20, 4 * 28), slice(4 * 44, 4 * 52))
+    mass = s.mass()
+    for _ in range(15):
+        s.run(20)
+        levels = s.level_map(2)
+        assert (levels[porous] == 1).all() and (levels[wall] == 2).all()
+    report = s._c.adaptive_report()
+    print(f"levels {np.bincount(s.level_map(2).ravel(), minlength=3)}, changes {report['changes']}; the mass changed "
+          f"by {s.mass() / mass - 1:+.1e} of it (inlet and outlet)")
+    assert report["changes"] > 0 and np.isfinite(s.velocity()).all()
+    assert s._cell_ids().max() == zone or (s._cell_ids() == zone).any()
+
+
 def patch(zone):
     """A porous square, marked by the geometry function."""
     return lambda x, y: np.where((abs(x - 56) < 6) & (abs(y - 20) < 6), zone, 0)
