@@ -725,11 +725,17 @@ class RefinedSolver:
         (``refine=[]`` for no fixed boxes). Velocities, walls, inlets, outlets,
         free-slip and periodic sides and bodies at rest work with it, with
         every collision model and LES, with a uniform body force
-        (:attr:`body_force`, also one that changes during the run) and with
-        scalars of the lattice schemes (:meth:`add_scalar`: buoyancy, source
-        terms, every boundary rule of a scalar); everything else (finite-volume
-        scalars, a force per cell, moving bodies, porous zones, sponge layers,
-        time averages) is an error at the start of the run."""
+        (:attr:`body_force`, also one that changes during the run), a force
+        per cell (:meth:`set_body_force_field`), a sponge layer, a drag or a
+        rotation (:meth:`set_sponge`, :meth:`set_drag`, :meth:`set_rotation`),
+        a Brinkman field (:meth:`set_brinkman`) and with scalars of every
+        scheme (:meth:`add_scalar`: buoyancy, source terms, bounds, eddy
+        diffusivity, every boundary rule of a scalar); everything else (moving
+        bodies, porous zones, time averages) is an error at the start of the
+        run. What was given per cell as a function is evaluated again at the
+        cells of new blocks, an array is interpolated there. A scalar of a
+        finite-volume scheme starts its time step anew on new blocks, as after
+        :meth:`set_scalar`."""
         if self._refine is None:
             raise RuntimeError("set_adaptive_refinement() needs refine= in the constructor: a list of "
                                "boxes that stay refined, or refine=[]")

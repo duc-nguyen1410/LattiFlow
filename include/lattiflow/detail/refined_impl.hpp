@@ -678,6 +678,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
           throw std::invalid_argument("lattiflow::set_body_force_field: the force must be finite");
     }
     const bool any = any_nonzero(f);
+    force_fn_ = any ? fn : VectorFn();
     for (int L = 0; L < num_levels(); ++L)  // new views: the state keeps the old ones
       for (int a = 0; a < D; ++a)
         (any_fv() ? levels_[L].given : levels_[L].force).f[a] =
@@ -956,6 +957,8 @@ class RefinedKokkosSolver final : public RefinedSolver {
         if (!(v >= 0.0) || !std::isfinite(v))
           throw std::invalid_argument("lattiflow::set_brinkman: alpha must be finite and >= 0");
     brinkman_ = any_nonzero(a);
+    sponge_fn_ = {};
+    if (brinkman_) sponge_fn_.rate = alpha;
     for (int L = 0; L < num_levels(); ++L) {
       levels_[L].sponge = {};
       if (brinkman_)
@@ -1013,6 +1016,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
                                   " scalars, but the solver has " + std::to_string(ns) +
                                   " (call add_scalar() first)");
     const bool any = any_nonzero(rate);
+    sponge_fn_ = any ? sp : RefinedSponge();
     std::vector<std::vector<double>> ut;  // the target velocity profile: 3 values per cell
     if (any && sp.velocity_field) {
       ut.resize(num_levels());
@@ -3353,6 +3357,10 @@ class RefinedKokkosSolver final : public RefinedSolver {
   // Uniform target velocity of the sponge (set_sponge), now and with the
   // stored populations (see Level::sponge_state).
   double sponge_u_[3] = {0.0, 0.0, 0.0}, sponge_u_state_[3] = {0.0, 0.0, 0.0};
+  // The force per cell and the sponge layer (or the Brinkman field, as its rate) as they were given,
+  // for the cells of new blocks (refined_rebuild.hpp); empty functions: none.
+  VectorFn force_fn_;
+  RefinedSponge sponge_fn_;
   double sponge_w_[6] = {1.0, 1.0, 1.0, 0.0, 0.0, 0.0}, sponge_w_state_[6] = {1.0, 1.0, 1.0, 0.0, 0.0, 0.0};
   bool brinkman_ = false;  // Level::sponge holds a Brinkman field (set_brinkman)
   RefinedIbm<S, Exec, Real, B> ibm_;  // immersed bodies (refined_ibm.hpp)

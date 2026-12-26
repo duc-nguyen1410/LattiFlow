@@ -28,18 +28,19 @@ def hill(*x, at=0.4, width=5.0):
 
 
 def solver(dim, boxes, device="cpu", scalars=1, buoyant=True, source=False, closed=False, force=(0.0, 0.0, 0.0),
-           prandtl=None, **kw):
+           prandtl=None, scheme="lattice", diffusivity=0.02, **kw):
     """``scalars`` scalars with a hill each in the flow ``waves``. ``buoyant``: gravity, and the
     scalars expand the fluid (the second one makes it denser). ``source``: every kind of source
     term on the first scalar. ``closed``: walls on all sides, on the faces of level-0 cells.
-    ``prandtl``: the turbulent Prandtl number of an eddy diffusivity (with ``smagorinsky``)."""
+    ``prandtl``: the turbulent Prandtl number of an eddy diffusivity (with ``smagorinsky``).
+    ``scheme``, ``diffusivity``: of the scalars (the second one has twice the diffusivity)."""
     s = lf.Solver((N[dim],) * dim, tau=0.6, device=device, refine=boxes, **kw)
     if closed:
         wall = s.add_boundary("wall")
         s.geometry = lambda *x: np.where(np.any([(c < 1) | (c > N[dim] - 1) for c in x[:dim]], axis=0), wall, 0)
     for i in range(scalars):
-        s.add_scalar(0.02 * (1 + i), expansion=(0.5 - i if buoyant else 0.0), reference=1.0,
-                     turbulent_prandtl=prandtl)
+        s.add_scalar(diffusivity * (1 + i), expansion=(0.5 - i if buoyant else 0.0), reference=1.0,
+                     turbulent_prandtl=prandtl, scheme=scheme)
     if buoyant:
         s.gravity = (0.0, -G, 0.0)[:dim]
     s.body_force = force[:dim]
@@ -169,7 +170,7 @@ def test_values_of_new_blocks(device, jump, source):
     assert max(worst) < 2e-15  # measured on a CPU: 1.1e-15 and 6.7e-16
 
 
-def layers(dim, boxes, device, gradient, expansion=0.5, reference=0.0, **kw):
+def layers(dim, boxes, device, gradient, expansion=0.5, reference=0.0, scheme="lattice", **kw):
     """A closed box under gravity with a scalar that changes linearly from the bottom wall (value
     1) to the top wall (value 1 + gradient * (N - 2)), the side walls insulated; set to the state
     at rest that the lattice holds on every level: C linear, the density with
@@ -180,9 +181,11 @@ def layers(dim, boxes, device, gradient, expansion=0.5, reference=0.0, **kw):
     bottom, top = s.add_boundary("wall", scalar=1.0), s.add_boundary("wall", scalar=1.0 + gradient * (n - 2))
     s.geometry = lambda *x: np.where(x[1] < 1, bottom, np.where(x[1] > n - 1, top, np.where(
         np.any([(c < 1) | (c > n - 1) for c in x[:dim]], axis=0), side, 0)))
-    s.add_scalar(diffusivity, expansion=expansion, reference=reference)
+    s.add_scalar(diffusivity, expansion=expansion, reference=reference, scheme=scheme)
     s.gravity = (0.0, -G, 0.0)[:dim]
     b = G * expansion  # F_y = b (C - reference)
+    if scheme != "lattice":  # a finite-volume scalar: its values, before the populations of the flow
+        s.set_scalar(lambda *x: 1.0 + gradient * (x[1] - 1))
 
     def value(y):
         return 1.0 + gradient * (y - 1)
@@ -202,7 +205,8 @@ def layers(dim, boxes, device, gradient, expansion=0.5, reference=0.0, **kw):
     cy = _VELOCITIES[dim][1, :1 + 2 * dim]
     ws = np.array([w0] + [w1] * (2 * dim))
     tau = (2.0 ** level * diffusivity / cs2 + 0.5)[..., None]
-    s.set_populations(ws * (value(y)[..., None] - (tau - 1) * cy * (gradient * 0.5 ** level)[..., None]), 0)
+    if scheme == "lattice":
+        s.set_populations(ws * (value(y)[..., None] - (tau - 1) * cy * (gradient * 0.5 ** level)[..., None]), 0)
     for L in range(s.num_levels):
         y = (s.interface_cells(L)[:, 1] + 0.5) / 2 ** L
         before = w * (density(y)[:, None] - 1.5 * c[1] * (b * (value(y) - reference) / 2 ** L)[:, None])
