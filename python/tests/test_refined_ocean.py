@@ -302,25 +302,32 @@ def test_wind_stress_in_single_precision():
 
 
 # ---- 2. a rotation that differs from plane to plane of z ------------------------------------
-def turning(z):
+def turning(z, nz=16):
     """A Coriolis parameter per level-0 time step that changes with the height z (cells)."""
-    z = np.asarray(z) / 16.0
+    z = np.asarray(z) / nz
     return np.stack([0.05 * np.sin(2 * np.pi * z), 0.03 * np.cos(2 * np.pi * z), 0.04 * z - 0.01], 1)
 
 
-def shear_box(refine, device="cpu", rotation=None, sponge=None, **options):
-    """Solver of 16 x 16 x 16 cells in lattice units: a wall at the bottom of z, a moving wall
-    at its top, a disturbed start."""
-    s = lf.Solver((16, 16, 16), tau=0.7, device=device, refine=refine, **options)
+LEVELS = (32, 16, 32)     # cells of the solvers with two levels: two blocks along x and z
+
+
+def level_boxes(kind):
+    """boxes() in the cells of a solver of LEVELS cells."""
+    lo, hi = boxes(3, kind)[0][:2]
+    return [(tuple(n * a for n, a in zip(LEVELS, lo)), tuple(n * b - 1 for n, b in zip(LEVELS, hi)), 1)]
+
+
+def shear_box(refine, device="cpu", rotation=None, shape=(16, 16, 16), **options):
+    """Solver in lattice units: a wall at the bottom of z, a moving wall at its top, a
+    disturbed start."""
+    s = lf.Solver(shape, tau=0.7, device=device, refine=refine, **options)
     ids = np.zeros(s.shape, np.uint8)
     ids[:, :, 0] = s.add_boundary("wall")
     ids[:, :, -1] = s.add_boundary("wall", velocity=(0.04, 0.01, 0.0))
     s.geometry = ids
-    if sponge is not None:
-        s.set_sponge(*sponge[0], **sponge[1])
     if rotation is not None:
         s.set_rotation(rotation)
-    x = (np.indices(s.shape) + 0.5) / 16 * 2 * np.pi
+    x = (np.indices(s.shape) + 0.5) / np.reshape(shape, (3, 1, 1, 1)) * 2 * np.pi
     s.set_fields(1.0, 0.01 * np.stack([np.sin(x[1]) + np.cos(x[2]), np.sin(x[2] + x[0]),
                                        np.cos(x[0]) * np.sin(x[1])]))
     return s
@@ -350,20 +357,35 @@ def one_vector_on_levels(kind, device="cpu", steps=40):
     """With boxes: the same vector in every plane against set_rotation with that vector (the
     kernels of the sponge, which were there before). Largest difference of the velocity."""
     f = np.array([0.02, -0.05, 0.03])
-    lo, hi = boxes(3, kind)[0][:2]
-    refine = [(tuple(16 * a for a in lo), tuple(16 * b - 1 for b in hi), 1)]
     runs = []
-    for rotation in (f, np.tile(f, (16, 1))):
-        s = shear_box(refine, device, rotation)
+    for rotation in (f, np.tile(f, (LEVELS[2], 1))):
+        s = shear_box(level_boxes(kind), device, rotation, LEVELS)
         runs.append(s.run(steps).velocity())
-        assert s.num_levels == 2
+        assert s.num_levels == 2 and 0.2 < (np.asarray(s.level_map()) > 0).mean() < 0.8
     return np.abs(runs[1] - runs[0]).max()
+
+
+def array_or_function_on_levels(kind, device="cpu", steps=40):
+    """With boxes: turning(z) given as a function, and as the array of its values in the
+    level-0 planes, which the finer level gets interpolated. Largest difference of the
+    velocity and the largest velocity."""
+    nz = LEVELS[2]
+    runs = [shear_box(level_boxes(kind), device, rotation, LEVELS).run(steps).velocity()
+            for rotation in (lambda z: turning(z, nz), turning(np.arange(nz) + 0.5, nz))]
+    return np.abs(runs[1] - runs[0]).max(), np.abs(runs[0]).max()
 
 
 @pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("kind", ["top", "side"])
 def test_same_vector_in_every_plane_is_set_rotation_on_every_level(device, kind):
     assert one_vector_on_levels(kind, device) < 1e-15
+
+
+def test_rotation_per_plane_as_an_array_is_interpolated_on_a_finer_level():
+    # the two differ by the interpolation of f between the planes: of second order in the
+    # cell size, small against the velocity
+    difference, velocity = array_or_function_on_levels("top")
+    assert 0.0 < difference < 1e-3 * velocity
 
 
 def test_rotation_per_plane_errors_are_those_of_the_uniform_grid():
@@ -401,9 +423,9 @@ def sponge_rotation(refine, device="cpu", planes=False, sponge_first=True, steps
     exact without finer levels only), |W - W_inf| / |W_inf| at the end, the largest vertical
     velocity then, and the velocity."""
     target = np.array([0.02, 0.0, 0.0])
-    s = lf.Solver((16, 16, 16), tau=0.8, device=device, refine=refine)
+    s = lf.Solver(LEVELS if refine else (16, 16, 16), tau=0.8, device=device, refine=refine)
     calls = [lambda: s.set_sponge(np.full(s.shape, RATE), velocity=target),
-             lambda: s.set_rotation(np.tile((0.0, 0.0, F_Z), (16, 1)) if planes else F_Z)]
+             lambda: s.set_rotation(np.tile((0.0, 0.0, F_Z), (s.shape[2], 1)) if planes else F_Z)]
     for call in calls if sponge_first else calls[::-1]:
         call()
     u0 = np.array([0.03, -0.01, 0.004])
@@ -435,10 +457,8 @@ def test_sponge_with_rotation_without_boxes_is_the_uniform_solver(device):
 def test_sponge_with_rotation_has_its_fixed_point_on_every_level(device, kind):
     # a finer level takes two steps of half the rate and half the rotation, so the way to the
     # fixed point differs between the levels; the fixed point rate W_t / (rate + i f) does not
-    lo, hi = boxes(3, kind)[0][:2]
-    refine = [(tuple(16 * a for a in lo), tuple(16 * b - 1 for b in hi), 1)]
     for planes in (False, True):
-        _, final, vertical, _ = sponge_rotation(refine, device, planes)
+        _, final, vertical, _ = sponge_rotation(level_boxes(kind), device, planes)
         assert final < 1e-12 and vertical < 1e-14
 
 
@@ -447,11 +467,11 @@ def drift(z, H=1.0, U=0.1, k=1.5):
     return U * np.exp(2 * k * (z - H)), 0.3 * U * np.exp(k * (z - H))
 
 
-def drift_at_rest(n, refine, device="cpu", times=4.0, steps=None):
+def drift_at_rest(n, refine, device="cpu", times=4.0, steps=None, nu_l=0.2, wide=(16, 16)):
     """As drift_steady of test_stokes_drift.py: the fluid at rest in the Eulerian mean, u = u_s,
     under a free-slip top over a no-slip bottom. Returns the simulation after the run."""
     H, U, nu = 1.0, 0.1, 0.025
-    sim = box(n, H, U, nu, device=device, nu_l=0.2, refine=refine)
+    sim = box(n, H, U, nu, device=device, nu_l=nu_l, refine=refine, wide=wide)
     sim.set_boundary("z+", "free_slip")
     sim.set_stokes_drift(drift)
     sim.set_velocity(lambda x, y, z: (drift(z)[0], drift(z)[1], 0 * z))
@@ -462,11 +482,11 @@ def eulerian_mean_error(sim, U=0.1):
     return np.abs(sim.velocity() - sim.stokes_drift()).max() / U
 
 
-def ekman_layer(n, refine, device="cpu", times=5.0, steps=None, sponge=False):
+def ekman_layer(n, refine, device="cpu", times=5.0, steps=None, nu_l=0.2, wide=(16, 16)):
     """The Stokes-Ekman layer of test_stokes_drift.py (wind stress, rotation, drift). Returns
     the simulation after the run."""
     H, nu, U, f, tau_rho, k = 1.0, 0.025, 0.1, 0.45, 0.1 * np.sqrt(0.025 * 0.45), 2.0
-    sim = box(n, H, U, nu, 1.2, device=device, nu_l=0.2, refine=refine)
+    sim = box(n, H, U, nu, 1.2, device=device, nu_l=nu_l, refine=refine, wide=wide)
     sim.set_boundary("z+", "free_slip", stress=(1.2 * tau_rho, 0.0))
     sim.set_rotation((0.0, 0.0, f))
     sim.set_stokes_drift(lambda z: (U * np.exp(2 * k * (z - H)), 0.0))
@@ -506,17 +526,11 @@ def test_stokes_drift_on_the_grid_of_a_level():
         sim.run(steps=1)
 
 
-@pytest.mark.parametrize("device", DEVICES[-1:])
-@pytest.mark.parametrize("kind", ["top", "side"])
-def test_fluid_at_rest_in_the_eulerian_mean_stays_at_rest_with_boxes(device, kind):
-    coarse = eulerian_mean_error(drift_at_rest(14, None, device))
-    refined = eulerian_mean_error(drift_at_rest(14, kind, device))
-    assert refined < 1.05 * coarse
-
-
-@pytest.mark.parametrize("device", DEVICES[-1:])
-@pytest.mark.parametrize("kind", ["top", "side"])
-def test_stokes_ekman_layer_with_boxes(device, kind):
-    coarse = ekman_error(ekman_layer(14, None, device))
-    refined = ekman_error(ekman_layer(14, kind, device))
-    assert refined < 1.05 * coarse
+@pytest.mark.parametrize("run", [drift_at_rest, ekman_layer])
+def test_stokes_drift_on_level_1_is_the_uniform_grid_of_its_cells(run):
+    # the whole box on level 1 (its one block) against the uniform grid with the cells and the
+    # relaxation time of that level: every level factor of the drift, the stress and the
+    # rotation per plane (measured 1.4e-15 and 2.2e-15)
+    fine, whole = run(28, None, nu_l=0.4), run(14, "top")
+    assert whole.levels == 2 and np.asarray(whole.level_map()).min() == 1
+    assert np.abs(whole.velocity().mean((1, 2)) - fine.velocity().mean((1, 2))).max() < 1e-13

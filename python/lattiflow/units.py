@@ -1138,7 +1138,11 @@ class Simulation:
             the fluid, in place of ``du_t/dn = 0``. Default: none. The face
             gives the fluid this momentum with the populations that it
             reflects (docs/source-sponge-guide.md section 8), on a refined
-            grid in the cells of every level next to the face.
+            grid in the cells of every level next to the face. There, let a
+            refinement box reach along the whole face, or keep its edge
+            parallel to the face: where a level edge crosses the face, the
+            shear flow has a small error of the level coupling
+            (docs/known-issues.md).
         total : bool
             False (only a wall of a simulation with ``background_velocity``):
             the wall moves with the background velocity (below). Default True:
@@ -1288,7 +1292,7 @@ class Simulation:
         if self._drift is not None and axis == 2:
             sign = -1.0 if face[1] == "-" else 1.0
             zf = self.origin[2] + (0 if sign < 0 else self.shape[2])
-            nu = (self.solver.tau - 0.5) / 3.0
+            nu = (self._tau0() - 0.5) / 3.0
             h = 0.5 ** (self.levels - 1)   # the smallest cell of the grid (1 on a uniform grid)
             total[:2] += sign * nu * (self._drift(zf + 0.5 * h) - self._drift(zf - 0.5 * h)) / h
         return total
@@ -1468,6 +1472,10 @@ class Simulation:
             force = self._drift_force() + (0.0 if force is None else force)
         self.solver.set_body_force_field(force)
 
+    def _tau0(self):
+        """Relaxation time of the solver (of level 0 on a refined grid)."""
+        return self.solver.tau(0) if self._refined else self.solver.tau
+
     def _cell_size(self, z):
         """Size (in level-0 cells) of the cells of a refined grid whose centres are at the
         heights ``z`` of the solver's grid: the centres of level L are at (k + 1/2) 2^-L."""
@@ -1487,7 +1495,7 @@ class Simulation:
             h = self._cell_size(z)
             lap = (self._drift(z + h) - 2.0 * self._drift(z) + self._drift(z - h)) / h**2
             out = _np.zeros((3,) + z.shape)
-            out[:2] = _np.where(self._in_fluid(z), -(self.solver.tau - 0.5) / 3.0 * lap, 0.0)
+            out[:2] = _np.where(self._in_fluid(z), -(self._tau0() - 0.5) / 3.0 * lap, 0.0)
             if callable(add):
                 out = out + add(x, y, z)
             elif add is not None:
