@@ -1173,6 +1173,16 @@ NB_MODULE(_core, m) {
            [](PyRefined& p, double porosity, double permeability, double forchheimer) {
              return int(p.s().add_porous(make_porous(porosity, permeability, forchheimer)));
            })
+      .def("move_porous",
+           [](PyRefined& p, int id, std::array<int, 3> n, double spacing,
+              std::array<double, 3> origin, std::array<double, 3> centre,
+              const FlatIn<double>& values, std::array<double, 3> velocity,
+              std::array<double, 3> omega, std::array<double, 4> spring, std::array<bool, 3> dof) {
+             if (id < 128 || id > 255) throw std::invalid_argument("porous id must be 128..255");
+             p.s().move_porous(lattiflow::CellId(id),
+                               lattiflow::PorousCoverage{n, spacing, origin, centre, to_vector(values)},
+                               make_geometry_options(1.0, {0, 0, 0}, "auto", velocity, omega, spring, dof));
+           })
       .def("update_porous",
            [](PyRefined& p, int id, double porosity, double permeability, double forchheimer) {
              if (id < 128 || id > 255) throw std::invalid_argument("porous id must be 128..255");

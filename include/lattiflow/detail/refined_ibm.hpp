@@ -50,6 +50,7 @@
 #include "lattiflow/detail/checkpoint.hpp"
 #include "lattiflow/detail/ibm.hpp"
 #include "lattiflow/detail/refined_blocks.hpp"
+#include "lattiflow/detail/refined_porous_motion.hpp"
 #include "lattiflow/detail/spring.hpp"
 #include "lattiflow/refined.hpp"
 
@@ -285,6 +286,62 @@ class RefinedIbm {
     }
   }
 
+  // A porous shape that moves (refined_porous_motion.hpp): a body without markers. zone: its
+  // porosity, 1 / K and F_eps / sqrt(K) in level-0 units; g: its coverage grid (level-0 cells).
+  void add_porous(CellId id, const BcEntry<double>& zone, const PorousCoverageGrid& g,
+                  const GeometryOptions& o) {
+    if (g.values.size() != std::size_t(g.n[0]) * g.n[1] * g.n[2] || g.values.empty() || !(g.spacing > 0))
+      throw std::invalid_argument("lattiflow: the coverage grid of a porous shape has the wrong size");
+    if (o.spring.mass > 0 && (o.spring.stiffness < 0 || o.spring.damping < 0))
+      throw std::invalid_argument(
+          "lattiflow::RefinedSolver::add_geometry: spring stiffness and damping must be >= 0");
+    Body b;
+    b.id = id;
+    b.porous = true;
+    b.grid = g;
+    b.zone = zone;
+    b.volume_at = [](int) { return 0.0; };
+    b.c_level0 = g.centre;
+    for (int a = 0; a < D; ++a) {
+      const double far = std::max(std::abs(g.origin[a]), std::abs(g.origin[a] + g.spacing * (g.n[a] - 1)));
+      b.radius0 += far * far;
+    }
+    b.radius0 = std::sqrt(b.radius0);
+    b.cov = CovView("lattiflow::porous_coverage", g.values.size());
+    Kokkos::deep_copy(b.cov, Kokkos::View<const double*, Kokkos::HostSpace,
+                                          Kokkos::MemoryTraits<Kokkos::Unmanaged>>(g.values.data(),
+                                                                                   g.values.size()));
+    b.V = o.velocity;
+    b.W = o.angular_velocity;
+    if (D == 2) b.V[2] = b.W[0] = b.W[1] = 0.0;
+    b.mount = o.spring;
+    b.spring = o.spring.mass > 0;
+    for (int a = 0; a < 3; ++a) {
+      b.dyn.free[a] = b.spring && o.spring.dof[a] && a < D;
+      b.dyn.v[a] = b.V[a];
+    }
+    bodies_.push_back(std::move(b));
+    if (built_) {
+      try {
+        place(int(bodies_.size()) - 1, "add_geometry", true);
+      } catch (...) {
+        bodies_.pop_back();
+        throw;
+      }
+    }
+  }
+  bool is_porous(CellId id) const {
+    for (const Body& b : bodies_)
+      if (b.id == id) return b.porous;
+    return false;
+  }
+  bool any_porous() const {
+    for (const Body& b : bodies_)
+      if (b.porous) return true;
+    return false;
+  }
+  void set_zone(CellId id, const BcEntry<double>& zone) { body(id, "update_porous").zone = zone; }
+
   // Refinement::near {id, level} with a body id: mark the samples inside the
   // box that must be on that level (the body's box plus 4 cells of the level
   // plus half a level-0 cell for the sampling), so make_leaves() refines
@@ -452,6 +509,17 @@ class RefinedIbm {
     if (b.level < 0) return out;
     const LevelData& l = lev_[b.level];
     if (l.nsub == 0) return out;
+    if (b.porous) {  // the drag, about the centre of the body at its last step (level-0 units)
+      const std::array<double, 3> c = to_level0(b, b.c_forced);
+      const double d[3] = {c[0] - centre[0], c[1] - centre[1], c[2] - centre[2]};
+      double t[3];
+      cross3(d, b.drag_sum, t);
+      for (int a = 0; a < 3; ++a) {
+        out[a] = b.drag_sum[a] / l.nsub;
+        out[3 + a] = (b.drag_sum[3 + a] + t[a]) / l.nsub;
+      }
+      return out;
+    }
     auto acc = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), l.acc);
     auto who = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), l.body);
     double F[3] = {0, 0, 0}, M[3] = {0, 0, 0};
@@ -538,21 +606,25 @@ class RefinedIbm {
       Kokkos::deep_copy(l.acc, 0.0);
       l.nsub = 0;
     }
-    for (Body& b : bodies_)
+    for (Body& b : bodies_) {
       for (double& v : b.inertia_sum) v = 0;
+      for (double& v : b.drag_sum) v = 0;
+    }
   }
 
   // IBM force field of level L for the step about to run (before
   // stream-collide): g = the level's populations at t, halos filled.
+  // nu: the viscosity in units of the level (for the drag of porous shapes).
   template <class FlagView, class NbrView, class ScalarsT>
   void forcing(int L, const FView& g, const FlagView& flags, const NbrView& nbr,
-               const ScalarsT& sc, const Real (&fl)[3], std::array<int, 3> n) {
+               const ScalarsT& sc, const Real (&fl)[3], std::array<int, 3> n, double nu) {
     LevelData& l = lev_[L];
     const double fs = std::ldexp(1.0, -L * (D - 1));
     for (int k : l.bodies) {
       Body& b = bodies_[k];
       check_region(b, "run");
       for (int a = 0; a < 3; ++a) {  // inertia of the enclosed fluid (free axes: spring_step())
+        b.accel[a] = b.s.V[a] - b.v_last[a];
         b.inertia[a] = b.dyn.free[a] ? 0.0 : b.volume * (b.s.V[a] - b.v_last[a]);
         b.inertia_sum[a] += b.inertia[a] * fs;
         b.v_last[a] = b.s.V[a];
@@ -594,7 +666,23 @@ class RefinedIbm {
     Kokkos::parallel_for("lattiflow::refined_ibm_accumulate", markers,
                          IbmAccumulate<MView, WView, AccView>{l.pos, l.force, l.w, l.acc,
                                                                std::ldexp(1.0, -L), fs});
+    for (int k : l.bodies)
+      if (bodies_[k].porous) porous_forcing(L, bodies_[k], flags, sc, fl, n, nu, loc);
     ++l.nsub;
+  }
+
+  // After the collision of level L (g: its populations): the momentum flux of the pores.
+  // omega: the rate of the stress on the level.
+  void advect(int L, const FView& g, double omega) {
+    LevelData& l = lev_[L];
+    for (int k : l.bodies) {
+      Body& b = bodies_[k];
+      if (!b.porous || !(b.zone.porosity < 1.0)) continue;
+      Kokkos::parallel_for("lattiflow::refined_porous_flux",
+                           Kokkos::RangePolicy<Exec>(0, b.pbox.cells()),
+                           BlockPorousFlux<S, Real, Loc, FView, BufView>{g, locator(L), b.buf, b.pdata,
+                                                                         b.pbox, omega});
+    }
   }
 
   // After the stream-collide of level L: move the markers and centres.
@@ -606,6 +694,14 @@ class RefinedIbm {
                          IbmMove<MView, IView, BView>{l.pos, l.body, l.state});
     for (int k : l.bodies) {
       Body& b = bodies_[k];
+      if (b.porous) {  // its frame turns with it
+        double r[3][3];
+        for (int i = 0; i < 3; ++i)
+          for (int j = 0; j < 3; ++j)
+            r[i][j] = b.s.R[i][0] * b.rot[0][j] + b.s.R[i][1] * b.rot[1][j] + b.s.R[i][2] * b.rot[2][j];
+        for (int i = 0; i < 3; ++i)
+          for (int j = 0; j < 3; ++j) b.rot[i][j] = r[i][j];
+      }
       for (int a = 0; a < 3; ++a) {
         b.s.c[a] += b.s.V[a];
         if (b.dyn.free[a]) b.s.V[a] = b.dyn.v[a];
@@ -613,9 +709,23 @@ class RefinedIbm {
     }
   }
 
+  using CovView = Kokkos::View<double*, DeviceT>;
+  using BufView = Kokkos::View<double**, Kokkos::LayoutRight, DeviceT>;
+
  private:
   struct Body {
     CellId id = 0;
+    // a porous shape that moves: no markers (refined_porous_motion.hpp)
+    bool porous = false;
+    PorousCoverageGrid grid;               // level-0 cells
+    BcEntry<double> zone;                  // porosity, 1 / K, F_eps / sqrt(K) in level-0 units
+    CovView cov;
+    BufView buf;
+    double rot[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};  // body frame -> lab
+    double accel[3] = {0, 0, 0};           // of the centre, this level-L step
+    double drag_sum[6] = {0, 0, 0, 0, 0, 0};  // force and torque about the centre, level-0 units
+    PorousBodyData pdata{};                // of the last forcing
+    PorousBox pbox{};
     MarkerFn markers;
     VolumeFn volume_at;                    // cells inside the body on a level
     std::array<double, 3> c_level0{};      // centre from level-0 markers (before placing)
@@ -665,7 +775,7 @@ class RefinedIbm {
     bool any = false;
     for (int k : l.bodies) {
       Body& b = bodies_[k];
-      if (!b.spring) continue;
+      if (!b.spring || b.porous) continue;  // a porous shape: porous_forcing()
       any = true;
       double F[3] = {0, 0, 0}, dx[3], Fh[3];
       Kokkos::parallel_reduce("lattiflow::refined_ibm_body_force",
@@ -687,6 +797,89 @@ class RefinedIbm {
       l.state_host(b.local) = b.s;
     }
     if (any) Kokkos::deep_copy(l.state, l.state_host);
+  }
+
+  // The drag of the porous shape b of level L for the step about to run, into the force field
+  // (after the markers of the level), as PorousMotion::forcing().
+  template <class FlagView, class ScalarsT>
+  void porous_forcing(int L, Body& b, const FlagView& flags, const ScalarsT& sc, const Real (&fl)[3],
+                      std::array<int, 3> n, double nu, const Loc& loc) {
+    LevelData& l = lev_[L];
+    const double h = std::ldexp(1.0, -L), fs = std::ldexp(1.0, -L * (D - 1));
+    PorousBodyData d{};
+    int lo[3] = {0, 0, 0}, size[3] = {1, 1, 1};
+    for (int a = 0; a < 3; ++a) {
+      d.c[a] = b.s.c[a];
+      d.V[a] = b.dyn.free[a] ? b.dyn.v[a] : b.s.V[a];
+      d.W[a] = b.s.W[a];
+      d.A[a] = b.dyn.free[a] ? b.dyn.a[a] : b.accel[a];
+      for (int k = 0; k < 3; ++k) d.Rt[a][k] = b.rot[k][a];
+      d.origin[a] = b.grid.origin[a] / h;
+      d.n[a] = b.grid.n[a];
+    }
+    d.inv_h = h / b.grid.spacing;
+    d.eps = b.zone.porosity;
+    d.nuk = nu * b.zone.inv_k * h * h;  // K in cells of the level
+    d.fe = b.zone.fe * h;
+    for (int a = 0; a < D; ++a) {
+      lo[a] = int(std::floor(b.s.c[a] - b.radius)) - 3;
+      size[a] = std::min(n[a], int(std::ceil(b.s.c[a] + b.radius)) + 4 - lo[a]);
+    }
+    const PorousBox box{lo[0], lo[1], lo[2], size[0], size[1], size[2], n[0], n[1], n[2], D};
+    if (int(b.buf.extent(0)) < box.cells()) b.buf = BufView("lattiflow::porous_moments", box.cells(), 8);
+    const Kokkos::RangePolicy<Exec> cells(0, box.cells());
+    double lin[4] = {0, 0, 0, 0};
+    Kokkos::parallel_reduce(
+        "lattiflow::refined_porous_moments", cells,
+        BlockPorousMoments<D, Loc, FView, CView, ScalarsT, BufView, CovView>{
+            4, l.mom, l.field[0], l.field[1], l.field[2], sc, double(fl[0]), double(fl[1]),
+            double(fl[2]), loc, b.buf, b.cov, d, box},
+        lin);
+    if (!std::isfinite(lin[3]))
+      throw std::runtime_error(
+          "lattiflow::RefinedSolver::run: the flow in the moving porous shape with id " +
+          std::to_string(int(b.id)) +
+          " is not finite any more. With a porosity below about 0.3 the porous model (momentum flux "
+          "u u / porosity) becomes unstable at ordinary speeds, for a zone at rest as well: lower the "
+          "velocity in lattice units (a finer grid or a smaller time step) or raise the porosity");
+    if (b.spring) {  // as PorousMotion::forcing(): the drag at the new velocity
+      SpringBody& s = b.dyn;
+      const double q = 0.5 * s.c + 0.25 * s.k;
+      for (int a = 0; a < 3; ++a) {
+        if (!s.free[a]) continue;
+        const double vn = ((s.m - q) * s.v[a] + lin[a] - s.k * s.x[a]) / (s.m + q + lin[3]);
+        b.s.V[a] = 0.5 * (s.v[a] + vn);  // the displacement of the step
+        s.x[a] += b.s.V[a];
+        s.a[a] = vn - s.v[a];
+        d.V[a] = s.v[a] = vn;
+      }
+    }
+    double sum[7] = {0, 0, 0, 0, 0, 0, 0};
+    Kokkos::parallel_reduce(
+        "lattiflow::refined_porous_drag", cells,
+        BlockPorousApply<D, Real, Loc, FlagView, CView, BufView>{7, flags, l.field[0], l.field[1],
+                                                                 l.field[2], loc, b.buf, d, box},
+        sum);
+    if (sum[6] > 0)
+      throw std::logic_error(
+          "lattiflow::RefinedSolver::run: the moving porous shape with id " + std::to_string(int(b.id)) +
+          " reached cells of a porous zone at rest, where two drags would act on the fluid; keep "
+          "them apart");
+    b.pdata = d;
+    b.pbox = box;
+    for (int a = 0; a < 3; ++a) {
+      b.drag_sum[a] += sum[a] * fs;
+      b.drag_sum[3 + a] += sum[3 + a] * fs * h;
+    }
+    if (b.spring) {
+      if (l.nsub == 0) b.history.push_back(BodyRecord{});  // first step of this level-0 step
+      BodyRecord& rec = b.history.back();
+      for (int a = 0; a < 3; ++a) {
+        rec.displacement[a] = (b.s.c[a] + b.s.V[a] - b.c_start[a]) * h;
+        rec.velocity[a] = b.dyn.free[a] ? b.dyn.v[a] : b.s.V[a];
+        rec.force[a] += sum[a] * fs * h;
+      }
+    }
   }
 
   static void centre_radius(const MarkerSet& ms, std::array<double, 3>& c, double& radius) {
@@ -901,9 +1094,14 @@ class RefinedIbm {
       }
     }
     const double f = std::ldexp(1.0, L);
-    const MarkerSet ms = b.markers(f);
+    const MarkerSet ms = b.porous ? MarkerSet{} : b.markers(f);
     std::array<double, 3> c;
-    centre_radius(ms, c, b.radius);
+    if (b.porous) {
+      c = {b.c_level0[0] * f, b.c_level0[1] * f, D == 3 ? b.c_level0[2] * f : b.c_level0[2]};
+      b.radius = b.radius0 * f;
+    } else {
+      centre_radius(ms, c, b.radius);
+    }
     b.level = L;
     for (int a = 0; a < 3; ++a) b.s.c[a] = b.c_start[a] = c[a];
     b.volume = b.volume_at(L);
@@ -913,6 +1111,7 @@ class RefinedIbm {
       b.dyn.c = 2 * b.mount.damping * std::sqrt(b.dyn.k * b.dyn.m);
       b.dyn.m_fluid = b.volume;
     }
+    if (b.porous) b.dyn.m_fluid = 0;  // the mass is that of the matrix; the pore fluid acts through the drag
     apply_motion(b);
     for (int a = 0; a < 3; ++a) b.v_last[a] = b.s.V[a];
     for (int a = 0; a < 3; ++a) b.c_forced[a] = b.s.c[a];

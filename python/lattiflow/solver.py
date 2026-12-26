@@ -216,11 +216,17 @@ def _mesh_volume(mesh):
     return abs(_np.einsum("ij,ij->i", t[:, 0], _np.cross(t[:, 1], t[:, 2])).sum()) / 6
 
 
-def _porous_coverage(dim, shape, scale, off):
+def _porous_coverage(dim, shape, scale, off, cells=1):
     """The part of a unit cell that a shape fills, on a grid fixed to the shape, for a porous
     shape that moves: ``(n, spacing, origin, centre, values, volume)`` of C++ ``PorousCoverage``.
     The cell is sampled at 8 x 8 points (2D; 3D: 2 x 2 x 2) and the grid has 4 (3D: 2) points
-    per cell; the solver interpolates in it."""
+    per cell; the solver interpolates in it. ``cells``: the cells of the shape's refinement
+    level per level-0 cell (the unit cell is one of them); the result is in level-0 units."""
+    if cells != 1:
+        n, spacing, origin, centre, values, volume = _porous_coverage(
+            dim, shape, float(scale) * cells, [o * cells for o in off])
+        return (n, spacing / cells, [o / cells for o in origin], [c / cells for c in centre], values,
+                volume / cells**dim)
     from . import geometry as _geometry  # noqa: PLC0415  (it imports this module)
 
     sub, stride = (8, 2) if dim == 2 else (2, 1)

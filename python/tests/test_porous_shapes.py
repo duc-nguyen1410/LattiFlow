@@ -168,8 +168,6 @@ def test_errors_refined():
         s.add_geometry(disc, porosity=0.4)
     with pytest.raises(ValueError, match="give porosity too"):
         s.add_geometry(disc, permeability=50.0)
-    with pytest.raises(ValueError, match="does not move"):
-        s.add_geometry(disc, porosity=0.4, permeability=50.0, velocity=(0.01, 0))
     s.build()
     with pytest.raises(RuntimeError, match="before build"):
         s.add_geometry(disc, porosity=0.4, permeability=50.0)

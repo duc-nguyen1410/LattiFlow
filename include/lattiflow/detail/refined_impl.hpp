@@ -239,7 +239,31 @@ class RefinedKokkosSolver final : public RefinedSolver {
     if (id < kFirstPorousId || id >= next_porous_)
       throw std::invalid_argument("lattiflow::update_porous: id " + std::to_string(int(id)) +
                                   " was not returned by add_porous()");
+    if (ibm_.has(id)) {  // a shape that moves: no cells, its values are with the body
+      const BcEntry<Real> e = make_porous_entry<Real>(z);
+      BcEntry<double> zone;
+      zone.porosity = e.porosity;
+      zone.inv_k = e.inv_k;
+      zone.fe = e.fe;
+      return ibm_.set_zone(id, zone);
+    }
     table_host_(id) = make_porous_entry<Real>(z);
+    Kokkos::deep_copy(table_, table_host_);
+  }
+
+  // A porous zone that no cell holds yet becomes a porous shape that moves (a body without
+  // markers on one level, refined_porous_motion.hpp).
+  void move_porous(CellId id, const PorousCoverage& cover, const GeometryOptions& o) override {
+    if (id < kFirstPorousId || id >= next_porous_ || ibm_.has(id))
+      throw std::invalid_argument("lattiflow::RefinedSolver::move_porous: id " +
+                                  std::to_string(int(id)) + " is not a porous zone at rest");
+    const BcEntry<Real> e = table_host_(id);
+    BcEntry<double> zone;
+    zone.porosity = e.porosity;
+    zone.inv_k = e.inv_k;
+    zone.fe = e.fe;
+    ibm_.add_porous(id, zone, PorousCoverageGrid{cover.n, cover.spacing, cover.origin, cover.centre, cover.values}, o);
+    table_host_(id) = BcEntry<Real>{};
     Kokkos::deep_copy(table_, table_host_);
   }
 
@@ -1134,6 +1158,10 @@ class RefinedKokkosSolver final : public RefinedSolver {
   void save_checkpoint(const std::string& path) const override {
     require_built("save_checkpoint");
     no_two_fluids("save_checkpoint");
+    if (ibm_.any_porous())
+      throw std::logic_error("lattiflow::RefinedSolver::save_checkpoint: a porous shape that moves "
+                             "is not written to a checkpoint yet; run without a break, or keep the "
+                             "shape at rest (no velocity, angular_velocity or spring)");
     Kokkos::fence();
     CheckpointWriter w(path);
     checkpoint_header(w, "refined", lattice_name(D, S::Q), cfg_.nx, cfg_.ny, cfg_.nz,
@@ -2540,7 +2568,10 @@ class RefinedKokkosSolver final : public RefinedSolver {
     stream_collide<General, Scalars>(L, here);
     std::swap(l.cur, l.old);
     for (auto& s : l.sc) std::swap(s.h, s.h_old);
-    if (ibm_.on(L)) ibm_.move(L);
+    if (ibm_.on(L)) {
+      ibm_.advect(L, l.cur, 1.0 / (3.0 * state_viscosity(L) + 0.5));
+      ibm_.move(L);
+    }
     if constexpr (kByRows<Model>)  // stream_collide() has written them
       std::swap(l.mom_old, l.mom_new);
     else
@@ -2603,7 +2634,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     const Level& l = levels_[L];
     const Real scale = Real(std::ldexp(1.0, -L));
     const Real f[3] = {Real(force_[0]) * scale, Real(force_[1]) * scale, Real(force_[2]) * scale};
-    ibm_.forcing(L, l.cur, l.flags, l.nbr, scalars_for(L, true), f, grid(L));
+    ibm_.forcing(L, l.cur, l.flags, l.nbr, scalars_for(L, true), f, grid(L), state_viscosity(L));
   }
 
   // Cells of a level whose centre is inside an immersed body: the volume of

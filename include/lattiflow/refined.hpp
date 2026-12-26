@@ -159,6 +159,13 @@ class RefinedSolver {
   // A zone must not touch a refinement interface (build() reports it).
   virtual CellId add_porous(const PorousZone& zone) = 0;
   virtual void update_porous(CellId id, const PorousZone& zone) = 0;
+  // A porous zone that no cell holds becomes a porous shape that moves, as Solver::move_porous
+  // (values in level-0 units): a body on one level under the rules of an immersed body, with the
+  // same calls (set_body_motion, body_position, ..., boundary_force).
+  virtual void move_porous(CellId id, const PorousCoverage& cover, const GeometryOptions& options) {
+    (void)id, (void)cover, (void)options;
+    throw std::logic_error("lattiflow::RefinedSolver::move_porous: not available on this solver");
+  }
   // Create the blocks, evaluate the geometry and start at rest (rho = 1).
   // geometry may be empty (all fluid).
   virtual void build(const GeometryFn& geometry, const Refinement& refinement) = 0;
