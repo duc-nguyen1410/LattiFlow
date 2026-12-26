@@ -15,6 +15,15 @@ together in the order of the textbook algorithm:
 | 4 collision | `collide()`, or `CollisionModel::collide()` for TRT / MRT / LES | [collision.md](collision.md) |
 | 5 scalars | `ScalarSet::update()` | [scalar.md](scalar.md) |
 
+```{image} ../pictures/time_step.png
+:alt: One cell gathers its populations from its neighbours, computes density and velocity, collides, and writes the result to the second buffer
+:width: 100%
+:target: ../_images/time_step.png
+```
+
+*The steps at one cell. In the sketch on the left the lower row are boundary cells. Click the picture to
+enlarge it.*
+
 ```mermaid
 flowchart TD
     K["StreamCollide::operator()(idx)"] --> C["cell_coords → (x, y, z)"]

@@ -88,6 +88,15 @@ solver to round-off (§5.1).
 This section summarises [methods §13](methods.md#13-immersed-boundary-method-moving-bodies);
 all of it carries over unchanged to one level of the refined grid.
 
+```{image} pictures/ibm_step.png
+:alt: Three drawings of a marker on the surface of a body and the 4 by 4 cells around it: the marker reads the velocity of the fluid, compares it with the velocity of the body, and pushes the same cells with a force
+:width: 100%
+:target: _images/ibm_step.png
+```
+
+*What one marker of a body does, four times in every time step. Click the picture to
+enlarge it.*
+
 **Markers.** The surface is cut into patches about 0.7 cells wide
 (`kIbmSpacing`), one marker per patch at $\mathbf X_m$ with weight $w_m$
 (patch length in 2D, area in 3D), moved 0.5 cell inwards along the normal

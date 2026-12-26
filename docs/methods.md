@@ -920,6 +920,15 @@ force spread near the surface. LattiFlow uses explicit direct forcing with
 several iterations (multi-direct forcing, Wang et al. 2008) and Peskin's
 4-point regularised delta function.
 
+```{image} pictures/ibm_step.png
+:alt: Three drawings of a marker on the surface of a body and the 4 by 4 cells around it: the marker reads the velocity of the fluid, compares it with the velocity of the body, and pushes the same cells with a force
+:width: 100%
+:target: _images/ibm_step.png
+```
+
+*What one marker of a body does, four times in every time step. Click the picture to
+enlarge it.*
+
 **Markers.** The surface is cut into small patches, one marker per patch at
 position $\mathbf{X}_m$ with weight $w_m$ (patch area in 3D, length in 2D):
 

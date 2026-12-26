@@ -349,7 +349,8 @@ All notable changes to LattiFlow are listed here. The format follows
   time step (forces, LBM fundamentals), the populations of a scalar and its two links to the flow
   (scalars), the layers of the code from a script down to Kokkos (reading the code), an immersed
   body on a refined grid with its markers and the margin it needs (immersed bodies on refined
-  grids), the force on a wall as the momentum that crosses its links (bodies, methods), what
+  grids), the force on a wall as the momentum that crosses its links (bodies, methods), what a
+  marker of an immersed body does in a time step (methods, immersed bodies on refined grids), what
   `Simulation` chooses from your inputs (physical units), what is due at which time step of a run
   (running a simulation), the blocks of a refined grid drawn from `sim.blocks` and what adaptive
   refinement does during a run (grid refinement), the three ways to put a body on the grid (bodies),

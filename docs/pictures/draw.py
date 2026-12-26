@@ -1499,6 +1499,82 @@ def wall_force():
         "of an unsteady flow.", GREY, 10.5)
 
 
+@picture(6.60)
+def ibm_step():
+    """The immersed boundary method around one marker: read, compare, push (algorithms/ibm.md; methods, section 13)."""
+    band(0.15, 6.45, "An immersed body: its markers read the velocity and push the fluid")
+
+    def phi(r):                                          # Peskin's 4-point function: the weight along one axis
+        r = abs(r)
+        return ((3 - 2 * r + np.sqrt(1 + 4 * r - 4 * r * r)) / 8 if r < 1 else
+                (5 - 2 * r - np.sqrt(-7 + 12 * r - 4 * r * r)) / 8 if r < 2 else 0.0)
+
+    e, nx, ny = 0.36, 8, 6                               # cells of each drawing
+    X, c = np.array([4.1, 2.9]), np.array([1.2, -2.6])   # the marker that is followed, the centre of the body (cells)
+    r = np.hypot(*(X - c))
+    angle = np.arctan2(X[1] - c[1], X[0] - c[0]) + 0.7 / r * np.arange(-9, 10)     # markers 0.7 cells apart
+    marks = c + r * np.stack([np.cos(angle), np.sin(angle)], axis=1)
+    u, U = np.array([2.1, 0.3]), np.array([0.8, 1.9])    # the velocity of the fluid and of the body there (arrows)
+    weight = np.array([[phi(i + 0.5 - X[0]) * phi(j + 0.5 - X[1]) for j in range(ny)] for i in range(nx)])
+    weight /= weight.max()
+    y, w, h = 3.98, 3.50, 3.70
+    for k, (x, colour, title, lines, formula) in enumerate((
+            (2.10, BLUE, "1  Read the velocity", ("a weighted mean of the 4 × 4 cells", "around the marker; near cells count more"),
+             r"$\mathbf{u}_m=\sum\,(\mathbf{u}_0+\mathbf{f}/2\rho)\;\delta$"),
+            (6.00, SLATE, "2  Compare with the body", ("the difference of the two velocities", "at the marker gives the force"),
+             r"$\Delta\mathbf{F}_m=2\rho_m\,(\mathbf{U}_m-\mathbf{u}_m)$"),
+            (9.90, RED, "3  Push the fluid", ("the force goes to the same cells", "with the same weights"),
+             r"$\mathbf{f}\;\leftarrow\;\mathbf{f}+\Delta\mathbf{F}_m\,w_m\,\delta$"))):
+        ax.add_patch(FancyBboxPatch((x - w / 2, y - h / 2), w, h, zorder=5, fc=tint(colour, 0.08), ec=colour, lw=1.8,
+                                    boxstyle="round,pad=0,rounding_size=0.10"))
+        say(x, y + h / 2 - 0.23, title, fs=12.5, weight="bold", ha="center", zorder=6)
+        x0, y0 = x - nx * e / 2, 3.20
+        at = lambda q: (x0 + q[0] * e, y0 + q[1] * e)
+        frame = Rectangle((x0, y0), nx * e, ny * e, fc="white", ec=tint(GREY, 0.5), lw=0.8, zorder=5.1)
+        body = Circle(at(c), (r + 0.5) * e, fc=tint(SLATE, 0.22), ec=SLATE, lw=1.5, zorder=5.2)      # markers: 0.5 cells inside
+        ax.add_patch(frame)
+        ax.add_patch(body)
+        body.set_clip_path(frame)
+        for i in range(1, nx):
+            ax.plot([x0 + i * e] * 2, [y0, y0 + ny * e], color=tint(GREY, 0.35), lw=0.6, zorder=5.4)
+        for j in range(1, ny):
+            ax.plot([x0, x0 + nx * e], [y0 + j * e] * 2, color=tint(GREY, 0.35), lw=0.6, zorder=5.4)
+        for q in marks:
+            if 0.1 < q[0] < nx - 0.1 and 0.1 < q[1] < ny - 0.1:
+                ax.plot(*at(q), "o", color=RED, ms=3.6, zorder=6)
+        if k != 1:
+            for i in range(nx):
+                for j in range(ny):
+                    if weight[i, j] > 0:
+                        ax.add_patch(Rectangle(at((i, j)), e, e, fc=colour, ec="none", alpha=0.06 + 0.38 * weight[i, j], zorder=5.3))
+                        d = 0.74 * u / np.hypot(*u) if k == 0 else 0.95 * weight[i, j] * (U - u) / np.hypot(*(U - u))
+                        if np.hypot(*d) > 0.3:           # shorter arrows would be heads only
+                            q = np.array([i + 0.5, j + 0.5])
+                            arrow(at(q - d / 2), at(q + d / 2), colour, lw=1.2, mutation_scale=8)
+            ax.add_patch(Rectangle(at((2, 1)), 4 * e, 4 * e, fc="none", ec=colour, lw=1.4, zorder=5.6))
+        else:
+            arrow(at(X), at(X + u), BLUE, lw=2.0)
+            arrow(at(X), at(X + U), INK, lw=2.0)
+            arrow(at(X + u), at(X + U), RED, lw=2.0)
+            say(*at(X + u + (0.15, -0.45)), r"fluid $\mathbf{u}_m$", BLUE, 11, ha="center", zorder=8)
+            say(*at(X + U + (-0.25, 0.25)), r"body $\mathbf{U}_m$", INK, 11, ha="right", zorder=8)
+            say(*at(X + (u + U) / 2 + (0.25, 0.30)), r"$\mathbf{U}_m-\mathbf{u}_m$", RED, 11, ha="left", zorder=8)
+        ax.plot(*at(X), "o", color=RED, mec=INK, mew=1.0, ms=6.5, zorder=8)
+        say(x, 2.96, lines[0], fs=10.8, ha="center", zorder=6)
+        say(x, 2.73, lines[1], fs=10.8, ha="center", zorder=6)
+        say(x, 2.37, formula, fs=14, ha="center", zorder=6)
+    arrow((3.88, y), (4.22, y), INK)
+    arrow((7.78, y), (8.12, y), INK)
+    ax.plot([9.90, 9.90, 2.10, 2.10], [y - h / 2, 1.82, 1.82, y - h / 2 - 0.06], color=INK, lw=1.4, zorder=4)
+    arrow((2.10, 1.84), (2.10, y - h / 2 - 0.03), INK)
+    say(6.00, 1.62, "4 times in every time step: neighbouring markers share cells, so one pass leaves a slip at the surface",
+        GREY, 11, ha="center")
+    say(0.40, 1.18, "Then the normal time step runs with the force f in the cells, and the markers move with the body.")
+    say(0.40, 0.91, "No cell becomes solid, so the body can move freely over the grid.")
+    say(0.40, 0.50, r"δ is the weight of a cell, the depth of the colour; $w_m$ is the marker's piece of the surface. In 3D it is 4 × 4 × 4 cells.",
+        GREY, 10.5)
+
+
 def swirl(x, y, r, colour=RED):
     """A vortex."""
     t = np.linspace(1.2, 3.3 * np.pi, 90)
