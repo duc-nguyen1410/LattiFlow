@@ -442,9 +442,10 @@ class RefinedSolver:
         :meth:`build` marks the cells of every level whose centre is inside
         the shape with a new porous zone, where its ``geometry`` gives 0
         (fluid) or an earlier porous zone; boundary cells stay. Call before
-        :meth:`build`; ``method`` is not used, and ``velocity`` and
-        ``angular_velocity`` are errors. The zone must lie inside one level,
-        like every porous zone. In 3D the cells are found by the voxelizer
+        :meth:`build`; ``method`` is not used. With ``velocity``,
+        ``angular_velocity`` or ``spring`` the porous shape moves like a body
+        and marks no cells; with fixed blocks it can also be added during a
+        run. The zone must lie inside one level, like every porous zone. In 3D the cells are found by the voxelizer
         of :func:`lattiflow.geometry.from_stl` on the bounding box of the
         shape at the level of the cells (about 160 bytes per cell of that
         box while :meth:`build` runs).

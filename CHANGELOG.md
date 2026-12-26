@@ -388,8 +388,8 @@ All notable changes to LattiFlow are listed here. The format follows
   another time step of `Simulation`, where velocities in m/s changed silently. Files of earlier versions load as
   before, without this check.
 - Adaptive refinement: a checkpoint of step 0 was lost when an input was set after `load_checkpoint`;
-  `set_populations` before the first step is refused at the call (the run failed later); a porous shape that moves
-  can be added during a run, as on a regular grid.
+  `set_populations` before the first step is refused at the call (the run failed later).
+- Refined grid with fixed blocks: a porous shape that moves can be added during a run, as on a regular grid.
 - `Runner` says at the start of a run, not when the first one is due, that a setup cannot write checkpoints.
 - Warnings for a body faster than 0.3 cells per step, and for `Simulation.set_velocity` after a run in which a body
   has moved (it stays where it is). A shape that `add_geometry` refuses no longer blocks `set_boundary`.
