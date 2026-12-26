@@ -1305,7 +1305,10 @@ NB_MODULE(_core, m) {
              p.s().set_rotation_profile(f.is_none() ? lattiflow::VectorFn()
                                                     : refined_velocity(nb::cast<nb::callable>(f),
                                                                        3, "the rotation"));
-           })
+           },
+           "f"_a.none(),
+           "Coriolis parameter per level-0 time step as a function of the cell centres (x, y, z) "
+           "that returns the three components; None removes it. 3D only.")
       .def("set_body_force_field",
            [](PyRefined& p, nb::object field) {
              if (nb::isinstance<nb::callable>(field))

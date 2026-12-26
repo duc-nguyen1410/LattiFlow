@@ -553,9 +553,9 @@ def test_stokes_drift_errors():
     with pytest.raises(ValueError, match=r"periodic\[2\] = False"):
         lf.Simulation((1.0, 1.0, 1.0), ref_length=1.0, cells=8, ref_velocity=0.1, viscosity=0.025,
                       device="cpu").set_stokes_drift(us)
-    with pytest.raises(NotImplementedError, match="refined"):
-        lf.Simulation((2.0, 2.0, 2.0), ref_length=2.0, cells=16, ref_velocity=0.1, viscosity=0.025,
-                      periodic=(True, True, False), refine=[], device="cpu").set_stokes_drift(us)
+    # a refined grid takes the drift too: test_refined_ocean.py
+    lf.Simulation((2.0, 2.0, 1.75), ref_length=1.75, cells=14, ref_velocity=0.1, viscosity=0.025,
+                  periodic=(True, True, False), refine=[], device="cpu").set_stokes_drift(us)
     sim = box(8, 1.0, 0.1, 0.025)
     with pytest.raises(TypeError, match="function of z"):
         sim.set_stokes_drift((0.1, 0.0))
