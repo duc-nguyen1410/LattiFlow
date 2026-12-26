@@ -93,3 +93,46 @@ def test_errors():
         s.run(400)  # it leaves the blocks of its level
     with pytest.raises(RuntimeError, match="not written to a checkpoint"):
         s.save_checkpoint("never_written.lfc")
+
+
+# ---- adaptive refinement: the blocks go with the shape --------------------------------------------
+
+def adaptive(max_level=1, every=16):
+    s = lattiflow.Solver((96, 64), tau=0.8, device="cpu", refine=[])
+    s.set_adaptive_refinement(vorticity=50.0, velocity=0.05, max_level=max_level, every=every)
+    return s
+
+
+@pytest.mark.filterwarnings("ignore::lattiflow.ExperimentalWarning")
+@pytest.mark.parametrize("direction", [1, -1])
+def test_the_blocks_go_with_a_porous_shape_round_a_periodic_axis(direction):
+    # more than three times round x; the force stays that of the same run with fixed blocks
+    U = 0.08 * direction
+    s = adaptive()
+    z = s.add_geometry(DISC, offset=(40.3, 32.4), porosity=0.5, permeability=5.0, velocity=(U, 0.0))
+    fixed = refined([((0, 8), (96, 56), 1)])
+    zf = fixed.add_geometry(DISC, offset=(40.3, 32.4), porosity=0.5, permeability=5.0, velocity=(U, 0.0))
+    f = []
+    for _ in range(40):
+        s.run(100)
+        fixed.run(100)
+        f.append((s.boundary_force(z)[0][0], fixed.boundary_force(zf)[0][0]))
+        assert s.body_level(z) == 1
+    f = np.array(f)
+    assert abs(s.body_displacement(z)[0]) > 3.3 * 96
+    assert abs(f[:, 1]).min() > 1e-3
+    assert abs(f[:, 0] / f[:, 1] - 1).max() < 0.03
+
+
+@pytest.mark.filterwarnings("ignore::lattiflow.ExperimentalWarning")
+def test_a_porous_shape_on_springs_with_adaptive_refinement():
+    out = []
+    for follow in (False, True):
+        s = adaptive(every=8) if follow else refined(BOX)
+        s.set_uniform(1.0, (0.03, 0.0))
+        z = s.add_geometry(DISC, offset=(40.3, 32.4), porosity=0.7, permeability=0.5,
+                           spring=dict(mass_ratio=2.0, stiffness=0.02, dof="xy"))
+        s.run(200)
+        out.append(s.body_history(z)["displacement"][:, 0])
+    assert np.isfinite(out[1]).all() and out[0].max() > 0.5
+    assert abs(out[1] - out[0]).max() < 0.05 * abs(out[0]).max()
