@@ -33,11 +33,11 @@ def channel(device="cpu", follow=(0.05, 2, 20), boxes=(), outlet="pressure"):
 
 
 def levels_at(s, centre, half):
-    """The levels of the blocks in the square of half width ``half`` (level-0 cells) around ``centre``."""
+    """The levels of the blocks in the square of half width ``half`` (level-0 cells) around ``centre``, which
+    may lie beyond an end of a periodic axis."""
     n = 2 ** (s.num_levels - 1)
-    lo = [int(np.floor((c - half) * n)) for c in centre]
-    hi = [int(np.ceil((c + half) * n)) for c in centre]
-    return np.unique(s.level_map()[lo[0]:hi[0], lo[1]:hi[1]]).tolist()
+    x, y = (np.arange(int(np.floor((c - half) * n)), int(np.ceil((c + half) * n))) for c in centre)
+    return np.unique(s.level_map().take(x, 0, mode="wrap").take(y, 1, mode="wrap")).tolist()
 
 
 def same_blocks(s):
@@ -46,11 +46,12 @@ def same_blocks(s):
 
 
 @pytest.mark.parametrize("device", DEVICES)
-def test_the_blocks_go_with_a_body(device):
+@pytest.mark.parametrize("x", [20.0, 80.0], ids=["inside", "across the periodic end"])
+def test_the_blocks_go_with_a_body(device, x):
     """A cylinder goes 5 diameters through fluid at rest. Nothing but the body is given: the finest level is
     around it from the start and at every later time, and the blocks behind it become coarse again."""
     s = box(device)
-    start, radius = (20.0, 30.0), 3.0
+    start, radius = (x, 30.0), 3.0
     body = s.add_geometry(lf.circle(start, radius), method="ibm", velocity=(U, 0.0))
     assert levels_at(s, start, radius + 1) == [2] and s.body_level(body) == 2
     assert s.level_map().min() == 0  # and only there
