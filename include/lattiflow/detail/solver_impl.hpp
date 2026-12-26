@@ -2463,7 +2463,10 @@ class KokkosSolver final : public Solver {
       }
       swap_buffers();
       if (!ibm_.empty()) ibm_move();
-      if (pm_.active()) pm_.move();
+      if (pm_.active()) {
+        pm_.advect(f_, 1.0 / (3.0 * viscosity() + 0.5));
+        pm_.move();
+      }
     }
   }
 

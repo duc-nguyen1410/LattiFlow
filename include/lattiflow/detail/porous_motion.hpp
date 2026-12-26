@@ -22,27 +22,31 @@
 // acceleration a_b of the body without a force from the fluid. u is the velocity
 // averaged over fluid and solid, as in a zone at rest.
 //
-//   G = -div(phi (1 / eps - 1) rho w w)                                  (advection)
+//   Pi = phi (1 / eps - 1) rho w w                                      (advection)
 //
 // A zone at rest carries the momentum flux rho u u / eps (its equilibrium), a moving
-// one the same in its own frame: G is the difference to rho u u of the plain cells,
-// in conservative form (central differences; its sum over the cells is zero), with
-// w of the step before, kept in the box of the body. eps = 1: no G.
+// one the same in its own frame: Pi is the difference to the rho u u of plain cells.
+// It is put into the populations after the collision, omega times the part of the
+// equilibrium that belongs to Pi, as the collision of a zone at rest does (mass and
+// momentum of the cell stay). As a force, -div Pi, it would be a spike at the edge
+// of the shape, and the drag came out 3 to 5 % too high at every resolution.
+// eps = 1: no Pi.
 //
 // As in the collision, u is the velocity at the half step, rho u = j + F / 2 with
-// F = F_other + C + G + D, solved for w in closed form like porous_flow().
+// F = F_other + C + D, solved for w in closed form like porous_flow().
 //
 // Every time step, before the stream-collide kernel (PorousMotion::forcing()), per body:
-//   1. PorousBodyMoments  rho, v = (j + (F_other + C + G) / 2) / rho and phi in a box
+//   1. PorousBodyMoments  rho, v = (j + (F_other + C) / 2) / rho and phi in a box
 //                         around the body; sums of the drag as a linear function
 //                         of the body velocity, D ~ -d (v - W x r - V)
 //   2. a body on springs: its new velocity from these sums, with the drag implicit
 //      in it (the step of spring.hpp with the drag at the new velocity): explicit
 //      coupling is unstable once nu eps / K > 2 m / m_fluid
 //   3. PorousBodyApply    D with the velocity of the body during the step, added to
-//                         the force field with C + G; sums the force -D and the
-//                         torque on the medium; keeps w for the G of the next step
-// then stream-collide, and PorousMotion::move() moves the bodies.
+//                         the force field with C; sums the force -D and the torque
+//                         on the medium
+// then stream-collide, PorousBodyFlux (eps < 1: Pi into the populations,
+// PorousMotion::advect()), and PorousMotion::move() moves the bodies.
 // The force on the medium is the drag alone, the momentum the fluid gave to the
 // solid matrix in the step. It holds the reaction to the inertia of the fluid in
 // the pores, so the mass of a body on springs is that of the matrix.
@@ -121,11 +125,6 @@ struct PorousBox {
     r[1] = uy + 0.5 - c[1];
     r[2] = dim == 3 ? uz + 0.5 - c[2] : 0.0;
   }
-  // Index of the cell with these coordinates before the wrap, or -1 outside the box.
-  KOKKOS_INLINE_FUNCTION int index(int ux, int uy, int uz) const {
-    const int i = ux - x0, j = uy - y0, k = dim == 3 ? uz - z0 : 0;
-    return (i < 0 || i >= bx || j < 0 || j >= by || k < 0 || k >= bz) ? -1 : i + bx * (j + by * k);
-  }
 };
 
 KOKKOS_INLINE_FUNCTION void cross3(const double* a, const double* b, double* out) {
@@ -154,9 +153,8 @@ struct PorousBodyClear {
   }
 };
 
-// 1. rho, v, phi and C + G of the cells of the box into buf(idx, 0 .. 7) (rho = 0: no medium
-// in the cell); sums d (v - W x r) and d over the cells, d = rho phi eps (nuk + fe |w|) s.
-// G from last(idx, 0 .. 3) = w and phi (1 / eps - 1) rho of the step before in its box.
+// 1. rho, v, phi and C of the cells of the box into buf(idx, 0 .. 7) (rho = 0: no medium in
+// the cell); sums d (v - W x r) and d over the cells, d = rho phi eps (nuk + fe |w|) s.
 template <class S, class FView, class FlagView, class ForcingT, class BufView, class CovView>
 struct PorousBodyMoments {
   using value_type = double[];
@@ -169,8 +167,6 @@ struct PorousBodyMoments {
   CovView cov;
   PorousBodyData b;
   PorousBox box;
-  BufView last;
-  PorousBox last_box;  // no cells: no G
 
   KOKKOS_FUNCTION void init(value_type v) const {
     for (int k = 0; k < 4; ++k) v[k] = 0;
@@ -199,22 +195,9 @@ struct PorousBodyMoments {
     forcing.at(x, y, z, F[0], F[1], F[2]);
     cross3(b.W, r, wxr);
     cross3(b.W, wxr, wwr);
-    double G[3] = {0, 0, 0};
-    if (last_box.bx > 0) {
-      const int u[3] = {box.x0 + idx % box.bx, box.y0 + (idx / box.bx) % box.by,
-                        S::dim == 3 ? box.z0 + idx / (box.bx * box.by) : 0};
-      for (int d = 0; d < S::dim; ++d)
-        for (int side = -1; side <= 1; side += 2) {
-          const int n = last_box.index(u[0] + (d == 0) * side, u[1] + (d == 1) * side,
-                                       u[2] + (d == 2) * side);
-          if (n < 0) continue;
-          const double flux = 0.5 * side * last(n, 3) * last(n, d);
-          for (int a = 0; a < 3; ++a) G[a] -= flux * last(n, a);
-        }
-    }
     double speed = 0;
     for (int a = 0; a < 3; ++a) {
-      const double corr = phi * (1.0 - b.eps) * (rho * (b.A[a] + wwr[a]) - F[a]) + G[a];
+      const double corr = phi * (1.0 - b.eps) * (rho * (b.A[a] + wwr[a]) - F[a]);
       v[a] = (j[a] + 0.5 * (F[a] + corr)) / rho;
       buf(idx, 1 + a) = v[a];
       buf(idx, 5 + a) = corr;
@@ -231,10 +214,34 @@ struct PorousBodyMoments {
   }
 };
 
+// After the collision: omega w_i rho phi (1 / eps - 1) (4.5 (c_i . w)^2 - 1.5 w^2) into the
+// populations of the cells with the medium; buf(idx, 1 .. 3) = w of the step (PorousBodyApply).
+template <class S, class Real, class FView, class BufView>
+struct PorousBodyFlux {
+  FView f;  // post-collision populations of the step
+  BufView buf;
+  PorousBodyData b;
+  PorousBox box;
+  double omega;
+  KOKKOS_FUNCTION void operator()(const int idx) const {
+    const double rho = buf(idx, 0);
+    if (!(rho > 0.0)) return;
+    int x, y, z;
+    double r[3];
+    box.cell(idx, b.c, x, y, z, r);
+    const double w[3] = {buf(idx, 1), buf(idx, 2), buf(idx, 3)};
+    const double k = omega * rho * buf(idx, 4) * (1.0 / b.eps - 1.0);
+    const double ww = w[0] * w[0] + w[1] * w[1] + w[2] * w[2];
+    for (int i = 0; i < S::Q; ++i) {
+      const double cw = S::cx(i) * w[0] + S::cy(i) * w[1] + S::cz(i) * w[2];
+      f(x, y, z, i) += Real(k * S::w(i) * (4.5 * cw * cw - 1.5 * ww));
+    }
+  }
+};
+
 // 3. The drag with the velocity of the body during the step: added to the force field
-// together with C + G; sums the force and the torque about c on the medium and the cells
-// of a porous zone at rest that the medium reaches. keep(idx, 0 .. 3) = w and
-// phi (1 / eps - 1) rho for the G of the next step (keep without cells: eps = 1).
+// together with C; sums the force and the torque about c on the medium and the cells of
+// a porous zone at rest that the medium reaches. buf(idx, 1 .. 3) becomes w of the step.
 template <int Dim, class Real, class FlagView, class CView, class BufView>
 struct PorousBodyApply {
   using value_type = double[];
@@ -245,7 +252,6 @@ struct PorousBodyApply {
   BufView buf;
   PorousBodyData b;
   PorousBox box;
-  BufView keep;
 
   KOKKOS_FUNCTION void init(value_type v) const {
     for (int k = 0; k < 7; ++k) v[k] = 0;
@@ -255,8 +261,6 @@ struct PorousBodyApply {
   }
   KOKKOS_FUNCTION void operator()(const int idx, value_type acc) const {
     const double rho = buf(idx, 0);
-    const bool kept = keep.extent(0) > 0;
-    if (kept) keep(idx, 3) = 0;
     if (!(rho > 0.0)) return;
     int x, y, z;
     double r[3], wxr[3], w[3], D[3], T[3];
@@ -274,12 +278,11 @@ struct PorousBodyApply {
     for (int a = 0; a < 3; ++a) {
       D[a] = -d * w[a];
       ib[a](x, y, z) += Real(D[a] + buf(idx, 5 + a));
-      if (kept) keep(idx, a) = s * w[a];
+      buf(idx, 1 + a) = s * w[a];
       acc[a] -= D[a];
     }
     cross3(r, D, T);
     for (int a = 0; a < 3; ++a) acc[3 + a] -= T[a];
-    if (kept) keep(idx, 3) = phi * (1.0 / b.eps - 1.0) * rho;
     if (flags(x, y, z) >= kFirstPorousId) acc[6] += 1;
   }
 };
@@ -317,8 +320,8 @@ class PorousMotion {
     PorousCoverageGrid grid;  // values on the device: cov
     CovView cov;
     BufView buf;
-    BufView last, keep;  // w of the step before in last_box, and of this step
-    PorousBox last_box{};
+    PorousBodyData data;  // of the last forcing()
+    PorousBox box;
   };
 
   bool active() const { return !bodies_.empty(); }
@@ -444,14 +447,11 @@ class PorousMotion {
       Body& b = bodies_[k];
       PorousBodyData& d = data[k];
       const Kokkos::RangePolicy<Exec> cells(0, boxes[k].cells());
-      const bool advect = b.eps < 1.0;  // G
-      if (advect && int(b.keep.extent(0)) < boxes[k].cells())
-        b.keep = BufView("lattiflow::porous_relative", boxes[k].cells(), 4);
       double lin[4] = {0, 0, 0, 0};
       Kokkos::parallel_reduce(
           "lattiflow::porous_moments", cells,
           PorousBodyMoments<S, FView, FlagView, ForcingT, BufView, CovView>{
-              4, f, flags, F, b.buf, b.cov, d, boxes[k], b.last, advect ? b.last_box : PorousBox{}},
+              4, f, flags, F, b.buf, b.cov, d, boxes[k]},
           lin);
       if (b.spring) {
         // The step of spring.hpp (trapezoidal rule for spring and damper) with the drag
@@ -473,21 +473,16 @@ class PorousMotion {
       Kokkos::parallel_reduce(
           "lattiflow::porous_drag", cells,
           PorousBodyApply<S::dim, Real, FlagView, CView, BufView>{7, flags, {ib[0], ib[1], ib[2]},
-                                                                  b.buf, d, boxes[k],
-                                                                  advect ? b.keep : BufView()},
+                                                                  b.buf, d, boxes[k]},
           sum);
-      if (advect) {
-        std::swap(b.last, b.keep);
-        b.last_box = boxes[k];
-      } else {
-        b.last_box = PorousBox{};
-      }
       if (sum[6] > 0)
         throw std::logic_error(
             "lattiflow::run: the moving porous shape with id " + std::to_string(int(b.id)) +
             " reached cells of a porous zone at rest, where two drags would act on the fluid; keep "
             "them apart, or make the zone at rest a shape of add_geometry(..., porosity=) and call "
             "set_body_motion(id, (0, 0, 0)) for it");
+      b.data = d;
+      b.box = boxes[k];
       for (int a = 0; a < 6; ++a) b.force[a] = sum[a];
       for (int a = 0; a < 3; ++a) b.c_force[a] = b.s.c[a];
       if (b.spring) {
@@ -500,6 +495,15 @@ class PorousMotion {
         b.history.push_back(rec);
       }
     }
+  }
+
+  // After the collision of the step (f: its populations): the momentum flux of the pores.
+  // omega: the rate of the stress, 1 / tau.
+  void advect(const FView& f, double omega) {
+    for (Body& b : bodies_)
+      if (b.eps < 1.0)
+        Kokkos::parallel_for("lattiflow::porous_flux", Kokkos::RangePolicy<Exec>(0, b.box.cells()),
+                             PorousBodyFlux<S, Real, FView, BufView>{f, b.buf, b.data, b.box, omega});
   }
 
   // Move the bodies over the step just taken.
