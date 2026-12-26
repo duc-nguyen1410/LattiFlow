@@ -96,7 +96,8 @@ All notable changes to LattiFlow are listed here. The format follows
   first step on, with no `refine` box and no `refine_near`, and the rule of `set_adaptive_refinement` makes no finer
   ones there. Default: the `max_level` of `set_adaptive_refinement`, or the level of a finer `refine` box that the
   shape lies in. A box that is coarser is refined around the shape; a box that is finer than a `max_level` given is
-  an error that names both, and so is `max_level` without adaptive refinement.
+  an error that names both, and so is `max_level` without adaptive refinement (also on the regular `Solver`,
+  which takes the argument for that).
 - `refine_near` of `RefinedSolver.build()` (C++ `Refinement::near`) takes the id of a porous zone (`add_porous`,
   `add_geometry(..., porosity=)`): the blocks around the zone are refined like those around a body.
 - Two fluids on a refined grid in 2D, with the small cells around the interface: `add_phase_field` and `set_phase` work

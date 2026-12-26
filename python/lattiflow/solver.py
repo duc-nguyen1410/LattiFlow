@@ -768,7 +768,7 @@ class Solver:
     def add_geometry(self, shape, scale: float = 1.0, offset=0.0, method: str = "auto",
                      velocity=None, angular_velocity=None, spring=None,
                      porosity: float | None = None, permeability: float | None = None,
-                     forchheimer: float | None = None) -> int:
+                     forchheimer: float | None = None, max_level: int | None = None) -> int:
         """Add a solid body and return its id; with ``porosity``, fill the
         shape with a porous zone instead and return the zone id.
 
@@ -815,8 +815,18 @@ class Solver:
             bodies (a RuntimeError otherwise: marking the cells would remove
             them); "staircase" bodies may come first.
 
+        max_level: the level of the blocks around the shape with adaptive
+            refinement (``refine=`` and ``set_adaptive_refinement()``, see
+            :meth:`RefinedSolver.add_geometry`). This grid is regular: giving
+            it is an error.
+
         Call after setting ``geometry`` (which replaces bodies too).
         """
+        if max_level is not None:
+            raise ValueError("add_geometry: max_level is the level of the blocks around a shape with "
+                             "adaptive refinement, and this solver has a regular grid: give refine=[] "
+                             "to Solver and call set_adaptive_refinement() "
+                             '(lattiflow.Simulation: refine="adaptive")')
         off = [float(offset)] * 3 if _np.isscalar(offset) else [float(o) for o in offset]
         off = (off + [0.0] * 3)[:3]
         if porosity is not None:

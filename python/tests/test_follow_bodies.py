@@ -407,6 +407,9 @@ def test_wrong_input(tmp_path):
     with pytest.raises(ValueError, match="set_adaptive_refinement"):  # blocks of build(): at once
         lf.RefinedSolver((NX, NY), tau=0.52, device="cpu").add_geometry(circle, max_level=1)
 
+    with pytest.raises(ValueError, match="regular grid.*set_adaptive_refinement"):  # the same input, named
+        lf.Solver((NX, NY), tau=0.52, device="cpu").add_geometry(circle, max_level=1)
+
     s = box()  # two bodies with other levels, too close for the blocks between them
     s.add_geometry(lf.circle((24, 32), 3), method="ibm", max_level=1)
     s.add_geometry(lf.circle((34, 32), 3), method="ibm", max_level=3)
