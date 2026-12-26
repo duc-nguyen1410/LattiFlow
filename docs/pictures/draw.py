@@ -1922,6 +1922,128 @@ def install_ways():
     say(6.00, 0.31, "pip has double and single precision. A build has double precision; single is an option of the build.", GREY, 10.5, ha="center")
 
 
+@picture(6.50)
+def pitfall_signs():
+    """What common mistakes look like, with the numbers in the tables of students/pitfalls.md; the chessboard is a sketch."""
+    band(0.15, 6.35, "What do you see? Six signs of trouble, and what to do")
+    w, h = 3.72, 2.66
+
+    def panel(column, row, title, sections, remedy, measure=""):
+        """A frame with its title, the sections of the page and the remedy; its left and lower edge."""
+        x, y = 0.30 + 3.84 * column, 3.16 - 2.82 * row
+        ax.add_patch(FancyBboxPatch((x, y), w, h, zorder=2, fc="white", ec=tint(GREY, 0.5), lw=1.0,
+                                    boxstyle="round,pad=0,rounding_size=0.08"))
+        say(x + 0.14, y + h - 0.23, title, fs=11.5, weight="bold", zorder=6)
+        for k, n in enumerate(reversed(sections)):
+            at = (x + w - 0.22 - 0.26 * k, y + h - 0.23)
+            ax.add_patch(Circle(at, 0.115, fc=SLATE, ec="none", zorder=6))
+            say(*at, str(n), "white", 9.5, weight="bold", ha="center", zorder=7)
+        say(x + 0.14, y + h - 0.52, measure, GREY, 10, zorder=6)
+        say(x + w / 2, y + 0.19, "→ " + remedy, INK, 10.8, ha="center", zorder=6)
+        return x, y
+
+    def bar(x0, y0, x1, y1, colour):
+        ax.add_patch(Rectangle((min(x0, x1), min(y0, y1)), abs(x1 - x0), abs(y1 - y0), fc=colour, ec="none", zorder=5))
+
+    def key(x, y, colour, text):
+        bar(x, y - 0.06, x + 0.12, y + 0.06, colour)
+        say(x + 0.19, y, text, fs=10, zorder=6)
+
+    def line(x, y, colour=tint(GREY, 0.6), lw=0.9, **more):
+        ax.plot(x, y, color=colour, lw=lw, zorder=3, **more)
+
+    x, y = panel(0, 0, "A chessboard, then nan", (1, 2, 5, 8), "more cells, lower speed, right units",
+                 "a sketch: one square is one cell")
+    board = np.indices((8, 8)).sum(0) % 2 * 2 - 1
+    q = (np.arange(8) - 3.5) / 3.5
+    hump = np.exp(-1.5 * (q[:, None] ** 2 + q[None, :] ** 2))
+    colours = matplotlib.colors.LinearSegmentedColormap.from_list("signs", [BLUE, "white", RED])
+    for k, (field, text) in enumerate(((0.35 * hump * board, "weak"), (0.75 * hump ** 0.5 * board, "it grows"), (board, "the run fails"))):
+        a, b = x + 0.17 + 1.20 * k, y + 0.82
+        ax.imshow(field, extent=(a, a + 0.98, b, b + 0.98), cmap=colours, vmin=-1, vmax=1, aspect="auto", zorder=4)
+        ax.add_patch(Rectangle((a, b), 0.98, 0.98, fc="none", ec=SLATE, lw=1.0, zorder=5))
+        say(a + 0.49, b - 0.17, text, GREY, 10, ha="center", zorder=6)
+        if k == 2:
+            say(a + 0.49, b + 0.49, "nan", fs=15, weight="bold", ha="center", zorder=7,
+                bbox=dict(fc="white", ec="none", pad=2.5))
+
+    x, y = panel(1, 0, "The force swings at the start", (3,), "average later, or start slowly", "smallest to largest drag coefficient")
+    px, py, high = x + 0.42, y + 0.80, lambda v: y + 0.80 + 1.08 * (v + 3) / 11
+    for v in (0, 4, 8):
+        line([px, x + w - 0.15], [high(v)] * 2)
+        say(px - 0.08, high(v), f"{v}", GREY, 9.5, ha="right")
+    for k, (window, at_once, slowly) in enumerate((("0 to 5", (-2.9, 28.1), (0.0, 1.4)), ("5 to 10", (-1.1, 4.5), (1.4, 2.2)),
+                                                   ("20 to 25", (1.4, 2.7), (2.0, 2.1)), ("40 to 45", (2.0, 2.2), (2.0, 2.0)))):
+        c = px + 0.40 + 0.78 * k
+        bar(c - 0.20, high(at_once[0]), c - 0.02, max(high(min(at_once[1], 8.6)), high(at_once[0]) + 0.02), RED)
+        bar(c + 0.02, high(slowly[0]), c + 0.20, max(high(slowly[1]), high(slowly[0]) + 0.02), GREEN)
+        say(c, py - 0.12, window, GREY, 9.5, ha="center")
+    say(px + 0.44, high(6.8), "to 28", RED, 10, zorder=6)
+    key(px + 1.42, high(6.8), RED, "start at once")
+    key(px + 1.42, high(5.1), GREEN, "start slowly")
+    say(x + w / 2, py - 0.33, "time, in units of D / U", GREY, 9.5, ha="center")
+
+    x, y = panel(2, 0, "The mean pressure drifts", (4, 10), "subtract the mean, or a staircase wall",
+                 "a closed box after 40 L / U, in units of ρU²")
+    zero = x + 2.74
+    line([zero] * 2, [y + 0.42, y + 1.98])
+    for k, (text, mass) in enumerate((("double, staircase", -3e-12), ("double, interpolated", -1e-3),
+                                      ("single, staircase", 3e-4), ("single, interpolated", -6e-4))):
+        change = mass / 3 / 0.05 ** 2                    # p = rho / 3 at a lattice velocity of 0.05
+        c, colour = y + 1.80 - 0.36 * k, RED if abs(change) > 1e-3 else GREEN
+        say(x + 0.14, c, text, fs=10)
+        bar(zero, c - 0.10, zero + 6.6 * change if abs(change) > 1e-3 else zero + 0.02, c + 0.10, colour)
+        say(zero + max(6.6 * change, 0) + 0.09, c, f"{change:+.2f}".replace("-", "−") if abs(change) > 1e-3 else "0.00", colour, 10, weight="bold")
+
+    x, y = panel(0, 1, "Always half a step too slow", (6,), "set the force first, then the velocity", "a steady force on a fluid at rest")
+    px, py, u = x + 0.42, y + 0.80, 0.242
+    line([px, px, x + w - 0.15], [py + 1.26, py, py])
+    ax.plot([px, px + 0.58 * 5.2], [py, py + u * 5.2], color=GREEN, lw=2.0, zorder=5)
+    ax.plot([px + 0.29, px + 0.58 * 5.2], [py, py + u * 4.7], color=RED, lw=1.2, ls=(0, (4, 3)), zorder=5)
+    for n in range(1, 6):
+        ax.plot(px + 0.58 * n, py + u * n, "o", color=GREEN, ms=7, zorder=6)
+        ax.plot(px + 0.58 * n, py + u * (n - 0.5), "o", color=RED, ms=7, zorder=6)
+        say(px + 0.58 * n, py - 0.13, f"{n}", GREY, 9.5, ha="center")
+    say(px + 0.12, py + 1.02, "force first", GREEN, 10.5, weight="bold")
+    say(px + 1.98, py + 0.32, "velocity first", RED, 10.5, weight="bold")
+    say(px - 0.10, py + 0.63, "velocity", GREY, 9.5, rotation=90, ha="right")
+    say(x + w / 2, py - 0.33, "time steps", GREY, 9.5, ha="center")
+
+    x, y = panel(1, 1, "The outlet changes the result", (7,), "at least 10 D behind the body", "change of the shedding frequency, in %")
+    px, py = x + 0.42, y + 0.80
+    across, high = lambda d: px + 2.95 * (d - 2.4) / 8.2, lambda v: py + 1.18 * (v + 2.4) / 3.0
+    for v in (0, -1, -2):
+        line([px, x + w - 0.15], [high(v)] * 2)
+        say(px - 0.08, high(v), f"{v}".replace("-", "−"), GREY, 9.5, ha="right")
+    paper = dict(fc="white", ec="none", pad=1.0)
+    d, change = np.array([(4, -1.94), (6, -0.65), (10, 0.13)]).T
+    ax.plot(across(d), high(change), color=tint(SLATE, 0.6), lw=1.4, zorder=4)
+    for a, b, dx, dy, side in zip(d, change, (0.12, -0.10, 0), (-0.03, 0.10, -0.20), ("left", "right", "center")):
+        colour = GREEN if a == 10 else RED
+        ax.plot(across(a), high(b), "o", color=colour, ms=9, zorder=6)
+        say(across(a) + dx, high(b) + dy, f"{b:+.2f}".replace("-", "−"), colour, 10, weight="bold", ha=side, zorder=6, bbox=paper)
+        say(across(a), py - 0.12, f"{a:g} D", GREY, 9.5, ha="center")
+    say(across(3), high(-1.05), "no vortices", RED, 10, weight="bold", rotation=90, ha="center", zorder=6, bbox=paper)
+    say(across(3), py - 0.12, "3 D", GREY, 9.5, ha="center")
+    say(x + w / 2, py - 0.33, "distance from the body to the outlet", GREY, 9.5, ha="center")
+
+    x, y = panel(2, 1, "Every refinement changes it", (9,), "repeat the run with twice the cells", "error of the drag coefficient, in %")
+    base, high = y + 0.66, 0.235
+    line([x + 0.20, x + w - 0.15], [base, base])
+    for k, (cells, errors) in enumerate(((10, (4.6, 1.5)), (20, (1.8, 0.1)))):
+        c = x + 0.72 + 1.02 * k
+        for j, (error, colour) in enumerate(zip(errors, (RED, GREEN))):
+            left = c - 0.38 + 0.40 * j
+            bar(left, base, left + 0.36, base + high * error, colour)
+            say(left + 0.18, base + high * error + 0.12, f"{error:g}", colour, 10, weight="bold", ha="center")
+        say(c, base - 0.14, f"{cells} cells", GREY, 9.5, ha="center")
+    key(x + 2.30, base + 1.02, RED, "staircase wall")
+    key(x + 2.30, base + 0.78, GREEN, "true position")
+    say(x + 2.49, base + 0.58, "of the wall", fs=10, zorder=6)
+    say(x + 2.30, base + 0.24, "cells across", GREY, 9.5)
+    say(x + 2.30, base + 0.07, "the diameter", GREY, 9.5)
+
+
 def swirl(x, y, r, colour=RED):
     """A vortex."""
     t = np.linspace(1.2, 3.3 * np.pi, 90)

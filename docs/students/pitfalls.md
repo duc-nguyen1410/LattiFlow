@@ -17,6 +17,16 @@ print(lf.check(sim))           # what the preflight check finds
 | Speckles that flip from cell to cell or step to step | [8](#8-odd-even-patterns) |
 | Result changes with every refinement | [9](#9-too-few-cells-across-a-body) |
 
+```{image} ../pictures/pitfall_signs.png
+:alt: Six small drawings of what goes wrong, each with its remedy: a chessboard that grows until the run fails, a force that swings at the start, a mean pressure that drifts, a velocity half a step too small, a shedding frequency that depends on the outlet, a drag that changes with the grid
+:width: 100%
+:target: ../_images/pitfall_signs.png
+```
+
+*Six of these signs, with the trouble in red and the better choice in green. The circles
+name the sections below, and the values are those of their tables. Click the picture to
+enlarge it.*
+
 The numbers marked "measured for this page" are from short runs on a CPU with a
 cylinder in a channel 5 diameters high and 20 long, the set-up of the first
 simulation in the [quick start](../getting-started/quickstart.md#a-first-simulation-in-python). $D$ is the
