@@ -236,11 +236,6 @@ def test_wind_stress_is_refused_where_it_does_not_act_yet():
     s.add_phase_field(1.0, 1.0, 0.1, 0.1, 1e-3)
     with pytest.raises(RuntimeError, match="stress.*two fluids"):
         s.run(1)
-    sim = box(14, 1.0, 0.1, 0.025, dim=2, refine=[])
-    sim.set_adaptive_refinement(vorticity=0.1)
-    sim.set_boundary("y+", "free_slip", stress=2e-4)
-    with pytest.raises(RuntimeError, match="stress.*adaptive refinement"):
-        sim.run(steps=1)
 
 
 @pytest.mark.parametrize("lattice, face", [("D2Q9", "x+"), ("D2Q9", "y+"), ("D3Q19", "x-"),
@@ -405,11 +400,6 @@ def test_rotation_per_plane_errors_are_those_of_the_uniform_grid():
             flat = lf.Solver((16, 16), device="cpu", refine=refine)
             flat.set_rotation(np.zeros((16, 3)))
             flat.run(1)
-    s = lf.Solver((16, 16, 16), device="cpu", refine=[])
-    s.set_rotation(turning)
-    s.set_adaptive_refinement(vorticity=0.1, velocity=0.1, max_level=1, every=8)
-    with pytest.raises(RuntimeError, match="plane to plane.*adaptive refinement"):
-        s.run(1)
 
 
 # ---- 4. a sponge layer together with a rotation ---------------------------------------------
@@ -534,10 +524,6 @@ def test_stokes_drift_on_the_grid_of_a_level():
     assert not sim.stokes_drift(level=0)[2].any()
     sim.set_stokes_drift(None)
     assert not sim.stokes_drift().any()
-    sim.set_adaptive_refinement(vorticity=0.1)
-    sim.set_stokes_drift(drift)
-    with pytest.raises(RuntimeError, match="plane to plane.*adaptive refinement"):
-        sim.run(steps=1)
 
 
 @pytest.mark.parametrize("run", [drift_at_rest, ekman_layer])
@@ -548,3 +534,95 @@ def test_stokes_drift_on_level_1_is_the_uniform_grid_of_its_cells(run):
     fine, whole = run(28, None, nu_l=0.4), run(14, "top")
     assert whole.levels == 2 and np.asarray(whole.level_map()).min() == 1
     assert np.abs(whole.velocity().mean((1, 2)) - fine.velocity().mean((1, 2))).max() < 1e-13
+
+
+# ---- 5. the blocks change during the run (rebuild, adaptive refinement) -----------------------
+def rebuild(s, boxes):
+    return s._c.rebuild([(tuple(map(float, lo)), tuple(map(float, hi)), level) for lo, hi, level in boxes])
+
+
+def ocean_box(boxes, device="cpu", sponge=False):
+    """Solver of LEVELS cells at rest: a wall at the bottom of z, a free-slip face with a stress
+    at its top, the Coriolis parameter turning(z), and with ``sponge`` a sponge layer in the
+    lower half that pulls towards a velocity."""
+    s = lf.Solver(LEVELS, tau=0.7, device=device, refine=boxes)
+    ids = np.zeros(s.shape, np.uint8)
+    ids[:, :, 0] = s.add_boundary("wall")
+    ids[:, :, -1] = s.add_boundary("free_slip", stress=(4e-4, -2e-4, 0.0))
+    s.geometry = ids
+    if sponge:
+        s.set_sponge(lambda x, y, z: 0.05 * (z < 12.0), velocity=(0.01, 0.005, 0.0))
+    s.set_rotation(lambda z: turning(z, LEVELS[2]))
+    s.set_uniform(1.0, (0.0, 0.0, 0.0))
+    return s
+
+
+def made_at_the_start(kind, device="cpu", sponge=False, steps=60):
+    """Blocks made by rebuild() before the first step against the same blocks from the start:
+    largest difference of the velocity after ``steps`` steps, and the largest velocity."""
+    fixed, made = ocean_box(level_boxes(kind), device, sponge), ocean_box([], device, sponge)
+    assert rebuild(made, level_boxes(kind))["changed"] and made.num_levels == 2
+    a, b = fixed.run(steps).velocity(), made.run(steps).velocity()
+    return np.abs(a - b).max(), np.abs(a).max()
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("kind, sponge", [("top", False), ("side", False), ("corner", True)])
+def test_blocks_made_at_the_start_are_fixed_blocks(device, kind, sponge):
+    difference, velocity = made_at_the_start(kind, device, sponge)
+    assert velocity > 1e-3 and difference < 1e-15
+
+
+def changing_blocks(device="cpu", sponge=True, steps=40):
+    """The blocks change three times during a run under a stress, a rotation per plane and a
+    sponge; against the run on level 0 alone and the run with the first boxes kept. Returns
+    the two largest differences of the velocity on level 0 and the largest velocity."""
+    plain, kept, s = (ocean_box(b, device, sponge) for b in ([], level_boxes("top"), []))
+    for boxes in (level_boxes("top"), level_boxes("side"), []):
+        s.run(steps)
+        assert rebuild(s, boxes)["changed"]
+    s.run(steps)
+    u = s.velocity(0)
+    return (np.abs(u - plain.run(4 * steps).velocity(0)).max(),
+            np.abs(u - kept.run(4 * steps).velocity(0)).max(), np.abs(u).max())
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_blocks_change_under_a_stress_a_rotation_per_plane_and_a_sponge(device):
+    plain, kept, velocity = changing_blocks(device)
+    assert velocity > 1e-3 and plain < 0.05 * velocity and kept < 0.05 * velocity
+
+
+def adaptive_ekman(device="cpu", steps=600):
+    """The Stokes-Ekman layer (wind stress, rotation, drift) in one block with adaptive
+    refinement, against level 1 everywhere from the start. Returns the number of changes, the
+    largest level, and the largest difference of the velocity relative to U."""
+    def make(refine):
+        sim = box(14, 1.0, 0.1, 0.025, 1.2, device=device, nu_l=0.2, refine=refine)
+        if not refine:
+            sim.set_adaptive_refinement(vorticity=0.02, max_level=1, every=50 * sim.units.dt)
+        sim.set_boundary("z+", "free_slip", stress=(1.2 * 0.1 * np.sqrt(0.025 * 0.45), 0.0))
+        sim.set_rotation((0.0, 0.0, 0.45))
+        sim.set_stokes_drift(lambda z: (0.1 * np.exp(4 * (z - 1.0)), 0.0))
+        sim.set_velocity(lambda x, y, z: (0.1 * np.exp(4 * (z - 1.0)), 0 * z, 0 * z))
+        return sim
+
+    follows, fixed = make([]), make("top")
+    follows.run(steps=steps), fixed.run(steps=steps)
+    report = follows.solver._c.adaptive_report()
+    return (report["changes"], int(np.asarray(follows.level_map()).max()),
+            np.abs(follows.velocity() - fixed.velocity()).max() / 0.1)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_stokes_drift_with_adaptive_refinement(device):
+    changes, level, difference = adaptive_ekman(device)
+    assert changes > 0 and level == 1 and difference < 1e-2
+
+
+def test_wind_stress_with_adaptive_refinement_reaches_the_linear_profile():
+    sim, exact = wind(2, [], n=30, wide=(32,))
+    sim.set_adaptive_refinement(vorticity=0.02, max_level=1, every=200 * sim.units.dt)
+    sim.run(time=12 * 2.0**2 / 0.02)
+    assert sim.solver._c.adaptive_report()["changes"] > 0 and sim.levels == 2
+    assert max(profile_errors(sim, exact)) / 0.05 < 3e-4
