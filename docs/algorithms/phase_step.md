@@ -30,12 +30,13 @@ $\phi(\mathbf{x}) = \sum_i h_i$ with $h_i$ pulled from $\mathbf{x} - \mathbf{c}_
 (bounce-back $h^*_{\bar i}(\mathbf{x})$ when that cell is a wall), stored in
 `phi`. Boundary cells are skipped.
 
-### `PhaseStreamCollide<S, Real, FView, CView, FlagView, TableView, Model>`
+### `PhaseStreamCollide<S, Real, FView, CView, FlagView, TableView, Model, OwnIds>`
 For every fluid cell: pulls $g_i$ and $h_i$, applies `phase_boundaries()`,
 then `phase_cell()` with `phi_nb(i)` = $\phi(\mathbf{x} + \mathbf{c}_i)$ (own
 $\phi$ at walls), writes $g^*$, $h^*$ to the second buffers and $p$,
 $\mathbf{u}$ to `p_out`, `ux_out`, `uy_out`, `uz_out`. `Model` is `BgkOnly` or
-`CollisionModel` (Config::collision).
+`CollisionModel` (Config::collision). `OwnIds` is the id of the cell itself, as in
+[`step_cells()`](time_step.md#step_cells-a-short-form-for-most-cells).
 
 ### `fill_phase<S, Exec>(g, g2, h, h2, phi, p, u, flags, values, pres, pp)`
 Initial state from $\phi$ and $p$ (`pres`; an empty view means $p = 0$),
@@ -43,7 +44,9 @@ fluid at rest: $h_i = w_i\phi$, $g_i = w_i p^*$ with $p^* = 3p/\rho(\phi)$,
 in both buffers. Boundary cells get $\phi = p = 0$. With gravity, start
 from the hydrostatic pressure: from $p = 0$ the column sloshes in sound
 waves that the fluids hardly damp (in the rising-bubble benchmark they made
-the bubble velocity oscillate by ±30 %).
+the bubble velocity oscillate by ±30 %). `Simulation.set_phase` computes a
+start pressure that holds for any arrangement of the two fluids
+([methods, section 18](../methods.md#18-two-phase-flow-conservative-phase-field)).
 
 ### `compute_phase_outputs<S, Exec>(phi, p, u, flags, table, pp, phi_out, rho_out, p_out, u_out)`
 Outputs in double, C order: $\phi$, $\rho(\phi)$, $p$ and $\mathbf{u}$ of the

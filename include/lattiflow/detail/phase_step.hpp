@@ -56,9 +56,10 @@ struct PhaseSum {
 };
 
 // Streaming, walls and phase_cell() on every fluid cell: (g, h) at t -> t + 1.
-// Also stores p and u of the cell for the outputs.
+// Also stores p and u of the cell for the outputs. flags, own_ids: the ids of the
+// neighbours and of the cell itself (step_cells() in time_step.hpp).
 template <class S, class Real, class FView, class CView, class FlagView, class TableView,
-          class Model>
+          class Model, class OwnIds = FlagView>
 struct PhaseStreamCollide {
   using Layout = typename FView::array_layout;
   FView g_in, h_in, g_out, h_out;
@@ -69,11 +70,12 @@ struct PhaseStreamCollide {
   CView p_out, ux_out, uy_out, uz_out;
   int nx, ny, nz;
   Model model;
+  OwnIds own_ids = {};
 
-  KOKKOS_FUNCTION void operator()(const index_t idx) const {
+  KOKKOS_FORCEINLINE_FUNCTION void operator()(const index_t idx) const {
     int x, y, z;
     cell_coords<Layout>(idx, nx, ny, nz, x, y, z);
-    if (is_boundary(flags(x, y, z))) return;
+    if (is_boundary(own_ids(x, y, z))) return;
 
     // 1 + 2. streaming and walls
     Real g[S::Q], h[S::Q];

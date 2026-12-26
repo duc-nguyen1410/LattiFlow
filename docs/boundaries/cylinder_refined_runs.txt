@@ -1,13 +1,13 @@
-# examples/cylinder_refined.py on the GPU (single precision), free-slip channel walls
-# --levels 2
-Re = 100, 30000 level-0 steps, single on gpu
-                St  wake v amp/U     cells  solver s
-uniform     0.1918        1.3650    147456      2.08
-refined     0.1918        1.3650     95232      4.45
+# examples/cylinder_refined.py on the GPU (double precision), free-slip channel walls
+# --steps 30000 (two levels, the default)
+Re = 100, 30000 level-0 steps, double on gpu
+            wake u/U  wake v amp/U      St     cells  solver s
+uniform       0.0946        1.3660  0.1918    145540     30.85
+refined       0.0952        1.3668  0.1919     95232     33.96
 refined grid: 2 levels, 372 blocks, 65% of the uniform grid's cells
-# --levels 4 (default; docs/cylinder_refined.png)
-Re = 100, 30000 level-0 steps, single on gpu
-                St  wake v amp/U     cells  solver s
-uniform     0.1918        1.3650    147456      1.84
-refined     0.1931        1.3493    181248     15.96
-refined grid: 4 levels, 708 blocks, 123% of the uniform grid's cells
+# --steps 30000 --levels 4
+Re = 100, 30000 level-0 steps, double on gpu
+            wake u/U  wake v amp/U      St     cells  solver s
+uniform       0.0946        1.3660  0.1918    145540     37.86
+refined       0.0978        1.3510  0.1932    181248    206.75
+refined grid: 4 levels, 708 blocks, 125% of the uniform grid's cells

@@ -10,6 +10,8 @@ interfaces, no gravity.
       discrete equilibrium is from tanh, for W = 3, 4, 5, 8;
   (c) the same at density ratio 1000 with surface tension: the spurious
       velocity of a flat interface, and the phase mass.
+"sigma" is the surface tension that the settled profile carries on the grid,
+kappa sum_y (d phi/dy)^2 with central differences, over kappa's sigma = 2 kappa / (3 W).
 Writes flat_interface.csv, flat_interface_profiles.csv and flat_interface.png.
 """
 import sys
@@ -79,9 +81,12 @@ for ratio, sigma in ((1.0, 1e-3), (1000.0, 1e-3)):
         drift = sim.phase().sum() / m0 - 1
         rows.append(("b_tanh" if ratio == 1 else "c_ratio1000", W, M, ratio, 20000, width(phi), err, drift, umax))
         prof[f"r{ratio:g}_W{W:g}"] = phi
+        dphi = (np.roll(phi, -1) - np.roll(phi, 1)) / 2
+        carried = 1.5 * W * (dphi ** 2).sum() / 2     # two interfaces
         print(f"({'b' if ratio == 1 else 'c'}) tanh start, ratio {ratio:6g}, W = {W:g}: fitted W {width(phi):.2f}, "
               f"max|phi - tanh| = {err:.2e}, min phi = {phi.min():+.1e}, |u|max = {umax:.1e}, "
-              f"mass drift = {drift:.1e}")
+              f"mass drift = {drift:.1e}, sigma {carried:.4f}, "
+              f"1 - 4 / (3 W^2) + 3 / W^4 = {1 - 4 / (3 * W ** 2) + 3 / W ** 4:.4f}")
 
 with open("flat_interface.csv", "w") as f:
     f.write("case,W,M,ratio,steps,width,max_err_vs_tanh,mass_drift,umax\n")

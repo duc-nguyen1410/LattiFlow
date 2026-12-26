@@ -21,14 +21,34 @@ bounce-back. Call it after setting `geometry` (which replaces bodies).
 On a [refined grid](grid-refinement.md) the call and its defaults are the same;
 the body must lie inside one level.
 
+```{image} ../pictures/body_methods.png
+:alt: One circle on a grid three times: as solid cells with a stepped wall, with the wall on the circle itself, and as markers on the circle
+:width: 100%
+:target: ../_images/body_methods.png
+```
+
+*The three methods of `add_geometry()` for the same circle. The first two are for a body at rest (this
+section), the third is for a body that moves ([below](#moving-bodies-immersed-boundary-method)).
+Click the picture to enlarge it.*
+
 `add_geometry()` can be called several times, once per body. A shape can also
 be porous instead of solid, each with its own porosity:
 `sim.add_geometry(shape, porosity=0.4, permeability=50.0)` fills the shape
-with a porous zone and returns the zone id; add porous shapes before the
-solid bodies ([Porous media](porous-media.md)).
+with a porous zone and returns the zone id; with `velocity`,
+`angular_velocity` or `spring` the porous shape moves like a body
+([Porous media](porous-media.md#a-porous-shape-that-moves)).
 
 `boundary_force(id, centre)` returns the hydrodynamic force and torque on any
-wall id (bodies, channel walls, a cavity lid) by momentum exchange.
+wall id (bodies, channel walls, a cavity lid) by momentum exchange. For the id
+of a porous shape or zone it returns the drag of the fluid on its solid matrix.
+
+```{image} ../pictures/wall_force.png
+:alt: A circle on a grid with short lines from the fluid cells next to it into the body, each ending in a dot on the surface. One link is enlarged: one population goes into the wall, one comes back, and the wall receives the momentum of both
+:width: 100%
+:target: ../_images/wall_force.png
+```
+
+*How the force on a body is found: from the populations that cross its links. Click the picture to enlarge it.*
 
 Example: [examples/stl_body.py](../../examples/stl_body.py), the drag of a body
 read from an STL file.

@@ -159,14 +159,6 @@ def test_unsupported_combinations_raise_at_run(tmp_path):
     _with_weno(s)
     with pytest.raises(RuntimeError, match="porous"):
         s.run(1)
-    # a Flux scalar boundary
-    s = lf.Solver((n, n), device="cpu")
-    ids = np.zeros((n, n), dtype=np.uint8)
-    ids[:, 0] = s.add_boundary("wall", scalar=1e-4, scalar_bc="flux")
-    s.geometry = ids
-    _with_weno(s)
-    with pytest.raises(RuntimeError, match="Flux"):
-        s.run(1)
     # checkpoint
     s = _with_weno(lf.Solver((n, n), device="cpu"))
     with pytest.raises(RuntimeError, match="checkpoint"):
@@ -261,11 +253,140 @@ def test_sources_of_a_weno_scalar_in_a_uniform_flow(device):
     assert error < 1e-6
 
 
-def test_memory_of_a_weno5_scalar():
-    """memory_bytes counts its three arrays and, once, the nine shared ones of 2D."""
-    s = lf.Solver((16, 12), device="cpu", precision="double")
+@pytest.mark.parametrize("device", DEVICES)
+def test_memory_of_a_weno5_scalar(device):
+    """memory_bytes counts its three arrays and, once, the seven shared ones of 2D; on a GPU also one
+    byte per cell that marks the cells beside boundaries."""
+    s = lf.Solver((16, 12), device=device, precision="double")
     m0 = s.memory_bytes
     s.add_scalar(1e-3, scheme="weno5")
     m1 = s.memory_bytes
     s.add_scalar(1e-3, scheme="weno5")
-    assert m1 - m0 == 16 * 12 * 8 * (3 + 9) and s.memory_bytes - m1 == 16 * 12 * 8 * 3
+    assert m1 - m0 == 16 * 12 * (8 * (3 + 7) + (device == "gpu")) and s.memory_bytes - m1 == 16 * 12 * 8 * 3
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_state_and_fixed_window(device):
+    """scalar_scheme, fv_state / set_fv_state / fv_last_window and a fixed fv_window:
+    the state restores a run bit for bit, and a run of whole windows can be split."""
+    n = 24
+    s = lf.Solver((n, n), tau=0.8, device=device, precision="double")
+    ids = np.zeros((n, n), dtype=np.uint8)
+    ids[:, 0] = ids[:, -1] = s.add_boundary("wall", scalar=0.0)
+    s.geometry = ids
+    i = s.add_scalar(0.01, expansion=1.0, scheme="weno5")
+    s.gravity = (0.0, -1e-3)
+    s.set_scalar(np.random.default_rng(2).random((n, n)), i)
+    assert s.scalar_scheme(i) == "weno5"
+    assert s.fv_window == 0 and s.fv_last_window == 1    # the defaults
+    now, before = s.fv_state(i)
+    assert np.array_equal(now, s.scalar(i)) and np.array_equal(before, now)   # no window yet
+    assert s.fv_adaptive_window() == 12                  # at rest: 1 / (4 dim D) = 12.5
+    s.fv_window = 3
+    s.run(8)                                             # windows of 3, 3 and 2 steps
+    assert s.fv_last_window == 2 and s.fv_window == 3
+    f, c = s.populations(), s.fv_state(i)
+    assert np.array_equal(c[0], s.scalar(i)) and np.abs(c[0] - c[1]).max() > 1e-6
+
+    def restore():
+        s.set_populations(f)
+        s.set_fv_state(c, i)
+        s.fv_last_window = 2
+
+    s.run(11)
+    first = s.populations(), s.fv_state(i)
+    s.run(5)                                             # anything in between
+    restore()
+    s.run(11)
+    assert np.array_equal(s.populations(), first[0]) and np.array_equal(s.fv_state(i), first[1])
+    restore()
+    s.run(6)                                             # whole windows, then the rest
+    s.run(5)
+    assert np.array_equal(s.populations(), first[0]) and np.array_equal(s.fv_state(i), first[1])
+    with pytest.raises(ValueError):
+        s.fv_window = -1
+    with pytest.raises(ValueError):
+        s.fv_last_window = 0
+    with pytest.raises(ValueError, match="shape"):
+        s.set_fv_state(np.zeros((n, n)), i)
+    s.fv_window = 13                                     # above 1 / (4 dim D)
+    with pytest.raises(RuntimeError, match="set_fv_window"):
+        s.run(1)
+    s.fv_window = 0
+    s.run(1)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("dim", [2, 3])
+def test_window_follows_the_fastest_cell(dim, device):
+    """The mass that crosses a cell in a window is at most half of what it holds. In vortices the largest
+    components of rho u lie in different cells: only a window that will be fixed (margin=True) takes
+    their sum."""
+    shape = (4, 32, 32)[-dim:]
+    a, b = 2 * np.pi * (np.indices(shape)[-2:] + 0.5) / 32
+    rho, u = 1 + 0.05 * np.cos(a), np.zeros((dim, *shape))
+    u[-2], u[-1] = 0.07 * np.sin(a) * np.cos(b), -0.07 * np.cos(a) * np.sin(b)
+    j = np.abs(rho * u)
+    fastest, apart = j.sum(0).max(), sum(v.max() for v in j)
+    assert apart > 1.9 * fastest
+    for scheme in ("weno5", "fv"):
+        s = lf.Solver(shape, tau=0.8, device=device, precision="double")
+        s.set_fields(rho, u)
+        i = s.add_scalar(1e-12, scheme=scheme)            # 1 / (4 dim D) is too large for a 32 bit integer
+        s.set_scalar(np.random.default_rng(1).random(shape), i)
+        assert s.fv_adaptive_window() == int(0.5 / fastest) == 6
+        assert s.fv_adaptive_window(margin=True) == int(0.5 / apart) == 3
+        s.run(6)
+        assert s.fv_last_window == 6                      # one window
+        s.fv_window = 20
+        s.run(20)
+        assert s.fv_last_window == 20
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("scheme", ["weno5", "fv"])
+def test_tiny_rates_do_not_shorten_the_window(scheme, device):
+    """1 / (4 dim D) and 1 / (4 rate of a sponge layer) can be too large for an integer."""
+    s = lf.Solver((16, 16), tau=0.8, device=device, precision="double")
+    i = s.add_scalar(1e-12, scheme=scheme)
+    s.set_sponge(np.full((16, 16), 1e-12), scalars=[0.0])
+    s.set_uniform(1.0, (0.1, 0.02))
+    s.set_scalar(0.5, i)
+    assert s.fv_adaptive_window() == 4
+    s.fv_window = 4
+    s.run(4)
+    assert s.fv_last_window == 4
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("scheme", ["weno5", "fv"])
+def test_round_off_does_not_grow(scheme, device):
+    """A blob that goes round five times in the longest windows of run(), twice, with starts that differ by
+    1e-15: the results stay together. (With "weno5" in windows 1.6 times as long they differ by 1e-3, and
+    by 0.1 in windows twice as long, although no single wave grows there.)"""
+    x = np.arange(48)[:, None] + 0.5
+    blob = np.exp(-(((x - 24) / 5) ** 2)) * np.ones((1, 4))
+    noise, runs = np.random.default_rng(1).random(blob.shape), []
+    for k in range(2):
+        s = lf.Solver(blob.shape, tau=1.0, device=device, precision="double")
+        i = s.add_scalar(1e-9, scheme=scheme)
+        s.set_uniform(1.0, (0.0624, 0.0))
+        s.set_scalar(blob + k * 1e-15 * noise, i)
+        assert s.fv_adaptive_window() == 8
+        s.run(480 * 8)
+        runs.append(s.scalar(i))
+    assert np.ptp(runs[0]) > 0.3
+    assert np.abs(runs[0] - runs[1]).max() < 1e-12
+
+
+def test_state_calls_need_a_weno5_scalar():
+    s = lf.Solver((16, 12), device="cpu")
+    assert s.fv_window == 0
+    with pytest.raises(RuntimeError, match="Weno5"):
+        s.fv_adaptive_window()
+    i = s.add_scalar(0.05)
+    assert s.scalar_scheme(i) == "lattice"
+    with pytest.raises(ValueError, match="Lattice"):
+        s.fv_state(i)
+    with pytest.raises(ValueError, match="Lattice"):
+        s.set_fv_state(np.zeros((2, 16, 12)), i)

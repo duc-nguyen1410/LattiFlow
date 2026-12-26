@@ -11,6 +11,15 @@ LattiFlow uses multi-direct forcing (Wang et al. 2008) with Peskin's 4-point
 delta function. Bodies have prescribed rigid motion, or are spring-mounted
 along some axes (fluid–structure interaction, [below](#spring-mounted-bodies-springhpp)).
 
+```{image} ../pictures/ibm_step.png
+:alt: Three drawings of a marker on the surface of a body and the 4 by 4 cells around it: the marker reads the velocity of the fluid, compares it with the velocity of the body, and pushes the same cells with a force
+:width: 100%
+:target: ../_images/ibm_step.png
+```
+
+*What one marker of a body does, four times in every time step. Click the picture to
+enlarge it.*
+
 ## One step of IBM (inside the time loop)
 
 ```mermaid

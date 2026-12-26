@@ -183,6 +183,23 @@ def test_reflection_of_a_symmetric_layout(scalar, device):
         assert abs(fmap(R(x), 20) - R(fmap(x, 20))).max() < 1e-13
 
 
+def test_reflection_across_walls_with_different_ids():
+    s = lattiflow.Solver((64, 64), tau=0.8, device="cpu", refine=BOXES[3])
+    ids = np.zeros((64, 64), np.uint8)
+    ids[:, 0], ids[:, -1] = [s.add_boundary("wall", velocity=(u, 0.0)) for u in (-0.05, 0.05)]
+    s.geometry = ids
+    x, y = np.indices((64, 64)) + 0.5
+    s.set_fields(1.0, np.array([0.03 * np.sin(np.pi * y / 16 + 1), 0.02 * np.sin(np.pi * x / 32 + 1)]))
+    s.run(25)
+    fmap = ecs.FlowMap(s)
+    x = fmap.state()
+    with pytest.raises(ValueError, match="geometry"):
+        fmap.reflect(x, 1)
+    R = lambda v: fmap.reflect(fmap.reflect(v, 1, same_boundaries=False), 0)  # noqa: E731  half a turn
+    assert np.abs(R(x) - x).max() > 1e-3
+    assert np.abs(fmap(R(x), 20) - R(fmap(x, 20))).max() < 1e-13
+
+
 def test_shift_along_a_uniform_axis():
     s = _closed(2, refine=[((0, 0), (64, 32), 1)], scalar=True)
     s.run(25)
@@ -242,3 +259,22 @@ def test_interface_records_shape_is_checked():
     s.run(1)
     with pytest.raises(ValueError, match="set_interface_records"):
         s.set_interface_records(np.zeros(3), 0)
+
+
+@pytest.mark.parametrize("levels", [2, 3])
+def test_state_is_complete_with_a_background_gradient(levels):
+    # a scalar source (the background gradient) keeps a value per cell that depends on the flow
+    s = _closed(levels, scalar=True)
+    s.set_scalar_source(0, velocity=(0.0, -2e-2))
+    s.run(20)
+    fmap = ecs.FlowMap(s)
+    x = fmap.state()
+    s.run(12)
+    direct = fmap.state()
+    a = fmap(x, 12)
+    s.run(7)
+    b = fmap(x, 12)
+    assert np.array_equal(a, b)
+    change = np.abs(direct - x).max()
+    assert change > 1e-4
+    assert np.abs(a - direct).max() < 1e-9 * change

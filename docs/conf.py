@@ -9,6 +9,7 @@ import base64
 import importlib.util
 import json
 import os
+import re
 import sys
 import tomllib
 from pathlib import Path
@@ -46,7 +47,9 @@ sys.path.insert(0, str(DOCS / "home"))
 # The guides are Markdown; the pages that autosummary generates are reStructuredText.
 source_suffix = {".md": "markdown", ".rst": "restructuredtext"}
 templates_path = ["_templates"]
-exclude_patterns = []
+# solver.py and refined.py hold the code of lattiflow.Solver and lattiflow.RefinedSolver, which the
+# API pages show under the package (the module template leaves the two modules out too)
+exclude_patterns = ["api/generated/lattiflow.solver*.rst", "api/generated/lattiflow.refined*.rst"]
 
 # -- Markdown (MyST) -----------------------------------------------------------
 myst_enable_extensions = ["dollarmath", "amsmath", "colon_fence"]
@@ -97,7 +100,8 @@ html_theme_options = {
 }
 html_sidebars = {"**": ["sidebar-nav-bs"]}
 html_static_path = ["_static"]
-html_css_files = ["theme.css"]          # the look of every page
+html_css_files = ["theme.css",          # the look of every page
+                  "cards.css"]          # cards that open a page: docs/examples/index.md
 
 
 def link_files_to_github(app, doctree):
@@ -134,6 +138,16 @@ def link_files_to_github(app, doctree):
         if fragment:
             uri += "#" + fragment
         node.replace_self(nodes.reference("", "", *node.children, refuri=uri))
+
+
+def keep_numbers_together(app, doctree):
+    """No line break inside a number (41 004, 2.4 · 10¹⁰) or between a number and its unit (12 %, 3.4 s)."""
+    space = re.compile(r"(?<=\d) (?=(\d{3}|%|s|ms|min|h|kB|MB|GB)(?!\w))"
+                       r"|(?<=\d) (?=[·×] 10[⁻⁰¹²³⁴⁵⁶⁷⁸⁹])|(?<=\d [·×]) (?=10[⁻⁰¹²³⁴⁵⁶⁷⁸⁹])")
+    code = (nodes.literal, nodes.literal_block, nodes.math, nodes.math_block, nodes.raw)
+    for text in list(doctree.findall(nodes.Text)):
+        if not isinstance(text.parent, code):
+            text.parent.replace(text, nodes.Text(space.sub("\u00a0", text)))
 
 
 def write_notebook_pages(app):
@@ -183,4 +197,5 @@ def setup(app):
     app.connect("builder-inited", write_notebook_pages)
     # Before Sphinx collects the download links (priority 500).
     app.connect("doctree-read", link_files_to_github, priority=400)
+    app.connect("doctree-read", keep_numbers_together)
     app.connect("autodoc-process-docstring", docstring_marks)

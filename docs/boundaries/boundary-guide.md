@@ -63,6 +63,15 @@ which imposes $\mathbf{u} = \mathbf{u}_w$ at the wall. Every new flow
 condition below is a different answer to the same question: *which value
 should come back along link $i$?*
 
+```{image} ../pictures/wall_rules.png
+:alt: Three walls side by side: bounce-back with no slip, specular reflection with free slip, and their mix with a slip length; each with the velocity profile at the wall
+:width: 100%
+:target: ../_images/wall_rules.png
+```
+
+*The first three answers: plain bounce-back (this section), specular reflection (§2) and their mix (§3),
+each with the velocity along the wall that it gives. Click the picture to enlarge it.*
+
 ## 2. Free slip (specular reflection)
 
 **Condition.** On a symmetry plane (or a flat shear-free surface) the normal
@@ -112,7 +121,9 @@ without user input:
   outlet): only the slip wall's component is mirrored. If the source cell
   $\mathbf{x} - \mathbf{t}$ is then a zero-gradient outlet, it stands for
   its fluid neighbour $\mathbf{x}$ and $f^*_j(\mathbf{x})$ is used; any
-  other boundary there gives bounce-back.
+  other boundary there gives bounce-back, as at a wall at rest. Beside an
+  inlet or an outlet this is wrong, so these must have the corner cells that
+  they share with a free-slip wall (§9).
 
 The first version of the code mirrored a component whenever the axis
 neighbour was *any* boundary. At the corner where a free-slip wall meets an
@@ -280,6 +291,14 @@ property of the condition, not a defect of the code. **For channels, pipes and d
 with walls use `"pressure"` (fixed density, zero-gradient velocity) or
 `"outflow"` (convective, for unsteady wakes).**
 
+```{image} ../pictures/open_outlets.png
+:alt: Four rows, one per kind of open outlet: a sketch of the last fluid cell and the outlet cell, the name of the kind, what it holds at the edge and what it suits
+:width: 100%
+:target: ../_images/open_outlets.png
+```
+
+*The zero-gradient outlet beside the three other open outlets. Click the picture to enlarge it.*
+
 **Pressure inlet.** The pressure boundary (anti-bounce-back,
 [algorithms/boundary.md](../algorithms/boundary.md)) imposes a density on
 the wall and lets the velocity adjust, whichever way the flow goes. So
@@ -329,6 +348,11 @@ $h \to 0$ gives the zero-flux wall, $h \to \infty$ the value wall at
 $C_\infty$. $q$ and $h$ have the units of a velocity (flux per unit area per
 unit concentration), and both are the same number on every refined level
 because one level-$L$ step and cell shrink together.
+
+Finite-volume scalars (`add_scalar(..., scheme="fv")` or `"weno5"`) have no
+populations; the two rules mean the same there, with the same $q$, $h$ and
+signs. How the flux enters a cell:
+[algorithms/weno_scalar.md](../algorithms/weno_scalar.md#walls-bodies-inlets-and-outlets).
 
 Exact steady 1D solutions for the checks (fluid between a wall at
 $y_0 = 1/2$ with flux/Robin and a value wall $C_1$ at $y_1 = H + 1/2$,
@@ -392,7 +416,8 @@ downstream the flux lags $a(t)$ by the sound transit time, as it should in
 a weakly compressible fluid.
 
 **7.5 Zero-gradient outlet** (64 × 16). (a) Uniform inlet $U = 0.04$,
-free-slip walls: the mass flux is the same at every section to
+free-slip walls, which have the corner cells in this check (§9): the mass
+flux is the same at every section to
 $8.9\times10^{-15}$, equals $U(H - 1/3)$ to $4\times10^{-16}$, and the mean
 density changes by $6\times10^{-13}$ over the last 10 000 of 20 000 steps.
 (b) Parabolic inlet, no-slip walls: the outflow stays at 0.787 of the
@@ -456,12 +481,13 @@ bottom = s.add_boundary("partial_slip", slip_length=4.0)
 U, H = 0.04, 32
 inlet = s.add_boundary(
     "velocity",
-    velocity=lambda x, y: (4 * U * (y - 1) * (H + 1 - y) / H**2, 0 * y),  # cell centres
+    velocity=lambda x, y: (U * (1 - ((H + 1 - y) / H) ** 2), 0 * y),   # cell centres
     amplitude=lambda t: 1 + 0.5 * np.sin(2 * np.pi * t / 2000))
 outlet = s.add_boundary("pressure")      # a channel with a wall: not "zero_gradient" (§5)
 ids = np.zeros(s.shape, np.uint8)
-ids[:, 0], ids[:, -1] = bottom, top
-ids[0, 1:-1], ids[-1, 1:-1] = inlet, outlet
+ids[:, -1] = top                         # the corner cells: free slip first,
+ids[0], ids[-1] = inlet, outlet          # then the inlet and the outlet,
+ids[:, 0] = bottom                       # then the wall (§9)
 s.geometry = ids
 s.run(4000)                     # steps one at a time while amplitude is a function
 
@@ -530,10 +556,25 @@ units); call it before or after `build()`.
   MPI it works on any rank (it reads only neighbours of the fluid cell, as
   streaming does); the convective `"outflow"` is still not available with
   MPI.
-- **Inlet corners.** Where a wall (no-slip or slip) meets a velocity inlet,
-  the diagonal link from the corner cell bounces back without the inlet
-  velocity, so a uniform inlet brings in $U(H - 1/3)$ per layer in 2D and in
-  the D3Q19 / D3Q27 slabs checked here, not $UH$.
+- **Corners of inlets and outlets.** Where a wall meets a velocity inlet and
+  has the corner cell, the diagonal link from this cell bounces back without
+  the inlet velocity, so a uniform inlet brings in $U(H - 1/3)$ per layer in
+  2D and in the D3Q19 / D3Q27 slabs checked here, not $UH$. The same happens
+  beside a free-slip wall that has the corner cell, at an inlet and at every
+  outlet but the zero-gradient one (§2), and there it is an error: a uniform
+  stream in an empty free-slip channel does not stay uniform. In a channel of
+  64 × 32 cells the velocity at the corners of the outlet is wrong by 0.3 to
+  0.5 $U$, and by 1.0 to 1.4 % in the middle of the channel. With the corner
+  cells (3D: the cells of the edges) given to the inlet and the outlet the
+  stream stays uniform to $2\times10^{-13}$, and in a developing flow half a
+  channel with a free-slip middle gives the velocity of the whole channel to
+  $2\times10^{-14}$ (with the outlets `"pressure"` and `"outflow"`;
+  `python/tests/test_units_corners.py`). `Simulation` paints them so. If you
+  paint `geometry` yourself, for `Solver` or `RefinedSolver`, set the
+  free-slip walls first, then the inlets and outlets over their corner cells,
+  then the no-slip and partial-slip walls, as in §8. A free-slip wall with a
+  wind stress is the exception: it comes last
+  ([wind and waves](../source-sponge-guide.md#8-wind-and-waves-on-a-flat-surface)).
 - **Scalar flux.** $q$ is per link: on a wall aligned with the grid it is the
   flux per unit area; on staircase walls the total flux is $q$ times the
   number of wall links, not the true area.

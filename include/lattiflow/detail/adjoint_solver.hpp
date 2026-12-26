@@ -83,6 +83,7 @@ class AdjointEngine {
 
   // The field set now is the one that goes with the stored populations.
   void mark_state() { state_alpha_ = on_ ? alpha_ : AView(); }
+  const AView& state_alpha() const { return state_alpha_; }
   bool state_active() const { return state_alpha_.data() != nullptr; }
   std::vector<double> state_brinkman(const Config& c) const {
     std::vector<double> out(std::size_t(c.nx) * c.ny * c.nz, 0.0);

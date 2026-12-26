@@ -1,4 +1,4 @@
-// Block-structured, statically refined lattice Boltzmann solver.
+// Block-structured refined lattice Boltzmann solver.
 //
 // The domain is a level-0 grid of nx x ny (x nz) cells, split into cubic
 // blocks of B^dim cells (B = 16 by default, or 32 / 64: larger blocks have
@@ -14,7 +14,8 @@
 // Lambda is at most s (1/10 + 20 s), s = tau_L - 1/2, with the tau of the level,
 // for stability at tau close to 1/2; LES: the filter width is the level's cell size).
 //
-// The refinement is static: it is chosen once by build() and never changes.
+// build() chooses the blocks. They stay during a run, unless set_adaptive_refinement() lets them
+// follow the flow.
 //
 //   auto sim = lattiflow::make_refined_solver(cfg);           // cfg.nx, ny multiples of 16
 //   auto wall = sim->add_boundary({lattiflow::BoundaryType::Wall});
@@ -51,7 +52,8 @@ struct RefineBox {
 };
 // Refine every block that contains cells with boundary id `id` to `level`
 // (an immersed body's id: every block within 4 cells of that level, plus half
-// a level-0 cell, of the box around the body).
+// a level-0 cell, of the box around the body). `id` may also be that of a
+// porous zone (add_porous): a zone is refined like a body.
 struct RefineNear {
   CellId id = 1;
   int level = 1;
@@ -59,6 +61,9 @@ struct RefineNear {
 struct Refinement {
   std::vector<RefineBox> boxes;
   std::vector<RefineNear> near;
+  // set_adaptive_refinement() and adaptive_start() come next: they make the blocks around the
+  // immersed bodies, so build() does not ask yet that a body lies on one level.
+  bool adaptive = false;
 };
 
 // Geometry: write the cell id (kFluid or a registered boundary id) of the n
@@ -154,6 +159,19 @@ class RefinedSolver {
   // A zone must not touch a refinement interface (build() reports it).
   virtual CellId add_porous(const PorousZone& zone) = 0;
   virtual void update_porous(CellId id, const PorousZone& zone) = 0;
+  // A porous zone that no cell holds becomes a porous shape that moves, as Solver::move_porous
+  // (values in level-0 units): a body on one level under the rules of an immersed body, with the
+  // same calls (set_body_motion, body_position, ..., boundary_force).
+  virtual void move_porous(CellId id, const PorousCoverage& cover, const GeometryOptions& options) {
+    (void)id, (void)cover, (void)options;
+    throw std::logic_error("lattiflow::RefinedSolver::move_porous: not available on this solver");
+  }
+  // Another coverage grid for a shape of move_porous() before its first step: the width of its
+  // edge is one cell of the level that it lies on (body_level()), which build() decides.
+  virtual void set_porous_coverage(CellId id, const PorousCoverage& cover) {
+    (void)id, (void)cover;
+    throw std::logic_error("lattiflow::RefinedSolver::set_porous_coverage: not available on this solver");
+  }
   // Create the blocks, evaluate the geometry and start at rest (rho = 1).
   // geometry may be empty (all fluid).
   virtual void build(const GeometryFn& geometry, const Refinement& refinement) = 0;
@@ -215,6 +233,9 @@ class RefinedSolver {
   // place of the initial condition. The file must fit the solver (lattice,
   // grid size, precision, block size, levels, blocks), or load_checkpoint()
   // throws std::runtime_error that names what differs.
+  // check_checkpoint(): the error of save_checkpoint() for a setup whose state a
+  // file cannot hold (a moving porous shape, ...), without writing one.
+  virtual void check_checkpoint() const {}
   virtual void save_checkpoint(const std::string& path) const = 0;
   virtual void load_checkpoint(const std::string& path) = 0;
 
@@ -241,20 +262,25 @@ class RefinedSolver {
   // the viscosity). Boundaries act through Boundary::scalar_bc / scalar_value.
   // May be called before or after build(); initial value 0.
   virtual int add_scalar(double diffusivity) = 0;
-  // The same with a choice of scheme (ScalarScheme in lattiflow.hpp). A Weno5
-  // scalar is advanced once every 1, 2 or 4 flow steps of a level and keeps a
-  // constant to round-off across the levels; it needs a diffusivity
+  // The same with a choice of scheme (ScalarScheme in lattiflow.hpp). A finite-volume
+  // scalar is advanced once every few flow steps of a level and keeps a
+  // constant to round-off across the levels, the schemes with limited face values the
+  // bounds of the scalar too; it needs a diffusivity
   // <= 1 / (4 dim 2^L), L the finest level, and has no populations. run()
-  // refuses it with immersed (IBM) bodies, porous zones, Flux and Robin scalar
-  // boundaries (docs/algorithms/weno_scalar.md, "Refined grids").
-  virtual int add_scalar(double diffusivity, ScalarScheme scheme) = 0;
+  // refuses it with immersed (IBM) bodies and porous zones
+  // (docs/algorithms/weno_scalar.md, "Refined grids").
+  // turbulent_prandtl: eddy diffusivity, as Solver::add_scalar; the filter width of the eddy
+  // viscosity is the cell size of each level.
+  virtual int add_scalar(double diffusivity, ScalarScheme scheme, double turbulent_prandtl = 0.0) = 0;
+  // Limits for its values, as Solver::set_scalar_bounds.
+  virtual void set_scalar_bounds(int s, double lower, double upper) = 0;
   virtual int num_scalars() const = 0;
   virtual double scalar_diffusivity(int s = 0) const = 0;
   virtual void set_scalar_uniform(double value, int s = 0) = 0;  // after build()
   virtual void set_scalar(const ScalarFn& values, int s = 0) = 0;  // after build()
   // Scalar s resampled on the uniform grid of `level`, like density().
   virtual std::vector<double> scalar(int level, int s = 0) const = 0;
-  virtual double total_scalar(int s = 0) const = 0;  // level-0 cell volumes (Weno5: of rho C)
+  virtual double total_scalar(int s = 0) const = 0;  // level-0 cell volumes (finite volumes: of rho C)
   // Boussinesq force F = -g sum_s beta_s (C_s - C0_s), as Solver::set_buoyancy.
   virtual void set_gravity(double gx, double gy, double gz = 0.0) = 0;
   virtual void set_buoyancy(int s, double expansion, double reference = 0.0) = 0;
@@ -269,6 +295,13 @@ class RefinedSolver {
   // immersed (IBM) bodies yet: run() throws.
   virtual void set_scalar_source(int s, const RefinedScalarSource& source) = 0;
   virtual void set_sponge(const RefinedSponge& sponge) = 0;
+  // Solver::set_rotation_profile on every level, after build(): a Coriolis parameter that
+  // differs from plane to plane of the z axis, F = -rho Omega(z) x u, with or without a sponge
+  // of the same rate in every direction. f gives the three components per level-0 time step
+  // (a level-L step uses 2^-L of them) and is evaluated at the cell centres of every level; an
+  // empty function removes it. 3D only. Not with immersed (IBM) bodies, porous zones or two
+  // fluids: run() throws. Not part of a checkpoint.
+  virtual void set_rotation_profile(const VectorFn& f) = 0;
   // The same with the arrays of Solver, given on the level-0 grid (nx, ny, nz):
   // a level-0 cell gets its value; a finer cell the value interpolated
   // linearly between the level-0 cell centres (constant beyond the outermost
@@ -285,6 +318,23 @@ class RefinedSolver {
   virtual void set_brinkman(const ScalarFn& alpha) = 0;
   void set_brinkman(const std::vector<double>& alpha);
   virtual std::vector<double> brinkman(int level) const = 0;  // zeros if never set
+
+  // ---- two fluids (phase field, docs/algorithms/refined_phase.md), 2D ------
+  // Solver::add_phase_field() with the width W in cells of the finest level (3 to 5) and the other
+  // parameters in level-0 lattice units. The interface must lie inside the finest level, some cells
+  // away from its edge: every block of a coarser level holds one fluid, so phi is 0 or 1 there.
+  // run() keeps the volume of each fluid: every 8 steps it gives what went through the edge of the
+  // finest level back at the interface. A second call sets new parameters and keeps the state.
+  // run() refuses what Solver refuses with two fluids.
+  virtual void add_phase_field(const PhaseField& p) = 0;
+  virtual bool has_phase_field() const = 0;
+  // Start at rest with phi (0 light, 1 heavy) and the pressure given at the cell centres of every
+  // level (an empty function: 0), after build(). std::invalid_argument if a block of a coarser
+  // level holds both fluids (phi more than 0.01 away from 0 or 1).
+  virtual void set_phase(const ScalarFn& phi, const ScalarFn& pressure = {}) = 0;
+  // phi and the pressure (without a phase field rho / 3), resampled like density().
+  virtual std::vector<double> phase(int level) const = 0;
+  virtual std::vector<double> pressure(int level) const = 0;
 
   // ---- zero-copy views, one level at a time (for CuPy / PyTorch) ----------
   // device_populations(level, field): the stored populations of every block
@@ -334,7 +384,10 @@ class RefinedSolver {
   // level. Every cell within 3 cells (of that level) of the body's box must
   // be on that level: add the body before build() and refine around it with
   // Refinement::near {id, level} (or a RefineBox covering the path of a
-  // moving body); otherwise add_geometry() / run() throw. No cell is marked
+  // moving body); otherwise add_geometry() / run() throw. With
+  // set_adaptive_refinement() neither is needed: build() with
+  // Refinement::adaptive, and adaptive_start() makes the blocks of the body's
+  // level around it, which then go with the body. No cell is marked
   // with its id. options.spring mounts an IBM body on springs, as on Solver:
   // mass, stiffness and initial velocity in level-0 units; the equation of
   // motion is advanced with the step of the body's level.
@@ -354,7 +407,10 @@ class RefinedSolver {
   // torque by momentum exchange over the links between fluid cells and cells
   // of that id, as Solver::boundary_force, summed over every level (each link
   // on the level of its fluid cell) from the populations at the end of the last level-0 step. Not correct on slip
-  // walls, as for Solver. Any other id: std::invalid_argument.
+  // walls, as for Solver. The id of a porous zone (add_porous()): the drag that
+  // the medium takes from the fluid at the end of the last level-0 step, as
+  // Solver::boundary_force, summed over the cells of the zone on every level
+  // with their volume. Any other id: std::invalid_argument.
   virtual std::array<double, 6> boundary_force(CellId id,
                                                std::array<double, 3> centre = {0.0, 0.0, 0.0}) const = 0;
   virtual void set_body_motion(CellId id, std::array<double, 3> velocity,
@@ -419,6 +475,66 @@ class RefinedSolver {
   virtual double last_run_seconds() const = 0;
   // Million cell updates per second; a level-L cell counts 2^L updates per step.
   virtual double last_mlups() const = 0;
+
+  // ---- blocks that change during a run (docs/algorithms/refined_follow.md) -----------------
+  // New blocks between two run() calls: those that build() would create for `refinement`,
+  // with the state of the flow moved to them. For velocity and pressure, also under a uniform
+  // body force (set_body_force) or one per cell (set_body_force_field), with a sponge layer
+  // (set_sponge) or a Brinkman field (set_brinkman), and for scalars of every scheme (add_scalar)
+  // with buoyancy and source terms, and with porous zones, whose blocks must stay (hold them with
+  // Refinement::near or a box; std::runtime_error names a zone whose blocks would change); with walls,
+  // inlets, outlets and bodies at rest (std::logic_error names what else is in the way), at
+  // least one step after the start and after the last rebuild. The blocks at a body stay, and
+  // those at a wall that does not lie on the faces of level-0 cells (std::runtime_error).
+  // Nothing happens if the blocks are the same, unless `always` is set (tests, timings).
+  struct RebuildReport {
+    bool changed = false;    // the blocks are others than before
+    bool grown = false;      // more memory was needed
+    int kept = 0, made = 0;  // blocks that were there before, blocks made from others
+    // Seconds on the host for the new blocks, their tables, the arrays; then for all on the device.
+    double leaves = 0, tables = 0, arrays = 0, transfer = 0;
+  };
+  virtual RebuildReport rebuild(const Refinement& refinement, bool always = false) = 0;
+
+  // Adaptive refinement, the levels follow the flow: after every `every` level-0 steps of run(),
+  // level m is put where the velocity changes by more than `vorticity` * `velocity` across a cell
+  // of level m - 1 (the size of the curl of u times the cell size), up to max_level. The blocks
+  // that are there at the first call stay or become finer; those that overlap a box of `keep` (its
+  // level is not used) stay as they are. For what rebuild() can do, and with immersed bodies, also
+  // moving ones. Give `keep` the cells at an outlet PressureExtrapolated, Outflow or
+  // ZeroGradient: a change of the level there sends sound through the whole flow.
+  // `near` holds the shapes, each with its level {id, level}: the blocks around a shape are on
+  // exactly that level all the time and no finer ones come there (level -1: max_level, or the
+  // finer level that the blocks at the shape have at the first call).
+  //   a shape at rest, cells with the id of a wall or of a porous zone: give build() the same
+  //   Refinement::near, so that its blocks are there; a wrong level is a std::invalid_argument.
+  //   an immersed body (without an entry: as with level -1): adaptive_start() makes the blocks
+  //   around it and puts it on its level; later they go with the body and become coarse again
+  //   behind it. If the body would leave them before the next look, the look comes earlier.
+  // With two fluids (add_phase_field, before set_adaptive_refinement()) the finest level, max_level,
+  // lies around the interface instead: 12 of its cells beyond those with 0.01 < phi < 0.99, and the
+  // way of the flow until the next look. set_phase() makes the first blocks; leave vorticity and
+  // velocity at 0.
+  struct AdaptiveRefinement {
+    double vorticity = 0.0, velocity = 0.0;
+    int every = 0;
+    int max_level = 1;
+    std::vector<RefineBox> keep = {};
+    std::vector<RefineNear> near = {};
+  };
+  virtual void set_adaptive_refinement(const AdaptiveRefinement& rule) = 0;
+  // Before the first step: blocks for the flow set at the start and around the immersed bodies,
+  // which are put on their levels. True if they changed; then the values of the flow must be set
+  // again (they are at rest now), and the call repeated.
+  virtual bool adaptive_start() = 0;
+  // How often the blocks were checked and changed, and the seconds for finding the places and, as
+  // in RebuildReport, for the change.
+  struct AdaptiveReport {
+    long long checks = 0, changes = 0;
+    double find = 0, leaves = 0, tables = 0, arrays = 0, transfer = 0;
+    double light = 0;  // two fluids: light fluid given back at the interface so far (level-0 cells)
+  };
+  virtual AdaptiveReport adaptive_report() const = 0;
 };
 
 // Create a refined solver with blocks of block_size^dim cells (16, 32 or 64)

@@ -1,7 +1,7 @@
 """Adjoint sensitivities and a small topology optimization: a 90-degree bend.
 
     python examples/adjoint_bend.py [--device gpu|cpu] [--cells 32] [--iterations 40]
-                                   [--gif PATH]
+                                   [--gif PATH] [--snapshot PATH]
 
 A square box with an inlet on the left wall and an outlet on the bottom wall,
 both one fifth of the side wide, with parabolic velocity profiles. Part of
@@ -25,16 +25,26 @@ The quantity to make small is the dissipated power
    30. The same layout is then rated with the new q, so the dissipation
    jumps at that iteration (marked in the animation) and falls again after.
 
-This example uses lattiflow.Solver in lattice units (lengths in cells, times
-in steps): the adjoint is not wrapped by lattiflow.Simulation yet. Topology
-optimization is an experimental feature (docs/feature-status.md), so the
-script prints that notice once.
+The box and its walls are set up with lattiflow.Simulation, with the side L
+of the box and the largest inlet speed U as the units of length and
+velocity. The Reynolds number U L / nu is 0.012 times --cells (0.38 for 32
+cells, 0.58 for 48), which keeps the relaxation time at 1 with U at 0.002
+cells per step for every --cells. The adjoint is not wrapped by Simulation
+yet. These calls are made on sim.solver in lattice units: add_boundary and
+geometry for the inlet and the outlet (one boundary per cell, because
+Simulation.set_boundary sets a whole face and the adjoint takes no inlet
+profile), set_brinkman, adjoint and objective, and lattiflow.optimize
+(steady, topology_optimize), which is given sim.solver. alpha and the
+printed sensitivity are per time step. Topology optimization is an
+experimental feature (docs/feature-status.md), so the script prints that
+notice once.
 
 Prints the adjoint and the finite-difference value of the sensitivity, and
 the dissipation and the fluid fraction of the optimized layout. Saves
 adjoint_bend.png (sensitivity field and optimized layout); with --gif PATH
 also an animation of the optimization: the layout after each iteration next
-to the dissipation against the iteration (needs Pillow). The default
+to the dissipation against the iteration (needs Pillow); with --snapshot
+PATH also a picture of the steady flow through the optimized layout. The default
 (32 x 32 cells, 40 iterations) takes about 20 s on 8 CPU threads. The
 finer and longer case is
 
@@ -53,39 +63,51 @@ p.add_argument("--device", default="auto")
 p.add_argument("--cells", "--n", dest="n", type=int, default=32, help="cells per side")
 p.add_argument("--iterations", type=int, default=40, help="steps of the optimization")
 p.add_argument("--gif", metavar="PATH", help="also save an animation of the optimization")
+p.add_argument("--snapshot", metavar="PATH", help="also save a picture of the flow through the optimized layout")
 args = p.parse_args()
 
-N, U, TAU = args.n, 0.002, 1.0
-NU = (TAU - 0.5) / 3
+N = args.n
+L, U = 1.0, 1.0                 # side of the box, largest inlet speed: the units of length and velocity
+Re = 0.012 * N                  # Reynolds number U L / nu (see the top)
+nu = U * L / Re                 # viscosity
 
 
 def bend():
-    sim = lf.Solver((N + 2, N + 2), tau=TAU, collision="trt", device=args.device)
-    wall = sim.add_boundary("wall")
-    g = np.zeros(sim.shape, np.uint8)
-    g[0, :] = g[-1, :] = g[:, 0] = g[:, -1] = wall
+    """The box with its inlet and outlet: the Simulation and the cells of the design."""
+    # ref_length, ref_velocity: the reference length and velocity; lattice_velocity: U in cells per step
+    sim = lf.Simulation(size=(L, L), ref_length=L, cells=N, ref_velocity=U, lattice_velocity=0.002,
+                        viscosity=nu, periodic=(False, False),      # resting walls on the four sides
+                        collision="trt", device=args.device)
     # inlet at y = 0.7..0.9 on the left, outlet at x = 0.7..0.9 at the bottom (the
-    # layout of Borrvall & Petersson's bend, from memory); parabolic profiles
+    # layout of Borrvall & Petersson's bend, from memory); parabolic profiles. Each of
+    # their cells becomes a boundary of sim.solver with its own velocity, in cells per step.
+    solver = sim.solver
+    g = solver.geometry                             # one layer of wall cells around the box
     w, o = N // 5, int(round(0.7 * N))
     for k in range(w):
         s = (k + 0.5) / w
-        u = U * 4 * s * (1 - s)
-        g[0, o + 1 + k] = sim.add_boundary("velocity", velocity=(u, 0))
-        g[o + 1 + k, 0] = sim.add_boundary("velocity", velocity=(0, -u))
-    sim.geometry = g
-    sim.set_uniform(1.0, (0, 0))
+        u = sim.units.lattice_velocity * 4 * s * (1 - s)    # lattice_velocity: U in cells per step
+        g[0, o + 1 + k] = solver.add_boundary("velocity", velocity=(u, 0))
+        g[o + 1 + k, 0] = solver.add_boundary("velocity", velocity=(0, -u))
+    solver.geometry = g
+    sim.set_velocity((0.0, 0.0))
     return sim, g == 0
 
 
 sim, design = bend()
-J = adj.dissipation(1.0 / (2 * NU * U * U))  # phi = 1/2 int (2 mu S:S + alpha u^2), BP units
-amax = 2.5e4 * NU / N**2                       # alpha_max = 2.5 mu / 0.01^2 (BP)
+solver, units = sim.solver, sim.units
+# The adjoint works on sim.solver in lattice units (cells and time steps), in which the side of
+# the box is N, the viscosity nu_c and the largest inlet speed U_c; alpha is per time step.
+nu_c, U_c = units.lattice_viscosity, units.lattice_velocity
+J = adj.dissipation(1.0 / (2 * nu_c * U_c * U_c))  # phi = 1/2 int (2 mu S:S + alpha u^2), BP units
+amax = 2.5e4 * nu_c / N**2                     # alpha_max = 2.5 mu / 0.01^2 (BP)
+amin = 2.5e-4 * nu_c / N**2                    # alpha_min = 1e-8 alpha_max
 
 # ---- 1. sensitivity of the dissipation to a Brinkman field ---------------------
 alpha = np.where(design, 0.05 * amax, 0.0)
-sim.set_brinkman(alpha)
-opt.steady(sim, tol=1e-12)
-r = sim.adjoint(J, tolerance=1e-10)
+solver.set_brinkman(alpha)
+opt.steady(solver, tol=1e-12)
+r = solver.adjoint(J, tolerance=1e-10)
 print(f"phi = {r['objective']:.5f}; adjoint converged in {r['steps']} steps "
       f"(mass mode projected: {r['mass_mode']})")
 c = (N // 2, N // 2)
@@ -94,9 +116,9 @@ vals = []
 for sgn in (1, -1):
     a = alpha.copy()
     a[c] += sgn * h
-    sim.set_brinkman(a)
-    opt.steady(sim, tol=1e-12)
-    vals.append(sim.objective(J))
+    solver.set_brinkman(a)
+    opt.steady(solver, tol=1e-12)
+    vals.append(solver.objective(J))
 fd = (vals[0] - vals[1]) / (2 * h)
 print(f"dphi/dalpha at {c}: adjoint {r['gradient'][c]:.8e}, finite difference {fd:.8e}")
 grad = r["gradient"]
@@ -114,7 +136,7 @@ def step(it, layout, phi):
         frames.append((it, layout[1:-1, 1:-1].T.copy(), phi))
 
 
-res = opt.topology_optimize(sim, J, design, 0.25, amax, 2.5e-4 * NU / N**2,
+res = opt.topology_optimize(sim.solver, J, design, 0.25, amax, amin,
                             q=lambda it: 0.01 if it < 30 else 0.1, filter_radius=1.5,
                             iterations=args.iterations, verbose=False, callback=step)
 print(f"optimized: phi = {res.objective:.4f}, fluid fraction {res.x_bar[design].mean():.3f}, "
@@ -139,6 +161,18 @@ else:
     fig.tight_layout()
     fig.savefig("adjoint_bend.png", dpi=120)
     print("saved adjoint_bend.png")
+
+    if args.snapshot:                           # the steady flow that the optimizer left in the solver
+        u = sim.velocity()                      # (2, N, N), in U
+        centres = (np.arange(N) + 0.5) / N
+        fig, a = plt.subplots(figsize=(4.6, 3.8), layout="constrained")
+        im = a.imshow(np.hypot(*u).T, origin="lower", extent=(0, L, 0, L), cmap="viridis", vmin=0, vmax=1)
+        a.streamplot(centres, centres, u[0].T, u[1].T, color="white", density=0.9, linewidth=0.7, arrowsize=0.8)
+        a.contour(centres, centres, res.x_bar[1:-1, 1:-1].T, levels=[0.5], colors="k", linewidths=0.8)
+        a.set(xlabel="x / L", ylabel="y / L", title=f"Flow through the optimized layout, phi = {res.objective:.3f}")
+        fig.colorbar(im, label="speed / U")
+        fig.savefig(args.snapshot, dpi=120)
+        print("saved", args.snapshot)
 
     if args.gif:                                # the same colours and axes in every frame
         from matplotlib import animation

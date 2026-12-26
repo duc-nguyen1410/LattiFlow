@@ -81,7 +81,7 @@ void save_stl(const Mesh& m, const std::string& path) {
   const std::string tmp = path + ".tmp";  // renamed when it is complete, as write_vtk()
   std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
   if (!f) throw std::runtime_error("lattiflow::save_stl: cannot open '" + tmp + "' for writing");
-  char header[80] = "Lattiflow binary STL";
+  char header[80] = "LattiFlow binary STL";
   f.write(header, 80);
   const std::uint32_t count = std::uint32_t(m.triangles.size());
   f.write(reinterpret_cast<const char*>(&count), 4);

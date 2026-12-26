@@ -20,6 +20,14 @@ pulse comes back. The convective outflow sends back 18 %, and it distorts a
 vortex crossing it slightly less. Numbers and the derivation:
 [outflow guide](../boundaries/outflow-guide.md).
 
+```{image} ../pictures/open_outlets.png
+:alt: Four rows, one per kind of open outlet: a sketch of the last fluid cell and the outlet cell, the name of the kind, what it holds at the edge and what it suits
+:width: 100%
+:target: ../_images/open_outlets.png
+```
+
+*The convective outflow beside the three other open outlets. Click the picture to enlarge it.*
+
 ## The convective outflow
 
 The populations that should enter the domain from the outflow cell are

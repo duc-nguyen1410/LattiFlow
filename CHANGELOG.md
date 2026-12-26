@@ -4,6 +4,442 @@ All notable changes to LattiFlow are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [semantic versioning](https://semver.org/). The first release is 0.1.0.
 
+## 0.4.0 (2026-12-26)
+
+### Added
+
+- Porous shapes as bodies, first parts. `boundary_force(id)` on `Solver` and `RefinedSolver` and
+  `Simulation.force(id)` take the id of a porous shape or zone (`add_geometry(shape, porosity=...)`,
+  `add_porous`) and return the force and the torque of the fluid on its medium: the sum over its cells of
+  `rho eps (nu / K + F_eps |u| / sqrt(K)) u`, the drag that the collision took from the fluid in the last
+  step; on a refined grid the cells of every level with their volume. Porous shapes and bodies with an
+  interpolated wall or IBM bodies can be added in any order on `Solver` (C++ `Solver::mark_porous`); the
+  order was an error before.
+- Porous shapes that move, on the regular grid and on refined grids: `add_geometry(shape, porosity=...,
+  velocity=..., angular_velocity=..., spring=...)` on `Solver`, `RefinedSolver` and `Simulation`, and `set_body_motion`, `body_position`,
+  `body_displacement`, `body_velocity`, `body_history` and `boundary_force` / `force` with the id of the
+  shape, as for an immersed body (C++ `Solver::move_porous`, `RefinedSolver::move_porous`, `PorousCoverage`). The medium fills the part of
+  each cell that the shape covers, so the force is smooth while the shape crosses cells; the drag acts on the
+  velocity of the fluid relative to the body, and the momentum flux `u u / porosity` of the pores is taken
+  in the frame of the body. A shape with velocity 0 gives the force of the same shape at rest within 0.3 to
+  1.6 %, and a shape moving through fluid at rest the force of the shape at rest in a stream within 0.2 %
+  (cylinder, Re 20 and 100, Darcy number 1e-2 to 1e-4, porosity 1, 0.7, 0.4). The force is the drag of the
+  fluid on the solid matrix, so the `mass` of `spring=` is the mass of the matrix without the fluid in the
+  pores. With a small permeability the shape on springs follows an IBM body of the mass of matrix plus
+  fluid inside within 2.5 to 5 %. On a refined grid the shape lies on one level under the rules of an
+  immersed body: the blocks of the level cover its path, or go with it with adaptive refinement
+  (`set_adaptive_refinement`, `max_level=`); its edge is one cell of that level wide, whether it is added
+  before or after the blocks are made. Not yet: checkpoints, sponge layers, finite-volume scalars, two
+  fluids and the adjoint together with a moving porous shape (each gives an error).
+- Four inputs of the uniform grid now work on a refined grid (`refine=[...]`, and with adaptive
+  refinement), with the same calls: the wind stress on a free-slip face (`stress=` of `add_boundary`, `update_boundary` and
+  `Simulation.set_boundary`), a rotation that differs from plane to plane of z (`set_rotation` with an
+  array `(nz, 3)`), the Stokes drift (`Simulation.set_stokes_drift`) and a sponge layer together with a
+  rotation (3D). Every level takes the values at the centres of its own cells; the stress is the same
+  number on every level, the Coriolis parameter and the sponge rate of a level-L step are 2^-L of the
+  level-0 values. Without boxes (`refine=[]`) the results are those of the uniform solver to round-off
+  (below 1e-15 in the velocity), and a box that is refined as a whole gives the uniform grid of its
+  cells (2e-15). When the blocks change during a run (adaptive refinement) a steady flow under
+  a stress stays as it is (8e-12 of the velocity), and so does the fixed point of a sponge with a
+  rotation per plane (2e-14). C++:
+  `RefinedSolver::set_rotation_profile`.
+- `set_rotation` of `Solver` and `RefinedSolver` also takes a function `f(z)` of the height of the cell
+  centres that returns an array `(len(z), 3)`; `Simulation.stokes_drift(level=None)` gives the drift on
+  the uniform grid of a level of a refined grid, like `velocity()`.
+
+- `add_scalar(D, scheme="fv")` on `Solver`, `RefinedSolver` and `Simulation` (C++ `ScalarScheme::Muscl`): a
+  finite-volume scalar that keeps its bounds. One that starts in [0, 1] stays there to round-off, also with
+  diffusion and at walls and inlets; its total is kept and a constant stays constant, as with `"weno5"`. MUSCL
+  face values with the limiter of van Albada, second order where the scalar is smooth, SSP-RK2.
+  On a refined grid one step of the scalar covers up to four flow steps of level 0 on every level, with the bounds kept
+  across the levels.
+  `scheme` also takes an object, `lf.FiniteVolume(advection=...)` with `lf.MUSCL(limiter="van_albada" | "minmod")`,
+  `lf.WENO(order=5)`, `lf.UpwindBiased(order=3 | 1)` or `lf.Centered(order=2)`; `"fv"` is `lf.FiniteVolume()` and
+  `"weno5"` is `lf.FiniteVolume(advection=lf.WENO())`, with the same results as before. `check()` names
+  `"weno5"` and `"fv"` where it warns that the relaxation time of a lattice scalar is
+  close to 1/2. Guide: [scalar-porous-guide §2.8](docs/scalar-porous-guide.md#28-sharp-scalars-the-finite-volume-schemes),
+  algorithm: [docs/algorithms/weno_scalar.md](docs/algorithms/weno_scalar.md).
+- Eddy diffusivity of scalars with the Smagorinsky model: `add_scalar(D, turbulent_prandtl=Pr_t)` on `Solver`,
+  `RefinedSolver` and `Simulation` (C++ `add_scalar(D, scheme, Pr_t)`). The scalar diffuses with D + ν_t/Pr_t, where ν_t
+  is the eddy viscosity of the flow in the same cell and step; for salt the number is the turbulent Schmidt number. For
+  lattice and finite-volume scalars, on regular and refined grids, with the same flux of the scalar on both sides of a level edge.
+  Without the argument a scalar keeps D alone and its results do not change. Checked against exact solutions; experimental, like the model
+  itself. Not with MPI, the adjoint or `nusselt()`. Guide:
+  [scalar-porous-guide §2.9](docs/scalar-porous-guide.md#29-eddy-diffusivity-scalars-with-the-smagorinsky-model).
+- `--scheme fv` for the salt in `examples/double_diffusive_wake.py` and `examples/salt_fingers_unbounded.py`.
+- Guide §2.8, "Which scheme for which diffusivity": `"lattice"`, `"weno5"` and `"fv"` compared at six diffusivities
+  against an exact solution (`docs/scalar_porous/which_scheme.py`), in the growth of salt fingers, on a periodic orbit of
+  salt fingers and in the double-diffusive wake.
+  `"weno5"` is the choice for salt beside heat, with `bounds` where a value outside the limits does harm. `"fv"` keeps
+  the bounds by itself, but its limiter damps small waves that the flow carries through the grid: a loss below 1 % per
+  wavelength travelled needs about 50 cells per wavelength, with `"weno5"` 13.
+- Validation of the finite-volume scalars at Lewis numbers 100 and 2230: the growth rate of salt fingers in uniform
+  gradients is within 0.6 % of linear theory with 64 cells per unit length and a viscosity of 1/6 in lattice units, and within
+  0.15 % with 128, on uniform and refined grids ([docs/algorithms/weno_scalar.md](docs/algorithms/weno_scalar.md)).
+  In the double-diffusive wake at a diffusivity ratio of 0.01 the refined grid gives the drag, rms lift and Strouhal number of
+  the uniform grid of its fine cells to 0.11 %, and no false salt appears at the faces between the levels
+  ([docs/examples/double_diffusive_wake.md](docs/examples/double_diffusive_wake.md)).
+- Finite-volume scalars (`scheme="fv"`, `"weno5"` or `lf.FiniteVolume(...)`) take walls with a given flux and
+  walls that exchange with their surroundings (`scalar_bc="flux"` and `"robin"`), also at inlets and outlets,
+  on the regular and on the refined grid; `run()` raised an error before. Values and signs are those of the
+  lattice scalars, so that a script changes only `scheme=`. A linear profile is exact, the error is of second
+  order, the total changes by exactly the flux that is put in, and neither the flux nor the transfer
+  coefficient shortens the time step of the scalar. A wall with a given flux can take a scalar with `"fv"` out
+  of the range that it started in, on the side of the flux
+  ([docs/algorithms/weno_scalar.md](docs/algorithms/weno_scalar.md#walls-bodies-inlets-and-outlets)).
+- `add_scalar(..., bounds=(lower, upper))` on `Solver`, `RefinedSolver` and `Simulation` (C++ `set_scalar_bounds`):
+  limits for a finite-volume scalar of any scheme, for instance `"weno5"` with `(0, 1)` for a dye or `(0, None)` for a
+  concentration. The flow, the diffusion, walls with a fixed value and walls with exchange take no value out of them, on
+  regular and refined grids. The total is kept, and a smooth scalar stays as accurate as without limits. What starts
+  outside, or what a source, a wall with a given flux or an inlet puts there, is moved by the flow and not cut off. The
+  method is flux-corrected transport over the window of flow steps; it needs dim + 1 values per cell and more time per
+  step: two more passes over the cells per window, and on a GPU no short form of the stages.
+  Without `bounds` nothing changes.
+  Guide: [scalar-porous-guide §2.8](docs/scalar-porous-guide.md#28-sharp-scalars-the-finite-volume-schemes).
+- `forcing="first_order"` on `Solver`, `RefinedSolver` and `Simulation` (C++ `Config::forcing`): the force term
+  without its second-order part. In a steady or slowly changing flow under a force that differs from place to place
+  (buoyancy, `set_body_force_field`) the usual term of Guo et al. leaves a false stress that grows with the square of
+  the time step. With the new option and `collision="trt"` or `"mrt"` this stress is gone.
+  Salt fingers at a diffusivity ratio of 0.01: the error of the mean salt flux falls from 21 % to 6 % on 64 cells and
+  from 6 % to 1.5 % on 128, with the same number of steps. The default stays `"guo"`, which is right where the force
+  speeds the flow up quickly, and old scripts give the same results. Not with HRR, two fluids, the adjoint or MPI.
+  `lattiflow.check` gives a note where the option can matter. Derivation, measurements and which one to take:
+  [methods §5.1](docs/methods.md#51-steady-flow-and-the-time-step-forcingfirst_order).
+- `examples/salt_fingers_unbounded.py`: unbounded salt fingers at a diffusivity ratio of 0.01, compared
+  with a relative periodic orbit of the spectral code DECS. It runs with the option above (`--forcing guo`: without).
+- Adaptive refinement (dynamic refinement), in 2D and 3D: the levels follow the flow.
+  `Simulation(..., refine="adaptive")` turns it on with its defaults;
+  `Simulation.set_adaptive_refinement(vorticity=0.1, max_level=2, every=None)` and
+  `RefinedSolver.set_adaptive_refinement(vorticity, velocity, max_level, every)` set the limit, the finest level and
+  the time between two looks at the flow (C++ `RefinedSolver::set_adaptive_refinement`, `rebuild`). During the
+  run the grid becomes finer where the velocity changes quickly from cell to cell, for instance along the vortices
+  of a wake, and coarser again behind them. Mass and momentum are the same before and after a change of the blocks.
+  In the wake of a cylinder at Re = 100, drag, lift and Strouhal number are those of a grid with the finest level
+  everywhere to 0.2 %, with 13 % of the cell updates.
+  It works with walls, inlets, outlets, bodies at rest, every collision model and LES, and with the inputs of a fixed
+  refined grid: a uniform body force (`set_body_force`, also one that changes during the run) and a force per cell
+  (`set_body_force_field`), scalars of the lattice and of the finite-volume schemes (`add_scalar`: buoyancy, sources,
+  bounds, eddy diffusivity, every boundary rule of a scalar), sponge layers, drag and rotation (`set_sponge`,
+  `set_drag`, `set_rotation`), Brinkman fields (`set_brinkman`) and porous zones (`add_porous`,
+  `add_geometry(shape, porosity=...)`). A change of blocks keeps the mass, the momentum and the total of each scalar
+  to round-off; a fluid at rest under a force that the pressure balances stays at rest. A porous zone stays on one
+  level: a porous shape is held like a body at rest, a zone of the geometry function keeps the level of the start.
+  A force per cell now also works with immersed bodies on a refined grid, with fixed and with adaptive blocks
+  (it was an error; the regular grid had it).
+  Time averages are still an error at the start of the run. Example:
+  `examples/cylinder_refined.py --adaptive`; guide:
+  [adaptive refinement](docs/user-guide/grid-refinement.md#adaptive-refinement).
+- Adaptive refinement with moving bodies, in 2D and 3D: an immersed body (`method="ibm"`: a velocity, a function of
+  time, or on springs) needs no refined box over its path any more. The blocks of its level are made around it at
+  the start, go with it, and become coarse again behind it. If a body became faster than it was at the last look at
+  the flow, the next look comes earlier, before the body leaves its blocks. New blocks change neither the mass nor
+  the force of the step in which they come; a run in pieces and a restart from a checkpoint give the same run.
+  Measured at Re = 100: a cylinder that oscillates across the stream has the drag, the lift and the frequency of a
+  run with the finest level in a fixed box to 0.01 %, with 32 % of its cell updates (16 % of those of a regular
+  grid with these cells); a cylinder on a spring reaches the same amplitude, 0.5216 diameters against 0.5216 in
+  the fixed box and 0.5217 on the regular grid.
+- `add_geometry(shape, ..., max_level=None)` on `Simulation` and on the refined solver: the level of the blocks
+  around this shape with adaptive refinement, for every kind of shape (a body at rest or moving, a porous zone), for
+  example `sim.add_geometry(shape, max_level=3)`. The blocks around the shape are on exactly this level from the
+  first step on, with no `refine` box and no `refine_near`, and the rule of `set_adaptive_refinement` makes no finer
+  ones there. Default: the `max_level` of `set_adaptive_refinement`, or the level of a finer `refine` box that the
+  shape lies in. A box that is coarser is refined around the shape; a box that is finer than a `max_level` given is
+  an error that names both, and so is `max_level` without adaptive refinement (also on the regular `Solver`,
+  which takes the argument for that).
+- `refine_near` of `RefinedSolver.build()` (C++ `Refinement::near`) takes the id of a porous zone (`add_porous`,
+  `add_geometry(..., porosity=)`): the blocks around the zone are refined like those around a body.
+- Two fluids on a refined grid in 2D, with the small cells around the interface: `add_phase_field` and `set_phase` work
+  with `refine=` (C++ `RefinedSolver::add_phase_field`, `set_phase`, `phase`), and after
+  `sim.set_adaptive_refinement(max_level=3)` the finest level moves with the interface. Every block of a coarser level holds one fluid. The default
+  `width` and `mobility` of `Simulation` count in cells and time steps of the finest level; `RefinedSolver` takes the width
+  in cells of the finest level and the other values in units of level 0. The amount of each fluid is corrected to round-off
+  every 8 steps of level 0.
+  Case 1 of the rising-bubble benchmark with 64, 128 and 256 cells across the bubble needs 50, 30 and 16 % of the
+  cell updates of the uniform grid, and the height of the bubble at the end is the same to 0.1 %. On an NVIDIA A30 the
+  run with 256 cells takes about half the time of the uniform grid; those with 64 and 128 cells take longer.
+  Works with walls, moving walls, periodic sides, gravity, a uniform body force and `"bgk"`, `"trt"`, `"mrt"`; 3D and
+  everything else stops with an error that names it. Example: `examples/rising_bubble.py --adaptive`; guide:
+  [small cells around the interface](docs/user-guide/grid-refinement.md#two-fluids-small-cells-around-the-interface).
+- `ecs.newton`: `gmres_rel_tol` stops each linear solve at a relative residual, and
+  `krylov_reuse=n` preconditions it with the Krylov directions of the earlier Newton iterations
+  (flexible GMRES, `ecs.KrylovReuse`; no extra flow map). Both are off by default and follow DECS.
+- Fluctuation form with walls: `Simulation.set_boundary(face, "wall", total=False)` makes the wall
+  move with `background_velocity` on that face, so the fluctuation `velocity(total=False)` is zero
+  on it (a constant `velocity` comes on top), and `set_velocity(u, total=False)` also takes an array
+  on a uniform grid. Plane Couette flow can so be set up as in the spectral codes: the base flow
+  `background_velocity=(y, 0, 0)` and the fluctuation with zero walls
+  (`docs/ecs/couette_equilibria.py`).
+- `equilibrium="corrected"` (`Solver`, `Simulation`; C++ `Config::equilibrium`), off by default: on
+  D3Q19 the standard second-order equilibrium has a term `-rho u_g^2 / 6` in the fourth moment
+  `sum_i c_a^2 c_b^2 f_i` that the Maxwell distribution and D3Q27 do not have, and in a shear flow
+  it lets streaks drive rolls. The option removes it; mass, momentum and the momentum flux are
+  unchanged. Regular grid on one device, every collision model; other lattices, `refine`, MPI,
+  two-phase flow and the adjoint raise an error. Without the option every result is the same bit
+  for bit (docs/methods.md section 1.1).
+- Reference state for `lattiflow.ecs` on fluctuations about a base flow:
+  `Simulation.set_reference_state()` (and `Solver.set_reference(populations)`) takes the current
+  steady state as the reference, after which `populations()`, `set_populations()` and so the state of
+  `ecs.FlowMap` are the difference from it. The base flow is then exactly the state 0 (the reference
+  is advanced with the run), as in the fluctuation form of spectral channel codes. `lattiflow.ecs`
+  itself has no option for it; the results (velocity, pressure, output, checkpoints) stay those of the
+  total flow. Uniform grids only.
+- `ecs.FlowMap.reflect(x, axis, same_boundaries=False)` mirrors across an axis whose two walls have
+  different boundary ids (two walls moving in opposite directions, mirrored together with the flow
+  direction): it then asks only that the pattern of fluid cells is mirror symmetric.
+- Two-phase flow in your own units: `Simulation.add_phase_field(density=(light, heavy),
+  surface_tension, viscosity=, width=, mobility=)`, `Simulation.set_phase(phi)` or
+  `set_phase(distance=...)`, and `Simulation.phase()`. `set_phase` computes the start pressure: the
+  one that the two fluids at rest take at once under gravity and surface tension. From it the run
+  starts with hardly any sound waves, and the rising bubble at a density ratio of 1000 follows the
+  benchmark, which it did not before (docs/multiphase-guide.md, section 6.4).
+- `lattiflow.shape.CurveShape(outline, n_markers)`: a body with an outline of your own, a function
+  `outline(p, s)` of the design variables and of the position along the curve, for shape sensitivities
+  and shape optimization with the adjoint. `FourierShape`, where the radius is a function of the angle,
+  stays.
+- Porous bodies in your own units: `Simulation.add_geometry(shape, porosity=, permeability=,
+  forchheimer=)`, with the permeability in m^2.
+- Example `examples/rising_bubble.py`, the second two-phase example: a bubble rising in a heavier
+  fluid with surface tension, the two test cases of the benchmark of Hysing et al. (2009) (density
+  ratio 10, and `--case 2` with 1000). It prints the rise velocity, the height of the centre of mass
+  and the circularity next to the reference ranges; its page gives the numbers on four grids and
+  their limits.
+- `--snapshot PATH` saves a picture of the flow in `adjoint_bend.py`, `channel_physical.py`,
+  `cylinder_refined_ibm.py` and `porous_channel.py`; in `taylor_green_re1600.py` and `channel_re180.py` it
+  saves the velocity field (`.npz`), which `taylor_green_snapshot.py` and `channel_snapshot.py` draw. The
+  pages show the pictures.
+- Almost every example card of the documentation opens a page of its own: the problem as it is solved, the
+  reference, the result with the source of each number, the run time and the options. The cavity page compares the run time
+  with Oceananigans on the same hardware, the Rayleigh-Benard page adds a spectral solution
+  (`docs/examples/reference/`).
+- `ecs.continuation(..., arclength=True)`: pseudo-arclength continuation. The parameter is corrected
+  together with the state, so a branch goes around a fold (saddle-node) instead of ending there.
+  The default is unchanged (parameter fixed in the corrector). `ecs.newton` takes the matching
+  `arclength=` argument and returns the parameter in `NewtonResult.param`.
+- `lattiflow.ecs` takes the equations as they are set on the solver, also with a steady scalar
+  source: the perturbation equations about a background gradient (`background_gradient=` of
+  `Simulation.add_scalar`, `set_scalar_source` on `Solver` and `RefinedSolver`). `FlowMap` raised
+  an error for them. Rest is an equilibrium of these equations, and `ecs.stability` there gives the
+  growth rate of salt fingers 0.9 % below the exact value on 32 x 32 cells. A sponge that relaxes
+  a scalar and sources that depend on time are still refused.
+- `lattiflow.ecs.FlowMap(solver)` takes finite-volume scalars (`scheme="weno5"`, `"fv"` and the other schemes of
+  `lf.FiniteVolume`) on a uniform grid, also beside lattice scalars and with steady scalar sources. The
+  state holds two values per cell of such a scalar (now and one window ago), and `FlowMap` fixes the
+  window of the scalar when it is made (`fmap.fv_window`), so a flow map depends on its state and the
+  number of steps only. Newton, `stability`, shifts and reflections, `continuation` and the period
+  search work on it; refined grids, `tangent`, `vector_jacobian` and `optimal_perturbation` raise
+  `NotImplementedError`. New on `Solver` (C++ and Python): `scalar_scheme(i)`, `fv_state(i)`,
+  `set_fv_state(values, i)`, `fv_last_window`, `fv_window` (a fixed window; 0 keeps the solver's choice) and
+  `fv_adaptive_window()`. A flow that is too fast for the fixed window of a scheme with bounds (`"fv"`,
+  `"fv-minmod"`, `"fv-upwind1"`, every scheme with `bounds`) or with `turbulent_prandtl` is an error,
+  `ecs.WindowTooLong`, that names a window which fits.
+  `"weno5"` is the scheme to use here; the guide compares all of them.
+  Guide: [ECS guide §2.1, §2.2, §2.7](docs/ecs-guide.md#27-the-scheme-of-a-finite-volume-scalar),
+  [docs/algorithms/weno_scalar.md](docs/algorithms/weno_scalar.md).
+- `ecs.stability` warns if its state is not a fixed point of the flow map, for example a state of another
+  scheme that was not converged again.
+- Validation of developed turbulence against spectral references, with a page each
+  (`docs/turbulence/`). Taylor-Green vortex at Re = 1600 (`taylor_green_re1600.py`): the peak of
+  the energy loss differs from the pseudo-spectral solution with 512³ modes by -3.7 %, +2.3 % and
+  +0.4 % with 128³, 256³ and 384³ cells (BGK, D3Q19). Turbulent channel at Re_tau = 180
+  (`channel_re180.py`) against Moser, Kim & Mansour (1999): with 64 cells across the half height
+  the mean velocity is within 0.30 u_tau and 0.5 % low at the centre. The peak of the streamwise
+  intensity is 6 % too high and does not converge with the grid; the cause is open. The reference
+  files are not in the repository.
+- Bifurcation diagram of Rayleigh-Benard convection with `lattiflow.ecs`
+  (`docs/ecs/rbc_bifurcation.py`, ECS guide section 5.4): onset, branch switching and continuation
+  of the rolls. Ra_c is 1708.6 against 1707.9 of linear theory (Pr = 1, k = pi, 64 cells across
+  the layer) and 1707.9 against 1707.8 (Pr = 0.71, k = 3.117, 126 cells); the Nusselt number of
+  the rolls is within 0.05 % of Dedalus on the finest grids, at about second order.
+- Bifurcation diagram of the cylinder wake on a refined grid (`docs/ecs/cylinder_branches.py --refine 1
+  --outlet pressure_extrapolated`, ECS guide section 4.8): the steady wake from Re 40 to 100 and the
+  shedding orbits from Re 48 to 100 on two levels, compared at every point with the uniform grid and
+  with nekecs. From Re 60 on the two grids agree to 0.0002 U/D in the growth rate, 0.03 % in the
+  frequency and 0.08 % in the period. Below, the outlet changes the results: up to 2.3 % in the
+  frequency at Re 40 and 0.4 % in the period at Re 50 with `pressure_extrapolated`.
+- Unstable eigenvalues of the plane Couette solutions EQ1 to EQ11, counted and compared with table 1
+  of Gibson, Halcrow & Cvitanović (2009) on 32 and 48 cells across the gap, EQ8 and EQ11 also on 64:
+  the counts agree for EQ1 to EQ5, EQ7, EQ9 and EQ10, for EQ8 within one marginal pair and for EQ11
+  in the total; EQ6 goes from 18 to 27 along its branch, the paper has 19
+  (`docs/examples/ecs_couette.md`).
+- `docs/ecs/cylinder_branches.py` keeps the eigenvalue that continues the one of the point above (by
+  the overlap of the modes), and no longer a standing sound wave of the box, which decays more slowly
+  than the shedding mode below Re 44. A run on a refined grid has its own result files.
+
+### Changed
+
+- `RefinedSolver.add_geometry` takes `spring` before `porosity`, the order of `Solver` and `Simulation`; this matters
+  only for a script that gives them without names.
+- `ecs.newton`, `ecs.stability` and `ecs.jacobian_vector`: the finite-difference perturbation `eps`
+  defaults to `1e-7 max(|x|, 1)` instead of the fixed `1e-7`, as in DECS; a number given for `eps`
+  is used as before.
+- The Python package is split by solver: `python/lattiflow/solver.py` holds `Solver`, the meshes and
+  shapes, `python/lattiflow/refined.py` holds `RefinedSolver`; `__init__.py` only brings the names
+  together. Every name is used as before (`lattiflow.Solver`, `lf.RefinedSolver`, ...); no call
+  changes.
+- The window of flow steps that one step of a finite-volume scalar (`"weno5"`) covers on the uniform grid follows
+  from the fastest cell: the largest sum of `|rho u|` over the axes in one cell, instead of the sum of the largest
+  components wherever they occur. The limit 0.5 stays. Where the components are largest in different places
+  the scalar needs fewer steps: in Langmuir turbulence 0.10 to 0.11 instead of 0.14 to 0.16 per flow step. Results
+  change within the error of the time step of the scalar. A fixed `fv_window`, refined grids and
+  `lattiflow.ecs` are as before; `Solver.fv_adaptive_window(margin=True)` gives the earlier rule, for a window that
+  is to be fixed.
+- `examples/porous_channel.py`, `rayleigh_taylor.py` and `adjoint_bend.py` build their case with
+  `lattiflow.Simulation`; the adjoint is reached through `sim.solver`. The printed results are the
+  same as before, except for `rayleigh_taylor.py`: with the new start pressure and the two corrections of
+  two fluids under Fixed its bubble and spike heights are up to 0.013 of the width smaller.
+- `examples/adjoint_shape.py` builds its case with `lattiflow.Simulation` and optimizes the body at a
+  Reynolds number of 40 (`--reynolds`, 5 before) with an outline that suits slender bodies (`CurveShape`).
+  The final body is smooth, about five times as long as thick and pointed at both ends: C_D falls from
+  4.71 to 2.72 with the default command, and from 4.55 to 2.55 with 96 cells across the channel.
+  `--modes` is now the number of design variables.
+- `examples/oscillating_cylinder.py`, `statistics.py`, `convection3d.py` and the scripts for exact
+  coherent structures (`ecs_onset.py`, `ecs_rbc_mode.py`, `ecs_rbc_validation.py`, `ecs_cylinder.py`,
+  `ecs_cylinder_orbit.py`) build their case with `lattiflow.Simulation` too, and give the same
+  results as before. `statistics.py` prints them in units of the box side and the starting velocity,
+  no longer in lattice units, and `--gif PATH` saves an animation of the vorticity.
+- `examples/cylinder_refined.py` and `cylinder_refined_ibm.py`, the last two scripts in lattice units,
+  build their case with `lattiflow.Simulation`. The first gives the same results as before; the lift
+  amplitude of the second is 1 % larger, because the channel walls now have the corner cells that they
+  share with the inlet and the outlet.
+- Faster time steps on a CPU: the rules for boundaries, bodies and the wind stress run only in the
+  cells beside a boundary cell, and TRT leaves out the correction that only MRT needs. On a regular
+  grid, runs with walls, a body, a force or an eddy viscosity are 1.2 to 3.7 times as fast as with
+  0.3.2 (16 threads, median 1.8); on a refined grid, runs with a body are 1.1 to 1.8 times as fast.
+  The results agree with those of 0.3.2 to round-off, no longer bit for bit.
+- TRT, BGK with an eddy viscosity (`smagorinsky`) and, on a GPU, MRT collide the two populations of
+  opposite directions together, with far fewer operations per cell. The results agree with those of
+  0.3.2 to round-off, no longer bit for bit. On 8 cores of an AMD EPYC 7H12, TRT is 1.05 to 1.3 times
+  as fast as before in 3D and 1.3 to 1.6 times in 2D; MRT is 2 to 10 % slower there.
+- Refined grids with D2Q9 and D3Q19 are faster on a CPU: the 16 cells of a row of a block are
+  computed together, with the vector instructions of the processor, and so are the values at the
+  edges between the levels and the mass flux for finite-volume scalars. On 8 cores the wake of a
+  cylinder takes 3.6 s with two levels and 8.8 s with three, instead of 9.6 s and 24.1 s
+  ([table](docs/user-guide/grid-refinement.md#with-simulation-in-your-own-units)). In 3D, where the
+  memory sets the speed, steps are about 2 times as fast on one core and 1.2 times on 16. Averages
+  (`start_averaging`) cost much less time per step, on regular grids too. D3Q27, and runs with
+  `collision="hrr"` or an eddy diffusivity, still compute the flow step cell by cell. The results
+  agree with those of before to round-off. The files of the refined solver take 1.5 times as long to
+  compile.
+- Finite-volume scalars (`"fv"`, `"weno5"`) on a uniform grid are faster on a GPU and need two values per
+  cell less memory in 2D, three in 3D: a short form of their step runs in the cells away from
+  boundaries, and the kernel of the flow step adds up the mass that crosses the cell faces. The
+  results agree with those of before to round-off. The example of
+  [Langmuir turbulence](docs/examples/langmuir_turbulence.md#run-time) takes 37 s on an NVIDIA A30 in
+  double precision and 25 s in single, instead of 78 and 46 s. On a refined grid the short form runs in the
+  blocks without boundary cells: a step in 2D on two levels with one `"weno5"` scalar takes 0.75 instead of
+  1.0 ms ([table](docs/algorithms/weno_scalar.md#what-to-check-when-it-goes-wrong)).
+- Faster time steps on a GPU; BGK without an eddy viscosity and HRR give the same results bit for bit.
+  On an NVIDIA A30 in double precision and 3D, runs with walls are 1.2 (BGK, HRR) to 2 (TRT, MRT) times
+  as fast as with 0.3.2, runs with an eddy viscosity 1.8 (BGK) to 2 (TRT, MRT) times; in 2D, grids up to
+  256 x 256 cells gain up to 29 % ([numbers](docs/gpu/results/boundaries_a30.csv)). A periodic box
+  without an eddy viscosity is as fast as before.
+- A shorter GPU build from source: the time steps of the uniform 3D solvers are compiled in three files per
+  collision model (the flow, the scalars, two fluids), the slowest files first. With 32 compilers on 32 cores
+  of an AMD EPYC 7H12 the library takes 13 minutes instead of 23
+  ([installation](docs/getting-started/installation.md)). A build for a CPU has the same files as before.
+- The name is written LattiFlow in every text. The package, the import and the C++ namespace stay
+  `lattiflow`.
+- One look for every page of the documentation, in light and dark (`docs/_static/theme.css`), and a
+  shorter menu bar. The readme is new: one line of Python per term of the equations, and a first
+  script that can be copied.
+- A new home page. A window shows six kinds of flow in fourteen steps, each with its equation, its
+  script and a clip of the run; two clips with a slider show when a wake starts to swing and how the
+  drag of a body falls. The page is made from plain files in [docs/home](docs/home/README.md).
+- Pictures on pages of the user guide and of the methods that had little but text: the parts of a
+  script and the page of the user guide for each (user guide, quick start), the interface between
+  two fluids as the phase field holds it (two-phase flow), the two buffers of a time step and the
+  order of their bytes (GPUs and CPUs), which way to install fits your computer (getting started,
+  installation), what six common mistakes look like (pitfalls), the nine numbers of a cell, their
+  two sums, the equilibrium and the collision (methods, LBM fundamentals, equilibrium, moments), one
+  time step and the first simulation for beginners (the method in 30 minutes, which now has six
+  pictures), how a shape becomes solid cells and cut links (geometry, methods), the number in each
+  cell and the table that it points to (boundary table), how the forces on a cell add up and where
+  they enter the time step (forces, LBM fundamentals), the populations of a scalar and its two links
+  to the flow (scalars), the layers of the code from a script down to Kokkos (reading the code), an
+  immersed body on a refined grid with its markers and the margin it needs (immersed bodies on
+  refined grids), the force on a wall as the momentum that crosses its links (bodies, methods), what
+  a marker of an immersed body does in a time step (methods, immersed bodies on refined grids), what
+  `Simulation` chooses from your inputs (physical units), what is due at which time step of a run
+  (running a simulation), the blocks of a refined grid drawn from `sim.blocks` and what adaptive
+  refinement does during a run (grid refinement), the three ways to put a body on the grid (bodies),
+  the limits of `lf.check()` as bars (preflight checks), what a no-slip, a free-slip and a
+  partial-slip wall send back into the fluid (boundary catalogue), how a finite-volume scalar is
+  moved (scalar guide, finite-volume scalars), what crosses the edge between two levels (level
+  coupling), which collision model fits which flow (collision operators), where a sponge layer acts
+  and how its rate rises towards the face (source terms and sponge layers), what each of the four
+  open outlets holds at the edge of the domain and what it suits (open outlets, boundary catalogue,
+  convective outflow), the files a run can write and what opens each (running a simulation, ParaView
+  output, checkpoint and restart), how a shape becomes a mask of cells (shapes on the grid), what
+  each way of getting data out of a GPU run costs (GPU guide), what a run can tell you, the call for
+  each and when to ask (post-processing, reductions, statistics), the cells a derivative uses in the
+  fluid and next to a wall (post-processing guide, derivatives), and the velocity sets, one time
+  step at one cell and the order of the levels in time (numerical methods, LBM fundamentals).
+  `docs/pictures/draw.py` draws them. The pictures of the collision models and of the open outlets
+  are also in the numerical methods, and the map of an optimization is also on the page of the
+  discrete adjoint.
+
+### Fixed
+
+- Inputs that were dropped or misread without a message now give an error: a spring with a mass of 0 or less (the
+  body stood still), a stiffness or damping that is negative or not a number, `dof="z"` in 2D; a third component
+  of a force, gravity or velocity in 2D; a number or an array without components in `Simulation.set_velocity` (it
+  went to all components); a negative `forchheimer` (it meant Ergun's value).
+- Regular grid: a scalar set after `set_brinkman` and the initial flow started with a mass flux without the Brinkman
+  term; its first steps were off by about 1e-4 of the scalar for alpha up to 0.05. The refined solver was right.
+- `load_checkpoint` warns when the viscosity in lattice units is not that of the run that wrote the file, as with
+  another time step of `Simulation`, where velocities in m/s changed silently. Files of earlier versions load as
+  before, without this check.
+- Adaptive refinement: a checkpoint of step 0 was lost when an input was set after `load_checkpoint`;
+  `set_populations` before the first step is refused at the call (the run failed later).
+- Refined grid with fixed blocks: a porous shape that moves can be added during a run, as on a regular grid.
+- `Runner` says at the start of a run, not when the first one is due, that a setup cannot write checkpoints.
+- Warnings for a body faster than 0.3 cells per step, and for `Simulation.set_velocity` after a run in which a body
+  has moved (it stays where it is). A shape that `add_geometry` refuses no longer blocks `set_boundary`.
+- Two fluids: an interface passed too little pressure and momentum from one fluid to the other. With an interface
+  4 cells wide the heavy fluid kept 92 % of a uniform pressure at a density ratio of 10, 60 % at 100 and 30 % at 1000,
+  and layers that a force drives across their interfaces were accelerated 3, 18 and 32 % too slowly. Every
+  force is now divided by the mean density of the cell and its neighbours; both cases are exact
+  ([methods, section 18](docs/methods.md#18-two-phase-flow-conservative-phase-field)). **Results of two-phase runs change**,
+  by this and the next item: the rising-bubble benchmark by up to 2 %, layered flows at large density ratios much
+  more (at a ratio of 1000 the heavy layer of a channel flow ran at 0.73 of its speed, now at 0.998).
+- Two fluids: an interface had less surface tension than the value given, 0.93 of it with the default width of 4 cells
+  and 0.98 with 8, on every grid. It now has the value given: the pressure jump of a drop at rest is right to 1.4 % at a radius of
+  12 cells and to 0.3 % at 32, at density ratios up to 1000
+  ([multiphase guide, section 6.2](docs/multiphase-guide.md#62-a-drop-at-rest-the-laplace-law-and-spurious-currents)).
+- VTK files of a run with two fluids hold the pressure that `pressure()` gives. Before, they held the pressure of the
+  one-fluid model, computed from the density of the mixture, also on a uniform grid.
+- A finite-volume scalar with a diffusivity below about 5e-11 in lattice units was advanced in windows of one flow
+  step only, and a fixed `fv_window` was refused: a number had become too large for an integer. Runs were slow, not wrong.
+- Notebooks, run again with 0.3.2: the flows past a body (N03, N06, N07) take the outlet
+  `"pressure_extrapolated"`, as the documentation recommends since 0.3.1, and the solution of N02 on the
+  time step sets `trt_lambda=0.05`, so that the collision is the same for all time steps under the limit
+  on Λ that came with 0.3.1. The text and the run times are those of the new output.
+- `lattiflow.ecs.FlowMap` raises a `ValueError` if a state `x` has another length than the states of its solver. Before,
+  a longer `x`, for example from a run with one more scalar, was cut without a word.
+- `lattiflow.ecs` refuses a solver with two fluids (`add_phase_field`). Before, it took the flow without the
+  phase as the state, and Newton worked on something that is not the state of the run.
+- `Simulation.set_boundary` called after a porous zone was set on `sim.solver` removed the zone
+  without a message; it is now an error that says to set the boundaries first.
+- `Simulation` with `lattice_velocity=0.1` warned that "lattice velocity 0.1 is above 0.1" for some cell
+  sizes, because of rounding. The limit itself now passes.
+- `Simulation` with an inlet or an outlet beside a free-slip face: a uniform stream did not stay
+  uniform. The free-slip face had the corner cells (3D: the cells of the edge), and there it acted on
+  the stream as a wall at rest. In an empty channel of 64 × 32 cells the velocity at the corners of the
+  outlet was wrong by 30 to 50 % of the inflow and in the middle of the channel by 1.0 to 1.4 %. The
+  inlet or outlet now has these cells, on regular and refined grids, and the stream is exact to
+  round-off. **Results change** for such cases: `examples/double_diffusive_wake.py`, whose sides are 20
+  diameters from the cylinder, gives the drag coefficient 1.117 instead of 1.129 and the Strouhal
+  number 0.1502 instead of 0.1513; its run over 250 D / U with 64 cells across the cylinder gives 1.063
+  instead of 1.099 and 0.1456 instead of 0.1480. Cases without a free-slip face beside an inlet or
+  outlet, and free-slip faces with a wind stress, give the same results as before. With `Solver` and
+  `RefinedSolver` you paint the corners yourself:
+  [boundary guide, section 9](docs/boundaries/boundary-guide.md#9-limits).
+- `Simulation.set_boundary` on a refined grid after the first step: a change between a wall and a
+  free-slip face beside an inlet or outlet is an error that says to set the faces before the first
+  step, because the boundary cells of a refined grid are marked only once.
+- Site: a long file or API name in a heading goes on the next line; it ran over the edge of the text on
+  narrow windows and phones.
+
 ## 0.3.2 (2026-12-24)
 
 ### Added
@@ -38,14 +474,18 @@ All notable changes to LattiFlow are listed here. The format follows
 
 - `weno5` scalars on a regular grid with walls are much faster on a GPU: the rules for walls run only
   for the cells beside a boundary, and the sum of the mass through the other cell faces has a
-  shorter form. A run of Langmuir turbulence on 128 x 128 x 64 cells takes 109 s on an NVIDIA
-  A30, from 935 s, and the results are the same bit for bit (known issue 29).
+  shorter form. On an NVIDIA A30, salt fingers between walls on 128 x 32 x 66 cells take 0.39 ms per
+  step, from 6.45 ms in 0.3.1, with the same results bit for bit (known issue 29); in 2D, on
+  512 x 130 cells, 0.063 ms from 0.097 ms.
 - The flow step does less arithmetic on GPUs (products with the zeros of the lattice velocities,
   and the MRT correction in TRT runs, are left out). On an NVIDIA RTX 2000 Ada in double precision,
   D3Q19 goes from 134 to 168 million cell updates per second with TRT and from 99 to 122 with MRT.
+  On an NVIDIA A30 the speed is the same without walls, 3 % higher with walls and about 10 % higher with
+  an eddy viscosity, rotation and a force field.
   The results agree to round-off, on the CPU too.
 - Speed of D3Q19 on the CPU against 0.3.1 (16³ cells, one thread): periodic runs in double precision take 2 to
-  12 % less time per step. Runs with walls can take up to 6 % more (known issue 34).
+  12 % less time per step. Runs with walls can take up to 6 % more, runs with free-slip faces 6 to 13 %
+  (known issue 34).
 - MPI is paused: the code stays, but LattiFlow is now built and tested with OpenMP and CUDA only. The last
   version tested with MPI is 0.3.1. Contributors who need runs on many nodes are welcome to continue it
   ([MPI guide](docs/mpi-guide.md)).
@@ -81,7 +521,7 @@ All notable changes to LattiFlow are listed here. The format follows
   value, outlets and sponge layers. It is advected by the mass flux of the lattice links, so
   a constant stays constant to round-off in any flow, also beside a body and across the
   level edges; the total that it keeps is the sum of rho C, which `total_scalar` returns. `run()` raises for what it does not support. Guide:
-  [scalar-porous-guide §2.8](docs/scalar-porous-guide.md#28-sharp-scalars-the-weno5-scheme),
+  [scalar-porous-guide §2.8](docs/scalar-porous-guide.md#28-sharp-scalars-the-finite-volume-schemes),
   algorithm: [docs/algorithms/weno_scalar.md](docs/algorithms/weno_scalar.md).
 - CMake option `LATTIFLOW_REFINED_3D` (default ON). With `-DLATTIFLOW_REFINED_3D=OFF` the refined
   solver for D3Q19 and D3Q27 is not compiled, which makes the GPU build much shorter; creating a

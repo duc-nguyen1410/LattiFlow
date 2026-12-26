@@ -1,0 +1,11 @@
+code,version,device,threads,N,t_end,steps,seconds,deviation,last_change
+lattiflow,0.3.1,gpu,8,64,23.0,29440,0.34,0.0054,9.2e-07
+lattiflow,0.3.1,gpu,8,128,23.0,58880,0.74,0.0052,9.1e-07
+lattiflow,0.3.1,gpu,8,256,23.0,117760,2.25,0.0050,9.0e-07
+lattiflow,0.3.1,cpu,8,64,23.0,29440,3.87,0.0054,9.2e-07
+lattiflow,0.3.1,cpu,8,128,23.0,58880,25.88,0.0052,9.1e-07
+oceananigans,0.117.2,gpu,1,64,23.0,7544,4.49,0.0038,7.5e-07
+oceananigans,0.117.2,gpu,1,128,23.0,30153,18.62,0.0049,7.5e-07
+oceananigans,0.117.2,gpu,1,256,23.0,120589,92.27,0.0050,7.5e-07
+oceananigans,0.117.2,cpu,8,64,23.0,7544,8.88,0.0038,7.5e-07
+oceananigans,0.117.2,cpu,8,128,23.0,30153,54.51,0.0049,7.5e-07

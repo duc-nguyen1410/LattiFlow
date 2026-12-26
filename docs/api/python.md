@@ -2,7 +2,8 @@
 
 The package `lattiflow` holds `Simulation` (inputs in SI or dimensionless
 units, module `units`), the solvers in lattice units (`Solver`,
-`RefinedSolver`), the setup check `check` (module `preflight`), bodies and VTK
+`RefinedSolver`), the finite-volume schemes of a scalar (`FiniteVolume`, `MUSCL`, `WENO`,
+`UpwindBiased`, `Centered`), the setup check `check` (module `preflight`), bodies and VTK
 output; its modules add exact coherent structures (`ecs`), adjoint
 objectives (`adjoint`), topology optimization (`optimize`, `heat`), shape
 sensitivities (`shape`), statistics (`post`), shapes on the grid (`geometry`),

@@ -8,7 +8,7 @@
 // with k = 2 pi / L, an exact solution of the Navier-Stokes equations. The input is the
 // Reynolds number Re = U L / nu. The run ends at t = --time, in L / U.
 //
-// Lattiflow cuts the grid into slabs along x, one per process, and exchanges the cells at the
+// LattiFlow cuts the grid into slabs along x, one per process, and exchanges the cells at the
 // cuts after every time step. The program is written as for one process: every process makes
 // the same calls with the arrays of the whole grid. Only three things are new: MPI_Init and
 // MPI_Finalize, cfg.mpi_comm, and printing from process 0 only.

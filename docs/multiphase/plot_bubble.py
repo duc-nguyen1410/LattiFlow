@@ -1,42 +1,37 @@
-"""Figure of the rising-bubble runs of rising_bubble.py (guide §6.4).
+"""Figure 4 of the multiphase guide (§6.4): the two cases of the rising-bubble benchmark.
 
-    python rising_bubble.py 1 128 4000        # case 1, D = 64 cells   -> bubble_case1_N128_T4000_bgk_full_r10.csv
-    python rising_bubble.py 1 200 8000        # case 1, D = 100 cells  -> bubble_case1_N200_T8000_bgk_full_r10.csv
-    python rising_bubble.py 2 200 16000 auto bgk reduced 1 5   # case 2 (ratio 1000), D = 100, W = 5
     python plot_bubble.py                     # -> rising_bubble.png, prints the benchmark quantities
 
-Reference values of Hysing et al. (2009), as quoted in rising_bubble.py:
-case 1 Vc,max = 0.2417 at t = 0.921, yc(3) = 1.0813; case 2 Vc,max1 =
-0.250-0.252 at t = 0.73, yc(3) = 1.125-1.138.
+It reads bubble_case<1|2>_D<cells>.csv of this folder, the build/rising_bubble.csv of these runs
+(about 10 s and 10 min each on a laptop GPU):
+
+    python ../../examples/rising_bubble.py --case 1 --cells 64  --device gpu    # and --case 2
+    python ../../examples/rising_bubble.py --case 1 --cells 256 --device gpu    # and --case 2
+
+Reference values: Hysing et al. (2009), finest grids of the three codes in the authors' report
+(MOX-Report No. 23/2008, Tables XII and XVI).
 """
 import numpy as np
 import matplotlib.pyplot as plt
 
-OI = ["#000000", "#E69F00", "#56B4E9", "#009E73", "#F0E442", "#0072B2", "#D55E00", "#CC79A7"]
-runs = [("bubble_case1_N128_T4000_bgk_full_r10.csv", "case 1, D = 64", OI[5], "-"),
-        ("bubble_case1_N200_T8000_bgk_full_r10.csv", "case 1, D = 100", OI[3], "-"),
-        ("bubble_case2_N200_T16000_bgk_reduced_r1000.csv", "case 2 (ratio 1000), D = 100, W = 5", OI[6], "--")]
 fig, ax = plt.subplots(1, 2, figsize=(9, 3.6))
-for name, label, col, ls in runs:
-    try:
-        d = np.loadtxt(name, delimiter=",", skiprows=1)
-    except OSError:
-        print("missing", name)
-        continue
-    t, yc, vc = d.T
-    i = np.argmax(vc * (t < 1.3))
-    print(f"{label:30s} Vc,max = {vc[i]:.4f} at t = {t[i]:.2f};  yc(3) = {yc[-1]:.4f}")
-    ax[0].plot(t, yc, ls, color=col, label=label)
-    ax[1].plot(t, vc, ls, color=col, label=label)
-ax[0].plot([3], [1.0813], "ko", mfc="none", label="Hysing case 1")
-ax[0].errorbar([3], [1.1315], yerr=[[0.0065], [0.0065]], fmt="ks", mfc="none", capsize=3, label="Hysing case 2")
-ax[1].plot([0.921], [0.2417], "ko", mfc="none", label="Hysing case 1")
-ax[1].errorbar([0.73], [0.251], yerr=[[0.001], [0.001]], fmt="ks", mfc="none", capsize=3, label="Hysing case 2")
-ax[0].set_xlabel("t")
-ax[0].set_ylabel(r"centroid height $y_c$")
-ax[0].set_title("(a) centroid", fontsize=10)
-ax[1].set_xlabel("t")
-ax[1].set_ylabel(r"rise velocity $V_c$")
+for case, colour, marker in ((1, "#0072B2", "o"), (2, "#D55E00", "s")):
+    for cells, line in ((64, "--"), (256, "-")):
+        t, y_c, v_c = np.loadtxt(f"bubble_case{case}_D{cells}.csv", delimiter=",", skiprows=1).T[:3]
+        i = np.argmax(v_c * (t < 1.3))
+        print(f"case {case}, D = {cells:3d}: V_c,max = {v_c[i]:.4f} at t = {t[i]:.3f}, y_c(3) = {y_c[-1]:.4f}")
+        ax[0].plot(t, y_c, line, color=colour, label=f"case {case}, D = {cells} cells")
+        ax[1].plot(t, v_c, line, color=colour)
+    height = {1: (1.0808, 0.0009), 2: (1.1315, 0.0066)}[case]          # middle and half width of the range
+    peaks = {1: [(0.9263, 0.2419, 0.005, 0.0002)],                     # time, velocity, half widths
+             2: [(0.7307, 0.2513, 0.0026, 0.0011), (2.0275, 0.24165, 0.0431, 0.0024)]}[case]
+    style = dict(fmt="k" + marker, mfc="none", ms=6, capsize=3)
+    ax[0].errorbar([3], height[0], yerr=height[1], label=f"Hysing et al., case {case}", **style)
+    for time, speed, dt, dv in peaks:
+        ax[1].errorbar(time, speed, xerr=dt, yerr=dv, **style)
+ax[0].set(xlabel="t", ylabel="height of the centre of mass $y_c$")
+ax[0].set_title("(a) height", fontsize=10)
+ax[1].set(xlabel="t", ylabel="rise velocity $V_c$")
 ax[1].set_title("(b) rise velocity", fontsize=10)
 ax[0].legend(fontsize=7, frameon=False)
 fig.tight_layout()

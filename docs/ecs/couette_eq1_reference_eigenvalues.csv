@@ -1,0 +1,19 @@
+# Linear stability eigenvalues of the lower-branch equilibrium (u_LB, EQ1) of plane Couette flow,
+# Re = 400, cell [2 pi / 1.14, 2, 4 pi / 5], per unit of time h / U (half gap, half wall speed difference).
+# Source: Gibson, Halcrow & Cvitanovic, J. Fluid Mech. (2008), doi:10.1017/S002211200800267X, Table 1 (right),
+# read from the HTML rendering of arXiv:0705.3957 on 2026-12-23; not yet compared with the journal PDF.
+# s1, s2, s3: S symmetric, A antisymmetric, - the two zero eigenvalues of the translations.
+n,real,imag,s1,s2,s3
+1,0.0501205,0,S,S,S
+2,1.878e-06,0,-,-,-
+3,-1.625e-06,0,-,-,-
+4,-0.0020054,0,A,S,A
+5,-0.0065977,0,A,A,S
+6,-0.0069308,0,S,A,A
+7,-0.0097953,0,S,A,A
+8,-0.0135925,0,A,S,A
+9,-0.0239353,0,S,S,S
+10,-0.0335130,0,S,S,S
+11,-0.0370295,0,S,A,A
+12,-0.0454857,0.0190660,A,A,S
+13,-0.0454857,-0.0190660,A,A,S

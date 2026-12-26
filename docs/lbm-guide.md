@@ -217,6 +217,15 @@ Krüger et al. (2017).
 
 ## 2. Velocity sets: D2Q9, D3Q19, D3Q27
 
+```{image} pictures/velocity_sets.png
+:alt: The five velocity sets drawn as arrows from a cell to its neighbours, with their weights
+:width: 100%
+:target: _images/velocity_sets.png
+```
+
+*The sets of LattiFlow. An arrow is one velocity: in one time step its population moves to that neighbour.
+Click the picture to enlarge it.*
+
 ### 2.1 What a velocity set must satisfy
 
 A set "D*d*Q*q*" has $q$ velocities in $d$ dimensions. For the Navier–Stokes
@@ -358,6 +367,15 @@ must not depend on the orientation of the grid; otherwise D3Q19.
 
 ## 3. The equilibrium and the moments
 
+```{image} pictures/cell_moments.png
+:alt: Four steps at one cell: nine numbers, one for each direction; their two sums, density and velocity; the equilibrium for this density and velocity; and the collision, which moves every number towards its equilibrium
+:width: 100%
+:target: _images/cell_moments.png
+```
+
+*An example in 2D (D2Q9) without a force: ρ = 1, u = (0.1, 0). The area of a disc is its number.
+In 3D a cell has 19 or 27 numbers. Click the picture to enlarge it.*
+
 ### 3.1 The equilibrium as a truncated Hermite series
 
 The Maxwellian can be written as the Gaussian weight times a series of
@@ -476,6 +494,15 @@ $\rho|\mathbf u|^3$, as the Hermite truncation predicts.
 ---
 
 ## 4. One time step as the code does it
+
+```{image} pictures/time_step.png
+:alt: One cell gathers its populations from its neighbours, computes density and velocity, collides, and writes the result to the second buffer
+:width: 100%
+:target: _images/time_step.png
+```
+
+*What this section explains, at one cell. In the sketch on the left the lower row are boundary cells.
+Click the picture to enlarge it.*
 
 ### 4.1 Collide and stream
 
@@ -886,6 +913,15 @@ result is second order in time and free of the spurious terms.
 - `Forcing::at()` in `forcing.hpp` assembles $\mathbf F$ at each cell: the
   uniform `body_force`, the Boussinesq buoyancy of the scalars, the force per cell and the
   IBM force. The sponge force depends on $\mathbf u$ and is added separately.
+
+```{image} pictures/force_path.png
+:alt: Four boxes, a uniform body force, the buoyancy of each scalar, a force for each cell and immersed bodies, add up to the body force of a cell. A plain cell uses it as it is, a sponge layer and a porous zone add a drag that depends on the velocity. Half of the force goes into the velocity, the other half into the collision
+:width: 100%
+:target: _images/force_path.png
+```
+
+*The same as a picture: what adds up to the force of a cell, and where it enters the step. Click the picture
+to enlarge it.*
 
 The momentum balance of one collision, from (7.2) and (3.3):
 

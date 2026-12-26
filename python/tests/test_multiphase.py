@@ -23,9 +23,36 @@ def test_laplace_and_mass(ratio):
     assert abs(phi.sum() / phi0.sum() - 1) < 1e-10
     r = np.hypot(*(np.indices((n, n)) + 0.5 - n / 2))
     dp = p[r < R - 8].mean() - p[r > R + 8].mean()
-    assert abs(dp * R / sigma - 1) < 0.1
+    assert abs(dp * R / sigma - 1) < 0.02  # -7 and -6 % with beta = 12 sigma / W as it is
     u = np.hypot(*s.velocity())
     assert u.max() < 1e-4  # spurious currents
+
+
+def layers(ratio, pressure=0.0):
+    """A heavy layer (64 cells) in a light fluid, periodic, the interfaces across x."""
+    s = lattiflow.Solver((128, 4), device="cpu", precision="double")
+    s.add_phase_field(1.0, float(ratio), 0.1, 0.1, 1e-3, 4.0, 0.02)
+    x = np.abs(np.indices(s.shape)[0] + 0.5 - 64)
+    s.set_phase(0.5 - 0.5 * np.tanh(2 * (x - 32) / 4.0), pressure=np.full(s.shape, pressure))
+    return s, x < 24, x > 40
+
+
+@pytest.mark.parametrize("ratio", [10, 1000])
+def test_layers_move_together_under_a_force(ratio):
+    # a uniform force across the layers: the light one pushes the heavy one, du/dt = force / mass
+    s, *_ = layers(ratio)
+    rho = s.density()
+    s.body_force = (1e-7 * rho.mean(), 0)
+    s.run(6000)
+    assert (rho * s.velocity()[0]).sum() / rho.sum() == pytest.approx(6e-4, rel=1e-3)
+
+
+@pytest.mark.parametrize("ratio", [10, 1000])
+def test_a_uniform_pressure_is_the_same_in_both_fluids(ratio):
+    s, heavy, light = layers(ratio, pressure=1e-3)
+    s.run(4000)
+    p = s.pressure()                 # the interface cells settle slowly: 0.3 and 1.0 % are left
+    assert p[heavy].mean() == pytest.approx(p[light].mean(), rel=0.02)
 
 
 def test_layered_poiseuille():

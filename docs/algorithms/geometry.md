@@ -6,6 +6,15 @@
 into grid information: which cells are inside the body, and where the surface
 cuts the links of the fluid cells next to it.
 
+```{image} ../pictures/shape_links.png
+:alt: Left: a ray along a row of cells crosses the outline of a body four times; right: one fluid cell enlarged, with the fraction of each link that lies in the fluid
+:width: 100%
+:target: ../_images/shape_links.png
+```
+
+*The two steps in 2D: `fill_rows()` finds the cells inside, `make_links()` the links
+that the surface cuts. Click the picture to enlarge it.*
+
 ## Pipeline
 
 ```mermaid

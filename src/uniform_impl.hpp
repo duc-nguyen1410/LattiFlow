@@ -18,8 +18,8 @@ std::unique_ptr<Solver> make_uniform(const Config& cfg, Device device) {
                                                                                          Device::GPU);
 #else
     throw std::runtime_error(
-        "lattiflow: device=GPU was requested, but this build of Lattiflow has no GPU support "
-        "(its Kokkos has no CUDA, HIP or SYCL backend). Use device=CPU or Auto, or build Lattiflow "
+        "lattiflow: device=GPU was requested, but this build of LattiFlow has no GPU support "
+        "(its Kokkos has no CUDA, HIP or SYCL backend). Use device=CPU or Auto, or build LattiFlow "
         "with a GPU backend: see \"Installation\" in the readme.");
 #endif
   }

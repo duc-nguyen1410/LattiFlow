@@ -835,8 +835,8 @@ void stress_needs_free_slip() {
   check(wall, "a stress on a no-slip wall is refused: %.0f", wall);
   auto refined = lattiflow::make_refined_solver(
       slab_config(Lattice::D2Q9, Precision::Double, Device::CPU, 16, 16, 0.8));
-  const bool face = refuses_stress(*refined, BoundaryType::FreeSlip);
-  check(face, "a stress on a refined grid is refused: %.0f", face);
+  const bool face = !refuses_stress(*refined, BoundaryType::FreeSlip);  // test_refined_ocean.py
+  check(face, "a refined grid takes a stress on a free-slip face: %.0f", face);
 }
 
 }  // namespace

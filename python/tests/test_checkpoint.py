@@ -313,7 +313,7 @@ def test_file_that_does_not_fit(tmp_path):
         make().load_checkpoint(tmp_path / "version.chk")
     (tmp_path / "text.chk").write_text("not a checkpoint " * 8)
     other = make()
-    with pytest.raises(RuntimeError, match="not a Lattiflow checkpoint"):
+    with pytest.raises(RuntimeError, match="not a LattiFlow checkpoint"):
         other.load_checkpoint(tmp_path / "text.chk")
     assert other.time_step == 0                 # a refused file changes nothing
     other.load_checkpoint(path)                 # and the right one still loads

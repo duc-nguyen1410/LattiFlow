@@ -39,6 +39,9 @@ TAU_S_WARN, TAU_S_NOTE = 0.51, 0.55
 #: of 32 cells slower by 1 %), a warning above ``TAU_S_LARGE`` (by 5 %); measured,
 #: docs/user-guide/preflight.md
 TAU_S_NOTE_LARGE, TAU_S_LARGE = 1.2, 1.75
+#: false stress of the force term "guo" over the friction, ``3 nu U k``: a note above ``FORCE_NOTE``
+#: where tau is above ``TAU_NOTE_LARGE`` (measured, docs/user-guide/preflight.md)
+FORCE_NOTE = 1e-3
 #: fluid cells across a non-periodic axis: a note below ``MIN_CELLS``
 MIN_CELLS = 8
 # A "pressure" outlet failed at tau = 0.524 and below (docs/known-issues.md, issue 23), not at 0.55.
@@ -49,7 +52,7 @@ class Finding(NamedTuple):
     """One result of :func:`check`."""
 
     level: str      #: "warning" or "note"
-    check: str      #: "tau", "mach", "scalar", "memory", "updates" or "grid"
+    check: str      #: "tau", "mach", "scalar", "memory", "updates", "grid" or "force"
     value: float    #: the number that was checked (tau, Mach number, lattice diffusivity,
                     #: bytes, updates, cells)
     message: str    #: what was found
@@ -68,6 +71,30 @@ class Report(list):
             if f.fix:
                 lines.append(f"          fix: {f.fix}")
         return "\n".join(lines)
+
+
+def _false_stress(u, nu, fluid) -> float:
+    """``3 nu U k`` over the cells with fluid on all sides, U the largest speed and k the wavenumber
+    of the flow, ``k^2 = rms(lap u) / rms(u)``: the false stress of the force term "guo" over the
+    friction in a steady flow. 0 where the velocity does not change along the flow (a channel)."""
+    axes, ok = range(u.shape[0]), fluid
+    for a in axes:
+        ok = ok & _np.roll(fluid, -1, a) & _np.roll(fluid, 1, a)
+    speed2 = (u**2).sum(axis=0)[ok]
+    if not speed2.any():  # at rest, or no such cell
+        return 0.0
+    along2 = lap2 = 0.0  # sums of |u . grad u|^2 and |lap u|^2
+    for v in u:  # one component at a time, for the memory
+        along, lap = 0.0, -2.0 * u.shape[0] * v
+        for a in axes:
+            up, down = _np.roll(v, -1, a), _np.roll(v, 1, a)
+            along = along + 0.5 * u[a] * (up - down)
+            lap += up + down
+        along2 += (along[ok] ** 2).sum()
+        lap2 += (lap[ok] ** 2).sum()
+    k2 = _np.sqrt(lap2 / speed2.sum())
+    parallel = along2 < 0.01**2 * speed2.max() * k2 * speed2.sum()
+    return 0.0 if parallel else float(3 * nu * _np.sqrt(speed2.max() * k2))
 
 
 def check(sim, steps: int | None = None, show: bool = False) -> Report:
@@ -95,15 +122,21 @@ def check(sim, steps: int | None = None, show: bool = False) -> Report:
       :class:`RefinedSolver` before ``build()``.
     - ``scalar``: for each scalar, its lattice diffusivity D
       (``scalar_diffusivity(i)``) through the relaxation time of the scalar
-      (not for ``scheme="weno5"``, which has none),
+      (not for the finite-volume schemes, which have none),
       ``tau_s = 1/2 + D / c_s^2`` with c_s^2 = 1/3 in 2D and 1/4 in 3D.
       ``tau_s`` above 1.2 (D above 0.233 in 2D, 0.175 in 3D): a note, a wave
       of 32 cells diffuses more than 1 % too slowly; above 1.75 (D above
       0.417 in 2D, 0.3125 in 3D): a warning, more than 5 %. ``tau_s`` below
       0.55 (D below 0.0167 in 2D, 0.0125 in 3D): a note; below 0.51 (D below
       0.0033 in 2D, 0.0025 in 3D): a warning: sharp fronts overshoot and
-      grid-scale noise hardly decays. A :class:`RefinedSolver` is checked
+      grid-scale noise hardly decays; ``scheme="weno5"`` or ``"fv"`` in
+      ``add_scalar`` is a way out. A :class:`RefinedSolver` is checked
       with the smallest ``tau_s`` (level 0) and the largest (finest level).
+    - ``force``: with buoyancy or a force per cell, and tau above 1: the false
+      stress that ``forcing="guo"`` leaves in a steady or slowly changing flow,
+      over the friction, ``3 nu U k`` with U the largest speed and k the
+      wavenumber of the current velocity field; 0 in a parallel flow. Above
+      0.001: a note that names ``forcing="first_order"``.
     - ``memory``: a note with the solver's ``memory_bytes`` (populations, cell
       ids and scalars; the arrays of immersed bodies are not counted). The
       free memory of a GPU is not available from Python, so there is no
@@ -141,6 +174,8 @@ def check(sim, steps: int | None = None, show: bool = False) -> Report:
     # ---- relaxation time ----
     tau = sim.tau(0) if refined else sim.tau
     tau_max = sim.tau(max(sim.num_levels - 1, 0)) if refined else tau
+    if getattr(sim, "has_phase_field", False):  # each fluid has its own; add_phase_field checks them
+        tau = tau_max = 1.0
     plain = sim.collision == "bgk" and not sim.smagorinsky
     fix = ("use more cells or a higher lattice velocity (both raise tau)"
            + (", or collision='hrr', or smagorinsky=0.17" if plain else ""))
@@ -201,8 +236,11 @@ def check(sim, steps: int | None = None, show: bool = False) -> Report:
                 f"(relaxation time tau_s = {ts:.4g}, below {lim}): sharp fronts over- and "
                 f"undershoot and grid-scale noise "
                 + ("hardly decays" if warn else "decays slowly"),
-                "raise the lattice diffusivity, kappa dt / dx^2: use more cells or a higher "
-                "lattice velocity; smooth a sharp initial field")
+                "add the scalar with scheme=\"weno5\" (finite volumes, no relaxation time; with "
+                "bounds=(lower, upper) it stays within limits) or scheme=\"fv\" (keeps the bounds by "
+                "itself, smooths small waves more), or raise the lattice diffusivity, "
+                "kappa dt / dx^2: use more cells or a higher lattice velocity; smooth a sharp "
+                "initial field")
         if ts_max > TAU_S_NOTE_LARGE:
             warn = ts_max > TAU_S_LARGE
             lim = TAU_S_LARGE if warn else TAU_S_NOTE_LARGE
@@ -257,6 +295,21 @@ def check(sim, steps: int | None = None, show: bool = False) -> Report:
                     f"only {n:g} cells hold fluid across the non-periodic axis {'xyz'[a]} "
                     f"(fewer than {MIN_CELLS}): the flow between the walls is poorly resolved",
                     "use more cells across this axis")
+
+    # ---- force term ----
+    varies = sim._force_field or (any(sim.gravity) and sim.num_scalars > 0)
+    if built and varies and tau_max > TAU_NOTE_LARGE and sim.forcing == "guo":
+        if refined:  # level 0 is enough: the value is the same on every level
+            for a in range(sim.dim):  # fluid: no solid cell among the finest ones
+                fluid = _np.logical_and.reduceat(fluid, _np.arange(0, fluid.shape[a], 2 ** finest), axis=a)
+        size = _false_stress(sim.velocity(level=0) if refined else u, (tau - 0.5) / 3, fluid)
+        if size > FORCE_NOTE:
+            add("note", "force", size,
+                f"the force term \"guo\" leaves a false stress of about {100 * size:.2g} % of the friction "
+                f"(above {100 * FORCE_NOTE:g} %) in a steady or slowly changing flow; it grows with the "
+                "square of the time step, and a flow close to its onset can respond much more strongly",
+                "forcing='first_order' with collision='trt' (or 'mrt') if the flow is steady or changes "
+                "slowly, or a lower lattice velocity (a smaller time step)")
 
     if show:
         print(out)

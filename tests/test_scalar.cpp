@@ -7,6 +7,8 @@
 //     linear profile.
 //  4. Channel with an inlet at C = 1 and an outflow outlet: fills up to 1.
 //  5. Conservation: insulated walls + moving fluid keep sum(C) constant.
+//  6. Eddy diffusivity: uniform shear with the Smagorinsky model (nu_t is constant); a wave of C
+//     across it decays with D + nu_t / Pr_t. More in python/tests/test_eddy_diffusivity.py.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -206,6 +208,57 @@ void conservation(Lattice l) {
   check(cmin > -1e-3, "min C %.2e (> -1e-3, no large undershoot)", cmin);
 }
 
+// ---------------------------------------------------------------------------
+// 6. C - 1 = cos(pi y / H) between insulated walls that slide with -S H / 2 and S H / 2
+// ---------------------------------------------------------------------------
+void eddy_diffusivity(Lattice l, Precision p, Device d, lattiflow::ScalarScheme scheme) {
+  constexpr int H = 30, steps = 500;
+  constexpr double S = 0.003125, nu = 0.02, nu_t = 0.01, D = 0.005, prandtl = 0.5;
+  lattiflow::Config cfg;
+  cfg.lattice = l;
+  cfg.precision = p;
+  cfg.device = d;
+  cfg.nx = 4;
+  cfg.ny = H + 2;
+  cfg.nz = l == Lattice::D2Q9 ? 1 : 4;
+  cfg.tau = 0.5 + 3 * nu;
+  cfg.smagorinsky = std::sqrt(nu_t / S);  // nu_t = Cs^2 S
+  auto sim = lattiflow::make_solver(cfg);
+  const std::size_t cells = sim->num_cells();
+  std::vector<CellId> ids(cells, lattiflow::kFluid);
+  std::vector<double> u(sim->dim() * cells, 0.0), wave(cells, 0.0);
+  const CellId below = sim->add_boundary({BoundaryType::Wall, {-0.5 * S * H, 0.0, 0.0}});
+  const CellId above = sim->add_boundary({BoundaryType::Wall, {0.5 * S * H, 0.0, 0.0}});
+  for (std::size_t i = 0; i < cells; ++i) {
+    const int y = int(i / cfg.nz) % cfg.ny;
+    ids[i] = y == 0 ? below : (y == H + 1 ? above : lattiflow::kFluid);
+    if (ids[i] != lattiflow::kFluid) continue;
+    u[i] = S * (y - 0.5 - 0.5 * H);
+    wave[i] = std::cos(M_PI * (y - 0.5) / H);
+  }
+  sim->set_geometry(ids);
+  sim->add_scalar(D, scheme, prandtl);
+  sim->set_fields(std::vector<double>(cells, 1.0), u);
+  sim->run(4000);  // until the stress is that of the shear
+  std::vector<double> c(cells);
+  for (std::size_t i = 0; i < cells; ++i) c[i] = 1.0 + wave[i];
+  sim->set_scalar(c);
+  const auto amplitude = [&] {
+    const auto now = sim->scalar();
+    double a = 0, b = 0;
+    for (std::size_t i = 0; i < cells; ++i) a += (now[i] - 1.0) * wave[i], b += wave[i] * wave[i];
+    return a / b;
+  };
+  sim->run(100);
+  const double start = amplitude();
+  sim->run(steps);
+  const double k = M_PI / H, found = std::log(start / amplitude()) / (k * k * steps);
+  std::printf("Eddy diffusivity (%s, %s)\n", name(l, p, d).c_str(),
+              scheme == lattiflow::ScalarScheme::Lattice ? "lattice" : "finite volumes");
+  const double e = std::abs(found / (D + nu_t / prandtl) - 1.0);
+  check(e < 0.01, "D + nu_t / Pr_t: relative error %.2e (< 1e-2)", e);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -224,6 +277,12 @@ int main(int argc, char** argv) {
   channel_fill();
   conservation(Lattice::D2Q9);
   conservation(Lattice::D3Q19);
+  for (auto l : {Lattice::D2Q9, Lattice::D3Q19})
+    for (auto p : precisions())
+      for (auto d : devices)
+        for (auto scheme : {lattiflow::ScalarScheme::Lattice, lattiflow::ScalarScheme::Weno5,
+                            lattiflow::ScalarScheme::Muscl})
+          eddy_diffusivity(l, p, d, scheme);
 
   std::printf(failures ? "\n%d check(s) FAILED\n" : "\nall checks passed\n", failures);
   return failures ? 1 : 0;

@@ -66,6 +66,14 @@ LattiFlow's answers:
    with exactly the same kernels as the regular solver (§4.7).
 3. The API uses **level-0 lattice units** everywhere (§4.8).
 
+```{image} pictures/ibm_on_level.png
+:alt: A circular body with markers on its surface inside the fine cells of level 1, which coarse cells of level 0 surround. One marker reaches four by four cells. A dashed box, the body plus three cells, lies inside level 1
+:width: 100%
+:target: _images/ibm_on_level.png
+```
+
+*The three answers, and the margin that the check of §4.9 asks for. Click the picture to enlarge it.*
+
 Why the finest level? The IBM error is set by the marker spacing and the
 width of the delta function, both about one cell: an IBM body is only as
 well resolved as the grid it sits on. Putting the markers on a coarser level
@@ -79,6 +87,15 @@ solver to round-off (§5.1).
 
 This section summarises [methods §13](methods.md#13-immersed-boundary-method-moving-bodies);
 all of it carries over unchanged to one level of the refined grid.
+
+```{image} pictures/ibm_step.png
+:alt: Three drawings of a marker on the surface of a body and the 4 by 4 cells around it: the marker reads the velocity of the fluid, compares it with the velocity of the body, and pushes the same cells with a force
+:width: 100%
+:target: _images/ibm_step.png
+```
+
+*What one marker of a body does, four times in every time step. Click the picture to
+enlarge it.*
 
 **Markers.** The surface is cut into patches about 0.7 cells wide
 (`kIbmSpacing`), one marker per patch at $\mathbf X_m$ with weight $w_m$
@@ -196,8 +213,8 @@ $\lfloor \mathbf c_L - R_L\rfloor - 4$ to $\lceil \mathbf c_L + R_L\rceil + 4$
 - pull-stream the populations of time $t$ (`l.cur`, halos filled) with
   bounce-back at walls, as the stream-collide kernel does;
 - $\rho = \sum_i f_i$, $\mathbf u_0 = (\sum_i \mathbf c_i f_i + \mathbf F_L/2)/\rho$
-  with the level's uniform force $\mathbf F_L = 2^{-L}\mathbf F_0$ and its
-  buoyancy;
+  with the level's uniform force $\mathbf F_L = 2^{-L}\mathbf F_0$, its
+  buoyancy and its force per cell;
 - boundary cells get $\rho = 0$ and are skipped by the interpolation.
 
 This is `IbmMoments` of the regular solver with the block lookup; it is the
@@ -372,8 +389,11 @@ $$
 around the body's centre is refined to that level (and the 2:1 balance adds
 the intermediate levels around it). The extra 4 level-$L$ cells cover the
 3-cell margin of the check; the half level-0 cell covers the sampling of the
-block test. This box is fixed at `build()`: refinement is static, so a body
-that moves needs a `RefineBox` over its whole path.
+block test. This box is fixed at `build()`. With fixed blocks a body that moves
+therefore needs a `RefineBox` over its whole path. With adaptive refinement
+(`set_adaptive_refinement()`) the solver makes the blocks of the body's level
+around it at every look at the flow, and they go with the body
+([how](algorithms/refined_follow.md#shapes-and-bodies-that-move)).
 
 **Static bodies** are not affected by any of this: `add_geometry()` with the
 default `method="auto"` gives a resting body an interpolated wall, as on
@@ -405,7 +425,8 @@ become
 `body_history(id)` has one row per level-0 step: displacement and velocity at
 its end, and the force averaged over its $2^L$ substeps (what
 `boundary_force()` returns after that step). The check of §4.9 runs before
-every substep, so the refined box must cover the whole swing of the body.
+every substep, so with fixed blocks the refined box must cover the whole swing
+of the body.
 
 Measured on the CPU, double precision, BGK, two levels against the uniform
 grid with the fine cell size:
@@ -566,9 +587,11 @@ A moving body: give `velocity=` / `angular_velocity=` to `add_geometry()` or
 call `sim.set_body_motion(cyl, velocity=(vx, vy), angular_velocity=w)` between
 runs (level-0 units: $w$ in radians per level-0 step);
 `sim.body_position(cyl)`, `sim.body_displacement(cyl)` and
-`sim.body_velocity(cyl)` report the motion. The refinement must cover the
-whole path (§4.9). [`examples/cylinder_refined_ibm.py`](../examples/cylinder_refined_ibm.py)
-is a complete example.
+`sim.body_velocity(cyl)` report the motion. With fixed blocks the refinement
+must cover the whole path (§4.9); with adaptive refinement the blocks go with
+the body ([grid refinement](user-guide/grid-refinement.md#adaptive-refinement)).
+[`examples/cylinder_refined_ibm.py`](../examples/cylinder_refined_ibm.py)
+is a complete example, set up with `lattiflow.Simulation`.
 
 ### 6.2 C++
 
@@ -599,16 +622,17 @@ const auto f = sim->boundary_force(cyl, sim->body_position(cyl));  // Fx, Fy, Fz
 - **One level per body.** A body cannot straddle an interface; a large body
   needs a refined region larger than itself plus 3 cells (plus the 2:1 balance
   layer of blocks around it).
-- **Static refinement.** The grid does not follow the body; cover its whole
-  path with a `RefineBox`.
+- **Fixed blocks do not follow the body**: cover its whole path with a
+  `RefineBox`, or turn on adaptive refinement (`set_adaptive_refinement()`),
+  which makes the blocks of the body's level around it and moves them with it.
 - **No free rotation.** A spring mount moves the body along its free axes;
   its rotation stays prescribed, as on the uniform grid.
 - **Two bodies closer than about four cells** of their level interact
   through overlapping delta functions, as on the uniform grid.
 - **No MPI** for the refined solver.
-- **Not together with** a sponge layer, a drag or a rotation, a Brinkman field
-  (`set_brinkman`) or a body force per cell (`set_body_force_field`): `run()`
-  throws.
+- **Not together with** a sponge layer, a drag or a rotation or a Brinkman
+  field (`set_brinkman`): `run()` throws. A body force per cell
+  (`set_body_force_field`) works with immersed bodies.
 - The internal-mass correction covers translation only (no rotational
   inertia of the enclosed fluid), as on the uniform grid.
 

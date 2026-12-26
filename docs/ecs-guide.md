@@ -60,9 +60,10 @@ GPU too). Times below are on an RTX 2000 Ada shared with other jobs.
 | [`onset_rbc.py`](ecs/onset_rbc.py) | Rayleigh–Bénard onset: Arnoldi against linear theory and against time stepping; choice of T; odd–even modes (Fig. 3) | 20 s |
 | [`rbc_theory.py`](ecs/rbc_theory.py) | linear theory of the onset (Chebyshev), the reference of `onset_rbc.py` | 17 s |
 | [`hopf_cylinder.py`](ecs/hopf_cylinder.py) | cylinder wake: continuation in Re with stability, the Hopf bifurcation, aliasing, time stepping (Fig. 4) | 13 min |
-| [`cylinder_branches.py`](ecs/cylinder_branches.py) | cylinder wake: steady branch with Arnoldi and shedding-orbit branch in Re, Hopf point, against nekecs (Fig. 5) | `--quick` 10 min; $D = 20$ on a data-centre GPU: 28 min (steady) + 59 min (orbits) |
+| [`cylinder_branches.py`](ecs/cylinder_branches.py) | cylinder wake: steady branch with Arnoldi and shedding-orbit branch in Re, Hopf point, against nekecs (Fig. 5), also on a refined grid | `--quick` 10 min; $D = 20$ on a data-centre GPU: 28 min (steady) + 59 min (orbits) |
 | [`continuation_rbc.py`](ecs/continuation_rbc.py) | the roll branch followed down to the onset with the mirror symmetry imposed (Fig. 6) | 50 s |
 | [`symmetry_rbc.py`](ecs/symmetry_rbc.py) | reflections and shifts: commutation, symmetric subspaces, the neutral shift mode | 30 s |
+| [`scalar_schemes.py`](ecs/scalar_schemes.py) | convection rolls with each finite-volume scheme of the temperature: Newton, smoothness of the flow map, the shift mode (§2.7) | 7 min on 4 CPU threads |
 | [`rbc_box.py`](ecs/rbc_box.py) | the Rayleigh–Bénard box shared by the scripts | – |
 
 Each script that draws a figure writes a CSV (and a JSON of scalar results)
@@ -153,6 +154,21 @@ not in $x$; they keep the values they had when the `FlowMap` was made.
 \sum_i h_i$ that the buoyancy force of the next step reads, so the state $x$
 is complete: nothing else carries over from one step to the next.
 
+A [finite-volume scalar](algorithms/weno_scalar.md) (`scheme="weno5"`, `"fv"` or
+another scheme of `lf.FiniteVolume`) has no populations. Its
+part of $x$ is two values per active cell: $C$ now and $C$ one window ago,
+read with `Solver.fv_state(i)` and written with `Solver.set_fv_state(values,
+i)`. The solver advances such a scalar once per window of $m$ flow steps, and
+the flow feels its buoyancy at the middle of the window, extrapolated from
+these two values; that is all it carries from one window to the next, with every
+scheme. A state with a D2Q9 flow, one lattice scalar and one finite-volume scalar
+has $9 + 5 + 2$ numbers per active cell. `FlowMap` finds the scheme of each scalar itself
+(`Solver.scalar_scheme(i)`); the call stays `ecs.FlowMap(solver)`.
+
+A state does not say which scheme it belongs to. A state of another finite-volume scheme on
+the same grid is a good first guess, but not a solution: converge it again with `newton`
+before `stability` or `continuation`. `stability` warns if its state is not a fixed point.
+
 The populations are stored as the textbook $f_i$, not shifted by the weights
 ([methods §3](methods.md)). So $x$ contains the macroscopic fields *and* the
 non-equilibrium parts; there is no projection or lifting between populations
@@ -212,6 +228,67 @@ number: boundary values, forces and bodies must be steady. A moving body
 with prescribed motion makes $F^T$ depend on when it starts; the ECS layer
 does not handle that.
 
+The equations are the ones set on the solver. A steady scalar source is part
+of them, so the perturbation equations about a background gradient
+(`background_gradient=` of `Simulation.add_scalar`, `set_scalar_source(i,
+velocity=-G)` on `Solver`) need nothing more: rest is an equilibrium, and
+`ecs.stability` at rest gives the growth rate of the leading mode, 0.9 % below
+the exact value for salt fingers in a periodic box of 32 x 32 cells
+(`test_ecs.py::test_stability_of_rest_gives_the_finger_growth_rate`).
+
+**The window of a finite-volume scalar.** The solver normally chooses the window $m$
+of a finite-volume scalar at the start of every window, from the fastest
+cell. A flow map must be the same function of $x$ at every call, so `FlowMap`
+fixes $m$ when it is made: `Solver.fv_window` is set to
+`Solver.fv_adaptive_window(margin=True)`, the solver's choice for the state at
+that moment with a margin for faster states (or kept, if it is already set),
+logged, and stored in `fmap.fv_window`. $F^T$ is then $\lfloor T/m \rfloor$ windows of $m$ steps
+and one shorter window for the steps left, the rule of `Solver.run` itself, so
+$T$ need not be a multiple of $m$ and can stay odd (§2.4). After a shorter last
+window of $m_\text{last}$ steps the state holds the second value scaled to a
+whole window, $C - (m/m_\text{last})(C - C_\text{last})$, and `set_state`
+tells the solver that the last window had $m$ steps: the extrapolated buoyancy
+is the same, and $x$ alone fixes the run that follows. Measured on 32 x 16
+cells (`test_ecs_weno.py`): a flow map from a stored state equals the run that
+was not interrupted to $3\cdot10^{-14}$ of the change of the state, with every
+scheme, alone or beside a lattice scalar.
+
+```python
+import numpy as np
+import lattiflow as lf
+from lattiflow import ecs
+
+s = lf.Solver((32, 32), tau=0.8, device="cpu", precision="double")   # periodic box
+heat = s.add_scalar(s.viscosity, expansion=1.0)                      # lattice
+salt = s.add_scalar(s.viscosity / 8, expansion=-1.0, scheme="weno5")
+s.gravity = (0.0, -1e-3)
+s.set_scalar_source(heat, velocity=(0.0, -2e-2))    # perturbations about uniform
+s.set_scalar_source(salt, velocity=(0.0, -1e-2))    # gradients: rest is an equilibrium
+fmap = ecs.FlowMap(s)
+print(fmap.fv_window, fmap.size())                  # 9 steps; 32 * 32 * (9 + 5 + 2) numbers
+st = ecs.stability(fmap, fmap.state(), 200, n=60, nconv=2)
+print(st.growth_rate[0].real)                       # 6.376e-04 per step (exact 6.361e-04)
+```
+
+The fixed window does not follow the flow: if the flow becomes much faster along a
+branch, set `Solver.fv_window = 0` and make a new `FlowMap`. The schemes that keep the
+bounds of the scalar (`"fv"`, `"fv-minmod"`, `"fv-upwind1"`, and the others with `bounds`), and every scheme with an
+eddy diffusivity (`turbulent_prandtl`), need
+more than one step of the scalar for a window that is too long for the flow or for the eddy viscosity. `Solver.run` takes them, but their number
+jumps with the state, and $F^T$ would jump with it. `FlowMap` raises `ecs.WindowTooLong`
+instead, and the message names a window that fits. (The window that `FlowMap` chooses leaves room for twice the largest
+$\nu_t/Pr_t$ of the last run, so with an eddy diffusivity run the solver for some steps before you make the map.) In `newton` a step to such a flow counts
+as a failed step, and `continuation` ends the branch before it with a warning.
+
+Checks of `"weno5"` against the lattice scalar on the same grid, 16 cells
+across the layer: the Nusselt number of the convection rolls at Ra 3000 is 1.6518 against
+1.6666, the growth rate of the conduction state at Ra 1900 is 1.4039
+$\kappa/H^2$ against 1.3538 (linear theory 1.4353, §4.7), and the growth rate of
+the salt fingers above is 0.24 % above the exact value against 0.86 % below. §2.7
+compares the other schemes.
+Not on refined grids, and not for `tangent`, `vector_jacobian` and
+`optimal_perturbation`.
+
 ### 2.3 Choosing T
 
 For an equilibrium any $T$ gives the same solutions of $x = F^T(x)$ (apart
@@ -268,6 +345,27 @@ the same, which removes the neutral mass mode from the spectrum.
 pressure boundary is present (then the boundaries set the mass and nothing is
 projected). Scalars are never projected: a fixed-value wall exchanges heat.
 §9 shows how round-off could break this, and the fix.
+
+**Fluctuations about a base flow (reference state).** Spectral channel codes
+solve for the difference from laminar flow, and laminar flow is then exactly
+the state 0. The same is available here, set on the simulation and not in
+`lattiflow.ecs`: bring the simulation to the steady base flow (by time stepping
+or with `ecs.newton`), call `sim.set_reference_state()`, then make the
+`FlowMap`. Its state is now $h = f - f_{\rm ref}$, and the flow map is
+$h \mapsto F^T(f_{\rm ref} + h) - F^T(f_{\rm ref})$: the solver still advances
+the full populations, and the reference is advanced by the same steps (once
+per $T$), so $h = 0$ stays 0 to the last bit even though round-off keeps a
+converged $f_{\rm ref}$ from being exactly stationary. Three things to know:
+$f_{\rm ref}$ must be the converged state of the solver, not the equilibrium
+distribution of its velocity (a sheared flow has a non-equilibrium part), and
+an error says so if it is not steady; `mass(x)` and `project` then act on the
+mass of the difference, which is what Newton needs; `ecs.density_fraction`
+reads the state as populations, so give it the total state (remove the
+reference first). Velocity, pressure, output files and checkpoints are those
+of the total flow. Set the reference again after a change of a parameter.
+Newton's iterates are the same with and without a reference (the state is
+shifted by a constant); what changes is that the base flow is an exact
+solution and that the norm of the state measures the fluctuation.
 
 ### 2.6 Refined grids
 
@@ -332,6 +430,76 @@ What differs inside, each point backed by `python/tests/test_ecs_refined.py`:
 
 The populations pass through an array on the grid of the finest level, so its
 size, not only the number of cells, sets the memory and the cost of a call.
+
+### 2.7 The scheme of a finite-volume scalar
+
+**Use `"weno5"`.** Every scheme of `lf.FiniteVolume` ([list](algorithms/weno_scalar.md#face-fluxes))
+works in `FlowMap`, but some are not smooth, and that matters here. For the growth of the salt fingers
+from rest (§2.2) they are all the same, 0.24 % above the exact value, because the scheme acts there only
+on a product of two small disturbances, velocity and scalar. For a structure of finite size they differ.
+[`scalar_schemes.py`](ecs/scalar_schemes.py) finds convection rolls (Ra 3000, 16 cells across the
+layer, $T = 513$) from what 5000 time steps give, with each scheme for the temperature:
+
+| Temperature | $Nu$ (Pr 1) | Newton iterations to $10^{-12}$, Pr 1 and 4 | Kink (Pr 1) | Multiplier of a shift (Pr 1) |
+|---|---|---|---|---|
+| lattice | 1.6666 | 2; 3 | $1.1 \cdot 10^{-7}$ | $1 + 1.4 \cdot 10^{-8}$ |
+| `"weno5"` | 1.6518 | 4; at $3.2 \cdot 10^{-10}$ after 9 | $7.4 \cdot 10^{-8}$ | $1 + 5.6 \cdot 10^{-6}$ |
+| `"fv"` | 1.6496 | 4; 6 | $1.3 \cdot 10^{-3}$ | $1 - 1.8 \cdot 10^{-3}$ |
+| `"fv-minmod"` | 1.6390 | 5; at $6 \cdot 10^{-8}$ after 9 | $1.2 \cdot 10^{-3}$ | $1 - 1.7 \cdot 10^{-3}$ |
+| `"fv-upwind3"` | 1.6531 | 5; at $2.4 \cdot 10^{-9}$ after 9 | $6 \cdot 10^{-8}$ | $1 + 9.6 \cdot 10^{-5}$ |
+| `"fv-upwind1"` | 1.5328 | 5; 8 | $7.2 \cdot 10^{-8}$ | $1 - 7.6 \cdot 10^{-3}$ |
+| `"fv-centered2"` | 1.6596 | 2; 3 | $4.5 \cdot 10^{-8}$ | $1 + 2.5 \cdot 10^{-8}$ |
+
+- **Kink.** The limiters of `"fv"` and `"fv-minmod"` compare the differences between a cell and its two
+  neighbours, and are not differentiable where two cells side by side have the same value, as at a
+  maximum that lies between two cells. The column gives the difference between the forward and the
+  backward derivative of $F^T$ at the solution, for a disturbance of norm $10^{-6}$. It is
+  proportional to this norm for a smooth scheme. With these two it stays at $10^{-3}$ for every norm, and
+  the Jacobian (§3.2) and the multipliers have an error of this order.
+- **`bounds`.** `"weno5"` stays smooth with `bounds`. Bounds that the scalar never reaches change no bit of
+  the rolls above. Bounds that cut off the range of a passive scalar in the rolls (0.1 to 0.9, diffusivity
+  $\kappa/100$) leave the kink column as it is without bounds, and Newton converges as fast.
+- **The grid holds the structure.** A shift by a part of a cell is not a symmetry of a grid. The multiplier
+  of a shift is 1 if the rolls can lie anywhere, as with the lattice scalar and with `"fv-centered2"`.
+  The other schemes pull them to a place that the grid selects. Newton has to find this place, and most of
+  its iterations go there. With `"fv"` the place is the one where the maximum lies between two cells, just at
+  the kink, and the pull is 300 times that of `"weno5"`: the shift mode decays with $0.0090\,\kappa/H^2$
+  instead of standing still.
+- **`symmetry=` helps against both.** With the mirror symmetry imposed (§6) the rolls keep their place,
+  the two cells beside the maximum stay equal, and every scheme converges in two iterations, at Pr 1 and 4.
+
+The accuracy differs more. Four solutions for salt fingers at a diffusivity ratio of 0.01, on 80 cells
+across $H$, against the spectral code
+([what they are](examples/salt_fingers_unbounded.md#the-four-solutions-with-lattiflow-ecs)):
+
+| Salt | WF: $Sh$ | TM1: speed | PO3: period | RPO2: period | RPO2: mean $Sh$ |
+|---|---|---|---|---|---|
+| DECS (spectral) | 330.4 | −1.2232 | 0.2152 | 0.0738 | 2304 |
+| `"weno5"` | 306.5 (−7.2 %) | −1.2865 (+5.2 %) | 0.2174 (+1.0 %) | 0.0835 (+13 %) | 1821 (−21 %) |
+| `"weno5"`, `forcing="first_order"` | 336.0 (+1.7 %) | −1.2845 (+5.0 %) | 0.2097 (−2.6 %) | 0.0761 (+3.1 %) | 2172 (−5.7 %) |
+| `"fv-upwind3"` | 304.1 (−8.0 %) | −1.2671 (+3.6 %) | 0.2171 (+0.9 %) | 0.0835 (+13 %) | 1823 (−21 %) |
+| `"fv-centered2"` | 305.7 (−7.5 %) | −1.3024 (+6.5 %) | 0.2039 (−5.3 %) | 0.0935 (+27 %) | 1502 (−35 %) |
+| `"fv"` | 279.1 (−16 %) | −1.1879 (−2.9 %) | 0.2188 (+1.7 %) | 0.0975 (+32 %) | 1427 (−38 %) |
+| `"fv-minmod"` | 248.8 (−25 %) | −1.0621 (−13 %) | 0.2170 (+0.8 %) | 0.1058 (+43 %) | 1274 (−45 %) |
+
+Newton started from the solution of DECS for WF and TM1, and from the one with `"weno5"` for PO3 and
+RPO2 (`salt_finger_solutions.py --scheme --forcing`). It reached a residual below $10^{-8}$ of the size of the
+solution, except for PO3 with `"fv"` ($2 \cdot 10^{-7}$ after 12 iterations), `"fv-upwind3"`
+($10^{-7}$ after 5) and `forcing="first_order"` ($10^{-7}$ after 14), and for both orbits with
+`"fv-minmod"` ($4 \cdot 10^{-6}$ and $6 \cdot 10^{-7}$).
+The fastest disturbance of WF grows with 5.28, 5.52, 5.17, 5.34, 5.10 and 4.99 $\kappa_T/H^2$, in the
+order of the table (DECS 5.39). `"fv-upwind1"` has only first order and is of no use here: $Sh = 124$ for WF,
+which even comes out stable, and PO3 does not converge.
+
+The force term of the flow matters as much as the scheme (`collision="trt"` in every row).
+`forcing="first_order"` leaves no false stress in steady or slowly changing flow
+([methods §5.1](methods.md#51-steady-flow-and-the-time-step-forcingfirst_order)): RPO2 and the salt flux of
+WF come about four times nearer to DECS. TM1 stays as it is, and the period of PO3 is now 2.6 % too short
+instead of 1 % too long.
+
+So take `"weno5"`, with `bounds` for a scalar that has to keep them, and `symmetry=` where the flow has one.
+`"fv"` keeps the bounds too and converges in most cases, but its salt flux is further from the spectral one
+on the same grid, and next to a kink its multipliers can be wrong by $10^{-3}$.
 
 ---
 
@@ -452,6 +620,29 @@ solved on the host. GMRES stops after `krylov_dim` vectors, or once at least
 `krylov_dim_min` vectors are built and the *squared* linear residual is below
 `gmres_min_error` (an absolute number; default $10^{-20}$), or if the space
 closes ($h_{k+1,k} = 0$ exactly).
+
+Two options make the linear solves cheaper; both are off by default.
+`gmres_rel_tol` stops a solve when its residual relative to $\beta$ is below
+that value (and at least `krylov_dim_min` vectors are built); $10^{-3}$ is a
+usual choice, since the Newton step need not be more exact than the linear
+model. `krylov_reuse=n` keeps the last $n$ directions $Z$ of the earlier
+Newton iterations and their images $W = AZ$ and uses
+
+$$
+M^{-1}v = Z\,W^{+}v - \bigl(v - W\,W^{+}v\bigr)
+$$
+
+as a preconditioner: $A$ changes little from one iteration to the next, and
+$A \approx -I$ on what decays over the flow map. GMRES is then flexible GMRES,
+$AP = Q_{k+1}H_k$ with $P$ the orthonormalised vectors $M^{-1}q_j$ and
+$\delta x = Pw$, so the residual of the linear system stays the true one. It
+costs no flow map, but memory for $2n$ + `krylov_dim` more vectors. A
+`ecs.KrylovReuse(n)` object given as `krylov_reuse` keeps the directions over
+several calls of `newton`. The method is the one of DECS.
+
+The Jacobian products use a perturbation of size `eps`; the default is
+$10^{-7}\max(\lVert x\rVert, 1)$, relative to the state, so that round-off
+in $F$ does not dominate the difference for a large state.
 
 ### 3.4 Hookstep and trust region
 
@@ -753,6 +944,23 @@ kinetic energy), $O(\mathrm{Ma}^2)$ for a vortical one. For the cylinder
 shedding orbit the sound modes have multipliers $|\mu| \approx 0.87$–0.9,
 above the physical ones ([points to know](workflows/ecs-usage.md)).
 
+A small density share does not prove that a mode is vortical: a standing sound
+wave of the box that shakes the wake has most of its norm in the wake. The
+frequency gives it away. A box of length $L_x$ and height $L_y$ with a stream
+$U$ along $x$, closed for sound where the velocity is given (inlet and sides)
+and open where the pressure is given (outlet), has the standing waves
+
+$$
+\omega_{jn} = c_s \sqrt{\Bigl((1 - M^2)\,\frac{(2n+1)\,\pi}{2 L_x}\Bigr)^2
++ (1 - M^2)\Bigl(\frac{j \pi}{L_y}\Bigr)^2}, \qquad M = U / c_s ,
+$$
+
+antisymmetric in $y$ for odd $j$. For the cylinder wake of §4.8 on the
+uniform grid ($L_x = 59\,D$, $L_y = 49\,D$, $M = 0.17$) this gives 0.394, 0.577
+and 0.830 U/D for $j = 1$. Arnoldi finds 0.396, 0.577 and 0.827 at Re 40, with
+decay rates of 0.017 to 0.021 U/D and density shares of only 0.02, 0.01 and
+0.10.
+
 ### 4.7 Validation
 
 **Onset of Rayleigh–Bénard convection.**
@@ -902,10 +1110,13 @@ against the experimental fit of Williamson (1988). $D = 20$.*
   secant through the last two.
 - *Eigenvalues.* Arnoldi (`n=100`, `nconv=4`, 16 modes, odd–even modes
   dropped) at every point, from Re 100 down. Each point is warm-started from
-  the mode of the point above. The script keeps the leading mode with
-  density share below 0.1 (§4.6) and Ritz residual below $10^{-3}$. Where
-  there is none, it runs Arnoldi again on the modes antisymmetric in $y$
-  (`symmetry=-R`, §6), as the shedding mode is.
+  the mode of the point above. Of the modes with density share below 0.1
+  (§4.6) and Ritz residual below $10^{-3}$ the script keeps the one that
+  continues the mode of the point above: the one with the largest overlap,
+  which must be above 0.8. Neighbouring points have 0.97 or more; the sound
+  waves of §4.6, which decay more slowly than the shedding mode below Re 44,
+  have 0.1 to 0.5. Where there is no such mode, it runs Arnoldi again on the
+  modes antisymmetric in $y$ (`symmetry=-R`, §6), as the shedding mode is.
 - *Hopf point.* Re_c and St_c come from a linear interpolation of the zero
   of Re λ, as in nekecs.
 - *Shedding orbit.* At Re 48 the script time-steps the steady wake plus its
@@ -936,8 +1147,8 @@ against the experimental fit of Williamson (1988). $D = 20$.*
   (Re 40 to 100), with Ritz residuals from $4\cdot10^{-6}$ (Re 40) down to
   below $10^{-10}$ (Re ≥ 62).
 - *Re 40.* Here the full-space Arnoldi found no converged vortical mode.
-  The antisymmetric subspace gave $-0.02651 \pm 0.73058i$, with 14 sound
-  modes ranked above it.
+  The antisymmetric subspace gave $-0.02651 \pm 0.73058i$, with 14 modes
+  ranked above it, the standing sound waves of §4.6.
 - *Re 36: dropped.* No converged vortical mode was found in either space
   within 100 Arnoldi steps.
 - *Hopf point.* Re λ changes sign between Re 44 ($-0.00770$) and Re 46
@@ -961,6 +1172,101 @@ against the experimental fit of Williamson (1988). $D = 20$.*
   (1.000003). The other Ritz values were sound modes (density share about
   0.47), with Ritz residuals of 0.1 to 0.2.
 
+**On a refined grid.** With `--refine 1 --outlet pressure_extrapolated` the
+script follows both branches on two levels: 20 cells across the diameter in
+the box of §4.7 around the cylinder and the wake, 10 cells elsewhere. The
+state has 3.17 million values instead of 10.40 million. The outlet is another
+one, because `pressure` can become unstable at a relaxation time close to
+1/2, and level 0 comes closer to it than the uniform grid. The domain is
+rounded up to whole blocks: 59.2 × 49.6 D instead of 59 × 49 D.
+
+![Cylinder wake on the uniform grid and on two levels: growth rate and Strouhal numbers, and their differences from nekecs](ecs/cylinder_branches_refined.png)
+
+*Figure 5b. Top: growth rate and Strouhal numbers of nekecs (lines), of the
+uniform grid (filled symbols) and of two levels (open symbols). Bottom: the
+differences from nekecs. Its own points along both branches are joined by a
+cubic spline.*
+
+| | Uniform | Two levels | nekecs |
+|---|---|---|---|
+| Re_c | 45.74 (−0.31) | 45.87 (−0.18) | 46.05 |
+| St_c | 0.1182 (−0.8 %) | 0.1186 (−0.4 %) | 0.1191 |
+| Growth rate at Re 100 (U/D) | 0.12425 (−2.2 %) | 0.12426 (−2.2 %) | 0.127049 |
+| Frequency at Re 100 (U/D) | 0.73111 (−1.3 %) | 0.73111 (−1.3 %) | 0.740684 |
+| Period at Re 100 (D/U) | 5.9995 (+0.26 %), `examples/ecs_cylinder_orbit.py` | 5.9992 (+0.25 %) | 5.98417 |
+
+At every point, with the difference from nekecs in brackets (growth rate and
+frequency in U/D, period in D/U):
+
+| Re | Growth rate, nekecs | uniform | two levels | Frequency, nekecs | uniform | two levels |
+|---|---|---|---|---|---|---|
+| 40 | −0.0281 | −0.0265 (+0.0016) | −0.0324 (−0.0042) | 0.7367 | 0.7306 (−0.8 %) | 0.7471 (+1.4 %) |
+| 44 | −0.0090 | −0.0077 (+0.0013) | −0.0095 (−0.0005) | 0.7449 | 0.7396 (−0.7 %) | 0.7441 (−0.1 %) |
+| 46 | −0.0002 | 0.0012 (+0.0014) | 0.0006 (+0.0009) | 0.7482 | 0.7430 (−0.7 %) | 0.7456 (−0.4 %) |
+| 48 | 0.0081 | 0.0095 (+0.0014) | 0.0095 (+0.0014) | 0.7511 | 0.7457 (−0.7 %) | 0.7473 (−0.5 %) |
+| 50 | 0.0161 | 0.0174 (+0.0013) | 0.0176 (+0.0015) | 0.7536 | 0.7479 (−0.8 %) | 0.7489 (−0.6 %) |
+| 54 | 0.0308 | 0.0318 (+0.0010) | 0.0320 (+0.0013) | 0.7574 | 0.7512 (−0.8 %) | 0.7516 (−0.8 %) |
+| 58 | 0.0440 | 0.0447 (+0.0006) | 0.0448 (+0.0008) | 0.7600 | 0.7533 (−0.9 %) | 0.7535 (−0.9 %) |
+| 62 | 0.0560 | 0.0562 (+0.0003) | 0.0564 (+0.0004) | 0.7614 | 0.7543 (−0.9 %) | 0.7544 (−0.9 %) |
+| 66 | 0.0668 | 0.0667 (−0.0001) | 0.0668 (−0.0001) | 0.7619 | 0.7545 (−1.0 %) | 0.7545 (−1.0 %) |
+| 70 | 0.0766 | 0.0761 (−0.0005) | 0.0762 (−0.0005) | 0.7616 | 0.7538 (−1.0 %) | 0.7538 (−1.0 %) |
+| 75 | 0.0877 | 0.0867 (−0.0010) | 0.0867 (−0.0009) | 0.7602 | 0.7520 (−1.1 %) | 0.7520 (−1.1 %) |
+| 80 | 0.0975 | 0.0960 (−0.0014) | 0.0961 (−0.0014) | 0.7578 | 0.7492 (−1.1 %) | 0.7492 (−1.1 %) |
+| 85 | 0.1062 | 0.1044 (−0.0018) | 0.1044 (−0.0018) | 0.7545 | 0.7457 (−1.2 %) | 0.7457 (−1.2 %) |
+| 90 | 0.1139 | 0.1117 (−0.0022) | 0.1118 (−0.0022) | 0.7505 | 0.7414 (−1.2 %) | 0.7414 (−1.2 %) |
+| 95 | 0.1209 | 0.1183 (−0.0025) | 0.1184 (−0.0025) | 0.7459 | 0.7365 (−1.3 %) | 0.7365 (−1.3 %) |
+| 100 | 0.1271 | 0.1242 (−0.0028) | 0.1243 (−0.0028) | 0.7407 | 0.7311 (−1.3 %) | 0.7311 (−1.3 %) |
+
+| Re | Period, nekecs | uniform | two levels | Two levels against uniform |
+|---|---|---|---|---|
+| 48 | 8.148 | 8.1461 (−0.03 %) | 8.1267 (−0.26 %) | −0.24 % |
+| 50 | 7.938 | 7.9398 (+0.02 %) | 7.9095 (−0.36 %) | −0.38 % |
+| 53 | 7.680 | 7.6845 (+0.05 %) | 7.6969 (+0.21 %) | +0.16 % |
+| 56 | 7.471 | 7.4852 (+0.20 %) | 7.4912 (+0.28 %) | +0.08 % |
+| 60 | 7.232 | 7.2444 (+0.17 %) | 7.2388 (+0.10 %) | −0.08 % |
+| 65 | 6.982 | 6.9964 (+0.20 %) | 6.9971 (+0.21 %) | +0.01 % |
+| 70 | 6.773 | 6.7870 (+0.21 %) | 6.7861 (+0.19 %) | −0.01 % |
+| 75 | 6.595 | 6.6090 (+0.22 %) | 6.6082 (+0.20 %) | −0.01 % |
+| 80 | 6.440 | 6.4547 (+0.22 %) | 6.4536 (+0.21 %) | −0.02 % |
+| 85 | 6.305 | 6.3197 (+0.23 %) | 6.3169 (+0.18 %) | −0.04 % |
+| 90 | 6.186 | 6.2001 (+0.23 %) | 6.1974 (+0.19 %) | −0.04 % |
+| 95 | 6.080 | 6.0945 (+0.24 %) | 6.0948 (+0.25 %) | +0.00 % |
+| 100 | 5.984 | – | 5.9992 (+0.25 %) | – |
+
+- *From Re 58 on* the two grids agree to 0.0002 in the growth rate and 0.03 %
+  in the frequency, and from Re 60 on to 0.08 % in the period. They have the
+  same difference from nekecs, so it does not come from the refinement.
+- *Below, they differ because of the outlet,* not because of the grid. On the
+  same two levels with the outlet `pressure` of the uniform run the
+  eigenvalues differ from the uniform grid by less than 0.0001 $U/D$, the
+  periods by less than 0.01 %, and Re_c is 45.73:
+
+  | Re | Eigenvalue, uniform | two levels, same outlet | Re | Period, uniform | two levels, same outlet |
+  |---|---|---|---|---|---|
+  | 40 | $-0.02651 \pm 0.73057i$ | $-0.02646 \pm 0.73065i$ | 48 | 8.1461 | 8.1458 |
+  | 44 | $-0.00770 \pm 0.73965i$ | $-0.00767 \pm 0.73968i$ | 50 | 7.9398 | 7.9392 |
+  | 46 | $+0.00115 \pm 0.74296i$ | $+0.00118 \pm 0.74298i$ | 53 | 7.6845 | 7.6844 |
+  | 48 | $+0.00950 \pm 0.74567i$ | $+0.00953 \pm 0.74569i$ | 56 | 7.4852 | 7.4846 |
+
+  So the value 45.87, closer to nekecs, is not a gain in accuracy.
+- *The likely reason is sound.* The wake drives the standing sound waves of
+  the box. Between Re 50 and 56 the shedding frequency $2\pi/T$ passes the one
+  at 0.82 to 0.83 $U/D$ (§4.6). The sound, measured as the pressure at the
+  corner of the inlet relative to the velocity in the wake, is strongest at
+  Re 53 with both outlets, and from Re 48 to 56 it is 3 to 6 times as strong
+  with `pressure_extrapolated` as with `pressure`. With the first one the
+  difference from nekecs also changes its sign there. This is not a proof: runs
+  with an absorbing layer or at a lower $U$ were not made.
+- *Convergence.* All 13 orbits took 2 Newton iterations, and
+  $\lVert F^{2T}(x) - x\rVert/\lVert x\rVert \le 1.5\cdot10^{-9}$. At Re 36
+  no shedding mode converged, as on the uniform grid. With $T = 3\,D/U$ the
+  eigenvalue at Re 100 is the same to 6 digits.
+- *Floquet multipliers at Re 100* (`examples/ecs_cylinder_orbit.py --refine 1
+  --outlet pressure_extrapolated`, 100 Arnoldi steps): 0.99999 for the shift
+  along the orbit, then pairs of sound modes with $|\mu|$ = 0.955 and 0.952
+  (Ritz residuals 0.003 and 0.0008). The ones below are not converged, and the
+  physical ones were not reached (§10).
+
 **Run.**
 
 ```bash
@@ -968,10 +1274,13 @@ python docs/ecs/cylinder_branches.py --quick          # D = 8, 6 + 3 points, 10 
 python docs/ecs/cylinder_branches.py --branch eq      # steady branch, D = 20 (GPU, CuPy)
 python docs/ecs/cylinder_branches.py --branch po      # orbit branch, D = 20 (GPU, CuPy)
 python docs/ecs/cylinder_branches.py --plot           # redraw Figure 5 from the CSVs
+python docs/ecs/cylinder_branches.py --refine 1 --outlet pressure_extrapolated    # both branches on two levels
+python docs/ecs/cylinder_branches.py --plot --refine 1                            # redraw Figure 5b from the CSVs
 ```
 
-The saved points go to `runs/ecs_branches/D20` (`--runs` changes it). The
-CSVs and the JSON summary are copied next to the script.
+The saved points go to `runs/ecs_branches/D20`, on two levels to
+`runs/ecs_branches/D20_refine1_extrapolated` (`--runs` changes it). The CSVs
+and the JSON summary of these two runs are copied next to the script.
 
 **Cost.** The runs used CuPy, so the Krylov vectors stayed on the GPU.
 
@@ -980,6 +1289,16 @@ CSVs and the JSON summary are copied next to the script.
   takes about 45 s of Newton and 35 s of Arnoldi.
 - *Orbit branch:* 59 min for 12 orbits on an NVIDIA L40. About 5 min per
   orbit; 6.6 min for the first, including the saturation.
+- *Two levels, orbits:* 3 to 9 min per orbit on the workstation GPU, shared
+  with other jobs, after 21 min of time stepping from the steady wake to
+  saturated shedding at Re 48. These runs used two settings that the script
+  does not have: at each Re the shedding was stepped until it was periodic (36
+  to 206 $D/U$ instead of 3 periods), and the linear solves stopped at a
+  relative residual of $10^{-3}$ (`gmres_rel_tol`, §3.3). Each orbit then took
+  2 Newton iterations with up to 46 Krylov vectors. The converged orbit does
+  not depend on them. The script's own settings give the same period at Re 50
+  to $3\cdot10^{-10}$, with 4 iterations of 60 vectors in 14 min, and at
+  Re 100 `examples/ecs_cylinder_orbit.py` gives the same 9 digits.
 
 ---
 
@@ -1009,14 +1328,29 @@ $\mu$ (Ra, Re, …) set by a user function `set_param(mu)`. `continuation()`
 It stops after `n_points` points or once $\mu$ has passed `mu_end` (checked
 after a point is added, so the last point can lie beyond `mu_end`).
 
-Step 4 is **natural-parameter continuation** with a secant predictor, not
-pseudo-arclength continuation (Keller 1977). Pseudo-arclength would add the
-arclength equation $\langle \dot x, x - x_p\rangle + \dot\mu(\mu - \mu_p) = 0$
-to the Newton system and let $\mu$ move in the corrector, which is what turns
-around a fold (saddle-node). Here $\mu$ is fixed in the corrector, so near a
-fold the Newton solves fail, $\Delta s$ shrinks, and the branch stops. To go
-around a fold, continue in another parameter, or restart on the other side
-from a perturbed state.
+By default step 4 is **natural-parameter continuation** with a secant
+predictor: $\mu$ is fixed in the corrector, so near a fold (saddle-node) the
+Newton solves fail, $\Delta s$ shrinks, and the branch stops.
+
+`arclength=True` is **pseudo-arclength continuation** (Keller 1977; DECS
+`continuation_type = 'arclength'`). The parameter becomes an unknown of
+Newton, and the arclength equation
+$\langle \dot x, x - x_p\rangle + \dot\mu(\mu - \mu_p) = 0$ keeps the
+correction orthogonal to the secant $(\dot x, \dot\mu)$ through the last two
+points, $(x_p, \mu_p)$ being the predicted point. $\mu$ then moves in the
+corrector and turns back at a fold, and the branch goes on along its other
+side. Each Newton step costs one more flow map, for $\partial F/\partial\mu$
+by a forward difference. `mu_end` stops the branch when $\mu$ passes it in
+either direction, so after a fold a value behind the start ends the run.
+
+```python
+branch = ecs.continuation(fmap, set_ra, x0, 3000.0, -100.0, steps, n_points=40,
+                          arclength=True)
+```
+
+`test_ecs.py::test_arclength_continuation_goes_around_a_fold` follows a map
+with a known saddle-node around it; with `arclength=False` the same branch
+ends before the fold.
 
 `compute_stability=True` runs `stability()` at every point (with
 `project_neutral` and the keywords in `stability_kw`), in the full space even
@@ -1075,6 +1409,149 @@ removed) and $-2\sigma$, $\sigma$ the growth rate of the conduction state
   shows it (now $\sigma(\mathrm{Ra}) < 0$ of the conduction state, −0.118
   and −0.288).
 - The mass stays exact at every point.
+
+### 5.4 Bifurcation diagram of Rayleigh–Bénard convection
+
+[`rbc_bifurcation.py`](ecs/rbc_bifurcation.py) draws the primary bifurcation
+of a layer heated from below, starting from the conduction state: the onset,
+the switch to the branch of rolls, and the rolls upward in Ra. It compares
+the critical Rayleigh number with linear theory and the Nusselt number of the
+rolls with a spectral code (Dedalus), on three grids for one case and two
+grids for another.
+
+![Rayleigh–Bénard convection: Nusselt number of the conduction state and of the rolls against Ra for two cases, with the spectral reference, and the grid convergence](ecs/rbc_bifurcation.png)
+
+*Figure 7. (a) Pr = 1, $k = \pi$. (b) Pr = 0.71, $k = 3.117$. Line: Nu of
+the rolls from `ecs.continuation` on the finest grid; filled circle: Ra_c;
+open circles: Dedalus; squares: Clever & Busse (1974). (c) Relative
+difference of Ra_c from linear theory and of Nu at the largest Ra from
+Dedalus, against the number of cells across the layer $H$.*
+
+**Cases.** Both lie between no-slip walls ($T = 1$ below, 0 above) and are
+periodic in $x$.
+
+| Case | Pr | Box length | $k$ | Ra up to | Grids, cells |
+|---|---|---|---|---|---|
+| A | 1 | $2H$ | $\pi$ | 5000 | 32 × 16, 64 × 32, 128 × 64 |
+| B | 0.71 | $2\pi H/3.117$, rounded to whole cells | 3.1169 | $10^4$ | 127 × 63, 254 × 126 |
+
+Case B has the wavenumber of Clever & Busse (1974).
+
+**Method.**
+
+- *Onset.* Newton on the conduction state at Ra = 1600, 1700, 1800, 1900,
+  then Arnoldi (`n=40`, `nconv=4`) for the leading growth rate, without the
+  odd–even modes (§4.3). Ra_c is the zero of a parabola through the four
+  rates. The flow map is 0.2 diffusive times $H^2/\kappa$ (511 to 22 543
+  steps, odd), with $\tau = 0.8$.
+- *Branch switching* (§5.2). At $1.05\,\mathrm{Ra}_c$ the script adds 0.1
+  times the unstable mode, scaled to a temperature amplitude of 1, to the
+  conduction state. Of the two phases of the mode it takes the
+  mirror-symmetric one (§6). Newton with `symmetry=R` then converges to the
+  roll.
+- *Roll branch.* `ecs.continuation` upward in Ra with `ds_max = 0.05`,
+  `symmetry=R`, `compute_stability=True`, `project_neutral=True`.
+- *Reference points.* Newton at the Rayleigh numbers of the reference, each
+  started from the nearest point of the branch.
+- *Limits.* Tolerance $10^{-11}\lVert x\rVert$, Krylov dimension 50, at most
+  15 Newton iterations.
+
+**Reference.**
+
+- *Linear theory:* [`rbc_theory.py`](ecs/rbc_theory.py) (§4.7) at the $k$ of
+  each box: Ra_c = 1707.92 at $k = \pi$ and 1707.76 at $k = 3.1169$.
+- *Dedalus:* [`rbc_bifurcation_dedalus.py`](ecs/rbc_bifurcation_dedalus.py)
+  solves the same two cases with Dedalus 3, Fourier modes in $x$ and
+  Chebyshev polynomials in $z$, by time stepping until Nu changes by less
+  than $10^{-10}$ over 0.5 diffusive times. Its results are in
+  [`rbc_bifurcation_reference.csv`](ecs/rbc_bifurcation_reference.csv): 64 ×
+  32 modes for every point. At the largest Ra of each case 96 × 48 modes give
+  the same Nu to 8 digits, and Nu from the volume average and at the wall
+  agree to 8 digits in every row.
+- *Clever & Busse (1974)* for case B: Nu at five Rayleigh numbers, as
+  tabulated by Fei et al. (2018) and stored in the script (`CLEVER_BUSSE`).
+  The values were not read in the paper again.
+
+**Onset against linear theory.**
+
+| Case | $H$ | Ra_c | Linear theory at this $k$ | Difference |
+|---|---|---|---|---|
+| A | 16 | 1718.39 | 1707.92 | +0.61 % |
+| A | 32 | 1710.59 | 1707.92 | +0.16 % |
+| A | 64 | 1708.61 | 1707.92 | +0.040 % |
+| B | 63 | 1708.32 | 1707.76 | +0.033 % |
+| B | 126 | 1707.92 | 1707.76 | +0.010 % |
+
+**Nusselt number against Dedalus, case A (Pr = 1).**
+
+| Ra | Dedalus | $H = 16$ | $H = 32$ | $H = 64$ |
+|---|---|---|---|---|
+| 1750 | 1.034323 | 1.026208 (−0.78 %) | 1.032290 (−0.20 %) | 1.033816 (−0.049 %) |
+| 2000 | 1.212037 | 1.207555 (−0.37 %) | 1.210883 (−0.095 %) | 1.211748 (−0.024 %) |
+| 2500 | 1.474455 | 1.474809 (+0.024 %) | 1.474463 (+0.0005 %) | 1.474454 (−0.0001 %) |
+| 3000 | 1.663162 | 1.666565 (+0.20 %) | 1.663893 (+0.044 %) | 1.663339 (+0.011 %) |
+| 5000 | 2.111714 | 2.120504 (+0.42 %) | 2.113647 (+0.092 %) | 2.112183 (+0.022 %) |
+
+**Nusselt number, case B (Pr = 0.71).**
+
+| Ra | Dedalus | $H = 63$ | $H = 126$ | Clever & Busse |
+|---|---|---|---|---|
+| 2000 | 1.210510 | 1.210354 (−0.013 %) | 1.210470 (−0.003 %) | 1.212 |
+| 2500 | 1.471730 | 1.471870 (+0.010 %) | 1.471763 (+0.002 %) | 1.475 |
+| 3000 | 1.660177 | 1.660492 (+0.019 %) | 1.660252 (+0.005 %) | 1.663 |
+| 5000 | 2.110260 | 2.110812 (+0.026 %) | 2.110391 (+0.006 %) | 2.116 |
+| 10 000 | 2.652502 | 2.652402 (−0.004 %) | 2.652463 (−0.001 %) | 2.661 |
+
+The differences in brackets are from Dedalus.
+
+**Results.**
+
+- *Onset.* On the finest grids Ra_c is 1708.6 against 1707.9 (case A) and
+  1707.9 against 1707.8 (case B). The error falls with order 1.97 and 1.96
+  between the grids of case A and 1.78 between those of case B.
+- *Nusselt number.* On the finest grid of each case Nu differs from Dedalus
+  by at most 0.049 % (case A, at Ra 1750) and 0.006 % (case B). The largest
+  differences of case A are next to the onset, where Nu − 1 is small and the
+  shift of Ra_c counts most.
+- *Grid convergence.* The difference of Nu from Dedalus falls with order 1.8
+  to 2.2 between grids. The exceptions are the points where it changes sign
+  and is very small on every grid: Ra 2500 in case A and Ra $10^4$ in case B
+  (order 1.3, at differences of $4\cdot10^{-5}$ and $1.5\cdot10^{-5}$).
+- *Clever & Busse.* Their five values lie 0.12 to 0.32 % above Dedalus, and
+  by the same amounts above LattiFlow. The two codes agree with each other
+  more than ten times more closely than either does with these values.
+- *Stability of the rolls.* The leading growth rate (shift mode projected
+  out) is negative at every point of the five branches: the rolls are stable
+  in this two-dimensional box. It is −1.35 κ/H² at the first point of case A
+  and reaches −9.87 at Ra ≈ 2300 on $H = 64$, close to $-\pi^2$ (§5.3). In
+  case B it reaches −7.01, close to $-0.71\,\pi^2$.
+- *Newton.* The branches have 23 to 39 points, all with relative residuals
+  below $10^{-11}$.
+
+**Limits.** The box is two-dimensional and holds one pair of rolls, and
+Newton keeps the mirror symmetry. Instabilities that change the wavelength or
+are three-dimensional are outside it. The Nusselt reference is our own
+Dedalus run, not a published table; the published values of Clever & Busse
+are given to four digits.
+
+**Run.**
+
+```bash
+python docs/ecs/rbc_bifurcation.py --case A --H 32     # one grid of case A
+python docs/ecs/rbc_bifurcation.py --case B --H 63     # one grid of case B
+python docs/ecs/rbc_bifurcation.py --plot              # redraw Figure 7 from the CSVs
+```
+
+Each run writes `rbc_bifurcation_<case><H>.csv` and its entry of
+`rbc_bifurcation.json` next to the script. The Dedalus script needs Dedalus
+3, which LattiFlow does not install; its results are stored, so the figure
+does not need it.
+
+**Cost.** Seconds that the script wrote into `rbc_bifurcation.json` for the
+runs of the figure (the file does not name the device): 288 ($H = 16$), 445 ($H = 32$) and 1245
+($H = 64$) for case A; 1025 ($H = 63$) and 10 804 ($H = 126$, 3 h) for
+case B. The cost grows fast with $H$ because the flow map of 0.2 diffusive
+times has four times the steps on twice the grid.
 
 ---
 
@@ -1160,6 +1637,9 @@ its mass also drifted, by −0.47.)
 | Arnoldi vs time stepping | `onset_rbc.py` | growth rates equal to $8\cdot10^{-8}$ (Ra 1500), $7\cdot10^{-7}$ (Ra 1900) |
 | T independence | `onset_rbc.py` | λ = 1.353846, 1.353845, 1.353845 for T = 255, 511, 1023 |
 | Ra_c from the roll branch | `continuation_rbc.py` | 1717.9 vs 1718.6 (Arnoldi, same grid) |
+| Rayleigh–Bénard onset, Pr 1, $k = \pi$, $H = 16$ / 32 / 64 | `rbc_bifurcation.py` | Ra_c 1718.39 / 1710.59 / 1708.61 vs linear theory 1707.92 (+0.61 % / +0.16 % / +0.040 %, second order) |
+| Rayleigh–Bénard onset, Pr 0.71, $k = 3.117$, $H = 63$ / 126 | `rbc_bifurcation.py` | Ra_c 1708.32 / 1707.92 vs linear theory 1707.76 (+0.033 % / +0.010 %) |
+| Roll branch from the onset, Nu vs Dedalus (§5.4) | `rbc_bifurcation.py` | finest grids: within 0.049 % (Pr 1, Ra 1750 to 5000) and 0.006 % (Pr 0.71, Ra 2000 to $10^4$); about second order |
 | Symmetries | `symmetry_rbc.py` | $RF = FR$ to $6\cdot10^{-16}$; parities ±1.000; shift mode removed |
 | Cylinder wake, Hopf ($D = 8$) | `hopf_cylinder.py` | Re_c = 44.8, St = 0.114 (literature ≈ 46–47, 0.12–0.14, from memory) |
 | Arnoldi vs time stepping, cylinder Re 60 | `hopf_cylinder.py` | growth equal to $6\cdot10^{-6}$, frequency to $1.4\cdot10^{-5}$ U/D |
@@ -1169,6 +1649,8 @@ its mass also drifted, by −0.47.)
 | Shedding orbit Re 100 vs nekecs | `examples/ecs_cylinder_orbit.py --diameter 20` | period 5.9995 vs 5.9842 D/U |
 | Hopf point, cylinder ($D = 20$) | `cylinder_branches.py` | Re_c = 45.74, St_c = 0.1182 vs nekecs 46.05, 0.1191 (−0.7 %, −0.8 %) |
 | Shedding-orbit branch Re 48–95 | `cylinder_branches.py` | 12 orbits, St 1.4–1.7 % above Williamson's fit |
+| Both branches on two levels vs uniform (§4.8) | `cylinder_branches.py --refine 1` | with the same outlet: λ at Re 40 to 48 equal to 0.0001 U/D, periods at Re 48 to 56 to 0.01 % |
+| Both branches on two levels vs nekecs, outlet `pressure_extrapolated` | same | Re_c = 45.87 vs 46.05; periods at Re 48 to 100 within 0.36 % |
 | Floquet multipliers of that orbit | same | **open**: not yet matching nekecs (§10) |
 
 The unit tests in `python/tests/test_ecs.py` cover GMRES and the hookstep on
@@ -1340,9 +1822,10 @@ point first (`set_ra(p.mu)`) when you inspect a branch point.
 
 ## 10. Where the code differs from the literature, and open items
 
-- **Continuation is natural-parameter with a secant predictor**, not
-  pseudo-arclength (§5.1): the corrector keeps μ fixed, so folds stop the
-  branch, and past a pitchfork Newton may land on the other branch (§5.3).
+- **Continuation is natural-parameter with a secant predictor** by default:
+  the corrector keeps μ fixed, so folds stop the branch unless
+  `arclength=True` is given (§5.1), and past a pitchfork Newton may land on
+  the other branch (§5.3).
   Bifurcations are not detected or switched automatically (§5.2). The last
   point may lie beyond `mu_end`.
 - **Odd–even filter** (fixed after this guide was written). `drop_odd_even`

@@ -9,7 +9,7 @@
 .. autosummary::
    :toctree:
    :recursive:
-{% for item in modules %}
+{% for item in modules if item.split('.')[-1] not in ['solver', 'refined', 'schemes'] %}
    {{ item }}
 {%- endfor %}
 {% endif %}
@@ -23,6 +23,14 @@
 {% for item in classes %}
    {{ item }}
 {%- endfor %}
+{% endif %}
+
+{% if exceptions %}
+.. rubric:: Exceptions
+
+{% for item in exceptions %}
+.. autoexception:: {{ item }}
+{% endfor %}
 {% endif %}
 
 {% if functions %}

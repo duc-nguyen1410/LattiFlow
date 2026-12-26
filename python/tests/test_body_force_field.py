@@ -154,7 +154,7 @@ def test_velocity_keeps_the_field_of_the_last_step():
 
 
 def test_moving_body_with_a_constant_field():
-    """Immersed (IBM) bodies: as with the uniform force; refused on a refined grid."""
+    """Immersed (IBM) bodies: as with the uniform force, also on a refined grid."""
     angle = np.linspace(0, 2 * np.pi, 40, endpoint=False)
     circle = np.stack([20 + 5 * np.cos(angle), 20 + 5 * np.sin(angle)], axis=1)
     out = []
@@ -169,12 +169,18 @@ def test_moving_body_with_a_constant_field():
         sim.run(50)
         out.append(sim.velocity())
     assert np.abs(out[0] - out[1]).max() < 1e-14
-    fine = two_levels((64, 64), tau=0.8)
-    fine.add_geometry(circle + 12, method="ibm")
-    fine.set_body_force_field(lambda x, y: (1e-5, 0.0))
-    fine.set_uniform(1.0, (0.0, 0.0))
-    with pytest.raises(RuntimeError, match="set_body_force_field"):
-        fine.run(1)
+    out = []
+    for per_cell in (False, True):
+        fine = two_levels((64, 64), tau=0.8)
+        fine.add_geometry(circle + 12, method="ibm")
+        if per_cell:
+            fine.set_body_force_field(lambda x, y: (1e-5, 0.0))
+        else:
+            fine.body_force = (1e-5, 0.0)
+        fine.set_uniform(1.0, (0.0, 0.0))
+        fine.run(50)
+        out.append(fine.velocity())
+    assert np.abs(out[0] - out[1]).max() < 1e-14
 
 
 def test_refused_with_the_adjoint_and_a_phase_field():

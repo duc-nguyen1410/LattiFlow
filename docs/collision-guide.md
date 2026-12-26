@@ -52,6 +52,15 @@ $$
 \nu = c_s^2\left(\tau - \tfrac12\right) = \frac{\tau - 1/2}{3}.
 $$
 
+```{image} pictures/collision_models.png
+:alt: Five rows: the kind of flow, the collision model to use for it with its call, and what the model relaxes at which rate
+:width: 100%
+:target: _images/collision_models.png
+```
+
+*The two tables below at a glance: which model for which flow, and what it relaxes at which rate.
+Click the picture to enlarge it.*
+
 | Operator | Parameters | Rates | Lattices |
 |---|---|---|---|
 | BGK | τ | one rate $1/\tau$ for everything | D2Q9, D3Q19, D3Q27 |
@@ -67,7 +76,7 @@ $$
 | Smooth flow, periodic or few walls, you want speed | **BGK** (default) | Fastest; bit-identical to LattiFlow without these options (§2, §1 speed table). |
 | Walls with bounce-back (channels, bodies, staircase geometry), or results must not depend on τ | **TRT, Λ = 3/16** | The bounce-back wall sits exactly half-way for every τ ≥ 0.6 (§3.2); with BGK it moves with τ (§2.4, §3.2, Fig. 1). |
 | Large τ (τ > 1): creeping flow, porous media, Darcy/Brinkman zones | **TRT, Λ = 3/16** | BGK's wall error grows like τ² (8 % of $u_{max}$ at τ = 2.5, H = 16); TRT's is zero (§8). |
-| Viscosity sweeps at a fixed grid (Re set through τ) | **TRT, Λ = 3/16** | The discretisation error does not change with τ, so the sweep is clean. |
+| Viscosity sweeps at a fixed grid (Re set through τ) | **TRT, Λ = 3/16** | The discretisation error does not change with τ, so the sweep is clean. With a force that differs from place to place (buoyancy) this needs `forcing="first_order"` (§2.3). |
 | τ close to ½ (high Re on a coarse grid) | **BGK + LES** or **TRT + LES** | BGK + LES was stable at every τ we tried; plain TRT and MRT were *not* more stable than BGK in our tests (§7.1). |
 | Turbulence (under-resolved, LES) | **TRT + LES** with walls, **BGK + LES** without | Both stable at Re 19 200 on 32³–64³ (§8.2). TRT keeps walls exact. |
 | τ close to ½ without a subgrid model, periodic or few walls | **HRR, σ = 0.995** | Stable at every τ tried, Re 19 200 on 32³–64³ (§6.6, §8.2); 3–5× slower than BGK in double (§1). Wall error as BGK's order of size, not TRT's (§6.6). |
@@ -186,6 +195,12 @@ error of the force. The momentum after collision is exactly
 $\sum_i \mathbf c_i f_i^* = \sum_i \mathbf c_i f_i + \mathbf F$. All velocities
 that LattiFlow returns include the half force.
 
+The last two terms of $F_i$ leave a false stress in a steady or slowly changing
+flow, which grows with $(\tau - \frac12)^2$ on a given grid. `forcing="first_order"`
+drops them. It helps with TRT and MRT, whose steady flow then hardly changes with
+τ; the errors of BGK and HRR at a large τ are larger than this one
+([methods §5.1](methods.md#51-steady-flow-and-the-time-step-forcingfirst_order)).
+
 ### 2.4 Why the bounce-back wall moves with τ
 
 Half-way bounce-back is meant to put the wall half-way between the last
@@ -291,7 +306,7 @@ $$
 **Bound near τ = ½.** With a fixed Λ, $\tau_-$ grows without limit as τ → ½ (16 at
 τ = 0.512), and flows with shear can end in NaN. The solvers therefore use
 $\min(\Lambda,\, s(\tfrac1{10} + 20 s))$ with $s = \tau - ½$ (`bounded_lambda()`; not for
-two-phase flow). The default 3/16 is unchanged for τ ≥ 0.6. Below, Λ is smaller, so the
+two-phase flow on a uniform grid). The default 3/16 is unchanged for τ ≥ 0.6. Below, Λ is smaller, so the
 steady solutions depend on τ again and the walls are not exactly half-way, as with BGK;
 use a finer grid if you need both a small viscosity and exact walls. The tables
 of sections 7 and 8 were measured without the bound.
@@ -708,6 +723,12 @@ The refined solver (`RefinedSolver`) runs every operator of this guide:
 
 [`example_refined.py`](collision/example_refined.py) runs TRT on a refined
 channel.
+
+### 5.6 Scalars
+
+$\nu_t$ acts on the flow. A scalar keeps its diffusivity $D$ unless it is added with
+`turbulent_prandtl=Pr_t`. It then diffuses with $D + \nu_t/Pr_t$, with the $\nu_t$ of the flow in the same
+cell and step, on regular and refined grids: [scalar guide §2.9](scalar-porous-guide.md#29-eddy-diffusivity-scalars-with-the-smagorinsky-model).
 
 ---
 

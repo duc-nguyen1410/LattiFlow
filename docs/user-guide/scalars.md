@@ -19,6 +19,14 @@ own units and the scalars have names: `add_scalar(kappa, name="T")`, then `sim["
 
 Guide with derivations, validations and pitfalls: [docs/scalar-porous-guide.md](../scalar-porous-guide.md).
 
+```{image} ../pictures/scalar_coupling.png
+:alt: A cell of the flow with nine populations and a cell of a scalar with five. An arrow from the flow to the scalar: the mass flux of the flow carries the scalar. An arrow back: buoyancy pushes the flow. Below, the diffusivity from the relaxation time, seven populations in 3D, and up to four scalars
+:width: 100%
+:target: ../_images/scalar_coupling.png
+```
+
+*What `add_scalar` adds to every cell. Click the picture to enlarge it.*
+
 Each scalar solves ∂C/∂t + ∇·(C u) = D ∇²C, carried by the flow. Per
 boundary, `scalar_bc` selects `"value"` (Dirichlet, anti-bounce-back),
 `"zero_flux"` (bounce-back) or `"outflow"` (zero gradient); `"auto"` (default)
@@ -50,6 +58,19 @@ constants or per-cell profiles. Both work on the uniform `Solver` (also with
 MPI) and on refined grids; both are set by the script again after `load_checkpoint`. Equations, the
 perturbation form for stratified flow, the limit on the rate and validation:
 [source and sponge guide](../source-sponge-guide.md).
+
+## Eddy diffusivity (large-eddy simulation)
+
+```python
+sim = lf.Solver((256, 256, 128), tau=0.501, smagorinsky=0.16)   # the flow has nu + nu_t
+sim.add_scalar(1e-3, turbulent_prandtl=1.0)                     # the scalar has 1e-3 + nu_t / 1.0
+```
+
+`smagorinsky` adds an eddy viscosity ν_t to the flow. A scalar gets an eddy diffusivity ν_t / Pr_t only with
+the argument `turbulent_prandtl`, the turbulent Prandtl number Pr_t (for salt: the turbulent Schmidt number).
+Without it the scalar keeps D alone. It works for lattice and finite-volume scalars, on regular and refined
+grids, and `Simulation.add_scalar` takes the same argument. Which value to take, checks and limits:
+[guide §2.9](../scalar-porous-guide.md#29-eddy-diffusivity-scalars-with-the-smagorinsky-model).
 
 ## Buoyancy: natural and double-diffusive convection
 

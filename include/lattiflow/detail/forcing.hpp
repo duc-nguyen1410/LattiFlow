@@ -14,6 +14,12 @@
 
 namespace lattiflow::detail {
 
+// In place of a forcing: a time-step kernel without the force term.
+struct NoForcing {
+  template <class Force>
+  explicit NoForcing(const Force&) {}
+};
+
 // Body force per cell: a uniform part plus Boussinesq buoyancy from the
 // scalars,  F = f + sum_{s < n} b_s C_s(x),  with b_s = -g beta_s and the
 // reference values folded into f (f = F_body + sum_s g beta_s C0_s).

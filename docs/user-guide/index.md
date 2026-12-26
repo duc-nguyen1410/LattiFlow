@@ -5,6 +5,15 @@ Start with [Equations and their terms](equations.md): every term of the equation
 conditions, and the call that adds each. [Features at a glance](features.md) lists
 what LattiFlow does in one page.
 
+```{image} ../pictures/user_guide_map.png
+:alt: The lines of a script in eight groups, each with an arrow to the page of the user guide that explains it: physical units, grid refinement, equations and their terms, boundary catalogue, bodies, preflight checks, running a simulation, post-processing
+:width: 100%
+:target: ../_images/user_guide_map.png
+```
+
+*The parts of a script and the page that explains each. The tables below link every page. Click the
+picture to enlarge it.*
+
 ## Usage by feature
 
 Short pages: the calls, their options and the accuracy to expect.

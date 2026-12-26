@@ -29,7 +29,8 @@ print(again.time_step, np.abs(again.velocity() - sim.velocity()).max())   # 1000
 ```
 
 In C++ the two functions have the same names (`sim->save_checkpoint("state.chk")`),
-for `Solver` and `RefinedSolver`.
+for `Solver` and `RefinedSolver`. With `Simulation` they are calls of
+`sim.solver`: `sim.solver.save_checkpoint("state.chk")`.
 
 - The file holds the state only: populations of the flow, of the scalars and
   of the phase field, the step counter, immersed bodies (positions,
@@ -41,6 +42,15 @@ for `Solver` and `RefinedSolver`.
   bodies, the refinement layout and the number of MPI ranks. A file that does
   not fit is refused with an error that names the entry, e.g.
   `nx is 64 in the file but 128 in this solver`.
+- The file holds lattice units. With another time step, for example another
+  `lattice_velocity` of `Simulation`, the velocities in m/s and the time would
+  change. So `load_checkpoint` warns when the viscosity in lattice units is not
+  that of the run that wrote the file. If you changed the viscosity on purpose,
+  the warning only confirms it.
+- Three set-ups have no checkpoint yet and give an error: a porous shape that
+  moves, a scalar with a finite-volume scheme on a uniform grid, and two fluids
+  on a refined grid. The run manager (below) gives the error before the first
+  step.
 - The numbers are raw binary in the solver's precision: a file loads on CPU
   or GPU, but only into the same precision (single or double) and byte order.
   Size of a flow file: 8 Q bytes per cell in double, e.g. 152 MB for 100³
@@ -80,6 +90,14 @@ everything attached to the runner is due at the same steps as in a run that
 was not interrupted. A wall-clock limit (`wall_time_limit`) ends a batch job
 in time with a last checkpoint. See
 [Running a simulation](running.md#checkpoints-and-pickup).
+
+```{image} ../pictures/output_files.png
+:alt: Four rows: the call in the script, the files it writes, and the program or call that opens them, for a VTK series, an HDF5 series, a NumPy series and checkpoints
+:width: 100%
+:target: ../_images/output_files.png
+```
+
+*The checkpoints (last row) beside the output files of a run. Click the picture to enlarge it.*
 
 Example: [examples/long_run.py](../../examples/long_run.py) runs a wake in two
 jobs and compares it with a run without a break.

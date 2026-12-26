@@ -94,7 +94,7 @@ class CheckpointReader {
     char magic[16] = {}, end[8] = {};
     in_.read(magic, 16);
     if (!in_ || std::memcmp(magic, kCheckpointMagic, 16) != 0)
-      fail("not a Lattiflow checkpoint file");
+      fail("not a LattiFlow checkpoint file");
     if (value<std::uint32_t>() != kCheckpointByteOrder)
       fail("byte order of the file differs from this machine's");
     const std::uint32_t version = value<std::uint32_t>();
@@ -167,6 +167,14 @@ inline std::string lattice_name(int dim, int q) {
   return "D" + std::to_string(dim) + "Q" + std::to_string(q);
 }
 inline std::string precision_name(std::size_t bytes) { return bytes == 4 ? "single" : "double"; }
+
+// The last entry of a file, before the end mark: the viscosity (lattice units, level 0).
+// load_checkpoint() does not read it; lattiflow/solver.py (_checkpoint_viscosity) does, to warn
+// when it is not that of the solver. Files of versions before 0.4.0 end without it.
+inline void checkpoint_viscosity(CheckpointWriter& w, double nu) {
+  w.text("viscosity");
+  w.value(nu);
+}
 
 // The header entries every solver's file starts with, and their check.
 inline void checkpoint_header(CheckpointWriter& w, const std::string& solver,

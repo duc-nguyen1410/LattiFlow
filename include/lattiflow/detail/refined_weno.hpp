@@ -1,4 +1,4 @@
-// Finite-volume scalars (ScalarScheme::Weno5) on a refined grid
+// Finite-volume scalars (every ScalarScheme but Lattice) on a refined grid
 // (docs/algorithms/weno_scalar.md, "Refined grids"): the scheme of
 // weno_scalar.hpp on the blocks of every level. The values have their own
 // arrays with a halo of three cells, as wide as the WENO5 stencil; the blocks
@@ -6,14 +6,31 @@
 //
 //   FvShape ........ index arithmetic of a block with the three-cell halo
 //   RefinedWeno .... the arrays and tables of all levels, and the time step (its
-//                    kernels are in refined_weno_advance.hpp)
+//                    kernels are in refined_weno_advance.hpp and refined_weno_bounds.hpp)
 //
-// The scalars of level L take one step per window of m flow steps of the level (m = 1, 2
-// or 4), in the last of them, when the mass flux of its links is complete, and before
-// the finer level goes on. A window lasts at most as long as that of the coarser level.
+// The scalars of level L take one step per window of m flow steps of the level (m a power of
+// two: at most 4, or 4 2^L if all of them have limited face values), in the last of them, when
+// the mass flux of its links is complete, and before the finer level goes on. A window lasts at
+// most as long as that of the coarser level.
 // Times are in steps of level 0, from the start of its window; all windows are closed
 // when that one is. Every level has the cell size 1 and the time
 // step 1 in its own units, so the diffusivity of level L is 2^L D.
+//
+// With limited face values (fv_limited()) the bounds hold at the level faces too:
+//   - a halo cell inside the coarser level differs little enough from the coarse cell around
+//     it, now and at the start of the coarse window, that the fine cells cannot take more than it
+//     has (FvBoundCoarse);
+//   - no window ends within one of the coarser level, whose values would have to be extrapolated;
+//   - a coarse step makes its first stage with the flux of the fine cells at the start of the
+//     window (FvFirstFlux), and the finer level interpolates between the start and these values.
+//     The second stage is made in finish(), when the finer level has moved and what went through
+//     its faces is known: both stages then take exactly that. A window in parts (fv_parts) is made
+//     again there as a whole.
+// The other schemes with set_bounds() take the limiter of scalar_bounds.hpp, level by level after the
+// window, from the finest one on (limit()); a window in parts they take with the limited face values.
+//
+// Eddy diffusivity (eddy_diffusivity.hpp): a face between two levels takes the eddy viscosity of
+// the coarse cell on both sides, so that the coarse cell gives no more than its own steps allow.
 #pragma once
 
 #include <Kokkos_Core.hpp>
@@ -22,12 +39,14 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <map>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "lattiflow/detail/refined_blocks.hpp"
+#include "lattiflow/detail/scalar_bounds.hpp"
 #include "lattiflow/detail/weno_scalar.hpp"
 
 namespace lattiflow::detail {
@@ -74,13 +93,29 @@ class RefinedWeno {
   using FaceView = Kokkos::View<FvFace*, Device>;
   using MeanView = Kokkos::View<double**, Kokkos::LayoutLeft, Device>;
   using SumView = Kokkos::View<double*, Device>;
+  using PartView = Kokkos::View<Real*, Device>;
+  using IndexView = Kokkos::View<int*, Device>;
   using Range = Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>>;
+
+  struct Source {
+    CView q, sig, tf;
+    double rate = 0, g[3] = {0, 0, 0}, target = 0, rate_max = 0;  // rate_max: largest sig
+  };
 
   // Values with what the interpolation between the levels needs.
   struct Field {
+    ScalarScheme scheme = ScalarScheme::Weno5;
+    double prandtl = 0;   // turbulent Prandtl number, 0: no eddy diffusivity
+    ScalarScheme faces = scheme;  // face values in the last step: `scheme`, or Muscl (step())
+    double lo = -std::numeric_limits<double>::infinity(), hi = -lo;  // set_bounds()
+    FView anti;  // the A of scalar_bounds.hpp (cell, axis or Dim, block), as js; empty: no limiter
     FView now, old;       // at the end and at the start of the last step (have_last)
     MeanView mean, last;  // means of the finer level in the halo cells, at the start of the
     bool have_last = false;  // present and of the last step
+    double D = 0;            // diffusivity on this level, and sources of the last step
+    Source src;
+    int open = 0;  // > 0: left to finish(), in so many parts; 1: only its second stage
+    double near = 0.25, give = kFvSlope;  // limits for the finer level in the last step (FvBoundCoarse)
   };
   struct Level {
     int nblocks = 0;
@@ -99,7 +134,15 @@ class RefinedWeno {
     MeanView r0, r1;                   // density at its start and end (cell, block)
     CView ex;                          // mass that left through the boundaries of the cell
     SumView jout, jin;                 // sums of js over to_fine / to_coarse
+    IndexView first;                   // per face of to_fine: the first one at the same cell, with
+    PartView dc, dj;                   // the scalar and the mass that finish() adds to the cell
     FView c1, c2;                      // RK stages (cell, 0, block)
+    FView nut;                         // eddy viscosity (units of the level) added up over the steps
+                                       // of the window, (cell, 0, block); or empty
+    int eddy_steps() const { return done > 0 ? done : m; }  // that are in nut
+    double nut_max = 0;                // largest value of nut at a face
+    double eddy = 0;                   // largest eddy viscosity of a face, mean over a window, since
+                                       // the windows were chosen; infinity: not known
     FView bc_u;                        // inlet profiles of the flow (one-cell halo), or empty
 
     std::int64_t history() const {  // for a checkpoint
@@ -116,9 +159,10 @@ class RefinedWeno {
   FView values(const char* label, int nc, int nblocks) const {
     return FView(std::string(label), Shape::cells, nc, nblocks);
   }
-  static std::size_t bytes_per_block(int scalars) {
-    return std::size_t(Shape::cells) * ((2 * scalars + 2) * sizeof(Real) + sizeof(CellId)) +
-           std::size_t(Block::cells) * ((Dim + 1) * sizeof(Real) + 2 * sizeof(double));
+  // bounded: scalars with the limiter of scalar_bounds.hpp
+  static std::size_t bytes_per_block(int scalars, int bounded, bool eddy) {
+    return std::size_t(Shape::cells) * ((2 * scalars + 2 + eddy) * sizeof(Real) + sizeof(CellId)) +
+           std::size_t(Block::cells) * ((Dim + 1) * (1 + bounded) * sizeof(Real) + 2 * sizeof(double));
   }
 
   // Tables of every level. flag_at(L, b, x, y, z): id of an interior cell.
@@ -246,14 +290,21 @@ class RefinedWeno {
       l.fine = list("lattiflow::fv_fine", fine);
     }
     for (int L = 0; L < nlev; ++L) {
+      std::map<std::pair<int, int>, int> cells;
+      std::vector<int> first;
+      for (const FvFace& f : to_fine[L])
+        first.push_back(cells.emplace(std::pair(f.p, f.b), int(first.size())).first->second);
       levels[L].to_fine = list("lattiflow::fv_to_fine", to_fine[L]);
+      levels[L].first = list("lattiflow::fv_first", first);
       levels[L].to_coarse = list("lattiflow::fv_to_coarse", to_coarse[L]);
     }
   }
 
   // Arrays of scalar s (and, for the first one, those that all of them share).
-  void add(int s) {
+  void add(int s, ScalarScheme scheme, double prandtl) {
     for (Level& l : levels) {
+      if (prandtl > 0 && !l.nut.data())
+        l.nut = values("lattiflow::fv_eddy_viscosity", 1, l.nblocks);
       if (!l.js.data()) {
         l.js = FView("lattiflow::fv_links", Block::cells, Dim, l.nblocks);
         l.r0 = MeanView("lattiflow::fv_rho0", Block::cells, l.nblocks);
@@ -261,12 +312,29 @@ class RefinedWeno {
         l.ex = CView("lattiflow::fv_exchange", Block::cells, l.nblocks);
         l.jout = SumView("lattiflow::fv_mass_out", l.to_fine.extent(0));
         l.jin = SumView("lattiflow::fv_mass_in", l.to_coarse.extent(0));
+        l.dc = PartView("lattiflow::fv_flux_fix", l.to_fine.extent(0));
+        l.dj = PartView("lattiflow::fv_mass_fix", l.to_fine.extent(0));
         l.c1 = values("lattiflow::fv_c1", 1, l.nblocks);
         l.c2 = values("lattiflow::fv_c2", 1, l.nblocks);
       }
       l.sc[s] = field("lattiflow::fv_c", 1, l);
+      l.sc[s].scheme = l.sc[s].faces = scheme;
+      l.sc[s].prandtl = prandtl;
       l.out[s] = SumView("lattiflow::fv_flux_out", l.to_fine.extent(0));
       l.in[s] = SumView("lattiflow::fv_flux_in", l.to_coarse.extent(0));
+    }
+  }
+
+  // Limits for the values of scalar s, infinite for none (Solver::set_scalar_bounds).
+  void set_bounds(int s, double lo, double hi) {
+    for (Level& l : levels) {
+      Field& f = l.sc[s];
+      f.lo = lo;
+      f.hi = hi;
+      if (!fv_bounded(f.scheme, lo, hi))
+        f.anti = FView();
+      else if (!f.anti.data())
+        f.anti = FView("lattiflow::fv_anti", Block::cells, Dim + 1, l.nblocks);
     }
   }
 
@@ -300,10 +368,13 @@ class RefinedWeno {
   // (1 - w) old + w now, the finer one as mean + theta (mean - last). s: the scalar.
   void fill(int L, const FView& v, Field& f, const Field* coarse, double w, double theta, int s,
             const TableView& table);
-  // Halo cells of the present values of scalar s on every level.
-  void refresh(int s, const TableView& table) {
+  // Halo cells of the present values of scalar s on every level. D: diffusivity on level 0. nu_t of an
+  // earlier run is not taken: it is no part of the state.
+  void refresh(int s, double D, const TableView& table) {
     for (int L = 0; L < int(levels.size()); ++L) {
+      start_eddy(L);
       Field& f = levels[L].sc[s];
+      f.D = std::ldexp(D, L);
       if (L + 1 < int(levels.size())) means(L, f, levels[L + 1].sc[s].now);
       fill(L, f.now, f, L > 0 ? &levels[L - 1].sc[s] : nullptr, 1.0, 0.0, s, table);
     }
@@ -311,14 +382,18 @@ class RefinedWeno {
   // Means of the finer level at the present time, before a step of level L.
   void means(int L, Field& f, const FView& fine);
 
-  struct Source {
-    CView q, sig, tf;
-    double rate = 0, g[3] = {0, 0, 0}, target = 0;
-  };
+  // Before the first and after the last flow step of a window: nut = 0, and its halo and nut_max.
+  void start_eddy(int L) {
+    if (levels[L].nut.data() != nullptr) Kokkos::deep_copy(levels[L].nut, Real(0));
+  }
+  void close_eddy(int L);
 
-  // SSP-RK3 step of scalar s on level L over its window; the values before it stay in
-  // `old`. D, src: per flow step of the level.
-  void step(int L, int s, double D, const Source& src, const TableView& table);
+  // The largest part of its mass that a cell of level L gave away in the window (fv_parts()).
+  double outflow(int L) const;
+  // Runge-Kutta step of scalar s on level L over its window, or over the parts of it that its
+  // bounds need; the values before it stay in `old`. D, src: per flow step of the level;
+  // out: outflow(L), for limited face values or bounds.
+  void step(int L, int s, double D, const Source& src, double out, const TableView& table);
   // After it for all scalars: the times of their values.
   void moved(int L) {
     Level& l = levels[L];
@@ -332,8 +407,8 @@ class RefinedWeno {
   void face_mass(int L);
 
   // After the windows of the finer level that make up the one of level L: the coarse cells
-  // beside it get what the fine cells gave, mass and scalar, and the halo cells their
-  // values at the new time.
+  // beside it get what the fine cells gave, mass and scalar, a step that is still open gets
+  // its second stage, and the halo cells their values at the new time.
   void finish(int L, const TableView& table);
 
  private:
@@ -353,8 +428,48 @@ class RefinedWeno {
     return l.t_now == (c.t_now > l.t_now ? c.t_old : c.t_now);
   }
 
-  void faces(const FaceView& f, const SumView& reg, const FView& c, const Level& l, int s, double D,
-             double weight, const TableView& table);
+  // Halo cells of v on level L inside the coarser level, whose values are (1 - w) old + w now.
+  void from_coarse(int L, int s, const FView& v, const FView& old, const FView& now, double w,
+                   const TableView& table);
+  // Halo cells of the values v of scalar s on level L at time t.
+  void halo(int L, int s, const FView& v, double t, const TableView& table) {
+    Level& l = levels[L];
+    const double t_mean = L + 1 < int(levels.size()) ? levels[L + 1].t_now : 0.0;
+    fill(L, v, l.sc[s], L > 0 ? &levels[L - 1].sc[s] : nullptr, weight(L, t),
+         (t - t_mean) / (t_mean - l.t_last), s, table);
+  }
+  // fn(eddy) with FvEddy or FvNoEddy for scalar s on level L, over 1 / parts of the window.
+  template <class Fn>
+  void with_eddy(int L, int s, int parts, const Fn& fn) const {
+    const double prandtl = levels[L].sc.at(s).prandtl;
+    if (prandtl > 0)
+      fn(FvEddy<Real, FView>{levels[L].nut, Real(1.0 / (parts * prandtl))});
+    else
+      fn(FvNoEddy{});
+  }
+  template <class Faces, class Eddy>
+  void step(const Faces& faces, const Eddy& eddy, int L, int s, int parts, const TableView& table);
+  // Whether the last step of the scalar left its values to limit(), which puts them in the bounds: at the
+  // end of the step on the finest level, and on the others in finish(), after the steps of the other scalars.
+  static bool to_limit(const Field& f) { return f.anti.data() && !fv_limited(f.faces); }
+  void limit(int L, int s);
+  template <class Eddy>
+  void limit(const Eddy& eddy, int L, int s);
+  void finish_limit(int L, const TableView& table);
+  // The first stage of an open step (values c) beside the finer level (FvFirstFlux).
+  template <class Faces, class Eddy>
+  void first_flux(const Faces& faces, const Eddy& eddy, int L, int s, const FView& c,
+                  const TableView& table);
+  // The kernel of a stage (FvStage) over 1 / parts of the window; without its values and its rk.
+  template <class Faces, class Eddy>
+  auto new_stage(const Faces& faces, const Eddy& eddy, int L, int s, int parts,
+                 const TableView& table) const;
+  // The stage st of level L at time t: the halo of its values, its fluxes to the finer and to the
+  // coarser level (added to `out` and `in` with these weights), and its kernel.
+  template <class Stage>
+  void run(const Stage& st, int L, double t, double to_fine, double to_coarse);
+  template <class Stage>
+  void face_flux(const Stage& st, const FaceView& f, const SumView& reg, double weight);
   Field field(const char* label, int nc, const Level& l) const {
     Field f;
     f.now = values(label, nc, l.nblocks);

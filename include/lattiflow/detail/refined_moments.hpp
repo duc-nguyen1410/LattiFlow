@@ -35,31 +35,31 @@ KOKKOS_FORCEINLINE_FUNCTION void raw_moments(const Real* g, Real* m) {
   for (int k = 0; k < kMoments<S::dim>; ++k) m[k] = 0;
   LATTIFLOW_UNROLL
   for (int i = 0; i < S::Q; ++i) {
-    const Real cx = Real(S::cx(i)), cy = Real(S::cy(i)), cz = Real(S::cz(i));
+    const int cx = S::cx(i), cy = S::cy(i), cz = S::cz(i);
     m[0] += g[i];
-    m[1] += g[i] * cx;
-    m[2] += g[i] * cy;
+    add_c(m[1], cx, g[i]);
+    add_c(m[2], cy, g[i]);
     if constexpr (S::dim == 2) {
-      m[3] += g[i] * cx * cx;
-      m[4] += g[i] * cy * cy;
-      m[5] += g[i] * cx * cy;
-      m[6] += g[i] * cx * cy * cy;
-      m[7] += g[i] * cx * cx * cy;
+      add_c(m[3], cx * cx, g[i]);
+      add_c(m[4], cy * cy, g[i]);
+      add_c(m[5], cx * cy, g[i]);
+      add_c(m[6], cx * cy * cy, g[i]);
+      add_c(m[7], cx * cx * cy, g[i]);
     } else {
-      m[3] += g[i] * cz;
-      m[4] += g[i] * cx * cx;
-      m[5] += g[i] * cy * cy;
-      m[6] += g[i] * cz * cz;
-      m[7] += g[i] * cx * cy;
-      m[8] += g[i] * cx * cz;
-      m[9] += g[i] * cy * cz;
-      m[10] += g[i] * cx * cy * cy;
-      m[11] += g[i] * cx * cz * cz;
-      m[12] += g[i] * cy * cx * cx;
-      m[13] += g[i] * cy * cz * cz;
-      m[14] += g[i] * cz * cx * cx;
-      m[15] += g[i] * cz * cy * cy;
-      m[16] += g[i] * cx * cy * cz;
+      add_c(m[3], cz, g[i]);
+      add_c(m[4], cx * cx, g[i]);
+      add_c(m[5], cy * cy, g[i]);
+      add_c(m[6], cz * cz, g[i]);
+      add_c(m[7], cx * cy, g[i]);
+      add_c(m[8], cx * cz, g[i]);
+      add_c(m[9], cy * cz, g[i]);
+      add_c(m[10], cx * cy * cy, g[i]);
+      add_c(m[11], cx * cz * cz, g[i]);
+      add_c(m[12], cy * cx * cx, g[i]);
+      add_c(m[13], cy * cz * cz, g[i]);
+      add_c(m[14], cz * cx * cx, g[i]);
+      add_c(m[15], cz * cy * cy, g[i]);
+      add_c(m[16], cx * cy * cz, g[i]);
     }
   }
 }
@@ -102,9 +102,20 @@ struct BlockField {
   KOKKOS_FORCEINLINE_FUNCTION auto data() const { return v.data(); }
   KOKKOS_FORCEINLINE_FUNCTION auto operator()(int p, int b, int) const { return v(p, b); }
 };
-struct NoBlockSources {};  // the kernels without a sponge and without sources
-template <class Real, class CView>
+struct NoBlockSources {  // the kernels without a sponge and without sources
+  static constexpr bool planes = false;
+};
+// Planes: the kernels of an ocean surface layer, compiled apart from the others, which stay
+// the same code. They have the stress of a free-slip face (stress_term in boundary.hpp) and
+// the rotation that differs from plane to plane of z (set_rotation_profile), as ForcingRot
+// (forcing.hpp): rot[0] is the rate r of the cell's plane, the largest |component| of Omega on
+// this level, rot[1..3] the direction Omega / r. With the rate s of the sponge the cell has
+// sig = max(s, r) and the matrix of drag_matrix() with the factors s / sig and Omega / sig;
+// the target of the sponge is then the velocity ut' at which the two forces cancel (the solver
+// stores it in sponge.utf).
+template <class Real, class CView, bool Planes = false>
 struct BlockSources {
+  static constexpr bool planes = Planes;
   Forcing<Real, BlockField<CView>> sponge;        // sponge, sig, ut, utf (the force part unused)
   ScalarSources<Real, BlockField<CView>> scalar;  // rate, g, q, sig, targets
   // The sponge at padded cell p of block b, for flow_cell().
@@ -113,6 +124,29 @@ struct BlockSources {
     c.sig = sponge.template sigma<Real>(p, b, 0);
     for (int a = 0; a < 6; ++a) c.w[a] = sponge.w[a];
     sponge.target(p, b, 0, c.ut);
+    if constexpr (Planes) add_rotation(p, b, c);
+    return c;
+  }
+  CView rot[4];  // empty: no rotation per plane
+  KOKKOS_FORCEINLINE_FUNCTION void add_rotation(int p, int b, SpongeCell<Real>& c) const {
+    if (rot[0].data() == nullptr) return;
+    const Real s = c.sig, r = rot[0](p, b);
+    Real ws = Real(1), wr = Real(1);  // s / sig and r / sig
+    if (s > r)
+      wr = r / s;
+    else if (r > Real(0))
+      ws = s / r;
+    c.sig = s > r ? s : r;
+    c.w[0] = c.w[1] = c.w[2] = ws;
+    for (int k = 0; k < 3; ++k) c.w[3 + k] = wr * rot[1 + k](p, b);
+  }
+  // The same with the rotation per plane in either kind: for the outputs and the initial state.
+  KOKKOS_FORCEINLINE_FUNCTION SpongeCell<Real> cell_all(int p, int b) const {
+    SpongeCell<Real> c;
+    c.sig = sponge.template sigma<Real>(p, b, 0);
+    for (int a = 0; a < 6; ++a) c.w[a] = sponge.w[a];
+    sponge.target(p, b, 0, c.ut);
+    add_rotation(p, b, c);
     return c;
   }
 };
@@ -129,7 +163,8 @@ struct BlockSources {
 //   scalar   : C, and the flux J' = J + (Q/2) rho u
 // The third moments move with j (S_abb += c_s^2 (j' - j)), which keeps the
 // third-order non-equilibrium part a_abb = S_abb - c_s^2 j_a, and the second
-// moments lose the part -(u Fs + Fs u) / 2 of the sponge force Fs. HaloFill then
+// moments lose the part -(u Fs + Fs u) / 2 of the sponge force Fs, which they have with
+// ForceTerm::Guo only (second). HaloFill then
 // adds the sponge force and the source of the target cell.
 template <class S, class Real, class FView, class FlagView, class TableView, class MView,
           class CellList, class NbrView, class ScalarsT, int B, class Src = NoBlockSources>
@@ -150,15 +185,22 @@ struct StoreMoments {
   FView bc_u = {};           // inlet profile velocities, as in BlockStreamCollide
   int only = -1;             // >= 0: write the record of this scalar alone (set_scalar)
   Src src = {};              // this level's sponge and scalar sources
+  Real second = 1;           // 0 with ForceTerm::FirstOrder: a force adds nothing to the second moments
   // Wall fractions of interpolated bounce-back, as in BlockStreamCollide.
   BlockLinks<typename FView::device_type> links = {};
 
   // Pre-collision populations of the flow at fluid cell p of block b.
   KOKKOS_FORCEINLINE_FUNCTION void pull(int p, int b, int x, int y, int z, Real* gp) const {
+    pull(p, b, x, y, z, [&](int i) { return Real(read_up<S, B>(g, nbr, x, y, z, b, i)); }, gp,
+         NoGhost{});
+  }
+  // up(i): f*_i of the upstream neighbour; ghost(i, v): writes the new value of an outflow link.
+  template <class Up, class Ghost>
+  KOKKOS_FORCEINLINE_FUNCTION void pull(int p, int b, int x, int y, int z, const Up& up, Real* gp,
+                                        const Ghost& ghost) const {
     const int row = links.at(p, b);
     pull_cell<S, Real, true>(
-        table, [&](int i) { return flags(p + Shape::up(S::cx(i), S::cy(i), S::cz(i)), b); },
-        [&](int i) { return Real(read_up<S, B>(g, nbr, x, y, z, b, i)); },
+        table, [&](int i) { return flags(p + Shape::up(S::cx(i), S::cy(i), S::cz(i)), b); }, up,
         [&](int i) { return Real(g(p, i, b)); }, gp,
         make_link_fns(
             [&](int k) { return links.frac(row, k); },
@@ -166,8 +208,8 @@ struct StoreMoments {
             [&](int k) {
               return !is_boundary(flags(p + Shape::up(S::cx(k), S::cy(k), S::cz(k)), b));
             }),
-        NoGhost{},
-        make_bc_extra<Real>(
+        ghost,
+        make_bc_extra<Real, Src::planes>(
             [&](int k, int j) { return Real(read_at<S, B>(g, nbr, x, y, z, b, k, j)); },
             [&](int i, Real* u) {
               const int q = p + Shape::up(S::cx(i), S::cy(i), S::cz(i));
@@ -223,8 +265,8 @@ struct StoreMoments {
     const Real h[3] = {Real(0.5) * (F[0] - Fb[0]), Real(0.5) * (F[1] - Fb[1]),
                        Real(0.5) * (F[2] - Fb[2])};
     for (int a = 0, c = 1 + 2 * D; a < D; ++a) {
-      m[1 + D + a] += Real(2) * ru[a] * h[a] / m[0];                                   // Saa
-      for (int e = a + 1; e < D; ++e) m[c++] += (ru[a] * h[e] + ru[e] * h[a]) / m[0];  // Sae
+      m[1 + D + a] += second * (Real(2) * ru[a] * h[a] / m[0]);                                   // Saa
+      for (int e = a + 1; e < D; ++e) m[c++] += second * ((ru[a] * h[e] + ru[e] * h[a]) / m[0]);  // Sae
     }
     for (int a = 0; a < S::dim; ++a) {
       const Real d = h[a];

@@ -43,6 +43,7 @@ $\sum_i \mathbf{c}_i f_i^* = \sum_i \mathbf{c}_i f_i + \mathbf{F}$.
 | 0.51–0.55 | 0.003–0.017 | high Re on a coarse grid; BGK may become unstable |
 | 0.6–0.8 | 0.033–0.1 | accurate walls and forces (recommended) |
 | 1 | 1/6 | the equilibrium is reached in one step; walls shift slightly with BGK |
+| above 1 | above 1/6 | few time steps; take TRT, and `forcing="first_order"` for a steady or slow flow under a force that differs from place to place ([methods §5.1](../methods.md#51-steady-flow-and-the-time-step-forcingfirst_order)) |
 
 ## TRT, MRT and LES: `CollisionModel<Real>` (both solvers)
 
@@ -50,8 +51,18 @@ Chosen with `Config::collision` (`BGK`, `TRT`, `MRT`), `Config::trt_lambda`
 (Λ, default 3/16) and `Config::smagorinsky` ($C_s$, default 0 = off). With the
 defaults the kernel never touches `CollisionModel`: `flow_cell()` gets the
 empty tag `BgkOnly` and runs `collide()` above, so results are bit-identical
-to the plain BGK solver. Physics and references: [methods §4.1](../methods.md#41-trt-mrt-hrr-and-the-smagorinsky-les-model).
+to the plain BGK solver. (`Config::forcing = FirstOrder` goes through
+`CollisionModel` with BGK too: its member `second` is the factor of the
+second-order part of $F_i$.) Physics and references: [methods §4.1](../methods.md#41-trt-mrt-hrr-and-the-smagorinsky-les-model).
 User guide with worked examples and measurements: [collision-guide.md](../collision-guide.md).
+
+```{image} ../pictures/collision_models.png
+:alt: Five rows: the kind of flow, the collision model to use for it with its call, and what the model relaxes at which rate
+:width: 100%
+:target: ../_images/collision_models.png
+```
+
+*Which collision for which flow, and what each relaxes at which rate. Click the picture to enlarge it.*
 
 | Step | Formula | Function |
 |---|---|---|
@@ -59,7 +70,7 @@ User guide with worked examples and measurements: [collision-guide.md](../collis
 | odd rate | $\dfrac{1}{\omega_-} = \dfrac{\Lambda}{1/\omega_+ - 1/2} + \dfrac12$ | `omega_minus()` |
 | TRT | $f_i^* = f_i - \omega_+(f_i^+ - f_i^{eq+}) - \omega_-(f_i^- - f_i^{eq-}) + (1-\tfrac{\omega_+}{2})F_i^+ + (1-\tfrac{\omega_-}{2})F_i^-$, with $g_i^\pm = (g_i \pm g_{\bar i})/2$ | `CollisionModel::collide()` |
 | MRT | $f^* = f - M^{-1}\left[S\,M(f - f^{eq}) - (I - S/2)\,M F\right]$, computed as TRT + $\sum_{k \in \text{fixed}} \mathbf m_k\,(s_k - \omega_+)\,\mathbf m_k\cdot(f - f^{eq} + F/2)/\lVert \mathbf m_k\rVert^2$ subtracted | `CollisionModel::collide()`, `MrtBasis<S>` |
-| LES | $\Pi_{\alpha\beta} = \sum_i c_{i\alpha}c_{i\beta}(f_i - f_i^{eq} + F_i/2)$, $\tau = \tfrac12\left(\tau_0 + \sqrt{\tau_0^2 + 18\sqrt2\,C_s^2\lVert\Pi\rVert/\rho}\right)$ | `smagorinsky_omega()` |
+| LES | $\Pi_{\alpha\beta} = \sum_i c_{i\alpha}c_{i\beta}(f_i - f_i^{eq} + F_i/2)$, $\tau = \tfrac12\left(\tau_0 + \sqrt{\tau_0^2 + 18\sqrt2\,C_s^2\lVert\Pi\rVert/\rho}\right)$ | `smagorinsky_omega()`, `smagorinsky_rate()`, which also gives $\nu_t$ for an [eddy diffusivity](scalar.md#eddy-diffusivity--eddymodelreal-eddy_diffusivityhpp) |
 
 `MrtBasis<S>` holds, per moment row $k$, the polynomial $m_k(\mathbf c_i)$,
 its squared norm, and its relaxation class: conserved (ρ, **j**), shear
@@ -79,11 +90,39 @@ full $M^{-1} S M$ product (the rates of the conserved rows drop out), with
 Momentum: all three give $\sum_i \mathbf c_i f_i^* = \mathbf j + \mathbf F$
 (the momentum rate drops out), so `velocity()` and the outputs are unchanged.
 
-`collide()` computes $f^{eq}$, the Guo term and the (LES) rate, then calls
-`relax<S>(f, eq, F, wp, store)`, which does the relaxation for *any* given
-equilibrium and forcing term. The two-phase hydrodynamics
-([phase_field.md](phase_field.md)) call `relax()` with their own
-$g^{eq}$ and $F_i$.
+`collide()` has two forms. TRT, BGK with an eddy viscosity and, on a GPU, MRT take two opposite
+directions at a time (below). MRT on a CPU goes direction by direction (`collide_sums()`), because
+there the pairs took 1.3 to 2 times as long (D3Q19, 8 cores): it computes $f_i^{eq}$, $F_i$ and the
+(LES) rate, then calls `relax<S>(f, eq, F, wp, store)`, which does the relaxation for *any* given
+equilibrium and forcing term. The two-phase hydrodynamics ([phase_field.md](phase_field.md)) call
+`relax()` with their own $g^{eq}$ and $F_i$.
+
+### Two opposite directions at a time: `collide_pairs()`
+
+The equilibrium and the forcing term of $i$ and $\bar i$ are the same up to the sign of the odd
+part, so each part is computed once for the pair. With $s = f_i + f_{\bar i}$ and
+$d = f_i - f_{\bar i}$:
+
+$$
+\begin{aligned}
+s^{eq} &= 2 w_i \rho \left(1 + \tfrac92 (\mathbf c_i \cdot \mathbf u)^2 - \tfrac32 \mathbf u^2\right), &
+F^s &= 2 w_i \left(9\, (\mathbf c_i \cdot \mathbf u)(\mathbf c_i \cdot \mathbf F) - 3\, \mathbf u \cdot \mathbf F\right), \\
+d^{eq} &= 6 w_i \rho\, \mathbf c_i \cdot \mathbf u, &
+F^d &= 6 w_i\, \mathbf c_i \cdot \mathbf F, \\
+E &= \tfrac12 \left[s - \omega_+ (s - s^{eq}) + \left(1 - \tfrac{\omega_+}{2}\right) F^s\right], &
+O &= \tfrac12 \left[d - \omega_- (d - d^{eq}) + \left(1 - \tfrac{\omega_-}{2}\right) F^d\right], \\
+f_i^* &= E + O, & f_{\bar i}^* &= E - O.
+\end{aligned}
+$$
+
+These are the sums of the table in another order, so the result is that of `collide_sums()` to
+round-off (`tests/test_collision_pairs.cpp`). The two second-order parts are one product each,
+because $s^{eq} - \tfrac12 F^s = w_i \left(A + 9\, (\mathbf c_i \cdot \mathbf u)(\mathbf c_i \cdot \mathbf a)\right)$ with
+$A = 2\rho - 3\rho\, \mathbf u^2 + 3\, \mathbf u \cdot \mathbf F$ and $\mathbf a = \rho \mathbf u - \mathbf F$, and only
+$c_{i\alpha} \in \{-1, 0, 1\}$ is left in the scalar products. The stress $\Pi$ of the eddy viscosity
+needs only $s - s^{eq} + \tfrac12 F^s$, because the odd parts cancel in it. So do the moments
+$\mathbf m_k \cdot (f - f^{eq} + F/2)$ of MRT: its fixed-rate rows are even, and their correction is
+subtracted from $E$. With `forcing="first_order"` $F^s = 0$.
 
 ## HRR: `HrrModel<Real>` / `HrrCell<Real>` (`hrr.hpp`)
 

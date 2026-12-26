@@ -65,14 +65,16 @@ converge at large conductivity penalties. See
 by IBM markers or by interpolated bounce-back links. One steady adjoint solve
 gives ∂J/∂X for every marker position and weight and ∂J/∂q for every link
 fraction; `FourierShape.gradient` turns them into the gradient with respect to
-the Fourier coefficients of a body of fixed area.
+the Fourier coefficients of a body of fixed area, `CurveShape.gradient` with
+respect to the design variables of an outline of your own.
 [`docs/adjoint/shape_optimize.py`](../adjoint/shape_optimize.py) minimizes
 drag with it. At Re = 0.48, C_D drops by 7.6 % and the optimization converges
 to a fore-aft symmetric, elongated body with rounded ends (9 Fourier modes do
 not reproduce Pironneau's 90° wedge). At Re = 40, C_D drops by 21 %, limited by
 the bound on the elongation mode.
-[`examples/adjoint_shape.py`](../../examples/adjoint_shape.py) is a short
-version of it in a channel that runs in a minute. See
+[`examples/adjoint_shape.py`](../../examples/adjoint_shape.py) optimizes a body in
+a channel at Re = 40 with an outline that suits slender bodies: C_D drops by
+42 % ([its page](../examples/adjoint_shape.md)). See
 [docs/adjoint-guide.md §15](../adjoint-guide.md#15-shape-sensitivities).
 
 ![Borrvall–Petersson double pipe optimized with the adjoint](../adjoint/double_pipe.png)

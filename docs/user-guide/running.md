@@ -72,6 +72,15 @@ The folder `running_out/` then holds `flow.pvd` with four `.vti` files, eight
 and has nothing left to do. Change `stop_step` to 6000 and it runs the 2000
 steps that are missing.
 
+```{image} ../pictures/run_schedule.png
+:alt: A time line from step 0 to step 4000 with one row for each thing attached to the runner and a mark at every step where it is due
+:width: 100%
+:target: ../_images/run_schedule.png
+```
+
+*The run of the script above: one row for each thing that was attached, with a mark at every time step
+where it is due. Click the picture to enlarge it.*
+
 ## Schedules
 
 A schedule says when something is due. Steps are the solver's `time_step`,
@@ -194,6 +203,15 @@ of the check, not of the cause. `check=None` switches the check off.
 - A `runner.H5Series(path, fields)` writes every snapshot into one HDF5 file
   with an XDMF file for ParaView, in the units of `run.sim`
   ([below](#hdf5-output-with-an-xdmf-file)).
+
+```{image} ../pictures/output_files.png
+:alt: Four rows: the call in the script, the files it writes, and the program or call that opens them, for a VTK series, an HDF5 series, a NumPy series and checkpoints
+:width: 100%
+:target: ../_images/output_files.png
+```
+
+*The three writers and the checkpoints of [Checkpoints and pickup](#checkpoints-and-pickup): what each
+writes and what opens it. Click the picture to enlarge it.*
 
 `fields` is a list of solver methods that return an array (`"density"`,
 `"velocity"`, `"scalar"`, `"vorticity"`, ...) or a dict of functions
@@ -390,7 +408,10 @@ Not restored by a pickup:
   restart).
 
 A checkpoint that does not fit the solver (another grid, lattice or
-precision) is an error, not a fresh start.
+precision) is an error, not a fresh start. One from a run with another time step
+or viscosity gives a warning. A set-up that has no checkpoint yet
+([which ones](checkpoint.md)) gives its error at the start of `run()`, not when
+the first checkpoint is due.
 
 ## With physical units
 

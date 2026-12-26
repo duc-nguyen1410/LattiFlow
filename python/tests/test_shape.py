@@ -58,6 +58,25 @@ def test_fourier_jacobians():
     assert np.all((q > 0) & (q <= 1))
 
 
+@pytest.mark.parametrize("n", [45, 64])
+def test_curve_shape_agrees_with_fourier_shape(n):
+    fs = sh.FourierShape(center=(16.3, 15.8), modes=3, area=np.pi * 5.0**2, n_markers=n)
+
+    def outline(p, s):  # the same curve, as a function
+        r = fs.radius(p, s)[0]
+        return 16.3 + r * np.cos(s), 15.8 + r * np.sin(s)
+
+    r = np.random.default_rng(1).standard_normal((n, 4))
+    result = {"positions": r[:, :3], "weights": r[:, 3]}
+    for turn in (1, -1):  # s against the clock, and with it: the markers in reverse order
+        body = sh.CurveShape(lambda p, s: outline(p, turn * s), n_markers=n)
+        for a, b in zip(body.markers(P0), fs.markers(P0)):
+            assert np.allclose(a[::turn], b, rtol=0, atol=1e-8)
+        assert abs(body.area_of(P0) - np.pi * 25) < 1e-3
+    body = sh.CurveShape(outline, n_markers=n)
+    assert np.allclose(body.gradient(P0, result), fs.gradient(P0, result), rtol=1e-8)
+
+
 @pytest.mark.parametrize("collision", ["bgk", "trt"])
 def test_step_transpose(collision):
     s, g, body = channel(collision=collision)

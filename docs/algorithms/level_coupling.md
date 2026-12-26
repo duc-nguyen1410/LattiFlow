@@ -7,6 +7,15 @@ scales with τΔx, which differs by a factor of about 2 between levels. The
 refined solver sends **moments** across an interface and rebuilds the
 populations on the other side.
 
+```{image} ../pictures/level_edge.png
+:alt: Two rows of three steps: from coarse to fine cells (moments, interpolate, build populations) and from fine to coarse cells (moments, average, build populations), each with a sketch of the halo cells
+:width: 100%
+:target: ../_images/level_edge.png
+```
+
+*The two directions at a glance, for BGK without a force. The sections below give the rule with a force and
+for the other collision models. Click the picture to enlarge it.*
+
 ## Moment records: `refined_moments.hpp`
 
 | Name | What it does |
@@ -23,6 +32,13 @@ collision, which the populations no longer contain, and `mom_old` is
 overwritten at the next step. `interface_cells(level)`,
 `interface_records(level)` and `set_interface_records(values, level)` read and
 set it for the fluid cells; `set_populations` alone derives it anew.
+
+On a CPU the kernel of the time step writes the records on the way, from the
+populations that it has streamed anyway
+([refined_step.md](refined_step.md#rows-on-a-cpu)), and
+the numbers of a record lie side by side in memory, because the interpolation
+reads whole records. On a GPU the same number of all records lies side by side.
+A checkpoint file has the order of the GPU in both cases.
 
 At the start there is no last collision. `fill_flow()` and `fill_scalar()`
 therefore write two states: the current buffer after a collision
@@ -52,7 +68,10 @@ $$\Pi^{neq,t} = \sigma\left[\Pi^{neq} + \tfrac12(\mathbf u\mathbf F_s + \mathbf 
 because a force adds $-\tfrac12(\mathbf u\mathbf F + \mathbf F\mathbf u)$ to
 $\Pi^{neq}$ whatever τ is; only the stress of the velocity gradients is
 proportional to $\tau\Delta x$. Rescaling all of it with σ left an error at the
-level edge proportional to $\mathbf u\mathbf F$.
+level edge proportional to $\mathbf u\mathbf F$. With `forcing="first_order"` a
+force adds nothing to $\Pi^{neq}$: the argument `half` of `rescale_stress()` is
+0 instead of ½, and so is the same factor in `HaloFill::to_coarse()`, which
+converts the fine neighbours of a coarse cell for the gradients.
 `third_order()` gives the third-order Hermite part (on D3Q19, which has no
 corner velocities, the orthogonal combinations $H_{abb}\pm H_{acc}$ are used).
 It matters with a body force: it carries momentum across an interface
@@ -99,6 +118,49 @@ $a_1$ is the stress of the strain rate that σ < 1 blends in).
 
 Scalars go the same way: `rebuild_scalars()` rebuilds $h_i$ from $C$,
 $\mathbf J$ and the rescaled non-equilibrium flux $\mathbf J - C\mathbf u$.
+
+`HaloFill` fills one halo cell. A GPU runs it for every cell. A CPU runs
+`FillCells` (`refined_rows.hpp`), which takes 16 halo cells at a time:
+
+1. The moments, cell by cell, with the functions of `HaloFill` (`coarse_at()`,
+   `neighbour()`, `slope()`, `mean_of_fine()`). The $2^{d-1}$ or more halo
+   cells in one coarse cell share its record and its gradients, which are
+   computed once.
+2. The populations of the 16 cells in a loop with vector instructions, with
+   `neq_scales()` and `rebuild()`, `rebuild_model()` or `rebuild_hrr()`.
+
+Both call the same functions, so a change of a formula in `level_coupling.hpp`
+holds for both. A new step in `HaloFill::operator()` needs its place in
+`FillCells::cells()` too. Scalars with an eddy diffusivity (`EddyModel`) are filled by
+`HaloFill` on a CPU too.
+
+### Scalars with an eddy diffusivity
+
+The filter width of the Smagorinsky model is the cell of each level, so the diffusivity
+$D + \nu_t/Pr_t$ jumps at the edge between two levels, in physical units by up to a factor of four. The flux of
+the scalar is the same on both sides of such an edge, and its gradient jumps. The rescaling above assumes
+the same gradient on both sides, therefore `add_eddy()` changes it for these scalars. With $e = \nu_t/(c_s^2 Pr_t)$ of
+the source cell, $r = \Delta x_t/\Delta x_s$, and $\tau_{0,t}$, $\tau_{0,s}$ the values of $D$ alone,
+
+$$
+\tau_s = \tau_{0,s} + e,\qquad \tau_t = \tau_{0,t} + r\,e,\qquad
+k = \frac{\tau_s - ½}{\tau_t - ½},\qquad \sigma = \frac{\tau_t}{\tau_s}\,k .
+$$
+
+$k$ is the ratio of the two gradients, each per cell of its own level, for the same flux; without a jump
+$k = r$, which is the formula above. The centre of the halo cell lies half a cell beyond the edge, where the
+gradient is $kG$ and not $rG$, so $C$ there changes by
+
+$$
+\Delta C = \pm\tfrac12\,(k - r)\,G,\qquad G = -\frac{J_n - C j_n}{c_s^2\tau_s},
+$$
+
+with $n$ the axis across the edge, $G$ the gradient per cell of the source level, and + where the halo cell lies above the edge.
+With uniform shear along the edge, the steady profile of the scalar between two walls then has an error below
+$10^{-5}$ of their difference (`test_steady_flux`).
+
+The flow has no such correction: with LES the shear stress jumps at a level edge
+([known issue 38](../known-issues.md)).
 
 ## A force that changes during a run
 
@@ -153,6 +215,7 @@ C,\qquad \mathbf J' = \mathbf J + \tfrac{Q}{2}\,\rho\mathbf u .$$
 $\mathbf F_b$: body force and buoyancy, the force `Buoyancy::from_record`
 gives.) The record then holds the velocity and the scalar value themselves,
 which are the same on every level, and it does not depend on the rates.
+With `forcing="first_order"` a force adds nothing to the second moments, so $S'_{ab} = S_{ab}$.
 `HaloFill` adds what belongs to the target cell: `add_sponge()` adds
 $-\sigma_t\rho(\mathbf u - \mathbf u_t)$ with the rate and target at the halo
 cell to the target force of `rebuild()`, and `rebuild_scalars()` builds the

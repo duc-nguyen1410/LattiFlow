@@ -22,6 +22,19 @@ using Src = std::conditional_t<Sources, BlockSources<Real, typename SolverT<Exec
   template void SolverT<Exec>::store_moments<Src<Exec, Sources>>(                    \
       int, const SolverT<Exec>::FView&, const SolverT<Exec>::ScalarsT&,              \
       const SolverT<Exec>::MView&, int, const Src<Exec, Sources>&);
+// the same with the kernels of an ocean surface layer (BlockSources with Planes)
+template <class Exec>
+using Planes = BlockSources<Real, typename SolverT<Exec>::CView, true>;
+#define LF_STREAM_COLLIDE_PLANES(Exec, Scalars)                                \
+  template void SolverT<Exec>::stream_collide<true, Scalars, Model, Planes<Exec>>( \
+      int, const Model&, const Planes<Exec>&);
+#define LF_HALOS_PLANES(Exec)                                   \
+  template void SolverT<Exec>::fill_halos<Model, Planes<Exec>>( \
+      int, Real, const Model&, const Planes<Exec>&);
+#define LF_MOMENTS_PLANES(Exec)                                         \
+  template void SolverT<Exec>::store_moments<Planes<Exec>>(             \
+      int, const SolverT<Exec>::FView&, const SolverT<Exec>::ScalarsT&, \
+      const SolverT<Exec>::MView&, int, const Planes<Exec>&);
 // finite-volume scalars: no dependence on the collision model
 #define LF_FV(Exec)                                                                              \
   template void SolverT<Exec>::fv_copy(int, int, bool);                                          \
@@ -36,11 +49,29 @@ using Src = std::conditional_t<Sources, BlockSources<Real, typename SolverT<Exec
                                           const SolverT<Exec>::TableView&);                      \
   template void SolverT<Exec>::Weno::means(int, SolverT<Exec>::Weno::Field&,                     \
                                            const SolverT<Exec>::FView&);                         \
+  template void SolverT<Exec>::Weno::close_eddy(int);                                            \
   template void SolverT<Exec>::Weno::face_mass(int);                                             \
+  template double SolverT<Exec>::Weno::outflow(int) const;                                       \
   template void SolverT<Exec>::Weno::step(int, int, double,                                      \
-                                          const SolverT<Exec>::Weno::Source&,                    \
+                                          const SolverT<Exec>::Weno::Source&, double,            \
                                           const SolverT<Exec>::TableView&);                      \
   template void SolverT<Exec>::Weno::finish(int, const SolverT<Exec>::TableView&);
+// two fluids: the collision model is chosen in the kernels
+#define LF_TWO_FLUIDS(Exec)                                                          \
+  template void SolverT<Exec>::add_phase_field(const PhaseField&);                   \
+  template void SolverT<Exec>::set_phase(const ScalarFn&, const ScalarFn&);          \
+  template std::vector<double> SolverT<Exec>::phase(int) const;                      \
+  template std::vector<double> SolverT<Exec>::pressure(int) const;                   \
+  template double SolverT<Exec>::light_fluid() const;                                \
+  template void SolverT<Exec>::advance_two_fluids(int);                              \
+  template void SolverT<Exec>::phase_values(int, int, const SolverT<Exec>::ValuesView&) const; \
+  template void SolverT<Exec>::find_interface(int, int);                             \
+  template void SolverT<Exec>::phase_transfer(const TransferPlan<@LF_LATTICE@::dim>&, \
+                                              const std::vector<SolverT<Exec>::PhaseMoves>&, \
+                                              SolverT<Exec>::PhaseRoom&,             \
+                                              std::vector<SolverT<Exec>::Level>&);   \
+  template void SolverT<Exec>::phase_fill(int, const SolverT<Exec>::PhaseMoves&,     \
+                                          const SolverT<Exec>::Level&, SolverT<Exec>::Level&);
 
 #if defined(KOKKOS_ENABLE_CUDA) || defined(KOKKOS_ENABLE_HIP) || defined(KOKKOS_ENABLE_SYCL)
 #define LF_EXEC Kokkos::DefaultExecutionSpace

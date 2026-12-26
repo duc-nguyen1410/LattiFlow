@@ -1,7 +1,12 @@
 """Unstable eigenvector of the conduction state in 2D Rayleigh-Benard
 (same box as ecs_rbc_validation.py): Newton for the conduction state, Arnoldi for the
 leading mode (ecs.stability drops lattice odd-even modes), then temperature and
-velocity of the mode from the solver outputs, (out(x + a m) - out(x)) / a.
+velocity of the mode from the fields of the simulation, (out(x + a m) - out(x)) / a.
+The layer is periodic, so the place of the rolls along x is arbitrary and can change
+from one computer to another.
+
+The case is set up with lattiflow.Simulation in the units of ecs_onset.py, which states
+the equations: lengths in H, times in H^2 / kappa, velocities in kappa / H.
 
 Run: python examples/ecs_rbc_mode.py [--H 32 --ra 1900]
 Writes rbc_onset_H{H}/mode_Ra{ra}.png and .npz.
@@ -22,24 +27,26 @@ p.add_argument("--H", type=int, default=32)
 p.add_argument("--ra", type=float, default=1900)
 p.add_argument("--device", default="auto")
 args = p.parse_args()
-H, nx, ny = args.H, 2 * args.H, args.H + 2
+H, nx = args.H, 2 * args.H                 # cells between the plates and along x
 
-s = lf.Solver((nx, ny), tau=0.8, device=args.device, precision="double")
-hot, cold = s.add_boundary("wall", scalar=1.0), s.add_boundary("wall", scalar=0.0)
-ids = np.zeros((nx, ny), np.uint8)
-ids[:, 0], ids[:, -1] = hot, cold
-s.geometry = ids
-s.add_scalar(s.viscosity, expansion=1.0, reference=0.5)
-s.gravity = (0.0, -args.ra * s.viscosity ** 2 / H ** 3)
-s.set_scalar(np.tile(np.linspace(1, 0, ny), (nx, 1)))
-t_diff = H * H / s.viscosity
-steps = int(0.2 * t_diff) | 1
+Pr = 1.0
+nu, kappa = Pr, 1.0                        # viscosity and diffusivity: in front of lap u and lap T
+# lattice_velocity, the unit kappa / H in cells per time step, sets the time step: with 0.1 / H
+# the viscosity is 0.1 cells^2 per step.
+sim = lf.Simulation((2.0, 1.0), ref_length=1.0, cells=H, ref_velocity=1.0, lattice_velocity=0.1 / H,
+                    viscosity=nu, density=1.0, periodic=(True, False), device=args.device)
+sim.add_scalar(kappa, buoyancy=(0.0, args.ra * Pr), reference=0.5, name="T")
+sim.set_boundary("y-", "wall", scalar=1.0)                # hot
+sim.set_boundary("y+", "wall", scalar=0.0)                # cold
+sim.set_scalar(lambda x, y: 1.0 - y, "T")
+steps = sim.units.steps(0.2)               # flow-map time 0.2 H^2 / kappa in time steps ...
+steps -= 1 - steps % 2                     # ... an odd number
 
-fmap = ecs.FlowMap(s)
+fmap = ecs.FlowMap(sim.solver)
 x = ecs.newton(fmap, fmap.state(), steps, tol=1e-11 * np.linalg.norm(fmap.state())).x
 st = ecs.stability(fmap, x, steps, n=60, tol=1e-6, nconv=6, nmodes=6)
 i = 0  # leading mode (ecs.stability drops the lattice odd-even modes)
-lam = st.growth_rate[i] * t_diff
+lam = st.growth_rate[i] / sim.units.dt     # per time step -> kappa / H^2
 m = st.modes[:, i]
 m = np.real(m * np.exp(-0.5j * np.angle(np.sum(m * m))))  # real eigenvalue: make the vector real
 m = fmap.project(m)
@@ -48,7 +55,7 @@ m /= np.linalg.norm(m)
 
 def outputs(state):
     fmap.set_state(state)
-    return s.scalar()[:, 1:-1].copy(), s.velocity()[:, :, 1:-1].copy()
+    return sim["T"], sim["u"]
 
 
 a = 1e-5
@@ -56,11 +63,9 @@ T0, u0 = outputs(x)
 T1, u1 = outputs(x + a * m)
 dT, du = (T1 - T0) / a, (u1 - u0) / a
 scale = np.abs(dT).max()
-dT, du = dT / scale, du / scale  # normalise max |T'| = 1
-# velocity in units of kappa / H (with T' max = 1)
-du *= H / s.viscosity
+dT, du = dT / scale, du / scale  # normalise max |T'| = 1; velocity in kappa / H
 
-xc, yc = (np.arange(nx) + 0.5) / H, (np.arange(H) + 0.5) / H
+xc, yc = sim.coordinates()
 out = pathlib.Path(f"rbc_onset_H{H}")
 out.mkdir(exist_ok=True)
 np.savez(out / f"mode_Ra{args.ra:.0f}.npz", x=xc, y=yc, T=dT, ux=du[0], uy=du[1],

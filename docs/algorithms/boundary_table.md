@@ -7,6 +7,15 @@ view `flags_`). The id says what the cell is; a 256-entry **table** says what
 that id does. This keeps the per-cell memory at one byte, and changing a
 boundary (for example the inlet velocity) only changes one table entry.
 
+```{image} ../pictures/cell_ids.png
+:alt: A small channel as a grid of numbers: 0 fluid, 1 wall, 2 inlet, 3 outlet, 4 body, 128 porous zone; an arrow leads to the table with one row for each number
+:width: 100%
+:target: ../_images/cell_ids.png
+```
+
+*The ids of a small channel with a body and a porous zone, and the rows of the table
+that they point to. Click the picture to enlarge it.*
+
 ## Id ranges
 
 | Id | Meaning | Updated by the kernel? |

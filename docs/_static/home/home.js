@@ -19,7 +19,7 @@
     const win = document.querySelector(".lf-win");
     if (win) {
         const steps = all(".lf-step", win), clips = steps.map(step => step.querySelector("video"));
-        const buttons = all(".lf-chips button", win), tabs = all(".lf-tabs button", win);
+        const buttons = all(".lf-chips button", win), rows = all(".lf-chips", win), tabs = all(".lf-tabs button", win);
         const playButton = win.querySelector("[data-do=play]");
         let now = 0, playing = !still, visible = false;
         let tour = !still;                      // at the end of a clip the next step follows
@@ -36,21 +36,31 @@
             });
         };
 
+        // Rows of buttons that are too long scroll sideways; the steps fade out where their row goes on.
+        const fade = () => rows.forEach(row => {
+            row.classList.toggle("lf-left", row.scrollLeft > 1);
+            row.classList.toggle("lf-right", row.scrollWidth - row.clientWidth - row.scrollLeft > 1);
+        });
+        const center = () => {                  // the chosen buttons into the middle of their rows
+            for (const b of [tabs[steps[now].dataset.tab], buttons[now]]) {
+                const row = b.parentNode, place = b.getBoundingClientRect(), frame = row.getBoundingClientRect();
+                row.scrollLeft += place.left - frame.left - (frame.width - place.width) / 2;
+            }
+            fade();
+        };
+
         const go = n => {
             clips[now].pause();
             now = inWindow(n);
             const tab = steps[now].dataset.tab;
             steps.forEach((step, i) => step.classList.toggle("lf-on", i === now));
-            all(".lf-chips", win).forEach(row => row.classList.toggle("lf-on", row.dataset.tab === tab));
+            rows.forEach(row => row.classList.toggle("lf-on", row.dataset.tab === tab));
             tabs.forEach(b => b.toggleAttribute("aria-current", b.dataset.tab === tab));
             buttons.forEach((b, i) => {
                 b.toggleAttribute("aria-current", i === now);
                 b.firstChild.style.width = 0;
             });
-            for (const b of [tabs[tab], buttons[now]]) {                  // rows that scroll sideways on a phone
-                const row = b.parentNode, place = b.getBoundingClientRect(), frame = row.getBoundingClientRect();
-                row.scrollLeft += place.left - frame.left - (frame.width - place.width) / 2;
-            }
+            center();
             showPicture(clips[now]);
             clips[now].currentTime = 0;
             if (playing && visible) start(clips[now]);
@@ -103,9 +113,12 @@
             if (n >= 0) choose(n);
         };
         addEventListener("hashchange", fromAddress);
+        rows.forEach(row => { row.onscroll = fade; });
+        addEventListener("resize", fade);
         go(0);
         fromAddress();
         label();
+        document.fonts.ready.then(center);      // the letters of the page are wider than those before them
     }
 
     // ---- a clip with a chart and a slider ----

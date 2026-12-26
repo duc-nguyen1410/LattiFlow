@@ -532,7 +532,7 @@ template <class S, class Exec, class FView, class FlagView, class TableView, cla
 void strain_rate_moments(const FView& f, const FlagView& flags, const TableView& table,
                          const ForcingT& forcing, const LinkIdx& link_row, const LinkQ& link_q,
                          double tau, double smag_cs2, const Out& out, double tau_bulk = 0.0,
-                         const FView& bc_u = {}) {
+                         const FView& bc_u = {}, bool first_order = false) {
   using Real = typename FView::non_const_value_type;
   using Layout = typename FView::array_layout;
   const int nx = f.extent(0), ny = f.extent(1), nz = f.extent(2);
@@ -581,7 +581,7 @@ void strain_rate_moments(const FView& f, const FlagView& flags, const TableView&
               return Real(f(xs, ys, zs, i));
             },
             [&](int i) { return Real(f(x, y, z, i)); }, fi, links, NoGhost{},
-            make_bc_extra<Real>(
+            make_bc_extra<Real, true>(
                 [&](int k, int j) {
                   int xs, ys, zs;
                   up(k, xs, ys, zs);
@@ -617,10 +617,11 @@ void strain_rate_moments(const FView& f, const FlagView& flags, const TableView&
           velocity(rho, jx, jy, jz, fx, fy, fz, ux, uy, uz);
         }
         Real eq[S::Q], F[S::Q];
+        const Real part = Real(first_order ? 0 : 1) * inv_eps;  // as in CollisionModel
         double P[3][3] = {};
         for (int i = 0; i < S::Q; ++i) {
           eq[i] = feq<S>(i, rho, ux, uy, uz, inv_eps);
-          F[i] = guo_force<S>(i, ux, uy, uz, fx, fy, fz, inv_eps);
+          F[i] = guo_force<S>(i, ux, uy, uz, fx, fy, fz, part);
           const double d = double(fi[i]) - double(eq[i]) + 0.5 * double(F[i]);
           const double c[3] = {double(S::cx(i)), double(S::cy(i)), double(S::cz(i))};
           for (int a = 0; a < D; ++a)

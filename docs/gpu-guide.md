@@ -223,6 +223,14 @@ kernel writes them with a stride (§5.1, §12).
 
 ### 2.3 Two buffers, pull streaming, one fused kernel
 
+```{image} pictures/gpu_buffers.png
+:alt: A cell reads one population from each neighbour in the buffer f_, the kernel stream_collide does the five parts of the step, and the cell writes its nine populations into the buffer f_next_; then the buffers swap. Below, the order of the bytes: one array per population on a GPU, the populations of a cell side by side on a CPU
+:width: 100%
+:target: _images/gpu_buffers.png
+```
+
+*One step of one cell on a D2Q9 grid, and the order of the bytes of §2.2. Click the picture to enlarge it.*
+
 LattiFlow keeps **two full copies** of the populations, `f_` and `f_next_`
 (the "A–B" or two-lattice scheme). One step reads `f_` (post-collision
 populations at time t) and writes `f_next_` (time t + 1); then
@@ -256,20 +264,24 @@ The populations live in a local array `Real f[S::Q]` between the steps; all
 loops over $i$ are unrolled (`LATTIFLOW_UNROLL`, `stencils.hpp`). Each
 population is read once and written once per step.
 
-The kernel has five compile-time variants, chosen per call by
+The kernel has six compile-time variants, chosen per call by
 `advance()` in `solver_impl.hpp`:
 
 | `General` | `Scalars` | `Sources` | When | What it skips |
 |---|---|---|---|---|
 | `false` | `false` | `false` | no boundary cells, no scalars, no IBM body, zero body force | cell ids, boundary table, force: reads only f |
-| `true` | `false` | `false` | boundary cells or body force or IBM | |
-| `true` | `true` | `false` | at least one scalar | |
+| `true` | `false` | `false` | boundary cells, no scalars, no IBM body, zero body force | the force term (`NoForcing`; not for D3Q27) |
+| `true` | `false` | `false` | body force or IBM, with or without boundary cells | |
+| `true` | `true` | `false` | at least one lattice scalar | |
 | `true` | `false` or `true` | `true` | a body force per cell, a sponge layer (also a drag or a rotation) or a scalar source | |
 
 and a collision variant: plain BGK (`BgkOnly`) when `collision="bgk"` and
 `smagorinsky=0`, else `CollisionModel` (TRT, MRT, LES); HRR has its own
-kernel (`HrrStreamCollide`). The phase field has
-its own kernels (§6.6). A Coriolis vector per plane of the $z$ axis
+kernel (`HrrStreamCollide`). A CPU steps the cells beside a boundary cell in
+a second kernel
+([time step](algorithms/time_step.md#step_cells-a-short-form-for-most-cells)).
+Finite-volume scalars have kernels of their own; the flow kernel then also adds up the mass
+that they need (§6.2). The phase field has its own kernels (§6.6). A Coriolis vector per plane of the $z$ axis
 (`set_rotation_profile`: a Stokes drift, a sponge layer together with a
 rotation) uses the variants of the last row built a second time for the
 forcing type `ForcingRot` (3D lattices; [forcing](algorithms/forcing.md)), so
@@ -495,6 +507,14 @@ To follow a signal every step without leaving the loop, use
 
 ## 5. Getting data out: copies, zero-copy views, probes, VTK
 
+```{image} pictures/gpu_transfers.png
+:alt: Bars of the time that eight ways of getting data out of a GPU run take, in time steps: from 0.003 steps for a view of the populations to 150 steps for a VTK file
+:width: 100%
+:target: _images/gpu_transfers.png
+```
+
+*The measured times of §7.3 for the D2Q9 case, as bars. Click the picture to enlarge it.*
+
 ### 5.1 Getters that copy to the host
 
 | Python | C++ | What it does (`solver_impl.hpp`) | Bytes to the host |
@@ -605,19 +625,48 @@ per step. Boundary cells return at once and do no work.
 
 ### 6.2 Scalars and buoyancy
 
-Each scalar (at most 4, `kMaxScalars`) is updated **inside the flow kernel**
+Each lattice scalar (at most 4 scalars, `kMaxScalars`) is updated **inside the flow kernel**
 (`ScalarSet::update()`, `scalar.hpp`), right after the flow of the same cell,
 with the mass flux $\rho\mathbf u$ still in registers. It has its own two
 buffers of $Q_s$ populations (D2Q5 / D3Q7), swapped with the flow's. A
 buoyant scalar also stores its value $C$ per cell (`c_out`), which the next
 step's force reads. No extra kernel launch.
 
+A **finite-volume scalar** (`scheme="fv"`, `"weno5"`) moves once per window of $m \le 16$ flow
+steps ([algorithm](algorithms/weno_scalar.md#time-one-runge-kutta-step-per-window-of-flow-steps)).
+In a box with walls the kernels are:
+
+| Kernel | Runs | Does |
+|---|---|---|
+| `stream_collide_flux` | every flow step | the flow step, and the mass through the faces of each cell, added to the sum of the window |
+| `fv_links_near` | every flow step | the same sum in the cells beside a boundary cell, from a list |
+| `fv_start`, `fv_midpoint`, `fv_exchange` | once per window | density and length of the window; buoyancy at its middle; density at its end |
+| `weno_stage` or `muscl_stage` | per stage (3 or 2) | the short form of the stage |
+| `weno_stage_near`, `muscl_stage_near` | per stage | the full form in the cells beside boundaries, from a list |
+
+Two things decide the time of these kernels on a GPU:
+
+- **Populations read twice.** The mass flux is a sum of the populations that the flow step streams.
+  A kernel of its own reads all of them from the memory of the card a second time. Inside the flow
+  kernel, the three faces of a D3Q19 cell need 42 populations: 12 that the cell pulls in any case,
+  and 30 that its neighbours pull in the same kernel, which can come from the cache.
+- **Arrays indexed at run time.** Registers have no address. An array of a thread that is indexed
+  with a value known only while the kernel runs is therefore likely to be placed in *local memory*, which is
+  a part of the memory of the card, not of the chip
+  ([CUDA C++ Programming Guide, "Local Memory"](https://docs.nvidia.com/cuda/archive/12.8.0/cuda-c-programming-guide/)).
+  The full form of a stage finds neighbours, walls and ghost values in loops over axis, side and
+  distance. Compiled for an A30 it keeps 464 bytes per thread there, with 227 load and 125
+  store instructions in the code; the short form, with a constant in place of every index, keeps
+  none. `cuobjdump -res-usage` prints this number for each kernel of an object file, as `STACK`.
+
 ### 6.3 Collision models: TRT, MRT, LES
 
 `collision="trt"`, `"mrt"` or `smagorinsky > 0` replace `BgkOnly` by
 `CollisionModel` (`collision.hpp`): more arithmetic per cell (the MRT
 moment transform, the LES strain rate from the non-equilibrium populations),
-no extra memory traffic, no extra kernel.
+no extra memory traffic, no extra kernel. On a GPU all of them collide the two populations of
+opposite directions together, with far fewer operations than one direction after the
+other ([collision](algorithms/collision.md#two-opposite-directions-at-a-time-collide_pairs)).
 
 ### 6.4 Immersed boundary (IBM) bodies
 
@@ -836,32 +885,37 @@ about 12 µs (64²: 52 against 64 µs) and nothing measurable on larger grids.
 ### 7.4 What each feature costs (`features.py`)
 
 Time per step of each feature against the plain step, single precision,
-GPU D2Q9 1024² and D3Q19 128³ (CPU: 512² and 64³), $\tau = 0.6$.
+GPU D2Q9 1024² and D3Q19 128³ (CPU: 512² and 64³), $\tau = 0.6$. The GPU
+is the RTX 2000 Ada; the CPU columns are from four threads of an AMD EPYC
+7H12 (0.4.0.dev0, 2026-12-25).
 `results/features_gpu.csv`, `results/features_cpu.csv`:
 
 | Case | GPU 2D | GPU 3D | CPU 2D | CPU 3D |
 |---|---|---|---|---|
-| plain (ms per step) | 0.415 ms | 1.76 ms | 5.2 ms | 18.8 ms |
-| body force | 1.01 | 1.00 | 1.85 | 3.37 |
-| walls + force | 1.01 | 0.99 | 1.86 | 3.67 |
-| 1 scalar | 1.56 | 1.37 | 2.38 | 3.22 |
-| 2 scalars | 2.13 | 1.73 | 3.04 | 3.35 |
-| 1 buoyant scalar | 1.67 | 1.42 | 2.46 | 3.32 |
-| LES (BGK + Smagorinsky 0.15) | 1.00 | 0.99 | 1.57 | 1.31 |
-| TRT | 1.00 | 0.99 | 3.07 | 3.75 |
-| MRT | 1.00 | 0.99 | 3.47 | 4.94 |
-| body, interpolated bounce-back | 1.07 | 1.02 | 1.87 | 2.88 |
-| body, IBM static | 2.40 | 1.68 | 1.96 | 3.35 |
-| body, IBM moving | 2.45 | 1.66 | 2.07 | 2.93 |
-| refined, 1 level | 1.60 | 1.91 | 0.99 | 0.92 |
-| refined, + level-1 box | 2.24 | 2.68 | 1.55 | 3.82 |
-| phase field | 2.93 | 2.69 | 12.1 | 10.1 |
+| plain (ms per step) | 0.415 ms | 1.76 ms | 1.96 ms | 3.43 ms |
+| body force | 1.01 | 1.00 | 1.27 | 1.49 |
+| walls + force | 1.01 | 0.99 | 1.29 | 1.52 |
+| 1 scalar | 1.56 | 1.37 | 2.04 | 1.97 |
+| 2 scalars | 2.13 | 1.73 | 2.54 | 2.50 |
+| 1 buoyant scalar | 1.67 | 1.42 | 2.17 | 1.99 |
+| LES (BGK + Smagorinsky 0.15) | 1.00 | 0.99 | 2.69 | 2.31 |
+| TRT | 1.00 | 0.99 | 1.47 | 1.65 |
+| MRT | 1.00 | 0.99 | 2.36 | 2.91 |
+| body, interpolated bounce-back | 1.07 | 1.02 | 1.05 | 0.99 |
+| body, IBM static | 2.40 | 1.68 | 1.51 | 2.02 |
+| body, IBM moving | 2.45 | 1.66 | 1.51 | 2.02 |
+| refined, 1 level | 1.60 | 1.91 | 1.45 | 1.73 |
+| refined, + level-1 box | 2.24 | 2.68 | 0.84 | 4.42 |
+| phase field | 2.93 | 2.69 | 5.87 | 7.44 |
 
 - **On the GPU in single precision, everything that only adds arithmetic is
   free**: force, walls, LES, TRT and MRT cost nothing measurable, because the
   kernel waits for memory anyway. In double, where the GPU is arithmetic
-  bound, they cost more: the [performance page](resources/performance.md) measures 40 % for walls and body force
-  (not repeated here).
+  bound, they cost more. On an NVIDIA A30 (D3Q19, 128³, 2026-12-25), walls cost
+  less than 2 % of the speed with BGK, TRT and MRT, and 30 % with HRR; an eddy
+  viscosity with a rotation and a force field costs 13 to 15 %. With 0.3.2 the
+  walls cost 20 to 52 % and the eddy viscosity 53 to 58 %
+  ([`results/boundaries_a30.csv`](gpu/results/boundaries_a30.csv)).
 - **Extra bytes cost in proportion**: a scalar adds $2 Q_s b$ bytes, 40 / 72 =
   0.56 of the D2Q9 traffic and 2 · 7 / 38 = 0.37 of D3Q19's; the measured
   extra time is 0.56 and 0.37.
@@ -871,10 +925,16 @@ GPU D2Q9 1024² and D3Q19 128³ (CPU: 512² and 64³), $\tau = 0.6$.
 - **Refinement with one level costs 1.6–1.9×** on the GPU although it is one
   kernel: the block layout with halos is slower than the regular grid.
 - **The phase field costs 2.7–2.9×**: two kernels and twice the populations.
-- **On the CPU the general kernel path costs 1.9–3.7×**: any boundary cell or
-  force, the scalars and TRT / MRT are several times slower than the plain
-  periodic BGK kernel, and the phase field 10–12×. The CPU is compute bound
-  (§7.1), so every extra operation shows.
+- **On the CPU every extra operation shows**, because it is compute bound
+  (§7.1): a force costs 1.3–1.5×, a scalar 2.0×, TRT 1.5–1.7×, LES and MRT
+  2.3–2.9×, the phase field 6–7×. Boundary cells cost almost nothing, because only the cells
+  beside them run the rules for boundaries
+  ([time step](algorithms/time_step.md#step_cells-a-short-form-for-most-cells)).
+- **On the CPU a grid with a refinement box is computed by rows of 16 cells**
+  ([refined step](algorithms/refined_step.md#rows-on-a-cpu)). In 2D it takes
+  0.84 of the time of the plain step, for 1.4 times as many cell updates. In
+  3D, where the memory sets the speed, it takes 4.4 times as long, for 2.9
+  times as many updates.
 
 ---
 

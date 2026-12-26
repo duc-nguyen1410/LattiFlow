@@ -27,7 +27,7 @@ Strouhal number St = f D / U, from the second half of the run. With --gif
 PATH it also saves an animation of the vorticity during the last 12 D / U
 (48 frames; needs Pillow).
 
-The default (2 levels, 60 D / U) takes about 20 s on 8 CPU threads and prints
+The default (2 levels, 60 D / U) takes about 5 s on 8 CPU cores and prints
 a drag coefficient of 2.058 and St = 0.239; the lift amplitude has not
 settled by then. Longer and finer:
 

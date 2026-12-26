@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(Lattiflow
-        VERSION 0.3.2
+project(LattiFlow
+        VERSION 0.4.0
         DESCRIPTION "Lattice Boltzmann framework (Kokkos, CPU + GPU)"
         LANGUAGES CXX)
 
@@ -81,10 +81,11 @@ endif()
 # lattice, precision and block size (refined), generated from src/*_instance.cpp.in, so that
 # the heavy template instances compile in parallel. The kernels of the time step are the
 # largest part: they have their own units (src/*_advance.cpp.in), one per collision model and
-# group of kernels below. The slowest (3D, refined) come first, so the build starts them first.
+# group of kernels below. The slowest come first in every list, so that the build starts them first.
 set(LATTIFLOW_KERNEL_SOURCES)
-set(LATTIFLOW_MODELS hrr general bgk)
+set(LATTIFLOW_MODELS bgk hrr general eddy)
 set(LATTIFLOW_MODEL_hrr "HrrModel<Real>")
+set(LATTIFLOW_MODEL_eddy "EddyModel<Real>")  # eddy diffusivity of the scalars (Smagorinsky model)
 set(LATTIFLOW_MODEL_general "CollisionModel<Real>")
 set(LATTIFLOW_MODEL_bgk "BgkOnly")
 # Kernels per group: LF_STREAM_COLLIDE(exec, general, scalars, sources), the terms compiled in.
@@ -94,18 +95,39 @@ set(LATTIFLOW_STEP_sources "LF_STREAM_COLLIDE(LF_EXEC, true, false, true)")
 set(LATTIFLOW_STEP_general "LF_STREAM_COLLIDE(LF_EXEC, true, false, false)")
 set(LATTIFLOW_STEP_plain "LF_STREAM_COLLIDE(LF_EXEC, false, false, false)")
 # with sources and a rotation per plane (set_rotation_profile), without and with scalars
-set(LATTIFLOW_STEP_rotation
-    "LF_STREAM_COLLIDE_ROTATION(LF_EXEC, false)\nLF_STREAM_COLLIDE_ROTATION(LF_EXEC, true)")
+set(LATTIFLOW_STEP_rotation "LF_STREAM_COLLIDE_ROTATION(LF_EXEC, false)")
+set(LATTIFLOW_STEP_rotation_scalars "LF_STREAM_COLLIDE_ROTATION(LF_EXEC, true)")
 set(LATTIFLOW_STEP_halos "LF_HALOS(LF_EXEC, true)\nLF_HALOS(LF_EXEC, false)")
 set(LATTIFLOW_STEP_moments_sources "LF_MOMENTS(LF_EXEC, true)")
 set(LATTIFLOW_STEP_moments "LF_MOMENTS(LF_EXEC, false)")
-set(LATTIFLOW_STEP_fv "LF_FV(LF_EXEC)")  # finite-volume scalars
+set(LATTIFLOW_STEP_fv "LF_FV(LF_EXEC)\nLF_TWO_FLUIDS(LF_EXEC)")  # finite-volume scalars; two fluids
+# refined: with a stress on a free-slip face (BlockSources with Planes), without and with scalars
+set(LATTIFLOW_STEP_planes "LF_STREAM_COLLIDE_PLANES(LF_EXEC, false)")
+set(LATTIFLOW_STEP_planes_scalars "LF_STREAM_COLLIDE_PLANES(LF_EXEC, true)\nLF_HALOS_PLANES(LF_EXEC)")
+set(LATTIFLOW_STEP_moments_planes "LF_MOMENTS_PLANES(LF_EXEC)")
 set(LATTIFLOW_STEP_phase "LF_PHASE(LF_EXEC)")
-set(LATTIFLOW_STEPS_refined scalars_sources scalars sources general plain halos moments_sources moments fv)
-set(LATTIFLOW_STEPS_uniform scalars_sources scalars sources general plain phase rotation)
-# These solvers get one unit per collision model and group of kernels, the others one unit per
-# model: only the 3D refined kernels are slow enough to pay for the fixed cost of more files.
+set(LATTIFLOW_STEPS_refined moments_sources moments scalars_sources scalars sources general plain halos fv
+    moments_planes planes_scalars planes)
+set(LATTIFLOW_STEPS_uniform scalars_sources scalars sources general plain phase rotation rotation_scalars)
+# The model eddy has the kernels with scalars and sources only, which do for all its runs.
+set(LATTIFLOW_NOT_EDDY "scalars|sources|general|plain|phase|rotation|moments.*|fv|planes")
+# Every solver gets one unit per collision model. A slow one is cut into more: after every group of
+# kernels in the 3D refined solvers; after two of the groups in the 3D uniform solvers, with a GPU
+# compiler only. Not finer, because each unit costs the time to read the headers (about 50 s with nvcc).
 set(LATTIFLOW_FINE_SPLIT refined_d3q27 refined_d3q19)
+set(LATTIFLOW_SPLIT_AFTER)
+if(Kokkos_DEVICES MATCHES "CUDA|HIP|SYCL")
+  foreach(lattice d3q27 d3q19 d3q19c)
+    list(APPEND LATTIFLOW_SPLIT_AFTER uniform_${lattice}_scalars uniform_${lattice}_phase)
+  endforeach()
+endif()
+# Writes the kernels that are waiting in LF_KERNELS as the unit <name>.
+macro(lattiflow_kernel_unit kind name)
+  set(unit ${CMAKE_CURRENT_BINARY_DIR}/kernels/${name}.cpp)
+  configure_file(src/${kind}_advance.cpp.in ${unit} @ONLY)
+  list(APPEND LATTIFLOW_KERNEL_SOURCES ${unit})
+  set(LF_KERNELS)
+endmacro()
 # lattiflow_kernel_units(<uniform|refined> <lattice> <unit name>): the solver and its time steps
 macro(lattiflow_kernel_units kind lattice name)
   set(unit ${CMAKE_CURRENT_BINARY_DIR}/kernels/${name}.cpp)
@@ -117,34 +139,35 @@ macro(lattiflow_kernel_units kind lattice name)
     foreach(step IN LISTS LATTIFLOW_STEPS_${kind})
       # no two-phase flow with HRR; the moments and the finite-volume scalars do not depend on the
       # collision model
-      if(NOT "${step}_${model}" MATCHES "phase_hrr|(moments.*|fv)_(hrr|general)")
-        if(${kind}_${lattice} IN_LIST LATTIFLOW_FINE_SPLIT)
-          set(LF_KERNELS "${LATTIFLOW_STEP_${step}}")
-          set(unit ${CMAKE_CURRENT_BINARY_DIR}/kernels/${name}_${model}_${step}.cpp)
-          configure_file(src/${kind}_advance.cpp.in ${unit} @ONLY)
-          list(APPEND LATTIFLOW_KERNEL_SOURCES ${unit})
-        else()
-          string(APPEND LF_KERNELS "${LATTIFLOW_STEP_${step}}\n")
-        endif()
+      if(NOT "${step}_${model}" MATCHES "phase_hrr|(moments.*|fv)_(hrr|general)|^(${LATTIFLOW_NOT_EDDY})_eddy$")
+        string(APPEND LF_KERNELS "${LATTIFLOW_STEP_${step}}\n")
+        set(last ${step})
+      endif()
+      if(LF_KERNELS AND (${kind}_${lattice} IN_LIST LATTIFLOW_FINE_SPLIT OR ${kind}_${lattice}_${step} IN_LIST LATTIFLOW_SPLIT_AFTER))
+        lattiflow_kernel_unit(${kind} ${name}_${model}_${last})
       endif()
     endforeach()
-    if(NOT ${kind}_${lattice} IN_LIST LATTIFLOW_FINE_SPLIT)
-      set(unit ${CMAKE_CURRENT_BINARY_DIR}/kernels/${name}_${model}.cpp)
-      configure_file(src/${kind}_advance.cpp.in ${unit} @ONLY)
-      list(APPEND LATTIFLOW_KERNEL_SOURCES ${unit})
+    if(LF_KERNELS)
+      lattiflow_kernel_unit(${kind} ${name}_${model})
     endif()
   endforeach()
 endmacro()
-foreach(LF_LATTICE D3Q27 D3Q19 D2Q9)
+# D3Q19C: D3Q19 with the corrected equilibrium (Config::equilibrium), for the uniform solver only.
+foreach(LF_LATTICE D3Q27 D3Q19 D3Q19C D2Q9)
   string(TOLOWER ${LF_LATTICE} lattice)
   foreach(LF_REAL IN LISTS LATTIFLOW_REALS)
-    if(LF_LATTICE STREQUAL "D2Q9" OR LATTIFLOW_REFINED_3D)
+    lattiflow_kernel_units(uniform ${lattice} uniform_${lattice}_${LF_REAL})
+  endforeach()
+endforeach()
+foreach(LF_LATTICE D3Q27 D3Q19 D2Q9)
+  string(TOLOWER ${LF_LATTICE} lattice)
+  if(LF_LATTICE STREQUAL "D2Q9" OR LATTIFLOW_REFINED_3D)
+    foreach(LF_REAL IN LISTS LATTIFLOW_REALS)
       foreach(LF_BLOCK IN LISTS LATTIFLOW_BLOCK_SIZES)
         lattiflow_kernel_units(refined ${lattice} refined_${lattice}_${LF_REAL}_${LF_BLOCK})
       endforeach()
-    endif()
-    lattiflow_kernel_units(uniform ${lattice} uniform_${lattice}_${LF_REAL})
-  endforeach()
+    endforeach()
+  endif()
 endforeach()
 add_library(lattiflow STATIC ${LATTIFLOW_KERNEL_SOURCES}
             src/lattiflow.cpp src/vtk.cpp src/geometry.cpp src/refined.cpp)
@@ -174,6 +197,10 @@ target_link_libraries(lattiflow PRIVATE Kokkos::kokkos)
 option(LATTIFLOW_NATIVE_CPU "Optimise host code for this machine (-march=native)" ON)
 if(LATTIFLOW_NATIVE_CPU AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
   target_compile_options(lattiflow PRIVATE -march=native)
+endif()
+# sqrt() without errno, so that a loop with it can use vector instructions (LES, refined_rows.hpp).
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(lattiflow PRIVATE -fno-math-errno)
 endif()
 
 # MPI: slabs along x, one ghost plane per side (src/mpi.cpp). Only the C API is used.
@@ -209,7 +236,8 @@ if(LATTIFLOW_BUILD_TESTS)
   set(LATTIFLOW_TESTS taylor_green boundaries scalar convection refined geometry ibm porous refined_3d collision
             postprocess refined_ibm adjoint unsteady_adjoint scalar_adjoint
             shape_adjoint checkpoint source_sponge refined_sources refined_force refined_post refined_state
-            refined_curved refined_stability refined_hrr weno)
+            refined_curved refined_stability refined_hrr refined_layout refined_rows weno weno_inner equilibrium
+            force_term collision_pairs flow_flux)
   # The suites that create a 3D refined solver.
   set(LATTIFLOW_TESTS_REFINED_3D refined_3d refined_ibm refined_sources refined_force refined_post
       refined_state refined_curved refined_hrr collision)
@@ -222,6 +250,12 @@ if(LATTIFLOW_BUILD_TESTS)
     add_test(NAME ${t} COMMAND test_${t} ${LATTIFLOW_TEST_ARGS})
   endforeach()
   target_link_libraries(test_weno PRIVATE Kokkos::kokkos)  # calls a kernel function itself
+  target_link_libraries(test_force_term PRIVATE Kokkos::kokkos)  # the velocity sets
+  target_link_libraries(test_weno_inner PRIVATE Kokkos::kokkos)      # the header alone
+  target_link_libraries(test_collision_pairs PRIVATE Kokkos::kokkos)  # the header alone
+  target_link_libraries(test_flow_flux PRIVATE Kokkos::kokkos)        # the header alone
+  target_link_libraries(test_refined_layout PRIVATE Kokkos::kokkos)  # the header alone
+  target_link_libraries(test_refined_rows PRIVATE Kokkos::kokkos)  # the header alone
   # The long suites. A plain ctest still runs them; the short set (continuous
   # integration) is: ctest -LE long
   set_tests_properties(boundaries refined geometry ibm PROPERTIES LABELS long)
@@ -271,7 +305,7 @@ if(LATTIFLOW_BUILD_PYTHON)
   endif()
   find_package(nanobind CONFIG QUIET)
   if(NOT Python_FOUND OR NOT nanobind_FOUND)
-    message(WARNING "Lattiflow: Python or nanobind not found; skipping the Python module")
+    message(WARNING "LattiFlow: Python or nanobind not found; skipping the Python module")
   else()
     nanobind_add_module(_core NB_STATIC STABLE_ABI python/src/bindings.cpp)
     target_link_libraries(_core PRIVATE lattiflow::lattiflow)
@@ -295,5 +329,5 @@ if(LATTIFLOW_BUILD_PYTHON)
   endif()
 endif()
 
-message(STATUS "Lattiflow ${PROJECT_VERSION}: build type ${CMAKE_BUILD_TYPE}, "
+message(STATUS "LattiFlow ${PROJECT_VERSION}: build type ${CMAKE_BUILD_TYPE}, "
                "Kokkos ${Kokkos_VERSION} (devices: ${Kokkos_DEVICES})")

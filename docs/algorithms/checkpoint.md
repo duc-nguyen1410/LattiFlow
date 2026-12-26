@@ -66,6 +66,7 @@ inlet `amplitude(t)` continues from the right step.
 magic "LATTIFLOW-CHKPT\n" (16 bytes), byte-order mark, format version (uint32 each)
 header entries: name, value   (texts: uint64 length + characters)
 state: numbers as raw bytes; arrays as uint64 count + values
+the text "viscosity" and one double: lattice units, level 0
 end mark "CHKPTEND"
 ```
 
@@ -76,6 +77,9 @@ end mark "CHKPTEND"
 - Regular solver: arrays are in C order, so a file written on the GPU loads
   on the CPU and back. Refined solver: arrays are in the order of its views,
   which is the same on both devices.
+- The viscosity is there to be compared only; loading does not set it
+  ("Errors" below). Files of version 0.3.2 and earlier end without it and load
+  without the comparison.
 - The file is written as `path.tmp` and renamed at the end, so an older
   checkpoint at `path` stays whole until the new one is complete. A file
   without the end mark is refused. With MPI no file is renamed before every
@@ -94,6 +98,20 @@ file, a file that is not a checkpoint, and a truncated one. Only when the
 header fits but an array later in the file has another size (a different
 refinement with the same number of blocks, say) can the load stop half
 way: set the initial condition or load a good file before going on.
+
+**Another viscosity is a warning.** The file holds lattice units. With
+`Simulation` and another time step (`lattice_velocity`, `ref_velocity`) the
+velocities in m/s and the time would change without a word. But a new
+viscosity for the second part of a run is a normal use, and a solver cannot
+tell the two apart. So `load_checkpoint` of the Python package compares its
+viscosity in lattice units with the one in the file and warns when they differ
+([decision 133](../decisions.md)). The C++ call does not compare.
+
+**Set-ups without a checkpoint.** `save_checkpoint` throws for a porous shape
+that moves, for a finite-volume scalar on the regular solver and for two fluids
+on a refined grid. In C++ `check_checkpoint()` gives the same error without
+writing a file. The run manager asks at the start of `run()`, so a long run
+does not stop at the step of its first checkpoint.
 
 With MPI every rank checks the index file, then loads its own file; the
 ranks agree on the result (`agree()` in `mpi.cpp`), so if one rank fails,

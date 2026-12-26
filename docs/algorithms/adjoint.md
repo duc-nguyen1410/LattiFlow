@@ -2,6 +2,15 @@
 
 [← index](README.md) · theory: [adjoint guide](../adjoint-guide.md) · use: [guide §12](../adjoint-guide.md#12-how-to-use-it-in-lattiflow)
 
+```{image} ../user-guide/adjoint_map.png
+:alt: The loop of an optimization: design, steady flow, gradient from one adjoint solve, better design, with the call of each step, and the quantities that can be changed
+:width: 100%
+:target: ../_images/adjoint_map.png
+```
+
+*One turn of an optimization and the call of each step. This page describes what runs inside the adjoint
+solve. Click the picture to enlarge it.*
+
 ## Idea
 
 One time step of the uniform solver maps the post-collision state $f^*$ to the

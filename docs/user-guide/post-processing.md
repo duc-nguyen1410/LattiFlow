@@ -8,8 +8,18 @@ touching the time step. A field is a name (`"velocity"`, `"density"`,
 result is a NumPy array; with `device=True`, or for a CuPy input, it stays on
 the GPU. Wall and obstacle cells are 0. The field
 `"pressure"` is (rho - 1) / 3 in lattice units, the difference to the state at rest; the method
-`Solver.pressure()` returns rho / 3, and `Simulation.pressure()` the difference in pascals.
+`Solver.pressure()` returns rho / 3, and `Simulation.pressure()` the difference in pascals. With two
+fluids all three give the pressure of the two-fluid model (`Simulation`: in pascals).
 Guide with derivations, validations and pitfalls: [docs/post-guide.md](../post-guide.md).
+
+```{image} ../pictures/post_map.png
+:alt: Six cards. After a run: a new field such as the vorticity, a number such as the mean or the largest value, a profile from wall to wall, a spectrum. During a run, to be asked for before it starts: a mean over time, a signal in time and its frequency
+:width: 100%
+:target: ../_images/post_map.png
+```
+
+*What a run can tell you, and the call for each. The small plots are sketches of a made-up
+flow. Click the picture to enlarge it.*
 
 ```python
 import numpy as np

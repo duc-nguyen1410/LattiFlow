@@ -547,7 +547,7 @@ class Runner:
         inside the solver.
 
     Give at least one of ``stop_step``, ``stop_time``, ``wall_time_limit``;
-    they may be changed between runs. The solver advances with ``sim.run(n)``,
+    they may be changed between runs. The solver advances with ``solver.run(n)``,
     with ``n`` the number of steps to the next thing that is due.
     """
 
@@ -712,10 +712,16 @@ class Runner:
         solver, dt = self.solver, self.dt
         last, reason = self._last_step()
         first = step = self.step
+        if first == 0 and getattr(self.sim, "_fluids", None) and self.sim._refined:
+            self.sim._check_fluids()                 # the warnings of Simulation.run
         start = _time.perf_counter()
         self.stop_reason, self.solver_seconds, self._checked = None, 0.0, -1
         self._saved = self._printed = step           # nothing to write or print at the start
 
+        if self._checkpointer:
+            if hasattr(solver, "_ready"):
+                solver._ready()                      # a refined grid: make the blocks
+            solver._c.check_checkpoint()             # an error now, not when the first one is due
         items = list(self._items)
         if self.check is not None:
             items.append(_Item(lambda run: run._check_finite(), self.check, "check"))

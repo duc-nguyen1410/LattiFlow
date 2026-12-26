@@ -10,8 +10,13 @@
 //   refined_output.hpp   density / velocity / scalar of a block cell
 //   refined_post.hpp     derived fields and reductions on the grid of one level
 //   refined_force.hpp    force and torque on a bounce-back wall (momentum exchange)
+//   refined_porous_force.hpp  force and torque on the medium of a porous zone
 //   refined_ibm.hpp      immersed (IBM) bodies on their level
 //   refined_links.hpp    resting bodies with an interpolated wall (link fractions)
+//   refined_rebuild.hpp  new blocks during a run (refined_store.hpp: the memory kept for them)
+//   refined_follow.hpp   adaptive refinement: where which level is wanted
+//   refined_phase_follow.hpp  the same for two fluids: the finest level around the interface
+//   refined_phase.hpp    two fluids (phase field), the interface on the finest level
 //
 // The cell physics is the regular solver's flow_cell(), so both solvers
 // compute exactly the same thing on a uniform grid; only the memory access
@@ -38,6 +43,7 @@
 #include <array>
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 #include <map>
 #include <memory>
 #include <set>
@@ -53,13 +59,20 @@
 #include "lattiflow/detail/refined_links.hpp"
 #include "lattiflow/detail/refined_moments.hpp"
 #include "lattiflow/detail/refined_output.hpp"
+#include "lattiflow/detail/refined_porous_force.hpp"
 #include "lattiflow/detail/refined_post.hpp"
 #include "lattiflow/detail/refined_step.hpp"
+#include "lattiflow/detail/refined_store.hpp"
 #include "lattiflow/detail/refined_weno.hpp"
 #include "lattiflow/detail/solver_impl.hpp"
 #include "lattiflow/refined.hpp"
 
 namespace lattiflow::detail {
+
+template <class Real>
+struct PhaseBulk;  // refined_phase.hpp
+template <int D>
+struct TransferPlan;  // refined_rebuild.hpp
 
 // ---------------------------------------------------------------------------
 // Solver
@@ -80,10 +93,15 @@ class RefinedKokkosSolver final : public RefinedSolver {
   using FlagView = Kokkos::View<CellId**, Kokkos::LayoutLeft, DeviceT>;
   using TableView = Kokkos::View<BcEntry<Real>*, DeviceT>;
   using HaloView = Kokkos::View<HaloEntry*, DeviceT>;
-  using MView = Kokkos::View<Real**, Kokkos::LayoutLeft, DeviceT>;      // (record, moment)
+  // (record, moment). A CPU reads whole records: there the moments of a record lie side by side.
+  using MView = Kokkos::View<Real**, std::conditional_t<kOnCpu<Exec>, Kokkos::LayoutRight, Kokkos::LayoutLeft>,
+                             DeviceT>;
+  using FileRecords = Kokkos::View<Real**, Kokkos::LayoutLeft, Kokkos::HostSpace>;  // in a checkpoint
   using CellList = Kokkos::View<int**, Kokkos::LayoutLeft, DeviceT>;    // (record, cell/block)
+  using IndexList = Kokkos::View<index_t*, DeviceT>;
   using NbrView = Kokkos::View<int**, Kokkos::LayoutLeft, DeviceT>;     // (direction, block)
   using CView = Kokkos::View<Real**, Kokkos::LayoutLeft, DeviceT>;      // (cell, block)
+  using BlockInts = Kokkos::View<int*, DeviceT>;                        // (block)
   using SS = ScalarLattice<S>;
   using ScalarsT = BlockScalars<Real, FView, CView>;
   using Policy = Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>>;
@@ -135,6 +153,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
   void mark_state() {
     state_force_ = buoyancy();
     state_tau_ = cfg_.tau;
+    set_at_ = time_step_;
   }
   double state_viscosity(int level) const { return std::ldexp(state_tau_ - 0.5, level) / 3.0; }
   std::vector<BlockInfo> blocks() const override {
@@ -157,12 +176,18 @@ class RefinedKokkosSolver final : public RefinedSolver {
     return n;
   }
   std::size_t memory_bytes() const override {
-    std::size_t blocks = 0, fv = 0;
+    std::size_t blocks = 0, fv = 0, bounded = 0;
+    bool eddy = false;  // eddy diffusivity of a finite-volume scalar
     for (const auto& l : levels_) blocks += std::size_t(l.nblocks);
     for (const auto& s : scalars_) fv += s.fv;
+    for (const auto& s : scalars_) bounded += s.bounded();
+    for (const auto& s : scalars_) eddy = eddy || (s.fv && s.prandtl > 0.0);
     const std::size_t lattice = (scalars_.size() - fv) * (2 * SS::Q + 1) + fv;  // values per cell
-    return blocks * (Shape::cells * (2 * S::Q * sizeof(Real) + 1 + lattice * sizeof(Real)) +
-                     (fv > 0 ? Weno::bytes_per_block(int(fv)) : 0));
+    const std::size_t ids = has_boundaries_ ? 2 : 1;
+    const std::size_t two = two_.on && !levels_.empty() ? levels_.back().nblocks : 0;  // two fluids
+    return two * Shape::cells * (2 * S::Q + 1) * sizeof(Real) +
+           blocks * (Shape::cells * (2 * S::Q * sizeof(Real) + ids + lattice * sizeof(Real)) +
+                     (fv > 0 ? Weno::bytes_per_block(int(fv), int(bounded), eddy) : 0));
   }
 
   // ---- setup ---------------------------------------------------------------
@@ -181,12 +206,11 @@ class RefinedKokkosSolver final : public RefinedSolver {
                                   " was not returned by add_boundary()");
     for (const auto& w : wall_bodies_)
       if (w.id == id) require_at_rest(b);
-    if (b.stress != std::array<double, 3>{0.0, 0.0, 0.0})
-      throw std::invalid_argument("lattiflow: a stress on a boundary is not available on a refined grid yet");
     const bool profile = table_host_(id).profile;  // set_boundary_profile() stays
     table_host_(id) = make_bc_entry<Real>(b, D);
     table_host_(id).profile = profile && b.type == BoundaryType::Velocity;
     Kokkos::deep_copy(table_, table_host_);
+    two_.new_table = true;
   }
 
   void set_boundary_profile(CellId id, const VectorFn& u) override {
@@ -213,8 +237,35 @@ class RefinedKokkosSolver final : public RefinedSolver {
     if (id < kFirstPorousId || id >= next_porous_)
       throw std::invalid_argument("lattiflow::update_porous: id " + std::to_string(int(id)) +
                                   " was not returned by add_porous()");
+    if (ibm_.has(id)) {  // a shape that moves: no cells, its values are with the body
+      const BcEntry<Real> e = make_porous_entry<Real>(z);
+      BcEntry<double> zone;
+      zone.porosity = e.porosity;
+      zone.inv_k = e.inv_k;
+      zone.fe = e.fe;
+      return ibm_.set_zone(id, zone);
+    }
     table_host_(id) = make_porous_entry<Real>(z);
     Kokkos::deep_copy(table_, table_host_);
+  }
+
+  // A porous zone that no cell holds yet becomes a porous shape that moves (a body without
+  // markers on one level, refined_porous_motion.hpp).
+  void move_porous(CellId id, const PorousCoverage& cover, const GeometryOptions& o) override {
+    if (id < kFirstPorousId || id >= next_porous_ || ibm_.has(id))
+      throw std::invalid_argument("lattiflow::RefinedSolver::move_porous: id " +
+                                  std::to_string(int(id)) + " is not a porous zone at rest");
+    const BcEntry<Real> e = table_host_(id);
+    BcEntry<double> zone;
+    zone.porosity = e.porosity;
+    zone.inv_k = e.inv_k;
+    zone.fe = e.fe;
+    ibm_.add_porous(id, zone, PorousCoverageGrid{cover.n, cover.spacing, cover.origin, cover.centre, cover.values}, o);
+    table_host_(id) = BcEntry<Real>{};
+    Kokkos::deep_copy(table_, table_host_);
+  }
+  void set_porous_coverage(CellId id, const PorousCoverage& cover) override {
+    ibm_.set_coverage(id, PorousCoverageGrid{cover.n, cover.spacing, cover.origin, cover.centre, cover.values});
   }
 
   void build(const GeometryFn& geometry, const Refinement& refinement) override {
@@ -228,7 +279,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
       if (r.level < 0 || r.level >= kMaxLevels)
         throw std::invalid_argument("lattiflow: refinement level must be 0.." +
                                     std::to_string(kMaxLevels - 1));
-      if (r.id == kFluid || r.id >= next_id_)
+      if (r.id == kFluid || (r.id >= next_id_ && !(r.id >= kFirstPorousId && r.id < next_porous_)))
         throw std::invalid_argument("lattiflow: Refinement::near uses an unregistered boundary id");
     }
     geometry_ = geometry;
@@ -261,8 +312,11 @@ class RefinedKokkosSolver final : public RefinedSolver {
       fill_profiles();
       std::vector<std::vector<std::array<int, 3>>> coords;
       for (const auto& l : levels_) coords.push_back(l.coords);
+      using Change = typename RefinedIbm<S, Exec, Real, B>::Change;
+      if (refinement.adaptive) ibm_.at_next_change(Change::Later);
       ibm_.built(coords, nb_);
       fill_flow({}, 1.0, 0.0, 0.0, 0.0);
+      if (two_.on) set_phase({}, {});
       for (int s = 0; s < int(scalars_.size()); ++s) alloc_scalar(s);  // added before build()
       for (int s = 0; s < int(scalars_.size()); ++s) set_scalar_uniform(0.0, s);
     } catch (...) {  // e.g. a wall on a level edge: not built, so that later calls say so
@@ -274,13 +328,82 @@ class RefinedKokkosSolver final : public RefinedSolver {
     }
   }
 
+  // New blocks during a run: refined_rebuild.hpp
+  RebuildReport rebuild(const Refinement& refinement, bool always) override;
+  RebuildReport change_blocks(BlockTree<D>& tree, bool always);
+  void can_change(const char* call) const;
+  // Adaptive refinement, the levels follow the flow: refined_follow.hpp
+  void set_adaptive_refinement(const AdaptiveRefinement& rule) override;
+  bool adaptive_start() override;
+  AdaptiveReport adaptive_report() const override { return follow_.report; }
+  std::vector<RefineBox> find_boxes();
+  void shapes_at_rest(const AdaptiveRefinement& r, std::vector<BlockKey>& keep) const;
+  std::vector<std::pair<CellId, RefineBox>> shape_boxes() const;
+  std::string not_on_its_level(int k) const;
+  bool follow_flow();
+  void advance_following(int steps);
+  void save_blocks(CheckpointWriter& w) const;
+  void load_blocks(CheckpointReader& r);
+
+  // Two fluids (phase field), 2D: refined_phase.hpp, compiled in units of their own.
+  struct Level;
+  void add_phase_field(const PhaseField& p) override;
+  bool has_phase_field() const override { return two_.on; }
+  void set_phase(const ScalarFn& phi, const ScalarFn& pressure) override;
+  std::vector<double> phase(int level) const override;
+  std::vector<double> pressure(int level) const override;
+  double light_fluid() const;
+  void check_two_fluids() const;
+  // The inputs at the time t of a step of level 0: 0 those of the last step (TwoFluids::last), later
+  // those set now; a force that changed goes linearly from one to the other.
+  PhaseParams<Real> phase_params(int L, double t) const;
+  PhaseBulk<Real> phase_bulk(int L, int f, double t) const;
+  void keep_phase_inputs();
+  CollisionModel<Real> phase_model() const { return {cfg_.collision, Real(cfg_.trt_lambda)}; }
+  std::array<double, 2> phase_sums(const Level& l) const;
+  void keep_light();
+  void phase_step(int L, Real w, double t);
+  void advance_two_fluids(int steps);
+  void phase_values(int L, int what, const ValuesView& d) const;
+  // Their blocks follow the interface: refined_phase_follow.hpp. PhaseMoves: the lists of
+  // change_blocks() for one level. PhaseRoom: h, h_old and phi of the finest level, with room for
+  // more blocks.
+  struct PhaseMoves {
+    BlockInts from;
+    Kokkos::View<int* [1 + (1 << D)], Kokkos::LayoutRight, DeviceT> mean;
+    Kokkos::View<int* [3 + 2 * D], Kokkos::LayoutRight, DeviceT> refine;
+    Kokkos::View<int* [2], Kokkos::LayoutRight, DeviceT> blocks;
+    CellList cells, before;
+    MView mom;
+  };
+  struct PhaseRoom {
+    FView h[2];
+    CView phi[2];
+  };
+  void find_interface(int L, int first);
+  void phase_blocks(const ScalarFn& phi);
+  void phase_transfer(const TransferPlan<D>& plan, const std::vector<PhaseMoves>& moves, PhaseRoom& room,
+                      std::vector<Level>& next);
+  void phase_fill(int L, const PhaseMoves& moves, const Level& old, Level& next);
+  void need_two_fluids(const char* what) const {
+    if (!two_.on)
+      throw std::logic_error(std::string("lattiflow::") + what + ": call add_phase_field() first");
+  }
+  void no_two_fluids(const std::string& what) const {
+    if (two_.on)
+      throw std::logic_error("lattiflow::" + what +
+                             ": not available with a phase field on a refined grid yet");
+  }
+
   void set_uniform(double rho, double ux, double uy, double uz) override {
     require_built("set_uniform");
+    no_two_fluids("set_uniform (use set_phase)");
     fill_flow({}, rho, ux, uy, D == 2 ? 0.0 : uz);
   }
 
   void set_fields(const ScalarFn& rho, const VectorFn& u) override {
     require_built("set_fields");
+    no_two_fluids("set_fields (use set_phase)");
     if (!rho || !u) throw std::invalid_argument("lattiflow::set_fields: empty function");
     std::vector<StateView> cells;
     for (int L = 0; L < num_levels(); ++L) {
@@ -328,6 +451,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
   // Every padded cell gets the mean over the cells of the finest grid that it
   // covers (halo cells too: the interface records are pulled from them).
   void set_populations(const std::vector<double>& values, int which) override {
+    no_two_fluids("set_populations (use set_phase)");
     require_built("set_populations");
     if (which >= 0) no_populations(which, "set_populations");
     const int M = num_levels() - 1, q = which < 0 ? S::Q : SS::Q;
@@ -527,16 +651,16 @@ class RefinedKokkosSolver final : public RefinedSolver {
           });
       // In a sponge layer the force of that collision includes the sponge
       // force of this u, -sig rho (u - ut) (fields.hpp add_half_force).
-      if (sponge_on()) {
+      if (sponge_on() || rotation_on()) {
         Kokkos::parallel_for(
             "lattiflow::refined_fill_sponge", Policy(0, Shape::cells * l.nblocks),
             KOKKOS_LAMBDA(const index_t idx) {
               const int blk = idx / Shape::cells, p = idx - blk * Shape::cells;
               const CellId id = flags(p, blk);
-              const double sig = src.sponge.template sigma<double>(p, blk, 0);
+              const SpongeCell<Real> sp = src.cell_all(p, blk);
+              const double sig = double(sp.sig);
               if (is_boundary(id) || id >= kFirstPorousId || !(sig > 0.0)) return;
-              double ut[3];
-              src.sponge.target(p, blk, 0, ut);
+              const double ut[3] = {double(sp.ut[0]), double(sp.ut[1]), double(sp.ut[2])};
               const double rho = per_cell ? in(p, 0, blk) : rho0, scale = half / rho;
               const double ux = per_cell ? in(p, 1, blk) : ux0, uy = per_cell ? in(p, 2, blk) : uy0,
                            uz = per_cell ? in(p, 3, blk) : uz0;
@@ -544,7 +668,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
               if (nb > 0) half_force(sc, nb, p, blk, rho, hx, hy, hz);
               add_half_field(src, p, blk, rho, hx, hy, hz);
               double w[6], wq[3];
-              for (int a = 0; a < 6; ++a) w[a] = src.sponge.w[a];
+              for (int a = 0; a < 6; ++a) w[a] = sp.w[a];
               const double q[3] = {ux - ut[0], uy - ut[1], uz - ut[2]};
               drag_matrix(w, q, wq);
               const double vx = ux + hx - 0.5 * sig * wq[0];
@@ -586,6 +710,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
           throw std::invalid_argument("lattiflow::set_body_force_field: the force must be finite");
     }
     const bool any = any_nonzero(f);
+    force_fn_ = any ? fn : VectorFn();
     for (int L = 0; L < num_levels(); ++L)  // new views: the state keeps the old ones
       for (int a = 0; a < D; ++a)
         (any_fv() ? levels_[L].given : levels_[L].force).f[a] =
@@ -634,12 +759,14 @@ class RefinedKokkosSolver final : public RefinedSolver {
   // step. A level-L link carries 2^(-dim L) of the mass of a level-0 link,
   // 2^L times per level-0 step: factor 2^(-(dim - 1) L) to level-0 units.
   std::array<double, 6> boundary_force(CellId id, std::array<double, 3> centre) const override {
+    no_two_fluids("boundary_force");
     if (ibm_.has(id)) return ibm_.force(id, centre);
+    if (id >= kFirstPorousId && id < next_porous_) return porous_force(id, centre);
     if (!is_boundary(id) || id >= next_id_)
       throw std::invalid_argument("lattiflow::RefinedSolver::boundary_force: id " +
                                   std::to_string(int(id)) +
                                   " is neither a boundary registered with add_boundary() nor a "
-                                  "body added with add_geometry()");
+                                  "body or porous zone added with add_geometry() or add_porous()");
     require_built("boundary_force");
     std::array<double, 6> out{};
     for (int L = 0; L < num_levels(); ++L) {
@@ -664,6 +791,38 @@ class RefinedKokkosSolver final : public RefinedSolver {
     }
     return out;
   }
+  // The drag that the medium of porous zone `id` took from the fluid at the end of the last
+  // level-0 step and its moment about `centre`: the cells of every level with their volume
+  // (refined_porous_force.hpp), in level-0 units.
+  std::array<double, 6> porous_force(CellId id, std::array<double, 3> centre) const {
+    require_built("boundary_force");
+    std::array<double, 6> out{};
+    for (int L = 0; L < num_levels(); ++L) {
+      const Level& l = levels_[L];
+      if (l.nblocks == 0) continue;
+      WhereView coords("lattiflow::block_coords", l.nblocks);
+      Kokkos::deep_copy(coords,
+                        Kokkos::View<const int* [3], Kokkos::LayoutRight, Kokkos::HostSpace,
+                                     Kokkos::MemoryTraits<Kokkos::Unmanaged>>(l.coords[0].data(),
+                                                                              l.nblocks));
+      const ScalarsT sc = scalars_for(L, true, true);  // the force of the stored populations
+      const auto ib = ibm_.field(L);
+      BlockPorousDrag<S, SS, Real, FView, FlagView, TableView, ScalarsT, std::decay_t<decltype(ib)>,
+                      SrcT, WhereView, B>
+          fn{6, l.cur, FView(), l.flags, table_, sc, sc.buoy.f0[0], sc.buoy.f0[1], sc.buoy.f0[2],
+             state_viscosity(L), std::ldexp(1.0, -L), ib, sources(L, true), coords, id,
+             {centre[0], centre[1], centre[2]}};
+      std::array<double, 6> sum{};
+      Kokkos::View<double*, Kokkos::HostSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged>> res(
+          sum.data(), 6);
+      Kokkos::parallel_reduce("lattiflow::refined_porous_force",
+                              Policy(0, Shape::interior * l.nblocks), fn, res);
+      Kokkos::fence();
+      const double scale = std::ldexp(1.0, -(D - 1) * L);
+      for (int k = 0; k < 6; ++k) out[k] += scale * sum[k];
+    }
+    return out;
+  }
   void set_body_motion(CellId id, std::array<double, 3> velocity,
                        std::array<double, 3> angular_velocity) override {
     ibm_.set_motion(id, velocity, angular_velocity);
@@ -680,24 +839,37 @@ class RefinedKokkosSolver final : public RefinedSolver {
 
   // ---- scalars and buoyancy ----------------------------------------------------
   int add_scalar(double diffusivity) override {
-    return add_scalar(diffusivity, ScalarScheme::Lattice);
+    return add_scalar(diffusivity, ScalarScheme::Lattice, 0.0);
   }
-  int add_scalar(double diffusivity, ScalarScheme scheme) override {
+  int add_scalar(double diffusivity, ScalarScheme scheme, double turbulent_prandtl) override {
+    check_turbulent_prandtl(turbulent_prandtl, cfg_.smagorinsky);
     if (!(diffusivity > 0.0))
       throw std::invalid_argument("lattiflow::add_scalar: diffusivity must be > 0");
     if (int(scalars_.size()) >= kMaxScalars)
       throw std::runtime_error("lattiflow::add_scalar: at most " + std::to_string(kMaxScalars) +
                                " scalars are supported");
-    const bool fv = scheme == ScalarScheme::Weno5;
+    const bool fv = scheme != ScalarScheme::Lattice;
     if (fv) fv_check_diffusivity(diffusivity, "add_scalar");
     scalars_.push_back({diffusivity});
     const int s = int(scalars_.size()) - 1;
     scalars_[s].fv = fv;
+    scalars_[s].scheme = scheme;
+    scalars_[s].prandtl = turbulent_prandtl;
     if (!levels_.empty()) {
       alloc_scalar(s);
       set_scalar_uniform(0.0, s);
     }
     return s;
+  }
+
+  void set_scalar_bounds(int s, double lower, double upper) override {
+    if (!info(s, "set_scalar_bounds").fv)
+      throw std::invalid_argument("lattiflow::set_scalar_bounds: scalar " + std::to_string(s) +
+                                  " needs a finite-volume scheme (ScalarScheme::Weno5, Muscl, ...)");
+    fv_check_bounds(lower, upper);
+    scalars_[s].lo = lower;
+    scalars_[s].hi = upper;
+    if (!levels_.empty()) fv_.set_bounds(s, lower, upper);
   }
 
   int num_scalars() const override { return int(scalars_.size()); }
@@ -760,6 +932,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
   }
 
   std::vector<double> scalar(int M, int s) const override {
+    no_two_fluids("scalar");
     info(s, "scalar");
     return sample(M, 2 + s);
   }
@@ -826,6 +999,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     std::vector<SrcT> before;
     for (int L = 0; L < num_levels(); ++L) before.push_back(sources(L));
     scalars_[s].rate = src.rate;
+    scalars_[s].field = any ? src.field : ScalarFn();
     for (int a = 0; a < 3; ++a) scalars_[s].g[a] = a < D ? src.velocity[a] : 0.0;
     for (int L = 0; L < num_levels(); ++L)
       levels_[L].sc[s].q =
@@ -848,6 +1022,8 @@ class RefinedKokkosSolver final : public RefinedSolver {
         if (!(v >= 0.0) || !std::isfinite(v))
           throw std::invalid_argument("lattiflow::set_brinkman: alpha must be finite and >= 0");
     brinkman_ = any_nonzero(a);
+    sponge_fn_ = {};
+    if (brinkman_) sponge_fn_.rate = alpha;
     for (int L = 0; L < num_levels(); ++L) {
       levels_[L].sponge = {};
       if (brinkman_)
@@ -905,6 +1081,11 @@ class RefinedKokkosSolver final : public RefinedSolver {
                                   " scalars, but the solver has " + std::to_string(ns) +
                                   " (call add_scalar() first)");
     const bool any = any_nonzero(rate);
+    if (any && rotation_on() && !plain_sponge(sp.directions, sp.rotation))
+      throw std::logic_error("lattiflow::set_sponge: with a rotation that differs from plane to "
+                             "plane (set_rotation_profile) the sponge needs the same rate in "
+                             "every direction and no rotation of its own");
+    sponge_fn_ = any ? sp : RefinedSponge();
     std::vector<std::vector<double>> ut;  // the target velocity profile: 3 values per cell
     if (any && sp.velocity_field) {
       ut.resize(num_levels());
@@ -959,7 +1140,105 @@ class RefinedKokkosSolver final : public RefinedSolver {
       const SrcT after = sources(L);
       for (int s = 0; s < ns; ++s) shift_source(L, s, before[L], after);
     }
+    update_rotation_target();
     Kokkos::fence();
+  }
+
+  static bool plain_sponge(const std::array<double, 3>& d, const std::array<double, 3>& r) {
+    return d[0] == 1.0 && d[1] == 1.0 && d[2] == 1.0 && r[0] == 0.0 && r[1] == 0.0 && r[2] == 0.0;
+  }
+
+  void set_rotation_profile(const VectorFn& f) override {
+    require_built("set_rotation_profile");
+    if (!f) {
+      rotation_fn_ = VectorFn();
+      for (Level& l : levels_)
+        for (auto& v : l.sponge.rot) v = CView();
+      update_rotation_target();
+      return;
+    }
+    if (D != 3)
+      throw std::invalid_argument("lattiflow::set_rotation_profile: a rotation that differs from "
+                                  "plane to plane of the z axis needs a 3D solver");
+    if (sponge_on() && !plain_sponge({sponge_w_[0], sponge_w_[1], sponge_w_[2]},
+                                     {sponge_w_[3], sponge_w_[4], sponge_w_[5]}))
+      throw std::logic_error("lattiflow::set_rotation_profile: cannot be combined with a sponge "
+                             "whose rate differs between the directions or that has a rotation "
+                             "of its own (a drag, a uniform rotation)");
+    // Per padded cell of every level: the rate of its plane, the largest component (as the
+    // regular solver), and the direction.
+    std::vector<std::vector<double>> q(num_levels());
+    for (int L = 0; L < num_levels(); ++L) {
+      std::vector<double> x, y, z;
+      cell_centres(L, x, y, z);
+      std::vector<double> v(3 * x.size(), 0.0);
+      f(x.size(), x.data(), y.data(), z.data(), v.data());
+      q[L].assign(4 * x.size(), 0.0);
+      for (std::size_t i = 0; i < x.size(); ++i) {
+        const double* c = v.data() + 3 * i;
+        for (int k = 0; k < 3; ++k)
+          if (!(c[k] > -2.0 && c[k] < 2.0))
+            throw std::invalid_argument(
+                "lattiflow::set_rotation_profile: each component of the Coriolis parameter must "
+                "be below 2 in size, per level-0 time step (got " + std::to_string(c[k]) + ")");
+        rotation_parts(c, q[L].data() + 4 * i);
+      }
+    }
+    rotation_fn_ = f;  // for the blocks that adaptive refinement makes (refined_rebuild.hpp)
+    // New views: the state of the outputs keeps the old ones until the next step.
+    for (int L = 0; L < num_levels(); ++L)
+      for (int k = 0; k < 4; ++k)
+        levels_[L].sponge.rot[k] = to_cells(L, q[L], k == 0 ? std::ldexp(1.0, -L) : 1.0,
+                                            "lattiflow::refined_rotation", k, 4);
+    update_rotation_target();
+    Kokkos::fence();
+  }
+
+  // The target of the sponge with a rotation per plane: with the rate s and the target ut of
+  // the sponge and the rotation Omega of the cell (both of the level: the result does not
+  // depend on the level),
+  //   ut' = (s^2 ut + (Omega . ut) Omega - s Omega x ut) / (s^2 + |Omega|^2)
+  // where s > 0, and 0 elsewhere (Solver::update_rotation_target). New views; left empty when
+  // the target is zero everywhere.
+  // The rate of a vector (c[0..2]), its largest component, and its direction: q[0], q[1..3].
+  static void rotation_parts(const double* c, double* q) {
+    q[0] = std::max({std::abs(c[0]), std::abs(c[1]), std::abs(c[2])});
+    for (int k = 0; k < 3; ++k) q[1 + k] = q[0] > 0.0 ? c[k] / q[0] : 0.0;
+  }
+  void update_rotation_target() {
+    for (Level& l : levels_) rotation_target(l);
+  }
+  void rotation_target(Level& l) {
+    {
+      for (auto& v : l.sponge.rut) v = CView();
+      if (l.sponge.rot[0].data() == nullptr || l.sponge.sig.data() == nullptr) return;
+      const bool field = l.sponge.utf[0].data() != nullptr;
+      if (!field && sponge_u_[0] == 0.0 && sponge_u_[1] == 0.0 && sponge_u_[2] == 0.0) return;
+      const int nb = int(l.sponge.sig.extent(1));  // also of a level that is being made (rebuild)
+      for (auto& v : l.sponge.rut) v = CView("lattiflow::refined_sponge_u", Shape::cells, nb);
+      const CView sig = l.sponge.sig, u0 = l.sponge.utf[0], u1 = l.sponge.utf[1],
+                  u2 = l.sponge.utf[2];
+      const CView o0 = l.sponge.rut[0], o1 = l.sponge.rut[1], o2 = l.sponge.rut[2];
+      const CView r0 = l.sponge.rot[0], r1 = l.sponge.rot[1], r2 = l.sponge.rot[2],
+                  r3 = l.sponge.rot[3];
+      const double c0 = sponge_u_[0], c1 = sponge_u_[1], c2 = sponge_u_[2];
+      Kokkos::parallel_for(
+          "lattiflow::refined_rotation_target", Policy(0, index_t(Shape::cells) * nb),
+          KOKKOS_LAMBDA(const index_t idx) {
+            const int b = idx / Shape::cells, p = idx - b * Shape::cells;
+            const double s = double(sig(p, b));
+            if (!(s > 0.0)) return;
+            const double t[3] = {field ? double(u0(p, b)) : c0, field ? double(u1(p, b)) : c1,
+                                 field ? double(u2(p, b)) : c2};
+            const double r = double(r0(p, b));
+            const double w[3] = {r * double(r1(p, b)), r * double(r2(p, b)), r * double(r3(p, b))};
+            const double wt = w[0] * t[0] + w[1] * t[1] + w[2] * t[2];
+            const double inv = 1.0 / (s * s + w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
+            o0(p, b) = Real(inv * (s * s * t[0] + wt * w[0] - s * (w[1] * t[2] - w[2] * t[1])));
+            o1(p, b) = Real(inv * (s * s * t[1] + wt * w[1] - s * (w[2] * t[0] - w[0] * t[2])));
+            o2(p, b) = Real(inv * (s * s * t[2] + wt * w[2] - s * (w[0] * t[1] - w[1] * t[0])));
+          });
+    }
   }
 
   // ---- time stepping -----------------------------------------------------
@@ -967,6 +1246,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     require_built("run");
     if (steps < 0) throw std::invalid_argument("lattiflow::run: steps must be >= 0");
     Kokkos::fence();
+    updates_ = 0.0;
     const FlushDenormals flush;
     const SteadyTimer timer;
     advance_sampled(steps);
@@ -978,16 +1258,29 @@ class RefinedKokkosSolver final : public RefinedSolver {
 
   // ---- checkpoint and restart (checkpoint.hpp, docs/algorithms/checkpoint.md) --
   // Arrays in the order of the views (the same on every device).
-  void save_checkpoint(const std::string& path) const override {
+  void check_checkpoint() const override {
     require_built("save_checkpoint");
+    no_two_fluids("save_checkpoint");
+    if (ibm_.any_porous())
+      throw std::logic_error("lattiflow::RefinedSolver::save_checkpoint: a porous shape that moves "
+                             "is not written to a checkpoint yet; run without a break, or keep the "
+                             "shape at rest (no velocity, angular_velocity or spring)");
+  }
+
+  void save_checkpoint(const std::string& path) const override {
+    check_checkpoint();
     Kokkos::fence();
     CheckpointWriter w(path);
     checkpoint_header(w, "refined", lattice_name(D, S::Q), cfg_.nx, cfg_.ny, cfg_.nz,
                       precision_name(sizeof(Real)), 1);
     w.header("block size", B);
-    w.header("levels", static_cast<long long>(levels_.size()));
-    for (std::size_t L = 0; L < levels_.size(); ++L)
-      w.header("blocks of level " + std::to_string(L), levels_[L].nblocks);
+    if (follow_.rule.every > 0) {
+      save_blocks(w);
+    } else {
+      w.header("levels", static_cast<long long>(levels_.size()));
+      for (std::size_t L = 0; L < levels_.size(); ++L)
+        w.header("blocks of level " + std::to_string(L), levels_[L].nblocks);
+    }
     w.header("scalars", static_cast<long long>(scalars_.size()));
     if (any_fv()) w.header("scalar schemes", fv_schemes());
     w.header("immersed bodies", ibm_.summary());
@@ -997,8 +1290,12 @@ class RefinedKokkosSolver final : public RefinedSolver {
       w.array(l.coords.data(), l.coords.size());
       write_view(w, l.cur, false);
       write_view(w, l.old, false);
-      write_view(w, l.mom_old, false);
-      write_view(w, l.mom_new, false);
+      const MView records[2] = {l.mom_old, l.mom_new};
+      for (const MView& m : records) {
+        const FileRecords h("lattiflow::checkpoint", m.extent(0), m.extent(1));
+        Kokkos::deep_copy(h, m);
+        write_view(w, h, false);
+      }
       for (const auto& sc : l.sc) {
         write_view(w, sc.h, false);
         write_view(w, sc.h_old, false);
@@ -1018,18 +1315,24 @@ class RefinedKokkosSolver final : public RefinedSolver {
         for (int a = 0; a < D && fv_force_b_.any; ++a) write_view(w, l.force.f[a], false);
     }
     ibm_.save(w);
+    checkpoint_viscosity(w, (tau(0) - 0.5) / 3.0);
     w.close();
   }
 
   void load_checkpoint(const std::string& path) override {
     require_built("load_checkpoint");
+    no_two_fluids("load_checkpoint");
     CheckpointReader r(path);
     check_header(r, "refined", lattice_name(D, S::Q), cfg_.nx, cfg_.ny, cfg_.nz,
                  precision_name(sizeof(Real)), 1);
     r.expect("block size", B);
-    r.expect("levels", static_cast<long long>(levels_.size()));
-    for (std::size_t L = 0; L < levels_.size(); ++L)
-      r.expect("blocks of level " + std::to_string(L), levels_[L].nblocks);
+    if (follow_.rule.every > 0) {
+      load_blocks(r);
+    } else {
+      r.expect("levels", static_cast<long long>(levels_.size()));
+      for (std::size_t L = 0; L < levels_.size(); ++L)
+        r.expect("blocks of level " + std::to_string(L), levels_[L].nblocks);
+    }
     r.expect("scalars", static_cast<long long>(scalars_.size()));
     if (any_fv()) r.expect("scalar schemes", fv_schemes());
     r.expect("immersed bodies", ibm_.summary());
@@ -1046,8 +1349,12 @@ class RefinedKokkosSolver final : public RefinedSolver {
                "with the same refinement as the run that wrote the file, then load it");
       read_view(r, l.cur, "populations", false);
       read_view(r, l.old, "populations", false);
-      read_view(r, l.mom_old, "level coupling", false);
-      read_view(r, l.mom_new, "level coupling", false);
+      const MView records[2] = {l.mom_old, l.mom_new};
+      for (const MView& m : records) {
+        const FileRecords h("lattiflow::checkpoint", m.extent(0), m.extent(1));
+        read_view(r, h, "level coupling", false);
+        Kokkos::deep_copy(m, h);
+      }
       for (auto& sc : l.sc) {
         read_view(r, sc.h, "scalar populations", false);
         read_view(r, sc.h_old, "scalar populations", false);
@@ -1075,7 +1382,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
       const bool same = saved == fv_force_b_;
       if (!same)  // another buoyancy is set now: its force from the values of the file
         for (int s = 0; s < int(scalars_.size()); ++s)
-          if (scalars_[s].fv) fv_.refresh(s, table_);
+          if (scalars_[s].fv) fv_.refresh(s, scalars_[s].diffusivity, table_);
       for (int L = 0; L < num_levels(); ++L) {
         if (same)
           levels_[L].force = last[L];
@@ -1116,12 +1423,14 @@ class RefinedKokkosSolver final : public RefinedSolver {
     return device_values(level, 1, "device_velocity");
   }
   DeviceArray device_scalar(int level, int s) override {
+    no_two_fluids("device_scalar");
     info(s, "device_scalar");
     return device_values(level, 2 + s, "device_scalar");
   }
 
   std::vector<double> probe(const std::vector<std::array<int, 3>>& cells,
                             int level) const override {
+    no_two_fluids("probe");
     const auto where = locate(cells, level, "probe");
     ProbeView out("lattiflow::probes", 1, cells.size(), probe_values());
     record_probes(where, out, 0);
@@ -1131,15 +1440,19 @@ class RefinedKokkosSolver final : public RefinedSolver {
   std::vector<double> run_probes(int steps, const std::vector<std::array<int, 3>>& cells,
                                  int level, int every) override {
     require_built("run_probes");
+    no_two_fluids("run_probes");
     if (steps < 0) throw std::invalid_argument("lattiflow::run_probes: steps must be >= 0");
     if (every < 1) throw std::invalid_argument("lattiflow::run_probes: every must be >= 1");
-    const auto where = locate(cells, level, "run_probes");
+    auto where = locate(cells, level, "run_probes");
     const int samples = steps / every;
     ProbeView out("lattiflow::probe_series", samples, cells.size(), probe_values());
     Kokkos::fence();
+    updates_ = 0.0;
     const SteadyTimer timer;
     for (int k = 0; k < samples; ++k) {
+      const long long blocks = follow_.report.changes;
       advance_sampled(every);
+      if (follow_.report.changes != blocks) where = locate(cells, level, "run_probes");
       record_probes(where, out, k);
     }
     advance_sampled(steps - samples * every);
@@ -1163,6 +1476,12 @@ class RefinedKokkosSolver final : public RefinedSolver {
 
   double total_mass() const override {
     require_built("total_mass");
+    if (two_.on) {
+      double cells = 0;
+      for (int L = 0; L < num_levels(); ++L) cells += std::ldexp(double(levels_[L].fluid), -D * L);
+      const double light = light_fluid();
+      return two_.fluids.rho_light * light + two_.fluids.rho_heavy * (cells - light);
+    }
     double total = 0;
     for (int L = 0; L < num_levels(); ++L) {
       const Level& l = levels_[L];
@@ -1190,6 +1509,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
   // ---- post-processing (refined_post.hpp, docs/algorithms/refined_output.md) ----
   FieldData derived(const std::string& quantity, int M, const FieldRef& field,
                     const PostOptions& o) const override {
+    if (quantity == "dissipation" || quantity == "wall_shear_stress") no_two_fluids(quantity);
     return level_post(M, "derived").derived(quantity, field, o);
   }
   std::vector<double> reduce(const std::string& op, int M, const FieldRef& field,
@@ -1197,7 +1517,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     return level_post(M, "reduce").reduce(op, field, o);
   }
   Nusselt nusselt(int M, int s, int axis, double delta, double height) const override {
-    info(s, "nusselt");
+    check_nusselt(info(s, "nusselt").prandtl);
     return level_post(M, "nusselt").nusselt(s, axis, delta, height);
   }
   std::array<double, 3> gravity() const override { return gravity_; }
@@ -1209,6 +1529,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
   // ---- time averages: sums per cell of every level ------------------------------
   void start_averaging(const std::vector<std::string>& fields, int every, bool products) override {
     require_built("start_averaging");
+    no_two_fluids("start_averaging");
     if (fields.empty()) throw std::invalid_argument("lattiflow::start_averaging: no fields");
     if (every < 1) throw std::invalid_argument("lattiflow::start_averaging: every must be >= 1");
     const bool same = !avg_.levels.empty() && fields == avg_.fields && every == avg_.every &&
@@ -1269,12 +1590,16 @@ class RefinedKokkosSolver final : public RefinedSolver {
     std::vector<std::array<int, 3>> coords;  // block coordinates at this level
     FView cur, old;                          // populations at t and (after a step) t - dt
     FlagView flags;
+    FlagView inner_ids;  // flags, the cells beside a boundary marked as boundary cells
+    IndexList near_cells;  // the list of these cells (step_cells() in time_step.hpp)
     HaloView halo;  // halo cells fed by another level (same-level ones are read in place)
     NbrView nbr;    // same-level neighbour block per direction (3^dim), or -1
     // Cells whose moments feed the halo of another level, and their moments
     // at the previous and the current time of this level.
     CellList mom_cells;
     MView mom_old, mom_new;
+    IndexList row_first;   // on a CPU: the records by rows of cells (RowRecords in refined_rows.hpp)
+    CellList row_records;
     CellList stencil;  // (record, kStencil): interpolation neighbours, see HaloFill
     long long fluid = 0;  // fluid interior cells
     Real omega = 1;
@@ -1293,6 +1618,10 @@ class RefinedKokkosSolver final : public RefinedSolver {
     // populations (the one of the last step), for the outputs.
     struct SpongeFields {
       CView sig, utf[3];
+      // Rotation per plane of z (set_rotation_profile; empty: none): the rate of this level
+      // and the direction, as BlockSources::rot; rut: the target of the sponge with it, the
+      // velocity at which the two forces cancel (empty: zero).
+      CView rot[4], rut[3];
     };
     SpongeFields sponge, sponge_state;
     // Given force per padded cell (set_body_force_field) in units of this
@@ -1304,17 +1633,30 @@ class RefinedKokkosSolver final : public RefinedSolver {
     // With finite-volume scalars `force` holds their buoyancy too; the given
     // force alone: set now, contained in `force`, and that of the last step.
     ForceField given, force_given, given_state;
+    // Two fluids: the populations h of the phase and phi = sum_i h_i on the finest level, and the
+    // fluid of every block (0 light, 1 heavy) on the others.
+    struct Phase {
+      FView h, h_old;
+      CView phi;
+      BlockInts fluid;
+      std::vector<int> of;  // the same on the host
+    } phase;
   };
 
  private:
   struct ScalarInfo {
     double diffusivity = 0.0;
+    double prandtl = 0.0;  // turbulent Prandtl number, 0: no eddy diffusivity (eddy_diffusivity.hpp)
     double expansion = 0.0, reference = 0.0;
     // Source term (set_scalar_source) and sponge target (set_sponge), level-0 values.
     double rate = 0.0, g[3] = {0.0, 0.0, 0.0};
+    ScalarFn field;       // its part per cell as given, for the cells of new blocks (refined_rebuild.hpp)
     bool relax = false;   // relaxed by the sponge
     double target = 0.0;  // towards this value (or the level's profile tf)
-    bool fv = false;      // ScalarScheme::Weno5 (refined_weno.hpp)
+    bool fv = false;      // a finite-volume scheme (refined_weno.hpp)
+    ScalarScheme scheme = ScalarScheme::Lattice;
+    double lo = -std::numeric_limits<double>::infinity(), hi = -lo;  // set_scalar_bounds()
+    bool bounded() const { return fv_bounded(scheme, lo, hi); }
   };
 
   // ---- scalar source terms and sponge layers (helpers) -------------------------
@@ -1342,11 +1684,40 @@ class RefinedKokkosSolver final : public RefinedSolver {
   }
   // The value of scalar s is kept in Level::Scalar::c.
   bool kept(int s) const { return scalars_[s].fv || source_on(s); }
+  // A force on the fluid: the body force, immersed bodies (IBM) or the drag of a porous zone.
+  bool any_force() const {
+    return force_[0] != 0.0 || force_[1] != 0.0 || force_[2] != 0.0 || ibm_.active() ||
+           next_porous_ > kFirstPorousId;
+  }
   bool sources_on() const {
     if (sponge_on() || force_field_on()) return true;
     for (int s = 0; s < int(scalars_.size()); ++s)
       if (!scalars_[s].fv && source_on(s)) return true;
     return false;
+  }
+  // A free-slip boundary has a stress (Boundary::stress).
+  bool any_stress() const {
+    for (int id = 1; id < next_id_; ++id)
+      if (table_host_(id).sx != Real(0) || table_host_(id).sy != Real(0) ||
+          table_host_(id).sz != Real(0))
+        return true;
+    return false;
+  }
+  // A rotation that differs from plane to plane of z is set (set_rotation_profile).
+  bool rotation_on() const {
+    return on_any_level([](const Level& l) { return l.sponge.rot[0].data() != nullptr; });
+  }
+  // The kernels of an ocean surface layer are needed (BlockSources with Planes): those of the
+  // sources, with the stress of a free-slip face and the rotation per plane.
+  using SrcPlanesT = BlockSources<Real, CView, true>;
+  bool planes_on() const { return any_stress() || rotation_on(); }
+  SrcPlanesT plane_sources(int L, bool output = false) const {
+    const SrcT s = sources(L, output);
+    SrcPlanesT t;
+    t.sponge = s.sponge;
+    t.scalar = s.scalar;
+    for (int k = 0; k < 4; ++k) t.rot[k] = s.rot[k];
+    return t;
   }
 
   // The force per cell, the sponge and the scalar sources of level L as the
@@ -1366,6 +1737,13 @@ class RefinedKokkosSolver final : public RefinedSolver {
       t.sponge.ut[a] = Real(output ? sponge_u_state_[a] : sponge_u_[a]);
       t.sponge.utf[a] = {sp.utf[a]};
       t.sponge.ff[a] = {(output ? l.force_state : l.force).f[a]};
+    }
+    if (sp.rot[0].data() != nullptr) {
+      for (int k = 0; k < 4; ++k) t.rot[k] = sp.rot[k];
+      for (int a = 0; a < 3; ++a) {
+        t.sponge.ut[a] = Real(0);
+        t.sponge.utf[a] = {sp.rut[a]};
+      }
     }
     for (int s = 0; s < int(l.sc.size()); ++s) {
       const ScalarInfo& sc = scalars_[s];
@@ -1390,6 +1768,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
       l.given_state = l.force_given;
     }
     fv_state_b_ = fv_force_b_;
+    force_fn_state_ = force_fn_;
     for (int a = 0; a < 3; ++a) sponge_u_state_[a] = sponge_u_[a];
     for (int a = 0; a < 6; ++a) sponge_w_state_[a] = sponge_w_[a];
   }
@@ -1550,7 +1929,9 @@ class RefinedKokkosSolver final : public RefinedSolver {
       if (l.mom_cells.extent(0) == 0) continue;
       const MView both[2] = {l.mom_new, l.mom_old};  // a plain array: nvcc rejects a braced list here
       for (const MView& out : both) {
-        if (sources_on())
+        if (planes_on())
+          store_moments(L, l.old, scalars_for(L, false), out, s, plane_sources(L));
+        else if (sources_on())
           store_moments(L, l.old, scalars_for(L, false), out, s, sources(L));
         else
           store_moments(L, l.old, scalars_for(L, false), out, s, NoBlockSources{});
@@ -1830,6 +2211,15 @@ class RefinedKokkosSolver final : public RefinedSolver {
     };
   }
 
+  static void require_free(std::size_t need) {
+    const std::size_t avail = free_device_bytes<Exec>();
+    if (need > avail)
+      throw std::runtime_error("lattiflow: the refined grid needs " +
+                               std::to_string(need / 1073741824.0) + " GiB but only " +
+                               std::to_string(avail / 1073741824.0) + " GiB is free on " +
+                               Exec::name());
+  }
+
   // Blocks per level, the memory check, then the tables (refined_layout.hpp)
   // copied to the device.
   void create_levels(const std::set<Key>& leaves) {
@@ -1841,22 +2231,17 @@ class RefinedKokkosSolver final : public RefinedSolver {
       levels_[L].coords = t[L].coords;
     }
 
-    std::size_t need = memory_bytes(), avail = free_device_bytes<Exec>();
-    if (need > avail)
-      throw std::runtime_error("lattiflow: the refined grid needs " +
-                               std::to_string(need / 1073741824.0) + " GiB but only " +
-                               std::to_string(avail / 1073741824.0) + " GiB is free on " +
-                               Exec::name());
-
-    make_tables<D, B>(nb_, t, geometry_eval());
+    require_free(memory_bytes());
+    make_tables<D, B>(BlockTree<D>(nb_, t), t, geometry_eval());
     make_wall_links(t);
 
     has_boundaries_ = false;
+    for (const LevelTables& tl : t)
+      for (CellId id : tl.flags) has_boundaries_ = has_boundaries_ || id != kFluid;
     for (int L = 0; L < nlev; ++L) {
       Level& l = levels_[L];
       LevelTables& tl = t[L];
       l.fluid = tl.fluid;
-      for (CellId id : tl.flags) has_boundaries_ = has_boundaries_ || id != kFluid;
       const auto alloc = [&](const char* label) {
         return FView(Kokkos::view_alloc(Kokkos::WithoutInitializing, std::string(label)),
                      Shape::cells, S::Q, l.nblocks);
@@ -1873,6 +2258,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
                    Kokkos::MemoryTraits<Kokkos::Unmanaged>>
           hf(tl.flags.data(), Shape::cells, l.nblocks);
       Kokkos::deep_copy(l.flags, hf);
+      if (has_boundaries_ && kOnCpu<Exec>) find_near(l);
       l.nbr = NbrView("lattiflow::neighbours", 27, l.nblocks);
       Kokkos::View<int**, Kokkos::LayoutLeft, Kokkos::HostSpace,
                    Kokkos::MemoryTraits<Kokkos::Unmanaged>>
@@ -1890,10 +2276,11 @@ class RefinedKokkosSolver final : public RefinedSolver {
         hc(k, 1) = tl.mom_cells[2 * k + 1];
       }
       Kokkos::deep_copy(l.mom_cells, hc);
+      if constexpr (kOnCpu<Exec>) sort_records(l);
       l.stencil = CellList("lattiflow::stencils", nm, kStencil);  // zero = no neighbour data
       auto hs = Kokkos::create_mirror_view(l.stencil);
-      for (const auto& [rec, s] : tl.stencils)
-        for (int j = 0; j < kStencil; ++j) hs(rec, j) = s[j];
+      for (const auto& s : tl.stencils)
+        for (int j = 0; j < kStencil; ++j) hs(s[0], j) = s[1 + j];
       Kokkos::deep_copy(l.stencil, hs);
       l.mom_old = MView("lattiflow::moments_old", nm, kRecord<D>);
       l.mom_new = MView("lattiflow::moments_new", nm, kRecord<D>);
@@ -1913,29 +2300,37 @@ class RefinedKokkosSolver final : public RefinedSolver {
       auto h = Kokkos::create_mirror_view(l.bc_u);
       Kokkos::deep_copy(h, l.bc_u);
       const auto ids = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), l.flags);
-      const int n[3] = {cfg_.nx << L, cfg_.ny << L, D == 3 ? cfg_.nz << L : 1};
-      const double hL = std::ldexp(1.0, -L);
-      for (const auto& [id, fn] : profiles_) {
-        std::vector<double> x, y, z;
-        std::vector<std::array<int, 2>> at;  // (padded cell, block)
-        for (int b = 0; b < l.nblocks; ++b)
-          for (int p = 0; p < Shape::cells; ++p) {
-            if (ids(p, b) != id) continue;
-            const int c[3] = {p % kP - 1, (p / kP) % kP - 1, D == 3 ? p / (kP * kP) - 1 : 0};
-            double r[3] = {0.0, 0.0, 0.0};
-            for (int d = 0; d < D; ++d)
-              r[d] = (((l.coords[b][d] * B + c[d]) % n[d] + n[d]) % n[d] + 0.5) * hL;
-            x.push_back(r[0]);
-            y.push_back(r[1]);
-            z.push_back(r[2]);
-            at.push_back({p, b});
-          }
-        std::vector<double> u(3 * at.size(), 0.0);
-        if (!at.empty()) fn(at.size(), x.data(), y.data(), z.data(), u.data());
-        for (std::size_t k = 0; k < at.size(); ++k)
-          for (int a = 0; a < 3; ++a) h(at[k][0], a, at[k][1]) = Real(u[3 * k + a]);
-      }
+      eval_profiles(L, l.coords, [](int) { return true; }, ids, [&](int p, int b, const double* u) {
+        for (int a = 0; a < 3; ++a) h(p, a, b) = Real(u[a]);
+      });
       Kokkos::deep_copy(l.bc_u, h);
+    }
+  }
+  // The same for the blocks b at `coords` with wanted(b): put(padded cell, b, u) for each such cell,
+  // ids(padded cell, b).
+  template <class Wanted, class Ids, class Put>
+  void eval_profiles(int L, const std::vector<std::array<int, 3>>& coords, const Wanted& wanted,
+                     const Ids& ids, const Put& put) const {
+    const int n[3] = {cfg_.nx << L, cfg_.ny << L, D == 3 ? cfg_.nz << L : 1};
+    const double hL = std::ldexp(1.0, -L);
+    for (const auto& [id, fn] : profiles_) {
+      std::vector<double> x, y, z;
+      std::vector<std::array<int, 2>> at;  // (padded cell, block)
+      for (int b = 0; b < int(coords.size()); ++b)
+        for (int p = 0; p < (wanted(b) ? Shape::cells : 0); ++p) {
+          if (ids(p, b) != id) continue;
+          const int c[3] = {p % kP - 1, (p / kP) % kP - 1, D == 3 ? p / (kP * kP) - 1 : 0};
+          double r[3] = {0.0, 0.0, 0.0};
+          for (int d = 0; d < D; ++d)
+            r[d] = (((coords[b][d] * B + c[d]) % n[d] + n[d]) % n[d] + 0.5) * hL;
+          x.push_back(r[0]);
+          y.push_back(r[1]);
+          z.push_back(r[2]);
+          at.push_back({p, b});
+        }
+      std::vector<double> u(3 * at.size(), 0.0);
+      if (!at.empty()) fn(at.size(), x.data(), y.data(), z.data(), u.data());
+      for (std::size_t k = 0; k < at.size(); ++k) put(at[k][0], at[k][1], &u[3 * k]);
     }
   }
 
@@ -1946,7 +2341,9 @@ class RefinedKokkosSolver final : public RefinedSolver {
     Level& l = levels_[L];
     std::swap(l.mom_old, l.mom_new);
     if (l.mom_cells.extent(0) == 0) return;
-    if (sources_on())
+    if (planes_on())
+      store_moments(L, g, sc, l.mom_new, -1, plane_sources(L));
+    else if (sources_on())
       store_moments(L, g, sc, l.mom_new, -1, sources(L));
     else
       store_moments(L, g, sc, l.mom_new, -1, NoBlockSources{});
@@ -1957,8 +2354,31 @@ class RefinedKokkosSolver final : public RefinedSolver {
   template <class Src>
   void store_moments(int L, const FView& g, const ScalarsT& sc, const MView& out, int only,
                      const Src& src);
+  template <class Src>  // its kernel
+  auto moments_kernel(int L, const FView& g, const ScalarsT& sc, const MView& out, int only,
+                      const Src& src) const;
+  // The records of a level by rows of cells, for the kernels of a CPU (RowRecords).
+  void sort_records(Level& l) {
+    constexpr int rows = Shape::interior / B;  // of a block
+    const int n = int(l.mom_cells.extent(0));
+    l.row_first = IndexList("lattiflow::row_first", index_t(rows) * l.nblocks + 1);
+    l.row_records = CellList("lattiflow::row_records", n, 2);
+    const auto row = [&](int k) {
+      const int p = l.mom_cells(k, 0);
+      return index_t(l.mom_cells(k, 1)) * rows + (p / kP) % kP - 1 + (D == 3 ? p / (kP * kP) - 1 : 0) * B;
+    };
+    std::vector<index_t> next(l.row_first.extent(0) + 1, 0);
+    for (int k = 0; k < n; ++k) ++next[row(k) + 2];
+    for (std::size_t r = 1; r < next.size(); ++r) next[r] += next[r - 1];
+    for (int k = 0; k < n; ++k) {
+      const index_t to = next[row(k) + 1]++;
+      l.row_records(to, 0) = l.mom_cells(k, 0) % kP - 1;
+      l.row_records(to, 1) = k;
+    }
+    for (std::size_t r = 0; r < l.row_first.extent(0); ++r) l.row_first(r) = next[r];
+  }
 
-  // ---- finite-volume scalars (ScalarScheme::Weno5, refined_weno.hpp) --------------
+  // ---- finite-volume scalars (refined_weno.hpp) -------------------------------------
   // Their values live in fv_; Level::Scalar::c is a copy for the outputs, and
   // the populations h stay empty. The flow feels them through the force per cell:
   // force = given force (set_body_force_field) + buoyancy at the middle of the window (fv_force()),
@@ -1967,16 +2387,15 @@ class RefinedKokkosSolver final : public RefinedSolver {
   void no_populations(int s, const char* what) const {
     if (info(s, what).fv)
       throw std::invalid_argument(std::string("lattiflow::") + what + ": scalar " +
-                                  std::to_string(s) +
-                                  " uses ScalarScheme::Weno5 and has no populations (its value "
-                                  "is scalar(level, s))");
+                                  std::to_string(s) + " uses " + fv_name(info(s, what).scheme) +
+                                  " and has no populations (its value is scalar(level, s))");
   }
   // The explicit update of the finest level needs 2^L D 4 dim <= 1.
   void fv_check_diffusivity(double d, const char* what) const {
     const double most = std::ldexp(0.25 / D, -std::max(0, num_levels() - 1));
     if (d > most)
       throw std::invalid_argument(
-          std::string("lattiflow::") + what + ": a ScalarScheme::Weno5 scalar needs diffusivity <= " +
+          std::string("lattiflow::") + what + ": a finite-volume scalar needs diffusivity <= " +
           "1 / (4 dim 2^L) = " + std::to_string(most) + " with finest level L = " +
           std::to_string(std::max(0, num_levels() - 1)) + " (got " + std::to_string(d) +
           "); use ScalarScheme::Lattice for a diffusive scalar");
@@ -2000,23 +2419,20 @@ class RefinedKokkosSolver final : public RefinedSolver {
       for (Level& l : levels_) l.given = l.force;
       for (Level& l : levels_) l.given_state = l.force_state;
     }
-    fv_.add(s);
+    fv_.add(s, scalars_[s].scheme, scalars_[s].prandtl);
+    fv_.set_bounds(s, scalars_[s].lo, scalars_[s].hi);
     for (Level& l : levels_)
       l.sc.push_back({FView(), FView(), CView("lattiflow::refined_c", Shape::cells, l.nblocks)});
   }
 
-  // The boundary ids next to the fluid or in it, and porous zones.
+  // Whether there are porous zones.
   template <class Ids>
   void fv_geometry(const std::vector<Ids>& ids) {
     fv_porous_ = false;
-    fv_used_.fill(false);
     for (int L = 0; L < num_levels(); ++L)
       for (int b = 0; b < levels_[L].nblocks; ++b)
-        for (int p = 0; p < Shape::cells; ++p) {
-          const CellId id = ids[L](p, b);
-          if (id >= kFirstPorousId) fv_porous_ = true;
-          fv_used_[id] = true;
-        }
+        for (int p = 0; p < Shape::cells; ++p)
+          if (ids[L](p, b) >= kFirstPorousId) fv_porous_ = true;
   }
 
   // What run() cannot do with finite-volume scalars (empty: all is supported).
@@ -2024,19 +2440,13 @@ class RefinedKokkosSolver final : public RefinedSolver {
     if (ibm_.num_bodies() > 0) return "immersed bodies (IBM)";
     if (brinkman_) return "a Brinkman field (set_brinkman)";
     if (fv_porous_) return "porous zones (add_porous)";
-    for (int id = 1; id < next_id_; ++id) {
-      if (!fv_used_[id]) continue;
-      const auto& e = table_host_(id);
-      for (int s = 0; s < int(scalars_.size()); ++s)
-        if (scalars_[s].fv && (e.scalar_type[s] == kScFlux || e.scalar_type[s] == kScRobin))
-          return "Flux or Robin scalar boundaries (only zero flux, fixed values and outflow)";
-    }
     return "";
   }
 
+  // One letter per scalar, in the order of ScalarScheme: in checkpoints, so do not change them.
   std::string fv_schemes() const {
     std::string t;
-    for (const ScalarInfo& s : scalars_) t += s.fv ? "w" : "l";
+    for (const ScalarInfo& s : scalars_) t += "lwmnuvc"[int(s.scheme)];
     return t;
   }
 
@@ -2044,7 +2454,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
   void set_fv_values(int s) {
     for (int L = 0; L < num_levels(); ++L) fv_copy(L, s, true);
     fv_.new_values(s);
-    fv_.refresh(s, table_);
+    fv_.refresh(s, scalars_[s].diffusivity, table_);
     update_fv_force(true);
     Kokkos::fence();
   }
@@ -2105,23 +2515,41 @@ class RefinedKokkosSolver final : public RefinedSolver {
   }
 
   // The windows of all levels, at the start of one of level 0 with `left` steps to go in
-  // run(): 1, 2 or 4 flow steps, on a finer level at most twice as many as on the next
+  // run(): a power of two of flow steps, on a finer level at most twice as many as on the next
   // coarser one, within the limits
-  //   m sum_a |rho u_a| <= 1/2 in every cell, 4 dim m D_L <= 1, m sigma <= 1/4.
+  //   m sum_a |rho u_a| <= 1/2 in every cell, 4 dim m D_L <= 1, m sigma <= 1/4,
+  // and m fv_loss() <= 1 for the schemes other than Weno5 and with bounds. With limited face values or
+  // bounds, no window ends within one of the next coarser level (refined_weno.hpp): the finest level would
+  // hold the others at 2, 1, 1, .. steps. If all scalars have limited face values, level L can take 4 2^L steps.
+  // With an eddy diffusivity, D_L is the diffusivity plus twice the largest eddy diffusivity of the
+  // windows before (it can grow); the first windows of run(), where it is not known, have one step.
   void fv_windows(int left) {
     fv_.new_window();
+    bool limited = false, all = true;
+    for (const ScalarInfo& s : scalars_) {
+      limited |= fv_limited(s.scheme) || s.bounded();
+      all &= !s.fv || fv_limited(s.scheme);
+    }
     for (int L = 0; L < num_levels(); ++L) {
-      double worst = 2.0 * fv_largest_flux(L);
+      const double flux = fv_largest_flux(L);
+      double worst = 2.0 * flux;
       for (const ScalarInfo& s : scalars_) {
         if (!s.fv) continue;
-        worst = std::max(worst, 4.0 * D * std::ldexp(s.diffusivity, L));
+        const double d = std::ldexp(s.diffusivity, L) +
+                         (s.prandtl > 0.0 ? 2.0 * fv_.levels[L].eddy / s.prandtl : 0.0);
+        worst = std::max(worst, 4.0 * D * d);
         if (sponge_on() && s.relax) worst = std::max(worst, 4.0 * sponge_max_[L]);
+        if (s.scheme != ScalarScheme::Weno5 || s.bounded())
+          worst = std::max(worst, fv_loss<D>(flux, d, sponge_on() && s.relax ? sponge_max_[L] : 0.0));
       }
+      fv_.levels[L].eddy = 0.0;
       const int most = L > 0 ? 2 * fv_.levels[L - 1].m : left;
       int& m = fv_.levels[L].m;
-      m = kFvMaxLevelWindow;
+      m = all ? kFvMaxLevelWindow << L : kFvMaxLevelWindow;
       while (m > 1 && (m > most || m * worst > 1.0)) m /= 2;
     }
+    for (int L = num_levels() - 2; limited && L >= 0; --L)
+      fv_.levels[L].m = std::min(fv_.levels[L].m, std::max(1, fv_.levels[L + 1].m / 2));
   }
 
   // The finite-volume scalars after a flow step of level L: l.old holds the populations
@@ -2130,19 +2558,26 @@ class RefinedKokkosSolver final : public RefinedSolver {
     fv_links(L);
     if (++fv_.levels[L].done < fv_.levels[L].m) return false;
     fv_.levels[L].bc_u = levels_[L].bc_u;
+    fv_.close_eddy(L);
     fv_.face_mass(L);
+    bool limited = false;
+    for (const ScalarInfo& sc : scalars_) limited |= fv_limited(sc.scheme) || sc.bounded();
+    const double out = limited ? fv_.outflow(L) : 0.0;
     const double scale = std::ldexp(1.0, -L);
     for (int s = 0; s < int(scalars_.size()); ++s) {
       const ScalarInfo& sc = scalars_[s];
       if (!sc.fv) continue;
       typename Weno::Source src;
       src.q = levels_[L].sc[s].q;
-      if (sponge_on() && sc.relax) src.sig = levels_[L].sponge.sig;
+      if (sponge_on() && sc.relax) {
+        src.sig = levels_[L].sponge.sig;
+        src.rate_max = sponge_max_[L];
+      }
       src.tf = levels_[L].sc[s].tf;
       src.target = sc.target;
       src.rate = sc.rate * scale;
       for (int a = 0; a < 3; ++a) src.g[a] = sc.g[a] * scale;
-      fv_.step(L, s, std::ldexp(sc.diffusivity, L), src, table_);
+      fv_.step(L, s, std::ldexp(sc.diffusivity, L), src, out, table_);
     }
     fv_.moved(L);
     return true;
@@ -2151,11 +2586,12 @@ class RefinedKokkosSolver final : public RefinedSolver {
   void start_fv() {
     const std::string no = fv_unsupported();
     if (!no.empty())
-      throw std::logic_error("lattiflow::run: finite-volume scalars (ScalarScheme::Weno5) do not "
-                             "support " + no + " yet");
+      throw std::logic_error("lattiflow::run: finite-volume scalars (ScalarScheme::Weno5, Muscl, ...) "
+                             "do not support " + no + " yet");
     for (const ScalarInfo& s : scalars_)
       for (int L = 0; s.fv && s.relax && sponge_on() && L < num_levels(); ++L)
-        fv_check_sponge<D>(sponge_max_[L], std::ldexp(s.diffusivity, L));
+        fv_check_sponge<D>(s.scheme, sponge_max_[L], std::ldexp(s.diffusivity, L));
+    for (auto& l : fv_.levels) l.eddy = std::numeric_limits<double>::infinity();
     update_fv_force(false);
   }
 
@@ -2173,10 +2609,29 @@ class RefinedKokkosSolver final : public RefinedSolver {
   void fv_links(int L);
   // Largest sum over the axes of |rho u| in a cell.
   double fv_largest_flux(int L) const;
+  // The cells of a level beside a boundary cell, as in KokkosSolver::find_near().
+  void find_near(Level& l) {
+    l.inner_ids = FlagView("lattiflow::inner_ids", Shape::cells, l.nblocks);
+    const FlagView flags = l.flags, inner = l.inner_ids;
+    l.near_cells = list_cells<Exec, IndexList>(
+        "lattiflow::near_cells", Shape::interior * index_t(l.nblocks),
+        KOKKOS_LAMBDA(const index_t idx) {
+          const int b = idx / Shape::interior;
+          int x, y, z;
+          Shape::coords(idx - b * Shape::interior, x, y, z);
+          const bool near = fv_near_boundary<S>([&](const int(&o)[3]) {
+            return flags(Shape::index(x + o[0], y + o[1], z + o[2]), b);
+          });
+          inner(Shape::index(x, y, z), b) = near ? CellId(1) : flags(Shape::index(x, y, z), b);
+          return near;
+        });
+  }
 
  private:
 
   // ---- time stepping -----------------------------------------------------
+  bool first_order() const { return cfg_.forcing == ForceTerm::FirstOrder; }
+
   // run() without the fences and the bookkeeping of finish_run().
   // The default BGK without LES runs the plain collide() (BgkOnly).
   void advance(int steps) {
@@ -2191,30 +2646,38 @@ class RefinedKokkosSolver final : public RefinedSolver {
     if (sponge_on() && ibm_.num_bodies() > 0)
       throw std::logic_error("lattiflow::run: sponge layers (set_sponge) and Brinkman fields "
                              "(set_brinkman) cannot be combined with immersed (IBM) bodies yet");
-    if (force_field_on() && ibm_.num_bodies() > 0)
-      throw std::logic_error("lattiflow::run: a body force per cell (set_body_force_field) cannot "
-                             "be combined with immersed (IBM) bodies on a refined grid yet");
+    if (rotation_on() && (ibm_.num_bodies() > 0 || next_porous_ > kFirstPorousId || two_.on))
+      throw std::logic_error("lattiflow::run: a rotation that differs from plane to plane "
+                             "(set_rotation_profile, a Stokes drift) cannot be combined with "
+                             "immersed (IBM) bodies, porous zones or two fluids");
+    if (two_.on && any_stress())
+      throw std::logic_error("lattiflow::run: a stress on a free-slip boundary is not available "
+                             "with two fluids (add_phase_field), where every boundary is a wall");
+    for (const Level& l : levels_) updates_ += std::ldexp(double(l.fluid), int(&l - &levels_[0])) * steps;
+    if (two_.on) return advance_two_fluids(steps);
     if (steps > 0 && any_fv()) start_fv();
     if (steps > 0) start_changed_force();
     if (steps > 0) mark_state();  // the force of the last step, for the outputs
     if (steps > 0) sync_sponge_state();
-    const bool general = has_boundaries_ || force_[0] != 0.0 || force_[1] != 0.0 ||
-                         force_[2] != 0.0 || ibm_.active() || sources_on();
-    if (cfg_.collision == Collision::BGK && cfg_.smagorinsky == 0.0)
+    const bool general = has_boundaries_ || any_force() || sources_on() || planes_on();
+    if (cfg_.collision == Collision::BGK && cfg_.smagorinsky == 0.0 && !first_order())
       advance(steps, general, BgkOnly{});
     else if (cfg_.collision == Collision::HRR)
       advance(steps, general, HrrModel<Real>{Real(cfg_.hrr_sigma)});
-    else
-      advance(steps, general,
-              CollisionModel<Real>{cfg_.collision, Real(cfg_.trt_lambda),
-                                   Real(cfg_.smagorinsky * cfg_.smagorinsky)});
+    else {
+      const CollisionModel<Real> model{cfg_.collision, Real(cfg_.trt_lambda),
+                                       Real(cfg_.smagorinsky * cfg_.smagorinsky),
+                                       Real(first_order() ? 0 : 1)};
+      if (any_eddy(scalars_))
+        advance(steps, general, eddy_model<SS>(model, scalars_));
+      else
+        advance(steps, general, model);
+    }
   }
 
   void finish_run(int steps, double seconds) {
     last_seconds_ = seconds;
-    double updates = 0;
-    for (int L = 0; L < num_levels(); ++L) updates += std::ldexp(double(levels_[L].fluid), L);
-    last_mlups_ = (steps > 0 && last_seconds_ > 0) ? updates * steps / last_seconds_ / 1e6 : 0.0;
+    last_mlups_ = (steps > 0 && last_seconds_ > 0) ? updates_ / last_seconds_ / 1e6 : 0.0;
   }
 
   // The time steps with one collision model: the kernels for the terms in use.
@@ -2225,7 +2688,9 @@ class RefinedKokkosSolver final : public RefinedSolver {
     for (int s = 0; s < steps; ++s) {
       if (ibm_.active()) ibm_.begin_step();
       if (any_fv() && fv_.levels[0].done == 0) fv_windows(steps - s);
-      if (lattice)
+      if constexpr (kIsEddy<Model>)  // one kernel for all cases
+        step_level<true, true>(0, Real(0), model);
+      else if (lattice)
         step_level<true, true>(0, Real(0), model);
       else if (general)
         step_level<true, false>(0, Real(0), model);
@@ -2250,12 +2715,19 @@ class RefinedKokkosSolver final : public RefinedSolver {
                0.5 * v.m * std::ldexp(1.0, -L) / (v.t_now - v.t_old));
     }
     fill_halos(L, w, here);
+    if (any_fv() && fv_.levels[L].done == 0) fv_.start_eddy(L);
     if (ibm_.on(L)) ibm_forcing(L);
     stream_collide<General, Scalars>(L, here);
     std::swap(l.cur, l.old);
     for (auto& s : l.sc) std::swap(s.h, s.h_old);
-    if (ibm_.on(L)) ibm_.move(L);
-    store_moments(L, l.old, scalars_for(L, false));
+    if (ibm_.on(L)) {
+      ibm_.advect(L, l.cur, 1.0 / (3.0 * state_viscosity(L) + 0.5));
+      ibm_.move(L);
+    }
+    if constexpr (kByRows<Model>)  // stream_collide() has written them
+      std::swap(l.mom_old, l.mom_new);
+    else
+      store_moments(L, l.old, scalars_for(L, false));
     const bool closed = any_fv() && fv_step(L);
     if (L + 1 < num_levels()) {
       step_level<General, Scalars>(L + 1, Real(0), model);
@@ -2270,7 +2742,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
   }
   template <class Model>
   Model level_model(int L, Model m) const {
-    if constexpr (std::is_same_v<Model, CollisionModel<Real>>) m.lambda = odd_lambda(L);
+    if constexpr (std::is_base_of_v<CollisionModel<Real>, Model>) m.lambda = odd_lambda(L);
     return m;
   }
 
@@ -2278,7 +2750,9 @@ class RefinedKokkosSolver final : public RefinedSolver {
   // the coarse level's new moments). Same-level neighbours are read in place.
   template <class Model>
   void fill_halos(int L, Real w, const Model& model) {
-    if (sources_on())
+    if (planes_on())
+      fill_halos(L, w, model, plane_sources(L));
+    else if (sources_on())
       fill_halos(L, w, model, sources(L));
     else
       fill_halos(L, w, model, NoBlockSources{});
@@ -2288,16 +2762,26 @@ class RefinedKokkosSolver final : public RefinedSolver {
   template <class Model, class Src>
   void fill_halos(int L, Real w, const Model& model, const Src& src);
 
-  // Stream + collide the interior cells of level L: l.cur -> l.old.
+  // Stream + collide the interior cells of level L: l.cur -> l.old. On a CPU by rows of cells
+  // (refined_rows.hpp), with the records of store_moments() on the way, except for HRR, with
+  // an eddy diffusivity and with D3Q27. One level alone goes cell by cell like the regular solver
+  // and gives its numbers, bit for bit.
+  template <class Model>
+  static constexpr bool kByRows =  // not D3Q27: its rows take too long to compile
+      kOnCpu<Exec> && !kIsHrr<Model> && !kIsEddy<Model> && S::Q != 27;
   template <bool General, bool Scalars, class Model>
   void stream_collide(int L, const Model& model) {
     if constexpr (General) {  // a force per cell, a sponge or scalar sources: their own kernels
-      if (sources_on()) {
+      if (planes_on()) {  // a stress on a free-slip face: the kernels with it
+        stream_collide<General, Scalars>(L, model, plane_sources(L));
+        return;
+      }
+      if (kIsEddy<Model> || sources_on()) {
         stream_collide<General, Scalars>(L, model, sources(L));
         return;
       }
     }
-    stream_collide<General, Scalars>(L, model, NoBlockSources{});
+    if constexpr (!kIsEddy<Model>) stream_collide<General, Scalars>(L, model, NoBlockSources{});
   }
   // Defined in refined_advance.hpp, compiled in units of their own.
   template <bool General, bool Scalars, class Model, class Src>
@@ -2308,7 +2792,8 @@ class RefinedKokkosSolver final : public RefinedSolver {
     const Level& l = levels_[L];
     const Real scale = Real(std::ldexp(1.0, -L));
     const Real f[3] = {Real(force_[0]) * scale, Real(force_[1]) * scale, Real(force_[2]) * scale};
-    ibm_.forcing(L, l.cur, l.flags, l.nbr, scalars_for(L, true), f, grid(L));
+    ibm_.forcing(L, l.cur, l.flags, l.nbr, scalars_for(L, true), f, grid(L), sources(L),
+                 state_viscosity(L));
   }
 
   // Cells of a level whose centre is inside an immersed body: the volume of
@@ -2373,7 +2858,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
   using HostValues = Kokkos::View<double***, Kokkos::LayoutRight, Kokkos::HostSpace>;
 
   // A field resampled on the uniform level-M grid: what = 0 density,
-  // 1 velocity (dim components), 2 + s scalar s.
+  // 1 velocity (dim components), 2 + s scalar s; with two fluids 2 phi, 3 pressure.
   std::vector<double> sample(int M, int what) const {
     require_built(what == 0 ? "density" : what == 1 ? "velocity" : "scalar");
     const auto n = grid(M);
@@ -2427,7 +2912,10 @@ class RefinedKokkosSolver final : public RefinedSolver {
   }
 
   std::vector<double> level_values(int L, int field) const override {
-    if (field >= kScalar) info(field - kScalar, "level_values");
+    if (field >= kScalar) {
+      no_two_fluids("scalar");
+      info(field - kScalar, "level_values");
+    }
     const LevelBox box = level_box(L);
     const std::size_t N = box.owned.size();
     const int nc = field == kVelocity ? D : 1;
@@ -2459,6 +2947,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
 
   // The same on the device, into d(block, interior cell, component).
   void values_on_device(int L, int what, const ValuesView& d) const {
+    if (two_.on && what >= 0) return phase_values(L, what, d);
     {
       const Level& l = levels_[L];
       const FView g = l.cur;
@@ -2493,12 +2982,14 @@ class RefinedKokkosSolver final : public RefinedSolver {
   int field_index(const std::string& name) const {
     if (name == "density") return 0;
     if (name == "velocity") return 1;
+    if (two_.on && (name == "phase" || name == "pressure")) return name == "phase" ? 2 : 3;
     if (name != "scalar" && name.rfind("scalar:", 0) != 0) return -1;
     char* end = nullptr;
     const std::string digits = name == "scalar" ? "0" : name.substr(7);
     const long s = std::strtol(digits.c_str(), &end, 10);
     if (digits.empty() || *end != '\0')
       throw std::invalid_argument("lattiflow: bad scalar name '" + name + "' (use scalar:<index>)");
+    no_two_fluids("scalar");
     info(int(s), name.c_str());
     return 2 + int(s);
   }
@@ -2692,6 +3183,10 @@ class RefinedKokkosSolver final : public RefinedSolver {
 
   // advance() with a sample after every `every` steps, as in solver_impl.hpp.
   void advance_sampled(int steps) {
+    if (follow_.rule.every > 0) {  // no averages with it
+      advance_following(steps);
+      return;
+    }
     if (!avg_.on) {
       advance(steps);
       return;
@@ -3092,6 +3587,11 @@ class RefinedKokkosSolver final : public RefinedSolver {
   // Uniform target velocity of the sponge (set_sponge), now and with the
   // stored populations (see Level::sponge_state).
   double sponge_u_[3] = {0.0, 0.0, 0.0}, sponge_u_state_[3] = {0.0, 0.0, 0.0};
+  // The force per cell and the sponge layer (or the Brinkman field, as its rate) as they were given,
+  // for the cells of new blocks (refined_rebuild.hpp); empty functions: none.
+  VectorFn force_fn_, force_fn_state_;  // given for the steps to come; the one of the state
+  RefinedSponge sponge_fn_;
+  VectorFn rotation_fn_;  // set_rotation_profile()
   double sponge_w_[6] = {1.0, 1.0, 1.0, 0.0, 0.0, 0.0}, sponge_w_state_[6] = {1.0, 1.0, 1.0, 0.0, 0.0, 0.0};
   bool brinkman_ = false;  // Level::sponge holds a Brinkman field (set_brinkman)
   RefinedIbm<S, Exec, Real, B> ibm_;  // immersed bodies (refined_ibm.hpp)
@@ -3104,8 +3604,51 @@ class RefinedKokkosSolver final : public RefinedSolver {
   FvBuoyancy fv_force_b_, fv_state_b_;  // coefficients in Level::force / force_state
   std::vector<double> sponge_max_;  // largest rate of the sponge layers per level and its step
   bool fv_porous_ = false;   // porous zones, which they do not support
-  std::array<bool, 256> fv_used_{};  // boundary ids present
   long long time_step_ = 0;
+  long long set_at_ = 0;  // time step of the last mark_state(), for rebuild()
+  // The memory of the blocks that rebuild() made (none after build() alone): the tables of the
+  // present blocks and room for the next ones, in turn; the records; work arrays; and per level
+  // two population arrays with room for more blocks.
+  struct Kept {
+    Store<Exec> tables[2], records, work;
+    int turn = 0;
+    std::vector<std::array<FView, 2>> room;
+    std::vector<std::array<FView, 2>> scalars;  // the same for lattice scalar s of level L, at L * kMaxScalars + s
+    PhaseRoom phase;  // two fluids
+  };
+  Kept kept_;
+  // The interior cell ids of the blocks that rebuild() met; none where all are fluid.
+  std::map<BlockKey, std::vector<CellId>> block_ids_;
+  // set_adaptive_refinement(): the rule (every = 0: none), the blocks that stay, the regions that are
+  // not split, which axes the flow crosses from one end to the other, and the memory of find_boxes().
+  using BoxView = Kokkos::View<float***, Kokkos::LayoutLeft, DeviceT>;
+  struct Follow {
+    AdaptiveRefinement rule;
+    std::vector<BlockKey> base;
+    std::set<BlockKey> whole;
+    std::array<bool, 3> wraps{false, false, false};
+    BoxView box;
+    typename BoxView::host_mirror_type host;
+    AdaptiveReport report;
+  };
+  Follow follow_;
+  // Two fluids: their properties in level-0 units, no step since set_phase(), and the light fluid
+  // (sum of 1 - phi, in cells of the finest level): all at the start, the part in the coarser blocks.
+  // last, table: what the last step (or set_phase()) used. The outputs are computed again from the
+  // populations before this step, so a call between two steps must not change them.
+  struct PhaseInputs {
+    PhaseField fluids;
+    std::array<double, 3> gravity{0.0, 0.0, 0.0}, force{0.0, 0.0, 0.0};
+  };
+  struct TwoFluids {
+    PhaseField fluids;
+    bool on = false, fresh = true;
+    double light = 0.0, coarse = 0.0;
+    PhaseInputs last;
+    TableView table;        // the boundary conditions
+    bool new_table = true;  // update_boundary() since
+  } two_;
+  double updates_ = 0.0;  // cell updates of this run(), for last_mlups()
   double last_seconds_ = 0.0, last_mlups_ = 0.0;
   std::map<std::pair<int, int>, ValuesView> out_;  // device_density() etc.: (what, level)
 };
@@ -3121,8 +3664,8 @@ std::unique_ptr<RefinedSolver> make_refined_for(const Config& cfg, Device device
         cfg, Device::GPU);
 #else
     throw std::runtime_error(
-        "lattiflow: device=GPU was requested, but this build of Lattiflow has no GPU support "
-        "(its Kokkos has no CUDA, HIP or SYCL backend). Use device=CPU or Auto, or build Lattiflow "
+        "lattiflow: device=GPU was requested, but this build of LattiFlow has no GPU support "
+        "(its Kokkos has no CUDA, HIP or SYCL backend). Use device=CPU or Auto, or build LattiFlow "
         "with a GPU backend: see \"Installation\" in the readme.");
 #endif
   }

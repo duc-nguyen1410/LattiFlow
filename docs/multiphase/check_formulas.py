@@ -21,13 +21,13 @@ the solver (CPU, double precision) and compare with phase_numpy.py.
    D2Q9 (with walls), D3Q19 and D3Q27: populations g, phase, density,
    pressure, velocity; the phase mass sum(phi) is conserved.
 7. Surface tension force (§3.3): from rest with p = 0 the first step gives
-   u = (mu_phi grad phi + F_mu) / (2 rho); the code's velocity() vs NumPy.
+   u = (mu_phi grad phi + F_mu) / (2 rho_m); the code's velocity() vs NumPy.
 """
 import numpy as np
 
 import lattiflow as lf
 from phase_numpy import (CS2, chemical_potential, feq, gradients, initial, params,
-                         pressure_eq, step, velocity_set)
+                         pressure_eq, properties, step, velocity_set)
 
 failed = []
 
@@ -210,12 +210,13 @@ def part5to7():
         g, h = initial(phi0, np.zeros(shape), wall, pp0, w)
         g, h, out = step(g, h, wall, pp0, c, w)
         sim.run(1)
-        phi, rho, v = sim.phase(), sim.density(), sim.velocity()
+        phi, v = sim.phase(), sim.velocity()
         grad, lap = gradients(phi, wall, c, w)   # from the code's phi
+        rho_m, _ = properties(pp0, phi + lap / 4)
         Fs = chemical_potential(pp0, phi, lap) * grad
         Fmu = out["F"] - Fs                     # the viscous part, O(u^2)
-        err = max(np.abs(2 * rho * v[a] - Fs[a] - Fmu[a])[fl].max() for a in range(D))
-        report("7. 2 rho u - (mu grad phi + F_mu) (code's phi, rho, u)", err / np.abs(Fs).max())
+        err = max(np.abs(2 * rho_m * v[a] - Fs[a] - Fmu[a])[fl].max() for a in range(D))
+        report("7. 2 rho_m u - (mu grad phi + F_mu) (code's phi, u)", err / np.abs(Fs).max())
         print(f"      |F_mu| / |mu grad phi| = {np.abs(Fmu).max() / np.abs(Fs).max():.1e}")
 
 

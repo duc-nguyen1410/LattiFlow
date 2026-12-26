@@ -28,6 +28,14 @@ The run manager writes the series on a schedule in place of the loop above:
 `run.add_output(out, runner.EverySteps(500))`
 ([Running a simulation](running.md#output)).
 
+```{image} ../pictures/output_files.png
+:alt: Four rows: the call in the script, the files it writes, and the program or call that opens them, for a VTK series, an HDF5 series, a NumPy series and checkpoints
+:width: 100%
+:target: ../_images/output_files.png
+```
+
+*The VTK series (first row) beside the other files a run can write. Click the picture to enlarge it.*
+
 In C++ the same is in `lattiflow/vtk.hpp`:
 
 ```cpp

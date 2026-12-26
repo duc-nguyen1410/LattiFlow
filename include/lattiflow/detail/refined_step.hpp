@@ -13,6 +13,7 @@
 #include "lattiflow/detail/refined_ibm.hpp"
 #include "lattiflow/detail/refined_links.hpp"
 #include "lattiflow/detail/refined_moments.hpp"
+#include "lattiflow/detail/refined_weno.hpp"
 #include "lattiflow/detail/time_step.hpp"
 
 namespace lattiflow::detail {
@@ -39,7 +40,7 @@ struct BlockScalars {
 // that the kernels without them stay exactly as they were.
 template <class S, class Real, class FView, class FlagView, class TableView, class NbrView,
           class ScalarsT, int B, bool General, bool Scalars, class Model = BgkOnly,
-          class Src = NoBlockSources>
+          class Src = NoBlockSources, class OwnIds = FlagView>
 struct BlockStreamCollide {
   static constexpr bool kSources = !std::is_same_v<Src, NoBlockSources>;
   static_assert(General || !Scalars);
@@ -50,7 +51,7 @@ struct BlockStreamCollide {
                                Kokkos::MemoryTraits<Kokkos::RandomAccess>>;
   FViewIn g_in;
   FView g_out;
-  FlagView flags;  // halo cells hold the neighbours' ids
+  FlagView flags;  // the neighbours' ids: a view whose halo cells hold those of the next block, or FluidIds
   TableView table;
   NbrView nbr;
   ScalarsT sc;
@@ -63,6 +64,7 @@ struct BlockStreamCollide {
   Src src = {};     // this level's sponge and scalar sources (refined_moments.hpp)
   // Wall fractions of interpolated bounce-back (refined_links.hpp), or empty.
   BlockLinks<typename FView::device_type> links = {};
+  OwnIds own_ids = {};  // the cell's own id; cells with a boundary id are left out (FluidIds: none)
 
   // Velocity at time t of the cell at offset o (one axis, up to 2 cells) from
   // cell (x, y, z) of block b, from its post-collision populations, for the
@@ -123,26 +125,26 @@ struct BlockStreamCollide {
     return true;
   }
   // The collision of this cell: the model itself, or HRR with the cell's
-  // velocity gradient.
-  KOKKOS_FORCEINLINE_FUNCTION auto cell_model(int x, int y, int z, int b) const {
+  // velocity gradient; EddyModel also sets nu_t.
+  KOKKOS_FORCEINLINE_FUNCTION auto cell_model(int x, int y, int z, int b, Real& nu_t) const {
     if constexpr (kIsHrr<Model>) {
       Real g[3][3];
       velocity_gradient<S::dim, Real>(
           [&](const int* o, Real* u) { return velocity_at(x, y, z, b, o, u); }, g);
       return model.at(g);
     } else {
-      return model;
+      return cell_collision(model, nu_t);
     }
   }
 
-  KOKKOS_FUNCTION void operator()(const index_t idx) const {
+  KOKKOS_FORCEINLINE_FUNCTION void operator()(const index_t idx) const {
     const int b = idx / Shape::interior;
     int x, y, z;
     Shape::coords(idx - b * Shape::interior, x, y, z);
     const int p = Shape::index(x, y, z);
     CellId own = kFluid;
-    if constexpr (General) {
-      own = flags(p, b);
+    if constexpr (!std::is_same_v<OwnIds, FluidIds>) {
+      own = own_ids(p, b);
       if (is_boundary(own)) return;
     }
     // The force on this cell: every per-cell force term is added here.
@@ -166,7 +168,7 @@ struct BlockStreamCollide {
       src.sponge.add_field(p, b, 0, Fx, Fy, Fz);  // given force per cell
       sponge = src.cell(p, b);
     }
-    const auto extra = make_bc_extra<Real>(
+    const auto extra = make_bc_extra<Real, Src::planes>(
         [&](int k, int j) { return Real(read_at<S, B>(g_in, nbr, x, y, z, b, k, j)); },
         [&](int i, Real* u) {
           const int q = p + Shape::up(S::cx(i), S::cy(i), S::cz(i));
@@ -179,16 +181,18 @@ struct BlockStreamCollide {
         [&](int k) { return double(read_up<S, B>(g_in, nbr, x, y, z, b, k)); },
         [&](int k) { return !is_boundary(flags(p + Shape::up(S::cx(k), S::cy(k), S::cz(k)), b)); });
     Real rho, ux, uy, uz;
+    [[maybe_unused]] Real nu_t = 0;
     flow_cell<S, Real, General>(
         table, [&](int i) { return flags(p + Shape::up(S::cx(i), S::cy(i), S::cz(i)), b); },
         [&](int i) { return Real(read_up<S, B>(g_in, nbr, x, y, z, b, i)); },
         [&](int i) { return Real(g_in(p, i, b)); }, [&](int i, Real v) { g_out(p, i, b) = v; },
-        omega, Fx, Fy, Fz, own, lev, rho, ux, uy, uz, link_fns, cell_model(x, y, z, b),
+        omega, Fx, Fy, Fz, own, lev, rho, ux, uy, uz, link_fns, cell_model(x, y, z, b, nu_t),
         [&](int i, Real v) { write_up<S, B>(g_out, nbr, x, y, z, b, i, v); },  // outflow ghost
         extra, sponge);
     if constexpr (Scalars) {
       // Advected with the mass flux rho*u (see ScalarSet in scalar.hpp).
       const Real jx = rho * ux, jy = rho * uy, jz = rho * uz;
+      if constexpr (kIsEddy<Model>) sc.keep(FvShape<S::dim, B>::index(x, y, z), 0, b, nu_t);
       for (int s = 0; s < sc.n; ++s) {
         if (sc.h_in[s].data() == nullptr) continue;  // finite volumes (refined_weno.hpp)
         Real k[SS::Q];
@@ -198,7 +202,7 @@ struct BlockStreamCollide {
             Real cv, Q;
             src.scalar.solve(s, p, b, 0, jx, jy, jz, c, cv, Q);
             sc.c[s](p, b) = cv;
-            const Real oms = sc.omega[s], half = Real(1) - Real(0.5) * oms;
+            const Real oms = scalar_rate(model, s, sc.omega[s], nu_t), half = Real(1) - Real(0.5) * oms;
             LATTIFLOW_UNROLL
             for (int i = 0; i < SS::Q; ++i)
               sc.h_out[s](p, i, b) = k[i] - oms * (k[i] - scalar_feq<SS>(i, cv, jx, jy, jz)) +
@@ -207,7 +211,7 @@ struct BlockStreamCollide {
           }
         }
         sc.c[s](p, b) = c;  // for buoyancy next step (and when made buoyant later)
-        const Real om = sc.omega[s];
+        const Real om = scalar_rate(model, s, sc.omega[s], nu_t);
         LATTIFLOW_UNROLL
         for (int i = 0; i < SS::Q; ++i)
           sc.h_out[s](p, i, b) = k[i] + om * (scalar_feq<SS>(i, c, jx, jy, jz) - k[i]);

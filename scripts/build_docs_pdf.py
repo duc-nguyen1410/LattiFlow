@@ -55,6 +55,13 @@ def prepare(path):
     """Return (markdown, math list): links and images resolved, math protected."""
     text = path.read_text(encoding="utf-8")
 
+    def picture(m):  # a MyST image directive: marked knows none and would print the block as code
+        alt = re.search(r"^:alt: *(.*)$", m.group(2), flags=re.M)
+        return f"![{alt.group(1) if alt else ''}]({(path.parent / m.group(1)).resolve().as_uri()})"
+
+    text = re.sub(r"```\{image\} *(\S+)\n(.*?)```", picture, text, flags=re.S)
+    text = text.replace(" Click the picture to enlarge it.", "")
+
     def link(m):
         bang, label, target = m.group(1), m.group(2), m.group(3)
         if re.match(r"[a-z]+:", target) or target.startswith("#"):

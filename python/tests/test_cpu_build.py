@@ -33,7 +33,7 @@ def test_auto_is_the_cpu(make):
 
 @pytest.mark.parametrize("make", SOLVERS)
 def test_gpu_request_says_that_the_build_has_no_gpu_support(make):
-    with pytest.raises(RuntimeError, match="no GPU support.*build Lattiflow with a GPU backend"):
+    with pytest.raises(RuntimeError, match="no GPU support.*build LattiFlow with a GPU backend"):
         make((32, 32), device="gpu")
 
 
@@ -49,3 +49,12 @@ def test_a_run_starts_with_every_core_unless_a_number_is_given():
     assert run(env) == len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") \
         else run(env) == os.cpu_count()
     assert run({**env, "LATTIFLOW_NUM_THREADS": "2"}) == 2
+
+
+def test_numpy_is_loaded_before_the_core():
+    """The first of the two loads the C++ runtime for both. The one of the core's compiler can be
+    older than the one that the packages of a conda environment need: scipy then fails."""
+    code = ("import sys, lattiflow; m = list(sys.modules); "
+            "print(m.index('numpy') < m.index('lattiflow._core'))")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == "True"

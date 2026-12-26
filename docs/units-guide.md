@@ -70,6 +70,16 @@ From `ref_length`, `cells`, `ref_velocity` and `lattice_velocity` (default 0.05)
 | Mach number of the lattice | `lattice_velocity · √3` | 0.087 |
 | Reynolds number | `ref_velocity · ref_length / viscosity` | 10 |
 
+```{image} pictures/units_steps.png
+:alt: Three steps: the cell size from ref_length and cells, the time step from the cell size, ref_velocity and lattice_velocity, the relaxation time from the viscosity, each with the numbers of the example
+:width: 100%
+:target: _images/units_steps.png
+```
+
+*The first rows of the table as a chain: your inputs fix the cell size, the cell size and the two velocities
+fix the time step, and the viscosity then fixes the relaxation time, which must stay away from ½.
+Click the picture to enlarge it.*
+
 `ref_velocity` does not drive the flow. It tells the front end how fast the flow
 will be, so that the fastest fluid moves about `lattice_velocity` cells per
 time step. If the flow turns out much faster than `ref_velocity`, the run
@@ -123,7 +133,7 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 
 | Method of `Simulation` | Units | `Solver` call behind it |
 |---|---|---|
-| `set_boundary(face, kind, velocity, pressure, slip_length, scalar, scalar_bc, scalar_transfer)` | m/s, Pa, m, the scalar's unit (a flux: that unit × m/s), m/s | `add_boundary` and `geometry` |
+| `set_boundary(face, kind, velocity, pressure, slip_length, scalar, scalar_bc, scalar_transfer, total)` | m/s, Pa, m, the scalar's unit (a flux: that unit × m/s), m/s | `add_boundary` and `geometry` |
 | `set_body_force(acceleration=...)` or `(pressure_gradient=...)` | m/s² or Pa/m, a vector or a function of time (s) | `body_force` |
 | `set_body_force_field(acceleration=...)` or `(pressure_gradient=...)` | m/s² or Pa/m, a function of position (m), or of position and time (s), or an array `(dim, *shape)` | `set_body_force_field` |
 | `Simulation(background_velocity=f)` | m/s, a function of position (m) or a vector | `set_fields` and `set_body_force_field` |
@@ -132,29 +142,37 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `add_geometry(shape, scale, offset, method)` (earlier name: `add_body`) | m | `add_geometry` |
 | `add_geometry(shape, velocity=, angular_velocity=)`, `set_body_motion(id, velocity, angular_velocity)` | m/s, rad/s | `add_geometry`, `set_body_motion` |
 | `add_geometry(shape, spring=dict(mass=, stiffness=, damping_coefficient=, dof=))` | kg, N/m, kg/s in 3D; kg/m, N/m², kg/(m s) in 2D (per metre of depth) | `add_geometry(spring=...)` |
+| `add_geometry(shape, porosity=, permeability=, forchheimer=)`: a porous zone; with `velocity=`, `angular_velocity=` or `spring=` a porous shape that moves like a body | no unit, m², no unit | `add_geometry(porosity=...)` |
+| `add_geometry(shape, max_level=)`: with adaptive refinement, the level of the blocks around this shape | no unit | `add_geometry(max_level=...)` |
 | `body_position(id)`, `body_history(id)` | m; s, m, m/s, N (2D: N/m) | `body_position`, `body_history` |
 | `add_scalar(diffusivity, name="T")`, then `sim["T"]`; `sim["u"]`, `sim["p"]`, `sim["rho"]` for velocity, pressure, density | the scalar's unit; m/s, Pa, kg/m³ | `scalar`, `velocity`, `density` |
 | `add_scalar(diffusivity, initial, expansion, reference)` | m²/s, the scalar's unit, 1 over that unit | `add_scalar` |
 | `add_scalar(diffusivity, buoyancy=...)` | m/s² per unit of the scalar: the vector in front of the scalar in the momentum equation | `add_scalar` and `gravity` |
+| `add_scalar(diffusivity, scheme="weno5", bounds=(lower, upper))`: limits for the values | the scalar's unit | `add_scalar` |
 | `set_gravity(gravity)` | m/s² | `gravity` |
+| `add_phase_field(density, surface_tension, viscosity, width, mobility)`: two fluids that do not mix | kg/m³ and m²/s (light fluid, heavy fluid), N/m, m, m²/s | `add_phase_field` |
+| `set_phase(distance=...)` or `(phi=...)`, both with `pressure=` | m (positive in the heavy fluid), no unit, Pa: functions of position or arrays | `set_phase` |
+| `phase()`, `sim["phi"]` | 0 in the light fluid, 1 in the heavy one | `phase` |
 | `add_scalar(diffusivity, source=...)` | scalar unit per second: a number, an array with a value per cell, or a function of position, or of position and time | `set_scalar_source` |
 | `add_scalar(diffusivity, background_gradient=...)` | scalar unit per metre, one number per axis; the scalar is then the perturbation about the linear background | `set_scalar_source` |
+| `add_scalar(diffusivity, turbulent_prandtl=...)` | a pure number, with `smagorinsky`: the scalar diffuses with `diffusivity` + $\nu_t$ / `turbulent_prandtl` ([guide](scalar-porous-guide.md#29-eddy-diffusivity-scalars-with-the-smagorinsky-model)) | `add_scalar` |
 | `set_scalar_source(i, rate, velocity, field, every)`: changes the source during a run | scalar unit per second; `rate` also as a function of time, `field` as in `source=`; `velocity` in scalar unit per metre | `set_scalar_source` |
 | `sponge_ramp(widths, rate)`, `set_sponge(rate, velocity, scalars)` | m and 1/s; m/s; the scalar's unit | `sponge_ramp`, `set_sponge` |
 | `set_drag((rate_x, rate_y))` | 1/s | `set_drag` |
 | `set_rotation(f)`, 3D also `set_rotation((fx, fy, fz))` | 1/s | `set_rotation` |
 | `set_boundary(face, "free_slip", stress=(tau_x, tau_y))`: wind stress on a free-slip face (2D: one number) | Pa, the force on the fluid per area | `add_boundary("free_slip", stress=...)` |
 | `set_stokes_drift(profile)`: Stokes drift `(u_s, v_s)` as a function of the height z (3D) | m/s at z in m | `set_rotation` with one vector per plane, `set_body_force_field`, `update_boundary` |
-| `stokes_drift()`: the drift at the cell centres, shape of `velocity()` | m/s | none |
+| `stokes_drift(level=None)`: the drift at the cell centres, shape of `velocity()`; on a refined grid on the grid of the finest level, or of `level` | m/s | none |
 | `set_scalar(values, i)`, `scalar(i)`, `scalar(i, total=True)` | the scalar's unit: a number, an array or a function of position; `total=True` adds the background of `background_gradient` | `set_scalar`, `scalar` |
 | `run(time=...)` or `run(steps=...)` | s | `run` |
 | `time` | s | `time_step` |
 | `coordinates()` | m | |
 | `velocity()`, `pressure()`, `density()` | m/s, Pa, kg/m³ | `velocity`, `density` |
 | `force(id)` | N (3D), N/m (2D) | `boundary_force` |
+| `set_adaptive_refinement(vorticity, max_level, every)` | no unit, no unit, s | adaptive refinement, with `refine=`: the finer levels follow the flow, or with two fluids (2D) their interface (then without `vorticity`); `refine="adaptive"` is this call with its defaults ([refined grids](#refined-grids)) |
 | `tau(level)`, `cell_size(level)`, `levels`, `blocks`, `level_map()` | no unit, m | the grid: one level and no blocks unless `refine=` is given; `level_map()` is the level that covers each cell of the field arrays |
 
-All of these, except `stress=` and the Stokes drift, work on a refined grid (`refine=`) too ([refined grids](#refined-grids)).
+All of these, except `stress=` and the Stokes drift, work on a refined grid (`refine=`) too, the two fluids in 2D ([refined grids](#refined-grids)).
 
 **Boundaries.** An axis is periodic unless `periodic` says otherwise. The two
 faces of a non-periodic axis are resting walls until `set_boundary` changes
@@ -169,8 +187,9 @@ sim.set_boundary("y+", "wall", velocity=(0.01, 0.0))       # moving wall, m/s
 ```
 
 Boundaries lie exactly on the faces of `size`. Where an inlet or outlet meets
-a wall, the wall takes the edge cells. Set the boundaries before adding
-bodies.
+a wall, the wall takes the edge cells; where it meets a free-slip face, the
+inlet or outlet has them ([why](boundaries/boundary-guide.md#9-limits)). Set
+the boundaries before adding bodies.
 
 **Body force.** `acceleration` is a vector in m/s² (gravity, for example).
 `pressure_gradient` is a vector in Pa/m: the pressure drop per metre that the
@@ -247,8 +266,9 @@ With lengths in D, velocities in U and a density of 1 the same arguments take
 the coefficients of the equations without units:
 [examples/viv_cylinder.py](../examples/viv_cylinder.py). A moving body uses the
 immersed boundary method, and a light one (m about the displaced mass or less)
-can be unstable ([bodies](user-guide/bodies.md)). On a refined grid the level
-around the body must cover its whole path.
+can be unstable ([bodies](user-guide/bodies.md)). On a refined grid with
+fixed boxes the level around the body must cover its whole path; with adaptive
+refinement the blocks go with the body.
 
 ### Forces and sources that depend on time
 
@@ -534,6 +554,8 @@ lower plate to the upper one by q × gap / κ.
   "auto"]` gives scalar 0 a flux and leaves scalar 1 with the default rule.
   `"robin"` without `scalar_transfer` is an error; a coefficient of 0 is an
   insulated face.
+- Both rules work for finite-volume scalars too, with the same values and
+  signs: only `add_scalar(..., scheme="fv")` or `"weno5"` changes in the script.
 
 The method, the boundary rules and their accuracy are in
 [scalars and buoyancy](user-guide/scalars.md).
@@ -603,7 +625,11 @@ a shear layer. The simulation starts from it, and a force equal to
 `-viscosity` times its Laplacian keeps viscosity from smoothing it. The solver
 computes the total velocity; `velocity(total=False)` is the flow without the
 background, and `set_velocity(..., total=False)` starts a disturbance on top
-of it:
+of it. A wall set with `set_boundary(face, "wall", total=False)` moves with
+the background on that face, so the disturbance is zero on it: with
+`background_velocity=lambda x, y, z: (y, 0 * y, 0 * y)` and both walls set
+this way the case is plane Couette flow written for the fluctuation about
+laminar flow ([example](examples/ecs_couette.md)). The first example:
 
 ```python
 import numpy as np
@@ -654,6 +680,13 @@ print(f"largest speed {np.abs(sim.velocity()).max():.4f} m/s")
 ```text
 largest speed 0.0978 m/s
 ```
+
+With such a force, or with buoyancy, a steady or slowly changing flow depends a
+little on the time step when τ is above about 1. Two options of `Simulation`
+remove this: `collision="trt", forcing="first_order"`
+([methods, section 5.1](methods.md#51-steady-flow-and-the-time-step-forcingfirst_order)).
+Leave `forcing` as it is where the force speeds the flow up and slows it down
+quickly.
 
 `set_sponge(rate, velocity, scalars)` pulls the flow and the chosen scalars
 towards targets where `rate` (1/s, an array of shape `sim.shape`) is positive; a difference to the target decays as
@@ -764,6 +797,24 @@ on a uniform grid; the body must lie inside one level. The complete script, what
 shows, and the table of what works are in the
 [grid refinement guide](user-guide/grid-refinement.md).
 
+With adaptive refinement the finer levels follow the flow.
+`refine="adaptive"` turns it on with its defaults. To choose them, give
+`refine=[]`, or the boxes that shall stay refined, and call
+`set_adaptive_refinement` before the first run:
+
+```python
+sim.set_adaptive_refinement(vorticity=0.1, max_level=2)    # finer where the velocity changes by more than 0.1 ref_velocity across a cell
+```
+
+| Argument of `set_adaptive_refinement` | Unit | Meaning |
+|---|---|---|
+| `vorticity` | none | the largest change of the velocity across one cell, as a part of `ref_velocity`; a smaller value refines more |
+| `max_level` | none | the finest level that may be used |
+| `every` | s | time from one look at the flow to the next; default: the time in which `ref_velocity` crosses two cells of the coarsest level |
+
+When it saves time, and what it does not work with yet, is in
+[adaptive refinement](user-guide/grid-refinement.md#adaptive-refinement).
+
 ### Equations in your own units
 
 The numbers do not have to be in SI units. They only have to belong to one
@@ -849,6 +900,7 @@ The front end checks its choice when it is built, and `Units` does the same:
 | lattice velocity above 0.1 | warning (`UnitsWarning`) | lower `lattice_velocity`; the compressibility error grows like its square |
 | τ below 0.51 | warning | more `cells` or a higher `lattice_velocity`; or `collision="trt"`, `"hrr"`, or `smagorinsky=0.17` ([collision guide](collision-guide.md)) |
 | τ above 2 | warning | lower `lattice_velocity` or fewer `cells` |
+| τ above 1 in a steady or slow flow with buoyancy or a force per cell | note of [`lattiflow.check`](user-guide/preflight.md), if it matters in the current flow | `collision="trt", forcing="first_order"`, or a lower `lattice_velocity` |
 | refined grid: τ above 2 on the finest level | warning that names the finest and the coarsest value | lower `lattice_velocity`, fewer `cells` or fewer levels; or `collision="trt"` |
 
 On a refined grid the checks above apply to the coarsest level, which has
@@ -869,7 +921,6 @@ Reach these through `sim.solver`, the ordinary `Solver`, in lattice units;
 
 - terms that depend on the solution, other than buoyancy, a source
   proportional to the velocity, sponge layers, a drag and a rotation;
-- porous zones, two-phase flow;
 - post-processing, probes, statistics and VTK output (`VtkSeries` takes
   `spacing=sim.units.dx` and `dt=sim.units.dt`; the fields it writes stay in
   lattice units);

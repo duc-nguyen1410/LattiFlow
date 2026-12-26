@@ -80,6 +80,19 @@ an NVIDIA A100-PCIE-40GB and a two-socket AMD EPYC 7763 node (126 OpenMP threads
 76,800 time steps take 3.4 s from the start of Python to the end (3.33 to 3.42 s in
 three runs).
 
+**A 3D flow with a scalar** (NVIDIA A30, development version of 0.4.0 of 25 December 2026, mean of two
+runs). The [Langmuir turbulence](../examples/langmuir_turbulence.md#run-time) of the examples: 128 × 128 × 64
+cells, D3Q19, TRT with an eddy viscosity, wind stress, rotation, a body force and a buoyant scalar, 36,000
+time steps. ms per step:
+
+| `scheme` of the buoyancy | Double, waves | Double, no waves | Single, waves | Single, no waves |
+|---|---|---|---|---|
+| `"weno5"` | 1.00 | 0.99 | 0.65 | 0.59 |
+| `"fv"` | 0.94 | 0.89 | 0.64 | 0.56 |
+| `"lattice"`, diffusivity $10^{-2}$ m²/s | 0.72 | 0.70 | 0.45 | 0.44 |
+
+1 ms per step is 1,050 MLUPS. A `"lattice"` scalar is not stable at the diffusivity of the example.
+
 **With scalars** (GPU, single precision, walls, best of 3 runs). The scalars are
 updated inside the flow kernel: the advecting velocity stays in registers and
 there is one kernel launch per step instead of one per field. That gave
@@ -100,8 +113,7 @@ state under WSL), so compare numbers from the same session.
 walls; MLUPS count every cell update, a level-L cell 2^L times per step). Per
 cell update the GPU runs at about 65–85 % of the regular solver's speed (same
 session: 930–1,180 vs 1,160–1,830 MLUPS), whether or not refinement is
-present and with 2 or 3 levels; on the CPU it matches the regular solver
-(135–155 MLUPS on 512 × 256). Reading same-level neighbour blocks in place,
+present and with 2 or 3 levels. Reading same-level neighbour blocks in place,
 instead of copying them into halo cells, was what brought the GPU from 35 % to
 this level. Block sizes 16, 32 and 64 give the same results; 32 was not
 clearly faster than 16 within this GPU's run-to-run noise, so 16 (finer control
@@ -110,6 +122,36 @@ extra kernel launches per step dominate: the 384 × 96 cylinder takes about
 1.5× the time of the uniform fine grid (3.9 s vs 2.6 s in one session),
 despite 56 % of the cells. The gain grows with the problem size and the
 fraction of the domain left coarse.
+
+The same on a data-centre GPU (NVIDIA A30, development version of 0.4.0 of 26 December 2026, one job, BGK,
+blocks of 16 cells, walls on two sides). In 2D the level-0 grid has 2048 × 1024 cells, with a box of
+1024 × 512 of them on level 1 and, for three levels, 512 × 256 on level 2; in 3D it has 160³ cells, with a box
+of 64³ on level 1. MLUPS, and the share of the speed of the uniform grid per cell update:
+
+| Grid | 2D, double | 2D, single | 3D, double | 3D, single |
+|---|---|---|---|---|
+| uniform | 5,344 | 9,543 | 2,631 | 4,972 |
+| refined, one level | 3,799 (71 %) | 6,540 (69 %) | 1,627 (62 %) | 2,748 (55 %) |
+| refined, two levels | 3,606 (67 %) | 5,954 (62 %) | 1,222 (46 %) | 2,026 (41 %) |
+| refined, three levels | 3,556 (67 %) | 5,945 (62 %) | | |
+
+A body force changes the time of the 2D step with two levels by less than 2 %. One immersed body, 24 level-0
+cells across, makes that step 1.3 times as long (2.10 against 1.60 ms, double precision), and one `"weno5"`
+scalar 2.8 times (4.41 ms).
+
+On a CPU the refined solver computes the 16 cells of a row of a block together
+([rows on a CPU](../algorithms/refined_step.md#rows-on-a-cpu)). MLUPS on 8 cores
+of an AMD EPYC 7H12, double precision, TRT, a cylinder or a sphere between
+walls; the regular solver has about as many cells as the grid with two levels:
+
+| Lattice, level-0 grid | Build | regular | refined, one level | two levels | three levels |
+|---|---|---|---|---|---|
+| D2Q9, 256 × 128 | from source, AVX2 | 145 | 120 | 282 | 245 |
+| D2Q9, 256 × 128 | SSE2, as in the packages from PyPI | 146 | 122 | 213 | 194 |
+| D3Q19, 128 × 64 × 64 | from source, AVX2 | 66 | 46 | 39 | 37 |
+| D3Q19, 128 × 64 × 64 | SSE2, as in the packages from PyPI | 64 | 46 | 37 | 35 |
+
+One level alone is stepped cell by cell. In 3D the memory sets the speed.
 
 In 3D (192³ level-0 grid, single precision, walls, same session):
 

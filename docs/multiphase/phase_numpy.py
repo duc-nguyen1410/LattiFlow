@@ -25,6 +25,7 @@ CS2 = 1.0 / 3.0
 
 def params(rho_l, rho_h, nu_l, nu_h, sigma, W, M, g=None, f=None):
     """PhaseParams of phase_field.hpp, as solver_impl.hpp phase_params() sets them."""
+    sigma = sigma / (1 - 4 / (3 * W ** 2) + 3 / W ** 4)  # the part that an interface of W cells carries, guide 6.2
     return dict(rho_l=rho_l, rho_h=rho_h, nu_l=nu_l, nu_h=nu_h,
                 beta=12 * sigma / W, kappa=1.5 * sigma * W, four_over_w=4 / W,
                 omega_phi=1 / (3 * M + 0.5),
@@ -106,23 +107,24 @@ def step(g, h, wall, pp, c, w):
     grad, lap = gradients(phi, wall, c, w)
     mu = chemical_potential(pp, phi, lap)
     rho, nu = properties(pp, phi)
+    rho_m, _ = properties(pp, phi + lap / 4)                  # mean density of the cell and its neighbours
     omega = 1 / (3 * nu + 0.5)
     drho = (pp["rho_h"] - pp["rho_l"]) * grad
 
     ps = gs.sum(axis=-1)
     j = np.moveaxis(gs @ cf, -1, 0)
-    F = np.array([mu * grad[a] + rho * pp["g"][a] + pp["f"][a] - ps * drho[a] / 3
+    F = np.array([mu * grad[a] + rho_m * pp["g"][a] + pp["f"][a] - ps * drho[a] / 3
                   for a in range(D)])
-    u = j + F / (2 * rho)
+    u = j + F / (2 * rho_m)
     # viscous force from the non-equilibrium stress, with this first u
     d = gs - pressure_eq(ps, u, c, w)
     Pi = np.einsum("ia,ib,...i->ab...", cf, cf, d)
     Fmu = -3 * nu * omega * np.einsum("ab...,b...->a...", Pi, drho)
     F = F + Fmu
-    u = u + Fmu / (2 * rho)
+    u = u + Fmu / (2 * rho_m)
 
-    # collision of g (BGK + simple forcing F_i = w_i c_i.F / (rho c_s^2))
-    Fi = 3 * w * np.moveaxis(np.tensordot(cf, F, axes=(1, 0)), 0, -1) / rho[..., None]
+    # collision of g (BGK + simple forcing F_i = w_i c_i.F / (rho_m c_s^2))
+    Fi = 3 * w * np.moveaxis(np.tensordot(cf, F, axes=(1, 0)), 0, -1) / rho_m[..., None]
     om = omega[..., None]
     gnew = gs - om * (gs - pressure_eq(ps, u, c, w)) + (1 - 0.5 * om) * Fi
 

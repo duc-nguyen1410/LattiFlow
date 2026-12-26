@@ -81,6 +81,15 @@ jobs:
         run: |
           python .github/version_menu.py old-src-031/docs/conf.py 0.3.1
           sphinx-build -b html -W --keep-going old-src-031/docs build/site/0.3.1
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/checkout@v4
+        with:
+          ref: v0.3.2
+          path: old-src-032
+      - if: github.ref == 'refs/heads/main'
+        run: |
+          python .github/version_menu.py old-src-032/docs/conf.py 0.3.2
+          sphinx-build -b html -W --keep-going old-src-032/docs build/site/0.3.2
       - uses: actions/upload-pages-artifact@v3
         with:
           path: build/site

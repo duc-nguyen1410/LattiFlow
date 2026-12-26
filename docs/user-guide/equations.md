@@ -57,7 +57,7 @@ of the method, which the choice of the time step takes care of
 | wind stress on a free-slip face | `sim.set_boundary("z+", "free_slip", stress=(tx, ty))` | force on the fluid per area |
 | drag $-r_x u_x,\ -r_y u_y$ | `sim.set_drag((rx, ry))` | one rate per component |
 | force of a strong magnetic field along $y$ (2D) | `sim.set_drag((Q * nu, 0))` | Chandrasekhar number $Q$ |
-| background flow $\mathbf{U}(\mathbf{x})$, kept against viscosity | `Simulation(..., background_velocity=...)` | a function of position |
+| background flow $\mathbf{U}(\mathbf{x})$, kept against viscosity | `Simulation(..., background_velocity=...)`; walls that move with it: `sim.set_boundary(face, "wall", total=False)` | a function of position |
 | sponge $-\sigma\,(\mathbf{u} - \mathbf{u}_t)$ | `sim.set_sponge(rate, velocity=ut)` | $\sigma(\mathbf{x})$ from `sim.sponge_ramp(...)` |
 
 ## Terms of a scalar equation
@@ -68,6 +68,7 @@ scalar takes the name, and `sim["T"]` is the field.
 | Term | Call | Coefficient |
 |---|---|---|
 | diffusion $\kappa\nabla^2 C$ | `sim.add_scalar(kappa)` | $\kappa$ |
+| eddy diffusion $\nabla\cdot(\nu_t/Pr_t\,\nabla C)$ with the eddy viscosity $\nu_t$ of the Smagorinsky model ([guide](../scalar-porous-guide.md#29-eddy-diffusivity-scalars-with-the-smagorinsky-model)) | `Simulation(..., smagorinsky=Cs)` and `sim.add_scalar(kappa, turbulent_prandtl=Pr_t)` | turbulent Prandtl number $Pr_t$, for salt the turbulent Schmidt number |
 | source $q$, uniform or per cell | `sim.add_scalar(kappa, source=q)`; `sim.set_scalar_source("T", ...)` changes it during a run | scalar unit per time |
 | background gradient: $C = \mathbf{G}\cdot\mathbf{x} + C'$, solved for $C'$ | `sim.add_scalar(kappa, background_gradient=(Gx, Gy))` | $\mathbf{G}$ |
 | sponge $-\sigma\,(C - C_t)$ | `sim.set_sponge(rate, scalars={"T": Tt})` | the same $\sigma(\mathbf{x})$ as for the velocity |
@@ -163,7 +164,8 @@ print(f"highest temperature {sim['T'].max():.3f}; without flow q / (8 kappa) = {
 ## What is not available
 
 - A viscosity or diffusivity that varies in space (the Smagorinsky model adds an
-  eddy viscosity, see [collision operators](../collision-guide.md)).
+  eddy viscosity, see [collision operators](../collision-guide.md), and with
+  `turbulent_prandtl` an eddy diffusivity).
 - A Coriolis parameter that varies in space (beta plane).
 - The induced magnetic field, and the magnetic force in 3D.
 - Reactions: a source that depends on the scalars themselves.
@@ -181,8 +183,8 @@ print(f"highest temperature {sim['T'].max():.3f}; without flow q / (8 kappa) = {
 |---|---|---|
 | Flow, scalars and every term on this page, bodies at rest | yes | yes, except the Stokes drift and the wind stress |
 | [Moving and spring-mounted bodies](bodies.md) | yes | yes |
-| [Porous media](porous-media.md) | not yet | yes |
-| [Two-phase flow](two-phase.md) | not yet | not yet |
+| [Porous media](porous-media.md) | yes | yes |
+| [Two-phase flow](two-phase.md) | yes | in 2D, with [small cells around the interface](grid-refinement.md#two-fluids-small-cells-around-the-interface) |
 | [Optimization (adjoint)](../workflows/adjoint-usage.md) | not yet | not yet |
 | [Steady states and stability](../workflows/ecs-usage.md) | not yet | yes |
 

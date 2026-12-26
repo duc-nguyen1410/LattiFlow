@@ -7,7 +7,10 @@
 
 #include "lattiflow/detail/refined_impl.hpp"
 #include "lattiflow/detail/link_flux.hpp"
+#include "lattiflow/detail/refined_phase_follow.hpp"
+#include "lattiflow/detail/refined_rows.hpp"
 #include "lattiflow/detail/refined_weno_advance.hpp"
+#include "lattiflow/detail/refined_weno_bounds.hpp"
 
 namespace lattiflow::detail {
 
@@ -41,6 +44,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::fill_halos(int L, Real w, const Mode
       fill.tau_lc = Real(coarser ? tau(L - 1) : 1.0);
       fill.tau_lf = Real(finer ? tau(L + 1) : 1.0);
     }
+    if constexpr (kIsEddy<Model>) fill.model.width = kP;
     fill.lev = Real(std::ldexp(1.0, -L));
     fill.lev_c = Real(std::ldexp(1.0, -(L - 1)));
     fill.lev_f = Real(std::ldexp(1.0, -(L + 1)));
@@ -52,8 +56,14 @@ void RefinedKokkosSolver<S, Exec, Real, B>::fill_halos(int L, Real w, const Mode
       fill.scale_sc[s] = Real(coarser ? tau_s(s, L) / (2.0 * tau_s(s, L - 1)) : 1.0);
       fill.scale_sf[s] = Real(finer ? 2.0 * tau_s(s, L) / tau_s(s, L + 1) : 1.0);
     }
+    if constexpr (kOnCpu<Exec> && !kIsEddy<Model>) {
+      const int parts = Exec().concurrency();
+      Kokkos::parallel_for("lattiflow::halo_fill", Kokkos::RangePolicy<Exec>(0, parts),
+                           FillCells<S, Real, Fill>{fill, parts, force_field_on()});
+      return;
+    }
     const Kokkos::RangePolicy<Exec> cells(0, l.halo.extent(0));
-    if constexpr (std::is_same_v<Src, SrcT>) {
+    if constexpr (!std::is_same_v<Src, NoBlockSources>) {
       if (force_field_on()) {
         Kokkos::parallel_for("lattiflow::halo_fill", cells, HaloFillForce<Real, Fill>{fill});
         return;
@@ -68,24 +78,50 @@ template <bool General, bool Scalars, class Model, class Src>
 void RefinedKokkosSolver<S, Exec, Real, B>::stream_collide(int L, const Model& model, const Src& src) {
   Level& l = levels_[L];
   const Real scale = Real(std::ldexp(1.0, -L));  // force in level lattice units
-  BlockStreamCollide<S, Real, FView, FlagView, TableView, NbrView, ScalarsT, B, General, Scalars,
-                     Model, Src>
-      kernel{l.cur, l.old, l.flags, table_, l.nbr, scalars_for(L, true), l.omega,
-             Real(force_[0]) * scale, Real(force_[1]) * scale, Real(force_[2]) * scale, scale,
-             model};
-  kernel.ib = ibm_.field(L);
-  kernel.bc_u = l.bc_u;
-  kernel.src = src;
-  kernel.links = l.links;
-  Kokkos::parallel_for("lattiflow::block_stream_collide", Policy(0, Shape::interior * l.nblocks),
-                       kernel);
+  using SC = std::conditional_t<kIsEddy<Model>, EddyScalars<ScalarsT, FView>, ScalarsT>;
+  SC sc;
+  static_cast<ScalarsT&>(sc) = scalars_for(L, true);
+  if constexpr (kIsEddy<Model>)
+    if (any_fv()) sc.sum = fv_.levels[L].nut;
+  const auto make = [&](auto general, auto, const auto& ids, const auto& own_ids) {
+    using Ids = std::decay_t<decltype(ids)>;
+    using OwnIds = std::decay_t<decltype(own_ids)>;
+    constexpr bool kGeneral = decltype(general)::value;  // of this kernel
+    BlockStreamCollide<S, Real, FView, Ids, TableView, NbrView, SC, B, kGeneral, Scalars,
+                       Model, Src, OwnIds>
+        kernel{l.cur, l.old, ids, table_, l.nbr, sc, l.omega,
+               Real(force_[0]) * scale, Real(force_[1]) * scale, Real(force_[2]) * scale, scale,
+               model};
+    kernel.ib = ibm_.field(L);
+    kernel.bc_u = l.bc_u;
+    kernel.src = src;
+    kernel.links = l.links;
+    kernel.own_ids = own_ids;
+    return kernel;
+  };
+  constexpr bool kMayBePlain = !Scalars && std::is_same_v<Src, NoBlockSources>;
+  if constexpr (kByRows<Model>) {
+    if (num_levels() > 1) {  // with the records, into what becomes mom_new
+      const auto store = moments_kernel(L, l.cur, scalars_for(L, true), l.mom_old, -1, src);
+      const RowRecords<std::decay_t<decltype(store)>, IndexList, CellList> records{
+          store, l.row_first, l.row_records};
+      step_rows<Exec, General, kMayBePlain>("lattiflow::block_stream_collide", l.nblocks, make,
+                                            l.flags, l.inner_ids, has_boundaries_, any_force(),
+                                            records);
+      return;
+    }
+  }
+  step_cells<Exec, General, kMayBePlain>("lattiflow::block_stream_collide",
+                                         Shape::interior * index_t(l.nblocks), make, l.flags,
+                                         l.inner_ids, l.near_cells, has_boundaries_, any_force());
 }
 
 template <class S, class Exec, class Real, int B>
 template <class Src>
-void RefinedKokkosSolver<S, Exec, Real, B>::store_moments(int L, const FView& g, const ScalarsT& sc, const MView& out, int only,
-                   const Src& src) {
-  Level& l = levels_[L];
+auto RefinedKokkosSolver<S, Exec, Real, B>::moments_kernel(int L, const FView& g, const ScalarsT& sc,
+                                                           const MView& out, int only,
+                                                           const Src& src) const {
+  const Level& l = levels_[L];
   StoreMoments<S, Real, FView, FlagView, TableView, MView, CellList, NbrView, ScalarsT, B, Src> st{
       g, l.flags, table_, l.mom_cells, out, l.nbr, sc};
   st.omega = l.omega;
@@ -93,12 +129,21 @@ void RefinedKokkosSolver<S, Exec, Real, B>::store_moments(int L, const FView& g,
   st.bc_u = l.bc_u;
   st.only = only;
   st.src = src;
+  st.second = Real(first_order() ? 0 : 1);
   st.links = l.links;
+  return st;
+}
+
+template <class S, class Exec, class Real, int B>
+template <class Src>
+void RefinedKokkosSolver<S, Exec, Real, B>::store_moments(int L, const FView& g, const ScalarsT& sc, const MView& out, int only,
+                   const Src& src) {
+  const auto st = moments_kernel(L, g, sc, out, only, src);
   const char* name = only < 0 ? "lattiflow::store_moments" : "lattiflow::store_scalar_moments";
-  const Kokkos::RangePolicy<Exec> cells(0, l.mom_cells.extent(0));
-  if constexpr (std::is_same_v<Src, SrcT>) {
+  const Kokkos::RangePolicy<Exec> cells(0, st.cells.extent(0));
+  if constexpr (!std::is_same_v<Src, NoBlockSources>) {
     if (force_field_on()) {
-      Kokkos::parallel_for(name, cells, StoreMomentsForce<Real, decltype(st)>{st});
+      Kokkos::parallel_for(name, cells, StoreMomentsForce<Real, std::decay_t<decltype(st)>>{st});
       return;
     }
   }
@@ -179,6 +224,12 @@ void RefinedKokkosSolver<S, Exec, Real, B>::fv_links(int L) {
   const Real nu3 = Real(tau(L) - 0.5), lev = Real(std::ldexp(1.0, -L));
   constexpr int side = B + 1, faces = D == 2 ? side * side : side * side * side;
   // lower faces of the cells 0 .. B: also the upper faces of the block
+  if constexpr (kOnCpu<Exec>) {
+    using Row = LinkFluxRow<S, Real, B, FView, FlagView, TableView, NbrView, typename Weno::MeanView,
+                            std::decay_t<decltype(walls)>>;
+    Kokkos::parallel_for("lattiflow::fv_links", Policy(0, index_t(Row::kRows) * l.nblocks),
+                         Row{g, js, flags, l.inner_ids, table, nbr, r0, walls, first, nu3, lev});
+  } else
   Kokkos::parallel_for(
       "lattiflow::fv_links", Policy(0, index_t(faces) * l.nblocks),
       KOKKOS_LAMBDA(const index_t idx) {

@@ -2,8 +2,7 @@
 
 Every validation case with its reference and result.
 
-`ctest` runs the 25 C++ suites and the Python tests (about 20 minutes, mostly
-the refined-grid suites, whose small grids are dominated by kernel launches). The VTK
+`ctest` runs the C++ suites and the Python tests. The suites of the refined grid take most of the time. The VTK
 tests read every file back with VTK's own `vtkXMLImageDataReader` (the reader
 ParaView uses) and compare it value by value with the solver's arrays.
 
@@ -16,6 +15,8 @@ ParaView uses) and compare it value by value with the solver's arrays.
 | Poiseuille channel, BGK vs TRT (Λ = 3/16) vs MRT, τ = 0.6 / 1 / 1.5 / 2.5 | exact parabola | BGK 3.7·10⁻³ … 7.9·10⁻² (grows with τ); TRT and MRT ≤ 4·10⁻⁹ for every τ, D2Q9 / D3Q19 / D3Q27 |
 | Taylor–Green vortex with TRT and MRT, CPU and GPU | exact decay | 0.097 % amplitude error; CPU = GPU bit for bit |
 | 3D Taylor–Green vortex, D3Q19 32³, Re = 19 200 | stability | BGK blows up; BGK or TRT + Smagorinsky (Cs = 0.17) stable, energy decays to 3 % / 2 % |
+| 3D Taylor–Green vortex, Re = 1600, transition and decay, BGK, D3Q19, 128³ / 256³ / 384³, GPU ([page](../turbulence/taylor_green_re1600.md), `docs/turbulence/taylor_green_re1600.py`) | pseudo-spectral solution with 512³ modes (van Rees, Leonard, Pullin & Koumoutsakos 2011): peak of −dE/dt 0.012858 at t = 8.97; the file is not in the repository | peak 0.012387 / 0.013156 / 0.012908 (−3.7 % / +2.3 % / +0.4 %); resolved share of the loss at the peak 63 % / 82 % / 91 % |
+| Turbulent channel, Re_τ = 178, BGK, D3Q19, 48 / 64 cells across the half height, box 6.25 × 2 × 3.125, GPU ([page](../turbulence/channel_re180.md), `docs/turbulence/channel_re180.py`) | spectral simulation of Moser, Kim & Mansour (1999): centre-line velocity 18.301, largest ⟨uu⟩ 7.066; the files are not in the repository | centre-line velocity 18.168 / 18.204 (−0.73 % / −0.53 %); mean profile within 0.481 / 0.300 u_τ; largest ⟨uu⟩ 7.465 / 7.511 (+5.6 % / +6.3 %): **6 % high, not converging with the grid, cause open** |
 | Brinkman channel, low permeability, H = 32 → 64 | second-order convergence | BGK ratio 2.80 (τ-dependent wall error); TRT ratio 3.52 for every τ, error 5.1·10⁻³ at H = 32 (BGK 2.5·10⁻²) |
 | Poiseuille channel (body force + walls), all lattices × precisions × devices | exact parabola | L2 error 2–4·10⁻⁴ |
 | Couette flow (moving wall) | exact linear profile | 2·10⁻¹¹ |
@@ -32,6 +33,8 @@ ParaView uses) and compare it value by value with the solver's arrays.
 | Scalar: conduction between a hot and a cold wall | exact linear profile | 3·10⁻⁹ |
 | Scalar: channel filled from the inlet | C = 1 everywhere | 1.4·10⁻³ (1.4·10⁻² in the outlet layer) |
 | Scalar: insulated walls + shear flow | conservation | drift 5·10⁻¹³, no negative values |
+| Finite-volume scalars: walls with a given flux or a Robin condition, uniform and refined grid (`python/tests/test_fv_walls.py`) | linear profiles in any flow; decaying profiles; total against the flux | 5·10⁻¹⁵; second order; 5·10⁻¹⁴ |
+| Finite-volume scalars: laminar channel, the same flux at both walls, 8 / 16 cells (same file) | Nu = 140/17 = 8.2353 | 8.2287 / 8.2337 |
 | Heated square cavity, Pr = 0.71, Ra = 10³ / 10⁴ / 10⁵ (32² / 64² / 64²) | Nu = 1.118 / 2.243 / 4.519 (de Vahl Davis 1983) | −0.09 % / −0.01 % / −0.31 % (−0.05 % at 128²); single precision the same |
 | Rayleigh–Bénard onset, rigid walls, H = 48 | Ra_c = 1707.76 (linear theory) | 1711.9 (+0.24 %) |
 | Salt-finger onset: T + S, Lewis number 4, density ratio 2, H = 32 | Ra_S − Ra_T = 1707.76 → Ra_S,c = 3415.5 | 3436.3 (+0.6 %); stable with equal diffusivities |
@@ -39,21 +42,26 @@ ParaView uses) and compare it value by value with the solver's arrays.
 | Refined grid: Couette, interfaces along / across the shear, block sizes 16 / 32 / 64 | exact linear profile | ≤ 1.1·10⁻⁵ of U |
 | Refined grid: Poiseuille, interfaces along / across, 3 levels | exact parabola | ≤ 3.4·10⁻⁴ of u_max (uniform grid: 1.3·10⁻⁴) |
 | Refined grid: start-up Poiseuille | series solution | ≤ 3.1·10⁻⁴ of u_max (uniform: 2.2·10⁻⁴) |
-| Refined grid: cylinder at Re = 100, free-slip channel walls (`examples/cylinder_refined.py`) | uniform fine grid | `--levels 2`: St 0.1918 vs 0.1918, wake amplitude equal to 4 digits, 65 % of the cells |
+| Refined grid: cylinder at Re = 100, free-slip channel walls (`examples/cylinder_refined.py`) | uniform fine grid | `--steps 30000`: St 0.1919 vs 0.1918, wake amplitude 1.3668 vs 1.3660, 65 % of the cells |
 | Refined grid: scalar, no refinement / conduction through an interface | regular solver / exact linear profile | identical / 6·10⁻¹⁰ |
+| Eddy diffusivity of a scalar with the Smagorinsky model (`turbulent_prandtl`): a wave across uniform shear, lattice and finite-volume scalars, 64 cells | decay with D + ν_t/Pr_t | diffusivity off by 2.1·10⁻⁴ (2D) and at most 9.6·10⁻⁴ (3D), order 2 |
+| Eddy diffusivity on two levels: steady flux between two walls, 32 coarse cells | exact profile, with another slope on each level | largest error 10⁻⁵ (lattice), 5·10⁻³ (finite volumes) of the difference between the walls |
 | Porous: uniform medium, Darcy and Forchheimer, all lattices × precisions × devices | u = GK/ν; quadratic Forchheimer root | 10⁻⁶ (double), 10⁻⁴ (single) |
 | Porous: Brinkman channel (ε = 0.6, K = 4) | cosh profile | 0.55 % of u_max; low K (r Δx ≈ 0.9) converges at 2nd order |
 | Porous: clear fluid over a porous layer | exact coupled solution | 0.23 % / 0.58 % |
 | Porous: block inside a refined box | regular solver on the fine grid | 9.7·10⁻⁴ |
+| Porous: bed under clear fluid on two levels, Da = 10⁻², 10⁻³ and 3·10⁻⁴, 60 fine cells across the channel | exact Brinkman solution | largest error 4.5·10⁻⁴, 1.8·10⁻³ and 3.6·10⁻³ of u_max (uniform grid with the fine cells: 4.0·10⁻⁴, 1.8·10⁻³ and 3.6·10⁻³) |
 | Refined grid: heated cavity Ra = 10⁴, hot and cold walls refined | Nu = 2.243 (de Vahl Davis) | 2.2446 (+0.07 %) |
-| Two-phase: static droplet, 128², R = 12–32, W = 4, σ = 10⁻³ (`docs/multiphase/laplace.py`) | Δp = σ/R | density ratio 1: −6.1 … −7.2 % (discrete surface-tension force, −1.8 % at W = 8); ratio 1000: −2.5 … +0.9 %; spurious currents 1.9·10⁻⁶ / 9·10⁻⁹; ∫φ to 2·10⁻¹² |
+| Two-phase: static droplet, 128², R = 12–32, W = 4, σ = 10⁻³ (`docs/multiphase/laplace.py`) | Δp = σ/R | density ratio 1: +1.1 … 0.0 %; ratios 10, 100 and 1000: +1.4 … +0.2 %; spurious currents 2.1·10⁻⁶ / 9·10⁻⁹ (ratio 1 / 1000); ∫φ to 2·10⁻¹² |
+| Two-phase: drop that oscillates, W = 4, density ratios 1, 10 and 100 (`docs/multiphase/oscillation.py`) | exact linear theory of two viscous fluids | period +3.5 / +1.7 / +1.1 % at R = 32 / 48 / 64 (ratio 1, ν = 0.01), +1.4 % at ratio 10 and +0.4 % at 100 (R = 32) |
 | Two-phase: layered Poiseuille, viscosity ratio 10, h = 32 | diffuse-interface solution; sharp interface | 0.10 % (TRT 0.08 %); 7.6 % (4.2 % at h = 64) |
-| Two-phase: Rayleigh–Taylor, At = 0.5, Re = 3000, a₀ = 0.01 L (`examples/rayleigh_taylor.py`) | linear growth rate; Goncharov (2002) bubble speed | −3.9 % (L = 128), −2.6 % (L = 256); bubble 1.03 / 0.98 / 0.99 × at t* = 2 / 3 / 4 (Re = 256) |
-| Two-phase: rising bubble, Hysing et al. (2009) case 1 (ratio 10), D = 100 | V_max = 0.2417 at t = 0.921, y_c(3) = 1.0813 | 0.2430 at 0.87, 1.0787 |
-| Two-phase: rising bubble, Hysing case 2 (ratio 1000) | y_c(3) = 1.13 | not reproduced: 0.93 (stable, rises too slowly); ratio 100 and 10 variants rise normally |
+| Two-phase: Rayleigh–Taylor, At = 0.5, Re = 3000, a₀ = 0.01 L (`examples/rayleigh_taylor.py`) | linear theory for an interface of 4 cells (`docs/multiphase/rt_linear.py`); Goncharov (2002) bubble speed | growth rate 0.0 % (L = 128), +0.4 % (L = 256); bubble 1.02 / 0.97 / 0.99 × at t* = 2 / 3 / 4 (Re = 256) |
+| Two-phase: rising bubble, Hysing et al. (2009) case 1 (ratio 10), `examples/rising_bubble.py`, D = 32 / 64 / 128 / 256 cells ([page](../examples/rising_bubble.md)) | V_c,max = 0.2419 ± 0.0002, c_min = 0.9012 ± 0.0001, y_c(3) = 1.081 ± 0.001 | V_c,max 0.2394 / 0.2397 / 0.2402 / 0.2405; c_min 0.9068 / 0.9022 / 0.9012 / 0.9015; y_c(3) 1.0653 / 1.0727 / 1.0767 / 1.0788 |
+| Two-phase: rising bubble, Hysing case 2 (ratio 1000), the same script and grids | first peak 0.2502–0.2524, second peak 0.2393–0.2440, y_c(3) = 1.125–1.138 | first peak 0.2526 / 0.2515 / 0.2508 / 0.2496; second peak 0.2166 / 0.2203 / 0.2264 / 0.2301; y_c(3) 1.0900 / 1.1026 / 1.1141 / 1.1237 |
 | ECS unit tests (`python/tests/test_ecs.py`, CPU and GPU, numpy and CuPy) | GMRES / hookstep on linear systems; Arnoldi on maps with known eigenvalues, odd-even modes left out; Newton on the conduction state and an open channel | all pass; Newton quadratic, conduction state to 10⁻¹², open channel steady to the tolerance |
 | ECS: Rayleigh–Bénard onset, box 2H × H, Newton + Arnoldi, H = 16 / 32 (`examples/ecs_rbc_validation.py --H 16`) | Ra_c = 1707.76 at k_c = 3.117 (the box fixes k = π, slightly higher) | 1718.7 / 1710.9, second order; extrapolated 1708.3 |
 | ECS: convection rolls at Ra = 2500 by Newton, H = 16 / 32 (same script) | long time stepping (30 diffusive times) | Nu 1.474809 vs 1.474807 / 1.474464 vs 1.474463 |
+| ECS: Rayleigh–Bénard bifurcation diagram, onset + branch switching + continuation of the rolls; Pr = 1, k = π, H = 16 / 32 / 64 and Pr = 0.71, k = 3.117, H = 63 / 126 (`docs/ecs/rbc_bifurcation.py`, [ECS guide §5.4](../ecs-guide.md#54-bifurcation-diagram-of-rayleighbénard-convection)) | Ra_c of linear theory at the k of the box: 1707.92 / 1707.76; Nu of the rolls from Dedalus (`docs/ecs/rbc_bifurcation_dedalus.py`) | Ra_c 1718.39 / 1710.59 / 1708.61 (+0.040 % at H = 64) and 1708.32 / 1707.92 (+0.010 % at H = 126); Nu on the finest grids within 0.049 % (Pr = 1, Ra 1750–5000) and 0.006 % (Pr = 0.71, Ra 2000–10⁴); about second order |
 | ECS: unstable steady wake of a cylinder at Re = 100, D = 20, Newton + Arnoldi (`examples/ecs_cylinder.py --diameter 20`, GPU, about 7 min with CuPy) | nekecs (Nektar++, same domain 59 D × 49 D): recirculation 6.19 D, λ = 0.1270 ± 0.7407i U/D | 6.35 D (+2.6 %), λ = 0.1242 ± 0.7311i (growth −2.2 %, frequency −1.3 %), Ritz residual 1.3·10⁻⁷ |
 | ECS: vortex-shedding periodic orbit of the cylinder at Re = 100, D = 20, Newton with period search (`examples/ecs_cylinder_orbit.py`, GPU, about 25 min) | nekecs: T = 5.98417 D/U (St 0.167108) | T = 5.99953 D/U (St 0.166680, +0.26 %), relative residual 4·10⁻¹², closure after 2 periods 2·10⁻¹¹, Floquet shift multiplier 0.999999 (residual 8·10⁻⁸); nekecs's 0.649, 0.579 ± 0.146i not reached: 120 Arnoldi steps find unconverged multipliers of modulus ≈ 0.95 first (probably weakly damped acoustic modes, unverified) |
 | Adjoint: dot-product test ⟨J v, w⟩ = ⟨v, Jᵀw⟩, collision / streaming / step, D2Q9 and D3Q19, BGK and TRT (`tests/test_adjoint.cpp`) | exact transpose | worst 8.9·10⁻¹⁴ |

@@ -29,14 +29,14 @@ def orders(errors):
 
 
 # ---- a. the same vector in every plane is set_rotation ----------------------------------
-def same_vector(collision, device="cpu"):
+def same_vector(collision, device="cpu", **options):
     """Shear flow between walls with a rotation, given as one vector and as the same vector in
     every plane. Returns the largest differences of the populations and of the velocity, at
     the start and after 40 steps, and the largest velocity."""
     f = np.array([0.02, -0.05, 0.03])
     runs = []
     for per_plane in (False, True):
-        s = lf.Solver((10, 8, 12), tau=0.7, device=device, collision=collision)
+        s = lf.Solver((10, 8, 12), tau=0.7, device=device, collision=collision, **options)
         ids = np.zeros(s.shape, np.uint8)
         ids[:, :, 0] = s.add_boundary("wall")
         ids[:, :, -1] = s.add_boundary("wall", velocity=(0.04, 0.01, 0.0))
@@ -59,6 +59,12 @@ def test_same_vector_in_every_plane_is_set_rotation(collision):
     assert max(differences) < 2e-15 and velocity > 0.01
 
 
+@pytest.mark.parametrize("collision", ["bgk", "trt", "hrr", "mrt"])
+def test_same_vector_in_every_plane_with_the_corrected_equilibrium(collision):
+    differences, velocity = same_vector(collision, equilibrium="corrected")
+    assert max(differences) < 2e-15 and velocity > 0.01
+
+
 def test_rotation_per_plane_errors():
     s = lf.Solver((6, 6, 8), device="cpu")
     with pytest.raises(ValueError, match="one vector per plane"):
@@ -74,10 +80,9 @@ def test_rotation_per_plane_errors():
         s.set_drag(0.01)
     with pytest.raises(NotImplementedError, match="3D"):
         lf.Solver((8, 8), device="cpu").set_rotation(np.zeros((8, 3)))
-    s = lf.Solver((16, 16, 16), device="cpu", refine=[])
-    s.set_rotation(np.zeros((16, 3)))
-    with pytest.raises(NotImplementedError, match="refined"):
-        s.run(1)                                     # the blocks are made here
+    s = lf.Solver((16, 16, 16), device="cpu", refine=[])   # a refined grid takes it too:
+    s.set_rotation(np.zeros((16, 3)))                      # test_refined_ocean.py
+    s.run(1)
 
 
 # ---- b. the force does no work -----------------------------------------------------------
@@ -192,12 +197,9 @@ def test_wind_stress_errors_and_other_forces_add():
         sim.set_boundary("y+", "free_slip", stress=(0.1, 0.2))
     with pytest.raises(ValueError, match="2 finite number"):
         box(8, 1.0, 0.1, 0.025).set_boundary("z+", "free_slip", stress=0.1)
-    with pytest.raises(NotImplementedError, match="refined"):
-        lf.Simulation((2.0, 1.0), ref_length=1.0, cells=16, ref_velocity=0.1, viscosity=0.025,
-                      periodic=(True, False), refine=[], device="cpu").set_boundary(
-                          "y+", "free_slip", stress=0.1)
-    with pytest.raises(NotImplementedError, match="refined"):
-        lf.Solver((16, 16), device="cpu", refine=[]).add_boundary("free_slip", stress=(1e-4, 0.0))
+    # a refined grid takes the stress too: test_refined_ocean.py
+    assert lf.Solver((16, 16), device="cpu", refine=[]).add_boundary(
+        "free_slip", stress=(1e-4, 0.0)) == 1
     with pytest.raises(TypeError, match="steady"):
         sim.set_boundary("y+", "free_slip", stress=lambda t: 0.1)
     with pytest.raises(ValueError, match="finite"):
@@ -551,9 +553,9 @@ def test_stokes_drift_errors():
     with pytest.raises(ValueError, match=r"periodic\[2\] = False"):
         lf.Simulation((1.0, 1.0, 1.0), ref_length=1.0, cells=8, ref_velocity=0.1, viscosity=0.025,
                       device="cpu").set_stokes_drift(us)
-    with pytest.raises(NotImplementedError, match="refined"):
-        lf.Simulation((2.0, 2.0, 2.0), ref_length=2.0, cells=16, ref_velocity=0.1, viscosity=0.025,
-                      periodic=(True, True, False), refine=[], device="cpu").set_stokes_drift(us)
+    # a refined grid takes the drift too: test_refined_ocean.py
+    lf.Simulation((2.0, 2.0, 1.75), ref_length=1.75, cells=14, ref_velocity=0.1, viscosity=0.025,
+                  periodic=(True, True, False), refine=[], device="cpu").set_stokes_drift(us)
     sim = box(8, 1.0, 0.1, 0.025)
     with pytest.raises(TypeError, match="function of z"):
         sim.set_stokes_drift((0.1, 0.0))

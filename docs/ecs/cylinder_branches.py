@@ -5,6 +5,9 @@ the steady wake and the shedding periodic orbit followed in Re, against nekecs.
     python docs/ecs/cylinder_branches.py --branch eq           # steady branch, D = 20 (GPU)
     python docs/ecs/cylinder_branches.py --branch po           # orbit branch, D = 20 (GPU)
     python docs/ecs/cylinder_branches.py --plot                # redraw the PNG from the CSVs
+    python docs/ecs/cylinder_branches.py --refine 1 --outlet pressure_extrapolated
+                                                               # the same on a refined grid (GPU)
+    python docs/ecs/cylinder_branches.py --plot --refine 1     # the figure of both grids, from the CSVs
 
 Domain of examples/ecs_cylinder.py (the nekecs domain: x in [-14.5, 44.5] D,
 |y| <= 24.5 D, velocity U on the inlet and the sides, pressure outlet),
@@ -46,19 +49,32 @@ RE_EQ = [36, 40, 44, 46, 48, 50, 54, 58, 62, 66, 70, 75, 80, 85, 90, 95, 100]
 RE_PO = [48, 50, 53, 56, 60, 65, 70, 75, 80, 85, 90, 95, 100]
 QUICK_EQ, QUICK_PO = [40, 44, 48, 52, 56, 60], [52, 56, 60]
 RITZ_MAX = 1e-3                 # report an eigenvalue only below this Ritz residual
+SAME_MODE = 0.8                 # least overlap with the mode of the point above for the same mode
+REFINE = 0                      # --refine: levels of refinement; D then counts the cells of level 0
+OUTLET = "pressure"             # --outlet: kind of the outlet
 log = logging.getLogger("branches")
 
 
 def cylinder(D, re):
     """Solver of the nekecs domain with D cells per diameter at Re = U D / nu;
-    returns it and the probe cell 3 D behind the cylinder on the centreline."""
+    returns it and the probe cell 3 D behind the cylinder on the centreline.
+    With REFINE levels, D counts the cells of level 0 and the boxes of
+    examples/ecs_cylinder.py around the cylinder and the wake are refined."""
     import lattiflow as lf
     x0, x1, h = -14.5, 44.5, 24.5
     nx, ny = round((x1 - x0) * D), round(2 * h * D)
-    cx, cy = -x0 * D, h * D
-    s = lf.Solver((nx, ny), tau=3 * U * D / re + 0.5, device=rbc_box.device(), precision="double")
+    refined = {}
+    if REFINE:                                # whole blocks of 16 cells; finer boxes, sizes in D
+        nx, ny = -(-nx // 16) * 16, -(-ny // 16) * 16
+        boxes = [((-3, -3), (20, 3)), ((-1.5, -1.5), (8, 1.5))][:REFINE]
+        refined["refine"] = [(tuple(c + k * D for c, k in zip((-x0 * D, ny / 2), lo)),
+                              tuple(c + k * D for c, k in zip((-x0 * D, ny / 2), hi)), level)
+                             for level, (lo, hi) in enumerate(boxes, 1)]
+    cx, cy = -x0 * D, ny / 2
+    s = lf.Solver((nx, ny), tau=3 * U * D / re + 0.5, device=rbc_box.device(), precision="double",
+                  **refined)
     far = s.add_boundary("velocity", velocity=(U, 0))
-    outlet = s.add_boundary("pressure", density=1.0)
+    outlet = s.add_boundary(OUTLET, density=1.0)
     ids = np.zeros((nx, ny), np.uint8)
     ids[:, 0] = ids[:, -1] = far
     ids[0, :] = far
@@ -66,7 +82,8 @@ def cylinder(D, re):
     s.geometry = ids
     s.add_geometry(lf.circle((cx, cy), D / 2), method="interpolated")
     s.set_uniform(1.0, (U, 0))
-    return s, (int(cx + 3 * D), int(cy))
+    m = 2 ** REFINE                           # velocity() is on the grid of the finest level
+    return s, (int((cx + 3 * D) * m), int(cy * m))
 
 
 def residuals(st):
@@ -97,12 +114,23 @@ def save(runs, kind, re, row, x=None, mode=None):
     (runs / f"{tag(kind, re)}.json").write_text(json.dumps(row, indent=1))
 
 
-def leading_vortical(fmap, x, st):
+def leading_vortical(fmap, x, st, guess=None):
     """Index of the leading converged mode (Ritz residual < RITZ_MAX) with
-    density share < 0.1, and the density shares of the modes."""
+    density share < 0.1, and the density shares of the modes. With a guess (the
+    mode of the point above) it is the mode with the largest overlap instead, if
+    that is above SAME_MODE: below Re 44 a standing sound wave of the box, omega 0.57
+    and antisymmetric in y too, decays more slowly than the shedding mode, and its
+    density share is only 0.01, because the wake follows it. The overlap of
+    neighbouring points is 0.97 or more, that of the two modes 0.2."""
     from lattiflow import ecs
     frac = ecs.density_fraction(fmap, x, st.modes)
-    vort = np.nonzero((frac < 0.1) & (st.residual[:len(frac)] < RITZ_MAX))[0]
+    good = (frac < 0.1) & (st.residual[:len(frac)] < RITZ_MAX)
+    if guess is not None:
+        g, m = guess / np.linalg.norm(guess), st.modes / np.linalg.norm(st.modes, axis=0)
+        overlap = np.maximum(abs(g.conj() @ m), abs(g @ m)) * good        # a mode or its conjugate
+        k = int(np.argmax(overlap))
+        return (k if overlap[k] > SAME_MODE else None), frac
+    vort = np.nonzero(good)[0]
     return (int(vort[0]) if len(vort) else None), frac
 
 
@@ -110,7 +138,7 @@ def arnoldi(fmap, x, steps, guess, n, symmetry=None):
     from lattiflow import ecs
     st = ecs.stability(fmap, x, steps, n=n, tol=1e-6, nconv=4, nmodes=16,
                        guess=None if guess is None else [guess], symmetry=symmetry)
-    k, frac = leading_vortical(fmap, x, st)
+    k, frac = leading_vortical(fmap, x, st, guess)
     return st, k, frac
 
 
@@ -186,7 +214,7 @@ def steady(D, res, runs, arnoldi_n, krylov):
             mode = st.modes[:, k]
             np.save(runs / f"{tag('eq', re)}_mode.npy", mode)
             log.info(f"Re {re}: lambda = {lam.real:+.6f} +- {abs(lam.imag):.6f}i U/D, Ritz residual "
-                     f"{st.residual[k]:.1e}, density share {frac[k]:.3f}, {k} acoustic modes above, "
+                     f"{st.residual[k]:.1e}, density share {frac[k]:.3f}, {k} modes ranked above, "
                      f"{row['arnoldi_steps']} Arnoldi steps, {row['seconds']:.0f} s")
         f.write_text(json.dumps(row, indent=1))
         summarize(runs, D)
@@ -197,12 +225,16 @@ def steady(D, res, runs, arnoldi_n, krylov):
         s.set_tau(3 * U * D / re + 0.5)
         T3 = odd(3 * spu)
         st, k, frac = arnoldi(fmap, x, T3, np.load(m) if m.exists() else None, arnoldi_n)
-        lam = st.growth_rate[k] * spu
-        out = dict(Re=re, T_steps=T3, growth=float(lam.real), omega=float(abs(lam.imag)),
-                   ritz=float(st.residual[k]), nyquist=float(np.pi / (T3 / spu)))
-        log.info(f"aliasing check Re {re}, T = {T3} steps: lambda = {lam.real:+.6f} +- {abs(lam.imag):.6f}i "
-                 f"(Ritz residual {st.residual[k]:.1e}), Nyquist pi/T = {out['nyquist']:.4f}")
-        (runs / "eq_aliasing.json").write_text(json.dumps(out, indent=1))
+        if k is None:
+            log.info(f"aliasing check Re {re}: no converged vortical mode (Ritz residuals {residuals(st)})")
+        else:
+            lam = st.growth_rate[k] * spu
+            ritz = max(float(st.residual[k]), np.finfo(float).eps)   # started from the mode itself, it underflows to 0
+            out = dict(Re=re, T_steps=T3, growth=float(lam.real), omega=float(abs(lam.imag)),
+                       ritz=ritz, nyquist=float(np.pi / (T3 / spu)))
+            log.info(f"aliasing check Re {re}, T = {T3} steps: lambda = {lam.real:+.6f} +- {abs(lam.imag):.6f}i "
+                     f"(Ritz residual {ritz:.1e}), Nyquist pi/T = {out['nyquist']:.4f}")
+            (runs / "eq_aliasing.json").write_text(json.dumps(out, indent=1))
     summarize(runs, D)
 
 
@@ -261,7 +293,16 @@ def orbit(D, res, runs, krylov, floquet_n):
             s.run(round(60 * spu))
             r = ecs.newton(fmap, fmap.state(), T, tol=1e-10 * np.linalg.norm(fmap.state()),
                            max_iter=8, krylov_dim=krylov, krylov_dim_min=krylov)
-            st, k, _ = arnoldi(fmap, r.x, T, None, 100)
+            g = runs / f"{tag('eq', re)}_mode.npy"   # warm start, if the eq job saved the mode at this Re
+            g = np.load(g) if g.exists() else None
+            st, k, _ = arnoldi(fmap, r.x, T, g, 100)
+            if k is None:   # as in steady(): among the modes antisymmetric in y
+                log.info(f"Re {re}: no converged vortical mode in the full space (Ritz residuals "
+                         f"{residuals(st)}); Arnoldi on R v = -v")
+                st, k, _ = arnoldi(fmap, r.x, T, g, 100, symmetry=lambda v: -fmap.reflect(v, 1))
+            if k is None:
+                raise RuntimeError(f"Re {re}: no converged vortical mode of the steady wake to start the "
+                                   f"orbit from (Ritz residuals {residuals(st)})")
             lam = st.growth_rate[k] * spu
             m = st.modes[:, k].real
             # scale the mode to a peak velocity perturbation of 1e-2 U
@@ -361,7 +402,7 @@ def summarize(runs, D):
             w.writerow([r["Re"], f"{r['period_steps']:.5f}", f"{r['period_DU']:.8f}", f"{r['strouhal']:.7f}",
                         f"{r['newton_rel'][-1]:.1e}", r["newton_iters"], f"{r['closure_2T']:.1e}",
                         f"{r['seconds']:.0f}"])
-    out = dict(D=D, U=U, nekecs=NEKECS,
+    out = dict(D=D * 2 ** REFINE, refine=REFINE, outlet=OUTLET, U=U, nekecs=NEKECS,
                eq_points=len(eq_ok), eq_dropped=[dict(Re=r["Re"], reason="Newton failed" if not r["converged"] else
                                     "Arnoldi pending" if "leading" not in r else "no converged vortical mode in 16 Ritz values"
                                     if "ritz" not in r else f"Ritz residual {r['ritz']:.1e} > {RITZ_MAX:g}")
@@ -439,6 +480,48 @@ def plot(folder, png):
     print("wrote", png)
 
 
+def plot_refined(png):
+    """Both branches on the uniform grid (filled symbols) and on two levels (open symbols) against the
+    points of nekecs (lines), and the differences from nekecs, from the CSVs next to this script."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from scipy.interpolate import CubicSpline
+    OI = rbc_box.OI
+
+    def rd(name):
+        rows = list(csv.DictReader(open(HERE / f"cylinder_branches{name}.csv")))
+        return {k: np.array([float(r[k]) for r in rows]) for k in ("Re", "growth", "omega", "St") if k in rows[0]}
+
+    fig, axes = plt.subplots(2, 2, figsize=(11, 7.2), constrained_layout=True, sharex=True)
+    for ax in axes.flat:
+        ax.axhline(0, color="0.6", lw=0.8)
+    grids = (("", "uniform grid", dict(ms=4)), ("_refined", "two levels", dict(ms=8, mfc="none")))
+    for kind, key, col, color, marker, what in (("eq", "growth", 0, OI["blue"], "o", "steady wake"),
+                                                ("eq", "St", 1, OI["blue"], "o", r"linear mode, $\omega / 2\pi$"),
+                                                ("po", "St", 1, OI["orange"], "s", "shedding orbit, D / (U T)")):
+        ref = rd(f"_nekecs_{kind}")
+        line = CubicSpline(ref["Re"], ref[key])
+        r = np.linspace(ref["Re"][0], ref["Re"][-1], 200)
+        axes[0, col].plot(r, line(r), color=color, lw=1, label=f"{what}: nekecs")
+        for name, grid, style in grids:
+            d = rd(f"{name}_{kind}")
+            axes[0, col].plot(d["Re"], d[key], marker, color=color, label=f"{what}: {grid}", **style)
+            e = d[key] - line(d["Re"]) if key == "growth" else 100 * (d[key] / line(d["Re"]) - 1)
+            axes[1, col].plot(d["Re"], e, marker + "-", color=color, lw=0.8, label=f"{what}: {grid}", **style)
+    axes[0, 1].set_ylim(0.11, 0.17)
+    axes[0, 0].set_ylabel(r"growth rate  Re($\lambda$) D / U")
+    axes[0, 1].set_ylabel("Strouhal number  f D / U")
+    axes[1, 0].set_ylabel("growth rate: difference from nekecs")
+    axes[1, 1].set_ylabel("Strouhal number: difference from nekecs, %")
+    for ax in axes.flat:
+        ax.legend(fontsize=8)
+    for ax in axes[1]:
+        ax.set_xlabel("Re")
+    fig.savefig(png, dpi=150)
+    print("wrote", png)
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--plot", action="store_true", help="only redraw the figure from the CSVs")
@@ -448,16 +531,28 @@ if __name__ == "__main__":
     p.add_argument("--krylov", type=int, default=60, help="GMRES Krylov dimension")
     p.add_argument("--arnoldi", type=int, default=100, help="maximum Arnoldi steps")
     p.add_argument("--floquet", type=int, default=100, help="Arnoldi steps for the Floquet multipliers (0: skip)")
+    p.add_argument("--refine", type=int, default=0, choices=(0, 1, 2),
+                   help="levels of refinement around the cylinder and the wake (boxes of "
+                        "examples/ecs_cylinder.py); the diameter stays 20 cells of the finest level")
+    p.add_argument("--outlet", default="pressure", choices=("pressure", "pressure_extrapolated"),
+                   help="kind of the outlet; pressure_extrapolated stays stable when tau is close to 1/2, "
+                        "as on level 0 of a refined grid")
     a = p.parse_args()
-    D = 8 if a.quick else 20
-    runs = a.runs or ROOT / "runs" / "ecs_branches" / ("quick" if a.quick else "D20")
+    REFINE, OUTLET = a.refine, a.outlet
+    D = (8 if a.quick else 20) // 2 ** REFINE     # cells of level 0 per diameter
+    runs = a.runs or ROOT / "runs" / "ecs_branches" / (("quick" if a.quick else "D20")
+                                                       + (f"_refine{REFINE}" if REFINE else "")
+                                                       + ("_extrapolated" if OUTLET != "pressure" else ""))
     if a.plot:   # the committed CSVs (docs/ecs), or the quick run's
         folder = runs if a.quick else HERE
         name = "cylinder_branches.png"
         if not a.quick:
             for k in ("_eq.csv", "_po.csv", ".json"):
                 assert (HERE / f"cylinder_branches{k}").exists(), "run the branches first"
-        plot(folder, folder / name)
+        if REFINE and not a.quick:
+            plot_refined(HERE / "cylinder_branches_refined.png")
+        else:
+            plot(folder, folder / name)
         raise SystemExit
     runs.mkdir(parents=True, exist_ok=True)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s",
@@ -473,6 +568,8 @@ if __name__ == "__main__":
             plot(runs, runs / "cylinder_branches.png")
         except ImportError:
             log.info("no matplotlib here: redraw with --quick --plot elsewhere")
-    else:   # the CSVs and the JSON that the guide and --plot use
+    elif (REFINE, OUTLET) in ((0, "pressure"), (1, "pressure_extrapolated")):
+        # the two runs of the guide: the CSVs and the JSON that it and --plot use
         for k in ("_eq.csv", "_po.csv", ".json"):
-            (HERE / f"cylinder_branches{k}").write_bytes((runs / f"cylinder_branches{k}").read_bytes())
+            (HERE / f"cylinder_branches{'_refined' if REFINE else ''}{k}").write_bytes(
+                (runs / f"cylinder_branches{k}").read_bytes())

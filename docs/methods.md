@@ -58,6 +58,15 @@ $$
 f_i^{eq} = w_i \rho\left[1 + 3\,\mathbf{c}_i\cdot\mathbf{u} + \tfrac{9}{2}(\mathbf{c}_i\cdot\mathbf{u})^2 - \tfrac{3}{2}\mathbf{u}\cdot\mathbf{u}\right].
 $$
 
+```{image} pictures/cell_moments.png
+:alt: Four steps at one cell: nine numbers, one for each direction; their two sums, density and velocity; the equilibrium for this density and velocity; and the collision, which moves every number towards its equilibrium
+:width: 100%
+:target: _images/cell_moments.png
+```
+
+*An example in 2D (D2Q9) without a force: ρ = 1, u = (0.1, 0). The area of a disc is its number.
+In 3D a cell has 19 or 27 numbers. Click the picture to enlarge it.*
+
 A Chapman–Enskog expansion shows that this recovers the weakly compressible
 Navier–Stokes equations
 
@@ -86,6 +95,47 @@ Things to keep in mind when choosing parameters:
 
 Derivation from kinetic theory, Chapman–Enskog and units: [lbm-guide.md §1, §3, §5, §6](lbm-guide.md#1-from-kinetic-theory-to-the-lattice-boltzmann-equation).
 
+### 1.1 Corrected equilibrium of D3Q19 (`equilibrium="corrected"`)
+
+The Navier–Stokes equations need the moments of $f^{eq}$ up to the momentum flux
+$\sum_i c_{ia} c_{ib} f_i^{eq}$, and every lattice here has them. The fourth moments enter the
+error terms. For two axes $a \ne b$ and the third axis $g$, the equilibrium above gives on D3Q19
+
+$$
+\sum_i c_{ia}^2 c_{ib}^2 f_i^{eq} = \rho\left[\tfrac19 + \tfrac13(u_a^2 + u_b^2) - \tfrac16 u_g^2\right],
+$$
+
+while the Maxwell distribution gives $\rho(\tfrac13 + u_a^2)(\tfrac13 + u_b^2)$, with no term in
+$u_g$; D3Q27 has none either. In a shear flow $U(y)$ along $x$ the term couples a streak
+$u'(y, z)$ to the rolls $(v', w')$, which the Navier–Stokes equations do not do: the decay rate of
+streaks about plane Couette flow is then wrong on a coarse grid and depends on the frame of
+reference.
+
+`equilibrium="corrected"` (`Config::equilibrium = Equilibrium::Corrected`, off by default, D3Q19
+only) adds to $f_i^{eq}$
+
+| Population | Added |
+|---|---|
+| rest | $+\rho\,\mathbf{u}\cdot\mathbf{u}/6$ |
+| along axis $k$ (6) | $-\rho\,(\mathbf{u}\cdot\mathbf{u} - u_k^2)/12$ |
+| diagonal in the plane normal to axis $g$ (12) | $+\rho\,u_g^2/24$ |
+
+which removes the term in $u_g^2$ and changes neither the mass, the momentum, the momentum flux nor
+the third moments, so the equations that are solved stay the same. The same populations are used
+in the collision (BGK, TRT, MRT, HRR), the initial state and the pressure boundaries; in a porous
+zone the correction is divided by the porosity like the other terms in $u^2$.
+
+It is an option of the regular `Solver` on one device. Other lattices, grid refinement, MPI,
+two-phase flow and the adjoint and tangent functions raise an error. The second defect of D3Q19,
+$\sum_i c_{ix} c_{iy} c_{iz}^2 f_i = 0$ for every $f$ (the lattice has no velocity with three
+non-zero components), cannot be corrected through the equilibrium and stays. With MRT a part of the
+coupling of streaks and rolls also stays (2 % of it in the test): it comes from the relaxation
+rates, not from the equilibrium; BGK and TRT have none. Measured effect and
+limits: see the tests (`tests/test_equilibrium.cpp`, `python/tests/test_equilibrium.py`).
+
+**Code:** `feq()` and `feq_correction()` in `include/lattiflow/detail/equilibrium.hpp`; the
+lattice `D3Q19C` in `stencils.hpp`.
+
 ## 2. Velocity sets
 
 A set "DdQq" has q velocities in d dimensions. Each comes with weights $w_i$
@@ -98,6 +148,15 @@ and the index of the opposite velocity `opp(i)` (used by bounce-back).
 | D3Q27 | 3D flow, better isotropy | + 8 corners | 8/27, 2/27, 1/54, 1/216 | 1/3 |
 | D2Q5 | 2D scalars | rest, 4 axis | 1/3, 1/6 | 1/3 |
 | D3Q7 | 3D scalars | rest, 6 faces | 1/4, 1/8 | 1/4 |
+
+```{image} pictures/velocity_sets.png
+:alt: The five velocity sets drawn as arrows from a cell to its neighbours, with their weights
+:width: 100%
+:target: _images/velocity_sets.png
+```
+
+*The five sets. An arrow is one velocity: in one time step its population moves to that neighbour.
+Click the picture to enlarge it.*
 
 The 3D sets share one ordering (rest, faces, edges, corners), so D3Q7 and
 D3Q19 are prefixes of D3Q27. A `static_assert` checks at compile time that
@@ -175,6 +234,15 @@ per step, which is the minimum memory traffic for a two-buffer scheme. The
 domain is periodic in every direction unless boundary cells close it
 (`wrap()` handles the periodic index).
 
+```{image} pictures/time_step.png
+:alt: One cell gathers its populations from its neighbours, computes density and velocity, collides, and writes the result to the second buffer
+:width: 100%
+:target: _images/time_step.png
+```
+
+*The five steps at one cell. In the sketch on the left the lower row are boundary cells.
+Click the picture to enlarge it.*
+
 There are three compiled variants of the kernel, chosen per `run()` call:
 
 | Variant | When | Extra work |
@@ -195,6 +263,14 @@ them and so does `RefinedSolver` (refined grids: §14.5, "Other collisions").
 A detailed user guide (choice, matrices, LES derivation, stability, figures)
 is [collision-guide.md](collision-guide.md) (HRR: its §6).
 
+```{image} pictures/collision_models.png
+:alt: Five rows: the kind of flow, the collision model to use for it with its call, and what the model relaxes at which rate
+:width: 100%
+:target: _images/collision_models.png
+```
+
+*Which collision for which flow, and what each relaxes at which rate. Click the picture to enlarge it.*
+
 **TRT** (Ginzburg, Verhaeghe & d'Humières 2008). Split every quantity into
 even and odd parts over opposite directions,
 $g_i^\pm = (g_i \pm g_{\bar\imath})/2$, and relax them at two rates:
@@ -208,11 +284,12 @@ with $\omega_+ = 1/\tau$ and $\omega_-$ from the "magic" parameter
 $\Lambda = (1/\omega_+ - \tfrac12)(1/\omega_- - \tfrac12)$ (`trt_lambda`,
 default 3/16). The Guo term is split the same way, so the momentum is still
 $\mathbf j + \mathbf F$ and the velocity output (§5) is unchanged. Steady
-solutions of TRT depend on τ only through ν and Λ; with Λ = 3/16 half-way
+solutions of TRT depend on τ only through ν and Λ (with a force that varies in
+space: with `forcing="first_order"`, §5.1); with Λ = 3/16 half-way
 bounce-back puts the wall of a Poiseuille flow exactly half-way between cells
 for every τ, while with BGK (Λ = (τ − ½)², i.e. ω₋ = ω₊) the wall moves with τ.
 For stability Λ is at most $s(\tfrac1{10} + 20 s)$ with $s = \tau - ½$, which is below
-the default 3/16 for τ < 0.6 (`bounded_lambda()`; two-phase flow uses Λ as given).
+the default 3/16 for τ < 0.6 (`bounded_lambda()`; two-phase flow on a uniform grid uses Λ as given).
 
 **MRT** (D2Q9: Lallemand & Luo 2000; D3Q19: d'Humières et al. 2002). The
 populations are mapped to orthogonal moments $m = Mf$ (density, energy e, ε,
@@ -245,7 +322,8 @@ $$
 
 It replaces $\omega_+$ in BGK, TRT (ω₋ follows from Λ cell by cell) and MRT.
 The porous drag (§9) keeps the molecular ν. `viscosity()` reports the
-molecular ν.
+molecular ν. A scalar keeps its diffusivity unless it asks for an eddy diffusivity
+$\nu_t/Pr_t$ (§7).
 
 **HRR** (hybrid recursive regularized BGK; Jacob, Malaspinas & Sagaut
 2018, after the regularization of Latt & Chopard 2006 and the recursive
@@ -297,8 +375,10 @@ $$
 S_i = \left(1 - \frac{\omega}{2}\right) w_i\left[3\,\mathbf{c}_i\cdot\mathbf{F} + 9(\mathbf{c}_i\cdot\mathbf{u})(\mathbf{c}_i\cdot\mathbf{F}) - 3\,\mathbf{u}\cdot\mathbf{F}\right].
 $$
 
-This is second-order accurate and free of discrete-lattice artefacts. All
-velocities that LattiFlow reports include the half-force correction.
+All velocities that LattiFlow reports include the half-force correction. The
+last two terms are right where the force speeds the flow up; in a steady or
+slowly changing flow they leave a small false stress, and
+`forcing="first_order"` drops them (§5.1).
 
 The force per cell is assembled by `Forcing::at()`:
 
@@ -311,6 +391,101 @@ $$
 **Code:** `Forcing` and `guo_force()` in `forcing.hpp`; `collide()` in `collision.hpp`.
 
 Why the half force is needed, with a derivation: [lbm-guide.md §7](lbm-guide.md#7-forces-the-guo-scheme).
+
+### 5.1 Steady flow and the time step: `forcing="first_order"`
+
+A steady flow should not depend on the time step. With Guo's term and TRT it
+does, a little, where the force differs from place to place. The cause is the
+second moment of the term, $M = \sum_i \mathbf c_i\mathbf c_i F_i =
+\mathbf u\mathbf F + \mathbf F\mathbf u$. With $\mathbf j = \rho\mathbf u$ and
+$S_i = (1 - \omega/2)F_i$, the second-order Chapman–Enskog expansion gives the
+second moment of the non-equilibrium part,
+
+$$
+\Pi^{neq} = -\tau\left[c_s^2(\nabla\mathbf j + \nabla\mathbf j^T)
+ + \partial_t(\rho\mathbf u\mathbf u) - \Big(1 - \frac{1}{2\tau}\Big)M\right],
+$$
+
+and the viscous stress in the momentum equation is
+$-(1 - \frac{1}{2\tau})(\Pi^{neq} + \frac12 M)$, that is
+
+$$
+\sigma = \left(\tau - \tfrac12\right)\left[c_s^2(\nabla\mathbf j + \nabla\mathbf j^T)
+ + \partial_t(\rho\mathbf u\mathbf u) - M\right].
+$$
+
+The first part is the friction. The other two must cancel. To the order of the
+expansion $\partial_t(\rho\mathbf u\mathbf u) = \mathbf u\,\partial_t\mathbf j +
+\partial_t\mathbf j\,\mathbf u$, so
+
+- **the force speeds the flow up**, $\partial_t\mathbf j = \mathbf F$: Guo's
+  $M = \mathbf u\mathbf F + \mathbf F\mathbf u$ is right;
+- **the flow is steady**, $\partial_t\mathbf j = 0$, whether friction, inertia or
+  a pressure gradient balances the force: $M = 0$ is right, and Guo's term
+  leaves the false stress
+  $-(\tau - \frac12)(\mathbf u\mathbf F + \mathbf F\mathbf u)$.
+
+Silva & Semiao (2012) come to the same rule by the same expansion: the force
+term to first order in the velocity for steady incompressible flow; for flow
+that depends on time they recommend to keep the second order. With $M = 0$ the
+source is
+
+$$
+S_i = \left(1 - \frac{\omega}{2}\right) 3\, w_i\,\mathbf{c}_i\cdot\mathbf{F},
+$$
+
+which is what `forcing="first_order"` sets (`Solver`, `RefinedSolver`,
+`Simulation`; C++ `Config::forcing`). The velocity still includes half the
+force. The default is `"guo"`.
+
+**Size.** Where friction balances the force, $F \approx \rho\nu k^2U$, the false
+stress is about $3\nu Uk$ of the friction (lattice units, U the largest speed,
+k the wavenumber of the flow). On a given grid it grows with $\nu^2$, that is with
+the square of the time step; on a finer grid with the same U it stays as it is.
+A flow without a gradient along itself (a channel driven by a uniform force)
+does not feel it, and neither does the linear growth of a disturbance.
+
+**What it changes**, measured with TRT:
+
+| Flow | Grid | ν (lattice) | `"guo"` | `"first_order"` |
+|---|---|---|---|---|
+| two crossed shear waves held by a steady force, UL/ν = 5: velocity, rms error | 32 cells per wave | 1/2 | 1.85 % | 0.47 % |
+| | | 1/6 | 0.38 % | 0.47 % |
+| the same, the force oscillates at the rate νk² of the longer wave | 64 cells per wave | 1/2 | 0.67 % | 0.56 % |
+| the same, at 10 νk² | | 1/2 | 1.84 % | 1.82 % |
+| steady convection rolls, Ra = 10⁴, Pr = 0.71: Nu | 128 cells across | 0.32 | +0.115 % | +0.047 % |
+| | | 0.22 | +0.063 % | +0.033 % |
+| salt fingers at a diffusivity ratio of 0.01 (a slow oscillation): mean Sh | 64 cells across | 1/2 | −21.0 % | −5.7 % |
+| | | 1/6 | −6.8 % | −5.0 % |
+| | 128 cells across | 1/2 | −6.1 % | −1.5 % |
+
+In the steady crossed waves what is left with `"first_order"` is the error of
+the grid, the same for every time step; in the rolls a part that grows with the
+lattice velocity remains. The salt fingers show how much a small false stress
+can do: it is 0.1 to 0.5 % of the friction there, but the flow returns to
+its cycle so slowly that a small constant error adds up.
+
+**Which one.** Take `"first_order"` with TRT or MRT where the flow is steady
+or changes slowly, the force differs from place to place, and τ is above
+about 1; the run then needs fewer time steps for the same accuracy
+([`lattiflow.check`](user-guide/preflight.md) gives a note in this case). Keep
+`"guo"` in the other cases:
+
+- A force that speeds the flow up and slows it down faster than friction acts:
+  now the first-order term leaves the false stress. At the high frequencies of
+  the waves above the two differ little, because another error is larger with
+  both: the friction lags behind the flow by $\tau - \frac12$ time steps.
+- τ below 1: the false stress is small, and it can cancel a part of the grid
+  error, as in the crossed waves at ν = 1/6.
+- BGK and HRR: their own error at a large τ is larger. From ν = 1/18 to 1/2 the
+  crossed waves (UL/ν = 2) change by 1.07 % with TRT and `"guo"`, by less than
+  0.001 % with TRT and `"first_order"` (MRT: 0.002 %), by 23 % with BGK and by
+  7 % with HRR, with either term. HRR refuses the option, and so do two fluids,
+  the adjoint and MPI.
+
+**Code:** `CollisionModel::second` in `collision.hpp` (1 or 0, the factor of the
+second-order part of `guo_force()`), `rescale_stress()` and
+`HaloFill::to_coarse()` in `level_coupling.hpp`.
 
 ## 6. Boundary conditions
 
@@ -334,6 +509,10 @@ where $\bar i$ = `opp(i)`, $\mathbf{u}_w$ the wall (or inlet) velocity and
 $\rho_w$ the density: the boundary's density (1 by default) for a velocity
 inlet, the local fluid density for a moving wall (§6.2). A resting wall is
 $\mathbf{u}_w = 0$.
+
+![Half-way bounce-back at a boundary cell, and interpolated bounce-back at a curved wall](algorithms/figures/bounce_back.svg)
+
+*(a) The rule above. (b) The interpolated rule for the curved wall of a body, §11.*
 
 **Pressure outlet** — anti-bounce-back with the local fluid velocity
 $\mathbf{u}$ (computed from the cell's own $f^*$):
@@ -381,6 +560,15 @@ which imposes the Navier slip $u_t = l_s\,\partial u_t/\partial n$ exactly
 for TRT with $\Lambda = 3/16$ (BGK adds the numerical slip of plain
 bounce-back). On refined level $L$, $l_s$ and $\nu$ are taken in that
 level's units.
+
+```{image} pictures/wall_rules.png
+:alt: Three walls side by side: bounce-back with no slip, specular reflection with free slip, and their mix with a slip length; each with the velocity profile at the wall
+:width: 100%
+:target: _images/wall_rules.png
+```
+
+*What comes back from a no-slip wall, a free-slip wall and a wall with partial slip, and the velocity along
+the wall that each gives. Click the picture to enlarge it.*
 
 **Inlet profile and amplitude** — a velocity inlet may read a different
 $\mathbf{u}_w$ at every boundary cell (`set_boundary_profile`), and its
@@ -437,6 +625,14 @@ solver or with a phase field. The populations next to the outflow are not
 part of an ECS `FlowMap` state (on a refined grid `FlowMap` raises an error). Code and data layout:
 [algorithms/outflow.md](algorithms/outflow.md); a step-by-step
 derivation with a runnable check: [the outflow guide](boundaries/outflow-guide.md).
+
+```{image} pictures/open_outlets.png
+:alt: Four rows, one per kind of open outlet: a sketch of the last fluid cell and the outlet cell, the name of the kind, what it holds at the edge and what it suits
+:width: 100%
+:target: _images/open_outlets.png
+```
+
+*The convective outflow beside the three other open outlets. Click the picture to enlarge it.*
 
 Validation (`docs/boundaries/`, scripts and CSV files there):
 
@@ -536,7 +732,20 @@ Fixed flux and Robin: [boundaries/boundary-guide.md §6](boundaries/boundary-gui
 the flow at the same cell, so the advecting flux never leaves registers and
 the cell ids are read once.
 
-**Code:** `scalar_feq()`, `scalar_boundary()`, `ScalarSet::update()`, `compute_scalar()` in `scalar.hpp`, `fill_scalar()` in `fields.hpp`.
+**Eddy diffusivity** (`turbulent_prandtl` = $Pr_t$, with the Smagorinsky model of §4.1). The scalar
+diffuses with $D + \nu_t/Pr_t$, where $\nu_t$ is the eddy viscosity of the flow in the same cell and step.
+With $X = 18\sqrt2\,C_s^2\lVert\Pi\rVert/\rho$ it is
+
+$$
+\nu_t = \frac{\tau - \tau_0}{3} = \frac{X}{6\left(\tau_0 + \sqrt{\tau_0^2 + X}\right)},
+\qquad
+\omega_s = \frac{1}{\tau_s + \nu_t/(c_s^2 Pr_t)}
+$$
+
+(the last form of $\nu_t$ is not a difference of two nearly equal numbers; $c_s^2$ is that of the scalar
+lattice). A finite-volume scalar takes the mean of $\nu_t$ over its window of flow steps.
+
+**Code:** `scalar_feq()`, `scalar_boundary()`, `ScalarSet::update()`, `compute_scalar()` in `scalar.hpp`, `fill_scalar()` in `fields.hpp`; `EddyModel` in `eddy_diffusivity.hpp`.
 
 Derivation, validation and pitfalls: [scalar-porous-guide.md §2–§3](scalar-porous-guide.md#2-passive-scalars).
 
@@ -618,6 +827,15 @@ $\mathbf{x}_{lattice} = s\,\mathbf{x} + \mathbf{o}$ (scale and offset).
 Cell $(i, j, k)$ spans $[i, i+1)\times[j, j+1)\times[k, k+1)$; its centre is
 at $(i + \tfrac12, j + \tfrac12, k + \tfrac12)$.
 
+```{image} pictures/body_methods.png
+:alt: One circle on a grid three times: as solid cells with a stepped wall, with the wall on the circle itself, and as markers on the circle
+:width: 100%
+:target: _images/body_methods.png
+```
+
+*The three ways a body acts on the fluid: solid cells with plain bounce-back (this section), interpolated
+bounce-back (§11) and the immersed boundary method (§13). Click the picture to enlarge it.*
+
 **STL reading.** Binary STL is recognised by its size
 ($84 + 50 \times$ triangle count bytes; the header text cannot be trusted
 because many binary files also start with "solid"), otherwise the file is read
@@ -638,6 +856,15 @@ smallest $s$ is the link fraction $q_k \in (0, 1]$: the wall is at distance
 $q_k|\mathbf{c}_k|$ from the cell centre. To make this fast, triangles are
 first sorted into bins of 4×4×4 cells. If no crossing is found (grazing
 link), $q = 1/2$ (plain bounce-back); $q$ is kept ≥ 10⁻³.
+
+```{image} pictures/shape_links.png
+:alt: Left: a ray along a row of cells crosses the outline of a body four times; right: one fluid cell enlarged, with the fraction of each link that lies in the fluid
+:width: 100%
+:target: _images/shape_links.png
+```
+
+*The two steps in 2D: the ray finds the cells inside, then each link from the fluid into
+the body gets its fraction q. Click the picture to enlarge it.*
 
 **Code:** `rasterize()`, `fill_rows()`, `make_links()`, `load_stl()` in `src/geometry.cpp`.
 
@@ -692,6 +919,14 @@ $\mathbf{x}_w = \mathbf{x} + q\,\mathbf{c}_k$ relative to the chosen centre
 $\mathbf{x}_c$. This works for any wall or velocity boundary with bounce-back (bodies,
 channel walls, a moving lid), not for free-slip or partial-slip walls.
 
+```{image} pictures/wall_force.png
+:alt: A circle on a grid with short lines from the fluid cells next to it into the body, each ending in a dot on the surface. One link is enlarged: one population goes into the wall, one comes back, and the wall receives the momentum of both
+:width: 100%
+:target: _images/wall_force.png
+```
+
+*Every link of a wall carries momentum across it; the sum over the links is the force. Click the picture to enlarge it.*
+
 **Code:** `MomentumExchange` in `momentum_exchange.hpp`; `KokkosSolver::boundary_force()` in `solver_impl.hpp`.
 
 ## 13. Immersed boundary method (moving bodies)
@@ -702,6 +937,15 @@ it moves. The immersed boundary method (IBM) instead represents the surface by
 force spread near the surface. LattiFlow uses explicit direct forcing with
 several iterations (multi-direct forcing, Wang et al. 2008) and Peskin's
 4-point regularised delta function.
+
+```{image} pictures/ibm_step.png
+:alt: Three drawings of a marker on the surface of a body and the 4 by 4 cells around it: the marker reads the velocity of the fluid, compares it with the velocity of the body, and pushes the same cells with a force
+:width: 100%
+:target: _images/ibm_step.png
+```
+
+*What one marker of a body does, four times in every time step. Click the picture to
+enlarge it.*
 
 **Markers.** The surface is cut into small patches, one marker per patch at
 position $\mathbf{X}_m$ with weight $w_m$ (patch area in 3D, length in 2D):
@@ -916,6 +1160,8 @@ $(B+2)^d$ cells. Two population arrays per level, indexed
 - Halo cells that face a **coarser or finer** level are filled before every
   step (§14.4–14.5).
 
+![Blocks of two levels and the halo of a block](algorithms/figures/refinement_blocks.svg)
+
 ### 14.2 Building the tree
 
 `build()` takes the geometry (a function returning cell ids at given points),
@@ -973,11 +1219,28 @@ the coarse state at the start and at the end of the coarse step, and the fine
 level interpolates between them with weight $w = 0$ (first sub-step) and
 $w = 1/2$ (second sub-step).
 
+```{image} pictures/level_steps.png
+:alt: Three levels over one time step of level 0: one step of level 0, two of level 1 and four of level 2, numbered in the order in which they are done
+:width: 100%
+:target: _images/level_steps.png
+```
+
+*The calls of `step_level` for three levels, in their order. Click the picture to enlarge it.*
+
 ### 14.5 What is exchanged: moments, not populations
 
 Populations cannot simply be copied between levels, because their
 non-equilibrium part depends on τ and Δx. LattiFlow therefore exchanges
 **moments** and rebuilds the populations on the receiving level.
+
+```{image} pictures/level_edge.png
+:alt: Two rows of three steps: from coarse to fine cells (moments, interpolate, build populations) and from fine to coarse cells (moments, average, build populations), each with a sketch of the halo cells
+:width: 100%
+:target: _images/level_edge.png
+```
+
+*The two directions at a glance, for BGK without a force; with a force the stress is converted as under
+**Rescaling** below. Click the picture to enlarge it.*
 
 A record per cell holds:
 
@@ -1073,7 +1336,9 @@ $\sigma_{f\to c}$.
   $r = \Delta x_t/\Delta x_s$; $\sigma_\pm$ use these local τ. Without a force
   the target's collision recomputes exactly this $\tau_t$ from the rebuilt stress. (The
   force term $(\mathbf u\mathbf F + \mathbf F\mathbf u)/2$ of the interior
-  estimate of $\Pi$ is left out at the interface.)
+  estimate of $\Pi$ is left out at the interface.) A scalar with an eddy diffusivity (§7) has a local $\tau_s$ on
+  each side too; its diffusivity jumps at the interface, and the flux is made the same on both sides
+  ([level coupling](algorithms/level_coupling.md#scalars-with-an-eddy-diffusivity)).
 - The default (BGK, $C_s = 0$) runs the unchanged code (`BgkOnly`,
   `rebuild()`): bit-identical to before.
 
@@ -1090,8 +1355,10 @@ $\sigma_{f\to c}$.
   centre, so on the finest level it equals `density()` etc.
 - MLUPS counts $2^L$ updates per level-$L$ cell per level-0 step.
 
-Measured cost: on the GPU a refined run reaches 65–85 % of the regular
-solver's speed per cell update (more kernel launches and the interface work).
+Measured cost: on a GPU a refined run reaches 62–71 % of the regular solver's
+speed per cell update in 2D and 41–62 % in 3D (NVIDIA A30,
+[performance](resources/performance.md)): more kernel launches and the interface
+work.
 
 **Code:** `include/lattiflow/detail/`: `refined_layout.hpp` (`make_leaves`,
 `make_tables`), `refined_step.hpp` (`BlockStreamCollide`),
@@ -1347,11 +1614,11 @@ $p^* = p/(\rho c_s^2)$ instead of the density:
 $$
 g_i^* = g_i - \omega(g_i - g_i^{eq}) + \left(1 - \tfrac{\omega}{2}\right)F_i,\qquad
 g_i^{eq} = p^* w_i + \Gamma_i(\mathbf u) - w_i,\qquad
-F_i = w_i\frac{\mathbf c_i\cdot\mathbf F}{\rho c_s^2},
+F_i = w_i\frac{\mathbf c_i\cdot\mathbf F}{\rho_m c_s^2},
 $$
 
 $$
-p^* = \sum_i g_i,\qquad \mathbf u = \sum_i \mathbf c_i g_i + \frac{\mathbf F}{2\rho},\qquad p = p^*\rho c_s^2 .
+p^* = \sum_i g_i,\qquad \mathbf u = \sum_i \mathbf c_i g_i + \frac{\mathbf F}{2\rho_m},\qquad p = p^*\rho c_s^2 .
 $$
 
 Because the density never enters the populations, the populations stay
@@ -1359,13 +1626,18 @@ $O(1)$ in both fluids, which is what keeps the scheme stable at large
 density ratios. The total force is
 
 $$
-\mathbf F = \underbrace{\mu_\phi\nabla\phi}_{\text{surface tension}} + \underbrace{\rho\mathbf g + \mathbf F_b}_{\text{gravity, body force}}
+\mathbf F = \underbrace{\mu_\phi\nabla\phi}_{\text{surface tension}} + \underbrace{\rho_m\mathbf g + \mathbf F_b}_{\text{gravity, body force}}
 \underbrace{- p^* c_s^2\nabla\rho}_{\text{pressure}} + \underbrace{\nu(\nabla\mathbf u + \nabla\mathbf u^T)\cdot\nabla\rho}_{\text{viscous}},
 $$
 
 $$
-\mu_\phi = 4\beta\phi(\phi-1)(\phi-½) - \kappa\nabla^2\phi,\qquad \beta = \frac{12\sigma}{W},\quad \kappa = \frac{3\sigma W}{2}.
+\mu_\phi = 4\beta\phi(\phi-1)(\phi-½) - \kappa\nabla^2\phi,\qquad \beta = \frac{12\sigma'}{W},\quad \kappa = \frac{3\sigma' W}{2},\quad
+\sigma' = \frac{\sigma}{1 - 4/(3W^2) + 3/W^4}.
 $$
+
+In the continuous equations $\sigma' = \sigma$. On the grid an interface of $W$ cells carries only the
+part in the denominator (0.928 at $W = 4$), so the code divides $\sigma$ by it
+([multiphase guide §6.2](multiphase-guide.md#62-a-drop-at-rest-the-laplace-law-and-spurious-currents)).
 
 The pressure and viscous terms convert the velocity-based equation (whose
 pressure and stress terms come out divided by $\rho$) into the momentum
@@ -1374,7 +1646,23 @@ instead of finite differences of $\mathbf u$ ("improved locality"):
 $\nu(\nabla\mathbf u + \nabla\mathbf u^T) = -3\nu\omega\,\Pi$,
 $\Pi = \sum_i\mathbf c_i\mathbf c_i(g_i - g_i^{eq})$. Since $\mathbf F$ depends on
 $\mathbf u$ through $\Pi$, the code first forms $\mathbf u$ without the viscous
-force, evaluates $\Pi$ with it and then adds $\mathbf F_\mu/(2\rho)$.
+force, evaluates $\Pi$ with it and then adds $\mathbf F_\mu/(2\rho_m)$.
+
+**The density that divides the force.** $\rho_m = \rho(\phi + \nabla^2\phi/4)$, with
+the discrete $\nabla^2$ below, is the mean density of the cell and its neighbours:
+$[\rho(x-1) + 2\rho(x) + \rho(x+1)]/4$ along a line, and $\rho$ away from the interface.
+With it the discrete pressure terms balance across a flat interface. At rest,
+two neighbouring cells are in balance if, for every relaxation rate,
+
+$$
+p^*(x+1)\,\frac{\rho(x+1) + \rho(x+2)}{\rho_m(x+1)} = p^*(x)\,\frac{\rho(x-1) + \rho(x)}{\rho_m(x)} .
+$$
+
+Multiplied over the interface, this gives the same $p = p^*\rho c_s^2$ on both
+sides. With the density $\rho$ of the cell in place of $\rho_m$, as in versions 0.2.0
+to 0.3.2, a uniform pressure changed across the interface: with $W = 4$ the heavy
+fluid kept 92 % of the pressure of the light one at a density ratio of 10, 60 % at
+100 and 30 % at 1000, and the light fluid pushed the heavy one too weakly.
 
 **Properties.** Density and dynamic viscosity are linear in $\phi$ clipped
 to $\bar\phi \in [0, 1]$: $\rho = \rho_L + \bar\phi(\rho_H - \rho_L)$,
@@ -1401,34 +1689,60 @@ $h_i = h^*_{\bar i}$ (no flux of $\phi$).
 Péclet number $UL/M$), $\nu \ge 0.005$ in both fluids, velocities well below
 $0.1$.
 
-**Gravity and the pressure level.** Since $p^* = p/(\rho c_s^2)$, a large
-pressure inside the light fluid (e.g. the weight of a heavy column above it)
-makes $p^*$ large there: the discrete pressure terms then cancel less well,
-and a light region moving through a pressure gradient sees
+**Gravity and the pressure level.** A constant added to $p$ changes nothing in
+the equations, and nothing across a flat interface either: two layers at rest
+under gravity keep the pressure of their weight to 2·10⁻⁴ at density ratios of 10,
+100 and 1000, with $p = 0$ at the interface or at the bottom. At a curved
+interface a small part of the constant is left: at a density ratio of 1000 the pressure
+jump of a bubble changes by 8 % of it and that of a drop by 4 %, at 10 both by 1 %
+($R = 16$, $W = 4$). A light region that moves through a pressure gradient also sees
 $\partial_t p^* = -\nabla\cdot\mathbf u \ne 0$. Two rules follow:
 
-- start from the hydrostatic pressure (`set_phase(phi, pressure)`); from
-  $p = 0$ the column sloshes in sound waves that the fluids hardly damp;
-- where one fluid surrounds the other, take its weight out: add the body force
-  $-\rho_{ref}\mathbf g$ (`set_body_force`), so gravity acts as
-  $(\rho - \rho_{ref})\mathbf g$ and $p \approx 0$ in that fluid (required for
-  periodic directions along gravity).
+- start from the pressure of the fluids at rest (`set_phase(phi, pressure)`);
+  from $p = 0$ the column sloshes in sound waves that the fluids hardly damp;
+- keep $p$ small at the interface.
+
+A direction along gravity that is periodic has no wall to carry the weight:
+take it out with the body force $-\rho_{ref}\mathbf g$ (`set_body_force`), so
+that gravity acts as $(\rho - \rho_{ref})\mathbf g$.
+
+**Start pressure of `Simulation`.** `Simulation.set_phase` solves
+
+$$
+\nabla\cdot\Bigl(\frac{1}{\rho}\nabla p\Bigr) = \nabla\cdot\Bigl(\frac{\rho\mathbf g + \mu_\phi\nabla\phi}{\rho}\Bigr)
+$$
+
+with no flow through walls: with this $p$ the first acceleration of the fluid
+at rest has no divergence and sets off hardly any sound. It is the pressure
+that an incompressible fluid takes at once, with the jump of the surface
+tension in it. The constant is chosen such that $p$ is zero on average at the
+interface (weight $\phi(1-\phi)$). In case 2 of the rising-bubble benchmark below
+(density ratio 1000, 64 cells) the waves in the rise velocity are 8 times weaker than
+from the hydrostatic pressure of each column of cells, and the first
+peak of that velocity comes out right (0.251, reference 0.250 to 0.252)
+instead of 0.29.
+
+**On a refined grid** (2D) the finest level holds the interface and can follow it.
+Every block of a coarser level holds one fluid: it has no $h_i$, and $\rho$ and
+$\nu$ are constant there. $W$ and $M$ count in cells and time steps of the finest
+level ([algorithms/refined_phase.md](algorithms/refined_phase.md)).
 
 **Validation** (`docs/multiphase/`, `python/tests/test_multiphase.py`):
 
 | Case | Reference | Result |
 |---|---|---|
-| Static droplet, 128², $R$ = 12–32, $W = 4$, $\sigma = 10^{-3}$, $\nu = 0.1$ (`laplace.py`) | $\Delta p = \sigma/R$ | ratio 1: −6.1 … −7.2 %; ratio 10: −1.2 … −3.5 %; ratio 100: −2.7 … +0.6 %; ratio 1000: −2.5 … +0.9 %. The error is that of the discrete interface: −7 % at $W = 4$, −1.8 % at $W = 8$ (ratio 1, multiphase guide §6.2); at ratio 1 the measured jump equals its integral to 0.02 % |
-| same, spurious currents | 0 | $\max\vert\mathbf u\vert$ = 1.7–1.9·10⁻⁶ (ratio 1), 6–9·10⁻⁹ (ratio 1000); $\int\phi$ conserved to 2·10⁻¹² |
+| Static droplet, 128², $R$ = 12–32, $W = 4$, $\sigma = 10^{-3}$, $\nu = 0.1$ (`laplace.py`) | $\Delta p = \sigma/R$ | ratio 1: +1.1 … 0.0 %; ratios 10, 100 and 1000: +1.4 … +0.2 %, about $0.1\,(W/R)^2$ ([multiphase guide §6.2](multiphase-guide.md#62-a-drop-at-rest-the-laplace-law-and-spurious-currents)) |
+| same, spurious currents | 0 | $\max\vert\mathbf u\vert$ = 1.8–2.1·10⁻⁶ (ratio 1), 5–9·10⁻⁹ (ratio 1000); $\int\phi$ conserved to 2·10⁻¹² |
+| Drop that oscillates, $R$ = 32 / 48 / 64, $W = 4$, ratio 1, $\nu = 0.01$; ratios 10 and 100, $R = 32$, $\nu = 0.02$ (`oscillation.py`) | exact linear theory of two viscous fluids ([multiphase guide §6.3](multiphase-guide.md#63-an-oscillating-drop-the-capillary-frequency)) | period +3.5 / +1.7 / +1.1 %; +1.4 % and +0.4 % |
 | Layered Poiseuille, ratio 1, $\mu_A/\mu_B = 10$, $h$ = 32 / 64 (`poiseuille.py`) | sharp interface; diffuse-interface solution $\mu(y)u' = C - Gy$ | sharp: 7.6 % / 4.2 % (first order in $W/h$); diffuse: 0.10 % (TRT 0.08 %) |
-| Layered Poiseuille, ratio 1000, $\mu_A/\mu_B = 1000$, $h$ = 32 / 64 | as above | diffuse: 0.85 % / 0.43 %; the heavy layer runs at 0.73–0.76 of the diffuse solution at $W = 4$, 0.93 at $W = 8$ (shear stress across the steep $\ln\rho$ is under-resolved) |
-| Layered Poiseuille, ratio 1000, $\nu_A/\nu_B = 0.1$ ($\mu_A/\mu_B = 100$), $h = 32$ | as above | diffuse: 9.3 %, sharp: 40 % |
-| Rayleigh–Taylor, At = 0.5, $L = 128$, Re = 3000, $a_0 = 0.01L$ (`rayleigh_taylor.py`) | linear growth $n = \sqrt{\mathrm{At}\,gk + \nu^2k^4} - \nu k^2$ | −3.9 % ($L = 128$), −2.6 % ($L = 256$) |
-| Rayleigh–Taylor, At = 0.5, $L = 128$, $a_0 = 0.1L$, Re = 256 / 3000 | terminal bubble velocity $\sqrt{2\mathrm{At}\,g/((1+\mathrm{At})3k)}$ (Goncharov 2002, as quoted by Bian et al. 2020) | at $t^*$ = 2, 3, 4: 1.03, 0.98, 0.99 / 1.01, 1.00, 1.13 times |
-| Rising bubble, Hysing et al. (2009) case 1 (ratio 10, Re 35, Eo 10), $D$ = 64 / 100 cells (`rising_bubble.py`) | $V_{c,max}$ = 0.2417 at $t$ = 0.921, $y_c(3)$ = 1.0813 | 0.2487 at 0.81, 1.0758 / 0.2430 at 0.87, 1.0787 |
-| Rising bubble, Hysing case 2 (ratio 1000, $\nu_L = 10\nu_H$, Eo 125) | $V_{c,max}$ = 0.250–0.252 at 0.73, $y_c(3)$ = 1.125–1.138 | **not reproduced**: $y_c(3)$ = 0.82 ($D = 64$, $W = 4$), 0.93 ($D = 100$, $W = 5$), converging slowly |
-| Rising bubble, ratio 1000, periodic, $D = 100$, Bo 32.2 (case A1 of Begmohammadi et al. 2020; `bubble1000.py`) | stability | stable over 37 750 steps; centroid speed and mean bubble velocity agree to 5 %; bubble area kept to 0.2 % |
-| Rayleigh–Taylor at At = 0.9 / 0.98 / 0.998 (ratio 19 / 99 / 999), $L = 128$, Re = 256, MRT | stability | blow-up at $t^*$ = 2.8 / 2.3 / 2.2 (BGK at ratio 999: $t^*$ = 0.1); with $\sqrt{gL} = 0.04$ the spike approaches free fall, $\approx 0.1$ lattice speed at $t^* \approx 2.5$ |
+| Layered Poiseuille, ratio 1000, $\mu_A/\mu_B = 1000$, $h$ = 32 / 64 | as above | sharp: 51 % / 29 %; diffuse: 2.1 % / 1.1 % (0.5 % at $W = 8$, $h = 64$); the heavy layer runs at 0.998 of the diffuse solution (0.73–0.76 in versions up to 0.3.2, which lost shear stress in the interface) |
+| Layered Poiseuille, ratio 1000, $\nu_A/\nu_B = 0.1$ ($\mu_A/\mu_B = 100$), $h = 32$ | as above | sharp: 34 %; diffuse: 0.57 % |
+| Rayleigh–Taylor, At = 0.5, Re = 3000, $a_0 = 0.01L$ (`rayleigh_taylor.py`) | linear theory for an interface of 4 cells (`rt_linear.py`); it is 5.1 % ($L = 128$) and 3.8 % ($L = 256$) below $n = \sqrt{\mathrm{At}\,gk + \nu^2k^4} - \nu k^2$ | growth rate 0.0 % ($L = 128$), +0.4 % ($L = 256$) |
+| Rayleigh–Taylor, At = 0.5, $L = 128$, $a_0 = 0.1L$, Re = 256 / 3000 | terminal bubble velocity $\sqrt{2\mathrm{At}\,g/((1+\mathrm{At})3k)}$ (Goncharov 2002, as quoted by Bian et al. 2020) | at $t^*$ = 2, 3, 4: 1.02, 0.97, 0.99 / 1.00, 0.99, 1.08 times |
+| Rising bubble, Hysing et al. (2009) case 1 (ratio 10, Re 35, Eo 10), $D$ = 64 / 128 / 256 cells ([`examples/rising_bubble.py`](examples/rising_bubble.md)) | $V_{c,max}$ = 0.2419 ± 0.0002 at $t$ = 0.921–0.932, $y_c(3)$ = 1.081 ± 0.001 | 0.2397 at 0.907, 1.0727 / 0.2402 at 0.907, 1.0767 / 0.2405 at 0.921, 1.0788 |
+| Rising bubble, Hysing case 2 (ratio 1000, $\nu_L = 10\nu_H$, Eo 125), the same grids | first peak of $V_c$ 0.250–0.252 at 0.73, second 0.239–0.244 at 1.98–2.07, $y_c(3)$ = 1.125–1.138 | 0.2515 at 0.707, 0.2203, 1.1026 / 0.2508 at 0.721, 0.2264, 1.1141 / 0.2496 at 0.743, 0.2301, 1.1237 |
+| Rising bubble, ratio 1000, periodic, $D = 100$, Bo 32.2 (case A1 of Begmohammadi et al. 2020; `bubble1000.py`) | stability | stable over 37 750 steps; centroid speed and mean bubble velocity agree to 5 %; bubble area kept to 0.5 % |
+| Rayleigh–Taylor at At = 0.9 / 0.98 / 0.998 (ratio 19 / 99 / 999), $L = 128$, Re = 256, to $t^* = 5$ | stability | BGK and MRT run to the end at ratio 19 and 99, on after the spike has reached the bottom at $t^*$ = 2.95 / 2.45; at 999 MRT runs to $t^* = 4.95$ and BGK blows up at 2.3, when the spike comes to the bottom at 0.07 cells per step |
 
 **Code:** `include/lattiflow/detail/phase_field.hpp` (one cell),
 `phase_step.hpp` (kernels of the regular solver).
@@ -1610,6 +1924,9 @@ quantities.
   Comput.* 7, 856.
 - Schäfer M., Turek S. (1996) Benchmark computations of laminar flow around a
   cylinder. *Notes Numer. Fluid Mech.* 52, 547.
+- Silva G., Semiao V. (2012) First- and second-order forcing expansions in a
+  lattice Boltzmann method reproducing isothermal hydrodynamics in artificial
+  compressibility form. *J. Fluid Mech.* 698, 282–303. (Abstract read.)
 - Skordos P. A. (1993) Initial and boundary conditions for the lattice
   Boltzmann method. *Phys. Rev. E* 48, 4823.
 - Smagorinsky J. (1963) General circulation experiments with the primitive

@@ -7,7 +7,8 @@
 ```
 
 *The order of the calls, and what each one finds. `sim` is a `Solver`, in lattice
-units, on a uniform or a refined grid (`refine=`).*
+units, on a uniform or a refined grid (`refine=`). For a case that is set up
+with `lf.Simulation`, as in the examples below, take its solver: `sim.solver`.*
 
 `lattiflow.ecs` finds steady states that time stepping cannot reach (unstable
 ones included) and their linear stability. The flow map F^T runs T time steps
@@ -23,7 +24,7 @@ import numpy as np
 import lattiflow as lf
 from lattiflow import ecs
 
-sim = ...                                  # a lf.Solver (also with refine=) or lf.RefinedSolver
+sim = ...                                  # a lf.Solver (also with refine=), lf.RefinedSolver, or the .solver of a lf.Simulation
 steps = 501                                # flow-map time T: an odd number of steps
 fmap = ecs.FlowMap(sim)                    # state = populations at the fluid cells
 x0 = fmap.state()
@@ -107,6 +108,8 @@ Points to know:
   have Floquet multipliers |μ| ≈ 0.87–0.9, at both U = 0.1 and 0.05, above the
   physical ones, and Arnoldi finds them first. `ecs.density_fraction(fmap, x,
   st.modes)` tells them apart: about 0.5 for sound, near 0 for vortical modes.
+  A standing sound wave that shakes the wake can have a small value too; its
+  frequency gives it away ([ECS guide](../ecs-guide.md), section 4.6).
   Physical Floquet multipliers below the sound modes are not yet available.
 - **Travelling waves and symmetries.** Along a periodic axis with a uniform
   geometry, `ecs.newton(fmap, x0, T, search_shift=0, shift=a0)` solves
@@ -128,7 +131,8 @@ Points to know:
   `search_period`, `search_shift`/`shift` and `symmetry` go to every Newton
   solve and the period and shift are predicted along the branch;
   `compute_stability=True, project_neutral=True` adds the stability of each
-  point (`BranchPoint.stability`):
+  point (`BranchPoint.stability`); `arclength=True` lets the parameter turn
+  back, so the branch goes around a fold:
 
   ```python
   def set_ra(ra):                           # the parameter: Rayleigh number -> gravity
