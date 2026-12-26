@@ -33,8 +33,8 @@ def test_a_porous_shape_and_its_wake(device, tmp_path):
     inside = s._cell_ids() == zone
     assert zone >= 128 and inside.any() and (s.level_map(2)[AT_SHAPE] == 2).all()
     cells, changed, worst = [s.num_cells], 0, 0.0
-    for _ in range(5):
-        s.run(79)
+    for _ in range(20):
+        s.run(19)
         s.save_checkpoint(tmp_path / "flow")
         before = s.blocks
         s.run(1)  # the last one before a check
@@ -141,7 +141,7 @@ def test_simulation(device, units):
 
     def make(refine):
         sim = lf.Simulation(x=(0.0, 12 * d), y=(0.0, 8 * d), ref_length=d, cells=8, ref_velocity=u, viscosity=nu,
-                            density=rho, device=device, refine=refine)
+                            density=rho, periodic=(False, False), device=device, refine=refine)
         sim.set_boundary("x-", "velocity", velocity=(u, 0.0))
         sim.set_boundary("x+", "pressure")
         sim.set_boundary("y-", "free_slip")

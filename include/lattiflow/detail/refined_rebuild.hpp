@@ -1006,8 +1006,9 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
       throw std::logic_error("lattiflow::RefinedSolver::rebuild: run at least one step after the "
                              "state was set (start, checkpoint, another rebuild)");
 
-    // A force per cell or a sponge layer that was set after the last step: the state goes over
-    // to it now, as the next step would do, so that one set of them moves with the blocks.
+    // A force per cell or a sponge layer that was set after the last step: the populations still
+    // hold the ones before, and only one set of them moves with the blocks. Inside run() this
+    // does not occur (its start takes the new ones over).
     bool reset = on_any_level([](const Level& l) {
       bool differ = l.sponge.sig.data() != l.sponge_state.sig.data();
       for (int a = 0; a < 3; ++a)
@@ -1018,13 +1019,10 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
     });
     for (int a = 0; a < 6; ++a) reset = reset || sponge_w_[a] != sponge_w_state_[a];
     for (int a = 0; a < 3; ++a) reset = reset || sponge_u_[a] != sponge_u_state_[a];
-    if (reset && set_at_ >= 0 && !two_.on) {
-      if (any_fv()) update_fv_force(false);
-      start_changed_force();
-      state_force_ = buoyancy();
-      sync_sponge_state();
-      Kokkos::fence();
-    }
+    if (reset && set_at_ >= 0 && !two_.on)
+      throw std::logic_error("lattiflow::RefinedSolver::rebuild: a force per cell, a sponge layer, a drag, a "
+                             "rotation or a Brinkman field was set after the last step; run at least one "
+                             "step with it before the blocks change");
 
     const BlockTree<D> before(nb_, levels_);
     using Plan = TransferPlan<D>;

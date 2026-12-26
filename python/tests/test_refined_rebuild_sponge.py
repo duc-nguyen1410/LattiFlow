@@ -186,47 +186,31 @@ def test_a_uniform_flow_in_a_sponge_layer_stays(device, dim):
     assert max(off[0]) < 1e-13 and max(off[1]) < 1e-13
 
 
-def test_a_force_per_cell_set_after_the_last_step():
-    """Another force per cell for the steps to come, given before the blocks change or after it.
-    Before: the state goes over to it at the change of blocks, as the start of the next run would
-    do it, and the new blocks get the new force. The two orders differ by the error of moving that
-    step with the blocks, not by more."""
-    runs = []
-    for before in (True, False):
+def test_what_was_set_after_the_last_step():
+    """The populations hold half of the force and of the layer of the last step. Others, given for
+    the steps to come, cannot move with the blocks before a step has used them: rebuild() says so
+    and changes nothing; after one step it works. (Inside run() this does not occur.)"""
+    for what in ("force", "sponge"):
         s = solver(2, boxes_at(START[2], 3))
-        give(s, "force, function")
+        give(s, "force and sponge")
         s.run(3)
-        if before:
+        if what == "force":
             s.set_body_force_field(lambda x, y: tuple(-2 * f for f in push(x, y)))
-        rebuild(s, boxes_at((40, 24), 3))
-        if not before:
-            s.set_body_force_field(lambda x, y: tuple(-2 * f for f in push(x, y)))
+        else:
+            s.set_sponge(lambda x, y: 0.5 * layer(y, x), velocity=(0.01, 0.02), scalars=[1.1])
+        before = s.blocks
+        with pytest.raises(RuntimeError, match="was set after the last step"):
+            rebuild(s, boxes_at((40, 24), 3))
+        assert s.blocks == before
+        s.run(1)
+        mass = sums(s)[0]
+        assert rebuild(s, boxes_at((40, 24), 3))["changed"]
+        assert abs(sums(s)[0] - mass) / mass < 1e-14
         s.run(3)
-        runs.append(state(s))
-    worst = max(np.abs(a - b).max() for a, b in zip(*runs))
-    print(f"largest difference between a force per cell set before and after the rebuild: {worst:.1e} "
-          f"(the force changes by up to {3 * 5e-5:.1e})")
-    assert worst < 1e-5
+        assert all(np.isfinite(a).all() for a in state(s))
 
 
-def test_a_sponge_layer_set_after_the_last_step():
-    """Another layer for the steps to come, given before the blocks change: the new blocks get it,
-    and mass and scalar are what they were."""
-    s = solver(2, boxes_at(START[2], 3))
-    give(s, "sponge, functions")
-    s.run(3)
-    s.set_sponge(lambda x, y: 0.5 * layer(y, x), velocity=(0.01, 0.02), scalars=[1.1])
-    before = sums(s)
-    assert rebuild(s, boxes_at((40, 24), 3))["changed"]
-    after = sums(s)
-    change = np.abs((after - before) / before)[[0, 3, 4]]  # mass, sum of scalar(), total_scalar()
-    print(f"change of the mass, of the sum of scalar() and of total_scalar() over themselves: {change}")
-    assert change.max() < 1e-13
-    s.run(3)
-    assert all(np.isfinite(a).all() for a in state(s))
-
-
-def channel(dim, device, ny, tau, force, plug, mode, max_level):
+def channel(dim, device, ny, tau, force, plug, mode, max_level, top=0.05):
     """A fluid at rest between two walls, y = 1 and y = ny - 1, pushed along x by a force per cell
     that is larger in the middle; ``plug``: a Brinkman field across the channel. ``mode``: "fine",
     the finest level everywhere; "coarse", level 0 everywhere; "follow", the levels follow the flow."""
@@ -245,7 +229,7 @@ def channel(dim, device, ny, tau, force, plug, mode, max_level):
     if plug:
         s.set_brinkman(lambda *x: 0.02 * np.exp(-((x[0] - shape[0] / 2) / 3.0) ** 2))
     if mode == "follow":
-        s.set_adaptive_refinement(vorticity=0.01, velocity=0.05, max_level=max_level, every=50)
+        s.set_adaptive_refinement(vorticity=0.01, velocity=top, max_level=max_level, every=50)
     return s
 
 
@@ -257,7 +241,8 @@ def test_a_channel_driven_by_a_force_per_cell(device, dim, max_level, plug):
     everywhere at the same time, with that of level 0 everywhere for comparison."""
     ny, tau, steps = (64, 0.8, 3000) if dim == 2 else (32, 0.8, 1500)
     force = 8 * (tau - 0.5) / 3 * 0.05 / (ny - 2) ** 2
-    fine, coarse, s = (channel(dim, device, ny, tau, force, plug, mode, max_level)
+    top = 0.005 if plug else 0.05  # about the largest velocity: the plug holds the flow back
+    fine, coarse, s = (channel(dim, device, ny, tau, force, plug, mode, max_level, top)
                        for mode in ("fine", "coarse", "follow"))
     assert s.level_map().max() == 0
     for run in (fine, coarse, s):
