@@ -54,7 +54,7 @@ def test_a_porous_shape_and_its_wake(device, tmp_path):
           f"with new blocks and the step without: {worst:.1e}")
     assert changed > 0 and cells[-1] > cells[0]
     assert np.isfinite(s.velocity()).all()
-    assert worst < 1e-12
+    assert worst < 1e-12  # measured on a CPU: 0, the blocks of the zone are not touched
 
 
 @pytest.mark.parametrize("device", DEVICES)
@@ -82,7 +82,7 @@ def test_flow_through_a_porous_shape(device):
           f"{through[1]:.4f}, levels that follow {through[2]:.4f}; largest difference from the finest level "
           f"everywhere: level 0 {errors[0]:.2e} U, levels that follow {errors[1]:.2e} U")
     assert through[0] < 0.9  # the zone slows the flow
-    assert errors[1] < errors[0]
+    assert errors[1] < 0.2 * errors[0]  # measured on a CPU: 1.1e-3 U against 6.0e-2 U of level 0
 
 
 def patch(zone):
@@ -163,4 +163,4 @@ def test_simulation(device, units):
     print(f"levels {np.bincount(sim.solver.level_map(2).ravel(), minlength=3)}, changes {report['changes']}; "
           f"largest difference of the velocity from the finest level everywhere {difference:.2e} u")
     assert np.isfinite(sim.velocity()).all()
-    assert difference < 0.1
+    assert difference < 0.02  # measured on a CPU: 3.8e-3 u

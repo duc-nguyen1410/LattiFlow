@@ -126,7 +126,7 @@ def test_mass_momentum_and_scalars_are_kept(device, dim, what, scheme):
     else:  # density() * scalar() is what a finite-volume scalar keeps
         from test_refined_rebuild_fv import largest_changes as changes
         sums_, total, _ = changes(s, 3, 20 if dim == 2 else 4)
-    assert sums_ < 1e-13 and total < 1e-13
+    assert sums_ < 1e-15 and total < 1e-13  # measured on a CPU: the sums 1e-16 at most, total_scalar() as without them
 
 
 @pytest.mark.filterwarnings("ignore::lattiflow.ExperimentalWarning")
@@ -254,7 +254,9 @@ def test_a_channel_driven_by_a_force_per_cell(device, dim, max_level, plug):
           f"largest velocity {np.abs(mean).max():.4f}; difference from the finest level everywhere over it: "
           f"level 0 {errors[0]:.2e}, levels that follow {errors[1]:.2e}")
     assert report["changes"] > 0 and s.level_map().max() == max_level
-    assert errors[1] < errors[0]
+    # measured on a CPU: 1.8e-5 against 1.4e-4 of level 0 without the plug; with it the finest level comes
+    # everywhere and the difference is 2.9e-9 (2D) and 7.5e-10 (3D)
+    assert errors[1] < 0.5 * errors[0]
 
 
 def sponge_at_the_end(x, y):
@@ -289,7 +291,8 @@ def test_a_vortex_enters_a_sponge_layer(device):
           f"velocity of the vortex over U: without a layer {left[0]:.3f}, finest level everywhere {left[1]:.3f}, "
           f"levels that follow {left[2]:.3f}; largest difference of the two {difference:.2e} U")
     assert report["changes"] > 0
-    assert left[2] < 0.5 * left[0] and difference < 0.05
+    # measured on a CPU: 0.236 U without a layer, 0.092 U with it on both grids, which differ by 2.9e-3 U
+    assert left[2] < 0.5 * left[0] and difference < 0.01
 
 
 @pytest.mark.parametrize("device", DEVICES)
@@ -331,7 +334,7 @@ def test_simulation(device, units):
     if units == "SI":
         scalar = np.abs(sim.scalar() - fixed.scalar()).max()
         text += f", of the scalar {scalar:.2e} (it goes from {fixed.scalar().min():.3f} to {fixed.scalar().max():.3f})"
-        assert scalar < 1e-2
+        assert scalar < 1e-3  # measured on a CPU: 2.9e-4
     print(text)
     assert report["changes"] > 0 and sim.solver.level_map().max() == 1
-    assert difference < 1e-2
+    assert difference < 1e-2  # measured on a CPU: 2.5e-4 u (SI), 4.0e-3 u (with the rotation)
