@@ -393,3 +393,37 @@ def test_simulation(device, units):
     assert report["changes"] > 0 and sim.solver.level_map().max() == 1
     # measured on a CPU: Nusselt numbers 2.20742 and 2.20741 (SI), 1.23849 and 1.23834; T 3.6e-5, velocity 8.0e-5
     assert abs(numbers[0] - numbers[1]) < 1e-3 * numbers[1] and max(difference) < 5e-4
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("scheme", ["lattice", "weno5"])
+def test_first_blocks_from_the_initial_flow_with_buoyancy(scheme, device):
+    """The blocks that the initial flow asks for are made before the first step. With buoyancy the state
+    after it is the one that the same blocks, given as boxes, start with."""
+    r2 = lambda x, y: (x - 40) ** 2 + (y - 32) ** 2
+    U = 0.05
+
+    def make(boxes, adaptive):
+        s = lf.Solver((96, 64), tau=0.52, refine=boxes, device=device)
+        s.add_scalar(0.01, expansion=0.5, reference=1.0, scheme=scheme)
+        s.gravity = (0.0, -1e-4)
+        if adaptive:
+            s.set_adaptive_refinement(vorticity=0.05, velocity=U, max_level=2, every=16)
+        s.set_fields(lambda x, y: 1.0 + 0 * x, lambda x, y: (-U * (y - 32) / 6 * np.exp(-r2(x, y) / 72),
+                                                             U * (x - 40) / 6 * np.exp(-r2(x, y) / 72)))
+        s.set_scalar(lambda x, y: 1.0 + 0.2 * np.exp(-r2(x, y) / 50.0))
+        s.build()
+        return s
+
+    a = make([], True)
+    assert max(lv for lv, _, _ in a.blocks) == 2
+    b = make([(lo, tuple(x + size for x in lo), lv) for lv, lo, size in a.blocks if lv > 0], False)
+    assert sorted(a.blocks) == sorted(b.blocks)
+    worst = []
+    for _ in range(2):
+        pairs = [(a.populations(), b.populations()), (a.scalar(0, 2), b.scalar(0, 2)), (a.velocity(2), b.velocity(2))]
+        assert all(np.isfinite(x).all() for x, _ in pairs)
+        worst.append(max(np.abs(x - y).max() for x, y in pairs))
+        a.run(8), b.run(8)
+    print(f"largest difference from the same blocks given as boxes: at the start {worst[0]:.1e}, after 8 steps {worst[1]:.1e}")
+    assert worst[0] == 0.0

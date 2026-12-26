@@ -210,6 +210,41 @@ def test_what_was_set_after_the_last_step():
         assert all(np.isfinite(a).all() for a in state(s))
 
 
+def test_new_inputs_before_a_run_with_a_moving_body():
+    """With an immersed body whose motion was changed, run() looks at the blocks before its first step. A
+    uniform force and a gravity that change before each run go with it; a rotation or a force per cell with
+    immersed bodies gets the message that says so, not the one of rebuild()."""
+    def start():
+        s = lf.Solver((96, 64), tau=0.52, refine=[])
+        s.add_scalar(0.01, expansion=0.5, reference=1.0)
+        s.gravity = (0.0, -1e-5)
+        s.set_adaptive_refinement(vorticity=1.0, velocity=0.05, max_level=2, every=128)
+        body = s.add_geometry(lf.circle((20, 32), 3), method="ibm", velocity=(0.0, 0.0))
+        s.set_scalar(lambda x, y: 1.0 + 0.01 * y / 64)
+        s.run(1)
+        return s, body
+
+    s, body = start()
+    for k in range(60):  # 12.8 cells from one look to the next were not foreseen: looks before a run
+        s.set_body_motion(body, velocity=(0.1, 0.01 * np.sin(0.3 * k)))
+        s.body_force = (1e-6 * np.cos(0.2 * k), 0.0)
+        s.gravity = (0.0, -1e-5 * (1 + 0.5 * np.sin(0.1 * k)))
+        s.run(2)
+    report = s._c.adaptive_report()
+    print(f"looks {report['checks']}, changes {report['changes']}; largest velocity {np.abs(s.velocity()).max():.3f}")
+    assert report["checks"] > 2 and report["changes"] > 1
+    assert np.isfinite(s.velocity()).all() and np.isfinite(s.scalar()).all()
+
+    for give_ in (lambda s: s.set_rotation(1e-4), lambda s: s.set_body_force_field(lambda x, y: (1e-6 + 0 * x, 0 * x))):
+        s, body = start()
+        s.set_body_motion(body, velocity=(0.1, 0.0))
+        s.run(100)
+        s.set_body_motion(body, velocity=(0.0, 0.1))
+        give_(s)
+        with pytest.raises(RuntimeError, match="immersed"):
+            s.run(100)
+
+
 def channel(dim, device, ny, tau, force, plug, mode, max_level, top=0.05):
     """A fluid at rest between two walls, y = 1 and y = ny - 1, pushed along x by a force per cell
     that is larger in the middle; ``plug``: a Brinkman field across the channel. ``mode``: "fine",

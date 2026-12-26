@@ -60,10 +60,11 @@
 // and bounds that the scheme keeps are kept. Where the coarse cell has no neighbour on one side (a
 // wall), a scheme that keeps bounds (limited face values, or set_bounds()) takes the values that
 // are there; the others take the value that continues the line from the other side, so that a
-// linear profile stays linear up to the wall (layers at rest stay at rest). The tables of the finite volumes are built anew and the values of the step before
-// are gone, as after set_scalar(): the first step after new blocks takes the fine cells beside a
-// coarser level at the old time. Their buoyancy is a force per cell (Level::force): the blocks that
-// stay keep the one of their last step, new blocks get b (C - C_ref) of their new values.
+// linear profile stays linear up to the wall (layers at rest stay at rest). The tables of the
+// finite volumes are built anew and the values of the step before are gone, as after
+// set_scalar(): the first step after new blocks takes the fine cells beside a coarser level at
+// the old time. Their buoyancy is a force per cell (Level::force): the blocks that stay keep the
+// one of their last step, new blocks get b (C - C_ref) of their new values.
 //
 // What the user gave per cell (the force of set_body_force_field(), the rate and the targets of a
 // sponge layer, a Brinkman field, the source of a scalar) is no part of the state: the blocks that
@@ -1008,7 +1009,10 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
 
     // A force per cell or a sponge layer that was set after the last step: the populations still
     // hold the ones before, and only one set of them moves with the blocks. Inside run() this
-    // does not occur (its start takes the new ones over).
+    // does not occur: its start takes the new ones over, and the look at the blocks that comes
+    // before the first step of a run (advance_following()) is made for immersed bodies only,
+    // which cannot be combined with these inputs yet. Who allows that combination must move
+    // the blocks with the inputs of the last step there and put the new ones on after it.
     bool reset = on_any_level([](const Level& l) {
       bool differ = l.sponge.sig.data() != l.sponge_state.sig.data();
       for (int a = 0; a < 3; ++a)
@@ -1613,7 +1617,21 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
     ibm_.built(coords, nb_);
     out_.clear();  // the buffers of device_density() etc.
     set_at_ = time_step_;
-    for (int s = 0; s < nsc && unused; ++s)  // until they are set: as after add_scalar()
+    // Until they are set: as after add_scalar(). With buoyancy the velocity of a cell is read with
+    // the scalar and the populations of the scalar are made with the velocity, and what was moved
+    // is not a state: the scalars are made zero first, then the fluid is put at rest.
+    bool lattice = false;
+    for (int s = 0; s < nsc && unused && !two_.on; ++s) {
+      if (scalars_[s].fv) continue;
+      lattice = true;
+      for (Level& l : levels_) {
+        Kokkos::deep_copy(Exec(), l.sc[s].h, Real(0));
+        Kokkos::deep_copy(Exec(), l.sc[s].h_old, Real(0));
+        Kokkos::deep_copy(Exec(), l.sc[s].c, Real(0));
+      }
+    }
+    if (lattice) fill_flow({}, 1.0, 0.0, 0.0, 0.0);
+    for (int s = 0; s < nsc && unused; ++s)
       if (!scalars_[s].fv) set_scalar_uniform(0.0, s);
     rep.arrays += lap();
   }
