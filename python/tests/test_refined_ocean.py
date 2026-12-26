@@ -18,10 +18,11 @@ pytestmark = pytest.mark.filterwarnings("ignore:lattice velocity")
 
 DEVICES = ["cpu"] + (["gpu"] if lf.gpu_available() else [])
 NU_L = 0.1      # lattice viscosity of level 0, the same on every grid of a test
-# (device, dim, boxes) of the runs to a steady state: in 3D on a CPU only the smallest
-EDGES = [(device, 2, kind) for device in DEVICES for kind in ("top", "side", "corner")]
-EDGES += [("cpu", 3, "side")] + [("gpu", 3, kind) for kind in ("top", "side", "corner")
-                                 if lf.gpu_available()]
+# (device, dim, boxes) of the runs to a steady state: in 3D on a CPU only the smallest; what runs
+# there is compared with the CPU after a short run on a GPU (SHORT)
+EDGES = [("cpu", 2, kind) for kind in ("top", "side", "corner")] + [("cpu", 3, "side")]
+EDGES += [("gpu", 3, kind) for kind in ("top", "corner") if lf.gpu_available()]
+SHORT = [(dim, kind) for device, dim, kind in EDGES if device == "cpu"]
 
 
 def boxes(dim, kind):
@@ -115,11 +116,21 @@ def test_wind_stress_alone_across_a_level_edge(device, dim, kind):
     bound = {"top": 3e-11, "side": 3e-4, "corner": 5e-5}[kind]
     sim, exact = wind(dim, kind, device, n=14 if kind == "side" else 30, wide=(32, 16))
     assert sim.levels == 2
+    # (the error of an edge that crosses the face grows slowly: after 4 H^2 / nu it is half of this)
     sim.run(time=12 * 2.0**2 / 0.02)
     errors = profile_errors(sim, exact)
     assert max(errors) / 0.05 < bound
     if dim == 3:
         assert max(profile_errors(sim, lambda z: -0.3 * exact(z), 1)) / 0.05 < bound
+
+
+@pytest.mark.skipif(not lf.gpu_available(), reason="needs a GPU")
+@pytest.mark.parametrize("dim, kind", SHORT)
+def test_wind_stress_across_a_level_edge_on_a_gpu_is_that_on_the_cpu(dim, kind):
+    u = [wind(dim, kind, device, n=14 if kind == "side" else 30, wide=(32, 16))[0].run(steps=500)
+         .velocity() for device in DEVICES]
+    assert np.abs(u[0]).max() > 0.01
+    assert np.abs(u[1] - u[0]).max() < 1e-13
 
 
 def layer(refine, device="cpu", shape=(32, 32), stress=(2e-5, 0.0), tau=0.8, **options):
@@ -132,6 +143,15 @@ def layer(refine, device="cpu", shape=(32, 32), stress=(2e-5, 0.0), tau=0.8, **o
     ids[..., 0], ids[..., -1] = wall, top
     s.geometry = ids
     return s, wall, top
+
+
+def start_steady(s, stress):
+    """The steady shear flow of layer() without boxes: u = stress z / nu."""
+    z = np.arange(s.shape[-1]) - 0.5
+    u = np.zeros((s.dim,) + tuple(s.shape))
+    for a in range(s.dim - 1):
+        u[a] = stress[a] / 0.1 * np.clip(z, 0, s.shape[-1] - 2)
+    s.set_fields(1.0, u)
 
 
 def momentum(s):
@@ -163,12 +183,12 @@ def test_wind_stress_gives_its_momentum_on_every_level(device, shape):
 @pytest.mark.parametrize("device, dim", [(d, 2) for d in DEVICES] + [(d, 3) for d in DEVICES[1:]])
 def test_wind_stress_reaches_the_wall_across_a_level_edge(device, dim):
     # steady, the level edge crosses the face and the wall: the wall takes stress x area
-    # (measured after 12 H^2 / nu: the part across the edge within 1e-9, the part along it,
-    # in 3D, within 1.6e-8)
+    # (measured 6 H^2 / nu after the start at the steady flow without the edge, 2D: within 1e-9)
     shape = (32, 16) if dim == 2 else (32, 16, 16)                   # 14 cells between the faces
     stress = (2e-5, 0.0) if dim == 2 else (2e-5, -1e-5, 0.0)
     s, wall, _ = layer([((0,) * dim, (15,) + shape[1:], 1)], device, shape, stress)
-    s.run(12 * 14**2 * 10)                                           # 12 H^2 / nu
+    start_steady(s, stress)
+    s.run(6 * 14**2 * 10)                                            # 6 H^2 / nu
     assert s.num_levels == 2
     np.testing.assert_allclose(s.boundary_force(wall)[0][:dim - 1],
                                np.multiply(stress[:dim - 1], np.prod(shape[:-1])), rtol=1e-7)
@@ -406,7 +426,7 @@ def test_rotation_per_plane_errors_are_those_of_the_uniform_grid():
 RATE, F_Z = 0.05, 0.08   # sponge rate and Coriolis parameter per level-0 time step
 
 
-def sponge_rotation(refine, device="cpu", planes=False, sponge_first=True, steps=(1, 40, 4000)):
+def sponge_rotation(refine, device="cpu", planes=False, sponge_first=True, steps=(1, 40, 800)):
     """Uniform flow in a periodic box with a uniform sponge and a rotation about z, as in
     test_stokes_drift.py: W = u + i v follows dW/dt = -(rate + i f) W + rate W_t. Returns the
     largest error against the Crank-Nicolson factor of a level-0 step (relative to the start;
@@ -480,15 +500,20 @@ def eulerian_mean_error(sim, U=0.1):
                       ).max() for level in range(sim.levels)) / U
 
 
-def ekman_layer(n, refine, device="cpu", times=5.0, steps=None, nu_l=0.2, wide=(16, 16)):
-    """The Stokes-Ekman layer of test_stokes_drift.py (wind stress, rotation, drift). Returns
-    the simulation after the run."""
+def ekman_layer(n, refine, device="cpu", times=5.0, steps=None, nu_l=0.2, wide=(16, 16), exact=False):
+    """The Stokes-Ekman layer of test_stokes_drift.py (wind stress, rotation, drift), from the
+    drift or from the ``exact`` steady layer. Returns the simulation after the run."""
     H, nu, U, f, tau_rho, k = 1.0, 0.025, 0.1, 0.45, 0.1 * np.sqrt(0.025 * 0.45), 2.0
     sim = box(n, H, U, nu, 1.2, device=device, nu_l=nu_l, refine=refine, wide=wide)
     sim.set_boundary("z+", "free_slip", stress=(1.2 * tau_rho, 0.0))
     sim.set_rotation((0.0, 0.0, f))
     sim.set_stokes_drift(lambda z: (U * np.exp(2 * k * (z - H)), 0.0))
-    sim.set_velocity(lambda x, y, z: (U * np.exp(2 * k * (z - H)), 0 * z, 0 * z))
+    def start(x, y, z):
+        from test_stokes_drift import ekman_exact
+        W = ekman_exact(z, H, nu, f, tau_rho, U, k)[0] if exact else 0 * z
+        return U * np.exp(2 * k * (z - H)) + np.real(W), np.imag(W), 0 * z
+
+    sim.set_velocity(start)
     return sim.run(steps=steps) if steps else sim.run(time=times * H**2 / nu)
 
 
@@ -531,7 +556,8 @@ def test_stokes_drift_on_level_1_is_the_uniform_grid_of_its_cells(run):
     # the whole box on level 1 (its one block) against the uniform grid with the cells and the
     # relaxation time of that level: every level factor of the drift, the stress and the
     # rotation per plane (measured 1.4e-15 and 2.2e-15)
-    fine, whole = run(28, None, nu_l=0.4), run(14, "top")
+    fine, whole = run(28, None, nu_l=0.4, times=1), run(14, "top", times=1)
+    assert np.abs(fine.velocity()).max() > 0.05
     assert whole.levels == 2 and np.asarray(whole.level_map()).min() == 1
     assert np.abs(whole.velocity().mean((1, 2)) - fine.velocity().mean((1, 2))).max() < 1e-13
 
@@ -556,8 +582,9 @@ def test_stokes_drift_checkpoint(tmp_path):
     ("top", (16, 16), 1.598e-3, 3.736e-3), ("side", (32, 16), 1.812e-3, 4.566e-3),
     ("corner", (32, 16), 1.831e-3, 4.546e-3)])
 def test_stokes_drift_across_a_level_edge(kind, wide, rest, ekman):
-    assert eulerian_mean_error(drift_at_rest(30, kind, "gpu", wide=wide)) < 1.05 * rest
-    assert ekman_error(ekman_layer(30, kind, "gpu", wide=wide)) < 1.05 * ekman
+    # both start at the exact steady flow: 2 H^2 / nu later the error is there but for exp(-4.9)
+    assert eulerian_mean_error(drift_at_rest(30, kind, "gpu", times=2, wide=wide)) < 1.05 * rest
+    assert ekman_error(ekman_layer(30, kind, "gpu", times=2, wide=wide, exact=True)) < 1.05 * ekman
 
 
 # ---- 5. the blocks change during the run (rebuild, adaptive refinement) -----------------------
@@ -587,7 +614,8 @@ def steady_stress_through_a_change(device="cpu"):
     and back: largest change of the velocity on level 0 after each change and 2000 steps more,
     relative to the largest velocity."""
     s = layer([], device, (16, 32), (2e-5, 0.0))[0]
-    s.run(12 * 30**2 * 10)                               # 12 H^2 / nu
+    start_steady(s, (2e-5, 0.0))
+    s.run(8 * 30**2 * 10)                                # 8 H^2 / nu
     before, out = s.velocity(0), []
     for boxes in ([((0, 17, 0), (15, 31, 0), 1)], []):
         assert rebuild(s, boxes)["changed"]
@@ -612,7 +640,7 @@ def fixed_point_through_a_change(kind, device="cpu"):
         return np.abs(u[0] + 1j * u[1] - w_inf).max() / abs(w_inf), np.abs(u[2]).max()
 
     before = error()[0]
-    s.run(4000)
+    s.run(800)                                 # exp(-0.05 * 800) = 4e-18
     assert rebuild(s, level_boxes(kind))["changed"] and s.num_levels == 2
     s.run(400)
     return (before,) + error()
