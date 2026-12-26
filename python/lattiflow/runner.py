@@ -718,6 +718,10 @@ class Runner:
         self.stop_reason, self.solver_seconds, self._checked = None, 0.0, -1
         self._saved = self._printed = step           # nothing to write or print at the start
 
+        if self._checkpointer:
+            if hasattr(solver, "_ready"):
+                solver._ready()                      # a refined grid: make the blocks
+            solver._c.check_checkpoint()             # an error now, not when the first one is due
         items = list(self._items)
         if self.check is not None:
             items.append(_Item(lambda run: run._check_finite(), self.check, "check"))

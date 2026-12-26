@@ -729,6 +729,7 @@ NB_MODULE(_core, m) {
            "margin"_a = false)
       .def_prop_ro("_fv_last_parts", [](const PySolver& p) { return p.s().fv_last_parts(); })
       .def("set_tau", [](PySolver& p, double tau) { p.s().set_tau(tau); })
+      .def("check_checkpoint", [](const PySolver& p) { p.s().check_checkpoint(); })
       .def("save_checkpoint", [](const PySolver& p, const std::string& path) { p.s().save_checkpoint(path); })
       .def("load_checkpoint", [](PySolver& p, const std::string& path) { p.s().load_checkpoint(path); })
       .def("set_scalar_diffusivity",
@@ -1076,6 +1077,7 @@ NB_MODULE(_core, m) {
       .def_prop_ro("num_fluid_cells", [](const PyRefined& p) { return p.s().num_fluid_cells(); })
       .def_prop_ro("memory_bytes", [](const PyRefined& p) { return p.s().memory_bytes(); })
       .def_prop_ro("time_step", [](const PyRefined& p) { return p.s().time_step(); })
+      .def("check_checkpoint", [](const PyRefined& p) { p.s().check_checkpoint(); })
       .def("save_checkpoint", [](const PyRefined& p, const std::string& path) { p.s().save_checkpoint(path); })
       .def("load_checkpoint", [](PyRefined& p, const std::string& path) { p.s().load_checkpoint(path); })
       .def_prop_ro("last_mlups", [](const PyRefined& p) { return p.s().last_mlups(); })

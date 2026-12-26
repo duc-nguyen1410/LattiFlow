@@ -10,7 +10,7 @@ import numpy as _np
 from . import _core
 from .schemes import scalar_bounds, scheme_name
 from .solver import (Mesh, Solver, _VTK_DEFAULT, _check_porous_shape, _damping_parts,
-                     _drag_rates, _experimental, _inside_mesh, _level0_cell, _load_checkpoint,
+                     _drag_rates, _experimental, _forchheimer, _inside_mesh, _level0_cell, _load_checkpoint,
                      _mesh_volume, _polygon_area, _porous_coverage, _prandtl, _profile_values, _rotation_vector,
                      _run_steps, _set_boundary, _spring_args, _vec3, _vtk_args, _warn_fast,
                      initialize, load_stl)
@@ -375,20 +375,19 @@ class RefinedSolver:
         as eps * G there.
         """
         return self._c.add_porous(float(porosity), float(permeability),
-                                  -1.0 if forchheimer is None else float(forchheimer))
+                                  _forchheimer(forchheimer))
 
     @_setup()
     def update_porous(self, id: int, porosity: float, permeability: float,
                       forchheimer: float | None = None) -> None:
         """Change a porous zone's properties between runs."""
         self._c.update_porous(int(id), float(porosity), float(permeability),
-                              -1.0 if forchheimer is None else float(forchheimer))
+                              _forchheimer(forchheimer))
 
     def add_geometry(self, shape, scale: float = 1.0, offset=0.0, method: str = "auto",
-                     velocity=None, angular_velocity=None,
+                     velocity=None, angular_velocity=None, spring=None,
                      porosity: float | None = None, permeability: float | None = None,
-                     forchheimer: float | None = None, spring=None,
-                     max_level: int | None = None) -> int:
+                     forchheimer: float | None = None, max_level: int | None = None) -> int:
         """Add a solid body and return its id; with ``porosity``, fill the
         shape with a porous zone instead and return the zone id.
 
@@ -464,8 +463,11 @@ class RefinedSolver:
                                  f"an integer from 0 to 7, got {max_level!r}")
             if self._refine is None:
                 raise ValueError(_NEEDS_ADAPTIVE)
-        if kind == "staircase" or (self._refine is not None
-                                   and (kind == "interpolated" or porosity is not None)):
+        # a porous shape that moves marks no cells: it can be added during the run
+        marks = porosity is not None and not (
+            (self._started or self._c.time_step > 0)
+            and any(a is not None for a in (velocity, angular_velocity, spring)))
+        if kind == "staircase" or (self._refine is not None and (kind == "interpolated" or marks)):
             self._regrid("add_geometry with a shape marked on the cells")
         elif self._follow:  # the blocks around the body are made at the start
             self._regrid("add_geometry with adaptive refinement")
@@ -540,7 +542,7 @@ class RefinedSolver:
                 self._inside(shape, scale, off)  # the check that it lies in the domain
                 level = max_level if max_level is not None else max(self._c.num_levels - 1, 0)
                 *cover, volume = _porous_coverage(self.dim, shape, scale, off, cells=2**int(level))
-                sp, dof = _spring_args(spring, volume)
+                sp, dof = _spring_args(spring, volume, self.dim)
                 zone = self.add_porous(porosity, permeability, forchheimer)
                 self._c.move_porous(zone, *cover, *Solver._motion(self, velocity, angular_velocity),
                                     sp, dof)
@@ -598,7 +600,7 @@ class RefinedSolver:
             shape = Mesh(*shape)
         if isinstance(shape, Mesh):
             sp, dof = _spring_args(
-                spring, _mesh_volume(shape) * scale**3 if spring is not None else 0.0)
+                spring, _mesh_volume(shape) * scale**3 if spring is not None else 0.0, 3)
             id = self._c.add_geometry_mesh(_np.ascontiguousarray(shape.vertices).ravel(),
                                            _np.ascontiguousarray(shape.triangles).ravel(),
                                            float(scale), off, method, v, w, sp, dof)
@@ -610,7 +612,7 @@ class RefinedSolver:
         pts = _np.asarray(shape, dtype=_np.float64)
         if pts.ndim != 2 or pts.shape[1] != 2:
             raise ValueError("2D shapes are polygons: an array of shape (n, 2)")
-        sp, dof = _spring_args(spring, _polygon_area(pts) * scale**2)
+        sp, dof = _spring_args(spring, _polygon_area(pts) * scale**2, 2)
         return self._c.add_geometry_polygon(_np.ascontiguousarray(pts).ravel(), float(scale),
                                             off, method, v, w, sp, dof)
 
@@ -990,7 +992,6 @@ class RefinedSolver:
         _, shape = self._grid(self._c.num_levels - 1)
         return self._c.populations(int(field)).reshape(*shape, -1)
 
-    @_setup(state=True)
     def set_populations(self, values, field: int = -1) -> None:
         """Set the populations from an array as :meth:`populations` returns
         it (``field``: -1 for the flow, i for scalar i); a coarser cell takes the
@@ -1000,7 +1001,16 @@ class RefinedSolver:
         the values that the levels exchange between steps are derived again
         from the array: the run goes on close to the first one, not bit for
         bit. Use :meth:`save_checkpoint` for an exact restart, or set the
-        :meth:`interface_records` too."""
+        :meth:`interface_records` too. With adaptive refinement only after
+        the first step: the blocks of the start are made from the initial
+        flow, so give it with :meth:`set_fields`."""
+        if self._follow and not self._started and self._c.time_step == 0:
+            raise RuntimeError("set_populations: with adaptive refinement the blocks of the start are "
+                               "made from the initial flow, and populations belong to given blocks: use "
+                               "set_fields() for the start, or load_checkpoint() to continue a run")
+        self._call(RefinedSolver._set_populations, (values, field), {}, state=True)
+
+    def _set_populations(self, values, field):
         v = _np.ascontiguousarray(values, dtype=_np.float64)
         self._ready()
         shape = self._grid(self._c.num_levels - 1)[1]
@@ -1130,6 +1140,9 @@ class RefinedSolver:
         from zero."""
         self._ready()
         _load_checkpoint(self, path)
+        if self._refine is not None:  # the state is that of the file, also at step 0: the blocks stay
+            self._started = True
+            self._log.clear()
 
     def _grid(self, level):
         self._ready()

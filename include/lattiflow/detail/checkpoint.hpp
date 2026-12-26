@@ -168,6 +168,14 @@ inline std::string lattice_name(int dim, int q) {
 }
 inline std::string precision_name(std::size_t bytes) { return bytes == 4 ? "single" : "double"; }
 
+// The last entry of a file, before the end mark: the viscosity (lattice units, level 0).
+// load_checkpoint() does not read it; lattiflow/solver.py (_checkpoint_viscosity) does, to warn
+// when it is not that of the solver. Files of versions before 0.4.0 end without it.
+inline void checkpoint_viscosity(CheckpointWriter& w, double nu) {
+  w.text("viscosity");
+  w.value(nu);
+}
+
 // The header entries every solver's file starts with, and their check.
 inline void checkpoint_header(CheckpointWriter& w, const std::string& solver,
                               const std::string& lattice, int nx, int ny, int nz,

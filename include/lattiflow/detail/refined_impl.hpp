@@ -1258,13 +1258,17 @@ class RefinedKokkosSolver final : public RefinedSolver {
 
   // ---- checkpoint and restart (checkpoint.hpp, docs/algorithms/checkpoint.md) --
   // Arrays in the order of the views (the same on every device).
-  void save_checkpoint(const std::string& path) const override {
+  void check_checkpoint() const override {
     require_built("save_checkpoint");
     no_two_fluids("save_checkpoint");
     if (ibm_.any_porous())
       throw std::logic_error("lattiflow::RefinedSolver::save_checkpoint: a porous shape that moves "
                              "is not written to a checkpoint yet; run without a break, or keep the "
                              "shape at rest (no velocity, angular_velocity or spring)");
+  }
+
+  void save_checkpoint(const std::string& path) const override {
+    check_checkpoint();
     Kokkos::fence();
     CheckpointWriter w(path);
     checkpoint_header(w, "refined", lattice_name(D, S::Q), cfg_.nx, cfg_.ny, cfg_.nz,
@@ -1311,6 +1315,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
         for (int a = 0; a < D && fv_force_b_.any; ++a) write_view(w, l.force.f[a], false);
     }
     ibm_.save(w);
+    checkpoint_viscosity(w, (tau(0) - 0.5) / 3.0);
     w.close();
   }
 

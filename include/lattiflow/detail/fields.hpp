@@ -282,16 +282,18 @@ void probe_cells(const FView& f, const Kokkos::Array<FView, kMaxScalars>& h, int
 // (cell_moments: the velocity the outputs give), for C given per cell (C order
 // view) or uniformly (pass an empty view and `uniform`). Also fills the per-cell
 // value c_out used by the buoyancy force. With a source term (src.on[s]) the
-// populations get C + Q/2, as after a collision whose value was C.
+// populations get C + Q/2, as after a collision whose value was C. alpha: the Brinkman
+// field of the stored flow, or an empty view; its velocity is that of cell_moments
+// divided by 1 - alpha/2 (adjoint_solver.hpp fix_velocity).
 template <class S, class SS, class Exec, class FView, class COut, class CView, class FlagView,
-          class TableView, class ForcingT, class Src>
+          class TableView, class ForcingT, class Src, class AView>
 void fill_scalar(const FView& h, const FView& h2, const COut& c_out, const FView& f,
                  const FlagView& flags, const TableView& table, const ForcingT& forcing, double nu,
-                 const CView& cvals, double uniform, const Src& src, int s) {
+                 const CView& cvals, double uniform, const Src& src, int s, const AView& alpha) {
   using Layout = typename FView::array_layout;
   using Real = typename FView::non_const_value_type;
   const int nx = f.extent(0), ny = f.extent(1), nz = f.extent(2);
-  const bool per_cell = cvals.data() != nullptr;
+  const bool per_cell = cvals.data() != nullptr, brinkman = alpha.data() != nullptr;
   Kokkos::parallel_for(
       "lattiflow::fill_scalar", Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>>(0, nx * ny * nz),
       KOKKOS_LAMBDA(const index_t idx) {
@@ -299,6 +301,7 @@ void fill_scalar(const FView& h, const FView& h2, const COut& c_out, const FView
         cell_coords<Layout>(idx, nx, ny, nz, x, y, z);
         double r, vx, vy, vz;  // read before c_out is written: it is part of a buoyancy force
         cell_moments<S>(f, flags, table, forcing, nu, x, y, z, r, vx, vy, vz);
+        if (brinkman && !is_boundary(flags(x, y, z))) r /= 1.0 - 0.5 * double(alpha(x, y, z));
         const double jx = r * vx, jy = r * vy, jz = r * vz;
         double c = per_cell ? cvals(x, y, z) : uniform;
         c_out(x, y, z) = Real(c);

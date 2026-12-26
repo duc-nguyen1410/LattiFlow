@@ -847,6 +847,9 @@ class Solver {
   // The file holds raw numbers in the solver's precision: read it with a
   // build of the same precision (CPU or GPU). With MPI every rank also
   // writes path + ".rank<r>", and the restart needs the same number of ranks.
+  // check_checkpoint(): the error of save_checkpoint() for a setup whose state a
+  // file cannot hold (a moving porous shape, ...), without writing one.
+  virtual void check_checkpoint() const {}
   virtual void save_checkpoint(const std::string& path) const = 0;
   virtual void load_checkpoint(const std::string& path) = 0;
 

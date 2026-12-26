@@ -618,7 +618,8 @@ class KokkosSolver final : public Solver {
     }
     with_output_forcing([&](const auto& F) {
       fill_scalar<S, SS, Exec>(sc.h, sc.h_next, sc.c, f_, flags_, table_, F,
-                               state_viscosity_, ScalarView(), value, sources(), s);
+                               state_viscosity_, ScalarView(), value, sources(), s,
+                               adj_.state_alpha());
     });
     Kokkos::fence();
   }
@@ -640,7 +641,7 @@ class KokkosSolver final : public Solver {
     }
     with_output_forcing([&](const auto& F) {
       fill_scalar<S, SS, Exec>(sc.h, sc.h_next, sc.c, f_, flags_, table_, F,
-                               state_viscosity_, dv, 0.0, sources(), s);
+                               state_viscosity_, dv, 0.0, sources(), s, adj_.state_alpha());
     });
     Kokkos::fence();
   }
@@ -991,11 +992,15 @@ class KokkosSolver final : public Solver {
   // ---- checkpoint and restart (checkpoint.hpp, docs/algorithms/checkpoint.md) --
   // Everything that changes in time; the setup (boundaries, geometry, bodies,
   // forces) is not in the file.
-  void save_checkpoint(const std::string& path) const override {
+  void check_checkpoint() const override {
     no_fv_scalars("save_checkpoint", "checkpoints");
     if (pm_.active())
       throw std::logic_error("lattiflow::save_checkpoint: a checkpoint does not hold the position of "
                              "a moving porous shape yet; save populations() and body_position() instead");
+  }
+
+  void save_checkpoint(const std::string& path) const override {
+    check_checkpoint();
     Kokkos::fence();
     CheckpointWriter w(path);
     const std::vector<index_t> bc = boundary_cells();
@@ -1051,6 +1056,7 @@ class KokkosSolver final : public Solver {
       write_view(w, avg_.sum1);
       write_view(w, avg_.sum2);
     }
+    checkpoint_viscosity(w, viscosity());
     w.close();
   }
 
@@ -2279,7 +2285,7 @@ class KokkosSolver final : public Solver {
       compute_scalar<SS, Exec>(sc.h, flags_, table_, v, s, stored_value(s));
       with_output_forcing([&](const auto& F) {
         fill_scalar<S, SS, Exec>(sc.h, sc.h_next, sc.c, f_, flags_, table_, F,
-                                 state_viscosity_, v, 0.0, sources(), s);
+                                 state_viscosity_, v, 0.0, sources(), s, adj_.state_alpha());
       });
     }
     Kokkos::fence();

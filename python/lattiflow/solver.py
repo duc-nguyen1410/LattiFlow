@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import atexit as _atexit
 import os as _os
+import struct as _struct
 import sys as _sys
 import warnings as _warnings
 
@@ -176,6 +177,8 @@ def _vec3(v, dim: int) -> list[float]:
     v = [float(c) for c in v]
     if len(v) not in (dim, 3):
         raise ValueError(f"expected {dim} components, got {len(v)}")
+    if dim == 2 and len(v) == 3 and v[2] != 0.0:
+        raise ValueError(f"in 2D a vector has the components x and y, got {tuple(v)}")
     return (v + [0.0, 0.0, 0.0])[:3]
 
 
@@ -255,7 +258,17 @@ def _porous_coverage(dim, shape, scale, off, cells=1):
             _np.ascontiguousarray(part.ravel(order="F")), fine.sum() / sub**dim)
 
 
-def _spring_args(spring, volume):
+def _forchheimer(value) -> float:
+    """The coefficient F_eps for _core, where -1 is Ergun's value."""
+    if value is None:
+        return -1.0
+    if not value >= 0:
+        raise ValueError("forchheimer must be >= 0 (0: Darcy and Brinkman terms only), or None for "
+                         f"Ergun's value, got {value!r}")
+    return float(value)
+
+
+def _spring_args(spring, volume, dim):
     """(mass, stiffness, damping, 0) and the free axes from a ``spring`` dict."""
     if spring is None:
         return [0.0] * 4, [False, True, False]
@@ -275,10 +288,16 @@ def _spring_args(spring, volume):
             raise ValueError("spring: 'reduced_velocity' needs the flow speed 'U' and size 'D'")
         fn = float(sp["U"]) / (float(sp["reduced_velocity"]) * float(sp["D"]))
         k = m * (2 * _np.pi * fn) ** 2
+    c = float(sp.get("damping", 0.0))
+    if not 0 < m < _np.inf:
+        raise ValueError(f"spring: the mass must be > 0, got {m:g}")
+    if not (0 <= k < _np.inf and 0 <= c < _np.inf):
+        raise ValueError(f"spring: stiffness and damping must be >= 0, got {k:g} and {c:g}")
     dof = sp.get("dof", "y").lower()
-    if not dof or set(dof) - set("xyz"):
-        raise ValueError("spring: 'dof' is a string of free axes, e.g. 'y' or 'xy'")
-    return [m, k, float(sp.get("damping", 0.0)), 0.0], [a in dof for a in "xyz"]
+    if not dof or set(dof) - set("xyz"[:dim]):
+        raise ValueError(f"spring: 'dof' is a string of free axes ({', '.join('xyz'[:dim])}), "
+                         f"e.g. 'y' or 'xy', got {dof!r}")
+    return [m, k, c, 0.0], [a in dof for a in "xyz"]
 
 
 _VTK_DEFAULT = ("density", "velocity", "cell_id", "scalar")  # scalar only if enabled
@@ -408,6 +427,17 @@ def _reset_timed(sim):
         term[2] = None
 
 
+def _checkpoint_viscosity(path):
+    """The viscosity (lattice units) that a checkpoint ends with, or None: a file of a version
+    before 0.4.0. The last 33 bytes: the text "viscosity", the number, the end mark
+    (detail/checkpoint.hpp)."""
+    tag = _struct.pack("=Q", 9) + b"viscosity"
+    with open(path, "rb") as f:
+        f.seek(-33, 2)
+        end = f.read()
+    return _struct.unpack("=d", end[17:25])[0] if end[:17] == tag else None
+
+
 def _load_checkpoint(sim, path):
     """load_checkpoint(): the state, then the inlet amplitudes of its last step."""
     sim._c.load_checkpoint(str(path))
@@ -419,6 +449,13 @@ def _load_checkpoint(sim, path):
         for id, (fn, args) in sim._amplitudes.items():
             args[6] = float(fn(t))
             sim._c.update_boundary(id, *args)
+    nu = _checkpoint_viscosity(path)
+    if nu is not None and abs(nu - sim.viscosity) > 1e-9 * nu:
+        _warnings.warn(
+            f"load_checkpoint: the run that wrote {path} had the viscosity {nu:.6g} in lattice units, "
+            f"this solver has {sim.viscosity:.6g}. That is right after a change of the viscosity. With "
+            "another time step (lattice_velocity, ref_velocity) it is not: the file holds lattice "
+            "units, so the velocity in m/s and the time would change", stacklevel=3)
 
 
 def _profile_values(fn, dim, x, y, z):
@@ -915,7 +952,7 @@ class Solver:
             shape = Mesh(*shape)
         if isinstance(shape, Mesh):
             sp, dof = _spring_args(
-                spring, _mesh_volume(shape) * scale**3 if spring is not None else 0.0)
+                spring, _mesh_volume(shape) * scale**3 if spring is not None else 0.0, 3)
             id = self._c.add_geometry_mesh(_np.ascontiguousarray(shape.vertices).ravel(),
                                            _np.ascontiguousarray(shape.triangles).ravel(),
                                            float(scale), off, method, v, w, sp, dof)
@@ -925,7 +962,7 @@ class Solver:
         pts = _np.asarray(shape, dtype=_np.float64)
         if pts.ndim != 2 or pts.shape[1] != 2:
             raise ValueError("2D shapes are polygons: an array of shape (n, 2)")
-        sp, dof = _spring_args(spring, _polygon_area(pts) * scale**2)
+        sp, dof = _spring_args(spring, _polygon_area(pts) * scale**2, 2)
         id = self._c.add_geometry_polygon(_np.ascontiguousarray(pts).ravel(), float(scale),
                                           off, method, v, w, sp, dof)
         return id
@@ -938,12 +975,13 @@ class Solver:
             w = [0.0, 0.0, float(angular_velocity)]
         else:
             w = _vec3(angular_velocity, 3)
+        _warn_fast(v, "the velocity of the body", stacklevel=4)
         return v, w
 
     def _move_porous(self, zone, velocity, angular_velocity, spring):
         """The porous shape ``zone`` of :meth:`add_geometry` becomes a body that moves."""
         *cover, volume = _porous_coverage(self.dim, *self._porous_at_rest.pop(zone))
-        sp, dof = _spring_args(spring, volume)
+        sp, dof = _spring_args(spring, volume, self.dim)
         self._c.move_porous(zone, *cover, *self._motion(velocity, angular_velocity), sp, dof)
 
     def set_body_motion(self, id: int, velocity=None, angular_velocity=None) -> None:
@@ -1012,13 +1050,13 @@ class Solver:
         as eps * G there.
         """
         return self._c.add_porous(float(porosity), float(permeability),
-                                  -1.0 if forchheimer is None else float(forchheimer))
+                                  _forchheimer(forchheimer))
 
     def update_porous(self, id: int, porosity: float, permeability: float,
                       forchheimer: float | None = None) -> None:
         """Change a porous zone's properties between runs."""
         self._c.update_porous(int(id), float(porosity), float(permeability),
-                              -1.0 if forchheimer is None else float(forchheimer))
+                              _forchheimer(forchheimer))
 
     # ---- scalars and buoyancy ---------------------------------------------
     def add_scalar(self, diffusivity: float, expansion: float = 0.0,
@@ -1615,7 +1653,9 @@ class Solver:
         what differs if the file does not fit the solver (lattice, grid size,
         precision, ...). The file holds raw numbers in the solver's precision.
         If it holds no running averages, those of this solver keep their
-        settings and start again from zero samples."""
+        settings and start again from zero samples. A warning says when the
+        viscosity in lattice units is not that of the run that wrote the file
+        (another viscosity, or another time step of ``Simulation``)."""
         _load_checkpoint(self, path)
 
     # ---- adjoint and design sensitivities (docs/algorithms/adjoint.md) ------

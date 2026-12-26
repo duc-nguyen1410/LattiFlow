@@ -531,6 +531,7 @@ class Simulation:
         self._stressed = set()  # faces with a wind stress that take the edges from the walls
         self._slips = set()    # free-slip faces without wind stress: they leave edges to open faces
         self._springs = []     # bodies on a spring
+        self._moving = set()   # bodies and porous shapes that can change their place
         self._buoyancy = None      # the first buoyancy= vector of add_scalar
         self._background = {}      # scalar index -> background_gradient of add_scalar
         self._names = []           # the name of each scalar, None without one
@@ -663,6 +664,11 @@ class Simulation:
             _reset_timed(self.solver)
             for id in self._springs:  # the time of body_history() starts again too
                 self.solver.body_history(id, True)
+            for id in self._moving:
+                if self.solver.body_displacement(id).any():
+                    _warnings.warn(f"set_velocity: a new start at time 0, but body {id} has moved and "
+                                   "stays where it is now; for a start from its first position build "
+                                   "the Simulation again", stacklevel=4)
 
     def _finest(self, field, pts):
         """A field of the solver (finest grid) at its level-0 cell coordinates ``pts``."""
@@ -1835,7 +1841,8 @@ class Simulation:
         ``f(x, y[, z])`` of position (m) that returns the ``dim`` components,
         evaluated on every level. ``total=False``: ``velocity`` (a vector, a
         function or, on a uniform grid, an array) comes on top of
-        ``background_velocity``."""
+        ``background_velocity``. After a run the time starts again at 0;
+        bodies that have moved stay where they are, with a warning."""
         if self._fluids is not None:
             raise NotImplementedError("two fluids (add_phase_field) start from rest: an initial "
                                       "velocity is not available yet")
@@ -1861,12 +1868,10 @@ class Simulation:
             self.solver.set_fields(1.0, f)
             return
         v = self.units.to_lattice(velocity, "velocity")
-        if v.ndim == 1:
+        if v.shape == (self.dim,):
             self.solver.set_uniform(1.0, v)
             return
-        full = _np.zeros((self.dim,) + self.solver.shape)
-        full[(slice(None),) + self._inner] = v
-        self.solver.set_fields(1.0, full)
+        self.solver.set_fields(1.0, self._pad(v, "velocity", lead=(self.dim,)))
 
     def add_geometry(self, shape, scale: float = 1.0, offset=0.0, method: str = "auto",
                      velocity=None, angular_velocity=None, spring=None,
@@ -2009,6 +2014,8 @@ class Simulation:
                 shape, **place, **motion, porosity=porosity, forchheimer=forchheimer,
                 permeability=None if permeability is None else permeability / dx**2)
             self._zones = True
+            if motion:
+                self._moving.add(id)
             self._shape_levels(max_level)
             if spring is not None:
                 self._springs.append(id)
@@ -2024,8 +2031,10 @@ class Simulation:
                 place["method"] = "ibm"
         if spring is not None:
             motion["spring"] = self._spring(spring)
-        self._bodies = True
         id = self.solver.add_geometry(shape, **place, **motion)
+        self._bodies = True
+        if place["method"].lower() == "ibm" or spring is not None:
+            self._moving.add(id)
         self._shape_levels(max_level)
         if spring is not None:
             self._springs.append(id)
@@ -2079,6 +2088,7 @@ class Simulation:
         else:
             self._steady(("body", id), None)
         self.solver.set_body_motion(id, **self._motion(velocity, angular_velocity))
+        self._moving.add(id)
 
     def body_position(self, id: int) -> _np.ndarray:
         """Centre (m) of the body ``id`` (from :meth:`add_geometry`; method "ibm",

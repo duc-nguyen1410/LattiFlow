@@ -267,6 +267,8 @@ All notable changes to LattiFlow are listed here. The format follows
 
 ### Changed
 
+- `RefinedSolver.add_geometry` takes `spring` before `porosity`, the order of `Solver` and `Simulation`; this matters
+  only for a script that gives them without names.
 - `ecs.newton`, `ecs.stability` and `ecs.jacobian_vector`: the finite-difference perturbation `eps`
   defaults to `1e-7 max(|x|, 1)` instead of the fixed `1e-7`, as in DECS; a number given for `eps`
   is used as before.
@@ -375,6 +377,21 @@ All notable changes to LattiFlow are listed here. The format follows
 
 ### Fixed
 
+- Inputs that were dropped or misread without a message now give an error: a spring with a mass of 0 or less (the
+  body stood still), a stiffness or damping that is negative or not a number, `dof="z"` in 2D; a third component
+  of a force, gravity or velocity in 2D; a number or an array without components in `Simulation.set_velocity` (it
+  went to all components); a negative `forchheimer` (it meant Ergun's value).
+- Regular grid: a scalar set after `set_brinkman` and the initial flow started with a mass flux without the Brinkman
+  term; its first steps were off by about 1e-4 of the scalar for alpha up to 0.05. The refined solver was right.
+- `load_checkpoint` warns when the viscosity in lattice units is not that of the run that wrote the file, as with
+  another time step of `Simulation`, where velocities in m/s changed silently. Files of earlier versions load as
+  before, without this check.
+- Adaptive refinement: a checkpoint of step 0 was lost when an input was set after `load_checkpoint`;
+  `set_populations` before the first step is refused at the call (the run failed later); a porous shape that moves
+  can be added during a run, as on a regular grid.
+- `Runner` says at the start of a run, not when the first one is due, that a setup cannot write checkpoints.
+- Warnings for a body faster than 0.3 cells per step, and for `Simulation.set_velocity` after a run in which a body
+  has moved (it stays where it is). A shape that `add_geometry` refuses no longer blocks `set_boundary`.
 - Two fluids: an interface passed too little pressure and momentum from one fluid to the other. With an interface
   4 cells wide the heavy fluid kept 92 % of a uniform pressure at a density ratio of 10, 60 % at 100 and 30 % at 1000,
   and layers that a force drives across their interfaces were accelerated 3, 18 and 32 % too slowly. Every

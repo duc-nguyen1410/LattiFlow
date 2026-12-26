@@ -233,6 +233,9 @@ class RefinedSolver {
   // place of the initial condition. The file must fit the solver (lattice,
   // grid size, precision, block size, levels, blocks), or load_checkpoint()
   // throws std::runtime_error that names what differs.
+  // check_checkpoint(): the error of save_checkpoint() for a setup whose state a
+  // file cannot hold (a moving porous shape, ...), without writing one.
+  virtual void check_checkpoint() const {}
   virtual void save_checkpoint(const std::string& path) const = 0;
   virtual void load_checkpoint(const std::string& path) = 0;
 
