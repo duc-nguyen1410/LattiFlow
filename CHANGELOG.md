@@ -78,9 +78,23 @@ All notable changes to LattiFlow are listed here. The format follows
   In the wake of a cylinder at Re = 100, drag, lift and Strouhal number are those of a grid with the finest level
   everywhere to 0.2 %, with 13 % of the cell updates.
   It works for velocity and pressure, with walls, inlets, outlets, bodies at rest, every collision model and LES; a
-  run with anything else (scalars, forces, moving bodies) stops at its start with an error. Example:
+  run with anything else (scalars, forces) stops at its start with an error. Example:
   `examples/cylinder_refined.py --adaptive`; guide:
   [adaptive refinement](docs/user-guide/grid-refinement.md#adaptive-refinement).
+- Adaptive refinement with moving bodies, in 2D and 3D: an immersed body (`method="ibm"`: a velocity, a function of
+  time, or on springs) needs no refined box over its path any more. The blocks of its level are made around it at
+  the start, go with it, and become coarse again behind it. If a body became faster than it was at the last look at
+  the flow, the next look comes earlier, before the body leaves its blocks. New blocks change neither the mass nor
+  the force of the step in which they come; a run in pieces and a restart from a checkpoint give the same run.
+- `add_geometry(shape, ..., max_level=None)` on `Simulation` and on the refined solver: the level of the blocks
+  around this shape with adaptive refinement, for every kind of shape (a body at rest or moving, a porous zone), for
+  example `sim.add_geometry(shape, max_level=3)`. The blocks around the shape are on exactly this level from the
+  first step on, with no `refine` box and no `refine_near`, and the rule of `set_adaptive_refinement` makes no finer
+  ones there. Default: the `max_level` of `set_adaptive_refinement`, or the level of a finer `refine` box that the
+  shape lies in. A box that is coarser is refined around the shape; a box that is finer than a `max_level` given is
+  an error that names both, and so is `max_level` without adaptive refinement.
+- `refine_near` of `RefinedSolver.build()` (C++ `Refinement::near`) takes the id of a porous zone (`add_porous`,
+  `add_geometry(..., porosity=)`): the blocks around the zone are refined like those around a body.
 - Two fluids on a refined grid in 2D, with the small cells around the interface: `add_phase_field` and `set_phase` work
   with `refine=` (C++ `RefinedSolver::add_phase_field`, `set_phase`, `phase`), and after
   `sim.set_adaptive_refinement(max_level=3)` the finest level moves with the interface. Every block of a coarser level holds one fluid. The default
