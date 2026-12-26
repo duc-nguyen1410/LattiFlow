@@ -8,6 +8,13 @@ All notable changes to LattiFlow are listed here. The format follows
 
 ### Added
 
+- Porous shapes as bodies, first parts. `boundary_force(id)` on `Solver` and `RefinedSolver` and
+  `Simulation.force(id)` take the id of a porous shape or zone (`add_geometry(shape, porosity=...)`,
+  `add_porous`) and return the force and the torque of the fluid on its medium: the sum over its cells of
+  `rho eps (nu / K + F_eps |u| / sqrt(K)) u`, the drag that the collision took from the fluid in the last
+  step; on a refined grid the cells of every level with their volume. Porous shapes and bodies with an
+  interpolated wall or IBM bodies can be added in any order on `Solver` (C++ `Solver::mark_porous`); the
+  order was an error before.
 - `add_scalar(D, scheme="fv")` on `Solver`, `RefinedSolver` and `Simulation` (C++ `ScalarScheme::Muscl`): a
   finite-volume scalar that keeps its bounds. One that starts in [0, 1] stays there to round-off, also with
   diffusion and at walls and inlets; its total is kept and a constant stays constant, as with `"weno5"`. MUSCL

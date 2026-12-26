@@ -1,0 +1,202 @@
+"""Porous shapes that move: ``add_geometry(shape, porosity=..., velocity=... / spring=...)``."""
+import numpy as np
+import pytest
+
+import lattiflow
+from lattiflow.shape import D2Q9_C
+
+DISC = lattiflow.circle((0.0, 0.0), 8.0)
+
+
+def box(shape=(96, 64), u=(0.0, 0.0), **options):
+    s = lattiflow.Solver(shape, tau=0.8, device="cpu", **options)
+    s.set_uniform(1.0, u)
+    return s
+
+
+def momentum(s):
+    return s.populations().sum(axis=(0, 1)) @ D2Q9_C
+
+
+def test_calls_of_a_body():
+    s = box()
+    z = s.add_geometry(DISC, offset=(30.3, 32.4), porosity=1.0, permeability=4.0, forchheimer=0,
+                       velocity=(0.02, 0.01))
+    assert 128 <= z <= 255
+    assert not s.geometry.any()  # no cell is marked: the medium fills parts of cells
+    np.testing.assert_allclose(s.body_position(z), (30.3, 32.4), atol=0.02)  # the centroid
+    start = s.body_position(z)
+    s.run(100)
+    np.testing.assert_allclose(s.body_displacement(z), (2.0, 1.0), atol=1e-12)
+    np.testing.assert_allclose(s.body_position(z) - start, (2.0, 1.0), atol=1e-12)
+    np.testing.assert_allclose(s.body_velocity(z), (0.02, 0.01))
+    force, torque = s.boundary_force(z)
+    assert force[0] < -1e-4 and force[1] < -1e-5  # the fluid at rest holds the body back
+    s.set_body_motion(z, (0.0, 0.0))
+    s.run(1)
+    np.testing.assert_allclose(s.body_displacement(z), (2.0, 1.0), atol=1e-12)
+    assert s.boundary_force(z)[0][0] > 0  # now the fluid that it set in motion pushes it on
+    with pytest.raises(ValueError, match="not a spring-mounted body"):
+        s.body_history(z)
+
+
+def test_momentum_balance_while_the_body_accelerates():
+    # no walls, no body force: what the fluid gains in a step is minus the force on the medium
+    # (porosity 1), to round-off, while the speed of the body changes from step to step
+    s = box()
+    z = s.add_geometry(DISC, offset=(30.3, 32.4), porosity=1.0, permeability=2.0, forchheimer=0.3,
+                       velocity=(0.0, 0.0))
+    worst = 0.0
+    for n in range(60):
+        v = 0.04 * np.sin(2 * np.pi * (n + 1) / 60)
+        s.set_body_motion(z, (v, 0.5 * v), angular_velocity=2e-3)
+        before = momentum(s)
+        s.run(1)
+        gain = momentum(s) - before
+        force = s.boundary_force(z)[0]
+        worst = max(worst, abs(gain + force).max())
+        assert abs(force).max() > 1e-6
+    assert worst < 1e-10  # 7e-12 measured
+
+
+def test_porosity_below_one_and_acceleration():
+    # porosity eps < 1: the part 1 - eps of each covered cell is solid and follows the body by
+    # itself, so the fluid gains -F + (1 - eps) (volume of the shape) a per step
+    eps, a = 0.6, 1e-4
+    s = box()
+    z = s.add_geometry(DISC, offset=(30.3, 32.4), porosity=eps, permeability=0.05, forchheimer=0,
+                       velocity=(0.0, 0.0))
+    volume = np.pi * 8.0**2
+    for n in range(200):
+        s.set_body_motion(z, (a * (n + 1), 0.0))
+        before = momentum(s)
+        s.run(1)
+        gain = momentum(s) - before
+    force = s.boundary_force(z)[0]
+    np.testing.assert_allclose(gain[0] + force[0], (1 - eps) * volume * a, rtol=5e-3)
+    # the drag carries the fluid in the pores (and the body sets fluid around it in motion)
+    assert -force[0] > eps * volume * a
+    # the fluid in the shape moves with it
+    u = s.velocity()[0]
+    x, y = (int(round(v)) for v in s.body_position(z))
+    np.testing.assert_allclose(u[x, y], a * 200, rtol=0.02)
+
+
+def test_galilean_pair():
+    # the shape moving at -U through fluid at rest, and the shape with velocity 0 in fluid that
+    # moves at U: the same force at every step
+    U = 0.04
+    runs = []
+    for body, fluid in (((-U, 0.0), (0.0, 0.0)), ((0.0, 0.0), (U, 0.0))):
+        s = box(u=fluid)
+        z = s.add_geometry(DISC, offset=(60.3, 32.4), porosity=0.7, permeability=1.0, velocity=body)
+        f = []
+        for _ in range(40):
+            s.run(10)
+            f.append(s.boundary_force(z)[0])
+        runs.append(np.array(f))
+    moving, resting = runs
+    assert resting[-1, 0] > 1e-3
+    assert abs(moving[:, 0] / resting[:, 0] - 1).max() < 0.01
+    assert abs(moving[:, 1] - resting[:, 1]).max() < 0.01 * resting[-1, 0]
+
+
+def test_velocity_zero_is_close_to_the_zone_at_rest():
+    # the same shape as marked cells (at rest) and as a moving shape with velocity 0
+    out = []
+    for motion in ({}, {"velocity": (0.0, 0.0)}):
+        s = box(u=(0.04, 0.0))
+        z = s.add_geometry(DISC, offset=(40.3, 32.4), porosity=1.0, permeability=1.0, forchheimer=0,
+                           **motion)
+        s.run(400)
+        out.append(s.boundary_force(z, centre=(40.3, 32.4)))
+    (f0, t0), (f1, t1) = out
+    assert f0[0] > 1e-3
+    np.testing.assert_allclose(f1[0], f0[0], rtol=0.02)
+
+
+def test_turning_shape():
+    # a square that turns in fluid at rest: a torque against the turning, no net force
+    s = box((64, 64))
+    square = [(-9, -9), (9, -9), (9, 9), (-9, 9)]
+    z = s.add_geometry(square, offset=(32.0, 32.0), porosity=1.0, permeability=0.5, forchheimer=0,
+                       angular_velocity=2e-3)
+    s.run(200)
+    force, torque = s.boundary_force(z, centre=(32.0, 32.0))
+    assert torque < -1e-3 and abs(force).max() < 1e-6 * abs(torque)
+    # a point of the fluid in the shape turns with it
+    u = s.velocity()
+    np.testing.assert_allclose(u[1][38, 32], 2e-3 * 6.5, rtol=0.1)
+
+
+def test_on_springs_momentum_and_history():
+    # free along x without a spring force, in fluid that moves: body and fluid share the momentum
+    U, m = 0.03, 300.0
+    s = box(u=(U, 0.0))
+    z = s.add_geometry(DISC, offset=(30.3, 32.4), porosity=1.0, permeability=0.02, forchheimer=0,
+                       spring=dict(mass=m, stiffness=0.0, dof="x"))
+    total = momentum(s)[0]
+    s.run(300)
+    h = s.body_history(z)
+    assert h["velocity"].shape == (300, 2) and np.isfinite(h["force"]).all()
+    v = h["velocity"][:, 0]
+    assert (np.diff(v) > 0).all() and 0.2 * U < v[-1] < U  # the stream takes the body along
+    np.testing.assert_allclose(momentum(s)[0] + m * v[-1], total, rtol=1e-10)
+    np.testing.assert_allclose(s.body_displacement(z)[0], h["displacement"][-1, 0], rtol=1e-12)
+    np.testing.assert_allclose(s.body_velocity(z)[0], v[-1])
+    # Newton's law of the body: m (v' - v) = F of the step
+    np.testing.assert_allclose(m * np.diff(v), h["force"][1:, 0], rtol=1e-9, atol=1e-14)
+
+
+def test_small_permeability_on_a_spring_is_stable():
+    # nu / K = 100 per step with a body as heavy as the fluid it displaces
+    s = box(u=(0.03, 0.0))
+    z = s.add_geometry(DISC, offset=(30.3, 32.4), porosity=1.0, permeability=1e-3, forchheimer=0,
+                       spring=dict(mass_ratio=1.0, stiffness=0.05, dof="xy"))
+    s.run(500)
+    h = s.body_history(z)
+    assert np.isfinite(h["displacement"]).all() and abs(h["velocity"]).max() < 0.03
+    assert abs(np.diff(h["velocity"][:, 0])).max() < 1e-3
+
+
+def test_set_body_motion_of_a_shape_at_rest_and_errors():
+    s = box()
+    z = s.add_geometry(DISC, offset=(30.3, 32.4), porosity=0.8, permeability=4.0)
+    assert (s.geometry == z).sum() > 150
+    s.set_body_motion(z, (0.01, 0.0))  # the marked cells become a moving shape
+    assert not s.geometry.any()
+    s.run(10)
+    np.testing.assert_allclose(s.body_displacement(z), (0.1, 0.0), atol=1e-12)
+    with pytest.raises(ValueError, match="no sharp wall"):
+        s.add_geometry(DISC, offset=(60, 32), method="ibm", porosity=0.4, permeability=5.0,
+                       velocity=(0.01, 0))
+    # a moving shape that reaches a porous zone at rest
+    rest = s.add_geometry(DISC, offset=(50.0, 32.4), porosity=0.8, permeability=4.0)
+    with pytest.raises(RuntimeError, match="reached cells of a porous zone at rest"):
+        s.run(600)
+    t = box()
+    t.add_geometry(DISC, offset=(30.3, 32.4), porosity=0.8, permeability=4.0, velocity=(0.01, 0))
+    t.set_sponge(np.zeros(t.shape) + 0.01)
+    with pytest.raises(RuntimeError, match="moving porous shapes"):
+        t.run(1)
+
+
+@pytest.mark.parametrize("sign", [1, -1])
+def test_three_times_round_a_periodic_axis(sign):
+    # the shape passes the periodic end of x more than three times, forward and backward: the
+    # force stays that of the shape with velocity 0 in fluid that moves the other way
+    U, small = 0.08 * sign, lattiflow.circle((0.0, 0.0), 6.0)
+    runs = []
+    for body, fluid in (((U, 0.0), (0.0, 0.0)), ((0.0, 0.0), (-U, 0.0))):
+        s = box((64, 48), u=fluid)
+        z = s.add_geometry(small, offset=(20.3, 24.4), porosity=1.0, permeability=1.0, forchheimer=0,
+                           velocity=body)
+        f = []
+        for _ in range(26):
+            s.run(100)
+            f.append(s.boundary_force(z)[0][0])
+        runs.append(np.array(f))
+        if body[0]:
+            assert abs(s.body_displacement(z)[0]) > 3.2 * 64
+    assert abs(runs[1]).min() > 1e-5
+    assert abs(runs[0] / runs[1] - 1).max() < 0.01  # 0.3 % measured

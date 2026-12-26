@@ -84,15 +84,29 @@ def test_boundaries_and_staircase_bodies_stay():
     assert s.boundary_force(body)[0].shape == (2,)  # still a registered wall
 
 
-def test_sharp_bodies_go_after_porous_shapes():
+def test_sharp_bodies_and_porous_shapes_in_any_order():
     square = [(10, 8), (40, 8), (40, 24), (10, 24)]
     disc = lattiflow.circle((24.3, 16.2), 4.5)
-    for method in ("auto", "interpolated", "ibm"):
-        s, wall, ids = channel()
-        s.geometry = ids
-        s.add_geometry(disc, method=method)
-        with pytest.raises(RuntimeError, match="before bodies with an interpolated wall"):
-            s.add_geometry(square, porosity=0.5, permeability=20.0)
+    for method in ("auto", "interpolated", "ibm", "staircase"):  # the body first or last: the same run
+        runs = []
+        for body_first in (True, False):
+            s, wall, ids = channel()
+            s.geometry = ids
+            if body_first:
+                body = s.add_geometry(disc, method=method)
+            zone = s.add_geometry(square, porosity=0.5, permeability=20.0)
+            if not body_first:
+                body = s.add_geometry(disc, method=method)
+            s.body_force = (1e-5, 0)
+            s.run(200)
+            runs.append((s.geometry == zone, s.velocity(), s.boundary_force(body)[0],
+                         s.boundary_force(zone)[0]))
+        assert runs[0][0].sum() > 300 and abs(runs[0][2][0]) > 1e-6
+        for first, last in zip(*runs):  # the same bits; IBM: its sums over markers differ in round-off
+            if method == "ibm":
+                np.testing.assert_allclose(first, last, rtol=1e-9, atol=1e-13)
+            else:
+                assert np.array_equal(first, last)
     # porous first, then the interpolated body: the same as the id-array route
     a, wall, ids = channel()
     a.geometry = ids
@@ -135,10 +149,6 @@ def test_errors():
     for method in ("ibm", "interpolated"):
         with pytest.raises(ValueError, match="no sharp wall"):
             s.add_geometry(disc, method=method, porosity=0.4, permeability=50.0)
-    for motion in (dict(velocity=(0.01, 0)), dict(angular_velocity=1e-3),
-                   dict(spring=dict(mass_ratio=2.0, stiffness=0.1))):
-        with pytest.raises(ValueError, match="does not move"):
-            s.add_geometry(disc, porosity=0.4, permeability=50.0, **motion)
     with pytest.raises(ValueError, match="covers no cell centre"):
         s.add_geometry(disc, offset=100, porosity=0.4, permeability=50.0)
     with pytest.raises(ValueError, match="array of shape"):

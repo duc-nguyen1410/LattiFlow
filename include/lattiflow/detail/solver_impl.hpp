@@ -17,6 +17,7 @@
 //   fields.hpp ............ initial states and outputs
 //   momentum_exchange.hpp . force and torque on walls
 //   porous_force.hpp ...... force and torque on the medium of a porous zone
+//   porous_motion.hpp ..... porous shapes that move (prescribed motion, springs)
 //   phase_field.hpp ....... two-phase flow: per-cell phase-field physics
 //   phase_step.hpp ........ two-phase flow: kernels of the regular solver
 //   derivatives.hpp ....... post-processing: grad, div, curl, vortex criteria
@@ -63,6 +64,7 @@
 #include "lattiflow/detail/momentum_exchange.hpp"
 #include "lattiflow/detail/phase_step.hpp"
 #include "lattiflow/detail/porous_force.hpp"
+#include "lattiflow/detail/porous_motion.hpp"
 #include "lattiflow/detail/reductions.hpp"
 #include "lattiflow/detail/scalar.hpp"
 #include "lattiflow/detail/scalar_adjoint_solver.hpp"
@@ -304,8 +306,48 @@ class KokkosSolver final : public Solver {
     if (id < kFirstPorousId || id >= next_porous_)
       throw std::invalid_argument("lattiflow::update_porous: id " + std::to_string(int(id)) +
                                   " was not returned by add_porous()");
+    if (pm_.has(id)) {  // a moving shape: its drag is not in the table of the kernels
+      PorousMotionT::set_zone(pm_.body(id), make_porous_entry<double>(z));
+      return;
+    }
     table_host_(id) = make_porous_entry<Real>(z);
     Kokkos::deep_copy(table_, table_host_);
+  }
+
+  // Zone `id` becomes a body that moves (porous_motion.hpp): its cells are fluid cells again
+  // and its entry in the table of the kernels has no drag.
+  void move_porous(CellId id, const PorousCoverage& cover, const GeometryOptions& o) override {
+    if (id < kFirstPorousId || id >= next_porous_ || pm_.has(id))
+      throw std::invalid_argument("lattiflow::move_porous: id " + std::to_string(int(id)) +
+                                  " is not a porous zone at rest");
+    const BcEntry<Real> e = table_host_(id);
+    BcEntry<double> zone;
+    zone.porosity = e.porosity;
+    zone.inv_k = e.inv_k;
+    zone.fe = e.fe;
+    pm_.add(id, zone, PorousCoverageGrid{cover.n, cover.spacing, cover.origin, cover.centre, cover.values}, o);
+    table_host_(id) = BcEntry<Real>{};
+    Kokkos::deep_copy(table_, table_host_);
+    bool marked = false;
+    for (CellId& c : ids_host_)
+      if (c == id) c = kFluid, marked = true;
+    if (marked) upload_ids();
+    if (ib_field_[0].extent(0) == 0)
+      for (auto& f : ib_field_) f = CView("lattiflow::ibm_field", cfg_.nx, cfg_.ny, cfg_.nz);
+  }
+
+  void mark_porous(CellId id, const std::vector<CellId>& inside) override {
+    if (id < kFirstPorousId || id >= next_porous_)
+      throw std::invalid_argument("lattiflow::mark_porous: id " + std::to_string(int(id)) +
+                                  " was not returned by add_porous()");
+    if (inside.size() != std::size_t(cells_))
+      throw std::invalid_argument("lattiflow::mark_porous: got " + std::to_string(inside.size()) +
+                                  " values, expected nx*ny*nz = " + std::to_string(cells_));
+    if (ids_host_.empty()) ids_host_.assign(std::size_t(cells_), kFluid);
+    for (std::size_t k = 0; k < inside.size(); ++k)
+      if (inside[k] && !is_boundary(ids_host_[k])) ids_host_[k] = id;
+    upload_ids();
+    has_boundaries_ = true;  // a porous zone: the general kernel
   }
 
   // ---- bodies -----------------------------------------------------------------
@@ -329,6 +371,14 @@ class KokkosSolver final : public Solver {
 
   void set_body_motion(CellId id, std::array<double, 3> velocity,
                        std::array<double, 3> angular_velocity) override {
+    if (pm_.has(id)) {
+      auto& p = pm_.body(id);
+      PorousMotionT::set_motion(p, velocity, angular_velocity);
+      if (p.spring)
+        for (int a = 0; a < 3; ++a)
+          if (p.dyn.free[a]) p.s.V[a] = p.dyn.v[a];
+      return;
+    }
     IbmBody& b = ibm_body(id, "set_body_motion");
     set_motion(b.s, velocity, angular_velocity);
     if (b.spring)  // the free axes keep their own velocity
@@ -337,21 +387,33 @@ class KokkosSolver final : public Solver {
   }
 
   std::array<double, 3> body_position(CellId id) const override {
+    if (pm_.has(id)) return pm_.position(id);
     const IbmBody& b = ibm_body(id, "body_position");
     return {b.s.c[0], b.s.c[1], b.s.c[2]};
   }
 
   std::array<double, 3> body_displacement(CellId id) const override {
+    if (pm_.has(id)) return pm_.displacement(id);
     const IbmBody& b = ibm_body(id, "body_displacement");
     return {b.s.c[0] - b.c0[0], b.s.c[1] - b.c0[1], b.s.c[2] - b.c0[2]};
   }
 
   std::array<double, 3> body_velocity(CellId id) const override {
+    if (pm_.has(id)) return pm_.velocity(id);
     const IbmBody& b = ibm_body(id, "body_velocity");
     return {b.s.V[0], b.s.V[1], b.s.V[2]};
   }
 
   std::vector<BodyRecord> body_history(CellId id, bool clear) override {
+    if (pm_.has(id)) {
+      auto& p = pm_.body(id);
+      if (!p.spring)
+        throw std::invalid_argument("lattiflow::body_history: id " + std::to_string(int(id)) +
+                                    " is not a spring-mounted body");
+      std::vector<BodyRecord> h = p.history;
+      if (clear) p.history.clear();
+      return h;
+    }
     IbmBody& b = ibm_body(id, "body_history");
     if (!b.spring)
       throw std::invalid_argument("lattiflow::body_history: id " + std::to_string(int(id)) +
@@ -364,6 +426,7 @@ class KokkosSolver final : public Solver {
   std::array<double, 6> boundary_force(CellId id, std::array<double, 3> centre) const override {
     for (std::size_t b = 0; b < ibm_.size(); ++b)
       if (ibm_[b].id == id) return ibm_force(int(b), centre);
+    if (pm_.has(id)) return pm_.force(id, centre);
     if (id >= kFirstPorousId && id < next_porous_) return porous_force(id, centre);
     if (!is_boundary(id) || id >= next_id_)
       throw std::invalid_argument("lattiflow::boundary_force: id " + std::to_string(int(id)) +
@@ -403,6 +466,7 @@ class KokkosSolver final : public Solver {
     link_row_ = LinkIdx();
     link_q_ = LinkQ();
     ibm_.clear();
+    pm_.clear();
     has_springs_ = false;
     upload_markers({}, {}, {});
     upload_ids();
@@ -929,6 +993,9 @@ class KokkosSolver final : public Solver {
   // forces) is not in the file.
   void save_checkpoint(const std::string& path) const override {
     no_fv_scalars("save_checkpoint", "checkpoints");
+    if (pm_.active())
+      throw std::logic_error("lattiflow::save_checkpoint: a checkpoint does not hold the position of "
+                             "a moving porous shape yet; save populations() and body_position() instead");
     Kokkos::fence();
     CheckpointWriter w(path);
     const std::vector<index_t> bc = boundary_cells();
@@ -2036,6 +2103,7 @@ class KokkosSolver final : public Solver {
     else if (!shape && shape_.active()) no = "shape markers or links (use the shape_* functions)";
     else if (!scalars_.empty() && !with_scalars) no = "scalars";
     else if (!ibm_.empty()) no = "immersed bodies (IBM)";
+    else if (pm_.active()) no = "moving porous shapes";
     else if (!link_rows_.empty()) no = "interpolated walls (use WallMethod::Staircase)";
     else if (cfg_.smagorinsky != 0.0) no = "the Smagorinsky model";
     else if (cfg_.collision == Collision::MRT) no = "MRT (use BGK or TRT)";
@@ -2253,7 +2321,7 @@ class KokkosSolver final : public Solver {
       F.f[k] = Real(f[k]);
       F.ff[k] = force_field_[k];
     }
-    if (!ibm_.empty()) {
+    if (!ibm_.empty() || pm_.active()) {
       F.ibm = true;
       for (int k = 0; k < 3; ++k) F.ib[k] = ib_field_[k];
     }
@@ -2383,6 +2451,8 @@ class KokkosSolver final : public Solver {
     const ForcingT F = forcing();
     for (int step = 0; step < steps; ++step) {
       if (!ibm_.empty()) ibm_forcing(F);
+      if (pm_.active())  // moving porous shapes: their drag into the same force field
+        pm_.forcing(f_, flags_, F, ib_field_, !ibm_.empty(), viscosity(), cfg_.nx, cfg_.ny, cfg_.nz);
       if constexpr (Sources && S::dim == 3) {
         if (rot_.data() != nullptr)  // a rotation per plane: its own kernels
           stream_collide<General, Scalars, Sources>(ForcingRotT(F, rot_), model);
@@ -2393,6 +2463,7 @@ class KokkosSolver final : public Solver {
       }
       swap_buffers();
       if (!ibm_.empty()) ibm_move();
+      if (pm_.active()) pm_.move();
     }
   }
 
@@ -2424,6 +2495,11 @@ class KokkosSolver final : public Solver {
     if (sponge_sig_.data() != nullptr && !ibm_.empty())
       throw std::logic_error("lattiflow::run: sponge layers (set_sponge) cannot be combined with "
                              "immersed (IBM) bodies yet");
+    if (pm_.active() && (sponge_sig_.data() != nullptr || shape_.active() || adj_.active() ||
+                         sadj_.active()))
+      throw std::logic_error("lattiflow::run: sponge layers (set_sponge) and the adjoint cannot be "
+                             "combined with moving porous shapes yet; let the shape rest (no velocity, "
+                             "no spring, no set_body_motion)");
     if (rot_.data() != nullptr && (!ibm_.empty() || next_porous_ > kFirstPorousId))
       throw std::logic_error("lattiflow::run: a rotation that differs from plane to plane "
                              "(set_rotation_profile, a Stokes drift) cannot be combined with "
@@ -2574,6 +2650,7 @@ class KokkosSolver final : public Solver {
   std::string fv_unsupported() {
     if (phase_on_) return "a phase field";
     if (!ibm_.empty()) return "immersed bodies (IBM)";
+    if (pm_.active()) return "moving porous shapes";
     if (adj_.active() || sadj_.active() || shape_.active())
       return "the adjoint (set_brinkman, shape markers)";
     for (CellId id : ids_host_)
@@ -2972,6 +3049,7 @@ class KokkosSolver final : public Solver {
       no("a rotation that differs from plane to plane (set_rotation_profile, a Stokes drift)");
     if (force_field_[0].data() != nullptr) no("a body force per cell (set_body_force_field)");
     if (!ibm_.empty()) no("immersed (IBM) bodies");
+    if (pm_.active()) no("moving porous shapes");
     if (!link_qs_.empty()) no("interpolated bounce-back bodies (use WallMethod::Staircase)");
     if (cfg_.smagorinsky != 0.0) no("the Smagorinsky model");
     for (CellId c : ids_host_) {
@@ -3466,6 +3544,8 @@ class KokkosSolver final : public Solver {
   FView bc_u_;  // (x, y, z, a): inlet profile velocities (set_boundary_profile), or empty
   LinkQ link_q_;
   // Immersed-boundary bodies, their markers and the IBM force field.
+  using PorousMotionT = PorousMotion<S, Exec, Real, FView, FlagView, CView, ForcingT>;
+  PorousMotionT pm_;  // moving porous shapes (porous_motion.hpp); their drag goes into ib_field_
   std::vector<IbmBody> ibm_;
   MView ib_pos_, ib_pos_used_, ib_force_, ib_dforce_;
   WView ib_w_;
