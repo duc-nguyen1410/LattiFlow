@@ -44,6 +44,7 @@ jobs:
   wheels:
     if: inputs.from_run == ''
     strategy:
+      fail-fast: false
       matrix:
         python: [cp310, cp311, cp312]
     runs-on: ubuntu-latest
