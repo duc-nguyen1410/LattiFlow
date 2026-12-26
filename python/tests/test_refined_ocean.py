@@ -540,6 +540,17 @@ def test_stokes_drift_on_level_1_is_the_uniform_grid_of_its_cells(run):
 # own cells. The error is that of the finer level, whose lattice viscosity is twice that of
 # level 0: measured on the uniform grid of 60 cells with that viscosity 1.565e-3 (at rest) and
 # 3.778e-3 (Ekman layer), with 30 cells and the viscosity of level 0 1.9e-4 and 8.9e-4.
+def test_stokes_drift_checkpoint(tmp_path):
+    """Wind stress, rotation and drift with a level edge: a run goes on from its checkpoint
+    with the same bits (the inputs are set by the script)."""
+    one = ekman_layer(30, "side", steps=30, wide=(32, 16))
+    one.solver.save_checkpoint(tmp_path / "c.bin")
+    other = ekman_layer(30, "side", steps=1, wide=(32, 16))
+    other.solver.load_checkpoint(tmp_path / "c.bin")
+    np.testing.assert_array_equal(other.velocity(), one.velocity())
+    np.testing.assert_array_equal(other.run(steps=30).velocity(), one.run(steps=30).velocity())
+
+
 @pytest.mark.skipif(not lf.gpu_available(), reason="long on a CPU")
 @pytest.mark.parametrize("kind, wide, rest, ekman", [
     ("top", (16, 16), 1.598e-3, 3.736e-3), ("side", (32, 16), 1.812e-3, 4.566e-3),
