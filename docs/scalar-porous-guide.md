@@ -1237,14 +1237,15 @@ Measured on a cylinder of 32 cells in a periodic box of 512 × 256 cells (tests:
 | a shape that moves through fluid at rest against the shape at rest in a stream | within 0.2 % |
 | noise of the force while the shape crosses cells (r.m.s. about a running mean, over the mean; measured with a prototype of the method), Darcy numbers 10⁻², 10⁻³, 10⁻⁴ | 1.3 × 10⁻⁴, 7.0 × 10⁻⁴, 1.4 × 10⁻³; with whole cells marked instead 3.3 × 10⁻³, 1.0 × 10⁻², 2.6 × 10⁻² |
 | cylinder that oscillates, KC = 5, Re 100, 16 against 32 cells per diameter: amplitude of the force | 0.1 % ($\varepsilon = 1$) and 0.6 % ($\varepsilon = 0.6$) at a Darcy number of 10⁻²; 6.5 % and 6.9 % at 10⁻⁴ |
+| in 3D on level 1 of a refined grid, a sphere of 16 cells of that level, $\varepsilon = 0.6$: with velocity 0 against the same sphere at rest; moving through fluid at rest against the stream | 0.13 %; 0.04 % |
 
 **Limits.** A moving porous shape cannot be used together with checkpoints,
 sponge layers, finite-volume scalars, two fluids or the adjoint; each gives an
 error. It must not reach the cells of a porous zone at rest. With LES the pore
 term uses the rate of the molecular viscosity. In 3D the covered part of a cell
-comes from 2 × 2 × 2 samples, and 3D on refined grids is not tested. A porosity
-below about 0.3 can make the model unstable at ordinary speeds, zones at rest
-included ([known issue 43](known-issues.md)).
+comes from 2 × 2 × 2 samples. On a refined grid the edge of the shape is one cell
+of its level wide. A porosity below about 0.3 can make the model unstable at
+ordinary speeds, zones at rest included ([known issue 43](known-issues.md)).
 
 ## 6. Usage: Python and C++
 

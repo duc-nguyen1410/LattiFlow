@@ -408,7 +408,10 @@ Not restored by a pickup:
   restart).
 
 A checkpoint that does not fit the solver (another grid, lattice or
-precision) is an error, not a fresh start.
+precision) is an error, not a fresh start. One from a run with another time step
+or viscosity gives a warning. A set-up that has no checkpoint yet
+([which ones](checkpoint.md)) gives its error at the start of `run()`, not when
+the first checkpoint is due.
 
 ## With physical units
 

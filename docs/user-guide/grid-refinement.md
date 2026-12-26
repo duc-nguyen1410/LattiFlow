@@ -114,7 +114,9 @@ the program makes from them. Each square is one block of 16 × 16 cells. Click t
   along the faces of the coarse cells.
 - The inputs can come in any order until the first step, as on a uniform
   grid. After the first step the geometry is fixed, and so are the blocks, unless
-  [adaptive refinement](#adaptive-refinement) lets them follow the flow.
+  [adaptive refinement](#adaptive-refinement) lets them follow the flow. With
+  fixed boxes a body that moves, immersed or porous, can still be added during
+  the run: its level must cover its path, as above.
 
 The example [`examples/cylinder_refined_si.py`](../../examples/cylinder_refined_si.py)
 runs this flow with a picture of the vorticity and the blocks.
@@ -343,6 +345,10 @@ names them. For two fluids other rules hold: see the next section.
 
 Some rules follow from how the blocks change:
 
+- **Before the first step** come all shapes, also those that move, and the
+  initial flow: the blocks of the start are made from both. So give the flow with
+  `set_velocity` (`set_fields` of `Solver`); `set_populations` is an error until
+  the first step is done. `load_checkpoint` brings the blocks of its file.
 - **What you give per cell** (a force per cell, the rate and the targets of a
   sponge layer) is kept in the blocks that stay. In new blocks a function is
   evaluated again at the centres of the new cells, and an array is interpolated
@@ -818,7 +824,9 @@ sim.set_populations(f)
 `set_populations` restores a state exactly on one level. With more levels the
 values that the levels exchange are derived again from the array, so the run
 goes on close to the first one, not bit for bit; `save_checkpoint` gives the
-exact restart. The Brinkman field is not stored in a checkpoint.
+exact restart. With adaptive refinement `set_populations` works after the first
+step only ([why](#what-adaptive-refinement-works-with)). The Brinkman field is not
+stored in a checkpoint.
 
 ## What works and what does not
 

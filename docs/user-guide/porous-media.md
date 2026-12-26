@@ -114,7 +114,8 @@ an immersed body: `body_position`, `body_displacement`, `body_velocity`,
   the `mass` of `spring=` is the mass of the matrix alone.
 - On a refined grid the shape lies on one level, under the rules of an immersed
   body: the blocks of that level cover its path, or go with it with
-  [adaptive refinement](grid-refinement.md#adaptive-refinement).
+  [adaptive refinement](grid-refinement.md#adaptive-refinement). With fixed boxes
+  it can also be added during a run, as on a uniform grid.
 - A moving shape must not reach the cells of a porous zone at rest, where two
   drags would act on the fluid: the run stops there.
 - Not yet together with a moving porous shape: checkpoints, sponge layers,
