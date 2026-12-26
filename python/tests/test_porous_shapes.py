@@ -84,15 +84,29 @@ def test_boundaries_and_staircase_bodies_stay():
     assert s.boundary_force(body)[0].shape == (2,)  # still a registered wall
 
 
-def test_sharp_bodies_go_after_porous_shapes():
+def test_sharp_bodies_and_porous_shapes_in_any_order():
     square = [(10, 8), (40, 8), (40, 24), (10, 24)]
     disc = lattiflow.circle((24.3, 16.2), 4.5)
-    for method in ("auto", "interpolated", "ibm"):
-        s, wall, ids = channel()
-        s.geometry = ids
-        s.add_geometry(disc, method=method)
-        with pytest.raises(RuntimeError, match="before bodies with an interpolated wall"):
-            s.add_geometry(square, porosity=0.5, permeability=20.0)
+    for method in ("auto", "interpolated", "ibm", "staircase"):  # the body first or last: the same run
+        runs = []
+        for body_first in (True, False):
+            s, wall, ids = channel()
+            s.geometry = ids
+            if body_first:
+                body = s.add_geometry(disc, method=method)
+            zone = s.add_geometry(square, porosity=0.5, permeability=20.0)
+            if not body_first:
+                body = s.add_geometry(disc, method=method)
+            s.body_force = (1e-5, 0)
+            s.run(200)
+            runs.append((s.geometry == zone, s.velocity(), s.boundary_force(body)[0],
+                         s.boundary_force(zone)[0]))
+        assert runs[0][0].sum() > 300 and abs(runs[0][2][0]) > 1e-6
+        for first, last in zip(*runs):  # the same bits; IBM: its sums over markers differ in round-off
+            if method == "ibm":
+                np.testing.assert_allclose(first, last, rtol=1e-9, atol=1e-13)
+            else:
+                assert np.array_equal(first, last)
     # porous first, then the interpolated body: the same as the id-array route
     a, wall, ids = channel()
     a.geometry = ids
@@ -135,10 +149,6 @@ def test_errors():
     for method in ("ibm", "interpolated"):
         with pytest.raises(ValueError, match="no sharp wall"):
             s.add_geometry(disc, method=method, porosity=0.4, permeability=50.0)
-    for motion in (dict(velocity=(0.01, 0)), dict(angular_velocity=1e-3),
-                   dict(spring=dict(mass_ratio=2.0, stiffness=0.1))):
-        with pytest.raises(ValueError, match="does not move"):
-            s.add_geometry(disc, porosity=0.4, permeability=50.0, **motion)
     with pytest.raises(ValueError, match="covers no cell centre"):
         s.add_geometry(disc, offset=100, porosity=0.4, permeability=50.0)
     with pytest.raises(ValueError, match="array of shape"):
@@ -158,8 +168,6 @@ def test_errors_refined():
         s.add_geometry(disc, porosity=0.4)
     with pytest.raises(ValueError, match="give porosity too"):
         s.add_geometry(disc, permeability=50.0)
-    with pytest.raises(ValueError, match="does not move"):
-        s.add_geometry(disc, porosity=0.4, permeability=50.0, velocity=(0.01, 0))
     s.build()
     with pytest.raises(RuntimeError, match="before build"):
         s.add_geometry(disc, porosity=0.4, permeability=50.0)
@@ -218,3 +226,139 @@ def test_refined_equals_the_geometry_function():
     assert a.num_levels == 2
     assert np.array_equal(a.velocity(), b.velocity())  # bit for bit
     assert abs(a.velocity()[0]).max() > 1e-4
+
+
+# ---- the force of the fluid on a porous shape --------------------------------------------
+
+def _drag_from_fields(s, zone, eps, K, forchheimer, centre):
+    """The definition of boundary_force(zone): the sum over the cells of the zone of
+    rho eps (nu / K + F_eps |u| / sqrt(K)) u, and its moment about ``centre``."""
+    u, rho = s.velocity(), s.density()
+    speed = np.sqrt((u * u).sum(axis=0))
+    d = np.where(s.geometry == zone,
+                 rho * eps * (s.viscosity / K + forchheimer / np.sqrt(K) * speed), 0.0) * u
+    x = np.indices(s.shape) + 0.5
+    torque = ((x[0] - centre[0]) * d[1] - (x[1] - centre[1]) * d[0]).sum()
+    return d.sum(axis=(1, 2)), torque
+
+
+def test_force_is_the_drag_of_the_last_step():
+    # a periodic box without walls: the momentum of the fluid changes in a step by the body
+    # force minus the drag that the medium took in that step, to round-off
+    from lattiflow.shape import D2Q9_C
+
+    eps, K, fe, G = 0.6, 3.0, 0.4, np.array([2e-5, 6e-6])
+    s = lattiflow.Solver((48, 32), tau=0.8, device="cpu")
+    z = s.add_geometry(lattiflow.circle((20.3, 15.6), 7.2), porosity=eps, permeability=K,
+                       forchheimer=fe)
+    inside = (s.geometry == z).sum()
+    assert inside > 150
+    s.body_force = tuple(G)
+    s.run(300)
+    before = s.populations().sum(axis=(0, 1)) @ D2Q9_C
+    s.run(1)
+    after = s.populations().sum(axis=(0, 1)) @ D2Q9_C
+    force, torque = s.boundary_force(z, centre=(20.3, 15.6))
+    assert force.shape == (2,) and np.ndim(torque) == 0
+    body_force = (s.num_cells - inside + eps * inside) * G   # eps G in the medium
+    assert abs(force).min() > 1e-4
+    np.testing.assert_allclose(force, body_force - (after - before), rtol=2e-9)   # 2e-10 measured
+    drag, moment = _drag_from_fields(s, z, eps, K, fe, (20.3, 15.6))
+    np.testing.assert_allclose(force, drag, rtol=1e-12)
+    np.testing.assert_allclose(torque, moment, rtol=1e-9, atol=1e-14)
+    # the torque about another point: T' = T + (c - c') x F
+    _, shifted = s.boundary_force(z, centre=(0.0, 0.0))
+    np.testing.assert_allclose(shifted, torque + 20.3 * force[1] - 15.6 * force[0], rtol=1e-9)
+
+
+def test_force_of_a_zone_marked_by_hand_and_errors():
+    s, wall, ids = channel()
+    a = s.add_porous(0.5, 4.0)
+    ids[10:20, 8:20] = a
+    s.geometry = ids
+    other = s.add_geometry(lattiflow.circle((34.0, 16.0), 5.0), porosity=0.8, permeability=20.0)
+    s.body_force = (1e-5, 0)
+    s.run(200)
+    fa, fb = s.boundary_force(a)[0], s.boundary_force(other)[0]
+    assert fa[0] > 0 and fb[0] > 0 and fa[0] != fb[0]   # every zone has its own force
+    np.testing.assert_allclose(fa, _drag_from_fields(s, a, 0.5, 4.0, 1.75 / np.sqrt(150 * 0.5**3),
+                                                     (0, 0))[0], rtol=1e-12)
+    with pytest.raises(ValueError, match="not a registered"):
+        s.boundary_force(200)   # no such zone
+
+
+def test_force_with_refine_equals_the_regular_grid():
+    # without refinement (refine=[]) the same force as the regular solver, to round-off
+    disc = lattiflow.circle((21.4, 17.7), 6.3)
+    out = []
+    for options in ({}, {"refine": []}):
+        s = lattiflow.Solver((48, 32), tau=0.8, device="cpu", **options)
+        wall = s.add_boundary("wall")
+        ids = np.zeros(s.shape, np.uint8)
+        ids[:, [0, -1]] = wall
+        s.geometry = ids
+        z = s.add_geometry(disc, porosity=0.5, permeability=2.0)
+        s.body_force = (1e-5, 0)
+        s.run(400)
+        out.append(s.boundary_force(z, centre=(21.4, 17.7)))
+    (f0, t0), (f1, t1) = out
+    assert f0[0] > 1e-4
+    np.testing.assert_allclose(f1, f0, rtol=1e-12, atol=1e-13 * f0[0])
+    np.testing.assert_allclose(t1, t0, rtol=1e-10, atol=1e-13 * f0[0])
+
+
+def test_force_on_a_refined_level():
+    # a zone inside level 1: the sum over its cells with their volume (a quarter of a level-0
+    # cell), from the fields of that level; K and F_eps are given in level-0 units
+    eps, K, fe = 0.5, 3.0, 0.3
+    s = lattiflow.RefinedSolver((64, 32), tau=0.8, device="cpu")
+    wall = s.add_boundary("wall")
+    z = s.add_geometry(lattiflow.circle((24.3, 15.7), 5.2), porosity=eps, permeability=K,
+                       forchheimer=fe)
+    s.build(geometry=lambda x, y: np.where((y < 1) | (y > 31), wall, 0),
+            refine=[((16, 6), (34, 26), 1)])
+    s.body_force = (1e-5, 0)
+    s.run(300)
+    force, torque = s.boundary_force(z, centre=(24.3, 15.7))
+    u, rho, ids = s.velocity(level=1), s.density(level=1), s._cell_ids()
+    assert s.num_levels == 2 and (ids == z).sum() > 250
+    assert np.array_equal(s.level_map(level=1)[ids == z], np.ones((ids == z).sum()))
+    speed = np.sqrt((u * u).sum(axis=0))
+    nu = (0.8 - 0.5) / 3
+    d = np.where(ids == z, rho * eps * (nu / K + fe / np.sqrt(K) * speed), 0.0) * u / 4
+    x = (np.indices(ids.shape) + 0.5) / 2
+    assert force[0] > 1e-4
+    np.testing.assert_allclose(force, d.sum(axis=(1, 2)), rtol=1e-12)
+    np.testing.assert_allclose(torque, ((x[0] - 24.3) * d[1] - (x[1] - 15.7) * d[0]).sum(),
+                               rtol=1e-9, atol=1e-14)
+
+
+def test_force_in_the_two_limits():
+    # a channel between a resting and a moving wall, a square block in the stream
+    def run(**porous):
+        s = lattiflow.Solver((64, 34), tau=0.8, device="cpu")
+        low, top = s.add_boundary("wall"), s.add_boundary("wall", velocity=(0.04, 0))
+        ids = np.zeros(s.shape, np.uint8)
+        ids[:, 0], ids[:, -1] = low, top
+        s.geometry = ids
+        square = [(24, 9), (36, 9), (36, 21), (24, 21)]
+        body = s.add_geometry(square, **(porous or {"method": "staircase"}))
+        s.run(3000)
+        return s, s.boundary_force(body, centre=(30, 15))
+
+    _, (solid, solid_torque) = run()
+    # very small permeability: the force and the torque of the solid body with the same cells
+    _, (tight, tight_torque) = run(porosity=1.0, permeability=1e-4, forchheimer=0)
+    assert solid[0] > 1e-2 and solid[1] > 1e-3 and solid_torque < -1e-2
+    np.testing.assert_allclose(tight, solid, rtol=0.03)   # measured: -1.7 % and -2.2 %
+    np.testing.assert_allclose(tight_torque, solid_torque, rtol=0.04)   # measured: -2.6 %
+    # very large permeability and porosity 1: no force, the flow of the empty channel
+    loose, (none, _) = run(porosity=1.0, permeability=1e30, forchheimer=0)
+    empty = lattiflow.Solver((64, 34), tau=0.8, device="cpu")
+    low, top = empty.add_boundary("wall"), empty.add_boundary("wall", velocity=(0.04, 0))
+    ids = np.zeros(empty.shape, np.uint8)
+    ids[:, 0], ids[:, -1] = low, top
+    empty.geometry = ids
+    empty.run(3000)
+    assert abs(none).max() < 1e-25
+    np.testing.assert_allclose(loose.velocity(), empty.velocity(), rtol=0, atol=1e-13)

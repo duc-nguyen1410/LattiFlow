@@ -1909,10 +1909,17 @@ class Simulation:
             The cells with their centre in the shape become a porous zone:
             the fluid in them feels the force per mass
             ``-eps viscosity / K u - eps F / sqrt(K) |u| u``, with u the
-            velocity averaged over solid and fluid. A zone does not move. Give
-            each zone its own call, before bodies with method "auto",
-            "interpolated" or "ibm"; on a refined grid a zone lies inside one
-            level. The id is for ``solver.update_porous`` (lattice units).
+            velocity averaged over solid and fluid. Give
+            each zone its own call, before or after the bodies. With
+            ``velocity``, ``angular_velocity`` or ``spring`` the porous shape
+            moves like a body: the medium then fills the covered part of
+            every cell, the drag acts on the velocity relative to the body,
+            and the mass of ``spring`` is that of the solid matrix (the fluid
+            in the pores is carried by the drag). On a refined grid a zone
+            lies inside one level, and a shape that moves follows the rules
+            of a moving body (its level covers its path, or the blocks go
+            with it with ``refine="adaptive"``). The id is for
+            ``solver.update_porous`` (lattice units).
         permeability : float, optional
             Permeability K (m²) of the porous zone; needed with ``porosity``.
         forchheimer : float, optional
@@ -1954,12 +1961,22 @@ class Simulation:
             if porosity is not None and permeability is None:
                 raise ValueError("add_geometry: a porous zone needs permeability (m^2) together with "
                                  "porosity")
+            motion, timed = {}, callable(velocity) or callable(angular_velocity)
+            if timed and spring is not None:
+                raise ValueError("a body on a spring takes the velocity at the start, not a function")
+            if velocity is not None or angular_velocity is not None:  # a porous shape that moves
+                motion = self._motion(velocity, angular_velocity)
+            if spring is not None:
+                motion["spring"] = self._spring(spring)
             id = self.solver.add_geometry(
-                shape, **place, velocity=velocity, angular_velocity=angular_velocity, spring=spring,
-                porosity=porosity, forchheimer=forchheimer,
+                shape, **place, **motion, porosity=porosity, forchheimer=forchheimer,
                 permeability=None if permeability is None else permeability / dx**2)
             self._zones = True
             self._shape_levels(max_level)
+            if spring is not None:
+                self._springs.append(id)
+            if timed:
+                self.set_body_motion(id, velocity, angular_velocity)
             return id
         motion, timed = {}, callable(velocity) or callable(angular_velocity)
         if timed and spring is not None:
@@ -2756,6 +2773,13 @@ class Simulation:
         3D: newtons (N). 2D: newtons per metre of depth (N/m), because a 2D
         body stands for a cylinder of any length. Torque:
         ``solver.boundary_force`` (lattice units).
+
+        A porous shape (the id of ``add_geometry(..., porosity=)``): the drag
+        of the fluid on the solid matrix, summed over the shape. For a shape
+        that accelerates this holds the reaction to the inertia of the fluid
+        in the pores, which the matrix carries along; the inertia of the
+        matrix itself is not a force of the fluid. So the mass of a porous
+        shape on springs is the mass of the matrix alone.
 
         Not for a free-slip or partial-slip face: the value there is not the
         force on it, nor the wind stress. With a Stokes drift the force on a

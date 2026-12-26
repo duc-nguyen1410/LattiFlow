@@ -13,6 +13,8 @@
 //  3. Channel with a porous layer under clear fluid: exact coupled solution.
 //  4. Refined solver: porous block inside a refined box vs the regular solver
 //     on the fine grid; a zone touching a level interface is rejected.
+//  5. The force on the medium, boundary_force(zone): eps G per cell in the
+//     uniform medium (1), the block of (4) on both grids.
 #include <cmath>
 #include <cstdio>
 #include <memory>
@@ -87,6 +89,15 @@ void uniform_medium(Lattice l, Device d, Precision p, bool forchheimer) {
   check(std::abs(umax / exact - 1) < tol && std::abs(umin / exact - 1) < tol,
         "max |u / u_exact - 1| = %.2e",
         std::max(std::abs(umax / exact - 1), std::abs(umin / exact - 1)));
+  // The force on the medium, boundary_force(zone): in a steady flow the drag balances the
+  // body force on the fluid in the pores, eps G per cell; no torque about the middle.
+  const auto f = sim->boundary_force(z, {8.0, 8.0, is3d ? 8.0 : 0.0});
+  const double total = eps * G * double(sim->num_cells());
+  double off = 0;
+  for (int k = 1; k < 6; ++k) off = worst(off, std::abs(f[k]) / total);
+  check(std::abs(f[0] / total - 1) < tol, "|F_x / (eps G N) - 1| = %.2e", std::abs(f[0] / total - 1));
+  check(off < (p == Precision::Double ? 1e-9 : 2e-2),
+        "largest other component of force and torque / (eps G N) = %.2e", off);
 }
 
 // ---------------------------------------------------------------------------
@@ -237,6 +248,23 @@ void refined(Device d) {
   std::printf("Refined solver, porous block inside a level-1 box vs the regular solver on the "
               "fine grid\n");
   check(e / umax < 5e-3, "max |u_refined - u_fine| / u_max = %.2e (< 5e-3)", e / umax);
+  // The force on the block: cells of level 1 with their volume. The regular solver on the
+  // fine grid gives it in units of level 1: F_0 = F_1 / 2, T_0 = T_1 / 4 (the arm in cells).
+  const auto f0 = ref->boundary_force(z), f1 = reg->boundary_force(z2);
+  std::printf("  force on the block: refined %.6e, fine grid %.6e (level-0 units)\n", f0[0],
+              f1[0] / 2);
+  check(f0[0] > 0 && std::abs(f0[0] / (f1[0] / 2) - 1) < 5e-3,
+        "|F_refined / F_fine - 1| = %.2e (< 5e-3)", std::abs(f0[0] / (f1[0] / 2) - 1));
+  check(std::abs(f0[5] / (f1[5] / 4) - 1) < 5e-3,
+        "|T_refined / T_fine - 1| about the origin = %.2e (< 5e-3)",
+        std::abs(f0[5] / (f1[5] / 4) - 1));
+  bool none = false;  // an id that is no zone
+  try {
+    ref->boundary_force(CellId(z + 1));
+  } catch (const std::invalid_argument&) {
+    none = true;
+  }
+  check(none, "boundary_force of an id without a zone rejected (%g)", none ? 1.0 : 0.0);
 
   // a zone crossing a level interface is reported
   auto bad = lattiflow::make_refined_solver(config(Lattice::D2Q9, d, Precision::Double, NX, NY, 1, tau));

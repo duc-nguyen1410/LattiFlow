@@ -11,7 +11,7 @@ from . import _core
 from .schemes import scalar_bounds, scheme_name
 from .solver import (Mesh, Solver, _VTK_DEFAULT, _check_porous_shape, _damping_parts,
                      _drag_rates, _experimental, _inside_mesh, _level0_cell, _load_checkpoint,
-                     _mesh_volume, _polygon_area, _prandtl, _profile_values, _rotation_vector,
+                     _mesh_volume, _polygon_area, _porous_coverage, _prandtl, _profile_values, _rotation_vector,
                      _run_steps, _set_boundary, _spring_args, _vec3, _vtk_args, _warn_fast,
                      initialize, load_stl)
 
@@ -522,19 +522,31 @@ class RefinedSolver:
         if self.dim == 3 and isinstance(shape, (str, _os.PathLike)):
             shape = load_stl(shape)
         id = self._add_shape(shape, scale, off, str(method).lower(), velocity, angular_velocity,
-                             porosity, permeability, forchheimer, spring)
+                             porosity, permeability, forchheimer, spring, max_level)
         points = shape[0] if isinstance(shape, tuple) and len(shape) == 2 else shape
         points = _np.asarray(points.vertices if isinstance(points, Mesh) else points, dtype=_np.float64)
         points = float(scale) * points[:, :self.dim] + off[:self.dim]
-        cells = porosity is not None or any(id == i for i, _ in self._solid_shapes + self._wall_shapes)
+        moves = velocity is not None or angular_velocity is not None or spring is not None
+        cells = (porosity is not None and not moves) or any(
+            id == i for i, _ in self._solid_shapes + self._wall_shapes)
         self._levels[id] = [None if max_level is None else int(max_level),
                             points.min(axis=0), points.max(axis=0), cells]
         return id
 
     def _add_shape(self, shape, scale, off, method, velocity, angular_velocity,
-                   porosity, permeability, forchheimer, spring):
+                   porosity, permeability, forchheimer, spring, max_level=None):
         if porosity is not None:
-            _check_porous_shape("auto", velocity, angular_velocity, spring, permeability)
+            _check_porous_shape(method, permeability)
+            if velocity is not None or angular_velocity is not None or spring is not None:
+                # a porous shape that moves: a body without cells of its own, on one level
+                self._inside(shape, scale, off)  # the check that it lies in the domain
+                level = max_level if max_level is not None else max(self._c.num_levels - 1, 0)
+                *cover, volume = _porous_coverage(self.dim, shape, scale, off, cells=2**int(level))
+                sp, dof = _spring_args(spring, volume)
+                zone = self.add_porous(porosity, permeability, forchheimer)
+                self._c.move_porous(zone, *cover, *Solver._motion(self, velocity, angular_velocity),
+                                    sp, dof)
+                return zone
             if self._c.num_levels:
                 raise RuntimeError("RefinedSolver.add_geometry: add porous shapes before build() "
                                    "(the cells are marked there)")
@@ -633,7 +645,10 @@ class RefinedSolver:
         exchange over its links on every level, at the end of the last
         level-0 step. An IBM body: minus the marker forces plus the inertia
         of the enclosed fluid, averaged over the steps of its level in the
-        last level-0 step. Level-0 units per level-0 step (2D: per level-0
+        last level-0 step. A porous shape or zone: the drag that the medium
+        takes from the fluid at the end of the last level-0 step, summed over
+        its cells on every level with their volume. Level-0 units per level-0
+        step (2D: per level-0
         cell of length). Returns ``(force, torque)``: torque is a number in
         2D, a 3-vector in 3D."""
         self._ready()

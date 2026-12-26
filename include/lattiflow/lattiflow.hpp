@@ -260,6 +260,17 @@ struct GeometryOptions {
   SpringMount spring;  // mass > 0: spring-mounted body (IBM)
 };
 
+// The part of a unit cell that a porous shape fills, on a grid fixed to the shape:
+// values[i + n[0] (j + n[1] k)] is that part for a cell with its centre at
+// centre + origin + spacing (i, j, k) (lattice units; before the shape turns).
+struct PorousCoverage {
+  std::array<int, 3> n{1, 1, 1};
+  double spacing = 1.0;
+  std::array<double, 3> origin{};
+  std::array<double, 3> centre{};
+  std::vector<double> values;
+};
+
 // One time step of a spring-mounted body (Solver::body_history()).
 struct BodyRecord {
   std::array<double, 3> displacement;  // centre - initial centre, end of the step
@@ -590,6 +601,22 @@ class Solver {
   // it in set_geometry() like a boundary; they stay fluid cells.
   virtual CellId add_porous(const PorousZone& zone) = 0;
   virtual void update_porous(CellId id, const PorousZone& zone) = 0;
+  // Give the cells with inside[cell] != 0 (nx*ny*nz values like set_geometry()) the id of
+  // porous zone `id`, where they are fluid or belong to another zone. Boundary cells and
+  // bodies of add_geometry() stay as they are (set_geometry() would remove the bodies).
+  virtual void mark_porous(CellId id, const std::vector<CellId>& inside) {
+    (void)id, (void)inside;
+    throw std::logic_error("lattiflow::mark_porous: not available on this solver");
+  }
+  // Porous zone `id` becomes a body that moves like an IBM body: options.velocity,
+  // options.angular_velocity and options.spring, then set_body_motion(), body_position(),
+  // body_history() and boundary_force() with its id. The drag acts on the velocity of the
+  // fluid relative to the body, in the part of every cell that `cover` gives; cells marked
+  // with the id are fluid cells again. spring.mass is the mass of the solid matrix.
+  virtual void move_porous(CellId id, const PorousCoverage& cover, const GeometryOptions& options) {
+    (void)id, (void)cover, (void)options;
+    throw std::logic_error("lattiflow::move_porous: not available on this solver");
+  }
   // Add a solid body (3D: triangle mesh, e.g. from load_stl(); 2D: polygon)
   // as a new wall id. Its cells are the cells whose centre lies inside; with
   // WallMethod::Auto / Interpolated the wall acts at its exact surface
@@ -604,6 +631,9 @@ class Solver {
   // time step (force on the body, from the fluid). For an IBM body: minus the
   // sum of the marker forces of the last time step, plus the translational
   // inertia of the enclosed fluid (volume * change of velocity in that step).
+  // For the id of a porous zone (add_porous()): the drag that the medium took
+  // from the fluid in the last time step, the sum over the cells of the zone of
+  // rho eps (nu / K + F_eps |u| / sqrt(K)) u, and its moment about `centre`.
   virtual std::array<double, 6> boundary_force(CellId id,
                                                std::array<double, 3> centre = {0.0, 0.0, 0.0}) const = 0;
   // Prescribed motion of an IBM body (constant until changed); the body

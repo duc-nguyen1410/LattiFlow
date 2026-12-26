@@ -284,5 +284,5 @@ def test_errors_of_a_porous_shape():
         sim.add_geometry(BED, porosity=0.4)
     with pytest.raises(ValueError, match="porosity"):
         sim.add_geometry(BED, permeability=1e-3)
-    with pytest.raises(ValueError):
-        sim.add_geometry(BED, porosity=0.4, permeability=1e-3, velocity=(0.1, 0))
+    with pytest.raises(ValueError, match="no sharp wall"):  # (a velocity is allowed since 0.4.0)
+        sim.add_geometry(BED, porosity=0.4, permeability=1e-3, method="ibm")

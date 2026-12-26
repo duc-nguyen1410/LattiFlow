@@ -159,6 +159,13 @@ class RefinedSolver {
   // A zone must not touch a refinement interface (build() reports it).
   virtual CellId add_porous(const PorousZone& zone) = 0;
   virtual void update_porous(CellId id, const PorousZone& zone) = 0;
+  // A porous zone that no cell holds becomes a porous shape that moves, as Solver::move_porous
+  // (values in level-0 units): a body on one level under the rules of an immersed body, with the
+  // same calls (set_body_motion, body_position, ..., boundary_force).
+  virtual void move_porous(CellId id, const PorousCoverage& cover, const GeometryOptions& options) {
+    (void)id, (void)cover, (void)options;
+    throw std::logic_error("lattiflow::RefinedSolver::move_porous: not available on this solver");
+  }
   // Create the blocks, evaluate the geometry and start at rest (rho = 1).
   // geometry may be empty (all fluid).
   virtual void build(const GeometryFn& geometry, const Refinement& refinement) = 0;
@@ -384,7 +391,10 @@ class RefinedSolver {
   // torque by momentum exchange over the links between fluid cells and cells
   // of that id, as Solver::boundary_force, summed over every level (each link
   // on the level of its fluid cell) from the populations at the end of the last level-0 step. Not correct on slip
-  // walls, as for Solver. Any other id: std::invalid_argument.
+  // walls, as for Solver. The id of a porous zone (add_porous()): the drag that
+  // the medium takes from the fluid at the end of the last level-0 step, as
+  // Solver::boundary_force, summed over the cells of the zone on every level
+  // with their volume. Any other id: std::invalid_argument.
   virtual std::array<double, 6> boundary_force(CellId id,
                                                std::array<double, 3> centre = {0.0, 0.0, 0.0}) const = 0;
   virtual void set_body_motion(CellId id, std::array<double, 3> velocity,

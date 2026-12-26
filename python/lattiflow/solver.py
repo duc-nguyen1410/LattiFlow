@@ -191,8 +191,8 @@ def _warn_fast(u, what, stacklevel=3):
             "converts physical values.", stacklevel=stacklevel)
 
 
-def _check_porous_shape(method, velocity, angular_velocity, spring, permeability):
-    """Arguments of ``add_geometry(..., porosity=...)``: a porous zone is a set of cells."""
+def _check_porous_shape(method, permeability):
+    """Arguments of ``add_geometry(..., porosity=...)``."""
     if permeability is None:
         raise ValueError("add_geometry: a porous shape needs permeability (lattice units, "
                          "cells squared) together with porosity")
@@ -200,9 +200,6 @@ def _check_porous_shape(method, velocity, angular_velocity, spring, permeability
         raise ValueError(f"add_geometry: method={method!r} cannot be used with porosity: a "
                          "porous zone has no sharp wall (its cells are those whose centre is "
                          "inside the shape)")
-    if velocity is not None or angular_velocity is not None or spring is not None:
-        raise ValueError("add_geometry: velocity, angular_velocity and spring cannot be used "
-                         "with porosity: a porous zone does not move")
 
 
 def _polygon_area(pts):
@@ -214,6 +211,48 @@ def _mesh_volume(mesh):
     """Enclosed volume (divergence theorem)."""
     t = _np.asarray(mesh.vertices, dtype=_np.float64)[_np.asarray(mesh.triangles)]
     return abs(_np.einsum("ij,ij->i", t[:, 0], _np.cross(t[:, 1], t[:, 2])).sum()) / 6
+
+
+def _porous_coverage(dim, shape, scale, off, cells=1):
+    """The part of a unit cell that a shape fills, on a grid fixed to the shape, for a porous
+    shape that moves: ``(n, spacing, origin, centre, values, volume)`` of C++ ``PorousCoverage``.
+    The cell is sampled at 8 x 8 points (2D; 3D: 2 x 2 x 2) and the grid has 4 (3D: 2) points
+    per cell; the solver interpolates in it. ``cells``: the cells of the shape's refinement
+    level per level-0 cell (the unit cell is one of them); the result is in level-0 units."""
+    if cells != 1:
+        n, spacing, origin, centre, values, volume = _porous_coverage(
+            dim, shape, float(scale) * cells, [o * cells for o in off])
+        return (n, spacing / cells, [o / cells for o in origin], [c / cells for c in centre], values,
+                volume / cells**dim)
+    from . import geometry as _geometry  # noqa: PLC0415  (it imports this module)
+
+    sub, stride = (8, 2) if dim == 2 else (2, 1)
+    if dim == 2:
+        pts = float(scale) * _np.asarray(shape, dtype=_np.float64) + off[:2]
+        lo = _np.floor(pts.min(axis=0)) - 1
+        n = ((_np.ceil(pts.max(axis=0)) + 1 - lo) * sub).astype(int)
+        fine = _geometry.polygon(tuple(n), (pts - lo) * sub)
+    else:
+        mesh = load_stl(shape) if isinstance(shape, (str, _os.PathLike)) else shape
+        mesh = Mesh(*mesh) if isinstance(mesh, tuple) else mesh
+        v = float(scale) * _np.asarray(mesh.vertices, dtype=_np.float64) + off
+        lo = _np.floor(v.min(axis=0)) - 1
+        n = ((_np.ceil(v.max(axis=0)) + 1 - lo) * sub).astype(int)
+        fine = _geometry.from_stl(tuple(n), mesh, scale=float(scale) * sub,
+                                  offset=(_np.asarray(off) - lo) * sub)
+    if not fine.any():
+        raise ValueError("add_geometry: the shape covers no cell centre (check its placement and size)")
+    centre = _np.array([((_np.arange(k) + 0.5) / sub * fine.sum(axis=tuple(b for b in range(dim) if b != a))).sum()
+                        for a, k in enumerate(n)]) / fine.sum() + lo
+    part = fine.astype(_np.float64)
+    for a in range(dim):  # sums over windows of one cell along each axis
+        c = _np.cumsum(part, axis=a)
+        c = _np.concatenate([_np.zeros_like(c.take([0], axis=a)), c], axis=a)
+        part = (c.take(range(sub, c.shape[a]), axis=a) - c.take(range(c.shape[a] - sub), axis=a)) / sub
+        part = part.take(range(0, part.shape[a], stride), axis=a)
+    origin = list(lo + 0.5 - centre) + [0.0] * (3 - dim)
+    return (list(part.shape) + [1] * (3 - dim), stride / sub, origin, list(centre) + [0.0] * (3 - dim),
+            _np.ascontiguousarray(part.ravel(order="F")), fine.sum() / sub**dim)
 
 
 def _spring_args(spring, volume):
@@ -613,12 +652,12 @@ class Solver:
         self._timed = {}  # name -> [every, update(step, every), step of the last update] (Simulation)
         self._profiles = {}     # id -> inlet profile (dim, *shape), stored with the geometry
         self._geometry_set = False
+        self._porous_at_rest = {}  # zone id -> (shape, scale, offset) of a porous shape at rest
         self._sources = {}      # scalar index -> it has a source term (set_scalar_source)
         self._sponge = False    # a sponge layer that relaxes a scalar is set (set_sponge)
         self._sponge_args = None    # the sponge layer as passed to the C++ solver (set_sponge)
         self._drag = self._rotation = None
         self._planes = False    # the rotation is set per plane in the C++ solver
-        self._sharp_bodies = False  # interpolated or IBM bodies exist (not kept in the cell ids)
 
     # ---- description ------------------------------------------------------
     @property
@@ -808,12 +847,29 @@ class Solver:
             returned, for :meth:`update_porous`. Call once per shape, each
             with its own porosity. Boundary cells and the cells of bodies
             (ids 1..127) stay as they are; where two porous shapes overlap,
-            the later one takes the cells. A zone does not move and has no
-            sharp wall: ``method`` other than "auto" or "staircase",
-            ``velocity``, ``angular_velocity`` and ``spring`` are errors. Add
-            porous shapes before bodies with an interpolated wall and IBM
-            bodies (a RuntimeError otherwise: marking the cells would remove
-            them); "staircase" bodies may come first.
+            the later one takes the cells. A porous shape has no sharp wall:
+            ``method`` other than "auto" or "staircase" is an error.
+            Porous shapes and bodies can be added in any order.
+
+            With ``velocity``, ``angular_velocity`` or ``spring`` (also
+            ``velocity=(0, 0)``) the porous shape moves like an IBM body, with
+            :meth:`set_body_motion`, :meth:`body_position`,
+            :meth:`body_history` and :meth:`boundary_force` under its id. No
+            cell is marked then: the medium fills the part of each cell that
+            the shape covers, which changes smoothly while it moves, and the
+            drag acts on the velocity of the fluid relative to the body,
+            ``u - (V + Omega x (x - centre))``. The body force acts on the
+            fluid in the pores (``eps`` of it) and the momentum flux of the
+            pores is ``u u / eps`` in the frame of the body, as in a zone at
+            rest. ``spring``: ``mass`` is the mass of the solid matrix
+            alone and ``mass_ratio`` its ratio to the fluid that the shape
+            displaces; the fluid in the pores is carried by the drag. The
+            centre is the centroid of the shape. Not together with a sponge
+            layer, finite-volume scalars, a phase field, a checkpoint or the
+            adjoint, and not where a porous zone at rest lies. On a refined
+            grid the shape lies on one level under the rules of an IBM body:
+            the blocks of that level cover its path, or go with it with
+            adaptive refinement.
 
         max_level: the level of the blocks around the shape with adaptive
             refinement (``refine=`` and ``set_adaptive_refinement()``, see
@@ -830,12 +886,7 @@ class Solver:
         off = [float(offset)] * 3 if _np.isscalar(offset) else [float(o) for o in offset]
         off = (off + [0.0] * 3)[:3]
         if porosity is not None:
-            _check_porous_shape(method, velocity, angular_velocity, spring, permeability)
-            if self._sharp_bodies:
-                raise RuntimeError("add_geometry: add porous shapes before bodies with an "
-                                   "interpolated wall and IBM bodies (marking the porous cells "
-                                   "would remove these bodies), or use method='staircase' for "
-                                   "the bodies")
+            _check_porous_shape(method, permeability)
             from . import geometry as _geometry  # noqa: PLC0415  (it imports this module)
 
             if self.dim == 2:
@@ -849,9 +900,11 @@ class Solver:
             else:
                 mask = _geometry.from_stl(self.shape, shape, scale=scale, offset=off)
             zone = self.add_porous(porosity, permeability, forchheimer)
-            ids = self.geometry
-            ids[mask & ((ids == 0) | (ids >= 128))] = zone
-            self.geometry = ids
+            self._porous_at_rest[zone] = (shape, scale, off)
+            if velocity is not None or angular_velocity is not None or spring is not None:
+                self._move_porous(zone, velocity, angular_velocity, spring)
+            else:
+                self._c.mark_porous(zone, _np.ascontiguousarray(mask, dtype=_np.uint8).ravel())
             return zone
         if permeability is not None or forchheimer is not None:
             raise ValueError("add_geometry: permeability and forchheimer describe a porous zone; "
@@ -867,7 +920,6 @@ class Solver:
             id = self._c.add_geometry_mesh(_np.ascontiguousarray(shape.vertices).ravel(),
                                            _np.ascontiguousarray(shape.triangles).ravel(),
                                            float(scale), off, method, v, w, sp, dof)
-            self._sharp_bodies |= method.lower() != "staircase"
             if spring is not None:
                 _experimental("A spring-mounted body in 3D")
             return id
@@ -877,7 +929,6 @@ class Solver:
         sp, dof = _spring_args(spring, _polygon_area(pts) * scale**2)
         id = self._c.add_geometry_polygon(_np.ascontiguousarray(pts).ravel(), float(scale),
                                           off, method, v, w, sp, dof)
-        self._sharp_bodies |= method.lower() != "staircase"
         return id
 
     def _motion(self, velocity, angular_velocity):
@@ -890,9 +941,21 @@ class Solver:
             w = _vec3(angular_velocity, 3)
         return v, w
 
+    def _move_porous(self, zone, velocity, angular_velocity, spring):
+        """The porous shape ``zone`` of :meth:`add_geometry` becomes a body that moves."""
+        *cover, volume = _porous_coverage(self.dim, *self._porous_at_rest.pop(zone))
+        sp, dof = _spring_args(spring, volume)
+        self._c.move_porous(zone, *cover, *self._motion(velocity, angular_velocity), sp, dof)
+
     def set_body_motion(self, id: int, velocity=None, angular_velocity=None) -> None:
-        """Change the prescribed motion of an IBM body (constant until changed).
-        The body moves by ``velocity`` each step and turns about its centre."""
+        """Change the prescribed motion of an IBM body or of a porous shape
+        (constant until changed). The body moves by ``velocity`` each step and
+        turns about its centre. A porous shape that was added without motion
+        becomes a moving one at the first call, also with velocity 0: from then
+        on its medium fills the covered part of every cell and the drag acts on
+        the velocity relative to the body (see :meth:`add_geometry`)."""
+        if int(id) in self._porous_at_rest:
+            return self._move_porous(int(id), velocity, angular_velocity, None)
         v, w = self._motion(velocity, angular_velocity)
         self._c.set_body_motion(int(id), v, w)
 
@@ -922,7 +985,12 @@ class Solver:
         """Hydrodynamic force and torque (about ``centre``) on the cells of
         boundary ``id`` (e.g. a body from :meth:`add_geometry`), lattice units
         per step. A wall or velocity boundary: momentum exchange. An IBM body:
-        minus the marker forces plus the inertia of the enclosed fluid. Not
+        minus the marker forces plus the inertia of the enclosed fluid. A
+        porous shape or zone (the id of :meth:`add_geometry` with
+        ``porosity=``, or of :meth:`add_porous`): the drag that the medium
+        took from the fluid in the last step, the sum over its cells of
+        ``rho eps (nu / K + F_eps |u| / sqrt(K)) u`` (Darcy and Forchheimer
+        part) with the velocity ``u`` that :meth:`velocity` returns. Not
         available with a phase field or with shape links. Returns ``(force,
         torque)``: force has ``dim`` components; torque is a number in 2D, a
         3-vector in 3D."""
@@ -1752,7 +1820,7 @@ class Solver:
             raise ValueError("geometry ids must be in 0..255")
         self._c.set_geometry(_np.ascontiguousarray(ids, dtype=_np.uint8).ravel())
         self._geometry_set = True
-        self._sharp_bodies = False
+        self._porous_at_rest = {}
         for id, u in self._profiles.items():  # inlet profiles live on the marked cells
             self._c.set_boundary_profile(id, u)
 

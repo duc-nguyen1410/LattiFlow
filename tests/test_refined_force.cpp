@@ -368,7 +368,10 @@ void errors() {
   check(sim->boundary_force(wall)[0] == 0.0, "  its force is zero: %g", 1);
   check(throws([&] { sim->boundary_force(lattiflow::kFluid); }), "the fluid id: %g", 1);
   check(throws([&] { sim->boundary_force(CellId(wall + 1)); }), "an unregistered id: %g", 1);
-  check(throws([&] { sim->boundary_force(zone); }), "a porous zone: %g", 1);
+  // a porous zone has a force since 0.4.0 (the drag on its medium): no error, zero without cells
+  check(!throws([&] { sim->boundary_force(zone); }), "a porous zone without cells is not refused: %g", 1);
+  check(sim->boundary_force(zone)[0] == 0.0, "  its force is zero: %g", 1);
+  check(throws([&] { sim->boundary_force(CellId(zone + 1)); }), "an unregistered porous id: %g", 1);
 }
 
 }  // namespace

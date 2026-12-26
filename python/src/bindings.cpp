@@ -551,27 +551,27 @@ NB_MODULE(_core, m) {
            })
       .def("set_body_motion",
            [](PySolver& p, int id, std::array<double, 3> velocity, std::array<double, 3> omega) {
-             if (id < 1 || id > 127) throw std::invalid_argument("body id must be 1..127");
+             if (id < 1 || id > 255) throw std::invalid_argument("body id must be 1..255");
              p.s().set_body_motion(lattiflow::CellId(id), velocity, omega);
            })
       .def("body_position",
            [](const PySolver& p, int id) {
-             if (id < 1 || id > 127) throw std::invalid_argument("body id must be 1..127");
+             if (id < 1 || id > 255) throw std::invalid_argument("body id must be 1..255");
              return p.s().body_position(lattiflow::CellId(id));
            })
       .def("body_displacement",
            [](const PySolver& p, int id) {
-             if (id < 1 || id > 127) throw std::invalid_argument("body id must be 1..127");
+             if (id < 1 || id > 255) throw std::invalid_argument("body id must be 1..255");
              return p.s().body_displacement(lattiflow::CellId(id));
            })
       .def("body_velocity",
            [](const PySolver& p, int id) {
-             if (id < 1 || id > 127) throw std::invalid_argument("body id must be 1..127");
+             if (id < 1 || id > 255) throw std::invalid_argument("body id must be 1..255");
              return p.s().body_velocity(lattiflow::CellId(id));
            })
       .def("body_history",  // flat: 9 values per step (displacement, velocity, force)
            [](PySolver& p, int id, bool clear) {
-             if (id < 1 || id > 127) throw std::invalid_argument("body id must be 1..127");
+             if (id < 1 || id > 255) throw std::invalid_argument("body id must be 1..255");
              std::vector<double> v;
              for (const auto& r : p.s().body_history(lattiflow::CellId(id), clear)) {
                v.insert(v.end(), r.displacement.begin(), r.displacement.end());
@@ -582,12 +582,28 @@ NB_MODULE(_core, m) {
            })
       .def("boundary_force",
            [](const PySolver& p, int id, std::array<double, 3> centre) {
-             if (id < 1 || id > 127) throw std::invalid_argument("boundary id must be 1..127");
+             if (id < 1 || id > 255)  // a boundary, a body or a porous zone
+               throw std::invalid_argument("boundary id must be 1..255");
              return p.s().boundary_force(lattiflow::CellId(id), centre);
            })
       .def("add_porous",
            [](PySolver& p, double porosity, double permeability, double forchheimer) {
              return int(p.s().add_porous(make_porous(porosity, permeability, forchheimer)));
+           })
+      .def("move_porous",
+           [](PySolver& p, int id, std::array<int, 3> n, double spacing,
+              std::array<double, 3> origin, std::array<double, 3> centre,
+              const FlatIn<double>& values, std::array<double, 3> velocity,
+              std::array<double, 3> omega, std::array<double, 4> spring, std::array<bool, 3> dof) {
+             if (id < 128 || id > 255) throw std::invalid_argument("porous id must be 128..255");
+             p.s().move_porous(lattiflow::CellId(id),
+                               lattiflow::PorousCoverage{n, spacing, origin, centre, to_vector(values)},
+                               make_geometry_options(1.0, {0, 0, 0}, "auto", velocity, omega, spring, dof));
+           })
+      .def("mark_porous",
+           [](PySolver& p, int id, const FlatIn<lattiflow::CellId>& inside) {
+             if (id < 128 || id > 255) throw std::invalid_argument("porous id must be 128..255");
+             p.s().mark_porous(lattiflow::CellId(id), to_vector(inside));
            })
       .def("update_porous",
            [](PySolver& p, int id, double porosity, double permeability, double forchheimer) {
@@ -1124,27 +1140,27 @@ NB_MODULE(_core, m) {
            })
       .def("set_body_motion",
            [](PyRefined& p, int id, std::array<double, 3> velocity, std::array<double, 3> omega) {
-             if (id < 1 || id > 127) throw std::invalid_argument("body id must be 1..127");
+             if (id < 1 || id > 255) throw std::invalid_argument("body id must be 1..255");
              p.s().set_body_motion(lattiflow::CellId(id), velocity, omega);
            })
       .def("body_position",
            [](const PyRefined& p, int id) {
-             if (id < 1 || id > 127) throw std::invalid_argument("body id must be 1..127");
+             if (id < 1 || id > 255) throw std::invalid_argument("body id must be 1..255");
              return p.s().body_position(lattiflow::CellId(id));
            })
       .def("body_displacement",
            [](const PyRefined& p, int id) {
-             if (id < 1 || id > 127) throw std::invalid_argument("body id must be 1..127");
+             if (id < 1 || id > 255) throw std::invalid_argument("body id must be 1..255");
              return p.s().body_displacement(lattiflow::CellId(id));
            })
       .def("body_velocity",
            [](const PyRefined& p, int id) {
-             if (id < 1 || id > 127) throw std::invalid_argument("body id must be 1..127");
+             if (id < 1 || id > 255) throw std::invalid_argument("body id must be 1..255");
              return p.s().body_velocity(lattiflow::CellId(id));
            })
       .def("body_history",  // flat: 9 values per level-0 step, as for Solver
            [](PyRefined& p, int id, bool clear) {
-             if (id < 1 || id > 127) throw std::invalid_argument("body id must be 1..127");
+             if (id < 1 || id > 255) throw std::invalid_argument("body id must be 1..255");
              std::vector<double> v;
              for (const auto& r : p.s().body_history(lattiflow::CellId(id), clear)) {
                v.insert(v.end(), r.displacement.begin(), r.displacement.end());
@@ -1155,17 +1171,28 @@ NB_MODULE(_core, m) {
            })
       .def("body_level",
            [](const PyRefined& p, int id) {
-             if (id < 1 || id > 127) throw std::invalid_argument("body id must be 1..127");
+             if (id < 1 || id > 255) throw std::invalid_argument("body id must be 1..255");
              return p.s().body_level(lattiflow::CellId(id));
            })
       .def("boundary_force",
            [](const PyRefined& p, int id, std::array<double, 3> centre) {
-             if (id < 1 || id > 127) throw std::invalid_argument("body id must be 1..127");
+             if (id < 1 || id > 255)  // a boundary, a body or a porous zone
+               throw std::invalid_argument("boundary id must be 1..255");
              return p.s().boundary_force(lattiflow::CellId(id), centre);
            })
       .def("add_porous",
            [](PyRefined& p, double porosity, double permeability, double forchheimer) {
              return int(p.s().add_porous(make_porous(porosity, permeability, forchheimer)));
+           })
+      .def("move_porous",
+           [](PyRefined& p, int id, std::array<int, 3> n, double spacing,
+              std::array<double, 3> origin, std::array<double, 3> centre,
+              const FlatIn<double>& values, std::array<double, 3> velocity,
+              std::array<double, 3> omega, std::array<double, 4> spring, std::array<bool, 3> dof) {
+             if (id < 128 || id > 255) throw std::invalid_argument("porous id must be 128..255");
+             p.s().move_porous(lattiflow::CellId(id),
+                               lattiflow::PorousCoverage{n, spacing, origin, centre, to_vector(values)},
+                               make_geometry_options(1.0, {0, 0, 0}, "auto", velocity, omega, spring, dof));
            })
       .def("update_porous",
            [](PyRefined& p, int id, double porosity, double permeability, double forchheimer) {
