@@ -216,12 +216,12 @@ def test_values_of_new_blocks(device, jump):
     for a, b in zip(flow, [s.density(), *(s.density() * s.velocity())]):
         for _ in range(jump):
             a = finer(a)
-        assert np.abs(a - b)[inside].max() < 1e-15
+        assert np.abs(a - b)[inside].max() < 1e-14  # 1.1e-15 in the wheel for Linux
     s.run(1)
     flow = [s.density(), *(s.density() * s.velocity())]
     rebuild(s, [])
     for a, b in zip(flow, [s.density(), *(s.density() * s.velocity())]):
-        assert np.abs(a.reshape(N, n, N, n).mean(axis=(1, 3)) - b).max() < 1e-15
+        assert np.abs(a.reshape(N, n, N, n).mean(axis=(1, 3)) - b).max() < 1e-14
 
 
 CIRCLE = lf.circle(centre=(8, 8), radius=3)

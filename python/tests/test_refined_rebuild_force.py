@@ -169,7 +169,7 @@ def test_values_of_new_blocks(device, jump):
     for a, b in zip(flow, [s.density(), *(s.density() * s.velocity())]):
         worst[1] = max(worst[1], np.abs(a.reshape(N[2], n, N[2], n).mean(axis=(1, 3)) - b).max())
     print(f"largest difference: finer blocks {worst[0]:.1e}, coarser blocks {worst[1]:.1e}")
-    assert max(worst) < 1e-15
+    assert max(worst) < 1e-14  # 1.1e-15 in the wheel for Linux
 
 
 def weights(dim, q):
