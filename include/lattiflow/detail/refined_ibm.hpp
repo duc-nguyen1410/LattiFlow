@@ -199,6 +199,19 @@ struct IbmAccumulate {
 };
 
 // The immersed bodies of a refined solver and their per-level data.
+// New blocks during a run: the force field of block k is that of the block from(k) that it was
+// before (-1: the block is new and has none).
+template <class CView, class IndexView>
+struct IbmFieldStays {
+  CView now, before;
+  IndexView from;
+  int cells;
+  KOKKOS_FUNCTION void operator()(const int k) const {
+    if (from(k) < 0) return;
+    for (int p = 0; p < cells; ++p) now(p, k) = before(p, from(k));
+  }
+};
+
 template <class S, class Exec, class Real, int B>
 class RefinedIbm {
  public:
@@ -845,16 +858,11 @@ class RefinedIbm {
         host(k) = old == was[L].nblocks ? -1 : old;
       }
       Kokkos::deep_copy(from, host);
-      const int cells = Shape::cells;
       for (auto& f : l.field) {
-        const CView before = f;
         const CView now("lattiflow::refined_ibm_field", Shape::cells, l.nblocks + 1);
         Kokkos::parallel_for(
             "lattiflow::refined_ibm_blocks_stay", Kokkos::RangePolicy<Exec>(0, l.nblocks),
-            KOKKOS_LAMBDA(const int k) {
-              if (from(k) < 0) return;
-              for (int p = 0; p < cells; ++p) now(p, k) = before(p, from(k));
-            });
+            IbmFieldStays<CView, Kokkos::View<int*, DeviceT>>{now, f, from, Shape::cells});
         f = now;
       }
       l.mom = FView("lattiflow::refined_ibm_moments", Shape::cells, 4, l.nblocks + 1);
