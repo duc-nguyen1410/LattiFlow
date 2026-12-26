@@ -581,7 +581,10 @@ class RefinedSolver:
         exchange over its links on every level, at the end of the last
         level-0 step. An IBM body: minus the marker forces plus the inertia
         of the enclosed fluid, averaged over the steps of its level in the
-        last level-0 step. Level-0 units per level-0 step (2D: per level-0
+        last level-0 step. A porous shape or zone: the drag that the medium
+        takes from the fluid at the end of the last level-0 step, summed over
+        its cells on every level with their volume. Level-0 units per level-0
+        step (2D: per level-0
         cell of length). Returns ``(force, torque)``: torque is a number in
         2D, a 3-vector in 3D."""
         self._ready()

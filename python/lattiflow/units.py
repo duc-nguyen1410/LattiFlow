@@ -2706,6 +2706,10 @@ class Simulation:
         body stands for a cylinder of any length. Torque:
         ``solver.boundary_force`` (lattice units).
 
+        A porous shape (the id of ``add_geometry(..., porosity=)``): the drag
+        that its medium takes from the fluid passing through it, on the
+        regular grid and on refined grids.
+
         Not for a free-slip or partial-slip face: the value there is not the
         force on it, nor the wind stress. With a Stokes drift the force on a
         wall of the vertical axis is the one of u: it includes the viscous

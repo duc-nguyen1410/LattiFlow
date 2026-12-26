@@ -10,6 +10,7 @@
 //   refined_output.hpp   density / velocity / scalar of a block cell
 //   refined_post.hpp     derived fields and reductions on the grid of one level
 //   refined_force.hpp    force and torque on a bounce-back wall (momentum exchange)
+//   refined_porous_force.hpp  force and torque on the medium of a porous zone
 //   refined_ibm.hpp      immersed (IBM) bodies on their level
 //   refined_links.hpp    resting bodies with an interpolated wall (link fractions)
 //   refined_rebuild.hpp  new blocks during a run (refined_store.hpp: the memory kept for them)
@@ -58,6 +59,7 @@
 #include "lattiflow/detail/refined_links.hpp"
 #include "lattiflow/detail/refined_moments.hpp"
 #include "lattiflow/detail/refined_output.hpp"
+#include "lattiflow/detail/refined_porous_force.hpp"
 #include "lattiflow/detail/refined_post.hpp"
 #include "lattiflow/detail/refined_step.hpp"
 #include "lattiflow/detail/refined_store.hpp"
@@ -728,11 +730,12 @@ class RefinedKokkosSolver final : public RefinedSolver {
   std::array<double, 6> boundary_force(CellId id, std::array<double, 3> centre) const override {
     no_two_fluids("boundary_force");
     if (ibm_.has(id)) return ibm_.force(id, centre);
+    if (id >= kFirstPorousId && id < next_porous_) return porous_force(id, centre);
     if (!is_boundary(id) || id >= next_id_)
       throw std::invalid_argument("lattiflow::RefinedSolver::boundary_force: id " +
                                   std::to_string(int(id)) +
                                   " is neither a boundary registered with add_boundary() nor a "
-                                  "body added with add_geometry()");
+                                  "body or porous zone added with add_geometry() or add_porous()");
     require_built("boundary_force");
     std::array<double, 6> out{};
     for (int L = 0; L < num_levels(); ++L) {
@@ -750,6 +753,38 @@ class RefinedKokkosSolver final : public RefinedSolver {
       Kokkos::View<double*, Kokkos::HostSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged>> res(
           sum.data(), 6);
       Kokkos::parallel_reduce("lattiflow::refined_momentum_exchange",
+                              Policy(0, Shape::interior * l.nblocks), fn, res);
+      Kokkos::fence();
+      const double scale = std::ldexp(1.0, -(D - 1) * L);
+      for (int k = 0; k < 6; ++k) out[k] += scale * sum[k];
+    }
+    return out;
+  }
+  // The drag that the medium of porous zone `id` took from the fluid at the end of the last
+  // level-0 step and its moment about `centre`: the cells of every level with their volume
+  // (refined_porous_force.hpp), in level-0 units.
+  std::array<double, 6> porous_force(CellId id, std::array<double, 3> centre) const {
+    require_built("boundary_force");
+    std::array<double, 6> out{};
+    for (int L = 0; L < num_levels(); ++L) {
+      const Level& l = levels_[L];
+      if (l.nblocks == 0) continue;
+      WhereView coords("lattiflow::block_coords", l.nblocks);
+      Kokkos::deep_copy(coords,
+                        Kokkos::View<const int* [3], Kokkos::LayoutRight, Kokkos::HostSpace,
+                                     Kokkos::MemoryTraits<Kokkos::Unmanaged>>(l.coords[0].data(),
+                                                                              l.nblocks));
+      const ScalarsT sc = scalars_for(L, true, true);  // the force of the stored populations
+      const auto ib = ibm_.field(L);
+      BlockPorousDrag<S, SS, Real, FView, FlagView, TableView, ScalarsT, std::decay_t<decltype(ib)>,
+                      SrcT, WhereView, B>
+          fn{6, l.cur, FView(), l.flags, table_, sc, sc.buoy.f0[0], sc.buoy.f0[1], sc.buoy.f0[2],
+             state_viscosity(L), std::ldexp(1.0, -L), ib, sources(L, true), coords, id,
+             {centre[0], centre[1], centre[2]}};
+      std::array<double, 6> sum{};
+      Kokkos::View<double*, Kokkos::HostSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged>> res(
+          sum.data(), 6);
+      Kokkos::parallel_reduce("lattiflow::refined_porous_force",
                               Policy(0, Shape::interior * l.nblocks), fn, res);
       Kokkos::fence();
       const double scale = std::ldexp(1.0, -(D - 1) * L);

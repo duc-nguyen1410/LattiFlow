@@ -912,7 +912,12 @@ class Solver:
         """Hydrodynamic force and torque (about ``centre``) on the cells of
         boundary ``id`` (e.g. a body from :meth:`add_geometry`), lattice units
         per step. A wall or velocity boundary: momentum exchange. An IBM body:
-        minus the marker forces plus the inertia of the enclosed fluid. Not
+        minus the marker forces plus the inertia of the enclosed fluid. A
+        porous shape or zone (the id of :meth:`add_geometry` with
+        ``porosity=``, or of :meth:`add_porous`): the drag that the medium
+        took from the fluid in the last step, the sum over its cells of
+        ``rho eps (nu / K + F_eps |u| / sqrt(K)) u`` (Darcy and Forchheimer
+        part) with the velocity ``u`` that :meth:`velocity` returns. Not
         available with a phase field or with shape links. Returns ``(force,
         torque)``: force has ``dim`` components; torque is a number in 2D, a
         3-vector in 3D."""

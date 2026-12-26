@@ -604,6 +604,9 @@ class Solver {
   // time step (force on the body, from the fluid). For an IBM body: minus the
   // sum of the marker forces of the last time step, plus the translational
   // inertia of the enclosed fluid (volume * change of velocity in that step).
+  // For the id of a porous zone (add_porous()): the drag that the medium took
+  // from the fluid in the last time step, the sum over the cells of the zone of
+  // rho eps (nu / K + F_eps |u| / sqrt(K)) u, and its moment about `centre`.
   virtual std::array<double, 6> boundary_force(CellId id,
                                                std::array<double, 3> centre = {0.0, 0.0, 0.0}) const = 0;
   // Prescribed motion of an IBM body (constant until changed); the body

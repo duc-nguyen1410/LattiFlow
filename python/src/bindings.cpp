@@ -569,7 +569,8 @@ NB_MODULE(_core, m) {
            })
       .def("boundary_force",
            [](const PySolver& p, int id, std::array<double, 3> centre) {
-             if (id < 1 || id > 127) throw std::invalid_argument("boundary id must be 1..127");
+             if (id < 1 || id > 255)  // a boundary, a body or a porous zone
+               throw std::invalid_argument("boundary id must be 1..255");
              return p.s().boundary_force(lattiflow::CellId(id), centre);
            })
       .def("add_porous",
@@ -1147,7 +1148,8 @@ NB_MODULE(_core, m) {
            })
       .def("boundary_force",
            [](const PyRefined& p, int id, std::array<double, 3> centre) {
-             if (id < 1 || id > 127) throw std::invalid_argument("body id must be 1..127");
+             if (id < 1 || id > 255)  // a boundary, a body or a porous zone
+               throw std::invalid_argument("boundary id must be 1..255");
              return p.s().boundary_force(lattiflow::CellId(id), centre);
            })
       .def("add_porous",

@@ -16,6 +16,7 @@
 //   scalar.hpp ............ advection-diffusion of scalars
 //   fields.hpp ............ initial states and outputs
 //   momentum_exchange.hpp . force and torque on walls
+//   porous_force.hpp ...... force and torque on the medium of a porous zone
 //   phase_field.hpp ....... two-phase flow: per-cell phase-field physics
 //   phase_step.hpp ........ two-phase flow: kernels of the regular solver
 //   derivatives.hpp ....... post-processing: grad, div, curl, vortex criteria
@@ -61,6 +62,7 @@
 #include "lattiflow/detail/moments.hpp"
 #include "lattiflow/detail/momentum_exchange.hpp"
 #include "lattiflow/detail/phase_step.hpp"
+#include "lattiflow/detail/porous_force.hpp"
 #include "lattiflow/detail/reductions.hpp"
 #include "lattiflow/detail/scalar.hpp"
 #include "lattiflow/detail/scalar_adjoint_solver.hpp"
@@ -362,9 +364,10 @@ class KokkosSolver final : public Solver {
   std::array<double, 6> boundary_force(CellId id, std::array<double, 3> centre) const override {
     for (std::size_t b = 0; b < ibm_.size(); ++b)
       if (ibm_[b].id == id) return ibm_force(int(b), centre);
+    if (id >= kFirstPorousId && id < next_porous_) return porous_force(id, centre);
     if (!is_boundary(id) || id >= next_id_)
       throw std::invalid_argument("lattiflow::boundary_force: id " + std::to_string(int(id)) +
-                                  " is not a registered boundary");
+                                  " is not a registered boundary or porous zone");
     no_phase("boundary_force");
     if (shape_.num_links() > 0)
       throw std::logic_error("lattiflow::boundary_force: not available with the links of a shape "
@@ -3343,6 +3346,25 @@ class KokkosSolver final : public Solver {
       out[5] += r[0] * f[1] - r[1] * f[0];
     }
     for (int a = 0; a < 3; ++a) out[a] += ibm_[b].inertia[a];
+    return out;
+  }
+
+  // The drag that the medium of porous zone `id` took from the fluid in the last step, and
+  // its moment about `centre` (porous_force.hpp).
+  std::array<double, 6> porous_force(CellId id, std::array<double, 3> centre) const {
+    no_phase("boundary_force");
+    std::array<double, 6> out{};
+    Kokkos::View<double*, Kokkos::HostSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged>> res(out.data(),
+                                                                                          6);
+    with_output_forcing([&](const auto& F) {
+      using Fn = PorousDrag<S, FView, FlagView, TableView, std::decay_t<decltype(F)>>;
+      Kokkos::parallel_reduce("lattiflow::porous_force",
+                              Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>>(0, cells_),
+                              Fn{6, f_, flags_, table_, F, state_viscosity_, id, cfg_.nx, cfg_.ny,
+                                 cfg_.nz, {centre[0], centre[1], centre[2]}},
+                              res);
+    });
+    Kokkos::fence();
     return out;
   }
 
