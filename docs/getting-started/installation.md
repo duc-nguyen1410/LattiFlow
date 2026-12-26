@@ -5,6 +5,16 @@ Linux and WSL2 (see [Install](../index.md#install) on the front page). This
 page builds LattiFlow from source, which a GPU needs and which is tuned for
 your machine.
 
+```{image} ../pictures/install_ways.png
+:alt: A choice of three: pip for newcomers and small cases; when that is too slow, a build for the GPU if there is an NVIDIA GPU in the computer, else a build for the processor; each with what it needs and its commands
+:width: 100%
+:target: ../_images/install_ways.png
+```
+
+*The way on the left is on the front page; this page explains the other two. The times
+are for the library, measured on a server (step 2 below). Click the picture to enlarge
+it.*
+
 Linux or WSL2 on Windows; no `sudo` needed.
 
 **You need:** Linux or WSL2 on Windows, an NVIDIA GPU with its driver (on WSL

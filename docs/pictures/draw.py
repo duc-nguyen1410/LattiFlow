@@ -1860,6 +1860,68 @@ def first_vortex():
     say(*at(0.10, 0.45), "the five speeds that the run prints", RED, 12, zorder=6)
 
 
+@picture(5.80)
+def install_ways():
+    """Three ways to install: for whom, what each needs and its commands (index.md, getting-started/installation.md)."""
+    band(0.15, 5.65, "Which way to install fits your computer?")
+
+    def chip(x, y, colour):
+        """A processor with four cores."""
+        for q in (-0.15, -0.05, 0.05, 0.15):
+            ax.plot([x + q] * 2, [y - 0.34, y + 0.34], color=colour, lw=1.6, zorder=6)
+            ax.plot([x - 0.34, x + 0.34], [y + q] * 2, color=colour, lw=1.6, zorder=6)
+        ax.add_patch(Rectangle((x - 0.25, y - 0.25), 0.50, 0.50, fc="white", ec=colour, lw=1.8, zorder=7))
+        for i in (-0.17, 0.03):
+            for j in (-0.17, 0.03):
+                ax.add_patch(Rectangle((x + i, y + j), 0.14, 0.14, fc=tint(colour, 0.55), ec="none", zorder=8))
+
+    def graphics_card(x, y, colour):
+        ax.plot([x - 0.78, x - 0.70, x - 0.70], [y + 0.30, y + 0.30, y - 0.34], color=colour, lw=2.2, zorder=6)
+        ax.add_patch(Rectangle((x - 0.40, y - 0.33), 0.62, 0.12, fc=tint(colour, 0.55), ec="none", zorder=6))
+        ax.add_patch(FancyBboxPatch((x - 0.70, y - 0.22), 1.46, 0.48, zorder=7, fc="white", ec=colour, lw=1.8,
+                                    boxstyle="round,pad=0,rounding_size=0.06"))
+        for q in (-0.34, 0.40):
+            ax.add_patch(plt.Circle((x + q, y + 0.02), 0.18, fc=tint(colour, 0.20), ec=colour, lw=1.3, zorder=8))
+            for a in np.arange(5) * 2 * np.pi / 5:
+                ax.plot([x + q, x + q + 0.15 * np.cos(a)], [y + 0.02, y + 0.02 + 0.15 * np.sin(a)], color=colour, lw=1.2, zorder=9)
+
+    for x, colour, title, icon, lines, code, time in (
+            (2.10, GREEN, "pip: nothing to build", chip,
+             ("runs on the processor", "Python 3.10 or newer on Linux or WSL2;", "3.12 or newer on Windows itself, where", "it is several times slower"),
+             ("pip install lattiflow",), "ready to run on x86-64 (Intel, AMD)"),
+            (6.00, BLUE, "Build for the GPU", graphics_card,
+             ("runs on the GPU", "Linux or WSL2, git, Miniforge;", "an NVIDIA card, GTX 10xx to RTX 50xx"),
+             ("bash scripts/setup_wsl_env.sh", "bash scripts/build.sh release --no-test", "bash scripts/install_python.sh"),
+             "13 minutes to compile on 32 cores"),
+            (9.90, AMBER, "Build for the processor", chip,
+             ("runs on the processor, tuned for it", "Linux or WSL2, git, Miniforge"),
+             ("bash scripts/setup_wsl_env.sh --cpu", "bash scripts/build.sh cpu", "PYTHONPATH=build/cpu/python python ..."),
+             "17 minutes to compile on 4 cores")):
+        ax.add_patch(FancyBboxPatch((x - 1.75, 0.80), 3.50, 3.28, zorder=3, fc=tint(colour, 0.07), ec=colour, lw=1.8,
+                                    boxstyle="round,pad=0,rounding_size=0.10"))
+        say(x, 3.85, title, fs=12.5, weight="bold", ha="center", zorder=6)
+        icon(x, 3.36, colour)
+        for k, line in enumerate(lines):
+            say(x, 2.84 - 0.22 * k - 0.05 * (k > 0), line, INK if k == 0 else GREY, 10.8, ha="center", zorder=6)
+        for k, line in enumerate(code):
+            say(x, 1.52 + 0.115 * (len(code) - 1) - 0.23 * k, line, colour, 12.5 if len(code) == 1 else 9.8, ha="center", zorder=6, **MONO)
+        say(x, 1.00, time, fs=10.8, ha="center", zorder=6)
+
+    for x, w, colour, text in ((2.10, 3.50, GREEN, "You are new, or your cases are small"),
+                               (7.95, 3.70, SLATE, "Is there an NVIDIA GPU in the computer?")):
+        ax.add_patch(FancyBboxPatch((x - w / 2, 4.70), w, 0.42, zorder=5, fc="white", ec=colour, lw=1.5,
+                                    boxstyle="round,pad=0,rounding_size=0.10"))
+        say(x, 4.91, text, fs=11.5, ha="center", zorder=6)
+    arrow((2.10, 4.70), (2.10, 4.12), GREEN)
+    arrow((3.85, 4.91), (6.06, 4.91), SLATE)
+    say(4.95, 5.07, "too slow for your cases", fs=10.8, ha="center")
+    for x0, x1, word, side in ((6.90, 6.30, "yes", "right"), (9.00, 9.60, "no", "left")):
+        arrow((x0, 4.70), (x1, 4.12), SLATE)
+        say((x0 + x1) / 2 + (-0.12 if side == "right" else 0.12), 4.44, word, fs=11.5, weight="bold", ha=side)
+    say(6.00, 0.54, 'Your scripts stay the same: device="auto", the default, takes the GPU when the build is for one.', fs=11, ha="center")
+    say(6.00, 0.31, "pip has double and single precision. A build has double precision; single is an option of the build.", GREY, 10.5, ha="center")
+
+
 def swirl(x, y, r, colour=RED):
     """A vortex."""
     t = np.linspace(1.2, 3.3 * np.pi, 90)

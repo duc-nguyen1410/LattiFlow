@@ -348,19 +348,20 @@ All notable changes to LattiFlow are listed here. The format follows
 - Pictures on pages of the user guide and of the methods that had little but text: the parts of a
   script and the page of the user guide for each (user guide, quick start), the interface between
   two fluids as the phase field holds it (two-phase flow), the two buffers of a time step and the
-  order of their bytes (GPUs and CPUs), the nine numbers of a cell, their two sums, the equilibrium
-  and the collision (methods, LBM fundamentals, equilibrium, moments), one time step and the first
-  simulation for beginners (the method in 30 minutes, which now has six pictures), how the forces on
-  a cell add up and where they enter the time step (forces, LBM fundamentals), the populations of a
-  scalar and its two links to the flow (scalars), the layers of the code from a script down to
-  Kokkos (reading the code), an immersed body on a refined grid with its markers and the margin it
-  needs (immersed bodies on refined grids), the force on a wall as the momentum that crosses its
-  links (bodies, methods), what a marker of an immersed body does in a time step (methods, immersed
-  bodies on refined grids), what `Simulation` chooses from your inputs (physical units), what is due
-  at which time step of a run (running a simulation), the blocks of a refined grid drawn from
-  `sim.blocks` and what adaptive refinement does during a run (grid refinement), the three ways to
-  put a body on the grid (bodies), the limits of `lf.check()` as bars (preflight checks), what a
-  no-slip, a free-slip and a partial-slip wall send back into the fluid (boundary catalogue), how a
+  order of their bytes (GPUs and CPUs), which way to install fits your computer (getting started,
+  installation), the nine numbers of a cell, their two sums, the equilibrium and the collision
+  (methods, LBM fundamentals, equilibrium, moments), one time step and the first simulation for
+  beginners (the method in 30 minutes, which now has six pictures), how the forces on a cell add up
+  and where they enter the time step (forces, LBM fundamentals), the populations of a scalar and its
+  two links to the flow (scalars), the layers of the code from a script down to Kokkos (reading the
+  code), an immersed body on a refined grid with its markers and the margin it needs (immersed
+  bodies on refined grids), the force on a wall as the momentum that crosses its links (bodies,
+  methods), what a marker of an immersed body does in a time step (methods, immersed bodies on
+  refined grids), what `Simulation` chooses from your inputs (physical units), what is due at which
+  time step of a run (running a simulation), the blocks of a refined grid drawn from `sim.blocks`
+  and what adaptive refinement does during a run (grid refinement), the three ways to put a body on
+  the grid (bodies), the limits of `lf.check()` as bars (preflight checks), what a no-slip, a
+  free-slip and a partial-slip wall send back into the fluid (boundary catalogue), how a
   finite-volume scalar is moved (scalar guide, finite-volume scalars), what crosses the edge between
   two levels (level coupling), which collision model fits which flow (collision operators), where a
   sponge layer acts and how its rate rises towards the face (source terms and sponge layers), what
