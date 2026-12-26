@@ -567,23 +567,52 @@ def ocean_box(boxes, device="cpu", sponge=False):
         s.set_sponge(lambda x, y, z: 0.05 * (z < 12.0), velocity=(0.01, 0.005, 0.0))
     s.set_rotation(lambda z: turning(z, LEVELS[2]))
     s.set_uniform(1.0, (0.0, 0.0, 0.0))
+    s.run(0)                                   # the blocks are made here
     return s
 
 
-def made_at_the_start(kind, device="cpu", sponge=False, steps=60):
-    """Blocks made by rebuild() before the first step against the same blocks from the start:
-    largest difference of the velocity after ``steps`` steps, and the largest velocity."""
-    fixed, made = ocean_box(level_boxes(kind), device, sponge), ocean_box([], device, sponge)
-    assert rebuild(made, level_boxes(kind))["changed"] and made.num_levels == 2
-    a, b = fixed.run(steps).velocity(), made.run(steps).velocity()
-    return np.abs(a - b).max(), np.abs(a).max()
+def steady_stress_through_a_change(device="cpu"):
+    """The steady shear flow under a stress (16 x 32 cells), then the upper half goes to level 1
+    and back: largest change of the velocity on level 0 after each change and 2000 steps more,
+    relative to the largest velocity."""
+    s = layer([], device, (16, 32), (2e-5, 0.0))[0]
+    s.run(12 * 30**2 * 10)                               # 12 H^2 / nu
+    before, out = s.velocity(0), []
+    for boxes in ([((0, 17, 0), (15, 31, 0), 1)], []):
+        assert rebuild(s, boxes)["changed"]
+        out.append(np.abs(s.run(2000).velocity(0) - before).max() / np.abs(before).max())
+    return out
+
+
+def fixed_point_through_a_change(kind, device="cpu"):
+    """A sponge and the same rotation in every plane, given per plane: the flow goes to the
+    fixed point W_inf = rate W_t / (rate + i f) on level 0, then the blocks change and it
+    must stay there. |W - W_inf| / |W_inf| before the change and 400 steps after it, and the
+    largest vertical velocity."""
+    target, u0 = np.array([0.02, 0.0, 0.0]), np.array([0.03, -0.01, 0.004])
+    s = lf.Solver(LEVELS, tau=0.8, device=device, refine=[])
+    s.set_sponge(np.full(s.shape, RATE), velocity=target)
+    s.set_rotation(lambda z: np.tile((0.0, 0.0, F_Z), (len(z), 1)))
+    s.set_fields(1.0, np.broadcast_to(u0[:, None, None, None], (3,) + s.shape).copy())
+    w_inf = RATE * target[0] / (RATE + 1j * F_Z)
+
+    def error():
+        u = s.velocity()
+        return np.abs(u[0] + 1j * u[1] - w_inf).max() / abs(w_inf), np.abs(u[2]).max()
+
+    before = error()[0]
+    s.run(4000)
+    assert rebuild(s, level_boxes(kind))["changed"] and s.num_levels == 2
+    s.run(400)
+    return (before,) + error()
 
 
 @pytest.mark.parametrize("device", DEVICES)
-@pytest.mark.parametrize("kind, sponge", [("top", False), ("side", False), ("corner", True)])
-def test_blocks_made_at_the_start_are_fixed_blocks(device, kind, sponge):
-    difference, velocity = made_at_the_start(kind, device, sponge)
-    assert velocity > 1e-3 and difference < 1e-15
+def test_steady_states_stay_when_the_blocks_change(device):
+    assert max(steady_stress_through_a_change(device)) < 1e-10
+    for kind in ("top", "side"):
+        before, after, vertical = fixed_point_through_a_change(kind, device)
+        assert before > 0.1 and after < 1e-12 and vertical < 1e-14
 
 
 def changing_blocks(device="cpu", sponge=True, steps=40):

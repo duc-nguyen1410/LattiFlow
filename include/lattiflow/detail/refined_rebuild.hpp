@@ -1453,6 +1453,8 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
           store_moments(L, levels_[L].old, scalars_for(L, false, true), out, -1, plane_sources(L, true));
         else if (record && sources_on())
           store_moments(L, levels_[L].old, scalars_for(L, false, true), out, -1, sources(L, true));
+        else if (any_stress())  // the stress enters with the streaming: no sources, the same moments
+          store_moments(L, levels_[L].old, scalars_for(L, false, true), out, -1, SrcPlanesT{});
         else
           store_moments(L, levels_[L].old, scalars_for(L, false, true), out, -1, NoBlockSources{});
         levels_[L].mom_cells = own;
