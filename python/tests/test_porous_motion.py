@@ -101,18 +101,24 @@ def test_galilean_pair():
     assert abs(moving[:, 1] - resting[:, 1]).max() < 0.01 * resting[-1, 0]
 
 
-def test_velocity_zero_is_close_to_the_zone_at_rest():
-    # the same shape as marked cells (at rest) and as a moving shape with velocity 0
+@pytest.mark.parametrize("eps, K, collision", [(1.0, 1.0, "bgk"), (0.4, 20.0, "bgk"), (0.4, 20.0, "trt"),
+                                               (0.4, 20.0, "mrt"), (0.4, 20.0, "hrr"), (0.25, 50.0, "trt")])
+def test_velocity_zero_is_close_to_the_zone_at_rest(eps, K, collision):
+    # the same shape as marked cells (at rest), as a moving shape with velocity 0, and moving
+    # through fluid at rest. Porosity below 1: the momentum flux u u / eps of the pores
+    # (without it the force is 13 % and more too high at porosity 0.4)
     out = []
-    for motion in ({}, {"velocity": (0.0, 0.0)}):
-        s = box(u=(0.04, 0.0))
-        z = s.add_geometry(DISC, offset=(40.3, 32.4), porosity=1.0, permeability=1.0, forchheimer=0,
+    for motion in ({}, {"velocity": (0.0, 0.0)}, {"velocity": (-0.08, 0.0)}):
+        s = box(u=(0.0, 0.0) if "velocity" in motion and motion["velocity"][0] else (0.08, 0.0),
+                collision=collision)
+        z = s.add_geometry(DISC, offset=(40.3, 32.4), porosity=eps, permeability=K, forchheimer=0,
                            **motion)
         s.run(400)
-        out.append(s.boundary_force(z, centre=(40.3, 32.4)))
-    (f0, t0), (f1, t1) = out
-    assert f0[0] > 1e-3
-    np.testing.assert_allclose(f1[0], f0[0], rtol=0.02)
+        out.append(s.boundary_force(z, centre=(40.3, 32.4))[0][0])
+    rest, zero, moving = out
+    assert rest > 5e-3
+    np.testing.assert_allclose(zero, rest, rtol=0.015)  # 0.6 to 1.0 % measured
+    np.testing.assert_allclose(moving, zero, rtol=0.004)  # 0.05 to 0.22 % measured
 
 
 def test_turning_shape():
