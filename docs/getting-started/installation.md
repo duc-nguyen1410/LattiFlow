@@ -11,9 +11,8 @@ your machine.
 :target: ../_images/install_ways.png
 ```
 
-*The way on the left is on the front page; this page explains the other two. The times
-are for the library, measured on a server (step 2 below). Click the picture to enlarge
-it.*
+*The way on the left is on the front page; this page explains the other two. The times are
+for the library alone (step 2 below). Click the picture to enlarge it.*
 
 Linux or WSL2 on Windows; no `sudo` needed.
 
