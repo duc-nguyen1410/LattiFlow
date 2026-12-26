@@ -12,6 +12,11 @@
 // dense array. Every cell within 3 cells of the body's box (delta support 2 +
 // 1) must belong to that level, so no interface cell is ever forced.
 //
+// With adaptive refinement (refined_follow.hpp) the level of a body is given
+// (Body::want) and the blocks of that level go with the body: box() is what a
+// look asks for, steps_inside() says how long the body stays where it may be,
+// and built() keeps the bodies when the blocks change during a run (Change).
+//
 // Per step of level L, in step_level() (refined_impl.hpp):
 //   forcing(L)  BlockIbmMoments (rho, u0 in a box around each body; also
 //               clears the force field there), then kIbmIterations x
@@ -259,7 +264,7 @@ class RefinedIbm {
     bodies_.push_back(std::move(b));
     if (built_) {
       try {
-        place(int(bodies_.size()) - 1, "add_geometry");
+        place(int(bodies_.size()) - 1, "add_geometry", true);
       } catch (...) {
         bodies_.pop_back();
         throw;
@@ -293,41 +298,33 @@ class RefinedIbm {
       }
   }
 
-  // After build(): the block lookup of every level (coords: block
-  // coordinates per level; nb0: level-0 blocks per direction), then place
-  // the bodies.
+  // What built() does with the bodies: place them anew (build(), the start of a run), keep
+  // them as they are (new blocks during a run), or put each on its level without a look at
+  // its surroundings: because its state is read from a file next (File), or because the blocks
+  // around it are made next (Later: build() before adaptive_start()). For one call of built().
+  enum class Change { Place, Keep, File, Later };
+  void at_next_change(Change c) { next_ = c; }
+
+  // After build() and after every change of the blocks: the block lookup of
+  // every level (coords: block coordinates per level; nb0: level-0 blocks per
+  // direction), then the bodies as at_next_change() said (Change::Place if it
+  // was not called).
   void built(const std::vector<std::vector<std::array<int, 3>>>& coords, std::array<int, 3> nb0) {
+    const Change how = next_;
+    next_ = Change::Place;
     nb0_ = nb0;
+    if (how == Change::Keep) return keep(coords);
     lev_.assign(coords.size(), LevelData{});
-    for (std::size_t L = 0; L < coords.size(); ++L) {
-      LevelData& l = lev_[L];
-      l.nblocks = int(coords[L].size());
-      int hi[3] = {0, 0, 0};
-      for (int a = 0; a < 3; ++a) {
-        l.lo[a] = 1 << 30;
-        hi[a] = -1;
-      }
-      for (const auto& c : coords[L])
-        for (int a = 0; a < 3; ++a) {
-          l.lo[a] = std::min(l.lo[a], c[a]);
-          hi[a] = std::max(hi[a], c[a]);
-        }
-      for (int a = 0; a < 3; ++a) l.n[a] = l.nblocks ? hi[a] - l.lo[a] + 1 : 1;
-      if (!l.nblocks) l.lo[0] = l.lo[1] = l.lo[2] = 0;
-      l.host_blk.assign(std::size_t(l.n[0]) * l.n[1] * l.n[2], l.nblocks);
-      for (int k = 0; k < l.nblocks; ++k) {
-        const auto& c = coords[L][k];
-        l.host_blk[c[0] - l.lo[0] + std::size_t(l.n[0]) * (c[1] - l.lo[1] + std::size_t(l.n[1]) *
-                                                           (c[2] - l.lo[2]))] = k;
-      }
-    }
+    for (std::size_t L = 0; L < coords.size(); ++L) lookup(lev_[L], coords[L]);
     built_ = true;
-    for (int b = 0; b < int(bodies_.size()); ++b) place(b, "build");
+    for (int k = 0; k < int(bodies_.size()); ++k)
+      place(k, how == Change::File ? "load_checkpoint" : "build", how == Change::Place);
   }
 
   // Back to the state before built() (a build that failed).
   void unbuild() {
     built_ = false;
+    next_ = Change::Place;
     lev_.clear();
     for (Body& b : bodies_) b.level = -1;
   }
@@ -345,6 +342,57 @@ class RefinedIbm {
     b.V = v;
     b.W = w;
     if (b.level >= 0) apply_motion(b);
+  }
+
+  // ---- the blocks follow the flow (refined_follow.hpp) -------------------------
+  // The level of the blocks around a body (-1: the finest level that holds its centre).
+  void set_level(CellId id, int level) { body(id, "set_adaptive_refinement").want = level; }
+  // Body k of num_bodies(): its id, the level it is on (-1: not placed) and the level given.
+  CellId id_of(int k) const { return bodies_[k].id; }
+  int level_of(int k) const { return bodies_[k].level; }
+  int wanted(int k) const { return bodies_[k].want; }
+
+  // The box that the blocks of body k's level must cover until the next look, in level-0
+  // cells: the cells that check_region() asks for and one more of them, one level-0 cell on
+  // every side, and the way of the body in `every` level-0 steps at its present velocity.
+  RefineBox box(int k, int every) const {
+    const Body& b = bodies_[k];
+    const double f = std::ldexp(1.0, b.want), h = 1.0 / f;
+    const bool placed = b.level == b.want;  // else from the start position (before adaptive_start())
+    RefineBox box;
+    box.level = b.want;
+    for (int a = 0; a < D; ++a) {
+      const double c = placed ? b.s.c[a] : b.c_level0[a] * f, R = placed ? b.radius : b.radius0 * f;
+      const double way = (b.dyn.free[a] ? b.dyn.v[a] : b.V[a]) * every;
+      box.lo[a] = (std::floor(c - R) - 4) * h - 1.0 + std::min(0.0, way);
+      box.hi[a] = (std::ceil(c + R) + 5) * h + 1.0 + std::max(0.0, way);
+    }
+    return box;
+  }
+
+  // The number of the next level-0 steps, at most k, in which every body stays where
+  // check_region() wants it. The centres are those that move() will make (the same sums), so
+  // this is exact for a prescribed motion. A body on springs moves as the flow lets it: one
+  // step at most, with its present velocity and one cell to spare.
+  int steps_inside(int k) const {
+    for (const Body& b : bodies_) {
+      if (b.level < 0) continue;
+      const int sub = 1 << b.level, margin = b.spring ? 4 : 3;
+      if (b.spring) k = std::min(k, 1);
+      double c[3] = {b.s.c[0], b.s.c[1], b.s.c[2]};
+      int j = 0, lo[3], hi[3];
+      for (; j < k * sub && region_inside(lev_[b.level], b, c, margin, lo, hi); ++j)
+        for (int a = 0; a < 3; ++a) c[a] += b.s.V[a];
+      if (b.spring && j == sub && !region_inside(lev_[b.level], b, c, margin, lo, hi)) j = 0;
+      k = std::min(k, j / sub);
+    }
+    return k;
+  }
+
+  // Throws what check_region() says if a body is not inside the cells of its level now.
+  void check_regions(const char* when) const {
+    for (const Body& b : bodies_)
+      if (b.level >= 0) check_region(b, when);
   }
 
   // ---- results (level-0 units) ----------------------------------------------
@@ -458,6 +506,8 @@ class RefinedIbm {
       b.history.resize(std::size_t(r.value<std::uint64_t>()));
       r.array(b.history.data(), b.history.size(), "body history");
     }
+    for (Body& b : bodies_)  // not in the file: no new blocks before the next step
+      for (int a = 0; a < 3; ++a) b.c_forced[a] = b.s.c[a];
     for (LevelData& l : lev_) {
       if (l.bodies.empty()) continue;
       l.nsub = r.value<int>();
@@ -493,6 +543,7 @@ class RefinedIbm {
         b.inertia[a] = b.dyn.free[a] ? 0.0 : b.volume * (b.s.V[a] - b.v_last[a]);
         b.inertia_sum[a] += b.inertia[a] * fs;
         b.v_last[a] = b.s.V[a];
+        b.c_forced[a] = b.s.c[a];
       }
       l.state_host(b.local) = b.s;
     }
@@ -558,12 +609,14 @@ class RefinedIbm {
     double radius0 = 0;                    // surface radius bound, level-0 units
     std::array<double, 3> V{}, W{};        // prescribed motion (W per level-0 step)
     int level = -1;                        // -1: not placed yet (before build())
+    int want = -1;                         // its level while the blocks follow the flow, or -1
     int local = 0;                         // index among the bodies of its level
     BodyState s{};                         // level-L cells, per level-L step
     double c_start[3] = {0, 0, 0};         // centre when placed (level-L cells)
     double radius = 0;                     // largest marker distance (level-L cells)
     double volume = 0;                     // level-L cell volumes
     double v_last[3] = {0, 0, 0};
+    double c_forced[3] = {0, 0, 0};        // centre at the last forcing (level-L cells)
     double inertia[3] = {0, 0, 0};         // level-L units, this level-L step
     double inertia_sum[3] = {0, 0, 0};     // level-0 units, this level-0 step
     bool spring = false;                   // spring-mounted: the free axes follow dyn
@@ -653,9 +706,8 @@ class RefinedIbm {
   }
 
   // Block of level L containing level-L cell (x, y, z) (any integers,
-  // wrapped periodically), or nblocks.
-  int host_block(int L, const int* x) const {
-    const LevelData& l = lev_[L];
+  // wrapped periodically), or nblocks. l: the lookup of that level.
+  int host_block(const LevelData& l, int L, const int* x) const {
     int bb[3] = {0, 0, 0};
     for (int a = 0; a < D; ++a) {
       const int nl = (nb0_[a] << L) * B;
@@ -664,9 +716,30 @@ class RefinedIbm {
     }
     return l.host_blk[bb[0] + std::size_t(l.n[0]) * (bb[1] + std::size_t(l.n[1]) * bb[2])];
   }
+  int host_block(int L, const int* x) const { return host_block(lev_[L], L, x); }
+
+  // Whether every cell within `margin` cells of the box of body b with its centre at c lies in
+  // a block of the lookup l of its level. Checked per block; lo, hi: the cells asked for.
+  bool region_inside(const LevelData& l, const Body& b, const double* c, int margin, int* lo,
+                     int* hi) const {
+    for (int a = 0; a < 3; ++a) lo[a] = hi[a] = 0;
+    for (int a = 0; a < D; ++a) {
+      lo[a] = int(std::floor(c[a] - b.radius)) - margin;
+      hi[a] = int(std::ceil(c[a] + b.radius)) + margin;
+    }
+    int x[3] = {0, 0, 0};
+    // the corners of every block the box touches (box edges included)
+    for (x[2] = (D == 3 ? lo[2] : 0); x[2] <= (D == 3 ? hi[2] + B : 0); x[2] += B)
+      for (x[1] = lo[1]; x[1] <= hi[1] + B; x[1] += B)
+        for (x[0] = lo[0]; x[0] <= hi[0] + B; x[0] += B) {
+          int y[3] = {std::min(x[0], hi[0]), std::min(x[1], hi[1]), D == 3 ? std::min(x[2], hi[2]) : 0};
+          if (host_block(l, b.level, y) == l.nblocks) return false;
+        }
+    return true;
+  }
 
   // Every level-L cell within 3 cells of the body's box (the delta support of
-  // 2 cells plus one) must belong to level L. Checked per block.
+  // 2 cells plus one) must belong to level L.
   void check_region(const Body& b, const char* when) const {
     const int L = b.level;
     for (int a = 0; a < D; ++a)
@@ -676,33 +749,24 @@ class RefinedIbm {
                                  std::to_string(int(b.id)) +
                                  " is not finite any more: the run or the motion of the body is "
                                  "unstable (light spring-mounted bodies: docs/methods.md 13.1)");
-    int lo[3] = {0, 0, 0}, hi[3] = {0, 0, 0};
-    for (int a = 0; a < D; ++a) {
-      lo[a] = int(std::floor(b.s.c[a] - b.radius)) - 3;
-      hi[a] = int(std::ceil(b.s.c[a] + b.radius)) + 3;
-    }
-    int x[3] = {0, 0, 0};
-    const auto fail = [&]() {
-      const double f = std::ldexp(1.0, -L);
-      const std::string msg =
-          std::string("lattiflow::RefinedSolver::") + when + ": the immersed body " +
-          std::to_string(int(b.id)) + " (on level " + std::to_string(L) +
-          ") must lie inside level " + std::to_string(L) + " with at least 3 level-" +
-          std::to_string(L) + " cells to a level interface, but its region [" +
-          std::to_string(lo[0] * f) + ", " + std::to_string(hi[0] * f) + "] x [" +
-          std::to_string(lo[1] * f) + ", " + std::to_string(hi[1] * f) +
-          "] (level-0 units) leaves it; refine around it with Refinement::near {" +
-          std::to_string(int(b.id)) + ", level} or a RefineBox covering its path";
-      if (std::string(when) == "run") throw std::runtime_error(msg);  // it moved there
-      throw std::invalid_argument(msg);
-    };
-    // the corners of every block the box touches (box edges included)
-    for (x[2] = (D == 3 ? lo[2] : 0); x[2] <= (D == 3 ? hi[2] + B : 0); x[2] += B)
-      for (x[1] = lo[1]; x[1] <= hi[1] + B; x[1] += B)
-        for (x[0] = lo[0]; x[0] <= hi[0] + B; x[0] += B) {
-          int y[3] = {std::min(x[0], hi[0]), std::min(x[1], hi[1]), D == 3 ? std::min(x[2], hi[2]) : 0};
-          if (host_block(L, y) == lev_[L].nblocks) fail();
-        }
+    int lo[3], hi[3];
+    if (region_inside(lev_[L], b, b.s.c, 3, lo, hi)) return;
+    const double f = std::ldexp(1.0, -L);
+    const std::string msg =
+        std::string("lattiflow::RefinedSolver::") + when + ": the immersed body " +
+        std::to_string(int(b.id)) + " (on level " + std::to_string(L) +
+        ") must lie inside level " + std::to_string(L) + " with at least 3 level-" +
+        std::to_string(L) + " cells to a level interface, but its region [" +
+        std::to_string(lo[0] * f) + ", " + std::to_string(hi[0] * f) + "] x [" +
+        std::to_string(lo[1] * f) + ", " + std::to_string(hi[1] * f) +
+        "] (level-0 units) leaves it; " +
+        (b.want < 0 ? "refine around it with Refinement::near {" + std::to_string(int(b.id)) +
+                          ", level} or a RefineBox covering its path"
+                    : std::string("the blocks go with the body (set_adaptive_refinement), but it "
+                                  "went further in one step than the cell kept free around it: "
+                                  "its motion is unstable or much too fast"));
+    if (std::string(when) == "run") throw std::runtime_error(msg);  // it moved there
+    throw std::invalid_argument(msg);
   }
 
   void apply_motion(Body& b) {
@@ -732,15 +796,101 @@ class RefinedIbm {
     return loc;
   }
 
-  // Put body k on the finest level that holds its centre, make its markers
-  // there and add them to that level's marker set.
-  void place(int k, const char* when) {
+  // The block lookup of one level from the coordinates of its blocks.
+  static void lookup(LevelData& l, const std::vector<std::array<int, 3>>& coords) {
+    l.nblocks = int(coords.size());
+    int hi[3] = {0, 0, 0};
+    for (int a = 0; a < 3; ++a) {
+      l.lo[a] = 1 << 30;
+      hi[a] = -1;
+    }
+    for (const auto& c : coords)
+      for (int a = 0; a < 3; ++a) {
+        l.lo[a] = std::min(l.lo[a], c[a]);
+        hi[a] = std::max(hi[a], c[a]);
+      }
+    for (int a = 0; a < 3; ++a) l.n[a] = l.nblocks ? hi[a] - l.lo[a] + 1 : 1;
+    if (!l.nblocks) l.lo[0] = l.lo[1] = l.lo[2] = 0;
+    l.host_blk.assign(std::size_t(l.n[0]) * l.n[1] * l.n[2], l.nblocks);
+    for (int k = 0; k < l.nblocks; ++k) {
+      const auto& c = coords[k];
+      l.host_blk[c[0] - l.lo[0] + std::size_t(l.n[0]) * (c[1] - l.lo[1] + std::size_t(l.n[1]) *
+                                                         (c[2] - l.lo[2]))] = k;
+    }
+    l.blk = LocView();  // locator() makes it again
+  }
+
+  // New blocks during a run: the bodies stay as they are, with their markers, sums and state.
+  // The force field of the last step goes with the blocks that stay (a block with the same
+  // coordinates on the same level); new blocks have none. So every block that held a forced
+  // cell in the last step must be one that stays, with its populations as they were: the
+  // populations hold half of that force, and blocks that are made anew are made without it.
+  // refined_follow.hpp asks for such blocks before the change; here it is checked.
+  void keep(const std::vector<std::vector<std::array<int, 3>>>& coords) {
+    const std::vector<LevelData> was = lev_;  // the lookups before, the same arrays
+    for (const Body& b : bodies_)
+      if (b.level >= int(coords.size()))
+        throw std::logic_error("lattiflow: internal error, the level of an immersed body is gone");
+    lev_.resize(coords.size());
+    for (std::size_t L = 0; L < coords.size(); ++L) {
+      LevelData& l = lev_[L];
+      lookup(l, coords[L]);
+      if (l.bodies.empty()) continue;
+      Kokkos::View<int*, DeviceT> from("lattiflow::refined_ibm_from", l.nblocks);
+      auto host = Kokkos::create_mirror_view(from);
+      for (int k = 0; k < l.nblocks; ++k) {
+        const auto& c = coords[L][k];
+        const int x[3] = {c[0] * B, c[1] * B, c[2] * B};
+        const int old = host_block(was[L], int(L), x);
+        host(k) = old == was[L].nblocks ? -1 : old;
+      }
+      Kokkos::deep_copy(from, host);
+      const int cells = Shape::cells;
+      for (auto& f : l.field) {
+        const CView before = f;
+        const CView now("lattiflow::refined_ibm_field", Shape::cells, l.nblocks + 1);
+        Kokkos::parallel_for(
+            "lattiflow::refined_ibm_blocks_stay", Kokkos::RangePolicy<Exec>(0, l.nblocks),
+            KOKKOS_LAMBDA(const int k) {
+              if (from(k) < 0) return;
+              for (int p = 0; p < cells; ++p) now(p, k) = before(p, from(k));
+            });
+        f = now;
+      }
+      l.mom = FView("lattiflow::refined_ibm_moments", Shape::cells, 4, l.nblocks + 1);
+    }
+    for (const Body& b : bodies_) {
+      int lo[3], hi[3];
+      if (!region_inside(was[b.level], b, b.c_forced, 2, lo, hi) ||
+          !region_inside(lev_[b.level], b, b.c_forced, 2, lo, hi))
+        throw std::logic_error("lattiflow: internal error, new blocks at the immersed body " +
+                               std::to_string(int(b.id)) + ": a block that its markers forced "
+                               "in the last step is not one that stays");
+      check_region(b, "run");
+    }
+  }
+
+  // Put body k on the finest level that holds its centre (with adaptive refinement: on its
+  // level), make its markers there and add them to that level's marker set. check: it must
+  // lie inside the cells of that level (check_region()).
+  void place(int k, const char* when, bool check) {
     Body& b = bodies_[k];
+    const bool file = std::string(when) == "load_checkpoint";
     int L = int(lev_.size()) - 1;
-    for (; L > 0; --L) {
-      int x[3] = {0, 0, 0};
-      for (int a = 0; a < D; ++a) x[a] = int(std::floor(std::ldexp(b.c_level0[a], L)));
-      if (host_block(L, x) != lev_[L].nblocks) break;
+    if (b.want >= 0 && (file || when == std::string("build"))) {  // the blocks follow the flow
+      if (b.want > L)
+        throw std::runtime_error(std::string("lattiflow::RefinedSolver::") + when +
+                                 ": there are no blocks on level " + std::to_string(b.want) +
+                                 ", the level of the immersed body " + std::to_string(int(b.id)) +
+                                 (file ? " (the run that wrote the file had other levels for its "
+                                         "bodies: give them the same max_level)" : ""));
+      L = b.want;
+    } else {
+      for (; L > 0; --L) {
+        int x[3] = {0, 0, 0};
+        for (int a = 0; a < D; ++a) x[a] = int(std::floor(std::ldexp(b.c_level0[a], L)));
+        if (host_block(L, x) != lev_[L].nblocks) break;
+      }
     }
     const double f = std::ldexp(1.0, L);
     const MarkerSet ms = b.markers(f);
@@ -757,7 +907,8 @@ class RefinedIbm {
     }
     apply_motion(b);
     for (int a = 0; a < 3; ++a) b.v_last[a] = b.s.V[a];
-    check_region(b, when);
+    for (int a = 0; a < 3; ++a) b.c_forced[a] = b.s.c[a];
+    if (check) check_region(b, when);
 
     // markers of the level: current positions of its bodies, then the new one
     LevelData& l = lev_[L];
@@ -812,6 +963,7 @@ class RefinedIbm {
   std::vector<LevelData> lev_;
   std::array<int, 3> nb0_{1, 1, 1};  // level-0 blocks per direction
   bool built_ = false;
+  Change next_ = Change::Place;  // at_next_change()
 };
 
 }  // namespace lattiflow::detail
