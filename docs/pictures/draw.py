@@ -2044,6 +2044,134 @@ def pitfall_signs():
     say(x + 2.30, base + 0.07, "the diameter", GREY, 9.5)
 
 
+@picture(5.90)
+def cell_ids():
+    """The id in each cell of a small channel and the table that it points to (algorithms/boundary_table.md)."""
+    band(0.15, 5.75, "One number in each cell, one table for all cells")
+    kinds = {0: ("fluid", GREY, "", "updated in every step"), 1: ("wall", SLATE, "kBcBounceBack", "velocity 0"),
+             2: ("inlet", BLUE, "kBcBounceBack", "velocity (U, 0)"), 3: ("outlet", GREEN, "kBcPressure", "density 1"),
+             4: ("body", RED, "kBcBounceBack", "velocity 0"),
+             128: ("porous zone", AMBER, "kBcPorous", r"$\varepsilon,\ \ 1/K,\ \ F_\varepsilon/\sqrt{K}$")}
+    i, j = np.indices((16, 8))                                     # what Simulation gives for this channel
+    ids = np.where(np.hypot(i - 4.5, j - 3.5) < 1.65, 4, 0)
+    ids[9:12, 2:6] = 128
+    ids[:, [0, -1]], ids[0, 1:-1], ids[-1, 1:-1] = 1, 2, 3
+
+    def cell(x, y, w, h, id, fs):
+        colour, solid = kinds[id][1], 0 < id < 128
+        ax.add_patch(Rectangle((x, y), w, h, zorder=3, lw=0.7, ec=tint(SLATE, 0.45),
+                               fc=colour if solid else tint(AMBER, 0.28) if id else "white"))
+        say(x + w / 2, y + h / 2, str(id), "white" if solid else colour, fs, ha="center", zorder=5, weight="bold" if id else "normal")
+
+    e, x0, y0 = 0.365, 0.40, 2.02
+    say(x0, 5.12, "a small channel as the solver stores it: one byte per cell", GREY, 11)
+    for (a, b), id in np.ndenumerate(ids):
+        cell(x0 + e * a, y0 + e * b, e, e, int(id), 10 if id < 128 else 8.5)
+    arrow((6.31, 3.48), (6.74, 3.48), INK, lw=1.8)
+    say(6.52, 3.66, "id", ha="center")
+    for x, text in ((6.82, "id"), (7.36, "the cell"), (8.66, "what the table says")):
+        say(x, 5.12, text, GREY, 11)
+    for k, (id, (name, colour, kind, values)) in enumerate(kinds.items()):
+        y = 4.74 - 0.385 * k
+        ax.plot([6.82, 11.62], [y + 0.19] * 2, color=tint(GREY, 0.35), lw=0.8, zorder=2)
+        cell(6.82, y - 0.14, 0.38, 0.28, id, 10 if id < 128 else 9)
+        say(7.36, y, name)
+        say(8.66, y, kind, colour, 9.8, **MONO)
+        say(9.98 if kind else 8.66, y, values, fs=11)
+    t = say(6.82, 2.38, "update_boundary(2, ...)", BLUE, 10, **MONO)
+    say(6.90 + size(t)[0], 2.38, "changes one row of the table:", fs=11)
+    say(6.82, 2.13, "a new inlet speed, and no cell is touched", fs=11)
+
+    say(x0, 1.68, "What the number says", fs=12.5, weight="bold")
+    for a, b, colour, fc, text, lines, calls in (
+            (0.40, 1.42, GREY, "white", "0", ("fluid",), ""),
+            (1.50, 6.50, SLATE, tint(SLATE, 0.25), "1 to 127", ("walls, inlets, outlets and bodies: not updated,",
+             "they tell the fluid next to them what comes back"), "add_boundary()   add_geometry()"),
+            (6.58, 11.62, AMBER, tint(AMBER, 0.28), "128 to 255", ("porous zones: updated like fluid,",
+             "with a drag force on top"), "add_porous()")):
+        ax.add_patch(Rectangle((a, 1.12), b - a, 0.34, fc=fc, ec=colour, lw=1.2, zorder=3))
+        say((a + b) / 2, 1.29, text, colour, 11.5, weight="bold", ha="center", zorder=5)
+        for k, line in enumerate(lines):
+            say((a + b) / 2, 0.93 - 0.22 * k, line, fs=11, ha="center")
+        say((a + b) / 2, 0.42, calls, colour, 10, ha="center", **MONO)
+
+
+@picture(5.95)
+def shape_links():
+    """How a closed surface becomes solid cells and cut links (algorithms/geometry.md; methods, section 10)."""
+    band(0.15, 5.80, "From a shape to solid cells and cut links")
+    nx, ny, row, near = 13, 7, 4, (11, 1)                             # cells, the row of the ray, the cell in the middle of the frame
+    t = np.linspace(-1, 1, 121) * (np.pi - np.arcsin(0.75 / 2.1))
+    half = np.stack((2.6 + 2.1 * np.cos(t), 2.1 * np.sin(t)), 1)
+    shape = np.vstack((half, -half, half[:1])) + (6.90, 3.05)      # two discs joined by a bar
+    inside = matplotlib.path.Path(shape).contains_points(np.indices((nx, ny)).reshape(2, -1).T + 0.5).reshape(nx, ny)
+    ways = {(1, 0): "→", (0, 1): "↑", (-1, 0): "←", (0, -1): "↓", (1, 1): "↗", (-1, 1): "↖", (-1, -1): "↙", (1, -1): "↘"}
+
+    def crossings(a, c):
+        """Where the line a + s c meets the surface: the values of s, in order."""
+        p, edge = shape[:-1] - a, np.diff(shape, axis=0)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            det = c[0] * edge[:, 1] - c[1] * edge[:, 0]
+            s, u = (p[:, 0] * edge[:, 1] - p[:, 1] * edge[:, 0]) / det, (p[:, 0] * c[1] - p[:, 1] * c[0]) / det
+        return np.sort(s[(s >= 0) & (u >= 0) & (u < 1)])
+
+    def grid(at, e, columns, rows):
+        frame = ax.add_patch(Rectangle(at((columns[0], rows[0])), e * len(columns), e * len(rows), fc="white", ec=SLATE, lw=1.0, zorder=1))
+        for i in columns:
+            for j in rows:
+                fc = "none" if not inside[i, j] else tint(BLUE, 0.35) if j == row else tint(SLATE, 0.25)
+                ax.add_patch(Rectangle(at((i, j)), e, e, fc=fc, ec=tint(SLATE, 0.45), lw=0.6, zorder=2))
+        ax.plot(*np.transpose([at(p) for p in shape]), color=RED, lw=2.2, zorder=5)[0].set_clip_path(frame)
+
+    e1, e2 = 0.415, 0.96
+    one = lambda p: (0.45 + e1 * p[0], 1.62 + e1 * p[1])
+    two = lambda p: (6.55 + e2 * (p[0] - near[0] + 1), 1.62 + e2 * (p[1] - near[1] + 1))
+    say(0.45, 4.99, "1  Which cells are inside?", fs=12.5, weight="bold")
+    say(0.45, 4.73, "a ray along each row counts its crossings with the surface", GREY, 11)
+    grid(one, e1, range(nx), range(ny))
+    arrow(one((-0.2, row + 0.5)), one((nx + 0.05, row + 0.5)), BLUE, lw=1.6)
+    for i in range(nx):
+        ax.plot(*one((i + 0.5, row + 0.5)), "o", color=BLUE if inside[i, row] else "white", mec=BLUE, mew=1.1, ms=4.5, zorder=8)
+    for k, s in enumerate(crossings((0, row + 0.5), (1, 0))):
+        x, y = one((s, row + 0.5))
+        ax.plot(x, y, "o", color=RED, mec="white", ms=7.5, zorder=9)
+        x, y = x + (0.13 if k % 2 else -0.13), y + 0.17
+        ax.add_patch(Circle((x, y), 0.105, fc=RED, ec="white", lw=0.8, zorder=9))
+        say(x, y, str(k + 1), "white", 9.5, weight="bold", ha="center", zorder=10)
+    say(0.45, 1.36, "inside: the cells whose centre lies between crossings 1 and 2, or 3 and 4", fs=11)
+    ax.add_patch(Rectangle(one((near[0] - 1, near[1] - 1)), 3 * e1, 3 * e1, fc="none", ec=INK, lw=1.6, zorder=8))
+
+    say(6.55, 4.99, "2  Where does the surface cut the links?", fs=12.5, weight="bold")
+    say(6.55, 4.73, "a link joins the centres of two neighbour cells", GREY, 11)
+    grid(two, e2, range(near[0] - 1, near[0] + 2), range(near[1] - 1, near[1] + 2))
+    for a, b in (((near[0] + 2, near[1] + 2), (near[0] - 1, near[1] + 2)), ((near[0] + 2, near[1] - 1), (near[0] - 1, near[1] - 1))):
+        ax.plot(*np.transpose((one(a), two(b))), color=INK, lw=0.8, ls=(0, (4, 3)), zorder=6)
+    centre, y = np.array(near) + 0.5, 3.92
+    say(9.72, 4.40, "kept for each cut link:", fs=11, weight="bold")
+    for x, text in ((9.72, "cell"), (10.52, "to"), (10.98, "q")):
+        say(x, 4.16, text, GREY, 10.5)
+    for c, way in ways.items():
+        if inside[near[0] + c[0], near[1] + c[1]]:
+            q = crossings(centre, c)[0]
+            ax.plot(*np.transpose((two(centre), two(centre + c))), color=GREY, lw=1.2, ls=(0, (3, 3)), zorder=6)
+            ax.plot(*np.transpose((two(centre), two(centre + q * np.array(c)))), color=BLUE, lw=2.6, zorder=7)
+            ax.plot(*two(centre + q * np.array(c)), "o", color=RED, mec="white", ms=9, zorder=8)
+            for x, text in ((9.72, f"({near[0]}, {near[1]})"), (10.52, way), (10.98, f"{q:.2f}")):
+                say(x, y, text, BLUE, 11, weight="bold")
+            y -= 0.25
+    ax.plot(*two(centre), "o", color=BLUE, ms=9, zorder=8)
+    links = sum(inside[i, j] and not inside[i - a, j - b] for i in range(1, nx - 1) for j in range(1, ny - 1) for a, b in ways)
+    say(9.72, y - 0.12, "q: the part of the link", fs=11)
+    say(9.72, y - 0.34, "that lies in the fluid (blue)", fs=11)
+    say(9.72, 1.98, f"this shape: {inside.sum()} cells", GREY, 11)
+    say(9.72, 1.76, f"inside and {links} cut links", GREY, 11)
+
+    for y, head, text in ((0.84, "A body at rest:", "the cells inside become solid, and each cut link bounces back at q, the true place of the wall"),
+                          (0.50, "A body that moves:", "no cell becomes solid; markers on the surface push the fluid (immersed boundary method)")):
+        t = say(0.45, y, head, fs=11, weight="bold")
+        say(0.55 + size(t)[0], y, text, fs=11)
+
+
 def swirl(x, y, r, colour=RED):
     """A vortex."""
     t = np.linspace(1.2, 3.3 * np.pi, 90)

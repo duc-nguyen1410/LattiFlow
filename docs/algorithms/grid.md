@@ -18,6 +18,15 @@ The memory layout depends on the device:
 | GPU (CUDA) | `LayoutLeft` | x | neighbouring threads (x, x+1, ...) read neighbouring addresses: one wide, coalesced memory transaction |
 | CPU (OpenMP) | `LayoutRight` | i (direction), then z | one thread reads all Q populations of its cell from one cache line |
 
+```{image} ../pictures/gpu_buffers.png
+:alt: A cell reads one population from each neighbour in the buffer f_, the kernel stream_collide does the five parts of the step, and the cell writes its nine populations into the buffer f_next_; then the buffers swap. Below, the order of the bytes: one array per population on a GPU, the populations of a cell side by side on a CPU
+:width: 100%
+:target: ../_images/gpu_buffers.png
+```
+
+*Lower part: the two layouts. On a GPU the cells of one population lie side by side, on
+a CPU the populations of one cell. Click the picture to enlarge it.*
+
 You never compute an address yourself: `f(x, y, z, i)` is correct in both
 layouts.
 

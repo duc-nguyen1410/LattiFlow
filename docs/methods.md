@@ -857,6 +857,15 @@ $q_k|\mathbf{c}_k|$ from the cell centre. To make this fast, triangles are
 first sorted into bins of 4×4×4 cells. If no crossing is found (grazing
 link), $q = 1/2$ (plain bounce-back); $q$ is kept ≥ 10⁻³.
 
+```{image} pictures/shape_links.png
+:alt: Left: a ray along a row of cells crosses the outline of a body four times; right: one fluid cell enlarged, with the fraction of each link that lies in the fluid
+:width: 100%
+:target: _images/shape_links.png
+```
+
+*The two steps in 2D: the ray finds the cells inside, then each link from the fluid into
+the body gets its fraction q. Click the picture to enlarge it.*
+
 **Code:** `rasterize()`, `fill_rows()`, `make_links()`, `load_stl()` in `src/geometry.cpp`.
 
 ## 11. Interpolated bounce-back (Bouzidi)
