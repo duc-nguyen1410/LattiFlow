@@ -297,3 +297,224 @@ def test_wind_stress_in_single_precision():
     sim, exact = wind(2, "side", precision="single", wide=(32,))
     sim.run(time=12 * 2.0**2 / 0.02)
     assert max(profile_errors(sim, exact)) / 0.05 < 1e-3
+
+
+# ---- 2. a rotation that differs from plane to plane of z ------------------------------------
+def turning(z):
+    """A Coriolis parameter per level-0 time step that changes with the height z (cells)."""
+    z = np.asarray(z) / 16.0
+    return np.stack([0.05 * np.sin(2 * np.pi * z), 0.03 * np.cos(2 * np.pi * z), 0.04 * z - 0.01], 1)
+
+
+def shear_box(refine, device="cpu", rotation=None, sponge=None, **options):
+    """Solver of 16 x 16 x 16 cells in lattice units: a wall at the bottom of z, a moving wall
+    at its top, a disturbed start."""
+    s = lf.Solver((16, 16, 16), tau=0.7, device=device, refine=refine, **options)
+    ids = np.zeros(s.shape, np.uint8)
+    ids[:, :, 0] = s.add_boundary("wall")
+    ids[:, :, -1] = s.add_boundary("wall", velocity=(0.04, 0.01, 0.0))
+    s.geometry = ids
+    if sponge is not None:
+        s.set_sponge(*sponge[0], **sponge[1])
+    if rotation is not None:
+        s.set_rotation(rotation)
+    x = (np.indices(s.shape) + 0.5) / 16 * 2 * np.pi
+    s.set_fields(1.0, 0.01 * np.stack([np.sin(x[1]) + np.cos(x[2]), np.sin(x[2] + x[0]),
+                                       np.cos(x[0]) * np.sin(x[1])]))
+    return s
+
+
+def rotation_without_boxes(device, lattice, collision):
+    """Largest difference of the velocity after 40 steps between the uniform solver and a
+    refined one without boxes, with turning(z) per plane; and that between the array and the
+    function on the refined one."""
+    f = turning(np.arange(16) + 0.5)
+    runs = [shear_box(refine, device, rotation, lattice=lattice, collision=collision).run(40).velocity()
+            for refine, rotation in ((None, f), ([], f), ([], turning))]
+    assert np.abs(runs[0]).max() > 0.01
+    return np.abs(runs[1] - runs[0]).max(), np.abs(runs[2] - runs[1]).max()
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("lattice, collision", [
+    ("D3Q19", "bgk"), ("D3Q19", "trt"), ("D3Q19", "mrt"), ("D3Q19", "hrr"), ("D3Q27", "bgk"),
+    ("D3Q27", "trt")])
+def test_rotation_per_plane_without_boxes_is_the_uniform_solver(device, lattice, collision):
+    uniform, function = rotation_without_boxes(device, lattice, collision)
+    assert uniform < 1e-15 and function == 0.0
+
+
+def one_vector_on_levels(kind, device="cpu", steps=40):
+    """With boxes: the same vector in every plane against set_rotation with that vector (the
+    kernels of the sponge, which were there before). Largest difference of the velocity."""
+    f = np.array([0.02, -0.05, 0.03])
+    lo, hi = boxes(3, kind)[0][:2]
+    refine = [(tuple(16 * a for a in lo), tuple(16 * b - 1 for b in hi), 1)]
+    runs = []
+    for rotation in (f, np.tile(f, (16, 1))):
+        s = shear_box(refine, device, rotation)
+        runs.append(s.run(steps).velocity())
+        assert s.num_levels == 2
+    return np.abs(runs[1] - runs[0]).max()
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("kind", ["top", "side"])
+def test_same_vector_in_every_plane_is_set_rotation_on_every_level(device, kind):
+    assert one_vector_on_levels(kind, device) < 1e-15
+
+
+def test_rotation_per_plane_errors_are_those_of_the_uniform_grid():
+    for refine in (None, []):
+        s = lf.Solver((16, 16, 16), device="cpu", refine=refine)
+        for wrong, error, match in ((np.zeros((6, 3)), ValueError, "one vector per plane"),
+                                    (np.full((16, 3), 2.0), ValueError, "below 2")):
+            with pytest.raises(error, match=match):
+                s.set_rotation(wrong)
+                s.run(1)
+        s = lf.Solver((16, 16, 16), device="cpu", refine=refine)
+        s.set_drag(0.01)
+        with pytest.raises(NotImplementedError, match="set_drag"):
+            s.set_rotation(np.zeros((16, 3)))
+            s.run(1)
+        with pytest.raises(NotImplementedError, match="3D"):
+            flat = lf.Solver((16, 16), device="cpu", refine=refine)
+            flat.set_rotation(np.zeros((16, 3)))
+            flat.run(1)
+    s = lf.Solver((16, 16, 16), device="cpu", refine=[])
+    s.set_rotation(turning)
+    s.set_adaptive_refinement(vorticity=0.1, velocity=0.1, max_level=1, every=8)
+    with pytest.raises(RuntimeError, match="plane to plane.*adaptive refinement"):
+        s.run(1)
+
+
+# ---- 4. a sponge layer together with a rotation ---------------------------------------------
+RATE, F_Z = 0.05, 0.08   # sponge rate and Coriolis parameter per level-0 time step
+
+
+def sponge_rotation(refine, device="cpu", planes=False, sponge_first=True, steps=(1, 40, 4000)):
+    """Uniform flow in a periodic box with a uniform sponge and a rotation about z, as in
+    test_stokes_drift.py: W = u + i v follows dW/dt = -(rate + i f) W + rate W_t. Returns the
+    largest error against the Crank-Nicolson factor of a level-0 step (relative to the start;
+    exact without finer levels only), |W - W_inf| / |W_inf| at the end, the largest vertical
+    velocity then, and the velocity."""
+    target = np.array([0.02, 0.0, 0.0])
+    s = lf.Solver((16, 16, 16), tau=0.8, device=device, refine=refine)
+    calls = [lambda: s.set_sponge(np.full(s.shape, RATE), velocity=target),
+             lambda: s.set_rotation(np.tile((0.0, 0.0, F_Z), (16, 1)) if planes else F_Z)]
+    for call in calls if sponge_first else calls[::-1]:
+        call()
+    u0 = np.array([0.03, -0.01, 0.004])
+    s.set_fields(1.0, np.broadcast_to(u0[:, None, None, None], (3,) + s.shape).copy())
+    w_inf = RATE * (target[0] + 1j * target[1]) / (RATE + 1j * F_Z)
+    start = u0[0] + 1j * u0[1] - w_inf
+    g = (1 - (RATE + 1j * F_Z) / 2) / (1 + (RATE + 1j * F_Z) / 2)
+    errors, n = [], 0
+    for more in steps:
+        s.run(more)
+        n += more
+        u = s.velocity()
+        errors.append(np.abs(u[0] + 1j * u[1] - w_inf - g**n * start).max() / abs(start))
+    return (max(errors), np.abs(u[0] + 1j * u[1] - w_inf).max() / abs(w_inf), np.abs(u[2]).max(),
+            u)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_sponge_with_rotation_without_boxes_is_the_uniform_solver(device):
+    uniform = sponge_rotation(None, device)
+    for planes, sponge_first in ((False, True), (False, False), (True, True), (True, False)):
+        refined = sponge_rotation([], device, planes, sponge_first)
+        assert refined[0] < 2e-14 and refined[1] < 4e-14      # the bounds of the uniform grid
+        assert np.abs(refined[3] - uniform[3]).max() < 1e-15
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("kind", ["top", "side"])
+def test_sponge_with_rotation_has_its_fixed_point_on_every_level(device, kind):
+    # a finer level takes two steps of half the rate and half the rotation, so the way to the
+    # fixed point differs between the levels; the fixed point rate W_t / (rate + i f) does not
+    lo, hi = boxes(3, kind)[0][:2]
+    refine = [(tuple(16 * a for a in lo), tuple(16 * b - 1 for b in hi), 1)]
+    for planes in (False, True):
+        _, final, vertical, _ = sponge_rotation(refine, device, planes)
+        assert final < 1e-12 and vertical < 1e-14
+
+
+# ---- 3. the Stokes drift ---------------------------------------------------------------------
+def drift(z, H=1.0, U=0.1, k=1.5):
+    return U * np.exp(2 * k * (z - H)), 0.3 * U * np.exp(k * (z - H))
+
+
+def drift_at_rest(n, refine, device="cpu", times=4.0, steps=None):
+    """As drift_steady of test_stokes_drift.py: the fluid at rest in the Eulerian mean, u = u_s,
+    under a free-slip top over a no-slip bottom. Returns the simulation after the run."""
+    H, U, nu = 1.0, 0.1, 0.025
+    sim = box(n, H, U, nu, device=device, nu_l=0.2, refine=refine)
+    sim.set_boundary("z+", "free_slip")
+    sim.set_stokes_drift(drift)
+    sim.set_velocity(lambda x, y, z: (drift(z)[0], drift(z)[1], 0 * z))
+    return sim.run(steps=steps) if steps else sim.run(time=times * H**2 / nu)
+
+
+def eulerian_mean_error(sim, U=0.1):
+    return np.abs(sim.velocity() - sim.stokes_drift()).max() / U
+
+
+def ekman_layer(n, refine, device="cpu", times=5.0, steps=None, sponge=False):
+    """The Stokes-Ekman layer of test_stokes_drift.py (wind stress, rotation, drift). Returns
+    the simulation after the run."""
+    H, nu, U, f, tau_rho, k = 1.0, 0.025, 0.1, 0.45, 0.1 * np.sqrt(0.025 * 0.45), 2.0
+    sim = box(n, H, U, nu, 1.2, device=device, nu_l=0.2, refine=refine)
+    sim.set_boundary("z+", "free_slip", stress=(1.2 * tau_rho, 0.0))
+    sim.set_rotation((0.0, 0.0, f))
+    sim.set_stokes_drift(lambda z: (U * np.exp(2 * k * (z - H)), 0.0))
+    sim.set_velocity(lambda x, y, z: (U * np.exp(2 * k * (z - H)), 0 * z, 0 * z))
+    return sim.run(steps=steps) if steps else sim.run(time=times * H**2 / nu)
+
+
+def ekman_error(sim):
+    from test_stokes_drift import EKMAN, ekman_exact
+    mean = (sim.velocity() - sim.stokes_drift()).mean((1, 2))
+    W = ekman_exact(sim.coordinates()[2], EKMAN["H"], EKMAN["nu"], EKMAN["f"], EKMAN["tau_rho"],
+                    EKMAN["U"], EKMAN["k"])[0]
+    return (np.abs(mean[0] + 1j * mean[1] - W) / np.abs(W).max()).max()
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_stokes_drift_without_boxes_is_the_uniform_solver(device):
+    for run in (drift_at_rest, ekman_layer):
+        uniform, refined = run(14, None, device, steps=200), run(14, [], device, steps=200)
+        np.testing.assert_array_equal(refined.stokes_drift(), uniform.stokes_drift())
+        assert np.abs(uniform.velocity()).max() > 0.05
+        assert np.abs(refined.velocity() - uniform.velocity()).max() < 1e-15
+
+
+def test_stokes_drift_on_the_grid_of_a_level():
+    sim = box(14, 1.0, 0.1, 0.025, refine="top")
+    sim.set_stokes_drift(drift)
+    assert sim.stokes_drift().shape == (3, 32, 32, 28) == sim.velocity().shape
+    z = sim.coordinates(0)[2]
+    np.testing.assert_allclose(sim.stokes_drift(level=0)[:2, 3, 5], drift(z), rtol=1e-14)
+    assert not sim.stokes_drift(level=0)[2].any()
+    sim.set_stokes_drift(None)
+    assert not sim.stokes_drift().any()
+    sim.set_adaptive_refinement(vorticity=0.1)
+    sim.set_stokes_drift(drift)
+    with pytest.raises(RuntimeError, match="plane to plane.*adaptive refinement"):
+        sim.run(steps=1)
+
+
+@pytest.mark.parametrize("device", DEVICES[-1:])
+@pytest.mark.parametrize("kind", ["top", "side"])
+def test_fluid_at_rest_in_the_eulerian_mean_stays_at_rest_with_boxes(device, kind):
+    coarse = eulerian_mean_error(drift_at_rest(14, None, device))
+    refined = eulerian_mean_error(drift_at_rest(14, kind, device))
+    assert refined < 1.05 * coarse
+
+
+@pytest.mark.parametrize("device", DEVICES[-1:])
+@pytest.mark.parametrize("kind", ["top", "side"])
+def test_stokes_ekman_layer_with_boxes(device, kind):
+    coarse = ekman_error(ekman_layer(14, None, device))
+    refined = ekman_error(ekman_layer(14, kind, device))
+    assert refined < 1.05 * coarse

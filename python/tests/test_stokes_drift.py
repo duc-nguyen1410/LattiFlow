@@ -80,10 +80,9 @@ def test_rotation_per_plane_errors():
         s.set_drag(0.01)
     with pytest.raises(NotImplementedError, match="3D"):
         lf.Solver((8, 8), device="cpu").set_rotation(np.zeros((8, 3)))
-    s = lf.Solver((16, 16, 16), device="cpu", refine=[])
-    s.set_rotation(np.zeros((16, 3)))
-    with pytest.raises(NotImplementedError, match="refined"):
-        s.run(1)                                     # the blocks are made here
+    s = lf.Solver((16, 16, 16), device="cpu", refine=[])   # a refined grid takes it too:
+    s.set_rotation(np.zeros((16, 3)))                      # test_refined_ocean.py
+    s.run(1)
 
 
 # ---- b. the force does no work -----------------------------------------------------------

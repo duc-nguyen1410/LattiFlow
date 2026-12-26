@@ -1289,7 +1289,8 @@ class Simulation:
             sign = -1.0 if face[1] == "-" else 1.0
             zf = self.origin[2] + (0 if sign < 0 else self.shape[2])
             nu = (self.solver.tau - 0.5) / 3.0
-            total[:2] += sign * nu * (self._drift(zf + 0.5) - self._drift(zf - 0.5))
+            h = 0.5 ** (self.levels - 1)   # the smallest cell of the grid (1 on a uniform grid)
+            total[:2] += sign * nu * (self._drift(zf + 0.5 * h) - self._drift(zf - 0.5 * h)) / h
         return total
 
     def _flux_robin(self, scalar, scalar_bc, scalar_transfer):
@@ -1461,9 +1462,39 @@ class Simulation:
                     return hold(*pts) + _np.stack([_interpolate(c, pts) for c in add])
         if callable(force) and not self._refined:
             force = self._on_solver_cells(force)
-        if self._drift is not None:  # uniform grids only
+        if self._drift is not None and self._refined:
+            force = self._drift_force_on_levels(force)
+        elif self._drift is not None:
             force = self._drift_force() + (0.0 if force is None else force)
         self.solver.set_body_force_field(force)
+
+    def _cell_size(self, z):
+        """Size (in level-0 cells) of the cells of a refined grid whose centres are at the
+        heights ``z`` of the solver's grid: the centres of level L are at (k + 1/2) 2^-L."""
+        h = _np.ones(_np.shape(z))
+        for level in range(1, self.levels):
+            h[(z * 2 ** level) % 1.0 == 0.5] = 0.5 ** level
+        return h
+
+    def _in_fluid(self, z):
+        """The heights ``z`` of the solver's grid that are inside the box."""
+        return (z > self.origin[2]) & (z < self.origin[2] + self.shape[2])
+
+    def _drift_force_on_levels(self, add):
+        """As :meth:`_drift_force` on a refined grid, plus ``add``: a function of the
+        solver's cell coordinates. Every level takes the difference on its own cell size."""
+        def force(x, y, z):
+            h = self._cell_size(z)
+            lap = (self._drift(z + h) - 2.0 * self._drift(z) + self._drift(z - h)) / h**2
+            out = _np.zeros((3,) + z.shape)
+            out[:2] = _np.where(self._in_fluid(z), -(self.solver.tau - 0.5) / 3.0 * lap, 0.0)
+            if callable(add):
+                out = out + add(x, y, z)
+            elif add is not None:
+                out = out + _np.stack([_interpolate(c, (x, y, z)) for c in add])
+            return out
+
+        return force
 
     def _drift_force(self):
         """The force per cell -nu u_s'' of the Stokes drift (lattice units, on
@@ -2441,7 +2472,7 @@ class Simulation:
         checkpoint; not with moving bodies. For a drag in the equations
         themselves use :meth:`set_drag`.
 
-        In 3D on a uniform grid it can be used together with
+        In 3D it can be used together with
         :meth:`set_rotation` and :meth:`set_stokes_drift`, in any order of the
         calls: du/dt = ... - rate (u - target) - f x u, solved together with
         the velocity. With a Stokes drift the sponge relaxes the Eulerian
@@ -2486,7 +2517,18 @@ class Simulation:
         if self._sponge_layer is None:
             return
         r, u, scalars = self._sponge_layer
-        if self._drift is not None:
+        if self._drift is not None and self._refined:
+            given = u
+
+            def u(x, y, z):   # at the cell centres of every level
+                target = _np.zeros((3,) + z.shape)
+                target[:2] = _np.where(self._in_fluid(z), self._drift(z), 0.0)
+                if callable(given):
+                    return target + given(x, y, z)
+                if _np.ndim(given) > 1:
+                    return target + _np.stack([_interpolate(c, (x, y, z)) for c in given])
+                return target + _np.reshape(given, (3, 1))
+        elif self._drift is not None:
             target = _np.zeros((self.dim,) + self.solver.shape)
             target += u if _np.ndim(u) > 1 else _np.reshape(u, (self.dim, 1, 1, 1))
             z = self.origin[2] + _np.arange(self.shape[2]) + 0.5  # the fluid planes
@@ -2539,7 +2581,7 @@ class Simulation:
         The centrifugal force is left to the pressure. In 2D an incompressible
         flow between walls or in a periodic box does not feel a constant ``f``:
         the pressure balances the force. Set it before the initial state. Can
-        be used with :meth:`set_drag`, and in 3D on a uniform grid with
+        be used with :meth:`set_drag`, and in 3D with
         :meth:`set_sponge` (not with both); not with moving bodies or porous
         zones; not stored in a checkpoint. With :meth:`set_stokes_drift` the
         two add: the vortex force of the drift is the Coriolis force of
@@ -2558,6 +2600,19 @@ class Simulation:
         f = None if self._coriolis is None else _np.multiply(self._coriolis, self.units.dt)
         if self._drift is None:
             self.solver.set_rotation(f)
+            return
+        if self._refined:
+            def planes(z):   # at the cell centres of every level, on its own cell size
+                h = self._cell_size(z)
+                shear = (self._drift(z + 0.5 * h) - self._drift(z - 0.5 * h)) / h
+                out = _np.zeros(z.shape + (3,))
+                out[:, 0], out[:, 1] = shear[1], -shear[0]
+                if f is not None:
+                    out += f
+                out[~self._in_fluid(z)] = 0.0
+                return out
+
+            self.solver.set_rotation(planes)
             return
         z = self.origin[2] + _np.arange(self.shape[2]) + 0.5  # the fluid planes
         shear = self._drift(z + 0.5) - self._drift(z - 0.5)   # per time step
@@ -2617,7 +2672,10 @@ class Simulation:
         With ``smagorinsky`` the eddy viscosity acts on u, the drift
         included; only ``viscosity`` acts on u_E alone. After
         ``sim.solver.set_tau()`` call it again.
-        Not on a refined grid, in 2D, with :meth:`set_drag`, bodies
+        On a refined grid (fixed boxes) every level takes the differences on
+        its own cell size and the faces on the smallest one; not with
+        adaptive refinement.
+        Not in 2D, with :meth:`set_drag`, bodies
         (:meth:`add_geometry`), porous zones, a phase field or the adjoint.
         Not stored in a checkpoint.
         """
@@ -2628,9 +2686,6 @@ class Simulation:
             if self.dim != 3:
                 raise NotImplementedError("the Stokes drift needs a 3D simulation, with z the "
                                           "vertical axis")
-            if self._refined:
-                raise NotImplementedError("the Stokes drift is not available on a refined "
-                                          "grid yet")
             if self.periodic[2]:
                 raise ValueError("the Stokes drift needs faces on the vertical axis z: build "
                                  "the Simulation with periodic[2] = False")
@@ -2687,13 +2742,16 @@ class Simulation:
         self._put_force_field(self._field_force)
         self._put_sponge()
 
-    def stokes_drift(self) -> _np.ndarray:
+    def stokes_drift(self, level: int | None = None) -> _np.ndarray:
         """The Stokes drift of :meth:`set_stokes_drift` at the cell centres
         (m/s), shape ``(dim, *shape)`` like :meth:`velocity`; zero without a
-        drift. The Eulerian-mean velocity is ``velocity() - stokes_drift()``."""
-        us = _np.zeros((self.dim,) + self.shape)
+        drift. The Eulerian-mean velocity is ``velocity() - stokes_drift()``.
+        On a refined grid: on the uniform grid of the finest level, or of
+        ``level``, like :meth:`velocity`."""
+        level = self._level(level)
+        us = _np.zeros((self.dim,) + tuple(n << level for n in self.shape))
         if self._drift is not None:
-            z = self.origin[2] + _np.arange(self.shape[2]) + 0.5
+            z = self.origin[2] + (_np.arange(self.shape[2] << level) + 0.5) / 2 ** level
             us[:2] = self.units.to_physical(self._drift(z), "velocity")[:, None, None, :]
         return us
 
