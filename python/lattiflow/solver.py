@@ -1189,7 +1189,8 @@ class Solver:
 
         In 3D also an array of shape ``(shape[2], 3)``: one vector per plane
         of the z axis, for a rotation that changes with z in size and
-        direction. The vortex force of a Stokes drift u_s(z) is the one of
+        direction, or a function ``f(z)`` of the height of the cell centres
+        that returns such an array. The vortex force of a Stokes drift u_s(z) is the one of
         ``f = (dv_s/dz, -du_s/dz, 0)``
         (:meth:`Simulation.set_stokes_drift` sets it). With the same vector
         in every plane the result is the same as with one vector to
@@ -1204,6 +1205,8 @@ class Solver:
         Not stored in a checkpoint. Not with moving (IBM) bodies, porous
         zones, a phase field or the adjoint.
         """
+        if callable(f) and self.dim == 3:   # a function of the height of the planes' centres
+            f = f(_np.arange(self.shape[2]) + 0.5)
         if f is not None and _np.ndim(f) == 2:
             v = _np.array(f, dtype=_np.float64)
             if self.dim != 3:

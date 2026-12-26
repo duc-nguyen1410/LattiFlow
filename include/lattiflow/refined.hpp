@@ -275,6 +275,13 @@ class RefinedSolver {
   // immersed (IBM) bodies yet: run() throws.
   virtual void set_scalar_source(int s, const RefinedScalarSource& source) = 0;
   virtual void set_sponge(const RefinedSponge& sponge) = 0;
+  // Solver::set_rotation_profile on every level, after build(): a Coriolis parameter that
+  // differs from plane to plane of the z axis, F = -rho Omega(z) x u, with or without a sponge
+  // of the same rate in every direction. f gives the three components per level-0 time step
+  // (a level-L step uses 2^-L of them) and is evaluated at the cell centres of every level; an
+  // empty function removes it. 3D only. Not with immersed (IBM) bodies, porous zones, two
+  // fluids or adaptive refinement: run() throws. Not part of a checkpoint.
+  virtual void set_rotation_profile(const VectorFn& f) = 0;
   // The same with the arrays of Solver, given on the level-0 grid (nx, ny, nz):
   // a level-0 cell gets its value; a finer cell the value interpolated
   // linearly between the level-0 cell centres (constant beyond the outermost

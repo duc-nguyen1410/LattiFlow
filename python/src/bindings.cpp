@@ -1291,6 +1291,12 @@ NB_MODULE(_core, m) {
       .def("set_body_force",
            [](PyRefined& p, double fx, double fy, double fz) { p.s().set_body_force(fx, fy, fz); })
       // None, a function returning dim * n values, or a flat (dim, nx, ny, nz) array
+      .def("set_rotation_profile",
+           [](PyRefined& p, nb::object f) {
+             p.s().set_rotation_profile(f.is_none() ? lattiflow::VectorFn()
+                                                    : refined_velocity(nb::cast<nb::callable>(f),
+                                                                       3, "the rotation"));
+           })
       .def("set_body_force_field",
            [](PyRefined& p, nb::object field) {
              if (nb::isinstance<nb::callable>(field))

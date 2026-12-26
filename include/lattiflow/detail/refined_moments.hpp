@@ -106,7 +106,13 @@ struct NoBlockSources {  // the kernels without a sponge and without sources
   static constexpr bool planes = false;
 };
 // Planes: the kernels of an ocean surface layer, compiled apart from the others, which stay
-// the same code. They have the stress of a free-slip face (stress_term in boundary.hpp).
+// the same code. They have the stress of a free-slip face (stress_term in boundary.hpp) and
+// the rotation that differs from plane to plane of z (set_rotation_profile), as ForcingRot
+// (forcing.hpp): rot[0] is the rate r of the cell's plane, the largest |component| of Omega on
+// this level, rot[1..3] the direction Omega / r. With the rate s of the sponge the cell has
+// sig = max(s, r) and the matrix of drag_matrix() with the factors s / sig and Omega / sig;
+// the target of the sponge is then the velocity ut' at which the two forces cancel (the solver
+// stores it in sponge.utf).
 template <class Real, class CView, bool Planes = false>
 struct BlockSources {
   static constexpr bool planes = Planes;
@@ -118,6 +124,29 @@ struct BlockSources {
     c.sig = sponge.template sigma<Real>(p, b, 0);
     for (int a = 0; a < 6; ++a) c.w[a] = sponge.w[a];
     sponge.target(p, b, 0, c.ut);
+    if constexpr (Planes) add_rotation(p, b, c);
+    return c;
+  }
+  CView rot[4];  // empty: no rotation per plane
+  KOKKOS_FORCEINLINE_FUNCTION void add_rotation(int p, int b, SpongeCell<Real>& c) const {
+    if (rot[0].data() == nullptr) return;
+    const Real s = c.sig, r = rot[0](p, b);
+    Real ws = Real(1), wr = Real(1);  // s / sig and r / sig
+    if (s > r)
+      wr = r / s;
+    else if (r > Real(0))
+      ws = s / r;
+    c.sig = s > r ? s : r;
+    c.w[0] = c.w[1] = c.w[2] = ws;
+    for (int k = 0; k < 3; ++k) c.w[3 + k] = wr * rot[1 + k](p, b);
+  }
+  // The same with the rotation per plane in either kind: for the outputs and the initial state.
+  KOKKOS_FORCEINLINE_FUNCTION SpongeCell<Real> cell_all(int p, int b) const {
+    SpongeCell<Real> c;
+    c.sig = sponge.template sigma<Real>(p, b, 0);
+    for (int a = 0; a < 6; ++a) c.w[a] = sponge.w[a];
+    sponge.target(p, b, 0, c.ut);
+    add_rotation(p, b, c);
     return c;
   }
 };
