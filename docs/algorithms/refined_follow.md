@@ -150,8 +150,10 @@ one level $L$, and `check_region()` asks for 3
 body the box, in level-0 cells and per axis,
 
 $$
-x_\text{lo} = \frac{\lfloor c - R\rfloor - 4}{2^L} - 1 + \min(0, V n), \qquad
-x_\text{hi} = \frac{\lceil c + R\rceil + 5}{2^L} + 1 + \max(0, V n),
+\begin{aligned}
+x_\text{lo} &= \frac{\lfloor c - R\rfloor - 4}{2^L} - 1 + \min(0, V n),\\
+x_\text{hi} &= \frac{\lceil c + R\rceil + 5}{2^L} + 1 + \max(0, V n),
+\end{aligned}
 $$
 
 with $c$ and $R$ the centre and the radius of the body in cells of level $L$,
@@ -206,8 +208,10 @@ of level 0, level $L$ uses $\mathbf F_L = 2^{-L}\mathbf F$ in its own step, and
 with the forcing of Guo the first moment of the populations is not the momentum:
 
 $$
-\sum_i \mathbf c_i f_i = \rho\mathbf u - \tfrac12 \mathbf F_L \ \ \text{(before the collision, the record)},\qquad
-\sum_i \mathbf c_i f_i^* = \rho\mathbf u + \tfrac12 \mathbf F_L \ \ \text{(after it, the array of the step)}.
+\begin{aligned}
+\sum_i \mathbf c_i f_i &= \rho\mathbf u - \tfrac12 \mathbf F_L && \text{before the collision, the record,}\\
+\sum_i \mathbf c_i f_i^* &= \rho\mathbf u + \tfrac12 \mathbf F_L && \text{after it, the array of the step.}
+\end{aligned}
 $$
 
 `velocity()` shows $\mathbf u$. The half force depends on the level, so the first
@@ -248,8 +252,10 @@ pressure, $c_s^2\nabla\rho = \mathbf F$ and $\mathbf u = 0$, the lattice holds a
 exact state at rest on each level,
 
 $$
-f_i = w_i\left(\rho - \tfrac32\,\mathbf c_i\cdot\mathbf F_L\right)\ \ \text{before},\qquad
-f_i^* = w_i\left(\rho + \tfrac32\,\mathbf c_i\cdot\mathbf F_L\right)\ \ \text{after the collision,}
+\begin{aligned}
+f_i &= w_i\left(\rho - \tfrac32\,\mathbf c_i\cdot\mathbf F_L\right) && \text{before the collision,}\\
+f_i^* &= w_i\left(\rho + \tfrac32\,\mathbf c_i\cdot\mathbf F_L\right) && \text{after it,}
+\end{aligned}
 $$
 
 with $\rho$ linear in space. Its moved moments are those of a fluid at rest

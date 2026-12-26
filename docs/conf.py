@@ -141,8 +141,9 @@ def link_files_to_github(app, doctree):
 
 
 def keep_numbers_together(app, doctree):
-    """No line break inside a number (41 004) or between a number and its unit (12 %, 3.4 s)."""
-    space = re.compile(r"(?<=\d) (?=(\d{3}|%|s|ms|min|h|kB|MB|GB)(?!\w))")
+    """No line break inside a number (41 004, 2.4 · 10¹⁰) or between a number and its unit (12 %, 3.4 s)."""
+    space = re.compile(r"(?<=\d) (?=(\d{3}|%|s|ms|min|h|kB|MB|GB)(?!\w))"
+                       r"|(?<=\d) (?=[·×] 10[⁻⁰¹²³⁴⁵⁶⁷⁸⁹])|(?<=\d [·×]) (?=10[⁻⁰¹²³⁴⁵⁶⁷⁸⁹])")
     code = (nodes.literal, nodes.literal_block, nodes.math, nodes.math_block, nodes.raw)
     for text in list(doctree.findall(nodes.Text)):
         if not isinstance(text.parent, code):

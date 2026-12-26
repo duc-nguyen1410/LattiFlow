@@ -102,7 +102,8 @@ shape that moves like a body, on `Simulation`, `Solver` and `RefinedSolver`, for
 example `sim.add_geometry(shape, porosity=0.7, permeability=K, velocity=(U, 0.0))`.
 `set_body_motion(id, ...)` changes the motion later. The shape has the calls of
 an immersed body: `body_position`, `body_displacement`, `body_velocity`,
-`body_history` and `force(id)`.
+`body_history` and `force(id)` (`boundary_force(id)` on `Solver` and
+`RefinedSolver`).
 
 - The medium fills the part of each cell that the shape covers, so the force is
   smooth while the shape crosses cells. The drag acts on the velocity of the
