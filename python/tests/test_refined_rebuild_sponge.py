@@ -233,12 +233,16 @@ def moving_body(device, grid, field, scalar=None, steps=200):
         s.set_adaptive_refinement(vorticity=0.01, velocity=0.05, max_level=1, every=16)
     body = s.add_geometry(lf.circle((28, 32), 4), method="ibm", velocity=(0.05, 0.0))
     force = lambda x, y: (2e-6 * (1 + 0.5 * np.sin(2 * np.pi * y / 64)), 1e-6 * np.cos(2 * np.pi * x / 96))
-    if field:
+    centres = np.meshgrid(np.arange(96) + 0.5, np.arange(64) + 0.5, indexing="ij")
+    if field and grid == "regular":  # the regular solver takes the values at the cell centres
+        s.set_body_force_field(np.stack(force(*centres)))
+    elif field:
         s.set_body_force_field(force)
     else:
         s.body_force = (2e-6, 0.0)
+    hill = lambda x, y: 1.0 + 0.1 * np.exp(-((x - 48) ** 2 + (y - 32) ** 2) / 60.0)
     if scalar:
-        s.set_scalar(lambda x, y: 1.0 + 0.1 * np.exp(-((x - 48) ** 2 + (y - 32) ** 2) / 60.0))
+        s.set_scalar(hill(*centres) if grid == "regular" else hill)
     drag = []
     for _ in range(steps // 20):
         if field and grid == "adaptive":  # given again before each run, with the look that comes first
@@ -249,11 +253,11 @@ def moving_body(device, grid, field, scalar=None, steps=200):
 
 
 @pytest.mark.parametrize("device", DEVICES)
-@pytest.mark.parametrize("scalar", [None, "lattice", "weno5"])
+@pytest.mark.parametrize("scalar", [None, "lattice"])
 def test_a_force_per_cell_with_a_moving_body(device, scalar):
-    """A force per cell, and the buoyancy of a finite-volume scalar, which is one, with an immersed body on a
-    refined grid: one level is the regular grid; a box and the levels that follow are the run with the finer
-    level everywhere."""
+    """A force per cell with an immersed body on a refined grid, alone and with a scalar with buoyancy: a box
+    and the levels that follow are the run with the finer level everywhere. (A finite-volume scalar is not
+    combined with immersed bodies, on the regular grid neither.)"""
     regular, f0 = moving_body(device, "regular", True, scalar)
     fine, ff = moving_body(device, "fine", True, scalar)
     out = []
@@ -262,18 +266,20 @@ def test_a_force_per_cell_with_a_moving_body(device, scalar):
         assert np.isfinite(s.velocity()).all()
         out.append((np.abs(s.velocity(1) - fine.velocity(1)).max() / 0.05, np.abs(f - ff).max() / np.abs(ff).max(),
                     s._c.adaptive_report()["changes"] if grid == "adaptive" else 0))
-    coarse = (np.abs(regular.velocity(1) - fine.velocity(1)).max() / 0.05, np.abs(f0 - ff).max() / np.abs(ff).max())
+    twice = np.repeat(np.repeat(regular.velocity(), 2, axis=1), 2, axis=2)  # in the cells of level 1
+    coarse = (np.abs(twice - fine.velocity(1)).max() / 0.05, np.abs(f0 - ff).max() / np.abs(ff).max())
     print(f"scalar {scalar}: difference from level 1 everywhere, velocity over the speed of the body and force on "
           f"the body over its largest value: regular grid {coarse[0]:.2e} {coarse[1]:.2e}, box {out[0][0]:.2e} "
           f"{out[0][1]:.2e}, adaptive {out[1][0]:.2e} {out[1][1]:.2e} ({out[1][2]} changes)")
     assert out[1][2] > 0
-    assert out[0][0] < coarse[0] and out[1][0] < coarse[0]
+    # measured on a CPU: velocity 1.0e-2 (box) and 1.9e-2 (adaptive) of the speed of the body, force on the body
+    # 1.9e-2 and 2.3e-2 of its largest value; the regular grid 0.23 and 2.6
+    assert max(out[0][0], out[1][0]) < 0.2 * coarse[0] and max(out[0][1], out[1][1]) < 0.1
 
 
-@pytest.mark.parametrize("scalar", [None, "weno5"])
+@pytest.mark.parametrize("scalar", [None, "lattice"])
 def test_a_force_per_cell_with_a_body_on_one_level(scalar):
-    """refine=[] is the regular solver, also with a force per cell, a body and the buoyancy of a
-    finite-volume scalar."""
+    """refine=[] is the regular solver, also with a force per cell and a body."""
     regular, f0 = moving_body("cpu", "regular", True, scalar, steps=100)
     s = lf.Solver((96, 64), tau=0.6, device="cpu", refine=[])
     if scalar:
@@ -286,7 +292,7 @@ def test_a_force_per_cell_with_a_body_on_one_level(scalar):
     s.run(100)
     difference = np.abs(s.velocity() - regular.velocity()).max()
     print(f"scalar {scalar}: largest difference of the velocity between refine=[] and the regular solver {difference:.1e}")
-    assert difference < 1e-12
+    assert difference < 1e-13  # measured on a CPU: 5.8e-16
 
 
 def test_new_inputs_before_a_run_with_a_moving_body():

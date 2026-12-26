@@ -85,6 +85,8 @@ All notable changes to LattiFlow are listed here. The format follows
   `add_geometry(shape, porosity=...)`). A change of blocks keeps the mass, the momentum and the total of each scalar
   to round-off; a fluid at rest under a force that the pressure balances stays at rest. A porous zone stays on one
   level: a porous shape is held like a body at rest, a zone of the geometry function keeps the level of the start.
+  A force per cell now also works with immersed bodies on a refined grid, with fixed and with adaptive blocks
+  (it was an error; the regular grid had it).
   Time averages are still an error at the start of the run. Example:
   `examples/cylinder_refined.py --adaptive`; guide:
   [adaptive refinement](docs/user-guide/grid-refinement.md#adaptive-refinement).
