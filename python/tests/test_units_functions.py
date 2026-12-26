@@ -206,7 +206,7 @@ def test_errors_of_functions():
 
 def test_immersed_body_with_an_oscillating_force():
     """A refined grid takes a uniform force that depends on time together with
-    an immersed body, added after the force; a force field is an error there."""
+    an immersed body, added after the force, and then a force field."""
     from lattiflow import circle
     sim = _box(refine=[((0.1, 0.1), (0.9, 0.9), 1)])
     sim.set_body_force(lambda t: (A * np.cos(W * t), 0.0))
@@ -214,8 +214,9 @@ def test_immersed_body_with_an_oscillating_force():
     sim.run(steps=8)
     assert sim.force(body)[0] > 0
     sim.set_body_force_field(lambda x, y, t: (0.0 * x, A))
-    with pytest.raises(Exception, match="immersed"):
-        sim.run(steps=1)
+    across = sim.force(body)[1]
+    sim.run(steps=8)
+    assert sim.force(body)[1] > 100 * abs(across)
 
 
 @pytest.mark.parametrize("refine", [None, [((0.0, 0.0), (8e-3, 8e-3), 1)]])
