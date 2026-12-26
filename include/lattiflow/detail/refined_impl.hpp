@@ -204,8 +204,6 @@ class RefinedKokkosSolver final : public RefinedSolver {
                                   " was not returned by add_boundary()");
     for (const auto& w : wall_bodies_)
       if (w.id == id) require_at_rest(b);
-    if (b.stress != std::array<double, 3>{0.0, 0.0, 0.0})
-      throw std::invalid_argument("lattiflow: a stress on a boundary is not available on a refined grid yet");
     const bool profile = table_host_(id).profile;  // set_boundary_profile() stays
     table_host_(id) = make_bc_entry<Real>(b, D);
     table_host_(id).profile = profile && b.type == BoundaryType::Velocity;
@@ -1509,6 +1507,25 @@ class RefinedKokkosSolver final : public RefinedSolver {
       if (!scalars_[s].fv && source_on(s)) return true;
     return false;
   }
+  // A free-slip boundary has a stress (Boundary::stress).
+  bool any_stress() const {
+    for (int id = 1; id < next_id_; ++id)
+      if (table_host_(id).sx != Real(0) || table_host_(id).sy != Real(0) ||
+          table_host_(id).sz != Real(0))
+        return true;
+    return false;
+  }
+  // The kernels of an ocean surface layer are needed (BlockSources with Planes): those of the
+  // sources, with the stress of a free-slip face.
+  using SrcPlanesT = BlockSources<Real, CView, true>;
+  bool planes_on() const { return any_stress(); }
+  SrcPlanesT plane_sources(int L) const {
+    const SrcT s = sources(L);
+    SrcPlanesT t;
+    t.sponge = s.sponge;
+    t.scalar = s.scalar;
+    return t;
+  }
 
   // The force per cell, the sponge and the scalar sources of level L as the
   // kernels see them: times 2^-L. `output`: with the force and the sponge that
@@ -1711,7 +1728,9 @@ class RefinedKokkosSolver final : public RefinedSolver {
       if (l.mom_cells.extent(0) == 0) continue;
       const MView both[2] = {l.mom_new, l.mom_old};  // a plain array: nvcc rejects a braced list here
       for (const MView& out : both) {
-        if (sources_on())
+        if (planes_on())
+          store_moments(L, l.old, scalars_for(L, false), out, s, plane_sources(L));
+        else if (sources_on())
           store_moments(L, l.old, scalars_for(L, false), out, s, sources(L));
         else
           store_moments(L, l.old, scalars_for(L, false), out, s, NoBlockSources{});
@@ -2121,7 +2140,9 @@ class RefinedKokkosSolver final : public RefinedSolver {
     Level& l = levels_[L];
     std::swap(l.mom_old, l.mom_new);
     if (l.mom_cells.extent(0) == 0) return;
-    if (sources_on())
+    if (planes_on())
+      store_moments(L, g, sc, l.mom_new, -1, plane_sources(L));
+    else if (sources_on())
       store_moments(L, g, sc, l.mom_new, -1, sources(L));
     else
       store_moments(L, g, sc, l.mom_new, -1, NoBlockSources{});
@@ -2427,13 +2448,20 @@ class RefinedKokkosSolver final : public RefinedSolver {
     if (force_field_on() && ibm_.num_bodies() > 0)
       throw std::logic_error("lattiflow::run: a body force per cell (set_body_force_field) cannot "
                              "be combined with immersed (IBM) bodies on a refined grid yet");
+    if (two_.on && any_stress())
+      throw std::logic_error("lattiflow::run: a stress on a free-slip boundary is not available "
+                             "with two fluids (add_phase_field), where every boundary is a wall");
+    if (follow_.rule.every > 0 && any_stress())
+      throw std::logic_error("lattiflow::run: a stress on a free-slip boundary cannot be combined "
+                             "with adaptive refinement (set_adaptive_refinement) yet: use fixed "
+                             "boxes (refine=[...])");
     for (const Level& l : levels_) updates_ += std::ldexp(double(l.fluid), int(&l - &levels_[0])) * steps;
     if (two_.on) return advance_two_fluids(steps);
     if (steps > 0 && any_fv()) start_fv();
     if (steps > 0) start_changed_force();
     if (steps > 0) mark_state();  // the force of the last step, for the outputs
     if (steps > 0) sync_sponge_state();
-    const bool general = has_boundaries_ || any_force() || sources_on();
+    const bool general = has_boundaries_ || any_force() || sources_on() || planes_on();
     if (cfg_.collision == Collision::BGK && cfg_.smagorinsky == 0.0 && !first_order())
       advance(steps, general, BgkOnly{});
     else if (cfg_.collision == Collision::HRR)
@@ -2521,7 +2549,9 @@ class RefinedKokkosSolver final : public RefinedSolver {
   // the coarse level's new moments). Same-level neighbours are read in place.
   template <class Model>
   void fill_halos(int L, Real w, const Model& model) {
-    if (sources_on())
+    if (planes_on())
+      fill_halos(L, w, model, plane_sources(L));
+    else if (sources_on())
       fill_halos(L, w, model, sources(L));
     else
       fill_halos(L, w, model, NoBlockSources{});
@@ -2541,6 +2571,10 @@ class RefinedKokkosSolver final : public RefinedSolver {
   template <bool General, bool Scalars, class Model>
   void stream_collide(int L, const Model& model) {
     if constexpr (General) {  // a force per cell, a sponge or scalar sources: their own kernels
+      if (planes_on()) {  // a stress on a free-slip face: the kernels with it
+        stream_collide<General, Scalars>(L, model, plane_sources(L));
+        return;
+      }
       if (kIsEddy<Model> || sources_on()) {
         stream_collide<General, Scalars>(L, model, sources(L));
         return;

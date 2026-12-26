@@ -35,11 +35,6 @@ def _copied(a):
     return a
 
 
-def _no_stress(stress):
-    if stress is not None and _np.any(stress):
-        raise NotImplementedError("stress= is not available on a refined grid yet")
-
-
 def _setup(state: bool = False, replaces: bool = False):
     """A RefinedSolver method that sets the run up: see RefinedSolver._call."""
     def wrap(method):
@@ -316,18 +311,19 @@ class RefinedSolver:
     def add_boundary(self, kind: str = "wall", velocity=(0.0, 0.0, 0.0),
                      density: float = 1.0, scalar=None, scalar_bc="auto",
                      slip_length: float = 0.0, amplitude=1.0, scalar_transfer=0.0,
-                     stress=None) -> int:
+                     stress=(0.0, 0.0, 0.0)) -> int:
         """Register a boundary behaviour (see :meth:`Solver.add_boundary`).
         ``slip_length`` is in level-0 cells; an inlet profile is a function
         ``f(x, y[, z])`` of the cell centres in level-0 units, evaluated on
         every level, or an array of shape ``(dim, *shape)`` on the level-0
         grid: every cell of every level then takes the value of the level-0
         cell that holds its centre (no interpolation, so values of cells
-        that are not inlet cells never mix in). ``stress`` is not available
-        on a refined grid yet."""
-        _no_stress(stress)
+        that are not inlet cells never mix in). ``stress`` (a force per area
+        of a "free_slip" face, in level-0 lattice units) acts on the cells of
+        every level next to the face: ``rho nu du_t/dn = stress`` there."""
         id = _set_boundary(self, None, kind, velocity, density, scalar, scalar_bc,
-                           slip_length, amplitude, scalar_transfer)
+                           slip_length, amplitude, scalar_transfer,
+                           (0.0, 0.0, 0.0) if stress is None else stress)
         self._kinds[id] = kind.lower()
         return id
 
@@ -335,10 +331,9 @@ class RefinedSolver:
     def update_boundary(self, id: int, kind: str = "wall", velocity=(0.0, 0.0, 0.0),
                         density: float = 1.0, scalar=None, scalar_bc="auto",
                         slip_length: float = 0.0, amplitude=1.0, scalar_transfer=0.0,
-                        stress=None) -> None:
-        _no_stress(stress)
+                        stress=(0.0, 0.0, 0.0)) -> None:
         _set_boundary(self, id, kind, velocity, density, scalar, scalar_bc, slip_length,
-                      amplitude, scalar_transfer)
+                      amplitude, scalar_transfer, (0.0, 0.0, 0.0) if stress is None else stress)
         self._kinds[int(id)] = kind.lower()
 
     def _set_profile(self, id, profile):

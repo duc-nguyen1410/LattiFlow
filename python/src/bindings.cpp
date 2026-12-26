@@ -1061,9 +1061,10 @@ NB_MODULE(_core, m) {
            [](PyRefined& p, const std::string& kind, std::array<double, 3> velocity,
               double density, const std::vector<std::string>& scalar_bc,
               const std::vector<double>& scalar, double slip_length, double amplitude,
-              const std::vector<double>& transfer) {
+              const std::vector<double>& transfer, std::array<double, 3> stress) {
              return int(p.s().add_boundary(make_boundary(kind, velocity, density, scalar_bc,
-                                                         scalar, slip_length, amplitude, transfer)));
+                                                         scalar, slip_length, amplitude, transfer,
+                                                         stress)));
            })
       .def("set_boundary_profile",
            [](PyRefined& p, int id, nb::callable cb) {
@@ -1164,11 +1165,11 @@ NB_MODULE(_core, m) {
            [](PyRefined& p, int id, const std::string& kind, std::array<double, 3> velocity,
               double density, const std::vector<std::string>& scalar_bc,
               const std::vector<double>& scalar, double slip_length, double amplitude,
-              const std::vector<double>& transfer) {
+              const std::vector<double>& transfer, std::array<double, 3> stress) {
              if (id < 1 || id > 255) throw std::invalid_argument("boundary id must be 1..255");
              p.s().update_boundary(lattiflow::CellId(id),
                                    make_boundary(kind, velocity, density, scalar_bc, scalar,
-                                                 slip_length, amplitude, transfer));
+                                                 slip_length, amplitude, transfer, stress));
            })
       .def(
           "build",

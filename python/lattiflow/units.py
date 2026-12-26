@@ -1019,7 +1019,7 @@ class Simulation:
         marks = []
         opened = [id for id, kind in self._faces.values() if kind in _OPEN_KINDS]
         for open_pass in (True, False):
-            for face in _FACES[: 2 * self.dim]:
+            for face in sorted(_FACES[: 2 * self.dim], key=lambda f: f in self._stressed):
                 axis = "xyz".index(face[0])
                 if self.periodic[axis]:
                     continue
@@ -1137,8 +1137,8 @@ class Simulation:
             ``viscosity * density * du_t/dn = stress`` with n pointing out of
             the fluid, in place of ``du_t/dn = 0``. Default: none. The face
             gives the fluid this momentum with the populations that it
-            reflects (docs/source-sponge-guide.md section 8). Not on a refined
-            grid.
+            reflects (docs/source-sponge-guide.md section 8), on a refined
+            grid in the cells of every level next to the face.
         total : bool
             False (only a wall of a simulation with ``background_velocity``):
             the wall moves with the background velocity (below). Default True:
@@ -1171,8 +1171,6 @@ class Simulation:
             if not slip:
                 raise ValueError(f"stress= is the wind stress on a 'free_slip' face, not for "
                                  f"kind '{kind}'")
-            if self._refined:
-                raise NotImplementedError("stress= is not available on a refined grid yet")
             if callable(stress):
                 raise TypeError("stress must be a number or numbers (Pa), steady and uniform; a "
                                 "function is not supported yet")
@@ -1240,7 +1238,7 @@ class Simulation:
                 v = (lambda *pts, c=tuple(v): c)
             args = dict(kind=kind, velocity=v, density=float(u.lattice_density(at(pressure))),
                         slip_length=slip_length / u.dx, scalar=values, scalar_bc=bcs)
-            if slip and not self._refined:
+            if slip:
                 args["stress"] = self._face_stress(face, stress)
             return args if transfer is None else dict(args, scalar_transfer=transfer)
 

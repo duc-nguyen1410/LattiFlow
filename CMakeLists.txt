@@ -101,11 +101,16 @@ set(LATTIFLOW_STEP_halos "LF_HALOS(LF_EXEC, true)\nLF_HALOS(LF_EXEC, false)")
 set(LATTIFLOW_STEP_moments_sources "LF_MOMENTS(LF_EXEC, true)")
 set(LATTIFLOW_STEP_moments "LF_MOMENTS(LF_EXEC, false)")
 set(LATTIFLOW_STEP_fv "LF_FV(LF_EXEC)\nLF_TWO_FLUIDS(LF_EXEC)")  # finite-volume scalars; two fluids
+# refined: with a stress on a free-slip face (BlockSources with Planes), without and with scalars
+set(LATTIFLOW_STEP_planes "LF_STREAM_COLLIDE_PLANES(LF_EXEC, false)")
+set(LATTIFLOW_STEP_planes_scalars "LF_STREAM_COLLIDE_PLANES(LF_EXEC, true)\nLF_HALOS_PLANES(LF_EXEC)")
+set(LATTIFLOW_STEP_moments_planes "LF_MOMENTS_PLANES(LF_EXEC)")
 set(LATTIFLOW_STEP_phase "LF_PHASE(LF_EXEC)")
-set(LATTIFLOW_STEPS_refined moments_sources moments scalars_sources scalars sources general plain halos fv)
+set(LATTIFLOW_STEPS_refined moments_sources moments scalars_sources scalars sources general plain halos fv
+    moments_planes planes_scalars planes)
 set(LATTIFLOW_STEPS_uniform scalars_sources scalars sources general plain phase rotation rotation_scalars)
 # The model eddy has the kernels with scalars and sources only, which do for all its runs.
-set(LATTIFLOW_NOT_EDDY "scalars|sources|general|plain|phase|rotation|moments.*|fv")
+set(LATTIFLOW_NOT_EDDY "scalars|sources|general|plain|phase|rotation|moments.*|fv|planes")
 # Every solver gets one unit per collision model. A slow one is cut into more: after every group of
 # kernels in the 3D refined solvers; after two of the groups in the 3D uniform solvers, with a GPU
 # compiler only. Not finer, because each unit costs the time to read the headers (about 50 s with nvcc).

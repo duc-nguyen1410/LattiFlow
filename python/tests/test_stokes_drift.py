@@ -198,12 +198,9 @@ def test_wind_stress_errors_and_other_forces_add():
         sim.set_boundary("y+", "free_slip", stress=(0.1, 0.2))
     with pytest.raises(ValueError, match="2 finite number"):
         box(8, 1.0, 0.1, 0.025).set_boundary("z+", "free_slip", stress=0.1)
-    with pytest.raises(NotImplementedError, match="refined"):
-        lf.Simulation((2.0, 1.0), ref_length=1.0, cells=16, ref_velocity=0.1, viscosity=0.025,
-                      periodic=(True, False), refine=[], device="cpu").set_boundary(
-                          "y+", "free_slip", stress=0.1)
-    with pytest.raises(NotImplementedError, match="refined"):
-        lf.Solver((16, 16), device="cpu", refine=[]).add_boundary("free_slip", stress=(1e-4, 0.0))
+    # a refined grid takes the stress too: test_refined_ocean.py
+    assert lf.Solver((16, 16), device="cpu", refine=[]).add_boundary(
+        "free_slip", stress=(1e-4, 0.0)) == 1
     with pytest.raises(TypeError, match="steady"):
         sim.set_boundary("y+", "free_slip", stress=lambda t: 0.1)
     with pytest.raises(ValueError, match="finite"):

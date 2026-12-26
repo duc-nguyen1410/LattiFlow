@@ -283,7 +283,6 @@ def _scalar_args(kind, scalar, scalar_bc):
 def _set_boundary(sim, id, kind, velocity, density, scalar, scalar_bc, slip_length, amplitude,
                   scalar_transfer, stress=None):
     """add_boundary (id None) and update_boundary of both solvers; returns the id.
-    stress: of Solver only.
 
     A velocity field (Solver: shape (dim, *shape)) or a callable of the cell
     centres becomes the inlet's cell profile; a callable amplitude(t) is

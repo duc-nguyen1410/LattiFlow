@@ -168,7 +168,7 @@ struct BlockStreamCollide {
       src.sponge.add_field(p, b, 0, Fx, Fy, Fz);  // given force per cell
       sponge = src.cell(p, b);
     }
-    const auto extra = make_bc_extra<Real, false>(
+    const auto extra = make_bc_extra<Real, Src::planes>(
         [&](int k, int j) { return Real(read_at<S, B>(g_in, nbr, x, y, z, b, k, j)); },
         [&](int i, Real* u) {
           const int q = p + Shape::up(S::cx(i), S::cy(i), S::cz(i));

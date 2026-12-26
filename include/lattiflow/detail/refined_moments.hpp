@@ -102,9 +102,14 @@ struct BlockField {
   KOKKOS_FORCEINLINE_FUNCTION auto data() const { return v.data(); }
   KOKKOS_FORCEINLINE_FUNCTION auto operator()(int p, int b, int) const { return v(p, b); }
 };
-struct NoBlockSources {};  // the kernels without a sponge and without sources
-template <class Real, class CView>
+struct NoBlockSources {  // the kernels without a sponge and without sources
+  static constexpr bool planes = false;
+};
+// Planes: the kernels of an ocean surface layer, compiled apart from the others, which stay
+// the same code. They have the stress of a free-slip face (stress_term in boundary.hpp).
+template <class Real, class CView, bool Planes = false>
 struct BlockSources {
+  static constexpr bool planes = Planes;
   Forcing<Real, BlockField<CView>> sponge;        // sponge, sig, ut, utf (the force part unused)
   ScalarSources<Real, BlockField<CView>> scalar;  // rate, g, q, sig, targets
   // The sponge at padded cell p of block b, for flow_cell().
@@ -175,7 +180,7 @@ struct StoreMoments {
               return !is_boundary(flags(p + Shape::up(S::cx(k), S::cy(k), S::cz(k)), b));
             }),
         ghost,
-        make_bc_extra<Real, false>(
+        make_bc_extra<Real, Src::planes>(
             [&](int k, int j) { return Real(read_at<S, B>(g, nbr, x, y, z, b, k, j)); },
             [&](int i, Real* u) {
               const int q = p + Shape::up(S::cx(i), S::cy(i), S::cz(i));
