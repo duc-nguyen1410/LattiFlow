@@ -8,6 +8,15 @@ Sums over the grid on the device (`Kokkos::parallel_reduce`), over **fluid
 cells only**, accumulated in double whatever the solver's precision. Fields
 are double `(c, x, y, z)` views as in [derivatives.md](derivatives.md).
 
+```{image} ../pictures/post_map.png
+:alt: Six cards. After a run: a new field such as the vorticity, a number such as the mean or the largest value, a profile from wall to wall, a spectrum. During a run, to be asked for before it starts: a mean over time, a signal in time and its frequency
+:width: 100%
+:target: ../_images/post_map.png
+```
+
+*What a run can tell you, and the call for each. The small plots are sketches of a made-up
+flow. Click the picture to enlarge it.*
+
 ## Building blocks
 
 ### `Region<Flags, Field>`

@@ -12,6 +12,15 @@ act on arrays; `Solver` methods of the same name (`sim.fft`,
 `sim.skewness`, `sim.flatness`, `sim.monitor`) pick the fluid cells and the
 periodic axes of the solver.
 
+```{image} ../pictures/post_map.png
+:alt: Six cards. After a run: a new field such as the vorticity, a number such as the mean or the largest value, a profile from wall to wall, a spectrum. During a run, to be asked for before it starts: a mean over time, a signal in time and its frequency
+:width: 100%
+:target: ../_images/post_map.png
+```
+
+*What a run can tell you, and the call for each. The small plots are sketches of a made-up
+flow. Click the picture to enlarge it.*
+
 ## Fourier transforms — `fft`, `wavenumbers`, `periodic_axes`
 
 `fft(f, axes)` is `fftn(f, axes, norm="forward")`: the coefficient of

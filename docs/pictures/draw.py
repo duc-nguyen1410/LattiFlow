@@ -1575,6 +1575,113 @@ def ibm_step():
         GREY, 10.5)
 
 
+@picture(7.00)
+def post_map():
+    """What can be computed from a run, and when to ask for it (post-processing in brief; reductions; statistics)."""
+    band(0.15, 6.85, "What do you want to know? The call for each, and when to ask")
+    rng = np.random.default_rng(5)
+    nx, ny = 240, 120                                    # a made-up flow between two walls, with eddies
+    X, Y = np.meshgrid((np.arange(nx) + 0.5) / ny, (np.arange(ny) + 0.5) / ny, indexing="ij")
+    psi = np.zeros((nx, ny))
+    for k in range(1, 15):
+        for j in (1, 2, 3):
+            a, b = rng.uniform(0, 2 * np.pi, 2)
+            psi += 0.05 * k ** -1.9 * np.cos(np.pi * k * X + a) * np.cos(np.pi * j * Y + b) * np.sin(np.pi * Y) ** 2
+    u, v = 4 * Y * (1 - Y) + np.gradient(psi, 1 / ny, axis=1), -np.gradient(psi, 1 / ny, axis=0)
+    vorticity = np.gradient(v, 1 / ny, axis=0) - np.gradient(u, 1 / ny, axis=1)
+    colours = matplotlib.colors.LinearSegmentedColormap.from_list
+
+    def card(x, y, w, h, colour, title):
+        ax.add_patch(FancyBboxPatch((x, y), w, h, zorder=5, fc=tint(colour, 0.08), ec=colour, lw=1.8,
+                                    boxstyle="round,pad=0,rounding_size=0.10"))
+        say(x + w / 2, y + h - 0.23, title, fs=12.5, weight="bold", ha="center", zorder=6)
+
+    def plot(x, y, w, h, values=None, **more):
+        """A white frame, or one filled with a field; returns the map from (0 to 1, 0 to 1) to the picture."""
+        if values is not None:
+            ax.imshow(values.T, extent=(x, x + w, y, y + h), origin="lower", aspect="auto", zorder=5.5, **more)
+        ax.add_patch(Rectangle((x, y), w, h, fc="white" if values is None else "none", ec=tint(GREY, 0.6), lw=0.8, zorder=5.6))
+        return lambda q, r: (x + w * np.asarray(q), y + h * np.asarray(r))
+
+    say(0.40, 6.22, "After a run: from the fields as they are now", BLUE, 12.5, weight="bold")
+    for k, (title, lines, call) in enumerate((
+            ("A new field", ("the vorticity or a gradient,", "one value in every cell"), "vorticity()  grad()"),
+            ("A number", ("mean, sum or largest value", "of all cells or of a box"), "mean() integrate() max()"),
+            ("A profile", ("the mean of every layer", "from wall to wall"), "plane_average()"),
+            ("A spectrum", ("the energy of the large and", "of the small eddies"), "energy_spectrum()"))):
+        x = 0.40 + 2.85 * k
+        card(x, 3.50, 2.65, 2.52, BLUE, title)
+        say(x + 1.325, 4.13, lines[0], fs=10.8, ha="center", zorder=6)
+        say(x + 1.325, 3.91, lines[1], fs=10.8, ha="center", zorder=6)
+        say(x + 1.325, 3.67, call, BLUE, 10.5, ha="center", zorder=6, **MONO)
+        where = (x + 0.20, 4.34, 2.25, 1.20)
+        if k == 0:
+            top = np.percentile(np.abs(vorticity), 99)
+            plot(*where, vorticity, cmap=colours("both", [BLUE, "white", RED]), vmin=-top, vmax=top)
+        elif k == 1:
+            speed = np.hypot(u, v)
+            at = plot(*where, speed, cmap=colours("one", ["white", BLUE]), vmin=0, vmax=1.15 * speed.max())
+            i, j = np.unravel_index(speed.argmax(), speed.shape)
+            ax.plot(*at((i + 0.5) / nx, (j + 0.5) / ny), "o", mfc="none", mec=RED, mew=2.0, ms=10, zorder=7)
+            (bx, by), (cx, cy) = at(0.08, 0.14), at(0.42, 0.86)
+            ax.add_patch(Rectangle((bx, by), cx - bx, cy - by, fc="none", ec=INK, lw=1.5, ls=(0, (4, 2)), zorder=7))
+            say(*at(0.25, 0.76), "a box", fs=9.5, ha="center", zorder=8)
+            say(*at((i + 0.5) / nx + 0.05, (j + 0.5) / ny), "largest", fs=9.5, zorder=8)
+        elif k == 2:
+            at = plot(*where)
+            for t in (0.0, 0.93):                        # the two walls
+                ax.add_patch(Rectangle(at(0, t), 2.25, 0.07 * 1.20, fc=tint(SLATE, 0.5), ec="none", zorder=5.7))
+            mean = u.mean(axis=0)
+            for j in range(9, ny, 17):
+                arrow(at(0.12, 0.07 + 0.86 * Y[0, j]), at(0.12 + 0.72 * mean[j], 0.07 + 0.86 * Y[0, j]), GREY, lw=0.9, mutation_scale=7)
+            ax.plot(*at(0.12 + 0.72 * np.r_[0, mean, 0], 0.07 + 0.86 * np.r_[0, Y[0], 1]), color=BLUE, lw=2.2, zorder=7)
+            ax.plot(*at([0.12, 0.12], [0.07, 0.93]), color=GREY, lw=0.9, zorder=6)
+        else:
+            at = plot(*where)
+            hat = np.abs(np.fft.rfft(u, axis=0)) ** 2 + np.abs(np.fft.rfft(v, axis=0)) ** 2
+            waves = np.arange(1, 15)
+            energy = np.log(hat.mean(axis=1)[waves])
+            ax.plot(*at(0.12 + 0.76 * np.log(waves) / np.log(waves[-1]),
+                        0.26 + 0.58 * (energy - energy.min()) / np.ptp(energy)), "-o", color=BLUE, lw=2.0, ms=3.6, zorder=7)
+            say(*at(0.05, 0.10), "large", GREY, 9.5, zorder=7)
+            say(*at(0.95, 0.10), "small", GREY, 9.5, ha="right", zorder=7)
+            say(*at(0.95, 0.88), "energy", GREY, 9.5, ha="right", zorder=7)
+
+    say(0.40, 3.17, "During a run: ask before it starts", RED, 12.5, weight="bold")
+    t = np.linspace(0, 1, 400)
+    for x, title, lines, calls, code in (
+            (0.40, "A mean over time", ("the mean in every cell, the", "fluctuations, the stresses"),
+             ("time_average()", "time_rms()", "reynolds_stress()"), 'start_averaging(["velocity"], every=10); run(1000)'),
+            (6.10, "A signal in time", ("one number every few steps,", "then its main frequency"),
+             ("post.dominant_frequency()", "post.time_spectrum()"), "monitor(energy=sim.kinetic_energy).run(1000, every=50)")):
+        card(x, 1.02, 5.50, 1.95, RED, title)
+        at = plot(x + 0.20, 1.45, 2.55, 1.06)
+        if x < 1:                                        # the velocity in one cell, its samples, their mean and rms
+            f = lambda q: 0.5 + 0.17 * np.sin(17 * q + 0.4) + 0.12 * np.sin(41 * q + 2.0) + 0.06 * np.sin(83 * q)
+            q = np.linspace(0.04, 0.96, 24)
+            m, r = f(q).mean(), f(q).std()
+            ax.add_patch(Rectangle(at(0, m - r), 2.55, 2 * r * 1.06, fc=tint(RED, 0.16), ec="none", zorder=5.7))
+            ax.plot(*at(t, f(t)), color=tint(BLUE, 0.6), lw=1.2, zorder=6)
+            ax.plot(*at(q, f(q)), "o", color=BLUE, ms=3.6, zorder=7)
+            ax.plot(*at([0, 1], [m, m]), color=RED, lw=2.0, zorder=6.5)
+        else:                                            # an oscillation that grows and settles
+            f = lambda q: 0.44 + 0.30 * np.tanh(3.5 * q) ** 2 * np.sin(2 * np.pi * 6 * q)
+            ax.plot(*at(t, f(t)), color=BLUE, lw=1.8, zorder=6)
+            p, q = (3 + 0.25) / 6, (4 + 0.25) / 6
+            arrow(at(p, 0.86), at(q, 0.86), RED, lw=1.3, style="<|-|>", mutation_scale=8)
+            for e in (p, q):
+                ax.plot(*at([e, e], [f(e), 0.94]), color=RED, lw=0.8, zorder=6)
+            say(*at(p - 0.03, 0.86), "one period", RED, 9.5, ha="right", zorder=7)
+        say(x + 2.95, 2.38, lines[0], fs=10.8, zorder=6)
+        say(x + 2.95, 2.16, lines[1], fs=10.8, zorder=6)
+        for k, call in enumerate(calls):
+            say(x + 2.95, 1.90 - 0.20 * k, call, RED, 10.5, zorder=6, **MONO)
+        say(x + 0.20, 1.22, code, INK, 10, zorder=6, **MONO)
+    say(0.40, 0.72, 'A field is a name ("velocity", "vorticity", "scalar:1") or an array of your own. Wall and obstacle cells are left out.',
+        fs=10.8)
+    say(0.40, 0.44, "With lf.Simulation the calls are on sim.solver, for example sim.solver.vorticity(), in lattice units.", GREY, 10.8)
+
+
 def swirl(x, y, r, colour=RED):
     """A vortex."""
     t = np.linspace(1.2, 3.3 * np.pi, 90)
