@@ -8,10 +8,9 @@ the solutions and their leading eigenvalues with the spectral reference, and
 ends with a bifurcation diagram of EQ1 to EQ11.
 
 ```{note}
-This page reports work in progress on the development version. The
-reference state and the corrected equilibrium of D3Q19 are experimental. The
-database fields are not part of the repository: download the field of the
-equilibrium from [channelflow.ch](https://www.channelflow.ch) first.
+This page reports work in progress. The reference state and the corrected
+equilibrium of D3Q19 are experimental. The database fields are not part of the
+repository: download the field of the equilibrium from [channelflow.ch](https://www.channelflow.ch) first.
 ```
 
 ## Problem formulation
