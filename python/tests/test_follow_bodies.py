@@ -343,26 +343,36 @@ def test_simulation(device):
 @pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("precision, block_size", [("single", 16), ("double", 32)])
 def test_single_precision_and_larger_blocks(device, precision, block_size):
-    """A cylinder that moves and one on springs: the motion and the flow are those of double precision with
-    blocks of 16 cells."""
+    """A cylinder that moves and one on springs. Single precision: the motion and the flow are those of double
+    precision. Blocks of 32 cells are other blocks, so another discretisation: the motion is that of blocks of 16
+    cells, and the flow is no farther from the run with the finest level everywhere (measured at 240 steps:
+    9.6e-3 U against 2.7e-2 U for blocks of 16; the two differ by 2.0e-2 U, sound of the sudden start that
+    crosses other level edges)."""
     if precision == "single" and not lf._core.single_precision_available():
         pytest.skip("single precision (configured without -DLATTIFLOW_SINGLE_PRECISION=ON)")
     if block_size not in lf._core.refined_block_sizes():
         pytest.skip(f"blocks of {block_size} cells (configured without them)")
+    everywhere = dict(follow=None, boxes=[((0, 0), (NX, NY), 2)])
     runs = []
-    for kw in ({}, dict(precision=precision, block_size=block_size)):
-        s = box(device, follow=(0.2, 2, 16), **kw)
+    for kw in ({}, dict(precision=precision, block_size=block_size)) + ((everywhere,) if block_size != 16 else ()):
+        s = box(device, **{"follow": (0.2, 2, 16), **kw})
         a = s.add_geometry(lf.circle((24, 20), 3), method="ibm", velocity=(U, 0.01))
         b = s.add_geometry(lf.circle((60, 44), 3), velocity=(-0.02, 0.0),
                            spring=dict(mass_ratio=3.0, reduced_velocity=5.0, U=U, D=6.0, dof="xy"))
         s.run(240)
         assert levels_at(s, s.body_position(a), 4) == [2] and levels_at(s, s.body_position(b), 4) == [2]
-        assert s._c.adaptive_report()["changes"] > 0
+        assert kw is everywhere or s._c.adaptive_report()["changes"] > 0
         runs.append((s.velocity(0), s.body_position(b), s.boundary_force(a)[0]))
-    velocity, position, force = (np.abs(x - y).max() for x, y in zip(*runs))
+    velocity, position, force = (np.abs(x - y).max() for x, y in zip(*runs[:2]))
     print(f"largest difference: velocity over U {velocity / U:.1e}, position of the body on springs "
           f"{position:.1e} cells, force {force / np.abs(runs[0][2]).max():.1e} of the largest")
-    assert velocity / U < 1e-2 and position < 1e-3
+    assert position < 1e-3
+    if block_size == 16:
+        assert velocity / U < 1e-2
+    else:
+        coarse, large = (np.abs(r[0] - runs[2][0]).max() / U for r in runs[:2])
+        print(f"from the finest level everywhere: blocks of 16 cells {coarse:.1e} U, of {block_size} cells {large:.1e} U")
+        assert large <= coarse
 
 
 def test_a_porous_shape_is_refined_like_a_body():
