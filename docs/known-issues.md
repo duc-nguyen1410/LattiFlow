@@ -60,6 +60,7 @@ listed in the [changelog](../CHANGELOG.md).
 | 18 | The default lattice differed between C++ (`Config`: D2Q9, also with `nz > 1`) and Python (D3Q19 in 3D). | fixed: `Config::lattice` defaults to `Lattice::Auto`, D2Q9 when `nz` is 1 and D3Q19 otherwise ([decision 13](decisions.md)); test in `test_taylor_green.cpp` |
 | 19 | `boundary.hpp`: the header comment for the zero-gradient outlet did not match the code. | fixed (comment only) |
 | 20 | Methods section 18 cited a script that does not exist; readme and multiphase guide wording for density ratio 1000. | fixed in the documentation |
+| NN | Porous zones with a low porosity become not finite (released versions too, zones at rest and shapes that move). Cylinder of 32 cells, Darcy number 1e-2, TRT, periodic box: porosity 0.3 runs at Re 20 and 100 with U = 0.05 and 0.1 (a moving shape stops at U = 0.15, Re 100); porosity 0.2 runs only at Re 20 with U = 0.05 and stops at Re 20 with U = 0.1 and at Re 100 with both; porosity 0.1 stops in all four. The momentum flux u u / porosity of the model grows as the porosity falls. What helps in these runs: a lower velocity in lattice units together with a larger relaxation time (Re 20 with U = 0.05 runs where U = 0.1 stops); a higher porosity. A run with a moving shape stops with a message; a zone at rest gives values that are not finite. | open: no limit is checked for zones at rest |
 
 ## 3. Limits of the models (by design, documented)
 
