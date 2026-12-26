@@ -1176,7 +1176,7 @@ NB_MODULE(_core, m) {
           "build",
           [](PyRefined& p, nb::object geometry,
              const std::vector<std::tuple<std::array<double, 3>, std::array<double, 3>, int>>& boxes,
-             const std::vector<std::pair<int, int>>& near) {
+             const std::vector<std::pair<int, int>>& near, bool adaptive) {
             lattiflow::GeometryFn fn;
             if (!geometry.is_none()) {
               nb::callable cb = nb::cast<nb::callable>(geometry);
@@ -1200,9 +1200,10 @@ NB_MODULE(_core, m) {
               if (id < 1 || id > 255) throw std::invalid_argument("boundary id must be 1..255");
               r.near.push_back({lattiflow::CellId(id), level});
             }
+            r.adaptive = adaptive;  // set_adaptive_refinement() comes next
             p.s().build(fn, r);
           },
-          "geometry"_a.none(), "boxes"_a, "near"_a)
+          "geometry"_a.none(), "boxes"_a, "near"_a, "adaptive"_a = false)
       // for tests and measurements: new blocks during a run
       .def(
           "rebuild",
@@ -1226,12 +1227,18 @@ NB_MODULE(_core, m) {
           "boxes"_a, "always"_a = false)
       .def("set_adaptive_refinement",
            [](PyRefined& p, double vorticity, double velocity, int every, int max_level,
-              const std::vector<std::tuple<std::array<double, 3>, std::array<double, 3>, int>>& keep) {
+              const std::vector<std::tuple<std::array<double, 3>, std::array<double, 3>, int>>& keep,
+              const std::vector<std::pair<int, int>>& near) {
              lattiflow::RefinedSolver::AdaptiveRefinement r{vorticity, velocity, every, max_level};
              for (const auto& [lo, hi, level] : keep) r.keep.push_back({lo, hi, level});
+             for (const auto& [id, level] : near) {  // the level of each shape of add_geometry
+               if (id < 1 || id > 255) throw std::invalid_argument("boundary id must be 1..255");
+               r.near.push_back({lattiflow::CellId(id), level});
+             }
              p.s().set_adaptive_refinement(r);
            },
-           "vorticity"_a, "velocity"_a, "every"_a, "max_level"_a, "keep"_a = nb::list())
+           "vorticity"_a, "velocity"_a, "every"_a, "max_level"_a, "keep"_a = nb::list(),
+           "near"_a = nb::list())
       .def("adaptive_start", [](PyRefined& p) { return p.s().adaptive_start(); })
       .def("adaptive_report",
            [](const PyRefined& p) {

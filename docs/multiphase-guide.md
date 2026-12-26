@@ -105,6 +105,15 @@ non-zero only inside the layer. The price is that the layer must be
 resolved: $W$ is 3–5 cells, and an object must be several $W$ across to look
 sharp (§5, §6.2).
 
+```{image} pictures/phase_interface.png
+:alt: Left, a heavy drop on a grid of cells with a blurred edge. Right, the phase field along a cut through the edge: it rises from 0 in the light fluid to 1 in the heavy fluid, and from 0.12 to 0.88 over the width W of 4 cells
+:width: 100%
+:target: _images/phase_interface.png
+```
+
+*The layer on the grid, and $\phi$ along a cut through it. §2.1 derives the profile, §3 the density, the
+viscosity and the surface-tension force. Click the picture to enlarge it.*
+
 ### 1.3 Why a conservative phase field
 
 The order parameter needs an equation of motion. Two classic choices are:

@@ -15,6 +15,14 @@ $$
 Each scalar has its own populations $h_i$ on a small lattice
 ([lattice.md](lattice.md)): D2Q5 ($c_s^2 = 1/3$) or D3Q7 ($c_s^2 = 1/4$).
 
+```{image} ../pictures/scalar_coupling.png
+:alt: A cell of the flow with nine populations and a cell of a scalar with five. An arrow from the flow to the scalar: the mass flux of the flow carries the scalar. An arrow back: buoyancy pushes the flow. Below, the diffusivity from the relaxation time, seven populations in 3D, and up to four scalars
+:width: 100%
+:target: ../_images/scalar_coupling.png
+```
+
+*The populations of a scalar beside those of the flow, and the two links between them. Click the picture to enlarge it.*
+
 ## Formulas
 
 | Quantity | Formula |

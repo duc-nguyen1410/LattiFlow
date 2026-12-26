@@ -252,7 +252,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
       if (r.level < 0 || r.level >= kMaxLevels)
         throw std::invalid_argument("lattiflow: refinement level must be 0.." +
                                     std::to_string(kMaxLevels - 1));
-      if (r.id == kFluid || r.id >= next_id_)
+      if (r.id == kFluid || (r.id >= next_id_ && !(r.id >= kFirstPorousId && r.id < next_porous_)))
         throw std::invalid_argument("lattiflow: Refinement::near uses an unregistered boundary id");
     }
     geometry_ = geometry;
@@ -285,6 +285,8 @@ class RefinedKokkosSolver final : public RefinedSolver {
       fill_profiles();
       std::vector<std::vector<std::array<int, 3>>> coords;
       for (const auto& l : levels_) coords.push_back(l.coords);
+      using Change = typename RefinedIbm<S, Exec, Real, B>::Change;
+      if (refinement.adaptive) ibm_.at_next_change(Change::Later);
       ibm_.built(coords, nb_);
       fill_flow({}, 1.0, 0.0, 0.0, 0.0);
       if (two_.on) set_phase({}, {});
@@ -308,6 +310,9 @@ class RefinedKokkosSolver final : public RefinedSolver {
   bool adaptive_start() override;
   AdaptiveReport adaptive_report() const override { return follow_.report; }
   std::vector<RefineBox> find_boxes();
+  void shapes_at_rest(const AdaptiveRefinement& r, std::vector<BlockKey>& keep) const;
+  std::vector<std::pair<CellId, RefineBox>> shape_boxes() const;
+  std::string not_on_its_level(int k) const;
   bool follow_flow();
   void advance_following(int steps);
   void save_blocks(CheckpointWriter& w) const;

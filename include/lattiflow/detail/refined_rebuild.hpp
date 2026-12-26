@@ -953,7 +953,7 @@ void links_stay(const TransferPlan<S::dim>& plan, const std::vector<LevelTables>
 template <class S, class Exec, class Real, int B>
 void RefinedKokkosSolver<S, Exec, Real, B>::can_change(const char* call) const {
   if (two_.on) return;  // check_two_fluids()
-  const char* no = ibm_.num_bodies() > 0              ? "immersed bodies (IBM)"
+  const char* no = ibm_.num_bodies() > 0 && call == std::string("rebuild") ? "immersed bodies (IBM)"
                    : !avg_.levels.empty()             ? "time averages (start_averaging)"
                                                       : nullptr;
   if (no != nullptr)

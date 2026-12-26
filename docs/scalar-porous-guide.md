@@ -119,6 +119,15 @@ The choice is automatic: the scalar lattice follows the flow lattice
 **different sound speed of D3Q7**, $c_s^2 = 1/4$: the same diffusivity gives
 a different relaxation time in 2D and 3D.
 
+```{image} pictures/scalar_coupling.png
+:alt: A cell of the flow with nine populations and a cell of a scalar with five. An arrow from the flow to the scalar: the mass flux of the flow carries the scalar. An arrow back: buoyancy pushes the flow. Below, the diffusivity from the relaxation time, seven populations in 3D, and up to four scalars
+:width: 100%
+:target: _images/scalar_coupling.png
+```
+
+*The two sets of populations of one cell. §2.2 to §2.4 derive the upper arrow, §4 the lower one. Click the picture
+to enlarge it.*
+
 The weights satisfy the three lattice sums that the derivation below needs:
 
 $$

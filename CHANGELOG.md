@@ -77,12 +77,36 @@ All notable changes to LattiFlow are listed here. The format follows
   of a wake, and coarser again behind them. Mass and momentum are the same before and after a change of the blocks.
   In the wake of a cylinder at Re = 100, drag, lift and Strouhal number are those of a grid with the finest level
   everywhere to 0.2 %, with 13 % of the cell updates.
-  It works for velocity and pressure, with walls, inlets, outlets, bodies at rest, every collision model and LES, and
-  with a uniform body force (`set_body_force`, also one that changes during the run): a fluid at rest under a force
-  that the pressure balances stays at rest when its blocks change. A
-  run with anything else (scalars, a force per cell, moving bodies) stops at its start with an error. Example:
+  It works with walls, inlets, outlets, bodies at rest, every collision model and LES, and with the inputs of a fixed
+  refined grid: a uniform body force (`set_body_force`, also one that changes during the run) and a force per cell
+  (`set_body_force_field`), scalars of the lattice and of the finite-volume schemes (`add_scalar`: buoyancy, sources,
+  bounds, eddy diffusivity, every boundary rule of a scalar), sponge layers, drag and rotation (`set_sponge`,
+  `set_drag`, `set_rotation`), Brinkman fields (`set_brinkman`) and porous zones (`add_porous`,
+  `add_geometry(shape, porosity=...)`). A change of blocks keeps the mass, the momentum and the total of each scalar
+  to round-off; a fluid at rest under a force that the pressure balances stays at rest. A porous zone stays on one
+  level: a porous shape is held like a body at rest, a zone of the geometry function keeps the level of the start.
+  Time averages are still an error at the start of the run. Example:
   `examples/cylinder_refined.py --adaptive`; guide:
   [adaptive refinement](docs/user-guide/grid-refinement.md#adaptive-refinement).
+- Adaptive refinement with moving bodies, in 2D and 3D: an immersed body (`method="ibm"`: a velocity, a function of
+  time, or on springs) needs no refined box over its path any more. The blocks of its level are made around it at
+  the start, go with it, and become coarse again behind it. If a body became faster than it was at the last look at
+  the flow, the next look comes earlier, before the body leaves its blocks. New blocks change neither the mass nor
+  the force of the step in which they come; a run in pieces and a restart from a checkpoint give the same run.
+  Measured at Re = 100: a cylinder that oscillates across the stream has the drag, the lift and the frequency of a
+  run with the finest level in a fixed box to 0.01 %, with 32 % of its cell updates (16 % of those of a regular
+  grid with these cells); a cylinder on a spring reaches the same amplitude, 0.5216 diameters against 0.5216 in
+  the fixed box and 0.5217 on the regular grid.
+- `add_geometry(shape, ..., max_level=None)` on `Simulation` and on the refined solver: the level of the blocks
+  around this shape with adaptive refinement, for every kind of shape (a body at rest or moving, a porous zone), for
+  example `sim.add_geometry(shape, max_level=3)`. The blocks around the shape are on exactly this level from the
+  first step on, with no `refine` box and no `refine_near`, and the rule of `set_adaptive_refinement` makes no finer
+  ones there. Default: the `max_level` of `set_adaptive_refinement`, or the level of a finer `refine` box that the
+  shape lies in. A box that is coarser is refined around the shape; a box that is finer than a `max_level` given is
+  an error that names both, and so is `max_level` without adaptive refinement (also on the regular `Solver`,
+  which takes the argument for that).
+- `refine_near` of `RefinedSolver.build()` (C++ `Refinement::near`) takes the id of a porous zone (`add_porous`,
+  `add_geometry(..., porosity=)`): the blocks around the zone are refined like those around a body.
 - Two fluids on a refined grid in 2D, with the small cells around the interface: `add_phase_field` and `set_phase` work
   with `refine=` (C++ `RefinedSolver::add_phase_field`, `set_phase`, `phase`), and after
   `sim.set_adaptive_refinement(max_level=3)` the finest level moves with the interface. Every block of a coarser level holds one fluid. The default
@@ -278,24 +302,30 @@ All notable changes to LattiFlow are listed here. The format follows
 - A new home page. A window shows six kinds of flow in fourteen steps, each with its equation, its
   script and a clip of the run; two clips with a slider show when a wake starts to swing and how the
   drag of a body falls. The page is made from plain files in [docs/home](docs/home/README.md).
-- Pictures on pages of the user guide and of the methods that had little but text: what `Simulation`
-  chooses from your inputs (physical units), what is due at which time step of a run (running a
-  simulation), the blocks of a refined grid drawn from `sim.blocks` and what adaptive refinement
-  does during a run (grid refinement), the three ways to put a body on the grid (bodies), the limits
-  of `lf.check()` as bars (preflight checks), what a no-slip, a free-slip and a partial-slip wall
-  send back into the fluid (boundary catalogue), how a finite-volume scalar is moved (scalar guide,
-  finite-volume scalars), what crosses the edge between two levels (level coupling), which
-  collision model fits which flow (collision operators), where a sponge layer acts and how its
-  rate rises towards the face (source terms and sponge layers), what each of the four open
-  outlets holds at the edge of the domain and what it suits (open outlets, boundary catalogue,
-  convective outflow), the files a run can write and what opens each (running a simulation,
-  ParaView output, checkpoint and restart), how a shape becomes a mask of cells (shapes on the
-  grid), what each way of getting data out of a GPU run costs (GPU guide), the cells a derivative
-  uses in the fluid and next to a wall (post-processing guide, derivatives), and the velocity
-  sets, one time step at one cell and the order of the levels in time (numerical methods, LBM
-  fundamentals). `docs/pictures/draw.py` draws them. The pictures of the collision models and of
-  the open outlets are also in the numerical methods, and the map of an optimization is also on
-  the page of the discrete adjoint.
+- Pictures on pages of the user guide and of the methods that had little but text: the parts of a
+  script and the page of the user guide for each (user guide, quick start), the interface between
+  two fluids as the phase field holds it (two-phase flow), the two buffers of a time step and the
+  order of their bytes (GPUs and CPUs), how the forces on a cell add up and where they enter the
+  time step (forces, LBM fundamentals), the populations of a scalar and its two links to the flow
+  (scalars), the layers of the code from a script down to Kokkos (reading the code), an immersed
+  body on a refined grid with its markers and the margin it needs (immersed bodies on refined
+  grids), what `Simulation` chooses from your inputs (physical units), what is due at which time
+  step of a run (running a simulation), the blocks of a refined grid drawn from `sim.blocks` and
+  what adaptive refinement does during a run (grid refinement), the three ways to put a body on the
+  grid (bodies), the limits of `lf.check()` as bars (preflight checks), what a no-slip, a free-slip
+  and a partial-slip wall send back into the fluid (boundary catalogue), how a finite-volume scalar
+  is moved (scalar guide, finite-volume scalars), what crosses the edge between two levels (level
+  coupling), which collision model fits which flow (collision operators), where a sponge layer acts
+  and how its rate rises towards the face (source terms and sponge layers), what each of the four
+  open outlets holds at the edge of the domain and what it suits (open outlets, boundary catalogue,
+  convective outflow), the files a run can write and what opens each (running a simulation, ParaView
+  output, checkpoint and restart), how a shape becomes a mask of cells (shapes on the grid), what
+  each way of getting data out of a GPU run costs (GPU guide), the cells a derivative uses in the
+  fluid and next to a wall (post-processing guide, derivatives), and the velocity sets, one time
+  step at one cell and the order of the levels in time (numerical methods, LBM fundamentals).
+  `docs/pictures/draw.py` draws them. The pictures of the collision models and of the open outlets
+  are also in the numerical methods, and the map of an optimization is also on the page of the
+  discrete adjoint.
 
 ### Fixed
 
