@@ -76,6 +76,9 @@ All notable changes to LattiFlow are listed here. The format follows
 - Scalars with a large constant part, such as 300 K: `add_scalar(reference=300)` leaves the constant out of the transport, so that
   small changes of the density do not act on it (known issue 49). `lattiflow.check` warns when the reference is missing. Runs with a
   reference value other than 0 change by the size of the compressibility error.
+- A page with the LattiFlow logo to download ([Logo](docs/resources/logo.md)): with the tagline, the
+  name alone and the icon, as SVG and PNG, for light and dark backgrounds. The logo at the end of
+  every page opens it, and the icon marks the browser tab.
 
 ## 0.4.0 (2026-12-26)
 
