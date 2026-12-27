@@ -1,7 +1,7 @@
 <p align="center">
 <picture>
-<source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/duc-nguyen1410/LattiFlow/main/docs/branding/lattiflow-name-dark.svg">
-<img alt="LattiFlow" src="https://raw.githubusercontent.com/duc-nguyen1410/LattiFlow/main/docs/branding/lattiflow-name-light.svg" width="300">
+<source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/duc-nguyen1410/LattiFlow/main/docs/_static/logo/lattiflow-name-dark.svg">
+<img alt="LattiFlow" src="https://raw.githubusercontent.com/duc-nguyen1410/LattiFlow/main/docs/_static/logo/lattiflow-name-light.svg" width="300">
 </picture>
 </p>
 
