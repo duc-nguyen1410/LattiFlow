@@ -127,8 +127,12 @@ html[data-theme] .highlight .hll { background: var(--lf-teal-bg); }
 /* ---- end of a page ---- */
 .prev-next-area a p.prev-next-title { font-size: 1rem; font-weight: 600; }
 .bd-footer { border-top: 1px solid var(--lf-line); font-size: .85rem; color: var(--lf-mute); }
-.bd-footer .bd-footer__inner { max-width: none; padding-inline: 36px; }
+.bd-footer .bd-footer__inner { max-width: none; padding-inline: 36px; align-items: flex-end; }
+.bd-footer .lf-logo { display: block; max-width: none; margin: -10px 0 -10px -20px; }     /* the picture has free space around the name */
 
+@media (max-width: 575.98px) {
+    .bd-footer .bd-footer__inner { flex-direction: column; align-items: flex-start; }
+}
 @media (max-width: 960px) {
     .bd-header .bd-header__inner, .bd-footer .bd-footer__inner { padding-inline: 16px; }
     .bd-sidebar-primary { padding-left: 1rem; }
