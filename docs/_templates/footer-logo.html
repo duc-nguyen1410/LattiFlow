@@ -1,4 +1,6 @@
-{# The logo with the tagline, at the end of every page. Its letters are outlines: it looks the same on every computer. #}
+{# The logo at the end of every page. It opens the page with the logo files; docs/branding/make_logo.py makes the files. #}
+<a class="lf-logo" href="{{ pathto('resources/logo') }}" title="Download the logo">
 {% for mode in ("light", "dark") %}
-<img class="lf-logo only-{{ mode }}" src="{{ pathto('_static/lattiflow-tagline-' ~ mode ~ '.svg', 1) }}" width="260" height="92" alt="LattiFlow: Flow simulation, stability and optimization">
+<img class="only-{{ mode }}" src="{{ pathto('_static/logo/lattiflow-tagline-' ~ mode ~ '.svg', 1) }}" width="260" height="92" alt="LattiFlow logo">
 {% endfor %}
+</a>

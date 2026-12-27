@@ -23,6 +23,7 @@ Also:
 - The guides as one PDF:
   [Lattiflow_documentation.pdf](../Lattiflow_documentation.pdf).
 - [Roadmap](roadmap.md): what is done and the next steps of each line.
+- [Logo](logo.md): the LattiFlow logo and icon to download, as SVG and PNG.
 
 ```{toctree}
 :hidden:
@@ -37,4 +38,5 @@ Feature catalogue <../feature-catalogue>
 validation
 performance
 roadmap
+logo
 ```

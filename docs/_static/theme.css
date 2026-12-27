@@ -118,6 +118,7 @@ html[data-theme] .highlight .hll { background: var(--lf-teal-bg); }
 .admonition > .admonition-title, div.admonition > .admonition-title { background: none; }
 .bd-content .sd-card { border-color: var(--lf-line); border-radius: 14px; box-shadow: var(--lf-shadow) !important; }
 .bd-content .sd-card .sd-card-img-top { height: 210px; padding: 10px; object-fit: contain; background: #FFFFFF; border-bottom: 1px solid var(--lf-line); }
+.bd-content .sd-card .sd-card-img-top.lf-on-dark { background: #0B1626; }        /* the logo for dark backgrounds */
 .bd-content .sd-card .sd-card-title { font-size: 1.12rem; font-weight: 650 !important; letter-spacing: -.01em; }
 .bd-content .sd-card.sd-card-hover:hover { border-color: var(--lf-accent); transform: none; }
 .bd-content .sd-btn { padding: 11px 22px; border-radius: 9px; font-weight: 600; }
@@ -128,7 +129,8 @@ html[data-theme] .highlight .hll { background: var(--lf-teal-bg); }
 .prev-next-area a p.prev-next-title { font-size: 1rem; font-weight: 600; }
 .bd-footer { border-top: 1px solid var(--lf-line); font-size: .85rem; color: var(--lf-mute); }
 .bd-footer .bd-footer__inner { max-width: none; padding-inline: 36px; align-items: flex-end; }
-.bd-footer .lf-logo { display: block; max-width: none; margin: -10px 0 -10px -20px; }     /* the picture has free space around the name */
+.bd-footer .lf-logo { display: block; width: 260px; margin: -10px 0 -10px -20px; }        /* the picture has free space around the name */
+.bd-footer .lf-logo img { max-width: none; }
 
 @media (max-width: 575.98px) {
     .bd-footer .bd-footer__inner { flex-direction: column; align-items: flex-start; }
