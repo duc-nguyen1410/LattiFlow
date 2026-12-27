@@ -89,6 +89,7 @@ intersphinx_mapping = {"numpy": ("https://numpy.org/doc/stable/", None)}
 # -- HTML ----------------------------------------------------------------------
 html_theme = "pydata_sphinx_theme"
 html_title = "LattiFlow"
+html_favicon = "_static/logo/lattiflow-icon.svg"
 html_theme_options = {
     "github_url": github_url,
     "logo": {"text": 'Latti<span class="lf-flow">Flow</span>'},

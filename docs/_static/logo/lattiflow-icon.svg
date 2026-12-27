@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>LattiFlow</title>
+  <rect width="64" height="64" rx="14" fill="#0B2545"/>
+  <g stroke-width="7" stroke-linecap="round">
+    <path stroke="#FFFFFF" d="M24.00 32.00L24.00 16.00"/>
+    <path stroke="#FFFFFF" d="M24.00 32.00L24.00 48.00"/>
+    <path stroke="#FFFFFF" d="M24.00 32.00L8.00 32.00"/>
+    <path stroke="#FFFFFF" d="M24.00 32.00L12.69 20.69"/>
+    <path stroke="#FFFFFF" d="M24.00 32.00L12.69 43.31"/>
+    <path stroke="#2EC4B6" d="M33.50 32.00L56.00 32.00"/>
+    <path stroke="#2EC4B6" d="M30.72 25.28L46.63 9.37"/>
+    <path stroke="#2EC4B6" d="M30.72 38.72L46.63 54.63"/>
+  </g>
+</svg>
