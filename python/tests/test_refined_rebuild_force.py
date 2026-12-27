@@ -9,6 +9,7 @@ import pytest
 
 import lattiflow as lf
 from lattiflow.ecs import _RECORD_POWERS, _VELOCITIES
+from test_refined_rebuild import exact_sum
 
 DEVICES = ["cpu"] + (["gpu"] if lf.gpu_available() else [])
 LATTICES = [("D2Q9", 2), ("D3Q19", 3), ("D3Q27", 3)]
@@ -61,20 +62,20 @@ def shown(s):
     """Mass and momentum as density() and velocity() show them, in level-0 cell volumes."""
     rho, u = s.density(), s.velocity()
     axes = tuple(range(1, s.dim + 1))
-    both = np.array([rho.sum(dtype=np.longdouble), *(rho * u).sum(axis=axes, dtype=np.longdouble)])
+    both = np.array([exact_sum(rho), *exact_sum(rho * u, axes)])
     return both / (2 ** s.dim) ** (s.num_levels - 1)
 
 
 def stored(s):
     """Mass and first moment of the stored populations, in level-0 cell volumes."""
-    f = s.populations().astype(np.longdouble).sum(axis=tuple(range(s.dim)))
+    f = exact_sum(s.populations(), tuple(range(s.dim)))
     c = _VELOCITIES[s.dim][:, :len(f)]
     return np.array([f.sum(), *(c * f).sum(axis=1)]) / (2 ** s.dim) ** (s.num_levels - 1)
 
 
 def held(s, force=FORCE):
     """Half of the force of the last step in the populations of all cells, 2^-L F / 2 on level L."""
-    part = (0.5 ** s.level_map().astype(np.longdouble)).sum() / (2 ** s.dim) ** (s.num_levels - 1)
+    part = (0.5 ** s.level_map()).sum() / (2 ** s.dim) ** (s.num_levels - 1)
     return np.array([0.0, *(0.5 * part * np.array(force[:s.dim]))])
 
 
@@ -122,8 +123,8 @@ def largest_changes(s, levels, rebuilds):
         s.run(1)
         before, first = shown(s), stored(s) - held(s)
         changed += rebuild(s, boxes_at(somewhere(place, s.dim), levels))["changed"]
-        worst = np.maximum(worst, np.abs(shown(s) - before) / before[0])
-        moment = np.maximum(moment, np.abs(stored(s) - held(s) - first) / before[0])
+        worst = np.maximum(worst, (np.abs(shown(s) - before) / before[0]).astype(float))
+        moment = np.maximum(moment, (np.abs(stored(s) - held(s) - first) / before[0]).astype(float))
     print(f"largest change in one rebuild, over the mass: shown {worst}, stored less the half force {moment}")
     return worst, moment
 

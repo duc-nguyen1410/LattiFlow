@@ -13,6 +13,7 @@ import pytest
 
 import lattiflow as lf
 from lattiflow.ecs import _RECORD_POWERS, _VELOCITIES
+from test_refined_rebuild import exact_sum
 from test_refined_rebuild_force import DEVICES, FORCE, LATTICES, MODELS, N, boxes_at, finer, rebuild, shown, somewhere, waves, weights
 
 G = 1e-4  # gravity, along -y
@@ -59,8 +60,8 @@ def sums(s):
     fine = (2 ** s.dim) ** (s.num_levels - 1)
     values = [*shown(s)]
     for i in range(s.num_scalars):
-        values += [s.scalar(i).sum(dtype=np.longdouble) / fine, s.total_scalar(i)]
-    return np.array(values, dtype=np.longdouble)
+        values += [exact_sum(s.scalar(i)) / fine, s.total_scalar(i)]
+    return np.array(values, dtype=object)
 
 
 def state(s):
@@ -99,7 +100,7 @@ def largest_changes(s, levels, rebuilds):
         before = sums(s)
         changed += rebuild(s, boxes_at(somewhere(place, s.dim), levels))["changed"]
         scale = np.concatenate([np.full(1 + s.dim, before[0]), np.abs(before[1 + s.dim:])])
-        worst = np.maximum(worst, np.abs(sums(s) - before) / scale)
+        worst = np.maximum(worst, (np.abs(sums(s) - before) / scale).astype(float))
         apart = max(apart, np.abs((before[2 + s.dim::2] - before[1 + s.dim::2]) / before[1 + s.dim::2]).max())
     flow, shown, total = worst[:1 + s.dim], worst[1 + s.dim::2], worst[2 + s.dim::2]
     print(f"largest change in one rebuild: mass and momentum over the mass {flow}, sum of scalar() over itself "
@@ -289,7 +290,7 @@ def test_every_boundary_rule_of_a_scalar(device):
         before = sums(moves)
         rebuild(moves, boxes_at(somewhere(place, 2), 3))
         scale = np.concatenate([np.full(3, before[0]), np.abs(before[3:])])
-        worst = np.maximum(worst, np.abs(sums(moves) - before) / scale)
+        worst = np.maximum(worst, (np.abs(sums(moves) - before) / scale).astype(float))
     reference = fine.scalar(0, 0)
     apart = [np.abs(run.scalar(0, 0) - reference) / np.ptp(reference) for run in (stays, moves)]
     print(f"largest change of the sums in one rebuild {worst}; scalar against level 2 everywhere on the cells of "
