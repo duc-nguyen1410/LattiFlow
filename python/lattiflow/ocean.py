@@ -1,4 +1,5 @@
-"""Inputs for the upper ocean: waves, wind, cooling at the surface and the density of seawater.
+"""Inputs for the ocean and lakes: waves, wind, cooling at the surface, the density of seawater and fresh water,
+and the numbers of double diffusion.
 
 ``surface`` is the z of the water surface, here the top of a box from 0 to 40 m.
 
@@ -13,9 +14,10 @@ from __future__ import annotations
 
 import numpy as _np
 
-from .reactions import _number
+from .reactions import _named, _number, formula
 
-__all__ = ["stokes_drift", "wind_stress", "surface_flux", "seawater_density", "seawater_expansion"]
+__all__ = ["stokes_drift", "wind_stress", "surface_flux", "seawater_density", "seawater_expansion", "freshwater_density",
+           "buoyancy", "density_ratio", "turner_angle", "flux_ratio"]
 
 
 def stokes_drift(amplitude: float, wavelength: float, surface: float = 0.0, direction: float = 0.0,
@@ -82,3 +84,80 @@ def seawater_expansion(temperature: float, salinity: float, depth: float = 0.0) 
     rho = seawater_density(temperature, salinity, depth)
     return (float((c["a0"] * (1.0 + c["l1"] * t + c["m1"] * depth) + c["nu"] * s) / rho),
             float(-(c["b0"] * (1.0 - c["l2"] * s - c["m2"] * depth) - c["nu"] * t) / rho))
+
+
+def freshwater_density(temperature):
+    """Density of fresh water (kg/m³) between 0 and about 10 °C, largest at 4 °C; a number or an array::
+
+        1000 (1 - 9.30e-6 |temperature - 4|^1.895)
+
+    The form of B. Gebhart, J. C. Mollendorf, Deep-Sea Res. 24, 831 (1977), with the rounded constants of
+    Q. Wang et al., J. Fluid Mech. (2019), doi 10.1017/jfm.2019.286."""
+    return 1000.0 * (1.0 - 9.30e-6 * abs(temperature - 4.0) ** 1.895)
+
+
+def buoyancy(gravity, temperature: float, salinity: float | None = None, depth: float = 0.0, names=("T", "S")):
+    """Buoyancy from the density of water itself in place of a straight line, for ``acceleration=`` of
+    :meth:`lattiflow.Simulation.set_body_force_field`::
+
+        sim.add_scalar(1.4e-7, name="T", reference=2.0)
+        sim.add_scalar(1.0e-9, name="S", reference=34.0, scheme="weno5")
+        sim.set_body_force_field(acceleration=ocean.buoyancy((0.0, -9.81), temperature=2.0, salinity=34.0))
+
+    The solver evaluates ``gravity (rho - rho_0) / rho_0`` in every cell, rho_0 the density at ``temperature``
+    (°C) and ``salinity`` (g/kg). The scalars then need no ``expansion`` and no ``buoyancy``.
+
+    Parameters
+    ----------
+    gravity : sequence of float
+        Vector of gravity (m/s²), one number per axis.
+    temperature, salinity : float
+        State without buoyancy, about the mean of the water. With a ``salinity`` the density is that of
+        :func:`seawater_density`; without it, that of :func:`freshwater_density`, and only the temperature is read.
+    depth : float
+        Depth (m) for :func:`seawater_density`, the same in the whole domain.
+    names : sequence of str
+        Names of the scalars of temperature and salinity.
+    """
+    g = [_number("gravity", v) for v in gravity]
+    T, S, z = _number("temperature", temperature), salinity, _number("depth", depth)
+    density = freshwater_density if S is None else lambda t, s: seawater_density(t, s, z)
+    state = (T,) if S is None else (T, _number("salinity", S))
+    rho = density(*state)
+
+    def force(*water):
+        lighter = density(*water) / rho - 1.0
+        return tuple(v * lighter if v else 0.0 for v in g)
+    return formula(_named(names[:len(state)], force))
+
+
+def _parts(heat, salt, temperature, salinity, depth):
+    """What heat and salt do to the density, with the expansion at this state; both positive for more of each."""
+    a, b = seawater_expansion(temperature, salinity, depth)
+    return a * heat, -b * salt
+
+
+def density_ratio(temperature_change, salinity_change, temperature: float, salinity: float, depth: float = 0.0):
+    """``alpha dT / (beta dS)``: what heat does to the density over what salt does. ``temperature_change`` (K) and
+    ``salinity_change`` (g/kg) are differences over the same height or gradients, numbers or arrays; alpha and
+    beta those of :func:`seawater_expansion` at ``temperature``, ``salinity`` and ``depth``. With both larger at
+    the top, salt fingers grow for ratios from 1 to the ratio of the diffusivities of heat and salt."""
+    heat, salt = _parts(temperature_change, salinity_change, temperature, salinity, depth)
+    return heat / salt
+
+
+def turner_angle(temperature_change, salinity_change, temperature: float, salinity: float, depth: float = 0.0):
+    """Turner angle (degrees), ``atan2(alpha dT + beta dS, alpha dT - beta dS)``, with the changes upwards (or their
+    gradients, dT/dz and dS/dz): 45 to 90 salt fingers, -90 to -45 diffusive convection, between -45 and 45
+    stable, beyond ±90 the water overturns. Other arguments as :func:`density_ratio`."""
+    heat, salt = _parts(temperature_change, salinity_change, temperature, salinity, depth)
+    return _np.rad2deg(_np.arctan2(heat + salt, heat - salt))
+
+
+def flux_ratio(heat_flux, salt_flux, temperature: float, salinity: float, depth: float = 0.0):
+    """``beta F_S / (alpha F_T)``: the flux of density by salt over that by heat, from the total fluxes of the two
+    scalars in the same direction, ``heat_flux`` (K m/s) and ``salt_flux`` (g/kg m/s). Without flow it is
+    1 / (Le R), Le the ratio of the diffusivities of heat and salt and R the :func:`density_ratio`. For salt
+    fingers many papers give the inverse. Other arguments as :func:`density_ratio`."""
+    heat, salt = _parts(heat_flux, salt_flux, temperature, salinity, depth)
+    return salt / heat

@@ -178,6 +178,53 @@ def test_ocean():
         assert ocean.seawater_expansion(*state) == pytest.approx((-slope[0] / rho, -slope[1] / rho), rel=1e-6)
 
 
+def test_density_of_fresh_water():
+    """Largest at 4 °C, and the density of water at 0 and 8 °C (999.84 and 999.85 kg/m³ in tables, 999.97 at 4 °C)."""
+    T = np.linspace(0.0, 10.0, 101)
+    assert T[np.argmax(ocean.freshwater_density(T))] == pytest.approx(4.0)
+    assert ocean.freshwater_density(4.0) - ocean.freshwater_density(np.array([0.0, 8.0])) == pytest.approx([0.13, 0.12], abs=0.02)
+
+
+def test_numbers_of_double_diffusion():
+    a, b = ocean.seawater_expansion(10.0, 35.0)
+    at = (10.0, 35.0)
+    assert ocean.density_ratio(2.0, 0.5, *at) == pytest.approx(2.0 * a / (-0.5 * b))
+    equal = -a / b                                          # g/kg that balance 1 K
+    assert ocean.turner_angle(1.0, equal, *at) == pytest.approx(90.0)
+    assert ocean.turner_angle(1.0, 0.0, *at) == pytest.approx(45.0)
+    assert ocean.turner_angle(1.0, -equal, *at) == pytest.approx(0.0, abs=1e-12)
+    assert ocean.turner_angle(np.array([0.0, -1.0]), np.array([-1.0, -equal]), *at) == pytest.approx([-45.0, -90.0])
+    assert ocean.density_ratio(1.0, equal / 2, *at) == pytest.approx(2.0)
+    Le = 100.0                                              # no flow: the fluxes of diffusion
+    assert ocean.flux_ratio(-1.0, -equal / 2 / Le, *at) == pytest.approx(1 / (Le * 2.0))
+
+
+@pytest.mark.parametrize("salinity", [None, 34.0])
+def test_buoyancy_of_water(salinity):
+    """One step from rest with uniform scalars: the acceleration of the density itself. Near the reference state
+    it is the straight line of seawater_expansion()."""
+    T = 1.0
+    for change in (3.0, 1e-3):
+        sim = box(ref_velocity=1e-3, viscosity=1e-5)
+        sim.add_scalar(1e-6, name="heat", initial=T + change, reference=T)
+        names = ["heat"]
+        if salinity:
+            sim.add_scalar(1e-6, name="salt", initial=salinity + change, reference=salinity, scheme="weno5")
+            names.append("salt")
+        sim.set_body_force_field(acceleration=ocean.buoyancy((0.0, -9.81), T, salinity, names=names))
+        sim.run(steps=4)
+        if salinity:
+            rho = ocean.seawater_density(np.array([T, T + change]), np.array([salinity, salinity + change]))
+        else:
+            rho = ocean.freshwater_density(np.array([T, T + change]))
+        expected = -9.81 * (rho[1] / rho[0] - 1) * sim.time
+        assert sim.velocity()[1] == pytest.approx(expected, rel=1e-6 if change > 1 else 1e-3)
+        assert abs(sim.velocity()[0]).max() < 1e-15
+    if salinity:
+        a, b = ocean.seawater_expansion(T, salinity)
+        assert expected == pytest.approx(9.81 * (a + b) * change * sim.time, rel=1e-3)
+
+
 def test_ocean_calls_3d():
     sim = lf.Simulation((40.0, 40.0, 40.0), ref_length=40.0, cells=16, ref_velocity=1.0, viscosity=0.5,
                         periodic=(True, True, False), device="cpu")

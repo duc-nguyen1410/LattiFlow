@@ -353,6 +353,13 @@ def test_water_layer(tmp_path):
     assert 2.7 < volume < 3.5 and 2.7 < walls < 3.5
 
 
+def test_cold_water(tmp_path):
+    out = run(tmp_path, "cold_water.py", "--cells", "32", "--time", "800")
+    low, high, volume, _, middle = numbers(
+        rf"Nu = {NUM} \(bottom\), {NUM} \(top\), {NUM} \(volume average\), Re = {NUM}, middle at {NUM} dT", out)
+    assert 6 < volume < 8 and 6 < low < 9 and 5 < high < 8 and 0.6 < middle < 0.7    # published: 7.05 and 0.649
+
+
 def test_stirred_reaction(tmp_path):
     out = run(tmp_path, "stirred_reaction.py", "--cells", "64", "--time", "2")
     assert numbers(rf"stirred: product .*, change of a \+ product {NUM}", out)[0] < 1e-11
