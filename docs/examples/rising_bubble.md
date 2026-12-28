@@ -352,6 +352,12 @@ python examples/rising_bubble.py --cells 128 --device gpu --gif rising_bubble.gi
 python examples/rising_bubble.py --case 2 --cells 128 --device gpu --gif rising_bubble_case2.gif
 ```
 
+With the small cells only around the interface:
+
+```bash
+python examples/rising_bubble.py --cells 128 --adaptive --device gpu
+```
+
 | Option | Default | Meaning |
 |---|---|---|
 | `--device` | `auto` | `cpu`, `gpu` or `auto` |

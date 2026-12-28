@@ -30,7 +30,7 @@ read = "The velocity changes by pressure and viscosity, the temperature by condu
 teal = ["viscosity=nu", "sim.add_scalar(|kappa"]
 new = []
 say = "Temperature. The heat of the floor spreads by diffusion alone."
-page = ["examples/rayleigh_benard", "examples/index#scalars-and-buoyancy"]
+page = ["examples/rayleigh_benard", "examples/index#examples-basics"]
 clip = { show = "scalar 0", range = [0, 0.75], colours = "heat", frames = 45 }
 
 [[tab.step]]
@@ -44,7 +44,7 @@ teal = ["viscosity=nu", "sim.add_scalar(|kappa"]
 amber = ["buoyancy=(0, 1)"]
 new = ["amber"]
 say = "Temperature. Warm fluid rises in plumes."
-page = ["examples/rayleigh_benard", "examples/index#scalars-and-buoyancy"]
+page = ["examples/rayleigh_benard", "examples/index#examples-basics"]
 clip = { show = "scalar 0", range = [0, 0.75], colours = "heat", frames = 100 }
 
 [[tab.step]]
@@ -59,7 +59,7 @@ amber = ["buoyancy=(0, 1)"]
 blue = ["sim.set_body_force((0.03, 0))"]
 new = ["blue"]
 say = "Temperature. A force along the floor bends the plumes."
-page = ["examples/rayleigh_benard", "examples/index#scalars-and-buoyancy"]
+page = ["examples/rayleigh_benard", "examples/index#examples-basics"]
 clip = { show = "scalar 0", range = [0, 0.75], colours = "heat", frames = 100 }
 
 [[tab]]
@@ -78,7 +78,7 @@ amber = ["buoyancy=(0, 1)"]
 blue = ["tau * kappa", "buoyancy=(0, -1 / R)"]
 new = ["blue"]
 say = "Salt. It diffuses 100 times slower than heat, so fingers form."
-page = ["examples/salt_fingers", "examples/index#scalars-and-buoyancy"]
+page = ["examples/salt_fingers", "examples/index#examples-water"]
 clip = { show = "scalar 1", range = [0, 1], colours = "salt", frames = 100 }
 
 [[tab]]
@@ -94,7 +94,7 @@ read = "The velocity changes by pressure and viscosity, the dye by diffusion."
 teal = ["viscosity=1 / Re", "sim.add_scalar(|1 / Re"]
 new = []
 say = "A dye. Two streams of opposite direction roll up into vortices, which merge in pairs."
-page = ["examples/kelvin_helmholtz", "examples/index#source-terms-and-sponge-layers"]
+page = ["examples/kelvin_helmholtz", "examples/index#examples-earth"]
 clip = { show = "scalar 0", range = [-1, 1], colours = "heat", frames = 110 }
 
 [[tab.step]]
@@ -108,7 +108,7 @@ teal = ["viscosity=1 / Re", "sim.add_scalar(|1 / Re"]
 amber = ["buoyancy=(0, Ri))"]
 new = ["amber"]
 say = "A dye. The bright fluid is now the lighter one: gravity works against the vortices."
-page = ["examples/kelvin_helmholtz", "examples/index#source-terms-and-sponge-layers"]
+page = ["examples/kelvin_helmholtz", "examples/index#examples-earth"]
 clip = { show = "scalar 0", range = [-1, 1], colours = "heat", frames = 110 }
 
 [[tab]]
@@ -125,7 +125,7 @@ teal = ["viscosity=1e-4", "smagorinsky=0.1"]
 amber = ["stress=(0.037, 0))"]
 new = ["amber"]
 say = "Vertical velocity 3.5 m below the surface of an area of 256 m x 64 m. The eddy model is experimental."
-page = ["examples/langmuir_turbulence", "examples/index#source-terms-and-sponge-layers"]
+page = ["examples/langmuir_turbulence", "examples/index#examples-water"]
 clip = { show = "vertical velocity 28.5", range = [-0.025, 0.025], colours = "sea", frames = 100, quality = 33 }
 
 [[tab.step]]
@@ -140,7 +140,7 @@ amber = ["stress=(0.037, 0))"]
 blue = ["def drift(z):", "return 0.068 * np.exp(0.21 * (z - 32)), 0", "sim.set_stokes_drift(drift)"]
 new = ["blue"]
 say = "Vertical velocity. The drift of the waves makes long rolls, roughly along the wind: Langmuir turbulence."
-page = ["examples/langmuir_turbulence", "examples/index#source-terms-and-sponge-layers"]
+page = ["examples/langmuir_turbulence", "examples/index#examples-water"]
 clip = { show = "vertical velocity 28.5", range = [-0.025, 0.025], colours = "sea", frames = 100, quality = 33 }
 
 [[tab]]
@@ -175,7 +175,7 @@ teal = ["viscosity=1 / Re"]
 amber = ["sim.add_geometry(body)"]
 new = ["amber"]
 say = "Vorticity behind a solid body, Re = 150."
-page = ["examples/cylinder", "examples/index#bodies-and-forces"]
+page = ["examples/cylinder", "examples/index#examples-basics"]
 clip = { show = "vorticity", range = [-4, 4], colours = "vorticity", frames = 100, start = 35 }
 
 [[tab.step]]
@@ -189,7 +189,7 @@ teal = ["viscosity=1 / Re"]
 amber = ["angular_velocity=1"]
 new = ["amber"]
 say = "Vorticity. The same body turns; it could also move freely on a spring."
-page = ["examples/oscillating_cylinder", "examples/index#bodies-and-forces"]
+page = ["examples/oscillating_cylinder", "examples/index#examples-basics"]
 clip = { show = "vorticity", range = [-4, 4], colours = "vorticity", frames = 100, start = 35 }
 
 [[tab.step]]
@@ -204,7 +204,7 @@ amber = ["heave = lambda t: (0, 0.8 * np.cos(0.9 * t))", "pitch = lambda t: 0.6 
          "sim.add_geometry(body, |velocity=heave,", "angular_velocity=pitch)"]
 new = ["amber"]
 say = "Vorticity. Two functions of time move the body up and down and tilt it. Write your own."
-page = ["examples/oscillating_cylinder", "examples/index#bodies-and-forces"]
+page = ["examples/oscillating_cylinder", "examples/index#examples-basics"]
 clip = { show = "vorticity", range = [-4, 4], colours = "vorticity", frames = 100, start = 35 }
 
 [[tab.step]]
@@ -248,7 +248,7 @@ amber = ["sim.add_geometry(body)"]
 blue = ["refine=[((-1.5, -1.2), (9, 1.2), 1),", "((-0.9, -0.9), (1.5, 0.9), 2)])"]
 new = ["blue"]
 say = "Cells up to 4 times smaller near the body, in boxes set before the run. Thin lines: blocks of 16 x 16 cells."
-page = ["examples/cylinder_refined_si", "examples/index#refined-grids"]
+page = ["examples/cylinder_refined_si", "examples/index#examples-methods"]
 instead_of = "body_refined"
 clip = { show = "vorticity", range = [-4, 4], colours = "vorticity", frames = 100, start = 35, blocks = 12 }
 
