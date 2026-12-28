@@ -147,9 +147,10 @@ def density_ratio(temperature_change, salinity_change, temperature: float, salin
 
 
 def turner_angle(temperature_change, salinity_change, temperature: float, salinity: float, depth: float = 0.0):
-    """Turner angle (degrees), ``atan2(alpha dT + beta dS, alpha dT - beta dS)``, with the changes upwards (or their
-    gradients, dT/dz and dS/dz): 45 to 90 salt fingers, -90 to -45 diffusive convection, between -45 and 45
-    stable, beyond ±90 the water overturns. Other arguments as :func:`density_ratio`."""
+    """Turner angle (degrees), ``atan2(alpha dT + beta dS, alpha dT - beta dS)``, with ``temperature_change`` (K) and
+    ``salinity_change`` (g/kg) upwards, or their gradients dT/dz and dS/dz: 45 to 90 salt fingers, -90 to -45
+    diffusive convection, between -45 and 45 stable, beyond ±90 the water overturns. ``temperature``, ``salinity``
+    and ``depth`` of the water as in :func:`density_ratio`."""
     heat, salt = _parts(temperature_change, salinity_change, temperature, salinity, depth)
     return _np.rad2deg(_np.arctan2(heat + salt, heat - salt))
 
@@ -158,6 +159,7 @@ def flux_ratio(heat_flux, salt_flux, temperature: float, salinity: float, depth:
     """``beta F_S / (alpha F_T)``: the flux of density by salt over that by heat, from the total fluxes of the two
     scalars in the same direction, ``heat_flux`` (K m/s) and ``salt_flux`` (g/kg m/s). Without flow it is
     1 / (Le R), Le the ratio of the diffusivities of heat and salt and R the :func:`density_ratio`. For salt
-    fingers many papers give the inverse. Other arguments as :func:`density_ratio`."""
+    fingers many papers give the inverse. ``temperature``, ``salinity`` and ``depth`` of the water as in
+    :func:`density_ratio`."""
     heat, salt = _parts(heat_flux, salt_flux, temperature, salinity, depth)
     return salt / heat
