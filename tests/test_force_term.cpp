@@ -22,7 +22,7 @@
 #include <utility>
 #include <vector>
 
-#include "lattiflow/detail/stencils.hpp"
+#include "lattiflow/detail/cell/stencils.hpp"
 #include "lattiflow/lattiflow.hpp"
 #include "lattiflow/refined.hpp"
 

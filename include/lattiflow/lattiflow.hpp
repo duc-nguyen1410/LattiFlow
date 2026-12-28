@@ -742,7 +742,7 @@ class Solver {
 
   // Body force per unit volume from one formula per component, F(x, y, z, t, u, C_0, C_1, ...) in lattice
   // units, added to set_body_force_field(); an empty list removes it. Evaluated before every step
-  // (detail/force_formula.hpp), second order in time. Set it before the initial state. The formulas are
+  // (detail/formula/force_formula.hpp), second order in time. Set it before the initial state. The formulas are
   // not part of a checkpoint: set them again before load_checkpoint(). Lattice scalars of the regular
   // Solver on one device; not with two fluids or the adjoint.
   virtual void set_body_force_formula(const std::vector<Formula>& /*force*/) {

@@ -1360,7 +1360,7 @@ def code_layers():
           (("lattiflow.cpp", "make_solver()"), ("*_instance.cpp.in", "one unit per lattice and precision"),
            ("*_advance.cpp.in", "kernels of the time step"), ("geometry.cpp, vtk.cpp", "STL, file writers")))
     layer(1.70, 0.70, RED, "kernels", "include/lattiflow/detail/",
-          (("<step>.hpp", "one file per algorithm step"), ("time_step.hpp", "flow_cell(): one cell, one step"),
+          (("<step>.hpp", "one file per algorithm step"), ("flow_cell.hpp", "flow_cell(): one cell, one step"),
            ("solver_impl.hpp", "the regular solver"), ("refined_impl.hpp", "the refined solver")))
     layer(0.78, 0.70, INK, "Kokkos", "", (("Kokkos::Cuda", "a GPU"), ("Kokkos::OpenMP", "the cores of a CPU")),
           note="the same kernel source runs on both")

@@ -220,7 +220,7 @@ def check(sim, steps: int | None = None, show: bool = False) -> Report:
                 "lower the lattice velocity (0.05 is a good value): a smaller time step")
 
     # ---- scalars ----
-    cs2 = 1.0 / 3.0 if sim.dim == 2 else 0.25  # D2Q5, D3Q7 (detail/stencils.hpp)
+    cs2 = 1.0 / 3.0 if sim.dim == 2 else 0.25  # D2Q5, D3Q7 (detail/cell/stencils.hpp)
     finest = max(sim.num_levels - 1, 0) if refined else 0
     for i in range(sim.num_scalars):
         if i in getattr(sim, "_weno_scalars", ()):  # finite volumes: no relaxation time

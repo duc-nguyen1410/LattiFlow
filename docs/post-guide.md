@@ -86,8 +86,8 @@ are three layers:
 
 | Layer | Where | What |
 |---|---|---|
-| derived fields | `Solver::derived` / `device_derived` (`solver_impl.hpp`), kernels in `detail/derivatives.hpp` | fields on the grid: gradients, vorticity, criteria, dissipation, … |
-| reductions | `Solver::reduce` (`solver_impl.hpp`), kernels in `detail/reductions.hpp` | numbers: integrals, means, maxima, plane averages, Nusselt |
+| derived fields | `Solver::derived` / `device_derived` (`solver_impl.hpp`), kernels in `detail/output/derivatives.hpp` | fields on the grid: gradients, vorticity, criteria, dissipation, … |
+| reductions | `Solver::reduce` (`solver_impl.hpp`), kernels in `detail/output/reductions.hpp` | numbers: integrals, means, maxima, plane averages, Nusselt |
 | statistics | `python/lattiflow/post.py` | spectra, PDFs, moments, time signals (NumPy or CuPy) |
 
 Every derived field has a name ("vorticity", "q_criterion",
@@ -155,7 +155,7 @@ $(f_1 - f_0)/h$ and $(f_0 - 2f_1 + f_2)/h^2$, and to 0 if a cell has no
 fluid neighbour at all along that axis.
 
 The rules, in `d1` and `d2` of
-[`detail/derivatives.hpp`](../include/lattiflow/detail/derivatives.hpp):
+[`detail/output/derivatives.hpp`](../include/lattiflow/detail/output/derivatives.hpp):
 
 1. both neighbours fluid: central;
 2. otherwise the **+ side is tried first**, then the − side (the one-sided
@@ -442,7 +442,7 @@ Black lines: the zero contour (Q, λ2, Δ, R) or 0.52 (Ω).*
 
 `Solver::reduce(op, field, options)` (`reduce` in `solver_impl.hpp`,
 kernels `region_sum`, `region_extremum`, `plane_sums` in
-`detail/reductions.hpp`) turns a field into numbers. With $v$ a component,
+`detail/output/reductions.hpp`) turns a field into numbers. With $v$ a component,
 $|f|$ the magnitude over all components and $V$ the fluid cells of the
 region:
 
@@ -686,7 +686,7 @@ cancellation is gone: $d$ is of the size of the fluctuation. For two
 fields, $\Sigma_{2,ab} = \sum d_a d_b$ gives the covariance
 $\overline{a'b'} = \Sigma_{2,ab}/n - \Sigma_{1,a}\Sigma_{1,b}/n^2$. Of the
 $c(c+1)/2$ products of $c$ components, product $(i, j \ge i)$ is stored at
-`pair_index(i, j, c)` $= ic - i(i-1)/2 + (j - i)$ (`detail/reductions.hpp`,
+`pair_index(i, j, c)` $= ic - i(i-1)/2 + (j - i)$ (`detail/output/reductions.hpp`,
 `accumulate_samples`; `covariance` in `solver_impl.hpp`).
 
 **Check** ([`averaging.py`](post/averaging.py), Fig. 5). (a) In NumPy,

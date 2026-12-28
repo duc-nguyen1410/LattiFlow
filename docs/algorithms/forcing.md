@@ -1,4 +1,4 @@
-# Forces — `include/lattiflow/detail/forcing.hpp`
+# Forces — `include/lattiflow/detail/cell/forcing.hpp`
 
 [← index](README.md) · physics: [methods §5](../methods.md#5-body-force-guo-forcing), [§8](../methods.md#8-buoyancy-boussinesq), [§9](../methods.md#9-porous-media-brinkmanforchheimer)
 

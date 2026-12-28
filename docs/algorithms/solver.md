@@ -1,4 +1,4 @@
-# The regular solver — `include/lattiflow/detail/solver_impl.hpp`
+# The regular solver — `include/lattiflow/detail/uniform/solver_impl.hpp`
 
 [← index](README.md) · map of the code: [code-guide.md](../code-guide.md)
 

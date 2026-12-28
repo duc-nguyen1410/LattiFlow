@@ -1,4 +1,4 @@
-# Derivatives and vortex criteria — `include/lattiflow/detail/derivatives.hpp`
+# Derivatives and vortex criteria — `include/lattiflow/detail/output/derivatives.hpp`
 
 [← index](README.md) · physics: [methods §19](../methods.md#19-post-processing) ·
 reductions: [reductions.md](reductions.md) · spectra, PDFs: [statistics.md](statistics.md) ·

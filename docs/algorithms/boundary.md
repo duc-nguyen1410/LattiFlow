@@ -1,4 +1,4 @@
-# Flow boundary conditions — `include/lattiflow/detail/boundary.hpp`
+# Flow boundary conditions — `include/lattiflow/detail/cell/boundary.hpp`
 
 [← index](README.md) · physics: [methods §6](../methods.md#6-boundary-conditions), [§11](../methods.md#11-interpolated-bounce-back-bouzidi)
 

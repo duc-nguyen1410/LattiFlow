@@ -39,18 +39,18 @@ library (compiled once)         src/lattiflow.cpp                         Kokkos
                                 src/vtk.cpp                               file writers
                                 src/mpi.cpp                               MPI wrapper of Solver (optional)
    │
-Kokkos kernels (internal)       include/lattiflow/detail/stencils.hpp     velocity sets
-                                include/lattiflow/detail/<step>.hpp       one file per algorithm step
-                                                                          (see the table in §2)
-                                include/lattiflow/detail/solver_impl.hpp  regular solver class
-                                include/lattiflow/detail/ibm.hpp          immersed boundary (kernels)
-                                include/lattiflow/detail/ibm_markers.hpp  IBM markers, body motion
-                                include/lattiflow/detail/spring.hpp       spring-mounted bodies (dynamics)
-                                include/lattiflow/detail/refined_impl.hpp refined solver class
-                                include/lattiflow/detail/*_advance.hpp    launch of the time-step kernels of both solvers
-                                include/lattiflow/detail/refined_*.hpp,   refined solver steps
-                                  level_coupling.hpp                      (see the table in §2)
+Kokkos kernels (internal)       include/lattiflow/detail/                 one folder per layer:
+                                  cell/                                   the physics of one cell, shared by both solvers;
+                                                                          one file per algorithm step (table in §2)
+                                  formula/                                formulas of the user, evaluated in every cell
+                                  uniform/                                Solver: solver_impl.hpp (the class), its kernels
+                                  refined/                                RefinedSolver: refined_impl.hpp (the class), its kernels
+                                  bodies/                                 immersed bodies, markers, springs, moving porous shapes
+                                  adjoint/                                discrete adjoint of Solver
+                                  output/                                 derived fields, reductions, checkpoint files
 ```
+
+`cell/` and `formula/` know nothing about a grid: a term written there works in both solvers.
 
 Only the files in `src/` and `include/lattiflow/detail/` see Kokkos. A user
 program includes `lattiflow/lattiflow.hpp` and links the library; it never needs a
@@ -60,7 +60,7 @@ CUDA compiler.
 
 1. **`include/lattiflow/lattiflow.hpp`**: the whole API with comments. Read it first;
    it tells you what the solver can do.
-2. **`include/lattiflow/detail/stencils.hpp`**: the velocity sets (short).
+2. **`include/lattiflow/detail/cell/stencils.hpp`**: the velocity sets (short).
 3. **The algorithm, one file per step** in `include/lattiflow/detail/`, in the
    order a time step uses them:
 
@@ -78,7 +78,9 @@ CUDA compiler.
    | `hrr.hpp` | HRR collision: `HrrBasis` (third-order Hermite terms per lattice), `velocity_gradient()`, `HrrModel`, `HrrCell` | §4.1, [collision-guide §6](collision-guide.md#6-hrr-hybrid-recursive-regularized-bgk) |
    | `scalar.hpp` | scalar equilibrium, boundaries, `ScalarSet::update()` | §7 |
    | `eddy_diffusivity.hpp` | eddy diffusivity of scalars with the Smagorinsky model: `EddyModel`, `scalar_rate()`, `FvEddy` | §7 |
-   | `time_step.hpp` | `flow_cell()` (steps 1–4 for one cell) and the `StreamCollide` kernel | §4 |
+   | `flow_cell.hpp` | `flow_cell()`: steps 1–4 for one cell, for both solvers | §4 |
+   | `step_cells.hpp` | how a kernel runs over the cells: all at once on a GPU, apart from the boundaries on a CPU | |
+   | `time_step.hpp` | the `StreamCollide` kernel of the uniform solver | §4 |
    | `fields.hpp` | initial fields and outputs (ρ, u, point probes, total mass) | §3 |
    | `momentum_exchange.hpp` | force and torque on walls | §12 |
    | `halo.hpp` | MPI slabs, ghost-plane pack / exchange (with `src/mpi.cpp`, [mpi.md](algorithms/mpi.md)) | |
@@ -88,9 +90,9 @@ CUDA compiler.
    | `derivatives.hpp` | post-processing: grad, div, curl, laplacian, strain rate, Q, λ2, Liutex, Ω, wall shear | §19 |
    | `reductions.hpp` | post-processing: integrals, norms, extrema, plane averages, time-average sums | §19 |
 
-   `time_step.hpp` is the heart of the code: `flow_cell()` reads like the
+   `flow_cell.hpp` is the heart of the code: `flow_cell()` reads like the
    textbook algorithm, one call per step.
-4. **`include/lattiflow/detail/solver_impl.hpp`**: `KokkosSolver`, the class
+4. **`include/lattiflow/detail/uniform/solver_impl.hpp`**: `KokkosSolver`, the class
    behind `lattiflow::Solver`. Start at `run()` and `run_steps()` (the time
    loop); the rest are setters and getters.
 5. **`src/lattiflow.cpp`**: how `make_solver()` picks the lattice; `src/uniform_impl.hpp`

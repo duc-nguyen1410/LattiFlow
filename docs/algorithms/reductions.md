@@ -1,4 +1,4 @@
-# Reductions, diagnostics and time averages — `include/lattiflow/detail/reductions.hpp`
+# Reductions, diagnostics and time averages — `include/lattiflow/detail/output/reductions.hpp`
 
 [← index](README.md) · physics: [methods §19](../methods.md#19-post-processing) ·
 operators: [derivatives.md](derivatives.md) · spectra, PDFs: [statistics.md](statistics.md) ·

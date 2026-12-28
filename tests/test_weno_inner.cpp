@@ -13,7 +13,7 @@
 
 #include <Kokkos_Core.hpp>
 
-#include "lattiflow/detail/weno_inner.hpp"
+#include "lattiflow/detail/uniform/weno_inner.hpp"
 
 namespace {
 

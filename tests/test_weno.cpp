@@ -34,8 +34,8 @@
 #include <string>
 #include <vector>
 
-#include "lattiflow/detail/link_flux.hpp"
-#include "lattiflow/detail/weno_scalar.hpp"
+#include "lattiflow/detail/cell/link_flux.hpp"
+#include "lattiflow/detail/cell/weno_scalar.hpp"
 #include "lattiflow/geometry.hpp"
 #include "lattiflow/lattiflow.hpp"
 #include "precisions.hpp"

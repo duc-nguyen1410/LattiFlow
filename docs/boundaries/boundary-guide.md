@@ -26,7 +26,7 @@ python docs/boundaries/boundary_check.py      # about 2 min on a CPU; writes bou
 ```
 
 Its output is saved in [boundary_check.txt](boundary_check.txt). The code is
-in `include/lattiflow/detail/boundary.hpp` (flow) and `detail/scalar.hpp`
+in `include/lattiflow/detail/cell/boundary.hpp` (flow) and `detail/cell/scalar.hpp`
 (scalars); short references: [algorithms/boundary.md](../algorithms/boundary.md),
 [algorithms/boundary_table.md](../algorithms/boundary_table.md); physics
 summary: [methods §6](../methods.md#6-boundary-conditions).

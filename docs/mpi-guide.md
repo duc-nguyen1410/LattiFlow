@@ -26,7 +26,7 @@ This guide explains how LattiFlow splits one grid over several MPI ranks
 
 Every statement about the code names the file and function it comes from;
 the code is [`src/mpi.cpp`](../src/mpi.cpp) (the `MpiSolver` wrapper) and
-[`include/lattiflow/detail/halo.hpp`](../include/lattiflow/detail/halo.hpp)
+[`include/lattiflow/detail/uniform/halo.hpp`](../include/lattiflow/detail/uniform/halo.hpp)
 (slabs, packing, exchange). Every number comes from a script in
 [`docs/mpi/`](mpi/) that you can run again.
 

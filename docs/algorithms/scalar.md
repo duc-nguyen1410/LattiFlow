@@ -1,4 +1,4 @@
-# Scalar transport — `include/lattiflow/detail/scalar.hpp`
+# Scalar transport — `include/lattiflow/detail/cell/scalar.hpp`
 
 [← index](README.md) · physics: [methods §7](../methods.md#7-scalar-transport), [§8](../methods.md#8-buoyancy-boussinesq)
 

@@ -11,7 +11,7 @@
 
 #include <Kokkos_Core.hpp>
 
-#include "lattiflow/detail/collision.hpp"
+#include "lattiflow/detail/cell/collision.hpp"
 
 namespace {
 

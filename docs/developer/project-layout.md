@@ -8,7 +8,8 @@ LattiFlow/
 ├── include/lattiflow/vtk.hpp         VTK output: write_vtk(), VtkSeries
 ├── include/lattiflow/refined.hpp     block-refined solver API (RefinedSolver)
 ├── include/lattiflow/geometry.hpp    STL meshes, polygons, rasterisation
-├── include/lattiflow/detail/         Kokkos kernels and velocity sets (internal)
+├── include/lattiflow/detail/         Kokkos kernels (internal), one folder per layer: cell, formula, uniform,
+│                                     refined, bodies, adjoint, output
 ├── src/lattiflow.cpp                 library: Kokkos setup, solver factory
 ├── src/uniform_instance.cpp.in       uniform-grid solver: CMake makes one unit per lattice and precision
 ├── src/uniform_advance.cpp.in        its time-step kernels, in further units that compile in parallel

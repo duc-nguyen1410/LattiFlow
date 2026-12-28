@@ -296,7 +296,7 @@ D3Q27 and $(1/6)^3 = 1/216$ for a corner.
 
 ### 2.3 LattiFlow's tables
 
-`include/lattiflow/detail/stencils.hpp` defines one `struct` per set with
+`include/lattiflow/detail/cell/stencils.hpp` defines one `struct` per set with
 `static constexpr` functions `w(i)`, `cx(i)`, `cy(i)`, `cz(i)` and `opp(i)`
 (the index of $-\mathbf c_i$, used by bounce-back). The 3D sets share one
 order, rest, faces, edges, corners, so D3Q7 and D3Q19 are prefixes of D3Q27.
@@ -411,7 +411,7 @@ d'Humières & Lallemand 1992). The Hermite view tells you what is lost: every
 moment of order three and higher.
 
 **Code:** `feq(i, rho, ux, uy, uz, inv_eps)` in
-`include/lattiflow/detail/equilibrium.hpp`. Every constant is cast to the
+`include/lattiflow/detail/cell/equilibrium.hpp`. Every constant is cast to the
 storage type `Real` (§8). The extra argument `inv_eps` divides the two
 quadratic terms by the porosity in a porous zone (methods §9); it is 1
 everywhere else.
@@ -443,7 +443,7 @@ viscous stress (§5.4).
 ### 3.3 Moments of the populations
 
 LattiFlow computes, per cell (`density_momentum()` and `velocity()` in
-`include/lattiflow/detail/moments.hpp`):
+`include/lattiflow/detail/cell/moments.hpp`):
 
 $$
 \rho = \sum_i f_i, \qquad \mathbf j = \sum_i \mathbf c_i f_i, \qquad
@@ -536,7 +536,7 @@ $$
 
 LattiFlow pulls, and does the collision in the same kernel right after.
 For one cell, in this order (`flow_cell()` in
-`include/lattiflow/detail/time_step.hpp`):
+`include/lattiflow/detail/cell/flow_cell.hpp`):
 
 1. **stream** (`stream()` in `streaming.hpp`): read $f_i^*$ of the previous
    step from the upstream neighbour $\mathbf x - \mathbf c_i$, for all $i$;
@@ -907,7 +907,7 @@ result is second order in time and free of the spurious terms.
 ### 7.3 In the code
 
 - `guo_force(i, ux, uy, uz, fx, fy, fz, inv_eps)` in
-  `include/lattiflow/detail/forcing.hpp` returns $F_i = S_i$ of (7.1).
+  `include/lattiflow/detail/cell/forcing.hpp` returns $F_i = S_i$ of (7.1).
 - `collide()` in `collision.hpp` adds $(1 - \omega/2) F_i$.
 - `velocity()` in `moments.hpp` adds $\mathbf F/2$, (3.3).
 - `Forcing::at()` in `forcing.hpp` assembles $\mathbf F$ at each cell: the

@@ -614,7 +614,7 @@ class _RefinedFlowMap(FlowMap):
         return self._per_part(x, mirror)
 
 
-# Lattice velocities in LattiFlow's order (detail/stencils.hpp): D2Q5 is the
+# Lattice velocities in LattiFlow's order (detail/cell/stencils.hpp): D2Q5 is the
 # first 5 of D2Q9; D3Q7 and D3Q19 are the first 7 and 19 of D3Q27.
 _VELOCITIES = {
     2: _np.array([[0, 1, 0, -1, 0, 1, -1, -1, 1],
@@ -634,7 +634,7 @@ def _mirror(q, dim, axis):
 
 
 # Powers of (c_x, c_y[, c_z]) in the flow moments of an interface record
-# (detail/refined_moments.hpp raw_moments)
+# (detail/refined/refined_moments.hpp raw_moments)
 _RECORD_POWERS = {
     2: [(0, 0), (1, 0), (0, 1), (2, 0), (0, 2), (1, 1), (1, 2), (2, 1)],
     3: [(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1), (2, 0, 0), (0, 2, 0), (0, 0, 2),

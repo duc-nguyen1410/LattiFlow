@@ -22,7 +22,7 @@ import lattiflow as lf
 rng = np.random.default_rng(7)
 
 
-# ---- velocity sets, in LattiFlow's order (include/lattiflow/detail/stencils.hpp)
+# ---- velocity sets, in LattiFlow's order (include/lattiflow/detail/cell/stencils.hpp)
 def d2q9():
     c = np.array([[0, 0], [1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, 1], [-1, -1], [1, -1]])
     w = np.array([4 / 9] + [1 / 9] * 4 + [1 / 36] * 4)

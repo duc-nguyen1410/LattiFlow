@@ -1,4 +1,4 @@
-# Initial fields and outputs — `include/lattiflow/detail/fields.hpp`
+# Initial fields and outputs — `include/lattiflow/detail/uniform/fields.hpp`
 
 [← index](README.md) · physics: [methods §3](../methods.md#3-populations-and-precision)
 

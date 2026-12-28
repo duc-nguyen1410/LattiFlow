@@ -1,4 +1,4 @@
-# One level's time step — `detail/refined_step.hpp`
+# One level's time step — `detail/refined/refined_step.hpp`
 
 [← index](README.md) · overview: [refinement.md](refinement.md) · physics: [methods §14](../methods.md#14-grid-refinement-refinedsolver)
 
@@ -52,7 +52,7 @@ A CPU core can do the arithmetic of several cells with one instruction (in
 double precision 2 cells with SSE2, 4 with AVX2, 8 with AVX-512), if the
 compiler finds a loop whose passes all do the same, with numbers that lie side
 by side in memory. In a block, the values of one population lie side by side
-along x. On a CPU `step_rows()` (`detail/refined_rows.hpp`) therefore runs one
+along x. On a CPU `step_rows()` (`detail/refined/refined_rows.hpp`) therefore runs one
 pass per row of $B$ cells instead of one per cell (`StepRow`):
 
 | Step | Function | What it does |

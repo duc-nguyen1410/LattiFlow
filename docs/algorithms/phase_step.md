@@ -1,4 +1,4 @@
-# Two-phase time step — `include/lattiflow/detail/phase_step.hpp`
+# Two-phase time step — `include/lattiflow/detail/uniform/phase_step.hpp`
 
 [← index](README.md) · physics: [methods §18](../methods.md#18-two-phase-flow-conservative-phase-field)
 

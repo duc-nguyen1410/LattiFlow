@@ -164,7 +164,7 @@ $\mathbf j$ term has three $\mathbf c$'s and vanishes).
 The equilibrium has no $\mathbf u\mathbf u$ term. That makes it simple and
 cheap, and it costs a small, known error (§2.3).
 
-**Code:** `scalar_feq()` in `include/lattiflow/detail/scalar.hpp`.
+**Code:** `scalar_feq()` in `include/lattiflow/detail/cell/scalar.hpp`.
 
 ### 2.3 Collision, and where the diffusivity comes from
 
@@ -1022,7 +1022,7 @@ $\nu = (1/\omega - ½)/3$ of the cell (`flow_cell()`); with the Smagorinsky
 model the eddy viscosity does not enter the drag.
 
 **Code:** `porous_flow()` (P6, P7) in `forcing.hpp`; the porous branch of
-`flow_cell()` in `time_step.hpp`; `feq()` with `inv_eps` (P4) in
+`flow_cell()` in `flow_cell.hpp`; `feq()` with `inv_eps` (P4) in
 `equilibrium.hpp`; `guo_force()` with `inv_eps` (P5) in `forcing.hpp`. The
 collision models (BGK, TRT, MRT) all receive `inv_eps`. The zone data
 ($\varepsilon$, $1/K$, $F_\varepsilon/\sqrt K$) are stored per id by

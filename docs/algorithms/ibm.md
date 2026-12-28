@@ -1,4 +1,4 @@
-# Immersed boundary method — `include/lattiflow/detail/ibm.hpp`, `ibm_markers.hpp`, `spring.hpp`
+# Immersed boundary method — `include/lattiflow/detail/bodies/ibm.hpp`, `ibm_markers.hpp`, `spring.hpp`
 
 [← index](README.md) · physics: [methods §13](../methods.md#13-immersed-boundary-method-moving-bodies)
 

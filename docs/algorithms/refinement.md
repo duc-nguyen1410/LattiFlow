@@ -1,4 +1,4 @@
-# Grid refinement — overview, `include/lattiflow/detail/refined_impl.hpp`
+# Grid refinement — overview, `include/lattiflow/detail/refined/refined_impl.hpp`
 
 [← index](README.md) · physics: [methods §14](../methods.md#14-grid-refinement-refinedsolver) · API: `include/lattiflow/refined.hpp`
 

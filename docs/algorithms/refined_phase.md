@@ -1,4 +1,4 @@
-# Two fluids on a refined grid — `detail/refined_phase.hpp`, `detail/refined_phase_follow.hpp`
+# Two fluids on a refined grid — `detail/refined/refined_phase.hpp`, `detail/refined/refined_phase_follow.hpp`
 
 [← index](README.md) · the model: [phase_field.md](phase_field.md) · levels: [refinement.md](refinement.md) · how to use it: [two-fluid guide](../user-guide/two-phase.md#small-cells-only-around-the-interface)
 

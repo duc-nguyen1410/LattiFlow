@@ -430,7 +430,7 @@ def _reset_timed(sim):
 def _checkpoint_viscosity(path):
     """The viscosity (lattice units) that a checkpoint ends with, or None: a file of a version
     before 0.4.0. The last 33 bytes: the text "viscosity", the number, the end mark
-    (detail/checkpoint.hpp)."""
+    (detail/output/checkpoint.hpp)."""
     tag = _struct.pack("=Q", 9) + b"viscosity"
     with open(path, "rb") as f:
         f.seek(-33, 2)

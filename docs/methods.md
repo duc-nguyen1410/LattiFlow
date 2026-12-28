@@ -91,7 +91,7 @@ Things to keep in mind when choosing parameters:
   walls drifts slightly with τ (measured: sphere of radius 8 cells, drag +1.3 % at τ = 0.6,
   −0.7 % at τ = 1; radius 12 cells, +0.6 % and −0.4 %). Use τ ≲ 0.8 for accurate wall forces.
 
-**Code:** `flow_cell()` in `include/lattiflow/detail/time_step.hpp`; `feq()` in `equilibrium.hpp`.
+**Code:** `flow_cell()` in `include/lattiflow/detail/cell/flow_cell.hpp`; `feq()` in `equilibrium.hpp`.
 
 Derivation from kinetic theory, Chapman–Enskog and units: [lbm-guide.md §1, §3, §5, §6](lbm-guide.md#1-from-kinetic-theory-to-the-lattice-boltzmann-equation).
 
@@ -133,7 +133,7 @@ coupling of streaks and rolls also stays (2 % of it in the test): it comes from 
 rates, not from the equilibrium; BGK and TRT have none. Measured effect and
 limits: see the tests (`tests/test_equilibrium.cpp`, `python/tests/test_equilibrium.py`).
 
-**Code:** `feq()` and `feq_correction()` in `include/lattiflow/detail/equilibrium.hpp`; the
+**Code:** `feq()` and `feq_correction()` in `include/lattiflow/detail/cell/equilibrium.hpp`; the
 lattice `D3Q19C` in `stencils.hpp`.
 
 ## 2. Velocity sets
@@ -163,7 +163,7 @@ D3Q19 are prefixes of D3Q27. A `static_assert` checks at compile time that
 each set's weights sum to 1, its first moments vanish, its second moments are
 isotropic with the stated $c_s^2$, and `opp` is correct.
 
-**Code:** `include/lattiflow/detail/stencils.hpp`.
+**Code:** `include/lattiflow/detail/cell/stencils.hpp`.
 
 Weights, isotropy conditions and the choice of set, step by step: [lbm-guide.md §2](lbm-guide.md#2-velocity-sets-d2q9-d3q19-d3q27).
 
@@ -207,7 +207,7 @@ about five times above these values.
 The total mass $\sum f_i$ over the fluid cells is accumulated in double; in
 double precision it is conserved to round-off.
 
-**Code:** `sum_populations()` in `include/lattiflow/detail/fields.hpp`.
+**Code:** `sum_populations()` in `include/lattiflow/detail/uniform/fields.hpp`.
 
 Memory, precision and a single-vs-double test: [lbm-guide.md §8](lbm-guide.md#8-precision-and-memory).
 
@@ -251,7 +251,7 @@ There are three compiled variants of the kernel, chosen per `run()` call:
 | `General = true` | boundary cells, porous zones, a force, or IBM bodies | reads cell ids, boundary rules, force |
 | `Scalars = true` | scalars present | also updates every scalar at the same cell |
 
-**Code:** `flow_cell()` and `StreamCollide` in `time_step.hpp`; the time loop `KokkosSolver::run_steps()` in `solver_impl.hpp`.
+**Code:** `flow_cell()` in `flow_cell.hpp`, `StreamCollide` in `time_step.hpp`; the time loop `KokkosSolver::run_steps()` in `solver_impl.hpp`.
 
 The time step explained and checked against a NumPy implementation: [lbm-guide.md §4](lbm-guide.md#4-one-time-step-as-the-code-does-it).
 
@@ -815,7 +815,7 @@ cell) give a τ-dependent error in the thin Brinkman layer at walls. A
 two-relaxation-time collision is available for this (`collision="trt"`;
 see [collision-guide.md](collision-guide.md)).
 
-**Code:** `porous_flow()` in `forcing.hpp`, `make_porous_entry()` in `boundary_table.hpp`, and the porous branch of `flow_cell()` in `time_step.hpp`.
+**Code:** `porous_flow()` in `forcing.hpp`, `make_porous_entry()` in `boundary_table.hpp`, and the porous branch of `flow_cell()` in `flow_cell.hpp`.
 
 Derivation of the model, exact solutions and validation: [scalar-porous-guide.md §5](scalar-porous-guide.md#5-porous-media).
 
@@ -1403,7 +1403,7 @@ validation: [refined-ibm-guide.md](refined-ibm-guide.md).
   rest can also be an interpolated bounce-back wall
   (`WallMethod::Interpolated`, added before `build()`).
 
-**Code:** `include/lattiflow/detail/refined_ibm.hpp` (`RefinedIbm`,
+**Code:** `include/lattiflow/detail/refined/refined_ibm.hpp` (`RefinedIbm`,
 `BlockLocator`, `BlockIbmMoments`, `IbmAccumulate`), hooks in
 `refined_impl.hpp` (`step_level`, `ibm_forcing`) and `refined_step.hpp`
 (`RefinedIbmField`); see [algorithms/refined_ibm.md](algorithms/refined_ibm.md).
@@ -1744,7 +1744,7 @@ level ([algorithms/refined_phase.md](algorithms/refined_phase.md)).
 | Rising bubble, ratio 1000, periodic, $D = 100$, Bo 32.2 (case A1 of Begmohammadi et al. 2020; `bubble1000.py`) | stability | stable over 37 750 steps; centroid speed and mean bubble velocity agree to 5 %; bubble area kept to 0.5 % |
 | Rayleigh–Taylor at At = 0.9 / 0.98 / 0.998 (ratio 19 / 99 / 999), $L = 128$, Re = 256, to $t^* = 5$ | stability | BGK and MRT run to the end at ratio 19 and 99, on after the spike has reached the bottom at $t^*$ = 2.95 / 2.45; at 999 MRT runs to $t^* = 4.95$ and BGK blows up at 2.3, when the spike comes to the bottom at 0.07 cells per step |
 
-**Code:** `include/lattiflow/detail/phase_field.hpp` (one cell),
+**Code:** `include/lattiflow/detail/cell/phase_field.hpp` (one cell),
 `phase_step.hpp` (kernels of the regular solver).
 
 ## 19. Post-processing

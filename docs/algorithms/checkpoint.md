@@ -1,4 +1,4 @@
-# Checkpoint and restart — `detail/checkpoint.hpp`
+# Checkpoint and restart — `detail/output/checkpoint.hpp`
 
 [← index](README.md) · API: `Solver::save_checkpoint`, `Solver::load_checkpoint` (`include/lattiflow/lattiflow.hpp`), the same two in `RefinedSolver` (`refined.hpp`) · tests: `tests/test_checkpoint.cpp`, `tests/test_mpi.cpp`, `python/tests/test_checkpoint.py`
 

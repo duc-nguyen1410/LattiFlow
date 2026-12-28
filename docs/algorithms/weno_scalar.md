@@ -1,9 +1,9 @@
 # Finite-volume scalars
 
-Source: `include/lattiflow/detail/weno_scalar.hpp` (the face fluxes and one
-Runge-Kutta stage), `include/lattiflow/detail/link_flux.hpp` (the mass flux),
-`include/lattiflow/detail/scalar_bounds.hpp` (the limiter of `bounds`)
-and `include/lattiflow/detail/solver_impl.hpp` (`advance_fv()`, the windows of
+Source: `include/lattiflow/detail/cell/weno_scalar.hpp` (the face fluxes and one
+Runge-Kutta stage), `include/lattiflow/detail/cell/link_flux.hpp` (the mass flux),
+`include/lattiflow/detail/cell/scalar_bounds.hpp` (the limiter of `bounds`)
+and `include/lattiflow/detail/uniform/solver_impl.hpp` (`advance_fv()`, the windows of
 flow steps). Selected with
 `add_scalar(diffusivity, scheme="fv")` or `scheme="weno5"` (Python),
 `add_scalar(diffusivity, ScalarScheme::Muscl)` or `ScalarScheme::Weno5` (C++). How to use it:
@@ -447,7 +447,7 @@ Runge-Kutta stage. The window is then at most $1 / (4 \max \sigma)$ steps.
 
 ## Refined grids
 
-Source: `include/lattiflow/detail/refined_weno.hpp` (arrays and tables) and
+Source: `include/lattiflow/detail/refined/refined_weno.hpp` (arrays and tables) and
 `refined_weno_advance.hpp` (kernels, compiled once per lattice and block size). Every level takes one
 Runge-Kutta step per window of $m_L$ of its own flow steps. `fv_windows()` chooses them at the start of each
 window of level 0: $m_L$ is a power of two, at most 4 and at most $2\,m_{L-1}$, on level 0 at most the steps

@@ -1,5 +1,5 @@
 // The refined solver on a CPU steps a row of cells at a time and fills several halo cells at a time
-// (detail/refined_rows.hpp). Both must give what the kernels for one cell give (BlockStreamCollide,
+// (detail/refined/refined_rows.hpp). Both must give what the kernels for one cell give (BlockStreamCollide,
 // StoreMoments, HaloFill), here on random populations:
 //
 //  1. step_rows() on blocks with boundary cells of every type at random places, porous cells, block
@@ -17,7 +17,7 @@
 #include <string>
 #include <vector>
 
-#include "lattiflow/detail/refined_rows.hpp"
+#include "lattiflow/detail/refined/refined_rows.hpp"
 #include "worst.hpp"
 
 namespace {

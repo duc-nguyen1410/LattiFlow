@@ -24,10 +24,10 @@
 #include <type_traits>
 #include <vector>
 
-#include "lattiflow/detail/boundary_table.hpp"
-#include "lattiflow/detail/checkpoint.hpp"
-#include "lattiflow/detail/grid.hpp"
-#include "lattiflow/detail/halo.hpp"
+#include "lattiflow/detail/cell/boundary_table.hpp"
+#include "lattiflow/detail/output/checkpoint.hpp"
+#include "lattiflow/detail/cell/grid.hpp"
+#include "lattiflow/detail/uniform/halo.hpp"
 #include "lattiflow/lattiflow.hpp"
 
 #if defined(KOKKOS_ENABLE_CUDA) || defined(KOKKOS_ENABLE_HIP) || defined(KOKKOS_ENABLE_SYCL)

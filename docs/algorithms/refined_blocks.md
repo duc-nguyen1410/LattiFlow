@@ -1,4 +1,4 @@
-# Blocks and halos — `detail/refined_blocks.hpp`, `detail/refined_layout.hpp`
+# Blocks and halos — `detail/refined/refined_blocks.hpp`, `detail/refined/refined_layout.hpp`
 
 [← index](README.md) · overview: [refinement.md](refinement.md) · physics: [methods §14](../methods.md#14-grid-refinement-refinedsolver)
 

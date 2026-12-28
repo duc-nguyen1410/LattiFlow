@@ -21,7 +21,7 @@
 #include <vector>
 
 #include "lattiflow/geometry.hpp"
-#include "lattiflow/detail/spring.hpp"
+#include "lattiflow/detail/bodies/spring.hpp"
 #include "lattiflow/lattiflow.hpp"
 
 #include "worst.hpp"

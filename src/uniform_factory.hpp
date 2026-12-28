@@ -10,7 +10,7 @@
 
 namespace lattiflow::detail {
 
-struct D2Q9;  // lattice velocity sets (detail/stencils.hpp)
+struct D2Q9;  // lattice velocity sets (detail/cell/stencils.hpp)
 struct D3Q19;
 struct D3Q19C;  // D3Q19 with the corrected equilibrium
 struct D3Q27;

@@ -11,9 +11,9 @@
 
 #include <Kokkos_Core.hpp>
 
-#include "lattiflow/detail/flow_flux.hpp"
-#include "lattiflow/detail/scalar.hpp"
-#include "lattiflow/detail/weno_scalar.hpp"
+#include "lattiflow/detail/uniform/flow_flux.hpp"
+#include "lattiflow/detail/cell/scalar.hpp"
+#include "lattiflow/detail/cell/weno_scalar.hpp"
 
 namespace {
 

@@ -1,5 +1,5 @@
 """Binomial checkpointing (revolve) as used by Solver.unsteady_adjoint
-(include/lattiflow/detail/unsteady_adjoint.hpp), checked against dynamic
+(include/lattiflow/detail/adjoint/unsteady_adjoint.hpp), checked against dynamic
 programming, then the solver's own step counts.
 
 The adjoint visits the states x_N, ..., x_0 in reverse. F(l, c) is the least

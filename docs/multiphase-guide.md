@@ -211,7 +211,7 @@ $$
 is the flow equilibrium for unit density ([LBM guide §3](lbm-guide.md#3-the-equilibrium-and-the-moments)),
 on the same lattice as the flow (D2Q9, D3Q19 or D3Q27). The extra flux
 enters as a source $R_i$. LattiFlow's update, in `phase_cell()` of
-[`phase_field.hpp`](../include/lattiflow/detail/phase_field.hpp), is
+[`phase_field.hpp`](../include/lattiflow/detail/cell/phase_field.hpp), is
 
 $$
 h_i^* = h_i - \omega_\phi\left(h_i - \phi\,\Gamma_i(\mathbf u)\right) + \left(1 - \frac{\omega_\phi}{2}\right)R_i,\qquad
@@ -226,7 +226,7 @@ M = c_s^2\left(\frac{1}{\omega_\phi} - \frac12\right),\qquad c_s^2 = \tfrac13,
 \qquad\text{so}\qquad \omega_\phi = \frac{1}{3M + \tfrac12}, \tag{2.4}
 $$
 
-set in `phase_params()` of [`solver_impl.hpp`](../include/lattiflow/detail/solver_impl.hpp)
+set in `phase_params()` of [`solver_impl.hpp`](../include/lattiflow/detail/uniform/solver_impl.hpp)
 (`pp.omega_phi = 1 / (3 M + 0.5)`). The velocity $\mathbf u$ is the fluid
 velocity of the same cell and time step (§3). Where $|\nabla\phi| < 10^{-12}$
 (far from any interface) the normal is undefined and the code sets $R_i = 0$.
@@ -321,7 +321,7 @@ $W = 4$ points along the radius to within 0.068 degrees.
 
 The density gradient is $\nabla\rho = (\rho_H - \rho_L)\nabla\phi$ from the
 same stencil. At a wall, the neighbour value is replaced by the cell's own
-$\phi$ (see `PhaseStreamCollide` in [`phase_step.hpp`](../include/lattiflow/detail/phase_step.hpp)):
+$\phi$ (see `PhaseStreamCollide` in [`phase_step.hpp`](../include/lattiflow/detail/uniform/phase_step.hpp)):
 a zero normal derivative, which is a 90° contact angle. Other contact angles
 are not implemented.
 
@@ -618,7 +618,7 @@ steps, instead of 0.86 to 1.29 with the start pressure of `Simulation.set_phase`
 
 A time step of the regular `Solver` with a phase field is `run_phase_steps()`
 in `solver_impl.hpp`, which launches two kernels of
-[`phase_step.hpp`](../include/lattiflow/detail/phase_step.hpp) and swaps
+[`phase_step.hpp`](../include/lattiflow/detail/uniform/phase_step.hpp) and swaps
 buffers ([algorithms/phase_step.md](algorithms/phase_step.md)). The buffers
 `f_` / `f_next_` hold $g_i$; `ph_h_` / `ph_h_next_` hold $h_i$, both as
 post-collision values.

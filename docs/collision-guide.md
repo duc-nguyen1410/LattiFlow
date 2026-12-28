@@ -748,7 +748,7 @@ little numerical dissipation where the velocity is not smooth.
 sim = lf.Solver((N, N, N), tau=tau, collision="hrr", hrr_sigma=0.995)
 ```
 
-The formulas below are those of `include/lattiflow/detail/hrr.hpp`;
+The formulas below are those of `include/lattiflow/detail/cell/hrr.hpp`;
 [`check_hrr.py`](collision/check_hrr.py) compares one time step of the code
 with an independent NumPy implementation of them (§6.6).
 

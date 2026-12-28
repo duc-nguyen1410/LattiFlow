@@ -1,4 +1,4 @@
-# Force and torque on walls — `include/lattiflow/detail/momentum_exchange.hpp`
+# Force and torque on walls — `include/lattiflow/detail/uniform/momentum_exchange.hpp`
 
 [← index](README.md) · physics: [methods §12](../methods.md#12-force-and-torque-by-momentum-exchange)
 
@@ -60,7 +60,7 @@ Works for any wall or velocity boundary with bounce-back (a body, a channel
 wall, a moving lid), not for free-slip or partial-slip walls. IBM bodies
 use `ibm_force()` instead ([ibm.md](ibm.md)).
 
-## Refined grids: `BlockMomentumExchange` (`detail/refined_force.hpp`)
+## Refined grids: `BlockMomentumExchange` (`detail/refined/refined_force.hpp`)
 
 `RefinedKokkosSolver::boundary_force(id, centre)` uses the same link formula
 on every level. `BlockMomentumExchange` is the functor above on the blocks of

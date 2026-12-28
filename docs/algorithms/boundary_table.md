@@ -1,4 +1,4 @@
-# Cell ids and the boundary table — `include/lattiflow/detail/boundary_table.hpp`
+# Cell ids and the boundary table — `include/lattiflow/detail/cell/boundary_table.hpp`
 
 [← index](README.md) · physics: [methods §6](../methods.md#6-boundary-conditions), [§7](../methods.md#7-scalar-transport), [§9](../methods.md#9-porous-media-brinkmanforchheimer)
 
