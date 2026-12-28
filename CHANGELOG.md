@@ -43,6 +43,9 @@ All notable changes to LattiFlow are listed here. The format follows
   `microfluidics` (slip length, pressure drop, mixing). Most functions return a formula for `set_viscosity`, `set_reaction`,
   `add_scalar` or `set_boundary`; every constant is an argument with its source in the help text. One example for each add-on.
 - `lattiflow.ecs.FlowMap(sim)` takes a `Simulation`; `sim.solver` works as before.
+- User guide: page "Write your own terms" on reactions, viscosities, forces and sources as Python functions, with four
+  complete scripts, three of them against exact solutions, what a formula can use and costs, and how to check it. Its pictures are drawn from the
+  scripts as printed (`docs/pictures/own_terms_runs.py`).
 - Build option `LATTIFLOW_LATTICES`: only the lattices named there are compiled, e.g. `-DLATTIFLOW_LATTICES=D2Q9` for work in 2D.
   A solver with another lattice raises an error that names the option. The default is all of them.
 - A build without a GPU uses `ccache` if it is installed.

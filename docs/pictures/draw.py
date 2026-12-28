@@ -2172,6 +2172,57 @@ def shape_links():
         say(0.55 + size(t)[0], y, text, fs=11)
 
 
+@picture(7.35)
+def own_terms():
+    """Where a function of the user can go, and what the solver does with it."""
+    def equation(y, *parts):
+        """Parts (text, colour or None) in a row; returns the middle of each coloured part."""
+        t = [ax.text(0, y, s, fontsize=20, color=c or INK, va="center", zorder=5) for s, c in parts]
+        x = (W - sum(size(p)[0] + 0.14 for p in t)) / 2
+        middle = []
+        for p, (_, c) in zip(t, parts):
+            w = size(p)[0]
+            p.set_x(x)
+            if c:
+                ax.add_patch(FancyBboxPatch((x - 0.07, y - 0.25), w + 0.14, 0.5, zorder=4, fc=tint(c), ec=c,
+                                            lw=1.2, boxstyle="round,pad=0,rounding_size=0.08"))
+                middle.append(x + w / 2)
+            x += w + 0.14
+        return middle
+
+    band(2.50, 7.2, "Your terms in the equations")
+    x = equation(6.42, (r"$\partial_t \mathbf{u} + \mathbf{u}\cdot\nabla\mathbf{u} = -\nabla p/\rho + \nabla\cdot($", None),
+                 (r"$\nu$", BLUE), (r"$(\nabla\mathbf{u} + \nabla\mathbf{u}^T)) +$", None), (r"$\mathbf{a}$", RED), (r"$+$", None),
+                 (r"$\mathbf{b}$", AMBER), (r"$(C - C_0)$", None))
+    box(2.05, 5.28, BLUE, "viscosity: reads the shear rate,\nthe scalars, the position", "sim.set_viscosity(f)", to=(x[0], 6.17))
+    box(5.75, 5.20, RED, "force: reads the velocity, the\nscalars, position and time", "sim.set_body_force_field(",
+        "acceleration=lf.formula(f))", to=(x[1], 6.17))
+    box(9.72, 5.28, AMBER, "buoyancy of a scalar:\nreads the position", "sim.add_scalar(kappa, buoyancy=f)", to=(x[2], 6.17))
+    x = equation(4.22, (r"$\partial_t C + \mathbf{u}\cdot\nabla C = \kappa\nabla^2 C +$", None), (r"$R$", GREEN), (r"$+$", None),
+                 (r"$q$", PINK))
+    box(4.10, 3.22, GREEN, "reaction: reads the\nscalars, the position", 'sim.set_reaction("c", f)', to=(x[0], 3.97))
+    box(8.20, 3.22, PINK, "source: reads\nposition and time", 'sim.set_scalar_source("c",', "field=lf.formula(f))", to=(x[1], 3.97))
+
+    band(0.12, 2.35, "What happens with your function")
+    say(0.45, 1.72, "1. You write it.", weight="bold")
+    ax.text(0.45, 1.12, "def f(c):\n    return 2 * c * (1 - c)", fontsize=11.5, color=GREEN, va="center", linespacing=1.5, **MONO)
+    say(4.05, 1.72, "2. LattiFlow calls it once and", weight="bold")
+    say(4.05, 1.47, "writes down the operations.", weight="bold")
+    for k, s in enumerate(("2", "c", "\u00d7", "1", "c", "\u2212", "\u00d7")):
+        ax.add_patch(FancyBboxPatch((4.05 + 0.44 * k, 0.83), 0.36, 0.36, zorder=5, fc="white", ec=GREEN, lw=1.2,
+                                    boxstyle="round,pad=0,rounding_size=0.06"))
+        ax.text(4.23 + 0.44 * k, 1.01, s, fontsize=12, color=INK, ha="center", va="center", zorder=6)
+    say(4.05, 0.50, "7 operations; at most 64", GREY, 11)
+    say(8.05, 1.72, "3. Every cell does them with its own", weight="bold")
+    say(8.05, 1.47, "values, in every step, on the GPU too.", weight="bold")
+    for i in range(12):
+        for j in range(3):
+            c = np.exp(-((i - 5.5) ** 2 + 6 * (j - 1) ** 2) / 14)
+            ax.add_patch(Rectangle((8.05 + 0.28 * i, 0.38 + 0.28 * j), 0.28, 0.28, zorder=5, fc=tint(GREEN, 0.06 + 0.7 * c), ec="white", lw=1.2))
+    arrow((3.35, 1.05), (3.92, 1.05), INK, lw=1.8)
+    arrow((7.30, 1.05), (7.87, 1.05), INK, lw=1.8)
+
+
 def swirl(x, y, r, colour=RED):
     """A vortex."""
     t = np.linspace(1.2, 3.3 * np.pi, 90)

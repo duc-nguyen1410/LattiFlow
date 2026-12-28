@@ -21,6 +21,7 @@ Short pages: the calls, their options and the accuracy to expect.
 | Page | Covers |
 |---|---|
 | [Equations and their terms](equations.md) | each term of your equations and the call that adds it; boundary and initial conditions |
+| [Write your own terms](own-terms.md) | a reaction, a viscosity, a force or a source that no call offers, as a short Python function: how to write, check and correct it |
 | [Features at a glance](features.md) | highlights, the feature table, the method in one paragraph |
 | [Scalars and buoyancy](scalars.md) | `add_scalar`, scalar boundaries, Boussinesq buoyancy, notes on accuracy |
 | [Bodies](bodies.md) | `add_geometry` for STL files and polygons, force and torque, moving bodies (IBM), spring-mounted bodies |
@@ -65,6 +66,7 @@ experimental is on the [feature status](../feature-status.md) page.
 :maxdepth: 1
 
 Equations and their terms <equations>
+Write your own terms <own-terms>
 Features at a glance <features>
 Scalars and buoyancy <scalars>
 Bodies <bodies>
