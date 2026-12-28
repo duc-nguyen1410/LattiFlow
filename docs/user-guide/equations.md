@@ -17,13 +17,15 @@ Leave a call out and its term is zero. Click the picture to enlarge it.*
 ## The equations
 
 $$
-\frac{\partial \mathbf{u}}{\partial t} + \mathbf{u}\cdot\nabla\mathbf{u} =
+\begin{aligned}
+\frac{\partial \mathbf{u}}{\partial t} + \mathbf{u}\cdot\nabla\mathbf{u} ={}&
 -\frac{1}{\rho}\nabla p + \nu\nabla^2\mathbf{u}
 + \underbrace{\mathbf{a}}_{\text{force}}
-+ \underbrace{\sum_i \mathbf{b}_i (C_i - C_{i,0})}_{\text{buoyancy}}
-- \underbrace{\mathbf{f}\times\mathbf{u}}_{\text{Coriolis}}
++ \underbrace{\sum_i \mathbf{b}_i (C_i - C_{i,0})}_{\text{buoyancy}} \\
+&- \underbrace{\mathbf{f}\times\mathbf{u}}_{\text{Coriolis}}
 - \underbrace{\mathbf{r}\,\mathbf{u}}_{\text{drag}}
 - \underbrace{\sigma\,(\mathbf{u} - \mathbf{u}_t)}_{\text{sponge}}
+\end{aligned}
 $$
 
 $$
@@ -55,7 +57,7 @@ of the method, which the choice of the time step takes care of
 | buoyancy from gravity | `sim.set_gravity((0, -g))` and `sim.add_scalar(kappa, expansion=beta, reference=C0)` | $g$ and $\beta$ |
 | buoyancy towards or away from a centre | `sim.add_scalar(kappa, buoyancy=f)` | a function of the position |
 | Coriolis force $-\mathbf{f}\times\mathbf{u}$ | `sim.set_rotation(f)`, in 3D also `sim.set_rotation((fx, fy, fz))` | Coriolis parameter, twice the rotation rate |
-| Coriolis force that changes with $y$ (beta plane, 2D) | `sim.set_body_force_field(acceleration=lf.formula(lambda y, u, v: (f(y) * v, -f(y) * u)))` | the function $f(y)$ |
+| Coriolis force that changes with $y$ (beta plane, 2D) | `sim.set_body_force_field(acceleration=lf.formula(g))` | `g(y, u, v)` returns `(f(y) * v, -f(y) * u)` ([guide](own-terms.md)) |
 | vortex force of surface waves $(\nabla\times\mathbf{u}_s)\times\mathbf{u}$ and $-\nu\,d^2\mathbf{u}_s/dz^2$ (3D, [guide](../source-sponge-guide.md#8-wind-and-waves-on-a-flat-surface)) | `sim.set_stokes_drift(lambda z: (us, vs))` | Stokes drift $\mathbf{u}_s(z)$; $\mathbf{u}$ is then the Lagrangian mean |
 | wind stress on a free-slip face | `sim.set_boundary("z+", "free_slip", stress=(tx, ty))` | force on the fluid per area |
 | drag $-r_x u_x,\ -r_y u_y$ | `sim.set_drag((rx, ry))` | one rate per component |
@@ -140,9 +142,11 @@ Set forces, drag and rotation before the initial state.
 A layer of fluid heated from inside, with friction, between two cold plates:
 
 $$
-\frac{\partial\mathbf{u}}{\partial t} + \mathbf{u}\cdot\nabla\mathbf{u} =
--\nabla p + \nu\nabla^2\mathbf{u} + T\,\mathbf{e}_y - r\,\mathbf{u},\qquad
-\frac{\partial T}{\partial t} + \mathbf{u}\cdot\nabla T = \kappa\nabla^2 T + q,
+\begin{aligned}
+\frac{\partial\mathbf{u}}{\partial t} + \mathbf{u}\cdot\nabla\mathbf{u} &=
+-\nabla p + \nu\nabla^2\mathbf{u} + T\,\mathbf{e}_y - r\,\mathbf{u},\\
+\frac{\partial T}{\partial t} + \mathbf{u}\cdot\nabla T &= \kappa\nabla^2 T + q,
+\end{aligned}
 $$
 
 with $T = 0$ and $\mathbf{u} = 0$ at $y = 0$ and $y = 1$, periodic in $x$.

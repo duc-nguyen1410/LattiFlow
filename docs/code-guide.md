@@ -102,25 +102,25 @@ CUDA compiler.
    `bodies/spring.hpp` (spring-mounted bodies, methods §13.1),
    the refined solver (methods §14), `src/vtk.cpp` (methods §15).
 
-   The refined solver has its own step files, read in this order (start
+   The refined solver has its own step files in the folder `refined/`, read in this order (start
    with [algorithms/refinement.md](algorithms/refinement.md)):
 
    | File | What it holds | Page |
    |---|---|---|
-   | `refined/refined_blocks.hpp` | `BlockShape`, `read_up()`, `HaloEntry`, `pull_scalar()` | [refined_blocks.md](algorithms/refined_blocks.md) |
-   | `refined/refined_layout.hpp` | block tree, 2:1 balance, halo / record / neighbour tables (host) | [refined_blocks.md](algorithms/refined_blocks.md) |
-   | `refined/refined_moments.hpp` | moment records, `Buoyancy`, `StoreMoments` | [level_coupling.md](algorithms/level_coupling.md) |
-   | `refined/level_coupling.hpp` | `rebuild()`, `HaloFill`: coarse ↔ fine | [level_coupling.md](algorithms/level_coupling.md) |
-   | `refined/refined_follow.hpp`, `refined/refined_rebuild.hpp`, `refined/refined_store.hpp` | `set_adaptive_refinement()`: where the flow wants a level; new blocks during a run and what they are made from; kept memory | [refined_follow.md](algorithms/refined_follow.md) |
-   | `refined/refined_step.hpp` | `BlockStreamCollide`: `flow_cell()` on every block cell | [refined_step.md](algorithms/refined_step.md) |
-   | `refined/refined_rows.hpp` | the same on a CPU, a row of cells at a time; halo cells 16 at a time | [refined_step.md](algorithms/refined_step.md#rows-on-a-cpu) |
-   | `refined/refined_phase.hpp`, `refined/refined_phase_follow.hpp` | two fluids, 2D: the interface on the finest level, one fluid in every coarser block; blocks that follow the interface | [refined_phase.md](algorithms/refined_phase.md) |
-   | `refined/refined_output.hpp` | `block_cell_values()`: ρ, u, C of a block cell | [refined_output.md](algorithms/refined_output.md) |
-   | `refined/refined_force.hpp` | `BlockMomentumExchange`: force and torque on a bounce-back wall, one level | [momentum_exchange.md](algorithms/momentum_exchange.md) |
-   | `refined/refined_ibm.hpp` | `RefinedIbm`: immersed bodies on one level (block lookup, `BlockIbmMoments`, force sums in level-0 units, placement checks) | [refined_ibm.md](algorithms/refined_ibm.md), [refined-ibm-guide.md](refined-ibm-guide.md) |
-   | `refined/refined_links.hpp` | interpolated walls of resting bodies, one level | [refined_step.md](algorithms/refined_step.md#curved-walls) |
-   | `refined/refined_post.hpp` | derived fields, reductions and averages on one level | [refined_output.md](algorithms/refined_output.md) |
-   | `refined/refined_impl.hpp` | `RefinedKokkosSolver`: setup, `step_level()` = `fill_halos()` + `stream_collide()` + `store_moments()`, output | [refinement.md](algorithms/refinement.md) |
+   | `refined_blocks.hpp` | `BlockShape`, `read_up()`, `HaloEntry`, `pull_scalar()` | [refined_blocks.md](algorithms/refined_blocks.md) |
+   | `refined_layout.hpp` | block tree, 2:1 balance, halo / record / neighbour tables (host) | [refined_blocks.md](algorithms/refined_blocks.md) |
+   | `refined_moments.hpp` | moment records, `Buoyancy`, `StoreMoments` | [level_coupling.md](algorithms/level_coupling.md) |
+   | `level_coupling.hpp` | `rebuild()`, `HaloFill`: coarse ↔ fine | [level_coupling.md](algorithms/level_coupling.md) |
+   | `refined_follow.hpp`, `refined_rebuild.hpp`, `refined_store.hpp` | `set_adaptive_refinement()`: where the flow wants a level; new blocks during a run and what they are made from; kept memory | [refined_follow.md](algorithms/refined_follow.md) |
+   | `refined_step.hpp` | `BlockStreamCollide`: `flow_cell()` on every block cell | [refined_step.md](algorithms/refined_step.md) |
+   | `refined_rows.hpp` | the same on a CPU, a row of cells at a time; halo cells 16 at a time | [refined_step.md](algorithms/refined_step.md#rows-on-a-cpu) |
+   | `refined_phase.hpp`, `refined_phase_follow.hpp` | two fluids, 2D: the interface on the finest level, one fluid in every coarser block; blocks that follow the interface | [refined_phase.md](algorithms/refined_phase.md) |
+   | `refined_output.hpp` | `block_cell_values()`: ρ, u, C of a block cell | [refined_output.md](algorithms/refined_output.md) |
+   | `refined_force.hpp` | `BlockMomentumExchange`: force and torque on a bounce-back wall, one level | [momentum_exchange.md](algorithms/momentum_exchange.md) |
+   | `refined_ibm.hpp` | `RefinedIbm`: immersed bodies on one level (block lookup, `BlockIbmMoments`, force sums in level-0 units, placement checks) | [refined_ibm.md](algorithms/refined_ibm.md), [refined-ibm-guide.md](refined-ibm-guide.md) |
+   | `refined_links.hpp` | interpolated walls of resting bodies, one level | [refined_step.md](algorithms/refined_step.md#curved-walls) |
+   | `refined_post.hpp` | derived fields, reductions and averages on one level | [refined_output.md](algorithms/refined_output.md) |
+   | `refined_impl.hpp` | `RefinedKokkosSolver`: setup, `step_level()` = `fill_halos()` + `stream_collide()` + `store_moments()`, output | [refinement.md](algorithms/refinement.md) |
 
 ## 3. What happens in one time step (regular solver)
 

@@ -15,8 +15,10 @@ the Nusselt number along the channel, and checks the heat balance.
 The flow is laminar and enters with its parabolic profile. The temperature does not act back on it:
 
 $$
-\frac{\partial T}{\partial t} + \mathbf u \cdot \nabla T = \kappa \nabla^2 T, \qquad
+\begin{gathered}
+\frac{\partial T}{\partial t} + \mathbf u \cdot \nabla T = \kappa \nabla^2 T, \\
 Nu(x) = \frac{2 H\, q(x)}{\lambda\,(T_w - T_b(x))},
+\end{gathered}
 $$
 
 with the mean heat flux $q$ of the two walls, the conductivity $\lambda$ of air and the bulk temperature $T_b$, the

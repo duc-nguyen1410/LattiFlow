@@ -17,9 +17,11 @@ beat. Right: the viscosity at the end of the beat, low at the walls and in the n
 The viscosity $\nu$ depends on the shear rate $\dot\gamma$:
 
 $$
+\begin{aligned}
 \frac{\partial \mathbf u}{\partial t} + \mathbf u \cdot \nabla \mathbf u
-  = -\frac{\nabla p}{\rho} + \nabla \cdot \bigl(\nu(\dot\gamma)\,(\nabla \mathbf u + \nabla \mathbf u^T)\bigr),
-\qquad \nabla \cdot \mathbf u = 0 .
+  &= -\frac{\nabla p}{\rho} + \nabla \cdot \bigl(\nu(\dot\gamma)\,(\nabla \mathbf u + \nabla \mathbf u^T)\bigr), \\
+\nabla \cdot \mathbf u &= 0 .
+\end{aligned}
 $$
 
 The three laws are Carreau, $\rho\nu = \mu_\infty + (\mu_0 - \mu_\infty)\,(1 + (\lambda\dot\gamma)^2)^{(n-1)/2}$,

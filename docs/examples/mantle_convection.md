@@ -18,8 +18,8 @@ Lengths in the height $H$, times in $H^2 / \kappa$:
 $$
 \begin{aligned}
 \frac{\partial \mathbf u}{\partial t} + \mathbf u \cdot \nabla \mathbf u
-  &= -\nabla p + \nabla \cdot \bigl(\nu(T)\,(\nabla \mathbf u + \nabla \mathbf u^T)\bigr) + Ra\,Pr\;T\,\mathbf e_y,
-\qquad \nabla \cdot \mathbf u = 0, \\
+  &= -\nabla p + \nabla \cdot \bigl(\nu(T)\,(\nabla \mathbf u + \nabla \mathbf u^T)\bigr) + Ra\,Pr\;T\,\mathbf e_y, \\
+\nabla \cdot \mathbf u &= 0, \\
 \frac{\partial T}{\partial t} + \mathbf u \cdot \nabla T &= \nabla^2 T, \qquad
 \nu(T) = Pr\; c^{-T} .
 \end{aligned}

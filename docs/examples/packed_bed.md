@@ -17,8 +17,10 @@ In the bed the flow feels the drag of the grains, and the substance $c$ reacts w
 the same at every height, so only the direction $x$ matters:
 
 $$
--\frac{\partial p}{\partial x} = \frac{\mu}{K}\,u + \frac{F \rho}{\sqrt K}\,u^2, \qquad
+\begin{gathered}
+-\frac{\partial p}{\partial x} = \frac{\mu}{K}\,u + \frac{F \rho}{\sqrt K}\,u^2, \\
 u\,\frac{\partial c}{\partial x} = D\,\frac{\partial^2 c}{\partial x^2} - k\,c .
+\end{gathered}
 $$
 
 Permeability $K$ and drag factor $F$ come from the diameter of the grains by the equation of Ergun (1952).
