@@ -51,7 +51,11 @@ The same runs as wall-clock time, in seconds per 1,000 time steps
 - **Small grids:** 2D grids whose populations fit in the GPU's L2 cache run
   much faster in single precision (8,200–10,700 MLUPS at 256² and 512²).
 - **CPU threads:** 32 threads was fastest on this machine (D2Q9 1024², double:
-  96 / 162 / 147 / 194 / 196 MLUPS with 4 / 8 / 16 / 24 / 32 threads).
+  96 / 162 / 147 / 194 / 196 MLUPS with 4 / 8 / 16 / 24 / 32 threads). The Python
+  package starts one thread per core, 16 as WSL2 shows this processor, since with two
+  per core a busy program easily slows down the whole run
+  ([pitfall 11](../students/pitfalls.md#11-more-threads-than-free-cores)). For a large
+  grid on a quiet computer try more, here `lattiflow.initialize(num_threads=32)`.
 - The code restructure into one file per step (textbook `f`) kept the speed:
   0.98–1.07× the previous version on the same cases.
 

@@ -142,8 +142,10 @@ classes (six in a build without a GPU) `KokkosSolver<Lattice, Exec, Real>` (`sol
   `--kokkos-device-id=1` (C++ `lattiflow::initialize(argc, argv)`), before
   the first solver. How many CPU threads:
   `lattiflow.initialize(num_threads=8)`, `LATTIFLOW_NUM_THREADS=8`,
-  `OMP_NUM_THREADS=8` or `--kokkos-num-threads=8`. The Python package sets
-  `OMP_PROC_BIND=spread` and `OMP_PLACES=threads` unless they are set.
+  `OMP_NUM_THREADS=8` (Linux) or `--kokkos-num-threads=8`. Without a number the
+  Python package starts one thread per processor core, a C++ program one per
+  hardware thread. The Python package sets
+  `OMP_PROC_BIND=spread` and `OMP_PLACES=cores` unless they are set.
 - `sim.backend` (C++ `backend()`) reports `Exec::name()`: `"Cuda"` or `"OpenMP"`.
 
 **A machine without a GPU needs the CPU-only build.** A build with the CUDA
@@ -273,7 +275,7 @@ The kernel has six compile-time variants, chosen per call by
 | `true` | `false` | `false` | boundary cells, no scalars, no IBM body, zero body force | the force term (`NoForcing`; not for D3Q27) |
 | `true` | `false` | `false` | body force or IBM, with or without boundary cells | |
 | `true` | `true` | `false` | at least one lattice scalar | |
-| `true` | `false` or `true` | `true` | a body force per cell, a sponge layer (also a drag or a rotation) or a scalar source | |
+| `true` | `false` or `true` | `true` | a body force per cell, a sponge layer (also a drag or a rotation), a scalar source, a stress on a free-slip face or a porous zone | |
 
 and a collision variant: plain BGK (`BgkOnly`) when `collision="bgk"` and
 `smagorinsky=0`, else `CollisionModel` (TRT, MRT, LES); HRR has its own
@@ -621,7 +623,9 @@ adds after each kernel.
 A nonzero body force, any boundary cell or a porous zone switch the kernel
 to `General = true` (§2.3): it then reads the cell's own id, the ids of the
 upstream neighbours, the boundary table entry and the force; still one kernel
-per step. Boundary cells return at once and do no work.
+per step. Boundary cells return at once and do no work. A porous zone also needs
+`Sources = true`: only these kernels hold the rule for its surface
+([time step](algorithms/time_step.md)).
 
 ### 6.2 Scalars and buoyancy
 
@@ -1046,8 +1050,8 @@ counters enabled for non-admin users (NVIDIA Control Panel, "Developer").
 | `precision="single"` | `Solver(...)`, `Config::precision` | half the bytes: 3.5–3.7× faster on this GPU, no gain on the CPU (§7.1) |
 | `lattice` | `Solver(...)` | D3Q19 moves 30 % fewer bytes than D3Q27 |
 | `collision`, `smagorinsky` | `Solver(...)` | free on the GPU in single precision; TRT / MRT cost 3–5× on the CPU (§7.4) |
-| CPU threads | `lattiflow.initialize(num_threads=)`, `LATTIFLOW_NUM_THREADS`, `OMP_NUM_THREADS`, `--kokkos-num-threads` | OpenMP threads |
-| thread binding | `OMP_PROC_BIND`, `OMP_PLACES` | the Python package sets `spread` / `threads` unless set |
+| CPU threads | `lattiflow.initialize(num_threads=)`, `LATTIFLOW_NUM_THREADS`, `OMP_NUM_THREADS`, `--kokkos-num-threads` | OpenMP threads; default of the Python package: one per processor core |
+| thread binding | `OMP_PROC_BIND`, `OMP_PLACES` | the Python package sets `spread` / `cores` unless set |
 | GPU number | `lattiflow.initialize(device_id=)`, `--kokkos-device-id` | which GPU |
 | `KOKKOS_ARCH` | `scripts/setup_wsl_env.sh` | the GPU architecture Kokkos compiles for; read from the GPU if not set (ADA89 here) |
 | `LATTIFLOW_NATIVE_CPU` | CMake option, ON | `-march=native` for host code (GCC) |
@@ -1129,9 +1133,10 @@ int main(int argc, char** argv) {
    odd number of steps it shows the old one. Take a new view after each run.
 7. **CPU threads.** The CPU kernel is compute bound (§7.1), and the general
    path (any wall or force), scalars, TRT and MRT cost 2–5 times the plain
-   step there (§7.4). Keep `OMP_PROC_BIND=spread`; the default without
-   `num_threads` is all hardware threads. Thread scaling was not measured here
-   (the lock gives each job 2 cores).
+   step there (§7.4). Keep `OMP_PROC_BIND=spread`. If a small grid runs slowly,
+   try fewer threads: they wait for each other in every step, so one busy core
+   delays all ([pitfall 11](students/pitfalls.md#11-more-threads-than-free-cores)).
+   Thread scaling was not measured here (the lock gives each job 2 cores).
 8. **VTK every step.** Writing is host bound (§7.3); write every few hundred
    steps.
 

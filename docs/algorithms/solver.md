@@ -49,7 +49,8 @@ void swap_buffers();                 // f_ <-> f_next_, h <-> h_next
 1. picks the kernel variant: `Scalars` if there are scalars; else `General`
    if there are boundary or porous cells, IBM bodies or a non-zero body
    force; else the fast periodic path. `Sources` selects the kernels with a
-   sponge layer and scalar source terms, only when one is set
+   force per cell, a sponge layer, scalar source terms, the stress of a
+   free-slip face and the surface of a porous zone, only when one of them is set
    ([time_step.md](time_step.md));
 2. calls `run_steps<General, Scalars, Sources>(steps)` between two
    `Kokkos::fence()` and a timer;

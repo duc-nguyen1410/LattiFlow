@@ -38,6 +38,9 @@ cell's `SpongeCell` to `flow_cell()` and gives a scalar with a source the
 collision of `ScalarSet::update_source()`. It is a separate instantiation, so
 the kernels without these features are the code they were
 ([level_coupling.md](level_coupling.md), "Sponge layers and scalar sources").
+With `Planes = true`, `BlockSources` also has the terms of an ocean surface layer
+(the stress of a free-slip face, a rotation per plane) and the rule for the
+surface of a porous zone; `planes_on()` picks these kernels when one of them is set.
 
 A Brinkman field (`set_brinkman`) uses the same kernel. The drag
 $-\alpha\rho\mathbf{u}$ is the force of a sponge layer with target velocity
