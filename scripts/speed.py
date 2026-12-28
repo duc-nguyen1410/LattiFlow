@@ -56,7 +56,8 @@ def convection_3d(precision):
 
 
 def refined_3d(precision):
-    return box((1.0, 1.0, 1.0), 96, (True, True, True), [((0.26, 0.26, 0.26), (0.74, 0.74, 0.74), 1)], precision)
+    cells = 96 / args.size      # always 96: on fewer blocks the fine box covers the whole grid
+    return box((1.0, 1.0, 1.0), cells, (True, True, True), [((0.26, 0.26, 0.26), (0.74, 0.74, 0.74), 1)], precision)
 
 
 def reaction_2d(precision):
