@@ -229,6 +229,7 @@ struct NewBlockForce {
   List blocks;  // per block: the old one or -1, the slot in mom
   MView mom;
   bool flow;
+  int at[kMaxScalars] = {};  // the column of each scalar in mom
   CView base[3], b[kMaxScalars][3], force[3], prev[3], prev2[3];
   KOKKOS_FUNCTION void operator()(const index_t idx) const {
     const int k = idx / Shape::interior, r = idx - index_t(k) * Shape::interior;
@@ -245,7 +246,7 @@ struct NewBlockForce {
     for (int a = 0; a < S::dim; ++a) {
       T v = 0;
       if (rho != 0.0)  // else a boundary cell
-        v = T(places.h) * value.at(a, x, u, [&](int s) { return mom(row, kMoments<S::dim> + s * kScalarMoments<S::dim>); },
+        v = T(places.h) * value.at(a, x, u, [&](int s) { return mom(row, at[s]); },
                                    [&](int s) { return b[s][a](p, k); });
       if (flow) prev[a](p, k) = prev2[a](p, k) = Real(v);
       force[a](p, k) = Real(base[a].data() != nullptr ? v + T(base[a](p, k)) : v);

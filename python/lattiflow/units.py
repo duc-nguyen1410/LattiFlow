@@ -1791,7 +1791,8 @@ class Simulation:
 
     # ---- two fluids --------------------------------------------------------------
     def add_phase_field(self, density, surface_tension: float, viscosity=None,
-                        width: float | None = None, mobility: float | None = None) -> None:
+                        width: float | None = None, mobility: float | None = None,
+                        scheme="lattice") -> None:
         """Two fluids that do not mix, a light and a heavy one, with a surface
         tension between them, e.g. bubbles, drops or layers. Call it after
         :meth:`set_boundary`, then :meth:`set_gravity` and :meth:`set_phase`,
@@ -1827,6 +1828,12 @@ class Simulation:
             Coefficient (m²/s) that keeps the profile of the interface sharp;
             a numerical parameter. Default: 0.02 cells² per time step; on a
             refined grid cells and time steps of the finest level.
+        scheme : str, optional
+            How the interface is moved. ``"lattice"`` (default): by lattice
+            Boltzmann populations of its own. ``"weno5"``: by finite volumes,
+            for the same equation, while the flow stays lattice Boltzmann. It
+            needs about 40 % fewer values per cell, keeps the amount of each
+            fluid to round-off, and takes more time per step.
 
         Notes
         -----
@@ -1870,14 +1877,14 @@ class Simulation:
         if self._following is not None and self._following[0] is not None:
             raise ValueError(_FLUID_FOLLOW)
         self._fluids_given = dict(density=density, surface_tension=surface_tension,
-                                  viscosity=viscosity, width=width, mobility=mobility)
+                                  viscosity=viscosity, width=width, mobility=mobility, scheme=scheme)
         up, dx = 2 ** (self.levels - 1), self.cell_size()  # cells and time steps of the finest level
         width = 4 * dx if width is None else float(width)
         mobility = 0.02 * dx**2 / (u.dt / up) if mobility is None else float(mobility)
         self.solver.add_phase_field(
             *u.to_lattice(rho, "density"), *u.to_lattice(nu, "viscosity"),
             sigma=u.to_lattice(surface_tension, "force_per_length"), width=width / dx,
-            mobility=u.to_lattice(mobility, "viscosity"))
+            mobility=u.to_lattice(mobility, "viscosity"), scheme=scheme)
         first = self._fluids is None
         self._fluids = dict(density=tuple(rho.tolist()), viscosity=tuple(nu.tolist()),
                             surface_tension=float(surface_tension), width=width, mobility=mobility)
@@ -2516,7 +2523,7 @@ class Simulation:
             in diffusive units. The vectors of all scalars must lie on one
             line (same or opposite direction). Or a function ``f(x, y[, z])``
             of position (m) that returns the components, e.g. for gravity
-            towards the centre of an annulus (lattice scalars); it may point anywhere for each scalar.
+            towards the centre of an annulus; it may point anywhere for each scalar.
         background_gradient : sequence of float, optional
             A uniform background gradient G, one number per axis, in the
             scalar's unit per metre. The scalar is then the perturbation C'

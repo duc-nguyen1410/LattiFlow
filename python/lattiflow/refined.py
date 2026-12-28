@@ -629,7 +629,13 @@ class RefinedSolver:
     @_setup()
     def mark_opening(self, id: int, centre, normal, radius: float) -> None:
         """Let fluid in or out of a vessel through a flat cut in any direction,
-        as :meth:`Solver.mark_opening` (level-0 cells), before :meth:`build`.
+        as :meth:`Solver.mark_opening`, before :meth:`build`.
+
+        ``id`` comes from :meth:`add_boundary`, of the kind "velocity" or
+        "pressure". ``centre`` and ``radius``: the cut is a disc (2D: a line,
+        ``radius`` is half its length), in level-0 cells. ``normal``: direction
+        across the cut that points into the vessel, of any length.
+
         The cells of every level up to 2 level-0 cells behind the cut become
         the inlet or outlet."""
         if not self._vessel:
@@ -1390,7 +1396,7 @@ class RefinedSolver:
     @_setup()
     def add_phase_field(self, rho_light: float, rho_heavy: float, nu_light: float,
                         nu_heavy: float, sigma: float, width: float = 4.0,
-                        mobility: float = 0.02) -> None:
+                        mobility: float = 0.02, scheme="lattice") -> None:
         """Two immiscible fluids tracked by a phase field ``phi``, as
         :meth:`Solver.add_phase_field` (2D). The interface must lie inside the
         finest level, about 16 of its cells away from the edge of that level;
@@ -1402,6 +1408,8 @@ class RefinedSolver:
         whole refined grid: for the fluids of a uniform grid with the cells of
         level M, divide its ``nu_light``, ``nu_heavy``, ``sigma`` and
         ``mobility`` by 2^M and multiply its gravity by 2^M.
+        scheme: as there; with ``"weno5"`` the mobility on the finest level,
+        2^M times ``mobility``, must be below 0.5.
 
         Then :meth:`set_phase`. :meth:`density`, :meth:`velocity`,
         :meth:`pressure`, :attr:`gravity` and :attr:`body_force` as for
@@ -1417,7 +1425,8 @@ class RefinedSolver:
             self._regrid("add_phase_field()")
         _combinations.adding(self, "two_fluids")
         self._c.add_phase_field(float(rho_light), float(rho_heavy), float(nu_light),
-                                float(nu_heavy), float(sigma), float(width), float(mobility))
+                                float(nu_heavy), float(sigma), float(width), float(mobility),
+                                scheme_name(scheme))
 
     has_phase_field = property(lambda self: self._c.has_phase_field,
                                doc="True after :meth:`add_phase_field`.")

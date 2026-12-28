@@ -55,7 +55,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::set_scalar_uniform(double value, int
     set_fv_values(s);
   else
     init_scalar_moments(s);
-  if (force_reads_flow()) {
+  if (force_reads(s) || force_reads_flow()) {
     force_known_ = false;
     start_again();
   }
@@ -108,7 +108,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::set_scalar(const ScalarFn& fn, int s
     set_fv_values(s);
   else
     init_scalar_moments(s);
-  if (force_reads_flow()) {
+  if (force_reads(s) || force_reads_flow()) {
     force_known_ = false;
     start_again();
   }

@@ -1,7 +1,7 @@
 """Rising bubble: the two-dimensional benchmark of Hysing et al. (2009), test cases 1 and 2.
 
     python examples/rising_bubble.py [--device gpu|cpu] [--case 1|2] [--cells 64] [--time 3]
-                                     [--adaptive] [--max-level 2] [--gif PATH]
+                                     [--adaptive] [--max-level 2] [--scheme weno5] [--gif PATH]
 
 A round bubble of light fluid, diameter D = 0.5, starts at rest at (0.5, 0.5)
 in a box of width 1 and height 2 filled with a heavy fluid. Gravity pulls
@@ -89,6 +89,8 @@ p.add_argument("--adaptive", action="store_true",
 p.add_argument("--max-level", type=int, default=2,
                help="with --adaptive: how often the cells are halved up to the interface "
                     "(--cells: a multiple of 8 * 2^max_level)")
+p.add_argument("--scheme", choices=("lattice", "weno5"), default="lattice",
+               help="the interface moves by lattice Boltzmann populations or by finite volumes")
 p.add_argument("--gif", metavar="PATH", help="also save an animation of the phase field")
 args = p.parse_args()
 
@@ -111,7 +113,7 @@ sim = lf.Simulation(x=(0.0, 1.0), y=(0.0, 2.0), ref_length=D, cells=args.cells /
                     refine=[] if args.adaptive else None, device=args.device, precision="double")
 # The two fluids, the light one first (interface 4 cells wide, mobility 0.02 cells^2 per step).
 sim.add_phase_field(density=(rho_l, rho_h), viscosity=(mu_l / rho_l, mu_h / rho_h),
-                    surface_tension=sigma)
+                    surface_tension=sigma, scheme=args.scheme)
 sim.set_gravity((0.0, -g))                              # the force rho(phi) g
 if args.adaptive:
     sim.set_adaptive_refinement(max_level=level)        # the finest level lies around the interface

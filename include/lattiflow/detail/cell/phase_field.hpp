@@ -191,10 +191,11 @@ KOKKOS_FORCEINLINE_FUNCTION void phase_boundaries(const TableView& table, const 
   }
 }
 
-// Results of one cell's step (for the outputs).
+// Results of one cell's step (for the outputs), and for phase_volumes.hpp the vector
+// 4 phi (1 - phi) / W n that keeps the interface sharp.
 template <class Real>
 struct PhaseCellOut {
-  Real rho, p, u[3];
+  Real rho, p, u[3], sharp[3];
 };
 
 // One time step of one fluid cell, after streaming and boundaries:
@@ -273,7 +274,7 @@ KOKKOS_FORCEINLINE_FUNCTION PhaseCellOut<Real> phase_cell(const PhaseParams<Real
   PhaseCellOut<Real> out;
   out.rho = rho;
   out.p = ps * rho / Real(3);
-  for (int a = 0; a < 3; ++a) out.u[a] = u[a];
+  for (int a = 0; a < 3; ++a) out.u[a] = u[a], out.sharp[a] = s * grad[a];
   return out;
 }
 

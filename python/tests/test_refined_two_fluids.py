@@ -14,6 +14,15 @@ from lattiflow.units import UnitsWarning
 
 DEVICES = ["cpu"] + (["gpu"] if lf.gpu_available() else [])
 W = 4.0  # width of the interface in cells of the finest level
+PHASE = {"scheme": "lattice"}  # of the phase field of every test
+both_schemes = pytest.mark.parametrize("scheme", ["lattice", "weno5"], indirect=True)
+
+
+@pytest.fixture
+def scheme(request, monkeypatch):
+    """The phase moved by populations and by finite volumes."""
+    monkeypatch.setitem(PHASE, "scheme", request.param)
+    return request.param
 
 
 def centres(shape, level):
@@ -42,7 +51,7 @@ def two_fluids(s, up, fluids, gravity=(0.0, 0.0)):
     """The fluids (rho_light, rho_heavy, nu_light, nu_heavy, sigma, mobility) and the gravity of the
     uniform grid; ``up``: its cells per cell of level 0 of ``s`` (1: the uniform grid itself)."""
     rho_l, rho_h, nu_l, nu_h, sigma, mobility = fluids
-    s.add_phase_field(rho_l, rho_h, nu_l / up, nu_h / up, sigma / up, W, mobility / up)
+    s.add_phase_field(rho_l, rho_h, nu_l / up, nu_h / up, sigma / up, W, mobility / up, **PHASE)
     s.gravity = [g * up for g in gravity]
 
 
@@ -83,10 +92,11 @@ def drop(centre, radius, level, inside=1.0):
     return phi
 
 
+@both_schemes
 @pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("collision", ["bgk", "trt", "mrt"])
 @pytest.mark.parametrize("level", [0, 1])
-def test_one_level_is_the_regular_solver(level, collision, device):
+def test_one_level_is_the_regular_solver(scheme, level, collision, device):
     """All blocks on one level: level 0 alone, or level 1 in the whole domain. The start states are
     the same without forces only; then the surface tension, the gravity and the wall start. (Later on
     round-off grows at the centre of the drop, where grad phi, hence the normal, is round-off too.)"""
@@ -108,9 +118,10 @@ def test_one_level_is_the_regular_solver(level, collision, device):
     assert np.hypot(*uniform.velocity()).max() > 0.01
 
 
+@both_schemes
 @pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("ratio, collision", [(10.0, "bgk"), (1000.0, "trt"), (1000.0, "mrt")])
-def test_layers_at_rest(ratio, collision, device):
+def test_layers_at_rest(scheme, ratio, collision, device):
     """Heavy fluid below light fluid under gravity, levels 2, 1 and 0 from the interface: nothing
     moves, and the pressure is that of the weight above on every level."""
     shape, level, y0, g = (16, 160), 2, 80.0, 1e-6
@@ -140,8 +151,9 @@ def test_layers_at_rest(ratio, collision, device):
     assert speed[1] < 1.1 * speed[0] + 1e-12 and error[1] < 1.1 * error[0] + 1e-9
 
 
+@both_schemes
 @pytest.mark.parametrize("device", DEVICES)
-def test_moving_walls_drag_two_layers(device):
+def test_moving_walls_drag_two_layers(scheme, device):
     """Both walls start to move, in blocks of level 0; the shear reaches the interface on level 1."""
     shape, level, y0 = (16, 64), 1, 32.0
     whole, refined = both(shape, level, [((0, 24), (16, 40), level)], (1.0, 10.0, 0.1, 0.02, 1e-3, 0.02),
@@ -156,9 +168,10 @@ def test_moving_walls_drag_two_layers(device):
     assert u[:, 2:-2].min() < 1e-4 and error < 1e-4
 
 
+@both_schemes
 @pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("level, inside, collision", [(1, 1.0, "bgk"), (1, 0.0, "mrt"), (2, 0.0, "trt")])
-def test_drop_and_bubble_at_rest(level, inside, collision, device):
+def test_drop_and_bubble_at_rest(scheme, level, inside, collision, device):
     """The jump of the pressure, the shape and the spurious currents are those of the finest level
     everywhere, at 20 times: the jump of the bubble swings for a long time (sound). At the end the jump
     is that of the regular solver on the fine cells."""
@@ -190,8 +203,9 @@ def test_drop_and_bubble_at_rest(level, inside, collision, device):
     assert inside == 0.0 or jump[1][-1] == pytest.approx(1, abs=0.03)  # Laplace
 
 
+@both_schemes
 @pytest.mark.parametrize("device", DEVICES)
-def test_the_volume_of_each_fluid_stays(device):
+def test_the_volume_of_each_fluid_stays(scheme, device):
     """A bubble that starts to rise in a box: the sum of phi over all cells, and the mass."""
     shape, level, up = (64, 96), 1, 2
     fluids = (1.0, 10.0, 0.02, 0.02, 1e-3, 0.02)
@@ -229,9 +243,10 @@ def test_one_fluid_through_the_levels(phase, collision, device):
     assert error < 1e-3
 
 
+@both_schemes
 @pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("collision", ["bgk", "trt", "mrt"])
-def test_blocks_follow_a_falling_drop(collision, device):
+def test_blocks_follow_a_falling_drop(scheme, collision, device):
     """The whole periodic box falls with the same acceleration in both fluids, and the drop with it,
     through the sides of the box: the flow stays uniform, the drop round, the blocks go along."""
     shape, level, up, g = (32, 32), 2, 4, (3.2e-6, -1.6e-6)
@@ -278,10 +293,11 @@ def layer(lo, hi, level):
     return lambda x, y: 0.5 + 0.5 * np.tanh(2 * np.minimum(y - lo, hi - y) * 2**level / W)
 
 
+@both_schemes
 @pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("what, follow, most", [("gravity", False, 1e-9), ("gravity", True, 0.01),
                                                 ("body_force", False, 2e-3)])
-def test_a_force_that_changes_acts_at_the_same_time_on_every_level(what, follow, most, device):
+def test_a_force_that_changes_acts_at_the_same_time_on_every_level(scheme, what, follow, most, device):
     """A force G cos(w t), set before every step of level 0: in a step each level gains the mean of the
     old and the new value. Two fluids that fall together have the velocity of this sum everywhere, also
     where the blocks follow the interface. A force per volume drives them apart: as on the finest level
@@ -314,8 +330,9 @@ def test_a_force_that_changes_acts_at_the_same_time_on_every_level(what, follow,
     assert max(error) < most
 
 
+@both_schemes
 @pytest.mark.parametrize("device", DEVICES)
-def test_the_outputs_are_those_of_the_last_step(device):
+def test_the_outputs_are_those_of_the_last_step(scheme, device):
     """A call between two steps changes no output, as on the uniform grid: only the velocity in the cells
     of a wall and the density of new fluids are those of the call."""
     shape, level = (32, 64), 1
@@ -367,7 +384,7 @@ def simulations(size, level, distance, gravity=(0.0, 0.0), force=(0.0, 0.0), per
         sim = lf.Simulation(size, ref_length=1.0, cells=16 * up, ref_velocity=1.0, viscosity=0.02,
                             lattice_velocity=0.02, periodic=periodic, collision=collision, device=device,
                             precision="double", refine=refine)
-        sim.add_phase_field(density=(1.0, 10.0), surface_tension=0.5)
+        sim.add_phase_field(density=(1.0, 10.0), surface_tension=0.5, **PHASE)
         sim.set_gravity(gravity)
         sim.set_body_force(pressure_gradient=force)
         if refine == []:
@@ -377,9 +394,10 @@ def simulations(size, level, distance, gravity=(0.0, 0.0), force=(0.0, 0.0), per
     return out
 
 
+@both_schemes
 @pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("case", ["bubble", "layers"])
-def test_the_start_is_as_quiet_as_on_the_uniform_grid(case, device):
+def test_the_start_is_as_quiet_as_on_the_uniform_grid(scheme, case, device):
     """The pressure of the fluids at rest is computed on the grid of the finest level: a bubble without
     gravity and layers under gravity start without sound waves on the blocks too."""
     if case == "bubble":
@@ -402,9 +420,10 @@ def test_the_start_is_as_quiet_as_on_the_uniform_grid(case, device):
     assert speed[1] < 1.1 * speed[0] < 0.01 and change[1] < 1.1 * change[0]
 
 
+@both_schemes
 @pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("collision", ["bgk", "trt", "mrt"])
-def test_layers_fall_through_the_levels(collision, device):
+def test_layers_fall_through_the_levels(scheme, collision, device):
     """Two layers in a periodic box fall, half of their weight carried by a uniform force, so there is a
     pressure gradient in each of them. The blocks go along and disturb neither the speed, which is
     nearly the same everywhere, nor the pressure. phi differs by 0.027: the layers are 0.1 cells apart
@@ -428,9 +447,10 @@ def test_layers_fall_through_the_levels(collision, device):
     assert abs(np.sum(1 - moving.phase()) / np.sum(1 - whole.phase()) - 1) < 1e-11
 
 
+@both_schemes
 @pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("level", [1, 2])
-def test_a_level_gets_its_first_blocks_and_loses_them(level, device):
+def test_a_level_gets_its_first_blocks_and_loses_them(scheme, level, device):
     """A thin layer falls in a low box by one block of level 0: at the start and at the end every block
     of level 0 is split, in between one row of them is not. With one level more than level 0 the finest
     level covers everything then, and the amount of each fluid is still that of the start."""
@@ -477,8 +497,9 @@ def test_each_fluid_alone_flows_as_in_the_solver_of_one_fluid(collision, phase, 
     assert np.abs(two - one).max() < 0.01
 
 
+@both_schemes
 @pytest.mark.parametrize("device", DEVICES)
-def test_a_box_may_end_at_the_walls(device):
+def test_a_box_may_end_at_the_walls(scheme, device):
     """An upright layer of light fluid between two walls rises. The fixed box ends at the walls, so the
     solid cells behind them lie in coarser blocks, and the interface touches those."""
     size = (4.0, 1.0)
@@ -697,3 +718,11 @@ def test_an_interface_at_the_edge_of_the_finest_level_stops_the_run():
                    walls=True)[1]
     with pytest.raises(RuntimeError, match="edge of the finest level.*larger region"):
         refined.run(4000)
+
+
+def test_the_limit_of_the_mobility_is_that_of_the_finest_level():
+    s = lf.Solver((32, 32), refine=[((0, 0), (32, 32), 1)], device="cpu")
+    s.add_phase_field(1.0, 10.0, 0.02, 0.02, 1e-3, W, 0.3, scheme="weno5")
+    s.set_phase(drop((16.0, 16.0), 5.0, 1))
+    with pytest.raises(RuntimeError, match="mobility < 0.25"):
+        s.run(1)

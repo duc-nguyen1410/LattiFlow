@@ -1045,6 +1045,8 @@ void RefinedKokkosSolver<S, Exec, Real, B>::new_force(int L, const Level& old, L
   k.blocks = blocks;
   k.mom = mom;
   k.flow = force_reads_flow();
+  for (int s = 0; s < int(l.sc.size()); ++s)  // finite volumes: C beside rho C
+    k.at[s] = kMoments<D> + s * kScalarMoments<D> + (scalars_[s].fv ? 1 : 0);
   for (int a = 0; a < D; ++a) {
     const CView was = (any_fv() ? old.given : old.force).f[a], before = old.prev.f[a], before2 = old.prev2.f[a];
     const CView now("lattiflow::refined_force_formula", Shape::cells, l.nblocks);
@@ -1072,7 +1074,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::halo_force(int L, const BlockList& b
   if (l.halo.extent(0) == 0) return;
   const bool coarser = L > 0, finer = L + 1 < num_levels();
   for (int a = 0; a < D; ++a)
-    for (const int back : {0, 1, 2}) {
+    for (int back = 0; back < (force_reads_flow() ? 3 : 1); ++back) {
       const auto of = [&](Level& m) { return back == 0 ? given_force(m).f[a] : back == 1 ? m.prev.f[a] : m.prev2.f[a]; };
       Kokkos::parallel_for(
           "lattiflow::rebuild_halo_force", Policy(0, l.halo.extent(0)),
@@ -1269,7 +1271,9 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
       std::array<std::vector<Real>, 4> rot;  // the rotation per plane: rate and direction
     };
     std::vector<Given> given(nlev);
-    const bool formula = has_force_formula(), force_flow = force_reads_flow();
+    const bool formula = has_force_formula();
+    bool force_flow = force_reads_flow();
+    for (int s = 0; s < nsc; ++s) force_flow = force_flow || force_reads(s);
     const bool with_force = bool(force_fn_), with_rate = bool(sponge_fn_.rate);
     const bool with_velocity = with_rate && bool(sponge_fn_.velocity_field);
     const bool with_rotation = bool(rotation_fn_);
@@ -1354,7 +1358,7 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
     }
     const int last = t.back().nblocks, more = last + last / 4 + 1;
     if (two_.on && last > int(kept.phase.h[0].extent(2)))  // new ones in phase_transfer()
-      most += 2 * (FView::required_allocation_size(Shape::cells, S::Q, more) +
+      most += 2 * (FView::required_allocation_size(Shape::cells, phase_values_kept(), more) +
                    CView::required_allocation_size(Shape::cells, more));
     if (most > 0) require_free(std::size_t(most));
 

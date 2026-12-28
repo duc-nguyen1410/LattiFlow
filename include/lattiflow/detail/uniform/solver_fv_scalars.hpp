@@ -67,7 +67,7 @@ void KokkosSolver<S, Exec, Real>::advance_fv(int steps) {
   while (steps > 0) {
     const int m = std::min(steps, fv_start(fv_fixed_ > 0));
     for (int s = 0; s < int(scalars_.size()); ++s)
-      if (scalars_[s].fv) fv_midpoint(s, scalars_[s].have_prev ? 0.5 * m / fv_m_prev_ : 0.0);
+      if (scalars_[s].fv) fv_midpoint(s, m);
     if (fv_nut_.data() != nullptr) Kokkos::deep_copy(fv_nut_, Real(0));
     if (has_boundaries_) find_near();
     for (int k = 0; k < m; ++k) {
@@ -127,8 +127,17 @@ int KokkosSolver<S, Exec, Real>::fv_start(bool fixed, bool margin) {
 }
 
 template <class S, class Exec, class Real>
-void KokkosSolver<S, Exec, Real>::fv_midpoint(int s, double r) {
-  const CView c = scalars_[s].c, prev = scalars_[s].c_prev, mid = scalars_[s].c_mid;
+void KokkosSolver<S, Exec, Real>::fv_midpoint(int s, int m) {
+  const ScalarField& sc = scalars_[s];
+  const double per_step = sc.have_prev ? 1.0 / fv_m_prev_ : 0.0;
+  fv_ahead(s, sc.c_mid, 0.5 * m * per_step);
+  if (sc.c_force.data() != nullptr)
+    fv_ahead(s, sc.c_force, (0.5 * (m + 1) - (force_reads_flow() ? 1.0 : 0.0)) * per_step);
+}
+
+template <class S, class Exec, class Real>
+void KokkosSolver<S, Exec, Real>::fv_ahead(int s, const CView& mid, double r) {
+  const CView c = scalars_[s].c, prev = scalars_[s].c_prev;
   Kokkos::parallel_for(
       "lattiflow::fv_midpoint", fv_cells(), KOKKOS_LAMBDA(int x, int y, int z) {
         mid(x, y, z) = r == 0.0 ? c(x, y, z)

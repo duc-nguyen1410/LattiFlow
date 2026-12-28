@@ -392,6 +392,12 @@ struct PhaseField {
   double sigma = 1e-3;     // surface tension
   double width = 4.0;      // interface width W (cells), typically 3 - 5
   double mobility = 0.02;  // M of the Allen-Cahn equation, > 0
+  // How the phase is moved: Lattice, by populations of its own (Geier et al. 2015), or Weno5, by
+  // finite volumes with the equation of the phase unchanged: fewer values per cell (25 in place of
+  // 40 in 2D, 47 of 81 in 3D), the amount of each fluid kept to round-off; mobility below 0.5 in 2D
+  // and 0.375 in 3D. Chosen with the first add_phase_field(). On a refined grid
+  // the limit is that of the finest level: 0.5 / 2^M.
+  ScalarScheme scheme = ScalarScheme::Lattice;
 };
 
 // String helpers, e.g. for command lines and Python ("D2Q9", "gpu", ...).

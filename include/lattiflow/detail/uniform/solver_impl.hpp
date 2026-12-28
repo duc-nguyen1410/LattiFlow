@@ -617,6 +617,7 @@ class KokkosSolver final
     ScalarScheme scheme = ScalarScheme::Lattice;
     CView c_mid;
     CView c_prev;            // the values one window ago
+    CView c_force;           // what a formula of the force reads in the window, or empty (fv_midpoint)
     bool have_prev = false;  // since the values were set
     double lo = -std::numeric_limits<double>::infinity(), hi = -lo;  // set_scalar_bounds
     bool bounded() const { return fv && fv_bounded(scheme, lo, hi); }
@@ -711,15 +712,24 @@ class KokkosSolver final
            std::any_of(scalars_.begin(), scalars_.end(),
                        [](const ScalarField& sc) { return sc.buoyancy[0].data() != nullptr; });
   }
-  // The force depends on the state of the flow.
-  bool force_reads_flow() const {
-    if (formula_has(force_formula_, Formula::VelocityX, Formula::Scalar)) return true;
-    return std::any_of(scalars_.begin(), scalars_.end(),
-                       [](const ScalarField& sc) { return sc.buoyancy[0].data() != nullptr; });
+  // The formula of the force or a buoyancy field reads scalar s.
+  bool force_reads(int s) const {
+    return scalars_[s].buoyancy[0].data() != nullptr ||
+           std::any_of(force_formula_.begin(), force_formula_.end(),
+                       [s](const Formula& f) { return formula_names(f, s); });
   }
-  [[noreturn]] static void no_fv_force(const char* what) {
-    throw std::logic_error(std::string("lattiflow::") + what + ": finite-volume scalars "
-                           "(ScalarScheme::Weno5, Muscl, ...) are not supported yet");
+  // The force depends on what changes in every step: the velocity or a lattice scalar. The value of a
+  // finite-volume scalar is that of its window.
+  bool force_reads_flow() const {
+    if (formula_has(force_formula_, Formula::VelocityX, Formula::VelocityZ)) return true;
+    for (int s = 0; s < int(scalars_.size()); ++s)
+      if (!scalars_[s].fv && force_reads(s)) return true;
+    return false;
+  }
+  // Within a window of the finite-volume scalars: the force of its first step still holds.
+  bool force_stays() const {
+    return flux_sum_ == FluxSum::Add && !force_reads_flow() &&
+           !formula_has(force_formula_, Formula::Time, Formula::Time);
   }
   // set() changes the formula or the buoyancy fields. The state keeps the views of its own force.
   template <class Set>
@@ -910,7 +920,7 @@ class KokkosSolver final
     if (has_viscosity()) check_viscosity_support("run");
     if (steps > 0 && nu_shear_.data() != nullptr && !shear_known_)
       shear_of_velocity();  // before the force of the state changes: its velocity holds half of it
-    if (has_force_formula() && steps > 0)  // the first step: with the force of the state
+    if (has_force_formula() && steps > 0 && !force_stays())  // the first step: with the force of the state
       update_force(output_forcing(), state_rot_, double(flow_step_ + 1));
     if (steps > 0) mark_state();  // the force of the last step, for the outputs
     if (has_viscosity()) {
@@ -1047,8 +1057,17 @@ class KokkosSolver final
   // scalar with bounds, one part has to do: D and twice the largest one of the window before.
   int fv_start(bool fixed, bool margin = false);
 
-  // Step 2: c_mid = c + r (c - c_prev), the value the buoyancy reads in the window.
-  void fv_midpoint(int s, double r);
+  // Step 2: c_mid = c + r (c - c_prev), the value the buoyancy reads in the window of m steps, at its
+  // middle; c_force, what a formula reads: a step has the force of its end, so the mean of the window is
+  // that at (m + 1) / 2 steps, and one step less if the force goes one step on (ForceFill): the change
+  // between two windows then counts once more, in one step.
+  void fv_midpoint(int s, int m);
+  void fv_ahead(int s, const CView& out, double r);
+  // New values c: what the force reads until the next window.
+  void fv_reset_midpoint(const ScalarField& sc) {
+    Kokkos::deep_copy(sc.c_mid, sc.c);
+    if (sc.c_force.data()) Kokkos::deep_copy(sc.c_force, sc.c);
+  }
 
   // The cells beside a boundary cell, in a porous zone or beside one, as a list, and the cell ids with these cells marked as
   // boundary cells. Only they need the rules for boundaries, in the time step and in
@@ -1058,6 +1077,7 @@ class KokkosSolver final
   void porous_jump(const ForcingT& F);
   // Two fluids: phi in the walls beside each fluid cell, from their contact angles (cell_values.hpp).
   void wall_phase();
+  void move_phase();  // PhaseMove, with the buffers of phi swapped
   bool any_contact_angle() const {  // one that is not 90 degrees
     for (int id = 1; id < next_id_; ++id)
       if (table_host_(id).wet != Real(0)) return true;
@@ -1117,8 +1137,11 @@ class KokkosSolver final
 
   // ---- two-phase flow ----------------------------------------------------------
   std::size_t phase_bytes() const {
-    return std::size_t(cells_) * (2 * S::Q * sizeof(Real) + 5 * sizeof(Real));
+    return std::size_t(cells_) * sizeof(Real) * (5 + (phase_volumes() ? 1 + S::dim : 2 * S::Q));
   }
+
+  // The phase is moved by finite volumes (phase_volumes.hpp), not by populations h.
+  bool phase_volumes() const { return phase_.scheme == ScalarScheme::Weno5; }
 
   void phase_check(const char* what) const {
     if (!phase_on_)
@@ -1147,6 +1170,7 @@ class KokkosSolver final
 
   // The two-phase time loop (docs/algorithms/phase_step.md). One step:
   //   1. phi = sum_i h_i after streaming                PhaseSum
+  //      or, by finite volumes, one step of phi         move_phase()
   //      and in the walls with a contact angle          wall_phase()
   //   2. stream g and h, interface forces, collisions   PhaseStreamCollide
   //   3. swap the buffers of g and h
@@ -1354,6 +1378,7 @@ class KokkosSolver final
   PhaseField phase_;
   FView ph_h_, ph_h_next_;
   CView ph_phi_, ph_p_, ph_u_[3];  // phi, p and u of the last step
+  CView ph_phi_next_, ph_s_[3];    // phase_volumes(), without ph_h_: PhaseCellOut::sharp of the last step
   CellValues<Real, DeviceT> ph_wall_;  // wall_phase(); the list of its cells:
   bool ph_wall_known_ = false;         // false after a change of the cell ids
   // Output buffers of device_density() / device_velocity() / device_scalar().

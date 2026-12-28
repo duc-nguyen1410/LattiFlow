@@ -7,6 +7,9 @@
 //   PhaseStreamCollide  stream g and h, walls, then phase_cell() (phase_field.hpp):
 //                       gradients, chemical potential, forces, both collisions
 //
+// With PhaseField::scheme = Weno5 there is no h: PhaseMove (phase_volumes.hpp) takes the place of
+// PhaseSum.
+//
 // plus the initial state and the outputs (phi, rho, p, u).
 #pragma once
 
@@ -17,6 +20,7 @@
 #include "lattiflow/detail/cell/equilibrium.hpp"
 #include "lattiflow/detail/cell/grid.hpp"
 #include "lattiflow/detail/cell/phase_field.hpp"
+#include "lattiflow/detail/cell/phase_volumes.hpp"
 #include "lattiflow/detail/cell/stencils.hpp"
 
 namespace lattiflow::detail {
@@ -56,12 +60,37 @@ struct PhaseSum {
   }
 };
 
+// out = phi one step later, by finite volumes, from u and s of the last step.
+template <class S, class Real, class CView, class FlagView>
+struct PhaseMove {
+  using Layout = typename CView::array_layout;
+  CView phi, out, u[3], s[3];
+  FlagView flags;
+  Real mobility;
+  int nx, ny, nz;
+
+  KOKKOS_FUNCTION void operator()(const index_t idx) const {
+    int x, y, z;
+    cell_coords<Layout>(idx, nx, ny, nz, x, y, z);
+    if (is_boundary(flags(x, y, z))) return;
+    const auto at = [&](const auto& view, int dx, int dy, int dz) {
+      return view(wrap(x + dx, nx), wrap(y + dy, ny), S::dim == 3 ? wrap(z + dz, nz) : 0);
+    };
+    out(x, y, z) = phase_volume_step<S, Real>(
+        mobility, [&](int dx, int dy, int dz) { return at(phi, dx, dy, dz); },
+        [&](int a, int dx, int dy, int dz) { return at(s[a], dx, dy, dz); },
+        [&](int a, int dx, int dy, int dz) { return at(u[a], dx, dy, dz); },
+        [&](int dx, int dy, int dz) { return is_boundary(at(flags, dx, dy, dz)); });
+  }
+};
+
 // Streaming, walls and phase_cell() on every fluid cell: (g, h) at t -> t + 1.
 // Also stores p and u of the cell for the outputs. flags, own_ids: the ids of the
 // neighbours and of the cell itself (step_cells() in step_cells.hpp). Angles: some wall has a contact
 // angle other than 90 degrees; a kernel of its own, because one more read per link costs up to 4 % on a GPU.
+// Volumes: the phase is moved by PhaseMove: no h, and s of each cell is stored for its next step.
 template <class S, class Real, class FView, class CView, class FlagView, class TableView,
-          class Model, class OwnIds = FlagView, bool Angles = false>
+          class Model, class OwnIds = FlagView, bool Angles = false, bool Volumes = false>
 struct PhaseStreamCollide {
   using Layout = typename FView::array_layout;
   FView g_in, h_in, g_out, h_out;
@@ -75,6 +104,7 @@ struct PhaseStreamCollide {
   OwnIds own_ids = {};
   // With Angles: phi at x + c_i where that cell is a wall (wall_phase()). At 90 degrees it is the cell's own.
   CellValues<Real, typename FView::device_type> in_wall = {};
+  CView s_out[3] = {};
 
   KOKKOS_FORCEINLINE_FUNCTION void operator()(const index_t idx) const {
     int x, y, z;
@@ -89,7 +119,7 @@ struct PhaseStreamCollide {
       phase_nbr<S>(i, -1, x, y, z, nx, ny, nz, xs, ys, zs);
       if (is_boundary(flags(xs, ys, zs))) continue;  // phase_boundaries() below
       g[i] = g_in(xs, ys, zs, i);
-      h[i] = h_in(xs, ys, zs, i);
+      if constexpr (!Volumes) h[i] = h_in(xs, ys, zs, i);
     }
     phase_boundaries<S, Real>(
         table,
@@ -99,7 +129,15 @@ struct PhaseStreamCollide {
           return flags(xs, ys, zs);
         },
         [&](int i) { return Real(g_in(x, y, z, i)); },
-        [&](int i) { return Real(h_in(x, y, z, i)); }, g, h);
+        [&](int i) {
+          if constexpr (Volumes) return Real(0);
+          else return Real(h_in(x, y, z, i));
+        },
+        g, h);
+    if constexpr (Volumes) {  // phase_cell() then computes nothing for h that is used
+      LATTIFLOW_UNROLL
+      for (int i = 0; i < S::Q; ++i) h[i] = Real(0);
+    }
 
     // 3 - 5. interface, forces, collisions
     const Real phi_c = phi(x, y, z);
@@ -120,7 +158,14 @@ struct PhaseStreamCollide {
           }
         },
         [&](int i, Real v) { g_out(x, y, z, i) = v; },
-        [&](int i, Real v) { h_out(x, y, z, i) = v; }, model);
+        [&](int i, Real v) {
+          if constexpr (!Volumes) h_out(x, y, z, i) = v;
+        },
+        model);
+    if constexpr (Volumes) {
+      LATTIFLOW_UNROLL
+      for (int a = 0; a < S::dim; ++a) s_out[a](x, y, z) = out.sharp[a];
+    }
     p_out(x, y, z) = out.p;
     ux_out(x, y, z) = out.u[0];
     uy_out(x, y, z) = out.u[1];
@@ -130,7 +175,7 @@ struct PhaseStreamCollide {
 
 // Initial state from phi and p (C order, double, in Exec's memory; an empty
 // pres view means p = 0): fluid at rest, h_i = w_i phi, g_i = w_i p* with
-// p* = p / (rho(phi) c_s^2), in both buffers. Boundary cells get phi = p = 0.
+// p* = p / (rho(phi) c_s^2), in both buffers. Boundary cells get phi = p = 0. h may be empty.
 template <class S, class Exec, class FView, class CView, class FlagView, class PhiView, class PReal>
 void fill_phase(const FView& g, const FView& g2, const FView& h, const FView& h2, const CView& phi,
                 const CView& p, const CView (&u)[3], const FlagView& flags, const PhiView& values,
@@ -139,7 +184,7 @@ void fill_phase(const FView& g, const FView& g2, const FView& h, const FView& h2
   using Real = typename FView::non_const_value_type;
   const int nx = g.extent(0), ny = g.extent(1), nz = g.extent(2);
   const CView ux = u[0], uy = u[1], uz = u[2];
-  const bool has_p = pres.data() != nullptr;
+  const bool has_p = pres.data() != nullptr, has_h = h.data() != nullptr;
   Kokkos::parallel_for(
       "lattiflow::fill_phase", Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>>(0, nx * ny * nz),
       KOKKOS_LAMBDA(const index_t idx) {
@@ -154,8 +199,7 @@ void fill_phase(const FView& g, const FView& g2, const FView& h, const FView& h2
         LATTIFLOW_UNROLL
         for (int i = 0; i < S::Q; ++i) {
           const Real hv = Real(S::w(i) * v), gv = Real(S::w(i) * ps);
-          h(x, y, z, i) = hv;
-          h2(x, y, z, i) = hv;
+          if (has_h) h(x, y, z, i) = h2(x, y, z, i) = hv;
           g(x, y, z, i) = gv;
           g2(x, y, z, i) = gv;
         }

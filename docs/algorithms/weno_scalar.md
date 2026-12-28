@@ -202,7 +202,9 @@ scalar:
    $m\,(2 s + 4 d D + \max\sigma) \le 1$ ([Bounds](#bounds)).
 2. `fv_midpoint()`: the flow feels the buoyancy at the middle of the window
    (`ScalarField::c_mid`), extrapolated from the values now and one window ago,
-   $C + \frac{m}{2 m_\text{prev}}(C - C_\text{prev})$; after `set_scalar`, $C$.
+   $C + \frac{m}{2 m_\text{prev}}(C - C_\text{prev})$; after `set_scalar`, $C$. A force from a
+   formula reads `c_force` instead, the value at $(m + 1)/2$ steps: a step uses the force of its end, so
+   this is the mean time of the forces of the window, and the force is second order in time.
 3. The $m$ flow steps run, with the lattice scalars as usual
    (`LatticeScalarsOnly` leaves the finite-volume scalars out of the kernel).
    The mass that the links of each step carried is added to $J$, in two parts:

@@ -25,9 +25,6 @@ void RefinedKokkosSolver<S, Exec, Real, B>::set_body_force_formula(const std::ve
   require_built("set_body_force_formula");
   no_two_fluids("set_body_force_formula");
   check_force_formula(force, D, int(scalars_.size()));
-  for (const Formula& f : force)
-    for (int s = 0; s < int(scalars_.size()); ++s)
-      if (scalars_[s].fv && formula_names(f, s)) no_fv_force("set_body_force_formula");
   change_force([&] { force_formula_ = force; });
 }
 
@@ -143,7 +140,7 @@ long long RefinedKokkosSolver<S, Exec, Real, B>::viscosity_limited() const {
 template <class S, class Exec, class Real, int B>
 void RefinedKokkosSolver<S, Exec, Real, B>::set_buoyancy_field(int s, const VectorFn& b,
     double reference) {
-  if (info(s, "set_buoyancy_field").fv && b) no_fv_force("set_buoyancy_field");
+  info(s, "set_buoyancy_field");
   require_built("set_buoyancy_field");
   no_two_fluids("set_buoyancy_field");
   const auto v = vector_cells(b, "set_buoyancy_field: the buoyancy");

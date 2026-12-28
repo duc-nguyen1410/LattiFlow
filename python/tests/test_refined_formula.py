@@ -141,28 +141,33 @@ def test_order_of_the_calls(device):
     np.testing.assert_allclose(out[0], out[1], rtol=0, atol=1e-13)
 
 
-def full(device, blocks=BOX):
+def full(device, blocks=BOX, scheme="lattice"):
     r = lf.RefinedSolver((64, 64), tau=0.7, device=device)
     r.build(refine=blocks)
-    r.add_scalar(0.05)
+    r.add_scalar(0.05, scheme=scheme)
     r.set_scalar(lambda x, y: 0.3 + 0.1 * np.sin(K * x))
     r.set_body_force_field(lf.formula(
         lambda x, y, t, u, v, c0: (1e-5 * np.sin(K * y - 0.1 * t) - 0.02 * u * c0, 1e-7 * x - 0.01 * v)))
     r._set_buoyancy_field(0, lambda x, y: (1e-5 * np.cos(K * y), 2e-5 * np.sin(K * x)), 0.25)
-    r._set_source_formula(0, *lf.reactions.record(
-        lambda x, t: 1e-4 * np.cos(K * x - 0.05 * t), None, None, [],
-        {a: (0.0, 1.0) for a in "xy"}, 1.0, "source", {"t": ("Time", 1.0)}))
+    if scheme == "lattice":
+        r._set_source_formula(0, *lf.reactions.record(
+            lambda x, t: 1e-4 * np.cos(K * x - 0.05 * t), None, None, [],
+            {a: (0.0, 1.0) for a in "xy"}, 1.0, "source", {"t": ("Time", 1.0)}))
     start(r)
     return r
 
 
-def test_restart_is_exact(device, tmp_path):
-    r = full(device)
+SCHEMES = pytest.mark.parametrize("scheme", ["lattice", "weno5"])
+
+
+@SCHEMES
+def test_restart_is_exact(device, tmp_path, scheme):
+    r = full(device, scheme=scheme)
     r.run(20)
     r.save_checkpoint(tmp_path / "a.lf")
     u, c = r.velocity(), r.scalar()
     r.run(20)
-    t = full(device)
+    t = full(device, scheme=scheme)
     t.load_checkpoint(tmp_path / "a.lf")
     np.testing.assert_array_equal(t.velocity(), u)
     np.testing.assert_array_equal(t.scalar(), c)
@@ -171,11 +176,12 @@ def test_restart_is_exact(device, tmp_path):
     np.testing.assert_array_equal(t.scalar(), r.scalar())
 
 
-def test_blocks_that_stay_change_nothing(device):
+@SCHEMES
+def test_blocks_that_stay_change_nothing(device, scheme):
     """rebuild() with the same blocks, always=True, in the middle of a run."""
     out = []
     for change in (False, True):
-        r = full(device)
+        r = full(device, scheme=scheme)
         r.run(20)
         if change:
             u, c = r.velocity(), r.scalar()
@@ -208,6 +214,25 @@ def test_new_blocks_keep_uniform_fields(device):
     assert errors[1] < 1e-3 and math.log2(errors[0] / errors[1]) > 1.45  # single cells: see second_order()
 
 
+def test_finite_volume_scalar_goes_on_through_new_blocks(device):
+    """The oscillation of test_finite_volume_scalar_drives_the_flow() while the grid changes."""
+    errors = []
+    for steps in (160, 320):
+        w = 2 * np.pi / steps
+        r = lf.RefinedSolver((64, 64), tau=0.8, device=device)
+        r.build(refine=BOX)
+        r.add_scalar(1e-4, scheme="weno5")
+        r.set_scalar_source(0, velocity=(0.0, -w))
+        r.set_body_force_field(lf.formula(lambda c0: (0.0 * c0, w * c0)))
+        r.set_uniform(1.0, (0.0, 0.01))
+        r.set_scalar(0.0)
+        r.run(steps // 2)
+        assert rebuild(r, [((0, 0), (32, 32), 1)])["changed"]
+        r.run(3 * steps // 4)
+        errors.append(max(np.abs(r.velocity()).max(), np.abs(r.scalar() + 0.01).max()) / 0.01)
+    assert errors[1] < 0.015 and math.log2(errors[0] / errors[1]) > 1.9  # 0.012; 0.011 on a grid that stays
+
+
 def test_two_levels_against_the_fine_grid(device):
     """Force of position, time and velocity; the uniform grid has the cells of level 1."""
     def simulation(cells, **kw):
@@ -233,12 +258,9 @@ def test_errors(device):
     r.build(refine=BOX)
     with pytest.raises(ValueError, match="2 components"):
         r.set_body_force_field(lf.formula(lambda u: -u))
-    r.add_scalar(1e-4, scheme="weno5")
-    with pytest.raises(RuntimeError, match="finite-volume"):
-        r.set_body_force_field(lf.formula(lambda c0: (c0, 0.0 * c0)))
     with pytest.raises(ValueError, match="finite"):
         r.add_scalar(0.05)
-        r._set_buoyancy_field(1, lambda x, y: (x / 0.0, y), 0.0)
+        r._set_buoyancy_field(0, lambda x, y: (x / 0.0, y), 0.0)
 
 
 # ---- reactions -------------------------------------------------------------------------------

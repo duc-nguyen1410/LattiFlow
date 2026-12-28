@@ -103,10 +103,11 @@ def test_same_as_the_python_function(device, frame):
     np.testing.assert_allclose(out[0], out[1], rtol=0, atol=1e-12)
 
 
-def test_force_of_a_named_scalar(device):
+@pytest.mark.parametrize("scheme", ["lattice", "weno5"])
+def test_force_of_a_named_scalar(device, scheme):
     """Drag and lift that a scalar gives, in SI units: uniform fields, so an ODE."""
     sim = simulation(device)
-    sim.add_scalar(1e-4, initial=0.5, name="smoke")
+    sim.add_scalar(1e-4, initial=0.5, name="smoke", scheme=scheme)
     sim.set_velocity((0.02, 0.0))
     sim.set_body_force_field(acceleration=lf.formula(lambda u, v, smoke: (-4.0 * smoke * u, 0.1 * smoke)))
     T = 0.25
@@ -114,6 +115,37 @@ def test_force_of_a_named_scalar(device):
     t = sim.solver.time_step * sim.units.dt
     np.testing.assert_allclose(sim.velocity()[0], 0.02 * math.exp(-2.0 * t), rtol=1e-3)
     np.testing.assert_allclose(sim.velocity()[1], 0.05 * t, rtol=1e-3)
+
+
+@pytest.mark.parametrize("force", ["formula", "formula with the velocity", "buoyancy field"])
+@pytest.mark.parametrize("refined", [False, True])
+def test_finite_volume_scalar_drives_the_flow(device, force, refined):
+    """dv/dt = w c, dc/dt = -w v: uniform fields that oscillate as in a stable stratification. The scalar moves
+    in windows of up to 16 steps, the flow in every step: second order in time."""
+    errors = []
+    for steps in (160, 320, 640):
+        w = 2 * np.pi / steps
+        if refined:
+            s = lf.RefinedSolver((32, 32), tau=0.8, device=device)
+            s.build(refine=[((0, 0), (16, 16), 1)])
+        else:
+            s = lf.Solver((6, 4), tau=0.8, device=device)
+        s.gravity = (0.0, -1.0)
+        s.add_scalar(1e-4, scheme="weno5")
+        s.set_scalar_source(0, velocity=(0.0, -w))
+        if force == "formula":
+            s.set_body_force_field(lf.formula(lambda c0: (0.0 * c0, w * c0)))
+        elif force == "formula with the velocity":
+            s.set_body_force_field(lf.formula(lambda v, c0: (0.0 * c0, w * c0 + 1e-12 * v)))
+        elif force == "buoyancy field":
+            b = lambda x, y: (0.0 * x, w + 0.0 * y)
+            s._set_buoyancy_field(0, b if refined else np.stack(b(*np.ones((2, 6, 4)))), 0.0)
+        s.set_uniform(1.0, (0.0, 0.01))
+        s.set_scalar(0.0)
+        s.run(5 * steps // 4)
+        errors.append(max(np.abs(s.velocity()).max(), np.abs(s.scalar() + 0.01).max()) / 0.01)
+    assert errors[2] < (4e-3 if refined else 0.04)  # 0.0027 and 0.034; the windows of a refined grid are shorter
+    assert math.log2(errors[0] / errors[1]) > 1.9 and math.log2(errors[1] / errors[2]) > 1.9
 
 
 def test_restart_is_exact(device, tmp_path):
@@ -206,12 +238,13 @@ def test_radial_buoyancy_of_a_radial_scalar_stays_at_rest(device):
     assert centred(device, outwards, 1500) < 0.02 * centred(device, (0.0, 1.0), 1500)
 
 
-def test_buoyancy_function_is_the_vector(device):
+@pytest.mark.parametrize("scheme", ["lattice", "weno5"])
+def test_buoyancy_function_is_the_vector(device, scheme):
     """The same direction everywhere: as buoyancy=(0, b), to first order in the time step."""
     out = []
     for b in ((0.0, 0.2), lambda x, y: (0.0 * x, 0.2 + 0.0 * y)):
         sim = simulation(device)
-        sim.add_scalar(1e-4, name="T", buoyancy=b, reference=0.1)
+        sim.add_scalar(1e-4, name="T", buoyancy=b, reference=0.1, scheme=scheme)
         sim.set_scalar(lambda x, y: 0.1 + 0.1 * np.sin(2 * np.pi * x / 0.2), "T")
         sim.run(steps=200)
         out.append(sim.velocity())

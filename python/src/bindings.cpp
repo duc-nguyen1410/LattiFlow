@@ -742,8 +742,8 @@ NB_MODULE(_core, m) {
       // two-phase flow
       .def("add_phase_field",
            [](PySolver& p, double rho_l, double rho_h, double nu_l, double nu_h, double sigma,
-              double width, double mobility) {
-             p.s().add_phase_field({rho_l, rho_h, nu_l, nu_h, sigma, width, mobility});
+              double width, double mobility, const std::string& scheme) {
+             p.s().add_phase_field({rho_l, rho_h, nu_l, nu_h, sigma, width, mobility, scheme_named(scheme)});
            })
       .def_prop_ro("has_phase_field", [](const PySolver& p) { return p.s().has_phase_field(); })
       .def("set_phase",  // pressure: empty array for p = 0
@@ -1383,8 +1383,8 @@ NB_MODULE(_core, m) {
       // two fluids; phi and pressure: functions of (x, y, z) arrays, pressure or None for p = 0
       .def("add_phase_field",
            [](PyRefined& p, double rho_l, double rho_h, double nu_l, double nu_h, double sigma,
-              double width, double mobility) {
-             p.s().add_phase_field({rho_l, rho_h, nu_l, nu_h, sigma, width, mobility});
+              double width, double mobility, const std::string& scheme) {
+             p.s().add_phase_field({rho_l, rho_h, nu_l, nu_h, sigma, width, mobility, scheme_named(scheme)});
            })
       .def_prop_ro("has_phase_field", [](const PyRefined& p) { return p.s().has_phase_field(); })
       .def("set_phase", [](PyRefined& p, nb::object phi, nb::object pressure) {

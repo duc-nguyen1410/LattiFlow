@@ -109,11 +109,11 @@ struct PhaseFill {
     Shape::coords(r, x, y, z);
     const int p = Shape::index(x, y, z);
     if (old >= 0) {
-      for (int i = 0; i < S::Q; ++i) {
-        g(p, i, b) = g_from(p, i, old);
-        if (h.data() != nullptr) h(p, i, b) = h_from(p, i, old);
+      for (int i = 0; i < S::Q; ++i) g(p, i, b) = g_from(p, i, old);
+      if (h.data() != nullptr) {
+        for (int i = 0; i < h.extent_int(1); ++i) h(p, i, b) = h_from(p, i, old);
+        phi(p, b) = phi_from(p, old);
       }
-      if (h.data() != nullptr) phi(p, b) = phi_from(p, old);
       return;
     }
     const index_t row = index_t(blocks(b, 1)) * Shape::interior + r;
@@ -124,7 +124,7 @@ struct PhaseFill {
     q.template collide_record<S>(m, [&](int i, Real v) { g(p, i, b) = v; });
     if (h.data() == nullptr) return;
     const Real f = Real(fluid(b)), ux = m[1] + Real(0.5) * q.a[0], uy = m[2] + Real(0.5) * q.a[1];
-    for (int i = 0; i < S::Q; ++i) h(p, i, b) = f * feq<S>(i, Real(1), ux, uy, Real(0));
+    phase_of_one_fluid<S>(h, p, b, f, ux, uy);
     phi(p, b) = f;
   }
 };
@@ -308,11 +308,11 @@ void RefinedKokkosSolver<S, Exec, Real, B>::phase_transfer(const TransferPlan<D>
       l.nblocks = int(l.phase.of.size());
     }
     // h, h_old and phi of the finest level. The present ones stay in kept_ until all is copied.
-    const int n = next.back().nblocks;
+    const int n = next.back().nblocks, Q = phase_values_kept();
     if (n > int(room.h[0].extent(2)))
       for (int k = 0; k < 2; ++k) {
         room.h[k] = FView(Kokkos::view_alloc(Kokkos::WithoutInitializing, "lattiflow::refined_phase_h"),
-                          Shape::cells, S::Q, n + n / 4 + 1);
+                          Shape::cells, Q, n + n / 4 + 1);
         room.phi[k] = CView(Kokkos::view_alloc(Kokkos::WithoutInitializing, "lattiflow::refined_phase"),
                             Shape::cells, n + n / 4 + 1);
       }
@@ -320,9 +320,10 @@ void RefinedKokkosSolver<S, Exec, Real, B>::phase_transfer(const TransferPlan<D>
     if (room.h[0].data() == was.h.data()) std::swap(room.h[0], room.h[1]);
     if (room.phi[0].data() == was.phi.data()) std::swap(room.phi[0], room.phi[1]);
     typename Level::Phase& now = next.back().phase;
-    now.h = FView(room.h[0].data(), Shape::cells, S::Q, n);
-    now.h_old = FView(room.h[1].data(), Shape::cells, S::Q, n);
+    now.h = FView(room.h[0].data(), Shape::cells, Q, n);
+    now.h_old = FView(room.h[1].data(), Shape::cells, Q, n);
     now.phi = CView(room.phi[0].data(), Shape::cells, n);
+    if (phase_volumes()) now.phi_next = CView(room.phi[1].data(), Shape::cells, n);
     two_.coarse = 0.0;
   }
 }

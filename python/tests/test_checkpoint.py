@@ -101,11 +101,12 @@ def test_scalar_with_buoyancy(tmp_path, device):
     restart(make, tmp_path, 50, 50)
 
 
+@pytest.mark.parametrize("scheme", ["lattice", "weno5"])
 @pytest.mark.parametrize("device", DEVICES)
-def test_phase_field(tmp_path, device):
+def test_phase_field(tmp_path, device, scheme):
     def make():
         s = lattiflow.Solver((32, 28), tau=0.8, device=device, precision="double")
-        s.add_phase_field(1.0, 10.0, 0.1, 0.1, 5e-3, 4.0, 0.02)
+        s.add_phase_field(1.0, 10.0, 0.1, 0.1, 5e-3, 4.0, 0.02, scheme)
         x, y = np.indices(s.shape)
         s.set_phase(0.5 - 0.5 * np.tanh(2 * (np.hypot((x - 15.5) / 1.4, y - 13.5) - 6.0) / 4.0))
         return s

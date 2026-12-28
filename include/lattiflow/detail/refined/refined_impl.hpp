@@ -203,7 +203,8 @@ class RefinedKokkosSolver final : public RefinedSolver {
     const std::size_t lattice = (scalars_.size() - fv) * (2 * SS::Q + 1) + fv;  // values per cell
     const std::size_t ids = has_boundaries_ ? 2 : 1;
     const std::size_t two = two_.on && !levels_.empty() ? levels_.back().nblocks : 0;  // two fluids
-    return two * Shape::cells * (2 * S::Q + 1) * sizeof(Real) +
+    const std::size_t phase = phase_volumes() ? kPhaseKept + 2 : 2 * S::Q + 1;
+    return two * Shape::cells * phase * sizeof(Real) +
            blocks * (Shape::cells * (2 * S::Q * sizeof(Real) + ids + lattice * sizeof(Real)) +
                      (fv > 0 ? Weno::bytes_per_block(int(fv), int(bounded), eddy) : 0));
   }
@@ -259,6 +260,9 @@ class RefinedKokkosSolver final : public RefinedSolver {
   PhaseParams<Real> phase_params(int L, double t) const;
   PhaseBulk<Real> phase_bulk(int L, int f, double t) const;
   void keep_phase_inputs();
+  static constexpr int kPhaseKept = 2 * S::dim;
+  bool phase_volumes() const { return two_.fluids.scheme == ScalarScheme::Weno5; }
+  int phase_values_kept() const { return phase_volumes() ? kPhaseKept : S::Q; }  // of h per cell
   CollisionModel<Real> phase_model() const { return {cfg_.collision, Real(cfg_.trt_lambda)}; }
   std::array<double, 2> phase_sums(const Level& l) const;
   void keep_light();
@@ -620,10 +624,12 @@ class RefinedKokkosSolver final : public RefinedSolver {
     // the level (empty: the formula does not read it).
     CView rate, shear;
     // Two fluids: the populations h of the phase and phi = sum_i h_i on the finest level, and the
-    // fluid of every block (0 light, 1 heavy) on the others.
+    // fluid of every block (0 light, 1 heavy) on the others. With phase_volumes(), the phase moved by
+    // finite volumes, h holds no populations but, in place of i, PhaseCellOut::sharp and u of the last
+    // step (kPhaseKept values); phi_next is the room for the next phi.
     struct Phase {
       FView h, h_old;
-      CView phi;
+      CView phi, phi_next;
       BlockInts fluid;
       std::vector<int> of;  // the same on the host
     } phase;
@@ -737,17 +743,25 @@ class RefinedKokkosSolver final : public RefinedSolver {
   // every: all padded cells; else the interior cells and the halo cells that face another level.
   template <class Kernel>
   void visit_cells(const char* name, const Level& l, bool every, const Kernel& k) const;
-  [[noreturn]] static void no_fv_force(const char* what) {
-    throw std::logic_error(std::string("lattiflow::") + what + ": finite-volume scalars "
-                           "(ScalarScheme::Weno5, Muscl, ...) are not supported yet");
-  }
   bool any_buoyancy_field() const {
     return std::any_of(scalars_.begin(), scalars_.end(), [](const ScalarInfo& s) { return bool(s.buoyancy); });
   }
   bool has_force_formula() const { return !force_formula_.empty() || any_buoyancy_field(); }
-  // The force depends on the state of the flow.
+  // As in KokkosSolver: the formula of the force or a buoyancy field reads scalar s; the force changes with
+  // the velocity or a lattice scalar; within a window of level L, the force of its first step still holds.
+  bool force_reads(int s) const {
+    return bool(scalars_[s].buoyancy) || std::any_of(force_formula_.begin(), force_formula_.end(),
+                                                     [s](const Formula& f) { return formula_names(f, s); });
+  }
   bool force_reads_flow() const {
-    return formula_has(force_formula_, Formula::VelocityX, Formula::Scalar) || any_buoyancy_field();
+    if (formula_has(force_formula_, Formula::VelocityX, Formula::VelocityZ)) return true;
+    for (int s = 0; s < int(scalars_.size()); ++s)
+      if (!scalars_[s].fv && force_reads(s)) return true;
+    return false;
+  }
+  bool force_stays(int L) const {
+    return any_fv() && fv_.levels[L].done != 0 && !force_reads_flow() &&
+           !formula_has(force_formula_, Formula::Time, Formula::Time);
   }
   typename Level::ForceField& given_force(Level& l) { return any_fv() ? l.given : l.force; }
   // set() changes the formula or the buoyancy fields. New arrays: the state keeps those of its own force.
@@ -763,7 +777,10 @@ class RefinedKokkosSolver final : public RefinedSolver {
   // The force at the time of the state, in every cell.
   void start_force(double time) {
     force_known_ = false;
-    for (int L = 0; L < num_levels(); ++L) update_force(L, time, true);
+    for (int L = 0; L < num_levels(); ++L) {
+      if (any_fv()) fv_ahead(L, 0.0);
+      update_force(L, time, true);
+    }
     force_known_ = true;
   }
   // The force of level L for its step that ends at `time` (level-0 steps); fill_halos() has run.
@@ -1036,6 +1053,10 @@ class RefinedKokkosSolver final : public RefinedSolver {
   // Defined in refined_advance.hpp, compiled once per block size (group fv).
   // Copies the interior cells of scalar s: Level::Scalar::c to fv_ or back.
   void fv_copy(int L, int s, bool to_fv);
+  // What a formula of the force reads of the finite-volume scalars: their value `steps` steps of the
+  // level ahead, into Level::Scalar::c in the cells of the blocks and their halo. At (m + 1) / 2 steps
+  // of the window, one less if the force goes one step on (KokkosSolver::fv_midpoint).
+  void fv_ahead(int L, double steps);
   // out = given + 2^-L sum_s b_s (C_s - ref_s) in the cells of the blocks and their
   // halo, with C_s = C + ahead (C - C_old).
   void fv_force(int L, const typename Level::ForceField& out, const typename Level::ForceField& given,
@@ -1155,7 +1176,9 @@ class RefinedKokkosSolver final : public RefinedSolver {
     const bool formula = has_force_formula();
     if (!formula) window_force(L);
     fill_halos(L, w, here);
-    if (formula) {  // the halo cells hold the force of the time t, the collision takes that of the end
+    if (formula && !force_stays(L)) {  // the halo cells hold the force of the time t, the collision takes that of the end
+      if (any_fv() && fv_.levels[L].done == 0)
+        fv_ahead(L, 0.5 * (fv_.levels[L].m + 1) - (force_reads_flow() ? 1.0 : 0.0));
       update_force(L, t + std::ldexp(1.0, -L));
       window_force(L);
     }

@@ -55,6 +55,7 @@ using React = typename SolverT<Exec>::SrcReactT;
 // finite-volume scalars: no dependence on the collision model
 #define LF_FV(Exec)                                                                              \
   template void SolverT<Exec>::fv_copy(int, int, bool);                                          \
+  template void SolverT<Exec>::fv_ahead(int, double);                                            \
   template void SolverT<Exec>::fv_force(int, const SolverT<Exec>::Level::ForceField&,            \
                                         const SolverT<Exec>::Level::ForceField&,                 \
                                         const SolverT<Exec>::FvBuoyancy&, double);               \

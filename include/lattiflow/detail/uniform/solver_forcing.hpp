@@ -29,9 +29,6 @@ void KokkosSolver<S, Exec, Real>::set_body_force_field(const std::vector<double>
 template <class S, class Exec, class Real>
 void KokkosSolver<S, Exec, Real>::set_body_force_formula(const std::vector<Formula>& force) {
   check_force_formula(force, S::dim, int(scalars_.size()));
-  for (const Formula& f : force)
-    for (int s = 0; s < int(scalars_.size()); ++s)
-      if (scalars_[s].fv && formula_names(f, s)) no_fv_force("set_body_force_formula");
   change_force([&] { force_formula_ = force; });
 }
 
@@ -285,7 +282,6 @@ void KokkosSolver<S, Exec, Real>::set_buoyancy_field(int s, const std::vector<do
                                 " values, expected dim*nx*ny*nz = " + std::to_string(n * S::dim));
   if (!std::all_of(b.begin(), b.end(), [](double v) { return std::isfinite(v); }))
     throw std::invalid_argument("lattiflow::set_buoyancy_field: the buoyancy must be finite in every cell");
-  if (sc.fv && !b.empty()) no_fv_force("set_buoyancy_field");
   change_force([&] {
     for (int k = 0; k < S::dim; ++k)
       sc.buoyancy[k] = b.empty() ? CView() : to_cells(b.data() + k * n, "lattiflow::buoyancy_field");
@@ -298,9 +294,7 @@ bool KokkosSolver<S, Exec, Real>::source_on(int s) const {
   const ScalarField& sc = scalars_[s];
   return sc.rate != 0.0 || sc.g[0] != 0.0 || sc.g[1] != 0.0 || sc.g[2] != 0.0 ||
          sc.q.data() != nullptr || (sponge_sig_.data() != nullptr && sc.relax) ||
-         in_reaction(s) || formula_names(viscosity_formula_, s) || sc.buoyancy[0].data() != nullptr ||
-         std::any_of(force_formula_.begin(), force_formula_.end(),
-                     [&](const Formula& f) { return formula_names(f, s); });
+         in_reaction(s) || formula_names(viscosity_formula_, s) || force_reads(s);
 }
 
 template <class S, class Exec, class Real>
@@ -438,6 +432,15 @@ void KokkosSolver<S, Exec, Real>::change_force(const Set& set) {
       for (CView* v : {&force_prev_[k], &force_prev2_[k]})
         *v = CView("lattiflow::body_force_prev", cfg_.nx, cfg_.ny, cfg_.nz);
   }
+  for (int s = 0; s < int(scalars_.size()); ++s) {
+    ScalarField& sc = scalars_[s];
+    if (!sc.fv) continue;
+    sc.c_force = CView();
+    if (force_reads(s)) {
+      sc.c_force = CView("lattiflow::c_force", cfg_.nx, cfg_.ny, cfg_.nz);
+      Kokkos::deep_copy(sc.c_force, sc.c_mid);
+    }
+  }
   force_prev_known_ = false;
   Kokkos::fence();
 }
@@ -468,7 +471,7 @@ void KokkosSolver<S, Exec, Real>::fill_force(const Force& last, double time) {
   k.nu = state_viscosity_;
   k.value.n = int(scalars_.size());
   for (int s = 0; s < k.value.n; ++s) {
-    k.c[s] = scalars_[s].c;
+    k.c[s] = scalars_[s].fv ? scalars_[s].c_force : scalars_[s].c;
     k.value.buoyant[s] = scalars_[s].buoyancy[0].data() != nullptr;
     k.value.reference[s] = scalars_[s].buoyancy_reference;
     for (int c = 0; c < S::dim; ++c) k.b[s][c] = scalars_[s].buoyancy[c];

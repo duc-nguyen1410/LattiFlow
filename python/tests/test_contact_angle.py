@@ -7,20 +7,20 @@ import lattiflow as lf
 W = 4.0
 
 
-def on_a_wall(shape, angles, ratio=1.0, **options):
+def on_a_wall(shape, angles, ratio=1.0, scheme="lattice", **options):
     """Two fluids between walls at the first and the last cell of the last axis."""
     s = lf.Solver(shape, device="cpu", precision="double", **options)
     ids = np.zeros(shape, np.uint8)
     for side, angle in zip((0, -1), angles):
         ids[..., side] = s.add_boundary("wall", contact_angle=angle)
     s.geometry = ids
-    s.add_phase_field(1.0, ratio, 0.1, 0.1, 0.02 * ratio, W, 0.1)
+    s.add_phase_field(1.0, ratio, 0.1, 0.1, 0.02 * ratio, W, 0.1, scheme)
     return s
 
 
-def drop(shape, angle, radius, steps, ratio=1.0):
+def drop(shape, angle, radius, steps, ratio=1.0, scheme="lattice"):
     """A drop that starts as a half disc (3D: half a ball) on the lower wall."""
-    s = on_a_wall(shape, (angle, 90), ratio)
+    s = on_a_wall(shape, (angle, 90), ratio, scheme)
     x = np.indices(shape) + 0.5
     r = np.sqrt(sum((x[a] - shape[a] / 2) ** 2 for a in range(len(shape) - 1)) + (x[-1] - 1) ** 2)
     s.set_phase(0.5 + 0.5 * np.tanh(2 * (radius - r) / W))
@@ -44,19 +44,23 @@ def measured_angle(phi):
     return np.degrees(np.arccos(-y / np.sqrt(c + x * x + y * y)))
 
 
+@pytest.mark.parametrize("scheme", ["lattice", "weno5"])
 @pytest.mark.parametrize("angle", [30, 60, 90, 120, 150])
-def test_a_drop_takes_the_angle(angle):
-    s = drop((128, 44), angle, 18, 16000)
+def test_a_drop_takes_the_angle(angle, scheme):
+    s = drop((128, 44), angle, 18, 16000, scheme=scheme)
+    print(scheme, angle, measured_angle(s.phase()))
     assert measured_angle(s.phase()) == pytest.approx(angle, abs=3)
 
 
-def test_a_drop_takes_the_angle_in_3d():
-    s = drop((64, 64, 26), 60, 14, 6000)
+@pytest.mark.parametrize("scheme", ["lattice", "weno5"])
+def test_a_drop_takes_the_angle_in_3d(scheme):
+    s = drop((64, 64, 26), 60, 14, 6000, scheme=scheme)
     assert measured_angle((s.phase()[:, 31] + s.phase()[:, 32]) / 2) == pytest.approx(60, abs=3)
 
 
-def test_a_drop_a_thousand_times_heavier():
-    s = drop((128, 44), 60, 18, 40000, ratio=1000.0)
+@pytest.mark.parametrize("scheme", ["lattice", "weno5"])
+def test_a_drop_a_thousand_times_heavier(scheme):
+    s = drop((128, 44), 60, 18, 40000, ratio=1000.0, scheme=scheme)
     assert measured_angle(s.phase()) == pytest.approx(60, abs=3)
 
 

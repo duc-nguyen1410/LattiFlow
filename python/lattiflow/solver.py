@@ -1095,11 +1095,11 @@ class Solver:
             inlet = sim.add_boundary("velocity", velocity=(0.03, 0.04, 0.0))
             sim.mark_opening(inlet, centre=(10, 12, 40), normal=(0.6, 0.8, 0.0), radius=8)
 
-        id: from :meth:`add_boundary`, of the kind "velocity" or "pressure".
-        centre, radius: the cut is a disc (2D: a line, ``radius`` is half its
-            length), in cells. It may be larger than the vessel there.
-        normal: direction across the cut that points into the vessel, of any
-            length.
+        ``id`` comes from :meth:`add_boundary`, of the kind "velocity" or
+        "pressure". ``centre`` and ``radius``: the cut is a disc (2D: a line,
+        ``radius`` is half its length), in cells; it may be larger than the
+        vessel there. ``normal``: direction across the cut that points into
+        the vessel, of any length.
 
         The cells up to 2 cells behind the cut become the inlet or outlet. The
         vessel may end at the cut or go on behind it; what lies further behind
@@ -1619,7 +1619,7 @@ class Solver:
     # ---- two-phase flow (phase field) ---------------------------------------
     def add_phase_field(self, rho_light: float, rho_heavy: float, nu_light: float,
                         nu_heavy: float, sigma: float, width: float = 4.0,
-                        mobility: float = 0.02) -> None:
+                        mobility: float = 0.02, scheme="lattice") -> None:
         """Switch to two immiscible fluids tracked by a phase field ``phi``
         (0 = light fluid, 1 = heavy fluid), docs/methods.md §18.
 
@@ -1632,6 +1632,13 @@ class Solver:
         rho_light, rho_heavy: densities; nu_light, nu_heavy: kinematic
         viscosities; sigma: surface tension; width: interface width W in
         cells (3 - 5); mobility: M of the Allen-Cahn equation. Lattice units.
+
+        scheme: how the phase is moved. ``"lattice"`` (default), by populations
+        of its own; ``"weno5"``, by finite volumes, for the same equation: it
+        needs 25 values per cell in place of 40 in 2D (47 of 81 in 3D), keeps
+        the amount of each fluid to round-off and ``phi`` between 0 and 1 at a
+        small mobility too, and takes more time per step. It needs a mobility
+        below 0.5 (2D) or 0.375 (3D). The first call chooses it.
 
         Call after the geometry is set, then :meth:`set_phase`. Afterwards
         :meth:`density` is ``rho(phi)``, :meth:`velocity` the fluid velocity,
@@ -1655,7 +1662,8 @@ class Solver:
         """
         _combinations.adding(self, "two_fluids")
         self._c.add_phase_field(float(rho_light), float(rho_heavy), float(nu_light),
-                                float(nu_heavy), float(sigma), float(width), float(mobility))
+                                float(nu_heavy), float(sigma), float(width), float(mobility),
+                                scheme_name(scheme))
 
     has_phase_field = property(lambda self: self._c.has_phase_field,
                                doc="True after :meth:`add_phase_field`.")

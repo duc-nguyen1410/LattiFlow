@@ -107,6 +107,21 @@ KOKKOS_FORCEINLINE_FUNCTION auto read_up(const G& g, const NbrView& nbr, int x, 
   return read_at<S, B, Real>(g, nbr, x, y, z, b, i, i);
 }
 
+// Value of a field at cell (xs, ys, zs), up to B cells outside block b, as read_at(). Where the neighbour is
+// on another level: that of the halo cell of b nearest to it.
+template <class S, int B, class Real, class V, class NbrView>
+KOKKOS_FORCEINLINE_FUNCTION auto read_beside(const V& v, const NbrView& nbr, int xs, int ys, int zs, int b) {
+  using Shape = BlockShape<S::dim, B, Real>;
+  const int dx = xs < 0 ? -1 : (xs >= B ? 1 : 0);
+  const int dy = ys < 0 ? -1 : (ys >= B ? 1 : 0);
+  const int dz = S::dim == 3 ? (zs < 0 ? -1 : (zs >= B ? 1 : 0)) : 0;
+  if (dx != 0 || dy != 0 || dz != 0) {
+    const int nb = nbr((dx + 1) + 3 * (dy + 1) + 9 * (dz + 1), b);
+    if (nb >= 0) return v(Shape::index(xs - dx * B, ys - dy * B, zs - dz * B), nb);
+  }
+  return v(Shape::index(Kokkos::clamp(xs, -1, B), Kokkos::clamp(ys, -1, B), S::dim == 3 ? Kokkos::clamp(zs, -1, B) : 0), b);
+}
+
 // Write v as f*_i of the upstream neighbour x - c_i, the cell read_up() reads
 // (outflow ghost values, boundary.hpp).
 template <class S, int B, class Real, class G, class NbrView>

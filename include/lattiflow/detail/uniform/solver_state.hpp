@@ -77,7 +77,7 @@ void KokkosSolver<S, Exec, Real>::set_fv_state(const std::vector<double>& values
                                 " values, expected 2*nx*ny*nz = " + std::to_string(2 * cells_));
   Kokkos::deep_copy(sc.c, to_cells(values.data(), "lattiflow::fv_state"));
   Kokkos::deep_copy(sc.c_prev, to_cells(values.data() + cells_, "lattiflow::fv_state"));
-  Kokkos::deep_copy(sc.c_mid, sc.c);  // the buoyancy that the outputs see, as set_scalar
+  fv_reset_midpoint(sc);  // the buoyancy that the outputs see, as set_scalar
   sc.have_prev = true;
   Kokkos::fence();
 }
@@ -143,7 +143,7 @@ void KokkosSolver<S, Exec, Real>::save_checkpoint(const std::string& path) const
   checkpoint_header(w, "regular", lattice_name(S::dim, S::Q), cfg_.nx, cfg_.ny, cfg_.nz,
                     precision_name(sizeof(Real)), 1);
   w.header("scalars", static_cast<long long>(scalars_.size()));
-  w.header("phase field", phase_on_ ? "on" : "off");
+  w.header("phase field", !phase_on_ ? "off" : phase_volumes() ? "weno5" : "on");
   if (has_viscosity()) w.header("viscosity", "formula");
   if (has_force_formula()) w.header("body force", "formula");
   w.header("boundary cells", static_cast<long long>(bc.size()));
@@ -162,10 +162,12 @@ void KokkosSolver<S, Exec, Real>::save_checkpoint(const std::string& path) const
   if (has_force_formula())
     for (int k = 0; k < S::dim; ++k) write_view(w, force_field_[k]), write_view(w, force_prev_[k]), write_view(w, force_prev2_[k]);
   if (phase_on_) {
-    save_buffers(w, ph_h_, ph_h_next_, bc);
+    if (!phase_volumes()) save_buffers(w, ph_h_, ph_h_next_, bc);
     write_view(w, ph_phi_);
     write_view(w, ph_p_);
     for (const CView& u : ph_u_) write_view(w, u);
+    if (phase_volumes())
+      for (int a = 0; a < S::dim; ++a) write_view(w, ph_s_[a]);
   }
   for (const IbmBody& b : ibm_) {
     w.value(b.s);
@@ -209,7 +211,7 @@ void KokkosSolver<S, Exec, Real>::load_checkpoint(const std::string& path) {
   check_header(r, "regular", lattice_name(S::dim, S::Q), cfg_.nx, cfg_.ny, cfg_.nz,
                precision_name(sizeof(Real)), 1);
   r.expect("scalars", static_cast<long long>(scalars_.size()));
-  r.expect("phase field", phase_on_ ? "on" : "off");
+  r.expect("phase field", !phase_on_ ? "off" : phase_volumes() ? "weno5" : "on");
   if (has_viscosity()) r.expect("viscosity", "formula");
   if (has_force_formula()) r.expect("body force", "formula");
   r.expect("boundary cells", static_cast<long long>(bc.size()));
@@ -233,10 +235,12 @@ void KokkosSolver<S, Exec, Real>::load_checkpoint(const std::string& path) {
   shear_known_ = force_prev_known_ = true;
   fill_sources(double(time_step_));
   if (phase_on_) {
-    load_buffers(r, ph_h_, ph_h_next_, bc, "phase-field populations");
+    if (!phase_volumes()) load_buffers(r, ph_h_, ph_h_next_, bc, "phase-field populations");
     read_view(r, ph_phi_, "phase field");
     read_view(r, ph_p_, "pressure");
     for (const CView& u : ph_u_) read_view(r, u, "velocity");
+    if (phase_volumes())
+      for (int a = 0; a < S::dim; ++a) read_view(r, ph_s_[a], "sharpening of the interface");
   }
   for (std::size_t k = 0; k < ibm_.size(); ++k) {
     IbmBody& b = ibm_[k];

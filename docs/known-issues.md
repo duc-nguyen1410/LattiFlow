@@ -84,7 +84,8 @@ These are properties of the methods as implemented. They are not errors in the c
   1.5 %. `lattiflow.check` gives a note where it can matter. See
   [methods §5.1](methods.md#51-steady-flow-and-the-time-step-forcingfirst_order).
 - **Scalars**: the advection-diffusion scheme has a diffusion error of order $(\tau_s - 1/2)U^2$
-  that is not corrected; the buoyancy force lags the scalar by one step; scalar transport in porous
+  that is not corrected; the built-in buoyancy lags the scalar by one step, and a finite-volume scalar by half a step
+  (a buoyancy given as a function does not); scalar transport in porous
   cells has no porosity or heat-capacity factor.
 - **Two-phase**: the forcing is first order; the pressure jump of a drop at rest is about
   $0.1\,(W/R)^2$ too high, 1.4 % at a radius of three interface widths. In the rising bubble at

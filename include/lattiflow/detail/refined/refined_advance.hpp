@@ -191,6 +191,29 @@ void RefinedKokkosSolver<S, Exec, Real, B>::fv_copy(int L, int s, bool to_fv) {
 }
 
 template <class S, class Exec, class Real, int B>
+void RefinedKokkosSolver<S, Exec, Real, B>::fv_ahead(int L, double steps) {
+  auto& v = fv_.levels[L];
+  const FlagView flags = levels_[L].flags;
+  for (int s = 0; s < int(scalars_.size()); ++s) {
+    if (!scalars_[s].fv || !force_reads(s)) continue;
+    const FView now = v.sc[s].now, old = v.sc[s].old;
+    const CView c = levels_[L].sc[s].c;
+    const double r = v.sc[s].have_last ? steps * std::ldexp(1.0, -L) / (v.t_now - v.t_old) : 0.0;
+    Kokkos::parallel_for(
+        "lattiflow::fv_ahead", Policy(0, Shape::cells * levels_[L].nblocks),
+        KOKKOS_LAMBDA(const index_t idx) {
+          const int b = idx / Shape::cells, p = idx - b * Shape::cells;
+          if (is_boundary(flags(p, b))) return;
+          int x, y, z;
+          Shape::place(p, x, y, z);
+          const int q = Weno::Shape::index(x, y, z);
+          const double value = now(q, 0, b);
+          c(p, b) = Real(r != 0.0 ? value + r * (value - double(old(q, 0, b))) : value);
+        });
+  }
+}
+
+template <class S, class Exec, class Real, int B>
 void RefinedKokkosSolver<S, Exec, Real, B>::fv_force(int L, const typename Level::ForceField& out, const typename Level::ForceField& given,
               const FvBuoyancy& m, double ahead) {
   const Level& l = levels_[L];

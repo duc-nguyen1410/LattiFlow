@@ -47,6 +47,16 @@ void KokkosSolver<S, Exec, Real>::wall_phase() {
 }
 
 template <class S, class Exec, class Real>
+void KokkosSolver<S, Exec, Real>::move_phase() {
+  Kokkos::parallel_for(
+      "lattiflow::phase_move", Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>>(0, cells_),
+      PhaseMove<S, Real, CView, FlagView>{ph_phi_, ph_phi_next_, {ph_u_[0], ph_u_[1], ph_u_[2]},
+                                          {ph_s_[0], ph_s_[1], ph_s_[2]}, flags_,
+                                          Real(phase_.mobility), cfg_.nx, cfg_.ny, cfg_.nz});
+  std::swap(ph_phi_, ph_phi_next_);
+}
+
+template <class S, class Exec, class Real>
 void KokkosSolver<S, Exec, Real>::add_phase_field(const PhaseField& p) {
   if (kCorrectedEquilibrium<S>)
     throw std::invalid_argument("lattiflow::add_phase_field: two-phase flow does not support the "
@@ -67,6 +77,21 @@ void KokkosSolver<S, Exec, Real>::add_phase_field(const PhaseField& p) {
   positive(p.mobility, "mobility");
   if (!(p.sigma >= 0.0))
     throw std::invalid_argument("lattiflow::add_phase_field: sigma must be >= 0");
+  const bool volumes = p.scheme == ScalarScheme::Weno5;
+  if (!volumes && p.scheme != ScalarScheme::Lattice)
+    throw std::invalid_argument("lattiflow::add_phase_field: scheme must be lattice or weno5");
+  if (phase_on_ && p.scheme != phase_.scheme)
+    throw std::logic_error("lattiflow::add_phase_field: the scheme of the phase cannot change after "
+                           "the first call");
+  if (volumes) {
+    const double most = S::dim == 2 ? 0.5 : 0.375;  // where the diffusion of one forward step is unstable
+    if (p.mobility >= most)
+      throw std::invalid_argument("lattiflow::add_phase_field: scheme weno5 needs mobility < " +
+                                  std::to_string(most) + " (got " + std::to_string(p.mobility) + ")");
+    if (std::min({cfg_.nx, cfg_.ny, S::dim == 3 ? cfg_.nz : cfg_.nx}) < kPhaseReach)
+      throw std::invalid_argument("lattiflow::add_phase_field: scheme weno5 needs at least 3 cells "
+                                  "along each axis");
+  }
   phase_ = p;
   if (phase_on_) return;  // new parameters, same state
   const std::size_t need = phase_bytes(), avail = free_device_bytes<Exec>();
@@ -79,8 +104,13 @@ void KokkosSolver<S, Exec, Real>::add_phase_field(const PhaseField& p) {
     return FView(Kokkos::view_alloc(Kokkos::WithoutInitializing, std::string(label)), cfg_.nx,
                  cfg_.ny, cfg_.nz, S::Q);
   };
-  ph_h_ = alloc("lattiflow::phase_h");
-  ph_h_next_ = alloc("lattiflow::phase_h_next");
+  if (volumes) {
+    ph_phi_next_ = CView("lattiflow::phase_phi_next", cfg_.nx, cfg_.ny, cfg_.nz);
+    for (int a = 0; a < S::dim; ++a) ph_s_[a] = CView("lattiflow::phase_s", cfg_.nx, cfg_.ny, cfg_.nz);
+  } else {
+    ph_h_ = alloc("lattiflow::phase_h");
+    ph_h_next_ = alloc("lattiflow::phase_h_next");
+  }
   ph_phi_ = CView("lattiflow::phase_phi", cfg_.nx, cfg_.ny, cfg_.nz);
   ph_p_ = CView("lattiflow::phase_p", cfg_.nx, cfg_.ny, cfg_.nz);
   for (auto& u : ph_u_) u = CView("lattiflow::phase_u", cfg_.nx, cfg_.ny, cfg_.nz);
@@ -104,6 +134,8 @@ void KokkosSolver<S, Exec, Real>::set_phase(const std::vector<double>& values,
         Mem(), HostScalar(const_cast<double*>(pressure.data()), cfg_.nx, cfg_.ny, cfg_.nz));
   fill_phase<S, Exec>(f_, f_next_, ph_h_, ph_h_next_, ph_phi_, ph_p_, ph_u_, flags_, dv, dp,
                       phase_params());
+  for (const CView& s : ph_s_)
+    if (s.data() != nullptr) Kokkos::deep_copy(s, Real(0));  // known after the first step
   Kokkos::fence();
   time_step_ = flow_step_ = 0;
 }
