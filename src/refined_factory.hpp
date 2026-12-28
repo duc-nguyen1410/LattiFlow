@@ -22,6 +22,7 @@ std::unique_ptr<RefinedSolver> make_refined_for(const Config& cfg, Device device
 
 // The error of a build without LATTIFLOW_SINGLE_PRECISION (src/lattiflow.cpp).
 [[noreturn]] void throw_no_single_precision();
+[[noreturn]] void throw_no_lattice(Lattice lattice);
 
 // Picks the precision.
 template <class Stencil, int B>

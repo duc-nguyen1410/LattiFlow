@@ -631,8 +631,8 @@ class Solver:
         (docs/user-guide/grid-refinement.md lists them).
     block_size : int, optional
         Only with ``refine``: cells per block edge, 16 (default), 32 or 64;
-        ``shape`` must be a multiple of it. A build from source has 32 and
-        64 only if configured with ``-DLATTIFLOW_BLOCK_SIZES="16;32;64"``.
+        ``shape`` must be a multiple of it. 32 and 64 need a build from
+        source with ``-DLATTIFLOW_BLOCK_SIZES="16;32;64"``.
     """
 
     def __new__(cls, shape=None, lattice=None, tau=0.6, device="auto", precision="double",
@@ -690,6 +690,11 @@ class Solver:
         self._geometry_set = False
         self._porous_at_rest = {}  # zone id -> (shape, scale, offset) of a porous shape at rest
         self._sources = {}      # scalar index -> it has a source term (set_scalar_source)
+        self._reactions = {}    # scalar index -> its reaction (set_reaction)
+        self._viscosity = None  # the formula of set_viscosity, and the message to give once
+        self._viscosity_note = None
+        self._force_formula = None  # the formula of set_body_force_field
+        self._buoyancy_fields = set()  # scalars with a buoyancy per cell
         self._sponge = False    # a sponge layer that relaxes a scalar is set (set_sponge)
         self._sponge_args = None    # the sponge layer as passed to the C++ solver (set_sponge)
         self._drag = self._rotation = None
@@ -1204,6 +1209,80 @@ class Solver:
             f = _np.ascontiguousarray(f).ravel()
         self._c.set_scalar_source(int(i), float(rate), _vec3(velocity, self.dim), f)
         self._sources[int(i)] = bool(rate) or any(_vec3(velocity, self.dim)) or bool(f.any())
+
+    def set_reaction(self, i: int, reaction) -> None:
+        """Reaction of scalar ``i``: a source that follows from the scalars in each cell,
+
+            dC_i/dt + div(C_i u) = D lap C_i + R(C_0, C_1, ..., x, y, z)
+
+        per time step, in lattice units. :meth:`Simulation.set_reaction` takes names and SI units.
+
+        reaction: a function whose arguments are the scalars ``c0`` to ``c3`` (by number) and the cell
+        index ``x``, ``y``, ``z``, e.g. ``lambda c0: 1e-3 * c0 * (1 - c0)``; a law of
+        ``lattiflow.reactions``; or None to remove the reaction. What a function can use and what is
+        not possible: see :meth:`Simulation.set_reaction`. It is added to the source of
+        :meth:`set_scalar_source`.
+        """
+        def index(j):
+            j = int(j[1:]) if isinstance(j, str) and j[:1] == "c" and j[1:].isdigit() else j
+            if isinstance(j, (str, bool)) or not 0 <= j < self.num_scalars:
+                raise IndexError(f"there is no scalar {j!r}: this solver has {self.num_scalars}")
+            return int(j)
+
+        self._set_reaction(index(i), reaction, index, [f"c{k}" for k in range(self.num_scalars)],
+                           {a: (0.0, 1.0) for a in "xyz"[:self.dim]}, 1.0)
+
+    def _set_reaction(self, i, reaction, index, names, axes, dt):
+        from .reactions import record
+        op, value = ([], []) if reaction is None else record(reaction, i, index, names, axes, dt)
+        self._c.set_reaction(i, op, value)
+        self._reactions.pop(i, None)
+        if reaction is not None:
+            self._reactions[i] = reaction
+
+    def set_viscosity(self, viscosity, lowest: float | None = None, highest: float | None = None) -> None:
+        """Viscosity of each cell from a formula, in lattice units. :meth:`Simulation.set_viscosity`
+        takes names and SI units and has the details.
+
+        viscosity: a function whose arguments are the cell index ``x``, ``y``, ``z``, the scalars
+        ``c0`` to ``c3`` and ``shear_rate`` (per time step), e.g.
+        ``lambda shear_rate: 0.02 + 0.1 / (1 + 50 * shear_rate)``; None goes back to the viscosity of
+        ``tau``. lowest, highest: limits, by default 1/600 (tau = 0.505) and 1/2 (tau = 2).
+        """
+        def index(j):
+            return int(j[1:])
+
+        self._set_viscosity(viscosity, lowest, highest, index, [f"c{k}" for k in range(self.num_scalars)],
+                            {a: (0.0, 1.0) for a in "xyz"[:self.dim]}, 1.0, 1.0)
+
+    def _set_viscosity(self, viscosity, lowest, highest, index, names, axes, factor, dt):
+        from .reactions import record
+        nu = self.viscosity
+        low = min(1 / 600, nu) if lowest is None else float(lowest) * factor
+        high = max(0.5, nu) if highest is None else float(highest) * factor
+        op, value = ([], []) if viscosity is None else record(
+            viscosity, None, index, names, axes, factor, "viscosity", {"shear_rate": ("ShearRate", 1.0 / dt)})
+        self._c.set_viscosity(op, value, low, high)
+        self._viscosity = viscosity
+        self._viscosity_note = None if viscosity is None or None not in (lowest, highest) else (
+            lowest is None, highest is None, low / factor, high / factor)
+
+    def viscosity_field(self) -> _np.ndarray:
+        """Viscosity of each cell now (lattice units), shape ``shape``: that of :meth:`set_viscosity`,
+        or one value everywhere."""
+        return self._c.viscosity_field().reshape(self.shape)
+
+    def _check_viscosity(self):
+        """One warning when the formula leaves limits that the user did not give."""
+        n = self._c.viscosity_limited()
+        if n == 0:
+            return
+        low, high = self._viscosity_note[2:]
+        self._viscosity_note = None
+        _warnings.warn(
+            f"set_viscosity: in {n} of {self.num_fluid_cells} cells the formula is outside the limits "
+            f"{low:.3g} to {high:.3g}, where the time step is safe; the limit is used there. Give lowest= "
+            "and highest= to choose the limits, or change the time step or the cell size", stacklevel=4)
 
     def set_sponge(self, rate, velocity=(0.0, 0.0, 0.0), scalars=None) -> None:
         """Sponge (relaxation) layer: where ``rate`` > 0 the flow and the
@@ -1890,7 +1969,20 @@ class Solver:
         :attr:`body_force`. Not stored in a checkpoint: set it again before
         :meth:`load_checkpoint`. Not with a phase field or the adjoint
         (:meth:`run` raises an error).
+
+        ``lattiflow.formula(f)`` in place of the array: the solver evaluates the function before every
+        step. Its arguments are the cell index ``x``, ``y``, ``z``, the number of the step ``t``, the
+        velocity ``u``, ``v``, ``w`` and the scalars ``c0`` to ``c3``; it returns the dim components.
         """
+        from .reactions import _Formula
+        if isinstance(field, _Formula):
+            self.set_body_force_field(None)
+            self._set_force_formula(field, lambda j: int(j[1:]), [f"c{k}" for k in range(self.num_scalars)],
+                                    {a: (0.0, 1.0) for a in "xyz"[:self.dim]}, 1.0, 1.0, 1.0)
+            return
+        if self._force_formula is not None:
+            self._c.set_body_force_formula([], [])
+            self._force_formula = None
         self._force_field = field is not None
         if field is None:
             self._c.set_body_force_field(_np.zeros(0))
@@ -1901,10 +1993,38 @@ class Solver:
                              f"got {f.shape}")
         self._c.set_body_force_field(_np.ascontiguousarray(f).ravel())
 
+    def _set_force_formula(self, formula, index, names, axes, factor, dt, speed):
+        """A force formula next to the field set before. dt, speed: units of t and of the velocity."""
+        from .reactions import record
+        rates = {"t": ("Time", dt), **{n: ("Velocity" + a, speed) for n, a in zip("uvw"[:self.dim], "XYZ")}}
+        op, value = record(formula, None, index, names, axes, factor, "force", rates, self.dim)
+        self._keep_start(lambda: self._c.set_body_force_formula(op, value))
+        self._force_formula = formula
+
+    def _set_buoyancy_field(self, i, field, reference):
+        """Buoyancy ``field * (C_i - reference)``, field of shape (dim, *shape), or None."""
+        values = _np.zeros(0) if field is None else _np.ascontiguousarray(field, dtype=_np.float64).ravel()
+        self._keep_start(lambda: self._c.set_buoyancy_field(i, values, reference))
+        self._buoyancy_fields.discard(i)
+        if field is not None:
+            self._buoyancy_fields.add(i)
+
+    def _keep_start(self, change):
+        """change() sets a force. The stored state holds half the force of the step: at the start of a
+        run it is set again, so that its velocity does not depend on the order of the calls."""
+        if self.time_step > 0:
+            change()
+            return
+        rho, u = self.density(), self.velocity()
+        change()
+        self._c.set_fields(_np.ascontiguousarray(rho).ravel(), _np.ascontiguousarray(u).ravel())
+
     # ---- running and results ----------------------------------------------
     def run(self, steps: int) -> "Solver":
         """Advance ``steps`` time steps (other Python threads keep running)."""
         _run_steps(self, steps)
+        if self._viscosity_note is not None:
+            self._check_viscosity()
         if self._reference:
             self._reference_age += int(steps)
         return self

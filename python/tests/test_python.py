@@ -209,3 +209,20 @@ def test_set_tau_and_diffusivity_match_new_solver(device):
     b.run(300)
     assert np.max(np.abs(a.velocity() - b.velocity())) < 1e-15
     assert np.max(np.abs(a.scalar() - b.scalar())) < 1e-14
+
+
+def test_started_programs_have_all_cores():
+    """The OpenMP runtime binds the main thread to one core: a program that Python starts must not
+    inherit it."""
+    import os
+    import subprocess
+    import sys
+    # of the program that started this one: this one would have a single core with the fault
+    if not hasattr(os, "sched_getaffinity") or len(os.sched_getaffinity(os.getppid())) < 2:
+        pytest.skip("needs Linux and more than one core")
+    code = ("import os, subprocess, sys; n = len(os.sched_getaffinity(0)); import lattiflow; "
+            "lattiflow.Solver((8, 8), device='cpu').run(1); child = 'import os; print(len(os.sched_getaffinity(0)))'; "
+            "print(n, subprocess.run([sys.executable, '-c', child], capture_output=True, text=True).stdout)")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout
+    before, after = out.split()[-2:]
+    assert after == before and int(after) > 1, out

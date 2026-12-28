@@ -210,6 +210,13 @@ class FlowMap:
         if getattr(solver, "_timed", None) or getattr(solver, "_amplitudes", None):
             raise NotImplementedError("lattiflow.ecs needs equations that do not change in time: the "
                                       "solver has a force, a source or an inlet that depends on time")
+        if getattr(solver, "_reactions", None):
+            raise NotImplementedError("lattiflow.ecs does not support reactions (set_reaction) yet")
+        if getattr(solver, "_force_formula", None) is not None or getattr(solver, "_buoyancy_fields", None):
+            raise NotImplementedError("lattiflow.ecs does not support a body force from lattiflow.formula or a "
+                                      "buoyancy that is a function of position yet")
+        if getattr(solver, "_viscosity", None) is not None:
+            raise NotImplementedError("lattiflow.ecs does not support a viscosity per cell (set_viscosity) yet")
         if getattr(solver, "has_phase_field", False):
             raise NotImplementedError("lattiflow.ecs does not support two fluids (add_phase_field) yet: "
                                       "the phase is not part of its state")

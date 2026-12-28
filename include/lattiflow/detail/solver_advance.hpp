@@ -12,16 +12,27 @@ namespace lattiflow::detail {
 template <class S, class Exec, class Real>
 template <bool General, bool Scalars, bool Sources, class Model, class Force>
 void KokkosSolver<S, Exec, Real>::stream_collide(const Force& F, const Model& model) {
+  if constexpr (Scalars && Sources) {
+    if (any_reaction()) return stream_collide_set<General, Scalars, Sources, true>(F, model);
+  }
+  stream_collide_set<General, Scalars, Sources, false>(F, model);
+}
+
+template <class S, class Exec, class Real>
+template <bool General, bool Scalars, bool Sources, bool React, class Model, class Force>
+void KokkosSolver<S, Exec, Real>::stream_collide_set(const Force& F, const Model& model) {
+  using ScalarSetK = ScalarSet<SS, Real, FView, CView, React>;
   // without sources the kernels get the base parts only (no force per cell, no
   // sponge, no source members)
   using FK = std::conditional_t<Sources, Force, ForcingBase<Real, CView>>;
   // the finite-volume scalars are left out (weno_scalar.hpp, LatticeScalarsOnly)
-  using SKBase = std::conditional_t<Sources, ScalarSetT, ScalarSetBase<SS, Real, FView, CView>>;
+  using SKBase = std::conditional_t<Sources, ScalarSetK, ScalarSetBase<SS, Real, FView, CView>>;
   using SKLattice = LatticeScalarsOnly<SKBase, Real, CView>;
   using SK = std::conditional_t<kIsEddy<Model>, EddyScalars<SKLattice, CView>, SKLattice>;
-  ScalarSetT set;
+  ScalarSetK set;
   set.n = int(scalars_.size());
   if constexpr (Sources) set.src = sources();
+  if constexpr (React) set.react = reactions();
   SK sk;
   for (int s = 0; s < set.n; ++s) {
     if (scalars_[s].fv) {

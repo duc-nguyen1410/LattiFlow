@@ -59,6 +59,17 @@ if(LATTIFLOW_CPU_ONLY AND Kokkos_DEVICES MATCHES "CUDA|HIP|SYCL")
     "Build one with: bash scripts/setup_wsl_env.sh --cpu")
 endif()
 
+# ccache, if it is installed, takes the files that did not change from its store, also after a change of
+# branch or in a new build folder. For a CPU build only: with a GPU, Kokkos puts its own launcher in front
+# of the compiler, which does not recognise the compiler behind a second one. -DCMAKE_CXX_COMPILER_LAUNCHER= turns it off.
+if(NOT DEFINED CMAKE_CXX_COMPILER_LAUNCHER AND NOT Kokkos_DEVICES MATCHES "CUDA|HIP|SYCL")
+  find_program(LATTIFLOW_CCACHE ccache)
+  if(LATTIFLOW_CCACHE)
+    set(CMAKE_CXX_COMPILER_LAUNCHER ${LATTIFLOW_CCACHE})
+    message(STATUS "LattiFlow: compiling with ${LATTIFLOW_CCACHE}")
+  endif()
+endif()
+
 # --- core library ------------------------------------------------------------
 # Only src/ sees Kokkos; the public headers in include/lattiflow/ are plain C++.
 option(LATTIFLOW_REFINED_3D "Build the refined solver for D3Q19 and D3Q27 (OFF: a much faster GPU build; a 3D refined solver then throws)" ON)
@@ -77,13 +88,24 @@ endforeach()
 if(NOT "16" IN_LIST LATTIFLOW_BLOCK_SIZES)
   message(FATAL_ERROR "LATTIFLOW_BLOCK_SIZES must contain 16, the default block size (got ${LATTIFLOW_BLOCK_SIZES})")
 endif()
+set(LATTIFLOW_LATTICES "D2Q9;D3Q19;D3Q27" CACHE STRING
+    "Lattices to build; fewer of them, e.g. D2Q9 alone for work in 2D, give a much shorter build")
+foreach(LF_LATTICE IN LISTS LATTIFLOW_LATTICES)
+  if(NOT LF_LATTICE MATCHES "^(D2Q9|D3Q19|D3Q27)$")
+    message(FATAL_ERROR "LATTIFLOW_LATTICES: ${LF_LATTICE} is not D2Q9, D3Q19 or D3Q27")
+  endif()
+endforeach()
+if(NOT LATTIFLOW_LATTICES)
+  message(FATAL_ERROR "LATTIFLOW_LATTICES is empty; give one or more of D2Q9, D3Q19, D3Q27")
+endif()
 # The solver kernels: translation units per lattice and precision (uniform grid) and per
 # lattice, precision and block size (refined), generated from src/*_instance.cpp.in, so that
 # the heavy template instances compile in parallel. The kernels of the time step are the
 # largest part: they have their own units (src/*_advance.cpp.in), one per collision model and
 # group of kernels below. The slowest come first in every list, so that the build starts them first.
 set(LATTIFLOW_KERNEL_SOURCES)
-set(LATTIFLOW_MODELS bgk hrr general eddy)
+set(LATTIFLOW_MODELS bgk hrr general eddy viscosity)
+set(LATTIFLOW_MODEL_viscosity "ViscosityModel<Real, typename SolverT<Exec>::CView>")  # set_viscosity()
 set(LATTIFLOW_MODEL_hrr "HrrModel<Real>")
 set(LATTIFLOW_MODEL_eddy "EddyModel<Real>")  # eddy diffusivity of the scalars (Smagorinsky model)
 set(LATTIFLOW_MODEL_general "CollisionModel<Real>")
@@ -109,7 +131,8 @@ set(LATTIFLOW_STEP_phase "LF_PHASE(LF_EXEC)")
 set(LATTIFLOW_STEPS_refined moments_sources moments scalars_sources scalars sources general plain halos fv
     moments_planes planes_scalars planes)
 set(LATTIFLOW_STEPS_uniform scalars_sources scalars sources general plain phase rotation rotation_scalars)
-# The model eddy has the kernels with scalars and sources only, which do for all its runs.
+# The models eddy and viscosity have the kernels with scalars and sources only, which do for all
+# their runs; viscosity is for the uniform grid.
 set(LATTIFLOW_NOT_EDDY "scalars|sources|general|plain|phase|rotation|moments.*|fv|planes")
 # Every solver gets one unit per collision model. A slow one is cut into more: after every group of
 # kernels in the 3D refined solvers; after two of the groups in the 3D uniform solvers, with a GPU
@@ -139,7 +162,8 @@ macro(lattiflow_kernel_units kind lattice name)
     foreach(step IN LISTS LATTIFLOW_STEPS_${kind})
       # no two-phase flow with HRR; the moments and the finite-volume scalars do not depend on the
       # collision model
-      if(NOT "${step}_${model}" MATCHES "phase_hrr|(moments.*|fv)_(hrr|general)|^(${LATTIFLOW_NOT_EDDY})_eddy$")
+      if(NOT "${step}_${model}" MATCHES "phase_hrr|(moments.*|fv)_(hrr|general)|^(${LATTIFLOW_NOT_EDDY})_(eddy|viscosity)$"
+         AND NOT "${kind}_${model}" STREQUAL "refined_viscosity")
         string(APPEND LF_KERNELS "${LATTIFLOW_STEP_${step}}\n")
         set(last ${step})
       endif()
@@ -155,13 +179,16 @@ endmacro()
 # D3Q19C: D3Q19 with the corrected equilibrium (Config::equilibrium), for the uniform solver only.
 foreach(LF_LATTICE D3Q27 D3Q19 D3Q19C D2Q9)
   string(TOLOWER ${LF_LATTICE} lattice)
-  foreach(LF_REAL IN LISTS LATTIFLOW_REALS)
-    lattiflow_kernel_units(uniform ${lattice} uniform_${lattice}_${LF_REAL})
-  endforeach()
+  string(REPLACE "D3Q19C" "D3Q19" built ${LF_LATTICE})
+  if(built IN_LIST LATTIFLOW_LATTICES)
+    foreach(LF_REAL IN LISTS LATTIFLOW_REALS)
+      lattiflow_kernel_units(uniform ${lattice} uniform_${lattice}_${LF_REAL})
+    endforeach()
+  endif()
 endforeach()
 foreach(LF_LATTICE D3Q27 D3Q19 D2Q9)
   string(TOLOWER ${LF_LATTICE} lattice)
-  if(LF_LATTICE STREQUAL "D2Q9" OR LATTIFLOW_REFINED_3D)
+  if(LF_LATTICE IN_LIST LATTIFLOW_LATTICES AND (LF_LATTICE STREQUAL "D2Q9" OR LATTIFLOW_REFINED_3D))
     foreach(LF_REAL IN LISTS LATTIFLOW_REALS)
       foreach(LF_BLOCK IN LISTS LATTIFLOW_BLOCK_SIZES)
         lattiflow_kernel_units(refined ${lattice} refined_${lattice}_${LF_REAL}_${LF_BLOCK})
@@ -175,7 +202,10 @@ add_library(lattiflow::lattiflow ALIAS lattiflow)
 target_include_directories(lattiflow PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
 target_include_directories(lattiflow PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-if(LATTIFLOW_REFINED_3D)
+foreach(LF_LATTICE IN LISTS LATTIFLOW_LATTICES)
+  target_compile_definitions(lattiflow PRIVATE LATTIFLOW_${LF_LATTICE})
+endforeach()
+if(LATTIFLOW_REFINED_3D AND LATTIFLOW_LATTICES MATCHES "D3Q")
   target_compile_definitions(lattiflow PRIVATE LATTIFLOW_REFINED_3D)
 endif()
 if(LATTIFLOW_SINGLE_PRECISION)

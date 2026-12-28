@@ -297,6 +297,27 @@ struct PorousZone {
   double forchheimer = -1.0;
 };
 
+// A formula per cell (Solver::set_reaction, set_viscosity): operations on a stack, in the order of
+// evaluation. Constant pushes value; X, Y, Z push the index of the cell; Scalar pushes the value of
+// scalar number `value`; Time pushes the number of the step, ShearRate the shear rate per time step and
+// VelocityX, Y, Z the velocity (only where a call says so); the others take their arguments from the stack (Where: condition, then, else).
+// A ready law is one operation followed by its constants (operation Constant):
+//   Decay(s), k               -k C_s
+//   Logistic(s), r, 1 / K     r C_s (1 - C_s / K)
+//   MichaelisMenten(s), v, m  -v C_s / (m + C_s)
+//   SecondOrder(s), k, q      k C_s C_q
+struct Formula {
+  enum Op : int {
+    Constant, X, Y, Z, Time, ShearRate, VelocityX, VelocityY, VelocityZ, Scalar, Add, Subtract, Multiply, Divide, Power, Minimum, Maximum, Less,
+    LessEqual, Where, Exp, Log, Sqrt, Sin, Cos, Tanh, Abs, Decay, Logistic, MichaelisMenten,
+    SecondOrder
+  };
+  std::vector<int> op;
+  std::vector<double> value;  // as many as op; used by Constant, Scalar and the ready laws
+};
+inline constexpr int kMaxFormulaOps = 64;   // of the reactions of all scalars together; of each other formula
+inline constexpr int kMaxFormulaStack = 8;  // values waiting at one time
+
 // Source term Q of a scalar (Solver::set_scalar_source):
 //   dC/dt + div(C u) = D lap C + Q,   Q = rate + velocity . (rho u) + field(x).
 // Per time step, lattice units. `velocity` multiplies the mass flux rho u, the
@@ -710,6 +731,48 @@ class Solver {
   // (docs/algorithms/scalar.md). The value does not jump when the source
   // changes. Not part of a checkpoint: set it again before load_checkpoint().
   virtual void set_scalar_source(int s, const ScalarSource& source) = 0;
+  // Reaction of scalar s: the source R(C_0, C_1, ..., x, y, z) per time step (Formula above), added to
+  // set_scalar_source(); an empty Formula removes it. Second order in time, evaluated with the values of
+  // the step itself (docs/algorithms/scalar.md), so a run holds no history of it. The value does not
+  // jump when the reaction changes. Not part of a checkpoint: set it again before load_checkpoint().
+  // Lattice scalars of the regular Solver on one device; not with the adjoint.
+  virtual void set_reaction(int /*s*/, const Formula& /*reaction*/) {
+    throw std::logic_error("lattiflow::set_reaction: needs the regular Solver on one device (not with MPI)");
+  }
+
+  // Body force per unit volume from one formula per component, F(x, y, z, t, u, C_0, C_1, ...) in lattice
+  // units, added to set_body_force_field(); an empty list removes it. Evaluated before every step
+  // (detail/force_formula.hpp), second order in time. Set it before the initial state. The formulas are
+  // not part of a checkpoint: set them again before load_checkpoint(). Lattice scalars of the regular
+  // Solver on one device; not with two fluids or the adjoint.
+  virtual void set_body_force_formula(const std::vector<Formula>& /*force*/) {
+    throw std::logic_error("lattiflow::set_body_force_formula: needs the regular Solver on one device");
+  }
+  // Buoyancy F = b(x) (C_s - reference) with b of shape (dim, nx, ny, nz), next to set_buoyancy(); an
+  // empty b removes it. The rules of set_body_force_formula() hold.
+  virtual void set_buoyancy_field(int /*s*/, const std::vector<double>& /*b*/, double /*reference*/) {
+    throw std::logic_error("lattiflow::set_buoyancy_field: needs the regular Solver on one device");
+  }
+  // Source of scalar s from a formula Q(x, y, z, t) per time step, in place of ScalarSource::field; the
+  // next set_scalar_source() removes it. The value does not jump. Lattice scalars.
+  virtual void set_scalar_source_formula(int /*s*/, const Formula& /*source*/) {
+    throw std::logic_error("lattiflow::set_scalar_source_formula: needs the regular Solver on one device");
+  }
+
+  // Kinematic viscosity of each cell, nu(x, y, z, C_0, C_1, ..., shear_rate) in lattice units, in place
+  // of (tau - 1/2) / 3; an empty Formula goes back to that. shear_rate = sqrt(2 S_ab S_ab), of the step
+  // before. Values below `lowest` or above `highest` are set to these limits. The formula is evaluated
+  // before every step, or once when it reads the position alone. The shear rate is part of a
+  // checkpoint, the formula is not: set it again before load_checkpoint(). Lattice scalars of the
+  // regular Solver on one device; not with LES, HRR, porous zones, two fluids or the adjoint.
+  virtual void set_viscosity(const Formula& /*nu*/, double /*lowest*/, double /*highest*/) {
+    throw std::logic_error("lattiflow::set_viscosity: needs the regular Solver on one device (not with MPI)");
+  }
+  // The viscosity of each cell (nx, ny, nz) now, and the number of cells whose formula is outside the limits.
+  virtual std::vector<double> viscosity_field() const {
+    throw std::logic_error("lattiflow::viscosity_field: needs the regular Solver on one device");
+  }
+  virtual long long viscosity_limited() const { return 0; }
 
   // ---- sponge (relaxation) layers -------------------------------------------
   // Relax the flow and the scalars towards targets where Sponge::rate > 0, e.g.

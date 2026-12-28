@@ -58,6 +58,7 @@
 #include "lattiflow/detail/derivatives.hpp"
 #include "lattiflow/detail/equilibrium.hpp"
 #include "lattiflow/detail/fields.hpp"
+#include "lattiflow/detail/force_formula.hpp"
 #include "lattiflow/detail/forcing.hpp"
 #include "lattiflow/detail/grid.hpp"
 #include "lattiflow/detail/moments.hpp"
@@ -108,7 +109,6 @@ class KokkosSolver final : public Solver {
   // has kernels of its own (ForcingRot in forcing.hpp).
   using RotView = Kokkos::View<const Real* [4], DeviceT>;
   using ForcingRotT = ForcingRot<Real, CView, RotView>;
-  using ScalarSetT = ScalarSet<SS, Real, FView, CView>;
   using ScalarSourcesT = ScalarSources<Real, CView>;
   using LinkIdx = Kokkos::View<int***, Layout, DeviceT>;
   using LinkQ = Kokkos::View<float**, Kokkos::LayoutRight, DeviceT>;
@@ -209,12 +209,13 @@ class KokkosSolver final : public Solver {
     if (S::dim == 2) uz = 0.0;
     clear_ibm_field();
     mark_state();
-    with_rotation(state_forcing_, state_rot_, [&](const auto& F) {
+    shear_known_ = false;
+    fill_state([&](const auto& F) {
       fill_uniform<S, Exec>(f_, f_next_, flags_, table_, F, brinkman_skip(), viscosity(),
                             rho, ux, uy, uz);
     });
     refill_scalars();
-    time_step_ = 0;
+    time_step_ = flow_step_ = 0;
   }
 
   void set_fields(const std::vector<double>& rho, const std::vector<double>& u) override {
@@ -234,12 +235,13 @@ class KokkosSolver final : public Solver {
     auto d_u = Kokkos::create_mirror_view_and_copy(Mem(), h_u);
     clear_ibm_field();
     mark_state();
-    with_rotation(state_forcing_, state_rot_, [&](const auto& F) {
+    shear_known_ = false;
+    fill_state([&](const auto& F) {
       fill_from_fields<S, Exec>(f_, f_next_, flags_, table_, F, brinkman_skip(),
                                 viscosity(), d_rho, d_u);
     });
     refill_scalars();
-    time_step_ = 0;
+    time_step_ = flow_step_ = 0;
   }
 
   // ---- geometry, boundaries and forcing -----------------------------------
@@ -505,9 +507,26 @@ class KokkosSolver final : public Solver {
       any = any || v != 0.0;
     }
     // New views: state_forcing_ keeps the old ones until the next step.
-    for (int k = 0; k < S::dim; ++k)
-      force_field_[k] = any ? to_cells(f.data() + k * n, "lattiflow::body_force_field") : CView();
+    for (int k = 0; k < S::dim; ++k) {
+      force_base_[k] = any ? to_cells(f.data() + k * n, "lattiflow::body_force_field") : CView();
+      if (!has_force_formula()) force_field_[k] = force_base_[k];
+    }
     Kokkos::fence();
+  }
+
+  void set_body_force_formula(const std::vector<Formula>& force) override {
+    if (!force.empty() && int(force.size()) != S::dim)
+      throw std::invalid_argument("lattiflow::set_body_force_formula: one formula per component is needed");
+    for (const Formula& f : force) {
+      check_formula(f, "set_body_force_formula", kReadsTime | kReadsVelocity);
+      if (f.op.size() > std::size_t(kMaxFormulaOps))
+        throw std::invalid_argument("lattiflow::set_body_force_formula: a component has " +
+                                    std::to_string(f.op.size()) + " operations, at most " +
+                                    std::to_string(kMaxFormulaOps) + " are possible");
+      for (int s = 0; s < int(scalars_.size()); ++s)
+        if (scalars_[s].fv && names(f, s)) no_fv_force("set_body_force_formula");
+    }
+    change_force([&] { force_formula_ = force; });
   }
 
   // ---- scalars -------------------------------------------------------------
@@ -561,6 +580,9 @@ class KokkosSolver final : public Solver {
                                " GiB but only " + std::to_string(avail / 1073741824.0) +
                                " GiB is free on " + Exec::name());
     ScalarField f;
+    if (any_reaction())
+      throw std::logic_error("lattiflow::add_scalar: a finite-volume scalar cannot be combined with a "
+                             "reaction (set_reaction) yet");
     f.fv = true;
     f.scheme = scheme;
     f.h = FView("lattiflow::h_fv", cfg_.nx, cfg_.ny, cfg_.nz, 0);
@@ -616,10 +638,12 @@ class KokkosSolver final : public Solver {
       Kokkos::fence();
       return;
     }
-    with_output_forcing([&](const auto& F) {
-      fill_scalar<S, SS, Exec>(sc.h, sc.h_next, sc.c, f_, flags_, table_, F,
-                               state_viscosity_, ScalarView(), value, sources(), s,
-                               adj_.state_alpha());
+    with_reactions(s, [&] {
+      with_output_forcing([&](const auto& F) {
+        fill_scalar<S, SS, Exec>(sc.h, sc.h_next, sc.c, f_, flags_, table_, F,
+                                 state_viscosity_, ScalarView(), value, sources(), s,
+                                 adj_.state_alpha());
+      });
     });
     Kokkos::fence();
   }
@@ -639,9 +663,11 @@ class KokkosSolver final : public Solver {
       Kokkos::fence();
       return;
     }
-    with_output_forcing([&](const auto& F) {
-      fill_scalar<S, SS, Exec>(sc.h, sc.h_next, sc.c, f_, flags_, table_, F,
-                               state_viscosity_, dv, 0.0, sources(), s, adj_.state_alpha());
+    with_reactions(s, [&] {
+      with_output_forcing([&](const auto& F) {
+        fill_scalar<S, SS, Exec>(sc.h, sc.h_next, sc.c, f_, flags_, table_, F,
+                                 state_viscosity_, dv, 0.0, sources(), s, adj_.state_alpha());
+      });
     });
     Kokkos::fence();
   }
@@ -675,8 +701,105 @@ class KokkosSolver final : public Solver {
     for (int k = 0; k < 3; ++k) sc.g[k] = k < S::dim ? src.velocity[k] : 0.0;
     const bool any = std::any_of(src.field.begin(), src.field.end(), [](double v) { return v != 0.0; });
     sc.q = any ? to_cells(src.field.data(), "lattiflow::scalar_source") : CView();
+    sc.q_formula = Formula();
     shift_source(s, before, sources());
     Kokkos::fence();
+  }
+
+  void set_scalar_source_formula(int s, const Formula& source) override {
+    ScalarField& sc = field(s, "set_scalar_source_formula");
+    if (sc.fv)
+      throw std::logic_error("lattiflow::set_scalar_source_formula: finite-volume scalars "
+                             "(ScalarScheme::Weno5, Muscl, ...) do not support a source formula yet");
+    check_formula(source, "set_scalar_source_formula", kReadsTime);
+    for (std::size_t j = 0; j < source.op.size(); ++j)
+      if (reads(source, j))
+        throw std::invalid_argument("lattiflow::set_scalar_source_formula: a source that depends on a scalar "
+                                    "is a reaction (set_reaction)");
+    if (source.op.size() > std::size_t(kMaxFormulaOps))
+      throw std::invalid_argument("lattiflow::set_scalar_source_formula: the formula has " +
+                                  std::to_string(source.op.size()) + " operations, at most " +
+                                  std::to_string(kMaxFormulaOps) + " are possible");
+    const ScalarSourcesT before = sources();
+    if (!before.on[s]) refresh_value(s);
+    sc.q_formula = source;
+    sc.q = source.op.empty() ? CView() : CView("lattiflow::scalar_source", cfg_.nx, cfg_.ny, cfg_.nz);
+    fill_sources(double(time_step_));
+    shift_source(s, before, sources());
+    Kokkos::fence();
+  }
+
+  void set_reaction(int s, const Formula& reaction) override {
+    ScalarField& sc = field(s, "set_reaction");
+    if (any_fv())
+      throw std::logic_error("lattiflow::set_reaction: finite-volume scalars (ScalarScheme::Weno5, Muscl, "
+                             "...) do not support reactions yet, nor does a lattice scalar next to one");
+    check_formula(reaction, "set_reaction", 0);
+    std::size_t ops = reaction.op.size();
+    for (const ScalarField& o : scalars_)
+      if (&o != &sc) ops += o.reaction.op.size();
+    if (ops > std::size_t(kMaxFormulaOps))
+      throw std::invalid_argument("lattiflow::set_reaction: the reactions of all scalars have " +
+                                  std::to_string(ops) + " operations, at most " +
+                                  std::to_string(kMaxFormulaOps) + " are possible");
+    for (int k = 0; k < int(scalars_.size()); ++k)  // the values that the formula reads
+      if (!source_on(k)) refresh_value(k);
+    with_reactions(kNoScalar, [&] { sc.reaction = reaction; });
+    Kokkos::fence();
+  }
+
+  void set_viscosity(const Formula& nu, double lowest, double highest) override {
+    if (nu.op.empty()) {
+      viscosity_formula_ = Formula();
+      nu_rate_ = nu_shear_ = CView();
+      return;
+    }
+    check_formula(nu, "set_viscosity", kReadsShearRate);
+    if (nu.op.size() > std::size_t(kMaxFormulaOps))
+      throw std::invalid_argument("lattiflow::set_viscosity: the formula has " +
+                                  std::to_string(nu.op.size()) + " operations, at most " +
+                                  std::to_string(kMaxFormulaOps) + " are possible");
+    if (!(lowest > 0.0 && highest >= lowest && std::isfinite(highest)))
+      throw std::invalid_argument("lattiflow::set_viscosity: the limits must be 0 < lowest <= highest");
+    check_viscosity_support("set_viscosity");
+    for (int s = 0; s < int(scalars_.size()); ++s)  // the values that the formula reads
+      if (!source_on(s)) refresh_value(s);
+    viscosity_formula_ = nu;
+    nu_lowest_ = lowest;
+    nu_highest_ = highest;
+    nu_fixed_ = std::all_of(nu.op.begin(), nu.op.end(), [](int o) {
+      return o != Formula::Scalar && o != Formula::ShearRate && o < Formula::Decay;
+    });
+    if (!nu_rate_.data()) nu_rate_ = CView("lattiflow::viscosity_rate", cfg_.nx, cfg_.ny, cfg_.nz);
+    if (std::find(nu.op.begin(), nu.op.end(), int(Formula::ShearRate)) == nu.op.end()) {
+      nu_shear_ = CView();
+    } else if (!nu_shear_.data()) {
+      nu_shear_ = CView("lattiflow::shear_rate", cfg_.nx, cfg_.ny, cfg_.nz);
+      shear_known_ = false;
+    }
+    update_viscosity();
+    Kokkos::fence();
+  }
+
+  std::vector<double> viscosity_field() const override {
+    std::vector<double> out(std::size_t(cells_), viscosity());
+    if (!has_viscosity()) return out;
+    if (!nu_fixed_) update_viscosity();
+    const auto rate = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), nu_rate_);
+    HostScalar h(out.data(), cfg_.nx, cfg_.ny, cfg_.nz);
+    for (int x = 0; x < cfg_.nx; ++x)
+      for (int y = 0; y < cfg_.ny; ++y)
+        for (int z = 0; z < cfg_.nz; ++z) h(x, y, z) = (1.0 / double(rate(x, y, z)) - 0.5) / 3.0;
+    return out;
+  }
+
+  long long viscosity_limited() const override {
+    if (!has_viscosity()) return 0;
+    long long n = 0;
+    Kokkos::parallel_reduce("lattiflow::viscosity_limited",
+                            Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>>(0, cells_),
+                            viscosity_fill(), n);
+    return n;
   }
 
   void set_sponge(const Sponge& sp) override {
@@ -820,6 +943,22 @@ class KokkosSolver final : public Solver {
     Kokkos::fence();
   }
 
+  void set_buoyancy_field(int s, const std::vector<double>& b, double reference) override {
+    ScalarField& sc = field(s, "set_buoyancy_field");
+    const std::size_t n = std::size_t(cells_);
+    if (!b.empty() && b.size() != n * S::dim)
+      throw std::invalid_argument("lattiflow::set_buoyancy_field: got " + std::to_string(b.size()) +
+                                  " values, expected dim*nx*ny*nz = " + std::to_string(n * S::dim));
+    if (!std::all_of(b.begin(), b.end(), [](double v) { return std::isfinite(v); }))
+      throw std::invalid_argument("lattiflow::set_buoyancy_field: the buoyancy must be finite in every cell");
+    if (sc.fv && !b.empty()) no_fv_force("set_buoyancy_field");
+    change_force([&] {
+      for (int k = 0; k < S::dim; ++k)
+        sc.buoyancy[k] = b.empty() ? CView() : to_cells(b.data() + k * n, "lattiflow::buoyancy_field");
+      sc.buoyancy_reference = reference;
+    });
+  }
+
   // ---- time stepping -----------------------------------------------------
   void run(int steps) override {
     if (steps < 0) throw std::invalid_argument("lattiflow::run: steps must be >= 0");
@@ -892,6 +1031,9 @@ class KokkosSolver final : public Solver {
 
   void set_populations(const std::vector<double>& values, int which) override {
     if (which >= 0) no_populations(which, "set_populations");
+    if (which >= 0 && any_reaction())
+      throw std::logic_error("lattiflow::set_populations: not for a scalar while a reaction is set "
+                             "(set_reaction)");
     FView dst = which < 0 ? f_ : field(which, "set_populations").h;
     const int q = int(dst.extent(3));
     if (values.size() != std::size_t(cells_) * q)
@@ -901,7 +1043,7 @@ class KokkosSolver final : public Solver {
     HostPops h(const_cast<double*>(values.data()), cfg_.nx, cfg_.ny, cfg_.nz, q);
     auto d = Kokkos::create_mirror_view_and_copy(Mem(), h);
     copy_populations<Exec>(dst, d);
-    if (which < 0) mark_state();  // the outputs read f* with the force set now
+    if (which < 0) mark_state(), shear_known_ = force_prev_known_ = false;  // the outputs read f* with the force set now
     if (which >= 0 && source_on(which)) {  // sum_i h_i = C + Q/2
       with_output_forcing([&](const auto& F) {
         scalar_from_populations<S, SS, Exec>(dst, scalars_[which].c, f_, flags_, table_,
@@ -1008,6 +1150,8 @@ class KokkosSolver final : public Solver {
                       precision_name(sizeof(Real)), 1);
     w.header("scalars", static_cast<long long>(scalars_.size()));
     w.header("phase field", phase_on_ ? "on" : "off");
+    if (has_viscosity()) w.header("viscosity", "formula");
+    if (has_force_formula()) w.header("body force", "formula");
     w.header("boundary cells", static_cast<long long>(bc.size()));
     w.header("immersed bodies", static_cast<long long>(ibm_.size()));
     w.header("IBM markers", static_cast<long long>(ib_pos_.extent(0)));
@@ -1020,6 +1164,9 @@ class KokkosSolver final : public Solver {
       save_buffers(w, sc.h, sc.h_next, bc);
       write_view(w, sc.c);
     }
+    if (has_viscosity()) write_view(w, nu_shear_);
+    if (has_force_formula())
+      for (int k = 0; k < S::dim; ++k) write_view(w, force_field_[k]), write_view(w, force_prev_[k]);
     if (phase_on_) {
       save_buffers(w, ph_h_, ph_h_next_, bc);
       write_view(w, ph_phi_);
@@ -1068,10 +1215,12 @@ class KokkosSolver final : public Solver {
                  precision_name(sizeof(Real)), 1);
     r.expect("scalars", static_cast<long long>(scalars_.size()));
     r.expect("phase field", phase_on_ ? "on" : "off");
+    if (has_viscosity()) r.expect("viscosity", "formula");
+    if (has_force_formula()) r.expect("body force", "formula");
     r.expect("boundary cells", static_cast<long long>(bc.size()));
     r.expect("immersed bodies", static_cast<long long>(ibm_.size()));
     r.expect("IBM markers", static_cast<long long>(ib_pos_.extent(0)));
-    time_step_ = r.value<std::int64_t>();
+    time_step_ = flow_step_ = r.value<std::int64_t>();
     load_buffers(r, f_, f_next_, bc, "flow populations");
     mark_state();
     r.array(state_forcing_.f, 3, "force of the last step");
@@ -1081,6 +1230,12 @@ class KokkosSolver final : public Solver {
       load_buffers(r, sc.h, sc.h_next, bc, "scalar populations");
       read_view(r, sc.c, "scalar values");
     }
+    if (has_viscosity()) read_view(r, nu_shear_, "shear rate");
+    if (has_force_formula())
+      for (int k = 0; k < S::dim; ++k)
+        read_view(r, force_field_[k], "body force"), read_view(r, force_prev_[k], "body force");
+    shear_known_ = force_prev_known_ = true;
+    fill_sources(double(time_step_));
     if (phase_on_) {
       load_buffers(r, ph_h_, ph_h_next_, bc, "phase-field populations");
       read_view(r, ph_phi_, "phase field");
@@ -1255,7 +1410,7 @@ class KokkosSolver final : public Solver {
     fill_phase<S, Exec>(f_, f_next_, ph_h_, ph_h_next_, ph_phi_, ph_p_, ph_u_, flags_, dv, dp,
                         phase_params());
     Kokkos::fence();
-    time_step_ = 0;
+    time_step_ = flow_step_ = 0;
   }
 
   std::vector<double> phase() const override {
@@ -1473,7 +1628,7 @@ class KokkosSolver final : public Solver {
     const double gb = -gravity_[axis] * sc.expansion;
     r.prandtl = nu / kappa;
     r.rayleigh = gb * dT * H * H * H / (nu * kappa);
-    r.dissipation_u = gb != 0.0 ? 1.0 + eps_u * std::pow(H, 4) * r.prandtl * r.prandtl /
+    r.dissipation_u = gb != 0.0 && !has_viscosity() ? 1.0 + eps_u * std::pow(H, 4) * r.prandtl * r.prandtl /
                                             (nu * nu * nu * r.rayleigh)
                                 : std::nan("");
     return r;
@@ -1813,6 +1968,9 @@ class KokkosSolver final : public Solver {
       if (o.method == "moments") {
         if (!fr.empty())
           throw std::invalid_argument("lattiflow::" + q + ": method 'moments' is for the solver's own flow");
+        if (has_viscosity())
+          throw std::logic_error("lattiflow::" + q + ": method 'moments' does not support a viscosity per "
+                                 "cell (set_viscosity) yet; use method 'fd'");
         const PostView sr = buffer("q:strain_rate_moments", d * d);
         with_rotation(forcing(), rot_, [&](const auto& F) {
           strain_rate_moments<S, Exec>(f_, flags_, table_, F, link_row_, link_q_,
@@ -1864,7 +2022,8 @@ class KokkosSolver final : public Solver {
     if (q == "wall_shear_stress") {
       const PostView rho = resolve(FieldRef("density"), o.dx, "input").v;
       const PostView b = buffer(key, d);
-      wall_shear<Exec>(u.v, rho, flags_, table_, g, viscosity(), b);
+      wall_shear<Exec>(u.v, rho, flags_, table_, g, has_viscosity() ? 1.0 : viscosity(), b);
+      if (has_viscosity()) times_viscosity(b);
       return make_post(b, {d});
     }
     struct Entry {
@@ -1887,7 +2046,9 @@ class KokkosSolver final : public Solver {
       const int nc = grad_quantity_components(e.kind, d);
       const bool ratio = e.kind == GradQuantity::OmegaParts || e.kind == GradQuantity::LiutexOmegaParts;
       const PostView b = buffer(ratio ? key + ":parts" : key, nc);
-      gradient_quantity<Exec>(e.kind, u.v, flags_, g, viscosity(), b);
+      const bool per_cell = e.kind == GradQuantity::Dissipation && has_viscosity();
+      gradient_quantity<Exec>(e.kind, u.v, flags_, g, per_cell ? 1.0 : viscosity(), b);
+      if (per_cell) times_viscosity(b);
       if (ratio) {
         const PostView r = buffer(key, 1);
         omega_ratio<Exec>(b, e.kind == GradQuantity::OmegaParts ? 1 : 0, flags_, r);
@@ -2105,7 +2266,8 @@ class KokkosSolver final : public Solver {
     else if (rot_.data() != nullptr)
       no = "a rotation that differs from plane to plane (set_rotation_profile, a Stokes drift)";
     else if (force_field_[0].data() != nullptr) no = "a body force per cell (set_body_force_field)";
-    else if (any_source()) no = "scalar source terms (set_scalar_source)";
+    else if (any_source()) no = "scalar source terms (set_scalar_source) and reactions (set_reaction)";
+    else if (has_viscosity()) no = "a viscosity per cell (set_viscosity)";
     else if (!shape && shape_.active()) no = "shape markers or links (use the shape_* functions)";
     else if (!scalars_.empty() && !with_scalars) no = "scalars";
     else if (!ibm_.empty()) no = "immersed bodies (IBM)";
@@ -2218,6 +2380,10 @@ class KokkosSolver final : public Solver {
     bool relax = false;       // relaxed by the sponge
     double target = 0.0;      // towards this value, or
     CView target_field;       // towards this profile
+    Formula q_formula;        // set_scalar_source_formula: fills q before every step, or empty
+    Formula reaction;         // set_reaction, or empty
+    CView buoyancy[3];        // set_buoyancy_field, or empty
+    double buoyancy_reference = 0.0;
   };
 
   // Scalar s has a source term or is relaxed by the sponge: its value is
@@ -2225,7 +2391,93 @@ class KokkosSolver final : public Solver {
   bool source_on(int s) const {
     const ScalarField& sc = scalars_[s];
     return sc.rate != 0.0 || sc.g[0] != 0.0 || sc.g[1] != 0.0 || sc.g[2] != 0.0 ||
-           sc.q.data() != nullptr || (sponge_sig_.data() != nullptr && sc.relax);
+           sc.q.data() != nullptr || (sponge_sig_.data() != nullptr && sc.relax) ||
+           in_reaction(s) || names(viscosity_formula_, s) || sc.buoyancy[0].data() != nullptr ||
+           std::any_of(force_formula_.begin(), force_formula_.end(),
+                       [&](const Formula& f) { return names(f, s); });
+  }
+  bool any_reaction() const {
+    for (const ScalarField& sc : scalars_)
+      if (!sc.reaction.op.empty()) return true;
+    return false;
+  }
+  // Entry j of a formula names a scalar in value[j].
+  static bool reads(const Formula& r, std::size_t j) {
+    return r.op[j] == Formula::Scalar || r.op[j] >= Formula::Decay ||
+           (j >= 2 && r.op[j - 2] == Formula::SecondOrder);
+  }
+  // Scalar s reacts, or a reaction reads its value.
+  bool in_reaction(int s) const {
+    if (!scalars_[s].reaction.op.empty()) return true;
+    for (const ScalarField& sc : scalars_)
+      if (names(sc.reaction, s)) return true;
+    return false;
+  }
+  // The formula reads the value of scalar s.
+  static bool names(const Formula& r, int s) {
+    for (std::size_t j = 0; j < r.op.size(); ++j)
+      if (reads(r, j) && int(r.value[j]) == s) return true;
+    return false;
+  }
+  // A formula that every cell can evaluate: known operations, the stack within its limits.
+  static constexpr int kReadsTime = 1, kReadsShearRate = 2, kReadsVelocity = 4;  // next to x and C
+  void check_formula(const Formula& r, const char* what, int more) const {
+    const auto bad = [&](const std::string& why) {
+      throw std::invalid_argument(std::string("lattiflow::") + what + ": " + why);
+    };
+    if (r.op.size() != r.value.size()) bad("op and value need the same length");
+    const auto scalar = [&](std::size_t j) {
+      const double v = r.value[j];
+      if (!(v >= 0 && v < double(scalars_.size())) || v != std::floor(v))
+        bad("the formula reads scalar " + std::to_string(v) + ", there are " +
+            std::to_string(scalars_.size()));
+    };
+    int t = 0;
+    for (std::size_t j = 0; j < r.op.size(); ++j) {
+      const int o = r.op[j];
+      int need = 0;
+      if (o < 0 || o > Formula::SecondOrder) bad("unknown operation " + std::to_string(o));
+      if (o == Formula::Time && !(more & kReadsTime)) bad("the formula cannot read the time");
+      if (o == Formula::ShearRate && !(more & kReadsShearRate)) bad("the formula cannot read the shear rate");
+      if (o >= Formula::VelocityX && o <= Formula::VelocityZ && !(more & kReadsVelocity))
+        bad("the formula cannot read the velocity");
+      if (o >= Formula::Decay) {  // a ready law and its constants
+        const std::size_t k = o == Formula::Decay ? 1 : 2;
+        if (j + k >= r.op.size()) bad("a ready law without its constants");
+        for (std::size_t i = 1; i <= k; ++i)
+          if (r.op[j + i] != Formula::Constant) bad("a ready law without its constants");
+        scalar(j);
+        if (o == Formula::SecondOrder) scalar(j + 2);
+        j += k;
+        ++t;
+      } else if (o <= Formula::Scalar) {
+        if (o == Formula::Scalar) scalar(j);
+        ++t;
+      } else {
+        need = o == Formula::Where ? 3 : o <= Formula::LessEqual ? 2 : 1;
+        if (t < need) bad("an operation without its arguments");
+        t -= need - 1;
+      }
+      if (t > kMaxFormulaStack) bad("the formula is nested too deeply");
+    }
+    if (!r.op.empty() && t != 1) bad("the formula must leave one value");
+  }
+  // The reactions as passed to the kernels.
+  Reactions<Real> reactions() const {
+    Reactions<Real> k;
+    int n = 0;
+    for (int s = 0; s < kMaxScalars; ++s) {
+      k.begin[s] = short(n);
+      if (s >= int(scalars_.size())) continue;
+      const Formula& r = scalars_[s].reaction;
+      for (std::size_t j = 0; j < r.op.size(); ++j, ++n) {
+        k.op[n] = static_cast<signed char>(r.op[j]);
+        k.val[n] = Real(r.value[j]);
+        if (reads(r, j) && int(r.value[j]) != s) k.mixed = true;
+      }
+    }
+    k.begin[kMaxScalars] = short(n);
+    return k;
   }
   bool any_source() const {
     for (int s = 0; s < int(scalars_.size()); ++s)
@@ -2274,9 +2526,34 @@ class KokkosSolver final : public Solver {
     compute_scalar<SS, Exec>(scalars_[s].h, flags_, table_, scalars_[s].c, s, CView());
   }
 
+  // Runs change(), which alters values or reactions of the scalars, and keeps the stored
+  // populations at sum_i h_i = C + Q/2 with the reaction part of Q. change() has filled the
+  // populations of scalar `fresh` anew, without a reaction (kNoScalar: of none, kAllScalars).
+  static constexpr int kNoScalar = -1, kAllScalars = -2;
+  template <class Change>
+  void with_reactions(int fresh, const Change& change) {
+    std::array<CView, kMaxScalars> before;
+    for (int s = 0; s < int(scalars_.size()); ++s)
+      if (!scalars_[s].reaction.op.empty() && s != fresh && fresh != kAllScalars)
+        before[s] = reaction_rate(s);
+    change();
+    for (int s = 0; s < int(scalars_.size()); ++s) {
+      const CView after = scalars_[s].reaction.op.empty() ? CView() : reaction_rate(s);
+      if (before[s].data() == nullptr && after.data() == nullptr) continue;
+      with_output_forcing([&](const auto& F) {
+        shift_reaction<S, SS, Exec>(scalars_[s].h, f_, flags_, table_, F, state_viscosity_, before[s],
+                                    after);
+      });
+    }
+  }
+
   // Every scalar at its present values, in equilibrium with the velocity of f_ (a new
   // initial state of the flow).
   void refill_scalars() {
+    with_reactions(kAllScalars, [&] { fill_scalars_again(); });
+    Kokkos::fence();
+  }
+  void fill_scalars_again() {
     ScalarView v;
     for (int s = 0; s < int(scalars_.size()); ++s) {
       ScalarField& sc = scalars_[s];
@@ -2356,12 +2633,183 @@ class KokkosSolver final : public Solver {
     return true;
   }
 
+  // ---- force and sources from a formula (force_formula.hpp) ------------------------
+  bool has_force_formula() const {
+    return !force_formula_.empty() ||
+           std::any_of(scalars_.begin(), scalars_.end(),
+                       [](const ScalarField& sc) { return sc.buoyancy[0].data() != nullptr; });
+  }
+  // The force depends on the state of the flow.
+  bool force_reads_flow() const {
+    for (const Formula& f : force_formula_)
+      for (int o : f.op)
+        if (o >= Formula::VelocityX && o <= Formula::Scalar) return true;
+    return std::any_of(scalars_.begin(), scalars_.end(),
+                       [](const ScalarField& sc) { return sc.buoyancy[0].data() != nullptr; });
+  }
+  [[noreturn]] static void no_fv_force(const char* what) {
+    throw std::logic_error(std::string("lattiflow::") + what + ": finite-volume scalars "
+                           "(ScalarScheme::Weno5, Muscl, ...) are not supported yet");
+  }
+  // set() changes the formula or the buoyancy fields. The state keeps the views of its own force.
+  template <class Set>
+  void change_force(const Set& set) {
+    const bool before = has_force_formula();
+    for (int s = 0; s < int(scalars_.size()); ++s)  // the values that the force reads
+      if (!source_on(s)) refresh_value(s);
+    set();
+    const bool now = has_force_formula();
+    for (int k = 0; k < S::dim; ++k) {
+      if (!now) force_field_[k] = force_base_[k];
+      else if (!before) force_field_[k] = CView("lattiflow::body_force", cfg_.nx, cfg_.ny, cfg_.nz);
+      if (!force_reads_flow()) force_prev_[k] = CView();
+      else if (!force_prev_[k].data()) force_prev_[k] = CView("lattiflow::body_force_prev", cfg_.nx, cfg_.ny, cfg_.nz);
+    }
+    force_prev_known_ = false;
+    Kokkos::fence();
+  }
+  // The force for the step that ends at `time`; last: the force of the step before.
+  void update_force(const ForcingT& last, const RotView& rot, double time) {
+    const bool in_double = std::any_of(force_formula_.begin(), force_formula_.end(), [](const Formula& f) {
+      return std::find(f.op.begin(), f.op.end(), int(Formula::Time)) != f.op.end();
+    });
+    with_rotation(last, rot, [&](const auto& F) {
+      if (in_double) fill_force<double>(F, time);
+      else fill_force<Real>(F, time);
+    });
+    force_prev_known_ = true;
+  }
+  template <class T, class Force>
+  void fill_force(const Force& last, double time) {
+    ForceFill<S, T, FView, CView, FlagView, TableView, Force> k;
+    for (int c = 0; c < int(force_formula_.size()); ++c) k.formula[c] = Program<T>(force_formula_[c]);
+    k.time = time;
+    k.flow = force_reads_flow();
+    k.velocity = std::any_of(force_formula_.begin(), force_formula_.end(), [](const Formula& g) {
+      return std::any_of(g.op.begin(), g.op.end(),
+                         [](int o) { return o >= Formula::VelocityX && o <= Formula::VelocityZ; });
+    });
+    k.extrapolate = k.flow && force_prev_known_;
+    k.f = f_;
+    k.flags = flags_;
+    k.table = table_;
+    k.last = last;
+    k.nu = state_viscosity_;
+    k.n = int(scalars_.size());
+    for (int s = 0; s < k.n; ++s) {
+      k.c[s] = scalars_[s].c;
+      k.reference[s] = scalars_[s].buoyancy_reference;
+      for (int c = 0; c < S::dim; ++c) k.b[s][c] = scalars_[s].buoyancy[c];
+    }
+    for (int c = 0; c < S::dim; ++c) {
+      k.base[c] = force_base_[c];
+      k.force[c] = force_field_[c];
+      k.prev[c] = force_prev_[c];
+    }
+    k.nx = cfg_.nx, k.ny = cfg_.ny, k.nz = cfg_.nz;
+    Kokkos::parallel_for("lattiflow::force_formula",
+                         Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>>(0, cells_), k);
+  }
+  // Source of the scalars with a formula at `time`.
+  void fill_sources(double time) {
+    for (const ScalarField& sc : scalars_)
+      if (!sc.q_formula.op.empty())
+        Kokkos::parallel_for("lattiflow::source_formula",
+                             Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>>(0, cells_),
+                             SourceFill<double, CView, FlagView>{Program<double>(sc.q_formula), time, flags_,
+                                                                 sc.q, cfg_.nx, cfg_.ny, cfg_.nz});
+  }
+  // A new state at time 0: fill(F) with the force F of that state. The velocity of a first fill gives
+  // the force of the formula, the second one holds half of it.
+  template <class Fill>
+  void fill_state(const Fill& fill) {
+    with_rotation(state_forcing_, state_rot_, fill);
+    if (has_force_formula()) {
+      force_prev_known_ = false;
+      update_force(state_forcing_, state_rot_, 0.0);
+      with_rotation(state_forcing_, state_rot_, fill);
+    }
+    fill_sources(0.0);
+  }
+
+  // ---- viscosity per cell (viscosity.hpp) ----------------------------------------
+  bool has_viscosity() const { return !viscosity_formula_.op.empty(); }
+  void check_viscosity_support(const char* what) const {
+    const char* no = nullptr;
+    if (cfg_.smagorinsky != 0.0) no = "the Smagorinsky model (LES)";
+    else if (cfg_.collision == Collision::HRR) no = "the HRR collision";
+    else if (phase_on_) no = "two fluids (a phase field)";
+    else if (any_fv()) no = "finite-volume scalars (ScalarScheme::Weno5, Muscl, ...)";
+    else if (pm_.active() || next_porous_ > kFirstPorousId) no = "porous zones and porous shapes";
+    else if (shape_.active() || adj_.active() || sadj_.active()) no = "the adjoint";
+    if (no)
+      throw std::logic_error(std::string("lattiflow::") + what + ": a viscosity per cell "
+                             "(set_viscosity) cannot be combined with " + no + " yet");
+  }
+  ViscosityFill<Real, CView, FlagView> viscosity_fill() const {
+    if (nu_shear_.data() != nullptr && !shear_known_) shear_of_velocity();
+    ViscosityFill<Real, CView, FlagView> k{Program<Real>(viscosity_formula_), Real(nu_lowest_),
+                                           Real(nu_highest_), omega_, flags_, {}, nu_shear_, nu_rate_,
+                                           cfg_.nx, cfg_.ny, cfg_.nz};
+    for (int s = 0; s < int(scalars_.size()); ++s) k.c[s] = scalars_[s].c;
+    return k;
+  }
+  void update_viscosity() const {
+    Kokkos::parallel_for("lattiflow::viscosity",
+                         Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>>(0, cells_),
+                         viscosity_fill());
+  }
+
+ public:  // CUDA lambdas need a public enclosing function
+  // The shear rate of the velocity field, for the first step from a new state: f is then an
+  // equilibrium and holds no stress.
+  void shear_of_velocity() const {
+    constexpr int d = S::dim;
+    const PostView u = resolve(FieldRef("velocity"), 1.0, "start_shear").v;
+    const PostView sr = buffer("q:start_shear", d * d);
+    gradient_quantity<Exec>(GradQuantity::StrainRate, u, flags_, grid_ext(1.0), 1.0, sr);
+    const CView shear = nu_shear_;
+    for_cells("lattiflow::start_shear", KOKKOS_LAMBDA(int x, int y, int z) {
+      double s = 0.0;
+      for (int c = 0; c < d * d; ++c) s += sr(c, x, y, z) * sr(c, x, y, z);
+      shear(x, y, z) = Real(Kokkos::sqrt(2.0 * s));
+    });
+    shear_known_ = true;
+  }
+  // b(c, x, y, z) times the viscosity of the cell now.
+  void times_viscosity(const PostView& b) const {
+    if (!nu_fixed_) update_viscosity();
+    const CView rate = nu_rate_;
+    const int n = int(b.extent(0));
+    for_cells("lattiflow::times_viscosity", KOKKOS_LAMBDA(int x, int y, int z) {
+      const double nu = (1.0 / double(rate(x, y, z)) - 0.5) / 3.0;
+      for (int c = 0; c < n; ++c) b(c, x, y, z) *= nu;
+    });
+  }
+  // The rate of the reaction of scalar s at the stored values.
+  CView reaction_rate(int s) const {
+    const Reactions<Real> react = reactions();
+    CView out("lattiflow::reaction", cfg_.nx, cfg_.ny, cfg_.nz);
+    const int n = int(scalars_.size()), nx = cfg_.nx, ny = cfg_.ny, nz = cfg_.nz;
+    Kokkos::Array<CView, kMaxScalars> cs;
+    for (int k = 0; k < n; ++k) cs[k] = scalars_[k].c;
+    Kokkos::parallel_for(
+        "lattiflow::reaction_rate",
+        Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>>(0, index_t(nx) * ny * nz),
+        KOKKOS_LAMBDA(const index_t idx) {
+          int x, y, z;
+          cell_coords<Layout>(idx, nx, ny, nz, x, y, z);
+          Real v[kMaxScalars];
+          for (int k = 0; k < kMaxScalars; ++k) v[k] = k < n ? Real(cs[k](x, y, z)) : Real(0);
+          out(x, y, z) = react.rate(s, x, y, z, [&](int k) { return v[k]; });
+        });
+    return out;
+  }
   // Sponge layer together with a rotation per plane (ForcingRot): the kernels relax u to the
   // velocity ut' at which the two forces cancel, s ut' + Omega x ut' = s ut, which is
   //   ut' = (s^2 ut + (Omega . ut) Omega - s Omega x ut) / (s^2 + |Omega|^2)
   // where the rate s > 0, and 0 elsewhere. Stored per cell in rot_ut_ (new views: the state
   // of the outputs keeps the old ones); left empty when the target ut is zero everywhere.
- public:  // CUDA lambdas need a public enclosing function
   void update_rotation_target() {
     for (auto& v : rot_ut_) v = CView();
     if (rot_.data() == nullptr || sponge_sig_.data() == nullptr) return;
@@ -2456,6 +2904,10 @@ class KokkosSolver final : public Solver {
   void run_steps(int steps, const Model& model) {
     const ForcingT F = forcing();
     for (int step = 0; step < steps; ++step) {
+      if (step > 0 && has_force_formula()) update_force(F, rot_, double(flow_step_ + 1));
+      fill_sources(double(flow_step_ + 1));
+      if constexpr (kIsViscosity<Model>)
+        if (!nu_fixed_) update_viscosity();
       if (!ibm_.empty()) ibm_forcing(F);
       if (pm_.active())  // moving porous shapes: their drag into the same force field
         pm_.forcing(f_, flags_, F, ib_field_, !ibm_.empty(), viscosity(), cfg_.nx, cfg_.ny, cfg_.nz);
@@ -2468,6 +2920,8 @@ class KokkosSolver final : public Solver {
         stream_collide<General, Scalars, Sources>(F, model);
       }
       swap_buffers();
+      ++flow_step_;
+      if constexpr (kIsViscosity<Model>) shear_known_ = true;
       if (!ibm_.empty()) ibm_move();
       if (pm_.active()) {
         pm_.advect(f_, 1.0 / (3.0 * viscosity() + 0.5));
@@ -2481,6 +2935,9 @@ class KokkosSolver final : public Solver {
   // Force: ForcingT, or ForcingRotT with a rotation per plane.
   template <bool General, bool Scalars, bool Sources, class Model, class Force>
   void stream_collide(const Force& F, const Model& model);
+  // React: with the reactions of the scalars (ScalarSet)
+  template <bool General, bool Scalars, bool Sources, bool React, class Model, class Force>
+  void stream_collide_set(const Force& F, const Model& model);
 
   void swap_buffers() {
     std::swap(f_, f_next_);
@@ -2518,7 +2975,16 @@ class KokkosSolver final : public Solver {
          sponge_w_[4] != 0.0 || sponge_w_[5] != 0.0))
       throw std::logic_error("lattiflow::run: a rotation, or a drag that differs between the "
                              "components, does not support porous zones (add_porous)");
+    if (has_viscosity()) check_viscosity_support("run");
+    if (has_force_formula() && steps > 0)  // the first step: with the force of the state
+      update_force(output_forcing(), state_rot_, double(flow_step_ + 1));
     if (steps > 0) mark_state();  // the force of the last step, for the outputs
+    if (has_viscosity()) {
+      run_steps<true, true, true>(
+          steps, ViscosityModel<Real, CView>{{cfg_.collision, Real(cfg_.trt_lambda), Real(0),
+                                              Real(first_order() ? 0 : 1)}, nu_rate_, nu_shear_});
+      return;
+    }
     if (shape_.active()) {  // shape markers / links: the shape engine's step
       const auto fl = adjoint_flow(false, true);
       const auto td = shape_.prepare_run(adj_, fl);
@@ -3102,6 +3568,7 @@ class KokkosSolver final : public Solver {
                       ? double(fluid_cells_) * steps / last_seconds_ / 1.0e6
                       : 0.0;
     time_step_ += steps;
+    flow_step_ = time_step_;
   }
 
   // ---- zero-copy views and probes ---------------------------------------------
@@ -3527,6 +3994,13 @@ class KokkosSolver final : public Solver {
 
   Config cfg_;
   Real omega_ = 1;
+  // Viscosity per cell (set_viscosity, viscosity.hpp): the formula, its limits, the relaxation rate of
+  // each cell and the shear rate of the last step (empty: the formula does not read it).
+  Formula viscosity_formula_;
+  double nu_lowest_ = 0.0, nu_highest_ = 0.0;
+  bool nu_fixed_ = false;  // it reads the position alone
+  CView nu_rate_, nu_shear_;
+  mutable bool shear_known_ = false;  // false: a new state of the flow, take shear_of_velocity()
   index_t cells_ = 0;
   long long fluid_cells_ = 0;
   FView f_, f_next_;
@@ -3566,7 +4040,12 @@ class KokkosSolver final : public Solver {
   bool has_springs_ = false;
   bool has_boundaries_ = false;
   double force_[3] = {0.0, 0.0, 0.0};
-  CView force_field_[3];  // set_body_force_field, or empty
+  CView force_field_[3];  // force per cell of the kernels, or empty: force_base_ and the formula
+  CView force_base_[3];   // set_body_force_field, or empty
+  std::vector<Formula> force_formula_;  // set_body_force_formula: one per component, or empty
+  CView force_prev_[3];             // its values one step ago, when it reads the flow
+  bool force_prev_known_ = false;
+  long long flow_step_ = 0;  // time_step_, counted up within a run
   double gravity_[3] = {0.0, 0.0, 0.0};
   ForcingT state_forcing_;  // the force that goes with f_ (output_forcing)
   double state_viscosity_ = 0.0;  // and the viscosity, for the drag of porous cells

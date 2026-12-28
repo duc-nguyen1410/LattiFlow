@@ -348,6 +348,34 @@ void shift_scalar_source(const FView& h, const CView& c, const FView& f, const F
       });
 }
 
+// The same for the reaction of a scalar (set_reaction), whose rates per cell were `before` and are now
+// `after` (empty: none).
+template <class S, class SS, class Exec, class FView, class CView, class FlagView, class TableView,
+          class ForcingT>
+void shift_reaction(const FView& h, const FView& f, const FlagView& flags, const TableView& table,
+                    const ForcingT& forcing, double nu, const CView& before, const CView& after) {
+  using Layout = typename FView::array_layout;
+  using Real = typename FView::non_const_value_type;
+  const int nx = f.extent(0), ny = f.extent(1), nz = f.extent(2);
+  Kokkos::parallel_for(
+      "lattiflow::shift_reaction",
+      Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>>(0, nx * ny * nz),
+      KOKKOS_LAMBDA(const index_t idx) {
+        int x, y, z;
+        cell_coords<Layout>(idx, nx, ny, nz, x, y, z);
+        if (is_boundary(flags(x, y, z))) return;
+        double r, vx, vy, vz;
+        cell_moments<S>(f, flags, table, forcing, nu, x, y, z, r, vx, vy, vz);
+        const Real jx = Real(r * vx), jy = Real(r * vy), jz = Real(r * vz);
+        Real d = 0;
+        if (after.data() != nullptr) d += after(x, y, z);
+        if (before.data() != nullptr) d -= before(x, y, z);
+        d *= Real(0.5);
+        LATTIFLOW_UNROLL
+        for (int i = 0; i < SS::Q; ++i) h(x, y, z, i) += scalar_feq<SS>(i, d, jx, jy, jz);
+      });
+}
+
 // The value C of scalar s per fluid cell from its stored populations, for a
 // scalar with a source term: sum_i h*_i = C + Q/2 solved for C (set_populations).
 template <class S, class SS, class Exec, class FView, class CView, class FlagView,

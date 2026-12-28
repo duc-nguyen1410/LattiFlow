@@ -26,6 +26,7 @@
 #include "lattiflow/detail/hrr.hpp"
 #include "lattiflow/detail/moments.hpp"
 #include "lattiflow/detail/streaming.hpp"
+#include "lattiflow/detail/viscosity.hpp"
 
 namespace lattiflow::detail {
 
@@ -237,7 +238,7 @@ struct StreamCollide {
   LinkQ link_q;      // (row, i): wall fraction of link i, < 0 = plain bounce-back
   Real omega;
   int nx, ny, nz;
-  Model model;  // BgkOnly (default collision), CollisionModel or EddyModel
+  Model model;  // BgkOnly (default collision), CollisionModel, EddyModel or ViscosityModel
   FView bc_u = {};  // (x, y, z, a): inlet profile velocities (set_boundary_profile), or empty
   OwnIds own_ids = {};  // the cell's own id; cells with a boundary id are left out (FluidIds: none)
 
@@ -260,6 +261,7 @@ struct StreamCollide {
       }
     }
 
+    const Real rate = cell_rate(model, omega, x, y, z);
     const Upstream<S> up(x, y, z, nx, ny, nz);  // up(i, xs, ys, zs): the cell x - c_i
     const int row = (General && link_row.data() != nullptr) ? link_row(x, y, z) : -1;
     const auto links = make_link_fns(
@@ -285,9 +287,9 @@ struct StreamCollide {
           up(i, xs, ys, zs);
           for (int a = 0; a < 3; ++a) u[a] = a < S::dim ? Real(bc_u(xs, ys, zs, a)) : Real(0);
         },
-        Real(1) / omega - Real(0.5), Real(1));
+        Real(1) / rate - Real(0.5), Real(1));
     Real rho, ux, uy, uz;
-    [[maybe_unused]] Real nu_t = 0;  // eddy viscosity, set with EddyModel only
+    [[maybe_unused]] Real nu_t = 0;  // EddyModel: eddy viscosity; ViscosityModel: shear rate
     flow_cell<S, Real, General, kForce>(
         table,
         [&](int i) {
@@ -301,7 +303,7 @@ struct StreamCollide {
           return Real(f_in(xs, ys, zs, i));
         },
         [&](int i) { return Real(f_in(x, y, z, i)); },
-        [&](int i, Real v) { f_out(x, y, z, i) = v; }, omega, fx, fy, fz, own, Real(1), rho, ux,
+        [&](int i, Real v) { f_out(x, y, z, i) = v; }, rate, fx, fy, fz, own, Real(1), rho, ux,
         uy, uz, links, cell_collision(model, nu_t),
         [&](int i, Real v) {  // outflow ghost: only this cell writes (i, x - c_i)
           int xs, ys, zs;
@@ -309,6 +311,7 @@ struct StreamCollide {
           f_out(xs, ys, zs, i) = v;
         },
         extra, sponge);
+    keep_shear(model, nu_t, x, y, z);
 
     // 5. scalars, advected with the mass flux rho*u (including the half
     // force). Its divergence vanishes in steady flow (mass conservation), so
@@ -318,10 +321,16 @@ struct StreamCollide {
     if constexpr (Scalars) {
       const Real jux = rho * ux, juy = rho * uy, juz = rho * uz;
       if constexpr (kIsEddy<Model>) scalars.keep(x, y, z, nu_t);
+      constexpr bool kReact = std::decay_t<decltype(scalars)>::kReact;
+      Real rates[kReact ? kMaxScalars : 1];  // of reactions that read several scalars
+      if constexpr (kReact) {
+        if (scalars.react.mixed)
+          scalars.reaction_rates(x, y, z, nx, ny, nz, flags, table, jux, juy, juz, rates);
+      }
       for (int s = 0; s < scalars.n; ++s) {
         const Real om = scalar_rate(model, s, scalars.omega[s], nu_t);
         if constexpr (Sources)
-          scalars.update_source(s, x, y, z, nx, ny, nz, flags, table, jux, juy, juz, om);
+          scalars.update_source(s, x, y, z, nx, ny, nz, flags, table, jux, juy, juz, om, rates);
         else
           scalars.update(s, x, y, z, nx, ny, nz, flags, table, jux, juy, juz, om);
       }
@@ -466,9 +475,16 @@ struct HrrStreamCollide {
     // The source terms (ScalarSources) use the same flux.
     if constexpr (Scalars) {
       const Real jux = rho * ux, juy = rho * uy, juz = rho * uz;
+      constexpr bool kReact = std::decay_t<decltype(scalars)>::kReact;
+      Real rates[kReact ? kMaxScalars : 1];  // of reactions that read several scalars
+      if constexpr (kReact) {
+        if (scalars.react.mixed)
+          scalars.reaction_rates(x, y, z, nx, ny, nz, flags, table, jux, juy, juz, rates);
+      }
       for (int s = 0; s < scalars.n; ++s) {
         if constexpr (Sources)
-          scalars.update_source(s, x, y, z, nx, ny, nz, flags, table, jux, juy, juz, scalars.omega[s]);
+          scalars.update_source(s, x, y, z, nx, ny, nz, flags, table, jux, juy, juz, scalars.omega[s],
+                                rates);
         else
           scalars.update(s, x, y, z, nx, ny, nz, flags, table, jux, juy, juz, scalars.omega[s]);
       }

@@ -75,9 +75,8 @@ class RefinedSolver:
 
     block_size: cells per block edge, 16 (default), 32 or 64. Larger blocks
         have less halo overhead per cell but refine in coarser pieces; the
-        level-0 shape must be a multiple of it. A build from source has 32
-        and 64 only if configured with
-        ``-DLATTIFLOW_BLOCK_SIZES="16;32;64"``.
+        level-0 shape must be a multiple of it. 32 and 64 need a build from
+        source with ``-DLATTIFLOW_BLOCK_SIZES="16;32;64"``.
 
     collision, trt_lambda, smagorinsky, hrr_sigma, forcing: as for :class:`Solver`,
         on every level. The limit of Lambda uses the relaxation time of the

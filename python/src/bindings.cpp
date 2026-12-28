@@ -8,12 +8,14 @@
 #include <nanobind/nanobind.h>
 #include <nanobind/ndarray.h>
 #include <nanobind/stl/array.h>
+#include <nanobind/stl/map.h>
 #include <nanobind/stl/pair.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/tuple.h>
 #include <nanobind/stl/vector.h>
 
 #include <algorithm>
+#include <map>
 #include <memory>
 #include <set>
 #include <stdexcept>
@@ -446,6 +448,21 @@ void finalize() {
 }  // namespace
 
 NB_MODULE(_core, m) {
+  // The operations of lattiflow::Formula by name (python/lattiflow/reactions.py).
+  m.def("formula_operations", [] {
+    using F = lattiflow::Formula;
+    return std::map<std::string, int>{
+            {"Constant", F::Constant}, {"X", F::X}, {"Y", F::Y}, {"Z", F::Z},
+            {"Time", F::Time}, {"ShearRate", F::ShearRate}, {"VelocityX", F::VelocityX},
+            {"VelocityY", F::VelocityY}, {"VelocityZ", F::VelocityZ}, {"Scalar", F::Scalar},
+            {"Add", F::Add}, {"Subtract", F::Subtract}, {"Multiply", F::Multiply},
+            {"Divide", F::Divide}, {"Power", F::Power}, {"Minimum", F::Minimum},
+            {"Maximum", F::Maximum}, {"Less", F::Less}, {"LessEqual", F::LessEqual},
+            {"Where", F::Where}, {"Exp", F::Exp}, {"Log", F::Log}, {"Sqrt", F::Sqrt}, {"Sin", F::Sin},
+            {"Cos", F::Cos}, {"Tanh", F::Tanh}, {"Abs", F::Abs}, {"Decay", F::Decay},
+            {"Logistic", F::Logistic}, {"MichaelisMenten", F::MichaelisMenten},
+            {"SecondOrder", F::SecondOrder}};
+  });
   m.doc() = "LattiFlow C++ core (use the 'lattiflow' package instead of this module)";
 
   m.def("initialize", &initialize, "args"_a = std::vector<std::string>{},
@@ -642,6 +659,30 @@ NB_MODULE(_core, m) {
               const FlatIn<double>& field) {
              p.s().set_scalar_source(s, {rate, velocity, to_vector(field)});
            })
+      .def("set_reaction",
+           [](PySolver& p, int s, const std::vector<int>& op, const std::vector<double>& value) {
+             p.s().set_reaction(s, {op, value});
+           })
+      // one (op, value) per component, or none
+      .def("set_body_force_formula",
+           [](PySolver& p, const std::vector<std::vector<int>>& op, const std::vector<std::vector<double>>& value) {
+             std::vector<lattiflow::Formula> force;
+             for (std::size_t k = 0; k < op.size(); ++k) force.push_back({op[k], value.at(k)});
+             p.s().set_body_force_formula(force);
+           })
+      .def("set_buoyancy_field",
+           [](PySolver& p, int s, const FlatIn<double>& b, double reference) {
+             p.s().set_buoyancy_field(s, to_vector(b), reference);
+           })
+      .def("set_scalar_source_formula",
+           [](PySolver& p, int s, const std::vector<int>& op, const std::vector<double>& value) {
+             p.s().set_scalar_source_formula(s, {op, value});
+           })
+      .def("set_viscosity",
+           [](PySolver& p, const std::vector<int>& op, const std::vector<double>& value, double lowest,
+              double highest) { p.s().set_viscosity({op, value}, lowest, highest); })
+      .def("viscosity_field", [](const PySolver& p) { return to_numpy(p.s().viscosity_field()); })
+      .def("viscosity_limited", [](const PySolver& p) { return p.s().viscosity_limited(); })
       // scalar_fields: the target profiles of the scalars listed in `with_field`,
       // one after the other
       .def("set_sponge",

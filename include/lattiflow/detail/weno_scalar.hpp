@@ -545,9 +545,9 @@ struct LatticeScalarsOnly : Set {
   template <class FlagView, class TableView>
   KOKKOS_FORCEINLINE_FUNCTION void update_source(int s, int x, int y, int z, int nx, int ny, int nz,
                                                  const FlagView& flags, const TableView& table,
-                                                 Real jx, Real jy, Real jz, Real om) const {
+                                                 Real jx, Real jy, Real jz, Real om, const Real* rates) const {
     if (fv[s].data() == nullptr)
-      Set::update_source(s, x, y, z, nx, ny, nz, flags, table, jx, jy, jz, om);
+      Set::update_source(s, x, y, z, nx, ny, nz, flags, table, jx, jy, jz, om, rates);
   }
   KOKKOS_FORCEINLINE_FUNCTION Real value_in(int s, int x, int y, int z) const {
     return fv[s].data() != nullptr ? Real(fv[s](x, y, z)) : Set::value_in(s, x, y, z);

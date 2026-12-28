@@ -6,6 +6,40 @@ All notable changes to LattiFlow are listed here. The format follows
 
 ## Unreleased (towards 0.5.0)
 
+### Added
+
+- Reactions of scalars: `Simulation.set_reaction(name, f)` and `Solver.set_reaction(i, f)` (C++ `Solver::set_reaction` with a
+  `Formula`). `f` is a Python function of the scalars and the position, e.g.
+  `sim.set_reaction("c", lambda c: 2.0 * c * (1 - c))`, or a ready law of `lattiflow.reactions`: `decay`, `logistic`,
+  `michaelis_menten`, `second_order`. The function is recorded once and evaluated in every cell by the solver, on the CPU and the
+  GPU, without Python and without compiling. Second order in time. Lattice scalars on the regular grid; not yet on refined grids,
+  with finite-volume scalars, `lattiflow.ecs` or the adjoint, which raise an error.
+- Viscosity of each cell from a formula: `Simulation.set_viscosity(f)` and `Solver.set_viscosity(f)` (C++ `Solver::set_viscosity`),
+  with `f` a function of the shear rate, the scalars and the position, e.g.
+  `sim.set_viscosity(lambda shear_rate: 1e-6 + 1e-5 / (1 + 2 * shear_rate))` for a shear-thinning fluid. `lowest=` and `highest=` limit
+  the values; without them a warning says when the formula leaves the safe range. `viscosity_field()` returns the viscosity of each
+  cell; the dissipation and the wall shear stress use it. Regular grid; not with LES, the HRR collision, finite-volume scalars,
+  porous zones, two fluids, `lattiflow.ecs` or the adjoint, which raise an error.
+- `lattiflow.formula(f)`: a body force (`set_body_force_field`) or a scalar source (`set_scalar_source`, `add_scalar(source=)`) that the
+  solver evaluates itself before every step, on the GPU too, in place of Python. A force can also read the velocity and the scalars:
+  `sim.set_body_force_field(acceleration=lf.formula(lambda u, v, c: (-a * c * u, -a * c * v)))`. Second order in time. Functions without
+  the marker work as before. Regular grid, lattice scalars. C++: `set_body_force_formula`, `set_scalar_source_formula`.
+- `add_scalar(buoyancy=f)` with a function of the position: buoyancy whose direction changes in space, e.g. gravity towards a centre
+  (C++ `Solver::set_buoyancy_field`). Regular grid, lattice scalars.
+- Build option `LATTIFLOW_LATTICES`: only the lattices named there are compiled, e.g. `-DLATTIFLOW_LATTICES=D2Q9` for work in 2D.
+  A solver with another lattice raises an error that names the option. The default is all of them.
+- A build without a GPU uses `ccache` if it is installed.
+
+### Changed
+
+- The pip packages have the block size 16 only, the default. For `block_size=32` or `64` build from source with
+  `-DLATTIFLOW_BLOCK_SIZES="16;32;64"`; the error of a solver with such a size names the option.
+
+### Fixed
+
+- Linux: programs and processes started from a Python that has imported `lattiflow` ran on one processor core. They now have all
+  cores of that Python (known issue 46).
+
 ## 0.4.0 (2026-12-26)
 
 ### Added
