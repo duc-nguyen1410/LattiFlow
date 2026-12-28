@@ -111,7 +111,7 @@ number, also the unstable ones, which a run in time never shows.
 ```python
 from lattiflow import ecs
 
-flow = ecs.FlowMap(sim.solver)
+flow = ecs.FlowMap(sim)
 orbit = ecs.newton(flow, flow.state(), period,
                    search_period=True)
 ecs.stability(flow, orbit.x, orbit.period)

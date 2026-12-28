@@ -810,12 +810,30 @@ $$
 With $\varepsilon = 1$, $K \to \infty$ this is exactly the clear-fluid scheme,
 so clear and porous cells share one kernel.
 
+**The surface of a zone.** The momentum flux of a cell holds $\varepsilon p$, so without
+more $\varepsilon p$ would be continuous at the surface of a zone, and the pressure $p$
+would jump. The missing force is $p\,\nabla\varepsilon$, the pressure on the solid part.
+It is applied on every link through the surface, after streaming:
+
+$$
+f_i(\mathbf{x}) \leftarrow f_i(\mathbf{x}) + E_i\,
+\frac{\varepsilon(\mathbf{x}) - \varepsilon(\mathbf{x} - \mathbf{c}_i)}{\varepsilon(\mathbf{x}) + \varepsilon(\mathbf{x} - \mathbf{c}_i)}, \qquad
+E_i = f^*_i(\mathbf{x} - \mathbf{c}_i) + f^*_{\bar i}(\mathbf{x}) - 2 w_i - E_i^{other} .
+$$
+
+$E_i$ is the pressure in the two populations of the link; in a fluid at rest it is
+$3 w_i\,p\,[\varepsilon(\mathbf{x}) + \varepsilon(\mathbf{x} - \mathbf{c}_i)]$. $E_i^{other}$ takes out
+what is not pressure: the momentum flux, the viscous stress, the drag and the given force.
+The opposite link gets the same amount with the other sign. So mass is conserved, a
+uniform pressure at rest is an exact steady state, and the exchange is stable down to
+$\tau = 1/2$. Inside a zone `pressure()` returns $\varepsilon p$.
+
 Known limitation: with BGK, very low permeabilities ($\sqrt{K}$ below about one
 cell) give a τ-dependent error in the thin Brinkman layer at walls. A
 two-relaxation-time collision is available for this (`collision="trt"`;
 see [collision-guide.md](collision-guide.md)).
 
-**Code:** `porous_flow()` in `forcing.hpp`, `make_porous_entry()` in `boundary_table.hpp`, and the porous branch of `flow_cell()` in `flow_cell.hpp`.
+**Code:** `porous_flow()` in `forcing.hpp`, `make_porous_entry()` in `boundary_table.hpp`, the porous branch of `flow_cell()` and `porous_surface()` in `flow_cell.hpp`.
 
 Derivation of the model, exact solutions and validation: [scalar-porous-guide.md §5](scalar-porous-guide.md#5-porous-media).
 

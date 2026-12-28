@@ -55,11 +55,20 @@ left at the end is the result.
 level is not known yet. With $G_n$ the formula evaluated with the last known values,
 
 $$
-\mathbf{F} = 2\,\mathbf{G}_n - \mathbf{G}_{n-1}
+\mathbf{F} = \mathbf{G}_n + \mathbf{G}_{n-1} - \mathbf{G}_{n-2}
 $$
 
 is second order in time. The first step from a new state uses $\mathbf{G}_n$. A force of position
 and time alone is evaluated at $n + 1$ and needs no extrapolation.
+
+The simpler $2\,\mathbf{G}_n - \mathbf{G}_{n-1}$ is second order too, but a drag makes it unstable. The
+momentum of a lattice can change its sign every step, and viscosity does not damp that. A drag would
+feed this momentum with three times its own rate; the sum above damps it. The price is two more arrays per
+component.
+
+Measured with noise in a periodic box of 16 × 16 cells: with BGK a drag is stable up to $2(\tau - 1/2)$
+per time step, at most 0.33; with TRT up to 0.25 at $\tau = 0.501$ and 0.33 from $\tau = 0.505$ to 1.
+`set_drag` solves for the velocity of the new level and is stable up to 2.
 
 **Viscosity.** The formula gives $\nu$, which is kept between `lowest` and `highest`. The cell then
 relaxes with its own rate $1/(3\nu + 1/2)$. The collision writes the shear rate for the next step

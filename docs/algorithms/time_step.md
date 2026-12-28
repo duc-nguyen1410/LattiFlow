@@ -46,7 +46,9 @@ flowchart TD
 
 Steps 1 and 2: the pre-collision populations `f[Q]` of one fluid cell.
 `stream()` pulls from the neighbours; with `General` it then calls
-`apply_boundaries()` for links that come from boundary cells.
+`apply_boundaries()` for links that come from boundary cells. At the surface of a porous zone
+`porous_surface()` then corrects the populations for the pressure on the solid part
+([methods §9](../methods.md#9-porous-media-brinkmanforchheimer)).
 
 ## `flow_cell<S, Real, General>(table, nbr_id, nbr_f, own_f, store, omega, fx, fy, fz, own_id, lev, rho, ux, uy, uz, links, model, ghost, extra, sponge)`
 

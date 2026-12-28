@@ -1085,6 +1085,12 @@ $$
 - **Each cell is fully in one zone** (ids 128–255; up to 128 zones with
   different ε, K, F_ε). There are no fractional cells: a zone boundary is a
   staircase, and ε jumps at the cell face. Graded media need several zones.
+- **At the surface of a zone the pressure $p$ is continuous**, not
+  $\varepsilon p$. The force $p\,\nabla\varepsilon$ of the pressure on the solid part
+  acts on the links through the surface
+  ([methods §9](methods.md#9-porous-media-brinkmanforchheimer)), so the pressure
+  drop of a bed across a channel follows Darcy's and Ergun's law. `pressure()`
+  gives $\varepsilon p$ inside a zone.
 - LattiFlow does **not** implement the "partial bounce-back" or gray-lattice
   family (e.g. Walsh, Burwinkle & Saar 2009), in which a solid fraction per
   cell reflects part of the populations; nor the Brinkman model of Spaid &
@@ -1195,7 +1201,7 @@ marks no cells: each step finds the part $\phi$ of every cell that the shape
 covers, so the medium does not jump from cell to cell. With the velocity of the
 body $\mathbf{u}_b = \mathbf{V} + \boldsymbol{\Omega}\times(\mathbf{x} - \mathbf{c})$
 and the relative velocity $\mathbf{w} = \mathbf{u} - \mathbf{u}_b$ a covered
-cell gets three things:
+cell gets four things:
 
 - **The drag** on the relative velocity,
   $\mathbf{D} = -\phi\,\rho\,\varepsilon\left(\nu/K + F_\varepsilon|\mathbf{w}|/\sqrt{K}\right)\mathbf{w}$,
@@ -1211,16 +1217,24 @@ cell gets three things:
   has the same in its own frame: after the collision the populations of a
   covered cell get
   $\omega\,w_i\,\rho\,\phi\,(1/\varepsilon - 1)\left[4.5\,(\mathbf{c}_i\cdot\mathbf{w})^2 - 1.5\,\mathbf{w}^2\right]$.
-  Mass and momentum of the cell do not change. Without this term the drag was
-  too high by 13 % at $\varepsilon = 0.7$ and by 42 % at $\varepsilon = 0.4$
-  (Re 100, Darcy number 10⁻²).
+  Mass and momentum of the cell do not change.
+- **The pressure on the solid.** The solid takes the part $1 - \varepsilon$ of the
+  pressure gradient, and $\varepsilon\,\nabla p$ stays for the fluid in the pores:
+  $\mathbf{P} = \phi\,(1 - \varepsilon)\,\nabla p$ with $p = \rho/3$, from the
+  densities of the neighbours.
 
 **The force on a porous shape.** `boundary_force(id)` and `Simulation.force(id)`
-return the drag of the fluid on the solid matrix: the sum over the cells of
-$\rho\,\varepsilon\left(\nu/K + F_\varepsilon|\mathbf{w}|/\sqrt{K}\right)\mathbf{w}$,
-times the covered part of the cell for a moving shape. For a zone at rest it is
-the momentum that the collision took from the fluid in the last step (momentum
-balance to 1.5 × 10⁻¹⁰). It holds the reaction to the inertia of the fluid in the
+return the force of the fluid on the solid matrix. It is the sum of two parts:
+
+- the drag, over the cells
+  $\rho\,\varepsilon\left(\nu/K + F_\varepsilon|\mathbf{w}|/\sqrt{K}\right)\mathbf{w}$,
+  times the covered part of the cell for a moving shape;
+- the pressure on the solid part: $-\mathbf{P}$ in the cells of a moving shape, the
+  force on the links through the surface for a zone at rest
+  ([methods §9](methods.md#9-porous-media-brinkmanforchheimer)).
+
+This is the momentum that the medium took from the fluid in the last step (balance in
+`test_porous_shapes.py`: 2 × 10⁻¹⁰). It holds the reaction to the inertia of the fluid in the
 pores, so a body on springs gets the mass of the matrix alone (`mass=`). With
 $K \to 0$ the motion tends to that of an immersed body with the mass of matrix
 plus fluid inside: 2.5 to 4.8 % in the displacement for Darcy numbers up to
@@ -1232,12 +1246,17 @@ Measured on a cylinder of 32 cells in a periodic box of 512 × 256 cells (tests:
 | Check | Result |
 |---|---|
 | a shape with velocity 0 against the same shape marked on the cells: drag at Re 100, $\varepsilon = 1$ | +0.35 % (Darcy number 10⁻²), +0.78 % (10⁻³), +1.6 % (10⁻⁴) |
-| the same at $\varepsilon = 0.7$ and 0.4 | within 0.3 % |
-| the same at Re 20, Darcy numbers 10⁻² and 10⁻¹ | +0.3 % |
-| a shape that moves through fluid at rest against the shape at rest in a stream | within 0.2 % |
+| the same at $\varepsilon = 0.7$ | −0.8 % (Darcy number 10⁻²), +0.4 % (10⁻³), +1.6 % (10⁻⁴) |
+| the same at $\varepsilon = 0.4$ | −8.3 % (Darcy number 10⁻²), −0.8 % (10⁻³), +1.3 % (10⁻⁴) |
+| the same at Re 20, Darcy number 10⁻² | +0.3 % ($\varepsilon = 1$), +0.05 % (0.7), −1.1 % (0.4) |
+| a shape that moves through fluid at rest against the shape at rest in a stream | within 0.2 %; 2.1 % at $\varepsilon = 0.4$, Re 100, Darcy number 10⁻² |
 | noise of the force while the shape crosses cells (r.m.s. about a running mean, over the mean; measured with a prototype of the method), Darcy numbers 10⁻², 10⁻³, 10⁻⁴ | 1.3 × 10⁻⁴, 7.0 × 10⁻⁴, 1.4 × 10⁻³; with whole cells marked instead 3.3 × 10⁻³, 1.0 × 10⁻², 2.6 × 10⁻² |
-| cylinder that oscillates, KC = 5, Re 100, 16 against 32 cells per diameter: amplitude of the force | 0.1 % ($\varepsilon = 1$) and 0.6 % ($\varepsilon = 0.6$) at a Darcy number of 10⁻²; 6.5 % and 6.9 % at 10⁻⁴ |
-| in 3D on level 1 of a refined grid, a sphere of 16 cells of that level, $\varepsilon = 0.6$: with velocity 0 against the same sphere at rest; moving through fluid at rest against the stream | 0.13 %; 0.04 % |
+| cylinder that oscillates, KC = 5, Re 100, $\varepsilon = 1$, 16 against 32 cells per diameter: amplitude of the force | 0.1 % at a Darcy number of 10⁻², 6.5 % at 10⁻⁴ |
+| in 3D on level 1 of a refined grid, a sphere of 16 cells of that level, $\varepsilon = 0.6$: with velocity 0 against the same sphere at rest; moving through fluid at rest against the stream | 1.5 %; 0.04 % |
+
+The difference of 8 % comes from the pressure that is lost where the fluid enters the
+pores. It depends on the form of the edge, which is sharp for marked cells and one cell wide
+for a shape that moves ([known issue 48](known-issues.md)).
 
 **Limits.** A moving porous shape cannot be used together with checkpoints,
 sponge layers, finite-volume scalars, two fluids or the adjoint; each gives an
@@ -1319,13 +1338,15 @@ sim.body_force = (G, 0.0)                                        # acts as eps G
 ```
 
 ```
-flow rate per unit depth: clear fluid 1.3699e-02, in the block 1.3702e-02
-centre-line u: clear 5.132e-04, block 3.868e-04
+flow rate per unit depth: clear fluid 6.7285e-03, in the block 6.7301e-03
+centre-line u: clear 2.521e-04, block 1.895e-04
 dye total 1600.000 (start 1600: periodic in x, conserved)
 ```
 
 The flow rate through the block equals the one in clear fluid (to 2·10⁻⁴,
-the run is not fully steady): mass is conserved through the zone. Inside,
+the run is not fully steady): mass is conserved through the zone. By hand,
+with the parabola in the clear part, the Darcy–Brinkman profile in the block and a
+continuous pressure, the flow rate is 6.746e-03. Inside,
 the drag flattens the profile, so the centre-line velocity drops by a
 quarter. The dye total is conserved to the printed digits.
 

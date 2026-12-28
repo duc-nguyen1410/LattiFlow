@@ -9,21 +9,21 @@ so you give only the fluid and the Rayleigh number.
 :width: 100%
 ```
 
-*Temperature as the difference to 300 K, and the velocity as arrows, in water at Ra = 2 × 10⁴.*
+*Temperature in kelvin, and the velocity as arrows, in water at Ra = 2 × 10⁴.*
 
 ## Problem formulation
 
 $$
 \begin{aligned}
 \frac{\partial \mathbf u}{\partial t} + \mathbf u \cdot \nabla \mathbf u
-  &= -\frac{\nabla p}{\rho} + \nu \nabla^2 \mathbf u + g \beta\, T\, \mathbf e_y, \qquad \nabla \cdot \mathbf u = 0, \\
+  &= -\frac{\nabla p}{\rho} + \nu \nabla^2 \mathbf u + g \beta\, (T - T_0)\, \mathbf e_y, \qquad \nabla \cdot \mathbf u = 0, \\
 \frac{\partial T}{\partial t} + \mathbf u \cdot \nabla T &= \kappa \nabla^2 T .
 \end{aligned}
 $$
 
-$T$ is the **difference to 300 K**, not the temperature itself. With the full 300 K as the scalar, the small
-errors of the scheme would grow with the 300 and hide the difference of one kelvin
-([known issue 49](../known-issues.md)).
+$T$ is the temperature in kelvin and $T_0$ = 300 K. The script gives $T_0$ as `reference=` of `add_scalar`, so the
+flow carries only $T - T_0$. Without it, small changes of the density would act on the whole 300 K and hide the
+difference of one kelvin ([known issue 49](../known-issues.md)).
 
 | | |
 |---|---|

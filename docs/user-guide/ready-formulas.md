@@ -117,8 +117,9 @@ sim.add_scalar(water.diffusivity, name="T", expansion=water.expansion)
 *A layer of water, 1 cm high and heated from below: two rolls carry the heat.
 Script: [water_layer.py](../examples/water_layer.md).*
 
-Let the scalar be the **difference** to this temperature, not 293 K itself: with a large
-constant part the errors grow ([known issue 49](../known-issues.md)).
+For a temperature in kelvin, give this temperature as the
+[reference](scalars.md#give-a-large-constant-part-as-the-reference) of the scalar,
+`add_scalar(..., reference=293.15)`. Otherwise let the scalar be the difference to it.
 
 Sources: water, IAPWS SR6-08 (2011); air, ideal gas with Sutherland's law; glycerine,
 N.-S. Cheng, Ind. Eng. Chem. Res. 47, 3285 (2008) and A. Volk, C. J. Kähler, Exp. Fluids
@@ -139,7 +140,7 @@ for name, rate in rates.items():
 | Function | Gives | For |
 |---|---|---|
 | `combine(k, a, b)` | a + b → product: the rate of every scalar | `set_reaction` |
-| `arrhenius(factor, activation_energy, reactants)` | a rate that grows with the temperature | `set_reaction` |
+| `arrhenius(factor, activation_energy, reactants)` | a rate that grows with the temperature, in kelvin | `set_reaction` |
 | `decay`, `second_order`, `michaelis_menten` | the ready laws of `lf.reactions`, the fastest on a GPU | `set_reaction` |
 
 ```{image} ../stirred_reaction.png
@@ -349,13 +350,9 @@ sim.set_reaction("c", porous.in_bed(lambda c: -0.1 * c, x=(0.15, 0.35)))
 :width: 100%
 ```
 
-*Pressure (left) and concentration (right) along a reactor; grey is the bed. The step of the
-pressure at the edges of the bed is not physical.
+*Pressure (left) and concentration (right) along a reactor; grey is the bed. The pressure
+falls by 73.8 Pa, exact 74.0 Pa.
 Script: [packed_bed.py](../examples/packed_bed.md).*
-
-Where a bed fills the whole channel, the pressure drop from one side to the other is too
-small by the factor of the porosity. The slope inside the bed is right
-([known issue 48](../known-issues.md)).
 
 Source: S. Ergun, Chem. Eng. Prog. 48, 89 (1952).
 

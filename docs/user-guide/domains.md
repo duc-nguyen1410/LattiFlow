@@ -31,25 +31,27 @@ reach out of the box.
 import numpy as np
 import lattiflow as lf
 
-sim = lf.Simulation(x=(0, 2.25), y=(0, 2.25), ref_length=1.0, cells=48, ref_velocity=1.5,
-                    viscosity=1 / 40, density=1.0, periodic=(False, False), collision="trt")
+sim = lf.Simulation(x=(0, 2.25), y=(0, 2.25), ref_length=1.0, cells=48,
+                    ref_velocity=1.5, viscosity=1 / 40, density=1.0,
+                    periodic=(False, False), collision="trt")
 
-def inflow(x, y):                                  # a parabola between x = 1 and x = 2
+def inflow(x, y):                       # a parabola between x = 1 and x = 2
     return 0 * x, np.where((x > 1) & (x < 2), 6 * (x - 1) * (2 - x), 0.0)
 
 sim.set_boundary("y-", "velocity", velocity=inflow)
-sim.set_boundary("x-", "pressure")                 # outlet
+sim.set_boundary("x-", "pressure")      # outlet
 sim.set_boundary("x+", "wall")
 sim.set_boundary("y+", "wall")
 
 t = np.linspace(-0.1, np.pi / 2 + 0.1, 200)
-outside = np.r_[np.c_[2 * np.cos(t), 2 * np.sin(t)], [(-0.5, 3), (3, 3), (3, -0.5)]]
-sim.add_geometry(outside)                          # the solid outside the radius 2
-sim.add_geometry(lf.circle((0, 0), 1.0))           # the solid inside the radius 1
+arc = np.c_[2 * np.cos(t), 2 * np.sin(t)]
+sim.add_geometry(np.r_[arc, [(-0.5, 3), (3, 3), (3, -0.5)]])  # outside radius 2
+sim.add_geometry(lf.circle((0, 0), 1.0))                      # inside radius 1
 sim.run(time=25)
 
 u, v = sim.velocity()
-print("flow in %.3f, flow out %.3f m2/s" % (v[:, 2].sum() / 48, -u[2, :].sum() / 48))
+flow_in, flow_out = v[:, 2].sum() / 48, -u[2, :].sum() / 48
+print("flow in %.3f, flow out %.3f m2/s" % (flow_in, flow_out))
 ```
 
 It prints `flow in 0.997, flow out 1.000 m2/s`. Inlets and outlets are sides of the box, so let the channel end at a side.
@@ -69,8 +71,9 @@ import lattiflow as lf
 def wall_around(inside, margin):
     """The solid between a box and the closed surface `inside`."""
     v, t = inside.vertices, inside.triangles
-    ends = v.min(0) - margin, v.max(0) + margin
-    corners = [(ends[i][0], ends[j][1], ends[k][2]) for i in (0, 1) for j in (0, 1) for k in (0, 1)]
+    lo, hi = v.min(0) - margin, v.max(0) + margin
+    corners = [(x, y, z) for x in (lo[0], hi[0]) for y in (lo[1], hi[1])
+               for z in (lo[2], hi[2])]
     sides = [(0, 1, 3), (0, 3, 2), (4, 6, 7), (4, 7, 5), (0, 4, 5), (0, 5, 1),
              (2, 3, 7), (2, 7, 6), (0, 2, 6), (0, 6, 4), (1, 5, 7), (1, 7, 3)]
     return lf.Mesh(np.r_[v, corners], np.r_[t, np.array(sides) + len(v)])

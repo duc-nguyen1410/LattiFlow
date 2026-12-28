@@ -35,6 +35,11 @@ Each scalar has its own populations $h_i$ on a small lattice
 The equilibrium is linear in the flux: only the first two moments matter for
 advection–diffusion ($\sum_i h_i^{eq} = C$, $\sum_i \mathbf{c}_i h_i^{eq} = C\mathbf{j}$).
 
+With a reference value $C_0$ (`add_scalar(reference=)`) the flux carries only $C - C_0$:
+$h_i^{eq} = w_i\left[C + (C - C_0)\,\mathbf{c}_i\cdot\mathbf{j}/c_s^2\right]$. The density changes a little
+in time, so $\nabla\cdot\mathbf{j}$ is not exactly zero, and it would act on a large constant part of $C$.
+Adding the same number to $C$ and $C_0$ does not change a run.
+
 ## Source terms — `ScalarSources<Real, CView>`
 
 `set_scalar_source` and `set_sponge` add a source $Q$ to the equation,

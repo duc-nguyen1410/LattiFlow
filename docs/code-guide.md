@@ -78,7 +78,7 @@ CUDA compiler.
    | `cell/hrr.hpp` | HRR collision: `HrrBasis` (third-order Hermite terms per lattice), `velocity_gradient()`, `HrrModel`, `HrrCell` | §4.1, [collision-guide §6](collision-guide.md#6-hrr-hybrid-recursive-regularized-bgk) |
    | `cell/scalar.hpp` | scalar equilibrium, boundaries, `ScalarSet::update()` | §7 |
    | `cell/eddy_diffusivity.hpp` | eddy diffusivity of scalars with the Smagorinsky model: `EddyModel`, `scalar_rate()`, `FvEddy` | §7 |
-   | `cell/flow_cell.hpp` | `flow_cell()`: steps 1–4 for one cell, for both solvers | §4 |
+   | `cell/flow_cell.hpp` | `flow_cell()`: steps 1–4 for one cell, for both solvers; `porous_surface()`: the surface of a porous zone | §4, §9 |
    | `cell/step_cells.hpp` | how a kernel runs over the cells: all at once on a GPU, apart from the boundaries on a CPU | |
    | `uniform/time_step.hpp` | the `StreamCollide` kernel of the uniform solver | §4 |
    | `uniform/fields.hpp` | initial fields and outputs (ρ, u, point probes, total mass) | §3 |
@@ -89,6 +89,7 @@ CUDA compiler.
    | `uniform/phase_step.hpp` | two-phase flow: `PhaseSum` and `PhaseStreamCollide` kernels, initial state, outputs | §18 |
    | `output/derivatives.hpp` | post-processing: grad, div, curl, laplacian, strain rate, Q, λ2, Liutex, Ω, wall shear | §19 |
    | `output/reductions.hpp` | post-processing: integrals, norms, extrema, plane averages, time-average sums | §19 |
+   | `output/grid_post.hpp` | `GridPost`: derived fields, reductions and Nusselt number on a uniform grid, once for both solvers | §19 |
 
    `flow_cell.hpp` is the heart of the code: `flow_cell()` reads like the
    textbook algorithm, one call per step.

@@ -547,7 +547,7 @@ bit (`python/tests/test_simulation_refined.py`).
 | `set_reaction`, `set_viscosity`, `lattiflow.formula` | same: the function is evaluated in the cells of every level, also with adaptive refinement; rates per level-0 time step |
 | `run(steps)`, `time_step` | same, in steps of level 0 |
 | `density()`, `velocity()`, `pressure()`, `scalar(i)` | same names; the arrays are on the uniform grid of the finest level, shape `shape` times `2**(num_levels - 1)` per axis. `level=` gives the grid of another level. |
-| `boundary_force(id, centre)` | same, in level-0 lattice units; also for a porous shape or zone (the drag of the fluid on its solid matrix) |
+| `boundary_force(id, centre)` | same, in level-0 lattice units; also for a porous shape or zone (the drag and the pressure of the fluid on its solid matrix) |
 | `mass`, `probe`, `run_probes`, `save_checkpoint`, `load_checkpoint`, `write_vtk` (with `extra=`), `num_cells`, `mlups` | same (`probe` and `run_probes` on the finest grid or `level=`) |
 | `device_array(name)` | differs in form: `device_array(name, level)`, one level at a time |
 | derived fields (`vorticity`, `derived`, ...), reductions, `nusselt`, time averages, spectra | same, on the uniform grid of the finest level or of `level=`. Not yet: `device=True`, `method="moments"`, averages of a derived field |

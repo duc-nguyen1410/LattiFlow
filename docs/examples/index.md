@@ -106,7 +106,7 @@ One example for each set of [ready formulas](../user-guide/ready-formulas.md), f
 :img-top: ../blood_vessel.png
 :img-alt: Three pictures: steady velocity profiles of three viscosity laws on their exact lines, the largest speed during one beat, and the viscosity of blood in the narrowed vessel
 
-Blood is thinner where it is sheared. Steady profiles of three viscosity laws against the exact ones (within 0.21 %), then a beating flow through a vessel that is 40 % closed. SI units.
+Blood is thinner where it is sheared. Steady profiles of three viscosity laws against the exact ones (within 0.21 %), then a beating flow through a vessel that is 40 % closed, with a drug that breaks down. SI units.
 Run time: 56 s.
 
 ```bash
@@ -276,7 +276,7 @@ python examples/heated_channel.py
 :img-top: ../packed_bed.png
 :img-alt: Pressure and concentration along a box with a bed of grains: the pressure falls along the bed and the substance is used up
 
-Water with a dissolved substance flows through 20 cm of grains, where the substance reacts. The slope of the pressure is 369.0 Pa/m, exact 369.8; the concentration behind the bed equals the exact 0.3765. SI units.
+Water with a dissolved substance flows through 20 cm of grains, where the substance reacts. The pressure falls by 73.80 Pa over the bed, exact 73.96 Pa; the concentration behind the bed equals the exact 0.3765. SI units.
 Run time: 10 s.
 
 ```bash
@@ -1006,7 +1006,7 @@ python examples/adjoint_shape.py --cells 96 --iterations 12 --device gpu --gif a
 Newton–Krylov finds the conduction state of a layer heated from below, also
 where it is unstable, and Arnoldi gives its leading growth rate. The rate
 changes sign between Ra = 1500 and Ra = 1900. `Simulation`, with
-`lattiflow.ecs` on `sim.solver`. Run time: 3 s.
+`lattiflow.ecs`. Run time: 3 s.
 
 ```bash
 python examples/ecs_onset.py
@@ -1026,7 +1026,7 @@ The steady wake of a cylinder at Re = 100 by Newton–Krylov and its leading
 eigenvalues by Arnoldi (about 7 min on a GPU with CuPy); the second script
 draws the figure from the run's output. `--refine 1` puts the fine cells only
 around the cylinder and its wake ([ECS guide, §4.7](../ecs-guide.md#47-validation)).
-`Simulation`, with `lattiflow.ecs` on `sim.solver`.
+`Simulation`, with `lattiflow.ecs`.
 
 ```bash
 python examples/ecs_cylinder.py --diameter 20 --modes 10
@@ -1155,7 +1155,7 @@ of processes: 1.17·10⁻⁴ of the speed with the default 256 × 256 cells (com
 | Flow basics and boundaries | `cavity.py`, `channel_physical.py`, `cylinder.py`; free slip in `cylinder_refined.py`; convective outflow and an inlet that changes in time in `double_diffusive_wake.py` | inlet profiles, partial slip (scripts in `docs/boundaries/`) |
 | Bodies and forces | `cylinder.py` (interpolated wall, force), `cylinder_refined_ibm.py` (immersed boundary, at rest or towed), `viv_cylinder.py` (spring-mounted), `oscillating_cylinder.py` (prescribed motion), `stl_body.py` (STL file, 3D) | a body that rotates |
 | Scalars and buoyancy | `rayleigh_benard.py`, `salt_fingers.py`, `salt_fingers_gradient.py`, `salt_fingers_unbounded.py`, `convection3d.py`, `water_layer.py`; a given heat flux in `ocean_surface.py`; a passive scalar in `smoke_plume.py` and `heated_channel.py` | walls with a transfer coefficient (snippet in the [units guide](../units-guide.md)) |
-| Your own terms and ready formulas | the twelve [examples by field](#examples-by-field): a reaction in `stirred_reaction.py`, `plankton_bloom.py`, `gray_scott.py` and `packed_bed.py`; a viscosity law in `blood_vessel.py`, `yield_stress_channel.py` and `mantle_convection.py` | a force that depends on the velocity ([guide](../user-guide/own-terms.md)) |
+| Your own terms and ready formulas | the twelve [examples by field](#examples-by-field): a reaction in `stirred_reaction.py`, `plankton_bloom.py`, `gray_scott.py`, `packed_bed.py` and `blood_vessel.py`; a viscosity law in `blood_vessel.py`, `yield_stress_channel.py` and `mantle_convection.py` | a force that depends on the velocity ([guide](../user-guide/own-terms.md)) |
 | Source terms and sponge layers | `lee_waves.py`, `salt_fingers_gradient.py`, `double_diffusive_wake.py` (background gradients), `kelvin_helmholtz.py` (background velocity), `magnetoconvection.py` (drag with one rate per component), `stokes_ekman.py` (rotation, wind stress, Stokes drift), `smoke_plume.py` (a source of smoke) | a source given as a rate for the whole box (script in the [units guide](../units-guide.md)) |
 | Porous media | `porous_channel.py`, `packed_bed.py` (with the Forchheimer drag) | zones on refined grids ([guide](../user-guide/porous-media.md)) |
 | Two-phase flow | `rayleigh_taylor.py`, `rising_bubble.py` | drops at rest, layered channel flow (scripts in `docs/multiphase/`) |

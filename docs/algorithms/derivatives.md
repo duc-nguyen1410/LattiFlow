@@ -189,7 +189,7 @@ local, no special stencil at walls.
 
 ## Using them from a solver
 
-`KokkosSolver::derived_post` (solver_impl.hpp) resolves the input (a name or
+`GridPost::derived_post` (output/grid_post.hpp) resolves the input (a name or
 a user array, see [Post-processing in brief](../user-guide/post-processing.md)) into a `(c, x, y, z)` double buffer and calls
 these functions. Results: `Solver::derived()` (host copy, double) or
 `device_derived()` (device, the solver's precision). `RefinedSolver` computes

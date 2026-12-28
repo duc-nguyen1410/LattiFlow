@@ -77,6 +77,7 @@ All values are in lattice units.
 | `outlet` | relaxation time with a `"pressure"` boundary ([known issue 23](../known-issues.md)) | below 0.53 | – |
 | `mach` | largest speed of `sim.velocity()` divided by $c_s = 1/\sqrt{3}$ | above 0.3 (speed 0.173) | above 0.1 (speed 0.058) |
 | `scalar` | for each scalar, the relaxation time $\tau_s = \tfrac12 + D / c_s^2$ of its lattice diffusivity D = `sim.scalar_diffusivity(i)` | $\tau_s$ below 0.51; above 1.75 | $\tau_s$ below 0.55; above 1.2 |
+| `scalar` | for each scalar, the distance of its mean from its `reference`, and the spread of its values | distance above 20 times the spread: [give the constant part](scalars.md#give-a-large-constant-part-as-the-reference) as `reference=` | – |
 | `force` | with buoyancy or a force per cell, `forcing="guo"` and tau above 1: the false stress over the friction, $3\nu U k$ | | above 0.001 |
 | `memory` | `sim.memory_bytes` | | always |
 | `updates` | `steps * sim.num_cells` | | when `steps` is given |

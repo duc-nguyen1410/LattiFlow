@@ -71,11 +71,20 @@ sim.set_reaction("c", lambda c: 2.0 * c * (1 - c))      # growth up to 1
 How to write and check it: [write your own terms](own-terms.md). Common laws are
 [ready to use](ready-formulas.md).
 
-## Give a temperature as a difference
+## Give a large constant part as the reference
 
-If a scalar is large and changes little, such as 300 K with differences of 1 K, use the
-difference as the scalar: `T - 300`. With the full 300 K small changes of the density act
-on the whole value, and the result is wrong ([known issue 49](../known-issues.md)).
+A temperature of 300 K with differences of 1 K has a large constant part. Give it to
+`add_scalar`:
+
+```python
+sim.add_scalar(kappa, name="T", reference=300.0)
+```
+
+The flow then carries only the difference to it. The values that you set and read stay the
+full ones, in kelvin. Without the reference, small changes of the density act on the whole
+300 K, and the result is wrong ([known issue 49](../known-issues.md)).
+[`lattiflow.check`](preflight.md) warns when it is missing. With buoyancy, `reference` is also
+the value at which the fluid feels no force.
 
 ## Eddy diffusivity (large-eddy simulation)
 
@@ -126,8 +135,8 @@ Notes:
 - The scalar is advected with the mass flux ρu, so a uniform scalar stays
   exactly uniform even though the LBM flow is weakly compressible (advecting
   with u let C drift with the density, by about 1 % along a test channel).
-- Like the flow, the scalar populations are stored as they are (not shifted by
-  a reference value), so single precision loses accuracy when the scalar
+- Like the flow, the scalar populations are stored as they are (not shifted,
+  also with a `reference`), so single precision loses accuracy when the scalar
   varies little around a large mean; use double precision there.
 - The outflow condition is first order: where the flow profile at the outlet
   is not uniform it leaves a thin layer (~10 cells, ≲ 1.5 %) next to the outlet.

@@ -2374,7 +2374,7 @@ def formula_steps():
     say(0.45, 3.25, "A number or a value of the cell goes on top. An operation takes two values from the top and puts its result there.", GREY, 11)
 
     band(0.12, 2.80, "Where each term is evaluated in a time step")
-    parts = (("before the step", "arrays per cell", PINK, "source\nforce", "position and time of the\nnew level; velocity and\nscalars: 2 G\u2099 \u2212 G\u2099\u208b\u2081"),
+    parts = (("before the step", "arrays per cell", PINK, "source\nforce", "position and time of the\nnew level; velocity and\nscalars: G\u2099 + G\u2099\u208b\u2081 \u2212 G\u2099\u208b\u2082"),
              ("before the step", "relaxation rate per cell", BLUE, "viscosity", "scalars, position, shear\nrate of the step before"),
              ("flow", "streaming, walls, collision", GREY, "", "writes the shear rate\nfor the next step"),
              ("scalars", "streaming, walls, collision", GREEN, "reaction", "value of this step,\nsolved in the cell with\ntwo evaluations"))

@@ -86,8 +86,8 @@ are three layers:
 
 | Layer | Where | What |
 |---|---|---|
-| derived fields | `Solver::derived` / `device_derived` (`solver_impl.hpp`), kernels in `detail/output/derivatives.hpp` | fields on the grid: gradients, vorticity, criteria, dissipation, … |
-| reductions | `Solver::reduce` (`solver_impl.hpp`), kernels in `detail/output/reductions.hpp` | numbers: integrals, means, maxima, plane averages, Nusselt |
+| derived fields | `Solver::derived` / `device_derived` (`derived_post()` in `detail/output/grid_post.hpp`), kernels in `detail/output/derivatives.hpp` | fields on the grid: gradients, vorticity, criteria, dissipation, … |
+| reductions | `Solver::reduce` (`reduce_field()` in `detail/output/grid_post.hpp`), kernels in `detail/output/reductions.hpp` | numbers: integrals, means, maxima, plane averages, Nusselt |
 | statistics | `python/lattiflow/post.py` | spectra, PDFs, moments, time signals (NumPy or CuPy) |
 
 Every derived field has a name ("vorticity", "q_criterion",
@@ -440,7 +440,7 @@ Black lines: the zero contour (Q, λ2, Δ, R) or 0.52 (Ω).*
 
 ### 4.1 The operations
 
-`Solver::reduce(op, field, options)` (`reduce` in `solver_impl.hpp`,
+`Solver::reduce(op, field, options)` (`reduce_field()` in `detail/output/grid_post.hpp`,
 kernels `region_sum`, `region_extremum`, `plane_sums` in
 `detail/output/reductions.hpp`) turns a field into numbers. With $v$ a component,
 $|f|$ the magnitude over all components and $V$ the fluid cells of the
@@ -599,7 +599,7 @@ averages of a statistically steady state, in the continuum.
 
 ### 5.3 In the code
 
-`nusselt(i, axis, delta, height)` (`solver_impl.hpp`) works along the last
+`nusselt(i, axis, delta, height)` (`nusselt_of()` in `detail/output/grid_post.hpp`) works along the last
 axis by default and returns all four forms plus `wall_low`, `wall_high`,
 `delta`, `height`, `rayleigh`, `prandtl`:
 

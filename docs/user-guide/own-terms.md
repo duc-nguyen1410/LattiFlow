@@ -175,11 +175,13 @@ follows late. The dots of the run lie on the exact lines (largest difference 0.0
 A force can also read the velocity, for example the turning of the wind on a rotating
 Earth, `lambda y, u, v: (f(y) * v, -f(y) * u)`.
 
-```{warning}
-A force that reads the velocity and **slows the flow down**, such as a drag
-$-k\,\mathbf{u}$, makes small errors grow until the run fails. Use `sim.set_drag(k)`
-for a drag, and [a porous zone](porous-media.md) for plants or a filter.
-```
+A **drag** as a formula has a limit. In one time step it must take away less than the part
+$2\,(\tau - \tfrac12)$ of the velocity, with $\tau$ = `sim.tau()`: 2 % at $\tau = 0.51$, 20 % at
+$\tau = 0.6$, and never more than 33 %. Above it small errors grow until the run fails. With
+`collision="trt"` 24 % are stable at every $\tau$ from 0.501 to 1.5.
+
+For a drag $-k\,\mathbf{u}$ with a constant $k$ use `sim.set_drag(k)`, which has no such
+limit, and [a porous zone](porous-media.md) for plants or a filter.
 
 ## Force and source: with or without `lf.formula`
 
@@ -225,9 +227,9 @@ Extra time per step against the same 2D run without the formula, on an NVIDIA A3
 | viscosity from the shear rate, short law | 79 % | 96 % |
 | viscosity from the shear rate, Carreau law with a power | 102 % | 122 % |
 | force from `x` and `t` | 110 % | 179 % |
-| force from `u` and `v` | 119 % | 174 % |
 | source from the position and the time | 56 % | 98 % |
 
+A force that reads the velocity or a scalar also keeps two more arrays per component.
 A reaction adds 31 % on the GPU, and 9 % as a ready law of `lf.reactions` (`decay`,
 `logistic`, `michaelis_menten`, `second_order`). On a CPU a reaction adds 2 to 6 %.
 

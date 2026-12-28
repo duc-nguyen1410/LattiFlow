@@ -47,7 +47,8 @@ The calls that set this up:
 
 ## Reference
 
-The slope of the pressure is the first equation above. The concentration behind a bed of the length $L$ is
+The slope of the pressure is the first equation above; the pressure drop over a bed of the length $L$ is $L$ times
+the slope. The concentration behind the bed is
 
 $$
 \begin{gathered}
@@ -60,14 +61,11 @@ $$
 
 | | LattiFlow | Exact |
 |---|---|---|
-| slope of the pressure in the bed | 368.99 Pa/m | 369.79 Pa/m |
+| slope of the pressure in the bed | 368.98 Pa/m | 369.79 Pa/m |
+| pressure drop over the bed | 73.80 Pa | 73.96 Pa |
 | concentration behind the bed | 0.3765 | 0.3765 |
 
-```{warning}
-The steps of the pressure at both ends of the bed are not physical. The total pressure drop between the inlet
-and the outlet comes out too small by the factor of the porosity ([known issue 48](../known-issues.md)). Use the
-slope inside the bed, as the script does.
-```
+Inside the bed `sim.pressure()` gives porosity × pressure, so the script divides it by the porosity there.
 
 The numbers are from the run on a CPU that is printed below.
 
@@ -101,7 +99,8 @@ The default command prints, after its progress lines:
 
 ```text
 permeability 4.741e-07 m2, Reynolds number of a grain 399
-slope of the pressure in the bed 368.989 Pa/m (exact 369.790)
+slope of the pressure in the bed 368.978 Pa/m (exact 369.790)
+pressure drop over the bed 73.80 Pa (exact 73.96)
 c behind the bed 0.3765 (exact 0.3765)
 saved build/packed_bed.png
 ```

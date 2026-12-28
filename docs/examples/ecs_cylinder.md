@@ -44,7 +44,7 @@ and tests it directly:
 The script gives `lf.Simulation` the viscosity $1 / Re$, with lengths in $D$
 and velocities in $U$. The number of cells across the diameter sets the cell
 size, and the inflow speed in cells per step the time step. `lattiflow.ecs`
-works on the solver of the simulation, `sim.solver`.
+takes this simulation.
 
 | | |
 |---|---|
