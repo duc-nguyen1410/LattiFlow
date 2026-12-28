@@ -95,5 +95,5 @@ The first two cells next to the turning cylinder are left out: a wall that moves
 around it. Script: [domains_runs.py](../pictures/domains_runs.py).
 
 One limit: where a curved wall crosses a **periodic** side of the box, the first layer of cells at this
-side does not get the exact place of the wall. In the pipe the error there is 1.45 % with 16 cells and
-0.98 % with 32. The table holds the middle of the pipe.
+side does not get the exact place of the wall. In the pipe the error there is 1 to 2 % of the largest
+speed, with 16 to 32 cells across. The table holds the middle of the pipe.
