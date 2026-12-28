@@ -215,12 +215,13 @@ def write_combinations(app):
                           f'{"○" if grid else "✕"}</td>')
             else:
                 cells += "<td></td>"
-        html.append(f"<tr><th>{code(name[a], r'<code>\1</code>')}</th>{cells}</tr>")
-    lists = []
+        label = code(name[a], r"<code>\1</code>")
+        html.append(f"<tr><th>{label}</th>{cells}</tr>")
+    lists, tick = [], r"`\1`"
     for c in columns:
         rows = [(a, *pairs[a, c]) for a in name if (a, c) in pairs]
         lists += [f":::{{dropdown}} {short[c][0].upper()}{short[c][1:]}: {len(rows)}", "| Not with | Grid | Reason | Way out |", "|---|---|---|---|"]
-        lists += [f"| {code(name[a], r'`\1`')} | {where[grid]} | {reason} | {code(way, r'`\1`')} |" for a, grid, reason, way in rows]
+        lists += [f"| {code(name[a], tick)} | {where[grid]} | {reason} | {code(way, tick)} |" for a, grid, reason, way in rows]
         lists += [":::", ""]
     folder = DOCS / "api" / "generated"
     folder.mkdir(exist_ok=True)
