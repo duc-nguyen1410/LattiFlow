@@ -207,9 +207,8 @@ auto RefinedKokkosSolver<S, Exec, Real, B>::device_values(int level, int what,
 }
 
 template <class S, class Exec, class Real, int B>
-std::vector<WhereView> RefinedKokkosSolver<S, Exec, Real,
-    B>::locate(const std::vector<std::array<int, 3>>& cells, int level,
-    const char* what) const {
+auto RefinedKokkosSolver<S, Exec, Real, B>::locate(const std::vector<std::array<int, 3>>& cells,
+    int level, const char* what) const -> std::vector<WhereView> {
   require_built(what);
   const auto n = grid(level);
   std::vector<std::vector<std::array<int, 3>>> found(num_levels());
