@@ -93,6 +93,219 @@ python examples/channel_physical.py
 
 :::::
 
+## Examples by field
+
+One example for each set of [ready formulas](../user-guide/ready-formulas.md), from blood to the sea.
+
+:::::{grid} 1 1 2 2
+:gutter: 3
+
+::::{grid-item-card} Blood in a narrowed vessel
+:link: blood_vessel
+:link-type: doc
+:img-top: ../blood_vessel.png
+:img-alt: Three pictures: steady velocity profiles of three viscosity laws on their exact lines, the largest speed during one beat, and the viscosity of blood in the narrowed vessel
+
+Blood is thinner where it is sheared. Steady profiles of three viscosity laws against the exact ones (within 0.21 %), then a beating flow through a vessel that is 40 % closed. SI units.
+Run time: 56 s.
+
+```bash
+python examples/blood_vessel.py
+```
+:::{card-footer}
+[Details](blood_vessel.md) · Source: [examples/blood_vessel.py](../../examples/blood_vessel.py)
+:::
+::::
+
+::::{grid-item-card} Paint, polymer and mud in a channel
+:link: yield_stress_channel
+:link-type: doc
+:img-top: ../yield_stress_channel.png
+:img-alt: Velocity profiles of four fluids between two plates, symbols on the exact lines; the Bingham fluid moves as a plug in the middle
+
+Four fluids whose viscosity depends on the shear rate: power law, Cross, Bingham and Herschel-Bulkley. Profiles between two plates within 0.29 % of the exact ones.
+Run time: 10 s.
+
+```bash
+python examples/yield_stress_channel.py
+```
+:::{card-footer}
+[Details](yield_stress_channel.md) · Source: [examples/yield_stress_channel.py](../../examples/yield_stress_channel.py)
+:::
+::::
+
+::::{grid-item-card} A layer of water heated from below
+:link: water_layer
+:link-type: doc
+:img-top: ../water_layer.png
+:img-alt: Temperature and velocity arrows in a layer of water of one centimetre: warm water rises in the middle and cold water sinks at the sides
+
+One centimetre of water, air or glycerine between a warm and a cold plate. The viscosity, the diffusivity and the expansion come from the temperature. Prints the heat flux in W/m². SI units.
+Run time: 5 s.
+
+```bash
+python examples/water_layer.py
+```
+:::{card-footer}
+[Details](water_layer.md) · Source: [examples/water_layer.py](../../examples/water_layer.py)
+:::
+::::
+
+::::{grid-item-card} A reaction in stirred water
+:link: stirred_reaction
+:link-type: doc
+:img-top: ../stirred_reaction.png
+:img-alt: Three pictures: the chemical a folded by vortices, the product along the folded border, and the thin straight layers of product without stirring
+
+Two chemicals react where they meet: a + b → product. Vortices stretch the border between them, and 3.28 times as much product forms. The total stays constant to 8e-13.
+Run time: 13 s.
+
+```bash
+python examples/stirred_reaction.py
+```
+:::{card-footer}
+[Details](stirred_reaction.md) · Source: [examples/stirred_reaction.py](../../examples/stirred_reaction.py)
+:::
+::::
+
+::::{grid-item-card} Plankton that grows in the light
+:link: plankton_bloom
+:link-type: doc
+:img-top: ../plankton_bloom.png
+:img-alt: Plankton in still water as a thin layer under the surface, and in stirred water spread by rolls through the depth
+
+Plankton eats a nutrient where there is light, near the surface. In still water it soon has no food left; slow rolls bring new nutrient up. Two scalars that react with each other.
+Run time: 9 s.
+
+```bash
+python examples/plankton_bloom.py
+```
+:::{card-footer}
+[Details](plankton_bloom.md) · Source: [examples/plankton_bloom.py](../../examples/plankton_bloom.py)
+:::
+::::
+
+::::{grid-item-card} Spots that divide: Gray-Scott patterns
+:link: gray_scott
+:link-type: doc
+:img-top: ../gray_scott.png
+:img-alt: Bright spots of the chemical V on a dark ground after 3000 time units
+
+Two chemicals in water at rest form spots that grow and divide, as in Pearson (1993). `--check` compares the run with finite differences; `--gif` saves the animation.
+Run time: 22 s.
+
+```bash
+python examples/gray_scott.py
+```
+:::{card-footer}
+[Details](gray_scott.md) · Source: [examples/gray_scott.py](../../examples/gray_scott.py)
+:::
+::::
+
+::::{grid-item-card} The top of the sea: wind, waves and cooling
+:link: ocean_surface
+:link-type: doc
+:img-top: ../ocean_surface.png
+:img-alt: Left: vertical velocity just below the surface, streaks of rising and sinking water. Right: mean current and Stokes drift against the depth
+
+A 3D box of 40 m under the surface of the sea. The wind stress comes from the wind speed, the Stokes drift from the waves, the cooling from a heat flux. Mean current and cooling equal the exact totals. SI units.
+Run time: 14 s.
+
+```bash
+python examples/ocean_surface.py
+```
+:::{card-footer}
+[Details](ocean_surface.md) · Source: [examples/ocean_surface.py](../../examples/ocean_surface.py)
+:::
+::::
+
+::::{grid-item-card} Convection in the Earth's mantle
+:link: mantle_convection
+:link-type: doc
+:img-top: ../mantle_convection.png
+:img-alt: Temperature and viscosity in a square of rock with one convection cell: a hot stream rises at one side and a cold one sinks at the other
+
+Slow convection of rock, hot below and cold above. The Nusselt number is 4.897, the benchmark of Blankenbach et al. (1989) 4.884. With `--contrast` hot rock is less viscous than cold rock.
+Run time: 7 s.
+
+```bash
+python examples/mantle_convection.py
+```
+:::{card-footer}
+[Details](mantle_convection.md) · Source: [examples/mantle_convection.py](../../examples/mantle_convection.py)
+:::
+::::
+
+::::{grid-item-card} Smoke behind a building
+:link: smoke_plume
+:link-type: doc
+:img-top: ../smoke_plume.png
+:img-alt: Smoke from a source above a building, carried away by the wind and rolled up in the wake
+
+Wind with the logarithmic profile of the ground meets a building, and a source above the roof releases smoke. The smoke in the box equals the released amount to 0.1 % until it reaches the outlet. SI units.
+Run time: 4 s.
+
+```bash
+python examples/smoke_plume.py
+```
+:::{card-footer}
+[Details](smoke_plume.md) · Source: [examples/smoke_plume.py](../../examples/smoke_plume.py)
+:::
+::::
+
+::::{grid-item-card} Air between hot plates
+:link: heated_channel
+:link-type: doc
+:img-top: ../heated_channel.png
+:img-alt: Temperature of air that warms up along a channel with hot walls, and the Nusselt number that falls to the exact value 7.541
+
+Air at 293 K flows between two plates at 303 K. The Nusselt number falls along the channel to 7.576; the exact value far from the inlet is 7.541. SI units.
+Run time: 5 s.
+
+```bash
+python examples/heated_channel.py
+```
+:::{card-footer}
+[Details](heated_channel.md) · Source: [examples/heated_channel.py](../../examples/heated_channel.py)
+:::
+::::
+
+::::{grid-item-card} A reactor filled with grains
+:link: packed_bed
+:link-type: doc
+:img-top: ../packed_bed.png
+:img-alt: Pressure and concentration along a box with a bed of grains: the pressure falls along the bed and the substance is used up
+
+Water with a dissolved substance flows through 20 cm of grains, where the substance reacts. The slope of the pressure is 369.0 Pa/m, exact 369.8; the concentration behind the bed equals the exact 0.3765. SI units.
+Run time: 10 s.
+
+```bash
+python examples/packed_bed.py
+```
+:::{card-footer}
+[Details](packed_bed.md) · Source: [examples/packed_bed.py](../../examples/packed_bed.py)
+:::
+::::
+
+::::{grid-item-card} Two streams in a micro channel
+:link: micro_mixer
+:link-type: doc
+:img-top: ../micro_mixer.png
+:img-alt: Two streams in a channel of 100 micrometres that mix slowly by diffusion, and the mixing index along the channel for walls with and without friction
+
+Two streams side by side in a channel of 100 micrometres mix only by diffusion. Without friction at the walls the largest error is 0.0069. Prints how well the channel mixes. SI units.
+Run time: 33 s.
+
+```bash
+python examples/micro_mixer.py
+```
+:::{card-footer}
+[Details](micro_mixer.md) · Source: [examples/micro_mixer.py](../../examples/micro_mixer.py)
+:::
+::::
+
+:::::
+
 ## Bodies and forces
 
 :::::{grid} 1 1 2 2
@@ -941,9 +1154,10 @@ of processes: 1.17·10⁻⁴ of the speed with the default 256 × 256 cells (com
 |---|---|---|
 | Flow basics and boundaries | `cavity.py`, `channel_physical.py`, `cylinder.py`; free slip in `cylinder_refined.py`; convective outflow and an inlet that changes in time in `double_diffusive_wake.py` | inlet profiles, partial slip (scripts in `docs/boundaries/`) |
 | Bodies and forces | `cylinder.py` (interpolated wall, force), `cylinder_refined_ibm.py` (immersed boundary, at rest or towed), `viv_cylinder.py` (spring-mounted), `oscillating_cylinder.py` (prescribed motion), `stl_body.py` (STL file, 3D) | a body that rotates |
-| Scalars and buoyancy | `rayleigh_benard.py`, `salt_fingers.py`, `salt_fingers_gradient.py`, `salt_fingers_unbounded.py`, `convection3d.py` | walls with a given flux or a transfer coefficient, a passive dye (snippets in the [units guide](../units-guide.md)) |
-| Source terms and sponge layers | `lee_waves.py`, `salt_fingers_gradient.py`, `double_diffusive_wake.py` (background gradients), `kelvin_helmholtz.py` (background velocity), `magnetoconvection.py` (drag with one rate per component), `stokes_ekman.py` (rotation, wind stress, Stokes drift) | a source given as a rate (script in the [units guide](../units-guide.md)) |
-| Porous media | `porous_channel.py` | the Forchheimer drag, zones on refined grids ([guide](../user-guide/porous-media.md)) |
+| Scalars and buoyancy | `rayleigh_benard.py`, `salt_fingers.py`, `salt_fingers_gradient.py`, `salt_fingers_unbounded.py`, `convection3d.py`, `water_layer.py`; a given heat flux in `ocean_surface.py`; a passive scalar in `smoke_plume.py` and `heated_channel.py` | walls with a transfer coefficient (snippet in the [units guide](../units-guide.md)) |
+| Your own terms and ready formulas | the twelve [examples by field](#examples-by-field): a reaction in `stirred_reaction.py`, `plankton_bloom.py`, `gray_scott.py` and `packed_bed.py`; a viscosity law in `blood_vessel.py`, `yield_stress_channel.py` and `mantle_convection.py` | a force that depends on the velocity ([guide](../user-guide/own-terms.md)) |
+| Source terms and sponge layers | `lee_waves.py`, `salt_fingers_gradient.py`, `double_diffusive_wake.py` (background gradients), `kelvin_helmholtz.py` (background velocity), `magnetoconvection.py` (drag with one rate per component), `stokes_ekman.py` (rotation, wind stress, Stokes drift), `smoke_plume.py` (a source of smoke) | a source given as a rate for the whole box (script in the [units guide](../units-guide.md)) |
+| Porous media | `porous_channel.py`, `packed_bed.py` (with the Forchheimer drag) | zones on refined grids ([guide](../user-guide/porous-media.md)) |
 | Two-phase flow | `rayleigh_taylor.py`, `rising_bubble.py` | drops at rest, layered channel flow (scripts in `docs/multiphase/`) |
 | Refined grids | `cylinder_refined.py`, `cylinder_refined_ibm.py`, `cylinder_refined_si.py`, `double_diffusive_wake.py` (scalars, sponges), `kelvin_helmholtz.py` (background velocity), `rising_bubble.py --adaptive` (two fluids, the finest level moves with the interface) | refinement in 3D |
 | Turbulence and collision models | BGK, MRT, LES and HRR in `taylor_green_turbulence.py`; TRT in `channel_physical.py`, `porous_channel.py` and `adjoint_bend.py` | LES with TRT (script in `docs/collision/`) |
@@ -962,6 +1176,24 @@ of processes: 1.17·10⁻⁴ of the speed with the default 256 × 256 cells (com
 
 cavity
 channel_physical
+```
+
+```{toctree}
+:hidden:
+:caption: Examples by field
+
+blood_vessel
+yield_stress_channel
+water_layer
+stirred_reaction
+plankton_bloom
+gray_scott
+ocean_surface
+mantle_convection
+smoke_plume
+heated_channel
+packed_bed
+micro_mixer
 ```
 
 ```{toctree}

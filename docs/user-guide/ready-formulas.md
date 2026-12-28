@@ -46,7 +46,7 @@ sim.set_boundary("x-", "velocity", velocity=heart)
 *Left: steady profiles of three laws, on the exact lines. Middle: the speed over one
 beat. Right: the viscosity in a vessel of 2 mm with a narrow part; it is high where the
 blood is hardly sheared.
-Script: [blood_vessel.py](../../examples/blood_vessel.py).*
+Script: [blood_vessel.py](../examples/blood_vessel.md).*
 
 Constants: Y. I. Cho, K. R. Kensey, Biorheology 28, 241 (1991) for `carreau`; one healthy
 donor of Farrington et al., Rheologica Acta (2023),
@@ -83,7 +83,7 @@ y, u = rheology.channel_flow(mud, height=0.1, acceleration=1.0)   # exact
 
 *Channel flow of four fluids. The circles of the run lie on the exact lines (largest
 error 0.29 %). With a yield stress the middle moves as a plug.
-Script: [yield_stress_channel.py](../../examples/yield_stress_channel.py).*
+Script: [yield_stress_channel.py](../examples/yield_stress_channel.md).*
 
 The solid part below the yield stress is replaced by a very viscous fluid
 (T. C. Papanastasiou, J. Rheol. 31, 385, 1987). A larger `smoothing` is closer to a solid.
@@ -115,7 +115,7 @@ sim.add_scalar(water.diffusivity, name="T", expansion=water.expansion)
 ```
 
 *A layer of water, 1 cm high and heated from below: two rolls carry the heat.
-Script: [water_layer.py](../../examples/water_layer.py).*
+Script: [water_layer.py](../examples/water_layer.md).*
 
 Let the scalar be the **difference** to this temperature, not 293 K itself: with a large
 constant part the errors grow ([known issue 49](../known-issues.md)).
@@ -149,7 +149,7 @@ for name, rate in rates.items():
 
 *Left: a, stirred. Middle: the product, stirred. Right: the product at rest. Stirring makes
 3.28 times as much of it.
-Script: [stirred_reaction.py](../../examples/stirred_reaction.py).*
+Script: [stirred_reaction.py](../examples/stirred_reaction.md).*
 
 ## Populations and plankton: `ecology`
 
@@ -177,7 +177,7 @@ for name, rate in rates.items():
 
 *Plankton in still water (left) and with slow rolls (right), which bring new nutrient into
 the light.
-Script: [plankton_bloom.py](../../examples/plankton_bloom.py).*
+Script: [plankton_bloom.py](../examples/plankton_bloom.md).*
 
 The constants belong to one species: take them from a measurement.
 
@@ -205,7 +205,7 @@ for name, rate in patterns.gray_scott(feed=0.02, kill=0.059).items():
 ```
 
 *Spots that divide: the Gray-Scott reaction, started from one square.
-Script: [gray_scott.py](../../examples/gray_scott.py).*
+Script: [gray_scott.py](../examples/gray_scott.md).*
 
 Gray-Scott: J. E. Pearson, Science 261, 189 (1993).
 
@@ -235,7 +235,7 @@ sim.set_stokes_drift(ocean.stokes_drift(amplitude=0.8, wavelength=60.0,
 
 *Left: vertical speed near the surface, in bands along the wind. Right: the mean current and
 the Stokes drift over the depth.
-Script: [ocean_surface.py](../../examples/ocean_surface.py).*
+Script: [ocean_surface.py](../examples/ocean_surface.md).*
 
 Sources: wind stress, W. G. Large, S. Pond, J. Phys. Oceanogr. 11, 324 (1981); density,
 F. Roquet et al., J. Phys. Oceanogr. 45, 2564 (2015).
@@ -263,7 +263,7 @@ sim.set_viscosity(geo.viscosity(nu, contrast=100.0, cold=0.0, hot=1.0))
 
 *Temperature in a square of rock, hot below and cold above. This run has one viscosity
 everywhere (right); `--contrast 10` lets it fall with the temperature.
-Script: [mantle_convection.py](../../examples/mantle_convection.py).*
+Script: [mantle_convection.py](../examples/mantle_convection.md).*
 
 The Nusselt number is 4.897, against 4.884 in the benchmark of B. Blankenbach et al.,
 Geophys. J. Int. 98, 23 (1989).
@@ -294,7 +294,7 @@ sim.set_scalar_source("smoke", field=smoke)
 
 *Smoke from a source above a building of 8 m, 40 s after the start. The run shows the
 wake; it is not a forecast.
-Script: [smoke_plume.py](../../examples/smoke_plume.py).*
+Script: [smoke_plume.py](../examples/smoke_plume.md).*
 
 ## Heating and cooling: `energy`
 
@@ -322,7 +322,7 @@ sim.set_scalar_source("T", rate=energy.heating(2e4, water))   # W/m³
 
 *Air between two hot plates: the temperature, and the Nusselt number along the channel. Near
 the outlet it is 7.576, exact 7.541.
-Script: [heated_channel.py](../../examples/heated_channel.py).*
+Script: [heated_channel.py](../examples/heated_channel.md).*
 
 ## Filters and packed beds: `porous`
 
@@ -351,7 +351,7 @@ sim.set_reaction("c", porous.in_bed(lambda c: -0.1 * c, x=(0.15, 0.35)))
 
 *Pressure (left) and concentration (right) along a reactor; grey is the bed. The step of the
 pressure at the edges of the bed is not physical.
-Script: [packed_bed.py](../../examples/packed_bed.py).*
+Script: [packed_bed.py](../examples/packed_bed.md).*
 
 Where a bed fills the whole channel, the pressure drop from one side to the other is too
 small by the factor of the porosity. The slope inside the bed is right
@@ -383,4 +383,4 @@ sim.set_boundary("y-", "partial_slip", slip_length=slip)
 ```
 
 *Two streams in a channel 100 µm high, and how well they are mixed along it.
-Script: [micro_mixer.py](../../examples/micro_mixer.py).*
+Script: [micro_mixer.py](../examples/micro_mixer.md).*
