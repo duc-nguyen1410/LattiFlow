@@ -1337,7 +1337,8 @@ class Simulation:
                      scalar_transfer=None) -> int:
         """Define a boundary for cells inside the domain and return its id;
         :meth:`set_geometry` marks the cells. For the faces of the box use
-        :meth:`set_boundary`, for a shape :meth:`add_geometry`.
+        :meth:`set_boundary`, for a shape :meth:`add_geometry`. The values are
+        constant in time; :meth:`update_boundary` changes them.
 
         Parameters
         ----------
@@ -1348,8 +1349,7 @@ class Simulation:
             function ``f(x, y[, z])`` of the position (m).
         pressure : float
             Pressure (Pa) of an outlet.
-
-        Values are constant in time; :meth:`update_boundary` changes them."""
+        """
         given = _copied(dict(kind=kind, velocity=velocity, pressure=pressure, slip_length=slip_length,
                              scalar=scalar, scalar_bc=scalar_bc, scalar_transfer=scalar_transfer))
         id = self.solver.add_boundary(**self._inner_boundary(**given))
@@ -3365,10 +3365,14 @@ class Simulation:
         height : float, optional
             Distance of the walls (m). Default: that of the domain.
 
-        Returns a dict: "wall" (from the gradient at the walls), "volume"
-        (from the flux in the fluid), "dissipation_u" and "dissipation_t" (from
-        the dissipation), equal in a steady state; also "delta", "height" (m),
-        "rayleigh" and "prandtl". Both walls need a fixed value of the scalar."""
+        Returns
+        -------
+        dict
+            "wall" (from the gradient at the walls), "volume" (from the flux in
+            the fluid), "dissipation_u" and "dissipation_t" (from the
+            dissipation), equal in a steady state; also "delta", "height" (m),
+            "rayleigh" and "prandtl". Both walls need a fixed value of the scalar.
+        """
         out = self.solver.nusselt(self._scalar_index(i), axis, delta,
                                   None if height is None else height / self.units.dx)
         return {**out, "height": out["height"] * self.units.dx}
