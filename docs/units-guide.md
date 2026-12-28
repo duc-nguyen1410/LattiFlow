@@ -142,6 +142,10 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `set_velocity(u)`, `set_velocity(f, total=False)` | m/s: a vector, an array or a function of position; `total=False`: on top of the background | `set_uniform`, `set_fields` |
 | `add_noise(velocity, scalars, seed)`: random noise on top of the start | m/s; the scalar's unit: root mean square over the domain | `set_fields`, `set_scalar` |
 | `add_geometry(shape, scale, offset, method)` (earlier name: `add_body`) | m | `add_geometry` |
+| `add_geometry(shape, fluid="inside")`: the fluid is inside the shape, all around it is solid ([Domains](user-guide/domains.md)) | m | `add_geometry(fluid="inside")` |
+| `add_opening(centre, normal, radius, velocity=)` or `(..., pressure=)`, with `profile="parabolic"` and `scalar=` | m; m/s or Pa, a number or a function of time (s) | `add_boundary`, `mark_opening` |
+| `flow_rate(id)`: what enters through an opening, an inlet or an outlet, below 0 where it leaves | m³/s (2D: m²/s) | `flow_rate` |
+| `surface_shear_stress(id)`: the friction on each triangle (2D: side) of a shape at rest | Pa, m, m² | none |
 | `add_geometry(shape, velocity=, angular_velocity=)`, `set_body_motion(id, velocity, angular_velocity)` | m/s, rad/s | `add_geometry`, `set_body_motion` |
 | `add_geometry(shape, spring=dict(mass=, stiffness=, damping_coefficient=, dof=))` | kg, N/m, kg/s in 3D; kg/m, N/m², kg/(m s) in 2D (per metre of depth) | `add_geometry(spring=...)` |
 | `add_geometry(shape, porosity=, permeability=, forchheimer=)`: a porous zone; with `velocity=`, `angular_velocity=` or `spring=` a porous shape that moves like a body | no unit, m², no unit | `add_geometry(porosity=...)` |
@@ -212,7 +216,8 @@ in time ([functions of time](#forces-and-sources-that-depend-on-time)).
 radius)` with metres) and an STL file or mesh in 3D; `scale=1e-3` reads a
 file drawn in millimetres. It returns the id for `force(id)`. A body rests,
 moves as you say, or hangs on a spring
-([moving bodies](#moving-and-spring-mounted-bodies)).
+([moving bodies](#moving-and-spring-mounted-bodies)). With `fluid="inside"` the
+shape is a vessel with the flow in it ([Domains](user-guide/domains.md)).
 
 **Force in 2D.** A 2D body stands for a cylinder of any length, so `force`
 returns newtons per metre of depth. In 3D it returns newtons.

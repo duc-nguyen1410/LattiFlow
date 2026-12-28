@@ -112,6 +112,10 @@ the program makes from them. Each square is one block of 16 × 16 cells. Click t
   immersed-boundary body three; otherwise the first run stops with an error
   that names the place. A staircase wall may cross the edge of a level only
   along the faces of the coarse cells.
+- With a vessel (`fluid="inside"`, [Domains](domains.md#pipes-and-vessels-in-3d)) the blocks
+  without fluid are not stored, so they cost no memory and no time; the results are the same.
+  `refine=[]` is enough. All blocks are stored with adaptive refinement, two fluids or a
+  staircase wall.
 - The inputs can come in any order until the first step, as on a uniform
   grid. After the first step the geometry is fixed, and so are the blocks, unless
   [adaptive refinement](#adaptive-refinement) lets them follow the flow. With
@@ -171,6 +175,7 @@ its name, meaning, unit and default.
 | `set_body_force_field` | works: a function of position, or of position and time, is evaluated on every level, an array has shape `(dim, *sim.shape)` (the cells of the coarsest level) and finer cells interpolate it |
 | `set_velocity(vector)`, `set_velocity(array)` | work; the array has shape `(dim, *sim.shape)` (the cells of the coarsest level), and a fine cell takes the value of the coarse cell that holds it. `set_velocity(function)` is evaluated on every level |
 | `add_geometry(shape, scale, offset, method)` | works, every method; the body must lie inside one level (see above) |
+| `add_geometry(..., fluid="inside")`, `add_opening`, `flow_rate(id)`, `surface_shear_stress(id)` | work: flow inside a shape, inlets and outlets in any direction, the flow through them and the stress on the wall. Add the openings before the first step |
 | `add_geometry(..., max_level=)` | with adaptive refinement: the level of the blocks around this shape ([below](#adaptive-refinement)); without it an error |
 | `add_geometry(..., velocity=, angular_velocity=, spring=)`, `set_body_motion`, `body_position`, `body_history` | work. With fixed boxes the level around the body must cover its whole path, otherwise the run stops and names the place; with adaptive refinement the blocks are made around the body and go with it. One row of `body_history` per time step of the coarsest level |
 | `add_geometry(shape, porosity=, permeability=, forchheimer=)` | works; the zone must lie inside one level. With `velocity=`, `angular_velocity=` or `spring=` the porous shape moves like a body, under the rules of the row above ([porous media](porous-media.md#a-porous-shape-that-moves)) |

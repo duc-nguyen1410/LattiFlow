@@ -84,8 +84,8 @@ All notable changes to LattiFlow are listed here. The format follows
   that matter, the picture of its example, and where the constants come from.
 - User guide: page "What works together": a matrix and lists made from `lattiflow.combinations` at every build of the pages,
   in place of lists typed by hand.
-- User guide: page "Domains": which domains work, a bend as a complete script, a pipe or a vessel from an STL file or a scan,
-  and curved walls against two exact solutions.
+- User guide: page "Domains": which domains work, a bend and a channel in any direction as complete scripts, pipes and
+  vessels from an STL file or a scan, and curved and slanted walls against three exact solutions.
 - Examples page: twelve new cards, each with a page of its own (problem, reference, result, how to run).
 - Examples page: ordered by field (health, water, air and Earth, buildings and machines, materials, flow basics, methods), with
   a tile for each field at the top and short cards. The table by feature and the notes about the scripts stand at the end.

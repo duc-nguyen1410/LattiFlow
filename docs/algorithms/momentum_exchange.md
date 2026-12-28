@@ -39,8 +39,9 @@ condition the fluid actually feels.
 
 ## `MomentumExchange<S, Real, ...>`
 
-A Kokkos `parallel_reduce` functor over all cells; the result is 6 doubles
-$(F_x, F_y, F_z, T_x, T_y, T_z)$.
+A Kokkos `parallel_reduce` functor over all cells; the result is 7 doubles:
+$(F_x, F_y, F_z, T_x, T_y, T_z)$ and the mass that the links bring into the
+fluid in one step, $\sum_{\text{links}} [f_i(\mathbf{x}) - f^*_k(\mathbf{x})]$.
 
 | Member | Meaning |
 |---|---|
@@ -55,7 +56,8 @@ $\mathbf{x} + \mathbf{c}_k$ has the wall's id, it adds that link's
 $\Delta\mathbf{P}$ and torque. Sums are in double whatever the storage
 precision.
 
-Called by `KokkosSolver::boundary_force(id, centre)` ([solver.md](solver.md)).
+Called by `KokkosSolver::boundary_force(id, centre)` ([solver.md](solver.md)) and,
+for the flow through an inlet, an outlet or an opening, by `boundary_flow(id)`.
 Works for any wall or velocity boundary with bounce-back (a body, a channel
 wall, a moving lid), not for free-slip or partial-slip walls. IBM bodies
 use `ibm_force()` instead ([ibm.md](ibm.md)).

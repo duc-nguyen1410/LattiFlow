@@ -884,7 +884,13 @@ link), $q = 1/2$ (plain bounce-back); $q$ is kept ≥ 10⁻³.
 *The two steps in 2D: the ray finds the cells inside, then each link from the fluid into
 the body gets its fraction q. Click the picture to enlarge it.*
 
-**Code:** `rasterize()`, `fill_rows()`, `make_links()`, `load_stl()` in `src/geometry.cpp`.
+**Fluid inside the shape.** With `fluid="inside"` the shape is a vessel: the cells
+outside the surface are the solid ones, and the links are found in the same way.
+Flat ends where the surface is open are closed first. `mark_opening()` makes the cells
+up to 2 cells behind a flat cut an inlet or an outlet (§6), in any direction. 2 cells of
+wall close off what lies behind them.
+
+**Code:** `rasterize()`, `close_ends()`, `fill_rows()`, `make_links()`, `load_stl()` in `src/geometry.cpp`.
 
 ## 11. Interpolated bounce-back (Bouzidi)
 

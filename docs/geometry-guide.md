@@ -188,6 +188,31 @@ the grid's size for it, about 160 bytes per cell. It is meant for set-up.
 If you only want the body in a simulation, `sim.add_geometry("part.stl")`
 does it directly and places the wall at its exact position.
 
+**Flow inside a surface.** `sim.add_geometry("vessel.stl", fluid="inside")`
+makes everything outside the surface solid. `sim.mark_opening` cuts an end flat
+and lets fluid in or out there, in any direction. A tube along x, in lattice units:
+
+```python
+a = np.linspace(0, 2 * np.pi, 48, endpoint=False)
+ring = np.c_[np.cos(a), np.sin(a)] * 6 + 8         # radius 6
+points = np.r_[np.c_[0 * a + 2, ring], np.c_[0 * a + 30, ring]]
+i, j = np.arange(48), (np.arange(48) + 1) % 48
+tube = points, np.r_[np.c_[i, j, i + 48], np.c_[j, j + 48, i + 48]]
+
+sim = lf.Solver((32, 16, 16), tau=0.8)
+sim.add_geometry(tube, fluid="inside")
+inlet = sim.add_boundary("velocity", velocity=(0.02, 0, 0))
+outlet = sim.add_boundary("pressure")
+sim.mark_opening(inlet, centre=(4, 8, 8), normal=(1, 0, 0), radius=6)
+sim.mark_opening(outlet, centre=(28, 8, 8), normal=(-1, 0, 0), radius=6)
+sim.run(1000)
+```
+
+The tube is a surface that is open at both ends. The normals point into the fluid.
+
+In your own units it is `add_opening` of `lf.Simulation`
+([Domains](user-guide/domains.md#a-channel-in-any-direction)).
+
 ## 6. Tests
 
 ```bash

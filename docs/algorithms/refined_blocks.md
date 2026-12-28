@@ -7,13 +7,15 @@ files hold the block geometry: how a cell finds its upstream neighbour
 (device code), and how the block tree and its tables are built once on the
 host.
 
-## A block: `BlockShape<Dim, B>`
+## A block: `BlockShape<Dim, B, Real>`
 
 ![blocks](figures/refinement_blocks.svg)
 
 - A block has $B^d$ interior cells ($B$ = 16, 32 or 64) plus a one-cell
   halo: $(B+2)^d$ padded cells. Populations are stored as `f(cell, i, block)`
-  (`LayoutLeft`: one block's cells contiguous, x fastest).
+  (`LayoutLeft`: one block's cells contiguous, x fastest). Each row has a few
+  unused places, so that its interior cells fill whole 32-byte pieces of GPU
+  memory. This makes the time step on a GPU faster.
 - `index(x, y, z)`: padded index of block-local cell (x, y, z), each in
   −1 … B (−1 and B are halo cells). `up(cx, cy, cz)`: index offset of the
   upstream neighbour $\mathbf{x} - \mathbf{c}_i$. `coords(r, …)`: interior
@@ -59,6 +61,11 @@ in place):
 `eval(level, corners, extent)` evaluates the user's geometry at cell centres
 (`RefinedKokkosSolver::eval_geometry()`). The solver copies the tables to the
 device in `create_levels()`.
+
+**Blocks without fluid** around a vessel (`fluid_inside`) are not made. Each level keeps
+one solid block for all of them (`LeftOut`), and the neighbour list points to it. So −1
+still means "another level", and no kernel changes. Outputs fill the places left out
+from this block. With adaptive refinement, two fluids or a staircase wall all blocks are made.
 
 `make_tables` refuses two layouts the coupling cannot handle: the fine cells
 under one coarse cell have different ids (a boundary crosses an interface

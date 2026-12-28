@@ -277,6 +277,10 @@ It is exact for a quadratic profile, first order $(u_1 - u_0)/\Delta x$
 with only two fluid cells, and summed over the faces at a corner. Pressure
 outlets are not walls.
 
+On a curved wall this sees the steps of the cells. For a shape of `add_geometry`
+use `Simulation.surface_shear_stress(id)`: the stress on each triangle of the
+surface (2D: each side), from the velocity at points above it.
+
 **Stream function** (2D, `stream_function`). With $u = \partial\psi/\partial y$,
 $v = -\partial\psi/\partial x$, the code integrates with the trapezoidal
 rule along two paths, first $x$ then $y$, and first $y$ then $x$, and
@@ -468,7 +472,9 @@ Rules that hold for all of them:
 3. **Double accumulation**, also for a single-precision solver.
 4. `surface_integral` sums over a plane of **cell centres**, not over the
    half-way wall faces. `flux_through(axis, index)` is the surface integral
-   of $u_{axis}$ (Python).
+   of $u_{axis}$ (Python). For the flow through an inlet, an outlet or an
+   opening in any direction use `flow_rate(id)`: the exact exchange with the
+   cells beside it.
 
 **Check** ([`reductions.py`](post/reductions.py), part a): every operation
 against NumPy over the fluid cells, with walls, a porous zone, a box, a

@@ -21,7 +21,7 @@ Short pages: the calls, their options and the accuracy to expect.
 | Page | Covers |
 |---|---|
 | [Equations and their terms](equations.md) | each term of your equations and the call that adds it; boundary and initial conditions |
-| [Domains](domains.md) | which domains work; bends, rings, pipes and vessels with curved walls, with a script and checks |
+| [Domains](domains.md) | which domains work; bends, pipes, vessels and channels in any direction, with two scripts and checks |
 | [Write your own terms](own-terms.md) | a reaction, a viscosity, a force or a source that no call offers, as a short Python function: how to write, check and correct it |
 | [Ready formulas for your field](ready-formulas.md) | blood, mud, water and air, chemistry, plankton, patterns, the sea, the mantle, wind and smoke, heating, packed beds, small channels |
 | [What works together](combinations.md) | the pairs of features that do not work in one run, with the reason and a way out |

@@ -31,7 +31,8 @@ the body must lie inside one level.
 section), the third is for a body that moves ([below](#moving-bodies-immersed-boundary-method)).
 Click the picture to enlarge it.*
 
-For a flow inside a curved wall, such as a bend, a pipe or a vessel, see [Domains](domains.md).
+For a flow **inside** a shape, such as a bend, a pipe or a vessel, add `fluid="inside"`: see
+[Domains](domains.md).
 
 `add_geometry()` can be called several times, once per body. A shape can also
 be porous instead of solid, each with its own porosity:

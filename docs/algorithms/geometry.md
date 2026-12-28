@@ -34,6 +34,7 @@ flowchart LR
 |---|---|
 | `load_stl(path)` | `Mesh` from binary or ASCII STL. Binary is detected by file size ($84 + 50 \times$ triangles), not by the "solid" header (many binary files start with it too). Duplicate vertices are merged (`vertex_id`). |
 | `save_stl(mesh, path)` | binary STL |
+| `close_ends(mesh)` | the mesh with a flat lid on every flat end that is open, as in a scanned vessel; an error for a hole that is not flat |
 | `sphere_mesh(centre, r, subdivisions)` | icosphere |
 | `circle_polygon(centre, r, points)` | regular polygon |
 
@@ -52,6 +53,10 @@ flowchart LR
    first meets the surface (Möller–Trumbore ray–triangle test in 3D,
    segment–segment in 2D). Triangles are binned (4×4×4 cells) for speed. No
    hit (grazing link) → $q = ½$; $q$ is kept ≥ 10⁻³.
+
+**Fluid inside the shape** (`GeometryOptions::fluid_inside`, Python `fluid="inside"`):
+`close_ends()` first, then steps 1 and 2 as for a body. `swap_sides()` then takes the
+cells outside the shape as the solid ones, and step 3 is the same.
 
 `Raster`:
 
@@ -78,6 +83,14 @@ rasterise a body on every level without arrays of the size of that level.
   ([refined_step.md](refined_step.md#curved-walls)).
 - **Moving body** (a velocity or angular velocity given, or `WallMethod::IBM`):
   the cells stay fluid and the surface becomes IBM markers.
+
+## Openings: `mark_opening()`
+
+An opening is a flat cut through a vessel: centre, normal into the fluid, radius
+(`Opening`). The cells up to 2 cells behind the cut get the id of a velocity or
+pressure boundary, so an oblique cut is a staircase of whole cells. Around and
+behind them, 2 cells of wall close off the rest of the vessel, whose fluid stays at rest.
+On the refined solver these are level-0 cells.
 
 ## Debugging tips
 
