@@ -59,6 +59,24 @@ MPI) and on refined grids; both are set by the script again after `load_checkpoi
 perturbation form for stratified flow, the limit on the rate and validation:
 [source and sponge guide](../source-sponge-guide.md).
 
+## Reactions
+
+A source that depends on the scalars themselves is a reaction. With `Simulation`:
+
+```python
+sim.add_scalar(1e-3, name="c")
+sim.set_reaction("c", lambda c: 2.0 * c * (1 - c))      # growth up to 1
+```
+
+How to write and check it: [write your own terms](own-terms.md). Common laws are
+[ready to use](ready-formulas.md).
+
+## Give a temperature as a difference
+
+If a scalar is large and changes little, such as 300 K with differences of 1 K, use the
+difference as the scalar: `T - 300`. With the full 300 K small changes of the density act
+on the whole value, and the result is wrong ([known issue 49](../known-issues.md)).
+
 ## Eddy diffusivity (large-eddy simulation)
 
 ```python

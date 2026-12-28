@@ -47,12 +47,15 @@ of the method, which the choice of the time step takes care of
 | Term | Call | Coefficient |
 |---|---|---|
 | viscosity $\nu\nabla^2\mathbf{u}$ | `Simulation(..., viscosity=nu)` | $\nu$ |
+| viscosity that depends on the shear rate, a scalar or the position, $\nabla\cdot(\nu(\nabla\mathbf{u} + \nabla\mathbf{u}^T))$ | `sim.set_viscosity(f)` | [your function](own-terms.md) or a [ready law](ready-formulas.md) |
 | uniform force $\mathbf{a}$ | `sim.set_body_force((ax, ay))` | acceleration |
 | mean pressure gradient | `sim.set_body_force(pressure_gradient=(gx, gy))` | pressure per length |
-| force that depends on position | `sim.set_body_force_field(...)` | acceleration per cell |
+| force that depends on position, time, velocity or a scalar | `sim.set_body_force_field(...)` | acceleration per cell, or [your function](own-terms.md) |
 | buoyancy $\mathbf{b}\,(C - C_0)$ | `sim.add_scalar(kappa, buoyancy=(bx, by), reference=C0)` | $\mathbf{b}$, e.g. `(0, 1)` in free-fall units |
 | buoyancy from gravity | `sim.set_gravity((0, -g))` and `sim.add_scalar(kappa, expansion=beta, reference=C0)` | $g$ and $\beta$ |
+| buoyancy towards or away from a centre | `sim.add_scalar(kappa, buoyancy=f)` | a function of the position |
 | Coriolis force $-\mathbf{f}\times\mathbf{u}$ | `sim.set_rotation(f)`, in 3D also `sim.set_rotation((fx, fy, fz))` | Coriolis parameter, twice the rotation rate |
+| Coriolis force that changes with $y$ (beta plane, 2D) | `sim.set_body_force_field(acceleration=lf.formula(lambda y, u, v: (f(y) * v, -f(y) * u)))` | the function $f(y)$ |
 | vortex force of surface waves $(\nabla\times\mathbf{u}_s)\times\mathbf{u}$ and $-\nu\,d^2\mathbf{u}_s/dz^2$ (3D, [guide](../source-sponge-guide.md#8-wind-and-waves-on-a-flat-surface)) | `sim.set_stokes_drift(lambda z: (us, vs))` | Stokes drift $\mathbf{u}_s(z)$; $\mathbf{u}$ is then the Lagrangian mean |
 | wind stress on a free-slip face | `sim.set_boundary("z+", "free_slip", stress=(tx, ty))` | force on the fluid per area |
 | drag $-r_x u_x,\ -r_y u_y$ | `sim.set_drag((rx, ry))` | one rate per component |
@@ -70,6 +73,7 @@ scalar takes the name, and `sim["T"]` is the field.
 | diffusion $\kappa\nabla^2 C$ | `sim.add_scalar(kappa)` | $\kappa$ |
 | eddy diffusion $\nabla\cdot(\nu_t/Pr_t\,\nabla C)$ with the eddy viscosity $\nu_t$ of the Smagorinsky model ([guide](../scalar-porous-guide.md#29-eddy-diffusivity-scalars-with-the-smagorinsky-model)) | `Simulation(..., smagorinsky=Cs)` and `sim.add_scalar(kappa, turbulent_prandtl=Pr_t)` | turbulent Prandtl number $Pr_t$, for salt the turbulent Schmidt number |
 | source $q$, uniform or per cell | `sim.add_scalar(kappa, source=q)`; `sim.set_scalar_source("T", ...)` changes it during a run | scalar unit per time |
+| reaction $R$, which depends on the scalars | `sim.set_reaction("T", f)` | [your function](own-terms.md) or a [ready law](ready-formulas.md) |
 | background gradient: $C = \mathbf{G}\cdot\mathbf{x} + C'$, solved for $C'$ | `sim.add_scalar(kappa, background_gradient=(Gx, Gy))` | $\mathbf{G}$ |
 | sponge $-\sigma\,(C - C_t)$ | `sim.set_sponge(rate, scalars={"T": Tt})` | the same $\sigma(\mathbf{x})$ as for the velocity |
 
@@ -163,15 +167,10 @@ print(f"highest temperature {sim['T'].max():.3f}; without flow q / (8 kappa) = {
 
 ## What is not available
 
-- A viscosity or diffusivity that varies in space (the Smagorinsky model adds an
-  eddy viscosity, see [collision operators](../collision-guide.md), and with
-  `turbulent_prandtl` an eddy diffusivity).
-- A Coriolis parameter that varies in space (beta plane).
+- A diffusivity that varies in space, other than the eddy diffusivity of
+  `turbulent_prandtl` with the Smagorinsky model.
 - The induced magnetic field, and the magnetic force in 3D.
-- Reactions: a source that depends on the scalars themselves.
-- A sponge together with a drag; a sponge together with a rotation in 2D or on
-  a refined grid; a sponge, a drag or a rotation with moving (IBM) bodies; a
-  rotation, or a drag that differs between the components, with porous zones.
+- Some pairs of features in one run: [what works together](combinations.md).
 
 ## Which models take your own units, and which run on a refined grid
 
@@ -181,7 +180,7 @@ print(f"highest temperature {sim['T'].max():.3f}; without flow q / (8 kappa) = {
 
 | Model | Own units (`Simulation`) | Refined grid |
 |---|---|---|
-| Flow, scalars and every term on this page, bodies at rest | yes | yes, except the Stokes drift and the wind stress |
+| Flow, scalars and every term on this page, bodies at rest | yes | yes |
 | [Moving and spring-mounted bodies](bodies.md) | yes | yes |
 | [Porous media](porous-media.md) | yes | yes |
 | [Two-phase flow](two-phase.md) | yes | in 2D, with [small cells around the interface](grid-refinement.md#two-fluids-small-cells-around-the-interface) |

@@ -48,6 +48,8 @@ All notable changes to LattiFlow are listed here. The format follows
   scripts as printed (`docs/pictures/own_terms_runs.py`).
 - User guide: page "Ready formulas for your field": what each of the twelve add-ons gives and for which call, the lines
   that matter, the picture of its example, and where the constants come from.
+- User guide: page "What works together": a matrix and lists made from `lattiflow.combinations` at every build of the pages,
+  in place of lists typed by hand.
 - Build option `LATTIFLOW_LATTICES`: only the lattices named there are compiled, e.g. `-DLATTIFLOW_LATTICES=D2Q9` for work in 2D.
   A solver with another lattice raises an error that names the option. The default is all of them.
 - A build without a GPU uses `ccache` if it is installed.

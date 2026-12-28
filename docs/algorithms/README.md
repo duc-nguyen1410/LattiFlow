@@ -66,6 +66,7 @@ The force used in steps 3–4 comes from `Forcing::at()`
 | [collision.md](collision.md) | `detail/cell/collision.hpp`, `detail/cell/hrr.hpp` | `collide()` (BGK); `CollisionModel` (TRT, MRT, Smagorinsky LES); HRR |
 | [time_step.md](time_step.md) | `detail/cell/flow_cell.hpp`, `detail/uniform/time_step.hpp` | `flow_cell()` and the `StreamCollide` kernel |
 | [scalar.md](scalar.md) | `detail/cell/scalar.hpp`, `detail/cell/eddy_diffusivity.hpp` | temperature / concentration; eddy diffusivity with the Smagorinsky model |
+| [formula.md](formula.md) | `detail/formula/formula.hpp`, `force_formula.hpp`, `viscosity.hpp`; `python/lattiflow/reactions.py` | functions of the user in every cell: reactions, viscosity, force, source |
 | [weno_scalar.md](weno_scalar.md) | `detail/cell/weno_scalar.hpp`, `link_flux.hpp`, `scalar_bounds.hpp`, `refined_weno.hpp`, `refined_weno_advance.hpp`, `refined_weno_bounds.hpp` | finite-volume scalars (MUSCL with a limiter, WENO5-Z and others; a Runge-Kutta step every few flow steps) |
 
 **Around the time step**
@@ -96,7 +97,7 @@ The force used in steps 3–4 comes from `Forcing::at()`
 | [reductions.md](reductions.md) | `detail/output/reductions.hpp` | post-processing: integrals, norms, extrema, plane averages, Nusselt numbers, time averages |
 | [statistics.md](statistics.md) | `python/lattiflow/post.py` | FFT, energy spectra, PDFs, frequencies, time series |
 | [ecs.md](ecs.md) | `python/lattiflow/ecs.py` | exact coherent structures: Newton, Arnoldi, continuation |
-| [adjoint.md](adjoint.md) | `detail/adjoint_*.hpp`, `python/lattiflow/optimize.py` | discrete adjoint, design gradients, topology optimization |
+| [adjoint.md](adjoint.md) | `detail/adjoint/*.hpp`, `python/lattiflow/optimize.py` | discrete adjoint, design gradients, topology optimization |
 
 ## Figures
 

@@ -50,7 +50,7 @@ Each finding has five fields:
 | Field | Content |
 |---|---|
 | `level` | `"warning"` (the run is likely to fail or to be wrong) or `"note"` (worth knowing) |
-| `check` | `"tau"`, `"outlet"`, `"mach"`, `"scalar"`, `"force"`, `"memory"`, `"updates"` or `"grid"` |
+| `check` | `"combination"`, `"tau"`, `"outlet"`, `"mach"`, `"scalar"`, `"force"`, `"memory"`, `"updates"` or `"grid"` |
 | `value` | the number that was checked: tau, Mach number, lattice diffusivity, false stress over friction, bytes, cell updates, cells |
 | `message` | what was found |
 | `fix` | what to change; empty if there is nothing to change |
@@ -72,6 +72,7 @@ All values are in lattice units.
 
 | Check | Value read | Warning | Note |
 |---|---|---|---|
+| `combination` | the features in use | two that [do not work together](combinations.md) | – |
 | `tau` | relaxation time `sim.tau` | below 0.51 with plain BGK; above 2 | below 0.51 with another collision model or Smagorinsky LES; from 0.51 to 0.55 with plain BGK; above 1 |
 | `outlet` | relaxation time with a `"pressure"` boundary ([known issue 23](../known-issues.md)) | below 0.53 | – |
 | `mach` | largest speed of `sim.velocity()` divided by $c_s = 1/\sqrt{3}$ | above 0.3 (speed 0.173) | above 0.1 (speed 0.058) |

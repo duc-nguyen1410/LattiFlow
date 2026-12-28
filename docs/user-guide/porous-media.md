@@ -45,7 +45,8 @@ print("u in the loose disc %.2e m/s, in the dense disc %.2e m/s" % (u[60, 40], u
 It prints 2.36e-05 and 4.90e-06 m/s. Set the boundaries before the zones: a
 later `set_boundary` that would paint a face again raises an error. With
 `refine=`, a zone must lie inside one level. To change a zone between runs use
-`sim.solver.update_porous(loose, porosity=0.8, permeability=K / sim.units.dx**2)`.
+`sim.update_porous(loose, porosity=0.8, permeability=K)`. The permeability of a bed of
+grains follows from their size: [`porous.ergun`](ready-formulas.md#filters-and-packed-beds-porous).
 
 The same set-up with `Solver`, in lattice units:
 
@@ -118,10 +119,14 @@ an immersed body: `body_position`, `body_displacement`, `body_velocity`,
   it can also be added during a run, as on a uniform grid.
 - A moving shape must not reach the cells of a porous zone at rest, where two
   drags would act on the fluid: the run stops there.
-- Not yet together with a moving porous shape: checkpoints, sponge layers,
-  finite-volume scalars, two fluids and the adjoint. Each gives an error.
+- Not yet together with a moving porous shape: checkpoints, the adjoint, and the
+  features in [this list](combinations.md). Each gives an error.
 - A porosity below about 0.3 can make the model unstable at ordinary speeds, for
   zones at rest too ([known issue 43](../known-issues.md)).
+- A bed that fills the whole cross section between an inlet and an outlet: the
+  pressure drop from one side to the other is too small by the factor of the
+  porosity. The slope of the pressure inside the bed is right
+  ([known issue 48](../known-issues.md)).
 
 Measured on a cylinder of 32 cells (Re 20 and 100, Darcy numbers 10⁻¹ to 10⁻⁴,
 porosities 1, 0.7 and 0.4): a shape with velocity 0 has the drag of the same shape

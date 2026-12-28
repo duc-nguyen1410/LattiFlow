@@ -136,6 +136,8 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `set_boundary(face, kind, velocity, pressure, slip_length, scalar, scalar_bc, scalar_transfer, total)` | m/s, Pa, m, the scalar's unit (a flux: that unit × m/s), m/s | `add_boundary` and `geometry` |
 | `set_body_force(acceleration=...)` or `(pressure_gradient=...)` | m/s² or Pa/m, a vector or a function of time (s) | `body_force` |
 | `set_body_force_field(acceleration=...)` or `(pressure_gradient=...)` | m/s² or Pa/m, a function of position (m), or of position and time (s), or an array `(dim, *shape)` | `set_body_force_field` |
+| `set_body_force_field(acceleration=lattiflow.formula(f))` | m/s²; `f` of the position (m), the time (s), the velocity (m/s) and the scalars | `set_body_force_field` |
+| `set_viscosity(f, lowest, highest)`, `viscosity_field()` | m²/s; `f` of the shear rate (1/s), the scalars and the position (m) | `set_viscosity`, `viscosity_field` |
 | `Simulation(background_velocity=f)` | m/s, a function of position (m) or a vector | `set_fields` and `set_body_force_field` |
 | `set_velocity(u)`, `set_velocity(f, total=False)` | m/s: a vector, an array or a function of position; `total=False`: on top of the background | `set_uniform`, `set_fields` |
 | `add_noise(velocity, scalars, seed)`: random noise on top of the start | m/s; the scalar's unit: root mean square over the domain | `set_fields`, `set_scalar` |
@@ -157,6 +159,7 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `add_scalar(diffusivity, background_gradient=...)` | scalar unit per metre, one number per axis; the scalar is then the perturbation about the linear background | `set_scalar_source` |
 | `add_scalar(diffusivity, turbulent_prandtl=...)` | a pure number, with `smagorinsky`: the scalar diffuses with `diffusivity` + $\nu_t$ / `turbulent_prandtl` ([guide](scalar-porous-guide.md#29-eddy-diffusivity-scalars-with-the-smagorinsky-model)) | `add_scalar` |
 | `set_scalar_source(i, rate, velocity, field, every)`: changes the source during a run | scalar unit per second; `rate` also as a function of time, `field` as in `source=`; `velocity` in scalar unit per metre | `set_scalar_source` |
+| `set_reaction(i, f)`: a source that depends on the scalars ([how](user-guide/own-terms.md)) | scalar unit per second; `f` of the scalars and the position (m) | `set_reaction` |
 | `sponge_ramp(widths, rate)`, `set_sponge(rate, velocity, scalars)` | m and 1/s; m/s; the scalar's unit | `sponge_ramp`, `set_sponge` |
 | `set_drag((rate_x, rate_y))` | 1/s | `set_drag` |
 | `set_rotation(f)`, 3D also `set_rotation((fx, fy, fz))` | 1/s | `set_rotation` |
@@ -169,6 +172,14 @@ print(un.steps(10.0))                      # 12800 time steps for 10 s
 | `coordinates()` | m | |
 | `velocity()`, `pressure()`, `density()` | m/s, Pa, kg/m³ | `velocity`, `density` |
 | `force(id)` | N (3D), N/m (2D) | `boundary_force` |
+| `torque(id, centre)` | N m (3D), N m per metre of depth (2D) | `boundary_force` |
+| `add_boundary(kind, ...)`, `update_boundary(id, ...)`, `add_porous(porosity, permeability, forchheimer)`, `update_porous(id, ...)` | as `set_boundary`; m² | the same names |
+| `set_geometry(ids)`, `geometry()` | the id of every cell of the domain | `geometry` |
+| `vorticity()`, `dissipation()` | 1/s, m²/s³ | `vorticity`, `dissipation` |
+| `mass()`, `kinetic_energy()`, `enstrophy()`; `nusselt(i)` | kg, J, m³/s² (2D: per metre of depth); no unit | the same names |
+| `start_averaging(fields, every)`, `stop_averaging()`, `time_average(name)`, `reynolds_stress()` | s; the unit of the field; m²/s² | the same names |
+| `save_checkpoint(path)`, `load_checkpoint(path)` | | the same names |
+| `steps`, `num_cells`, `num_fluid_cells`, `mlups`, `run_seconds`, `device`, `precision`, `shape` | numbers of the run | |
 | `set_adaptive_refinement(vorticity, max_level, every)` | no unit, no unit, s | adaptive refinement, with `refine=`: the finer levels follow the flow, or with two fluids (2D) their interface (then without `vorticity`); `refine="adaptive"` is this call with its defaults ([refined grids](#refined-grids)) |
 | `tau(level)`, `cell_size(level)`, `levels`, `blocks`, `level_map()` | no unit, m | the grid: one level and no blocks unless `refine=` is given; `level_map()` is the level that covers each cell of the field arrays |
 
@@ -919,9 +930,7 @@ lattice units, which is almost always a physical value given by mistake.
 Reach these through `sim.solver`, the ordinary `Solver`, in lattice units;
 `sim.units` converts the values:
 
-- terms that depend on the solution, other than buoyancy, a source
-  proportional to the velocity, sponge layers, a drag and a rotation;
-- post-processing, probes, statistics and VTK output (`VtkSeries` takes
+- probes, spectra, other derived fields and VTK output (`VtkSeries` takes
   `spacing=sim.units.dx` and `dt=sim.units.dt`; the fields it writes stay in
   lattice units);
 - the adjoint and exact coherent structures.
@@ -936,5 +945,5 @@ layers, where `sim.velocity()` does not:
 
 ```python
 ids = sim.solver.geometry                   # cell ids, with the boundary layers
-vorticity = sim.solver.vorticity(dx=1.0) / sim.units.dt     # 1/s
+ids = sim.geometry()                        # cell ids of the domain alone
 ```

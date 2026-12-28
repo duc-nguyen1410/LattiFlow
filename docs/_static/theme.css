@@ -154,3 +154,15 @@ html[data-theme] .highlight .hll { background: var(--lf-teal-bg); }
 }
 /* The menu on a phone: the version menu, the light and dark switch and the link to GitHub fit in one row. */
 .bd-sidebar-primary .version-switcher__button { font-size: 14px; }
+
+/* ---- the overview of user-guide/combinations ---- */
+.lf-matrix { overflow-x: auto; margin-bottom: 1rem; }
+.lf-matrix table { border-collapse: collapse; font-size: 0.82rem; margin: 0; width: auto; }
+.lf-matrix thead th { vertical-align: bottom; padding: 0.2rem 0; border: 0; }
+.lf-matrix thead th span { writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; font-weight: 600; }
+.lf-matrix tbody th { text-align: left; font-weight: 400; padding: 0.15rem 0.7rem 0.15rem 0; min-width: 11rem; border: 0; }
+.lf-matrix tbody tr:hover th { font-weight: 600; }
+.lf-matrix td { width: 1.75rem; min-width: 1.75rem; padding: 0; text-align: center; border: 1px solid var(--pst-color-border); }
+.lf-matrix td.no { background: rgba(194, 65, 12, 0.22); font-weight: 700; cursor: help; }
+.lf-matrix td.part { background: rgba(183, 121, 31, 0.18); font-weight: 700; cursor: help; }
+.lf-matrix td.self { background: var(--pst-color-border); }

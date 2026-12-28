@@ -7,6 +7,8 @@ units, module `units`), the solvers in lattice units (`Solver`,
 output; its modules add exact coherent structures (`ecs`), adjoint
 objectives (`adjoint`), topology optimization (`optimize`, `heat`), shape
 sensitivities (`shape`), statistics (`post`), shapes on the grid (`geometry`),
+laws of reactions (`reactions`), the table of what works together (`combinations`),
+[ready formulas for twelve fields](../user-guide/ready-formulas.md),
 plots (`viz`) and the run manager (`runner`: schedules, output, checkpoints). The pages below are generated
 from the docstrings of `python/lattiflow`.
 

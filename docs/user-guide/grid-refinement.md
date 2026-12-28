@@ -222,7 +222,7 @@ for _ in range(4):
     sim.run(time=10.0)
     drag, lift = sim.force(cylinder)
     print(f"t = {sim.time:4.1f}: drag coefficient {2 * drag:.3f}, lift coefficient {2 * lift:+.3f}, "
-          f"{sim.solver.num_cells} cells in {len(sim.blocks)} blocks")
+          f"{sim.num_cells} cells in {len(sim.blocks)} blocks")
 ```
 
 ```text
@@ -537,13 +537,14 @@ bit (`python/tests/test_simulation_refined.py`).
 | `set_fields` | same: a number or array for `rho`, a vector or array for `u`, on the level-0 grid (a fine cell takes the value of the level-0 cell that holds its centre); also functions `f(x, y[, z])` of the cell centres, called for every level |
 | `populations`, `set_populations` | same; the array is on the uniform grid of the finest level (see below) |
 | `set_tau`, `set_scalar_diffusivity` | same: the level-0 value, every level follows |
-| `set_brinkman`, `brinkman` | same: an array on the level-0 grid (finer cells interpolate it) or a function. Not with a sponge, porous zones or immersed bodies |
+| `set_brinkman`, `brinkman` | same: an array on the level-0 grid (finer cells interpolate it) or a function ([what it does not work with](combinations.md)) |
 | `tau` | differs in form: `tau(level)`, a method, because each level has its own |
 | `body_force`, `gravity` | same |
 | `set_body_force_field` | same: an array `(dim, *shape)` on the level-0 grid (finer cells interpolate it) or a function |
 | `add_scalar`, `set_buoyancy`, `set_scalar` (number, array or function), `scalar`, `total_scalar`, `scalar_diffusivity` | same; an array is given on the level-0 grid |
 | `set_drag`, `set_rotation` | same; rates per level-0 time step. In 3D `set_rotation` also takes one vector per plane of z: an array `(nz, 3)` on the level-0 planes (finer levels interpolate it) or a function `f(z)` of the height of the cell centres. Not with immersed bodies, porous zones or two fluids |
 | `set_scalar_source`, `set_sponge` | same; rates per level-0 time step, a field is an array on the level-0 grid (finer cells interpolate it) or a function. A sponge layer together with a rotation: in 3D, as on `Solver` |
+| `set_reaction`, `set_viscosity`, `lattiflow.formula` | same: the function is evaluated in the cells of every level, also with adaptive refinement; rates per level-0 time step |
 | `run(steps)`, `time_step` | same, in steps of level 0 |
 | `density()`, `velocity()`, `pressure()`, `scalar(i)` | same names; the arrays are on the uniform grid of the finest level, shape `shape` times `2**(num_levels - 1)` per axis. `level=` gives the grid of another level. |
 | `boundary_force(id, centre)` | same, in level-0 lattice units; also for a porous shape or zone (the drag of the fluid on its solid matrix) |
@@ -859,6 +860,8 @@ grid of the finest level, or of `level=...`):
   (`add_geometry`, `body_history`);
 - `boundary_force` on these bodies, on porous shapes and zones and on the
   boundaries of the geometry;
+- reactions, viscosities, forces and sources from [your own formulas](own-terms.md),
+  evaluated in the cells of every level;
 - a wind stress on a free-slip face (`stress=`), the Stokes drift
   (`set_stokes_drift`), a rotation that differs from plane to plane and, in 3D,
   a sponge layer together with a rotation;

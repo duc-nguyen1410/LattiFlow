@@ -2343,6 +2343,51 @@ def ready_formulas():
             x += size(ax.text(x, y0 + 0.24, g, fontsize=10, color=terms[g], va="center", weight="bold"))[0] + 0.12
 
 
+@picture(7.3)
+def formula_steps():
+    """A function of the user: the list of operations, the stack of one cell, its place in a time step (algorithms/formula)."""
+    def chip(x, y, text, colour=GREEN, w=0.52):
+        ax.add_patch(FancyBboxPatch((x - w / 2, y - 0.17), w, 0.34, zorder=5, fc="white", ec=colour, lw=1.2,
+                                    boxstyle="round,pad=0,rounding_size=0.06"))
+        ax.text(x, y, text, fontsize=11.5, color=INK, ha="center", va="center", zorder=6)
+
+    band(2.95, 7.15, "One cell with c = 0.5 works through the list")
+    ax.text(0.45, 6.33, "0.2 * c * (1 - c)", fontsize=13, color=GREEN, va="center", **MONO)
+    say(3.25, 6.33, "the function, called once with stand-ins, leaves this list:", GREY)
+    at = [2.45 + 1.33 * k for k in range(7)]
+    say(0.45, 5.70, "operation")
+    say(0.45, 4.95, "waiting values")
+    say(0.45, 4.70, "after it", )
+    stacks = (("0.2",), ("0.5", "0.2"), ("0.1",), ("1", "0.1"), ("0.5", "1", "0.1"), ("0.5", "0.1"), ("0.05",))
+    for k, (o, stack) in enumerate(zip(("0.2", "c", "\u00d7", "1", "c", "\u2212", "\u00d7"), stacks)):
+        chip(at[k], 5.70, o)
+        if k:
+            arrow((at[k - 1] + 0.36, 5.70), (at[k] - 0.36, 5.70), GREY, lw=1.2)
+        for i, v in enumerate(reversed(stack)):
+            last = k == 6
+            ax.add_patch(Rectangle((at[k] - 0.40, 3.62 + 0.42 * i), 0.80, 0.42, zorder=5, fc=tint(GREEN if last else BLUE, 0.2 if last or i == len(stack) - 1 else 0.07),
+                                   ec=GREEN if last else BLUE, lw=1.2))
+            ax.text(at[k], 3.83 + 0.42 * i, v, fontsize=11.5, color=INK, ha="center", va="center", zorder=6)
+    ax.plot([at[0] - 0.62, at[-1] + 0.62], [3.62, 3.62], color=INK, lw=1.2, zorder=6)
+    say(0.45, 3.25, "A number or a value of the cell goes on top. An operation takes two values from the top and puts its result there.", GREY, 11)
+
+    band(0.12, 2.80, "Where each term is evaluated in a time step")
+    parts = (("before the step", "arrays per cell", PINK, "source\nforce", "position and time of the\nnew level; velocity and\nscalars: 2 G\u2099 \u2212 G\u2099\u208b\u2081"),
+             ("before the step", "relaxation rate per cell", BLUE, "viscosity", "scalars, position, shear\nrate of the step before"),
+             ("flow", "streaming, walls, collision", GREY, "", "writes the shear rate\nfor the next step"),
+             ("scalars", "streaming, walls, collision", GREEN, "reaction", "value of this step,\nsolved in the cell with\ntwo evaluations"))
+    for k, (title, what, colour, term, reads) in enumerate(parts):
+        x = 0.42 + 2.86 * k
+        ax.add_patch(FancyBboxPatch((x, 0.36), 2.52, 1.92, zorder=4, fc="white", ec=colour, lw=1.4, boxstyle="round,pad=0,rounding_size=0.10"))
+        say(x + 0.14, 2.05, title, weight="bold", zorder=6)
+        say(x + 0.14, 1.79, what, GREY, 10.5, zorder=6)
+        if term:
+            say(x + 0.14, 1.40, term.replace("\n", ", "), colour, 12, weight="bold", zorder=6)
+        ax.text(x + 0.14, 0.84, reads, fontsize=10.5, color=INK, va="center", linespacing=1.35, zorder=6)
+        if k:
+            arrow((x - 0.31, 1.32), (x - 0.03, 1.32), INK, lw=1.8)
+
+
 def swirl(x, y, r, colour=RED):
     """A vortex."""
     t = np.linspace(1.2, 3.3 * np.pi, 90)

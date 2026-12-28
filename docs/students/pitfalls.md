@@ -147,7 +147,7 @@ every gain or loss of mass shows up as a pressure, because $p = c_s^2\rho$.
 **Remedy.**
 
 - Compare pressure differences, or subtract the mean.
-- Check the mass: `sim.solver.mass()` before and after. Walls on cell faces and
+- Check the mass: `sim.mass()` before and after. Walls on cell faces and
   staircase bodies conserve it to round-off. A body with
   `method="interpolated"` does not exactly
   ([adjoint guide, limits](../adjoint-guide.md)).

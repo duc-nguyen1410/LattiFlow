@@ -285,8 +285,6 @@ A reaction adds 31 % on the GPU, and 9 % as a ready law of `lf.reactions` (`deca
 ## Limits
 
 - Formulas work on regular and [refined grids](grid-refinement.md), fixed and adaptive.
-- Not with finite-volume scalars (`scheme="weno5"` and the like), with
-  [steady states and stability](../workflows/ecs-usage.md) or with
-  [optimization](../workflows/adjoint-usage.md). A viscosity formula also not with porous zones, two fluids,
-  a Smagorinsky model or the HRR collision. The call raises an error that says so.
+- A few features do not work with a formula, such as finite-volume scalars. The call
+  then raises an error and names a way out: [what works together](combinations.md).
 - A checkpoint does not hold your terms. Set them again before `load_checkpoint`.
