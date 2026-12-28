@@ -392,6 +392,41 @@ def test_micro_mixer(tmp_path):
     assert numbers(rf"no friction: largest error {NUM}", out)[0] < 0.03
 
 
+def test_room_air(tmp_path):
+    out = run(tmp_path, "room_air.py", "--cells", "16")
+    got, exact = numbers(rf"in the outlet {NUM} ppm \(exact {NUM}\)", out)
+    assert abs(got / exact - 1) < 0.03
+
+
+def test_river_outfall(tmp_path):
+    out = run(tmp_path, "river_outfall.py", "--cells", "24")
+    assert abs(numbers(rf"difference {NUM} %", out)[0]) < 1
+
+
+def test_heart_waves(tmp_path):
+    out = run(tmp_path, "heart_waves.py", "--cells", "96", "--size", "12", "--time", "0.5")
+    got, exact = numbers(rf"flat front: speed {NUM} \(exact {NUM}\)", out)
+    assert abs(got / exact - 1) < 0.02
+
+
+def test_wind_farm(tmp_path):
+    out = run(tmp_path, "wind_farm.py", "--cells", "6", "--turbines", "1")
+    speed, power, theory, _ = numbers(rf"turbine 1: speed at the disc {NUM} .* power {NUM} .*theory {NUM} and {NUM}\)", out)
+    assert 0 < speed - theory < 0.04 and abs(power / (4 / 3 * speed**3) - 1) < 0.02
+
+
+def test_capillary_pulse(tmp_path):
+    out = run(tmp_path, "capillary_pulse.py", "--cells", "12", "--time", "0.6")
+    got, exact = numbers(rf"D_eff / D = {NUM} \(exact {NUM}\)", out)
+    assert abs(got / exact - 1) < 0.07    # the error goes with the square of the cell size
+
+
+def test_planet_core(tmp_path):
+    out = run(tmp_path, "planet_core.py", "--cells", "16", "--time", "2")
+    inner, outer = numbers(rf"Ra = 100: Nu = {NUM} in the inner half, {NUM} in the outer half", out)
+    assert abs(inner - 1) < 0.05 and abs(outer - 1) < 0.05
+
+
 def test_wake2d(tmp_path):
     pytest.importorskip("matplotlib")
     run(tmp_path, "wake2d.py", "--cells", "10", "--warmup", "2", "--frames", "2")

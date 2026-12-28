@@ -42,6 +42,9 @@ All notable changes to LattiFlow are listed here. The format follows
   `energy` (heat fluxes in watts, Nusselt number along a channel), `porous` (Ergun, Kozeny-Carman, a reaction in a bed) and
   `microfluidics` (slip length, pressure drop, mixing). Most functions return a formula for `set_viscosity`, `set_reaction`,
   `add_scalar` or `set_boundary`; every constant is an argument with its source in the help text. One example for each add-on.
+- Six examples of other fields, each with a result that is known: air in a room (`room_air.py`), waste water in a river
+  (`river_outfall.py`), waves in heart tissue (`heart_waves.py`), wind turbines (`wind_farm.py`), a pulse in a capillary
+  (`capillary_pulse.py`) and convection inside a planet (`planet_core.py`).
 - `lattiflow.ecs.FlowMap(sim)` takes a `Simulation`; `sim.solver` works as before.
 - User guide: page "Write your own terms" on reactions, viscosities, forces and sources as Python functions, with four
   complete scripts, three of them against exact solutions, what a formula can use and costs, and how to check it. Its pictures are drawn from the

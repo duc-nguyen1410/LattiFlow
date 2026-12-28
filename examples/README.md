@@ -34,7 +34,7 @@ The pictures and a short text for each example are on the
 ## The collection
 
 Run times are for the default settings on 8 CPU threads of a workstation
-that was running other jobs at the same time (the add-ons: on a server CPU); "GPU" marks scripts that are
+that was running other jobs at the same time (the add-ons: on a server CPU; "More fields": 16 threads); "GPU" marks scripts that are
 made for a GPU. "Check" is the number the script prints next to a reference.
 
 | Feature | Example | Interface | Run time | Check |
@@ -115,6 +115,13 @@ made for a GPU. "Check" is the number the script prints next to a reference.
 | Air between hot plates | [heated_channel.py](heated_channel.py) | `Simulation`, SI | 5 s | Nusselt number 7.576, exact 7.541 |
 | Pressure and a reaction in a packed bed | [packed_bed.py](packed_bed.py) | `Simulation`, SI | 10 s | slope of the pressure 369.0 Pa/m, exact 369.8 |
 | Mixing in a micro channel, walls without friction and real walls | [micro_mixer.py](micro_mixer.py) | `Simulation`, SI units | 33 s | largest error 0.0069 without friction at the walls |
+| **More fields** | | | | |
+| Air and CO2 in a room with two people | [room_air.py](room_air.py) | `Simulation`, SI | 11 s | CO2 in the outlet 333.9 ppm, 336.3 from the balance |
+| Waste water in a river with an island | [river_outfall.py](river_outfall.py) | `Simulation`, SI | 11 s | released = removed + carried out within 0.13 % |
+| Spiral wave in heart tissue | [heart_waves.py](heart_waves.py) | `Simulation`, dimensionless | 12 s | speed of a front 4.238, exact 4.200 |
+| Wind turbines in a row, a force from a formula | [wind_farm.py](wind_farm.py) | `Simulation`, SI | 28 s | speed at the first disc 0.765, momentum theory 0.750 |
+| A pulse of a drug in a capillary | [capillary_pulse.py](capillary_pulse.py) | `Simulation`, SI | 2 s | Taylor dispersion 2.869, exact 2.905 |
+| Convection inside a planet, gravity towards the centre | [planet_core.py](planet_core.py) | `Simulation`, dimensionless | 5 s | Nusselt number 1.008 at rest; 4.02 in both halves of the layer |
 
 Two C++ programs are built with the library: [run.cpp](run.cpp)
 (`lattiflow_run`, a speed test) and [cavity.cpp](cavity.cpp)
