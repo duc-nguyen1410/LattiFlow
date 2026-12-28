@@ -70,8 +70,7 @@ if args.gif:
                      runner.EveryTime(0.25))
 series = None
 if args.vtk:
-    series = lf.VtkSeries(args.vtk, fields=("density", "velocity", "pressure", "cell_id"),
-                          spacing=sim.units.dx, dt=sim.units.dt)
+    series = sim.vtk_series(args.vtk)
     run.add_output(series, runner.EveryTime(args.time / 100))
 run.run()
 steps = sim.steps

@@ -577,14 +577,16 @@ class VtkSeries:
     """
 
     def __init__(self, prefix, fields=_VTK_DEFAULT, precision: str = "single",
-                 spacing=1.0, origin=0.0, dt: float = 1.0, extra=()):
+                 spacing=1.0, origin=0.0, dt: float = 1.0, extra=(), _units=()):
         f, single, sp, og = _vtk_args(fields, precision, spacing, origin, extra)
-        self._c = _core.VtkSeries(str(prefix), f, single, sp, og, float(dt))
+        self._c = _core.VtkSeries(str(prefix), f, single, sp, og, float(dt), _units)
 
     def write(self, solver) -> str:
-        """Write the solver's current state; returns the .vti path (a
-        :class:`RefinedSolver` writes a .vtm, see :meth:`RefinedSolver.write_vtk`)."""
-        return self._c.write(solver._c)
+        """Write the current state of ``solver``; returns the .vti path (a
+        :class:`RefinedSolver` writes a .vtm, see :meth:`RefinedSolver.write_vtk`).
+        ``solver`` can be a :class:`Simulation`: the file is in SI units if the series
+        comes from :meth:`Simulation.vtk_series`, else in lattice units."""
+        return self._c.write(getattr(solver, "solver", solver)._c)
 
     @property
     def pvd_path(self) -> str:

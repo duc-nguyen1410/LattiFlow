@@ -38,9 +38,10 @@ import warnings as _warnings
 
 import numpy as _np
 
-from . import (_OPEN_KINDS, _SCALAR_BCS, Solver, _copied, _drop_timed, _reset_timed, _rotation_vector,
-               _set_timed)
+from . import (_OPEN_KINDS, _SCALAR_BCS, Solver, VtkSeries, _copied, _drop_timed, _LevelGrid, _reset_timed,
+               _rotation_vector, _set_timed, _vtk_args)
 from . import combinations as _combinations
+from . import post as _post
 from .reactions import _Formula, record
 
 __all__ = ["Units", "Simulation", "UnitsWarning"]
@@ -62,8 +63,27 @@ _QUANTITIES = {
 }
 
 
+# the same for the fields that the reductions, the derivatives and the files of Simulation take by name
+_FIELD_UNITS = {
+    **{k: _QUANTITIES[k] for k in ("velocity", "pressure", "density", "viscosity")},
+    "phase": (0, 0, 0),
+    "vorticity": (0, -1, 0), "strain_rate": (0, -1, 0),                          # 1/s
+    "liutex": (0, -1, 0), "liutex_magnitude": (0, -1, 0),                        # 1/s
+    "q_criterion": (0, -2, 0), "lambda2": (0, -2, 0),                            # 1/s^2
+    "enstrophy_density": (0, -2, 0),                                             # 1/s^2
+    "delta_criterion": (0, -6, 0),                                               # 1/s^6
+    "omega_criterion": (0, 0, 0), "liutex_omega": (0, 0, 0),
+    "stream_function": (2, -1, 0),                                               # m^2/s
+    "wall_shear_stress": (2, -2, 1),                                             # Pa
+    "kinetic_energy_density": (2, -2, 0), "reynolds_stress": (2, -2, 0),         # m^2/s^2
+    "dissipation": (2, -3, 0), "buoyancy_flux": (2, -3, 0),                      # m^2/s^3
+    "thermal_dissipation": (0, -1, 0),                                           # (unit of the scalar)^2/s
+}
+
 # names of the flow fields in Simulation.__getitem__, and the methods that return them
 _FIELDS = {"u": "velocity", "p": "pressure", "rho": "density"}
+
+_VTK_FIELDS = ("velocity", "pressure", "cell_id", "scalar")   # default of the files
 
 _USE_GRAVITY = ("with two fluids (add_phase_field) a uniform body force is the same per volume in both: "
                 "for an acceleration, which acts as density * acceleration in each fluid, use "
@@ -3376,3 +3396,461 @@ class Simulation:
         out = self.solver.nusselt(self._scalar_index(i), axis, delta,
                                   None if height is None else height / self.units.dx)
         return {**out, "height": out["height"] * self.units.dx}
+
+    def sherwood(self, i: int | str = 0, axis: int = -1, delta: float | None = None,
+                 height: float | None = None) -> dict:
+        """Sherwood number of a concentration: :meth:`nusselt` with the same
+        ``i``, ``axis``, ``delta`` and ``height``."""
+        return self.nusselt(i, axis, delta, height)
+
+    def buoyancy_flux(self) -> float:
+        """Mean work of the buoyancy on the flow per unit mass (m²/s³): in a
+        statistically steady state the mean of :meth:`dissipation`. Not with
+        a buoyancy that is a function of position."""
+        if self.solver._buoyancy_fields:
+            raise NotImplementedError("buoyancy_flux() needs a uniform gravity: the buoyancy of a scalar "
+                                      "is a function of position here")
+        return self.solver.buoyancy_flux() * self._unit("buoyancy_flux")
+
+    def thermal_dissipation(self, i: int | str = 0, level: int | None = None) -> _np.ndarray:
+        """Dissipation of scalar ``i`` (number or name) in each cell, diffusivity
+        times the square of its gradient (its unit squared per second).
+        ``level``, on a refined grid: as :meth:`velocity`."""
+        return self._on_grid("thermal_dissipation", level, self._scalar_index(i)) / self.units.dt
+
+    def reynolds_number(self, length: float) -> float:
+        """Reynolds number of the flow now: the root mean square of the speed
+        times ``length`` (m) over the viscosity."""
+        return self.solver.reynolds_number(float(length) / self.units.dx)
+
+    # A `field` argument below is the name of a field ("velocity", "pressure", "density", "phase",
+    # a scalar, "vorticity" and the other names of _FIELD_UNITS, "avg:<name>" and "rms:<name>" of an
+    # average), the number of a scalar, or an array on the fluid cells, in any unit.
+    def _unit(self, name):
+        """The factor of a field of _FIELD_UNITS from lattice to SI units."""
+        a, b, c = _FIELD_UNITS[name]
+        return self.units.dx ** a * self.units.dt ** b * self.units.rho0 ** c
+
+    def _averaged(self, name):
+        """The solver's name of an averaged field, and the factor of its fluctuations to SI units."""
+        factor = self._field_name(name)[1]
+        if name == "pressure" and self._fluids is None:   # averaged as the density
+            factor *= _CS2
+        return self._average_name(name), factor
+
+    def _field_name(self, name):
+        """(name, factor, offset) of a field in the solver: factor * value + offset is in SI units."""
+        if isinstance(name, str):
+            head, _, rest = name.partition(":")
+            if head in ("avg", "rms") and rest:
+                rest = int(rest) if rest.isdigit() else rest
+                inner, factor = self._averaged(rest)
+                shifted = head == "avg" and inner == "density" and rest == "pressure"
+                return f"{head}:{inner}", factor, -factor if shifted else 0.0
+            name = "phase" if name == "phi" and self._fluids is not None else _FIELDS.get(name, name)
+            if name in _FIELD_UNITS:
+                return name, self._unit(name), 0.0
+        return f"scalar:{self._scalar_index(name)}", 1.0, 0.0
+
+    def _level_solver(self, level):
+        """The solver, or on a refined grid the same calls on the uniform grid of a level."""
+        return _LevelGrid(self.solver, level) if self._refined else self.solver
+
+    def _on_solver_grid(self, a, level):
+        """An array on the fluid cells of a level, extended by zeros to the grid of the solver."""
+        a, shape = _np.asarray(a), tuple(n << level for n in self.shape)
+        if a.shape[max(a.ndim - self.dim, 0):] != shape:
+            raise ValueError(f"an array must have shape (..., {', '.join(map(str, shape))}), the fluid "
+                             f"cells as coordinates(), got {a.shape}")
+        full = _np.zeros(a.shape[:a.ndim - self.dim] + tuple(n << level for n in self.solver.shape))
+        self._cells(full, level)[...] = a
+        return full
+
+    def _given_field(self, field, level):
+        """A field argument as the solver takes it, and the factor of its values to SI units."""
+        if isinstance(field, (str, int, _np.integer)):
+            name, factor, offset = self._field_name(field)
+            if offset == 0.0:
+                return name, factor
+            field = self.time_average("pressure", level)
+        return self._on_solver_grid(field, level), 1.0
+
+    def _cells_at(self, x, axes, level):
+        """The cells of the solver, along ``axes``, that hold the coordinates ``x`` (m)."""
+        axes = list(axes)
+        n = _np.array(self.shape)[axes] << level
+        c = (_np.asarray(x, dtype=_np.float64) - _np.array(self.lower)[axes]) / self.units.dx * 2**level
+        if not _np.all((c >= -1e-9) & (c <= n + 1e-9)):
+            raise ValueError(f"the position {x!r} m is outside the domain, from {self.lower} to "
+                             f"{tuple(lo + s for lo, s in zip(self.lower, self.size))} m")
+        return _np.clip(_np.floor(c + 1e-9).astype(int), 0, n - 1) + (_np.array(self.origin)[axes] << level)
+
+    def _region(self, region, level):
+        """The ``region`` argument of :meth:`integrate` in cells of the solver."""
+        if region is None:
+            return None
+        if not (isinstance(region, tuple) and len(region) == 2 and not hasattr(region[0], "shape")):
+            return self._on_solver_grid(region, level)
+        box = []
+        for corner, default in zip(region, (self.lower, [lo + s for lo, s in zip(self.lower, self.size)])):
+            x = _np.array([d if c is None else c for c, d in zip(corner, default)], dtype=_np.float64)
+            first = _np.ceil((x - self.lower) / self.units.dx * 2**level - 0.5 - 1e-9).astype(int)
+            first = _np.clip(first, 0, _np.array(self.shape) << level) + (_np.array(self.origin) << level)
+            box.append(tuple(int(i) for i in first))
+        return tuple(box)
+
+    def _reduced(self, method, field, region, level, *args):
+        """A reduction of the solver, and the factor of the field to SI units."""
+        level = self._level(level)
+        f, factor = self._given_field(field, level)
+        return getattr(self._level_solver(level), method)(f, *args, region=self._region(region, level)), factor
+
+    def integrate(self, field, region=None, level: int | None = None):
+        """Integral of a field over the fluid (its unit times m³; 2D: times m²).
+
+        Parameters
+        ----------
+        field : str, int or array
+            A name: "velocity", "pressure", "density", the name of a scalar,
+            "phase" (two fluids), "vorticity", "dissipation", "q_criterion" and
+            the other fields with a method of their own here,
+            "kinetic_energy_density" (m²/s²), "enstrophy_density" (1/s²), and
+            "avg:<name>", "rms:<name>" of :meth:`start_averaging`. Or the
+            number of a scalar, or an array on the fluid cells (its last axes
+            as those of :meth:`velocity`), in any unit.
+        region : tuple or array, optional
+            Part of the domain: a box ``(lower, upper)`` with its corners in m
+            (None: to the end), which holds the cells with their centre inside,
+            or an array on the fluid cells, true where a cell counts.
+        level : int, optional
+            On a refined grid: compute on the uniform grid of this level
+            (default: the finest).
+
+        Returns
+        -------
+        float or array
+            A number; for a vector field one per component.
+        """
+        r, factor = self._reduced("integrate", field, region, level)
+        return r * (factor * self.units.dx**self.dim)
+
+    def mean(self, field, region=None, level: int | None = None):
+        """Mean of a field over the fluid, a number or one per component;
+        ``field``, ``region`` and ``level`` as in :meth:`integrate`."""
+        r, factor = self._reduced("mean", field, region, level)
+        return r * factor
+
+    def rms(self, field, region=None, level: int | None = None) -> float:
+        """Root mean square of a field (of its magnitude, for a vector) over the
+        fluid; ``field``, ``region`` and ``level`` as in :meth:`integrate`."""
+        r, factor = self._reduced("rms", field, region, level)
+        return r * factor
+
+    def norm(self, field, ord=2, region=None, level: int | None = None) -> float:  # noqa: A002
+        """Norm of a field over the fluid. ``ord=2``: the square root of the
+        integral of ``|f|²``; ``1``: the integral of ``|f|``; ``inf``: the
+        largest ``|f|``, the magnitude of a vector. ``field``, ``region`` and
+        ``level`` as in :meth:`integrate`."""
+        r, factor = self._reduced("norm", field, region, level, ord)
+        return r * factor * self.units.dx ** (self.dim / float(ord))
+
+    def _extreme(self, method, field, region, level):
+        level = self._level(level)
+        (value, cell), factor = self._reduced(method, field, region, level)
+        h = self.units.dx / 2**level
+        return value * factor, tuple(lo + (c - (o << level) + 0.5) * h
+                                     for lo, c, o in zip(self.lower, cell, self.origin))
+
+    def max(self, field, region=None, level: int | None = None) -> tuple[float, tuple[float, ...]]:
+        """``(value, position)`` of the largest value of a field in the fluid (of
+        its magnitude, for a vector), the position (m) at the centre of the
+        cell; ``field``, ``region`` and ``level`` as in :meth:`integrate`."""
+        return self._extreme("max", field, region, level)
+
+    def min(self, field, region=None, level: int | None = None) -> tuple[float, tuple[float, ...]]:
+        """As :meth:`max`, the smallest value of ``field`` (``region``, ``level``)."""
+        return self._extreme("min", field, region, level)
+
+    def plane_average(self, field, axis: int = -1, region=None, level: int | None = None) -> _np.ndarray:
+        """Profile along ``axis`` (default: the last): the average over the fluid
+        of each plane normal to it, at the positions ``coordinates()[axis]``;
+        for a vector one profile per component. NaN where a plane has no
+        fluid. ``field``, ``region`` and ``level`` as in :meth:`integrate`."""
+        level, axis = self._level(level), axis % self.dim
+        r, factor = self._reduced("plane_average", field, region, level, axis)
+        first = self.origin[axis] << level
+        return r[..., first:first + (self.shape[axis] << level)] * factor
+
+    def surface_integral(self, field, axis: int, position: float, region=None, level: int | None = None):
+        """Integral of a field over the plane normal to ``axis`` through
+        ``position`` (m), in the cells that hold it: its unit times m² (2D:
+        times m); one number per component of a vector. ``field``, ``region``
+        and ``level`` as in :meth:`integrate`."""
+        level, axis = self._level(level), axis % self.dim
+        cell = int(self._cells_at([position], [axis], level)[0])
+        r, factor = self._reduced("surface_integral", field, region, level, axis, cell)
+        return r * (factor * self.units.dx ** (self.dim - 1))
+
+    def flux_through(self, axis: int, position: float, field="velocity", region=None,
+                     level: int | None = None) -> float:
+        """Flux of a vector field through the plane normal to ``axis`` at
+        ``position`` (m), positive along the axis. Default: of the velocity, the
+        volume flow rate (m³/s; 2D: m²/s). ``field``, ``region`` and ``level`` as in
+        :meth:`integrate`."""
+        return float(self.surface_integral(field, axis, position, region, level)[axis % self.dim])
+
+    # ---- derivatives and vortices ---------------------------------------------------
+    def _derivative(self, method, field, level, order=1, power=1, args=()):
+        """A derivative of a field on the fluid cells, a product of ``power`` derivatives of ``order``."""
+        level = self._level(level)
+        f, factor = self._given_field(field, level)
+        a = self._cells(_np.asarray(getattr(self._level_solver(level), method)(*args, f)), level)
+        return a * (factor / self.units.dx**order) ** power
+
+    def grad(self, field, level: int | None = None) -> _np.ndarray:
+        """Gradient of ``field`` (as in :meth:`integrate`), its unit per metre:
+        shape ``(dim, *shape)`` for a scalar field, ``g[j] = df/dx_j``;
+        ``(dim, dim, *shape)`` for a vector, ``g[i, j] = du_i/dx_j``. Second order;
+        next to walls and bodies from the fluid side. ``level``, on a refined
+        grid: as :meth:`velocity`."""
+        return self._derivative("grad", field, level)
+
+    def div(self, field="velocity", level: int | None = None) -> _np.ndarray:
+        """Divergence of a vector ``field``, its unit per metre (``level``: as :meth:`grad`)."""
+        return self._derivative("div", field, level)
+
+    def curl(self, field="velocity", level: int | None = None) -> _np.ndarray:
+        """Curl of a vector ``field``, its unit per metre: ``(3, *shape)`` in 3D,
+        ``dv/dx - du/dy`` in 2D (``level``: as :meth:`grad`)."""
+        return self._derivative("curl", field, level)
+
+    def laplacian(self, field, level: int | None = None) -> _np.ndarray:
+        """Laplacian of ``field``, of each component of a vector, its unit per
+        square metre (``level``: as :meth:`grad`)."""
+        return self._derivative("laplacian", field, level, order=2)
+
+    def strain_rate(self, field="velocity", level: int | None = None) -> _np.ndarray:
+        """Strain rate ``S_ij = (du_i/dx_j + du_j/dx_i) / 2`` (1/s), shape
+        ``(dim, dim, *shape)``. ``field``: another velocity (m/s), e.g.
+        "avg:velocity" (``level``: as :meth:`grad`)."""
+        return self._derivative("strain_rate", field, level, args=("fd",))
+
+    def q_criterion(self, field="velocity", level: int | None = None) -> _np.ndarray:
+        """Q criterion (1/s²): half of the square of the rotation rate minus that
+        of the strain rate, positive in vortices (Hunt et al. 1988).
+        ``field``, ``level``: as :meth:`strain_rate`."""
+        return self._derivative("q_criterion", field, level, power=2)
+
+    def lambda2(self, field="velocity", level: int | None = None) -> _np.ndarray:
+        """Lambda-2 criterion (1/s²), negative in vortices (Jeong & Hussain
+        1995); 3D only. ``field``, ``level``: as :meth:`strain_rate`."""
+        return self._derivative("lambda2", field, level, power=2)
+
+    def omega_criterion(self, field="velocity", level: int | None = None) -> _np.ndarray:
+        """Omega criterion, the share of the rotation, between 0 and 1: vortices
+        above 0.52 (Liu et al. 2016). ``field``, ``level``: as :meth:`strain_rate`."""
+        return self._derivative("omega_criterion", field, level, power=0)
+
+    def delta_criterion(self, field="velocity", level: int | None = None) -> _np.ndarray:
+        """Delta criterion (1/s⁶), positive in vortices (Chong, Perry & Cantwell
+        1990). ``field``, ``level``: as :meth:`strain_rate`."""
+        return self._derivative("delta_criterion", field, level, power=6)
+
+    def liutex(self, field="velocity", level: int | None = None) -> _np.ndarray:
+        """Liutex vector (1/s), the part of the vorticity that is a rigid
+        rotation (Liu et al. 2018): ``(3, *shape)``; in 2D its signed size.
+        ``field``, ``level``: as :meth:`strain_rate`."""
+        return self._derivative("liutex", field, level)
+
+    def liutex_magnitude(self, field="velocity", level: int | None = None) -> _np.ndarray:
+        """Magnitude of :meth:`liutex` (1/s), twice the angular speed of the
+        rotation. ``field``, ``level``: as :meth:`strain_rate`."""
+        return self._derivative("liutex_magnitude", field, level)
+
+    def liutex_omega(self, field="velocity", level: int | None = None) -> _np.ndarray:
+        """The share of the rotation in terms of :meth:`liutex`, between 0 and 1:
+        vortices above 0.52 (Dong et al. 2019). ``field``, ``level``: as :meth:`strain_rate`."""
+        return self._derivative("liutex_omega", field, level, power=0)
+
+    def stream_function(self, level: int | None = None) -> _np.ndarray:
+        """Stream function (m²/s) of a 2D flow, ``u = dpsi/dy``, ``v = -dpsi/dx``,
+        zero in the first cell (``level``: as :meth:`grad`)."""
+        psi = self._on_grid("stream_function", level) * self._unit("stream_function")
+        return psi - psi[0, 0]
+
+    def wall_shear_stress(self, level: int | None = None) -> _np.ndarray:
+        """Shear stress of the fluid on the walls (Pa), shape ``(dim, *shape)``, in
+        the fluid cells next to a wall; 0 in the other cells, and at open
+        and free-slip faces (``level``: as :meth:`grad`)."""
+        return self._on_grid("wall_shear_stress", level) * self._unit("wall_shear_stress")
+
+    # ---- statistics -----------------------------------------------------------------
+    def _values(self, field, level):
+        """A field argument as an array on the fluid cells, a name in SI units."""
+        f, factor = self._given_field(field, level)
+        if isinstance(f, str):
+            f = _np.asarray(self._level_solver(level).derived("value", f))
+        return self._cells(f, level) * factor
+
+    def _in_region(self, region, level):
+        """True in the fluid cells of ``region``."""
+        return self._cells(self._level_solver(level)._fluid_region(self._region(region, level)), level)
+
+    def pdf(self, field, bins=50, range=None, region=None, level: int | None = None):  # noqa: A002
+        """Probability density of a scalar field over the fluid: ``(centres,
+        density)`` with ``sum(density * width) = 1``. ``bins`` and ``range``: as
+        in ``numpy.histogram``; ``field``, ``region`` and ``level`` as in :meth:`integrate`."""
+        level = self._level(level)
+        return _post.pdf(self._values(field, level), bins, range, self._in_region(region, level))
+
+    def joint_pdf(self, a, b, bins=50, range=None, region=None, level: int | None = None):  # noqa: A002
+        """Joint probability density of two scalar fields ``a`` and ``b`` over the
+        fluid: ``(centres_a, centres_b, density)``. ``bins`` and ``range``: as in
+        ``numpy.histogram2d``; ``region`` and ``level`` as in :meth:`integrate`."""
+        level = self._level(level)
+        return _post.joint_pdf(self._values(a, level), self._values(b, level), bins, range,
+                              self._in_region(region, level))
+
+    def skewness(self, field, region=None, level: int | None = None) -> float:
+        """Skewness of a scalar field over the fluid, 0 for a symmetric
+        distribution; ``field``, ``region`` and ``level`` as in :meth:`integrate`."""
+        level = self._level(level)
+        return _post.skewness(self._values(field, level), self._in_region(region, level))
+
+    def flatness(self, field, region=None, level: int | None = None) -> float:
+        """Flatness (kurtosis) of a scalar field over the fluid, 3 for a normal
+        distribution; ``field``, ``region`` and ``level`` as in :meth:`integrate`."""
+        level = self._level(level)
+        return _post.flatness(self._values(field, level), self._in_region(region, level))
+
+    def energy_spectrum(self, axis: int | None = None, field="velocity", level: int | None = None):
+        """Spectrum of the kinetic energy over the periodic axes: ``(k, E)``, the
+        wavenumber (rad/m) and the energy per unit mass and wavenumber (m³/s²),
+        ``sum(E) * dk = mean(|u|²) / 2``.
+
+        ``axis=None``: over shells of ``|k|``; else along ``axis`` alone. The other
+        axes are averaged, and a solid cell counts as zero velocity. ``field``:
+        another vector; ``level``, on a refined grid: as :meth:`velocity`."""
+        level = self._level(level)
+        return self._spectrum(self._values(field, level) * self._in_region(None, level), axis, level)
+
+    def scalar_spectrum(self, i: int | str = 0, axis: int | None = None, level: int | None = None):
+        """Spectrum of scalar ``i`` (number or name) without its mean, as
+        :meth:`energy_spectrum` with the same ``axis`` and ``level``: ``sum(E) * dk``
+        is half the variance."""
+        level = self._level(level)
+        c, fluid = self._values(i, level), self._in_region(None, level)
+        return self._spectrum(_np.where(fluid, c - c[fluid].mean(), 0.0)[None], axis, level)
+
+    def _spectrum(self, u, axis, level):
+        axes = [a for a, periodic in enumerate(self.periodic) if periodic]
+        if not axes:
+            raise ValueError("no periodic axis: a Fourier spectrum needs one")
+        return _post.energy_spectrum(u, self.units.dx / 2**level, axes, axis)
+
+    def time_rms(self, name: str = "velocity", level: int | None = None) -> _np.ndarray:
+        """Root mean square of the fluctuations in time of a field ``name`` of
+        :meth:`start_averaging` (with ``products=True``), in the unit and shape of
+        the field; ``level``, on a refined grid: as :meth:`velocity`."""
+        name, factor = self._averaged(name)
+        return self._on_grid("time_rms", level, name) * factor
+
+    def time_covariance(self, a: str, b: str, level: int | None = None) -> _np.ndarray:
+        """Average of the product of the fluctuations of two fields ``a`` and ``b``
+        of :meth:`start_averaging` (with ``products=True``), e.g. the turbulent
+        heat flux of "velocity" and "T": shape ``(components of a, components of
+        b, *shape)``; ``level``, on a refined grid: as :meth:`velocity`."""
+        (a, fa), (b, fb) = self._averaged(a), self._averaged(b)
+        return self._on_grid("time_covariance", level, a, b) * (fa * fb)
+
+    # ---- values at points, files ----------------------------------------------------
+    def _at_points(self, out):
+        """The result of the solver's probe in SI units."""
+        rho = out["density"]
+        return {"velocity": self.units.to_physical(out["velocity"], "velocity"), "scalar": out["scalar"],
+                "density": self.units.to_physical(rho, "density"), "pressure": self.units.pressure(rho)}
+
+    def probe(self, points, level: int | None = None) -> dict:
+        """Values at a few points, without copying whole fields.
+
+        ``points``: one position (m) or a list of them, e.g. ``[(0.1, 0.2)]``. Each
+        value is that of the cell that holds the point (no interpolation);
+        ``level``, on a refined grid: the cell of the uniform grid of that
+        level (default: the finest). Returns a dict of arrays, the points on
+        the last axis: "velocity" (m/s), "pressure" (Pa), "density" (kg/m³) and
+        "scalar" (one row per scalar). Not with two fluids."""
+        level = self._level(level)
+        cells = self._cells_at(_np.reshape(points, (-1, self.dim)), range(self.dim), level)
+        return self._at_points(self.solver.probe(cells, **({"level": level} if self._refined else {})))
+
+    def run_probes(self, time: float, points, every: float | None = None, level: int | None = None) -> dict:
+        """:meth:`run` for ``time`` (s) and record :meth:`probe` at ``points`` after
+        ``every`` seconds (rounded to whole time steps; default: each time
+        step), on the device. Returns the dict of :meth:`probe` with the
+        samples on the first axis of each array, and their "time" (s).
+        ``level``: as in :meth:`probe`."""
+        level, steps = self._level(level), 1 if every is None else self.units.steps(every)
+        if steps < 1:
+            raise ValueError(f"every must be at least half a time step ({self.units.dt:.6g} s), got {every!r}")
+        cells = self._cells_at(_np.reshape(points, (-1, self.dim)), range(self.dim), level)
+        out = self.solver.run_probes(self.units.steps(time), cells, steps,
+                                     **({"level": level} if self._refined else {}))
+        return {**self._at_points(out), "time": out["time_step"] * self.units.dt}
+
+    def _vtk(self, fields, precision, extra):
+        """The arguments of the solver's file writers for files in SI units."""
+        fields, extra = ((f,) if isinstance(f, str) else tuple(f) for f in (fields, extra))
+        units = [(f, "", *self._field_name(f)[1:]) for f in fields if f in ("velocity", "pressure", "density")]
+        if "scalar" in fields:
+            n = len(self._names)
+            units += [(name or ("scalar" if n == 1 else f"scalar{i}"), *self._field_name(i))
+                      for i, name in enumerate(self._names)]
+            units += [("phase", *self._field_name("phase"))] * (self._fluids is not None)
+        labels = [u[0] for u in units if u[1]]
+        units += [(e, *self._field_name(e)) for e in extra]
+        shift = 0.0 if self._refined else 0.5    # refined: cell data, else points at the cell centres
+        origin = [lo + (shift - o) * self.units.dx for lo, o in zip(self.lower, self.origin)]
+        return *_vtk_args([f for f in fields if f != "scalar"], precision, self.units.dx, origin,
+                          (*labels, *extra)), units
+
+    def write_vtk(self, path, fields=_VTK_FIELDS, precision: str = "single", extra=()) -> str:
+        """Write the fields now to a file for ParaView, positions in m, time in s
+        and values in SI units. A series in time: :meth:`vtk_series`.
+
+        Parameters
+        ----------
+        path : str
+            The file: ``path.vti``; on a refined grid ``path.vtm`` and one file
+            per level in the folder ``path``, each level with its own cells.
+        fields : str or sequence of str
+            Any of "velocity" (m/s), "pressure" (Pa), "density" (kg/m³), "scalar"
+            (every scalar under its name, and with two fluids the phase) and
+            "cell_id" (0 in the fluid). Default: all but the density.
+        precision : str
+            "single" (default) or "double".
+        extra : str or sequence of str
+            Other fields by the names of :meth:`integrate`, e.g.
+            ``("vorticity", "q_criterion", "avg:velocity")``. A ":" is written as "_".
+
+        Returns
+        -------
+        str
+            The path of the file. It has the layer of boundary cells around
+            the domain too, with ``cell_id`` above 0.
+        """
+        args = self._vtk(fields, precision, extra)
+        if self._refined:
+            self.solver._ready()
+        return self.solver._c.write_vtk(str(path), *args[:-1], self.time, args[-1])
+
+    def vtk_series(self, prefix, fields=_VTK_FIELDS, precision: str = "single", extra=()):
+        """A series in time of files for ParaView in SI units, for
+        :meth:`Runner.add_output <lattiflow.runner.Runner.add_output>`::
+
+            run.add_output(sim.vtk_series("out/flow"), runner.EveryTime(0.1))
+
+        or by hand, ``out.write(sim)``. Open ``prefix.pvd`` in ParaView. ``fields``,
+        ``precision`` and ``extra`` as in :meth:`write_vtk`; add the scalars
+        first. ``lf.VtkSeries`` writes lattice units."""
+        fields, single, spacing, origin, units = self._vtk(fields, precision, extra)
+        return VtkSeries(prefix, (), precision, spacing, origin, self.units.dt, fields, units)

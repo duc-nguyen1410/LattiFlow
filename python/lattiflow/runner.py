@@ -598,7 +598,8 @@ class Runner:
 
     def add_output(self, writer, schedule, name: str | None = None) -> None:
         """Write a snapshot when ``schedule`` is due: ``writer`` is a
-        :class:`~lattiflow.VtkSeries` (it receives the solver, lattice units)
+        :class:`~lattiflow.VtkSeries` (lattice units; SI units if it comes from
+        :meth:`Simulation.vtk_series <lattiflow.Simulation.vtk_series>`)
         or an :class:`NpzSeries` or :class:`H5Series` (they receive
         ``runner.sim`` and the time), or any object with ``write(sim)``."""
         from . import VtkSeries  # noqa: PLC0415  (this module needs the compiled code only here)

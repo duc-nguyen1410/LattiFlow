@@ -229,6 +229,11 @@ auto KokkosSolver<S, Exec, Real>::post_source(const std::string& n) const -> Pos
     adj_.fix_velocity(b, flags_, cfg_);
     return make_post(b, {d});
   }
+  if (n == "phase" && phase_on_) {
+    const PostView b = buffer(n, 1);
+    phase_outputs(ScalarView(b.data(), cfg_.nx, cfg_.ny, cfg_.nz), ScalarView(), ScalarView(), VectorView());
+    return make_post(b, {});
+  }
   if (n == "density" || n == "pressure") {
     const PostView b = buffer(n, 1);
     if (phase_on_) {

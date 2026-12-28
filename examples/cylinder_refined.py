@@ -50,9 +50,8 @@ and the solver time. It saves cylinder_refined.png (vorticity with the block out
 
 With --gif PATH the script also saves an animation of the vorticity on the
 refined grid during the second half of the run (needs Pillow). With --vtk
-PREFIX it writes 30 snapshots of the refined run for ParaView with
-lattiflow.VtkSeries, which takes sim.solver: these files are in lattice units
-(lengths in coarse cells, velocities in cells per time step).
+PREFIX it writes 30 snapshots of the refined run for ParaView, every level
+with its own cells.
 
 The default (2 levels, 4000 coarse steps = 15 D / U) takes about 10 s on 8
 CPU cores; the wake is still symmetric then and has not started to shed.
@@ -172,8 +171,8 @@ M = 1  # sample the probe on the level-1 grid
 run = runner.Runner(ref, stop_step=50 * pieces)
 signal, sample = probe(ref, M)
 run.add_callback(sample, runner.EverySteps(50))
-if args.vtk:           # 30 snapshots, written by the solver in level-0 lattice units
-    run.add_output(lf.VtkSeries(args.vtk), runner.AtSteps(
+if args.vtk:           # 30 snapshots
+    run.add_output(ref.vtk_series(args.vtk), runner.AtSteps(
         [50 * (k + 1) for k in range(0, pieces, max(1, pieces // 30))]))
 frames = []                                    # level-1 velocity fields and the blocks for --gif
 if args.gif:           # about 50 frames, in the second half of the run

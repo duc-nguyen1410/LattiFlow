@@ -20,6 +20,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -224,9 +225,14 @@ lattiflow::BoundaryType parse_boundary(const std::string& kind) {
                               "'pressure_extrapolated')");
 }
 
+// Array name, field, factor, offset (lattiflow::VtkUnit).
+using VtkUnits = std::vector<std::tuple<std::string, std::string, double, double>>;
+
 lattiflow::VtkOptions make_vtk_options(const std::vector<std::string>& fields, bool single,
-                                       std::array<double, 3> spacing, std::array<double, 3> origin) {
+                                       std::array<double, 3> spacing, std::array<double, 3> origin,
+                                       const VtkUnits& units) {
   lattiflow::VtkOptions o;
+  for (const auto& [name, field, factor, offset] : units) o.units[name] = {field, factor, offset};
   o.density = o.velocity = o.pressure = o.cell_id = o.scalar = false;
   for (const auto& f : fields) {
     if (f == "density") o.density = true;
@@ -1012,11 +1018,11 @@ NB_MODULE(_core, m) {
           "write_vtk",
           [](const PySolver& p, const std::string& path, const std::vector<std::string>& fields,
              bool single, std::array<double, 3> spacing, std::array<double, 3> origin,
-             double time) {
-            return lattiflow::write_vtk(p.s(), path, make_vtk_options(fields, single, spacing, origin),
-                                        time);
+             double time, const VtkUnits& units) {
+            return lattiflow::write_vtk(p.s(), path,
+                                        make_vtk_options(fields, single, spacing, origin, units), time);
           },
-          "path"_a, "fields"_a, "single"_a, "spacing"_a, "origin"_a, "time"_a);
+          "path"_a, "fields"_a, "single"_a, "spacing"_a, "origin"_a, "time"_a, "units"_a = VtkUnits());
 
   nb::class_<PyRefined>(m, "RefinedSolver")
       .def(nb::init<const std::string&, std::array<int, 3>, double, const std::string&,
@@ -1527,22 +1533,22 @@ NB_MODULE(_core, m) {
           "write_vtk",
           [](const PyRefined& p, const std::string& path, const std::vector<std::string>& fields,
              bool single, std::array<double, 3> spacing, std::array<double, 3> origin,
-             double time) {
-            const lattiflow::VtkOptions o = make_vtk_options(fields, single, spacing, origin);
+             double time, const VtkUnits& units) {
+            const lattiflow::VtkOptions o = make_vtk_options(fields, single, spacing, origin, units);
             return lattiflow::write_vtk(p.s(), path, o, time);
           },
-          "path"_a, "fields"_a, "single"_a, "spacing"_a, "origin"_a, "time"_a);
+          "path"_a, "fields"_a, "single"_a, "spacing"_a, "origin"_a, "time"_a, "units"_a = VtkUnits());
 
   nb::class_<lattiflow::VtkSeries>(m, "VtkSeries")
       .def(
           "__init__",
           [](lattiflow::VtkSeries* self, const std::string& prefix,
              const std::vector<std::string>& fields, bool single, std::array<double, 3> spacing,
-             std::array<double, 3> origin, double dt) {
-            new (self) lattiflow::VtkSeries(prefix, make_vtk_options(fields, single, spacing, origin),
+             std::array<double, 3> origin, double dt, const VtkUnits& units) {
+            new (self) lattiflow::VtkSeries(prefix, make_vtk_options(fields, single, spacing, origin, units),
                                             dt);
           },
-          "prefix"_a, "fields"_a, "single"_a, "spacing"_a, "origin"_a, "dt"_a)
+          "prefix"_a, "fields"_a, "single"_a, "spacing"_a, "origin"_a, "dt"_a, "units"_a = VtkUnits())
       .def("write", [](lattiflow::VtkSeries& s, const PySolver& p) { return s.write(p.s()); })
       .def("write", [](lattiflow::VtkSeries& s, const PyRefined& p) { return s.write(p.s()); })
       .def_prop_ro("pvd_path", &lattiflow::VtkSeries::pvd_path)

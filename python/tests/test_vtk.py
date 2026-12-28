@@ -43,7 +43,7 @@ def read_vti(path, extent=None):
     if extent is not None:
         extent[:] = ext
     npts = [ext[2 * k + 1] - ext[2 * k] + 1 for k in range(3)]
-    cells = "<CellData Scalars" in header or re.search(r"<CellData>\s*<DataArray", header)
+    cells = "<PointData/>" in header
     nx, ny, nz = [max(n - 1, 1) for n in npts] if cells else npts
     dtypes = {"Float32": np.float32, "Float64": np.float64, "UInt8": np.uint8}
     out = {}

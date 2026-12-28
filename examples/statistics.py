@@ -18,12 +18,11 @@ resolves the flow (dE/dt and -eps differ by 1.5 % with the default).
 The script records the kinetic energy, enstrophy and dissipation while the
 flow decays (lattiflow.post.TimeSeries), checks the energy budget
 dE/dt = -eps, time-averages the velocity, and at the end computes the
-vorticity, Q criterion, energy spectrum and vorticity PDF. The spectrum and
-the PDF come from lattiflow.post, which takes arrays in any units. The other
-calls (integrate, norm, max, q_criterion, reynolds_number, write_vtk) are made
-on sim.solver, in lattice units; the script converts the values with sim.units.
-Writes build/media/statistics/flow.vti (with derived fields for ParaView, in
-lattice units), series.csv, and statistics.png if matplotlib is installed;
+vorticity, Q criterion, energy spectrum and vorticity PDF. The PDF is taken of
+the array of the vorticity by lattiflow.post; the other results are calls of the
+Simulation.
+Writes build/media/statistics/flow.vti (with derived fields for ParaView),
+series.csv, and statistics.png if matplotlib is installed;
 with --gif PATH also an animation of the vorticity over the run (30 frames;
 needs Pillow).
 
@@ -69,15 +68,11 @@ u /= np.abs(u).max()
 sim.set_velocity(u)
 sim.run(steps=100)  # let the initial pressure waves settle
 
-# Native diagnostics are reductions on the device: cheap to record often. Those that
-# only the solver has are in lattice units; V and dx are one lattice unit of velocity
-# and of length in the units of the simulation.
-solver, V, dx = sim.solver, sim.units.factor("velocity"), sim.units.dx
-
+# These diagnostics are sums on the device: cheap to record often.
 ts = post.TimeSeries(sim, time=lambda: sim.time, energy=sim.kinetic_energy,
                      enstrophy=sim.enstrophy,
-                     eps=lambda: solver.integrate("dissipation") * V**3 * dx,
-                     omega_max=lambda: solver.norm("vorticity", np.inf) * V / dx)
+                     eps=lambda: sim.integrate("dissipation"),
+                     omega_max=lambda: sim.norm("vorticity", np.inf))
 sim.start_averaging("velocity", every=10 * sim.units.dt)
 run = runner.Runner(sim, stop_step=100 + args.steps)       # prints the progress lines
 run.add_callback(lambda run: ts.record(), runner.EverySteps(50))
@@ -93,20 +88,19 @@ dEdt = np.gradient(E, t)
 print(f"energy {E[0]:.4e} -> {E[-1]:.4e} over {ts.time_step[-1] - ts.time_step[0]} steps")
 print(f"energy budget: mean |dE/dt + eps| / eps = {np.mean(np.abs(dEdt + eps) / eps):.2e}")
 print(f"periodic box: 2 nu enstrophy / eps = {np.mean(2 * nu * ts['enstrophy'] / eps):.6f}")
-print(f"Reynolds number u_rms l / nu with l = L / 8: {solver.reynolds_number(n / 8):.0f}")
+print(f"Reynolds number u_rms l / nu with l = L / 8: {sim.reynolds_number(1 / 8):.0f}")
 
 # Fields at the end.
 w = sim.vorticity()                                        # in U / L
-Q = solver.q_criterion()                                   # lattice units: its sign is used
-kq, Ek = post.energy_spectrum(sim.velocity(), dx)          # k in 1 / L, E in U^2 L
+Q = sim.q_criterion()
+kq, Ek = sim.energy_spectrum()                             # k in 1 / L, E in U^2 L
 dk = kq[1] - kq[0]
 c, pdf = post.pdf(w / w.std(), bins=60, range=(-6, 6))
 print(f"Parseval: sum(E) dk / kinetic energy = {Ek.sum() * dk / sim.kinetic_energy():.12f}")   # the box has area 1
 print(f"vorticity: skewness {post.skewness(w):.3f}, flatness {post.flatness(w):.2f} (Gaussian: 3)")
-print(f"Q > 0 in {100 * np.mean(Q > 0):.0f} % of the cells; max |omega| at {solver.max('vorticity')[1]}")
-print(f"{solver.averaging_samples} samples averaged; "
-      f"max |<u>| = {np.abs(sim.time_average()).max():.3e}")
-path = solver.write_vtk(out / "flow", extra=("vorticity", "q_criterion", "liutex", "avg:velocity"))
+print(f"Q > 0 in {100 * np.mean(Q > 0):.0f} % of the cells; max |omega| at ({', '.join(f'{x:.3f}' for x in sim.max('vorticity')[1])})")
+print(f"time average: max |<u>| = {np.abs(sim.time_average()).max():.3e}")
+path = sim.write_vtk(out / "flow", extra=("vorticity", "q_criterion", "liutex", "avg:velocity"))
 print("wrote", path, "and", out / "series.csv")
 
 try:

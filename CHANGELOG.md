@@ -31,6 +31,15 @@ All notable changes to LattiFlow are listed here. The format follows
   `update_boundary`, `add_porous`, `update_porous`, `set_geometry`, `geometry`, `torque`), checkpoints (`save_checkpoint`,
   `load_checkpoint`), time averages (`start_averaging`, `stop_averaging`, `time_average`, `reynolds_stress`) and derived fields
   (`vorticity`, `kinetic_energy`, `enstrophy`, `dissipation`, `nusselt`). `sim.solver` stays.
+- The analysis of a flow and files for ParaView in SI units, as calls of `Simulation` on regular and refined grids, with positions in
+  metres. Files: `write_vtk`, `vtk_series` (for `Runner.add_output`), scalars under their names. Points: `probe`, `run_probes`.
+  Derivatives: `grad`, `div`, `curl`, `laplacian`, `strain_rate`. Vortices: `q_criterion`, `lambda2`, `omega_criterion`,
+  `delta_criterion`, `liutex`, `liutex_magnitude`, `liutex_omega`, `stream_function`. Walls: `wall_shear_stress`. Totals and averages:
+  `integrate`, `mean`, `min`, `max`, `norm`, `rms`, `plane_average`, `surface_integral`, `flux_through`, each for a field by its name
+  or an array, and in a part of the domain (`region=`). Statistics: `pdf`, `joint_pdf`, `skewness`, `flatness`, `energy_spectrum`,
+  `scalar_spectrum`, `time_rms`, `time_covariance`. Heat and mass: `thermal_dissipation`, `buoyancy_flux`, `sherwood`,
+  `reynolds_number`. `lf.VtkSeries` still writes lattice units. C++: `VtkOptions::units`, a factor for each array of a file.
+- The phase of two fluids is a field by name on a regular grid too (`Solver.mean("phase")`, `extra=("phase",)` of `write_vtk`).
 - One table of what works with what, `lattiflow.combinations`: every pair of features that cannot be used together, with the reason
   and a way out (`print(lf.combinations.table())`). The call that adds the second feature raises the error, in place of the run
   after the whole setup, and `lattiflow.check` reads the same table. The errors are both a `RuntimeError` and a `ValueError`.
