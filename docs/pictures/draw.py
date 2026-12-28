@@ -2223,6 +2223,126 @@ def own_terms():
     arrow((7.30, 1.05), (7.87, 1.05), INK, lw=1.8)
 
 
+@picture(6.76)
+def ready_formulas():
+    """The twelve modules of ready formulas: a sketch each, the name and the terms that they give."""
+    t = np.linspace(0, 1, 200)
+    X = Y = 0.0                                            # lower left corner of the sketch, 2.45 x 0.92 in
+
+    def line(x, y, colour, lw=1.9, ls="-"):
+        ax.plot(X + 2.45 * (0 * t + x), Y + 0.92 * (0 * t + y), color=colour, lw=lw, ls=ls, zorder=6)
+
+    def dot(x, y, r, colour, a=0.5, ec=None):
+        ax.add_patch(Circle((X + 2.45 * x, Y + 0.92 * y), r, fc=tint(colour, a), ec=ec or colour, lw=1.1, zorder=6))
+
+    def go(x0, y0, x1, y1, colour):
+        arrow((X + 2.45 * x0, Y + 0.92 * y0), (X + 2.45 * x1, Y + 0.92 * y1), colour)
+
+    def word(x, y, text, fs=10, colour=INK):
+        ax.text(X + 2.45 * x, Y + 0.92 * y, text, fontsize=fs, color=colour, ha="center", va="center", zorder=8)
+
+    def blood():
+        narrow = 0.27 * np.exp(-((t - 0.5) / 0.13) ** 2)
+        line(t, 0.95 - narrow, RED, 2.4)
+        line(t, 0.05 + narrow, RED, 2.4)
+        for x, y in ((0.07, 0.68), (0.10, 0.30), (0.24, 0.52), (0.37, 0.45), (0.50, 0.52), (0.63, 0.48), (0.77, 0.66), (0.80, 0.30), (0.93, 0.52)):
+            dot(x, y, 0.075, RED)
+
+    def mud():
+        line(0.05 + 0.92 * t, 0.04, GREY, 1.2)
+        line(0.05, 0.04 + 0.93 * t, GREY, 1.2)
+        line(0.08 + 0.88 * t, 0.17 + 0.78 * np.exp(-6 * t), BLUE)
+        line(0.08 + 0.88 * t, 0.43, GREY, 1.6, "--")
+        line(0.08 + 0.88 * t, 0.12 + 0.72 * t ** 0.8, AMBER)
+        word(0.60, 0.97, "viscosity over shear rate", 9, GREY)
+
+    def fluids():
+        for k, (name, colour) in enumerate((("water", BLUE), ("air", SLATE), ("glycerine", AMBER), ("oil", GREEN))):
+            dot(0.12 + 0.255 * k, 0.62, 0.22, colour, 0.35)
+            word(0.12 + 0.255 * k, 0.10, name)
+
+    def chemicals():
+        for x, name, colour in ((0.12, "a", BLUE), (0.42, "b", AMBER), (0.88, "p", GREEN)):
+            dot(x, 0.5, 0.25, colour, 0.35)
+            word(x, 0.5, name, 14)
+        word(0.27, 0.5, "+", 16)
+        go(0.57, 0.5, 0.74, 0.5, INK)
+
+    def populations():
+        line(t, 0.50 + 0.38 * np.sin(4 * np.pi * t), GREEN)
+        line(t, 0.42 + 0.28 * np.sin(4 * np.pi * t - 1.3), RED)
+        word(0.20, 0.99, "prey", 10, GREEN)
+        word(0.89, 0.80, "predators", 10, RED)
+
+    def spots():
+        for i in range(8):
+            for j in range(3):
+                dot(0.07 + 0.118 * i + 0.055 * (j % 2), 0.16 + 0.34 * j, 0.075 + 0.04 * ((3 * i + 5 * j) % 4) / 3, PINK, 0.55)
+
+    def sea():
+        line(t, 0.76 + 0.07 * np.sin(10 * np.pi * t), BLUE, 2.4)
+        go(0.10, 0.99, 0.42, 0.99, SLATE)
+        word(0.56, 0.99, "wind", 10, SLATE)
+        for k in range(5):
+            go(0.18, 0.57 - 0.125 * k, 0.24 + 0.62 * np.exp(-0.55 * k), 0.57 - 0.125 * k, BLUE)
+
+    def mantle():
+        a = np.pi * (0.08 + 0.84 * t)
+        for r, colour in ((0.34, RED), (0.95, BLUE)):
+            ax.plot(X + 1.22 + r * np.cos(a), Y + 0.02 + r * np.sin(a), color=colour, lw=2.4, zorder=6)
+        for b in np.pi * np.array((0.18, 0.39, 0.61, 0.82)):
+            arrow((X + 1.22 + 0.84 * np.cos(b), Y + 0.02 + 0.84 * np.sin(b)), (X + 1.22 + 0.46 * np.cos(b), Y + 0.02 + 0.46 * np.sin(b)), AMBER)
+
+    def smoke():
+        line(t, 0.02, GREY, 1.6)
+        for y in (0.13, 0.33, 0.53, 0.73, 0.93):
+            go(0.03, y, 0.03 + 0.27 * np.log(1 + 20 * y) / np.log(21), y, SLATE)
+        ax.add_patch(Rectangle((X + 0.95, Y + 0.02), 0.26, 0.46, fc=tint(AMBER, 0.5), ec=AMBER, lw=1.2, zorder=7))
+        for k in range(7):
+            dot(0.45 + 0.078 * k, 0.60 + 0.06 * np.sin(1.4 * k), 0.05 + 0.028 * k, GREY, 0.28, "none")
+
+    def heat():
+        line(t, 0.03, RED, 4)
+        line(t, 0.97, RED, 4)
+        for x in (0.2, 0.4, 0.6, 0.8):
+            go(x, 0.10, x, 0.38, RED)
+            go(x, 0.90, x, 0.62, RED)
+        go(0.03, 0.5, 0.97, 0.5, BLUE)
+
+    def grains():
+        for i in range(8):
+            for j in range(6):
+                dot(0.25 + 0.0645 * i + 0.032 * (j % 2), 0.10 + 0.155 * j, 0.074, AMBER, 0.45)
+        go(0.01, 0.5, 0.20, 0.5, BLUE)
+        go(0.81, 0.5, 1.0, 0.5, BLUE)
+
+    def mixer():
+        for i in range(24):
+            for j in range(10):
+                c = 0.5 * (1 + np.tanh((j - 4.5) / (0.3 + 0.28 * i)))
+                rgb = [c * int(BLUE[k:k + 2], 16) / 255 + (1 - c) * int(AMBER[k:k + 2], 16) / 255 for k in (1, 3, 5)]
+                ax.add_patch(Rectangle((X + 2.45 * i / 24, Y + 0.12 + 0.068 * j), 2.45 / 24 + 0.01, 0.075, fc=rgb, ec="none", zorder=6))
+
+    terms = {"viscosity": BLUE, "buoyancy": AMBER, "reaction": GREEN, "source": PINK, "boundary": SLATE, "properties": GREY, "resistance": RED,
+             "drift": RED}
+    tiles = ((blood, "Blood", "bio", "viscosity boundary"), (mud, "Paint, mud, polymers", "rheology", "viscosity"),
+             (fluids, "Water, air, oil", "materials", "properties"), (chemicals, "Chemistry", "chemistry", "reaction"),
+             (populations, "Populations, plankton", "ecology", "reaction"), (spots, "Patterns and fronts", "patterns", "reaction"),
+             (sea, "The sea surface", "ocean", "boundary drift"), (mantle, "The Earth's mantle", "geo", "viscosity buoyancy"),
+             (smoke, "Wind and smoke", "atmosphere", "boundary source"), (heat, "Heating and cooling", "energy", "boundary source"),
+             (grains, "Filters, packed beds", "porous", "resistance reaction"), (mixer, "Small channels", "microfluidics", "boundary"))
+    for k, (sketch, title, module, gives) in enumerate(tiles):
+        x0, y0 = 0.17 + 2.955 * (k % 4), 4.58 - 2.225 * (k // 4)
+        ax.add_patch(FancyBboxPatch((x0, y0), 2.79, 2.08, zorder=0, fc=PANEL, ec="none", boxstyle="round,pad=0,rounding_size=0.12"))
+        ax.text(x0 + 0.17, y0 + 1.85, title, fontsize=12.5, color=INK, weight="bold", va="center")
+        ax.text(x0 + 2.62, y0 + 0.24, module, fontsize=10.5, color=INK, ha="right", va="center", **MONO)
+        X, Y = x0 + 0.17, y0 + 0.60
+        sketch()
+        x = x0 + 0.17
+        for g in gives.split():
+            x += size(ax.text(x, y0 + 0.24, g, fontsize=10, color=terms[g], va="center", weight="bold"))[0] + 0.12
+
+
 def swirl(x, y, r, colour=RED):
     """A vortex."""
     t = np.linspace(1.2, 3.3 * np.pi, 90)

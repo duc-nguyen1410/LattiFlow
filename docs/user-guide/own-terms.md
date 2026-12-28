@@ -3,7 +3,8 @@
 Your equations have a term that no call offers: a reaction, a viscosity that
 depends on the shear rate, a push that changes in time? Write it as a short Python
 function. LattiFlow evaluates it in every cell at every time step, on the GPU too.
-You compile nothing.
+You compile nothing. For many fields, from blood to the sea, the common laws are
+[ready to use](ready-formulas.md).
 
 ```{image} ../pictures/own_terms.png
 :alt: The momentum equation with boxes at the viscosity, the force and the buoyancy, the scalar equation with boxes at the reaction and the source, each with its call; below, a function is called once, its operations are written down, and every cell does them with its own values
@@ -177,7 +178,7 @@ Earth, `lambda y, u, v: (f(y) * v, -f(y) * u)`.
 ```{warning}
 A force that reads the velocity and **slows the flow down**, such as a drag
 $-k\,\mathbf{u}$, makes small errors grow until the run fails. Use `sim.set_drag(k)`
-for a drag, and [a porous zone](../porous-media.md) for plants or a filter.
+for a drag, and [a porous zone](porous-media.md) for plants or a filter.
 ```
 
 ## Force and source: with or without `lf.formula`
