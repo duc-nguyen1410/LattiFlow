@@ -47,6 +47,11 @@ All notable changes to LattiFlow are listed here. The format follows
   outside it, with the wall at its exact position, in 2D (a closed polygon) and 3D, on a regular and a refined grid. Before, the
   surface had to be put as a hole into a solid box. On a refined grid the blocks without fluid are not made, which saves their memory
   and time; the results are the same. C++: `GeometryOptions::fluid_inside`.
+- Inlets and outlets on a flat cut through such a vessel, in any direction: `Simulation.add_opening(centre, normal, radius,
+  velocity=` or `pressure=)`, also as a function of time (a heartbeat) and with the profile of a long tube (`profile="parabolic"`), and
+  `Solver.mark_opening` (C++ too). The mesh may be open or closed there; what it holds behind the cut is closed off. Regular and refined grids.
+- Results for a vessel: `flow_rate(id)`, the exact flow through an inlet or outlet (C++ `boundary_flow`), and
+  `Simulation.surface_shear_stress(id)`, the shear stress on each triangle of a curved wall (Pa). Example: `examples/branching_vessel.py`.
 - The phase of two fluids is a field by name on a regular grid too (`Solver.mean("phase")`, `extra=("phase",)` of `write_vtk`).
 - One table of what works with what, `lattiflow.combinations`: every pair of features that cannot be used together, with the reason
   and a way out (`print(lf.combinations.table())`). The call that adds the second feature raises the error, in place of the run
@@ -87,6 +92,9 @@ All notable changes to LattiFlow are listed here. The format follows
 
 ### Changed
 
+- Refined grids are faster on a GPU: the rows of a block start at a 32-byte place of the memory. On an RTX 2000 Ada a 3D grid of blocks
+  runs 1.36 times (double precision) and 1.60 times (single) as fast as before, 2D 1.09 and 1.53 times. The populations take 11 % (double)
+  or 33 % (single) more memory. The numbers and the checkpoint files stay the same.
 - The pip packages have the block size 16 only, the default. For `block_size=32` or `64` build from source with
   `-DLATTIFLOW_BLOCK_SIZES="16;32;64"`; the error of a solver with such a size names the option.
 

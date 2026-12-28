@@ -128,6 +128,10 @@ The C++ interface gives no notice.
 | Feature | Solver | Interface | Backed by | Limits |
 |---|---|---|---|---|
 | Geometry input: polygons (2D), STL meshes (3D), `sphere`, `circle` | uniform, refined | C++, Python | `test_geometry.py` | |
+| Flow inside a closed surface, `add_geometry(..., fluid="inside")` | uniform, refined | C++, Python | `test_fluid_inside.py` | Blocks without fluid are left out on a refined grid, except with adaptive refinement, two fluids and staircase walls. |
+| Openings of such a surface: `Simulation.add_opening` (speed or pressure, in any direction), `Solver.mark_opening` | uniform, refined | C++, Python | `test_openings.py`; script `examples/branching_vessel.py` | A flat round cut. The place of the opening is right to one cell. |
+| Flow rate through an opening or a boundary, `flow_rate` (C++ `boundary_flow`) | uniform, refined | C++, Python | `test_openings.py` | Exact for the populations. Interpolated curved walls lose a little fluid: 0.7 % in a bent pipe 12 cells across, nothing with `method="staircase"`. |
+| Shear stress on the surface of a shape, `Simulation.surface_shear_stress` | uniform, refined | Python | `test_openings.py` | Shapes at rest. Round pipe, steady: mean stress 6.5, 1.7 and 0.9 % too small with 8, 16 and 32 cells across. A layer of a beating flow needs about 3 cells. |
 | Interpolated bounce-back, static bodies | uniform, refined | C++, Python | `test_geometry.cpp`, `test_refined_curved.cpp`, `test_simulation_refined.py` | On a refined grid the surface must lie inside one level (an error names the place otherwise) and the body is added before `build()`. 3D there: one sphere, against the uniform solver. |
 | Staircase bodies | uniform, refined | C++, Python | `test_geometry.py` (cells of the body), `test_boundaries.cpp` (the wall rule) | First-order wall position. No test checks the drag: `test_geometry.cpp` prints it. |
 | Immersed boundary, static body | uniform, refined | C++, Python | `test_ibm.cpp` | |

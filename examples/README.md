@@ -105,6 +105,7 @@ made for a GPU. "Check" is the number the script prints next to a reference.
 | Continuation in a parameter | none yet (script [docs/ecs/cylinder_branches.py](../docs/ecs/cylinder_branches.py)) | | | |
 | **Add-ons: ready formulas for one field** | | | | |
 | Blood: viscosity by Carreau and Casson, a heartbeat, a narrowed vessel, a drug that breaks down | [blood_vessel.py](blood_vessel.py) | `Simulation`, SI | 56 s | steady profiles within 0.21 % of the exact ones |
+| Blood in a branching vessel in 3D: flow inside a closed surface, openings in any direction, a heartbeat, flow rates, stress on the curved wall | [branching_vessel.py](branching_vessel.py) | `Simulation`, SI | 80 s | the four ends take 98.4 % of the inflow (the curved walls lose the rest); stress on the wall: middle value 1.61 Pa |
 | Yield stress and power-law fluids | [yield_stress_channel.py](yield_stress_channel.py) | `Simulation`, dimensionless | 10 s | profiles of four laws within 0.29 % of the exact ones |
 | Properties of water, air and glycerine | [water_layer.py](water_layer.py) | `Simulation`, SI | 5 s | Nusselt number 3.09 in the volume, 3.02 at the walls |
 | Reaction a + b, stirred and at rest | [stirred_reaction.py](stirred_reaction.py) | `Simulation`, dimensionless | 13 s | a + product constant to 8e-13; 3.28 times as much product when stirred |
@@ -149,6 +150,7 @@ python examples/rayleigh_taylor.py --width 128 --time 4         # 128 x 512 cell
 python examples/rising_bubble.py --case 2 --cells 128 --device gpu    # density ratio 1000, 256 x 512 cells
 python examples/rising_bubble.py --cells 128 --adaptive --device gpu    # small cells only around the interface
 python examples/drop_on_a_wall.py --gif drop_on_a_wall.gif         # the drops on the way to rest
+python examples/branching_vessel.py --cells 16 --device gpu     # 16 cells across the first vessel
 python examples/cylinder_refined.py --levels 4 --steps 30000    # 4 levels, developed vortex shedding
 python examples/double_diffusive_wake.py --levels 3 --time 250 --device gpu   # 64 cells across the cylinder
 python examples/kelvin_helmholtz.py --cells 18 --device gpu     # 36 cells per unit length in the layer
@@ -168,7 +170,8 @@ an animated GIF: `cylinder.py`, `rayleigh_benard.py`, `salt_fingers.py`,
 `salt_fingers_gradient.py`, `lee_waves.py`, `double_diffusive_wake.py`,
 `kelvin_helmholtz.py`, `magnetoconvection.py`, `rayleigh_taylor.py`, `rising_bubble.py`,
 `viv_cylinder.py`, `oscillating_cylinder.py`, `taylor_green_turbulence.py`,
-`gray_scott.py`, `smoke_plume.py`, `statistics.py`, `long_run.py`, `drop_on_a_wall.py`, `cylinder_refined.py` and `cylinder_refined_si.py`.
+`gray_scott.py`, `smoke_plume.py`, `statistics.py`, `long_run.py`, `drop_on_a_wall.py`,
+`branching_vessel.py`, `cylinder_refined.py` and `cylinder_refined_si.py`.
 `adjoint_bend.py` and `adjoint_shape.py` take it too and animate the
 optimization, one frame per iteration. This needs `matplotlib` and Pillow
 (`pip install pillow`); nothing else. The colour range is the same in every

@@ -334,6 +334,13 @@ def test_blood_vessel(tmp_path):
         assert numbers(rf"{law}: largest error {NUM} of u_max", out)[0] < 0.02
 
 
+def test_branching_vessel(tmp_path):
+    out = run(tmp_path, "branching_vessel.py", "--cells", "8", "--beats", "0.15")
+    assert 90 < numbers(rf"in all {NUM} %", out)[0] < 102
+    middle, high = numbers(rf"middle value {NUM} Pa, 99 % below {NUM} Pa", out)
+    assert 0 < middle < high
+
+
 def test_yield_stress_channel(tmp_path):
     out = run(tmp_path, "yield_stress_channel.py", "--cells", "16")
     for law in ("power law", "Cross", "Bingham", "Herschel-Bulkley"):
