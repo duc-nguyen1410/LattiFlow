@@ -26,7 +26,7 @@ and R = beta_T dT / (beta_S dS) (so Ra_S = Ra Le / R) the equations are
 
 Fields (uint8) and frames go to build/media/<case>3d/field_*.npy and
 frame_*.png, with meta.json (grid, steps, run time; the grid with its two
-layers of wall cells, the steps and the device are read from sim.solver).
+layers of wall cells is that of sim.solver).
 Re-render with examples/render3d.py; combine the examples with
 examples/make_3d_animation.py.
 """
@@ -110,7 +110,7 @@ run = runner.Runner(sim, stop_step=warmup + args.frames * every)   # prints the 
 run.add_callback(save_frame, runner.AtSteps([warmup + (k + 1) * every for k in range(args.frames)]))
 run.run()
 
-solver, steps = sim.solver, sim.solver.time_step
+solver, steps = sim.solver, sim.steps
 cells = int(np.prod(solver.shape))                         # with the two layers of wall cells
 meta = dict(case=title, preset=args.case, lattice="D3Q19", grid=list(solver.shape), cells=cells, steps=steps,
             precision=args.precision, device=solver.device, scalars=len(scalars),

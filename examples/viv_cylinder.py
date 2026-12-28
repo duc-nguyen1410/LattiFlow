@@ -117,7 +117,7 @@ up = np.flatnonzero((yc[:-1] < 0) & (yc[1:] >= 0))  # zero up-crossings
 f = (len(up) - 1) / (t[up[-1]] - t[up[0]]) if len(up) > 1 else 0.0
 peaks = [yc[a:b].max() - yc[a:b].min() for a, b in zip(up[:-1], up[1:])]
 A = 0.5 * np.mean(peaks) if peaks else 0.0
-print(f"{steps} steps on {sim.solver.num_fluid_cells} cells: {sim.solver.mlups:.0f} MLUPS "
+print(f"{steps} steps on {sim.num_fluid_cells} cells: {sim.mlups:.0f} MLUPS "
       f"in the solver, {run.wall_seconds:.1f} s total")
 print(f"A/D = {A:.3f} (largest {0.5 * max(peaks, default=0):.3f}), "
       f"f/f_n = {f / fn:.3f}, f D/U = {f:.4f}, "

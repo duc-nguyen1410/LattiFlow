@@ -81,7 +81,7 @@ log.info(f"{sim}\n  D={args.diameter} U={U} Re={args.re}, {steps_per_unit:g} ste
 t = time.time()
 runner.Runner(sim, stop_time=args.warmup).run()               # prints the progress lines
 t_warmup = time.time() - t
-log.info(f"warm-up {args.warmup:g} D/U: {t_warmup:.1f} s, {sim.solver.num_cells} cells")
+log.info(f"warm-up {args.warmup:g} D/U: {t_warmup:.1f} s, {sim.num_cells} cells")
 
 fmap = ecs.FlowMap(sim.solver)
 log.info(f"Krylov vectors on {fmap.xp.__name__}")
@@ -126,7 +126,7 @@ log.info(f"symmetry: max |v(y) + v(-y)| / U on the centreline {vc:.2e}; "
          f"recirculation length {bubble:.3f} D (nekecs 6.19 D), drag coefficient {drag:.4f}")
 
 results = dict(D=args.diameter, U=U, Re=args.re, nx=nx, ny=ny, refine=args.refine,
-               cells=sim.solver.num_cells, state_size=fmap.size(), tau=sim.units.tau, steps=steps, T=T,
+               cells=sim.num_cells, state_size=fmap.size(), tau=sim.units.tau, steps=steps, T=T,
                warmup_seconds=t_warmup, drag=float(drag),
                newton_success=bool(r.success), newton_relative_residuals=rel,
                newton_seconds=t_newton, invariance=invariance, symmetry=vc,

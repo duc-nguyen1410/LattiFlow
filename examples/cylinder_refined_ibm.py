@@ -100,7 +100,7 @@ if args.snapshot:                     # vorticity at the end, on the grid of lev
         ax.add_patch(Rectangle(lo, size, size, fill=False, lw=0.4, ec=("0.6", "0.3")[lv]))
     ax.add_patch(Circle(sim.body_position(cyl) if args.moving else (x0, y0), 0.5, fc="0.6", ec="k", lw=0.6))
     ax.set(xlabel="x / D", ylabel="y / D",
-           title=f"Vorticity after {sim.solver.time_step} level-0 steps (t = {sim.time:.0f} D / U), Re = {RE:g}")
+           title=f"Vorticity after {sim.steps} level-0 steps (t = {sim.time:.0f} D / U), Re = {RE:g}")
     fig.colorbar(im, label="vorticity, in U / D", shrink=0.9)
     fig.savefig(args.snapshot, dpi=110)
     print("saved", args.snapshot)

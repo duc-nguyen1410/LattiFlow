@@ -173,7 +173,7 @@ def sample(run):
 run = runner.Runner(sim, stop_step=int(round(args.time * 140)) * every)  # prints progress lines
 run.add_callback(sample, runner.EverySteps(every))
 run.run()
-steps = sim.solver.time_step
+steps = sim.steps
 updates = np.mean(share) * np.prod(sim.shape) * 8**level * steps
 print(f"{steps} steps: {updates / run.solver_seconds / 1e6:.0f} MLUPS in the solver, "
       f"{run.wall_seconds:.1f} s total")

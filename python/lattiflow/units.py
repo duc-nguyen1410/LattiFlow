@@ -546,6 +546,8 @@ class Simulation:
         self._field_force = None   # the force of set_body_force_field, as _put_force_field takes it
         self._force_formula = None  # or its formula and the factor to lattice units
         self._face_args = {}   # face -> the solver's arguments of set_boundary at a time t
+        self._marked = False   # set_geometry was called
+        self._given = {}       # boundary id -> (face or None, the arguments given), for update_boundary
         self._sponge_layer = None  # set_sponge: rate, target velocity, scalars for the solver
         if not all(periodic):
             self._wall = self.solver.add_boundary("wall")
@@ -881,6 +883,20 @@ class Simulation:
     time = property(lambda self: self.solver.time_step * self.units.dt,
                     doc="Physical time since the start (s).")
 
+    steps = property(lambda self: self.solver.time_step,
+                     doc="Time steps since the start (refined grid: of level 0).")
+    num_cells = property(lambda self: self.solver.num_cells,
+                         doc="Cells of the grid, with those of the boundary layers and of solid bodies "
+                             "(refined grid: on all levels).")
+    num_fluid_cells = property(lambda self: self.solver.num_fluid_cells,
+                               doc="Fluid cells of the grid (refined grid: on all levels).")
+    mlups = property(lambda self: self.solver.mlups,
+                     doc="Speed of the last :meth:`run` in million cell updates per second.")
+    run_seconds = property(lambda self: self.solver.run_seconds,
+                           doc="Seconds that the solver needed for the last :meth:`run`.")
+    device = property(lambda self: self.solver.device, doc="'cpu' or 'gpu'.")
+    precision = property(lambda self: self.solver.precision, doc="'double' or 'single'.")
+
     def tau(self, level: int = 0) -> float:
         """Relaxation time on a level: ``1/2 + 2**level (units.tau - 1/2)``
         (the cell size and the time step halve per level and the viscosity
@@ -1192,6 +1208,9 @@ class Simulation:
         profile as ``background_velocity`` and both walls with
         ``total=False``). The background must be the same all over the face.
         """
+        given = _copied(dict(kind=kind, velocity=velocity, pressure=pressure, slip_length=slip_length,
+                             scalar=scalar, scalar_bc=scalar_bc, scalar_transfer=scalar_transfer,
+                             every=every, stress=stress, total=total))
         axis, _ = self._face(face)
         if self._fluids is not None and kind.lower() != "wall":
             raise NotImplementedError(_FLUID_FACES.format(kind, face))
@@ -1234,9 +1253,6 @@ class Simulation:
             scalar_transfer = self._per_scalar(scalar_transfer)
         flux = scalar_transfer is not None or not set(
             [scalar_bc] if isinstance(scalar_bc, str) else scalar_bc).isdisjoint(("flux", "robin"))
-        if self._bodies:
-            raise RuntimeError("set the boundaries before adding bodies (setting the "
-                               "boundary cells removes the bodies)")
         u, inlet = self.units, kind.lower() in ("velocity", "inlet")
         profile = callable(velocity) and not self._only_time(velocity)
         if profile and not inlet:
@@ -1288,6 +1304,12 @@ class Simulation:
         if paint and (self._zones or not self._refined and (self.solver.geometry >= 128).any()):
             raise RuntimeError("set the boundaries before adding porous zones (setting the "
                                "boundary cells removes the zones)")
+        if paint and self._bodies:
+            raise RuntimeError("set the boundaries before adding bodies (setting the "
+                               "boundary cells removes the bodies)")
+        if paint and self._marked:
+            raise RuntimeError("set the boundaries before set_geometry (setting the boundary cells "
+                               "removes the ids given there)")
         args = arguments(self.solver.time_step * u.dt)
         if callable(args["velocity"]):
             self._profiled.add(face)
@@ -1306,7 +1328,135 @@ class Simulation:
         (self._slips.add if leaves else self._slips.discard)(face)
         if paint:  # who owns the edges changed
             self._paint()
+        self._given[id] = (face, given)
         return id
+
+    def add_boundary(self, kind: str = "wall", velocity=None, pressure: float = 0.0,
+                     slip_length: float = 0.0, scalar=None, scalar_bc="auto",
+                     scalar_transfer=None) -> int:
+        """Define a boundary for cells inside the domain and return its id;
+        :meth:`set_geometry` marks the cells. For the faces of the box use
+        :meth:`set_boundary`, for a shape :meth:`add_geometry`.
+
+        Parameters
+        ----------
+        kind, slip_length (m), scalar, scalar_bc, scalar_transfer
+            As in :meth:`set_boundary`.
+        velocity : sequence of float or function of position, optional
+            Velocity (m/s) of a moving wall or an inlet; for an inlet also a
+            function ``f(x, y[, z])`` of the position (m).
+        pressure : float
+            Pressure (Pa) of an outlet.
+
+        Values are constant in time; :meth:`update_boundary` changes them."""
+        given = _copied(dict(kind=kind, velocity=velocity, pressure=pressure, slip_length=slip_length,
+                             scalar=scalar, scalar_bc=scalar_bc, scalar_transfer=scalar_transfer))
+        id = self.solver.add_boundary(**self._inner_boundary(**given))
+        self._given[id] = (None, given)
+        return id
+
+    def _inner_boundary(self, kind, velocity, pressure, slip_length, scalar, scalar_bc, scalar_transfer):
+        """The arguments of :meth:`add_boundary` for the solver."""
+        u = self.units
+        if callable(velocity) and self._only_time(velocity) or callable(pressure):
+            raise ValueError("a boundary inside the domain takes no function of time: call "
+                             "update_boundary with the new value")
+        if callable(velocity):
+            if kind.lower() not in ("velocity", "inlet"):
+                raise ValueError(f"a velocity that varies in space is for an inlet (kind 'velocity'), "
+                                 f"not for '{kind}'")
+            v = self._in_lattice(self._vector_function(velocity, "velocity"))
+        else:
+            v = [0.0] * self.dim if velocity is None else u.to_lattice(velocity, "velocity")
+        if isinstance(scalar, dict) and isinstance(scalar_bc, str):
+            scalar_bc = dict.fromkeys(scalar, scalar_bc)
+        scalar = self._per_scalar(scalar)
+        scalar_bc = self._per_scalar(scalar_bc, "auto")
+        scalar_transfer = self._per_scalar(scalar_transfer)
+        args = dict(kind=kind, velocity=v, density=float(u.lattice_density(pressure)),
+                    slip_length=slip_length / u.dx)
+        if scalar_transfer is not None or not set(
+                [scalar_bc] if isinstance(scalar_bc, str) else scalar_bc).isdisjoint(("flux", "robin")):
+            scalar, scalar_bc, args["scalar_transfer"] = self._flux_robin(scalar, scalar_bc,
+                                                                          scalar_transfer)
+        return dict(args, scalar=scalar, scalar_bc=scalar_bc)
+
+    def update_boundary(self, id: int, **changes) -> None:
+        """Change a boundary, also during a run: the id of :meth:`set_boundary`
+        or :meth:`add_boundary` and the arguments of that call that change, in
+        the same units. What is not named stays as it was::
+
+            inlet = sim.set_boundary("x-", "velocity", velocity=(1.0, 0.0), scalar={"T": 0.0})
+            sim.run(10.0)
+            sim.update_boundary(inlet, velocity=(2.0, 0.0))    # T of the inlet stays 0
+        """
+        if id not in self._given:
+            raise ValueError(f"{id!r} is not a boundary of set_boundary or add_boundary")
+        face, given = self._given[id]
+        unknown = sorted(set(changes) - set(given))
+        if unknown:
+            raise TypeError(f"update_boundary: unknown argument(s) {', '.join(unknown)}; "
+                            f"this boundary takes {', '.join(given)}")
+        given = {**given, **changes}
+        if face is not None:
+            self.set_boundary(face, **given)
+            return
+        self.solver.update_boundary(id, **self._inner_boundary(**given))
+        self._given[id] = (None, _copied(given))
+
+    def geometry(self) -> _np.ndarray:
+        """The id of every cell, shape ``shape``: 0 fluid, 1 to 127 a boundary
+        or a solid shape, 128 to 255 a porous zone. Refined grid: the grid of
+        ``cells`` (level 0)."""
+        return self.solver.geometry[self._inner]
+
+    def set_geometry(self, ids) -> None:
+        """Mark cells inside the domain with the ids of :meth:`add_boundary`
+        and :meth:`add_porous` (0: fluid): an integer array of shape
+        ``shape``, for example from a picture or a scan of a porous sample::
+
+            wall = sim.add_boundary("wall")
+            sim.set_geometry(np.where(solid, wall, 0))
+
+        Refined grid: an array on the grid of ``cells``, before the first
+        step. Call it before :meth:`add_geometry`: marking the cells anew
+        removes the shapes."""
+        ids = _np.asarray(ids)
+        if ids.shape != self.shape:
+            raise ValueError(f"ids must have shape {self.shape} (the cells of the domain, as "
+                             f"coordinates(0)), got {ids.shape}")
+        if ids.dtype.kind not in "iu" or ids.size and not (0 <= ids.min() and ids.max() <= 255):
+            raise ValueError("ids must be integers from 0 to 255: those of add_boundary and "
+                             "add_porous, 0 for fluid")
+        if self._bodies or self._moving:
+            raise RuntimeError("call set_geometry before add_geometry (marking the cells removes "
+                               "the shapes)")
+        all_cells = _np.array(self.solver.geometry)
+        all_cells[self._inner] = ids
+        self.solver.geometry = all_cells
+        self._marked = True
+
+    def add_porous(self, porosity: float, permeability: float,
+                   forchheimer: float | None = None) -> int:
+        """Define a porous medium and return its id for :meth:`set_geometry`.
+        For a porous shape use :meth:`add_geometry` with ``porosity=``.
+
+        Parameters
+        ----------
+        porosity : float
+            Volume of the pores over the whole volume, above 0 to 1.
+        permeability : float
+            Permeability K (m²).
+        forchheimer : float, optional
+            Forchheimer coefficient (no unit). Default: Ergun's
+            ``1.75 / sqrt(150 porosity**3)``; 0 gives the linear drag alone."""
+        return self.solver.add_porous(porosity, permeability / self.units.dx**2, forchheimer)
+
+    def update_porous(self, id: int, porosity: float, permeability: float,
+                      forchheimer: float | None = None) -> None:
+        """Change a porous medium of :meth:`add_porous` or a porous shape of
+        :meth:`add_geometry`, with the arguments of :meth:`add_porous`."""
+        self.solver.update_porous(id, porosity, permeability / self.units.dx**2, forchheimer)
 
     def _face_stress(self, face, stress):
         """Stress of a free-slip face on the fluid (lattice units, one component
@@ -3001,8 +3151,7 @@ class Simulation:
         """Force of the fluid on boundary or body ``id``, ``dim`` components.
 
         3D: newtons (N). 2D: newtons per metre of depth (N/m), because a 2D
-        body stands for a cylinder of any length. Torque:
-        ``solver.boundary_force`` (lattice units).
+        body stands for a cylinder of any length. Torque: :meth:`torque`.
 
         A porous shape (the id of ``add_geometry(..., porosity=)``): the drag
         of the fluid on the solid matrix, summed over the shape. For a shape
@@ -3018,6 +3167,15 @@ class Simulation:
         """
         f, _ = self.solver.boundary_force(id)
         return self.units.to_physical(f, self._force_unit)
+
+    def torque(self, id: int, centre=None):
+        """Torque of the fluid on boundary or body ``id`` about ``centre`` (m;
+        default: the origin of the coordinates). 3D: 3 components (N m). 2D:
+        one number (N m per metre of depth), positive counter-clockwise."""
+        u = self.units
+        c = _np.zeros(self.dim) if centre is None else _np.asarray(centre, dtype=_np.float64)
+        _, t = self.solver.boundary_force(id, tuple((c - self.lower) / u.dx + self.origin))
+        return u.to_physical(t, self._force_unit)[()] * u.dx
 
     _force_unit = property(lambda self: "force" if self.dim == 3 else "force_per_length")
 
@@ -3086,3 +3244,130 @@ class Simulation:
                                           "density")
         self._level(level)
         return self.units.to_physical(self.solver.density()[self._inner], "density")
+
+    def mass(self) -> float:
+        """Mass of the fluid (kg; 2D: kg per metre of depth)."""
+        return self.solver.mass() * self.units.rho0 * self.units.dx**self.dim
+
+    # ---- saved state ----------------------------------------------------------------
+    def save_checkpoint(self, path) -> None:
+        """Write all that changes in time to the file ``path``: flow, scalars,
+        bodies, running averages. The setup is not in it. ``Runner`` does this
+        at intervals."""
+        self.solver.save_checkpoint(path)
+
+    def load_checkpoint(self, path) -> None:
+        """Go on with the run that wrote ``path``. Set up the simulation with
+        the same script, then call this in place of the initial condition: the
+        run continues as if it had not stopped. An error says what does not
+        fit (grid, precision, ...)."""
+        self.solver.load_checkpoint(path)
+
+    # ---- averages in time -----------------------------------------------------------
+    def _average_name(self, name):
+        if name == "velocity":
+            return name
+        if name == "pressure" and self._fluids is None:  # linear in the density
+            return "density"
+        if name in ("density", "pressure"):
+            return name
+        return f"scalar:{self._scalar_index(name)}"
+
+    def start_averaging(self, fields=("velocity",), every: float | None = None,
+                        products: bool = True) -> None:
+        """Average fields in time from now on, during :meth:`run`.
+
+        Parameters
+        ----------
+        fields : str or sequence of str
+            "velocity", "pressure", "density" and names of scalars, e.g.
+            ``("velocity", "T")``.
+        every : float, optional
+            Time between two samples (s). Default: every time step.
+        products : bool
+            Also average the products of all components, for
+            :meth:`reynolds_stress`. Not on adaptive grids.
+
+        Results: :meth:`time_average`, :meth:`reynolds_stress`. Calling again
+        with the same arguments goes on; other arguments start anew."""
+        fields = (fields,) if isinstance(fields, str) else tuple(fields)
+        names = list(dict.fromkeys(self._average_name(f) for f in fields))
+        steps = 1 if every is None else self.units.steps(every)
+        if steps < 1:
+            raise ValueError(f"every must be at least half a time step ({self.units.dt:.6g} s), "
+                             f"got {every!r}")
+        self.solver.start_averaging(names, steps, products)
+
+    def stop_averaging(self) -> None:
+        """Stop :meth:`start_averaging`; the averages stay."""
+        self.solver.stop_averaging()
+
+    def _on_grid(self, method, level, *args, **kwargs):
+        """An array of a method of the solver on the fluid cells of a level."""
+        lvl = self._level(level)
+        if self._refined:
+            return self._cells(_np.asarray(getattr(self.solver, method)(*args, level=lvl, **kwargs)), lvl)
+        return _np.asarray(getattr(self.solver, method)(*args, **kwargs))[(Ellipsis,) + self._inner]
+
+    def time_average(self, name: str = "velocity", level: int | None = None) -> _np.ndarray:
+        """Time average of a field of :meth:`start_averaging`, in the unit and
+        shape of :meth:`velocity`, :meth:`pressure`, :meth:`density` or
+        :meth:`scalar`."""
+        mean = self._on_grid("time_average", level, self._average_name(name))
+        if name == "velocity":
+            return self.units.to_physical(mean, "velocity")
+        if name == "pressure":
+            return (self.units.pressure(mean) if self._fluids is None
+                    else self.units.to_physical(mean, "pressure"))
+        return mean * self.units.rho0 if name == "density" else mean
+
+    def reynolds_stress(self, level: int | None = None) -> _np.ndarray:
+        """Averages of the products of the velocity fluctuations,
+        ``<u_i' u_j'>`` (m²/s²), shape ``(dim, dim, *shape)``. Needs
+        :meth:`start_averaging` of the velocity with ``products=True``."""
+        return self._on_grid("reynolds_stress", level) * self.units.factor("velocity")**2
+
+    # ---- quantities from the fields -------------------------------------------------
+    def vorticity(self, level: int | None = None) -> _np.ndarray:
+        """Vorticity (1/s): shape ``shape`` in 2D, ``(3, *shape)`` in 3D
+        (refined grid, and ``level``: as :meth:`velocity`)."""
+        return self._on_grid("vorticity", level) / self.units.dt
+
+    def dissipation(self, level: int | None = None) -> _np.ndarray:
+        """Viscous dissipation ``2 nu S_ij S_ij`` per unit mass (m²/s³) in each
+        cell, with the viscosity of the constructor."""
+        u = self.units
+        return self._on_grid("dissipation", level) * u.dx**2 / u.dt**3
+
+    def kinetic_energy(self) -> float:
+        """Kinetic energy of the fluid at the reference density (J; 2D: J per
+        metre of depth): the integral of ``rho |u|^2 / 2``."""
+        u = self.units
+        return self.solver.kinetic_energy() * u.rho0 * u.factor("velocity")**2 * u.dx**self.dim
+
+    def enstrophy(self) -> float:
+        """Enstrophy, the integral of ``|vorticity|^2 / 2`` (m³/s²; 2D: m²/s²)."""
+        return self.solver.enstrophy() * self.units.dx**self.dim / self.units.dt**2
+
+    def nusselt(self, i: int | str = 0, axis: int = -1, delta: float | None = None,
+                height: float | None = None) -> dict:
+        """Nusselt number of a scalar between the two walls normal to ``axis``
+        (default: the last axis).
+
+        Parameters
+        ----------
+        i : int or str
+            Number or name of the scalar.
+        delta : float, optional
+            Difference of the scalar between the walls. Default: from the
+            values of :meth:`set_boundary`.
+        height : float, optional
+            Distance of the walls (m). Default: that of the domain.
+
+        Returns a dict: "wall" (from the gradient at the walls), "volume"
+        (from the flux in the fluid), "dissipation_u" and "dissipation_t" (from
+        the dissipation), equal in a steady state; also "delta", "height" (m),
+        "rayleigh" and "prandtl". Both walls need a fixed value of the scalar."""
+        out = self.solver.nusselt(self._scalar_index(i), axis, delta,
+                                  None if height is None else height / self.units.dx)
+        return {**out, "height": out["height"] * self.units.dx}

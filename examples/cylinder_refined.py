@@ -52,8 +52,7 @@ With --gif PATH the script also saves an animation of the vorticity on the
 refined grid during the second half of the run (needs Pillow). With --vtk
 PREFIX it writes 30 snapshots of the refined run for ParaView with
 lattiflow.VtkSeries, which takes sim.solver: these files are in lattice units
-(lengths in coarse cells, velocities in cells per time step). The numbers of
-cells in the table are read from sim.solver too (num_cells).
+(lengths in coarse cells, velocities in cells per time step).
 
 The default (2 levels, 4000 coarse steps = 15 D / U) takes about 10 s on 8
 CPU cores; the wake is still symmetric then and has not started to shed.
@@ -139,7 +138,7 @@ def probe(sim, level=None):
 
 def table_row(sim, run, t, u, v):
     return dict(St=strouhal(np.array(t), np.array(v)), u=np.mean(u), amp=np.ptp(v),
-                cells=sim.solver.num_cells, seconds=run.solver_seconds)
+                cells=sim.num_cells, seconds=run.solver_seconds)
 
 
 pieces = args.steps // 50        # the probe is read every 50 coarse steps

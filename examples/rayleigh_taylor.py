@@ -88,7 +88,7 @@ def tip(c):
 
 def report(run):
     # bubble (light fluid rising) at x = 0, spike (heavy fluid falling) at x = L/2
-    print(f"t* = {sim.solver.time_step // T}: bubble {tip(0):+.3f} L, "
+    print(f"t* = {sim.steps // T}: bubble {tip(0):+.3f} L, "
           f"spike {tip(args.width // 2):+.3f} L")
     frames.append(sim.phase().T)
 
@@ -99,8 +99,8 @@ if args.gif:
     movie.append(sim.phase().T)                             # the start
     run.add_callback(lambda run: movie.append(sim.phase().T), runner.EverySteps(T // 12))
 run.run()
-steps = sim.solver.time_step
-print(f"{steps} steps: {sim.solver.num_fluid_cells * steps / run.solver_seconds / 1e6:.0f} "
+steps = sim.steps
+print(f"{steps} steps: {sim.num_fluid_cells * steps / run.solver_seconds / 1e6:.0f} "
       f"MLUPS in the solver, {run.wall_seconds:.1f} s total")
 
 try:

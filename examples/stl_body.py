@@ -85,7 +85,7 @@ t, drag = np.array(history).T
 
 # The momentum lost by the stream, from the fields on two planes.
 u, pressure = sim.velocity(), sim.pressure()
-rho = sim.solver.density()                                           # not quite 1: without it the balance is 1 % off
+rho = sim.density()                                                  # not quite 1: without it the balance is 1 % off
 width = 4.0 * 4.0                                                    # cross-section of the domain
 
 

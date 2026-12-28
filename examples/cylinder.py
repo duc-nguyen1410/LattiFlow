@@ -49,7 +49,6 @@ sim.set_boundary("x+", "pressure_extrapolated", pressure=0.0)  # outlet
 sim.set_velocity((1.0, 0.05))   # initial velocity; the small cross-flow starts the vortex shedding
 print(sim)
 
-solver, units = sim.solver, sim.units
 cylinder = sim.add_geometry(lf.circle(centre=(0.0, 0.0), radius=0.5))
 
 # Run, sampling the force on the cylinder: the runner (docs/user-guide/running.md)
@@ -72,13 +71,13 @@ if args.gif:
 series = None
 if args.vtk:
     series = lf.VtkSeries(args.vtk, fields=("density", "velocity", "pressure", "cell_id"),
-                          spacing=units.dx, dt=units.dt)
+                          spacing=sim.units.dx, dt=sim.units.dt)
     run.add_output(series, runner.EveryTime(args.time / 100))
 run.run()
-steps = solver.time_step
+steps = sim.steps
 if series is not None:
     print(f"wrote {len(series)} VTK snapshots; open {series.pvd_path} in ParaView")
-print(f"{steps} steps: {solver.num_fluid_cells * steps / run.solver_seconds / 1e6:.0f} MLUPS "
+print(f"{steps} steps: {sim.num_fluid_cells * steps / run.solver_seconds / 1e6:.0f} MLUPS "
       f"in the solver, {run.wall_seconds:.1f} s total")
 
 # Drag and shedding frequency from the second half of the run, after the wake has developed.
@@ -104,10 +103,10 @@ else:
     u = sim.velocity()
     u[:, solid] = np.nan
     fig, ax = plt.subplots(figsize=(12, 3.3), constrained_layout=True)
-    w = viz.vorticity(u, units.dx)
-    viz.plot_vorticity(u, units.dx, ax=ax, x=x, y=y, limit=np.nanpercentile(np.abs(w), 99))
+    w = viz.vorticity(u, sim.units.dx)
+    viz.plot_vorticity(u, sim.units.dx, ax=ax, x=x, y=y, limit=np.nanpercentile(np.abs(w), 99))
     ax.set_title(f"LattiFlow: vorticity behind a cylinder, Re = {args.re:g} "
-                 f"({solver.lattice}, {solver.device}, {solver.precision})")
+                 f"({sim.solver.lattice}, {sim.device}, {sim.precision})")
     ax.set_xlabel("x / D"), ax.set_ylabel("y / D")
     fig.savefig("cylinder.png", dpi=110)
     print("saved cylinder.png")
@@ -117,11 +116,11 @@ else:
         fig = plt.figure(figsize=(4.8, 4.8 * args.height / 20), dpi=100)   # 480 pixels wide
         ax = fig.add_axes([0, 0, 1, 1])
         ax.set_axis_off()
-        im = ax.imshow(viz.vorticity(frames[0], units.dx).T, origin="lower",
+        im = ax.imshow(viz.vorticity(frames[0], sim.units.dx).T, origin="lower",
                        cmap=plt.get_cmap("RdBu_r", 32), vmin=-3, vmax=3,
                        extent=(-5, 15, -half, half))
-        ax.add_patch(plt.Circle((0, 0), 0.5 + 1.5 * units.dx, color="0.35"))  # hides the wall cells
+        ax.add_patch(plt.Circle((0, 0), 0.5 + 1.5 * sim.units.dx, color="0.35"))  # hides the wall cells
         movie = animation.FuncAnimation(
-            fig, lambda k: im.set_data(viz.vorticity(frames[k], units.dx).T), frames=len(frames))
+            fig, lambda k: im.set_data(viz.vorticity(frames[k], sim.units.dx).T), frames=len(frames))
         movie.save(args.gif, writer=animation.PillowWriter(fps=12))
         print(f"saved {args.gif} ({len(frames)} frames)")

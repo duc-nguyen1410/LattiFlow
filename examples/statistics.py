@@ -20,9 +20,8 @@ flow decays (lattiflow.post.TimeSeries), checks the energy budget
 dE/dt = -eps, time-averages the velocity, and at the end computes the
 vorticity, Q criterion, energy spectrum and vorticity PDF. The spectrum and
 the PDF come from lattiflow.post, which takes arrays in any units. The other
-calls (kinetic_energy, enstrophy, integrate, norm, max, start_averaging,
-time_average, vorticity, q_criterion, reynolds_number, write_vtk) are made on
-sim.solver, in lattice units; the script converts the values with sim.units.
+calls (integrate, norm, max, q_criterion, reynolds_number, write_vtk) are made
+on sim.solver, in lattice units; the script converts the values with sim.units.
 Writes build/media/statistics/flow.vti (with derived fields for ParaView, in
 lattice units), series.csv, and statistics.png if matplotlib is installed;
 with --gif PATH also an animation of the vorticity over the run (30 frames;
@@ -70,27 +69,21 @@ u /= np.abs(u).max()
 sim.set_velocity(u)
 sim.run(steps=100)  # let the initial pressure waves settle
 
-# Native diagnostics are reductions on the device: cheap to record often. They are
-# methods of the solver, in lattice units; V and dx are one lattice unit of velocity
+# Native diagnostics are reductions on the device: cheap to record often. Those that
+# only the solver has are in lattice units; V and dx are one lattice unit of velocity
 # and of length in the units of the simulation.
 solver, V, dx = sim.solver, sim.units.factor("velocity"), sim.units.dx
 
-
-def energy():
-    """Kinetic energy, half the integral of |u|^2 over the box."""
-    return solver.kinetic_energy() * V**2 * dx**2
-
-
-ts = post.TimeSeries(sim, time=lambda: sim.time, energy=energy,
-                     enstrophy=lambda: solver.enstrophy() * V**2,
+ts = post.TimeSeries(sim, time=lambda: sim.time, energy=sim.kinetic_energy,
+                     enstrophy=sim.enstrophy,
                      eps=lambda: solver.integrate("dissipation") * V**3 * dx,
                      omega_max=lambda: solver.norm("vorticity", np.inf) * V / dx)
-solver.start_averaging(["velocity"], every=10)
+sim.start_averaging("velocity", every=10 * sim.units.dt)
 run = runner.Runner(sim, stop_step=100 + args.steps)       # prints the progress lines
 run.add_callback(lambda run: ts.record(), runner.EverySteps(50))
 frames = []                                                # vorticity fields for --gif
 if args.gif:
-    run.add_callback(lambda run: frames.append(solver.vorticity() * V / dx),
+    run.add_callback(lambda run: frames.append(sim.vorticity()),
                      runner.EverySteps(max(1, args.steps // 30)))
 run.run()
 ts.save(out / "series.csv")
@@ -103,16 +96,16 @@ print(f"periodic box: 2 nu enstrophy / eps = {np.mean(2 * nu * ts['enstrophy'] /
 print(f"Reynolds number u_rms l / nu with l = L / 8: {solver.reynolds_number(n / 8):.0f}")
 
 # Fields at the end.
-w = solver.vorticity() * V / dx                            # in U / L
+w = sim.vorticity()                                        # in U / L
 Q = solver.q_criterion()                                   # lattice units: its sign is used
 kq, Ek = post.energy_spectrum(sim.velocity(), dx)          # k in 1 / L, E in U^2 L
 dk = kq[1] - kq[0]
 c, pdf = post.pdf(w / w.std(), bins=60, range=(-6, 6))
-print(f"Parseval: sum(E) dk / kinetic energy = {Ek.sum() * dk / energy():.12f}")   # the box has area 1
+print(f"Parseval: sum(E) dk / kinetic energy = {Ek.sum() * dk / sim.kinetic_energy():.12f}")   # the box has area 1
 print(f"vorticity: skewness {post.skewness(w):.3f}, flatness {post.flatness(w):.2f} (Gaussian: 3)")
 print(f"Q > 0 in {100 * np.mean(Q > 0):.0f} % of the cells; max |omega| at {solver.max('vorticity')[1]}")
 print(f"{solver.averaging_samples} samples averaged; "
-      f"max |<u>| = {np.abs(solver.time_average()).max() * V:.3e}")
+      f"max |<u>| = {np.abs(sim.time_average()).max():.3e}")
 path = solver.write_vtk(out / "flow", extra=("vorticity", "q_criterion", "liutex", "avg:velocity"))
 print("wrote", path, "and", out / "series.csv")
 

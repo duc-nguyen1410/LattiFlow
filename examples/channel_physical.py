@@ -46,7 +46,7 @@ run(sim.solver, sim.units.steps(3.0))   # 3 seconds: three diffusion times h^2 /
 x, y = sim.coordinates()              # cell centres (m)
 u = sim.velocity()[0, 0]              # x velocity across the gap (m/s)
 exact = G * y * (h - y) / (2 * rho * nu)
-print(f"after {sim.time:.3f} s ({sim.solver.time_step} steps):")
+print(f"after {sim.time:.3f} s ({sim.steps} steps):")
 print(f"  largest velocity     {u.max() * 100:.4f} cm/s   (exact at the cell centres "
       f"{exact.max() * 100:.4f})")
 print(f"  largest error        {np.abs(u - exact).max() / u_max:.1e} of u_max")

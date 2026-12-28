@@ -73,12 +73,11 @@ run = runner.Runner(sim, stop_time=args.warmup + args.frames * args.every)   # p
 run.add_callback(save_frame, runner.EveryTime(args.every))
 run.run()
 
-solver = sim.solver
-steps = solver.time_step
-meta = dict(case="Cylinder wake, Re = %g" % args.re, lattice=solver.lattice, grid=list(sim.shape),
-            cells=int(np.prod(sim.shape)), steps=steps, precision=solver.precision,
-            device=solver.device, solver_seconds=round(run.solver_seconds, 1),
+steps = sim.steps
+meta = dict(case="Cylinder wake, Re = %g" % args.re, lattice=sim.solver.lattice, grid=list(sim.shape),
+            cells=int(np.prod(sim.shape)), steps=steps, precision=sim.precision,
+            device=sim.device, solver_seconds=round(run.solver_seconds, 1),
             total_seconds=round(time.time() - t0, 1),
-            mlups=round(solver.num_fluid_cells * steps / run.solver_seconds / 1e6))
+            mlups=round(sim.num_fluid_cells * steps / run.solver_seconds / 1e6))
 (out / "meta.json").write_text(json.dumps(meta, indent=2))
 print(saved, "frames;", meta)

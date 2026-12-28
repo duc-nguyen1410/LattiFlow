@@ -88,8 +88,8 @@ frames = []                                                 # fields of T' for -
 if args.gif:
     run.add_callback(lambda run: frames.append(sim["T"]), runner.EveryTime(args.time / 40))
 run.run()
-steps = sim.solver.time_step
-print(f"{steps} steps: {sim.solver.num_fluid_cells * steps / run.solver_seconds / 1e6:.0f} MLUPS "
+steps = sim.steps
+print(f"{steps} steps: {sim.num_fluid_cells * steps / run.solver_seconds / 1e6:.0f} MLUPS "
       f"in the solver, {run.wall_seconds:.1f} s total")
 
 x, y = sim.coordinates()

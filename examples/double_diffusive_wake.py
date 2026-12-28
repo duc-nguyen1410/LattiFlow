@@ -112,8 +112,7 @@ def stream(t):
 
 for n in range(round(RAMP / dt)):
     sim.set_body_force(acceleration=((stream((n + 1) * dt) - stream(n * dt)) / dt, 0.0))
-    sim.solver.update_boundary(inlet, kind="velocity", velocity=sim.units.to_lattice((1.0, 0.0), "velocity"),
-                               scalar=[0.0, 0.0], amplitude=stream((n + 1) * dt))
+    sim.update_boundary(inlet, velocity=(stream((n + 1) * dt), 0.0))
     sim.run(steps=1)
 sim.set_body_force(acceleration=(0.0, 0.0))
 # Sponges at the outlet, the bottom and the top: they pull the flow to (U, 0) and T', S' to 0.
