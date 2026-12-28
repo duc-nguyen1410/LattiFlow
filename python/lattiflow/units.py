@@ -575,6 +575,7 @@ class Simulation:
         self._springs = []     # bodies on a spring
         self._moving = set()   # bodies and porous shapes that can change their place
         self._surfaces = {}    # shapes at rest: (shape, scale, offset, fluid) for surface_shear_stress
+        self._openings = []    # ids of add_opening
         self._buoyancy = None      # the first buoyancy= vector of add_scalar
         self._background = {}      # scalar index -> background_gradient of add_scalar
         self._names = []           # the name of each scalar, None without one
@@ -2392,6 +2393,7 @@ class Simulation:
 
         id = self.solver.add_boundary(**arguments(self.solver.time_step * u.dt, first=True))
         self.solver.mark_opening(id, (c - self.lower) / u.dx + self.origin, n, radius / u.dx)
+        self._openings.append(id)
         values = scalar.values() if isinstance(scalar, dict) else scalar if isinstance(scalar, (list, tuple)) else [scalar]
         if any(callable(v) for v in (velocity, pressure, *values)):
             self._set_timed(("opening", id), every, lambda step, k: self.solver.update_boundary(
@@ -3899,6 +3901,10 @@ class Simulation:
             slope -= _np.sum(slope * n, axis=1)[:, None] * n
             nu = self._wall_viscosity(_np.linalg.norm(slope, axis=1), c[0], x[f])
             stress[f] = (self.units.rho0 * nu * slope.T).T
+        behind = _np.clip(x[here] - (self.units.dx / 2.0**level)[:, None] * normal[here], lower, upper)
+        top, ids = (self.solver.num_levels - 1, self.solver._cell_ids()) if self._refined else (0, self.solver.geometry)
+        opening = _np.isin(ids[tuple(self._cells_at(behind, range(self.dim), top).T)], self._openings)
+        stress[here[opening]] = _np.nan
         return {"stress": stress, "position": x, "area": area}
 
     def _between_cells(self, x, level):

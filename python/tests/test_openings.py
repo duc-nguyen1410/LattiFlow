@@ -20,7 +20,7 @@ def along(sim, angle, at, half=0.5, n=200, mass=False):
     x, y = sim.coordinates(level=0) if sim._refined else sim.coordinates()
     u = sim.velocity(level=0) if sim._refined else sim.velocity()
     if mass:
-        u = u * sim.density()
+        u = u * (sim.density(level=0) if sim._refined else sim.density())
     h = x[1] - x[0]
     i, j = (pts[:, 0] - x[0]) / h, (pts[:, 1] - y[0]) / h
     a, b = np.floor(i).astype(int), np.floor(j).astype(int)
