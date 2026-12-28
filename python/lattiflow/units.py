@@ -34,12 +34,13 @@ from __future__ import annotations
 
 import inspect as _inspect
 import math as _math
+import os as _os
 import warnings as _warnings
 
 import numpy as _np
 
 from . import (_OPEN_KINDS, _SCALAR_BCS, Solver, VtkSeries, _copied, _drop_timed, _LevelGrid, _reset_timed,
-               _rotation_vector, _set_timed, _vtk_args)
+               _rotation_vector, _set_timed, _vtk_args, load_stl)
 from . import combinations as _combinations
 from . import post as _post
 from .reactions import _Formula, record
@@ -311,6 +312,25 @@ def _interpolate(values, pts):
     return out
 
 
+def _faces(shape, scale, offset, fluid, dim):
+    """Middle, normal into the fluid and area of the faces of a shape: triangles, in 2D the sides of a polygon."""
+    if dim == 2:
+        p = _np.asarray(shape, dtype=_np.float64) * scale + offset
+        p = p[:-1] if _np.array_equal(p[0], p[-1]) else p
+        q = _np.roll(p, -1, axis=0)
+        n = _np.stack([(q - p)[:, 1], (p - q)[:, 0]], axis=1)       # outside, for points counter-clockwise
+        middle, turn = (p + q) / 2, _np.sum(p[:, 0] * q[:, 1] - q[:, 0] * p[:, 1])
+    else:
+        mesh = load_stl(shape) if isinstance(shape, (str, _os.PathLike)) else shape
+        v, t = mesh if isinstance(mesh, tuple) else (mesh.vertices, mesh.triangles)
+        a, b, c = _np.moveaxis((_np.asarray(v, dtype=_np.float64) * scale + offset)[_np.asarray(t)], 1, 0)
+        n = _np.cross(b - a, c - a) / 2
+        middle, turn = (a + b + c) / 3, _np.sum((a - a.mean(axis=0)) * n)
+    area = _np.linalg.norm(n, axis=1)
+    side = 1 if (turn > 0) == (fluid == "outside") else -1
+    return middle, side * n / _np.where(area > 0, area, 1)[:, None], area
+
+
 # ---- start pressure of two fluids -----------------------------------------------
 def _open_faces(fluid, periodic):
     """Per axis: whether fluid can go from each cell to the next one."""
@@ -554,6 +574,7 @@ class Simulation:
         self._slips = set()    # free-slip faces without wind stress: they leave edges to open faces
         self._springs = []     # bodies on a spring
         self._moving = set()   # bodies and porous shapes that can change their place
+        self._surfaces = {}    # shapes at rest: (shape, scale, offset, fluid) for surface_shear_stress
         self._buoyancy = None      # the first buoyancy= vector of add_scalar
         self._background = {}      # scalar index -> background_gradient of add_scalar
         self._names = []           # the name of each scalar, None without one
@@ -2280,6 +2301,8 @@ class Simulation:
         self._bodies = True
         if place["method"].lower() == "ibm" or spring is not None:
             self._moving.add(id)
+        else:
+            self._surfaces[id] = shape, scale, off, fluid
         self._shape_levels(max_level)
         if spring is not None:
             self._springs.append(id)
@@ -3323,6 +3346,19 @@ class Simulation:
 
     _force_unit = property(lambda self: "force" if self.dim == 3 else "force_per_length")
 
+    def flow_rate(self, id: int) -> float:
+        """Volume of fluid that enters through ``id`` per second (m³/s; 2D:
+        m²/s), below 0 where it leaves. ``id``: an opening of
+        :meth:`add_opening`, or a velocity or pressure boundary of
+        :meth:`set_boundary`; for another boundary see :meth:`flux_through`.
+
+        This is the exact flow of the simulation. It differs a little from
+        speed times area, because the cut consists of whole cells: by about 1
+        per cent with 16 cells across a round vessel. Curved walls at their
+        exact place lose a little fluid on the way, about 1 per cent in such a
+        vessel; ``add_geometry(..., method="staircase")`` loses nothing."""
+        return self.solver.flow_rate(id) * self.units.dx**self.dim / self.units.dt
+
     # ---- running and results -----------------------------------------------------
     def run(self, time: float | None = None, steps: int | None = None) -> "Simulation":
         """Advance by ``time`` (s, rounded to whole time steps) or by
@@ -3811,6 +3847,91 @@ class Simulation:
         the fluid cells next to a wall; 0 in the other cells, and at open
         and free-slip faces (``level``: as :meth:`grad`)."""
         return self._on_grid("wall_shear_stress", level) * self._unit("wall_shear_stress")
+
+    def surface_shear_stress(self, id: int) -> dict:
+        """Shear stress of the fluid on shape ``id`` of :meth:`add_geometry` (at rest), at the
+        middle of each of its faces: the triangles of the mesh, in 2D the sides of the polygon.
+        It follows a curved wall, where :meth:`wall_shear_stress` sees steps::
+
+            artery = lf.load_stl("artery.stl")
+            wall = sim.add_geometry(artery, scale=1e-3, fluid="inside")
+            ...
+            s = sim.surface_shear_stress(wall)
+            print(np.nanmax(np.linalg.norm(s["stress"], axis=1)), "Pa")
+
+        Returns a dict of arrays, one row per face in the order of the shape: "stress" (Pa,
+        ``dim`` components along the wall), "position" (m) and "area" (m²; 2D: length, m).
+
+        The slope of the velocity at the wall comes from points 1.75, 3 and 4.25 cells above the
+        face (the first two where the third is not in the fluid). ``nan`` where there is no fluid:
+        at an opening, behind it, and in a gap narrower than about 5 cells. A viscosity from
+        :meth:`set_viscosity` is taken at the shear rate on the wall.
+
+        In a round pipe the mean stress was 6, 2 and 1 per cent too small with 8, 16 and 32 cells
+        across. In a flow that beats, the layer ``sqrt(2 nu / omega)`` needs about 3 cells: the
+        stress was then right to 2 per cent, and 3 degrees late."""
+        if int(id) not in self._surfaces:
+            raise ValueError(f"surface_shear_stress: {id} is not a shape at rest from add_geometry (not "
+                             "porous, moving or on a spring)")
+        x, normal, area = _faces(*self._surfaces[int(id)], self.dim)
+        stress = _np.full(x.shape, _np.nan)
+        lower, upper = _np.array(self.lower), _np.array(self.lower) + self.size
+        here = _np.flatnonzero(_np.all((x >= lower) & (x <= upper), axis=1))
+        level = _np.zeros(len(here), dtype=int)
+        if self._refined:
+            top = self.levels - 1
+            cell = self._cells_at(x[here], range(self.dim), top) - (_np.array(self.origin) << top)
+            level = self.level_map()[tuple(cell.T)]
+        for lev in _np.unique(level):
+            f = here[level == lev]
+            n, h = normal[f], self.units.dx / 2**lev
+            u, c, ok, fit = [], [], [], []                # u = a s + b s^2 + c s^3 at the distance s (cells)
+            for s in (1.75, 3.0, 4.25):
+                v, scalars, fluid, part = self._between_cells(x[f] + s * h * n, int(lev))
+                more = _np.sum(n**2 * part * (1 - part), axis=1)  # the straight lines between cells add this to s^2
+                u.append(v), c.append(scalars), ok.append(fluid)
+                fit.append(_np.stack([s + 0 * more, s**2 + more, s**3 + 3 * s * more], axis=1))
+            u, ok, fit = _np.stack(u, axis=1), _np.stack(ok, axis=1), _np.stack(fit, axis=1)
+            slope = _np.full(n.shape, _np.nan)
+            for m in (2, 3):
+                g = ok[:, :m].all(axis=1)
+                slope[g] = _np.linalg.solve(fit[g][:, :m, :m], u[g][:, :m])[:, 0] / h
+            slope -= _np.sum(slope * n, axis=1)[:, None] * n
+            nu = self._wall_viscosity(_np.linalg.norm(slope, axis=1), c[0], x[f])
+            stress[f] = (self.units.rho0 * nu * slope.T).T
+        return {"stress": stress, "position": x, "area": area}
+
+    def _between_cells(self, x, level):
+        """Velocity (m/s) and scalars at the points ``x`` (m), one row each, by linear interpolation between
+        the cells of ``level``, whether these are all fluid, and the place between them (0 to 1)."""
+        grid = self._level_solver(level)
+        ids = _np.asarray(grid.geometry)
+        shape, wrap = _np.array(ids.shape), _np.array(self.periodic)
+        c = (x - self.lower) / self.units.dx * 2**level + (_np.array(self.origin) << level) - 0.5
+        low = _np.floor(c).astype(int)
+        cells, weights, ok = [], [], _np.ones(len(x), dtype=bool)
+        for corner in _np.ndindex(*(2,) * self.dim):
+            i = low + corner
+            ok &= _np.all(wrap | (i >= 0) & (i < shape), axis=1)
+            i %= shape
+            wall = ids[tuple(i.T)]
+            ok &= (wall == 0) | (wall > 127)
+            cells.append(i)
+            weights.append(_np.prod(_np.where(corner, c - low, 1 - c + low), axis=1))
+        one, back = _np.unique(_np.ravel_multi_index(_np.concatenate(cells).T, ids.shape), return_inverse=True)
+        v = self.solver.probe(_np.stack(_np.unravel_index(one, ids.shape), axis=1), **({"level": level} if self._refined else {}))
+        w = _np.array(weights)
+        u, s = (_np.einsum("ck,ack->ka", w, v[k][:, back.reshape(w.shape)]) for k in ("velocity", "scalar"))
+        return self.units.to_physical(u, "velocity"), s, ok, c - low
+
+    def _wall_viscosity(self, rate, scalars, x):
+        """Viscosity (m²/s) at the shear rate ``rate`` (1/s), with the ``scalars`` and positions there."""
+        law = getattr(self.solver, "_viscosity", None)
+        if law is None:
+            return self.units.viscosity
+        known = {"shear_rate": rate, **dict(zip("xyz", x.T)), **dict(zip(self._formula_inputs()[0], scalars.T))}
+        nu = law(**{k: known[k] for k in _inspect.signature(law).parameters if k in known})
+        return _np.clip(nu, *self.solver._viscosity_limits)
 
     # ---- statistics -----------------------------------------------------------------
     def _values(self, field, level):

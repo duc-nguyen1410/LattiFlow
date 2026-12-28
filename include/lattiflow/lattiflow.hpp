@@ -679,6 +679,9 @@ class Solver {
   // of the step, and the moment about `centre`.
   virtual std::array<double, 6> boundary_force(CellId id,
                                                std::array<double, 3> centre = {0.0, 0.0, 0.0}) const = 0;
+  // Mass that enters the fluid through the cells of the Velocity or Pressure boundary `id` per time
+  // step (below 0: it leaves), in lattice units: the exact exchange over the links of the next step.
+  virtual double boundary_flow(CellId id) const = 0;
   // Prescribed motion of an IBM body (constant until changed); the body
   // moves by `velocity` every time step and turns about its centre. The free
   // axes of a spring-mounted body ignore `velocity`.

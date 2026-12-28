@@ -432,6 +432,8 @@ class RefinedSolver {
   // with their volume. Any other id: std::invalid_argument.
   virtual std::array<double, 6> boundary_force(CellId id,
                                                std::array<double, 3> centre = {0.0, 0.0, 0.0}) const = 0;
+  // As Solver::boundary_flow, summed over every level: mass per level-0 step in level-0 units.
+  virtual double boundary_flow(CellId id) const = 0;
   virtual void set_body_motion(CellId id, std::array<double, 3> velocity,
                                std::array<double, 3> angular_velocity = {0.0, 0.0, 0.0}) = 0;
   virtual std::array<double, 3> body_position(CellId id) const = 0;

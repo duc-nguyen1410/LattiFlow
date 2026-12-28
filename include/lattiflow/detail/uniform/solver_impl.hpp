@@ -262,6 +262,7 @@ class KokkosSolver final
   std::vector<BodyRecord> body_history(CellId id, bool clear) override;
 
   std::array<double, 6> boundary_force(CellId id, std::array<double, 3> centre) const override;
+  double boundary_flow(CellId id) const override;
 
   void set_geometry(const std::vector<CellId>& ids) override;
 
@@ -1247,6 +1248,7 @@ class KokkosSolver final
   // The drag that the medium of porous zone `id` took from the fluid in the last step, and
   // its moment about `centre` (porous_force.hpp).
   std::array<double, 6> porous_force(CellId id, std::array<double, 3> centre) const;
+  std::array<double, 7> link_sums(CellId id, std::array<double, 3> centre, const char* call) const;
 
   // ---- checkpoint: a pair of population buffers --------------------------------
   // C-order index of the boundary cells: the cells a time step does not rewrite.

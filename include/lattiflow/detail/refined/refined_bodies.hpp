@@ -137,8 +137,27 @@ std::array<double, 6> RefinedKokkosSolver<S, Exec, Real, B>::boundary_force(Cell
                                 std::to_string(int(id)) +
                                 " is neither a boundary registered with add_boundary() nor a "
                                 "body or porous zone added with add_geometry() or add_porous()");
-  require_built("boundary_force");
-  std::array<double, 6> out{};
+  const std::array<double, 7> sum = link_sums(id, centre, "boundary_force");
+  std::array<double, 6> out;
+  std::copy_n(sum.begin(), 6, out.begin());
+  return out;
+}
+
+template <class S, class Exec, class Real, int B>
+double RefinedKokkosSolver<S, Exec, Real, B>::boundary_flow(CellId id) const {
+  no_two_fluids("boundary_flow");
+  if (!is_boundary(id) || id >= next_id_)
+    throw std::invalid_argument("lattiflow::RefinedSolver::boundary_flow: id " + std::to_string(int(id)) +
+                                " is not a registered boundary");
+  require_flow(table_host_(id).type, id);
+  return link_sums(id, {0.0, 0.0, 0.0}, "boundary_flow")[6];
+}
+
+template <class S, class Exec, class Real, int B>
+std::array<double, 7> RefinedKokkosSolver<S, Exec, Real, B>::link_sums(CellId id, std::array<double, 3> centre,
+                                                                       const char* call) const {
+  require_built(call);
+  std::array<double, 7> out{};
   for (int L = 0; L < num_levels(); ++L) {
     const Level& l = levels_[L];
     if (l.nblocks == 0) continue;
@@ -148,16 +167,16 @@ std::array<double, 6> RefinedKokkosSolver<S, Exec, Real, B>::boundary_force(Cell
                                    Kokkos::MemoryTraits<Kokkos::Unmanaged>>(l.coords[0].data(),
                                                                             l.nblocks));
     BlockMomentumExchange<S, Real, FView, FlagView, TableView, WhereView, NbrView, B> fn{
-        6, l.cur, l.flags, table_, coords, id, std::ldexp(1.0, -L),
+        7, l.cur, l.flags, table_, coords, id, std::ldexp(1.0, -L),
         {centre[0], centre[1], centre[2]}, l.nbr, l.links, l.bc_u};
-    std::array<double, 6> sum{};
+    std::array<double, 7> sum{};
     Kokkos::View<double*, Kokkos::HostSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged>> res(
-        sum.data(), 6);
+        sum.data(), 7);
     Kokkos::parallel_reduce("lattiflow::refined_momentum_exchange",
                             Policy(0, Shape::interior * l.nblocks), fn, res);
     Kokkos::fence();
     const double scale = std::ldexp(1.0, -(D - 1) * L);
-    for (int k = 0; k < 6; ++k) out[k] += scale * sum[k];
+    for (int k = 0; k < 7; ++k) out[k] += scale * sum[k];
   }
   return out;
 }

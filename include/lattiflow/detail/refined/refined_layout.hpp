@@ -513,6 +513,14 @@ void make_tables(const BlockTree<D>& tree, std::vector<LevelTables>& t, const Ev
             // populations the block itself keeps up to date (boundary.hpp).
             if (e.kind != kHaloCopy && !is_boundary(id)) l.halo.push_back(e);
           }
+      // An unused place has the id of the halo cell beside it, as it has its position.
+      if (l.ids[b])
+        for (int p = 0; p < Shape::cells; ++p) {
+          int x, y, z;
+          Shape::place(p, x, y, z);
+          CellId* ids = &l.flags[std::size_t(b) * Shape::cells];
+          ids[p] = ids[Shape::index(x, y, z)];
+        }
     }
   }
 }

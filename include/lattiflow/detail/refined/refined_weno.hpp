@@ -387,7 +387,7 @@ class RefinedWeno {
 
   // Before the first and after the last flow step of a window: nut = 0, and its halo and nut_max.
   void start_eddy(int L) {
-    if (levels[L].nut.data() != nullptr) Kokkos::deep_copy(levels[L].nut, Real(0));
+    if (levels[L].nut.data() != nullptr) Kokkos::deep_copy(Exec(), levels[L].nut, Real(0));
   }
   void close_eddy(int L);
 

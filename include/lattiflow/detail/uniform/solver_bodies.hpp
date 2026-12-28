@@ -194,16 +194,34 @@ std::array<double, 6> KokkosSolver<S, Exec, Real>::boundary_force(CellId id, std
   if (!is_boundary(id) || id >= next_id_)
     throw std::invalid_argument("lattiflow::boundary_force: id " + std::to_string(int(id)) +
                                 " is not a registered boundary or porous zone");
-  no_phase("boundary_force");
+  const std::array<double, 7> sum = link_sums(id, centre, "boundary_force");
+  std::array<double, 6> out;
+  std::copy_n(sum.begin(), 6, out.begin());
+  return out;
+}
+
+template <class S, class Exec, class Real>
+double KokkosSolver<S, Exec, Real>::boundary_flow(CellId id) const {
+  if (!is_boundary(id) || id >= next_id_)
+    throw std::invalid_argument("lattiflow::boundary_flow: id " + std::to_string(int(id)) +
+                                " is not a registered boundary");
+  detail::require_flow(table_host_(id).type, id);
+  return link_sums(id, {0.0, 0.0, 0.0}, "boundary_flow")[6];
+}
+
+template <class S, class Exec, class Real>
+std::array<double, 7> KokkosSolver<S, Exec, Real>::link_sums(CellId id, std::array<double, 3> centre,
+                                                             const char* call) const {
+  no_phase(call);
   if (shape_.num_links() > 0)
-    throw std::logic_error("lattiflow::boundary_force: not available with the links of a shape "
+    throw std::logic_error("lattiflow::" + std::string(call) + ": not available with the links of a shape "
                            "(set_shape_links)");
   using Fn = MomentumExchange<S, Real, FView, FlagView, TableView, LinkIdx, LinkQ>;
-  Fn fn{6, f_, flags_, table_, link_row_, link_q_, id, cfg_.nx, cfg_.ny, cfg_.nz,
+  Fn fn{7, f_, flags_, table_, link_row_, link_q_, id, cfg_.nx, cfg_.ny, cfg_.nz,
         {centre[0], centre[1], centre[2]}, bc_u_};
-  std::array<double, 6> out{};
+  std::array<double, 7> out{};
   Kokkos::View<double*, Kokkos::HostSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged>> res(out.data(),
-                                                                                        6);
+                                                                                        7);
   Kokkos::parallel_reduce("lattiflow::momentum_exchange",
                           Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>>(0, cells_), fn,
                           res);

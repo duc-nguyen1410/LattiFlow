@@ -17,7 +17,8 @@
 // cells. RefinedKokkosSolver::
 // boundary_force() multiplies the sum of level L by 2^(-(dim - 1) L) to get
 // level-0 units: a level-L link carries 2^(-dim L) of the mass of a level-0
-// link, 2^L times per level-0 step.
+// link, 2^L times per level-0 step. The same holds for the mass that the links
+// bring into the fluid (boundary_flow()).
 #pragma once
 
 #include <Kokkos_Core.hpp>
@@ -37,7 +38,7 @@ struct BlockMomentumExchange {
   using value_type = double[];
   using size_type = int;
   using Shape = BlockShape<S::dim, B, Real>;
-  int value_count = 6;  // Fx, Fy, Fz, Tx, Ty, Tz
+  int value_count = 7;  // Fx, Fy, Fz, Tx, Ty, Tz, mass into the fluid
   FView f;              // (padded cell, i, block): post-collision populations f*
   FlagView flags;       // halo cells hold the neighbours' ids
   TableView table;
@@ -50,10 +51,10 @@ struct BlockMomentumExchange {
   FView bc_u;           // inlet profile velocities, or empty
 
   KOKKOS_FUNCTION void init(value_type v) const {
-    for (int k = 0; k < 6; ++k) v[k] = 0;
+    for (int k = 0; k < value_count; ++k) v[k] = 0;
   }
   KOKKOS_FUNCTION void join(value_type dst, const value_type src) const {
-    for (int k = 0; k < 6; ++k) dst[k] += src[k];
+    for (int k = 0; k < value_count; ++k) dst[k] += src[k];
   }
   KOKKOS_FUNCTION void operator()(const index_t idx, value_type acc) const {
     const int b = idx / Shape::interior;
@@ -87,7 +88,8 @@ struct BlockMomentumExchange {
       }
       const double fk = f(p, k, b), fi = f(p, i, b);
       const double plain = bounce_back<S>(i, fk, e, rho_w);
-      const double m = fk + interpolated_bb<double>(link_fns, k, i, fk, fi, plain);  // f*_k + f_i
+      const double back = interpolated_bb<double>(link_fns, k, i, fk, fi, plain);
+      const double m = fk + back;  // f*_k + f_i
       const double c[3] = {double(S::cx(k)), double(S::cy(k)), double(S::cz(k))};
       const double q = links.frac(row, k) >= 0 ? links.frac(row, k) : 0.5;
       const double r[3] = {
@@ -98,6 +100,9 @@ struct BlockMomentumExchange {
       acc[3] += m * (r[1] * c[2] - r[2] * c[1]);
       acc[4] += m * (r[2] * c[0] - r[0] * c[2]);
       acc[5] += m * (r[0] * c[1] - r[1] * c[0]);
+      acc[6] += (table(id).type == kBcPressure
+                     ? pressure_link<S>(i, fk, e.rho, [&](int j) { return double(f(p, j, b)); })
+                     : back) - fk;
     }
   }
 };

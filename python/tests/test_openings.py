@@ -147,6 +147,69 @@ def test_open_ends_of_a_mesh_are_closed_flat():
     assert np.ptp(flux[2:-2]) < 0.01 and abs(flux.mean() - 1) < 0.03
 
 
+@pytest.mark.parametrize("refine", [None, []])
+def test_flow_rate(refine):
+    """What the openings let in is what the mass inside grows by, in every step; it is the flow in the channel."""
+    s = lf.Solver((32, 32), tau=0.8, device="cpu", refine=refine)
+    s.add_geometry([(4, 8), (28, 8), (28, 24), (4, 24)], fluid="inside", method="staircase")
+    i, o = s.add_boundary("velocity", velocity=(0.05, 0)), s.add_boundary("pressure", density=1.001)
+    s.mark_opening(i, (4, 16), (1, 0), 8)
+    s.mark_opening(o, (28, 16), (-1, 0), 8)
+    fluid = None
+    for steps in (3, 40, 400):
+        s.run(steps)
+        fluid = s.geometry == 0 if fluid is None else fluid
+        enters, before = s.flow_rate(i) + s.flow_rate(o), s.density()[fluid].sum()
+        assert abs(enters) > 1e-6 and s.flow_rate(i) > 0.5
+        s.run(1)
+        assert s.density()[fluid].sum() - before == pytest.approx(enters, abs=1e-11)
+    with pytest.raises(ValueError, match="not a velocity or pressure"):
+        s.flow_rate(s.add_boundary("outflow"))
+    with pytest.raises(ValueError, match="not a registered"):
+        s.flow_rate(200)
+
+
+@pytest.mark.parametrize("refine", [None, [], [((-2, -2), (2, 2), 1)]])
+def test_flow_rate_of_a_simulation(refine):
+    """In m2/s, on every level: the speed times the width at the inlet, and nearly as much leaves at the outlet."""
+    sim, i, o = channel(16, refine=refine)
+    q = sim.flow_rate(i)
+    assert q == pytest.approx(1.0, rel=0.01)
+    lost = 1 + sim.flow_rate(o) / q                  # at the walls: they are at their exact place, not steps
+    assert 0 <= lost < (0.002 if refine else 0.006)
+    assert along(sim, 0.5, 0.0, mass=True)[1].mean() == pytest.approx(q, rel=0.02)
+
+
+def test_stress_on_a_curved_wall():
+    """Poiseuille flow in a slanted channel and in a pipe, water and blood: the stress is that of the pressure drop."""
+    t = np.array([np.cos(0.5), np.sin(0.5)])
+    for refine in (None, [((-2, -2), (2, 2), 1)]):
+        sim, inlet, _ = channel(32 if refine is None else 16, refine=refine)
+        s = sim.surface_shear_stress(inlet - 1)                                # the shape came just before
+        assert s["area"] == pytest.approx([3, 1, 3, 1]) and s["position"][0] == pytest.approx([0.5 * t[1], -0.5 * t[0]])
+        for k in (0, 2):
+            assert s["stress"][k] == pytest.approx(6 * 0.1 * t, abs=0.03)      # 6 nu rho u / h
+        assert np.isnan(s["stress"][1::2]).all()                               # the two ends are openings
+    with pytest.raises(ValueError, match="shape at rest"):
+        sim.surface_shear_stress(inlet)
+
+
+def test_stress_in_a_pipe_of_blood():
+    """Half the pressure drop per length times the radius, whatever the viscosity law is."""
+    nu = lambda shear_rate: 0.02 + 0.1 / (1 + 0.5 * shear_rate)                                # noqa: E731
+    v, t = tube(0.5, -1.5, 1.5, (0, 0), 48)
+    sim = lf.Simulation(x=(-1.5, 1.5), y=(-0.75, 0.75), z=(-0.75, 0.75), periodic=(True, False, False), ref_length=1.0,
+                        cells=16, ref_velocity=1.0, viscosity=0.05, device="cpu")
+    wall = sim.add_geometry((v, t), fluid="inside")
+    sim.set_viscosity(nu)
+    sim.set_body_force((0.4, 0.0, 0.0))
+    sim.run(time=20.0)
+    s = sim.surface_shear_stress(wall)
+    side = np.abs(s["position"][:, 0]) < 1.4
+    assert s["stress"][side, 0] == pytest.approx(0.4 * 0.5 / 2, rel=0.08)
+    assert np.abs(s["stress"][side, 1:]).max() < 0.003
+
+
 def vessel(refine=None):
     s = lf.Solver((32, 32), device="cpu", refine=refine)
     s.add_geometry([(4, 8), (28, 8), (28, 24), (4, 24)], fluid="inside")

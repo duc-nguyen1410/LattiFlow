@@ -671,8 +671,8 @@ template <int Dim, int B, class Real, class Exec, class FView, class CView, clas
           class TableView>
 void RefinedWeno<Dim, B, Real, Exec, FView, CView, NbrView, TableView>::face_mass(int L) {
   Level& l = levels[L];
-  Kokkos::deep_copy(l.jout, 0.0);
-  if (first_window(L)) Kokkos::deep_copy(l.jin, 0.0);  // sums over the coarser level's window
+  Kokkos::deep_copy(Exec(), l.jout, 0.0);
+  if (first_window(L)) Kokkos::deep_copy(Exec(), l.jin, 0.0);  // sums over the coarser level's window
   using Mass = FvFaceMass<Dim, B, FView, FaceView, SumView>;
   Kokkos::parallel_for("lattiflow::fv_face_mass", Range(0, l.to_fine.extent(0)),
                        Mass{l.js, l.to_fine, l.jout});
@@ -859,8 +859,8 @@ void RefinedWeno<Dim, B, Real, Exec, FView, CView, NbrView, TableView>::step(
   Field& f = l.sc[s];
   const bool finer = L + 1 < int(levels.size());
   if (finer) means(L, f, levels[L + 1].sc[s].now);
-  Kokkos::deep_copy(l.out[s], 0.0);
-  if (first_window(L)) Kokkos::deep_copy(l.in[s], 0.0);  // sums over the coarser level's window
+  Kokkos::deep_copy(Exec(), l.out[s], 0.0);
+  if (first_window(L)) Kokkos::deep_copy(Exec(), l.in[s], 0.0);  // sums over the coarser level's window
   auto st = new_stage(faces, eddy, L, s, parts, table);
   const double length = l.m * std::ldexp(1.0, -L);
   const int stages = fv_stages(f.faces);
@@ -940,7 +940,7 @@ void RefinedWeno<Dim, B, Real, Exec, FView, CView, NbrView, TableView>::finish(
           st.c = r.c1 = c;
           st.out = r.c = out;
           r.rk = fv_rk<double>(k, 2);
-          Kokkos::deep_copy(l.out[s], 0.0);
+          Kokkos::deep_copy(Exec(), l.out[s], 0.0);
           run(st, L, l.t_old + (st.part.from + st.part.size * double(st.rk.at)) * (l.t_now - l.t_old), 1.0,
               0.5);
           correct();

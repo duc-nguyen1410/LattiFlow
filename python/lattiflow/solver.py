@@ -1182,6 +1182,13 @@ class Solver:
         r = _np.array(self._c.boundary_force(int(id), [float(v) for v in c]))
         return r[: self.dim], (r[5] if self.dim == 2 else r[3:])
 
+    def flow_rate(self, id: int) -> float:
+        """Flow through the velocity or pressure boundary ``id`` (an inlet, an
+        outlet, an opening of :meth:`mark_opening`) into the domain, below 0 out
+        of it: mass per step in lattice units, the exact exchange with the
+        cells beside the boundary. For another boundary: :meth:`flux_through`."""
+        return self._c.boundary_flow(int(id))
+
     def add_porous(self, porosity: float, permeability: float,
                    forchheimer: float | None = None) -> int:
         """Register a porous zone and return its cell id (128..255); mark cells
@@ -1414,7 +1421,7 @@ class Solver:
         op, value = ([], []) if viscosity is None else record(
             viscosity, None, index, names, axes, factor, "viscosity", {"shear_rate": ("ShearRate", 1.0 / dt)})
         self._c.set_viscosity(op, value, low, high)
-        self._viscosity = viscosity
+        self._viscosity, self._viscosity_limits = viscosity, (low / factor, high / factor)
         self._viscosity_note = None if viscosity is None or None not in (lowest, highest) else (
             lowest is None, highest is None, low / factor, high / factor)
 

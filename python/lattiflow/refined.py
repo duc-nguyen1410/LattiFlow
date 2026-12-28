@@ -726,6 +726,13 @@ class RefinedSolver:
         r = _np.array(self._c.boundary_force(int(id), [float(v) for v in c]))
         return r[: self.dim], (r[5] if self.dim == 2 else r[3:])
 
+    def flow_rate(self, id: int) -> float:
+        """Flow into the domain through the velocity or pressure boundary
+        ``id``, as :meth:`Solver.flow_rate`: mass per level-0 step in level-0
+        units, summed over the levels."""
+        self._ready()
+        return self._c.boundary_flow(int(id))
+
     def build(self, geometry=None, refine=(), refine_near=None) -> None:
         """Create the blocks (once; with :meth:`set_adaptive_refinement` they change during the run).
 

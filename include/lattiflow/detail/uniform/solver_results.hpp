@@ -106,6 +106,7 @@ std::vector<double> KokkosSolver<S, Exec, Real>::run_probes(int steps,
   const CellsView d = cells_on_device(cells, "run_probes");
   const int samples = steps / every;
   ProbeView out("lattiflow::probe_series", samples, d.extent(0), probe_values());
+  const FlushDenormals flush(kOnCpu<Exec>);
   Kokkos::fence();
   const SteadyTimer timer;
   for (int k = 0; k < samples; ++k) {

@@ -46,6 +46,7 @@ std::vector<double> RefinedKokkosSolver<S, Exec, Real, B>::run_probes(int steps,
   auto where = locate(cells, level, "run_probes");
   const int samples = steps / every;
   ProbeView out("lattiflow::probe_series", samples, cells.size(), probe_values());
+  const FlushDenormals flush(kOnCpu<Exec>);
   Kokkos::fence();
   updates_ = 0.0;
   const SteadyTimer timer;

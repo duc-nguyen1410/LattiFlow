@@ -373,10 +373,12 @@ class RefinedKokkosSolver final : public RefinedSolver {
   // step. A level-L link carries 2^(-dim L) of the mass of a level-0 link,
   // 2^L times per level-0 step: factor 2^(-(dim - 1) L) to level-0 units.
   std::array<double, 6> boundary_force(CellId id, std::array<double, 3> centre) const override;
+  double boundary_flow(CellId id) const override;
   // The drag that the medium of porous zone `id` took from the fluid at the end of the last
   // level-0 step and its moment about `centre`: the cells of every level with their volume
   // (refined_porous_force.hpp), in level-0 units.
   std::array<double, 6> porous_force(CellId id, std::array<double, 3> centre) const;
+  std::array<double, 7> link_sums(CellId id, std::array<double, 3> centre, const char* call) const;
   void set_body_motion(CellId id, std::array<double, 3> velocity,
                        std::array<double, 3> angular_velocity) override {
     ibm_.set_motion(id, velocity, angular_velocity);

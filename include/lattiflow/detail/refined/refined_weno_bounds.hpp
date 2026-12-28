@@ -157,8 +157,8 @@ void RefinedWeno<Dim, B, Real, Exec, FView, CView, NbrView, TableView>::limit(co
   const Range cells(0, index_t(Block::interior) * l.nblocks);
   FvLevelBounds<Dim, B, Real, FView, MeanView, FlagView> k{f.now, f.anti, l.c1, l.c2, l.r1,
                                                            l.flags, f.lo,   f.hi, false};
-  Kokkos::deep_copy(l.c1, Real(1));  // beside a wall or another level
-  Kokkos::deep_copy(l.c2, Real(1));
+  Kokkos::deep_copy(Exec(), l.c1, Real(1));  // beside a wall or another level
+  Kokkos::deep_copy(Exec(), l.c2, Real(1));
   Kokkos::parallel_for("lattiflow::fv_bounds", cells, k);
   const int nh = int(halo_.extent(0));
   const FView shares[2] = {l.c1, l.c2};  // (nvcc 12.4 does not take the braces in the loop)

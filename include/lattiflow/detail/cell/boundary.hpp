@@ -311,6 +311,19 @@ KOKKOS_FORCEINLINE_FUNCTION Real anti_bounce_back(int i, Real f_opp, Real rho_w,
     return -f_opp + Real(2) * Real(S::w(i)) * rho_w * (Real(1) + Real(4.5) * cu * cu - Real(1.5) * usq);
 }
 
+// The same with the velocity taken from the populations f*_j = own(j) of the cell, as in the time step.
+template <class S, class Own>
+KOKKOS_FUNCTION double pressure_link(int i, double f_opp, double rho_w, const Own& own) {
+  double rho = 0, u[3] = {0, 0, 0};
+  for (int j = 0; j < S::Q; ++j) {
+    rho += own(j);
+    u[0] += own(j) * S::cx(j);
+    u[1] += own(j) * S::cy(j);
+    u[2] += own(j) * S::cz(j);
+  }
+  return anti_bounce_back<S>(i, f_opp, rho_w, u[0] / rho, u[1] / rho, u[2] / rho);
+}
+
 // Link fractions of one cell for interpolated bounce-back:
 // q(k) = fraction of the link from the cell centre along c_k to the wall
 // (< 0: plain half-way bounce-back), far(k) = f*_k of the neighbour x - c_k,
