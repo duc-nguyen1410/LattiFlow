@@ -359,15 +359,17 @@ KOKKOS_FORCEINLINE_FUNCTION Real fv_divergence(const Faces& faces, FvAxis<Real, 
 // fv_divergence(), to the sum of what goes through a face beyond the first-order upwind flux of the
 // values at the start of the window. side: 0 the lower face of the axis; `first`: the stage of these
 // values, which takes the upwind flux off; D: diffusivity at the face, times the window. At a wall the
-// flux is the same for all schemes.
+// flux is the same for all schemes. f, j: flux and mass flux through the face; b, c: values below and above it.
+template <class Real>
+KOKKOS_FORCEINLINE_FUNCTION Real fv_beyond_upwind(Real f, Real j, Real b, Real c, Real D, Real w, bool first) {
+  return first ? w * f - (j * (j > 0 ? b : c) - D * (c - b)) : w * f;
+}
 template <class Real, int R>
 KOKKOS_FORCEINLINE_FUNCTION Real fv_beyond_upwind(const FvAxis<Real, R>& x, int side, Real D, Real w,
                                                   bool first) {
   const Real f = side ? x.fhi : x.flo;
-  if (!first) return w * f;
-  if ((side ? x.hi : x.lo) == 1) return (w - 1) * f;
-  const Real j = side ? x.jhi : x.jlo, b = x.v[R - 1 + side], c = x.v[R + side];
-  return w * f - (j * (j > 0 ? b : c) - D * (c - b));
+  if (first && (side ? x.hi : x.lo) == 1) return (w - 1) * f;
+  return fv_beyond_upwind(f, side ? x.jhi : x.jlo, x.v[R - 1 + side], x.v[R + side], D, w, first);
 }
 
 // Weights and times of one stage of SSP-RK3 or SSP-RK2 (Shu & Osher 1988):
@@ -417,7 +419,7 @@ struct FvPart {
 template <class Faces, class Real, class CView, class UView, class RView, class FlagView,
           class TableView, class BcView, class Eddy = FvNoEddy>
 struct ScalarStage {
-  static constexpr bool kParts = Faces::parts || Eddy::on;
+  static constexpr bool kEddy = Eddy::on, kParts = Faces::parts || kEddy;
   Faces faces;
   CView c0, c, out;
   UView js;       // (x, y, z, axis): mass through the lower faces in the window

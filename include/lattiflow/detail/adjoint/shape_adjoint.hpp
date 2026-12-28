@@ -267,6 +267,8 @@ class ShapeEngine {
     AView galpha("lattiflow::shape_galpha", c.nx, c.ny, c.nz);
     BView bgrad("lattiflow::shape_bgrad", kMaxBoundaryIds, 4);
     Seeds sd = seed(adj, fl, obj, e, gpre, gpost, galpha, bgrad);
+    if (!obj.cell_terms()) gpre = DView();
+    if (!obj.force_term()) gpost = DView();
     res.mass_mode = !Adj::has_pressure(fl);
     const double nq = double(Adj::fluid_cells(fl)) * S::Q;
     Grad gr = grad_views();

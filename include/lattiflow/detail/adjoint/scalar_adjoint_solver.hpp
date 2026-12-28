@@ -215,6 +215,7 @@ class ScalarAdjointEngine {
       k.ny = c.ny;
       k.nz = c.nz;
       Kokkos::parallel_for("lattiflow::sadj_seed", Base::range(c), k);
+      if (!obj.force_term()) gpost = DView();
     }
     // conserved modes: the flow's mass without a pressure boundary, a scalar's
     // total without value or outflow boundaries

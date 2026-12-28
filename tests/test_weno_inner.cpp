@@ -5,11 +5,13 @@
 // values, a sponge layer, a source per cell, one from the flow and a part of a window; 2D and 3D,
 // both precisions, CPU and GPU. The forms may differ by round-off, where the compiler fuses a
 // product and a sum in only one of them. Also: the stages of the uniform solver do take the short
-// form on a GPU, and a stage with an option that the short form does not know does not.
+// form on a GPU, also with an eddy diffusivity and with bounds (whose sums are compared too), and a stage
+// with an option that the short form does not know does not.
 #include <cmath>
 #include <cstdio>
 #include <random>
 #include <string>
+#include <type_traits>
 
 #include <Kokkos_Core.hpp>
 
@@ -26,8 +28,9 @@ void check(bool ok, const std::string& what) {
   if (!ok) ++failures;
 }
 
-template <class S, class Real, class Exec, class Faces>
-void same_values(const Faces& faces, const char* name, bool boundaries) {
+// bounds: the stage 0 or 1 of a scalar with bounds, -1: without
+template <class S, class Real, class Exec, bool kEddy = false, class Faces>
+void same_values(const Faces& faces, const char* name, bool boundaries, int bounds = -1) {
   using Device = Kokkos::Device<Exec, typename Exec::memory_space>;
   using Layout = typename Exec::array_layout;
   using CView = Kokkos::View<Real***, Layout, Device>;
@@ -67,7 +70,8 @@ void same_values(const Faces& faces, const char* name, bool boundaries) {
   t(5).type = kBcPressure, t(5).scalar_type[1] = kScOutflow;
   Kokkos::deep_copy(table, t);
 
-  ScalarStage<Faces, Real, CView, FView, RView, Flags, Table, FView> st;
+  ScalarStage<Faces, Real, CView, FView, RView, Flags, Table, FView,
+              std::conditional_t<kEddy, FvEddy<Real, CView>, FvNoEddy>> st;
   st.faces = faces;
   st.c0 = CView("c0", nx, ny, nz), st.c = CView("c", nx, ny, nz);
   st.js = FView("js", nx, ny, nz, D), st.bc_u = FView("bc_u", nx, ny, nz, 3);
@@ -96,10 +100,21 @@ void same_values(const Faces& faces, const char* name, bool boundaries) {
   st.dt = Real(2.5), st.D = Real(0.004), st.rate = Real(0.001);
   st.g[0] = Real(0.01), st.g[1] = Real(-0.02), st.g[2] = Real(D == 3 ? 0.03 : 0);
   st.part.from = 0.25, st.part.size = 0.5;
-  st.rk = fv_rk<Real>(1, 3);
+  st.rk = fv_rk<Real>(bounds == 0 ? 0 : 1, 3);
+  if constexpr (kEddy) {
+    st.eddy.sum = CView("nu_t", nx, ny, nz), st.eddy.share = Real(0.6);
+    field(st.eddy.sum, 0, 0.02);
+  }
+  FView full_sums, brief_sums;
+  if (bounds >= 0) {
+    st.weight = Real(1.0 / 6);
+    full_sums = FView("full_sums", nx, ny, nz, D + 1), brief_sums = FView("brief_sums", nx, ny, nz, D + 1);
+    field(full_sums, -0.1, 0.1);
+    Kokkos::deep_copy(brief_sums, full_sums);
+  }
 
   const CView full("full", nx, ny, nz), brief("brief", nx, ny, nz);
-  st.out = full;
+  st.out = full, st.anti = full_sums;
   Kokkos::parallel_for("full", Kokkos::MDRangePolicy<Exec, Kokkos::Rank<3>>({0, 0, 0}, {nx, ny, nz}), st);
   List list;
   if (boundaries) {
@@ -107,23 +122,28 @@ void same_values(const Faces& faces, const char* name, bool boundaries) {
     list = fv_rule_cells<S, Exec, List>(flags, marks);
   }
   Kokkos::deep_copy(brief, Real(-1));
-  st.out = brief;
+  st.out = brief, st.anti = brief_sums;
   run_short_form<D, Exec>("brief", st, marks, list);
   Kokkos::fence();
 
-  const auto a = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, full);
-  const auto b = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, brief);
   double most = 0;
   int differ = 0;
-  for (std::size_t i = 0; i < a.span(); ++i) {
-    most = std::fmax(most, std::fabs(double(a.data()[i]) - double(b.data()[i])));
-    differ += a.data()[i] != b.data()[i];
-  }
+  const auto compare = [&](const auto& u, const auto& v) {
+    const auto a = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, u);
+    const auto b = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, v);
+    for (std::size_t i = 0; i < a.span(); ++i) {
+      most = std::fmax(most, std::fabs(double(a.data()[i]) - double(b.data()[i])));
+      differ += a.data()[i] != b.data()[i];
+    }
+  };
+  compare(full, brief);
+  if (bounds >= 0) compare(full_sums, brief_sums);
   const double eps = sizeof(Real) == 8 ? 2.3e-16 : 1.2e-7;
   char what[200];
-  std::snprintf(what, sizeof what, "%dD %s, %s, %s, %d of %d cells on the list: largest difference %.1e, in %d cells", D,
-                sizeof(Real) == 8 ? "double" : "single", name, boundaries ? "boundaries" : "periodic",
-                int(list.extent(0)), nx * ny * nz, most, differ);
+  std::snprintf(what, sizeof what, "%dD %s, %s%s%s, %s, %d of %d cells on the list: largest difference %.1e, in %d cells",
+                D, sizeof(Real) == 8 ? "double" : "single", name, kEddy ? ", eddy diffusivity" : "",
+                bounds < 0 ? "" : bounds == 0 ? ", bounds, first stage" : ", bounds, second stage",
+                boundaries ? "boundaries" : "periodic", int(list.extent(0)), nx * ny * nz, most, differ);
   check(most <= 8 * eps, what);
   if (boundaries)
     check(int(list.extent(0)) > 0 && int(list.extent(0)) < nx * ny * nz / 1.05, "the list holds a part of the cells");
@@ -143,13 +163,13 @@ void takes_short_form(const char* name) {
   st.n[0] = 2;
   check(!fv_short_form<Exec>(st), "not with fewer than 3 cells along an axis");
   st.n[0] = 3, st.anti = decltype(st.anti)("anti", 3, 8, 1, 3);
-  check(!fv_short_form<Exec>(st), "not for a scalar with bounds");
+  check(fv_short_form<Exec>(st) == !kOnCpu<Exec>, "the same for a scalar with bounds");
   ScalarStage<Faces, double, Kokkos::View<double***, Exec>, Kokkos::View<double****, Exec>,
               Kokkos::View<double***, Exec>, Kokkos::View<CellId***, Exec>,
               Kokkos::View<BcEntry<double>*, Exec>, Kokkos::View<double****, Exec>,
               FvEddy<double, Kokkos::View<double***, Exec>>> eddy;
   eddy.n[0] = 3, eddy.n[1] = 8, eddy.n[2] = 1, eddy.dim = 2;
-  check(!fv_short_form<Exec>(eddy), "not with an eddy diffusivity");
+  check(fv_short_form<Exec>(eddy) == !kOnCpu<Exec>, "the same with an eddy diffusivity");
 }
 struct OneMore {  // than the short form knows
   int a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r, s, t, u, v, w, x, y, z, aa, bb;
@@ -166,6 +186,15 @@ void all_forms() {
     same_values<D3Q19, double, Exec>(WenoFaces{}, "Weno5", boundaries);
     same_values<D2Q9, float, Exec>(WenoFaces{}, "Weno5", boundaries);
     same_values<D3Q19, float, Exec>(WenoFaces{}, "Weno5", boundaries);
+    for (int bounds : {-1, 0, 1}) {
+      same_values<D2Q9, double, Exec, true>(WenoFaces{}, "Weno5", boundaries, bounds);
+      same_values<D3Q19, double, Exec, true>(MusclFaces{ScalarScheme::Muscl}, "Muscl", boundaries, bounds);
+      same_values<D3Q19, float, Exec, true>(WenoFaces{}, "Weno5", boundaries, bounds);
+    }
+    for (int bounds : {0, 1}) {
+      same_values<D2Q9, float, Exec>(WenoFaces{}, "Weno5", boundaries, bounds);
+      same_values<D3Q19, double, Exec>(WenoFaces{}, "Weno5", boundaries, bounds);
+    }
     for (auto s : {ScalarScheme::Muscl, ScalarScheme::MusclMinmod, ScalarScheme::Upwind3, ScalarScheme::Upwind1,
                    ScalarScheme::Centered2}) {
       same_values<D2Q9, double, Exec>(MusclFaces{s}, fv_name(s).c_str() + 14, boundaries);

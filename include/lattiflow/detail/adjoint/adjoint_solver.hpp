@@ -154,6 +154,8 @@ class AdjointEngine {
                          Seed{fpre, gpre, gpost, fl.f, fl.flags, td, alpha_, gdirect, bgrad, obj,
                               {fl.force[0], fl.force[1], fl.force[2]}, 1.0 / c.tau, c.nx, c.ny,
                               c.nz});
+    if (!obj.cell_terms()) gpre = DView();
+    if (!obj.force_term()) gpost = DView();
     res.mass_mode = !has_pressure(fl);
     const double nq = double(fluid_cells(fl)) * S::Q;
 

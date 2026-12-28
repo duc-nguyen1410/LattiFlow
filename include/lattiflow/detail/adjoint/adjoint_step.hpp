@@ -233,6 +233,11 @@ struct ObjectiveViews {
   CellId force_id = 0;  // 0: no force term
   double force_dir[3] = {0, 0, 0};
 
+  // Without the terms per cell gpre of ObjectiveSeed is zero, without the force gpost: the adjoint
+  // steps then take an empty view and do not read it.
+  bool cell_terms() const { return a.data() || b.data() || c.data() || d != 0; }
+  bool force_term() const { return force_id != 0; }
+
   KOKKOS_INLINE_FUNCTION CellWeights at(int x, int y, int z, int dim) const {
     CellWeights w;
     if (a.data()) w.a = a(x, y, z);

@@ -94,7 +94,10 @@ All notable changes to LattiFlow are listed here. The format follows
 
 - Refined grids are faster on a GPU: the rows of a block start at a 32-byte place of the memory. On an RTX 2000 Ada a 3D grid of blocks
   runs 1.36 times (double precision) and 1.60 times (single) as fast as before, 2D 1.09 and 1.53 times. The populations take 11 % (double)
-  or 33 % (single) more memory. The numbers and the checkpoint files stay the same.
+  or 33 % (single) more memory. The numbers and the checkpoint files stay the same. Builds for a CPU keep the short rows.
+- Sharp scalars (`scheme="weno5"`) with an eddy diffusivity or with `bounds` are faster on a GPU. On an RTX 2000 Ada, single precision:
+  1.8 to 2.0 times in 2D and 1.3 to 1.6 times in 3D; double precision up to 1.1 times. The numbers stay the same to round-off.
+- One iteration of the adjoint takes 3 to 14 % less time on the same GPU, with the same numbers.
 - The pip packages have the block size 16 only, the default. For `block_size=32` or `64` build from source with
   `-DLATTIFLOW_BLOCK_SIZES="16;32;64"`; the error of a solver with such a size names the option.
 

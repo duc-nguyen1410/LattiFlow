@@ -343,7 +343,7 @@ template <int Dim, int B, class Faces, class Real, class FView, class CView, cla
           class FlagView, class TableView, class Eddy>
 struct FvStage {
   using Shape = FvShape<Dim, B>;
-  static constexpr bool kParts = Faces::parts || Eddy::on;
+  static constexpr bool kEddy = Eddy::on, kParts = Faces::parts || kEddy;
   Faces faces;
   FView c0, c, out, js, bc_u;
   RView r0, r1;
@@ -381,10 +381,13 @@ struct FvStage {
       Q += dt * sig(r, blk) * ((tf.data() != nullptr ? tf(r, blk) : target) - cc);
     out(p, 0, blk) = rk.advance(Real(rho0), Real(rho1), c0(p, 0, blk), cc, Q - div);
   }
-  // fv_cell_fluxes() along axis A in a block without boundary cells: every offset is known to the
-  // compiler (why: weno_inner.hpp).
+  KOKKOS_FORCEINLINE_FUNCTION void add(int p, int k, int blk, Real v) const {  // to the sums `anti`
+    anti(p, k, blk) = rk.a == Real(0) ? v : anti(p, k, blk) + v;
+  }
+  // fv_cell_fluxes() and add_anti() along axis A in a block without boundary cells: every offset is
+  // known to the compiler (why: weno_inner.hpp). last: the cell is the last one of its block along A.
   template <int A>
-  KOKKOS_FORCEINLINE_FUNCTION void open_fluxes(int p, int r, int blk, Real cc, Real& div,
+  KOKKOS_FORCEINLINE_FUNCTION void open_fluxes(int p, int r, int blk, bool last, Real cc, Real& div,
                                                Real (&flux)[3]) const {
     using Block = BlockShape<Dim, B, Real>;
     constexpr int R = Faces::reach, st = Shape::stride(A);
@@ -394,7 +397,18 @@ struct FvStage {
     for (int k = -R; k <= R; ++k) v[R + k] = k == 0 ? cc : c(p + k * st, 0, blk);
     Real jlo = js(r, A, blk), jhi = js(r + up, A, blk);
     if constexpr (kParts) part.share(jlo, jhi);
-    const Real fhi = fv_flux(faces, v + 1, jhi, dt * D), flo = fv_flux(faces, v, jlo, dt * D);
+    Real Dlo = dt * D, Dhi = Dlo;
+    if constexpr (kEddy) {  // fv_eddy_axis()
+      const Real nu = eddy.sum(p, 0, blk);
+      Dhi += eddy.share * Real(0.5) * (nu + eddy.sum(p + st, 0, blk));
+      Dlo += eddy.share * Real(0.5) * (nu + eddy.sum(p - st, 0, blk));
+    }
+    const Real fhi = fv_flux(faces, v + 1, jhi, Dhi), flo = fv_flux(faces, v, jlo, Dlo);
+    if (anti.data() != nullptr) {
+      const bool first = rk.a == Real(0);
+      add(r, A, blk, fv_beyond_upwind(flo, jlo, v[R - 1], v[R], Dlo, weight, first));
+      if (last) add(r + up, A, blk, fv_beyond_upwind(fhi, jhi, v[R], v[R + 1], Dhi, weight, first));
+    }
     div += fhi - flo;
     flux[A] = Real(0.5) * (jlo + jhi);
   }
@@ -406,15 +420,18 @@ struct FvStage {
     const int p = Shape::index(x, y, z), r = Block::index(x, y, z);
     const Real cc = c(p, 0, blk);
     const bool wall = walls(blk);
-    if constexpr (!Eddy::on && !kOnCpu<typename FView::execution_space>)
-      if (!wall && anti.data() == nullptr) {
+    if constexpr (!kOnCpu<typename FView::execution_space>)
+      if (!wall) {
         double rho0 = r0(r, blk), rho1 = r1(r, blk);
         Real div = 0, flux[3] = {0, 0, 0}, none = 0;
         if constexpr (kParts) part.density(rho0, rho1, none);
-        open_fluxes<0>(p, r, blk, cc, div, flux);
-        open_fluxes<1>(p, r, blk, cc, div, flux);
-        if constexpr (Dim == 3) open_fluxes<2>(p, r, blk, cc, div, flux);
+        open_fluxes<0>(p, r, blk, x == B - 1, cc, div, flux);
+        open_fluxes<1>(p, r, blk, y == B - 1, cc, div, flux);
+        if constexpr (Dim == 3) open_fluxes<2>(p, r, blk, z == B - 1, cc, div, flux);
         advance(p, r, blk, cc, rho0, rho1, div, flux);
+        if (anti.data() != nullptr)
+          add(r, Dim, blk, ((rk.a == Real(0) ? Real(1) : Real(0)) - weight) *
+                               (sig.data() != nullptr ? dt * sig(r, blk) : Real(0)) * cc);
         return;
       }
     if (wall && is_boundary(flags(p, blk))) {

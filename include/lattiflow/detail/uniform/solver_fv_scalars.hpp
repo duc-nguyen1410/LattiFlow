@@ -335,13 +335,11 @@ void KokkosSolver<S, Exec, Real>::fv_update(const Faces& faces, const Eddy& eddy
       st.out = k == stages - 2 ? fv_c2_ : to;
       st.rk = fv_rk<Real>(k, stages);
       st.weight = Real(fv_weight(k, stages));
-      if constexpr (!Eddy::on)
-        if (brief) {
-          run_short_form<S::dim, Exec>(Faces::label, st, has_boundaries_ ? fv_marks_ : FlagView(),
-                                       has_boundaries_ ? fv_rule_list_ : IndexList());
-          continue;
-        }
-      Kokkos::parallel_for(Faces::label, fv_cells(), st);
+      if (brief)
+        run_short_form<S::dim, Exec>(Faces::label, st, has_boundaries_ ? fv_marks_ : FlagView(),
+                                     has_boundaries_ ? fv_rule_list_ : IndexList());
+      else
+        Kokkos::parallel_for(Faces::label, fv_cells(), st);
     }
     from = to;
   }

@@ -45,8 +45,6 @@ template <class Exec, class Stage>
 bool fv_short_form(const Stage& st) {
   static_assert(decltype(st.faces)::reach <= kFvReach);
   if (kOnCpu<Exec> || !fv_known_members<Stage>()) return false;
-  if (decltype(st.eddy)::on) return false;      // an eddy diffusivity (eddy_diffusivity.hpp)
-  if (st.anti.data() != nullptr) return false;  // a scalar with bounds (scalar_bounds.hpp)
   for (int a = 0; a < st.dim; ++a)
     if (st.n[a] < kFvReach) return false;  // wrap() goes round once
   return true;
@@ -72,11 +70,15 @@ struct InnerStage {
   Stage s;
   Marks near;
 
-  // c at offset k along axis A
-  template <int A>
-  KOKKOS_FORCEINLINE_FUNCTION Real value(int x, int y, int z, int k) const {
-    return s.c(A == 0 ? wrap(x + k, s.n[0]) : x, A == 1 ? wrap(y + k, s.n[1]) : y,
-               A == 2 ? wrap(z + k, s.n[2]) : z);
+  // the value of a field at offset k along axis A
+  template <int A, class View>
+  KOKKOS_FORCEINLINE_FUNCTION Real value(const View& c, int x, int y, int z, int k) const {
+    return c(A == 0 ? wrap(x + k, s.n[0]) : x, A == 1 ? wrap(y + k, s.n[1]) : y,
+             A == 2 ? wrap(z + k, s.n[2]) : z);
+  }
+  // ScalarStage::add_anti() for one face, or for the cell (k = Dim)
+  KOKKOS_FORCEINLINE_FUNCTION void add(int x, int y, int z, int k, Real v) const {
+    s.anti(x, y, z, k) = s.rk.a == Real(0) ? v : s.anti(x, y, z, k) + v;
   }
   // fv_cell_fluxes() without walls
   template <int A>
@@ -85,13 +87,20 @@ struct InnerStage {
     constexpr int R = decltype(s.faces)::reach;
     Real v[2 * R + 1];
     LATTIFLOW_UNROLL
-    for (int k = -R; k <= R; ++k) v[R + k] = k == 0 ? cc : value<A>(x, y, z, k);
+    for (int k = -R; k <= R; ++k) v[R + k] = k == 0 ? cc : value<A>(s.c, x, y, z, k);
     Real jlo = Real(s.js(x, y, z, A));
     Real jhi = Real(s.js(A == 0 ? wrap(x + 1, s.n[0]) : x, A == 1 ? wrap(y + 1, s.n[1]) : y,
                          A == 2 ? wrap(z + 1, s.n[2]) : z, A));
-    if constexpr (decltype(s.faces)::parts) s.part.share(jlo, jhi);
-    const Real D = s.dt * s.D;
-    const Real fhi = fv_flux(s.faces, v + 1, jhi, D), flo = fv_flux(s.faces, v, jlo, D);
+    if constexpr (Stage::kParts) s.part.share(jlo, jhi);
+    Real Dlo = s.dt * s.D, Dhi = Dlo;
+    if constexpr (Stage::kEddy) {  // fv_eddy_axis()
+      const Real nu = s.eddy.sum(x, y, z);
+      Dhi += s.eddy.share * Real(0.5) * (nu + value<A>(s.eddy.sum, x, y, z, 1));
+      Dlo += s.eddy.share * Real(0.5) * (nu + value<A>(s.eddy.sum, x, y, z, -1));
+    }
+    const Real fhi = fv_flux(s.faces, v + 1, jhi, Dhi), flo = fv_flux(s.faces, v, jlo, Dlo);
+    if (s.anti.data() != nullptr)
+      add(x, y, z, A, fv_beyond_upwind(flo, jlo, v[R - 1], v[R], Dlo, s.weight, s.rk.a == Real(0)));
     div += fhi - flo;
     flux[A] = Real(0.5) * (jlo + jhi);
   }
@@ -109,7 +118,7 @@ struct InnerStage {
     if constexpr (Dim == 3) fluxes<2>(x, y, z, cc, div, flux);
     double rho0 = s.r0(x, y, z), rho1 = s.r1(x, y, z);
     Real E = 0;
-    if constexpr (decltype(s.faces)::parts) s.part.density(rho0, rho1, E);
+    if constexpr (Stage::kParts) s.part.density(rho0, rho1, E);
     Real Q = s.rate;
     if (s.q.data() != nullptr) Q += s.q(x, y, z);
     if (s.sig.data() != nullptr)
@@ -119,6 +128,9 @@ struct InnerStage {
     Q += s.g[1] * flux[1];
     if constexpr (Dim == 3) Q += s.g[2] * flux[2];
     s.out(x, y, z) = s.rk.advance(Real(rho0), Real(rho1), s.c0(x, y, z), cc, Q - div);
+    if (s.anti.data() != nullptr)
+      add(x, y, z, Dim, ((s.rk.a == Real(0) ? Real(1) : Real(0)) - s.weight) *
+                            (s.sig.data() != nullptr ? s.dt * s.sig(x, y, z) : Real(0)) * cc);
   }
 };
 
