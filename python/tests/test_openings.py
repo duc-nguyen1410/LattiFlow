@@ -1,0 +1,172 @@
+"""Simulation.add_opening and Solver.mark_opening: inlets and outlets of a vessel in any direction."""
+import numpy as np
+import pytest
+
+import lattiflow as lf
+from test_fluid_inside import tube
+
+
+def turned(points, angle):
+    c, s = np.cos(angle), np.sin(angle)
+    return np.asarray(points, float) @ np.array([[c, s], [-s, c]])
+
+
+def along(sim, angle, at, half=0.5, n=200, mass=False):
+    """Velocity (``mass``: times density) along and across a channel through (0, 0) in the direction ``angle``,
+    on a line across it."""
+    t = np.array([np.cos(angle), np.sin(angle)])
+    w = (np.arange(n) + 0.5) / n * 2 * half - half
+    pts = at * t + np.outer(w, [-t[1], t[0]])
+    x, y = sim.coordinates(level=0) if sim._refined else sim.coordinates()
+    u = sim.velocity(level=0) if sim._refined else sim.velocity()
+    if mass:
+        u = u * sim.density()
+    h = x[1] - x[0]
+    i, j = (pts[:, 0] - x[0]) / h, (pts[:, 1] - y[0]) / h
+    a, b = np.floor(i).astype(int), np.floor(j).astype(int)
+    f, g = i - a, j - b
+    v = [(1 - f) * (1 - g) * q[a, b] + f * (1 - g) * q[a + 1, b] + (1 - f) * g * q[a, b + 1] + f * g * q[a + 1, b + 1]
+         for q in u]
+    return w, v[0] * t[0] + v[1] * t[1], v[1] * t[0] - v[0] * t[1]
+
+
+def channel(cells, angle=0.5, refine=None, ends=1.5, length=1.5, time=12.0, **opening):
+    """A channel of width 1 in the direction ``angle``, cut at -length and +length: an inlet and a pressure outlet."""
+    sim = lf.Simulation(x=(-2, 2), y=(-2, 2), periodic=(False, False), ref_length=1.0, cells=cells, ref_velocity=1.0,
+                        viscosity=0.1, device="cpu", **({} if refine is None else dict(refine=refine)))
+    sim.add_geometry(turned([(-ends, -0.5), (ends, -0.5), (ends, 0.5), (-ends, 0.5)], angle), fluid="inside")
+    t = np.array([np.cos(angle), np.sin(angle)])
+    opening = opening or dict(velocity=1.0, profile="parabolic")
+    a = sim.add_opening(-length * t, t, 0.5, **opening)
+    b = sim.add_opening(length * t, -3 * t, 0.6, pressure=0.0)
+    sim.run(time=time)
+    return sim, a, b
+
+
+def error(sim, angle=0.5):
+    w, u, v = along(sim, angle, 0.3)
+    inner = np.abs(w) < 0.42                         # the line between cell centres is not good beside the wall
+    return max(np.abs(u - 1.5 * (1 - 4 * w**2))[inner].max(), np.abs(v)[inner].max())
+
+
+def test_slanted_channel():
+    """The exact profile of a long channel, better with more cells, and what enters leaves."""
+    coarse, fine = channel(16)[0], channel(32)[0]
+    e = error(coarse), error(fine)
+    assert e[1] < 0.03 and e[1] < 0.7 * e[0]
+    # the mass: the volume grows by 2 % on the way, because the pressure and so the density falls
+    flow = [along(fine, 0.5, x, mass=True)[1].mean() for x in (-1.0, 0.0, 1.0)]
+    assert np.ptp(flow) < 0.005 and abs(flow[1] - 1) < 0.02
+
+
+def test_the_vessel_may_go_on_behind_the_cut():
+    """The flow between the cuts is the same as in a vessel that ends there."""
+    a, b = channel(16)[0], channel(16, ends=2.3)[0]
+    assert abs(along(a, 0.5, 0.3)[1] - along(b, 0.5, 0.3)[1]).max() < 1e-3
+
+
+def test_blocks_give_the_same_flow():
+    a, b = channel(16)[0], channel(16, refine=[])[0]
+    assert np.array_equal(a.geometry(), b.geometry())
+    assert np.abs(a.velocity() - b.velocity(level=0)).max() < 1e-11
+
+
+def test_fine_blocks():
+    """Openings and walls in cells of half the size."""
+    sim = channel(16, refine=[((-2, -2), (2, 2), 1)])[0]
+    assert error(sim) < 0.05
+
+
+def test_a_flow_that_changes_in_time():
+    """velocity=f(t): the speed in the channel follows. A pressure instead of a speed: the flow of theory."""
+    speed = lambda t: 0.5 * (1 - np.cos(np.pi * t / 8))                                       # noqa: E731
+    sim, _, _ = channel(16, time=4.0, velocity=speed)               # starts gently: no sound waves
+    # the middle follows about 0.15 later (the way of the sound from the opening): 0.03 less while the speed grows
+    assert along(sim, 0.5, 0.0)[1].mean() == pytest.approx(0.5, abs=0.04)
+    sim.run(time=4.0)
+    assert along(sim, 0.5, 0.0)[1].mean() == pytest.approx(1.0, rel=0.05)
+    sim, _, _ = channel(16, time=20.0, pressure=3.6)               # dp = 12 nu rho u L / h^2 = 3.6 for u = 1, L = 3
+    assert along(sim, 0.5, 0.0)[1].mean() == pytest.approx(1.0, rel=0.05)
+
+
+def branch(refine=None):
+    """A channel that splits into two at +-45 degrees, the same above and below y = 0."""
+    s = np.sqrt(0.5)
+    up = [(0.01, 0.5), (1.2, 1.69), (1.2 + 0.5 * s, 1.69 - 0.5 * s), (0.5, 0)]    # no side through cell centres
+    shape = [(-1.5, 0.5)] + up[:1] + up[1:] + [(x, -y) for x, y in up[-2::-1]] + [(-1.5, -0.5)]
+    sim = lf.Simulation(x=(-2, 2), y=(-2, 2), periodic=(False, False), ref_length=1.0, cells=24, ref_velocity=1.0,
+                        viscosity=0.05, device="cpu", **({} if refine is None else dict(refine=refine)))
+    sim.add_geometry(shape, fluid="inside")
+    sim.add_scalar(0.05, name="drug")
+    sim.add_opening((-1.5, 0), (1, 0), 0.5, velocity=lf.bio.pulse(0.5, 2.0), profile="parabolic", scalar={"drug": 1.0})
+    for y in (1, -1):
+        middle = np.array([1.2 + 0.25 * s, y * (1.69 - 0.25 * s)])
+        sim.add_opening(middle, (-1, -y), 0.3, pressure=0.0)
+    sim.run(time=9.0)
+    return sim
+
+
+@pytest.mark.parametrize("refine", [None, []])
+def test_a_branch_splits_the_flow_in_half(refine):
+    sim = branch(refine)
+    u, c = sim.velocity(), sim["drug"]
+    assert np.abs(u[0] - u[0][:, ::-1]).max() < 1e-10 and np.abs(u[1] + u[1][:, ::-1]).max() < 1e-10
+    assert np.abs(u).max() > 0.3
+    fluid = sim.geometry() == 0
+    assert c[fluid].min() > 0.8 and c[fluid].max() < 1 + 1e-6      # the drug has reached both ends
+
+
+def test_open_ends_of_a_mesh_are_closed_flat():
+    """A tube without its two lids is the same vessel; the flow through it is that of a pipe."""
+    v, t = tube(6, 4, 28, (8, 8), 48)
+    lids = np.any(t >= 96, axis=1)
+    runs = []
+    for tri in (t, t[~lids]):
+        for refine in (None, []):
+            s = lf.Solver((32, 16, 16), tau=0.8, device="cpu", collision="trt", refine=refine)
+            wall = s.add_geometry((v, tri), fluid="inside")
+            r2 = lambda y, z: (y - 8)**2 + (z - 8)**2                                          # noqa: E731
+            i = s.add_boundary("velocity", velocity=lambda x, y, z: (0.04 * np.maximum(1 - r2(y, z) / 36, 0), 0 * x, 0 * x))
+            o = s.add_boundary("pressure")
+            s.mark_opening(i, (4, 8, 8), (1, 0, 0), 6)
+            s.mark_opening(o, (28, 8, 8), (-1, 0, 0), 9)
+            s.run(800)
+            runs.append((s.geometry, s.velocity() * s.density()))
+            assert set(np.unique(s.geometry)) == {0, wall, i, o}
+    for g, u in runs[1:]:
+        assert np.array_equal(g, runs[0][0]) and np.abs(u - runs[0][1]).max() < 1e-12
+    flux = runs[0][1][0][4:28].sum(axis=(1, 2)) / (0.02 * np.pi * 36)
+    assert np.ptp(flux[2:-2]) < 0.01 and abs(flux.mean() - 1) < 0.03
+
+
+def vessel(refine=None):
+    s = lf.Solver((32, 32), device="cpu", refine=refine)
+    s.add_geometry([(4, 8), (28, 8), (28, 24), (4, 24)], fluid="inside")
+    return s
+
+
+@pytest.mark.parametrize("refine", [None, []])
+def test_errors(refine):
+    s = lf.Solver((32, 32), device="cpu", refine=refine)
+    id = s.add_boundary("pressure")
+    with pytest.raises(RuntimeError, match="cut into a vessel"):
+        s.mark_opening(id, (4, 16), (1, 0), 8)
+    for centre, normal, radius, message in (((4, 16), (-1, 0), 8, "no fluid in front"), ((16, 2), (0, 1), 2, "no fluid in front"),
+                                            ((4, 16), (0, 0), 8, "normal"), ((4, 16), (1, 0), 0, "radius")):
+        s = vessel(refine)
+        with pytest.raises(ValueError, match=message):
+            s.mark_opening(s.add_boundary("pressure"), centre, normal, radius)
+            s.run(1)
+
+
+def test_errors_of_add_opening():
+    sim = lf.Simulation(x=(0, 2), y=(0, 2), periodic=(False, False), ref_length=1.0, cells=16, ref_velocity=1.0,
+                        viscosity=0.1, device="cpu")
+    with pytest.raises(RuntimeError, match="cut into a vessel"):
+        sim.add_opening((0.5, 1), (1, 0), 0.5, pressure=0.0)
+    sim.add_geometry([(0.5, 0.5), (1.5, 0.5), (1.5, 1.5), (0.5, 1.5)], fluid="inside")
+    for more, message in ((dict(), "velocity"), (dict(velocity=1.0, pressure=0.0), "one of them"),
+                          (dict(velocity=1.0, profile="round"), "parabolic"), (dict(pressure=0.0, profile="parabolic"), "velocity"),
+                          (dict(velocity=1.0, radius=-1), "radius")):
+        with pytest.raises(ValueError, match=message):
+            sim.add_opening((0.5, 1), (1, 0), **{"radius": 0.5, **more})

@@ -10,7 +10,7 @@ import numpy as _np
 from . import _core
 from . import combinations as _combinations
 from .schemes import scalar_bounds, scheme_name
-from .solver import (Mesh, Solver, _VTK_DEFAULT, _check_porous_shape, _check_vessel, _check_wetted,
+from .solver import (Mesh, Solver, _NO_VESSEL, _VTK_DEFAULT, _behind_opening, _check_porous_shape, _check_vessel, _check_wetted,
                      _damping_parts, _drag_rates, _experimental, _forchheimer, _inside_mesh, _level0_cell, _load_checkpoint,
                      _mesh_volume, _polygon_area, _porous_coverage, _prandtl, _profile_values, _rotation_vector,
                      _run_steps, _set_boundary, _spring_args, _vec3, _vtk_args, _warn_fast, _wetted,
@@ -142,6 +142,7 @@ class RefinedSolver:
         self._porous_shapes = []  # (zone id, inside(x, y, z)), marked in build()
         self._solid_shapes = []  # (wall id, inside(x, y, z)) of staircase bodies, marked in build()
         self._wall_shapes = []  # the same for bodies with an interpolated wall (the solver marks them)
+        self._vessel = False  # a shape with the fluid inside was added
         # every shape of add_geometry, whatever fills it: id -> [max_level or None, lower and upper
         # corner (level-0 cells), its cells are marked (a wall or a porous zone; else an immersed body)]
         self._levels = {}
@@ -263,6 +264,7 @@ class RefinedSolver:
         self._c = _core.RefinedSolver(*self._core_args)
         self._amplitudes, self._porous_shapes, self._solid_shapes = {}, [], []
         self._wall_shapes, self._levels, self._moving_zones = [], {}, {}
+        self._vessel = False
         self._sources, self._sponge = {}, False
         self._sponge_args, self._planes = None, False
         self._drag = self._rotation = None
@@ -556,11 +558,16 @@ class RefinedSolver:
         off = (off + [0.0] * 3)[:3]
         if self.dim == 3 and isinstance(shape, (str, _os.PathLike)):
             shape = load_stl(shape)
+        if self.dim == 3 and vessel:
+            v, t = shape if isinstance(shape, tuple) else (shape.vertices, shape.triangles)
+            shape = Mesh(*_core.close_ends(_np.ascontiguousarray(v, dtype=_np.float64).ravel(),
+                                           _np.ascontiguousarray(t, dtype=_np.int32).ravel()))
         id = self._add_shape(shape, scale, off, str(method).lower(), velocity, angular_velocity,
                              porosity, permeability, forchheimer, spring, max_level, vessel)
         points = shape[0] if isinstance(shape, tuple) and len(shape) == 2 else shape
         points = _np.asarray(points.vertices if isinstance(points, Mesh) else points, dtype=_np.float64)
         points = float(scale) * points[:, :self.dim] + off[:self.dim]
+        self._vessel |= vessel
         moves = velocity is not None or angular_velocity is not None or spring is not None
         cells = (porosity is not None and not moves) or any(
             id == i for i, _ in self._solid_shapes + self._wall_shapes)
@@ -618,6 +625,19 @@ class RefinedSolver:
         if walls:
             self._wall_shapes[-1][0] = id
         return id
+
+    @_setup()
+    def mark_opening(self, id: int, centre, normal, radius: float) -> None:
+        """Let fluid in or out of a vessel through a flat cut in any direction,
+        as :meth:`Solver.mark_opening` (level-0 cells), before :meth:`build`.
+        The cells of every level up to 2 level-0 cells behind the cut become
+        the inlet or outlet."""
+        if not self._vessel:
+            raise RuntimeError(_NO_VESSEL)
+        c, n = _vec3(centre, self.dim), _np.array(_vec3(normal, self.dim))
+        self._c.mark_opening(int(id), c, n.tolist(), float(radius))
+        self._wall_shapes.append([int(id), _functools.partial(
+            _behind_opening, c, n / _np.linalg.norm(n), float(radius))])
 
     def _cover_zones(self, level_of):
         """The edge of a porous shape that moves is one cell of its level wide: its coverage grid

@@ -2214,9 +2214,11 @@ class Simulation:
                 sim.set_boundary("x+", "pressure")
                 wall = sim.add_geometry("artery.stl", scale=1e-3, fluid="inside")
 
-            The surface must be closed. Where blood enters or leaves through
-            a face of the box, let the vessel reach beyond that face; the
-            condition of the face then acts on the part inside the vessel.
+            The surface must be closed, but its ends may be open where they
+            are cut flat. Where blood enters or leaves through a face of the
+            box, let the vessel reach beyond that face; the condition of the
+            face then acts on the part inside the vessel. For an end anywhere
+            else, in any direction, see :meth:`add_opening`.
             The wall is at its exact position between the cells
             (``method="staircase"``: in steps of one cell). It does not move
             and is not porous. On a refined grid (``refine=[]`` is enough)
@@ -2283,6 +2285,94 @@ class Simulation:
             self._springs.append(id)
         if timed:
             self.set_body_motion(id, velocity, angular_velocity)
+        return id
+
+    def add_opening(self, centre, normal, radius: float, velocity=None, pressure=None, profile: str = "flat",
+                    scalar=None, every: float | None = None) -> int:
+        """Let fluid in or out of a vessel (``fluid="inside"`` of
+        :meth:`add_geometry`, added before) through a flat cut in any
+        direction. Returns the id of the opening. An artery that branches::
+
+            sim = lf.Simulation(..., refine=[])
+            wall = sim.add_geometry("artery.stl", scale=1e-3, fluid="inside")
+            sim.add_opening(centre=(0, 0, 0), normal=(1, 0, 0), radius=2e-3,
+                            velocity=lf.bio.pulse(mean=0.2, period=0.8), profile="parabolic")
+            sim.add_opening(centre=(0.04, 0.01, 0), normal=(-0.8, -0.6, 0), radius=1e-3, pressure=0.0)
+            sim.add_opening(centre=(0.04, -0.01, 0), normal=(-0.8, 0.6, 0), radius=1e-3, pressure=0.0)
+
+        Give either ``velocity`` or ``pressure``.
+
+        Parameters
+        ----------
+        centre : sequence of float
+            Middle of the cut (m).
+        normal : sequence of float
+            Direction across the cut that points into the vessel, at an
+            outlet too; of any length.
+        radius : float
+            The cut is a disc of this radius (m), in 2D a line of twice this
+            length. With "flat" it may be larger than the vessel there.
+        velocity : float or function of time, optional
+            Mean speed (m/s) through the cut along ``normal``: positive lets
+            fluid in, negative takes it out. A function ``f(t)`` of the time
+            (s), e.g. :func:`lattiflow.bio.pulse`, changes during the run.
+        pressure : float or function of time, optional
+            Pressure (Pa) at the cut; the flow through it follows.
+        profile : {"flat", "parabolic"}
+            How the velocity varies over the cut: the same everywhere, or as
+            in a long round tube (2D: channel) of this radius, 0 at the edge
+            and 2 times (2D: 1.5 times) the mean in the middle.
+        scalar : optional
+            Values that the fluid brings in, as in :meth:`set_boundary`; also
+            functions of time. A pressure opening lets scalars leave.
+        every : float, optional
+            For functions of time: time (s) between two evaluations. Default:
+            every time step.
+
+        The cut is a staircase of cells unless it lies along an axis: its place
+        is right to about half a cell. On a refined grid call it before the
+        first step.
+        """
+        if (velocity is None) == (pressure is None):
+            raise ValueError("add_opening: give velocity (fluid is let in or taken out at this speed) or "
+                             "pressure, one of them")
+        if profile not in ("flat", "parabolic") or profile != "flat" and velocity is None:
+            raise ValueError(f'add_opening: profile is "flat" or "parabolic" for a velocity, got {profile!r}')
+        c, n = (_np.asarray(v, dtype=_np.float64) for v in (centre, normal))
+        if c.shape != (self.dim,) or n.shape != (self.dim,) or not _np.any(n) or not radius > 0:
+            raise ValueError(f"add_opening: centre and normal have {self.dim} components, the normal is not "
+                             f"zero and the radius is above 0; got {centre!r}, {normal!r}, {radius!r}")
+        n = n / _np.linalg.norm(n)
+        u, parabolic = self.units, profile == "parabolic"
+        # the solver gets the speed `unit` and a factor that can vary in time
+        unit = 0.05 * u.factor("velocity") if callable(velocity) or not velocity else float(velocity)
+
+        def parabola(*x):
+            d = [p - q for p, q in zip(x, c)]
+            r2 = sum(a * a for a in d) - sum(a * b for a, b in zip(d, n))**2
+            s = unit * (2.0 if self.dim == 3 else 1.5) * _np.maximum(1 - r2 / radius**2, 0.0)
+            return [a * s for a in n]
+
+        def at(v, t):
+            if isinstance(v, dict):
+                return {k: at(w, t) for k, w in v.items()}
+            if isinstance(v, (list, tuple)):
+                return [at(w, t) for w in v]
+            return v(t) if callable(v) else v
+
+        def arguments(t, first=False):
+            inlet = velocity is not None
+            v = None if not inlet else unit * n if not parabolic else parabola if first else None  # it stays
+            args = self._inner_boundary("velocity" if inlet else "pressure", v, at(pressure, t) if not inlet else 0.0,
+                                        0.0, at(scalar, t), "auto", None, 90.0)
+            return dict(args, amplitude=at(velocity, t) / unit) if inlet else args
+
+        id = self.solver.add_boundary(**arguments(self.solver.time_step * u.dt, first=True))
+        self.solver.mark_opening(id, (c - self.lower) / u.dx + self.origin, n, radius / u.dx)
+        values = scalar.values() if isinstance(scalar, dict) else scalar if isinstance(scalar, (list, tuple)) else [scalar]
+        if any(callable(v) for v in (velocity, pressure, *values)):
+            self._set_timed(("opening", id), every, lambda step, k: self.solver.update_boundary(
+                id, **arguments((step + k / 2) * u.dt)))
         return id
 
     def _shape_levels(self, max_level):

@@ -432,6 +432,17 @@ def _check_vessel(fluid, method, velocity, angular_velocity, spring, porosity) -
     return fluid == "inside"
 
 
+_NO_VESSEL = ('mark_opening: an opening is cut into a vessel: add that first, add_geometry(shape, fluid="inside") '
+              "(on a regular grid after setting geometry, which removes it)")
+
+
+def _behind_opening(centre, normal, radius, x, y, z):
+    """The cells of an opening as the solver marks them (geometry.hpp, behind_opening)."""
+    d = [p - c for p, c in zip((x, y, z), centre)]
+    s = sum(a * b for a, b in zip(d, normal))
+    return (s <= 1e-3) & (s >= -2.0) & (sum(a * a for a in d) - s * s <= radius**2)
+
+
 def _wetted(sim, id, contact_angle):
     """The body ``id`` of add_geometry with its contact angle."""
     if contact_angle != 90:
@@ -758,6 +769,7 @@ class Solver:
         self._timed = {}  # name -> [every, update(step, every), step of the last update] (Simulation)
         self._profiles = {}     # id -> inlet profile (dim, *shape), stored with the geometry
         self._geometry_set = False
+        self._vessel = False    # a shape with the fluid inside was added
         self._porous_at_rest = {}  # zone id -> (shape, scale, offset) of a porous shape at rest
         self._sources = {}      # scalar index -> it has a source term (set_scalar_source)
         self._reactions = {}    # scalar index -> its reaction (set_reaction)
@@ -1003,8 +1015,10 @@ class Solver:
             inlet or outlet there. The wall is at its exact position as for
             a body (``method`` "auto", "interpolated" or "staircase"), and
             :meth:`boundary_force` gives the force of the fluid on it. The
-            surface must be closed; where the flow enters or leaves through a
-            face of the box, let the shape reach beyond that face. The vessel
+            surface must be closed, but its ends may be open where they are
+            cut flat: they get a flat lid. Where the flow enters or leaves
+            through a face of the box, let the shape reach beyond that face;
+            for any other place see :meth:`mark_opening`. The vessel
             does not move and is not porous. One vessel per grid: a second
             one would make the first solid.
 
@@ -1057,6 +1071,7 @@ class Solver:
             id = self._c.add_geometry_mesh(_np.ascontiguousarray(shape.vertices).ravel(),
                                            _np.ascontiguousarray(shape.triangles).ravel(),
                                            float(scale), off, method, v, w, sp, dof, vessel)
+            self._vessel |= vessel
             if spring is not None:
                 _experimental("A spring-mounted body in 3D")
             self._in_use |= {key} - {None}
@@ -1067,8 +1082,36 @@ class Solver:
         sp, dof = _spring_args(spring, _polygon_area(pts) * scale**2, 2)
         id = self._c.add_geometry_polygon(_np.ascontiguousarray(pts).ravel(), float(scale),
                                           off, method, v, w, sp, dof, vessel)
+        self._vessel |= vessel
         self._in_use |= {key} - {None}
         return _wetted(self, id, contact_angle)
+
+    def mark_opening(self, id: int, centre, normal, radius: float) -> None:
+        """Let fluid in or out of a vessel (``fluid="inside"`` of
+        :meth:`add_geometry`, added before) through a flat cut in any
+        direction, e.g. at the end of a branch of an artery::
+
+            wall = sim.add_geometry("artery.stl", fluid="inside")
+            inlet = sim.add_boundary("velocity", velocity=(0.03, 0.04, 0.0))
+            sim.mark_opening(inlet, centre=(10, 12, 40), normal=(0.6, 0.8, 0.0), radius=8)
+
+        id: from :meth:`add_boundary`, of the kind "velocity" or "pressure".
+        centre, radius: the cut is a disc (2D: a line, ``radius`` is half its
+            length), in cells. It may be larger than the vessel there.
+        normal: direction across the cut that points into the vessel, of any
+            length.
+
+        The cells up to 2 cells behind the cut become the inlet or outlet. The
+        vessel may end at the cut or go on behind it; what lies further behind
+        is cut off. An inlet or outlet that is not along an axis is a
+        staircase of cells: its place is right to about half a cell, the
+        amount of fluid through it is not affected by that.
+        """
+        if not self._vessel:
+            raise RuntimeError(_NO_VESSEL)
+        self._c.mark_opening(int(id), _vec3(centre, self.dim), _vec3(normal, self.dim), float(radius))
+        if int(id) in self._profiles:  # a profile lives on the marked cells
+            self._c.set_boundary_profile(int(id), self._profiles[int(id)])
 
     def _motion(self, velocity, angular_velocity):
         v = _vec3(velocity if velocity is not None else [0.0] * self.dim, self.dim)
@@ -2049,6 +2092,7 @@ class Solver:
             raise ValueError("geometry ids must be in 0..255")
         self._c.set_geometry(_np.ascontiguousarray(ids, dtype=_np.uint8).ravel())
         self._geometry_set = True
+        self._vessel = False
         self._porous_at_rest = {}
         for id, u in self._profiles.items():  # inlet profiles live on the marked cells
             self._c.set_boundary_profile(id, u)

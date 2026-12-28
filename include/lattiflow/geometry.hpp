@@ -41,7 +41,38 @@ struct Placement {
   std::array<double, 3> offset{0.0, 0.0, 0.0};
 };
 
+// A flat cut through a vessel (GeometryOptions::fluid_inside) where fluid enters or leaves: a disc,
+// in 2D a line. Its boundary cells are those up to 2 level-0 cells behind it. See mark_opening().
+struct Opening {
+  std::array<double, 3> centre{0.0, 0.0, 0.0};
+  std::array<double, 3> normal{1.0, 0.0, 0.0};  // points into the fluid; any length
+  double radius = 0.0;
+};
+
+// `mesh` with a flat lid on every flat end where its surface is cut open, as the ends of a scanned
+// vessel often are. A mesh without holes comes back as it is. std::invalid_argument for a hole that is
+// not flat.
+Mesh close_ends(const Mesh& mesh);
+
 namespace detail {
+
+// The opening with a normal of length 1; std::invalid_argument for one without size or direction.
+Opening checked_opening(Opening o, int dim);
+// The way from the cut to x along the normal: > 0 on the side of the fluid.
+inline double before_opening(const Opening& o, const std::array<double, 3>& x) {
+  return (x[0] - o.centre[0]) * o.normal[0] + (x[1] - o.centre[1]) * o.normal[1] +
+         (x[2] - o.centre[2]) * o.normal[2];
+}
+// Cells whose centre lies in the cut (to rounding) belong to the opening.
+constexpr double kOpeningEdge = 1e-3;
+inline bool behind_opening(const Opening& o, const std::array<double, 3>& x) {
+  const double s = before_opening(o, x);
+  if (s > kOpeningEdge || s < -2.0) return false;
+  double r2 = -s * s;
+  for (int a = 0; a < 3; ++a) r2 += (x[a] - o.centre[a]) * (x[a] - o.centre[a]);
+  return r2 <= o.radius * o.radius;
+}
+[[noreturn]] void opening_without_fluid();
 
 // Lattice directions for link fractions: c[i] = (cx, cy, cz).
 struct Directions {

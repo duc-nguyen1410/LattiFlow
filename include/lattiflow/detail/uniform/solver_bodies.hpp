@@ -242,6 +242,12 @@ auto KokkosSolver<S, Exec, Real>::add_body(const detail::Raster& r, const Geomet
       link_qs_[it->second][L.dir] = L.q;
     }
   }
+  ids_changed();
+  return id;
+}
+
+template <class S, class Exec, class Real>
+void KokkosSolver<S, Exec, Real>::ids_changed() {
   long long fluid = 0, special = 0;
   for (CellId c : ids_host_) {
     if (c != kFluid) ++special;
@@ -251,7 +257,43 @@ auto KokkosSolver<S, Exec, Real>::add_body(const detail::Raster& r, const Geomet
   has_boundaries_ = special > 0;
   upload_ids();
   upload_links();
-  return id;
+}
+
+template <class S, class Exec, class Real>
+void KokkosSolver<S, Exec, Real>::mark_opening(CellId id, const Opening& opening) {
+  if (!is_boundary(id) || id >= next_id_)
+    throw std::invalid_argument("lattiflow::mark_opening: id " + std::to_string(int(id)) +
+                                " was not returned by add_boundary()");
+  const Opening o = detail::checked_opening(opening, S::dim);
+  const std::array<int, 3> n{cfg_.nx, cfg_.ny, cfg_.nz};
+  const auto index = [&](int x, int y, int z) { return (std::size_t(x) * n[1] + y) * n[2] + z; };
+  const auto centre = [](int x, int y, int z) {
+    return std::array<double, 3>{x + 0.5, y + 0.5, S::dim == 3 ? z + 0.5 : 0.0};
+  };
+  std::vector<std::size_t> cells;
+  bool fluid = false;  // in front of the opening
+  for (int x = 0; x < n[0]; ++x)
+    for (int y = 0; y < n[1]; ++y)
+      for (int z = 0; z < n[2]; ++z) {
+        if (!detail::behind_opening(o, centre(x, y, z))) continue;
+        cells.push_back(index(x, y, z));
+        for (int i = 1; i < S::Q && !fluid; ++i) {
+          const int a = x + S::cx(i), b = y + S::cy(i), c = z + S::cz(i);
+          fluid = a >= 0 && b >= 0 && c >= 0 && a < n[0] && b < n[1] && c < n[2] && !ids_host_.empty() &&
+                  !is_boundary(ids_host_[index(a, b, c)]) &&
+                  detail::before_opening(o, centre(a, b, c)) > detail::kOpeningEdge;
+        }
+      }
+  if (!fluid) detail::opening_without_fluid();
+  for (std::size_t c : cells) ids_host_[c] = id;
+  // The links into these cells ended at the wall of the vessel.
+  for (const auto& [cell, row] : link_rows_) {
+    const int x = int(cell / (std::int64_t(n[1]) * n[2])), y = int((cell / n[2]) % n[1]), z = int(cell % n[2]);
+    for (int i = 1; i < S::Q; ++i)
+      if (link_qs_[row][i] >= 0 && ids_host_[index(x + S::cx(i), y + S::cy(i), z + S::cz(i))] == id)
+        link_qs_[row][i] = -1.0f;
+  }
+  ids_changed();
 }
 
 template <class S, class Exec, class Real>

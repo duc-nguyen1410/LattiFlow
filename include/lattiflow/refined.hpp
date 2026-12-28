@@ -411,6 +411,8 @@ class RefinedSolver {
   // Returns the body's id.
   virtual CellId add_geometry(const Mesh& mesh, const GeometryOptions& options = {}) = 0;
   virtual CellId add_geometry(const Polygon& polygon, const GeometryOptions& options = {}) = 0;
+  // As Solver::mark_opening (level-0 units), before build(), which marks the cells of every level.
+  virtual void mark_opening(CellId id, const Opening& opening) = 0;
   // Everything below is in level-0 lattice units: positions in level-0
   // cells, velocities in lattice units (the same number on every level),
   // angular velocity per level-0 step, force and torque per level-0 step

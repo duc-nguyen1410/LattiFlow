@@ -272,6 +272,51 @@ void RefinedKokkosSolver<S, Exec, Real, B>::mark_wall_bodies(int level,
               ids[k] = wall_bodies_[w].id;
     }
   }
+  const double h = std::ldexp(1.0, -level);
+  for (const auto& [id, o] : openings_) {
+    std::size_t k = 0;
+    for (const auto& c : corners)
+      for (int cz = 0; cz < ez; ++cz)
+        for (int cy = 0; cy < extent; ++cy)
+          for (int cx = 0; cx < extent; ++cx, ++k)
+            if (behind_opening(o, {(wrapped(c[0] + cx, g[0]) + 0.5) * h, (wrapped(c[1] + cy, g[1]) + 0.5) * h,
+                                   D == 3 ? (wrapped(c[2] + cz, g[2]) + 0.5) * h : 0.0}))
+              ids[k] = id;
+  }
+}
+
+template <class S, class Exec, class Real, int B>
+void RefinedKokkosSolver<S, Exec, Real, B>::mark_opening(CellId id, const Opening& opening) {
+  if (!levels_.empty())
+    throw std::logic_error("lattiflow::RefinedSolver::mark_opening: call it before build(), which marks the cells");
+  if (!is_boundary(id) || id >= next_id_)
+    throw std::invalid_argument("lattiflow::RefinedSolver::mark_opening: id " + std::to_string(int(id)) +
+                                " was not returned by add_boundary()");
+  openings_.push_back({id, checked_opening(opening, D)});
+}
+
+template <class S, class Exec, class Real, int B>
+void RefinedKokkosSolver<S, Exec, Real, B>::check_openings(const std::vector<LevelTables>& t) const {
+  for (const auto& [id, o] : openings_) {
+    bool fluid = false;
+    for (int L = 0; L < int(t.size()) && !fluid; ++L) {
+      const double h = std::ldexp(1.0, -L);
+      for (int b = 0; b < t[L].nblocks && !fluid; ++b)
+        for (int r = 0; r < Shape::interior && !fluid; ++r) {
+          int x, y, z;
+          Shape::coords(r, x, y, z);
+          const CellId* flags = &t[L].flags[std::size_t(b) * Shape::cells];
+          if (flags[Shape::index(x, y, z)] != id) continue;
+          for (int i = 1; i < S::Q && !fluid; ++i) {
+            const int n[3] = {x + S::cx(i), y + S::cy(i), z + S::cz(i)};
+            const auto at = [&](int a) { return (t[L].coords[b][a] * B + n[a] + 0.5) * h; };
+            fluid = !is_boundary(flags[Shape::index(n[0], n[1], n[2])]) &&
+                    before_opening(o, {at(0), at(1), D == 3 ? at(2) : 0.0}) > kOpeningEdge;
+          }
+        }
+    }
+    if (!fluid) opening_without_fluid();
+  }
 }
 
 template <class S, class Exec, class Real, int B>

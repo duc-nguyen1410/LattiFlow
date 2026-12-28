@@ -663,6 +663,10 @@ class Solver {
   // body acts through a force on the fluid near its surface.
   virtual CellId add_geometry(const Mesh& mesh, const GeometryOptions& options = {}) = 0;
   virtual CellId add_geometry(const Polygon& polygon, const GeometryOptions& options = {}) = 0;
+  // Make the cells of an opening of a vessel (GeometryOptions::fluid_inside, added before) cells of
+  // boundary `id`, a Velocity or Pressure boundary: an inlet or outlet in any direction.
+  // std::invalid_argument if there is no fluid in front of it.
+  virtual void mark_opening(CellId id, const Opening& opening) = 0;
   // Hydrodynamic force (fx, fy, fz) and torque (tx, ty, tz) about `centre` on
   // the cells of boundary id `id`, by momentum exchange, in lattice units per
   // time step (force on the body, from the fluid). For an IBM body: minus the

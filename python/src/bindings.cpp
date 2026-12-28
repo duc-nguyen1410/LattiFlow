@@ -482,6 +482,9 @@ NB_MODULE(_core, m) {
   m.def("save_stl", [](const FlatIn<double>& v, const FlatIn<int>& t, const std::string& path) {
     lattiflow::save_stl(make_mesh(v, t), path);
   });
+  m.def("close_ends", [](const FlatIn<double>& v, const FlatIn<int>& t) {
+    return mesh_arrays(lattiflow::close_ends(make_mesh(v, t)));
+  });
   m.def("sphere_mesh", [](std::array<double, 3> c, double r, int subdivisions) {
     return mesh_arrays(lattiflow::sphere_mesh(c, r, subdivisions));
   });
@@ -574,6 +577,10 @@ NB_MODULE(_core, m) {
                poly.points.push_back({points.data()[k], points.data()[k + 1]});
              return int(p.s().add_geometry(
                  poly, make_geometry_options(scale, offset, method, velocity, omega, spring, dof, fluid_inside)));
+           })
+      .def("mark_opening",
+           [](PySolver& p, int id, std::array<double, 3> centre, std::array<double, 3> normal, double radius) {
+             p.s().mark_opening(lattiflow::CellId(id), {centre, normal, radius});
            })
       .def("set_body_motion",
            [](PySolver& p, int id, std::array<double, 3> velocity, std::array<double, 3> omega) {
@@ -1193,6 +1200,10 @@ NB_MODULE(_core, m) {
                poly.points.push_back({points.data()[k], points.data()[k + 1]});
              return int(p.s().add_geometry(
                  poly, make_geometry_options(scale, offset, method, velocity, omega, spring, dof, fluid_inside)));
+           })
+      .def("mark_opening",
+           [](PyRefined& p, int id, std::array<double, 3> centre, std::array<double, 3> normal, double radius) {
+             p.s().mark_opening(lattiflow::CellId(id), {centre, normal, radius});
            })
       .def("set_body_motion",
            [](PyRefined& p, int id, std::array<double, 3> velocity, std::array<double, 3> omega) {

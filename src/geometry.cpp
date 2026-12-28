@@ -10,6 +10,8 @@
 #include <sstream>
 #include <stdexcept>
 #include <system_error>
+#include <utility>
+#include <vector>
 
 namespace lattiflow {
 
@@ -156,6 +158,64 @@ Polygon circle_polygon(std::array<double, 2> c, double r, int points) {
   return p;
 }
 
+Mesh close_ends(const Mesh& mesh) {
+  // Edges that belong to an odd number of triangles, with equal vertices taken as one (an STL file
+  // that was not read by load_stl() may repeat them).
+  std::map<V3, int> ids;
+  std::map<std::pair<int, int>, bool> open;
+  for (const auto& t : mesh.triangles) {
+    int id[3];
+    for (int k = 0; k < 3; ++k) id[k] = ids.try_emplace(mesh.vertices[t[k]], t[k]).first->second;
+    for (int k = 0; k < 3; ++k)
+      if (id[k] != id[(k + 1) % 3]) open[std::minmax(id[k], id[(k + 1) % 3])] ^= true;
+  }
+  std::map<int, std::vector<int>> next;
+  for (const auto& [edge, is_open] : open)
+    if (is_open) {
+      next[edge.first].push_back(edge.second);
+      next[edge.second].push_back(edge.first);
+    }
+  Mesh out = mesh;
+  // Every vertex has an even number of these edges, so that a walk along them comes back to its start.
+  while (!next.empty()) {
+    const int start = next.begin()->first;
+    std::vector<int> ring;
+    int at = start;
+    do {
+      ring.push_back(at);
+      const int to = next[at].back();
+      next[at].pop_back();
+      auto& back = next[to];
+      back.erase(std::find(back.begin(), back.end(), at));
+      for (int v : {at, to})
+        if (next[v].empty()) next.erase(v);
+      at = to;
+    } while (at != start);
+    V3 m{0, 0, 0}, normal{0, 0, 0};
+    for (int v : ring)
+      for (int a = 0; a < 3; ++a) m[a] += mesh.vertices[v][a] / double(ring.size());
+    const auto corner = [&](std::size_t k) { return sub(mesh.vertices[ring[k % ring.size()]], m); };
+    for (std::size_t k = 0; k < ring.size(); ++k) {
+      const V3 c = cross(corner(k), corner(k + 1));
+      for (int a = 0; a < 3; ++a) normal[a] += c[a];
+    }
+    const double size = std::sqrt(dot(normal, normal));  // twice the area
+    double off = 0;
+    for (std::size_t k = 0; k < ring.size(); ++k) off = std::max(off, std::abs(dot(corner(k), normal)));
+    if (!(size > 0) || off > 0.02 * size * std::sqrt(size / 2))
+      throw std::invalid_argument(
+          "lattiflow::add_geometry: fluid inside a shape needs a closed surface, and this mesh has a hole with " +
+          std::to_string(ring.size()) + " edges that is not flat, near (" + std::to_string(m[0]) + ", " +
+          std::to_string(m[1]) + ", " + std::to_string(m[2]) + ") in the units of the mesh. Close it, or cut the "
+          "end of the vessel flat: flat ends are closed here");
+    const int centre = int(out.vertices.size());
+    out.vertices.push_back(m);
+    for (std::size_t k = 0; k < ring.size(); ++k)
+      out.triangles.push_back({ring[k], ring[(k + 1) % ring.size()], centre});
+  }
+  return out;
+}
+
 namespace detail {
 
 namespace {
@@ -199,22 +259,6 @@ void swap_sides(std::vector<std::uint8_t>& inside, std::vector<std::int64_t>& li
     if ((inside[c] ^= 1) != 0) list.push_back(std::int64_t(c));
 }
 
-// A vessel with a hole in its surface has no inside: rays through the hole count wrongly.
-void require_closed(const std::vector<V3>& v, const std::vector<std::array<int, 3>>& tris) {
-  std::map<V3, int> ids;
-  std::map<std::pair<int, int>, int> edges;  // -> number of triangles with this edge
-  for (const auto& t : tris) {
-    int id[3];
-    for (int k = 0; k < 3; ++k) id[k] = ids.try_emplace(v[t[k]], int(ids.size())).first->second;
-    for (int k = 0; k < 3; ++k) ++edges[std::minmax(id[k], id[(k + 1) % 3])];
-  }
-  const auto open = std::count_if(edges.begin(), edges.end(), [](const auto& e) { return e.second % 2 != 0; });
-  if (open > 0)
-    throw std::invalid_argument("lattiflow::add_geometry: fluid inside a shape needs a closed surface, and " +
-                                std::to_string(open) + " edges of this mesh belong to one triangle only. Close "
-                                "the ends of the vessel, outside the box if the flow enters or leaves there");
-}
-
 // Links: for every inside cell s and direction k, the fluid cell f = s - c_k
 // gets the fraction q of its link f -> f + c_k at which `hit` finds the surface.
 template <class Hit>
@@ -240,14 +284,29 @@ void make_links(const std::vector<std::uint8_t>& inside, const std::vector<std::
 
 }  // namespace
 
-Raster rasterize(const Mesh& mesh_in, const Placement& place, std::array<int, 3> n,
+Opening checked_opening(Opening o, int dim) {
+  if (dim == 2) o.centre[2] = o.normal[2] = 0;
+  const double size = std::sqrt(dot(o.normal, o.normal));
+  if (!(size > 0 && std::isfinite(size)) || !(o.radius > 0 && std::isfinite(o.radius)))
+    throw std::invalid_argument("lattiflow::mark_opening: an opening needs a normal that is not zero and a radius > 0");
+  for (double& a : o.normal) a /= size;
+  return o;
+}
+
+void opening_without_fluid() {
+  throw std::invalid_argument("lattiflow::mark_opening: no fluid in front of an opening. Its centre must lie in the end of "
+                              "the vessel and its normal must point into the vessel");
+}
+
+Raster rasterize(const Mesh& mesh_given, const Placement& place, std::array<int, 3> n,
                  const Directions& d, std::array<int, 3> lo, bool fluid_inside) {
-  if (mesh_in.triangles.empty()) throw std::invalid_argument("lattiflow: empty mesh");
+  if (mesh_given.triangles.empty()) throw std::invalid_argument("lattiflow: empty mesh");
+  const Mesh closed = fluid_inside ? close_ends(mesh_given) : Mesh{};
+  const Mesh& mesh_in = fluid_inside ? closed : mesh_given;
   std::vector<V3> v(mesh_in.vertices.size());
   for (std::size_t k = 0; k < v.size(); ++k)
     for (int a = 0; a < 3; ++a) v[k][a] = place.scale * mesh_in.vertices[k][a] + place.offset[a];
   const auto& tris = mesh_in.triangles;
-  if (fluid_inside) require_closed(v, tris);
 
   // Crossings of the +x ray through every (y, z) row centre.
   std::vector<std::vector<double>> crossings(std::size_t(n[1]) * n[2]);

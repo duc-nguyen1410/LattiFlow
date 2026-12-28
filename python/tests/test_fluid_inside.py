@@ -165,11 +165,13 @@ def test_what_does_not_go_together_is_an_error(more, message, refine):
         s.add_geometry(lf.circle((16, 16), 8), **{"fluid": "inside", **more})
 
 
-def test_a_mesh_with_a_hole_is_an_error():
+@pytest.mark.parametrize("refine", [None, []])
+def test_a_mesh_with_a_hole_is_an_error(refine):
+    """A flat end may be open (test_openings.py); a hole in the side of a tube is not flat."""
     v, t = tube(4, 2, 14, (8, 8))
-    s = lf.Solver((16, 16, 16), device="cpu")
-    with pytest.raises(ValueError, match="closed surface.*edges"):
-        s.add_geometry((v, t[:-2]), fluid="inside")
+    s = lf.Solver((16, 16, 16), device="cpu", refine=refine)
+    with pytest.raises(ValueError, match="hole with .* not flat"):
+        s.add_geometry((v, t[80:]), fluid="inside")
 
 
 @pytest.mark.parametrize("refine", [None, []])
@@ -253,8 +255,9 @@ def test_a_moving_body_beside_blocks_that_are_left_out():
         return s, body
     (a, i), (b, j) = run(True), run(False)
     assert len(a.blocks) == 13 and len(b.blocks) == 24                                # the rows of y < 32, and one for the rest
-    assert np.array_equal(a.velocity(), b.velocity()) and np.abs(a.velocity()).max() > 0.01
-    assert np.array_equal(a.boundary_force(i)[0], b.boundary_force(j)[0])
+    # to rounding: the threads add the forces of the markers in any order
+    assert np.abs(a.velocity() - b.velocity()).max() < 1e-14 and np.abs(a.velocity()).max() > 0.01
+    assert np.allclose(a.boundary_force(i)[0], b.boundary_force(j)[0], rtol=1e-9)
 
 
 def test_adaptive_refinement_in_a_vessel():
@@ -269,7 +272,3 @@ def test_adaptive_refinement_in_a_vessel():
     a, b = run(True), run(False)
     assert np.array_equal(a.velocity(), b.velocity()) and np.abs(a.velocity()).max() > 1e-4
     assert len(a.blocks) < len(b.blocks)
-
-
-if __name__ == "__main__":
-    print([round(decay(c)[0], 5) for c in (16, 32, 64)], round(decay(32, levels=1)[0], 5), round(decay(64, method="staircase")[0], 5))

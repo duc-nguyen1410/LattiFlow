@@ -377,6 +377,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::create_levels(const std::set<Key>& l
   for (int L = 0; L < nlev; ++L)
     for (const auto& c : t[L].solid.places) tree.nodes[tree.make({L, c[0], c[1], c[2]})].block = t[L].solid.block;
   make_tables<D, B>(tree, t, geometry_eval());
+  check_openings(t);
   make_wall_links(t);
 
   has_boundaries_ = false;

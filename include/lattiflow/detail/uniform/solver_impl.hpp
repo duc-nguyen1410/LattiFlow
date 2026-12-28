@@ -236,6 +236,8 @@ class KokkosSolver final
 
   CellId add_geometry(const Polygon& polygon, const GeometryOptions& o) override;
 
+  void mark_opening(CellId id, const Opening& opening) override;
+
   void set_body_motion(CellId id, std::array<double, 3> velocity,
                        std::array<double, 3> angular_velocity) override;
 
@@ -597,6 +599,9 @@ class KokkosSolver final
   // Mark a rasterised body as a new wall id; with interpolated bounce-back,
   // record the link fractions of the fluid cells next to it.
   CellId add_body(const detail::Raster& r, const GeometryOptions& o);
+
+  // Count and upload the cell ids and the link fractions after cells were marked.
+  void ids_changed();
 
   void upload_ids();
 

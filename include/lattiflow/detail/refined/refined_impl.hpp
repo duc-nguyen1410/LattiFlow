@@ -366,6 +366,8 @@ class RefinedKokkosSolver final : public RefinedSolver {
 
   CellId add_geometry(const Polygon& poly, const GeometryOptions& o) override;
 
+  void mark_opening(CellId id, const Opening& opening) override;
+
   // An IBM body: the force sums of its level (refined_ibm.hpp). A boundary id
   // of the geometry: momentum exchange over its links on every level
   // (refined_force.hpp), from the populations at the end of the last level-0
@@ -908,6 +910,9 @@ class RefinedKokkosSolver final : public RefinedSolver {
   // at a level only if a cube reaches into its window there.
   void mark_wall_bodies(int level, const std::vector<std::array<int, 3>>& corners, int extent,
                         std::vector<CellId>& ids) const;
+
+  // std::invalid_argument for an opening without fluid in front of it.
+  void check_openings(const std::vector<LevelTables>& t) const;
 
   // The link fractions of every level from the block tables, on the device.
   void make_wall_links(const std::vector<LevelTables>& t);
@@ -1461,6 +1466,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
   bool brinkman_ = false;  // Level::sponge holds a Brinkman field (set_brinkman)
   RefinedIbm<S, Exec, Real, B> ibm_;  // immersed bodies (refined_ibm.hpp)
   std::vector<WallBody> wall_bodies_;  // resting bodies with an interpolated wall (refined_links.hpp)
+  std::vector<std::pair<CellId, Opening>> openings_;  // of a vessel (mark_opening())
   mutable std::map<std::pair<int, int>, WallRaster> wall_rasters_;  // (body, level), during build()
   std::array<double, 3> gravity_{0.0, 0.0, 0.0};
   std::vector<ScalarInfo> scalars_;
