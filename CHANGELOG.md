@@ -91,6 +91,8 @@ All notable changes to LattiFlow are listed here. The format follows
   a tile for each field at the top and short cards. The table by feature and the notes about the scripts stand at the end.
 - Pages of `room_air.py`, `river_outfall.py`, `heart_waves.py`, `wind_farm.py`, `capillary_pulse.py`, `planet_core.py` and
   `stokes_ekman.py`.
+- Page of `rising_bubble.py`: two films of a grid whose blocks follow the bubble, with cells 16 times as large far away as at the
+  interface (`--adaptive --max-level 4`).
 - Methods: page "Functions of the user in every cell" with a picture, and the time scheme of a reaction on the page about scalars.
 - Reading the code: the picture of the layers and the tables name the folders of `include/lattiflow/detail/`.
 - Pitfalls: a run on the CPU that almost stops because other programs are busy, with measured times and the remedy.
