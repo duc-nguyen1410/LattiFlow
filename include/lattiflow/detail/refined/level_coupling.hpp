@@ -20,6 +20,7 @@
 #include "lattiflow/detail/cell/equilibrium.hpp"
 #include "lattiflow/detail/cell/hrr.hpp"
 #include "lattiflow/detail/refined/refined_moments.hpp"
+#include "lattiflow/detail/formula/viscosity.hpp"
 
 namespace lattiflow::detail {
 
@@ -285,7 +286,10 @@ struct HaloFill {
   static constexpr bool kSources = !std::is_same_v<Src, NoBlockSources>;
   using SS = ScalarLattice<S>;
   static constexpr int K = kMoments<S::dim>, KS = kScalarMoments<S::dim>;
-  static constexpr int KR = kRecord<S::dim>;
+  // With a viscosity per cell (ViscosityModel) the last column of a record is the viscosity of its cell, in
+  // units of level 0.
+  static constexpr bool kNu = kIsViscosity<Model>;
+  static constexpr int KR = kRecord<S::dim> + (kNu ? 1 : 0);
   HaloView entries;
   FView dst;                     // this level, current time
   MView coarse_old, coarse_new;  // moments of level - 1 at t_c and t_c + dt_c (or empty)
@@ -322,6 +326,7 @@ struct HaloFill {
   KOKKOS_FORCEINLINE_FUNCTION void coarse_at(int r, Real* m) const {
     for (int j = 0; j < nm(); ++j)
       m[j] = (Real(1) - w) * coarse_old(r, j) + w * coarse_new(r, j);
+    if constexpr (kNu) m[KR - 1] = (Real(1) - w) * coarse_old(r, KR - 1) + w * coarse_new(r, KR - 1);
   }
   // Difference of a moment per coarse cell: mc at a coarse record, mm and mp at its two
   // neighbours, as far as there are any (hm, hp).
@@ -331,11 +336,13 @@ struct HaloFill {
   // Average of the fine records of halo cell e.
   KOKKOS_FORCEINLINE_FUNCTION void mean_of_fine(const HaloEntry& e, Real* m) const {
     constexpr int n = S::dim == 2 ? 4 : 8;
-    for (int j = 0; j < nm(); ++j) {
+    const auto mean = [&](int j) {
       Real sum = 0;
       for (int c = 0; c < n; ++c) sum += fine(e.m[c], j);
       m[j] = sum / Real(n);
-    }
+    };
+    for (int j = 0; j < nm(); ++j) mean(j);
+    if constexpr (kNu) mean(KR - 1);
   }
   // Moments of face neighbour n of coarse record r, in coarse-level terms;
   // false if there are none.
@@ -348,14 +355,30 @@ struct HaloFill {
       // level: j differs by the level's half force, and the non-equilibrium
       // parts scale with tau dx (factor 1 / scale_c).
       constexpr int nf = S::dim == 2 ? 4 : 8;
-      for (int j = 0; j < nm(); ++j) {
+      const auto mean = [&](int j) {
         Real sum = 0;
         for (int c = 0; c < nf; ++c) sum += own(stencil(r, 9 * n + 1 + c), j);
         m[j] = sum / Real(nf);
-      }
+      };
+      for (int j = 0; j < nm(); ++j) mean(j);
+      if constexpr (kNu) mean(KR - 1);
       to_coarse(m, n);
     }
     return kind != 0;
+  }
+
+  // With a viscosity per cell: the relaxation times of the record on its level (2^-L = ls) and on the target
+  // level (lt), and with them the factors of neq_scales(). Returns the collision of the target cell, om its rate.
+  KOKKOS_FORCEINLINE_FUNCTION CollisionModel<Real> viscosity_scales(const Real* m, const Real* fs, Real ls, Real lt,
+                                                                    Real& om, Real& sp, Real& sm) const {
+    const Real nu3 = Real(3) * m[KR - 1];
+    const Real ts = nu3 / ls + Real(0.5), tt = nu3 / lt + Real(0.5);
+    CollisionModel<Real> c = model;
+    c.cs2 = 0;
+    c.lambda = bounded_lambda(model.lambda, tt);
+    neq_scales<S>(c, m, fs, ts, tt, lt / ls, bounded_lambda(model.lambda, ts), c.lambda, sp, sm);
+    om = Real(1) / tt;
+    return c;
   }
 
   // Scalar s with an eddy diffusivity, whose relaxation times are local as those of the flow in
@@ -393,7 +416,12 @@ struct HaloFill {
     Real half = Real(0.5);                 // of the force part: 0 with ForceTerm::FirstOrder
     if constexpr (kGeneral) {  // even and odd parts scale with tau_+ and tau_-
       Real sp, sm;
-      nu = neq_scales<S>(model, m, f, tau_l, tau_lc, Real(2), model.lambda, lam_c, sp, sm);
+      if constexpr (kNu) {
+        Real om;
+        viscosity_scales(m, f, lev, lev_c, om, sp, sm);
+      } else {
+        nu = neq_scales<S>(model, m, f, tau_l, tau_lc, Real(2), model.lambda, lam_c, sp, sm);
+      }
       k = sp - Real(1);
       k3 = sm;
       half *= model.second;
@@ -479,9 +507,12 @@ struct HaloFill {
       }
       const Real kn = (Real(1) - om) * sc;
       if constexpr (kSources) {
+        if (src.keep[s].data() != nullptr) src.keep[s](dst_cell, dst_block) = c;
         if (src.scalar.on[s]) {  // the equilibrium part holds C + Q/2
-          const Real ce = c + Real(0.5) * src.scalar.source(s, dst_cell, dst_block, 0, ru[0],
-                                                            ru[1], ru[2], c);
+          Real q = src.scalar.source(s, dst_cell, dst_block, 0, ru[0], ru[1], ru[2], c);
+          if constexpr (Src::kReact)
+            q += src.react.rate(s, dst_cell, dst_block, [&](int o) { return o == s ? c : m[K + o * KS]; });
+          const Real ce = c + Real(0.5) * q;
           for (int i = 0; i < SS::Q; ++i) {
             const Real cx = Real(SS::cx(i)), cy = Real(SS::cy(i)), cz = Real(SS::cz(i));
             const Real cru = cx * ru[0] + cy * ru[1] + cz * ru[2];
@@ -509,16 +540,22 @@ struct HaloFill {
       Real mc[KR];
       coarse_at(e.m[0], mc);
       for (int j = 0; j < nm(); ++j) m[j] = mc[j];
+      if constexpr (kNu) m[KR - 1] = mc[KR - 1];
       for (int d = 0; d < S::dim; ++d) {
         Real mm[KR], mp[KR];
         const bool hm = neighbour(e.m[0], 2 * d, mm), hp = neighbour(e.m[0], 2 * d + 1, mp);
         const Real off = ((e.sub >> d) & 1) ? Real(0.25) : Real(-0.25);
         for (int j = 0; j < nm(); ++j) m[j] += off * slope(hm, hp, mm[j], mc[j], mp[j]);
+        if constexpr (kNu) m[KR - 1] += off * slope(hm, hp, mm[KR - 1], mc[KR - 1], mp[KR - 1]);
       }
       buoy.template from_record<S::dim>(m, lev_c, fs);
       buoy.template from_record<S::dim>(m, lev, ft);
       if constexpr (kSources) add_sponge(m, fs, e.dst_cell, e.dst_block, ft);
-      if constexpr (kGeneral) {
+      if constexpr (kNu) {
+        Real om, sp, sm;
+        const auto c = viscosity_scales(m, fs, lev_c, lev, om, sp, sm);
+        rebuild_model<S>(c, m, fs, om, sp, sm, ft, out);
+      } else if constexpr (kGeneral) {
         Real sp, sm;
         nu = neq_scales<S>(model, m, fs, tau_lc, tau_l, Real(0.5), lam_c, model.lambda, sp, sm);
         rebuild_model<S>(model, m, fs, omega, sp, sm, ft, out);
@@ -533,7 +570,11 @@ struct HaloFill {
       buoy.template from_record<S::dim>(m, lev_f, fs);
       buoy.template from_record<S::dim>(m, lev, ft);
       if constexpr (kSources) add_sponge(m, fs, e.dst_cell, e.dst_block, ft);
-      if constexpr (kGeneral) {
+      if constexpr (kNu) {
+        Real om, sp, sm;
+        const auto c = viscosity_scales(m, fs, lev_f, lev, om, sp, sm);
+        rebuild_model<S>(c, m, fs, om, sp, sm, ft, out);
+      } else if constexpr (kGeneral) {
         Real sp, sm;
         nu = neq_scales<S>(model, m, fs, tau_lf, tau_l, Real(2), lam_f, model.lambda, sp, sm);
         rebuild_model<S>(model, m, fs, omega, sp, sm, ft, out);

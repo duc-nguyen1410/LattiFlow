@@ -6,6 +6,13 @@
 
 #include <Kokkos_Core.hpp>
 
+#include <algorithm>
+#include <cmath>
+#include <initializer_list>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
 #include "lattiflow/lattiflow.hpp"
 
 namespace lattiflow::detail {
@@ -82,13 +89,146 @@ struct Reactions : Program<Real> {
   short begin[kMaxScalars + 1] = {};
 
   KOKKOS_FORCEINLINE_FUNCTION bool on(int s) const { return begin[s + 1] > begin[s]; }
-  // R_s per time step at cell (x, y, z); value(k): the value of scalar k.
-  template <class Value>
-  KOKKOS_FORCEINLINE_FUNCTION Real rate(int s, int x, int y, int z, const Value& value) const {
+  // R_s per time step at the position (x, y, z); value(k): the value of scalar k.
+  template <class X, class Value>
+  KOKKOS_FORCEINLINE_FUNCTION Real rate(int s, X x, X y, X z, const Value& value) const {
     return this->eval(begin[s], begin[s + 1], [&](int o, int k) {
       return o == Formula::Scalar ? Real(value(k)) : Real(o == Formula::X ? x : o == Formula::Y ? y : z);
     });
   }
 };
+
+// ---- on the host: what a formula reads, and whether every cell can evaluate it -------------------
+// Entry j of a formula names a scalar in value[j].
+inline bool formula_reads(const Formula& r, std::size_t j) {
+  return r.op[j] == Formula::Scalar || r.op[j] >= Formula::Decay ||
+         (j >= 2 && r.op[j - 2] == Formula::SecondOrder);
+}
+// The formula reads the value of scalar s.
+inline bool formula_names(const Formula& r, int s) {
+  for (std::size_t j = 0; j < r.op.size(); ++j)
+    if (formula_reads(r, j) && int(r.value[j]) == s) return true;
+  return false;
+}
+// An operation from `first` to `last` is in the formula.
+inline bool formula_has(const Formula& r, int first, int last) {
+  return std::any_of(r.op.begin(), r.op.end(), [=](int o) { return o >= first && o <= last; });
+}
+inline bool formula_has(const std::vector<Formula>& f, int first, int last) {
+  return std::any_of(f.begin(), f.end(), [=](const Formula& r) { return formula_has(r, first, last); });
+}
+// The formula reads the position alone.
+inline bool formula_is_fixed(const Formula& r) {
+  return !formula_has(r, Formula::Scalar, Formula::Scalar) &&
+         !formula_has(r, Formula::ShearRate, Formula::ShearRate) &&
+         !formula_has(r, Formula::Decay, Formula::SecondOrder);
+}
+
+inline void check_formula_size(std::size_t n, const char* what, const char* whose) {
+  if (n > std::size_t(kMaxFormulaOps))
+    throw std::invalid_argument(std::string("lattiflow::") + what + ": " + whose + " " + std::to_string(n) +
+                                " operations, at most " + std::to_string(kMaxFormulaOps) + " are possible");
+}
+// Known operations, the stack within its limits, the scalars 0 .. scalars - 1. more: what it may read
+// next to the position and the scalars.
+enum { kReadsTime = 1, kReadsShearRate = 2, kReadsVelocity = 4 };
+inline void check_formula(const Formula& r, const char* what, int more, int scalars) {
+  const auto bad = [&](const std::string& why) {
+    throw std::invalid_argument(std::string("lattiflow::") + what + ": " + why);
+  };
+  if (r.op.size() != r.value.size()) bad("op and value need the same length");
+  const auto scalar = [&](std::size_t j) {
+    const double v = r.value[j];
+    if (!(v >= 0 && v < double(scalars)) || v != std::floor(v))
+      bad("the formula reads scalar " + std::to_string(v) + ", there are " +
+          std::to_string(scalars));
+  };
+  int t = 0;
+  for (std::size_t j = 0; j < r.op.size(); ++j) {
+    const int o = r.op[j];
+    int need = 0;
+    if (o < 0 || o > Formula::SecondOrder) bad("unknown operation " + std::to_string(o));
+    if (o == Formula::Time && !(more & kReadsTime)) bad("the formula cannot read the time");
+    if (o == Formula::ShearRate && !(more & kReadsShearRate)) bad("the formula cannot read the shear rate");
+    if (o >= Formula::VelocityX && o <= Formula::VelocityZ && !(more & kReadsVelocity))
+      bad("the formula cannot read the velocity");
+    if (o >= Formula::Decay) {  // a ready law and its constants
+      const std::size_t k = o == Formula::Decay ? 1 : 2;
+      if (j + k >= r.op.size()) bad("a ready law without its constants");
+      for (std::size_t i = 1; i <= k; ++i)
+        if (r.op[j + i] != Formula::Constant) bad("a ready law without its constants");
+      scalar(j);
+      if (o == Formula::SecondOrder) scalar(j + 2);
+      j += k;
+      ++t;
+    } else if (o <= Formula::Scalar) {
+      if (o == Formula::Scalar) scalar(j);
+      ++t;
+    } else {
+      need = o == Formula::Where ? 3 : o <= Formula::LessEqual ? 2 : 1;
+      if (t < need) bad("an operation without its arguments");
+      t -= need - 1;
+    }
+    if (t > kMaxFormulaStack) bad("the formula is nested too deeply");
+  }
+  if (!r.op.empty() && t != 1) bad("the formula must leave one value");
+}
+// The formulas of set_body_force_formula(), set_scalar_source_formula(), set_viscosity().
+inline void check_force_formula(const std::vector<Formula>& force, int dim, int scalars) {
+  if (!force.empty() && int(force.size()) != dim)
+    throw std::invalid_argument("lattiflow::set_body_force_formula: one formula per component is needed");
+  for (const Formula& f : force) {
+    check_formula(f, "set_body_force_formula", kReadsTime | kReadsVelocity, scalars);
+    check_formula_size(f.op.size(), "set_body_force_formula", "a component has");
+  }
+}
+inline void check_source_formula(const Formula& source, int scalars) {
+  check_formula(source, "set_scalar_source_formula", kReadsTime, scalars);
+  for (int s = 0; s < scalars; ++s)
+    if (formula_names(source, s))
+      throw std::invalid_argument("lattiflow::set_scalar_source_formula: a source that depends on a scalar "
+                                  "is a reaction (set_reaction)");
+  check_formula_size(source.op.size(), "set_scalar_source_formula", "the formula has");
+}
+inline void check_viscosity_formula(const Formula& nu, double lowest, double highest, int scalars) {
+  check_formula(nu, "set_viscosity", kReadsShearRate, scalars);
+  check_formula_size(nu.op.size(), "set_viscosity", "the formula has");
+  if (!(lowest > 0.0 && highest >= lowest && std::isfinite(highest)))
+    throw std::invalid_argument("lattiflow::set_viscosity: the limits must be 0 < lowest <= highest");
+}
+// The reaction that scalar s gets; the scalars of a solver, each with its `reaction`.
+template <class Scalars>
+void check_reaction(const Formula& reaction, const Scalars& scalars, int s) {
+  check_formula(reaction, "set_reaction", 0, int(scalars.size()));
+  std::size_t ops = reaction.op.size();
+  for (int k = 0; k < int(scalars.size()); ++k)
+    if (k != s) ops += scalars[k].reaction.op.size();
+  check_formula_size(ops, "set_reaction", "the reactions of all scalars have");
+}
+// Scalar s reacts, or a reaction reads its value.
+template <class Scalars>
+bool in_reaction(const Scalars& scalars, int s) {
+  return !scalars[s].reaction.op.empty() || std::any_of(scalars.begin(), scalars.end(), [s](const auto& sc) {
+    return formula_names(sc.reaction, s);
+  });
+}
+// The reactions as passed to the kernels.
+template <class Real, class Scalars>
+Reactions<Real> pack_reactions(const Scalars& scalars) {
+  Reactions<Real> k;
+  int n = 0;
+  for (int s = 0; s < kMaxScalars; ++s) {
+    k.begin[s] = short(n);
+    if (s >= int(scalars.size())) continue;
+    const Formula& r = scalars[s].reaction;
+    for (std::size_t j = 0; j < r.op.size(); ++j, ++n) {
+      k.op[n] = static_cast<signed char>(r.op[j]);
+      k.val[n] = Real(r.value[j]);
+      if (formula_reads(r, j) && int(r.value[j]) != s) k.mixed = true;
+    }
+  }
+  k.begin[kMaxScalars] = short(n);
+  return k;
+}
 
 }  // namespace lattiflow::detail

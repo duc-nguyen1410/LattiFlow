@@ -187,15 +187,13 @@ def test_refused_with_the_adjoint_and_a_phase_field():
     field = np.ones((2, 16, 16)) * 1e-5
     sim = lattiflow.Solver((16, 16), tau=0.8, **CPU)
     sim.set_brinkman(np.full(sim.shape, 0.01))
-    sim.set_body_force_field(field)
     with pytest.raises(RuntimeError, match="set_body_force_field"):
-        sim.run(1)
+        sim.set_body_force_field(field)
     sim = lattiflow.Solver((16, 16), tau=0.8, **CPU)
     sim.add_phase_field(1.0, 2.0, 0.1, 0.1, 1e-3)
     sim.set_phase(np.zeros(sim.shape))
-    sim.set_body_force_field(field)
     with pytest.raises(RuntimeError, match="set_body_force_field"):
-        sim.run(1)
+        sim.set_body_force_field(field)
 
 
 # ---- Simulation (SI units) ---------------------------------------------------------

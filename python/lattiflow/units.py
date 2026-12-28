@@ -40,6 +40,7 @@ import numpy as _np
 
 from . import (_OPEN_KINDS, _SCALAR_BCS, Solver, _copied, _drop_timed, _reset_timed, _rotation_vector,
                _set_timed)
+from . import combinations as _combinations
 from .reactions import _Formula, record
 
 __all__ = ["Units", "Simulation", "UnitsWarning"]
@@ -1588,7 +1589,7 @@ class Simulation:
             time t (s); parameters come from the surrounding code, e.g.
             ``lambda x, y, t: (A * np.sin(k * y) * np.cos(omega * t), 0.0)``.
             :func:`lattiflow.formula` around the function lets the solver
-            evaluate it (regular grid), much faster than Python for a
+            evaluate it, much faster than Python for a
             function of time, and with the velocity ``u, v, w`` and the
             scalars as further arguments::
 
@@ -1618,9 +1619,6 @@ class Simulation:
                        else (pressure_gradient, "force_density"))
         self._force_formula = None
         if isinstance(value, _Formula):
-            if self._refined:
-                raise NotImplementedError("lattiflow.formula is not available on a refined grid (refine=) "
-                                          "yet: give the function without it")
             self._steady("body force field", every)
             self._force_formula = (value, float(self.units.to_lattice(1.0, kind)))
             self._put_force_field(None)
@@ -1674,8 +1672,9 @@ class Simulation:
     def _formula_inputs(self):
         """The names of the scalars and the positions (m) for the formulas of reactions.py."""
         names = [f"c{k}" if n is None else n for k, n in enumerate(self._names)]
-        dx = self.units.dx
-        return names, {a: (lo + (0.5 - pad[0]) * dx, dx)
+        dx = self.units.dx  # the solver counts the cells, the refined one gives their centres
+        half = 0.0 if self._refined else 0.5
+        return names, {a: (lo + (half - pad[0]) * dx, dx)
                        for a, lo, pad in zip("xyz", self.lower, self._pads) if a not in names}
 
     def _tau0(self):
@@ -1791,6 +1790,7 @@ class Simulation:
         The result is that of a uniform grid with the cells of the finest
         level.
         """
+        _combinations.adding(self.solver, "two_fluids")
         if self._refined and self._bodies:
             raise NotImplementedError(_FLUID_BODIES)
         if self._flow is not None:
@@ -2338,8 +2338,7 @@ class Simulation:
             in diffusive units. The vectors of all scalars must lie on one
             line (same or opposite direction). Or a function ``f(x, y[, z])``
             of position (m) that returns the components, e.g. for gravity
-            towards the centre of an annulus (regular grid, lattice
-            scalars); it may point anywhere for each scalar.
+            towards the centre of an annulus (lattice scalars); it may point anywhere for each scalar.
         background_gradient : sequence of float, optional
             A uniform background gradient G, one number per axis, in the
             scalar's unit per metre. The scalar is then the perturbation C'
@@ -2421,12 +2420,10 @@ class Simulation:
         if around is not None:
             if expansion != 0.0:
                 raise ValueError("give either expansion= (with set_gravity) or buoyancy=, not both")
-            if self._refined:
-                raise NotImplementedError("buoyancy= as a function is not available on a refined grid "
-                                          "(refine=) yet")
-            around = self._on_solver_cells(self._in_lattice(self._vector_function(around, "buoyancy"),
-                                                            "acceleration"))
-            if not _np.all(_np.isfinite(around)):
+            around = self._in_lattice(self._vector_function(around, "buoyancy"), "acceleration")
+            if not self._refined:
+                around = self._on_solver_cells(around)
+            if not self._refined and not _np.all(_np.isfinite(around)):
                 raise ValueError("buoyancy must be finite in every cell: its function divides by zero, "
                                  "e.g. at a centre that lies on a cell centre")
         elif buoyancy is not None:
@@ -2676,7 +2673,7 @@ class Simulation:
             evaluated on every level of a refined grid, or a function
             ``f(x, y[, z], t)`` of position and time (s). With
             :func:`lattiflow.formula` around it the solver evaluates it in
-            every step, much faster (lattice scalars on the regular grid). A
+            every step, much faster (lattice scalars). A
             source that depends on a scalar is a :meth:`set_reaction`.
         every : float, optional
             For a function of time: time (s) between two evaluations, rounded
@@ -2699,9 +2696,6 @@ class Simulation:
             raise ValueError(f"velocity must be {self.dim} numbers, one per axis, got {velocity!r}")
         formula = field if isinstance(field, _Formula) else None
         if formula is not None:
-            if self._refined:
-                raise NotImplementedError("lattiflow.formula is not available on a refined grid (refine=) "
-                                          "yet: give the function without it")
             if callable(rate):
                 raise ValueError("rate= must be a number next to a formula: put its time in the formula")
             if every is not None:
@@ -2729,7 +2723,7 @@ class Simulation:
             self.solver.set_scalar_source(i, rate=float(rate(t) if callable(rate) else rate) * dt,
                                           velocity=[float(c) * dx for c in g], field=f)
             if formula is not None:
-                self.solver._c.set_scalar_source_formula(i, *formula)
+                self.solver._set_source_formula(i, *formula)
 
         if timed:
             self._set_timed(("source", i), every, update)
@@ -2768,11 +2762,9 @@ class Simulation:
         Second order in time. The change in one time step must stay small: rate times ``units.dt``
         well below 1. The reaction is added to the source of :meth:`set_scalar_source`, and neither
         removes the other. It is not stored in a checkpoint: set it again before
-        :meth:`load_checkpoint`. Not on refined grids, with finite-volume scalars, the adjoint or
+        :meth:`load_checkpoint`. Not with finite-volume scalars, the adjoint or
         ``lattiflow.ecs``.
         """
-        if self._refined:
-            raise NotImplementedError("set_reaction is not available on a refined grid (refine=) yet")
         i = self._scalar_index(i)
         names, axes = self._formula_inputs()
 
@@ -2797,8 +2789,8 @@ class Simulation:
             ``y``, ``z`` (m). None goes back to the ``viscosity`` of the constructor.
         lowest, highest : float, optional
             Limits (m²/s): a lower or higher value of the formula is set to the limit. Default: the
-            range in which this time step is safe (relaxation time 0.505 to 2); a warning says so when
-            the formula leaves it.
+            range in which this time step is safe (relaxation time 0.505 to 2, on every level of a
+            refined grid); a warning says so when the formula leaves it.
 
         Notes
         -----
@@ -2810,21 +2802,19 @@ class Simulation:
 
         The dissipation, the wall shear stress and the forces on bodies take the viscosity of the cell;
         :meth:`viscosity_field` returns it. The formula is not stored in a checkpoint: set it again
-        before :meth:`load_checkpoint`. Not on refined grids, with a Smagorinsky model, the HRR
-        collision, finite-volume scalars, porous zones, two fluids, the adjoint or ``lattiflow.ecs``.
+        before :meth:`load_checkpoint`. Not with a Smagorinsky model, the HRR collision, finite-volume scalars, porous zones, two fluids, the adjoint or ``lattiflow.ecs``.
         """
-        if self._refined:
-            raise NotImplementedError("set_viscosity is not available on a refined grid (refine=) yet")
         names, axes = self._formula_inputs()
         dx, dt = self.units.dx, self.units.dt
         self.solver._set_viscosity(viscosity, lowest, highest, names.index, names, axes, dt / dx**2, dt)
 
-    def viscosity_field(self) -> _np.ndarray:
+    def viscosity_field(self, level: int | None = None) -> _np.ndarray:
         """Viscosity of each cell now (m²/s), shape ``shape``: that of :meth:`set_viscosity`, or one
-        value everywhere. Not on refined grids."""
-        if self._refined:
-            raise NotImplementedError("viscosity_field is not available on a refined grid (refine=) yet")
-        return self.solver.viscosity_field()[self._inner] * self.units.dx**2 / self.units.dt
+        value everywhere. Refined grid, and ``level``: as :meth:`velocity`."""
+        level = self._level(level)
+        nu = (self._cells(self.solver.viscosity_field(level), level) if self._refined
+              else self.solver.viscosity_field()[self._inner])
+        return nu * self.units.dx**2 / self.units.dt
 
     def sponge_ramp(self, widths, rate: float) -> _np.ndarray:
         """Rate field for :meth:`set_sponge`: layers next to faces of the

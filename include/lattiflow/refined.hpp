@@ -193,6 +193,11 @@ class RefinedSolver {
   // with immersed (IBM) bodies yet: run() throws.
   virtual void set_body_force_field(const VectorFn& f) = 0;
   void set_body_force_field(const std::vector<double>& f);
+  // Solver::set_body_force_formula, after build(): the formulas read the cell centre in level-0 cells
+  // (0.5, 1.5, ... on level 0) and the time in level-0 steps, and give the force per level-0 step. Every
+  // level evaluates them before each of its own steps, at its own time. New blocks of a grid that
+  // changes get the force of their place and flow.
+  virtual void set_body_force_formula(const std::vector<Formula>& force) = 0;
 
   // ---- full state ----------------------------------------------------------
   // Solver::populations() / set_populations() on the uniform grid of the finest
@@ -284,6 +289,9 @@ class RefinedSolver {
   // Boussinesq force F = -g sum_s beta_s (C_s - C0_s), as Solver::set_buoyancy.
   virtual void set_gravity(double gx, double gy, double gz = 0.0) = 0;
   virtual void set_buoyancy(int s, double expansion, double reference = 0.0) = 0;
+  // Solver::set_buoyancy_field, after build(): b (3 values per point) as a function of position; an
+  // empty function removes it.
+  virtual void set_buoyancy_field(int s, const VectorFn& b, double reference = 0.0) = 0;
 
   // ---- scalar source terms and sponge layers (as in Solver) ----------------
   // Solver::set_scalar_source and Solver::set_sponge on every level, after
@@ -307,6 +315,15 @@ class RefinedSolver {
   // linearly between the level-0 cell centres (constant beyond the outermost
   // centres).
   void set_scalar_source(int s, const ScalarSource& source);
+  // Solver::set_scalar_source_formula, after build(); position and time as in set_body_force_formula().
+  virtual void set_scalar_source_formula(int s, const Formula& source) = 0;
+  // Solver::set_reaction, after build(); position as in set_body_force_formula().
+  virtual void set_reaction(int s, const Formula& reaction) = 0;
+  // Solver::set_viscosity, after build(): the viscosity and the limits in units of level 0, position as in
+  // set_body_force_formula(). viscosity_field: on the uniform grid of `level`.
+  virtual void set_viscosity(const Formula& nu, double lowest, double highest) = 0;
+  virtual std::vector<double> viscosity_field(int level) const = 0;
+  virtual long long viscosity_limited() const = 0;
   void set_sponge(const Sponge& sponge);
 
   // Solver::set_brinkman: the drag -alpha rho u, alpha >= 0 per level-0 time

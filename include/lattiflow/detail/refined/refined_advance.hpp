@@ -56,7 +56,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::fill_halos(int L, Real w, const Mode
       fill.scale_sc[s] = Real(coarser ? tau_s(s, L) / (2.0 * tau_s(s, L - 1)) : 1.0);
       fill.scale_sf[s] = Real(finer ? 2.0 * tau_s(s, L) / tau_s(s, L + 1) : 1.0);
     }
-    if constexpr (kOnCpu<Exec> && !kIsEddy<Model>) {
+    if constexpr (kOnCpu<Exec> && !kIsEddy<Model> && !kIsViscosity<Model>) {
       const int parts = Exec().concurrency();
       Kokkos::parallel_for("lattiflow::halo_fill", Kokkos::RangePolicy<Exec>(0, parts),
                            FillCells<S, Real, Fill>{fill, parts, force_field_on()});
@@ -100,7 +100,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::stream_collide(int L, const Model& m
     return kernel;
   };
   constexpr bool kMayBePlain = !Scalars && std::is_same_v<Src, NoBlockSources>;
-  if constexpr (kByRows<Model>) {
+  if constexpr (kByRows<Model> && !Src::kReact) {
     if (num_levels() > 1) {  // with the records, into what becomes mom_new
       const auto store = moments_kernel(L, l.cur, scalars_for(L, true), l.mom_old, -1, src);
       const RowRecords<std::decay_t<decltype(store)>, IndexList, CellList> records{
@@ -114,6 +114,22 @@ void RefinedKokkosSolver<S, Exec, Real, B>::stream_collide(int L, const Model& m
   step_cells<Exec, General, kMayBePlain>("lattiflow::block_stream_collide",
                                          Shape::interior * index_t(l.nblocks), make, l.flags,
                                          l.inner_ids, l.near_cells, has_boundaries_, any_force());
+}
+
+template <class S, class Exec, class Real, int B>
+template <class Model, class Src>
+void RefinedKokkosSolver<S, Exec, Real, B>::start_shear(int L, const Model& model, const Src& src) {
+  const Level& l = levels_[L];
+  const Real scale = Real(std::ldexp(1.0, -L));
+  using Step = BlockStreamCollide<S, Real, FView, FlagView, TableView, NbrView, ScalarsT, B, true, true, Model, Src,
+                                  FlagView>;
+  Step step{l.cur, l.old, l.flags, table_, l.nbr, scalars_for(L, true), l.omega, Real(force_[0]) * scale,
+            Real(force_[1]) * scale, Real(force_[2]) * scale, scale, model};
+  step.ib = ibm_.field(L);
+  step.src = src;
+  step.own_ids = l.flags;
+  Kokkos::parallel_for("lattiflow::start_shear", Policy(0, index_t(Shape::interior) * l.nblocks),
+                       StartShear<S, Real, B, Step, CView>{step, l.shear});
 }
 
 template <class S, class Exec, class Real, int B>

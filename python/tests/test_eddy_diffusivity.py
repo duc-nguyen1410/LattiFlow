@@ -368,7 +368,7 @@ def test_what_is_refused():
         else:
             with pytest.raises(RuntimeError, match="nusselt.*turbulent_prandtl"):
                 s.nusselt(0)
-            with pytest.raises(RuntimeError, match="adjoint does not support the Smagorinsky model"):
+            with pytest.raises(RuntimeError, match="Smagorinsky model.*set_brinkman"):
                 s.set_brinkman(np.zeros((32, 32)))
 
 

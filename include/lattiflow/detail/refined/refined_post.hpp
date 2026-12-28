@@ -54,6 +54,7 @@ struct LevelPostSetup {
   std::array<int, 3> n{1, 1, 1};  // cells of the grid
   double cells_per_unit = 1.0;    // 2^level: cells per level-0 cell and direction
   double viscosity = 0.0;         // level-0 lattice units, like everything below
+  bool viscosity_per_cell = false;  // set_viscosity: that of the field "viscosity"
   std::array<double, 3> gravity{0.0, 0.0, 0.0};
   std::vector<double> diffusivity, expansion, reference;  // per scalar
   std::vector<CellId> ids;        // cell ids of the grid, C order
@@ -263,7 +264,7 @@ class LevelPost {
     const double gb = -s_.gravity[axis] * s_.expansion[s];
     r.prandtl = nu / kappa;
     r.rayleigh = gb * dT * H * H * H / (nu * kappa);
-    r.dissipation_u = gb != 0.0 ? 1.0 + eps_u * std::pow(H, 4) * r.prandtl * r.prandtl /
+    r.dissipation_u = gb != 0.0 && !s_.viscosity_per_cell ? 1.0 + eps_u * std::pow(H, 4) * r.prandtl * r.prandtl /
                                             (nu * nu * nu * r.rayleigh)
                                 : std::nan("");
     return r;
@@ -402,12 +403,22 @@ class LevelPost {
         body);
   }
 
+  // b(c, x, y, z) times the viscosity of the cell, if it differs from cell to cell.
+  void times_viscosity(const PostView& b) const {
+    if (!s_.viscosity_per_cell) return;
+    const PostView nu = resolve(FieldRef("viscosity"), 1.0, "input").v;
+    const int nc = int(b.extent(0));
+    for_cells("lattiflow::times_viscosity", KOKKOS_LAMBDA(int x, int y, int z) {
+      for (int c = 0; c < nc; ++c) b(c, x, y, z) *= nu(0, x, y, z);
+    });
+  }
+
   Post derived_post(const std::string& q, const FieldRef& fr, const PostOptions& o) const {
     const GridExt g = grid_ext(o.dx);
     const int d = s_.dim;
     const std::string key = "q:" + q;
     const FlagView flags = flags_;
-    const double nu = s_.viscosity;
+    const double nu = s_.viscosity_per_cell ? 1.0 : s_.viscosity;  // else times_viscosity()
     const auto need_vector = [&](const Post& p) {
       if (p.v.extent(0) != std::size_t(d))
         throw std::invalid_argument("lattiflow::" + q + ": needs a vector field (" +
@@ -535,6 +546,7 @@ class LevelPost {
       const PostView rho = resolve(FieldRef("density"), o.dx, "input").v;
       const PostView b = buffer(key, d);
       wall_shear<Exec>(u.v, rho, flags_, BoundaryTypes<TypeView>{types_}, g, nu, b);
+      times_viscosity(b);
       return make_post(b, {d});
     }
     struct Entry {
@@ -558,6 +570,7 @@ class LevelPost {
       const bool ratio = e.kind == GradQuantity::OmegaParts || e.kind == GradQuantity::LiutexOmegaParts;
       const PostView b = buffer(ratio ? key + ":parts" : key, nc);
       gradient_quantity<Exec>(e.kind, u.v, flags_, g, nu, b);
+      if (e.kind == GradQuantity::Dissipation) times_viscosity(b);
       if (ratio) {
         const PostView r = buffer(key, 1);
         omega_ratio<Exec>(b, e.kind == GradQuantity::OmegaParts ? 1 : 0, flags_, r);

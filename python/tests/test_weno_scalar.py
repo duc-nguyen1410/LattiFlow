@@ -149,16 +149,15 @@ def test_walls_changed_after_a_run(device):
     assert np.array_equal(result(twice), result(once))
 
 
-def test_unsupported_combinations_raise_at_run(tmp_path):
+def test_unsupported_combinations_raise(tmp_path):
     n = 16
     # porous zone
     s = lf.Solver((n, n), device="cpu")
     ids = np.zeros((n, n), dtype=np.uint8)
     ids[4:8, :] = s.add_porous(0.5, 1.0)
     s.geometry = ids
-    _with_weno(s)
     with pytest.raises(RuntimeError, match="porous"):
-        s.run(1)
+        _with_weno(s)
     # checkpoint
     s = _with_weno(lf.Solver((n, n), device="cpu"))
     with pytest.raises(RuntimeError, match="checkpoint"):

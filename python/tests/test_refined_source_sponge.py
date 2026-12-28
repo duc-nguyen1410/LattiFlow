@@ -283,6 +283,5 @@ def test_sponge_with_ibm_body_raises():
     s = lattiflow.RefinedSolver((64, 32), device="cpu")
     s.add_geometry(lattiflow.circle((16.0, 16.0), 4.0), velocity=(0.01, 0.0))
     s.build()
-    s.set_sponge(lattiflow.sponge_ramp(s.shape, {"x+": 8}, rate=0.1))
     with pytest.raises(RuntimeError, match="sponge"):
-        s.run(1)
+        s.set_sponge(lattiflow.sponge_ramp(s.shape, {"x+": 8}, rate=0.1))

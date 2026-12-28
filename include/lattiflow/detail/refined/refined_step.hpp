@@ -16,6 +16,7 @@
 #include "lattiflow/detail/refined/refined_weno.hpp"
 #include "lattiflow/detail/cell/flow_cell.hpp"
 #include "lattiflow/detail/cell/step_cells.hpp"
+#include "lattiflow/detail/formula/viscosity.hpp"
 
 namespace lattiflow::detail {
 
@@ -138,6 +139,25 @@ struct BlockStreamCollide {
     }
   }
 
+  // The scalars of a cell with reactions (Src::kReact): a rate may read them all, so their sums come first.
+  KOKKOS_FORCEINLINE_FUNCTION void react(int p, int b, int x, int y, int z, Real jx, Real jy, Real jz,
+                                         Real nu_t) const {
+    Real k[kMaxScalars][SS::Q], m[kMaxScalars], rates[kMaxScalars];
+    for (int s = 0; s < sc.n; ++s)
+      m[s] = pull_scalar<SS, B, Real>(sc.h_in[s], flags, table, nbr, s, x, y, z, b, k[s]);
+    src.react.rates(sc.n, src.scalar, p, b, jx, jy, jz, m, rates);
+    for (int s = 0; s < sc.n; ++s) {
+      Real c = m[s], Q = 0;
+      if (src.scalar.on[s]) src.react.solve(src.scalar, s, p, b, jx, jy, jz, m[s], rates[s], c, Q);
+      sc.c[s](p, b) = c;
+      const Real om = scalar_rate(model, s, sc.omega[s], nu_t), half = Real(1) - Real(0.5) * om;
+      LATTIFLOW_UNROLL
+      for (int i = 0; i < SS::Q; ++i)
+        sc.h_out[s](p, i, b) = k[s][i] - om * (k[s][i] - scalar_feq<SS>(i, c, jx, jy, jz)) +
+                               half * scalar_feq<SS>(i, Q, jx, jy, jz);
+    }
+  }
+
   KOKKOS_FORCEINLINE_FUNCTION void operator()(const index_t idx) const {
     const int b = idx / Shape::interior;
     int x, y, z;
@@ -169,13 +189,14 @@ struct BlockStreamCollide {
       src.sponge.add_field(p, b, 0, Fx, Fy, Fz);  // given force per cell
       sponge = src.cell(p, b);
     }
+    const Real rate = cell_rate(model, omega, p, b, 0);
     const auto extra = make_bc_extra<Real, Src::planes>(
         [&](int k, int j) { return Real(read_at<S, B>(g_in, nbr, x, y, z, b, k, j)); },
         [&](int i, Real* u) {
           const int q = p + Shape::up(S::cx(i), S::cy(i), S::cz(i));
           for (int a = 0; a < 3; ++a) u[a] = a < S::dim ? Real(bc_u(q, a, b)) : Real(0);
         },
-        Real(1) / omega - Real(0.5), lev);
+        Real(1) / rate - Real(0.5), lev);
     const int row = General ? links.at(p, b) : -1;
     const auto link_fns = make_link_fns(
         [&](int k) { return links.frac(row, k); },
@@ -187,13 +208,18 @@ struct BlockStreamCollide {
         table, [&](int i) { return flags(p + Shape::up(S::cx(i), S::cy(i), S::cz(i)), b); },
         [&](int i) { return Real(read_up<S, B>(g_in, nbr, x, y, z, b, i)); },
         [&](int i) { return Real(g_in(p, i, b)); }, [&](int i, Real v) { g_out(p, i, b) = v; },
-        omega, Fx, Fy, Fz, own, lev, rho, ux, uy, uz, link_fns, cell_model(x, y, z, b, nu_t),
+        rate, Fx, Fy, Fz, own, lev, rho, ux, uy, uz, link_fns, cell_model(x, y, z, b, nu_t),
         [&](int i, Real v) { write_up<S, B>(g_out, nbr, x, y, z, b, i, v); },  // outflow ghost
         extra, sponge);
+    keep_shear(model, nu_t, p, b, 0);
     if constexpr (Scalars) {
       // Advected with the mass flux rho*u (see ScalarSet in scalar.hpp).
       const Real jx = rho * ux, jy = rho * uy, jz = rho * uz;
       if constexpr (kIsEddy<Model>) sc.keep(FvShape<S::dim, B>::index(x, y, z), 0, b, nu_t);
+      if constexpr (Src::kReact) {
+        react(p, b, x, y, z, jx, jy, jz, nu_t);
+        return;
+      }
       for (int s = 0; s < sc.n; ++s) {
         if (sc.h_in[s].data() == nullptr) continue;  // finite volumes (refined_weno.hpp)
         Real k[SS::Q];
@@ -218,6 +244,27 @@ struct BlockStreamCollide {
           sc.h_out[s](p, i, b) = k[i] + om * (scalar_feq<SS>(i, c, jx, jy, jz) - k[i]);
       }
     }
+  }
+};
+
+// The shear rate sqrt(2 S_ab S_ab) of the velocity field, for the first step of a viscosity that reads it: a
+// new state is an equilibrium and holds no stress. step: BlockStreamCollide of the level, its halo filled.
+template <class S, class Real, int B, class Step, class CView>
+struct StartShear {
+  using Shape = BlockShape<S::dim, B>;
+  Step step;
+  CView shear;
+  KOKKOS_FUNCTION void operator()(const index_t idx) const {
+    const int b = idx / Shape::interior;
+    int x, y, z;
+    Shape::coords(idx - index_t(b) * Shape::interior, x, y, z);
+    const int p = Shape::index(x, y, z);
+    if (is_boundary(step.own_ids(p, b))) return;
+    Real g[3][3], s = 0;
+    velocity_gradient<S::dim, Real>([&](const int* o, Real* u) { return step.velocity_at(x, y, z, b, o, u); }, g);
+    for (int i = 0; i < 3; ++i)
+      for (int j = 0; j < 3; ++j) s += Real(0.5) * (g[i][j] + g[j][i]) * (g[i][j] + g[j][i]);
+    shear(p, b) = Kokkos::sqrt(s);
   }
 };
 

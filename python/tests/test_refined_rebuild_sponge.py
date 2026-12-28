@@ -325,9 +325,8 @@ def test_new_inputs_before_a_run_with_a_moving_body():
     s.set_body_motion(body, velocity=(0.1, 0.0))
     s.run(100)
     s.set_body_motion(body, velocity=(0.0, 0.1))
-    s.set_rotation(1e-4)
     with pytest.raises(RuntimeError, match="immersed"):
-        s.run(100)
+        s.set_rotation(1e-4)
 
 
 def channel(dim, device, ny, tau, force, plug, mode, max_level, top=0.05):

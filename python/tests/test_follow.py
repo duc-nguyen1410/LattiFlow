@@ -406,7 +406,7 @@ REFUSED = [
 def test_what_is_not_possible_yet(name, add, order):
     """The run stops at its start, whichever call came first."""
     s = lf.Solver((32, 32), device="cpu", refine=[])
-    with pytest.raises(RuntimeError, match=f"set_adaptive_refinement.*not possible with {name}"):
+    with pytest.raises(RuntimeError, match=f"{name}.*cannot be combined with adaptive refinement"):
         if order == "before":
             add(s)
         s.set_adaptive_refinement(vorticity=0.05, velocity=U)

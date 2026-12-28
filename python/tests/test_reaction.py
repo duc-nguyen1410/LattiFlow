@@ -255,8 +255,3 @@ def test_not_supported_yet():
     s.set_reaction(0, lambda c0: 0.1 * c0)
     with pytest.raises(NotImplementedError, match="set_reaction"):
         ecs.FlowMap(s)
-    sim = lf.Simulation((1.0, 1.0), cells=32, ref_length=1.0, ref_velocity=1.0, viscosity=0.05,
-                        refine=[((0.25, 0.25), (0.75, 0.75), 1)], device="cpu")
-    sim.add_scalar(0.01, name="c")
-    with pytest.raises(NotImplementedError, match="refined"):
-        sim.set_reaction("c", lambda c: c)

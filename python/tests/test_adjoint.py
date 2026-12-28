@@ -165,13 +165,13 @@ def test_errors():
         s.set_brinkman(-np.ones((8, 8)))
     # HRR (Collision::HRR) and convective outflow (BoundaryType::Outflow) have no adjoint
     s = lattiflow.Solver((8, 8), collision="hrr")
-    with pytest.raises(RuntimeError, match="HRR"):
+    with pytest.raises(RuntimeError, match="hrr"):
         s.set_brinkman(np.zeros((8, 8)))
     s = lattiflow.Solver((8, 8))
     g = np.zeros((8, 8), np.uint8)
     g[-1] = s.add_boundary("outflow")
     s.geometry = g
-    with pytest.raises(RuntimeError, match="Outflow"):
+    with pytest.raises(RuntimeError, match="outflow"):
         s.set_brinkman(np.zeros((8, 8)))
 
 

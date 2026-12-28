@@ -246,11 +246,18 @@ struct LevelChange {
   bool general;  // TRT, MRT, LES: neq_scales(); else tau_t dx_t / (tau_s dx_s) for all parts
   CollisionModel<Real> model;
   Real tau_s, tau_t, r, lam_s, lam_t, scale;
+  int nu_at = -1;           // with a viscosity per cell: its column in m, in units of level 0,
+  Real up_s = 1, up_t = 1;  // and 2^s, 2^t; lam_s, lam_t then before bounded_lambda()
   // Returns the eddy viscosity of level s (0 without LES).
   KOKKOS_FUNCTION Real operator()(Real* m) const {
     const Real none[3] = {0, 0, 0};  // no force
     Real sp = scale, sm = scale, nu = 0;
-    if (general) nu = neq_scales<S>(model, m, none, tau_s, tau_t, r, lam_s, lam_t, sp, sm);
+    if (nu_at >= 0) {
+      const Real ts = Real(3) * m[nu_at] * up_s + Real(0.5), tt = Real(3) * m[nu_at] * up_t + Real(0.5);
+      neq_scales<S>(model, m, none, ts, tt, r, bounded_lambda(lam_s, ts), bounded_lambda(lam_t, tt), sp, sm);
+    } else if (general) {
+      nu = neq_scales<S>(model, m, none, tau_s, tau_t, r, lam_s, lam_t, sp, sm);
+    }
     change_level<S::dim>(sp, sm, m);
     return nu;
   }
@@ -274,9 +281,10 @@ struct ScalarColumns {
   Real r = 1;                                             // dx_t / dx_s
   bool fv[kMaxScalars] = {};                              // finite volumes: the columns rho C and C
   bool strict[kMaxScalars] = {};                          // and no value beyond those that are there
+  int extra = 0;  // columns behind them: with a viscosity per cell, that and the shear rate (level 0)
   template <int D>
   KOKKOS_FORCEINLINE_FUNCTION int count() const {
-    return kMoments<D> + n * kScalarMoments<D>;
+    return kMoments<D> + n * kScalarMoments<D> + extra;
   }
   // N in units of the other level, for the same gradient of C. nu: eddy viscosity of level s; it is
   // r nu on level t (neq_scales()).
@@ -442,7 +450,7 @@ struct MeanOfFine {
   static constexpr int D = S::dim;
   using Shape = BlockShape<D, B>;
   static constexpr int N = Shape::interior, H = B / 2;
-  static constexpr int KM = Sc::kOn ? kRecord<D> : kMoments<D>;
+  static constexpr int KM = Sc::kOn ? kRecord<D> + 2 : kMoments<D>;
   List list;  // TransferPlan::Level::mean
   MView fine, out;
   LevelChange<S, Real> change;
@@ -490,7 +498,7 @@ struct FromCoarse {
   static constexpr int D = S::dim;
   using Shape = BlockShape<D, B>;
   static constexpr int N = Shape::interior;
-  static constexpr int KM = Sc::kOn ? kRecord<D> : kMoments<D>;
+  static constexpr int KM = Sc::kOn ? kRecord<D> + 2 : kMoments<D>;
   List list;  // TransferPlan::Level::refine
   MView coarse, out;
   LevelChange<S, Real> change;
@@ -591,6 +599,8 @@ struct FillBlocks {
   bool general;  // TRT, MRT, LES
   CollisionModel<Real> model;
   Force force = {};
+  int nu_at = -1;  // as in LevelChange
+  Real up = 1;
   KOKKOS_FUNCTION void operator()(const index_t idx) const {
     const int b = idx / Shape::interior, r = idx - index_t(b) * Shape::interior, old = blocks(b, 0);
     int x, y, z;
@@ -604,6 +614,13 @@ struct FillBlocks {
     const Real none[3] = {0, 0, 0};  // no force
     Real m[kMoments<S::dim>], f[S::Q];
     for (int j = 0; j < kMoments<S::dim>; ++j) m[j] = mom(row, j);
+    Real omega = this->omega;
+    CollisionModel<Real> model = this->model;
+    if (nu_at >= 0) {
+      const Real tau = Real(3) * mom(row, nu_at) * up + Real(0.5);
+      omega = Real(1) / tau;
+      model.lambda = bounded_lambda(model.lambda, tau);
+    }
     if constexpr (Force::kOn) {  // the moments are those of a cell without force, the cell has one
       Real ft[3];
       force.template all<S::dim>(mom, row, p, b, ft);
@@ -674,7 +691,8 @@ struct FillRecords {
 // A lattice scalar in the new blocks: its populations after the collision and its value per cell,
 // copied from the old block or made from the moments (see the head of this file; the rule of
 // HaloFill::rebuild_scalars()).
-template <class S, class Real, int B, class FView, class CView, class MView, class List, class Src>
+template <class S, class Real, int B, class FView, class CView, class MView, class List, class Src,
+          class React>
 struct FillScalars {
   using Shape = BlockShape<S::dim, B>;
   using SS = ScalarLattice<S>;
@@ -689,6 +707,7 @@ struct FillScalars {
   Real per_nu;
   CollisionModel<Real> model;
   Real tau;
+  React react;  // the reactions on the new level
   KOKKOS_FUNCTION void operator()(const index_t idx) const {
     constexpr int K = kMoments<S::dim>;
     constexpr Real inv_cs2 = Real(1.0 / SS::cs2);
@@ -723,6 +742,7 @@ struct FillScalars {
     }
     Real ce = c;  // with a source the populations hold C + Q/2
     if (src.scalar.on[s]) ce += Real(0.5) * src.scalar.source(s, p, b, 0, ru[0], ru[1], ru[2], c);
+    ce += Real(0.5) * react.rate(s, p, b, [&](int o) { return mom(row, K + o * kScalarMoments<S::dim>); });
     const Real kn = Real(1) - om;
     for (int i = 0; i < SS::Q; ++i) {
       const Real cx = Real(SS::cx(i)), cy = Real(SS::cy(i)), cz = Real(SS::cz(i));
@@ -749,6 +769,28 @@ struct FillValues {
     Shape::coords(r, x, y, z);
     const int p = Shape::index(x, y, z);
     to(p, b) = old >= 0 ? from(p, old) : mom(index_t(blocks(b, 1)) * Shape::interior + r, column);
+  }
+};
+
+// The relaxation rate and the shear rate of a viscosity per cell in the new blocks: copied from the old
+// block, or from the columns `at` and `at` + 1 of the moments.
+template <int D, int B, class CView, class MView, class List>
+struct FillViscosity {
+  using Shape = BlockShape<D, B>;
+  using Real = typename CView::non_const_value_type;
+  List blocks;  // TransferPlan::Level::blocks
+  CView rate_from, shear_from, rate, shear;
+  MView mom;
+  int at;
+  Real up;  // 2^L
+  KOKKOS_FUNCTION void operator()(const index_t idx) const {
+    const int b = idx / Shape::interior, r = idx - index_t(b) * Shape::interior, old = blocks(b, 0);
+    int x, y, z;
+    Shape::coords(r, x, y, z);
+    const int p = Shape::index(x, y, z);
+    const index_t row = old >= 0 ? 0 : index_t(blocks(b, 1)) * Shape::interior + r;
+    rate(p, b) = old >= 0 ? rate_from(p, old) : Real(1) / (Real(3) * mom(row, at) * up + Real(0.5));
+    if (shear.data() != nullptr) shear(p, b) = old >= 0 ? shear_from(p, old) : mom(row, at + 1) / up;
   }
 };
 
@@ -984,6 +1026,48 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::rebuild(
   return rep;
 }
 
+template <class S, class Exec, class Real, int B>
+template <class T>
+void RefinedKokkosSolver<S, Exec, Real, B>::new_force(int L, const Level& old, Level& l, const BlockList& blocks,
+                                                     const MView& mom) {
+  NewBlockForce<S, B, T, CView, MView, BlockList, Places> k;
+  k.value = force_value<T>(double(time_step_), int(l.sc.size()));
+  k.places = places(l, L);
+  k.blocks = blocks;
+  k.mom = mom;
+  k.flow = force_reads_flow();
+  for (int a = 0; a < D; ++a) {
+    const CView was = (any_fv() ? old.given : old.force).f[a], before = old.prev.f[a];
+    const CView now("lattiflow::refined_force_formula", Shape::cells, l.nblocks);
+    given_force(l).f[a] = k.force[a] = now;
+    if (k.flow) l.prev.f[a] = k.prev[a] = CView("lattiflow::refined_force_prev", Shape::cells, l.nblocks);
+    k.base[a] = l.base.f[a];
+    for (int s = 0; s < int(l.sc.size()); ++s) k.b[s][a] = l.sc[s].b[a];
+    const Policy cells(0, index_t(Shape::cells) * l.nblocks);
+    using Keep = KeepBlocks<CView, BlockList>;
+    if (was.data() != nullptr) Kokkos::parallel_for("lattiflow::rebuild_force", cells, Keep{blocks, was, now});
+    if (k.flow && before.data() != nullptr)
+      Kokkos::parallel_for("lattiflow::rebuild_force", cells, Keep{blocks, before, k.prev[a]});
+  }
+  Kokkos::parallel_for("lattiflow::rebuild_new_force", Policy(0, index_t(Shape::interior) * l.nblocks), k);
+}
+
+template <class S, class Exec, class Real, int B>
+void RefinedKokkosSolver<S, Exec, Real, B>::halo_force(int L, const BlockList& blocks, const NbrView& was) {
+  Level& l = levels_[L];
+  if (l.halo.extent(0) == 0) return;
+  const bool coarser = L > 0, finer = L + 1 < num_levels();
+  for (int a = 0; a < D; ++a)
+    for (const bool prev : {false, true}) {
+      const auto of = [&](Level& m) { return prev ? m.prev.f[a] : given_force(m).f[a]; };
+      Kokkos::parallel_for(
+          "lattiflow::rebuild_halo_force", Policy(0, l.halo.extent(0)),
+          HaloValue<D, B, CView, HaloView, CellList, BlockList, NbrView>{
+              blocks, was, l.halo, coarser ? levels_[L - 1].mom_cells : CellList(), finer ? levels_[L + 1].mom_cells : CellList(),
+              coarser ? of(levels_[L - 1]) : CView(), finer ? of(levels_[L + 1]) : CView(), of(l)});
+    }
+}
+
 // The blocks of `tree` from now on. always: also if they are the present ones.
 template <class S, class Exec, class Real, int B>
 RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_blocks(BlockTree<D>& tree,
@@ -1025,13 +1109,20 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
       throw std::logic_error("lattiflow::RefinedSolver::rebuild: a sponge layer, a drag, a rotation or a "
                              "Brinkman field was set after the last step; run at least one step with "
                              "it before the blocks change");
-    const bool later = set_at_ >= 0 && !two_.on && on_any_level([](const Level& l) {
+    bool later = set_at_ >= 0 && !two_.on && on_any_level([](const Level& l) {
       bool differ = false;
       for (int a = 0; a < 3; ++a)
         differ = differ || l.force.f[a].data() != l.force_state.f[a].data() ||
                  l.given.f[a].data() != l.force_given.f[a].data();
       return differ;
     });
+    if (later && (has_force_formula() || formula_state_)) {  // a formula: taken over as at the start of run()
+      if (has_force_formula() && !force_known_) start_force(double(time_step_));
+      start_changed_force();
+      mark_state();
+      sync_sponge_state();
+      later = false;
+    }
     const VectorFn force_later = force_fn_;
     if (later) {
       force_fn_ = force_fn_state_;
@@ -1163,6 +1254,7 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
       std::array<std::vector<Real>, 4> rot;  // the rotation per plane: rate and direction
     };
     std::vector<Given> given(nlev);
+    const bool formula = has_force_formula(), force_flow = force_reads_flow();
     const bool with_force = bool(force_fn_), with_rate = bool(sponge_fn_.rate);
     const bool with_velocity = with_rate && bool(sponge_fn_.velocity_field);
     const bool with_rotation = bool(rotation_fn_);
@@ -1202,7 +1294,9 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
     std::vector<int> room(nlev, 0);
     std::size_t moments = 0;
     std::int64_t used = 0, most = 0;  // bytes, against the memory in use now
-    const int columns = kMoments<D> + nsc * kScalarMoments<D>;  // of the moments that move (ScalarColumns)
+    const bool viscous = has_viscosity();
+    const int nu_at = kMoments<D> + nsc * kScalarMoments<D>;
+    const int columns = nu_at + (viscous ? 2 : 0);  // of the moments that move (ScalarColumns)
     for (const typename Plan::Level& p : plan.levels)
       moments += MView::required_allocation_size(p.slots * N, columns);
     for (int L = 0; L < nlev; ++L) {
@@ -1315,7 +1409,7 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
         }
         // With finite-volume scalars Level::force has their buoyancy too (it is made below).
         for (int a = 0; a < D && with_force; ++a)
-          (finite ? next[L].given : next[L].force).f[a] = s.template next<CView>(Shape::cells, n);
+          (formula ? next[L].base : finite ? next[L].given : next[L].force).f[a] = s.template next<CView>(Shape::cells, n);
         if (with_rate) next[L].sponge.sig = s.template next<CView>(Shape::cells, n);
         for (int a = 0; a < 3 && with_velocity; ++a) next[L].sponge.utf[a] = s.template next<CView>(Shape::cells, n);
       }
@@ -1323,7 +1417,7 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
     rep.grown |= kept.records.cut([&](Store<Exec>& s) {
       for (int L = 0; L < nlev; ++L)
         for (MView* m : {&next[L].mom_old, &next[L].mom_new})
-          *m = s.template next<MView>(t[L].mom_cells.size() / 2, kRecord<D>);
+          *m = s.template next<MView>(t[L].mom_cells.size() / 2, record_width());
     });
     rep.grown |= kept.work.cut([&](Store<Exec>& s) {
       for (int L = 0; L < int(lists.size()); ++L) {
@@ -1413,6 +1507,7 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
     const auto scalars = [&](int s, int t) {
       ScalarColumns<Real> c;
       c.n = nsc;
+      c.extra = viscous ? 2 : 0;
       c.r = Real(std::ldexp(1.0, s - t));
       for (int k = 0; k < nsc; ++k) {
         c.tau_s[k] = Real(tau_s(k, s));
@@ -1427,15 +1522,16 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
     record_scalars.n = nsc;
     for (int s = 0; s < nsc; ++s) record_scalars.lattice[s] = !scalars_[s].fv;
     const bool general = cfg_.collision != Collision::HRR &&
-                         (cfg_.collision != Collision::BGK || cfg_.smagorinsky != 0.0 || second == Real(0));
+                         (viscous || cfg_.collision != Collision::BGK || cfg_.smagorinsky != 0.0 || second == Real(0));
     const auto model = [&](int L) {
-      return CollisionModel<Real>{cfg_.collision, Real(bounded_lambda(cfg_.trt_lambda, tau_at(L))),
+      return CollisionModel<Real>{cfg_.collision, Real(viscous ? cfg_.trt_lambda : double(bounded_lambda(cfg_.trt_lambda, tau_at(L)))),
                                   Real(cfg_.smagorinsky * cfg_.smagorinsky), second};
     };
     const auto change = [&](int s, int t) {
       const double r = std::ldexp(1.0, s - t);
       return LevelChange<S, Real>{general,       model(t),        Real(tau_at(s)), Real(tau_at(t)), Real(r),
-                                  model(s).lambda, model(t).lambda, Real(r * tau_at(t) / tau_at(s))};
+                                  model(s).lambda, model(t).lambda, Real(r * tau_at(t) / tau_at(s)),
+                                  viscous ? nu_at : -1, Real(std::ldexp(1.0, s)), Real(std::ldexp(1.0, t))};
     };
     const auto start = [](const char* name, index_t n, const auto& kernel) {
       if (n > 0) Kokkos::parallel_for(name, Policy(0, n), kernel);
@@ -1458,7 +1554,14 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
       const auto moments = [&](const CellList& cells, const MView& out, bool record) {
         if (levels_[L].nblocks == 0 || cells.extent(0) == 0) return;
         const CellList own = std::exchange(levels_[L].mom_cells, cells);
-        if (record && planes_on())  // a stress on a free-slip face, a rotation per plane
+        if (viscous) {
+          SrcReactT src;
+          src.react.omega = levels_[L].rate;
+          store_moments(L, levels_[L].old, scalars_for(L, false, true), out, -1,
+                        record ? reaction_sources(L, true) : src);
+        } else if (record && reactions_on())
+          store_moments(L, levels_[L].old, scalars_for(L, false, true), out, -1, reaction_sources(L, true));
+        else if (record && planes_on())  // a stress on a free-slip face, a rotation per plane
           store_moments(L, levels_[L].old, scalars_for(L, false, true), out, -1, plane_sources(L, true));
         else if (record && sources_on())
           store_moments(L, levels_[L].old, scalars_for(L, false, true), out, -1, sources(L, true));
@@ -1477,6 +1580,10 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
                   levels_[L].cur, levels_[L].flags, table_, lists[L].cells, lists[L].mom,
                   scalars_for(L, true, true), sources(L, true), state_viscosity(L), std::ldexp(1.0, -L),
                   second, forced});
+      if (viscous)
+        start("lattiflow::rebuild_viscosity", lists[L].cells.extent(0),
+              ViscosityColumns<Real, CView, CellList, MView>{lists[L].cells, levels_[L].rate, levels_[L].shear,
+                                                             lists[L].mom, nu_at, Real(std::ldexp(1.0, L))});
       if (has_boundaries_)
         start("lattiflow::rebuild_boundaries", lists[L].cells.extent(0),
               ClearBoundaries<D, FlagView, CellList, MView>{levels_[L].flags, lists[L].cells, lists[L].mom});
@@ -1484,7 +1591,7 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
     }
     for (int L = int(lists.size()) - 2; L >= 0 && !two; --L) {
       const index_t n = lists[L].mean.extent(0) * N;
-      if (nsc > 0)
+      if (nsc > 0 || viscous)
         start("lattiflow::rebuild_mean", n,
               MeanOfFine<S, Real, B, MView, Rows<DeviceT, Plan::kMean>, ScalarColumns<Real>>{
                   lists[L].mean, lists[L + 1].mom, lists[L].mom, change(L + 1, L), scalars(L + 1, L)});
@@ -1495,7 +1602,7 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
     }
     for (int L = 1; L < int(lists.size()) && !two; ++L) {
       const index_t n = lists[L].refine.extent(0) * N;
-      if (nsc > 0)
+      if (nsc > 0 || viscous)
         start("lattiflow::rebuild_refine", n,
               FromCoarse<S, Real, B, MView, Rows<DeviceT, Plan::kRefine>, ScalarColumns<Real>>{
                   lists[L].refine, lists[L - 1].mom, lists[L].mom, change(L - 1, L), scalars(L - 1, L)});
@@ -1518,8 +1625,28 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
                     lists[L].blocks, lists[L].place, was, values, now});
       };
       for (int a = 0; a < 3; ++a) {
-        keep((finite ? old.given : old.force).f[a], lists[L].force[a], (finite ? l.given : l.force).f[a]);
+        keep((formula ? old.base : finite ? old.given : old.force).f[a], lists[L].force[a],
+             (formula ? l.base : finite ? l.given : l.force).f[a]);
         keep(old.sponge.utf[a], lists[L].velocity[a], l.sponge.utf[a]);
+      }
+      l.nblocks = t[L].nblocks;
+      l.coords = t[L].coords;
+      for (int k = 0; k < nsc && !two; ++k) {
+        if (!scalars_[k].buoyancy) continue;
+        const auto values = vector_at_new_blocks(L, scalars_[k].buoyancy, 1.0);
+        for (int a = 0; a < D; ++a) {
+          using Host = Kokkos::View<const Real**, Kokkos::LayoutLeft, Kokkos::HostSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged>>;
+          CView here("lattiflow::refined_buoyancy_new", Shape::cells, values[a].size() / Shape::cells);
+          if (!values[a].empty()) Kokkos::deep_copy(here, Host(values[a].data(), here.extent(0), here.extent(1)));
+          l.sc[k].b[a] = CView("lattiflow::refined_buoyancy", Shape::cells, l.nblocks);
+          keep(k < int(old.sc.size()) ? old.sc[k].b[a] : CView(), here, l.sc[k].b[a]);
+        }
+      }
+      if (formula && !two) {
+        if (formula_has(force_formula_, Formula::Time, Formula::Time))
+          new_force<double>(L, old, l, lists[L].blocks, lists[L].mom);
+        else
+          new_force<Real>(L, old, l, lists[L].blocks, lists[L].mom);
       }
       keep(old.sponge.sig, lists[L].rate, l.sponge.sig);
       for (int a = 0; a < 4 && with_rotation; ++a) {  // not from the store: made new at each change
@@ -1535,11 +1662,19 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
         using Force = std::decay_t<decltype(f)>;
         start("lattiflow::rebuild_blocks", two ? 0 : t[L].nblocks * N,
               FillBlocks<S, Real, B, FView, MView, Rows<DeviceT, 2>, Force>{
-                  lists[L].blocks, old.cur, l.cur, lists[L].mom, Real(1.0 / tau_at(L)), general, model(L), f});
+                  lists[L].blocks, old.cur, l.cur, lists[L].mom, Real(1.0 / tau_at(L)), general, model(L), f,
+                  viscous ? nu_at : -1, Real(std::ldexp(1.0, L))});
         start("lattiflow::rebuild_new_records", two ? 0 : l.mom_cells.extent(0),
               FillRecords<D, B, CellList, MView, Rows<DeviceT, 2>, Force>{
                   lists[L].blocks, l.mom_cells, lists[L].mom, l.mom_new, f, record_scalars});
       };
+      if (viscous) {
+        l.rate = CView("lattiflow::viscosity_rate", Shape::cells, l.nblocks);
+        if (levels_[0].shear.data() != nullptr) l.shear = CView("lattiflow::shear_rate", Shape::cells, l.nblocks);
+        start("lattiflow::rebuild_viscosity", t[L].nblocks * N,
+              FillViscosity<D, B, CView, MView, Rows<DeviceT, 2>>{lists[L].blocks, old.rate, old.shear, l.rate, l.shear,
+                                                                  lists[L].mom, nu_at, Real(std::ldexp(1.0, L))});
+      }
       if (forced)
         fill(force(L));
       else
@@ -1553,6 +1688,10 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
         src.scalar.rate[s] = Real(scalars_[s].rate * lev);
         for (int a = 0; a < 3; ++a) src.scalar.g[s][a] = Real(scalars_[s].g[a] * lev);
         keep(was.q, lists[L].source[s], now.q);
+        if (!scalars_[s].q_formula.op.empty()) {
+          now.q = CView("lattiflow::refined_source", Shape::cells, l.nblocks);
+          fill_sources(l, L, double(time_step_));
+        }
         keep(was.tf, lists[L].target[s], now.tf);
         src.scalar.q[s] = {now.q};
         src.scalar.relax[s] = l.sponge.sig.data() != nullptr && scalars_[s].relax;
@@ -1567,9 +1706,10 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
         }
         if (scalar_room[at] > 0) now.h = renew_scalar(L, s, 0, was.h_old, was.h);
         start("lattiflow::rebuild_scalar", t[L].nblocks * N,
-              FillScalars<S, Real, B, FView, CView, MView, Rows<DeviceT, 2>, SrcT>{
+              FillScalars<S, Real, B, FView, CView, MView, Rows<DeviceT, 2>, SrcT, ReactionsT>{
                   lists[L].blocks, lists[L].mom, s, was.h, now.h, was.c, now.c, Real(1.0 / tau_s(s, L)), src,
-                  scalars(L, L).per_nu[s], model(L), Real(tau_at(L))});
+                  scalars(L, L).per_nu[s], model(L), Real(tau_at(L)),
+                  {pack_reactions<Real>(scalars_), places(l, L), CView()}});
         if (scalar_room[at] > 0) now.h_old = renew_scalar(L, s, 1, was.h, now.h);
       }
       if (outflow)
@@ -1590,8 +1730,6 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
               SetProfiles<FView, Rows<DeviceT, 2>, Velocities>{lists[L].inlet, lists[L].speed, l.bc_u});
       }
       for (const auto& b : plan.levels[L].blocks) ++(b[0] >= 0 ? rep.kept : rep.made);
-      l.nblocks = t[L].nblocks;
-      l.coords = t[L].coords;
       l.fluid = t[L].fluid;
       l.omega = Real(1.0 / tau(L));
       coords.push_back(l.coords);
@@ -1650,6 +1788,8 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
         sponge_max_[L] = std::max(most, 0.0);  // no cells: the smallest number
       }
     }
+    std::vector<NbrView> before_nbr(nlev);
+    for (int L = 0; L < std::min(nlev, old_levels); ++L) before_nbr[L] = next[L].nbr;
     next.clear();
     kept_ = std::move(kept);
     has_boundaries_ = ids;
@@ -1677,6 +1817,16 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
     for (int s = 0; s < nsc && unused; ++s)
       if (!scalars_[s].fv) set_scalar_uniform(0.0, s);
     if (later) set_body_force_field(force_later);  // for the steps to come, now on the new blocks
+    for (int L = 0; L < nlev && viscous; ++L) {
+      store_viscosity(L, levels_[L].mom_new);
+      if (nu_fixed_) update_viscosity(L, levels_[L].rate);  // of the new cells, not a mean of the old ones
+    }
+    if (formula && !two_.on) {  // in the new halo cells
+      for (int L = 0; L < nlev; ++L)
+        if (force_flow) halo_force(L, lists[L].blocks, before_nbr[L]);
+        else update_force(L, double(time_step_), true);
+      Kokkos::fence();
+    }
     rep.arrays += lap();
   }
   return rep;

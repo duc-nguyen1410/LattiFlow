@@ -1410,6 +1410,34 @@ NB_MODULE(_core, m) {
                p.s().set_body_force_field(to_vector(nb::cast<FlatIn<double>>(field)));
            },
            "field"_a.none())
+      // one (op, value) per component, or none
+      .def("set_body_force_formula",
+           [](PyRefined& p, const std::vector<std::vector<int>>& op, const std::vector<std::vector<double>>& value) {
+             std::vector<lattiflow::Formula> force;
+             for (std::size_t k = 0; k < op.size(); ++k) force.push_back({op[k], value.at(k)});
+             p.s().set_body_force_formula(force);
+           })
+      .def("set_buoyancy_field",  // a function or None
+           [](PyRefined& p, int s, nb::object field, double reference) {
+             p.s().set_buoyancy_field(s, field.is_none() ? lattiflow::VectorFn()
+                                                         : refined_velocity(nb::cast<nb::callable>(field), p.s().dim(),
+                                                                            "the buoyancy function"),
+                                      reference);
+           },
+           "s"_a, "field"_a.none(), "reference"_a)
+      .def("set_scalar_source_formula",
+           [](PyRefined& p, int s, const std::vector<int>& op, const std::vector<double>& value) {
+             p.s().set_scalar_source_formula(s, {op, value});
+           })
+      .def("set_reaction",
+           [](PyRefined& p, int s, const std::vector<int>& op, const std::vector<double>& value) {
+             p.s().set_reaction(s, {op, value});
+           })
+      .def("set_viscosity",
+           [](PyRefined& p, const std::vector<int>& op, const std::vector<double>& value, double lowest,
+              double highest) { p.s().set_viscosity({op, value}, lowest, highest); })
+      .def("viscosity_field", [](const PyRefined& p, int level) { return to_numpy(p.s().viscosity_field(level)); })
+      .def("viscosity_limited", [](const PyRefined& p) { return p.s().viscosity_limited(); })
       .def(
           "run", [](PyRefined& p, int steps) { p.s().run(steps); }, "steps"_a,
           nb::call_guard<nb::gil_scoped_release>())

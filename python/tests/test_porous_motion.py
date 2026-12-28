@@ -184,9 +184,8 @@ def test_set_body_motion_of_a_shape_at_rest_and_errors():
         s.run(600)
     t = box()
     t.add_geometry(DISC, offset=(30.3, 32.4), porosity=0.8, permeability=4.0, velocity=(0.01, 0))
-    t.set_sponge(np.zeros(t.shape) + 0.01)
-    with pytest.raises(RuntimeError, match="moving porous shapes"):
-        t.run(1)
+    with pytest.raises(RuntimeError, match="porous shape that moves"):
+        t.set_sponge(np.zeros(t.shape) + 0.01)
 
 
 @pytest.mark.parametrize("sign", [1, -1])

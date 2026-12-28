@@ -657,13 +657,6 @@ def test_what_does_not_work_is_named():
     def scalar(s):
         s.add_scalar(0.01)
 
-    s = solver()
-    scalar(s)
-    for call in (lambda: s.scalar(0), lambda: s.device_array("scalar", level=0),
-                 lambda: s.write_vtk("none", fields=("scalar",)), lambda: s.derived("gradient", field="scalar")):
-        with pytest.raises(RuntimeError, match="phase field"):
-            call()
-
     def body(s):
         s.add_geometry([(2, 2), (6, 2), (6, 6), (2, 6)], method="ibm")
 
@@ -673,13 +666,13 @@ def test_what_does_not_work_is_named():
     def force(s):
         s.set_body_force_field(lambda x, y: (0 * x, 0 * x + 1e-6))
 
-    for change, name in ((scalar, "scalars"), (body, "immersed"), (outlet, "Pressure boundaries"),
-                         (force, "force per cell")):
+    for change, name in ((scalar, "scalars"), (body, "immersed"), (outlet, "a pressure boundary"),
+                         (force, "body force per cell")):
         s = solver([])
-        change(s)
         s.set_phase(drop((32.0, 32.0), 10.0, 0))
-        with pytest.raises(RuntimeError, match=name + ".*cannot be combined with a phase field"):
-            s.run(1)
+        with pytest.raises(RuntimeError, match=name + ".*cannot be combined with two fluids"):
+            change(s)
+            s.run(1)  # a body is kept until the blocks are built
     s = solver([])
     s.set_adaptive_refinement(0.1, 0.05)
     s.set_phase(phi)
@@ -689,10 +682,9 @@ def test_what_does_not_work_is_named():
     s.set_adaptive_refinement(max_level=1)
     with pytest.raises(ValueError, match="vorticity and velocity must be > 0"):
         s.run(1)
-    s = solver([], smagorinsky=0.1)
     with pytest.raises(RuntimeError, match="Smagorinsky"):
-        s.run(1)
-    with pytest.raises(ValueError, match="first-order force term.*use the force term guo"):
+        solver([], smagorinsky=0.1)
+    with pytest.raises(ValueError, match="first-order force term.*use forcing=.guo"):
         solver([], forcing="first_order")
     with pytest.raises(ValueError, match="3D"):
         lf.Solver((16, 16, 16), refine=[], device="cpu").add_phase_field(1.0, 10.0, 0.02, 0.02, 1e-3)

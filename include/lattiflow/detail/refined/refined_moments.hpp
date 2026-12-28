@@ -101,10 +101,14 @@ template <class CView>
 struct BlockField {
   CView v;
   KOKKOS_FORCEINLINE_FUNCTION auto data() const { return v.data(); }
-  KOKKOS_FORCEINLINE_FUNCTION auto operator()(int p, int b, int) const { return v(p, b); }
+  KOKKOS_FORCEINLINE_FUNCTION decltype(auto) operator()(int p, int b, int) const { return v(p, b); }
+};
+struct NoReactions {
+  static constexpr bool kOn = false;
 };
 struct NoBlockSources {  // the kernels without a sponge and without sources
   static constexpr bool planes = false;
+  static constexpr bool kReact = false;
 };
 // Planes: the kernels of an ocean surface layer, compiled apart from the others, which stay
 // the same code. They have the stress of a free-slip face (stress_term in boundary.hpp) and
@@ -114,9 +118,12 @@ struct NoBlockSources {  // the kernels without a sponge and without sources
 // sig = max(s, r) and the matrix of drag_matrix() with the factors s / sig and Omega / sig;
 // the target of the sponge is then the velocity ut' at which the two forces cancel (the solver
 // stores it in sponge.utf).
-template <class Real, class CView, bool Planes = false>
+// React: the reactions of the scalars (BlockReactions in refined_formula.hpp), in kernels of their own;
+// those have the terms of Planes too.
+template <class Real, class CView, bool Planes = false, class React = NoReactions>
 struct BlockSources {
   static constexpr bool planes = Planes;
+  static constexpr bool kReact = React::kOn;
   Forcing<Real, BlockField<CView>> sponge;        // sponge, sig, ut, utf (the force part unused)
   ScalarSources<Real, BlockField<CView>> scalar;  // rate, g, q, sig, targets
   // The sponge at padded cell p of block b, for flow_cell().
@@ -129,6 +136,10 @@ struct BlockSources {
     return c;
   }
   CView rot[4];  // empty: no rotation per plane
+  // Where HaloFill writes the value of a scalar in the halo cells that face another level, for a force
+  // that reads it there (refined_formula.hpp), or empty.
+  CView keep[kMaxScalars];
+  React react;
   KOKKOS_FORCEINLINE_FUNCTION void add_rotation(int p, int b, SpongeCell<Real>& c) const {
     if (rot[0].data() == nullptr) return;
     const Real s = c.sig, r = rot[0](p, b);
@@ -200,6 +211,9 @@ struct StoreMoments {
   KOKKOS_FORCEINLINE_FUNCTION void pull(int p, int b, int x, int y, int z, const Up& up, Real* gp,
                                         const Ghost& ghost) const {
     const int row = links.at(p, b);
+    Real rate = omega;
+    if constexpr (Src::kReact)
+      if (src.react.omega.data() != nullptr) rate = src.react.omega(p, b);  // a viscosity per cell
     pull_cell<S, Real, true>(
         table, [&](int i) { return flags(p + Shape::up(S::cx(i), S::cy(i), S::cz(i)), b); }, up,
         [&](int i) { return Real(g(p, i, b)); }, gp,
@@ -216,7 +230,7 @@ struct StoreMoments {
               const int q = p + Shape::up(S::cx(i), S::cy(i), S::cz(i));
               for (int a = 0; a < 3; ++a) u[a] = a < S::dim ? Real(bc_u(q, a, b)) : Real(0);
             },
-            Real(1) / omega - Real(0.5), lev));
+            Real(1) / rate - Real(0.5), lev));
   }
 
   // The record of fluid cell p with a sponge or scalar sources (see above).
@@ -250,10 +264,16 @@ struct StoreMoments {
     // scalars: C = m + Q/2, J' = J + (C - m) rho u
     Real Fb[3];
     for (int a = 0; a < 3; ++a) Fb[a] = sc.buoy.f0[a];
+    [[maybe_unused]] Real rates[kMaxScalars];
+    if constexpr (Src::kReact) src.react.rates(sc.n, src.scalar, p, b, ru[0], ru[1], ru[2], cm, rates);
     for (int s = 0; s < sc.n; ++s) {
       Real c = cm[s], Q;
-      if (src.scalar.on[s] && sc.h_in[s].data() != nullptr)
-        src.scalar.solve(s, p, b, 0, ru[0], ru[1], ru[2], cm[s], c, Q);
+      if (src.scalar.on[s] && sc.h_in[s].data() != nullptr) {
+        if constexpr (Src::kReact)
+          src.react.solve(src.scalar, s, p, b, ru[0], ru[1], ru[2], cm[s], rates[s], c, Q);
+        else
+          src.scalar.solve(s, p, b, 0, ru[0], ru[1], ru[2], cm[s], c, Q);
+      }
       if (s < sc.n_buoyant)
         for (int a = 0; a < 3; ++a) Fb[a] += sc.buoy.b[s][a] * c;
       if (only >= 0 && s != only) continue;

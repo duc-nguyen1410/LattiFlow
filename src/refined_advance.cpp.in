@@ -5,19 +5,20 @@
 namespace lattiflow::detail {
 
 using Real = @LF_REAL@;
-using Model = @LF_MODEL@;
 template <class Exec>
 using SolverT = RefinedKokkosSolver<@LF_LATTICE@, Exec, Real, @LF_BLOCK@>;
+template <class Exec>
+using Model = @LF_MODEL@;
 template <class Exec, bool Sources>
 using Src = std::conditional_t<Sources, BlockSources<Real, typename SolverT<Exec>::CView>,
                                NoBlockSources>;
 
 #define LF_STREAM_COLLIDE(Exec, General, Scalars, Sources)                              \
-  template void SolverT<Exec>::stream_collide<General, Scalars, Model, Src<Exec, Sources>>( \
-      int, const Model&, const Src<Exec, Sources>&);
+  template void SolverT<Exec>::stream_collide<General, Scalars, Model<Exec>, Src<Exec, Sources>>( \
+      int, const Model<Exec>&, const Src<Exec, Sources>&);
 #define LF_HALOS(Exec, Sources)                                          \
-  template void SolverT<Exec>::fill_halos<Model, Src<Exec, Sources>>( \
-      int, Real, const Model&, const Src<Exec, Sources>&);
+  template void SolverT<Exec>::fill_halos<Model<Exec>, Src<Exec, Sources>>( \
+      int, Real, const Model<Exec>&, const Src<Exec, Sources>&);
 #define LF_MOMENTS(Exec, Sources)                                                    \
   template void SolverT<Exec>::store_moments<Src<Exec, Sources>>(                    \
       int, const SolverT<Exec>::FView&, const SolverT<Exec>::ScalarsT&,              \
@@ -26,15 +27,31 @@ using Src = std::conditional_t<Sources, BlockSources<Real, typename SolverT<Exec
 template <class Exec>
 using Planes = BlockSources<Real, typename SolverT<Exec>::CView, true>;
 #define LF_STREAM_COLLIDE_PLANES(Exec, Scalars)                                \
-  template void SolverT<Exec>::stream_collide<true, Scalars, Model, Planes<Exec>>( \
-      int, const Model&, const Planes<Exec>&);
+  template void SolverT<Exec>::stream_collide<true, Scalars, Model<Exec>, Planes<Exec>>( \
+      int, const Model<Exec>&, const Planes<Exec>&);
 #define LF_HALOS_PLANES(Exec)                                   \
-  template void SolverT<Exec>::fill_halos<Model, Planes<Exec>>( \
-      int, Real, const Model&, const Planes<Exec>&);
+  template void SolverT<Exec>::fill_halos<Model<Exec>, Planes<Exec>>( \
+      int, Real, const Model<Exec>&, const Planes<Exec>&);
 #define LF_MOMENTS_PLANES(Exec)                                         \
   template void SolverT<Exec>::store_moments<Planes<Exec>>(             \
       int, const SolverT<Exec>::FView&, const SolverT<Exec>::ScalarsT&, \
       const SolverT<Exec>::MView&, int, const Planes<Exec>&);
+// the same with reactions of the scalars (BlockSources with React)
+template <class Exec>
+using React = typename SolverT<Exec>::SrcReactT;
+#define LF_REACTIONS(Exec)                                                      \
+  template void SolverT<Exec>::stream_collide<true, true, Model<Exec>, React<Exec>>( \
+      int, const Model<Exec>&, const React<Exec>&);                                   \
+  template void SolverT<Exec>::fill_halos<Model<Exec>, React<Exec>>(                  \
+      int, Real, const Model<Exec>&, const React<Exec>&);
+// the shear rate for the first step of a viscosity per cell
+#define LF_START_SHEAR(Exec)                                       \
+  template void SolverT<Exec>::start_shear<Model<Exec>, React<Exec>>( \
+      int, const Model<Exec>&, const React<Exec>&);
+#define LF_MOMENTS_REACTIONS(Exec)                                      \
+  template void SolverT<Exec>::store_moments<React<Exec>>(              \
+      int, const SolverT<Exec>::FView&, const SolverT<Exec>::ScalarsT&, \
+      const SolverT<Exec>::MView&, int, const React<Exec>&);
 // finite-volume scalars: no dependence on the collision model
 #define LF_FV(Exec)                                                                              \
   template void SolverT<Exec>::fv_copy(int, int, bool);                                          \

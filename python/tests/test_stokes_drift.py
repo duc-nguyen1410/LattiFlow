@@ -587,16 +587,12 @@ def test_stokes_drift_errors():
     # reached through the solver: porous zones, a phase field, the adjoint
     porous = box(8, 1.0, 0.1, 0.025)
     porous.set_stokes_drift(us)
-    ids = porous.solver.geometry
-    ids[:, :, 3] = porous.solver.add_porous(porosity=0.5, permeability=1.0)
-    porous.solver.geometry = ids
     with pytest.raises(RuntimeError, match="Stokes drift.*porous zones"):
-        porous.run(steps=1)
+        porous.solver.add_porous(porosity=0.5, permeability=1.0)
     phase = box(8, 1.0, 0.1, 0.025)
     phase.set_stokes_drift(us)
-    phase.solver.add_phase_field(1.0, 1.0, 0.1, 0.1, 1e-3)
     with pytest.raises(RuntimeError, match="Stokes drift.*phase field"):
-        phase.run(steps=1)
+        phase.solver.add_phase_field(1.0, 1.0, 0.1, 0.1, 1e-3)
     adjoint = box(8, 1.0, 0.1, 0.025)
     adjoint.set_stokes_drift(us)
     with pytest.raises(RuntimeError, match="Stokes drift"):
@@ -805,7 +801,7 @@ def test_sponge_rotation_and_drift_orders_removal_and_errors():
         s.set_drag(0.01)
     flat = lf.Solver((8, 8), device="cpu")
     flat.set_rotation(0.01)
-    with pytest.raises(NotImplementedError, match="in 2D, set_rotation"):
+    with pytest.raises(NotImplementedError, match="set_rotation.* in 2D"):
         flat.set_sponge(np.full(flat.shape, 0.1))
     sim = box(8, 1.0, 0.1, 0.025)
     sim.set_sponge(np.full(sim.shape, 0.1))

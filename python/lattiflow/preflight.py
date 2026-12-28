@@ -20,7 +20,7 @@ from typing import NamedTuple
 
 import numpy as _np
 
-from . import RefinedSolver, _core, post as _post
+from . import RefinedSolver, _core, combinations as _combinations, post as _post
 from .units import _CS2, Units
 
 __all__ = ["check", "Finding", "Report"]
@@ -52,7 +52,7 @@ class Finding(NamedTuple):
     """One result of :func:`check`."""
 
     level: str      #: "warning" or "note"
-    check: str      #: "tau", "mach", "scalar", "memory", "updates", "grid" or "force"
+    check: str      #: "combination", "tau", "mach", "scalar", "memory", "updates", "grid" or "force"
     value: float    #: the number that was checked (tau, Mach number, lattice diffusivity,
                     #: bytes, updates, cells)
     message: str    #: what was found
@@ -107,6 +107,9 @@ def check(sim, steps: int | None = None, show: bool = False) -> Report:
 
     The checks, with all values in lattice units:
 
+    - ``combination``: a warning for two features that do not work together
+      (:mod:`lattiflow.combinations`). The call that adds the second one
+      raises an error, so this is rare.
     - ``tau``: relaxation time. Below 0.51 (the limit of :meth:`Units.check`):
       a warning with plain BGK, a note with another collision model or with
       Smagorinsky LES. From 0.51 to 0.55 with plain BGK: a note. Above 1: a
@@ -170,6 +173,10 @@ def check(sim, steps: int | None = None, show: bool = False) -> Report:
 
     def add(level, name, value, message, fix=""):
         out.append(Finding(level, name, value, message, fix))
+
+    # ---- features that do not work together ----
+    for row in _combinations.conflicts(sim):
+        add("warning", "combination", 0.0, str(_combinations.error(*row[:4])), row[4])
 
     # ---- relaxation time ----
     tau = sim.tau(0) if refined else sim.tau

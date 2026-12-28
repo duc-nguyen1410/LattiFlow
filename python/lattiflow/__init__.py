@@ -49,7 +49,9 @@ if _cores is not None:
 __all__ = ["Solver", "RefinedSolver", "VtkSeries", "Mesh", "load_stl", "save_stl", "sphere",
            "circle", "sponge_ramp", "initialize", "finalize", "gpu_available", "FLUID",
            "Units", "Simulation", "FiniteVolume", "MUSCL", "WENO", "UpwindBiased", "Centered",
-           "check", "formula", "reactions", "ExperimentalWarning", "__version__"]
+           "check", "combinations", "formula", "reactions",
+           "atmosphere", "bio", "chemistry", "ecology", "energy", "geo", "materials", "microfluidics",
+           "ocean", "patterns", "porous", "rheology", "ExperimentalWarning", "__version__"]
 __version__ = "0.5.0.dev0"
 
 # The code is in schemes.py, solver.py and refined.py; every name is used as lattiflow.<name>.
@@ -72,5 +74,9 @@ del _name
 
 from .units import Simulation, Units  # noqa: E402  (needs Solver)
 from .preflight import check  # noqa: E402  (needs the solvers)
+from . import combinations  # noqa: E402
+# add-ons for one field each: plain Python on the public calls
+from . import (atmosphere, bio, chemistry, ecology, energy, geo, materials, microfluidics,  # noqa: E402
+               ocean, patterns, porous, rheology)
 from . import reactions  # noqa: E402
 from .reactions import formula  # noqa: E402

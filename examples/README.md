@@ -34,7 +34,7 @@ The pictures and a short text for each example are on the
 ## The collection
 
 Run times are for the default settings on 8 CPU threads of a workstation
-that was running other jobs at the same time; "GPU" marks scripts that are
+that was running other jobs at the same time (the add-ons: on a server CPU); "GPU" marks scripts that are
 made for a GPU. "Check" is the number the script prints next to a reference.
 
 | Feature | Example | Interface | Run time | Check |
@@ -102,6 +102,19 @@ made for a GPU. "Check" is the number the script prints next to a reference.
 | Steady cylinder wake and its eigenmodes | [ecs_cylinder.py](ecs_cylinder.py), [ecs_cylinder_mode.py](ecs_cylinder_mode.py), [ecs_cylinder_modes.py](ecs_cylinder_modes.py) | `Simulation`, feature on `sim.solver` (`ecs_cylinder.py --refine`: a refined grid) | GPU | |
 | Periodic orbit and Floquet multipliers | [ecs_cylinder_orbit.py](ecs_cylinder_orbit.py) | `Simulation`, feature on `sim.solver` | GPU | period against a reference code |
 | Continuation in a parameter | none yet (script [docs/ecs/cylinder_branches.py](../docs/ecs/cylinder_branches.py)) | | | |
+| **Add-ons: ready formulas for one field** | | | | |
+| Blood: viscosity by Carreau and Casson, a heartbeat, a narrowed vessel | [blood_vessel.py](blood_vessel.py) | `Simulation`, SI | 56 s | steady profiles within 0.21 % of the exact ones |
+| Yield stress and power-law fluids | [yield_stress_channel.py](yield_stress_channel.py) | `Simulation`, dimensionless | 10 s | profiles of four laws within 0.29 % of the exact ones |
+| Properties of water, air and glycerine | [water_layer.py](water_layer.py) | `Simulation`, SI | 5 s | Nusselt number 3.09 in the volume, 3.02 at the walls |
+| Reaction a + b, stirred and at rest | [stirred_reaction.py](stirred_reaction.py) | `Simulation`, dimensionless | 13 s | a + product constant to 8e-13; 3.28 times as much product when stirred |
+| Plankton, nutrient and light | [plankton_bloom.py](plankton_bloom.py) | `Simulation`, dimensionless | 9 s | total constant to 8e-13 |
+| Gray-Scott spots | [gray_scott.py](gray_scott.py) | `Simulation`, dimensionless | 22 s | largest difference to finite differences 0.032 with `--check` |
+| Sea surface with wind, waves and cooling (3D) | [ocean_surface.py](ocean_surface.py) | `Simulation`, SI | 14 s | mean current and cooling equal the exact totals to 4 digits |
+| Mantle convection, viscosity that depends on the temperature | [mantle_convection.py](mantle_convection.py) | `Simulation`, dimensionless | 7 s | Nusselt number 4.897, benchmark 4.884 (constant viscosity) |
+| Smoke behind a building in a wind profile | [smoke_plume.py](smoke_plume.py) | `Simulation`, SI | 4 s | 99.9 % of the released smoke is in the box before it reaches the outlet |
+| Air between hot plates | [heated_channel.py](heated_channel.py) | `Simulation`, SI | 5 s | Nusselt number 7.576, exact 7.541 |
+| Pressure and a reaction in a packed bed | [packed_bed.py](packed_bed.py) | `Simulation`, SI | 10 s | slope of the pressure 369.0 Pa/m, exact 369.8 |
+| Mixing in a micro channel, walls with slip | [micro_mixer.py](micro_mixer.py) | `Simulation`, dimensionless | 33 s | largest error 0.0069 without friction at the walls |
 
 Two C++ programs are built with the library: [run.cpp](run.cpp)
 (`lattiflow_run`, a speed test) and [cavity.cpp](cavity.cpp)
@@ -146,7 +159,7 @@ an animated GIF: `cylinder.py`, `rayleigh_benard.py`, `salt_fingers.py`,
 `salt_fingers_gradient.py`, `lee_waves.py`, `double_diffusive_wake.py`,
 `kelvin_helmholtz.py`, `magnetoconvection.py`, `rayleigh_taylor.py`, `rising_bubble.py`,
 `viv_cylinder.py`, `oscillating_cylinder.py`, `taylor_green_turbulence.py`,
-`statistics.py`, `long_run.py`, `cylinder_refined.py` and `cylinder_refined_si.py`.
+`gray_scott.py`, `smoke_plume.py`, `statistics.py`, `long_run.py`, `cylinder_refined.py` and `cylinder_refined_si.py`.
 `adjoint_bend.py` and `adjoint_shape.py` take it too and animate the
 optimization, one frame per iteration. This needs `matplotlib` and Pillow
 (`pip install pillow`); nothing else. The colour range is the same in every

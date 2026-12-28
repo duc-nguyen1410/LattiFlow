@@ -253,9 +253,8 @@ def test_wind_stress_errors_are_those_of_the_uniform_grid():
 def test_wind_stress_is_refused_where_it_does_not_act_yet():
     s = lf.Solver((16, 16), device="cpu", refine=[])
     s.add_boundary("free_slip", stress=(1e-4, 0.0))
-    s.add_phase_field(1.0, 1.0, 0.1, 0.1, 1e-3)
-    with pytest.raises(RuntimeError, match="stress.*two fluids"):
-        s.run(1)
+    with pytest.raises(RuntimeError, match="slip.*two fluids"):
+        s.add_phase_field(1.0, 1.0, 0.1, 0.1, 1e-3)
 
 
 @pytest.mark.parametrize("lattice, face", [("D2Q9", "x+"), ("D2Q9", "y+"), ("D3Q19", "x-"),

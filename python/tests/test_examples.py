@@ -319,6 +319,79 @@ def test_statistics(tmp_path):
     assert abs(ratio - 1) < 0.01                           # measured 0.999017
 
 
+# The add-ons, one example for each
+
+def test_blood_vessel(tmp_path):
+    out = run(tmp_path, "blood_vessel.py", "--cells", "16", "--beats", "0.2")
+    for law in ("Carreau", "Casson", "constant"):
+        assert numbers(rf"{law}: largest error {NUM} of u_max", out)[0] < 0.02
+
+
+def test_yield_stress_channel(tmp_path):
+    out = run(tmp_path, "yield_stress_channel.py", "--cells", "16")
+    for law in ("power law", "Cross", "Bingham", "Herschel-Bulkley"):
+        assert numbers(rf"{law}: .* largest error {NUM} of u_max", out)[0] < 0.03
+
+
+def test_water_layer(tmp_path):
+    out = run(tmp_path, "water_layer.py", "--cells", "16")
+    volume, walls = numbers(rf"Nu = {NUM} \(volume average\), {NUM} \(at the walls\)", out)
+    assert 2.7 < volume < 3.5 and 2.7 < walls < 3.5
+
+
+def test_stirred_reaction(tmp_path):
+    out = run(tmp_path, "stirred_reaction.py", "--cells", "64", "--time", "2")
+    assert numbers(rf"stirred: product .*, change of a \+ product {NUM}", out)[0] < 1e-11
+    assert numbers(rf"stirring makes {NUM} times", out)[0] > 1.5
+
+
+def test_plankton_bloom(tmp_path):
+    out = run(tmp_path, "plankton_bloom.py", "--cells", "24", "--time", "20")
+    assert numbers(rf"stirred: .*, change of the total {NUM}", out)[0] < 1e-11
+    assert 0.8 < numbers(rf"stirred water has {NUM} times", out)[0] < 2.0
+
+
+def test_gray_scott(tmp_path):
+    out = run(tmp_path, "gray_scott.py", "--check", "--time", "250")
+    assert numbers(rf"largest difference to finite differences {NUM}", out)[0] < 0.05    # measured 0.0323
+    assert numbers(rf"largest V {NUM}", out)[0] > 0.2
+
+
+def test_ocean_surface(tmp_path):
+    out = run(tmp_path, "ocean_surface.py", "--cells", "16", "--time", "300")
+    for line in ("mean current", "cooling"):
+        got, exact = numbers(rf"{line} {NUM} .*\(exact {NUM}\)", out)
+        assert abs(got / exact - 1) < 0.01
+
+
+def test_mantle_convection(tmp_path):
+    out = run(tmp_path, "mantle_convection.py", "--cells", "24")
+    assert abs(numbers(rf"Nu = {NUM} \(volume average\)", out)[0] / 4.884 - 1) < 0.05
+
+
+def test_smoke_plume(tmp_path):
+    out = run(tmp_path, "smoke_plume.py", "--cells", "32", "--time", "15")
+    assert abs(numbers(rf"{NUM} % of the released smoke is in the box", out)[0] - 100) < 1
+
+
+def test_heated_channel(tmp_path):
+    out = run(tmp_path, "heated_channel.py", "--cells", "16")
+    got, exact = numbers(rf"Nu = {NUM} near the outlet \(exact {NUM}\)", out)
+    assert abs(got / exact - 1) < 0.03
+
+
+def test_packed_bed(tmp_path):
+    out = run(tmp_path, "packed_bed.py", "--cells", "50")
+    for line in ("slope of the pressure in the bed", "c behind the bed"):
+        got, exact = numbers(rf"{line} {NUM} .*\(exact {NUM}\)" if "slope" in line else rf"{line} {NUM} \(exact {NUM}\)", out)
+        assert abs(got / exact - 1) < 0.02
+
+
+def test_micro_mixer(tmp_path):
+    out = run(tmp_path, "micro_mixer.py", "--cells", "24")
+    assert numbers(rf"no friction: largest error {NUM}", out)[0] < 0.03
+
+
 def test_wake2d(tmp_path):
     pytest.importorskip("matplotlib")
     run(tmp_path, "wake2d.py", "--cells", "10", "--warmup", "2", "--frames", "2")

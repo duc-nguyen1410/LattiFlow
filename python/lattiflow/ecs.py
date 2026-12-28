@@ -112,6 +112,8 @@ import numpy as _np
 import scipy.linalg
 import scipy.optimize
 
+from . import combinations as _combinations
+
 try:
     import cupy as _cp
 
@@ -204,22 +206,8 @@ class FlowMap:
         if gpu_arrays and _cp is None:
             raise ImportError("gpu_arrays=True needs CuPy and a GPU that it can use")
         self.xp = _cp if gpu_arrays else _np  # array module of the Krylov vectors
-        if getattr(solver, "_sponge", False):
-            raise NotImplementedError("lattiflow.ecs does not support a sponge layer that relaxes a "
-                                      "scalar (set_sponge) yet")
-        if getattr(solver, "_timed", None) or getattr(solver, "_amplitudes", None):
-            raise NotImplementedError("lattiflow.ecs needs equations that do not change in time: the "
-                                      "solver has a force, a source or an inlet that depends on time")
-        if getattr(solver, "_reactions", None):
-            raise NotImplementedError("lattiflow.ecs does not support reactions (set_reaction) yet")
-        if getattr(solver, "_force_formula", None) is not None or getattr(solver, "_buoyancy_fields", None):
-            raise NotImplementedError("lattiflow.ecs does not support a body force from lattiflow.formula or a "
-                                      "buoyancy that is a function of position yet")
-        if getattr(solver, "_viscosity", None) is not None:
-            raise NotImplementedError("lattiflow.ecs does not support a viscosity per cell (set_viscosity) yet")
-        if getattr(solver, "has_phase_field", False):
-            raise NotImplementedError("lattiflow.ecs does not support two fluids (add_phase_field) yet: "
-                                      "the phase is not part of its state")
+        if hasattr(solver, "_in_use"):
+            _combinations.adding(solver, "ecs")
         self.solver = solver
         self.fields = [-1] + list(range(solver.num_scalars))
         # finite-volume scalars and their schemes: values per cell, no populations ("Finite-volume scalars")

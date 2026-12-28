@@ -348,9 +348,8 @@ def test_drag_on_one_component_not_with_porous_zones(make):
         s.build(ids)
     else:
         s.geometry = ids
-    s.set_drag((0.1, 0.0))
     with pytest.raises(RuntimeError, match="porous"):
-        s.run(1)
+        s.set_drag((0.1, 0.0))
     s.set_drag(0.1)                                 # the same rate in every direction works
     s.run(1)
 
@@ -377,9 +376,8 @@ def test_ecs_state_with_a_drag_on_one_component():
 def test_sponge_with_ibm_body_raises():
     s = lattiflow.Solver((48, 32), device="cpu")
     s.add_geometry(lattiflow.circle((16.0, 16.0), 4.0), velocity=(0.01, 0.0))   # moving: IBM
-    s.set_sponge(lattiflow.sponge_ramp(s.shape, {"x+": 8}, rate=0.1))
     with pytest.raises(RuntimeError, match="sponge"):
-        s.run(1)
+        s.set_sponge(lattiflow.sponge_ramp(s.shape, {"x+": 8}, rate=0.1))
 
 
 @pytest.mark.parametrize("refine", [None, [((0.5, 0.5), (1.5, 1.5), 1)]])

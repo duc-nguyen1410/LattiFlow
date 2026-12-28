@@ -68,6 +68,22 @@ def formula(function) -> _Formula:
     return _Formula(function)
 
 
+def _named(names, function):
+    """``function`` with the argument names ``names``, for a formula whose scalars have the names that
+    the user chose. It can also be called with arrays, to plot it."""
+    names = [str(n) for n in names]
+    if len(set(names)) != len(names):
+        raise ValueError(f"the names must differ, got {', '.join(names)}")
+
+    def f(*args, **kwargs):
+        kwargs.update(zip(names, args))
+        return function(*(kwargs[n] for n in names))
+
+    f.__signature__ = _inspect.Signature(
+        [_inspect.Parameter(n, _inspect.Parameter.POSITIONAL_OR_KEYWORD) for n in names])
+    return f
+
+
 def decay(k: float) -> _Law:
     """First-order decay of the scalar itself, ``-k C`` (k in 1/s; negative: growth)."""
     k = _number("k", k)

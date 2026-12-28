@@ -12,20 +12,36 @@ All notable changes to LattiFlow are listed here. The format follows
   `Formula`). `f` is a Python function of the scalars and the position, e.g.
   `sim.set_reaction("c", lambda c: 2.0 * c * (1 - c))`, or a ready law of `lattiflow.reactions`: `decay`, `logistic`,
   `michaelis_menten`, `second_order`. The function is recorded once and evaluated in every cell by the solver, on the CPU and the
-  GPU, without Python and without compiling. Second order in time. Lattice scalars on the regular grid; not yet on refined grids,
-  with finite-volume scalars, `lattiflow.ecs` or the adjoint, which raise an error.
+  GPU, without Python and without compiling. Second order in time. Lattice scalars on regular and refined grids, adaptive refinement
+  included; not with finite-volume scalars, `lattiflow.ecs` or the adjoint, which raise an error.
 - Viscosity of each cell from a formula: `Simulation.set_viscosity(f)` and `Solver.set_viscosity(f)` (C++ `Solver::set_viscosity`),
   with `f` a function of the shear rate, the scalars and the position, e.g.
   `sim.set_viscosity(lambda shear_rate: 1e-6 + 1e-5 / (1 + 2 * shear_rate))` for a shear-thinning fluid. `lowest=` and `highest=` limit
   the values; without them a warning says when the formula leaves the safe range. `viscosity_field()` returns the viscosity of each
-  cell; the dissipation and the wall shear stress use it. Regular grid; not with LES, the HRR collision, finite-volume scalars,
+  cell; the dissipation and the wall shear stress use it. Regular and refined grids; not with LES, the HRR collision, finite-volume scalars,
   porous zones, two fluids, `lattiflow.ecs` or the adjoint, which raise an error.
 - `lattiflow.formula(f)`: a body force (`set_body_force_field`) or a scalar source (`set_scalar_source`, `add_scalar(source=)`) that the
   solver evaluates itself before every step, on the GPU too, in place of Python. A force can also read the velocity and the scalars:
   `sim.set_body_force_field(acceleration=lf.formula(lambda u, v, c: (-a * c * u, -a * c * v)))`. Second order in time. Functions without
-  the marker work as before. Regular grid, lattice scalars. C++: `set_body_force_formula`, `set_scalar_source_formula`.
+  the marker work as before. Regular and refined grids (every level at its own time), lattice scalars. C++: `set_body_force_formula`, `set_scalar_source_formula`.
 - `add_scalar(buoyancy=f)` with a function of the position: buoyancy whose direction changes in space, e.g. gravity towards a centre
-  (C++ `Solver::set_buoyancy_field`). Regular grid, lattice scalars.
+  (C++ `Solver::set_buoyancy_field`). Regular and refined grids, lattice scalars.
+- `Simulation` has the calls that needed `sim.solver` before, in metres and seconds: numbers of the run (`steps`, `num_cells`,
+  `num_fluid_cells`, `mlups`, `run_seconds`, `device`, `precision`, `shape`, `mass`), shapes by hand (`add_boundary`,
+  `update_boundary`, `add_porous`, `update_porous`, `set_geometry`, `geometry`, `torque`), checkpoints (`save_checkpoint`,
+  `load_checkpoint`), time averages (`start_averaging`, `stop_averaging`, `time_average`, `reynolds_stress`) and derived fields
+  (`vorticity`, `kinetic_energy`, `enstrophy`, `dissipation`, `nusselt`). `sim.solver` stays.
+- One table of what works with what, `lattiflow.combinations`: every pair of features that cannot be used together, with the reason
+  and a way out (`print(lf.combinations.table())`). The call that adds the second feature raises the error, in place of the run
+  after the whole setup, and `lattiflow.check` reads the same table. The errors are both a `RuntimeError` and a `ValueError`.
+- Twelve add-ons, one for each field, as plain Python on the public calls: `lattiflow.bio` (viscosity of blood by Carreau and Casson,
+  a heartbeat at an inlet), `rheology` (power law, Cross, Carreau, Bingham, Herschel-Bulkley, Casson, and the exact channel profile of
+  any law), `materials` (water, air, glycerine and oils at a temperature), `chemistry` (a + b, Arrhenius), `ecology` (predator and prey,
+  plankton and light), `patterns` (Gray-Scott, Brusselator, Fisher), `ocean` (Stokes drift, wind stress, heat flux, density of
+  seawater), `geo` (viscosity that depends on the temperature, gravity towards a centre), `atmosphere` (wind profiles, smoke source),
+  `energy` (heat fluxes in watts, Nusselt number along a channel), `porous` (Ergun, Kozeny-Carman, a reaction in a bed) and
+  `microfluidics` (slip length, pressure drop, mixing). Most functions return a formula for `set_viscosity`, `set_reaction`,
+  `add_scalar` or `set_boundary`; every constant is an argument with its source in the help text. One example for each add-on.
 - Build option `LATTIFLOW_LATTICES`: only the lattices named there are compiled, e.g. `-DLATTIFLOW_LATTICES=D2Q9` for work in 2D.
   A solver with another lattice raises an error that names the option. The default is all of them.
 - A build without a GPU uses `ccache` if it is installed.
@@ -39,6 +55,7 @@ All notable changes to LattiFlow are listed here. The format follows
 
 - Linux: programs and processes started from a Python that has imported `lattiflow` ran on one processor core. They now have all
   cores of that Python (known issue 46).
+- Regular grid: a moving body added after a moving porous shape no longer ends the program (known issue 47).
 
 ## 0.4.0 (2026-12-26)
 

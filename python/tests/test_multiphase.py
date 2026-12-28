@@ -91,9 +91,8 @@ def test_errors():
         s.set_phase(np.zeros((3, 3)))
     with pytest.raises(RuntimeError, match="use set_phase"):
         s.set_uniform(1.0, (0, 0))
-    s.add_scalar(0.1)
     with pytest.raises(RuntimeError, match="scalars cannot be combined"):
-        s.run(1)
+        s.add_scalar(0.1)
 
 
 def test_hydrostatic_start():

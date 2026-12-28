@@ -105,7 +105,7 @@ endif()
 # group of kernels below. The slowest come first in every list, so that the build starts them first.
 set(LATTIFLOW_KERNEL_SOURCES)
 set(LATTIFLOW_MODELS bgk hrr general eddy viscosity)
-set(LATTIFLOW_MODEL_viscosity "ViscosityModel<Real, typename SolverT<Exec>::CView>")  # set_viscosity()
+set(LATTIFLOW_MODEL_viscosity "typename SolverT<Exec>::ViscosityT")  # set_viscosity()
 set(LATTIFLOW_MODEL_hrr "HrrModel<Real>")
 set(LATTIFLOW_MODEL_eddy "EddyModel<Real>")  # eddy diffusivity of the scalars (Smagorinsky model)
 set(LATTIFLOW_MODEL_general "CollisionModel<Real>")
@@ -127,12 +127,15 @@ set(LATTIFLOW_STEP_fv "LF_FV(LF_EXEC)\nLF_TWO_FLUIDS(LF_EXEC)")  # finite-volume
 set(LATTIFLOW_STEP_planes "LF_STREAM_COLLIDE_PLANES(LF_EXEC, false)")
 set(LATTIFLOW_STEP_planes_scalars "LF_STREAM_COLLIDE_PLANES(LF_EXEC, true)\nLF_HALOS_PLANES(LF_EXEC)")
 set(LATTIFLOW_STEP_moments_planes "LF_MOMENTS_PLANES(LF_EXEC)")
+set(LATTIFLOW_STEP_reactions "LF_REACTIONS(LF_EXEC)")  # refined: reactions of the scalars (set_reaction)
+set(LATTIFLOW_STEP_moments_reactions "LF_MOMENTS_REACTIONS(LF_EXEC)")
+set(LATTIFLOW_STEP_start_shear "LF_START_SHEAR(LF_EXEC)")  # refined: set_viscosity
 set(LATTIFLOW_STEP_phase "LF_PHASE(LF_EXEC)")
 set(LATTIFLOW_STEPS_refined moments_sources moments scalars_sources scalars sources general plain halos fv
-    moments_planes planes_scalars planes)
+    moments_planes planes_scalars planes reactions moments_reactions start_shear)
 set(LATTIFLOW_STEPS_uniform scalars_sources scalars sources general plain phase rotation rotation_scalars)
 # The models eddy and viscosity have the kernels with scalars and sources only, which do for all
-# their runs; viscosity is for the uniform grid.
+# their runs; on refined grids viscosity has the kernels with reactions, which contain all terms.
 set(LATTIFLOW_NOT_EDDY "scalars|sources|general|plain|phase|rotation|moments.*|fv|planes")
 # Every solver gets one unit per collision model. A slow one is cut into more: after every group of
 # kernels in the 3D refined solvers; after two of the groups in the 3D uniform solvers, with a GPU
@@ -163,7 +166,8 @@ macro(lattiflow_kernel_units kind lattice name)
       # no two-phase flow with HRR; the moments and the finite-volume scalars do not depend on the
       # collision model
       if(NOT "${step}_${model}" MATCHES "phase_hrr|(moments.*|fv)_(hrr|general)|^(${LATTIFLOW_NOT_EDDY})_(eddy|viscosity)$"
-         AND NOT "${kind}_${model}" STREQUAL "refined_viscosity")
+         AND NOT "${kind}_${model}_${step}" MATCHES "^refined_viscosity_(scalars_sources|planes_scalars|halos)$"
+         AND NOT "${step}_${model}" MATCHES "^start_shear_(bgk|hrr|general|eddy)$")
         string(APPEND LF_KERNELS "${LATTIFLOW_STEP_${step}}\n")
         set(last ${step})
       endif()

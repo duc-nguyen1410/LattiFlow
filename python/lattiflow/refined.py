@@ -8,6 +8,7 @@ import os as _os
 import numpy as _np
 
 from . import _core
+from . import combinations as _combinations
 from .schemes import scalar_bounds, scheme_name
 from .solver import (Mesh, Solver, _VTK_DEFAULT, _check_porous_shape, _damping_parts,
                      _drag_rates, _experimental, _forchheimer, _inside_mesh, _level0_cell, _load_checkpoint,
@@ -127,6 +128,12 @@ class RefinedSolver:
         self._shape = shape
         self._force = (0.0,) * len(shape)
         self._force_field = False  # a force per cell is set
+        self._in_use = set()  # as Solver
+        self._force_formula = None  # the formula of set_body_force_field
+        self._buoyancy_fields = set()  # scalars with a buoyancy per cell
+        self._reactions = {}  # scalar index -> its reaction (set_reaction)
+        self._viscosity = None  # the formula of set_viscosity, and the message to give once
+        self._viscosity_note = None
         self._gravity = (0.0,) * len(shape)
         self._amplitudes = {}  # id -> (amplitude(t), arguments): time-dependent inlets
         self._timed = {}  # name -> [every, update(step, every), step of the last update] (Simulation)
@@ -373,8 +380,10 @@ class RefinedSolver:
         cells are superficial (Darcy) velocities; body force and buoyancy act
         as eps * G there.
         """
-        return self._c.add_porous(float(porosity), float(permeability),
-                                  _forchheimer(forchheimer))
+        _combinations.adding(self, "porous")
+        zone = self._c.add_porous(float(porosity), float(permeability), _forchheimer(forchheimer))
+        self._in_use.add("porous")
+        return zone
 
     @_setup()
     def update_porous(self, id: int, porosity: float, permeability: float,
@@ -455,6 +464,8 @@ class RefinedSolver:
         ``geometry`` gives fluid or a porous zone. Returns the boundary id,
         for :meth:`boundary_force`. Call before :meth:`build`.
         """
+        key = _combinations.shape_key(method, velocity, angular_velocity, spring, porosity)
+        _combinations.adding(self, *[key] * (key is not None))
         kind = self._wall_method(method, velocity, angular_velocity, porosity, spring)
         if max_level is not None:
             if isinstance(max_level, bool) or not isinstance(max_level, (int, _np.integer)) \
@@ -529,6 +540,7 @@ class RefinedSolver:
         moves = velocity is not None or angular_velocity is not None or spring is not None
         cells = (porosity is not None and not moves) or any(
             id == i for i, _ in self._solid_shapes + self._wall_shapes)
+        self._in_use |= {_combinations.shape_key(method, velocity, angular_velocity, spring, porosity)} - {None}
         self._levels[id] = [None if max_level is None else int(max_level),
                             points.min(axis=0), points.max(axis=0), cells]
         return id
@@ -871,6 +883,7 @@ class RefinedSolver:
         if self._refine is None:
             raise RuntimeError("set_adaptive_refinement() needs refine= in the constructor: a list of "
                                "boxes that stay refined, or refine=[]")
+        _combinations.adding(self, "adaptive")
         self._regrid("set_adaptive_refinement()")
         self._follow = (float(vorticity or 0), float(velocity or 0), int(every), int(max_level))
 
@@ -1066,7 +1079,9 @@ class RefinedSolver:
         checkpoint: set it again before :meth:`load_checkpoint`."""
         if not callable(alpha) and _np.shape(alpha) != self.shape:
             raise ValueError(f"alpha must have shape {self.shape}, got {_np.shape(alpha)}")
+        _combinations.adding(self, "brinkman")
         self._c.set_brinkman(self._field(alpha, "alpha"))
+        self._in_use.add("brinkman")
 
     def brinkman(self, level: int | None = None) -> _np.ndarray:
         """The Brinkman field per level-0 step on the uniform grid of ``level``
@@ -1102,7 +1117,22 @@ class RefinedSolver:
         The force may vary across a level interface. Not stored in a
         checkpoint. Not with immersed (IBM) bodies yet (:meth:`run` raises an
         error).
+
+        ``lattiflow.formula(f)`` in place of the function: the solver evaluates it before every step of
+        every level, at the time of that level, so the force can also depend on the time and the flow.
+        Its arguments are the cell centre ``x``, ``y``, ``z``, the time ``t`` in level-0 steps, the velocity
+        ``u``, ``v``, ``w`` and the scalars ``c0`` to ``c3``; it returns the dim components.
         """
+        from .reactions import _Formula
+        _combinations.adding(self, *["force_field"] * (field is not None))
+        if isinstance(field, _Formula):
+            self.set_body_force_field(None)
+            self._set_force_formula(field, lambda j: int(j[1:]), [f"c{k}" for k in range(self.num_scalars)],
+                                    {a: (0.0, 1.0) for a in "xyz"[:self.dim]}, 1.0, 1.0, 1.0)
+            return
+        if self._force_formula is not None:
+            self._c.set_body_force_formula([], [])
+            self._force_formula = None
         self._force_field = field is not None
         if callable(field):
             field = self._vector_fn(field)
@@ -1114,6 +1144,73 @@ class RefinedSolver:
             field = _np.ascontiguousarray(field).ravel()
         self._c.set_body_force_field(field)
 
+    @_setup(state=True)
+    def _set_force_formula(self, formula, index, names, axes, factor, dt, speed):
+        """A force formula next to the field set before. dt, speed: units of t and of the velocity."""
+        from .reactions import record
+        rates = {"t": ("Time", dt), **{n: ("Velocity" + a, speed) for n, a in zip("uvw"[:self.dim], "XYZ")}}
+        self._c.set_body_force_formula(*record(formula, None, index, names, axes, factor, "force", rates, self.dim))
+        self._force_formula = formula
+
+    @_setup(state=True)
+    def _set_buoyancy_field(self, i, field, reference):
+        """Buoyancy ``field * (C_i - reference)``: a function of position with dim components, or None."""
+        self._c.set_buoyancy_field(i, field and self._vector_fn(field), reference)
+        self._buoyancy_fields.discard(i)
+        if field is not None:
+            self._buoyancy_fields.add(i)
+
+    def set_reaction(self, i: int, reaction) -> None:
+        """Reaction of scalar ``i`` on every level (after :meth:`build`), as :meth:`Solver.set_reaction`:
+        per level-0 time step, with the cell centre ``x``, ``y``, ``z`` in level-0 units. New blocks of a
+        grid that changes react too."""
+        def index(j):
+            if isinstance(j, str) and j[:1] == "c" and j[1:].isdigit():
+                return int(j[1:])
+            return int(j)
+
+        self._set_reaction(index(i), reaction, index, [f"c{k}" for k in range(self.num_scalars)],
+                           {a: (0.0, 1.0) for a in "xyz"[:self.dim]}, 1.0)
+
+    @_setup(state=True)
+    def _set_reaction(self, i, reaction, index, names, axes, dt):
+        from .reactions import record
+        _combinations.adding(self, *["reaction"] * (reaction is not None))
+        op, value = ([], []) if reaction is None else record(reaction, i, index, names, axes, dt)
+        self._c.set_reaction(i, op, value)
+        self._reactions.pop(i, None)
+        if reaction is not None:
+            self._reactions[i] = reaction
+
+    def set_viscosity(self, viscosity, lowest: float | None = None, highest: float | None = None) -> None:
+        """Viscosity of each cell from a formula on every level (after :meth:`build`), as
+        :meth:`Solver.set_viscosity`: in level-0 lattice units, with the cell centre ``x``, ``y``, ``z`` in
+        level-0 units. By default the highest viscosity is that with tau = 2 on the finest level."""
+        def index(j):
+            return int(j[1:])
+
+        self._set_viscosity(viscosity, lowest, highest, index, [f"c{k}" for k in range(self.num_scalars)],
+                            {a: (0.0, 1.0) for a in "xyz"[:self.dim]}, 1.0, 1.0)
+
+    @_setup(state=True)
+    def _set_viscosity(self, viscosity, lowest, highest, index, names, axes, factor, dt):
+        Solver._set_viscosity(self, viscosity, lowest, highest, index, names, axes, factor, dt,
+                              0.5 / 2 ** (self.num_levels - 1))
+
+    _check_viscosity = Solver._check_viscosity
+
+    def viscosity_field(self, level: int | None = None) -> _np.ndarray:
+        """Viscosity of each cell now (level-0 lattice units) on the uniform grid of ``level`` (default: the
+        finest): that of :meth:`set_viscosity`, or one value everywhere."""
+        level, shape = self._grid(level)
+        return self._c.viscosity_field(level).reshape(shape)
+
+    @_setup(state=True)
+    def _set_source_formula(self, i, op, value):
+        """The source of scalar i from a recorded formula, next to the rate and velocity set before."""
+        self._c.set_scalar_source_formula(i, op, value)
+        self._sources[i] = self._sources.get(i, False) or bool(op)
+
     def run(self, steps: int) -> "RefinedSolver":
         """Advance ``steps`` level-0 time steps."""
         self._ready()
@@ -1124,6 +1221,8 @@ class RefinedSolver:
             _run_steps(self, steps)
         finally:
             self._noting = True
+        if self._viscosity_note is not None:
+            self._check_viscosity()
         return self
 
     def save_checkpoint(self, path) -> None:
@@ -1263,6 +1362,7 @@ class RefinedSolver:
         the collision "hrr"."""
         if self._follow and not self.has_phase_field:  # blocks that follow one fluid
             self._regrid("add_phase_field()")
+        _combinations.adding(self, "two_fluids")
         self._c.add_phase_field(float(rho_light), float(rho_heavy), float(nu_light),
                                 float(nu_heavy), float(sigma), float(width), float(mobility))
 
@@ -1315,6 +1415,7 @@ class RefinedSolver:
         :meth:`Solver.add_scalar`); the filter width of ``nu_t`` is the cell
         size of each level."""
         scheme, bounds = scheme_name(scheme), scalar_bounds(scheme, bounds)
+        _combinations.adding(self, "scalars", *["fv"] * (scheme != "lattice"))
         i = self._c.add_scalar(float(diffusivity), scheme, _prandtl(turbulent_prandtl))
         if bounds:
             self._c.set_scalar_bounds(i, *bounds)
@@ -1589,17 +1690,13 @@ class RefinedSolver:
             rotation = None
         none = (None, [0.0] * 3, None, [], [])
         planes = rotation if callable(rotation) or _np.ndim(rotation) == 2 else None
-        if sponge is not None and (drag is not None or rotation is not None):
-            if drag is not None or self.dim != 3:
-                raise NotImplementedError(
-                    "a sponge layer (set_sponge) cannot be used together with set_drag"
-                    + ("" if self.dim == 3 else " or, in 2D, set_rotation") + " yet")
+        on = {"sponge": sponge is not None, "drag": drag is not None, "rotation": rotation is not None,
+              "drag_per_axis": drag is not None and _np.ptp(drag[:self.dim]) > 0, "planes": planes is not None}
+        _combinations.adding(self, *[k for k, v in on.items() if v], instead=_combinations.LAYER)
+        if sponge is not None and rotation is not None:
             if planes is None:
                 planes = _np.tile(rotation, (self.shape[2], 1))
         if planes is not None:
-            if drag is not None:
-                raise NotImplementedError("a drag (set_drag) cannot be used together with a "
-                                          "rotation that changes with z (a Stokes drift) yet")
             if not callable(planes) and _np.abs(planes).max() >= 2.0:
                 raise ValueError(f"a Coriolis parameter must be below 2 per time step, got "
                                  f"{_np.abs(planes).max():g}; use a smaller time step")
