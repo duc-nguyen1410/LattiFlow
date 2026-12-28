@@ -108,19 +108,20 @@ struct NoGhost {
 //   lev          : 2^-L (the slip length in this level's cells is slip / lev)
 //   Stress       : whether the kernel has the stress of a free-slip face (stress_term). It makes
 //                  the step of every cell longer, so only the kernels with sources have it.
+//   Porous       : whether a cell of the kernel can be at the surface of a porous zone (near_porous())
 // NoBcExtra: no such data, for passes that never meet these boundaries (the
 // adjoint rejects them); there slip walls bounce back and profiles are 0.
 struct NoBcExtra {};
-template <class Real, bool Stress, class FAt, class WallU, class Given>
+template <class Real, bool Stress, bool Porous, class FAt, class WallU, class Given>
 struct BcExtra {
-  static constexpr bool stress = Stress;
+  static constexpr bool stress = Stress, porous = Porous;
   FAt f_at;
   WallU wall_u;
   Given given;
   Real nu3, nu3_level, lev;
 };
-template <class Real, bool Stress, class FAt, class WallU, class Given>
-KOKKOS_FORCEINLINE_FUNCTION BcExtra<Real, Stress, FAt, WallU, Given> make_bc_extra(FAt f_at, WallU wall_u,
+template <class Real, bool Stress, bool Porous = true, class FAt, class WallU, class Given>
+KOKKOS_FORCEINLINE_FUNCTION BcExtra<Real, Stress, Porous, FAt, WallU, Given> make_bc_extra(FAt f_at, WallU wall_u,
                                                                             Given given,
                                                                             Real nu3, Real nu3_level,
                                                                             Real lev) {

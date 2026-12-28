@@ -110,6 +110,18 @@ KOKKOS_INLINE_FUNCTION void porous_surface(const TableView& table, const NbrId& 
             (a.eps + b.eps);
   }
 }
+// The same as a function call, on a copy of f. Few cells need it, and inlined it makes the step of
+// every other cell slower.
+template <class S, class Real, class TableView, class NbrId, class OwnF, class Extra>
+#if defined(_MSC_VER)
+__declspec(noinline)
+#else
+__attribute__((noinline))
+#endif
+KOKKOS_FUNCTION void porous_surface_call(const TableView& table, const NbrId& nbr_id, const OwnF& own_f,
+                                         CellId own, const Extra& extra, Real* f) {
+  porous_surface<S, Real>(table, nbr_id, own_f, own, extra.f_at, extra.given, extra.nu3_level, extra.lev, f);
+}
 // The force of that pressure on the solid part of the zone `own` at one of its cells, per link i:
 // add(i, k) gets the force k c_i, which acts at x - c_i / 2.
 template <class S, class TableView, class NbrId, class OwnF, class FAt, class Given, class Add>
@@ -130,6 +142,11 @@ KOKKOS_INLINE_FUNCTION void porous_surface_force(const TableView& table, const N
   }
 }
 
+template <class Extra>
+inline constexpr bool has_porous = Extra::porous;
+template <>
+inline constexpr bool has_porous<NoBcExtra> = false;
+
 // Steps 1 + 2: the pre-collision populations f of one fluid cell; own_id: its id.
 template <class S, class Real, bool General, class TableView, class NbrId, class NbrF,
           class OwnF, class Links = NoLinks, class Ghost = NoGhost, class Extra = NoBcExtra>
@@ -142,15 +159,20 @@ KOKKOS_FORCEINLINE_FUNCTION void pull_cell(const TableView& table, const NbrId& 
   stream<S, Real, General>(nbr_id, nbr_f, f);
   if constexpr (General) {
     apply_boundaries<S, Real>(table, nbr_id, nbr_f, own_f, f, links, ghost, extra);
-    if constexpr (!std::is_same_v<Extra, NoBcExtra>) {
+    if constexpr (has_porous<Extra>) {
       bool surface = false;
       LATTIFLOW_UNROLL
       for (int i = 1; i < S::Q; ++i) {
         const CellId id = nbr_id(i);
         surface = surface || (id != own_id && (id >= kFirstPorousId || own_id >= kFirstPorousId));
       }
-      if (surface) porous_surface<S, Real>(table, nbr_id, own_f, own_id, extra.f_at, extra.given,
-                                            extra.nu3_level, extra.lev, f);
+      if (surface) {
+        Real g[S::Q];  // a copy: the address of f itself would keep it out of the registers
+        for (int i = 0; i < S::Q; ++i) g[i] = f[i];
+        porous_surface_call<S, Real>(table, nbr_id, own_f, own_id, extra, g);
+        LATTIFLOW_UNROLL
+        for (int i = 0; i < S::Q; ++i) f[i] = g[i];
+      }
     }
   }
 }

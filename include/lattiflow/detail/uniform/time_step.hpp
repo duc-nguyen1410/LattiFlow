@@ -79,7 +79,7 @@ struct StreamCollide {
           up(k, xs, ys, zs);
           return !is_boundary(flags(xs, ys, zs));
         });
-    const auto extra = make_bc_extra<Real, Sources>(
+    const auto extra = make_bc_extra<Real, Sources, !std::is_same_v<FlagView, FluidIds>>(
         [&](int k, int j) {  // f*_j of x - c_k
           int xs, ys, zs;
           up(k, xs, ys, zs);
@@ -250,7 +250,7 @@ struct HrrStreamCollide {
     };
     Real g[3][3];
     velocity_gradient<S::dim, Real>(vel, g);
-    const auto extra = make_bc_extra<Real, Sources>(
+    const auto extra = make_bc_extra<Real, Sources, !std::is_same_v<FlagView, FluidIds>>(
         [&](int k, int j) {  // f*_j of x - c_k
           int xs, ys, zs;
           up(k, xs, ys, zs);
