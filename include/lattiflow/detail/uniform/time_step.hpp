@@ -16,8 +16,8 @@ namespace lattiflow::detail {
 //   General = false : fully periodic, no force (fastest path)
 //   General = true  : boundary cells and/or body force / buoyancy
 //   Scalars = true  : also update the scalars (needs General)
-//   Sources = true  : a sponge layer, a force per cell, scalar sources and/or a stress on a
-//                     free-slip face (needs General).
+//   Sources = true  : a sponge layer, a force per cell, scalar sources, a stress on a free-slip
+//                     face and/or a porous zone (needs General).
 //                     A separate instantiation, so that the kernels without
 //                     them stay exactly as they were (same results bit for bit).
 template <class S, class Real, class FView, class FlagView, class TableView, class ForcingT,
@@ -79,7 +79,7 @@ struct StreamCollide {
           up(k, xs, ys, zs);
           return !is_boundary(flags(xs, ys, zs));
         });
-    const auto extra = make_bc_extra<Real, Sources, !std::is_same_v<FlagView, FluidIds>>(
+    const auto extra = make_bc_extra<Real, Sources, Sources && !std::is_same_v<FlagView, FluidIds>>(
         [&](int k, int j) {  // f*_j of x - c_k
           int xs, ys, zs;
           up(k, xs, ys, zs);
@@ -250,7 +250,7 @@ struct HrrStreamCollide {
     };
     Real g[3][3];
     velocity_gradient<S::dim, Real>(vel, g);
-    const auto extra = make_bc_extra<Real, Sources, !std::is_same_v<FlagView, FluidIds>>(
+    const auto extra = make_bc_extra<Real, Sources, Sources && !std::is_same_v<FlagView, FluidIds>>(
         [&](int k, int j) {  // f*_j of x - c_k
           int xs, ys, zs;
           up(k, xs, ys, zs);

@@ -191,7 +191,7 @@ struct BlockStreamCollide {
       sponge = src.cell(p, b);
     }
     const Real rate = cell_rate(model, omega, p, b, 0);
-    const auto extra = make_bc_extra<Real, Src::planes, !std::is_same_v<FlagView, FluidIds>>(
+    const auto extra = make_bc_extra<Real, Src::planes, Src::planes && !std::is_same_v<FlagView, FluidIds>>(
         [&](int k, int j) { return Real(read_at<S, B>(g_in, nbr, x, y, z, b, k, j)); },
         [&](int i, Real* u) {
           const int q = p + Shape::up(S::cx(i), S::cy(i), S::cz(i));

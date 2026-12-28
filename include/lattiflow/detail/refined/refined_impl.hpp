@@ -477,7 +477,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
     if (steps < 0) throw std::invalid_argument("lattiflow::run: steps must be >= 0");
     Kokkos::fence();
     updates_ = 0.0;
-    const FlushDenormals flush;
+    const FlushDenormals flush(kOnCpu<Exec>);
     const SteadyTimer timer;
     advance_sampled(steps);
     Kokkos::fence();
@@ -666,9 +666,10 @@ class RefinedKokkosSolver final : public RefinedSolver {
     return on_any_level([](const Level& l) { return l.sponge.rot[0].data() != nullptr; });
   }
   // The kernels of an ocean surface layer are needed (BlockSources with Planes): those of the
-  // sources, with the stress of a free-slip face and the rotation per plane.
+  // sources, with the stress of a free-slip face and the rotation per plane. Only they have the
+  // rule for the surface of a porous zone too.
   using SrcPlanesT = BlockSources<Real, CView, true>;
-  bool planes_on() const { return any_stress() || rotation_on(); }
+  bool planes_on() const { return any_stress() || rotation_on() || next_porous_ > kFirstPorousId; }
   SrcPlanesT plane_sources(int L, bool output = false) const;
 
   // The kernels with the reactions of the scalars (set_reaction). They have all terms, so a run with a
@@ -1201,7 +1202,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
         return;
       }
     if constexpr (General) {  // a force per cell, a sponge or scalar sources: their own kernels
-      if (planes_on()) {  // a stress on a free-slip face: the kernels with it
+      if (planes_on()) {  // a stress on a free-slip face or a porous zone: the kernels with it
         stream_collide<General, Scalars>(L, model, plane_sources(L));
         return;
       }

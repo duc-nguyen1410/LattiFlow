@@ -330,7 +330,7 @@ class KokkosSolver final
   void run(int steps) override {
     if (steps < 0) throw std::invalid_argument("lattiflow::run: steps must be >= 0");
     Kokkos::fence();
-    const FlushDenormals flush;
+    const FlushDenormals flush(kOnCpu<Exec>);
     const SteadyTimer timer;
     advance_sampled(steps);
     Kokkos::fence();
@@ -823,8 +823,8 @@ class KokkosSolver final
   //      in one fused pass                         stream_collide()
   //   3. swap the buffers: f* at t + 1 becomes the input of the next step
   //   4. move the immersed bodies                  ibm_move()
-  // Sources: a body force per cell, a sponge layer, scalar source terms or a stress on a
-  // boundary are set (their own kernels).
+  // Sources: a body force per cell, a sponge layer, scalar source terms, a stress on a
+  // boundary or a porous zone are set (their own kernels).
   template <bool General, bool Scalars, bool Sources, class Model>
   void run_steps(int steps, const Model& model) {
     const ForcingT F = forcing();
@@ -976,7 +976,7 @@ class KokkosSolver final
       if (!scalars_[s].fv) scalars = true, source = source || source_on(s);
     const bool general = has_boundaries_ || scalars || any_force() || forcing().n > 0;
     const bool sources = force_field_[0].data() != nullptr || sponge_sig_.data() != nullptr ||
-                         rot_.data() != nullptr || source || any_stress();
+                         rot_.data() != nullptr || source || any_stress() || next_porous_ > kFirstPorousId;
     if (sources && scalars)
       run_steps<true, true, true>(steps, model);
     else if (sources)

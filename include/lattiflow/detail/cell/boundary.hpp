@@ -108,7 +108,8 @@ struct NoGhost {
 //   lev          : 2^-L (the slip length in this level's cells is slip / lev)
 //   Stress       : whether the kernel has the stress of a free-slip face (stress_term). It makes
 //                  the step of every cell longer, so only the kernels with sources have it.
-//   Porous       : whether a cell of the kernel can be at the surface of a porous zone (near_porous())
+//   Porous       : whether a cell of the kernel can be at the surface of a porous zone: only in the
+//                  kernels with sources too, for the same reason
 // NoBcExtra: no such data, for passes that never meet these boundaries (the
 // adjoint rejects them); there slip walls bounce back and profiles are 0.
 struct NoBcExtra {};

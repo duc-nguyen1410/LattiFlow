@@ -35,23 +35,27 @@ class SteadyTimer {
 // "denormal" numbers is many times slower on x86, and the edge of a diffusing
 // scalar is full of them: a dye between 0 and 1 ran four times slower. The
 // earlier mode comes back at the end, so the caller's own arithmetic (NumPy)
-// keeps its denormal numbers.
+// keeps its denormal numbers. all: every CPU thread, else the calling one only, for a run on a GPU:
+// woken threads keep their cores busy for a while and delay the thread that starts the GPU kernels.
 class FlushDenormals {
  public:
 #if defined(__SSE2__) || defined(_M_X64)
-  FlushDenormals() : old_(_mm_getcsr()) { set(old_ | 0x8040u); }  // flush to zero, denormals are zero
+  explicit FlushDenormals(bool all) : old_(_mm_getcsr()), all_(all) {
+    set(old_ | 0x8040u);  // flush to zero, denormals are zero
+  }
   ~FlushDenormals() { set(old_); }
 
  private:
-  static void set(unsigned int csr) {
+  void set(unsigned int csr) const {
 #if defined(_OPENMP)
-#pragma omp parallel
+#pragma omp parallel if (all_)
 #endif
     _mm_setcsr(csr);
   }
   unsigned int old_;
+  bool all_;
 #else
-  FlushDenormals() {}
+  explicit FlushDenormals(bool) {}
 #endif
   FlushDenormals(const FlushDenormals&) = delete;
   FlushDenormals& operator=(const FlushDenormals&) = delete;
