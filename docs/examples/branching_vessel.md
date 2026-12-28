@@ -1,6 +1,3 @@
-% TODO before the push: replace every XX (first column: default run, second: run on a GPU with 16 cells) and
-% take both pictures from the run with 16 cells.
-
 # Blood in a branching artery
 
 An artery 3 mm wide branches twice. Blood enters in beats and leaves through four ends. The vessel is given
@@ -80,28 +77,30 @@ The wall and the openings are also tested alone, against the exact flow in a sla
 :width: 100%
 ```
 
-*The largest inflow of the second beat, with 16 cells across. Left: the speed, and the share of the blood that leaves through each
-end. Right: the shear stress on the wall. It is low where the vessel widens before a fork, and high on the
-inner walls right behind it.*
+*The largest inflow of the second beat, with 16 cells across. Left: the speed, and the share of the blood that
+leaves through each end. Right: the shear stress on the wall. It is low where the vessel widens before a fork,
+and high on the inner walls right behind it.*
 
 | | 12 cells | 16 cells | Straight tubes |
 |---|---|---|---|
-| Share of the four ends, from top to bottom | XX, XX, XX, XX % | XX, XX, XX, XX % | 34.2, 21.6, 21.2, 23.0 % |
-| All four ends together | XX % | XX % | 100 % |
-| Stress on the wall, middle value | XX Pa | XX Pa | 1.72 Pa |
+| Share of the four ends, from top to bottom | 34.4, 20.2, 21.3, 22.5 % | 33.3, 21.3, 21.2, 23.0 % | 34.2, 21.6, 21.2, 23.0 % |
+| All four ends together | 98.4 % | 98.7 % | 100 % |
+| Stress on the wall, middle value | 1.61 Pa | 1.62 Pa | 1.72 Pa |
+| Stress on the wall, 99 % of the triangles below | 3.64 Pa | 4.06 Pa | |
 
-The run with 12 cells is the default, the one with 16 made the pictures. The script gets these numbers with two
-calls:
+The run with 12 cells is the default, the one with 16 made the pictures. The middle value of the stress is the same
+on both grids; the high values at the forks still grow with the number of cells. The script gets these numbers with
+two calls:
 
 ```python
 sim.flow_rate(inlet)               # m³/s that enter; below 0 at an outlet
 sim.surface_shear_stress(wall)     # Pa, one vector for each triangle
 ```
 
-The blood that enters is XX % of the mean speed times the area of the vessel, because the cut consists of
-whole cells. On the way a curved wall at its exact place loses a little blood, so the four ends do not add up
-to 100 %. A wall of whole cells, `add_geometry(..., method="staircase")`, loses nothing, but its place is less
-exact.
+The blood that enters is 99 % of the mean speed times the area of the vessel, because the cut consists of
+whole cells. Of this blood 1 to 2 % does not arrive at the ends: a curved wall at its exact place (interpolated
+bounce-back) loses a little fluid. A staircase wall, `add_geometry(..., method="staircase")`, loses nothing, but its
+place is less exact.
 
 ## Run it
 
@@ -126,14 +125,14 @@ python examples/branching_vessel.py --device gpu --cells 16 --gif branching_vess
 The default command prints, besides its progress lines:
 
 ```text
-XX triangles, XX blocks of 16 x 16 x 16 cells
-enters XX ml/s; leaves through the four ends: XX %, XX %, XX %, XX %, in all XX %
-largest speed XX m/s, stress on the wall: middle value XX Pa, 99 % below XX Pa
+125784 triangles, 83 blocks of 16 x 16 x 16 cells
+enters 1.1171 ml/s; leaves through the four ends: 34.4 %, 20.2 %, 21.3 %, 22.5 %, in all 98.4 %
+largest speed 0.317 m/s, stress on the wall: middle value 1.61 Pa, 99 % below 3.64 Pa
 saved build/branching_vessel.png
 ```
 
-It takes about XX s on 8 threads of a CPU. The script also warns that the relaxation time is close to 0.5;
-this run stays stable.
+It takes about 80 s on 8 threads of a CPU. The command for the film takes about a minute on a GPU
+(NVIDIA RTX 2000 Ada). The script also warns that the relaxation time is close to 0.5; both runs stay stable.
 
 ## References
 

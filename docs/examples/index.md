@@ -97,7 +97,7 @@ Blood is thinner where it is sheared. Three viscosity laws against exact profile
 
 Blood beats through a vessel that branches twice. The vessel is a closed surface, as from a scan, with the flow inside and an opening at each end.
 :::{card-footer}
-`branching_vessel.py` · XX s
+`branching_vessel.py` · 80 s
 :::
 ::::
 
