@@ -29,6 +29,9 @@ sim.run(time=100.0)             # 100 time units, each D / U
 
 Full script to run this case and plot the results: [`examples/cylinder.py`](../../examples/cylinder.py).
 
+If the run seems to hang, other programs keep some cores busy. Put
+`lf.initialize(num_threads=6)` below the import.
+
 Read the results after the run, or between several calls of `run`:
 
 ```python

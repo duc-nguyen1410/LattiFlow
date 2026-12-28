@@ -189,6 +189,9 @@ The temperature, after one to two minutes on 8 CPU threads:
 :alt: Warm plumes rise from the floor of a layer 4 wide and 1 high
 :loading: lazy
 ```
+
+If it takes much longer or seems to hang, other programs keep some cores busy. Put
+`lf.initialize(num_threads=6)` below the import.
 :::::
 
 ```{literalinclude} home/first.py
