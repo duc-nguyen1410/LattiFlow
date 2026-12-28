@@ -10,7 +10,8 @@ viscosity laws with their exact profiles.
 ```
 
 *Symbols: LattiFlow, lines: exact, each profile over its largest speed. The Bingham fluid (green)
-is flat in the middle: there the stress is below the yield stress.*
+and the Herschel-Bulkley fluid (pink) are almost flat between 0.4 and 0.6: there the stress is below the
+yield stress.*
 
 ## Problem formulation
 

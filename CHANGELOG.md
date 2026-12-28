@@ -50,6 +50,9 @@ All notable changes to LattiFlow are listed here. The format follows
   that matter, the picture of its example, and where the constants come from.
 - User guide: page "What works together": a matrix and lists made from `lattiflow.combinations` at every build of the pages,
   in place of lists typed by hand.
+- Examples page: twelve new cards under "Examples by field", each with a page of its own (problem, reference, result, how to run).
+- Methods: page "Functions of the user in every cell" with a picture, and the time scheme of a reaction on the page about scalars.
+- Reading the code: the picture of the layers and the tables name the folders of `include/lattiflow/detail/`.
 - Build option `LATTIFLOW_LATTICES`: only the lattices named there are compiled, e.g. `-DLATTIFLOW_LATTICES=D2Q9` for work in 2D.
   A solver with another lattice raises an error that names the option. The default is all of them.
 - A build without a GPU uses `ccache` if it is installed.

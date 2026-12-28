@@ -61,34 +61,34 @@ CUDA compiler.
 1. **`include/lattiflow/lattiflow.hpp`**: the whole API with comments. Read it first;
    it tells you what the solver can do.
 2. **`include/lattiflow/detail/cell/stencils.hpp`**: the velocity sets (short).
-3. **The algorithm, one file per step** in `include/lattiflow/detail/`, in the
+3. **The algorithm, one file per step** in the folders of `include/lattiflow/detail/`, in the
    order a time step uses them:
 
    | File | What it holds | methods.md |
    |---|---|---|
-   | `grid.hpp` | cell index, periodic `wrap()`, cell ↔ (x, y, z) | §4, §16 |
-   | `boundary_table.hpp` | cell ids, `BcEntry`, `make_bc_entry()` | §6, §7, §9 |
-   | `equilibrium.hpp` | `feq()` | §1 |
-   | `streaming.hpp` | `stream()`: pull from the upstream neighbour | §4 |
-   | `boundary.hpp` | `bounce_back()`, `anti_bounce_back()`, `interpolated_bb()`, `apply_boundaries()` | §6, §11 |
-   | `boundary.hpp` (outflow) | `convective_outflow()`, `NoGhost`, `moving_links_balanced()`: convective outflow with ghost values in the outflow cells; moving walls with the local density ([algorithms/outflow.md](algorithms/outflow.md)) | §6.1, §6.2 |
-   | `moments.hpp` | `density_momentum()`, `velocity()` | §1, §5 |
-   | `forcing.hpp` | `Forcing`, `guo_force()`, `porous_flow()` | §5, §8, §9 |
-   | `collision.hpp` | `collide()`: BGK + Guo source; `CollisionModel`: TRT, MRT, Smagorinsky LES | §4, §4.1, §5 |
-   | `hrr.hpp` | HRR collision: `HrrBasis` (third-order Hermite terms per lattice), `velocity_gradient()`, `HrrModel`, `HrrCell` | §4.1, [collision-guide §6](collision-guide.md#6-hrr-hybrid-recursive-regularized-bgk) |
-   | `scalar.hpp` | scalar equilibrium, boundaries, `ScalarSet::update()` | §7 |
-   | `eddy_diffusivity.hpp` | eddy diffusivity of scalars with the Smagorinsky model: `EddyModel`, `scalar_rate()`, `FvEddy` | §7 |
-   | `flow_cell.hpp` | `flow_cell()`: steps 1–4 for one cell, for both solvers | §4 |
-   | `step_cells.hpp` | how a kernel runs over the cells: all at once on a GPU, apart from the boundaries on a CPU | |
-   | `time_step.hpp` | the `StreamCollide` kernel of the uniform solver | §4 |
-   | `fields.hpp` | initial fields and outputs (ρ, u, point probes, total mass) | §3 |
-   | `momentum_exchange.hpp` | force and torque on walls | §12 |
-   | `halo.hpp` | MPI slabs, ghost-plane pack / exchange (with `src/mpi.cpp`, [mpi.md](algorithms/mpi.md)) | |
-   | `checkpoint.hpp` | checkpoint files: `CheckpointWriter`, `CheckpointReader`, header check; used by `save_checkpoint()` / `load_checkpoint()` of both solvers ([checkpoint.md](algorithms/checkpoint.md)) | |
-   | `phase_field.hpp` | two-phase flow, one cell: gradients, chemical potential, forces, collisions of g and h | §18 |
-   | `phase_step.hpp` | two-phase flow: `PhaseSum` and `PhaseStreamCollide` kernels, initial state, outputs | §18 |
-   | `derivatives.hpp` | post-processing: grad, div, curl, laplacian, strain rate, Q, λ2, Liutex, Ω, wall shear | §19 |
-   | `reductions.hpp` | post-processing: integrals, norms, extrema, plane averages, time-average sums | §19 |
+   | `cell/grid.hpp` | cell index, periodic `wrap()`, cell ↔ (x, y, z) | §4, §16 |
+   | `cell/boundary_table.hpp` | cell ids, `BcEntry`, `make_bc_entry()` | §6, §7, §9 |
+   | `cell/equilibrium.hpp` | `feq()` | §1 |
+   | `cell/streaming.hpp` | `stream()`: pull from the upstream neighbour | §4 |
+   | `cell/boundary.hpp` | `bounce_back()`, `anti_bounce_back()`, `interpolated_bb()`, `apply_boundaries()` | §6, §11 |
+   | `cell/boundary.hpp` (outflow) | `convective_outflow()`, `NoGhost`, `moving_links_balanced()`: convective outflow with ghost values in the outflow cells; moving walls with the local density ([algorithms/outflow.md](algorithms/outflow.md)) | §6.1, §6.2 |
+   | `cell/moments.hpp` | `density_momentum()`, `velocity()` | §1, §5 |
+   | `cell/forcing.hpp` | `Forcing`, `guo_force()`, `porous_flow()` | §5, §8, §9 |
+   | `cell/collision.hpp` | `collide()`: BGK + Guo source; `CollisionModel`: TRT, MRT, Smagorinsky LES | §4, §4.1, §5 |
+   | `cell/hrr.hpp` | HRR collision: `HrrBasis` (third-order Hermite terms per lattice), `velocity_gradient()`, `HrrModel`, `HrrCell` | §4.1, [collision-guide §6](collision-guide.md#6-hrr-hybrid-recursive-regularized-bgk) |
+   | `cell/scalar.hpp` | scalar equilibrium, boundaries, `ScalarSet::update()` | §7 |
+   | `cell/eddy_diffusivity.hpp` | eddy diffusivity of scalars with the Smagorinsky model: `EddyModel`, `scalar_rate()`, `FvEddy` | §7 |
+   | `cell/flow_cell.hpp` | `flow_cell()`: steps 1–4 for one cell, for both solvers | §4 |
+   | `cell/step_cells.hpp` | how a kernel runs over the cells: all at once on a GPU, apart from the boundaries on a CPU | |
+   | `uniform/time_step.hpp` | the `StreamCollide` kernel of the uniform solver | §4 |
+   | `uniform/fields.hpp` | initial fields and outputs (ρ, u, point probes, total mass) | §3 |
+   | `uniform/momentum_exchange.hpp` | force and torque on walls | §12 |
+   | `uniform/halo.hpp` | MPI slabs, ghost-plane pack / exchange (with `src/mpi.cpp`, [mpi.md](algorithms/mpi.md)) | |
+   | `output/checkpoint.hpp` | checkpoint files: `CheckpointWriter`, `CheckpointReader`, header check; used by `save_checkpoint()` / `load_checkpoint()` of both solvers ([checkpoint.md](algorithms/checkpoint.md)) | |
+   | `cell/phase_field.hpp` | two-phase flow, one cell: gradients, chemical potential, forces, collisions of g and h | §18 |
+   | `uniform/phase_step.hpp` | two-phase flow: `PhaseSum` and `PhaseStreamCollide` kernels, initial state, outputs | §18 |
+   | `output/derivatives.hpp` | post-processing: grad, div, curl, laplacian, strain rate, Q, λ2, Liutex, Ω, wall shear | §19 |
+   | `output/reductions.hpp` | post-processing: integrals, norms, extrema, plane averages, time-average sums | §19 |
 
    `flow_cell.hpp` is the heart of the code: `flow_cell()` reads like the
    textbook algorithm, one call per step.
@@ -98,8 +98,8 @@ CUDA compiler.
 5. **`src/lattiflow.cpp`**: how `make_solver()` picks the lattice; `src/uniform_impl.hpp`
    picks the device and precision (one template instantiation per combination).
 6. Then, depending on interest: `src/geometry.cpp` + the `add_body()` part of
-   `KokkosSolver` (bodies, methods §10–12), `ibm.hpp` (methods §13),
-   `spring.hpp` (spring-mounted bodies, methods §13.1),
+   `KokkosSolver` (bodies, methods §10–12), `bodies/ibm.hpp` (methods §13),
+   `bodies/spring.hpp` (spring-mounted bodies, methods §13.1),
    the refined solver (methods §14), `src/vtk.cpp` (methods §15).
 
    The refined solver has its own step files, read in this order (start
@@ -107,20 +107,20 @@ CUDA compiler.
 
    | File | What it holds | Page |
    |---|---|---|
-   | `refined_blocks.hpp` | `BlockShape`, `read_up()`, `HaloEntry`, `pull_scalar()` | [refined_blocks.md](algorithms/refined_blocks.md) |
-   | `refined_layout.hpp` | block tree, 2:1 balance, halo / record / neighbour tables (host) | [refined_blocks.md](algorithms/refined_blocks.md) |
-   | `refined_moments.hpp` | moment records, `Buoyancy`, `StoreMoments` | [level_coupling.md](algorithms/level_coupling.md) |
-   | `level_coupling.hpp` | `rebuild()`, `HaloFill`: coarse ↔ fine | [level_coupling.md](algorithms/level_coupling.md) |
-   | `refined_follow.hpp`, `refined_rebuild.hpp`, `refined_store.hpp` | `set_adaptive_refinement()`: where the flow wants a level; new blocks during a run and what they are made from; kept memory | [refined_follow.md](algorithms/refined_follow.md) |
-   | `refined_step.hpp` | `BlockStreamCollide`: `flow_cell()` on every block cell | [refined_step.md](algorithms/refined_step.md) |
-   | `refined_rows.hpp` | the same on a CPU, a row of cells at a time; halo cells 16 at a time | [refined_step.md](algorithms/refined_step.md#rows-on-a-cpu) |
-   | `refined_phase.hpp`, `refined_phase_follow.hpp` | two fluids, 2D: the interface on the finest level, one fluid in every coarser block; blocks that follow the interface | [refined_phase.md](algorithms/refined_phase.md) |
-   | `refined_output.hpp` | `block_cell_values()`: ρ, u, C of a block cell | [refined_output.md](algorithms/refined_output.md) |
-   | `refined_force.hpp` | `BlockMomentumExchange`: force and torque on a bounce-back wall, one level | [momentum_exchange.md](algorithms/momentum_exchange.md) |
-   | `refined_ibm.hpp` | `RefinedIbm`: immersed bodies on one level (block lookup, `BlockIbmMoments`, force sums in level-0 units, placement checks) | [refined_ibm.md](algorithms/refined_ibm.md), [refined-ibm-guide.md](refined-ibm-guide.md) |
-   | `refined_links.hpp` | interpolated walls of resting bodies, one level | [refined_step.md](algorithms/refined_step.md#curved-walls) |
-   | `refined_post.hpp` | derived fields, reductions and averages on one level | [refined_output.md](algorithms/refined_output.md) |
-   | `refined_impl.hpp` | `RefinedKokkosSolver`: setup, `step_level()` = `fill_halos()` + `stream_collide()` + `store_moments()`, output | [refinement.md](algorithms/refinement.md) |
+   | `refined/refined_blocks.hpp` | `BlockShape`, `read_up()`, `HaloEntry`, `pull_scalar()` | [refined_blocks.md](algorithms/refined_blocks.md) |
+   | `refined/refined_layout.hpp` | block tree, 2:1 balance, halo / record / neighbour tables (host) | [refined_blocks.md](algorithms/refined_blocks.md) |
+   | `refined/refined_moments.hpp` | moment records, `Buoyancy`, `StoreMoments` | [level_coupling.md](algorithms/level_coupling.md) |
+   | `refined/level_coupling.hpp` | `rebuild()`, `HaloFill`: coarse ↔ fine | [level_coupling.md](algorithms/level_coupling.md) |
+   | `refined/refined_follow.hpp`, `refined/refined_rebuild.hpp`, `refined/refined_store.hpp` | `set_adaptive_refinement()`: where the flow wants a level; new blocks during a run and what they are made from; kept memory | [refined_follow.md](algorithms/refined_follow.md) |
+   | `refined/refined_step.hpp` | `BlockStreamCollide`: `flow_cell()` on every block cell | [refined_step.md](algorithms/refined_step.md) |
+   | `refined/refined_rows.hpp` | the same on a CPU, a row of cells at a time; halo cells 16 at a time | [refined_step.md](algorithms/refined_step.md#rows-on-a-cpu) |
+   | `refined/refined_phase.hpp`, `refined/refined_phase_follow.hpp` | two fluids, 2D: the interface on the finest level, one fluid in every coarser block; blocks that follow the interface | [refined_phase.md](algorithms/refined_phase.md) |
+   | `refined/refined_output.hpp` | `block_cell_values()`: ρ, u, C of a block cell | [refined_output.md](algorithms/refined_output.md) |
+   | `refined/refined_force.hpp` | `BlockMomentumExchange`: force and torque on a bounce-back wall, one level | [momentum_exchange.md](algorithms/momentum_exchange.md) |
+   | `refined/refined_ibm.hpp` | `RefinedIbm`: immersed bodies on one level (block lookup, `BlockIbmMoments`, force sums in level-0 units, placement checks) | [refined_ibm.md](algorithms/refined_ibm.md), [refined-ibm-guide.md](refined-ibm-guide.md) |
+   | `refined/refined_links.hpp` | interpolated walls of resting bodies, one level | [refined_step.md](algorithms/refined_step.md#curved-walls) |
+   | `refined/refined_post.hpp` | derived fields, reductions and averages on one level | [refined_output.md](algorithms/refined_output.md) |
+   | `refined/refined_impl.hpp` | `RefinedKokkosSolver`: setup, `step_level()` = `fill_halos()` + `stream_collide()` + `store_moments()`, output | [refinement.md](algorithms/refinement.md) |
 
 ## 3. What happens in one time step (regular solver)
 
@@ -250,6 +250,8 @@ feature is used.
 - **A new boundary type:** add a `BcEntry` type constant, fill it in
   `make_bc_entry()`, handle it in `apply_boundaries()` in `boundary.hpp` (and in `rebuild` if it can sit
   at a refinement interface).
+- **A new term for one study:** no C++ is needed, a Python function will do
+  ([write your own terms](user-guide/own-terms.md), [how it works](algorithms/formula.md)).
 - **A new force:** add it to `Forcing::at()` in `forcing.hpp`; `flow_cell()` then applies it with
   the Guo scheme and every output includes it.
 - **Phase field on another grid:** call `phase_cell()` of `phase_field.hpp` with

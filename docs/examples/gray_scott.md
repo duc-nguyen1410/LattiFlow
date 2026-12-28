@@ -67,7 +67,7 @@ python examples/gray_scott.py
 With the comparison and an animation:
 
 ```bash
-python examples/gray_scott.py --check --gif build/gray_scott.gif
+python examples/gray_scott.py --check --gif gray_scott.gif
 ```
 
 | Option | Default | Meaning |

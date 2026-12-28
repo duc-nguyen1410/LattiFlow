@@ -20,6 +20,10 @@ LattiFlow/
 ├── src/refined_advance.cpp.in        its time-step kernels, in further units that compile in parallel
 ├── python/lattiflow/__init__.py      Python API (lattiflow.Solver)
 ├── python/lattiflow/units.py        Simulation: inputs in SI or dimensionless units
+├── python/lattiflow/reactions.py     functions of the user as formulas, and ready laws of reactions
+├── python/lattiflow/combinations.py  the table of what works together
+├── python/lattiflow/<field>.py       ready formulas: bio, rheology, materials, chemistry, ecology, patterns,
+│                                     ocean, geo, atmosphere, energy, porous, microfluidics
 ├── python/lattiflow/preflight.py    lattiflow.check: checks of a setup before the run
 ├── python/lattiflow/runner.py       run loop, time series, snapshots, restarts
 ├── python/lattiflow/post.py         spectra, PDFs and other statistics of fields
@@ -40,6 +44,7 @@ LattiFlow/
 ├── examples/lee_waves.py             stratified flow past a cylinder: scalar source + sponge layers (Python)
 ├── examples/double_diffusive_wake.py  cylinder wake with heat and salt on a refined grid (Python)
 ├── examples/kelvin_helmholtz.py      stratified shear layer: background velocity, refined band (Python)
+├── examples/<name>.py                blood_vessel, packed_bed, smoke_plume, ...: one for each set of ready formulas (Python)
 ├── examples/progress.py              progress lines (step, speed, time left) for the examples
 ├── examples/cylinder_refined.py      cylinder on a refined grid vs a uniform fine grid
 ├── examples/cylinder_refined_ibm.py  cylinder as an immersed body on a refined grid (fixed or towed)

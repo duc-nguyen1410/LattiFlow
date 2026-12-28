@@ -65,7 +65,7 @@ python examples/smoke_plume.py
 With an animation:
 
 ```bash
-python examples/smoke_plume.py --gif build/smoke_plume.gif
+python examples/smoke_plume.py --gif smoke_plume.gif
 ```
 
 | Option | Default | Meaning |
