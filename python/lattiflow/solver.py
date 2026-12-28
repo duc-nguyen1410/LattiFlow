@@ -43,12 +43,39 @@ def _experimental(feature: str, stacklevel: int = 3) -> None:
         ExperimentalWarning, stacklevel=stacklevel)
 
 
+def _real_cores() -> int | None:
+    """Processor cores that this program may use; the two hardware threads of a core count once."""
+    if _sys.platform == "win32":
+        import ctypes
+        get, size = ctypes.WinDLL("kernel32").GetLogicalProcessorInformationEx, ctypes.c_ulong(0)
+        get(0, None, ctypes.byref(size))  # 0: one record per core; the record's length is its second number
+        records = ctypes.create_string_buffer(size.value)
+        if not get(0, records, ctypes.byref(size)):
+            return None
+        cores = at = 0
+        while at < size.value:
+            at += _struct.unpack_from("I", records, at + 4)[0]
+            cores += 1
+        return cores or None
+    try:
+        siblings = set()
+        for cpu in _os.sched_getaffinity(0):
+            with open(f"/sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list") as f:
+                siblings.add(f.read())
+        return len(siblings) or None
+    except (AttributeError, OSError):
+        return None
+
+
 def initialize(num_threads: int | None = None, device_id: int | None = None,
                args: tuple[str, ...] | list[str] = ()) -> None:
     """Start the compute backend. Optional: it starts automatically.
 
-    num_threads: CPU (OpenMP) threads. Small grids run faster with few threads.
-        Defaults to the ``LATTIFLOW_NUM_THREADS`` environment variable if set.
+    num_threads: CPU threads. The default is one thread per processor core (two hardware
+        threads of a core count once), or the number in the environment variable
+        ``LATTIFLOW_NUM_THREADS`` or, on Linux, ``OMP_NUM_THREADS``. The threads wait for each
+        other in every time step: if a small grid runs slowly while other programs are busy,
+        give fewer threads, e.g. ``num_threads=6``.
 
     device_id: which GPU to use.
     args: extra Kokkos options, e.g. ``["--kokkos-print-configuration"]``.
@@ -57,11 +84,19 @@ def initialize(num_threads: int | None = None, device_id: int | None = None,
     a = list(args)
     if num_threads is None and _os.environ.get("LATTIFLOW_NUM_THREADS"):
         num_threads = int(_os.environ["LATTIFLOW_NUM_THREADS"])
+    windows = _sys.platform == "win32"
+    given = ("KOKKOS_NUM_THREADS",) if windows else ("KOKKOS_NUM_THREADS", "OMP_NUM_THREADS")
+    if num_threads is None and not any(_os.environ.get(k) for k in given) \
+            and not any("threads" in x for x in a):
+        num_threads = _real_cores()
     if num_threads:
         a.append(f"--kokkos-num-threads={int(num_threads)}")
     if device_id is not None:
         a.append(f"--kokkos-device-id={int(device_id)}")
     _core.initialize(a)
+    if windows:  # a waiting thread sleeps for microseconds, which Windows rounds up to 15 ms without this
+        import ctypes
+        ctypes.WinDLL("winmm").timeBeginPeriod(1)
 
 
 def finalize() -> None:

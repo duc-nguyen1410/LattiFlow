@@ -77,6 +77,8 @@ All notable changes to LattiFlow are listed here. The format follows
 
 - Linux: programs and processes started from a Python that has imported `lattiflow` ran on one processor core. They now have all
   cores of that Python (known issue 46).
+- CPU runs that almost stopped with the default number of threads when other programs were busy: the default is now one thread per
+  processor core, not one per hardware thread. On Windows a waiting thread sleeps 1 ms at most, before up to 15 ms (known issue 51).
 - Regular grid: a moving body added after a moving porous shape no longer ends the program (known issue 47).
 - Porous zones and porous shapes at rest: the pressure is continuous at their surface. Before, porosity x pressure was, and the
   pressure drop of a bed across a channel came out too small by the factor of the porosity (known issue 48). `boundary_force()` and

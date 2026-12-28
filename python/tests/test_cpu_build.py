@@ -37,18 +37,24 @@ def test_gpu_request_says_that_the_build_has_no_gpu_support(make):
         make((32, 32), device="gpu")
 
 
-def test_a_run_starts_with_every_core_unless_a_number_is_given():
-    """In a new process each: the default is every logical core; LATTIFLOW_NUM_THREADS wins."""
+def test_a_run_starts_with_one_thread_per_core_unless_a_number_is_given():
+    """In a new process each: two hardware threads of a core count once; a given number wins."""
     import os
+    from lattiflow.solver import _real_cores
     code = ("import lattiflow; from lattiflow import _core; lattiflow.Solver((8, 8)).run(1); "
             "print(_core.num_threads())")
     env = {k: v for k, v in os.environ.items()
            if k not in ("LATTIFLOW_NUM_THREADS", "OMP_NUM_THREADS", "KOKKOS_NUM_THREADS")}
     run = lambda e: int(subprocess.run([sys.executable, "-c", code], capture_output=True,
                                        text=True, check=True, env=e).stdout.split()[-1])
-    assert run(env) == len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") \
-        else run(env) == os.cpu_count()
+    logical = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count()
+    cores = _real_cores()
+    assert cores is not None and logical / 2 <= cores <= logical
+    assert run(env) == cores
     assert run({**env, "LATTIFLOW_NUM_THREADS": "2"}) == 2
+    assert run({**env, "KOKKOS_NUM_THREADS": "2"}) == 2
+    if sys.platform != "win32":  # OpenMP
+        assert run({**env, "OMP_NUM_THREADS": "2"}) == 2
 
 
 def test_numpy_is_loaded_before_the_core():

@@ -34,7 +34,7 @@ import os as _os
 
 # Must be set before the OpenMP runtime loads (it is loaded with _core).
 _os.environ.setdefault("OMP_PROC_BIND", "spread")
-_os.environ.setdefault("OMP_PLACES", "threads")
+_os.environ.setdefault("OMP_PLACES", "cores")
 _cores = _os.sched_getaffinity(0) if hasattr(_os, "sched_getaffinity") else None
 
 import numpy as _np  # noqa: E402, F401  (before _core: it brings the C++ runtime that scipy needs)

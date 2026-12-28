@@ -45,7 +45,7 @@ them. `--threads 4` sets the number of CPU threads.
 
 The number of CPU threads is set with the environment variable
 `LATTIFLOW_NUM_THREADS` before Jupyter starts, for example
-`LATTIFLOW_NUM_THREADS=8 jupyter lab`. Without it the package uses every core.
+`LATTIFLOW_NUM_THREADS=8 jupyter lab`. Without it the package starts one thread per processor core.
 
 ## Run times
 
