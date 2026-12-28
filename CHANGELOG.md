@@ -62,6 +62,7 @@ All notable changes to LattiFlow are listed here. The format follows
   `stokes_ekman.py`.
 - Methods: page "Functions of the user in every cell" with a picture, and the time scheme of a reaction on the page about scalars.
 - Reading the code: the picture of the layers and the tables name the folders of `include/lattiflow/detail/`.
+- Pitfalls: a run on the CPU that almost stops because other programs are busy, with measured times and the remedy.
 - Build option `LATTIFLOW_LATTICES`: only the lattices named there are compiled, e.g. `-DLATTIFLOW_LATTICES=D2Q9` for work in 2D.
   A solver with another lattice raises an error that names the option. The default is all of them.
 - A build without a GPU uses `ccache` if it is installed.
