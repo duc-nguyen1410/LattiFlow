@@ -1,0 +1,460 @@
+// KokkosSolver: solid and porous bodies, the immersed boundary method.
+// The functions are declared, with comments, in solver_impl.hpp.
+#pragma once
+
+#include "lattiflow/detail/uniform/solver_impl.hpp"
+
+namespace lattiflow::detail {
+
+template <class S, class Exec, class Real>
+auto KokkosSolver<S, Exec, Real>::add_porous(const PorousZone& z) -> CellId {
+  if (next_porous_ >= kMaxBoundaryIds)
+    throw std::runtime_error("lattiflow: at most " + std::to_string(256 - kFirstPorousId) +
+                             " porous zones can be registered");
+  const CellId id = static_cast<CellId>(next_porous_++);
+  update_porous(id, z);
+  return id;
+}
+
+template <class S, class Exec, class Real>
+void KokkosSolver<S, Exec, Real>::update_porous(CellId id, const PorousZone& z) {
+  if (id < kFirstPorousId || id >= next_porous_)
+    throw std::invalid_argument("lattiflow::update_porous: id " + std::to_string(int(id)) +
+                                " was not returned by add_porous()");
+  if (pm_.has(id)) {  // a moving shape: its drag is not in the table of the kernels
+    PorousMotionT::set_zone(pm_.body(id), make_porous_entry<double>(z));
+    return;
+  }
+  table_host_(id) = make_porous_entry<Real>(z);
+  Kokkos::deep_copy(table_, table_host_);
+}
+
+template <class S, class Exec, class Real>
+void KokkosSolver<S, Exec, Real>::move_porous(CellId id, const PorousCoverage& cover,
+    const GeometryOptions& o) {
+  if (id < kFirstPorousId || id >= next_porous_ || pm_.has(id))
+    throw std::invalid_argument("lattiflow::move_porous: id " + std::to_string(int(id)) +
+                                " is not a porous zone at rest");
+  const BcEntry<Real> e = table_host_(id);
+  BcEntry<double> zone;
+  zone.porosity = e.porosity;
+  zone.inv_k = e.inv_k;
+  zone.fe = e.fe;
+  pm_.add(id, zone, PorousCoverageGrid{cover.n, cover.spacing, cover.origin, cover.centre, cover.values}, o);
+  table_host_(id) = BcEntry<Real>{};
+  Kokkos::deep_copy(table_, table_host_);
+  bool marked = false;
+  for (CellId& c : ids_host_)
+    if (c == id) c = kFluid, marked = true;
+  if (marked) upload_ids();
+  if (ib_field_[0].extent(0) == 0)
+    for (auto& f : ib_field_) f = CView("lattiflow::ibm_field", cfg_.nx, cfg_.ny, cfg_.nz);
+}
+
+template <class S, class Exec, class Real>
+void KokkosSolver<S, Exec, Real>::mark_porous(CellId id, const std::vector<CellId>& inside) {
+  if (id < kFirstPorousId || id >= next_porous_)
+    throw std::invalid_argument("lattiflow::mark_porous: id " + std::to_string(int(id)) +
+                                " was not returned by add_porous()");
+  if (inside.size() != std::size_t(cells_))
+    throw std::invalid_argument("lattiflow::mark_porous: got " + std::to_string(inside.size()) +
+                                " values, expected nx*ny*nz = " + std::to_string(cells_));
+  if (ids_host_.empty()) ids_host_.assign(std::size_t(cells_), kFluid);
+  for (std::size_t k = 0; k < inside.size(); ++k)
+    if (inside[k] && !is_boundary(ids_host_[k])) ids_host_[k] = id;
+  upload_ids();
+  has_boundaries_ = true;  // a porous zone: the general kernel
+}
+
+template <class S, class Exec, class Real>
+auto KokkosSolver<S, Exec, Real>::add_geometry(const Mesh& mesh, const GeometryOptions& o) -> CellId {
+  if (S::dim != 3)
+    throw std::invalid_argument("lattiflow::add_geometry: a Mesh needs a 3D lattice (use a "
+                                "Polygon in 2D)");
+  auto r = detail::rasterize(mesh, o.placement, {cfg_.nx, cfg_.ny, cfg_.nz}, dirs());
+  if (uses_ibm(o)) return add_ibm_body(make_markers(mesh, o.placement, kIbmSpacing, kIbmRetraction), r, o);
+  return add_body(r, o);
+}
+
+template <class S, class Exec, class Real>
+auto KokkosSolver<S, Exec, Real>::add_geometry(const Polygon& polygon,
+    const GeometryOptions& o) -> CellId {
+  if (S::dim != 2)
+    throw std::invalid_argument("lattiflow::add_geometry: a Polygon needs a 2D lattice (use a "
+                                "Mesh in 3D)");
+  auto r = detail::rasterize(polygon, o.placement, {cfg_.nx, cfg_.ny, cfg_.nz}, dirs());
+  if (uses_ibm(o)) return add_ibm_body(make_markers(polygon, o.placement, kIbmSpacing, kIbmRetraction), r, o);
+  return add_body(r, o);
+}
+
+template <class S, class Exec, class Real>
+void KokkosSolver<S, Exec, Real>::set_body_motion(CellId id, std::array<double, 3> velocity,
+    std::array<double, 3> angular_velocity) {
+  if (pm_.has(id)) {
+    auto& p = pm_.body(id);
+    PorousMotionT::set_motion(p, velocity, angular_velocity);
+    if (p.spring)
+      for (int a = 0; a < 3; ++a)
+        if (p.dyn.free[a]) p.s.V[a] = p.dyn.v[a];
+    return;
+  }
+  IbmBody& b = ibm_body(id, "set_body_motion");
+  set_motion(b.s, velocity, angular_velocity);
+  if (b.spring)  // the free axes keep their own velocity
+    for (int a = 0; a < 3; ++a)
+      if (b.dyn.free[a]) b.s.V[a] = b.dyn.v[a];
+}
+
+template <class S, class Exec, class Real>
+std::vector<BodyRecord> KokkosSolver<S, Exec, Real>::body_history(CellId id, bool clear) {
+  if (pm_.has(id)) {
+    auto& p = pm_.body(id);
+    if (!p.spring)
+      throw std::invalid_argument("lattiflow::body_history: id " + std::to_string(int(id)) +
+                                  " is not a spring-mounted body");
+    std::vector<BodyRecord> h = p.history;
+    if (clear) p.history.clear();
+    return h;
+  }
+  IbmBody& b = ibm_body(id, "body_history");
+  if (!b.spring)
+    throw std::invalid_argument("lattiflow::body_history: id " + std::to_string(int(id)) +
+                                " is not a spring-mounted body");
+  std::vector<BodyRecord> h = b.history;
+  if (clear) b.history.clear();
+  return h;
+}
+
+template <class S, class Exec, class Real>
+std::array<double, 6> KokkosSolver<S, Exec, Real>::boundary_force(CellId id, std::array<double,
+    3> centre) const {
+  for (std::size_t b = 0; b < ibm_.size(); ++b)
+    if (ibm_[b].id == id) return ibm_force(int(b), centre);
+  if (pm_.has(id)) return pm_.force(id, centre);
+  if (id >= kFirstPorousId && id < next_porous_) return porous_force(id, centre);
+  if (!is_boundary(id) || id >= next_id_)
+    throw std::invalid_argument("lattiflow::boundary_force: id " + std::to_string(int(id)) +
+                                " is not a registered boundary or porous zone");
+  no_phase("boundary_force");
+  if (shape_.num_links() > 0)
+    throw std::logic_error("lattiflow::boundary_force: not available with the links of a shape "
+                           "(set_shape_links)");
+  using Fn = MomentumExchange<S, Real, FView, FlagView, TableView, LinkIdx, LinkQ>;
+  Fn fn{6, f_, flags_, table_, link_row_, link_q_, id, cfg_.nx, cfg_.ny, cfg_.nz,
+        {centre[0], centre[1], centre[2]}, bc_u_};
+  std::array<double, 6> out{};
+  Kokkos::View<double*, Kokkos::HostSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged>> res(out.data(),
+                                                                                        6);
+  Kokkos::parallel_reduce("lattiflow::momentum_exchange",
+                          Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>>(0, cells_), fn,
+                          res);
+  Kokkos::fence();
+  return out;
+}
+
+template <class S, class Exec, class Real>
+auto KokkosSolver<S, Exec, Real>::dirs() -> detail::Directions {
+  detail::Directions d;
+  d.q = S::Q;
+  for (int i = 0; i < S::Q; ++i) d.c.push_back({S::cx(i), S::cy(i), S::cz(i)});
+  return d;
+}
+
+template <class S, class Exec, class Real>
+auto KokkosSolver<S, Exec, Real>::add_body(const detail::Raster& r, const GeometryOptions& o) -> CellId {
+  if (r.inside.empty())
+    throw std::invalid_argument("lattiflow::add_geometry: the body covers no cell centre (check "
+                                "its placement and size)");
+  const CellId id = add_boundary({BoundaryType::Wall});
+  if (ids_host_.empty()) ids_host_.assign(std::size_t(cells_), kFluid);
+  for (std::int64_t c : r.inside) ids_host_[std::size_t(c)] = id;
+  if (o.method != WallMethod::Staircase) {  // Auto / Interpolated for a static body
+    interpolated_.insert(id);
+    for (const auto& L : r.links) {
+      if (is_boundary(ids_host_[std::size_t(L.cell)])) continue;
+      auto [it, added] = link_rows_.try_emplace(L.cell, int(link_qs_.size()));
+      if (added) {
+        link_qs_.emplace_back();
+        link_qs_.back().fill(-1.0f);
+      }
+      link_qs_[it->second][L.dir] = L.q;
+    }
+  }
+  long long fluid = 0, special = 0;
+  for (CellId c : ids_host_) {
+    if (c != kFluid) ++special;
+    if (!is_boundary(c)) ++fluid;
+  }
+  fluid_cells_ = fluid;
+  has_boundaries_ = special > 0;
+  upload_ids();
+  upload_links();
+  return id;
+}
+
+template <class S, class Exec, class Real>
+void KokkosSolver<S, Exec, Real>::upload_links() {
+  if (link_qs_.empty()) return;
+  std::vector<int> rows(std::size_t(cells_), -1);
+  for (const auto& [cell, row] : link_rows_) rows[std::size_t(cell)] = row;
+  Kokkos::View<int***, Kokkos::LayoutRight, Kokkos::HostSpace,
+               Kokkos::MemoryTraits<Kokkos::Unmanaged>>
+      hr(rows.data(), cfg_.nx, cfg_.ny, cfg_.nz);
+  auto dr = Kokkos::create_mirror_view_and_copy(Mem(), hr);
+  link_row_ = LinkIdx("lattiflow::link_row", cfg_.nx, cfg_.ny, cfg_.nz);
+  copy_cells<Exec>(link_row_, dr);
+  link_q_ = LinkQ("lattiflow::link_q", link_qs_.size(), S::Q);
+  auto hq = Kokkos::create_mirror_view(link_q_);
+  for (std::size_t r = 0; r < link_qs_.size(); ++r)
+    for (int i = 0; i < S::Q; ++i) hq(r, i) = link_qs_[r][i];
+  Kokkos::deep_copy(link_q_, hq);
+  Kokkos::fence();
+}
+
+template <class S, class Exec, class Real>
+bool KokkosSolver<S, Exec, Real>::uses_ibm(const GeometryOptions& o) {
+  if (o.method == WallMethod::IBM) return true;
+  if (!moving(o)) return false;
+  if (o.method == WallMethod::Auto) return true;
+  throw std::invalid_argument("lattiflow::add_geometry: a moving body needs WallMethod::IBM (or "
+                              "Auto)");
+}
+
+template <class S, class Exec, class Real>
+void KokkosSolver<S, Exec, Real>::set_motion(BodyState& s, std::array<double, 3> v,
+    std::array<double, 3> w) {
+  for (int a = 0; a < 3; ++a) {
+    s.V[a] = (S::dim == 2 && a == 2) ? 0.0 : v[a];
+    s.W[a] = (S::dim == 2 && a < 2) ? 0.0 : w[a];
+  }
+  step_rotation(s);
+}
+
+template <class S, class Exec, class Real>
+auto KokkosSolver<S, Exec, Real>::ibm_body(CellId id, const char* what) const -> const IbmBody& {
+  for (const auto& b : ibm_)
+    if (b.id == id) return b;
+  throw std::invalid_argument(std::string("lattiflow::") + what + ": id " + std::to_string(int(id)) +
+                              " is not a body added with the immersed boundary method");
+}
+
+template <class S, class Exec, class Real>
+auto KokkosSolver<S, Exec, Real>::add_ibm_body(const MarkerSet& ms, const detail::Raster& r,
+    const GeometryOptions& o) -> CellId {
+  if (ms.pos.empty()) throw std::invalid_argument("lattiflow::add_geometry: the body has no surface");
+  if (o.spring.mass > 0) check_spring(o.spring);
+  // current markers of the other bodies (they may have moved)
+  std::vector<std::array<double, 3>> pos;
+  std::vector<double> w;
+  std::vector<int> body;
+  if (ib_pos_.extent(0) > 0) {
+    auto hp = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), ib_pos_);
+    auto hw = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), ib_w_);
+    auto hb = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), ib_body_);
+    for (std::size_t m = 0; m < hp.extent(0); ++m) {
+      pos.push_back({hp(m, 0), hp(m, 1), hp(m, 2)});
+      w.push_back(hw(m));
+      body.push_back(hb(m));
+    }
+  }
+  IbmBody b{};
+  b.id = add_boundary({BoundaryType::Wall});  // an id only: no cell is marked
+  double area = 0;
+  for (std::size_t m = 0; m < ms.pos.size(); ++m) {
+    area += ms.weight[m];
+    for (int a = 0; a < 3; ++a) b.s.c[a] += ms.weight[m] * ms.pos[m][a];
+    pos.push_back(ms.pos[m]);
+    w.push_back(ms.weight[m]);
+    body.push_back(int(ibm_.size()));
+  }
+  for (int a = 0; a < 3; ++a) b.s.c[a] /= area;
+  for (const auto& p : ms.pos)
+    b.radius = std::max(b.radius, std::hypot(p[0] - b.s.c[0], p[1] - b.s.c[1],
+                                             S::dim == 3 ? p[2] - b.s.c[2] : 0.0));
+  set_motion(b.s, o.velocity, o.angular_velocity);
+  b.volume = double(r.inside.size());
+  for (int a = 0; a < 3; ++a) b.v_last[a] = b.s.V[a];
+  for (int a = 0; a < 3; ++a) b.c0[a] = b.s.c[a];
+  if (o.spring.mass > 0) set_spring(b, o.spring);
+  ibm_.push_back(b);
+  upload_markers(pos, w, body);
+  return b.id;
+}
+
+template <class S, class Exec, class Real>
+void KokkosSolver<S, Exec, Real>::set_spring(IbmBody& b, const SpringMount& sp) {
+  b.spring = true;
+  has_springs_ = true;
+  b.dyn.m = sp.mass;
+  b.dyn.m_fluid = b.volume;
+  b.dyn.k = sp.stiffness;
+  b.dyn.c = 2 * sp.damping * std::sqrt(sp.stiffness * sp.mass);
+  for (int a = 0; a < 3; ++a) {
+    b.dyn.free[a] = sp.dof[a] && a < S::dim;
+    b.dyn.v[a] = b.s.V[a];
+  }
+}
+
+template <class S, class Exec, class Real>
+void KokkosSolver<S, Exec, Real>::upload_markers(const std::vector<std::array<double, 3>>& pos,
+    const std::vector<double>& w,
+    const std::vector<int>& body) {
+  const std::size_t n = pos.size();
+  ib_pos_ = MView("lattiflow::ibm_pos", n);
+  ib_pos_used_ = MView("lattiflow::ibm_pos_used", n);
+  ib_force_ = MView("lattiflow::ibm_force", n);
+  ib_dforce_ = MView("lattiflow::ibm_dforce", n);
+  ib_w_ = WView("lattiflow::ibm_weight", n);
+  ib_body_ = IView("lattiflow::ibm_body", n);
+  ib_state_ = BView("lattiflow::ibm_state", ibm_.size());
+  ib_state_host_ = Kokkos::create_mirror_view(ib_state_);
+  if (n == 0) {
+    for (auto& f : ib_field_) f = CView();
+    ib_mom_ = FView();
+    return;
+  }
+  auto hp = Kokkos::create_mirror_view(ib_pos_);
+  auto hw = Kokkos::create_mirror_view(ib_w_);
+  auto hb = Kokkos::create_mirror_view(ib_body_);
+  for (std::size_t m = 0; m < n; ++m) {
+    for (int a = 0; a < 3; ++a) hp(m, a) = pos[m][a];
+    hw(m) = w[m];
+    hb(m) = body[m];
+  }
+  Kokkos::deep_copy(ib_pos_, hp);
+  Kokkos::deep_copy(ib_pos_used_, hp);
+  Kokkos::deep_copy(ib_w_, hw);
+  Kokkos::deep_copy(ib_body_, hb);
+  if (ib_field_[0].extent(0) == 0)  // else move_porous() has made it
+    for (auto& f : ib_field_) f = CView("lattiflow::ibm_field", cfg_.nx, cfg_.ny, cfg_.nz);
+  if (ib_mom_.extent(0) == 0)
+    ib_mom_ = FView("lattiflow::ibm_moments", cfg_.nx, cfg_.ny, cfg_.nz, 4);
+}
+
+template <class S, class Exec, class Real>
+void KokkosSolver<S, Exec, Real>::ibm_forcing(const ForcingT& F) {
+  for (std::size_t b = 0; b < ibm_.size(); ++b) {
+    IbmBody& body = ibm_[b];
+    ib_state_host_(b) = body.s;
+    for (int a = 0; a < 3; ++a) {
+      body.inertia[a] = body.volume * (body.s.V[a] - body.v_last[a]);
+      body.v_last[a] = body.s.V[a];
+    }
+  }
+  Kokkos::deep_copy(ib_state_, ib_state_host_);
+  for (auto& f : ib_field_) Kokkos::deep_copy(f, Real(0));
+  Kokkos::deep_copy(ib_force_, 0.0);
+  // moments without the IBM force in a box around each body
+  ForcingT other = F;
+  other.ibm = false;
+  using Moments = IbmMoments<S, Real, FView, FlagView, ForcingT, FView>;
+  const int n[3] = {cfg_.nx, cfg_.ny, cfg_.nz};
+  for (const IbmBody& body : ibm_) {
+    int lo[3], size[3] = {1, 1, 1};
+    for (int a = 0; a < S::dim; ++a) {
+      lo[a] = int(std::floor(body.s.c[a] - body.radius)) - 3;
+      size[a] = std::min(n[a], int(std::ceil(body.s.c[a] + body.radius)) + 4 - lo[a]);
+    }
+    if (S::dim == 2) lo[2] = 0;
+    Kokkos::parallel_for("lattiflow::ibm_moments",
+                         Kokkos::RangePolicy<Exec>(0, size[0] * size[1] * size[2]),
+                         Moments{f_, flags_, other, ib_mom_, lo[0], lo[1], lo[2], size[0],
+                                 size[1], cfg_.nx, cfg_.ny, cfg_.nz});
+  }
+  const Kokkos::RangePolicy<Exec> markers(0, int(ib_pos_.extent(0)));
+  using Interp = IbmInterpolate<S::dim, FView, CView, MView, IView, BView>;
+  using Spread = IbmSpread<S::dim, Real, MView, WView, CView>;
+  for (int it = 0; it < kIbmIterations; ++it) {
+    Kokkos::parallel_for("lattiflow::ibm_interpolate", markers,
+                         Interp{ib_mom_, ib_field_[0], ib_field_[1], ib_field_[2], ib_pos_,
+                                ib_body_, ib_state_, ib_force_, ib_dforce_, cfg_.nx, cfg_.ny,
+                                cfg_.nz});
+    Kokkos::parallel_for("lattiflow::ibm_spread", markers,
+                         Spread{ib_pos_, ib_dforce_, ib_w_, ib_field_[0], ib_field_[1],
+                                ib_field_[2], cfg_.nx, cfg_.ny, cfg_.nz});
+  }
+}
+
+template <class S, class Exec, class Real>
+void KokkosSolver<S, Exec, Real>::ibm_move() {
+  Kokkos::deep_copy(ib_pos_used_, ib_pos_);
+  if (has_springs_) spring_step();
+  Kokkos::parallel_for("lattiflow::ibm_move", Kokkos::RangePolicy<Exec>(0, int(ib_pos_.extent(0))),
+                       IbmMove<MView, IView, BView>{ib_pos_, ib_body_, ib_state_});
+  for (auto& b : ibm_)
+    for (int a = 0; a < 3; ++a) b.s.c[a] += b.s.V[a];
+  if (has_springs_)
+    for (auto& b : ibm_)
+      for (int a = 0; a < 3; ++a)
+        if (b.spring && b.dyn.free[a]) b.s.V[a] = b.dyn.v[a];
+}
+
+template <class S, class Exec, class Real>
+void KokkosSolver<S, Exec, Real>::spring_step() {
+  const Kokkos::RangePolicy<Exec> markers(0, int(ib_pos_.extent(0)));
+  for (std::size_t b = 0; b < ibm_.size(); ++b) {
+    IbmBody& body = ibm_[b];
+    if (!body.spring) continue;
+    double F[3] = {0, 0, 0}, dx[3], Fh[3];
+    Kokkos::parallel_reduce("lattiflow::ibm_body_force", markers,
+                            IbmBodyForce<MView, WView, IView>{ib_force_, ib_w_, ib_body_, int(b)}, F);
+    body.dyn.step(F, 1.0, dx, Fh);
+    BodyRecord rec;
+    for (int a = 0; a < 3; ++a) {
+      if (body.dyn.free[a]) {
+        body.s.V[a] = dx[a];
+        body.inertia[a] = Fh[a] - F[a];  // m_f times the previous acceleration
+      }
+      rec.displacement[a] = body.s.c[a] + body.s.V[a] - body.c0[a];
+      rec.velocity[a] = body.dyn.free[a] ? body.dyn.v[a] : body.s.V[a];
+      rec.force[a] = F[a] + body.inertia[a];
+    }
+    body.history.push_back(rec);
+    ib_state_host_(b) = body.s;
+  }
+  Kokkos::deep_copy(ib_state_, ib_state_host_);
+}
+
+template <class S, class Exec, class Real>
+std::array<double, 6> KokkosSolver<S, Exec, Real>::ibm_force(int b, std::array<double, 3> centre) const {
+  auto hp = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), ib_pos_used_);
+  auto hf = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), ib_force_);
+  auto hw = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), ib_w_);
+  auto hb = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), ib_body_);
+  std::array<double, 6> out{};
+  for (std::size_t m = 0; m < hp.extent(0); ++m) {
+    if (hb(m) != b) continue;
+    double f[3], r[3];
+    for (int a = 0; a < 3; ++a) {
+      f[a] = -hf(m, a) * hw(m);
+      r[a] = hp(m, a) - centre[a];
+      out[a] += f[a];
+    }
+    out[3] += r[1] * f[2] - r[2] * f[1];
+    out[4] += r[2] * f[0] - r[0] * f[2];
+    out[5] += r[0] * f[1] - r[1] * f[0];
+  }
+  for (int a = 0; a < 3; ++a) out[a] += ibm_[b].inertia[a];
+  return out;
+}
+
+template <class S, class Exec, class Real>
+std::array<double, 6> KokkosSolver<S, Exec, Real>::porous_force(CellId id, std::array<double,
+    3> centre) const {
+  no_phase("boundary_force");
+  std::array<double, 6> out{};
+  Kokkos::View<double*, Kokkos::HostSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged>> res(out.data(),
+                                                                                        6);
+  with_output_forcing([&](const auto& F) {
+    using Fn = PorousDrag<S, FView, FlagView, TableView, std::decay_t<decltype(F)>>;
+    Kokkos::parallel_reduce("lattiflow::porous_force",
+                            Kokkos::RangePolicy<Exec, Kokkos::IndexType<index_t>>(0, cells_),
+                            Fn{6, f_, flags_, table_, F, state_viscosity_, id, cfg_.nx, cfg_.ny,
+                               cfg_.nz, {centre[0], centre[1], centre[2]}},
+                            res);
+  });
+  Kokkos::fence();
+  return out;
+}
+
+}  // namespace lattiflow::detail
