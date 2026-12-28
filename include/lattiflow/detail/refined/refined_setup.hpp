@@ -376,7 +376,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::create_levels(const std::set<Key>& l
   BlockTree<D> tree(nb_, t);
   for (int L = 0; L < nlev; ++L)
     for (const auto& c : t[L].solid.places) tree.nodes[tree.make({L, c[0], c[1], c[2]})].block = t[L].solid.block;
-  make_tables<D, B>(tree, t, geometry_eval());
+  make_tables<D, B, Real>(tree, t, geometry_eval());
   check_openings(t);
   make_wall_links(t);
 
@@ -463,7 +463,8 @@ void RefinedKokkosSolver<S, Exec, Real, B>::eval_profiles(int L, const std::vect
     for (int b = 0; b < int(coords.size()); ++b)
       for (int p = 0; p < (wanted(b) ? Shape::cells : 0); ++p) {
         if (ids(p, b) != id) continue;
-        const int c[3] = {p % kP - 1, (p / kP) % kP - 1, D == 3 ? p / (kP * kP) - 1 : 0};
+        int c[3];
+        Shape::place(p, c[0], c[1], c[2]);
         double r[3] = {0.0, 0.0, 0.0};
         for (int d = 0; d < D; ++d)
           r[d] = (((coords[b][d] * B + c[d]) % n[d] + n[d]) % n[d] + 0.5) * hL;
@@ -484,16 +485,17 @@ void RefinedKokkosSolver<S, Exec, Real, B>::sort_records(Level& l) {
   const int n = int(l.mom_cells.extent(0));
   l.row_first = IndexList("lattiflow::row_first", index_t(rows) * l.nblocks + 1);
   l.row_records = CellList("lattiflow::row_records", n, 2);
+  int x, y, z;
   const auto row = [&](int k) {
-    const int p = l.mom_cells(k, 0);
-    return index_t(l.mom_cells(k, 1)) * rows + (p / kP) % kP - 1 + (D == 3 ? p / (kP * kP) - 1 : 0) * B;
+    Shape::place(l.mom_cells(k, 0), x, y, z);
+    return index_t(l.mom_cells(k, 1)) * rows + y + z * B;
   };
   std::vector<index_t> next(l.row_first.extent(0) + 1, 0);
   for (int k = 0; k < n; ++k) ++next[row(k) + 2];
   for (std::size_t r = 1; r < next.size(); ++r) next[r] += next[r - 1];
   for (int k = 0; k < n; ++k) {
     const index_t to = next[row(k) + 1]++;
-    l.row_records(to, 0) = l.mom_cells(k, 0) % kP - 1;
+    l.row_records(to, 0) = x;
     l.row_records(to, 1) = k;
   }
   for (std::size_t r = 0; r < l.row_first.extent(0); ++r) l.row_first(r) = next[r];

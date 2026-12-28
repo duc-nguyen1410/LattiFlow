@@ -12,10 +12,10 @@ auto RefinedKokkosSolver<S, Exec, Real, B>::device_populations(int level, int fi
   if (field >= 0) no_populations(field, "device_populations");
   const FView& v = field < 0 ? l.cur : l.sc[field].h;
   // v(padded cell, i, block) -> (block, x, y[, z], i), halo included
-  DeviceArray a = array_at(v.data(), int(sizeof(Real) * 8));
+  DeviceArray a = array_at(v.data() + Shape::index(-1, -1, -1), int(sizeof(Real) * 8));
   a.shape = {std::int64_t(l.nblocks)};
   a.strides = {std::int64_t(v.stride(2))};
-  for (int d = 0, s = 1; d < D; ++d, s *= Shape::p) {
+  for (int d = 0, s = 1; d < D; s *= d == 0 ? Shape::row : Shape::p, ++d) {
     a.shape.push_back(Shape::p);
     a.strides.push_back(s);
   }

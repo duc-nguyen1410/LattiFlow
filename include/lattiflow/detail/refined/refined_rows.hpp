@@ -49,7 +49,7 @@ namespace lattiflow::detail {
 // f[i][x] = f*_i of the upstream neighbour of cell (x, y, z) of block b, x = 0 .. B - 1.
 template <class S, int B, class Real, class G, class NbrView>
 inline void pull_row(const G& g, const NbrView& nbr, int y, int z, int b, Real (&f)[S::Q][B]) {
-  using Shape = BlockShape<S::dim, B>;
+  using Shape = BlockShape<S::dim, B, Real>;
   LATTIFLOW_UNROLL
   for (int i = 0; i < S::Q; ++i) {
     const int cx = S::cx(i), ys = y - S::cy(i), zs = z - S::cz(i);
@@ -167,7 +167,7 @@ struct StepRow<Force,
                Marks, Records> {
   using Cell = BlockStreamCollide<S, Real, FView, Ids, TableView, NbrView, ScalarsT, B, General,
                                   Scalars, Model, Src, OwnIds>;
-  using Shape = BlockShape<S::dim, B>;
+  using Shape = BlockShape<S::dim, B, Real>;
   using SS = ScalarLattice<S>;
   static constexpr int kRows = Shape::interior / B;  // of a block
   static constexpr bool kBoundaries = !std::is_same_v<Marks, FluidIds>;
@@ -231,7 +231,7 @@ struct StepRow<Force,
     Real g[S::Q];
     rec.store.pull(
         Shape::index(x, y, z), b, x, y, z, [&](int i) { return f[i][x]; }, g,
-        [&](int i, Real v) { write_up<S, B>(cell.g_out, cell.nbr, x, y, z, b, i, v); });
+        [&](int i, Real v) { write_up<S, B, Real>(cell.g_out, cell.nbr, x, y, z, b, i, v); });
     for (int i = 0; i < S::Q; ++i) f[i][x] = g[i];
   }
 
@@ -522,7 +522,7 @@ struct FillCells {
 template <class S, int B, class Real, class G, class NbrView>
 KOKKOS_INLINE_FUNCTION void read_row(const G& g, const NbrView& nbr, int i, int x0, int y, int z, int b,
                                      int n, Real* f) {
-  using Shape = BlockShape<S::dim, B>;
+  using Shape = BlockShape<S::dim, B, Real>;
   const int dy = y < 0 ? -1 : (y >= B ? 1 : 0), dz = S::dim < 3 || (z >= 0 && z < B) ? 0 : (z < 0 ? -1 : 1);
   const auto at = [&](int x, int dx) {
     const int nb = dx == 0 && dy == 0 && dz == 0 ? b : nbr((dx + 1) + 3 * (dy + 1) + 9 * (dz + 1), b);
@@ -541,7 +541,7 @@ KOKKOS_INLINE_FUNCTION void read_row(const G& g, const NbrView& nbr, int i, int 
 template <class S, class Real, int B, class FView, class FlagView, class TableView, class NbrView,
           class RhoView, class BoolView>
 struct LinkFluxRow {
-  using Shape = BlockShape<S::dim, B>;
+  using Shape = BlockShape<S::dim, B, Real>;
   static constexpr int D = S::dim, side = B + 1, kRows = D == 2 ? side : side * side;
   FView g, js;
   FlagView flags, marks;  // marks: Level::inner_ids

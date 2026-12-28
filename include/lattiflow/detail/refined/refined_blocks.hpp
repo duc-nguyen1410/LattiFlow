@@ -11,7 +11,9 @@
 //
 // Storage: every level keeps its blocks in arrays f(cell, i, block)
 // (LayoutLeft: the cells of one block contiguous, x fastest), where `cell`
-// runs over the padded block of (B + 2)^dim cells.
+// is the padded index: the (B + 2)^dim cells, in rows of `row` places. A row
+// has a few unused places, so that its cells 0 .. B - 1 fill whole 32-byte
+// pieces of GPU memory (without that the time step on a GPU is 1.6 times slower).
 #pragma once
 
 #include <Kokkos_Core.hpp>
@@ -29,20 +31,30 @@ constexpr int kMaxLevels = 8;
 // A block of B^Dim interior cells padded with a one-cell halo. B is a
 // template parameter (16, 32 or 64) so all index arithmetic folds to
 // constants and shifts.
-template <int Dim, int B>
+template <int Dim, int B, class Real>
 struct BlockShape {
   static_assert(B % 2 == 0, "block edge must be even (a coarse cell maps into one fine block)");
   static constexpr int b = B;      // interior cells per edge
   static constexpr int p = B + 2;  // padded edge
-  static constexpr int cells = Dim == 2 ? p * p : p * p * p;  // padded
+  static constexpr int first = 32 / sizeof(Real);  // cell x = 0 of a row; x = -1 is before it and
+  static constexpr int row = B + first;            // x = B in the unused start of the next row
+  static constexpr int rows = Dim == 2 ? p : p * p;
+  static constexpr int cells = row * rows + first;  // places of the padded block
   static constexpr int interior = Dim == 2 ? B * B : B * B * B;
   // Padded index of block-local cell (x, y, z), each in -1 .. B.
   KOKKOS_FORCEINLINE_FUNCTION static constexpr int index(int x, int y, int z) {
-    return Dim == 2 ? (x + 1) + p * (y + 1) : (x + 1) + p * ((y + 1) + p * (z + 1));
+    return first + x + row * (Dim == 2 ? y + 1 : (y + 1) + p * (z + 1));
   }
   // Padded-index offset of the upstream neighbour x - c.
   KOKKOS_FORCEINLINE_FUNCTION static constexpr int up(int cx, int cy, int cz) {
-    return -(cx + p * cy + (Dim == 3 ? p * p * cz : 0));
+    return -(cx + row * cy + (Dim == 3 ? row * p * cz : 0));
+  }
+  // The cell of a padded index; for an unused place a halo cell beside it.
+  KOKKOS_FORCEINLINE_FUNCTION static void place(int cell, int& x, int& y, int& z) {
+    const int r = Kokkos::clamp(cell - (first - 1), 0, row * rows - 1), n = r / row;
+    x = Kokkos::min(r % row, p - 1) - 1;
+    y = n % p - 1;
+    z = Dim == 3 ? n / p - 1 : 0;
   }
   KOKKOS_FORCEINLINE_FUNCTION static void coords(int r, int& x, int& y, int& z) {
     x = r % B;
@@ -67,10 +79,11 @@ constexpr int kStencil = 6 * 9;
 // face it comes from the neighbouring block on the same level (read in place,
 // nbr(direction, b) >= 0) or, where the neighbour is on another level, from
 // this block's halo cell, which HaloFill has filled.
-template <class S, int B, class G, class NbrView>
+template <class S, int B, class Real, class G, class NbrView>
 KOKKOS_FORCEINLINE_FUNCTION auto read_at(const G& g, const NbrView& nbr, int x, int y, int z,
                                          int b, int k, int j) {
-  using Shape = BlockShape<S::dim, B>;
+  static_assert(std::is_same_v<std::decay_t<decltype(g(0, j, b))>, Real>, "the rows of a block depend on Real");
+  using Shape = BlockShape<S::dim, B, Real>;
   const int xs = x - S::cx(k), ys = y - S::cy(k), zs = z - S::cz(k);
   const int dx = xs < 0 ? -1 : (xs >= B ? 1 : 0);
   const int dy = ys < 0 ? -1 : (ys >= B ? 1 : 0);
@@ -82,18 +95,18 @@ KOKKOS_FORCEINLINE_FUNCTION auto read_at(const G& g, const NbrView& nbr, int x, 
   return g(Shape::index(xs, ys, zs), j, b);
 }
 // f*_i of the upstream neighbour x - c_i.
-template <class S, int B, class G, class NbrView>
+template <class S, int B, class Real, class G, class NbrView>
 KOKKOS_FORCEINLINE_FUNCTION auto read_up(const G& g, const NbrView& nbr, int x, int y, int z,
                                          int b, int i) {
-  return read_at<S, B>(g, nbr, x, y, z, b, i, i);
+  return read_at<S, B, Real>(g, nbr, x, y, z, b, i, i);
 }
 
 // Write v as f*_i of the upstream neighbour x - c_i, the cell read_up() reads
 // (outflow ghost values, boundary.hpp).
-template <class S, int B, class G, class NbrView, class Real>
+template <class S, int B, class Real, class G, class NbrView>
 KOKKOS_FORCEINLINE_FUNCTION void write_up(const G& g, const NbrView& nbr, int x, int y, int z,
                                           int b, int i, Real v) {
-  using Shape = BlockShape<S::dim, B>;
+  using Shape = BlockShape<S::dim, B, Real>;
   const int xs = x - S::cx(i), ys = y - S::cy(i), zs = z - S::cz(i);
   const int dx = xs < 0 ? -1 : (xs >= B ? 1 : 0);
   const int dy = ys < 0 ? -1 : (ys >= B ? 1 : 0);
@@ -120,14 +133,14 @@ template <class SS, int B, class Real, class H, class FlagView, class TableView,
 KOKKOS_FORCEINLINE_FUNCTION Real pull_scalar(const H& h, const FlagView& flags,
                                              const TableView& table, const NbrView& nbr, int s,
                                              int x, int y, int z, int b, Real* k) {
-  using Shape = BlockShape<SS::dim, B>;
+  using Shape = BlockShape<SS::dim, B, Real>;
   const int p = Shape::index(x, y, z);
   Real c = 0;
   LATTIFLOW_UNROLL
   for (int i = 0; i < SS::Q; ++i) {
     const CellId id = flags(p + Shape::up(SS::cx(i), SS::cy(i), SS::cz(i)), b);
     k[i] = !is_boundary(id)  // fluid or porous
-               ? Real(read_up<SS, B>(h, nbr, x, y, z, b, i))
+               ? Real(read_up<SS, B, Real>(h, nbr, x, y, z, b, i))
                : scalar_boundary<SS, Real>(i, s, table(id), [&](int j) { return Real(h(p, j, b)); });
     c += k[i];
   }

@@ -19,7 +19,7 @@ template <class Model, class Src>
 void RefinedKokkosSolver<S, Exec, Real, B>::fill_halos(int L, Real w, const Model& model, const Src& src) {
   Level& l = levels_[L];
   const bool coarser = L > 0, finer = L + 1 < num_levels();
-  using Fill = HaloFill<S, Real, FView, MView, HaloView, CellList, Model, Src>;
+  using Fill = HaloFill<S, B, Real, FView, MView, HaloView, CellList, Model, Src>;
   if (l.halo.extent(0) > 0) {
     Fill fill;
     fill.src = src;
@@ -44,7 +44,6 @@ void RefinedKokkosSolver<S, Exec, Real, B>::fill_halos(int L, Real w, const Mode
       fill.tau_lc = Real(coarser ? tau(L - 1) : 1.0);
       fill.tau_lf = Real(finer ? tau(L + 1) : 1.0);
     }
-    if constexpr (kIsEddy<Model>) fill.model.width = kP;
     fill.lev = Real(std::ldexp(1.0, -L));
     fill.lev_c = Real(std::ldexp(1.0, -(L - 1)));
     fill.lev_f = Real(std::ldexp(1.0, -(L + 1)));
@@ -210,8 +209,9 @@ void RefinedKokkosSolver<S, Exec, Real, B>::fv_force(int L, const typename Level
         "lattiflow::fv_force", Policy(0, Shape::cells * l.nblocks),
         KOKKOS_LAMBDA(const index_t idx) {
           const int b = idx / Shape::cells, p = idx - b * Shape::cells;
-          const int q = Weno::Shape::index(p % kP - 1, (p / kP) % kP - 1,
-                                           D == 3 ? p / (kP * kP) - 1 : 0);
+          int x, y, z;
+          Shape::place(p, x, y, z);
+          const int q = Weno::Shape::index(x, y, z);
           double c = 0.0;
           if (!is_boundary(flags(p, b))) {
             c = double(now(q, 0, b));

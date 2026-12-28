@@ -277,7 +277,7 @@ KOKKOS_FORCEINLINE_FUNCTION void rebuild_hrr(const Real* m, const Real* fs, Real
 // records come without them (StoreMoments): the halo cell gets the sponge
 // force of its own position and velocity, and its scalars the half source
 // that stored populations hold (sum_i h*_i = C + Q/2).
-template <class S, class Real, class FView, class MView, class HaloView, class StencilView,
+template <class S, int B, class Real, class FView, class MView, class HaloView, class StencilView,
           class Model = BgkOnly, class Src = NoBlockSources>
 struct HaloFill {
   // BgkOnly: rebuild(); HrrModel: rebuild_hrr(); CollisionModel (TRT / MRT /
@@ -500,10 +500,11 @@ struct HaloFill {
       for (int a = 0; a < S::dim; ++a) jn[a] = m[K + s * KS + 1 + a] - (c - ref) * ru[a];
       Real om = omega_s[s], sc = scale[s];
       if constexpr (kIsEddy<Model>) {
-        const int n = model.width, at[3] = {dst_cell % n, (dst_cell / n) % n, dst_cell / (n * n)};
+        int at[3];
+        BlockShape<S::dim, B, Real>::place(dst_cell, at[0], at[1], at[2]);
         for (int a = 0; a < S::dim; ++a)
-          if (at[a] == 0 || at[a] == n - 1) {
-            c += add_eddy(s, nu, r, jn[a], Real(at[a] == 0 ? -1 : 1), om, sc);
+          if (at[a] < 0 || at[a] == B) {
+            c += add_eddy(s, nu, r, jn[a], Real(at[a] < 0 ? -1 : 1), om, sc);
             break;
           }
       }

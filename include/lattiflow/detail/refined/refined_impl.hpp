@@ -104,8 +104,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
  public:
   static constexpr int D = S::dim;
   static constexpr int kB = B;      // interior cells per block edge
-  static constexpr int kP = B + 2;  // padded edge
-  using Shape = BlockShape<D, B>;
+  using Shape = BlockShape<D, B, Real>;
   using Mem = typename Exec::memory_space;
   using DeviceT = Kokkos::Device<Exec, Mem>;
   using FView = Kokkos::View<Real***, Kokkos::LayoutLeft, DeviceT>;
@@ -691,7 +690,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
  public:  // named in the kernel units (refined_advance.cpp.in)
   using ViscosityT = ViscosityModel<Real, BlockField<CView>>;
   bool all_terms() const { return reactions_on() || has_viscosity(); }
-  using ReactionsT = BlockReactions<Real, CView, BlockPlaces<D, B, WhereView>>;
+  using ReactionsT = BlockReactions<Real, CView, BlockPlaces<D, B, Real, WhereView>>;
   using SrcReactT = BlockSources<Real, CView, true, ReactionsT>;
 
  private:
@@ -730,7 +729,7 @@ class RefinedKokkosSolver final : public RefinedSolver {
   const ScalarInfo& info(int s, const char* what) const;
 
   // ---- formulas (refined_formula.hpp) -------------------------------------------
-  using Places = BlockPlaces<D, B, WhereView>;
+  using Places = BlockPlaces<D, B, Real, WhereView>;
   Places places(int L) const { return places(levels_[L], L); }
   Places places(const Level& l, int L) const;
   // every: all padded cells; else the interior cells and the halo cells that face another level.

@@ -48,7 +48,6 @@ struct EddyCell {
 template <class Real>
 struct EddyModel : CollisionModel<Real> {
   Real per_nu[kMaxScalars] = {};  // 1 / (c_s^2 Pr_t) of scalar s, 0: no eddy diffusivity
-  int width = 0;                  // refined grids: cells of a block along an axis, with its halo
 };
 
 template <class M>

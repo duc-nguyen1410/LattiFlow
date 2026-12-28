@@ -27,7 +27,8 @@ void RefinedKokkosSolver<S, Exec, Real, B>::porous_jump(int L, const FView& g, c
     l.jump = list_cell_values<S::Q, Exec, Real, DeviceT>(
         index_t(Shape::cells) * l.nblocks, KOKKOS_LAMBDA(const index_t q) {
           const int b = q / Shape::cells, p = q - index_t(b) * Shape::cells;
-          const int x = p % kP - 1, y = (p / kP) % kP - 1, z = D == 3 ? p / (kP * kP) - 1 : 0;
+          int x, y, z;
+          Shape::place(p, x, y, z);
           if (x < 0 || x >= B || y < 0 || y >= B || z < 0 || z >= B) return false;  // the halo
           return at_porous_surface<S>(
               [&](int i) { return flags(p + Shape::up(S::cx(i), S::cy(i), S::cz(i)), b); }, flags(p, b));
@@ -41,13 +42,14 @@ void RefinedKokkosSolver<S, Exec, Real, B>::porous_jump(int L, const FView& g, c
   Kokkos::parallel_for(
       "lattiflow::porous_jump", Kokkos::RangePolicy<Exec>(0, cells.extent(0)), KOKKOS_LAMBDA(const int k) {
         const int b = cells(k) / Shape::cells, p = cells(k) - index_t(b) * Shape::cells;
-        const int x = p % kP - 1, y = (p / kP) % kP - 1, z = D == 3 ? p / (kP * kP) - 1 : 0;
+        int x, y, z;
+        Shape::place(p, x, y, z);
         Real f[S::Q] = {};
         porous_surface<S, Real>(
             table, [&](int i) { return flags(p + Shape::up(S::cx(i), S::cy(i), S::cz(i)), b); },
             [&](int j) { return Real(g(p, j, b)); }, flags(p, b),
-            [&](int i, int j) { return Real(read_at<S, B>(g, nbr, x, y, z, b, i, j)); },
-            [&](int i, Real* F) { block_given_force<S, SS, B>(sc, src, nbr, x, y, z, b, i, F); }, nu3, lev, f);
+            [&](int i, int j) { return Real(read_at<S, B, Real>(g, nbr, x, y, z, b, i, j)); },
+            [&](int i, Real* F) { block_given_force<S, SS, B, Real>(sc, src, nbr, x, y, z, b, i, F); }, nu3, lev, f);
         for (int i = 1; i < S::Q; ++i) add(k, i) = f[i];
       });
 }
@@ -336,7 +338,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::make_wall_links(const std::vector<Le
     std::vector<const WallRaster*> rasters(wall_bodies_.size(), nullptr);
     for (int w = 0; w < int(wall_bodies_.size()); ++w)
       if (auto it = wall_rasters_.find({w, L}); it != wall_rasters_.end()) rasters[w] = &it->second;
-    const LinkTable lt = make_block_links<D, B>(L, t[L], wall_bodies_, rasters, directions());
+    const LinkTable lt = make_block_links<D, B, Real>(L, t[L], wall_bodies_, rasters, directions());
     for (int b = 0; b < l.nblocks; ++b)
       for (int r = 0; r < Shape::interior; ++r) {
         int x, y, z;

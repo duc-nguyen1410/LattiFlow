@@ -75,9 +75,9 @@ struct RefinedIbmField {
 // padded cell. blk covers the bounding box of the level's blocks (block
 // units); places without a block of this level give the extra "void" block
 // nvoid, whose cells hold zeros (density 0 = skipped by IbmInterpolate).
-template <int Dim, int B, class LocView>
+template <int Dim, int B, class Real, class LocView>
 struct BlockLocator {
-  using Shape = BlockShape<Dim, B>;
+  using Shape = BlockShape<Dim, B, Real>;
   LocView blk;
   int lo[3] = {0, 0, 0}, n[3] = {1, 1, 1};
   int nvoid = 0;
@@ -123,7 +123,7 @@ struct BlockCellMoments {
 template <class S, int B, class FView, class FlagView, class NbrView, class ScalarsT, class Loc,
           class MomV, class CV, class Real, class Src>
 struct BlockIbmMoments {
-  using Shape = BlockShape<S::dim, B>;
+  using Shape = BlockShape<S::dim, B, Real>;
   FView g;  // post-collision populations at t (level's cur, halos filled)
   FlagView flags;
   NbrView nbr;
@@ -154,7 +154,7 @@ struct BlockIbmMoments {
     for (int i = 0; i < S::Q; ++i)
       fs[i] = is_boundary(flags(p + Shape::up(S::cx(i), S::cy(i), S::cz(i)), b))
                   ? double(g(p, S::opp(i), b))
-                  : double(read_up<S, B>(g, nbr, x, y, z, b, i));
+                  : double(read_up<S, B, Real>(g, nbr, x, y, z, b, i));
     double rho, jx, jy, jz, ux, uy, uz;
     density_momentum<S>(fs, rho, jx, jy, jz);
     double Fx = fx, Fy = fy, Fz = fz;
@@ -219,7 +219,7 @@ template <class S, class Exec, class Real, int B>
 class RefinedIbm {
  public:
   static constexpr int D = S::dim;
-  using Shape = BlockShape<D, B>;
+  using Shape = BlockShape<D, B, Real>;
   using DeviceT = Kokkos::Device<Exec, typename Exec::memory_space>;
   using FView = Kokkos::View<Real***, Kokkos::LayoutLeft, DeviceT>;
   using CView = Kokkos::View<Real**, Kokkos::LayoutLeft, DeviceT>;
@@ -229,7 +229,7 @@ class RefinedIbm {
   using BView = Kokkos::View<BodyState*, DeviceT>;
   using AccView = Kokkos::View<double* [6], Kokkos::LayoutRight, DeviceT>;
   using LocView = Kokkos::View<int*, DeviceT>;
-  using Loc = BlockLocator<D, B, LocView>;
+  using Loc = BlockLocator<D, B, Real, LocView>;
   using Field = RefinedIbmField<Real, DeviceT>;
   // Markers of the body with its placement scaled by f (f = 2^L: level-L cells).
   using MarkerFn = std::function<MarkerSet(double f)>;
@@ -572,7 +572,7 @@ class RefinedIbm {
       w.value(l.nsub);
       write_view(w, l.pos);
       write_view(w, l.acc);
-      for (const CView& f : l.field) write_view(w, f, false);
+      for (const CView& f : l.field) write_blocks<Shape>(w, f);
     }
   }
 
@@ -597,7 +597,7 @@ class RefinedIbm {
       l.nsub = r.value<int>();
       read_view(r, l.pos, "IBM marker positions");
       read_view(r, l.acc, "IBM marker forces");
-      for (const CView& f : l.field) read_view(r, f, "IBM force field", false);
+      for (const CView& f : l.field) read_blocks<Shape>(r, f, "IBM force field");
     }
   }
 

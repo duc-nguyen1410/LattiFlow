@@ -29,7 +29,7 @@ template <class S, class SS, class Real, class FView, class FlagView, class Tabl
 struct BlockPorousDrag {
   using value_type = double[];
   using size_type = int;
-  using Shape = BlockShape<S::dim, B>;
+  using Shape = BlockShape<S::dim, B, Real>;
   int value_count = 6;  // Fx, Fy, Fz, Tx, Ty, Tz
   FView g, none;        // (padded cell, i, block): post-collision populations f*; an empty view
   FlagView flags;
@@ -77,8 +77,8 @@ struct BlockPorousDrag {
     porous_surface_force<S>(
         table, [&](int i) { return flags(p + Shape::up(S::cx(i), S::cy(i), S::cz(i)), b); },
         [&](int j) { return double(g(p, j, b)); }, id,
-        [&](int i, int j) { return double(read_at<S, B>(g, nbr, x, y, z, b, i, j)); },
-        [&](int i, double* F) { block_given_force<S, SS, B>(sc, src, nbr, x, y, z, b, i, F); }, 3 * nu, lv,
+        [&](int i, int j) { return double(read_at<S, B, Real>(g, nbr, x, y, z, b, i, j)); },
+        [&](int i, double* F) { block_given_force<S, SS, B, Real>(sc, src, nbr, x, y, z, b, i, F); }, 3 * nu, lv,
         [&](int i, double k) {
           const double c[3] = {double(S::cx(i)), double(S::cy(i)), double(S::cz(i))};
           sum({r[0] - 0.5 * lv * c[0], r[1] - 0.5 * lv * c[1], r[2] - 0.5 * lv * c[2]},

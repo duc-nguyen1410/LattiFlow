@@ -23,7 +23,7 @@ constexpr double kPhaseMargin = 12.0;
 // The box around the interface in every block of the finest level, as FindVortices gives it.
 template <class S, class Real, int B, class T, class Boxes>
 struct FindInterface {
-  using Shape = BlockShape<S::dim, B>;
+  using Shape = BlockShape<S::dim, B, Real>;
   PhaseCells<S, Real, B, T> in;  // g before the last collision
   typename T::CView phi;
   Boxes box;
@@ -51,7 +51,7 @@ struct FindInterface {
 // The fluid of old blocks: 0 light, 1 heavy, -1 walls only.
 template <class S, int B, class T>
 struct PhaseFluidOf {
-  using Shape = BlockShape<S::dim, B>;
+  using Shape = BlockShape<S::dim, B, typename T::CView::non_const_value_type>;
   typename T::BlockInts blocks;
   typename T::FlagView flags;
   typename T::CView phi;  // finest level; empty: one fluid per block
@@ -95,7 +95,7 @@ struct PhaseConvert {
 // The populations of the new blocks: copied from the old block, or from the moments.
 template <class S, class Real, int B, class T, class List>
 struct PhaseFill {
-  using Shape = BlockShape<S::dim, B>;
+  using Shape = BlockShape<S::dim, B, Real>;
   static constexpr int K = kMoments<2>;
   List blocks;  // TransferPlan::Level::blocks
   typename T::FView g_from, h_from, g, h;  // h: finest level only
@@ -132,13 +132,14 @@ struct PhaseFill {
 // The records in the blocks that were not there before.
 template <class Real, int B, class T, class List>
 struct PhaseFillRecords {
-  static constexpr int kP = B + 2;
   List blocks;
   typename T::CellList cells;
   typename T::MView mom, out;
   KOKKOS_FUNCTION void operator()(const index_t k) const {
-    const int p = cells(k, 0), x = p % kP - 1, y = p / kP - 1, slot = blocks(cells(k, 1), 1);
+    const int slot = blocks(cells(k, 1), 1);
     if (slot < 0) return;
+    int x, y, z;
+    BlockShape<2, B, Real>::place(cells(k, 0), x, y, z);
     const index_t row = index_t(slot) * (B * B) + x + y * B;
     for (int j = 0; j < kMoments<2>; ++j) out(k, j) = mom(row, j);
     if (mom(row, 0) != Real(0)) out(k, 0) -= Real(1);
@@ -263,7 +264,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::phase_transfer(const TransferPlan<D>
       };
       const PhaseMoves& m = moves[L];
       start("lattiflow::phase_move_cells", m.cells.extent(0),
-            AllCells<D, B, CellList, BlockInts>{m.from, m.cells});
+            AllCells<D, B, Real, CellList, BlockInts>{m.from, m.cells});
       moments(m.cells, m.mom, Real(1));
       if (L < nlev) moments(m.before, next[L].mom_new, Real(0));
       const BlockInts fluid(Kokkos::view_alloc(Kokkos::WithoutInitializing, "lattiflow::phase_fluid"),

@@ -48,7 +48,7 @@ struct BlockStreamCollide {
   static constexpr bool kSources = !std::is_same_v<Src, NoBlockSources>;
   static_assert(General || !Scalars);
   static_assert(General || !kSources);
-  using Shape = BlockShape<S::dim, B>;
+  using Shape = BlockShape<S::dim, B, Real>;
   using SS = ScalarLattice<S>;
   using FViewIn = Kokkos::View<const Real***, Kokkos::LayoutLeft, typename FView::device_type,
                                Kokkos::MemoryTraits<Kokkos::RandomAccess>>;
@@ -193,7 +193,7 @@ struct BlockStreamCollide {
     }
     const Real rate = cell_rate(model, omega, p, b, 0);
     const auto extra = make_bc_extra<Real, Src::planes, Src::planes && !std::is_same_v<FlagView, FluidIds>>(
-        [&](int k, int j) { return Real(read_at<S, B>(g_in, nbr, x, y, z, b, k, j)); },
+        [&](int k, int j) { return Real(read_at<S, B, Real>(g_in, nbr, x, y, z, b, k, j)); },
         [&](int i, Real* u) {
           const int q = p + Shape::up(S::cx(i), S::cy(i), S::cz(i));
           for (int a = 0; a < 3; ++a) u[a] = a < S::dim ? Real(bc_u(q, a, b)) : Real(0);
@@ -203,16 +203,16 @@ struct BlockStreamCollide {
     const int row = General ? links.at(p, b) : -1;
     const auto link_fns = make_link_fns(
         [&](int k) { return links.frac(row, k); },
-        [&](int k) { return double(read_up<S, B>(g_in, nbr, x, y, z, b, k)); },
+        [&](int k) { return double(read_up<S, B, Real>(g_in, nbr, x, y, z, b, k)); },
         [&](int k) { return !is_boundary(flags(p + Shape::up(S::cx(k), S::cy(k), S::cz(k)), b)); });
     Real rho, ux, uy, uz;
     [[maybe_unused]] Real nu_t = 0;
     flow_cell<S, Real, General>(
         table, [&](int i) { return flags(p + Shape::up(S::cx(i), S::cy(i), S::cz(i)), b); },
-        [&](int i) { return Real(read_up<S, B>(g_in, nbr, x, y, z, b, i)); },
+        [&](int i) { return Real(read_up<S, B, Real>(g_in, nbr, x, y, z, b, i)); },
         [&](int i) { return Real(g_in(p, i, b)); }, [&](int i, Real v) { g_out(p, i, b) = v; },
         rate, Fx, Fy, Fz, own, lev, rho, ux, uy, uz, link_fns, cell_model(x, y, z, b, nu_t),
-        [&](int i, Real v) { write_up<S, B>(g_out, nbr, x, y, z, b, i, v); },  // outflow ghost
+        [&](int i, Real v) { write_up<S, B, Real>(g_out, nbr, x, y, z, b, i, v); },  // outflow ghost
         extra, sponge);
     keep_shear(model, nu_t, p, b, 0);
     if constexpr (Scalars) {
@@ -254,7 +254,7 @@ struct BlockStreamCollide {
 // new state is an equilibrium and holds no stress. step: BlockStreamCollide of the level, its halo filled.
 template <class S, class Real, int B, class Step, class CView>
 struct StartShear {
-  using Shape = BlockShape<S::dim, B>;
+  using Shape = BlockShape<S::dim, B, Real>;
   Step step;
   CView shear;
   KOKKOS_FUNCTION void operator()(const index_t idx) const {

@@ -76,7 +76,8 @@ void RefinedKokkosSolver<S, Exec, Real, B>::set_scalar(const ScalarFn& fn, int s
     std::vector<double> x(total), y(total), z(total, 0.0);
     for (int b = 0; b < l.nblocks; ++b)
       for (int p = 0; p < Shape::cells; ++p) {
-        const int c[3] = {p % kP - 1, (p / kP) % kP - 1, D == 3 ? p / (kP * kP) - 1 : 0};
+        int c[3];
+        Shape::place(p, c[0], c[1], c[2]);
         double* out[3] = {&x[std::size_t(b) * Shape::cells + p],
                           &y[std::size_t(b) * Shape::cells + p],
                           &z[std::size_t(b) * Shape::cells + p]};
@@ -226,9 +227,10 @@ void RefinedKokkosSolver<S, Exec, Real, B>::store_scalar_values(int L) {
             c(p, b) = t(id).scalar_value[s];
             return;
           }
-          const auto in = [](int k) { return k >= 1 && k <= kB; };
-          const bool interior =
-              in(p % kP) && in((p / kP) % kP) && (D == 2 || in(p / (kP * kP)));
+          int x, y, z;
+          Shape::place(p, x, y, z);
+          const auto in = [](int k) { return k >= 0 && k < kB; };
+          const bool interior = in(x) && in(y) && in(z);
           if (kept && (fresh || interior)) return;
           double v = 0;
           for (int i = 0; i < SS::Q; ++i) v += double(h(p, i, b));

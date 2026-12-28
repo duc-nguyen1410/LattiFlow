@@ -19,6 +19,7 @@
 
 #include <Kokkos_Core.hpp>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
@@ -27,6 +28,7 @@
 #include <string>
 #include <system_error>
 #include <type_traits>
+#include <vector>
 
 namespace lattiflow::detail {
 
@@ -236,6 +238,30 @@ void read_view(CheckpointReader& r, const V& v, const std::string& what, bool c_
     r.array(c.data(), c.size(), what);
     Kokkos::deep_copy(h, c);
   }
+  Kokkos::deep_copy(v, h);
+}
+
+// The arrays of the refined solver over (cell, ..., block): the file holds the padded blocks (BlockShape)
+// without the unused places of their rows. each(place in the array, place in the file) per row.
+template <class Shape, class Each>
+void each_block_row(std::size_t size, const Each& each) {
+  for (std::size_t b = 0, k = 0; b < size / Shape::cells; ++b)
+    for (int n = 0; n < Shape::rows; ++n, k += Shape::p)
+      each(b * Shape::cells + Shape::first - 1 + n * Shape::row, k);
+}
+template <class Shape, class V>
+void write_blocks(CheckpointWriter& w, const V& v) {
+  const auto h = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), v);
+  std::vector<typename V::non_const_value_type> file(h.size() / Shape::cells * Shape::rows * Shape::p);
+  each_block_row<Shape>(h.size(), [&](auto a, auto k) { std::copy_n(h.data() + a, Shape::p, &file[k]); });
+  w.array(file.data(), file.size());
+}
+template <class Shape, class V>
+void read_blocks(CheckpointReader& r, const V& v, const std::string& what) {
+  const auto h = Kokkos::create_mirror_view(Kokkos::HostSpace(), v);
+  std::vector<typename V::non_const_value_type> file(h.size() / Shape::cells * Shape::rows * Shape::p);
+  r.array(file.data(), file.size(), what);
+  each_block_row<Shape>(h.size(), [&](auto a, auto k) { std::copy_n(&file[k], Shape::p, h.data() + a); });
   Kokkos::deep_copy(v, h);
 }
 

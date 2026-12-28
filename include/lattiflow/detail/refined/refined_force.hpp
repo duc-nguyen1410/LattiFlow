@@ -36,7 +36,7 @@ template <class S, class Real, class FView, class FlagView, class TableView, cla
 struct BlockMomentumExchange {
   using value_type = double[];
   using size_type = int;
-  using Shape = BlockShape<S::dim, B>;
+  using Shape = BlockShape<S::dim, B, Real>;
   int value_count = 6;  // Fx, Fy, Fz, Tx, Ty, Tz
   FView f;              // (padded cell, i, block): post-collision populations f*
   FlagView flags;       // halo cells hold the neighbours' ids
@@ -64,7 +64,7 @@ struct BlockMomentumExchange {
     const int row = links.at(p, b);
     const auto link_fns = make_link_fns(
         [&](int k) { return links.frac(row, k); },
-        [&](int k) { return double(read_up<S, B>(f, nbr, x, y, z, b, k)); },
+        [&](int k) { return double(read_up<S, B, Real>(f, nbr, x, y, z, b, k)); },
         [&](int k) { return !is_boundary(flags(p + Shape::up(S::cx(k), S::cy(k), S::cz(k)), b)); });
     for (int k = 1; k < S::Q; ++k) {
       // downstream cell x + c_k: is it part of the wall?

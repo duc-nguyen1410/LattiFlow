@@ -168,11 +168,10 @@ struct LinkTable {
 // The links of level `level` (tables t, from make_tables()) for the bodies
 // with their rasters at this level (rasters[w] may be empty: body w has no
 // cell near this level's blocks). c[k]: lattice directions, Q of them.
-template <int D, int B>
+template <int D, int B, class Real>
 LinkTable make_block_links(int level, const LevelTables& t, const std::vector<WallBody>& bodies,
                            const std::vector<const WallRaster*>& rasters, const Directions& dirs) {
-  using Shape = BlockShape<D, B>;
-  constexpr int kP = Shape::p;
+  using Shape = BlockShape<D, B, Real>;
   LinkTable out;
   if (bodies.empty() || t.nblocks == 0) return out;
   std::set<CellId> ids;
@@ -201,7 +200,8 @@ LinkTable make_block_links(int level, const LevelTables& t, const std::vector<Wa
   };
   for (int b = 0; b < t.nblocks; ++b)
     for (int p = 0; p < Shape::cells; ++p) {
-      const int c[3] = {p % kP - 1, (p / kP) % kP - 1, D == 3 ? p / (kP * kP) - 1 : 0};
+      int c[3];
+      Shape::place(p, c[0], c[1], c[2]);
       const int d = side(c);
       if (d == 13 || t.nbrs[std::size_t(b) * 27 + d] >= 0) continue;
       if (ids.count(flag(b, p)) && next_to_fluid(b, c)) wall_touches_interface(flag(b, p), level, global(b, c), D);

@@ -17,7 +17,7 @@ namespace lattiflow::detail {
 template <int Dim, int B, class Real, class FView, class RView, class FaceView, class SumView, class Eddy>
 struct FvFaceBounds {
   using Shape = FvShape<Dim, B>;
-  using Block = BlockShape<Dim, B>;
+  using Block = BlockShape<Dim, B, Real>;
   enum What { kToFine, kToCoarse, kAfter };
   What what;
   FaceView faces;  // to_fine or to_coarse of the level
@@ -82,7 +82,7 @@ struct FvFaceBounds {
 template <int Dim, int B, class Real, class FView, class RView, class FlagView>
 struct FvLevelBounds {
   using Shape = FvShape<Dim, B>;
-  using Block = BlockShape<Dim, B>;
+  using Block = BlockShape<Dim, B, Real>;
   FView c, anti, down, up;
   RView rho;
   FlagView flags;
@@ -108,7 +108,7 @@ struct FvLevelBounds {
 };
 
 // The mass that the finer level gave to the cells beside it (FvReflux), added to their density.
-template <int Dim, int B, class RView, class FaceView, class IndexView, class PartView>
+template <int Dim, int B, class Real, class RView, class FaceView, class IndexView, class PartView>
 struct FvMassFix {
   FaceView faces;
   IndexView first;
@@ -118,7 +118,7 @@ struct FvMassFix {
     if (first(k) != k) return;
     int x, y, z;
     fv_coords<Dim, B>(faces(k).p, x, y, z);
-    rho(BlockShape<Dim, B>::index(x, y, z), faces(k).b) += double(dr(k));
+    rho(BlockShape<Dim, B, Real>::index(x, y, z), faces(k).b) += double(dr(k));
   }
 };
 
@@ -176,7 +176,7 @@ void RefinedWeno<Dim, B, Real, Exec, FView, CView, NbrView, TableView>::finish_l
     int L, const TableView& table) {
   Level& l = levels[L];
   Kokkos::parallel_for("lattiflow::fv_mass_fix", Range(0, l.to_fine.extent(0)),
-                       FvMassFix<Dim, B, MeanView, FaceView, IndexView, PartView>{l.to_fine, l.first, l.dj,
+                       FvMassFix<Dim, B, Real, MeanView, FaceView, IndexView, PartView>{l.to_fine, l.first, l.dj,
                                                                                   l.r1});
   for (auto& [s, f] : l.sc) {
     if (!to_limit(f)) continue;

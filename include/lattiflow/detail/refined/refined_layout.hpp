@@ -312,10 +312,9 @@ struct BlockTree {
 // with their indices. eval(level, corners, extent) as for make_leaves() with no
 // margin, or nothing at all: every cell is fluid. Throws if a boundary or a porous
 // zone crosses a level interface in a way the coupling cannot handle.
-template <int D, int B, class Eval>
+template <int D, int B, class Real, class Eval>
 void make_tables(const BlockTree<D>& tree, std::vector<LevelTables>& t, const Eval& eval) {
-  using Shape = BlockShape<D, B>;
-  constexpr int kP = Shape::p;
+  using Shape = BlockShape<D, B, Real>;
   constexpr int kDir[3] = {1, 3, 9}, kOwn = 13;  // direction (dx, dy, dz) of 27: 13 + dx + 3 dy + 9 dz
   const int nlev = int(t.size());
 
@@ -399,7 +398,7 @@ void make_tables(const BlockTree<D>& tree, std::vector<LevelTables>& t, const Ev
           const int c0 = fine_cell(x), fine = fine_block(n, x);
           bool fluid = true;
           for (int k = 0; k < (1 << D); ++k) {
-            const int off = (k & 1) + ((k >> 1) & 1) * kP + ((k >> 2) & 1) * kP * kP;
+            const int off = -Shape::up(k & 1, (k >> 1) & 1, (k >> 2) & 1);
             fluid = fluid && t[Lc + 1].flags[std::size_t(fine) * Shape::cells + c0 + off] == kFluid;
             st[1 + k] = record(Lc + 1, c0 + off, fine);
           }
@@ -491,7 +490,7 @@ void make_tables(const BlockTree<D>& tree, std::vector<LevelTables>& t, const Ev
               const CellId* f = &t[L + 1].flags[std::size_t(e.src_block) * Shape::cells];
               id = f[e.src_cell];
               for (int c = 0; c < (1 << D); ++c) {
-                const int off = (c & 1) + ((c >> 1) & 1) * kP + ((c >> 2) & 1) * kP * kP;
+                const int off = -Shape::up(c & 1, (c >> 1) & 1, (c >> 2) & 1);
                 e.m[c] = record(L + 1, e.src_cell + off, e.src_block);
                 if (f[e.src_cell + off] != id)
                   throw std::runtime_error(

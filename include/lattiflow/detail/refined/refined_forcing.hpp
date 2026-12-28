@@ -504,7 +504,8 @@ void RefinedKokkosSolver<S, Exec, Real, B>::cell_centres(int L, std::vector<doub
   z.assign(total, 0.0);
   for (int b = 0; b < l.nblocks; ++b)
     for (int p = 0; p < Shape::cells; ++p) {
-      const int c[3] = {p % kP - 1, (p / kP) % kP - 1, D == 3 ? p / (kP * kP) - 1 : 0};
+      int c[3];
+      Shape::place(p, c[0], c[1], c[2]);
       double* out[3] = {&x[std::size_t(b) * Shape::cells + p], &y[std::size_t(b) * Shape::cells + p],
                         &z[std::size_t(b) * Shape::cells + p]};
       for (int d = 0; d < D; ++d)
@@ -593,7 +594,7 @@ template <class S, class Exec, class Real, int B>
 template <class Kernel>
 void RefinedKokkosSolver<S, Exec, Real, B>::visit_cells(const char* name, const Level& l,
     bool every, const Kernel& k) const {
-  const BlockVisit<D, B, HaloView, Kernel> v{k, l.halo};
+  const BlockVisit<D, B, Real, HaloView, Kernel> v{k, l.halo};
   using I = Kokkos::IndexType<index_t>;
   if (every) {
     Kokkos::parallel_for(name, Kokkos::RangePolicy<Exec, EveryCell, I>(0, index_t(Shape::cells) * l.nblocks), v);

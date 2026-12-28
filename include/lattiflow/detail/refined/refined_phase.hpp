@@ -114,7 +114,7 @@ KOKKOS_FORCEINLINE_FUNCTION void phase_change_level(const PhaseBulk<Real>& s, co
 // the finest level only).
 template <class S, class Real, int B, class T>
 struct PhaseCells {
-  using Shape = BlockShape<S::dim, B>;
+  using Shape = BlockShape<S::dim, B, Real>;
   typename T::FView g, h;
   typename T::FlagView flags;
   typename T::TableView table;
@@ -132,8 +132,8 @@ struct PhaseCells {
     LATTIFLOW_UNROLL
     for (int i = 0; i < S::Q; ++i) {
       if (is_boundary(up(p, b, i))) continue;  // phase_boundaries() below
-      gi[i] = read_up<S, B>(g, nbr, x, y, 0, b, i);
-      if constexpr (H) hi[i] = read_up<S, B>(h, nbr, x, y, 0, b, i);
+      gi[i] = read_up<S, B, Real>(g, nbr, x, y, 0, b, i);
+      if constexpr (H) hi[i] = read_up<S, B, Real>(h, nbr, x, y, 0, b, i);
     }
     phase_boundaries<S, Real>(
         table, [&](int i) { return up(p, b, i); }, [&](int i) { return Real(g(p, i, b)); },
@@ -165,7 +165,7 @@ struct PhaseCells {
   // phi at x - c_k.
   template <class CView>
   KOKKOS_FORCEINLINE_FUNCTION Real phi_up(const CView& phi, int x, int y, int b, int k) const {
-    return read_at<S, B>([&](int q, int, int n) { return Real(phi(q, n)); }, nbr, x, y, 0, b, k, 0);
+    return read_at<S, B, Real>([&](int q, int, int n) { return Real(phi(q, n)); }, nbr, x, y, 0, b, k, 0);
   }
   // phase_in_wall() for the wall at x + c_i of padded cell p.
   template <class PhiAt>
@@ -198,7 +198,7 @@ struct PhaseCells {
 // phi = sum_i h_i after streaming, on the finest level.
 template <class S, class Real, int B, class T>
 struct PhaseSumBlocks {
-  using Shape = BlockShape<S::dim, B>;
+  using Shape = BlockShape<S::dim, B, Real>;
   PhaseCells<S, Real, B, T> in;
   typename T::CView phi;
   KOKKOS_FUNCTION void operator()(const index_t idx) const {
@@ -211,7 +211,7 @@ struct PhaseSumBlocks {
     LATTIFLOW_UNROLL
     for (int i = 0; i < S::Q; ++i)
       s += is_boundary(in.up(p, b, i)) ? Real(in.h(p, S::opp(i), b))
-                                       : Real(read_up<S, B>(in.h, in.nbr, x, y, 0, b, i));
+                                       : Real(read_up<S, B, Real>(in.h, in.nbr, x, y, 0, b, i));
     phi(p, b) = s;
   }
 };
@@ -219,7 +219,7 @@ struct PhaseSumBlocks {
 // One step of the finest level.
 template <class S, class Real, int B, class T>
 struct PhaseInterfaceStep {
-  using Shape = BlockShape<S::dim, B>;
+  using Shape = BlockShape<S::dim, B, Real>;
   PhaseCells<S, Real, B, T> in;
   typename T::FView g, h;  // after the collision
   typename T::CView phi;
@@ -240,7 +240,7 @@ struct PhaseInterfaceStep {
 // One step of a coarser level.
 template <class S, class Real, int B, class T>
 struct PhaseBulkStep {
-  using Shape = BlockShape<S::dim, B>;
+  using Shape = BlockShape<S::dim, B, Real>;
   PhaseCells<S, Real, B, T> in;
   typename T::FView g;  // after the collision
   typename T::BlockInts fluid;
@@ -261,7 +261,6 @@ struct PhaseBulkStep {
 // to p* in the fluid (refined_phase_follow.hpp).
 template <class S, class Real, int B, class T>
 struct PhaseRecords {
-  static constexpr int kP = B + 2;
   PhaseCells<S, Real, B, T> in;
   typename T::CellList cells;
   typename T::MView out;
@@ -273,7 +272,9 @@ struct PhaseRecords {
     Real m[kMoments<2>] = {};
     if (!is_boundary(in.flags(p, b))) {
       Real gi[S::Q], none[S::Q];
-      in.template pull<false>(p % kP - 1, p / kP - 1, b, gi, none);
+      int x, y, z;
+      BlockShape<2, B, Real>::place(p, x, y, z);
+      in.template pull<false>(x, y, b, gi, none);
       raw_moments<S, Real>(gi, m);
       if (phi.data() != nullptr) {
         Real rho, nu;
@@ -357,7 +358,7 @@ struct PhaseHalo {
 // at rest; the regular solver starts from w_i p*, a velocity of -F / (2 rho_m).)
 template <class S, class Real, int B, class T>
 struct PhaseStart {
-  using Shape = BlockShape<S::dim, B>;
+  using Shape = BlockShape<S::dim, B, Real>;
   PhaseCells<S, Real, B, T> to;  // g, h after the collision
   typename T::FView g_old, h_old;
   typename T::CView phi, pres;  // values per padded cell
@@ -412,7 +413,6 @@ struct PhaseStart {
 // The records that go with it.
 template <class S, class Real, int B, class T>
 struct PhaseStartRecords {
-  static constexpr int kP = B + 2;
   PhaseStart<S, Real, B, T> from;
   typename T::CellList cells;
   typename T::MView out, out_old;
@@ -436,7 +436,7 @@ struct PhaseStartRecords {
 // (fresh) `in` holds the populations after the collision instead.
 template <class S, class Real, int B, class T>
 struct PhaseValues {
-  using Shape = BlockShape<S::dim, B>;
+  using Shape = BlockShape<S::dim, B, Real>;
   PhaseCells<S, Real, B, T> in;
   typename T::CView phi;
   typename T::BlockInts fluid;
@@ -484,7 +484,7 @@ KOKKOS_INLINE_FUNCTION double phase_interface(double phi) {
 // Sums over the fluid cells of a level: the light fluid 1 - phi and the weights of the interface.
 template <class S, class Real, int B, class T>
 struct PhaseSums {
-  using Shape = BlockShape<S::dim, B>;
+  using Shape = BlockShape<S::dim, B, Real>;
   typename T::FlagView flags;
   typename T::CView phi;        // finest level; empty: one fluid per block
   typename T::BlockInts fluid;
@@ -502,7 +502,7 @@ struct PhaseSums {
 // phi += rate * weight, in h and in phi.
 template <class S, class Real, int B, class T>
 struct PhaseShift {
-  using Shape = BlockShape<S::dim, B>;
+  using Shape = BlockShape<S::dim, B, Real>;
   typename T::FlagView flags;
   typename T::FView h;
   typename T::CView phi;
@@ -522,14 +522,15 @@ struct PhaseShift {
 // The largest difference between phi in the cells at the edge of the finest level and in the halo.
 template <int B, class T>
 struct PhaseEdge {
-  static constexpr int kP = B + 2;
+  using Shape = BlockShape<2, B, typename T::CView::non_const_value_type>;
   typename T::HaloView entries;
   typename T::FlagView flags;
   typename T::CView phi;
   KOKKOS_FUNCTION void operator()(const index_t k, double& most) const {
     const HaloEntry& e = entries(k);
-    const int x = Kokkos::clamp(e.dst_cell % kP, 1, B), y = Kokkos::clamp(e.dst_cell / kP, 1, B);
-    const int p = x + kP * y, b = e.dst_block;
+    int x, y, z;
+    Shape::place(e.dst_cell, x, y, z);
+    const int p = Shape::index(Kokkos::clamp(x, 0, B - 1), Kokkos::clamp(y, 0, B - 1), 0), b = e.dst_block;
     if (is_boundary(flags(p, b)) || is_boundary(flags(e.dst_cell, b))) return;
     most = Kokkos::max(most, Kokkos::abs(double(phi(p, b)) - double(phi(e.dst_cell, b))));
   }
@@ -656,8 +657,9 @@ void RefinedKokkosSolver<S, Exec, Real, B>::set_phase(const ScalarFn& phi, const
           if (is_boundary(ids(c, b))) continue;
           lo = std::min(lo, f[L][std::size_t(b) * Shape::cells + c]);
           hi = std::max(hi, f[L][std::size_t(b) * Shape::cells + c]);
-          const int x = c % (B + 2), y = c / (B + 2);
-          solid = solid && (std::min(x, y) < 1 || std::max(x, y) > B);
+          int x, y, z;
+          Shape::place(c, x, y, z);
+          solid = solid && (std::min(x, y) < 0 || std::max(x, y) >= B);
         }
         if (solid) lo = hi = 0.0;
         host(b) = lo + hi > 1.0;

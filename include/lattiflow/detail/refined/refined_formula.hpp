@@ -14,15 +14,15 @@
 namespace lattiflow::detail {
 
 // The centre of padded cell p of block b, halo cells wrapped into the domain.
-template <int D, int B, class WhereView>
+template <int D, int B, class Real, class WhereView>
 struct BlockPlaces {
   WhereView where;           // (block, axis): place of the block on its level, in blocks
   int n[3] = {1, 1, 1};      // cells of the level per axis
   double h = 1.0;            // 2^-L
   template <class T>
   KOKKOS_FORCEINLINE_FUNCTION void at(int p, int b, T* x) const {
-    constexpr int P = BlockShape<D, B>::p;
-    const int c[3] = {p % P - 1, (p / P) % P - 1, D == 3 ? p / (P * P) - 1 : 0};
+    int c[3];
+    BlockShape<D, B, Real>::place(p, c[0], c[1], c[2]);
     for (int a = 0; a < 3; ++a)
       x[a] = a < D ? T(((where(b, a) * B + c[a] + n[a]) % n[a] + 0.5) * h) : T(0);
   }
@@ -76,9 +76,9 @@ struct BlockReactions {
 struct EveryCell {};
 struct InteriorCells {};
 struct LevelHalos {};
-template <int D, int B, class HaloView, class Kernel>
+template <int D, int B, class Real, class HaloView, class Kernel>
 struct BlockVisit {
-  using Shape = BlockShape<D, B>;
+  using Shape = BlockShape<D, B, Real>;
   Kernel kernel;
   HaloView halo;
   KOKKOS_FUNCTION void operator()(EveryCell, const index_t idx) const {
@@ -222,8 +222,8 @@ struct ViscosityColumns {
 // moved there (rows of mom); prev and prev2: as if it had been the same before.
 template <class S, int B, class T, class CView, class MView, class List, class Places>
 struct NewBlockForce {
-  using Shape = BlockShape<S::dim, B>;
   using Real = typename CView::non_const_value_type;
+  using Shape = BlockShape<S::dim, B, Real>;
   ForceValue<T> value;
   Places places;
   List blocks;  // per block: the old one or -1, the slot in mom
@@ -265,10 +265,10 @@ struct HaloValue {
   KOKKOS_FUNCTION void operator()(const index_t k) const {
     const auto& e = halo(k);
     if (const int old = blocks(e.dst_block, 0); old >= 0) {
-      constexpr int P = B + 2;
-      const auto side = [](int c) { return c == 0 ? 0 : c == P - 1 ? 2 : 1; };
-      const int p = e.dst_cell;
-      const int dir = side(p % P) + 3 * side((p / P) % P) + 9 * (D == 3 ? side(p / (P * P)) : 1);
+      const auto side = [](int c) { return c < 0 ? 0 : c == B ? 2 : 1; };
+      int x, y, z;
+      BlockShape<D, B, typename CView::non_const_value_type>::place(e.dst_cell, x, y, z);
+      const int dir = side(x) + 3 * side(y) + 9 * side(z);
       if (was(dir, old) < 0) return;
     }
     double v = 0.0;

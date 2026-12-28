@@ -52,7 +52,8 @@ void RefinedKokkosSolver<S, Exec, Real, B>::set_populations(const std::vector<do
     const double w = std::ldexp(1.0, -D * (M - L));
     for (int b = 0; b < l.nblocks; ++b)
       for (int p = 0; p < Shape::cells; ++p) {
-        const int c[3] = {p % kP - 1, (p / kP) % kP - 1, D == 3 ? p / (kP * kP) - 1 : 0};
+        int c[3];
+        Shape::place(p, c[0], c[1], c[2]);
         int g[3] = {0, 0, 0};
         for (int d = 0; d < D; ++d) g[d] = (l.coords[b][d] * kB + c[d] + nl[d]) % nl[d] * m;
         const auto at = [&](int i, int j, int k) {
@@ -97,7 +98,8 @@ std::vector<std::array<int, 3>> RefinedKokkosSolver<S, Exec, Real, B>::interface
   std::vector<std::array<int, 3>> out;
   for (int k : fluid_records(level)) {
     const int p = cells(k, 0), b = cells(k, 1);
-    const int c[3] = {p % kP - 1, (p / kP) % kP - 1, D == 3 ? p / (kP * kP) - 1 : 0};
+    int c[3];
+    Shape::place(p, c[0], c[1], c[2]);
     std::array<int, 3> g{0, 0, 0};
     for (int d = 0; d < D; ++d) g[d] = (l.coords[b][d] * kB + c[d] + n[d]) % n[d];
     out.push_back(g);
@@ -184,8 +186,8 @@ void RefinedKokkosSolver<S, Exec, Real, B>::save_checkpoint(const std::string& p
   w.value(state_force_);  // the force of the last step
   for (const Level& l : levels_) {
     w.array(l.coords.data(), l.coords.size());
-    write_view(w, l.cur, false);
-    write_view(w, l.old, false);
+    write_blocks<Shape>(w, l.cur);
+    write_blocks<Shape>(w, l.old);
     const MView records[2] = {l.mom_old, l.mom_new};
     for (const MView& m : records) {
       const FileRecords h("lattiflow::checkpoint", m.extent(0), m.extent(1));
@@ -193,18 +195,18 @@ void RefinedKokkosSolver<S, Exec, Real, B>::save_checkpoint(const std::string& p
       write_view(w, h, false);
     }
     for (const auto& sc : l.sc) {
-      write_view(w, sc.h, false);
-      write_view(w, sc.h_old, false);
-      write_view(w, sc.c, false);
+      write_blocks<Shape>(w, sc.h);
+      write_blocks<Shape>(w, sc.h_old);
+      write_blocks<Shape>(w, sc.c);
     }
-    if (has_viscosity()) write_view(w, l.rate, false), write_view(w, l.shear, false);
+    if (has_viscosity()) write_blocks<Shape>(w, l.rate), write_blocks<Shape>(w, l.shear);
   }
   if (has_force_formula())
     for (const Level& l : levels_)
       for (int a = 0; a < D; ++a) {
-        write_view(w, (any_fv() ? l.given : l.force).f[a], false);
-        write_view(w, l.prev.f[a], false);
-        write_view(w, l.prev2.f[a], false);
+        write_blocks<Shape>(w, (any_fv() ? l.given : l.force).f[a]);
+        write_blocks<Shape>(w, l.prev.f[a]);
+        write_blocks<Shape>(w, l.prev2.f[a]);
       }
   if (any_fv()) {
     w.value(fv_force_b_);
@@ -216,7 +218,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::save_checkpoint(const std::string& p
       w.value(l.t_last);
     }
     for (const Level& l : levels_)
-      for (int a = 0; a < D && fv_force_b_.any; ++a) write_view(w, l.force.f[a], false);
+      for (int a = 0; a < D && fv_force_b_.any; ++a) write_blocks<Shape>(w, l.force.f[a]);
   }
   ibm_.save(w);
   checkpoint_viscosity(w, (tau(0) - 0.5) / 3.0);
@@ -255,8 +257,8 @@ void RefinedKokkosSolver<S, Exec, Real, B>::load_checkpoint(const std::string& p
       r.fail("the blocks of level " + std::to_string(L) +
              " are not at the same places in the file and in this solver. Build the solver "
              "with the same refinement as the run that wrote the file, then load it");
-    read_view(r, l.cur, "populations", false);
-    read_view(r, l.old, "populations", false);
+    read_blocks<Shape>(r, l.cur, "populations");
+    read_blocks<Shape>(r, l.old, "populations");
     const MView records[2] = {l.mom_old, l.mom_new};
     for (const MView& m : records) {
       const FileRecords h("lattiflow::checkpoint", m.extent(0), m.extent(1));
@@ -264,18 +266,18 @@ void RefinedKokkosSolver<S, Exec, Real, B>::load_checkpoint(const std::string& p
       Kokkos::deep_copy(m, h);
     }
     for (auto& sc : l.sc) {
-      read_view(r, sc.h, "scalar populations", false);
-      read_view(r, sc.h_old, "scalar populations", false);
-      read_view(r, sc.c, "scalar values", false);
+      read_blocks<Shape>(r, sc.h, "scalar populations");
+      read_blocks<Shape>(r, sc.h_old, "scalar populations");
+      read_blocks<Shape>(r, sc.c, "scalar values");
     }
-    if (has_viscosity()) read_view(r, l.rate, "viscosity", false), read_view(r, l.shear, "shear rate", false);
+    if (has_viscosity()) read_blocks<Shape>(r, l.rate, "viscosity"), read_blocks<Shape>(r, l.shear, "shear rate");
   }
   if (has_force_formula())
     for (Level& l : levels_)
       for (int a = 0; a < D; ++a) {
-        read_view(r, given_force(l).f[a], "body force", false);
-        read_view(r, l.prev.f[a], "body force", false);
-        read_view(r, l.prev2.f[a], "body force", false);
+        read_blocks<Shape>(r, given_force(l).f[a], "body force");
+        read_blocks<Shape>(r, l.prev.f[a], "body force");
+        read_blocks<Shape>(r, l.prev2.f[a], "body force");
       }
   force_known_ = shear_known_ = true;
   if (any_fv()) {
@@ -293,7 +295,7 @@ void RefinedKokkosSolver<S, Exec, Real, B>::load_checkpoint(const std::string& p
       last.push_back(l.given);
       for (int a = 0; a < D && saved.any; ++a) {
         last.back().f[a] = CView("lattiflow::refined_fv_force", Shape::cells, l.nblocks);
-        read_view(r, last.back().f[a], "force of the finite-volume scalars", false);
+        read_blocks<Shape>(r, last.back().f[a], "force of the finite-volume scalars");
       }
     }
     const bool same = saved == fv_force_b_;

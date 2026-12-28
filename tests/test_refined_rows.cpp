@@ -67,7 +67,7 @@ using NbrView = HostView<int**>;
 template <class S, class Real>
 struct Blocks {
   static constexpr int B = 8, D = S::dim, nb = D == 2 ? 4 : 8;
-  using Shape = BlockShape<D, B>;
+  using Shape = BlockShape<D, B, Real>;
   using TableView = HostView<BcEntry<Real>*>;
   NbrView nbr{"nbr", 27, nb};
   TableView table{"table", kMaxBoundaryIds};  // one boundary id per type, and a porous zone
@@ -121,7 +121,7 @@ template <class S, class Real, bool General, bool Scalars, class Model>
 void rows(const std::string& name, const Model& model, bool boundaries, bool force) {
   using Grid = Blocks<S, Real>;
   constexpr int B = Grid::B, D = S::dim, nb = Grid::nb;
-  using Shape = BlockShape<D, B>;
+  using Shape = BlockShape<D, B, Real>;
   using SS = ScalarLattice<S>;
   using FView = HostView<Real***>;
   using TableView = typename Grid::TableView;
@@ -214,7 +214,7 @@ template <class S, class Real>
 void fluxes(const std::string& name, bool boundaries) {
   using Grid = Blocks<S, Real>;
   constexpr int B = Grid::B, D = S::dim, nb = Grid::nb;
-  using Shape = BlockShape<D, B>;
+  using Shape = BlockShape<D, B, Real>;
   using FView = HostView<Real***>;
   using RhoView = HostView<double**>;
   using WallsView = HostView<bool*>;
@@ -266,7 +266,7 @@ void halo(const std::string& name, const Model& model) {
   using FView = HostView<Real***>;
   using MView = HostView<Real**>;
   using HaloView = HostView<HaloEntry*>;
-  using Fill = HaloFill<S, Real, FView, MView, HaloView, HostView<int**>, Model>;
+  using Fill = HaloFill<S, 16, Real, FView, MView, HaloView, HostView<int**>, Model>;
   const auto random_records = [&] {
     MView m("m", records, kRecord<D>);
     for (int r = 0; r < records; ++r) {

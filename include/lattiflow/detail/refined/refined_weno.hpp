@@ -85,7 +85,7 @@ template <int Dim, int B, class Real, class Exec, class FView, class CView, clas
 class RefinedWeno {
  public:
   using Shape = FvShape<Dim, B>;
-  using Block = BlockShape<Dim, B>;
+  using Block = BlockShape<Dim, B, Real>;
   using Device = typename FView::device_type;
   using FlagView = Kokkos::View<CellId**, Kokkos::LayoutLeft, Device>;
   using ListView = Kokkos::View<int**, Kokkos::LayoutLeft, Device>;

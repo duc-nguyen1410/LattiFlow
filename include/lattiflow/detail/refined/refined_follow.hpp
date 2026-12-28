@@ -40,7 +40,7 @@ constexpr double kKeepLevel = 0.5;  // the part of the limit down to which a lev
 template <class S, class Real, int B, class FView, class FlagView, class NbrView, class Boxes>
 struct FindVortices {
   static constexpr int D = S::dim;
-  using Shape = BlockShape<D, B>;
+  using Shape = BlockShape<D, B, Real>;
   static constexpr float kNoBox = 1e30f;
   FView g;  // f* of the step before with its halo cells
   FlagView flags;
@@ -56,7 +56,7 @@ struct FindVortices {
   KOKKOS_FUNCTION void velocity(const int* x, int b, int k, Real* u) const {
     Real rho = 0, m[3] = {0, 0, 0};
     for (int j = 0; j < S::Q; ++j) {
-      const Real f = Real(read_at<S, B>(g, nbr, x[0], x[1], x[2], b, k, j));
+      const Real f = Real(read_at<S, B, Real>(g, nbr, x[0], x[1], x[2], b, k, j));
       rho += f;
       m[0] += f * Real(S::cx(j));
       m[1] += f * Real(S::cy(j));

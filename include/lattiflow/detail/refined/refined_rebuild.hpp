@@ -175,9 +175,9 @@ template <class DeviceT, int K>
 using Rows = Kokkos::View<int* [K], Kokkos::LayoutRight, DeviceT>;
 
 // Every interior cell of some blocks, as the cell list of StoreMoments: row k * B^D + r.
-template <int D, int B, class CellList, class Blocks>
+template <int D, int B, class Real, class CellList, class Blocks>
 struct AllCells {
-  using Shape = BlockShape<D, B>;
+  using Shape = BlockShape<D, B, Real>;
   Blocks blocks;
   CellList cells;
   KOKKOS_FUNCTION void operator()(const index_t idx) const {
@@ -448,7 +448,7 @@ struct ClearBoundaries {
 template <class S, class Real, int B, class MView, class List, class Sc = NoScalarColumns>
 struct MeanOfFine {
   static constexpr int D = S::dim;
-  using Shape = BlockShape<D, B>;
+  using Shape = BlockShape<D, B, Real>;
   static constexpr int N = Shape::interior, H = B / 2;
   static constexpr int KM = Sc::kOn ? kRecord<D> + 2 : kMoments<D>;
   List list;  // TransferPlan::Level::mean
@@ -496,7 +496,7 @@ struct MeanOfFine {
 template <class S, class Real, int B, class MView, class List, class Sc = NoScalarColumns>
 struct FromCoarse {
   static constexpr int D = S::dim;
-  using Shape = BlockShape<D, B>;
+  using Shape = BlockShape<D, B, Real>;
   static constexpr int N = Shape::interior;
   static constexpr int KM = Sc::kOn ? kRecord<D> + 2 : kMoments<D>;
   List list;  // TransferPlan::Level::refine
@@ -591,7 +591,7 @@ struct FromCoarse {
 // The populations of the new blocks: copied from the old block, or from the moments.
 template <class S, class Real, int B, class FView, class MView, class List, class Force = NoLevelForce>
 struct FillBlocks {
-  using Shape = BlockShape<S::dim, B>;
+  using Shape = BlockShape<S::dim, B, Real>;
   List blocks;  // TransferPlan::Level::blocks
   FView from, to;
   MView mom;
@@ -655,7 +655,8 @@ struct RecordScalars {
 };
 template <int D, int B, class CellList, class MView, class List, class Force = NoLevelForce>
 struct FillRecords {
-  static constexpr int kP = B + 2;
+  using Real = typename MView::non_const_value_type;
+  using Shape = BlockShape<D, B, Real>;
   List blocks;
   CellList cells;
   MView mom, out;
@@ -664,10 +665,10 @@ struct FillRecords {
   KOKKOS_FUNCTION void operator()(const index_t k) const {
     const int p = cells(k, 0), slot = blocks(cells(k, 1), 1);
     if (slot < 0) return;
-    const int x = p % kP - 1, y = p / kP % kP - 1, z = D == 3 ? p / (kP * kP) - 1 : 0;
-    const index_t row = index_t(slot) * BlockShape<D, B>::interior + x + B * (y + B * z);
+    int x, y, z;
+    Shape::place(p, x, y, z);
+    const index_t row = index_t(slot) * Shape::interior + x + B * (y + B * z);
     if constexpr (Force::kOn) {
-      using Real = typename MView::non_const_value_type;
       Real m[kMoments<D>], f[3];
       for (int j = 0; j < kMoments<D>; ++j) m[j] = mom(row, j);
       if (m[0] != Real(0)) {
@@ -696,7 +697,7 @@ struct FillRecords {
 template <class S, class Real, int B, class FView, class CView, class MView, class List, class Src,
           class React>
 struct FillScalars {
-  using Shape = BlockShape<S::dim, B>;
+  using Shape = BlockShape<S::dim, B, Real>;
   using SS = ScalarLattice<S>;
   List blocks;  // TransferPlan::Level::blocks
   MView mom;
@@ -761,7 +762,7 @@ struct FillScalars {
 // its column of the moments.
 template <int D, int B, class CView, class MView, class List>
 struct FillValues {
-  using Shape = BlockShape<D, B>;
+  using Shape = BlockShape<D, B, typename CView::non_const_value_type>;
   List blocks;  // TransferPlan::Level::blocks
   MView mom;
   int column;
@@ -779,8 +780,8 @@ struct FillValues {
 // block, or from the columns `at` and `at` + 1 of the moments.
 template <int D, int B, class CView, class MView, class List>
 struct FillViscosity {
-  using Shape = BlockShape<D, B>;
   using Real = typename CView::non_const_value_type;
+  using Shape = BlockShape<D, B, Real>;
   List blocks;  // TransferPlan::Level::blocks
   CView rate_from, shear_from, rate, shear;
   MView mom;
@@ -840,7 +841,7 @@ struct KeepField {
 template <class S, class Real, int B, class FView, class FlagView, class TableView, class NbrView,
           class List>
 struct FillOutflow {
-  using Shape = BlockShape<S::dim, B>;
+  using Shape = BlockShape<S::dim, B, Real>;
   List blocks;  // TransferPlan::Level::blocks
   FView from, to;
   FlagView flags;
@@ -855,8 +856,8 @@ struct FillOutflow {
     for (int i = 1; i < S::Q; ++i) {
       const CellId id = flags(p + Shape::up(S::cx(i), S::cy(i), S::cz(i)), b);
       if (!is_boundary(id) || table(id).type != kBcOutflow) continue;
-      write_up<S, B>(to, nbr, x, y, z, b, i,
-                     old >= 0 ? Real(read_up<S, B>(from, nbr_from, x, y, z, old, i)) : Real(to(p, i, b)));
+      write_up<S, B, Real>(to, nbr, x, y, z, b, i,
+                     old >= 0 ? Real(read_up<S, B, Real>(from, nbr_from, x, y, z, old, i)) : Real(to(p, i, b)));
     }
   }
 };
@@ -864,7 +865,7 @@ struct FillOutflow {
 // No step writes the boundary cells, so both population arrays hold the same there.
 template <class S, int B, class FView, class FlagView>
 struct CopyBoundaries {
-  using Shape = BlockShape<S::dim, B>;
+  using Shape = BlockShape<S::dim, B, typename FView::non_const_value_type>;
   FlagView flags;
   FView from, to;
   KOKKOS_FUNCTION void operator()(const index_t idx) const {
@@ -957,11 +958,11 @@ void same_ids(const BlockTree<D>& before, const TransferPlan<D>& plan, const std
 
 // The links of a body with an interpolated wall belong to the blocks that hold them: a fluid cell
 // beside such a body, and the cells around it, stay on their level (refined_links.hpp).
-template <class S, int B>
+template <class S, int B, class Real>
 void links_stay(const TransferPlan<S::dim>& plan, const std::vector<LevelTables>& after,
                 const std::vector<WallBody>& bodies) {
   constexpr int D = S::dim;
-  using Shape = BlockShape<D, B>;
+  using Shape = BlockShape<D, B, Real>;
   for (int L = 0; L < int(after.size()) && !bodies.empty(); ++L)
     for (int b = 0; b < after[L].nblocks; ++b) {
       if (!after[L].ids[b]) continue;
@@ -1163,7 +1164,7 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
     const bool geometry = geometry_ || !wall_bodies_.empty();
     if (geometry && block_ids_.empty())
       for (int L = 0; L < old_levels; ++L) learn_ids(L, levels_[L].coords);
-    make_tables<D, B>(tree, t, [&](int L, const std::vector<std::array<int, 3>>&, int) {
+    make_tables<D, B, Real>(tree, t, [&](int L, const std::vector<std::array<int, 3>>&, int) {
       std::vector<CellId> out;  // nothing: all are fluid
       if (!geometry) return out;
       learn_ids(L, t[L].coords);
@@ -1177,7 +1178,7 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
     });
     if (geometry) {
       same_ids<D, B>(before, plan, t, known_ids);
-      links_stay<S, B>(plan, t, wall_bodies_);
+      links_stay<S, B, Real>(plan, t, wall_bodies_);
     }
     bool ids = false;  // some cell has one
     for (const LevelTables& l : t) ids = ids || std::count(l.ids.begin(), l.ids.end(), 1) > 0;
@@ -1225,7 +1226,8 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
       z.assign(total, 0.0);
       for (int b = 0; b < t[L].nblocks; ++b)
         for (int p = 0; p < Shape::cells && place[L][b] >= 0; ++p) {
-          const int c[3] = {p % kP - 1, (p / kP) % kP - 1, D == 3 ? p / (kP * kP) - 1 : 0};
+          int c[3];
+          Shape::place(p, c[0], c[1], c[2]);
           const std::size_t k = std::size_t(place[L][b]) * Shape::cells + p;
           double* to[3] = {&x[k], &y[k], &z[k]};
           for (int d = 0; d < D; ++d) *to[d] = ((t[L].coords[b][d] * kB + c[d] + n[d]) % n[d] + 0.5) * h;
@@ -1589,7 +1591,7 @@ RefinedSolver::RebuildReport RefinedKokkosSolver<S, Exec, Real, B>::change_block
         levels_[L].mom_cells = own;
       };
       start("lattiflow::rebuild_cells", lists[L].cells.extent(0),
-            AllCells<D, B, CellList, Kokkos::View<int*, DeviceT>>{lists[L].from, lists[L].cells});
+            AllCells<D, B, Real, CellList, Kokkos::View<int*, DeviceT>>{lists[L].from, lists[L].cells});
       moments(lists[L].cells, lists[L].mom, false);
       if (forced || nsc > 0)
         start("lattiflow::rebuild_momentum", lists[L].cells.extent(0),

@@ -301,7 +301,7 @@ KOKKOS_FUNCTION FvAxis<Real, R> fv_block_axis(const FView& c, const FView& js, c
                                               const FlagView& flags, const TableView& table, int s,
                                               Real dt, bool walls, int x, int y, int z, int b, int ax) {
   using Shape = FvShape<Dim, B>;
-  using Block = BlockShape<Dim, B>;
+  using Block = BlockShape<Dim, B, Real>;
   const int p = Shape::index(x, y, z), st = Shape::stride(ax);
   FvAxis<Real, R> r;
   r.v[R] = c(p, 0, b);
@@ -386,7 +386,7 @@ struct FvStage {
   template <int A>
   KOKKOS_FORCEINLINE_FUNCTION void open_fluxes(int p, int r, int blk, Real cc, Real& div,
                                                Real (&flux)[3]) const {
-    using Block = BlockShape<Dim, B>;
+    using Block = BlockShape<Dim, B, Real>;
     constexpr int R = Faces::reach, st = Shape::stride(A);
     constexpr int up = Block::index(A == 0, A == 1, A == 2) - Block::index(0, 0, 0);
     Real v[2 * R + 1];
@@ -399,7 +399,7 @@ struct FvStage {
     flux[A] = Real(0.5) * (jlo + jhi);
   }
   KOKKOS_FUNCTION void operator()(const index_t idx) const {
-    using Block = BlockShape<Dim, B>;
+    using Block = BlockShape<Dim, B, Real>;
     const int blk = idx / Block::interior;
     int x, y, z;
     Block::coords(idx - blk * Block::interior, x, y, z);
@@ -440,7 +440,7 @@ struct FvStage {
   template <int R, class Diffusivity>
   KOKKOS_FUNCTION void add_anti(int x, int y, int z, int blk, const FvAxis<Real, R> (&axis)[3],
                                 const Diffusivity& d) const {
-    using Block = BlockShape<Dim, B>;
+    using Block = BlockShape<Dim, B, Real>;
     const bool first = rk.a == Real(0);
     const auto add = [&](int p, int k, Real v) { anti(p, k, blk) = first ? v : anti(p, k, blk) + v; };
     const int r = Block::index(x, y, z);
@@ -458,6 +458,7 @@ struct FvStage {
 // Add the mass through the listed faces to the sums `reg`.
 template <int Dim, int B, class FView, class FaceView, class SumView>
 struct FvFaceMass {
+  using Shape = BlockShape<Dim, B, typename FView::non_const_value_type>;
   FView js;
   FaceView faces;
   SumView reg;
@@ -466,8 +467,7 @@ struct FvFaceMass {
     const int up = f.side > 0;
     int x, y, z;
     fv_coords<Dim, B>(f.p, x, y, z);
-    reg(k) += double(js(BlockShape<Dim, B>::index(x + up * (f.ax == 0), y + up * (f.ax == 1),
-                                                  z + up * (f.ax == 2)), f.ax, f.b));
+    reg(k) += double(js(Shape::index(x + up * (f.ax == 0), y + up * (f.ax == 1), z + up * (f.ax == 2)), f.ax, f.b));
   }
 };
 
@@ -537,7 +537,7 @@ struct FvFirstFlux {
     fv_coords<Dim, B>(e.p, x, y, z);
     const double flux = sum / (2 * n);
     Kokkos::atomic_add(&c(e.p, 0, e.b),
-                       Real(e.side * (reg(k) - flux) / rho(BlockShape<Dim, B>::index(x, y, z), e.b)));
+                       Real(e.side * (reg(k) - flux) / rho(BlockShape<Dim, B, Real>::index(x, y, z), e.b)));
     reg(k) = flux;
   }
 };
@@ -581,7 +581,7 @@ struct FvReflux {
     } else if (first(k) == k) {
       int x, y, z;
       fv_coords<Dim, B>(e.p, x, y, z);
-      const int p = BlockShape<Dim, B>::index(x, y, z);
+      const int p = BlockShape<Dim, B, Real>::index(x, y, z);
       const double at = part.from + part.size * rk.at, to = part.from + part.size * rk.to;
       const double r = to == 1.0 ? r1(p, e.b) : r0(p, e.b) + to * (r1(p, e.b) - r0(p, e.b));
       const double dj = double(dr(k));

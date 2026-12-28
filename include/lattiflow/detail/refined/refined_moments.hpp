@@ -167,15 +167,15 @@ struct BlockSources {
 // The given force and the buoyancy at the cell x - c_i of a cell in block b, without immersed bodies, for
 // the surface of a porous zone (flow_cell.hpp). C comes from the scalar's input populations, which the
 // time step does not write.
-template <class S, class SS, int B, class ScalarsT, class Src, class NbrView, class T>
+template <class S, class SS, int B, class Real, class ScalarsT, class Src, class NbrView, class T>
 KOKKOS_FORCEINLINE_FUNCTION void block_given_force(const ScalarsT& sc, const Src& src, const NbrView& nbr,
                                                    int x, int y, int z, int b, int i, T* F) {
-  using Shape = BlockShape<S::dim, B>;
+  using Shape = BlockShape<S::dim, B, Real>;
   for (int a = 0; a < 3; ++a) F[a] = T(sc.buoy.f0[a]);
   for (int s = 0; s < sc.n_buoyant; ++s) {
     if (sc.h_in[s].data() == nullptr) continue;  // finite volumes: in the force per cell
     T c = 0;
-    for (int k = 0; k < SS::Q; ++k) c += T(read_at<S, B>(sc.h_in[s], nbr, x, y, z, b, i, k));
+    for (int k = 0; k < SS::Q; ++k) c += T(read_at<S, B, Real>(sc.h_in[s], nbr, x, y, z, b, i, k));
     for (int a = 0; a < 3; ++a) F[a] += T(sc.buoy.b[s][a]) * c;
   }
   if constexpr (!std::is_same_v<Src, NoBlockSources>)
@@ -202,9 +202,8 @@ template <class S, class Real, class FView, class FlagView, class TableView, cla
           class CellList, class NbrView, class ScalarsT, int B, class Src = NoBlockSources>
 struct StoreMoments {
   static constexpr bool kSources = !std::is_same_v<Src, NoBlockSources>;
-  using Shape = BlockShape<S::dim, B>;
+  using Shape = BlockShape<S::dim, B, Real>;
   using SS = ScalarLattice<S>;
-  static constexpr int kP = Shape::p;
   static constexpr int K = kMoments<S::dim>, KS = kScalarMoments<S::dim>;
   FView g;
   FlagView flags;
@@ -224,7 +223,7 @@ struct StoreMoments {
 
   // Pre-collision populations of the flow at fluid cell p of block b.
   KOKKOS_FORCEINLINE_FUNCTION void pull(int p, int b, int x, int y, int z, Real* gp) const {
-    pull(p, b, x, y, z, [&](int i) { return Real(read_up<S, B>(g, nbr, x, y, z, b, i)); }, gp,
+    pull(p, b, x, y, z, [&](int i) { return Real(read_up<S, B, Real>(g, nbr, x, y, z, b, i)); }, gp,
          NoGhost{});
   }
   // up(i): f*_i of the upstream neighbour; ghost(i, v): writes the new value of an outflow link.
@@ -240,13 +239,13 @@ struct StoreMoments {
         [&](int i) { return Real(g(p, i, b)); }, gp,
         make_link_fns(
             [&](int k) { return links.frac(row, k); },
-            [&](int k) { return double(read_up<S, B>(g, nbr, x, y, z, b, k)); },
+            [&](int k) { return double(read_up<S, B, Real>(g, nbr, x, y, z, b, k)); },
             [&](int k) {
               return !is_boundary(flags(p + Shape::up(S::cx(k), S::cy(k), S::cz(k)), b));
             }),
         ghost,
         make_bc_extra<Real, Src::planes, Src::planes>(
-            [&](int k, int j) { return Real(read_at<S, B>(g, nbr, x, y, z, b, k, j)); },
+            [&](int k, int j) { return Real(read_at<S, B, Real>(g, nbr, x, y, z, b, k, j)); },
             [&](int i, Real* u) {
               const int q = p + Shape::up(S::cx(i), S::cy(i), S::cz(i));
               for (int a = 0; a < 3; ++a) u[a] = a < S::dim ? Real(bc_u(q, a, b)) : Real(0);
@@ -327,7 +326,8 @@ struct StoreMoments {
   KOKKOS_FUNCTION void operator()(const int k) const {
     const int p = cells(k, 0), b = cells(k, 1);
     // padded index -> interior coordinates
-    const int x = p % kP - 1, y = (p / kP) % kP - 1, z = S::dim == 3 ? p / (kP * kP) - 1 : 0;
+    int x, y, z;
+    Shape::place(p, x, y, z);
     if constexpr (kSources) {
       if (!is_boundary(flags(p, b))) {
         store_sources(k, p, b, x, y, z);
